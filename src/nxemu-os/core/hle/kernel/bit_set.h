@@ -7,7 +7,7 @@
 #include <bit>
 
 #include "common/alignment.h"
-#include "yuzu_common/bit_util.h"
+#include "common/bit_util.h"
 #include "yuzu_common/common_types.h"
 
 namespace Common {

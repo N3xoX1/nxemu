@@ -4,7 +4,7 @@
 #include <dlfcn.h>
 
 #include "common/dynamic_library.h"
-#include "yuzu_common/scope_exit.h"
+#include "common/scope_exit.h"
 #include "nce/signal_chain.h"
 #include "yuzu_common/assert_format.h"
 

@@ -11,7 +11,7 @@
 #include <thread>
 #include "network/announce_multiplayer_room.h"
 #include "yuzu_common/common_types.h"
-#include "yuzu_common/thread.h"
+#include "common/thread.h"
 
 namespace Network {
 class Room;

@@ -4,7 +4,7 @@
 #include <random>
 
 #include "os_settings.h"
-#include "yuzu_common/literals.h"
+#include "common/literals.h"
 #include "yuzu_common/common_types.h"
 #include "common/random_seed.h"
 #include "core/hle/kernel/board/nintendo/nx/k_system_control.h"

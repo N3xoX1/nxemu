@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 
 #include "cpu_settings.h"
-#include "yuzu_common/literals.h"
+#include "common/literals.h"
 #include "yuzu_common/common_types.h"
 #include "arm_dynarmic.h"
 #include "arm_dynarmic_32.h"

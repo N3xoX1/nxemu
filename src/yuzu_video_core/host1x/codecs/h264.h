@@ -7,7 +7,7 @@
 #include <utility>
 #include <vector>
 
-#include "yuzu_common/bit_field.h"
+#include "common/bit_field.h"
 #include "yuzu_common/common_funcs.h"
 #include "yuzu_common/common_types.h"
 #include "common/scratch_buffer.h"

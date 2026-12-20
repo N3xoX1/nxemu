@@ -6,7 +6,7 @@
 #include "common/asserts.h"
 #include "yuzu_common/common_funcs.h"
 #include "yuzu_common/common_types.h"
-#include "yuzu_common/scope_exit.h"
+#include "common/scope_exit.h"
 #include "core/file_sys/fs_memory_management.h"
 #include "core/file_sys/fs_string_util.h"
 #include "core/hle/result.h"

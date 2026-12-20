@@ -5,7 +5,7 @@
 #include <cstring>
 
 #include "common/bit_cast.h"
-#include "yuzu_common/cityhash.h"
+#include "common/cityhash.h"
 #include "yuzu_common/common_types.h"
 #include "common/polyfill_ranges.h"
 #include "yuzu_common/assert_format.h"

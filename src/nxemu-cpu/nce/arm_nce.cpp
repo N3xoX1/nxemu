@@ -14,7 +14,7 @@
 #endif
 #include "nce/interpreter_visitor.h"
 #include "nce/patcher.h"
-#include "yuzu_common/literals.h"
+#include "common/literals.h"
 #include "yuzu_common/common_types.h"
 #include "nce/signal_chain.h"
 #include "common/asserts.h"

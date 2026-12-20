@@ -11,7 +11,7 @@
 #include "os_settings.h"
 
 #if defined(_M_X64) || defined(__x86_64__) || defined(ARCHITECTURE_x86_64)
-#include "yuzu_common/x64/cpu_detect.h"
+#include "common/x64/cpu_detect.h"
 #include "yuzu_common/common_types.h"
 #include "nxemu-os/core/x64/cpu_wait.h"
 #endif

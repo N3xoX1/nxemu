@@ -18,7 +18,7 @@
 #include "common/asserts.h"
 #include "yuzu_common/logging/log.h"
 #include "common/div_ceil.h"
-#include "yuzu_common/scope_exit.h"
+#include "common/scope_exit.h"
 #include "yuzu_common/common_types.h"
 #include <nxemu-module-spec/operating_system.h>
 

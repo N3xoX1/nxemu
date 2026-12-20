@@ -1,5 +1,5 @@
 #include <thread>
-#include <yuzu_common/thread.h>
+#include <common/thread.h>
 #include "startup_wait.h"
 #include <yuzu_common/logging/log.h>
 #include <nxemu-core/settings/identifiers.h>

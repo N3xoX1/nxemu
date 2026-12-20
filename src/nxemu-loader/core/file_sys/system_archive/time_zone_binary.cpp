@@ -3,7 +3,7 @@
 
 #include <vector>
 
-#include "yuzu_common/swap.h"
+#include "common/swap.h"
 #include "yuzu_common/common_types.h"
 #include "core/file_sys/system_archive/time_zone_binary.h"
 #include "core/file_sys/vfs/vfs_vector.h"

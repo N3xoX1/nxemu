@@ -6,7 +6,7 @@
 
 #include <array>
 #include <vector>
-#include "yuzu_common/bit_field.h"
+#include "common/bit_field.h"
 #include "yuzu_common/common_types.h"
 #include "core/hle/service/nvdrv/devices/nvdevice.h"
 #include "core/hle/service/nvdrv/nvdrv.h"

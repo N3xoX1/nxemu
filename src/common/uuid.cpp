@@ -10,8 +10,8 @@
 
 #include "common/asserts.h"
 #include "common/random_seed.h"
-#include "yuzu_common/tiny_mt.h"
-#include "yuzu_common/uuid.h"
+#include "common/tiny_mt.h"
+#include "common/uuid.h"
 
 namespace Common
 {

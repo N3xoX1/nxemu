@@ -11,7 +11,7 @@
 #include "core/hle/kernel/k_thread_local_page.h"
 #include "core/hle/kernel/k_thread_queue.h"
 #include "core/hle/kernel/k_worker_task_manager.h"
-#include "yuzu_common/scope_exit.h"
+#include "common/scope_exit.h"
 #include "yuzu_common/common_types.h"
 #include "yuzu_common/logging/log.h"
 #include <nxemu-cpu/cpu_settings_identifiers.h>

@@ -7,7 +7,7 @@
 #include <cstring>
 #include <string>
 
-#include "yuzu_common/thread.h"
+#include "common/thread.h"
 #ifdef __APPLE__
 #include <mach/mach.h>
 #include <pthread/qos.h>

@@ -12,7 +12,7 @@
 #include <utility>
 
 #include "common/asserts.h"
-#include "yuzu_common/bit_field.h"
+#include "common/bit_field.h"
 #include "yuzu_common/common_types.h"
 #include "yuzu_video_core/coherence/manager.h"
 #include "yuzu_video_core/control/channel_state_cache.h"

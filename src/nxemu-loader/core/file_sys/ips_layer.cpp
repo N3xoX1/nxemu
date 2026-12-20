@@ -8,10 +8,10 @@
 #include <string>
 #include <utility>
 
-#include "yuzu_common/hex_util.h"
+#include "common/hex_util.h"
 #include "yuzu_common/common_types.h"
 #include "yuzu_common/logging/log.h"
-#include "yuzu_common/swap.h"
+#include "common/swap.h"
 #include "core/file_sys/ips_layer.h"
 #include "core/file_sys/vfs/vfs_vector.h"
 

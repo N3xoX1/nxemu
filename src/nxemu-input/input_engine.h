@@ -10,7 +10,7 @@
 #include "device_interface.h"
 #include "yuzu_common/common_types.h"
 #include "yuzu_common/param_package.h"
-#include "yuzu_common/uuid.h"
+#include "common/uuid.h"
 #include <nxemu-module-spec/input.h>
 
 struct PadIdentifier

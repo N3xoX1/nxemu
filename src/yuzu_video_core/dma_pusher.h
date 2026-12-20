@@ -11,7 +11,7 @@
 #include <boost/container/small_vector.hpp>
 #include <queue>
 
-#include "yuzu_common/bit_field.h"
+#include "common/bit_field.h"
 #include "yuzu_common/common_types.h"
 #include "common/scratch_buffer.h"
 #include "yuzu_video_core/command_header.h"

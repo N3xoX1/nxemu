@@ -11,7 +11,7 @@
 
 #include "core/fiber.h"
 #include "common/polyfill_thread.h"
-#include "yuzu_common/thread.h"
+#include "common/thread.h"
 #include "yuzu_common/hardware_properties.h"
 
 namespace Common {

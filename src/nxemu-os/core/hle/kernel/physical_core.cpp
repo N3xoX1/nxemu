@@ -5,7 +5,7 @@
 #include <chrono>
 #include <immintrin.h>
 #endif
-#include "yuzu_common/scope_exit.h"
+#include "common/scope_exit.h"
 #include "yuzu_common/logging/log.h"
 #include "core/core.h"
 #include "core/debugger/debugger.h"

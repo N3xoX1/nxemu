@@ -1,7 +1,7 @@
 # Exercise the production codec, cache and import/export implementation without a GPU
 # or emulator session. Executables provide their own minimal renderer/logging stubs.
 add_library(nxemu_shader_profile_test_sources STATIC
-    "${CMAKE_SOURCE_DIR}/src/yuzu_common/cityhash.cpp"
+    "${CMAKE_SOURCE_DIR}/src/common/cityhash.cpp"
     "${CMAKE_SOURCE_DIR}/src/yuzu_video_core/pipeline_cache_store.cpp"
     "${CMAKE_SOURCE_DIR}/src/yuzu_video_core/shader_profile.cpp"
     "${CMAKE_SOURCE_DIR}/src/yuzu_video_core/shader_profile_codec.cpp"

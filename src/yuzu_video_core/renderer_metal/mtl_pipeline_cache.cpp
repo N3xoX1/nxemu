@@ -17,7 +17,7 @@
 
 #include "yuzu_common/fs/fs.h"
 #include "yuzu_common/fs/path_util.h"
-#include "yuzu_common/cityhash.h"
+#include "common/cityhash.h"
 #include "yuzu_common/common_types.h"
 #include "yuzu_common/logging/log.h"
 #include "video_settings.h"
@@ -25,7 +25,7 @@
 #include "yuzu_video_core/renderer_metal/metal_options.h"
 #include "yuzu_video_core/metal_common/metal_device.h"
 #include "yuzu_video_core/transform_feedback.h"
-#include "yuzu_common/scope_exit.h"
+#include "common/scope_exit.h"
 #include "common/virtual_buffer.h"
 #include "yuzu_video_core/shader_notify.h"
 #include "yuzu_video_core/renderer_metal/mtl_pipeline_cache.h"

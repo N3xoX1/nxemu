@@ -10,7 +10,7 @@
 #include <vector>
 
 #include "yuzu_common/assert_format.h"
-#include "yuzu_common/bit_util.h"
+#include "common/bit_util.h"
 #include "yuzu_common/common_funcs.h"
 #include "yuzu_common/common_types.h"
 #include "core/fiber.h"

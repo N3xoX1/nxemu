@@ -16,8 +16,8 @@
 #include <cstring>
 #include <utility>
 
-#include "yuzu_common/cityhash.h"
-#include "yuzu_common/swap.h"
+#include "common/cityhash.h"
+#include "common/swap.h"
 
 // #include "config.h"
 #ifdef __GNUC__

@@ -6,7 +6,7 @@
 #include <condition_variable>
 #include <mutex>
 
-#include "yuzu_common/intrusive_list.h"
+#include "common/intrusive_list.h"
 #include "yuzu_common/common_types.h"
 
 namespace Common {

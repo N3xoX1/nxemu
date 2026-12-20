@@ -6,7 +6,7 @@
 
 #include "common/asserts.h"
 #include "yuzu_common/logging/log.h"
-#include "yuzu_common/zstd_compression.h"
+#include "common/zstd_compression.h"
 #include "yuzu_common/common_types.h"
 #include "core/internal_network/network.h"
 #include "core/internal_network/network_interface.h"

@@ -17,7 +17,7 @@
 #include "yuzu_common/fs/fs.h"
 #include "yuzu_common/fs/path_util.h"
 #include "yuzu_common/logging/log.h"
-#include "yuzu_common/scope_exit.h"
+#include "common/scope_exit.h"
 #include "yuzu_video_core/vulkan_common/nsight_aftermath_tracker.h"
 
 namespace Vulkan {

@@ -35,7 +35,7 @@
 #if defined(__ANDROID__)
 #include <sys/syscall.h>
 #endif
-#include "yuzu_common/scope_exit.h"
+#include "common/scope_exit.h"
 #include "yuzu_common/common_types.h"
 
 #ifndef MAP_NORESERVE

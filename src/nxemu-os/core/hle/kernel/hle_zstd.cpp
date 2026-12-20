@@ -22,7 +22,7 @@
 #include <nxemu-module-spec/operating_system.h>
 #include <yuzu_common/logging/log.h>
 #include <common/make_unique_for_overwrite.h>
-#include <yuzu_common/scope_exit.h>
+#include <common/scope_exit.h>
 
 namespace Kernel::HleZstd
 {

@@ -13,7 +13,7 @@
 
 #include "video_settings.h"
 #include "common/alignment.h"
-#include "yuzu_common/range_sets.inc"
+#include "common/range_sets.inc"
 #include "yuzu_common/common_types.h"
 #include "yuzu_common/assert_format.h"
 #include "yuzu_shader_recompiler/exception.h"

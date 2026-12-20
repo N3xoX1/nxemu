@@ -13,11 +13,11 @@
 #include <vector>
 
 #include <nxemu-module-spec/cpu.h>
-#include "yuzu_common/intrusive_list.h"
+#include "common/intrusive_list.h"
 #include "yuzu_common/common_types.h"
 #include "yuzu_common/common_funcs.h"
 
-#include "yuzu_common/intrusive_red_black_tree.h"
+#include "common/intrusive_red_black_tree.h"
 #include "common/scratch_buffer.h"
 #include "common/spin_lock.h"
 #include "core/hle/kernel/k_affinity_mask.h"

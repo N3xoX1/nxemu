@@ -9,7 +9,7 @@
 #include "common/alignment.h"
 #include "common/asserts.h"
 #include "yuzu_common/common_types.h"
-#include "yuzu_common/intrusive_red_black_tree.h"
+#include "common/intrusive_red_black_tree.h"
 #include "common/polyfill_ranges.h"
 #include "core/hle/kernel/memory_types.h"
 #include "core/hle/kernel/slab_helpers.h"

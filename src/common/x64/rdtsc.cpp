@@ -4,9 +4,9 @@
 #include <algorithm>
 #include <thread>
 
-#include "yuzu_common/steady_clock.h"
-#include "yuzu_common/uint128.h"
-#include "yuzu_common/x64/rdtsc.h"
+#include "common/steady_clock.h"
+#include "common/uint128.h"
+#include "common/x64/rdtsc.h"
 
 namespace Common::X64
 {

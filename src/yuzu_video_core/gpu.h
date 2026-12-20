@@ -12,7 +12,7 @@
 #include <mutex>
 #include <vector>
 
-#include "yuzu_common/bit_field.h"
+#include "common/bit_field.h"
 #include "yuzu_common/common_types.h"
 #include "yuzu_common/nvdata.h"
 #include "yuzu_video_core/cdma_pusher.h"

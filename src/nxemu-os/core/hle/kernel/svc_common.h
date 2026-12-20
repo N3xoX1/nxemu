@@ -4,7 +4,7 @@
 #pragma once
 
 #include "yuzu_common/common_types.h"
-#include "yuzu_common/literals.h"
+#include "common/literals.h"
 
 namespace Kernel {
 using Handle = u32;

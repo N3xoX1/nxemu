@@ -14,7 +14,7 @@
 #include <array>
 #include <atomic>
 #include <limits>
-#include "yuzu_common/scope_exit.h"
+#include "common/scope_exit.h"
 #include "yuzu_common/common_types.h"
 #include <yuzu_common/logging/log.h>
 #include "arm_dynarmic.h"
@@ -28,7 +28,7 @@
 #include <common/maths.h>
 #include <yuzu_common/page_table.h>
 #include <yuzu_common/hardware_properties.h>
-#include "yuzu_common/literals.h"
+#include "common/literals.h"
 #include "common/asserts.h"
 
 extern IModuleNotification * g_notify;

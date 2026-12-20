@@ -9,7 +9,7 @@
 #include <semaphore>
 #include <utility>
 
-#include "yuzu_common/scope_exit.h"
+#include "common/scope_exit.h"
 #include "yuzu_common/thread_worker.h"
 
 namespace Vulkan {

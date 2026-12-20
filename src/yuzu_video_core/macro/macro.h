@@ -7,7 +7,7 @@
 #include <span>
 #include <unordered_map>
 #include <vector>
-#include "yuzu_common/bit_field.h"
+#include "common/bit_field.h"
 #include "yuzu_common/common_types.h"
 
 namespace VideoCapture {

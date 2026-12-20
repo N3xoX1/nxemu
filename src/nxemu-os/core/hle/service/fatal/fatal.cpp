@@ -6,7 +6,7 @@
 #include <ctime>
 #include <fmt/chrono.h>
 #include "yuzu_common/logging/log.h"
-#include "yuzu_common/swap.h"
+#include "common/swap.h"
 #include "yuzu_common/common_types.h"
 #include "core/core.h"
 #include "core/hle/service/fatal/fatal.h"

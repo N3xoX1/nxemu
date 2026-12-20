@@ -6,10 +6,10 @@
 #include <array>
 #include <type_traits>
 
-#include "yuzu_common/bit_field.h"
+#include "common/bit_field.h"
 #include "yuzu_common/common_funcs.h"
 #include "yuzu_common/common_types.h"
-#include "yuzu_common/uuid.h"
+#include "common/uuid.h"
 
 namespace Service::Mii {
 

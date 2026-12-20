@@ -12,7 +12,7 @@
 
 #include "common/alignment.h"
 #include "common/bit_cast.h"
-#include "yuzu_common/bit_util.h"
+#include "common/bit_util.h"
 #include "yuzu_common/common_types.h"
 #include "common/virtual_buffer.h"
 #include "yuzu_common/assert_format.h"

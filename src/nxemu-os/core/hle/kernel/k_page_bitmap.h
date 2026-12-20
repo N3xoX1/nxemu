@@ -9,9 +9,9 @@
 
 #include "common/alignment.h"
 #include "common/asserts.h"
-#include "yuzu_common/bit_util.h"
+#include "common/bit_util.h"
 #include "yuzu_common/common_types.h"
-#include "yuzu_common/tiny_mt.h"
+#include "common/tiny_mt.h"
 #include "core/hle/kernel/k_system_control.h"
 
 namespace Kernel {

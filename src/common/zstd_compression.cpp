@@ -4,7 +4,7 @@
 #include <algorithm>
 #include <zstd.h>
 
-#include "yuzu_common/zstd_compression.h"
+#include "common/zstd_compression.h"
 
 namespace Common::Compression
 {

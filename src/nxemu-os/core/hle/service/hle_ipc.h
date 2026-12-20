@@ -15,7 +15,7 @@
 #include "yuzu_common/assert_format.h"
 #include "yuzu_common/common_types.h"
 #include "common/concepts.h"
-#include "yuzu_common/swap.h"
+#include "common/swap.h"
 #include "core/hle/ipc.h"
 #include "core/hle/kernel/k_handle_table.h"
 #include "core/hle/kernel/svc_common.h"

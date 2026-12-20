@@ -8,9 +8,9 @@
 #if defined(_WIN32) && (defined(_M_X64) || defined(ARCHITECTURE_x86_64))
 #include <Windows.h>
 #undef CreateEvent
-#include "yuzu_common/x64/cpu_detect.h"
+#include "common/x64/cpu_detect.h"
 #include "yuzu_common/common_types.h"
-#include "yuzu_common/x64/rdtsc.h"
+#include "common/x64/rdtsc.h"
 #elif !defined(_WIN32)
 #include <time.h>
 #endif

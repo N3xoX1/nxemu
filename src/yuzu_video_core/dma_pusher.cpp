@@ -7,7 +7,7 @@
 #include <cstring>
 
 #include "video_settings.h"
-#include "yuzu_common/cityhash.h"
+#include "common/cityhash.h"
 #include "yuzu_common/common_types.h"
 #include "yuzu_common/logging/log.h"
 #include "common/asserts.h"

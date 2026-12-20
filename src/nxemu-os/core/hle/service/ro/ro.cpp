@@ -8,7 +8,7 @@
 #include <vector>
 #include <common/sha256.h>
 
-#include "yuzu_common/scope_exit.h"
+#include "common/scope_exit.h"
 #include "yuzu_common/common_types.h"
 #include "yuzu_common/logging/log.h"
 #include "core/hle/kernel/k_process.h"

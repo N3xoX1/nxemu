@@ -8,7 +8,7 @@
 #include <unordered_set>
 
 #include <nxemu-module-spec/operating_system.h>
-#include <yuzu_common/hex_util.h>
+#include <common/hex_util.h>
 #include <yuzu_common/logging/log.h>
 
 namespace Loader::HleZstdPatcher

@@ -7,7 +7,7 @@
 #include <cstring>
 #include <type_traits>
 
-#include "yuzu_common/bit_field.h"
+#include "common/bit_field.h"
 #include "yuzu_common/common_funcs.h"
 #include "yuzu_common/common_types.h"
 #include "yuzu_video_core/ir/ir_types.h"

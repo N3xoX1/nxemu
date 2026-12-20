@@ -17,12 +17,12 @@
 #ifdef _WIN32
 #include <windows.h>
 #endif
-#include "yuzu_common/scope_exit.h"
+#include "common/scope_exit.h"
 #include "yuzu_common/common_types.h"
 #include <vector>
 
 #include "common/bit_cast.h"
-#include "yuzu_common/cityhash.h"
+#include "common/cityhash.h"
 #include "yuzu_common/fs/fs.h"
 #include "yuzu_common/fs/path_util.h"
 #include "yuzu_common/thread_worker.h"

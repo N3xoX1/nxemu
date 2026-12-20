@@ -1,10 +1,6 @@
 add_library(yuzu_common STATIC
     address_space.cpp
     assert_format.h
-    bit_field.h
-    bit_util.h
-    cityhash.cpp
-    cityhash.h
     common_funcs.h
     common_types.h
     fs/file.cpp
@@ -19,10 +15,6 @@ add_library(yuzu_common STATIC
     fs/fs_util.h
     fs/path_util.cpp
     fs/path_util.h
-    hex_util.cpp
-    hex_util.h
-    intrusive_red_black_tree.h
-    literals.h
     logging/backend.cpp
     logging/backend.h
     logging/filter.cpp
@@ -37,26 +29,13 @@ add_library(yuzu_common STATIC
     page_table.h
     param_package.cpp
     param_package.h
-    range_sets.h
-    range_sets.inc
-    scope_exit.h
     socket_types.h
-    steady_clock.cpp
-    steady_clock.h
     string_util.cpp
     string_util.h
-    swap.h
-    thread.cpp
-    thread.h
     thread_worker.h
-    tiny_mt.h
     typed_address.h
-    uuid.cpp
-    uuid.h
     wall_clock.cpp
     wall_clock.h
-    zstd_compression.cpp
-    zstd_compression.h
 )
 
 if(ANDROID)
@@ -71,12 +50,8 @@ endif()
 if(ARCHITECTURE_x86_64)
     target_sources(yuzu_common
         PRIVATE
-            x64/cpu_detect.cpp
-            x64/cpu_detect.h
             x64/native_clock.cpp
             x64/native_clock.h
-            x64/rdtsc.cpp
-            x64/rdtsc.h
     )
 endif()
 
@@ -103,7 +78,6 @@ target_include_directories(yuzu_common PUBLIC
 )
 
 target_link_libraries(yuzu_common PUBLIC common Boost::headers fmt::fmt Threads::Threads)
-target_link_libraries(yuzu_common PRIVATE zstd::zstd)
 
 if(APPLE)
     find_library(YUZU_COMMON_COREFOUNDATION_FRAMEWORK CoreFoundation REQUIRED)

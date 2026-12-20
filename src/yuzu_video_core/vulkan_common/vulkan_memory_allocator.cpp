@@ -9,7 +9,7 @@
 #include "common/alignment.h"
 #include "yuzu_common/assert_format.h"
 #include "yuzu_common/common_types.h"
-#include "yuzu_common/literals.h"
+#include "common/literals.h"
 #include "yuzu_common/logging/log.h"
 #include "common/polyfill_ranges.h"
 #include "yuzu_video_core/vulkan_common/vma.h"

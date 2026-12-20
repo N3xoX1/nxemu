@@ -17,9 +17,9 @@
 #include "yuzu_common/fs/fs.h"
 #include "yuzu_common/fs/fs_paths.h"
 #include "yuzu_common/fs/path_util.h"
-#include "yuzu_common/literals.h"
+#include "common/literals.h"
 #include "common/polyfill_thread.h"
-#include "yuzu_common/thread.h"
+#include "common/thread.h"
 
 #include "yuzu_common/logging/backend.h"
 #include "yuzu_common/logging/log.h"

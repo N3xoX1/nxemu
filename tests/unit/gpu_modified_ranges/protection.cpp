@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include "../fast_copy/fixture.h"
 #include "nxemu-video/video_settings.h"
-#include "yuzu_common/range_sets.inc"
+#include "common/range_sets.inc"
 #include "yuzu_common/common_types.h"
 #include "yuzu_video_core/buffer_cache/gpu_modified_ranges.h"
 #include <chrono>

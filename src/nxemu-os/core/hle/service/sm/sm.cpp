@@ -5,7 +5,7 @@
 #include <tuple>
 #include "common/asserts.h"
 #include "yuzu_common/logging/log.h"
-#include "yuzu_common/scope_exit.h"
+#include "common/scope_exit.h"
 #include "yuzu_common/common_types.h"
 #include "core/core.h"
 #include "core/hle/kernel/k_client_port.h"

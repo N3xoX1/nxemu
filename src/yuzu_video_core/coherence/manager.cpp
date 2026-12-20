@@ -8,7 +8,7 @@
 #include <string>
 
 #include "yuzu_common/logging/log.h"
-#include "yuzu_common/range_sets.inc"
+#include "common/range_sets.inc"
 
 namespace VideoCommon::Coherence {
 namespace {

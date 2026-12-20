@@ -8,7 +8,7 @@
 
 #include "applets/applet.h"
 #include "core/hle/service/am/frontend/applet_profile_select.h"
-#include "yuzu_common/uuid.h"
+#include "common/uuid.h"
 
 struct ProfileSelectParameters
 {

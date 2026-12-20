@@ -18,7 +18,7 @@
 #include <unordered_map>
 #include <vector>
 
-#include "yuzu_common/range_sets.inc"
+#include "common/range_sets.inc"
 #include "yuzu_video_core/coherence/manager.h"
 #include "yuzu_video_core/lifetime/resource_lifetime.h"
 

@@ -7,7 +7,7 @@
 #include <time.h>
 #endif
 
-#include "yuzu_common/steady_clock.h"
+#include "common/steady_clock.h"
 
 namespace Common
 {

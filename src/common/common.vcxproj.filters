@@ -27,7 +27,16 @@
     <ClInclude Include="bit_cast.h">
       <Filter>Header Files</Filter>
     </ClInclude>
+    <ClInclude Include="bit_field.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
+    <ClInclude Include="bit_util.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
     <ClInclude Include="bounded_threadsafe_queue.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
+    <ClInclude Include="cityhash.h">
       <Filter>Header Files</Filter>
     </ClInclude>
     <ClInclude Include="concepts.h">
@@ -48,16 +57,28 @@
     <ClInclude Include="file.h">
       <Filter>Header Files</Filter>
     </ClInclude>
+    <ClInclude Include="hex_util.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
     <ClInclude Include="interface_pointer.h">
       <Filter>Header Files</Filter>
     </ClInclude>
     <ClInclude Include="interface_pointer_def.h">
       <Filter>Header Files</Filter>
     </ClInclude>
+    <ClInclude Include="intrusive_list.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
+    <ClInclude Include="intrusive_red_black_tree.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
     <ClInclude Include="json.h">
       <Filter>Header Files</Filter>
     </ClInclude>
     <ClInclude Include="json_util.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
+    <ClInclude Include="literals.h">
       <Filter>Header Files</Filter>
     </ClInclude>
     <ClInclude Include="make_unique_for_overwrite.h">
@@ -96,6 +117,12 @@
     <ClInclude Include="random_seed.h">
       <Filter>Header Files</Filter>
     </ClInclude>
+    <ClInclude Include="range_sets.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
+    <ClInclude Include="scope_exit.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
     <ClInclude Include="scratch_buffer.h">
       <Filter>Header Files</Filter>
     </ClInclude>
@@ -114,10 +141,28 @@
     <ClInclude Include="std_string.h">
       <Filter>Header Files</Filter>
     </ClInclude>
+    <ClInclude Include="steady_clock.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
+    <ClInclude Include="swap.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
+    <ClInclude Include="thread.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
+    <ClInclude Include="tiny_mt.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
     <ClInclude Include="tree.h">
       <Filter>Header Files</Filter>
     </ClInclude>
+    <ClInclude Include="uint128.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
     <ClInclude Include="unique_function.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
+    <ClInclude Include="uuid.h">
       <Filter>Header Files</Filter>
     </ClInclude>
     <ClInclude Include="vector_math.h">
@@ -126,9 +171,21 @@
     <ClInclude Include="virtual_buffer.h">
       <Filter>Header Files</Filter>
     </ClInclude>
+    <ClInclude Include="x64\cpu_detect.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
+    <ClInclude Include="x64\rdtsc.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
+    <ClInclude Include="zstd_compression.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
   </ItemGroup>
   <ItemGroup>
     <ClCompile Include="base64.cpp">
+      <Filter>Source Files</Filter>
+    </ClCompile>
+    <ClCompile Include="cityhash.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>
     <ClCompile Include="dynamic_library.cpp">
@@ -138,6 +195,9 @@
       <Filter>Source Files</Filter>
     </ClCompile>
     <ClCompile Include="file.cpp">
+      <Filter>Source Files</Filter>
+    </ClCompile>
+    <ClCompile Include="hex_util.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>
     <ClCompile Include="json.cpp">
@@ -170,7 +230,25 @@
     <ClCompile Include="std_string.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>
+    <ClCompile Include="steady_clock.cpp">
+      <Filter>Source Files</Filter>
+    </ClCompile>
+    <ClCompile Include="thread.cpp">
+      <Filter>Source Files</Filter>
+    </ClCompile>
+    <ClCompile Include="uuid.cpp">
+      <Filter>Source Files</Filter>
+    </ClCompile>
     <ClCompile Include="virtual_buffer.cpp">
+      <Filter>Source Files</Filter>
+    </ClCompile>
+    <ClCompile Include="x64\cpu_detect.cpp">
+      <Filter>Source Files</Filter>
+    </ClCompile>
+    <ClCompile Include="x64\rdtsc.cpp">
+      <Filter>Source Files</Filter>
+    </ClCompile>
+    <ClCompile Include="zstd_compression.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>
   </ItemGroup>
