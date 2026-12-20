@@ -519,8 +519,7 @@ void PhysicalDependencyTracker::ClearAllLiveEntries() {
     m_partial_write_index.Clear();
     m_read_index.Clear();
     m_live_writer_serials.clear();
-    for (std::map<std::uint64_t, std::pair<std::uint32_t, CommandRecord>>& m :
-         m_live_reader_serials_by_queue) {
+    for (std::map<std::uint64_t, LiveSerialRef>& m : m_live_reader_serials_by_queue) {
         m.clear();
     }
     for (std::optional<CommandRecord>& unk : m_unknown_writers) {
@@ -562,15 +561,19 @@ std::uint32_t PhysicalDependencyTracker::AllocEntry(const PhysicalAccess& access
     }
     const std::size_t q_idx =
         std::min(static_cast<std::size_t>(cmd.queue), CommandHazardSummary::kTrackedQueues - 1);
-    std::map<std::uint64_t, std::pair<std::uint32_t, CommandRecord>>& serial_map =
+    std::map<std::uint64_t, LiveSerialRef>& serial_map =
         access.intent == AccessIntent::Write ? m_live_writer_serials
                                              : m_live_reader_serials_by_queue[q_idx];
-    std::map<std::uint64_t, std::pair<std::uint32_t, CommandRecord>>::iterator sit =
-        serial_map.find(cmd.serial);
+    std::map<std::uint64_t, LiveSerialRef>::iterator sit = serial_map.find(cmd.serial);
     if (sit == serial_map.end()) {
-        serial_map.emplace_hint(serial_map.end(), cmd.serial, std::make_pair(1u, cmd));
+        serial_map.emplace_hint(serial_map.end(), cmd.serial,
+                                LiveSerialRef{.tick = cmd.tick,
+                                              .count = 1u,
+                                              .pass_id = cmd.pass_id,
+                                              .kind = cmd.kind,
+                                              .queue = cmd.queue});
     } else {
-        ++sit->second.first;
+        ++sit->second.count;
     }
     IndexEntry(id);
     return id;
@@ -583,16 +586,15 @@ void PhysicalDependencyTracker::FreeEntry(std::uint32_t entry_id) {
     }
     const std::size_t q_idx =
         std::min(static_cast<std::size_t>(e.cmd.queue), CommandHazardSummary::kTrackedQueues - 1);
-    std::map<std::uint64_t, std::pair<std::uint32_t, CommandRecord>>& serial_map =
+    std::map<std::uint64_t, LiveSerialRef>& serial_map =
         e.access.intent == AccessIntent::Write ? m_live_writer_serials
                                                : m_live_reader_serials_by_queue[q_idx];
-    const std::map<std::uint64_t, std::pair<std::uint32_t, CommandRecord>>::iterator sit =
-        serial_map.find(e.cmd.serial);
+    const std::map<std::uint64_t, LiveSerialRef>::iterator sit = serial_map.find(e.cmd.serial);
     if (sit != serial_map.end()) {
-        if (sit->second.first <= 1) {
+        if (sit->second.count <= 1) {
             serial_map.erase(sit);
         } else {
-            --sit->second.first;
+            --sit->second.count;
         }
     }
     UnindexEntry(entry_id);
@@ -619,11 +621,12 @@ void PhysicalDependencyTracker::IndexEntry(std::uint32_t entry_id) {
         constexpr std::uint64_t kPagesPerSuperShift = kSuperBits - kPageBits;
         for (std::uint64_t p = first_p; p <= last_p; ++p) {
             PageChunk& chunk = idx.page_chunks[p >> kPagesPerSuperShift];
-            std::vector<std::uint32_t>& vec = chunk.pages[p];
-            if (vec.empty()) {
+            PageBucket& pb = chunk.pages[p];
+            if (pb.entries.empty()) {
                 ++idx.page_count;
             }
-            vec.push_back(entry_id);
+            pb.entries.push_back(entry_id);
+            pb.flags = PageBucket::kDirty;
             chunk.summary_dirty = true;
         }
         break;
@@ -677,18 +680,18 @@ void PhysicalDependencyTracker::UnindexEntry(std::uint32_t entry_id) {
                 continue;
             }
             PageChunk& chunk = chunk_it->second;
-            const std::map<std::uint64_t, std::vector<std::uint32_t>>::iterator page_it =
-                chunk.pages.find(p);
+            const std::map<std::uint64_t, PageBucket>::iterator page_it = chunk.pages.find(p);
             if (page_it == chunk.pages.end()) {
                 continue;
             }
-            std::vector<std::uint32_t>& vec = page_it->second;
+            std::vector<std::uint32_t>& vec = page_it->second.entries;
             const std::vector<std::uint32_t>::iterator it =
                 std::find(vec.begin(), vec.end(), entry_id);
             if (it != vec.end()) {
                 *it = vec.back();
                 vec.pop_back();
             }
+            page_it->second.flags = PageBucket::kDirty;
             chunk.summary_dirty = true;
             if (vec.empty()) {
                 chunk.pages.erase(page_it);
@@ -718,6 +721,48 @@ void PhysicalDependencyTracker::UnindexEntry(std::uint32_t entry_id) {
     }
 }
 
+void PhysicalDependencyTracker::RefreshPageBucketSummary(PageBucket& pb) {
+    std::uint8_t flags = 0;
+    std::uint64_t max_serial = 0;
+    std::uint32_t latest_id = 0;
+    bool have_sample = false;
+    ResourceDomain first_domain = ResourceDomain::Raw;
+    std::uint64_t first_res_id = 0;
+    QueueId first_queue = QueueId::Graphics;
+    for (const std::uint32_t id : pb.entries) {
+        const LiveEntry& e = m_entries[id];
+        if (!e.active) {
+            continue;
+        }
+        if (e.access.resource.domain == ResourceDomain::Image) {
+            flags = static_cast<std::uint8_t>(flags | PageBucket::kHasImage);
+        }
+        if ((flags & PageBucket::kHasUnconsumed) == 0 &&
+            m_writers.find(e.cmd.serial) != m_writers.end()) {
+            flags = static_cast<std::uint8_t>(flags | PageBucket::kHasUnconsumed);
+        }
+        if (e.cmd.serial > max_serial) {
+            max_serial = e.cmd.serial;
+            latest_id = id;
+        }
+        if (!have_sample) {
+            first_domain = e.access.resource.domain;
+            first_res_id = e.access.resource.id;
+            first_queue = e.cmd.queue;
+            have_sample = true;
+        } else {
+            if (e.access.resource.domain != first_domain || e.access.resource.id != first_res_id) {
+                flags = static_cast<std::uint8_t>(flags | PageBucket::kMultiResource);
+            }
+            if (e.cmd.queue != first_queue) {
+                flags = static_cast<std::uint8_t>(flags | PageBucket::kMultiQueue);
+            }
+        }
+    }
+    pb.latest_entry_id = latest_id;
+    pb.flags = flags;
+}
+
 void PhysicalDependencyTracker::RefreshPageChunkSummary(PageChunk& chunk) {
     chunk.has_image_entry = false;
     chunk.has_unconsumed = false;
@@ -730,7 +775,7 @@ void PhysicalDependencyTracker::RefreshPageChunkSummary(PageChunk& chunk) {
     bool have_sample = false;
     for (const auto& [page, bucket] : chunk.pages) {
         (void)page;
-        for (const std::uint32_t id : bucket) {
+        for (const std::uint32_t id : bucket.entries) {
             const LiveEntry& e = m_entries[id];
             if (!e.active) {
                 continue;
@@ -820,18 +865,18 @@ void PhysicalDependencyTracker::GatherOverlappingEntries(SpatialIndex& index,
         for (std::map<std::uint64_t, PageChunk>::const_iterator cit =
                  index.page_chunks.lower_bound(first_chunk);
              cit != index.page_chunks.end() && cit->first <= last_chunk; ++cit) {
-            const std::map<std::uint64_t, std::vector<std::uint32_t>>& pages = cit->second.pages;
+            const std::map<std::uint64_t, PageBucket>& pages = cit->second.pages;
             if (first_page == last_page) {
-                const std::map<std::uint64_t, std::vector<std::uint32_t>>::const_iterator pit =
+                const std::map<std::uint64_t, PageBucket>::const_iterator pit =
                     pages.find(first_page);
                 if (pit != pages.end()) {
-                    collect(pit->second, false);
+                    collect(pit->second.entries, false);
                 }
             } else {
-                for (std::map<std::uint64_t, std::vector<std::uint32_t>>::const_iterator pit =
+                for (std::map<std::uint64_t, PageBucket>::const_iterator pit =
                          pages.lower_bound(first_page);
                      pit != pages.end() && pit->first <= last_page; ++pit) {
-                    collect(pit->second, false);
+                    collect(pit->second.entries, false);
                 }
             }
         }
@@ -1284,10 +1329,11 @@ CommandHazardSummary PhysicalDependencyTracker::CommitActiveCommandLocked() {
     }
     const bool allow_chunk_fast_path = !exact_oracle_mode;
 
-    // Reusable O(1) PageChunk fast-path query helper for RAW, WAR, and WAW.
+    // Reusable O(1) 256 KiB PageChunk + 4 KiB PageBucket fast-path query helper for RAW/WAR/WAW.
     const auto gather_with_chunk_summary = [&](SpatialIndex& idx, const PhysicalAccess& query,
-                                               bool for_reads_war, auto&& on_full_chunk) -> bool {
-        bool skipped_any_chunk = false;
+                                               bool for_reads_war, auto&& on_full_chunk,
+                                               auto&& on_full_page) -> bool {
+        bool skipped_any = false;
         m_query_scratch.clear();
         const std::uint64_t epoch = ++m_query_epoch;
         const auto collect = [&](const std::vector<std::uint32_t>& bucket, bool filter_4k_page) {
@@ -1328,6 +1374,35 @@ CommandHazardSummary PhysicalDependencyTracker::CommitActiveCommandLocked() {
         gather_map(idx.super_buckets, kSuperBits);
         gather_map(idx.mega_buckets, kMegaBits);
 
+        const auto visit_page = [&](std::uint64_t page_key, PageBucket& pb) {
+            const std::uint64_t page_begin = page_key << kPageBits;
+            const std::uint64_t page_end = (page_key + 1) << kPageBits;
+            if (pb.entries.size() > 1 && query.range.begin <= page_begin &&
+                query.range.end >= page_end) {
+                if ((pb.flags & PageBucket::kDirty) != 0) {
+                    RefreshPageBucketSummary(pb);
+                }
+                const bool image_safe = (pb.flags & PageBucket::kHasImage) == 0 ||
+                                        query.resource.domain != ResourceDomain::Image;
+                if (image_safe) {
+                    if (for_reads_war) {
+                        if ((pb.flags & PageBucket::kMultiQueue) == 0 && !pb.entries.empty()) {
+                            on_full_page(pb);
+                            return;
+                        }
+                    } else if ((pb.flags & PageBucket::kHasUnconsumed) == 0 &&
+                               !pb.entries.empty()) {
+                        skipped_any = true;
+                        on_full_page(pb);
+                        return;
+                    } else if ((pb.flags & PageBucket::kHasUnconsumed) != 0) {
+                        pb.flags = static_cast<std::uint8_t>(pb.flags & ~PageBucket::kHasUnconsumed);
+                    }
+                }
+            }
+            collect(pb.entries, false);
+        };
+
         if (!idx.page_chunks.empty()) {
             const std::uint64_t first_chunk = query.range.begin >> kSuperBits;
             const std::uint64_t last_chunk = (query.range.end - 1) >> kSuperBits;
@@ -1349,7 +1424,7 @@ CommandHazardSummary PhysicalDependencyTracker::CommitActiveCommandLocked() {
                         !chunk.has_image_entry || query.resource.domain != ResourceDomain::Image;
                     if (image_safe && (for_reads_war || !chunk.has_unconsumed) &&
                         chunk.max_serial != 0) {
-                        skipped_any_chunk = true;
+                        skipped_any = true;
                         on_full_chunk(chunk);
                         continue;
                     }
@@ -1358,21 +1433,21 @@ CommandHazardSummary PhysicalDependencyTracker::CommitActiveCommandLocked() {
                     }
                 }
                 if (first_page == last_page) {
-                    const std::map<std::uint64_t, std::vector<std::uint32_t>>::const_iterator pit =
+                    const std::map<std::uint64_t, PageBucket>::iterator pit =
                         chunk.pages.find(first_page);
                     if (pit != chunk.pages.end()) {
-                        collect(pit->second, false);
+                        visit_page(pit->first, pit->second);
                     }
                 } else {
-                    for (std::map<std::uint64_t, std::vector<std::uint32_t>>::const_iterator pit =
+                    for (std::map<std::uint64_t, PageBucket>::iterator pit =
                              chunk.pages.lower_bound(first_page);
                          pit != chunk.pages.end() && pit->first <= last_page; ++pit) {
-                        collect(pit->second, false);
+                        visit_page(pit->first, pit->second);
                     }
                 }
             }
         }
-        return skipped_any_chunk;
+        return skipped_any;
     };
 
     // 1. Evaluate Reads against existing live Writers (RAW).
@@ -1386,11 +1461,10 @@ CommandHazardSummary PhysicalDependencyTracker::CommitActiveCommandLocked() {
             CommandRecord latest_cmd{};
             if (exact_oracle_mode) {
                 for (const auto& [serial, entry] : m_live_writer_serials) {
-                    const CommandRecord& wrec = entry.second;
                     PushCandidateSerial(m_seen_raw_scratch, serial);
                     if (serial > latest) {
                         latest = serial;
-                        latest_cmd = wrec;
+                        latest_cmd = entry.ToRecord(serial);
                     }
                 }
                 for (const std::optional<CommandRecord>& uw : m_unknown_writers) {
@@ -1406,9 +1480,10 @@ CommandHazardSummary PhysicalDependencyTracker::CommitActiveCommandLocked() {
             } else {
                 summary.used_chunk_summary = true;
                 if (!m_live_writer_serials.empty()) {
-                    const CommandRecord& wrec = m_live_writer_serials.rbegin()->second.second;
-                    latest = wrec.serial;
-                    latest_cmd = wrec;
+                    const std::map<std::uint64_t, LiveSerialRef>::const_reverse_iterator it =
+                        m_live_writer_serials.rbegin();
+                    latest = it->first;
+                    latest_cmd = it->second.ToRecord(it->first);
                 }
                 for (const std::optional<CommandRecord>& uw : m_unknown_writers) {
                     if (uw.has_value() && uw->serial > latest) {
@@ -1477,10 +1552,21 @@ CommandHazardSummary PhysicalDependencyTracker::CommitActiveCommandLocked() {
                                chunk.has_multiple_resources ? nullptr : &chunk.sample_access,
                                &r.access);
         };
+        const auto on_raw_page = [&](const PageBucket& pb) {
+            const LiveEntry& latest = m_entries[pb.latest_entry_id];
+            summary.has_raw = true;
+            summary.used_chunk_summary = true;
+            summary.latest_raw_producer = std::max(summary.latest_raw_producer, latest.cmd.serial);
+            ++m_stats.raw_hazards;
+            record_hazard_meta(latest.cmd,
+                               (pb.flags & PageBucket::kMultiResource) != 0 ? nullptr
+                                                                            : &latest.access,
+                               &r.access);
+        };
         bool skipped_full_write_chunks = false;
         if (allow_chunk_fast_path) {
-            skipped_full_write_chunks =
-                gather_with_chunk_summary(m_write_index, r.access, false, on_raw_chunk);
+            skipped_full_write_chunks = gather_with_chunk_summary(
+                m_write_index, r.access, false, on_raw_chunk, on_raw_page);
         } else {
             GatherOverlappingEntries(m_write_index, r.access.range, m_query_scratch);
         }
@@ -1511,7 +1597,8 @@ CommandHazardSummary PhysicalDependencyTracker::CommitActiveCommandLocked() {
             }
         }
         if (allow_chunk_fast_path) {
-            gather_with_chunk_summary(m_partial_write_index, r.access, false, on_raw_chunk);
+            (void)gather_with_chunk_summary(m_partial_write_index, r.access, false, on_raw_chunk,
+                                            on_raw_page);
         } else {
             GatherOverlappingEntries(m_partial_write_index, r.access.range, m_query_scratch);
         }
@@ -1535,11 +1622,10 @@ CommandHazardSummary PhysicalDependencyTracker::CommitActiveCommandLocked() {
             CommandRecord latest_r_cmd{};
             if (exact_oracle_mode) {
                 for (const auto& [serial, entry] : m_live_writer_serials) {
-                    const CommandRecord& wrec = entry.second;
                     PushCandidateSerial(m_seen_waw_scratch, serial);
                     if (serial > latest_w) {
                         latest_w = serial;
-                        latest_w_cmd = wrec;
+                        latest_w_cmd = entry.ToRecord(serial);
                     }
                 }
                 for (const std::optional<CommandRecord>& uw : m_unknown_writers) {
@@ -1555,9 +1641,10 @@ CommandHazardSummary PhysicalDependencyTracker::CommitActiveCommandLocked() {
             } else {
                 summary.used_chunk_summary = true;
                 if (!m_live_writer_serials.empty()) {
-                    const CommandRecord& wrec = m_live_writer_serials.rbegin()->second.second;
-                    latest_w = wrec.serial;
-                    latest_w_cmd = wrec;
+                    const std::map<std::uint64_t, LiveSerialRef>::const_reverse_iterator it =
+                        m_live_writer_serials.rbegin();
+                    latest_w = it->first;
+                    latest_w_cmd = it->second.ToRecord(it->first);
                 }
                 for (const std::optional<CommandRecord>& uw : m_unknown_writers) {
                     if (uw.has_value() && uw->serial > latest_w) {
@@ -1568,8 +1655,9 @@ CommandHazardSummary PhysicalDependencyTracker::CommitActiveCommandLocked() {
             }
             for (std::size_t q = 0; q < CommandHazardSummary::kTrackedQueues; ++q) {
                 if (!m_live_reader_serials_by_queue[q].empty()) {
-                    const CommandRecord& rrec =
-                        m_live_reader_serials_by_queue[q].rbegin()->second.second;
+                    const std::map<std::uint64_t, LiveSerialRef>::const_reverse_iterator it =
+                        m_live_reader_serials_by_queue[q].rbegin();
+                    const CommandRecord rrec = it->second.ToRecord(it->first);
                     RecordWarByQueue(summary, rrec);
                     if (rrec.serial > latest_r) {
                         latest_r = rrec.serial;
@@ -1621,21 +1709,37 @@ CommandHazardSummary PhysicalDependencyTracker::CommitActiveCommandLocked() {
             continue;
         }
         if (allow_chunk_fast_path) {
-            gather_with_chunk_summary(m_read_index, w.access, true, [&](const PageChunk& chunk) {
-                summary.has_war = true;
-                for (std::size_t q = 0; q < CommandHazardSummary::kTrackedQueues; ++q) {
-                    if ((chunk.queue_mask & (std::uint8_t{1} << q)) != 0) {
-                        const CommandRecord& qrec = chunk.latest_cmd_by_queue[q];
-                        RecordWarByQueue(summary, qrec);
-                        summary.latest_war_producer =
-                            std::max(summary.latest_war_producer, qrec.serial);
+            (void)gather_with_chunk_summary(
+                m_read_index, w.access, true,
+                [&](const PageChunk& chunk) {
+                    summary.has_war = true;
+                    for (std::size_t q = 0; q < CommandHazardSummary::kTrackedQueues; ++q) {
+                        if ((chunk.queue_mask & (std::uint8_t{1} << q)) != 0) {
+                            const CommandRecord& qrec = chunk.latest_cmd_by_queue[q];
+                            RecordWarByQueue(summary, qrec);
+                            summary.latest_war_producer =
+                                std::max(summary.latest_war_producer, qrec.serial);
+                        }
                     }
-                }
-                ++m_stats.war_hazards;
-                record_hazard_meta(chunk.latest_cmd,
-                                   chunk.has_multiple_resources ? nullptr : &chunk.sample_access,
-                                   &w.access);
-            });
+                    ++m_stats.war_hazards;
+                    record_hazard_meta(chunk.latest_cmd,
+                                       chunk.has_multiple_resources ? nullptr
+                                                                    : &chunk.sample_access,
+                                       &w.access);
+                },
+                [&](const PageBucket& pb) {
+                    const LiveEntry& latest = m_entries[pb.latest_entry_id];
+                    summary.has_war = true;
+                    RecordWarByQueue(summary, latest.cmd);
+                    summary.latest_war_producer =
+                        std::max(summary.latest_war_producer, latest.cmd.serial);
+                    ++m_stats.war_hazards;
+                    record_hazard_meta(latest.cmd,
+                                       (pb.flags & PageBucket::kMultiResource) != 0
+                                           ? nullptr
+                                           : &latest.access,
+                                       &w.access);
+                });
         } else {
             GatherOverlappingEntries(m_read_index, w.access.range, m_query_scratch);
         }
@@ -1689,10 +1793,21 @@ CommandHazardSummary PhysicalDependencyTracker::CommitActiveCommandLocked() {
                                chunk.has_multiple_resources ? nullptr : &chunk.sample_access,
                                &w.access);
         };
+        const auto on_waw_page = [&](const PageBucket& pb) {
+            const LiveEntry& latest = m_entries[pb.latest_entry_id];
+            summary.has_waw = true;
+            summary.used_chunk_summary = true;
+            summary.latest_waw_producer = std::max(summary.latest_waw_producer, latest.cmd.serial);
+            ++m_stats.waw_hazards;
+            record_hazard_meta(latest.cmd,
+                               (pb.flags & PageBucket::kMultiResource) != 0 ? nullptr
+                                                                            : &latest.access,
+                               &w.access);
+        };
         bool skipped_full_write_chunks = false;
         if (allow_chunk_fast_path) {
-            skipped_full_write_chunks =
-                gather_with_chunk_summary(m_write_index, w.access, false, on_waw_chunk);
+            skipped_full_write_chunks = gather_with_chunk_summary(
+                m_write_index, w.access, false, on_waw_chunk, on_waw_page);
         } else {
             GatherOverlappingEntries(m_write_index, w.access.range, m_query_scratch);
         }
@@ -1743,7 +1858,8 @@ CommandHazardSummary PhysicalDependencyTracker::CommitActiveCommandLocked() {
             }
         }
         if (allow_chunk_fast_path) {
-            gather_with_chunk_summary(m_partial_write_index, w.access, false, on_waw_chunk);
+            (void)gather_with_chunk_summary(m_partial_write_index, w.access, false, on_waw_chunk,
+                                            on_waw_page);
         } else {
             GatherOverlappingEntries(m_partial_write_index, w.access.range, m_query_scratch);
         }
@@ -2170,6 +2286,52 @@ PhysicalDependencyTracker::QueryLiveReaders(const PhysicalInterval& range) {
     return out;
 }
 
+std::size_t PhysicalDependencyTracker::PruneCompleted(const TimelinePoint& completed) {
+    if (!Enabled()) {
+        return 0;
+    }
+    std::scoped_lock lock{m_mutex};
+    std::size_t pruned = 0;
+    const auto is_done = [&](const CommandRecord& rec) noexcept -> bool {
+        if (rec.tick == 0) {
+            return false;
+        }
+        const std::size_t q = static_cast<std::size_t>(rec.queue);
+        return q < kMaxLifetimeQueues && completed.ticks[q] >= rec.tick;
+    };
+    for (std::uint32_t id = 0; id < static_cast<std::uint32_t>(m_entries.size()); ++id) {
+        if (m_entries[id].active && is_done(m_entries[id].cmd)) {
+            m_writers.erase(m_entries[id].cmd.serial);
+            FreeEntry(id);
+            ++pruned;
+        }
+    }
+    for (std::optional<CommandRecord>& uw : m_unknown_writers) {
+        if (uw.has_value() && is_done(*uw)) {
+            m_writers.erase(uw->serial);
+            uw.reset();
+            ++pruned;
+        }
+    }
+    for (std::optional<CommandRecord>& ur : m_unknown_readers) {
+        if (ur.has_value() && is_done(*ur)) {
+            ur.reset();
+            ++pruned;
+        }
+    }
+    m_stats.live_entries = m_live_entry_count;
+    m_stats.live_pages = m_write_index.page_count + m_partial_write_index.page_count +
+                         m_read_index.page_count + m_write_index.super_buckets.size() +
+                         m_partial_write_index.super_buckets.size() +
+                         m_read_index.super_buckets.size() + m_write_index.mega_buckets.size() +
+                         m_partial_write_index.mega_buckets.size() +
+                         m_read_index.mega_buckets.size();
+    m_stats.live_large_entries = m_write_index.huge_entries.size() +
+                                 m_partial_write_index.huge_entries.size() +
+                                 m_read_index.huge_entries.size();
+    return pruned;
+}
+
 std::size_t PhysicalDependencyTracker::EstimateMemoryBytesLocked() const noexcept {
     constexpr std::size_t kTreeNodeOverhead = 32;
     constexpr std::size_t kHashNodeOverhead = 16;
@@ -2188,10 +2350,10 @@ std::size_t PhysicalDependencyTracker::EstimateMemoryBytesLocked() const noexcep
         for (const auto& [chunk_key, chunk] : idx.page_chunks) {
             (void)chunk_key;
             b += sizeof(std::pair<const std::uint64_t, PageChunk>) + kTreeNodeOverhead;
-            for (const auto& [page_key, vec] : chunk.pages) {
+            for (const auto& [page_key, pb] : chunk.pages) {
                 (void)page_key;
-                b += sizeof(std::pair<const std::uint64_t, std::vector<std::uint32_t>>) +
-                     kTreeNodeOverhead + vec.capacity() * sizeof(std::uint32_t);
+                b += sizeof(std::pair<const std::uint64_t, PageBucket>) + kTreeNodeOverhead +
+                     pb.entries.capacity() * sizeof(std::uint32_t);
             }
         }
         for (const auto& [k, vec] : idx.super_buckets) {
@@ -2211,13 +2373,10 @@ std::size_t PhysicalDependencyTracker::EstimateMemoryBytesLocked() const noexcep
     bytes += index_bytes(m_read_index);
 
     bytes += m_live_writer_serials.size() *
-             (sizeof(std::pair<const std::uint64_t, std::pair<std::uint32_t, CommandRecord>>) +
-              kTreeNodeOverhead);
-    for (const std::map<std::uint64_t, std::pair<std::uint32_t, CommandRecord>>& rmap :
-         m_live_reader_serials_by_queue) {
+             (sizeof(std::pair<const std::uint64_t, LiveSerialRef>) + kTreeNodeOverhead);
+    for (const std::map<std::uint64_t, LiveSerialRef>& rmap : m_live_reader_serials_by_queue) {
         bytes += rmap.size() *
-                 (sizeof(std::pair<const std::uint64_t, std::pair<std::uint32_t, CommandRecord>>) +
-                  kTreeNodeOverhead);
+                 (sizeof(std::pair<const std::uint64_t, LiveSerialRef>) + kTreeNodeOverhead);
     }
     if (!m_writers.empty()) {
         bytes += m_writers.bucket_count() * sizeof(void*) +

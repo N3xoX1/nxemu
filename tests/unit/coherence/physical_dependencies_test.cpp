@@ -985,6 +985,44 @@ void TestSection18AcceptanceSuite() {
         assert(win_st.oracle_window_resets > 0);
         assert(win_st.oracle_excluded_cross_window >= 1);
     }
+
+    // 11. Crowded 4 KiB PageBucket fast-path + PruneCompleted bounded runtime reclamation.
+    {
+        PhysicalDependencyTracker tracker;
+        tracker.SetEnabled(true);
+        // 32 distinct 64-byte writes in one 4 KiB page at tick 1, plus 1 write at tick 2.
+        std::uint64_t last_tick1_serial = 0;
+        for (std::uint64_t i = 0; i < 32; ++i) {
+            assert(tracker.BeginCommand({.kind = CommandClass::CpuWrite, .tick = 1}));
+            tracker.AddPhysicalAccess({.range = {0xE00000 + i * 64, 0xE00040 + i * 64},
+                                       .intent = AccessIntent::Write,
+                                       .stage = AccessStage::Host});
+            last_tick1_serial = tracker.EndCommand().serial;
+        }
+        assert(tracker.BeginCommand({.kind = CommandClass::CpuWrite, .tick = 2}));
+        tracker.AddPhysicalAccess({.range = {0xE02000, 0xE02040},
+                                   .intent = AccessIntent::Write,
+                                   .stage = AccessStage::Host});
+        const CommandHazardSummary tick2_w = tracker.EndCommand();
+
+        // Reading full 4 KiB page [0xE00000, 0xE01000) twice: second hits 4 KiB PageBucket O(1).
+        for (int pass = 0; pass < 2; ++pass) {
+            assert(tracker.BeginCommand({.kind = CommandClass::Draw, .tick = 2}));
+            tracker.AddPhysicalAccess({.range = {0xE00000, 0xE01000},
+                                       .intent = AccessIntent::Read,
+                                       .stage = AccessStage::Uniform});
+            const CommandHazardSummary rd = tracker.EndCommand();
+            assert(rd.has_raw && rd.latest_raw_producer == last_tick1_serial);
+        }
+        // Pruning completed tick 1 reclaims all 32 tick-1 entries while keeping tick-2 entries live!
+        const std::size_t pruned =
+            tracker.PruneCompleted(TimelinePoint::Single(QueueId::Graphics, 1));
+        assert(pruned == 32);
+        assert(tracker.QueryLiveProducers({0xE00000, 0xE01000}).empty());
+        const std::vector<PhysicalDependencyTracker::LiveSpanOwner> still_live =
+            tracker.QueryLiveProducers({0xE02000, 0xE02040});
+        assert(still_live.size() == 1 && still_live[0].cmd.serial == tick2_w.serial);
+    }
 }
 
 } // namespace

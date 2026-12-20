@@ -634,6 +634,11 @@ public:
         WriteCertainty write_certainty = WriteCertainty::ProvenFull;
     };
 
+    /// Reclaims live entries belonging to commands whose submission tick on their queue has
+    /// completed (`completed.Get(queue) >= cmd.tick`), bounding memory for Lot 3/4 runtime mode.
+    /// Must NOT be called during full-history oracle verification unless the oracle is reset.
+    std::size_t PruneCompleted(const TimelinePoint& completed);
+
     /// Returns an estimate of live heap memory currently held by this tracker (0 when disabled).
     [[nodiscard]] std::size_t EstimateMemoryBytes() const;
 
@@ -697,8 +702,20 @@ private:
         bool unknown = false;
     };
 
+    struct PageBucket {
+        static constexpr std::uint8_t kDirty = 1u << 0;
+        static constexpr std::uint8_t kHasImage = 1u << 1;
+        static constexpr std::uint8_t kHasUnconsumed = 1u << 2;
+        static constexpr std::uint8_t kMultiResource = 1u << 3;
+        static constexpr std::uint8_t kMultiQueue = 1u << 4;
+
+        std::vector<std::uint32_t> entries;
+        std::uint32_t latest_entry_id = 0;
+        std::uint8_t flags = kDirty;
+    };
+
     struct PageChunk {
-        std::map<std::uint64_t, std::vector<std::uint32_t>> pages;
+        std::map<std::uint64_t, PageBucket> pages;
         bool summary_dirty = true;
         bool has_image_entry = false;
         bool has_unconsumed = false;
@@ -708,6 +725,24 @@ private:
         CommandRecord latest_cmd{};
         std::array<CommandRecord, CommandHazardSummary::kTrackedQueues> latest_cmd_by_queue{};
         PhysicalAccess sample_access{};
+    };
+
+    struct LiveSerialRef {
+        std::uint64_t tick = 0;
+        std::uint32_t count = 0;
+        std::uint32_t pass_id = 0;
+        CommandClass kind = CommandClass::Draw;
+        QueueId queue = QueueId::Graphics;
+
+        [[nodiscard]] CommandRecord ToRecord(std::uint64_t serial) const noexcept {
+            return CommandRecord{
+                .serial = serial,
+                .kind = kind,
+                .tick = tick,
+                .queue = queue,
+                .pass_id = pass_id,
+            };
+        }
     };
 
     struct SpatialIndex {
@@ -740,6 +775,7 @@ private:
     }
     void GatherOverlappingEntries(SpatialIndex& index, const PhysicalInterval& range,
                                   std::vector<std::uint32_t>& out);
+    void RefreshPageBucketSummary(PageBucket& bucket);
     void RefreshPageChunkSummary(PageChunk& chunk);
     void ClearAllLiveEntries();
 
@@ -810,9 +846,8 @@ private:
     SpatialIndex m_partial_write_index; // PossiblePartial writes
     SpatialIndex m_read_index;          // Reads
     // Reference-counted active serials for O(1) unknown-extent RAW/WAR/WAW resolution.
-    std::map<std::uint64_t, std::pair<std::uint32_t, CommandRecord>> m_live_writer_serials;
-    std::array<std::map<std::uint64_t, std::pair<std::uint32_t, CommandRecord>>,
-               CommandHazardSummary::kTrackedQueues>
+    std::map<std::uint64_t, LiveSerialRef> m_live_writer_serials;
+    std::array<std::map<std::uint64_t, LiveSerialRef>, CommandHazardSummary::kTrackedQueues>
         m_live_reader_serials_by_queue;
     std::vector<std::uint32_t> m_query_scratch;
     std::vector<std::uint32_t> m_trim_scratch;
