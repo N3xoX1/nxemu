@@ -1188,6 +1188,77 @@ void TestInlineIndicesAndMultiChannel() {
           "channels have disjoint BlockId ranges");
 }
 
+void TestIrOnlyAndHelpers() {
+    // ComputeCommand table limits must not underflow when table size is 0
+    ComputeCommand empty_compute{};
+    Check(empty_compute.TextureTableLimit() == 0 && empty_compute.SamplerTableLimit() == 0,
+          "empty compute table limit does not underflow");
+    empty_compute.texture_table_size = 16;
+    empty_compute.sampler_table_size = 1;
+    Check(empty_compute.TextureTableLimit() == 15 && empty_compute.SamplerTableLimit() == 0,
+          "non-empty compute table limit is size - 1");
+    Check(!empty_compute.Enabled(0) && !empty_compute.Enabled(8) && !empty_compute.Enabled(31),
+          "ComputeCommand::Enabled rejects out-of-range banks");
+
+    // VertexLayoutSizeBytes must agree with Maxwell3D::Regs::VertexAttribute::SizeInBytes
+    for (const VertexLayout layout :
+         {VertexLayout::R32G32B32A32, VertexLayout::R32G32B32, VertexLayout::R16G16B16A16,
+          VertexLayout::R32G32, VertexLayout::R16G16B16, VertexLayout::R8G8B8A8,
+          VertexLayout::X8B8G8R8, VertexLayout::R16G16, VertexLayout::R32,
+          VertexLayout::A2B10G10R10, VertexLayout::R8G8B8, VertexLayout::R8G8,
+          VertexLayout::G8R8, VertexLayout::R16, VertexLayout::R8, VertexLayout::A8}) {
+        Regs::VertexAttribute attr{};
+        attr.size.Assign(static_cast<Regs::VertexAttribute::Size>(static_cast<std::uint32_t>(layout)));
+        Check(VertexLayoutSizeBytes(layout) == attr.SizeInBytes(),
+              "VertexLayoutSizeBytes matches VertexAttribute::SizeInBytes");
+    }
+    Check(VertexLayoutSizeBytes(VertexLayout::B10G11R11) == 4 &&
+              VertexLayoutSizeBytes(VertexLayout::None) == 0,
+          "VertexLayoutSizeBytes handles B10G11R11 and None");
+
+    // IrOnlyBit must be set on plain IR-only registers and cleared on GPU-thread-read ones
+    const RegisterUse* const uses = RegisterUses();
+    const RegisterUseTable decode_uses = DecodeRegisterUses();
+    Check((uses[MAXWELL3D_REG_INDEX(vertex_streams)] & IrOnlyBit) != 0 &&
+              (uses[MAXWELL3D_REG_INDEX(vertex_attrib_format)] & IrOnlyBit) != 0 &&
+              (uses[MAXWELL3D_REG_INDEX(viewport_transform)] & IrOnlyBit) != 0 &&
+              (uses[MAXWELL3D_REG_INDEX(depth_test_enable)] & IrOnlyBit) != 0 &&
+              (uses[MAXWELL3D_REG_INDEX(blend)] & IrOnlyBit) != 0,
+          "plain IR-only registers have IrOnlyBit set");
+    Check((uses[MAXWELL3D_REG_INDEX(pipelines)] & IrOnlyBit) == 0 &&
+              (uses[MAXWELL3D_REG_INDEX(program_region)] & IrOnlyBit) == 0 &&
+              (uses[MAXWELL3D_REG_INDEX(transform_feedback_enabled)] & IrOnlyBit) == 0 &&
+              (uses[MAXWELL3D_REG_INDEX(window_origin)] & IrOnlyBit) == 0 &&
+              (uses[MAXWELL3D_REG_INDEX(surface_clip)] & IrOnlyBit) == 0 &&
+              (uses[MAXWELL3D_REG_INDEX(rt_control)] & IrOnlyBit) == 0 &&
+              (uses[MAXWELL3D_REG_INDEX(conservative_raster_enable)] & IrOnlyBit) == 0,
+          "GPU-thread-read and HLE-written registers do not have IrOnlyBit set");
+    for (std::size_t i = 0; i < Regs::NumRenderTargets; ++i) {
+        const std::size_t depth =
+            MAXWELL3D_REG_INDEX(rt) +
+            (i * sizeof(Regs::RenderTargetConfig) + offsetof(Regs::RenderTargetConfig, depth)) / 4;
+        const std::size_t addr =
+            MAXWELL3D_REG_INDEX(rt) + (i * sizeof(Regs::RenderTargetConfig)) / 4;
+        Check((uses[depth] & IrOnlyBit) == 0 && (uses[addr] & IrOnlyBit) != 0,
+              "rt[i].depth keeps StreamRegs while rt[i].address is IR-only");
+    }
+    for (std::size_t m = 0; m < Regs::NUM_REGS; ++m) {
+        Check(decode_uses[m] == uses[m], "DecodeRegisterUses matches RegisterUses");
+    }
+
+    // MaxwellFrontend::OnClear returns ClearCommand directly
+    const std::unique_ptr<Regs> regs = EmptyRegs();
+    regs->clear_surface.raw = 1 | (0xF << 2) | (2 << 6) | (3 << 10);
+    regs->clear_depth = 0.25f;
+    regs->rt_control.count.Assign(4);
+    MaxwellFrontend frontend{*regs};
+    const ClearCommand clear = frontend.OnClear(5);
+    Check(clear.depth && !clear.stencil && clear.color_mask == 0xF && clear.target == 2 &&
+              clear.layer == 3 && clear.layer_count == 5 && clear.target_count == 4 &&
+              clear.depth_value == 0.25f,
+          "MaxwellFrontend::OnClear returns lowered ClearCommand");
+}
+
 } // namespace
 
 int main() {
@@ -1211,6 +1282,7 @@ int main() {
     TestProgramTable();
     TestFrontendFuzz();
     TestInlineIndicesAndMultiChannel();
+    TestIrOnlyAndHelpers();
     if (failures != 0) {
         std::fprintf(stderr, "%u checks failed\n", failures);
         return 1;

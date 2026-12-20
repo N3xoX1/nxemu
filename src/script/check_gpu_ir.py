@@ -30,11 +30,8 @@ TYPE_USERS = {
         vk_pipeline_cache.h vk_rasterizer.cpp vk_state_tracker.cpp vk_state_tracker.h
         image_info.h util.cpp shader_cache.cpp
     """.split()),
-    "kepler_compute.h": set("""
-        buffer_cache_base.h mtl_pipeline_cache.cpp mtl_rasterizer.cpp vk_pipeline_cache.cpp
-        vk_rasterizer.cpp texture_cache.h shader_cache.cpp shader_environment.cpp
-    """.split()),
-    "maxwell_dma.h": {"mtl_rasterizer.h", "vk_rasterizer.h", "image_info.h"},
+    "kepler_compute.h": set(),
+    "maxwell_dma.h": set(),
     "fermi_2d.h": set(),
 }
 INCLUDE = re.compile(r'^\s*#\s*include\s*[<"]([^">]+)')

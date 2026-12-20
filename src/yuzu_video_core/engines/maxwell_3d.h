@@ -3167,6 +3167,9 @@ public:
     }
 
     bool ShouldExecuteClear();
+    [[nodiscard]] bool IsTransformFeedbackEnabled() const noexcept {
+        return regs.transform_feedback_enabled != 0;
+    }
     VideoCommon::IR::FeedbackState CurrentFeedback() const;
     VideoCommon::IR::Predicate CurrentPredicate() const;
 
@@ -3244,25 +3247,56 @@ public:
         static constexpr u8 InShaderProfile = 4;
         static constexpr u8 InDirtyTables = 8;
         Table register_effects{};
+        /// Set by Maxwell3D on construction so UpdateRegisterEffects can stay inline/header-only
+        const VideoCommon::IR::RegisterUse* ir_uses_table{};
+        bool allow_drop_ir_regs{false};
         /// False when no register is in shader_profile_registers or dirty tables: plain
         /// register writes in StreamRegs have no side effect beyond storing the new value
-        bool has_plain_effects{true};
+        std::atomic<bool> has_plain_effects{true};
+        /// True when any IrOnlyBit register has a side effect in register_effects
+        std::atomic<bool> has_ir_only_plain_effects{true};
+        /// Set by backends/probes that read Maxwell3D::regs directly on the GPU thread
+        std::atomic<bool> keep_gpu_regs{false};
+        /// True when decode can omit StreamRegs transport for IrOnlyBit registers
+        std::atomic<bool> drop_ir_regs{false};
+
+        void SetKeepGpuRegs(bool keep) noexcept {
+            keep_gpu_regs.store(keep, std::memory_order_relaxed);
+            RefreshDropIrRegs();
+        }
+
+        void RefreshDropIrRegs() noexcept {
+            const bool drop = allow_drop_ir_regs &&
+                              !has_ir_only_plain_effects.load(std::memory_order_relaxed) &&
+                              !keep_gpu_regs.load(std::memory_order_relaxed);
+            drop_ir_regs.store(drop, std::memory_order_relaxed);
+        }
 
         /// Rebuilds register_effects after changing undeclared_methods, shader_profile_registers
         /// or tables.
         void UpdateRegisterEffects() noexcept {
             bool plain_effects = false;
+            bool ir_only_effects = false;
             for (size_t i = 0; i < register_effects.size(); ++i) {
                 const u8 profile = shader_profile_registers[i] != 0 ? InShaderProfile : 0;
                 const u8 tables_bit = (tables[0][i] | tables[1][i]) != 0 ? InDirtyTables : 0;
+                const u8 plain = static_cast<u8>(profile | tables_bit);
                 register_effects[i] =
                     static_cast<u8>(((undeclared_methods[i] & MethodUndeclared) != 0
                                          ? UndeclaredEffect
                                          : 0) |
-                                    profile | tables_bit);
-                plain_effects |= (profile | tables_bit) != 0;
+                                    plain);
+                if (plain != 0) {
+                    plain_effects = true;
+                    if (ir_uses_table == nullptr ||
+                        (ir_uses_table[i] & VideoCommon::IR::IrOnlyBit) != 0) {
+                        ir_only_effects = true;
+                    }
+                }
             }
-            has_plain_effects = plain_effects;
+            has_plain_effects.store(plain_effects, std::memory_order_relaxed);
+            has_ir_only_plain_effects.store(ir_only_effects, std::memory_order_relaxed);
+            RefreshDropIrRegs();
         }
     } dirty;
 
@@ -3490,16 +3524,24 @@ private:
     bool prefetch_owned{};
     bool prefetch_stopped{};
 
+    void SyncIrOnlyRegs() noexcept;
+
     /// Decode side: writes a plain register.
     void FrontWrite(u32 method, u32 value) {
         // A stale register is known again once the guest sets it, even to the value decode has
-        const bool was_stale = stale_count != 0 && ClearStale(method);
+        const bool was_stale = stale_count != 0 && method >= stale_min && method <= stale_max &&
+                               ClearStale(method);
         // The execute side holds the same value here, and ProcessDirtyRegisters ignores it
         if (front_regs.reg_array[method] == value && !was_stale) {
             return;
         }
         front_regs.reg_array[method] = value;
-        ir_dirty |= ir_uses[method];
+        const VideoCommon::IR::RegisterUse use = ir_uses[method];
+        ir_dirty |= use;
+        if ((use & VideoCommon::IR::IrOnlyBit) != 0 &&
+            dirty.drop_ir_regs.load(std::memory_order_relaxed)) {
+            return;
+        }
         if (stream_run_open && method == stream_run_next) {
             stream.Push(value);
             stream[stream_run_pos] += OneRegister;
@@ -3508,7 +3550,8 @@ private:
         }
         // An open run contains only plain stores. Every observable command closes it.
         // Keep the final value for register readers (including macros and verification).
-        if (stream_run_open && method < stream_run_next && !dirty.has_plain_effects) {
+        if (stream_run_open && method < stream_run_next &&
+            !dirty.has_plain_effects.load(std::memory_order_relaxed)) {
             const u32 first = MethodOf(stream[stream_run_pos]);
             if (method >= first) {
                 stream[stream_run_pos + 1 + method - first] = value;
@@ -3531,6 +3574,8 @@ private:
     /// GPU thread at the macro call.
     std::array<u32, 8> stale_regs{};
     u32 stale_count{};
+    u32 stale_min{~u32{0}};
+    u32 stale_max{};
     bool IsStale(u32 method) const;
     /// Returns true when the register was stale
     bool ClearStale(u32 method);

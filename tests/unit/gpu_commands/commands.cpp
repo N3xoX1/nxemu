@@ -133,6 +133,8 @@ struct Fixture : Engines::EngineInterface {
   void FrontHLEMacro(CachedMacro*, const std::vector<u32>&, u32);
   std::array<u32, 8> stale_regs{};
   u32 stale_count{};
+  u32 stale_min{~u32{0}};
+  u32 stale_max{};
   bool IsStale(u32) const;
   bool ClearStale(u32);
   void MarkStale(std::span<const u32>);
@@ -1396,6 +1398,62 @@ void ComputePayloadRereadTests() {
         "normal inline compute payload was unexpectedly re-read");
 }
 
+void IrOnlyElisionTests() {
+  const u32 vb_reg = MAXWELL3D_REG_INDEX(vertex_streams);
+  const u32 tfb_reg = MAXWELL3D_REG_INDEX(transform_feedback_enabled);
+  std::array<VideoCommon::IR::RegisterUse, Regs::NUM_REGS> uses{};
+  std::array<u8, Regs::NUM_REGS> indices{};
+  std::array<VideoCommon::IR::RegisterUse, 3> table{
+      0,
+      VideoCommon::IR::KindBit(VideoCommon::IR::BlockKind::VertexBuffers) | VideoCommon::IR::IrOnlyBit,
+      VideoCommon::IR::KindBit(VideoCommon::IR::BlockKind::TransformFeedback),
+  };
+  for (u32 i = 0; i < 4; ++i) {
+    uses[vb_reg + i] = table[1];
+    indices[vb_reg + i] = 1;
+  }
+  uses[tfb_reg] = table[2];
+  indices[tfb_reg] = 2;
+
+  Fixture f;
+  f.ir_uses = {indices.data(), table.data()};
+  f.dirty.ir_uses_table = uses.data();
+  f.dirty.allow_drop_ir_regs = true;
+  f.dirty.UpdateRegisterEffects();
+  Check(f.dirty.drop_ir_regs.load(), "drop_ir_regs enabled when no IrOnly effects");
+
+  // Metal-style dirty table entry on a non-IrOnly register (transform_feedback_enabled) must
+  // still allow IrOnly elision while keeping has_plain_effects true
+  f.dirty.tables[0][tfb_reg] = 1;
+  f.dirty.UpdateRegisterEffects();
+  Check(f.dirty.has_plain_effects.load() && f.dirty.drop_ir_regs.load(),
+        "non-IrOnly dirty table entry keeps drop_ir_regs enabled");
+
+  // Writing an IrOnly register updates front_regs and ir_dirty without emitting StreamRegs
+  f.FrontWrite(vb_reg, 0x1234);
+  Check(f.front_regs.reg_array[vb_reg] == 0x1234 && f.stream.Size() == 0 &&
+            (f.ir_dirty & VideoCommon::IR::KindBit(VideoCommon::IR::BlockKind::VertexBuffers)) != 0,
+        "FrontWrite elides StreamRegs for IrOnly register");
+
+  // FrontWriteRun over all-IrOnly registers emits zero words
+  const std::array<u32, 4> vb_vals{0x11, 0x22, 0x33, 0x44};
+  f.FrontWriteRun(vb_reg, vb_vals.size(), [&](size_t i) { return vb_vals[i]; });
+  Check(f.stream.Size() == 0 && f.front_regs.reg_array[vb_reg + 3] == 0x44,
+        "FrontWriteRun elides StreamRegs for all-IrOnly run");
+
+  // Non-IrOnly register still emits StreamRegs
+  f.FrontWrite(tfb_reg, 1);
+  Check(f.stream.Size() == 2, "non-IrOnly register still emits StreamRegs");
+
+  // Setting keep_gpu_regs disables elision immediately
+  f.dirty.SetKeepGpuRegs(true);
+  Check(!f.dirty.drop_ir_regs.load(), "keep_gpu_regs disables drop_ir_regs");
+  f.stream.Clear();
+  f.stream_run_open = false;
+  f.FrontWrite(vb_reg, 0x9999);
+  Check(f.stream.Size() == 2, "FrontWrite emits StreamRegs when keep_gpu_regs is set");
+}
+
 void QueueTests();
 int main(int argc, char **) {
   Tests();
@@ -1407,6 +1465,7 @@ int main(int argc, char **) {
   ComputePayloadRereadTests();
   SharedEngineTests();
   UnpublishedWritesTests();
+  IrOnlyElisionTests();
   QueueTests();
   if (argc < 2)
     return 0;

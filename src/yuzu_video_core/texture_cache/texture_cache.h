@@ -19,8 +19,8 @@
 #include "yuzu_shader_recompiler/exception.h"
 #include "yuzu_video_core/control/channel_state.h"
 #include "yuzu_video_core/dirty_flags.h"
-#include "yuzu_video_core/engines/kepler_compute.h"
 #include "yuzu_video_core/gpu_write_history.h"
+#include "yuzu_video_core/ir/compute_command.h"
 #include "yuzu_video_core/guest_memory.h"
 #include "yuzu_video_core/host1x/gpu_device_memory_manager.h"
 #include "yuzu_video_core/texture_cache/format_lookup_table.h"
@@ -828,13 +828,14 @@ const RuntimeTextureTable& TextureCache<P>::PrepareGraphicsTextureTable(
 }
 
 template <class P>
-const RuntimeTextureTable& TextureCache<P>::PrepareComputeTextureTable(u32 images, u32 samplers)
+const RuntimeTextureTable& TextureCache<P>::PrepareComputeTextureTable(
+    const VideoCommon::IR::ComputeCommand& dispatch, u32 images, u32 samplers)
 {
     RuntimeTextureTable& table = compute_texture_table;
     DescriptorTable<TICEntry>& tic_table = channel_state->compute_image_table;
     DescriptorTable<TSCEntry>& tsc_table = channel_state->compute_sampler_table;
-    const GPUVAddr tic_addr = kepler_compute->CurrentDispatch().texture_table;
-    const GPUVAddr tsc_addr = kepler_compute->CurrentDispatch().sampler_table;
+    const GPUVAddr tic_addr = dispatch.texture_table;
+    const GPUVAddr tsc_addr = dispatch.sampler_table;
     const u64 mapping_generation = gpu_memory->MappingGeneration();
     const bool new_tables = compute_table_channel != channel_state ||
                             compute_table_tic_addr != tic_addr ||
@@ -1062,7 +1063,7 @@ void TextureCache<P>::CheckFeedbackLoop(std::span<const ImageViewInOut> views)
 // Only used in verification. Track whole physical images conservatively, including
 // padding and other layers. A subresource bound is not a linear byte interval.
 template <class P>
-void TextureCache<P>::TraceClear(u64 tick)
+void TextureCache<P>::TraceClear(u64 tick, const VideoCommon::IR::ClearCommand& clear)
 {
     using Trace = IR::AccessTrace;
     Trace & trace = IR::VerificationTrace();
@@ -1075,7 +1076,6 @@ void TextureCache<P>::TraceClear(u64 tick)
                         Trace::Intent::ReadWrite, Trace::Stage::Attachment);
         }
     };
-    const IR::ClearCommand & clear = ir_draw->clear;
     if (clear.color_mask && clear.target < ir_draw->targets->output_slots.size())
     {
         const size_t slot = ir_draw->targets->output_slots[clear.target];
@@ -1561,18 +1561,16 @@ bool TextureCache<P>::OverlapsRuntimeDescriptorTablesGPU(GPUVAddr gpu_addr,
 }
 
 template <class P>
-void TextureCache<P>::SynchronizeComputeDescriptors()
+void TextureCache<P>::SynchronizeComputeDescriptors(const VideoCommon::IR::ComputeCommand& dispatch)
 {
-    const IR::ComputeCommand& dispatch = kepler_compute->CurrentDispatch();
-    const u32 tic_limit = dispatch.texture_table_size - 1;
-    const u32 tsc_limit = dispatch.sampler_table_size - 1;
+    const u32 tic_limit = dispatch.TextureTableLimit();
+    const u32 tsc_limit = dispatch.SamplerTableLimit();
     const GPUVAddr tsc_gpu_addr = dispatch.sampler_table;
     if (channel_state->compute_sampler_table.Synchronize(tsc_gpu_addr, tsc_limit))
     {
         channel_state->compute_sampler_ids.resize(tsc_limit + 1, CORRUPT_ID);
     }
-    if (channel_state->compute_image_table.Synchronize(kepler_compute->CurrentDispatch().texture_table,
-                                                       tic_limit))
+    if (channel_state->compute_image_table.Synchronize(dispatch.texture_table, tic_limit))
     {
         channel_state->compute_image_view_ids.resize(tic_limit + 1, CORRUPT_ID);
     }
@@ -1604,7 +1602,7 @@ bool TextureCache<P>::IsCompute3DImage(u32 index, bool is_integer, bool is_signe
 }
 
 template <class P>
-bool TextureCache<P>::RescaleRenderTargets(u32 clear_layer_count)
+bool TextureCache<P>::RescaleRenderTargets(const VideoCommon::IR::ClearCommand * clear)
 {
     Tegra::Engines::Maxwell3D::DirtyState::Flags & flags = maxwell3d->dirty.flags;
     u32 scale_rating = 0;
@@ -1649,14 +1647,14 @@ bool TextureCache<P>::RescaleRenderTargets(u32 clear_layer_count)
             if (flags[Dirty::ColorBuffer0 + index] || force)
             {
                 flags[Dirty::ColorBuffer0 + index] = false;
-                BindRenderTarget(&color_buffer_id, FindColorBuffer(index, clear_layer_count));
+                BindRenderTarget(&color_buffer_id, FindColorBuffer(index, clear));
             }
             check_rescale(color_buffer_id, tmp_color_images[index]);
         }
         if (flags[Dirty::ZetaBuffer] || force)
         {
             flags[Dirty::ZetaBuffer] = false;
-            BindRenderTarget(&render_targets.depth_buffer_id, FindDepthBuffer(clear_layer_count));
+            BindRenderTarget(&render_targets.depth_buffer_id, FindDepthBuffer(clear));
         }
         check_rescale(render_targets.depth_buffer_id, tmp_depth_image);
 
@@ -1724,7 +1722,7 @@ bool TextureCache<P>::RescaleRenderTargets(u32 clear_layer_count)
 }
 
 template <class P>
-void TextureCache<P>::UpdateRenderTargets(bool is_clear, u32 clear_layer_count)
+void TextureCache<P>::UpdateRenderTargets(bool is_clear, const VideoCommon::IR::ClearCommand * clear)
 {
     using namespace VideoCommon::Dirty;
     Tegra::Engines::Maxwell3D::DirtyState::Flags & flags = maxwell3d->dirty.flags;
@@ -1733,7 +1731,7 @@ void TextureCache<P>::UpdateRenderTargets(bool is_clear, u32 clear_layer_count)
     u32 passes = 0;
     if (!flags[Dirty::RenderTargets])
     {
-        PrepareRenderTargets(is_clear, clear_layer_count);
+        PrepareRenderTargets(is_clear, clear);
         if (!flags[Dirty::RenderTargets])
         {
             return;
@@ -1746,14 +1744,14 @@ void TextureCache<P>::UpdateRenderTargets(bool is_clear, u32 clear_layer_count)
     SyncEagerAliases();
     do
     {
-        const bool rescaled = RescaleRenderTargets(is_clear ? clear_layer_count : 0);
+        const bool rescaled = RescaleRenderTargets(is_clear ? clear : nullptr);
         if (is_rescaling != rescaled)
         {
             flags[Dirty::RescaleViewports] = true;
             flags[Dirty::RescaleScissors] = true;
             is_rescaling = rescaled;
         }
-        PrepareRenderTargets(is_clear, clear_layer_count);
+        PrepareRenderTargets(is_clear, clear);
         ++passes;
     } while (flags[Dirty::RenderTargets] && passes < MAX_PASSES);
     if (runtime_has_deferred_rt_aliases)
@@ -1793,19 +1791,19 @@ void TextureCache<P>::UpdateRenderTargets(bool is_clear, u32 clear_layer_count)
 }
 
 template <class P>
-void TextureCache<P>::PrepareRenderTargets(bool is_clear, u32 clear_layer_count)
+void TextureCache<P>::PrepareRenderTargets(bool is_clear, const VideoCommon::IR::ClearCommand * clear)
 {
     // References: preparing an image can delete a view and unbind it
     for (size_t index = 0; index < NUM_RT; ++index)
     {
         ImageViewId & color_buffer_id = render_targets.color_buffer_ids[index];
         PrepareImageView(color_buffer_id, true,
-                         is_clear && IsFullClear(color_buffer_id, true, index, clear_layer_count));
+                         is_clear && IsFullClear(color_buffer_id, true, index, clear));
         MarkRenderTarget(color_buffer_id);
     }
     ImageViewId & depth_buffer_id = render_targets.depth_buffer_id;
     PrepareImageView(depth_buffer_id, true,
-                     is_clear && IsFullClear(depth_buffer_id, false, 0, clear_layer_count));
+                     is_clear && IsFullClear(depth_buffer_id, false, 0, clear));
     MarkRenderTarget(depth_buffer_id);
 }
 
@@ -3264,7 +3262,7 @@ void TextureCache<P>::PopAsyncFlushes()
 }
 
 template <class P>
-ImageId TextureCache<P>::DmaImageId(const Tegra::DMA::ImageOperand & operand, bool is_upload)
+ImageId TextureCache<P>::DmaImageId(const VideoCommon::IR::ImageOperand & operand, bool is_upload)
 {
     const ImageInfo dst_info(operand);
     const ImageId dst_id = FindDMAImage(dst_info, operand.address);
@@ -3298,9 +3296,9 @@ ImageId TextureCache<P>::DmaImageId(const Tegra::DMA::ImageOperand & operand, bo
 }
 
 template <class P>
-bool TextureCache<P>::DmaImageToImage(const Tegra::DMA::ImageCopy & copy_info,
-                                      const Tegra::DMA::ImageOperand & src,
-                                      const Tegra::DMA::ImageOperand & dst)
+bool TextureCache<P>::DmaImageToImage(const VideoCommon::IR::ImageCopy & copy_info,
+                                      const VideoCommon::IR::ImageOperand & src,
+                                      const VideoCommon::IR::ImageOperand & dst)
 {
     // The caller has checked the complete, non-remapped 2D layout and excluded
     // buffer-cache registrations while holding both cache locks.
@@ -3487,8 +3485,9 @@ bool TextureCache<P>::IsRegionGpuModified(DAddr addr, size_t size)
 
 template <class P>
 std::pair<typename TextureCache<P>::Image *, BufferImageCopy> TextureCache<P>::DmaBufferImageCopy(
-    const Tegra::DMA::ImageCopy & copy_info, const Tegra::DMA::BufferOperand & buffer_operand,
-    const Tegra::DMA::ImageOperand & image_operand, ImageId image_id, bool modifies_image)
+    const VideoCommon::IR::ImageCopy & copy_info,
+    const VideoCommon::IR::BufferOperand & buffer_operand,
+    const VideoCommon::IR::ImageOperand & image_operand, ImageId image_id, bool modifies_image)
 {
     const auto [level, base] = PrepareDmaImage(image_id, image_operand.address, modifies_image);
     Image * image = &slot_images[image_id];
@@ -4572,13 +4571,13 @@ SamplerId TextureCache<P>::FindSampler(const TSCEntry & config)
 
 template <class P>
 bool TextureCache<P>::CanDiscardOnClear(const ImageInfo & info, bool is_color, size_t index,
-                                        u32 clear_layer_count)
+                                        const VideoCommon::IR::ClearCommand * clear_ptr)
 {
-    if (clear_layer_count == 0)
+    if (clear_ptr == nullptr || clear_ptr->layer_count == 0)
     {
         return false;
     }
-    const VideoCommon::IR::ClearCommand & clear = ir_draw->clear;
+    const VideoCommon::IR::ClearCommand & clear = *clear_ptr;
     const VideoCommon::IR::TargetsBlock & targets = *ir_draw->targets;
     const VideoCommon::IR::ViewportsBlock::Scissor & scissor = ir_draw->viewports->scissors[0];
     bool all_aspects = false;
@@ -4616,7 +4615,7 @@ bool TextureCache<P>::CanDiscardOnClear(const ImageInfo & info, bool is_color, s
         .all_aspects = all_aspects,
         .viewport_clip = clear.viewport_clip,
         .first_layer = clear.layer,
-        .layer_count = clear_layer_count,
+        .layer_count = clear.layer_count,
         .area_width = targets.render_width,
         .area_height = targets.render_height,
         .scissor_enabled = scissor_enabled,
@@ -4681,7 +4680,7 @@ bool TextureCache<P>::CanDiscardOnClear(const ImageInfo & info, bool is_color, s
 }
 
 template <class P>
-ImageViewId TextureCache<P>::FindColorBuffer(size_t index, u32 clear_layer_count)
+ImageViewId TextureCache<P>::FindColorBuffer(size_t index, const VideoCommon::IR::ClearCommand * clear)
 {
     const VideoCommon::IR::TargetsBlock & block = *ir_draw->targets;
     const VideoCommon::IR::TargetsBlock::Surface & surface = block.colors[index];
@@ -4709,11 +4708,11 @@ ImageViewId TextureCache<P>::FindColorBuffer(size_t index, u32 clear_layer_count
         return ImageViewId{};
     }
     return FindRenderTargetView(*info, surface.address,
-                                CanDiscardOnClear(*info, true, index, clear_layer_count));
+                                CanDiscardOnClear(*info, true, index, clear));
 }
 
 template <class P>
-ImageViewId TextureCache<P>::FindDepthBuffer(u32 clear_layer_count)
+ImageViewId TextureCache<P>::FindDepthBuffer(const VideoCommon::IR::ClearCommand * clear)
 {
     const VideoCommon::IR::TargetsBlock & block = *ir_draw->targets;
     const VideoCommon::IR::TargetsBlock::Surface & surface = block.depth;
@@ -4738,7 +4737,7 @@ ImageViewId TextureCache<P>::FindDepthBuffer(u32 clear_layer_count)
         return ImageViewId{};
     }
     return FindRenderTargetView(*info, surface.address,
-                                CanDiscardOnClear(*info, false, 0, clear_layer_count));
+                                CanDiscardOnClear(*info, false, 0, clear));
 }
 
 template <class P>
@@ -6218,7 +6217,7 @@ std::pair<FramebufferId, ImageViewId> TextureCache<P>::RenderTargetFromImage(
 
 template <class P>
 bool TextureCache<P>::IsFullClear(ImageViewId id, bool is_color, size_t index,
-                                  u32 clear_layer_count)
+                                  const VideoCommon::IR::ClearCommand * clear)
 {
     if (!id)
     {
@@ -6232,7 +6231,7 @@ bool TextureCache<P>::IsFullClear(ImageViewId id, bool is_color, size_t index,
     {
         return false;
     }
-    return CanDiscardOnClear(image.info, is_color, index, clear_layer_count);
+    return CanDiscardOnClear(image.info, is_color, index, clear);
 }
 
 template <class P>

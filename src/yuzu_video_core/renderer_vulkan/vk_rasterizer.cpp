@@ -24,7 +24,6 @@
 #include "yuzu_video_core/control/channel_state.h"
 #include "yuzu_video_core/engines/fast_copy.h"
 #include "yuzu_video_core/engines/draw_manager.h"
-#include "yuzu_video_core/engines/kepler_compute.h"
 #include "yuzu_video_core/engines/maxwell_3d.h"
 #include "yuzu_video_core/host1x/gpu_device_memory_manager.h"
 #include "yuzu_video_core/renderer_vulkan/blit_image.h"
@@ -546,7 +545,7 @@ void RasterizerVulkan::DrawTexture(const VideoCommon::IR::DrawTextureCommand& dr
     texture_cache.MarkRenderTargetsWritten(~0U, false);
 }
 
-void RasterizerVulkan::Clear() {
+void RasterizerVulkan::Clear(const VideoCommon::IR::ClearCommand& command) {
     TakeBlockChanges();
     FlushWork();
     gpu_memory->FlushCaching();
@@ -555,7 +554,6 @@ void RasterizerVulkan::Clear() {
     query_cache.CounterEnable(VideoCommon::QueryType::ZPassPixelCount64,
                               ir_draw->raster->count_samples != 0);
 
-    const VideoCommon::IR::ClearCommand& command = ir_draw->clear;
     const u32 layer_count = command.layer_count;
     const bool use_color = command.color_mask != 0;
     const bool use_depth = command.depth;
@@ -569,9 +567,9 @@ void RasterizerVulkan::Clear() {
     SCOPE_EXIT {
         texture_cache.MarkRenderTargetsWritten(~0U, true);
     };
-    texture_cache.UpdateRenderTargets(true, layer_count);
+    texture_cache.UpdateRenderTargets(true, &command);
     if (VideoCommon::IR::GetMode() == VideoCommon::IR::Mode::Verify) [[unlikely]] {
-        texture_cache.TraceClear(scheduler.CurrentTick());
+        texture_cache.TraceClear(scheduler.CurrentTick(), command);
     }
     const Framebuffer* framebuffer = texture_cache.GetFramebuffer();
     const VkExtent2D render_area = framebuffer->RenderArea();
@@ -768,7 +766,7 @@ void RasterizerVulkan::DispatchCompute(const VideoCommon::IR::ComputeCommand& co
         scheduler.Flush();
     }
     std::scoped_lock lock{texture_cache.mutex, buffer_cache.mutex};
-    pipeline->Configure(*kepler_compute, *gpu_memory, scheduler, buffer_cache, texture_cache);
+    pipeline->Configure(command, *gpu_memory, scheduler, buffer_cache, texture_cache);
     if (pipeline->WritesImages()) {
         image_write_stages |= VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT;
     }
@@ -1517,7 +1515,7 @@ bool RasterizerVulkan::AccelerateSurfaceCopy(const VideoCommon::IR::BlitSurface&
     return texture_cache.BlitImage(dst, src, copy_config);
 }
 
-Tegra::Engines::AccelerateDMAInterface& RasterizerVulkan::AccessAccelerateDMA() {
+VideoCore::AccelerateDMAInterface& RasterizerVulkan::AccessAccelerateDMA() {
     return accelerate_dma;
 }
 
@@ -1630,13 +1628,14 @@ AccelerateDMA::AccelerateDMA(BufferCache& buffer_cache_, TextureCache& texture_c
 
 bool AccelerateDMA::BufferClear(const VideoCommon::IR::BufferClearCommand& command) {
     const auto& [src_address, amount, value] = command;
-    {
-        // An accelerated clear bypasses the normal tracked guest write.
-        std::scoped_lock lock{texture_cache.mutex};
-        texture_cache.NotifyUnsafeWrite(src_address, amount * sizeof(u32),
-                                        VideoCommon::NULL_IMAGE_ID, true);
+    std::scoped_lock lock{buffer_cache.mutex, texture_cache.mutex};
+    if (!buffer_cache.AcceptsDMAClear(src_address, amount)) {
+        // MaxwellDMA writes through tracked guest memory, which notifies the texture cache
+        return false;
     }
-    std::scoped_lock lock{buffer_cache.mutex};
+    // An accelerated clear bypasses the normal tracked guest write.
+    texture_cache.NotifyUnsafeWrite(src_address, amount * sizeof(u32),
+                                    VideoCommon::NULL_IMAGE_ID, true);
     return buffer_cache.DMAClear(src_address, amount, value);
 }
 
@@ -1653,9 +1652,9 @@ bool AccelerateDMA::BufferCopy(const VideoCommon::IR::BufferCopyCommand& command
 }
 
 template <bool IS_IMAGE_UPLOAD>
-bool AccelerateDMA::DmaBufferImageCopy(const Tegra::DMA::ImageCopy& copy_info,
-                                       const Tegra::DMA::BufferOperand& buffer_operand,
-                                       const Tegra::DMA::ImageOperand& image_operand) {
+bool AccelerateDMA::DmaBufferImageCopy(const VideoCommon::IR::ImageCopy& copy_info,
+                                       const VideoCommon::IR::BufferOperand& buffer_operand,
+                                       const VideoCommon::IR::ImageOperand& image_operand) {
     std::scoped_lock lock{buffer_cache.mutex, texture_cache.mutex};
     const VideoCommon::ImageId image_id = texture_cache.DmaImageId(image_operand, IS_IMAGE_UPLOAD);
     if (image_id == VideoCommon::NULL_IMAGE_ID) {
@@ -1728,22 +1727,22 @@ bool AccelerateDMA::DmaBufferImageCopy(const Tegra::DMA::ImageCopy& copy_info,
     return true;
 }
 
-bool AccelerateDMA::ImageToBuffer(const Tegra::DMA::ImageCopy& copy_info,
-                                  const Tegra::DMA::ImageOperand& image_operand,
-                                  const Tegra::DMA::BufferOperand& buffer_operand) {
+bool AccelerateDMA::ImageToBuffer(const VideoCommon::IR::ImageCopy& copy_info,
+                                  const VideoCommon::IR::ImageOperand& image_operand,
+                                  const VideoCommon::IR::BufferOperand& buffer_operand) {
     return DmaBufferImageCopy<false>(copy_info, buffer_operand, image_operand);
 }
 
-bool AccelerateDMA::BufferToImage(const Tegra::DMA::ImageCopy& copy_info,
-                                  const Tegra::DMA::BufferOperand& buffer_operand,
-                                  const Tegra::DMA::ImageOperand& image_operand) {
+bool AccelerateDMA::BufferToImage(const VideoCommon::IR::ImageCopy& copy_info,
+                                  const VideoCommon::IR::BufferOperand& buffer_operand,
+                                  const VideoCommon::IR::ImageOperand& image_operand) {
     return DmaBufferImageCopy<true>(copy_info, buffer_operand, image_operand);
 }
 
 bool AccelerateDMA::ImageToImage(Tegra::MemoryManager& gpu_memory,
-                                 const Tegra::DMA::ImageCopy& copy_info,
-                                 const Tegra::DMA::ImageOperand& src,
-                                 const Tegra::DMA::ImageOperand& dst) {
+                                 const VideoCommon::IR::ImageCopy& copy_info,
+                                 const VideoCommon::IR::ImageOperand& src,
+                                 const VideoCommon::IR::ImageOperand& dst) {
     const size_t size = Tegra::Engines::DmaImageCopySize(copy_info, src, dst);
     if (size == 0) {
         return false;
@@ -1778,6 +1777,9 @@ void RasterizerVulkan::InitializeChannel(Tegra::Control::ChannelState& channel) 
     pipeline_cache.CreateChannel(channel);
     query_cache.CreateChannel(channel);
     state_tracker.SetupTables(channel);
+    if (pipeline_cache.NeedsGuestRegisters()) {
+        channel.maxwell_3d->dirty.SetKeepGpuRegs(true);
+    }
 }
 
 void RasterizerVulkan::BindChannel(Tegra::Control::ChannelState& channel) {

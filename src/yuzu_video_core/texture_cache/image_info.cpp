@@ -329,7 +329,7 @@ static PixelFormat ByteSizeToFormat(u32 bytes_per_pixel) {
     }
 }
 
-ImageInfo::ImageInfo(const Tegra::DMA::ImageOperand& config) noexcept {
+ImageInfo::ImageInfo(const VideoCommon::IR::ImageOperand& config) noexcept {
     const u32 bytes_per_pixel = config.bytes_per_pixel;
     format = ByteSizeToFormat(bytes_per_pixel);
     type = config.params.block_size.depth > 0 ? ImageType::e3D : ImageType::e2D;

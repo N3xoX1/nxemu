@@ -188,6 +188,39 @@ enum class VertexLayout : std::uint8_t {
     A8 = 0x34,
 };
 
+[[nodiscard]] constexpr std::uint32_t VertexLayoutSizeBytes(VertexLayout layout) noexcept {
+    switch (layout) {
+    case VertexLayout::R32G32B32A32:
+        return 16;
+    case VertexLayout::R32G32B32:
+        return 12;
+    case VertexLayout::R16G16B16A16:
+    case VertexLayout::R32G32:
+        return 8;
+    case VertexLayout::R16G16B16:
+        return 6;
+    case VertexLayout::R8G8B8A8:
+    case VertexLayout::X8B8G8R8:
+    case VertexLayout::R16G16:
+    case VertexLayout::R32:
+    case VertexLayout::A2B10G10R10:
+    case VertexLayout::B10G11R11:
+        return 4;
+    case VertexLayout::R8G8B8:
+        return 3;
+    case VertexLayout::R8G8:
+    case VertexLayout::G8R8:
+    case VertexLayout::R16:
+        return 2;
+    case VertexLayout::R8:
+    case VertexLayout::A8:
+        return 1;
+    case VertexLayout::None:
+        return 0;
+    }
+    return 0;
+}
+
 /// How the bits of a vertex attribute become the number the shader reads
 enum class VertexNumeric : std::uint8_t {
     None,
@@ -523,6 +556,10 @@ static_assert(std::tuple_size_v<BlockTypes> == NumBlockKinds);
 /// One bit per BlockKind
 using KindMask = std::uint16_t;
 constexpr KindMask AllKinds = (1U << NumBlockKinds) - 1;
+/// Bit of RegisterUse set on plain IR registers that no GPU-thread consumer reads from
+/// Maxwell3D::regs outside verify/stress/capture/probe/recipe paths.
+constexpr KindMask IrOnlyBit = 0x1000;
+static_assert((AllKinds & IrOnlyBit) == 0);
 constexpr KindMask KindBit(BlockKind kind) {
     return static_cast<KindMask>(1U << static_cast<unsigned>(kind));
 }

@@ -238,7 +238,8 @@ private:
                        const VideoCore::DiskResourceLoadCallback& callback,
                        VideoCore::ShaderImportRequest& request);
     bool TryImportedGraphics(const GraphicsPipelineCacheKey& key);
-    ComputePipeline* TryImportedCompute(const ComputePipelineCacheKey& key,
+    ComputePipeline* TryImportedCompute(const VideoCommon::IR::ComputeCommand& command,
+                                        const ComputePipelineCacheKey& key,
                                         const VideoCommon::ShaderInfo& shader);
     struct ImportedPipelines;
     std::unique_ptr<ImportedPipelines> imported_pipelines;
@@ -273,7 +274,7 @@ private:
     /// build_in_parallel hands SPIRV-Cross + MSL + PSO creation to the worker pool.
     [[nodiscard]] std::unique_ptr<ComputePipeline> CreateComputePipeline(
         ShaderPools& pools, const ComputePipelineCacheKey& key, Shader::Environment& env,
-        bool build_in_parallel = true);
+        bool build_in_parallel = true, const VideoCommon::IR::ComputeCommand* command = nullptr);
 
     const Device& device;
     Scheduler& scheduler;

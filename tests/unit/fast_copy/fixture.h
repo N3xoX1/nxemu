@@ -49,7 +49,7 @@ struct TestRasterizer : VideoCore::RasterizerInterface {
     }
     void Draw(bool is_indexed, u32 instance_count) override {}
     void DrawTexture(const VideoCommon::IR::DrawTextureCommand&) override {}
-    void Clear() override {}
+    void Clear(const VideoCommon::IR::ClearCommand&) override {}
     void DispatchCompute(const VideoCommon::IR::ComputeCommand&) override {}
     void ResetCounter(VideoCommon::QueryType type) override {}
     void Query(const VideoCommon::IR::QueryCommand&) override {}

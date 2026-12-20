@@ -22,6 +22,7 @@
 #include "yuzu_common/unique_function.h"
 #include "yuzu_shader_recompiler/environment.h"
 #include "yuzu_video_core/engines/maxwell_3d.h"
+#include "yuzu_video_core/ir/compute_command.h"
 #include "yuzu_video_core/ir/ir_types.h"
 #include "yuzu_video_core/snapshot_memory_budget.h"
 #include "yuzu_video_core/shader_profile_reuse.h"
@@ -42,7 +43,7 @@ inline constexpr u32 TEXTURE_POOL_SIZE_BIT = 1U << 31;
 
 /// Sizes of the compute texture and sampler tables indexed by runtime handles.
 [[nodiscard]] Shader::TexturePoolInfo ComputeTexturePoolInfo(
-    const Tegra::Engines::KeplerCompute& kepler_compute);
+    const IR::ComputeCommand& command);
 
 class GenericEnvironment : public Shader::Environment {
 public:
@@ -220,7 +221,7 @@ private:
 class ComputeEnvironment final : public GenericEnvironment {
 public:
     explicit ComputeEnvironment() = default;
-    explicit ComputeEnvironment(Tegra::Engines::KeplerCompute& kepler_compute_,
+    explicit ComputeEnvironment(const IR::ComputeCommand& command_,
                                 Tegra::MemoryManager& gpu_memory_, GPUVAddr program_base_,
                                 u32 start_address_);
 
@@ -250,7 +251,7 @@ public:
     }
 
 private:
-    Tegra::Engines::KeplerCompute* kepler_compute{};
+    IR::ComputeCommand compute_command{};
 };
 
 class FileEnvironment final : public Shader::Environment {

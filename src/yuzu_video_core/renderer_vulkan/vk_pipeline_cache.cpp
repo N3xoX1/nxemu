@@ -33,7 +33,6 @@
 #include "yuzu_shader_recompiler/frontend/maxwell/translate_program.h"
 #include "yuzu_shader_recompiler/ir_opt/passes.h"
 #include "yuzu_shader_recompiler/program_header.h"
-#include "yuzu_video_core/engines/kepler_compute.h"
 #include "yuzu_video_core/engines/draw_manager.h"
 #include "yuzu_video_core/engines/maxwell_3d.h"
 #include "yuzu_video_core/memory_manager.h"
@@ -1183,7 +1182,7 @@ GraphicsPipeline* PipelineCache::LookupGraphicsPipeline() {
 
 ComputePipeline* PipelineCache::CurrentComputePipeline(const VideoCommon::IR::ComputeCommand& command) {
     if (progressive_warmup) progressive_warmup->PublishReady();
-    const ShaderInfo* const shader{ComputeShader()};
+    const ShaderInfo* const shader{ComputeShader(command)};
     if (!shader) {
         return nullptr;
     }
@@ -1206,20 +1205,22 @@ ComputePipeline* PipelineCache::CurrentComputePipeline(const VideoCommon::IR::Co
         }
         return pipeline;
     };
-    const auto checked = [&] { return synthetic_compute.empty() || CheckSyntheticCompute(key, shader); };
+    const auto checked = [&] {
+        return synthetic_compute.empty() || CheckSyntheticCompute(command, key, shader);
+    };
     if(const ComputeCache::iterator found=compute_cache.find(key);found!=compute_cache.end() && checked())return recorded(found->second.get());
     if (progressive_warmup) {
         progressive_warmup->DemandCompute(key);
         if (const ComputeCache::iterator found = compute_cache.find(key); found != compute_cache.end() && checked())
             return recorded(found->second.get());
     }
-    if(ComputePipeline* reused=TryReuseCompute(key,shader))return recorded(reused);
+    if(ComputePipeline* reused=TryReuseCompute(command, key, shader))return recorded(reused);
     const auto [pair, is_new]{compute_cache.try_emplace(key)};
     std::unique_ptr<ComputePipeline>& pipeline{pair->second};
     if (!is_new) {
         return recorded(pipeline.get());
     }
-    pipeline = CreateComputePipeline(key, shader);
+    pipeline = CreateComputePipeline(command, key, shader);
     return recorded(pipeline.get());
 }
 
@@ -2722,12 +2723,13 @@ bool PipelineCache::TryReuseGraphics() {
     return false;
 }
 
-ComputePipeline* PipelineCache::TryReuseCompute(ComputePipelineCacheKey& key,const ShaderInfo* shader) {
+ComputePipeline* PipelineCache::TryReuseCompute(const VideoCommon::IR::ComputeCommand& qmd,
+                                                ComputePipelineCacheKey& key,
+                                                const ShaderInfo* shader) {
     if(foreign_compute.empty())return nullptr;
     const ForeignComputeMap::iterator found=foreign_compute.find(WithoutSizes(key));
     if(found==foreign_compute.end())return nullptr;
-    const VideoCommon::IR::ComputeCommand& qmd = kepler_compute->CurrentDispatch();
-    ComputeEnvironment live{*kepler_compute,*gpu_memory,kepler_compute->CurrentDispatch().program_base,qmd.program_start};
+    ComputeEnvironment live{qmd, *gpu_memory, qmd.program_base, qmd.program_start};
     live.SetCachedCode(shader->code,shader->size_bytes);
     live.SetQueryRecording(false);
     for(const std::shared_ptr<ForeignCompute> candidate:found->second) {
@@ -2814,14 +2816,15 @@ bool PipelineCache::CheckSyntheticGraphics(std::shared_ptr<GraphicsPipeline> pip
     return false;
 }
 
-bool PipelineCache::CheckSyntheticCompute(const ComputePipelineCacheKey& key, const ShaderInfo* shader) {
+bool PipelineCache::CheckSyntheticCompute(const VideoCommon::IR::ComputeCommand& qmd,
+                                          const ComputePipelineCacheKey& key,
+                                          const ShaderInfo* shader) {
     const SyntheticComputeMap::iterator found = synthetic_compute.find(key);
     if (found == synthetic_compute.end()) return true;
     const SyntheticCompute check = std::move(found->second);
     synthetic_compute.erase(found);
     const VideoCommon::FileEnvironment synthetic = check.env.Expand();
-    const VideoCommon::IR::ComputeCommand& qmd = kepler_compute->CurrentDispatch();
-    ComputeEnvironment live{*kepler_compute, *gpu_memory, kepler_compute->CurrentDispatch().program_base, qmd.program_start};
+    ComputeEnvironment live{qmd, *gpu_memory, qmd.program_base, qmd.program_start};
     live.SetCachedCode(shader->code, shader->size_bytes);
     live.SetQueryRecording(false);
     const bool relocatable = program_equivalence.CanRebase(synthetic.ProgramStorage(), synthetic.ShaderStage(),
@@ -3534,10 +3537,10 @@ std::shared_ptr<GraphicsPipeline> PipelineCache::CreateGraphicsPipeline(bool urg
 }
 
 std::unique_ptr<ComputePipeline> PipelineCache::CreateComputePipeline(
-    const ComputePipelineCacheKey& key, const ShaderInfo* shader) {
-    const GPUVAddr program_base{kepler_compute->CurrentDispatch().program_base};
-    const VideoCommon::IR::ComputeCommand& qmd = kepler_compute->CurrentDispatch();
-    ComputeEnvironment env{*kepler_compute, *gpu_memory, program_base, qmd.program_start};
+    const VideoCommon::IR::ComputeCommand& qmd, const ComputePipelineCacheKey& key,
+    const ShaderInfo* shader) {
+    const GPUVAddr program_base{qmd.program_base};
+    ComputeEnvironment env{qmd, *gpu_memory, program_base, qmd.program_start};
     env.SetCachedSize(shader->size_bytes);
 
     main_pools.ReleaseContents();

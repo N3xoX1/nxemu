@@ -25,7 +25,7 @@ RasterizerNull::~RasterizerNull() = default;
 
 void RasterizerNull::Draw(bool is_indexed, u32 instance_count) {}
 void RasterizerNull::DrawTexture(const VideoCommon::IR::DrawTextureCommand&) {}
-void RasterizerNull::Clear() {}
+void RasterizerNull::Clear(const VideoCommon::IR::ClearCommand&) {}
 void RasterizerNull::DispatchCompute(const VideoCommon::IR::ComputeCommand&) {}
 void RasterizerNull::ResetCounter(VideoCommon::QueryType type) {}
 void RasterizerNull::Query(const VideoCommon::IR::QueryCommand& command) {
@@ -92,7 +92,7 @@ void RasterizerNull::FragmentBarrier() {}
 void RasterizerNull::TiledCacheBarrier() {}
 void RasterizerNull::FlushCommands() {}
 void RasterizerNull::TickFrame() {}
-Tegra::Engines::AccelerateDMAInterface& RasterizerNull::AccessAccelerateDMA() {
+VideoCore::AccelerateDMAInterface& RasterizerNull::AccessAccelerateDMA() {
     return m_accelerate_dma;
 }
 bool RasterizerNull::AccelerateSurfaceCopy(const VideoCommon::IR::BlitSurface& src,

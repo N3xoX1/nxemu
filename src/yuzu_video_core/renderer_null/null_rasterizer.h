@@ -5,7 +5,6 @@
 
 #include "yuzu_common/common_types.h"
 #include "yuzu_video_core/control/channel_state_cache.h"
-#include "yuzu_video_core/engines/maxwell_dma.h"
 #include "yuzu_video_core/rasterizer_interface.h"
 
 namespace Core {
@@ -16,17 +15,19 @@ namespace Null {
 
 class RasterizerNull;
 
-class AccelerateDMA : public Tegra::Engines::AccelerateDMAInterface {
+class AccelerateDMA : public VideoCore::AccelerateDMAInterface {
 public:
     explicit AccelerateDMA();
     bool BufferCopy(const VideoCommon::IR::BufferCopyCommand&) override;
     bool BufferClear(const VideoCommon::IR::BufferClearCommand&) override;
-    bool ImageToBuffer(const Tegra::DMA::ImageCopy& copy_info, const Tegra::DMA::ImageOperand& src,
-                       const Tegra::DMA::BufferOperand& dst) override {
+    bool ImageToBuffer(const VideoCommon::IR::ImageCopy& copy_info,
+                       const VideoCommon::IR::ImageOperand& src,
+                       const VideoCommon::IR::BufferOperand& dst) override {
         return false;
     }
-    bool BufferToImage(const Tegra::DMA::ImageCopy& copy_info, const Tegra::DMA::BufferOperand& src,
-                       const Tegra::DMA::ImageOperand& dst) override {
+    bool BufferToImage(const VideoCommon::IR::ImageCopy& copy_info,
+                       const VideoCommon::IR::BufferOperand& src,
+                       const VideoCommon::IR::ImageOperand& dst) override {
         return false;
     }
 };
@@ -39,7 +40,7 @@ public:
 
     void Draw(bool is_indexed, u32 instance_count) override;
     void DrawTexture(const VideoCommon::IR::DrawTextureCommand&) override;
-    void Clear() override;
+    void Clear(const VideoCommon::IR::ClearCommand&) override;
     void DispatchCompute(const VideoCommon::IR::ComputeCommand&) override;
     void ResetCounter(VideoCommon::QueryType type) override;
     void Query(const VideoCommon::IR::QueryCommand&) override;
@@ -74,7 +75,7 @@ public:
     bool AccelerateSurfaceCopy(const VideoCommon::IR::BlitSurface& src,
                                const VideoCommon::IR::BlitSurface& dst,
                                const VideoCommon::IR::BlitConfig& copy_config) override;
-    Tegra::Engines::AccelerateDMAInterface& AccessAccelerateDMA() override;
+    VideoCore::AccelerateDMAInterface& AccessAccelerateDMA() override;
     void AccelerateInlineToMemory(GPUVAddr address, size_t copy_size,
                                   std::span<const u8> memory) override;
     void LoadDiskResources(u64 title_id, std::stop_token stop_loading,

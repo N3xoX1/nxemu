@@ -26,7 +26,6 @@ struct DrawBlocks {
     const TransformFeedbackBlock* transform_feedback;
     const ProgramTable* program_table; ///< names the programs of the programs block
     DrawCommand command;
-    ClearCommand clear{}; ///< current only during Clear
 };
 
 /// To look for a bug, NXEMU_GPU_IR=verify rebuilds every block from the registers on every draw,

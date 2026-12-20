@@ -780,12 +780,10 @@ public:
         if (has_flushed_end_pending) {
             FlushEndTFB();
         }
-        runtime.ViewFeedback([this](const VideoCommon::IR::FeedbackState& tf) {
-            if (!tf.enabled) {
-                streams_mask = 0;
-                has_started = false;
-            }
-        });
+        if ((streams_mask != 0 || has_started) && !runtime.IsTransformFeedbackEnabled()) {
+            streams_mask = 0;
+            has_started = false;
+        }
     }
 
     bool HasPendingSync() const override {
@@ -1414,6 +1412,10 @@ QueryCacheRuntime::QueryCacheRuntime(VideoCore::RasterizerInterface* rasterizer,
 
 void QueryCacheRuntime::Bind3DEngine(Maxwell3D* maxwell3d) {
     impl->maxwell3d = maxwell3d;
+}
+
+bool QueryCacheRuntime::IsTransformFeedbackEnabled() const noexcept {
+    return impl->maxwell3d && impl->maxwell3d->IsTransformFeedbackEnabled();
 }
 
 template <typename Func>

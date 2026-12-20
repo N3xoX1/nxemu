@@ -25,7 +25,6 @@
 #include "yuzu_common/polyfill_ranges.h"
 #include "yuzu_shader_recompiler/environment.h"
 #include "yuzu_shader_recompiler/exception.h"
-#include "yuzu_video_core/engines/kepler_compute.h"
 #include "yuzu_video_core/memory_manager.h"
 #include "yuzu_video_core/shader_environment.h"
 #include "yuzu_video_core/texture_cache/format_lookup_table.h"
@@ -58,9 +57,7 @@ Shader::TexturePoolInfo GraphicsTexturePoolInfo(const IR::ResourceTablesBlock& b
     };
 }
 
-Shader::TexturePoolInfo ComputeTexturePoolInfo(
-    const Tegra::Engines::KeplerCompute& kepler_compute) {
-    const IR::ComputeCommand& command = kepler_compute.CurrentDispatch();
+Shader::TexturePoolInfo ComputeTexturePoolInfo(const IR::ComputeCommand& command) {
     return {
         .num_textures = command.texture_table_size,
         .num_samplers = command.sampler_table_size,
@@ -808,12 +805,11 @@ u32 GraphicsEnvironment::ReadViewportTransformState() {
     return viewport_transform_state;
 }
 
-ComputeEnvironment::ComputeEnvironment(Tegra::Engines::KeplerCompute& kepler_compute_,
+ComputeEnvironment::ComputeEnvironment(const IR::ComputeCommand& command_,
                                        Tegra::MemoryManager& gpu_memory_, GPUVAddr program_base_,
                                        u32 start_address_)
-    : GenericEnvironment{gpu_memory_, program_base_, start_address_}, kepler_compute{
-                                                                          &kepler_compute_} {
-    const VideoCommon::IR::ComputeCommand& qmd = kepler_compute->CurrentDispatch();
+    : GenericEnvironment{gpu_memory_, program_base_, start_address_}, compute_command{command_} {
+    const VideoCommon::IR::ComputeCommand& qmd = compute_command;
     stage = Shader::Stage::Compute;
     local_memory_size =
         ClampLocalMemorySize(qmd.local_memory_size);
@@ -824,7 +820,7 @@ ComputeEnvironment::ComputeEnvironment(Tegra::Engines::KeplerCompute& kepler_com
 }
 
 u32 ComputeEnvironment::ReadCbufSize(u32 cbuf_index) {
-    const VideoCommon::IR::ComputeCommand& qmd = kepler_compute->CurrentDispatch();
+    const VideoCommon::IR::ComputeCommand& qmd = compute_command;
     const bool enabled = qmd.Enabled(cbuf_index);
     const u32 size = enabled ? qmd.constant_buffer_sizes[cbuf_index] : 0;
     if (recording_queries) cbuf_values.emplace(MakeCbufKey(cbuf_index, UINT32_MAX), size);
@@ -832,7 +828,7 @@ u32 ComputeEnvironment::ReadCbufSize(u32 cbuf_index) {
 }
 
 u32 ComputeEnvironment::ReadTextureTableSize() {
-    const u32 size = kepler_compute->CurrentDispatch().texture_table_size;
+    const u32 size = compute_command.texture_table_size;
     if (recording_queries) cbuf_values.emplace(MakeCbufKey(UINT32_MAX, UINT32_MAX), size);
     return size;
 }
@@ -861,7 +857,7 @@ std::optional<Shader::TexturePoolInfo> FileEnvironment::ReadTexturePoolInfo() {
 }
 
 u32 ComputeEnvironment::ReadCbufValue(u32 cbuf_index, u32 cbuf_offset) {
-    const VideoCommon::IR::ComputeCommand& qmd = kepler_compute->CurrentDispatch();
+    const VideoCommon::IR::ComputeCommand& qmd = compute_command;
     u32 value{};
     if (qmd.Enabled(cbuf_index) && cbuf_offset < qmd.constant_buffer_sizes[cbuf_index]) {
         value = gpu_memory->Read<u32>(qmd.constant_buffer_addresses[cbuf_index] + cbuf_offset);
@@ -871,7 +867,7 @@ u32 ComputeEnvironment::ReadCbufValue(u32 cbuf_index, u32 cbuf_offset) {
 }
 
 std::optional<Shader::TexturePoolInfo> ComputeEnvironment::ReadTexturePoolInfo() {
-    const Shader::TexturePoolInfo pool{ComputeTexturePoolInfo(*kepler_compute)};
+    const Shader::TexturePoolInfo pool{ComputeTexturePoolInfo(compute_command)};
     if (recording_queries) cbuf_values.emplace(POOL_TEXTURES_KEY, pool.num_textures);
     if (recording_queries) cbuf_values.emplace(POOL_SAMPLERS_KEY,
                         pool.num_samplers | (pool.linked_samplers ? POOL_LINKED_SAMPLERS_BIT : 0U));
@@ -879,16 +875,18 @@ std::optional<Shader::TexturePoolInfo> ComputeEnvironment::ReadTexturePoolInfo()
 }
 
 Shader::TextureType ComputeEnvironment::ReadTextureType(u32 handle) {
-    const VideoCommon::IR::ComputeCommand& qmd = kepler_compute->CurrentDispatch();
-    std::optional<Tegra::Texture::TICEntry> entry = ReadTextureInfo(qmd.texture_table, qmd.texture_table_size - 1, qmd.linked_samplers, handle);
+    const VideoCommon::IR::ComputeCommand& qmd = compute_command;
+    std::optional<Tegra::Texture::TICEntry> entry =
+        ReadTextureInfo(qmd.texture_table, qmd.TextureTableLimit(), qmd.linked_samplers, handle);
     const Shader::TextureType result{ConvertTextureType(entry)};
     if (recording_queries) texture_types.emplace(handle, result);
     return result;
 }
 
 Shader::TexturePixelFormat ComputeEnvironment::ReadTexturePixelFormat(u32 handle) {
-    const VideoCommon::IR::ComputeCommand& qmd = kepler_compute->CurrentDispatch();
-    std::optional<Tegra::Texture::TICEntry> entry = ReadTextureInfo(qmd.texture_table, qmd.texture_table_size - 1, qmd.linked_samplers, handle);
+    const VideoCommon::IR::ComputeCommand& qmd = compute_command;
+    std::optional<Tegra::Texture::TICEntry> entry =
+        ReadTextureInfo(qmd.texture_table, qmd.TextureTableLimit(), qmd.linked_samplers, handle);
     const Shader::TexturePixelFormat result(ConvertTexturePixelFormat(entry));
     if (recording_queries) texture_pixel_formats.emplace(handle, result);
     return result;
@@ -900,8 +898,9 @@ bool ComputeEnvironment::IsTexturePixelFormatInteger(u32 handle) {
 }
 
 u32 ComputeEnvironment::ReadTextureSamples(u32 handle) {
-    const VideoCommon::IR::ComputeCommand& qmd = kepler_compute->CurrentDispatch();
-    const std::optional<Tegra::Texture::TICEntry> entry = ReadTextureInfo(qmd.texture_table, qmd.texture_table_size - 1, qmd.linked_samplers, handle);
+    const VideoCommon::IR::ComputeCommand& qmd = compute_command;
+    const std::optional<Tegra::Texture::TICEntry> entry =
+        ReadTextureInfo(qmd.texture_table, qmd.TextureTableLimit(), qmd.linked_samplers, handle);
     const u32 result = ConvertTextureSamples(entry);
     if (recording_queries) cbuf_values.emplace(ShaderProfile::TextureSamplesKey(handle), result);
     return result;

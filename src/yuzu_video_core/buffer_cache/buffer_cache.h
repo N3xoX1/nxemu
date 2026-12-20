@@ -425,20 +425,26 @@ bool BufferCache<P>::DMACopy(GPUVAddr src_address, GPUVAddr dest_address, u64 am
 }
 
 template <class P>
-bool BufferCache<P>::DMAClear(GPUVAddr dst_address, u64 amount, u32 value) {
-    const std::optional<DAddr> cpu_dst_address = gpu_memory->GpuToCpuAddress(dst_address);
-    if (!cpu_dst_address) {
-        return false;
-    }
+bool BufferCache<P>::AcceptsDMAClear(GPUVAddr dst_address, u64 amount) {
     // The DMA engine counts words. Registration and cache ranges are in bytes.
     if (amount == 0 || amount > std::numeric_limits<u32>::max() / sizeof(u32)) {
         return false;
     }
     const size_t size = amount * sizeof(u32);
-    if (gpu_memory->MaxContinuousRange(dst_address, size) != size ||
-        !IsRegionRegistered(*cpu_dst_address, size)) {
+    if (gpu_memory->MaxContinuousRange(dst_address, size) != size) {
         return false;
     }
+    const std::optional<DAddr> cpu_dst_address = gpu_memory->GpuToCpuAddress(dst_address);
+    return cpu_dst_address && IsRegionRegistered(*cpu_dst_address, size);
+}
+
+template <class P>
+bool BufferCache<P>::DMAClear(GPUVAddr dst_address, u64 amount, u32 value) {
+    if (!AcceptsDMAClear(dst_address, amount)) {
+        return false;
+    }
+    const std::optional<DAddr> cpu_dst_address = gpu_memory->GpuToCpuAddress(dst_address);
+    const size_t size = amount * sizeof(u32);
     if (IR::GetMode() == IR::Mode::Verify) [[unlikely]] {
         using Trace = IR::AccessTrace;
         Trace& trace = IR::VerificationTrace();
@@ -697,10 +703,10 @@ void BufferCache<P>::UpdateDrawBuffers(bool is_indexed, bool is_indirect) {
 }
 
 template <class P>
-void BufferCache<P>::UpdateComputeBuffers() {
+void BufferCache<P>::UpdateComputeBuffers(const VideoCommon::IR::ComputeCommand& command) {
     do {
         channel_state->has_deleted_buffers = false;
-        DoUpdateComputeBuffers();
+        DoUpdateComputeBuffers(command);
     } while (channel_state->has_deleted_buffers);
 }
 
@@ -794,12 +800,11 @@ std::tuple<typename P::Buffer*, u32, u32> BufferCache<P>::IndexBufferBinding() {
 }
 
 template <class P>
-void BufferCache<P>::BindHostComputeBuffers() {
+void BufferCache<P>::BindHostComputeBuffers(const VideoCommon::IR::ComputeCommand& launch) {
     if (IR::GetMode() == IR::Mode::Verify) [[unlikely]] {
         using Trace = IR::AccessTrace;
         Trace& trace = IR::VerificationTrace();
         const Trace::Command dispatch = trace.Begin(gpu_memory->MappingGeneration(), runtime.CurrentTick());
-        const IR::ComputeCommand& launch = kepler_compute->CurrentDispatch();
         if (launch.indirect_address) {
             constexpr u32 bytes = IR::ComputeCommand::ArgumentBytes;
             const std::optional<DAddr> address = gpu_memory->GpuToCpuAddress(*launch.indirect_address);
@@ -1017,7 +1022,8 @@ void BufferCache<P>::UnbindComputeStorageBuffers() {
 }
 
 template <class P>
-void BufferCache<P>::BindComputeStorageBuffer(size_t ssbo_index, u32 cbuf_index, u32 cbuf_offset,
+void BufferCache<P>::BindComputeStorageBuffer(const VideoCommon::IR::ComputeCommand& launch_desc,
+                                              size_t ssbo_index, u32 cbuf_index, u32 cbuf_offset,
                                               bool is_written, bool untracked_writes_only) {
     if (ssbo_index >= channel_state->compute_storage_buffers.size()) [[unlikely]] {
         LOG_ERROR(HW_GPU, "Storage buffer index {} exceeds maximum storage buffer count",
@@ -1029,8 +1035,11 @@ void BufferCache<P>::BindComputeStorageBuffer(size_t ssbo_index, u32 cbuf_index,
     channel_state->untracked_compute_storage_buffers |=
         (SkipsWriteTracking(untracked_writes_only) ? 1U : 0U) << ssbo_index;
 
-    const VideoCommon::IR::ComputeCommand& launch_desc = kepler_compute->CurrentDispatch();
-    ASSERT(((launch_desc.constant_buffer_mask >> cbuf_index) & 1) != 0);
+    ASSERT(launch_desc.Enabled(cbuf_index));
+    if (!launch_desc.Enabled(cbuf_index)) [[unlikely]] {
+        channel_state->compute_storage_buffers[ssbo_index] = NULL_BINDING;
+        return;
+    }
 
     const GPUVAddr ssbo_addr = launch_desc.constant_buffer_addresses[cbuf_index] + cbuf_offset;
     channel_state->compute_storage_buffers[ssbo_index] =
@@ -2081,12 +2090,12 @@ void BufferCache<P>::DoUpdateGraphicsBuffers(bool is_indexed) {
 }
 
 template <class P>
-void BufferCache<P>::DoUpdateComputeBuffers() {
+void BufferCache<P>::DoUpdateComputeBuffers(const VideoCommon::IR::ComputeCommand& command) {
     ++sparse_bind_tick;
     has_bound_sparse = false;
     has_written_sparse = false;
     BufferOperations([&]() {
-        UpdateComputeUniformBuffers();
+        UpdateComputeUniformBuffers(command);
         UpdateComputeStorageBuffers();
         UpdateComputeTextureBuffers();
     });
@@ -2399,12 +2408,12 @@ void BufferCache<P>::UpdateTransformFeedbackBuffer(u32 index) {
 }
 
 template <class P>
-void BufferCache<P>::UpdateComputeUniformBuffers() {
+void BufferCache<P>::UpdateComputeUniformBuffers(
+    const VideoCommon::IR::ComputeCommand& launch_desc) {
     ForEachEnabledBit(channel_state->enabled_compute_uniform_buffer_mask, [&](u32 index) {
         Binding& binding = channel_state->compute_uniform_buffers[index];
         binding = NULL_BINDING;
-        const VideoCommon::IR::ComputeCommand& launch_desc = kepler_compute->CurrentDispatch();
-        if (((launch_desc.constant_buffer_mask >> index) & 1) != 0) {
+        if (launch_desc.Enabled(index)) {
             u32 size = launch_desc.constant_buffer_sizes[index];
             const std::optional<DAddr> device_addr =
                 gpu_memory->GpuToCpuAddressClamped(launch_desc.constant_buffer_addresses[index], size);

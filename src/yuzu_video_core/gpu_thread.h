@@ -148,10 +148,8 @@ private:
         DAddr end;
         u64 push;
     };
-
     void DropFinishedWrites(u64 finished);
     void ClearWrites();
-    void UpdateWriteBounds();
 
     friend class ThreadManager;
 
@@ -162,15 +160,14 @@ private:
     std::deque<Work> items;
     u64 pushed{};
     u64 done{};
-    /// In push order; the ones before first_write have finished
+    /// Disjoint intervals sorted by begin; each carries the latest push that wrote into it
     std::vector<QueuedWrite> queued_writes;
-    size_t first_write{};
-    /// Push of the last queued write, the latest one
+    /// Smallest and largest push among active queued_writes (O(1) fast paths in DropFinishedWrites)
+    u64 min_write_push{~u64{0}};
     u64 last_write_push{};
-    /// Bounds of the queued writes, wider than needed once some finished
+    /// Bounds of queued_writes
     DAddr writes_begin{~DAddr{}};
     DAddr writes_end{};
-    bool write_bounds_stale{};
     u64 anywhere_until_push{};
     bool stopping{};
     /// The GPU thread sleeps in PopWait, under `mutex`

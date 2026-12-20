@@ -23,6 +23,7 @@ class MemoryManager;
 }
 
 namespace VideoCore {
+class AccelerateDMAInterface;
 class RasterizerInterface;
 }
 
@@ -69,25 +70,7 @@ using VideoCommon::IR::ImageOperand;
 
 namespace Tegra::Engines {
 
-class AccelerateDMAInterface {
-public:
-    /// Return false to keep the tracked CPU fallback.
-    virtual bool BufferCopy(const VideoCommon::IR::BufferCopyCommand&) = 0;
-
-    virtual bool BufferClear(const VideoCommon::IR::BufferClearCommand&) = 0;
-
-    virtual bool ImageToBuffer(const DMA::ImageCopy& copy_info, const DMA::ImageOperand& src,
-                               const DMA::BufferOperand& dst) = 0;
-
-    virtual bool BufferToImage(const DMA::ImageCopy& copy_info, const DMA::BufferOperand& src,
-                               const DMA::ImageOperand& dst) = 0;
-
-    // Only consumes the transfer when both images can be copied on the host GPU.
-    virtual bool ImageToImage(Tegra::MemoryManager&, const DMA::ImageCopy&,
-                              const DMA::ImageOperand&, const DMA::ImageOperand&) {
-        return false;
-    }
-};
+using AccelerateDMAInterface = VideoCore::AccelerateDMAInterface;
 
 /**
  * This engine is known as gk104_copy. Documentation can be found in:

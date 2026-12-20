@@ -34,6 +34,14 @@ struct ComputeCommand {
         return bank < constant_buffer_sizes.size() && ((constant_buffer_mask >> bank) & 1U);
     }
 
+    [[nodiscard]] constexpr std::uint32_t TextureTableLimit() const noexcept {
+        return texture_table_size > 0 ? texture_table_size - 1 : 0;
+    }
+
+    [[nodiscard]] constexpr std::uint32_t SamplerTableLimit() const noexcept {
+        return sampler_table_size > 0 ? sampler_table_size - 1 : 0;
+    }
+
     /// Only sizes observed by this shader participate in the pipeline key.
     [[nodiscard]] constexpr std::array<std::uint32_t, 8> PipelineSizes(std::uint32_t mask) const {
         std::array<std::uint32_t, 8> sizes{};

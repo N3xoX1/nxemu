@@ -34,8 +34,8 @@
 #include "yuzu_video_core/dirty_flags.h"
 #include "yuzu_video_core/coherence/manager.h"
 #include "yuzu_video_core/engines/draw_manager.h"
-#include "yuzu_video_core/engines/kepler_compute.h"
 #include "yuzu_video_core/engines/maxwell_3d.h"
+#include "yuzu_video_core/ir/compute_command.h"
 #include "yuzu_video_core/ir/draw_blocks.h"
 #include "yuzu_video_core/memory_manager.h"
 #include "yuzu_video_core/surface.h"
@@ -315,7 +315,7 @@ public:
         return graphics_state_owner == owner && graphics_state_channel == channel_state;
     }
 
-    void UpdateComputeBuffers();
+    void UpdateComputeBuffers(const VideoCommon::IR::ComputeCommand& command);
 
     /// Brings what the GPU wrote in assembled buffers back to the buffers of their parts, once the
     /// draw or dispatch writing them is recorded
@@ -379,7 +379,7 @@ public:
     static constexpr u32 WRITE_TRACK_PAGE_BITS = 12;
     static constexpr u32 WRITE_TRACK_DISABLED = ~0U;
 
-    void BindHostComputeBuffers();
+    void BindHostComputeBuffers(const VideoCommon::IR::ComputeCommand& command);
 
     /// Next compute buffers are bound for a shader with this many write tracking slots
     void SetComputeWriteTracking(u32 slots);
@@ -455,8 +455,9 @@ public:
 
     void UnbindComputeStorageBuffers();
 
-    void BindComputeStorageBuffer(size_t ssbo_index, u32 cbuf_index, u32 cbuf_offset,
-                                  bool is_written, bool untracked_writes_only);
+    void BindComputeStorageBuffer(const VideoCommon::IR::ComputeCommand& command, size_t ssbo_index,
+                                  u32 cbuf_index, u32 cbuf_offset, bool is_written,
+                                  bool untracked_writes_only);
 
     void UnbindComputeTextureBuffers();
 
@@ -506,6 +507,10 @@ public:
     [[nodiscard]] bool AcceptsDMACopy(GPUVAddr src_address, GPUVAddr dest_address, u64 amount);
 
     bool DMACopy(GPUVAddr src_address, GPUVAddr dest_address, u64 amount);
+
+    /// Whether DMAClear accelerates this clear; otherwise MaxwellDMA writes through tracked memory.
+    /// Caller holds the mutex.
+    [[nodiscard]] bool AcceptsDMAClear(GPUVAddr dst_address, u64 amount);
 
     bool DMAClear(GPUVAddr src_address, u64 amount, u32 value);
 
@@ -694,7 +699,7 @@ private:
 
     void DoUpdateGraphicsBuffers(bool is_indexed);
 
-    void DoUpdateComputeBuffers();
+    void DoUpdateComputeBuffers(const VideoCommon::IR::ComputeCommand& command);
 
     /// Index buffer of the current draw and the part of it the draw reads
     struct IndexRange {
@@ -754,7 +759,7 @@ private:
 
     void UpdateTransformFeedbackBuffer(u32 index);
 
-    void UpdateComputeUniformBuffers();
+    void UpdateComputeUniformBuffers(const VideoCommon::IR::ComputeCommand& command);
 
     void UpdateComputeStorageBuffers();
 

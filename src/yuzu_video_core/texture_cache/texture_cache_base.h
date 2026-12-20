@@ -53,6 +53,8 @@ struct ChannelState;
 } // namespace Tegra
 
 namespace VideoCommon::IR {
+struct ClearCommand;
+struct ComputeCommand;
 struct DrawBlocks;
 }
 
@@ -220,7 +222,8 @@ public:
                                                            bool render_targets_changed = false);
 
     /// Same for the compute TIC/TSC tables. Views are prepared on every call.
-    const RuntimeTextureTable& PrepareComputeTextureTable(u32 images, u32 samplers);
+    const RuntimeTextureTable& PrepareComputeTextureTable(
+        const VideoCommon::IR::ComputeCommand& command, u32 images, u32 samplers);
 
     [[nodiscard]] u64 ImageViewEpoch() const noexcept {
         return image_view_epoch;
@@ -389,7 +392,7 @@ public:
     /// Marks the color render target at `index` as cleared in the command buffer being recorded
     void MarkColorTargetCleared(size_t index);
 
-    void TraceClear(u64 tick);
+    void TraceClear(u64 tick, const VideoCommon::IR::ClearCommand& clear);
     void TraceImageTransfer(u64 tick, const Image& image, GPUVAddr buffer, u64 size, bool upload);
 
     /// Get the sampler from the graphics descriptor table in the specified index
@@ -499,15 +502,15 @@ public:
         return alias_sync_count;
     }
     /// Refresh the state for compute image view and sampler descriptors
-    void SynchronizeComputeDescriptors();
+    void SynchronizeComputeDescriptors(const VideoCommon::IR::ComputeCommand& dispatch);
 
     /// Updates the Render Targets if they can be rescaled
     /// @retval True if the Render Targets have been rescaled.
-    bool RescaleRenderTargets(u32 clear_layer_count = 0);
+    bool RescaleRenderTargets(const VideoCommon::IR::ClearCommand* clear = nullptr);
 
     /// Update bound render targets and upload memory if necessary
     /// @param is_clear True when the render targets are being used for clears
-    void UpdateRenderTargets(bool is_clear, u32 clear_layer_count = 0);
+    void UpdateRenderTargets(bool is_clear, const VideoCommon::IR::ClearCommand* clear = nullptr);
 
     /// True when every bound render target was drawn to in most of the recent frames, so that a
     /// draw skipped now is redrawn by a later frame. UpdateRenderTargets should be called before this
@@ -610,19 +613,20 @@ public:
     /// Pop asynchronous downloads
     void PopAsyncFlushes();
 
-    [[nodiscard]] ImageId DmaImageId(const Tegra::DMA::ImageOperand& operand, bool is_upload);
+    [[nodiscard]] ImageId DmaImageId(const VideoCommon::IR::ImageOperand& operand, bool is_upload);
 
-    [[nodiscard]] bool DmaImageToImage(const Tegra::DMA::ImageCopy& copy_info,
-                                       const Tegra::DMA::ImageOperand& src,
-                                       const Tegra::DMA::ImageOperand& dst);
+    [[nodiscard]] bool DmaImageToImage(const VideoCommon::IR::ImageCopy& copy_info,
+                                       const VideoCommon::IR::ImageOperand& src,
+                                       const VideoCommon::IR::ImageOperand& dst);
 
     [[nodiscard]] VideoCore::Surface::PixelFormat ImageFormat(ImageId image_id) const noexcept {
         return slot_images[image_id].info.format;
     }
 
     [[nodiscard]] std::pair<Image*, BufferImageCopy> DmaBufferImageCopy(
-        const Tegra::DMA::ImageCopy& copy_info, const Tegra::DMA::BufferOperand& buffer_operand,
-        const Tegra::DMA::ImageOperand& image_operand, ImageId image_id, bool modifies_image);
+        const VideoCommon::IR::ImageCopy& copy_info,
+        const VideoCommon::IR::BufferOperand& buffer_operand,
+        const VideoCommon::IR::ImageOperand& image_operand, ImageId image_id, bool modifies_image);
 
     void DownloadImageIntoBuffer(Image* image, BufferType buffer, size_t buffer_offset,
                                  std::span<const VideoCommon::BufferImageCopy> copies);
@@ -713,7 +717,7 @@ private:
     /// Runs the Garbage Collector.
     void RunGarbageCollector();
 
-    void PrepareRenderTargets(bool is_clear, u32 clear_layer_count);
+    void PrepareRenderTargets(bool is_clear, const VideoCommon::IR::ClearCommand* clear);
 
     /// Fills image_view_ids in the image views in indices
     template <bool has_blacklists>
@@ -776,20 +780,21 @@ private:
     [[nodiscard]] SamplerId FindSampler(const TSCEntry& config);
 
     /// Find or create an image view for the given color buffer index
-    [[nodiscard]] ImageViewId FindColorBuffer(size_t index, u32 clear_layer_count = 0);
+    [[nodiscard]] ImageViewId FindColorBuffer(size_t index,
+                                              const VideoCommon::IR::ClearCommand* clear = nullptr);
 
     /// Find or create an image view for the depth buffer
     /// Depth target description and address from the registers; false without one
     [[nodiscard]] bool DepthBufferInfo(ImageInfo& out_info, GPUVAddr& out_addr) const;
 
-    [[nodiscard]] ImageViewId FindDepthBuffer(u32 clear_layer_count = 0);
+    [[nodiscard]] ImageViewId FindDepthBuffer(const VideoCommon::IR::ClearCommand* clear = nullptr);
 
     /// Find or create a view for a render target with the given image parameters
     [[nodiscard]] ImageViewId FindRenderTargetView(const ImageInfo& info, GPUVAddr gpu_addr,
                                                    bool discard_contents = false);
 
     [[nodiscard]] bool CanDiscardOnClear(const ImageInfo& info, bool is_color, size_t index,
-                                         u32 clear_layer_count);
+                                         const VideoCommon::IR::ClearCommand* clear);
 
     /// Iterates over all the images in a region calling func
     template <typename Func>
@@ -882,7 +887,7 @@ private:
 
     /// Returns true if the current clear parameters clear the whole image of a given image view
     [[nodiscard]] bool IsFullClear(ImageViewId id, bool is_color, size_t index,
-                                   u32 clear_layer_count);
+                                   const VideoCommon::IR::ClearCommand* clear);
 
     [[nodiscard]] std::pair<u32, u32> PrepareDmaImage(ImageId dst_id, GPUVAddr base_addr,
                                                       bool mark_as_modified);

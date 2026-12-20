@@ -26,7 +26,6 @@
 #include "yuzu_video_core/control/channel_state.h"
 #include "yuzu_video_core/dirty_flags.h"
 #include "yuzu_video_core/ir/transfer_command.h"
-#include "yuzu_video_core/engines/kepler_compute.h"
 #include "yuzu_video_core/engines/maxwell_3d.h"
 #include "yuzu_shader_recompiler/backend/spirv/emit_spirv.h"
 #include "yuzu_video_core/memory_manager.h"
@@ -85,16 +84,16 @@ AccelerateDMA::AccelerateDMA(BufferCache& buffer_cache_, TextureCache& texture_c
 
 bool AccelerateDMA::BufferCopy(const VideoCommon::IR::BufferCopyCommand& command) {
     const auto& [start_address, end_address, amount] = command;
-    scheduler.RequestOutsideRenderPassOperationContext();
-    scheduler.DeferBoundaryFlush(true);
-    SCOPE_EXIT {
-        scheduler.DeferBoundaryFlush(false);
-    };
     std::scoped_lock lock{buffer_cache.mutex, texture_cache.mutex};
     if (!buffer_cache.AcceptsDMACopy(start_address, end_address, amount)) {
         // MaxwellDMA copies it through tracked writes, which notify the texture cache
         return false;
     }
+    scheduler.RequestOutsideRenderPassOperationContext();
+    scheduler.DeferBoundaryFlush(true);
+    SCOPE_EXIT {
+        scheduler.DeferBoundaryFlush(false);
+    };
     // Before the copy writes guest memory: images it covers in part publish their other bytes
     texture_cache.NotifyUnsafeWrite(end_address, amount, VideoCommon::NULL_IMAGE_ID, true);
     return buffer_cache.DMACopy(start_address, end_address, amount);
@@ -102,24 +101,25 @@ bool AccelerateDMA::BufferCopy(const VideoCommon::IR::BufferCopyCommand& command
 
 bool AccelerateDMA::BufferClear(const VideoCommon::IR::BufferClearCommand& command) {
     const auto& [src_address, amount, value] = command;
+    std::scoped_lock lock{buffer_cache.mutex, texture_cache.mutex};
+    if (!buffer_cache.AcceptsDMAClear(src_address, amount)) {
+        // MaxwellDMA writes through tracked guest memory, which notifies the texture cache
+        return false;
+    }
     scheduler.RequestOutsideRenderPassOperationContext();
     scheduler.DeferBoundaryFlush(true);
     SCOPE_EXIT {
         scheduler.DeferBoundaryFlush(false);
     };
-    {
-        std::scoped_lock lock{texture_cache.mutex};
-        texture_cache.NotifyUnsafeWrite(src_address, amount * sizeof(u32),
-                                        VideoCommon::NULL_IMAGE_ID, true);
-    }
-    std::scoped_lock lock{buffer_cache.mutex};
+    texture_cache.NotifyUnsafeWrite(src_address, amount * sizeof(u32),
+                                    VideoCommon::NULL_IMAGE_ID, true);
     return buffer_cache.DMAClear(src_address, amount, value);
 }
 
 template <bool IS_IMAGE_UPLOAD>
-bool AccelerateDMA::DmaBufferImageCopy(const Tegra::DMA::ImageCopy& copy_info,
-                                       const Tegra::DMA::BufferOperand& buffer_operand,
-                                       const Tegra::DMA::ImageOperand& image_operand) {
+bool AccelerateDMA::DmaBufferImageCopy(const VideoCommon::IR::ImageCopy& copy_info,
+                                       const VideoCommon::IR::BufferOperand& buffer_operand,
+                                       const VideoCommon::IR::ImageOperand& image_operand) {
     scheduler.RequestOutsideRenderPassOperationContext();
     scheduler.DeferBoundaryFlush(true);
     SCOPE_EXIT {
@@ -179,15 +179,15 @@ bool AccelerateDMA::DmaBufferImageCopy(const Tegra::DMA::ImageCopy& copy_info,
     return true;
 }
 
-bool AccelerateDMA::ImageToBuffer(const Tegra::DMA::ImageCopy& copy_info,
-                                  const Tegra::DMA::ImageOperand& image_operand,
-                                  const Tegra::DMA::BufferOperand& buffer_operand) {
+bool AccelerateDMA::ImageToBuffer(const VideoCommon::IR::ImageCopy& copy_info,
+                                  const VideoCommon::IR::ImageOperand& image_operand,
+                                  const VideoCommon::IR::BufferOperand& buffer_operand) {
     return DmaBufferImageCopy<false>(copy_info, buffer_operand, image_operand);
 }
 
-bool AccelerateDMA::BufferToImage(const Tegra::DMA::ImageCopy& copy_info,
-                                  const Tegra::DMA::BufferOperand& buffer_operand,
-                                  const Tegra::DMA::ImageOperand& image_operand) {
+bool AccelerateDMA::BufferToImage(const VideoCommon::IR::ImageCopy& copy_info,
+                                  const VideoCommon::IR::BufferOperand& buffer_operand,
+                                  const VideoCommon::IR::ImageOperand& image_operand) {
     return DmaBufferImageCopy<true>(copy_info, buffer_operand, image_operand);
 }
 
@@ -233,7 +233,8 @@ RasterizerMetal::~RasterizerMetal() {
     m_device_memory.SetCoherenceManager(nullptr);
 }
 
-bool RasterizerMetal::UpdateRenderTargets(bool is_clear, const ClearAspects& aspects) {
+bool RasterizerMetal::UpdateRenderTargets(bool is_clear, const ClearAspects& aspects,
+                                          const VideoCommon::IR::ClearCommand* clear) {
     if (maxwell3d == nullptr) {
         return false;
     }
@@ -245,7 +246,7 @@ bool RasterizerMetal::UpdateRenderTargets(bool is_clear, const ClearAspects& asp
     m_texture_cache.SynchronizeGraphicsDescriptors();
     const bool unconditional_clear = is_clear && aspects.indirect_buffer == nullptr;
     m_texture_cache.UpdateRenderTargets(unconditional_clear,
-                                        unconditional_clear ? aspects.layer_count : 0);
+                                        unconditional_clear ? clear : nullptr);
 
     Framebuffer* const framebuffer = m_texture_cache.GetFramebuffer();
     m_current_framebuffer = framebuffer;
@@ -273,7 +274,7 @@ bool RasterizerMetal::UpdateRenderTargets(bool is_clear, const ClearAspects& asp
         // A clear is free on tile-based hardware when expressed as the pass's
         // load action, and expensive as a draw. Only the attachments the guest
         // named, though - clearing all of them wipes a target it meant to keep.
-        const VideoCommon::IR::ClearCommand& command = ir_draw->clear;
+        const VideoCommon::IR::ClearCommand& command = *clear;
 
         // A load action has no channel mask, no stencil write mask and no
         // rectangle. Decided BEFORE any, since the drawn path reuses `pass`.
@@ -597,8 +598,9 @@ RasterizerMetal::DirectTable RasterizerMetal::BuildDirectTextureTable(
 // Maxwell's shader stages, and header indexing from linked_tsc. Otherwise the
 // same walk in declaration order, which is what SPIRV-Cross numbers by.
 bool RasterizerMetal::ConfigureComputeResources(
-    const ComputePipeline& pipeline, StagingBufferRef& out_argument_buffer,
-    StagingBufferRef& out_table_argument_buffer, std::array<u32, 6>& out_rescaling_masks,
+    const VideoCommon::IR::ComputeCommand& qmd, const ComputePipeline& pipeline,
+    StagingBufferRef& out_argument_buffer, StagingBufferRef& out_table_argument_buffer,
+    std::array<u32, 6>& out_rescaling_masks,
     std::array<u32, BufferCache::MAX_WRITE_TRACK_SLOTS * 2>& out_write_tracking,
     u32& out_write_tracking_bytes, RuntimeImageWriteState& out_runtime_image_writes) {
     out_table_argument_buffer = {};
@@ -610,7 +612,6 @@ bool RasterizerMetal::ConfigureComputeResources(
     out_runtime_image_writes.has_candidates = false;
     out_runtime_image_writes.views.clear();
     const CompactStageInfo& info = pipeline.GetInfo();
-    const VideoCommon::IR::ComputeCommand& qmd = kepler_compute->CurrentDispatch();
     const bool via_header_index = qmd.linked_samplers;
 
     boost::container::small_vector<VideoCommon::ImageViewInOut, 32> views;
@@ -618,14 +619,14 @@ bool RasterizerMetal::ConfigureComputeResources(
 
     std::scoped_lock lock{m_texture_cache.mutex, m_buffer_cache.mutex};
 
-    m_texture_cache.SynchronizeComputeDescriptors();
+    m_texture_cache.SynchronizeComputeDescriptors(qmd);
     m_buffer_cache.SetComputeUniformBufferState(info.constant_buffer_mask,
                                                 &pipeline.UniformBufferSizes());
 
     m_buffer_cache.UnbindComputeStorageBuffers();
     u32 ssbo_index = 0;
     for (const Shader::StorageBufferDescriptor& desc : info.storage_buffers_descriptors) {
-        m_buffer_cache.BindComputeStorageBuffer(ssbo_index, desc.cbuf_index, desc.cbuf_offset,
+        m_buffer_cache.BindComputeStorageBuffer(qmd, ssbo_index, desc.cbuf_index, desc.cbuf_offset,
                                                 desc.is_written, desc.untracked_writes_only);
         ++ssbo_index;
     }
@@ -691,7 +692,7 @@ bool RasterizerMetal::ConfigureComputeResources(
         for (;;) {
             const u64 epoch = m_texture_cache.ImageViewEpoch();
             const VideoCommon::RuntimeTextureTable& table = m_texture_cache.PrepareComputeTextureTable(
-                direct_image_count, info.runtime_sampler_count);
+                qmd, direct_image_count, info.runtime_sampler_count);
             if (views.empty() || epoch == m_texture_cache.ImageViewEpoch()) {
                 direct_table = BuildDirectTextureTable(info, table, track_rescaling, true);
                 break;
@@ -741,12 +742,12 @@ bool RasterizerMetal::ConfigureComputeResources(
         }
     }
 
-    m_buffer_cache.UpdateComputeBuffers();
+    m_buffer_cache.UpdateComputeBuffers(qmd);
 
     m_argument_buffer.Reset();
     m_buffer_cache_runtime.ClearPendingBindings();
     m_buffer_cache.SetComputeWriteTracking(info.write_tracking_slots);
-    m_buffer_cache.BindHostComputeBuffers();
+    m_buffer_cache.BindHostComputeBuffers(qmd);
     const std::span<const u32> tracking_words = m_buffer_cache.ComputeWriteTracking();
     out_write_tracking_bytes = static_cast<u32>(tracking_words.size_bytes());
     std::ranges::copy(tracking_words, out_write_tracking.begin());
@@ -1012,7 +1013,7 @@ void RasterizerMetal::DrawTexture(const VideoCommon::IR::DrawTextureCommand& sta
     m_texture_cache.MarkRenderTargetsWritten(~0U, false);
 }
 
-void RasterizerMetal::Clear() {
+void RasterizerMetal::Clear(const VideoCommon::IR::ClearCommand& clear) {
     CommitPendingReadbacks();
     if (!maxwell3d) {
         return;
@@ -1060,7 +1061,6 @@ void RasterizerMetal::Clear() {
     // The clear is expressed entirely by the load actions UpdateRenderTargets
     // sets. It must clear no more than `clear_surface` names, or a depth-only
     // clear also blanks colour.
-    const VideoCommon::IR::ClearCommand& clear = ir_draw->clear;
     const u32 color_mask = ((clear.color_mask & 1u) != 0 ? MTL::ColorWriteMaskRed : 0u) |
                            ((clear.color_mask & 2u) != 0 ? MTL::ColorWriteMaskGreen : 0u) |
                            ((clear.color_mask & 4u) != 0 ? MTL::ColorWriteMaskBlue : 0u) |
@@ -1081,10 +1081,10 @@ void RasterizerMetal::Clear() {
         return;
     }
 
-    UpdateRenderTargets(true, aspects);
+    UpdateRenderTargets(true, aspects, &clear);
     std::scoped_lock lock{m_texture_cache.mutex};
     if (VideoCommon::IR::GetMode() == VideoCommon::IR::Mode::Verify) [[unlikely]] {
-        m_texture_cache.TraceClear(m_scheduler.CurrentTick());
+        m_texture_cache.TraceClear(m_scheduler.CurrentTick(), clear);
     }
     m_texture_cache.MarkRenderTargetsWritten(
         aspects.color ? 1u << aspects.color_target : 0u, aspects.depth || aspects.stencil);
@@ -1107,9 +1107,6 @@ void RasterizerMetal::DispatchCompute(const VideoCommon::IR::ComputeCommand& com
         if (n == 1 || n % 10000 == 0) {
             LOG_WARNING(Render_Metal, "Compute dispatch skipped, no pipeline ({} so far)", n);
         }
-        return;
-    }
-    if (kepler_compute == nullptr) {
         return;
     }
 
@@ -1138,7 +1135,7 @@ void RasterizerMetal::DispatchCompute(const VideoCommon::IR::ComputeCommand& com
     std::array<u32, BufferCache::MAX_WRITE_TRACK_SLOTS * 2> compute_write_tracking{};
     u32 compute_write_tracking_bytes = 0;
     RuntimeImageWriteState runtime_image_writes{};
-    if (!ConfigureComputeResources(*pipeline, argument_buffer, table_argument_buffer,
+    if (!ConfigureComputeResources(command, *pipeline, argument_buffer, table_argument_buffer,
                                    compute_rescaling_masks, compute_write_tracking,
                                    compute_write_tracking_bytes, runtime_image_writes)) {
         static std::atomic<u32> skipped{0};
@@ -1732,7 +1729,7 @@ void RasterizerMetal::Query(const VideoCommon::IR::QueryCommand& command) {
     // An answer must always be written or the guest deadlocks on the semaphore.
     // With no query cache it cannot be truthful, so it errs large: zero makes a
     // title conclude an object is hidden and stop submitting it.
-    if (maxwell3d != nullptr && !maxwell3d->CurrentFeedback().enabled) {
+    if (maxwell3d != nullptr && !maxwell3d->IsTransformFeedbackEnabled()) {
         m_xfb_session_active = false;
     }
     u64 answer;
@@ -2821,7 +2818,7 @@ bool RasterizerMetal::AccelerateSurfaceCopy(const VideoCommon::IR::BlitSurface& 
     return m_texture_cache.BlitImage(dst, src, copy_config);
 }
 
-Tegra::Engines::AccelerateDMAInterface& RasterizerMetal::AccessAccelerateDMA() {
+VideoCore::AccelerateDMAInterface& RasterizerMetal::AccessAccelerateDMA() {
     return m_accelerate_dma;
 }
 
@@ -2888,6 +2885,7 @@ void RasterizerMetal::InitializeChannel(Tegra::Control::ChannelState& channel) {
     // only the register shows it. The blocks tell every other change.
     Maxwell3D::DirtyState& dirty = channel.maxwell_3d->dirty;
     dirty.tables[0][MAXWELL3D_REG_INDEX(transform_feedback_enabled)] = Dirty::XfbSession;
+    dirty.keep_gpu_regs.store(videoSettings.record_shader_recipes, std::memory_order_relaxed);
     VideoCommon::Dirty::TakeChangesFromBlocks(dirty);
 
     CreateChannel(channel);

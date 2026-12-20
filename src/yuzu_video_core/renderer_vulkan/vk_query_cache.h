@@ -59,6 +59,8 @@ public:
 
     void Bind3DEngine(Tegra::Engines::Maxwell3D* maxwell3d);
 
+    [[nodiscard]] bool IsTransformFeedbackEnabled() const noexcept;
+
     template <typename Func>
     void ViewFeedback(Func&& func);
 

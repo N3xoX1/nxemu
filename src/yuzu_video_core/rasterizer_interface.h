@@ -19,12 +19,10 @@
 #include "yuzu_video_core/gpu.h"
 #include "yuzu_video_core/ir/compute_command.h"
 #include "yuzu_video_core/ir/control_command.h"
+#include "yuzu_video_core/ir/ir_types.h"
 
 namespace Tegra {
 class MemoryManager;
-namespace Engines {
-class AccelerateDMAInterface;
-}
 namespace Control {
 struct ChannelState;
 }
@@ -64,6 +62,31 @@ enum class SharedPageAccess {
     Deferred, ///< An asynchronous copy will publish it, and keeps it inaccessible until then.
 };
 
+class AccelerateDMAInterface {
+public:
+    virtual ~AccelerateDMAInterface() = default;
+
+    /// Return false to keep the tracked CPU fallback.
+    virtual bool BufferCopy(const VideoCommon::IR::BufferCopyCommand&) = 0;
+
+    virtual bool BufferClear(const VideoCommon::IR::BufferClearCommand&) = 0;
+
+    virtual bool ImageToBuffer(const VideoCommon::IR::ImageCopy& copy_info,
+                               const VideoCommon::IR::ImageOperand& src,
+                               const VideoCommon::IR::BufferOperand& dst) = 0;
+
+    virtual bool BufferToImage(const VideoCommon::IR::ImageCopy& copy_info,
+                               const VideoCommon::IR::BufferOperand& src,
+                               const VideoCommon::IR::ImageOperand& dst) = 0;
+
+    // Only consumes the transfer when both images can be copied on the host GPU.
+    virtual bool ImageToImage(Tegra::MemoryManager&, const VideoCommon::IR::ImageCopy&,
+                              const VideoCommon::IR::ImageOperand&,
+                              const VideoCommon::IR::ImageOperand&) {
+        return false;
+    }
+};
+
 class RasterizerInterface {
 public:
     virtual ~RasterizerInterface() = default;
@@ -87,7 +110,7 @@ public:
     virtual void DrawTexture(const VideoCommon::IR::DrawTextureCommand&) = 0;
 
     /// Clear the current framebuffer
-    virtual void Clear() = 0;
+    virtual void Clear(const VideoCommon::IR::ClearCommand&) = 0;
 
     /// Dispatches a compute shader invocation
     virtual void DispatchCompute(const VideoCommon::IR::ComputeCommand& command) = 0;
@@ -301,7 +324,7 @@ public:
         return false;
     }
 
-    [[nodiscard]] virtual Tegra::Engines::AccelerateDMAInterface& AccessAccelerateDMA() = 0;
+    [[nodiscard]] virtual AccelerateDMAInterface& AccessAccelerateDMA() = 0;
 
     virtual void AccelerateInlineToMemory(GPUVAddr address, size_t copy_size, std::span<const u8> memory) = 0;
 

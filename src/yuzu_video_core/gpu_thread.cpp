@@ -185,48 +185,45 @@ void BackQueue::AddWrites(const WriteRanges& ranges) {
     // The ranges belong to the next push, which callers make right after adding them
     const u64 push = pushed_spin.load(std::memory_order_relaxed) + 1;
     for (const auto& [begin, end] : ranges) {
-        // Merging into the last write keeps the push order, as it gets the latest push
-        if (queued_writes.size() > first_write && begin <= queued_writes.back().end &&
-            end >= queued_writes.back().begin) {
-            QueuedWrite& last = queued_writes.back();
-            last.begin = std::min(last.begin, begin);
-            last.end = std::max(last.end, end);
-            last.push = push;
+        // Keep queued_writes disjoint and sorted by begin, so MayWrite is O(log K) without sorting.
+        const std::vector<QueuedWrite>::iterator first = std::lower_bound(
+            queued_writes.begin(), queued_writes.end(), begin,
+            [](const QueuedWrite& w, DAddr addr) { return w.end < addr; });
+        if (first != queued_writes.end() && first->begin <= begin && end <= first->end) {
+            first->push = push;
         } else {
-            queued_writes.push_back({begin, end, push});
+            DAddr merged_begin = begin;
+            DAddr merged_end = end;
+            std::vector<QueuedWrite>::iterator last = first;
+            while (last != queued_writes.end() && last->begin <= merged_end) {
+                merged_begin = std::min(merged_begin, last->begin);
+                merged_end = std::max(merged_end, last->end);
+                ++last;
+            }
+            if (first == last) {
+                queued_writes.insert(first, {merged_begin, merged_end, push});
+            } else {
+                first->begin = merged_begin;
+                first->end = merged_end;
+                first->push = push;
+                if (first + 1 != last) {
+                    queued_writes.erase(first + 1, last);
+                }
+            }
         }
         writes_begin = std::min(writes_begin, begin);
         writes_end = std::max(writes_end, end);
+        min_write_push = std::min(min_write_push, push);
         last_write_push = push;
     }
-    if (queued_writes.size() - first_write <= MaxWriteRanges) {
+    if (queued_writes.size() <= MaxWriteRanges) {
         return;
     }
     DropFinishedWrites(run_spin.load(std::memory_order_acquire));
-    if (queued_writes.size() - first_write <= MaxWriteRanges * 3 / 4) {
-        return;
-    }
-    queued_writes.erase(queued_writes.begin(), queued_writes.begin() + first_write);
-    first_write = 0;
-    std::ranges::sort(queued_writes, {}, &QueuedWrite::begin);
-    size_t last = 0;
-    for (size_t i = 1; i < queued_writes.size(); ++i) {
-        if (queued_writes[i].begin <= queued_writes[last].end) {
-            queued_writes[last].end = std::max(queued_writes[last].end, queued_writes[i].end);
-            queued_writes[last].push = std::max(queued_writes[last].push, queued_writes[i].push);
-        } else {
-            queued_writes[++last] = queued_writes[i];
-        }
-    }
-    queued_writes.resize(last + 1);
     if (queued_writes.size() > MaxWriteRanges * 3 / 4) {
         ClearWrites();
         anywhere_until_push = push;
-        return;
     }
-    // Back in push order, so finished writes leave from the front
-    std::ranges::stable_sort(queued_writes, {}, &QueuedWrite::push);
-    write_bounds_stale = true;
 }
 
 bool BackQueue::MayWrite(DAddr begin, DAddr end) {
@@ -235,19 +232,13 @@ bool BackQueue::MayWrite(DAddr begin, DAddr end) {
         return true;
     }
     DropFinishedWrites(finished);
-    if (first_write == queued_writes.size() || end <= writes_begin || writes_end <= begin) {
+    if (queued_writes.empty() || end <= writes_begin || writes_end <= begin) {
         return false;
     }
-    if (write_bounds_stale) {
-        UpdateWriteBounds();
-        if (end <= writes_begin || writes_end <= begin) {
-            return false;
-        }
-    }
-    return std::any_of(queued_writes.begin() + first_write, queued_writes.end(),
-                       [begin, end](const QueuedWrite& write) {
-                           return begin < write.end && end > write.begin;
-                       });
+    const std::vector<QueuedWrite>::const_iterator it = std::lower_bound(
+        queued_writes.begin(), queued_writes.end(), begin,
+        [](const QueuedWrite& w, DAddr addr) { return w.end <= addr; });
+    return it != queued_writes.end() && it->begin < end;
 }
 
 bool BackQueue::MayWriteAny() {
@@ -256,51 +247,47 @@ bool BackQueue::MayWriteAny() {
         return true;
     }
     DropFinishedWrites(finished);
-    return first_write != queued_writes.size();
+    return !queued_writes.empty();
 }
 
 void BackQueue::DropFinishedWrites(u64 finished) {
+    if (queued_writes.empty() || finished < min_write_push) {
+        return;
+    }
     if (finished >= last_write_push) {
-        if (!queued_writes.empty()) {
-            const u64 anywhere = anywhere_until_push;
-            ClearWrites();
-            anywhere_until_push = anywhere;
+        const u64 anywhere = anywhere_until_push;
+        ClearWrites();
+        anywhere_until_push = anywhere;
+        return;
+    }
+    size_t out = 0;
+    u64 new_min = ~u64{0};
+    for (size_t i = 0; i < queued_writes.size(); ++i) {
+        if (queued_writes[i].push > finished) {
+            new_min = std::min(new_min, queued_writes[i].push);
+            queued_writes[out++] = queued_writes[i];
         }
+    }
+    queued_writes.resize(out);
+    if (out == 0) {
+        min_write_push = ~u64{0};
+        last_write_push = 0;
+        writes_begin = ~DAddr{};
+        writes_end = 0;
         return;
     }
-    // The last write has not finished, so this stops before the end
-    const size_t first = first_write;
-    while (queued_writes[first_write].push <= finished) {
-        ++first_write;
-    }
-    if (first_write == first) {
-        return;
-    }
-    write_bounds_stale = true;
-    if (first_write >= 256 && first_write * 2 >= queued_writes.size()) {
-        queued_writes.erase(queued_writes.begin(), queued_writes.begin() + first_write);
-        first_write = 0;
-    }
+    min_write_push = new_min;
+    writes_begin = queued_writes.front().begin;
+    writes_end = queued_writes.back().end;
 }
 
 void BackQueue::ClearWrites() {
     queued_writes.clear();
-    first_write = 0;
+    min_write_push = ~u64{0};
     last_write_push = 0;
     writes_begin = ~DAddr{};
     writes_end = 0;
-    write_bounds_stale = false;
     anywhere_until_push = 0;
-}
-
-void BackQueue::UpdateWriteBounds() {
-    writes_begin = ~DAddr{};
-    writes_end = 0;
-    for (size_t i = first_write; i < queued_writes.size(); ++i) {
-        writes_begin = std::min(writes_begin, queued_writes[i].begin);
-        writes_end = std::max(writes_end, queued_writes[i].end);
-    }
-    write_bounds_stale = false;
 }
 
 bool BackQueue::PopWait(std::deque<Work>& out, std::stop_token stop_token,

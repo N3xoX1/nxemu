@@ -163,7 +163,22 @@ void Maxwell3D::InitializeUndeclaredMethods()
         kinds[method] &= static_cast<u8>(~DirtyState::MethodUndeclared);
     }
 
+    dirty.ir_uses_table = VideoCommon::IR::RegisterUses();
+    dirty.allow_drop_ir_regs = VideoCommon::IR::GetMode() != VideoCommon::IR::Mode::Verify &&
+                               !VideoCommon::IR::Stress() && SplitVerifyFile() == nullptr;
     dirty.UpdateRegisterEffects();
+}
+
+void Maxwell3D::SyncIrOnlyRegs() noexcept
+{
+    const VideoCommon::IR::RegisterUse * const uses = VideoCommon::IR::RegisterUses();
+    for (size_t i = 0; i < Regs::NUM_REGS; ++i)
+    {
+        if ((uses[i] & VideoCommon::IR::IrOnlyBit) != 0)
+        {
+            regs.reg_array[i] = front_regs.reg_array[i];
+        }
+    }
 }
 
 void Maxwell3D::InitializeRegisterDefaults()
@@ -398,26 +413,32 @@ void Maxwell3D::RefreshParametersImpl(const std::vector<std::pair<GPUVAddr, size
 
 u32 Maxwell3D::GetMaxCurrentVertices()
 {
+    draw_manager->IrFrontend().Update();
+    const VideoCommon::IR::DrawBlocks & blocks = draw_manager->IrFrontend().Blocks();
+    const VideoCommon::IR::VertexBuffersBlock & buffers = *blocks.vertex_buffers;
+    const VideoCommon::IR::VertexInputBlock & input = *blocks.vertex_input;
     u32 num_vertices = 0;
-    for (size_t index = 0; index < Regs::NumVertexArrays; ++index)
+    for (size_t index = 0; index < VideoCommon::IR::VertexBuffersBlock::Count; ++index)
     {
-        const Regs::VertexStream & array = regs.vertex_streams[index];
-        if (array.enable == 0)
+        const VideoCommon::IR::VertexBuffersBlock::Buffer & array = buffers.buffers[index];
+        if (array.address == 0)
         {
             continue;
         }
-        const Regs::VertexAttribute & attribute = regs.vertex_attrib_format[index];
-        if (attribute.constant)
+        const VideoCommon::IR::VertexInputBlock::Attribute & attribute = input.attributes[index];
+        if (attribute.enable == 0)
         {
             num_vertices = std::max(num_vertices, 1U);
             continue;
         }
-        const Regs::VertexStreamLimit & limit = regs.vertex_stream_limits[index];
-        const GPUVAddr gpu_addr_begin = array.Address();
-        const GPUVAddr gpu_addr_end = limit.Address() + 1;
-        const u32 address_size = static_cast<u32>(gpu_addr_end - gpu_addr_begin);
-        num_vertices = std::max(
-            num_vertices, address_size / std::max(attribute.SizeInBytes(), array.stride.Value()));
+        const u32 address_size = static_cast<u32>(array.size);
+        const u32 element_size =
+            std::max(VideoCommon::IR::VertexLayoutSizeBytes(attribute.layout), array.stride);
+        if (element_size == 0)
+        {
+            continue;
+        }
+        num_vertices = std::max(num_vertices, address_size / element_size);
         break;
     }
     return num_vertices;
@@ -486,7 +507,8 @@ void Maxwell3D::PushMethod(u32 method, u32 argument)
 template <typename Values>
 void Maxwell3D::FrontWriteRun(u32 method, size_t count, Values && values)
 {
-    if (stale_count != 0) [[unlikely]]
+    if (stale_count != 0 && method <= stale_max &&
+        method + static_cast<u32>(count) > stale_min) [[unlikely]]
     {
         for (size_t i = 0; i < count; ++i)
         {
@@ -496,11 +518,14 @@ void Maxwell3D::FrontWriteRun(u32 method, size_t count, Values && values)
     }
     // Same as FrontWrite for each register, with the stream position kept out of memory
     u32 * const registers = &front_regs.reg_array[method];
-    // A register alone takes the two words of its own entry
-    u32 * out = stream.Reserve(count * 2);
-    u32 * run = stream_run_open ? &stream[stream_run_pos] : nullptr;
+    const bool drop_ir = dirty.drop_ir_regs.load(std::memory_order_relaxed);
+    const bool no_plain_effects = !dirty.has_plain_effects.load(std::memory_order_relaxed);
+    // Reserve lazily: runs of unchanged or IR-only registers write nothing to the stream
+    u32 * out = nullptr;
+    u32 * run = nullptr;
     u32 next = stream_run_next;
-    const VideoCommon::IR::RegisterUseTable uses = {ir_uses.indices + method, ir_uses.uses};
+    const u8 * const use_indices = ir_uses.indices + method;
+    const VideoCommon::IR::RegisterUse * const use_values = ir_uses.uses;
     VideoCommon::IR::RegisterUse written = 0;
     for (size_t i = 0; i < count; ++i)
     {
@@ -510,13 +535,24 @@ void Maxwell3D::FrontWriteRun(u32 method, size_t count, Values && values)
             continue;
         }
         registers[i] = value;
-        written |= uses[i];
+        const VideoCommon::IR::RegisterUse use = use_values[use_indices[i]];
+        written |= use;
+        if (drop_ir && (use & VideoCommon::IR::IrOnlyBit) != 0)
+        {
+            continue;
+        }
+        if (out == nullptr)
+        {
+            // A register alone takes the two words of its own entry
+            out = stream.Reserve((count - i) * 2);
+            run = stream_run_open ? &stream[stream_run_pos] : nullptr;
+        }
         const u32 reg = method + static_cast<u32>(i);
         if (run != nullptr && reg == next)
         {
             *run += OneRegister;
         }
-        else if (run != nullptr && reg < next && !dirty.has_plain_effects && reg >= MethodOf(*run))
+        else if (run != nullptr && reg < next && no_plain_effects && reg >= MethodOf(*run))
         {
             run[1 + reg - MethodOf(*run)] = value;
             continue;
@@ -529,12 +565,15 @@ void Maxwell3D::FrontWriteRun(u32 method, size_t count, Values && values)
         *out++ = value;
         next = reg + 1;
     }
-    stream.Commit(out);
-    if (run != nullptr)
+    if (out != nullptr)
     {
-        stream_run_open = true;
-        stream_run_pos = static_cast<size_t>(run - stream.Data());
-        stream_run_next = next;
+        stream.Commit(out);
+        if (run != nullptr)
+        {
+            stream_run_open = true;
+            stream_run_pos = static_cast<size_t>(run - stream.Data());
+            stream_run_next = next;
+        }
     }
     ir_dirty |= written;
 }
@@ -1143,6 +1182,21 @@ void Maxwell3D::FrontEffectsKnown(CachedMacro * program, const std::vector<u32> 
             before[i] = before[stale_count];
         }
     }
+    if (stale_count == 0)
+    {
+        stale_min = ~u32{0};
+        stale_max = 0;
+    }
+    else
+    {
+        stale_min = stale_regs[0];
+        stale_max = stale_regs[0];
+        for (u32 i = 1; i < stale_count; ++i)
+        {
+            stale_min = std::min(stale_min, stale_regs[i]);
+            stale_max = std::max(stale_max, stale_regs[i]);
+        }
+    }
 }
 
 bool Maxwell3D::IsStale(u32 method) const
@@ -1164,6 +1218,21 @@ bool Maxwell3D::ClearStale(u32 method)
         if (stale_regs[i] == method)
         {
             stale_regs[i] = stale_regs[--stale_count];
+            if (stale_count == 0)
+            {
+                stale_min = ~u32{0};
+                stale_max = 0;
+            }
+            else if (method == stale_min || method == stale_max)
+            {
+                stale_min = stale_regs[0];
+                stale_max = stale_regs[0];
+                for (u32 j = 1; j < stale_count; ++j)
+                {
+                    stale_min = std::min(stale_min, stale_regs[j]);
+                    stale_max = std::max(stale_max, stale_regs[j]);
+                }
+            }
             return true;
         }
     }
@@ -1183,6 +1252,8 @@ void Maxwell3D::MarkStale(std::span<const u32> registers)
             SyncStaleRegisters();
         }
         stale_regs[stale_count++] = reg;
+        stale_min = std::min(stale_min, reg);
+        stale_max = std::max(stale_max, reg);
     }
 }
 
@@ -1198,6 +1269,8 @@ void Maxwell3D::SyncStaleRegisters()
     });
     MarkIrKnown(std::span<const u32>{stale_regs.data(), stale_count});
     stale_count = 0;
+    stale_min = ~u32{0};
+    stale_max = 0;
 }
 
 void Maxwell3D::FrontStaleMethod(u32 method)
@@ -1504,7 +1577,7 @@ void Maxwell3D::RunWords(const u32 * words, size_t size, std::vector<HLECall> & 
         {
             const u32 method = MethodOf(header);
             const u32 registers = header / OneRegister;
-            if (!dirty.has_plain_effects) [[likely]]
+            if (!dirty.has_plain_effects.load(std::memory_order_relaxed)) [[likely]]
             {
                 if (registers == 1)
                 {
@@ -1529,7 +1602,7 @@ void Maxwell3D::RunWords(const u32 * words, size_t size, std::vector<HLECall> & 
         {
             const u32 method = MethodOf(header);
             const u32 argument = words[pos++];
-            if (!dirty.has_plain_effects) [[likely]]
+            if (!dirty.has_plain_effects.load(std::memory_order_relaxed)) [[likely]]
             {
                 regs.reg_array[method] = argument;
             }

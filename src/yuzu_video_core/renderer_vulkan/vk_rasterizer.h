@@ -13,7 +13,6 @@
 #include "yuzu_common/common_types.h"
 #include "yuzu_video_core/coherence/manager.h"
 #include "yuzu_video_core/control/channel_state_cache.h"
-#include "yuzu_video_core/engines/maxwell_dma.h"
 #include "yuzu_video_core/host1x/gpu_device_memory_manager.h"
 #include "yuzu_video_core/ir/draw_blocks.h"
 #include "yuzu_video_core/lifetime/resource_lifetime.h"
@@ -54,7 +53,7 @@ struct FramebufferTextureInfo;
 class Device;
 class StateTracker;
 
-class AccelerateDMA : public Tegra::Engines::AccelerateDMAInterface {
+class AccelerateDMA : public VideoCore::AccelerateDMAInterface {
 public:
     explicit AccelerateDMA(BufferCache& buffer_cache, TextureCache& texture_cache,
                            Scheduler& scheduler);
@@ -63,21 +62,23 @@ public:
 
     bool BufferClear(const VideoCommon::IR::BufferClearCommand&) override;
 
-    bool ImageToBuffer(const Tegra::DMA::ImageCopy& copy_info, const Tegra::DMA::ImageOperand& src,
-                       const Tegra::DMA::BufferOperand& dst) override;
+    bool ImageToBuffer(const VideoCommon::IR::ImageCopy& copy_info,
+                       const VideoCommon::IR::ImageOperand& src,
+                       const VideoCommon::IR::BufferOperand& dst) override;
 
-    bool BufferToImage(const Tegra::DMA::ImageCopy& copy_info, const Tegra::DMA::BufferOperand& src,
-                       const Tegra::DMA::ImageOperand& dst) override;
+    bool BufferToImage(const VideoCommon::IR::ImageCopy& copy_info,
+                       const VideoCommon::IR::BufferOperand& src,
+                       const VideoCommon::IR::ImageOperand& dst) override;
 
-    bool ImageToImage(Tegra::MemoryManager& gpu_memory, const Tegra::DMA::ImageCopy& copy_info,
-                      const Tegra::DMA::ImageOperand& src,
-                      const Tegra::DMA::ImageOperand& dst) override;
+    bool ImageToImage(Tegra::MemoryManager& gpu_memory, const VideoCommon::IR::ImageCopy& copy_info,
+                      const VideoCommon::IR::ImageOperand& src,
+                      const VideoCommon::IR::ImageOperand& dst) override;
 
 private:
     template <bool IS_IMAGE_UPLOAD>
-    bool DmaBufferImageCopy(const Tegra::DMA::ImageCopy& copy_info,
-                            const Tegra::DMA::BufferOperand& src,
-                            const Tegra::DMA::ImageOperand& dst);
+    bool DmaBufferImageCopy(const VideoCommon::IR::ImageCopy& copy_info,
+                            const VideoCommon::IR::BufferOperand& src,
+                            const VideoCommon::IR::ImageOperand& dst);
 
     BufferCache& buffer_cache;
     TextureCache& texture_cache;
@@ -106,7 +107,7 @@ public:
     bool DrawIndirect() override;
     bool SupportsNativeIndexedIndirect() const override;
     void DrawTexture(const VideoCommon::IR::DrawTextureCommand&) override;
-    void Clear() override;
+    void Clear(const VideoCommon::IR::ClearCommand&) override;
     void DispatchCompute(const VideoCommon::IR::ComputeCommand& command) override;
     void ResetCounter(VideoCommon::QueryType type) override;
     void Query(const VideoCommon::IR::QueryCommand&) override;
@@ -175,7 +176,7 @@ public:
     bool AccelerateSurfaceCopy(const VideoCommon::IR::BlitSurface& src,
                                const VideoCommon::IR::BlitSurface& dst,
                                const VideoCommon::IR::BlitConfig& copy_config) override;
-    Tegra::Engines::AccelerateDMAInterface& AccessAccelerateDMA() override;
+    VideoCore::AccelerateDMAInterface& AccessAccelerateDMA() override;
     void AccelerateInlineToMemory(GPUVAddr address, size_t copy_size,
                                   std::span<const u8> memory) override;
     void LoadDiskResources(u64 title_id, std::stop_token stop_loading,
