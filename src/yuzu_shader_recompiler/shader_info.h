@@ -361,6 +361,10 @@ struct Info {
     std::array<Interpolation, 32> interpolation{};
     VaryingState loads;
     VaryingState stores;
+    /// The stores mask right after the header's output map replaced it, before direct stores are
+    /// added back: what an indexed attribute store may write. The backend reads its position,
+    /// generics and clip distances.
+    VaryingState indexed_stores;
     VaryingState passthrough;
 
     std::map<IR::Attribute, IR::Attribute> legacy_stores_mapping;

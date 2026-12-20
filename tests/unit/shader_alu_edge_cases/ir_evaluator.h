@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 // Runs a translated Maxwell instruction under SPIR-V's rules: a shift by the operand width or more
-// gives poison, and only a select may discard a poison value.
+// gives poison, and only a select may discard a poison value. A float to integer conversion of a
+// value the integer can't hold (NaN included) and a clamp of NaN are poison too.
 #pragma once
 
 #include <algorithm>
@@ -226,11 +227,16 @@ struct Value {
 struct Outputs {
     std::optional<IR::Reg> dest_reg;
     Value dest{};
+    // The second register of a 64-bit result
+    std::optional<IR::Reg> dest_reg_hi;
+    Value dest_hi{};
 };
 
 struct Inputs {
     std::array<u32, 256> regs{};
     u32 cbuf{};
+    // When set, a constant buffer read takes the word at its byte offset from here instead
+    std::optional<std::unordered_map<u32, u32>> cbuf_words;
 };
 
 // The block flattened once, so many inputs evaluate quickly. Composites are packed into the bits
@@ -273,19 +279,55 @@ public:
             const auto u16_arg{[&](size_t i) { return static_cast<u16>(bits(i)); }};
             const auto f32_arg{[&](size_t i) { return std::bit_cast<f32>(u32_arg(i)); }};
             const auto f32_bits{[](f32 value) { return u64{std::bit_cast<u32>(value)}; }};
+            const auto f64_arg{[&](size_t i) { return std::bit_cast<f64>(bits(i)); }};
+            const auto f64_bits{[](f64 value) { return std::bit_cast<u64>(value); }};
+            // The operand of a float instruction of the given width, as a double (exact)
+            const auto float_arg{[&](size_t i, int width) -> f64 {
+                return width == 16 ? FloatFromHalf(u16_arg(i))
+                                   : width == 32 ? f32_arg(i) : f64_arg(i);
+            }};
+            const auto float_bits{[&](f64 value, int width) -> u64 {
+                return width == 16 ? HalfFromFloat(static_cast<f32>(value))
+                                   : width == 32 ? f32_bits(static_cast<f32>(value))
+                                                 : f64_bits(value);
+            }};
             const bool any_poison{std::ranges::any_of(
                 step.args, [&](const Operand& op) { return op.inst && values[*op.inst].poison; })};
             Value result{0, any_poison};
+            // OpConvertFToS/U: undefined unless the value truncated toward zero fits
+            const auto convert{[&](int src_width, bool is_signed, int dest_width) {
+                const f64 value{std::trunc(float_arg(0, src_width))};
+                const f64 min{is_signed ? -std::ldexp(1.0, dest_width - 1) : 0.0};
+                const f64 limit{std::ldexp(1.0, is_signed ? dest_width - 1 : dest_width)};
+                if (std::isnan(value) || value < min || value >= limit) {
+                    result.poison = true;
+                    return;
+                }
+                const u64 mask{dest_width == 64 ? ~u64{0} : (u64{1} << dest_width) - 1};
+                result.bits = (is_signed ? static_cast<u64>(static_cast<s64>(value))
+                                         : static_cast<u64>(value)) &
+                              mask;
+            }};
             switch (step.opcode) {
             case IR::Opcode::GetRegister:
                 result = {step.reg == IR::Reg::RZ ? 0U : in.regs[static_cast<size_t>(step.reg)],
                           false};
                 break;
             case IR::Opcode::GetCbufU32:
-                result = {in.cbuf, false};
+                if (in.cbuf_words) {
+                    const auto word{in.cbuf_words->find(u32_arg(1))};
+                    result = {word != in.cbuf_words->end() ? word->second : 0U, false};
+                } else {
+                    result = {in.cbuf, false};
+                }
                 break;
             case IR::Opcode::SetRegister:
-                Check(!out.dest_reg, "one register written");
+                if (out.dest_reg) {
+                    Check(!out.dest_reg_hi, "at most two registers written");
+                    out.dest_reg_hi = step.reg;
+                    out.dest_hi = arg(0);
+                    break;
+                }
                 out.dest_reg = step.reg;
                 out.dest = arg(0);
                 break;
@@ -293,7 +335,8 @@ public:
             case IR::Opcode::SelectU32:
             case IR::Opcode::SelectU64:
             case IR::Opcode::SelectF16:
-            case IR::Opcode::SelectF32: {
+            case IR::Opcode::SelectF32:
+            case IR::Opcode::SelectF64: {
                 // A select discards the poison of the value it does not pick.
                 const Value picked{bits(0) != 0 ? arg(1) : arg(2)};
                 result = {picked.bits, arg(0).poison || picked.poison};
@@ -428,6 +471,112 @@ public:
             case IR::Opcode::FPOrdEqual32:
                 result.bits = f32_arg(0) == f32_arg(1);
                 break;
+            case IR::Opcode::LogicalAnd:
+                result.bits = (bits(0) & bits(1)) != 0;
+                break;
+            case IR::Opcode::LogicalNot:
+                result.bits = bits(0) == 0;
+                break;
+            case IR::Opcode::BitwiseOr32:
+                result.bits = u32_arg(0) | u32_arg(1);
+                break;
+            case IR::Opcode::BitFieldUExtract: {
+                const u32 offset{u32_arg(1)};
+                const u32 count{u32_arg(2)};
+                if (offset + count > 32) {
+                    result.poison = true;
+                } else {
+                    result.bits = count == 32 ? u32_arg(0)
+                                              : (u32_arg(0) >> offset) & ((1U << count) - 1);
+                }
+                break;
+            }
+            case IR::Opcode::IEqual:
+                result.bits = u32_arg(0) == u32_arg(1);
+                break;
+            case IR::Opcode::INotEqual:
+                result.bits = u32_arg(0) != u32_arg(1);
+                break;
+            case IR::Opcode::ULessThanEqual:
+                result.bits = u32_arg(0) <= u32_arg(1);
+                break;
+            case IR::Opcode::UGreaterThanEqual:
+                result.bits = u32_arg(0) >= u32_arg(1);
+                break;
+            case IR::Opcode::PackDouble2x32:
+            case IR::Opcode::UnpackDouble2x32:
+                result.bits = bits(0);
+                break;
+            case IR::Opcode::FPAbs64:
+                result.bits = bits(0) & ~(u64{1} << 63);
+                break;
+            case IR::Opcode::FPNeg64:
+                result.bits = bits(0) ^ (u64{1} << 63);
+                break;
+            case IR::Opcode::ConvertF32F64:
+                result.bits = f32_bits(static_cast<f32>(f64_arg(0)));
+                break;
+            case IR::Opcode::ConvertF64F32:
+                result.bits = f64_bits(f32_arg(0));
+                break;
+            case IR::Opcode::FPAdd32:
+                result.bits = f32_bits(f32_arg(0) + f32_arg(1));
+                break;
+            case IR::Opcode::FPAdd64:
+                result.bits = f64_bits(f64_arg(0) + f64_arg(1));
+                break;
+#define EVAL_FLOAT_WIDTHS(name, expr)                                                              \
+    case IR::Opcode::name##16:                                                                     \
+        expr(16);                                                                                  \
+        break;                                                                                     \
+    case IR::Opcode::name##32:                                                                     \
+        expr(32);                                                                                  \
+        break;                                                                                     \
+    case IR::Opcode::name##64:                                                                     \
+        expr(64);                                                                                  \
+        break;
+#define EVAL_ROUND(fn) [&](int w) { result.bits = float_bits(fn(float_arg(0, w)), w); }
+                EVAL_FLOAT_WIDTHS(FPTrunc, EVAL_ROUND(std::trunc))
+                EVAL_FLOAT_WIDTHS(FPFloor, EVAL_ROUND(std::floor))
+                EVAL_FLOAT_WIDTHS(FPCeil, EVAL_ROUND(std::ceil))
+                EVAL_FLOAT_WIDTHS(FPRoundEven, EVAL_ROUND(std::nearbyint))
+                EVAL_FLOAT_WIDTHS(FPIsNan, [&](int w) { result.bits = std::isnan(float_arg(0, w)); })
+                EVAL_FLOAT_WIDTHS(FPOrdGreaterThanEqual, [&](int w) {
+                    result.bits = float_arg(0, w) >= float_arg(1, w);
+                })
+                EVAL_FLOAT_WIDTHS(FPOrdLessThan, [&](int w) {
+                    result.bits = float_arg(0, w) < float_arg(1, w);
+                })
+                // OpFClamp: undefined for NaN, and when the bounds are out of order
+                EVAL_FLOAT_WIDTHS(FPClamp, [&](int w) {
+                    const f64 value{float_arg(0, w)};
+                    const f64 min{float_arg(1, w)};
+                    const f64 max{float_arg(2, w)};
+                    if (std::isnan(value) || std::isnan(min) || std::isnan(max) || min > max) {
+                        result.poison = true;
+                    } else {
+                        result.bits = float_bits(std::clamp(value, min, max), w);
+                    }
+                })
+#define EVAL_CONVERT(dest, sign, width)                                                            \
+    case IR::Opcode::Convert##sign##dest##F16:                                                     \
+        convert(16, #sign[0] == 'S', width);                                                       \
+        break;                                                                                     \
+    case IR::Opcode::Convert##sign##dest##F32:                                                     \
+        convert(32, #sign[0] == 'S', width);                                                       \
+        break;                                                                                     \
+    case IR::Opcode::Convert##sign##dest##F64:                                                     \
+        convert(64, #sign[0] == 'S', width);                                                       \
+        break;
+                EVAL_CONVERT(16, S, 16)
+                EVAL_CONVERT(16, U, 16)
+                EVAL_CONVERT(32, S, 32)
+                EVAL_CONVERT(32, U, 32)
+                EVAL_CONVERT(64, S, 64)
+                EVAL_CONVERT(64, U, 64)
+#undef EVAL_CONVERT
+#undef EVAL_ROUND
+#undef EVAL_FLOAT_WIDTHS
             default:
                 throw std::runtime_error(std::string{"unexpected opcode "} +
                                          std::string{IR::NameOf(step.opcode)});
@@ -458,6 +607,8 @@ private:
             return value.U64();
         case IR::Type::F32:
             return std::bit_cast<u32>(value.F32());
+        case IR::Type::F64:
+            return std::bit_cast<u64>(value.F64());
         default:
             throw std::runtime_error("unexpected immediate type");
         }

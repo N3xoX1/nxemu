@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 
 #include <limits>
+#include <optional>
 
 #include "yuzu_common/common_types.h"
 #include "yuzu_shader_recompiler/exception.h"
@@ -89,28 +90,6 @@ std::pair<f64, f64> ClampBounds(DestFormat format, bool is_signed) {
     throw NotImplementedException("Invalid destination format {}", format);
 }
 
-IR::F64 UnpackCbuf(TranslatorVisitor& v, u64 insn) {
-    union {
-        u64 raw;
-        BitField<20, 14, s64> offset;
-        BitField<34, 5, u64> binding;
-    } const cbuf{insn};
-    if (cbuf.binding >= 18) {
-        throw NotImplementedException("Out of bounds constant buffer binding {}", cbuf.binding);
-    }
-    if (cbuf.offset >= 0x4'000 || cbuf.offset < 0) {
-        throw NotImplementedException("Out of bounds constant buffer offset {}", cbuf.offset * 4);
-    }
-    if (cbuf.offset % 2 != 0) {
-        throw NotImplementedException("Unaligned F64 constant buffer offset {}", cbuf.offset * 4);
-    }
-    const IR::U32 binding{v.ir.Imm32(static_cast<u32>(cbuf.binding))};
-    const IR::U32 byte_offset{v.ir.Imm32(static_cast<u32>(cbuf.offset) * 4 + 4)};
-    const IR::U32 cbuf_data{v.ir.GetCbuf(binding, byte_offset)};
-    const IR::Value vector{v.ir.CompositeConstruct(v.ir.Imm32(0U), cbuf_data)};
-    return v.ir.PackDouble2x32(vector);
-}
-
 void TranslateF2I(TranslatorVisitor& v, u64 insn, const IR::F16F32F64& src_a) {
     // F2I is used to convert from a floating point value to an integer
     const F2I f2i{insn};
@@ -143,25 +122,61 @@ void TranslateF2I(TranslatorVisitor& v, u64 insn, const IR::F16F32F64& src_a) {
     }()};
     const bool is_signed{f2i.is_signed != 0};
     const auto [max_bound, min_bound] = ClampBounds(f2i.dest_format, is_signed);
+    // Set when the operand is compared with a 32-bit or 64-bit limit before the clamp: the
+    // limit's saturated result is selected after the conversion.
+    std::optional<IR::U1> at_limit;
+    // Clamps a float32 operand. The 32-bit and 64-bit bounds as float32 round up to 2^31, 2^32,
+    // 2^63 or 2^64, which the conversion can't take: an operand at or above that limit, or NaN,
+    // is replaced by 0, the clamp's upper bound is the largest float32 below the limit, and the
+    // limit's saturated result is selected after the conversion.
+    const auto clamp_f32 = [&](IR::F32 value) -> IR::F32 {
+        const IR::F32 min_val{v.ir.Imm32(static_cast<f32>(min_bound))};
+        if (f2i.dest_format == DestFormat::I16) {
+            const IR::F32 safe_value{v.ir.Select(v.ir.FPIsNan(value), min_val, value)};
+            return v.ir.FPClamp(safe_value, min_val, v.ir.Imm32(static_cast<f32>(max_bound)));
+        }
+        const bool is_64{f2i.dest_format == DestFormat::I64};
+        const f32 limit{is_64 ? (is_signed ? 0x1p63f : 0x1p64f) : (is_signed ? 0x1p31f : 0x1p32f)};
+        const f32 below_limit{is_64 ? (is_signed ? 0x1.fffffep62f : 0x1.fffffep63f)
+                                    : (is_signed ? 0x1.fffffep30f : 0x1.fffffep31f)};
+        at_limit = v.ir.FPGreaterThanEqual(value, v.ir.Imm32(limit));
+        const IR::U1 replaced{v.ir.LogicalOr(v.ir.FPIsNan(value), *at_limit)};
+        const IR::F32 safe_value{v.ir.Select(replaced, v.ir.Imm32(0.0f), value)};
+        return v.ir.FPClamp(safe_value, min_val, v.ir.Imm32(below_limit));
+    };
 
     IR::F16F32F64 intermediate;
     switch (f2i.src_format) {
-    case SrcFormat::F16: {
-        const IR::F16 max_val{v.ir.FPConvert(16, v.ir.Imm32(static_cast<f32>(max_bound)))};
-        const IR::F16 min_val{v.ir.FPConvert(16, v.ir.Imm32(static_cast<f32>(min_bound)))};
-        intermediate = v.ir.FPClamp(rounded_value, min_val, max_val);
+    case SrcFormat::F16:
+        // Clamped as float32, which holds every float16 exactly: as float16, the 32-bit and
+        // 64-bit bounds and u16 max are infinity, and s16 max rounds up to 32768.
+        intermediate = clamp_f32(v.ir.FPConvert(32, IR::F16{rounded_value}));
         break;
-    }
-    case SrcFormat::F32: {
-        const IR::F32 max_val{v.ir.Imm32(static_cast<f32>(max_bound))};
-        const IR::F32 min_val{v.ir.Imm32(static_cast<f32>(min_bound))};
-        intermediate = v.ir.FPClamp(rounded_value, min_val, max_val);
+    case SrcFormat::F32:
+        intermediate = clamp_f32(IR::F32{rounded_value});
         break;
-    }
     case SrcFormat::F64: {
-        const IR::F64 max_val{v.ir.Imm64(max_bound)};
-        const IR::F64 min_val{v.ir.Imm64(min_bound)};
-        intermediate = v.ir.FPClamp(rounded_value, min_val, max_val);
+        // NaN is replaced before the clamp, which is undefined for it. So is an operand at or
+        // above a 32-bit or 64-bit limit: the 64-bit bounds as doubles are 2^63 and 2^64, and with
+        // float64 lowered to float32 the 32-bit bounds become 2^31 and 2^32, which the conversion
+        // can't take. The rounded operand is an integer, so below the limit the upper bound only
+        // has to stay at or above it; the limit's saturated result is selected after the
+        // conversion.
+        const IR::F64 rounded{rounded_value};
+        IR::U1 replaced{v.ir.FPIsNan(rounded)};
+        f64 max_value{max_bound};
+        if (f2i.dest_format != DestFormat::I16) {
+            const bool is_64{f2i.dest_format == DestFormat::I64};
+            const f64 limit{is_64 ? (is_signed ? 0x1p63 : 0x1p64)
+                                  : (is_signed ? 0x1p31 : 0x1p32)};
+            at_limit = v.ir.FPGreaterThanEqual(rounded, v.ir.Imm64(limit));
+            replaced = v.ir.LogicalOr(replaced, *at_limit);
+            if (is_64) {
+                max_value = is_signed ? 0x1.fffffffffffffp62 : 0x1.fffffffffffffp63;
+            }
+        }
+        const IR::F64 in_range{v.ir.Select(replaced, v.ir.Imm64(0.0), rounded)};
+        intermediate = v.ir.FPClamp(in_range, v.ir.Imm64(min_bound), v.ir.Imm64(max_value));
         break;
     }
     default:
@@ -170,6 +185,17 @@ void TranslateF2I(TranslatorVisitor& v, u64 insn, const IR::F16F32F64& src_a) {
 
     const size_t bitsize{std::max<size_t>(32, BitSize(f2i.dest_format))};
     IR::U16U32U64 result{v.ir.ConvertFToI(bitsize, is_signed, intermediate)};
+    if (at_limit) {
+        if (bitsize == 64) {
+            const u64 saturated{is_signed ? static_cast<u64>(std::numeric_limits<s64>::max())
+                                          : std::numeric_limits<u64>::max()};
+            result = IR::U64{v.ir.Select(*at_limit, v.ir.Imm64(saturated), result)};
+        } else {
+            const u32 saturated{is_signed ? static_cast<u32>(std::numeric_limits<s32>::max())
+                                          : std::numeric_limits<u32>::max()};
+            result = IR::U32{v.ir.Select(*at_limit, v.ir.Imm32(saturated), result)};
+        }
+    }
 
     bool handled_special_case = false;
     const bool special_nan_cases =
@@ -236,9 +262,8 @@ void TranslatorVisitor::F2I_cbuf(u64 insn) {
             return IR::F16{ir.CompositeExtract(ir.UnpackFloat2x16(GetCbuf(insn)), f2i.half)};
         case SrcFormat::F32:
             return GetFloatCbuf(insn);
-        case SrcFormat::F64: {
-            return UnpackCbuf(*this, insn);
-        }
+        case SrcFormat::F64:
+            return GetDoubleCbuf(insn);
         default:
             throw NotImplementedException("Invalid F2I source format {}", f2i.src_format.Value());
         }

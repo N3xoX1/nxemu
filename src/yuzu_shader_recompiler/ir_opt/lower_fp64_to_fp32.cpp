@@ -9,9 +9,11 @@
 namespace Shader::Optimization {
 namespace {
 
-constexpr s32 F64ToF32Exp = +1023 - 127;
-constexpr s32 F32ToF64Exp = +127 - 1023;
+// A double's exponent bias less a float's
+constexpr u32 ExponentBiasDifference = 1023 - 127;
 
+// Truncates the mantissa. A value beyond the largest float becomes an infinity, and one below the
+// smallest normal float (a double denormal included) a zero, keeping the sign; a NaN stays a NaN.
 IR::F32 PackedF64ToF32(IR::IREmitter& ir, const IR::Value& packed) {
     const IR::U32 lo{ir.CompositeExtract(packed, 0)};
     const IR::U32 hi{ir.CompositeExtract(packed, 1)};
@@ -21,31 +23,45 @@ IR::F32 PackedF64ToF32(IR::IREmitter& ir, const IR::Value& packed) {
     const IR::U32 mantissa_lo{ir.BitFieldExtract(lo, ir.Imm32(29), ir.Imm32(3))};
     const IR::U32 mantissa{
         ir.BitwiseOr(ir.ShiftLeftLogical(mantissa_hi, ir.Imm32(3)), mantissa_lo)};
-    const IR::U32 exp_if_subnorm{
-        ir.Select(ir.IEqual(exp, ir.Imm32(0)), ir.Imm32(0), ir.IAdd(exp, ir.Imm32(F64ToF32Exp)))};
-    const IR::U32 exp_if_infnan{
-        ir.Select(ir.IEqual(exp, ir.Imm32(0x7ff)), ir.Imm32(0xff), exp_if_subnorm)};
+    const IR::U1 is_infnan{ir.IEqual(exp, ir.Imm32(0x7ff))};
+    // Below the smallest normal float's exponent, and from beyond the largest's (infinities and
+    // NaNs included)
+    const IR::U1 underflows{ir.ILessThanEqual(exp, ir.Imm32(ExponentBiasDifference), false)};
+    const IR::U1 overflows{
+        ir.IGreaterThanEqual(exp, ir.Imm32(ExponentBiasDifference + 0xff), false)};
+    // A NaN whose payload is only in the bits a float drops is still a NaN
+    const IR::U1 has_payload{ir.INotEqual(ir.BitwiseOr(mantissa_hi, lo), ir.Imm32(0))};
+    const IR::U32 nan_mantissa{
+        ir.Select(has_payload, ir.BitwiseOr(mantissa, ir.Imm32(0x400000)), ir.Imm32(0))};
+    const IR::U32 out_exp{ir.Select(
+        underflows, ir.Imm32(0),
+        ir.Select(overflows, ir.Imm32(0xff), ir.ISub(exp, ir.Imm32(ExponentBiasDifference))))};
+    const IR::U32 out_mantissa{
+        ir.Select(is_infnan, nan_mantissa,
+                  ir.Select(ir.LogicalOr(underflows, overflows), ir.Imm32(0), mantissa))};
     const IR::U32 result{
         ir.BitwiseOr(ir.ShiftLeftLogical(sign, ir.Imm32(31)),
-                     ir.BitwiseOr(ir.ShiftLeftLogical(exp_if_infnan, ir.Imm32(23)), mantissa))};
+                     ir.BitwiseOr(ir.ShiftLeftLogical(out_exp, ir.Imm32(23)), out_mantissa))};
     return ir.BitCast<IR::F32>(result);
 }
 
+// Every normal float is exact as a double. A float denormal becomes a zero, keeping the sign.
 IR::Value F32ToPackedF64(IR::IREmitter& ir, const IR::Value& raw) {
     const IR::U32 value{ir.BitCast<IR::U32>(IR::F32(raw))};
     const IR::U32 sign{ir.BitFieldExtract(value, ir.Imm32(31), ir.Imm32(1))};
     const IR::U32 exp{ir.BitFieldExtract(value, ir.Imm32(23), ir.Imm32(8))};
     const IR::U32 mantissa{ir.BitFieldExtract(value, ir.Imm32(0), ir.Imm32(23))};
-    const IR::U32 mantissa_hi{ir.BitFieldExtract(mantissa, ir.Imm32(3), ir.Imm32(20))};
-    const IR::U32 mantissa_lo{ir.BitFieldExtract(mantissa, ir.Imm32(0), ir.Imm32(3))};
-    const IR::U32 exp_if_subnorm{
-        ir.Select(ir.IEqual(exp, ir.Imm32(0)), ir.Imm32(0), ir.IAdd(exp, ir.Imm32(F32ToF64Exp)))};
-    const IR::U32 exp_if_infnan{
-        ir.Select(ir.IEqual(exp, ir.Imm32(0xff)), ir.Imm32(0x7ff), exp_if_subnorm)};
+    const IR::U1 is_zero_or_denormal{ir.IEqual(exp, ir.Imm32(0))};
+    const IR::U32 kept_mantissa{ir.Select(is_zero_or_denormal, ir.Imm32(0), mantissa)};
+    const IR::U32 mantissa_hi{ir.BitFieldExtract(kept_mantissa, ir.Imm32(3), ir.Imm32(20))};
+    const IR::U32 mantissa_lo{ir.BitFieldExtract(kept_mantissa, ir.Imm32(0), ir.Imm32(3))};
+    const IR::U32 out_exp{ir.Select(is_zero_or_denormal, ir.Imm32(0),
+                                    ir.Select(ir.IEqual(exp, ir.Imm32(0xff)), ir.Imm32(0x7ff),
+                                              ir.IAdd(exp, ir.Imm32(ExponentBiasDifference))))};
     const IR::U32 lo{ir.ShiftLeftLogical(mantissa_lo, ir.Imm32(29))};
     const IR::U32 hi{
         ir.BitwiseOr(ir.ShiftLeftLogical(sign, ir.Imm32(31)),
-                     ir.BitwiseOr(ir.ShiftLeftLogical(exp_if_infnan, ir.Imm32(20)), mantissa_hi))};
+                     ir.BitwiseOr(ir.ShiftLeftLogical(out_exp, ir.Imm32(20)), mantissa_hi))};
     return ir.CompositeConstruct(lo, hi);
 }
 
@@ -61,6 +77,10 @@ IR::Opcode Replace(IR::Opcode op) {
         return IR::Opcode::FPFloor32;
     case IR::Opcode::FPFma64:
         return IR::Opcode::FPFma32;
+    case IR::Opcode::FPMax64:
+        return IR::Opcode::FPMax32;
+    case IR::Opcode::FPMin64:
+        return IR::Opcode::FPMin32;
     case IR::Opcode::FPMul64:
         return IR::Opcode::FPMul32;
     case IR::Opcode::FPNeg64:
@@ -73,6 +93,8 @@ IR::Opcode Replace(IR::Opcode op) {
         return IR::Opcode::FPClamp32;
     case IR::Opcode::FPTrunc64:
         return IR::Opcode::FPTrunc32;
+    case IR::Opcode::SelectF64:
+        return IR::Opcode::SelectF32;
     case IR::Opcode::CompositeConstructF64x2:
         return IR::Opcode::CompositeConstructF32x2;
     case IR::Opcode::CompositeConstructF64x3:
@@ -166,9 +188,23 @@ void Lower(IR::Block& block, IR::Inst& inst) {
         inst.ReplaceUsesWith(F32ToPackedF64(ir, inst.Arg(0)));
         break;
     }
-    default:
-        inst.ReplaceOpcode(Replace(inst.GetOpcode()));
+    default: {
+        const IR::Opcode lowered{Replace(inst.GetOpcode())};
+        if (lowered == inst.GetOpcode()) {
+            break;
+        }
+        inst.ReplaceOpcode(lowered);
+        // The 32-bit instruction takes 32-bit immediates. A 64-bit one left in place (the double
+        // instructions' 20-bit immediates, F2F's added zero) reaches the backend as a constant of a
+        // type the module never declares.
+        for (size_t arg = 0; arg < inst.NumArgs(); ++arg) {
+            const IR::Value value{inst.Arg(arg)};
+            if (value.IsImmediate() && value.Type() == IR::Type::F64) {
+                inst.SetArg(arg, IR::Value{static_cast<f32>(value.F64())});
+            }
+        }
         break;
+    }
     }
 }
 
