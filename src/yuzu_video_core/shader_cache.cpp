@@ -13,7 +13,6 @@
 #include "yuzu_shader_recompiler/object_pool.h"
 #include "yuzu_video_core/control/channel_state.h"
 #include "yuzu_video_core/dirty_flags.h"
-#include "yuzu_video_core/engines/kepler_compute.h"
 #include "yuzu_video_core/engines/maxwell_3d.h"
 #include "yuzu_video_core/host1x/gpu_device_memory_manager.h"
 #include "yuzu_video_core/memory_manager.h"
@@ -124,7 +123,7 @@ bool ShaderCache::RefreshStages(std::array<u64, 6>& unique_hashes) {
         }
         const ShaderInfo* shader_info{TryGet(*cpu_shader_addr)};
         if (!shader_info) {
-            GraphicsEnvironment env{*maxwell3d, *gpu_memory, program, base_addr, start_address};
+            GraphicsEnvironment env{*maxwell3d, *gpu_memory, program, *ir_draw, base_addr, start_address};
             shader_info = MakeShaderInfo(env, *cpu_shader_addr);
             if (!shader_info) {
                 shader_infos[index] = nullptr;
@@ -140,9 +139,8 @@ bool ShaderCache::RefreshStages(std::array<u64, 6>& unique_hashes) {
     return true;
 }
 
-const ShaderInfo* ShaderCache::ComputeShader() {
-    const GPUVAddr program_base{kepler_compute->regs.code_loc.Address()};
-    const Tegra::Engines::KeplerCompute::LaunchParams& qmd{kepler_compute->launch_description};
+const ShaderInfo* ShaderCache::ComputeShader(const VideoCommon::IR::ComputeCommand& qmd) {
+    const GPUVAddr program_base{qmd.program_base};
     const GPUVAddr shader_addr{program_base + qmd.program_start};
     const std::optional<VAddr> cpu_shader_addr{gpu_memory->GpuToCpuAddress(shader_addr)};
     if (!cpu_shader_addr) {
@@ -152,7 +150,7 @@ const ShaderInfo* ShaderCache::ComputeShader() {
     if (const ShaderInfo* const shader = TryGet(*cpu_shader_addr)) {
         return shader;
     }
-    ComputeEnvironment env{*kepler_compute, *gpu_memory, program_base, qmd.program_start};
+    ComputeEnvironment env{qmd, *gpu_memory, program_base, qmd.program_start};
     return MakeShaderInfo(env, *cpu_shader_addr);
 }
 
@@ -168,7 +166,7 @@ void ShaderCache::GetGraphicsEnvironments(GraphicsEnvironments& result,
         // Looked up by RefreshStages from the draw's programs block
         const GPUVAddr base_addr{stage_sources[index].code_base};
         const u32 start_address{static_cast<u32>(stage_sources[index].address - base_addr)};
-        env = GraphicsEnvironment{*maxwell3d, *gpu_memory, program, base_addr, start_address,
+        env = GraphicsEnvironment{*maxwell3d, *gpu_memory, program, *ir_draw, base_addr, start_address,
                                   shader_infos[index]->code, shader_infos[index]->size_bytes};
         result.env_ptrs[env_index++] = &env;
     }

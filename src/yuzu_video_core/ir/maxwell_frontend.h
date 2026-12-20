@@ -59,7 +59,7 @@ constexpr KindMask DeferredFlushBit = 0x4000;
 /// Bit of RegisterUses() set on the methods that use the state without a draw call of the guest
 /// geometry: clears (they can also flush a deferred draw) and texture draws
 constexpr KindMask StateUseBit = 0x2000;
-static_assert((AllKinds & (DrawMethodBit | DeferredFlushBit | StateUseBit)) == 0);
+static_assert((AllKinds & (DrawMethodBit | DeferredFlushBit | StateUseBit | IrOnlyBit)) == 0);
 
 /// Per Maxwell3D register: the KindMask of the blocks that read it, plus DrawMethodBit /
 /// DeferredFlushBit / StateUseBit
@@ -135,6 +135,8 @@ public:
     /// The backend is about to use the current state without a draw: brings the blocks, so the
     /// changes TakeChanges() tells, up to date with the registers
     void Update();
+    /// Updates state blocks and lowers the clear command for a Clear call
+    [[nodiscard]] ClearCommand OnClear(std::uint32_t layers);
 
     bool HasChanges() const {
         return changes.groups != 0;

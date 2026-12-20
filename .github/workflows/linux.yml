@@ -27,6 +27,8 @@ jobs:
         with:
           fetch-depth: 0
           submodules: false
+      - name: Check GPU IR boundaries
+        run: python3 src/script/check_gpu_ir.py
       # Only the main repository needs its history (the build number counts its
       # commits): submodules come without theirs, several hundred MB less to fetch.
       - name: Fetch submodules

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 // Manual headless integration test. Uses the real Vulkan runtime and texture cache.
 #include "fixture.h"
+#include "yuzu_video_core/coherence/manager.h"
 #include "nxemu-video/video_settings.h"
 #include "common/dynamic_library.h"
 #include "yuzu_common/logging/log.h"
@@ -97,9 +98,11 @@ int main(int argc, char** argv) {
     Vulkan::RenderPassCache render_passes{device};
     Vulkan::TextureCacheRuntime runtime{device,  scheduler,     allocator,   staging,
                                         blitter, render_passes, descriptors, descriptor_queue};
+    VideoCommon::Coherence::Manager coherence;
     // Too large for the stack
     const auto cache_storage = std::make_unique<Vulkan::TextureCache>(runtime, memory.device);
     Vulkan::TextureCache& cache = *cache_storage;
+    cache.SetCoherenceManager(&coherence);
     cache.CreateChannel(channel);
     cache.BindToChannel(0);
     using Tegra::RenderTargetFormat;
@@ -136,8 +139,8 @@ int main(int argc, char** argv) {
             memory.gpu.WriteBlockUnsafe(destination.Address(), blank.data(), size);
             memory.gpu.WriteBlockUnsafe(consumer.Address(), blank.data(), size);
             // Seed the source through a real GPU blit. Guest RAM at rendered stays stale.
-            Require(cache.BlitImage(rendered, source, config), "GPU source blit");
-            Require(cache.BlitImage(destination, consumer, config), "cache destination");
+            Require(cache.BlitImage(Fermi::DecodeSurface(rendered), Fermi::DecodeSurface(source), config), "GPU source blit");
+            Require(cache.BlitImage(Fermi::DecodeSurface(destination), Fermi::DecodeSurface(consumer), config), "cache destination");
             Tegra::DMA::ImageOperand src{};
             src.bytes_per_pixel = 1;
             src.params.width = width * bpp;
@@ -154,7 +157,7 @@ int main(int argc, char** argv) {
             // Consume the DMA output immediately on the GPU before any CPU readback.
             Require(cache.GetFlushArea(destination.Address(), size).has_value(),
                     "observe GPU-written destination");
-            Require(cache.BlitImage(consumer, destination, config), "immediate GPU consumer");
+            Require(cache.BlitImage(Fermi::DecodeSurface(consumer), Fermi::DecodeSurface(destination), config), "immediate GPU consumer");
             cache.DownloadMemory(consumer.Address(), size);
             std::vector<u8> actual(size);
             memory.gpu.ReadBlockUnsafe(consumer.Address(), actual.data(), size);
@@ -250,8 +253,8 @@ int main(int argc, char** argv) {
             for (size_t i = 0; i < size; ++i)
                 input[i] = static_cast<u8>(i * 37 + i / 97);
             memory.gpu.WriteBlockUnsafe(source.Address(), input.data(), size);
-            Require(cache.BlitImage(rendered, source, config), "benchmark seed source");
-            Require(cache.BlitImage(destination, source, config), "benchmark seed destination");
+            Require(cache.BlitImage(Fermi::DecodeSurface(rendered), Fermi::DecodeSurface(source), config), "benchmark seed source");
+            Require(cache.BlitImage(Fermi::DecodeSurface(destination), Fermi::DecodeSurface(source), config), "benchmark seed destination");
             Tegra::DMA::ImageOperand src{};
             src.bytes_per_pixel = 1;
             src.params.width = width * 4;
@@ -271,7 +274,7 @@ int main(int argc, char** argv) {
                         batch_start = Clock::now();
                     }
                     // Both routes start with a fresh GPU write, outside the timed CPU section.
-                    Require(cache.BlitImage(rendered, source, config), "benchmark GPU producer");
+                    Require(cache.BlitImage(Fermi::DecodeSurface(rendered), Fermi::DecodeSurface(source), config), "benchmark GPU producer");
                     const auto start = Clock::now();
                     if (accelerated) {
                         Require(cache.DmaImageToImage(copy, src, dst), "benchmark DMA fast path");
@@ -281,7 +284,7 @@ int main(int argc, char** argv) {
                         memory.gpu.FlushCaching();
                         cache.WriteMemory(destination.Address(), size);
                     }
-                    Require(cache.BlitImage(consumer, destination, config),
+                    Require(cache.BlitImage(Fermi::DecodeSurface(consumer), Fermi::DecodeSurface(destination), config),
                             "benchmark GPU consumer");
                     const double us =
                         std::chrono::duration<double, std::micro>(Clock::now() - start).count();

@@ -103,7 +103,7 @@ protected:
 
     /// @brief Returns information about the current compute shader
     /// @return Pointer to a valid shader, nullptr on error
-    const ShaderInfo* ComputeShader();
+    const ShaderInfo* ComputeShader(const VideoCommon::IR::ComputeCommand& command);
 
     /// @brief Collect the current graphics environments
     void GetGraphicsEnvironments(GraphicsEnvironments& result,

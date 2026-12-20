@@ -275,20 +275,20 @@ void DmaTests() {
                     src.params.width = width * bpp;
                     src.params.height = height;
                     src.params.depth = 1;
-                    src.params.block_size.height.Assign(bh);
+                    src.params.block_size.height = bh;
                     auto dst = src;
                     Tegra::DMA::ImageCopy copy{width * bpp, height};
                     Check(DmaImageCopySize(copy, src, dst) ==
                               Tegra::Texture::CalculateSize(true, bpp, width, height, 1, bh, 0),
                           "DMA byte-to-texel layout including GOB padding");
                     auto bad = dst;
-                    bad.params.origin.x.Assign(1);
+                    bad.params.origin.x = 1;
                     Check(!DmaImageCopySize(copy, src, bad), "DMA destination origin rejected");
                     bad = dst;
                     bad.params.depth = 2;
                     Check(!DmaImageCopySize(copy, src, bad), "DMA volume rejected");
                     bad = dst;
-                    bad.params.block_size.height.Assign((bh + 1) % 6);
+                    bad.params.block_size.height = (bh + 1) % 6;
                     Check(!DmaImageCopySize(copy, src, bad), "DMA different block height rejected");
                     bad = dst;
                     bad.params.layer = 1;
@@ -308,7 +308,7 @@ void DmaTests() {
           "DMA aligned-size overflow rejected");
     src.params.width = 64;
     src.params.height = 64;
-    src.params.block_size.height.Assign(15);
+    src.params.block_size.height = 15;
     Check(!DmaImageCopySize({64, 64}, src, src), "DMA invalid block height rejected before shifts");
 }
 
@@ -592,8 +592,7 @@ void GobEngineTests(CopyFixture& f) {
             read_bytes += size;
             TestRasterizer::FlushRegion(addr, size, which);
         }
-        void Query(GPUVAddr, VideoCommon::QueryType, VideoCommon::QueryPropertiesFlags,
-                   u32, u32) override {
+        void Query(const VideoCommon::IR::QueryCommand&) override {
             ++queries;
         }
     } observer;
@@ -960,6 +959,12 @@ int main(int argc, char** argv) {
     else if (argc > 1 && std::string_view(argv[1]) == "--gob-only")
         GobEngineTests(fixture);
     else {
+        Fermi2D::Surface original = Surface(128, 64, 4, false, 3);
+        original.addr_upper = 1;
+        const VideoCommon::IR::BlitSurface decoded = Fermi2D::DecodeSurface(original);
+        Check(decoded.address == original.Address() && !decoded.linear && decoded.block_height == 3 &&
+                  decoded.width == 128 && decoded.height == 64 && decoded.pitch == 512,
+              "blit surface retains high address and tile layout");
         HeapMappingCopyTests();
         InlineUploadTests(fixture);
         LayoutTests(fixture);

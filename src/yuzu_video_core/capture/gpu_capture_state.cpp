@@ -96,9 +96,10 @@ void StateAccess::SaveChannel(Tegra::Control::ChannelState& channel, std::vector
     Writer w{out};
     w.Value(ChannelStateVersion);
 
-    // Maxwell 3D. The execute side registers are the reference: once the stream is drained
-    // the decode side only differs on registers it marked stale.
+    // Maxwell 3D. Sync IR-only registers from decode into regs before saving so captures
+    // always hold complete register state even when StreamRegs elision is active.
     Tegra::Engines::Maxwell3D& m3d = *channel.maxwell_3d;
+    m3d.SyncIrOnlyRegs();
     w.Block(m3d.regs);
     w.Block(m3d.shadow_state);
     w.Block(m3d.state);

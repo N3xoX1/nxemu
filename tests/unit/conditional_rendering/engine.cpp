@@ -12,6 +12,7 @@
 #include "yuzu_video_core/engines/maxwell_3d.h"
 #include "yuzu_video_core/engines/puller.h"
 #include "yuzu_video_core/dma_pusher.h"
+#include "yuzu_video_core/ir/control_command.h"
 #include "yuzu_video_core/ir/maxwell_frontend.h"
 using Maxwell3D=Tegra::Engines::Maxwell3D;
 struct Fixture;
@@ -55,7 +56,7 @@ struct Raster {
  bool AccelerateConditionalRendering(){++calls;return accelerate();}
  std::set<DAddr> pending;
  bool TryFlushQueryResults(DAddr a,u64 n){ auto it=pending.lower_bound(a); return it==pending.end()||*it>=a+n; }
- void WaitForIdle(){} void FragmentBarrier(){} void InvalidateGPUCache(){} void TiledCacheBarrier(){}
+ void Synchronize(VideoCommon::IR::SyncCommand){} void InvalidateGPUCache(){}
  void ReleaseDrawLocks(){}
 };
 struct Macro { void ClearCode(u32){} void AddCode(u32,u32){} };

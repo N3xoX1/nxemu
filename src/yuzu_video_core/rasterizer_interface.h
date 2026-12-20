@@ -15,15 +15,14 @@
 #include "common/polyfill_thread.h"
 #include "yuzu_video_core/buffer_cache/uniform_stream_reuse.h"
 #include "yuzu_video_core/cache_types.h"
-#include "yuzu_video_core/engines/fermi_2d.h"
+#include "yuzu_video_core/ir/transfer_command.h"
 #include "yuzu_video_core/gpu.h"
-#include "yuzu_video_core/query_cache/types.h"
+#include "yuzu_video_core/ir/compute_command.h"
+#include "yuzu_video_core/ir/control_command.h"
+#include "yuzu_video_core/ir/ir_types.h"
 
 namespace Tegra {
 class MemoryManager;
-namespace Engines {
-class AccelerateDMAInterface;
-}
 namespace Control {
 struct ChannelState;
 }
@@ -63,6 +62,31 @@ enum class SharedPageAccess {
     Deferred, ///< An asynchronous copy will publish it, and keeps it inaccessible until then.
 };
 
+class AccelerateDMAInterface {
+public:
+    virtual ~AccelerateDMAInterface() = default;
+
+    /// Return false to keep the tracked CPU fallback.
+    virtual bool BufferCopy(const VideoCommon::IR::BufferCopyCommand&) = 0;
+
+    virtual bool BufferClear(const VideoCommon::IR::BufferClearCommand&) = 0;
+
+    virtual bool ImageToBuffer(const VideoCommon::IR::ImageCopy& copy_info,
+                               const VideoCommon::IR::ImageOperand& src,
+                               const VideoCommon::IR::BufferOperand& dst) = 0;
+
+    virtual bool BufferToImage(const VideoCommon::IR::ImageCopy& copy_info,
+                               const VideoCommon::IR::BufferOperand& src,
+                               const VideoCommon::IR::ImageOperand& dst) = 0;
+
+    // Only consumes the transfer when both images can be copied on the host GPU.
+    virtual bool ImageToImage(Tegra::MemoryManager&, const VideoCommon::IR::ImageCopy&,
+                              const VideoCommon::IR::ImageOperand&,
+                              const VideoCommon::IR::ImageOperand&) {
+        return false;
+    }
+};
+
 class RasterizerInterface {
 public:
     virtual ~RasterizerInterface() = default;
@@ -83,19 +107,19 @@ public:
     }
 
     /// Dispatches an draw texture invocation
-    virtual void DrawTexture() = 0;
+    virtual void DrawTexture(const VideoCommon::IR::DrawTextureCommand&) = 0;
 
     /// Clear the current framebuffer
-    virtual void Clear(u32 layer_count) = 0;
+    virtual void Clear(const VideoCommon::IR::ClearCommand&) = 0;
 
     /// Dispatches a compute shader invocation
-    virtual void DispatchCompute() = 0;
+    virtual void DispatchCompute(const VideoCommon::IR::ComputeCommand& command) = 0;
 
     /// Resets the counter of a query
     virtual void ResetCounter(VideoCommon::QueryType type) = 0;
 
     /// Records a GPU query and caches it
-    virtual void Query(GPUVAddr gpu_addr, VideoCommon::QueryType type, VideoCommon::QueryPropertiesFlags flags, u32 payload, u32 subreport) = 0;
+    virtual void Query(const VideoCommon::IR::QueryCommand&) = 0;
 
     /// Signal an uniform buffer binding
     virtual void BindGraphicsUniformBuffer(size_t stage, u32 index, GPUVAddr gpu_addr,
@@ -257,6 +281,22 @@ public:
     /// Notify the host renderer to wait for previous primitive and compute operations.
     virtual void WaitForIdle() = 0;
 
+    void Synchronize(VideoCommon::IR::SyncCommand command) {
+        using Operation = VideoCommon::IR::SyncOperation;
+        switch (command.operation) {
+        case Operation::WaitForIdle:
+            return WaitForIdle();
+        case Operation::FragmentBarrier:
+            return FragmentBarrier();
+        case Operation::TiledCacheBarrier:
+            return TiledCacheBarrier();
+        case Operation::Signal:
+            return SignalSyncPoint(command.value);
+        case Operation::SignalAtDecode:
+            return SignalSyncPointPassedAtDecode(command.value);
+        }
+    }
+
     /// Notify the host renderer to wait for reads and writes to render targets and flush caches.
     virtual void FragmentBarrier() = 0;
 
@@ -279,12 +319,12 @@ public:
 
     /// Attempt to use a faster method to perform a surface copy
     [[nodiscard]] virtual bool AccelerateSurfaceCopy(
-        const Tegra::Engines::Fermi2D::Surface& src, const Tegra::Engines::Fermi2D::Surface& dst,
-        const Tegra::Engines::Fermi2D::Config& copy_config) {
+        const VideoCommon::IR::BlitSurface& src, const VideoCommon::IR::BlitSurface& dst,
+        const VideoCommon::IR::BlitConfig& copy_config) {
         return false;
     }
 
-    [[nodiscard]] virtual Tegra::Engines::AccelerateDMAInterface& AccessAccelerateDMA() = 0;
+    [[nodiscard]] virtual AccelerateDMAInterface& AccessAccelerateDMA() = 0;
 
     virtual void AccelerateInlineToMemory(GPUVAddr address, size_t copy_size, std::span<const u8> memory) = 0;
 

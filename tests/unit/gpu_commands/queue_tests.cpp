@@ -106,6 +106,25 @@ void QueueTests() {
     queue.WaitIdle();
     Check(!queue.MayWriteAny(), "finished writes still made decode wait");
 
+    // Repeated overlapping/disjoint ranges and partial completion exercise merged_writes
+    release.store(false);
+    queue.Push([&] { release.wait(false); }, BackQueue::Writes::Nothing);
+    for (int i = 0; i < 64; ++i) {
+        queue.AddWrites({{0x10000, 0x10400}, {0x30000, 0x30200}});
+        queue.Push([] {}, BackQueue::Writes::AddedRanges);
+    }
+    queue.AddWrites({{0x10200, 0x10800}, {0x20000, 0x20100}});
+    queue.Push([] {}, BackQueue::Writes::AddedRanges);
+    Check(queue.MayWrite(0x10700, 0x10900), "merged interval tail overlap missed");
+    Check(queue.MayWrite(0x20000, 0x20010), "middle disjoint interval missed");
+    Check(queue.MayWrite(0x30100, 0x30300), "upper disjoint interval missed");
+    Check(!queue.MayWrite(0x10800, 0x20000), "gap between disjoint intervals false positive");
+    Check(!queue.MayWrite(0x20100, 0x30000), "second gap between disjoint intervals false positive");
+    release.store(true);
+    release.notify_one();
+    queue.WaitIdle();
+    Check(!queue.MayWriteAny(), "merged writes not cleared after WaitIdle");
+
     std::atomic<bool> decoder_ready{}, stopping{}, fence_ready{};
     manager.decode_thread = std::jthread([&](std::stop_token stop) {
         std::stop_callback on_stop(stop, [&] {

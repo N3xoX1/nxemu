@@ -11,10 +11,12 @@ namespace Null {
 
 AccelerateDMA::AccelerateDMA() = default;
 
-bool AccelerateDMA::BufferCopy(GPUVAddr start_address, GPUVAddr end_address, u64 amount) {
+bool AccelerateDMA::BufferCopy(const VideoCommon::IR::BufferCopyCommand& command) {
+    const auto& [start_address, end_address, amount] = command;
     return true;
 }
-bool AccelerateDMA::BufferClear(GPUVAddr src_address, u64 amount, u32 value) {
+bool AccelerateDMA::BufferClear(const VideoCommon::IR::BufferClearCommand& command) {
+    const auto& [src_address, amount, value] = command;
     return true;
 }
 
@@ -22,12 +24,12 @@ RasterizerNull::RasterizerNull(Tegra::GPU& gpu) : m_gpu{gpu} {}
 RasterizerNull::~RasterizerNull() = default;
 
 void RasterizerNull::Draw(bool is_indexed, u32 instance_count) {}
-void RasterizerNull::DrawTexture() {}
-void RasterizerNull::Clear(u32 layer_count) {}
-void RasterizerNull::DispatchCompute() {}
+void RasterizerNull::DrawTexture(const VideoCommon::IR::DrawTextureCommand&) {}
+void RasterizerNull::Clear(const VideoCommon::IR::ClearCommand&) {}
+void RasterizerNull::DispatchCompute(const VideoCommon::IR::ComputeCommand&) {}
 void RasterizerNull::ResetCounter(VideoCommon::QueryType type) {}
-void RasterizerNull::Query(GPUVAddr gpu_addr, VideoCommon::QueryType type,
-                           VideoCommon::QueryPropertiesFlags flags, u32 payload, u32 subreport) {
+void RasterizerNull::Query(const VideoCommon::IR::QueryCommand& command) {
+    const auto& [gpu_addr, type, flags, payload, subreport] = command;
     if (!gpu_memory) {
         return;
     }
@@ -90,12 +92,12 @@ void RasterizerNull::FragmentBarrier() {}
 void RasterizerNull::TiledCacheBarrier() {}
 void RasterizerNull::FlushCommands() {}
 void RasterizerNull::TickFrame() {}
-Tegra::Engines::AccelerateDMAInterface& RasterizerNull::AccessAccelerateDMA() {
+VideoCore::AccelerateDMAInterface& RasterizerNull::AccessAccelerateDMA() {
     return m_accelerate_dma;
 }
-bool RasterizerNull::AccelerateSurfaceCopy(const Tegra::Engines::Fermi2D::Surface& src,
-                                           const Tegra::Engines::Fermi2D::Surface& dst,
-                                           const Tegra::Engines::Fermi2D::Config& copy_config) {
+bool RasterizerNull::AccelerateSurfaceCopy(const VideoCommon::IR::BlitSurface& src,
+                                           const VideoCommon::IR::BlitSurface& dst,
+                                           const VideoCommon::IR::BlitConfig& copy_config) {
     return true;
 }
 void RasterizerNull::AccelerateInlineToMemory(GPUVAddr address, size_t copy_size,

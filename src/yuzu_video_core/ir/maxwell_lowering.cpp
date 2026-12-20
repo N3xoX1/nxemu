@@ -306,6 +306,26 @@ static_assert(static_cast<std::uint32_t>(PolygonMode::Fill) + FirstPolygonMode =
 
 } // namespace
 
+ClearCommand LowerClear(const MaxwellRegs& regs, std::uint32_t layers) {
+    const MaxwellRegs::ClearSurface& surface = regs.clear_surface;
+    ClearCommand result{};
+    // Integer attachments can contain any 32-bit pattern, including signaling NaNs.
+    std::memcpy(result.color.data(), regs.clear_color.data(), sizeof(result.color));
+    result.depth_value = regs.clear_depth;
+    result.stencil_value = regs.clear_stencil;
+    result.layer = surface.layer;
+    result.layer_count = layers;
+    result.target = surface.RT;
+    result.target_count = regs.rt_control.count;
+    result.color_mask = surface.R | surface.G << 1 | surface.B << 2 | surface.A << 3;
+    result.depth = surface.Z != 0;
+    result.stencil = surface.S != 0;
+    result.use_scissor = regs.clear_control.use_scissor != 0;
+    result.viewport_clip = regs.clear_control.use_viewport_clip0 != 0;
+    result.upper_left = regs.window_origin.mode == MaxwellRegs::WindowOrigin::Mode::UpperLeft;
+    return result;
+}
+
 void Lower(const MaxwellRegs& regs, TargetsBlock& block) {
     const std::uint32_t count = regs.rt_control.count;
     for (std::uint32_t slot = 0; slot < count && slot < TargetsBlock::MaxColors; ++slot) {
@@ -621,6 +641,8 @@ void Lower(const MaxwellRegs& regs, ResourceTablesBlock& block) {
     block.last_image = regs.tex_header.limit;
     block.last_sampler = linked ? regs.tex_header.limit : regs.tex_sampler.limit;
     block.linked_samplers = linked ? 1 : 0;
+    block.texture_buffer_index = regs.bindless_texture_const_buffer_slot;
+    block.passthrough_mask = regs.post_vtg_shader_attrib_skip_mask;
 }
 
 void Lower(const MaxwellRegs& regs, TransformFeedbackBlock& block) {
@@ -767,6 +789,8 @@ std::array<RegisterUse, MaxwellRegs::NUM_REGS> LoweredRegisterUses() {
     mark(IR_FIELD(tex_header), BlockKind::ResourceTables);
     mark(IR_FIELD(tex_sampler), BlockKind::ResourceTables);
     mark(IR_FIELD(sampler_binding), BlockKind::ResourceTables);
+    mark(IR_FIELD(bindless_texture_const_buffer_slot), BlockKind::ResourceTables);
+    mark(IR_FIELD(post_vtg_shader_attrib_skip_mask), BlockKind::ResourceTables);
 
     mark(IR_FIELD(transform_feedback), BlockKind::TransformFeedback);
     mark(IR_FIELD(transform_feedback_enabled), BlockKind::TransformFeedback);

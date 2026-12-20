@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 
 #include "yuzu_video_core/ir/maxwell_frontend.h"
+#include "yuzu_video_core/ir/access_trace.h"
 
 #include <algorithm>
 #include <atomic>
@@ -35,9 +36,9 @@ constexpr std::uint32_t MaskBits = 10;
 constexpr std::size_t HeaderWords = 2 + sizeof(StateChanges) / 4;
 static_assert(NumBlockKinds <= MaskBits);
 
-constexpr std::size_t MaxEntryWords =
-    HeaderWords + []<typename... Blocks>(const std::tuple<Blocks...>*) {
-        return (MaxBlockWords<Blocks>() + ...);
+constexpr std::array<std::size_t, NumBlockKinds> KindMaxWords =
+    []<typename... Blocks>(const std::tuple<Blocks...>*) {
+        return std::array<std::size_t, NumBlockKinds>{MaxBlockWords<Blocks>()...};
     }(static_cast<const BlockTypes*>(nullptr));
 
 constexpr std::size_t KindIndex(KindMask bit) {
@@ -152,6 +153,13 @@ std::string Report(Stats& s) {
                            s.built[i].Get(), s.mismatches[i].Get(),
                            s.backend_mismatches[i].Get(), s.missed_changes[i].Get());
     }
+    if (GetMode() == Mode::Verify) {
+        const AccessTrace& trace = VerificationTrace();
+        out += fmt::format("  sampled ranges {}, unknown {}, window resets {}, RAW {}, WAR {}, "
+                           "WAW {}, page-only pairs {}, across submissions {}\n",
+                           trace.ranges, trace.unknown, trace.resets, trace.raw, trace.war,
+                           trace.waw, trace.page_only, trace.cross_tick);
+    }
     return out;
 }
 
@@ -195,6 +203,39 @@ std::array<RegisterUse, Maxwell::NUM_REGS> MakeRegisterUses() {
     for (const std::size_t method :
          {MAXWELL3D_REG_INDEX(clear_surface), MAXWELL3D_REG_INDEX(draw_texture.src_y0)}) {
         table[method] |= StateUseBit;
+    }
+    // Plain IR registers whose consumers only read the lowered blocks: decode can omit their
+    // StreamRegs transport when no GPU-thread observer or side effect needs Maxwell3D::regs.
+    // Programs and TransformFeedback are excluded because HLE macros write them on the GPU thread.
+    constexpr RegisterUse NoElideMask =
+        KindBit(BlockKind::Programs) | KindBit(BlockKind::TransformFeedback) | DrawMethodBit |
+        DeferredFlushBit | StateUseBit;
+    for (std::size_t method = 0; method < Maxwell::NUM_REGS; ++method) {
+        if ((table[method] & AllKinds) != 0 && (table[method] & NoElideMask) == 0) {
+            table[method] |= IrOnlyBit;
+        }
+    }
+    // Registers still read directly from Maxwell3D::regs on the GPU thread (LowerClear,
+    // DrawTexture, HLE_MultiLayerClear, HLE_ConservativeRaster).
+    const auto clear_elide = [&table](std::size_t first, std::size_t bytes) {
+        for (std::size_t i = first; i < first + (bytes + 3) / 4; ++i) {
+            table[i] &= ~RegisterUse{IrOnlyBit};
+        }
+    };
+#define IR_KEEP_REG(field)                                                                         \
+    clear_elide(MAXWELL3D_REG_INDEX(field), sizeof(static_cast<const Maxwell*>(nullptr)->field))
+    IR_KEEP_REG(window_origin);
+    IR_KEEP_REG(surface_clip);
+    IR_KEEP_REG(rt_control);
+    IR_KEEP_REG(conservative_raster_enable);
+#undef IR_KEEP_REG
+    for (std::size_t i = 0; i < Maxwell::NumRenderTargets; ++i) {
+        const std::size_t depth =
+            MAXWELL3D_REG_INDEX(rt) +
+            (i * sizeof(Maxwell::RenderTargetConfig) +
+             offsetof(Maxwell::RenderTargetConfig, depth)) /
+                4;
+        table[depth] &= ~RegisterUse{IrOnlyBit};
     }
     return table;
 }
@@ -324,6 +365,11 @@ std::uint32_t* DecodeFrontend::Send(KindMask bit, const LoweringSource& source,
         }
         words = WriteParts(sent, changed, words);
     } else {
+        if constexpr (std::is_same_v<Block, TransformFeedbackBlock>) {
+            if (!first && source.regs.transform_feedback_enabled == 0 && sent.enable == 0) {
+                return words;
+            }
+        }
         Block block;
         std::memset(&block, 0, sizeof(block));
         Lower(source, block);
@@ -389,7 +435,11 @@ bool DecodeFrontend::Emit(const MaxwellRegs& regs, KindMask build, KindMask unkn
     }
     const ScopedTimer timer{d.emit_time, CollectStats() ? d.emits.Get() : 1ULL};
     const LoweringSource source{regs, program_table, program_names};
-    std::uint32_t* const entry = stream.Reserve(MaxEntryWords);
+    std::size_t reserve_words = HeaderWords;
+    for (KindMask pending = build; pending != 0; pending &= static_cast<KindMask>(pending - 1)) {
+        reserve_words += KindMaxWords[static_cast<std::size_t>(std::countr_zero(pending))];
+    }
+    std::uint32_t* const entry = stream.Reserve(reserve_words);
     std::uint32_t* next = entry + HeaderWords;
     StateChanges changes{};
     std::uint32_t sent = 0;
@@ -611,6 +661,11 @@ void MaxwellFrontend::RefreshKind(std::size_t kind, const LoweringSource& source
     case BlockKind::Count:
         break;
     }
+}
+
+ClearCommand MaxwellFrontend::OnClear(std::uint32_t layers) {
+    Update();
+    return LowerClear(regs, layers);
 }
 
 void MaxwellFrontend::Update() {

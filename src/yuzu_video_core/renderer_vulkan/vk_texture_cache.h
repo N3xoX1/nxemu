@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 #pragma once
+#include "yuzu_video_core/ir/transfer_command.h"
 
 #include <compare>
 #include <optional>
@@ -89,8 +90,8 @@ public:
 
     void BlitImage(Framebuffer* dst_framebuffer, ImageView& dst, ImageView& src,
                    const Region2D& dst_region, const Region2D& src_region,
-                   Tegra::Engines::Fermi2D::Filter filter,
-                   Tegra::Engines::Fermi2D::Operation operation);
+                   VideoCommon::IR::BlitFilter filter,
+                   VideoCommon::IR::BlitOperation operation);
 
     void CopyImage(Image& dst, Image& src, std::span<const VideoCommon::ImageCopy> copies);
 

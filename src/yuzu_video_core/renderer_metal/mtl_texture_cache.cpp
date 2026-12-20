@@ -1764,9 +1764,9 @@ void Image::BlitScale(MTL::Texture* src, MTL::Texture* dst) {
             runtime->device.AddResidentAllocation(src_view.get());
             runtime->device.AddResidentAllocation(dst_view.get());
             if (is_color) {
-                const Tegra::Engines::Fermi2D::Filter filter = VideoCore::Surface::IsPixelFormatInteger(info.format)
-                                        ? Tegra::Engines::Fermi2D::Filter::Point
-                                        : Tegra::Engines::Fermi2D::Filter::Bilinear;
+                const VideoCommon::IR::BlitFilter filter = VideoCore::Surface::IsPixelFormatInteger(info.format)
+                                        ? VideoCommon::IR::BlitFilter::Point
+                                        : VideoCommon::IR::BlitFilter::Bilinear;
                 runtime->blit_image_helper.BlitColor(dst_view.get(), src_view.get(), dst_region,
                                                      src_region, filter);
             } else {
@@ -1877,10 +1877,10 @@ bool Image::ScaleDown(bool ignore) {
 
 void TextureCacheRuntime::BlitImage(Framebuffer* dst_framebuffer, ImageView& dst, ImageView& src,
                                     const Region2D& dst_region, const Region2D& src_region,
-                                    Tegra::Engines::Fermi2D::Filter filter,
-                                    Tegra::Engines::Fermi2D::Operation operation) {
-    if (operation != Tegra::Engines::Fermi2D::Operation::SrcCopy &&
-        operation != Tegra::Engines::Fermi2D::Operation::SrcCopyAnd) {
+                                    VideoCommon::IR::BlitFilter filter,
+                                    VideoCommon::IR::BlitOperation operation) {
+    if (operation != VideoCommon::IR::BlitOperation::SrcCopy &&
+        operation != VideoCommon::IR::BlitOperation::SrcCopyAnd) {
         // Blend and ROP operations need the destination read back into the
         // shader, which we don't do, the source is written straight over. Not a
         // bail-out on purpose, Vulkan does the same unblended copy and dropping
@@ -1907,7 +1907,7 @@ void TextureCacheRuntime::BlitImage(Framebuffer* dst_framebuffer, ImageView& dst
         blit_image_helper.Convert(dst_framebuffer->GetRenderPassState(), depth_source,
                                   BlitImageHelper::ConvertKind::DepthToDepth, dst_region,
                                   src_region,
-                                  filter == Tegra::Engines::Fermi2D::Filter::Bilinear);
+                                  filter == VideoCommon::IR::BlitFilter::Bilinear);
         return;
     }
 

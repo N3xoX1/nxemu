@@ -82,8 +82,8 @@ inline size_t Fast2DCopySize(const Fermi2D::Surface& src, const Fermi2D::Surface
 
 inline size_t DmaImageCopySize(const DMA::ImageCopy& copy, const DMA::ImageOperand& src,
                                const DMA::ImageOperand& dst) {
-    const DMA::Parameters& s = src.params;
-    const DMA::Parameters& d = dst.params;
+    const VideoCommon::IR::ImageLayout& s = src.params;
+    const VideoCommon::IR::ImageLayout& d = dst.params;
     if (src.bytes_per_pixel != 1 || dst.bytes_per_pixel != 1 || s.depth != 1 || d.depth != 1 ||
         s.layer != 0 || d.layer != 0 || s.origin.x != 0 || s.origin.y != 0 || d.origin.x != 0 ||
         d.origin.y != 0 || s.width != d.width || s.height != d.height ||
