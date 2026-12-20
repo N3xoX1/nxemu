@@ -9,6 +9,7 @@
 #include <thread>
 #include <vector>
 #include <yuzu_common/thread.h>
+#include <yuzu_common/common_types.h>
 
 #ifdef ANDROID
 #include <jni.h>

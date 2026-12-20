@@ -13,6 +13,7 @@
 #include "yuzu_audio_core/sink/sink_stream.h"
 #include "yuzu_common/logging/log.h"
 #include "yuzu_common/scope_exit.h"
+#include "yuzu_common/common_types.h"
 #include "core/core.h"
 
 namespace AudioCore::Sink {

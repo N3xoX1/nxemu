@@ -13,6 +13,7 @@
 #include <nxemu-core/settings/identifiers.h>
 #include "yuzu_common/string_util.h"
 #include "yuzu_common/swap.h"
+#include "yuzu_common/common_types.h"
 
 extern IModuleSettings * g_settings;
 

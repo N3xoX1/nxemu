@@ -23,6 +23,7 @@
 #include "system_loader.h"
 #include "yuzu_common/common_funcs.h"
 #include "yuzu_common/hex_util.h"
+#include "yuzu_common/common_types.h"
 #include "yuzu_common/logging/log.h"
 #include "core/lz4_compression.h"
 #include "core/zbic_compression.h"

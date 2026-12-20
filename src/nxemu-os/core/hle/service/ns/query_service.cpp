@@ -3,6 +3,7 @@
 
 #include "yuzu_common/logging/log.h"
 #include "yuzu_common/uuid.h"
+#include "yuzu_common/common_types.h"
 #include "core/hle/service/cmif_serialization.h"
 #include "core/hle/service/ns/query_service.h"
 #include "core/hle/service/service.h"

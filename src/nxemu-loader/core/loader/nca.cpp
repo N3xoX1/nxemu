@@ -5,6 +5,7 @@
 
 #include "system_loader.h"
 #include "yuzu_common/hex_util.h"
+#include "yuzu_common/common_types.h"
 #include "yuzu_common/scope_exit.h"
 #include "yuzu_common/literals.h"
 #include "yuzu_common/logging/log.h"

@@ -1,6 +1,7 @@
 #include <cstdlib>
 #include <limits>
 #include "yuzu_common/x64/rdtsc.h"
+#include "yuzu_common/common_types.h"
 
 int main() {
     using Common::X64::detail::CalculateRDTSCFrequency;

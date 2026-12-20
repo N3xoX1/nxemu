@@ -9,6 +9,7 @@
 #include "common/math_util.h"
 #include "yuzu_common/param_package.h"
 #include "yuzu_common/thread.h"
+#include "yuzu_common/common_types.h"
 #include "common/vector_math.h"
 
 namespace

@@ -14,6 +14,7 @@
 
 #include "common/spin_lock.h"
 #include "yuzu_common/thread.h"
+#include "yuzu_common/common_types.h"
 #include "yuzu_video_core/renderer_vulkan/vk_command_pool.h"
 #include "yuzu_video_core/renderer_vulkan/vk_gpu_timer.h"
 #include "yuzu_video_core/renderer_vulkan/vk_master_semaphore.h"

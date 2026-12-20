@@ -10,6 +10,7 @@
 #include "common/error.h"
 #include "yuzu_common/fs/file.h"
 #include "yuzu_common/hex_util.h"
+#include "yuzu_common/common_types.h"
 #include "yuzu_common/string_util.h"
 #include "yuzu_common/logging/log.h"
 

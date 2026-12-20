@@ -7,6 +7,7 @@
 #include <vector>
 
 #include "yuzu_common/range_sets.inc"
+#include "yuzu_common/common_types.h"
 #include "yuzu_video_core/buffer_cache/gpu_modified_ranges.h"
 
 namespace {

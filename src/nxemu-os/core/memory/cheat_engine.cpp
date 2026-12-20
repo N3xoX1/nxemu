@@ -8,6 +8,7 @@
 #include <thread>
 #include <nxemu-module-spec/base.h>
 #include "yuzu_common/hex_util.h"
+#include "yuzu_common/common_types.h"
 #include "yuzu_common/logging/log.h"
 #include "core/hle/kernel/k_memory_block.h"
 #include "core/core.h"

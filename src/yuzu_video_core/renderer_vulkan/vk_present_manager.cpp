@@ -8,6 +8,7 @@
 #include "yuzu_common/logging/log.h"
 #include "video_settings.h"
 #include "yuzu_common/thread.h"
+#include "yuzu_common/common_types.h"
 #include "frontend/emu_window.h"
 #include "yuzu_video_core/renderer_vulkan/vk_display.h"
 #include "yuzu_video_core/renderer_vulkan/vk_present_manager.h"

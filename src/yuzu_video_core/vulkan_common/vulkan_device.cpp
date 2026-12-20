@@ -12,6 +12,7 @@
 
 #include "video_settings.h"
 #include "yuzu_common/literals.h"
+#include "yuzu_common/common_types.h"
 #include "common/polyfill_ranges.h"
 #include "yuzu_common/assert_format.h"
 #include "yuzu_common/logging/log.h"

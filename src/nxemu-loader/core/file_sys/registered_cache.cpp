@@ -12,6 +12,7 @@
 #include "core/loader/loader.h"
 #include "yuzu_common/fs/path_util.h"
 #include "yuzu_common/hex_util.h"
+#include "yuzu_common/common_types.h"
 #include "yuzu_common/logging/log.h"
 #include "yuzu_common/scope_exit.h"
 #include "yuzu_common/assert_format.h"

@@ -9,6 +9,7 @@
 #include "yuzu_audio_core/opus/parameters.h"
 #include "common/alignment.h"
 #include "yuzu_common/swap.h"
+#include "yuzu_common/common_types.h"
 #include "core/core.h"
 #include "yuzu_common/logging/log.h"
 

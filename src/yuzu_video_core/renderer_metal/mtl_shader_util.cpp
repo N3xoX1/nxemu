@@ -28,6 +28,7 @@
 #include <spirv_msl.hpp>
 
 #include "yuzu_common/cityhash.h"
+#include "yuzu_common/common_types.h"
 #include "yuzu_common/fs/path_util.h"
 #include "yuzu_common/logging/log.h"
 #include "yuzu_common/thread.h"

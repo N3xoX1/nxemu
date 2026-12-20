@@ -12,6 +12,7 @@
 #include "yuzu_common/assert_format.h"
 #include "yuzu_common/logging/log.h"
 #include "yuzu_common/scope_exit.h"
+#include "yuzu_common/common_types.h"
 #include "core/core.h"
 #include "core/hle/kernel/k_event.h"
 #include "core/hle/service/nvdrv/core/container.h"

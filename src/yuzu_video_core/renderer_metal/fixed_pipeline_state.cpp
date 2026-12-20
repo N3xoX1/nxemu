@@ -7,6 +7,7 @@
 #include <cstring>
 
 #include "yuzu_common/cityhash.h"
+#include "yuzu_common/common_types.h"
 #include "yuzu_common/logging/log.h"
 #include "yuzu_video_core/ir/depth_compare.h"
 #include "yuzu_video_core/renderer_metal/fixed_pipeline_state.h"

@@ -7,6 +7,7 @@
 #include "yuzu_common/logging/log.h"
 #include "common/asserts.h"
 #include "yuzu_common/scope_exit.h"
+#include "yuzu_common/common_types.h"
 #include "core/memory/dmnt_cheat_types.h"
 #include "core/memory/dmnt_cheat_vm.h"
 

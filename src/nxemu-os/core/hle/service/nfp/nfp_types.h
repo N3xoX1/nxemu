@@ -6,6 +6,7 @@
 #include <array>
 
 #include "yuzu_common/swap.h"
+#include "yuzu_common/common_types.h"
 #include "core/hle/service/mii/types/char_info.h"
 #include "core/hle/service/mii/types/store_data.h"
 #include "core/hle/service/mii/types/ver3_store_data.h"

@@ -19,6 +19,7 @@
 #include "common/alignment.h"
 #include "yuzu_common/logging/log.h"
 #include "yuzu_common/scope_exit.h"
+#include "yuzu_common/common_types.h"
 #include "video_settings.h"
 #include "yuzu_video_core/texture_cache/samples_helper.h"
 #include "yuzu_video_core/renderer_metal/metal_options.h"
