@@ -4,6 +4,8 @@
 #pragma once
 
 #include <array>
+#include <cstddef>
+#include <vector>
 
 #include "nxemu-audio/common/common.h"
 #include "nxemu-audio/renderer/command/effect/light_limiter.h"
@@ -21,7 +23,7 @@ public:
         /* 0x06 */ std::array<s8, MaxChannels> outputs;
         /* 0x0C */ u16 channel_count_max;
         /* 0x0E */ u16 channel_count;
-        /* 0x0C */ u32 sample_rate;
+        /* 0x10 */ u32 sample_rate;
         /* 0x14 */ s32 look_ahead_time_max;
         /* 0x18 */ s32 attack_time;
         /* 0x1C */ s32 release_time;
@@ -38,6 +40,7 @@ public:
         /* 0x42 */ bool statistics_reset_required;
         /* 0x43 */ ProcessingMode processing_mode;
     };
+    static_assert(offsetof(ParameterVersion1, processing_mode) == 0x43);
     static_assert(sizeof(ParameterVersion1) <= sizeof(EffectInfoBase::InParameterVersion1),
                   "LightLimiterInfo::ParameterVersion1 has the wrong size!");
 

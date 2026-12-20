@@ -247,6 +247,14 @@ void DecodeFromWaveBuffers(IMemory& memory, const DecodeFromWaveBuffersArgs& arg
 
     const auto sample_rate_ratio{Common::FixedPoint<49, 15>(
         (f32)args.source_sample_rate / (f32)args.target_sample_rate * (f32)args.pitch)};
+
+    // Pitch and sample rates are guest-controlled. A ratio that is zero (or
+    // rounds to zero in fixed point) would divide by zero below, and a
+    // negative one would move the read index backwards. Play nothing.
+    if (sample_rate_ratio <= 0) {
+        return;
+    }
+
     const auto size_required{fraction + remaining_sample_count * sample_rate_ratio};
 
     if (size_required < 0) {
