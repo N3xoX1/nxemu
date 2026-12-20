@@ -65,6 +65,14 @@ enum class AccessIntent : std::uint8_t {
     ReadWrite = 2,
 };
 
+/// Distinguishes a proven full overwrite of [begin, end) from a conservative possible/partial
+/// shader, attachment, masked, or unknown write. Contract §18: never discard prior contents on
+/// the strength of a possible write.
+enum class WriteCertainty : std::uint8_t {
+    ProvenFull = 0,
+    PossiblePartial = 1,
+};
+
 enum class AccessStage : std::uint8_t {
     VertexInput = 0,
     Indirect = 1,
@@ -221,10 +229,13 @@ struct PhysicalAccess {
     AccessStage stage = AccessStage::Transfer;
     ResourceRef resource{};
     ImageSubresource subresource{};
+    WriteCertainty write_certainty = WriteCertainty::ProvenFull;
 };
 
 /// Result of resolving dependencies for one completed command.
 struct CommandHazardSummary {
+    static constexpr std::size_t kTrackedQueues = 4;
+
     std::uint64_t serial = 0;
     bool has_raw = false;
     bool has_war = false;
@@ -233,9 +244,16 @@ struct CommandHazardSummary {
     bool has_alias = false;
     bool has_cross_tick = false;
     bool has_cross_queue = false;
+    bool used_chunk_summary = false;
     std::uint64_t latest_raw_producer = 0;
     std::uint64_t latest_war_producer = 0;
     std::uint64_t latest_waw_producer = 0;
+    std::uint32_t raw_producer_count = 0;
+    std::uint64_t raw_producer_hash = 0;
+    std::uint32_t waw_producer_count = 0;
+    std::uint64_t waw_producer_hash = 0;
+    std::array<std::uint64_t, kTrackedQueues> latest_war_by_queue{};
+    std::uint8_t war_queue_mask = 0;
 };
 
 struct DependencyStats {
@@ -290,6 +308,7 @@ struct DependencyStats {
     // Independent ordered reference oracle cross-check counters.
     std::uint64_t oracle_checked_commands = 0;
     std::uint64_t oracle_window_resets = 0;
+    std::uint64_t oracle_excluded_cross_window = 0;
     std::uint64_t oracle_missed_raw = 0;
     std::uint64_t oracle_missed_war = 0;
     std::uint64_t oracle_missed_waw = 0;
@@ -303,6 +322,8 @@ struct DependencyStats {
     std::size_t peak_live_entries = 0;
     std::size_t live_pages = 0;
     std::size_t live_large_entries = 0;
+    std::size_t memory_bytes = 0;
+    std::size_t peak_memory_bytes = 0;
 };
 
 [[nodiscard]] const char* CommandClassName(CommandClass kind) noexcept;
@@ -440,6 +461,9 @@ public:
 private:
     static bool AccessesOverlap(const PhysicalAccess& a, const PhysicalAccess& b) noexcept;
     static bool WriteSubsumes(const PhysicalAccess& writer, const PhysicalAccess& older) noexcept;
+    static bool PartialWriteSupersedes(const CommandRecord& newer_cmd, const PhysicalAccess& newer,
+                                       const CommandRecord& older_cmd,
+                                       const PhysicalAccess& older) noexcept;
 
     std::vector<RecordedCommand> m_commands;
 };
@@ -476,6 +500,7 @@ public:
         std::scoped_lock lock{m_mutex};
         m_oracle_enabled = enabled;
         m_oracle_window_commands = oracle_window_commands;
+        m_oracle_window_start_serial = m_next_serial + 1;
         m_oracle.Reset();
         m_shadow_tracker.reset();
         if (enabled && oracle_window_commands != 0) {
@@ -497,7 +522,8 @@ public:
     template <typename DeviceMemory>
     void AddDeviceAccess(const DeviceMemory& device_memory, std::uint64_t device_addr,
                          std::uint64_t size, AccessIntent intent, AccessStage stage,
-                         ResourceRef resource = {}, ImageSubresource subresource = {}) {
+                         ResourceRef resource = {}, ImageSubresource subresource = {},
+                         WriteCertainty write_certainty = WriteCertainty::ProvenFull) {
         if (!Enabled() || size == 0) {
             return;
         }
@@ -505,7 +531,7 @@ public:
             resource.mapping_gen != 0 ? resource.mapping_gen : ActiveMappingGen();
         if (size > kPageSize && map_gen != 0 &&
             TryAddCachedDeviceAccess(device_addr, size, map_gen, intent, stage, resource,
-                                     subresource)) {
+                                     subresource, write_certainty)) {
             return;
         }
         if (size > kPageSize && map_gen != 0) {
@@ -517,7 +543,7 @@ public:
                     spans.push_back(CachedSpan{phys, dev_base});
                 });
             StoreAndAddCachedDeviceAccess(device_addr, size, map_gen, all_mapped, std::move(spans),
-                                          intent, stage, resource, subresource);
+                                          intent, stage, resource, subresource, write_certainty);
             return;
         }
         bool added_any = false;
@@ -532,6 +558,7 @@ public:
                     .stage = stage,
                     .resource = ref,
                     .subresource = subresource,
+                    .write_certainty = write_certainty,
                 });
                 added_any = true;
             });
@@ -544,7 +571,8 @@ public:
     void AddGuestAccess(const GpuMemory& gpu_memory, const DeviceMemory& device_memory,
                         std::uint64_t gpu_addr, std::uint64_t size, AccessIntent intent,
                         AccessStage stage, ResourceRef resource = {},
-                        ImageSubresource subresource = {}) {
+                        ImageSubresource subresource = {},
+                        WriteCertainty write_certainty = WriteCertainty::ProvenFull) {
         if (!Enabled() || size == 0) {
             return;
         }
@@ -563,6 +591,7 @@ public:
                     .stage = stage,
                     .resource = ref,
                     .subresource = subresource,
+                    .write_certainty = write_certainty,
                 });
                 added_any = true;
             });
@@ -602,7 +631,11 @@ public:
         CommandRecord cmd{};
         ResourceRef resource{};
         ImageSubresource subresource{};
+        WriteCertainty write_certainty = WriteCertainty::ProvenFull;
     };
+
+    /// Returns an estimate of live heap memory currently held by this tracker (0 when disabled).
+    [[nodiscard]] std::size_t EstimateMemoryBytes() const;
 
     /// Returns all active writers whose surviving owned interval overlaps `range`, sorted by
     /// (range.begin, cmd.serial). Enables multi-producer verification beyond latest_raw_producer.
@@ -670,8 +703,10 @@ private:
         bool has_image_entry = false;
         bool has_unconsumed = false;
         bool has_multiple_resources = false;
+        std::uint8_t queue_mask = 0;
         std::uint64_t max_serial = 0;
         CommandRecord latest_cmd{};
+        std::array<CommandRecord, CommandHazardSummary::kTrackedQueues> latest_cmd_by_queue{};
         PhysicalAccess sample_access{};
     };
 
@@ -696,8 +731,12 @@ private:
     void FreeEntry(std::uint32_t entry_id);
     void IndexEntry(std::uint32_t entry_id);
     void UnindexEntry(std::uint32_t entry_id);
-    SpatialIndex& IndexForIntent(AccessIntent intent) noexcept {
-        return intent == AccessIntent::Write ? m_write_index : m_read_index;
+    SpatialIndex& IndexForAccess(const PhysicalAccess& access) noexcept {
+        if (access.intent == AccessIntent::Write) {
+            return access.write_certainty == WriteCertainty::ProvenFull ? m_write_index
+                                                                        : m_partial_write_index;
+        }
+        return m_read_index;
     }
     void GatherOverlappingEntries(SpatialIndex& index, const PhysicalInterval& range,
                                   std::vector<std::uint32_t>& out);
@@ -707,6 +746,9 @@ private:
     static bool AccessesOverlap(const PhysicalAccess& a, const PhysicalAccess& b) noexcept;
     static bool WriteSubsumes(const PhysicalAccess& writer, const PhysicalAccess& older) noexcept;
     static bool ReadSubsumes(const PhysicalAccess& newer, const PhysicalAccess& older) noexcept;
+    static bool PartialWriteSupersedes(const CommandRecord& newer_cmd, const PhysicalAccess& newer,
+                                       const CommandRecord& older_cmd,
+                                       const PhysicalAccess& older) noexcept;
     static bool IsAliasConflict(const PhysicalAccess& producer,
                                 const PhysicalAccess& consumer) noexcept;
     struct CachedSpan {
@@ -730,12 +772,15 @@ private:
     void AddUnknownAccessLocked(AccessIntent intent, AccessStage stage, ResourceRef resource);
     bool TryAddCachedDeviceAccess(std::uint64_t device_addr, std::uint64_t size,
                                   std::uint64_t map_gen, AccessIntent intent, AccessStage stage,
-                                  const ResourceRef& resource, const ImageSubresource& subresource);
+                                  const ResourceRef& resource, const ImageSubresource& subresource,
+                                  WriteCertainty write_certainty);
     void StoreAndAddCachedDeviceAccess(std::uint64_t device_addr, std::uint64_t size,
                                        std::uint64_t map_gen, bool all_mapped,
                                        std::vector<CachedSpan> spans, AccessIntent intent,
                                        AccessStage stage, const ResourceRef& resource,
-                                       const ImageSubresource& subresource);
+                                       const ImageSubresource& subresource,
+                                       WriteCertainty write_certainty);
+    [[nodiscard]] std::size_t EstimateMemoryBytesLocked() const noexcept;
 
     void RecordFirstConsumer(std::uint64_t producer_serial, const CommandRecord& consumer);
     void TouchResourceUse(const ResourceRef& ref, const CommandRecord& cmd);
@@ -755,22 +800,28 @@ private:
     std::vector<PendingAccess> m_pending_reads;
     std::vector<PendingAccess> m_pending_writes;
 
-    // Split ordered hierarchical physical spatial indices (Write vs Read) with O(1) 256 KiB
-    // PageChunk writer summaries so large buffer reads do not re-scan thousands of prior CPU writes.
+    // Split ordered hierarchical physical spatial indices (ProvenFull Write vs PossiblePartial
+    // Write vs Read) with O(1) 256 KiB PageChunk summaries so large buffer reads/writes do not
+    // re-scan thousands of prior CPU writes or partial writes.
     std::vector<LiveEntry> m_entries;
     std::vector<std::uint32_t> m_free_entries;
     std::size_t m_live_entry_count = 0;
-    SpatialIndex m_write_index;
-    SpatialIndex m_read_index;
+    SpatialIndex m_write_index;         // ProvenFull writes
+    SpatialIndex m_partial_write_index; // PossiblePartial writes
+    SpatialIndex m_read_index;          // Reads
     // Reference-counted active serials for O(1) unknown-extent RAW/WAR/WAW resolution.
     std::map<std::uint64_t, std::pair<std::uint32_t, CommandRecord>> m_live_writer_serials;
-    std::map<std::uint64_t, std::pair<std::uint32_t, CommandRecord>> m_live_reader_serials;
+    std::array<std::map<std::uint64_t, std::pair<std::uint32_t, CommandRecord>>,
+               CommandHazardSummary::kTrackedQueues>
+        m_live_reader_serials_by_queue;
     std::vector<std::uint32_t> m_query_scratch;
     std::vector<std::uint32_t> m_trim_scratch;
+    std::vector<std::uint64_t> m_seen_raw_scratch;
+    std::vector<std::uint64_t> m_seen_waw_scratch;
     std::vector<CachedTranslation> m_span_cache;
 
-    std::optional<CommandRecord> m_unknown_writer;
-    std::optional<CommandRecord> m_unknown_reader;
+    std::array<std::optional<CommandRecord>, CommandHazardSummary::kTrackedQueues> m_unknown_writers;
+    std::array<std::optional<CommandRecord>, CommandHazardSummary::kTrackedQueues> m_unknown_readers;
 
     // First-consumer and adjacent-transfer / barrier readiness tracking.
     std::unordered_map<std::uint64_t, ProducerTrack> m_writers;
@@ -784,6 +835,7 @@ private:
     // Independent ordered reference oracle (optional verification cross-check).
     bool m_oracle_enabled = false;
     std::size_t m_oracle_window_commands = 0;
+    std::uint64_t m_oracle_window_start_serial = 1;
     OrderedReferenceOracle m_oracle;
     std::unique_ptr<PhysicalDependencyTracker> m_shadow_tracker;
 

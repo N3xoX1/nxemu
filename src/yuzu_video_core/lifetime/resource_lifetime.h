@@ -246,4 +246,48 @@ private:
     std::array<std::vector<T>, FALLBACK_TICKS> m_fallback_rings;
 };
 
+/// Explicit lifecycle states for asynchronous GPU work & readbacks (Contract §18).
+enum class AsyncWorkState : std::uint8_t {
+    Recorded = 0,
+    Submitted = 1,
+    Completed = 2,
+    Cancelled = 3,
+    Failed = 4,
+    Retired = 5,
+};
+
+struct AsyncWorkRecord {
+    std::uint64_t id = 0;
+    AsyncWorkState state = AsyncWorkState::Recorded;
+    std::uint64_t source_version = 0;
+    std::uint64_t dst_mapping_gen = 0;
+    TimelinePoint submission_point{};
+    bool waiters_released = false;
+    bool completion_published = false;
+};
+
+/// Tracks asynchronous work items across Recorded -> Submitted -> Completed/Failed/Cancelled ->
+/// Retired transitions so cancellation before submission, submission failure, device loss, and
+/// delayed readbacks never publish false completion or retire in-flight storage prematurely.
+class AsyncWorkLifecycle {
+public:
+    [[nodiscard]] std::uint64_t Record(std::uint64_t source_version,
+                                       std::uint64_t dst_mapping_gen);
+    [[nodiscard]] bool CancelBeforeSubmit(std::uint64_t id);
+    [[nodiscard]] bool Submit(std::uint64_t id, const TimelinePoint& point);
+    std::vector<std::uint64_t> PollCompletions(const TimelinePoint& completed_point);
+    [[nodiscard]] bool FailAfterSubmit(std::uint64_t id);
+    std::size_t OnDeviceLoss();
+    [[nodiscard]] bool CanCommitReadback(std::uint64_t id, std::uint64_t current_dst_mapping_gen,
+                                         bool cpu_wrote_newer) const noexcept;
+    [[nodiscard]] bool Retire(std::uint64_t id);
+    [[nodiscard]] const AsyncWorkRecord* Find(std::uint64_t id) const noexcept;
+
+private:
+    AsyncWorkRecord* FindMut(std::uint64_t id) noexcept;
+
+    std::uint64_t m_next_id = 1;
+    std::vector<AsyncWorkRecord> m_records;
+};
+
 } // namespace VideoCommon

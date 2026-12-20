@@ -883,7 +883,9 @@ void BufferCache<P>::RecordGraphicsBufferAccesses(bool is_indexed, bool is_indir
     const u64 map_gen = coherence_manager.MappingGeneration();
     const auto record_binding = [&](const Binding& binding, u32 size,
                                     Coherence::AccessIntent intent, Coherence::AccessStage stage,
-                                    bool untracked = false) {
+                                    bool untracked = false,
+                                    Coherence::WriteCertainty certainty =
+                                        Coherence::WriteCertainty::PossiblePartial) {
         if (untracked) {
             deps.AddUnknownAccess(Coherence::AccessIntent::Write, stage);
         }
@@ -905,7 +907,8 @@ void BufferCache<P>::RecordGraphicsBufferAccesses(bool is_indexed, bool is_indir
             Coherence::ResourceRef{.domain = Coherence::ResourceDomain::Buffer,
                                    .id = buffer.ResourceUid(),
                                    .version = buffer.WriteVersion(),
-                                   .mapping_gen = map_gen});
+                                   .mapping_gen = map_gen},
+            Coherence::ImageSubresource{}, certainty);
     };
 
     if (is_indexed) {
@@ -1005,7 +1008,8 @@ void BufferCache<P>::BindHostComputeBuffers(const VideoCommon::IR::ComputeComman
                 Coherence::ResourceRef{.domain = Coherence::ResourceDomain::Buffer,
                                        .id = buffer.ResourceUid(),
                                        .version = buffer.WriteVersion(),
-                                       .mapping_gen = map_gen});
+                                       .mapping_gen = map_gen},
+                Coherence::ImageSubresource{}, Coherence::WriteCertainty::PossiblePartial);
         };
         ForEachEnabledBit(channel_state->enabled_compute_uniform_buffer_mask, [&](u32 i) {
             const Binding& binding = channel_state->compute_uniform_buffers[i];

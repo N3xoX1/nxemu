@@ -1112,7 +1112,8 @@ void TextureCache<P>::RecordClearAccesses(u64 tick, const VideoCommon::IR::Clear
                    .gpu_mapping_gen = gpu_memory ? gpu_memory->MappingGeneration() : 0,
                });
     const auto record_target = [&](ImageViewId view_id, std::uint8_t aspect_mask,
-                                   Coherence::AccessStage stage) {
+                                   Coherence::AccessStage stage,
+                                   Coherence::WriteCertainty certainty) {
         if (!view_id)
         {
             return;
@@ -1126,21 +1127,28 @@ void TextureCache<P>::RecordClearAccesses(u64 tick, const VideoCommon::IR::Clear
             aspect_mask);
         deps.AddDeviceAccess(
             device_memory, image.cpu_addr, image.guest_size_bytes,
-            Coherence::AccessIntent::ReadWrite, stage,
+            certainty == Coherence::WriteCertainty::ProvenFull
+                ? Coherence::AccessIntent::Write
+                : Coherence::AccessIntent::ReadWrite,
+            stage,
             Coherence::ResourceRef{.domain = Coherence::ResourceDomain::Image,
                                    .id = image.resource_uid,
                                    .version = image.modification_tick,
                                    .mapping_gen = map_gen},
-            sub);
+            sub, certainty);
     };
     if (clear.color_mask && clear.target < ir_draw->targets->output_slots.size())
     {
         const size_t slot = ir_draw->targets->output_slots[clear.target];
         if (slot < render_targets.color_buffer_ids.size())
         {
+            const Coherence::WriteCertainty color_certainty =
+                (!clear.use_scissor && !clear.viewport_clip && clear.color_mask == 0xF)
+                    ? Coherence::WriteCertainty::ProvenFull
+                    : Coherence::WriteCertainty::PossiblePartial;
             record_target(render_targets.color_buffer_ids[slot],
                           static_cast<std::uint8_t>(Coherence::ImageAspectBits::Color),
-                          Coherence::AccessStage::RenderTarget);
+                          Coherence::AccessStage::RenderTarget, color_certainty);
         }
     }
     if (clear.depth || clear.stencil)
@@ -1154,7 +1162,12 @@ void TextureCache<P>::RecordClearAccesses(u64 tick, const VideoCommon::IR::Clear
         {
             mask |= static_cast<std::uint8_t>(Coherence::ImageAspectBits::Stencil);
         }
-        record_target(render_targets.depth_buffer_id, mask, Coherence::AccessStage::DepthStencil);
+        const Coherence::WriteCertainty ds_certainty =
+            (!clear.use_scissor && !clear.viewport_clip)
+                ? Coherence::WriteCertainty::ProvenFull
+                : Coherence::WriteCertainty::PossiblePartial;
+        record_target(render_targets.depth_buffer_id, mask, Coherence::AccessStage::DepthStencil,
+                      ds_certainty);
     }
 }
 
@@ -1186,7 +1199,7 @@ void TextureCache<P>::RecordImageTransferAccesses(u64 tick, ImageId image_id, co
                                .id = image.resource_uid,
                                .version = image.modification_tick,
                                .mapping_gen = map_gen},
-        sub);
+        sub, Coherence::WriteCertainty::PossiblePartial);
     if (gpu_memory)
     {
         deps.AddGuestAccess(
@@ -1251,7 +1264,7 @@ void TextureCache<P>::RecordGraphicsImageAccesses(std::span<const ImageViewInOut
                                    .id = image.resource_uid,
                                    .version = image.modification_tick,
                                    .mapping_gen = map_gen},
-            sub);
+            sub, Coherence::WriteCertainty::PossiblePartial);
     }
     for (size_t i = 0; i < render_targets.color_buffer_ids.size(); ++i)
     {
@@ -1279,7 +1292,7 @@ void TextureCache<P>::RecordGraphicsImageAccesses(std::span<const ImageViewInOut
                                    .id = image.resource_uid,
                                    .version = image.modification_tick,
                                    .mapping_gen = map_gen},
-            sub);
+            sub, Coherence::WriteCertainty::PossiblePartial);
     }
     if ((depth_read || depth_write) && render_targets.depth_buffer_id &&
         render_targets.depth_buffer_id != NULL_IMAGE_VIEW_ID)
@@ -1301,7 +1314,7 @@ void TextureCache<P>::RecordGraphicsImageAccesses(std::span<const ImageViewInOut
                                        .id = image.resource_uid,
                                        .version = image.modification_tick,
                                        .mapping_gen = map_gen},
-                sub);
+                sub, Coherence::WriteCertainty::PossiblePartial);
         }
     }
 }
@@ -1354,7 +1367,7 @@ void TextureCache<P>::RecordComputeImageAccesses(std::span<const ImageViewInOut>
                                    .id = image.resource_uid,
                                    .version = image.modification_tick,
                                    .mapping_gen = map_gen},
-            sub);
+            sub, Coherence::WriteCertainty::PossiblePartial);
     }
 }
 
@@ -1390,7 +1403,7 @@ void TextureCache<P>::RecordDrawTextureAccesses(u64 tick, const ImageView & src_
                                    .id = image.resource_uid,
                                    .version = image.modification_tick,
                                    .mapping_gen = map_gen},
-            sub);
+            sub, Coherence::WriteCertainty::PossiblePartial);
     };
     record_view_base(src_view, Coherence::AccessIntent::Read, Coherence::AccessStage::Texture);
     if (const ImageViewId dst_id = render_targets.color_buffer_ids[0];
@@ -2957,7 +2970,7 @@ bool TextureCache<P>::BlitImage(const VideoCommon::IR::BlitSurface & dst,
                                    .id = dst_image.resource_uid,
                                    .version = dst_image.modification_tick,
                                    .mapping_gen = map_gen},
-            dst_sub);
+            dst_sub, Coherence::WriteCertainty::PossiblePartial);
     }
     // Before any view is made: scaling an image down erases its views, and src may be dst
     KeepNativeIfLevelIsMissing(src_id, src_base.value().level);
@@ -6708,7 +6721,7 @@ void TextureCache<P>::CopyImage(ImageId dst_id, ImageId src_id, std::vector<Imag
                                        .id = dst.resource_uid,
                                        .version = dst.modification_tick,
                                        .mapping_gen = map_gen},
-                dst_sub);
+                dst_sub, Coherence::WriteCertainty::PossiblePartial);
         }
     }
     const SurfaceType dst_format_type = GetFormatType(dst.info.format);
