@@ -16,7 +16,9 @@
 
 #include "video_settings.h"
 #include "yuzu_video_core/engines/draw_manager.h"
+#include "yuzu_video_core/engines/kepler_compute.h"
 #include "yuzu_video_core/engines/word_stream.h"
+#include "yuzu_video_core/ir/access_trace.h"
 #include "yuzu_video_core/ir/block_delta.h"
 #include "yuzu_video_core/ir/maxwell_frontend.h"
 #include "yuzu_video_core/ir/maxwell_lowering.h"
@@ -228,6 +230,114 @@ void TestWholeRenderArea() {
     // An empty area must still say which way is up
     regs->surface_clip.height.Assign(0);
     Check(std::signbit(Viewports(*regs).viewports[0].height), "an empty area keeps its origin");
+}
+
+void TestAccessTrace() {
+    using Stage = AccessTrace::Stage;
+    using Intent = AccessTrace::Intent;
+    AccessTrace trace;
+    trace.Record(trace.Begin(1, 1), {100, 4, Intent::Write, Stage::Transfer});
+    trace.Record(trace.Begin(1, 1), {104, 8, Intent::Read, Stage::Compute});
+    Check(trace.raw == 0 && trace.page_only == 1, "adjacent bytes are independent");
+    trace.Record(trace.Begin(1, 2), {103, 2, Intent::Read, Stage::Indirect});
+    Check(trace.raw == 1 && trace.cross_tick == 1, "indirect read follows transfer");
+    trace.Record(trace.Begin(1, 2), {104, 4, Intent::Write, Stage::Query});
+    Check(trace.war == 2, "query write after both readers");
+    trace.Record(trace.Begin(1, 2), {107, 1, Intent::Write, Stage::Transfer});
+    Check(trace.waw == 1, "overlapping physical writes");
+    trace.Record(trace.Begin(2, 3), {107, 1, Intent::Read, Stage::Compute});
+    Check(trace.raw == 1 && trace.resets == 1, "remap ends the sample");
+    trace.Record(trace.Begin(2, 3), {~u64{0}, 4, Intent::Write, Stage::Transfer});
+    Check(trace.unknown == 1 && trace.count == 0, "overflow cannot prove independence");
+
+    // Independent ordered reference, with a window small enough to avoid eviction.
+    std::mt19937 random{39};
+    for (unsigned sample = 0; sample < 100; ++sample) {
+        AccessTrace tested;
+        std::array<AccessTrace::Access, 32> ops{};
+        for (AccessTrace::Access& op : ops) {
+            op = {random() % 256, random() % 32 + 1,
+                  random() % 2 ? Intent::Read : Intent::Write, Stage::Compute};
+            tested.Record(tested.Begin(3, 5), op);
+        }
+        unsigned raw = 0, war = 0, waw = 0;
+        for (size_t i = 0; i < ops.size(); ++i) {
+            const AccessTrace::Access& a = ops[i];
+            for (size_t j = i + 1; j < ops.size(); ++j) {
+                const AccessTrace::Access& b = ops[j];
+                if (std::max(a.address, b.address) >= std::min(a.address + a.bytes, b.address + b.bytes) ||
+                    (a.intent == Intent::Read && b.intent == Intent::Read)) {
+                    continue;
+                }
+                if (a.intent == Intent::Read) {
+                    ++war;
+                } else if (b.intent == Intent::Read) {
+                    ++raw;
+                } else {
+                    ++waw;
+                }
+                break;
+            }
+        }
+        Check(raw == tested.raw && war == tested.war && waw == tested.waw,
+              "first consumer matches ordered reference");
+    }
+}
+
+void TestClearCommand() {
+    const std::unique_ptr<Regs> regs = EmptyRegs();
+    regs->clear_surface.raw = 3 | (5 << 2) | (6 << 6) | (17 << 10);
+    regs->clear_control.use_scissor.Assign(1);
+    const u32 bits = 0x7f800123;
+    std::memcpy(regs->clear_color.data(), &bits, sizeof(bits));
+    const ClearCommand clear = LowerClear(*regs, 9);
+    regs->clear_surface.raw = 0;
+    Check(clear.color_mask == 5 && clear.depth && clear.stencil && clear.use_scissor &&
+              clear.target == 6 && clear.layer == 17 && clear.layer_count == 9 &&
+              std::memcmp(clear.color.data(), &bits, sizeof(bits)) == 0,
+          "clear preserves raw integer color and subresource selection");
+}
+
+void TestComputeLaunch() {
+    Tegra::Engines::KeplerCompute::LaunchParams launch{};
+    launch.grid_dim_x.Assign(70001);
+    launch.grid_dim_y.Assign(27);
+    launch.grid_dim_z.Assign(3);
+    launch.block_dim_x.Assign(16);
+    launch.block_dim_y.Assign(4);
+    launch.block_dim_z.Assign(2);
+    launch.shared_alloc.Assign(32768);
+    launch.linked_tsc.Assign(1);
+    launch.program_start = 0x1234;
+    launch.local_pos_alloc.Assign(320);
+    launch.local_crs_alloc.Assign(16);
+    launch.const_buffer_config[7].address_high.Assign(0x12);
+    launch.const_buffer_config[7].address_low = 0xabcdef00;
+    launch.const_buffer_enable_mask.Assign(0x81);
+    launch.const_buffer_config[0].size.Assign(16);
+    launch.const_buffer_config[1].size.Assign(42);
+    launch.const_buffer_config[7].size.Assign(65537);
+
+    const ComputeCommand direct = launch.LowerDispatch(std::nullopt, 128);
+    Check(direct.linked_samplers && direct.program_start == 0x1234 &&
+              direct.local_memory_size == 336 && !direct.Enabled(8) && !direct.Enabled(32) &&
+              !direct.Enabled(1) && direct.Enabled(7) &&
+              direct.constant_buffer_addresses[7] == 0x12abcdef00ULL, "compute resource snapshot");
+    Check(!direct.indirect_address && direct.grid == ComputeCommand::Dimensions{70001, 27, 3},
+          "direct compute grid");
+    Check(direct.workgroup == ComputeCommand::Dimensions{16, 4, 2} &&
+              direct.shared_memory_size == 32768 && direct.texture_table_size == 128,
+          "compute pipeline geometry");
+    Check(direct.PipelineSizes(0x83) == std::array<u32, 8>{16, 0, 0, 0, 0, 0, 0, 65537} &&
+              direct.PipelineSizes(1) == std::array<u32, 8>{16},
+          "ignore disabled and unobserved constant buffers");
+
+    const ComputeCommand indirect = launch.LowerDispatch(0x100000040ULL, 1);
+    launch.grid_dim_x.Assign(0);
+    Check(indirect.indirect_address == 0x100000040ULL && indirect.grid == direct.grid &&
+              ComputeCommand::ArgumentBytes == 12, "indirect dispatch and captured fallback");
+    Check(launch.LowerDispatch(0, 1).indirect_address.has_value(), "zero is a valid address");
+    Check(!launch.LowerDispatch(std::nullopt, 1).indirect_address, "no stale indirect address");
 }
 
 void TestTargets() {
@@ -487,7 +597,11 @@ void TestResourceTables() {
     regs->tex_sampler.address_low = 0x2000;
     regs->tex_sampler.limit = 9;
     regs->sampler_binding = Regs::SamplerBinding::Independently;
+    regs->bindless_texture_const_buffer_slot = 3;
+    regs->post_vtg_shader_attrib_skip_mask[7] = 0x80000000;
     ResourceTablesBlock block = Lowered<ResourceTablesBlock>(*regs);
+    Check(block.texture_buffer_index == 3 && block.passthrough_mask[7] == 0x80000000,
+          "shader inputs in the resource block");
     Check(block.images == 0x1000 && block.samplers == 0x2000 && block.last_image == 99 &&
               block.last_sampler == 9 && block.linked_samplers == 0,
           "image and sampler tables");
@@ -1117,6 +1231,77 @@ void TestInlineIndicesAndMultiChannel() {
           "channels have disjoint BlockId ranges");
 }
 
+void TestIrOnlyAndHelpers() {
+    // ComputeCommand table limits must not underflow when table size is 0
+    ComputeCommand empty_compute{};
+    Check(empty_compute.TextureTableLimit() == 0 && empty_compute.SamplerTableLimit() == 0,
+          "empty compute table limit does not underflow");
+    empty_compute.texture_table_size = 16;
+    empty_compute.sampler_table_size = 1;
+    Check(empty_compute.TextureTableLimit() == 15 && empty_compute.SamplerTableLimit() == 0,
+          "non-empty compute table limit is size - 1");
+    Check(!empty_compute.Enabled(0) && !empty_compute.Enabled(8) && !empty_compute.Enabled(31),
+          "ComputeCommand::Enabled rejects out-of-range banks");
+
+    // VertexLayoutSizeBytes must agree with Maxwell3D::Regs::VertexAttribute::SizeInBytes
+    for (const VertexLayout layout :
+         {VertexLayout::R32G32B32A32, VertexLayout::R32G32B32, VertexLayout::R16G16B16A16,
+          VertexLayout::R32G32, VertexLayout::R16G16B16, VertexLayout::R8G8B8A8,
+          VertexLayout::X8B8G8R8, VertexLayout::R16G16, VertexLayout::R32,
+          VertexLayout::A2B10G10R10, VertexLayout::R8G8B8, VertexLayout::R8G8,
+          VertexLayout::G8R8, VertexLayout::R16, VertexLayout::R8, VertexLayout::A8}) {
+        Regs::VertexAttribute attr{};
+        attr.size.Assign(static_cast<Regs::VertexAttribute::Size>(static_cast<std::uint32_t>(layout)));
+        Check(VertexLayoutSizeBytes(layout) == attr.SizeInBytes(),
+              "VertexLayoutSizeBytes matches VertexAttribute::SizeInBytes");
+    }
+    Check(VertexLayoutSizeBytes(VertexLayout::B10G11R11) == 4 &&
+              VertexLayoutSizeBytes(VertexLayout::None) == 0,
+          "VertexLayoutSizeBytes handles B10G11R11 and None");
+
+    // IrOnlyBit must be set on plain IR-only registers and cleared on GPU-thread-read ones
+    const RegisterUse* const uses = RegisterUses();
+    const RegisterUseTable decode_uses = DecodeRegisterUses();
+    Check((uses[MAXWELL3D_REG_INDEX(vertex_streams)] & IrOnlyBit) != 0 &&
+              (uses[MAXWELL3D_REG_INDEX(vertex_attrib_format)] & IrOnlyBit) != 0 &&
+              (uses[MAXWELL3D_REG_INDEX(viewport_transform)] & IrOnlyBit) != 0 &&
+              (uses[MAXWELL3D_REG_INDEX(depth_test_enable)] & IrOnlyBit) != 0 &&
+              (uses[MAXWELL3D_REG_INDEX(blend)] & IrOnlyBit) != 0,
+          "plain IR-only registers have IrOnlyBit set");
+    Check((uses[MAXWELL3D_REG_INDEX(pipelines)] & IrOnlyBit) == 0 &&
+              (uses[MAXWELL3D_REG_INDEX(program_region)] & IrOnlyBit) == 0 &&
+              (uses[MAXWELL3D_REG_INDEX(transform_feedback_enabled)] & IrOnlyBit) == 0 &&
+              (uses[MAXWELL3D_REG_INDEX(window_origin)] & IrOnlyBit) == 0 &&
+              (uses[MAXWELL3D_REG_INDEX(surface_clip)] & IrOnlyBit) == 0 &&
+              (uses[MAXWELL3D_REG_INDEX(rt_control)] & IrOnlyBit) == 0 &&
+              (uses[MAXWELL3D_REG_INDEX(conservative_raster_enable)] & IrOnlyBit) == 0,
+          "GPU-thread-read and HLE-written registers do not have IrOnlyBit set");
+    for (std::size_t i = 0; i < Regs::NumRenderTargets; ++i) {
+        const std::size_t depth =
+            MAXWELL3D_REG_INDEX(rt) +
+            (i * sizeof(Regs::RenderTargetConfig) + offsetof(Regs::RenderTargetConfig, depth)) / 4;
+        const std::size_t addr =
+            MAXWELL3D_REG_INDEX(rt) + (i * sizeof(Regs::RenderTargetConfig)) / 4;
+        Check((uses[depth] & IrOnlyBit) == 0 && (uses[addr] & IrOnlyBit) != 0,
+              "rt[i].depth keeps StreamRegs while rt[i].address is IR-only");
+    }
+    for (std::size_t m = 0; m < Regs::NUM_REGS; ++m) {
+        Check(decode_uses[m] == uses[m], "DecodeRegisterUses matches RegisterUses");
+    }
+
+    // MaxwellFrontend::OnClear returns ClearCommand directly
+    const std::unique_ptr<Regs> regs = EmptyRegs();
+    regs->clear_surface.raw = 1 | (0xF << 2) | (2 << 6) | (3 << 10);
+    regs->clear_depth = 0.25f;
+    regs->rt_control.count.Assign(4);
+    MaxwellFrontend frontend{*regs};
+    const ClearCommand clear = frontend.OnClear(5);
+    Check(clear.depth && !clear.stencil && clear.color_mask == 0xF && clear.target == 2 &&
+              clear.layer == 3 && clear.layer_count == 5 && clear.target_count == 4 &&
+              clear.depth_value == 0.25f,
+          "MaxwellFrontend::OnClear returns lowered ClearCommand");
+}
+
 } // namespace
 
 int main() {
@@ -1125,6 +1310,9 @@ int main() {
     TestBlockWords();
     TestPaddedColorTarget();
     TestWholeRenderArea();
+    TestAccessTrace();
+    TestClearCommand();
+    TestComputeLaunch();
     TestTargets();
     TestVertexBuffers();
     TestPrograms();
@@ -1138,6 +1326,7 @@ int main() {
     TestProgramTable();
     TestFrontendFuzz();
     TestInlineIndicesAndMultiChannel();
+    TestIrOnlyAndHelpers();
     if (failures != 0) {
         std::fprintf(stderr, "%u checks failed\n", failures);
         return 1;

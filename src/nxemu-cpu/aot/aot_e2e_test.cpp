@@ -3105,6 +3105,29 @@ AOT_TEST_NOINLINE void TestSeries27Features(const std::filesystem::path& dir) {
                 0xD65F03C0u,  // ret
             };
             for (size_t i = 0; i < std::size(mismatch_fn); ++i) std::memcpy(mem + mismatch_pc + i * 4, &mismatch_fn[i], 4);
+            // Function 3b: ldxr x0, [x3]; add w9, w0, #1; stxr w2, w9, [x3]; ret (narrower store in
+            // the same block, Crash Bandicoot's job counter: must succeed like Dynarmic)
+            const uint64_t narrow_pc = 0x10F00;
+            const uint32_t narrow_fn[] = {
+                0xC85F7C60u,  // ldxr x0, [x3]
+                0x11000409u,  // add w9, w0, #1
+                0x88027C69u,  // stxr w2, w9, [x3]
+                0xD65F03C0u,  // ret
+            };
+            for (size_t i = 0; i < std::size(narrow_fn); ++i) std::memcpy(mem + narrow_pc + i * 4, &narrow_fn[i], 4);
+            // Function 3c: the same with the STXR in a loop header (two predecessors), so it is not
+            // paired with the LDXR and checks the reservation in the guest state
+            const uint64_t narrow_loop_pc = 0x10F20;
+            const uint32_t narrow_loop_fn[] = {
+                0xC85F7C60u,  // ldxr x0, [x3]
+                0x11000409u,  // add w9, w0, #1
+                0x14000001u,  // b 0x10F2C
+                0x88027C69u,  // 0x10F2C: stxr w2, w9, [x3]
+                0xB5000041u,  // cbnz x1, 0x10F38
+                0x17FFFFFEu,  // b 0x10F2C
+                0xD65F03C0u,  // 0x10F38: ret
+            };
+            for (size_t i = 0; i < std::size(narrow_loop_fn); ++i) std::memcpy(mem + narrow_loop_pc + i * 4, &narrow_loop_fn[i], 4);
             // Function 4: frsqrts v0.4s, v1.4s, v2.4s; ret  (intermediate a*b > FLT_MAX but (3-a*b)/2 finite!)
             const uint64_t rsqrts_pc = 0x10760;
             const uint32_t rsqrts_fn[] = {
@@ -3199,13 +3222,15 @@ AOT_TEST_NOINLINE void TestSeries27Features(const std::filesystem::path& dir) {
             safe_key.build_id[0] = 0x30;
             safe_key.nso_hash = 0x30303030ull;
             safe_tier.RegisterModule(kModBase, kModSize, safe_key);
-            for (uint64_t pc : {oob_pc, alias_pc, mismatch_pc, rsqrts_pc, pbase_pc, fma_fz_pc, addv_pc, vzu_pc, est_pc}) {
+            for (uint64_t pc : {oob_pc, alias_pc, mismatch_pc, narrow_pc, narrow_loop_pc, rsqrts_pc, pbase_pc, fma_fz_pc, addv_pc, vzu_pc, est_pc}) {
                 for (int k = 0; k < 3; ++k) (void)safe_tier.LookupOrProfile(pc);
             }
             safe_tier.WaitIdle();
             CHECK(safe_tier.Lookup(oob_pc) != nullptr);
             CHECK(safe_tier.Lookup(alias_pc) != nullptr);
             CHECK(safe_tier.Lookup(mismatch_pc) != nullptr);
+            CHECK(safe_tier.Lookup(narrow_pc) != nullptr);
+            CHECK(safe_tier.Lookup(narrow_loop_pc) != nullptr);
             CHECK(safe_tier.Lookup(rsqrts_pc) != nullptr);
             CHECK(safe_tier.Lookup(pbase_pc) != nullptr);
             CHECK(safe_tier.Lookup(fma_fz_pc) != nullptr);
@@ -3302,6 +3327,31 @@ AOT_TEST_NOINLINE void TestSeries27Features(const std::filesystem::path& dir) {
                 uint64_t after = 0;
                 std::memcpy(&after, mem + cell, 8);
                 CHECK(after == orig);
+            }
+
+            // LDXR x0 (64-bit) followed by STXR w9 (32-bit) at the same address must succeed and
+            // write the low word only, paired in one block or checked through the guest state
+            for (uint64_t pc : {narrow_pc, narrow_loop_pc}) {
+                const uint64_t cell = 0x52080;
+                const uint64_t orig = 0xAAAAAAAA7FFFFFFFull;
+                std::memcpy(mem + cell, &orig, 8);
+                AotGuestState st{};
+                st.x[1] = 1;
+                st.x[2] = 7;
+                st.x[3] = cell;
+                st.x[30] = 0xDEAD3009ull;
+                st.sp = 0x80000;
+                st.write_track_map = reinterpret_cast<uint64_t>(wt_map.data());
+                st.wt_l2_offset = static_cast<uint32_t>(kWtL2);
+                st.wt_l1_offset = static_cast<uint32_t>(kWtL1);
+                st.wt_pages = kWtL2;
+                CHECK(AotCompiler::Execute(safe_tier, st, mem, safe_tier.Lookup(pc)) == 0xDEAD3009ull);
+                CHECK(st.exit == AotExitNone);
+                CHECK(st.x[0] == orig);
+                CHECK(st.x[2] == 0);
+                uint64_t after = 0;
+                std::memcpy(&after, mem + cell, 8);
+                CHECK(after == 0xAAAAAAAA80000000ull);
             }
 
             // FRSQRTS intermediate overflow regression (caught by massive fuzzer @ 1.67M execs):

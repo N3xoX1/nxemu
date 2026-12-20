@@ -34,73 +34,13 @@ jobs:
       GLSLANG_VERSION: '16.6.0'
       GLSLANG_SHA256: '82bf434e69b9bb4829de7e2b4bc2c5e7a7861e53d66cf75e5cc70f5f694a8d9b'
     steps:
-      - name: Fetch dependencies in parallel
-        run: git config --global submodule.fetchJobs 4
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
           submodules: false
-      # Only the main repository needs its history (the build number counts its
-      # commits): submodules come without theirs, several hundred MB less to fetch.
-      - name: Fetch submodules
-        shell: bash
-        run: bash src/script/fetch_submodules.sh 8
-      - name: Restore verified Windows tool archives
-        id: tools-cache
-        uses: actions/cache/restore@v4
-        with:
-          path: |
-            build/ccache-tools/*.zip
-            ${{ runner.temp }}/glslang.zip
-          key: windows-tools-v2-${{ env.GLSLANG_VERSION }}-${{ env.GLSLANG_SHA256 }}-${{ hashFiles('src/script/setup_ccache_windows.ps1') }}
-      # ccache rather than sccache: its direct mode answers a hit from the include
-      # list without running the MSVC preprocessor, which is most of a warm build.
-      - name: Install compiler cache
-        id: compiler-cache
-        run: |
-          ./src/script/setup_ccache_windows.ps1
-          (Join-Path $PWD 'build/ccache-tools') >> $env:GITHUB_PATH
-          "CCACHE_DIR=$(Join-Path $PWD 'build/ccache')" >> $env:GITHUB_ENV
-          "CCACHE_BASEDIR=$PWD" >> $env:GITHUB_ENV
-          ccache --version
-          if ($LASTEXITCODE -ne 0) { throw 'ccache installation failed' }
-      - name: Install shader compiler
-        run: |
-          # Only the offline shader compiler is needed; Vulkan headers are in-tree.
-          $version = $env:GLSLANG_VERSION
-          $archive = Join-Path $env:RUNNER_TEMP glslang.zip
-          $toolDir = Join-Path $env:RUNNER_TEMP glslang
-          $expectedHash = $env:GLSLANG_SHA256
-          if (!(Test-Path $archive -PathType Leaf) -or (Get-FileHash $archive -Algorithm SHA256).Hash -ne $expectedHash) {
-            Invoke-WebRequest -Uri "https://github.com/KhronosGroup/glslang/releases/download/$version/glslang-$version-windows-x86_64-release.zip" -OutFile $archive -MaximumRetryCount 3 -RetryIntervalSec 5
-          }
-          if ((Get-FileHash $archive -Algorithm SHA256).Hash -ne $expectedHash) {
-            throw 'The downloaded glslang archive failed its SHA256 check.'
-          }
-          Expand-Archive -Path $archive -DestinationPath $toolDir -Force
-          $binDir = Join-Path $toolDir bin
-          # Preserve the historical executable name expected by our shader generators.
-          Copy-Item (Join-Path $binDir glslang.exe) (Join-Path $binDir glslangValidator.exe)
-          $binDir >> $env:GITHUB_PATH
-          & (Join-Path $binDir glslangValidator.exe) --version
-          if ($LASTEXITCODE -ne 0) { throw 'glslang installation failed' }
-      - name: Save Windows tool archives
-        if: ${{ github.ref == 'refs/heads/master' && steps.tools-cache.outputs.cache-hit != 'true' }}
-        uses: actions/cache/save@v4
-        with:
-          path: |
-            build/ccache-tools/*.zip
-            ${{ runner.temp }}/glslang.zip
-          key: ${{ steps.tools-cache.outputs.cache-primary-key }}
-      - name: Identify cache toolchain
-        id: toolchain
-        run: |
-          $vswhere = Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio/Installer/vswhere.exe'
-          $vs = & $vswhere -latest -version '[17.0,18.0)' -products '*' -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
-          $versionFile = Join-Path $vs 'VC/Auxiliary/Build/Microsoft.VCToolsVersion.default.txt'
-          $identity = (Get-Content $versionFile -Raw) + (& cmake --version | Out-String) + (& ninja --version | Out-String) + (& ccache --version | Out-String)
-          $hash = [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData([Text.Encoding]::UTF8.GetBytes($identity))).ToLowerInvariant()
-          "fingerprint=$hash" >> $env:GITHUB_OUTPUT
+      - name: Set up the Windows tools
+        id: setup
+        uses: ./.github/actions/windows-ci-setup
       - name: Restore compiler cache
         id: build-cache
         uses: actions/cache/restore@v4
@@ -108,28 +48,17 @@ jobs:
           path: ${{ env.CCACHE_DIR }}
           # Snapshots are written only on master, one per refreshing commit;
           # Cache maintenance keeps the newest one.
-          key: windows-x64-ccache-v1-${{ steps.toolchain.outputs.fingerprint }}-${{ github.sha }}
+          key: windows-x64-ccache-v1-${{ steps.setup.outputs.fingerprint }}-${{ github.sha }}
           restore-keys: |
-            windows-x64-ccache-v1-${{ steps.toolchain.outputs.fingerprint }}-
+            windows-x64-ccache-v1-${{ steps.setup.outputs.fingerprint }}-
       - name: Reset compiler cache statistics
         run: |
           ccache --zero-stats
           "NXEMU_CACHE_USE_START=$([DateTimeOffset]::UtcNow.ToUnixTimeSeconds())" >> $env:GITHUB_ENV
       - name: Build
-        run: ./src/script/build_windows.ps1 Release -CMakeArguments @('-DCMAKE_CONFIGURATION_TYPES=Release', '-DNXEMU_USE_SCCACHE=OFF', '-DNXEMU_USE_CCACHE=ON', '-DNXEMU_BUILD_UI_SETTINGS_TESTS=ON', '-DNXEMU_BUILD_TESTS=ON', "-DNXEMU_PGO=$env:PGO")
-      - name: Test
-        run: |
-          # Each step starts a fresh shell; initialise MSVC before further builds.
-          $vswhere = Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio/Installer/vswhere.exe'
-          $vs = & $vswhere -latest -version '[17.0,18.0)' -products '*' -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
-          & (Join-Path $vs 'Common7/Tools/Launch-VsDevShell.ps1') -Arch amd64 -HostArch amd64 -SkipAutomaticLocation
-          # Everything the emulator target leaves out: the tests, the tools beside them and nxgpureplay.
-          cmake --build build/windows-x64-ninja --config Release --parallel $env:NXEMU_BUILD_JOBS
-          if ($LASTEXITCODE -ne 0) { throw 'Test build failed' }
-          ctest --test-dir build/windows-x64-ninja -C Release --output-on-failure --no-tests=error
-          if ($LASTEXITCODE -ne 0) { throw 'Tests failed' }
+        run: ./src/script/build_windows.ps1 Release -CMakeArguments @('-DCMAKE_CONFIGURATION_TYPES=Release', '-DNXEMU_USE_SCCACHE=OFF', '-DNXEMU_USE_CCACHE=ON', "-DNXEMU_PGO=$env:PGO")
       - name: Compiler cache statistics
-        if: ${{ always() && steps.compiler-cache.outcome == 'success' }}
+        if: ${{ always() && steps.setup.outcome == 'success' }}
         run: ccache --show-stats --verbose
       # Refresh the shared snapshot as soon as master drifts from it, not once a day:
       # a header change merged after the daily snapshot made every pull request
@@ -180,3 +109,81 @@ jobs:
           name: ${{ env.PACKAGE }}
           path: package/${{ env.PACKAGE }}*.zip
           if-no-files-found: error
+  # The unit tests link the static libraries of the modules: built with PGO, those
+  # are /GL objects, and every test executable then ran a whole program code
+  # generation of them (18 minutes of the job). Build the tests without PGO and
+  # without the JIT link time optimization, beside the package instead of after it.
+  tests:
+    runs-on: windows-2022
+    timeout-minutes: 90
+    defaults:
+      run:
+        shell: pwsh
+    env:
+      # Room for the package snapshot this job starts from until it has its own.
+      CCACHE_MAXSIZE: 3G
+      CCACHE_COMPILERCHECK: content
+      CCACHE_DEPEND: '1'
+      CCACHE_COMPRESSLEVEL: '6'
+      NXEMU_BUILD_JOBS: '4'
+      GLSLANG_VERSION: '16.6.0'
+      GLSLANG_SHA256: '82bf434e69b9bb4829de7e2b4bc2c5e7a7861e53d66cf75e5cc70f5f694a8d9b'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          submodules: false
+      - name: Set up the Windows tools
+        id: setup
+        uses: ./.github/actions/windows-ci-setup
+      - name: Restore compiler cache
+        id: build-cache
+        uses: actions/cache/restore@v4
+        with:
+          path: ${{ env.CCACHE_DIR }}
+          # Without a tests snapshot yet, start from the package one: only the
+          # modules built with PGO differ.
+          key: windows-tests-ccache-v1-${{ steps.setup.outputs.fingerprint }}-${{ github.sha }}
+          restore-keys: |
+            windows-tests-ccache-v1-${{ steps.setup.outputs.fingerprint }}-
+            windows-x64-ccache-v1-${{ steps.setup.outputs.fingerprint }}-
+      - name: Reset compiler cache statistics
+        run: |
+          ccache --zero-stats
+          "NXEMU_CACHE_USE_START=$([DateTimeOffset]::UtcNow.ToUnixTimeSeconds())" >> $env:GITHUB_ENV
+      - name: Build
+        run: |
+          $vswhere = Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio/Installer/vswhere.exe'
+          $vs = & $vswhere -latest -version '[17.0,18.0)' -products '*' -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
+          & (Join-Path $vs 'Common7/Tools/Launch-VsDevShell.ps1') -Arch amd64 -HostArch amd64 -SkipAutomaticLocation
+          # The JIT link time optimization would run again in each of the six tests that link the CPU objects.
+          cmake --preset windows-x64-ninja -B build/windows-x64-ninja -DCMAKE_CONFIGURATION_TYPES=Release -DNXEMU_USE_SCCACHE=OFF -DNXEMU_USE_CCACHE=ON -DNXEMU_BUILD_UI_SETTINGS_TESTS=ON -DNXEMU_BUILD_TESTS=ON -DNXEMU_PGO=OFF -DNXEMU_CPU_JIT_LTCG=OFF
+          if ($LASTEXITCODE -ne 0) { throw 'CMake configuration failed' }
+          # Only what ctest runs, and nxgpureplay, which is built to be checked: not the emulator, the package job builds it.
+          cmake --build build/windows-x64-ninja --config Release --target nxemu_unit_tests nxemu_ui_settings_tests nxgpureplay --parallel $env:NXEMU_BUILD_JOBS
+          if ($LASTEXITCODE -ne 0) { throw 'Test build failed' }
+      - name: Test
+        run: |
+          ctest --test-dir build/windows-x64-ninja -C Release --output-on-failure --no-tests=error
+          if ($LASTEXITCODE -ne 0) { throw 'Tests failed' }
+      - name: Compiler cache statistics
+        if: ${{ always() && steps.setup.outcome == 'success' }}
+        run: ccache --show-stats --verbose
+      - name: Check compiler cache freshness
+        id: cache-freshness
+        if: ${{ steps.build-cache.outcome == 'success' && steps.build-cache.outputs.cache-hit != 'true' }}
+        run: python src/script/ci_cache.py decide --tool ccache --master "${{ github.ref == 'refs/heads/master' }}" --matched-key "${{ steps.build-cache.outputs.cache-matched-key }}" --cache-hit "${{ steps.build-cache.outputs.cache-hit }}"
+      - name: Trim compiler cache
+        if: ${{ steps.cache-freshness.outputs.save == 'true' }}
+        run: |
+          $age = [DateTimeOffset]::UtcNow.ToUnixTimeSeconds() - [long]$env:NXEMU_CACHE_USE_START + 60
+          ccache --evict-older-than "${age}s"
+          if ($LASTEXITCODE -ne 0) { throw 'ccache eviction failed' }
+          ccache --show-stats
+      - name: Save compiler cache
+        if: ${{ steps.cache-freshness.outputs.save == 'true' }}
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            ${{ env.CCACHE_DIR }}
+          key: ${{ steps.build-cache.outputs.cache-primary-key }}

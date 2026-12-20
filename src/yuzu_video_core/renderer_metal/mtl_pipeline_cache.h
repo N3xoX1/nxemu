@@ -19,6 +19,7 @@
 #include "yuzu_common/common_types.h"
 #include "yuzu_common/thread_worker.h"
 #include "yuzu_shader_recompiler/frontend/ir/basic_block.h"
+#include "yuzu_video_core/ir/compute_command.h"
 #include "yuzu_shader_recompiler/frontend/maxwell/control_flow.h"
 #include "yuzu_shader_recompiler/frontend/maxwell/translate_program.h"
 #include "yuzu_shader_recompiler/host_translate_info.h"
@@ -159,12 +160,16 @@ public:
                                                   void* can_skip_ctx = nullptr) const noexcept;
 
     /// Returns the pipeline for the current compute state, or null.
-    [[nodiscard]] ComputePipeline* CurrentComputePipeline();
+    [[nodiscard]] ComputePipeline* CurrentComputePipeline(const VideoCommon::IR::ComputeCommand& command);
 
     void LoadDiskResources(u64 title_id, std::stop_token stop_loading,
                            const VideoCore::DiskResourceLoadCallback& callback,
                            std::string_view content_identity, std::string_view game_path,
                            std::string_view game_context, VideoCore::ShaderImportRequest* import);
+
+    [[nodiscard]] bool NeedsGuestRegisters() const noexcept {
+        return recording_enabled;
+    }
 
     void EndFrame() noexcept;
 
@@ -237,7 +242,8 @@ private:
                        const VideoCore::DiskResourceLoadCallback& callback,
                        VideoCore::ShaderImportRequest& request);
     bool TryImportedGraphics(const GraphicsPipelineCacheKey& key);
-    ComputePipeline* TryImportedCompute(const ComputePipelineCacheKey& key,
+    ComputePipeline* TryImportedCompute(const VideoCommon::IR::ComputeCommand& command,
+                                        const ComputePipelineCacheKey& key,
                                         const VideoCommon::ShaderInfo& shader);
     struct ImportedPipelines;
     std::unique_ptr<ImportedPipelines> imported_pipelines;
@@ -272,7 +278,7 @@ private:
     /// build_in_parallel hands SPIRV-Cross + MSL + PSO creation to the worker pool.
     [[nodiscard]] std::unique_ptr<ComputePipeline> CreateComputePipeline(
         ShaderPools& pools, const ComputePipelineCacheKey& key, Shader::Environment& env,
-        bool build_in_parallel = true);
+        bool build_in_parallel = true, const VideoCommon::IR::ComputeCommand* command = nullptr);
 
     const Device& device;
     Scheduler& scheduler;

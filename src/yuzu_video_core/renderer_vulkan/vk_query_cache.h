@@ -59,8 +59,10 @@ public:
 
     void Bind3DEngine(Tegra::Engines::Maxwell3D* maxwell3d);
 
+    [[nodiscard]] bool IsTransformFeedbackEnabled() const noexcept;
+
     template <typename Func>
-    void View3DRegs(Func&& func);
+    void ViewFeedback(Func&& func);
 
 private:
     void HostConditionalRenderingCompareValueImpl(VideoCommon::LookupData object, bool is_equal);

@@ -78,8 +78,9 @@ void OwnCompiler::PrepareBlock(size_t bi) {
                 pending_bytes = excl_bytes(o);
             } else if (o == O(Op::A64ExclusiveWriteMemory8) || o == O(Op::A64ExclusiveWriteMemory16) ||
                        o == O(Op::A64ExclusiveWriteMemory32) || o == O(Op::A64ExclusiveWriteMemory64)) {
+                // A narrower store pairs too: cmpxchg compares the low bytes of the LDXR value.
                 if (pending_k >= 0 && i.args[1].kind == 1 && i.args[1].ref == pending_va &&
-                    excl_bytes(o) == pending_bytes) {
+                    excl_bytes(o) <= pending_bytes) {
                     excl_pair_read[static_cast<size_t>(pending_k)] = 1;
                     excl_pair_src[k] = base + static_cast<u32>(pending_k);
                     use(base + static_cast<u32>(pending_k), static_cast<int>(k));

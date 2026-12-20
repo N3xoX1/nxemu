@@ -57,6 +57,13 @@ void Fermi2D::ConsumeSinkImpl() {
     method_sink.clear();
 }
 
+VideoCommon::IR::BlitSurface Fermi2D::DecodeSurface(const Surface& surface) {
+    return {surface.Address(), PixelFormatFromRenderTargetFormat(surface.format),
+            surface.width, surface.height, surface.depth, surface.layer, surface.pitch,
+            surface.block_width, surface.block_height, surface.block_depth,
+            surface.linear == MemoryLayout::Pitch};
+}
+
 void Fermi2D::Blit() {
     LOG_DEBUG(HW_GPU, "called. source address=0x{:x}, destination address=0x{:x}", regs.src.Address(), regs.dst.Address());
 
@@ -138,7 +145,8 @@ void Fermi2D::Blit() {
     };
     // Let the texture cache handle GPU-modified images first, irrespective of
     // GPU accuracy settings. Only optimize the software fallback.
-    if (rasterizer->AccelerateSurfaceCopy(src, regs.dst, config) || try_fast_copy()) {
+    if (rasterizer->AccelerateSurfaceCopy(DecodeSurface(src), DecodeSurface(regs.dst), config) ||
+        try_fast_copy()) {
         return;
     }
     sw_blitter->Blit(src, regs.dst, config);

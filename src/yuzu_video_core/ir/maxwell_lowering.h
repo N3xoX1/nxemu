@@ -46,6 +46,7 @@ struct LoweringSource {
     }
 };
 
+ClearCommand LowerClear(const MaxwellRegs& regs, std::uint32_t layers);
 void Lower(const MaxwellRegs& regs, TargetsBlock& block);
 void Lower(const MaxwellRegs& regs, ViewportsBlock& block);
 void Lower(const MaxwellRegs& regs, VertexBuffersBlock& block);

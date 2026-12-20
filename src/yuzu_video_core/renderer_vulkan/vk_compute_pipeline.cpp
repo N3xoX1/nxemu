@@ -159,7 +159,7 @@ static_assert(Shader::Backend::SPIRV::MAX_WRITE_TRACK_SLOTS ==
               BufferCache::MAX_WRITE_TRACK_SLOTS);
 static_assert(Shader::Backend::SPIRV::WRITE_TRACK_PAGE_BITS == BufferCache::WRITE_TRACK_PAGE_BITS);
 
-void ComputePipeline::Configure(Tegra::Engines::KeplerCompute& kepler_compute,
+void ComputePipeline::Configure(const VideoCommon::IR::ComputeCommand& qmd,
                                 Tegra::MemoryManager& gpu_memory, Scheduler& scheduler,
                                 BufferCache& buffer_cache, TextureCache& texture_cache) {
     guest_descriptor_queue.Acquire(num_descriptor_entries);
@@ -169,12 +169,12 @@ void ComputePipeline::Configure(Tegra::Engines::KeplerCompute& kepler_compute,
     size_t ssbo_index{};
     for (const Shader::StorageBufferDescriptor& desc : info.storage_buffers_descriptors) {
         ASSERT(desc.count == 1);
-        buffer_cache.BindComputeStorageBuffer(ssbo_index, desc.cbuf_index, desc.cbuf_offset,
+        buffer_cache.BindComputeStorageBuffer(qmd, ssbo_index, desc.cbuf_index, desc.cbuf_offset,
                                               desc.is_written, desc.untracked_writes_only);
         ++ssbo_index;
     }
 
-    texture_cache.SynchronizeComputeDescriptors();
+    texture_cache.SynchronizeComputeDescriptors(qmd);
 
     thread_local std::vector<VideoCommon::ImageViewInOut> scratch_views;
     thread_local std::vector<VideoCommon::SamplerId> scratch_samplers;
@@ -195,21 +195,23 @@ void ComputePipeline::Configure(Tegra::Engines::KeplerCompute& kepler_compute,
         return texture_cache.GetComputeSamplerId(index);
     };
 
-    const Tegra::Engines::KeplerCompute::LaunchParams& qmd{kepler_compute.launch_description};
-    const std::array<Tegra::Engines::KeplerCompute::LaunchParams::ConstBufferConfig, Tegra::Engines::KeplerCompute::NumConstBuffers>& cbufs{qmd.const_buffer_config};
     DescriptorCbufReader<8> cbuf_reader;
     const auto bind_cbuf = [&](u32 bank, u32 count) {
-        return cbuf_reader.Bind(gpu_memory, bank, cbufs[bank].Address(), cbufs[bank].size.Value(), count);
+        if (!qmd.Enabled(bank)) [[unlikely]] {
+            return cbuf_reader.Bind(gpu_memory, 0, 0, 0, 0);
+        }
+        return cbuf_reader.Bind(gpu_memory, bank, qmd.constant_buffer_addresses[bank],
+                                qmd.constant_buffer_sizes[bank], count);
     };
-    const bool via_header_index{qmd.linked_tsc != 0};
+    const bool via_header_index{qmd.linked_samplers};
     const auto prepare_handle{[&](const auto& desc) {
-        ASSERT(((qmd.const_buffer_enable_mask >> desc.cbuf_index) & 1) != 0);
+        ASSERT(qmd.Enabled(desc.cbuf_index));
         const DescriptorCbufReader<8>::BoundBuffer<Tegra::MemoryManager> primary = bind_cbuf(desc.cbuf_index, desc.count);
         u32 uniform_offset{};
         bool invalid_uniform_index{};
         if constexpr (requires { desc.has_index_cbuf; }) {
             if (desc.has_index_cbuf) {
-                ASSERT(((qmd.const_buffer_enable_mask >> desc.index_cbuf_index) & 1) != 0);
+                ASSERT(qmd.Enabled(desc.index_cbuf_index));
                 const DescriptorCbufReader<8>::BoundBuffer<Tegra::MemoryManager> index_buffer = bind_cbuf(desc.index_cbuf_index, 1);
                 invalid_uniform_index = index_buffer.size < sizeof(u32) ||
                     desc.index_cbuf_offset > index_buffer.size - sizeof(u32);
@@ -223,7 +225,7 @@ void ComputePipeline::Configure(Tegra::Engines::KeplerCompute& kepler_compute,
         u32 secondary_offset{};
         if constexpr (requires { desc.has_secondary; }) {
             if (desc.has_secondary) {
-                ASSERT(((qmd.const_buffer_enable_mask >> desc.secondary_cbuf_index) & 1) != 0);
+                ASSERT(qmd.Enabled(desc.secondary_cbuf_index));
                 secondary = bind_cbuf(desc.secondary_cbuf_index, desc.count);
                 has_secondary = true;
                 secondary_offset = desc.secondary_cbuf_offset;
@@ -233,7 +235,7 @@ void ComputePipeline::Configure(Tegra::Engines::KeplerCompute& kepler_compute,
         if constexpr (requires { desc.extra_terms; }) {
             if (!desc.extra_terms.empty()) [[unlikely]] {
                 for (const Shader::TextureHandleTerm& term : desc.extra_terms) {
-                    ASSERT(((qmd.const_buffer_enable_mask >> term.cbuf_index) & 1) != 0);
+                    ASSERT(qmd.Enabled(term.cbuf_index));
                     const u32 word = bind_cbuf(term.cbuf_index, 1).Read(term.cbuf_offset);
                     extra_or |= (word << term.shift_left) & term.mask;
                 }
@@ -325,7 +327,7 @@ void ComputePipeline::Configure(Tegra::Engines::KeplerCompute& kepler_compute,
         for (;;) {
             const u64 view_epoch = texture_cache.ImageViewEpoch();
             const VideoCommon::RuntimeTextureTable& table = texture_cache.PrepareComputeTextureTable(
-                max_direct_textures, info.runtime_sampler_count);
+                qmd, max_direct_textures, info.runtime_sampler_count);
             if (views.empty() || view_epoch == texture_cache.ImageViewEpoch()) {
                 UpdateRuntimeTextureTable(texture_cache, table);
                 break;
@@ -354,9 +356,9 @@ void ComputePipeline::Configure(Tegra::Engines::KeplerCompute& kepler_compute,
     std::ranges::for_each(info.texture_buffer_descriptors, add_buffer);
     std::ranges::for_each(info.image_buffer_descriptors, add_buffer);
 
-    buffer_cache.UpdateComputeBuffers();
+    buffer_cache.UpdateComputeBuffers(qmd);
     buffer_cache.SetComputeWriteTracking(info.write_tracking_slots);
-    buffer_cache.BindHostComputeBuffers();
+    buffer_cache.BindHostComputeBuffers(qmd);
     std::array<u32, Shader::Backend::SPIRV::MAX_WRITE_TRACK_SLOTS * 2> write_tracking{};
     const std::span<const u32> tracking_words = buffer_cache.ComputeWriteTracking();
     std::ranges::copy(tracking_words, write_tracking.begin());

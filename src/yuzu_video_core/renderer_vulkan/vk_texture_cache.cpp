@@ -23,7 +23,7 @@
 #include "yuzu_video_core/renderer_vulkan/null_image.h"
 #include "yuzu_video_core/renderer_vulkan/present/scale_trace.h"
 
-#include "yuzu_video_core/engines/fermi_2d.h"
+#include "yuzu_video_core/ir/transfer_command.h"
 #include "yuzu_video_core/renderer_vulkan/blit_image.h"
 #include "yuzu_video_core/renderer_vulkan/maxwell_to_vk.h"
 #include "yuzu_video_core/renderer_vulkan/vk_compute_pass.h"
@@ -41,7 +41,6 @@
 
 namespace Vulkan {
 
-using Tegra::Engines::Fermi2D;
 using Tegra::Texture::SwizzleSource;
 using Tegra::Texture::TextureMipmapFilter;
 using VideoCommon::BufferImageCopy;
@@ -1273,8 +1272,8 @@ void TextureCacheRuntime::ReinterpretImage(Image& dst, Image& src,
 
 void TextureCacheRuntime::BlitImage(Framebuffer* dst_framebuffer, ImageView& dst, ImageView& src,
                                     const Region2D& dst_region, const Region2D& src_region,
-                                    Tegra::Engines::Fermi2D::Filter filter,
-                                    Tegra::Engines::Fermi2D::Operation operation) {
+                                    VideoCommon::IR::BlitFilter filter,
+                                    VideoCommon::IR::BlitOperation operation) {
     const VkImageAspectFlags aspect_mask = ImageAspectMask(src.format);
     const bool is_dst_msaa = dst.Samples() != VK_SAMPLE_COUNT_1_BIT;
     const bool is_src_msaa = src.Samples() != VK_SAMPLE_COUNT_1_BIT;
@@ -1295,7 +1294,7 @@ void TextureCacheRuntime::BlitImage(Framebuffer* dst_framebuffer, ImageView& dst
     const bool direct_msaa_copy =
         is_msaa_to_msaa && src.Samples() == dst.Samples() && same_extent;
     if (is_src_msaa || is_dst_msaa) {
-        if (operation != Fermi2D::Operation::SrcCopy) {
+        if (operation != VideoCommon::IR::BlitOperation::SrcCopy) {
             UNIMPLEMENTED_MSG("MSAA blit with operation {}", static_cast<u32>(operation));
             return;
         }
@@ -1347,7 +1346,7 @@ void TextureCacheRuntime::BlitImage(Framebuffer* dst_framebuffer, ImageView& dst
             return;
         }
     }
-    ASSERT(operation == Fermi2D::Operation::SrcCopy);
+    ASSERT(operation == VideoCommon::IR::BlitOperation::SrcCopy);
 
     const VkImage dst_image = dst.ImageHandle();
     const VkImage src_image = src.ImageHandle();
@@ -1432,7 +1431,7 @@ void TextureCacheRuntime::BlitImage(Framebuffer* dst_framebuffer, ImageView& dst
             cmdbuf.CopyImage(src_image, VK_IMAGE_LAYOUT_GENERAL, dst_image, dst_layout,
                              MakeImageCopy(dst_region, src_region, dst_layers, src_layers));
         } else {
-            const bool is_linear = filter == Fermi2D::Filter::Bilinear;
+            const bool is_linear = filter == VideoCommon::IR::BlitFilter::Bilinear;
             const VkFilter vk_filter = is_linear ? VK_FILTER_LINEAR : VK_FILTER_NEAREST;
             cmdbuf.BlitImage(
                 src_image, VK_IMAGE_LAYOUT_GENERAL, dst_image, dst_layout,
@@ -2473,7 +2472,7 @@ s32 Image::CurrentLevels() const {
 
 bool Image::BlitScaleHelper(bool scale_up) {
     using namespace VideoCommon;
-    static constexpr Tegra::Engines::Fermi2D::Operation BLIT_OPERATION = Tegra::Engines::Fermi2D::Operation::SrcCopy;
+    static constexpr VideoCommon::IR::BlitOperation BLIT_OPERATION = VideoCommon::IR::BlitOperation::SrcCopy;
     const bool is_color{aspect_mask == VK_IMAGE_ASPECT_COLOR_BIT};
     const bool has_depth{(aspect_mask & VK_IMAGE_ASPECT_DEPTH_BIT) != 0};
     if (!is_color && !has_depth) {
@@ -2483,8 +2482,8 @@ bool Image::BlitScaleHelper(bool scale_up) {
         return false;
     }
     const bool is_bilinear{is_color && !IsPixelFormatInteger(info.format)};
-    const Tegra::Engines::Fermi2D::Filter filter = is_bilinear ? Tegra::Engines::Fermi2D::Filter::Bilinear
-                                    : Tegra::Engines::Fermi2D::Filter::Point;
+    const VideoCommon::IR::BlitFilter filter = is_bilinear ? VideoCommon::IR::BlitFilter::Bilinear
+                                    : VideoCommon::IR::BlitFilter::Point;
 
     const bool is_2d = info.type == ImageType::e2D;
     const Settings::ResolutionScalingInfo& resolution = runtime->resolution;

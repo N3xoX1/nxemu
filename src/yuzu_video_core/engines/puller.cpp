@@ -77,7 +77,7 @@ void Puller::ProcessFenceActionMethod() {
         // synchronous readback/fence semantics remain intact.
         if (!Settings::IsGpuReadbackExact() &&
             syncpoints.IsReadyGuest(regs.fence_action.syncpoint_id, regs.fence_value)) {
-            rasterizer->WaitForIdle();
+            rasterizer->Synchronize({VideoCommon::IR::SyncOperation::WaitForIdle});
             break;
         }
         rasterizer->ReleaseFences();
@@ -86,10 +86,10 @@ void Puller::ProcessFenceActionMethod() {
     case Puller::FenceOperation::Increment:
         if (dma_pusher.SignalsFencesAtDecode())
         {
-            rasterizer->SignalSyncPointPassedAtDecode(regs.fence_action.syncpoint_id);
+            rasterizer->Synchronize({VideoCommon::IR::SyncOperation::SignalAtDecode, regs.fence_action.syncpoint_id});
             break;
         }
-        rasterizer->SignalSyncPoint(regs.fence_action.syncpoint_id);
+        rasterizer->Synchronize({VideoCommon::IR::SyncOperation::Signal, regs.fence_action.syncpoint_id});
         break;
     default:
         UNIMPLEMENTED_MSG("Unimplemented operation {}", regs.fence_action.op.Value());
@@ -104,8 +104,8 @@ void Puller::ProcessSemaphoreTriggerMethod() {
     if (op == GpuSemaphoreOperation::WriteLong) {
         const GPUVAddr sequence_address{regs.semaphore_address.SemaphoreAddress()};
         const u32 payload = regs.semaphore_sequence;
-        rasterizer->Query(sequence_address, VideoCommon::QueryType::Payload,
-                          VideoCommon::QueryPropertiesFlags::HasTimeout, payload, 0);
+        rasterizer->Query({sequence_address, VideoCommon::QueryType::Payload,
+                          VideoCommon::QueryPropertiesFlags::HasTimeout, payload, 0});
     } else {
         rasterizer->OnGuestSynchronization();
         do {
@@ -141,8 +141,8 @@ void Puller::ProcessSemaphoreTriggerMethod() {
 void Puller::ProcessSemaphoreRelease() {
     const GPUVAddr sequence_address{regs.semaphore_address.SemaphoreAddress()};
     const u32 payload = regs.semaphore_release;
-    rasterizer->Query(sequence_address, VideoCommon::QueryType::Payload,
-                      VideoCommon::QueryPropertiesFlags::IsAFence, payload, 0);
+    rasterizer->Query({sequence_address, VideoCommon::QueryType::Payload,
+                      VideoCommon::QueryPropertiesFlags::IsAFence, payload, 0});
 }
 
 void Puller::ProcessSemaphoreAcquire() {
@@ -200,7 +200,7 @@ void Puller::CallPullerMethod(const MethodCall& method_call) {
         ProcessFenceActionMethod();
         break;
     case BufferMethods::WaitForIdle:
-        rasterizer->WaitForIdle();
+        rasterizer->Synchronize({VideoCommon::IR::SyncOperation::WaitForIdle});
         break;
     case BufferMethods::SemaphoreOperation: {
         ProcessSemaphoreTriggerMethod();

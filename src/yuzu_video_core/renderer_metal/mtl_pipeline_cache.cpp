@@ -34,7 +34,6 @@
 #include "yuzu_shader_recompiler/frontend/maxwell/control_flow.h"
 #include "yuzu_shader_recompiler/frontend/maxwell/translate_program.h"
 #include "yuzu_shader_recompiler/ir_opt/passes.h"
-#include "yuzu_video_core/engines/kepler_compute.h"
 #include "yuzu_video_core/engines/maxwell_3d.h"
 #include "yuzu_video_core/shader_environment.h"
 #include "yuzu_video_core/pipeline_cache_store.h"
@@ -2401,7 +2400,7 @@ bool PipelineCache::QueueGraphicsPipeline(const GraphicsPipelineCacheKey& key,
         }
     }
     std::shared_ptr<const VideoCommon::GraphicsEnvironment::Snapshot> snapshot = VideoCommon::GraphicsEnvironment::CaptureSnapshot(
-        *maxwell3d, *gpu_memory, stage_mask, snapshot_cache);
+        *maxwell3d, *gpu_memory, *ir_draw, stage_mask, snapshot_cache);
     if (!snapshot) {
         return false;
     }
@@ -2556,7 +2555,8 @@ bool PipelineCache::TryImportedGraphics(const GraphicsPipelineCacheKey& key) {
     return false;
 }
 
-ComputePipeline* PipelineCache::TryImportedCompute(const ComputePipelineCacheKey& key,
+ComputePipeline* PipelineCache::TryImportedCompute(const VideoCommon::IR::ComputeCommand& qmd,
+                                                   const ComputePipelineCacheKey& key,
                                                    const VideoCommon::ShaderInfo& shader) {
     if (!imported_pipelines || imported_pipelines->compute.empty()) {
         return nullptr;
@@ -2565,9 +2565,7 @@ ComputePipeline* PipelineCache::TryImportedCompute(const ComputePipelineCacheKey
     if (found == imported_pipelines->compute.end()) {
         return nullptr;
     }
-    const Tegra::Engines::KeplerCompute::LaunchParams& qmd = kepler_compute->launch_description;
-    VideoCommon::ComputeEnvironment live{*kepler_compute, *gpu_memory,
-                                         kepler_compute->regs.code_loc.Address(), qmd.program_start};
+    VideoCommon::ComputeEnvironment live{qmd, *gpu_memory, qmd.program_base, qmd.program_start};
     live.SetCachedCode(shader.code, shader.size_bytes);
     live.SetQueryRecording(false);
     for (std::vector<ImportedPipelines::Compute>::iterator cand_it = found->second.begin(); cand_it != found->second.end(); ++cand_it) {
@@ -2924,18 +2922,17 @@ GraphicsPipeline* PipelineCache::BuiltPipeline(GraphicsPipeline* pipeline,
     return nullptr;
 }
 
-ComputePipeline* PipelineCache::CurrentComputePipeline() {
-    const VideoCommon::ShaderInfo* const shader = ComputeShader();
-    if (shader == nullptr || kepler_compute == nullptr) {
+ComputePipeline* PipelineCache::CurrentComputePipeline(const VideoCommon::IR::ComputeCommand& command) {
+    const VideoCommon::ShaderInfo* const shader = ComputeShader(command);
+    if (shader == nullptr) {
         return nullptr;
     }
 
     // The key has to carry the launch geometry and not just the shader hash. The
     // same kernel dispatched with a different threadgroup size or shared memory
     // allocation is a different Metal pipeline.
-    const Tegra::Engines::KeplerCompute::LaunchParams& qmd = kepler_compute->launch_description;
     const auto compute_pool_key = [&]() -> u32 {
-        const Shader::TexturePoolInfo pool = VideoCommon::ComputeTexturePoolInfo(*kepler_compute);
+        const Shader::TexturePoolInfo pool = VideoCommon::ComputeTexturePoolInfo(command);
         // Fold texture/sampler pool sizes and linked flag into 32 bits without changing
         // ComputePipelineCacheKey's on-disk layout or CACHE_VERSION.
         u64 h = (static_cast<u64>(pool.num_textures) << 17) |
@@ -2951,26 +2948,20 @@ ComputePipeline* PipelineCache::CurrentComputePipeline() {
     const u32 cbuf_mask = cbuf_size_dependencies.Mask(shader->unique_hash);
     compute_key = ComputePipelineCacheKey{
         .unique_hash = shader->unique_hash,
-        .shared_memory_size = qmd.shared_alloc,
-        .workgroup_size = {qmd.block_dim_x, qmd.block_dim_y, qmd.block_dim_z},
-        .cbuf_sizes = {},
+        .shared_memory_size = command.shared_memory_size,
+        .workgroup_size = command.workgroup,
+        .cbuf_sizes = command.PipelineSizes(cbuf_mask),
         .texture_table_size =
             (cbuf_mask & VideoCommon::TEXTURE_POOL_SIZE_BIT) != 0 ? compute_pool_key() : 0U,
     };
-    for (u32 bank = 0; bank < compute_key.cbuf_sizes.size(); ++bank) {
-        if ((cbuf_mask & (1U << bank)) != 0 &&
-            ((qmd.const_buffer_enable_mask.Value() >> bank) & 1U) != 0) {
-            compute_key.cbuf_sizes[bank] = qmd.const_buffer_config[bank].size.Value();
-        }
-    }
-
-    const u32 portable_texture_table_size = std::min(kepler_compute->regs.tic.limit + 1U, 1U << 20);
+    const u32 portable_texture_table_size = command.texture_table_size;
     const auto MakeLive = [&](ComputePipelineCacheKey& out_key) -> std::unique_ptr<ComputePipeline> {
-        const GPUVAddr program_base{kepler_compute->regs.code_loc.Address()};
-        VideoCommon::ComputeEnvironment env{*kepler_compute, *gpu_memory, program_base,
-                                            qmd.program_start};
+        const GPUVAddr program_base{command.program_base};
+        VideoCommon::ComputeEnvironment env{command, *gpu_memory, program_base,
+                                            command.program_start};
         env.SetCachedSize(shader->size_bytes);
-        std::unique_ptr<ComputePipeline> built = CreateComputePipeline(main_pools, compute_key, env);
+        std::unique_ptr<ComputePipeline> built =
+            CreateComputePipeline(main_pools, compute_key, env, true, &command);
         if (built) {
             cbuf_size_dependencies.Observe(compute_key.unique_hash, env.CbufSizeMask());
             const u32 observed_mask = cbuf_size_dependencies.Mask(compute_key.unique_hash);
@@ -3080,7 +3071,7 @@ ComputePipeline* PipelineCache::CurrentComputePipeline() {
                               compute_key);
     }
 
-    if (ComputePipeline* imported = TryImportedCompute(compute_key, *shader)) {
+    if (ComputePipeline* imported = TryImportedCompute(command, compute_key, *shader)) {
         return record_compute(imported, compute_key);
     }
 
@@ -3693,7 +3684,7 @@ std::unique_ptr<GraphicsPipeline> PipelineCache::CreateGraphicsPipeline(
 
 std::unique_ptr<ComputePipeline> PipelineCache::CreateComputePipeline(
     ShaderPools& pools, const ComputePipelineCacheKey& key, Shader::Environment& env,
-    bool build_in_parallel) try {
+    bool build_in_parallel, const VideoCommon::IR::ComputeCommand* command) try {
     pools.ReleaseContents();
 
     const u32 max_shared = static_cast<u32>(device.GetMaxThreadgroupMemoryLength());
@@ -3769,9 +3760,8 @@ std::unique_ptr<ComputePipeline> PipelineCache::CreateComputePipeline(
 } catch (const std::exception& error) {
     // Report what the decoder was looking at. "Invalid insn 0x0" means we read
     // memory holding nothing, not an unimplemented opcode.
-    const GPUVAddr base = kepler_compute != nullptr ? kepler_compute->regs.code_loc.Address() : 0;
-    const u32 start = kepler_compute != nullptr ? kepler_compute->launch_description.program_start
-                                                : 0;
+    const GPUVAddr base = command != nullptr ? command->program_base : 0;
+    const u32 start = command != nullptr ? command->program_start : 0;
     u64 first_words = 0;
     bool mapped = false;
     u64 cpu_addr = 0;

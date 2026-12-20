@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 
 #pragma once
+#include "yuzu_video_core/ir/draw_blocks.h"
 
 #include <array>
 #include <filesystem>
@@ -21,6 +22,7 @@
 #include "common/unique_function.h"
 #include "yuzu_shader_recompiler/environment.h"
 #include "yuzu_video_core/engines/maxwell_3d.h"
+#include "yuzu_video_core/ir/compute_command.h"
 #include "yuzu_video_core/ir/ir_types.h"
 #include "yuzu_video_core/snapshot_memory_budget.h"
 #include "yuzu_video_core/shader_profile_reuse.h"
@@ -37,13 +39,11 @@ namespace VideoCommon {
 inline constexpr u32 TEXTURE_POOL_SIZE_BIT = 1U << 31;
 
 /// Sizes of the graphics texture and sampler tables indexed by runtime handles.
-[[nodiscard]] Shader::TexturePoolInfo GraphicsTexturePoolInfo(
-    const Tegra::Engines::Maxwell3D::Regs& regs);
 [[nodiscard]] Shader::TexturePoolInfo GraphicsTexturePoolInfo(const IR::ResourceTablesBlock& block);
 
 /// Sizes of the compute texture and sampler tables indexed by runtime handles.
 [[nodiscard]] Shader::TexturePoolInfo ComputeTexturePoolInfo(
-    const Tegra::Engines::KeplerCompute& kepler_compute);
+    const IR::ComputeCommand& command);
 
 class GenericEnvironment : public Shader::Environment {
 public:
@@ -167,7 +167,7 @@ public:
     explicit GraphicsEnvironment(Tegra::Engines::Maxwell3D& maxwell3d_,
                                  Tegra::MemoryManager& gpu_memory_,
                                  Tegra::Engines::Maxwell3D::Regs::ShaderType program,
-                                 GPUVAddr program_base_, u32 start_address_,
+                                 const IR::DrawBlocks& draw, GPUVAddr program_base_, u32 start_address_,
                                  std::shared_ptr<const std::vector<u64>> cached_code = {},
                                  size_t cached_size = 0);
 
@@ -184,7 +184,7 @@ public:
     // Returns null when the bounded snapshot budget cannot accommodate the capture.
     [[nodiscard]] static std::shared_ptr<const Snapshot> CaptureSnapshot(
         Tegra::Engines::Maxwell3D& maxwell3d, Tegra::MemoryManager& gpu_memory,
-        u32 active_stage_mask, SnapshotCache& cache);
+        const IR::DrawBlocks& draw, u32 active_stage_mask, SnapshotCache& cache);
 
     void SetSnapshot(std::shared_ptr<const Snapshot> snapshot_);
 
@@ -211,6 +211,8 @@ public:
 private:
     [[nodiscard]] std::optional<Tegra::Texture::TICEntry> ReadSnapshotTextureInfo(u32 raw) const;
 
+    IR::ResourceTablesBlock tables{};
+    u32 viewport_transform{};
     Tegra::Engines::Maxwell3D* maxwell3d{};
     std::shared_ptr<const Snapshot> snapshot;
     size_t stage_index{};
@@ -219,7 +221,7 @@ private:
 class ComputeEnvironment final : public GenericEnvironment {
 public:
     explicit ComputeEnvironment() = default;
-    explicit ComputeEnvironment(Tegra::Engines::KeplerCompute& kepler_compute_,
+    explicit ComputeEnvironment(const IR::ComputeCommand& command_,
                                 Tegra::MemoryManager& gpu_memory_, GPUVAddr program_base_,
                                 u32 start_address_);
 
@@ -249,7 +251,7 @@ public:
     }
 
 private:
-    Tegra::Engines::KeplerCompute* kepler_compute{};
+    IR::ComputeCommand compute_command{};
 };
 
 class FileEnvironment final : public Shader::Environment {

@@ -18,6 +18,7 @@
 #include "yuzu_common/common_types.h"
 #include "yuzu_common/thread_worker.h"
 #include "yuzu_shader_recompiler/frontend/ir/basic_block.h"
+#include "yuzu_video_core/ir/compute_command.h"
 #include "yuzu_shader_recompiler/frontend/ir/value.h"
 #include "yuzu_shader_recompiler/frontend/maxwell/control_flow.h"
 #include "yuzu_shader_recompiler/host_translate_info.h"
@@ -150,7 +151,11 @@ public:
         return skipped_unfinished;
     }
 
-    [[nodiscard]] ComputePipeline* CurrentComputePipeline();
+    [[nodiscard]] ComputePipeline* CurrentComputePipeline(const VideoCommon::IR::ComputeCommand& command);
+
+    [[nodiscard]] bool NeedsGuestRegisters() const noexcept {
+        return guest_recipe_probe != nullptr || guest_recipe_recorder != nullptr;
+    }
 
     void LoadDiskResources(u64 title_id, std::stop_token stop_loading,
                            const VideoCore::DiskResourceLoadCallback& callback, std::string_view content_identity = {}, std::string_view game_path = {}, std::string_view game_context = {}, VideoCore::ShaderImportRequest* import = nullptr);
@@ -176,14 +181,16 @@ private:
         std::unique_ptr<ComputePipeline> pipeline;
     };
     bool TryReuseGraphics();
-    ComputePipeline* TryReuseCompute(ComputePipelineCacheKey& key,const ShaderInfo* shader);
+    ComputePipeline* TryReuseCompute(const VideoCommon::IR::ComputeCommand& command,
+                                     ComputePipelineCacheKey& key, const ShaderInfo* shader);
     // First draw of a synthetic pipeline, through whichever key reaches it: confirms it with the live answers to
     // its environments' questions, storing them as a recorded record, or retires it. False when retired: the
     // draw then builds its own pipeline.
     // By value: retiring erases the cache entries that own it.
     bool CheckSyntheticGraphics(std::shared_ptr<GraphicsPipeline> pipeline);
     // False when the compute pipeline of key was retired.
-    bool CheckSyntheticCompute(const ComputePipelineCacheKey& key, const ShaderInfo* shader);
+    bool CheckSyntheticCompute(const VideoCommon::IR::ComputeCommand& command,
+                               const ComputePipelineCacheKey& key, const ShaderInfo* shader);
     void StoreObservedRecord(std::string key, std::vector<std::string> environments);
     void CountSynthetic(const char* mismatch, u64 key_hash);
     void AssociateForeignRecord(std::string record_id);
@@ -222,8 +229,9 @@ private:
         std::span<Shader::Environment* const> envs, PipelineStatistics* statistics,
         bool build_in_parallel, const std::function<bool()>* skip_build = nullptr);
 
-    std::unique_ptr<ComputePipeline> CreateComputePipeline(const ComputePipelineCacheKey& key,
-                                                           const ShaderInfo* shader);
+    std::unique_ptr<ComputePipeline> CreateComputePipeline(
+        const VideoCommon::IR::ComputeCommand& command, const ComputePipelineCacheKey& key,
+        const ShaderInfo* shader);
 
     std::unique_ptr<ComputePipeline> CreateComputePipeline(ShaderPools& pools,
                                                            const ComputePipelineCacheKey& key,
