@@ -1050,7 +1050,28 @@ CommandHazardSummary PhysicalDependencyTracker::CommitActiveCommandLocked() {
     summary.serial = cmd.serial;
 
     ++m_stats.total_commands;
-    ++m_stats.commands_by_class[static_cast<std::size_t>(cmd.kind)];
+    const std::size_t class_idx = static_cast<std::size_t>(cmd.kind);
+    ++m_stats.commands_by_class[class_idx];
+    bool cmd_has_unknown = false;
+    for (const PendingAccess& r : m_pending_reads) {
+        if (r.unknown) {
+            cmd_has_unknown = true;
+            break;
+        }
+    }
+    if (!cmd_has_unknown) {
+        for (const PendingAccess& w : m_pending_writes) {
+            if (w.unknown) {
+                cmd_has_unknown = true;
+                break;
+            }
+        }
+    }
+    if (cmd_has_unknown) {
+        ++m_stats.unknown_commands_by_class[class_idx];
+    } else if (!m_pending_reads.empty() || !m_pending_writes.empty()) {
+        ++m_stats.exact_commands_by_class[class_idx];
+    }
 
     // Helper: checks if a query range is completely covered by live Writers with serial >=
     // `min_serial` that subsume `query`. Used only when m_unknown_writer or m_unknown_reader is
@@ -1551,10 +1572,51 @@ CommandHazardSummary PhysicalDependencyTracker::EndCommand() {
         }
 
         CommandHazardSummary tested = actual;
+        const std::size_t class_idx = static_cast<std::size_t>(cmd.kind);
+        const auto compare_oracle = [&](const CommandHazardSummary& expected,
+                                        const CommandHazardSummary& got) {
+            ++m_stats.oracle_checked_commands;
+            ++m_stats.oracle_checked_by_class[class_idx];
+            bool mismatch = false;
+            if (expected.has_raw && !got.has_raw) {
+                ++m_stats.oracle_missed_raw;
+                mismatch = true;
+            }
+            if (expected.has_war && !got.has_war) {
+                ++m_stats.oracle_missed_war;
+                mismatch = true;
+            }
+            if (expected.has_waw && !got.has_waw) {
+                ++m_stats.oracle_missed_waw;
+                mismatch = true;
+            }
+            if (!expected.has_raw && got.has_raw) {
+                ++m_stats.oracle_false_pos_raw;
+                mismatch = true;
+            }
+            if (!expected.has_war && got.has_war) {
+                ++m_stats.oracle_false_pos_war;
+                mismatch = true;
+            }
+            if (!expected.has_waw && got.has_waw) {
+                ++m_stats.oracle_false_pos_waw;
+                mismatch = true;
+            }
+            if (expected.latest_raw_producer != got.latest_raw_producer ||
+                expected.latest_war_producer != got.latest_war_producer ||
+                expected.latest_waw_producer != got.latest_waw_producer) {
+                ++m_stats.oracle_producer_mismatch;
+                mismatch = true;
+            }
+            if (mismatch) {
+                ++m_stats.oracle_mismatches_by_class[class_idx];
+            }
+        };
         if (m_shadow_tracker) {
             if (m_oracle.CommandCount() >= m_oracle_window_commands) {
                 m_oracle.Reset();
                 m_shadow_tracker->Reset();
+                ++m_stats.oracle_window_resets;
             }
             const CommandDescriptor sdesc{
                 .kind = cmd.kind,
@@ -1587,57 +1649,11 @@ CommandHazardSummary PhysicalDependencyTracker::EndCommand() {
             shadow_cmd.serial = tested.serial;
             const CommandHazardSummary expected =
                 m_oracle.EvaluateAndAppend(shadow_cmd, o_reads, o_writes);
-            ++m_stats.oracle_checked_commands;
-            if (expected.has_raw && !tested.has_raw) {
-                ++m_stats.oracle_missed_raw;
-            }
-            if (expected.has_war && !tested.has_war) {
-                ++m_stats.oracle_missed_war;
-            }
-            if (expected.has_waw && !tested.has_waw) {
-                ++m_stats.oracle_missed_waw;
-            }
-            if (!expected.has_raw && tested.has_raw) {
-                ++m_stats.oracle_false_pos_raw;
-            }
-            if (!expected.has_war && tested.has_war) {
-                ++m_stats.oracle_false_pos_war;
-            }
-            if (!expected.has_waw && tested.has_waw) {
-                ++m_stats.oracle_false_pos_waw;
-            }
-            if (expected.latest_raw_producer != tested.latest_raw_producer ||
-                expected.latest_war_producer != tested.latest_war_producer ||
-                expected.latest_waw_producer != tested.latest_waw_producer) {
-                ++m_stats.oracle_producer_mismatch;
-            }
+            compare_oracle(expected, tested);
         } else {
             const CommandHazardSummary expected =
                 m_oracle.EvaluateAndAppend(cmd, o_reads, o_writes);
-            ++m_stats.oracle_checked_commands;
-            if (expected.has_raw && !actual.has_raw) {
-                ++m_stats.oracle_missed_raw;
-            }
-            if (expected.has_war && !actual.has_war) {
-                ++m_stats.oracle_missed_war;
-            }
-            if (expected.has_waw && !actual.has_waw) {
-                ++m_stats.oracle_missed_waw;
-            }
-            if (!expected.has_raw && actual.has_raw) {
-                ++m_stats.oracle_false_pos_raw;
-            }
-            if (!expected.has_war && actual.has_war) {
-                ++m_stats.oracle_false_pos_war;
-            }
-            if (!expected.has_waw && actual.has_waw) {
-                ++m_stats.oracle_false_pos_waw;
-            }
-            if (expected.latest_raw_producer != actual.latest_raw_producer ||
-                expected.latest_war_producer != actual.latest_war_producer ||
-                expected.latest_waw_producer != actual.latest_waw_producer) {
-                ++m_stats.oracle_producer_mismatch;
-            }
+            compare_oracle(expected, actual);
         }
     }
 
@@ -1704,6 +1720,68 @@ void PhysicalDependencyTracker::RecordResourceRetire(ResourceDomain domain, std:
     }
 }
 
+std::vector<PhysicalDependencyTracker::LiveSpanOwner>
+PhysicalDependencyTracker::QueryLiveProducers(const PhysicalInterval& range) {
+    std::scoped_lock lock{m_mutex};
+    std::vector<LiveSpanOwner> out;
+    if (!range.Valid()) {
+        return out;
+    }
+    GatherOverlappingEntries(m_write_index, range, m_query_scratch);
+    for (const std::uint32_t id : m_query_scratch) {
+        const LiveEntry& e = m_entries[id];
+        if (!e.active || !e.access.range.Overlaps(range)) {
+            continue;
+        }
+        out.push_back(LiveSpanOwner{
+            .range = e.access.range,
+            .cmd = e.cmd,
+            .resource = e.access.resource,
+            .subresource = e.access.subresource,
+        });
+    }
+    std::sort(out.begin(), out.end(), [](const LiveSpanOwner& a, const LiveSpanOwner& b) noexcept {
+        if (a.range.begin != b.range.begin) {
+            return a.range.begin < b.range.begin;
+        }
+        return a.cmd.serial < b.cmd.serial;
+    });
+    return out;
+}
+
+std::vector<PhysicalDependencyTracker::LiveSpanOwner>
+PhysicalDependencyTracker::QueryLiveReaders(const PhysicalInterval& range) {
+    std::scoped_lock lock{m_mutex};
+    std::vector<LiveSpanOwner> out;
+    if (!range.Valid()) {
+        return out;
+    }
+    GatherOverlappingEntries(m_read_index, range, m_query_scratch);
+    for (const std::uint32_t id : m_query_scratch) {
+        const LiveEntry& e = m_entries[id];
+        if (!e.active || !e.access.range.Overlaps(range)) {
+            continue;
+        }
+        out.push_back(LiveSpanOwner{
+            .range = e.access.range,
+            .cmd = e.cmd,
+            .resource = e.access.resource,
+            .subresource = e.access.subresource,
+        });
+    }
+    std::sort(out.begin(), out.end(), [](const LiveSpanOwner& a, const LiveSpanOwner& b) noexcept {
+        if (a.cmd.queue != b.cmd.queue) {
+            return static_cast<std::uint8_t>(a.cmd.queue) <
+                   static_cast<std::uint8_t>(b.cmd.queue);
+        }
+        if (a.cmd.serial != b.cmd.serial) {
+            return a.cmd.serial < b.cmd.serial;
+        }
+        return a.range.begin < b.range.begin;
+    });
+    return out;
+}
+
 DependencyStats PhysicalDependencyTracker::GetStats() const {
     std::scoped_lock lock{m_mutex};
     return m_stats;
@@ -1768,9 +1846,10 @@ std::string PhysicalDependencyTracker::FormatReport() const {
     if (s.oracle_checked_commands != 0) {
         std::snprintf(
             buf, sizeof(buf),
-            "  oracle check: commands %llu, missed (RAW %llu, WAR %llu, WAW %llu), "
+            "  oracle check: commands %llu, window_resets %llu, missed (RAW %llu, WAR %llu, WAW %llu), "
             "false_pos (RAW %llu, WAR %llu, WAW %llu), producer_mismatch %llu\n",
             static_cast<unsigned long long>(s.oracle_checked_commands),
+            static_cast<unsigned long long>(s.oracle_window_resets),
             static_cast<unsigned long long>(s.oracle_missed_raw),
             static_cast<unsigned long long>(s.oracle_missed_war),
             static_cast<unsigned long long>(s.oracle_missed_waw),
@@ -1787,9 +1866,18 @@ std::string PhysicalDependencyTracker::FormatReport() const {
         if (s.commands_by_class[i] == 0) {
             continue;
         }
-        std::snprintf(buf, sizeof(buf), "%s %s=%llu", first ? "" : ",",
-                      CommandClassName(static_cast<CommandClass>(i)),
-                      static_cast<unsigned long long>(s.commands_by_class[i]));
+        if (s.unknown_commands_by_class[i] != 0 || s.oracle_mismatches_by_class[i] != 0) {
+            std::snprintf(buf, sizeof(buf), "%s %s=%llu(exact=%llu,unk=%llu,mis=%llu)",
+                          first ? "" : ",", CommandClassName(static_cast<CommandClass>(i)),
+                          static_cast<unsigned long long>(s.commands_by_class[i]),
+                          static_cast<unsigned long long>(s.exact_commands_by_class[i]),
+                          static_cast<unsigned long long>(s.unknown_commands_by_class[i]),
+                          static_cast<unsigned long long>(s.oracle_mismatches_by_class[i]));
+        } else {
+            std::snprintf(buf, sizeof(buf), "%s %s=%llu", first ? "" : ",",
+                          CommandClassName(static_cast<CommandClass>(i)),
+                          static_cast<unsigned long long>(s.commands_by_class[i]));
+        }
         out += buf;
         first = false;
     }

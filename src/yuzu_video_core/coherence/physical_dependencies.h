@@ -239,8 +239,14 @@ struct CommandHazardSummary {
 };
 
 struct DependencyStats {
+    static constexpr std::size_t kClassCount = static_cast<std::size_t>(CommandClass::Count);
+
     std::uint64_t total_commands = 0;
-    std::array<std::uint64_t, static_cast<std::size_t>(CommandClass::Count)> commands_by_class{};
+    std::array<std::uint64_t, kClassCount> commands_by_class{};
+    std::array<std::uint64_t, kClassCount> exact_commands_by_class{};
+    std::array<std::uint64_t, kClassCount> unknown_commands_by_class{};
+    std::array<std::uint64_t, kClassCount> oracle_checked_by_class{};
+    std::array<std::uint64_t, kClassCount> oracle_mismatches_by_class{};
     std::uint64_t total_accesses = 0;
     std::uint64_t read_accesses = 0;
     std::uint64_t write_accesses = 0;
@@ -283,6 +289,7 @@ struct DependencyStats {
 
     // Independent ordered reference oracle cross-check counters.
     std::uint64_t oracle_checked_commands = 0;
+    std::uint64_t oracle_window_resets = 0;
     std::uint64_t oracle_missed_raw = 0;
     std::uint64_t oracle_missed_war = 0;
     std::uint64_t oracle_missed_waw = 0;
@@ -588,6 +595,22 @@ public:
     [[nodiscard]] std::uint32_t CurrentPassId() const noexcept {
         return m_pass_counter;
     }
+
+    /// Snapshot of one live writer or reader interval overlapping a physical query.
+    struct LiveSpanOwner {
+        PhysicalInterval range{};
+        CommandRecord cmd{};
+        ResourceRef resource{};
+        ImageSubresource subresource{};
+    };
+
+    /// Returns all active writers whose surviving owned interval overlaps `range`, sorted by
+    /// (range.begin, cmd.serial). Enables multi-producer verification beyond latest_raw_producer.
+    [[nodiscard]] std::vector<LiveSpanOwner> QueryLiveProducers(const PhysicalInterval& range);
+
+    /// Returns all active readers whose surviving interval overlaps `range`, sorted by
+    /// (cmd.queue, cmd.serial, range.begin). Enables cross-queue multi-reader WAR verification.
+    [[nodiscard]] std::vector<LiveSpanOwner> QueryLiveReaders(const PhysicalInterval& range);
 
     [[nodiscard]] DependencyStats GetStats() const;
     [[nodiscard]] std::string FormatReport() const;

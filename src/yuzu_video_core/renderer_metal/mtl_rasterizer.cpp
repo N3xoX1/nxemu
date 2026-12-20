@@ -2747,6 +2747,24 @@ bool RasterizerMetal::AccelerateConditionalRendering() {
     }
     const GPUVAddr addr = predicate.address;
     const bool uses_b = predicate.mode != VideoCommon::IR::Predicate::Mode::Conditional;
+    if (m_coherence_manager.DependenciesEnabled() && addr != 0) [[unlikely]] {
+        VideoCommon::Coherence::PhysicalDependencyTracker& deps =
+            m_coherence_manager.Dependencies();
+        const u64 bytes = uses_b ? 24 : 8;
+        VideoCommon::Coherence::ScopedDependencyCommand dep_cmd(
+            &deps, VideoCommon::Coherence::CommandDescriptor{
+                       .kind = VideoCommon::Coherence::CommandClass::Query,
+                       .tick = m_scheduler.CurrentTick(),
+                       .mapping_gen = m_coherence_manager.MappingGeneration(),
+                       .gpu_mapping_gen = gpu_memory->MappingGeneration(),
+                   });
+        deps.AddGuestAccess(*gpu_memory, m_device_memory, addr, bytes,
+                            VideoCommon::Coherence::AccessIntent::Read,
+                            VideoCommon::Coherence::AccessStage::Query,
+                            VideoCommon::Coherence::ResourceRef{
+                                .domain = VideoCommon::Coherence::ResourceDomain::Query,
+                            });
+    }
 
     // Retire any occlusion queries whose GPU tick already finished (non-blocking).
     ResolveOcclusionQueries(false);
@@ -2873,6 +2891,20 @@ VideoCore::AccelerateDMAInterface& RasterizerMetal::AccessAccelerateDMA() {
 
 void RasterizerMetal::AccelerateInlineToMemory(GPUVAddr address, size_t copy_size,
                                                std::span<const u8> memory) {
+    VideoCommon::Coherence::ScopedDependencyCommand dep_cmd;
+    if (m_coherence_manager.DependenciesEnabled() && gpu_memory) [[unlikely]] {
+        VideoCommon::Coherence::PhysicalDependencyTracker& deps =
+            m_coherence_manager.Dependencies();
+        dep_cmd.Begin(&deps, VideoCommon::Coherence::CommandDescriptor{
+                                 .kind = VideoCommon::Coherence::CommandClass::InlineUpload,
+                                 .tick = m_scheduler.CurrentTick(),
+                                 .mapping_gen = m_coherence_manager.MappingGeneration(),
+                                 .gpu_mapping_gen = gpu_memory->MappingGeneration(),
+                             });
+        deps.AddGuestAccess(*gpu_memory, m_device_memory, address, copy_size,
+                            VideoCommon::Coherence::AccessIntent::Write,
+                            VideoCommon::Coherence::AccessStage::Transfer);
+    }
     // The write is the point of this call - invalidating alone leaves the caches
     // re-reading memory nothing ever wrote. Kepler uploads the compute launch
     // descriptor this way, so dropping it zeroes program_start.
@@ -2923,6 +2955,9 @@ MTL::Texture* RasterizerMetal::GetFramebufferTexture(const Tegra::FramebufferCon
         m_texture_cache.TryFindFramebufferImageView(config, framebuffer_addr);
     if (image_view == nullptr) {
         return nullptr;
+    }
+    if (m_coherence_manager.DependenciesEnabled()) [[unlikely]] {
+        m_texture_cache.RecordPresentAccess(m_scheduler.CurrentTick(), *image_view);
     }
 
     // Reported so the caller can normalise the crop, which is in GUEST pixels.

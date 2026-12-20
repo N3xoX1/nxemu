@@ -171,14 +171,14 @@ void BufferCache<P>::WriteMemory(DAddr device_addr, u64 size) {
 
 template <class P>
 void BufferCache<P>::EngineWriteMemory(DAddr device_addr, u64 size) {
+    Coherence::ScopedDependencyCommand dep_cmd;
     if (coherence_manager.DependenciesEnabled()) [[unlikely]] {
         Coherence::PhysicalDependencyTracker& deps = coherence_manager.Dependencies();
-        Coherence::ScopedDependencyCommand cmd(
-            &deps, Coherence::CommandDescriptor{
-                       .kind = Coherence::CommandClass::InlineUpload,
-                       .tick = runtime.CurrentTick(),
-                       .mapping_gen = coherence_manager.MappingGeneration(),
-                   });
+        dep_cmd.Begin(&deps, Coherence::CommandDescriptor{
+                                 .kind = Coherence::CommandClass::InlineUpload,
+                                 .tick = runtime.CurrentTick(),
+                                 .mapping_gen = coherence_manager.MappingGeneration(),
+                             });
         deps.AddDeviceAccess(device_memory, device_addr, size, Coherence::AccessIntent::Write,
                              Coherence::AccessStage::Transfer);
     }
@@ -3176,6 +3176,23 @@ void BufferCache<P>::InlineMemoryImplementation(DAddr dest_address, size_t copy_
 
     BufferId buffer_id = FindBuffer(dest_address, static_cast<u32>(copy_size));
     Buffer& buffer = slot_buffers[buffer_id];
+    if (coherence_manager.DependenciesEnabled()) [[unlikely]] {
+        Coherence::PhysicalDependencyTracker& deps = coherence_manager.Dependencies();
+        const u64 map_gen = coherence_manager.MappingGeneration();
+        Coherence::ScopedDependencyCommand dep_cmd(
+            &deps, Coherence::CommandDescriptor{
+                       .kind = Coherence::CommandClass::InlineUpload,
+                       .tick = runtime.CurrentTick(),
+                       .mapping_gen = map_gen,
+                   });
+        deps.AddDeviceAccess(
+            device_memory, dest_address, copy_size, Coherence::AccessIntent::Write,
+            Coherence::AccessStage::Transfer,
+            Coherence::ResourceRef{.domain = Coherence::ResourceDomain::Buffer,
+                                   .id = buffer.ResourceUid(),
+                                   .version = buffer.WriteVersion() + 1,
+                                   .mapping_gen = map_gen});
+    }
     SynchronizeBuffer(buffer, dest_address, static_cast<u32>(copy_size));
 
     Async_Buffer upload_staging = runtime.UploadStagingBuffer(copy_size);

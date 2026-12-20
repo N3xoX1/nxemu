@@ -1402,6 +1402,35 @@ void TextureCache<P>::RecordDrawTextureAccesses(u64 tick, const ImageView & src_
 }
 
 template <class P>
+void TextureCache<P>::RecordPresentAccess(u64 tick, const ImageView & view)
+{
+    if (!coherence_manager || !coherence_manager->DependenciesEnabled() || !view.image_id) [[likely]]
+    {
+        return;
+    }
+    Coherence::PhysicalDependencyTracker & deps = coherence_manager->Dependencies();
+    const u64 map_gen = coherence_manager->MappingGeneration();
+    Coherence::ScopedDependencyCommand cmd(
+        &deps, Coherence::CommandDescriptor{
+                   .kind = Coherence::CommandClass::CpuReadback,
+                   .tick = tick,
+                   .mapping_gen = map_gen,
+               });
+    const ImageBase & image = slot_images[view.image_id];
+    const Coherence::ImageSubresource sub = MakeDependencySubresource(
+        image, view.range.base.level, view.range.extent.levels, view.range.base.layer,
+        view.range.extent.layers);
+    deps.AddDeviceAccess(
+        device_memory, image.cpu_addr, image.guest_size_bytes, Coherence::AccessIntent::Read,
+        Coherence::AccessStage::Host,
+        Coherence::ResourceRef{.domain = Coherence::ResourceDomain::Image,
+                               .id = image.resource_uid,
+                               .version = image.modification_tick,
+                               .mapping_gen = map_gen},
+        sub);
+}
+
+template <class P>
 void TextureCache<P>::MarkRenderTargetsWritten(u32 color_mask, bool depth)
 {
     color_mask &= (u32{1} << NUM_RT) - 1U;

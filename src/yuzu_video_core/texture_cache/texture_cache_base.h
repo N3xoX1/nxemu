@@ -425,6 +425,7 @@ public:
                                      bool depth_read, bool depth_write, bool has_runtime_table);
     void RecordComputeImageAccesses(std::span<const ImageViewInOut> views, bool has_runtime_table);
     void RecordDrawTextureAccesses(u64 tick, const ImageView& src_view);
+    void RecordPresentAccess(u64 tick, const ImageView& view);
 
     /// Get the sampler from the graphics descriptor table in the specified index
     Sampler* GetGraphicsSampler(u32 index);

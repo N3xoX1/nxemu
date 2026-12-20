@@ -1604,6 +1604,29 @@ void RasterizerVulkan::TickFrame() {
 }
 
 bool RasterizerVulkan::AccelerateConditionalRendering() {
+    if (coherence_manager.DependenciesEnabled() && maxwell3d && gpu_memory) [[unlikely]] {
+        const VideoCommon::IR::Predicate predicate = maxwell3d->CurrentPredicate();
+        if (predicate.mode != VideoCommon::IR::Predicate::Mode::Disabled &&
+            predicate.address != 0) {
+            VideoCommon::Coherence::PhysicalDependencyTracker& deps =
+                coherence_manager.Dependencies();
+            const u64 bytes =
+                predicate.mode != VideoCommon::IR::Predicate::Mode::Conditional ? 24 : 8;
+            VideoCommon::Coherence::ScopedDependencyCommand dep_cmd(
+                &deps, VideoCommon::Coherence::CommandDescriptor{
+                           .kind = VideoCommon::Coherence::CommandClass::Query,
+                           .tick = scheduler.CurrentTick(),
+                           .mapping_gen = coherence_manager.MappingGeneration(),
+                           .gpu_mapping_gen = gpu_memory->MappingGeneration(),
+                       });
+            deps.AddGuestAccess(*gpu_memory, device_memory, predicate.address, bytes,
+                                VideoCommon::Coherence::AccessIntent::Read,
+                                VideoCommon::Coherence::AccessStage::Query,
+                                VideoCommon::Coherence::ResourceRef{
+                                    .domain = VideoCommon::Coherence::ResourceDomain::Query,
+                                });
+        }
+    }
     gpu_memory->FlushCaching();
     if (query_cache.AccelerateHostConditionalRendering()) {
         return true;
@@ -1630,6 +1653,19 @@ VideoCore::AccelerateDMAInterface& RasterizerVulkan::AccessAccelerateDMA() {
 
 void RasterizerVulkan::AccelerateInlineToMemory(GPUVAddr address, size_t copy_size,
                                                 std::span<const u8> memory) {
+    VideoCommon::Coherence::ScopedDependencyCommand dep_cmd;
+    if (coherence_manager.DependenciesEnabled() && gpu_memory) [[unlikely]] {
+        VideoCommon::Coherence::PhysicalDependencyTracker& deps = coherence_manager.Dependencies();
+        dep_cmd.Begin(&deps, VideoCommon::Coherence::CommandDescriptor{
+                                 .kind = VideoCommon::Coherence::CommandClass::InlineUpload,
+                                 .tick = scheduler.CurrentTick(),
+                                 .mapping_gen = coherence_manager.MappingGeneration(),
+                                 .gpu_mapping_gen = gpu_memory->MappingGeneration(),
+                             });
+        deps.AddGuestAccess(*gpu_memory, device_memory, address, copy_size,
+                            VideoCommon::Coherence::AccessIntent::Write,
+                            VideoCommon::Coherence::AccessStage::Transfer);
+    }
     std::optional<DAddr> cpu_addr = gpu_memory->GpuToCpuAddress(address);
     if (!cpu_addr) [[unlikely]] {
         gpu_memory->WriteBlock(address, memory.data(), copy_size);
@@ -1660,6 +1696,9 @@ std::optional<FramebufferTextureInfo> RasterizerVulkan::AccelerateDisplay(
         texture_cache.TryFindFramebufferImageView(config, framebuffer_addr);
     if (!image_view) {
         return {};
+    }
+    if (coherence_manager.DependenciesEnabled()) [[unlikely]] {
+        texture_cache.RecordPresentAccess(scheduler.CurrentTick(), *image_view);
     }
     query_cache.NotifySegment(false);
 
