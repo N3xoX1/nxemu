@@ -13,6 +13,7 @@
 #include <algorithm>
 #include <array>
 #include <atomic>
+#include <bit>
 #include <cstddef>
 #include <cstdint>
 #include <limits>
@@ -679,6 +680,7 @@ private:
         CommandRecord cmd{};
         std::uint64_t last_seen_query = 0;
         bool active = false;
+        bool unconsumed = false;
         SpatialTier tier = SpatialTier::Page;
     };
 
@@ -725,6 +727,7 @@ private:
         static constexpr std::uint8_t kMultiResource = 1u << 3;
         static constexpr std::uint8_t kMixedTick = 1u << 4;
         static constexpr std::uint8_t kMixedPass = 1u << 5;
+        static constexpr std::uint8_t kSingleSerial = 1u << 6;
 
         std::vector<std::uint32_t> entries;
         std::vector<std::uint64_t> serials;
@@ -733,7 +736,14 @@ private:
     };
 
     struct PageChunk {
-        std::map<std::uint64_t, PageBucket> pages;
+        static constexpr std::uint64_t kPagesPerChunkShift = kSuperBits - kPageBits; // 6
+        static constexpr std::size_t kPagesPerChunk = std::size_t{1} << kPagesPerChunkShift; // 64
+        static constexpr std::uint64_t kPageOffsetMask = kPagesPerChunk - 1;
+
+        std::uint64_t occupied_mask = 0;
+        std::array<std::int8_t, kPagesPerChunk> slot_index{};
+        std::vector<std::uint8_t> slot_page_off;
+        std::vector<PageBucket> buckets;
         bool summary_dirty = true;
         bool has_image_entry = false;
         bool has_unconsumed = false;
@@ -741,11 +751,81 @@ private:
         bool mixed_tick = false;
         bool mixed_pass = false;
         std::vector<std::uint64_t> serials;
+        std::uint32_t distinct_count = 0;
+        std::uint64_t distinct_hash = 0;
         std::uint8_t queue_mask = 0;
         std::uint64_t max_serial = 0;
         CommandRecord latest_cmd{};
         std::array<CommandRecord, CommandHazardSummary::kTrackedQueues> latest_cmd_by_queue{};
         PhysicalAccess sample_access{};
+
+        PageChunk() noexcept {
+            slot_index.fill(-1);
+        }
+
+        [[nodiscard]] bool Empty() const noexcept {
+            return occupied_mask == 0;
+        }
+
+        [[nodiscard]] PageBucket* FindPage(std::uint64_t page_key) noexcept {
+            const std::int8_t slot = slot_index[page_key & kPageOffsetMask];
+            return slot >= 0 ? &buckets[static_cast<std::size_t>(slot)] : nullptr;
+        }
+
+        [[nodiscard]] const PageBucket* FindPage(std::uint64_t page_key) const noexcept {
+            const std::int8_t slot = slot_index[page_key & kPageOffsetMask];
+            return slot >= 0 ? &buckets[static_cast<std::size_t>(slot)] : nullptr;
+        }
+
+        [[nodiscard]] PageBucket& GetOrCreatePage(std::uint64_t page_key, bool& created) {
+            const std::uint8_t off = static_cast<std::uint8_t>(page_key & kPageOffsetMask);
+            std::int8_t& slot = slot_index[off];
+            if (slot >= 0) {
+                created = false;
+                return buckets[static_cast<std::size_t>(slot)];
+            }
+            created = true;
+            slot = static_cast<std::int8_t>(buckets.size());
+            occupied_mask |= (std::uint64_t{1} << off);
+            slot_page_off.push_back(off);
+            return buckets.emplace_back();
+        }
+
+        void ErasePage(std::uint64_t page_key) noexcept {
+            const std::uint8_t off = static_cast<std::uint8_t>(page_key & kPageOffsetMask);
+            const std::int8_t slot = slot_index[off];
+            if (slot < 0) {
+                return;
+            }
+            const std::size_t idx = static_cast<std::size_t>(slot);
+            const std::size_t last = buckets.size() - 1;
+            if (idx != last) {
+                const std::uint8_t moved_off = slot_page_off[last];
+                buckets[idx] = std::move(buckets[last]);
+                slot_page_off[idx] = moved_off;
+                slot_index[moved_off] = slot;
+            }
+            buckets.pop_back();
+            slot_page_off.pop_back();
+            slot_index[off] = -1;
+            occupied_mask &= ~(std::uint64_t{1} << off);
+        }
+
+        [[nodiscard]] std::uint64_t RangeMask(std::uint64_t chunk_key, std::uint64_t first_page,
+                                              std::uint64_t last_page) const noexcept {
+            const std::uint64_t chunk_first_page = chunk_key << kPagesPerChunkShift;
+            const std::uint64_t chunk_last_page = chunk_first_page + kPageOffsetMask;
+            const std::uint64_t lo =
+                first_page > chunk_first_page ? (first_page - chunk_first_page) : 0;
+            const std::uint64_t hi =
+                last_page < chunk_last_page ? (last_page - chunk_first_page) : kPageOffsetMask;
+            std::uint64_t mask = occupied_mask;
+            if (hi < kPageOffsetMask) {
+                mask &= (std::uint64_t{1} << (hi + 1)) - 1;
+            }
+            mask &= (~std::uint64_t{0} << lo);
+            return mask;
+        }
     };
 
     struct LiveSerialRef {
@@ -772,6 +852,11 @@ private:
         std::map<std::uint64_t, std::vector<std::uint32_t>> mega_buckets;  // Tier 2 (4 MiB)
         std::vector<std::uint32_t> huge_entries;                           // Tier 3 (> 64 MiB)
         std::size_t page_count = 0;
+
+        [[nodiscard]] bool Empty() const noexcept {
+            return page_chunks.empty() && super_buckets.empty() && mega_buckets.empty() &&
+                   huge_entries.empty();
+        }
 
         void Clear() {
             page_chunks.clear();
@@ -850,6 +935,7 @@ private:
     mutable std::mutex m_mutex;
 
     std::uint64_t m_next_serial = 0;
+    std::uint64_t m_latest_full_write_serial = 0;
     std::uint32_t m_pass_counter = 1;
     std::uint64_t m_query_epoch = 0;
     std::uint64_t m_latest_mapping_gen = 0;
