@@ -255,6 +255,13 @@ struct TargetsBlock {
         std::uint8_t block_slices_log2;
         std::uint8_t offset_clip; ///< A shifted render area cannot describe the whole mip.
         std::uint8_t pad[2];
+
+        /// The framebuffer leaves out a slot with no address or no size: the texture cache
+        /// creates no image for it. The pipeline must count the same attachments.
+        [[nodiscard]] constexpr bool HasAttachment() const noexcept {
+            return address != 0 && width != 0 && height != 0 &&
+                   (tiling == SurfaceTiling::Linear || layers != 0);
+        }
     };
     static constexpr std::size_t MaxColors = 8;
 

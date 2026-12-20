@@ -378,6 +378,8 @@ void TestUnresolvedHandleSlot() {
     const auto compare = [&] {
         return CompareWatched(stamp, seen, now, signals, table, 0, version_of, no_unreported);
     };
+    Check(compare().None(), "GPU writes and uploads elsewhere leave handles without a buffer");
+    ++now.engine_write;
     Check(compare().textures, "inline writes invalidate handles without a host buffer");
     buffers.push_back({0x4000, 0x4080, 1});
     seen.Take(table, signals, stamp.mapping, range_of, info_of);

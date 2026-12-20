@@ -695,6 +695,18 @@ public:
         return content_signal.Value();
     }
 
+    /// Raised by engine writes to guest memory (inline uploads, copy engine writes), which can
+    /// land on bytes no host buffer holds. GPU writes, uploads and CPU writes leave it alone.
+    [[nodiscard]] u64 EngineWriteSignal() const noexcept {
+        return engine_write_signal.Value();
+    }
+
+    /// An engine wrote guest memory without EngineWriteMemory
+    void NoteEngineWrite() noexcept {
+        engine_write_signal.Raise();
+        content_signal.Raise();
+    }
+
     /// Writes to pages already CPU-modified go unreported until the guest synchronizes
     void OnGuestSynchronization() noexcept {
         guest_sync_signal.Raise();
@@ -1075,6 +1087,7 @@ private:
     Bindings::LocalSignal binding_signal;
     Bindings::LocalSignal cpu_dirty_signal;
     Bindings::Signal content_signal;
+    Bindings::Signal engine_write_signal;
     Bindings::Signal guest_sync_signal;
     bool had_const_buffer_write = false;
     const void* graphics_state_owner = nullptr;

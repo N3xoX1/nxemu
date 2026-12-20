@@ -25,6 +25,22 @@ struct ZeroedRegisters
 };
 u32 & Word(Maxwell & regs, size_t index) { return regs.reg_array[index]; }
 
+// The capture keeps a color format only for a slot within the target count that has an address.
+// Give every formatted slot the simplest such pair when no count is set: the registers Write
+// builds, and those of profiles saved before the capture checked the count and the address.
+void CoverFormattedTargets(Maxwell & regs)
+{
+    if (regs.rt_control.count != 0) return;
+    u32 count = 0;
+    for (u32 i = 0; i < Maxwell::NumRenderTargets; ++i)
+    {
+        if (regs.rt[i].format == Tegra::RenderTargetFormat::NONE) continue;
+        if (regs.rt[i].Address() == 0) regs.rt[i].address_low = 1;
+        count = i + 1;
+    }
+    regs.rt_control.count.Assign(count);
+}
+
 // The registers RefreshFromRegisters reads, written so that they give `state` back.
 // Each packed field takes one register value that packs to it; fields the
 // packing derives from several registers take the simplest such combination.
@@ -71,6 +87,7 @@ bool Write(const GuestPipelineState & state, Maxwell & regs, u32 & topology, u32
     hint = static_cast<u32>(s.app_stage.Value());
     for (size_t i = 0; i < regs.rt.size(); ++i)
         regs.rt[i].format = static_cast<Tegra::RenderTargetFormat>(s.color_formats[i]);
+    CoverFormattedTargets(regs);
     regs.point_size = Common::BitCast<f32>(s.point_size);
     // Vertex input: attributes not read are constant ones.
     for (size_t i = 0; i < Maxwell::NumVertexAttributes; ++i)
@@ -221,6 +238,7 @@ std::optional<std::vector<u32>> ToWords(const Registers & registers)
     }
     // Registers outside the capture are ignored. Field values the capture
     // cannot represent leave words that FromWords refuses.
+    CoverFormattedTargets(*zeroed.regs);
     std::vector<u32> words = Capture(*zeroed.regs, topology, hint);
     const std::optional<GuestPipelineState> state = GuestPipelineState::FromWords(words);
     if (!state) return std::nullopt;

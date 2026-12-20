@@ -12,6 +12,7 @@
 #include "yuzu_common/logging/log.h"
 #include "yuzu_video_core/renderer_vulkan/fixed_pipeline_state.h"
 #include "yuzu_video_core/renderer_vulkan/vertex_input_mapping.h"
+#include "yuzu_video_core/shader_profile_guest_state.h"
 
 namespace Common::Log {
 LogLevel g_classLevel[static_cast<uint8_t>(LogClass::Count)]{};
@@ -467,6 +468,41 @@ int main() try {
         auto dynamic = GuestPipelineState::Capture(*leftovers, topology, hint).Project(Features(63));
         dynamic.MaskUnusedState(first_two);
         Check(dynamic.DynamicAttributeType(0) != 0 && dynamic.DynamicAttributeType(2) == 0, "dynamic attribute types were not masked");
+    }
+    // Profiles store the registers of a recipe. One with an addressed color target must survive
+    // export, and a profile saved before the capture checked the count and the address keeps
+    // its formats.
+    {
+        namespace GuestState = VideoCommon::ShaderProfile::GuestState;
+        using Target = Maxwell::RenderTargetConfig;
+        auto targets = std::make_unique<Maxwell>();
+        Initialise(*targets);
+        targets->rt_control.count.Assign(3);
+        targets->rt[0].address_low = 0x10000;
+        targets->rt[0].format = Tegra::RenderTargetFormat::A8B8G8R8_UNORM;
+        targets->rt[2].address_low = 0x30000;
+        targets->rt[2].format = Tegra::RenderTargetFormat::R16G16B16A16_FLOAT;
+        const std::vector<u32> words = GuestPipelineState::Capture(
+            *targets, Maxwell::PrimitiveTopology::Triangles,
+            Tegra::Engines::Maxwell3D::EngineHint::None).Words();
+        const auto registers = GuestState::FromWords(words);
+        Check(registers.has_value(), "recipe with an addressed color target dropped on export");
+        Check(GuestState::ToWords(*registers) == words, "exported color targets decode differently");
+        const auto is_target_register = [](u32 key) {
+            if (key == offsetof(Maxwell, rt_control) / 4) return true;
+            for (size_t i = 0; i < Maxwell::NumRenderTargets; ++i) {
+                const size_t base = offsetof(Maxwell, rt) + i * sizeof(Target);
+                if (key == (base + offsetof(Target, address_low)) / 4 ||
+                    key == (base + offsetof(Target, address_high)) / 4) return true;
+            }
+            return false;
+        };
+        GuestState::Registers legacy;
+        for (const auto& entry : *registers) {
+            if (!is_target_register(entry.first)) legacy.push_back(entry);
+        }
+        Check(legacy.size() < registers->size(), "export wrote no target count or address");
+        Check(GuestState::ToWords(legacy) == words, "older profile lost its color formats");
     }
     std::cout << "PASS: " << checks << " projections, full legacy-state equality, dirty-bit equality, hidden vertex/blend combinations preserved\n";
     return 0;

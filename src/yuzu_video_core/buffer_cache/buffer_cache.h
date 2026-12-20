@@ -160,7 +160,7 @@ void BufferCache<P>::WriteMemory(DAddr device_addr, u64 size) {
 template <class P>
 void BufferCache<P>::EngineWriteMemory(DAddr device_addr, u64 size) {
     ConstBufferWriteMemory(device_addr, size);
-    content_signal.Raise();
+    NoteEngineWrite();
 }
 
 template <class P>

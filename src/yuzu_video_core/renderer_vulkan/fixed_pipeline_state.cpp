@@ -404,8 +404,8 @@ void FixedPipelineState::RefreshFromBlocks(const IR::DrawBlocks& blocks,
 
     bool color_formats_changed = false;
     for (size_t i = 0; i < color_formats.size(); ++i) {
-        // Match the framebuffer even if an inactive MRT slot retains its format.
-        const u8 format = ColorFormatNumber(targets.colors[i].address != 0
+        // Match the framebuffer even if an inactive or empty MRT slot retains its format.
+        const u8 format = ColorFormatNumber(targets.colors[i].HasAttachment()
                                                 ? targets.output_formats[i]
                                                 : PixelFormat::Invalid,
                                             ((targets.opaque_outputs >> i) & 1) != 0);

@@ -2168,6 +2168,19 @@ void RasterizerMetal::InvalidateRegion(DAddr addr, u64 size, CacheType which) {
 
 void RasterizerMetal::InnerInvalidation(
     std::span<const std::pair<DAddr, std::size_t>> sequences) {
+    InvalidateSequences(sequences);
+    // Copy and inline engines wrote these bytes, maybe where no host buffer holds them
+    m_buffer_cache.NoteEngineWrite();
+}
+
+void RasterizerMetal::InnerConstBufferInvalidation(
+    std::span<const std::pair<DAddr, std::size_t>> sequences) {
+    // Maxwell3D journals constant buffer uploads for the bindings that read them
+    InvalidateSequences(sequences);
+}
+
+void RasterizerMetal::InvalidateSequences(
+    std::span<const std::pair<DAddr, std::size_t>> sequences) {
     // Overridden purely for the LOCKING: the base class takes a pair of
     // cache-mutex round-trips per page rather than per batch.
     if (m_pending_occlusion_count.load(std::memory_order_acquire) != 0) {
@@ -2833,6 +2846,8 @@ void RasterizerMetal::AccelerateInlineToMemory(GPUVAddr address, size_t copy_siz
     m_gpu.InvalidateRegion(*cpu_addr, copy_size);
 
     std::scoped_lock lock{m_buffer_cache.mutex};
+    // The handles of a constant buffer no host buffer holds are read from guest memory
+    m_buffer_cache.NoteEngineWrite();
     if (!m_buffer_cache.InlineMemory(*cpu_addr, copy_size, memory)) {
         m_gpu.InvalidateRegion(*cpu_addr, copy_size);
     }

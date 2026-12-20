@@ -1438,6 +1438,7 @@ void GraphicsPipeline::ConfigureImpl(bool is_indexed) {
     const bool resolve_targets = !attachment_read_kinds.empty() || has_dimensions_queries;
     if (resolve_targets || runtime_image_count != 0) {
         constexpr u32 max_resolve_attempts = 4;
+        bool settled = false;
         for (u32 attempt = 0; attempt < max_resolve_attempts; ++attempt) {
             const u64 view_epoch = texture_cache.ImageViewEpoch();
             if (resolve_targets) {
@@ -1453,13 +1454,33 @@ void GraphicsPipeline::ConfigureImpl(bool is_indexed) {
                 if (table != nullptr) {
                     UpdateRuntimeTextureTable(*table);
                 }
+                settled = true;
                 break;
             }
             // Scaling an attachment or resolving a table can retire regular views.
             texture_cache.FillGraphicsImageViews<Spec::has_images>(views);
             cached_view_binding = 0;
-            if (attempt + 1 == max_resolve_attempts && table != nullptr) {
-                UpdateRuntimeTextureTable(*table);
+        }
+        if (!settled) [[unlikely]] {
+            // A depth or scaled target scales every target up, and a written view of one scales
+            // it back down, so the targets and the views can retire each other forever. Settle
+            // the views and the table without the targets, as compute does, and bind the targets
+            // after the descriptors like draws that read no attachment.
+            updated_render_targets = false;
+            for (;;) {
+                const u64 view_epoch = texture_cache.ImageViewEpoch();
+                const VideoCommon::RuntimeTextureTable* table{};
+                if (runtime_image_count != 0) {
+                    table = &texture_cache.PrepareGraphicsTextureTable(runtime_image_count,
+                                                                       runtime_sampler_count);
+                }
+                if (views.empty() || view_epoch == texture_cache.ImageViewEpoch()) {
+                    if (table != nullptr) {
+                        UpdateRuntimeTextureTable(*table);
+                    }
+                    break;
+                }
+                texture_cache.FillGraphicsImageViews<Spec::has_images>(views);
             }
         }
     }
@@ -1760,6 +1781,7 @@ VideoCommon::Bindings::Stamp GraphicsPipeline::CurrentStamp() const {
         .mapping = gpu_memory->MappingGeneration(),
         .buffer_binding = buffer_cache.BindingSignal(),
         .buffer_content = buffer_cache.ContentSignal(),
+        .engine_write = buffer_cache.EngineWriteSignal(),
         .view_binding =
             texture_cache.GraphicsTablesTracked() ? texture_cache.ViewBindingSignal() : 0,
         .view_content = texture_cache.ViewContentSignal(),
