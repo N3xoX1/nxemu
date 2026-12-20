@@ -6,7 +6,7 @@
 #include <memory>
 
 #include "core/hle/service/os/multi_wait_holder.h"
-#include "yuzu_common/intrusive_list.h"
+#include "common/intrusive_list.h"
 
 namespace Kernel {
 class KProcess;

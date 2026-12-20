@@ -8,7 +8,7 @@
 #include <cstring>
 #include <unordered_set>
 
-#include "yuzu_common/hex_util.h"
+#include "common/hex_util.h"
 #include "yuzu_common/common_types.h"
 #include "yuzu_common/logging/log.h"
 #include <nxemu-module-spec/base.h>

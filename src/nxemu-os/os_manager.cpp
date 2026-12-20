@@ -18,7 +18,7 @@
 #include "yuzu_audio_core/output_status.h"
 #include "yuzu_audio_core/sink/sink_details.h"
 #include "yuzu_common/fs/path_util.h"
-#include "yuzu_common/hex_util.h"
+#include "common/hex_util.h"
 #include "yuzu_common/common_types.h"
 #include "yuzu_common/string_util.h"
 #include "yuzu_common/logging/log.h"

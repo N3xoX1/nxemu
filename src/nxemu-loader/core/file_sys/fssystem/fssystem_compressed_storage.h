@@ -5,7 +5,7 @@
 
 #include <cstring>
 
-#include "yuzu_common/literals.h"
+#include "common/literals.h"
 #include "yuzu_common/common_types.h"
 
 #include "core/file_sys/errors.h"

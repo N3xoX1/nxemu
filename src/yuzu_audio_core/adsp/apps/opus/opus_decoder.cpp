@@ -10,7 +10,7 @@
 #include "yuzu_audio_core/audio_core.h"
 #include "yuzu_audio_core/common/common.h"
 #include "yuzu_common/logging/log.h"
-#include "yuzu_common/thread.h"
+#include "common/thread.h"
 #include "yuzu_common/common_types.h"
 #include "yuzu_common/assert_format.h"
 #include "core/core.h"

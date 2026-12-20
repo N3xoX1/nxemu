@@ -23,7 +23,7 @@
 #include "core/hle/service/hle_ipc.h"
 #include "core/hle/service/ipc_helpers.h"
 #include "yuzu_common/common_types.h"
-#include "yuzu_common/hex_util.h"
+#include "common/hex_util.h"
 #include "yuzu_common/logging/log.h"
 #include "yuzu_common/string_util.h"
 #include "common/asserts.h"

@@ -7,7 +7,7 @@
 #include <stdexcept>
 #include <system_error>
 #include <string_view>
-#include "yuzu_common/cityhash.h"
+#include "common/cityhash.h"
 #include "yuzu_common/common_types.h"
 #include "yuzu_video_core/shader_profile_resources.h"
 #include "yuzu_video_core/shader_profile_text.h"

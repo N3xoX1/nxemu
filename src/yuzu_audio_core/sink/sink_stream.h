@@ -17,7 +17,7 @@
 #include "common/polyfill_thread.h"
 #include "yuzu_audio_core/sink/reader_writer_queue.h"
 #include "yuzu_audio_core/sink/ring_buffer.h"
-#include "yuzu_common/thread.h"
+#include "common/thread.h"
 
 namespace Core {
 class System;

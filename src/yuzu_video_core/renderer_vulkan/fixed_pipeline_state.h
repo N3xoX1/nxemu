@@ -9,7 +9,7 @@
 #include <type_traits>
 #include <vector>
 
-#include "yuzu_common/bit_field.h"
+#include "common/bit_field.h"
 #include "yuzu_common/common_types.h"
 
 #include "yuzu_video_core/engines/maxwell_3d.h"

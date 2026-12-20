@@ -13,9 +13,9 @@
 #include <thread>
 #include <vector>
 
-#include "yuzu_common/bit_util.h"
-#include "yuzu_common/x64/cpu_detect.h"
-#include "yuzu_common/x64/rdtsc.h"
+#include "common/bit_util.h"
+#include "common/x64/cpu_detect.h"
+#include "common/x64/rdtsc.h"
 
 #ifdef _WIN32
 #include <windows.h>

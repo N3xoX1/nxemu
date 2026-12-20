@@ -11,9 +11,9 @@
 #include <optional>
 #include <vector>
 
-#include "yuzu_common/range_sets.inc"
+#include "common/range_sets.inc"
 #include "yuzu_common/common_types.h"
-#include "yuzu_common/scope_exit.h"
+#include "common/scope_exit.h"
 #include "yuzu_common/assert_format.h"
 #include "yuzu_video_core/buffer_cache/buffer_cache_base.h"
 #include "yuzu_video_core/guest_memory.h"

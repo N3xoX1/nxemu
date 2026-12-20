@@ -16,7 +16,7 @@
 #include <utility>
 
 #include "yuzu_common/assert_format.h"
-#include "yuzu_common/cityhash.h"
+#include "common/cityhash.h"
 #include "yuzu_common/common_types.h"
 #include "common/div_ceil.h"
 #include "yuzu_common/fs/fs.h"

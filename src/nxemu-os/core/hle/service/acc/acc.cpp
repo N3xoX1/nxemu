@@ -25,7 +25,7 @@
 #include "common/polyfill_ranges.h"
 #include "common/stb.h"
 #include "yuzu_common/string_util.h"
-#include "yuzu_common/swap.h"
+#include "common/swap.h"
 #include <nxemu-module-spec/system_loader.h>
 #include <yuzu_common/fs/filesystem_interfaces.h>
 

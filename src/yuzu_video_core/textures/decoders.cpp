@@ -8,7 +8,7 @@
 
 #include "common/alignment.h"
 #include "yuzu_common/assert_format.h"
-#include "yuzu_common/bit_util.h"
+#include "common/bit_util.h"
 #include "yuzu_common/common_types.h"
 #include "common/div_ceil.h"
 #include "yuzu_video_core/gpu.h"

@@ -27,11 +27,11 @@
 
 #include <spirv_msl.hpp>
 
-#include "yuzu_common/cityhash.h"
+#include "common/cityhash.h"
 #include "yuzu_common/common_types.h"
 #include "yuzu_common/fs/path_util.h"
 #include "yuzu_common/logging/log.h"
-#include "yuzu_common/thread.h"
+#include "common/thread.h"
 #include "video_settings.h"
 #include "yuzu_shader_recompiler/backend/spirv/emit_spirv.h"
 #include "yuzu_video_core/metal_common/metal_device.h"

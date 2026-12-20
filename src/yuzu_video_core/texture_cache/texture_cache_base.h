@@ -20,10 +20,10 @@
 
 #include "yuzu_common/common_types.h"
 #include "yuzu_video_core/texture_cache/hash.h"
-#include "yuzu_common/literals.h"
+#include "common/literals.h"
 #include "yuzu_video_core/lru_cache.h"
 #include "common/polyfill_ranges.h"
-#include "yuzu_common/range_sets.h"
+#include "common/range_sets.h"
 #include "yuzu_video_core/recursive_mutex.h"
 #include "common/scratch_buffer.h"
 #include "yuzu_video_core/slot_vector.h"

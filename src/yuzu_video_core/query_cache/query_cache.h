@@ -17,7 +17,7 @@
 #include "common/asserts.h"
 #include "yuzu_common/common_types.h"
 #include "yuzu_common/logging/log.h"
-#include "yuzu_common/scope_exit.h"
+#include "common/scope_exit.h"
 #include "video_settings.h"
 #include "yuzu_video_core/engines/maxwell_3d.h"
 #include "yuzu_video_core/gpu.h"

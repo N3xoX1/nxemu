@@ -15,7 +15,7 @@
 #include "core/hle/service/sm/sm.h"
 #include <nxemu-module-spec/system_loader.h>
 #include <yuzu_common/fs/filesystem_interfaces.h>
-#include <yuzu_common/uuid.h>
+#include <common/uuid.h>
 #include <yuzu_common/common_types.h>
 #include <yuzu_common/logging/log.h>
 

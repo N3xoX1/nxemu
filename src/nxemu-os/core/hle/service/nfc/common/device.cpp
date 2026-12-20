@@ -34,7 +34,7 @@
 #include "yuzu_common/fs/path_util.h"
 #include "yuzu_common/logging/log.h"
 #include "yuzu_common/string_util.h"
-#include "yuzu_common/tiny_mt.h"
+#include "common/tiny_mt.h"
 #include "yuzu_common/common_types.h"
 #include "hid_core/frontend/emulated_controller.h"
 #include "hid_core/hid_core.h"

@@ -11,7 +11,7 @@
 #include <filesystem>
 
 #include "yuzu_common/logging/log.h"
-#include "yuzu_common/zstd_compression.h"
+#include "common/zstd_compression.h"
 #include "yuzu_video_core/capture/gpu_capture_state.h"
 #include "yuzu_video_core/control/channel_state.h"
 #include "yuzu_video_core/gpu.h"

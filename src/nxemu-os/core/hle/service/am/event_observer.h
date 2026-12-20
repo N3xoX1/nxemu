@@ -12,7 +12,7 @@
 #include "core/hle/service/kernel_helpers.h"
 #include "core/hle/service/os/event.h"
 #include "core/hle/service/os/multi_wait.h"
-#include "yuzu_common/intrusive_list.h"
+#include "common/intrusive_list.h"
 #include "common/polyfill_thread.h"
 
 namespace Core {

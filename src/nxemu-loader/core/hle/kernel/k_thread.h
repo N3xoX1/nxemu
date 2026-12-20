@@ -12,11 +12,11 @@
 #include <utility>
 #include <vector>
 
-#include "yuzu_common/intrusive_list.h"
+#include "common/intrusive_list.h"
 #include "yuzu_common/common_types.h"
 #include "yuzu_common/common_funcs.h"
 
-#include "yuzu_common/intrusive_red_black_tree.h"
+#include "common/intrusive_red_black_tree.h"
 #include "common/scratch_buffer.h"
 #include "common/spin_lock.h"
 

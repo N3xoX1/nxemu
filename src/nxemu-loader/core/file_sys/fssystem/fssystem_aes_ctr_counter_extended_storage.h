@@ -6,7 +6,7 @@
 #include <cstring>
 #include <optional>
 
-#include "yuzu_common/literals.h"
+#include "common/literals.h"
 #include "yuzu_common/common_types.h"
 #include "core/file_sys/fssystem/fs_i_storage.h"
 #include "core/file_sys/fssystem/fssystem_bucket_tree.h"

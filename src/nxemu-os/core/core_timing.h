@@ -16,7 +16,7 @@
 #include <boost/heap/fibonacci_heap.hpp>
 
 #include "yuzu_common/common_types.h"
-#include "yuzu_common/thread.h"
+#include "common/thread.h"
 #include "yuzu_common/wall_clock.h"
 
 #include <nxemu-module-spec/cpu.h>

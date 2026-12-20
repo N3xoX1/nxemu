@@ -17,7 +17,7 @@
 #include "yuzu_common/common_types.h"
 #include "common/interface_pointer.h"
 #include "common/scratch_buffer.h"
-#include "yuzu_common/swap.h"
+#include "common/swap.h"
 #include "core/hle/service/nvdrv/core/nvmap.h"
 #include "core/hle/service/nvdrv/devices/nvdevice.h"
 

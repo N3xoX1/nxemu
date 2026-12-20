@@ -4,7 +4,7 @@
 #pragma once
 
 #include "common/alignment.h"
-#include "yuzu_common/bit_util.h"
+#include "common/bit_util.h"
 #include "yuzu_common/common_types.h"
 #include "frontend/framebuffer_layout.h"
 #include "yuzu_video_core/surface.h"

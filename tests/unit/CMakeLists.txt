@@ -94,8 +94,8 @@ nxemu_unit_test(test_lot1_lifecycle LINUX)
 
 if(ARCHITECTURE_x86_64)
     add_executable(test_lot1_tsc eden_lot1/tsc.cpp
-        "${CMAKE_SOURCE_DIR}/src/yuzu_common/x64/rdtsc.cpp"
-        "${CMAKE_SOURCE_DIR}/src/yuzu_common/steady_clock.cpp")
+        "${CMAKE_SOURCE_DIR}/src/common/x64/rdtsc.cpp"
+        "${CMAKE_SOURCE_DIR}/src/common/steady_clock.cpp")
     target_include_directories(test_lot1_tsc PRIVATE "${CMAKE_SOURCE_DIR}/src")
     target_link_libraries(test_lot1_tsc PRIVATE Threads::Threads)
     nxemu_unit_test(test_lot1_tsc LINUX)

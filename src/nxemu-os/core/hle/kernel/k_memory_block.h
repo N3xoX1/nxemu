@@ -7,7 +7,7 @@
 
 #include "common/alignment.h"
 #include "common/asserts.h"
-#include "yuzu_common/intrusive_red_black_tree.h"
+#include "common/intrusive_red_black_tree.h"
 #include "yuzu_common/common_types.h"
 #include "yuzu_common/common_funcs.h"
 #include "core/hle/kernel/k_typed_address.h"

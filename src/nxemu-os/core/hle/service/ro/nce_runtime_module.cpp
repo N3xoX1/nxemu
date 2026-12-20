@@ -15,7 +15,7 @@ extern IModuleSettings* g_settings;
 #include "core/device_memory.h"
 #include "core/hle/kernel/k_process.h"
 #include "common/alignment.h"
-#include "yuzu_common/scope_exit.h"
+#include "common/scope_exit.h"
 
 namespace Service::RO {
 namespace {

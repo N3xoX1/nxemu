@@ -5,7 +5,7 @@
 #include <adrenotools/driver.h>
 #endif
 
-#include "yuzu_common/literals.h"
+#include "common/literals.h"
 #include "yuzu_video_core/host_shaders/vulkan_turbo_mode_comp_spv.h"
 #include "yuzu_video_core/renderer_vulkan/renderer_vulkan.h"
 #include "yuzu_video_core/renderer_vulkan/vk_shader_util.h"

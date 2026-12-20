@@ -23,22 +23,36 @@
   </ImportGroup>
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.props" />
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />
+  <ItemDefinitionGroup>
+    <ClCompile>
+      <AdditionalIncludeDirectories>$(SolutionDir)external\fmt\include;$(SolutionDir)external\zstd\lib;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <UseStandardPreprocessor>true</UseStandardPreprocessor>
+      <PreprocessorDefinitions>NOMINMAX;%(PreprocessorDefinitions)</PreprocessorDefinitions>
+    </ClCompile>
+  </ItemDefinitionGroup>
   <ItemGroup>
     <ClInclude Include="alignment.h" />
     <ClInclude Include="asserts.h" />
     <ClInclude Include="base64.h" />
     <ClInclude Include="bit_cast.h" />
+    <ClInclude Include="bit_field.h" />
+    <ClInclude Include="bit_util.h" />
     <ClInclude Include="bounded_threadsafe_queue.h" />
+    <ClInclude Include="cityhash.h" />
     <ClInclude Include="concepts.h" />
     <ClInclude Include="div_ceil.h" />
     <ClInclude Include="dynamic_library.h" />
     <ClInclude Include="error.h" />
     <ClInclude Include="expected.h" />
     <ClInclude Include="file.h" />
+    <ClInclude Include="hex_util.h" />
     <ClInclude Include="interface_pointer.h" />
     <ClInclude Include="interface_pointer_def.h" />
+    <ClInclude Include="intrusive_list.h" />
+    <ClInclude Include="intrusive_red_black_tree.h" />
     <ClInclude Include="json.h" />
     <ClInclude Include="json_util.h" />
+    <ClInclude Include="literals.h" />
     <ClInclude Include="make_unique_for_overwrite.h" />
     <ClInclude Include="math_util.h" />
     <ClInclude Include="maths.h" />
@@ -51,22 +65,35 @@
     <ClInclude Include="polyfill_thread.h" />
     <ClInclude Include="quaternion.h" />
     <ClInclude Include="random_seed.h" />
+    <ClInclude Include="range_sets.h" />
+    <ClInclude Include="scope_exit.h" />
     <ClInclude Include="scratch_buffer.h" />
     <ClInclude Include="sha256.h" />
     <ClInclude Include="shell_open.h" />
     <ClInclude Include="spin_lock.h" />
     <ClInclude Include="stb.h" />
     <ClInclude Include="std_string.h" />
+    <ClInclude Include="steady_clock.h" />
+    <ClInclude Include="swap.h" />
+    <ClInclude Include="thread.h" />
+    <ClInclude Include="tiny_mt.h" />
     <ClInclude Include="tree.h" />
+    <ClInclude Include="uint128.h" />
     <ClInclude Include="unique_function.h" />
+    <ClInclude Include="uuid.h" />
     <ClInclude Include="vector_math.h" />
     <ClInclude Include="virtual_buffer.h" />
+    <ClInclude Include="x64\cpu_detect.h" />
+    <ClInclude Include="x64\rdtsc.h" />
+    <ClInclude Include="zstd_compression.h" />
   </ItemGroup>
   <ItemGroup>
     <ClCompile Include="base64.cpp" />
+    <ClCompile Include="cityhash.cpp" />
     <ClCompile Include="dynamic_library.cpp" />
     <ClCompile Include="error.cpp" />
     <ClCompile Include="file.cpp" />
+    <ClCompile Include="hex_util.cpp" />
     <ClCompile Include="json.cpp" />
     <ClCompile Include="json_util.cpp" />
     <ClCompile Include="maths.cpp" />
@@ -79,6 +106,12 @@
       <AdditionalIncludeDirectories>$(SolutionDir)src\3rd_party\stb;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
     </ClCompile>
     <ClCompile Include="std_string.cpp" />
+    <ClCompile Include="steady_clock.cpp" />
+    <ClCompile Include="thread.cpp" />
+    <ClCompile Include="uuid.cpp" />
     <ClCompile Include="virtual_buffer.cpp" />
+    <ClCompile Include="x64\cpu_detect.cpp" />
+    <ClCompile Include="x64\rdtsc.cpp" />
+    <ClCompile Include="zstd_compression.cpp" />
   </ItemGroup>
 </Project>

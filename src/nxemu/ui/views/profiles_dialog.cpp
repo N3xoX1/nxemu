@@ -15,7 +15,7 @@
 #include <nxemu/ui/i18n/translation.h>
 #include <nxemu/ui/platform/file_dialogs.h>
 #include <yuzu_common/fs/fs_util.h>
-#include <yuzu_common/uuid.h>
+#include <common/uuid.h>
 
 namespace
 {

@@ -3,9 +3,9 @@
 
 #include <mutex>
 
-#include "yuzu_common/range_sets.h"
+#include "common/range_sets.h"
 #include "yuzu_common/common_types.h"
-#include "yuzu_common/range_sets.inc"
+#include "common/range_sets.inc"
 #include "core/hle/service/nvdrv/core/heap_mapper.h"
 #include <nxemu-module-spec/video.h>
 

@@ -1,6 +1,6 @@
 #include <cstdlib>
 #include <limits>
-#include "yuzu_common/x64/rdtsc.h"
+#include "common/x64/rdtsc.h"
 #include "yuzu_common/common_types.h"
 
 int main() {

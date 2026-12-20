@@ -5,7 +5,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <memory>
-#include "yuzu_common/range_sets.inc"
+#include "common/range_sets.inc"
 
 namespace Common {
 // Updated only by FIFO retirement, including payload whose guest copy was

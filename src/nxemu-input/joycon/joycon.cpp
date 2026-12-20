@@ -10,7 +10,7 @@
 #include "yuzu_common/param_package.h"
 #include "common/polyfill_ranges.h"
 #include "common/polyfill_thread.h"
-#include "yuzu_common/thread.h"
+#include "common/thread.h"
 #include "yuzu_common/common_types.h"
 
 Joycons::Joycons(const std::string & input_engine_) :

@@ -7,7 +7,7 @@
 
 #include <TargetConditionals.h>
 
-#include "yuzu_common/literals.h"
+#include "common/literals.h"
 #include "yuzu_common/common_types.h"
 #include <filesystem>
 
@@ -17,7 +17,7 @@
 #include <atomic>
 #include <cstdlib>
 
-#include "yuzu_common/thread.h"
+#include "common/thread.h"
 #include "video_settings.h"
 #include "yuzu_video_core/renderer_metal/metal_options.h"
 #include "yuzu_video_core/metal_common/metal_device.h"

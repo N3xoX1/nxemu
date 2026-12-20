@@ -5,9 +5,9 @@
 #include "yuzu_video_core/ir/maxwell_frontend.h"
 #include <tuple>
 #include "nxemu-video/video_settings.h"
-#include "yuzu_common/bit_util.h"
+#include "common/bit_util.h"
 #include "yuzu_common/common_types.h"
-#include "yuzu_common/scope_exit.h"
+#include "common/scope_exit.h"
 #include "common/asserts.h"
 #include "yuzu_common/logging/log.h"
 #include "yuzu_video_core/dirty_flags.h"

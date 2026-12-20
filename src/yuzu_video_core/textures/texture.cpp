@@ -4,7 +4,7 @@
 #include <algorithm>
 #include <array>
 
-#include "yuzu_common/cityhash.h"
+#include "common/cityhash.h"
 #include "yuzu_common/common_types.h"
 #include "yuzu_video_core/textures/texture.h"
 #include "video_settings.h"

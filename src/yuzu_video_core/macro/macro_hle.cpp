@@ -6,7 +6,7 @@
 #include <vector>
 #include "nxemu-video/video_settings.h"
 #include "common/asserts.h"
-#include "yuzu_common/scope_exit.h"
+#include "common/scope_exit.h"
 #include "yuzu_common/common_types.h"
 #include "yuzu_video_core/dirty_flags.h"
 #include "yuzu_video_core/engines/draw_manager.h"

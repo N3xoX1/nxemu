@@ -12,7 +12,7 @@
 #include "core/loader/deconstructed_rom_directory.h"
 #include "system_loader.h"
 #include "loader_settings.h"
-#include "yuzu_common/hex_util.h"
+#include "common/hex_util.h"
 #include "yuzu_common/common_types.h"
 #include <algorithm>
 #include <array>

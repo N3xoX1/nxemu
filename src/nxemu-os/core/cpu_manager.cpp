@@ -2,9 +2,9 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 
 #include "core/fiber.h"
-#include "yuzu_common/scope_exit.h"
+#include "common/scope_exit.h"
 #include "yuzu_common/common_types.h"
-#include "yuzu_common/thread.h"
+#include "common/thread.h"
 #include "yuzu_common/hardware_properties.h"
 #include "core/core.h"
 #include "core/core_timing.h"

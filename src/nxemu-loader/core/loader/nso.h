@@ -10,7 +10,7 @@
 #include <optional>
 #include <type_traits>
 #include "yuzu_common/common_types.h"
-#include "yuzu_common/swap.h"
+#include "common/swap.h"
 #include "core/file_sys/patch_manager.h"
 #include "core/loader/hle_zstd_patcher.h"
 #include "core/loader/loader.h"

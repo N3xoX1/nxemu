@@ -15,7 +15,7 @@
 #include "core/device_memory.h"
 #include "hle/kernel/board/nintendo/nx/k_system_control.h"
 #include "yuzu_common/logging/log.h"
-#include "yuzu_common/thread.h"
+#include "common/thread.h"
 #include "yuzu_common/common_types.h"
 
 namespace Core {

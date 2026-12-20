@@ -25,7 +25,7 @@
 #include "yuzu_common/common_types.h"
 #include "yuzu_common/format.h"
 #include "yuzu_common/logging/log.h"
-#include "yuzu_common/scope_exit.h"
+#include "common/scope_exit.h"
 
 bool CheckVulkan() {
     // Just start the Vulkan loader, this will crash if something is wrong

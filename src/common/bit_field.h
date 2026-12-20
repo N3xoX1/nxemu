@@ -9,7 +9,7 @@
 #include <limits>
 #include <type_traits>
 
-#include "yuzu_common/swap.h"
+#include "common/swap.h"
 
 /*
  * Abstract bitfield class

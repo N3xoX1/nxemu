@@ -7,7 +7,7 @@
 #include "yuzu_common/assert_format.h"
 #include "yuzu_common/common_types.h"
 #include "yuzu_common/logging/log.h"
-#include "yuzu_common/uuid.h"
+#include "common/uuid.h"
 #include "core/file_sys/savedata_factory.h"
 #include "core/file_sys/vfs/vfs.h"
 

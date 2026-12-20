@@ -35,9 +35,6 @@
     <ClInclude Include="address_space.h" />
     <ClInclude Include="assert_format.h" />
     <ClInclude Include="android\java_bridge.h" />
-    <ClInclude Include="bit_field.h" />
-    <ClInclude Include="bit_util.h" />
-    <ClInclude Include="cityhash.h" />
     <ClInclude Include="common_funcs.h" />
     <ClInclude Include="common_types.h" />
     <ClInclude Include="fence.h" />
@@ -51,10 +48,6 @@
     <ClInclude Include="fs\fs_util.h" />
     <ClInclude Include="fs\path_util.h" />
     <ClInclude Include="hardware_properties.h" />
-    <ClInclude Include="hex_util.h" />
-    <ClInclude Include="intrusive_list.h" />
-    <ClInclude Include="intrusive_red_black_tree.h" />
-    <ClInclude Include="literals.h" />
     <ClInclude Include="logging\backend.h" />
     <ClInclude Include="logging\filter.h" />
     <ClInclude Include="logging\formatter.h" />
@@ -65,48 +58,29 @@
     <ClInclude Include="nvdata.h" />
     <ClInclude Include="page_table.h" />
     <ClInclude Include="param_package.h" />
-    <ClInclude Include="range_sets.h" />
-    <ClInclude Include="scope_exit.h" />
     <ClInclude Include="socket_types.h" />
-    <ClInclude Include="steady_clock.h" />
     <ClInclude Include="string_util.h" />
-    <ClInclude Include="swap.h" />
-    <ClInclude Include="thread.h" />
     <ClInclude Include="thread_worker.h" />
-    <ClInclude Include="tiny_mt.h" />
     <ClInclude Include="typed_address.h" />
-    <ClInclude Include="uint128.h" />
-    <ClInclude Include="uuid.h" />
     <ClInclude Include="wall_clock.h" />
-    <ClInclude Include="x64\cpu_detect.h" />
     <ClInclude Include="x64\native_clock.h" />
-    <ClInclude Include="x64\rdtsc.h" />
-    <ClInclude Include="zstd_compression.h" />
   </ItemGroup>
   <ItemGroup>
     <ClCompile Include="address_space.cpp" />
-    <ClCompile Include="cityhash.cpp" />
     <ClCompile Include="fs\file.cpp" />
     <ClCompile Include="fs\filesystem_interfaces.cpp" />
     <ClCompile Include="fs\fs.cpp" />
     <ClCompile Include="fs\fs_android.cpp" />
     <ClCompile Include="fs\fs_util.cpp" />
     <ClCompile Include="fs\path_util.cpp" />
-    <ClCompile Include="hex_util.cpp" />
     <ClCompile Include="logging\backend.cpp" />
     <ClCompile Include="logging\filter.cpp" />
     <ClCompile Include="logging\text_formatter.cpp" />
     <ClCompile Include="page_table.cpp" />
     <ClCompile Include="param_package.cpp" />
-    <ClCompile Include="steady_clock.cpp" />
     <ClCompile Include="string_util.cpp" />
-    <ClCompile Include="thread.cpp" />
-    <ClCompile Include="uuid.cpp" />
     <ClCompile Include="wall_clock.cpp" />
-    <ClCompile Include="x64\cpu_detect.cpp" />
     <ClCompile Include="x64\native_clock.cpp" />
-    <ClCompile Include="x64\rdtsc.cpp" />
-    <ClCompile Include="zstd_compression.cpp" />
   </ItemGroup>
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />
 </Project>

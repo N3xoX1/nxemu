@@ -14,7 +14,7 @@
 
 #include "yuzu_common/logging/log.h"
 #include "common/polyfill_ranges.h"
-#include "yuzu_common/scope_exit.h"
+#include "common/scope_exit.h"
 #include "yuzu_common/common_types.h"
 #include "video_settings.h"
 #include "common/stb.h"

@@ -20,7 +20,7 @@
 
 #include "video_settings.h"
 #include "common/alignment.h"
-#include "yuzu_common/bit_util.h"
+#include "common/bit_util.h"
 #include "yuzu_common/common_types.h"
 #include "common/div_ceil.h"
 #include "common/scratch_buffer.h"

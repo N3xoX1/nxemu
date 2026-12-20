@@ -10,7 +10,7 @@
 #include <vector>
 
 #include "common/polyfill_thread.h"
-#include "yuzu_common/thread.h"
+#include "common/thread.h"
 #include "yuzu_common/common_types.h"
 #include "core/hle/result.h"
 #include "core/hle/service/hle_ipc.h"

@@ -28,7 +28,7 @@
 #include <vector>
 
 #include "common/alignment.h"
-#include "yuzu_common/range_sets.h"
+#include "common/range_sets.h"
 #include "yuzu_video_core/buffer_cache/gpu_modified_ranges.h"
 #include "yuzu_video_core/gpu_write_history.h"
 

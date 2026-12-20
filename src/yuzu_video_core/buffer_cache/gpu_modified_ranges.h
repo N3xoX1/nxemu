@@ -9,7 +9,7 @@
 
 #include "common/alignment.h"
 #include "yuzu_common/common_types.h"
-#include "yuzu_common/range_sets.h"
+#include "common/range_sets.h"
 
 namespace VideoCommon {
 

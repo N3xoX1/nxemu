@@ -4,10 +4,10 @@
 #include <utility>
 
 #include "system_loader.h"
-#include "yuzu_common/hex_util.h"
+#include "common/hex_util.h"
 #include "yuzu_common/common_types.h"
-#include "yuzu_common/scope_exit.h"
-#include "yuzu_common/literals.h"
+#include "common/scope_exit.h"
+#include "common/literals.h"
 #include "yuzu_common/logging/log.h"
 #include "core/core.h"
 #include "core/file_sys/content_archive.h"

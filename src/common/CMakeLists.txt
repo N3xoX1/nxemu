@@ -1,8 +1,10 @@
 add_library(common STATIC
     base64.cpp
+    cityhash.cpp
     dynamic_library.cpp
     error.cpp
     file.cpp
+    hex_util.cpp
     json.cpp
     json_util.cpp
     path.cpp
@@ -13,8 +15,19 @@ add_library(common STATIC
     spin_lock.cpp
     stb.cpp
     std_string.cpp
+    steady_clock.cpp
+    thread.cpp
+    uuid.cpp
     virtual_buffer.cpp
+    zstd_compression.cpp
 )
+
+if(ARCHITECTURE_x86_64)
+    target_sources(common PRIVATE
+        x64/cpu_detect.cpp
+        x64/rdtsc.cpp
+    )
+endif()
 
 target_include_directories(common PUBLIC
     ${CMAKE_CURRENT_SOURCE_DIR}/..
@@ -30,5 +43,5 @@ if(CMAKE_CXX_COMPILER_ID STREQUAL "Clang")
     target_compile_options(common PUBLIC "$<$<COMPILE_LANGUAGE:CXX>:-fsized-deallocation>")
 endif()
 
-target_link_libraries(common PUBLIC stb::headers)
-target_link_libraries(common PRIVATE ${CMAKE_DL_LIBS})
+target_link_libraries(common PUBLIC stb::headers Boost::headers fmt::fmt Threads::Threads)
+target_link_libraries(common PRIVATE zstd::zstd ${CMAKE_DL_LIBS})

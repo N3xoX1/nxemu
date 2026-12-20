@@ -172,7 +172,7 @@ if(NOT TARGET stb_dxt)
     target_include_directories(stb_dxt PUBLIC "${CMAKE_SOURCE_DIR}/src/3rd_party/stb")
 endif()
 
-# zstd (yuzu_common links zstd::zstd; upstream exports libzstd_static as zstd::libzstd_static)
+# zstd (common links zstd::zstd; upstream exports libzstd_static as zstd::libzstd_static)
 if(NOT TARGET libzstd_static)
     set(ZSTD_BUILD_PROGRAMS OFF CACHE BOOL "Build zstd CLI" FORCE)
     set(ZSTD_BUILD_TESTS OFF CACHE BOOL "Build zstd tests" FORCE)

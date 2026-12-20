@@ -7,7 +7,7 @@
 #include <queue>
 
 #include "core/hle/service/am/applet.h"
-#include "yuzu_common/swap.h"
+#include "common/swap.h"
 #include "yuzu_common/common_types.h"
 #include <nxemu-module-spec/operating_system.h>
 

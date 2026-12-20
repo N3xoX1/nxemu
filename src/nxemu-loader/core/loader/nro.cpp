@@ -17,7 +17,7 @@
 #include <nxemu-module-spec/cpu.h>
 #include "common/interface_pointer.h"
 #include "common/interface_pointer_def.h"
-#include "yuzu_common/swap.h"
+#include "common/swap.h"
 #include "core/core.h"
 #include "core/file_sys/filesystem.h"
 #include "core/file_sys/control_metadata.h"

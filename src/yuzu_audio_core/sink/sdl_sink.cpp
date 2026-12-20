@@ -12,7 +12,7 @@
 #include "yuzu_audio_core/sink/sdl_sink.h"
 #include "yuzu_audio_core/sink/sink_stream.h"
 #include "yuzu_common/logging/log.h"
-#include "yuzu_common/scope_exit.h"
+#include "common/scope_exit.h"
 #include "yuzu_common/common_types.h"
 #include "core/core.h"
 

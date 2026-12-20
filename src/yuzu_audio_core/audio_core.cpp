@@ -9,7 +9,7 @@
 #include "nxemu-os/os_settings.h"
 #include "yuzu_audio_core/sink/sink_details.h"
 #include "yuzu_common/logging/log.h"
-#include "yuzu_common/thread.h"
+#include "common/thread.h"
 #include "yuzu_common/common_types.h"
 
 #ifdef _WIN32

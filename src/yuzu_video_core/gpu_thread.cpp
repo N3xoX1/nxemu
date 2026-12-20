@@ -10,9 +10,9 @@
 #endif
 
 #include "common/asserts.h"
-#include "yuzu_common/scope_exit.h"
+#include "common/scope_exit.h"
 #include "yuzu_common/common_types.h"
-#include "yuzu_common/thread.h"
+#include "common/thread.h"
 #include "yuzu_video_core/control/scheduler.h"
 #include "yuzu_video_core/dma_pusher.h"
 #include "yuzu_video_core/gpu.h"

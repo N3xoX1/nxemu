@@ -14,7 +14,7 @@
 #include "yuzu_video_core/host1x/ffmpeg/ffmpeg.h"
 #include "yuzu_video_core/host1x/ffmpeg/device_cache.h"
 #include "yuzu_common/logging/log.h"
-#include "yuzu_common/scope_exit.h"
+#include "common/scope_exit.h"
 #include "yuzu_common/common_types.h"
 #include "video_settings.h"
 #include "yuzu_common/assert_format.h"

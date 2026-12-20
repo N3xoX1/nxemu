@@ -8,8 +8,8 @@
 #include <fmt/format.h>
 
 #include "yuzu_common/common_types.h"
-#include "yuzu_common/intrusive_list.h"
-#include "yuzu_common/uuid.h"
+#include "common/intrusive_list.h"
+#include "common/uuid.h"
 #include "yuzu_common/wall_clock.h"
 #include "core/hle/kernel/k_event.h"
 #include "core/hle/service/kernel_helpers.h"

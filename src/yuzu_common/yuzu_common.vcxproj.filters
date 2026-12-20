@@ -90,28 +90,10 @@
     <ClInclude Include="module_setup.h">
       <Filter>Header Files</Filter>
     </ClInclude>
-    <ClInclude Include="bit_field.h">
-      <Filter>Header Files</Filter>
-    </ClInclude>
-    <ClInclude Include="bit_util.h">
-      <Filter>Header Files</Filter>
-    </ClInclude>
     <ClInclude Include="common_funcs.h">
       <Filter>Header Files</Filter>
     </ClInclude>
     <ClInclude Include="guest_memory.h">
-      <Filter>Header Files</Filter>
-    </ClInclude>
-    <ClInclude Include="hex_util.h">
-      <Filter>Header Files</Filter>
-    </ClInclude>
-    <ClInclude Include="intrusive_list.h">
-      <Filter>Header Files</Filter>
-    </ClInclude>
-    <ClInclude Include="intrusive_red_black_tree.h">
-      <Filter>Header Files</Filter>
-    </ClInclude>
-    <ClInclude Include="literals.h">
       <Filter>Header Files</Filter>
     </ClInclude>
     <ClInclude Include="page_table.h">
@@ -120,43 +102,16 @@
     <ClInclude Include="param_package.h">
       <Filter>Header Files</Filter>
     </ClInclude>
-    <ClInclude Include="scope_exit.h">
-      <Filter>Header Files</Filter>
-    </ClInclude>
-    <ClInclude Include="steady_clock.h">
-      <Filter>Header Files</Filter>
-    </ClInclude>
-    <ClInclude Include="swap.h">
-      <Filter>Header Files</Filter>
-    </ClInclude>
-    <ClInclude Include="thread.h">
-      <Filter>Header Files</Filter>
-    </ClInclude>
     <ClInclude Include="thread_worker.h">
-      <Filter>Header Files</Filter>
-    </ClInclude>
-    <ClInclude Include="tiny_mt.h">
       <Filter>Header Files</Filter>
     </ClInclude>
     <ClInclude Include="typed_address.h">
       <Filter>Header Files</Filter>
     </ClInclude>
-    <ClInclude Include="uuid.h">
-      <Filter>Header Files</Filter>
-    </ClInclude>
     <ClInclude Include="wall_clock.h">
       <Filter>Header Files</Filter>
     </ClInclude>
-    <ClInclude Include="cityhash.h">
-      <Filter>Header Files</Filter>
-    </ClInclude>
-    <ClInclude Include="range_sets.h">
-      <Filter>Header Files</Filter>
-    </ClInclude>
     <ClInclude Include="socket_types.h">
-      <Filter>Header Files</Filter>
-    </ClInclude>
-    <ClInclude Include="zstd_compression.h">
       <Filter>Header Files</Filter>
     </ClInclude>
     <ClInclude Include="fence.h">
@@ -177,17 +132,8 @@
     <ClInclude Include="android\java_bridge.h">
       <Filter>Header Files\android</Filter>
     </ClInclude>
-    <ClInclude Include="x64\cpu_detect.h">
-      <Filter>Header Files\x64</Filter>
-    </ClInclude>
     <ClInclude Include="x64\native_clock.h">
       <Filter>Header Files\x64</Filter>
-    </ClInclude>
-    <ClInclude Include="x64\rdtsc.h">
-      <Filter>Header Files\x64</Filter>
-    </ClInclude>
-    <ClInclude Include="uint128.h">
-      <Filter>Header Files</Filter>
     </ClInclude>
   </ItemGroup>
   <ItemGroup>
@@ -206,22 +152,10 @@
     <ClCompile Include="address_space.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>
-    <ClCompile Include="hex_util.cpp">
-      <Filter>Source Files</Filter>
-    </ClCompile>
     <ClCompile Include="page_table.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>
     <ClCompile Include="param_package.cpp">
-      <Filter>Source Files</Filter>
-    </ClCompile>
-    <ClCompile Include="steady_clock.cpp">
-      <Filter>Source Files</Filter>
-    </ClCompile>
-    <ClCompile Include="thread.cpp">
-      <Filter>Source Files</Filter>
-    </ClCompile>
-    <ClCompile Include="uuid.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>
     <ClCompile Include="wall_clock.cpp">
@@ -239,25 +173,13 @@
     <ClCompile Include="fs\path_util.cpp">
       <Filter>Source Files\fs</Filter>
     </ClCompile>
-    <ClCompile Include="cityhash.cpp">
-      <Filter>Source Files</Filter>
-    </ClCompile>
-    <ClCompile Include="zstd_compression.cpp">
-      <Filter>Source Files</Filter>
-    </ClCompile>
     <ClCompile Include="fs\filesystem_interfaces.cpp">
       <Filter>Source Files\fs</Filter>
     </ClCompile>
     <ClCompile Include="fs\fs_android.cpp">
       <Filter>Source Files\fs</Filter>
     </ClCompile>
-    <ClCompile Include="x64\cpu_detect.cpp">
-      <Filter>Source Files\x64</Filter>
-    </ClCompile>
     <ClCompile Include="x64\native_clock.cpp">
-      <Filter>Source Files\x64</Filter>
-    </ClCompile>
-    <ClCompile Include="x64\rdtsc.cpp">
       <Filter>Source Files\x64</Filter>
     </ClCompile>
   </ItemGroup>

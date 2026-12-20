@@ -1,10 +1,10 @@
 // SPDX-FileCopyrightText: Copyright 2020 yuzu Emulator Project
 // SPDX-License-Identifier: GPL-2.0-or-later
 
-#include "yuzu_common/uint128.h"
+#include "common/uint128.h"
 #include "yuzu_common/common_types.h"
 #include "yuzu_common/x64/native_clock.h"
-#include "yuzu_common/x64/rdtsc.h"
+#include "common/x64/rdtsc.h"
 
 namespace Common::X64 {
 

@@ -5,7 +5,7 @@
 
 #include "yuzu_common/common_funcs.h"
 #include "yuzu_common/common_types.h"
-#include "yuzu_common/literals.h"
+#include "common/literals.h"
 
 #include "core/file_sys/errors.h"
 #include "core/file_sys/fssystem/fs_types.h"

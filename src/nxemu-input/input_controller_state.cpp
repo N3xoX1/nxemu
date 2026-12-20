@@ -3,7 +3,7 @@
 
 #include <algorithm>
 #include <cstring>
-#include <yuzu_common/scope_exit.h>
+#include <common/scope_exit.h>
 #include <yuzu_common/common_types.h>
 
 #include "input_controller.h"

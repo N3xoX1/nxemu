@@ -11,10 +11,10 @@
 #include "joycon/ringcon.h"
 #include "joycon/rumble.h"
 #include "yuzu_common/logging/log.h"
-#include "yuzu_common/scope_exit.h"
+#include "common/scope_exit.h"
 #include "yuzu_common/common_types.h"
-#include "yuzu_common/swap.h"
-#include "yuzu_common/thread.h"
+#include "common/swap.h"
+#include "common/thread.h"
 
 JoyconDriver::JoyconDriver(std::size_t port_) :
     m_port{port_}
