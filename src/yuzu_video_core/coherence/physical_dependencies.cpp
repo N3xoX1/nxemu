@@ -625,12 +625,18 @@ void PhysicalDependencyTracker::Reset() {
     if (m_shadow_tracker) {
         m_shadow_tracker->Reset();
     }
+    m_frame_counter = 0;
+    m_frame_samples.clear();
     m_stats = {};
 }
 
 void PhysicalDependencyTracker::ClearAllLiveEntries() {
     m_entries.clear();
     m_free_entries.clear();
+    for (std::deque<TickEntryRef>& q : m_entries_by_tick) {
+        q.clear();
+    }
+    m_tick_order_dirty.fill(false);
     m_live_entry_count = 0;
     m_write_index.Clear();
     m_partial_write_index.Clear();
@@ -706,6 +712,16 @@ std::uint32_t PhysicalDependencyTracker::AllocEntry(const PhysicalAccess& access
                                                          .queue = cmd.queue});
         } else {
             ++sit->second.count;
+        }
+    }
+    if (m_prune_on_complete.load(std::memory_order_relaxed) && cmd.tick != 0) {
+        const std::size_t lt_q = static_cast<std::size_t>(cmd.queue);
+        if (lt_q < kMaxLifetimeQueues) {
+            std::deque<TickEntryRef>& tq = m_entries_by_tick[lt_q];
+            if (!tq.empty() && cmd.tick < tq.back().tick) {
+                m_tick_order_dirty[lt_q] = true;
+            }
+            tq.push_back(TickEntryRef{.tick = cmd.tick, .entry_id = id});
         }
     }
     IndexEntry(id);
@@ -2755,6 +2771,7 @@ std::size_t PhysicalDependencyTracker::PruneCompleted(const TimelinePoint& compl
         return 0;
     }
     std::scoped_lock lock{m_mutex};
+    ++m_stats.prune_calls;
     std::size_t pruned = 0;
     const auto is_done = [&](const CommandRecord& rec) noexcept -> bool {
         if (rec.tick == 0) {
@@ -2763,11 +2780,48 @@ std::size_t PhysicalDependencyTracker::PruneCompleted(const TimelinePoint& compl
         const std::size_t q = static_cast<std::size_t>(rec.queue);
         return q < kMaxLifetimeQueues && completed.ticks[q] >= rec.tick;
     };
-    for (std::uint32_t id = 0; id < static_cast<std::uint32_t>(m_entries.size()); ++id) {
-        if (m_entries[id].active && is_done(m_entries[id].cmd)) {
-            m_writers.erase(m_entries[id].cmd.serial);
-            FreeEntry(id);
-            ++pruned;
+    if (m_prune_on_complete.load(std::memory_order_relaxed)) {
+        for (std::size_t q = 0; q < kMaxLifetimeQueues; ++q) {
+            const std::uint64_t done_tick = completed.ticks[q];
+            if (done_tick == 0 || m_entries_by_tick[q].empty()) {
+                continue;
+            }
+            std::deque<TickEntryRef>& tq = m_entries_by_tick[q];
+            const QueueId queue_id = static_cast<QueueId>(q);
+            if (m_tick_order_dirty[q]) {
+                std::erase_if(tq, [&](const TickEntryRef& ref) {
+                    if (ref.entry_id >= m_entries.size()) {
+                        return true;
+                    }
+                    const LiveEntry& e = m_entries[ref.entry_id];
+                    return !e.active || e.cmd.tick != ref.tick || e.cmd.queue != queue_id;
+                });
+                std::stable_sort(
+                    tq.begin(), tq.end(),
+                    [](const TickEntryRef& a, const TickEntryRef& b) { return a.tick < b.tick; });
+                m_tick_order_dirty[q] = false;
+            }
+            while (!tq.empty() && tq.front().tick <= done_tick) {
+                const TickEntryRef ref = tq.front();
+                tq.pop_front();
+                if (ref.entry_id >= m_entries.size()) {
+                    continue;
+                }
+                const LiveEntry& e = m_entries[ref.entry_id];
+                if (e.active && e.cmd.tick == ref.tick && e.cmd.queue == queue_id) {
+                    m_writers.erase(e.cmd.serial);
+                    FreeEntry(ref.entry_id);
+                    ++pruned;
+                }
+            }
+        }
+    } else {
+        for (std::uint32_t id = 0; id < static_cast<std::uint32_t>(m_entries.size()); ++id) {
+            if (m_entries[id].active && is_done(m_entries[id].cmd)) {
+                m_writers.erase(m_entries[id].cmd.serial);
+                FreeEntry(id);
+                ++pruned;
+            }
         }
     }
     for (std::optional<CommandRecord>& uw : m_unknown_writers) {
@@ -2792,6 +2846,18 @@ std::size_t PhysicalDependencyTracker::PruneCompleted(const TimelinePoint& compl
         }
         return true;
     });
+    m_stats.pruned_entries += pruned;
+    if (m_live_entry_count == 0 && m_entries.capacity() > 65536) {
+        std::vector<LiveEntry>{}.swap(m_entries);
+        std::vector<std::uint32_t>{}.swap(m_free_entries);
+        for (std::deque<TickEntryRef>& tq : m_entries_by_tick) {
+            std::deque<TickEntryRef>{}.swap(tq);
+        }
+        m_tick_order_dirty.fill(false);
+    }
+    if (m_writers.empty() && m_writers.bucket_count() > 4096) {
+        std::unordered_map<std::uint64_t, ProducerTrack>{}.swap(m_writers);
+    }
     m_stats.live_entries = m_live_entry_count;
     m_stats.live_pages = m_write_index.page_count + m_partial_write_index.page_count +
                          m_read_index.page_count + m_write_index.super_buckets.size() +
@@ -2805,12 +2871,38 @@ std::size_t PhysicalDependencyTracker::PruneCompleted(const TimelinePoint& compl
     return pruned;
 }
 
+void PhysicalDependencyTracker::RecordFrameSample() {
+    if (!Enabled()) {
+        return;
+    }
+    std::scoped_lock lock{m_mutex};
+    ++m_frame_counter;
+    const bool take_sample =
+        (m_frame_counter == 15 || m_frame_counter == 30 || m_frame_counter == 60 ||
+         m_frame_counter == 90 || m_frame_counter == 120 ||
+         (m_frame_counter > 120 && (m_frame_counter % 60) == 0));
+    if (take_sample && m_frame_samples.size() < 64) {
+        const std::size_t mem = EstimateMemoryBytesLocked();
+        if (mem > m_stats.peak_memory_bytes) {
+            m_stats.peak_memory_bytes = mem;
+        }
+        m_frame_samples.push_back(FrameMemorySample{
+            .frame = m_frame_counter,
+            .live_entries = m_live_entry_count,
+            .memory_bytes = mem,
+        });
+    }
+}
+
 std::size_t PhysicalDependencyTracker::EstimateMemoryBytesLocked() const noexcept {
     constexpr std::size_t kTreeNodeOverhead = 32;
     constexpr std::size_t kHashNodeOverhead = 16;
     std::size_t bytes = 0;
     bytes += m_entries.capacity() * sizeof(LiveEntry);
     bytes += m_free_entries.capacity() * sizeof(std::uint32_t);
+    for (const std::deque<TickEntryRef>& tq : m_entries_by_tick) {
+        bytes += tq.size() * sizeof(TickEntryRef);
+    }
     bytes += m_pending_reads.capacity() * sizeof(PendingAccess);
     bytes += m_pending_writes.capacity() * sizeof(PendingAccess);
     bytes += m_query_scratch.capacity() * sizeof(std::uint32_t);
@@ -2943,6 +3035,26 @@ std::string PhysicalDependencyTracker::FormatReport() const {
         static_cast<unsigned long long>(s.barriers_total),
         static_cast<unsigned long long>(s.barriers_without_hazard));
     out += buf;
+
+    if (s.prune_calls != 0) {
+        std::snprintf(buf, sizeof(buf), "  pruning: calls %llu, pruned_entries %llu\n",
+                      static_cast<unsigned long long>(s.prune_calls),
+                      static_cast<unsigned long long>(s.pruned_entries));
+        out += buf;
+    }
+    {
+        std::scoped_lock lock{m_mutex};
+        if (!m_frame_samples.empty()) {
+            out += "  memory plateau:";
+            for (const FrameMemorySample& smp : m_frame_samples) {
+                std::snprintf(buf, sizeof(buf), " f%llu=(entries=%zu,mem=%.1fKiB)",
+                              static_cast<unsigned long long>(smp.frame), smp.live_entries,
+                              static_cast<double>(smp.memory_bytes) / 1024.0);
+                out += buf;
+            }
+            out += '\n';
+        }
+    }
 
     if (s.oracle_checked_commands != 0) {
         std::snprintf(

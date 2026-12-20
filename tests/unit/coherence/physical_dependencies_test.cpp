@@ -1195,6 +1195,53 @@ void TestReviewRegressions() {
     }
     access(AccessIntent::Read, 4096, 64, 20001, 20000);
     assert(tracker.GetStats().stale_version_accesses == 1);
+
+    // O(pruned) tick-indexed pruning mode: preserves in-flight entries, handles trimmed
+    // out-of-order remainders, and stays on a bounded memory plateau across 20,000 cycles.
+    tracker.Reset();
+    tracker.SetPruneOnComplete(true);
+    // Tick 1 writes [0x10000, 0x10400); tick 5 trims the middle [0x10100, 0x10200),
+    // re-inserting tick 1 remainders after tick 5 in the tick queue.
+    access(AccessIntent::Write, 0x10000, 1024, 1, 1);
+    access(AccessIntent::Write, 0x10100, 256, 5, 2);
+    const std::size_t pruned_t2 =
+        tracker.PruneCompleted(TimelinePoint::Single(QueueId::Graphics, 2));
+    assert(pruned_t2 == 2); // Both trimmed remainders from tick 1 pruned, tick 5 preserved.
+    assert(tracker.GetStats().live_entries == 1);
+    assert(tracker.QueryLiveProducers({0x10100, 0x10200}).size() == 1);
+    assert(tracker.QueryLiveProducers({0x10000, 0x10100}).empty());
+    const std::size_t pruned_t5 =
+        tracker.PruneCompleted(TimelinePoint::Single(QueueId::Graphics, 5));
+    assert(pruned_t5 == 1);
+    assert(tracker.GetStats().live_entries == 0);
+
+    std::size_t plateau_mem = 0;
+    for (std::uint64_t i = 1; i <= 20000; ++i) {
+        const std::uint64_t addr = 0x20000 + ((i % 256) * 4096);
+        access(AccessIntent::Write, addr, 128, i, i);
+        access(AccessIntent::Read, addr, 128, i + 1, i);
+        const TimelinePoint retire_pt = TimelinePoint::Single(QueueId::Graphics, i + 1);
+        tracker.RecordResourceRetire(ResourceDomain::Buffer, i, 1, retire_pt, {});
+        if (i >= 4 && (i % 100) == 0) {
+            tracker.PruneCompleted(TimelinePoint::Single(QueueId::Graphics, i - 3));
+            tracker.RecordFrameSample();
+            assert(tracker.GetStats().live_entries <= 16);
+            const std::size_t mem = tracker.EstimateMemoryBytes();
+            if (i >= 5000) {
+                if (plateau_mem == 0) {
+                    plateau_mem = mem;
+                } else {
+                    // Steady-state memory must remain flat (within 10% tolerance for allocator slack).
+                    assert(mem <= plateau_mem + (plateau_mem / 10) + 4096);
+                }
+            }
+        }
+    }
+    assert(tracker.GetStats().prune_calls > 0 && tracker.GetStats().pruned_entries > 0);
+    const std::string report = tracker.FormatReport();
+    assert(report.find("pruning:") != std::string::npos);
+    assert(report.find("memory plateau:") != std::string::npos);
+    tracker.SetPruneOnComplete(false);
 }
 
 } // namespace

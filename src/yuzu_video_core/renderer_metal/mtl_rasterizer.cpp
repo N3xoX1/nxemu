@@ -2656,6 +2656,17 @@ void RasterizerMetal::TickFrame() {
     if (m_lifetime_manager.GetStats().pending_objects != 0) {
         m_lifetime_manager.RefreshTimelines();
     }
+    if (m_coherence_manager.DependenciesEnabled()) [[unlikely]] {
+        VideoCommon::Coherence::PhysicalDependencyTracker& deps =
+            m_coherence_manager.Dependencies();
+        if (deps.PruneOnCompleteEnabled()) {
+            VideoCommon::TimelinePoint completed{};
+            completed.ticks[static_cast<std::size_t>(VideoCommon::QueueId::Graphics)] =
+                m_scheduler.GetMasterSemaphore().KnownGpuTick();
+            (void)deps.PruneCompleted(completed);
+        }
+        deps.RecordFrameSample();
+    }
     m_fence_manager.TickFrame();
     // Required, or the bucketed staging cache holds its high-water mark for the
     // rest of the session - every converted index buffer takes one.

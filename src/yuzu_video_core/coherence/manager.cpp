@@ -44,7 +44,9 @@ Manager::Manager(bool enable_verify_tracking)
         m_active_page_bits = std::make_unique<std::atomic<std::uint64_t>[]>(kBitmapWords);
         m_alias_page_bits = std::make_unique<std::atomic<std::uint64_t>[]>(kBitmapWords);
     }
-    const bool enable_deps = EnvIrVerifyEnabled() || EnvFlagEnabled("NXEMU_DEP_VERIFY");
+    const bool enable_prune = EnvFlagEnabled("NXEMU_DEP_PRUNE");
+    const bool enable_deps =
+        EnvIrVerifyEnabled() || EnvFlagEnabled("NXEMU_DEP_VERIFY") || enable_prune;
     if (enable_deps) {
         m_dependencies.SetEnabled(true);
         if (EnvFlagEnabled("NXEMU_DEP_ORACLE")) {
@@ -56,6 +58,8 @@ Manager::Manager(bool enable_verify_tracking)
                 }
             }
             m_dependencies.SetOracleEnabled(true, window);
+        } else if (enable_prune) {
+            m_dependencies.SetPruneOnComplete(true);
         }
     }
     SetActiveDependencyTracker(&m_dependencies);

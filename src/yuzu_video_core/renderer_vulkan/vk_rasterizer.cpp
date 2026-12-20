@@ -1592,6 +1592,16 @@ void RasterizerVulkan::TickFrame() {
     if (lifetime_manager.GetStats().pending_objects != 0) {
         lifetime_manager.RefreshTimelines();
     }
+    if (coherence_manager.DependenciesEnabled()) [[unlikely]] {
+        VideoCommon::Coherence::PhysicalDependencyTracker& deps = coherence_manager.Dependencies();
+        if (deps.PruneOnCompleteEnabled()) {
+            VideoCommon::TimelinePoint completed{};
+            completed.ticks[static_cast<std::size_t>(VideoCommon::QueueId::Graphics)] =
+                scheduler.GetMasterSemaphore().KnownGpuTick();
+            (void)deps.PruneCompleted(completed);
+        }
+        deps.RecordFrameSample();
+    }
     fence_manager.TickFrame();
     staging_pool.TickFrame();
     query_cache.ReleaseIdleResultPages();
