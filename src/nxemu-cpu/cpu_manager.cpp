@@ -204,7 +204,7 @@ ICpuCore * CpuInterface::CreateCpuCore(ICoreSystem & system, bool is64Bit, bool 
                 tier_opts.chain_threshold = threshold("NXEMU_AOT_CHAIN_THRESHOLD", 2);
                 tier_opts.cache_dir = AotCacheDir();
                 tier_opts.cache_config = NxCpu::Aot::MakeDefaultHostConfig(
-                    NxCpu::Aot::CodegenId::OwnSsaV1, 48, comp_opts.ToAbiId(), comp_opts.ToIrOptionFlags());
+                    NxCpu::Aot::CodegenId::OwnSsaV1, 49, comp_opts.ToAbiId(), comp_opts.ToIrOptionFlags());
                 tier_opts.cache_config.ir_options |= NxCpu::Aot::IrOptShareRegions;
                 tier_opts.cache_config.build_hash = AotBuildHash();
                 IMemory & mem = process.GetMemory();

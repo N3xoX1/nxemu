@@ -151,8 +151,8 @@ void OwnCompiler::ChoosePins() {
     blk_in_loop = in_loop;
 
     // 1a. Inter-block LL/SC matching: when a non-header block B1 has a single direct predecessor B0
-    // ending with LDXR(g_va, bytes) and B1's first exclusive op is STXR(g_va, bytes), skip the
-    // redundant kStExclAddr/kStExclSize checks in B1.
+    // ending with LDXR(g_va, bytes) and B1's first exclusive op is STXR(g_va, <= bytes), skip the
+    // redundant kStExclAddr check in B1.
     {
         const auto excl_width = [](u16 o) -> int {
             switch (static_cast<Op>(o)) {
@@ -216,7 +216,7 @@ void OwnCompiler::ChoosePins() {
                 const u16 o = i.opcode;
                 if (o == O(Op::A64ExclusiveWriteMemory8) || o == O(Op::A64ExclusiveWriteMemory16) ||
                     o == O(Op::A64ExclusiveWriteMemory32) || o == O(Op::A64ExclusiveWriteMemory64)) {
-                    if (excl_width(o) == want_bytes && va_gpr_of(b, i) == want_gpr) {
+                    if (excl_width(o) <= want_bytes && va_gpr_of(b, i) == want_gpr) {
                         excl_interblock_ok[b.first_inst + k] = 1;
                     }
                     break;

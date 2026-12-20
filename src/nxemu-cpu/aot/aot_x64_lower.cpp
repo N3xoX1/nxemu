@@ -410,8 +410,8 @@ bool OwnCompiler::LowerInst(u32 g) {
         const bool ib_paired = pair_src == ~0u && g < excl_interblock_ok.size() && excl_interblock_ok[g] != 0;
         Label fail_excl, fail_excl_cmpxchg, done_excl;
         if (pair_src != ~0u || ib_paired) {
-            // Paired with an earlier LDXR(va) of the same width (intra-block or sole-predecessor):
-            // skip kStExclAddr/Size checks; feed LDXR's value straight into rax.
+            // Paired with an earlier LDXR(va) as wide or wider (intra-block or sole-predecessor):
+            // skip the kStExclAddr check; feed LDXR's value straight into rax.
             c.mov(qword[r15 + kStExclAddr], ~u64{0});
             if (pair_src != ~0u) {
                 const Loc& sl = L(pair_src);
@@ -430,8 +430,10 @@ bool OwnCompiler::LowerInst(u32 g) {
             c.mov(qword[r15 + kStExclAddr], ~u64{0});
             c.cmp(rax, va);
             c.jne(fail_excl, CodeGenerator::T_NEAR);
+            // A store may be narrower than its LDXR (Crash Bandicoot: LDXR X, then STXR W), as
+            // Dynarmic allows: cmpxchg compares the low bytes of the value. A wider one fails.
             c.cmp(dword[r15 + kStExclSize], static_cast<u32>(bytes));
-            c.jne(fail_excl, CodeGenerator::T_NEAR);
+            c.jb(fail_excl, CodeGenerator::T_NEAR);
             c.mov(rax, qword[r15 + kStExclValue]);
         }
         const u32 xtrap_off = static_cast<u32>(c.getSize());  // the lock prefix starts the instruction
