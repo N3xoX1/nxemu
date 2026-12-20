@@ -256,9 +256,6 @@ public:
         return m_mapping_generation.load(std::memory_order_acquire);
     }
 
-    /// Returns the most recently created active Manager's dependency tracker (for IR diagnostics).
-    [[nodiscard]] static PhysicalDependencyTracker* ActiveDependencyTracker() noexcept;
-
     /// Returns Verify when built with NXEMU_COHERENCE_OBSERVER, otherwise Off.
     [[nodiscard]] static constexpr ManagerMode DefaultMode() noexcept {
 #ifdef NXEMU_COHERENCE_OBSERVER

@@ -633,7 +633,6 @@ void RasterizerVulkan::Clear(const VideoCommon::IR::ClearCommand& command) {
         texture_cache.MarkRenderTargetsWritten(~0U, true);
     };
     texture_cache.UpdateRenderTargets(true, &command);
-    texture_cache.RecordClearAccesses(scheduler.CurrentTick(), command);
     const Framebuffer* framebuffer = texture_cache.GetFramebuffer();
     const VkExtent2D render_area = framebuffer->RenderArea();
     const u32 color_write_mask = use_color ? (1U << command.target) : 0;
@@ -666,6 +665,9 @@ void RasterizerVulkan::Clear(const VideoCommon::IR::ClearCommand& command) {
         .width = std::min(clear_rect.rect.extent.width, render_area.width),
         .height = std::min(clear_rect.rect.extent.height, render_area.height),
     };
+    if (clear_rect.rect.extent.width && clear_rect.rect.extent.height && layer_count) {
+        texture_cache.RecordClearAccesses(scheduler.CurrentTick(), command);
+    }
 
     const bool clears_whole_pass =
         clear_rect.rect.offset.x == 0 && clear_rect.rect.offset.y == 0 &&

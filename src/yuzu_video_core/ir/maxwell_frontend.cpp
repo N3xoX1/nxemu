@@ -153,11 +153,7 @@ std::string Report(Stats& s) {
                            s.built[i].Get(), s.mismatches[i].Get(),
                            s.backend_mismatches[i].Get(), s.missed_changes[i].Get());
     }
-    if (const Coherence::PhysicalDependencyTracker* const deps =
-            Coherence::ActiveDependencyTracker();
-        deps != nullptr && deps->Enabled()) {
-        out += deps->FormatReport();
-    }
+    out += Coherence::ActiveDependencyReport();
     return out;
 }
 

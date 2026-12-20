@@ -1068,6 +1068,30 @@ void TextureCache<P>::CheckFeedbackLoop(std::span<const ImageViewInOut> views)
 }
 
 namespace {
+// Sparse images need both stages of translation, even when the first page is mapped.
+template <typename GpuMemory, typename DeviceMemory>
+void RecordImageAccess(Coherence::PhysicalDependencyTracker& deps, GpuMemory* gpu,
+                       DeviceMemory& device, const ImageBase& image,
+                       Coherence::AccessIntent intent, Coherence::AccessStage stage,
+                       Coherence::ResourceRef resource, Coherence::ImageSubresource sub = {},
+                       Coherence::WriteCertainty certainty = Coherence::WriteCertainty::PossiblePartial)
+{
+    if (False(image.flags & ImageFlagBits::Sparse))
+    {
+        deps.AddDeviceAccess(device, image.cpu_addr, image.guest_size_bytes, intent, stage,
+                             resource, sub, certainty);
+    }
+    else if (gpu)
+    {
+        deps.AddGuestAccess(*gpu, device, image.gpu_addr, image.guest_size_bytes, intent, stage,
+                            resource, sub, Coherence::WriteCertainty::PossiblePartial);
+    }
+    else
+    {
+        deps.AddUnknownAccess(intent, stage, resource);
+    }
+}
+
 inline Coherence::ImageSubresource MakeDependencySubresource(
     const ImageBase & image, s32 base_level, s32 level_count, s32 base_layer, s32 layer_count,
     std::uint8_t aspect_mask = 0) noexcept
@@ -1112,8 +1136,7 @@ void TextureCache<P>::RecordClearAccesses(u64 tick, const VideoCommon::IR::Clear
                    .gpu_mapping_gen = gpu_memory ? gpu_memory->MappingGeneration() : 0,
                });
     const auto record_target = [&](ImageViewId view_id, std::uint8_t aspect_mask,
-                                   Coherence::AccessStage stage,
-                                   Coherence::WriteCertainty certainty) {
+                                   Coherence::AccessStage stage) {
         if (!view_id)
         {
             return;
@@ -1125,30 +1148,25 @@ void TextureCache<P>::RecordClearAccesses(u64 tick, const VideoCommon::IR::Clear
             view.range.base.layer + static_cast<s32>(clear.layer),
             clear.layer_count != 0 ? static_cast<s32>(clear.layer_count) : view.range.extent.layers,
             aspect_mask);
-        deps.AddDeviceAccess(
-            device_memory, image.cpu_addr, image.guest_size_bytes,
-            certainty == Coherence::WriteCertainty::ProvenFull
-                ? Coherence::AccessIntent::Write
-                : Coherence::AccessIntent::ReadWrite,
+        RecordImageAccess(
+            deps, gpu_memory, device_memory, image,
+            // A whole render area can still cover only part of the underlying storage.
+            Coherence::AccessIntent::ReadWrite,
             stage,
             Coherence::ResourceRef{.domain = Coherence::ResourceDomain::Image,
                                    .id = image.resource_uid,
                                    .version = image.modification_tick,
                                    .mapping_gen = map_gen},
-            sub, certainty);
+            sub, Coherence::WriteCertainty::PossiblePartial);
     };
     if (clear.color_mask && clear.target < ir_draw->targets->output_slots.size())
     {
         const size_t slot = ir_draw->targets->output_slots[clear.target];
         if (slot < render_targets.color_buffer_ids.size())
         {
-            const Coherence::WriteCertainty color_certainty =
-                (!clear.use_scissor && !clear.viewport_clip && clear.color_mask == 0xF)
-                    ? Coherence::WriteCertainty::ProvenFull
-                    : Coherence::WriteCertainty::PossiblePartial;
             record_target(render_targets.color_buffer_ids[slot],
                           static_cast<std::uint8_t>(Coherence::ImageAspectBits::Color),
-                          Coherence::AccessStage::RenderTarget, color_certainty);
+                          Coherence::AccessStage::RenderTarget);
         }
     }
     if (clear.depth || clear.stencil)
@@ -1162,12 +1180,7 @@ void TextureCache<P>::RecordClearAccesses(u64 tick, const VideoCommon::IR::Clear
         {
             mask |= static_cast<std::uint8_t>(Coherence::ImageAspectBits::Stencil);
         }
-        const Coherence::WriteCertainty ds_certainty =
-            (!clear.use_scissor && !clear.viewport_clip)
-                ? Coherence::WriteCertainty::ProvenFull
-                : Coherence::WriteCertainty::PossiblePartial;
-        record_target(render_targets.depth_buffer_id, mask, Coherence::AccessStage::DepthStencil,
-                      ds_certainty);
+        record_target(render_targets.depth_buffer_id, mask, Coherence::AccessStage::DepthStencil);
     }
 }
 
@@ -1191,8 +1204,8 @@ void TextureCache<P>::RecordImageTransferAccesses(u64 tick, ImageId image_id, co
                });
     const Coherence::ImageSubresource sub = MakeDependencySubresource(
         image, subresource.base_level, 1, subresource.base_layer, subresource.num_layers);
-    deps.AddDeviceAccess(
-        device_memory, image.cpu_addr, image.guest_size_bytes,
+    RecordImageAccess(
+        deps, gpu_memory, device_memory, image,
         upload ? Coherence::AccessIntent::ReadWrite : Coherence::AccessIntent::Read,
         Coherence::AccessStage::Transfer,
         Coherence::ResourceRef{.domain = Coherence::ResourceDomain::Image,
@@ -1204,13 +1217,14 @@ void TextureCache<P>::RecordImageTransferAccesses(u64 tick, ImageId image_id, co
     {
         deps.AddGuestAccess(
             *gpu_memory, device_memory, buffer, size,
-            upload ? Coherence::AccessIntent::Read : Coherence::AccessIntent::Write,
-            Coherence::AccessStage::Transfer);
+            // Preserve the producer of pitch gaps and untouched packed aspects.
+            upload ? Coherence::AccessIntent::Read : Coherence::AccessIntent::ReadWrite,
+            Coherence::AccessStage::Transfer, {}, {}, Coherence::WriteCertainty::PossiblePartial);
     }
     else
     {
         deps.AddUnknownAccess(
-            upload ? Coherence::AccessIntent::Read : Coherence::AccessIntent::Write,
+            upload ? Coherence::AccessIntent::Read : Coherence::AccessIntent::ReadWrite,
             Coherence::AccessStage::Transfer);
     }
 }
@@ -1256,8 +1270,8 @@ void TextureCache<P>::RecordGraphicsImageAccesses(std::span<const ImageViewInOut
         const Coherence::ImageSubresource sub = MakeDependencySubresource(
             image, view.range.base.level, view.range.extent.levels, view.range.base.layer,
             view.range.extent.layers);
-        deps.AddDeviceAccess(
-            device_memory, image.cpu_addr, image.guest_size_bytes,
+        RecordImageAccess(
+            deps, gpu_memory, device_memory, image,
             v.blacklist ? Coherence::AccessIntent::ReadWrite : Coherence::AccessIntent::Read,
             v.blacklist ? Coherence::AccessStage::Storage : Coherence::AccessStage::Texture,
             Coherence::ResourceRef{.domain = Coherence::ResourceDomain::Image,
@@ -1284,8 +1298,8 @@ void TextureCache<P>::RecordGraphicsImageAccesses(std::span<const ImageViewInOut
             view.range.extent.layers,
             static_cast<std::uint8_t>(Coherence::ImageAspectBits::Color));
         const bool written = ((color_write_mask >> i) & 1U) != 0;
-        deps.AddDeviceAccess(
-            device_memory, image.cpu_addr, image.guest_size_bytes,
+        RecordImageAccess(
+            deps, gpu_memory, device_memory, image,
             written ? Coherence::AccessIntent::ReadWrite : Coherence::AccessIntent::Read,
             Coherence::AccessStage::RenderTarget,
             Coherence::ResourceRef{.domain = Coherence::ResourceDomain::Image,
@@ -1306,8 +1320,8 @@ void TextureCache<P>::RecordGraphicsImageAccesses(std::span<const ImageViewInOut
                 view.range.extent.layers,
                 static_cast<std::uint8_t>(Coherence::ImageAspectBits::Depth) |
                     static_cast<std::uint8_t>(Coherence::ImageAspectBits::Stencil));
-            deps.AddDeviceAccess(
-                device_memory, image.cpu_addr, image.guest_size_bytes,
+            RecordImageAccess(
+                deps, gpu_memory, device_memory, image,
                 depth_write ? Coherence::AccessIntent::ReadWrite : Coherence::AccessIntent::Read,
                 Coherence::AccessStage::DepthStencil,
                 Coherence::ResourceRef{.domain = Coherence::ResourceDomain::Image,
@@ -1359,8 +1373,8 @@ void TextureCache<P>::RecordComputeImageAccesses(std::span<const ImageViewInOut>
         const Coherence::ImageSubresource sub = MakeDependencySubresource(
             image, view.range.base.level, view.range.extent.levels, view.range.base.layer,
             view.range.extent.layers);
-        deps.AddDeviceAccess(
-            device_memory, image.cpu_addr, image.guest_size_bytes,
+        RecordImageAccess(
+            deps, gpu_memory, device_memory, image,
             v.blacklist ? Coherence::AccessIntent::ReadWrite : Coherence::AccessIntent::Read,
             Coherence::AccessStage::Compute,
             Coherence::ResourceRef{.domain = Coherence::ResourceDomain::Image,
@@ -1397,8 +1411,8 @@ void TextureCache<P>::RecordDrawTextureAccesses(u64 tick, const ImageView & src_
         const Coherence::ImageSubresource sub = MakeDependencySubresource(
             image, view.range.base.level, view.range.extent.levels, view.range.base.layer,
             view.range.extent.layers);
-        deps.AddDeviceAccess(
-            device_memory, image.cpu_addr, image.guest_size_bytes, intent, stage,
+        RecordImageAccess(
+            deps, gpu_memory, device_memory, image, intent, stage,
             Coherence::ResourceRef{.domain = Coherence::ResourceDomain::Image,
                                    .id = image.resource_uid,
                                    .version = image.modification_tick,
@@ -1433,8 +1447,8 @@ void TextureCache<P>::RecordPresentAccess(u64 tick, const ImageView & view)
     const Coherence::ImageSubresource sub = MakeDependencySubresource(
         image, view.range.base.level, view.range.extent.levels, view.range.base.layer,
         view.range.extent.layers);
-    deps.AddDeviceAccess(
-        device_memory, image.cpu_addr, image.guest_size_bytes, Coherence::AccessIntent::Read,
+    RecordImageAccess(
+        deps, gpu_memory, device_memory, image, Coherence::AccessIntent::Read,
         Coherence::AccessStage::Host,
         Coherence::ResourceRef{.domain = Coherence::ResourceDomain::Image,
                                .id = image.resource_uid,
@@ -2643,8 +2657,8 @@ void TextureCache<P>::DownloadMemory(DAddr cpu_addr, size_t size, bool native_re
         for (const ImageId id : images)
         {
             const ImageBase & img = slot_images[id];
-            deps.AddDeviceAccess(
-                device_memory, img.cpu_addr, img.guest_size_bytes, Coherence::AccessIntent::Read,
+            RecordImageAccess(
+                deps, gpu_memory, device_memory, img, Coherence::AccessIntent::Read,
                 Coherence::AccessStage::Host,
                 Coherence::ResourceRef{.domain = Coherence::ResourceDomain::Image,
                                        .id = img.resource_uid,
@@ -2955,16 +2969,16 @@ bool TextureCache<P>::BlitImage(const VideoCommon::IR::BlitSurface & dst,
             MakeDependencySubresource(src_image, src_base->level, 1, src_base->layer, 1);
         const Coherence::ImageSubresource dst_sub =
             MakeDependencySubresource(dst_image, dst_base->level, 1, dst_base->layer, 1);
-        deps.AddDeviceAccess(
-            device_memory, src_image.cpu_addr, src_image.guest_size_bytes,
+        RecordImageAccess(
+            deps, gpu_memory, device_memory, src_image,
             Coherence::AccessIntent::Read, Coherence::AccessStage::Transfer,
             Coherence::ResourceRef{.domain = Coherence::ResourceDomain::Image,
                                    .id = src_image.resource_uid,
                                    .version = src_image.modification_tick,
                                    .mapping_gen = map_gen},
             src_sub);
-        deps.AddDeviceAccess(
-            device_memory, dst_image.cpu_addr, dst_image.guest_size_bytes,
+        RecordImageAccess(
+            deps, gpu_memory, device_memory, dst_image,
             Coherence::AccessIntent::ReadWrite, Coherence::AccessStage::Transfer,
             Coherence::ResourceRef{.domain = Coherence::ResourceDomain::Image,
                                    .id = dst_image.resource_uid,
@@ -6706,16 +6720,16 @@ void TextureCache<P>::CopyImage(ImageId dst_id, ImageId src_id, std::vector<Imag
             const Coherence::ImageSubresource dst_sub = MakeDependencySubresource(
                 dst, copy.dst_subresource.base_level, 1, copy.dst_subresource.base_layer,
                 copy.dst_subresource.num_layers);
-            deps.AddDeviceAccess(
-                device_memory, src.cpu_addr, src.guest_size_bytes, Coherence::AccessIntent::Read,
+            RecordImageAccess(
+                deps, gpu_memory, device_memory, src, Coherence::AccessIntent::Read,
                 Coherence::AccessStage::Transfer,
                 Coherence::ResourceRef{.domain = Coherence::ResourceDomain::Image,
                                        .id = src.resource_uid,
                                        .version = src.modification_tick,
                                        .mapping_gen = map_gen},
                 src_sub);
-            deps.AddDeviceAccess(
-                device_memory, dst.cpu_addr, dst.guest_size_bytes,
+            RecordImageAccess(
+                deps, gpu_memory, device_memory, dst,
                 Coherence::AccessIntent::ReadWrite, Coherence::AccessStage::Transfer,
                 Coherence::ResourceRef{.domain = Coherence::ResourceDomain::Image,
                                        .id = dst.resource_uid,

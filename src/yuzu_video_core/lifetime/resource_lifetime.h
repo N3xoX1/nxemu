@@ -264,6 +264,7 @@ struct AsyncWorkRecord {
     TimelinePoint submission_point{};
     bool waiters_released = false;
     bool completion_published = false;
+    bool storage_released = false;
 };
 
 /// Tracks asynchronous work items across Recorded -> Submitted -> Completed/Failed/Cancelled ->
@@ -279,7 +280,8 @@ public:
     [[nodiscard]] bool FailAfterSubmit(std::uint64_t id);
     std::size_t OnDeviceLoss();
     [[nodiscard]] bool CanCommitReadback(std::uint64_t id, std::uint64_t current_dst_mapping_gen,
-                                         bool cpu_wrote_newer) const noexcept;
+                                         bool destination_modified,
+                                         std::uint64_t source_version) const noexcept;
     [[nodiscard]] bool Retire(std::uint64_t id);
     [[nodiscard]] const AsyncWorkRecord* Find(std::uint64_t id) const noexcept;
 

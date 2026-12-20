@@ -188,6 +188,9 @@ std::vector<std::uint64_t> AsyncWorkLifecycle::PollCompletions(
     const TimelinePoint& completed_point) {
     std::vector<std::uint64_t> done;
     for (AsyncWorkRecord& rec : m_records) {
+        if (rec.state == AsyncWorkState::Failed && rec.submission_point.IsSatisfiedBy(completed_point)) {
+            rec.storage_released = true;
+        }
         if (rec.state == AsyncWorkState::Submitted &&
             rec.submission_point.IsSatisfiedBy(completed_point)) {
             rec.state = AsyncWorkState::Completed;
@@ -213,6 +216,10 @@ bool AsyncWorkLifecycle::FailAfterSubmit(std::uint64_t id) {
 std::size_t AsyncWorkLifecycle::OnDeviceLoss() {
     std::size_t affected = 0;
     for (AsyncWorkRecord& rec : m_records) {
+        // A lost device cannot access submitted storage again.
+        if (rec.state == AsyncWorkState::Submitted || rec.state == AsyncWorkState::Failed) {
+            rec.storage_released = true;
+        }
         if (rec.state == AsyncWorkState::Recorded) {
             rec.state = AsyncWorkState::Cancelled;
             rec.waiters_released = true;
@@ -229,19 +236,15 @@ std::size_t AsyncWorkLifecycle::OnDeviceLoss() {
 }
 
 bool AsyncWorkLifecycle::CanCommitReadback(std::uint64_t id, std::uint64_t current_dst_mapping_gen,
-                                           bool cpu_wrote_newer) const noexcept {
+                                           bool destination_modified,
+                                           std::uint64_t source_version) const noexcept {
     const AsyncWorkRecord* rec = Find(id);
     if (rec == nullptr || rec->state != AsyncWorkState::Completed || !rec->completion_published) {
         return false;
     }
-    if (cpu_wrote_newer) {
-        return false;
-    }
-    if (rec->dst_mapping_gen != 0 && current_dst_mapping_gen != 0 &&
-        rec->dst_mapping_gen != current_dst_mapping_gen) {
-        return false;
-    }
-    return true;
+    return !destination_modified && current_dst_mapping_gen != 0 &&
+           rec->dst_mapping_gen == current_dst_mapping_gen && source_version != 0 &&
+           rec->source_version == source_version;
 }
 
 bool AsyncWorkLifecycle::Retire(std::uint64_t id) {
@@ -250,10 +253,14 @@ bool AsyncWorkLifecycle::Retire(std::uint64_t id) {
         return false;
     }
     if (rec->state != AsyncWorkState::Completed && rec->state != AsyncWorkState::Cancelled &&
-        rec->state != AsyncWorkState::Failed) {
+        !(rec->state == AsyncWorkState::Failed && rec->storage_released)) {
         return false;
     }
+    // Keep only the most recent retired record for diagnostics.
     rec->state = AsyncWorkState::Retired;
+    std::erase_if(m_records, [id](const AsyncWorkRecord& item) {
+        return item.id != id && item.state == AsyncWorkState::Retired;
+    });
     return true;
 }
 

@@ -7,7 +7,7 @@
 // (resolving SMMU multi-mapping aliases), resource identities and versions, image subresources,
 // unknown extents, mapping generations, queues, timelines, and command classes.
 //
-// Zero runtime cost when disabled (`!Enabled()`).
+// Tracking is opt-in. The normal renderer keeps its existing synchronization.
 #pragma once
 
 #include <algorithm>
@@ -22,6 +22,7 @@
 #include <optional>
 #include <span>
 #include <string>
+#include <thread>
 #include <unordered_map>
 #include <utility>
 #include <vector>
@@ -164,6 +165,7 @@ struct ResourceRef {
     std::uint64_t mapping_gen = 0;
     std::uint64_t address_space = 0;
     std::uint64_t device_addr = 0;
+    constexpr bool operator==(const ResourceRef&) const noexcept = default;
 };
 
 /// Canonical physical byte interval [begin, end).
@@ -245,6 +247,9 @@ struct CommandHazardSummary {
     bool has_cross_tick = false;
     bool has_cross_queue = false;
     bool used_chunk_summary = false;
+    // A negative alias/tick result is not proof of independence for an unknown extent.
+    bool has_unknown = false;
+    bool producer_sets_complete = true;
     std::uint64_t latest_raw_producer = 0;
     std::uint64_t latest_war_producer = 0;
     std::uint64_t latest_waw_producer = 0;
@@ -289,11 +294,11 @@ struct DependencyStats {
     std::uint64_t lifetime_violations = 0;
     std::uint64_t stale_version_accesses = 0;
 
-    // Lot 3 & Lot 4 readiness evidence (first-consumer distances, transfers, barriers).
+    // Diagnostic distances. The first conflict may be an overwrite.
     std::uint64_t first_consumers_recorded = 0;
     std::uint64_t compute_with_writes = 0;
     std::uint64_t compute_immediate_consumer = 0; // first consumer is the very next command
-    std::uint64_t compute_delayed_consumer = 0;   // >= 1 independent command before consumer
+    std::uint64_t compute_delayed_consumer = 0;   // >= 1 intervening command before conflict
     std::uint64_t compute_independent_cmds_sum = 0;
     std::uint64_t compute_same_submission_consumer = 0;
     std::uint64_t compute_cross_submission_consumer = 0;
@@ -342,8 +347,7 @@ template <typename DeviceMemory, typename OnSpanFn>
         return false;
     }
     const std::uint64_t end = device_addr + size;
-    const std::uint64_t first_page_end = (device_addr | kPageMask) + 1;
-    if (end <= first_page_end) {
+    if (size <= kPageSize - (device_addr & kPageMask)) {
         const std::uint64_t phys = device_memory.GetPhysicalRawAddressFromDAddr(device_addr);
         if (phys == 0 || phys > std::numeric_limits<std::uint64_t>::max() - size) {
             return false;
@@ -358,9 +362,8 @@ template <typename DeviceMemory, typename OnSpanFn>
     std::uint64_t run_dev_begin = 0;
     std::uint64_t cursor = device_addr;
     while (cursor < end) {
-        const std::uint64_t page_end = (cursor | kPageMask) + 1;
-        const std::uint64_t piece_end = page_end < end ? page_end : end;
-        const std::uint64_t piece_size = piece_end - cursor;
+        const std::uint64_t piece_size = std::min(end - cursor, kPageSize - (cursor & kPageMask));
+        const std::uint64_t piece_end = cursor + piece_size;
         const std::uint64_t phys = device_memory.GetPhysicalRawAddressFromDAddr(cursor);
         if (phys == 0 || phys > std::numeric_limits<std::uint64_t>::max() - piece_size) {
             all_mapped = false;
@@ -506,12 +509,13 @@ public:
         if (enabled && oracle_window_commands != 0) {
             m_shadow_tracker = std::make_unique<PhysicalDependencyTracker>();
             m_shadow_tracker->SetEnabled(true);
+            m_shadow_tracker->m_exact_unknown_sets = true;
         }
     }
 
     void Reset();
 
-    /// Begins recording accesses for one command. Nested calls are ignored (first owner wins so
+    /// Begins recording accesses for one command. Same-thread nested calls are ignored (first owner wins so
     /// shared cache helpers called inside a rasterizer Draw/Compute scope join the outer command).
     /// Returns true if this call opened a new command scope (caller must call `EndCommand`).
     bool BeginCommand(const CommandDescriptor& desc);
@@ -530,7 +534,7 @@ public:
         const std::uint64_t map_gen =
             resource.mapping_gen != 0 ? resource.mapping_gen : ActiveMappingGen();
         if (size > kPageSize && map_gen != 0 &&
-            TryAddCachedDeviceAccess(device_addr, size, map_gen, intent, stage, resource,
+            TryAddCachedDeviceAccess(&device_memory, device_addr, size, map_gen, intent, stage, resource,
                                      subresource, write_certainty)) {
             return;
         }
@@ -542,7 +546,7 @@ public:
                 [&](PhysicalInterval phys, std::uint64_t dev_base) {
                     spans.push_back(CachedSpan{phys, dev_base});
                 });
-            StoreAndAddCachedDeviceAccess(device_addr, size, map_gen, all_mapped, std::move(spans),
+            StoreAndAddCachedDeviceAccess(&device_memory, device_addr, size, map_gen, all_mapped, std::move(spans),
                                           intent, stage, resource, subresource, write_certainty);
             return;
         }
@@ -604,7 +608,7 @@ public:
     /// cross-checks the independent oracle if enabled, and returns the hazard summary.
     CommandHazardSummary EndCommand();
 
-    /// Records a standalone barrier/sync event (counts barriers without pending unresolved hazard).
+    /// Counts guest barriers with no intervening access. This does not prove API visibility.
     void RecordBarrier(std::uint64_t tick, QueueId queue = QueueId::Graphics,
                        std::uint32_t pass_id = 0, std::uint64_t mapping_gen = 0);
 
@@ -618,20 +622,29 @@ public:
 
     /// Notifies a render-pass boundary (increments internal pass counter when caller passes 0).
     std::uint32_t NextPassId() noexcept {
-        return ++m_pass_counter;
-    }
-
-    [[nodiscard]] std::uint32_t CurrentPassId() const noexcept {
+        std::scoped_lock lock{m_mutex};
+        m_last_command = {};
+        ++m_pass_counter;
+        if (SelectRecordingLocked()) {
+            m_active_command.pass_id = m_pass_counter;
+        }
         return m_pass_counter;
     }
 
-    /// Snapshot of one live writer or reader interval overlapping a physical query.
+    [[nodiscard]] std::uint32_t CurrentPassId() const noexcept {
+        std::scoped_lock lock{m_mutex};
+        return m_pass_counter;
+    }
+
+    /// An unknown sentinel covers the queried range conservatively on its queue.
     struct LiveSpanOwner {
         PhysicalInterval range{};
         CommandRecord cmd{};
         ResourceRef resource{};
         ImageSubresource subresource{};
         WriteCertainty write_certainty = WriteCertainty::ProvenFull;
+        AccessStage stage{};
+        bool unknown = false;
     };
 
     /// Reclaims live entries belonging to commands whose submission tick on their queue has
@@ -695,6 +708,9 @@ private:
         std::uint64_t retired_version = 0;
         bool has_retired_version = false;
         TimelinePoint last_use{};
+        TimelinePoint retire_point{};
+        std::uint64_t newest_version = 0;
+        bool untracked_queue = false;
     };
 
     struct PendingAccess {
@@ -707,9 +723,11 @@ private:
         static constexpr std::uint8_t kHasImage = 1u << 1;
         static constexpr std::uint8_t kHasUnconsumed = 1u << 2;
         static constexpr std::uint8_t kMultiResource = 1u << 3;
-        static constexpr std::uint8_t kMultiQueue = 1u << 4;
+        static constexpr std::uint8_t kMixedTick = 1u << 4;
+        static constexpr std::uint8_t kMixedPass = 1u << 5;
 
         std::vector<std::uint32_t> entries;
+        std::vector<std::uint64_t> serials;
         std::uint32_t latest_entry_id = 0;
         std::uint8_t flags = kDirty;
     };
@@ -720,6 +738,9 @@ private:
         bool has_image_entry = false;
         bool has_unconsumed = false;
         bool has_multiple_resources = false;
+        bool mixed_tick = false;
+        bool mixed_pass = false;
+        std::vector<std::uint64_t> serials;
         std::uint8_t queue_mask = 0;
         std::uint64_t max_serial = 0;
         CommandRecord latest_cmd{};
@@ -793,6 +814,8 @@ private:
     };
 
     struct CachedTranslation {
+        const void* translator = nullptr;
+        std::uint64_t address_space = 0;
         std::uint64_t device_addr = 0;
         std::uint64_t size = 0;
         std::uint64_t mapping_gen = 0;
@@ -802,15 +825,15 @@ private:
 
     static constexpr std::size_t kSpanCacheSize = 8192;
 
-    [[nodiscard]] std::uint64_t ActiveMappingGen() const noexcept;
-    [[nodiscard]] std::uint64_t ActiveGpuMappingGen() const noexcept;
+    [[nodiscard]] std::uint64_t ActiveMappingGen() noexcept;
+    [[nodiscard]] std::uint64_t ActiveGpuMappingGen() noexcept;
     void AddPhysicalAccessLocked(const PhysicalAccess& access);
     void AddUnknownAccessLocked(AccessIntent intent, AccessStage stage, ResourceRef resource);
-    bool TryAddCachedDeviceAccess(std::uint64_t device_addr, std::uint64_t size,
+    bool TryAddCachedDeviceAccess(const void* translator, std::uint64_t device_addr, std::uint64_t size,
                                   std::uint64_t map_gen, AccessIntent intent, AccessStage stage,
                                   const ResourceRef& resource, const ImageSubresource& subresource,
                                   WriteCertainty write_certainty);
-    void StoreAndAddCachedDeviceAccess(std::uint64_t device_addr, std::uint64_t size,
+    void StoreAndAddCachedDeviceAccess(const void* translator, std::uint64_t device_addr, std::uint64_t size,
                                        std::uint64_t map_gen, bool all_mapped,
                                        std::vector<CachedSpan> spans, AccessIntent intent,
                                        AccessStage stage, const ResourceRef& resource,
@@ -831,14 +854,25 @@ private:
     std::uint64_t m_query_epoch = 0;
     std::uint64_t m_latest_mapping_gen = 0;
 
+    // Cache the current producer inline. Only interleaved command scopes need
+    // extra storage. Never wait for another thread while holding a cache lock.
+    struct Recording {
+        std::thread::id owner;
+        CommandRecord command;
+        std::vector<PendingAccess> reads;
+        std::vector<PendingAccess> writes;
+    };
+    bool SelectRecordingLocked() noexcept;
+    std::thread::id m_owner{};
+    std::vector<Recording> m_suspended;
+    bool m_interleaved = false;
     bool m_has_active_command = false;
     CommandRecord m_active_command{};
     std::vector<PendingAccess> m_pending_reads;
     std::vector<PendingAccess> m_pending_writes;
 
     // Split ordered hierarchical physical spatial indices (ProvenFull Write vs PossiblePartial
-    // Write vs Read) with O(1) 256 KiB PageChunk summaries so large buffer reads/writes do not
-    // re-scan thousands of prior CPU writes or partial writes.
+    // Write vs Read). Homogeneous pages retain the complete list of serials.
     std::vector<LiveEntry> m_entries;
     std::vector<std::uint32_t> m_free_entries;
     std::size_t m_live_entry_count = 0;
@@ -860,12 +894,19 @@ private:
 
     // First-consumer and adjacent-transfer / barrier readiness tracking.
     std::unordered_map<std::uint64_t, ProducerTrack> m_writers;
-    std::uint64_t m_last_command_serial = 0;
-    CommandClass m_last_command_class = CommandClass::Draw;
-    std::uint64_t m_unbarriered_writes = 0;
+    CommandRecord m_last_command{};
+    bool m_pending_memory_access = false;
+    bool m_exact_unknown_sets = false;
 
     // Resource lifetime / version tracking (I4).
     std::unordered_map<ResourceKey, ResourceLife, ResourceKeyHash> m_resource_life;
+    // Retain a bounded diagnostic history after the last in-flight use completes.
+    struct RetiredVersion {
+        ResourceKey key{};
+        std::uint64_t version = 0;
+    };
+    static constexpr std::size_t kRetiredSlots = 4096;
+    std::vector<RetiredVersion> m_retired_versions;
 
     // Independent ordered reference oracle (optional verification cross-check).
     bool m_oracle_enabled = false;
@@ -919,7 +960,7 @@ private:
 [[nodiscard]] std::uint64_t NextResourceUid() noexcept;
 
 /// Active process-level dependency tracker hook used by IR verification reporting.
-[[nodiscard]] PhysicalDependencyTracker* ActiveDependencyTracker() noexcept;
+[[nodiscard]] std::string ActiveDependencyReport();
 void SetActiveDependencyTracker(PhysicalDependencyTracker* tracker) noexcept;
 void ClearActiveDependencyTracker(PhysicalDependencyTracker* expected) noexcept;
 

@@ -432,12 +432,12 @@ void TestAsyncWorkLifecycleStates() {
     assert(lifecycle.Find(id_cancel) != nullptr);
     assert(lifecycle.Find(id_cancel)->state == AsyncWorkState::Recorded);
     assert(!lifecycle.Retire(id_cancel)); // Cannot retire while Recorded.
-    assert(!lifecycle.CanCommitReadback(id_cancel, 1, false));
+    assert(!lifecycle.CanCommitReadback(id_cancel, 1, false, 100));
     assert(lifecycle.CancelBeforeSubmit(id_cancel));
     assert(lifecycle.Find(id_cancel)->state == AsyncWorkState::Cancelled);
     assert(lifecycle.Find(id_cancel)->waiters_released);
     assert(!lifecycle.Find(id_cancel)->completion_published);
-    assert(!lifecycle.CanCommitReadback(id_cancel, 1, false));
+    assert(!lifecycle.CanCommitReadback(id_cancel, 1, false, 100));
     assert(lifecycle.Retire(id_cancel));
     assert(lifecycle.Find(id_cancel)->state == AsyncWorkState::Retired);
 
@@ -452,7 +452,7 @@ void TestAsyncWorkLifecycleStates() {
 
     const TimelinePoint done_early = TimelinePoint::Single(QueueId::Graphics, 41);
     assert(lifecycle.PollCompletions(done_early).empty());
-    assert(!lifecycle.CanCommitReadback(id_ok, 5, false));
+    assert(!lifecycle.CanCommitReadback(id_ok, 5, false, 200));
 
     const TimelinePoint done_ok = TimelinePoint::Single(QueueId::Graphics, 42);
     const std::vector<std::uint64_t> done_ids = lifecycle.PollCompletions(done_ok);
@@ -460,11 +460,13 @@ void TestAsyncWorkLifecycleStates() {
     assert(lifecycle.Find(id_ok)->state == AsyncWorkState::Completed);
     assert(lifecycle.Find(id_ok)->completion_published);
     // Exact match and no newer CPU write -> safe to commit readback.
-    assert(lifecycle.CanCommitReadback(id_ok, 5, false));
+    assert(lifecycle.CanCommitReadback(id_ok, 5, false, 200));
     // Newer CPU write -> MUST refuse delayed readback!
-    assert(!lifecycle.CanCommitReadback(id_ok, 5, true));
+    assert(!lifecycle.CanCommitReadback(id_ok, 5, true, 200));
     // Remapped destination -> MUST refuse delayed readback!
-    assert(!lifecycle.CanCommitReadback(id_ok, 6, false));
+    assert(!lifecycle.CanCommitReadback(id_ok, 6, false, 200));
+    assert(!lifecycle.CanCommitReadback(id_ok, 0, false, 200));
+    assert(!lifecycle.CanCommitReadback(id_ok, 5, false, 201));
     assert(lifecycle.Retire(id_ok));
 
     // 3. Recorded -> Submitted -> Failed (post-submit failure) & OnDeviceLoss().
@@ -475,7 +477,9 @@ void TestAsyncWorkLifecycleStates() {
     assert(lifecycle.Find(id_fail)->state == AsyncWorkState::Failed);
     assert(lifecycle.Find(id_fail)->waiters_released);
     assert(!lifecycle.Find(id_fail)->completion_published);
-    assert(!lifecycle.CanCommitReadback(id_fail, 7, false));
+    assert(!lifecycle.CanCommitReadback(id_fail, 7, false, 300));
+    assert(!lifecycle.Retire(id_fail));
+    assert(lifecycle.PollCompletions(fail_pt).empty());
     assert(lifecycle.Retire(id_fail));
 
     // 4. Device loss transitions in-flight Submitted -> Failed and Recorded -> Cancelled.
@@ -486,8 +490,8 @@ void TestAsyncWorkLifecycleStates() {
     assert(lifecycle.OnDeviceLoss() == 2);
     assert(lifecycle.Find(id_dl_rec)->state == AsyncWorkState::Cancelled);
     assert(lifecycle.Find(id_dl_sub)->state == AsyncWorkState::Failed);
-    assert(!lifecycle.CanCommitReadback(id_dl_rec, 9, false));
-    assert(!lifecycle.CanCommitReadback(id_dl_sub, 9, false));
+    assert(!lifecycle.CanCommitReadback(id_dl_rec, 9, false, 400));
+    assert(!lifecycle.CanCommitReadback(id_dl_sub, 9, false, 400));
     assert(lifecycle.Retire(id_dl_rec));
     assert(lifecycle.Retire(id_dl_sub));
 }

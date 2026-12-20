@@ -859,7 +859,8 @@ void TestSection18AcceptanceSuite() {
         // Prior known write must STILL be live alongside the unknown write!
         const std::vector<PhysicalDependencyTracker::LiveSpanOwner> owners =
             tracker.QueryLiveProducers({0xA00000, 0xA01000});
-        assert(owners.size() == 1 && owners[0].cmd.serial == known_w.serial);
+        assert(owners.size() == 2 && owners[0].cmd.serial == known_w.serial);
+        assert(owners[1].unknown && owners[1].cmd.serial == unk_w.serial);
 
         // Reading [0xA00000, 0xA01000) sees BOTH known_w and unk_w (count == 2).
         assert(tracker.BeginCommand({.kind = CommandClass::Draw, .tick = 1}));
@@ -1005,7 +1006,7 @@ void TestSection18AcceptanceSuite() {
                                    .stage = AccessStage::Host});
         const CommandHazardSummary tick2_w = tracker.EndCommand();
 
-        // Reading full 4 KiB page [0xE00000, 0xE01000) twice: second hits 4 KiB PageBucket O(1).
+        // Repeated reads must retain every distinct producer of a mixed page.
         for (int pass = 0; pass < 2; ++pass) {
             assert(tracker.BeginCommand({.kind = CommandClass::Draw, .tick = 2}));
             tracker.AddPhysicalAccess({.range = {0xE00000, 0xE01000},
@@ -1013,6 +1014,7 @@ void TestSection18AcceptanceSuite() {
                                        .stage = AccessStage::Uniform});
             const CommandHazardSummary rd = tracker.EndCommand();
             assert(rd.has_raw && rd.latest_raw_producer == last_tick1_serial);
+            assert(rd.has_cross_tick && rd.raw_producer_count == 32);
         }
         // Pruning completed tick 1 reclaims all 32 tick-1 entries while keeping tick-2 entries live!
         const std::size_t pruned =
@@ -1025,6 +1027,176 @@ void TestSection18AcceptanceSuite() {
     }
 }
 
+void TestReviewRegressions() {
+    PhysicalDependencyTracker tracker;
+    tracker.SetEnabled(true);
+    const auto access = [&](AccessIntent intent, std::uint64_t begin, std::uint64_t size,
+                            std::uint64_t tick, std::uint64_t resource) {
+        assert(tracker.BeginCommand({.kind = CommandClass::BufferCopy, .tick = tick}));
+        tracker.AddPhysicalAccess({.range = {begin, begin + size}, .intent = intent,
+                                   .resource = {.domain = ResourceDomain::Buffer, .id = resource}});
+        return tracker.EndCommand();
+    };
+    for (int mode = 0; mode < 3; ++mode) {
+        for (const std::uint64_t size : {4096ULL, 262144ULL}) {
+            tracker.Reset();
+            tracker.SetOracleEnabled(mode != 0, mode == 2 ? 32 : 0);
+            access(AccessIntent::Write, 0x40000, 128, 1, 1);
+            access(AccessIntent::Write, 0x40100, 128, 2, 2);
+            for (int repeat = 0; repeat < 2; ++repeat) {
+                const CommandHazardSummary read = access(AccessIntent::Read, 0x40000, size, 2, 2);
+                assert(read.has_raw && read.has_alias && read.has_cross_tick);
+                assert(read.producer_sets_complete && read.raw_producer_count == 2);
+            }
+            const CommandHazardSummary overwrite = access(AccessIntent::Write, 0x40000, size, 2, 2);
+            assert(overwrite.has_war && overwrite.has_waw && overwrite.waw_producer_count == 2);
+            assert(overwrite.has_cross_tick && overwrite.has_alias);
+            AssertOracleClean(tracker.GetStats());
+
+            // Exercise the shortcut even in full-history verification mode.
+            tracker.Reset();
+            assert(tracker.BeginCommand({.tick = 1}));
+            for (const std::uint64_t start : {0x40000ULL, 0x40100ULL}) {
+                tracker.AddPhysicalAccess({.range = {start, start + 64}, .intent = AccessIntent::Write});
+            }
+            tracker.EndCommand();
+            access(AccessIntent::Read, 0x40000, size, 2, 2);
+            const CommandHazardSummary fast = access(AccessIntent::Read, 0x40000, size, 2, 2);
+            assert(fast.used_chunk_summary && fast.has_cross_tick && fast.raw_producer_count == 1);
+            AssertOracleClean(tracker.GetStats());
+        }
+    }
+
+    for (const std::uint64_t size : {4096ULL, 262144ULL}) {
+        tracker.Reset();
+        tracker.SetOracleEnabled(true);
+        for (std::uint64_t i = 0; i < 160; ++i) {
+            access(AccessIntent::Write, 0x40000 + i * 16, 8, i + 1, 1);
+        }
+        const CommandHazardSummary first = access(AccessIntent::Read, 0x40000, size, 160, 1);
+        const CommandHazardSummary second = access(AccessIntent::Read, 0x40000, size, 160, 1);
+        assert(second.used_chunk_summary && second.has_cross_tick && !second.has_alias);
+        assert(second.raw_producer_count == 160 && first.raw_producer_hash == second.raw_producer_hash);
+        AssertOracleClean(tracker.GetStats());
+    }
+    // A newer producer on the same page cannot hide an unknown write until
+    // the whole requested interval is covered. Insert the spans out of order.
+    tracker.Reset();
+    tracker.SetOracleEnabled(true);
+    assert(tracker.BeginCommand({.tick = 1}));
+    tracker.AddUnknownAccess(AccessIntent::Write, AccessStage::Storage);
+    tracker.EndCommand();
+    access(AccessIntent::Write, 7168, 1024, 2, 1);
+    access(AccessIntent::Write, 4096, 2048, 2, 1);
+    for (int i = 0; i < 2; ++i) {
+        const CommandHazardSummary gap = access(AccessIntent::Read, 4096, 4096, 2, 1);
+        assert(gap.has_unknown && gap.raw_producer_count == 3);
+    }
+    access(AccessIntent::Write, 6144, 1024, 2, 1);
+    for (int i = 0; i < 2; ++i) {
+        const CommandHazardSummary full = access(AccessIntent::Read, 4096, 4096, 2, 1);
+        assert(!full.has_unknown && full.raw_producer_count == 3);
+    }
+    AssertOracleClean(tracker.GetStats());
+
+    // A pitched download must preserve the prior producer of row padding.
+    tracker.Reset();
+    access(AccessIntent::Write, 4096, 512, 1, 1);
+    assert(tracker.BeginCommand({.kind = CommandClass::ImageTransfer, .tick = 2}));
+    tracker.AddPhysicalAccess({.range = {4096, 4608}, .intent = AccessIntent::ReadWrite,
+                               .stage = AccessStage::Transfer,
+                               .write_certainty = WriteCertainty::PossiblePartial});
+    assert(tracker.EndCommand().has_raw);
+    assert(access(AccessIntent::Read, 4224, 4, 3, 1).raw_producer_count == 2);
+    AssertOracleClean(tracker.GetStats());
+
+    tracker.Reset();
+    tracker.SetOracleEnabled(false);
+    access(AccessIntent::Read, 4096, 64, 1, 1);
+    tracker.RecordBarrier(1);
+    assert(access(AccessIntent::Write, 4096, 64, 1, 1).has_war);
+    access(AccessIntent::Write, 8192, 64, 2, 1);
+    tracker.RecordMappingChange(2);
+    access(AccessIntent::Write, 12288, 64, 2, 1);
+    assert(tracker.GetStats().barriers_without_hazard == 0);
+    assert(tracker.GetStats().adjacent_independent_transfers == 0);
+    assert(tracker.GetStats().adjacent_dependent_transfers == 0);
+
+    tracker.Reset();
+    assert(tracker.BeginCommand({.tick = 1}));
+    tracker.AddUnknownAccess(AccessIntent::ReadWrite, AccessStage::Storage);
+    tracker.EndCommand();
+    assert(tracker.QueryLiveReaders({4096, 4160}).at(0).unknown);
+    assert(tracker.QueryLiveProducers({4096, 4160}).at(0).unknown);
+    assert(access(AccessIntent::Read, 4096, 64, 2, 1).has_unknown);
+
+    tracker.Reset();
+    assert(tracker.BeginCommand({.tick = 1}));
+    for (std::uint64_t version = 1; version <= 2; ++version) {
+        tracker.AddPhysicalAccess({.range = {4096, 4160}, .intent = AccessIntent::Write,
+                                   .stage = version == 1 ? AccessStage::Transfer : AccessStage::Storage,
+                                   .resource = {.domain = ResourceDomain::Buffer, .id = 1,
+                                                .version = version}});
+    }
+    tracker.EndCommand();
+    const std::vector<PhysicalDependencyTracker::LiveSpanOwner> owners =
+        tracker.QueryLiveProducers({4096, 4160});
+    assert(owners.size() == 2 && owners[0].resource.version != owners[1].resource.version);
+    assert(owners[0].stage != owners[1].stage);
+
+    tracker.Reset();
+    assert(tracker.BeginCommand({.kind = CommandClass::Draw, .tick = 1}));
+    assert(!tracker.BeginCommand({.kind = CommandClass::Draw, .tick = 1}));
+    tracker.AddPhysicalAccess({.range = {4096, 4160}, .intent = AccessIntent::Write});
+    std::thread notifier([&] {
+        assert(tracker.BeginCommand({.kind = CommandClass::CpuWrite, .tick = 2}));
+        tracker.AddPhysicalAccess({.range = {8192, 8256}, .intent = AccessIntent::Write});
+        assert(tracker.EndCommand().has_unknown);
+    });
+    notifier.join();
+    assert(tracker.EndCommand().has_unknown);
+    assert(tracker.GetStats().total_commands == 2);
+    for (const PhysicalDependencyTracker::LiveSpanOwner& owner : tracker.QueryLiveProducers({8192, 8256})) {
+        assert(owner.unknown || owner.cmd.kind == CommandClass::CpuWrite);
+    }
+    tracker.Reset();
+    MockDeviceMemory devices[2];
+    for (std::uint64_t i = 0; i < 2; ++i) {
+        devices[i].MapPage(4096, 65536 + 16384 * i);
+        devices[i].MapPage(8192, 69632 + 16384 * i);
+        assert(tracker.BeginCommand({.tick = i + 1, .mapping_gen = 1}));
+        tracker.AddDeviceAccess(devices[i], 4096, 8192, i ? AccessIntent::Read : AccessIntent::Write,
+                                AccessStage::Transfer);
+        assert(!tracker.EndCommand().has_raw);
+    }
+    struct LastPage {
+        std::uint64_t GetPhysicalRawAddressFromDAddr(std::uint64_t address) const {
+            assert(address != 0);
+            return 4096;
+        }
+    };
+    assert(TranslateDeviceToPhysicalSpans(LastPage{}, UINT64_MAX - 16, 8,
+        [](PhysicalInterval interval, std::uint64_t) { assert(interval.Size() == 8); }));
+
+    tracker.Reset();
+    std::size_t baseline = 0;
+    for (std::uint64_t i = 1; i <= 20000; ++i) {
+        access(AccessIntent::Write, 4096, 64, i, i);
+        const TimelinePoint point = TimelinePoint::Single(QueueId::Graphics, i);
+        tracker.RecordResourceRetire(ResourceDomain::Buffer, i, 1, point, {});
+        if (i % 10000 == 0) {
+            tracker.PruneCompleted(point);
+            assert(tracker.GetStats().live_entries == 0);
+            if (baseline) {
+                assert(tracker.EstimateMemoryBytes() <= baseline);
+            }
+            baseline = tracker.EstimateMemoryBytes();
+        }
+    }
+    access(AccessIntent::Read, 4096, 64, 20001, 20000);
+    assert(tracker.GetStats().stale_version_accesses == 1);
+}
+
 } // namespace
 
 int main() {
@@ -1035,6 +1207,7 @@ int main() {
     TestRandomizedOracleFuzz();
     TestWindowedShadowOracleMode();
     TestSection18AcceptanceSuite();
+    TestReviewRegressions();
     std::printf("PASS: physical_dependencies_test (all invariants + Section 18 + 1200-cmd oracle fuzz)\n");
     return 0;
 }

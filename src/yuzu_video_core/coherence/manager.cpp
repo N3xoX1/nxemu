@@ -33,10 +33,6 @@ bool EnvIrVerifyEnabled() noexcept {
 
 } // namespace
 
-PhysicalDependencyTracker* Manager::ActiveDependencyTracker() noexcept {
-    return VideoCommon::Coherence::ActiveDependencyTracker();
-}
-
 Manager::Manager(bool enable_verify_tracking)
     : m_gpu_write_history(std::make_unique<GpuWriteHistory<>>()),
       m_compute_writes(std::make_unique<ComputeWriteHistory>()),
