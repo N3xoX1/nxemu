@@ -418,14 +418,18 @@ void TestRandomizedOracleFuzz() {
     for (int step = 0; step < kCommands; ++step) {
         const CommandClass kind = static_cast<CommandClass>(rng() % 12);
         const std::uint64_t tick = 1 + static_cast<std::uint64_t>(step / 16);
+        const QueueId queue = static_cast<QueueId>(rng() % 3);
         const std::uint32_t pass_id = 1 + static_cast<std::uint32_t>(step / 6);
-        assert(tracker.BeginCommand({.kind = kind, .tick = tick, .pass_id = pass_id}));
+        assert(tracker.BeginCommand(
+            {.kind = kind, .tick = tick, .queue = queue, .pass_id = pass_id}));
 
         const int num_accesses = 1 + static_cast<int>(rng() % 5);
         for (int a = 0; a < num_accesses; ++a) {
             const int roll = static_cast<int>(rng() % 100);
             const AccessIntent intent = static_cast<AccessIntent>(rng() % 3);
             const AccessStage stage = static_cast<AccessStage>(rng() % 10);
+            const WriteCertainty certainty =
+                (rng() % 2 == 0) ? WriteCertainty::ProvenFull : WriteCertainty::PossiblePartial;
             if (roll < 4) {
                 tracker.AddUnknownAccess(intent, stage);
                 continue;
@@ -452,7 +456,8 @@ void TestRandomizedOracleFuzz() {
                      .intent = intent,
                      .stage = stage,
                      .resource = {.domain = ResourceDomain::Image, .id = img_id, .version = 1},
-                     .subresource = sub});
+                     .subresource = sub,
+                     .write_certainty = certainty});
                 continue;
             }
             // Buffer/raw access: mix small, page-straddling, and large spans across overlapping pool.
@@ -468,7 +473,8 @@ void TestRandomizedOracleFuzz() {
                  .resource = {.domain = ResourceDomain::Buffer,
                               .id = 100 + (rng() % 6),
                               .version = 1,
-                              .device_addr = base + (rng() % 2 == 0 ? 0 : 0x50000000ull)}});
+                              .device_addr = base + (rng() % 2 == 0 ? 0 : 0x50000000ull)},
+                 .write_certainty = certainty});
         }
         (void)tracker.EndCommand();
     }
@@ -755,6 +761,229 @@ void TestSection18AcceptanceSuite() {
         const CommandHazardSummary read_3d = tracker.EndCommand();
         assert(read_3d.has_raw);
         AssertOracleClean(tracker.GetStats());
+    }
+
+    // 7. WriteCertainty::PossiblePartial NEVER discards a prior ProvenFull writer; same-queue
+    //    identical PossiblePartial coalesces without dropping ProvenFull, cross-queue, or aliases.
+    {
+        PhysicalDependencyTracker tracker;
+        tracker.SetEnabled(true);
+        tracker.SetOracleEnabled(true);
+
+        // Cmd 1: ProvenFull clear of [0x900000, 0x901000).
+        assert(tracker.BeginCommand(
+            {.kind = CommandClass::Clear, .tick = 1, .queue = QueueId::Graphics}));
+        tracker.AddPhysicalAccess({.range = {0x900000, 0x901000},
+                                   .intent = AccessIntent::Write,
+                                   .stage = AccessStage::RenderTarget,
+                                   .resource = {.domain = ResourceDomain::Image, .id = 400},
+                                   .write_certainty = WriteCertainty::ProvenFull});
+        const CommandHazardSummary c1 = tracker.EndCommand();
+
+        // Cmd 2: PossiblePartial RT draw on Graphics queue over the same range -> keeps Cmd 1!
+        assert(tracker.BeginCommand(
+            {.kind = CommandClass::Draw, .tick = 1, .queue = QueueId::Graphics}));
+        tracker.AddPhysicalAccess({.range = {0x900000, 0x901000},
+                                   .intent = AccessIntent::ReadWrite,
+                                   .stage = AccessStage::RenderTarget,
+                                   .resource = {.domain = ResourceDomain::Image, .id = 400},
+                                   .write_certainty = WriteCertainty::PossiblePartial});
+        const CommandHazardSummary c2 = tracker.EndCommand();
+        assert(c2.has_raw && c2.has_waw && c2.latest_raw_producer == c1.serial);
+
+        // Cmd 3: Another PossiblePartial RT draw on Graphics queue -> coalesces Cmd 2, keeps Cmd 1!
+        assert(tracker.BeginCommand(
+            {.kind = CommandClass::Draw, .tick = 1, .queue = QueueId::Graphics}));
+        tracker.AddPhysicalAccess({.range = {0x900000, 0x901000},
+                                   .intent = AccessIntent::ReadWrite,
+                                   .stage = AccessStage::RenderTarget,
+                                   .resource = {.domain = ResourceDomain::Image, .id = 400},
+                                   .write_certainty = WriteCertainty::PossiblePartial});
+        const CommandHazardSummary c3 = tracker.EndCommand();
+        assert(c3.raw_producer_count == 2 && c3.waw_producer_count == 2);
+
+        // Cmd 4: PossiblePartial compute store on Compute queue -> MUST keep Cmd 1 AND Cmd 3!
+        constexpr QueueId kComputeQueue = static_cast<QueueId>(1);
+        constexpr QueueId kHostQueue = static_cast<QueueId>(2);
+        assert(tracker.BeginCommand(
+            {.kind = CommandClass::Compute, .tick = 2, .queue = kComputeQueue}));
+        tracker.AddPhysicalAccess({.range = {0x900000, 0x901000},
+                                   .intent = AccessIntent::ReadWrite,
+                                   .stage = AccessStage::Compute,
+                                   .resource = {.domain = ResourceDomain::Image, .id = 400},
+                                   .write_certainty = WriteCertainty::PossiblePartial});
+        const CommandHazardSummary c4 = tracker.EndCommand();
+        assert(c4.has_cross_queue && c4.raw_producer_count == 2);
+
+        // Live producers must include ALL THREE: c1 (ProvenFull), c3 (Graphics), c4 (Compute)!
+        const std::vector<PhysicalDependencyTracker::LiveSpanOwner> owners =
+            tracker.QueryLiveProducers({0x900000, 0x901000});
+        assert(owners.size() == 3);
+        assert(owners[0].cmd.serial == c1.serial &&
+               owners[0].write_certainty == WriteCertainty::ProvenFull);
+        assert(owners[1].cmd.serial == c3.serial &&
+               owners[1].write_certainty == WriteCertainty::PossiblePartial);
+        assert(owners[2].cmd.serial == c4.serial &&
+               owners[2].write_certainty == WriteCertainty::PossiblePartial);
+
+        // Cmd 5: Readback sees all 3 live producers (raw_producer_count == 3).
+        assert(tracker.BeginCommand(
+            {.kind = CommandClass::CpuReadback, .tick = 3, .queue = kHostQueue}));
+        tracker.AddPhysicalAccess({.range = {0x900000, 0x901000},
+                                   .intent = AccessIntent::Read,
+                                   .stage = AccessStage::Host});
+        const CommandHazardSummary c5 = tracker.EndCommand();
+        assert(c5.has_raw && c5.raw_producer_count == 3 && c5.latest_raw_producer == c4.serial);
+        AssertOracleClean(tracker.GetStats());
+    }
+
+    // 8. UnknownWrite NEVER discards prior known live writers/readers; ProvenFull covers it,
+    //    PossiblePartial does not.
+    {
+        PhysicalDependencyTracker tracker;
+        tracker.SetEnabled(true);
+        tracker.SetOracleEnabled(true);
+
+        assert(tracker.BeginCommand({.kind = CommandClass::CpuWrite, .tick = 1}));
+        tracker.AddPhysicalAccess({.range = {0xA00000, 0xA01000},
+                                   .intent = AccessIntent::Write,
+                                   .stage = AccessStage::Host,
+                                   .write_certainty = WriteCertainty::ProvenFull});
+        const CommandHazardSummary known_w = tracker.EndCommand();
+
+        assert(tracker.BeginCommand({.kind = CommandClass::Compute, .tick = 1}));
+        tracker.AddUnknownAccess(AccessIntent::Write, AccessStage::Compute);
+        const CommandHazardSummary unk_w = tracker.EndCommand();
+        assert(unk_w.has_waw && unk_w.latest_waw_producer == known_w.serial);
+
+        // Prior known write must STILL be live alongside the unknown write!
+        const std::vector<PhysicalDependencyTracker::LiveSpanOwner> owners =
+            tracker.QueryLiveProducers({0xA00000, 0xA01000});
+        assert(owners.size() == 1 && owners[0].cmd.serial == known_w.serial);
+
+        // Reading [0xA00000, 0xA01000) sees BOTH known_w and unk_w (count == 2).
+        assert(tracker.BeginCommand({.kind = CommandClass::Draw, .tick = 1}));
+        tracker.AddPhysicalAccess({.range = {0xA00000, 0xA01000},
+                                   .intent = AccessIntent::Read,
+                                   .stage = AccessStage::Uniform});
+        const CommandHazardSummary read_both = tracker.EndCommand();
+        assert(read_both.has_raw && read_both.raw_producer_count == 2 &&
+               read_both.latest_raw_producer == unk_w.serial);
+
+        // A ProvenFull overwrite of [0xA00000, 0xA01000) hides BOTH known_w and unk_w for that
+        // range, so a subsequent read sees only this single ProvenFull producer (count == 1).
+        assert(tracker.BeginCommand({.kind = CommandClass::BufferClear, .tick = 2}));
+        tracker.AddPhysicalAccess({.range = {0xA00000, 0xA01000},
+                                   .intent = AccessIntent::Write,
+                                   .stage = AccessStage::Transfer,
+                                   .write_certainty = WriteCertainty::ProvenFull});
+        const CommandHazardSummary full_clear = tracker.EndCommand();
+
+        assert(tracker.BeginCommand({.kind = CommandClass::Draw, .tick = 2}));
+        tracker.AddPhysicalAccess({.range = {0xA00000, 0xA01000},
+                                   .intent = AccessIntent::Read,
+                                   .stage = AccessStage::Uniform});
+        const CommandHazardSummary read_after = tracker.EndCommand();
+        assert(read_after.has_raw && read_after.raw_producer_count == 1 &&
+               read_after.latest_raw_producer == full_clear.serial);
+        AssertOracleClean(tracker.GetStats());
+    }
+
+    // 9. Cross-queue per-queue WAR verification & aliased attachment slots (slot 0 written,
+    //    slot 1 aliased masked read-only).
+    {
+        PhysicalDependencyTracker tracker;
+        tracker.SetEnabled(true);
+        tracker.SetOracleEnabled(true);
+
+        assert(tracker.BeginCommand(
+            {.kind = CommandClass::Draw, .tick = 1, .queue = QueueId::Graphics}));
+        tracker.AddPhysicalAccess({.range = {0xB00000, 0xB01000},
+                                   .intent = AccessIntent::Read,
+                                   .stage = AccessStage::Texture,
+                                   .resource = {.domain = ResourceDomain::Image, .id = 500}});
+        const CommandHazardSummary rg = tracker.EndCommand();
+
+        constexpr QueueId kComputeQueue = static_cast<QueueId>(1);
+        assert(tracker.BeginCommand(
+            {.kind = CommandClass::Compute, .tick = 1, .queue = kComputeQueue}));
+        tracker.AddPhysicalAccess({.range = {0xB00000, 0xB01000},
+                                   .intent = AccessIntent::Read,
+                                   .stage = AccessStage::Compute,
+                                   .resource = {.domain = ResourceDomain::Image, .id = 500}});
+        const CommandHazardSummary rc = tracker.EndCommand();
+
+        // Aliased attachment slots in one draw: slot 0 writes PossiblePartial, slot 1 reads same
+        // image (masked RT). Must report intra-RW and per-queue WAR on BOTH Graphics and Compute!
+        assert(tracker.BeginCommand(
+            {.kind = CommandClass::Draw, .tick = 2, .queue = QueueId::Graphics}));
+        tracker.AddPhysicalAccess({.range = {0xB00000, 0xB01000},
+                                   .intent = AccessIntent::ReadWrite,
+                                   .stage = AccessStage::RenderTarget,
+                                   .resource = {.domain = ResourceDomain::Image, .id = 500},
+                                   .write_certainty = WriteCertainty::PossiblePartial});
+        tracker.AddPhysicalAccess({.range = {0xB00000, 0xB01000},
+                                   .intent = AccessIntent::Read,
+                                   .stage = AccessStage::RenderTarget,
+                                   .resource = {.domain = ResourceDomain::Image, .id = 500}});
+        const CommandHazardSummary aliased_draw = tracker.EndCommand();
+        assert(aliased_draw.has_intra_rw && aliased_draw.has_war);
+        const std::uint8_t expected_mask =
+            static_cast<std::uint8_t>((1u << static_cast<std::uint8_t>(QueueId::Graphics)) |
+                                      (1u << static_cast<std::uint8_t>(kComputeQueue)));
+        assert(aliased_draw.war_queue_mask == expected_mask);
+        assert(aliased_draw.latest_war_by_queue[static_cast<std::size_t>(QueueId::Graphics)] ==
+               rg.serial);
+        assert(aliased_draw.latest_war_by_queue[static_cast<std::size_t>(kComputeQueue)] ==
+               rc.serial);
+        AssertOracleClean(tracker.GetStats());
+    }
+
+    // 10. Full-history vs windowed-reset oracle comparison on the SAME trace:
+    //     windowed mode explicitly counts oracle_excluded_cross_window > 0; full-history has 0.
+    //     Also verify EstimateMemoryBytes() == 0 when disabled and > 0 when populated.
+    {
+        PhysicalDependencyTracker disabled_tracker;
+        assert(!disabled_tracker.Enabled());
+        assert(disabled_tracker.EstimateMemoryBytes() == 0);
+        assert(disabled_tracker.GetStats().memory_bytes == 0);
+
+        const auto run_trace = [](std::size_t window) -> DependencyStats {
+            PhysicalDependencyTracker tracker;
+            tracker.SetEnabled(true);
+            tracker.SetOracleEnabled(true, window);
+            // Cmd 1: write [0xC00000, 0xC01000).
+            assert(tracker.BeginCommand({.kind = CommandClass::CpuWrite, .tick = 1}));
+            tracker.AddPhysicalAccess({.range = {0xC00000, 0xC01000},
+                                       .intent = AccessIntent::Write,
+                                       .stage = AccessStage::Host});
+            (void)tracker.EndCommand();
+            // 10 unrelated commands to force windowed reset (window = 4).
+            for (std::uint64_t i = 0; i < 10; ++i) {
+                assert(tracker.BeginCommand({.kind = CommandClass::CpuWrite, .tick = 1}));
+                tracker.AddPhysicalAccess({.range = {0xD00000 + i * 0x1000, 0xD00100 + i * 0x1000},
+                                           .intent = AccessIntent::Write,
+                                           .stage = AccessStage::Host});
+                (void)tracker.EndCommand();
+            }
+            // Cmd 12: read [0xC00000, 0xC01000) -> depends on Cmd 1 across window boundary!
+            assert(tracker.BeginCommand({.kind = CommandClass::Draw, .tick = 2}));
+            tracker.AddPhysicalAccess({.range = {0xC00000, 0xC01000},
+                                       .intent = AccessIntent::Read,
+                                       .stage = AccessStage::Uniform});
+            (void)tracker.EndCommand();
+            const DependencyStats st = tracker.GetStats();
+            assert(tracker.EstimateMemoryBytes() > 0);
+            assert(st.memory_bytes > 0 && st.peak_memory_bytes >= st.memory_bytes);
+            AssertOracleClean(st);
+            return st;
+        };
+        const DependencyStats full_st = run_trace(0);
+        const DependencyStats win_st = run_trace(4);
+        assert(full_st.oracle_window_resets == 0);
+        assert(full_st.oracle_excluded_cross_window == 0);
+        assert(win_st.oracle_window_resets > 0);
+        assert(win_st.oracle_excluded_cross_window >= 1);
     }
 }
 
