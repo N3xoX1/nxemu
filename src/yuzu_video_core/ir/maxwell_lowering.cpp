@@ -335,6 +335,7 @@ void Lower(const MaxwellRegs& regs, TargetsBlock& block) {
         }
         TargetsBlock::Surface& surface = block.colors[slot];
         surface.address = rt.Address();
+        surface.offset_clip = regs.surface_clip.x != 0 || regs.surface_clip.y != 0;
         surface.format = VideoCore::Surface::PixelFormatFromRenderTargetFormat(rt.format);
         LowerLayout(rt.tile_mode, surface);
         if (surface.tiling == SurfaceTiling::Linear) {

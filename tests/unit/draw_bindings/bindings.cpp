@@ -14,6 +14,7 @@
 #include <atomic>
 #include <bit>
 #include <cstdio>
+#include <cstdint>
 #include <cstring>
 #include <optional>
 #include <random>
@@ -360,10 +361,12 @@ void TestUnresolvedHandleSlot() {
         return std::pair<DAddr, DAddr>{0x4000, 0x4100};
     };
     const auto info_of = [&](size_t, u32, DAddr begin, DAddr end) noexcept {
-        return std::pair<u32, u32>{INVALID, range_sum(begin, end)};
+        const bool covered = !buffers.empty() && buffers.front().begin <= begin &&
+                             buffers.front().end >= end;
+        return std::pair<u32, u32>{covered ? 1U : INVALID, range_sum(begin, end)};
     };
     const auto version_of = [&](u32 id, DAddr begin, DAddr end) noexcept {
-        return id == INVALID ? range_sum(begin, end) : ~u32{0};
+        return id == INVALID || id == 1 ? range_sum(begin, end) : ~u32{0};
     };
     const auto no_unreported = [](DAddr, DAddr) noexcept { return false; };
 
@@ -375,8 +378,13 @@ void TestUnresolvedHandleSlot() {
     const auto compare = [&] {
         return CompareWatched(stamp, seen, now, signals, table, 0, version_of, no_unreported);
     };
-    Check(compare().None(), "a content change with no buffer over the handles changes nothing");
-    buffers.push_back({0x4000, 0x8000, 1});
+    Check(compare().None(), "GPU writes and uploads elsewhere leave handles without a buffer");
+    ++now.engine_write;
+    Check(compare().textures, "inline writes invalidate handles without a host buffer");
+    buffers.push_back({0x4000, 0x4080, 1});
+    seen.Take(table, signals, stamp.mapping, range_of, info_of);
+    Check(compare().textures, "a partial buffer misses inline writes in the uncovered tail");
+    buffers.front().end = 0x8000;
     Check(compare().textures, "a buffer created over the handles reads as a change");
     seen.Take(table, signals, stamp.mapping, range_of, info_of);
     Check(compare().None(), "the new buffer is watched");

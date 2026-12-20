@@ -252,6 +252,28 @@ template <class Cache> double Bench(bool gpu, int scenario) {
 int main(int argc, char **) {
   try {
     Tests();
+    VideoCommon::AttachmentWriteBounds bounds;
+    Check(!bounds.Fits(162), "unknown prior contents");
+    bounds.Record(162);
+    Check(bounds.Fits(162) && !bounds.Fits(161), "exact clip bound");
+    bounds.Record(176);
+    bounds.Record(162);
+    Check(!bounds.Fits(162), "narrow draw must preserve earlier wide writes");
+    bounds.Record(0);
+    bounds.Record(176);
+    Check(!bounds.Fits(176), "unknown write disables mip reuse");
+
+    using VideoCommon::AliasedImage;
+    using VideoCommon::SubresourceRange;
+    constexpr SubresourceRange write{{2, 1}, {2, 3}};
+    static_assert(AliasedImage::Disjoint({1, 1, 1}, write));
+    static_assert(AliasedImage::Disjoint({4, 1, 1}, write));
+    static_assert(AliasedImage::Disjoint({2, 0, 1}, write));
+    static_assert(AliasedImage::Disjoint({3, 4, 1}, write));
+    static_assert(!AliasedImage::Disjoint({2, 0, 2}, write));
+    static_assert(!AliasedImage::Disjoint({3, 3, 2}, write));
+    static_assert(!AliasedImage::Disjoint({2, 1, 0}, write));
+    static_assert(!AliasedImage::Disjoint({-1, 1, 1}, write));
     if (argc > 1) {
       std::puts("gpu,scenario,sample,baseline_ns,candidate_ns");
       for (bool gpu : {false, true})

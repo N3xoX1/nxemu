@@ -308,6 +308,8 @@ struct TextureDescriptor {
     /// is_multisample comes from the texture bound at translation, not from the shader: the
     /// shader only queries it. Pipelines are not keyed on it, so a later binding may differ.
     bool samples_from_binding{};
+    /// Every instruction sharing this binding asks for dimensions, never texels.
+    bool dimensions_only{};
 
     std::strong_ordering operator<=>(const TextureDescriptor&) const = default;
 };

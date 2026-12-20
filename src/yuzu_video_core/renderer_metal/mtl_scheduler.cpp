@@ -134,20 +134,6 @@ MTL4::CommandBuffer* CommandContext::MTL4CommandBuffer() const {
     return scheduler.mtl4_committed ? nullptr : scheduler.mtl4_command_buffer.get();
 }
 
-void Scheduler::CommandChunk::ExecuteAll(CommandContext& context) {
-    Command* command = first;
-    while (command != nullptr) {
-        Command* const next = command->GetNext();
-        command->Execute(context);
-        command->~Command();
-        command = next;
-    }
-    submit = false;
-    command_offset = 0;
-    first = nullptr;
-    last = nullptr;
-}
-
 Scheduler::Scheduler(const Device& device_)
     : device{device_}, master_semaphore{std::make_unique<MasterSemaphore>(device_)} {
     CreateMetal4Bindings();
@@ -342,7 +328,7 @@ void Scheduler::DispatchWorkLocked() {
     bool notify = false;
     {
         std::scoped_lock lock{queue_mutex};
-        work_queue.push(std::move(chunk));
+        work_queue.Push(std::move(chunk));
         queued_chunks.fetch_add(1, std::memory_order_release);
         notify = worker_sleeping.load(std::memory_order_relaxed);
     }
@@ -357,9 +343,9 @@ void Scheduler::WaitWorker() {
 
     // The execution lock also waits out the chunk already in flight.
     std::unique_lock lock{queue_mutex};
-    if (!work_queue.empty()) {
+    if (!work_queue.Empty()) {
         worker_waiters.fetch_add(1, std::memory_order_relaxed);
-        event_cv.wait(lock, [this] { return work_queue.empty(); });
+        event_cv.wait(lock, [this] { return work_queue.Empty(); });
         worker_waiters.fetch_sub(1, std::memory_order_relaxed);
     }
     std::scoped_lock execution_lock{execution_mutex};
@@ -624,8 +610,8 @@ u64 Scheduler::FlushLocked(std::unique_lock<std::mutex>& lock,
     // and IsFree would release everything the earlier submission still has to read.
     const u64 signal_tick = master_semaphore->NextTick();
 
-    const auto commit = [this, signal_tick,
-                         after_commit = std::move(after_commit)](CommandContext& context) {
+    auto commit = [this, signal_tick,
+                   after_commit = std::move(after_commit)](CommandContext& context) {
         context.EndEncoding();
 
         if (on_submit) {
@@ -888,13 +874,12 @@ void Scheduler::WorkerThread(std::stop_token stop_token) {
     u32 quick_idles = 0;
 
     const auto TryPopQueue{[this](auto& work) -> bool {
-        if (work_queue.empty()) {
+        if (work_queue.Empty()) {
             return false;
         }
-        work = std::move(work_queue.front());
-        work_queue.pop();
+        work = work_queue.Pop();
         queued_chunks.fetch_sub(1, std::memory_order_relaxed);
-        if (work_queue.empty() && worker_waiters.load(std::memory_order_relaxed) > 0) {
+        if (work_queue.Empty() && worker_waiters.load(std::memory_order_relaxed) > 0) {
             event_cv.notify_all();
         }
         return true;

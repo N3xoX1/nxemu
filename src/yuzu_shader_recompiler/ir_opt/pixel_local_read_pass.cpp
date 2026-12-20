@@ -7,6 +7,7 @@
 #include "yuzu_shader_recompiler/frontend/ir/basic_block.h"
 #include "yuzu_shader_recompiler/frontend/ir/modifiers.h"
 #include "yuzu_shader_recompiler/frontend/ir/program.h"
+#include "yuzu_shader_recompiler/ir_opt/conditional_value.h"
 #include "yuzu_shader_recompiler/ir_opt/passes.h"
 #include "yuzu_shader_recompiler/shader_info.h"
 
@@ -91,13 +92,40 @@ std::vector<const IR::Block*> UnconditionalBlocks(const IR::Program& program) {
     return blocks;
 }
 
+// Maxwell registers can merge unrelated float coordinates as raw words. Only
+// look through the bitcasts when the sampling block excludes all other inputs.
+IR::Value CoordinateAtUse(ConditionalValueResolver& conditions, IR::Value value) {
+    const IR::Inst* const cast = InstOf(value, Opcode::BitCastF32U32);
+    if (!cast) {
+        return value;
+    }
+    const IR::Inst* const phi = InstOf(cast->Arg(0), Opcode::Phi);
+    if (!phi || conditions.CrossesLoop(phi)) {
+        return value;
+    }
+    const IR::Inst* selected{};
+    for (size_t i = 0; i < phi->NumArgs(); ++i) {
+        if (!conditions.IncomingPossible(phi, i)) {
+            continue;
+        }
+        const IR::Inst* const source = InstOf(phi->Arg(i), Opcode::BitCastU32F32);
+        if (!source || (selected && !Same(source->Arg(0), selected->Arg(0)))) {
+            return value;
+        }
+        selected = source;
+    }
+    return selected ? selected->Arg(0) : value;
+}
+
 /// Screen coordinate of the fragment's own pixel, as (Gk.xy / Gk.w)
 bool IsScreenPositionCoordinate(const IR::Program& program, const IR::Value& coords,
-                                u32 screen_position_generics) {
+                                u32 screen_position_generics, ConditionalValueResolver& conditions) {
     const IR::Inst* const vector{InstOf(coords, Opcode::CompositeConstructF32x2)};
     if (!vector || screen_position_generics == 0) {
         return false;
     }
+    const IR::Value x = CoordinateAtUse(conditions, vector->Arg(0));
+    const IR::Value y = CoordinateAtUse(conditions, vector->Arg(1));
     for (u32 index = 0; index < 32; ++index) {
         if (((screen_position_generics >> index) & 1) == 0 ||
             program.info.interpolation[index] != Interpolation::Smooth) {
@@ -107,8 +135,8 @@ bool IsScreenPositionCoordinate(const IR::Program& program, const IR::Value& coo
         const auto get{[](IR::Attribute attribute) {
             return [attribute](const IR::Value& value) { return IsGet(value, attribute); };
         }};
-        if (IsQuotient(vector->Arg(0), get(base), get(base + 3)) &&
-            IsQuotient(vector->Arg(1), get(base + 1), get(base + 3))) {
+        if (IsQuotient(x, get(base), get(base + 3)) &&
+            IsQuotient(y, get(base + 1), get(base + 3))) {
             return true;
         }
     }
@@ -152,17 +180,17 @@ bool IsZeroOrEmpty(const IR::Value& value) {
 }
 
 PixelLocalRead ClassifyRead(const IR::Program& program, IR::Inst& inst,
-                            u32 screen_position_generics) {
+                            u32 screen_position_generics, ConditionalValueResolver& conditions) {
     if (inst.GetAssociatedPseudoOperation(Opcode::GetSparseFromOp)) {
         return PixelLocalRead::None;
     }
     switch (inst.GetOpcode()) {
     case Opcode::ImageSampleImplicitLod:
     case Opcode::ImageSampleExplicitLod:
-    case Opcode::ImageGradient:
-        // A single level view makes the level of detail irrelevant
+        // Explicit gradients can widen the anisotropic footprint even on one mip.
+        // Only ordinary screen-aligned samples qualify here.
         if (!inst.Arg(3).IsEmpty() ||
-            !IsScreenPositionCoordinate(program, inst.Arg(1), screen_position_generics)) {
+            !IsScreenPositionCoordinate(program, inst.Arg(1), screen_position_generics, conditions)) {
             return PixelLocalRead::None;
         }
         return PixelLocalRead::ScreenPosition;
@@ -284,10 +312,12 @@ bool FindPixelLocalTextureReads(IR::Program& program, u32 screen_position_generi
     if (program.stage != Stage::Fragment) {
         return false;
     }
+    ConditionalValueResolver conditions{program};
     TextureDescriptors& descriptors{program.info.texture_descriptors};
     std::vector<PixelLocalRead> reads(descriptors.size(), PixelLocalRead::None);
     std::vector<bool> rejected(descriptors.size(), false);
     for (IR::Block* const block : program.blocks) {
+        conditions.BeginBlock(block);
         for (IR::Inst& inst : block->Instructions()) {
             if (!IsTextureInst(inst.GetOpcode())) {
                 continue;
@@ -297,7 +327,7 @@ bool FindPixelLocalTextureReads(IR::Program& program, u32 screen_position_generi
                 continue;
             }
             const size_t index{info.descriptor_index};
-            const PixelLocalRead read{ClassifyRead(program, inst, screen_position_generics)};
+            const PixelLocalRead read{ClassifyRead(program, inst, screen_position_generics, conditions)};
             if (read == PixelLocalRead::None) {
                 rejected[index] = true;
             } else if (reads[index] != PixelLocalRead::ScreenPosition) {

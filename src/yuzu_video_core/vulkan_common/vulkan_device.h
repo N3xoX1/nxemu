@@ -58,6 +58,7 @@ VK_DEFINE_HANDLE(VmaAllocator)
     FEATURE(KHR, PortabilitySubset, PORTABILITY_SUBSET, portability_subset)                        \
     FEATURE(EXT, PrimitiveTopologyListRestart, PRIMITIVE_TOPOLOGY_LIST_RESTART,                    \
             primitive_topology_list_restart)                                                       \
+    FEATURE(EXT, MultiDraw, MULTI_DRAW, multi_draw)                                               \
     FEATURE(EXT, ProvokingVertex, PROVOKING_VERTEX, provoking_vertex)                              \
     FEATURE(EXT, Robustness2, ROBUSTNESS_2, robustness2)                                           \
     FEATURE(EXT, TransformFeedback, TRANSFORM_FEEDBACK, transform_feedback)                        \
@@ -323,13 +324,25 @@ public:
         return properties.driver.driverID;
     }
 
-    /// True when fragment shaders read input attachments from tile memory, coherent with
-    /// earlier draws of the render pass, so a texture read of the pixel being shaded needs
-    /// no render pass break.
-    bool SupportsColorAttachmentFetch() const {
+    /// Input attachments are part of render pass compatibility. Pipeline translation
+    /// and framebuffer construction must make the same choice for every variant.
+    bool SupportsColorAttachmentFetch() const noexcept {
         constexpr u32 APPLE_VENDOR_ID = 0x106B;
+        if (GetDriverID() == VK_DRIVER_ID_NVIDIA_PROPRIETARY) {
+            const VkPhysicalDeviceLimits& limits = DescriptorLimits();
+            return limits.maxPerStageDescriptorInputAttachments >= 8 &&
+                   limits.maxDescriptorSetInputAttachments >= 8;
+        }
         return GetDriverID() == VK_DRIVER_ID_MOLTENVK &&
                properties.properties.vendorID == APPLE_VENDOR_ID;
+    }
+
+    bool UseColorInputs(size_t colors, VkSampleCountFlagBits samples) const noexcept {
+        // Single-target post-processing usually samples another image. Keep the
+        // ordinary descriptor and binding cache path on desktop for those draws.
+        return colors != 0 && SupportsColorAttachmentFetch() &&
+               (GetDriverID() == VK_DRIVER_ID_MOLTENVK ||
+                (colors > 1 && samples == VK_SAMPLE_COUNT_1_BIT));
     }
 
     bool ShouldBoostClocks() const;
@@ -770,6 +783,12 @@ public:
         return extensions.conservative_rasterization;
     }
 
+    u32 MaxMultiDrawCount() const noexcept {
+        return extensions.multi_draw && features.multi_draw.multiDraw
+                   ? properties.multi_draw.maxMultiDrawCount
+                   : 0;
+    }
+
     /// Returns true if the device supports VK_EXT_provoking_vertex.
     bool IsExtProvokingVertexSupported() const {
         return extensions.provoking_vertex;
@@ -1008,6 +1027,7 @@ private:
         VkPhysicalDeviceFloatControlsProperties float_controls{};
         VkPhysicalDevicePushDescriptorPropertiesKHR push_descriptor{};
         VkPhysicalDeviceSubgroupSizeControlProperties subgroup_size_control{};
+        VkPhysicalDeviceMultiDrawPropertiesEXT multi_draw{};
         VkPhysicalDeviceTransformFeedbackPropertiesEXT transform_feedback{};
 
         VkPhysicalDeviceProperties properties{};

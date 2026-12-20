@@ -1,10 +1,14 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 
 #include <algorithm>
+#include <cstdlib>
 
 #include "yuzu_video_core/gpu_time_status.h"
 #include "yuzu_video_core/renderer_vulkan/vk_gpu_timer.h"
 #include "yuzu_video_core/renderer_vulkan/vk_master_semaphore.h"
+#ifdef NXEMU_VK_PASS_PROFILE
+#include "yuzu_video_core/renderer_vulkan/vk_pass_profile.h"
+#endif
 #include "yuzu_video_core/vulkan_common/vulkan_device.h"
 
 namespace Vulkan {
@@ -74,6 +78,30 @@ void GpuTimer::Collect() {
     }
 }
 
+#ifdef NXEMU_VK_PASS_PROFILE
+void GpuTimer::StartWorker() {
+    const char* const path = std::getenv("NXEMU_VK_PASS_CSV");
+    if (path && *path && Create()) {
+        profile = std::make_unique<PassProfile>(device, master_semaphore, mask, period);
+        if (profile->Open(path)) {
+            profile->Activate();
+        } else {
+            profile.reset();
+        }
+    }
+}
+
+void GpuTimer::NextFrame() {
+    PassProfile::NextFrame();
+}
+
+void GpuTimer::BeginProfile(vk::CommandBuffer cmdbuf, vk::CommandBuffer& main) {
+    if (open && profile) {
+        profile->Begin(cmdbuf, main);
+    }
+}
+#endif
+
 void GpuTimer::Begin(vk::CommandBuffer cmdbuf) {
     Collect();
     if (!VideoCore::gpu_time_status.Measuring() || tail - head == PAIRS || !Create()) {
@@ -88,6 +116,11 @@ void GpuTimer::End(vk::CommandBuffer cmdbuf, u64 tick) {
         return;
     }
     open = false;
+#ifdef NXEMU_VK_PASS_PROFILE
+    if (profile) {
+        profile->End(cmdbuf, tick);
+    }
+#endif
     cmdbuf.WriteTimestamp(VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT, *pool, (tail % PAIRS) * 2 + 1);
     ticks[tail % PAIRS] = tick;
     tail++;

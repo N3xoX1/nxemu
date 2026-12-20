@@ -161,7 +161,7 @@ void BufferCache<P>::WriteMemory(DAddr device_addr, u64 size) {
 template <class P>
 void BufferCache<P>::EngineWriteMemory(DAddr device_addr, u64 size) {
     ConstBufferWriteMemory(device_addr, size);
-    content_signal.Raise();
+    NoteEngineWrite();
 }
 
 template <class P>
@@ -332,10 +332,8 @@ bool BufferCache<P>::AcceptsDMACopy(GPUVAddr src_address, GPUVAddr dest_address,
     }
     // vkCmdCopyBuffer does not permit overlapping source/destination memory. Different
     // GPU virtual addresses can also alias the same device-memory range.
-    const DAddr distance = *cpu_src_address < *cpu_dest_address
-                               ? *cpu_dest_address - *cpu_src_address
-                               : *cpu_src_address - *cpu_dest_address;
-    if (distance < amount) {
+    const IR::BufferCopy physical{*cpu_src_address, *cpu_dest_address, static_cast<size_t>(amount)};
+    if (physical.Source().Conflicts(physical.Destination())) {
         return false;
     }
     return IsRegionRegistered(*cpu_src_address, amount) ||
@@ -408,8 +406,10 @@ bool BufferCache<P>::DMACopy(GPUVAddr src_address, GPUVAddr dest_address, u64 am
         coherence_manager.SyncBufferGpuModifiedDevicePages(*cpu_dest_address, amount);
     }
     const BufferCopy& copy = copies[0];
-    src_buffer.MarkUsage(copy.src_offset, copy.size);
-    dest_buffer.MarkUsage(copy.dst_offset, copy.size);
+    const IR::BufferAccess read = copy.Source();
+    const IR::BufferAccess write = copy.Destination();
+    src_buffer.MarkUsage(read.offset, read.size);
+    dest_buffer.MarkUsage(write.offset, write.size);
     device_memory.InvalidateNativeReadRegion(*cpu_dest_address, amount);
     runtime.CopyBuffer(dest_buffer, src_buffer, copies, true);
     MarkBufferContentChanged(dest_buffer, *cpu_dest_address, amount);
@@ -1996,11 +1996,27 @@ void BufferCache<P>::BindHostComputeUniformBuffers() {
         TouchBuffer(buffer, binding.buffer_id);
         const u32 size =
             std::min(binding.size, (*channel_state->compute_uniform_buffer_sizes)[index]);
-        SynchronizeBuffer(buffer, binding.device_addr, size);
-
+        // A private read-only snapshot avoids overwriting a live uniform and the
+        // ordered page upload that this would otherwise require. Leave the cache
+        // dirty for other consumers. GPU writes and pending query results must
+        // still be resolved against the original buffer.
         const u32 offset = buffer.Offset(binding.device_addr);
+        if constexpr (requires { runtime.ShouldStreamComputeUniform(buffer, offset, size); }) {
+            if (binding.buffer_id != NULL_BUFFER_ID && !binding.is_sparse && !buffer.AllPagesClean() &&
+                runtime.ShouldStreamComputeUniform(buffer, offset, size) &&
+                memory_tracker.IsRegionCpuModified(binding.device_addr, size) &&
+                !IsRegionGpuModified(binding.device_addr, size)) {
+                gpu_written_results.clear();
+                device_memory.GpuWrittenResults(binding.device_addr, size, gpu_written_results);
+                if (gpu_written_results.empty()) {
+                    const std::span<u8> data = runtime.BindMappedUniformBuffer(size);
+                    device_memory.ReadBlockUnsafe(binding.device_addr, data.data(), size);
+                    return;
+                }
+            }
+        }
+        SynchronizeBuffer(buffer, binding.device_addr, size);
         buffer.MarkUsage(offset, size);
-
         runtime.BindUniformBuffer(buffer, offset, size);
     });
 }

@@ -31,6 +31,11 @@
       <PreprocessorDefinitions>NOMINMAX;%(PreprocessorDefinitions)</PreprocessorDefinitions>
     </ClCompile>
   </ItemDefinitionGroup>
+  <ItemDefinitionGroup Condition="'$(NxVkPassProfile)'=='true'">
+    <ClCompile>
+      <PreprocessorDefinitions>NXEMU_VK_PASS_PROFILE=1;%(PreprocessorDefinitions)</PreprocessorDefinitions>
+    </ClCompile>
+  </ItemDefinitionGroup>
   <!-- msbuild /p:NxCoherenceObserver=true builds the GPU memory coherency observer -->
   <ItemDefinitionGroup Condition="'$(NxCoherenceObserver)'=='true'">
     <ClCompile>
@@ -42,6 +47,7 @@
     <ClInclude Include="buffer_cache\buffer_base.h" />
     <ClInclude Include="coherence\manager.h" />
     <ClInclude Include="ir\block_delta.h" />
+    <ClInclude Include="ir\buffer_access.h" />
     <ClInclude Include="ir\depth_compare.h" />
     <ClInclude Include="ir\draw_blocks.h" />
     <ClInclude Include="ir\transfer_command.h" />
@@ -92,6 +98,7 @@
     <ClInclude Include="shader_profile.h" />
     <ClInclude Include="area_sampling.h" />
     <ClInclude Include="command_header.h" />
+    <ClInclude Include="command_stream.h" />
     <ClInclude Include="present_sharpening.h" />
     <ClInclude Include="shader_profile_hash.h" />
     <ClInclude Include="shader_profile_layout.h" />
@@ -227,6 +234,7 @@
     <ClInclude Include="renderer_vulkan\vk_display.h" />
     <ClInclude Include="renderer_vulkan\vk_fence_manager.h" />
     <ClInclude Include="renderer_vulkan\vk_gpu_timer.h" />
+    <ClInclude Include="renderer_vulkan\vk_pass_profile.h" />
     <ClInclude Include="renderer_vulkan\vk_graphics_pipeline.h" />
     <ClInclude Include="renderer_vulkan\vk_master_semaphore.h" />
     <ClInclude Include="renderer_vulkan\vk_pipeline_cache.h" />

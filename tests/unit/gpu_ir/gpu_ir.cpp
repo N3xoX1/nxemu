@@ -162,6 +162,36 @@ void TestViewportsMatchRegisters() {
     }
 }
 
+void TestPaddedColorTarget() {
+    TargetsBlock block{};
+    block.render_width = 162;
+    block.render_height = 90;
+    block.color_samples = 1;
+    TargetsBlock::Surface& target = block.colors[0];
+    target.width = 176;
+    target.height = 90;
+    target.tiling = SurfaceTiling::Block;
+    target.kind = SurfaceKind::Layered;
+    target.block_bytes_log2 = 6;
+    target.layers = 1;
+    Check(block.HasPaddedRow(target, 4), "padding ends at a GOB boundary");
+    Check(!block.HasPaddedRow(target, 8), "the row must end in the same GOB");
+    target.offset_clip = 1;
+    Check(!block.HasPaddedRow(target, 4), "offset clips cannot narrow a target");
+    target.offset_clip = 0;
+    block.render_width = 160;
+    Check(!block.HasPaddedRow(target, 4), "a clipped row may exclude whole GOBs");
+    block.render_width = 162;
+    target.layers = 2;
+    Check(!block.HasPaddedRow(target, 4), "preserve array strides");
+    target.layers = 1;
+    block.color_samples = 2;
+    Check(!block.HasPaddedRow(target, 4), "preserve multisample layout");
+    block.color_samples = 1;
+    target.tiling = SurfaceTiling::Linear;
+    Check(!block.HasPaddedRow(target, 4), "preserve linear pitch");
+}
+
 void TestWholeRenderArea() {
     std::unique_ptr<Regs> regs = EmptyRegs();
     regs->surface_clip.x.Assign(8);
@@ -355,6 +385,19 @@ void TestTargets() {
     Check(block.colors[2].kind == SurfaceKind::Volume && block.colors[2].block_slices_log2 == 2,
           "volume target");
     Check(block.colors[3].address == 0, "no target past the count");
+    regs->surface_clip.x.Assign(1);
+    Check(Targets(*regs).colors[0].offset_clip, "horizontal clip offset is preserved");
+    regs->surface_clip.x.Assign(0);
+    regs->surface_clip.y.Assign(1);
+    Check(Targets(*regs).colors[0].offset_clip, "vertical clip offset is preserved");
+    regs->surface_clip.y.Assign(0);
+    TargetsBlock moved = block;
+    moved.colors[1].address += 0x1000;
+    Check(!(ChangesBetween(block, moved).groups & GroupBit(StateGroup::OutputFormats)),
+          "moving a target preserves the pipeline key");
+    moved.colors[1].address = 0;
+    Check(ChangesBetween(block, moved).groups & GroupBit(StateGroup::OutputFormats),
+          "unbinding a target invalidates the pipeline even with an unchanged format");
     Check(block.output_slots[0] == 2 && block.render_width == 1280 && block.render_height == 720 &&
               block.color_samples == 1 && block.depth_samples == 1 && block.depth.address == 0,
           "output slots, render area and samples");
@@ -1265,6 +1308,7 @@ int main() {
     TestViewportsMatchRegisters();
     TestStateChanges();
     TestBlockWords();
+    TestPaddedColorTarget();
     TestWholeRenderArea();
     TestAccessTrace();
     TestClearCommand();

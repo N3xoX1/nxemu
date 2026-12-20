@@ -50,11 +50,43 @@ enum class ImageFlagBits : u32 {
 };
 DECLARE_ENUM_FLAG_OPERATORS(ImageFlagBits)
 
+/// Bounds all writes since allocation. A missing bound is sticky because a
+/// later narrow draw cannot prove that pixels further right are dead.
+struct AttachmentWriteBounds {
+    constexpr void Record(u32 width) noexcept {
+        if (width == 0) {
+            widest = std::numeric_limits<u32>::max();
+        } else if (width > widest) {
+            widest = width;
+        }
+    }
+
+    [[nodiscard]] constexpr bool Fits(u32 width) const noexcept {
+        return widest != 0 && widest != std::numeric_limits<u32>::max() && widest <= width;
+    }
+
+private:
+    u32 widest{};
+};
+
 struct ImageViewInfo;
 
 struct AliasedImage {
     std::vector<ImageCopy> copies;
     ImageId id;
+
+    [[nodiscard]] static constexpr bool Disjoint(const SubresourceLayers& layers,
+                                                  const SubresourceRange& write) noexcept {
+        if (layers.base_level < 0 || layers.base_layer < 0 || layers.num_layers <= 0 ||
+            write.base.level < 0 || write.base.layer < 0 ||
+            write.extent.levels <= 0 || write.extent.layers <= 0) {
+            return false;
+        }
+        return layers.base_level < write.base.level ||
+               layers.base_level >= s64{write.base.level} + write.extent.levels ||
+               layers.base_layer >= s64{write.base.layer} + write.extent.layers ||
+               s64{layers.base_layer} + layers.num_layers <= write.base.layer;
+    }
 };
 
 struct NullImageParams {};
@@ -99,6 +131,8 @@ struct ImageBase {
     bool has_scaled = false;
     // A linked image has been added or had its contents updated since the last alias scan.
     bool aliases_dirty = false;
+    // The only alias still holds the bytes copied from this image.
+    bool alias_published = false;
 
     size_t channel = 0;
     // Page-table storage owning this image; garbage collection can run on another channel.
@@ -121,6 +155,7 @@ struct ImageBase {
     bool published_observed_pages = false;
     /// Modification tick of the last GPU write; alias synchronization does not change it
     u64 gpu_write_tick = 0;
+    AttachmentWriteBounds write_bounds;
     /// Attachment barrier tick, plus one, of the last write to the image as a render target
     u64 attachment_write_tick = 0;
     /// Last frame in which the image was bound as a render target

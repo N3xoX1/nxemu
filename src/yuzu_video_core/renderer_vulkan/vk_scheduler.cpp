@@ -41,19 +41,10 @@ constexpr u32 LazyWakeChunks = 2;
 
 void Scheduler::CommandChunk::ExecuteAll(vk::CommandBuffer cmdbuf,
                                          vk::CommandBuffer upload_cmdbuf) {
-    Command* command = first;
-    while (command != nullptr) {
-        Command* next = command->GetNext();
-        command->Execute(cmdbuf, upload_cmdbuf);
-        command->~Command();
-        command = next;
-    }
+    Execute({cmdbuf, upload_cmdbuf});
     submit = false;
     uses_upload = false;
     frame_budget.reset();
-    command_offset = 0;
-    first = nullptr;
-    last = nullptr;
 }
 
 Scheduler::Scheduler(const Device& device_, StateTracker& state_tracker_)
@@ -96,7 +87,7 @@ void Scheduler::WaitWorker() {
     {
         std::unique_lock ql{queue_mutex};
         ++queue_waiters;
-        event_cv.wait(ql, [this] { return work_queue.empty(); });
+        event_cv.wait(ql, [this] { return work_queue.Empty(); });
         --queue_waiters;
     }
 
@@ -114,7 +105,7 @@ void Scheduler::DispatchWork(bool urgent) {
         queued = pending_chunks.load(std::memory_order_seq_cst);
     } else {
         std::scoped_lock ql{queue_mutex};
-        work_queue.push(std::move(chunk));
+        work_queue.Push(std::move(chunk));
         queued = pending_chunks.fetch_add(1, std::memory_order_seq_cst) + 1;
     }
     // A busy or spinning worker sees the count. Waking a sleeping one costs this thread a
@@ -243,6 +234,9 @@ bool Scheduler::UpdateGraphicsPushConstants(VkPipelineLayout layout, const void*
 
 void Scheduler::WorkerThread(std::stop_token stop_token) {
     Common::SetCurrentThreadName("VulkanWorker");
+#ifdef NXEMU_VK_PASS_PROFILE
+    gpu_timer->StartWorker();
+#endif
 #ifdef __APPLE__
     Common::SetCurrentThreadPriority(Common::ThreadPriority::Critical);
 #endif
@@ -275,13 +269,12 @@ void Scheduler::WorkerThread(std::stop_token stop_token) {
             if (stop_token.stop_requested()) {
                 return;
             }
-            if (work_queue.empty()) {
+            if (work_queue.Empty()) {
                 continue;
             }
-            work = std::move(work_queue.front());
-            work_queue.pop();
+            work = work_queue.Pop();
             pending_chunks.fetch_sub(1, std::memory_order_relaxed);
-            if (work_queue.empty() && queue_waiters != 0) {
+            if (work_queue.Empty() && queue_waiters != 0) {
                 event_cv.notify_all();
             }
 
@@ -377,6 +370,9 @@ void Scheduler::AllocateWorkerCommandBuffer() {
         // GPU time starts before the uploads, which run first
         OpenWorkerUploadBuffer();
         gpu_timer->Begin(current_upload_cmdbuf);
+#ifdef NXEMU_VK_PASS_PROFILE
+        gpu_timer->BeginProfile(current_upload_cmdbuf, current_cmdbuf);
+#endif
     } else {
         gpu_timer->Begin(current_cmdbuf);
     }
@@ -474,6 +470,7 @@ void Scheduler::AllocateNewContext() {
     if (query_cache && videoSettings.resume_query_counters) {
         query_cache->NotifySegment(true);
     }
+    context_epoch = record_epoch;
 }
 
 void Scheduler::InvalidateState() {

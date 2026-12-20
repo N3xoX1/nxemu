@@ -212,7 +212,7 @@ private:
 
     void DrawVtgAsCompute(const GraphicsPipeline* pipeline);
 
-    void FlushWork();
+    void FlushWork(const VideoCommon::IR::DrawBlocks* draw);
 
     /// Before anything that reads or clears the dirty flags: the changes of the blocks
     /// set them instead of the register writes
@@ -305,6 +305,7 @@ private:
     VkPipelineStageFlags image_write_stages{};
     /// Graphics shaders wrote to buffers or images since the last idle barrier
     bool has_storage_writes{};
+    VideoCommon::IR::BlockId previous_targets{};
     u32 draw_counter = 0;
     u32 frame_draws = 0;
     u32 frame_skipped_draws = 0;

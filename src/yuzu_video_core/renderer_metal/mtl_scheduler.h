@@ -11,7 +11,6 @@
 #include <functional>
 #include <memory>
 #include <mutex>
-#include <queue>
 
 #include <boost/container/small_vector.hpp>
 #include <span>
@@ -20,10 +19,10 @@
 #include <utility>
 #include <vector>
 
-#include "common/alignment.h"
 #include "yuzu_common/common_funcs.h"
 #include "yuzu_common/common_types.h"
 #include "common/polyfill_thread.h"
+#include "yuzu_video_core/command_stream.h"
 #include "yuzu_video_core/metal_common/metal_wrapper.h"
 #include "yuzu_video_core/renderer_metal/mtl_encoder.h"
 #include "yuzu_video_core/renderer_metal/mtl_master_semaphore.h"
@@ -363,71 +362,15 @@ public:
     }
 
 private:
-    class Command {
+    class CommandChunk final : public VideoCommon::CommandPage<void(CommandContext&)> {
     public:
-        virtual ~Command() = default;
-        virtual void Execute(CommandContext& context) const = 0;
-
-        Command* GetNext() const noexcept {
-            return next;
-        }
-
-        void SetNext(Command* next_) noexcept {
-            next = next_;
-        }
-
-    private:
-        Command* next = nullptr;
-    };
-
-    template <typename T>
-    class TypedCommand final : public Command {
-    public:
-        explicit TypedCommand(T&& command_) : command{std::move(command_)} {}
-        ~TypedCommand() override = default;
-
-        TypedCommand(TypedCommand&&) = delete;
-        TypedCommand& operator=(TypedCommand&&) = delete;
-
-        void Execute(CommandContext& context) const override {
-            command(context);
-        }
-
-    private:
-        T command;
-    };
-
-    class CommandChunk final {
-    public:
-        void ExecuteAll(CommandContext& context);
-
-        template <typename T>
-        bool Record(T& command) {
-            using FuncType = TypedCommand<T>;
-            static_assert(sizeof(FuncType) < sizeof(data), "Lambda is too large");
-
-            command_offset = Common::AlignUp(command_offset, alignof(FuncType));
-            if (command_offset > sizeof(data) - sizeof(FuncType)) {
-                return false;
-            }
-            Command* const current_last = last;
-            last = new (data.data() + command_offset) FuncType(std::move(command));
-
-            if (current_last) {
-                current_last->SetNext(last);
-            } else {
-                first = last;
-            }
-            command_offset += sizeof(FuncType);
-            return true;
+        void ExecuteAll(CommandContext& context) {
+            Execute({context});
+            submit = false;
         }
 
         void MarkSubmit() noexcept {
             submit = true;
-        }
-
-        [[nodiscard]] bool Empty() const noexcept {
-            return command_offset == 0;
         }
 
         [[nodiscard]] bool HasSubmit() const noexcept {
@@ -435,12 +378,7 @@ private:
         }
 
     private:
-        Command* first = nullptr;
-        Command* last = nullptr;
-
-        size_t command_offset = 0;
         bool submit = false;
-        alignas(std::max_align_t) std::array<u8, 0x8000> data{};
     };
 
     /// Retained, not raw: an encoder stays open across chunks while the worker's autorelease
@@ -709,7 +647,7 @@ private:
     bool all_buffers_written{false};
     std::function<void()> on_submit;
 
-    std::queue<std::unique_ptr<CommandChunk>> work_queue;
+    VideoCommon::CommandRing<CommandChunk> work_queue;
     /// Chunks in work_queue, readable without queue_mutex: the worker spins on it briefly
     /// before sleeping, so most hand-offs find it awake and wake no one.
     std::atomic<u32> queued_chunks{0};

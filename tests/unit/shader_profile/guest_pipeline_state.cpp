@@ -12,6 +12,7 @@
 #include "yuzu_common/logging/log.h"
 #include "yuzu_video_core/renderer_vulkan/fixed_pipeline_state.h"
 #include "yuzu_video_core/renderer_vulkan/vertex_input_mapping.h"
+#include "yuzu_video_core/shader_profile_guest_state.h"
 
 namespace Common::Log {
 LogLevel g_classLevel[static_cast<uint8_t>(LogClass::Count)]{};
@@ -171,7 +172,8 @@ int main() try {
           "unused blend controls trigger capture");
     Check(tracked(offsetof(Maxwell, vertex_streams) + offsetof(Maxwell::VertexStream, frequency)), "Vertex divisor change untracked");
     Check(!tracked(offsetof(Maxwell, vertex_streams) + offsetof(Maxwell::VertexStream, address_low)), "Vertex address triggers recipe capture");
-    Check(!tracked(offsetof(Maxwell, rt)), "Render target address triggers recipe capture");
+    Check(tracked(offsetof(Maxwell, rt)) && tracked(offsetof(Maxwell, rt_control)),
+          "Render target presence is untracked");
     Check(tracked(offsetof(Maxwell, viewport_transform) + offsetof(std::remove_reference_t<decltype(Maxwell{}.viewport_transform[0])>, swizzle)), "Viewport swizzle untracked");
     // Disabled vertex metadata cannot affect guest recipes or projected keys.
     // Exercise all host classes, HLE/plain, and full-size transform-feedback keys.
@@ -275,6 +277,8 @@ int main() try {
             }
             if (dirty_viewport) regs->viewport_transform[0].swizzle.raw=step;
             regs->vertex_streams[0].enable.Assign(step%2);
+            regs->rt_control.count.Assign(1);
+            regs->rt[0].address_low = 0x10000;
             regs->rt[0].format = step%6==0 ? Tegra::RenderTargetFormat::NONE
                                           : Tegra::RenderTargetFormat::A8B8G8R8_UNORM;
             regs->vertex_streams[0].stride.Assign(step*4);
@@ -385,6 +389,8 @@ int main() try {
         }
         leftovers->vertex_stream_instances.is_instanced[3] = 1;
         leftovers->vertex_streams[3].frequency = 7;
+        leftovers->rt_control.count.Assign(1);
+        leftovers->rt[0].address_low = 0x10000;
         leftovers->rt[0].format = Tegra::RenderTargetFormat::A8B8G8R8_UNORM;
         leftovers->color_mask[0].R.Assign(1);
         leftovers->color_mask[1].G.Assign(1);
@@ -445,7 +451,14 @@ int main() try {
         Check(state.binding_divisors[3] != 0, "divisor was lost across draws");
         draw(first_two, false);
         Check(state == key_of(first_two), "the narrower shader's key changed after a wider one");
+        const FixedPipelineState single = key_of(first_two);
         leftovers->rt[1].format = Tegra::RenderTargetFormat::A8B8G8R8_UNORM;
+        leftovers->rt[1].address_low = 0x20000;
+        Check(key_of(first_two) == single, "stale format past the count enabled MRT");
+        leftovers->rt_control.count.Assign(2);
+        leftovers->rt[1].address_low = 0;
+        Check(key_of(first_two) == single, "unbound second target enabled MRT");
+        leftovers->rt[1].address_low = 0x20000;
         draw(first_two, false);
         Check(state == key_of(first_two), "draw key differs from the projected key after a target was bound");
         Check(state.attachments[1].raw != 0, "the write mask of a newly bound target was lost");
@@ -455,6 +468,41 @@ int main() try {
         auto dynamic = GuestPipelineState::Capture(*leftovers, topology, hint).Project(Features(63));
         dynamic.MaskUnusedState(first_two);
         Check(dynamic.DynamicAttributeType(0) != 0 && dynamic.DynamicAttributeType(2) == 0, "dynamic attribute types were not masked");
+    }
+    // Profiles store the registers of a recipe. One with an addressed color target must survive
+    // export, and a profile saved before the capture checked the count and the address keeps
+    // its formats.
+    {
+        namespace GuestState = VideoCommon::ShaderProfile::GuestState;
+        using Target = Maxwell::RenderTargetConfig;
+        auto targets = std::make_unique<Maxwell>();
+        Initialise(*targets);
+        targets->rt_control.count.Assign(3);
+        targets->rt[0].address_low = 0x10000;
+        targets->rt[0].format = Tegra::RenderTargetFormat::A8B8G8R8_UNORM;
+        targets->rt[2].address_low = 0x30000;
+        targets->rt[2].format = Tegra::RenderTargetFormat::R16G16B16A16_FLOAT;
+        const std::vector<u32> words = GuestPipelineState::Capture(
+            *targets, Maxwell::PrimitiveTopology::Triangles,
+            Tegra::Engines::Maxwell3D::EngineHint::None).Words();
+        const auto registers = GuestState::FromWords(words);
+        Check(registers.has_value(), "recipe with an addressed color target dropped on export");
+        Check(GuestState::ToWords(*registers) == words, "exported color targets decode differently");
+        const auto is_target_register = [](u32 key) {
+            if (key == offsetof(Maxwell, rt_control) / 4) return true;
+            for (size_t i = 0; i < Maxwell::NumRenderTargets; ++i) {
+                const size_t base = offsetof(Maxwell, rt) + i * sizeof(Target);
+                if (key == (base + offsetof(Target, address_low)) / 4 ||
+                    key == (base + offsetof(Target, address_high)) / 4) return true;
+            }
+            return false;
+        };
+        GuestState::Registers legacy;
+        for (const auto& entry : *registers) {
+            if (!is_target_register(entry.first)) legacy.push_back(entry);
+        }
+        Check(legacy.size() < registers->size(), "export wrote no target count or address");
+        Check(GuestState::ToWords(legacy) == words, "older profile lost its color formats");
     }
     std::cout << "PASS: " << checks << " projections, full legacy-state equality, dirty-bit equality, hidden vertex/blend combinations preserved\n";
     return 0;

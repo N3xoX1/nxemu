@@ -659,6 +659,8 @@ GraphicsPipeline::GraphicsPipeline(
         if (!info) {
             continue;
         }
+        reads_draw_id |= info->loads[Shader::IR::Attribute::DrawID] ||
+                         info->passthrough[Shader::IR::Attribute::DrawID];
         (*build_stage_infos)[stage] = *info;
         stage_slots[stage] = static_cast<u8>(stage_infos.size());
         stage_infos.emplace_back(*info);
@@ -693,6 +695,9 @@ GraphicsPipeline::GraphicsPipeline(
         ASSERT(words <= pointer_windows.words.size());
         bindless_size = static_cast<u32>(sizeof(Shader::Backend::SPIRV::GraphicsPushConstants) + words * sizeof(u32));
     }
+    has_dimensions_queries = std::ranges::any_of(
+        StageInfo(0).texture_descriptors,
+        [](const Shader::TextureDescriptor& desc) { return UsesDimensionsStorage(desc, true); });
     watched_slots.Build(VideoCommon::Bindings::Reads{
         .uniforms = enabled_uniform_buffer_masks,
         .handles = handle_cbuf_masks,
@@ -1342,7 +1347,9 @@ void GraphicsPipeline::ConfigureImpl(bool is_indexed) {
             }
             const auto add_texture = [&](const auto & source) {
                 handles.ForEach(source, [&](std::pair<u32, u32> handle) {
-                    views[view_index++] = {handle.first};
+                    views[view_index++] = {.index = handle.first,
+                                           .dimensions_only = desc.dimensions_only,
+                                           .uses_dimensions_storage = UsesDimensionsStorage(desc, stage == 0)};
                     sampler_handles[sampler_index++] = handle.second;
                 });
             };
@@ -1396,7 +1403,9 @@ void GraphicsPipeline::ConfigureImpl(bool is_indexed) {
             views[i].id = cache.cached_view_ids[i];
         }
         if (cur_view_content != cached_view_content) {
-            texture_cache.PrepareImageViewsForSample(std::span(views.data(), views.size()));
+            texture_cache.PrepareImageViewsForSample(
+                std::span(views.data(), views.size()),
+                maxwell3d->dirty.flags[VideoCommon::Dirty::RenderTargets]);
             if (texture_cache.ViewBindingSignal() != cur_view_binding) {
                 reuse_descriptors = false;
             } else {
@@ -1426,24 +1435,59 @@ void GraphicsPipeline::ConfigureImpl(bool is_indexed) {
         cached_view_binding = texture_cache.ViewBindingSignal();
         cached_view_content = texture_cache.ViewContentSignal();
     }
-    if (runtime_image_count != 0) {
-        for (;;) {
+    const bool resolve_targets = !attachment_read_kinds.empty() || has_dimensions_queries;
+    if (resolve_targets || runtime_image_count != 0) {
+        constexpr u32 max_resolve_attempts = 4;
+        bool settled = false;
+        for (u32 attempt = 0; attempt < max_resolve_attempts; ++attempt) {
             const u64 view_epoch = texture_cache.ImageViewEpoch();
-            const VideoCommon::RuntimeTextureTable& table = texture_cache.PrepareGraphicsTextureTable(runtime_image_count,
-                                                                          runtime_sampler_count);
+            if (resolve_targets) {
+                texture_cache.UpdateRenderTargets(false);
+                updated_render_targets = true;
+            }
+            const VideoCommon::RuntimeTextureTable* table{};
+            if (runtime_image_count != 0) {
+                table = &texture_cache.PrepareGraphicsTextureTable(runtime_image_count,
+                                                                   runtime_sampler_count);
+            }
             if (views.empty() || view_epoch == texture_cache.ImageViewEpoch()) {
-                UpdateRuntimeTextureTable(table);
+                if (table != nullptr) {
+                    UpdateRuntimeTextureTable(*table);
+                }
+                settled = true;
                 break;
             }
-            // Resolving a table entry can replace a view used by a regular binding.
+            // Scaling an attachment or resolving a table can retire regular views.
             texture_cache.FillGraphicsImageViews<Spec::has_images>(views);
             cached_view_binding = 0;
         }
+        if (!settled) [[unlikely]] {
+            // A depth or scaled target scales every target up, and a written view of one scales
+            // it back down, so the targets and the views can retire each other forever. Settle
+            // the views and the table without the targets, as compute does, and bind the targets
+            // after the descriptors like draws that read no attachment.
+            updated_render_targets = false;
+            for (;;) {
+                const u64 view_epoch = texture_cache.ImageViewEpoch();
+                const VideoCommon::RuntimeTextureTable* table{};
+                if (runtime_image_count != 0) {
+                    table = &texture_cache.PrepareGraphicsTextureTable(runtime_image_count,
+                                                                       runtime_sampler_count);
+                }
+                if (views.empty() || view_epoch == texture_cache.ImageViewEpoch()) {
+                    if (table != nullptr) {
+                        UpdateRuntimeTextureTable(*table);
+                    }
+                    break;
+                }
+                texture_cache.FillGraphicsImageViews<Spec::has_images>(views);
+            }
+        }
     }
     }
-    attachment_reads = attachment_read_kinds.empty()
-                           ? Shader::Backend::SPIRV::NO_ATTACHMENT_READS
-                           : SelectAttachmentReads(std::span(views.data(), views.size()));
+    if (!attachment_read_kinds.empty()) {
+        attachment_reads = SelectAttachmentReads(std::span(views.data(), views.size()));
+    }
 
     const VideoCommon::ImageViewInOut* texture_buffer_it{views.data()};
     const auto bind_stage_buffers = [&](size_t stage) LAMBDA_FORCEINLINE {
@@ -1497,7 +1541,7 @@ void GraphicsPipeline::ConfigureImpl(bool is_indexed) {
             PushImageDescriptors(texture_cache, guest_descriptor_queue, info, rescaling,
                                  samplers_it, views_it, &texture_table_scratch,
                                  runtime_image_count != 0 ? &cached_table_scales : nullptr,
-                                 bindless_heap, &bindless_words);
+                                 bindless_heap, &bindless_words, stage == 0);
             if (use_large_cache) {
                 const u32 end = static_cast<u32>(guest_descriptor_queue.Entries().size());
                 miss_stage_slices[stage] = {image_entries[stage], end - image_entries[stage]};
@@ -1737,6 +1781,7 @@ VideoCommon::Bindings::Stamp GraphicsPipeline::CurrentStamp() const {
         .mapping = gpu_memory->MappingGeneration(),
         .buffer_binding = buffer_cache.BindingSignal(),
         .buffer_content = buffer_cache.ContentSignal(),
+        .engine_write = buffer_cache.EngineWriteSignal(),
         .view_binding =
             texture_cache.GraphicsTablesTracked() ? texture_cache.ViewBindingSignal() : 0,
         .view_content = texture_cache.ViewContentSignal(),
@@ -1847,6 +1892,12 @@ void GraphicsPipeline::PushInputAttachments() {
 
 bool GraphicsPipeline::ConfigurePublished(bool is_indexed, bool is_indirect) {
     if (!CanPublish()) {
+        return false;
+    }
+    // A vertex size query may need a substitute view only while its image is bound.
+    if (has_dimensions_queries &&
+        (maxwell3d->dirty.flags[VideoCommon::Dirty::RenderTargets] ||
+         published->bound_rt_generation != texture_cache.RenderTargetsGeneration())) {
         return false;
     }
     // Moved or resized descriptor tables raise the view binding signal
@@ -2028,7 +2079,7 @@ bool GraphicsPipeline::ConfigurePublished(bool is_indexed, bool is_indirect) {
                 PushImageDescriptors(texture_cache, guest_descriptor_queue, info, rescaling,
                                      samplers_it, views_it, nullptr,
                                      runtime_image_count != 0 ? &cached_table_scales : nullptr,
-                                     bindless_heap, &bindless_words);
+                                     bindless_heap, &bindless_words, stage == 0);
             } else {
                 const size_t begin = image_entries[stage];
                 const size_t end = image_entries_end[stage];
@@ -2289,9 +2340,10 @@ bool GraphicsPipeline::ReadTextureHandles() {
                 views[view_index++] = {.index = handle.first, .blacklist = blacklist};
             });
         };
-        const auto read_textures = [&](const auto& desc) {
+        const auto read_textures = [&](const auto& desc, bool dimensions_only, bool proxy) {
             handles.ForEach(desc, [&](std::pair<u32, u32> handle) {
-                views[view_index++] = {.index = handle.first};
+                views[view_index++] = {.index = handle.first, .dimensions_only = dimensions_only,
+                                       .uses_dimensions_storage = proxy};
                 sampler_handles[sampler_index++] = handle.second;
             });
         };
@@ -2315,10 +2367,10 @@ bool GraphicsPipeline::ReadTextureHandles() {
                 return false;
             }
             if (desc.sources.empty()) {
-                read_textures(desc);
+                read_textures(desc, desc.dimensions_only, UsesDimensionsStorage(desc, stage == 0));
             } else {
                 for (const Shader::TextureHandleSource& source : desc.sources) {
-                    read_textures(source);
+                    read_textures(source, desc.dimensions_only, UsesDimensionsStorage(desc, stage == 0));
                 }
             }
         }
@@ -2331,7 +2383,6 @@ bool GraphicsPipeline::ReadTextureHandles() {
 
 u32 GraphicsPipeline::SelectAttachmentReads(std::span<VideoCommon::ImageViewInOut> views) {
     using Shader::Backend::SPIRV::NO_ATTACHMENT_READS;
-    texture_cache.UpdateRenderTargets(false);
     const Framebuffer* const framebuffer{texture_cache.GetFramebuffer()};
     if (framebuffer->Samples() != VK_SAMPLE_COUNT_1_BIT) {
         return NO_ATTACHMENT_READS;
@@ -2342,8 +2393,8 @@ u32 GraphicsPipeline::SelectAttachmentReads(std::span<VideoCommon::ImageViewInOu
     const u32 scratch{framebuffer->ColorScratchMask(written)};
     const bool lower_left{HasLowerLeftOrigin()};
     // The viewport maps the screen position varying to the texel of the pixel being shaded
+    const std::optional<VkViewport> host{PlainViewport()};
     const auto covers{[&](const VideoCommon::Extent3D& size) {
-        const std::optional<VkViewport> host{PlainViewport()};
         const f32 width{static_cast<f32>(size.width)};
         const f32 height{static_cast<f32>(size.height)};
         return host && host->x == 0.0f && host->width == width && host->y == height &&
@@ -2369,6 +2420,7 @@ u32 GraphicsPipeline::SelectAttachmentReads(std::span<VideoCommon::ImageViewInOu
             }
             const ImageView& target{texture_cache.GetImageView(target_id)};
             if (sampled.image_id != target.image_id || sampled.range.base != target.range.base ||
+                sampled.ImageHandle() != target.ImageHandle() || target.range.extent.layers != 1 ||
                 ((scratch >> index) & 1) != 0 ||
                 (framebuffer->ColorAttachmentAliasMask(index) & written) != 0) {
                 continue;
@@ -3247,8 +3299,9 @@ void GraphicsPipeline::UpdateRuntimeTextureTable(const VideoCommon::RuntimeTextu
 void GraphicsPipeline::ConfigureDraw(const RescalingPushConstant& rescaling,
                                      const RenderAreaPushConstant& render_area) {
     RequestRenderPass();
-    if (attachment_reads != Shader::Backend::SPIRV::NO_ATTACHMENT_READS) {
-        // Reads of the pixel being shaded only wait for earlier draws to the same region
+    if (!attachment_read_kinds.empty()) {
+        // The shader reads all declared inputs before selecting its texel, including
+        // when no sampled descriptor matched an attachment for this draw.
         scheduler.Record([](vk::CommandBuffer cmdbuf) {
             const VkMemoryBarrier barrier{
                 .sType = VK_STRUCTURE_TYPE_MEMORY_BARRIER,

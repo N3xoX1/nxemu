@@ -410,6 +410,12 @@ public:
     std::array<f32, 4> words{};
 };
 
+[[nodiscard]] inline bool UsesDimensionsStorage(const Shader::TextureDescriptor& desc,
+                                                bool vertex_stage) {
+    return vertex_stage && desc.dimensions_only && !desc.is_bindless && !desc.is_depth &&
+           !desc.is_multisample && desc.type == Shader::TextureType::Color2D;
+}
+
 template <typename StageInfo>
 inline void PushImageDescriptors(TextureCache& texture_cache,
                                  GuestDescriptorQueue& guest_descriptor_queue,
@@ -419,7 +425,8 @@ inline void PushImageDescriptors(TextureCache& texture_cache,
                                  std::vector<VkDescriptorImageInfo>* texture_table = nullptr,
                                  std::span<const u8>* cached_table_scales = nullptr,
                                  BindlessHeap* bindless_heap = nullptr,
-                                 std::span<u32>* bindless_words = nullptr) {
+                                 std::span<u32>* bindless_words = nullptr,
+                                 bool vertex_stage = false) {
     const u32 num_texture_buffers = Shader::NumDescriptors(info.texture_buffer_descriptors);
     const u32 num_image_buffers = Shader::NumDescriptors(info.image_buffer_descriptors);
     views += num_texture_buffers;
@@ -491,7 +498,11 @@ inline void PushImageDescriptors(TextureCache& texture_cache,
                     }
                     prev_slots = VideoCommon::Bindless::PackSlots(image_view.bindless_slot, slot);
                 } else {
-                    prev_vk_image_view = image_view.Handle(desc.type);
+                    prev_vk_image_view =
+                        UsesDimensionsStorage(desc, vertex_stage) && image_view.image_id &&
+                                texture_cache.IsBoundRenderTarget(image_view.image_id)
+                            ? image_view.DimensionsView(texture_cache.GetRuntime())
+                            : image_view.Handle(desc.type);
                     prev_vk_sampler = use_fallback_sampler ? sampler.HandleWithDefaultAnisotropy()
                                                            : sampler.Handle();
                 }

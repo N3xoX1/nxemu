@@ -61,7 +61,8 @@ struct Use {
   u32 handle{QUERIED_HANDLE};
 };
 
-TextureType FirstQueryType(const std::vector<Use> &uses, TextureType bound_type) {
+TextureType FirstQueryType(const std::vector<Use> &uses, TextureType bound_type,
+                           bool *dimensions_only = nullptr) {
   ObjectPool<IR::Inst> pool;
   IR::Block block{pool};
   IR::IREmitter ir{block};
@@ -106,6 +107,10 @@ TextureType FirstQueryType(const std::vector<Use> &uses, TextureType bound_type)
   HostTranslateInfo host{};
   host.support_separate_sampler = true;
   Optimization::TexturePass(env, program, host);
+  if (dimensions_only) {
+    const u32 index = query->Flags<IR::TextureInstInfo>().descriptor_index;
+    *dimensions_only = program.info.texture_descriptors.at(index).dimensions_only;
+  }
   return query->Flags<IR::TextureInstInfo>().type;
 }
 
@@ -290,7 +295,73 @@ void CheckDirectSampling(u32 threshold, u32 budget, bool linked, bool expected) 
   }
 }
 
+void CheckDimensions(const char *name, const std::vector<Use> &uses, bool expected) {
+  bool dimensions_only{};
+  FirstQueryType(uses, TextureType::Color2D, &dimensions_only);
+  if (dimensions_only != expected) {
+    ++failures;
+    std::fprintf(stderr, "FAIL: %s: unexpected dimensions-only flag\n", name);
+  }
+}
+
+// One path overwrites a screen coordinate. Only a use excluding that path
+// can replace the sample with a local attachment read.
+void CheckScreenPhi(bool inverse, bool independent, bool expect_local, bool gradient = false) {
+  using Node = IR::AbstractSyntaxNode;
+  ObjectPool<IR::Inst> pool;
+  IR::Block entry{pool}, left{pool}, merge{pool}, sample{pool}, end{pool};
+  IR::IREmitter ir{entry}, alternate{left}, join{merge}, body{sample};
+  const IR::U1 predicate = ir.INotEqual(ir.GetAttributeU32(IR::Attribute::Generic1X), ir.Imm32(0));
+  const IR::F32 reciprocal{ir.FPRecip(ir.GetAttribute(IR::Attribute::Generic0W))};
+  const IR::F32 x{ir.FPMul(ir.GetAttribute(IR::Attribute::Generic0X), reciprocal)};
+  const IR::F32 y{ir.FPMul(ir.GetAttribute(IR::Attribute::Generic0Y), reciprocal)};
+  IR::Inst& phi = *merge.PrependNewInst(merge.end(), IR::Opcode::Phi, {},
+                                        static_cast<u32>(IR::Type::U32));
+  phi.AddPhiOperand(&entry, ir.BitCast<IR::U32>(x));
+  phi.AddPhiOperand(&left, alternate.GetCbuf(alternate.Imm32(4), alternate.Imm32(16)));
+  const IR::U1 guard = independent
+      ? join.INotEqual(join.GetAttributeU32(IR::Attribute::Generic1Y), join.Imm32(0))
+      : inverse ? join.LogicalNot(predicate) : predicate;
+  const IR::F32 merged = body.BitCast<IR::F32>(IR::U32{IR::Value{&phi}});
+  IR::TextureInstInfo flags{};
+  flags.type.Assign(TextureType::Color2D);
+  IR::Inst* const read = body.ImageSampleImplicitLod(
+      body.Imm32(0), body.CompositeConstruct(merged, y), {}, {}, {}, flags).Inst();
+  read->ReplaceOpcode(gradient ? IR::Opcode::ImageGradient : IR::Opcode::ImageSampleImplicitLod);
+  IR::Program program{};
+  program.stage = Stage::Fragment;
+  program.blocks = {&entry, &left, &merge, &sample, &end};
+  program.syntax_list = {
+      {.data = {.block = &entry}, .type = Node::Type::Block},
+      {.data = {.if_node = {predicate, &left, &merge}}, .type = Node::Type::If},
+      {.data = {.block = &left}, .type = Node::Type::Block},
+      {.data = {.end_if = {&merge}}, .type = Node::Type::EndIf},
+      {.data = {.block = &merge}, .type = Node::Type::Block},
+      {.data = {.if_node = {guard, &sample, &end}}, .type = Node::Type::If},
+      {.data = {.block = &sample}, .type = Node::Type::Block},
+      {.data = {.end_if = {&end}}, .type = Node::Type::EndIf},
+      {.data = {.block = &end}, .type = Node::Type::Block},
+      {.type = Node::Type::Return},
+  };
+  program.info.interpolation[0] = Interpolation::Smooth;
+  program.info.texture_descriptors.push_back({.type = TextureType::Color2D, .count = 1});
+  if (Optimization::FindPixelLocalTextureReads(program, 1) != expect_local) {
+    ++failures;
+    std::fprintf(stderr, "FAIL: conditional screen coordinate inverse=%d independent=%d\n",
+                 inverse, independent);
+  }
+}
+
 int main() {
+  CheckScreenPhi(true, false, true);
+  CheckScreenPhi(true, false, false, true);
+  CheckScreenPhi(false, false, false);
+  CheckScreenPhi(false, true, false);
+  CheckDimensions("repeated queries", {{Op::Query}, {Op::Query}}, true);
+  CheckDimensions("query then fetch", {{Op::Query}, {Op::Fetch, TextureType::Color2D}}, false);
+  CheckDimensions("sample then query", {{Op::Sample, TextureType::Color2D}, {Op::Query}}, false);
+  CheckDimensions("unrelated fetch", {{Op::Query}, {Op::Fetch, TextureType::Color2D,
+                                                    QUERIED_HANDLE + 4}}, true);
   CheckDirectSampling(0, 32, false, false);
   CheckDirectSampling(3, 32, false, false);
   CheckDirectSampling(2, 15, false, false);

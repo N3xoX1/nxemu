@@ -43,6 +43,7 @@ option(NXEMU_ENABLE_ANDROID_MEDIACODEC
 
 add_library(video_core STATIC
     command_header.h
+    command_stream.h
     pipeline_cache_store.cpp
     pipeline_cache_store.h
     shader_profile_audit.h
@@ -94,6 +95,7 @@ add_library(video_core STATIC
     coherence/manager.cpp
     coherence/manager.h
     ir/block_delta.h
+    ir/buffer_access.h
     ir/depth_compare.h
     ir/draw_blocks.h
     ir/transfer_command.h
@@ -314,6 +316,7 @@ add_library(video_core STATIC
     renderer_vulkan/vk_fence_manager.h
     renderer_vulkan/vk_gpu_timer.cpp
     renderer_vulkan/vk_gpu_timer.h
+    renderer_vulkan/vk_pass_profile.h
     renderer_vulkan/vk_graphics_pipeline.cpp
     renderer_vulkan/vk_graphics_pipeline.h
     renderer_vulkan/vk_master_semaphore.cpp
@@ -430,6 +433,10 @@ add_library(video_core STATIC
 )
 
 target_include_directories(video_core PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+option(NXEMU_VK_PASS_PROFILE "Build optional Vulkan render pass timing" OFF)
+if(NXEMU_VK_PASS_PROFILE)
+    target_compile_definitions(video_core PRIVATE NXEMU_VK_PASS_PROFILE=1)
+endif()
 option(NXEMU_COHERENCE_OBSERVER "Build the GPU memory coherency observer (debug counters)" OFF)
 if(NXEMU_COHERENCE_OBSERVER)
     target_compile_definitions(video_core PRIVATE NXEMU_COHERENCE_OBSERVER=1)

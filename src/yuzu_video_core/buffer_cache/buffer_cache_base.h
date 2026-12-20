@@ -388,7 +388,7 @@ public:
             return {BufferId{}.index, 0U};
         }
         // The page table changes only when buffers are registered or unregistered
-        auto& memo = channel_state->watched_ranges[stage][index];
+        BufferCacheChannelInfo::WatchedRange& memo = channel_state->watched_ranges[stage][index];
         if (memo.generation == page_table_generation && memo.begin == begin && memo.end == end) {
             if (memo.whole != ~0U) {
                 return {memo.whole, slot_buffers[BufferId{memo.whole}].WriteVersion()};
@@ -698,6 +698,18 @@ public:
 
     [[nodiscard]] u64 ContentSignal() const noexcept {
         return content_signal.Value();
+    }
+
+    /// Raised by engine writes to guest memory (inline uploads, copy engine writes), which can
+    /// land on bytes no host buffer holds. GPU writes, uploads and CPU writes leave it alone.
+    [[nodiscard]] u64 EngineWriteSignal() const noexcept {
+        return engine_write_signal.Value();
+    }
+
+    /// An engine wrote guest memory without EngineWriteMemory
+    void NoteEngineWrite() noexcept {
+        engine_write_signal.Raise();
+        content_signal.Raise();
     }
 
     /// Writes to pages already CPU-modified go unreported until the guest synchronizes
@@ -1080,6 +1092,7 @@ private:
     Bindings::LocalSignal binding_signal;
     Bindings::LocalSignal cpu_dirty_signal;
     Bindings::Signal content_signal;
+    Bindings::Signal engine_write_signal;
     Bindings::Signal guest_sync_signal;
     bool had_const_buffer_write = false;
     const void* graphics_state_owner = nullptr;

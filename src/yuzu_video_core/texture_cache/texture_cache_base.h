@@ -34,6 +34,7 @@
 #include "yuzu_video_core/lifetime/resource_lifetime.h"
 #include "yuzu_video_core/ir/transfer_command.h"
 #include "yuzu_video_core/surface.h"
+#include "yuzu_video_core/texture_cache/attachment_dependencies.h"
 #include "yuzu_video_core/texture_cache/descriptor_table.h"
 #include "yuzu_video_core/texture_cache/image_view_descriptor_index.h"
 #include "yuzu_video_core/texture_cache/image_base.h"
@@ -70,6 +71,11 @@ struct ImageViewInOut {
     bool blacklist{};
     /// Entry of a table indexed by the shader, which may never sample it
     bool is_table{};
+    /// Compute shadow instructions need a depth-capable view even for an R32F TIC.
+    bool depth_compare{};
+    /// Size queries do not depend on prior attachment writes.
+    bool dimensions_only{};
+    bool uses_dimensions_storage{};
     ImageViewId id{};
 };
 
@@ -289,6 +295,8 @@ public:
     };
     [[nodiscard]] GraphicsTables CurrentGraphicsTables() const;
 
+    [[nodiscard]] bool IsBoundRenderTarget(ImageId image_id) const;
+
     [[nodiscard]] const RenderTargets& CurrentRenderTargets() const noexcept {
         return render_targets;
     }
@@ -467,9 +475,19 @@ public:
     }
 
     /// Prepares already-resolved views for sampling without re-reading guest descriptor tables.
-    void PrepareImageViewsForSample(std::span<const ImageViewInOut> views) {
+    void PrepareImageViewsForSample(std::span<const ImageViewInOut> views,
+                                    bool targets_pending = false) {
         for (const ImageViewInOut& view : views) {
             if (view.id != NULL_IMAGE_VIEW_ID && view.id != ImageViewId{}) {
+                if constexpr (requires(const ImageView& v) { v.HasDimensionsStorage(); }) {
+                    if (!targets_pending && view.uses_dimensions_storage &&
+                        slot_image_views[view.id].HasDimensionsStorage() &&
+                        IsBoundRenderTarget(slot_image_views[view.id].image_id)) {
+                        const Image& image = slot_images[slot_image_views[view.id].image_id];
+                        lru_cache.Touch(image.lru_index, frame_tick);
+                        continue;
+                    }
+                }
                 PrepareImageViewForSample(view.id);
             }
         }
@@ -692,7 +710,8 @@ public:
     void CreateChannel(Tegra::Control::ChannelState& channel) final override;
 
     /// Prepare an image to be used
-    void PrepareImage(ImageId image_id, bool is_modification, bool invalidate);
+    void PrepareImage(ImageId image_id, bool is_modification, bool invalidate,
+                      const SubresourceRange* write = nullptr, u32 width = 0);
 
     Common::RecursiveMutex mutex;
     /// Set when a render target with PreemtiveDownload is unbound so the rasterizer
@@ -743,7 +762,7 @@ private:
     void PrepareRenderTargets(bool is_clear, const VideoCommon::IR::ClearCommand* clear);
 
     /// Fills image_view_ids in the image views in indices
-    template <bool has_blacklists>
+    template <bool has_blacklists, bool compute = false>
     void FillImageViews(DescriptorTable<TICEntry>& table,
                         std::span<ImageViewId> cached_image_view_ids,
                         std::span<ImageViewInOut> views);
@@ -865,9 +884,12 @@ private:
 
     /// True when preparing another image can copy from this one
     [[nodiscard]] bool HasAliasReaders(const ImageBase& image) const;
+    void InvalidateAliasPublications(ImageBase& image);
     /// Mark an image as modified from the GPU
-    void SetImageModificationTick(ImageBase& image, u64 tick, bool is_bound_rt = false);
-    void MarkModification(ImageBase& image, ImageId image_id);
+    void SetImageModificationTick(ImageBase& image, u64 tick, bool is_bound_rt = false,
+                                  const SubresourceRange* write = nullptr, u32 width = 0);
+    void MarkModification(ImageBase& image, ImageId image_id, const SubresourceRange* write = nullptr,
+                          u32 width = 0);
     /// Queue a preemptive readback once per batch for CPU-observed images.
     void QueuePreemptiveDownload(ImageBase& image, ImageId image_id);
     void MarkUnpublishedRead(ImageBase& image);
@@ -878,9 +900,6 @@ private:
     /// Synchronize image aliases, copying data if needed
     void SynchronizeAliases(ImageId image_id);
     u64 alias_sync_count = 0;
-
-    /// Whether `image_id` is one of the bound render targets.
-    [[nodiscard]] bool IsBoundRenderTarget(ImageId image_id) const;
 
     /// Syncs, now, the aliases of the bound targets that draws sampled after them.
     void SyncEagerAliases();
@@ -967,6 +986,7 @@ private:
     FramebufferId last_rt_written_framebuffer{};
     u32 last_rt_written_color_mask{};
     bool last_rt_written_depth{};
+    AttachmentDependencies<ImageViewId, NUM_RT + 1> attachment_dependencies;
 
     void MarkRenderTargetsModifiedSlow();
 
@@ -1021,6 +1041,7 @@ private:
     std::vector<ImageViewId> visited_view_ids;
     u32 current_visit_pass = 0;
     u64 total_used_memory = 0;
+    u64 dimensions_memory = 0;
     u64 minimum_memory;
     u64 expected_memory;
     u64 critical_memory;

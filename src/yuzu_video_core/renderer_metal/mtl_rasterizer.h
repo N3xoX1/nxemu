@@ -126,6 +126,8 @@ public:
     void InvalidateRegion(DAddr addr, u64 size,
                           VideoCommon::CacheType which = VideoCommon::CacheType::All) override;
     void InnerInvalidation(std::span<const std::pair<DAddr, std::size_t>> sequences) override;
+    void InnerConstBufferInvalidation(
+        std::span<const std::pair<DAddr, std::size_t>> sequences) override;
     void OnCacheInvalidation(PAddr addr, u64 size) override;
     u64 OnCacheInvalidationAhead(PAddr addr, u64 size) override;
     void OnCoarseCacheInvalidation(PAddr addr, u64 size) override;
@@ -202,6 +204,7 @@ private:
     void ResolveOcclusionQueriesAt(GPUVAddr gpu_addr, u64 size);
     /// Invalidates pending occlusion queries overlapping a CPU write / invalidation / unmap.
     void InvalidatePendingOcclusion(DAddr addr, u64 size);
+    void InvalidateSequences(std::span<const std::pair<DAddr, std::size_t>> sequences);
 
     struct PendingOcclusion {
         u64 tick;

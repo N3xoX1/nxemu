@@ -302,7 +302,7 @@ void ComputePipeline::Configure(const VideoCommon::IR::ComputeCommand& qmd,
             for (u32 index = 0; index < source.count; ++index)
             {
                 const std::pair<u32, u32> handle{read_handle(index)};
-                views[view_index++] = {handle.first};
+                views[view_index++] = {.index = handle.first, .depth_compare = desc.is_depth};
 
                 const VideoCommon::SamplerId sampler = memoize_samplers
                                                            ? sampler_lookup->Get(handle.second, lookup_sampler)

@@ -21,6 +21,10 @@ StateChanges ChangesBetween(const TargetsBlock& from, const TargetsBlock& to) {
         changes.groups |= GroupRange(StateGroup::Color0, StateGroup::Depth);
     }
     for (std::size_t i = 0; i < TargetsBlock::MaxColors; ++i) {
+        // The native pipeline uses only bound formats. Moving an active surface
+        // does not change the key, but binding or unbinding it can.
+        changes.AddIf(from.colors[i].HasAttachment() != to.colors[i].HasAttachment(),
+                      StateGroup::OutputFormats);
         changes.AddIf(Differ(from.colors[i], to.colors[i]),
                       static_cast<StateGroup>(static_cast<std::size_t>(StateGroup::Color0) + i));
     }

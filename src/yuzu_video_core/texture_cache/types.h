@@ -7,6 +7,7 @@
 
 #include "yuzu_common/common_funcs.h"
 #include "yuzu_common/common_types.h"
+#include "yuzu_video_core/ir/buffer_access.h"
 #include "yuzu_video_core/slot_vector.h"
 
 namespace VideoCommon {
@@ -142,11 +143,7 @@ struct BufferImageCopy {
     Extent3D image_extent;
 };
 
-struct BufferCopy {
-    u64 src_offset;
-    u64 dst_offset;
-    size_t size;
-};
+using IR::BufferCopy;
 
 struct SwizzleParameters {
     Extent3D num_tiles;

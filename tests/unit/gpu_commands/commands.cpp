@@ -1399,6 +1399,7 @@ void ComputePayloadRereadTests() {
         "normal inline compute payload was unexpectedly re-read");
 }
 
+void TestCommandStream();
 void IrOnlyElisionTests() {
   const u32 vb_reg = MAXWELL3D_REG_INDEX(vertex_streams);
   const u32 tfb_reg = MAXWELL3D_REG_INDEX(transform_feedback_enabled);
@@ -1466,6 +1467,7 @@ int main(int argc, char **) {
   ComputePayloadRereadTests();
   SharedEngineTests();
   UnpublishedWritesTests();
+  TestCommandStream();
   IrOnlyElisionTests();
   QueueTests();
   if (argc < 2)

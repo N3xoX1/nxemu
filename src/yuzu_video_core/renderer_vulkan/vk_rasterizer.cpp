@@ -38,6 +38,9 @@
 #include "yuzu_video_core/renderer_vulkan/vk_pipeline_cache.h"
 #include "yuzu_video_core/renderer_vulkan/vk_query_cache.h"
 #include "yuzu_video_core/renderer_vulkan/vk_rasterizer.h"
+#ifdef NXEMU_VK_PASS_PROFILE
+#include "yuzu_video_core/renderer_vulkan/vk_gpu_timer.h"
+#endif
 #include "yuzu_video_core/renderer_vulkan/vk_scheduler.h"
 #include "yuzu_video_core/renderer_vulkan/vk_staging_buffer_pool.h"
 #include "yuzu_video_core/renderer_vulkan/vk_state_tracker.h"
@@ -54,6 +57,35 @@ using VideoCommon::ImageViewId;
 using VideoCommon::ImageViewType;
 
 namespace {
+// Any intervening state, query, barrier or render pass command ends the batch.
+struct IndexedDrawBatch {
+    static constexpr u32 MaxBatchCount = 64;
+    const GraphicsPipeline* pipeline;
+    u32 instances;
+    u32 first_instance;
+    u32 count;
+    u32 pad{};
+
+    bool CanAppend(const IndexedDrawBatch& next) const noexcept {
+        return pipeline == next.pipeline && instances == next.instances &&
+               first_instance == next.first_instance;
+    }
+
+    void operator()(vk::CommandBuffer cmdbuf, vk::CommandBuffer,
+                    const VkMultiDrawIndexedInfoEXT* draws, size_t draw_count) const {
+        if (!pipeline->IsBuilt()) {
+            return;
+        }
+        if (draw_count == 1) {
+            cmdbuf.DrawIndexed(draws[0].indexCount, instances, draws[0].firstIndex,
+                               draws[0].vertexOffset, first_instance);
+        } else {
+            cmdbuf.DrawMultiIndexed(draws, static_cast<u32>(draw_count), instances,
+                                    first_instance);
+        }
+    }
+};
+
 struct DrawParams {
     u32 base_instance;
     u32 num_instances;
@@ -159,7 +191,7 @@ void RasterizerVulkan::PrepareDraw(DrawArguments arguments, Func&& draw_func) {
     if (OthersWaitForDrawLocks()) {
         ReleaseDrawLocks();
     }
-    FlushWork();
+    FlushWork(ir_draw);
     gpu_memory->FlushCaching();
 
     query_cache.NotifySegment(true);
@@ -215,6 +247,9 @@ void RasterizerVulkan::PrepareDraw(DrawArguments arguments, Func&& draw_func) {
     if (pipeline->WritesStorage() || blocks.transform_feedback->enable != 0) {
         has_storage_writes = true;
     }
+    buffer_cache_runtime.BeginIndexBinding(is_indexed && !is_indirect_draw &&
+                                           !pipeline->IsVtgAsCompute() &&
+                                           !pipeline->IsTransformFeedbackEmulated());
     pipeline->Configure(is_indexed, is_indirect_draw);
     image_write_stages |= pipeline->ImageWriteStages();
 
@@ -330,7 +365,24 @@ void RasterizerVulkan::Draw([[maybe_unused]] bool is_indexed, u32 instance_count
             DrawVtgAsCompute(pipeline);
             return;
         }
-        const DrawParams draw_params{MakeDrawParams(ir_draw->command.args)};
+        DrawParams draw_params{MakeDrawParams(ir_draw->command.args)};
+        draw_params.first_index += buffer_cache_runtime.FirstIndexBias();
+        if (draw_params.is_indexed && device.MaxMultiDrawCount() >= 2 &&
+            pipeline->CanGroupDraws() && !ir_draw->transform_feedback->enable) {
+            const u32 max_batch =
+                std::min(device.MaxMultiDrawCount(), IndexedDrawBatch::MaxBatchCount);
+            scheduler.RecordVariableBatch(
+                IndexedDrawBatch{
+                    .pipeline = pipeline,
+                    .instances = draw_params.num_instances,
+                    .first_instance = draw_params.base_instance,
+                    .count = 1,
+                },
+                VkMultiDrawIndexedInfoEXT{draw_params.first_index, draw_params.num_vertices,
+                                          static_cast<s32>(draw_params.base_vertex)},
+                max_batch);
+            return;
+        }
         scheduler.Record([pipeline, draw_params](vk::CommandBuffer cmdbuf) {
             if (!pipeline->IsBuilt()) {
                 return;
@@ -486,7 +538,7 @@ void RasterizerVulkan::DrawTexture(const VideoCommon::IR::DrawTextureCommand& dr
     SCOPE_EXIT {
         gpu.TickWork();
     };
-    FlushWork();
+    FlushWork(ir_draw);
 
     query_cache.NotifySegment(true);
 
@@ -548,7 +600,7 @@ void RasterizerVulkan::DrawTexture(const VideoCommon::IR::DrawTextureCommand& dr
 
 void RasterizerVulkan::Clear(const VideoCommon::IR::ClearCommand& command) {
     TakeBlockChanges();
-    FlushWork();
+    FlushWork(ir_draw);
     gpu_memory->FlushCaching();
 
     query_cache.NotifySegment(true);
@@ -753,7 +805,7 @@ void RasterizerVulkan::Clear(const VideoCommon::IR::ClearCommand& command) {
 }
 
 void RasterizerVulkan::DispatchCompute(const VideoCommon::IR::ComputeCommand& command) {
-    FlushWork();
+    FlushWork(nullptr);
     gpu_memory->FlushCaching();
 
     ComputePipeline* const pipeline{pipeline_cache.CurrentComputePipeline(command)};
@@ -1374,8 +1426,12 @@ void RasterizerVulkan::WaitForIdle() {
     if (has_storage_writes) {
         scheduler.RequestOutsideRenderPassOperationContext();
         IdleBarrier(true);
-    } else if (!scheduler.RequestOutsideRenderPassOperationContext(IdleBarrierStages())) {
+        scheduler.MarkExecutionIdle();
+    } else if (scheduler.RequestOutsideRenderPassOperationContext(IdleBarrierStages())) {
+        scheduler.MarkExecutionIdle();
+    } else if (!scheduler.IsExecutionIdle()) {
         IdleBarrier(false);
+        scheduler.MarkExecutionIdle();
     }
     fence_manager.SignalOrdering();
 }
@@ -1459,6 +1515,11 @@ void RasterizerVulkan::FlushCommands() {
         return;
     }
     draw_counter = 0;
+    // InnerFence::Queue() already flushed the current submission before SignalFence
+    // calls FlushCommands(); skip submitting a second empty command buffer.
+    if (!scheduler.HasRecordedWork()) {
+        return;
+    }
     scheduler.Flush();
 }
 
@@ -1473,6 +1534,12 @@ RasterizerVulkan::FrameDraws RasterizerVulkan::TakeFrameDraws() {
 }
 
 void RasterizerVulkan::TickFrame() {
+#ifdef NXEMU_VK_PASS_PROFILE
+    static const bool profile_passes = std::getenv("NXEMU_VK_PASS_CSV") != nullptr;
+    if (profile_passes) {
+        scheduler.Record([](vk::CommandBuffer) { GpuTimer::NextFrame(); });
+    }
+#endif
     if (coherence_mode != VideoCommon::Coherence::ManagerMode::Off) [[unlikely]] {
         coherence_manager.OnFrame();
     }
@@ -1581,7 +1648,7 @@ void RasterizerVulkan::LoadDiskResources(u64 title_id, std::stop_token stop_load
     }
 }
 
-void RasterizerVulkan::FlushWork() {
+void RasterizerVulkan::FlushWork(const VideoCommon::IR::DrawBlocks* draw) {
 #ifdef ANDROID
     static constexpr u32 DRAWS_TO_DISPATCH = 1024;
 #else
@@ -1595,12 +1662,24 @@ void RasterizerVulkan::FlushWork() {
     static constexpr u32 DRAWS_TO_SUBMIT_CHEAP_PASS = 128;
     static constexpr u64 CHEAP_PASS_MAX_SPLIT_COST = 300'000;
 
-    // Submit the passes already recorded when the guest moves to other render targets, so the
-    // host GPU works on them while the next ones are recorded. No render pass is split.
-    if (draw_counter >= DRAWS_TO_SUBMIT_BETWEEN_PASSES &&
-        maxwell3d->dirty.flags[VideoCommon::Dirty::RenderTargets]) {
-        scheduler.Flush();
-        draw_counter = 0;
+    // Keep successive IR passes in one submission while work is already queued.
+    // A changed target block is only a scheduling hint. Guest ordering, memory
+    // barriers and explicit submissions are independent of this decision.
+    constexpr size_t targets = static_cast<size_t>(VideoCommon::IR::BlockKind::Targets);
+    const VideoCommon::IR::BlockId next = draw ? draw->command.blocks[targets] : 0;
+    const bool boundary = next != std::exchange(previous_targets, next);
+    if (boundary && draw_counter >= DRAWS_TO_SUBMIT_BETWEEN_PASSES) {
+        const u64 tick = scheduler.CurrentTick();
+        // Leave one submission queued ahead of the GPU. Completed ticks can be
+        // stale, so bound the delay even when the completion cache lags.
+        constexpr u32 max_batch = 4 * DRAWS_TO_SUBMIT_BETWEEN_PASSES;
+        if (tick <= 2 || scheduler.IsFree(tick - 2) || draw_counter >= max_batch ||
+            device.GetDriverID() == VK_DRIVER_ID_MOLTENVK) {
+            if (scheduler.HasRecordedWork()) {
+                scheduler.Flush();
+            }
+            draw_counter = 0;
+        }
     }
 
     // Only check multiples of 8 draws
@@ -1627,7 +1706,9 @@ void RasterizerVulkan::FlushWork() {
     }
     // Otherwise (every certain number of draws) flush execution.
     // This submits commands to the Vulkan driver.
-    scheduler.Flush();
+    if (scheduler.HasRecordedWork()) {
+        scheduler.Flush();
+    }
     draw_counter = 0;
 }
 

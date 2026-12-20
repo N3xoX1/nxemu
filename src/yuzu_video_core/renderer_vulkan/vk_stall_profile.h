@@ -62,7 +62,12 @@ private:
             break;
         }
         const double interval = std::chrono::duration<double>(end - summary.reported).count();
-        if (interval < 5.0) return;
+#ifdef NXEMU_VK_PASS_PROFILE
+        static const double window = std::getenv("NXEMU_VK_PASS_CSV") ? 0.25 : 5.0;
+#else
+        constexpr double window = 5.0;
+#endif
+        if (interval < window) return;
         for (Bucket& bucket : summary.buckets) {
             if (!bucket.calls) continue;
             const std::uint64_t rank = bucket.calls - bucket.calls / 20;

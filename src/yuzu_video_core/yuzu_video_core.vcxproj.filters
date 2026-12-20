@@ -36,6 +36,7 @@
     <ClInclude Include="shader_profile.h"><Filter>Header Files</Filter></ClInclude>
     <ClInclude Include="area_sampling.h"><Filter>Header Files</Filter></ClInclude>
     <ClInclude Include="command_header.h"><Filter>Header Files</Filter></ClInclude>
+    <ClInclude Include="command_stream.h"><Filter>Header Files</Filter></ClInclude>
     <ClInclude Include="present_sharpening.h"><Filter>Header Files</Filter></ClInclude>
     <ClInclude Include="shader_profile_hash.h"><Filter>Header Files</Filter></ClInclude>
     <ClInclude Include="shader_profile_layout.h"><Filter>Header Files</Filter></ClInclude>
@@ -196,6 +197,9 @@
   </ItemGroup>
   <ItemGroup>
     <ClInclude Include="ir\block_delta.h">
+      <Filter>Header Files\ir</Filter>
+    </ClInclude>
+    <ClInclude Include="ir\buffer_access.h">
       <Filter>Header Files\ir</Filter>
     </ClInclude>
     <ClInclude Include="ir\depth_compare.h">
@@ -559,6 +563,9 @@
       <Filter>Header Files\renderer_vulkan</Filter>
     </ClInclude>
     <ClInclude Include="renderer_vulkan\vk_gpu_timer.h">
+      <Filter>Header Files\renderer_vulkan</Filter>
+    </ClInclude>
+    <ClInclude Include="renderer_vulkan\vk_pass_profile.h">
       <Filter>Header Files\renderer_vulkan</Filter>
     </ClInclude>
     <ClInclude Include="renderer_vulkan\vk_graphics_pipeline.h">

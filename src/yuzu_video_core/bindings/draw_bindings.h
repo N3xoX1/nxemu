@@ -167,6 +167,9 @@ struct Stamp {
     u64 buffer_binding{};
     /// Bytes of tracked buffer memory written by the guest CPU, the GPU or a copy engine
     u64 buffer_content{};
+    /// Engine writes to guest memory, which can land on bytes no host buffer holds. Each one also
+    /// raises buffer_content.
+    u64 engine_write{};
     /// What a texture handle may resolve to: descriptor tables, images and views, scales. Zero
     /// when the tables are not tracked: the handles resolve again at every draw.
     u64 view_binding{};
@@ -496,6 +499,7 @@ template <typename BufferWriteVersionFn, typename UnreportedWritesFn>
     }
     const bool binding_changed = seen.buffer_binding != now.buffer_binding;
     const bool content_changed = seen.buffer_content != now.buffer_content;
+    const bool engine_written = seen.engine_write != now.engine_write;
     const bool tick_changed = seen.tick != now.tick;
     const bool synchronized = seen.guest_sync != now.guest_sync;
     changes.view_binding = now.view_binding == 0 || seen.view_binding != now.view_binding;
@@ -508,7 +512,7 @@ template <typename BufferWriteVersionFn, typename UnreportedWritesFn>
     const bool writes_unchanged =
         seen_slots.source == &signals && seen_slots.write_seq == cur_write_seq;
     if (binds_unchanged && writes_unchanged && !binding_changed && !content_changed &&
-        !synchronized && (!tick_changed || streamed_mask == 0)) [[likely]] {
+        !engine_written && !synchronized && (!tick_changed || streamed_mask == 0)) [[likely]] {
         return changes;
     }
 
@@ -537,6 +541,13 @@ template <typename BufferWriteVersionFn, typename UnreportedWritesFn>
         }
         // An upload of bytes written unreported bumps the version without raising the content
         // signal: a synchronization checks the versions too
+        // An inline engine write can touch bytes outside every registered buffer.
+        // No per-buffer version covers the whole handle range in that case. GPU writes,
+        // uploads and CPU writes, which raise buffer_content on every draw, cannot.
+        if (!slot_dirty && engine_written && snap.buffer_id == ~u32{0} &&
+            (w.flags & WatchedSlot::FLAG_HANDLES) != 0 && snap.range_begin < snap.range_end) {
+            slot_dirty = true;
+        }
         if (!slot_dirty && (content_changed || synchronized) &&
             (snap.buffer_id == 0 ||
              buffer_write_version(snap.buffer_id, snap.range_begin, snap.range_end) !=
