@@ -16,7 +16,6 @@
 #include <bit>
 #include <cstddef>
 #include <cstdint>
-#include <deque>
 #include <limits>
 #include <map>
 #include <memory>
@@ -451,12 +450,21 @@ public:
 
     struct RecordedCommand {
         CommandRecord info;
+        bool completed = false;
         std::vector<RecordedAccess> reads;
         std::vector<RecordedAccess> writes;
     };
 
+    void PruneCompleted(const TimelinePoint& completed);
+
+    // Check identities, including intermediate producers with the same count and maximum.
+    bool IncludesProducers(std::span<const std::uint64_t> raw,
+                           std::span<const std::uint64_t> waw, std::uint64_t offset);
+
     void Reset() {
         m_commands.clear();
+        m_raw.clear();
+        m_waw.clear();
     }
 
     [[nodiscard]] std::size_t CommandCount() const noexcept {
@@ -475,6 +483,9 @@ private:
                                        const PhysicalAccess& older) noexcept;
 
     std::vector<RecordedCommand> m_commands;
+    std::vector<std::uint64_t> m_raw;
+    std::vector<std::uint64_t> m_waw;
+    std::vector<std::uint8_t> m_membership;
 };
 
 /// Unified physical memory dependency tracker shared across Vulkan and Metal.
@@ -655,13 +666,11 @@ public:
 
     /// Reclaims live entries belonging to commands whose submission tick on their queue has
     /// completed (`completed.Get(queue) >= cmd.tick`), bounding memory for Lot 3/4 runtime mode.
-    /// Must NOT be called during full-history oracle verification unless the oracle is reset.
+    /// Oracle mode retains completed commands as overwrite history only.
     std::size_t PruneCompleted(const TimelinePoint& completed);
 
-    /// Enables O(pruned) tick-indexed pruning on submission completion (opt-in production mode).
-    void SetPruneOnComplete(bool enabled) noexcept {
-        m_prune_on_complete.store(enabled, std::memory_order_relaxed);
-    }
+    /// Index live entries by queue and submission tick, including pre-existing entries.
+    void SetPruneOnComplete(bool enabled);
 
     [[nodiscard]] bool PruneOnCompleteEnabled() const noexcept {
         return m_prune_on_complete.load(std::memory_order_relaxed);
@@ -900,7 +909,7 @@ private:
                                   std::vector<std::uint32_t>& out);
     void RefreshPageBucketSummary(PageBucket& bucket);
     void RefreshPageChunkSummary(PageChunk& chunk);
-    void ClearAllLiveEntries();
+    void ClearIndexedEntries();
 
     static bool AccessesOverlap(const PhysicalAccess& a, const PhysicalAccess& b) noexcept;
     static bool WriteSubsumes(const PhysicalAccess& writer, const PhysicalAccess& older) noexcept;
@@ -980,12 +989,9 @@ private:
     // Write vs Read). Homogeneous pages retain the complete list of serials.
     std::vector<LiveEntry> m_entries;
     std::vector<std::uint32_t> m_free_entries;
-    struct TickEntryRef {
-        std::uint64_t tick = 0;
-        std::uint32_t entry_id = 0;
-    };
-    std::array<std::deque<TickEntryRef>, kMaxLifetimeQueues> m_entries_by_tick;
-    std::array<bool, kMaxLifetimeQueues> m_tick_order_dirty{};
+    using TickIndex = std::map<std::uint64_t, std::vector<std::uint32_t>>;
+    std::array<TickIndex, kMaxLifetimeQueues> m_entries_by_tick;
+    void IndexTick(std::uint32_t id, const CommandRecord& cmd);
     std::size_t m_live_entry_count = 0;
     SpatialIndex m_write_index;         // ProvenFull writes
     SpatialIndex m_partial_write_index; // PossiblePartial writes

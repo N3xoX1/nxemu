@@ -408,16 +408,21 @@ void TestLifetimeInvariantsAndLot34Metrics() {
     AssertOracleClean(s);
 }
 
-void TestRandomizedOracleFuzz() {
-    std::mt19937_64 rng(0xC0FFEE20261220ull);
+void TestRandomizedOracleFuzz(std::uint64_t seed, bool prune = false) {
+    std::mt19937_64 rng(seed);
     PhysicalDependencyTracker tracker;
     tracker.SetEnabled(true);
-    tracker.SetOracleEnabled(true);
+    tracker.SetOracleEnabled(true, prune ? 64 : 0);
+    tracker.SetPruneOnComplete(prune);
 
     constexpr int kCommands = 1200;
     for (int step = 0; step < kCommands; ++step) {
         const CommandClass kind = static_cast<CommandClass>(rng() % 12);
         const std::uint64_t tick = 1 + static_cast<std::uint64_t>(step / 16);
+        if (prune && tick > 3 && step % 16 == 0) {
+            // Only Graphics has a completion timeline. Other synthetic queues stay live.
+            tracker.PruneCompleted(TimelinePoint::Single(QueueId::Graphics, tick - 1));
+        }
         const QueueId queue = static_cast<QueueId>(rng() % 3);
         const std::uint32_t pass_id = 1 + static_cast<std::uint32_t>(step / 6);
         assert(tracker.BeginCommand(
@@ -482,6 +487,27 @@ void TestRandomizedOracleFuzz() {
     const DependencyStats s = tracker.GetStats();
     assert(s.oracle_checked_commands == kCommands);
     AssertOracleClean(s);
+}
+
+void TestProducerIdentity() {
+    OrderedReferenceOracle oracle;
+    const OrderedReferenceOracle::RecordedAccess write{
+        .access = {.range = {0, 64}, .intent = AccessIntent::Write}};
+    const OrderedReferenceOracle::RecordedAccess other{
+        .access = {.range = {128, 192}, .intent = AccessIntent::Write}};
+    const OrderedReferenceOracle::RecordedAccess tail{
+        .access = {.range = {64, 128}, .intent = AccessIntent::Write}};
+    const OrderedReferenceOracle::RecordedAccess rw{
+        .access = {.range = {0, 128}, .intent = AccessIntent::ReadWrite}};
+    oracle.EvaluateAndAppend({.serial = 1}, {}, {&write, 1});
+    oracle.EvaluateAndAppend({.serial = 2}, {}, {&other, 1});
+    oracle.EvaluateAndAppend({.serial = 3}, {}, {&tail, 1});
+    oracle.EvaluateAndAppend({.serial = 4}, {&rw, 1}, {&rw, 1});
+    constexpr std::array<std::uint64_t, 2> correct{101, 103};
+    constexpr std::array<std::uint64_t, 2> substituted{102, 103};
+    assert(oracle.IncludesProducers(correct, correct, 100));
+    assert(!oracle.IncludesProducers(substituted, correct, 100));
+    assert(!oracle.IncludesProducers(correct, substituted, 100));
 }
 
 void TestWindowedShadowOracleMode() {
@@ -1196,17 +1222,19 @@ void TestReviewRegressions() {
     access(AccessIntent::Read, 4096, 64, 20001, 20000);
     assert(tracker.GetStats().stale_version_accesses == 1);
 
-    // O(pruned) tick-indexed pruning mode: preserves in-flight entries, handles trimmed
+    // Tick-indexed pruning mode: preserves in-flight entries, handles trimmed
     // out-of-order remainders, and stays on a bounded memory plateau across 20,000 cycles.
     tracker.Reset();
-    tracker.SetPruneOnComplete(true);
     // Tick 1 writes [0x10000, 0x10400); tick 5 trims the middle [0x10100, 0x10200),
     // re-inserting tick 1 remainders after tick 5 in the tick queue.
     access(AccessIntent::Write, 0x10000, 1024, 1, 1);
+    // Enabling the index after recording must also cover the original tick.
+    access(AccessIntent::Write, 0x20000, 64, 1, 1);
+    tracker.SetPruneOnComplete(true);
     access(AccessIntent::Write, 0x10100, 256, 5, 2);
     const std::size_t pruned_t2 =
         tracker.PruneCompleted(TimelinePoint::Single(QueueId::Graphics, 2));
-    assert(pruned_t2 == 2); // Both trimmed remainders from tick 1 pruned, tick 5 preserved.
+    assert(pruned_t2 == 3); // Untouched interval and both remainders, tick 5 preserved.
     assert(tracker.GetStats().live_entries == 1);
     assert(tracker.QueryLiveProducers({0x10100, 0x10200}).size() == 1);
     assert(tracker.QueryLiveProducers({0x10000, 0x10100}).empty());
@@ -1549,7 +1577,12 @@ int main() {
     TestSmmuAliasesAndMultiSegmentTranslation();
     TestImageSubresourcesAndCrossDomainAlias();
     TestLifetimeInvariantsAndLot34Metrics();
-    TestRandomizedOracleFuzz();
+    TestRandomizedOracleFuzz(0xC0FFEE20261220ull);
+    TestRandomizedOracleFuzz(17);
+    TestRandomizedOracleFuzz(19);
+    TestRandomizedOracleFuzz(17, true);
+    TestRandomizedOracleFuzz(19, true);
+    TestProducerIdentity();
     TestWindowedShadowOracleMode();
     TestSection18AcceptanceSuite();
     TestReviewRegressions();

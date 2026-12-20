@@ -58,7 +58,8 @@ Manager::Manager(bool enable_verify_tracking)
                 }
             }
             m_dependencies.SetOracleEnabled(true, window);
-        } else if (enable_prune) {
+        }
+        if (enable_prune) {
             m_dependencies.SetPruneOnComplete(true);
         }
     }

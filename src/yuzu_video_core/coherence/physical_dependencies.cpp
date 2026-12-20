@@ -287,9 +287,46 @@ bool OrderedReferenceOracle::PartialWriteSupersedes(const CommandRecord& newer_c
     return SameResourceAndSubresourceCovers(newer, older);
 }
 
+void OrderedReferenceOracle::PruneCompleted(const TimelinePoint& completed) {
+    // Preserve overwrite history. Removing a completed command could resurrect a
+    // producer on another queue that was already superseded before completion.
+    for (RecordedCommand& cmd : m_commands) {
+        const std::size_t q = static_cast<std::size_t>(cmd.info.queue);
+        if (cmd.info.tick != 0 && q < kMaxLifetimeQueues && cmd.info.tick <= completed.ticks[q]) {
+            cmd.completed = true;
+        }
+    }
+}
+
+bool OrderedReferenceOracle::IncludesProducers(std::span<const std::uint64_t> raw,
+                                               std::span<const std::uint64_t> waw,
+                                               std::uint64_t offset) {
+    if (m_raw.empty() && m_waw.empty()) {
+        return true;
+    }
+    m_membership.assign(m_commands.size() + 1, 0);
+    const auto includes = [&](std::span<const std::uint64_t> actual,
+                              std::span<const std::uint64_t> expected, std::uint8_t bit) {
+        if (expected.empty()) {
+            return true;
+        }
+        for (const std::uint64_t serial : actual) {
+            if (serial > offset && serial - offset < m_membership.size()) {
+                m_membership[serial - offset] |= bit;
+            }
+        }
+        return std::all_of(expected.begin(), expected.end(), [&](std::uint64_t serial) {
+            return serial < m_membership.size() && (m_membership[serial] & bit) != 0;
+        });
+    };
+    return includes(raw, m_raw, 1) && includes(waw, m_waw, 2);
+}
+
 CommandHazardSummary OrderedReferenceOracle::EvaluateAndAppend(
     const CommandRecord& cmd, std::span<const RecordedAccess> reads,
     std::span<const RecordedAccess> writes) {
+    m_raw.clear();
+    m_waw.clear();
     CommandHazardSummary summary{};
     summary.serial = cmd.serial;
 
@@ -379,13 +416,23 @@ CommandHazardSummary OrderedReferenceOracle::EvaluateAndAppend(
         }
         std::vector<PhysicalInterval> uncovered;
         uncovered.push_back(query.access.range);
+        std::vector<PhysicalInterval> surviving;
         for (std::size_t k = start_k; k < m_commands.size() && !uncovered.empty(); ++k) {
+            if (m_commands[k].completed) {
+                continue;
+            }
             for (const RecordedAccess& lw : m_commands[k].writes) {
                 if (lw.unknown) {
                     continue;
                 }
-                if (WriteSubsumes(lw.access, query.access)) {
-                    SubtractInterval(uncovered, lw.access.range);
+                // A completed overwrite can leave a hole in a still-pending
+                // writer on another queue. Only its surviving bytes count.
+                if (WriteSubsumes(lw.access, query.access) &&
+                    AnyOverlaps(uncovered, lw.access.range) &&
+                    compute_live_intervals(k, lw, false, surviving)) {
+                    for (const PhysicalInterval span : surviving) {
+                        SubtractInterval(uncovered, span);
+                    }
                     if (uncovered.empty()) {
                         return false;
                     }
@@ -447,6 +494,9 @@ CommandHazardSummary OrderedReferenceOracle::EvaluateAndAppend(
     // WAW producers as well as the latest live WAR reader per queue.
     for (std::size_t j = m_commands.size(); j-- > 0;) {
         const RecordedCommand& prev = m_commands[j];
+        if (prev.completed) {
+            continue;
+        }
         const auto needs_meta_from_prev = [&]() noexcept -> bool {
             return (!summary.has_cross_tick && prev.info.tick != cmd.tick) ||
                    (!summary.has_cross_queue && prev.info.queue != cmd.queue) ||
@@ -496,6 +546,7 @@ CommandHazardSummary OrderedReferenceOracle::EvaluateAndAppend(
                                 summary.has_raw = true;
                                 summary.latest_raw_producer =
                                     std::max(summary.latest_raw_producer, prev.info.serial);
+                                m_raw.push_back(prev.info.serial);
                                 ++summary.raw_producer_count;
                                 summary.raw_producer_hash ^= MixSerial(prev.info.serial);
                             }
@@ -523,6 +574,7 @@ CommandHazardSummary OrderedReferenceOracle::EvaluateAndAppend(
                                 summary.has_waw = true;
                                 summary.latest_waw_producer =
                                     std::max(summary.latest_waw_producer, prev.info.serial);
+                                m_waw.push_back(prev.info.serial);
                                 ++summary.waw_producer_count;
                                 summary.waw_producer_hash ^= MixSerial(prev.info.serial);
                             }
@@ -613,7 +665,9 @@ void PhysicalDependencyTracker::Reset() {
     m_interleaved = false;
     m_pending_reads.clear();
     m_pending_writes.clear();
-    ClearAllLiveEntries();
+    ClearIndexedEntries();
+    m_unknown_readers.fill(std::nullopt);
+    m_unknown_writers.fill(std::nullopt);
     m_writers.clear();
     m_last_command = {};
     m_pending_memory_access = false;
@@ -630,13 +684,12 @@ void PhysicalDependencyTracker::Reset() {
     m_stats = {};
 }
 
-void PhysicalDependencyTracker::ClearAllLiveEntries() {
+void PhysicalDependencyTracker::ClearIndexedEntries() {
     m_entries.clear();
     m_free_entries.clear();
-    for (std::deque<TickEntryRef>& q : m_entries_by_tick) {
-        q.clear();
+    for (TickIndex& index : m_entries_by_tick) {
+        index.clear();
     }
-    m_tick_order_dirty.fill(false);
     m_live_entry_count = 0;
     m_write_index.Clear();
     m_partial_write_index.Clear();
@@ -644,12 +697,6 @@ void PhysicalDependencyTracker::ClearAllLiveEntries() {
     m_live_writer_serials.clear();
     for (std::map<std::uint64_t, LiveSerialRef>& m : m_live_reader_serials_by_queue) {
         m.clear();
-    }
-    for (std::optional<CommandRecord>& unk : m_unknown_writers) {
-        unk.reset();
-    }
-    for (std::optional<CommandRecord>& unk : m_unknown_readers) {
-        unk.reset();
     }
 }
 
@@ -714,15 +761,8 @@ std::uint32_t PhysicalDependencyTracker::AllocEntry(const PhysicalAccess& access
             ++sit->second.count;
         }
     }
-    if (m_prune_on_complete.load(std::memory_order_relaxed) && cmd.tick != 0) {
-        const std::size_t lt_q = static_cast<std::size_t>(cmd.queue);
-        if (lt_q < kMaxLifetimeQueues) {
-            std::deque<TickEntryRef>& tq = m_entries_by_tick[lt_q];
-            if (!tq.empty() && cmd.tick < tq.back().tick) {
-                m_tick_order_dirty[lt_q] = true;
-            }
-            tq.push_back(TickEntryRef{.tick = cmd.tick, .entry_id = id});
-        }
+    if (m_prune_on_complete.load(std::memory_order_relaxed)) {
+        IndexTick(id, cmd);
     }
     IndexEntry(id);
     return id;
@@ -1612,7 +1652,12 @@ CommandHazardSummary PhysicalDependencyTracker::CommitActiveCommandLocked() {
         if (m_latest_full_write_serial < min_serial) {
             return false;
         }
-        if (summarized && min_summary_max_serial < min_serial) {
+        // Summaries only bound small writes. Wider overlapping writers are collected
+        // separately and may cover a page even when every small write there is old.
+        if (summarized && min_summary_max_serial < min_serial &&
+            std::none_of(m_query_scratch.begin(), m_query_scratch.end(), [&](std::uint32_t id) {
+                return m_entries[id].cmd.serial >= min_serial;
+            })) {
             return false;
         }
         // Walk only the covered prefix. For large summarized ranges expand one page
@@ -1717,6 +1762,23 @@ CommandHazardSummary PhysicalDependencyTracker::CommitActiveCommandLocked() {
 
     m_seen_raw_scratch.clear();
     m_seen_waw_scratch.clear();
+    // A windowed oracle needs identities only within its window. Avoid walking
+    // potentially millions of historical writers for unknown extents.
+    const auto collect_window = [&](std::vector<std::uint64_t>& out) {
+        if (!m_shadow_tracker) {
+            return;
+        }
+        for (std::map<std::uint64_t, LiveSerialRef>::const_iterator it =
+                 m_live_writer_serials.lower_bound(m_oracle_window_start_serial);
+             it != m_live_writer_serials.end(); ++it) {
+            PushCandidateSerial(out, it->first);
+        }
+        for (const std::optional<CommandRecord>& uw : m_unknown_writers) {
+            if (uw && uw->serial >= m_oracle_window_start_serial) {
+                PushCandidateSerial(out, uw->serial);
+            }
+        }
+    };
     const bool exact_oracle_mode = m_exact_unknown_sets || (m_oracle_enabled && !m_shadow_tracker);
     bool has_any_unknown_writer = false;
     for (const std::optional<CommandRecord>& uw : m_unknown_writers) {
@@ -1936,6 +1998,10 @@ CommandHazardSummary PhysicalDependencyTracker::CommitActiveCommandLocked() {
                 }
             } else {
                 summary.producer_sets_complete = false;
+                if (m_shadow_tracker) {
+                    flush_fast_raw_chunk();
+                    collect_window(m_seen_raw_scratch);
+                }
                 if (!m_live_writer_serials.empty()) {
                     const std::map<std::uint64_t, LiveSerialRef>::const_reverse_iterator it =
                         m_live_writer_serials.rbegin();
@@ -2059,6 +2125,9 @@ CommandHazardSummary PhysicalDependencyTracker::CommitActiveCommandLocked() {
             eval_raw_entries();
         }
     }
+    if (m_shadow_tracker) {
+        flush_fast_raw_chunk();
+    }
     if (fast_raw_chunk != nullptr) {
         summary.raw_producer_count = fast_raw_chunk->distinct_count;
         summary.raw_producer_hash = fast_raw_chunk->distinct_hash;
@@ -2100,6 +2169,7 @@ CommandHazardSummary PhysicalDependencyTracker::CommitActiveCommandLocked() {
                 }
             } else {
                 summary.producer_sets_complete = false;
+                collect_window(m_seen_waw_scratch);
                 if (!m_live_writer_serials.empty()) {
                     const std::map<std::uint64_t, LiveSerialRef>::const_reverse_iterator it =
                         m_live_writer_serials.rbegin();
@@ -2611,7 +2681,11 @@ CommandHazardSummary PhysicalDependencyTracker::EndCommand() {
             // Independently verify that the full-history tracker (`actual`) is a sound superset
             // of the in-window oracle (`expected`), even on commands with cross-window history.
             const std::uint64_t serial_offset = cmd.serial - tested.serial;
-            bool superset_violation = false;
+            bool superset_violation = !m_oracle.IncludesProducers(
+                m_seen_raw_scratch, m_seen_waw_scratch, serial_offset);
+            if (superset_violation) {
+                ++m_stats.oracle_producer_mismatch;
+            }
             if (expected.has_raw) {
                 if (!actual.has_raw) {
                     ++m_stats.oracle_missed_raw;
@@ -2834,12 +2908,49 @@ PhysicalDependencyTracker::QueryLiveReaders(const PhysicalInterval& range) {
     return out;
 }
 
+void PhysicalDependencyTracker::IndexTick(std::uint32_t id, const CommandRecord& cmd) {
+    const std::size_t q = static_cast<std::size_t>(cmd.queue);
+    if (cmd.tick == 0 || q >= kMaxLifetimeQueues) {
+        return;
+    }
+    TickIndex& index = m_entries_by_tick[q];
+    if (!index.empty() && index.rbegin()->first == cmd.tick) {
+        index.rbegin()->second.push_back(id);
+    } else {
+        index[cmd.tick].push_back(id);
+    }
+}
+
+void PhysicalDependencyTracker::SetPruneOnComplete(bool enabled) {
+    std::scoped_lock lock{m_mutex};
+    if (PruneOnCompleteEnabled() == enabled) {
+        return;
+    }
+    for (TickIndex& index : m_entries_by_tick) {
+        index.clear();
+    }
+    if (enabled) {
+        for (std::uint32_t id = 0; id < m_entries.size(); ++id) {
+            if (m_entries[id].active) {
+                IndexTick(id, m_entries[id].cmd);
+            }
+        }
+    }
+    m_prune_on_complete.store(enabled, std::memory_order_relaxed);
+}
+
 std::size_t PhysicalDependencyTracker::PruneCompleted(const TimelinePoint& completed) {
     if (!Enabled()) {
         return 0;
     }
     std::scoped_lock lock{m_mutex};
     ++m_stats.prune_calls;
+    if (m_oracle_enabled) {
+        m_oracle.PruneCompleted(completed);
+        if (m_shadow_tracker) {
+            m_shadow_tracker->PruneCompleted(completed);
+        }
+    }
     std::size_t pruned = 0;
     const auto is_done = [&](const CommandRecord& rec) noexcept -> bool {
         if (rec.tick == 0) {
@@ -2848,39 +2959,40 @@ std::size_t PhysicalDependencyTracker::PruneCompleted(const TimelinePoint& compl
         const std::size_t q = static_cast<std::size_t>(rec.queue);
         return q < kMaxLifetimeQueues && completed.ticks[q] >= rec.tick;
     };
-    if (m_prune_on_complete.load(std::memory_order_relaxed)) {
+    // When the entire frontier is complete, discard the spatial indices together.
+    // Tick-zero and untracked queues never qualify, even if the tick index is empty.
+    const bool indexed = PruneOnCompleteEnabled();
+    bool drain = indexed && m_live_entry_count != 0;
+    for (std::size_t q = 0; drain && q < kMaxLifetimeQueues; ++q) {
+        const TickIndex& index = m_entries_by_tick[q];
+        drain = index.empty() || index.rbegin()->first <= completed.ticks[q];
+    }
+    if (drain && std::all_of(m_entries.begin(), m_entries.end(), [&](const LiveEntry& e) {
+            return !e.active || is_done(e.cmd);
+        })) {
+        pruned = m_live_entry_count;
+        // Unknown accesses have their own lifetime and are processed below.
+        ClearIndexedEntries();
+        std::erase_if(m_writers, [&](const std::pair<const std::uint64_t, ProducerTrack>& p) {
+            const std::size_t q = static_cast<std::size_t>(p.second.queue);
+            return p.second.tick != 0 && q < kMaxLifetimeQueues &&
+                   p.second.tick <= completed.ticks[q];
+        });
+    } else if (indexed) {
         for (std::size_t q = 0; q < kMaxLifetimeQueues; ++q) {
-            const std::uint64_t done_tick = completed.ticks[q];
-            if (done_tick == 0 || m_entries_by_tick[q].empty()) {
-                continue;
-            }
-            std::deque<TickEntryRef>& tq = m_entries_by_tick[q];
-            const QueueId queue_id = static_cast<QueueId>(q);
-            if (m_tick_order_dirty[q]) {
-                std::erase_if(tq, [&](const TickEntryRef& ref) {
-                    if (ref.entry_id >= m_entries.size()) {
-                        return true;
+            TickIndex& index = m_entries_by_tick[q];
+            while (!index.empty() && index.begin()->first <= completed.ticks[q]) {
+                const auto& [tick, ids] = *index.begin();
+                for (const std::uint32_t id : ids) {
+                    const LiveEntry& e = m_entries[id];
+                    // Trimmed spans can leave stale handles. Only retire matching owners.
+                    if (e.active && e.cmd.tick == tick && e.cmd.queue == static_cast<QueueId>(q)) {
+                        m_writers.erase(e.cmd.serial);
+                        FreeEntry(id);
+                        ++pruned;
                     }
-                    const LiveEntry& e = m_entries[ref.entry_id];
-                    return !e.active || e.cmd.tick != ref.tick || e.cmd.queue != queue_id;
-                });
-                std::stable_sort(
-                    tq.begin(), tq.end(),
-                    [](const TickEntryRef& a, const TickEntryRef& b) { return a.tick < b.tick; });
-                m_tick_order_dirty[q] = false;
-            }
-            while (!tq.empty() && tq.front().tick <= done_tick) {
-                const TickEntryRef ref = tq.front();
-                tq.pop_front();
-                if (ref.entry_id >= m_entries.size()) {
-                    continue;
                 }
-                const LiveEntry& e = m_entries[ref.entry_id];
-                if (e.active && e.cmd.tick == ref.tick && e.cmd.queue == queue_id) {
-                    m_writers.erase(e.cmd.serial);
-                    FreeEntry(ref.entry_id);
-                    ++pruned;
-                }
+                index.erase(index.begin());
             }
         }
     } else {
@@ -2918,10 +3030,9 @@ std::size_t PhysicalDependencyTracker::PruneCompleted(const TimelinePoint& compl
     if (m_live_entry_count == 0 && m_entries.capacity() > 65536) {
         std::vector<LiveEntry>{}.swap(m_entries);
         std::vector<std::uint32_t>{}.swap(m_free_entries);
-        for (std::deque<TickEntryRef>& tq : m_entries_by_tick) {
-            std::deque<TickEntryRef>{}.swap(tq);
+        for (TickIndex& index : m_entries_by_tick) {
+            index.clear();
         }
-        m_tick_order_dirty.fill(false);
     }
     if (m_writers.empty() && m_writers.bucket_count() > 4096) {
         std::unordered_map<std::uint64_t, ProducerTrack>{}.swap(m_writers);
@@ -2968,8 +3079,11 @@ std::size_t PhysicalDependencyTracker::EstimateMemoryBytesLocked() const noexcep
     std::size_t bytes = 0;
     bytes += m_entries.capacity() * sizeof(LiveEntry);
     bytes += m_free_entries.capacity() * sizeof(std::uint32_t);
-    for (const std::deque<TickEntryRef>& tq : m_entries_by_tick) {
-        bytes += tq.size() * sizeof(TickEntryRef);
+    for (const TickIndex& index : m_entries_by_tick) {
+        for (const auto& [tick, ids] : index) {
+            bytes += sizeof(TickIndex::value_type) + 3 * sizeof(void*) +
+                     ids.capacity() * sizeof(std::uint32_t);
+        }
     }
     bytes += m_pending_reads.capacity() * sizeof(PendingAccess);
     bytes += m_pending_writes.capacity() * sizeof(PendingAccess);
