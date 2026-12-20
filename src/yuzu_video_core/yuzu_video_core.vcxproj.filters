@@ -619,6 +619,9 @@
     <ClInclude Include="renderer_vulkan\vk_swapchain.h">
       <Filter>Header Files\renderer_vulkan</Filter>
     </ClInclude>
+    <ClInclude Include="renderer_vulkan\swapchain_formats.h">
+      <Filter>Header Files\renderer_vulkan</Filter>
+    </ClInclude>
     <ClInclude Include="renderer_vulkan\vk_texture_cache.h">
       <Filter>Header Files\renderer_vulkan</Filter>
     </ClInclude>

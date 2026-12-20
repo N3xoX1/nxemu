@@ -425,6 +425,12 @@ Id TextureImage(EmitContext& ctx, IR::TextureInstInfo info, const IR::Value& ind
     }
 }
 
+/// Whether a storage image or texel buffer has a signed sampled type
+bool IsSignedStorage(EmitContext& ctx, IR::TextureInstInfo info) {
+    return info.type == TextureType::Buffer ? ctx.image_buffers.at(info.descriptor_index).is_signed
+                                            : ctx.images.at(info.descriptor_index).is_signed;
+}
+
 std::pair<Id, bool> Image(EmitContext& ctx, const IR::Value& index, IR::TextureInstInfo info,
                           bool size_view = false) {
     if (info.type == TextureType::Buffer) {
@@ -979,10 +985,12 @@ Id EmitImageRead(EmitContext& ctx, IR::Inst* inst, const IR::Value& index, Id co
     if (info.type == TextureType::Buffer && ctx.profile.texel_buffer_size_view) {
         coords = ctx.TexelBufferCoord(coords, image, Image(ctx, index, info, true).first);
     }
-    const Id result_type{is_integer ? ctx.U32[4] : ctx.F32[4]};
+    // The result has the image's sampled type, the IR value is unsigned
+    const bool is_signed{IsSignedStorage(ctx, info)};
+    const Id result_type{is_signed ? ctx.S32[4] : is_integer ? ctx.U32[4] : ctx.F32[4]};
     Id color{Emit(&EmitContext::OpImageSparseRead, &EmitContext::OpImageRead, ctx, inst,
                   result_type, image, coords, std::nullopt, std::span<const Id>{})};
-    if (!is_integer) {
+    if (!is_integer || is_signed) {
         color = ctx.OpBitcast(ctx.U32[4], color);
     }
     return color;
@@ -996,7 +1004,7 @@ void EmitImageWrite(EmitContext& ctx, IR::Inst* inst, const IR::Value& index, Id
     }
     if (!is_integer) {
         color = ctx.OpBitcast(ctx.F32[4], color);
-    } else if (info.type != TextureType::Buffer && ctx.images[info.descriptor_index].is_signed) {
+    } else if (IsSignedStorage(ctx, info)) {
         color = ctx.OpBitcast(ctx.S32[4], color);
     }
     ctx.OpImageWrite(image, coords, color);

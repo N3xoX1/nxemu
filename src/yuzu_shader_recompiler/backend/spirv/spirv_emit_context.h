@@ -63,6 +63,7 @@ struct ImageBufferDefinition {
     Id image_type;
     u32 count;
     bool is_integer;
+    bool is_signed{};
 };
 
 struct ImageDefinition {
