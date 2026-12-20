@@ -119,6 +119,13 @@ if(ARCHITECTURE_x86_64)
     target_link_libraries(test_dynarmic_ties_away PRIVATE common yuzu_common yuzu_module_setup fmt merry::mcl ${_cpu_x64_libs})
     nxemu_unit_test(test_dynarmic_ties_away LINUX)
 
+    # The constant pool empties with the cache instead of filling up over a session.
+    add_executable(test_dynarmic_constant_pool dynarmic_constant_pool/jit.cpp
+        $<TARGET_OBJECTS:nxemu-cpu>)
+    target_include_directories(test_dynarmic_constant_pool PRIVATE "${CMAKE_SOURCE_DIR}/src/nxemu-cpu")
+    target_link_libraries(test_dynarmic_constant_pool PRIVATE common yuzu_common yuzu_module_setup fmt merry::mcl ${_cpu_x64_libs})
+    nxemu_unit_test(test_dynarmic_constant_pool LINUX)
+
     foreach(_aot_test aot_cache aot_runtime aot_e2e)
         add_executable(test_${_aot_test} "${CMAKE_SOURCE_DIR}/src/nxemu-cpu/aot/${_aot_test}_test.cpp"
             $<TARGET_OBJECTS:nxemu-cpu>)

@@ -26,13 +26,30 @@ Xbyak::Address ConstantPool::GetConstant(const Xbyak::AddressFrame& frame, u64 l
     const auto constant = ConstantT(lower, upper);
     auto iter = constant_info.find(constant);
     if (iter == constant_info.end()) {
-        ASSERT(insertion_point < pool.size());
+        // The JIT clears its cache before the pool runs low (BlockOfCode::SpaceRemaining), so this
+        // only fails if one block needs more constants than that margin.
+        ASSERT_MSG(insertion_point < pool.size(), "Constant pool full ({} constants)", pool.size());
         ConstantT& target_constant = pool[insertion_point];
         target_constant = constant;
         iter = constant_info.insert({constant, &target_constant}).first;
         ++insertion_point;
     }
     return frame[code.rip + iter->second];
+}
+
+void ConstantPool::KeepCurrentConstants() {
+    kept_count = insertion_point;
+}
+
+void ConstantPool::Clear() {
+    if (insertion_point == kept_count) {
+        return;
+    }
+    constant_info.clear();
+    for (std::size_t i = 0; i < kept_count; ++i) {
+        constant_info.insert({pool[i], &pool[i]});
+    }
+    insertion_point = kept_count;
 }
 
 }  // namespace Dynarmic::Backend::X64
