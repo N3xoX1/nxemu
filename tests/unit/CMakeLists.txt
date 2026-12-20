@@ -576,6 +576,22 @@ target_include_directories(test_memory_span PRIVATE "${_memory_span_generated}"
     "${CMAKE_SOURCE_DIR}/external/fmt/include")
 target_link_libraries(test_memory_span PRIVATE nxemu_test_support yuzu_common common fmt)
 nxemu_unit_test(test_memory_span)
+
+# CPU write reports from nxemu-os/core/memory.cpp, extracted unchanged: a write that waits for the
+# GPU thread holds nothing the GPU thread needs to report the CPU writes it harvests.
+set(_rasterizer_write_threads_generated "${CMAKE_CURRENT_BINARY_DIR}/rasterizer_write_threads")
+add_custom_command(
+    OUTPUT "${_rasterizer_write_threads_generated}/impl.inc"
+    COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/rasterizer_write_threads/extract.py"
+        "${CMAKE_SOURCE_DIR}" "${_rasterizer_write_threads_generated}"
+    DEPENDS rasterizer_write_threads/extract.py "${CMAKE_SOURCE_DIR}/src/nxemu-os/core/memory.cpp"
+    VERBATIM)
+add_executable(test_rasterizer_write_threads rasterizer_write_threads/writes.cpp
+    "${_rasterizer_write_threads_generated}/impl.inc")
+target_include_directories(test_rasterizer_write_threads PRIVATE
+    "${_rasterizer_write_threads_generated}" "${CMAKE_SOURCE_DIR}/src")
+target_link_libraries(test_rasterizer_write_threads PRIVATE Threads::Threads)
+nxemu_unit_test(test_rasterizer_write_threads)
 set(_conditional_generated "${CMAKE_CURRENT_BINARY_DIR}/conditional_rendering")
 add_custom_command(
     OUTPUT "${_conditional_generated}/engine.inc" "${_conditional_generated}/runtime.inc"
