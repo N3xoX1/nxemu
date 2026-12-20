@@ -4,16 +4,19 @@
 
 #pragma once
 
+#include <cstdint>
 #include <optional>
 #include <string_view>
-#include "yuzu_common/common_types.h"
 
-namespace Common {
+namespace Common
+{
 
 /// x86/x64 CPU capabilities that may be detected by this module
-struct CPUCaps {
+struct CPUCaps
+{
 
-    enum class Manufacturer : u8 {
+    enum class Manufacturer : uint8_t
+    {
         Unknown = 0,
         Intel = 1,
         AMD = 2,
@@ -27,14 +30,14 @@ struct CPUCaps {
 
     char cpu_string[48];
 
-    u32 base_frequency;
-    u32 max_frequency;
-    u32 bus_frequency;
+    uint32_t base_frequency;
+    uint32_t max_frequency;
+    uint32_t bus_frequency;
 
-    u32 tsc_crystal_ratio_denominator;
-    u32 tsc_crystal_ratio_numerator;
-    u32 crystal_frequency;
-    u64 tsc_frequency; // Derived from the above three values
+    uint32_t tsc_crystal_ratio_denominator;
+    uint32_t tsc_crystal_ratio_numerator;
+    uint32_t crystal_frequency;
+    uint64_t tsc_frequency; // Derived from the above three values
 
     bool sse : 1;
     bool sse2 : 1;
@@ -75,7 +78,7 @@ struct CPUCaps {
  * Gets the supported capabilities of the host CPU
  * @return Reference to a CPUCaps struct with the detected host CPU capabilities
  */
-const CPUCaps& GetCPUCaps();
+const CPUCaps & GetCPUCaps();
 
 /// Detects CPU core count
 std::optional<int> GetProcessorCount();

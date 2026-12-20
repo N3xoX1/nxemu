@@ -6,7 +6,7 @@
 #include "yuzu_common/common_types.h"
 #include "common/asserts.h"
 #include "core/fiber.h"
-#include "yuzu_common/virtual_buffer.h"
+#include "common/virtual_buffer.h"
 
 #include <boost/context/detail/fcontext.hpp>
 

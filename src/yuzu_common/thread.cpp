@@ -2,17 +2,18 @@
 // SPDX-FileCopyrightText: 2014 Citra Emulator Project
 // SPDX-License-Identifier: GPL-2.0-or-later
 
+#include <algorithm>
+#include <cstddef>
+#include <cstring>
 #include <string>
 
-#include "yuzu_common/error.h"
-#include "yuzu_common/logging/log.h"
 #include "yuzu_common/thread.h"
 #ifdef __APPLE__
 #include <mach/mach.h>
 #include <pthread/qos.h>
 #elif defined(_WIN32)
+#include "common/std_string.h"
 #include <windows.h>
-#include "yuzu_common/string_util.h"
 #else
 #if defined(__Bitrig__) || defined(__DragonFly__) || defined(__FreeBSD__) || defined(__OpenBSD__)
 #include <pthread_np.h>
@@ -32,14 +33,17 @@
 #define cpu_set_t cpuset_t
 #endif
 
-namespace Common {
+namespace Common
+{
 
 #ifdef _WIN32
 
-void SetCurrentThreadPriority(ThreadPriority new_priority) {
+void SetCurrentThreadPriority(ThreadPriority new_priority)
+{
     auto handle = GetCurrentThread();
     int windows_priority = 0;
-    switch (new_priority) {
+    switch (new_priority)
+    {
     case ThreadPriority::Low:
         windows_priority = THREAD_PRIORITY_BELOW_NORMAL;
         break;
@@ -64,9 +68,11 @@ void SetCurrentThreadPriority(ThreadPriority new_priority) {
 
 #elif defined(__APPLE__)
 
-void SetCurrentThreadPriority(ThreadPriority new_priority) {
+void SetCurrentThreadPriority(ThreadPriority new_priority)
+{
     qos_class_t qos_class = QOS_CLASS_DEFAULT;
-    switch (new_priority) {
+    switch (new_priority)
+    {
     case ThreadPriority::Low:
         qos_class = QOS_CLASS_UTILITY;
         break;
@@ -82,20 +88,20 @@ void SetCurrentThreadPriority(ThreadPriority new_priority) {
         break;
     }
 
-    if (const int result = pthread_set_qos_class_self_np(qos_class, 0); result != 0) {
-        LOG_ERROR(Common, "Failed to set thread QoS class: {}", result);
-    }
+    pthread_set_qos_class_self_np(qos_class, 0);
 }
 
 #elif defined(__linux__)
 
-void SetCurrentThreadPriority(ThreadPriority new_priority) {
+void SetCurrentThreadPriority(ThreadPriority new_priority)
+{
     // Under Linux/Android SCHED_OTHER, pthread_setschedparam has min==max==0 (a no-op).
     // On Linux (NPTL), setpriority(PRIO_PROCESS, 0, nice) adjusts only the calling thread's
     // nice value; lowering priority (nice > 0) always works unprivileged, and raising fails
     // harmlessly when CAP_SYS_NICE / RLIMIT_NICE does not permit it.
     int nice_value = 0;
-    switch (new_priority) {
+    switch (new_priority)
+    {
     case ThreadPriority::Low:
         nice_value = 10;
         break;
@@ -117,18 +123,22 @@ void SetCurrentThreadPriority(ThreadPriority new_priority) {
 
 #else
 
-void SetCurrentThreadPriority(ThreadPriority new_priority) {
+void SetCurrentThreadPriority(ThreadPriority new_priority)
+{
     pthread_t this_thread = pthread_self();
 
     const auto scheduling_type = SCHED_OTHER;
-    s32 max_prio = sched_get_priority_max(scheduling_type);
-    s32 min_prio = sched_get_priority_min(scheduling_type);
-    u32 level = std::max(static_cast<u32>(new_priority) + 1, 4U);
+    int32_t max_prio = sched_get_priority_max(scheduling_type);
+    int32_t min_prio = sched_get_priority_min(scheduling_type);
+    uint32_t level = std::max(static_cast<uint32_t>(new_priority) + 1, 4U);
 
     struct sched_param params;
-    if (max_prio > min_prio) {
+    if (max_prio > min_prio)
+    {
         params.sched_priority = min_prio + ((max_prio - min_prio) * level) / 4;
-    } else {
+    }
+    else
+    {
         params.sched_priority = min_prio - ((min_prio - max_prio) * level) / 4;
     }
 
@@ -140,29 +150,28 @@ void SetCurrentThreadPriority(ThreadPriority new_priority) {
 #ifdef _MSC_VER
 
 // Sets the debugger-visible name of the current thread.
-void SetCurrentThreadName(const char* name) {
-    SetThreadDescription(GetCurrentThread(), UTF8ToUTF16W(name).data());
+void SetCurrentThreadName(const char * name)
+{
+    SetThreadDescription(GetCurrentThread(), stdstr(name).ToUTF16().c_str());
 }
 
 #else // !MSVC_VER, so must be POSIX threads
 
 // MinGW with the POSIX threading model does not support pthread_setname_np
 #if !defined(_WIN32) || defined(_MSC_VER)
-void SetCurrentThreadName(const char* name) {
+void SetCurrentThreadName(const char * name)
+{
 #ifdef __APPLE__
     pthread_setname_np(name);
 #elif defined(__Bitrig__) || defined(__DragonFly__) || defined(__FreeBSD__) || defined(__OpenBSD__)
     pthread_set_name_np(pthread_self(), name);
 #elif defined(__NetBSD__)
-    pthread_setname_np(pthread_self(), "%s", (void*)name);
+    pthread_setname_np(pthread_self(), "%s", (void *)name);
 #elif defined(__linux__)
     // Linux limits thread names to 15 characters and will outright reject any
     // attempt to set a longer name with ERANGE.
     std::string truncated(name, std::min(strlen(name), static_cast<size_t>(15)));
-    if (int e = pthread_setname_np(pthread_self(), truncated.c_str())) {
-        errno = e;
-        LOG_ERROR(Common, "Failed to set thread name to '{}': {}", truncated, GetLastErrorMsg());
-    }
+    pthread_setname_np(pthread_self(), truncated.c_str());
 #else
     pthread_setname_np(pthread_self(), name);
 #endif
@@ -170,7 +179,8 @@ void SetCurrentThreadName(const char* name) {
 #endif
 
 #if defined(_WIN32)
-void SetCurrentThreadName(const char* name) {
+void SetCurrentThreadName(const char * name)
+{
     // Do Nothing on MingW
 }
 #endif

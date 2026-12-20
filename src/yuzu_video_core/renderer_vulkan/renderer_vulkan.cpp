@@ -13,10 +13,11 @@
 #include <fmt/ranges.h>
 
 #include "yuzu_common/logging/log.h"
-#include "yuzu_common/polyfill_ranges.h"
+#include "common/polyfill_ranges.h"
 #include "yuzu_common/scope_exit.h"
+#include "yuzu_common/common_types.h"
 #include "video_settings.h"
-#include "yuzu_common/stb.h"
+#include "common/stb.h"
 #include "yuzu_video_core/capture.h"
 #include "yuzu_video_core/gpu.h"
 #include "yuzu_video_core/host_shaders/watermark_frag_spv.h"

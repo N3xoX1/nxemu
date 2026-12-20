@@ -8,6 +8,7 @@
 #include <TargetConditionals.h>
 
 #include "yuzu_common/literals.h"
+#include "yuzu_common/common_types.h"
 #include <filesystem>
 
 #include "yuzu_common/fs/fs.h"

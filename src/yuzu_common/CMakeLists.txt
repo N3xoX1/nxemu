@@ -1,20 +1,12 @@
 add_library(yuzu_common STATIC
     address_space.cpp
-    alignment.h
     assert_format.h
-    bit_cast.h
     bit_field.h
     bit_util.h
-    bounded_threadsafe_queue.h
     cityhash.cpp
     cityhash.h
     common_funcs.h
     common_types.h
-    concepts.h
-    div_ceil.h
-    error.cpp
-    error.h
-    expected.h
     fs/file.cpp
     fs/file.h
     fs/filesystem_interfaces.cpp
@@ -40,25 +32,15 @@ add_library(yuzu_common STATIC
     logging/log_entry.h
     logging/text_formatter.cpp
     logging/text_formatter.h
-    make_unique_for_overwrite.h
-    math_util.h
     module_setup.h
-    overflow.h
     page_table.cpp
     page_table.h
     param_package.cpp
     param_package.h
-    parent_of_member.h
-    quaternion.h
     range_sets.h
     range_sets.inc
     scope_exit.h
-    scratch_buffer.h
     socket_types.h
-    spin_lock.cpp
-    spin_lock.h
-    stb.cpp
-    stb.h
     steady_clock.cpp
     steady_clock.h
     string_util.cpp
@@ -68,15 +50,9 @@ add_library(yuzu_common STATIC
     thread.h
     thread_worker.h
     tiny_mt.h
-    tree.h
     typed_address.h
-    unique_function.h
-    random_seed.h
     uuid.cpp
     uuid.h
-    vector_math.h
-    virtual_buffer.cpp
-    virtual_buffer.h
     wall_clock.cpp
     wall_clock.h
     zstd_compression.cpp
@@ -111,16 +87,7 @@ if(ARCHITECTURE_arm64)
     )
 endif()
 
-if(NOT MSVC)
-    set_source_files_properties(stb.cpp PROPERTIES COMPILE_OPTIONS "-Wno-implicit-fallthrough;-Wno-missing-declarations;-Wno-missing-field-initializers")
-endif()
-
 if (CMAKE_CXX_COMPILER_ID STREQUAL "Clang")
-  # Public headers call sized operator delete; their consumers need Clang's
-  # opt-in as well, especially when using Linux libstdc++.
-  target_compile_options(yuzu_common PUBLIC
-    "$<$<COMPILE_LANGUAGE:CXX>:-fsized-deallocation>"
-  )
   target_compile_options(yuzu_common PRIVATE
     -Werror=unreachable-code-aggressive
   )
@@ -135,7 +102,7 @@ target_include_directories(yuzu_common PUBLIC
     ${CMAKE_CURRENT_SOURCE_DIR}/..
 )
 
-target_link_libraries(yuzu_common PUBLIC Boost::headers fmt::fmt stb::headers Threads::Threads)
+target_link_libraries(yuzu_common PUBLIC common Boost::headers fmt::fmt Threads::Threads)
 target_link_libraries(yuzu_common PRIVATE zstd::zstd)
 
 if(APPLE)

@@ -9,7 +9,7 @@
 #include <unordered_map>
 
 #include "yuzu_common/common_types.h"
-#include "yuzu_common/polyfill_thread.h"
+#include "common/polyfill_thread.h"
 #include "yuzu_common/thread.h"
 
 #include "core/hle/service/vi/vsync_manager.h"

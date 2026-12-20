@@ -22,7 +22,7 @@
 #include "yuzu_audio_core/renderer/sink/sink_context.h"
 #include "yuzu_audio_core/renderer/splitter/splitter_context.h"
 #include "yuzu_audio_core/renderer/voice/voice_context.h"
-#include "yuzu_common/alignment.h"
+#include "common/alignment.h"
 #include "yuzu_common/logging/log.h"
 
 namespace AudioCore::Renderer {

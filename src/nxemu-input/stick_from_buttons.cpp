@@ -3,7 +3,7 @@
 
 #include "stick_from_buttons.h"
 #include "input_settings.h"
-#include "yuzu_common/math_util.h"
+#include "common/math_util.h"
 #include <chrono>
 #include <cmath>
 

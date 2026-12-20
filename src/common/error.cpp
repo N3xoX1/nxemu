@@ -10,11 +10,13 @@
 #include <cstring>
 #endif
 
-#include "yuzu_common/error.h"
+#include "common/error.h"
 
-namespace Common {
+namespace Common
+{
 
-std::string NativeErrorToString(int e) {
+std::string NativeErrorToString(int e)
+{
 #ifdef _WIN32
     LPSTR err_str;
 
@@ -22,7 +24,8 @@ std::string NativeErrorToString(int e) {
                                    FORMAT_MESSAGE_IGNORE_INSERTS,
                                nullptr, e, MAKELANGID(LANG_NEUTRAL, SUBLANG_DEFAULT),
                                reinterpret_cast<LPSTR>(&err_str), 1, nullptr);
-    if (!res) {
+    if (!res)
+    {
         return "(FormatMessageA failed to format error)";
     }
     std::string ret(err_str);
@@ -30,15 +33,16 @@ std::string NativeErrorToString(int e) {
     return ret;
 #else
     char err_str[255];
-#if defined(ANDROID) ||                                                                            \
+#if defined(ANDROID) || \
     (defined(__GLIBC__) && (_GNU_SOURCE || (_POSIX_C_SOURCE < 200112L && _XOPEN_SOURCE < 600)))
     // Thread safe (GNU-specific)
-    const char* str = strerror_r(e, err_str, sizeof(err_str));
+    const char * str = strerror_r(e, err_str, sizeof(err_str));
     return std::string(str);
 #else
     // Thread safe (XSI-compliant)
     int second_err = strerror_r(e, err_str, sizeof(err_str));
-    if (second_err != 0) {
+    if (second_err != 0)
+    {
         return "(strerror_r failed to format error)";
     }
     return std::string(err_str);
@@ -46,7 +50,8 @@ std::string NativeErrorToString(int e) {
 #endif // _WIN32
 }
 
-std::string GetLastErrorMsg() {
+std::string GetLastErrorMsg()
+{
 #ifdef _WIN32
     return NativeErrorToString(GetLastError());
 #else

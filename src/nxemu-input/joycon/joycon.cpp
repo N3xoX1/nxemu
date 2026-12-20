@@ -8,9 +8,10 @@
 #include "joycon/joycon_driver.h"
 #include "joycon/joycon_types.h"
 #include "yuzu_common/param_package.h"
-#include "yuzu_common/polyfill_ranges.h"
-#include "yuzu_common/polyfill_thread.h"
+#include "common/polyfill_ranges.h"
+#include "common/polyfill_thread.h"
 #include "yuzu_common/thread.h"
+#include "yuzu_common/common_types.h"
 
 Joycons::Joycons(const std::string & input_engine_) :
     InputEngine(input_engine_)

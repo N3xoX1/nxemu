@@ -8,6 +8,7 @@
 #include "input_settings.h"
 #include "yuzu_common/param_package.h"
 #include "yuzu_common/thread.h"
+#include "yuzu_common/common_types.h"
 
 constexpr int MOUSE_UPDATE_INTERVAL_MS = 10;
 constexpr float MOUSE_DEFAULT_PANNING_SENSITIVITY = 0.0010f;

@@ -12,7 +12,7 @@
 #include "yuzu_common/common_types.h"
 #include "common/dynamic_library.h"
 #include "yuzu_common/logging/log.h"
-#include "yuzu_common/polyfill_ranges.h"
+#include "common/polyfill_ranges.h"
 #include "frontend/emu_window.h"
 #include "yuzu_video_core/vulkan_common/vulkan_instance.h"
 #include "yuzu_video_core/vulkan_common/vulkan_wrapper.h"

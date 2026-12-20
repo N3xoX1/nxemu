@@ -6,7 +6,7 @@
 #include <memory>
 
 #include "yuzu_common/common_types.h"
-#include "yuzu_common/scratch_buffer.h"
+#include "common/scratch_buffer.h"
 
 struct SwsContext;
 

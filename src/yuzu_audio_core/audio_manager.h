@@ -9,7 +9,7 @@
 #include <mutex>
 #include <thread>
 
-#include "yuzu_common/polyfill_thread.h"
+#include "common/polyfill_thread.h"
 
 #include "yuzu_audio_core/audio_event.h"
 

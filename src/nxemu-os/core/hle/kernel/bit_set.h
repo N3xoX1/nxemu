@@ -6,7 +6,7 @@
 #include <array>
 #include <bit>
 
-#include "yuzu_common/alignment.h"
+#include "common/alignment.h"
 #include "yuzu_common/bit_util.h"
 #include "yuzu_common/common_types.h"
 

@@ -6,7 +6,7 @@
 #include <atomic>
 #include <cstring>
 
-#include "yuzu_common/alignment.h"
+#include "common/alignment.h"
 #include "yuzu_common/common_types.h"
 #include "yuzu_common/logging/log.h"
 #include "yuzu_video_core/metal_common/metal_wrapper.h"

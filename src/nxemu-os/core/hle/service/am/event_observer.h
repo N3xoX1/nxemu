@@ -13,7 +13,7 @@
 #include "core/hle/service/os/event.h"
 #include "core/hle/service/os/multi_wait.h"
 #include "yuzu_common/intrusive_list.h"
-#include "yuzu_common/polyfill_thread.h"
+#include "common/polyfill_thread.h"
 
 namespace Core {
 class System;

@@ -14,9 +14,10 @@
 
 #include "yuzu_video_core/renderer_vulkan/pipeline_helper.h"
 
-#include "yuzu_common/alignment.h"
+#include "common/alignment.h"
 #include "yuzu_common/bit_field.h"
-#include "yuzu_common/div_ceil.h"
+#include "yuzu_common/common_types.h"
+#include "common/div_ceil.h"
 #include "yuzu_video_core/renderer_vulkan/graphics_dynamic_states.h"
 #include "yuzu_video_core/renderer_vulkan/maxwell_to_vk.h"
 #include "yuzu_video_core/renderer_vulkan/pipeline_statistics.h"

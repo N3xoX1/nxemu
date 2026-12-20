@@ -10,6 +10,7 @@
 
 #include "core/host_memory.h"
 #include "yuzu_common/intrusive_red_black_tree.h"
+#include "yuzu_common/common_types.h"
 
 namespace Common {
 

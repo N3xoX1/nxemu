@@ -11,7 +11,7 @@
 #include <vector>
 
 #include "yuzu_video_core/renderer_vulkan/vk_buffer_cache.h"
-#include "yuzu_common/alignment.h"
+#include "common/alignment.h"
 #include "yuzu_common/assert_format.h"
 #include "yuzu_video_core/buffer_cache/readback_reference.h"
 #include "yuzu_shader_recompiler/backend/spirv/emit_spirv.h"

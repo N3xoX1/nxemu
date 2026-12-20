@@ -15,7 +15,7 @@
 #include <boost/container/small_vector.hpp>
 
 #include "video_settings.h"
-#include "yuzu_common/alignment.h"
+#include "common/alignment.h"
 #include "yuzu_common/common_types.h"
 #include "yuzu_common/logging/log.h"
 #include "yuzu_shader_recompiler/backend/spirv/emit_spirv.h"

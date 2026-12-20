@@ -4,7 +4,7 @@
 #include <list>
 
 #include "common/asserts.h"
-#include "yuzu_common/polyfill_ranges.h"
+#include "common/polyfill_ranges.h"
 
 #include "yuzu_video_core/renderer_vulkan/present/smaa.h"
 #include "yuzu_video_core/renderer_vulkan/present/util.h"

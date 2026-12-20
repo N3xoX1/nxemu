@@ -4,44 +4,60 @@
 #pragma once
 
 #include <utility>
-#include "yuzu_common/common_funcs.h"
 
-namespace detail {
+namespace detail
+{
 template <class F>
-class ScopeGuard {
-    YUZU_NON_COPYABLE(ScopeGuard);
+class ScopeGuard
+{
+    ScopeGuard(const ScopeGuard &) = delete;
+    ScopeGuard & operator=(const ScopeGuard &) = delete;
 
 private:
     F f;
     bool active;
 
 public:
-    constexpr ScopeGuard(F f_) : f(std::move(f_)), active(true) {}
-    constexpr ~ScopeGuard() {
-        if (active) {
+    constexpr ScopeGuard(F f_) :
+        f(std::move(f_)),
+        active(true)
+    {
+    }
+    constexpr ~ScopeGuard()
+    {
+        if (active)
+        {
             f();
         }
     }
-    constexpr void Cancel() {
+    constexpr void Cancel()
+    {
         active = false;
     }
 
-    constexpr ScopeGuard(ScopeGuard&& rhs) : f(std::move(rhs.f)), active(rhs.active) {
+    constexpr ScopeGuard(ScopeGuard && rhs) :
+        f(std::move(rhs.f)),
+        active(rhs.active)
+    {
         rhs.Cancel();
     }
 
-    ScopeGuard& operator=(ScopeGuard&& rhs) = delete;
+    ScopeGuard & operator=(ScopeGuard && rhs) = delete;
 };
 
 template <class F>
-constexpr ScopeGuard<F> MakeScopeGuard(F f) {
+constexpr ScopeGuard<F> MakeScopeGuard(F f)
+{
     return ScopeGuard<F>(std::move(f));
 }
 
-enum class ScopeGuardOnExit {};
+enum class ScopeGuardOnExit
+{
+};
 
 template <typename F>
-constexpr ScopeGuard<F> operator+(ScopeGuardOnExit, F&& f) {
+constexpr ScopeGuard<F> operator+(ScopeGuardOnExit, F && f)
+{
     return ScopeGuard<F>(std::forward<F>(f));
 }
 

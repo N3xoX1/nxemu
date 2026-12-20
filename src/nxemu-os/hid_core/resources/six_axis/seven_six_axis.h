@@ -4,7 +4,7 @@
 #pragma once
 
 #include "yuzu_common/common_types.h"
-#include "yuzu_common/quaternion.h"
+#include "common/quaternion.h"
 #include "yuzu_common/typed_address.h"
 #include "hid_core/resources/controller_base.h"
 #include "hid_core/resources/ring_lifo.h"

@@ -8,7 +8,7 @@
 
 #include <fmt/format.h>
 
-#include "yuzu_common/polyfill_ranges.h"
+#include "common/polyfill_ranges.h"
 #include "yuzu_shader_recompiler/frontend/ir/type.h"
 
 namespace Shader::IR {

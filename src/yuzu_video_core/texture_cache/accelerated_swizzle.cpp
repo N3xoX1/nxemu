@@ -4,9 +4,9 @@
 #include <array>
 #include <bit>
 
-#include "yuzu_common/alignment.h"
+#include "common/alignment.h"
 #include "yuzu_common/common_types.h"
-#include "yuzu_common/div_ceil.h"
+#include "common/div_ceil.h"
 #include "yuzu_video_core/surface.h"
 #include "yuzu_video_core/texture_cache/accelerated_swizzle.h"
 #include "yuzu_video_core/texture_cache/util.h"

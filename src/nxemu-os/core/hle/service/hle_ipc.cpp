@@ -14,7 +14,7 @@
 #include "yuzu_common/common_types.h"
 #include "yuzu_common/guest_memory.h"
 #include "yuzu_common/logging/log.h"
-#include "yuzu_common/scratch_buffer.h"
+#include "common/scratch_buffer.h"
 #include "core/hle/kernel/k_auto_object.h"
 #include "core/hle/kernel/k_handle_table.h"
 #include "core/hle/kernel/k_process.h"

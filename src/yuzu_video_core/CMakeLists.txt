@@ -5,12 +5,6 @@ add_subdirectory(host_shaders)
 
 option(NXEMU_BUILD_FSR_TESTS "Build scaling and graphics profile regression tests" OFF)
 
-if(LIBVA_FOUND)
-    set_source_files_properties(host1x/ffmpeg/ffmpeg.cpp
-        PROPERTIES COMPILE_DEFINITIONS LIBVA_FOUND=1)
-    list(APPEND FFmpeg_LIBRARIES ${LIBVA_LIBRARIES})
-endif()
-
 if(NXEMU_BUILD_FSR_TESTS)
     foreach(_profile_variant IN ITEMS enabled disabled)
         add_executable(nxemu_profile_${_profile_variant}_tests
@@ -414,6 +408,7 @@ add_library(video_core STATIC
     vulkan_common/vulkan_debug_callback.cpp
     vulkan_common/vulkan_debug_callback.h
     vulkan_common/vulkan_device.cpp
+    vulkan_common/spirv_version.h
     vulkan_common/vulkan_device.h
     vulkan_common/moltenvk_workarounds.h
     vulkan_common/vulkan_instance.cpp
@@ -506,8 +501,14 @@ if(WIN32 AND NOT FFmpeg_LIBRARIES)
 endif()
 
 # Static link order: dependents before the libraries they use.
-if(NOT FFmpeg_LIBRARIES AND CMAKE_SYSTEM_NAME STREQUAL "Linux" AND NOT ANDROID AND ARCHITECTURE_x86_64)
-    set(_ffmpeg_linux_root "${CMAKE_SOURCE_DIR}/external/ffmpeg/lib/linux-x64")
+if(NOT FFmpeg_LIBRARIES AND CMAKE_SYSTEM_NAME STREQUAL "Linux" AND NOT ANDROID
+   AND (ARCHITECTURE_x86_64 OR ARCHITECTURE_arm64))
+    if(ARCHITECTURE_x86_64)
+        set(_ffmpeg_linux_arch x64)
+    else()
+        set(_ffmpeg_linux_arch arm64)
+    endif()
+    set(_ffmpeg_linux_root "${CMAKE_SOURCE_DIR}/external/ffmpeg/lib/linux-${_ffmpeg_linux_arch}")
     set(_ffmpeg_linux_libs
         "${_ffmpeg_linux_root}/libavfilter.a"
         "${_ffmpeg_linux_root}/libavformat.a"
@@ -518,17 +519,22 @@ if(NOT FFmpeg_LIBRARIES AND CMAKE_SYSTEM_NAME STREQUAL "Linux" AND NOT ANDROID A
     )
     foreach(_ffmpeg_lib IN LISTS _ffmpeg_linux_libs)
         if(NOT EXISTS "${_ffmpeg_lib}")
-            message(FATAL_ERROR "Missing FFmpeg Linux x64 library: ${_ffmpeg_lib}")
+            message(FATAL_ERROR "Missing FFmpeg Linux ${_ffmpeg_linux_arch} library: ${_ffmpeg_lib}")
         endif()
     endforeach()
+    # The bundled libraries decode through VA-API, so they link libva and libva-drm.
+    find_package(PkgConfig REQUIRED)
+    pkg_check_modules(LIBVA REQUIRED IMPORTED_TARGET libva libva-drm)
+    set_source_files_properties(host1x/ffmpeg/ffmpeg.cpp
+        PROPERTIES COMPILE_DEFINITIONS LIBVA_FOUND=1)
     set(FFmpeg_INCLUDE_DIR "${CMAKE_SOURCE_DIR}/external/ffmpeg/include")
-    set(FFmpeg_LIBRARIES ${_ffmpeg_linux_libs})
+    set(FFmpeg_LIBRARIES ${_ffmpeg_linux_libs} PkgConfig::LIBVA m Threads::Threads ${CMAKE_DL_LIBS})
 endif()
 
 if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND NOT FFmpeg_LIBRARIES)
     message(FATAL_ERROR
-        "No FFmpeg libraries for ${CMAKE_SYSTEM_PROCESSOR}. The bundled Linux libraries are x86-64 only; "
-        "provide matching FFmpeg_INCLUDE_DIR and FFmpeg_LIBRARIES for this architecture.")
+        "No FFmpeg libraries for ${CMAKE_SYSTEM_PROCESSOR}. The bundled Linux libraries are x86-64 "
+        "and arm64 only; provide matching FFmpeg_INCLUDE_DIR and FFmpeg_LIBRARIES for this architecture.")
 endif()
 
 if(NOT FFmpeg_INCLUDE_DIR)

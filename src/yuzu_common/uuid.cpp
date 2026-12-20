@@ -8,142 +8,170 @@
 
 #include <fmt/format.h>
 
-#include "yuzu_common/random_seed.h"
-#include "yuzu_common/assert_format.h"
+#include "common/asserts.h"
+#include "common/random_seed.h"
 #include "yuzu_common/tiny_mt.h"
 #include "yuzu_common/uuid.h"
 
-namespace Common {
+namespace Common
+{
 
-namespace {
+namespace
+{
 
 constexpr size_t RawStringSize = sizeof(UUID) * 2;
 constexpr size_t FormattedStringSize = RawStringSize + 4;
 
-std::optional<u8> HexCharToByte(char c) {
-    if (c >= '0' && c <= '9') {
-        return static_cast<u8>(c - '0');
+std::optional<uint8_t> HexCharToByte(char c)
+{
+    if (c >= '0' && c <= '9')
+    {
+        return static_cast<uint8_t>(c - '0');
     }
-    if (c >= 'a' && c <= 'f') {
-        return static_cast<u8>(c - 'a' + 10);
+    if (c >= 'a' && c <= 'f')
+    {
+        return static_cast<uint8_t>(c - 'a' + 10);
     }
-    if (c >= 'A' && c <= 'F') {
-        return static_cast<u8>(c - 'A' + 10);
+    if (c >= 'A' && c <= 'F')
+    {
+        return static_cast<uint8_t>(c - 'A' + 10);
     }
-    ASSERT_MSG(false, "{} is not a hexadecimal digit!", c);
+    ASSERT_MSG(false, "Not a hexadecimal digit");
     return std::nullopt;
 }
 
-std::array<u8, 0x10> ConstructFromRawString(std::string_view raw_string) {
-    std::array<u8, 0x10> uuid;
+std::array<uint8_t, 0x10> ConstructFromRawString(std::string_view raw_string)
+{
+    std::array<uint8_t, 0x10> uuid;
 
-    for (size_t i = 0; i < RawStringSize; i += 2) {
+    for (size_t i = 0; i < RawStringSize; i += 2)
+    {
         const auto upper = HexCharToByte(raw_string[i]);
         const auto lower = HexCharToByte(raw_string[i + 1]);
-        if (!upper || !lower) {
+        if (!upper || !lower)
+        {
             return {};
         }
-        uuid[i / 2] = static_cast<u8>((*upper << 4) | *lower);
+        uuid[i / 2] = static_cast<uint8_t>((*upper << 4) | *lower);
     }
 
     return uuid;
 }
 
-std::array<u8, 0x10> ConstructFromFormattedString(std::string_view formatted_string) {
-    std::array<u8, 0x10> uuid{};
+std::array<uint8_t, 0x10> ConstructFromFormattedString(std::string_view formatted_string)
+{
+    std::array<uint8_t, 0x10> uuid{};
 
     size_t i = 0;
 
     // Process the first 8 characters.
-    const auto* str = formatted_string.data();
+    const char * str = formatted_string.data();
 
-    for (; i < 4; ++i) {
+    for (; i < 4; ++i)
+    {
         const auto upper = HexCharToByte(*(str++));
         const auto lower = HexCharToByte(*(str++));
-        if (!upper || !lower) {
+        if (!upper || !lower)
+        {
             return {};
         }
-        uuid[i] = static_cast<u8>((*upper << 4) | *lower);
+        uuid[i] = static_cast<uint8_t>((*upper << 4) | *lower);
     }
 
     // Process the next 4 characters.
     ++str;
 
-    for (; i < 6; ++i) {
+    for (; i < 6; ++i)
+    {
         const auto upper = HexCharToByte(*(str++));
         const auto lower = HexCharToByte(*(str++));
-        if (!upper || !lower) {
+        if (!upper || !lower)
+        {
             return {};
         }
-        uuid[i] = static_cast<u8>((*upper << 4) | *lower);
+        uuid[i] = static_cast<uint8_t>((*upper << 4) | *lower);
     }
 
     // Process the next 4 characters.
     ++str;
 
-    for (; i < 8; ++i) {
+    for (; i < 8; ++i)
+    {
         const auto upper = HexCharToByte(*(str++));
         const auto lower = HexCharToByte(*(str++));
-        if (!upper || !lower) {
+        if (!upper || !lower)
+        {
             return {};
         }
-        uuid[i] = static_cast<u8>((*upper << 4) | *lower);
+        uuid[i] = static_cast<uint8_t>((*upper << 4) | *lower);
     }
 
     // Process the next 4 characters.
     ++str;
 
-    for (; i < 10; ++i) {
+    for (; i < 10; ++i)
+    {
         const auto upper = HexCharToByte(*(str++));
         const auto lower = HexCharToByte(*(str++));
-        if (!upper || !lower) {
+        if (!upper || !lower)
+        {
             return {};
         }
-        uuid[i] = static_cast<u8>((*upper << 4) | *lower);
+        uuid[i] = static_cast<uint8_t>((*upper << 4) | *lower);
     }
 
     // Process the last 12 characters.
     ++str;
 
-    for (; i < 16; ++i) {
+    for (; i < 16; ++i)
+    {
         const auto upper = HexCharToByte(*(str++));
         const auto lower = HexCharToByte(*(str++));
-        if (!upper || !lower) {
+        if (!upper || !lower)
+        {
             return {};
         }
-        uuid[i] = static_cast<u8>((*upper << 4) | *lower);
+        uuid[i] = static_cast<uint8_t>((*upper << 4) | *lower);
     }
 
     return uuid;
 }
 
-std::array<u8, 0x10> ConstructUUID(std::string_view uuid_string) {
+std::array<uint8_t, 0x10> ConstructUUID(std::string_view uuid_string)
+{
     const auto length = uuid_string.length();
 
-    if (length == 0) {
+    if (length == 0)
+    {
         return {};
     }
 
     // Check if the input string contains 32 hexadecimal characters.
-    if (length == RawStringSize) {
+    if (length == RawStringSize)
+    {
         return ConstructFromRawString(uuid_string);
     }
 
     // Check if the input string has the length of a RFC 4122 formatted UUID string.
-    if (length == FormattedStringSize) {
+    if (length == FormattedStringSize)
+    {
         return ConstructFromFormattedString(uuid_string);
     }
 
-    ASSERT_MSG(false, "UUID string has an invalid length of {} characters!", length);
+    ASSERT_MSG(false, "UUID string has an invalid length");
 
     return {};
 }
 
 } // Anonymous namespace
 
-UUID::UUID(std::string_view uuid_string) : uuid{ConstructUUID(uuid_string)} {}
+UUID::UUID(std::string_view uuid_string) :
+    uuid{ConstructUUID(uuid_string)}
+{
+}
 
-std::string UUID::RawString() const {
+std::string UUID::RawString() const
+{
     return fmt::format("{:02x}{:02x}{:02x}{:02x}{:02x}{:02x}{:02x}{:02x}"
                        "{:02x}{:02x}{:02x}{:02x}{:02x}{:02x}{:02x}{:02x}",
                        uuid[0], uuid[1], uuid[2], uuid[3], uuid[4], uuid[5], uuid[6], uuid[7],
@@ -151,7 +179,8 @@ std::string UUID::RawString() const {
                        uuid[15]);
 }
 
-std::string UUID::FormattedString() const {
+std::string UUID::FormattedString() const
+{
     return fmt::format("{:02x}{:02x}{:02x}{:02x}"
                        "-{:02x}{:02x}-{:02x}{:02x}-{:02x}{:02x}-"
                        "{:02x}{:02x}{:02x}{:02x}{:02x}{:02x}",
@@ -160,27 +189,31 @@ std::string UUID::FormattedString() const {
                        uuid[15]);
 }
 
-size_t UUID::Hash() const noexcept {
-    u64 upper_hash;
-    u64 lower_hash;
+size_t UUID::Hash() const noexcept
+{
+    uint64_t upper_hash;
+    uint64_t lower_hash;
 
-    std::memcpy(&upper_hash, uuid.data(), sizeof(u64));
-    std::memcpy(&lower_hash, uuid.data() + sizeof(u64), sizeof(u64));
+    std::memcpy(&upper_hash, uuid.data(), sizeof(uint64_t));
+    std::memcpy(&lower_hash, uuid.data() + sizeof(uint64_t), sizeof(uint64_t));
 
     return upper_hash ^ std::rotl(lower_hash, 1);
 }
 
-u128 UUID::AsU128() const {
-    u128 uuid_old;
+std::array<uint64_t, 2> UUID::AsU128() const
+{
+    std::array<uint64_t, 2> uuid_old;
     std::memcpy(&uuid_old, uuid.data(), sizeof(UUID));
     return uuid_old;
 }
 
-UUID UUID::MakeRandom() {
-    return MakeRandomWithSeed(static_cast<u32>(Common::RandomU64()));
+UUID UUID::MakeRandom()
+{
+    return MakeRandomWithSeed(static_cast<uint32_t>(Common::RandomU64()));
 }
 
-UUID UUID::MakeRandomWithSeed(u32 seed) {
+UUID UUID::MakeRandomWithSeed(uint32_t seed)
+{
     // Create and initialize our RNG.
     TinyMT rng;
     rng.Initialize(seed);
@@ -193,7 +226,8 @@ UUID UUID::MakeRandomWithSeed(u32 seed) {
     return uuid;
 }
 
-UUID UUID::MakeRandomRFC4122V4() {
+UUID UUID::MakeRandomRFC4122V4()
+{
     auto uuid = MakeRandom();
 
     // According to Proposed Standard RFC 4122 Section 4.4, we must:

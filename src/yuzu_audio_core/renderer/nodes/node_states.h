@@ -7,7 +7,7 @@
 #include <vector>
 
 #include "yuzu_audio_core/renderer/nodes/edge_matrix.h"
-#include "yuzu_common/alignment.h"
+#include "common/alignment.h"
 #include "yuzu_common/common_types.h"
 
 namespace AudioCore::Renderer {

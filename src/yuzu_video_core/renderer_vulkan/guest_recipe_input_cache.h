@@ -3,6 +3,7 @@
 #include "yuzu_video_core/renderer_vulkan/fixed_pipeline_state.h"
 #include "yuzu_video_core/shader_profile_journal.h"
 #include "yuzu_common/cityhash.h"
+#include "yuzu_common/common_types.h"
 #include <atomic>
 #include <memory>
 #include <bit>

@@ -10,7 +10,7 @@
 #include <cstring>
 #include <memory>
 #include <string_view>
-#include <yuzu_common/stb.h>
+#include <common/stb.h>
 
 namespace
 {

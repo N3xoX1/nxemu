@@ -11,10 +11,11 @@
 #include <boost/container/small_vector.hpp>
 #include <boost/container/static_vector.hpp>
 
-#include "yuzu_common/alignment.h"
-#include "yuzu_common/bit_cast.h"
+#include "common/alignment.h"
+#include "common/bit_cast.h"
 #include "yuzu_common/bit_util.h"
-#include "yuzu_common/virtual_buffer.h"
+#include "yuzu_common/common_types.h"
+#include "common/virtual_buffer.h"
 #include "yuzu_common/assert_format.h"
 #include "video_settings.h"
 

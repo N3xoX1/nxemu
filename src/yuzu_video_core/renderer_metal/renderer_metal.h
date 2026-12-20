@@ -10,7 +10,7 @@
 #include <memory>
 #include <optional>
 
-#include "yuzu_common/scratch_buffer.h"
+#include "common/scratch_buffer.h"
 #include <string>
 
 #include "yuzu_video_core/metal_common/metal_device.h"

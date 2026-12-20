@@ -9,7 +9,7 @@
 #include <cstring>
 #include <memory>
 #include <vector>
-#include "yuzu_common/stb.h"
+#include "common/stb.h"
 
 namespace Service::NS {
 namespace {

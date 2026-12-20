@@ -18,7 +18,7 @@
 #include <vector>
 
 #include "yuzu_common/common_types.h"
-#include "yuzu_common/div_ceil.h"
+#include "common/div_ceil.h"
 #include "yuzu_common/literals.h"
 #include "yuzu_video_core/lru_cache.h"
 #include "yuzu_common/range_sets.h"

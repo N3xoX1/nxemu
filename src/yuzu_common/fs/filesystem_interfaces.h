@@ -1,5 +1,5 @@
 #pragma once
-#include "yuzu_common/interface_pointer.h"
+#include "common/interface_pointer.h"
 #include <nxemu-module-spec/system_loader.h>
 #include <vector>
 

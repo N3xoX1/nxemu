@@ -13,6 +13,7 @@
 
 #include "yuzu_common/logging/log.h"
 #include "yuzu_common/scope_exit.h"
+#include "yuzu_common/common_types.h"
 #include "video_settings.h"
 #include "yuzu_video_core/metal_common/metal_device.h"
 #include "yuzu_video_core/renderer_metal/mtl_master_semaphore.h"

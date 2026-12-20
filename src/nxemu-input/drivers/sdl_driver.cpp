@@ -6,10 +6,11 @@
 #include "drivers/sdl_driver.h"
 #include "input_settings.h"
 #include "yuzu_common/logging/log.h"
-#include "yuzu_common/math_util.h"
+#include "common/math_util.h"
 #include "yuzu_common/param_package.h"
 #include "yuzu_common/thread.h"
-#include "yuzu_common/vector_math.h"
+#include "yuzu_common/common_types.h"
+#include "common/vector_math.h"
 
 namespace
 {
