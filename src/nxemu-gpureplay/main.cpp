@@ -904,6 +904,9 @@ int main(int argc, char** argv) {
         }
     };
 
+    // A hot capture starts with an image of RAM encoded against zero, not
+    // individual guest stores. Stop batching permanently at the first consumer.
+    bool loading_snapshot = (header.flags & FlagHotStart) != 0;
     const auto replay_record = [&]() -> bool {
         PayloadReader in{{payload, record.size}};
         ++record_index;
@@ -912,6 +915,9 @@ int main(int argc, char** argv) {
             LOG_INFO(Frontend, "replay record {} type {} size {}", record_index, record.type, record.size);
         }
         const Rec type = static_cast<Rec>(record.type);
+        if (type == Rec::Submit || type == Rec::Composite || type == Rec::Frame) {
+            loading_snapshot = false;
+        }
         // A later MemDiff can reuse the same pushbuffer, and remapping can replace
         // its backing. Keep consecutive submissions queued until the next boundary.
         if (pending_submissions && type != Rec::Submit && type != Rec::SyncpointIncrement) {
@@ -1164,6 +1170,13 @@ int main(int argc, char** argv) {
         }
         case Rec::MemDiff: {
             uint8_t* const base = memory.Base();
+            uint8_t* snapshot_page = nullptr;
+            const auto publish_page = [&]() {
+                if (snapshot_page != nullptr) {
+                    video->InvalidateMemory(snapshot_page, PageSize);
+                    snapshot_page = nullptr;
+                }
+            };
             while (!in.Empty()) {
                 const uint64_t address = in.Get<uint64_t>();
                 const uint32_t size = in.Get<uint32_t>();
@@ -1174,6 +1187,23 @@ int main(int argc, char** argv) {
                 if (address >= memory.BackingSize() || size > memory.BackingSize() - address) {
                     return fail("memory diff outside backing");
                 }
+                // DiffMemory emits page-local nonzero runs. Establish ownership once
+                // for the whole initial page, including its implicit zero bytes. Keep
+                // exact run boundaries for every subsequent guest store.
+                const uint64_t page_offset = address & (PageSize - 1);
+                if (loading_snapshot && size != 0 && size <= PageSize - page_offset) {
+                    uint8_t* const page = base + (address - page_offset);
+                    if (snapshot_page != page) {
+                        publish_page();
+                        uint64_t last_page = ~uint64_t{0};
+                        video->HandleRasterizerWrite(page, PageSize, &last_page,
+                                                     [](uint64_t, uint64_t, void*) {}, nullptr);
+                        snapshot_page = page;
+                    }
+                    std::memcpy(base + address, bytes, size);
+                    continue;
+                }
+                publish_page();
                 // A guest store faults on pages the GPU reads in place or downloads to, and
                 // lands only after the handler waited for them: same order here
                 uint64_t last_page = ~uint64_t{0};
@@ -1183,6 +1213,7 @@ int main(int argc, char** argv) {
                 // Same path as a CPU write the caches learn about
                 video->InvalidateMemory(base + address, size);
             }
+            publish_page();
             break;
         }
         case Rec::Submit: {
