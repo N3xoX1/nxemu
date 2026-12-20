@@ -3,6 +3,7 @@
 
 #include "common/alignment.h"
 #include "yuzu_common/scope_exit.h"
+#include "yuzu_common/common_types.h"
 #include "core/core.h"
 #include "core/hle/kernel/k_device_address_space.h"
 #include "core/hle/kernel/k_process.h"

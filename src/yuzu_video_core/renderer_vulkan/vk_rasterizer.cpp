@@ -18,6 +18,7 @@
 #include "yuzu_common/logging/log.h"
 #include <cstring>
 #include "yuzu_common/scope_exit.h"
+#include "yuzu_common/common_types.h"
 #include "video_settings.h"
 #include "yuzu_video_core/buffer_cache/buffer_cache.h"
 #include "yuzu_video_core/control/channel_state.h"

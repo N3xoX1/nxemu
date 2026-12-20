@@ -18,6 +18,7 @@
 #include <windows.h>
 #endif
 #include "yuzu_common/scope_exit.h"
+#include "yuzu_common/common_types.h"
 #include <vector>
 
 #include "common/bit_cast.h"

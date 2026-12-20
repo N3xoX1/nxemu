@@ -9,6 +9,7 @@
 
 #include "yuzu_common/fs/path_util.h"
 #include "yuzu_common/hex_util.h"
+#include "yuzu_common/common_types.h"
 #include "yuzu_common/string_util.h"
 #include "yuzu_common/logging/formatter.h"
 #include "core/file_sys/content_archive.h"

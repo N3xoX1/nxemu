@@ -4,20 +4,26 @@
 #pragma once
 
 #include <array>
+#include <cstddef>
+#include <cstdint>
 #include <functional>
 #include <string>
+#include <string_view>
 
-#include "yuzu_common/common_types.h"
+namespace Common
+{
 
-namespace Common {
-
-struct UUID {
-    std::array<u8, 0x10> uuid;
+struct UUID
+{
+    std::array<uint8_t, 0x10> uuid;
 
     constexpr UUID() = default;
 
     /// Constructs a UUID from a reference to a 128 bit array.
-    constexpr explicit UUID(const std::array<u8, 16>& uuid_) : uuid{uuid_} {}
+    constexpr explicit UUID(const std::array<uint8_t, 16> & uuid_) :
+        uuid{uuid_}
+    {
+    }
 
     /**
      * Constructs a UUID from either:
@@ -38,8 +44,9 @@ struct UUID {
      *
      * @returns True if the stored UUID is valid, false otherwise.
      */
-    constexpr bool IsValid() const {
-        return uuid != std::array<u8, 0x10>{};
+    constexpr bool IsValid() const
+    {
+        return uuid != std::array<uint8_t, 0x10>{};
     }
 
     /**
@@ -47,7 +54,8 @@ struct UUID {
      *
      * @returns True if the stored UUID is invalid, false otherwise.
      */
-    constexpr bool IsInvalid() const {
+    constexpr bool IsInvalid() const
+    {
         return !IsValid();
     }
 
@@ -72,15 +80,16 @@ struct UUID {
      */
     size_t Hash() const noexcept;
 
-    /// DO NOT USE. Copies the contents of the UUID into a u128.
-    u128 AsU128() const;
+    /// DO NOT USE. Copies the contents of the UUID into two uint64_t values.
+    std::array<uint64_t, 2> AsU128() const;
 
     /**
      * Creates a default UUID "yuzu Default UID".
      *
      * @returns A UUID with its bytes set to the ASCII values of "yuzu Default UID".
      */
-    static constexpr UUID MakeDefault() {
+    static constexpr UUID MakeDefault()
+    {
         return UUID{
             {'y', 'u', 'z', 'u', ' ', 'D', 'e', 'f', 'a', 'u', 'l', 't', ' ', 'U', 'I', 'D'},
         };
@@ -100,7 +109,7 @@ struct UUID {
      *
      * @returns A random UUID.
      */
-    static UUID MakeRandomWithSeed(u32 seed);
+    static UUID MakeRandomWithSeed(uint32_t seed);
 
     /**
      * Creates a random UUID. The generated UUID is RFC 4122 Version 4 compliant.
@@ -109,7 +118,7 @@ struct UUID {
      */
     static UUID MakeRandomRFC4122V4();
 
-    friend constexpr bool operator==(const UUID& lhs, const UUID& rhs) = default;
+    friend constexpr bool operator==(const UUID & lhs, const UUID & rhs) = default;
 };
 static_assert(sizeof(UUID) == 0x10, "UUID has incorrect size.");
 static_assert(std::is_trivial_v<UUID>);
@@ -119,11 +128,14 @@ constexpr UUID InvalidUUID = {};
 
 } // namespace Common
 
-namespace std {
+namespace std
+{
 
 template <>
-struct hash<Common::UUID> {
-    size_t operator()(const Common::UUID& uuid) const noexcept {
+struct hash<Common::UUID>
+{
+    size_t operator()(const Common::UUID & uuid) const noexcept
+    {
         return uuid.Hash();
     }
 };

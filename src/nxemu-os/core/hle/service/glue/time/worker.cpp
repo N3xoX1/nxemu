@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 
 #include "yuzu_common/scope_exit.h"
+#include "yuzu_common/common_types.h"
 #include "core/core.h"
 #include "core/core_timing.h"
 #include "core/hle/service/glue/time/file_timestamp_worker.h"

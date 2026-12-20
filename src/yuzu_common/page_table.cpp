@@ -3,6 +3,7 @@
 
 #include "yuzu_common/page_table.h"
 #include "yuzu_common/scope_exit.h"
+#include "yuzu_common/common_types.h"
 
 namespace Common {
 

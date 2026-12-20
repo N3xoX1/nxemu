@@ -29,6 +29,7 @@
 #include "nce/read_thunk.h"
 #include "nce/store_thunk.h"
 #include "yuzu_common/literals.h"
+#include "yuzu_common/common_types.h"
 #include "common/asserts.h"
 #include <libkern/OSCacheControl.h>
 

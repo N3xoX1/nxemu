@@ -18,6 +18,7 @@
 #include "yuzu_common/fs/fs.h"
 #include "yuzu_common/fs/path_util.h"
 #include "yuzu_common/cityhash.h"
+#include "yuzu_common/common_types.h"
 #include "yuzu_common/logging/log.h"
 #include "video_settings.h"
 #include "yuzu_video_core/dirty_flags.h"

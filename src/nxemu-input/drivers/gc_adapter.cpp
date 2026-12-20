@@ -9,6 +9,7 @@
 #include "yuzu_common/param_package.h"
 #include "common/polyfill_thread.h"
 #include "yuzu_common/thread.h"
+#include "yuzu_common/common_types.h"
 #include <nxemu-module-spec/input.h>
 
 class LibUSBContext

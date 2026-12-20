@@ -15,6 +15,7 @@
 #include "yuzu_common/arm64/native_clock.h"
 #include "common/bit_cast.h"
 #include "yuzu_common/literals.h"
+#include "yuzu_common/common_types.h"
 #include "yuzu_common/logging/log.h"
 #include "common/asserts.h"
 

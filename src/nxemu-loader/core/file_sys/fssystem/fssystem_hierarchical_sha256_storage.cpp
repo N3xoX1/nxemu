@@ -3,6 +3,7 @@
 
 #include "common/alignment.h"
 #include "yuzu_common/scope_exit.h"
+#include "yuzu_common/common_types.h"
 #include "core/file_sys/fssystem/fssystem_hierarchical_sha256_storage.h"
 
 namespace FileSys {

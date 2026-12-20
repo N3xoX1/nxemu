@@ -18,6 +18,7 @@
 #include <boost/container/small_vector.hpp>
 
 #include "yuzu_common/literals.h"
+#include "yuzu_common/common_types.h"
 #include "yuzu_common/logging/log.h"
 #include "common/spin_lock.h"
 #include "video_settings.h"

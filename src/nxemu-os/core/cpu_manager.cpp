@@ -3,6 +3,7 @@
 
 #include "core/fiber.h"
 #include "yuzu_common/scope_exit.h"
+#include "yuzu_common/common_types.h"
 #include "yuzu_common/thread.h"
 #include "yuzu_common/hardware_properties.h"
 #include "core/core.h"

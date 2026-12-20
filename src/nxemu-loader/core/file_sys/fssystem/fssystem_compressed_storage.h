@@ -6,6 +6,7 @@
 #include <cstring>
 
 #include "yuzu_common/literals.h"
+#include "yuzu_common/common_types.h"
 
 #include "core/file_sys/errors.h"
 #include "core/file_sys/fssystem/fs_i_storage.h"
