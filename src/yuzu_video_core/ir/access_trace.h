@@ -36,6 +36,7 @@ struct AccessTrace {
     };
     std::array<Entry, 64> pending{};
     std::size_t count{};
+    Word snapshots{}, ordered_uploads{};
     Word sequence{}, ranges{}, unknown{}, resets{}, raw{}, war{}, waw{}, page_only{}, cross_tick{};
 
     Command Begin(Word generation, Word tick, QueueId queue = QueueId::Graphics) {

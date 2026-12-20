@@ -155,6 +155,8 @@ std::string Report(Stats& s) {
     }
     if (GetMode() == Mode::Verify) {
         const AccessTrace& trace = VerificationTrace();
+        out += fmt::format("  graphics uniform snapshots {}, ordered uploads {}\n",
+                           trace.snapshots, trace.ordered_uploads);
         out += fmt::format("  sampled ranges {}, unknown {}, window resets {}, RAW {}, WAR {}, "
                            "WAW {}, page-only pairs {}, across submissions {}\n",
                            trace.ranges, trace.unknown, trace.resets, trace.raw, trace.war,

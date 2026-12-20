@@ -14,6 +14,8 @@
 #include "yuzu_common/alignment.h"
 #include "yuzu_common/assert_format.h"
 #include "yuzu_video_core/buffer_cache/readback_reference.h"
+#include "yuzu_video_core/ir/access_trace.h"
+#include "yuzu_video_core/ir/draw_blocks.h"
 #include "yuzu_shader_recompiler/backend/spirv/emit_spirv.h"
 
 #include "yuzu_video_core/renderer_vulkan/maxwell_to_vk.h"
@@ -1002,6 +1004,10 @@ void BufferCacheRuntime::CopyBuffer(VkBuffer dst_buffer, VkBuffer src_buffer,
         return;
     }
 
+    if (VideoCommon::IR::GetMode() == VideoCommon::IR::Mode::Verify &&
+        src_buffer == staging_pool.StreamBuf()) {
+        ++VideoCommon::IR::VerificationTrace().ordered_uploads;
+    }
     scheduler.MarkBufferWrite(dst_buffer);
     scheduler.RequestOutsideRenderPassOperationContext();
     scheduler.Record([src_buffer, dst_buffer, vk_copies, barrier](vk::CommandBuffer cmdbuf) {

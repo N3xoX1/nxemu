@@ -1817,6 +1817,30 @@ bool BufferCache<P>::BindHostGraphicsUniformBuffer(size_t stage, u32 index) {
     return ephemeral;
 }
 
+// A page upload can overwrite a live binding even when the new uniform is
+// disjoint. Bind only the bytes read and leave the cache dirty for subsequent
+// consumers. GPU writes and pending query results require the original buffer.
+template <class P>
+bool BufferCache<P>::TryStreamDirtyUniform(const Binding& binding, Buffer& buffer, u32 size) {
+    if constexpr (requires { runtime.UniformUploadConflicts(buffer, u32{}, size); }) {
+        const DAddr addr = binding.device_addr;
+        if (binding.buffer_id == NULL_BUFFER_ID || binding.is_sparse || buffer.AllPagesClean() ||
+            !runtime.UniformUploadConflicts(buffer, buffer.Offset(addr), size) ||
+            !memory_tracker.IsRegionCpuModified(addr, size) || IsRegionGpuModified(addr, size)) {
+            return false;
+        }
+        gpu_written_results.clear();
+        device_memory.GpuWrittenResults(addr, size, gpu_written_results);
+        if (!gpu_written_results.empty()) {
+            return false;
+        }
+        const std::span<u8> data = runtime.BindMappedUniformBuffer(size);
+        device_memory.ReadBlockUnsafe(addr, data.data(), size);
+        return true;
+    }
+    return false;
+}
+
 template <class P>
 bool BufferCache<P>::BindHostGraphicsUniformBufferData(size_t stage, u32 index) {
     const Binding& binding = channel_state->uniform_buffers[stage][index];
@@ -1869,6 +1893,13 @@ bool BufferCache<P>::BindHostGraphicsUniformBufferData(size_t stage, u32 index) 
         }
         const std::span<u8> span = runtime.BindMappedUniformBuffer(size);
         device_memory.ReadBlockUnsafe(device_addr, span.data(), size);
+        return true;
+    }
+    // Bound the extra staging traffic to four pages per snapshot.
+    if (!gpu_modified && size <= 4 * BYTES_PER_PAGE && TryStreamDirtyUniform(binding, buffer, size)) {
+        if (IR::GetMode() == IR::Mode::Verify) [[unlikely]] {
+            ++IR::VerificationTrace().snapshots;
+        }
         return true;
     }
     const bool sync_cached = SynchronizeBuffer(buffer, device_addr, size);
@@ -1986,24 +2017,9 @@ void BufferCache<P>::BindHostComputeUniformBuffers() {
         TouchBuffer(buffer, binding.buffer_id);
         const u32 size =
             std::min(binding.size, (*channel_state->compute_uniform_buffer_sizes)[index]);
-        // A private read-only snapshot avoids overwriting a live uniform and the
-        // ordered page upload that this would otherwise require. Leave the cache
-        // dirty for other consumers. GPU writes and pending query results must
-        // still be resolved against the original buffer.
         const u32 offset = buffer.Offset(binding.device_addr);
-        if constexpr (requires { runtime.ShouldStreamComputeUniform(buffer, offset, size); }) {
-            if (binding.buffer_id != NULL_BUFFER_ID && !binding.is_sparse && !buffer.AllPagesClean() &&
-                runtime.ShouldStreamComputeUniform(buffer, offset, size) &&
-                memory_tracker.IsRegionCpuModified(binding.device_addr, size) &&
-                !IsRegionGpuModified(binding.device_addr, size)) {
-                gpu_written_results.clear();
-                device_memory.GpuWrittenResults(binding.device_addr, size, gpu_written_results);
-                if (gpu_written_results.empty()) {
-                    const std::span<u8> data = runtime.BindMappedUniformBuffer(size);
-                    device_memory.ReadBlockUnsafe(binding.device_addr, data.data(), size);
-                    return;
-                }
-            }
+        if (size <= BYTES_PER_PAGE && TryStreamDirtyUniform(binding, buffer, size)) {
+            return;
         }
         SynchronizeBuffer(buffer, binding.device_addr, size);
         buffer.MarkUsage(offset, size);

@@ -46,6 +46,14 @@ struct BufferAccess {
     }
 };
 
+// Uploads replace entire dirty pages even when the shader reads only part of one.
+// An invalid range must fall back to the normal cache synchronization path.
+[[nodiscard]] constexpr BufferAccess UniformUpload(std::uint64_t offset, std::uint64_t size,
+                                                   std::uint64_t page_size,
+                                                   std::uint64_t capacity) noexcept {
+    return BufferAccess{offset, size, BufferAccess::Mode::Write}.CoveringPages(page_size, capacity);
+}
+
 struct BufferCopy {
     std::uint64_t src_offset;
     std::uint64_t dst_offset;

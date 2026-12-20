@@ -801,6 +801,8 @@ private:
 
     bool BindHostGraphicsUniformBufferData(size_t stage, u32 index);
 
+    bool TryStreamDirtyUniform(const Binding& binding, Buffer& buffer, u32 size);
+
     void BindHostGraphicsStorageBuffers(size_t stage);
 
     void BindHostGraphicsTextureBuffers(size_t stage);
