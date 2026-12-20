@@ -1004,10 +1004,32 @@ void GraphicsPipeline::Configure(bool is_indexed, bool is_indirect) {
             maxwell3d->dirty.flags[VideoCommon::Dirty::VertexBuffer0 + index] = true;
         }
     }
+    const auto record_deps = [&]() {
+        if (ir_draw == nullptr) {
+            return;
+        }
+        const VideoCommon::IR::DepthStencilBlock& ds = *ir_draw->depth_stencil;
+        buffer_cache.RecordGraphicsBufferAccesses(is_indexed, is_indirect,
+                                                  ir_draw->transform_feedback->enable != 0);
+        const std::span<const VideoCommon::ImageViewInOut> views =
+            draw_cache ? std::span<const VideoCommon::ImageViewInOut>(
+                             draw_cache->descriptor_views.data(),
+                             draw_cache->descriptor_views.size())
+                       : std::span<const VideoCommon::ImageViewInOut>{};
+        texture_cache.RecordGraphicsImageAccesses(
+            views, ColorWriteMask(), ds.depth_test != 0 || ds.stencil_test != 0,
+            ds.depth_write != 0 || ds.stencil_test != 0, runtime_image_count != 0);
+    };
     if (published && published->valid && ConfigurePublished(is_indexed, is_indirect)) {
+        if (buffer_cache.DependenciesEnabled()) [[unlikely]] {
+            record_deps();
+        }
         return;
     }
     configure_func(this, is_indexed);
+    if (buffer_cache.DependenciesEnabled()) [[unlikely]] {
+        record_deps();
+    }
 }
 
 void GraphicsPipeline::EndDraw() noexcept {

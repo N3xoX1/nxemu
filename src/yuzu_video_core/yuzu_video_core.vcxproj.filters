@@ -211,9 +211,6 @@
     <ClInclude Include="ir\transfer_command.h">
       <Filter>Header Files\ir</Filter>
     </ClInclude>
-    <ClInclude Include="ir\access_trace.h">
-      <Filter>Header Files\ir</Filter>
-    </ClInclude>
     <ClInclude Include="ir\compute_command.h">
       <Filter>Header Files\ir</Filter>
     </ClInclude>

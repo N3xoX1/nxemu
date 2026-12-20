@@ -68,6 +68,22 @@ TimelinePoint ResourceLifetimeManager::CaptureCurrentPoint() const noexcept {
     return pt;
 }
 
+TimelinePoint ResourceLifetimeManager::CaptureCompletedPoint() const noexcept {
+    TimelinePoint pt;
+    for (std::size_t i = 0; i < kMaxLifetimeQueues; ++i) {
+        if (!m_queue_active[i].load(std::memory_order_acquire)) {
+            continue;
+        }
+        std::uint64_t completed = m_completed_ticks[i].load(std::memory_order_acquire);
+        if (const std::atomic<std::uint64_t>* ptr =
+                m_completed_ptrs[i].load(std::memory_order_acquire)) {
+            completed = std::max(completed, ptr->load(std::memory_order_acquire));
+        }
+        pt.ticks[i] = completed;
+    }
+    return pt;
+}
+
 bool ResourceLifetimeManager::IsComplete(const TimelinePoint& point) const noexcept {
     for (std::size_t i = 0; i < kMaxLifetimeQueues; ++i) {
         if (point.ticks[i] == 0) {

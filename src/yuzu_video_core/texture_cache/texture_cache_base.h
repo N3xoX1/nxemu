@@ -417,8 +417,14 @@ public:
     /// Marks the color render target at `index` as cleared in the command buffer being recorded
     void MarkColorTargetCleared(size_t index);
 
-    void TraceClear(u64 tick, const VideoCommon::IR::ClearCommand& clear);
-    void TraceImageTransfer(u64 tick, const Image& image, GPUVAddr buffer, u64 size, bool upload);
+    void RecordClearAccesses(u64 tick, const VideoCommon::IR::ClearCommand& clear);
+    void RecordImageTransferAccesses(u64 tick, ImageId image_id, const Image& image,
+                                     const SubresourceLayers& subresource, GPUVAddr buffer,
+                                     u64 size, bool upload);
+    void RecordGraphicsImageAccesses(std::span<const ImageViewInOut> views, u32 color_write_mask,
+                                     bool depth_read, bool depth_write, bool has_runtime_table);
+    void RecordComputeImageAccesses(std::span<const ImageViewInOut> views, bool has_runtime_table);
+    void RecordDrawTextureAccesses(u64 tick, const ImageView& src_view);
 
     /// Get the sampler from the graphics descriptor table in the specified index
     Sampler* GetGraphicsSampler(u32 index);

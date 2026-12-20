@@ -21,8 +21,6 @@ constexpr std::uint64_t BitRange(std::uint32_t begin, std::uint32_t end) {
     return (all << begin) & (all >> (64 - end));
 }
 
-std::atomic<PhysicalDependencyTracker*> g_active_dependency_tracker{nullptr};
-
 bool EnvFlagEnabled(const char* name) noexcept {
     const char* value = std::getenv(name);
     return value != nullptr && value[0] != '\0' && std::strcmp(value, "0") != 0;
@@ -36,7 +34,7 @@ bool EnvIrVerifyEnabled() noexcept {
 } // namespace
 
 PhysicalDependencyTracker* Manager::ActiveDependencyTracker() noexcept {
-    return g_active_dependency_tracker.load(std::memory_order_acquire);
+    return VideoCommon::Coherence::ActiveDependencyTracker();
 }
 
 Manager::Manager(bool enable_verify_tracking)
@@ -54,17 +52,22 @@ Manager::Manager(bool enable_verify_tracking)
     if (enable_deps) {
         m_dependencies.SetEnabled(true);
         if (EnvFlagEnabled("NXEMU_DEP_ORACLE")) {
-            m_dependencies.SetOracleEnabled(true, 512);
+            std::size_t window = 128;
+            if (const char* env = std::getenv("NXEMU_DEP_ORACLE")) {
+                const unsigned long long parsed = std::strtoull(env, nullptr, 10);
+                if (parsed >= 16 && parsed <= 4096) {
+                    window = static_cast<std::size_t>(parsed);
+                }
+            }
+            m_dependencies.SetOracleEnabled(true, window);
         }
     }
-    g_active_dependency_tracker.store(&m_dependencies, std::memory_order_release);
+    SetActiveDependencyTracker(&m_dependencies);
     InstallBufferRangePageCallback();
 }
 
 Manager::~Manager() {
-    PhysicalDependencyTracker* expected = &m_dependencies;
-    g_active_dependency_tracker.compare_exchange_strong(expected, nullptr,
-                                                        std::memory_order_acq_rel);
+    ClearActiveDependencyTracker(&m_dependencies);
 }
 
 void Manager::InstallBufferRangePageCallback() {

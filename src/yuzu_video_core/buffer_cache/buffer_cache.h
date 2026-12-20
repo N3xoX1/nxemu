@@ -17,7 +17,6 @@
 #include "yuzu_common/assert_format.h"
 #include "yuzu_video_core/buffer_cache/buffer_cache_base.h"
 #include "yuzu_video_core/guest_memory.h"
-#include "yuzu_video_core/ir/access_trace.h"
 #include "yuzu_video_core/host1x/gpu_device_memory_manager.h"
 #include "video_settings.h"
 
@@ -152,6 +151,18 @@ void BufferCache<P>::TickFrame() {
 
 template <class P>
 void BufferCache<P>::WriteMemory(DAddr device_addr, u64 size) {
+    if (coherence_manager.DependenciesEnabled() &&
+        !Coherence::Manager::IsMappingInvalidationActive()) [[unlikely]] {
+        Coherence::PhysicalDependencyTracker& deps = coherence_manager.Dependencies();
+        Coherence::ScopedDependencyCommand cmd(
+            &deps, Coherence::CommandDescriptor{
+                       .kind = Coherence::CommandClass::CpuWrite,
+                       .tick = runtime.CurrentTick(),
+                       .mapping_gen = coherence_manager.MappingGeneration(),
+                   });
+        deps.AddDeviceAccess(device_memory, device_addr, size, Coherence::AccessIntent::Write,
+                             Coherence::AccessStage::Host);
+    }
     DiscardOverwrittenGpuData(device_addr, size);
     memory_tracker.MarkRegionAsCpuModified(device_addr, size);
     MarkBuffersCpuDirty(device_addr, size);
@@ -160,12 +171,35 @@ void BufferCache<P>::WriteMemory(DAddr device_addr, u64 size) {
 
 template <class P>
 void BufferCache<P>::EngineWriteMemory(DAddr device_addr, u64 size) {
+    if (coherence_manager.DependenciesEnabled()) [[unlikely]] {
+        Coherence::PhysicalDependencyTracker& deps = coherence_manager.Dependencies();
+        Coherence::ScopedDependencyCommand cmd(
+            &deps, Coherence::CommandDescriptor{
+                       .kind = Coherence::CommandClass::InlineUpload,
+                       .tick = runtime.CurrentTick(),
+                       .mapping_gen = coherence_manager.MappingGeneration(),
+                   });
+        deps.AddDeviceAccess(device_memory, device_addr, size, Coherence::AccessIntent::Write,
+                             Coherence::AccessStage::Transfer);
+    }
     ConstBufferWriteMemory(device_addr, size);
     NoteEngineWrite();
 }
 
 template <class P>
 void BufferCache<P>::ConstBufferWriteMemory(DAddr device_addr, u64 size) {
+    if (coherence_manager.DependenciesEnabled() &&
+        !Coherence::Manager::IsMappingInvalidationActive()) [[unlikely]] {
+        Coherence::PhysicalDependencyTracker& deps = coherence_manager.Dependencies();
+        Coherence::ScopedDependencyCommand cmd(
+            &deps, Coherence::CommandDescriptor{
+                       .kind = Coherence::CommandClass::CpuWrite,
+                       .tick = runtime.CurrentTick(),
+                       .mapping_gen = coherence_manager.MappingGeneration(),
+                   });
+        deps.AddDeviceAccess(device_memory, device_addr, size, Coherence::AccessIntent::Write,
+                             Coherence::AccessStage::Host);
+    }
     DiscardOverwrittenGpuData(device_addr, size);
     // Guest stores still fault here: untracking would only be undone by the next upload
     memory_tracker.MarkRegionAsCpuModifiedKeepTracking(device_addr, size);
@@ -287,6 +321,17 @@ std::optional<RasterizerDownloadArea> BufferCache<P>::GetFlushArea(DAddr device_
 
 template <class P>
 void BufferCache<P>::DownloadMemory(DAddr device_addr, u64 size) {
+    if (coherence_manager.DependenciesEnabled()) [[unlikely]] {
+        Coherence::PhysicalDependencyTracker& deps = coherence_manager.Dependencies();
+        Coherence::ScopedDependencyCommand cmd(
+            &deps, Coherence::CommandDescriptor{
+                       .kind = Coherence::CommandClass::CpuReadback,
+                       .tick = runtime.CurrentTick(),
+                       .mapping_gen = coherence_manager.MappingGeneration(),
+                   });
+        deps.AddDeviceAccess(device_memory, device_addr, size, Coherence::AccessIntent::Read,
+                             Coherence::AccessStage::Host);
+    }
     ForEachBufferInRange(device_addr, size, [&](BufferId, Buffer& buffer) {
         DownloadBufferMemory(buffer, device_addr, size);
     });
@@ -349,13 +394,6 @@ bool BufferCache<P>::DMACopy(GPUVAddr src_address, GPUVAddr dest_address, u64 am
     const std::optional<DAddr> cpu_src_address = gpu_memory->GpuToCpuAddress(src_address);
     const std::optional<DAddr> cpu_dest_address = gpu_memory->GpuToCpuAddress(dest_address);
 
-    if (IR::GetMode() == IR::Mode::Verify) [[unlikely]] {
-        using Trace = IR::AccessTrace;
-        Trace& trace = IR::VerificationTrace();
-        const Trace::Command copy = trace.Begin(gpu_memory->MappingGeneration(), runtime.CurrentTick());
-        trace.Record(copy, {*cpu_src_address, amount, Trace::Intent::Read, Trace::Stage::Transfer});
-        trace.Record(copy, {*cpu_dest_address, amount, Trace::Intent::Write, Trace::Stage::Transfer});
-    }
     ClearDownload(*cpu_dest_address, amount);
 
     BufferId buffer_a;
@@ -367,6 +405,30 @@ bool BufferCache<P>::DMACopy(GPUVAddr src_address, GPUVAddr dest_address, u64 am
     } while (channel_state->has_deleted_buffers);
     Buffer& src_buffer = slot_buffers[buffer_a];
     Buffer& dest_buffer = slot_buffers[buffer_b];
+    if (coherence_manager.DependenciesEnabled()) [[unlikely]] {
+        Coherence::PhysicalDependencyTracker& deps = coherence_manager.Dependencies();
+        Coherence::ScopedDependencyCommand cmd(
+            &deps, Coherence::CommandDescriptor{
+                       .kind = Coherence::CommandClass::BufferCopy,
+                       .tick = runtime.CurrentTick(),
+                       .mapping_gen = coherence_manager.MappingGeneration(),
+                       .gpu_mapping_gen = gpu_memory->MappingGeneration(),
+                   });
+        deps.AddDeviceAccess(
+            device_memory, *cpu_src_address, amount, Coherence::AccessIntent::Read,
+            Coherence::AccessStage::Transfer,
+            Coherence::ResourceRef{.domain = Coherence::ResourceDomain::Buffer,
+                                   .id = src_buffer.ResourceUid(),
+                                   .version = src_buffer.WriteVersion(),
+                                   .mapping_gen = coherence_manager.MappingGeneration()});
+        deps.AddDeviceAccess(
+            device_memory, *cpu_dest_address, amount, Coherence::AccessIntent::Write,
+            Coherence::AccessStage::Transfer,
+            Coherence::ResourceRef{.domain = Coherence::ResourceDomain::Buffer,
+                                   .id = dest_buffer.ResourceUid(),
+                                   .version = dest_buffer.WriteVersion() + 1,
+                                   .mapping_gen = coherence_manager.MappingGeneration()});
+    }
     SynchronizeBuffer(src_buffer, *cpu_src_address, static_cast<u32>(amount));
     SynchronizeBuffer(dest_buffer, *cpu_dest_address, static_cast<u32>(amount));
     std::array copies{BufferCopy{
@@ -446,12 +508,6 @@ bool BufferCache<P>::DMAClear(GPUVAddr dst_address, u64 amount, u32 value) {
     }
     const std::optional<DAddr> cpu_dst_address = gpu_memory->GpuToCpuAddress(dst_address);
     const size_t size = amount * sizeof(u32);
-    if (IR::GetMode() == IR::Mode::Verify) [[unlikely]] {
-        using Trace = IR::AccessTrace;
-        Trace& trace = IR::VerificationTrace();
-        trace.Record(trace.Begin(gpu_memory->MappingGeneration(), runtime.CurrentTick()),
-                     {*cpu_dst_address, size, Trace::Intent::Write, Trace::Stage::Transfer});
-    }
     if (CoherenceGranulesActive()) [[unlikely]] {
         coherence_manager.OnDeviceRange(device_memory, Coherence::Manager::RangeEvent::EngineWrite,
                                         *cpu_dst_address, size);
@@ -461,6 +517,23 @@ bool BufferCache<P>::DMAClear(GPUVAddr dst_address, u64 amount, u32 value) {
 
     const BufferId buffer = FindBuffer(*cpu_dst_address, static_cast<u32>(size));
     Buffer& dest_buffer = slot_buffers[buffer];
+    if (coherence_manager.DependenciesEnabled()) [[unlikely]] {
+        Coherence::PhysicalDependencyTracker& deps = coherence_manager.Dependencies();
+        Coherence::ScopedDependencyCommand cmd(
+            &deps, Coherence::CommandDescriptor{
+                       .kind = Coherence::CommandClass::BufferClear,
+                       .tick = runtime.CurrentTick(),
+                       .mapping_gen = coherence_manager.MappingGeneration(),
+                       .gpu_mapping_gen = gpu_memory->MappingGeneration(),
+                   });
+        deps.AddDeviceAccess(
+            device_memory, *cpu_dst_address, size, Coherence::AccessIntent::Write,
+            Coherence::AccessStage::Transfer,
+            Coherence::ResourceRef{.domain = Coherence::ResourceDomain::Buffer,
+                                   .id = dest_buffer.ResourceUid(),
+                                   .version = dest_buffer.WriteVersion() + 1,
+                                   .mapping_gen = coherence_manager.MappingGeneration()});
+    }
     const u32 offset = dest_buffer.Offset(*cpu_dst_address);
     device_memory.InvalidateNativeReadRegion(*cpu_dst_address, size);
     runtime.ClearBuffer(dest_buffer, offset, size, value);
@@ -801,40 +874,157 @@ std::tuple<typename P::Buffer*, u32, u32> BufferCache<P>::IndexBufferBinding() {
 }
 
 template <class P>
-void BufferCache<P>::BindHostComputeBuffers(const VideoCommon::IR::ComputeCommand& launch) {
-    if (IR::GetMode() == IR::Mode::Verify) [[unlikely]] {
-        using Trace = IR::AccessTrace;
-        Trace& trace = IR::VerificationTrace();
-        const Trace::Command dispatch = trace.Begin(gpu_memory->MappingGeneration(), runtime.CurrentTick());
-        if (launch.indirect_address) {
-            constexpr u32 bytes = IR::ComputeCommand::ArgumentBytes;
-            const std::optional<DAddr> address = gpu_memory->GpuToCpuAddress(*launch.indirect_address);
-            if (address && gpu_memory->MaxContinuousRange(*launch.indirect_address, bytes) == bytes) {
-                trace.Record(dispatch, {*address, bytes, Trace::Intent::Read, Trace::Stage::Indirect});
-            } else {
-                trace.Unknown();
+void BufferCache<P>::RecordGraphicsBufferAccesses(bool is_indexed, bool is_indirect,
+                                                  bool captures_outputs) {
+    if (!coherence_manager.DependenciesEnabled()) [[likely]] {
+        return;
+    }
+    Coherence::PhysicalDependencyTracker& deps = coherence_manager.Dependencies();
+    const u64 map_gen = coherence_manager.MappingGeneration();
+    const auto record_binding = [&](const Binding& binding, u32 size,
+                                    Coherence::AccessIntent intent, Coherence::AccessStage stage,
+                                    bool untracked = false) {
+        if (untracked) {
+            deps.AddUnknownAccess(Coherence::AccessIntent::Write, stage);
+        }
+        if (size == 0) {
+            return;
+        }
+        if (binding.is_sparse || binding.buffer_id == NULL_BUFFER_ID) {
+            if (binding.buffer_id != NULL_BUFFER_ID || binding.is_sparse) {
+                deps.AddUnknownAccess(intent, stage);
+            }
+            return;
+        }
+        if (binding.buffer_id == inline_buffer_id) {
+            return;
+        }
+        const Buffer& buffer = slot_buffers[binding.buffer_id];
+        deps.AddDeviceAccess(
+            device_memory, binding.device_addr, size, intent, stage,
+            Coherence::ResourceRef{.domain = Coherence::ResourceDomain::Buffer,
+                                   .id = buffer.ResourceUid(),
+                                   .version = buffer.WriteVersion(),
+                                   .mapping_gen = map_gen});
+    };
+
+    if (is_indexed) {
+        const Binding& index = channel_state->index_buffer;
+        record_binding(index, index.size, Coherence::AccessIntent::Read,
+                       Coherence::AccessStage::VertexInput);
+    }
+    ForEachEnabledBit(channel_state->active_vertex_buffers_mask, [&](u32 i) {
+        const Binding& vb = channel_state->vertex_buffers[i];
+        record_binding(vb, vb.size, Coherence::AccessIntent::Read,
+                       Coherence::AccessStage::VertexInput);
+    });
+    if (is_indirect && current_draw_indirect != nullptr) {
+        const Binding& indirect = channel_state->indirect_buffer_binding;
+        record_binding(indirect, indirect.size, Coherence::AccessIntent::Read,
+                       Coherence::AccessStage::Indirect);
+        if (current_draw_indirect->include_count) {
+            const Binding& count = channel_state->count_buffer_binding;
+            record_binding(count, count.size, Coherence::AccessIntent::Read,
+                           Coherence::AccessStage::Indirect);
+        }
+    }
+    if (captures_outputs) {
+        for (const Binding& xfb : channel_state->transform_feedback_buffers) {
+            if (xfb.size != 0 && xfb.buffer_id != NULL_BUFFER_ID) {
+                record_binding(xfb, xfb.size, Coherence::AccessIntent::Write,
+                               Coherence::AccessStage::TransformFeedback);
             }
         }
-        const auto record = [&](const Binding& binding, u32 size, bool written) {
-            if (binding.is_sparse || binding.buffer_id == NULL_BUFFER_ID) {
-                trace.Unknown();
+    }
+    for (size_t stage = 0; stage < NUM_STAGES; ++stage) {
+        ForEachEnabledBit(channel_state->enabled_uniform_buffer_masks[stage], [&](u32 i) {
+            const Binding& ubo = channel_state->uniform_buffers[stage][i];
+            const u32 used = channel_state->uniform_buffer_sizes
+                                 ? std::min(ubo.size, (*channel_state->uniform_buffer_sizes)[stage][i])
+                                 : ubo.size;
+            record_binding(ubo, used, Coherence::AccessIntent::Read,
+                           Coherence::AccessStage::Uniform);
+        });
+        ForEachEnabledBit(channel_state->enabled_storage_buffers[stage], [&](u32 i) {
+            const Binding& ssbo = channel_state->storage_buffers[stage][i];
+            const bool written = ((channel_state->written_storage_buffers[stage] >> i) & 1U) != 0;
+            const bool untracked =
+                ((channel_state->untracked_storage_buffers[stage] >> i) & 1U) != 0;
+            record_binding(ssbo, ssbo.size,
+                           written ? Coherence::AccessIntent::ReadWrite
+                                   : Coherence::AccessIntent::Read,
+                           Coherence::AccessStage::Storage, untracked);
+        });
+        ForEachEnabledBit(channel_state->enabled_texture_buffers[stage], [&](u32 i) {
+            const Binding& tbo = channel_state->texture_buffers[stage][i];
+            const bool written = ((channel_state->written_texture_buffers[stage] >> i) & 1U) != 0;
+            record_binding(tbo, tbo.size,
+                           written ? Coherence::AccessIntent::ReadWrite
+                                   : Coherence::AccessIntent::Read,
+                           Coherence::AccessStage::Texture);
+        });
+    }
+}
+
+template <class P>
+void BufferCache<P>::BindHostComputeBuffers(const VideoCommon::IR::ComputeCommand& launch) {
+    if (coherence_manager.DependenciesEnabled()) [[unlikely]] {
+        Coherence::PhysicalDependencyTracker& deps = coherence_manager.Dependencies();
+        const u64 map_gen = coherence_manager.MappingGeneration();
+        Coherence::ScopedDependencyCommand cmd(
+            &deps, Coherence::CommandDescriptor{
+                       .kind = launch.indirect_address ? Coherence::CommandClass::ComputeIndirect
+                                                       : Coherence::CommandClass::Compute,
+                       .tick = runtime.CurrentTick(),
+                       .mapping_gen = map_gen,
+                       .gpu_mapping_gen = gpu_memory->MappingGeneration(),
+                   });
+        if (launch.indirect_address) {
+            deps.AddGuestAccess(*gpu_memory, device_memory, *launch.indirect_address,
+                                IR::ComputeCommand::ArgumentBytes, Coherence::AccessIntent::Read,
+                                Coherence::AccessStage::Indirect);
+        }
+        const auto record = [&](const Binding& binding, u32 size, bool written, bool untracked,
+                                Coherence::AccessStage stage) {
+            if (untracked) {
+                deps.AddUnknownAccess(Coherence::AccessIntent::Write, stage);
+            }
+            if (size == 0) {
                 return;
             }
-            trace.Record(dispatch, {binding.device_addr, size,
-                                    written ? Trace::Intent::ReadWrite : Trace::Intent::Read,
-                                    Trace::Stage::Compute});
+            if (binding.is_sparse || binding.buffer_id == NULL_BUFFER_ID) {
+                deps.AddUnknownAccess(
+                    written ? Coherence::AccessIntent::ReadWrite : Coherence::AccessIntent::Read,
+                    stage);
+                return;
+            }
+            const Buffer& buffer = slot_buffers[binding.buffer_id];
+            deps.AddDeviceAccess(
+                device_memory, binding.device_addr, size,
+                written ? Coherence::AccessIntent::ReadWrite : Coherence::AccessIntent::Read, stage,
+                Coherence::ResourceRef{.domain = Coherence::ResourceDomain::Buffer,
+                                       .id = buffer.ResourceUid(),
+                                       .version = buffer.WriteVersion(),
+                                       .mapping_gen = map_gen});
         };
         ForEachEnabledBit(channel_state->enabled_compute_uniform_buffer_mask, [&](u32 i) {
             const Binding& binding = channel_state->compute_uniform_buffers[i];
-            record(binding, std::min(binding.size, (*channel_state->compute_uniform_buffer_sizes)[i]), false);
+            record(binding,
+                   std::min(binding.size, (*channel_state->compute_uniform_buffer_sizes)[i]), false,
+                   false, Coherence::AccessStage::Uniform);
         });
         ForEachEnabledBit(channel_state->enabled_compute_storage_buffers, [&](u32 i) {
             const Binding& binding = channel_state->compute_storage_buffers[i];
-            record(binding, binding.size, (channel_state->written_compute_storage_buffers >> i) & 1U);
+            record(binding, binding.size,
+                   ((channel_state->written_compute_storage_buffers >> i) & 1U) != 0,
+                   ((channel_state->untracked_compute_storage_buffers >> i) & 1U) != 0,
+                   Coherence::AccessStage::Compute);
         });
         ForEachEnabledBit(channel_state->enabled_compute_texture_buffers, [&](u32 i) {
             const Binding& binding = channel_state->compute_texture_buffers[i];
-            record(binding, binding.size, (channel_state->written_compute_texture_buffers >> i) & 1U);
+            record(binding, binding.size,
+                   ((channel_state->written_compute_texture_buffers >> i) & 1U) != 0, false,
+                   Coherence::AccessStage::Texture);
         });
     }
     BindHostComputeUniformBuffers();
@@ -3246,6 +3436,15 @@ void BufferCache<P>::DeleteBuffer(BufferId buffer_id, bool do_not_mark) {
 
     Unregister(buffer_id);
     const u64 retired_bytes = slot_buffers[buffer_id].SizeBytes();
+    if (coherence_manager.DependenciesEnabled()) [[unlikely]] {
+        const ResourceLifetimeManager* const life = delayed_destruction_ring.Manager();
+        const TimelinePoint retire_pt = life ? life->CaptureCurrentPoint()
+                                             : TimelinePoint::Single(QueueId::Graphics, runtime.CurrentTick());
+        const TimelinePoint completed_pt = life ? life->CaptureCompletedPoint() : TimelinePoint{};
+        coherence_manager.Dependencies().RecordResourceRetire(
+            Coherence::ResourceDomain::Buffer, slot_buffers[buffer_id].ResourceUid(),
+            slot_buffers[buffer_id].WriteVersion(), retire_pt, completed_pt);
+    }
     delayed_destruction_ring.Push(std::move(slot_buffers[buffer_id]), retired_bytes);
     slot_buffers.erase(buffer_id);
 

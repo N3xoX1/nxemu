@@ -4,6 +4,7 @@
 #pragma once
 
 #include <algorithm>
+#include <atomic>
 #include <bit>
 #include <limits>
 #include <utility>
@@ -53,9 +54,17 @@ public:
     bool has_sparse_references{};
 
     explicit BufferBase(VAddr cpu_addr_, u64 size_bytes_)
-        : cpu_addr{cpu_addr_}, size_bytes{size_bytes_} {}
+        : cpu_addr{cpu_addr_}, size_bytes{size_bytes_}, resource_uid{NextUid()} {}
 
     explicit BufferBase(NullBufferParams) {}
+
+private:
+    static u64 NextUid() noexcept {
+        static std::atomic<u64> next_uid{1};
+        return next_uid.fetch_add(1, std::memory_order_relaxed);
+    }
+
+public:
 
     BufferBase& operator=(const BufferBase&) = delete;
     BufferBase(const BufferBase&) = delete;
@@ -165,6 +174,10 @@ public:
         lru_tick = tick;
     }
 
+    [[nodiscard]] u64 ResourceUid() const noexcept {
+        return resource_uid;
+    }
+
     size_t SizeBytes() const {
         return size_bytes;
     }
@@ -176,6 +189,8 @@ private:
     size_t lru_id = SIZE_MAX;
     u64 lru_tick = 0;
     size_t size_bytes = 0;
+    /// Globally unique, never-recycled buffer identity for coherence tracking (cold)
+    u64 resource_uid = 0;
 };
 
 } // namespace VideoCommon

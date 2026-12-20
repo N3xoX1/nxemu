@@ -96,6 +96,9 @@ public:
     /// Captures the current frontier across all active queues.
     [[nodiscard]] TimelinePoint CaptureCurrentPoint() const noexcept;
 
+    /// Captures the completed frontier across all active queues.
+    [[nodiscard]] TimelinePoint CaptureCompletedPoint() const noexcept;
+
     /// True iff `point` has completed on every referenced queue.
     [[nodiscard]] bool IsComplete(const TimelinePoint& point) const noexcept;
 

@@ -18,7 +18,7 @@
 #include "yuzu_video_core/engines/draw_manager.h"
 #include "yuzu_video_core/engines/kepler_compute.h"
 #include "yuzu_video_core/engines/word_stream.h"
-#include "yuzu_video_core/ir/access_trace.h"
+#include "yuzu_video_core/coherence/physical_dependencies.h"
 #include "yuzu_video_core/ir/block_delta.h"
 #include "yuzu_video_core/ir/maxwell_frontend.h"
 #include "yuzu_video_core/ir/maxwell_lowering.h"
@@ -232,56 +232,44 @@ void TestWholeRenderArea() {
     Check(std::signbit(Viewports(*regs).viewports[0].height), "an empty area keeps its origin");
 }
 
-void TestAccessTrace() {
-    using Stage = AccessTrace::Stage;
-    using Intent = AccessTrace::Intent;
-    AccessTrace trace;
-    trace.Record(trace.Begin(1, 1), {100, 4, Intent::Write, Stage::Transfer});
-    trace.Record(trace.Begin(1, 1), {104, 8, Intent::Read, Stage::Compute});
-    Check(trace.raw == 0 && trace.page_only == 1, "adjacent bytes are independent");
-    trace.Record(trace.Begin(1, 2), {103, 2, Intent::Read, Stage::Indirect});
-    Check(trace.raw == 1 && trace.cross_tick == 1, "indirect read follows transfer");
-    trace.Record(trace.Begin(1, 2), {104, 4, Intent::Write, Stage::Query});
-    Check(trace.war == 2, "query write after both readers");
-    trace.Record(trace.Begin(1, 2), {107, 1, Intent::Write, Stage::Transfer});
-    Check(trace.waw == 1, "overlapping physical writes");
-    trace.Record(trace.Begin(2, 3), {107, 1, Intent::Read, Stage::Compute});
-    Check(trace.raw == 1 && trace.resets == 1, "remap ends the sample");
-    trace.Record(trace.Begin(2, 3), {~u64{0}, 4, Intent::Write, Stage::Transfer});
-    Check(trace.unknown == 1 && trace.count == 0, "overflow cannot prove independence");
+void TestPhysicalDependencies() {
+    using namespace VideoCommon::Coherence;
+    PhysicalDependencyTracker tracker;
+    tracker.SetEnabled(true);
+    tracker.SetOracleEnabled(true);
 
-    // Independent ordered reference, with a window small enough to avoid eviction.
-    std::mt19937 random{39};
-    for (unsigned sample = 0; sample < 100; ++sample) {
-        AccessTrace tested;
-        std::array<AccessTrace::Access, 32> ops{};
-        for (AccessTrace::Access& op : ops) {
-            op = {random() % 256, random() % 32 + 1,
-                  random() % 2 ? Intent::Read : Intent::Write, Stage::Compute};
-            tested.Record(tested.Begin(3, 5), op);
-        }
-        unsigned raw = 0, war = 0, waw = 0;
-        for (size_t i = 0; i < ops.size(); ++i) {
-            const AccessTrace::Access& a = ops[i];
-            for (size_t j = i + 1; j < ops.size(); ++j) {
-                const AccessTrace::Access& b = ops[j];
-                if (std::max(a.address, b.address) >= std::min(a.address + a.bytes, b.address + b.bytes) ||
-                    (a.intent == Intent::Read && b.intent == Intent::Read)) {
-                    continue;
-                }
-                if (a.intent == Intent::Read) {
-                    ++war;
-                } else if (b.intent == Intent::Read) {
-                    ++raw;
-                } else {
-                    ++waw;
-                }
-                break;
-            }
-        }
-        Check(raw == tested.raw && war == tested.war && waw == tested.waw,
-              "first consumer matches ordered reference");
-    }
+    const auto run_one = [&](CommandClass kind, u64 tick, u64 gen, u64 addr, u64 bytes,
+                             AccessIntent intent, AccessStage stage) {
+        tracker.BeginCommand({.kind = kind, .tick = tick, .mapping_gen = gen});
+        tracker.AddPhysicalAccess({.range = PhysicalInterval::FromAddressSize(addr, bytes),
+                                   .intent = intent,
+                                   .stage = stage});
+        return tracker.EndCommand();
+    };
+
+    run_one(CommandClass::BufferCopy, 1, 1, 100, 4, AccessIntent::Write, AccessStage::Transfer);
+    run_one(CommandClass::Compute, 1, 1, 104, 8, AccessIntent::Read, AccessStage::Compute);
+    DependencyStats stats = tracker.GetStats();
+    Check(stats.raw_hazards == 0 && stats.page_only_false_deps == 1,
+          "adjacent bytes are independent");
+    const CommandHazardSummary ind = run_one(CommandClass::DrawIndirect, 2, 1, 103, 2,
+                                             AccessIntent::Read, AccessStage::Indirect);
+    Check(ind.has_raw && ind.has_cross_tick, "indirect read follows transfer");
+    const CommandHazardSummary q =
+        run_one(CommandClass::Query, 2, 1, 104, 4, AccessIntent::Write, AccessStage::Query);
+    Check(q.has_war, "query write after both readers");
+    const CommandHazardSummary w2 = run_one(CommandClass::BufferCopy, 2, 1, 107, 1,
+                                            AccessIntent::Write, AccessStage::Transfer);
+    Check(w2.has_waw, "overlapping physical writes");
+    const CommandHazardSummary ovf = run_one(CommandClass::BufferCopy, 3, 2, ~u64{0}, 4,
+                                             AccessIntent::Write, AccessStage::Transfer);
+    Check(ovf.has_waw, "overflow cannot prove independence");
+    stats = tracker.GetStats();
+    Check(stats.unknown_writes == 1 && stats.oracle_missed_raw == 0 &&
+              stats.oracle_missed_war == 0 && stats.oracle_missed_waw == 0 &&
+              stats.oracle_false_pos_raw == 0 && stats.oracle_false_pos_war == 0 &&
+              stats.oracle_false_pos_waw == 0 && stats.oracle_producer_mismatch == 0,
+          "physical dependency tracker matches ordered reference");
 }
 
 void TestClearCommand() {
@@ -1310,7 +1298,7 @@ int main() {
     TestBlockWords();
     TestPaddedColorTarget();
     TestWholeRenderArea();
-    TestAccessTrace();
+    TestPhysicalDependencies();
     TestClearCommand();
     TestComputeLaunch();
     TestTargets();

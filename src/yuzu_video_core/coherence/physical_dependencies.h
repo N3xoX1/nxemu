@@ -16,6 +16,8 @@
 #include <cstddef>
 #include <cstdint>
 #include <limits>
+#include <map>
+#include <memory>
 #include <mutex>
 #include <optional>
 #include <span>
@@ -164,6 +166,8 @@ struct PhysicalInterval {
     [[nodiscard]] constexpr bool Valid() const noexcept {
         return begin < end;
     }
+
+    [[nodiscard]] constexpr bool operator==(const PhysicalInterval&) const noexcept = default;
 
     [[nodiscard]] constexpr std::uint64_t Size() const noexcept {
         return end > begin ? end - begin : 0;
@@ -438,7 +442,11 @@ class PhysicalDependencyTracker {
 public:
     static constexpr std::uint64_t kPageBits = 12;
     static constexpr std::uint64_t kPageSize = std::uint64_t{1} << kPageBits;
-    static constexpr std::uint64_t kSmallSpanThreshold = 64 * 1024; // <= 16 pages indexed by page
+    static constexpr std::uint64_t kSmallSpanThreshold = 64 * 1024; // <= 16 x 4 KiB pages
+    static constexpr std::uint64_t kSuperBits = 18;                 // 256 KiB superpages
+    static constexpr std::uint64_t kMediumSpanThreshold = 4 * 1024 * 1024; // <= 16 x 256 KiB
+    static constexpr std::uint64_t kMegaBits = 22;                  // 4 MiB megapages
+    static constexpr std::uint64_t kLargeSpanThreshold = 64 * 1024 * 1024; // <= 16 x 4 MiB
 
     PhysicalDependencyTracker() = default;
     ~PhysicalDependencyTracker() = default;
@@ -483,7 +491,26 @@ public:
     void AddDeviceAccess(const DeviceMemory& device_memory, std::uint64_t device_addr,
                          std::uint64_t size, AccessIntent intent, AccessStage stage,
                          ResourceRef resource = {}, ImageSubresource subresource = {}) {
-        if (!Enabled()) {
+        if (!Enabled() || size == 0) {
+            return;
+        }
+        const std::uint64_t map_gen =
+            resource.mapping_gen != 0 ? resource.mapping_gen : ActiveMappingGen();
+        if (size > kPageSize && map_gen != 0 &&
+            TryAddCachedDeviceAccess(device_addr, size, map_gen, intent, stage, resource,
+                                     subresource)) {
+            return;
+        }
+        if (size > kPageSize && map_gen != 0) {
+            std::vector<CachedSpan> spans;
+            spans.reserve(4);
+            const bool all_mapped = TranslateDeviceToPhysicalSpans(
+                device_memory, device_addr, size,
+                [&](PhysicalInterval phys, std::uint64_t dev_base) {
+                    spans.push_back(CachedSpan{phys, dev_base});
+                });
+            StoreAndAddCachedDeviceAccess(device_addr, size, map_gen, all_mapped, std::move(spans),
+                                          intent, stage, resource, subresource);
             return;
         }
         bool added_any = false;
@@ -511,11 +538,12 @@ public:
                         std::uint64_t gpu_addr, std::uint64_t size, AccessIntent intent,
                         AccessStage stage, ResourceRef resource = {},
                         ImageSubresource subresource = {}) {
-        if (!Enabled()) {
+        if (!Enabled() || size == 0) {
             return;
         }
+        const std::uint64_t active_gen = ActiveGpuMappingGen();
         const std::uint64_t expected_gen =
-            m_has_active_command ? m_active_command.gpu_mapping_gen : gpu_memory.MappingGeneration();
+            active_gen != 0 ? active_gen : gpu_memory.MappingGeneration();
         bool added_any = false;
         const bool all_mapped = TranslateGuestToPhysicalSpans(
             gpu_memory, device_memory, gpu_addr, size, expected_gen,
@@ -565,12 +593,19 @@ public:
     [[nodiscard]] std::string FormatReport() const;
 
 private:
+    enum class SpatialTier : std::uint8_t {
+        Page = 0,
+        Super = 1,
+        Mega = 2,
+        Huge = 3,
+    };
+
     struct LiveEntry {
         PhysicalAccess access{};
         CommandRecord cmd{};
         std::uint64_t last_seen_query = 0;
         bool active = false;
-        bool is_large = false;
+        SpatialTier tier = SpatialTier::Page;
     };
 
     struct ProducerTrack {
@@ -606,18 +641,78 @@ private:
         bool unknown = false;
     };
 
+    struct PageChunk {
+        std::map<std::uint64_t, std::vector<std::uint32_t>> pages;
+        bool summary_dirty = true;
+        bool has_image_entry = false;
+        bool has_unconsumed = false;
+        bool has_multiple_resources = false;
+        std::uint64_t max_serial = 0;
+        CommandRecord latest_cmd{};
+        PhysicalAccess sample_access{};
+    };
+
+    struct SpatialIndex {
+        std::map<std::uint64_t, PageChunk> page_chunks; // Tier 0 (<= 64 KiB) grouped by 256 KiB
+        std::map<std::uint64_t, std::vector<std::uint32_t>> super_buckets; // Tier 1 (256 KiB)
+        std::map<std::uint64_t, std::vector<std::uint32_t>> mega_buckets;  // Tier 2 (4 MiB)
+        std::vector<std::uint32_t> huge_entries;                           // Tier 3 (> 64 MiB)
+        std::size_t page_count = 0;
+
+        void Clear() {
+            page_chunks.clear();
+            super_buckets.clear();
+            mega_buckets.clear();
+            huge_entries.clear();
+            page_count = 0;
+        }
+    };
+
     // Index helpers (caller holds m_mutex).
     std::uint32_t AllocEntry(const PhysicalAccess& access, const CommandRecord& cmd);
     void FreeEntry(std::uint32_t entry_id);
     void IndexEntry(std::uint32_t entry_id);
     void UnindexEntry(std::uint32_t entry_id);
-    void GatherOverlappingEntries(const PhysicalInterval& range, std::vector<std::uint32_t>& out);
+    SpatialIndex& IndexForIntent(AccessIntent intent) noexcept {
+        return intent == AccessIntent::Write ? m_write_index : m_read_index;
+    }
+    void GatherOverlappingEntries(SpatialIndex& index, const PhysicalInterval& range,
+                                  std::vector<std::uint32_t>& out);
+    void RefreshPageChunkSummary(PageChunk& chunk);
     void ClearAllLiveEntries();
 
     static bool AccessesOverlap(const PhysicalAccess& a, const PhysicalAccess& b) noexcept;
     static bool WriteSubsumes(const PhysicalAccess& writer, const PhysicalAccess& older) noexcept;
+    static bool ReadSubsumes(const PhysicalAccess& newer, const PhysicalAccess& older) noexcept;
     static bool IsAliasConflict(const PhysicalAccess& producer,
                                 const PhysicalAccess& consumer) noexcept;
+    struct CachedSpan {
+        PhysicalInterval phys{};
+        std::uint64_t dev_base = 0;
+    };
+
+    struct CachedTranslation {
+        std::uint64_t device_addr = 0;
+        std::uint64_t size = 0;
+        std::uint64_t mapping_gen = 0;
+        bool all_mapped = false;
+        std::vector<CachedSpan> spans;
+    };
+
+    static constexpr std::size_t kSpanCacheSize = 8192;
+
+    [[nodiscard]] std::uint64_t ActiveMappingGen() const noexcept;
+    [[nodiscard]] std::uint64_t ActiveGpuMappingGen() const noexcept;
+    void AddPhysicalAccessLocked(const PhysicalAccess& access);
+    void AddUnknownAccessLocked(AccessIntent intent, AccessStage stage, ResourceRef resource);
+    bool TryAddCachedDeviceAccess(std::uint64_t device_addr, std::uint64_t size,
+                                  std::uint64_t map_gen, AccessIntent intent, AccessStage stage,
+                                  const ResourceRef& resource, const ImageSubresource& subresource);
+    void StoreAndAddCachedDeviceAccess(std::uint64_t device_addr, std::uint64_t size,
+                                       std::uint64_t map_gen, bool all_mapped,
+                                       std::vector<CachedSpan> spans, AccessIntent intent,
+                                       AccessStage stage, const ResourceRef& resource,
+                                       const ImageSubresource& subresource);
 
     void RecordFirstConsumer(std::uint64_t producer_serial, const CommandRecord& consumer);
     void TouchResourceUse(const ResourceRef& ref, const CommandRecord& cmd);
@@ -637,14 +732,19 @@ private:
     std::vector<PendingAccess> m_pending_reads;
     std::vector<PendingAccess> m_pending_writes;
 
-    // Two-tier physical spatial index: 4 KiB page buckets for small spans, flat list for large.
+    // Split ordered hierarchical physical spatial indices (Write vs Read) with O(1) 256 KiB
+    // PageChunk writer summaries so large buffer reads do not re-scan thousands of prior CPU writes.
     std::vector<LiveEntry> m_entries;
     std::vector<std::uint32_t> m_free_entries;
     std::size_t m_live_entry_count = 0;
-    std::unordered_map<std::uint64_t, std::vector<std::uint32_t>> m_page_buckets;
-    std::vector<std::uint32_t> m_large_entries;
+    SpatialIndex m_write_index;
+    SpatialIndex m_read_index;
+    // Reference-counted active serials for O(1) unknown-extent RAW/WAR/WAW resolution.
+    std::map<std::uint64_t, std::pair<std::uint32_t, CommandRecord>> m_live_writer_serials;
+    std::map<std::uint64_t, std::pair<std::uint32_t, CommandRecord>> m_live_reader_serials;
     std::vector<std::uint32_t> m_query_scratch;
     std::vector<std::uint32_t> m_trim_scratch;
+    std::vector<CachedTranslation> m_span_cache;
 
     std::optional<CommandRecord> m_unknown_writer;
     std::optional<CommandRecord> m_unknown_reader;
@@ -671,15 +771,24 @@ private:
 /// Zero cost when the tracker is null or disabled.
 class ScopedDependencyCommand {
 public:
+    ScopedDependencyCommand() noexcept = default;
+
     ScopedDependencyCommand(PhysicalDependencyTracker* tracker, const CommandDescriptor& desc)
         : m_tracker(tracker) {
-        if (m_tracker != nullptr && m_tracker->Enabled()) {
+        if (m_tracker != nullptr && m_tracker->Enabled()) [[unlikely]] {
+            m_owns = m_tracker->BeginCommand(desc);
+        }
+    }
+
+    void Begin(PhysicalDependencyTracker* tracker, const CommandDescriptor& desc) {
+        m_tracker = tracker;
+        if (m_tracker != nullptr && m_tracker->Enabled()) [[unlikely]] {
             m_owns = m_tracker->BeginCommand(desc);
         }
     }
 
     ~ScopedDependencyCommand() {
-        if (m_owns) {
+        if (m_owns) [[unlikely]] {
             (void)m_tracker->EndCommand();
         }
     }
@@ -695,5 +804,13 @@ private:
     PhysicalDependencyTracker* m_tracker = nullptr;
     bool m_owns = false;
 };
+
+/// Allocates a globally unique, never-recycled 64-bit resource identity for coherence tracking.
+[[nodiscard]] std::uint64_t NextResourceUid() noexcept;
+
+/// Active process-level dependency tracker hook used by IR verification reporting.
+[[nodiscard]] PhysicalDependencyTracker* ActiveDependencyTracker() noexcept;
+void SetActiveDependencyTracker(PhysicalDependencyTracker* tracker) noexcept;
+void ClearActiveDependencyTracker(PhysicalDependencyTracker* expected) noexcept;
 
 } // namespace VideoCommon::Coherence

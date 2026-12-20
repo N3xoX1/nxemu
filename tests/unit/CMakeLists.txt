@@ -34,6 +34,7 @@ target_link_libraries(test_physical_dependencies PRIVATE nxemu_test_support yuzu
 nxemu_unit_test(test_physical_dependencies LINUX)
 
 add_executable(test_gpu_ir gpu_ir/gpu_ir.cpp
+    "${CMAKE_SOURCE_DIR}/src/yuzu_video_core/coherence/physical_dependencies.cpp"
     "${CMAKE_SOURCE_DIR}/src/yuzu_video_core/ir/maxwell_frontend.cpp"
     "${CMAKE_SOURCE_DIR}/src/yuzu_video_core/ir/maxwell_lowering.cpp"
     "${CMAKE_SOURCE_DIR}/src/yuzu_video_core/ir/state_changes.cpp"

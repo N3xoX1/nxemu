@@ -7,7 +7,6 @@
 #include <limits>
 #include <memory>
 #include <mutex>
-#include "yuzu_video_core/ir/access_trace.h"
 #include "yuzu_video_core/ir/maxwell_frontend.h"
 #include "yuzu_video_core/renderer_vulkan/present/scale_trace.h"
 #include "yuzu_video_core/renderer_vulkan/present/scale_capture.h"
@@ -161,7 +160,8 @@ RasterizerVulkan::RasterizerVulkan(Core::Frontend::EmuWindow& emu_window_, Tegra
     fence_manager.SetLifetimeManager(&lifetime_manager);
     texture_cache.SetCoherenceManager(&coherence_manager, coherence_mode);
     query_cache.SetCoherenceManager(&coherence_manager);
-    if (coherence_mode != VideoCommon::Coherence::ManagerMode::Off) {
+    if (coherence_mode != VideoCommon::Coherence::ManagerMode::Off ||
+        coherence_manager.DependenciesEnabled()) {
         device_memory.SetCoherenceManager(&coherence_manager);
     }
 }
@@ -250,6 +250,17 @@ void RasterizerVulkan::PrepareDraw(DrawArguments arguments, Func&& draw_func) {
     buffer_cache_runtime.BeginIndexBinding(is_indexed && !is_indirect_draw &&
                                            !pipeline->IsVtgAsCompute() &&
                                            !pipeline->IsTransformFeedbackEmulated());
+    VideoCommon::Coherence::ScopedDependencyCommand dep_cmd;
+    if (coherence_manager.DependenciesEnabled()) [[unlikely]] {
+        dep_cmd.Begin(&coherence_manager.Dependencies(),
+                      VideoCommon::Coherence::CommandDescriptor{
+                          .kind = is_indirect_draw ? VideoCommon::Coherence::CommandClass::DrawIndirect
+                                                   : VideoCommon::Coherence::CommandClass::Draw,
+                          .tick = scheduler.CurrentTick(),
+                          .mapping_gen = coherence_manager.MappingGeneration(),
+                          .gpu_mapping_gen = gpu_memory ? gpu_memory->MappingGeneration() : 0,
+                      });
+    }
     pipeline->Configure(is_indexed, is_indirect_draw);
     image_write_stages |= pipeline->ImageWriteStages();
 
@@ -595,6 +606,7 @@ void RasterizerVulkan::DrawTexture(const VideoCommon::IR::DrawTextureCommand& dr
     }
     blit_image.BlitColor(framebuffer, texture.RenderTarget(), texture.ImageHandle(),
                          sampler->Handle(), dst_region, src_region, src_size, scissor);
+    texture_cache.RecordDrawTextureAccesses(scheduler.CurrentTick(), texture);
     texture_cache.MarkRenderTargetsWritten(~0U, false);
 }
 
@@ -621,9 +633,7 @@ void RasterizerVulkan::Clear(const VideoCommon::IR::ClearCommand& command) {
         texture_cache.MarkRenderTargetsWritten(~0U, true);
     };
     texture_cache.UpdateRenderTargets(true, &command);
-    if (VideoCommon::IR::GetMode() == VideoCommon::IR::Mode::Verify) [[unlikely]] {
-        texture_cache.TraceClear(scheduler.CurrentTick(), command);
-    }
+    texture_cache.RecordClearAccesses(scheduler.CurrentTick(), command);
     const Framebuffer* framebuffer = texture_cache.GetFramebuffer();
     const VkExtent2D render_area = framebuffer->RenderArea();
     const u32 color_write_mask = use_color ? (1U << command.target) : 0;
@@ -819,6 +829,18 @@ void RasterizerVulkan::DispatchCompute(const VideoCommon::IR::ComputeCommand& co
         scheduler.Flush();
     }
     std::scoped_lock lock{texture_cache.mutex, buffer_cache.mutex};
+    VideoCommon::Coherence::ScopedDependencyCommand dep_cmd;
+    if (coherence_manager.DependenciesEnabled()) [[unlikely]] {
+        dep_cmd.Begin(&coherence_manager.Dependencies(),
+                      VideoCommon::Coherence::CommandDescriptor{
+                          .kind = command.indirect_address
+                                      ? VideoCommon::Coherence::CommandClass::ComputeIndirect
+                                      : VideoCommon::Coherence::CommandClass::Compute,
+                          .tick = scheduler.CurrentTick(),
+                          .mapping_gen = coherence_manager.MappingGeneration(),
+                          .gpu_mapping_gen = gpu_memory ? gpu_memory->MappingGeneration() : 0,
+                      });
+    }
     pipeline->Configure(command, *gpu_memory, scheduler, buffer_cache, texture_cache);
     if (pipeline->WritesImages()) {
         image_write_stages |= VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT;
@@ -879,12 +901,22 @@ void RasterizerVulkan::ResetCounter(VideoCommon::QueryType type) {
 
 void RasterizerVulkan::Query(const VideoCommon::IR::QueryCommand& command) {
     const auto& [gpu_addr, type, flags, payload, subreport] = command;
-    if (VideoCommon::IR::GetMode() == VideoCommon::IR::Mode::Verify && gpu_memory) [[unlikely]] {
-        using Trace = VideoCommon::IR::AccessTrace;
-        Trace& trace = VideoCommon::IR::VerificationTrace();
+    if (coherence_manager.DependenciesEnabled() && gpu_memory) [[unlikely]] {
+        VideoCommon::Coherence::PhysicalDependencyTracker& deps = coherence_manager.Dependencies();
         const u64 bytes = True(flags & VideoCommon::QueryPropertiesFlags::HasTimeout) ? 16 : 4;
-        trace.Guest(trace.Begin(gpu_memory->MappingGeneration(), scheduler.CurrentTick()),
-                    *gpu_memory, gpu_addr, bytes, Trace::Intent::Write, Trace::Stage::Query);
+        VideoCommon::Coherence::ScopedDependencyCommand dep_cmd(
+            &deps, VideoCommon::Coherence::CommandDescriptor{
+                       .kind = VideoCommon::Coherence::CommandClass::Query,
+                       .tick = scheduler.CurrentTick(),
+                       .mapping_gen = coherence_manager.MappingGeneration(),
+                       .gpu_mapping_gen = gpu_memory->MappingGeneration(),
+                   });
+        deps.AddGuestAccess(*gpu_memory, device_memory, gpu_addr, bytes,
+                            VideoCommon::Coherence::AccessIntent::Write,
+                            VideoCommon::Coherence::AccessStage::Query,
+                            VideoCommon::Coherence::ResourceRef{
+                                .domain = VideoCommon::Coherence::ResourceDomain::Query,
+                            });
     }
     query_cache.CounterReport(gpu_addr, type, flags, payload, subreport);
 }
@@ -1417,6 +1449,9 @@ void RasterizerVulkan::ReleaseDrawLocks() {
 }
 
 void RasterizerVulkan::WaitForIdle() {
+    if (coherence_manager.DependenciesEnabled()) [[unlikely]] {
+        coherence_manager.Dependencies().RecordBarrier(scheduler.CurrentTick());
+    }
     query_cache.NotifyWFI();
 
     // Ending a render pass publishes its attachments, and dispatches, copies and uploads publish
@@ -1473,6 +1508,9 @@ void RasterizerVulkan::IdleBarrier(bool publish_writes) {
 }
 
 void RasterizerVulkan::FragmentBarrier() {
+    if (coherence_manager.DependenciesEnabled()) [[unlikely]] {
+        coherence_manager.Dependencies().RecordBarrier(scheduler.CurrentTick());
+    }
     // Ending the render pass already makes color/depth attachment writes visible.
     scheduler.RequestOutsideRenderPassOperationContext();
 
@@ -1499,6 +1537,9 @@ void RasterizerVulkan::FragmentBarrier() {
 }
 
 void RasterizerVulkan::TiledCacheBarrier() {
+    if (coherence_manager.DependenciesEnabled()) [[unlikely]] {
+        coherence_manager.Dependencies().RecordBarrier(scheduler.CurrentTick());
+    }
     // EndRenderPass publishes previous attachment writes before subsequent guest reads.
     if (device.GetDriverID() == VK_DRIVER_ID_MOLTENVK) {
         scheduler.RequestOutsideRenderPassOperationContext();
@@ -1810,10 +1851,9 @@ bool AccelerateDMA::DmaBufferImageCopy(const VideoCommon::IR::ImageCopy& copy_in
         }
         texture_cache.DownloadImageIntoBuffer(image, buffer->Handle(), offset, copy_span);
     }
-    if (VideoCommon::IR::GetMode() == VideoCommon::IR::Mode::Verify) [[unlikely]] {
-        texture_cache.TraceImageTransfer(scheduler.CurrentTick(), *image, buffer_operand.address,
-                                         buffer_size, IS_IMAGE_UPLOAD);
-    }
+    texture_cache.RecordImageTransferAccesses(scheduler.CurrentTick(), image_id, *image,
+                                              copy.image_subresource, buffer_operand.address,
+                                              buffer_size, IS_IMAGE_UPLOAD);
     return true;
 }
 
@@ -1846,15 +1886,7 @@ bool AccelerateDMA::ImageToImage(Tegra::MemoryManager& gpu_memory,
         buffer_cache.IsRegionRegistered(*cpu_dst, size)) {
         return false;
     }
-    const bool copied = texture_cache.DmaImageToImage(copy_info, src, dst);
-    if (copied && VideoCommon::IR::GetMode() == VideoCommon::IR::Mode::Verify) [[unlikely]] {
-        using Trace = VideoCommon::IR::AccessTrace;
-        Trace& trace = VideoCommon::IR::VerificationTrace();
-        const Trace::Command command = trace.Begin(gpu_memory.MappingGeneration(), scheduler.CurrentTick());
-        trace.Record(command, {*cpu_src, size, Trace::Intent::Read, Trace::Stage::Transfer});
-        trace.Record(command, {*cpu_dst, size, Trace::Intent::Write, Trace::Stage::Transfer});
-    }
-    return copied;
+    return texture_cache.DmaImageToImage(copy_info, src, dst);
 }
 
 void RasterizerVulkan::InitializeChannel(Tegra::Control::ChannelState& channel) {

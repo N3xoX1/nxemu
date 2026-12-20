@@ -359,6 +359,11 @@ void ComputePipeline::Configure(const VideoCommon::IR::ComputeCommand& qmd,
     buffer_cache.UpdateComputeBuffers(qmd);
     buffer_cache.SetComputeWriteTracking(info.write_tracking_slots);
     buffer_cache.BindHostComputeBuffers(qmd);
+    if (buffer_cache.DependenciesEnabled()) [[unlikely]] {
+        texture_cache.RecordComputeImageAccesses(
+            std::span<const VideoCommon::ImageViewInOut>(views.data(), views.size()),
+            num_direct_textures != 0);
+    }
     std::array<u32, Shader::Backend::SPIRV::MAX_WRITE_TRACK_SLOTS * 2> write_tracking{};
     const std::span<const u32> tracking_words = buffer_cache.ComputeWriteTracking();
     std::ranges::copy(tracking_words, write_tracking.begin());

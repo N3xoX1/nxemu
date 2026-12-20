@@ -179,6 +179,8 @@ struct ImageBase {
     /// Overlapping images with several samples, kept to avoid walking the list on each draw
     u32 msaa_overlap_count = 0;
     ImageMapId map_view_id{};
+    /// Globally unique, never-recycled image identity for coherence tracking (cold)
+    u64 resource_uid = 0;
 };
 
 struct ImageMapView {

@@ -342,6 +342,12 @@ public:
 
     void BindHostGeometryBuffers(bool is_indexed);
 
+    [[nodiscard]] bool DependenciesEnabled() const noexcept {
+        return coherence_manager.DependenciesEnabled();
+    }
+
+    void RecordGraphicsBufferAccesses(bool is_indexed, bool is_indirect, bool captures_outputs);
+
     void BindHostStageBuffers(size_t stage);
 
     /// Binds one uniform buffer of a stage, for a draw that keeps the others.
