@@ -450,7 +450,7 @@ int main() try {
         Check(state.binding_divisors[3] != 0, "divisor was lost across draws");
         draw(first_two, false);
         Check(state == key_of(first_two), "the narrower shader's key changed after a wider one");
-        const auto single = key_of(first_two);
+        const FixedPipelineState single = key_of(first_two);
         leftovers->rt[1].format = Tegra::RenderTargetFormat::A8B8G8R8_UNORM;
         leftovers->rt[1].address_low = 0x20000;
         Check(key_of(first_two) == single, "stale format past the count enabled MRT");

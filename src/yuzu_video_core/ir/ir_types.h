@@ -290,6 +290,16 @@ struct TargetsBlock {
         const std::uint64_t row = std::uint64_t{render_width} * texel_bytes;
         return ((row + 63) & ~std::uint64_t{63}) == std::uint64_t{target.width} * texel_bytes;
     }
+
+    /// Returns render_width when anchored at x == 0, or 0 (unbounded) when shifted.
+    [[nodiscard]] constexpr std::uint32_t WriteBoundsWidth() const noexcept {
+        for (const Surface& color : colors) {
+            if (color.address != 0 && color.offset_clip != 0) {
+                return 0;
+            }
+        }
+        return render_width;
+    }
 };
 
 /// Rectangles in guest pixels, from the top left corner of the targets, rows going down

@@ -1403,7 +1403,9 @@ void GraphicsPipeline::ConfigureImpl(bool is_indexed) {
             views[i].id = cache.cached_view_ids[i];
         }
         if (cur_view_content != cached_view_content) {
-            texture_cache.PrepareImageViewsForSample(std::span(views.data(), views.size()));
+            texture_cache.PrepareImageViewsForSample(
+                std::span(views.data(), views.size()),
+                maxwell3d->dirty.flags[VideoCommon::Dirty::RenderTargets]);
             if (texture_cache.ViewBindingSignal() != cur_view_binding) {
                 reuse_descriptors = false;
             } else {
@@ -1435,26 +1437,30 @@ void GraphicsPipeline::ConfigureImpl(bool is_indexed) {
     }
     const bool resolve_targets = !attachment_read_kinds.empty() || has_dimensions_queries;
     if (resolve_targets || runtime_image_count != 0) {
-        for (;;) {
+        constexpr u32 max_resolve_attempts = 4;
+        for (u32 attempt = 0; attempt < max_resolve_attempts; ++attempt) {
             const u64 view_epoch = texture_cache.ImageViewEpoch();
             if (resolve_targets) {
                 texture_cache.UpdateRenderTargets(false);
                 updated_render_targets = true;
             }
+            const VideoCommon::RuntimeTextureTable* table{};
             if (runtime_image_count != 0) {
-                const VideoCommon::RuntimeTextureTable& table =
-                    texture_cache.PrepareGraphicsTextureTable(runtime_image_count,
-                                                              runtime_sampler_count);
-                if (views.empty() || view_epoch == texture_cache.ImageViewEpoch()) {
-                    UpdateRuntimeTextureTable(table);
-                    break;
+                table = &texture_cache.PrepareGraphicsTextureTable(runtime_image_count,
+                                                                   runtime_sampler_count);
+            }
+            if (views.empty() || view_epoch == texture_cache.ImageViewEpoch()) {
+                if (table != nullptr) {
+                    UpdateRuntimeTextureTable(*table);
                 }
-            } else if (views.empty() || view_epoch == texture_cache.ImageViewEpoch()) {
                 break;
             }
             // Scaling an attachment or resolving a table can retire regular views.
             texture_cache.FillGraphicsImageViews<Spec::has_images>(views);
             cached_view_binding = 0;
+            if (attempt + 1 == max_resolve_attempts && table != nullptr) {
+                UpdateRuntimeTextureTable(*table);
+            }
         }
     }
     }

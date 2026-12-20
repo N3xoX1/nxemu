@@ -1791,7 +1791,7 @@ void TextureCache<P>::MarkRenderTargetsModifiedSlow()
         }
         Image & image = slot_images[view.image_id];
         MarkModification(image, view.image_id, &view.range,
-                         ir_draw ? ir_draw->targets->render_width : 0);
+                         ir_draw ? ir_draw->targets->WriteBoundsWidth() : 0);
         lru_cache.Touch(image.lru_index, frame_tick);
         MarkRenderTarget(view_id);
     };
@@ -6196,7 +6196,7 @@ void TextureCache<P>::PrepareImageView(ImageViewId image_view_id, bool is_modifi
     }
     const SubresourceRange range = image_view.range;
     PrepareImage(image_view.image_id, is_modification, invalidate, &range,
-                 is_modification && ir_draw ? ir_draw->targets->render_width : 0);
+                 is_modification && ir_draw ? ir_draw->targets->WriteBoundsWidth() : 0);
 }
 
 template <class P>
