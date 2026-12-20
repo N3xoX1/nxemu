@@ -470,6 +470,7 @@ void Scheduler::AllocateNewContext() {
     if (query_cache && videoSettings.resume_query_counters) {
         query_cache->NotifySegment(true);
     }
+    context_epoch = record_epoch;
 }
 
 void Scheduler::InvalidateState() {

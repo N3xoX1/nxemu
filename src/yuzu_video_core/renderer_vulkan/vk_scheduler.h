@@ -163,9 +163,37 @@ public:
         }
     }
 
+    template <class Header, class Item>
+    void RecordVariableBatch(const Header& header, const Item& item, size_t max_items) {
+        if (pass_begin_pending) {
+            BeginPendingPass();
+        }
+        ++record_epoch;
+        if (!chunk->RecordVariableBatch(header, item, max_items)) {
+            DispatchWork();
+            (void)chunk->RecordVariableBatch(header, item, max_items);
+        }
+    }
+
     /// While unchanged, the bindings of the last recorded draw are still bound
     [[nodiscard]] u64 RecordEpoch() const noexcept {
         return record_epoch;
+    }
+
+    /// True once at least one command or pending render pass has been recorded in this submission.
+    [[nodiscard]] bool HasRecordedWork() const noexcept {
+        return record_epoch != context_epoch || pass_begin_pending;
+    }
+
+    /// Marks that the latest recorded command already established an execution barrier
+    /// from all earlier pipeline stages to ALL_COMMANDS_BIT.
+    void MarkExecutionIdle() noexcept {
+        execution_idle_epoch = record_epoch;
+    }
+
+    [[nodiscard]] bool IsExecutionIdle() const noexcept {
+        return !pass_begin_pending && state.renderpass == VK_NULL_HANDLE &&
+               record_epoch == execution_idle_epoch;
     }
 
     /// Returns a value that changes each time attachment writes are made visible to later reads,
@@ -378,6 +406,8 @@ private:
     bool transform_feedback_counters_written = false;
     u64 render_pass_end_tick = 0;
     u64 record_epoch = 0;
+    u64 context_epoch = 0;
+    u64 execution_idle_epoch = 0;
     std::array<VkImage, 9> renderpass_images{};
     std::array<VkImageSubresourceRange, 9> renderpass_image_ranges{};
 

@@ -25,6 +25,11 @@ struct CommandArguments<void(Buffer, Buffer)> {
     void Invoke(T& command) const {
         command(commands, uploads);
     }
+
+    template <class Header, class Item>
+    void InvokeBatch(const Header& header, const Item* items, size_t count) const {
+        header(commands, uploads, items, count);
+    }
 };
 
 template <class Encoder>
@@ -34,6 +39,11 @@ struct CommandArguments<void(Encoder&)> {
     template <class T>
     void Invoke(T& command) const {
         command(encoder);
+    }
+
+    template <class Header, class Item>
+    void InvokeBatch(const Header& header, const Item* items, size_t count) const {
+        header(encoder, items, count);
     }
 };
 
@@ -67,6 +77,18 @@ class CommandPage {
             std::destroy_at(command);
         }
         return Next<T>(operand);
+    }
+    template <class Header, class Item>
+    static size_t InvokeVariable(std::byte* base, size_t position, const Context* context) {
+        const size_t operand = Operand<Header>(position);
+        const Header* const header = std::launder(reinterpret_cast<const Header*>(base + operand));
+        const size_t count = header->count;
+        const Item* const items =
+            std::launder(reinterpret_cast<const Item*>(base + operand + sizeof(Header)));
+        if (context) {
+            context->InvokeBatch(*header, items, count);
+        }
+        return Align(operand + sizeof(Header) + count * sizeof(Item), alignof(Opcode));
     }
     void Drain(const Context* context) {
         size_t position{};
@@ -121,6 +143,47 @@ public:
         batch_type = &type_tag;
         batch_operand = operand;
         batch_end = used;
+        return true;
+    }
+
+    // Variable-length inline batch: stores one Header followed by `count` Items.
+    // Single items pay only Header + 1 Item, and compatible tails grow in place.
+    template <class Header, class Item>
+        requires(std::is_trivially_destructible_v<Header> &&
+                 std::is_trivially_copyable_v<Item> &&
+                 alignof(Header) <= Alignment && alignof(Item) <= alignof(Header) &&
+                 sizeof(Header) % alignof(Item) == 0)
+    bool RecordVariableBatch(const Header& header, const Item& item, size_t max_items) {
+        static char type_tag;
+        if (batch_end == used && used != 0 && batch_type == &type_tag) {
+            Header* const tail = std::launder(reinterpret_cast<Header*>(data + batch_operand));
+            if (size_t{tail->count} < max_items && tail->CanAppend(header)) {
+                const size_t item_pos =
+                    batch_operand + sizeof(Header) + size_t{tail->count} * sizeof(Item);
+                const size_t new_end = Align(item_pos + sizeof(Item), alignof(Opcode));
+                if (new_end <= Capacity) [[likely]] {
+                    std::construct_at(reinterpret_cast<Item*>(data + item_pos), item);
+                    ++tail->count;
+                    used = new_end;
+                    batch_end = new_end;
+                    return true;
+                }
+            }
+        }
+        const size_t operand = Operand<Header>(used);
+        const size_t item_pos = operand + sizeof(Header);
+        const size_t end = Align(item_pos + sizeof(Item), alignof(Opcode));
+        if (end > Capacity) [[unlikely]] {
+            return false;
+        }
+        std::construct_at(reinterpret_cast<Header*>(data + operand), header);
+        std::construct_at(reinterpret_cast<Item*>(data + item_pos), item);
+        std::construct_at(reinterpret_cast<Opcode*>(data + used),
+                          &InvokeVariable<Header, Item>);
+        used = end;
+        batch_type = &type_tag;
+        batch_operand = operand;
+        batch_end = end;
         return true;
     }
 

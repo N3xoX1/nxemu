@@ -1542,8 +1542,8 @@ struct ImageCopyBatch {
         size_t count;
     };
     boost::container::static_vector<Job, Capacity> jobs;
-    // All jobs share one inline region array, including multi-region copies.
-    boost::container::small_vector<VkImageCopy, 3> regions;
+    // All jobs share one inline region array; size 6 avoids heap spills for single-region batches.
+    boost::container::small_vector<VkImageCopy, Capacity> regions;
 
     bool TryAppend(ImageCopyBatch& next) {
         if (jobs.size() == Capacity) {

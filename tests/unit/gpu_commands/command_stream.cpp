@@ -116,6 +116,42 @@ void TestCommandStream() {
     stream.Execute({&count, &result});
     Check(count == 4 && result == 24056, "drained batch cannot be extended");
 
+    struct VarHeader {
+        std::uint64_t tag;
+        std::uint32_t count;
+        std::uint32_t pad{};
+        bool CanAppend(const VarHeader& next) const noexcept {
+            return tag == next.tag;
+        }
+        void operator()(unsigned* calls, unsigned* sum, const std::uint32_t* items,
+                        size_t n) const {
+            ++*calls;
+            for (size_t i = 0; i < n; ++i) {
+                *sum = *sum * 10 + items[i];
+            }
+        }
+    };
+    VideoCommon::CommandPage<void(unsigned*, unsigned*), 96> var_stream;
+    unsigned var_calls{};
+    unsigned var_sum{};
+    Check(var_stream.RecordVariableBatch(VarHeader{1, 1}, std::uint32_t{1}, 3), "var first");
+    Check(var_stream.RecordVariableBatch(VarHeader{1, 1}, std::uint32_t{2}, 3), "var second");
+    Check(var_stream.RecordVariableBatch(VarHeader{1, 1}, std::uint32_t{3}, 3), "var third");
+    // Reaches max_items=3 -> starts a new batch header in the same page.
+    Check(var_stream.RecordVariableBatch(VarHeader{1, 1}, std::uint32_t{4}, 3), "var cap splits");
+    // Different tag splits too; if page runs out of space, returns false without corrupting tail.
+    const bool fit_other = var_stream.RecordVariableBatch(VarHeader{2, 1}, std::uint32_t{5}, 3);
+    var_stream.Execute({&var_calls, &var_sum});
+    if (fit_other) {
+        Check(var_calls == 3 && var_sum == 12345, "variable batches preserve items and order");
+    } else {
+        Check(var_calls == 2 && var_sum == 1234, "page full leaves prior variable batches intact");
+        Check(var_stream.RecordVariableBatch(VarHeader{2, 1}, std::uint32_t{5}, 3),
+              "drained variable page accepts next batch");
+        var_stream.Execute({&var_calls, &var_sum});
+        Check(var_calls == 3 && var_sum == 12345, "variable batch resumes cleanly after drain");
+    }
+
     // Metal passes a single mutable context across all pages in a batch.
     struct Encoder {
         Encoder() = default;

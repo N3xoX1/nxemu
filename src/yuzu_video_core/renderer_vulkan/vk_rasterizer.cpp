@@ -59,31 +59,29 @@ using VideoCommon::ImageViewType;
 namespace {
 // Any intervening state, query, barrier or render pass command ends the batch.
 struct IndexedDrawBatch {
-    static constexpr u32 Capacity = 4;
+    static constexpr u32 MaxBatchCount = 64;
     const GraphicsPipeline* pipeline;
     u32 instances;
     u32 first_instance;
     u32 count;
-    std::array<VkMultiDrawIndexedInfoEXT, Capacity> draws;
+    u32 pad{};
 
-    bool TryAppend(const IndexedDrawBatch& next) noexcept {
-        if (count == Capacity || pipeline != next.pipeline || instances != next.instances ||
-            first_instance != next.first_instance) {
-            return false;
-        }
-        draws[count++] = next.draws[0];
-        return true;
+    bool CanAppend(const IndexedDrawBatch& next) const noexcept {
+        return pipeline == next.pipeline && instances == next.instances &&
+               first_instance == next.first_instance;
     }
 
-    void operator()(vk::CommandBuffer cmdbuf, vk::CommandBuffer) const {
+    void operator()(vk::CommandBuffer cmdbuf, vk::CommandBuffer,
+                    const VkMultiDrawIndexedInfoEXT* draws, size_t draw_count) const {
         if (!pipeline->IsBuilt()) {
             return;
         }
-        if (count == 1) {
+        if (draw_count == 1) {
             cmdbuf.DrawIndexed(draws[0].indexCount, instances, draws[0].firstIndex,
                                draws[0].vertexOffset, first_instance);
         } else {
-            cmdbuf.DrawMultiIndexed(draws.data(), count, instances, first_instance);
+            cmdbuf.DrawMultiIndexed(draws, static_cast<u32>(draw_count), instances,
+                                    first_instance);
         }
     }
 };
@@ -369,16 +367,20 @@ void RasterizerVulkan::Draw([[maybe_unused]] bool is_indexed, u32 instance_count
         }
         DrawParams draw_params{MakeDrawParams(ir_draw->command.args)};
         draw_params.first_index += buffer_cache_runtime.FirstIndexBias();
-        if (draw_params.is_indexed && device.MaxMultiDrawCount() >= IndexedDrawBatch::Capacity &&
+        if (draw_params.is_indexed && device.MaxMultiDrawCount() >= 2 &&
             pipeline->CanGroupDraws() && !ir_draw->transform_feedback->enable) {
-            scheduler.RecordBatch(IndexedDrawBatch{
-                .pipeline = pipeline,
-                .instances = draw_params.num_instances,
-                .first_instance = draw_params.base_instance,
-                .count = 1,
-                .draws = {VkMultiDrawIndexedInfoEXT{draw_params.first_index, draw_params.num_vertices,
-                                                    static_cast<s32>(draw_params.base_vertex)}},
-            });
+            const u32 max_batch =
+                std::min(device.MaxMultiDrawCount(), IndexedDrawBatch::MaxBatchCount);
+            scheduler.RecordVariableBatch(
+                IndexedDrawBatch{
+                    .pipeline = pipeline,
+                    .instances = draw_params.num_instances,
+                    .first_instance = draw_params.base_instance,
+                    .count = 1,
+                },
+                VkMultiDrawIndexedInfoEXT{draw_params.first_index, draw_params.num_vertices,
+                                          static_cast<s32>(draw_params.base_vertex)},
+                max_batch);
             return;
         }
         scheduler.Record([pipeline, draw_params](vk::CommandBuffer cmdbuf) {
@@ -1421,8 +1423,12 @@ void RasterizerVulkan::WaitForIdle() {
     if (has_storage_writes) {
         scheduler.RequestOutsideRenderPassOperationContext();
         IdleBarrier(true);
-    } else if (!scheduler.RequestOutsideRenderPassOperationContext(IdleBarrierStages())) {
+        scheduler.MarkExecutionIdle();
+    } else if (scheduler.RequestOutsideRenderPassOperationContext(IdleBarrierStages())) {
+        scheduler.MarkExecutionIdle();
+    } else if (!scheduler.IsExecutionIdle()) {
         IdleBarrier(false);
+        scheduler.MarkExecutionIdle();
     }
     fence_manager.SignalOrdering();
 }
@@ -1506,6 +1512,11 @@ void RasterizerVulkan::FlushCommands() {
         return;
     }
     draw_counter = 0;
+    // InnerFence::Queue() already flushed the current submission before SignalFence
+    // calls FlushCommands(); skip submitting a second empty command buffer.
+    if (!scheduler.HasRecordedWork()) {
+        return;
+    }
     scheduler.Flush();
 }
 
@@ -1653,7 +1664,9 @@ void RasterizerVulkan::FlushWork(const VideoCommon::IR::DrawBlocks* draw) {
         constexpr u32 max_batch = 4 * DRAWS_TO_SUBMIT_BETWEEN_PASSES;
         if (tick <= 2 || scheduler.IsFree(tick - 2) || draw_counter >= max_batch ||
             device.GetDriverID() == VK_DRIVER_ID_MOLTENVK) {
-            scheduler.Flush();
+            if (scheduler.HasRecordedWork()) {
+                scheduler.Flush();
+            }
             draw_counter = 0;
         }
     }
@@ -1682,7 +1695,9 @@ void RasterizerVulkan::FlushWork(const VideoCommon::IR::DrawBlocks* draw) {
     }
     // Otherwise (every certain number of draws) flush execution.
     // This submits commands to the Vulkan driver.
-    scheduler.Flush();
+    if (scheduler.HasRecordedWork()) {
+        scheduler.Flush();
+    }
     draw_counter = 0;
 }
 
