@@ -473,7 +473,8 @@ public:
         for (const ImageViewInOut& view : views) {
             if (view.id != NULL_IMAGE_VIEW_ID && view.id != ImageViewId{}) {
                 if constexpr (requires(const ImageView& v) { v.HasDimensionsStorage(); }) {
-                    if (view.uses_dimensions_storage && slot_image_views[view.id].HasDimensionsStorage()) {
+                    if (view.uses_dimensions_storage && slot_image_views[view.id].HasDimensionsStorage() &&
+                        IsBoundRenderTarget(slot_image_views[view.id].image_id)) {
                         const Image& image = slot_images[slot_image_views[view.id].image_id];
                         lru_cache.Touch(image.lru_index, frame_tick);
                         continue;

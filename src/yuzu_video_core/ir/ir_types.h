@@ -253,7 +253,8 @@ struct TargetsBlock {
         std::uint8_t block_bytes_log2;
         std::uint8_t block_rows_log2;
         std::uint8_t block_slices_log2;
-        std::uint8_t pad[3];
+        std::uint8_t offset_clip; ///< A shifted render area cannot describe the whole mip.
+        std::uint8_t pad[2];
     };
     static constexpr std::size_t MaxColors = 8;
 
@@ -279,7 +280,8 @@ struct TargetsBlock {
     /// The cache must still check the tiled footprint before sharing a physical image.
     [[nodiscard]] constexpr bool HasPaddedRow(const Surface& target,
                                               std::uint32_t texel_bytes) const noexcept {
-        if (target.tiling != SurfaceTiling::Block || target.kind != SurfaceKind::Layered ||
+        if (target.offset_clip || target.tiling != SurfaceTiling::Block ||
+            target.kind != SurfaceKind::Layered ||
             target.layers != 1 || color_samples != 1 || target.block_slices_log2 != 0 ||
             target.block_bytes_log2 != 6 || render_width == 0 || render_width >= target.width ||
             render_height == 0 || render_height != target.height || texel_bytes == 0) {

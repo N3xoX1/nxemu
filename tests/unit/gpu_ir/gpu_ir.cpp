@@ -174,6 +174,9 @@ void TestPaddedColorTarget() {
     target.layers = 1;
     Check(block.HasPaddedRow(target, 4), "padding ends at a GOB boundary");
     Check(!block.HasPaddedRow(target, 8), "the row must end in the same GOB");
+    target.offset_clip = 1;
+    Check(!block.HasPaddedRow(target, 4), "offset clips cannot narrow a target");
+    target.offset_clip = 0;
     block.render_width = 160;
     Check(!block.HasPaddedRow(target, 4), "a clipped row may exclude whole GOBs");
     block.render_width = 162;
@@ -272,6 +275,12 @@ void TestTargets() {
     Check(block.colors[2].kind == SurfaceKind::Volume && block.colors[2].block_slices_log2 == 2,
           "volume target");
     Check(block.colors[3].address == 0, "no target past the count");
+    regs->surface_clip.x.Assign(1);
+    Check(Targets(*regs).colors[0].offset_clip, "horizontal clip offset is preserved");
+    regs->surface_clip.x.Assign(0);
+    regs->surface_clip.y.Assign(1);
+    Check(Targets(*regs).colors[0].offset_clip, "vertical clip offset is preserved");
+    regs->surface_clip.y.Assign(0);
     TargetsBlock moved = block;
     moved.colors[1].address += 0x1000;
     Check(!(ChangesBetween(block, moved).groups & GroupBit(StateGroup::OutputFormats)),
