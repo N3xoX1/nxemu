@@ -4,6 +4,8 @@
 #include "yuzu_video_core/coherence/manager.h"
 
 #include <algorithm>
+#include <cstdlib>
+#include <cstring>
 #include <limits>
 #include <string>
 
@@ -19,7 +21,23 @@ constexpr std::uint64_t BitRange(std::uint32_t begin, std::uint32_t end) {
     return (all << begin) & (all >> (64 - end));
 }
 
+std::atomic<PhysicalDependencyTracker*> g_active_dependency_tracker{nullptr};
+
+bool EnvFlagEnabled(const char* name) noexcept {
+    const char* value = std::getenv(name);
+    return value != nullptr && value[0] != '\0' && std::strcmp(value, "0") != 0;
+}
+
+bool EnvIrVerifyEnabled() noexcept {
+    const char* value = std::getenv("NXEMU_GPU_IR");
+    return value != nullptr && std::strcmp(value, "verify") == 0;
+}
+
 } // namespace
+
+PhysicalDependencyTracker* Manager::ActiveDependencyTracker() noexcept {
+    return g_active_dependency_tracker.load(std::memory_order_acquire);
+}
 
 Manager::Manager(bool enable_verify_tracking)
     : m_gpu_write_history(std::make_unique<GpuWriteHistory<>>()),
@@ -32,7 +50,21 @@ Manager::Manager(bool enable_verify_tracking)
         m_active_page_bits = std::make_unique<std::atomic<std::uint64_t>[]>(kBitmapWords);
         m_alias_page_bits = std::make_unique<std::atomic<std::uint64_t>[]>(kBitmapWords);
     }
+    const bool enable_deps = EnvIrVerifyEnabled() || EnvFlagEnabled("NXEMU_DEP_VERIFY");
+    if (enable_deps) {
+        m_dependencies.SetEnabled(true);
+        if (EnvFlagEnabled("NXEMU_DEP_ORACLE")) {
+            m_dependencies.SetOracleEnabled(true, 512);
+        }
+    }
+    g_active_dependency_tracker.store(&m_dependencies, std::memory_order_release);
     InstallBufferRangePageCallback();
+}
+
+Manager::~Manager() {
+    PhysicalDependencyTracker* expected = &m_dependencies;
+    g_active_dependency_tracker.compare_exchange_strong(expected, nullptr,
+                                                        std::memory_order_acq_rel);
 }
 
 void Manager::InstallBufferRangePageCallback() {
@@ -180,7 +212,11 @@ bool Manager::IsAliasedPage(std::uint64_t physical_page) const noexcept {
 
 std::uint64_t Manager::OnMappingChanged() {
     m_mapping_changes.fetch_add(1, std::memory_order_relaxed);
-    return m_mapping_generation.fetch_add(1, std::memory_order_acq_rel) + 1;
+    const std::uint64_t gen = m_mapping_generation.fetch_add(1, std::memory_order_acq_rel) + 1;
+    if (m_dependencies.Enabled()) [[unlikely]] {
+        m_dependencies.RecordMappingChange(gen);
+    }
+    return gen;
 }
 
 void Manager::OnAliasMapped(std::uint64_t physical_page) {
@@ -299,7 +335,13 @@ void Manager::RecordPieces(RangeEvent event, std::span<const PhysPiece> pieces) 
         break;
     case RangeEvent::Unmap:
         m_mapping_changes.fetch_add(1, std::memory_order_relaxed);
-        m_mapping_generation.fetch_add(1, std::memory_order_acq_rel);
+        {
+            const std::uint64_t gen =
+                m_mapping_generation.fetch_add(1, std::memory_order_acq_rel) + 1;
+            if (m_dependencies.Enabled()) [[unlikely]] {
+                m_dependencies.RecordMappingChange(gen);
+            }
+        }
         break;
     default:
         break;

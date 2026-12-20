@@ -94,6 +94,8 @@ add_library(video_core STATIC
     buffer_cache/buffer_base.h
     coherence/manager.cpp
     coherence/manager.h
+    coherence/physical_dependencies.cpp
+    coherence/physical_dependencies.h
     ir/block_delta.h
     ir/buffer_access.h
     ir/depth_compare.h

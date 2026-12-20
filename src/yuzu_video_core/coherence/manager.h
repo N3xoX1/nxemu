@@ -30,6 +30,7 @@
 #include "common/alignment.h"
 #include "common/range_sets.h"
 #include "yuzu_video_core/buffer_cache/gpu_modified_ranges.h"
+#include "yuzu_video_core/coherence/physical_dependencies.h"
 #include "yuzu_video_core/gpu_write_history.h"
 
 namespace VideoCommon::Coherence {
@@ -237,10 +238,26 @@ public:
     }
 
     explicit Manager(bool enable_verify_tracking = DefaultMode() == ManagerMode::Verify);
-    ~Manager() = default;
+    ~Manager();
 
     Manager(const Manager&) = delete;
     Manager& operator=(const Manager&) = delete;
+
+    [[nodiscard]] PhysicalDependencyTracker& Dependencies() noexcept {
+        return m_dependencies;
+    }
+    [[nodiscard]] const PhysicalDependencyTracker& Dependencies() const noexcept {
+        return m_dependencies;
+    }
+    [[nodiscard]] bool DependenciesEnabled() const noexcept {
+        return m_dependencies.Enabled();
+    }
+    [[nodiscard]] std::uint64_t MappingGeneration() const noexcept {
+        return m_mapping_generation.load(std::memory_order_acquire);
+    }
+
+    /// Returns the most recently created active Manager's dependency tracker (for IR diagnostics).
+    [[nodiscard]] static PhysicalDependencyTracker* ActiveDependencyTracker() noexcept;
 
     /// Returns Verify when built with NXEMU_COHERENCE_OBSERVER, otherwise Off.
     [[nodiscard]] static constexpr ManagerMode DefaultMode() noexcept {
@@ -730,6 +747,9 @@ private:
     std::unique_ptr<std::atomic<std::uint64_t>[]> m_alias_page_bits;
     std::atomic<std::uint64_t> m_high_active_pages{0};
     std::atomic<std::uint64_t> m_high_alias_pages{0};
+
+    // Lot 2: Unified physical memory dependency tracker (zero cost when disabled).
+    PhysicalDependencyTracker m_dependencies;
 
     std::atomic<std::uint64_t> m_mapping_generation{1};
     std::atomic<std::uint64_t> m_active_gpu_pages{0};

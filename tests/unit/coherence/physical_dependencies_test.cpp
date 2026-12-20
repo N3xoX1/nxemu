@@ -1,0 +1,515 @@
+// SPDX-FileCopyrightText: Copyright 2026 NXEmu Project
+// SPDX-License-Identifier: GPL-2.0-or-later
+//
+// Standalone ROM-less unit tests and randomized oracle fuzzer for Lot 2
+// (PhysicalDependencyTracker + OrderedReferenceOracle + SMMU/GMMU translation + I3/I4/I5).
+
+#ifdef NDEBUG
+#undef NDEBUG
+#endif
+
+#include <cassert>
+#include <cstdint>
+#include <cstdio>
+#include <optional>
+#include <random>
+#include <unordered_map>
+#include <vector>
+
+#include "yuzu_video_core/coherence/manager.h"
+#include "yuzu_video_core/coherence/physical_dependencies.h"
+
+namespace {
+
+using namespace VideoCommon;
+using namespace VideoCommon::Coherence;
+
+struct MockDeviceMemory {
+    std::unordered_map<std::uint64_t, std::uint64_t> page_map; // daddr_page -> phys_page
+
+    void MapPage(std::uint64_t daddr, std::uint64_t phys) {
+        page_map[daddr >> 12] = phys >> 12;
+    }
+
+    void UnmapPage(std::uint64_t daddr) {
+        page_map.erase(daddr >> 12);
+    }
+
+    std::uint64_t GetPhysicalRawAddressFromDAddr(std::uint64_t daddr) const {
+        const std::unordered_map<std::uint64_t, std::uint64_t>::const_iterator it =
+            page_map.find(daddr >> 12);
+        if (it == page_map.end()) {
+            return 0;
+        }
+        return (it->second << 12) | (daddr & 0xFFFull);
+    }
+};
+
+struct MockGpuMemory {
+    std::unordered_map<std::uint64_t, std::uint64_t> page_map; // gva_page -> daddr_page
+    std::uint64_t gen = 1;
+
+    void MapPage(std::uint64_t gva, std::uint64_t daddr) {
+        page_map[gva >> 12] = daddr >> 12;
+        ++gen;
+    }
+
+    std::uint64_t MappingGeneration() const {
+        return gen;
+    }
+
+    std::optional<std::uint64_t> GpuToCpuAddress(std::uint64_t gva) const {
+        const std::unordered_map<std::uint64_t, std::uint64_t>::const_iterator it =
+            page_map.find(gva >> 12);
+        if (it == page_map.end()) {
+            return std::nullopt;
+        }
+        return (it->second << 12) | (gva & 0xFFFull);
+    }
+
+    std::uint64_t MaxContinuousRange(std::uint64_t gva, std::uint64_t size) const {
+        std::uint64_t cur = gva;
+        const std::uint64_t end = gva + size;
+        const std::optional<std::uint64_t> first = GpuToCpuAddress(cur);
+        if (!first) {
+            return 0;
+        }
+        std::uint64_t expected_daddr = *first;
+        while (cur < end) {
+            const std::uint64_t page_end = (cur | 0xFFFull) + 1;
+            const std::uint64_t step_end = page_end < end ? page_end : end;
+            const std::optional<std::uint64_t> d = GpuToCpuAddress(cur);
+            if (!d || *d != expected_daddr) {
+                break;
+            }
+            expected_daddr += step_end - cur;
+            cur = step_end;
+        }
+        return cur - gva;
+    }
+};
+
+void AssertOracleClean(const DependencyStats& stats) {
+    if (stats.oracle_missed_raw || stats.oracle_missed_war || stats.oracle_missed_waw ||
+        stats.oracle_false_pos_raw || stats.oracle_false_pos_war || stats.oracle_false_pos_waw ||
+        stats.oracle_producer_mismatch) {
+        std::printf("ORACLE MISMATCH: checked=%llu miss=(%llu,%llu,%llu) fp=(%llu,%llu,%llu) prod=%llu\n",
+                    static_cast<unsigned long long>(stats.oracle_checked_commands),
+                    static_cast<unsigned long long>(stats.oracle_missed_raw),
+                    static_cast<unsigned long long>(stats.oracle_missed_war),
+                    static_cast<unsigned long long>(stats.oracle_missed_waw),
+                    static_cast<unsigned long long>(stats.oracle_false_pos_raw),
+                    static_cast<unsigned long long>(stats.oracle_false_pos_war),
+                    static_cast<unsigned long long>(stats.oracle_false_pos_waw),
+                    static_cast<unsigned long long>(stats.oracle_producer_mismatch));
+    }
+    assert(stats.oracle_missed_raw == 0);
+    assert(stats.oracle_missed_war == 0);
+    assert(stats.oracle_missed_waw == 0);
+    assert(stats.oracle_false_pos_raw == 0);
+    assert(stats.oracle_false_pos_war == 0);
+    assert(stats.oracle_false_pos_waw == 0);
+    assert(stats.oracle_producer_mismatch == 0);
+}
+
+void TestPartialOverwriteSplittingAndAdjacent() {
+    PhysicalDependencyTracker tracker;
+    tracker.SetEnabled(true);
+    tracker.SetOracleEnabled(true);
+
+    // C1: Write [0x1000, 0x2000)
+    assert(tracker.BeginCommand({.kind = CommandClass::BufferCopy, .tick = 1}));
+    tracker.AddPhysicalAccess({.range = {0x1000, 0x2000},
+                               .intent = AccessIntent::Write,
+                               .stage = AccessStage::Transfer});
+    const CommandHazardSummary c1 = tracker.EndCommand();
+    assert(!c1.has_raw && !c1.has_war && !c1.has_waw);
+
+    // C2: Adjacent Read [0x2000, 0x2040) -> no hazard (adjacent bytes on next page).
+    assert(tracker.BeginCommand({.kind = CommandClass::Draw, .tick = 1}));
+    tracker.AddPhysicalAccess({.range = {0x2000, 0x2040},
+                               .intent = AccessIntent::Read,
+                               .stage = AccessStage::VertexInput});
+    const CommandHazardSummary c2 = tracker.EndCommand();
+    assert(!c2.has_raw && !c2.has_war && !c2.has_waw);
+
+    // C3: Partial middle overwrite [0x1100, 0x1200) -> WAW with C1, splits C1 into [0x1000, 0x1100)
+    //     and [0x1200, 0x2000).
+    assert(tracker.BeginCommand({.kind = CommandClass::BufferClear, .tick = 1}));
+    tracker.AddPhysicalAccess({.range = {0x1100, 0x1200},
+                               .intent = AccessIntent::Write,
+                               .stage = AccessStage::Transfer});
+    const CommandHazardSummary c3 = tracker.EndCommand();
+    assert(!c3.has_raw && !c3.has_war && c3.has_waw && c3.latest_waw_producer == c1.serial);
+
+    // C4: Read [0x1000, 0x1040) -> RAW with C1 (left piece preserved!).
+    assert(tracker.BeginCommand({.kind = CommandClass::Draw, .tick = 1}));
+    tracker.AddPhysicalAccess({.range = {0x1000, 0x1040},
+                               .intent = AccessIntent::Read,
+                               .stage = AccessStage::Uniform});
+    const CommandHazardSummary c4 = tracker.EndCommand();
+    assert(c4.has_raw && c4.latest_raw_producer == c1.serial);
+
+    // C5: Read [0x1100, 0x1140) -> RAW with C3 (middle overwritten piece).
+    assert(tracker.BeginCommand({.kind = CommandClass::Draw, .tick = 1}));
+    tracker.AddPhysicalAccess({.range = {0x1100, 0x1140},
+                               .intent = AccessIntent::Read,
+                               .stage = AccessStage::Uniform});
+    const CommandHazardSummary c5 = tracker.EndCommand();
+    assert(c5.has_raw && c5.latest_raw_producer == c3.serial);
+
+    // C6: Read [0x1800, 0x1840) -> RAW with C1 (right piece preserved!).
+    assert(tracker.BeginCommand({.kind = CommandClass::Draw, .tick = 1}));
+    tracker.AddPhysicalAccess({.range = {0x1800, 0x1840},
+                               .intent = AccessIntent::Read,
+                               .stage = AccessStage::Uniform});
+    const CommandHazardSummary c6 = tracker.EndCommand();
+    assert(c6.has_raw && c6.latest_raw_producer == c1.serial);
+
+    // C7: Disjoint same-page Read [0x2080, 0x20C0) while [0x2000, 0x2040) is only read -> no hazard.
+    //     Then Write [0x2080, 0x20C0) -> page-only false dep against C2, zero actual WAR!
+    assert(tracker.BeginCommand({.kind = CommandClass::Compute, .tick = 2}));
+    tracker.AddPhysicalAccess({.range = {0x2080, 0x20C0},
+                               .intent = AccessIntent::Write,
+                               .stage = AccessStage::Compute});
+    const CommandHazardSummary c7 = tracker.EndCommand();
+    assert(!c7.has_raw && !c7.has_war && !c7.has_waw);
+
+    const DependencyStats s = tracker.GetStats();
+    assert(s.page_only_false_deps >= 1);
+    AssertOracleClean(s);
+}
+
+void TestSmmuAliasesAndMultiSegmentTranslation() {
+    MockDeviceMemory dev;
+    MockGpuMemory gmmu;
+
+    // Two distinct SMMU device addresses and GPU VAs map to the SAME physical pages 0x50000/0x51000
+    // (non-contiguous physical page 0x90000 for the second page to verify splitting & coalescing).
+    dev.MapPage(0x100000, 0x50000);
+    dev.MapPage(0x101000, 0x90000);
+    dev.MapPage(0x200000, 0x50000); // Alias of 0x100000!
+    dev.MapPage(0x201000, 0x90000); // Alias of 0x101000!
+    gmmu.MapPage(0x800000, 0x100000);
+    gmmu.MapPage(0x801000, 0x101000);
+    gmmu.MapPage(0x900000, 0x200000);
+    gmmu.MapPage(0x901000, 0x201000);
+
+    PhysicalDependencyTracker tracker;
+    tracker.SetEnabled(true);
+    tracker.SetOracleEnabled(true);
+
+    // Write via GPU VA 0x800F00 (512 bytes straddling both physical pages 0x50000 and 0x90000).
+    assert(tracker.BeginCommand(
+        {.kind = CommandClass::Compute, .tick = 1, .gpu_mapping_gen = gmmu.MappingGeneration()}));
+    tracker.AddGuestAccess(gmmu, dev, 0x800F00, 512, AccessIntent::Write, AccessStage::Storage,
+                           {.domain = ResourceDomain::Buffer, .id = 10, .version = 1});
+    const CommandHazardSummary w1 = tracker.EndCommand();
+    assert(!w1.has_raw && !w1.has_war && !w1.has_waw);
+
+    // Read via aliased GPU VA 0x901010 (lands on physical 0x90010, inside w1's second page!).
+    assert(tracker.BeginCommand(
+        {.kind = CommandClass::Draw, .tick = 1, .gpu_mapping_gen = gmmu.MappingGeneration()}));
+    tracker.AddGuestAccess(gmmu, dev, 0x901010, 64, AccessIntent::Read, AccessStage::VertexInput,
+                           {.domain = ResourceDomain::Buffer, .id = 20, .version = 1});
+    const CommandHazardSummary r1 = tracker.EndCommand();
+    assert(r1.has_raw && r1.has_alias && r1.latest_raw_producer == w1.serial);
+
+    // Unmapped gap -> triggers conservative unknown access.
+    assert(tracker.BeginCommand(
+        {.kind = CommandClass::Draw, .tick = 2, .gpu_mapping_gen = gmmu.MappingGeneration()}));
+    tracker.AddGuestAccess(gmmu, dev, 0xDEAD0000, 64, AccessIntent::Read, AccessStage::Uniform);
+    const CommandHazardSummary r_unk = tracker.EndCommand();
+    assert(r_unk.has_raw); // conservative against live w1!
+
+    const DependencyStats s = tracker.GetStats();
+    assert(s.alias_hazards >= 1);
+    assert(s.unknown_reads == 1);
+    AssertOracleClean(s);
+}
+
+void TestImageSubresourcesAndCrossDomainAlias() {
+    PhysicalDependencyTracker tracker;
+    tracker.SetEnabled(true);
+    tracker.SetOracleEnabled(true);
+
+    const PhysicalInterval img_phys{0x100000, 0x200000}; // 1 MiB (large span > 64 KiB!)
+    const ResourceRef img7{.domain = ResourceDomain::Image, .id = 7, .version = 1};
+    const ResourceRef img8{.domain = ResourceDomain::Image, .id = 8, .version = 1};
+    const ResourceRef buf3{.domain = ResourceDomain::Buffer, .id = 3, .version = 1};
+
+    // Write Image #7 mip 0 layer 0.
+    assert(tracker.BeginCommand({.kind = CommandClass::Clear, .tick = 1, .pass_id = 1}));
+    tracker.AddPhysicalAccess(
+        {.range = img_phys,
+         .intent = AccessIntent::Write,
+         .stage = AccessStage::RenderTarget,
+         .resource = img7,
+         .subresource = {.base_level = 0,
+                         .level_count = 1,
+                         .base_layer = 0,
+                         .layer_count = 1,
+                         .aspect_mask = static_cast<std::uint8_t>(ImageAspectBits::Color)}});
+    const CommandHazardSummary c1 = tracker.EndCommand();
+
+    // Read Image #7 mip 1 layer 0 -> disjoint subresource, NO RAW!
+    assert(tracker.BeginCommand({.kind = CommandClass::Draw, .tick = 1, .pass_id = 1}));
+    tracker.AddPhysicalAccess(
+        {.range = img_phys,
+         .intent = AccessIntent::Read,
+         .stage = AccessStage::Texture,
+         .resource = img7,
+         .subresource = {.base_level = 1,
+                         .level_count = 1,
+                         .base_layer = 0,
+                         .layer_count = 1,
+                         .aspect_mask = static_cast<std::uint8_t>(ImageAspectBits::Color)}});
+    const CommandHazardSummary c2 = tracker.EndCommand();
+    assert(!c2.has_raw);
+
+    // Write Image #7 mip 1 layer 0 -> WAR with c2, NO WAW with c1 (disjoint subresource!).
+    assert(tracker.BeginCommand({.kind = CommandClass::Clear, .tick = 1, .pass_id = 2}));
+    tracker.AddPhysicalAccess(
+        {.range = img_phys,
+         .intent = AccessIntent::Write,
+         .stage = AccessStage::RenderTarget,
+         .resource = img7,
+         .subresource = {.base_level = 1,
+                         .level_count = 1,
+                         .base_layer = 0,
+                         .layer_count = 1,
+                         .aspect_mask = static_cast<std::uint8_t>(ImageAspectBits::Color)}});
+    const CommandHazardSummary c3 = tracker.EndCommand();
+    assert(!c3.has_waw && c3.has_war && c3.latest_war_producer == c2.serial);
+
+    // Read Image #7 mip 0 layer 0 -> STILL sees RAW with c1 (c3 did not trim c1!).
+    assert(tracker.BeginCommand({.kind = CommandClass::Draw, .tick = 1, .pass_id = 2}));
+    tracker.AddPhysicalAccess(
+        {.range = img_phys,
+         .intent = AccessIntent::Read,
+         .stage = AccessStage::Texture,
+         .resource = img7,
+         .subresource = {.base_level = 0,
+                         .level_count = 1,
+                         .base_layer = 0,
+                         .layer_count = 1,
+                         .aspect_mask = static_cast<std::uint8_t>(ImageAspectBits::Color)}});
+    const CommandHazardSummary c4 = tracker.EndCommand();
+    assert(c4.has_raw && c4.latest_raw_producer == c1.serial);
+
+    // Different aliased image #8 on the same physical pages -> MUST conflict & count as alias!
+    assert(tracker.BeginCommand({.kind = CommandClass::Draw, .tick = 1, .pass_id = 3}));
+    tracker.AddPhysicalAccess(
+        {.range = img_phys,
+         .intent = AccessIntent::Read,
+         .stage = AccessStage::Texture,
+         .resource = img8,
+         .subresource = {.base_level = 0,
+                         .level_count = 1,
+                         .base_layer = 0,
+                         .layer_count = 1,
+                         .aspect_mask = static_cast<std::uint8_t>(ImageAspectBits::Color)}});
+    const CommandHazardSummary c5 = tracker.EndCommand();
+    assert(c5.has_raw && c5.has_alias && c5.latest_raw_producer == c3.serial);
+
+    // Small buffer read inside the large image span -> cross-domain alias RAW!
+    assert(tracker.BeginCommand({.kind = CommandClass::BufferCopy, .tick = 1, .pass_id = 3}));
+    tracker.AddPhysicalAccess({.range = {0x123000, 0x123100},
+                               .intent = AccessIntent::Read,
+                               .stage = AccessStage::Transfer,
+                               .resource = buf3});
+    const CommandHazardSummary c6 = tracker.EndCommand();
+    assert(c6.has_raw && c6.has_alias && c6.latest_raw_producer == c3.serial);
+
+    const DependencyStats s = tracker.GetStats();
+    assert(s.subresource_disjoint_avoided >= 2);
+    assert(s.alias_hazards >= 2);
+    AssertOracleClean(s);
+}
+
+void TestLifetimeInvariantsAndLot34Metrics() {
+    PhysicalDependencyTracker tracker;
+    tracker.SetEnabled(true);
+    tracker.SetOracleEnabled(true);
+
+    // Compute writes [0x4000, 0x4100), then 3 independent draws, then consumer reads [0x4000, 0x4100).
+    assert(tracker.BeginCommand(
+        {.kind = CommandClass::Compute, .tick = 5, .pass_id = 1, .mapping_gen = 2}));
+    tracker.AddPhysicalAccess({.range = {0x4000, 0x4100},
+                               .intent = AccessIntent::Write,
+                               .stage = AccessStage::Compute,
+                               .resource = {.domain = ResourceDomain::Buffer, .id = 42, .version = 1}});
+    (void)tracker.EndCommand();
+
+    for (int i = 0; i < 3; ++i) {
+        assert(tracker.BeginCommand(
+            {.kind = CommandClass::Draw, .tick = 5, .pass_id = 2, .mapping_gen = 2}));
+        tracker.AddPhysicalAccess({.range = {0x8000 + static_cast<std::uint64_t>(i) * 64,
+                                             0x8040 + static_cast<std::uint64_t>(i) * 64},
+                                   .intent = AccessIntent::Read,
+                                   .stage = AccessStage::Uniform});
+        (void)tracker.EndCommand();
+    }
+
+    assert(tracker.BeginCommand(
+        {.kind = CommandClass::Draw, .tick = 5, .pass_id = 2, .mapping_gen = 2}));
+    tracker.AddPhysicalAccess({.range = {0x4000, 0x4100},
+                               .intent = AccessIntent::Read,
+                               .stage = AccessStage::VertexInput,
+                               .resource = {.domain = ResourceDomain::Buffer, .id = 42, .version = 1}});
+    (void)tracker.EndCommand();
+
+    // Adjacent independent transfers.
+    assert(tracker.BeginCommand({.kind = CommandClass::BufferCopy, .tick = 5, .mapping_gen = 2}));
+    tracker.AddPhysicalAccess({.range = {0xA000, 0xA040}, .intent = AccessIntent::Read, .stage = AccessStage::Transfer});
+    tracker.AddPhysicalAccess({.range = {0xB000, 0xB040}, .intent = AccessIntent::Write, .stage = AccessStage::Transfer});
+    (void)tracker.EndCommand();
+
+    assert(tracker.BeginCommand({.kind = CommandClass::BufferCopy, .tick = 5, .mapping_gen = 2}));
+    tracker.AddPhysicalAccess({.range = {0xC000, 0xC040}, .intent = AccessIntent::Read, .stage = AccessStage::Transfer});
+    tracker.AddPhysicalAccess({.range = {0xD000, 0xD040}, .intent = AccessIntent::Write, .stage = AccessStage::Transfer});
+    (void)tracker.EndCommand();
+
+    // Two back-to-back barriers: first covers pending writes, second has zero pending writes!
+    tracker.RecordBarrier(5);
+    tracker.RecordBarrier(5);
+
+    // Valid deferred retirement at tick 5 -> 0 violations.
+    tracker.RecordResourceRetire(ResourceDomain::Buffer, 42, 1,
+                                 TimelinePoint::Single(QueueId::Graphics, 5),
+                                 TimelinePoint::Single(QueueId::Graphics, 4));
+    // Accessing retired version 1 again -> stale_version_accesses == 1.
+    assert(tracker.BeginCommand({.kind = CommandClass::Draw, .tick = 6, .mapping_gen = 2}));
+    tracker.AddPhysicalAccess({.range = {0x4000, 0x4040},
+                               .intent = AccessIntent::Read,
+                               .stage = AccessStage::Uniform,
+                               .resource = {.domain = ResourceDomain::Buffer, .id = 42, .version = 1}});
+    (void)tracker.EndCommand();
+
+    // Premature immediate destroy while tick 6 is not completed (completed = 5) -> violation!
+    tracker.RecordResourceRetire(ResourceDomain::Buffer, 42, 2, TimelinePoint{},
+                                 TimelinePoint::Single(QueueId::Graphics, 5));
+
+    // Stale mapping generation (gen 1 after gen 2) -> stale_mapping_accesses == 1.
+    assert(tracker.BeginCommand({.kind = CommandClass::Draw, .tick = 6, .mapping_gen = 1}));
+    (void)tracker.EndCommand();
+
+    const DependencyStats s = tracker.GetStats();
+    assert(s.compute_with_writes == 1);
+    assert(s.compute_delayed_consumer == 1);
+    assert(s.compute_independent_cmds_sum == 3);
+    assert(s.compute_same_submission_consumer == 1);
+    assert(s.adjacent_independent_transfers == 1);
+    assert(s.barriers_total == 2);
+    assert(s.barriers_without_hazard == 1);
+    assert(s.lifetime_violations == 1);
+    assert(s.stale_version_accesses == 1);
+    assert(s.stale_mapping_accesses == 1);
+    AssertOracleClean(s);
+}
+
+void TestRandomizedOracleFuzz() {
+    std::mt19937_64 rng(0xC0FFEE20261220ull);
+    PhysicalDependencyTracker tracker;
+    tracker.SetEnabled(true);
+    tracker.SetOracleEnabled(true);
+
+    constexpr int kCommands = 1200;
+    for (int step = 0; step < kCommands; ++step) {
+        const CommandClass kind = static_cast<CommandClass>(rng() % 12);
+        const std::uint64_t tick = 1 + static_cast<std::uint64_t>(step / 16);
+        const std::uint32_t pass_id = 1 + static_cast<std::uint32_t>(step / 6);
+        assert(tracker.BeginCommand({.kind = kind, .tick = tick, .pass_id = pass_id}));
+
+        const int num_accesses = 1 + static_cast<int>(rng() % 5);
+        for (int a = 0; a < num_accesses; ++a) {
+            const int roll = static_cast<int>(rng() % 100);
+            const AccessIntent intent = static_cast<AccessIntent>(rng() % 3);
+            const AccessStage stage = static_cast<AccessStage>(rng() % 10);
+            if (roll < 4) {
+                tracker.AddUnknownAccess(intent, stage);
+                continue;
+            }
+            if (roll < 24) {
+                // Image access (large span > 64 KiB, with subresources or 3D).
+                const std::uint64_t img_id = 1 + (rng() % 3);
+                const std::uint64_t base = 0x200000 + (img_id - 1) * 0x100000;
+                const bool is_3d = (rng() % 5) == 0;
+                const std::uint16_t mip = static_cast<std::uint16_t>(rng() % 3);
+                const std::uint16_t lay = static_cast<std::uint16_t>(rng() % 3);
+                const bool whole = (rng() % 4) == 0;
+                ImageSubresource sub{};
+                if (!whole) {
+                    sub.base_level = mip;
+                    sub.level_count = 1;
+                    sub.base_layer = lay;
+                    sub.layer_count = 1;
+                    sub.aspect_mask = static_cast<std::uint8_t>(1u << (rng() % 2));
+                    sub.is_3d = is_3d;
+                }
+                tracker.AddPhysicalAccess(
+                    {.range = {base, base + 0x100000},
+                     .intent = intent,
+                     .stage = stage,
+                     .resource = {.domain = ResourceDomain::Image, .id = img_id, .version = 1},
+                     .subresource = sub});
+                continue;
+            }
+            // Buffer/raw access: mix small, page-straddling, and large spans across overlapping pool.
+            const std::uint64_t base = (rng() % 2 == 0)
+                                           ? (0x10000 + (rng() % 32) * 32)
+                                           : (0x200000 + (rng() % 16) * 4096);
+            const std::uint64_t len = (rng() % 10 == 0) ? (80000 + (rng() % 40000))
+                                                        : (16 + (rng() % 512));
+            tracker.AddPhysicalAccess(
+                {.range = {base, base + len},
+                 .intent = intent,
+                 .stage = stage,
+                 .resource = {.domain = ResourceDomain::Buffer,
+                              .id = 100 + (rng() % 6),
+                              .version = 1,
+                              .device_addr = base + (rng() % 2 == 0 ? 0 : 0x50000000ull)}});
+        }
+        (void)tracker.EndCommand();
+    }
+
+    const DependencyStats s = tracker.GetStats();
+    assert(s.oracle_checked_commands == kCommands);
+    AssertOracleClean(s);
+}
+
+void TestWindowedShadowOracleMode() {
+    PhysicalDependencyTracker tracker;
+    tracker.SetEnabled(true);
+    tracker.SetOracleEnabled(true, 32);
+
+    std::mt19937_64 rng(0xBEEF1234ull);
+    for (int step = 0; step < 200; ++step) {
+        assert(tracker.BeginCommand({.kind = CommandClass::Draw, .tick = 1}));
+        const std::uint64_t base = 0x10000 + (rng() % 16) * 64;
+        const std::uint64_t len = 32 + (rng() % 192);
+        tracker.AddPhysicalAccess({.range = {base, base + len},
+                                   .intent = static_cast<AccessIntent>(rng() % 3),
+                                   .stage = AccessStage::Storage});
+        (void)tracker.EndCommand();
+    }
+
+    const DependencyStats s = tracker.GetStats();
+    assert(s.oracle_checked_commands == 200);
+    AssertOracleClean(s);
+    const std::string report = tracker.FormatReport();
+    assert(report.find("oracle check:") != std::string::npos);
+}
+
+} // namespace
+
+int main() {
+    TestPartialOverwriteSplittingAndAdjacent();
+    TestSmmuAliasesAndMultiSegmentTranslation();
+    TestImageSubresourcesAndCrossDomainAlias();
+    TestLifetimeInvariantsAndLot34Metrics();
+    TestRandomizedOracleFuzz();
+    TestWindowedShadowOracleMode();
+    std::printf("PASS: physical_dependencies_test (all invariants + 1200-cmd oracle fuzz)\n");
+    return 0;
+}

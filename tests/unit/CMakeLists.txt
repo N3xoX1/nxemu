@@ -17,11 +17,21 @@ nxemu_unit_test(test_gpu_accuracy LINUX)
 
 add_executable(test_coherence_lifetime coherence/coherence_lifetime_test.cpp
     "${CMAKE_SOURCE_DIR}/src/yuzu_video_core/lifetime/resource_lifetime.cpp"
-    "${CMAKE_SOURCE_DIR}/src/yuzu_video_core/coherence/manager.cpp")
+    "${CMAKE_SOURCE_DIR}/src/yuzu_video_core/coherence/manager.cpp"
+    "${CMAKE_SOURCE_DIR}/src/yuzu_video_core/coherence/physical_dependencies.cpp")
 target_include_directories(test_coherence_lifetime PRIVATE "${CMAKE_SOURCE_DIR}/src"
     "${CMAKE_SOURCE_DIR}/external/fmt/include" "${CMAKE_SOURCE_DIR}/external/boost")
 target_link_libraries(test_coherence_lifetime PRIVATE nxemu_test_support yuzu_common fmt::fmt Threads::Threads)
 nxemu_unit_test(test_coherence_lifetime LINUX)
+
+add_executable(test_physical_dependencies coherence/physical_dependencies_test.cpp
+    "${CMAKE_SOURCE_DIR}/src/yuzu_video_core/lifetime/resource_lifetime.cpp"
+    "${CMAKE_SOURCE_DIR}/src/yuzu_video_core/coherence/manager.cpp"
+    "${CMAKE_SOURCE_DIR}/src/yuzu_video_core/coherence/physical_dependencies.cpp")
+target_include_directories(test_physical_dependencies PRIVATE "${CMAKE_SOURCE_DIR}/src"
+    "${CMAKE_SOURCE_DIR}/external/fmt/include" "${CMAKE_SOURCE_DIR}/external/boost")
+target_link_libraries(test_physical_dependencies PRIVATE nxemu_test_support yuzu_common fmt::fmt Threads::Threads)
+nxemu_unit_test(test_physical_dependencies LINUX)
 
 add_executable(test_gpu_ir gpu_ir/gpu_ir.cpp
     "${CMAKE_SOURCE_DIR}/src/yuzu_video_core/ir/maxwell_frontend.cpp"
