@@ -1237,7 +1237,7 @@ void ConvertImage(std::span<const u8> input, const ImageInfo & info, std::span<u
             Tegra::Texture::ASTC::Decompress(
                 input_offset, copy.image_extent.width, copy.image_extent.height,
                 copy.image_subresource.num_layers * copy.image_extent.depth, tile_size.width,
-                tile_size.height, output.subspan(output_offset));
+                tile_size.height, output.subspan(output_offset), IsPixelFormatSRGB(info.format));
 
             output_offset += copy.image_extent.width * copy.image_extent.height *
                              copy.image_subresource.num_layers *
@@ -1261,7 +1261,7 @@ void ConvertImage(std::span<const u8> input, const ImageInfo & info, std::span<u
             Tegra::Texture::ASTC::Decompress(
                 input_offset, copy.image_extent.width, copy.image_extent.height,
                 copy.image_subresource.num_layers * copy.image_extent.depth, tile_size.width,
-                tile_size.height, decode_scratch);
+                tile_size.height, decode_scratch, IsPixelFormatSRGB(info.format));
 
             compress(decode_scratch, copy.image_extent.width, copy.image_extent.height,
                      copy.image_subresource.num_layers * copy.image_extent.depth,

@@ -160,6 +160,15 @@ target_link_libraries(test_fast_copy PRIVATE nxemu_test_support
     fmt bc_decoder stb_dxt)
 nxemu_unit_test(test_fast_copy)
 
+# CPU ASTC decoder against texels computed with the ASTC specification formulas.
+add_executable(test_astc_spec astc_spec/cpu.cpp)
+target_include_directories(test_astc_spec PRIVATE "${CMAKE_SOURCE_DIR}/src"
+    "${CMAKE_SOURCE_DIR}/external/fmt/include" "${CMAKE_SOURCE_DIR}/external/boost")
+add_dependencies(test_astc_spec video_core yuzu_common common)
+target_link_libraries(test_astc_spec PRIVATE nxemu_test_support
+    $<TARGET_FILE:video_core> $<TARGET_FILE:yuzu_common> $<TARGET_FILE:common> fmt)
+nxemu_unit_test(test_astc_spec)
+
 option(NXEMU_BUILD_COPY_GPU_TESTS "Build the manual headless Vulkan copy integration test" OFF)
 if(NXEMU_BUILD_COPY_GPU_TESTS)
     add_executable(test_strided_copy_gpu strided_handles/gpu_copy.cpp
@@ -179,6 +188,17 @@ if(NXEMU_BUILD_COPY_GPU_TESTS)
     add_dependencies(test_fast_copy_gpu video_core yuzu_common common shader_recompiler sirit)
     target_link_libraries(test_fast_copy_gpu PRIVATE nxemu_test_support video_core
         Vulkan::Headers Vulkan::UtilityHeaders GPUOpen::VulkanMemoryAllocator ${CMAKE_DL_LIBS})
+    # ASTC compute decoder: spec blocks, GPU/CPU fuzz and "bench" (decode time)
+    find_package(Vulkan)
+    if(Vulkan_FOUND)
+        add_executable(test_astc_spec_gpu astc_spec/gpu.cpp)
+        target_include_directories(test_astc_spec_gpu PRIVATE "${CMAKE_SOURCE_DIR}/src"
+            "${CMAKE_BINARY_DIR}/src/yuzu_video_core/host_shaders/include"
+            "${CMAKE_SOURCE_DIR}/external/fmt/include" "${CMAKE_SOURCE_DIR}/external/boost")
+        add_dependencies(test_astc_spec_gpu video_core yuzu_common common host_shaders)
+        target_link_libraries(test_astc_spec_gpu PRIVATE nxemu_test_support Vulkan::Vulkan
+            $<TARGET_FILE:video_core> $<TARGET_FILE:yuzu_common> $<TARGET_FILE:common> fmt)
+    endif()
 endif()
 
 if(NOT MSVC)

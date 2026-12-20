@@ -18,6 +18,7 @@ UNIFORM(3) uint block_size;
 UNIFORM(4) uint x_shift;
 UNIFORM(5) uint block_height;
 UNIFORM(6) uint block_height_mask;
+UNIFORM(7) uint is_srgb;
 END_PUSH_CONSTANTS
 
 struct EncodingData {
@@ -742,7 +743,9 @@ uint UnquantizeTexelWeight(EncodingData val) {
     const uint bitlen_0_results[5] = {0, 16, 32, 48, 64};
     switch (encoding) {
     case JUST_BITS:
-        return FastReplicateTo6(bitval, bitlen);
+        // Bit replication to 6 bits, then [0,63] moves to [0,64] below (ASTC spec C.2.17)
+        result = FastReplicateTo6(bitval, bitlen);
+        break;
     case TRIT: {
         D = QuintTritValue(val);
         switch (bitlen) {
@@ -911,7 +914,8 @@ int FindLayout(uint mode) {
 void FillError(ivec3 coord) {
     for (uint j = 0; j < block_dims.y; j++) {
         for (uint i = 0; i < block_dims.x; i++) {
-            imageStore(dest_image, coord + ivec3(i, j, 0), vec4(0.0, 0.0, 0.0, 0.0));
+            // Opaque magenta, the LDR profile's error color (ASTC spec C.2.24)
+            imageStore(dest_image, coord + ivec3(i, j, 0), vec4(1.0, 0.0, 1.0, 1.0));
         }
     }
 }
@@ -922,13 +926,11 @@ void FillVoidExtentLDR(ivec3 coord) {
     const uint g_u = StreamBits(16);
     const uint b_u = StreamBits(16);
     const uint a_u = StreamBits(16);
-    const float a = float(a_u) / 65535.0f;
-    const float r = float(r_u) / 65535.0f;
-    const float g = float(g_u) / 65535.0f;
-    const float b = float(b_u) / 65535.0f;
+    // The top 8 bits of the 16-bit color, like interpolated texels
+    const vec4 color = vec4(uvec4(r_u, g_u, b_u, a_u) >> 8u) / 255.0f;
     for (uint j = 0; j < block_dims.y; j++) {
         for (uint i = 0; i < block_dims.x; i++) {
-            imageStore(dest_image, coord + ivec3(i, j, 0), vec4(r, g, b, a));
+            imageStore(dest_image, coord + ivec3(i, j, 0), color);
         }
     }
 }
@@ -1047,6 +1049,12 @@ void DecompressBlock(ivec3 coord) {
     const uint base_mode = base_cem & 3;
     const uint max_weight = DecodeMaxWeight(mode);
     const uint weight_bits = GetPackedBitSize(size_params, dual_plane, max_weight);
+    // More than 64 weights, or fewer than 24 or more than 96 weight bits, is an illegal block
+    if (size_params.x * size_params.y * (dual_plane ? 2 : 1) > 64 || weight_bits < 24 ||
+        weight_bits > 96) {
+        FillError(coord);
+        return;
+    }
     uint remaining_bits = 128 - weight_bits - total_bitsread;
     uint extra_cem_bits = 0;
     if (base_mode > 0) {
@@ -1061,6 +1069,7 @@ void DecompressBlock(ivec3 coord) {
             extra_cem_bits += 8;
             break;
         default:
+            FillError(coord);
             return;
         }
     }
@@ -1068,12 +1077,13 @@ void DecompressBlock(ivec3 coord) {
     const uint plane_selector_bits = dual_plane ? 2 : 0;
     remaining_bits -= plane_selector_bits;
     if (remaining_bits > 128) {
-        // Bad data, more remaining bits than 4 bytes
-        // return early
+        // The header and the weights take more than the block
+        FillError(coord);
         return;
     }
-    // Read color data...
+    // Read color data, the bits past it read as zero
     const uint color_data_bits = remaining_bits;
+    color_endpoint_data = uvec4(0);
     while (remaining_bits > 0) {
         const int nb = int(min(remaining_bits, 32U));
         const uint b = StreamBits(nb);
@@ -1109,6 +1119,22 @@ void DecompressBlock(ivec3 coord) {
         for (uint i = 0; i < num_partitions; i++) {
             color_endpoint_mode[i] = cem;
         }
+    }
+
+    // More than 18 color values, or fewer color bits than the smallest range needs, is an
+    // illegal block (ASTC spec C.2.22). HDR endpoint modes decode to the error color in the
+    // LDR profile; they are not decoded here.
+    // (vector form: a loop over the partitions makes 4x4 decoding 15 % slower)
+    const bvec4 used = lessThan(uvec4(0, 1, 2, 3), uvec4(num_partitions));
+    const uvec4 cem = color_endpoint_mode;
+    const uvec4 values = mix(uvec4(0), ((cem >> 2) + 1) << 1, used);
+    const uint num_color_values = values.x + values.y + values.z + values.w;
+    // HDR modes are 2, 3, 7, 11, 14 and 15
+    const uvec4 hdr_bits = (uvec4(0xC88Cu) >> cem) & uvec4(1);
+    const bool hdr_endpoints = any(notEqual(mix(uvec4(0), hdr_bits, used), uvec4(0)));
+    if (hdr_endpoints || num_color_values > 18 || color_data_bits < (13 * num_color_values + 4) / 5) {
+        FillError(coord);
+        return;
     }
 
     uvec4 endpoints0[4];
@@ -1163,12 +1189,15 @@ void DecompressBlock(ivec3 coord) {
             if (num_partitions > 1) {
                 local_partition = Select2DPartition(partition_setup, i, j);
             }
-            const uvec4 C0 = ReplicateByteTo16(endpoints0[local_partition]);
-            const uvec4 C1 = ReplicateByteTo16(endpoints1[local_partition]);
+            // Endpoints widen to 16 bits (sRGB: the low byte is 0x80) and the texel is the top 8
+            // bits of the interpolation (ASTC spec C.2.19)
+            const uvec4 e0 = endpoints0[local_partition];
+            const uvec4 e1 = endpoints1[local_partition];
+            const uvec4 C0 = is_srgb != 0u ? ((e0 << 8u) | uvec4(0x80u)) : ReplicateByteTo16(e0);
+            const uvec4 C1 = is_srgb != 0u ? ((e1 << 8u) | uvec4(0x80u)) : ReplicateByteTo16(e1);
             const uvec4 weight_vec = GetUnquantizedWeightVector(j, i, size_params, plane_index, dual_plane);
-            const vec4 Cf =
-                vec4((C0 * (uvec4(64) - weight_vec) + C1 * weight_vec + uvec4(32)) / 64);
-            const vec4 p = (Cf / 65535.0f);
+            const uvec4 C = (C0 * (uvec4(64) - weight_vec) + C1 * weight_vec + uvec4(32)) / 64u;
+            const vec4 p = vec4(C >> 8u) / 255.0f;
             imageStore(dest_image, coord + ivec3(i, j, 0), p.gbar);
         }
     }
