@@ -694,6 +694,9 @@ GraphicsPipeline::GraphicsPipeline(
         ASSERT(words <= pointer_windows.words.size());
         bindless_size = static_cast<u32>(sizeof(Shader::Backend::SPIRV::GraphicsPushConstants) + words * sizeof(u32));
     }
+    has_dimensions_queries = std::ranges::any_of(
+        StageInfo(0).texture_descriptors,
+        [](const Shader::TextureDescriptor& desc) { return UsesDimensionsStorage(desc, true); });
     watched_slots.Build(VideoCommon::Bindings::Reads{
         .uniforms = enabled_uniform_buffer_masks,
         .handles = handle_cbuf_masks,
@@ -1429,16 +1432,26 @@ void GraphicsPipeline::ConfigureImpl(bool is_indexed) {
         cached_view_binding = texture_cache.ViewBindingSignal();
         cached_view_content = texture_cache.ViewContentSignal();
     }
-    if (runtime_image_count != 0) {
+    const bool resolve_targets = !attachment_read_kinds.empty() || has_dimensions_queries;
+    if (resolve_targets || runtime_image_count != 0) {
         for (;;) {
             const u64 view_epoch = texture_cache.ImageViewEpoch();
-            const VideoCommon::RuntimeTextureTable& table = texture_cache.PrepareGraphicsTextureTable(runtime_image_count,
-                                                                          runtime_sampler_count);
-            if (views.empty() || view_epoch == texture_cache.ImageViewEpoch()) {
-                UpdateRuntimeTextureTable(table);
+            if (resolve_targets) {
+                texture_cache.UpdateRenderTargets(false);
+                updated_render_targets = true;
+            }
+            if (runtime_image_count != 0) {
+                const VideoCommon::RuntimeTextureTable& table =
+                    texture_cache.PrepareGraphicsTextureTable(runtime_image_count,
+                                                              runtime_sampler_count);
+                if (views.empty() || view_epoch == texture_cache.ImageViewEpoch()) {
+                    UpdateRuntimeTextureTable(table);
+                    break;
+                }
+            } else if (views.empty() || view_epoch == texture_cache.ImageViewEpoch()) {
                 break;
             }
-            // Resolving a table entry can replace a view used by a regular binding.
+            // Scaling an attachment or resolving a table can retire regular views.
             texture_cache.FillGraphicsImageViews<Spec::has_images>(views);
             cached_view_binding = 0;
         }
@@ -1446,7 +1459,6 @@ void GraphicsPipeline::ConfigureImpl(bool is_indexed) {
     }
     if (!attachment_read_kinds.empty()) {
         attachment_reads = SelectAttachmentReads(std::span(views.data(), views.size()));
-        updated_render_targets = true;
     }
 
     const VideoCommon::ImageViewInOut* texture_buffer_it{views.data()};
@@ -1851,6 +1863,12 @@ void GraphicsPipeline::PushInputAttachments() {
 
 bool GraphicsPipeline::ConfigurePublished(bool is_indexed, bool is_indirect) {
     if (!CanPublish()) {
+        return false;
+    }
+    // A vertex size query may need a substitute view only while its image is bound.
+    if (has_dimensions_queries &&
+        (maxwell3d->dirty.flags[VideoCommon::Dirty::RenderTargets] ||
+         published->bound_rt_generation != texture_cache.RenderTargetsGeneration())) {
         return false;
     }
     // Moved or resized descriptor tables raise the view binding signal
@@ -2336,7 +2354,6 @@ bool GraphicsPipeline::ReadTextureHandles() {
 
 u32 GraphicsPipeline::SelectAttachmentReads(std::span<VideoCommon::ImageViewInOut> views) {
     using Shader::Backend::SPIRV::NO_ATTACHMENT_READS;
-    texture_cache.UpdateRenderTargets(false);
     const Framebuffer* const framebuffer{texture_cache.GetFramebuffer()};
     if (framebuffer->Samples() != VK_SAMPLE_COUNT_1_BIT) {
         return NO_ATTACHMENT_READS;

@@ -272,6 +272,13 @@ void TestTargets() {
     Check(block.colors[2].kind == SurfaceKind::Volume && block.colors[2].block_slices_log2 == 2,
           "volume target");
     Check(block.colors[3].address == 0, "no target past the count");
+    TargetsBlock moved = block;
+    moved.colors[1].address += 0x1000;
+    Check(!(ChangesBetween(block, moved).groups & GroupBit(StateGroup::OutputFormats)),
+          "moving a target preserves the pipeline key");
+    moved.colors[1].address = 0;
+    Check(ChangesBetween(block, moved).groups & GroupBit(StateGroup::OutputFormats),
+          "unbinding a target invalidates the pipeline even with an unchanged format");
     Check(block.output_slots[0] == 2 && block.render_width == 1280 && block.render_height == 720 &&
               block.color_samples == 1 && block.depth_samples == 1 && block.depth.address == 0,
           "output slots, render area and samples");

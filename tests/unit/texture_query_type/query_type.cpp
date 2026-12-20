@@ -306,7 +306,7 @@ void CheckDimensions(const char *name, const std::vector<Use> &uses, bool expect
 
 // One path overwrites a screen coordinate. Only a use excluding that path
 // can replace the sample with a local attachment read.
-void CheckScreenPhi(bool inverse, bool independent, bool expect_local) {
+void CheckScreenPhi(bool inverse, bool independent, bool expect_local, bool gradient = false) {
   using Node = IR::AbstractSyntaxNode;
   ObjectPool<IR::Inst> pool;
   IR::Block entry{pool}, left{pool}, merge{pool}, sample{pool}, end{pool};
@@ -327,7 +327,7 @@ void CheckScreenPhi(bool inverse, bool independent, bool expect_local) {
   flags.type.Assign(TextureType::Color2D);
   IR::Inst* const read = body.ImageSampleImplicitLod(
       body.Imm32(0), body.CompositeConstruct(merged, y), {}, {}, {}, flags).Inst();
-  read->ReplaceOpcode(IR::Opcode::ImageSampleImplicitLod);
+  read->ReplaceOpcode(gradient ? IR::Opcode::ImageGradient : IR::Opcode::ImageSampleImplicitLod);
   IR::Program program{};
   program.stage = Stage::Fragment;
   program.blocks = {&entry, &left, &merge, &sample, &end};
@@ -354,6 +354,7 @@ void CheckScreenPhi(bool inverse, bool independent, bool expect_local) {
 
 int main() {
   CheckScreenPhi(true, false, true);
+  CheckScreenPhi(true, false, false, true);
   CheckScreenPhi(false, false, false);
   CheckScreenPhi(false, true, false);
   CheckDimensions("repeated queries", {{Op::Query}, {Op::Query}}, true);

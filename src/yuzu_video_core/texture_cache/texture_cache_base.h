@@ -292,6 +292,8 @@ public:
     };
     [[nodiscard]] GraphicsTables CurrentGraphicsTables() const;
 
+    [[nodiscard]] bool IsBoundRenderTarget(ImageId image_id) const;
+
     [[nodiscard]] const RenderTargets& CurrentRenderTargets() const noexcept {
         return render_targets;
     }
@@ -887,9 +889,6 @@ private:
     /// Synchronize image aliases, copying data if needed
     void SynchronizeAliases(ImageId image_id);
     u64 alias_sync_count = 0;
-
-    /// Whether `image_id` is one of the bound render targets.
-    [[nodiscard]] bool IsBoundRenderTarget(ImageId image_id) const;
 
     /// Syncs, now, the aliases of the bound targets that draws sampled after them.
     void SyncEagerAliases();

@@ -499,7 +499,8 @@ inline void PushImageDescriptors(TextureCache& texture_cache,
                     prev_slots = VideoCommon::Bindless::PackSlots(image_view.bindless_slot, slot);
                 } else {
                     prev_vk_image_view =
-                        UsesDimensionsStorage(desc, vertex_stage)
+                        UsesDimensionsStorage(desc, vertex_stage) && image_view.image_id &&
+                                texture_cache.IsBoundRenderTarget(image_view.image_id)
                             ? image_view.DimensionsView(texture_cache.GetRuntime())
                             : image_view.Handle(desc.type);
                     prev_vk_sampler = use_fallback_sampler ? sampler.HandleWithDefaultAnisotropy()

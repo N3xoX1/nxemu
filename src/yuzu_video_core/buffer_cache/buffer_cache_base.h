@@ -388,7 +388,7 @@ public:
             return {BufferId{}.index, 0U};
         }
         // The page table changes only when buffers are registered or unregistered
-        auto& memo = channel_state->watched_ranges[stage][index];
+        BufferCacheChannelInfo::WatchedRange& memo = channel_state->watched_ranges[stage][index];
         if (memo.generation == page_table_generation && memo.begin == begin && memo.end == end) {
             if (memo.whole != ~0U) {
                 return {memo.whole, slot_buffers[BufferId{memo.whole}].WriteVersion()};

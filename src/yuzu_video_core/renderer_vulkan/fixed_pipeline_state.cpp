@@ -225,7 +225,9 @@ void FixedPipelineState::RefreshFromRegisters(const Maxwell& regs,
 
     bool color_formats_changed = false;
     for (size_t i = 0; i < regs.rt.size(); ++i) {
-        const u8 format = static_cast<u8>(regs.rt[i].format);
+        const bool active = i < regs.rt_control.count && regs.rt[i].Address() != 0;
+        const u8 format = static_cast<u8>(active ? regs.rt[i].format
+                                                 : Tegra::RenderTargetFormat::NONE);
         color_formats_changed |= color_formats[i] != format;
         color_formats[i] = format;
     }
@@ -402,7 +404,10 @@ void FixedPipelineState::RefreshFromBlocks(const IR::DrawBlocks& blocks,
 
     bool color_formats_changed = false;
     for (size_t i = 0; i < color_formats.size(); ++i) {
-        const u8 format = ColorFormatNumber(targets.output_formats[i],
+        // Match the framebuffer even if an inactive MRT slot retains its format.
+        const u8 format = ColorFormatNumber(targets.colors[i].address != 0
+                                                ? targets.output_formats[i]
+                                                : PixelFormat::Invalid,
                                             ((targets.opaque_outputs >> i) & 1) != 0);
         color_formats_changed |= color_formats[i] != format;
         color_formats[i] = format;
@@ -652,8 +657,14 @@ void GuestPipelineState::Track(Tegra::Engines::Maxwell3D::DirtyState & dirty)
         mask[(offsetof(Regs, vertex_streams) + i * sizeof(Regs::VertexStream)) / 4] = Strides;
         mask[(offsetof(Regs, vertex_streams) + i * sizeof(Regs::VertexStream) + offsetof(Regs::VertexStream, frequency)) / 4] = VertexInput;
     }
-    for (size_t i = 0; i < 8; ++i)
-        mask[(offsetof(Regs, rt) + i * sizeof(Regs{}.rt[0]) + offsetof(std::remove_reference_t<decltype(Regs{}.rt[0])>, format)) / 4] = 1;
+    TRACK(rt_control);
+    for (size_t i = 0; i < Regs::NumRenderTargets; ++i) {
+        using Target = Regs::RenderTargetConfig;
+        const size_t base = offsetof(Regs, rt) + i * sizeof(Target);
+        mask[(base + offsetof(Target, format)) / 4] = 1;
+        mask[(base + offsetof(Target, address_low)) / 4] = 1;
+        mask[(base + offsetof(Target, address_high)) / 4] = 1;
+    }
     for (size_t i = 0; i < 16; ++i)
         mask[(offsetof(Regs, viewport_transform) + i * sizeof(Regs{}.viewport_transform[0]) + offsetof(std::remove_reference_t<decltype(Regs{}.viewport_transform[0])>, swizzle)) / 4] = Viewport;
 #undef TRACK
