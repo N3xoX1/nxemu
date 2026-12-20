@@ -56,15 +56,17 @@ import org.json.JSONObject
 import java.nio.ByteBuffer
 import java.util.Locale
 import java.util.concurrent.Executors
-import java.util.concurrent.RejectedExecutionException
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 
 class EmulationActivity : ComponentActivity(), SurfaceHolder.Callback, SensorEventListener {
-    private val executor = Executors.newSingleThreadExecutor { r ->
-        Thread(r, "nxemu-emu").apply { isDaemon = true }
-    }
+    private val executor = nativeExecutor
     private val nativeSurfaceSessionOpen = AtomicBoolean(false)
+    private val sessionToken = Any()
+    // The game this activity's native session runs; read and written on the native executor only.
+    private var runningPath: String? = null
+    private var runningProgramId = 0L
+    private var defaultLoadingImage: Drawable? = null
     private var explicitExit = false
     private var leavingApp = false
     private lateinit var pausedFrameImage: ImageView
@@ -103,20 +105,20 @@ class EmulationActivity : ComponentActivity(), SurfaceHolder.Callback, SensorEve
         }
     }
 
+    // Only the activity that owns the native session reacts to its program events.
     private val programEventListener: () -> Unit = {
-        try {
-            executor.execute {
-                when (NativeLibrary.processProgramEvents()) {
-                    NativeLibrary.PROGRAM_EVENT_RELOADED -> runOnUiThread { showLoading() }
-                    NativeLibrary.PROGRAM_EVENT_EXITED -> runOnUiThread { exitGame() }
-                    NativeLibrary.PROGRAM_EVENT_FAILED -> runOnUiThread {
-                        Toast.makeText(this, tr("Could not start the next part of this game."), Toast.LENGTH_LONG).show()
-                        exitGame()
-                    }
+        executor.execute {
+            if (sessionOwner !== sessionToken) {
+                return@execute
+            }
+            when (NativeLibrary.processProgramEvents()) {
+                NativeLibrary.PROGRAM_EVENT_RELOADED -> runOnUiThread { showLoading() }
+                NativeLibrary.PROGRAM_EVENT_EXITED -> runOnUiThread { exitGame() }
+                NativeLibrary.PROGRAM_EVENT_FAILED -> runOnUiThread {
+                    Toast.makeText(this, tr("Could not start the next part of this game."), Toast.LENGTH_LONG).show()
+                    exitGame()
                 }
             }
-        } catch (_: RejectedExecutionException) {
-            // The activity is closing and its teardown stops the game.
         }
     }
 
@@ -142,6 +144,7 @@ class EmulationActivity : ComponentActivity(), SurfaceHolder.Callback, SensorEve
         loadingCornerLogo = findViewById(R.id.loading_corner_logo)
         loadingCornerBanner = findViewById(R.id.loading_corner_banner)
         loadingImage = findViewById(R.id.loading_image)
+        defaultLoadingImage = loadingImage.drawable
         loadingTitle = findViewById(R.id.loading_title)
         loadingTitle.text = getString(R.string.app_name)
         findViewById<TextView>(R.id.loading_text).text = tr("Loading...")
@@ -197,9 +200,52 @@ class EmulationActivity : ComponentActivity(), SurfaceHolder.Callback, SensorEve
             finish()
             return
         }
-        executor.execute { loadRomInfo(path) }
+        val programId = intent.getLongExtra(EXTRA_PROGRAM_ID, 0L)
+        executor.execute { loadRomInfo(path, programId) }
 
         findViewById<SurfaceView>(R.id.emulation_surface).holder.addCallback(this)
+    }
+
+    // MainActivity sends a game here with REORDER_TO_FRONT: the same game resumes, another one replaces it in place.
+    // Starting a game unloads the running one, so a replacement that can't be opened is refused and the game stays.
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        val path = intent.getStringExtra(EXTRA_GAME_PATH)
+        val programId = intent.getLongExtra(EXTRA_PROGRAM_ID, 0L)
+        val currentPath = this.intent.getStringExtra(EXTRA_GAME_PATH)
+        val currentProgramId = this.intent.getLongExtra(EXTRA_PROGRAM_ID, 0L)
+        if (path.isNullOrEmpty() || isFinishing || (path == currentPath && (programId == 0L || programId == currentProgramId))) {
+            return
+        }
+        executor.execute {
+            val replacesGame = ownsSession()
+            if (replacesGame && !NativeLibrary.canOpenRom(path, programId)) {
+                Log.w(TAG, "Refused replacement game: $path")
+                runOnUiThread {
+                    Toast.makeText(this, tr("This game can't be opened."), Toast.LENGTH_LONG).show()
+                }
+                return@execute
+            }
+            runOnUiThread { switchGame(intent, path, programId) }
+        }
+    }
+
+    private fun switchGame(intent: Intent, path: String, programId: Long) {
+        if (isFinishing || isDestroyed) {
+            return
+        }
+        setIntent(intent)
+        clearPausedFrame()
+        stopPerfOverlay()
+        loadingTitle.text = getString(R.string.app_name)
+        loadingImage.setImageDrawable(defaultLoadingImage)
+        loadingIndicator.visibility = View.VISIBLE
+        updateInputOverlayVisibility()
+        executor.execute { loadRomInfo(path, programId) }
+        val surface = findViewById<SurfaceView>(R.id.emulation_surface).holder.surface
+        if (surface != null && surface.isValid) {
+            attachSurface(surface)
+        }
     }
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {
@@ -331,7 +377,9 @@ class EmulationActivity : ComponentActivity(), SurfaceHolder.Callback, SensorEve
             return
         }
         explicitExit = true
-        activeGamePath = null
+        if (sessionOwner === sessionToken) {
+            activeGamePath = null
+        }
         clearPausedFrame()
         finish()
     }
@@ -686,9 +734,9 @@ class EmulationActivity : ComponentActivity(), SurfaceHolder.Callback, SensorEve
         ).joinToString(" | ")
     }
 
-    private fun loadRomInfo(path: String) {
+    private fun loadRomInfo(path: String, programId: Long) {
         try {
-            val json = JSONObject(NativeLibrary.queryRomInfo(path, intent.getLongExtra(EXTRA_PROGRAM_ID, 0L)))
+            val json = JSONObject(NativeLibrary.queryRomInfo(path, programId))
             val title = json.optString("title")
             val icon = json.optString("icon")
             val logo = json.optString("logo")
@@ -761,9 +809,14 @@ class EmulationActivity : ComponentActivity(), SurfaceHolder.Callback, SensorEve
     override fun surfaceCreated(holder: SurfaceHolder) = Unit
 
     override fun surfaceChanged(holder: SurfaceHolder, format: Int, width: Int, height: Int) {
-        if (width <= 0 || height <= 0) {
-            return
+        if (width > 0 && height > 0) {
+            attachSurface(holder.surface)
         }
+    }
+
+    // Starts the intent's game on this surface, or just hands the surface over when that game already runs here.
+    // Starting a game unloads whatever the native session ran before, so a switch never overlaps two systems.
+    private fun attachSurface(surface: Surface) {
         val path = intent.getStringExtra(EXTRA_GAME_PATH)
         if (path.isNullOrEmpty()) {
             Log.e(TAG, "Missing EXTRA_GAME_PATH")
@@ -771,40 +824,55 @@ class EmulationActivity : ComponentActivity(), SurfaceHolder.Callback, SensorEve
             return
         }
         val programId = intent.getLongExtra(EXTRA_PROGRAM_ID, 0L)
-        val surface = holder.surface
         val ratio = resources.displayMetrics.density
         executor.execute {
             try {
-                if (!nativeSurfaceSessionOpen.get()) {
+                if (ownsSession() && path == runningPath && programId == runningProgramId) {
+                    NativeLibrary.surfaceChanged(surface)
+                } else {
+                    sessionOwner = sessionToken
+                    nativeSurfaceSessionOpen.set(false)
+                    runningPath = null
                     if (!NativeLibrary.emulationSurfaceReady(surface, ratio, path, programId)) {
                         Log.e(TAG, "emulationSurfaceReady returned false")
-                        runOnUiThread { finish() }
-                    } else {
-                        nativeSurfaceSessionOpen.set(true)
-                        activeGamePath = path
-                        activeProgramId = programId
-                        InputHandler.updateControllerData()
-                        unpauseIfBackgrounded()
-                        runOnUiThread { updatePauseLabel() }
+                        sessionOwner = null
+                        activeGamePath = null
+                        runOnUiThread { failedToStart() }
+                        return@execute
                     }
-                } else {
-                    NativeLibrary.surfaceChanged(surface)
-                    unpauseIfBackgrounded()
-                    runOnUiThread { updatePauseLabel() }
+                    nativeSurfaceSessionOpen.set(true)
+                    runningPath = path
+                    runningProgramId = programId
+                    activeGamePath = path
+                    activeProgramId = programId
+                    InputHandler.updateControllerData()
                 }
+                unpauseIfBackgrounded()
+                runOnUiThread { updatePauseLabel() }
             } catch (e: Throwable) {
                 Log.e(TAG, "surfaceChanged failed", e)
                 if (!nativeSurfaceSessionOpen.get()) {
-                    runOnUiThread { finish() }
+                    runOnUiThread { failedToStart() }
                 }
             }
         }
     }
 
+    private fun failedToStart() {
+        if (!isFinishing) {
+            Toast.makeText(this, tr("Could not start this game."), Toast.LENGTH_LONG).show()
+            finish()
+        }
+    }
+
+    private fun ownsSession() = nativeSurfaceSessionOpen.get() && sessionOwner === sessionToken
+
     override fun surfaceDestroyed(holder: SurfaceHolder) {
         try {
             executor.submit {
-                NativeLibrary.emulationSurfaceDestroyed()
+                if (ownsSession()) {
+                    NativeLibrary.emulationSurfaceDestroyed()
+                }
             }.get(120, TimeUnit.SECONDS)
         } catch (e: Exception) {
             Log.e(TAG, "emulationSurfaceDestroyed failed", e)
@@ -820,27 +888,20 @@ class EmulationActivity : ComponentActivity(), SurfaceHolder.Callback, SensorEve
         NativeLibrary.removeAppletsShownListener(appletsShownListener)
         stopPerfOverlay()
         stopAnimatedDrawables()
-        if (explicitExit && nativeSurfaceSessionOpen.get()) {
-            try {
-                executor.submit {
-                    try {
-                        NativeLibrary.emulationStopped()
-                    } finally {
-                        nativeSurfaceSessionOpen.set(false)
-                    }
-                }.get(60, TimeUnit.SECONDS)
-            } catch (e: Exception) {
-                Log.e(TAG, "onDestroy native teardown failed", e)
-                nativeSurfaceSessionOpen.set(false)
-            }
-        }
-        executor.shutdown()
+        // A newer EmulationActivity may already own the native session: only the owner stops it.
         try {
-            if (!executor.awaitTermination(30, TimeUnit.SECONDS)) {
-                executor.shutdownNow()
-            }
-        } catch (_: InterruptedException) {
-            executor.shutdownNow()
+            executor.submit {
+                if (explicitExit && ownsSession()) {
+                    NativeLibrary.emulationStopped()
+                }
+                nativeSurfaceSessionOpen.set(false)
+                if (sessionOwner === sessionToken) {
+                    sessionOwner = null
+                }
+            }.get(60, TimeUnit.SECONDS)
+        } catch (e: Exception) {
+            Log.e(TAG, "onDestroy native teardown failed", e)
+            nativeSurfaceSessionOpen.set(false)
         }
         super.onDestroy()
     }
@@ -856,6 +917,13 @@ class EmulationActivity : ComponentActivity(), SurfaceHolder.Callback, SensorEve
     }
 
     companion object {
+        // One thread for every native session call, shared by all EmulationActivity instances so a closing
+        // instance's teardown and the next instance's start run in order.
+        private val nativeExecutor = Executors.newSingleThreadExecutor { r ->
+            Thread(r, "nxemu-emu").apply { isDaemon = true }
+        }
+        @Volatile
+        private var sessionOwner: Any? = null
         private val resumeAfterBackground = AtomicBoolean(false)
         private val RADIANS_PER_ROTATION = (2.0 * Math.PI).toFloat()
         // Player 1 and handheld

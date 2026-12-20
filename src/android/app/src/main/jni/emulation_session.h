@@ -71,6 +71,7 @@ public:
     GameProperties QueryGameProperties(const std::string & path, uint64_t program_id);
     void SetDisabledAddOns(uint64_t program_id, const std::vector<std::string> & names);
     std::string QueryRomInfo(const std::string & path, uint64_t program_id);
+    bool CanOpenRom(const std::string & path, uint64_t program_id);
 
     std::array<double, 4> GetPerfStats();
     uint32_t GetShadersBuilding();

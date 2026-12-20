@@ -94,6 +94,7 @@ object NativeLibrary {
 
     external fun queryRomMetadata(path: String): String
     external fun queryRomInfo(path: String, programId: Long): String
+    external fun canOpenRom(path: String, programId: Long): Boolean
     external fun getPerfStats(): DoubleArray
     external fun getShadersBuilding(): Int
     external fun getFirmwareVersion(): String

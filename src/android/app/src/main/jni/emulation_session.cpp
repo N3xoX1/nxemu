@@ -328,6 +328,7 @@ bool EmulationSession::Run(ANativeWindow * native_window, float pixel_ratio, con
 
     m_rom_path = rom_path;
     m_program_id = program_id;
+    m_playing_program = 0;
     if (!StartProgramLocked(program_id, 0, -1, ApplicationLaunchType::FrontendInitiated, {}))
     {
         RestoreStubModulesLocked();
@@ -764,6 +765,22 @@ std::string EmulationSession::QueryRomInfo(const std::string & path, uint64_t pr
     obj["banner"] = EncodeRomImage(rom, &IRomInfo::ReadBanner);
     rom->Release();
     return JsonStyledWriter().write(obj);
+}
+
+bool EmulationSession::CanOpenRom(const std::string & path, uint64_t program_id)
+{
+    std::lock_guard lock(m_mutex);
+    if (path.empty() || !m_system_modules || !m_system_modules->IsValid())
+    {
+        return false;
+    }
+    IRomInfo * rom = m_system_modules->Modules().Systemloader().RomInfo(path.c_str(), program_id, 0);
+    if (rom == nullptr)
+    {
+        return false;
+    }
+    rom->Release();
+    return true;
 }
 
 std::array<double, 4> EmulationSession::GetPerfStats()
