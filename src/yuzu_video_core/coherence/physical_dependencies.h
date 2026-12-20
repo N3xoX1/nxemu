@@ -296,10 +296,12 @@ struct DependencyStats {
     std::uint64_t lifetime_violations = 0;
     std::uint64_t stale_version_accesses = 0;
 
-    // Diagnostic distances. The first conflict may be an overwrite.
+    // Diagnostic distances. First-read and first-overwrite conflicts are tracked separately.
     std::uint64_t first_consumers_recorded = 0;
     std::uint64_t compute_with_writes = 0;
-    std::uint64_t compute_immediate_consumer = 0; // first consumer is the very next command
+    std::uint64_t compute_first_read_consumer = 0;
+    std::uint64_t compute_first_waw_consumer = 0;
+    std::uint64_t compute_immediate_consumer = 0; // first conflict is the very next command
     std::uint64_t compute_delayed_consumer = 0;   // >= 1 intervening command before conflict
     std::uint64_t compute_independent_cmds_sum = 0;
     std::uint64_t compute_same_submission_consumer = 0;
@@ -941,7 +943,8 @@ private:
                                        WriteCertainty write_certainty);
     [[nodiscard]] std::size_t EstimateMemoryBytesLocked() const noexcept;
 
-    void RecordFirstConsumer(std::uint64_t producer_serial, const CommandRecord& consumer);
+    void RecordFirstConsumer(std::uint64_t producer_serial, const CommandRecord& consumer,
+                             bool is_read);
     void TouchResourceUse(const ResourceRef& ref, const CommandRecord& cmd);
     void ApplyWriteTrim(std::uint32_t entry_id, const PhysicalInterval& cut);
     CommandHazardSummary CommitActiveCommandLocked();

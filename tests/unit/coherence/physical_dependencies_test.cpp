@@ -1244,6 +1244,304 @@ void TestReviewRegressions() {
     tracker.SetPruneOnComplete(false);
 }
 
+void TestP2IntegrationAndOracleSuperset() {
+    // 1. Long-span multi-producer full-oracle validation (>32 cmds without reset) + windowed
+    //    superset check (window = 16) across PageChunk / PageBucket summaries.
+    {
+        PhysicalDependencyTracker tracker;
+        tracker.SetEnabled(true);
+        tracker.SetOracleEnabled(true, 0); // Full-history exact oracle
+        for (std::uint64_t i = 0; i < 80; ++i) {
+            assert(tracker.BeginCommand({.kind = CommandClass::Draw, .tick = 1 + (i / 10)}));
+            tracker.AddPhysicalAccess({
+                .range = {0x40000 + i * 64, 0x40000 + i * 64 + 64},
+                .intent = AccessIntent::Write,
+                .stage = AccessStage::RenderTarget,
+                .resource = {.domain = ResourceDomain::Buffer, .id = 1, .version = 1},
+            });
+            (void)tracker.EndCommand();
+        }
+        // Full-page and full-chunk reads spanning all 80 producers (>32 cmds apart).
+        for (int pass = 0; pass < 2; ++pass) {
+            assert(tracker.BeginCommand({.kind = CommandClass::Compute, .tick = 10ULL + static_cast<std::uint64_t>(pass)}));
+            tracker.AddPhysicalAccess({
+                .range = {0x40000, 0x80000},
+                .intent = AccessIntent::Read,
+                .stage = AccessStage::Texture,
+                .resource = {.domain = ResourceDomain::Buffer, .id = 1, .version = 1},
+            });
+            const CommandHazardSummary s = tracker.EndCommand();
+            assert(s.has_raw && s.raw_producer_count == 80 && s.latest_raw_producer == 80);
+            if (pass == 1) {
+                assert(s.used_chunk_summary);
+            }
+        }
+        AssertOracleClean(tracker.GetStats());
+
+        // Same long-span workload under windowed shadow oracle (window = 16): verifies both
+        // in-window exactness AND full-history superset invariants across cross-window commands.
+        tracker.Reset();
+        tracker.SetOracleEnabled(true, 16);
+        for (std::uint64_t i = 0; i < 96; ++i) {
+            assert(tracker.BeginCommand({.kind = CommandClass::Draw, .tick = 1 + (i / 16)}));
+            tracker.AddPhysicalAccess({
+                .range = {0x40000 + (i % 64) * 64, 0x40000 + (i % 64) * 64 + 64},
+                .intent = AccessIntent::Write,
+                .stage = AccessStage::RenderTarget,
+                .resource = {.domain = ResourceDomain::Buffer, .id = 1, .version = 1},
+            });
+            if (i >= 20 && (i % 5) == 0) {
+                tracker.AddPhysicalAccess({
+                    .range = {0x40000, 0x44000},
+                    .intent = AccessIntent::Read,
+                    .stage = AccessStage::Texture,
+                    .resource = {.domain = ResourceDomain::Buffer, .id = 1, .version = 1},
+                });
+            }
+            (void)tracker.EndCommand();
+        }
+        const DependencyStats st = tracker.GetStats();
+        assert(st.oracle_checked_commands == 96);
+        assert(st.oracle_window_resets > 0);
+        assert(st.oracle_excluded_cross_window > 0);
+        AssertOracleClean(st);
+    }
+
+    // 2. Sparse / discontinuous GMMU+SMMU image: page 0 -> phys A, page 1 -> phys B,
+    //    third-party page at A+4096 untouched, unmapped hole -> unknown, remap + mapping_gen.
+    {
+        PhysicalDependencyTracker tracker;
+        tracker.SetEnabled(true);
+        tracker.SetOracleEnabled(true, 0);
+        MockDeviceMemory dev;
+        MockGpuMemory gpu;
+        const std::uint64_t phys_a = 0x100000;
+        const std::uint64_t phys_b = 0x200000;
+        const std::uint64_t phys_unrelated = phys_a + 4096;
+        dev.MapPage(0x10000, phys_a);
+        dev.MapPage(0x11000, phys_b);
+        dev.MapPage(0x90000, phys_unrelated);
+        gpu.MapPage(0x50000, 0x10000);
+        gpu.MapPage(0x51000, 0x11000);
+
+        // Write sparse 2-page image through GMMU+SMMU.
+        assert(tracker.BeginCommand(
+            {.kind = CommandClass::Draw, .tick = 1, .mapping_gen = 1, .gpu_mapping_gen = gpu.gen}));
+        tracker.AddGuestAccess(gpu, dev, 0x50000, 8192, AccessIntent::Write,
+                               AccessStage::RenderTarget,
+                               {.domain = ResourceDomain::Image, .id = 10, .version = 1});
+        (void)tracker.EndCommand();
+
+        // Reading unrelated phys_a + 4096 must NOT report a false RAW dependency.
+        assert(tracker.BeginCommand(
+            {.kind = CommandClass::Compute, .tick = 2, .mapping_gen = 1, .gpu_mapping_gen = gpu.gen}));
+        tracker.AddDeviceAccess(dev, 0x90000, 4096, AccessIntent::Read, AccessStage::Texture,
+                                {.domain = ResourceDomain::Buffer, .id = 11, .version = 1});
+        assert(!tracker.EndCommand().has_raw);
+
+        // Reading phys_b (second discontinuous page) MUST report RAW.
+        assert(tracker.BeginCommand(
+            {.kind = CommandClass::Compute, .tick = 3, .mapping_gen = 1, .gpu_mapping_gen = gpu.gen}));
+        tracker.AddPhysicalAccess({.range = {phys_b, phys_b + 4096},
+                                   .intent = AccessIntent::Read,
+                                   .stage = AccessStage::Texture,
+                                   .resource = {.domain = ResourceDomain::Image, .id = 10, .version = 1}});
+        assert(tracker.EndCommand().has_raw);
+
+        // Reading 3-page GPU range with unmapped hole at 0x52000 MUST fall back to unknown.
+        assert(tracker.BeginCommand(
+            {.kind = CommandClass::Compute, .tick = 4, .mapping_gen = 1, .gpu_mapping_gen = gpu.gen}));
+        tracker.AddGuestAccess(gpu, dev, 0x50000, 12288, AccessIntent::Read,
+                               AccessStage::Texture,
+                               {.domain = ResourceDomain::Image, .id = 10, .version = 1});
+        assert(tracker.EndCommand().has_unknown);
+
+        // Remap GPU page 0x51000 to a fresh physical page with mapping_gen bump.
+        const std::uint64_t phys_c = 0x300000;
+        dev.MapPage(0x12000, phys_c);
+        gpu.MapPage(0x51000, 0x12000);
+        tracker.RecordMappingChange(2);
+        assert(tracker.BeginCommand(
+            {.kind = CommandClass::Draw, .tick = 5, .mapping_gen = 2, .gpu_mapping_gen = gpu.gen}));
+        tracker.AddGuestAccess(gpu, dev, 0x51000, 4096, AccessIntent::Write,
+                               AccessStage::RenderTarget,
+                               {.domain = ResourceDomain::Image, .id = 10, .version = 2});
+        (void)tracker.EndCommand();
+        // Old phys_b still retains producer 1; new phys_c has producer 5.
+        assert(tracker.QueryLiveProducers({phys_b, phys_b + 4096}).size() == 1);
+        assert(tracker.QueryLiveProducers({phys_b, phys_b + 4096}).front().cmd.serial == 1);
+        assert(tracker.QueryLiveProducers({phys_c, phys_c + 4096}).front().cmd.serial == 5);
+        AssertOracleClean(tracker.GetStats());
+    }
+
+    // 3. Partial clears: 2D sub-rect (PossiblePartial), 3D slice 0 vs slice 1, and D24S8 depth-only
+    //    clear preserving stencil aspect.
+    {
+        PhysicalDependencyTracker tracker;
+        tracker.SetEnabled(true);
+        tracker.SetOracleEnabled(true, 0);
+        const ResourceRef img3d{.domain = ResourceDomain::Image, .id = 20, .version = 1};
+        const ResourceRef img_ds{.domain = ResourceDomain::Image, .id = 21, .version = 1};
+
+        // 3D image: write full slices 0..1, then clear only slice 0.
+        assert(tracker.BeginCommand({.kind = CommandClass::Draw, .tick = 1}));
+        tracker.AddPhysicalAccess({.range = {0x500000, 0x504000},
+                                   .intent = AccessIntent::Write,
+                                   .stage = AccessStage::RenderTarget,
+                                   .resource = img3d,
+                                   .subresource = {.base_level = 0,
+                                                   .level_count = 1,
+                                                   .base_layer = 0,
+                                                   .layer_count = 2,
+                                                   .aspect_mask = static_cast<std::uint8_t>(ImageAspectBits::Color)}});
+        (void)tracker.EndCommand();
+        assert(tracker.BeginCommand({.kind = CommandClass::Clear, .tick = 2}));
+        tracker.AddPhysicalAccess({.range = {0x500000, 0x504000},
+                                   .intent = AccessIntent::Write,
+                                   .stage = AccessStage::Transfer,
+                                   .resource = img3d,
+                                   .subresource = {.base_level = 0,
+                                                   .level_count = 1,
+                                                   .base_layer = 0,
+                                                   .layer_count = 1,
+                                                   .aspect_mask = static_cast<std::uint8_t>(ImageAspectBits::Color)}});
+        (void)tracker.EndCommand();
+        // Reading slice 1 must depend ONLY on serial 1 (not cleared slice 0!).
+        assert(tracker.BeginCommand({.kind = CommandClass::Compute, .tick = 3}));
+        tracker.AddPhysicalAccess({.range = {0x500000, 0x504000},
+                                   .intent = AccessIntent::Read,
+                                   .stage = AccessStage::Texture,
+                                   .resource = img3d,
+                                   .subresource = {.base_level = 0,
+                                                   .level_count = 1,
+                                                   .base_layer = 1,
+                                                   .layer_count = 1,
+                                                   .aspect_mask = static_cast<std::uint8_t>(ImageAspectBits::Color)}});
+        const CommandHazardSummary slice1_read = tracker.EndCommand();
+        assert(slice1_read.has_raw && slice1_read.latest_raw_producer == 1 &&
+               slice1_read.raw_producer_count == 1);
+
+        // D24S8: write Depth+Stencil, then depth-only clear, then read Stencil only -> serial 4.
+        assert(tracker.BeginCommand({.kind = CommandClass::Draw, .tick = 4}));
+        tracker.AddPhysicalAccess({.range = {0x600000, 0x604000},
+                                   .intent = AccessIntent::Write,
+                                   .stage = AccessStage::DepthStencil,
+                                   .resource = img_ds,
+                                   .subresource = {.base_level = 0,
+                                                   .level_count = 1,
+                                                   .base_layer = 0,
+                                                   .layer_count = 1,
+                                                   .aspect_mask = static_cast<std::uint8_t>(ImageAspectBits::Depth) |
+                                                                  static_cast<std::uint8_t>(ImageAspectBits::Stencil)}});
+        (void)tracker.EndCommand();
+        assert(tracker.BeginCommand({.kind = CommandClass::Clear, .tick = 5}));
+        tracker.AddPhysicalAccess({.range = {0x600000, 0x604000},
+                                   .intent = AccessIntent::Write,
+                                   .stage = AccessStage::Transfer,
+                                   .resource = img_ds,
+                                   .subresource = {.base_level = 0,
+                                                   .level_count = 1,
+                                                   .base_layer = 0,
+                                                   .layer_count = 1,
+                                                   .aspect_mask = static_cast<std::uint8_t>(ImageAspectBits::Depth)}});
+        (void)tracker.EndCommand();
+        assert(tracker.BeginCommand({.kind = CommandClass::Compute, .tick = 6}));
+        tracker.AddPhysicalAccess({.range = {0x600000, 0x604000},
+                                   .intent = AccessIntent::Read,
+                                   .stage = AccessStage::Texture,
+                                   .resource = img_ds,
+                                   .subresource = {.base_level = 0,
+                                                   .level_count = 1,
+                                                   .base_layer = 0,
+                                                   .layer_count = 1,
+                                                   .aspect_mask = static_cast<std::uint8_t>(ImageAspectBits::Stencil)}});
+        const CommandHazardSummary stencil_read = tracker.EndCommand();
+        assert(stencil_read.has_raw && stencil_read.latest_raw_producer == 4 &&
+               stencil_read.raw_producer_count == 1);
+
+        // 2D sub-rect clear (PossiblePartial) preserves prior full-image producer.
+        assert(tracker.BeginCommand({.kind = CommandClass::Clear, .tick = 7}));
+        tracker.AddPhysicalAccess({.range = {0x500000, 0x504000},
+                                   .intent = AccessIntent::Write,
+                                   .stage = AccessStage::Transfer,
+                                   .resource = img3d,
+                                   .subresource = {.base_level = 0,
+                                                   .level_count = 1,
+                                                   .base_layer = 0,
+                                                   .layer_count = 2,
+                                                   .aspect_mask = static_cast<std::uint8_t>(ImageAspectBits::Color)},
+                                   .write_certainty = WriteCertainty::PossiblePartial});
+        (void)tracker.EndCommand();
+        assert(tracker.BeginCommand({.kind = CommandClass::Compute, .tick = 8}));
+        tracker.AddPhysicalAccess({.range = {0x500000, 0x504000},
+                                   .intent = AccessIntent::Read,
+                                   .stage = AccessStage::Texture,
+                                   .resource = img3d,
+                                   .subresource = {.base_level = 0,
+                                                   .level_count = 1,
+                                                   .base_layer = 1,
+                                                   .layer_count = 1,
+                                                   .aspect_mask = static_cast<std::uint8_t>(ImageAspectBits::Color)}});
+        const CommandHazardSummary after_partial = tracker.EndCommand();
+        assert(after_partial.has_raw && after_partial.raw_producer_count == 2);
+
+        // 3D image views (`is_3d = true`): slice 0 write + slice 1 read conservatively overlap
+        // because 3D block-linear Z-slices share physical tiles.
+        const ResourceRef img_vol{.domain = ResourceDomain::Image, .id = 22, .version = 1};
+        assert(tracker.BeginCommand({.kind = CommandClass::Draw, .tick = 9}));
+        tracker.AddPhysicalAccess({.range = {0x610000, 0x614000},
+                                   .intent = AccessIntent::Write,
+                                   .stage = AccessStage::RenderTarget,
+                                   .resource = img_vol,
+                                   .subresource = {.base_level = 0,
+                                                   .level_count = 1,
+                                                   .base_layer = 0,
+                                                   .layer_count = 1,
+                                                   .aspect_mask = static_cast<std::uint8_t>(
+                                                       ImageAspectBits::Color),
+                                                   .is_3d = true}});
+        (void)tracker.EndCommand();
+        assert(tracker.BeginCommand({.kind = CommandClass::Compute, .tick = 10}));
+        tracker.AddPhysicalAccess({.range = {0x610000, 0x614000},
+                                   .intent = AccessIntent::Read,
+                                   .stage = AccessStage::Texture,
+                                   .resource = img_vol,
+                                   .subresource = {.base_level = 0,
+                                                   .level_count = 1,
+                                                   .base_layer = 1,
+                                                   .layer_count = 1,
+                                                   .aspect_mask = static_cast<std::uint8_t>(
+                                                       ImageAspectBits::Color),
+                                                   .is_3d = true}});
+        assert(tracker.EndCommand().has_raw);
+        AssertOracleClean(tracker.GetStats());
+    }
+
+    // 4. Separate compute first-read vs first-WAW overwrite metrics (P2 #7).
+    {
+        PhysicalDependencyTracker tracker;
+        tracker.SetEnabled(true);
+        // Compute 1 -> read by Draw 2 (first_read = 1)
+        assert(tracker.BeginCommand({.kind = CommandClass::Compute, .tick = 1}));
+        tracker.AddPhysicalAccess({.range = {0x700000, 0x700100}, .intent = AccessIntent::Write});
+        (void)tracker.EndCommand();
+        assert(tracker.BeginCommand({.kind = CommandClass::Draw, .tick = 1}));
+        tracker.AddPhysicalAccess({.range = {0x700000, 0x700100}, .intent = AccessIntent::Read});
+        (void)tracker.EndCommand();
+        // Compute 3 -> overwritten by Compute 4 without any read (first_waw = 1)
+        assert(tracker.BeginCommand({.kind = CommandClass::Compute, .tick = 2}));
+        tracker.AddPhysicalAccess({.range = {0x701000, 0x701100}, .intent = AccessIntent::Write});
+        (void)tracker.EndCommand();
+        assert(tracker.BeginCommand({.kind = CommandClass::Compute, .tick = 2}));
+        tracker.AddPhysicalAccess({.range = {0x701000, 0x701100}, .intent = AccessIntent::Write});
+        (void)tracker.EndCommand();
+        const DependencyStats st = tracker.GetStats();
+        assert(st.compute_with_writes == 3);
+        assert(st.compute_first_read_consumer == 1);
+        assert(st.compute_first_waw_consumer == 1);
+    }
+}
+
 } // namespace
 
 int main() {
@@ -1255,6 +1553,7 @@ int main() {
     TestWindowedShadowOracleMode();
     TestSection18AcceptanceSuite();
     TestReviewRegressions();
-    std::printf("PASS: physical_dependencies_test (all invariants + Section 18 + 1200-cmd oracle fuzz)\n");
+    TestP2IntegrationAndOracleSuperset();
+    std::printf("PASS: physical_dependencies_test (all invariants + Section 18 + P2 + oracle fuzz)\n");
     return 0;
 }

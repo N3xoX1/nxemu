@@ -1204,7 +1204,7 @@ bool PhysicalDependencyTracker::IsAliasConflict(const PhysicalAccess& producer,
 }
 
 void PhysicalDependencyTracker::RecordFirstConsumer(std::uint64_t producer_serial,
-                                                    const CommandRecord& consumer) {
+                                                    const CommandRecord& consumer, bool is_read) {
     const std::unordered_map<std::uint64_t, ProducerTrack>::iterator it =
         m_writers.find(producer_serial);
     if (it == m_writers.end() || it->second.consumed) {
@@ -1214,6 +1214,11 @@ void PhysicalDependencyTracker::RecordFirstConsumer(std::uint64_t producer_seria
     m_writers.erase(it);
     ++m_stats.first_consumers_recorded;
     if (IsComputeClass(track.kind)) {
+        if (is_read) {
+            ++m_stats.compute_first_read_consumer;
+        } else {
+            ++m_stats.compute_first_waw_consumer;
+        }
         const std::uint64_t distance =
             consumer.serial > producer_serial ? consumer.serial - producer_serial : 1;
         if (distance <= 1) {
@@ -1962,7 +1967,7 @@ CommandHazardSummary PhysicalDependencyTracker::CommitActiveCommandLocked() {
                     }
                 }
                 for (const std::uint64_t serial : to_consume) {
-                    RecordFirstConsumer(serial, cmd);
+                    RecordFirstConsumer(serial, cmd, true);
                 }
             }
             if (latest != 0) {
@@ -1989,7 +1994,7 @@ CommandHazardSummary PhysicalDependencyTracker::CommitActiveCommandLocked() {
                 ++m_stats.raw_hazards;
                 if (e.unconsumed) [[unlikely]] {
                     e.unconsumed = false;
-                    RecordFirstConsumer(e.cmd.serial, cmd);
+                    RecordFirstConsumer(e.cmd.serial, cmd, true);
                 }
                 record_hazard_meta(e.cmd, &e.access, &r.access);
             }
@@ -2042,7 +2047,7 @@ CommandHazardSummary PhysicalDependencyTracker::CommitActiveCommandLocked() {
                         std::max(summary.latest_raw_producer, uw->serial);
                     push_raw_serial(uw->serial);
                     ++m_stats.raw_hazards;
-                    RecordFirstConsumer(uw->serial, cmd);
+                    RecordFirstConsumer(uw->serial, cmd, true);
                     record_hazard_meta(*uw, nullptr, nullptr);
                 }
             }
@@ -2146,7 +2151,7 @@ CommandHazardSummary PhysicalDependencyTracker::CommitActiveCommandLocked() {
                     }
                 }
                 for (const std::uint64_t serial : to_consume) {
-                    RecordFirstConsumer(serial, cmd);
+                    RecordFirstConsumer(serial, cmd, false);
                 }
             }
             if (latest_w != 0) {
@@ -2229,7 +2234,7 @@ CommandHazardSummary PhysicalDependencyTracker::CommitActiveCommandLocked() {
                 ++m_stats.waw_hazards;
                 if (e.unconsumed) [[unlikely]] {
                     e.unconsumed = false;
-                    RecordFirstConsumer(e.cmd.serial, cmd);
+                    RecordFirstConsumer(e.cmd.serial, cmd, false);
                 }
                 record_hazard_meta(e.cmd, &e.access, &w.access);
             }
@@ -2276,7 +2281,7 @@ CommandHazardSummary PhysicalDependencyTracker::CommitActiveCommandLocked() {
                         std::max(summary.latest_waw_producer, uw->serial);
                     PushCandidateSerial(m_seen_waw_scratch, uw->serial);
                     ++m_stats.waw_hazards;
-                    RecordFirstConsumer(uw->serial, cmd);
+                    RecordFirstConsumer(uw->serial, cmd, false);
                     record_hazard_meta(*uw, nullptr, nullptr);
                 }
             }
@@ -2602,6 +2607,69 @@ CommandHazardSummary PhysicalDependencyTracker::EndCommand() {
             const CommandHazardSummary expected =
                 m_oracle.EvaluateAndAppend(shadow_cmd, o_reads, o_writes);
             compare_oracle(expected, tested);
+
+            // Independently verify that the full-history tracker (`actual`) is a sound superset
+            // of the in-window oracle (`expected`), even on commands with cross-window history.
+            const std::uint64_t serial_offset = cmd.serial - tested.serial;
+            bool superset_violation = false;
+            if (expected.has_raw) {
+                if (!actual.has_raw) {
+                    ++m_stats.oracle_missed_raw;
+                    superset_violation = true;
+                } else if (actual.latest_raw_producer <
+                               expected.latest_raw_producer + serial_offset ||
+                           (actual.producer_sets_complete && expected.producer_sets_complete &&
+                            actual.raw_producer_count < expected.raw_producer_count)) {
+                    ++m_stats.oracle_producer_mismatch;
+                    superset_violation = true;
+                }
+            } else if (!cross_window && actual.has_raw) {
+                ++m_stats.oracle_false_pos_raw;
+                superset_violation = true;
+            }
+            if (expected.has_war) {
+                if (!actual.has_war) {
+                    ++m_stats.oracle_missed_war;
+                    superset_violation = true;
+                } else if (actual.latest_war_producer <
+                               expected.latest_war_producer + serial_offset ||
+                           (actual.war_queue_mask & expected.war_queue_mask) !=
+                               expected.war_queue_mask) {
+                    ++m_stats.oracle_producer_mismatch;
+                    superset_violation = true;
+                } else {
+                    for (std::size_t q = 0; q < CommandHazardSummary::kTrackedQueues; ++q) {
+                        if (expected.latest_war_by_queue[q] != 0 &&
+                            actual.latest_war_by_queue[q] <
+                                expected.latest_war_by_queue[q] + serial_offset) {
+                            ++m_stats.oracle_producer_mismatch;
+                            superset_violation = true;
+                            break;
+                        }
+                    }
+                }
+            } else if (!cross_window && actual.has_war) {
+                ++m_stats.oracle_false_pos_war;
+                superset_violation = true;
+            }
+            if (expected.has_waw) {
+                if (!actual.has_waw) {
+                    ++m_stats.oracle_missed_waw;
+                    superset_violation = true;
+                } else if (actual.latest_waw_producer <
+                               expected.latest_waw_producer + serial_offset ||
+                           (actual.producer_sets_complete && expected.producer_sets_complete &&
+                            actual.waw_producer_count < expected.waw_producer_count)) {
+                    ++m_stats.oracle_producer_mismatch;
+                    superset_violation = true;
+                }
+            } else if (!cross_window && actual.has_waw) {
+                ++m_stats.oracle_false_pos_waw;
+                superset_violation = true;
+            }
+            if (superset_violation) {
+                ++m_stats.oracle_mismatches_by_class[class_idx];
+            }
         } else {
             const CommandHazardSummary expected =
                 m_oracle.EvaluateAndAppend(cmd, o_reads, o_writes);
@@ -2992,9 +3060,11 @@ std::string PhysicalDependencyTracker::FormatReport() const {
         "live_entries %zu (peak %zu, pages %zu, large %zu, mem %.1f KiB, peak_mem %.1f KiB)\n"
         "  invariants: mapping_changes %llu, stale_mapping %llu, retires %llu, "
         "lifetime_violations %llu, stale_version %llu\n"
-        "  lot3/4 readiness: first_conflicts %llu, compute_writes %llu "
-        "(immediate %llu, delayed %llu, avg_intervening_cmds %.2f, same_sub %llu, cross_sub %llu), "
-        "transfers %llu (adj_indep %llu, adj_dep %llu), barriers %llu (no_access_since_previous %llu)\n",
+        "  lot3/4 readiness (diagnostic upper bounds): first_conflicts %llu, compute_writes %llu "
+        "(first_read %llu, first_waw %llu, immediate %llu, delayed %llu, avg_intervening_cmds %.2f, "
+        "same_sub %llu, cross_sub %llu), "
+        "transfers %llu (adj_indep_upper_bound %llu, adj_dep %llu), "
+        "barriers %llu (no_access_since_previous_upper_bound %llu)\n",
         static_cast<unsigned long long>(s.total_commands),
         static_cast<unsigned long long>(s.total_accesses),
         static_cast<unsigned long long>(s.read_accesses),
@@ -3021,6 +3091,8 @@ std::string PhysicalDependencyTracker::FormatReport() const {
         static_cast<unsigned long long>(s.stale_version_accesses),
         static_cast<unsigned long long>(s.first_consumers_recorded),
         static_cast<unsigned long long>(s.compute_with_writes),
+        static_cast<unsigned long long>(s.compute_first_read_consumer),
+        static_cast<unsigned long long>(s.compute_first_waw_consumer),
         static_cast<unsigned long long>(s.compute_immediate_consumer),
         static_cast<unsigned long long>(s.compute_delayed_consumer),
         s.compute_delayed_consumer != 0
@@ -3057,14 +3129,19 @@ std::string PhysicalDependencyTracker::FormatReport() const {
     }
 
     if (s.oracle_checked_commands != 0) {
+        const std::uint64_t exact_full_checks =
+            s.oracle_checked_commands >= s.oracle_excluded_cross_window
+                ? s.oracle_checked_commands - s.oracle_excluded_cross_window
+                : 0;
         std::snprintf(
             buf, sizeof(buf),
-            "  oracle check: commands %llu, window_resets %llu, excluded_cross_window %llu, "
-            "missed (RAW %llu, WAR %llu, WAW %llu), "
+            "  oracle check: commands %llu (in_window_exact %llu, cross_window_superset %llu, "
+            "window_resets %llu), missed (RAW %llu, WAR %llu, WAW %llu), "
             "false_pos (RAW %llu, WAR %llu, WAW %llu), producer_mismatch %llu\n",
             static_cast<unsigned long long>(s.oracle_checked_commands),
-            static_cast<unsigned long long>(s.oracle_window_resets),
+            static_cast<unsigned long long>(exact_full_checks),
             static_cast<unsigned long long>(s.oracle_excluded_cross_window),
+            static_cast<unsigned long long>(s.oracle_window_resets),
             static_cast<unsigned long long>(s.oracle_missed_raw),
             static_cast<unsigned long long>(s.oracle_missed_war),
             static_cast<unsigned long long>(s.oracle_missed_waw),
