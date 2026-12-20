@@ -187,8 +187,8 @@ PixelLocalRead ClassifyRead(const IR::Program& program, IR::Inst& inst,
     switch (inst.GetOpcode()) {
     case Opcode::ImageSampleImplicitLod:
     case Opcode::ImageSampleExplicitLod:
-    case Opcode::ImageGradient:
-        // A single level view makes the level of detail irrelevant
+        // Explicit gradients can widen the anisotropic footprint even on one mip.
+        // Only ordinary screen-aligned samples qualify here.
         if (!inst.Arg(3).IsEmpty() ||
             !IsScreenPositionCoordinate(program, inst.Arg(1), screen_position_generics, conditions)) {
             return PixelLocalRead::None;

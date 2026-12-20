@@ -186,15 +186,18 @@ public:
         Track<&vk::DeviceDispatch::vkCmdBeginQuery, &Segment::queries>();
     }
     bool Open(const char* path) {
-        try {
-            pool = device.GetLogical().CreateQueryPool({
-                .sType = VK_STRUCTURE_TYPE_QUERY_POOL_CREATE_INFO,
-                .queryType = VK_QUERY_TYPE_TIMESTAMP,
-                .queryCount = Slots * Capacity,
-            });
-        } catch (const vk::Exception&) {
+        const VkQueryPoolCreateInfo info{
+            .sType = VK_STRUCTURE_TYPE_QUERY_POOL_CREATE_INFO,
+            .queryType = VK_QUERY_TYPE_TIMESTAMP,
+            .queryCount = Slots * Capacity,
+        };
+        const vk::DeviceDispatch& dispatch = device.GetDispatchLoader();
+        const VkDevice logical = *device.GetLogical();
+        VkQueryPool handle{};
+        if (dispatch.vkCreateQueryPool(logical, &info, nullptr, &handle) != VK_SUCCESS) {
             return false;
         }
+        pool = vk::QueryPool(handle, logical, dispatch);
         device.GetLogical().ResetQueryPool(*pool, 0, Slots * Capacity);
         file = std::fopen(path, "w");
         if (!file) {

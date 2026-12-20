@@ -537,6 +537,12 @@ template <typename BufferWriteVersionFn, typename UnreportedWritesFn>
         }
         // An upload of bytes written unreported bumps the version without raising the content
         // signal: a synchronization checks the versions too
+        // An inline engine write can touch bytes outside every registered buffer.
+        // No per-buffer version covers the whole handle range in that case.
+        if (!slot_dirty && content_changed && snap.buffer_id == ~u32{0} &&
+            (w.flags & WatchedSlot::FLAG_HANDLES) != 0 && snap.range_begin < snap.range_end) {
+            slot_dirty = true;
+        }
         if (!slot_dirty && (content_changed || synchronized) &&
             (snap.buffer_id == 0 ||
              buffer_write_version(snap.buffer_id, snap.range_begin, snap.range_end) !=

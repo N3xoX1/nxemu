@@ -171,7 +171,8 @@ int main() try {
           "unused blend controls trigger capture");
     Check(tracked(offsetof(Maxwell, vertex_streams) + offsetof(Maxwell::VertexStream, frequency)), "Vertex divisor change untracked");
     Check(!tracked(offsetof(Maxwell, vertex_streams) + offsetof(Maxwell::VertexStream, address_low)), "Vertex address triggers recipe capture");
-    Check(!tracked(offsetof(Maxwell, rt)), "Render target address triggers recipe capture");
+    Check(tracked(offsetof(Maxwell, rt)) && tracked(offsetof(Maxwell, rt_control)),
+          "Render target presence is untracked");
     Check(tracked(offsetof(Maxwell, viewport_transform) + offsetof(std::remove_reference_t<decltype(Maxwell{}.viewport_transform[0])>, swizzle)), "Viewport swizzle untracked");
     // Disabled vertex metadata cannot affect guest recipes or projected keys.
     // Exercise all host classes, HLE/plain, and full-size transform-feedback keys.
@@ -275,6 +276,8 @@ int main() try {
             }
             if (dirty_viewport) regs->viewport_transform[0].swizzle.raw=step;
             regs->vertex_streams[0].enable.Assign(step%2);
+            regs->rt_control.count.Assign(1);
+            regs->rt[0].address_low = 0x10000;
             regs->rt[0].format = step%6==0 ? Tegra::RenderTargetFormat::NONE
                                           : Tegra::RenderTargetFormat::A8B8G8R8_UNORM;
             regs->vertex_streams[0].stride.Assign(step*4);
@@ -385,6 +388,8 @@ int main() try {
         }
         leftovers->vertex_stream_instances.is_instanced[3] = 1;
         leftovers->vertex_streams[3].frequency = 7;
+        leftovers->rt_control.count.Assign(1);
+        leftovers->rt[0].address_low = 0x10000;
         leftovers->rt[0].format = Tegra::RenderTargetFormat::A8B8G8R8_UNORM;
         leftovers->color_mask[0].R.Assign(1);
         leftovers->color_mask[1].G.Assign(1);
@@ -445,7 +450,14 @@ int main() try {
         Check(state.binding_divisors[3] != 0, "divisor was lost across draws");
         draw(first_two, false);
         Check(state == key_of(first_two), "the narrower shader's key changed after a wider one");
+        const auto single = key_of(first_two);
         leftovers->rt[1].format = Tegra::RenderTargetFormat::A8B8G8R8_UNORM;
+        leftovers->rt[1].address_low = 0x20000;
+        Check(key_of(first_two) == single, "stale format past the count enabled MRT");
+        leftovers->rt_control.count.Assign(2);
+        leftovers->rt[1].address_low = 0;
+        Check(key_of(first_two) == single, "unbound second target enabled MRT");
+        leftovers->rt[1].address_low = 0x20000;
         draw(first_two, false);
         Check(state == key_of(first_two), "draw key differs from the projected key after a target was bound");
         Check(state.attachments[1].raw != 0, "the write mask of a newly bound target was lost");
