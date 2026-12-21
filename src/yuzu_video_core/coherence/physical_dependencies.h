@@ -251,6 +251,9 @@ struct CommandHazardSummary {
     // A negative alias/tick result is not proof of independence for an unknown extent.
     bool has_unknown = false;
     bool producer_sets_complete = true;
+    // A graphics tick is a retention fence, not a proof of host visibility.
+    bool has_host_dependency = false;
+    bool pending_host_publication = false;
     std::uint64_t latest_raw_producer = 0;
     std::uint64_t latest_war_producer = 0;
     std::uint64_t latest_waw_producer = 0;
@@ -537,6 +540,34 @@ public:
     /// Returns true if this call opened a new command scope (caller must call `EndCommand`).
     bool BeginCommand(const CommandDescriptor& desc, bool tentative = false);
     void AbortCommand();
+
+    // A callback owns a copy until it publishes or is discarded. No tracker
+    // pointer in its deleter: callbacks may outlive their rasterizer on teardown.
+    using Publication = std::shared_ptr<const std::uint8_t>;
+    [[nodiscard]] Publication BeginHostPublication();
+
+    template <typename DeviceMemory>
+    void PublishQuery(const DeviceMemory& memory, std::uint64_t address, std::uint64_t bytes,
+                      std::uint64_t tick, std::uint64_t generation, std::uint16_t skip_mask = 0) {
+        const bool owns = BeginCommand({.kind = CommandClass::Query, .tick = tick,
+                                        .mapping_gen = generation});
+        // Only bytes which the callback actually stored can replace producers.
+        for (std::uint64_t i = 0; i < bytes && i < 16;) {
+            if ((skip_mask >> i) & 1u) {
+                ++i;
+                continue;
+            }
+            const std::uint64_t begin = i++;
+            while (i < bytes && i < 16 && !((skip_mask >> i) & 1u)) {
+                ++i;
+            }
+            AddDeviceAccess(memory, address + begin, i - begin, AccessIntent::Write,
+                            AccessStage::Query, ResourceRef{.domain = ResourceDomain::Query});
+        }
+        if (owns) {
+            (void)EndCommand();
+        }
+    }
 
     void AddPhysicalAccess(const PhysicalAccess& access);
     void AddUnknownAccess(AccessIntent intent, AccessStage stage, ResourceRef resource = {});
@@ -1019,6 +1050,8 @@ private:
     std::uint32_t m_pass_counter = 1;
     std::uint64_t m_query_epoch = 0;
     std::uint64_t m_latest_mapping_gen = 0;
+    Publication m_publications;
+    std::uint64_t m_graphics_completed = 0;
 
     // Cache the current producer inline. Only interleaved command scopes need
     // extra storage. Never wait for another thread while holding a cache lock.

@@ -660,6 +660,7 @@ void PhysicalDependencyTracker::Reset() {
     m_pass_counter = 1;
     m_query_epoch = 0;
     m_latest_mapping_gen = 0;
+    m_graphics_completed = 0;
     m_has_active_command = false;
     m_suspended.clear();
     m_interleaved = false;
@@ -1341,6 +1342,14 @@ void PhysicalDependencyTracker::ApplyWriteTrim(std::uint32_t entry_id,
     }
 }
 
+PhysicalDependencyTracker::Publication PhysicalDependencyTracker::BeginHostPublication() {
+    std::scoped_lock lock{m_mutex};
+    if (!m_publications) {
+        m_publications = std::make_shared<const std::uint8_t>();
+    }
+    return m_publications;
+}
+
 void PhysicalDependencyTracker::AbortCommand() {
     std::scoped_lock lock{m_mutex};
     if (SelectRecordingLocked() && m_tentative) {
@@ -1658,6 +1667,11 @@ CommandHazardSummary PhysicalDependencyTracker::CommitActiveCommandLocked() {
             }
         }
     }
+    const auto host = [](CommandClass kind) {
+        return kind == CommandClass::CpuWrite || kind == CommandClass::CpuReadback ||
+               kind == CommandClass::Query;
+    };
+    summary.has_host_dependency = host(cmd.kind);
     summary.has_unknown = cmd_has_unknown;
     if (cmd_has_unknown) {
         ++m_stats.unknown_commands_by_class[class_idx];
@@ -1765,6 +1779,7 @@ CommandHazardSummary PhysicalDependencyTracker::CommitActiveCommandLocked() {
     const auto record_hazard_meta = [&](const CommandRecord& producer,
                                         const PhysicalAccess* prod_access,
                                         const PhysicalAccess* cons_access) {
+        summary.has_host_dependency |= host(producer.kind);
         summary.has_unknown |= prod_access == nullptr || cons_access == nullptr;
         if (producer.tick != cmd.tick) {
             summary.has_cross_tick = true;
@@ -2588,8 +2603,14 @@ CommandHazardSummary PhysicalDependencyTracker::EndCommand() {
         }
         AddUnknownAccessLocked(AccessIntent::ReadWrite, AccessStage::Host, {});
     }
+    if (m_active_command.kind == CommandClass::Query &&
+        m_active_command.tick <= m_graphics_completed) {
+        // A fence callback can run after pruning the submission that issued it.
+        // Keep this new publication until a subsequent completion.
+        m_active_command.tick = m_graphics_completed + 1;
+    }
     const CommandRecord cmd = m_active_command;
-    const CommandHazardSummary actual = CommitActiveCommandLocked();
+    CommandHazardSummary actual = CommitActiveCommandLocked();
 
     if (m_oracle_enabled) {
         std::vector<OrderedReferenceOracle::RecordedAccess> o_reads;
@@ -2787,6 +2808,11 @@ CommandHazardSummary PhysicalDependencyTracker::EndCommand() {
     m_pending_reads.clear();
     m_pending_writes.clear();
     m_has_active_command = false;
+    if (m_publications && m_publications.use_count() > 1) {
+        actual.pending_host_publication = true;
+        actual.producer_sets_complete = false;
+        m_last_command = {};
+    }
     return actual;
 }
 
@@ -2978,6 +3004,7 @@ std::size_t PhysicalDependencyTracker::PruneCompleted(const TimelinePoint& compl
     }
     std::scoped_lock lock{m_mutex};
     ++m_stats.prune_calls;
+    m_graphics_completed = std::max(m_graphics_completed, completed.Get(QueueId::Graphics));
     if (m_oracle_enabled) {
         m_oracle.PruneCompleted(completed);
         if (m_shadow_tracker) {

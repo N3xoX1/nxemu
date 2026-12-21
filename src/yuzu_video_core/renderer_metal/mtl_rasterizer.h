@@ -218,7 +218,12 @@ private:
         bool protected_result = false;
         /// True when guest CPU/DMA/newer query overwrote this address before retirement.
         bool invalidated = false;
+        VideoCommon::Coherence::PhysicalDependencyTracker::Publication pending;
+        u64 mapping_gen = 0;
+        u64 gpu_mapping_gen = 0;
     };
+    void RecordPublishedQuery(Tegra::MemoryManager& memory, GPUVAddr addr, bool timeout,
+                              u64 tick, u64 mapping_gen, u64 gpu_mapping_gen);
     void ProtectResult(DAddr addr, u64 size, s32 delta);
     /// Latest submission tick of a pending occlusion result overlapping the range, or 0.
     u64 PendingOcclusionTickAt(DAddr addr, u64 size);

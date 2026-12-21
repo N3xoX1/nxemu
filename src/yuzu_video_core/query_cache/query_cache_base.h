@@ -104,7 +104,7 @@ public:
     void CounterClose(QueryType counter_type);
 
     void CounterReport(GPUVAddr addr, QueryType counter_type, QueryPropertiesFlags flags,
-                       u32 payload, u32 subreport);
+                       u32 payload, u32 subreport, u64 dependency_tick);
 
     void NotifyWFI();
 

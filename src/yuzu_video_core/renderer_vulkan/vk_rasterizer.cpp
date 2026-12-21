@@ -903,24 +903,8 @@ void RasterizerVulkan::ResetCounter(VideoCommon::QueryType type) {
 
 void RasterizerVulkan::Query(const VideoCommon::IR::QueryCommand& command) {
     const auto& [gpu_addr, type, flags, payload, subreport] = command;
-    if (coherence_manager.DependenciesEnabled() && gpu_memory) [[unlikely]] {
-        VideoCommon::Coherence::PhysicalDependencyTracker& deps = coherence_manager.Dependencies();
-        const u64 bytes = True(flags & VideoCommon::QueryPropertiesFlags::HasTimeout) ? 16 : 4;
-        VideoCommon::Coherence::ScopedDependencyCommand dep_cmd(
-            &deps, VideoCommon::Coherence::CommandDescriptor{
-                       .kind = VideoCommon::Coherence::CommandClass::Query,
-                       .tick = scheduler.CurrentTick(),
-                       .mapping_gen = coherence_manager.MappingGeneration(),
-                       .gpu_mapping_gen = gpu_memory->MappingGeneration(),
-                   });
-        deps.AddGuestAccess(*gpu_memory, device_memory, gpu_addr, bytes,
-                            VideoCommon::Coherence::AccessIntent::Write,
-                            VideoCommon::Coherence::AccessStage::Query,
-                            VideoCommon::Coherence::ResourceRef{
-                                .domain = VideoCommon::Coherence::ResourceDomain::Query,
-                            });
-    }
-    query_cache.CounterReport(gpu_addr, type, flags, payload, subreport);
+    query_cache.CounterReport(gpu_addr, type, flags, payload, subreport,
+                              coherence_manager.DependenciesEnabled() ? scheduler.CurrentTick() : 0);
 }
 
 void RasterizerVulkan::BindGraphicsUniformBuffer(size_t stage, u32 index, GPUVAddr gpu_addr,

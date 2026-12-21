@@ -1637,7 +1637,39 @@ static void TestTentativeAndRemap() {
     assert(tracker.QueryLiveProducers({4096, 4100}).front().cmd.kind == CommandClass::InlineUpload);
 }
 
+static void TestPublicationFence() {
+    PhysicalDependencyTracker tracker;
+    tracker.SetEnabled(true);
+    tracker.SetPruneOnComplete(true);
+    MockDeviceMemory dev;
+    dev.MapPage(4096, 4096);
+    tracker.PublishQuery(dev, 4096, 4, 1, 1);
+    {
+        const PhysicalDependencyTracker::Publication pending = tracker.BeginHostPublication();
+        assert(tracker.BeginCommand({.kind = CommandClass::Draw, .tick = 2}));
+        tracker.AddDeviceAccess(dev, 4096, 4, AccessIntent::Read, AccessStage::Storage);
+        const CommandHazardSummary summary = tracker.EndCommand();
+        assert(summary.pending_host_publication && !summary.producer_sets_complete);
+        assert(summary.has_host_dependency && summary.latest_raw_producer == 1);
+        // Callback dropped without a write.
+    }
+    assert(tracker.BeginCommand({.tick = 2}));
+    assert(!tracker.EndCommand().pending_host_publication);
+    assert(tracker.QueryLiveProducers({4096, 4100}).front().cmd.serial == 1);
+    tracker.PublishQuery(dev, 4096, 4, 2, 1, 0b0110);
+    assert(tracker.QueryLiveProducers({4097, 4099}).front().cmd.serial == 1);
+    assert(tracker.QueryLiveProducers({4096, 4097}).front().cmd.serial == 4);
+    const TimelinePoint done = TimelinePoint::Single(QueueId::Graphics, 2);
+    tracker.PruneCompleted(done);
+    tracker.PublishQuery(dev, 4096, 4, 1, 1);
+    tracker.PruneCompleted(done);
+    assert(tracker.QueryLiveProducers({4096, 4100}).size() == 1);
+    tracker.PruneCompleted(TimelinePoint::Single(QueueId::Graphics, 3));
+    assert(tracker.QueryLiveProducers({4096, 4100}).empty());
+}
+
 int main() {
+    TestPublicationFence();
     TestTentativeAndRemap();
     TestPartialOverwriteSplittingAndAdjacent();
     TestSmmuAliasesAndMultiSegmentTranslation();

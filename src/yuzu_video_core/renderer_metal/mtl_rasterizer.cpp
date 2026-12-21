@@ -1644,6 +1644,10 @@ void RasterizerMetal::ResolveOcclusionQueries(bool wait) {
         } else {
             query.memory->Write<u32>(query.gpu_addr, static_cast<u32>(total));
         }
+        if (query.pending) [[unlikely]] {
+            RecordPublishedQuery(*query.memory, query.gpu_addr, query.has_timeout, query.tick,
+                                 query.mapping_gen, query.gpu_mapping_gen);
+        }
     }
     {
         std::scoped_lock lock{m_occlusion_mutex};
@@ -1731,30 +1735,30 @@ void RasterizerMetal::ResolveOcclusionQueriesAt(GPUVAddr gpu_addr, u64 size) {
     ResolveOcclusionQueries(false);
 }
 
+void RasterizerMetal::RecordPublishedQuery(Tegra::MemoryManager& memory, GPUVAddr addr,
+                                          bool timeout, u64 tick, u64 mapping_gen,
+                                          u64 gpu_mapping_gen) {
+    namespace C = VideoCommon::Coherence;
+    C::PhysicalDependencyTracker& deps = m_coherence_manager.Dependencies();
+    C::ScopedDependencyCommand cmd(&deps, {.kind = C::CommandClass::Query, .tick = tick,
+                                           .mapping_gen = mapping_gen,
+                                           .gpu_mapping_gen = gpu_mapping_gen});
+    deps.AddGuestAccess(memory, m_device_memory, addr, timeout ? 16 : 4, C::AccessIntent::Write,
+                        C::AccessStage::Query, {.domain = C::ResourceDomain::Query});
+}
+
 void RasterizerMetal::Query(const VideoCommon::IR::QueryCommand& command) {
     const auto& [gpu_addr, type, flags, payload, subreport] = command;
-    if (m_coherence_manager.DependenciesEnabled() && gpu_memory) [[unlikely]] {
-        VideoCommon::Coherence::PhysicalDependencyTracker& deps =
-            m_coherence_manager.Dependencies();
-        const u64 bytes = True(flags & VideoCommon::QueryPropertiesFlags::HasTimeout) ? 16 : 4;
-        VideoCommon::Coherence::ScopedDependencyCommand dep_cmd(
-            &deps, VideoCommon::Coherence::CommandDescriptor{
-                       .kind = VideoCommon::Coherence::CommandClass::Query,
-                       .tick = m_scheduler.CurrentTick(),
-                       .mapping_gen = m_coherence_manager.MappingGeneration(),
-                       .gpu_mapping_gen = gpu_memory->MappingGeneration(),
-                   });
-        deps.AddGuestAccess(*gpu_memory, m_device_memory, gpu_addr, bytes,
-                            VideoCommon::Coherence::AccessIntent::Write,
-                            VideoCommon::Coherence::AccessStage::Query,
-                            VideoCommon::Coherence::ResourceRef{
-                                .domain = VideoCommon::Coherence::ResourceDomain::Query,
-                            });
-    }
     if (!gpu_memory) {
         return;
     }
     DrainPendingXfb(XfbDrain::ForGuestRead);
+    namespace C = VideoCommon::Coherence;
+    const bool tracking = m_coherence_manager.DependenciesEnabled();
+    const u64 mapping_gen = tracking ? m_coherence_manager.MappingGeneration() : 0;
+    const u64 gpu_gen = tracking ? gpu_memory->MappingGeneration() : 0;
+    const C::PhysicalDependencyTracker::Publication pending =
+        tracking ? m_coherence_manager.Dependencies().BeginHostPublication() : nullptr;
     // An answer must always be written or the guest deadlocks on the semaphore.
     // With no query cache it cannot be truthful, so it errs large: zero makes a
     // title conclude an object is hidden and stop submitting it.
@@ -1827,7 +1831,8 @@ void RasterizerMetal::Query(const VideoCommon::IR::QueryCommand& command) {
                 {
                     std::scoped_lock lock{m_occlusion_mutex};
                     m_pending_occlusion.push_back({query_tick, first, end, gpu_addr, gpu_memory,
-                                                   timeout, device_addr, protect_result, false});
+                                                   timeout, device_addr, protect_result, false,
+                                                   pending, mapping_gen, gpu_gen});
                     m_pending_occlusion_count.store(static_cast<u32>(m_pending_occlusion.size()),
                                                     std::memory_order_release);
                     m_last_occlusion_tick.store(query_tick, std::memory_order_release);
@@ -1855,13 +1860,17 @@ void RasterizerMetal::Query(const VideoCommon::IR::QueryCommand& command) {
 
     const bool has_timeout = True(flags & VideoCommon::QueryPropertiesFlags::HasTimeout);
     Tegra::MemoryManager* const memory = gpu_memory;
-    const auto publish = [this, memory, gpu_addr, answer, has_timeout] {
+    const auto publish = [this, memory, gpu_addr, answer, has_timeout, pending, mapping_gen,
+                          gpu_gen, tick = tracking ? m_scheduler.CurrentTick() : 0] {
         if (has_timeout) {
             const u64 ticks = m_gpu.GetTicks();
             memory->Write<u64>(gpu_addr + 8, ticks);
             memory->Write<u64>(gpu_addr, answer);
         } else {
             memory->Write<u32>(gpu_addr, static_cast<u32>(answer));
+        }
+        if (pending) [[unlikely]] {
+            RecordPublishedQuery(*memory, gpu_addr, has_timeout, tick, mapping_gen, gpu_gen);
         }
     };
     if (type != VideoCommon::QueryType::Payload) {
