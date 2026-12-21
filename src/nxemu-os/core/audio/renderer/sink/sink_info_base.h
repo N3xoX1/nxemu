@@ -5,6 +5,7 @@
 
 #include <algorithm>
 #include <array>
+#include <cstddef>
 
 #include "nxemu-audio/common/common.h"
 #include "core/audio/renderer/behavior/behavior_info.h"
@@ -52,10 +53,11 @@ public:
         /* 0x10 */ u32 sample_count;
         /* 0x14 */ u32 previous_pos;
         /* 0x18 */ SampleFormat format;
+        /* 0x19 */ char unk19[0x3];
         /* 0x1C */ std::array<s8, MaxChannels> inputs;
-        /* 0x22 */ bool in_use;
-        /* 0x23 */ char unk23[0x5];
+        /* 0x22 */ char unk22[0x6];
     };
+    static_assert(offsetof(CircularBufferInParameter, inputs) == 0x1C);
     static_assert(sizeof(CircularBufferInParameter) == 0x28,
                   "CircularBufferInParameter has the wrong size!");
 

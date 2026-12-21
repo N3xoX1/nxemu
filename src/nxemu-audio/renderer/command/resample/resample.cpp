@@ -284,9 +284,9 @@ static void ResampleNormalQuality(std::span<s32> output, std::span<const s16> in
 
     const auto get_lut = [&]() -> std::span<const f32> {
         if (sample_rate_ratio <= 1.0f) {
-            return std::span<const f32>(lut2.data(), lut2.size());
-        } else if (sample_rate_ratio < 1.3f) {
             return std::span<const f32>(lut1.data(), lut1.size());
+        } else if (sample_rate_ratio < 1.3f) {
+            return std::span<const f32>(lut2.data(), lut2.size());
         } else {
             return std::span<const f32>(lut0.data(), lut0.size());
         }
@@ -866,6 +866,14 @@ void Resample(std::span<s32> output, std::span<const s16> input,
               const Common::FixedPoint<49, 15>& sample_rate_ratio,
               Common::FixedPoint<49, 15>& fraction, const u32 samples_to_write,
               const SrcQuality src_quality) {
+
+    // The voice's pitch is guest-controlled and unvalidated, so the ratio can
+    // be negative. A negative ratio moves the read index backwards: the u32
+    // cast of a negative floor wraps it to ~4G, and the next sample reads far
+    // out of bounds. Play nothing for such a voice.
+    if (sample_rate_ratio <= 0.0f) {
+        return;
+    }
 
     switch (src_quality) {
     case SrcQuality::Low:

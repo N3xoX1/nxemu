@@ -4,6 +4,7 @@
 #pragma once
 
 #include <array>
+#include <cstddef>
 #include <string>
 #include <vector>
 
@@ -18,7 +19,7 @@ class CommandListProcessor;
 
 namespace AudioCore::Renderer {
 
-enum class LightLimiterProcessingMode {
+enum class LightLimiterProcessingMode : u8 {
     Mode0,
     Mode1,
 };
@@ -28,7 +29,7 @@ struct LightLimiterParameterVersion2 {
     /* 0x06 */ std::array<s8, MaxChannels> outputs;
     /* 0x0C */ u16 channel_count_max;
     /* 0x0E */ u16 channel_count;
-    /* 0x0C */ u32 sample_rate;
+    /* 0x10 */ u32 sample_rate;
     /* 0x14 */ s32 look_ahead_time_max;
     /* 0x18 */ s32 attack_time;
     /* 0x1C */ s32 release_time;
@@ -45,6 +46,7 @@ struct LightLimiterParameterVersion2 {
     /* 0x42 */ bool statistics_reset_required;
     /* 0x43 */ LightLimiterProcessingMode processing_mode;
 };
+static_assert(offsetof(LightLimiterParameterVersion2, processing_mode) == 0x43);
 
 struct LightLimiterState {
     std::array<Common::FixedPoint<49, 15>, MaxChannels> samples_average;

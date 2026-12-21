@@ -86,6 +86,19 @@ foreach(_test test_audio_manager_lifetime test_circular_sink_cleanup)
     nxemu_unit_test(${_test})
 endforeach()
 
+# Guest audio renderer parameters: bounds, resample ratio and filter, guest layouts.
+add_executable(test_audio_renderer_bounds audio_renderer_bounds/bounds.cpp)
+target_include_directories(test_audio_renderer_bounds PRIVATE "${CMAKE_SOURCE_DIR}/src"
+    "${CMAKE_SOURCE_DIR}/src/nxemu-os" "${CMAKE_SOURCE_DIR}/external/boost"
+    "${CMAKE_SOURCE_DIR}/external/fmt/include")
+target_link_libraries(test_audio_renderer_bounds PRIVATE nxemu_test_support)
+if(NOT MSVC)
+    target_compile_options(test_audio_renderer_bounds PRIVATE
+        -O1 -fsanitize=address,undefined -fno-omit-frame-pointer)
+    target_link_options(test_audio_renderer_bounds PRIVATE -fsanitize=address,undefined)
+endif()
+nxemu_unit_test(test_audio_renderer_bounds LINUX)
+
 add_executable(test_lot1_lifecycle eden_lot1/lifecycle.cpp)
 target_include_directories(test_lot1_lifecycle PRIVATE "${CMAKE_SOURCE_DIR}/src"
     "${CMAKE_SOURCE_DIR}/src/nxemu-os" "${CMAKE_SOURCE_DIR}/external/fmt/include")
