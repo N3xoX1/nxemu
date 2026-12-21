@@ -276,6 +276,15 @@ bool CFG::InspectVisitedBlocks(FunctionId function_id, const Label& label) {
 }
 
 CFG::AnalysisState CFG::AnalyzeInst(Block* block, FunctionId function_id, Location pc) {
+    // A program with no reachable end would be followed through the memory after it without
+    // bound: zero words decode, and so does most data. Calls and branches before the start are
+    // allowed as far as after it.
+    const u32 start{program_start.Offset()};
+    const u32 distance{pc.Offset() >= start ? pc.Offset() - start : start - pc.Offset()};
+    if (distance >= MAX_PROGRAM_SIZE) {
+        throw RuntimeError("Program analysis reached {}, {:#x} bytes or more from its start {}", pc,
+                           MAX_PROGRAM_SIZE, program_start);
+    }
     const Instruction inst{env.ReadInstruction(pc.Offset())};
     const Opcode opcode{Decode(inst.raw)};
     switch (opcode) {
@@ -436,7 +445,6 @@ CFG::AnalysisState CFG::AnalyzeBRX(Block* block, Location pc, Instruction inst, 
                                    FunctionId function_id) {
     const std::optional brx_table{TrackIndirectBranchTable(env, pc, program_start)};
     if (!brx_table) {
-        TrackIndirectBranchTable(env, pc, program_start);
         throw NotImplementedException("Failed to track indirect branch");
     }
     const IR::FlowTest flow_test{inst.branch.flow_test};

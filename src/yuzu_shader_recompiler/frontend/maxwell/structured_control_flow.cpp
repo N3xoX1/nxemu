@@ -3,6 +3,8 @@
 
 #include <algorithm>
 #include <memory>
+#include <optional>
+#include <span>
 #include <string>
 #include <unordered_map>
 #include <utility>
@@ -389,11 +391,60 @@ private:
     }
 
     std::vector<Node> BuildTree(Flow::CFG& cfg) {
+        CheckInlinedSize(cfg.Functions());
         u32 label_id{0};
         std::vector<Node> gotos;
         Flow::Function& first_function{cfg.Functions().front()};
         BuildTree(cfg, first_function, label_id, gotos, root_stmt.children.end(), std::nullopt);
         return gotos;
+    }
+
+    // A call is built by inlining the called function at each call, so the tree holds a copy of a
+    // function for each path of calls that reaches it. Functions that call the same function from
+    // several places double the copies with each level, and a short program could make a tree of
+    // billions of blocks. The copies are counted before anything is built, and a program whose
+    // tree would hold more blocks than MaxInlinedBlocks (or than the program has, if more) is
+    // refused.
+    void CheckInlinedSize(std::span<const Flow::Function> functions) {
+        u64 program_blocks{};
+        for (const Flow::Function& function : functions) {
+            program_blocks += function.blocks.size();
+        }
+        const u64 budget{std::max(program_blocks, MaxInlinedBlocks)};
+        std::vector<std::optional<u64>> sizes(functions.size());
+        std::vector<bool> active(functions.size());
+        if (InlinedSize(functions, 0, budget, sizes, active, 0) > budget) {
+            throw NotImplementedException("Inlining the calls makes more than {} blocks", budget);
+        }
+    }
+
+    // The blocks of functions[id] with its calls inlined, at most budget + 1. Each function is
+    // counted once; the recursion is as deep as the calls nest, which MaxCallDepth bounds.
+    u64 InlinedSize(std::span<const Flow::Function> functions, size_t id, u64 budget,
+                    std::vector<std::optional<u64>>& sizes, std::vector<bool>& active,
+                    size_t depth) {
+        if (sizes[id]) {
+            return *sizes[id];
+        }
+        if (active[id]) {
+            throw NotImplementedException("Recursive call to the function at {:#x}",
+                                          functions[id].entrypoint.Offset());
+        }
+        if (depth > MaxCallDepth) {
+            throw NotImplementedException("A call nested deeper than {}", MaxCallDepth);
+        }
+        active[id] = true;
+        u64 size{functions[id].blocks.size()};
+        for (const Flow::Block& block : functions[id].blocks) {
+            if (block.end_class == Flow::EndClass::Call) {
+                const u64 callee{
+                    InlinedSize(functions, block.function_call, budget, sizes, active, depth + 1)};
+                size = std::min(size + callee, budget + 1);
+            }
+        }
+        active[id] = false;
+        sizes[id] = size;
+        return size;
     }
 
     void BuildTree(Flow::CFG& cfg, Flow::Function& function, u32& label_id,
@@ -653,6 +704,9 @@ private:
     /// The functions being inlined, outermost first.
     std::vector<const Flow::Function*> active_calls;
     static constexpr size_t MaxCallDepth{64};
+    /// The most blocks inlining may put in the tree. Translating 65536 inlined blocks takes about
+    /// 0.25 s in a release build, so this keeps one program's inlining near half a second.
+    static constexpr u64 MaxInlinedBlocks{u64{1} << 17};
 };
 
 [[nodiscard]] Statement* TryFindForwardBlock(Statement& stmt) {

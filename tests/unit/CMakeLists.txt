@@ -546,6 +546,12 @@ target_link_libraries(test_narrow_storage PRIVATE nxemu_test_support
 nxemu_unit_test(test_narrow_storage)
 
 # Compute write tracking: merge placement and decorations of interned array types.
+# Shader analysis stops on its own: branch table walks, programs with no end, exponential inlining.
+add_executable(test_shader_analysis_bounds shader_analysis_bounds/bounds.cpp)
+target_include_directories(test_shader_analysis_bounds PRIVATE "${CMAKE_SOURCE_DIR}/src")
+target_link_libraries(test_shader_analysis_bounds PRIVATE nxemu_test_support shader_recompiler yuzu_common)
+nxemu_unit_test(test_shader_analysis_bounds)
+
 add_executable(test_spirv_write_tracking spirv_write_tracking/write_tracking.cpp)
 target_include_directories(test_spirv_write_tracking PRIVATE "${CMAKE_SOURCE_DIR}/src")
 target_link_libraries(test_spirv_write_tracking PRIVATE nxemu_test_support shader_recompiler yuzu_common)
