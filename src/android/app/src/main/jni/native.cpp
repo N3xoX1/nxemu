@@ -182,6 +182,17 @@ Java_org_nxemu_NativeLibrary_queryRomInfo(JNIEnv * env, jclass /*clazz*/, jstrin
 }
 
 extern "C" JNIEXPORT jboolean JNICALL
+Java_org_nxemu_NativeLibrary_canOpenRom(JNIEnv * env, jclass /*clazz*/, jstring j_path, jlong program_id)
+{
+    if (j_path == nullptr)
+    {
+        return JNI_FALSE;
+    }
+    const std::string path = JStringToUtf8(env, j_path);
+    return EmulationSession::GetInstance().CanOpenRom(path, static_cast<uint64_t>(program_id)) ? JNI_TRUE : JNI_FALSE;
+}
+
+extern "C" JNIEXPORT jboolean JNICALL
 Java_org_nxemu_NativeLibrary_emulationSurfaceReady(JNIEnv * env, jclass /*clazz*/, jobject jsurface,
                                                    jfloat pixel_ratio, jstring jpath, jlong program_id)
 {

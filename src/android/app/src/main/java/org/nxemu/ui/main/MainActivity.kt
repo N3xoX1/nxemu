@@ -55,6 +55,11 @@ open class MainActivity : ComponentActivity() {
     private var screen = 0L
     private val inputMapping = InputMappingSession(this) { refreshControllerPages() }
     private var emulationLaunchPending = false
+    // A launch is in its firmware check or dialog. Unlike emulationLaunchPending, onResume doesn't clear it.
+    private var launchChecking = false
+    private var pendingRequest: GameLaunchRequest? = null
+    private var queuedRequest: GameLaunchRequest? = null
+    private var stackedForLaunch = false
     private val firmware = FirmwareInstallFlow(this) { dispatchUiEvent("firmware", "") }
     val gameData = GameDataActions(this) { dispatchUiEvent("gameDataChanged", "") }
     private var stickX = 0
@@ -194,6 +199,11 @@ open class MainActivity : ComponentActivity() {
         })
         applyWindowTheme()
         hideNavigationBar()
+        if (savedInstanceState == null) {
+            takeLaunchRequest(intent)
+            // A frontend that targets MainActivity while our task runs stacks a second instance on top of it.
+            stackedForLaunch = pendingRequest != null && !isTaskRoot
+        }
     }
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {
@@ -233,13 +243,46 @@ open class MainActivity : ComponentActivity() {
         inputManager()?.registerInputDeviceListener(inputDeviceListener, null)
         applyWindowTheme()
         dispatchUiEvent("resume", "")
-        resumeRunningGame()
+        // onCreate and onNewIntent are always followed by onResume: handling the request here keeps it from
+        // racing with the resume of the running game.
+        val request = pendingRequest
+        pendingRequest = null
+        when {
+            request != null -> launchRequested(request)
+            returnToCaller && EmulationActivity.activeGamePath == null && !stackedForLaunch && this !is SettingsActivity -> goBackToCaller()
+            else -> resumeRunningGame()
+        }
     }
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
-        resumeRunningGame()
+        takeLaunchRequest(intent)
+    }
+
+    private fun takeLaunchRequest(intent: Intent) {
+        if (this !is SettingsActivity) {
+            GameLaunchRequest.from(intent)?.let { pendingRequest = it }
+        }
+    }
+
+    // A game sent by a frontend goes through the same launchGame() as a library tap. While a launch is still
+    // being checked, the latest request waits and replaces it.
+    private fun launchRequested(request: GameLaunchRequest) {
+        returnToCaller = true
+        when {
+            launchChecking -> queuedRequest = request
+            firmware.busy -> {
+                Toast.makeText(this, tr("Wait for the firmware installation to finish."), Toast.LENGTH_LONG).show()
+                launchCancelled()
+            }
+            else -> launchGame(request)
+        }
+    }
+
+    private fun goBackToCaller() {
+        returnToCaller = false
+        moveTaskToBack(true)
     }
 
     private fun resumeRunningGame() {
@@ -477,25 +520,55 @@ open class MainActivity : ComponentActivity() {
         if (firmware.busy) "" else NativeLibrary.getFirmwareVersion().let { if (it == "N/A") "" else it }
 
     fun launchGame(path: String, programId: Long) {
-        if (path.isEmpty() || emulationLaunchPending || firmware.busy) {
+        if (path.isEmpty() || emulationLaunchPending || launchChecking || firmware.busy) {
             return
         }
+        returnToCaller = false
+        launchGame(GameLaunchRequest(path, programId))
+    }
+
+    private fun launchGame(request: GameLaunchRequest) {
         emulationLaunchPending = true
+        launchChecking = true
         firmware.offerBeforeLaunch(
-            path,
-            launch = { startEmulation(path, programId) },
-            cancel = { emulationLaunchPending = false },
+            request.path,
+            launch = {
+                launchChecking = false
+                if (!launchQueuedRequest()) startEmulation(request)
+            },
+            cancel = {
+                launchChecking = false
+                if (!launchQueuedRequest()) launchCancelled()
+            },
         )
     }
 
-    private fun startEmulation(path: String, programId: Long) {
+    private fun launchQueuedRequest(): Boolean {
+        val next = queuedRequest ?: return false
+        queuedRequest = null
+        launchGame(next)
+        return true
+    }
+
+    private fun launchCancelled() {
+        emulationLaunchPending = false
+        when {
+            stackedForLaunch -> finish()
+            EmulationActivity.activeGamePath != null -> resumeRunningGame()
+            returnToCaller -> goBackToCaller()
+        }
+    }
+
+    // REORDER_TO_FRONT hands a new game to a running EmulationActivity (onNewIntent) instead of stacking a second one.
+    private fun startEmulation(request: GameLaunchRequest) {
         emulationLaunchPending = true
         startActivity(
-            Intent(this, EmulationActivity::class.java).apply {
-                putExtra(EmulationActivity.EXTRA_GAME_PATH, path)
-                putExtra(EmulationActivity.EXTRA_PROGRAM_ID, programId)
-            }
+            request.toIntent(Intent(this, EmulationActivity::class.java))
+                .addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_REORDER_TO_FRONT)
         )
+        if (stackedForLaunch) {
+            finish()
+        }
     }
 
     fun dispatchGameLibraryPaths(gen: Int, json: String) {
@@ -513,6 +586,8 @@ open class MainActivity : ComponentActivity() {
     }
 
     companion object {
+        // The running game came from another app: go back to it once the game ends.
+        private var returnToCaller = false
         private const val STICK_REPEAT_MS = 220L
         private const val STICK_DEADZONE = 0.5f
     }
