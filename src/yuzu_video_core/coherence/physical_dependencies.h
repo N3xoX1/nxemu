@@ -21,6 +21,7 @@
 #include <memory>
 #include <mutex>
 #include <optional>
+#include <shared_mutex>
 #include <span>
 #include <string>
 #include <thread>
@@ -633,6 +634,7 @@ public:
     /// nested operations their own scope so uploads survive a dropped draw.
     /// Returns true if this call opened a new command scope (caller must call `EndCommand`).
     bool BeginCommand(const CommandDescriptor& desc, bool tentative = false);
+    [[nodiscard]] bool HasActiveCommand() const noexcept;
     void AbortCommand();
 
     // A callback owns a copy until it publishes or is discarded. No tracker
@@ -781,7 +783,7 @@ public:
         };
         bool locked_and_stable = false;
         if constexpr (requires { gpu_memory.TryLockDependencyMapping(); }) {
-            auto gmmu_guard = gpu_memory.TryLockDependencyMapping();
+            std::shared_lock<std::shared_mutex> gmmu_guard = gpu_memory.TryLockDependencyMapping();
             if (gmmu_guard) {
                 locked_and_stable = translate_under_smmu();
             }
@@ -1401,9 +1403,6 @@ private:
     bool m_owns = false;
     bool m_tentative = false;
 };
-
-/// Allocates a globally unique, never-recycled 64-bit resource identity for coherence tracking.
-[[nodiscard]] std::uint64_t NextResourceUid() noexcept;
 
 /// Active process-level dependency tracker hook used by IR verification reporting.
 [[nodiscard]] std::string ActiveDependencyReport();

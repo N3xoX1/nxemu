@@ -1866,6 +1866,10 @@ bool PhysicalDependencyTracker::TryAppendPartialProducerLocked(const PhysicalAcc
         if (g.members.size() > kMaxExactPartialProducers) {
             const PartialMember front = g.members.front();
             DecrementSerialRef(m_live_writer_serials, front.serial, true);
+            if (!m_live_writer_serials.contains(front.serial) &&
+                !m_unknown_writer_serials.contains(front.serial)) {
+                m_writers.erase(front.serial);
+            }
             const std::uint64_t front_rt =
                 cmd.domain == ExecutionDomain::Host ? front.retention_tick : front.tick;
             const bool front_host = IsHostCommand(front.kind);
@@ -2021,6 +2025,9 @@ void PhysicalDependencyTracker::InsertUnknownWriterSentinelLocked(std::size_t la
             return false;
         }
         m_unknown_writer_serials.erase(existing.serial);
+        if (!m_live_writer_serials.contains(existing.serial)) {
+            m_writers.erase(existing.serial);
+        }
         return true;
     });
     lane.push_back(cmd);
@@ -2135,7 +2142,30 @@ void PhysicalDependencyTracker::ApplyWriteTrim(std::uint32_t entry_id,
         return;
     }
     if (cut.begin <= e.access.range.begin && cut.end >= e.access.range.end) {
+        const bool is_write = e.access.intent == AccessIntent::Write;
+        const std::uint64_t solo_serial = e.cmd.serial;
+        std::array<std::uint64_t, kMaxExactPartialProducers> group_serials{};
+        std::size_t group_serial_count = 0;
+        if (is_write && e.group_id != kNoGroup) {
+            const std::vector<std::uint64_t>& src = m_partial_groups[e.group_id].serials;
+            group_serial_count = std::min(src.size(), group_serials.size());
+            std::copy_n(src.begin(), group_serial_count, group_serials.begin());
+        }
         FreeEntry(entry_id);
+        if (is_write) {
+            if (group_serial_count != 0) {
+                for (std::size_t i = 0; i < group_serial_count; ++i) {
+                    const std::uint64_t s = group_serials[i];
+                    if (!m_live_writer_serials.contains(s) &&
+                        !m_unknown_writer_serials.contains(s)) {
+                        m_writers.erase(s);
+                    }
+                }
+            } else if (!m_live_writer_serials.contains(solo_serial) &&
+                       !m_unknown_writer_serials.contains(solo_serial)) {
+                m_writers.erase(solo_serial);
+            }
+        }
         return;
     }
     // Copy entry data before modifying/allocating since m_entries may reallocate on AllocEntry.
@@ -2285,6 +2315,19 @@ bool PhysicalDependencyTracker::BeginCommand(const CommandDescriptor& desc, bool
     }
     slot.stack.push_back(std::move(frame));
     return true;
+}
+
+bool PhysicalDependencyTracker::HasActiveCommand() const noexcept {
+    if (!Enabled()) {
+        return false;
+    }
+    TlsRecorderState* tls = GetTlsRecorder(false);
+    if (tls == nullptr) {
+        return false;
+    }
+    const std::uint64_t reset_epoch = m_reset_epoch.load(std::memory_order_acquire);
+    const TlsRecorderState::TrackerSlot* slot = tls->FindSlot(m_instance_id, reset_epoch);
+    return slot != nullptr && !slot->stack.empty();
 }
 
 void PhysicalDependencyTracker::AddUnknownAccessLocked(AccessIntent intent, AccessStage stage,
@@ -2905,13 +2948,14 @@ CommandHazardSummary PhysicalDependencyTracker::CommitActiveCommandLocked() {
         TouchResourceUse(r.access.resource, cmd);
         if (r.unknown) {
             ++m_stats.unknown_reads;
+            const bool has_compressed = m_compressed_group_count != 0;
+            if (has_compressed) {
+                summary.producer_sets_complete = false;
+                summary.has_transitive_frontier = true;
+            }
             std::uint64_t latest = 0;
             CommandRecord latest_cmd{};
             if (exact_oracle_mode) {
-                if (m_compressed_group_count != 0) {
-                    summary.producer_sets_complete = false;
-                    summary.has_transitive_frontier = true;
-                }
                 for (const auto& [serial, entry] : m_live_writer_serials) {
                     push_raw_serial(serial);
                     if (serial > latest) {
@@ -2950,12 +2994,14 @@ CommandHazardSummary PhysicalDependencyTracker::CommitActiveCommandLocked() {
                 }
             }
             ConsumeUnknown(cmd, true);
-            if (latest != 0) {
+            if (latest != 0 || has_compressed) {
                 summary.has_raw = true;
                 summary.latest_raw_producer = std::max(summary.latest_raw_producer, latest);
                 summary.has_host_dependency |= HasAnyLiveHostWriterLocked();
                 ++m_stats.raw_hazards;
-                record_hazard_meta(latest_cmd, nullptr, nullptr);
+                if (latest != 0) {
+                    record_hazard_meta(latest_cmd, nullptr, nullptr);
+                }
             }
             continue;
         }
@@ -3101,15 +3147,16 @@ CommandHazardSummary PhysicalDependencyTracker::CommitActiveCommandLocked() {
         if (w.unknown) {
             ++m_stats.unknown_writes;
             had_unknown_write = true;
+            const bool has_compressed = m_compressed_group_count != 0;
+            if (has_compressed) {
+                summary.producer_sets_complete = false;
+                summary.has_transitive_frontier = true;
+            }
             std::uint64_t latest_w = 0;
             std::uint64_t latest_r = 0;
             CommandRecord latest_w_cmd{};
             CommandRecord latest_r_cmd{};
             if (exact_oracle_mode) {
-                if (m_compressed_group_count != 0) {
-                    summary.producer_sets_complete = false;
-                    summary.has_transitive_frontier = true;
-                }
                 for (const auto& [serial, entry] : m_live_writer_serials) {
                     push_waw_serial(serial);
                     if (serial > latest_w) {
@@ -3167,12 +3214,14 @@ CommandHazardSummary PhysicalDependencyTracker::CommitActiveCommandLocked() {
                 }
             }
             ConsumeUnknown(cmd, false);
-            if (latest_w != 0) {
+            if (latest_w != 0 || has_compressed) {
                 summary.has_waw = true;
                 summary.latest_waw_producer = std::max(summary.latest_waw_producer, latest_w);
                 summary.has_host_dependency |= HasAnyLiveHostWriterLocked();
                 ++m_stats.waw_hazards;
-                record_hazard_meta(latest_w_cmd, nullptr, nullptr);
+                if (latest_w != 0) {
+                    record_hazard_meta(latest_w_cmd, nullptr, nullptr);
+                }
             }
             if (latest_r != 0) {
                 summary.has_war = true;
@@ -3474,6 +3523,19 @@ CommandHazardSummary PhysicalDependencyTracker::CommitActiveCommandLocked() {
             .affected_by_unknown_before_proven = false,
         };
         m_unconsumed_possible_writers.push_back(cmd.serial);
+        if (m_unconsumed_possible_writers.size() >
+            std::max<std::size_t>(8192, m_writers.size() * 2)) {
+            std::erase_if(m_unconsumed_possible_writers, [&](std::uint64_t serial) {
+                const std::unordered_map<std::uint64_t, ProducerTrack>::const_iterator it =
+                    m_writers.find(serial);
+                return it == m_writers.end() || it->second.proven_consumed ||
+                       it->second.possible_consumed;
+            });
+            if (m_unconsumed_possible_writers.capacity() >
+                std::max<std::size_t>(16384, m_unconsumed_possible_writers.size() * 4)) {
+                m_unconsumed_possible_writers.shrink_to_fit();
+            }
+        }
         if (IsComputeClass(cmd.kind)) {
             ++m_stats.compute_with_writes;
         }
@@ -3660,10 +3722,15 @@ CommandHazardSummary PhysicalDependencyTracker::EndCommand() {
                     (expected.has_alias != got.has_alias ||
                      expected.has_cross_tick != got.has_cross_tick ||
                      expected.has_cross_queue != got.has_cross_queue);
-                if (host_mismatch || metadata_mismatch ||
-                    expected.latest_raw_producer != got.latest_raw_producer ||
+                const bool exact_latest =
+                    !got.has_transitive_frontier || got.producer_sets_complete;
+                const bool raw_latest_mismatch =
+                    exact_latest && expected.latest_raw_producer != got.latest_raw_producer;
+                const bool waw_latest_mismatch =
+                    exact_latest && expected.latest_waw_producer != got.latest_waw_producer;
+                if (host_mismatch || metadata_mismatch || raw_latest_mismatch ||
                     expected.latest_war_producer != got.latest_war_producer ||
-                    expected.latest_waw_producer != got.latest_waw_producer ||
+                    waw_latest_mismatch ||
                     expected.war_queue_mask != got.war_queue_mask ||
                     expected.latest_war_by_queue != got.latest_war_by_queue) {
                     ++m_stats.oracle_producer_mismatch;
@@ -3837,7 +3904,12 @@ CommandHazardSummary PhysicalDependencyTracker::EndCommand() {
             m_last_command = {};
         }
     }
-    TlsRecorderState::Recycle(*slot, std::move(frame));
+    // Reacquire the TLS slot because m_shadow_tracker->BeginCommand() may append to tls->slots
+    // and reallocate its storage while the outer slot pointer was held.
+    if (TlsRecorderState::TrackerSlot* current_slot = tls->FindSlot(m_instance_id, reset_epoch);
+        current_slot != nullptr) {
+        TlsRecorderState::Recycle(*current_slot, std::move(frame));
+    }
     return actual;
 }
 
@@ -4325,7 +4397,9 @@ std::size_t PhysicalDependencyTracker::PruneCompleted(const TimelinePoint& compl
                 return false;
             }
             m_unknown_writer_serials.erase(uw.serial);
-            m_writers.erase(uw.serial);
+            if (!m_live_writer_serials.contains(uw.serial)) {
+                m_writers.erase(uw.serial);
+            }
             ++pruned;
             return true;
         });
@@ -4409,7 +4483,9 @@ std::size_t PhysicalDependencyTracker::PruneHostCompleted(std::uint64_t complete
             return false;
         }
         m_unknown_writer_serials.erase(uw.serial);
-        m_writers.erase(uw.serial);
+        if (!m_live_writer_serials.contains(uw.serial)) {
+            m_writers.erase(uw.serial);
+        }
         ++pruned;
         return true;
     });
@@ -4689,14 +4765,9 @@ std::string PhysicalDependencyTracker::FormatReport() const {
 }
 
 namespace {
-std::atomic<std::uint64_t> g_next_resource_uid{1};
 std::mutex g_tracker_mutex;
 PhysicalDependencyTracker* g_active_dependency_tracker = nullptr;
 } // namespace
-
-std::uint64_t NextResourceUid() noexcept {
-    return g_next_resource_uid.fetch_add(1, std::memory_order_relaxed);
-}
 
 std::string ActiveDependencyReport() {
     std::scoped_lock lock{g_tracker_mutex};

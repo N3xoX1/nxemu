@@ -1036,14 +1036,17 @@ void BufferCache<P>::BindHostComputeBuffers(const VideoCommon::IR::ComputeComman
     if (coherence_manager.DependenciesEnabled()) [[unlikely]] {
         Coherence::PhysicalDependencyTracker& deps = coherence_manager.Dependencies();
         const u64 map_gen = coherence_manager.MappingGeneration();
-        Coherence::ScopedDependencyCommand cmd(
-            &deps, Coherence::CommandDescriptor{
-                       .kind = launch.indirect_address ? Coherence::CommandClass::ComputeIndirect
-                                                       : Coherence::CommandClass::Compute,
-                       .tick = runtime.CurrentTick(),
-                       .mapping_gen = map_gen,
-                       .gpu_mapping_gen = gpu_memory->MappingGeneration(),
-                   });
+        Coherence::ScopedDependencyCommand cmd;
+        if (!deps.HasActiveCommand()) {
+            cmd.Begin(&deps, Coherence::CommandDescriptor{
+                                 .kind = launch.indirect_address
+                                             ? Coherence::CommandClass::ComputeIndirect
+                                             : Coherence::CommandClass::Compute,
+                                 .tick = runtime.CurrentTick(),
+                                 .mapping_gen = map_gen,
+                                 .gpu_mapping_gen = gpu_memory->MappingGeneration(),
+                             });
+        }
         if (launch.indirect_address) {
             deps.AddGuestAccess(*gpu_memory, device_memory, *launch.indirect_address,
                                 IR::ComputeCommand::ArgumentBytes, Coherence::AccessIntent::Read,
