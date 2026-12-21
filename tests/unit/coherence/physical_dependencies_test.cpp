@@ -1668,7 +1668,33 @@ static void TestPublicationFence() {
     assert(tracker.QueryLiveProducers({4096, 4100}).empty());
 }
 
+static void TestBoundedBookkeeping() {
+    PhysicalDependencyTracker tracker;
+    tracker.SetEnabled(true);
+    const TimelinePoint done = TimelinePoint::Single(QueueId::Graphics, 4);
+    for (std::uint64_t i = 1; i <= 10000; ++i) {
+        tracker.RecordResourceRetire(ResourceDomain::Buffer, i, 1, done, {});
+    }
+    const std::size_t pending = tracker.EstimateMemoryBytes();
+    tracker.CollectRetiredResources(done);
+    assert(tracker.EstimateMemoryBytes() < pending / 2);
+    tracker.SetPruneOnComplete(true);
+    MockDeviceMemory memory;
+    memory.MapPage(4096, 4096);
+    for (std::uint64_t i = 0; i < 10000; ++i) {
+        ScopedDependencyCommand cmd(&tracker, {.kind = CommandClass::BufferCopy, .tick = 4});
+        tracker.AddDeviceAccess(memory, 4096, 4, AccessIntent::Write, AccessStage::Transfer);
+    }
+    assert(tracker.QueryLiveProducers({4096, 4100}).size() == 1);
+    const std::size_t indexed = tracker.EstimateMemoryBytes();
+    tracker.SetPruneOnComplete(false);
+    assert(indexed <= tracker.EstimateMemoryBytes() + 1024);
+    tracker.SetPruneOnComplete(true);
+    assert(tracker.PruneCompleted(done) == 1);
+}
+
 int main() {
+    TestBoundedBookkeeping();
     TestPublicationFence();
     TestTentativeAndRemap();
     TestPartialOverwriteSplittingAndAdjacent();

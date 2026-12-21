@@ -2670,11 +2670,13 @@ void RasterizerMetal::TickFrame() {
     if (m_coherence_manager.DependenciesEnabled()) [[unlikely]] {
         VideoCommon::Coherence::PhysicalDependencyTracker& deps =
             m_coherence_manager.Dependencies();
+        VideoCommon::TimelinePoint completed{};
+        completed.ticks[static_cast<std::size_t>(VideoCommon::QueueId::Graphics)] =
+            m_scheduler.GetMasterSemaphore().KnownGpuTick();
         if (deps.PruneOnCompleteEnabled()) {
-            VideoCommon::TimelinePoint completed{};
-            completed.ticks[static_cast<std::size_t>(VideoCommon::QueueId::Graphics)] =
-                m_scheduler.GetMasterSemaphore().KnownGpuTick();
             (void)deps.PruneCompleted(completed);
+        } else {
+            deps.CollectRetiredResources(completed);
         }
         deps.RecordFrameSample();
     }

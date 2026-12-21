@@ -749,6 +749,7 @@ public:
     /// completed (`completed.Get(queue) >= cmd.tick`), bounding memory for Lot 3/4 runtime mode.
     /// Oracle mode retains completed commands as overwrite history only.
     std::size_t PruneCompleted(const TimelinePoint& completed);
+    void CollectRetiredResources(const TimelinePoint& completed);
 
     /// Index live entries by queue and submission tick, including pre-existing entries.
     void SetPruneOnComplete(bool enabled);
@@ -789,6 +790,7 @@ private:
         bool active = false;
         bool unconsumed = false;
         SpatialTier tier = SpatialTier::Page;
+        std::uint32_t tick_slot = 0;
     };
 
     struct ProducerTrack {
@@ -820,6 +822,7 @@ private:
         TimelinePoint retire_point{};
         std::uint64_t newest_version = 0;
         bool untracked_queue = false;
+        bool queued = false;
     };
 
     struct PendingAccess {
@@ -1105,6 +1108,9 @@ private:
 
     // Resource lifetime / version tracking (I4).
     std::unordered_map<ResourceKey, ResourceLife, ResourceKeyHash> m_resource_life;
+    std::vector<ResourceKey> m_pending_retirements;
+    void CollectRetiredResourcesLocked(const TimelinePoint& completed);
+    void ConsumeUnknown(const CommandRecord& consumer, bool is_read);
     // Retain a bounded diagnostic history after the last in-flight use completes.
     struct RetiredVersion {
         ResourceKey key{};

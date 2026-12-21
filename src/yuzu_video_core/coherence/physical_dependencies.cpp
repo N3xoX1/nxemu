@@ -674,6 +674,7 @@ void PhysicalDependencyTracker::Reset() {
     m_pending_memory_access = false;
     m_retired_versions.clear();
     m_resource_life.clear();
+    m_pending_retirements.clear();
     m_span_cache.clear();
     m_oracle_window_start_serial = 1;
     m_oracle.Reset();
@@ -785,6 +786,19 @@ void PhysicalDependencyTracker::FreeEntry(std::uint32_t entry_id) {
             serial_map.erase(sit);
         } else {
             --sit->second.count;
+        }
+    }
+    // Remove the handle before recycling it. A bucket contains exactly its
+    // live slots, even across repeated partial overwrites in a single tick.
+    if (m_prune_on_complete.load(std::memory_order_relaxed) && e.cmd.tick != 0 &&
+        q_idx < kMaxLifetimeQueues) {
+        TickIndex& index = m_entries_by_tick[q_idx];
+        const TickIndex::iterator it = index.find(e.cmd.tick);
+        if (it != index.end()) {
+            std::vector<std::uint32_t>& ids = it->second;
+            ids[e.tick_slot] = ids.back();
+            m_entries[ids.back()].tick_slot = e.tick_slot;
+            ids.pop_back();
         }
     }
     UnindexEntry(entry_id);
@@ -1255,6 +1269,23 @@ bool PhysicalDependencyTracker::IsAliasConflict(const PhysicalAccess& producer,
     return false;
 }
 
+void PhysicalDependencyTracker::ConsumeUnknown(const CommandRecord& consumer, bool is_read) {
+    // All unconsumed live producers are potential dependencies. Drain the
+    // worklist in place exactly once, including any superseded bookkeeping.
+    while (!m_writers.empty()) {
+        const std::uint64_t serial = m_writers.begin()->first;
+        if (m_live_writer_serials.contains(serial) ||
+            std::any_of(m_unknown_writers.begin(), m_unknown_writers.end(),
+                        [serial](const std::optional<CommandRecord>& w) {
+                            return w && w->serial == serial;
+                        })) {
+            RecordFirstConsumer(serial, consumer, is_read);
+        } else {
+            m_writers.erase(m_writers.begin());
+        }
+    }
+}
+
 void PhysicalDependencyTracker::RecordFirstConsumer(std::uint64_t producer_serial,
                                                     const CommandRecord& consumer, bool is_read) {
     const std::unordered_map<std::uint64_t, ProducerTrack>::iterator it =
@@ -1303,6 +1334,10 @@ void PhysicalDependencyTracker::TouchResourceUse(const ResourceRef& ref, const C
     life.newest_version = std::max(life.newest_version, ref.version);
     if (life.has_retired_version && ref.version <= life.retired_version) {
         ++m_stats.stale_version_accesses;
+        if (!life.queued) {
+            life.queued = true;
+            m_pending_retirements.push_back(key);
+        }
     }
     const std::size_t q = static_cast<std::size_t>(cmd.queue);
     if (q >= kMaxLifetimeQueues || cmd.tick == 0) {
@@ -2060,27 +2095,7 @@ CommandHazardSummary PhysicalDependencyTracker::CommitActiveCommandLocked() {
                     }
                 }
             }
-            if (!m_writers.empty()) {
-                std::vector<std::uint64_t> to_consume;
-                to_consume.reserve(m_writers.size());
-                for (const auto& [serial, track] : m_writers) {
-                    (void)track;
-                    bool matches_unk = false;
-                    for (const std::optional<CommandRecord>& uw : m_unknown_writers) {
-                        if (uw.has_value() && uw->serial == serial) {
-                            matches_unk = true;
-                            break;
-                        }
-                    }
-                    if (matches_unk ||
-                        m_live_writer_serials.find(serial) != m_live_writer_serials.end()) {
-                        to_consume.push_back(serial);
-                    }
-                }
-                for (const std::uint64_t serial : to_consume) {
-                    RecordFirstConsumer(serial, cmd, true);
-                }
-            }
+            ConsumeUnknown(cmd, true);
             if (latest != 0) {
                 summary.has_raw = true;
                 summary.latest_raw_producer = std::max(summary.latest_raw_producer, latest);
@@ -2248,27 +2263,7 @@ CommandHazardSummary PhysicalDependencyTracker::CommitActiveCommandLocked() {
                     }
                 }
             }
-            if (!m_writers.empty()) {
-                std::vector<std::uint64_t> to_consume;
-                to_consume.reserve(m_writers.size());
-                for (const auto& [serial, track] : m_writers) {
-                    (void)track;
-                    bool matches_unk = false;
-                    for (const std::optional<CommandRecord>& uw : m_unknown_writers) {
-                        if (uw.has_value() && uw->serial == serial) {
-                            matches_unk = true;
-                            break;
-                        }
-                    }
-                    if (matches_unk ||
-                        m_live_writer_serials.find(serial) != m_live_writer_serials.end()) {
-                        to_consume.push_back(serial);
-                    }
-                }
-                for (const std::uint64_t serial : to_consume) {
-                    RecordFirstConsumer(serial, cmd, false);
-                }
-            }
+            ConsumeUnknown(cmd, false);
             if (latest_w != 0) {
                 summary.has_waw = true;
                 summary.latest_waw_producer = std::max(summary.latest_waw_producer, latest_w);
@@ -2884,6 +2879,16 @@ void PhysicalDependencyTracker::RecordResourceRetire(ResourceDomain domain, std:
     const ResourceKey key{domain, id};
     m_retired_versions[ResourceKeyHash{}(key) % kRetiredSlots] =
         RetiredVersion{key, life.retired_version};
+    if (!life.queued) {
+        if (!life.untracked_queue && life.newest_version <= life.retired_version &&
+            life.last_use.IsSatisfiedBy(completed_point) &&
+            life.retire_point.IsSatisfiedBy(completed_point)) {
+            m_resource_life.erase(key);
+        } else {
+            life.queued = true;
+            m_pending_retirements.push_back(key);
+        }
+    }
 }
 
 std::vector<PhysicalDependencyTracker::LiveSpanOwner>
@@ -2973,11 +2978,10 @@ void PhysicalDependencyTracker::IndexTick(std::uint32_t id, const CommandRecord&
         return;
     }
     TickIndex& index = m_entries_by_tick[q];
-    if (!index.empty() && index.rbegin()->first == cmd.tick) {
-        index.rbegin()->second.push_back(id);
-    } else {
-        index[cmd.tick].push_back(id);
-    }
+    std::vector<std::uint32_t>& ids = !index.empty() && index.rbegin()->first == cmd.tick
+                                          ? index.rbegin()->second : index[cmd.tick];
+    m_entries[id].tick_slot = static_cast<std::uint32_t>(ids.size());
+    ids.push_back(id);
 }
 
 void PhysicalDependencyTracker::SetPruneOnComplete(bool enabled) {
@@ -2996,6 +3000,37 @@ void PhysicalDependencyTracker::SetPruneOnComplete(bool enabled) {
         }
     }
     m_prune_on_complete.store(enabled, std::memory_order_relaxed);
+}
+
+void PhysicalDependencyTracker::CollectRetiredResources(const TimelinePoint& completed) {
+    std::scoped_lock lock{m_mutex};
+    CollectRetiredResourcesLocked(completed);
+}
+
+void PhysicalDependencyTracker::CollectRetiredResourcesLocked(const TimelinePoint& completed) {
+    std::erase_if(m_pending_retirements, [&](const ResourceKey& key) {
+        const decltype(m_resource_life)::iterator it = m_resource_life.find(key);
+        if (it == m_resource_life.end()) {
+            return true;
+        }
+        ResourceLife& life = it->second;
+        if (life.newest_version > life.retired_version) {
+            life.queued = false;
+            return true;
+        }
+        if (life.untracked_queue || !life.last_use.IsSatisfiedBy(completed) ||
+            !life.retire_point.IsSatisfiedBy(completed)) {
+            return false;
+        }
+        m_resource_life.erase(it);
+        return true;
+    });
+    if (m_pending_retirements.empty() && m_pending_retirements.capacity() > 4096) {
+        std::vector<ResourceKey>{}.swap(m_pending_retirements);
+    }
+    if (m_resource_life.empty() && m_resource_life.bucket_count() > 4096) {
+        decltype(m_resource_life){}.swap(m_resource_life);
+    }
 }
 
 std::size_t PhysicalDependencyTracker::PruneCompleted(const TimelinePoint& completed) {
@@ -3042,15 +3077,12 @@ std::size_t PhysicalDependencyTracker::PruneCompleted(const TimelinePoint& compl
         for (std::size_t q = 0; q < kMaxLifetimeQueues; ++q) {
             TickIndex& index = m_entries_by_tick[q];
             while (!index.empty() && index.begin()->first <= completed.ticks[q]) {
-                const auto& [tick, ids] = *index.begin();
-                for (const std::uint32_t id : ids) {
-                    const LiveEntry& e = m_entries[id];
-                    // Trimmed spans can leave stale handles. Only retire matching owners.
-                    if (e.active && e.cmd.tick == tick && e.cmd.queue == static_cast<QueueId>(q)) {
-                        m_writers.erase(e.cmd.serial);
-                        FreeEntry(id);
-                        ++pruned;
-                    }
+                const std::vector<std::uint32_t>& ids = index.begin()->second;
+                while (!ids.empty()) {
+                    const std::uint32_t id = ids.back();
+                    m_writers.erase(m_entries[id].cmd.serial);
+                    FreeEntry(id);
+                    ++pruned;
                 }
                 index.erase(index.begin());
             }
@@ -3077,15 +3109,7 @@ std::size_t PhysicalDependencyTracker::PruneCompleted(const TimelinePoint& compl
             ++pruned;
         }
     }
-    std::erase_if(m_resource_life, [&](const std::pair<const ResourceKey, ResourceLife>& entry) {
-        const ResourceLife& life = entry.second;
-        if (!life.has_retired_version || life.newest_version > life.retired_version ||
-            life.untracked_queue || !life.last_use.IsSatisfiedBy(completed) ||
-            !life.retire_point.IsSatisfiedBy(completed)) {
-            return false;
-        }
-        return true;
-    });
+    CollectRetiredResourcesLocked(completed);
     m_stats.pruned_entries += pruned;
     if (m_live_entry_count == 0 && m_entries.capacity() > 65536) {
         std::vector<LiveEntry>{}.swap(m_entries);
@@ -3137,6 +3161,7 @@ std::size_t PhysicalDependencyTracker::EstimateMemoryBytesLocked() const noexcep
     constexpr std::size_t kTreeNodeOverhead = 32;
     constexpr std::size_t kHashNodeOverhead = 16;
     std::size_t bytes = 0;
+    bytes += m_pending_retirements.capacity() * sizeof(ResourceKey);
     bytes += m_entries.capacity() * sizeof(LiveEntry);
     bytes += m_free_entries.capacity() * sizeof(std::uint32_t);
     for (const TickIndex& index : m_entries_by_tick) {
