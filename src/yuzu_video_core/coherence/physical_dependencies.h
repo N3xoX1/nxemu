@@ -231,6 +231,11 @@ struct PhysicalInterval {
             (end_layer - 1) * stride + (last == offsets.size() ? stride : offsets[last])};
 }
 
+enum class ExecutionDomain : std::uint8_t {
+    Gpu = 0,
+    Host = 1,
+};
+
 struct CommandDescriptor {
     CommandClass kind = CommandClass::Draw;
     std::uint64_t tick = 0;
@@ -244,7 +249,10 @@ struct CommandDescriptor {
 struct CommandRecord {
     std::uint64_t serial = 0;
     CommandClass kind = CommandClass::Draw;
+    ExecutionDomain domain = ExecutionDomain::Gpu;
     std::uint64_t tick = 0;
+    std::uint64_t host_seq = 0;
+    std::uint64_t retention_tick = 0;
     QueueId queue = QueueId::Graphics;
     std::uint32_t pass_id = 0;
     std::uint64_t mapping_gen = 0;
@@ -489,6 +497,7 @@ public:
     };
 
     void PruneCompleted(const TimelinePoint& completed);
+    void PruneHostCompleted(std::uint64_t completed_host_seq);
 
     // Check identities, including intermediate producers with the same count and maximum.
     bool IncludesProducers(std::span<const std::uint64_t> raw,
@@ -616,27 +625,48 @@ public:
                 [&](PhysicalInterval phys, std::uint64_t dev_base) {
                     spans.push_back(CachedSpan{phys, dev_base});
                 });
+            if (guard.owns_lock()) {
+                guard.unlock();
+            }
             StoreAndAddCachedDeviceAccess(&device_memory, device_addr, size, map_gen, all_mapped, std::move(spans),
                                           intent, stage, resource, subresource, write_certainty);
             return;
         }
-        bool added_any = false;
+        CachedSpan first{};
+        bool have_first = false;
+        std::vector<CachedSpan> extra;
         const bool all_mapped = TranslateDeviceToPhysicalSpans(
             device_memory, device_addr, size,
             [&](PhysicalInterval phys, std::uint64_t dev_base) {
-                ResourceRef ref = resource;
-                ref.device_addr = dev_base;
-                AddPhysicalAccess(PhysicalAccess{
-                    .range = phys,
-                    .intent = intent,
-                    .stage = stage,
-                    .resource = ref,
-                    .subresource = subresource,
-                    .write_certainty = write_certainty,
-                });
-                added_any = true;
+                if (!have_first) {
+                    first = CachedSpan{phys, dev_base};
+                    have_first = true;
+                } else {
+                    extra.push_back(CachedSpan{phys, dev_base});
+                }
             });
-        if (!all_mapped || !added_any) {
+        if (guard.owns_lock()) {
+            guard.unlock();
+        }
+        const auto publish_span = [&](const CachedSpan& span) {
+            ResourceRef ref = resource;
+            ref.device_addr = span.dev_base;
+            AddPhysicalAccess(PhysicalAccess{
+                .range = span.phys,
+                .intent = intent,
+                .stage = stage,
+                .resource = ref,
+                .subresource = subresource,
+                .write_certainty = write_certainty,
+            });
+        };
+        if (have_first) {
+            publish_span(first);
+        }
+        for (const CachedSpan& span : extra) {
+            publish_span(span);
+        }
+        if (!all_mapped || !have_first) {
             AddUnknownAccess(intent, stage, resource);
         }
     }
@@ -650,9 +680,9 @@ public:
         if (!Enabled() || size == 0) {
             return;
         }
-        // Translate outside the lock. Publish all spans under one lock only
-        // after checking the generation. Keep the common contiguous case inline.
-        const std::uint64_t gen = gpu_memory.MappingGeneration();
+        // Acquire non-blocking leaf read locks on GMMU and SMMU around PTE translation,
+        // then release them before locking m_mutex so lock-order inversion is impossible.
+        std::uint64_t gen = 0;
         const auto stable = [&] {
             if constexpr (requires { gpu_memory.DependencyMappingStable(gen); }) {
                 return gpu_memory.DependencyMappingStable(gen);
@@ -660,31 +690,76 @@ public:
                 return gpu_memory.MappingGeneration() == gen;
             }
         };
-        std::unique_lock<std::mutex> guard;
-        if constexpr (requires { device_memory.TryLockDependencyMapping(); }) {
-            guard = device_memory.TryLockDependencyMapping();
-            if (!guard) {
-                AddUnknownAccess(intent, stage, resource);
-                return;
-            }
-        }
-        if (!stable()) {
-            AddUnknownAccess(intent, stage, resource);
-            return;
-        }
         CachedSpan first{};
         bool have_first = false;
         std::vector<CachedSpan> extra;
-        const bool mapped = TranslateGuestToPhysicalSpans(
-            gpu_memory, device_memory, gpu_addr, size, gen,
-            [&](PhysicalInterval phys, std::uint64_t base) {
-                if (!have_first) {
-                    first = CachedSpan{phys, base};
-                    have_first = true;
-                } else {
-                    extra.push_back(CachedSpan{phys, base});
+        bool mapped = false;
+        {
+            if constexpr (requires { gpu_memory.TryLockDependencyMapping(); }) {
+                auto gmmu_guard = gpu_memory.TryLockDependencyMapping();
+                if (!gmmu_guard) {
+                    AddUnknownAccess(intent, stage, resource);
+                    return;
                 }
-            });
+                std::unique_lock<std::mutex> guard;
+                if constexpr (requires { device_memory.TryLockDependencyMapping(); }) {
+                    guard = device_memory.TryLockDependencyMapping();
+                    if (!guard) {
+                        AddUnknownAccess(intent, stage, resource);
+                        return;
+                    }
+                }
+                gen = gpu_memory.MappingGeneration();
+                if (!stable()) {
+                    AddUnknownAccess(intent, stage, resource);
+                    return;
+                }
+                mapped = TranslateGuestToPhysicalSpans(
+                    gpu_memory, device_memory, gpu_addr, size, gen,
+                    [&](PhysicalInterval phys, std::uint64_t base) {
+                        if (!have_first) {
+                            first = CachedSpan{phys, base};
+                            have_first = true;
+                        } else {
+                            extra.push_back(CachedSpan{phys, base});
+                        }
+                    });
+                if (!stable()) {
+                    mapped = false;
+                    have_first = false;
+                    extra.clear();
+                }
+            } else {
+                std::unique_lock<std::mutex> guard;
+                if constexpr (requires { device_memory.TryLockDependencyMapping(); }) {
+                    guard = device_memory.TryLockDependencyMapping();
+                    if (!guard) {
+                        AddUnknownAccess(intent, stage, resource);
+                        return;
+                    }
+                }
+                gen = gpu_memory.MappingGeneration();
+                if (!stable()) {
+                    AddUnknownAccess(intent, stage, resource);
+                    return;
+                }
+                mapped = TranslateGuestToPhysicalSpans(
+                    gpu_memory, device_memory, gpu_addr, size, gen,
+                    [&](PhysicalInterval phys, std::uint64_t base) {
+                        if (!have_first) {
+                            first = CachedSpan{phys, base};
+                            have_first = true;
+                        } else {
+                            extra.push_back(CachedSpan{phys, base});
+                        }
+                    });
+                if (!stable()) {
+                    mapped = false;
+                    have_first = false;
+                    extra.clear();
+                }
+            }
+        }
         std::scoped_lock lock{m_mutex};
         if (!SelectRecordingLocked()) {
             return;
@@ -761,6 +836,11 @@ public:
     /// completed (`completed.Get(queue) >= cmd.tick`), bounding memory for Lot 3/4 runtime mode.
     /// Oracle mode retains completed commands as overwrite history only.
     std::size_t PruneCompleted(const TimelinePoint& completed);
+    std::size_t PruneHostCompleted(std::uint64_t completed_host_seq);
+    [[nodiscard]] std::uint64_t CurrentHostPublicationSeq() const noexcept {
+        std::scoped_lock lock{m_mutex};
+        return m_next_host_seq;
+    }
     void CollectRetiredResources(const TimelinePoint& completed);
 
     /// Index live entries by queue and submission tick, including pre-existing entries.
@@ -798,9 +878,14 @@ private:
     static constexpr std::size_t kMaxExactPartialProducers = 64;
     static constexpr std::uint32_t kNoGroup = std::numeric_limits<std::uint32_t>::max();
 
+    static constexpr std::size_t kHostLane = CommandHazardSummary::kTrackedQueues;
+    static constexpr std::size_t kTotalLanes = CommandHazardSummary::kTrackedQueues + 1;
+
     struct PartialMember {
         std::uint64_t serial = 0;
         std::uint64_t tick = 0;
+        std::uint64_t host_seq = 0;
+        std::uint64_t retention_tick = 0;
         std::uint32_t pass_id = 0;
         CommandClass kind = CommandClass::Draw;
         bool unconsumed = true;
@@ -810,6 +895,7 @@ private:
         std::vector<PartialMember> members;
         std::uint64_t indexed_tick = 0;
         std::uint64_t compressed_max_tick = 0;
+        std::uint64_t compressed_max_host_seq = 0;
         std::uint64_t compressed_sample_tick = 0;
         std::uint32_t compressed_sample_pass = 0;
         bool compressed = false;
@@ -831,7 +917,10 @@ private:
 
     struct ProducerTrack {
         CommandClass kind = CommandClass::Draw;
+        ExecutionDomain domain = ExecutionDomain::Gpu;
         std::uint64_t tick = 0;
+        std::uint64_t host_seq = 0;
+        std::uint64_t retention_tick = 0;
         QueueId queue = QueueId::Graphics;
         bool consumed = false;
     };
@@ -867,19 +956,20 @@ private:
     };
 
     struct PageBucket {
-        static constexpr std::uint8_t kDirty = 1u << 0;
-        static constexpr std::uint8_t kHasImage = 1u << 1;
-        static constexpr std::uint8_t kHasUnconsumed = 1u << 2;
-        static constexpr std::uint8_t kMultiResource = 1u << 3;
-        static constexpr std::uint8_t kMixedTick = 1u << 4;
-        static constexpr std::uint8_t kMixedPass = 1u << 5;
-        static constexpr std::uint8_t kSingleSerial = 1u << 6;
-        static constexpr std::uint8_t kHasCompressed = 1u << 7;
+        static constexpr std::uint16_t kDirty = 1u << 0;
+        static constexpr std::uint16_t kHasImage = 1u << 1;
+        static constexpr std::uint16_t kHasUnconsumed = 1u << 2;
+        static constexpr std::uint16_t kMultiResource = 1u << 3;
+        static constexpr std::uint16_t kMixedTick = 1u << 4;
+        static constexpr std::uint16_t kMixedPass = 1u << 5;
+        static constexpr std::uint16_t kSingleSerial = 1u << 6;
+        static constexpr std::uint16_t kHasCompressed = 1u << 7;
+        static constexpr std::uint16_t kHasHost = 1u << 8;
 
         std::vector<std::uint32_t> entries;
         std::vector<std::uint64_t> serials;
         std::uint32_t latest_entry_id = 0;
-        std::uint8_t flags = kDirty;
+        std::uint16_t flags = kDirty;
         // Exclusive upper bound relative to this page. Removals can leave it
         // conservatively high until the page is empty. Fits in existing padding.
         std::uint16_t end_offset = 0;
@@ -901,6 +991,7 @@ private:
         bool mixed_tick = false;
         bool mixed_pass = false;
         bool has_compressed = false;
+        bool has_host = false;
         std::vector<std::uint64_t> serials;
         std::uint32_t distinct_count = 0;
         std::uint64_t distinct_hash = 0;
@@ -981,16 +1072,22 @@ private:
 
     struct LiveSerialRef {
         std::uint64_t tick = 0;
+        std::uint64_t host_seq = 0;
+        std::uint64_t retention_tick = 0;
         std::uint32_t count = 0;
         std::uint32_t pass_id = 0;
         CommandClass kind = CommandClass::Draw;
+        ExecutionDomain domain = ExecutionDomain::Gpu;
         QueueId queue = QueueId::Graphics;
 
         [[nodiscard]] CommandRecord ToRecord(std::uint64_t serial) const noexcept {
             return CommandRecord{
                 .serial = serial,
                 .kind = kind,
+                .domain = domain,
                 .tick = tick,
+                .host_seq = host_seq,
+                .retention_tick = retention_tick,
                 .queue = queue,
                 .pass_id = pass_id,
             };
@@ -1027,9 +1124,24 @@ private:
     void UnindexEntry(std::uint32_t entry_id);
     void MarkEntryDirty(std::uint32_t entry_id);
     void IncrementSerialRef(std::map<std::uint64_t, LiveSerialRef>& serial_map,
-                            const CommandRecord& cmd);
+                            const CommandRecord& cmd, bool is_writer);
     void DecrementSerialRef(std::map<std::uint64_t, LiveSerialRef>& serial_map,
-                            std::uint64_t serial);
+                            std::uint64_t serial, bool is_writer);
+    [[nodiscard]] bool HasAnyLiveHostWriterLocked() const noexcept;
+    [[nodiscard]] bool HasAnyLiveHostReaderLocked() const noexcept;
+    [[nodiscard]] static std::size_t LaneForCommand(const CommandRecord& cmd) noexcept {
+        if (cmd.domain == ExecutionDomain::Host) {
+            return kHostLane;
+        }
+        return std::min(static_cast<std::size_t>(cmd.queue),
+                        CommandHazardSummary::kTrackedQueues - 1);
+    }
+    [[nodiscard]] static QueueId RetentionQueueForCommand(const CommandRecord& cmd) noexcept {
+        return cmd.domain == ExecutionDomain::Host ? QueueId::Graphics : cmd.queue;
+    }
+    [[nodiscard]] static std::uint64_t RetentionTickForCommand(const CommandRecord& cmd) noexcept {
+        return cmd.domain == ExecutionDomain::Host ? cmd.retention_tick : cmd.tick;
+    }
     std::uint32_t AllocPartialGroup();
     void FreePartialGroup(std::uint32_t group_id);
     [[nodiscard]] std::uint64_t EntryIndexedTickLocked(const LiveEntry& e) const noexcept;
@@ -1038,6 +1150,8 @@ private:
     [[nodiscard]] bool IsEntryCompletedLocked(const LiveEntry& e,
                                               const TimelinePoint& completed) const noexcept;
     std::size_t PrunePartialGroupLocked(std::uint32_t entry_id, const TimelinePoint& completed);
+    std::size_t PrunePartialGroupHostLocked(std::uint32_t entry_id,
+                                            std::uint64_t completed_host_seq);
     SpatialIndex& IndexForAccess(const PhysicalAccess& access) noexcept {
         if (access.intent == AccessIntent::Write) {
             return access.write_certainty == WriteCertainty::ProvenFull ? m_write_index
@@ -1099,6 +1213,7 @@ private:
     mutable std::mutex m_mutex;
 
     std::uint64_t m_next_serial = 0;
+    std::uint64_t m_next_host_seq = 0;
     std::uint64_t m_latest_full_write_serial = 0;
     std::uint32_t m_pass_counter = 1;
     std::uint64_t m_query_epoch = 0;
@@ -1133,6 +1248,9 @@ private:
     std::vector<PartialGroup> m_partial_groups;
     std::vector<std::uint32_t> m_free_partial_groups;
     std::size_t m_compressed_group_count = 0;
+    std::size_t m_compressed_host_group_count = 0;
+    std::size_t m_live_host_writer_serials = 0;
+    std::size_t m_live_host_reader_serials = 0;
     using TickIndex = std::map<std::uint64_t, std::vector<std::uint32_t>>;
     std::array<TickIndex, kMaxLifetimeQueues> m_entries_by_tick;
     void IndexTick(std::uint32_t id, QueueId queue, std::uint64_t tick);
@@ -1142,16 +1260,16 @@ private:
     SpatialIndex m_read_index;          // Reads
     // Reference-counted active serials for O(1) unknown-extent RAW/WAR/WAW resolution.
     std::map<std::uint64_t, LiveSerialRef> m_live_writer_serials;
-    std::array<std::map<std::uint64_t, LiveSerialRef>, CommandHazardSummary::kTrackedQueues>
-        m_live_reader_serials_by_queue;
+    std::array<std::map<std::uint64_t, LiveSerialRef>, kTotalLanes>
+        m_live_reader_serials_by_lane;
     std::vector<std::uint32_t> m_query_scratch;
     std::vector<std::uint32_t> m_trim_scratch;
     std::vector<std::uint64_t> m_seen_raw_scratch;
     std::vector<std::uint64_t> m_seen_waw_scratch;
     std::vector<CachedTranslation> m_span_cache;
 
-    std::array<std::optional<CommandRecord>, CommandHazardSummary::kTrackedQueues> m_unknown_writers;
-    std::array<std::optional<CommandRecord>, CommandHazardSummary::kTrackedQueues> m_unknown_readers;
+    std::array<std::vector<CommandRecord>, kTotalLanes> m_unknown_writers;
+    std::array<std::vector<CommandRecord>, kTotalLanes> m_unknown_readers;
 
     // First-consumer and adjacent-transfer / barrier readiness tracking.
     std::unordered_map<std::uint64_t, ProducerTrack> m_writers;

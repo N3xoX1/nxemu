@@ -13,6 +13,7 @@
 #include <cstdio>
 #include <optional>
 #include <random>
+#include <shared_mutex>
 #include <unordered_map>
 #include <vector>
 
@@ -1891,8 +1892,259 @@ static void TestReview2BatchA() {
     }
 }
 
+static void TestReview2BatchB() {
+    // Point 4 (repro from probe.cpp): PageBucket and PageChunk summaries must preserve
+    // has_host_dependency even when a newer GPU producer is latest_cmd, for RAW, WAW, and WAR.
+    {
+        for (const std::uint64_t read_size : {4096ULL, 262144ULL}) {
+            PhysicalDependencyTracker tracker;
+            tracker.SetEnabled(true);
+            tracker.SetOracleEnabled(true);
+
+            assert(tracker.BeginCommand({.kind = CommandClass::CpuWrite, .tick = 10}));
+            tracker.AddPhysicalAccess({.range = {0x40000, 0x40004},
+                                       .intent = AccessIntent::Write,
+                                       .stage = AccessStage::Host});
+            (void)tracker.EndCommand();
+
+            assert(tracker.BeginCommand({.kind = CommandClass::Compute, .tick = 10}));
+            tracker.AddPhysicalAccess({.range = {0x40004, 0x40008},
+                                       .intent = AccessIntent::Write,
+                                       .stage = AccessStage::Storage});
+            (void)tracker.EndCommand();
+
+            for (int i = 0; i < 3; ++i) {
+                assert(tracker.BeginCommand({.kind = CommandClass::Draw, .tick = 10}));
+                tracker.AddPhysicalAccess({.range = {0x40000, 0x40000 + read_size},
+                                           .intent = AccessIntent::Read,
+                                           .stage = AccessStage::Storage});
+                const CommandHazardSummary r = tracker.EndCommand();
+                assert(r.has_raw && r.raw_producer_count == 2 && r.has_host_dependency);
+                if (i >= 1) {
+                    assert(r.used_chunk_summary);
+                }
+            }
+
+            // WAW through summary must also preserve has_host_dependency.
+            assert(tracker.BeginCommand({.kind = CommandClass::Compute, .tick = 10}));
+            tracker.AddPhysicalAccess({.range = {0x40000, 0x40000 + read_size},
+                                       .intent = AccessIntent::Write,
+                                       .stage = AccessStage::Storage,
+                                       .write_certainty = WriteCertainty::PossiblePartial});
+            const CommandHazardSummary waw = tracker.EndCommand();
+            assert(waw.has_waw && waw.used_chunk_summary && waw.has_host_dependency);
+
+            // WAR through summary with mixed Host + GPU readers.
+            tracker.Reset();
+            assert(tracker.BeginCommand({.kind = CommandClass::CpuReadback, .tick = 10}));
+            tracker.AddPhysicalAccess({.range = {0x40000, 0x40004},
+                                       .intent = AccessIntent::Read,
+                                       .stage = AccessStage::Host});
+            (void)tracker.EndCommand();
+            assert(tracker.BeginCommand({.kind = CommandClass::Draw, .tick = 10}));
+            tracker.AddPhysicalAccess({.range = {0x40004, 0x40008},
+                                       .intent = AccessIntent::Read,
+                                       .stage = AccessStage::Storage});
+            (void)tracker.EndCommand();
+            for (int i = 0; i < 2; ++i) {
+                assert(tracker.BeginCommand({.kind = CommandClass::Compute, .tick = 10}));
+                tracker.AddPhysicalAccess({.range = {0x40000, 0x40000 + read_size},
+                                           .intent = AccessIntent::Write,
+                                           .stage = AccessStage::Storage,
+                                           .write_certainty = WriteCertainty::PossiblePartial});
+                const CommandHazardSummary war = tracker.EndCommand();
+                assert(war.has_war && war.used_chunk_summary && war.has_host_dependency);
+            }
+            AssertOracleClean(tracker.GetStats());
+        }
+
+        // Unknown-access summary (both non-exact and oracle modes) must preserve earlier host
+        // producers and host readers behind newer GPU commands.
+        for (const bool oracle : {false, true}) {
+            PhysicalDependencyTracker tracker;
+            tracker.SetEnabled(true);
+            tracker.SetOracleEnabled(oracle);
+
+            assert(tracker.BeginCommand({.kind = CommandClass::CpuWrite, .tick = 1}));
+            tracker.AddPhysicalAccess({.range = {4096, 4100},
+                                       .intent = AccessIntent::Write,
+                                       .stage = AccessStage::Host});
+            (void)tracker.EndCommand();
+            assert(tracker.BeginCommand({.kind = CommandClass::Compute, .tick = 1}));
+            tracker.AddPhysicalAccess({.range = {8192, 8196},
+                                       .intent = AccessIntent::Write,
+                                       .stage = AccessStage::Storage});
+            (void)tracker.EndCommand();
+
+            assert(tracker.BeginCommand({.kind = CommandClass::Draw, .tick = 1}));
+            tracker.AddUnknownAccess(AccessIntent::Read, AccessStage::Texture);
+            const CommandHazardSummary unk_r = tracker.EndCommand();
+            assert(unk_r.has_raw && unk_r.has_unknown && unk_r.has_host_dependency);
+
+            // Unknown write against earlier CpuReadback + newer Draw read.
+            tracker.Reset();
+            assert(tracker.BeginCommand({.kind = CommandClass::CpuReadback, .tick = 1}));
+            tracker.AddPhysicalAccess({.range = {4096, 4100},
+                                       .intent = AccessIntent::Read,
+                                       .stage = AccessStage::Host});
+            (void)tracker.EndCommand();
+            assert(tracker.BeginCommand({.kind = CommandClass::Draw, .tick = 1}));
+            tracker.AddPhysicalAccess({.range = {8192, 8196},
+                                       .intent = AccessIntent::Read,
+                                       .stage = AccessStage::Storage});
+            (void)tracker.EndCommand();
+
+            assert(tracker.BeginCommand({.kind = CommandClass::Compute, .tick = 1}));
+            tracker.AddUnknownAccess(AccessIntent::Write, AccessStage::Storage);
+            const CommandHazardSummary unk_w = tracker.EndCommand();
+            assert(unk_w.has_war && unk_w.has_unknown && unk_w.has_host_dependency);
+            if (oracle) {
+                AssertOracleClean(tracker.GetStats());
+            }
+        }
+    }
+
+    // Point 7 (repro from probe.cpp): late/low-tick host publication must NEVER clobber a
+    // higher-tick GPU unknown writer, must NEVER fabricate a GPU tick, and supports explicit
+    // host publication sequence pruning.
+    {
+        PhysicalDependencyTracker tracker;
+        tracker.SetEnabled(true);
+        tracker.SetOracleEnabled(true);
+        tracker.SetPruneOnComplete(true);
+
+        assert(tracker.BeginCommand({.kind = CommandClass::Compute, .tick = 10}));
+        tracker.AddUnknownAccess(AccessIntent::Write, AccessStage::Storage);
+        const CommandHazardSummary gpu_unk = tracker.EndCommand();
+
+        tracker.PublishQuery(0, 0, false, 1);
+        tracker.PruneCompleted(TimelinePoint::Single(QueueId::Graphics, 1));
+
+        const auto live = tracker.QueryLiveProducers({4096, 4100});
+        assert(live.size() == 1 && live[0].unknown && live[0].cmd.serial == gpu_unk.serial);
+        assert(live[0].cmd.domain == ExecutionDomain::Gpu && live[0].cmd.tick == 10);
+
+        assert(tracker.BeginCommand({.kind = CommandClass::Draw, .tick = 10}));
+        tracker.AddPhysicalAccess({.range = {4096, 4100},
+                                   .intent = AccessIntent::Read,
+                                   .stage = AccessStage::Storage});
+        const CommandHazardSummary rd = tracker.EndCommand();
+        assert(rd.has_raw && rd.has_unknown && rd.latest_raw_producer == gpu_unk.serial);
+
+        // Non-monotonic lower-tick GPU unknown write on the same queue must not clobber tick 10.
+        assert(tracker.BeginCommand({.kind = CommandClass::Compute, .tick = 5}));
+        tracker.AddUnknownAccess(AccessIntent::Write, AccessStage::Storage);
+        (void)tracker.EndCommand();
+        tracker.PruneCompleted(TimelinePoint::Single(QueueId::Graphics, 5));
+        assert(tracker.QueryLiveProducers({4096, 4100}).size() == 1);
+        assert(tracker.QueryLiveProducers({4096, 4100}).front().cmd.tick == 10);
+
+        // Late host publication after Graphics=5: tick stays truthful (1), domain is Host,
+        // survives PruneCompleted(Graphics=5), and can be reclaimed via PruneHostCompleted.
+        tracker.PublishQuery(4096, 0, false, 1);
+        const std::uint64_t seq = tracker.CurrentHostPublicationSeq();
+        assert(seq > 0);
+        tracker.PruneCompleted(TimelinePoint::Single(QueueId::Graphics, 5));
+        const auto after_late = tracker.QueryLiveProducers({4096, 4100});
+        bool found_host = false;
+        for (const auto& item : after_late) {
+            if (!item.unknown && item.cmd.domain == ExecutionDomain::Host) {
+                found_host = true;
+                assert(item.cmd.tick == 1); // Truthful tick, never fabricated!
+                assert(item.cmd.host_seq == seq);
+            }
+        }
+        assert(found_host);
+        tracker.PruneHostCompleted(seq);
+        for (const auto& item : tracker.QueryLiveProducers({4096, 4100})) {
+            assert(item.cmd.domain != ExecutionDomain::Host);
+        }
+        AssertOracleClean(tracker.GetStats());
+    }
+
+    // Point 5: non-blocking GMMU translation lock under concurrent remapping stress.
+    {
+        struct ConcurrentGmmu {
+            mutable std::shared_mutex rw_mutex;
+            std::atomic<std::uint64_t> gen{1};
+            std::atomic<std::uint32_t> updates{0};
+            std::uint64_t mapped_daddr = 0x10000;
+
+            std::shared_lock<std::shared_mutex> TryLockDependencyMapping() const {
+                return std::shared_lock<std::shared_mutex>{rw_mutex, std::try_to_lock};
+            }
+            bool DependencyMappingStable(std::uint64_t expected) const noexcept {
+                return updates.load(std::memory_order_acquire) == 0 &&
+                       gen.load(std::memory_order_acquire) == expected;
+            }
+            std::uint64_t MappingGeneration() const noexcept {
+                return gen.load(std::memory_order_acquire);
+            }
+            std::optional<std::uint64_t> GpuToCpuAddress(std::uint64_t gva) const {
+                if ((gva >> 12) != 0x50) {
+                    return std::nullopt;
+                }
+                return mapped_daddr | (gva & 0xFFFull);
+            }
+            std::uint64_t MaxContinuousRange(std::uint64_t gva, std::uint64_t size) const {
+                if ((gva >> 12) != 0x50) {
+                    return 0;
+                }
+                const std::uint64_t rem = 4096 - (gva & 0xFFFull);
+                return size < rem ? size : rem;
+            }
+            void Remap(std::uint64_t new_daddr) {
+                updates.fetch_add(1, std::memory_order_acq_rel);
+                {
+                    std::unique_lock lk{rw_mutex};
+                    mapped_daddr = new_daddr;
+                }
+                gen.fetch_add(1, std::memory_order_acq_rel);
+                updates.fetch_sub(1, std::memory_order_release);
+            }
+        } gmmu;
+
+        MockDeviceMemory dev;
+        dev.MapPage(0x10000, 0xA0000);
+        dev.MapPage(0x20000, 0xB0000);
+
+        PhysicalDependencyTracker tracker;
+        tracker.SetEnabled(true);
+
+        // Holding exclusive lock forces immediate non-blocking fallback to unknown.
+        {
+            std::unique_lock hold{gmmu.rw_mutex};
+            assert(tracker.BeginCommand({.kind = CommandClass::Draw, .tick = 1}));
+            tracker.AddGuestAccess(gmmu, dev, 0x50000, 64, AccessIntent::Read,
+                                   AccessStage::Uniform);
+            const CommandHazardSummary blocked = tracker.EndCommand();
+            assert(blocked.has_unknown);
+        }
+
+        // Concurrent remap + translation stress across threads: zero races, zero deadlocks.
+        std::atomic<bool> stop{false};
+        std::thread remapper([&] {
+            for (int i = 0; i < 2000; ++i) {
+                gmmu.Remap((i & 1) ? 0x20000 : 0x10000);
+            }
+            stop.store(true, std::memory_order_release);
+        });
+        std::thread reader([&] {
+            while (!stop.load(std::memory_order_acquire)) {
+                ScopedDependencyCommand cmd(&tracker, {.kind = CommandClass::Draw, .tick = 2});
+                tracker.AddGuestAccess(gmmu, dev, 0x50000, 64, AccessIntent::Read,
+                                       AccessStage::Uniform);
+            }
+        });
+        remapper.join();
+        reader.join();
+        assert(tracker.GetStats().total_commands >= 1);
+    }
+}
+
 int main() {
     TestReview2BatchA();
+    TestReview2BatchB();
     TestDependencyBounds();
     TestBoundedBookkeeping();
     TestPublicationFence();

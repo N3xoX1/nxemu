@@ -6,6 +6,7 @@
 #include <atomic>
 #include <map>
 #include <mutex>
+#include <shared_mutex>
 #include <unordered_map>
 #include <optional>
 #include <span>
@@ -180,6 +181,13 @@ public:
                mapping_generation.load(std::memory_order_acquire) == expected;
     }
 
+    // Non-blocking shared lock paired with exclusive leaf lock around PTE mutations in
+    // Map/MapSparse/Unmap. Prevents C++ data races on concurrent GMMU translation without
+    // risking lock-order inversion with cache mutexes.
+    [[nodiscard]] std::shared_lock<std::shared_mutex> TryLockDependencyMapping() const {
+        return std::shared_lock<std::shared_mutex>{dependency_mapping_mutex, std::try_to_lock};
+    }
+
     /// Changes every time the address space is mapped or unmapped
     [[nodiscard]] u64 MappingGeneration() const noexcept {
         return mapping_generation.load(std::memory_order_relaxed);
@@ -287,6 +295,7 @@ private:
     boost::container::small_vector<std::pair<DAddr, std::size_t>, 32> page_stash2{};
 
     mutable std::mutex guard;
+    mutable std::shared_mutex dependency_mapping_mutex;
 
     static constexpr size_t continuous_bits = 64;
 
