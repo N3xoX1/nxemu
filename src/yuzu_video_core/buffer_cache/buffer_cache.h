@@ -19,6 +19,7 @@
 #include "yuzu_video_core/guest_memory.h"
 #include "yuzu_video_core/ir/access_trace.h"
 #include "yuzu_video_core/host1x/gpu_device_memory_manager.h"
+#include "yuzu_video_core/rare_readbacks.h"
 #include "video_settings.h"
 
 namespace VideoCommon {
@@ -106,6 +107,7 @@ void BufferCache<P>::RunGarbageCollector() {
 
 template <class P>
 void BufferCache<P>::TickFrame() {
+    VideoCommon::RareReadbacks::TickFrame();
     // Homebrew console apps don't create or bind any channels, so this will be nullptr.
     if (!channel_state) {
         return;
@@ -1287,15 +1289,33 @@ void BufferCache<P>::CommitAsyncFlushesHigh() {
         pending_downloads_protected =
             skip_wait || (total_size_bytes <= MAX_PROTECTED_DOWNLOAD_BYTES &&
                           protects_read_cached);
-        const bool mark_read_cached = pending_downloads_protected && !skip_wait;
+        bool mark_read_cached = pending_downloads_protected && !skip_wait;
+        VideoCommon::RareReadbacks::Ranges rare_ranges;
         if (pending_downloads_protected) {
             for (const BufferCopy& copy : pending_downloads.back()) {
                 protected_ranges.emplace_back(static_cast<DAddr>(copy.src_offset), copy.size);
             }
+            // Only the rare ranges wait for the copy. Above the limit, the fence waits instead.
+            const u64 rare_bytes =
+                skip_wait ? VideoCommon::RareReadbacks::CollectRare(
+                                {protected_ranges.data(), protected_ranges.size()}, rare_ranges)
+                          : 0;
+            if (rare_bytes > MAX_PROTECTED_DOWNLOAD_BYTES) [[unlikely]] {
+                pending_downloads_protected = false;
+                protected_ranges.clear();
+            } else if (rare_bytes != 0) [[unlikely]] {
+                mark_read_cached = true;
+            }
+        }
+        if (pending_downloads_protected) {
             coherence_manager.ProtectDownloads(Coherence::Manager::ProtectedDomain::Buffer,
                                                protected_ranges);
             if (mark_read_cached) {
-                VideoCommon::CoalescePageRanges(read_cached_ranges, protected_ranges);
+                if (skip_wait) {
+                    VideoCommon::CoalescePageRanges(read_cached_ranges, rare_ranges);
+                } else {
+                    VideoCommon::CoalescePageRanges(read_cached_ranges, protected_ranges);
+                }
                 if (!read_cached_ranges.empty()) {
                     full_read_cached_batches.fetch_add(1, std::memory_order_release);
                     for (const auto& [addr, size] : read_cached_ranges) {

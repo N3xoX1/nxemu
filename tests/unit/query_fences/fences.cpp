@@ -30,11 +30,12 @@ struct Cache {
     std::function<void()> on_commit;
     std::function<void()> before_pop;
     bool protects_pending{};
+    bool last_unprotected{};
     bool unfenced{};
     std::atomic<unsigned> commits{};
     bool HasUncommittedFlushes() const { return pending; }
     bool HasUnfencedReports() const { return unfenced; }
-    bool HasUnprotectedUncommittedFlushes() const { return pending && !protects_pending; }
+    bool LastCommitUnprotected() const { return last_unprotected; }
     bool PendingDownloadsProtected() const { return protects_pending; }
     void AccumulateFlushes() {}
     void NotifyWFI() {
@@ -53,6 +54,7 @@ struct Cache {
         ++commits;
         if (on_commit) on_commit();
         std::scoped_lock lock(slot_guard);
+        last_unprotected = pending && !protects_pending;
         slots.push_back(std::exchange(pending, false));
     }
     void PopAsyncFlushes() {

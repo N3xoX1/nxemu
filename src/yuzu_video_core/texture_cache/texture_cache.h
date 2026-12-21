@@ -24,6 +24,7 @@
 #include "yuzu_video_core/ir/compute_command.h"
 #include "yuzu_video_core/guest_memory.h"
 #include "yuzu_video_core/host1x/gpu_device_memory_manager.h"
+#include "yuzu_video_core/rare_readbacks.h"
 #include "yuzu_video_core/texture_cache/format_lookup_table.h"
 #include "yuzu_video_core/texture_cache/full_clear.h"
 #include "yuzu_video_core/texture_cache/image_copy_coverage.h"
@@ -2737,11 +2738,6 @@ bool TextureCache<P>::HasUncommittedFlushes() const noexcept
 }
 
 template <class P>
-bool TextureCache<P>::HasUnprotectedUncommittedFlushes() {
-    return !DownloadsProtected(uncommitted_downloads);
-}
-
-template <class P>
 bool TextureCache<P>::DownloadsProtected(std::span<const PendingDownload> downloads) {
 #if defined(__APPLE__)
     // Native reads of images download them synchronously
@@ -2772,26 +2768,47 @@ bool TextureCache<P>::DownloadsProtected(std::span<const PendingDownload> downlo
 template <class P>
 void TextureCache<P>::ProtectCommittedDownloads() {
     boost::container::small_vector<std::pair<DAddr, u64>, 4>& protected_ranges = pending_protected_ranges.emplace_back();
-    const bool is_protected = DownloadsProtected(uncommitted_downloads);
-    pending_unprotected_downloads.push_back(!is_protected);
-    unprotected_downloads += is_protected ? 0 : 1;
+    bool is_protected = DownloadsProtected(uncommitted_downloads);
 #if !defined(__APPLE__)
     boost::container::small_vector<std::pair<DAddr, u64>, 4>& read_cached_ranges =
         pending_read_cached_ranges.emplace_back();
-    const bool mark_read_cached = is_protected && !Settings::IsReadbackWaitSkipped();
+    const bool skip_wait = Settings::IsReadbackWaitSkipped();
+    bool mark_read_cached = is_protected && !skip_wait;
+    VideoCommon::RareReadbacks::Ranges rare_ranges;
+    if (is_protected) {
+        for (const PendingDownload& download : uncommitted_downloads) {
+            const ImageBase& image = slot_images[download.object_id];
+            protected_ranges.emplace_back(image.cpu_addr, image.guest_size_bytes);
+        }
+        // Only the rare ranges wait for the copy. Above the limit, the fence waits instead.
+        const u64 rare_bytes =
+            skip_wait ? VideoCommon::RareReadbacks::CollectRare(
+                            {protected_ranges.data(), protected_ranges.size()}, rare_ranges)
+                      : 0;
+        if (rare_bytes > MAX_PROTECTED_DOWNLOAD_BYTES) [[unlikely]] {
+            is_protected = false;
+            protected_ranges.clear();
+        } else if (rare_bytes != 0) [[unlikely]] {
+            mark_read_cached = true;
+        }
+    }
+#endif
+    pending_unprotected_downloads.push_back(!is_protected);
+    unprotected_downloads += is_protected ? 0 : 1;
+#if !defined(__APPLE__)
     if (!is_protected) {
         return;
-    }
-    for (const PendingDownload& download : uncommitted_downloads) {
-        const ImageBase& image = slot_images[download.object_id];
-        protected_ranges.emplace_back(image.cpu_addr, image.guest_size_bytes);
     }
     if (coherence_manager) {
         coherence_manager->ProtectDownloads(Coherence::Manager::ProtectedDomain::Image,
                                             protected_ranges);
     }
     if (mark_read_cached) {
-        VideoCommon::CoalescePageRanges(read_cached_ranges, protected_ranges);
+        if (skip_wait) {
+            VideoCommon::CoalescePageRanges(read_cached_ranges, rare_ranges);
+        } else {
+            VideoCommon::CoalescePageRanges(read_cached_ranges, protected_ranges);
+        }
         if (!read_cached_ranges.empty()) {
             full_read_cached_batches.fetch_add(1, std::memory_order_release);
             for (const auto& [addr, size] : read_cached_ranges) {
