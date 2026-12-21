@@ -2142,9 +2142,249 @@ static void TestReview2BatchB() {
     }
 }
 
+static void TestReview2BatchC() {
+    // 1. Point 6: Unknown accesses must not distort confirmed compute scheduling metrics.
+    {
+        PhysicalDependencyTracker tracker;
+        tracker.SetEnabled(true);
+
+        // Compute writes [4096, 4100) (serial 1).
+        assert(tracker.BeginCommand({.kind = CommandClass::Compute, .tick = 10}));
+        tracker.AddPhysicalAccess(
+            {.range = {4096, 4100}, .intent = AccessIntent::Write, .stage = AccessStage::Storage});
+        (void)tracker.EndCommand();
+
+        // Draw with unknown Texture read (serial 2): marks possible consumer ONLY, NOT confirmed.
+        assert(tracker.BeginCommand({.kind = CommandClass::Draw, .tick = 10}));
+        tracker.AddUnknownAccess(AccessIntent::Read, AccessStage::Texture);
+        (void)tracker.EndCommand();
+        DependencyStats st = tracker.GetStats();
+        assert(st.compute_with_writes == 1);
+        assert(st.compute_first_read_consumer == 0);
+        assert(st.compute_immediate_consumer == 0);
+        assert(st.compute_delayed_consumer == 0);
+        assert(st.compute_possible_first_read_consumer == 1);
+        assert(st.possible_first_consumers_recorded == 1);
+
+        // A second unknown read (serial 3) must not double-count possible consumers.
+        assert(tracker.BeginCommand({.kind = CommandClass::Draw, .tick = 10}));
+        tracker.AddUnknownAccess(AccessIntent::Read, AccessStage::Texture);
+        (void)tracker.EndCommand();
+        st = tracker.GetStats();
+        assert(st.compute_possible_first_read_consumer == 1);
+        assert(st.compute_first_read_consumer == 0);
+
+        // Real overlapping read (serial 4): records confirmed delayed consumer with 2 intervening cmds.
+        assert(tracker.BeginCommand({.kind = CommandClass::Draw, .tick = 10}));
+        tracker.AddPhysicalAccess(
+            {.range = {4096, 4100}, .intent = AccessIntent::Read, .stage = AccessStage::Storage});
+        (void)tracker.EndCommand();
+        st = tracker.GetStats();
+        assert(st.compute_first_read_consumer == 1);
+        assert(st.compute_immediate_consumer == 0);
+        assert(st.compute_delayed_consumer == 1);
+        assert(st.compute_independent_cmds_sum == 2);
+        assert(st.compute_same_submission_consumer == 1);
+        assert(st.compute_confirmed_after_unknown == 1);
+
+        const std::string report = tracker.FormatReport();
+        assert(report.find("possible_unknown:") != std::string::npos);
+        assert(report.find("confirmed_after_unknown 1") != std::string::npos);
+
+        // Compute write -> unknown write -> real WAW overwrite.
+        assert(tracker.BeginCommand({.kind = CommandClass::Compute, .tick = 11}));
+        tracker.AddPhysicalAccess(
+            {.range = {8192, 8256}, .intent = AccessIntent::Write, .stage = AccessStage::Storage});
+        (void)tracker.EndCommand();
+        assert(tracker.BeginCommand({.kind = CommandClass::Draw, .tick = 11}));
+        tracker.AddUnknownAccess(AccessIntent::Write, AccessStage::Storage);
+        (void)tracker.EndCommand();
+        assert(tracker.GetStats().compute_possible_first_waw_consumer == 1);
+        assert(tracker.GetStats().compute_first_waw_consumer == 0);
+        assert(tracker.BeginCommand({.kind = CommandClass::Compute, .tick = 12}));
+        tracker.AddPhysicalAccess(
+            {.range = {8192, 8256}, .intent = AccessIntent::Write, .stage = AccessStage::Storage});
+        (void)tracker.EndCommand();
+        st = tracker.GetStats();
+        assert(st.compute_first_waw_consumer == 1);
+        assert(st.compute_cross_submission_consumer == 1);
+        assert(st.compute_confirmed_after_unknown == 2);
+    }
+
+    // 2. Point 8: Thread-local recording, TLS span cache (inline + overflow + remap invalidation),
+    //    and concurrent multi-thread recording stress.
+    {
+        struct RevisionDeviceMemory {
+            mutable std::mutex guard;
+            std::uint64_t rev = 1;
+            std::unordered_map<std::uint64_t, std::uint64_t> pages;
+
+            std::unique_lock<std::mutex> TryLockDependencyMapping() const {
+                return std::unique_lock<std::mutex>{guard, std::try_to_lock};
+            }
+            std::uint64_t DependencyMappingRevision() const {
+                return rev;
+            }
+            std::uint64_t GetPhysicalRawAddressFromDAddr(std::uint64_t daddr) const {
+                const auto it = pages.find(daddr & ~4095ull);
+                return it != pages.end() ? (it->second | (daddr & 4095ull)) : 0;
+            }
+            void Map(std::uint64_t dpage, std::uint64_t ppage) {
+                std::scoped_lock lk{guard};
+                pages[dpage] = ppage;
+                ++rev;
+            }
+        } dev;
+
+        // Map a 6-page fragmented buffer (> kInlineSpans = 4) and a 2-page contiguous buffer.
+        for (std::uint64_t p = 0; p < 6; ++p) {
+            dev.Map(0x100000 + p * 4096, 0x800000 + p * 16384);
+        }
+        dev.Map(0x200000, 0x900000);
+        dev.Map(0x201000, 0x901000);
+
+        PhysicalDependencyTracker tracker;
+        tracker.SetEnabled(true);
+        tracker.SetOracleEnabled(true);
+
+        // First draw populates TLS span cache (both inline 2-page and overflow 6-page).
+        assert(tracker.BeginCommand({.kind = CommandClass::Compute, .tick = 1}));
+        tracker.AddDeviceAccess(dev, 0x100000, 6 * 4096, AccessIntent::Write, AccessStage::Storage,
+                                {.domain = ResourceDomain::Buffer, .id = 10});
+        tracker.AddDeviceAccess(dev, 0x200000, 2 * 4096, AccessIntent::Write, AccessStage::Storage,
+                                {.domain = ResourceDomain::Buffer, .id = 11});
+        (void)tracker.EndCommand();
+
+        // Second draw hits TLS span cache for both inline and overflow entries.
+        assert(tracker.BeginCommand({.kind = CommandClass::Draw, .tick = 1}));
+        tracker.AddDeviceAccess(dev, 0x100000, 6 * 4096, AccessIntent::Read, AccessStage::Storage,
+                                {.domain = ResourceDomain::Buffer, .id = 10});
+        tracker.AddDeviceAccess(dev, 0x200000, 2 * 4096, AccessIntent::Read, AccessStage::Storage,
+                                {.domain = ResourceDomain::Buffer, .id = 11});
+        const CommandHazardSummary hit = tracker.EndCommand();
+        assert(hit.has_raw && hit.latest_raw_producer == 1 && !hit.has_unknown);
+        AssertOracleClean(tracker.GetStats());
+
+        // Remap 0x200000 -> new physical pages (rev increments -> TLS cache misses cleanly).
+        dev.Map(0x200000, 0x950000);
+        dev.Map(0x201000, 0x951000);
+        assert(tracker.BeginCommand({.kind = CommandClass::Draw, .tick = 2}));
+        tracker.AddDeviceAccess(dev, 0x200000, 2 * 4096, AccessIntent::Read, AccessStage::Storage,
+                                {.domain = ResourceDomain::Buffer, .id = 12});
+        const CommandHazardSummary remapped = tracker.EndCommand();
+        assert(!remapped.has_raw);
+        AssertOracleClean(tracker.GetStats());
+
+        // Multi-thread stress: concurrent overlapping TLS recordings + tentative/nested scopes.
+        PhysicalDependencyTracker mt;
+        mt.SetEnabled(true);
+        mt.SetPruneOnComplete(true);
+        std::atomic<bool> go{false};
+        auto worker = [&](std::uint64_t base_addr, std::uint64_t id_offset) {
+            while (!go.load(std::memory_order_acquire)) {
+            }
+            for (std::uint64_t i = 0; i < 400; ++i) {
+                ScopedDependencyCommand draw;
+                draw.BeginTentative(&mt, {.kind = CommandClass::Draw, .tick = i + 1});
+                mt.AddPhysicalAccess({.range = {base_addr, base_addr + 64},
+                                      .intent = AccessIntent::Write,
+                                      .stage = AccessStage::Storage,
+                                      .resource = {.domain = ResourceDomain::Buffer,
+                                                   .id = id_offset + 1}});
+                if ((i & 3) == 0) {
+                    ScopedDependencyCommand upload(
+                        &mt, {.kind = CommandClass::InlineUpload, .tick = i + 1});
+                    mt.AddPhysicalAccess({.range = {base_addr + 4096, base_addr + 4160},
+                                          .intent = AccessIntent::Write,
+                                          .stage = AccessStage::Transfer});
+                }
+                if ((i & 1) == 0) {
+                    draw.Commit();
+                }
+            }
+        };
+        std::thread t1(worker, 0x400000, 100);
+        std::thread t2(worker, 0x500000, 200);
+        go.store(true, std::memory_order_release);
+        t1.join();
+        t2.join();
+        assert(mt.GetStats().total_commands == 600);
+        (void)mt.PruneCompleted(TimelinePoint::Single(QueueId::Graphics, 500));
+        assert(mt.QueryLiveProducers({0x400000, 0x400040}).empty());
+        assert(mt.QueryLiveProducers({0x500000, 0x500040}).empty());
+    }
+
+    // 3. Point 9: Vertex buffer range precision (exclude unused prefixes + disjoint meshes).
+    {
+        // Vertices 10000..10099 with stride 32, attr offset 0 (+16 widening) inside a 1 MiB VB.
+        const ByteRange mesh_b = NarrowVertexBufferRange(1024 * 1024, 32, 10000, 100, 0, 16);
+        assert(mesh_b.offset == 320000);
+        assert(mesh_b.size == 99 * 32 + 16);
+
+        // Non-zero min attribute offset narrows the start byte as well.
+        const ByteRange attr_off = NarrowVertexBufferRange(1024 * 1024, 32, 10000, 100, 12, 28);
+        assert(attr_off.offset == 320012);
+        assert(attr_off.size == 99 * 32 + 16);
+
+        // Stride 0 reads [min_offset, max_extent).
+        const ByteRange zero_stride = NarrowVertexBufferRange(4096, 0, 50, 100, 8, 24);
+        assert(zero_stride.offset == 8 && zero_stride.size == 16);
+
+        // Out-of-bounds / invalid / overflow fall back conservatively to [0, vb_size).
+        assert(NarrowVertexBufferRange(1024, 32, 100, 10, 0, 16) == (ByteRange{0, 1024}));
+        assert(NarrowVertexBufferRange(1024, 32, 0, 0, 0, 16) == (ByteRange{0, 1024}));
+        assert(NarrowVertexBufferRange(1024, 32, 0, 10, 16, 16) == (ByteRange{0, 1024}));
+
+        // End-to-end: Compute writes mesh A (vertices 0..99) in shared 1 MiB VB;
+        // Draw consumes mesh B (vertices 10000..10099) -> zero false RAW dependency!
+        PhysicalDependencyTracker tracker;
+        tracker.SetEnabled(true);
+        tracker.SetOracleEnabled(true);
+        constexpr std::uint64_t kVbBase = 0x1000000;
+        const ByteRange mesh_a = NarrowVertexBufferRange(1024 * 1024, 32, 0, 100, 0, 16);
+        assert(tracker.BeginCommand({.kind = CommandClass::Compute, .tick = 1}));
+        tracker.AddPhysicalAccess(
+            {.range = {kVbBase + mesh_a.offset, kVbBase + mesh_a.offset + mesh_a.size},
+             .intent = AccessIntent::Write,
+             .stage = AccessStage::Storage,
+             .resource = {.domain = ResourceDomain::Buffer, .id = 50}});
+        (void)tracker.EndCommand();
+
+        assert(tracker.BeginCommand({.kind = CommandClass::Draw, .tick = 1}));
+        tracker.AddPhysicalAccess(
+            {.range = {kVbBase + mesh_b.offset, kVbBase + mesh_b.offset + mesh_b.size},
+             .intent = AccessIntent::Read,
+             .stage = AccessStage::VertexInput,
+             .resource = {.domain = ResourceDomain::Buffer, .id = 50}});
+        const CommandHazardSummary draw_b = tracker.EndCommand();
+        assert(!draw_b.has_raw);
+        AssertOracleClean(tracker.GetStats());
+
+        // Compute now writes mesh B -> Draw reading mesh B MUST detect RAW.
+        assert(tracker.BeginCommand({.kind = CommandClass::Compute, .tick = 2}));
+        tracker.AddPhysicalAccess(
+            {.range = {kVbBase + mesh_b.offset, kVbBase + mesh_b.offset + mesh_b.size},
+             .intent = AccessIntent::Write,
+             .stage = AccessStage::Storage,
+             .resource = {.domain = ResourceDomain::Buffer, .id = 50}});
+        (void)tracker.EndCommand();
+
+        assert(tracker.BeginCommand({.kind = CommandClass::Draw, .tick = 2}));
+        tracker.AddPhysicalAccess(
+            {.range = {kVbBase + mesh_b.offset, kVbBase + mesh_b.offset + mesh_b.size},
+             .intent = AccessIntent::Read,
+             .stage = AccessStage::VertexInput,
+             .resource = {.domain = ResourceDomain::Buffer, .id = 50}});
+        const CommandHazardSummary draw_b2 = tracker.EndCommand();
+        assert(draw_b2.has_raw && draw_b2.latest_raw_producer == 3);
+        AssertOracleClean(tracker.GetStats());
+    }
+}
+
 int main() {
     TestReview2BatchA();
     TestReview2BatchB();
+    TestReview2BatchC();
     TestDependencyBounds();
     TestBoundedBookkeeping();
     TestPublicationFence();

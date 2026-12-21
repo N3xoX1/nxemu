@@ -205,6 +205,39 @@ struct PhysicalInterval {
     }
 };
 
+struct ByteRange {
+    std::uint64_t offset = 0;
+    std::uint64_t size = 0;
+
+    [[nodiscard]] constexpr bool operator==(const ByteRange&) const noexcept = default;
+};
+
+/// Computes the conservative [offset, offset + size) byte range accessed by a non-indexed,
+/// non-indirect, non-instanced vertex buffer binding. Falls back to [0, vb_size) on any
+/// invalid, empty, overflowing, or out-of-bounds configuration.
+[[nodiscard]] constexpr ByteRange NarrowVertexBufferRange(
+    std::uint64_t vb_size, std::uint32_t stride, std::uint32_t first_vertex,
+    std::uint32_t vertex_count, std::uint32_t min_attr_offset,
+    std::uint32_t max_attr_extent) noexcept {
+    if (vb_size == 0 || vertex_count == 0 || min_attr_offset >= max_attr_extent) {
+        return {0, vb_size};
+    }
+    const std::uint64_t last_vertex =
+        static_cast<std::uint64_t>(first_vertex) + vertex_count - 1;
+    if (stride != 0 &&
+        last_vertex > (std::numeric_limits<std::uint64_t>::max() - max_attr_extent) / stride) {
+        return {0, vb_size};
+    }
+    const std::uint64_t start =
+        static_cast<std::uint64_t>(first_vertex) * stride + min_attr_offset;
+    const std::uint64_t finish = last_vertex * stride + max_attr_extent;
+    if (start >= vb_size || finish <= start) {
+        return {0, vb_size};
+    }
+    const std::uint64_t clamped_end = std::min<std::uint64_t>(vb_size, finish);
+    return {start, clamped_end - start};
+}
+
 // Block-linear 1D/2D mips are consecutive inside each layer. Preserve the
 // intervening bytes for multi-layer views, including all inter-layer padding.
 [[nodiscard]] inline PhysicalInterval ImageByteBounds(
@@ -336,16 +369,21 @@ struct DependencyStats {
     std::uint64_t lifetime_violations = 0;
     std::uint64_t stale_version_accesses = 0;
 
-    // Diagnostic distances. First-read and first-overwrite conflicts are tracked separately.
+    // Diagnostic distances. Confirmed (proven byte-overlap) and possible (unknown-extent)
+    // first consumers are tracked separately so unknown accesses never distort scheduling metrics.
     std::uint64_t first_consumers_recorded = 0;
+    std::uint64_t possible_first_consumers_recorded = 0;
     std::uint64_t compute_with_writes = 0;
     std::uint64_t compute_first_read_consumer = 0;
     std::uint64_t compute_first_waw_consumer = 0;
-    std::uint64_t compute_immediate_consumer = 0; // first conflict is the very next command
-    std::uint64_t compute_delayed_consumer = 0;   // >= 1 intervening command before conflict
+    std::uint64_t compute_immediate_consumer = 0; // first confirmed conflict is the very next command
+    std::uint64_t compute_delayed_consumer = 0;   // >= 1 intervening command before confirmed conflict
     std::uint64_t compute_independent_cmds_sum = 0;
     std::uint64_t compute_same_submission_consumer = 0;
     std::uint64_t compute_cross_submission_consumer = 0;
+    std::uint64_t compute_possible_first_read_consumer = 0;
+    std::uint64_t compute_possible_first_waw_consumer = 0;
+    std::uint64_t compute_confirmed_after_unknown = 0;
 
     std::uint64_t transfer_commands = 0;
     std::uint64_t adjacent_independent_transfers = 0;
@@ -541,7 +579,7 @@ public:
     static constexpr std::uint64_t kMegaBits = 22;                  // 4 MiB megapages
     static constexpr std::uint64_t kLargeSpanThreshold = 64 * 1024 * 1024; // <= 16 x 4 MiB
 
-    PhysicalDependencyTracker() = default;
+    PhysicalDependencyTracker();
     ~PhysicalDependencyTracker() = default;
 
     PhysicalDependencyTracker(const PhysicalDependencyTracker&) = delete;
@@ -597,7 +635,7 @@ public:
                          std::uint64_t size, AccessIntent intent, AccessStage stage,
                          ResourceRef resource = {}, ImageSubresource subresource = {},
                          WriteCertainty write_certainty = WriteCertainty::ProvenFull) {
-        if (!Enabled() || size == 0) {
+        if (!Enabled() || size == 0 || !HasActiveRecording()) {
             return;
         }
         std::unique_lock<std::mutex> guard;
@@ -613,8 +651,8 @@ public:
             map_gen = ActiveMappingGen();
         }
         if (size > kPageSize && map_gen != 0 &&
-            TryAddCachedDeviceAccess(&device_memory, device_addr, size, map_gen, intent, stage, resource,
-                                     subresource, write_certainty)) {
+            TryAddCachedDeviceAccess(&device_memory, device_addr, size, map_gen, intent, stage,
+                                     resource, subresource, write_certainty)) {
             return;
         }
         if (size > kPageSize && map_gen != 0) {
@@ -628,8 +666,9 @@ public:
             if (guard.owns_lock()) {
                 guard.unlock();
             }
-            StoreAndAddCachedDeviceAccess(&device_memory, device_addr, size, map_gen, all_mapped, std::move(spans),
-                                          intent, stage, resource, subresource, write_certainty);
+            StoreAndAddCachedDeviceAccess(&device_memory, device_addr, size, map_gen, all_mapped,
+                                          std::move(spans), intent, stage, resource, subresource,
+                                          write_certainty);
             return;
         }
         CachedSpan first{};
@@ -677,11 +716,11 @@ public:
                         AccessStage stage, ResourceRef resource = {},
                         ImageSubresource subresource = {},
                         WriteCertainty write_certainty = WriteCertainty::ProvenFull) {
-        if (!Enabled() || size == 0) {
+        if (!Enabled() || size == 0 || !HasActiveRecording()) {
             return;
         }
         // Acquire non-blocking leaf read locks on GMMU and SMMU around PTE translation,
-        // then release them before locking m_mutex so lock-order inversion is impossible.
+        // then release them before appending to the thread-local command recording buffer.
         std::uint64_t gen = 0;
         const auto stable = [&] {
             if constexpr (requires { gpu_memory.DependencyMappingStable(gen); }) {
@@ -760,19 +799,15 @@ public:
                 }
             }
         }
-        std::scoped_lock lock{m_mutex};
-        if (!SelectRecordingLocked()) {
-            return;
-        }
-        if (!stable() || (m_active_command.gpu_mapping_gen != 0 &&
-                          m_active_command.gpu_mapping_gen != gen)) {
-            AddUnknownAccessLocked(intent, stage, resource);
+        const std::uint64_t active_gpu_gen = ActiveGpuMappingGen();
+        if (!stable() || (active_gpu_gen != 0 && active_gpu_gen != gen)) {
+            AddUnknownAccess(intent, stage, resource);
             return;
         }
         const auto append = [&](const CachedSpan& span) {
             ResourceRef ref = resource;
             ref.device_addr = span.dev_base;
-            AddPhysicalAccessLocked(PhysicalAccess{
+            AddPhysicalAccess(PhysicalAccess{
                 .range = span.phys, .intent = intent, .stage = stage, .resource = ref,
                 .subresource = subresource, .write_certainty = write_certainty,
             });
@@ -784,7 +819,7 @@ public:
             append(span);
         }
         if (!mapped || !have_first) {
-            AddUnknownAccessLocked(intent, stage, resource);
+            AddUnknownAccess(intent, stage, resource);
         }
     }
 
@@ -806,13 +841,15 @@ public:
 
     /// Notifies a render-pass boundary (increments internal pass counter when caller passes 0).
     std::uint32_t NextPassId() noexcept {
-        std::scoped_lock lock{m_mutex};
-        m_last_command = {};
-        ++m_pass_counter;
-        if (SelectRecordingLocked()) {
-            m_active_command.pass_id = m_pass_counter;
+        std::uint32_t next_pass = 0;
+        {
+            std::scoped_lock lock{m_mutex};
+            m_last_command = {};
+            next_pass = ++m_pass_counter;
+            m_pass_counter_atomic.store(next_pass, std::memory_order_release);
         }
-        return m_pass_counter;
+        UpdateActivePassId(next_pass);
+        return next_pass;
     }
 
     [[nodiscard]] std::uint32_t CurrentPassId() const noexcept {
@@ -868,6 +905,8 @@ public:
     [[nodiscard]] std::string FormatReport() const;
 
 private:
+    friend struct TlsRecorderState;
+
     enum class SpatialTier : std::uint8_t {
         Page = 0,
         Super = 1,
@@ -893,15 +932,24 @@ private:
 
     struct PartialGroup {
         std::vector<PartialMember> members;
+        std::vector<std::uint64_t> serials;
         std::uint64_t indexed_tick = 0;
         std::uint64_t compressed_max_tick = 0;
         std::uint64_t compressed_max_host_seq = 0;
         std::uint64_t compressed_sample_tick = 0;
         std::uint32_t compressed_sample_pass = 0;
+        std::uint64_t sample_tick = 0;
+        std::uint32_t sample_pass = 0;
+        std::uint32_t distinct_count = 0;
+        std::uint64_t distinct_hash = 0;
+        std::uint32_t first_unconsumed = 0;
         bool compressed = false;
         bool compressed_has_host = false;
         bool compressed_mixed_tick = false;
         bool compressed_mixed_pass = false;
+        bool any_host = false;
+        bool mixed_tick = false;
+        bool mixed_pass = false;
     };
 
     struct LiveEntry {
@@ -922,7 +970,9 @@ private:
         std::uint64_t host_seq = 0;
         std::uint64_t retention_tick = 0;
         QueueId queue = QueueId::Graphics;
-        bool consumed = false;
+        bool proven_consumed = false;
+        bool possible_consumed = false;
+        bool affected_by_unknown_before_proven = false;
     };
 
     struct ResourceKey {
@@ -1144,6 +1194,7 @@ private:
     }
     std::uint32_t AllocPartialGroup();
     void FreePartialGroup(std::uint32_t group_id);
+    static void RefreshPartialGroupSummary(PartialGroup& g);
     [[nodiscard]] std::uint64_t EntryIndexedTickLocked(const LiveEntry& e) const noexcept;
     void UnlinkTickLocked(std::uint32_t id, QueueId queue, std::uint64_t tick);
     bool TryAppendPartialProducerLocked(const PhysicalAccess& access, const CommandRecord& cmd);
@@ -1175,20 +1226,11 @@ private:
         std::uint64_t dev_base = 0;
     };
 
-    struct CachedTranslation {
-        const void* translator = nullptr;
-        std::uint64_t address_space = 0;
-        std::uint64_t device_addr = 0;
-        std::uint64_t size = 0;
-        std::uint64_t mapping_gen = 0;
-        bool all_mapped = false;
-        std::vector<CachedSpan> spans;
-    };
-
-    static constexpr std::size_t kSpanCacheSize = 8192;
-
-    [[nodiscard]] std::uint64_t ActiveMappingGen() noexcept;
-    void AddPhysicalAccessLocked(const PhysicalAccess& access);
+    [[nodiscard]] bool HasActiveRecording() const noexcept;
+    [[nodiscard]] std::uint64_t ActiveMappingGen() const noexcept;
+    [[nodiscard]] std::uint64_t ActiveGpuMappingGen() const noexcept;
+    void UpdateActivePassId(std::uint32_t pass_id) noexcept;
+    void MarkCurrentOrderingUncertain(bool uncertain) noexcept;
     void AddUnknownAccessLocked(AccessIntent intent, AccessStage stage, ResourceRef resource);
     bool TryAddCachedDeviceAccess(const void* translator, std::uint64_t device_addr, std::uint64_t size,
                                   std::uint64_t map_gen, AccessIntent intent, AccessStage stage,
@@ -1203,13 +1245,19 @@ private:
     [[nodiscard]] std::size_t EstimateMemoryBytesLocked() const noexcept;
 
     void RecordFirstConsumer(std::uint64_t producer_serial, const CommandRecord& consumer,
-                             bool is_read);
+                             bool is_read, bool confirmed);
     void TouchResourceUse(const ResourceRef& ref, const CommandRecord& cmd);
     void ApplyWriteTrim(std::uint32_t entry_id, const PhysicalInterval& cut);
     CommandHazardSummary CommitActiveCommandLocked();
 
+    const std::uint64_t m_instance_id = 0;
     std::atomic<bool> m_enabled{false};
     std::atomic<bool> m_prune_on_complete{false};
+    std::atomic<std::uint64_t> m_reset_epoch{1};
+    // Packs (interleave_epoch << 16) | active_recording_threads for lock-free interleave detection.
+    std::atomic<std::uint64_t> m_recorder_state{0};
+    std::atomic<std::uint32_t> m_pass_counter_atomic{1};
+    std::atomic<std::uint64_t> m_latest_mapping_gen_atomic{0};
     mutable std::mutex m_mutex;
 
     std::uint64_t m_next_serial = 0;
@@ -1221,22 +1269,7 @@ private:
     Publication m_publications;
     std::uint64_t m_graphics_completed = 0;
 
-    // Cache the current producer inline. Only interleaved command scopes need
-    // extra storage. Never wait for another thread while holding a cache lock.
-    struct Recording {
-        std::thread::id owner;
-        CommandRecord command;
-        std::vector<PendingAccess> reads;
-        std::vector<PendingAccess> writes;
-        bool tentative;
-        bool interleaved;
-    };
-    bool m_tentative = false;
-    bool SelectRecordingLocked() noexcept;
-    std::thread::id m_owner{};
-    std::vector<Recording> m_suspended;
-    bool m_interleaved = false;
-    bool m_has_active_command = false;
+    // Staging buffers used only inside EndCommand() under m_mutex.
     CommandRecord m_active_command{};
     std::vector<PendingAccess> m_pending_reads;
     std::vector<PendingAccess> m_pending_writes;
@@ -1266,13 +1299,13 @@ private:
     std::vector<std::uint32_t> m_trim_scratch;
     std::vector<std::uint64_t> m_seen_raw_scratch;
     std::vector<std::uint64_t> m_seen_waw_scratch;
-    std::vector<CachedTranslation> m_span_cache;
 
     std::array<std::vector<CommandRecord>, kTotalLanes> m_unknown_writers;
     std::array<std::vector<CommandRecord>, kTotalLanes> m_unknown_readers;
 
     // First-consumer and adjacent-transfer / barrier readiness tracking.
     std::unordered_map<std::uint64_t, ProducerTrack> m_writers;
+    std::vector<std::uint64_t> m_unconsumed_possible_writers;
     CommandRecord m_last_command{};
     bool m_pending_memory_access = false;
     bool m_exact_unknown_sets = false;

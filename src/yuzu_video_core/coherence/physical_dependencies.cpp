@@ -269,7 +269,207 @@ bool SameResourceAndSubresourceCovers(const PhysicalAccess& newer,
     return true;
 }
 
+std::atomic<std::uint64_t> g_next_tracker_instance_id{1};
+
 } // namespace
+
+struct TlsRecorderState {
+    static constexpr std::size_t kTlsSpanCacheSize = 512;
+    static constexpr std::size_t kInlineSpans = 4;
+
+    static void AppendUnknownAccess(
+        std::vector<PhysicalDependencyTracker::PendingAccess>& reads,
+        std::vector<PhysicalDependencyTracker::PendingAccess>& writes,
+        AccessIntent intent, AccessStage stage, ResourceRef resource) {
+        PhysicalDependencyTracker::PendingAccess unk{};
+        unk.access.stage = stage;
+        unk.access.resource = resource;
+        unk.unknown = true;
+        const auto has_unknown =
+            [&](const std::vector<PhysicalDependencyTracker::PendingAccess>& list) noexcept {
+                for (const PhysicalDependencyTracker::PendingAccess& existing : list) {
+                    if (existing.unknown && existing.access.stage == stage &&
+                        existing.access.resource == resource) {
+                        return true;
+                    }
+                }
+                return false;
+            };
+        if ((intent == AccessIntent::Read || intent == AccessIntent::ReadWrite) &&
+            !has_unknown(reads)) {
+            unk.access.intent = AccessIntent::Read;
+            reads.push_back(unk);
+        }
+        if ((intent == AccessIntent::Write || intent == AccessIntent::ReadWrite) &&
+            !has_unknown(writes)) {
+            unk.access.intent = AccessIntent::Write;
+            writes.push_back(unk);
+        }
+    }
+
+    struct LocalRecording {
+        CommandRecord command{};
+        std::vector<PhysicalDependencyTracker::PendingAccess> reads;
+        std::vector<PhysicalDependencyTracker::PendingAccess> writes;
+        std::uint64_t start_epoch = 0;
+        std::uint64_t min_resource_mapping_gen = 0;
+        bool tentative = false;
+        bool interleaved = false;
+        bool stale_at_begin = false;
+    };
+
+    struct TrackerSlot {
+        std::uint64_t tracker_id = 0;
+        std::uint64_t reset_epoch = 0;
+        std::vector<LocalRecording> stack;
+        std::vector<LocalRecording> pool;
+    };
+
+    struct TlsCachedTranslation {
+        std::uint64_t tracker_id = 0;
+        std::uint64_t reset_epoch = 0;
+        const void* translator = nullptr;
+        std::uint64_t address_space = 0;
+        std::uint64_t device_addr = 0;
+        std::uint64_t size = 0;
+        std::uint64_t mapping_gen = 0;
+        std::uint32_t span_count = 0;
+        bool all_mapped = false;
+        std::array<PhysicalDependencyTracker::CachedSpan, kInlineSpans> inline_spans{};
+        std::vector<PhysicalDependencyTracker::CachedSpan> overflow_spans;
+    };
+
+    std::vector<TrackerSlot> slots;
+    std::unique_ptr<std::array<TlsCachedTranslation, kTlsSpanCacheSize>> span_cache;
+
+    TrackerSlot* FindSlot(std::uint64_t tracker_id, std::uint64_t reset_epoch) noexcept {
+        for (TrackerSlot& s : slots) {
+            if (s.tracker_id == tracker_id) {
+                if (s.reset_epoch != reset_epoch) {
+                    while (!s.stack.empty()) {
+                        Recycle(s, std::move(s.stack.back()));
+                        s.stack.pop_back();
+                    }
+                    s.reset_epoch = reset_epoch;
+                }
+                return &s;
+            }
+        }
+        return nullptr;
+    }
+
+    TrackerSlot& GetOrCreateSlot(std::uint64_t tracker_id, std::uint64_t reset_epoch) {
+        if (TrackerSlot* existing = FindSlot(tracker_id, reset_epoch)) {
+            return *existing;
+        }
+        for (TrackerSlot& s : slots) {
+            if (s.stack.empty()) {
+                s.tracker_id = tracker_id;
+                s.reset_epoch = reset_epoch;
+                return s;
+            }
+        }
+        TrackerSlot& s = slots.emplace_back();
+        s.tracker_id = tracker_id;
+        s.reset_epoch = reset_epoch;
+        return s;
+    }
+
+    static LocalRecording AcquireFrame(TrackerSlot& slot) {
+        if (!slot.pool.empty()) {
+            LocalRecording rec = std::move(slot.pool.back());
+            slot.pool.pop_back();
+            rec.command = {};
+            rec.reads.clear();
+            rec.writes.clear();
+            rec.start_epoch = 0;
+            rec.min_resource_mapping_gen = 0;
+            rec.tentative = false;
+            rec.interleaved = false;
+            rec.stale_at_begin = false;
+            return rec;
+        }
+        return LocalRecording{};
+    }
+
+    static void Recycle(TrackerSlot& slot, LocalRecording&& rec) {
+        rec.reads.clear();
+        rec.writes.clear();
+        if (rec.reads.capacity() > 4096) {
+            std::vector<PhysicalDependencyTracker::PendingAccess>{}.swap(rec.reads);
+        }
+        if (rec.writes.capacity() > 4096) {
+            std::vector<PhysicalDependencyTracker::PendingAccess>{}.swap(rec.writes);
+        }
+        if (slot.pool.size() < 2) {
+            slot.pool.push_back(std::move(rec));
+        }
+    }
+
+    std::array<TlsCachedTranslation, kTlsSpanCacheSize>& SpanCache() {
+        if (!span_cache) {
+            span_cache = std::make_unique<std::array<TlsCachedTranslation, kTlsSpanCacheSize>>();
+        }
+        return *span_cache;
+    }
+
+    static void AppendPhysicalAccess(LocalRecording& frame, const PhysicalAccess& access,
+                                     std::uint64_t latest_mapping_gen) {
+        if (!access.range.Valid() || (access.resource.mapping_gen != 0 &&
+                                      access.resource.mapping_gen < latest_mapping_gen)) {
+            TlsRecorderState::AppendUnknownAccess(frame.reads, frame.writes, access.intent,
+                                                  access.stage, access.resource);
+            return;
+        }
+        if (access.resource.mapping_gen != 0 &&
+            (frame.min_resource_mapping_gen == 0 ||
+             access.resource.mapping_gen < frame.min_resource_mapping_gen)) {
+            frame.min_resource_mapping_gen = access.resource.mapping_gen;
+        }
+        const auto push_unique = [](std::vector<PhysicalDependencyTracker::PendingAccess>& list,
+                                    const PhysicalAccess& acc) {
+            if (list.size() <= 16) {
+                for (PhysicalDependencyTracker::PendingAccess& existing : list) {
+                    if (!existing.unknown && existing.access.range == acc.range &&
+                        existing.access.stage == acc.stage &&
+                        existing.access.resource == acc.resource &&
+                        existing.access.subresource == acc.subresource) {
+                        if (acc.write_certainty == WriteCertainty::ProvenFull) {
+                            existing.access.write_certainty = WriteCertainty::ProvenFull;
+                        }
+                        return;
+                    }
+                }
+            }
+            list.push_back(PhysicalDependencyTracker::PendingAccess{acc, false});
+        };
+        if (access.intent == AccessIntent::Read || access.intent == AccessIntent::ReadWrite) {
+            PhysicalAccess read_copy = access;
+            read_copy.intent = AccessIntent::Read;
+            push_unique(frame.reads, read_copy);
+        }
+        if (access.intent == AccessIntent::Write || access.intent == AccessIntent::ReadWrite) {
+            PhysicalAccess write_copy = access;
+            write_copy.intent = AccessIntent::Write;
+            push_unique(frame.writes, write_copy);
+        }
+    }
+};
+
+namespace {
+
+TlsRecorderState* GetTlsRecorder(bool create) {
+    thread_local std::unique_ptr<TlsRecorderState> state;
+    if (!state && create) {
+        state = std::make_unique<TlsRecorderState>();
+    }
+    return state.get();
+}
+
+} // namespace
+
+PhysicalDependencyTracker::PhysicalDependencyTracker()
+    : m_instance_id(g_next_tracker_instance_id.fetch_add(1, std::memory_order_relaxed)) {}
 
 const char* CommandClassName(CommandClass kind) noexcept {
     const std::size_t idx = static_cast<std::size_t>(kind);
@@ -721,12 +921,13 @@ void PhysicalDependencyTracker::Reset() {
     m_next_host_seq = 0;
     m_latest_full_write_serial = 0;
     m_pass_counter = 1;
+    m_pass_counter_atomic.store(1, std::memory_order_release);
     m_query_epoch = 0;
     m_latest_mapping_gen = 0;
+    m_latest_mapping_gen_atomic.store(0, std::memory_order_release);
     m_graphics_completed = 0;
-    m_has_active_command = false;
-    m_suspended.clear();
-    m_interleaved = false;
+    m_reset_epoch.fetch_add(1, std::memory_order_release);
+    m_recorder_state.store(0, std::memory_order_release);
     m_pending_reads.clear();
     m_pending_writes.clear();
     ClearIndexedEntries();
@@ -737,12 +938,12 @@ void PhysicalDependencyTracker::Reset() {
         lane.clear();
     }
     m_writers.clear();
+    m_unconsumed_possible_writers.clear();
     m_last_command = {};
     m_pending_memory_access = false;
     m_retired_versions.clear();
     m_resource_life.clear();
     m_pending_retirements.clear();
-    m_span_cache.clear();
     m_oracle_window_start_serial = 1;
     m_oracle.Reset();
     if (m_shadow_tracker) {
@@ -889,6 +1090,51 @@ void PhysicalDependencyTracker::FreePartialGroup(std::uint32_t group_id) {
     }
     g = PartialGroup{};
     m_free_partial_groups.push_back(group_id);
+}
+
+void PhysicalDependencyTracker::RefreshPartialGroupSummary(PartialGroup& g) {
+    g.serials.clear();
+    g.serials.reserve(g.members.size());
+    g.distinct_hash = 0;
+    g.any_host = false;
+    g.mixed_tick = false;
+    g.mixed_pass = false;
+    g.sample_tick = 0;
+    g.sample_pass = 0;
+    bool have_sample = false;
+    if (g.compressed) {
+        g.any_host = g.compressed_has_host;
+        g.sample_tick = g.compressed_sample_tick;
+        g.sample_pass = g.compressed_sample_pass;
+        g.mixed_tick = g.compressed_mixed_tick;
+        g.mixed_pass = g.compressed_mixed_pass;
+        have_sample = true;
+    }
+    g.first_unconsumed = static_cast<std::uint32_t>(g.members.size());
+    std::uint64_t prev_serial = 0;
+    std::uint32_t distinct = 0;
+    for (std::size_t i = 0; i < g.members.size(); ++i) {
+        const PartialMember& m = g.members[i];
+        g.serials.push_back(m.serial);
+        if (i == 0 || m.serial != prev_serial) {
+            ++distinct;
+            g.distinct_hash ^= MixSerial(m.serial);
+            prev_serial = m.serial;
+        }
+        g.any_host |= IsHostCommand(m.kind);
+        if (!have_sample) {
+            g.sample_tick = m.tick;
+            g.sample_pass = m.pass_id;
+            have_sample = true;
+        } else {
+            g.mixed_tick |= (m.tick != g.sample_tick);
+            g.mixed_pass |= (m.pass_id != g.sample_pass);
+        }
+        if (m.unconsumed && g.first_unconsumed == g.members.size()) {
+            g.first_unconsumed = static_cast<std::uint32_t>(i);
+        }
+    }
+    g.distinct_count = distinct;
 }
 
 std::uint64_t PhysicalDependencyTracker::EntryIndexedTickLocked(const LiveEntry& e) const noexcept {
@@ -1268,32 +1514,21 @@ void PhysicalDependencyTracker::RefreshPageBucketSummary(PageBucket& pb) {
             const PartialGroup& g = m_partial_groups[e.group_id];
             if (g.compressed) {
                 flags |= PageBucket::kHasCompressed;
-                if (g.compressed_has_host) {
-                    flags |= PageBucket::kHasHost;
-                }
-                if (g.compressed_mixed_tick || g.compressed_sample_tick != first.cmd.tick) {
-                    flags |= PageBucket::kMixedTick;
-                }
-                if (g.compressed_mixed_pass || g.compressed_sample_pass != first.cmd.pass_id) {
-                    flags |= PageBucket::kMixedPass;
-                }
             }
-            for (const PartialMember& m : g.members) {
-                if (IsHostCommand(m.kind)) {
-                    flags |= PageBucket::kHasHost;
-                }
-                if (m.tick != first.cmd.tick) {
-                    flags |= PageBucket::kMixedTick;
-                }
-                if (m.pass_id != first.cmd.pass_id) {
-                    flags |= PageBucket::kMixedPass;
-                }
-                if (m.unconsumed) {
-                    flags |= PageBucket::kHasUnconsumed;
-                }
-                if (track_serials && (flags & PageBucket::kMultiResource) == 0) {
-                    PushCandidateSerial(pb.serials, m.serial);
-                }
+            if (g.any_host) {
+                flags |= PageBucket::kHasHost;
+            }
+            if (g.mixed_tick || g.sample_tick != first.cmd.tick) {
+                flags |= PageBucket::kMixedTick;
+            }
+            if (g.mixed_pass || g.sample_pass != first.cmd.pass_id) {
+                flags |= PageBucket::kMixedPass;
+            }
+            if (g.first_unconsumed < g.members.size()) {
+                flags |= PageBucket::kHasUnconsumed;
+            }
+            if (track_serials && (flags & PageBucket::kMultiResource) == 0) {
+                AppendSerials(pb.serials, g.serials);
             }
         } else if (track_serials && (flags & PageBucket::kMultiResource) == 0) {
             PushCandidateSerial(pb.serials, e.cmd.serial);
@@ -1358,29 +1593,18 @@ void PhysicalDependencyTracker::RefreshPageChunkSummary(PageChunk& chunk) {
                 const PartialGroup& g = m_partial_groups[e.group_id];
                 if (g.compressed) {
                     chunk.has_compressed = true;
-                    chunk.has_host |= g.compressed_has_host;
-                    chunk.mixed_tick |= g.compressed_mixed_tick ||
-                                        (have_sample && g.compressed_sample_tick != chunk.latest_cmd.tick);
-                    chunk.mixed_pass |= g.compressed_mixed_pass ||
-                                        (have_sample && g.compressed_sample_pass != chunk.latest_cmd.pass_id);
                 }
-                for (const PartialMember& m : g.members) {
-                    if (IsHostCommand(m.kind)) {
-                        chunk.has_host = true;
-                    }
-                    if (have_sample) {
-                        chunk.mixed_tick |= m.tick != chunk.latest_cmd.tick;
-                        chunk.mixed_pass |= m.pass_id != chunk.latest_cmd.pass_id;
-                    } else {
-                        chunk.mixed_tick |= m.tick != e.cmd.tick;
-                        chunk.mixed_pass |= m.pass_id != e.cmd.pass_id;
-                    }
-                    if (m.unconsumed) {
-                        chunk.has_unconsumed = true;
-                    }
-                    if (!chunk.has_multiple_resources && e.access.intent == AccessIntent::Write) {
-                        PushCandidateSerial(chunk.serials, m.serial);
-                    }
+                chunk.has_host |= g.any_host;
+                const std::uint64_t ref_tick = have_sample ? chunk.latest_cmd.tick : e.cmd.tick;
+                const std::uint32_t ref_pass =
+                    have_sample ? chunk.latest_cmd.pass_id : e.cmd.pass_id;
+                chunk.mixed_tick |= g.mixed_tick || g.sample_tick != ref_tick;
+                chunk.mixed_pass |= g.mixed_pass || g.sample_pass != ref_pass;
+                if (g.first_unconsumed < g.members.size()) {
+                    chunk.has_unconsumed = true;
+                }
+                if (!chunk.has_multiple_resources && e.access.intent == AccessIntent::Write) {
+                    AppendSerials(chunk.serials, g.serials);
                 }
             } else if (!chunk.has_multiple_resources && e.access.intent == AccessIntent::Write) {
                 PushCandidateSerial(chunk.serials, e.cmd.serial);
@@ -1552,14 +1776,22 @@ bool PhysicalDependencyTracker::TryAppendPartialProducerLocked(const PhysicalAcc
         LiveEntry& e = m_entries[id];
         if (!e.active || e.cmd.ordering_uncertain || e.cmd.domain != cmd.domain ||
             e.cmd.queue != cmd.queue || e.access.range != access.range ||
-            e.access.resource != access.resource || e.access.subresource != access.subresource ||
+            e.access.resource.domain != access.resource.domain ||
+            e.access.resource.id != access.resource.id ||
+            e.access.resource.address_space != access.resource.address_space ||
+            e.access.resource.device_addr != access.resource.device_addr ||
+            e.access.subresource != access.subresource ||
             e.access.stage != access.stage) {
             continue;
         }
+        e.access.resource.version = std::max(e.access.resource.version, access.resource.version);
+        e.access.resource.mapping_gen =
+            std::max(e.access.resource.mapping_gen, access.resource.mapping_gen);
         if (e.group_id == kNoGroup) {
             const std::uint32_t gid = AllocPartialGroup();
             PartialGroup& g = m_partial_groups[gid];
             g.members.reserve(4);
+            g.serials.reserve(4);
             g.members.push_back(PartialMember{
                 .serial = e.cmd.serial,
                 .tick = e.cmd.tick,
@@ -1569,10 +1801,18 @@ bool PhysicalDependencyTracker::TryAppendPartialProducerLocked(const PhysicalAcc
                 .kind = e.cmd.kind,
                 .unconsumed = e.unconsumed,
             });
+            g.serials.push_back(e.cmd.serial);
+            g.distinct_count = 1;
+            g.distinct_hash = MixSerial(e.cmd.serial);
+            g.sample_tick = e.cmd.tick;
+            g.sample_pass = e.cmd.pass_id;
+            g.any_host = IsHostCommand(e.cmd.kind);
+            g.first_unconsumed = e.unconsumed ? 0u : 1u;
             g.indexed_tick = RetentionTickForCommand(e.cmd);
             e.group_id = gid;
         }
         PartialGroup& g = m_partial_groups[e.group_id];
+        const bool same_as_prev = !g.serials.empty() && g.serials.back() == cmd.serial;
         g.members.push_back(PartialMember{
             .serial = cmd.serial,
             .tick = cmd.tick,
@@ -1582,6 +1822,14 @@ bool PhysicalDependencyTracker::TryAppendPartialProducerLocked(const PhysicalAcc
             .kind = cmd.kind,
             .unconsumed = true,
         });
+        g.serials.push_back(cmd.serial);
+        if (!same_as_prev) {
+            ++g.distinct_count;
+            g.distinct_hash ^= MixSerial(cmd.serial);
+        }
+        g.any_host |= IsHostCommand(cmd.kind);
+        g.mixed_tick |= (cmd.tick != g.sample_tick);
+        g.mixed_pass |= (cmd.pass_id != g.sample_pass);
         IncrementSerialRef(m_live_writer_serials, cmd, true);
         e.cmd = cmd;
         e.unconsumed = true;
@@ -1613,6 +1861,16 @@ bool PhysicalDependencyTracker::TryAppendPartialProducerLocked(const PhysicalAcc
                 }
             }
             g.members.erase(g.members.begin());
+            g.serials.erase(g.serials.begin());
+            if (g.first_unconsumed > 0) {
+                --g.first_unconsumed;
+            }
+            if (g.serials.empty() || g.serials.front() != front.serial) {
+                if (g.distinct_count > 0) {
+                    --g.distinct_count;
+                }
+                g.distinct_hash ^= MixSerial(front.serial);
+            }
         }
         const std::uint64_t new_rt = RetentionTickForCommand(cmd);
         if (new_rt != 0 && (g.indexed_tick == 0 || new_rt < g.indexed_tick)) {
@@ -1628,48 +1886,59 @@ bool PhysicalDependencyTracker::TryAppendPartialProducerLocked(const PhysicalAcc
     return false;
 }
 
-bool PhysicalDependencyTracker::SelectRecordingLocked() noexcept {
-    const std::thread::id owner = std::this_thread::get_id();
-    if (m_has_active_command && owner == m_owner) {
-        return true;
+bool PhysicalDependencyTracker::HasActiveRecording() const noexcept {
+    TlsRecorderState* tls = GetTlsRecorder(false);
+    if (tls == nullptr) {
+        return false;
     }
-    // A nested upload takes precedence over its tentative parent even when
-    // another thread has switched the active recording.
-    std::size_t i = m_suspended.size();
-    for (std::size_t j = 0; j < m_suspended.size(); ++j) {
-        if (m_suspended[j].owner == owner) {
-            i = j;
-            if (!m_suspended[j].tentative) {
-                break;
-            }
-        }
-    }
-    if (i != m_suspended.size()) {
-        Recording& saved = m_suspended[i];
-        const bool switched_threads = m_has_active_command;
-        std::swap(m_tentative, saved.tentative);
-        std::swap(m_interleaved, saved.interleaved);
-        saved.interleaved = true;
-        std::swap(m_owner, saved.owner);
-        std::swap(m_active_command, saved.command);
-        m_pending_reads.swap(saved.reads);
-        m_pending_writes.swap(saved.writes);
-        if (!m_has_active_command) {
-            if (i + 1 != m_suspended.size()) {
-                std::swap(saved, m_suspended.back());
-            }
-            m_suspended.pop_back();
-        }
-        m_has_active_command = true;
-        m_interleaved |= switched_threads;
-        return true;
-    }
-    return false;
+    TlsRecorderState::TrackerSlot* slot =
+        tls->FindSlot(m_instance_id, m_reset_epoch.load(std::memory_order_acquire));
+    return slot != nullptr && !slot->stack.empty();
 }
 
-std::uint64_t PhysicalDependencyTracker::ActiveMappingGen() noexcept {
-    std::scoped_lock lock{m_mutex};
-    return SelectRecordingLocked() ? m_active_command.mapping_gen : 0;
+std::uint64_t PhysicalDependencyTracker::ActiveMappingGen() const noexcept {
+    TlsRecorderState* tls = GetTlsRecorder(false);
+    if (tls == nullptr) {
+        return 0;
+    }
+    TlsRecorderState::TrackerSlot* slot =
+        tls->FindSlot(m_instance_id, m_reset_epoch.load(std::memory_order_acquire));
+    return (slot != nullptr && !slot->stack.empty()) ? slot->stack.back().command.mapping_gen : 0;
+}
+
+std::uint64_t PhysicalDependencyTracker::ActiveGpuMappingGen() const noexcept {
+    TlsRecorderState* tls = GetTlsRecorder(false);
+    if (tls == nullptr) {
+        return 0;
+    }
+    TlsRecorderState::TrackerSlot* slot =
+        tls->FindSlot(m_instance_id, m_reset_epoch.load(std::memory_order_acquire));
+    return (slot != nullptr && !slot->stack.empty()) ? slot->stack.back().command.gpu_mapping_gen
+                                                     : 0;
+}
+
+void PhysicalDependencyTracker::UpdateActivePassId(std::uint32_t pass_id) noexcept {
+    TlsRecorderState* tls = GetTlsRecorder(false);
+    if (tls == nullptr) {
+        return;
+    }
+    TlsRecorderState::TrackerSlot* slot =
+        tls->FindSlot(m_instance_id, m_reset_epoch.load(std::memory_order_acquire));
+    if (slot != nullptr && !slot->stack.empty()) {
+        slot->stack.back().command.pass_id = pass_id;
+    }
+}
+
+void PhysicalDependencyTracker::MarkCurrentOrderingUncertain(bool uncertain) noexcept {
+    TlsRecorderState* tls = GetTlsRecorder(false);
+    if (tls == nullptr) {
+        return;
+    }
+    TlsRecorderState::TrackerSlot* slot =
+        tls->FindSlot(m_instance_id, m_reset_epoch.load(std::memory_order_acquire));
+    if (slot != nullptr && !slot->stack.empty()) {
+        slot->stack.back().command.ordering_uncertain = uncertain;
+    }
 }
 
 bool PhysicalDependencyTracker::IsAliasConflict(const PhysicalAccess& producer,
@@ -1700,10 +1969,16 @@ bool PhysicalDependencyTracker::IsAliasConflict(const PhysicalAccess& producer,
 }
 
 void PhysicalDependencyTracker::ConsumeUnknown(const CommandRecord& consumer, bool is_read) {
-    // All unconsumed live producers are potential dependencies. Drain the
-    // worklist in place exactly once, including any superseded bookkeeping.
-    while (!m_writers.empty()) {
-        const std::uint64_t serial = m_writers.begin()->first;
+    // Amortized O(1) per producer: each producer enters the unknown-affected worklist once,
+    // recording a possible first consumer while remaining in m_writers for confirmed-consumer tracking.
+    while (!m_unconsumed_possible_writers.empty()) {
+        const std::uint64_t serial = m_unconsumed_possible_writers.back();
+        m_unconsumed_possible_writers.pop_back();
+        const std::unordered_map<std::uint64_t, ProducerTrack>::iterator it =
+            m_writers.find(serial);
+        if (it == m_writers.end() || it->second.proven_consumed || it->second.possible_consumed) {
+            continue;
+        }
         bool live_unknown = false;
         for (const std::vector<CommandRecord>& lane : m_unknown_writers) {
             if (std::any_of(lane.begin(), lane.end(),
@@ -1713,24 +1988,44 @@ void PhysicalDependencyTracker::ConsumeUnknown(const CommandRecord& consumer, bo
             }
         }
         if (m_live_writer_serials.contains(serial) || live_unknown) {
-            RecordFirstConsumer(serial, consumer, is_read);
+            RecordFirstConsumer(serial, consumer, is_read, false);
         } else {
-            m_writers.erase(m_writers.begin());
+            m_writers.erase(it);
         }
     }
 }
 
 void PhysicalDependencyTracker::RecordFirstConsumer(std::uint64_t producer_serial,
-                                                    const CommandRecord& consumer, bool is_read) {
+                                                    const CommandRecord& consumer, bool is_read,
+                                                    bool confirmed) {
     const std::unordered_map<std::uint64_t, ProducerTrack>::iterator it =
         m_writers.find(producer_serial);
-    if (it == m_writers.end() || it->second.consumed) {
+    if (it == m_writers.end() || it->second.proven_consumed) {
+        return;
+    }
+    if (!confirmed) {
+        if (it->second.possible_consumed) {
+            return;
+        }
+        it->second.possible_consumed = true;
+        it->second.affected_by_unknown_before_proven = true;
+        ++m_stats.possible_first_consumers_recorded;
+        if (IsComputeClass(it->second.kind)) {
+            if (is_read) {
+                ++m_stats.compute_possible_first_read_consumer;
+            } else {
+                ++m_stats.compute_possible_first_waw_consumer;
+            }
+        }
         return;
     }
     const ProducerTrack track = it->second;
     m_writers.erase(it);
     ++m_stats.first_consumers_recorded;
     if (IsComputeClass(track.kind)) {
+        if (track.affected_by_unknown_before_proven) {
+            ++m_stats.compute_confirmed_after_unknown;
+        }
         if (is_read) {
             ++m_stats.compute_first_read_consumer;
         } else {
@@ -1862,11 +2157,19 @@ PhysicalDependencyTracker::Publication PhysicalDependencyTracker::BeginHostPubli
 }
 
 void PhysicalDependencyTracker::AbortCommand() {
-    std::scoped_lock lock{m_mutex};
-    if (SelectRecordingLocked() && m_tentative) {
-        m_pending_reads.clear();
-        m_pending_writes.clear();
-        m_has_active_command = false;
+    TlsRecorderState* tls = GetTlsRecorder(false);
+    if (tls == nullptr) {
+        return;
+    }
+    TlsRecorderState::TrackerSlot* slot =
+        tls->FindSlot(m_instance_id, m_reset_epoch.load(std::memory_order_acquire));
+    if (slot == nullptr || slot->stack.empty() || !slot->stack.back().tentative) {
+        return;
+    }
+    TlsRecorderState::Recycle(*slot, std::move(slot->stack.back()));
+    slot->stack.pop_back();
+    if (slot->stack.empty()) {
+        m_recorder_state.fetch_sub(1, std::memory_order_acq_rel);
     }
 }
 
@@ -1874,115 +2177,85 @@ bool PhysicalDependencyTracker::BeginCommand(const CommandDescriptor& desc, bool
     if (!Enabled()) {
         return false;
     }
-    std::scoped_lock lock{m_mutex};
-    if (SelectRecordingLocked() && (!m_tentative || tentative)) {
+    const std::uint64_t reset_epoch = m_reset_epoch.load(std::memory_order_acquire);
+    TlsRecorderState* tls = GetTlsRecorder(true);
+    TlsRecorderState::TrackerSlot& slot = tls->GetOrCreateSlot(m_instance_id, reset_epoch);
+    if (!slot.stack.empty() && (!slot.stack.back().tentative || tentative)) {
         return false;
     }
-    if (m_has_active_command) {
-        m_suspended.push_back(Recording{m_owner, m_active_command, std::move(m_pending_reads),
-                                        std::move(m_pending_writes), m_tentative,
-                                        m_interleaved || m_owner != std::this_thread::get_id()});
+
+    bool interleaved = false;
+    std::uint64_t start_epoch = 0;
+    if (slot.stack.empty()) {
+        std::uint64_t state = m_recorder_state.load(std::memory_order_relaxed);
+        std::uint64_t next = 0;
+        do {
+            const std::uint64_t active = state & 0xFFFFu;
+            const std::uint64_t epoch = state >> 16;
+            interleaved = (active != 0);
+            const std::uint64_t next_epoch = interleaved ? (epoch + 1) : epoch;
+            next = (next_epoch << 16) | (active + 1);
+        } while (!m_recorder_state.compare_exchange_weak(
+            state, next, std::memory_order_acq_rel, std::memory_order_relaxed));
+        start_epoch = next >> 16;
+    } else {
+        start_epoch = m_recorder_state.load(std::memory_order_acquire) >> 16;
     }
-    m_tentative = tentative;
-    m_owner = std::this_thread::get_id();
-    m_interleaved = std::any_of(m_suspended.begin(), m_suspended.end(),
-                                [&](const Recording& r) { return r.owner != m_owner; });
-    m_has_active_command = true;
-    m_active_command = CommandRecord{
+
+    TlsRecorderState::LocalRecording frame = TlsRecorderState::AcquireFrame(slot);
+    frame.tentative = tentative;
+    frame.interleaved = interleaved;
+    frame.start_epoch = start_epoch;
+    frame.command = CommandRecord{
         .kind = desc.kind,
         .tick = desc.tick,
         .queue = desc.queue,
-        .pass_id = desc.pass_id != 0 ? desc.pass_id : m_pass_counter,
+        .pass_id = desc.pass_id != 0 ? desc.pass_id
+                                     : m_pass_counter_atomic.load(std::memory_order_acquire),
         .mapping_gen = desc.mapping_gen,
         .gpu_mapping_gen = desc.gpu_mapping_gen,
         .address_space = desc.address_space,
     };
     if (desc.mapping_gen != 0) {
-        if (desc.mapping_gen < m_latest_mapping_gen) {
-            ++m_stats.stale_mapping_accesses;
+        std::uint64_t cur_gen = m_latest_mapping_gen_atomic.load(std::memory_order_acquire);
+        if (desc.mapping_gen < cur_gen) {
+            frame.stale_at_begin = true;
         } else {
-            m_latest_mapping_gen = desc.mapping_gen;
-        }
-    }
-    m_pending_reads.clear();
-    m_pending_writes.clear();
-    return true;
-}
-
-void PhysicalDependencyTracker::AddPhysicalAccessLocked(const PhysicalAccess& access) {
-    if (!m_has_active_command) {
-        return;
-    }
-    if (!access.range.Valid() || (access.resource.mapping_gen != 0 &&
-                                  access.resource.mapping_gen < m_latest_mapping_gen)) {
-        AddUnknownAccessLocked(access.intent, access.stage, access.resource);
-        return;
-    }
-    const auto push_unique = [](std::vector<PendingAccess>& list, const PhysicalAccess& acc) {
-        if (list.size() <= 16) {
-            for (PendingAccess& existing : list) {
-                if (!existing.unknown && existing.access.range == acc.range &&
-                    existing.access.stage == acc.stage &&
-                    existing.access.resource == acc.resource &&
-                    existing.access.subresource == acc.subresource) {
-                    if (acc.write_certainty == WriteCertainty::ProvenFull) {
-                        existing.access.write_certainty = WriteCertainty::ProvenFull;
-                    }
-                    return;
-                }
+            while (desc.mapping_gen > cur_gen &&
+                   !m_latest_mapping_gen_atomic.compare_exchange_weak(
+                       cur_gen, desc.mapping_gen, std::memory_order_acq_rel,
+                       std::memory_order_acquire)) {
+            }
+            if (desc.mapping_gen < cur_gen) {
+                frame.stale_at_begin = true;
             }
         }
-        list.push_back(PendingAccess{acc, false});
-    };
-    if (access.intent == AccessIntent::Read || access.intent == AccessIntent::ReadWrite) {
-        PhysicalAccess read_copy = access;
-        read_copy.intent = AccessIntent::Read;
-        push_unique(m_pending_reads, read_copy);
     }
-    if (access.intent == AccessIntent::Write || access.intent == AccessIntent::ReadWrite) {
-        PhysicalAccess write_copy = access;
-        write_copy.intent = AccessIntent::Write;
-        push_unique(m_pending_writes, write_copy);
-    }
+    slot.stack.push_back(std::move(frame));
+    return true;
 }
 
 void PhysicalDependencyTracker::AddUnknownAccessLocked(AccessIntent intent, AccessStage stage,
                                                        ResourceRef resource) {
-    if (!m_has_active_command) {
-        return;
-    }
-    PendingAccess unk{};
-    unk.access.stage = stage;
-    unk.access.resource = resource;
-    unk.unknown = true;
-    const auto has_unknown = [&](const std::vector<PendingAccess>& list) noexcept {
-        for (const PendingAccess& existing : list) {
-            if (existing.unknown && existing.access.stage == stage && existing.access.resource == resource) {
-                return true;
-            }
-        }
-        return false;
-    };
-    if ((intent == AccessIntent::Read || intent == AccessIntent::ReadWrite) &&
-        !has_unknown(m_pending_reads)) {
-        unk.access.intent = AccessIntent::Read;
-        m_pending_reads.push_back(unk);
-    }
-    if ((intent == AccessIntent::Write || intent == AccessIntent::ReadWrite) &&
-        !has_unknown(m_pending_writes)) {
-        unk.access.intent = AccessIntent::Write;
-        m_pending_writes.push_back(unk);
-    }
+    TlsRecorderState::AppendUnknownAccess(m_pending_reads, m_pending_writes, intent, stage,
+                                          resource);
 }
 
 void PhysicalDependencyTracker::AddPhysicalAccess(const PhysicalAccess& access) {
     if (!Enabled()) {
         return;
     }
-    std::scoped_lock lock{m_mutex};
-    if (SelectRecordingLocked()) {
-        AddPhysicalAccessLocked(access);
+    TlsRecorderState* tls = GetTlsRecorder(false);
+    if (tls == nullptr) {
+        return;
     }
+    TlsRecorderState::TrackerSlot* slot =
+        tls->FindSlot(m_instance_id, m_reset_epoch.load(std::memory_order_acquire));
+    if (slot == nullptr || slot->stack.empty()) {
+        return;
+    }
+    TlsRecorderState::AppendPhysicalAccess(
+        slot->stack.back(), access, m_latest_mapping_gen_atomic.load(std::memory_order_acquire));
 }
 
 void PhysicalDependencyTracker::AddUnknownAccess(AccessIntent intent, AccessStage stage,
@@ -1990,10 +2263,17 @@ void PhysicalDependencyTracker::AddUnknownAccess(AccessIntent intent, AccessStag
     if (!Enabled()) {
         return;
     }
-    std::scoped_lock lock{m_mutex};
-    if (SelectRecordingLocked()) {
-        AddUnknownAccessLocked(intent, stage, resource);
+    TlsRecorderState* tls = GetTlsRecorder(false);
+    if (tls == nullptr) {
+        return;
     }
+    TlsRecorderState::TrackerSlot* slot =
+        tls->FindSlot(m_instance_id, m_reset_epoch.load(std::memory_order_acquire));
+    if (slot == nullptr || slot->stack.empty()) {
+        return;
+    }
+    TlsRecorderState::LocalRecording& frame = slot->stack.back();
+    TlsRecorderState::AppendUnknownAccess(frame.reads, frame.writes, intent, stage, resource);
 }
 
 bool PhysicalDependencyTracker::TryAddCachedDeviceAccess(const void* translator,
@@ -2003,77 +2283,123 @@ bool PhysicalDependencyTracker::TryAddCachedDeviceAccess(const void* translator,
                                                          const ResourceRef& resource,
                                                          const ImageSubresource& subresource,
                                                          WriteCertainty write_certainty) {
-    std::scoped_lock lock{m_mutex};
-    if (!SelectRecordingLocked()) {
+    TlsRecorderState* tls = GetTlsRecorder(false);
+    if (tls == nullptr) {
         return true;
     }
-    if (m_span_cache.empty()) {
+    const std::uint64_t reset_epoch = m_reset_epoch.load(std::memory_order_acquire);
+    TlsRecorderState::TrackerSlot* slot = tls->FindSlot(m_instance_id, reset_epoch);
+    if (slot == nullptr || slot->stack.empty()) {
+        return true;
+    }
+    if (!tls->span_cache) {
         return false;
     }
-    const std::size_t slot = static_cast<std::size_t>(
+    const std::size_t idx = static_cast<std::size_t>(
         ((device_addr >> kPageBits) * 0x9e3779b97f4a7c15ull ^ (size * 0xbf58476d1ce4e5b9ull)) &
-        (kSpanCacheSize - 1));
-    const CachedTranslation& entry = m_span_cache[slot];
-    if (entry.translator != translator || entry.address_space != resource.address_space ||
+        (TlsRecorderState::kTlsSpanCacheSize - 1));
+    const TlsRecorderState::TlsCachedTranslation& entry = (*tls->span_cache)[idx];
+    if (entry.tracker_id != m_instance_id || entry.reset_epoch != reset_epoch ||
+        entry.translator != translator || entry.address_space != resource.address_space ||
         entry.mapping_gen != map_gen || entry.device_addr != device_addr || entry.size != size) {
         return false;
     }
-    for (const CachedSpan& sp : entry.spans) {
+    TlsRecorderState::LocalRecording& frame = slot->stack.back();
+    const std::uint64_t latest_gen = m_latest_mapping_gen_atomic.load(std::memory_order_acquire);
+    const std::uint32_t inline_count =
+        std::min<std::uint32_t>(entry.span_count, TlsRecorderState::kInlineSpans);
+    for (std::uint32_t i = 0; i < inline_count; ++i) {
+        const CachedSpan& sp = entry.inline_spans[i];
         ResourceRef ref = resource;
         ref.device_addr = sp.dev_base;
-        AddPhysicalAccessLocked(PhysicalAccess{
-            .range = sp.phys,
-            .intent = intent,
-            .stage = stage,
-            .resource = ref,
-            .subresource = subresource,
-            .write_certainty = write_certainty,
-        });
+        TlsRecorderState::AppendPhysicalAccess(
+            frame,
+            PhysicalAccess{
+                .range = sp.phys,
+                .intent = intent,
+                .stage = stage,
+                .resource = ref,
+                .subresource = subresource,
+                .write_certainty = write_certainty,
+            },
+            latest_gen);
     }
-    if (!entry.all_mapped || entry.spans.empty()) {
-        AddUnknownAccessLocked(intent, stage, resource);
+    for (const CachedSpan& sp : entry.overflow_spans) {
+        ResourceRef ref = resource;
+        ref.device_addr = sp.dev_base;
+        TlsRecorderState::AppendPhysicalAccess(
+            frame,
+            PhysicalAccess{
+                .range = sp.phys,
+                .intent = intent,
+                .stage = stage,
+                .resource = ref,
+                .subresource = subresource,
+                .write_certainty = write_certainty,
+            },
+            latest_gen);
+    }
+    if (!entry.all_mapped || entry.span_count == 0) {
+        TlsRecorderState::AppendUnknownAccess(frame.reads, frame.writes, intent, stage, resource);
     }
     return true;
 }
 
 void PhysicalDependencyTracker::StoreAndAddCachedDeviceAccess(
-    const void* translator,
-    std::uint64_t device_addr, std::uint64_t size, std::uint64_t map_gen, bool all_mapped,
-    std::vector<CachedSpan> spans, AccessIntent intent, AccessStage stage,
+    const void* translator, std::uint64_t device_addr, std::uint64_t size, std::uint64_t map_gen,
+    bool all_mapped, std::vector<CachedSpan> spans, AccessIntent intent, AccessStage stage,
     const ResourceRef& resource, const ImageSubresource& subresource,
     WriteCertainty write_certainty) {
-    std::scoped_lock lock{m_mutex};
-    if (!SelectRecordingLocked()) {
+    TlsRecorderState* tls = GetTlsRecorder(false);
+    if (tls == nullptr) {
         return;
     }
-    if (m_span_cache.size() != kSpanCacheSize) {
-        m_span_cache.resize(kSpanCacheSize);
+    const std::uint64_t reset_epoch = m_reset_epoch.load(std::memory_order_acquire);
+    TlsRecorderState::TrackerSlot* slot = tls->FindSlot(m_instance_id, reset_epoch);
+    if (slot == nullptr || slot->stack.empty()) {
+        return;
     }
-    const std::size_t slot = static_cast<std::size_t>(
+    const std::size_t idx = static_cast<std::size_t>(
         ((device_addr >> kPageBits) * 0x9e3779b97f4a7c15ull ^ (size * 0xbf58476d1ce4e5b9ull)) &
-        (kSpanCacheSize - 1));
-    CachedTranslation& entry = m_span_cache[slot];
+        (TlsRecorderState::kTlsSpanCacheSize - 1));
+    TlsRecorderState::TlsCachedTranslation& entry = tls->SpanCache()[idx];
+    entry.tracker_id = m_instance_id;
+    entry.reset_epoch = reset_epoch;
     entry.translator = translator;
     entry.address_space = resource.address_space;
     entry.device_addr = device_addr;
     entry.size = size;
     entry.mapping_gen = map_gen;
     entry.all_mapped = all_mapped;
-    entry.spans = std::move(spans);
-    for (const CachedSpan& sp : entry.spans) {
+    entry.span_count = static_cast<std::uint32_t>(spans.size());
+    entry.overflow_spans.clear();
+    const std::uint32_t inline_count =
+        std::min<std::uint32_t>(entry.span_count, TlsRecorderState::kInlineSpans);
+    for (std::uint32_t i = 0; i < inline_count; ++i) {
+        entry.inline_spans[i] = spans[i];
+    }
+    if (spans.size() > TlsRecorderState::kInlineSpans) {
+        entry.overflow_spans.assign(spans.begin() + TlsRecorderState::kInlineSpans, spans.end());
+    }
+    TlsRecorderState::LocalRecording& frame = slot->stack.back();
+    const std::uint64_t latest_gen = m_latest_mapping_gen_atomic.load(std::memory_order_acquire);
+    for (const CachedSpan& sp : spans) {
         ResourceRef ref = resource;
         ref.device_addr = sp.dev_base;
-        AddPhysicalAccessLocked(PhysicalAccess{
-            .range = sp.phys,
-            .intent = intent,
-            .stage = stage,
-            .resource = ref,
-            .subresource = subresource,
-            .write_certainty = write_certainty,
-        });
+        TlsRecorderState::AppendPhysicalAccess(
+            frame,
+            PhysicalAccess{
+                .range = sp.phys,
+                .intent = intent,
+                .stage = stage,
+                .resource = ref,
+                .subresource = subresource,
+                .write_certainty = write_certainty,
+            },
+            latest_gen);
     }
-    if (!entry.all_mapped || entry.spans.empty()) {
-        AddUnknownAccessLocked(intent, stage, resource);
+    if (!all_mapped || spans.empty()) {
+        TlsRecorderState::AppendUnknownAccess(frame.reads, frame.writes, intent, stage, resource);
     }
 }
 
@@ -2512,14 +2838,19 @@ CommandHazardSummary PhysicalDependencyTracker::CommitActiveCommandLocked() {
 
     // 1. Evaluate Reads against existing live Writers (RAW).
     const PageChunk* fast_raw_chunk = nullptr;
+    const PartialGroup* fast_raw_group = nullptr;
     const auto flush_fast_raw_chunk = [&]() {
         if (fast_raw_chunk != nullptr) {
             AppendSerials(m_seen_raw_scratch, fast_raw_chunk->serials);
             fast_raw_chunk = nullptr;
         }
+        if (fast_raw_group != nullptr) {
+            AppendSerials(m_seen_raw_scratch, fast_raw_group->serials);
+            fast_raw_group = nullptr;
+        }
     };
     const auto push_raw_serial = [&](std::uint64_t s) {
-        if (fast_raw_chunk != nullptr) [[unlikely]] {
+        if (fast_raw_chunk != nullptr || fast_raw_group != nullptr) [[unlikely]] {
             flush_fast_raw_chunk();
         }
         PushCandidateSerial(m_seen_raw_scratch, s);
@@ -2598,39 +2929,50 @@ CommandHazardSummary PhysicalDependencyTracker::CommitActiveCommandLocked() {
                 summary.latest_raw_producer = std::max(summary.latest_raw_producer, e.cmd.serial);
                 if (e.group_id != kNoGroup) {
                     PartialGroup& g = m_partial_groups[e.group_id];
-                    for (PartialMember& m : g.members) {
-                        CommandRecord mrec = e.cmd;
-                        mrec.serial = m.serial;
-                        mrec.tick = m.tick;
-                        mrec.pass_id = m.pass_id;
-                        mrec.kind = m.kind;
-                        push_raw_serial(m.serial);
-                        ++m_stats.raw_hazards;
-                        if (m.unconsumed) [[unlikely]] {
-                            m.unconsumed = false;
-                            RecordFirstConsumer(m.serial, cmd, true);
+                    if (e.unconsumed) [[unlikely]] {
+                        for (std::size_t i = g.first_unconsumed; i < g.members.size(); ++i) {
+                            if (g.members[i].unconsumed) {
+                                g.members[i].unconsumed = false;
+                                RecordFirstConsumer(g.members[i].serial, cmd, true, true);
+                            }
                         }
-                        record_hazard_meta(mrec, &e.access, &r.access);
+                        g.first_unconsumed = static_cast<std::uint32_t>(g.members.size());
+                        e.unconsumed = false;
                     }
-                    e.unconsumed = false;
                     if (g.compressed) {
                         summary.producer_sets_complete = false;
                         summary.has_transitive_frontier = true;
-                        summary.has_host_dependency |= g.compressed_has_host;
-                        if (g.compressed_mixed_tick || g.compressed_sample_tick != cmd.tick) {
-                            summary.has_cross_tick = true;
-                            ++m_stats.cross_tick_hazards;
-                        }
-                        if (g.compressed_mixed_pass || g.compressed_sample_pass != cmd.pass_id) {
-                            ++m_stats.cross_pass_hazards;
-                        }
+                    }
+                    summary.has_host_dependency |= g.any_host;
+                    if (g.mixed_tick || g.sample_tick != cmd.tick) {
+                        summary.has_cross_tick = true;
+                        ++m_stats.cross_tick_hazards;
+                    }
+                    if (e.cmd.queue != cmd.queue) {
+                        summary.has_cross_queue = true;
+                        ++m_stats.cross_queue_hazards;
+                    }
+                    if (g.mixed_pass || g.sample_pass != cmd.pass_id) {
+                        ++m_stats.cross_pass_hazards;
+                    }
+                    if (IsAliasConflict(e.access, r.access)) {
+                        summary.has_alias = true;
+                        ++m_stats.alias_hazards;
+                    }
+                    ++m_stats.raw_hazards;
+                    if (fast_raw_chunk == nullptr && fast_raw_group == nullptr &&
+                        m_seen_raw_scratch.empty()) {
+                        fast_raw_group = &g;
+                    } else if (fast_raw_group != &g) {
+                        flush_fast_raw_chunk();
+                        AppendSerials(m_seen_raw_scratch, g.serials);
                     }
                 } else {
                     push_raw_serial(e.cmd.serial);
                     ++m_stats.raw_hazards;
                     if (e.unconsumed) [[unlikely]] {
                         e.unconsumed = false;
-                        RecordFirstConsumer(e.cmd.serial, cmd, true);
+                        RecordFirstConsumer(e.cmd.serial, cmd, true, true);
                     }
                     record_hazard_meta(e.cmd, &e.access, &r.access);
                 }
@@ -2644,7 +2986,8 @@ CommandHazardSummary PhysicalDependencyTracker::CommitActiveCommandLocked() {
                 summary.producer_sets_complete = false;
                 summary.has_transitive_frontier = true;
             }
-            if (fast_raw_chunk == nullptr && m_seen_raw_scratch.empty()) {
+            if (fast_raw_chunk == nullptr && fast_raw_group == nullptr &&
+                m_seen_raw_scratch.empty()) {
                 fast_raw_chunk = &chunk;
             } else if (fast_raw_chunk != &chunk) {
                 flush_fast_raw_chunk();
@@ -2692,7 +3035,7 @@ CommandHazardSummary PhysicalDependencyTracker::CommitActiveCommandLocked() {
                             std::max(summary.latest_raw_producer, uw.serial);
                         push_raw_serial(uw.serial);
                         ++m_stats.raw_hazards;
-                        RecordFirstConsumer(uw.serial, cmd, true);
+                        RecordFirstConsumer(uw.serial, cmd, true, false);
                         record_hazard_meta(uw, nullptr, nullptr);
                     }
                 }
@@ -2705,19 +3048,36 @@ CommandHazardSummary PhysicalDependencyTracker::CommitActiveCommandLocked() {
             eval_raw_entries();
         }
     }
-    if (m_shadow_tracker || (m_oracle_enabled && fast_raw_chunk != nullptr &&
-                             fast_raw_chunk->has_compressed)) {
+    if (m_shadow_tracker ||
+        (m_oracle_enabled && ((fast_raw_chunk != nullptr && fast_raw_chunk->has_compressed) ||
+                              (fast_raw_group != nullptr && fast_raw_group->compressed)))) {
         flush_fast_raw_chunk();
     }
     if (fast_raw_chunk != nullptr) {
         summary.raw_producer_count = fast_raw_chunk->distinct_count;
         summary.raw_producer_hash = fast_raw_chunk->distinct_hash;
+    } else if (fast_raw_group != nullptr) {
+        summary.raw_producer_count = fast_raw_group->distinct_count;
+        summary.raw_producer_hash = fast_raw_group->distinct_hash;
     } else {
         FinalizeDistinctSerials(m_seen_raw_scratch, summary.raw_producer_count,
                                 summary.raw_producer_hash);
     }
 
     // 2. Evaluate Writes against existing live Readers (WAR) and Writers (WAW).
+    const PartialGroup* fast_waw_group = nullptr;
+    const auto flush_fast_waw = [&]() {
+        if (fast_waw_group != nullptr) {
+            AppendSerials(m_seen_waw_scratch, fast_waw_group->serials);
+            fast_waw_group = nullptr;
+        }
+    };
+    const auto push_waw_serial = [&](std::uint64_t s) {
+        if (fast_waw_group != nullptr) [[unlikely]] {
+            flush_fast_waw();
+        }
+        PushCandidateSerial(m_seen_waw_scratch, s);
+    };
     bool had_unknown_write = false;
     for (const PendingAccess& w : m_pending_writes) {
         ++m_stats.total_accesses;
@@ -2736,7 +3096,7 @@ CommandHazardSummary PhysicalDependencyTracker::CommitActiveCommandLocked() {
                     summary.has_transitive_frontier = true;
                 }
                 for (const auto& [serial, entry] : m_live_writer_serials) {
-                    PushCandidateSerial(m_seen_waw_scratch, serial);
+                    push_waw_serial(serial);
                     if (serial > latest_w) {
                         latest_w = serial;
                         latest_w_cmd = entry.ToRecord(serial);
@@ -2744,7 +3104,7 @@ CommandHazardSummary PhysicalDependencyTracker::CommitActiveCommandLocked() {
                 }
                 for (const std::vector<CommandRecord>& lane : m_unknown_writers) {
                     for (const CommandRecord& uw : lane) {
-                        PushCandidateSerial(m_seen_waw_scratch, uw.serial);
+                        push_waw_serial(uw.serial);
                         if (uw.serial > latest_w) {
                             latest_w = uw.serial;
                             latest_w_cmd = uw;
@@ -2753,7 +3113,10 @@ CommandHazardSummary PhysicalDependencyTracker::CommitActiveCommandLocked() {
                 }
             } else {
                 summary.producer_sets_complete = false;
-                collect_window(m_seen_waw_scratch);
+                if (m_shadow_tracker) {
+                    flush_fast_waw();
+                    collect_window(m_seen_waw_scratch);
+                }
                 if (!m_live_writer_serials.empty()) {
                     const std::map<std::uint64_t, LiveSerialRef>::const_reverse_iterator it =
                         m_live_writer_serials.rbegin();
@@ -2871,39 +3234,49 @@ CommandHazardSummary PhysicalDependencyTracker::CommitActiveCommandLocked() {
                 summary.latest_waw_producer = std::max(summary.latest_waw_producer, e.cmd.serial);
                 if (e.group_id != kNoGroup) {
                     PartialGroup& g = m_partial_groups[e.group_id];
-                    for (PartialMember& m : g.members) {
-                        CommandRecord mrec = e.cmd;
-                        mrec.serial = m.serial;
-                        mrec.tick = m.tick;
-                        mrec.pass_id = m.pass_id;
-                        mrec.kind = m.kind;
-                        PushCandidateSerial(m_seen_waw_scratch, m.serial);
-                        ++m_stats.waw_hazards;
-                        if (m.unconsumed) [[unlikely]] {
-                            m.unconsumed = false;
-                            RecordFirstConsumer(m.serial, cmd, false);
+                    if (e.unconsumed) [[unlikely]] {
+                        for (std::size_t i = g.first_unconsumed; i < g.members.size(); ++i) {
+                            if (g.members[i].unconsumed) {
+                                g.members[i].unconsumed = false;
+                                RecordFirstConsumer(g.members[i].serial, cmd, false, true);
+                            }
                         }
-                        record_hazard_meta(mrec, &e.access, &w.access);
+                        g.first_unconsumed = static_cast<std::uint32_t>(g.members.size());
+                        e.unconsumed = false;
                     }
-                    e.unconsumed = false;
                     if (g.compressed) {
                         summary.producer_sets_complete = false;
                         summary.has_transitive_frontier = true;
-                        summary.has_host_dependency |= g.compressed_has_host;
-                        if (g.compressed_mixed_tick || g.compressed_sample_tick != cmd.tick) {
-                            summary.has_cross_tick = true;
-                            ++m_stats.cross_tick_hazards;
-                        }
-                        if (g.compressed_mixed_pass || g.compressed_sample_pass != cmd.pass_id) {
-                            ++m_stats.cross_pass_hazards;
-                        }
+                    }
+                    summary.has_host_dependency |= g.any_host;
+                    if (g.mixed_tick || g.sample_tick != cmd.tick) {
+                        summary.has_cross_tick = true;
+                        ++m_stats.cross_tick_hazards;
+                    }
+                    if (e.cmd.queue != cmd.queue) {
+                        summary.has_cross_queue = true;
+                        ++m_stats.cross_queue_hazards;
+                    }
+                    if (g.mixed_pass || g.sample_pass != cmd.pass_id) {
+                        ++m_stats.cross_pass_hazards;
+                    }
+                    if (IsAliasConflict(e.access, w.access)) {
+                        summary.has_alias = true;
+                        ++m_stats.alias_hazards;
+                    }
+                    ++m_stats.waw_hazards;
+                    if (fast_waw_group == nullptr && m_seen_waw_scratch.empty()) {
+                        fast_waw_group = &g;
+                    } else if (fast_waw_group != &g) {
+                        flush_fast_waw();
+                        AppendSerials(m_seen_waw_scratch, g.serials);
                     }
                 } else {
-                    PushCandidateSerial(m_seen_waw_scratch, e.cmd.serial);
+                    push_waw_serial(e.cmd.serial);
                     ++m_stats.waw_hazards;
                     if (e.unconsumed) [[unlikely]] {
                         e.unconsumed = false;
-                        RecordFirstConsumer(e.cmd.serial, cmd, false);
+                        RecordFirstConsumer(e.cmd.serial, cmd, false, true);
                     }
                     record_hazard_meta(e.cmd, &e.access, &w.access);
                 }
@@ -2917,6 +3290,7 @@ CommandHazardSummary PhysicalDependencyTracker::CommitActiveCommandLocked() {
                 summary.producer_sets_complete = false;
                 summary.has_transitive_frontier = true;
             }
+            flush_fast_waw();
             AppendSerials(m_seen_waw_scratch, chunk.serials);
             summary.latest_waw_producer = std::max(summary.latest_waw_producer, chunk.max_serial);
             ++m_stats.waw_hazards;
@@ -2934,8 +3308,9 @@ CommandHazardSummary PhysicalDependencyTracker::CommitActiveCommandLocked() {
                 summary.has_transitive_frontier = true;
             }
             if ((pb.flags & PageBucket::kSingleSerial) != 0) {
-                PushCandidateSerial(m_seen_waw_scratch, latest.cmd.serial);
+                push_waw_serial(latest.cmd.serial);
             } else {
+                flush_fast_waw();
                 AppendSerials(m_seen_waw_scratch, pb.serials);
             }
             summary.latest_waw_producer = std::max(summary.latest_waw_producer, latest.cmd.serial);
@@ -2957,9 +3332,9 @@ CommandHazardSummary PhysicalDependencyTracker::CommitActiveCommandLocked() {
                         summary.has_waw = true;
                         summary.latest_waw_producer =
                             std::max(summary.latest_waw_producer, uw.serial);
-                        PushCandidateSerial(m_seen_waw_scratch, uw.serial);
+                        push_waw_serial(uw.serial);
                         ++m_stats.waw_hazards;
-                        RecordFirstConsumer(uw.serial, cmd, false);
+                        RecordFirstConsumer(uw.serial, cmd, false, false);
                         record_hazard_meta(uw, nullptr, nullptr);
                     }
                 }
@@ -2991,8 +3366,17 @@ CommandHazardSummary PhysicalDependencyTracker::CommitActiveCommandLocked() {
             eval_waw_entries();
         }
     }
-    FinalizeDistinctSerials(m_seen_waw_scratch, summary.waw_producer_count,
-                            summary.waw_producer_hash);
+    if (m_shadow_tracker ||
+        (m_oracle_enabled && fast_waw_group != nullptr && fast_waw_group->compressed)) {
+        flush_fast_waw();
+    }
+    if (fast_waw_group != nullptr) {
+        summary.waw_producer_count = fast_waw_group->distinct_count;
+        summary.waw_producer_hash = fast_waw_group->distinct_hash;
+    } else {
+        FinalizeDistinctSerials(m_seen_waw_scratch, summary.waw_producer_count,
+                                summary.waw_producer_hash);
+    }
 
     // 3. Intra-command RW detection.
     for (const PendingAccess& r : m_pending_reads) {
@@ -3099,8 +3483,11 @@ CommandHazardSummary PhysicalDependencyTracker::CommitActiveCommandLocked() {
             .host_seq = cmd.host_seq,
             .retention_tick = cmd.retention_tick,
             .queue = cmd.queue,
-            .consumed = false,
+            .proven_consumed = false,
+            .possible_consumed = false,
+            .affected_by_unknown_before_proven = false,
         };
+        m_unconsumed_possible_writers.push_back(cmd.serial);
         if (IsComputeClass(cmd.kind)) {
             ++m_stats.compute_with_writes;
         }
@@ -3147,262 +3534,319 @@ CommandHazardSummary PhysicalDependencyTracker::CommitActiveCommandLocked() {
 }
 
 CommandHazardSummary PhysicalDependencyTracker::EndCommand() {
-    if (!Enabled()) {
+    TlsRecorderState* tls = GetTlsRecorder(false);
+    if (tls == nullptr) {
         return {};
     }
-    std::scoped_lock lock{m_mutex};
-    if (!SelectRecordingLocked()) {
+    const std::uint64_t reset_epoch = m_reset_epoch.load(std::memory_order_acquire);
+    TlsRecorderState::TrackerSlot* slot = tls->FindSlot(m_instance_id, reset_epoch);
+    if (slot == nullptr || slot->stack.empty()) {
         return {};
     }
-    // Serialize completed recordings, never nested helper calls. Overlapping
-    // producers lack a proven order and cannot erase earlier ownership.
-    m_active_command.serial = ++m_next_serial;
-    // A concurrent remap invalidates the proof of complete physical coverage.
-    const bool remapped = m_active_command.mapping_gen != 0 &&
-                          m_active_command.mapping_gen < m_latest_mapping_gen;
-    if (m_interleaved || remapped) {
-        m_active_command.ordering_uncertain = true;
-        for (PendingAccess& w : m_pending_writes) {
-            w.access.write_certainty = WriteCertainty::PossiblePartial;
-        }
-        AddUnknownAccessLocked(AccessIntent::ReadWrite, AccessStage::Host, {});
-    }
-    m_active_command.domain =
-        IsHostCommand(m_active_command.kind) ? ExecutionDomain::Host : ExecutionDomain::Gpu;
-    if (m_active_command.domain == ExecutionDomain::Host) {
-        // Host publications have their own monotonic sequence and domain; never fabricate a GPU
-        // submission tick. Retain late publications until a subsequent completion or explicit host prune.
-        m_active_command.host_seq = ++m_next_host_seq;
-        m_active_command.retention_tick =
-            m_active_command.tick == 0 ? 0 : std::max(m_active_command.tick, m_graphics_completed + 1);
+    TlsRecorderState::LocalRecording frame = std::move(slot->stack.back());
+    slot->stack.pop_back();
+    std::uint64_t end_epoch = 0;
+    if (slot->stack.empty()) {
+        end_epoch = m_recorder_state.fetch_sub(1, std::memory_order_acq_rel) >> 16;
     } else {
-        m_active_command.host_seq = 0;
-        m_active_command.retention_tick = m_active_command.tick;
+        end_epoch = m_recorder_state.load(std::memory_order_acquire) >> 16;
     }
-    const CommandRecord cmd = m_active_command;
-    CommandHazardSummary actual = CommitActiveCommandLocked();
+    if (!Enabled()) {
+        TlsRecorderState::Recycle(*slot, std::move(frame));
+        return {};
+    }
+    const bool interleaved = frame.interleaved || (end_epoch != frame.start_epoch);
 
-    if (m_oracle_enabled) {
-        std::vector<OrderedReferenceOracle::RecordedAccess> o_reads;
-        std::vector<OrderedReferenceOracle::RecordedAccess> o_writes;
-        o_reads.reserve(m_pending_reads.size());
-        o_writes.reserve(m_pending_writes.size());
-        for (const PendingAccess& r : m_pending_reads) {
-            o_reads.push_back(OrderedReferenceOracle::RecordedAccess{r.access, r.unknown});
+    CommandHazardSummary actual{};
+    {
+        std::scoped_lock lock{m_mutex};
+        if (m_reset_epoch.load(std::memory_order_relaxed) != reset_epoch) {
+            TlsRecorderState::Recycle(*slot, std::move(frame));
+            return {};
         }
-        for (const PendingAccess& w : m_pending_writes) {
-            o_writes.push_back(OrderedReferenceOracle::RecordedAccess{w.access, w.unknown});
+        if (frame.stale_at_begin) {
+            ++m_stats.stale_mapping_accesses;
+        } else if (frame.command.mapping_gen > m_latest_mapping_gen) {
+            m_latest_mapping_gen = frame.command.mapping_gen;
+            m_latest_mapping_gen_atomic.store(m_latest_mapping_gen, std::memory_order_release);
+        }
+        m_active_command = frame.command;
+        m_pending_reads.swap(frame.reads);
+        m_pending_writes.swap(frame.writes);
+        if (frame.min_resource_mapping_gen != 0 &&
+            frame.min_resource_mapping_gen < m_latest_mapping_gen) {
+            const auto sanitize_stale = [&](std::vector<PendingAccess>& list) {
+                for (PendingAccess& item : list) {
+                    if (!item.unknown && item.access.resource.mapping_gen != 0 &&
+                        item.access.resource.mapping_gen < m_latest_mapping_gen) {
+                        item.unknown = true;
+                        item.access.range = {};
+                    }
+                }
+            };
+            sanitize_stale(m_pending_reads);
+            sanitize_stale(m_pending_writes);
         }
 
-        CommandHazardSummary tested = actual;
-        const std::size_t class_idx = static_cast<std::size_t>(cmd.kind);
-        const auto compare_oracle = [&](const CommandHazardSummary& expected,
-                                        const CommandHazardSummary& got,
-                                        std::span<const std::uint64_t> got_raw,
-                                        std::span<const std::uint64_t> got_waw,
-                                        std::uint64_t serial_offset) {
-            ++m_stats.oracle_checked_commands;
-            ++m_stats.oracle_checked_by_class[class_idx];
-            bool mismatch = false;
-            if (expected.has_raw && !got.has_raw) {
-                ++m_stats.oracle_missed_raw;
-                mismatch = true;
+        // Serialize completed recordings, never nested helper calls. Overlapping
+        // producers lack a proven order and cannot erase earlier ownership.
+        m_active_command.serial = ++m_next_serial;
+        // A concurrent remap invalidates the proof of complete physical coverage.
+        const bool remapped = m_active_command.mapping_gen != 0 &&
+                              m_active_command.mapping_gen < m_latest_mapping_gen;
+        if (interleaved || remapped) {
+            m_active_command.ordering_uncertain = true;
+            for (PendingAccess& w : m_pending_writes) {
+                w.access.write_certainty = WriteCertainty::PossiblePartial;
             }
-            if (expected.has_war && !got.has_war) {
-                ++m_stats.oracle_missed_war;
-                mismatch = true;
+            AddUnknownAccessLocked(AccessIntent::ReadWrite, AccessStage::Host, {});
+        }
+        m_active_command.domain =
+            IsHostCommand(m_active_command.kind) ? ExecutionDomain::Host : ExecutionDomain::Gpu;
+        if (m_active_command.domain == ExecutionDomain::Host) {
+            // Host publications have their own monotonic sequence and domain; never fabricate a GPU
+            // submission tick. Retain late publications until a subsequent completion or explicit host prune.
+            m_active_command.host_seq = ++m_next_host_seq;
+            m_active_command.retention_tick =
+                m_active_command.tick == 0
+                    ? 0
+                    : std::max(m_active_command.tick, m_graphics_completed + 1);
+        } else {
+            m_active_command.host_seq = 0;
+            m_active_command.retention_tick = m_active_command.tick;
+        }
+        const CommandRecord cmd = m_active_command;
+        actual = CommitActiveCommandLocked();
+
+        if (m_oracle_enabled) {
+            std::vector<OrderedReferenceOracle::RecordedAccess> o_reads;
+            std::vector<OrderedReferenceOracle::RecordedAccess> o_writes;
+            o_reads.reserve(m_pending_reads.size());
+            o_writes.reserve(m_pending_writes.size());
+            for (const PendingAccess& r : m_pending_reads) {
+                o_reads.push_back(OrderedReferenceOracle::RecordedAccess{r.access, r.unknown});
             }
-            if (expected.has_waw && !got.has_waw) {
-                ++m_stats.oracle_missed_waw;
-                mismatch = true;
+            for (const PendingAccess& w : m_pending_writes) {
+                o_writes.push_back(OrderedReferenceOracle::RecordedAccess{w.access, w.unknown});
             }
-            if (!expected.has_raw && got.has_raw) {
-                ++m_stats.oracle_false_pos_raw;
-                mismatch = true;
-            }
-            if (!expected.has_war && got.has_war) {
-                ++m_stats.oracle_false_pos_war;
-                mismatch = true;
-            }
-            if (!expected.has_waw && got.has_waw) {
-                ++m_stats.oracle_false_pos_waw;
-                mismatch = true;
-            }
-            const bool host_mismatch = expected.has_host_dependency != got.has_host_dependency;
-            const bool metadata_mismatch = !expected.has_unknown && !got.has_unknown &&
-                (expected.has_alias != got.has_alias || expected.has_cross_tick != got.has_cross_tick ||
-                 expected.has_cross_queue != got.has_cross_queue);
-            if (host_mismatch || metadata_mismatch ||
-                expected.latest_raw_producer != got.latest_raw_producer ||
-                expected.latest_war_producer != got.latest_war_producer ||
-                expected.latest_waw_producer != got.latest_waw_producer ||
-                expected.war_queue_mask != got.war_queue_mask ||
-                expected.latest_war_by_queue != got.latest_war_by_queue) {
-                ++m_stats.oracle_producer_mismatch;
-                mismatch = true;
-            } else if (got.has_transitive_frontier) {
-                if (got.producer_sets_complete ||
-                    got.raw_producer_count > expected.raw_producer_count ||
-                    got.waw_producer_count > expected.waw_producer_count ||
-                    !m_oracle.ProducersSubsetOfExpected(got_raw, got_waw, serial_offset)) {
+
+            CommandHazardSummary tested = actual;
+            const std::size_t class_idx = static_cast<std::size_t>(cmd.kind);
+            const auto compare_oracle = [&](const CommandHazardSummary& expected,
+                                            const CommandHazardSummary& got,
+                                            std::span<const std::uint64_t> got_raw,
+                                            std::span<const std::uint64_t> got_waw,
+                                            std::uint64_t serial_offset) {
+                ++m_stats.oracle_checked_commands;
+                ++m_stats.oracle_checked_by_class[class_idx];
+                bool mismatch = false;
+                if (expected.has_raw && !got.has_raw) {
+                    ++m_stats.oracle_missed_raw;
+                    mismatch = true;
+                }
+                if (expected.has_war && !got.has_war) {
+                    ++m_stats.oracle_missed_war;
+                    mismatch = true;
+                }
+                if (expected.has_waw && !got.has_waw) {
+                    ++m_stats.oracle_missed_waw;
+                    mismatch = true;
+                }
+                if (!expected.has_raw && got.has_raw) {
+                    ++m_stats.oracle_false_pos_raw;
+                    mismatch = true;
+                }
+                if (!expected.has_war && got.has_war) {
+                    ++m_stats.oracle_false_pos_war;
+                    mismatch = true;
+                }
+                if (!expected.has_waw && got.has_waw) {
+                    ++m_stats.oracle_false_pos_waw;
+                    mismatch = true;
+                }
+                const bool host_mismatch = expected.has_host_dependency != got.has_host_dependency;
+                const bool metadata_mismatch = !expected.has_unknown && !got.has_unknown &&
+                    (expected.has_alias != got.has_alias ||
+                     expected.has_cross_tick != got.has_cross_tick ||
+                     expected.has_cross_queue != got.has_cross_queue);
+                if (host_mismatch || metadata_mismatch ||
+                    expected.latest_raw_producer != got.latest_raw_producer ||
+                    expected.latest_war_producer != got.latest_war_producer ||
+                    expected.latest_waw_producer != got.latest_waw_producer ||
+                    expected.war_queue_mask != got.war_queue_mask ||
+                    expected.latest_war_by_queue != got.latest_war_by_queue) {
+                    ++m_stats.oracle_producer_mismatch;
+                    mismatch = true;
+                } else if (got.has_transitive_frontier) {
+                    if (got.producer_sets_complete ||
+                        got.raw_producer_count > expected.raw_producer_count ||
+                        got.waw_producer_count > expected.waw_producer_count ||
+                        !m_oracle.ProducersSubsetOfExpected(got_raw, got_waw, serial_offset)) {
+                        ++m_stats.oracle_producer_mismatch;
+                        mismatch = true;
+                    }
+                } else if (!got.producer_sets_complete ||
+                           (expected.raw_producer_count != got.raw_producer_count ||
+                            expected.raw_producer_hash != got.raw_producer_hash ||
+                            expected.waw_producer_count != got.waw_producer_count ||
+                            expected.waw_producer_hash != got.waw_producer_hash)) {
                     ++m_stats.oracle_producer_mismatch;
                     mismatch = true;
                 }
-            } else if (!got.producer_sets_complete ||
-                       (expected.raw_producer_count != got.raw_producer_count ||
-                        expected.raw_producer_hash != got.raw_producer_hash ||
-                        expected.waw_producer_count != got.waw_producer_count ||
-                        expected.waw_producer_hash != got.waw_producer_hash)) {
-                ++m_stats.oracle_producer_mismatch;
-                mismatch = true;
-            }
-            if (mismatch) {
-                ++m_stats.oracle_mismatches_by_class[class_idx];
-            }
-        };
-        if (m_shadow_tracker) {
-            if (m_oracle.CommandCount() >= m_oracle_window_commands) {
-                m_oracle.Reset();
-                m_shadow_tracker->Reset();
-                m_oracle_window_start_serial = cmd.serial;
-                ++m_stats.oracle_window_resets;
-            }
-            const CommandDescriptor sdesc{
-                .kind = cmd.kind,
-                .tick = cmd.tick,
-                .queue = cmd.queue,
-                .pass_id = cmd.pass_id,
-                .mapping_gen = cmd.mapping_gen,
-                .gpu_mapping_gen = cmd.gpu_mapping_gen,
-                .address_space = cmd.address_space,
+                if (mismatch) {
+                    ++m_stats.oracle_mismatches_by_class[class_idx];
+                }
             };
-            (void)m_shadow_tracker->BeginCommand(sdesc);
-            m_shadow_tracker->m_active_command.ordering_uncertain = cmd.ordering_uncertain;
-            m_shadow_tracker->m_graphics_completed = m_graphics_completed;
-            m_shadow_tracker->m_next_host_seq =
-                cmd.domain == ExecutionDomain::Host ? (cmd.host_seq - 1) : m_next_host_seq;
-            for (const PendingAccess& r : m_pending_reads) {
-                if (r.unknown) {
-                    m_shadow_tracker->AddUnknownAccess(AccessIntent::Read, r.access.stage,
-                                                       r.access.resource);
-                } else {
-                    m_shadow_tracker->AddPhysicalAccess(r.access);
+            if (m_shadow_tracker) {
+                if (m_oracle.CommandCount() >= m_oracle_window_commands) {
+                    m_oracle.Reset();
+                    m_shadow_tracker->Reset();
+                    m_oracle_window_start_serial = cmd.serial;
+                    ++m_stats.oracle_window_resets;
                 }
-            }
-            for (const PendingAccess& w : m_pending_writes) {
-                if (w.unknown) {
-                    m_shadow_tracker->AddUnknownAccess(AccessIntent::Write, w.access.stage,
-                                                       w.access.resource);
-                } else {
-                    m_shadow_tracker->AddPhysicalAccess(w.access);
-                }
-            }
-            tested = m_shadow_tracker->EndCommand();
-            const bool cross_window =
-                (actual.has_raw &&
-                 (!tested.has_raw || actual.latest_raw_producer < m_oracle_window_start_serial ||
-                  (actual.producer_sets_complete && tested.producer_sets_complete &&
-                   actual.raw_producer_count > tested.raw_producer_count))) ||
-                (actual.has_waw &&
-                 (!tested.has_waw || actual.latest_waw_producer < m_oracle_window_start_serial ||
-                  (actual.producer_sets_complete && tested.producer_sets_complete &&
-                   actual.waw_producer_count > tested.waw_producer_count))) ||
-                (actual.has_war &&
-                 (!tested.has_war || actual.latest_war_producer < m_oracle_window_start_serial ||
-                  (actual.war_queue_mask & ~tested.war_queue_mask) != 0));
-            if (cross_window) {
-                ++m_stats.oracle_excluded_cross_window;
-            }
-            CommandRecord shadow_cmd = cmd;
-            shadow_cmd.serial = tested.serial;
-            const CommandHazardSummary expected =
-                m_oracle.EvaluateAndAppend(shadow_cmd, o_reads, o_writes);
-            compare_oracle(expected, tested, m_shadow_tracker->m_seen_raw_scratch,
-                           m_shadow_tracker->m_seen_waw_scratch, 0);
-
-            // Independently verify that the full-history tracker (`actual`) is a sound superset
-            // of the in-window oracle (`expected`), even on commands with cross-window history.
-            const std::uint64_t serial_offset = cmd.serial - tested.serial;
-            bool superset_violation =
-                (expected.has_host_dependency && !actual.has_host_dependency) ||
-                (!actual.has_transitive_frontier &&
-                 !m_oracle.IncludesProducers(m_seen_raw_scratch, m_seen_waw_scratch, serial_offset));
-            if (superset_violation) {
-                ++m_stats.oracle_producer_mismatch;
-            }
-            if (expected.has_raw) {
-                if (!actual.has_raw) {
-                    ++m_stats.oracle_missed_raw;
-                    superset_violation = true;
-                } else if (actual.latest_raw_producer <
-                               expected.latest_raw_producer + serial_offset ||
-                           (actual.producer_sets_complete && expected.producer_sets_complete &&
-                            actual.raw_producer_count < expected.raw_producer_count)) {
-                    ++m_stats.oracle_producer_mismatch;
-                    superset_violation = true;
-                }
-            } else if (!cross_window && actual.has_raw) {
-                ++m_stats.oracle_false_pos_raw;
-                superset_violation = true;
-            }
-            if (expected.has_war) {
-                if (!actual.has_war) {
-                    ++m_stats.oracle_missed_war;
-                    superset_violation = true;
-                } else if (actual.latest_war_producer <
-                               expected.latest_war_producer + serial_offset ||
-                           (actual.war_queue_mask & expected.war_queue_mask) !=
-                               expected.war_queue_mask) {
-                    ++m_stats.oracle_producer_mismatch;
-                    superset_violation = true;
-                } else {
-                    for (std::size_t q = 0; q < CommandHazardSummary::kTrackedQueues; ++q) {
-                        if (expected.latest_war_by_queue[q] != 0 &&
-                            actual.latest_war_by_queue[q] <
-                                expected.latest_war_by_queue[q] + serial_offset) {
-                            ++m_stats.oracle_producer_mismatch;
-                            superset_violation = true;
-                            break;
-                        }
+                const CommandDescriptor sdesc{
+                    .kind = cmd.kind,
+                    .tick = cmd.tick,
+                    .queue = cmd.queue,
+                    .pass_id = cmd.pass_id,
+                    .mapping_gen = cmd.mapping_gen,
+                    .gpu_mapping_gen = cmd.gpu_mapping_gen,
+                    .address_space = cmd.address_space,
+                };
+                (void)m_shadow_tracker->BeginCommand(sdesc);
+                m_shadow_tracker->MarkCurrentOrderingUncertain(cmd.ordering_uncertain);
+                m_shadow_tracker->m_graphics_completed = m_graphics_completed;
+                m_shadow_tracker->m_next_host_seq =
+                    cmd.domain == ExecutionDomain::Host ? (cmd.host_seq - 1) : m_next_host_seq;
+                for (const PendingAccess& r : m_pending_reads) {
+                    if (r.unknown) {
+                        m_shadow_tracker->AddUnknownAccess(AccessIntent::Read, r.access.stage,
+                                                           r.access.resource);
+                    } else {
+                        m_shadow_tracker->AddPhysicalAccess(r.access);
                     }
                 }
-            } else if (!cross_window && actual.has_war) {
-                ++m_stats.oracle_false_pos_war;
-                superset_violation = true;
-            }
-            if (expected.has_waw) {
-                if (!actual.has_waw) {
-                    ++m_stats.oracle_missed_waw;
-                    superset_violation = true;
-                } else if (actual.latest_waw_producer <
-                               expected.latest_waw_producer + serial_offset ||
-                           (actual.producer_sets_complete && expected.producer_sets_complete &&
-                            actual.waw_producer_count < expected.waw_producer_count)) {
+                for (const PendingAccess& w : m_pending_writes) {
+                    if (w.unknown) {
+                        m_shadow_tracker->AddUnknownAccess(AccessIntent::Write, w.access.stage,
+                                                           w.access.resource);
+                    } else {
+                        m_shadow_tracker->AddPhysicalAccess(w.access);
+                    }
+                }
+                tested = m_shadow_tracker->EndCommand();
+                const bool cross_window =
+                    (actual.has_raw &&
+                     (!tested.has_raw ||
+                      actual.latest_raw_producer < m_oracle_window_start_serial ||
+                      (actual.producer_sets_complete && tested.producer_sets_complete &&
+                       actual.raw_producer_count > tested.raw_producer_count))) ||
+                    (actual.has_waw &&
+                     (!tested.has_waw ||
+                      actual.latest_waw_producer < m_oracle_window_start_serial ||
+                      (actual.producer_sets_complete && tested.producer_sets_complete &&
+                       actual.waw_producer_count > tested.waw_producer_count))) ||
+                    (actual.has_war &&
+                     (!tested.has_war ||
+                      actual.latest_war_producer < m_oracle_window_start_serial ||
+                      (actual.war_queue_mask & ~tested.war_queue_mask) != 0));
+                if (cross_window) {
+                    ++m_stats.oracle_excluded_cross_window;
+                }
+                CommandRecord shadow_cmd = cmd;
+                shadow_cmd.serial = tested.serial;
+                const CommandHazardSummary expected =
+                    m_oracle.EvaluateAndAppend(shadow_cmd, o_reads, o_writes);
+                compare_oracle(expected, tested, m_shadow_tracker->m_seen_raw_scratch,
+                               m_shadow_tracker->m_seen_waw_scratch, 0);
+
+                // Independently verify that the full-history tracker (`actual`) is a sound superset
+                // of the in-window oracle (`expected`), even on commands with cross-window history.
+                const std::uint64_t serial_offset = cmd.serial - tested.serial;
+                bool superset_violation =
+                    (expected.has_host_dependency && !actual.has_host_dependency) ||
+                    (!actual.has_transitive_frontier &&
+                     !m_oracle.IncludesProducers(m_seen_raw_scratch, m_seen_waw_scratch,
+                                                 serial_offset));
+                if (superset_violation) {
                     ++m_stats.oracle_producer_mismatch;
+                }
+                if (expected.has_raw) {
+                    if (!actual.has_raw) {
+                        ++m_stats.oracle_missed_raw;
+                        superset_violation = true;
+                    } else if (actual.latest_raw_producer <
+                                   expected.latest_raw_producer + serial_offset ||
+                               (actual.producer_sets_complete && expected.producer_sets_complete &&
+                                actual.raw_producer_count < expected.raw_producer_count)) {
+                        ++m_stats.oracle_producer_mismatch;
+                        superset_violation = true;
+                    }
+                } else if (!cross_window && actual.has_raw) {
+                    ++m_stats.oracle_false_pos_raw;
                     superset_violation = true;
                 }
-            } else if (!cross_window && actual.has_waw) {
-                ++m_stats.oracle_false_pos_waw;
-                superset_violation = true;
+                if (expected.has_war) {
+                    if (!actual.has_war) {
+                        ++m_stats.oracle_missed_war;
+                        superset_violation = true;
+                    } else if (actual.latest_war_producer <
+                                   expected.latest_war_producer + serial_offset ||
+                               (actual.war_queue_mask & expected.war_queue_mask) !=
+                                   expected.war_queue_mask) {
+                        ++m_stats.oracle_producer_mismatch;
+                        superset_violation = true;
+                    } else {
+                        for (std::size_t q = 0; q < CommandHazardSummary::kTrackedQueues; ++q) {
+                            if (expected.latest_war_by_queue[q] != 0 &&
+                                actual.latest_war_by_queue[q] <
+                                    expected.latest_war_by_queue[q] + serial_offset) {
+                                ++m_stats.oracle_producer_mismatch;
+                                superset_violation = true;
+                                break;
+                            }
+                        }
+                    }
+                } else if (!cross_window && actual.has_war) {
+                    ++m_stats.oracle_false_pos_war;
+                    superset_violation = true;
+                }
+                if (expected.has_waw) {
+                    if (!actual.has_waw) {
+                        ++m_stats.oracle_missed_waw;
+                        superset_violation = true;
+                    } else if (actual.latest_waw_producer <
+                                   expected.latest_waw_producer + serial_offset ||
+                               (actual.producer_sets_complete && expected.producer_sets_complete &&
+                                actual.waw_producer_count < expected.waw_producer_count)) {
+                        ++m_stats.oracle_producer_mismatch;
+                        superset_violation = true;
+                    }
+                } else if (!cross_window && actual.has_waw) {
+                    ++m_stats.oracle_false_pos_waw;
+                    superset_violation = true;
+                }
+                if (superset_violation) {
+                    ++m_stats.oracle_mismatches_by_class[class_idx];
+                }
+            } else {
+                const CommandHazardSummary expected =
+                    m_oracle.EvaluateAndAppend(cmd, o_reads, o_writes);
+                compare_oracle(expected, actual, m_seen_raw_scratch, m_seen_waw_scratch, 0);
             }
-            if (superset_violation) {
-                ++m_stats.oracle_mismatches_by_class[class_idx];
-            }
-        } else {
-            const CommandHazardSummary expected =
-                m_oracle.EvaluateAndAppend(cmd, o_reads, o_writes);
-            compare_oracle(expected, actual, m_seen_raw_scratch, m_seen_waw_scratch, 0);
+        }
+
+        m_pending_reads.clear();
+        m_pending_writes.clear();
+        m_pending_reads.swap(frame.reads);
+        m_pending_writes.swap(frame.writes);
+        if (m_publications && m_publications.use_count() > 1) {
+            actual.pending_host_publication = true;
+            actual.producer_sets_complete = false;
+            m_last_command = {};
         }
     }
-
-    m_pending_reads.clear();
-    m_pending_writes.clear();
-    m_has_active_command = false;
-    if (m_publications && m_publications.use_count() > 1) {
-        actual.pending_host_publication = true;
-        actual.producer_sets_complete = false;
-        m_last_command = {};
-    }
+    TlsRecorderState::Recycle(*slot, std::move(frame));
     return actual;
 }
 
@@ -3434,6 +3878,7 @@ void PhysicalDependencyTracker::RecordMappingChange(std::uint64_t new_mapping_ge
     m_last_command = {};
     if (new_mapping_gen > m_latest_mapping_gen) {
         m_latest_mapping_gen = new_mapping_gen;
+        m_latest_mapping_gen_atomic.store(m_latest_mapping_gen, std::memory_order_release);
     }
 }
 
@@ -3711,6 +4156,9 @@ std::size_t PhysicalDependencyTracker::PrunePartialGroupLocked(std::uint32_t ent
     }
     e.unconsumed = any_unconsumed;
     g.indexed_tick = min_tick;
+    if (removed != 0) {
+        RefreshPartialGroupSummary(g);
+    }
     if (m_prune_on_complete.load(std::memory_order_relaxed)) {
         IndexTick(entry_id, rq, g.indexed_tick);
     }
@@ -3783,6 +4231,9 @@ std::size_t PhysicalDependencyTracker::PrunePartialGroupHostLocked(
     }
     e.unconsumed = any_unconsumed;
     g.indexed_tick = min_tick;
+    if (removed != 0) {
+        RefreshPartialGroupSummary(g);
+    }
     if (m_prune_on_complete.load(std::memory_order_relaxed)) {
         IndexTick(entry_id, rq, g.indexed_tick);
     }
@@ -3942,8 +4393,22 @@ std::size_t PhysicalDependencyTracker::PruneCompleted(const TimelinePoint& compl
             index.clear();
         }
     }
-    if (m_writers.empty() && m_writers.bucket_count() > 4096) {
-        std::unordered_map<std::uint64_t, ProducerTrack>{}.swap(m_writers);
+    if (m_writers.empty()) {
+        m_unconsumed_possible_writers.clear();
+        if (m_unconsumed_possible_writers.capacity() > 4096) {
+            std::vector<std::uint64_t>{}.swap(m_unconsumed_possible_writers);
+        }
+        if (m_writers.bucket_count() > 4096) {
+            std::unordered_map<std::uint64_t, ProducerTrack>{}.swap(m_writers);
+        }
+    } else if (m_unconsumed_possible_writers.size() >
+               std::max<std::size_t>(4096, m_writers.size() * 2)) {
+        std::erase_if(m_unconsumed_possible_writers, [&](std::uint64_t serial) {
+            const std::unordered_map<std::uint64_t, ProducerTrack>::const_iterator it =
+                m_writers.find(serial);
+            return it == m_writers.end() || it->second.proven_consumed ||
+                   it->second.possible_consumed;
+        });
     }
     m_stats.live_entries = m_live_entry_count;
     m_stats.live_pages = m_write_index.page_count + m_partial_write_index.page_count +
@@ -4037,7 +4502,8 @@ std::size_t PhysicalDependencyTracker::EstimateMemoryBytesLocked() const noexcep
     bytes += m_partial_groups.capacity() * sizeof(PartialGroup);
     bytes += m_free_partial_groups.capacity() * sizeof(std::uint32_t);
     for (const PartialGroup& g : m_partial_groups) {
-        bytes += g.members.capacity() * sizeof(PartialMember);
+        bytes += g.members.capacity() * sizeof(PartialMember) +
+                 g.serials.capacity() * sizeof(std::uint64_t);
     }
     for (const TickIndex& index : m_entries_by_tick) {
         for (const auto& [tick, ids] : index) {
@@ -4098,16 +4564,13 @@ std::size_t PhysicalDependencyTracker::EstimateMemoryBytesLocked() const noexcep
                  m_writers.size() *
                      (sizeof(std::pair<const std::uint64_t, ProducerTrack>) + kHashNodeOverhead);
     }
+    bytes += m_unconsumed_possible_writers.capacity() * sizeof(std::uint64_t);
     if (!m_resource_life.empty()) {
         bytes += m_resource_life.bucket_count() * sizeof(void*) +
                  m_resource_life.size() *
                      (sizeof(std::pair<const ResourceKey, ResourceLife>) + kHashNodeOverhead);
     }
     bytes += m_retired_versions.capacity() * sizeof(RetiredVersion);
-    bytes += m_span_cache.capacity() * sizeof(CachedTranslation);
-    for (const CachedTranslation& entry : m_span_cache) {
-        bytes += entry.spans.capacity() * sizeof(CachedSpan);
-    }
     return bytes;
 }
 
@@ -4140,9 +4603,10 @@ std::string PhysicalDependencyTracker::FormatReport() const {
         "live_entries %zu (peak %zu, pages %zu, large %zu, mem %.1f KiB, peak_mem %.1f KiB)\n"
         "  invariants: mapping_changes %llu, stale_mapping %llu, retires %llu, "
         "lifetime_violations %llu, stale_version %llu\n"
-        "  lot3/4 readiness (diagnostic upper bounds): first_conflicts %llu, compute_writes %llu "
-        "(first_read %llu, first_waw %llu, immediate %llu, delayed %llu, avg_intervening_cmds %.2f, "
-        "same_sub %llu, cross_sub %llu), "
+        "  lot3/4 readiness (diagnostic upper bounds): first_conflicts %llu (possible_unknown %llu), "
+        "compute_writes %llu (confirmed: first_read %llu, first_waw %llu, immediate %llu, "
+        "delayed %llu, avg_intervening_cmds %.2f, same_sub %llu, cross_sub %llu; "
+        "possible_unknown: first_read %llu, first_waw %llu, confirmed_after_unknown %llu), "
         "transfers %llu (adj_indep_upper_bound %llu, adj_dep %llu), "
         "barriers %llu (no_access_since_previous_upper_bound %llu)\n",
         static_cast<unsigned long long>(s.total_commands),
@@ -4170,6 +4634,7 @@ std::string PhysicalDependencyTracker::FormatReport() const {
         static_cast<unsigned long long>(s.lifetime_violations),
         static_cast<unsigned long long>(s.stale_version_accesses),
         static_cast<unsigned long long>(s.first_consumers_recorded),
+        static_cast<unsigned long long>(s.possible_first_consumers_recorded),
         static_cast<unsigned long long>(s.compute_with_writes),
         static_cast<unsigned long long>(s.compute_first_read_consumer),
         static_cast<unsigned long long>(s.compute_first_waw_consumer),
@@ -4181,6 +4646,9 @@ std::string PhysicalDependencyTracker::FormatReport() const {
             : 0.0,
         static_cast<unsigned long long>(s.compute_same_submission_consumer),
         static_cast<unsigned long long>(s.compute_cross_submission_consumer),
+        static_cast<unsigned long long>(s.compute_possible_first_read_consumer),
+        static_cast<unsigned long long>(s.compute_possible_first_waw_consumer),
+        static_cast<unsigned long long>(s.compute_confirmed_after_unknown),
         static_cast<unsigned long long>(s.transfer_commands),
         static_cast<unsigned long long>(s.adjacent_independent_transfers),
         static_cast<unsigned long long>(s.adjacent_dependent_transfers),

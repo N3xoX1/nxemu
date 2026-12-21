@@ -1002,25 +1002,35 @@ void BufferCache<P>::RecordGraphicsBufferAccesses(bool is_indexed, bool is_indir
     }
     ForEachEnabledBit(channel_state->active_vertex_buffers_mask, [&](u32 i) {
         const Binding& vb = channel_state->vertex_buffers[i];
-        u32 bytes = vb.size;
+        Binding used = vb;
         if (!is_indirect && !is_indexed && !vb.is_sparse && ir_draw &&
             ir_draw->vertex_input && ir_draw->vertex_buffers &&
             (ir_draw->vertex_input->instanced_mask & (1u << i)) == 0) {
             const IR::DrawArgs& args = ir_draw->command.args;
             const u32 stride = ir_draw->vertex_buffers->buffers[i].stride;
-            u32 extent = 0;
+            u32 min_offset = std::numeric_limits<u32>::max();
+            u32 max_extent = 0;
             for (const IR::VertexInputBlock::Attribute& attr : ir_draw->vertex_input->attributes) {
                 if (attr.enable && attr.buffer == i) {
+                    const u32 off = static_cast<u32>(attr.offset);
+                    min_offset = std::min(min_offset, off);
                     // Include native format widening and alignment reads.
-                    extent = std::max(extent, static_cast<u32>(attr.offset) + 16u);
+                    max_extent = std::max(max_extent, off + 16u);
                 }
             }
             const u64 end = static_cast<u64>(args.first) + args.count;
-            if (!args.indexed && extent && args.count && end <= std::numeric_limits<u32>::max()) {
-                bytes = static_cast<u32>(std::min<u64>(bytes, (end - 1) * stride + extent));
+            if (!args.indexed && args.count && min_offset < max_extent &&
+                end <= std::numeric_limits<u32>::max()) {
+                const Coherence::ByteRange narrowed = Coherence::NarrowVertexBufferRange(
+                    vb.size, stride, args.first, args.count, min_offset, max_extent);
+                if (narrowed.size != 0 &&
+                    used.device_addr <= std::numeric_limits<DAddr>::max() - narrowed.offset) {
+                    used.device_addr += narrowed.offset;
+                    used.size = static_cast<u32>(narrowed.size);
+                }
             }
         }
-        record_binding(vb, bytes, Coherence::AccessIntent::Read,
+        record_binding(used, used.size, Coherence::AccessIntent::Read,
                        Coherence::AccessStage::VertexInput);
     });
     if (is_indirect && current_draw_indirect != nullptr) {
