@@ -15,7 +15,6 @@
 #include "common/bit_cast.h"
 #include "common/bit_util.h"
 #include "yuzu_common/common_types.h"
-#include "common/virtual_buffer.h"
 #include "yuzu_common/assert_format.h"
 #include "video_settings.h"
 
@@ -2000,19 +1999,16 @@ void TextureCacheRuntime::TickFrame() {
         }
         return ++scratch.unused_frames > MAX_UNUSED_SCRATCH_FRAMES;
     });
+    // Device memory only: releasing it gives nothing back to the host heap, and trimming that
+    // heap here (malloc_trim on Linux) would stall the GPU thread with the texture cache locked.
     static constexpr u64 MAX_UNUSED_TEMP_BUFFER_FRAMES = 300;
-    bool retired_any = false;
     for (size_t level = 0; level < indexing_slots; ++level) {
         if (buffers[level] && frame_counter - buffer_frames[level] >= MAX_UNUSED_TEMP_BUFFER_FRAMES &&
             scheduler.IsFree(buffer_ticks[level])) {
             buffers[level].reset();
             buffer_ticks[level] = 0;
             buffer_frames[level] = 0;
-            retired_any = true;
         }
-    }
-    if (retired_any) {
-        Common::PurgeHostHeap();
     }
 }
 
