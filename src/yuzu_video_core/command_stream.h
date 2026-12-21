@@ -157,7 +157,17 @@ public:
         static char type_tag;
         if (batch_end == used && used != 0 && batch_type == &type_tag) {
             Header* const tail = std::launder(reinterpret_cast<Header*>(data + batch_operand));
-            if (size_t{tail->count} < max_items && tail->CanAppend(header)) {
+            const Item* const existing_items =
+                std::launder(reinterpret_cast<const Item*>(data + batch_operand + sizeof(Header)));
+            bool can_append = false;
+            if (size_t{tail->count} < max_items) {
+                if constexpr (requires { tail->CanAppend(header, existing_items, item); }) {
+                    can_append = tail->CanAppend(header, existing_items, item);
+                } else {
+                    can_append = tail->CanAppend(header);
+                }
+            }
+            if (can_append) {
                 const size_t item_pos =
                     batch_operand + sizeof(Header) + size_t{tail->count} * sizeof(Item);
                 const size_t new_end = Align(item_pos + sizeof(Item), alignof(Opcode));

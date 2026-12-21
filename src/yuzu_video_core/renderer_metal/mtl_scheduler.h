@@ -313,6 +313,16 @@ public:
         RecordLocked(command);
     }
 
+    template <class Header, class Item>
+    void RecordVariableBatch(const Header& header, const Item& item, size_t max_items) {
+        std::scoped_lock lock{chunk_mutex};
+        if (chunk->RecordVariableBatch(header, item, max_items)) {
+            return;
+        }
+        DispatchWorkLocked();
+        (void)chunk->RecordVariableBatch(header, item, max_items);
+    }
+
     using RenderEncoderRef = RenderEncoder;
     using ComputeEncoderRef = ComputeEncoder;
     using BlitEncoderRef = BlitEncoder;
