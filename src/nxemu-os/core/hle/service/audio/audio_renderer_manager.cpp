@@ -1,8 +1,8 @@
 // SPDX-FileCopyrightText: Copyright 2018 yuzu Emulator Project
 // SPDX-License-Identifier: GPL-2.0-or-later
 
-#include "yuzu_audio_core/audio_render_manager.h"
-#include "yuzu_audio_core/common/feature_support.h"
+#include "core/audio/audio_render_manager.h"
+#include "core/audio/common/feature_support.h"
 #include "core/hle/kernel/k_process.h"
 #include "core/hle/kernel/k_transfer_memory.h"
 #include "core/hle/service/audio/audio_device.h"

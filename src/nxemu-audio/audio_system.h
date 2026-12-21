@@ -5,8 +5,8 @@
 #include <mutex>
 #include <nxemu-module-spec/audio.h>
 #include <vector>
-#include <yuzu_audio_core/adsp/adsp.h>
-#include <yuzu_audio_core/sink/sink.h>
+#include <nxemu-audio/adsp/adsp.h>
+#include <nxemu-audio/sink/sink.h>
 #include <common/polyfill_thread.h>
 
 class AudioOpus;

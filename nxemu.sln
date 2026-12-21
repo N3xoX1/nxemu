@@ -100,8 +100,6 @@ Project("{8BC9CEB8-8B4A-11D0-8D11-00A0C91BC942}") = "zstd", "external\zstd.vcxpr
 EndProject
 Project("{8BC9CEB8-8B4A-11D0-8D11-00A0C91BC942}") = "network", "src\network\network.vcxproj", "{286FF3B0-952D-4193-94AB-C8C300BC85F0}"
 EndProject
-Project("{8BC9CEB8-8B4A-11D0-8D11-00A0C91BC942}") = "yuzu_audio_core", "src\yuzu_audio_core\yuzu_audio_core.vcxproj", "{8AEAC824-7FF6-3DCE-BD4F-2D1E1BBCFD0E}"
-EndProject
 Project("{8BC9CEB8-8B4A-11D0-8D11-00A0C91BC942}") = "cubeb", "external\cubeb.vcxproj", "{8D9EA734-C041-463B-9ABB-2EDC6F1CD04F}"
 EndProject
 Project("{8BC9CEB8-8B4A-11D0-8D11-00A0C91BC942}") = "speex", "external\speex.vcxproj", "{2B13A785-82EC-4C96-AE28-9BB738182CF5}"
@@ -358,14 +356,6 @@ Global
 		{286FF3B0-952D-4193-94AB-C8C300BC85F0}.Release|x64.Build.0 = Release|x64
 		{286FF3B0-952D-4193-94AB-C8C300BC85F0}.Release|x86.ActiveCfg = Release|x64
 		{286FF3B0-952D-4193-94AB-C8C300BC85F0}.Release|x86.Build.0 = Release|x64
-		{8AEAC824-7FF6-3DCE-BD4F-2D1E1BBCFD0E}.Debug|x64.ActiveCfg = Debug|x64
-		{8AEAC824-7FF6-3DCE-BD4F-2D1E1BBCFD0E}.Debug|x64.Build.0 = Debug|x64
-		{8AEAC824-7FF6-3DCE-BD4F-2D1E1BBCFD0E}.Debug|x86.ActiveCfg = Debug|x64
-		{8AEAC824-7FF6-3DCE-BD4F-2D1E1BBCFD0E}.Debug|x86.Build.0 = Debug|x64
-		{8AEAC824-7FF6-3DCE-BD4F-2D1E1BBCFD0E}.Release|x64.ActiveCfg = Release|x64
-		{8AEAC824-7FF6-3DCE-BD4F-2D1E1BBCFD0E}.Release|x64.Build.0 = Release|x64
-		{8AEAC824-7FF6-3DCE-BD4F-2D1E1BBCFD0E}.Release|x86.ActiveCfg = Release|x64
-		{8AEAC824-7FF6-3DCE-BD4F-2D1E1BBCFD0E}.Release|x86.Build.0 = Release|x64
 		{8D9EA734-C041-463B-9ABB-2EDC6F1CD04F}.Debug|x64.ActiveCfg = Debug|x64
 		{8D9EA734-C041-463B-9ABB-2EDC6F1CD04F}.Debug|x64.Build.0 = Debug|x64
 		{8D9EA734-C041-463B-9ABB-2EDC6F1CD04F}.Debug|x86.ActiveCfg = Debug|x64

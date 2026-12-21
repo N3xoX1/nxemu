@@ -1,8 +1,8 @@
 // CleanUp of a circular buffer sink must not read its state as a device sink's upsampler.
 #include <cstdlib>
 #include <cstring>
-#include "yuzu_audio_core/renderer/sink/circular_buffer_sink_info.cpp"
-#include "yuzu_audio_core/renderer/sink/sink_info_base.cpp"
+#include "core/audio/renderer/sink/circular_buffer_sink_info.cpp"
+#include "core/audio/renderer/sink/sink_info_base.cpp"
 
 namespace AudioCore::Renderer {
 bool PoolMapper::TryAttachBuffer(BehaviorInfo::ErrorInfo&, AddressInfo&, CpuAddr, u64) const {

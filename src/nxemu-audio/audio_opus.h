@@ -2,8 +2,8 @@
 
 #include <mutex>
 #include <nxemu-module-spec/audio.h>
-#include <yuzu_audio_core/adsp/apps/opus/opus_decoder.h>
-#include <yuzu_audio_core/adsp/apps/opus/shared_memory.h>
+#include <nxemu-audio/adsp/apps/opus/opus_decoder.h>
+#include <nxemu-audio/adsp/apps/opus/shared_memory.h>
 
 class AudioOpus : public IAudioOpus
 {

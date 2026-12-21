@@ -2,7 +2,7 @@
 #include "audio_opus.h"
 #include "audio_settings.h"
 #include <algorithm>
-#include <yuzu_audio_core/sink/sink_details.h>
+#include <nxemu-audio/sink/sink_details.h>
 #include <yuzu_common/logging/log.h>
 #include <common/thread.h>
 

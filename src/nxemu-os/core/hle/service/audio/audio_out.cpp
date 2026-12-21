@@ -3,8 +3,8 @@
 
 #include <utility>
 
-#include "yuzu_audio_core/out/audio_out.h"
-#include "yuzu_audio_core/out/audio_out_system.h"
+#include "core/audio/out/audio_out.h"
+#include "core/audio/out/audio_out_system.h"
 #include "core/hle/kernel/k_process.h"
 #include "core/hle/service/audio/audio_out.h"
 #include "core/hle/service/cmif_serialization.h"

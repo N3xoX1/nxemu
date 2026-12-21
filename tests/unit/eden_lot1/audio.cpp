@@ -5,7 +5,7 @@
 #include <cstdlib>
 #include <limits>
 #include <vector>
-#include "yuzu_audio_core/renderer/command/effect/biquad_filter.cpp"
+#include "nxemu-audio/renderer/command/effect/biquad_filter.cpp"
 
 int main() {
     using namespace AudioCore::Renderer;

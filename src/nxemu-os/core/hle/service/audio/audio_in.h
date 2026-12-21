@@ -3,7 +3,7 @@
 
 #pragma once
 
-#include "yuzu_audio_core/in/audio_in.h"
+#include "core/audio/in/audio_in.h"
 #include "core/hle/service/cmif_types.h"
 #include "core/hle/service/kernel_helpers.h"
 #include "core/hle/service/service.h"

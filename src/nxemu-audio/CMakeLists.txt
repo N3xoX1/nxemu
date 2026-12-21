@@ -26,19 +26,18 @@ set(NXEMU_AUDIO_SOURCES
     audio_system.h
 )
 
-set(YUZU_AUDIO_CORE_DIR "${CMAKE_SOURCE_DIR}/src/yuzu_audio_core")
-file(GLOB_RECURSE YUZU_AUDIO_DSP_SOURCES CONFIGURE_DEPENDS
-    "${YUZU_AUDIO_CORE_DIR}/adsp/*.cpp"
-    "${YUZU_AUDIO_CORE_DIR}/renderer/command/*/*.cpp"
-    "${YUZU_AUDIO_CORE_DIR}/sink/*.cpp"
+file(GLOB_RECURSE NXEMU_AUDIO_DSP_SOURCES CONFIGURE_DEPENDS
+    "${CMAKE_CURRENT_SOURCE_DIR}/adsp/*.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/renderer/*.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/sink/*.cpp"
 )
-list(FILTER YUZU_AUDIO_DSP_SOURCES EXCLUDE REGEX ".*/sdl_sink\\.cpp$")
-list(FILTER YUZU_AUDIO_DSP_SOURCES EXCLUDE REGEX ".*/oboe_sink\\.cpp$")
+list(FILTER NXEMU_AUDIO_DSP_SOURCES EXCLUDE REGEX ".*/sdl_sink\\.cpp$")
+list(FILTER NXEMU_AUDIO_DSP_SOURCES EXCLUDE REGEX ".*/oboe_sink\\.cpp$")
 
-add_library(nxemu-audio SHARED ${NXEMU_AUDIO_SOURCES} ${YUZU_AUDIO_DSP_SOURCES})
+add_library(nxemu-audio SHARED ${NXEMU_AUDIO_SOURCES} ${NXEMU_AUDIO_DSP_SOURCES})
 
 if(ENABLE_SDL)
-    target_sources(nxemu-audio PRIVATE "${YUZU_AUDIO_CORE_DIR}/sink/sdl_sink.cpp")
+    target_sources(nxemu-audio PRIVATE sink/sdl_sink.cpp)
     target_compile_definitions(nxemu-audio PRIVATE HAVE_SDL)
     target_link_libraries(nxemu-audio PRIVATE SDL3::SDL3)
 endif()

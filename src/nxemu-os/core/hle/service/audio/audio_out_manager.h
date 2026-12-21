@@ -3,8 +3,8 @@
 
 #pragma once
 
-#include "yuzu_audio_core/audio_out_manager.h"
-#include "yuzu_audio_core/out/audio_out.h"
+#include "core/audio/audio_out_manager.h"
+#include "core/audio/out/audio_out.h"
 #include "core/hle/service/cmif_types.h"
 #include "core/hle/service/service.h"
 

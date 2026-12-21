@@ -115,6 +115,71 @@
     <ClCompile Include="applets\web_browser.cpp" />
     <ClCompile Include="core\arm\debug.cpp" />
     <ClCompile Include="core\constants.cpp" />
+    <ClCompile Include="core\audio\audio_core.cpp" />
+    <ClCompile Include="core\audio\audio_event.cpp" />
+    <ClCompile Include="core\audio\audio_in_manager.cpp">
+      <ObjectFileName>$(IntDir)/core/audio/audio_in_manager.cpp.obj</ObjectFileName>
+    </ClCompile>
+    <ClCompile Include="core\audio\audio_manager.cpp" />
+    <ClCompile Include="core\audio\audio_out_manager.cpp">
+      <ObjectFileName>$(IntDir)/core/audio/audio_out_manager.cpp.obj</ObjectFileName>
+    </ClCompile>
+    <ClCompile Include="core\audio\audio_render_manager.cpp" />
+    <ClCompile Include="core\audio\device\device_session.cpp" />
+    <ClCompile Include="core\audio\in\audio_in.cpp">
+      <ObjectFileName>$(IntDir)/core/audio/in/audio_in.cpp.obj</ObjectFileName>
+    </ClCompile>
+    <ClCompile Include="core\audio\in\audio_in_system.cpp" />
+    <ClCompile Include="core\audio\opus\decoder.cpp" />
+    <ClCompile Include="core\audio\opus\decoder_manager.cpp" />
+    <ClCompile Include="core\audio\opus\hardware_opus.cpp" />
+    <ClCompile Include="core\audio\out\audio_out.cpp">
+      <ObjectFileName>$(IntDir)/core/audio/out/audio_out.cpp.obj</ObjectFileName>
+    </ClCompile>
+    <ClCompile Include="core\audio\out\audio_out_system.cpp" />
+    <ClCompile Include="core\audio\renderer\audio_device.cpp">
+      <ObjectFileName>$(IntDir)/core/audio/renderer/audio_device.cpp.obj</ObjectFileName>
+    </ClCompile>
+    <ClCompile Include="core\audio\renderer\audio_renderer.cpp">
+      <ObjectFileName>$(IntDir)/core/audio/renderer/audio_renderer.cpp.obj</ObjectFileName>
+    </ClCompile>
+    <ClCompile Include="core\audio\renderer\behavior\behavior_info.cpp" />
+    <ClCompile Include="core\audio\renderer\behavior\info_updater.cpp" />
+    <ClCompile Include="core\audio\renderer\command\command_buffer.cpp" />
+    <ClCompile Include="core\audio\renderer\command\command_generator.cpp" />
+    <ClCompile Include="core\audio\renderer\command\command_processing_time_estimator.cpp" />
+    <ClCompile Include="core\audio\renderer\effect\aux_.cpp" />
+    <ClCompile Include="core\audio\renderer\effect\biquad_filter.cpp" />
+    <ClCompile Include="core\audio\renderer\effect\buffer_mixer.cpp" />
+    <ClCompile Include="core\audio\renderer\effect\capture.cpp" />
+    <ClCompile Include="core\audio\renderer\effect\compressor.cpp" />
+    <ClCompile Include="core\audio\renderer\effect\delay.cpp" />
+    <ClCompile Include="core\audio\renderer\effect\effect_context.cpp" />
+    <ClCompile Include="core\audio\renderer\effect\i3dl2.cpp" />
+    <ClCompile Include="core\audio\renderer\effect\light_limiter.cpp" />
+    <ClCompile Include="core\audio\renderer\effect\reverb.cpp" />
+    <ClCompile Include="core\audio\renderer\memory\memory_pool_info.cpp" />
+    <ClCompile Include="core\audio\renderer\memory\pool_mapper.cpp" />
+    <ClCompile Include="core\audio\renderer\mix\mix_context.cpp" />
+    <ClCompile Include="core\audio\renderer\mix\mix_info.cpp" />
+    <ClCompile Include="core\audio\renderer\nodes\edge_matrix.cpp" />
+    <ClCompile Include="core\audio\renderer\nodes\node_states.cpp" />
+    <ClCompile Include="core\audio\renderer\performance\detail_aspect.cpp" />
+    <ClCompile Include="core\audio\renderer\performance\entry_aspect.cpp" />
+    <ClCompile Include="core\audio\renderer\performance\performance_manager.cpp" />
+    <ClCompile Include="core\audio\renderer\sink\circular_buffer_sink_info.cpp" />
+    <ClCompile Include="core\audio\renderer\sink\device_sink_info.cpp" />
+    <ClCompile Include="core\audio\renderer\sink\sink_context.cpp" />
+    <ClCompile Include="core\audio\renderer\sink\sink_info_base.cpp" />
+    <ClCompile Include="core\audio\renderer\splitter\splitter_context.cpp" />
+    <ClCompile Include="core\audio\renderer\splitter\splitter_destinations_data.cpp" />
+    <ClCompile Include="core\audio\renderer\splitter\splitter_info.cpp" />
+    <ClCompile Include="core\audio\renderer\system.cpp" />
+    <ClCompile Include="core\audio\renderer\system_manager.cpp" />
+    <ClCompile Include="core\audio\renderer\upsampler\upsampler_info.cpp" />
+    <ClCompile Include="core\audio\renderer\upsampler\upsampler_manager.cpp" />
+    <ClCompile Include="core\audio\renderer\voice\voice_context.cpp" />
+    <ClCompile Include="core\audio\renderer\voice\voice_info.cpp" />
     <ClCompile Include="core\core.cpp" />
     <ClCompile Include="core\hle\kernel\board\nintendo\nx\k_system_control.cpp" />
     <ClCompile Include="core\hle\kernel\hle_zstd.cpp" />
@@ -673,6 +738,74 @@
     <ClInclude Include="core\arm\debug.h" />
     <ClInclude Include="core\atomic_ops.h" />
     <ClInclude Include="core\constants.h" />
+    <ClInclude Include="core\audio\audio_core.h" />
+    <ClInclude Include="core\audio\audio_event.h" />
+    <ClInclude Include="core\audio\audio_in_manager.h" />
+    <ClInclude Include="core\audio\audio_manager.h" />
+    <ClInclude Include="core\audio\audio_out_manager.h" />
+    <ClInclude Include="core\audio\audio_render_manager.h" />
+    <ClInclude Include="core\audio\common\audio_renderer_parameter.h" />
+    <ClInclude Include="core\audio\common\feature_support.h" />
+    <ClInclude Include="core\audio\common\workbuffer_allocator.h" />
+    <ClInclude Include="core\audio\device\audio_buffer.h" />
+    <ClInclude Include="core\audio\device\audio_buffers.h" />
+    <ClInclude Include="core\audio\device\device_session.h" />
+    <ClInclude Include="core\audio\in\audio_in.h" />
+    <ClInclude Include="core\audio\in\audio_in_system.h" />
+    <ClInclude Include="core\audio\opus\decoder.h" />
+    <ClInclude Include="core\audio\opus\decoder_manager.h" />
+    <ClInclude Include="core\audio\opus\hardware_opus.h" />
+    <ClInclude Include="core\audio\opus\parameters.h" />
+    <ClInclude Include="core\audio\out\audio_out.h" />
+    <ClInclude Include="core\audio\out\audio_out_system.h" />
+    <ClInclude Include="core\audio\renderer\audio_device.h" />
+    <ClInclude Include="core\audio\renderer\audio_renderer.h" />
+    <ClInclude Include="core\audio\renderer\behavior\behavior_info.h" />
+    <ClInclude Include="core\audio\renderer\behavior\info_updater.h" />
+    <ClInclude Include="core\audio\renderer\command\command_buffer.h" />
+    <ClInclude Include="core\audio\renderer\command\command_generator.h" />
+    <ClInclude Include="core\audio\renderer\command\command_processing_time_estimator.h" />
+    <ClInclude Include="core\audio\renderer\effect\aux_.h" />
+    <ClInclude Include="core\audio\renderer\effect\biquad_filter.h" />
+    <ClInclude Include="core\audio\renderer\effect\buffer_mixer.h" />
+    <ClInclude Include="core\audio\renderer\effect\capture.h" />
+    <ClInclude Include="core\audio\renderer\effect\compressor.h" />
+    <ClInclude Include="core\audio\renderer\effect\delay.h" />
+    <ClInclude Include="core\audio\renderer\effect\effect_context.h" />
+    <ClInclude Include="core\audio\renderer\effect\effect_info_base.h" />
+    <ClInclude Include="core\audio\renderer\effect\effect_reset.h" />
+    <ClInclude Include="core\audio\renderer\effect\effect_result_state.h" />
+    <ClInclude Include="core\audio\renderer\effect\i3dl2.h" />
+    <ClInclude Include="core\audio\renderer\effect\light_limiter.h" />
+    <ClInclude Include="core\audio\renderer\effect\reverb.h" />
+    <ClInclude Include="core\audio\renderer\memory\address_info.h" />
+    <ClInclude Include="core\audio\renderer\memory\memory_pool_info.h" />
+    <ClInclude Include="core\audio\renderer\memory\pool_mapper.h" />
+    <ClInclude Include="core\audio\renderer\mix\mix_context.h" />
+    <ClInclude Include="core\audio\renderer\mix\mix_info.h" />
+    <ClInclude Include="core\audio\renderer\nodes\bit_array.h" />
+    <ClInclude Include="core\audio\renderer\nodes\edge_matrix.h" />
+    <ClInclude Include="core\audio\renderer\nodes\node_states.h" />
+    <ClInclude Include="core\audio\renderer\performance\detail_aspect.h" />
+    <ClInclude Include="core\audio\renderer\performance\entry_aspect.h" />
+    <ClInclude Include="core\audio\renderer\performance\performance_detail.h" />
+    <ClInclude Include="core\audio\renderer\performance\performance_entry.h" />
+    <ClInclude Include="core\audio\renderer\performance\performance_entry_addresses.h" />
+    <ClInclude Include="core\audio\renderer\performance\performance_frame_header.h" />
+    <ClInclude Include="core\audio\renderer\performance\performance_manager.h" />
+    <ClInclude Include="core\audio\renderer\sink\circular_buffer_sink_info.h" />
+    <ClInclude Include="core\audio\renderer\sink\device_sink_info.h" />
+    <ClInclude Include="core\audio\renderer\sink\sink_context.h" />
+    <ClInclude Include="core\audio\renderer\sink\sink_info_base.h" />
+    <ClInclude Include="core\audio\renderer\splitter\splitter_context.h" />
+    <ClInclude Include="core\audio\renderer\splitter\splitter_destinations_data.h" />
+    <ClInclude Include="core\audio\renderer\splitter\splitter_info.h" />
+    <ClInclude Include="core\audio\renderer\system.h" />
+    <ClInclude Include="core\audio\renderer\system_manager.h" />
+    <ClInclude Include="core\audio\renderer\upsampler\upsampler_manager.h" />
+    <ClInclude Include="core\audio\renderer\voice\voice_channel_resource.h" />
+    <ClInclude Include="core\audio\renderer\voice\voice_context.h" />
+    <ClInclude Include="core\audio\renderer\voice\voice_info.h" />
     <ClInclude Include="core\core.h" />
     <ClInclude Include="core\core_timing.h" />
     <ClInclude Include="core\fiber.h" />
@@ -1244,9 +1377,6 @@
     </ProjectReference>
     <ProjectReference Include="..\network\network.vcxproj">
       <Project>{286ff3b0-952d-4193-94ab-c8c300bc85f0}</Project>
-    </ProjectReference>
-    <ProjectReference Include="..\yuzu_audio_core\yuzu_audio_core.vcxproj">
-      <Project>{8aeac824-7ff6-3dce-bd4f-2d1e1bbcfd0e}</Project>
     </ProjectReference>
     <ProjectReference Include="..\yuzu_common\yuzu_common.vcxproj">
       <Project>{250224f2-2e89-410e-8bdb-875959daba2c}</Project>

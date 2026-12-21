@@ -3,7 +3,7 @@
 #include <cstdint>
 #include <string>
 #include <string_view>
-#include <yuzu_audio_core/audio_types.h>
+#include <nxemu-audio/audio_types.h>
 
 struct AudioSettings
 {

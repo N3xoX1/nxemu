@@ -70,8 +70,8 @@ nxemu_unit_test(test_lot1_audio LINUX)
 
 # Audio callbacks must not outlive their manager; circular sinks own no upsampler.
 add_executable(test_audio_manager_lifetime audio_lifetime/manager.cpp
-    ${CMAKE_SOURCE_DIR}/src/yuzu_audio_core/audio_manager.cpp
-    ${CMAKE_SOURCE_DIR}/src/yuzu_audio_core/audio_event.cpp)
+    ${CMAKE_SOURCE_DIR}/src/nxemu-os/core/audio/audio_manager.cpp
+    ${CMAKE_SOURCE_DIR}/src/nxemu-os/core/audio/audio_event.cpp)
 add_executable(test_circular_sink_cleanup audio_lifetime/circular_sink.cpp)
 foreach(_test test_audio_manager_lifetime test_circular_sink_cleanup)
     target_include_directories(${_test} PRIVATE "${CMAKE_SOURCE_DIR}/src"

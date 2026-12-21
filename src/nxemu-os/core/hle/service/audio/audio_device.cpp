@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: Copyright 2024 yuzu Emulator Project
 // SPDX-License-Identifier: GPL-2.0-or-later
 
-#include "yuzu_audio_core/audio_core.h"
+#include "core/audio/audio_core.h"
 #include "yuzu_common/string_util.h"
 #include "yuzu_common/logging/log.h"
 #include "core/hle/service/audio/audio_device.h"

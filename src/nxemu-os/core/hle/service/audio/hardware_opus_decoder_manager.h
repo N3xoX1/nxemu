@@ -3,7 +3,7 @@
 
 #pragma once
 
-#include "yuzu_audio_core/opus/decoder_manager.h"
+#include "core/audio/opus/decoder_manager.h"
 #include "core/hle/service/cmif_types.h"
 #include "core/hle/service/service.h"
 
