@@ -19,6 +19,7 @@
 #include <nxemu-core/settings/identifiers.h>
 #include <nxemu-core/settings/settings.h>
 #include <nxemu-core/version.h>
+#include <nxemu-module-spec/audio.h>
 #include <nxemu-module-spec/cpu.h>
 #include <nxemu-module-spec/operating_system.h>
 #include <nxemu-cpu/cpu_settings_identifiers.h>
@@ -2419,7 +2420,7 @@ void MainWindow::UpdateSurroundBadge()
     // grey for a stereo game, and "Stereo" red when the player forced stereo. Only "5.1" and
     // the red "Stereo" take a click.
     const AudioOutputStatus audio = m_session.IsValid() && m_session.IsRunning()
-        ? m_session.Modules().OperatingSystem().AudioGetOutputStatus() : AudioOutputStatus{};
+        ? m_session.Modules().Audio().OutputStatus() : AudioOutputStatus{};
     const bool playing = audio.outputChannels != 0 && audio.sourceChannels != 0;
     const bool surroundAllowed = audio.surroundAllowed;
     const bool gameSurround = surroundAllowed && audio.sourceChannels >= 6;

@@ -1,4 +1,5 @@
 #include "system_modules.h"
+#include "audio_module.h"
 #include "cpu_module.h"
 #include "input_module.h"
 #include "loader_module.h"
@@ -48,6 +49,7 @@ struct SystemModules::Impl :
         cpu(nullptr),
         operatingsystem(nullptr),
         input(nullptr),
+        audio(nullptr),
         valid(false),
         stopping(false)
     {
@@ -145,6 +147,11 @@ struct SystemModules::Impl :
         return *input;
     }
 
+    IAudio & Audio() override
+    {
+        return *audio;
+    }
+
     IRenderWindow & window;
     BaseModules baseModules;
     ModuleNotification moduleNotification;
@@ -154,16 +161,19 @@ struct SystemModules::Impl :
     std::string videoFile;
     std::string operatingsystemFile;
     std::string inputFile;
+    std::string audioFile;
     std::unique_ptr<LoaderModule> loaderModule;
     std::unique_ptr<CpuModule> cpuModule;
     std::unique_ptr<VideoModule> videoModule;
     std::unique_ptr<OperatingSystemModule> operatingsystemModule;
     std::unique_ptr<InputModule> inputModule;
+    std::unique_ptr<AudioModule> audioModule;
     ISystemloader * systemLoader;
     IVideo * video;
     ICpu * cpu;
     IOperatingSystem * operatingsystem;
     IInput * input;
+    IAudio * audio;
     bool valid;
     bool stopping;
     bool launching = false;
@@ -261,17 +271,20 @@ bool SystemModules::LoadModules()
     impl->videoFile = coreSettings.moduleVideo;
     impl->operatingsystemFile = coreSettings.moduleOs;
     impl->inputFile = coreSettings.moduleInput;
+    impl->audioFile = coreSettings.moduleAudio;
 
     LoadModule(impl->loaderFile, impl->loaderModule, &impl->moduleNotification, &impl->moduleSettings);
     LoadModule(impl->cpuFile, impl->cpuModule, &impl->moduleNotification, &impl->moduleSettings);
     LoadModule(impl->videoFile, impl->videoModule, &impl->moduleNotification, &impl->moduleSettings);
     LoadModule(impl->operatingsystemFile, impl->operatingsystemModule, &impl->moduleNotification, &impl->moduleSettings);
     LoadModule(impl->inputFile, impl->inputModule, &impl->moduleNotification, &impl->moduleSettings);
+    LoadModule(impl->audioFile, impl->audioModule, &impl->moduleNotification, &impl->moduleSettings);
     if (impl->loaderModule.get() == nullptr ||
         impl->cpuModule.get() == nullptr ||
         impl->videoModule.get() == nullptr ||
         impl->operatingsystemModule.get() == nullptr ||
-        impl->inputModule.get() == nullptr)
+        impl->inputModule.get() == nullptr ||
+        impl->audioModule.get() == nullptr)
     {
         return false;
     }
@@ -296,6 +309,13 @@ bool SystemModules::LoadModules()
         LOG_ERROR(Frontend, "Module setup: failed to create the input ({})", impl->inputFile);
         return false;
     }
+    // The operating system starts audio with each emulation, so audio comes first too.
+    impl->audio = impl->audioModule->CreateAudio(*impl);
+    if (impl->audio == nullptr)
+    {
+        LOG_ERROR(Frontend, "Module setup: failed to create the audio ({})", impl->audioFile);
+        return false;
+    }
     impl->operatingsystem = impl->operatingsystemModule->CreateOS(*impl);
     if (impl->operatingsystem == nullptr)
     {
@@ -315,6 +335,7 @@ bool SystemModules::LoadModules()
     impl->baseModules.push_back(impl->operatingsystemModule.get());
     impl->baseModules.push_back(impl->loaderModule.get());
     impl->baseModules.push_back(impl->inputModule.get());
+    impl->baseModules.push_back(impl->audioModule.get());
     return true;
 }
 
@@ -381,6 +402,11 @@ void SystemModules::ShutDown()
     {
         impl->loaderModule->DestroySystemLoader(impl->systemLoader);
         impl->systemLoader = nullptr;
+    }
+    if (impl->audio != nullptr && impl->audioModule.get() != nullptr)
+    {
+        impl->audioModule->DestroyAudio(impl->audio);
+        impl->audio = nullptr;
     }
     // Last: the operating system holds callbacks on the input module's controllers.
     if (impl->input != nullptr && impl->inputModule.get() != nullptr)

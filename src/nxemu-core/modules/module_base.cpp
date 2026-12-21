@@ -97,6 +97,10 @@ bool ModuleBase::ValidVersion(MODULE_INFO & info)
     {
         return true;
     }
+    if (info.type == MODULE_TYPE_AUDIO && info.version == MODULE_AUDIO_SPECS_VERSION)
+    {
+        return true;
+    }
     return false;
 }
 

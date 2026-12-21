@@ -1,0 +1,234 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Project ToolsVersion="4.0" xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
+  <ItemGroup>
+    <Filter Include="Source Files">
+      <UniqueIdentifier>{f9dd39bf-83b9-45b4-9e59-c3cff42ea92a}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="Source Files\adsp">
+      <UniqueIdentifier>{7881b81f-8d60-4493-8e12-2c6bd45932cd}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="Source Files\renderer">
+      <UniqueIdentifier>{0070e16c-f5ec-482f-a453-46016aa7ebef}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="Source Files\sink">
+      <UniqueIdentifier>{169033e9-32d3-4263-8f5a-d6381d4e9349}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="Header Files">
+      <UniqueIdentifier>{63ed2444-c85c-4c14-b132-6ab9fb3a8df2}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="Header Files\adsp">
+      <UniqueIdentifier>{f6801420-d0f0-48d7-901b-f63d52f33582}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="Header Files\sink">
+      <UniqueIdentifier>{e6735d37-10c5-47f5-8408-0182d65e7100}</UniqueIdentifier>
+    </Filter>
+  </ItemGroup>
+  <ItemGroup>
+    <ClCompile Include="nxemu-audio.cpp">
+      <Filter>Source Files</Filter>
+    </ClCompile>
+    <ClCompile Include="audio_opus.cpp">
+      <Filter>Source Files</Filter>
+    </ClCompile>
+    <ClCompile Include="audio_settings.cpp">
+      <Filter>Source Files</Filter>
+    </ClCompile>
+    <ClCompile Include="audio_system.cpp">
+      <Filter>Source Files</Filter>
+    </ClCompile>
+    <ClCompile Include="..\yuzu_common\module_setup.cpp">
+      <Filter>Source Files</Filter>
+    </ClCompile>
+    <ClCompile Include="..\yuzu_audio_core\adsp\adsp.cpp">
+      <Filter>Source Files\adsp</Filter>
+    </ClCompile>
+    <ClCompile Include="..\yuzu_audio_core\adsp\apps\audio_renderer\audio_renderer.cpp">
+      <Filter>Source Files\adsp</Filter>
+    </ClCompile>
+    <ClCompile Include="..\yuzu_audio_core\adsp\apps\audio_renderer\command_list_processor.cpp">
+      <Filter>Source Files\adsp</Filter>
+    </ClCompile>
+    <ClCompile Include="..\yuzu_audio_core\adsp\apps\opus\opus_decode_object.cpp">
+      <Filter>Source Files\adsp</Filter>
+    </ClCompile>
+    <ClCompile Include="..\yuzu_audio_core\adsp\apps\opus\opus_decoder.cpp">
+      <Filter>Source Files\adsp</Filter>
+    </ClCompile>
+    <ClCompile Include="..\yuzu_audio_core\adsp\apps\opus\opus_multistream_decode_object.cpp">
+      <Filter>Source Files\adsp</Filter>
+    </ClCompile>
+    <ClCompile Include="..\yuzu_audio_core\renderer\command\data_source\adpcm.cpp">
+      <Filter>Source Files\renderer</Filter>
+    </ClCompile>
+    <ClCompile Include="..\yuzu_audio_core\renderer\command\data_source\decode.cpp">
+      <Filter>Source Files\renderer</Filter>
+    </ClCompile>
+    <ClCompile Include="..\yuzu_audio_core\renderer\command\data_source\pcm_float.cpp">
+      <Filter>Source Files\renderer</Filter>
+    </ClCompile>
+    <ClCompile Include="..\yuzu_audio_core\renderer\command\data_source\pcm_int16.cpp">
+      <Filter>Source Files\renderer</Filter>
+    </ClCompile>
+    <ClCompile Include="..\yuzu_audio_core\renderer\command\effect\aux_.cpp">
+      <Filter>Source Files\renderer</Filter>
+    </ClCompile>
+    <ClCompile Include="..\yuzu_audio_core\renderer\command\effect\biquad_filter.cpp">
+      <Filter>Source Files\renderer</Filter>
+    </ClCompile>
+    <ClCompile Include="..\yuzu_audio_core\renderer\command\effect\capture.cpp">
+      <Filter>Source Files\renderer</Filter>
+    </ClCompile>
+    <ClCompile Include="..\yuzu_audio_core\renderer\command\effect\compressor.cpp">
+      <Filter>Source Files\renderer</Filter>
+    </ClCompile>
+    <ClCompile Include="..\yuzu_audio_core\renderer\command\effect\delay.cpp">
+      <Filter>Source Files\renderer</Filter>
+    </ClCompile>
+    <ClCompile Include="..\yuzu_audio_core\renderer\command\effect\i3dl2_reverb.cpp">
+      <Filter>Source Files\renderer</Filter>
+    </ClCompile>
+    <ClCompile Include="..\yuzu_audio_core\renderer\command\effect\light_limiter.cpp">
+      <Filter>Source Files\renderer</Filter>
+    </ClCompile>
+    <ClCompile Include="..\yuzu_audio_core\renderer\command\effect\multi_tap_biquad_filter.cpp">
+      <Filter>Source Files\renderer</Filter>
+    </ClCompile>
+    <ClCompile Include="..\yuzu_audio_core\renderer\command\effect\reverb.cpp">
+      <Filter>Source Files\renderer</Filter>
+    </ClCompile>
+    <ClCompile Include="..\yuzu_audio_core\renderer\command\mix\clear_mix.cpp">
+      <Filter>Source Files\renderer</Filter>
+    </ClCompile>
+    <ClCompile Include="..\yuzu_audio_core\renderer\command\mix\copy_mix.cpp">
+      <Filter>Source Files\renderer</Filter>
+    </ClCompile>
+    <ClCompile Include="..\yuzu_audio_core\renderer\command\mix\depop_for_mix_buffers.cpp">
+      <Filter>Source Files\renderer</Filter>
+    </ClCompile>
+    <ClCompile Include="..\yuzu_audio_core\renderer\command\mix\depop_prepare.cpp">
+      <Filter>Source Files\renderer</Filter>
+    </ClCompile>
+    <ClCompile Include="..\yuzu_audio_core\renderer\command\mix\mix.cpp">
+      <Filter>Source Files\renderer</Filter>
+    </ClCompile>
+    <ClCompile Include="..\yuzu_audio_core\renderer\command\mix\mix_ramp.cpp">
+      <Filter>Source Files\renderer</Filter>
+    </ClCompile>
+    <ClCompile Include="..\yuzu_audio_core\renderer\command\mix\mix_ramp_grouped.cpp">
+      <Filter>Source Files\renderer</Filter>
+    </ClCompile>
+    <ClCompile Include="..\yuzu_audio_core\renderer\command\mix\volume.cpp">
+      <Filter>Source Files\renderer</Filter>
+    </ClCompile>
+    <ClCompile Include="..\yuzu_audio_core\renderer\command\mix\volume_ramp.cpp">
+      <Filter>Source Files\renderer</Filter>
+    </ClCompile>
+    <ClCompile Include="..\yuzu_audio_core\renderer\command\performance\performance.cpp">
+      <Filter>Source Files\renderer</Filter>
+    </ClCompile>
+    <ClCompile Include="..\yuzu_audio_core\renderer\command\resample\downmix_6ch_to_2ch.cpp">
+      <Filter>Source Files\renderer</Filter>
+    </ClCompile>
+    <ClCompile Include="..\yuzu_audio_core\renderer\command\resample\resample.cpp">
+      <Filter>Source Files\renderer</Filter>
+    </ClCompile>
+    <ClCompile Include="..\yuzu_audio_core\renderer\command\resample\upsample.cpp">
+      <Filter>Source Files\renderer</Filter>
+    </ClCompile>
+    <ClCompile Include="..\yuzu_audio_core\renderer\command\sink\circular_buffer.cpp">
+      <Filter>Source Files\renderer</Filter>
+    </ClCompile>
+    <ClCompile Include="..\yuzu_audio_core\renderer\command\sink\device.cpp">
+      <Filter>Source Files\renderer</Filter>
+    </ClCompile>
+    <ClCompile Include="..\yuzu_audio_core\sink\cubeb_sink.cpp">
+      <Filter>Source Files\sink</Filter>
+    </ClCompile>
+    <ClCompile Include="..\yuzu_audio_core\sink\sdl_sink.cpp">
+      <Filter>Source Files\sink</Filter>
+    </ClCompile>
+    <ClCompile Include="..\yuzu_audio_core\sink\sink_details.cpp">
+      <Filter>Source Files\sink</Filter>
+    </ClCompile>
+    <ClCompile Include="..\yuzu_audio_core\sink\sink_stream.cpp">
+      <Filter>Source Files\sink</Filter>
+    </ClCompile>
+    <ClCompile Include="..\yuzu_audio_core\sink\speaker_layout.cpp">
+      <Filter>Source Files\sink</Filter>
+    </ClCompile>
+  </ItemGroup>
+  <ItemGroup>
+    <ClInclude Include="audio_opus.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
+    <ClInclude Include="audio_settings.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
+    <ClInclude Include="audio_settings_identifiers.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
+    <ClInclude Include="audio_system.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
+    <ClInclude Include="..\yuzu_audio_core\adsp\adsp.h">
+      <Filter>Header Files\adsp</Filter>
+    </ClInclude>
+    <ClInclude Include="..\yuzu_audio_core\adsp\apps\audio_renderer\audio_renderer.h">
+      <Filter>Header Files\adsp</Filter>
+    </ClInclude>
+    <ClInclude Include="..\yuzu_audio_core\adsp\apps\audio_renderer\command_buffer.h">
+      <Filter>Header Files\adsp</Filter>
+    </ClInclude>
+    <ClInclude Include="..\yuzu_audio_core\adsp\apps\audio_renderer\command_list_processor.h">
+      <Filter>Header Files\adsp</Filter>
+    </ClInclude>
+    <ClInclude Include="..\yuzu_audio_core\adsp\apps\opus\opus_decode_object.h">
+      <Filter>Header Files\adsp</Filter>
+    </ClInclude>
+    <ClInclude Include="..\yuzu_audio_core\adsp\apps\opus\opus_decoder.h">
+      <Filter>Header Files\adsp</Filter>
+    </ClInclude>
+    <ClInclude Include="..\yuzu_audio_core\adsp\apps\opus\opus_multistream_decode_object.h">
+      <Filter>Header Files\adsp</Filter>
+    </ClInclude>
+    <ClInclude Include="..\yuzu_audio_core\adsp\apps\opus\shared_memory.h">
+      <Filter>Header Files\adsp</Filter>
+    </ClInclude>
+    <ClInclude Include="..\yuzu_audio_core\adsp\mailbox.h">
+      <Filter>Header Files\adsp</Filter>
+    </ClInclude>
+    <ClInclude Include="..\yuzu_audio_core\sink\atomic_helpers.h">
+      <Filter>Header Files\sink</Filter>
+    </ClInclude>
+    <ClInclude Include="..\yuzu_audio_core\sink\cubeb_sink.h">
+      <Filter>Header Files\sink</Filter>
+    </ClInclude>
+    <ClInclude Include="..\yuzu_audio_core\sink\null_sink.h">
+      <Filter>Header Files\sink</Filter>
+    </ClInclude>
+    <ClInclude Include="..\yuzu_audio_core\sink\reader_writer_queue.h">
+      <Filter>Header Files\sink</Filter>
+    </ClInclude>
+    <ClInclude Include="..\yuzu_audio_core\sink\ring_buffer.h">
+      <Filter>Header Files\sink</Filter>
+    </ClInclude>
+    <ClInclude Include="..\yuzu_audio_core\sink\sdl_sink.h">
+      <Filter>Header Files\sink</Filter>
+    </ClInclude>
+    <ClInclude Include="..\yuzu_audio_core\sink\sink.h">
+      <Filter>Header Files\sink</Filter>
+    </ClInclude>
+    <ClInclude Include="..\yuzu_audio_core\sink\sink_details.h">
+      <Filter>Header Files\sink</Filter>
+    </ClInclude>
+    <ClInclude Include="..\yuzu_audio_core\sink\sink_stream.h">
+      <Filter>Header Files\sink</Filter>
+    </ClInclude>
+    <ClInclude Include="..\yuzu_audio_core\sink\speaker_layout.h">
+      <Filter>Header Files\sink</Filter>
+    </ClInclude>
+  </ItemGroup>
+  <ItemGroup>
+    <None Include="version.h.in" />
+  </ItemGroup>
+</Project>

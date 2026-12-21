@@ -192,7 +192,7 @@ struct System::Impl {
         Kernel::HleZstd::Reset();
         cpu_manager.Initialize();
         arp_manager.ResetAll();
-        audio_core = std::make_unique<AudioCore::AudioCore>(system);
+        audio_core = std::make_unique<AudioCore::AudioCore>(system, modules.Audio());
 
         service_manager = std::make_shared<Service::SM::ServiceManager>(kernel);
         services =

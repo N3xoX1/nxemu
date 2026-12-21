@@ -13,6 +13,8 @@
 
 namespace AudioCore {
 using CpuAddr = std::uintptr_t;
+using WorkbufferOffset = u64;
+constexpr WorkbufferOffset NoWorkbufferOffset{~WorkbufferOffset{0}};
 
 enum class PlayState : u8 {
     Started,

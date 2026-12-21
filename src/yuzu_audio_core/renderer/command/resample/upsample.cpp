@@ -203,7 +203,7 @@ auto UpsampleCommand::Dump([[maybe_unused]] const AudioRenderer::CommandListProc
                            std::string& string) -> void {
     string += fmt::format("UpsampleCommand\n\tsource_sample_count {} source_sample_rate {}",
                           source_sample_count, source_sample_rate);
-    const auto upsampler{reinterpret_cast<UpsamplerInfo*>(upsampler_info)};
+    UpsamplerInfo* const upsampler{processor.WorkbufferAt<UpsamplerInfo>(upsampler_info)};
     if (upsampler != nullptr) {
         string += fmt::format("\n\tUpsampler\n\t\tenabled {} sample count {}\n\tinputs: ",
                               upsampler->enabled, upsampler->sample_count);
@@ -215,18 +215,18 @@ auto UpsampleCommand::Dump([[maybe_unused]] const AudioRenderer::CommandListProc
 }
 
 void UpsampleCommand::Process(const AudioRenderer::CommandListProcessor& processor) {
-    const auto info{reinterpret_cast<UpsamplerInfo*>(upsampler_info)};
+    UpsamplerInfo* const info{processor.WorkbufferAt<UpsamplerInfo>(upsampler_info)};
     const auto input_count{std::min(info->input_count, buffer_count)};
-    const std::span<const s16> inputs_{reinterpret_cast<const s16*>(inputs), input_count};
+    const std::span<const s16> inputs_{processor.WorkbufferAt<const s16>(inputs), input_count};
 
     for (u32 i = 0; i < input_count; i++) {
         const auto channel{inputs_[i]};
 
         if (channel >= 0 && channel < static_cast<s16>(processor.buffer_count)) {
             auto state{&info->states[i]};
-            std::span<s32> output{
-                reinterpret_cast<s32*>(samples_buffer + info->sample_count * channel * sizeof(s32)),
-                info->sample_count};
+            std::span<s32> output{processor.WorkbufferAt<s32>(samples_buffer) +
+                                      info->sample_count * channel,
+                                  info->sample_count};
             auto input{processor.mix_buffers.subspan(channel * processor.sample_count,
                                                      processor.sample_count)};
 

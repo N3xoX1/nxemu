@@ -12,7 +12,6 @@
 #include "yuzu_common/logging/log.h"
 #include "common/scope_exit.h"
 #include "yuzu_common/common_types.h"
-#include "core/core.h"
 
 #ifdef _WIN32
 #include <objbase.h>
@@ -35,12 +34,12 @@ public:
      * @param input_device_    - Cubeb input device id.
      * @param name_            - Name of this stream.
      * @param type_            - Type of this stream.
-     * @param system_          - Core system.
+     * @param host_            - The operating system.
      */
     CubebSinkStream(cubeb* ctx_, u32 device_channels_, u32 system_channels_,
                     cubeb_devid output_device_, cubeb_devid input_device_,
-                    const std::string& name_, StreamType type_, Core::System& system_)
-        : SinkStream(system_, type_), ctx{ctx_}, output_device{output_device_},
+                    const std::string& name_, StreamType type_, IAudioHost& host_)
+        : SinkStream(host_, type_), ctx{ctx_}, output_device{output_device_},
           input_device{input_device_} {
 #ifdef _WIN32
         CoInitializeEx(nullptr, COINIT_MULTITHREADED);
@@ -297,12 +296,12 @@ CubebSink::~CubebSink() {
 #endif
 }
 
-SinkStream* CubebSink::AcquireSinkStream(Core::System& system, u32 system_channels_,
+SinkStream* CubebSink::AcquireSinkStream(IAudioHost& host, u32 system_channels_,
                                          const std::string& name, StreamType type) {
     std::scoped_lock lock{streams_mutex};
     SinkStreamPtr& stream = sink_streams.emplace_back(
         std::make_unique<CubebSinkStream>(ctx, GetDeviceChannels(), system_channels_,
-                                          output_device, input_device, name, type, system));
+                                          output_device, input_device, name, type, host));
     stream->SetDeviceVolume(device_volume);
 
     return stream.get();

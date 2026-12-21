@@ -84,7 +84,7 @@ Result System::Start() {
     }
 
     session->Initialize(name, sample_format, channel_count, session_id, handle,
-                        applet_resource_user_id, Sink::StreamType::Out);
+                        applet_resource_user_id, AudioStreamType::Out);
     session->SetVolume(volume);
     session->Start();
     state = State::Started;

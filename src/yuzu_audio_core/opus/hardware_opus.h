@@ -3,13 +3,13 @@
 
 #pragma once
 
-#include <mutex>
-#include <opus.h>
+#include <nxemu-module-spec/audio.h>
 
-#include "yuzu_audio_core/adsp/apps/opus/opus_decoder.h"
-#include "yuzu_audio_core/adsp/apps/opus/shared_memory.h"
-#include "yuzu_audio_core/adsp/mailbox.h"
 #include "core/hle/service/audio/errors.h"
+
+namespace Core {
+class System;
+}
 
 namespace AudioCore::OpusDecoder {
 class HardwareOpus {
@@ -38,8 +38,6 @@ public:
 
 private:
     Core::System& system;
-    std::mutex mutex;
-    ADSP::OpusDecoder::OpusDecoder& opus_decoder;
-    ADSP::OpusDecoder::SharedMemory shared_memory;
+    IAudioOpus& opus;
 };
 } // namespace AudioCore::OpusDecoder

@@ -6,13 +6,11 @@
 #include <memory>
 #include <thread>
 
+#include <nxemu-module-spec/audio.h>
+
 #include "yuzu_audio_core/adsp/apps/opus/shared_memory.h"
 #include "yuzu_audio_core/adsp/mailbox.h"
 #include "yuzu_common/common_types.h"
-
-namespace Core {
-class System;
-} // namespace Core
 
 namespace AudioCore::ADSP::OpusDecoder {
 
@@ -50,7 +48,7 @@ enum Message : u32 {
  */
 class OpusDecoder {
 public:
-    explicit OpusDecoder(Core::System& system);
+    explicit OpusDecoder(IAudioHost& host);
     ~OpusDecoder();
 
     bool IsRunning() const noexcept {
@@ -74,8 +72,7 @@ private:
      */
     void Main(std::stop_token stop_token);
 
-    /// Core system
-    Core::System& system;
+    IAudioHost& host;
     /// Mailbox to communicate messages with the host, drives the main thread
     Mailbox mailbox;
     /// Init thread

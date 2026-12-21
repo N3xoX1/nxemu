@@ -45,6 +45,7 @@ constexpr const char * ModuleCpu = "nxcore:ModuleCpu";
 constexpr const char * ModuleVideo = "nxcore:ModuleVideo";
 constexpr const char * ModuleOs = "nxcore:ModuleOs";
 constexpr const char * ModuleInput = "nxcore:ModuleInput";
+constexpr const char * ModuleAudio = "nxcore:ModuleAudio";
 constexpr const char * ShowLogConsole = "nxcore:ShowLogConsole";
 constexpr const char * LogFilter = "nxcore:LogFilter";
 constexpr const char * UseDebugAsserts = "nxcore:UseDebugAsserts";

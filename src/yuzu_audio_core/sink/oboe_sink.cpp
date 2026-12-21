@@ -11,7 +11,6 @@
 #include "audio_core/sink/sink_stream.h"
 #include "common/logging/log.h"
 #include "common/scope_exit.h"
-#include "core/core.h"
 
 namespace AudioCore::Sink {
 
@@ -19,9 +18,9 @@ class OboeSinkStream final : public SinkStream,
                              public oboe::AudioStreamDataCallback,
                              public oboe::AudioStreamErrorCallback {
 public:
-    explicit OboeSinkStream(Core::System& system_, StreamType type_, const std::string& name_,
+    explicit OboeSinkStream(IAudioHost& host_, StreamType type_, const std::string& name_,
                             u32 system_channels_)
-        : SinkStream(system_, type_) {
+        : SinkStream(host_, type_) {
         name = name_;
         system_channels = system_channels_;
 
@@ -188,10 +187,10 @@ OboeSink::OboeSink() {
 
 OboeSink::~OboeSink() = default;
 
-SinkStream* OboeSink::AcquireSinkStream(Core::System& system, u32 system_channels,
+SinkStream* OboeSink::AcquireSinkStream(IAudioHost& host, u32 system_channels,
                                         const std::string& name, StreamType type) {
     SinkStreamPtr& stream = sink_streams.emplace_back(
-        std::make_unique<OboeSinkStream>(system, type, name, system_channels));
+        std::make_unique<OboeSinkStream>(host, type, name, system_channels));
     stream->SetDeviceVolume(device_volume);
 
     return stream.get();

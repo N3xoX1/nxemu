@@ -41,6 +41,7 @@ rd "%base_dir%\bin\package" /Q /S > NUL 2>&1
 md "%base_dir%\bin\package\"
 md "%base_dir%\bin\package\user\"
 md "%base_dir%\bin\package\modules\"
+md "%base_dir%\bin\package\modules\audio\"
 md "%base_dir%\bin\package\modules\cpu\"
 md "%base_dir%\bin\package\modules\input\"
 md "%base_dir%\bin\package\modules\loader\"
@@ -52,6 +53,7 @@ copy "%AppDir%\user\portable.txt" "%base_dir%\bin\package\user" || goto :EndErr
 copy "%AppDir%\nxemu.exe" "%base_dir%\bin\package" || goto :EndErr
 copy "%AppDir%\SDL3.dll" "%base_dir%\bin\package" || goto :EndErr
 copy "%base_dir%\config\game_defaults.json" "%base_dir%\bin\package" || goto :EndErr
+copy "%ModulesDir%\audio\nxemu-audio.dll" "%base_dir%\bin\package\modules\audio" || goto :EndErr
 copy "%ModulesDir%\cpu\nxemu-cpu.dll" "%base_dir%\bin\package\modules\cpu" || goto :EndErr
 copy "%ModulesDir%\input\nxemu-input.dll" "%base_dir%\bin\package\modules\input" || goto :EndErr
 copy "%ModulesDir%\loader\nxemu-loader.dll" "%base_dir%\bin\package\modules\loader" || goto :EndErr

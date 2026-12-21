@@ -20,21 +20,21 @@ namespace AudioCore::Renderer {
  * AudioRenderer command for a I3DL2Reverb effect. Apply a reverb to inputs mix buffer according to
  * the I3DL2 spec, outputs receives the results.
  */
-struct I3dl2ReverbCommand : ICommand {
+struct I3dl2ReverbCommand : CommandHeader {
     /**
      * Print this command's information to a string.
      *
      * @param processor - The CommandListProcessor processing this command.
      * @param string    - The string to print into.
      */
-    void Dump(const AudioRenderer::CommandListProcessor& processor, std::string& string) override;
+    void Dump(const AudioRenderer::CommandListProcessor& processor, std::string& string);
 
     /**
      * Process this command.
      *
      * @param processor - The CommandListProcessor processing this command.
      */
-    void Process(const AudioRenderer::CommandListProcessor& processor) override;
+    void Process(const AudioRenderer::CommandListProcessor& processor);
 
     /**
      * Verify this command's data is valid.
@@ -42,7 +42,7 @@ struct I3dl2ReverbCommand : ICommand {
      * @param processor - The CommandListProcessor processing this command.
      * @return True if the command is valid, otherwise false.
      */
-    bool Verify(const AudioRenderer::CommandListProcessor& processor) override;
+    bool Verify(const AudioRenderer::CommandListProcessor& processor);
 
     /// Input mix buffer offsets for each channel
     std::array<s16, MaxChannels> inputs;
@@ -51,7 +51,7 @@ struct I3dl2ReverbCommand : ICommand {
     /// Input parameters
     I3dl2ReverbInfo::ParameterVersion1 parameter;
     /// State, updated each call
-    CpuAddr state;
+    WorkbufferOffset state{NoWorkbufferOffset};
     /// Game-supplied workbuffer (Unused)
     CpuAddr workbuffer;
     /// Is this effect enabled?

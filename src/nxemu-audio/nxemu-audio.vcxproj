@@ -1,0 +1,143 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Project DefaultTargets="Build" xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
+  <ItemGroup Label="ProjectConfigurations">
+    <ProjectConfiguration Include="Debug|x64">
+      <Configuration>Debug</Configuration>
+      <Platform>x64</Platform>
+    </ProjectConfiguration>
+    <ProjectConfiguration Include="Release|x64">
+      <Configuration>Release</Configuration>
+      <Platform>x64</Platform>
+    </ProjectConfiguration>
+  </ItemGroup>
+  <PropertyGroup Label="Globals">
+    <ProjectGuid>{5f43110f-9b8a-419a-a96b-f12dd06931fb}</ProjectGuid>
+    <RootNamespace>nxemuaudio</RootNamespace>
+  </PropertyGroup>
+  <PropertyGroup Label="Configuration">
+    <ConfigurationType>DynamicLibrary</ConfigurationType>
+  </PropertyGroup>
+  <Import Project="$(VCTargetsPath)\Microsoft.Cpp.Default.props" />
+  <ImportGroup Label="PropertySheets">
+    <Import Project="$(SolutionDir)property_sheets\platform.$(Configuration).props" />
+  </ImportGroup>
+  <Import Project="$(VCTargetsPath)\Microsoft.Cpp.props" />
+  <PropertyGroup>
+    <TargetName>nxemu-audio</TargetName>
+    <TargetName Condition="'$(Configuration)'=='Debug'">nxemu-audio_d</TargetName>
+    <OutDir>$(SolutionDir)modules\$(Platform)\audio\</OutDir>
+  </PropertyGroup>
+  <ItemDefinitionGroup>
+    <ClCompile>
+      <AdditionalIncludeDirectories>$(SolutionDir)external\boost;$(SolutionDir)external\cubeb\include;$(SolutionDir)external\fmt\include;$(SolutionDir)external\opus\include;$(SolutionDir)external\sdl\include;$(SolutionDir)src\3rd_party\cubeb;$(SolutionDir)src\nxemu-os;$(SolutionDir)external;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <UseStandardPreprocessor>true</UseStandardPreprocessor>
+      <PreprocessorDefinitions>HAVE_CUBEB=1;HAVE_SDL;NOMINMAX;%(PreprocessorDefinitions)</PreprocessorDefinitions>
+    </ClCompile>
+    <Link>
+      <AdditionalDependencies>ksuser.lib;ole32.lib;winmm.lib;%(AdditionalDependencies)</AdditionalDependencies>
+    </Link>
+    <PreBuildEvent>
+      <Command>"$(SolutionDir)src\script\update_version.cmd" "$(Configuration)" "$(Platform)" "$(SolutionDir)src\nxemu-audio\version.h.in" "$(SolutionDir)src\nxemu-audio\version.h"</Command>
+    </PreBuildEvent>
+  </ItemDefinitionGroup>
+  <ItemGroup>
+    <None Include="version.h.in" />
+  </ItemGroup>
+  <ItemGroup>
+    <ClCompile Include="nxemu-audio.cpp" />
+    <ClCompile Include="audio_opus.cpp" />
+    <ClCompile Include="audio_settings.cpp" />
+    <ClCompile Include="audio_system.cpp" />
+    <ClCompile Include="..\yuzu_audio_core\adsp\adsp.cpp" />
+    <ClCompile Include="..\yuzu_audio_core\adsp\apps\audio_renderer\audio_renderer.cpp" />
+    <ClCompile Include="..\yuzu_audio_core\adsp\apps\audio_renderer\command_list_processor.cpp" />
+    <ClCompile Include="..\yuzu_audio_core\adsp\apps\opus\opus_decode_object.cpp" />
+    <ClCompile Include="..\yuzu_audio_core\adsp\apps\opus\opus_decoder.cpp" />
+    <ClCompile Include="..\yuzu_audio_core\adsp\apps\opus\opus_multistream_decode_object.cpp" />
+    <ClCompile Include="..\yuzu_audio_core\renderer\command\data_source\adpcm.cpp" />
+    <ClCompile Include="..\yuzu_audio_core\renderer\command\data_source\decode.cpp" />
+    <ClCompile Include="..\yuzu_audio_core\renderer\command\data_source\pcm_float.cpp" />
+    <ClCompile Include="..\yuzu_audio_core\renderer\command\data_source\pcm_int16.cpp" />
+    <ClCompile Include="..\yuzu_audio_core\renderer\command\effect\aux_.cpp" />
+    <ClCompile Include="..\yuzu_audio_core\renderer\command\effect\biquad_filter.cpp" />
+    <ClCompile Include="..\yuzu_audio_core\renderer\command\effect\capture.cpp" />
+    <ClCompile Include="..\yuzu_audio_core\renderer\command\effect\compressor.cpp" />
+    <ClCompile Include="..\yuzu_audio_core\renderer\command\effect\delay.cpp" />
+    <ClCompile Include="..\yuzu_audio_core\renderer\command\effect\i3dl2_reverb.cpp" />
+    <ClCompile Include="..\yuzu_audio_core\renderer\command\effect\light_limiter.cpp" />
+    <ClCompile Include="..\yuzu_audio_core\renderer\command\effect\multi_tap_biquad_filter.cpp" />
+    <ClCompile Include="..\yuzu_audio_core\renderer\command\effect\reverb.cpp" />
+    <ClCompile Include="..\yuzu_audio_core\renderer\command\mix\clear_mix.cpp" />
+    <ClCompile Include="..\yuzu_audio_core\renderer\command\mix\copy_mix.cpp" />
+    <ClCompile Include="..\yuzu_audio_core\renderer\command\mix\depop_for_mix_buffers.cpp" />
+    <ClCompile Include="..\yuzu_audio_core\renderer\command\mix\depop_prepare.cpp" />
+    <ClCompile Include="..\yuzu_audio_core\renderer\command\mix\mix.cpp" />
+    <ClCompile Include="..\yuzu_audio_core\renderer\command\mix\mix_ramp.cpp" />
+    <ClCompile Include="..\yuzu_audio_core\renderer\command\mix\mix_ramp_grouped.cpp" />
+    <ClCompile Include="..\yuzu_audio_core\renderer\command\mix\volume.cpp" />
+    <ClCompile Include="..\yuzu_audio_core\renderer\command\mix\volume_ramp.cpp" />
+    <ClCompile Include="..\yuzu_audio_core\renderer\command\performance\performance.cpp" />
+    <ClCompile Include="..\yuzu_audio_core\renderer\command\resample\downmix_6ch_to_2ch.cpp" />
+    <ClCompile Include="..\yuzu_audio_core\renderer\command\resample\resample.cpp" />
+    <ClCompile Include="..\yuzu_audio_core\renderer\command\resample\upsample.cpp" />
+    <ClCompile Include="..\yuzu_audio_core\renderer\command\sink\circular_buffer.cpp" />
+    <ClCompile Include="..\yuzu_audio_core\renderer\command\sink\device.cpp" />
+    <ClCompile Include="..\yuzu_audio_core\sink\cubeb_sink.cpp" />
+    <ClCompile Include="..\yuzu_audio_core\sink\sdl_sink.cpp" />
+    <ClCompile Include="..\yuzu_audio_core\sink\sink_details.cpp" />
+    <ClCompile Include="..\yuzu_audio_core\sink\sink_stream.cpp" />
+    <ClCompile Include="..\yuzu_audio_core\sink\speaker_layout.cpp" />
+    <ClCompile Include="..\yuzu_common\module_setup.cpp" />
+  </ItemGroup>
+  <ItemGroup>
+    <ClInclude Include="audio_opus.h" />
+    <ClInclude Include="audio_settings.h" />
+    <ClInclude Include="audio_settings_identifiers.h" />
+    <ClInclude Include="audio_system.h" />
+    <ClInclude Include="..\yuzu_audio_core\adsp\adsp.h" />
+    <ClInclude Include="..\yuzu_audio_core\adsp\apps\audio_renderer\audio_renderer.h" />
+    <ClInclude Include="..\yuzu_audio_core\adsp\apps\audio_renderer\command_buffer.h" />
+    <ClInclude Include="..\yuzu_audio_core\adsp\apps\audio_renderer\command_list_processor.h" />
+    <ClInclude Include="..\yuzu_audio_core\adsp\apps\opus\opus_decode_object.h" />
+    <ClInclude Include="..\yuzu_audio_core\adsp\apps\opus\opus_decoder.h" />
+    <ClInclude Include="..\yuzu_audio_core\adsp\apps\opus\opus_multistream_decode_object.h" />
+    <ClInclude Include="..\yuzu_audio_core\adsp\apps\opus\shared_memory.h" />
+    <ClInclude Include="..\yuzu_audio_core\adsp\mailbox.h" />
+    <ClInclude Include="..\yuzu_audio_core\sink\atomic_helpers.h" />
+    <ClInclude Include="..\yuzu_audio_core\sink\cubeb_sink.h" />
+    <ClInclude Include="..\yuzu_audio_core\sink\null_sink.h" />
+    <ClInclude Include="..\yuzu_audio_core\sink\reader_writer_queue.h" />
+    <ClInclude Include="..\yuzu_audio_core\sink\ring_buffer.h" />
+    <ClInclude Include="..\yuzu_audio_core\sink\sdl_sink.h" />
+    <ClInclude Include="..\yuzu_audio_core\sink\sink.h" />
+    <ClInclude Include="..\yuzu_audio_core\sink\sink_details.h" />
+    <ClInclude Include="..\yuzu_audio_core\sink\sink_stream.h" />
+    <ClInclude Include="..\yuzu_audio_core\sink\speaker_layout.h" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\..\external\cubeb.vcxproj">
+      <Project>{8d9ea734-c041-463b-9abb-2edc6f1cd04f}</Project>
+    </ProjectReference>
+    <ProjectReference Include="..\..\external\fmt.vcxproj">
+      <Project>{d58bdfc6-1f1e-4c55-9296-1c2411b0fda7}</Project>
+    </ProjectReference>
+    <ProjectReference Include="..\..\external\opus.vcxproj">
+      <Project>{b278162f-3ee6-4bcc-af23-8e04a164a4e6}</Project>
+    </ProjectReference>
+    <ProjectReference Include="..\..\external\sdl.vcxproj">
+      <Project>{c44840a5-59bc-4ca0-85c2-b51f0ba6e3bd}</Project>
+    </ProjectReference>
+    <ProjectReference Include="..\..\external\speex.vcxproj">
+      <Project>{2b13a785-82ec-4c96-ae28-9bb738182cf5}</Project>
+    </ProjectReference>
+    <ProjectReference Include="..\common\common.vcxproj">
+      <Project>{ec81be93-8316-4db6-8a26-b13fb5b13848}</Project>
+    </ProjectReference>
+    <ProjectReference Include="..\yuzu_common\yuzu_common.vcxproj">
+      <Project>{250224f2-2e89-410e-8bdb-875959daba2c}</Project>
+    </ProjectReference>
+  </ItemGroup>
+  <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />
+  <ImportGroup Label="ExtensionTargets">
+  </ImportGroup>
+</Project>

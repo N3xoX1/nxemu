@@ -31,7 +31,7 @@ void MultiTapBiquadFilterCommand::Process(const AudioRenderer::CommandListProces
 
     for (u32 i = 0; i < filter_tap_count; i++) {
         const auto stage_input = i == 0 ? input_buffer : output_buffer;
-        auto state{reinterpret_cast<VoiceState::BiquadFilterState*>(states[i])};
+        VoiceState::BiquadFilterState* state{processor.WorkbufferAt<VoiceState::BiquadFilterState>(states[i])};
         if (needs_init[i]) {
             *state = {};
         }

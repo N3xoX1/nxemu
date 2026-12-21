@@ -23,21 +23,21 @@ namespace AudioCore::Renderer {
  * AudioRenderer command for applying a biquad filter to the input mix buffer, saving the results to
  * the output mix buffer.
  */
-struct BiquadFilterCommand : ICommand {
+struct BiquadFilterCommand : CommandHeader {
     /**
      * Print this command's information to a string.
      *
      * @param processor - The CommandListProcessor processing this command.
      * @param string    - The string to print into.
      */
-    void Dump(const AudioRenderer::CommandListProcessor& processor, std::string& string) override;
+    void Dump(const AudioRenderer::CommandListProcessor& processor, std::string& string);
 
     /**
      * Process this command.
      *
      * @param processor - The CommandListProcessor processing this command.
      */
-    void Process(const AudioRenderer::CommandListProcessor& processor) override;
+    void Process(const AudioRenderer::CommandListProcessor& processor);
 
     /**
      * Verify this command's data is valid.
@@ -45,7 +45,7 @@ struct BiquadFilterCommand : ICommand {
      * @param processor - The CommandListProcessor processing this command.
      * @return True if the command is valid, otherwise false.
      */
-    bool Verify(const AudioRenderer::CommandListProcessor& processor) override;
+    bool Verify(const AudioRenderer::CommandListProcessor& processor);
 
     /// Input mix buffer index
     s16 input;
@@ -56,7 +56,7 @@ struct BiquadFilterCommand : ICommand {
     /// Input parameters for biquad (REV15+ native float)
     VoiceInfo::BiquadFilterParameter2 biquad_float;
     /// Biquad state, updated each call
-    CpuAddr state;
+    WorkbufferOffset state{NoWorkbufferOffset};
     /// If true, reset the state
     bool needs_init;
     /// If true, use float processing rather than int

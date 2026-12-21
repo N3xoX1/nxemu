@@ -4,11 +4,9 @@
 #include "yuzu_audio_core/audio_in_manager.h"
 #include "core/core.h"
 #include "core/hle/service/audio/errors.h"
-#include "nxemu-os/os_settings.h"
 #include "yuzu_audio_core/audio_core.h"
 #include "yuzu_audio_core/audio_manager.h"
 #include "yuzu_audio_core/in/audio_in.h"
-#include "yuzu_audio_core/sink/sink_details.h"
 #include "yuzu_common/logging/log.h"
 
 namespace AudioCore::AudioIn
@@ -114,8 +112,10 @@ u32 Manager::GetDeviceNames(std::span<Renderer::AudioDevice::AudioDeviceName> na
 
     LinkToManager();
 
-    auto input_devices{Sink::GetDeviceListForSink(osSettings.sink_id, true)};
-    if (!input_devices.empty() && !names.empty())
+    IAudio & audio = system.AudioCore().Audio();
+    bool has_input_device = false;
+    audio.GetDeviceListForSink(audio.SelectedSinkId(), true, [](const char *, void * user_data) { *static_cast<bool *>(user_data) = true; }, &has_input_device);
+    if (has_input_device && !names.empty())
     {
         names[0] = Renderer::AudioDevice::AudioDeviceName("Uac");
         return 1;

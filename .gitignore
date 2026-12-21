@@ -35,6 +35,7 @@ __pycache__/
 /src/nxemu-cpu/version.h
 /src/nxemu-os/version.h
 /src/nxemu-input/version.h
+/src/nxemu-audio/version.h
 /src/nxemu-loader/version.h
 /config/NxEmu.config
 /config/GameSettings/

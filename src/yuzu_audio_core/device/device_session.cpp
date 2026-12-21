@@ -5,7 +5,6 @@
 #include "yuzu_audio_core/audio_manager.h"
 #include "yuzu_audio_core/device/audio_buffer.h"
 #include "yuzu_audio_core/device/device_session.h"
-#include "yuzu_audio_core/sink/sink_stream.h"
 #include "yuzu_common/guest_memory.h"
 #include "yuzu_common/logging/formatter.h"
 #include "core/core.h"
@@ -30,7 +29,7 @@ DeviceSession::~DeviceSession() {
 
 Result DeviceSession::Initialize(std::string_view name_, SampleFormat sample_format_,
                                  u16 channel_count_, size_t session_id_, Kernel::KProcess* handle_,
-                                 u64 applet_resource_user_id_, Sink::StreamType type_) {
+                                 u64 applet_resource_user_id_, AudioStreamType type_) {
     if (stream) {
         Finalize();
     }
@@ -43,12 +42,8 @@ Result DeviceSession::Initialize(std::string_view name_, SampleFormat sample_for
     handle->Open();
     applet_resource_user_id = applet_resource_user_id_;
 
-    if (type == Sink::StreamType::In) {
-        sink = &system.AudioCore().GetInputSink();
-    } else {
-        sink = &system.AudioCore().GetOutputSink();
-    }
-    stream = sink->AcquireSinkStream(system, channel_count, name, type);
+    audio = &system.AudioCore().Audio();
+    stream = audio->OpenStream(type, channel_count, name.c_str());
     initialized = true;
     return ResultSuccess;
 }
@@ -56,7 +51,7 @@ Result DeviceSession::Initialize(std::string_view name_, SampleFormat sample_for
 void DeviceSession::Finalize() {
     if (initialized) {
         Stop();
-        sink->CloseStream(stream);
+        audio->CloseStream(stream);
         stream = nullptr;
     }
 
@@ -89,27 +84,22 @@ void DeviceSession::ClearBuffers() {
 
 void DeviceSession::AppendBuffers(std::span<const AudioBuffer> buffers) {
     for (const auto& buffer : buffers) {
-        Sink::SinkBuffer new_buffer{
-            .frames = buffer.size / (channel_count * sizeof(s16)),
-            .frames_played = 0,
-            .tag = buffer.tag,
-            .consumed = false,
-        };
-
+        const u64 frames{buffer.size / (channel_count * sizeof(s16))};
         tmp_samples.resize_destructive(buffer.size / sizeof(s16));
-        if (type == Sink::StreamType::In) {
-            stream->AppendBuffer(new_buffer, tmp_samples);
+        if (type == AudioStreamType::In) {
+            stream->AppendBuffer(buffer.tag, frames, tmp_samples.data(), tmp_samples.size());
         } else {
             Core::Memory::CpuGuestMemory<s16, ::GuestMemoryFlags::UnsafeRead> samples(
                 handle->GetCoreMemory(), buffer.samples, buffer.size / sizeof(s16));
-            stream->AppendBuffer(new_buffer, samples);
+            stream->AppendBuffer(buffer.tag, frames, samples.data(), samples.size());
         }
     }
 }
 
 void DeviceSession::ReleaseBuffer(const AudioBuffer& buffer) const {
-    if (type == Sink::StreamType::In) {
-        auto samples{stream->ReleaseBuffer(buffer.size / sizeof(s16))};
+    if (type == AudioStreamType::In) {
+        std::vector<s16> samples(buffer.size / sizeof(s16));
+        stream->ReleaseBuffer(samples.data(), samples.size());
         handle->GetCoreMemory().WriteBlockUnsafe(buffer.samples, samples.data(), buffer.size);
     }
 }
@@ -129,8 +119,8 @@ u64 DeviceSession::GetPlayedSampleCount() const {
 }
 
 std::optional<std::chrono::nanoseconds> DeviceSession::ThreadFunc() {
-    played_sample_count = stream->GetExpectedPlayedSampleCount();
-    if (type == Sink::StreamType::Out) {
+    played_sample_count = stream->ExpectedPlayedSampleCount();
+    if (type == AudioStreamType::Out) {
         system.AudioCore().GetAudioManager().SetEvent(Event::Type::AudioOutManager, true);
     } else {
         system.AudioCore().GetAudioManager().SetEvent(Event::Type::AudioInManager, true);

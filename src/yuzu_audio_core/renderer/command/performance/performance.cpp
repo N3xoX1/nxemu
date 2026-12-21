@@ -3,8 +3,6 @@
 
 #include "yuzu_audio_core/adsp/apps/audio_renderer/command_list_processor.h"
 #include "yuzu_audio_core/renderer/command/performance/performance.h"
-#include "core/core.h"
-#include "core/core_timing.h"
 #include "yuzu_common/logging/formatter.h"
 
 namespace AudioCore::Renderer {
@@ -15,22 +13,13 @@ void PerformanceCommand::Dump([[maybe_unused]] const AudioRenderer::CommandListP
 }
 
 void PerformanceCommand::Process(const AudioRenderer::CommandListProcessor& processor) {
-    auto base{entry_address.translated_address};
+    const u32 elapsed{static_cast<u32>(processor.host->GlobalTimeUs() - processor.start_time -
+                                        processor.current_processing_time)};
     if (state == PerformanceState::Start) {
-        auto start_time_ptr{reinterpret_cast<u32*>(base + entry_address.entry_start_time_offset)};
-        *start_time_ptr =
-            static_cast<u32>(processor.system->CoreTiming().GetGlobalTimeUs().count() -
-                             processor.start_time - processor.current_processing_time);
+        *processor.WorkbufferAt<u32>(entry_start_time) = elapsed;
     } else if (state == PerformanceState::Stop) {
-        auto processed_time_ptr{
-            reinterpret_cast<u32*>(base + entry_address.entry_processed_time_offset)};
-        auto entry_count_ptr{
-            reinterpret_cast<u32*>(base + entry_address.header_entry_count_offset)};
-
-        *processed_time_ptr =
-            static_cast<u32>(processor.system->CoreTiming().GetGlobalTimeUs().count() -
-                             processor.start_time - processor.current_processing_time);
-        (*entry_count_ptr)++;
+        *processor.WorkbufferAt<u32>(entry_processed_time) = elapsed;
+        (*processor.WorkbufferAt<u32>(header_entry_count))++;
     }
 }
 

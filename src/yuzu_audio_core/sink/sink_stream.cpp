@@ -11,10 +11,7 @@
 #include <span>
 #include <vector>
 
-#include "core/core.h"
-#include "core/core_timing.h"
-#include "nxemu-os/os_settings.h"
-#include "yuzu_audio_core/audio_core.h"
+#include "nxemu-audio/audio_settings.h"
 #include "yuzu_audio_core/common/common.h"
 #include "yuzu_audio_core/sink/sink_stream.h"
 #include "yuzu_common/common_types.h"
@@ -102,7 +99,7 @@ void SinkStream::AppendBuffer(SinkBuffer & buffer, std::span<s16> samples)
     buffer.stored_frames = std::min<u64>({buffer.frames, samples.size() / channels, free_frames});
     samples = samples.first(buffer.stored_frames * channels);
 
-    f32 yuzu_volume = osSettings.audio_muted ? 0.0f : osSettings.volume / 100.0f;
+    f32 yuzu_volume = audioSettings.muted ? 0.0f : audioSettings.volume / 100.0f;
     if (yuzu_volume > 1.0f)
     {
         yuzu_volume = 0.6f + 20 * std::log10(yuzu_volume);
@@ -165,7 +162,7 @@ void SinkStream::ProcessAudioIn(std::span<const s16> input_buffer, std::size_t n
 
     // If we're paused or going to shut down, we don't want to consume buffers as coretiming is
     // paused and we'll desync, so just return.
-    if (system.IsPaused() || system.IsShuttingDown())
+    if (host.IsPaused() || host.IsShuttingDown())
     {
         return;
     }
@@ -214,7 +211,7 @@ void SinkStream::ProcessAudioIn(std::span<const s16> input_buffer, std::size_t n
     // update sample counts fuer audio-ins
     {
         std::scoped_lock lk{sample_count_lock};
-        last_sample_count_update_time = system.CoreTiming().GetGlobalTimeNs();
+        last_sample_count_update_time = std::chrono::nanoseconds{host.GlobalTimeNs()};
         min_played_sample_count = max_played_sample_count;
         max_played_sample_count += frames_written;
     }
@@ -234,9 +231,9 @@ void SinkStream::ProcessAudioOutAndRender(std::span<s16> output_buffer, std::siz
 
     // If we're paused or going to shut down, we don't want to consume buffers as coretiming is
     // paused and we'll desync, so just play silence.
-    if (system.IsPaused() || system.IsShuttingDown())
+    if (host.IsPaused() || host.IsShuttingDown())
     {
-        if (system.IsShuttingDown())
+        if (host.IsShuttingDown())
         {
             {
                 std::scoped_lock lk{release_mutex};
@@ -362,7 +359,7 @@ void SinkStream::ProcessAudioOutAndRender(std::span<s16> output_buffer, std::siz
 
     {
         std::scoped_lock lk{sample_count_lock};
-        last_sample_count_update_time = system.CoreTiming().GetGlobalTimeNs();
+        last_sample_count_update_time = std::chrono::nanoseconds{host.GlobalTimeNs()};
         min_played_sample_count = max_played_sample_count;
         max_played_sample_count += actual_frames_written;
     }
@@ -371,7 +368,7 @@ void SinkStream::ProcessAudioOutAndRender(std::span<s16> output_buffer, std::siz
 u64 SinkStream::GetExpectedPlayedSampleCount()
 {
     std::scoped_lock lk{sample_count_lock};
-    auto cur_time{system.CoreTiming().GetGlobalTimeNs()};
+    std::chrono::nanoseconds cur_time{std::chrono::nanoseconds{host.GlobalTimeNs()}};
     auto time_delta{cur_time - last_sample_count_update_time};
     auto exp_played_sample_count{min_played_sample_count +
                                  (TargetSampleRate * time_delta) / std::chrono::seconds{1}};

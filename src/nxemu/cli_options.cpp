@@ -406,6 +406,6 @@ void ApplyCliSettingsOverrides(const CliOptions & options, SettingsStore & store
     }
     if (options.audioVolume.has_value())
     {
-        store.SetCliOverride("nxemu-os", "audio.volume", JsonValue(*options.audioVolume));
+        store.SetCliOverride("nxemu-audio", "audio.volume", JsonValue(*options.audioVolume));
     }
 }

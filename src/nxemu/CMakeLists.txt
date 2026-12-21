@@ -71,7 +71,7 @@ target_link_libraries(nxemu PRIVATE
     ${CMAKE_DL_LIBS}
 )
 nxemu_set_app_output(nxemu)
-add_dependencies(nxemu nxemu-loader nxemu-cpu nxemu-video nxemu-os nxemu-input)
+add_dependencies(nxemu nxemu-loader nxemu-cpu nxemu-video nxemu-os nxemu-input nxemu-audio)
 if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
     # The bundled SDL is beside the executable.
     set_property(TARGET nxemu APPEND PROPERTY BUILD_RPATH "$ORIGIN")
@@ -132,6 +132,7 @@ if(APPLE AND NXEMU_MACOS_BUNDLE)
         "-DVIDEO=$<TARGET_FILE:nxemu-video>"
         "-DOS=$<TARGET_FILE:nxemu-os>"
         "-DINPUT=$<TARGET_FILE:nxemu-input>"
+        "-DAUDIO=$<TARGET_FILE:nxemu-audio>"
         "-DMOLTENVK=${NXEMU_MOLTENVK_RUNTIME}"
         "-DSDL=$<TARGET_FILE:SDL3-shared>"
         "-DASSETS=${_nxemu_ui_assets}"
@@ -152,6 +153,7 @@ if(APPLE AND NXEMU_MACOS_BUNDLE)
     set_property(TARGET nxemu APPEND PROPERTY LINK_DEPENDS
         "$<TARGET_FILE:nxemu-loader>" "$<TARGET_FILE:nxemu-cpu>"
         "$<TARGET_FILE:nxemu-video>" "$<TARGET_FILE:nxemu-os>" "$<TARGET_FILE:nxemu-input>"
+        "$<TARGET_FILE:nxemu-audio>"
         "${NXEMU_MOLTENVK_RUNTIME}" "${_nxemu_bundle_script}"
         "${CMAKE_CURRENT_SOURCE_DIR}/macos/Info.plist.in" "${_nxemu_icon}")
     add_custom_command(TARGET nxemu POST_BUILD
@@ -168,7 +170,7 @@ else()
         VERBATIM)
     include(nxemu_setup_environment)
     nxemu_setup_environment(nxemu)
-    foreach(_module nxemu-loader nxemu-cpu nxemu-video nxemu-os nxemu-input)
+    foreach(_module nxemu-loader nxemu-cpu nxemu-video nxemu-os nxemu-input nxemu-audio)
         if(_module STREQUAL "nxemu-os")
             set(_folder operating_system)
         else()

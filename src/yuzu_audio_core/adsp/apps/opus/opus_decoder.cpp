@@ -4,17 +4,15 @@
 #include <array>
 #include <chrono>
 
+#include "yuzu_audio_core/adsp/apps/opus/opus_decoder.h"
 #include "yuzu_audio_core/adsp/apps/opus/opus_decode_object.h"
 #include "yuzu_audio_core/adsp/apps/opus/opus_multistream_decode_object.h"
 #include "yuzu_audio_core/adsp/apps/opus/shared_memory.h"
-#include "yuzu_audio_core/audio_core.h"
 #include "yuzu_audio_core/common/common.h"
 #include "yuzu_common/logging/log.h"
 #include "common/thread.h"
 #include "yuzu_common/common_types.h"
 #include "yuzu_common/assert_format.h"
-#include "core/core.h"
-#include "core/core_timing.h"
 
 namespace AudioCore::ADSP::OpusDecoder {
 
@@ -35,7 +33,7 @@ bool IsValidMultiStreamStreamCounts(s32 total_stream_count, s32 stereo_stream_co
 }
 } // namespace
 
-OpusDecoder::OpusDecoder(Core::System& system_) : system{system_} {
+OpusDecoder::OpusDecoder(IAudioHost& host_) : host{host_} {
     init_thread = std::jthread([this](std::stop_token stop_token) { Init(stop_token); });
 }
 
@@ -124,7 +122,7 @@ void OpusDecoder::Main(std::stop_token stop_token) {
         } break;
 
         case DecodeInterleaved: {
-            auto start_time = system.CoreTiming().GetGlobalTimeUs();
+            const u64 start_time = host.GlobalTimeUs();
 
             auto buffer = shared_memory->host_send_data[0];
             auto input_data = shared_memory->host_send_data[1];
@@ -153,10 +151,10 @@ void OpusDecoder::Main(std::stop_token stop_token) {
                 }
             }
 
-            auto end_time = system.CoreTiming().GetGlobalTimeUs();
+            const u64 end_time = host.GlobalTimeUs();
             shared_memory->dsp_return_data[0] = error_code;
             shared_memory->dsp_return_data[1] = decoded_samples;
-            shared_memory->dsp_return_data[2] = (end_time - start_time).count();
+            shared_memory->dsp_return_data[2] = end_time - start_time;
 
             Send(Direction::Host, Message::DecodeInterleavedOK);
         } break;
@@ -222,7 +220,7 @@ void OpusDecoder::Main(std::stop_token stop_token) {
         } break;
 
         case DecodeInterleavedForMultiStream: {
-            auto start_time = system.CoreTiming().GetGlobalTimeUs();
+            const u64 start_time = host.GlobalTimeUs();
 
             auto buffer = shared_memory->host_send_data[0];
             auto input_data = shared_memory->host_send_data[1];
@@ -251,10 +249,10 @@ void OpusDecoder::Main(std::stop_token stop_token) {
                 }
             }
 
-            auto end_time = system.CoreTiming().GetGlobalTimeUs();
+            const u64 end_time = host.GlobalTimeUs();
             shared_memory->dsp_return_data[0] = error_code;
             shared_memory->dsp_return_data[1] = decoded_samples;
-            shared_memory->dsp_return_data[2] = (end_time - start_time).count();
+            shared_memory->dsp_return_data[2] = end_time - start_time;
 
             Send(Direction::Host, Message::DecodeInterleavedForMultiStreamOK);
         } break;

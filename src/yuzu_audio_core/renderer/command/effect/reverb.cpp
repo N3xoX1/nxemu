@@ -420,7 +420,7 @@ void ReverbCommand::Process(const AudioRenderer::CommandListProcessor& processor
                                                           processor.sample_count);
     }
 
-    auto state_{reinterpret_cast<ReverbInfo::State*>(state)};
+    ReverbInfo::State* state_{processor.WorkbufferAt<ReverbInfo::State>(state)};
 
     if (effect_enabled) {
         bool needs_init = state_->pre_delay_line.buffer.empty();

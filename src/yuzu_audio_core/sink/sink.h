@@ -16,10 +16,6 @@
 namespace Common {
 class Event;
 }
-namespace Core {
-class System;
-}
-
 namespace AudioCore::Sink {
 
 constexpr char auto_device_name[] = "auto";
@@ -47,7 +43,7 @@ public:
      * Create a new sink stream, kept within this sink, with a pointer returned for use.
      * Do not free the returned pointer. When done with the stream, call CloseStream on the sink.
      *
-     * @param system          - Core system.
+     * @param host            - The operating system.
      * @param system_channels - Number of channels the audio system expects.
      *                          May differ from the device's channel count.
      * @param name            - Name of this stream.
@@ -55,7 +51,7 @@ public:
      *
      * @return A pointer to the created SinkStream
      */
-    virtual SinkStream* AcquireSinkStream(Core::System& system, u32 system_channels,
+    virtual SinkStream* AcquireSinkStream(IAudioHost& host, u32 system_channels,
                                           const std::string& name, StreamType type) = 0;
 
     /**

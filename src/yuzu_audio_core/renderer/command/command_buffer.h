@@ -303,10 +303,12 @@ public:
      * @param buffer_offset  - Base mix buffer offset to use.
      * @param sink_info      - The sink_info to generate this command from.
      * @param session_id     - System session id this command is generated from.
-     * @param samples_buffer - The buffer to be sent to the sink if upsampling is not used.
+     * @param samples_buffer - The mix buffers, sent to the sink if upsampling is not used.
+     * @param samples_buffer_count - Number of s32 samples in samples_buffer.
      */
     void GenerateDeviceSinkCommand(s32 node_id, s16 buffer_offset, SinkInfoBase& sink_info,
-                                   u32 session_id, std::span<s32> samples_buffer);
+                                   u32 session_id, WorkbufferOffset samples_buffer,
+                                   u64 samples_buffer_count);
 
     /**
      * Generate a circular buffer sink command, adding it to the command list.
@@ -441,6 +443,8 @@ public:
 
     /// Command list buffer generated commands will be added to
     std::span<u8> command_list{};
+    /// The session's work buffer, which the commands' work buffer offsets are relative to
+    const u8* workbuffer{};
     /// Input sample count, unused
     u32 sample_count{};
     /// Input sample rate, unused
@@ -459,6 +463,8 @@ public:
     BehaviorInfo* behavior{};
 
 private:
+    WorkbufferOffset WorkbufferOffsetOf(CpuAddr address) const;
+
     template <typename T, CommandId Id>
     T& GenerateStart(const s32 node_id);
     template <typename T>

@@ -7,7 +7,6 @@
 #include "yuzu_audio_core/audio_core.h"
 #include "yuzu_audio_core/common/feature_support.h"
 #include "yuzu_audio_core/renderer/audio_device.h"
-#include "yuzu_audio_core/sink/sink.h"
 #include "core/core.h"
 
 namespace AudioCore::Renderer {
@@ -33,7 +32,7 @@ constexpr std::array output_device_names{
 
 AudioDevice::AudioDevice(Core::System& system, const u64 applet_resource_user_id_,
                          const u32 revision)
-    : output_sink{system.AudioCore().GetOutputSink()},
+    : audio{system.AudioCore().Audio()},
       applet_resource_user_id{applet_resource_user_id_}, user_revision{revision} {}
 
 u32 AudioDevice::ListAudioDeviceName(std::span<AudioDeviceName> out_buffer) const {
@@ -62,11 +61,11 @@ u32 AudioDevice::ListAudioOutputDeviceName(std::span<AudioDeviceName> out_buffer
 }
 
 void AudioDevice::SetDeviceVolumes(const f32 volume) {
-    output_sink.SetDeviceVolume(volume);
+    audio.SetDeviceVolume(volume);
 }
 
 f32 AudioDevice::GetDeviceVolume([[maybe_unused]] std::string_view name) const {
-    return output_sink.GetDeviceVolume();
+    return audio.DeviceVolume();
 }
 
 } // namespace AudioCore::Renderer

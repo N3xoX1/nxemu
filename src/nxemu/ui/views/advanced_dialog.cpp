@@ -13,9 +13,11 @@
 #include <string_view>
 #include <nxemu-core/settings/accuracy_settings.h>
 #include <nxemu-core/settings/core_settings.h>
+#include <nxemu-audio/audio_settings_identifiers.h>
 #include <nxemu-core/settings/identifiers.h>
 #include <nxemu-core/settings/settings.h>
 #include <nxemu-cpu/cpu_settings_identifiers.h>
+#include <nxemu-module-spec/audio.h>
 #include <nxemu-module-spec/cpu.h>
 #include <nxemu-module-spec/operating_system.h>
 #include <nxemu-module-spec/video.h>
@@ -665,15 +667,15 @@ void AdvancedDialog::FillLists()
     }
 
     // The engines this computer has, and the microphones of the one chosen.
-    const int engine = settings.GetInt(NXOsSetting::AudioSinkId);
+    const int engine = settings.GetInt(NXAudioSetting::SinkId);
     std::vector<uint32_t> engines(std::size(kAudioEngines));
     uint32_t engineCount = 0;
     std::vector<std::string> inputs;
     if (m_session.IsValid())
     {
-        IOperatingSystem & os = m_session.Modules().OperatingSystem();
-        os.AudioGetSyncIDs(engines.data(), static_cast<uint32_t>(engines.size()), &engineCount);
-        os.AudioGetDeviceListForSink(static_cast<uint32_t>(engine), true, CollectDevice, &inputs);
+        IAudio & audio = m_session.Modules().Audio();
+        audio.GetSinkIds(engines.data(), static_cast<uint32_t>(engines.size()), &engineCount);
+        audio.GetDeviceListForSink(static_cast<uint32_t>(engine), true, CollectDevice, &inputs);
     }
     engines.resize(std::min<size_t>(engineCount, engines.size()));
     Choices choices;
@@ -687,7 +689,7 @@ void AdvancedDialog::FillLists()
     }
     Fill(Select(Document(), "audio-engine"), choices, std::to_string(engine));
 
-    const std::string input = settings.GetString(NXOsSetting::AudioInputDeviceId);
+    const std::string input = settings.GetString(NXAudioSetting::InputDeviceId);
     choices.clear();
     choices.push_back({Tr("System default"), kDefaultAudioDevice, Tr("The one the computer records from.")});
     bool listed = input == kDefaultAudioDevice || input.empty();
@@ -705,11 +707,11 @@ void AdvancedDialog::FillLists()
     }
     Fill(Select(Document(), "audio-input"), choices, input.empty() ? kDefaultAudioDevice : input);
 
-    const std::string output = settings.GetString(NXOsSetting::AudioOutputDeviceId);
+    const std::string output = settings.GetString(NXAudioSetting::OutputDeviceId);
     std::vector<std::string> outputs;
     if (m_session.IsValid())
     {
-        m_session.Modules().OperatingSystem().AudioGetDeviceListForSink(static_cast<uint32_t>(engine), false, CollectDevice, &outputs);
+        m_session.Modules().Audio().GetDeviceListForSink(static_cast<uint32_t>(engine), false, CollectDevice, &outputs);
     }
     choices.clear();
     choices.push_back({Tr("System default"), kDefaultAudioDevice, Tr("The one the computer plays its sounds on.")});
@@ -946,27 +948,27 @@ void AdvancedDialog::ApplyChange(const std::string & id)
     const char * setting = nullptr;
     if (id == "audio-device")
     {
-        if (!m_running && text != settings.GetString(NXOsSetting::AudioOutputDeviceId))
+        if (!m_running && text != settings.GetString(NXAudioSetting::OutputDeviceId))
         {
-            settings.SetString(NXOsSetting::AudioOutputDeviceId, text.c_str());
+            settings.SetString(NXAudioSetting::OutputDeviceId, text.c_str());
             m_unsaved = true;
         }
         return;
     }
     if (id == "audio-input")
     {
-        if (!m_running && text != settings.GetString(NXOsSetting::AudioInputDeviceId))
+        if (!m_running && text != settings.GetString(NXAudioSetting::InputDeviceId))
         {
-            settings.SetString(NXOsSetting::AudioInputDeviceId, text.c_str());
+            settings.SetString(NXAudioSetting::InputDeviceId, text.c_str());
             m_unsaved = true;
         }
         return;
     }
     if (id == "audio-engine")
     {
-        if (!m_running && value != settings.GetInt(NXOsSetting::AudioSinkId))
+        if (!m_running && value != settings.GetInt(NXAudioSetting::SinkId))
         {
-            settings.SetInt(NXOsSetting::AudioSinkId, value);
+            settings.SetInt(NXAudioSetting::SinkId, value);
             m_unsaved = true;
             // The microphones are those of the engine.
             FillLists();
@@ -1116,9 +1118,9 @@ void AdvancedDialog::RestoreDefaults()
     SaveCoreSetting();
     if (!m_running)
     {
-        settings.SetInt(NXOsSetting::AudioSinkId, settings.GetDefaultInt(NXOsSetting::AudioSinkId));
-        settings.SetString(NXOsSetting::AudioInputDeviceId, settings.GetDefaultString(NXOsSetting::AudioInputDeviceId));
-        settings.SetString(NXOsSetting::AudioOutputDeviceId, settings.GetDefaultString(NXOsSetting::AudioOutputDeviceId));
+        settings.SetInt(NXAudioSetting::SinkId, settings.GetDefaultInt(NXAudioSetting::SinkId));
+        settings.SetString(NXAudioSetting::InputDeviceId, settings.GetDefaultString(NXAudioSetting::InputDeviceId));
+        settings.SetString(NXAudioSetting::OutputDeviceId, settings.GetDefaultString(NXAudioSetting::OutputDeviceId));
     }
     m_unsaved = true;
     FillLists();

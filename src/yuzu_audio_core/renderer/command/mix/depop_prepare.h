@@ -18,21 +18,21 @@ namespace AudioCore::Renderer {
  * AudioRenderer command for preparing depop.
  * Adds the previously output last samples to the depop buffer.
  */
-struct DepopPrepareCommand : ICommand {
+struct DepopPrepareCommand : CommandHeader {
     /**
      * Print this command's information to a string.
      *
      * @param processor - The CommandListProcessor processing this command.
      * @param string    - The string to print into.
      */
-    void Dump(const AudioRenderer::CommandListProcessor& processor, std::string& string) override;
+    void Dump(const AudioRenderer::CommandListProcessor& processor, std::string& string);
 
     /**
      * Process this command.
      *
      * @param processor - The CommandListProcessor processing this command.
      */
-    void Process(const AudioRenderer::CommandListProcessor& processor) override;
+    void Process(const AudioRenderer::CommandListProcessor& processor);
 
     /**
      * Verify this command's data is valid.
@@ -40,16 +40,16 @@ struct DepopPrepareCommand : ICommand {
      * @param processor - The CommandListProcessor processing this command.
      * @return True if the command is valid, otherwise false.
      */
-    bool Verify(const AudioRenderer::CommandListProcessor& processor) override;
+    bool Verify(const AudioRenderer::CommandListProcessor& processor);
 
     /// Depop buffer offset for each mix buffer
     std::array<s16, MaxMixBuffers> inputs;
     /// Pointer to the previous mix buffer samples
-    CpuAddr previous_samples;
+    WorkbufferOffset previous_samples{NoWorkbufferOffset};
     /// Number of mix buffers to use
     u32 buffer_count;
     /// Pointer to the current depop values
-    CpuAddr depop_buffer;
+    WorkbufferOffset depop_buffer{NoWorkbufferOffset};
 };
 
 } // namespace AudioCore::Renderer

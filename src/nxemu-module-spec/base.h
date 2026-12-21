@@ -27,9 +27,10 @@ enum
 {
     MODULE_LOADER_SPECS_VERSION = 0x0140,
     MODULE_VIDEO_SPECS_VERSION = 0x0138,
-    MODULE_CPU_SPECS_VERSION = 0x012A,
-    MODULE_OPERATING_SYSTEM_SPECS_VERSION = 0x0135,
+    MODULE_CPU_SPECS_VERSION = 0x012B,
+    MODULE_OPERATING_SYSTEM_SPECS_VERSION = 0x0136,
     MODULE_INPUT_SPECS_VERSION = 0x0103,
+    MODULE_AUDIO_SPECS_VERSION = 0x0100,
 };
 
 enum MODULE_TYPE : uint16_t
@@ -39,6 +40,7 @@ enum MODULE_TYPE : uint16_t
     MODULE_TYPE_CPU = 3,
     MODULE_TYPE_OPERATING_SYSTEM = 4,
     MODULE_TYPE_INPUT = 5,
+    MODULE_TYPE_AUDIO = 6,
 };
 
 enum class NotificationResponse : uint32_t
@@ -265,6 +267,7 @@ nxinterface IVideo;
 nxinterface ICpu;
 nxinterface ISystemloader;
 nxinterface IInput;
+nxinterface IAudio;
 
 enum class ProgramAddressSpaceType : uint8_t
 {
@@ -337,6 +340,7 @@ nxinterface ISystemModules
     virtual IVideo & Video() = 0;
     virtual ICpu & Cpu() = 0;
     virtual IInput & Input() = 0;
+    virtual IAudio & Audio() = 0;
 };
 
 enum class ApplicationLaunchType : uint32_t

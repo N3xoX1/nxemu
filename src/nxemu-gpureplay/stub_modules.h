@@ -29,9 +29,6 @@ struct StubOperatingSystem : public IOperatingSystem
     uint64_t GetProgramId() override { return {}; }
     bool GetExitLocked() const override { return {}; }
     void GameFrameEnd() override {}
-    void AudioGetSyncIDs(uint32_t * ids, uint32_t maxCount, uint32_t * actualCount) override {}
-    void AudioGetDeviceListForSink(uint32_t sinkId, bool capture, DeviceEnumCallback callback, void * userData) override {}
-    AudioOutputStatus AudioGetOutputStatus() const override { return {}; }
     void RegisterHostThread() override {}
     IEmulatedController & GetEmulatedController(NpadIdType index) override { std::abort(); }
     NpadStyleSet GetSupportedStyleTag() const override { return {}; }
@@ -111,6 +108,9 @@ struct StubMemory : public IMemory
     uint64_t Read64(uint64_t addr) override { return {}; }
     bool ReadBlock(uint64_t src_addr, void * dest_buffer, uint64_t size) override { return {}; }
     bool WriteBlock(uint64_t dest_addr, const void * src_buffer, uint64_t size) override { return {}; }
+    bool ReadBlockUnsafe(uint64_t src_addr, void * dest_buffer, uint64_t size) override { return {}; }
+    bool WriteBlockUnsafe(uint64_t dest_addr, const void * src_buffer, uint64_t size) override { return {}; }
+    uint8_t * GetSpan(uint64_t vaddr, uint64_t size) override { return {}; }
     void Write8(uint64_t addr, uint8_t value) override {}
     void Write16(uint64_t addr, uint16_t value) override {}
     void Write32(uint64_t addr, uint32_t value) override {}
@@ -143,4 +143,5 @@ struct StubSystemModulesBase : public ISystemModules
     IVideo & Video() override { std::abort(); }
     ICpu & Cpu() override { std::abort(); }
     IInput & Input() override { std::abort(); }
+    IAudio & Audio() override { std::abort(); }
 };

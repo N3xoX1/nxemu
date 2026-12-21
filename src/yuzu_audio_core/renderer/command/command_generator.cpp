@@ -825,7 +825,8 @@ void CommandGenerator::GenerateDeviceSinkCommand(const s16 buffer_offset, SinkIn
 
     command_buffer.GenerateDeviceSinkCommand(InvalidNodeId, buffer_offset, sink_info,
                                              render_context.session_id,
-                                             command_header.samples_buffer);
+                                             command_header.samples_buffer,
+                                             command_header.samples_buffer_count);
 }
 
 void CommandGenerator::GeneratePerformanceCommand(

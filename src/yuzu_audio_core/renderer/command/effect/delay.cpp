@@ -221,7 +221,7 @@ void DelayCommand::Process(const AudioRenderer::CommandListProcessor& processor)
                                                           processor.sample_count);
     }
 
-    auto state_{reinterpret_cast<DelayInfo::State*>(state)};
+    DelayInfo::State* state_{processor.WorkbufferAt<DelayInfo::State>(state)};
 
     if (effect_enabled) {
         if (parameter.state == DelayInfo::ParameterState::Updating) {

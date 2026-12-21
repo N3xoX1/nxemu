@@ -1,27 +1,5 @@
 #include "os_enum_strings.h"
 
-const char* AudioEngineToString(AudioCore::Sink::AudioEngine value)
-{
-    switch (value) {
-    case AudioCore::Sink::AudioEngine::Auto: return "auto";
-    case AudioCore::Sink::AudioEngine::Cubeb: return "cubeb";
-    case AudioCore::Sink::AudioEngine::Sdl2: return "sdl2";
-    case AudioCore::Sink::AudioEngine::Null: return "null";
-    case AudioCore::Sink::AudioEngine::Oboe: return "oboe";
-    }
-    return "auto";
-}
-
-AudioCore::Sink::AudioEngine AudioEngineFromString(std::string_view str)
-{
-    if (str == "auto") return AudioCore::Sink::AudioEngine::Auto;
-    if (str == "cubeb") return AudioCore::Sink::AudioEngine::Cubeb;
-    if (str == "sdl2") return AudioCore::Sink::AudioEngine::Sdl2;
-    if (str == "null") return AudioCore::Sink::AudioEngine::Null;
-    if (str == "oboe") return AudioCore::Sink::AudioEngine::Oboe;
-    return AudioCore::Sink::AudioEngine::Auto;
-}
-
 const char* AudioModeToString(AudioMode value)
 {
     switch (value) {

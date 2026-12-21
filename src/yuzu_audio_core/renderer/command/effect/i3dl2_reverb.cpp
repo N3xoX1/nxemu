@@ -420,7 +420,7 @@ void I3dl2ReverbCommand::Process(const AudioRenderer::CommandListProcessor& proc
                                                           processor.sample_count);
     }
 
-    auto state_{reinterpret_cast<I3dl2ReverbInfo::State*>(state)};
+    I3dl2ReverbInfo::State* state_{processor.WorkbufferAt<I3dl2ReverbInfo::State>(state)};
 
     if (effect_enabled) {
         if (parameter.state == I3dl2ReverbInfo::ParameterState::Updating) {

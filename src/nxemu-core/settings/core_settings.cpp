@@ -84,12 +84,14 @@ namespace
         { NXCoreSetting::ModuleVideo, "modules", "video", &coreSettings.moduleVideo, "video\\nxemu-video_d.dll" },
         { NXCoreSetting::ModuleOs, "modules", "os", &coreSettings.moduleOs, "operating_system\\nxemu-os_d.dll" },
         { NXCoreSetting::ModuleInput, "modules", "input", &coreSettings.moduleInput, "input\\nxemu-input_d.dll" },
+        { NXCoreSetting::ModuleAudio, "modules", "audio", &coreSettings.moduleAudio, "audio\\nxemu-audio_d.dll" },
 #else
         { NXCoreSetting::ModuleLoader, "modules", "loader", &coreSettings.moduleLoader, "loader\\nxemu-loader.dll" },
         { NXCoreSetting::ModuleCpu, "modules", "cpu", &coreSettings.moduleCpu, "cpu\\nxemu-cpu.dll" },
         { NXCoreSetting::ModuleVideo, "modules", "video", &coreSettings.moduleVideo, "video\\nxemu-video.dll" },
         { NXCoreSetting::ModuleOs, "modules", "os", &coreSettings.moduleOs, "operating_system\\nxemu-os.dll" },
         { NXCoreSetting::ModuleInput, "modules", "input", &coreSettings.moduleInput, "input\\nxemu-input.dll" },
+        { NXCoreSetting::ModuleAudio, "modules", "audio", &coreSettings.moduleAudio, "audio\\nxemu-audio.dll" },
 #endif
 #elif defined(__APPLE__)
         {NXCoreSetting::ModuleLoader, "modules", "loader", &coreSettings.moduleLoader, "loader/libnxemu-loader.dylib"},
@@ -97,24 +99,28 @@ namespace
         {NXCoreSetting::ModuleVideo, "modules", "video", &coreSettings.moduleVideo, "video/libnxemu-video.dylib"},
         {NXCoreSetting::ModuleOs, "modules", "os", &coreSettings.moduleOs, "operating_system/libnxemu-os.dylib"},
         {NXCoreSetting::ModuleInput, "modules", "input", &coreSettings.moduleInput, "input/libnxemu-input.dylib"},
+        {NXCoreSetting::ModuleAudio, "modules", "audio", &coreSettings.moduleAudio, "audio/libnxemu-audio.dylib"},
 #elif defined(ANDROID)
         {NXCoreSetting::ModuleLoader, "modules", "loader", &coreSettings.moduleLoader, "libnxemu-loader.so"},
         {NXCoreSetting::ModuleCpu, "modules", "cpu", &coreSettings.moduleCpu, "libnxemu-cpu.so"},
         {NXCoreSetting::ModuleVideo, "modules", "video", &coreSettings.moduleVideo, "libnxemu-video.so"},
         {NXCoreSetting::ModuleOs, "modules", "os", &coreSettings.moduleOs, "libnxemu-os.so"},
         {NXCoreSetting::ModuleInput, "modules", "input", &coreSettings.moduleInput, "libnxemu-input.so"},
+        {NXCoreSetting::ModuleAudio, "modules", "audio", &coreSettings.moduleAudio, "libnxemu-audio.so"},
 #elif !defined(NDEBUG)
         {NXCoreSetting::ModuleLoader, "modules", "loader", &coreSettings.moduleLoader, "loader/libnxemu-loader_d.so"},
         {NXCoreSetting::ModuleCpu, "modules", "cpu", &coreSettings.moduleCpu, "cpu/libnxemu-cpu_d.so"},
         {NXCoreSetting::ModuleVideo, "modules", "video", &coreSettings.moduleVideo, "video/libnxemu-video_d.so"},
         {NXCoreSetting::ModuleOs, "modules", "os", &coreSettings.moduleOs, "operating_system/libnxemu-os_d.so"},
         {NXCoreSetting::ModuleInput, "modules", "input", &coreSettings.moduleInput, "input/libnxemu-input_d.so"},
+        {NXCoreSetting::ModuleAudio, "modules", "audio", &coreSettings.moduleAudio, "audio/libnxemu-audio_d.so"},
 #else
         {NXCoreSetting::ModuleLoader, "modules", "loader", &coreSettings.moduleLoader, "loader/libnxemu-loader.so"},
         {NXCoreSetting::ModuleCpu, "modules", "cpu", &coreSettings.moduleCpu, "cpu/libnxemu-cpu.so"},
         {NXCoreSetting::ModuleVideo, "modules", "video", &coreSettings.moduleVideo, "video/libnxemu-video.so"},
         {NXCoreSetting::ModuleOs, "modules", "os", &coreSettings.moduleOs, "operating_system/libnxemu-os.so"},
         {NXCoreSetting::ModuleInput, "modules", "input", &coreSettings.moduleInput, "input/libnxemu-input.so"},
+        {NXCoreSetting::ModuleAudio, "modules", "audio", &coreSettings.moduleAudio, "audio/libnxemu-audio.so"},
 #endif
         { NXCoreSetting::DebugSettingsEnabled, "", "DebugSettingsEnabled", &coreSettings.debugSettingsEnabled, false },
         { NXCoreSetting::ShowLogConsole, "", "ShowLogConsole", &coreSettings.ShowLogConsole, false, true },

@@ -5,8 +5,6 @@
 #include <cstring>
 #include <span>
 
-#include "yuzu_audio_core/adsp/apps/audio_renderer/audio_renderer.h"
-#include "yuzu_audio_core/adsp/apps/audio_renderer/command_buffer.h"
 #include "yuzu_audio_core/audio_core.h"
 #include "yuzu_audio_core/common/audio_renderer_parameter.h"
 #include "yuzu_audio_core/common/common.h"
@@ -98,7 +96,7 @@ u64 System::GetWorkBufferSize(const AudioRendererParameterInternal& params) {
 }
 
 System::System(Core::System& core_, Kernel::KEvent* adsp_rendered_event_)
-    : core{core_}, audio_renderer{core.AudioCore().ADSP().AudioRenderer()},
+    : core{core_}, audio_renderer{core.AudioCore().Audio().Renderer()},
       adsp_rendered_event{adsp_rendered_event_} {}
 
 Result System::Initialize(const AudioRendererParameterInternal& params,
@@ -592,7 +590,7 @@ void System::SendCommandToDsp() {
     if (initialized) {
         if (active) {
             terminate_event.Reset();
-            const auto remaining_command_count{audio_renderer.GetRemainCommandCount(session_id)};
+            const u32 remaining_command_count{audio_renderer.RemainingCommandCount(session_id)};
             u64 command_size{0};
 
             if (remaining_command_count) {
@@ -602,33 +600,21 @@ void System::SendCommandToDsp() {
                 command_size = GenerateCommand(command_workbuffer, command_workbuffer_size);
             }
 
-            auto translated_addr{
+            const CpuAddr translated_addr{
                 memory_pool_info.Translate(CpuAddr(command_workbuffer.data()), command_size)};
-
-            auto time_limit_percent{70.0f};
-            if (behavior.IsAudioRendererProcessingTimeLimit80PercentSupported()) {
-                time_limit_percent = 80.0f;
-            } else if (behavior.IsAudioRendererProcessingTimeLimit75PercentSupported()) {
-                time_limit_percent = 75.0f;
-            } else {
-                // result ignored and 70 is used anyway
-                behavior.IsAudioRendererProcessingTimeLimit70PercentSupported();
-                time_limit_percent = 70.0f;
-            }
-
-            auto time_limit{
-                static_cast<u64>((time_limit_percent / 100) * 2'880'000.0 *
-                                 (static_cast<f32>(render_time_limit_percent) / 100.0f))};
-            audio_renderer.SetCommandBuffer(session_id, translated_addr, command_size, time_limit,
-                                            applet_resource_user_id, process_handle,
-                                            reset_command_buffers);
+            // An address the pool does not map gives no command list to the DSP
+            u8* const dsp_workbuffer{translated_addr != 0 ? workbuffer.get() : nullptr};
+            audio_renderer.SetCommandBuffer(
+                session_id, process_handle->GetCoreMemory(), dsp_workbuffer, workbuffer_size,
+                translated_addr - reinterpret_cast<CpuAddr>(workbuffer.get()), command_size,
+                reset_command_buffers);
             reset_command_buffers = false;
             command_buffer_size = command_size;
             if (remaining_command_count == 0) {
                 adsp_rendered_event->Signal();
             }
         } else {
-            audio_renderer.ClearRemainCommandCount(session_id);
+            audio_renderer.ClearRemainingCommandCount(session_id);
             terminate_event.Set();
         }
     }
@@ -644,7 +630,9 @@ u64 System::GenerateCommand(std::span<u8> in_command_buffer,
     command_list_header->buffer_count = static_cast<s16>(voice_channels + mix_buffer_count);
     command_list_header->sample_count = sample_count;
     command_list_header->sample_rate = sample_rate;
-    command_list_header->samples_buffer = samples_workbuffer;
+    command_list_header->samples_buffer =
+        reinterpret_cast<const u8*>(samples_workbuffer.data()) - workbuffer.get();
+    command_list_header->samples_buffer_count = samples_workbuffer.size();
 
     const auto performance_initialized{performance_manager.IsInitialized()};
     if (performance_initialized) {
@@ -656,8 +644,7 @@ u64 System::GenerateCommand(std::span<u8> in_command_buffer,
 
     s8 channel_count{2};
     if (execution_mode == ExecutionMode::Auto) {
-        const auto& sink{core.AudioCore().GetOutputSink()};
-        channel_count = static_cast<s8>(sink.GetDeviceChannels());
+        channel_count = static_cast<s8>(core.AudioCore().Audio().DeviceChannels());
     }
 
     AudioRendererSystemContext render_context{
@@ -672,6 +659,7 @@ u64 System::GenerateCommand(std::span<u8> in_command_buffer,
 
     CommandBuffer command_buffer{
         .command_list{in_command_buffer},
+        .workbuffer{workbuffer.get()},
         .sample_count{sample_count},
         .sample_rate{sample_rate},
         .size{sizeof(CommandListHeader)},
@@ -739,7 +727,7 @@ u64 System::GenerateCommand(std::span<u8> in_command_buffer,
     const auto end_time{core.CoreTiming().GetGlobalTimeNs().count()};
     total_ticks_elapsed += end_time - start_time;
     num_command_lists_generated++;
-    render_start_tick = audio_renderer.GetRenderingStartTick(session_id);
+    render_start_tick = audio_renderer.RenderingStartTick(session_id);
     frames_elapsed++;
 
     return command_buffer.size;
@@ -756,11 +744,11 @@ void System::SetVoiceDropParameter(f32 voice_drop_) {
 u32 System::DropVoices(CommandBuffer& command_buffer, u32 estimated_process_time, u32 time_limit) {
     u32 i{0};
     auto command_list{command_buffer.command_list.data() + sizeof(CommandListHeader)};
-    ICommand* cmd{nullptr};
+    CommandHeader* cmd{nullptr};
 
     // Find a first valid voice to drop
     while (i < command_buffer.count) {
-        cmd = reinterpret_cast<ICommand*>(command_list);
+        cmd = reinterpret_cast<CommandHeader*>(command_list);
         if (cmd->type == CommandId::Performance ||
             cmd->type == CommandId::DataSourcePcmInt16Version1 ||
             cmd->type == CommandId::DataSourcePcmInt16Version2 ||
@@ -815,7 +803,7 @@ u32 System::DropVoices(CommandBuffer& command_buffer, u32 estimated_process_time
                     drop_voice_param * static_cast<f32>(cmd->estimated_process_time));
             }
             command_list += cmd->size;
-            cmd = reinterpret_cast<ICommand*>(command_list);
+            cmd = reinterpret_cast<CommandHeader*>(command_list);
             i++;
         }
         i++;

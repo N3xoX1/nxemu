@@ -5,6 +5,8 @@
 
 #include <string_view>
 
+#include <nxemu-module-spec/audio.h>
+
 #include "yuzu_audio_core/audio_render_manager.h"
 
 namespace Core {
@@ -12,10 +14,6 @@ class System;
 }
 
 namespace AudioCore {
-namespace Sink {
-class Sink;
-}
-
 namespace Renderer {
 /**
  * An interface to an output audio device available to the Switch.
@@ -66,8 +64,7 @@ public:
     f32 GetDeviceVolume(std::string_view name) const;
 
 private:
-    /// Backend output sink for the device
-    Sink::Sink& output_sink;
+    IAudio& audio;
     /// Resource id this device is used for
     const u64 applet_resource_user_id;
     /// User audio renderer revision

@@ -17,7 +17,7 @@
 #include "yuzu_audio_core/sink/sdl_sink.h"
 #endif
 #include "yuzu_audio_core/sink/null_sink.h"
-#include "nxemu-os/os_enum_strings.h"
+#include "nxemu-audio/audio_settings.h"
 #include "yuzu_common/logging/log.h"
 #include "yuzu_audio_core/audio_types.h"
 

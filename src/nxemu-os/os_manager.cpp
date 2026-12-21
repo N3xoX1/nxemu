@@ -15,8 +15,6 @@
 #include "core/perf_stats.h"
 #include "os_settings.h"
 #include "os_settings_identifiers.h"
-#include "yuzu_audio_core/output_status.h"
-#include "yuzu_audio_core/sink/sink_details.h"
 #include "yuzu_common/fs/path_util.h"
 #include "common/hex_util.h"
 #include "yuzu_common/common_types.h"
@@ -461,35 +459,6 @@ bool OSManager::GetExitLocked() const
 void OSManager::GameFrameEnd()
 {
     m_coreSystem.GetPerfStats().EndGameFrame();
-}
-
-void OSManager::AudioGetSyncIDs(uint32_t * ids, uint32_t maxCount, uint32_t* actualCount)
-{
-    std::vector<AudioCore::Sink::AudioEngine> sinkIds = AudioCore::Sink::GetSinkIDs();
-    if (actualCount)
-    {
-        *actualCount = (uint32_t)sinkIds.size();
-    }
-
-    if (ids != nullptr && maxCount > 0 && sinkIds.size() > 0)
-    {
-        memcpy(ids, sinkIds.data(), std::min(maxCount, (uint32_t)sinkIds.size()) * sizeof(uint32_t));
-    }
-}
-
-void OSManager::AudioGetDeviceListForSink(uint32_t sinkId, bool capture, DeviceEnumCallback callback, void * userData)
-{
-    std::vector<std::string> devices = AudioCore::Sink::GetDeviceListForSink((AudioCore::Sink::AudioEngine)sinkId, capture);
-    for (size_t i = 0, n = devices.size(); i < n; i++)
-    {
-        callback(devices[i].c_str(), userData);
-    }
-}
-
-AudioOutputStatus OSManager::AudioGetOutputStatus() const
-{
-    const AudioCore::OutputStatus status = AudioCore::PublishedOutputStatus();
-    return {status.output_channels, status.host_channels, status.source_channels, status.surround_allowed};
 }
 
 void OSManager::RegisterHostThread()
