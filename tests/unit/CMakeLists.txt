@@ -528,7 +528,9 @@ nxemu_unit_test(test_fragment_color_rounding)
 add_executable(test_shader_funnel_shift shader_alu_edge_cases/shf.cpp)
 add_executable(test_shader_shift_right shader_alu_edge_cases/shr.cpp)
 add_executable(test_shader_half_fmz shader_alu_edge_cases/half_fmz.cpp)
-foreach(_test test_shader_funnel_shift test_shader_shift_right test_shader_half_fmz)
+add_executable(test_shader_numeric_backports shader_alu_edge_cases/numeric_backports.cpp)
+foreach(_test test_shader_funnel_shift test_shader_shift_right test_shader_half_fmz
+        test_shader_numeric_backports)
     target_include_directories(${_test} PRIVATE "${CMAKE_SOURCE_DIR}/src")
     target_link_libraries(${_test} PRIVATE nxemu_test_support shader_recompiler yuzu_common)
     nxemu_unit_test(${_test})
@@ -544,6 +546,12 @@ add_dependencies(test_narrow_storage shader_recompiler sirit fmt common)
 target_link_libraries(test_narrow_storage PRIVATE nxemu_test_support
     $<TARGET_FILE:shader_recompiler> $<TARGET_FILE:sirit> $<TARGET_FILE:fmt> $<TARGET_FILE:common>)
 nxemu_unit_test(test_narrow_storage)
+
+# Barrier scopes per stage, and indexed attribute stores next to direct ones.
+add_executable(test_spirv_barrier_outputs spirv_barrier_outputs/barrier_outputs.cpp)
+target_include_directories(test_spirv_barrier_outputs PRIVATE "${CMAKE_SOURCE_DIR}/src")
+target_link_libraries(test_spirv_barrier_outputs PRIVATE nxemu_test_support shader_recompiler yuzu_common)
+nxemu_unit_test(test_spirv_barrier_outputs)
 
 # Compute write tracking: merge placement and decorations of interned array types.
 # Shader analysis stops on its own: branch table walks, programs with no end, exponential inlining.
