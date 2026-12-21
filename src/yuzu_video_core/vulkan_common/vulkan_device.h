@@ -846,6 +846,10 @@ public:
         return device_access_memory;
     }
 
+    bool IsIntegrated() const {
+        return is_integrated;
+    }
+
     bool CanReportMemoryUsage() const {
         return extensions.memory_budget;
     }

@@ -1681,6 +1681,14 @@ void RasterizerVulkan::FlushWork(const VideoCommon::IR::DrawBlocks* draw) {
             draw_counter = 0;
         }
     }
+    // Nothing of this draw is recorded yet, so every handed out staging buffer is in use by
+    // recorded commands only.
+    if (staging_pool.IsOverBudget()) {
+        // The pool may wait for the GPU, and other threads must not wait for the locks meanwhile.
+        ReleaseDrawLocks();
+        staging_pool.SubmitAndRelease();
+        draw_counter = 0;
+    }
 
     // Only check multiples of 8 draws
     static_assert(DRAWS_TO_DISPATCH % 8 == 0);

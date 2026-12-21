@@ -51,6 +51,11 @@ public:
     /// Waits for the GPU and frees every staging buffer it is done with (out of memory).
     void ReleaseMemory();
 
+    [[nodiscard]] bool IsOverBudget() const;
+
+    /// Every command that uses a handed out buffer must be recorded.
+    void SubmitAndRelease();
+
 private:
     struct StreamBufferCommit {
         size_t upper_bound;
@@ -93,6 +98,9 @@ private:
     static constexpr u64 LARGE_IDLE_FRAMES = 30;
     static constexpr size_t LARGE_BUFFER_BYTES = 64ULL << 20;
 
+    static constexpr size_t MAX_SUBMISSION_BYTES_INTEGRATED = 128ULL << 20;
+    static constexpr size_t MAX_HELD_BYTES_INTEGRATED = 256ULL << 20;
+
     static constexpr size_t NUM_LEVELS = sizeof(size_t) * CHAR_BIT;
     using StagingBuffersCache = std::array<StagingBuffers, NUM_LEVELS>;
 
@@ -109,6 +117,12 @@ private:
                                                          bool deferred);
 
     StagingBufferRef CreateStagingBuffer(size_t size, MemoryUsage usage, bool deferred);
+
+    void CountHandOut(u32 log2);
+
+    static size_t HeldBytes(const StagingBuffersCache& cache);
+    size_t HeldBytes() const;
+    void RecountHeldBytes();
 
     StagingBuffersCache& GetCache(MemoryUsage usage);
 
@@ -141,6 +155,10 @@ private:
     StagingBuffersCache download_cache;
 
     u64 frame = 0;
+    u64 submission_tick = 0;
+    size_t submission_bytes = 0;
+    size_t held_bytes = 0;
+    size_t held_after_release = 0;
     u64 buffer_index = 0;
     u64 unique_ids{};
 };

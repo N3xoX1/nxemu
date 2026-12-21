@@ -121,27 +121,72 @@ void StagingBufferPool::TickFrame() {
     ReleaseCache(MemoryUsage::DeviceLocal);
     ReleaseCache(MemoryUsage::Upload);
     ReleaseCache(MemoryUsage::Download);
+    RecountHeldBytes();
 
     static const bool profile_memory = [] {
         const char* value = std::getenv("NXEMU_MEMORY_PROFILE");
         return value != nullptr && value[0] == '1';
     }();
     if (profile_memory && frame % 300 == 0) {
-        const auto held_bytes = [](const StagingBuffersCache& cache) {
-            size_t bytes = 0;
-            for (const StagingBuffers& level : cache) {
-                for (const StagingBuffer& entry : level.entries) {
-                    // Device-local staging buffers may not be mapped at all.
-                    bytes += size_t{1} << entry.log2_level;
-                }
-            }
-            return bytes;
-        };
         LOG_INFO(Render_Vulkan,
                  "Staging memory: stream_mib={} upload_mib={} download_mib={} device_local_mib={}",
-                 stream_buffer_size / 1_MiB, held_bytes(upload_cache) / 1_MiB,
-                 held_bytes(download_cache) / 1_MiB, held_bytes(device_local_cache) / 1_MiB);
+                 stream_buffer_size / 1_MiB, HeldBytes(upload_cache) / 1_MiB,
+                 HeldBytes(download_cache) / 1_MiB, HeldBytes(device_local_cache) / 1_MiB);
     }
+}
+
+bool StagingBufferPool::IsOverBudget() const {
+    // Android ends the process before an allocation fails when the GPU shares system memory.
+    if (!device.IsIntegrated()) {
+        return false;
+    }
+    const bool is_submission_over_budget = submission_tick == scheduler.CurrentTick() &&
+                                           submission_bytes >= MAX_SUBMISSION_BYTES_INTEGRATED;
+    // What the last release could not free (deferred buffers) must not trigger it at every draw.
+    const size_t held_limit =
+        std::max(MAX_HELD_BYTES_INTEGRATED, held_after_release + MAX_SUBMISSION_BYTES_INTEGRATED);
+    return is_submission_over_budget || held_bytes > held_limit;
+}
+
+void StagingBufferPool::SubmitAndRelease() {
+    const u64 submitted_tick = scheduler.Flush();
+    if (held_bytes > MAX_HELD_BYTES_INTEGRATED) {
+        ReleaseIdleBuffers();
+    }
+    if (held_bytes > MAX_HELD_BYTES_INTEGRATED) {
+        scheduler.Wait(submitted_tick);
+        ReleaseIdleBuffers();
+    }
+    held_after_release = held_bytes;
+}
+
+void StagingBufferPool::CountHandOut(u32 log2) {
+    const u64 current_tick = scheduler.CurrentTick();
+    if (submission_tick != current_tick) {
+        submission_tick = current_tick;
+        submission_bytes = 0;
+    }
+    submission_bytes += size_t{1} << log2;
+}
+
+size_t StagingBufferPool::HeldBytes(const StagingBuffersCache& cache) {
+    size_t bytes = 0;
+    for (const StagingBuffers& level : cache) {
+        for (const StagingBuffer& entry : level.entries) {
+            // Device-local staging buffers may not be mapped at all.
+            bytes += size_t{1} << entry.log2_level;
+        }
+    }
+    return bytes;
+}
+
+size_t StagingBufferPool::HeldBytes() const {
+    return HeldBytes(device_local_cache) + HeldBytes(upload_cache) + HeldBytes(download_cache);
+}
+
+void StagingBufferPool::RecountHeldBytes() {
+    held_bytes = HeldBytes();
+    held_after_release = std::min(held_after_release, held_bytes);
 }
 
 StagingBufferRef StagingBufferPool::GetStreamBuffer(size_t size) {
@@ -237,6 +282,7 @@ std::optional<StagingBufferRef> StagingBufferPool::TryGetReservedBuffer(size_t s
     it->frame = frame;
     ASSERT(!it->deferred);
     it->deferred = deferred;
+    CountHandOut(it->log2_level);
     return it->Ref();
 }
 
@@ -287,6 +333,8 @@ StagingBufferRef StagingBufferPool::CreateStagingBuffer(size_t size, MemoryUsage
         buffer.SetObjectNameEXT(fmt::format("Staging Buffer {}", buffer_index).c_str());
     }
     const std::span<u8> mapped_span = buffer.Mapped();
+    CountHandOut(log2);
+    held_bytes += size_t{1} << log2;
     StagingBuffer& entry = GetCache(usage)[log2].entries.emplace_back(StagingBuffer{
         .buffer = std::move(buffer),
         .mapped_span = mapped_span,
@@ -330,6 +378,7 @@ void StagingBufferPool::ReleaseIdleBuffers() {
             staging.scan_index = 0;
         }
     }
+    RecountHeldBytes();
 }
 
 void StagingBufferPool::ReleaseMemory() {
