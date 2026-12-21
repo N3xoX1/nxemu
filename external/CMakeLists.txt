@@ -68,6 +68,19 @@ if(NOT ANDROID AND NOT TARGET SDL3::SDL3)
         set(SDL_SNDIO OFF CACHE BOOL "Support the sndio audio API" FORCE)
         set(SDL_OSS OFF CACHE BOOL "Support the OSS audio API" FORCE)
     endif()
+    # SDL 3.4.22 closes a removed controller while the rumble thread may still write to it.
+    # Backport of SDL 79306fb73a. external/sdl.vcxproj applies the same patch.
+    set(_nxemu_sdl_patch "${CMAKE_CURRENT_SOURCE_DIR}/sdl-patches/0001-wait-for-rumble-before-closing-device.patch")
+    execute_process(COMMAND git -C "${CMAKE_CURRENT_SOURCE_DIR}/sdl" apply --reverse --check "${_nxemu_sdl_patch}"
+                    RESULT_VARIABLE _nxemu_sdl_patched OUTPUT_QUIET ERROR_QUIET)
+    if(NOT _nxemu_sdl_patched EQUAL 0)
+        execute_process(COMMAND git -C "${CMAKE_CURRENT_SOURCE_DIR}/sdl" apply "${_nxemu_sdl_patch}"
+                        RESULT_VARIABLE _nxemu_sdl_result)
+        if(NOT _nxemu_sdl_result EQUAL 0)
+            message(FATAL_ERROR "Could not patch SDL")
+        endif()
+    endif()
+    set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${_nxemu_sdl_patch}")
     add_subdirectory(sdl)
     if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
         # SDL leaves out a driver whose development files are missing.
