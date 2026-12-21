@@ -127,12 +127,8 @@ Result ServiceFrameworkBase::HandleSyncRequest(Kernel::KServerSession& session,
     {
     case IPC::CommandType::Close:
     case IPC::CommandType::TIPC_Close:
-    {
-        IPC::ResponseBuilder rb{ctx, 2};
-        rb.Push(ResultSuccess);
         result = IPC::ResultSessionClosed;
         break;
-    }
     case IPC::CommandType::ControlWithContext:
     case IPC::CommandType::Control: {
         system.ServiceManager().InvokeControlRequest(ctx);
