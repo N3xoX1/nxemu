@@ -1,4 +1,5 @@
 add_library(nxemu_core STATIC
+    modules/audio_module.cpp
     modules/cpu_module.cpp
     modules/input_module.cpp
     modules/loader_module.cpp

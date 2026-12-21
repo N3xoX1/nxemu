@@ -7,10 +7,6 @@
 #include "yuzu_audio_core/adsp/apps/opus/opus_decoder.h"
 #include "yuzu_common/common_types.h"
 
-namespace Core {
-class System;
-} // namespace Core
-
 namespace AudioCore {
 namespace Sink {
 class Sink;
@@ -37,7 +33,7 @@ namespace ADSP {
  */
 class ADSP {
 public:
-    explicit ADSP(Core::System& system, Sink::Sink& sink);
+    explicit ADSP(IAudioHost& host, Sink::Sink& sink);
     ~ADSP() = default;
 
     AudioRenderer::AudioRenderer& AudioRenderer();

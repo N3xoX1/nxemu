@@ -95,6 +95,15 @@ struct TestMemory : IDeviceMemory, IMemory {
         std::memcpy(bytes.data() + addr, src, size);
         return true;
     }
+    bool ReadBlockUnsafe(u64 addr, void* dst, u64 size) override {
+        return ReadBlock(addr, dst, size);
+    }
+    bool WriteBlockUnsafe(u64 addr, const void* src, u64 size) override {
+        return WriteBlock(addr, src, size);
+    }
+    u8* GetSpan(u64 addr, u64) override {
+        return bytes.data() + addr;
+    }
     bool IsValidVirtualAddressRange(uint64_t base, uint64_t size) const override {
         return {};
     }

@@ -19,21 +19,21 @@ namespace AudioCore::Renderer {
  * AudioRenderer command to decode PCM s16-encoded version 1 wavebuffers
  * into the output_index mix buffer.
  */
-struct PcmInt16DataSourceVersion1Command : ICommand {
+struct PcmInt16DataSourceVersion1Command : CommandHeader {
     /**
      * Print this command's information to a string.
      *
      * @param processor - The CommandListProcessor processing this command.
      * @param string    - The string to print into.
      */
-    void Dump(const AudioRenderer::CommandListProcessor& processor, std::string& string) override;
+    void Dump(const AudioRenderer::CommandListProcessor& processor, std::string& string);
 
     /**
      * Process this command.
      *
      * @param processor - The CommandListProcessor processing this command.
      */
-    void Process(const AudioRenderer::CommandListProcessor& processor) override;
+    void Process(const AudioRenderer::CommandListProcessor& processor);
 
     /**
      * Verify this command's data is valid.
@@ -41,7 +41,7 @@ struct PcmInt16DataSourceVersion1Command : ICommand {
      * @param processor - The CommandListProcessor processing this command.
      * @return True if the command is valid, otherwise false.
      */
-    bool Verify(const AudioRenderer::CommandListProcessor& processor) override;
+    bool Verify(const AudioRenderer::CommandListProcessor& processor);
 
     /// Quality used for sample rate conversion
     SrcQuality src_quality;
@@ -60,33 +60,33 @@ struct PcmInt16DataSourceVersion1Command : ICommand {
     /// Wavebuffers containing the wavebuffer address, context address, looping information etc
     std::array<WaveBufferVersion2, MaxWaveBuffers> wave_buffers;
     /// Voice state, updated each call and written back to game
-    CpuAddr voice_state;
+    WorkbufferOffset voice_state{NoWorkbufferOffset};
 };
 
 /**
  * AudioRenderer command to decode PCM s16-encoded version 2 wavebuffers
  * into the output_index mix buffer.
  */
-struct PcmInt16DataSourceVersion2Command : ICommand {
+struct PcmInt16DataSourceVersion2Command : CommandHeader {
     /**
      * Print this command's information to a string.
      * @param processor - The CommandListProcessor processing this command.
      * @param string    - The string to print into.
      */
-    void Dump(const AudioRenderer::CommandListProcessor& processor, std::string& string) override;
+    void Dump(const AudioRenderer::CommandListProcessor& processor, std::string& string);
 
     /**
      * Process this command.
      * @param processor - The CommandListProcessor processing this command.
      */
-    void Process(const AudioRenderer::CommandListProcessor& processor) override;
+    void Process(const AudioRenderer::CommandListProcessor& processor);
 
     /**
      * Verify this command's data is valid.
      * @param processor - The CommandListProcessor processing this command.
      * @return True if the command is valid, otherwise false.
      */
-    bool Verify(const AudioRenderer::CommandListProcessor& processor) override;
+    bool Verify(const AudioRenderer::CommandListProcessor& processor);
 
     /// Quality used for sample rate conversion
     SrcQuality src_quality;
@@ -105,7 +105,7 @@ struct PcmInt16DataSourceVersion2Command : ICommand {
     /// Wavebuffers containing the wavebuffer address, context address, looping information etc
     std::array<WaveBufferVersion2, MaxWaveBuffers> wave_buffers;
     /// Voice state, updated each call and written back to game
-    CpuAddr voice_state;
+    WorkbufferOffset voice_state{NoWorkbufferOffset};
 };
 
 } // namespace AudioCore::Renderer

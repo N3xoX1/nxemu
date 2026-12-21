@@ -20,6 +20,7 @@ struct CoreSettings
     std::string moduleVideo;
     std::string moduleOs;
     std::string moduleInput;
+    std::string moduleAudio;
     std::string gpuHookLibDir;
     std::string gpuCustomDriverDir;
     std::string gpuCustomDriverName;

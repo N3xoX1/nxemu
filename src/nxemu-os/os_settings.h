@@ -8,7 +8,6 @@
 #include <cstdint>
 #include <string>
 #include <vector>
-#include <yuzu_audio_core/audio_types.h>
 #include <yuzu_common/common_types.h>
 
 struct OSSettings
@@ -31,13 +30,7 @@ struct OSSettings
     AppletMode my_page_applet_mode;
 
     // Audio
-    AudioCore::Sink::AudioEngine sink_id;
-    std::string audio_output_device_id;
-    std::string audio_input_device_id;
     AudioMode global_sound_index;
-    u8 volume;
-    bool audio_muted;
-    bool dump_audio_commands;
 
     // System
     Language language_index;

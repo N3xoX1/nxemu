@@ -5,7 +5,7 @@
 #include <cmath>
 #include <cstdlib>
 #include <nxemu-core/settings/settings.h>
-#include <nxemu-os/os_settings_identifiers.h>
+#include <nxemu-audio/audio_settings_identifiers.h>
 #include <nxemu/ui/i18n/translation.h>
 #include <string>
 
@@ -41,14 +41,14 @@ VolumeControl::VolumeControl(Rml::Element * root, std::function<void()> changed)
 
     UiEvents::Listen(Part(m_root, "volume-toggle"), "click", [this](Rml::Event &) {
         SettingsStore & store = SettingsStore::GetInstance();
-        store.SetBool(NXOsSetting::AudioMuted, !store.GetBool(NXOsSetting::AudioMuted));
+        store.SetBool(NXAudioSetting::Muted, !store.GetBool(NXAudioSetting::Muted));
         Show();
         m_changed();
     });
     Rml::Element * slider = Part(m_root, "volume-slider");
     UiEvents::ListenFirst(slider, "mousedown", [this](Rml::Event &) {
         m_held = true;
-        m_snaps = !InSnapRange(SettingsStore::GetInstance().GetInt(NXOsSetting::AudioVolume));
+        m_snaps = !InSnapRange(SettingsStore::GetInstance().GetInt(NXAudioSetting::Volume));
     });
     UiEvents::Listen(m_root->GetOwnerDocument(), "mouseup", [this](Rml::Event &) { m_held = false; });
     UiEvents::Listen(slider, "dragend", [this](Rml::Event &) { m_held = false; });
@@ -73,9 +73,9 @@ void VolumeControl::SetFromSlider(int volume)
         }
     }
     SettingsStore & store = SettingsStore::GetInstance();
-    if (store.GetInt(NXOsSetting::AudioVolume) != volume)
+    if (store.GetInt(NXAudioSetting::Volume) != volume)
     {
-        store.SetInt(NXOsSetting::AudioVolume, volume);
+        store.SetInt(NXAudioSetting::Volume, volume);
         Show();
         m_changed();
     }
@@ -88,8 +88,8 @@ void VolumeControl::Show()
         return;
     }
     SettingsStore & store = SettingsStore::GetInstance();
-    const int volume = store.GetInt(NXOsSetting::AudioVolume);
-    const bool muted = store.GetBool(NXOsSetting::AudioMuted);
+    const int volume = store.GetInt(NXAudioSetting::Volume);
+    const bool muted = store.GetBool(NXAudioSetting::Muted);
     const Rml::String text = std::to_string(volume) + "%";
     Rml::Element * label = Part(m_root, "volume-text");
     if (label != nullptr && label->GetInnerRML() != text)

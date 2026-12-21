@@ -97,6 +97,10 @@ nxinterface IMemory
     virtual uint64_t Read64(uint64_t addr) = 0;
     virtual bool ReadBlock(uint64_t src_addr, void * dest_buffer, uint64_t size) = 0;
     virtual bool WriteBlock(uint64_t dest_addr, const void * src_buffer, uint64_t size) = 0;
+    // Without flushing or invalidating what the GPU caches
+    virtual bool ReadBlockUnsafe(uint64_t src_addr, void * dest_buffer, uint64_t size) = 0;
+    virtual bool WriteBlockUnsafe(uint64_t dest_addr, const void * src_buffer, uint64_t size) = 0;
+    virtual uint8_t * GetSpan(uint64_t vaddr, uint64_t size) = 0;
 
     virtual void Write8(uint64_t addr, uint8_t value) = 0;
     virtual void Write16(uint64_t addr, uint16_t value) = 0;

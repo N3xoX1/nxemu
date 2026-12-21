@@ -7,6 +7,9 @@
 #include <memory>
 #include <thread>
 
+#include <nxemu-module-spec/audio.h>
+#include <nxemu-module-spec/cpu.h>
+
 #include "yuzu_audio_core/adsp/apps/audio_renderer/command_buffer.h"
 #include "yuzu_audio_core/adsp/apps/audio_renderer/command_list_processor.h"
 #include "yuzu_audio_core/adsp/mailbox.h"
@@ -14,14 +17,6 @@
 #include "common/polyfill_thread.h"
 #include "yuzu_audio_core/sink/reader_writer_queue.h"
 #include "common/thread.h"
-
-namespace Core {
-class System;
-} // namespace Core
-
-namespace Kernel {
-class KProcess;
-}
 
 namespace AudioCore {
 namespace Sink {
@@ -49,9 +44,9 @@ enum Message : u32 {
 /**
  * The AudioRenderer application running on the ADSP.
  */
-class AudioRenderer {
+class AudioRenderer : public IAudioRenderer {
 public:
-    explicit AudioRenderer(Core::System& system, Sink::Sink& sink);
+    explicit AudioRenderer(IAudioHost& host, Sink::Sink& sink);
     ~AudioRenderer();
 
     /**
@@ -59,25 +54,24 @@ public:
      *
      * @param mailbox The mailbox to use for this session.
      */
-    void Start();
+    void Start() override;
 
     /**
      * Stop the AudioRenderer.
      */
-    void Stop();
+    void Stop() override;
 
-    void Signal();
-    void Wait();
+    void Signal() override;
+    void Wait() override;
 
     void Send(Direction dir, u32 message);
     u32 Receive(Direction dir);
 
-    void SetCommandBuffer(s32 session_id, CpuAddr buffer, u64 size, u64 time_limit,
-                          u64 applet_resource_user_id, Kernel::KProcess* process,
-                          bool reset) noexcept;
-    u32 GetRemainCommandCount(s32 session_id) const noexcept;
-    void ClearRemainCommandCount(s32 session_id) noexcept;
-    u64 GetRenderingStartTick(s32 session_id) const noexcept;
+    void SetCommandBuffer(s32 session_id, IMemory& memory, u8* workbuffer, u64 workbuffer_size,
+                          u64 offset, u64 size, bool reset) noexcept override;
+    u32 RemainingCommandCount(s32 session_id) const noexcept override;
+    void ClearRemainingCommandCount(s32 session_id) noexcept override;
+    u64 RenderingStartTick(s32 session_id) const noexcept override;
 
 private:
     /**
@@ -92,8 +86,7 @@ private:
 
     void PostDSPClearCommandBuffer() noexcept;
 
-    /// Core system
-    Core::System& system;
+    IAudioHost& host;
     /// The output sink the AudioRenderer will send samples to
     Sink::Sink& sink;
     /// The active mailbox

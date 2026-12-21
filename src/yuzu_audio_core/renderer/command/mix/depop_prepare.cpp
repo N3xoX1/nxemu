@@ -19,8 +19,8 @@ void DepopPrepareCommand::Dump(
 }
 
 void DepopPrepareCommand::Process(const AudioRenderer::CommandListProcessor& processor) {
-    auto samples{reinterpret_cast<s32*>(previous_samples)};
-    auto buffer{reinterpret_cast<s32*>(depop_buffer)};
+    s32* samples{processor.WorkbufferAt<s32>(previous_samples)};
+    s32* buffer{processor.WorkbufferAt<s32>(depop_buffer)};
 
     for (u32 i = 0; i < buffer_count; i++) {
         if (samples[i]) {

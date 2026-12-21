@@ -394,10 +394,11 @@ public:
      * @post The range [dest_buffer, size) contains the read bytes from the
      *       current process' address space.
      */
-    bool ReadBlockUnsafe(Common::ProcessAddress src_addr, void* dest_buffer, std::size_t size);
+    bool ReadBlockUnsafe(Common::ProcessAddress src_addr, void* dest_buffer, uint64_t size);
+    bool ReadBlockUnsafe(uint64_t src_addr, void * dest_buffer, uint64_t size) override;
 
-    const u8* GetSpan(const VAddr src_addr, const std::size_t size) const;
-    u8* GetSpan(const VAddr src_addr, const std::size_t size);
+    const u8* GetSpan(uint64_t src_addr, uint64_t size) const;
+    uint8_t * GetSpan(uint64_t src_addr, uint64_t size) override;
 
     /**
      * Writes a range of bytes into the current process' address space at the specified
@@ -437,7 +438,8 @@ public:
      *
      */
     bool WriteBlockUnsafe(Common::ProcessAddress dest_addr, const void* src_buffer,
-                          std::size_t size);
+                          uint64_t size);
+    bool WriteBlockUnsafe(uint64_t dest_addr, const void * src_buffer, uint64_t size) override;
 
     /**
      * Copies data within a process' address space to another location within the

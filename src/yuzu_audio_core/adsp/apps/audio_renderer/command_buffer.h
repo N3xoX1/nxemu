@@ -3,22 +3,20 @@
 
 #pragma once
 
+#include <nxemu-module-spec/cpu.h>
+
 #include "yuzu_audio_core/common/common.h"
 #include "yuzu_common/common_types.h"
-
-namespace Kernel {
-class KProcess;
-}
 
 namespace AudioCore::ADSP::AudioRenderer {
 
 struct CommandBuffer {
     // Set by the host
-    CpuAddr buffer{};
+    IMemory* memory{};
+    u8* workbuffer{};
+    u64 workbuffer_size{};
+    u64 offset{};
     u64 size{};
-    u64 time_limit{};
-    u64 applet_resource_user_id{};
-    Kernel::KProcess* process{};
     bool reset_buffer{};
     // Set by the DSP
     u32 remaining_command_count{};

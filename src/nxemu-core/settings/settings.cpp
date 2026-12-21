@@ -3,8 +3,39 @@
 #include <common/file.h>
 #include <common/json.h>
 #include <common/path.h>
+#include <utility>
 
 std::unique_ptr<SettingsStore> SettingsStore::s_instance;
+
+namespace
+{
+void MoveOperatingSystemAudioSettings(JsonValue & details)
+{
+    const JsonValue & osAudio = std::as_const(details)["nxemu-os"]["audio"];
+    if (!osAudio.isObject())
+    {
+        return;
+    }
+    JsonValue & from = details["nxemu-os"]["audio"];
+    for (const char * key : {"sink_id", "output_device_id", "input_device_id", "volume", "muted"})
+    {
+        if (!from.isMember(key))
+        {
+            continue;
+        }
+        JsonValue & to = details["nxemu-audio"]["audio"];
+        if (!to.isMember(key))
+        {
+            to[key] = from[key];
+        }
+        from.removeMember(key);
+    }
+    if (from.empty())
+    {
+        details["nxemu-os"].removeMember("audio");
+    }
+}
+} // namespace
 
 SettingsStore::SettingsStore()
 {
@@ -53,6 +84,7 @@ bool SettingsStore::Initialize(const char * configPath, const char * baseDirecto
         if (value == nullptr)
         {
             m_details = std::move(root);
+            MoveOperatingSystemAudioSettings(m_details);
             break;
         }
         else

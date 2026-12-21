@@ -5,19 +5,16 @@
 #include <chrono>
 
 #include "yuzu_audio_core/adsp/apps/audio_renderer/audio_renderer.h"
-#include "yuzu_audio_core/audio_core.h"
 #include "yuzu_audio_core/common/common.h"
 #include "yuzu_audio_core/sink/sink.h"
 #include "yuzu_common/logging/log.h"
 #include "common/thread.h"
 #include "yuzu_common/common_types.h"
-#include "core/core.h"
-#include "core/core_timing.h"
 
 namespace AudioCore::ADSP::AudioRenderer {
 
-AudioRenderer::AudioRenderer(Core::System& system_, Sink::Sink& sink_)
-    : system{system_}, sink{sink_} {}
+AudioRenderer::AudioRenderer(IAudioHost& host_, Sink::Sink& sink_)
+    : host{host_}, sink{sink_} {}
 
 AudioRenderer::~AudioRenderer() {
     Stop();
@@ -63,7 +60,7 @@ void AudioRenderer::Stop() {
 }
 
 void AudioRenderer::Signal() {
-    signalled_tick = system.CoreTiming().GetGlobalTimeNs().count();
+    signalled_tick = host.GlobalTimeNs();
     Send(Direction::DSP, Message::Render);
 }
 
@@ -86,34 +83,35 @@ u32 AudioRenderer::Receive(Direction dir) {
     return mailbox.Receive(dir);
 }
 
-void AudioRenderer::SetCommandBuffer(s32 session_id, CpuAddr buffer, u64 size, u64 time_limit,
-                                     u64 applet_resource_user_id, Kernel::KProcess* process,
+void AudioRenderer::SetCommandBuffer(s32 session_id, IMemory& memory, u8* workbuffer,
+                                     u64 workbuffer_size, u64 offset, u64 size,
                                      bool reset) noexcept {
-    command_buffers[session_id].buffer = buffer;
-    command_buffers[session_id].size = size;
-    command_buffers[session_id].time_limit = time_limit;
-    command_buffers[session_id].applet_resource_user_id = applet_resource_user_id;
-    command_buffers[session_id].process = process;
-    command_buffers[session_id].reset_buffer = reset;
+    CommandBuffer& command_buffer{command_buffers[session_id]};
+    command_buffer.memory = &memory;
+    command_buffer.workbuffer = workbuffer;
+    command_buffer.workbuffer_size = workbuffer_size;
+    command_buffer.offset = offset;
+    command_buffer.size = size;
+    command_buffer.reset_buffer = reset;
 }
 
 void AudioRenderer::PostDSPClearCommandBuffer() noexcept {
     for (auto& buffer : command_buffers) {
-        buffer.buffer = 0;
+        buffer.workbuffer = nullptr;
         buffer.size = 0;
         buffer.reset_buffer = false;
     }
 }
 
-u32 AudioRenderer::GetRemainCommandCount(s32 session_id) const noexcept {
+u32 AudioRenderer::RemainingCommandCount(s32 session_id) const noexcept {
     return command_buffers[session_id].remaining_command_count;
 }
 
-void AudioRenderer::ClearRemainCommandCount(s32 session_id) noexcept {
+void AudioRenderer::ClearRemainingCommandCount(s32 session_id) noexcept {
     command_buffers[session_id].remaining_command_count = 0;
 }
 
-u64 AudioRenderer::GetRenderingStartTick(s32 session_id) const noexcept {
+u64 AudioRenderer::RenderingStartTick(s32 session_id) const noexcept {
     return (1000 * command_buffers[session_id].render_time_taken_us) + signalled_tick;
 }
 
@@ -122,7 +120,7 @@ void AudioRenderer::CreateSinkStreams() {
     for (u32 i = 0; i < MaxRendererSessions; i++) {
         std::string name{fmt::format("ADSP_RenderStream-{}", i)};
         streams[i] =
-            sink.AcquireSinkStream(system, channels, name, ::AudioCore::Sink::StreamType::Render);
+            sink.AcquireSinkStream(host, channels, name, ::AudioCore::Sink::StreamType::Render);
         streams[i]->SetRingSize(4);
     }
 }
@@ -143,9 +141,6 @@ void AudioRenderer::Main(std::stop_token stop_token) {
 
     mailbox.Send(Direction::Host, Message::InitializeOK);
 
-    // 0.12 seconds (2,304,000 / 19,200,000)
-    constexpr u64 max_process_time{2'304'000ULL};
-
     while (!stop_token.stop_requested()) {
         auto msg{mailbox.Receive(Direction::DSP)};
         switch (msg) {
@@ -154,27 +149,27 @@ void AudioRenderer::Main(std::stop_token stop_token) {
             return;
 
         case Message::Render: {
-            if (system.IsShuttingDown()) [[unlikely]] {
+            if (host.IsShuttingDown()) [[unlikely]] {
                 std::this_thread::sleep_for(std::chrono::milliseconds(5));
                 mailbox.Send(Direction::Host, Message::RenderResponse);
                 continue;
             }
             std::array<bool, MaxRendererSessions> buffers_reset{};
-            std::array<u64, MaxRendererSessions> render_times_taken{};
-            const auto start_time{system.CoreTiming().GetGlobalTimeUs().count()};
+            const u64 start_time{host.GlobalTimeUs()};
 
             for (u32 index = 0; index < MaxRendererSessions; index++) {
                 auto& command_buffer{command_buffers[index]};
                 auto& command_list_processor{command_list_processors[index]};
 
                 // Check this buffer is valid, as it may not be used.
-                if (command_buffer.buffer != 0) {
+                if (command_buffer.workbuffer != nullptr) {
                     // If there are no remaining commands (from the previous list),
                     // this is a new command list, initialize it.
                     if (command_buffer.remaining_command_count == 0) {
-                        command_list_processor.Initialize(system, *command_buffer.process,
-                                                          command_buffer.buffer,
-                                                          command_buffer.size, streams[index]);
+                        command_list_processor.Initialize(
+                            host, *command_buffer.memory, command_buffer.workbuffer,
+                            command_buffer.workbuffer_size, command_buffer.offset,
+                            command_buffer.size, streams[index]);
                     }
 
                     if (command_buffer.reset_buffer && !buffers_reset[index]) {
@@ -182,29 +177,13 @@ void AudioRenderer::Main(std::stop_token stop_token) {
                         buffers_reset[index] = true;
                     }
 
-                    u64 max_time{max_process_time};
-                    if (index == 1 && command_buffer.applet_resource_user_id ==
-                                          command_buffers[0].applet_resource_user_id) {
-                        max_time = max_process_time - render_times_taken[0];
-                        if (render_times_taken[0] > max_process_time) {
-                            max_time = 0;
-                        }
-                    }
-
-                    max_time = std::min(command_buffer.time_limit, max_time);
-                    command_list_processor.SetProcessTimeMax(max_time);
-
                     if (index == 0) {
                         streams[index]->WaitFreeSpace(stop_token);
                     }
 
-                    // Process the command list
-                    {
-                        render_times_taken[index] =
-                            command_list_processor.Process(index) - start_time;
-                    }
+                    command_list_processor.Process(index);
 
-                    const auto end_time{system.CoreTiming().GetGlobalTimeUs().count()};
+                    const u64 end_time{host.GlobalTimeUs()};
 
                     command_buffer.remaining_command_count =
                         command_list_processor.GetRemainingCommandCount();

@@ -3,7 +3,6 @@
 
 #include <chrono>
 
-#include "yuzu_audio_core/adsp/adsp.h"
 #include "yuzu_audio_core/audio_core.h"
 #include "yuzu_audio_core/renderer/system_manager.h"
 #include "common/thread.h"
@@ -14,7 +13,7 @@
 namespace AudioCore::Renderer {
 
 SystemManager::SystemManager(Core::System& core_)
-    : core{core_}, audio_renderer{core.AudioCore().ADSP().AudioRenderer()} {}
+    : core{core_}, audio_renderer{core.AudioCore().Audio().Renderer()} {}
 
 SystemManager::~SystemManager() {
     Stop();

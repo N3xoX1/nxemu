@@ -162,7 +162,7 @@ void BiquadFilterCommand::Process(const AudioRenderer::CommandListProcessor& pro
         static_cast<std::size_t>(output) >= available_buffers) {
         return;
     }
-    auto state_{reinterpret_cast<VoiceState::BiquadFilterState*>(state)};
+    VoiceState::BiquadFilterState* state_{processor.WorkbufferAt<VoiceState::BiquadFilterState>(state)};
     if (needs_init) {
         *state_ = {};
     }

@@ -24,7 +24,7 @@ void MixRampGroupedCommand::Dump(const AudioRenderer::CommandListProcessor& proc
 }
 
 void MixRampGroupedCommand::Process(const AudioRenderer::CommandListProcessor& processor) {
-    std::span<s32> prev_samples = {reinterpret_cast<s32*>(previous_samples), MaxMixBuffers};
+    std::span<s32> prev_samples = {processor.WorkbufferAt<s32>(previous_samples), MaxMixBuffers};
 
     for (u32 i = 0; i < buffer_count; i++) {
         auto last_sample{0};

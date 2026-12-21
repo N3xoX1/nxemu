@@ -12,16 +12,14 @@
 #include <string>
 #include <vector>
 
+#include <nxemu-module-spec/audio.h>
+
 #include "yuzu_audio_core/common/common.h"
 #include "yuzu_common/common_types.h"
 #include "common/polyfill_thread.h"
 #include "yuzu_audio_core/sink/reader_writer_queue.h"
 #include "yuzu_audio_core/sink/ring_buffer.h"
 #include "common/thread.h"
-
-namespace Core {
-class System;
-} // namespace Core
 
 namespace AudioCore::Sink {
 
@@ -61,7 +59,7 @@ struct SinkBuffer {
  */
 class SinkStream {
 public:
-    explicit SinkStream(Core::System& system_, StreamType type_) : system{system_}, type{type_} {}
+    explicit SinkStream(IAudioHost& host_, StreamType type_) : host{host_}, type{type_} {}
     virtual ~SinkStream() {}
 
     /**
@@ -250,8 +248,7 @@ protected:
     void ResetDeviceChannels(u32 channels);
 
 protected:
-    /// Core system
-    Core::System& system;
+    IAudioHost& host;
     /// Type of this stream
     StreamType type;
     /// Set by the audio render/in/out system which uses this stream

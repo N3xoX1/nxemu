@@ -8,11 +8,10 @@
 #include <mutex>
 #include <vector>
 
-#include "yuzu_audio_core/adsp/adsp.h"
+#include <nxemu-module-spec/audio.h>
+
 #include "yuzu_audio_core/audio_manager.h"
-#include "yuzu_audio_core/output_status.h"
-#include "yuzu_audio_core/sink/sink.h"
-#include "common/polyfill_thread.h"
+#include "yuzu_common/common_types.h"
 
 namespace Core {
 class System;
@@ -38,17 +37,16 @@ private:
 };
 
 /**
- * Main audio class, stored inside the core, and holding the audio manager, all sinks, and the ADSP.
+ * Main audio class, stored inside the core, holding the audio manager and the audio module's
+ * renderer, opus decoder and streams, which it starts for the emulation.
  */
-class AudioCore {
+class AudioCore : public IAudioHost {
 public:
-    explicit AudioCore(Core::System& system);
+    explicit AudioCore(Core::System& system, IAudio& audio);
     ~AudioCore();
 
-    /**
-     * Shutdown the audio core.
-     */
-    void Shutdown();
+    AudioCore(const AudioCore&) = delete;
+    AudioCore& operator=(const AudioCore&) = delete;
 
     /**
      * Get a reference to the audio manager.
@@ -60,53 +58,26 @@ public:
     /// Weak handle for callbacks which may outlive the owning HLE service.
     std::weak_ptr<AudioManager> GetAudioManagerWeak() const;
 
-    /**
-     * Get the audio output sink currently in use.
-     *
-     * @return Ref to the sink.
-     */
-    Sink::Sink& GetOutputSink();
-
-    /**
-     * Get the audio input sink currently in use.
-     *
-     * @return Ref to the sink.
-     */
-    Sink::Sink& GetInputSink();
-
-    /**
-     * Get the ADSP.
-     *
-     * @return Ref to the ADSP.
-     */
-    ADSP::ADSP& ADSP();
+    IAudio& Audio();
 
     /// Listeners told when the output layout games see changes. Outlives services safely.
     std::weak_ptr<OutputListeners> GetOutputListeners() const;
 
+    // IAudioHost
+    uint64_t GlobalTimeNs() const override;
+    uint64_t GlobalTimeUs() const override;
+    bool IsPaused() const override;
+    bool IsShuttingDown() const override;
+    bool SurroundAllowed() const override;
+    void GuestChannelsChanged() override;
+
 private:
-    /**
-     * Keep the playback layout in line with the host output and the user's setting.
-     */
-    void MonitorOutput(std::stop_token stop_token);
-
-    /**
-     * Create the sinks on startup.
-     */
-    void CreateSinks();
-
+    Core::System& system;
+    IAudio& audio;
     /// Main audio manager for audio in/out
     std::shared_ptr<AudioManager> audio_manager;
-    /// Sink used for audio renderer and audio out
-    std::unique_ptr<Sink::Sink> output_sink;
-    /// Sink used for audio input
-    std::unique_ptr<Sink::Sink> input_sink;
-    /// The ADSP in the sysmodule
-    std::unique_ptr<ADSP::ADSP> adsp;
     /// Told when the output layout changes
     std::shared_ptr<OutputListeners> output_listeners;
-    /// Checks the output about once a second, and the player's choice ten times a second
-    std::jthread output_monitor;
 };
 
 } // namespace AudioCore

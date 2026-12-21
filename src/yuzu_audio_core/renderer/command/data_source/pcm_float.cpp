@@ -31,7 +31,7 @@ void PcmFloatDataSourceVersion1Command::Process(
     DecodeFromWaveBuffersArgs args{
         .sample_format{SampleFormat::PcmFloat},
         .output{out_buffer},
-        .voice_state{reinterpret_cast<VoiceState*>(voice_state)},
+        .voice_state{processor.WorkbufferAt<VoiceState>(voice_state)},
         .wave_buffers{wave_buffers},
         .channel{channel_index},
         .channel_count{channel_count},
@@ -71,7 +71,7 @@ void PcmFloatDataSourceVersion2Command::Process(
     DecodeFromWaveBuffersArgs args{
         .sample_format{SampleFormat::PcmFloat},
         .output{out_buffer},
-        .voice_state{reinterpret_cast<VoiceState*>(voice_state)},
+        .voice_state{processor.WorkbufferAt<VoiceState>(voice_state)},
         .wave_buffers{wave_buffers},
         .channel{channel_index},
         .channel_count{channel_count},

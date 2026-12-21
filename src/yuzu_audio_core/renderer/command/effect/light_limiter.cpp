@@ -161,7 +161,7 @@ void LightLimiterVersion1Command::Process(const AudioRenderer::CommandListProces
                                                           processor.sample_count);
     }
 
-    auto state_{reinterpret_cast<LightLimiterInfo::State*>(state)};
+    LightLimiterInfo::State* state_{processor.WorkbufferAt<LightLimiterInfo::State>(state)};
 
     if (effect_enabled) {
         if (parameter.state == LightLimiterInfo::ParameterState::Updating) {
@@ -204,7 +204,7 @@ void LightLimiterVersion2Command::Process(const AudioRenderer::CommandListProces
                                                           processor.sample_count);
     }
 
-    auto state_{reinterpret_cast<LightLimiterInfo::State*>(state)};
+    LightLimiterInfo::State* state_{processor.WorkbufferAt<LightLimiterInfo::State>(state)};
 
     if (effect_enabled) {
         if (parameter.state == LightLimiterInfo::ParameterState::Updating) {
@@ -214,7 +214,7 @@ void LightLimiterVersion2Command::Process(const AudioRenderer::CommandListProces
         }
     }
 
-    auto statistics{reinterpret_cast<LightLimiterInfo::StatisticsInternal*>(result_state)};
+    LightLimiterInfo::StatisticsInternal* statistics{processor.WorkbufferAt<LightLimiterInfo::StatisticsInternal>(result_state)};
     ApplyLightLimiterEffect(parameter, *state_, effect_enabled, input_buffers, output_buffers,
                             processor.sample_count, statistics);
 }

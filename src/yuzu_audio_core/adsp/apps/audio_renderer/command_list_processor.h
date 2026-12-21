@@ -6,28 +6,16 @@
 #include <span>
 #include <string>
 
+#include <nxemu-module-spec/audio.h>
+#include <nxemu-module-spec/cpu.h>
+
 #include "yuzu_audio_core/common/common.h"
 #include "yuzu_audio_core/renderer/command/command_list_header.h"
 #include "yuzu_common/common_types.h"
 
-namespace Core {
-namespace Memory {
-class Memory;
-}
-class System;
-} // namespace Core
-
-namespace Kernel {
-class KProcess;
-}
-
 namespace AudioCore {
 namespace Sink {
 class SinkStream;
-}
-
-namespace Renderer {
-struct CommandListHeader;
 }
 
 namespace ADSP::AudioRenderer {
@@ -40,20 +28,16 @@ public:
     /**
      * Initialize the processor.
      *
-     * @param system - The core system.
-     * @param buffer - The command buffer to process.
-     * @param size   - The size of the buffer.
-     * @param stream - The stream to be used for sending the samples.
+     * @param host            - The operating system, for the time.
+     * @param memory          - Guest memory of the process the commands are for.
+     * @param workbuffer      - The session's work buffer.
+     * @param workbuffer_size - The size of the work buffer.
+     * @param offset          - Where the command list is in the work buffer.
+     * @param size            - The size of the command list.
+     * @param stream          - The stream to be used for sending the samples.
      */
-    void Initialize(Core::System& system, Kernel::KProcess& process, CpuAddr buffer, u64 size,
-                    Sink::SinkStream* stream);
-
-    /**
-     * Set the maximum processing time for this command list.
-     *
-     * @param time - The maximum process time.
-     */
-    void SetProcessTimeMax(u64 time);
+    void Initialize(IAudioHost& host, IMemory& memory, u8* workbuffer, u64 workbuffer_size,
+                    u64 offset, u64 size, Sink::SinkStream* stream);
 
     /**
      * Get the remaining command count for this list.
@@ -73,15 +57,21 @@ public:
      * Process the command list.
      *
      * @param session_id - Session ID for the commands being processed.
-     *
-     * @return The time taken to process.
      */
-    u64 Process(u32 session_id);
+    void Process(u32 session_id);
 
-    /// Core system
-    Core::System* system{};
-    /// Core memory
-    Core::Memory::Memory* memory{};
+    template <typename T>
+    T* WorkbufferAt(WorkbufferOffset offset) const {
+        if (offset == NoWorkbufferOffset) {
+            return nullptr;
+        }
+        return reinterpret_cast<T*>(workbuffer + offset);
+    }
+
+    IAudioHost* host{};
+    IMemory* memory{};
+    u8* workbuffer{};
+    u64 workbuffer_size{};
     /// Stream for the processed samples
     Sink::SinkStream* stream{};
     /// Header info for this command list
@@ -90,8 +80,6 @@ public:
     u8* commands{};
     /// The command buffer size
     u64 commands_buffer_size{};
-    /// The maximum processing time allotted
-    u64 max_process_time{};
     /// The number of commands in the buffer
     u32 command_count{};
     /// The target sample count for output

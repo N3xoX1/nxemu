@@ -1221,9 +1221,6 @@
     <ClInclude Include="startup_wait.h" />
   </ItemGroup>
   <ItemGroup>
-    <ProjectReference Include="..\..\external\cubeb.vcxproj">
-      <Project>{8d9ea734-c041-463b-9abb-2edc6f1cd04f}</Project>
-    </ProjectReference>
     <ProjectReference Include="..\..\external\enet.vcxproj">
       <Project>{acee0671-79f0-43da-ab02-d3d0a52cc22a}</Project>
     </ProjectReference>
@@ -1235,9 +1232,6 @@
     </ProjectReference>
     <ProjectReference Include="..\..\external\sdl.vcxproj">
       <Project>{c44840a5-59bc-4ca0-85c2-b51f0ba6e3bd}</Project>
-    </ProjectReference>
-    <ProjectReference Include="..\..\external\speex.vcxproj">
-      <Project>{2b13a785-82ec-4c96-ae28-9bb738182cf5}</Project>
     </ProjectReference>
     <ProjectReference Include="..\..\external\zstd.vcxproj">
       <Project>{808d773c-086c-4e17-a195-b4af30eee86e}</Project>

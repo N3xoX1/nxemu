@@ -30,7 +30,7 @@ void AdpcmDataSourceVersion1Command::Process(const AudioRenderer::CommandListPro
     DecodeFromWaveBuffersArgs args{
         .sample_format{SampleFormat::Adpcm},
         .output{out_buffer},
-        .voice_state{reinterpret_cast<VoiceState*>(voice_state)},
+        .voice_state{processor.WorkbufferAt<VoiceState>(voice_state)},
         .wave_buffers{wave_buffers},
         .channel{0},
         .channel_count{1},
@@ -66,7 +66,7 @@ void AdpcmDataSourceVersion2Command::Process(const AudioRenderer::CommandListPro
     DecodeFromWaveBuffersArgs args{
         .sample_format{SampleFormat::Adpcm},
         .output{out_buffer},
-        .voice_state{reinterpret_cast<VoiceState*>(voice_state)},
+        .voice_state{processor.WorkbufferAt<VoiceState>(voice_state)},
         .wave_buffers{wave_buffers},
         .channel{0},
         .channel_count{1},

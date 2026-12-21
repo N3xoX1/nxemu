@@ -6,8 +6,7 @@
 #include "yuzu_audio_core/adsp/apps/audio_renderer/command_list_processor.h"
 #include "yuzu_audio_core/renderer/command/effect/aux_.h"
 #include "yuzu_audio_core/renderer/effect/aux_.h"
-#include "core/core.h"
-#include "core/memory.h"
+#include <nxemu-module-spec/cpu.h>
 #include "yuzu_common/logging/log.h"
 
 namespace AudioCore::Renderer {
@@ -17,7 +16,7 @@ namespace AudioCore::Renderer {
  * @param memory   - Core memory for writing.
  * @param aux_info - Memory address pointing to the AuxInfo to reset.
  */
-static void ResetAuxBufferDsp(Core::Memory::Memory& memory, const CpuAddr aux_info) {
+static void ResetAuxBufferDsp(IMemory& memory, const CpuAddr aux_info) {
     if (aux_info == 0) {
         LOG_ERROR(Service_Audio, "Aux info is 0!");
         return;
@@ -48,7 +47,7 @@ static void ResetAuxBufferDsp(Core::Memory::Memory& memory, const CpuAddr aux_in
  * @param update_count - If non-zero, send_info_ will be updated.
  * @return Number of samples written.
  */
-static u32 WriteAuxBufferDsp(Core::Memory::Memory& memory, CpuAddr send_info_,
+static u32 WriteAuxBufferDsp(IMemory& memory, CpuAddr send_info_,
                              [[maybe_unused]] u32 sample_count, CpuAddr send_buffer, u32 count_max,
                              std::span<const s32> input, u32 write_count_, u32 write_offset,
                              u32 update_count) {
@@ -121,7 +120,7 @@ static u32 WriteAuxBufferDsp(Core::Memory::Memory& memory, CpuAddr send_info_,
  * @param update_count  - If non-zero, send_info_ will be updated.
  * @return Number of samples read.
  */
-static u32 ReadAuxBufferDsp(Core::Memory::Memory& memory, CpuAddr return_info_,
+static u32 ReadAuxBufferDsp(IMemory& memory, CpuAddr return_info_,
                             CpuAddr return_buffer, u32 count_max, std::span<s32> output,
                             u32 read_count_, u32 read_offset, u32 update_count) {
     if (count_max == 0) {

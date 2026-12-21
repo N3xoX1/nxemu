@@ -33,9 +33,6 @@ public:
     uint64_t GetProgramId() override;
     bool GetExitLocked() const override;
     void GameFrameEnd() override;
-    void AudioGetSyncIDs(uint32_t* ids, uint32_t maxCount, uint32_t* actualCount) override;
-    void AudioGetDeviceListForSink(uint32_t sinkId, bool capture, DeviceEnumCallback callback, void* userData) override;
-    AudioOutputStatus AudioGetOutputStatus() const override;
     void RegisterHostThread() override;
     IEmulatedController & GetEmulatedController(NpadIdType index) override;
     NpadStyleSet GetSupportedStyleTag() const override;

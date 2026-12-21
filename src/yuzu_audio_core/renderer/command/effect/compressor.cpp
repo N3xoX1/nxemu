@@ -136,7 +136,7 @@ void CompressorCommand::Process(const AudioRenderer::CommandListProcessor& proce
                                                           processor.sample_count);
     }
 
-    auto state_{reinterpret_cast<CompressorInfo::State*>(state)};
+    CompressorInfo::State* state_{processor.WorkbufferAt<CompressorInfo::State>(state)};
 
     if (effect_enabled) {
         if (parameter.state == CompressorInfo::ParameterState::Updating) {

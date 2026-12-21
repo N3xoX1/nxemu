@@ -1,24 +1,6 @@
 ﻿<?xml version="1.0" encoding="utf-8"?>
 <Project ToolsVersion="17.0" xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
   <ItemGroup>
-    <ClCompile Include="adsp\adsp.cpp">
-      <Filter>adsp</Filter>
-    </ClCompile>
-    <ClCompile Include="adsp\apps\audio_renderer\audio_renderer.cpp">
-      <Filter>adsp\apps\audio_renderer</Filter>
-    </ClCompile>
-    <ClCompile Include="adsp\apps\audio_renderer\command_list_processor.cpp">
-      <Filter>adsp\apps\audio_renderer</Filter>
-    </ClCompile>
-    <ClCompile Include="adsp\apps\opus\opus_decoder.cpp">
-      <Filter>adsp\apps\opus</Filter>
-    </ClCompile>
-    <ClCompile Include="adsp\apps\opus\opus_decode_object.cpp">
-      <Filter>adsp\apps\opus</Filter>
-    </ClCompile>
-    <ClCompile Include="adsp\apps\opus\opus_multistream_decode_object.cpp">
-      <Filter>adsp\apps\opus</Filter>
-    </ClCompile>
     <ClCompile Include="audio_core.cpp" />
     <ClCompile Include="audio_event.cpp" />
     <ClCompile Include="audio_render_manager.cpp" />
@@ -60,90 +42,6 @@
     </ClCompile>
     <ClCompile Include="renderer\behavior\info_updater.cpp">
       <Filter>renderer\behavior</Filter>
-    </ClCompile>
-    <ClCompile Include="renderer\command\data_source\adpcm.cpp">
-      <Filter>renderer\command\data_source</Filter>
-    </ClCompile>
-    <ClCompile Include="renderer\command\data_source\decode.cpp">
-      <Filter>renderer\command\data_source</Filter>
-    </ClCompile>
-    <ClCompile Include="renderer\command\data_source\pcm_float.cpp">
-      <Filter>renderer\command\data_source</Filter>
-    </ClCompile>
-    <ClCompile Include="renderer\command\data_source\pcm_int16.cpp">
-      <Filter>renderer\command\data_source</Filter>
-    </ClCompile>
-    <ClCompile Include="renderer\command\effect\aux_.cpp">
-      <Filter>renderer\command\effect</Filter>
-    </ClCompile>
-    <ClCompile Include="renderer\command\effect\biquad_filter.cpp">
-      <Filter>renderer\command\effect</Filter>
-    </ClCompile>
-    <ClCompile Include="renderer\command\effect\capture.cpp">
-      <Filter>renderer\command\effect</Filter>
-    </ClCompile>
-    <ClCompile Include="renderer\command\effect\compressor.cpp">
-      <Filter>renderer\command\effect</Filter>
-    </ClCompile>
-    <ClCompile Include="renderer\command\effect\delay.cpp">
-      <Filter>renderer\command\effect</Filter>
-    </ClCompile>
-    <ClCompile Include="renderer\command\effect\i3dl2_reverb.cpp">
-      <Filter>renderer\command\effect</Filter>
-    </ClCompile>
-    <ClCompile Include="renderer\command\effect\light_limiter.cpp">
-      <Filter>renderer\command\effect</Filter>
-    </ClCompile>
-    <ClCompile Include="renderer\command\effect\multi_tap_biquad_filter.cpp">
-      <Filter>renderer\command\effect</Filter>
-    </ClCompile>
-    <ClCompile Include="renderer\command\effect\reverb.cpp">
-      <Filter>renderer\command\effect</Filter>
-    </ClCompile>
-    <ClCompile Include="renderer\command\mix\clear_mix.cpp">
-      <Filter>renderer\command\mix</Filter>
-    </ClCompile>
-    <ClCompile Include="renderer\command\mix\copy_mix.cpp">
-      <Filter>renderer\command\mix</Filter>
-    </ClCompile>
-    <ClCompile Include="renderer\command\mix\depop_for_mix_buffers.cpp">
-      <Filter>renderer\command\mix</Filter>
-    </ClCompile>
-    <ClCompile Include="renderer\command\mix\depop_prepare.cpp">
-      <Filter>renderer\command\mix</Filter>
-    </ClCompile>
-    <ClCompile Include="renderer\command\mix\mix.cpp">
-      <Filter>renderer\command\mix</Filter>
-    </ClCompile>
-    <ClCompile Include="renderer\command\mix\mix_ramp.cpp">
-      <Filter>renderer\command\mix</Filter>
-    </ClCompile>
-    <ClCompile Include="renderer\command\mix\mix_ramp_grouped.cpp">
-      <Filter>renderer\command\mix</Filter>
-    </ClCompile>
-    <ClCompile Include="renderer\command\mix\volume.cpp">
-      <Filter>renderer\command\mix</Filter>
-    </ClCompile>
-    <ClCompile Include="renderer\command\mix\volume_ramp.cpp">
-      <Filter>renderer\command\mix</Filter>
-    </ClCompile>
-    <ClCompile Include="renderer\command\performance\performance.cpp">
-      <Filter>renderer\command\performance</Filter>
-    </ClCompile>
-    <ClCompile Include="renderer\command\resample\downmix_6ch_to_2ch.cpp">
-      <Filter>renderer\command\resample</Filter>
-    </ClCompile>
-    <ClCompile Include="renderer\command\resample\resample.cpp">
-      <Filter>renderer\command\resample</Filter>
-    </ClCompile>
-    <ClCompile Include="renderer\command\resample\upsample.cpp">
-      <Filter>renderer\command\resample</Filter>
-    </ClCompile>
-    <ClCompile Include="renderer\command\sink\device.cpp">
-      <Filter>renderer\command\sink</Filter>
-    </ClCompile>
-    <ClCompile Include="renderer\command\sink\circular_buffer.cpp">
-      <Filter>renderer\command\sink</Filter>
     </ClCompile>
     <ClCompile Include="renderer\command\command_buffer.cpp">
       <Filter>renderer\command</Filter>
@@ -247,50 +145,8 @@
     <ClCompile Include="renderer\voice\voice_info.cpp">
       <Filter>renderer\voice</Filter>
     </ClCompile>
-    <ClCompile Include="sink\sink_details.cpp">
-      <Filter>sink</Filter>
-    </ClCompile>
-    <ClCompile Include="sink\speaker_layout.cpp">
-      <Filter>sink</Filter>
-    </ClCompile>
-    <ClCompile Include="sink\sink_stream.cpp">
-      <Filter>sink</Filter>
-    </ClCompile>
-    <ClCompile Include="sink\cubeb_sink.cpp">
-      <Filter>sink</Filter>
-    </ClCompile>
-    <ClCompile Include="sink\sdl_sink.cpp">
-      <Filter>sink</Filter>
-    </ClCompile>
   </ItemGroup>
   <ItemGroup>
-    <ClInclude Include="adsp\adsp.h">
-      <Filter>adsp</Filter>
-    </ClInclude>
-    <ClInclude Include="adsp\mailbox.h">
-      <Filter>adsp</Filter>
-    </ClInclude>
-    <ClInclude Include="adsp\apps\audio_renderer\audio_renderer.h">
-      <Filter>adsp\apps\audio_renderer</Filter>
-    </ClInclude>
-    <ClInclude Include="adsp\apps\audio_renderer\command_buffer.h">
-      <Filter>adsp\apps\audio_renderer</Filter>
-    </ClInclude>
-    <ClInclude Include="adsp\apps\audio_renderer\command_list_processor.h">
-      <Filter>adsp\apps\audio_renderer</Filter>
-    </ClInclude>
-    <ClInclude Include="adsp\apps\opus\opus_decoder.h">
-      <Filter>adsp\apps\opus</Filter>
-    </ClInclude>
-    <ClInclude Include="adsp\apps\opus\opus_decode_object.h">
-      <Filter>adsp\apps\opus</Filter>
-    </ClInclude>
-    <ClInclude Include="adsp\apps\opus\opus_multistream_decode_object.h">
-      <Filter>adsp\apps\opus</Filter>
-    </ClInclude>
-    <ClInclude Include="adsp\apps\opus\shared_memory.h">
-      <Filter>adsp\apps\opus</Filter>
-    </ClInclude>
     <ClInclude Include="audio_core.h" />
     <ClInclude Include="audio_event.h" />
     <ClInclude Include="audio_render_manager.h" />
@@ -592,39 +448,9 @@
     <ClInclude Include="renderer\voice\voice_state.h">
       <Filter>renderer\voice</Filter>
     </ClInclude>
-    <ClInclude Include="sink\null_sink.h">
-      <Filter>sink</Filter>
-    </ClInclude>
-    <ClInclude Include="sink\sink.h">
-      <Filter>sink</Filter>
-    </ClInclude>
-    <ClInclude Include="sink\sink_details.h">
-      <Filter>sink</Filter>
-    </ClInclude>
-    <ClInclude Include="sink\speaker_layout.h">
-      <Filter>sink</Filter>
-    </ClInclude>
-    <ClInclude Include="sink\sink_stream.h">
-      <Filter>sink</Filter>
-    </ClInclude>
-    <ClInclude Include="sink\cubeb_sink.h">
-      <Filter>sink</Filter>
-    </ClInclude>
-    <ClInclude Include="sink\sdl_sink.h">
-      <Filter>sink</Filter>
-    </ClInclude>
     <ClInclude Include="audio_types.h" />
     <ClInclude Include="renderer\fixed_point.h">
       <Filter>renderer</Filter>
-    </ClInclude>
-    <ClInclude Include="sink\atomic_helpers.h">
-      <Filter>sink</Filter>
-    </ClInclude>
-    <ClInclude Include="sink\reader_writer_queue.h">
-      <Filter>sink</Filter>
-    </ClInclude>
-    <ClInclude Include="sink\ring_buffer.h">
-      <Filter>sink</Filter>
     </ClInclude>
   </ItemGroup>
   <ItemGroup>

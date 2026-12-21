@@ -66,6 +66,9 @@ struct Memory final : IMemory {
 #undef ACCESS
     bool ReadBlock(uint64_t a, void* p, uint64_t n) override { std::memcpy(p, GetPointerSilent(a), n); return true; }
     bool WriteBlock(uint64_t a, const void* p, uint64_t n) override { std::memcpy(GetPointerSilent(a), p, n); return true; }
+    bool ReadBlockUnsafe(uint64_t a, void* p, uint64_t n) override { return ReadBlock(a, p, n); }
+    bool WriteBlockUnsafe(uint64_t a, const void* p, uint64_t n) override { return WriteBlock(a, p, n); }
+    uint8_t* GetSpan(uint64_t a, uint64_t) override { return GetPointerSilent(a); }
     bool WriteExclusive128(uint64_t, uint64_t, uint64_t, uint64_t, uint64_t) override { std::abort(); }
 };
 struct TestPageTable final : IKProcessPageTable {

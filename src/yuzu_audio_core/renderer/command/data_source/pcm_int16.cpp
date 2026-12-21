@@ -33,7 +33,7 @@ void PcmInt16DataSourceVersion1Command::Process(
     DecodeFromWaveBuffersArgs args{
         .sample_format{SampleFormat::PcmInt16},
         .output{out_buffer},
-        .voice_state{reinterpret_cast<VoiceState*>(voice_state)},
+        .voice_state{processor.WorkbufferAt<VoiceState>(voice_state)},
         .wave_buffers{wave_buffers},
         .channel{channel_index},
         .channel_count{channel_count},
@@ -72,7 +72,7 @@ void PcmInt16DataSourceVersion2Command::Process(
     DecodeFromWaveBuffersArgs args{
         .sample_format{SampleFormat::PcmInt16},
         .output{out_buffer},
-        .voice_state{reinterpret_cast<VoiceState*>(voice_state)},
+        .voice_state{processor.WorkbufferAt<VoiceState>(voice_state)},
         .wave_buffers{wave_buffers},
         .channel{channel_index},
         .channel_count{channel_count},

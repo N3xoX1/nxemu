@@ -8,10 +8,6 @@
 
 #include "audio_core/sink/sink.h"
 
-namespace Core {
-class System;
-}
-
 namespace AudioCore::Sink {
 class SinkStream;
 
@@ -23,7 +19,7 @@ public:
     /**
      * Create a new sink stream.
      *
-     * @param system          - Core system.
+     * @param host            - The operating system.
      * @param system_channels - Number of channels the audio system expects.
      *                          May differ from the device's channel count.
      * @param name            - Name of this stream.
@@ -31,7 +27,7 @@ public:
      *
      * @return A pointer to the created SinkStream
      */
-    SinkStream* AcquireSinkStream(Core::System& system, u32 system_channels,
+    SinkStream* AcquireSinkStream(IAudioHost& host, u32 system_channels,
                                   const std::string& name, StreamType type) override;
 
     /**

@@ -27,7 +27,6 @@ enum class SettingType
     U32,
     Float,
     String,
-    AudioEngine,
     AudioMode,
     Language,
     DockedMode,
@@ -48,7 +47,6 @@ public:
     OsSetting(const char * id, const char * path, bool * val, bool defaultValue, bool debugSetting = false);
     OsSetting(const char * id, const char * path, float * val, float defaultValue, bool debugSetting = false);
     OsSetting(const char * id, const char * path, std::string * val, const char * defaultValue, bool debugSetting = false);
-    OsSetting(const char * id, const char * path, AudioCore::Sink::AudioEngine * val, AudioCore::Sink::AudioEngine defaultValue, bool debugSetting = false);
     OsSetting(const char * id, const char * path, AudioMode * val, AudioMode defaultValue, bool debugSetting = false);
     OsSetting(const char * id, const char * path, Language * val, Language defaultValue, bool debugSetting = false);
     OsSetting(const char * id, const char * path, DockedMode * val, DockedMode defaultValue, bool debugSetting = false);
@@ -87,7 +85,6 @@ public:
         s64 s64Value;
         float floatValue;
         const char * stringValue;
-        AudioCore::Sink::AudioEngine audioEngine;
         AudioMode audioMode;
         Language language;
         DockedMode dockedMode;
@@ -105,7 +102,6 @@ public:
         s64 * s64Value;
         float * floatValue;
         std::string * stringValue;
-        AudioCore::Sink::AudioEngine * audioEngine;
         AudioMode * audioMode;
         Language * language;
         DockedMode * dockedMode;
@@ -116,12 +112,7 @@ public:
 
 static OsSetting settings[] = {
         {NXOsSetting::SystemKeyboardEnabled, "controller\\keyboard_enabled", &osSettings.global_keyboard_enabled, false},
-        {NXOsSetting::AudioSinkId, "audio\\sink_id", &osSettings.sink_id, AudioCore::Sink::AudioEngine::Auto},
-        {NXOsSetting::AudioOutputDeviceId, "audio\\output_device_id", &osSettings.audio_output_device_id, "auto"},
-        {NXOsSetting::AudioInputDeviceId, "audio\\input_device_id", &osSettings.audio_input_device_id, "auto"},
         {NXOsSetting::SystemAudioMode, "audio\\mode", &osSettings.global_sound_index, AudioMode::Surround},
-        {NXOsSetting::AudioVolume, "audio\\volume", &osSettings.volume, 100, 0, 200},
-        {NXOsSetting::AudioMuted, "audio\\muted", &osSettings.audio_muted, false},
         {NXOsSetting::SystemSpeedLimit, "system\\speed_limit", &osSettings.global_speed_limit, 100, 0, 9999},
         {NXOsSetting::SystemUseMultiCore, "system\\use_multi_core", &osSettings.global_use_multi_core, true, true},
         {NXOsSetting::SystemCpuHleSynchronization, "system\\cpu_hle_synchronization", &osSettings.global_cpu_hle_synchronization, true, true},
@@ -243,9 +234,6 @@ void LoadStoreSetting(const OsSetting & osSetting, const char * setting)
     case SettingType::String:
         *osSetting.value.stringValue = g_settings->GetString(setting);
         break;
-    case SettingType::AudioEngine:
-        *osSetting.value.audioEngine = static_cast<AudioCore::Sink::AudioEngine>(g_settings->GetInt(setting));
-        break;
     case SettingType::AudioMode:
         *osSetting.value.audioMode = static_cast<AudioMode>(g_settings->GetInt(setting));
         break;
@@ -317,7 +305,6 @@ namespace
 
 void InitializeOsSettingDefaults()
 {
-    osSettings.dump_audio_commands = false;
     osSettings.time_zone_index = TimeZone::Auto;
     osSettings.custom_rtc = 0;
     osSettings.device_name = "NxEmu";
@@ -357,9 +344,6 @@ void ApplyDefault(const OsSetting & osSetting)
         break;
     case SettingType::String:
         *osSetting.value.stringValue = osSetting.defaults.stringValue;
-        break;
-    case SettingType::AudioEngine:
-        *osSetting.value.audioEngine = osSetting.defaults.audioEngine;
         break;
     case SettingType::AudioMode:
         *osSetting.value.audioMode = osSetting.defaults.audioMode;
@@ -436,12 +420,6 @@ void ReadJsonSetting(const OsSetting & osSetting, const JsonValue & root)
         if (value.isString())
         {
             *osSetting.value.stringValue = value.asString();
-        }
-        break;
-    case SettingType::AudioEngine:
-        if (value.isString())
-        {
-            *osSetting.value.audioEngine = AudioEngineFromString(value.asString());
         }
         break;
     case SettingType::AudioMode:
@@ -521,10 +499,6 @@ void StoreSetting(const OsSetting & osSetting)
         g_settings->SetDefaultString(osSetting.identifier, osSetting.defaults.stringValue);
         g_settings->SetString(osSetting.identifier, osSetting.value.stringValue->c_str());
         break;
-    case SettingType::AudioEngine:
-        g_settings->SetDefaultInt(osSetting.identifier, static_cast<int32_t>(osSetting.defaults.audioEngine));
-        g_settings->SetInt(osSetting.identifier, static_cast<int32_t>(*osSetting.value.audioEngine));
-        break;
     case SettingType::AudioMode:
         g_settings->SetDefaultInt(osSetting.identifier, static_cast<int32_t>(osSetting.defaults.audioMode));
         g_settings->SetInt(osSetting.identifier, static_cast<int32_t>(*osSetting.value.audioMode));
@@ -603,12 +577,6 @@ void WriteJsonSetting(const OsSetting & osSetting, JsonValue & root, bool always
         if (always || *osSetting.value.stringValue != osSetting.defaults.stringValue)
         {
             JsonSetNestedValue(root, osSetting.json_path, *osSetting.value.stringValue);
-        }
-        break;
-    case SettingType::AudioEngine:
-        if (always || *osSetting.value.audioEngine != osSetting.defaults.audioEngine)
-        {
-            JsonSetNestedValue(root, osSetting.json_path, AudioEngineToString(*osSetting.value.audioEngine));
         }
         break;
     case SettingType::AudioMode:
@@ -716,16 +684,6 @@ OsSetting::OsSetting(const char * id, const char * path, std::string * val, cons
 {
     defaults.stringValue = defaultValue;
     value.stringValue = val;
-}
-
-OsSetting::OsSetting(const char * id, const char * path, AudioCore::Sink::AudioEngine * val, AudioCore::Sink::AudioEngine defaultValue, bool debugSetting) :
-    identifier(id),
-    json_path(path),
-    settingType(SettingType::AudioEngine),
-    debugSetting(debugSetting)
-{
-    defaults.audioEngine = defaultValue;
-    value.audioEngine = val;
 }
 
 OsSetting::OsSetting(const char * id, const char * path, AudioMode * val, AudioMode defaultValue, bool debugSetting) :

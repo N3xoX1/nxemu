@@ -10,10 +10,7 @@
 #include "yuzu_audio_core/common/wave_buffer.h"
 #include "yuzu_audio_core/renderer/voice/voice_state.h"
 #include "yuzu_common/common_types.h"
-
-namespace Core::Memory {
-class Memory;
-}
+#include <nxemu-module-spec/cpu.h>
 
 namespace AudioCore::Renderer {
 
@@ -54,6 +51,6 @@ struct DecodeArg {
  * @param memory - Core memory to read data from.
  * @param args - The wavebuffer data, and information for how to decode it.
  */
-void DecodeFromWaveBuffers(Core::Memory::Memory& memory, const DecodeFromWaveBuffersArgs& args);
+void DecodeFromWaveBuffers(IMemory& memory, const DecodeFromWaveBuffersArgs& args);
 
 } // namespace AudioCore::Renderer

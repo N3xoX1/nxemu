@@ -34,13 +34,15 @@ void DeviceSinkCommand::Process(const AudioRenderer::CommandListProcessor& proce
         .consumed{false},
     };
 
+    const std::span<const s32> sample_buffer_{processor.WorkbufferAt<s32>(sample_buffer),
+                                              sample_buffer_count};
     std::array<s16, TargetSampleCount * MaxChannels> samples{};
     for (u32 channel = 0; channel < input_count; channel++) {
         const auto offset{inputs[channel] * out_buffer.frames};
 
         for (u32 index = 0; index < out_buffer.frames; index++) {
             samples[index * input_count + channel] =
-                static_cast<s16>(std::clamp(sample_buffer[offset + index], min, max));
+                static_cast<s16>(std::clamp(sample_buffer_[offset + index], min, max));
         }
     }
 

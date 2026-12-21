@@ -9,7 +9,7 @@
 #include <span>
 
 #include "yuzu_audio_core/common/common.h"
-#include "yuzu_audio_core/sink/sink.h"
+#include <nxemu-module-spec/audio.h>
 #include "common/scratch_buffer.h"
 #include "core/hle/service/audio/errors.h"
 
@@ -25,11 +25,6 @@ class KProcess;
 } // namespace Kernel
 
 namespace AudioCore {
-
-namespace Sink {
-class SinkStream;
-struct SinkBuffer;
-} // namespace Sink
 
 struct AudioBuffer;
 
@@ -55,7 +50,7 @@ public:
      */
     Result Initialize(std::string_view name, SampleFormat sample_format, u16 channel_count,
                       size_t session_id, Kernel::KProcess* handle, u64 applet_resource_user_id,
-                      Sink::StreamType type);
+                      AudioStreamType type);
 
     /**
      * Finalize this device session.
@@ -127,14 +122,13 @@ public:
 private:
     /// System
     Core::System& system;
-    /// Output sink this device will use
-    Sink::Sink* sink{};
+    IAudio* audio{};
     /// The backend stream for this device session to send samples to
-    Sink::SinkStream* stream{};
+    IAudioStream* stream{};
     /// Name of this device session
     std::string name{};
     /// Type of this device session (render/in/out)
-    Sink::StreamType type{};
+    AudioStreamType type{};
     /// Sample format for this device.
     SampleFormat sample_format{SampleFormat::PcmInt16};
     /// Channel count for this device session

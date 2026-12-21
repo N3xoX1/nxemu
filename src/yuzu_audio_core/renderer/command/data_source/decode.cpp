@@ -11,7 +11,7 @@
 #include "yuzu_common/guest_memory.h"
 #include "yuzu_common/logging/log.h"
 #include "common/scratch_buffer.h"
-#include "core/memory.h"
+#include <nxemu-module-spec/cpu.h>
 
 namespace AudioCore::Renderer {
 
@@ -28,7 +28,7 @@ constexpr std::array<u8, 3> PitchBySrcQuality = {4, 8, 4};
  * @return Number of samples decoded.
  */
 template <typename T>
-static u32 DecodePcm(Core::Memory::Memory& memory, std::span<s16> out_buffer,
+static u32 DecodePcm(IMemory& memory, std::span<s16> out_buffer,
                      const DecodeArg& req) {
     constexpr s32 min{std::numeric_limits<s16>::min()};
     constexpr s32 max{std::numeric_limits<s16>::max()};
@@ -51,7 +51,7 @@ static u32 DecodePcm(Core::Memory::Memory& memory, std::span<s16> out_buffer,
                            (((req.start_offset + req.offset) * channel_count) * sizeof(T))};
         const u64 size{channel_count * samples_to_decode};
 
-        Core::Memory::CpuGuestMemory<T, ::GuestMemoryFlags::UnsafeRead> samples(
+        GuestMemory<IMemory, T, ::GuestMemoryFlags::UnsafeRead> samples(
             memory, source, size);
         if constexpr (std::is_floating_point_v<T>) {
             for (u32 i = 0; i < samples_to_decode; i++) {
@@ -74,7 +74,7 @@ static u32 DecodePcm(Core::Memory::Memory& memory, std::span<s16> out_buffer,
         }
 
         const VAddr source{req.buffer + ((req.start_offset + req.offset) * sizeof(T))};
-        Core::Memory::CpuGuestMemory<T, ::GuestMemoryFlags::UnsafeRead> samples(
+        GuestMemory<IMemory, T, ::GuestMemoryFlags::UnsafeRead> samples(
             memory, source, samples_to_decode);
 
         if constexpr (std::is_floating_point_v<T>) {
@@ -100,7 +100,7 @@ static u32 DecodePcm(Core::Memory::Memory& memory, std::span<s16> out_buffer,
  * @param req        - Information for how to decode.
  * @return Number of samples decoded.
  */
-static u32 DecodeAdpcm(Core::Memory::Memory& memory, std::span<s16> out_buffer,
+static u32 DecodeAdpcm(IMemory& memory, std::span<s16> out_buffer,
                        const DecodeArg& req) {
     constexpr u32 SamplesPerFrame{14};
     constexpr u32 NibblesPerFrame{16};
@@ -141,7 +141,7 @@ static u32 DecodeAdpcm(Core::Memory::Memory& memory, std::span<s16> out_buffer,
     }
 
     const auto size{std::max((samples_to_process / 8U) * SamplesPerFrame, 8U)};
-    Core::Memory::CpuGuestMemory<u8, ::GuestMemoryFlags::UnsafeRead> wavebuffer(
+    GuestMemory<IMemory, u8, ::GuestMemoryFlags::UnsafeRead> wavebuffer(
         memory, req.buffer + position_in_frame / 2, size);
 
     auto context{req.adpcm_context};
@@ -228,7 +228,7 @@ static u32 DecodeAdpcm(Core::Memory::Memory& memory, std::span<s16> out_buffer,
  * @param memory - Core memory to read data from.
  * @param args   - The wavebuffer data, and information for how to decode it.
  */
-void DecodeFromWaveBuffers(Core::Memory::Memory& memory, const DecodeFromWaveBuffersArgs& args) {
+void DecodeFromWaveBuffers(IMemory& memory, const DecodeFromWaveBuffersArgs& args) {
     static constexpr auto EndWaveBuffer = [](auto& voice_state, auto& wavebuffer, auto& index,
                                              auto& played_samples, auto& consumed) -> void {
         voice_state.wave_buffer_valid[index] = false;

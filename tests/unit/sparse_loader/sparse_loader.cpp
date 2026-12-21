@@ -177,6 +177,10 @@ struct Modules : ISystemModules
     {
         std::abort();
     }
+    IAudio &Audio() override
+    {
+        std::abort();
+    }
 };
 int main(int argc, char **argv)
 {

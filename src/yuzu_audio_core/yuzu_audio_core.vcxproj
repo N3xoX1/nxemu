@@ -26,28 +26,11 @@
     <ClCompile>
       <WarningLevel>Level3</WarningLevel>
       <UseStandardPreprocessor>true</UseStandardPreprocessor>
-      <PreprocessorDefinitions>HAVE_CUBEB=1;HAVE_SDL;NOMINMAX;%(PreprocessorDefinitions)</PreprocessorDefinitions>
-      <AdditionalIncludeDirectories>$(SolutionDir)external\boost;$(SolutionDir)external\cubeb\include;$(SolutionDir)external\fmt\include;$(SolutionDir)external\opus\include;$(SolutionDir)external\sdl\include;$(SolutionDir)src\3rd_party\cubeb;$(SolutionDir)src\3rd_party\microprofile;$(SolutionDir)src\nxemu-os;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <PreprocessorDefinitions>NOMINMAX;%(PreprocessorDefinitions)</PreprocessorDefinitions>
+      <AdditionalIncludeDirectories>$(SolutionDir)external\boost;$(SolutionDir)external\fmt\include;$(SolutionDir)external\opus\include;$(SolutionDir)src\3rd_party\microprofile;$(SolutionDir)src\nxemu-os;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
     </ClCompile>
   </ItemDefinitionGroup>
   <ItemGroup>
-    <ClCompile Include="adsp\adsp.cpp" />
-    <ClInclude Include="adsp\adsp.h" />
-    <ClInclude Include="adsp\mailbox.h" />
-    <ClCompile Include="adsp\apps\audio_renderer\audio_renderer.cpp">
-      <ObjectFileName>$(IntDir)/adsp/apps/audio_renderer/audio_renderer.cpp.obj</ObjectFileName>
-    </ClCompile>
-    <ClInclude Include="adsp\apps\audio_renderer\audio_renderer.h" />
-    <ClInclude Include="adsp\apps\audio_renderer\command_buffer.h" />
-    <ClCompile Include="adsp\apps\audio_renderer\command_list_processor.cpp" />
-    <ClInclude Include="adsp\apps\audio_renderer\command_list_processor.h" />
-    <ClCompile Include="adsp\apps\opus\opus_decoder.cpp" />
-    <ClInclude Include="adsp\apps\opus\opus_decoder.h" />
-    <ClCompile Include="adsp\apps\opus\opus_decode_object.cpp" />
-    <ClInclude Include="adsp\apps\opus\opus_decode_object.h" />
-    <ClCompile Include="adsp\apps\opus\opus_multistream_decode_object.cpp" />
-    <ClInclude Include="adsp\apps\opus\opus_multistream_decode_object.h" />
-    <ClInclude Include="adsp\apps\opus\shared_memory.h" />
     <ClCompile Include="audio_core.cpp" />
     <ClInclude Include="audio_core.h" />
     <ClInclude Include="audio_event.h" />
@@ -96,75 +79,33 @@
     <ClInclude Include="renderer\behavior\behavior_info.h" />
     <ClCompile Include="renderer\behavior\info_updater.cpp" />
     <ClInclude Include="renderer\behavior\info_updater.h" />
-    <ClCompile Include="renderer\command\data_source\adpcm.cpp" />
     <ClInclude Include="renderer\command\data_source\adpcm.h" />
-    <ClCompile Include="renderer\command\data_source\decode.cpp" />
     <ClInclude Include="renderer\command\data_source\decode.h" />
-    <ClCompile Include="renderer\command\data_source\pcm_float.cpp" />
     <ClInclude Include="renderer\command\data_source\pcm_float.h" />
-    <ClCompile Include="renderer\command\data_source\pcm_int16.cpp" />
     <ClInclude Include="renderer\command\data_source\pcm_int16.h" />
-    <ClCompile Include="renderer\command\effect\aux_.cpp">
-      <ObjectFileName>$(IntDir)/renderer/command/effect/aux_.cpp.obj</ObjectFileName>
-    </ClCompile>
     <ClInclude Include="renderer\command\effect\aux_.h" />
-    <ClCompile Include="renderer\command\effect\biquad_filter.cpp">
-      <ObjectFileName>$(IntDir)/renderer/command/effect/biquad_filter.cpp.obj</ObjectFileName>
-    </ClCompile>
     <ClInclude Include="renderer\command\effect\biquad_filter.h" />
-    <ClCompile Include="renderer\command\effect\capture.cpp">
-      <ObjectFileName>$(IntDir)/renderer/command/effect/capture.cpp.obj</ObjectFileName>
-    </ClCompile>
     <ClInclude Include="renderer\command\effect\capture.h" />
-    <ClCompile Include="renderer\command\effect\compressor.cpp">
-      <ObjectFileName>$(IntDir)/renderer/command/effect/compressor.cpp.obj</ObjectFileName>
-    </ClCompile>
     <ClInclude Include="renderer\command\effect\compressor.h" />
-    <ClCompile Include="renderer\command\effect\delay.cpp">
-      <ObjectFileName>$(IntDir)/renderer/command/effect/delay.cpp.obj</ObjectFileName>
-    </ClCompile>
     <ClInclude Include="renderer\command\effect\delay.h" />
-    <ClCompile Include="renderer\command\effect\i3dl2_reverb.cpp" />
     <ClInclude Include="renderer\command\effect\i3dl2_reverb.h" />
-    <ClCompile Include="renderer\command\effect\light_limiter.cpp">
-      <ObjectFileName>$(IntDir)/renderer/command/effect/light_limiter.cpp.obj</ObjectFileName>
-    </ClCompile>
     <ClInclude Include="renderer\command\effect\light_limiter.h" />
-    <ClCompile Include="renderer\command\effect\multi_tap_biquad_filter.cpp" />
     <ClInclude Include="renderer\command\effect\multi_tap_biquad_filter.h" />
-    <ClCompile Include="renderer\command\effect\reverb.cpp">
-      <ObjectFileName>$(IntDir)/renderer/command/effect/reverb.cpp.obj</ObjectFileName>
-    </ClCompile>
     <ClInclude Include="renderer\command\effect\reverb.h" />
-    <ClCompile Include="renderer\command\mix\clear_mix.cpp" />
     <ClInclude Include="renderer\command\mix\clear_mix.h" />
-    <ClCompile Include="renderer\command\mix\copy_mix.cpp" />
     <ClInclude Include="renderer\command\mix\copy_mix.h" />
-    <ClCompile Include="renderer\command\mix\depop_for_mix_buffers.cpp" />
     <ClInclude Include="renderer\command\mix\depop_for_mix_buffers.h" />
-    <ClCompile Include="renderer\command\mix\depop_prepare.cpp" />
     <ClInclude Include="renderer\command\mix\depop_prepare.h" />
-    <ClCompile Include="renderer\command\mix\mix.cpp" />
     <ClInclude Include="renderer\command\mix\mix.h" />
-    <ClCompile Include="renderer\command\mix\mix_ramp.cpp" />
     <ClInclude Include="renderer\command\mix\mix_ramp.h" />
-    <ClCompile Include="renderer\command\mix\mix_ramp_grouped.cpp" />
     <ClInclude Include="renderer\command\mix\mix_ramp_grouped.h" />
-    <ClCompile Include="renderer\command\mix\volume.cpp" />
     <ClInclude Include="renderer\command\mix\volume.h" />
-    <ClCompile Include="renderer\command\mix\volume_ramp.cpp" />
     <ClInclude Include="renderer\command\mix\volume_ramp.h" />
-    <ClCompile Include="renderer\command\performance\performance.cpp" />
     <ClInclude Include="renderer\command\performance\performance.h" />
-    <ClCompile Include="renderer\command\resample\downmix_6ch_to_2ch.cpp" />
     <ClInclude Include="renderer\command\resample\downmix_6ch_to_2ch.h" />
     <ClInclude Include="renderer\command\resample\resample.h" />
-    <ClCompile Include="renderer\command\resample\resample.cpp" />
-    <ClCompile Include="renderer\command\resample\upsample.cpp" />
     <ClInclude Include="renderer\command\resample\upsample.h" />
-    <ClCompile Include="renderer\command\sink\device.cpp" />
     <ClInclude Include="renderer\command\sink\device.h" />
-    <ClCompile Include="renderer\command\sink\circular_buffer.cpp" />
     <ClInclude Include="renderer\command\sink\circular_buffer.h" />
     <ClCompile Include="renderer\command\command_buffer.cpp" />
     <ClInclude Include="renderer\command\command_buffer.h" />
@@ -265,21 +206,6 @@
     <ClCompile Include="renderer\voice\voice_info.cpp" />
     <ClInclude Include="renderer\voice\voice_info.h" />
     <ClInclude Include="renderer\voice\voice_state.h" />
-    <ClInclude Include="sink\atomic_helpers.h" />
-    <ClInclude Include="sink\null_sink.h" />
-    <ClInclude Include="sink\reader_writer_queue.h" />
-    <ClInclude Include="sink\ring_buffer.h" />
-    <ClInclude Include="sink\sink.h" />
-    <ClCompile Include="sink\sink_details.cpp" />
-    <ClCompile Include="sink\speaker_layout.cpp" />
-    <ClInclude Include="sink\sink_details.h" />
-    <ClInclude Include="sink\speaker_layout.h" />
-    <ClCompile Include="sink\sink_stream.cpp" />
-    <ClInclude Include="sink\sink_stream.h" />
-    <ClCompile Include="sink\cubeb_sink.cpp" />
-    <ClInclude Include="sink\cubeb_sink.h" />
-    <ClCompile Include="sink\sdl_sink.cpp" />
-    <ClInclude Include="sink\sdl_sink.h" />
   </ItemGroup>
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />
   <ImportGroup Label="ExtensionTargets">

@@ -6,7 +6,7 @@
 
 #include "yuzu_audio_core/adsp/apps/audio_renderer/command_list_processor.h"
 #include "yuzu_audio_core/renderer/command/sink/circular_buffer.h"
-#include "core/memory.h"
+#include <nxemu-module-spec/cpu.h>
 #include "yuzu_common/logging/formatter.h"
 
 namespace AudioCore::Renderer {

@@ -2,12 +2,7 @@
 
 namespace NXOsSetting
 {
-    constexpr const char * AudioSinkId = "nxos:AudioSinkId";
-    constexpr const char * AudioOutputDeviceId = "nxos:AudioOutputDeviceId";
-    constexpr const char * AudioInputDeviceId = "nxos:AudioInputDeviceId";
     constexpr const char * SystemAudioMode = "nxos:SystemAudioMode";
-    constexpr const char * AudioVolume = "nxos:AudioVolume";
-    constexpr const char * AudioMuted = "nxos:AudioMuted";
     constexpr const char * SystemSpeedLimit = "nxos:SystemSpeedLimit";
     constexpr const char * SystemCpuHleSynchronization = "nxos:SystemCpuHleSynchronization";
     constexpr const char * SystemNativeZstd = "nxos:SystemNativeZstd";

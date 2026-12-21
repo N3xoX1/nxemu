@@ -19,21 +19,21 @@ namespace AudioCore::Renderer {
  * AudioRenderer command for mixing an input mix buffer to an output mix buffer, with a volume
  * applied to the input, and volume ramping to smooth out the transition.
  */
-struct MixRampCommand : ICommand {
+struct MixRampCommand : CommandHeader {
     /**
      * Print this command's information to a string.
      *
      * @param processor - The CommandListProcessor processing this command.
      * @param string    - The string to print into.
      */
-    void Dump(const AudioRenderer::CommandListProcessor& processor, std::string& string) override;
+    void Dump(const AudioRenderer::CommandListProcessor& processor, std::string& string);
 
     /**
      * Process this command.
      *
      * @param processor - The CommandListProcessor processing this command.
      */
-    void Process(const AudioRenderer::CommandListProcessor& processor) override;
+    void Process(const AudioRenderer::CommandListProcessor& processor);
 
     /**
      * Verify this command's data is valid.
@@ -41,7 +41,7 @@ struct MixRampCommand : ICommand {
      * @param processor - The CommandListProcessor processing this command.
      * @return True if the command is valid, otherwise false.
      */
-    bool Verify(const AudioRenderer::CommandListProcessor& processor) override;
+    bool Verify(const AudioRenderer::CommandListProcessor& processor);
 
     /// Fixed point precision
     u8 precision;
@@ -54,7 +54,7 @@ struct MixRampCommand : ICommand {
     /// Current mix volume
     f32 volume;
     /// Pointer to the previous sample buffer, used for depopping
-    CpuAddr previous_sample;
+    WorkbufferOffset previous_sample{NoWorkbufferOffset};
 };
 
 /**

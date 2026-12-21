@@ -3120,17 +3120,22 @@ bool Memory::ReadBlock(uint64_t src_addr, void * dest_buffer, uint64_t size)
     return impl->ReadBlock(src_addr, dest_buffer, size);
 }
 
-bool Memory::ReadBlockUnsafe(const Common::ProcessAddress src_addr, void * dest_buffer, const std::size_t size)
+bool Memory::ReadBlockUnsafe(const Common::ProcessAddress src_addr, void * dest_buffer, uint64_t size)
 {
     return impl->ReadBlockUnsafe(src_addr, dest_buffer, size);
 }
 
-const u8 * Memory::GetSpan(const VAddr src_addr, const std::size_t size) const
+bool Memory::ReadBlockUnsafe(uint64_t src_addr, void * dest_buffer, uint64_t size)
+{
+    return impl->ReadBlockUnsafe(src_addr, dest_buffer, size);
+}
+
+const u8 * Memory::GetSpan(uint64_t src_addr, uint64_t size) const
 {
     return impl->GetSpan(src_addr, size);
 }
 
-u8 * Memory::GetSpan(const VAddr src_addr, const std::size_t size)
+uint8_t * Memory::GetSpan(uint64_t src_addr, uint64_t size)
 {
     return impl->GetSpan(src_addr, size);
 }
@@ -3145,7 +3150,12 @@ bool Memory::WriteBlock(uint64_t dest_addr, const void * src_buffer, uint64_t si
     return WriteBlock(Common::ProcessAddress{dest_addr}, src_buffer, (std::size_t)size);
 }
 
-bool Memory::WriteBlockUnsafe(const Common::ProcessAddress dest_addr, const void * src_buffer, const std::size_t size)
+bool Memory::WriteBlockUnsafe(const Common::ProcessAddress dest_addr, const void * src_buffer, uint64_t size)
+{
+    return impl->WriteBlockUnsafe(dest_addr, src_buffer, size);
+}
+
+bool Memory::WriteBlockUnsafe(uint64_t dest_addr, const void * src_buffer, uint64_t size)
 {
     return impl->WriteBlockUnsafe(dest_addr, src_buffer, size);
 }

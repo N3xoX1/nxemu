@@ -7,6 +7,8 @@
 #include <mutex>
 #include <span>
 
+#include <nxemu-module-spec/audio.h>
+
 #include "yuzu_audio_core/renderer/behavior/behavior_info.h"
 #include "yuzu_audio_core/renderer/command/command_processing_time_estimator.h"
 #include "yuzu_audio_core/renderer/effect/effect_context.h"
@@ -36,15 +38,8 @@ class KTransferMemory;
 
 namespace AudioCore {
 struct AudioRendererParameterInternal;
-namespace ADSP {
-class ADSP;
-namespace AudioRenderer {
-class AudioRenderer;
-}
-} // namespace ADSP
 
 namespace Renderer {
-using namespace ::AudioCore::ADSP;
 class CommandBuffer;
 
 /**
@@ -220,8 +215,7 @@ public:
 private:
     /// Core system
     Core::System& core;
-    /// Reference to the ADSP's AudioRenderer for communication
-    ::AudioCore::ADSP::AudioRenderer::AudioRenderer& audio_renderer;
+    IAudioRenderer& audio_renderer;
     /// Is this system initialized?
     bool initialized{};
     /// Is this system currently active?

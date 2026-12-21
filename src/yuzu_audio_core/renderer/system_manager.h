@@ -18,13 +18,6 @@ struct EventType;
 class System;
 } // namespace Core
 
-namespace AudioCore::ADSP {
-class ADSP;
-namespace AudioRenderer {
-class AudioRenderer;
-} // namespace AudioRenderer
-} // namespace AudioCore::ADSP
-
 namespace AudioCore::Renderer {
 
 /**
@@ -83,8 +76,7 @@ private:
     std::mutex mutex2{};
     /// Is the system manager thread active?
     std::atomic<bool> active{};
-    /// Reference to the ADSP's AudioRenderer for communication
-    ::AudioCore::ADSP::AudioRenderer::AudioRenderer& audio_renderer;
+    IAudioRenderer& audio_renderer;
 };
 
 } // namespace AudioCore::Renderer

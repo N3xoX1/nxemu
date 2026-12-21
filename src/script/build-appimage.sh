@@ -147,6 +147,7 @@ install_module cpu libnxemu-cpu.so
 install_module video libnxemu-video.so
 install_module operating_system libnxemu-os.so
 install_module input libnxemu-input.so
+install_module audio libnxemu-audio.so
 rm -rf "$appdir/usr/bin/ui" "$appdir/usr/bin/user"
 cp "$runtime_dir/nxemu.lang" "$appdir/usr/bin/nxemu.lang"
 cp "$root/config/game_defaults.json" "$appdir/usr/bin/game_defaults.json"
@@ -166,6 +167,7 @@ done
     --deploy-deps-only "$appdir/usr/bin/modules/video/libnxemu-video.so" \
     --deploy-deps-only "$appdir/usr/bin/modules/operating_system/libnxemu-os.so" \
     --deploy-deps-only "$appdir/usr/bin/modules/input/libnxemu-input.so" \
+    --deploy-deps-only "$appdir/usr/bin/modules/audio/libnxemu-audio.so" \
     --exclude-library 'libGL.so*' \
     --exclude-library 'libGLESv2.so*' \
     --exclude-library 'libEGL.so*' \

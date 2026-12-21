@@ -37,6 +37,13 @@ constexpr f32 BiquadParameterFixedScaleQ14 = 16384.0f; // 1 << 14
 }
 } // namespace
 
+WorkbufferOffset CommandBuffer::WorkbufferOffsetOf(const CpuAddr address) const {
+    if (address == 0) {
+        return NoWorkbufferOffset;
+    }
+    return address - reinterpret_cast<CpuAddr>(workbuffer);
+}
+
 template <typename T, CommandId Id>
 T& CommandBuffer::GenerateStart(const s32 node_id) {
     if (size + sizeof(T) >= command_list.size_bytes()) {
@@ -86,7 +93,7 @@ void CommandBuffer::GeneratePcmInt16Version1Command(const s32 node_id,
         voice_info.wavebuffers[i].Copy(cmd.wave_buffers[i]);
     }
 
-    cmd.voice_state = memory_pool_.Translate(CpuAddr(&voice_state), sizeof(VoiceState));
+    cmd.voice_state = WorkbufferOffsetOf(memory_pool_.Translate(CpuAddr(&voice_state), sizeof(VoiceState)));
 
     GenerateEnd<PcmInt16DataSourceVersion1Command>(cmd);
 }
@@ -110,7 +117,7 @@ void CommandBuffer::GeneratePcmInt16Version2Command(const s32 node_id, VoiceInfo
         voice_info.wavebuffers[i].Copy(cmd.wave_buffers[i]);
     }
 
-    cmd.voice_state = memory_pool->Translate(CpuAddr(&voice_state), sizeof(VoiceState));
+    cmd.voice_state = WorkbufferOffsetOf(memory_pool->Translate(CpuAddr(&voice_state), sizeof(VoiceState)));
 
     GenerateEnd<PcmInt16DataSourceVersion2Command>(cmd);
 }
@@ -136,7 +143,7 @@ void CommandBuffer::GeneratePcmFloatVersion1Command(const s32 node_id,
         voice_info.wavebuffers[i].Copy(cmd.wave_buffers[i]);
     }
 
-    cmd.voice_state = memory_pool_.Translate(CpuAddr(&voice_state), sizeof(VoiceState));
+    cmd.voice_state = WorkbufferOffsetOf(memory_pool_.Translate(CpuAddr(&voice_state), sizeof(VoiceState)));
 
     GenerateEnd<PcmFloatDataSourceVersion1Command>(cmd);
 }
@@ -160,7 +167,7 @@ void CommandBuffer::GeneratePcmFloatVersion2Command(const s32 node_id, VoiceInfo
         voice_info.wavebuffers[i].Copy(cmd.wave_buffers[i]);
     }
 
-    cmd.voice_state = memory_pool->Translate(CpuAddr(&voice_state), sizeof(VoiceState));
+    cmd.voice_state = WorkbufferOffsetOf(memory_pool->Translate(CpuAddr(&voice_state), sizeof(VoiceState)));
 
     GenerateEnd<PcmFloatDataSourceVersion2Command>(cmd);
 }
@@ -183,7 +190,7 @@ void CommandBuffer::GenerateAdpcmVersion1Command(const s32 node_id,
         voice_info.wavebuffers[i].Copy(cmd.wave_buffers[i]);
     }
 
-    cmd.voice_state = memory_pool_.Translate(CpuAddr(&voice_state), sizeof(VoiceState));
+    cmd.voice_state = WorkbufferOffsetOf(memory_pool_.Translate(CpuAddr(&voice_state), sizeof(VoiceState)));
     cmd.data_address = voice_info.data_address.GetReference(true);
     cmd.data_size = voice_info.data_address.GetSize();
 
@@ -208,7 +215,7 @@ void CommandBuffer::GenerateAdpcmVersion2Command(const s32 node_id, VoiceInfo& v
         voice_info.wavebuffers[i].Copy(cmd.wave_buffers[i]);
     }
 
-    cmd.voice_state = memory_pool->Translate(CpuAddr(&voice_state), sizeof(VoiceState));
+    cmd.voice_state = WorkbufferOffsetOf(memory_pool->Translate(CpuAddr(&voice_state), sizeof(VoiceState)));
     cmd.data_address = voice_info.data_address.GetReference(true);
     cmd.data_size = voice_info.data_address.GetSize();
 
@@ -260,8 +267,9 @@ void CommandBuffer::GenerateBiquadFilterCommand(const s32 node_id, VoiceInfo& vo
         cmd.use_float_coefficients = false;
     }
 
-    cmd.state = memory_pool->Translate(CpuAddr(voice_state.biquad_states[biquad_index].data()),
-                                       MaxBiquadFilters * sizeof(VoiceState::BiquadFilterState));
+    cmd.state = WorkbufferOffsetOf(
+        memory_pool->Translate(CpuAddr(voice_state.biquad_states[biquad_index].data()),
+                               MaxBiquadFilters * sizeof(VoiceState::BiquadFilterState)));
 
     cmd.needs_init = !voice_info.biquad_initialized[biquad_index];
     cmd.use_float_processing = use_float_processing;
@@ -306,8 +314,8 @@ void CommandBuffer::GenerateBiquadFilterCommand(const s32 node_id, EffectInfoBas
     // Effects always use the fixed-point coefficient path on the DSP.
     cmd.use_float_coefficients = false;
 
-    cmd.state = memory_pool->Translate(CpuAddr(state),
-                                       MaxBiquadFilters * sizeof(VoiceState::BiquadFilterState));
+    cmd.state = WorkbufferOffsetOf(memory_pool->Translate(
+        CpuAddr(state), MaxBiquadFilters * sizeof(VoiceState::BiquadFilterState)));
 
     cmd.needs_init = needs_init;
     cmd.use_float_processing = use_float_processing;
@@ -343,7 +351,7 @@ void CommandBuffer::GenerateMixRampCommand(const s32 node_id,
     cmd.output_index = output_index;
     cmd.prev_volume = prev_volume;
     cmd.volume = volume;
-    cmd.previous_sample = prev_samples;
+    cmd.previous_sample = WorkbufferOffsetOf(prev_samples);
     cmd.precision = precision;
 
     GenerateEnd<MixRampCommand>(cmd);
@@ -365,7 +373,7 @@ void CommandBuffer::GenerateMixRampGroupedCommand(const s32 node_id, const s16 b
         cmd.volumes[i] = volumes[i];
     }
 
-    cmd.previous_samples = prev_samples;
+    cmd.previous_samples = WorkbufferOffsetOf(prev_samples);
     cmd.precision = precision;
 
     GenerateEnd<MixRampGroupedCommand>(cmd);
@@ -382,10 +390,11 @@ void CommandBuffer::GenerateDepopPrepareCommand(const s32 node_id, const VoiceSt
         cmd.inputs[i] = buffer_offset++;
     }
 
-    cmd.previous_samples = memory_pool->Translate(CpuAddr(voice_state.previous_samples.data()),
-                                                  MaxMixBuffers * sizeof(s32));
+    cmd.previous_samples = WorkbufferOffsetOf(memory_pool->Translate(
+        CpuAddr(voice_state.previous_samples.data()), MaxMixBuffers * sizeof(s32)));
     cmd.buffer_count = buffer_count;
-    cmd.depop_buffer = memory_pool->Translate(CpuAddr(buffer.data()), buffer.size_bytes());
+    cmd.depop_buffer =
+        WorkbufferOffsetOf(memory_pool->Translate(CpuAddr(buffer.data()), buffer.size_bytes()));
 
     GenerateEnd<DepopPrepareCommand>(cmd);
 }
@@ -397,8 +406,8 @@ void CommandBuffer::GenerateDepopForMixBuffersCommand(const s32 node_id, const M
     cmd.input = mix_info.buffer_offset;
     cmd.count = mix_info.buffer_count;
     cmd.decay = mix_info.sample_rate == TargetSampleRate ? 0.96218872f : 0.94369507f;
-    cmd.depop_buffer =
-        memory_pool->Translate(CpuAddr(depop_buffer.data()), mix_info.buffer_count * sizeof(s32));
+    cmd.depop_buffer = WorkbufferOffsetOf(
+        memory_pool->Translate(CpuAddr(depop_buffer.data()), mix_info.buffer_count * sizeof(s32)));
 
     GenerateEnd<DepopForMixBuffersCommand>(cmd);
 }
@@ -425,7 +434,7 @@ void CommandBuffer::GenerateDelayCommand(const s32 node_id, EffectInfoBase& effe
 
             cmd.parameter = parameter;
             cmd.effect_enabled = effect_info.IsEnabled();
-            cmd.state = state_buffer;
+            cmd.state = WorkbufferOffsetOf(state_buffer);
             cmd.workbuffer = effect_info.GetWorkbuffer(-1);
         }
     }
@@ -439,9 +448,10 @@ void CommandBuffer::GenerateUpsampleCommand(const s32 node_id, const s16 buffer_
                                             const u32 sample_count_, const u32 sample_rate_) {
     auto& cmd{GenerateStart<UpsampleCommand, CommandId::Upsample>(node_id)};
 
-    cmd.samples_buffer = memory_pool->Translate(upsampler_info.samples_pos,
-                                                upsampler_info.sample_count * sizeof(s32));
-    cmd.inputs = memory_pool->Translate(CpuAddr(upsampler_info.inputs.data()), MaxChannels);
+    cmd.samples_buffer = WorkbufferOffsetOf(memory_pool->Translate(
+        upsampler_info.samples_pos, upsampler_info.sample_count * sizeof(s32)));
+    cmd.inputs =
+        WorkbufferOffsetOf(memory_pool->Translate(CpuAddr(upsampler_info.inputs.data()), MaxChannels));
     cmd.buffer_count = buffer_count;
     cmd.unk_20 = 0;
     cmd.source_sample_count = sample_count_;
@@ -452,7 +462,8 @@ void CommandBuffer::GenerateUpsampleCommand(const s32 node_id, const s16 buffer_
         upsampler_info.inputs[i] = buffer_offset + inputs[i];
     }
 
-    cmd.upsampler_info = memory_pool->Translate(CpuAddr(&upsampler_info), sizeof(UpsamplerInfo));
+    cmd.upsampler_info =
+        WorkbufferOffsetOf(memory_pool->Translate(CpuAddr(&upsampler_info), sizeof(UpsamplerInfo)));
 
     GenerateEnd<UpsampleCommand>(cmd);
 }
@@ -498,7 +509,8 @@ void CommandBuffer::GenerateAuxCommand(const s32 node_id, EffectInfoBase& effect
 
 void CommandBuffer::GenerateDeviceSinkCommand(const s32 node_id, const s16 buffer_offset,
                                               SinkInfoBase& sink_info, const u32 session_id,
-                                              std::span<s32> samples_buffer) {
+                                              const WorkbufferOffset samples_buffer,
+                                              const u64 samples_buffer_count) {
     auto& cmd{GenerateStart<DeviceSinkCommand, CommandId::DeviceSink>(node_id)};
     const auto& parameter{
         *reinterpret_cast<DeviceSinkInfo::DeviceInParameter*>(sink_info.GetParameter())};
@@ -517,10 +529,11 @@ void CommandBuffer::GenerateDeviceSinkCommand(const s32 node_id, const s16 buffe
         const auto size_{state.upsampler_info->sample_count * parameter.input_count};
         const auto size_bytes{size_ * sizeof(s32)};
         const auto addr{memory_pool->Translate(state.upsampler_info->samples_pos, size_bytes)};
-        cmd.sample_buffer = {reinterpret_cast<s32*>(addr),
-                             (max_input + 1) * state.upsampler_info->sample_count};
+        cmd.sample_buffer = WorkbufferOffsetOf(addr);
+        cmd.sample_buffer_count = (max_input + 1) * state.upsampler_info->sample_count;
     } else {
         cmd.sample_buffer = samples_buffer;
+        cmd.sample_buffer_count = samples_buffer_count;
     }
 
     GenerateEnd<DeviceSinkCommand>(cmd);
@@ -569,7 +582,7 @@ void CommandBuffer::GenerateReverbCommand(const s32 node_id, EffectInfoBase& eff
 
             cmd.parameter = parameter;
             cmd.effect_enabled = effect_info.IsEnabled();
-            cmd.state = state_buffer;
+            cmd.state = WorkbufferOffsetOf(state_buffer);
             cmd.workbuffer = effect_info.GetWorkbuffer(-1);
             cmd.long_size_pre_delay_supported = long_size_pre_delay_supported;
         }
@@ -601,7 +614,7 @@ void CommandBuffer::GenerateI3dl2ReverbCommand(const s32 node_id, EffectInfoBase
 
             cmd.parameter = parameter;
             cmd.effect_enabled = effect_info.IsEnabled();
-            cmd.state = state_buffer;
+            cmd.state = WorkbufferOffsetOf(state_buffer);
             cmd.workbuffer = effect_info.GetWorkbuffer(-1);
         }
     }
@@ -613,8 +626,13 @@ void CommandBuffer::GeneratePerformanceCommand(const s32 node_id, const Performa
                                                const PerformanceEntryAddresses& entry_addresses) {
     auto& cmd{GenerateStart<PerformanceCommand, CommandId::Performance>(node_id)};
 
+    const WorkbufferOffset entry{WorkbufferOffsetOf(entry_addresses.translated_address)};
     cmd.state = state;
-    cmd.entry_address = entry_addresses;
+    if (entry != NoWorkbufferOffset) {
+        cmd.entry_start_time = entry + entry_addresses.entry_start_time_offset;
+        cmd.entry_processed_time = entry + entry_addresses.entry_processed_time_offset;
+        cmd.header_entry_count = entry + entry_addresses.header_entry_count_offset;
+    }
 
     GenerateEnd<PerformanceCommand>(cmd);
 }
@@ -663,7 +681,7 @@ void CommandBuffer::GenerateLightLimiterCommand(
 
             std::memcpy(&cmd.parameter, &parameter, sizeof(LightLimiterInfo::ParameterVersion1));
             cmd.effect_enabled = enabled;
-            cmd.state = state_buffer;
+            cmd.state = WorkbufferOffsetOf(state_buffer);
             cmd.workbuffer = workbuffer;
         }
     }
@@ -688,12 +706,12 @@ void CommandBuffer::GenerateLightLimiterCommand(
 
             cmd.parameter = parameter;
             cmd.effect_enabled = enabled;
-            cmd.state = state_buffer;
+            cmd.state = WorkbufferOffsetOf(state_buffer);
             if (cmd.parameter.statistics_enabled) {
-                cmd.result_state = memory_pool->Translate(
-                    CpuAddr(&statistics), sizeof(LightLimiterInfo::StatisticsInternal));
+                cmd.result_state = WorkbufferOffsetOf(memory_pool->Translate(
+                    CpuAddr(&statistics), sizeof(LightLimiterInfo::StatisticsInternal)));
             } else {
-                cmd.result_state = 0;
+                cmd.result_state = NoWorkbufferOffset;
             }
             cmd.workbuffer = workbuffer;
         }
@@ -718,12 +736,12 @@ void CommandBuffer::GenerateMultitapBiquadFilterCommand(const s32 node_id, Voice
         cmd.use_float_coefficients = false;
     }
 
-    cmd.states[0] =
+    cmd.states[0] = WorkbufferOffsetOf(
         memory_pool->Translate(CpuAddr(voice_state.biquad_states[0].data()),
-                               MaxBiquadFilters * sizeof(VoiceState::BiquadFilterState));
-    cmd.states[1] =
+                               MaxBiquadFilters * sizeof(VoiceState::BiquadFilterState)));
+    cmd.states[1] = WorkbufferOffsetOf(
         memory_pool->Translate(CpuAddr(voice_state.biquad_states[1].data()),
-                               MaxBiquadFilters * sizeof(VoiceState::BiquadFilterState));
+                               MaxBiquadFilters * sizeof(VoiceState::BiquadFilterState)));
 
     cmd.needs_init[0] = !voice_info.biquad_initialized[0];
     cmd.needs_init[1] = !voice_info.biquad_initialized[1];
@@ -768,7 +786,7 @@ void CommandBuffer::GenerateCompressorCommand(s16 buffer_offset, EffectInfoBase&
                 cmd.outputs[channel] = buffer_offset + parameter.outputs[channel];
             }
             cmd.parameter = parameter;
-            cmd.workbuffer = state_buffer;
+            cmd.workbuffer = WorkbufferOffsetOf(state_buffer);
             cmd.enabled = effect_info.IsEnabled();
         }
     }

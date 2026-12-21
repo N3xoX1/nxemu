@@ -23,6 +23,7 @@ set versionFiles[2]="%base_dir%\src\nxemu-os\version.h.in"
 set versionFiles[3]="%base_dir%\src\nxemu-video\version.h.in"
 set versionFiles[4]="%base_dir%\src\nxemu-loader\version.h.in"
 set versionFiles[5]="%base_dir%\src\nxemu-input\version.h.in"
+set versionFiles[6]="%base_dir%\src\nxemu-audio\version.h.in"
 
 :: Check if PowerShell script exists
 set "psScript=%~dp0manage_version_powershell.ps1"

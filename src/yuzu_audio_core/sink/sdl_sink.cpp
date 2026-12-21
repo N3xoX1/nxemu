@@ -14,7 +14,6 @@
 #include "yuzu_common/logging/log.h"
 #include "common/scope_exit.h"
 #include "yuzu_common/common_types.h"
-#include "core/core.h"
 
 namespace AudioCore::Sink {
 namespace {
@@ -65,11 +64,11 @@ public:
      * @param output_device    - Name of the output device to use for this stream.
      * @param input_device     - Name of the input device to use for this stream.
      * @param type_            - Type of this stream.
-     * @param system_          - Core system.
+     * @param host_            - The operating system.
      */
     SDLSinkStream(u32 device_channels_, u32 system_channels_, const std::string& output_device,
-                  const std::string& input_device, StreamType type_, Core::System& system_)
-        : SinkStream{system_, type_} {
+                  const std::string& input_device, StreamType type_, IAudioHost& host_)
+        : SinkStream{host_, type_} {
         system_channels = system_channels_;
         // Recording is stereo; only playback follows the output layout.
         device_channels = type == StreamType::In ? 2 : device_channels_;
@@ -291,11 +290,11 @@ SDLSink::~SDLSink() {
     SDL_RemoveEventWatch(&WatchAudioFormat, &format_changed);
 }
 
-SinkStream* SDLSink::AcquireSinkStream(Core::System& system, u32 system_channels_,
+SinkStream* SDLSink::AcquireSinkStream(IAudioHost& host, u32 system_channels_,
                                        const std::string&, StreamType type) {
     std::scoped_lock lock{streams_mutex};
     SinkStreamPtr& stream = sink_streams.emplace_back(std::make_unique<SDLSinkStream>(
-        GetDeviceChannels(), system_channels_, output_device, input_device, type, system));
+        GetDeviceChannels(), system_channels_, output_device, input_device, type, host));
     stream->SetDeviceVolume(device_volume);
     return stream.get();
 }

@@ -17,15 +17,11 @@
 #include "common/thread.h"
 #include "yuzu_common/common_types.h"
 
-namespace Core {
-class System;
-} // namespace Core
-
 namespace AudioCore::Sink {
 class NullSinkStreamImpl final : public SinkStream {
 public:
-    explicit NullSinkStreamImpl(Core::System& system_, StreamType type_)
-        : SinkStream{system_, type_} {
+    explicit NullSinkStreamImpl(IAudioHost& host_, StreamType type_)
+        : SinkStream{host_, type_} {
         consumer = std::jthread([this](std::stop_token stop_token) { Consume(stop_token); });
     }
     ~NullSinkStreamImpl() override {}
@@ -93,10 +89,10 @@ public:
     explicit NullSink(std::string_view) {}
     ~NullSink() override = default;
 
-    SinkStream* AcquireSinkStream(Core::System& system, u32 system_channels_, const std::string&,
+    SinkStream* AcquireSinkStream(IAudioHost& host, u32 system_channels_, const std::string&,
                                   StreamType type) override {
         SinkStreamPtr& stream =
-            sink_streams.emplace_back(std::make_unique<NullSinkStreamImpl>(system, type));
+            sink_streams.emplace_back(std::make_unique<NullSinkStreamImpl>(host, type));
         stream->SetSystemChannels(system_channels_);
         stream->SetDeviceVolume(device_volume);
         return stream.get();

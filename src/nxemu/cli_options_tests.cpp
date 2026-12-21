@@ -3,6 +3,7 @@
 #include <common/file.h>
 #include <common/json.h>
 #include <filesystem>
+#include <fstream>
 #include <iostream>
 #include <nxemu-core/settings/settings.h>
 #include <stdexcept>
@@ -72,7 +73,7 @@ int main()
         {
             const auto r = Parse({"nxemu", "-c", "alt.config", "--user-dir=D:\\data", "-u", "3", "-p", "1",
                                   "--no-confirm-stop", "--set", "nxemu-video.video.vsync_mode=0",
-                                  "--set=nxemu-os.audio.muted=true", "--set", "Core.LogFilter=*:Debug"});
+                                  "--set=nxemu-audio.audio.muted=true", "--set", "Core.LogFilter=*:Debug"});
             Check(r.ok, "Accept Priority 2 flags");
             Check(r.options.configFile == "alt.config", "Parse -c");
             Check(r.options.userDir == "D:\\data", "Parse --user-dir=");
@@ -133,7 +134,8 @@ int main()
 
             const JsonValue mergedOs = store.GetSettings("nxemu-os");
             Check(mergedOs["system"]["current_user"].asInt64() == 2, "--user overrides nxemu-os.system.current_user");
-            Check(mergedOs["audio"]["volume"].asInt64() == 40, "--audio-volume overrides nxemu-os.audio.volume");
+            const JsonValue mergedAudio = store.GetSettings("nxemu-audio");
+            Check(mergedAudio["audio"]["volume"].asInt64() == 40, "--audio-volume overrides nxemu-audio.audio.volume");
 
             // Simulate an unrelated UI save (e.g. RecentFiles) while a CLI override is active on UI.
             const auto uiRun = Parse({"nxemu", "--set", "UI.StartGamesInFullscreen=true"});
@@ -150,6 +152,7 @@ int main()
             const JsonValue reloaded = store.GetSettings("nxemu-video");
             Check(reloaded["video"]["vsync_mode"].asInt64() == 2, "CLI overrides are never persisted to disk");
             Check(store.GetSettings("nxemu-os").isNull(), "CLI-only section is never persisted to disk");
+            Check(store.GetSettings("nxemu-audio").isNull(), "--audio-volume is never persisted to disk");
             const JsonValue reloadedUi = store.GetSettings("UI");
             Check(reloadedUi["RecentFiles"].size() == 1 && reloadedUi["RecentFiles"][0].asString() == "game.nsp",
                   "Unrelated UI save persists RecentFiles");
@@ -168,6 +171,25 @@ int main()
             std::error_code cleanupErr;
             std::filesystem::remove_all(customUserDir, cleanupErr);
 
+            std::filesystem::remove(file);
+        }
+
+        {
+            {
+                std::ofstream config(file);
+                config << R"({"nxemu-os":{"audio":{"mode":1,"volume":55,"muted":true},"system":{"current_user":1}},)"
+                       << R"("nxemu-audio":{"audio":{"muted":false}}})";
+            }
+            SettingsStore & store = SettingsStore::GetInstance();
+            store.ClearCliOverrides();
+            Check(store.Initialize(file.string().c_str(), directory.string().c_str()), "Initialize store with old audio settings");
+            const JsonValue os = store.GetSettings("nxemu-os");
+            const JsonValue audio = store.GetSettings("nxemu-audio");
+            Check(audio["audio"]["volume"].asInt64() == 55, "Old audio volume moves to nxemu-audio");
+            Check(!audio["audio"]["muted"].asBool(), "A value nxemu-audio already has is kept");
+            Check(!os["audio"].isMember("volume") && !os["audio"].isMember("muted"), "Moved audio settings leave nxemu-os");
+            Check(os["audio"]["mode"].asInt64() == 1, "The system audio mode stays in nxemu-os");
+            Check(os["system"]["current_user"].asInt64() == 1, "Other nxemu-os settings are untouched");
             std::filesystem::remove(file);
         }
     }
