@@ -844,7 +844,7 @@ void TestSection18AcceptanceSuite() {
         const CommandHazardSummary c2 = tracker.EndCommand();
         assert(c2.has_raw && c2.has_waw && c2.latest_raw_producer == c1.serial);
 
-        // Cmd 3: Another PossiblePartial RT draw on Graphics queue -> coalesces Cmd 2, keeps Cmd 1!
+        // Cmd 3: Another PossiblePartial RT draw on Graphics queue -> preserves BOTH Cmd 1 AND Cmd 2!
         assert(tracker.BeginCommand(
             {.kind = CommandClass::Draw, .tick = 1, .queue = QueueId::Graphics}));
         tracker.AddPhysicalAccess({.range = {0x900000, 0x901000},
@@ -855,7 +855,7 @@ void TestSection18AcceptanceSuite() {
         const CommandHazardSummary c3 = tracker.EndCommand();
         assert(c3.raw_producer_count == 2 && c3.waw_producer_count == 2);
 
-        // Cmd 4: PossiblePartial compute store on Compute queue -> MUST keep Cmd 1 AND Cmd 3!
+        // Cmd 4: PossiblePartial compute store on Compute queue -> MUST keep Cmd 1, Cmd 2 AND Cmd 3!
         constexpr QueueId kComputeQueue = static_cast<QueueId>(1);
         constexpr QueueId kHostQueue = static_cast<QueueId>(2);
         assert(tracker.BeginCommand(
@@ -866,27 +866,29 @@ void TestSection18AcceptanceSuite() {
                                    .resource = {.domain = ResourceDomain::Image, .id = 400},
                                    .write_certainty = WriteCertainty::PossiblePartial});
         const CommandHazardSummary c4 = tracker.EndCommand();
-        assert(c4.has_cross_queue && c4.raw_producer_count == 2);
+        assert(c4.has_cross_queue && c4.raw_producer_count == 3);
 
-        // Live producers must include ALL THREE: c1 (ProvenFull), c3 (Graphics), c4 (Compute)!
+        // Live producers must include ALL FOUR: c1 (ProvenFull), c2 & c3 (Graphics), c4 (Compute)!
         const std::vector<PhysicalDependencyTracker::LiveSpanOwner> owners =
             tracker.QueryLiveProducers({0x900000, 0x901000});
-        assert(owners.size() == 3);
+        assert(owners.size() == 4);
         assert(owners[0].cmd.serial == c1.serial &&
                owners[0].write_certainty == WriteCertainty::ProvenFull);
-        assert(owners[1].cmd.serial == c3.serial &&
+        assert(owners[1].cmd.serial == c2.serial &&
                owners[1].write_certainty == WriteCertainty::PossiblePartial);
-        assert(owners[2].cmd.serial == c4.serial &&
+        assert(owners[2].cmd.serial == c3.serial &&
                owners[2].write_certainty == WriteCertainty::PossiblePartial);
+        assert(owners[3].cmd.serial == c4.serial &&
+               owners[3].write_certainty == WriteCertainty::PossiblePartial);
 
-        // Cmd 5: Readback sees all 3 live producers (raw_producer_count == 3).
+        // Cmd 5: Readback sees all 4 live producers (raw_producer_count == 4).
         assert(tracker.BeginCommand(
             {.kind = CommandClass::CpuReadback, .tick = 3, .queue = kHostQueue}));
         tracker.AddPhysicalAccess({.range = {0x900000, 0x901000},
                                    .intent = AccessIntent::Read,
                                    .stage = AccessStage::Host});
         const CommandHazardSummary c5 = tracker.EndCommand();
-        assert(c5.has_raw && c5.raw_producer_count == 3 && c5.latest_raw_producer == c4.serial);
+        assert(c5.has_raw && c5.raw_producer_count == 4 && c5.latest_raw_producer == c4.serial);
         AssertOracleClean(tracker.GetStats());
     }
 
@@ -1714,7 +1716,183 @@ static void TestDependencyBounds() {
     assert(ImageByteBounds(2048, 1024, 2, offsets, sub).Size() == 2048);
 }
 
+static void TestReview2BatchA() {
+    // Point 1 (repro from probe.cpp): two partial writers targeting different bytes within the
+    // same declared SSBO range [4096, 5120) must preserve BOTH producers.
+    {
+        PhysicalDependencyTracker tracker;
+        tracker.SetEnabled(true);
+        tracker.SetOracleEnabled(true);
+
+        assert(tracker.BeginCommand({.kind = CommandClass::Compute, .tick = 10}));
+        tracker.AddPhysicalAccess({.range = {4096, 5120},
+                                   .intent = AccessIntent::Write,
+                                   .stage = AccessStage::Storage,
+                                   .write_certainty = WriteCertainty::PossiblePartial});
+        const CommandHazardSummary a = tracker.EndCommand();
+
+        assert(tracker.BeginCommand({.kind = CommandClass::Compute, .tick = 10}));
+        tracker.AddPhysicalAccess({.range = {4096, 5120},
+                                   .intent = AccessIntent::Write,
+                                   .stage = AccessStage::Storage,
+                                   .write_certainty = WriteCertainty::PossiblePartial});
+        const CommandHazardSummary b = tracker.EndCommand();
+        assert(b.has_waw && b.latest_waw_producer == a.serial);
+
+        const std::vector<PhysicalDependencyTracker::LiveSpanOwner> live =
+            tracker.QueryLiveProducers({4096, 4608});
+        assert(live.size() == 2);
+        assert(live[0].cmd.serial == a.serial && !live[0].transitive_frontier);
+        assert(live[1].cmd.serial == b.serial && !live[1].transitive_frontier);
+
+        assert(tracker.BeginCommand({.kind = CommandClass::Draw, .tick = 10}));
+        tracker.AddPhysicalAccess({.range = {4096, 4608},
+                                   .intent = AccessIntent::Read,
+                                   .stage = AccessStage::Storage});
+        const CommandHazardSummary read = tracker.EndCommand();
+        assert(read.has_raw && read.raw_producer_count == 2 && read.producer_sets_complete);
+        assert(!read.has_transitive_frontier && read.latest_raw_producer == b.serial);
+
+        // Splitting a partial group with a ProvenFull middle write preserves both producers on
+        // the surviving left and right remainders.
+        assert(tracker.BeginCommand({.kind = CommandClass::BufferClear, .tick = 11}));
+        tracker.AddPhysicalAccess({.range = {4352, 4608},
+                                   .intent = AccessIntent::Write,
+                                   .stage = AccessStage::Transfer,
+                                   .write_certainty = WriteCertainty::ProvenFull});
+        (void)tracker.EndCommand();
+
+        const auto left_live = tracker.QueryLiveProducers({4096, 4352});
+        const auto right_live = tracker.QueryLiveProducers({4608, 5120});
+        assert(left_live.size() == 2 && left_live[0].cmd.serial == a.serial &&
+               left_live[1].cmd.serial == b.serial);
+        assert(right_live.size() == 2 && right_live[0].cmd.serial == a.serial &&
+               right_live[1].cmd.serial == b.serial);
+        AssertOracleClean(tracker.GetStats());
+    }
+
+    // Point 1 bounded accumulation: > 64 proven-ordered same-queue partial writes on the exact
+    // same resource/range compress into 1 spatial entry with an explicit transitive frontier,
+    // bounded memory, clean partial pruning, and 0 oracle mismatches.
+    {
+        PhysicalDependencyTracker tracker;
+        tracker.SetEnabled(true);
+        tracker.SetOracleEnabled(true);
+        tracker.SetPruneOnComplete(true);
+
+        const ResourceRef rt{.domain = ResourceDomain::Image, .id = 900, .version = 1};
+        for (std::uint64_t i = 1; i <= 100; ++i) {
+            assert(tracker.BeginCommand({.kind = CommandClass::Draw, .tick = 1 + (i - 1) / 50}));
+            tracker.AddPhysicalAccess({.range = {0x40000, 0x41000},
+                                       .intent = AccessIntent::Write,
+                                       .stage = AccessStage::RenderTarget,
+                                       .resource = rt,
+                                       .write_certainty = WriteCertainty::PossiblePartial});
+            (void)tracker.EndCommand();
+        }
+        assert(tracker.GetStats().live_entries == 1);
+        const auto owners = tracker.QueryLiveProducers({0x40000, 0x41000});
+        assert(owners.size() == 64 && owners.back().transitive_frontier &&
+               owners.back().cmd.serial == 100);
+
+        assert(tracker.BeginCommand({.kind = CommandClass::Compute, .tick = 2}));
+        tracker.AddPhysicalAccess({.range = {0x40000, 0x41000},
+                                   .intent = AccessIntent::Read,
+                                   .stage = AccessStage::Texture,
+                                   .resource = rt});
+        const CommandHazardSummary rd = tracker.EndCommand();
+        assert(rd.has_raw && rd.has_transitive_frontier && !rd.producer_sets_complete);
+        assert(rd.latest_raw_producer == 100 && rd.has_cross_tick);
+
+        // Pruning tick 1 removes the compressed tick-1 frontier and leaves exact tick-2 members.
+        tracker.PruneCompleted(TimelinePoint::Single(QueueId::Graphics, 1));
+        const auto after_t1 = tracker.QueryLiveProducers({0x40000, 0x41000});
+        assert(after_t1.size() == 50 && !after_t1.back().transitive_frontier);
+        assert(after_t1.front().cmd.serial == 51 && after_t1.back().cmd.serial == 100);
+
+        tracker.PruneCompleted(TimelinePoint::Single(QueueId::Graphics, 2));
+        assert(tracker.QueryLiveProducers({0x40000, 0x41000}).empty());
+        assert(tracker.GetStats().live_entries == 0);
+        AssertOracleClean(tracker.GetStats());
+    }
+
+    // Point 2 (repro from probe.cpp): interleaved recordings mark ordering_uncertain and never
+    // coalesce or discard earlier partial ownership.
+    {
+        PhysicalDependencyTracker tracker;
+        tracker.SetEnabled(true);
+        tracker.SetOracleEnabled(true);
+
+        assert(tracker.BeginCommand({.kind = CommandClass::Compute, .tick = 10}));
+        tracker.AddPhysicalAccess({.range = {4096, 5120},
+                                   .intent = AccessIntent::Write,
+                                   .stage = AccessStage::Storage,
+                                   .write_certainty = WriteCertainty::PossiblePartial});
+        CommandHazardSummary other_sum{};
+        std::thread other([&] {
+            assert(tracker.BeginCommand({.kind = CommandClass::Compute, .tick = 10}));
+            tracker.AddPhysicalAccess({.range = {4096, 5120},
+                                       .intent = AccessIntent::Write,
+                                       .stage = AccessStage::Storage,
+                                       .write_certainty = WriteCertainty::ProvenFull});
+            other_sum = tracker.EndCommand();
+        });
+        other.join();
+        const CommandHazardSummary first_sum = tracker.EndCommand();
+        assert(other_sum.has_unknown && first_sum.has_unknown);
+
+        const auto live = tracker.QueryLiveProducers({4096, 4608});
+        bool saw_other = false;
+        bool saw_first = false;
+        for (const auto& item : live) {
+            if (!item.unknown && item.cmd.serial == other_sum.serial) {
+                saw_other = true;
+                assert(item.cmd.ordering_uncertain);
+            }
+            if (!item.unknown && item.cmd.serial == first_sum.serial) {
+                saw_first = true;
+                assert(item.cmd.ordering_uncertain);
+            }
+        }
+        assert(saw_other && saw_first);
+
+        assert(tracker.BeginCommand({.kind = CommandClass::Draw, .tick = 10}));
+        tracker.AddPhysicalAccess({.range = {4096, 4608},
+                                   .intent = AccessIntent::Read,
+                                   .stage = AccessStage::Storage});
+        const CommandHazardSummary read = tracker.EndCommand();
+        assert(read.has_raw && read.raw_producer_count == 2 && read.producer_sets_complete);
+        AssertOracleClean(tracker.GetStats());
+    }
+
+    // Point 3: partial CPU write following a GPU write preserves prior GPU producer.
+    {
+        PhysicalDependencyTracker tracker;
+        tracker.SetEnabled(true);
+        tracker.SetOracleEnabled(true);
+
+        assert(tracker.BeginCommand({.kind = CommandClass::Compute, .tick = 1}));
+        tracker.AddPhysicalAccess({.range = {0x20000, 0x21000},
+                                   .intent = AccessIntent::Write,
+                                   .stage = AccessStage::Storage,
+                                   .write_certainty = WriteCertainty::ProvenFull});
+        const CommandHazardSummary gpu_w = tracker.EndCommand();
+
+        assert(tracker.BeginCommand({.kind = CommandClass::CpuWrite, .tick = 2}));
+        tracker.AddPhysicalAccess({.range = {0x20000, 0x21000},
+                                   .intent = AccessIntent::Write,
+                                   .stage = AccessStage::Host,
+                                   .write_certainty = WriteCertainty::PossiblePartial});
+        (void)tracker.EndCommand();
+
+        const auto owners = tracker.QueryLiveProducers({0x20000, 0x21000});
+        assert(owners.size() == 2 && owners[0].cmd.serial == gpu_w.serial);
+        AssertOracleClean(tracker.GetStats());
+    }
+}
+
 int main() {
+    TestReview2BatchA();
     TestDependencyBounds();
     TestBoundedBookkeeping();
     TestPublicationFence();

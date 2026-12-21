@@ -1281,6 +1281,23 @@ bool RasterizerVulkan::OnCPUWrite(DAddr addr, u64 size) {
     }
 
     pipeline_cache.InvalidateRegion(addr, size);
+    if (caches != VideoCommon::CacheType::None && coherence_manager.DependenciesEnabled() &&
+        !VideoCommon::Coherence::Manager::IsMappingInvalidationActive()) [[unlikely]] {
+        // Direct CPU fault handled without deferring to GPUDirtyMemoryManager / OnCacheInvalidation.
+        VideoCommon::Coherence::PhysicalDependencyTracker& deps = coherence_manager.Dependencies();
+        VideoCommon::Coherence::ScopedDependencyCommand cmd(
+            &deps, VideoCommon::Coherence::CommandDescriptor{
+                       .kind = VideoCommon::Coherence::CommandClass::CpuWrite,
+                       .tick = scheduler.CurrentTick(),
+                       .mapping_gen = coherence_manager.MappingGeneration(),
+                   });
+        if (cmd.Owns()) {
+            deps.AddDeviceAccess(device_memory, addr, size,
+                                 VideoCommon::Coherence::AccessIntent::Write,
+                                 VideoCommon::Coherence::AccessStage::Host, {}, {},
+                                 VideoCommon::Coherence::WriteCertainty::PossiblePartial);
+        }
+    }
     return false;
 }
 
@@ -1374,7 +1391,7 @@ void RasterizerVulkan::UnmapMemory(DAddr addr, u64 size) {
     }
     {
         std::scoped_lock lock{buffer_cache.mutex};
-        buffer_cache.WriteMemory(addr, size);
+        buffer_cache.InvalidateMemory(addr, size);
     }
     pipeline_cache.OnCacheInvalidation(addr, size);
 }

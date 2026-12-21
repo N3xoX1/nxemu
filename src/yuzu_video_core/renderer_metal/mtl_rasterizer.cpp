@@ -1685,7 +1685,7 @@ void RasterizerMetal::ResolveOcclusionQueries(bool wait) {
                     Common::AlignUp(query.device_addr + bytes, Core::DEVICE_PAGESIZE);
                 if (!m_buffer_cache.IsRegionGpuModified(aligned_start,
                                                         aligned_end - aligned_start)) {
-                    m_buffer_cache.WriteMemory(query.device_addr, bytes);
+                    m_buffer_cache.InvalidateMemory(query.device_addr, bytes);
                 }
             }
         }
@@ -1898,7 +1898,7 @@ void RasterizerMetal::Query(const VideoCommon::IR::QueryCommand& command) {
                     Common::AlignUp(device_addr + sync_bytes, Core::DEVICE_PAGESIZE);
                 if (!m_buffer_cache.IsRegionGpuModified(aligned_start,
                                                         aligned_end - aligned_start)) {
-                    m_buffer_cache.WriteMemory(device_addr, sync_bytes);
+                    m_buffer_cache.InvalidateMemory(device_addr, sync_bytes);
                 }
             }
         }
@@ -2215,7 +2215,7 @@ void RasterizerMetal::InvalidateRegion(DAddr addr, u64 size, CacheType which) {
 
 void RasterizerMetal::InnerInvalidation(
     std::span<const std::pair<DAddr, std::size_t>> sequences) {
-    InvalidateSequences(sequences);
+    InvalidateSequences(sequences, false);
     // Copy and inline engines wrote these bytes, maybe where no host buffer holds them
     m_buffer_cache.NoteEngineWrite();
 }
@@ -2223,11 +2223,11 @@ void RasterizerMetal::InnerInvalidation(
 void RasterizerMetal::InnerConstBufferInvalidation(
     std::span<const std::pair<DAddr, std::size_t>> sequences) {
     // Maxwell3D journals constant buffer uploads for the bindings that read them
-    InvalidateSequences(sequences);
+    InvalidateSequences(sequences, true);
 }
 
 void RasterizerMetal::InvalidateSequences(
-    std::span<const std::pair<DAddr, std::size_t>> sequences) {
+    std::span<const std::pair<DAddr, std::size_t>> sequences, bool const_buffer_uploads) {
     // Overridden purely for the LOCKING: the base class takes a pair of
     // cache-mutex round-trips per page rather than per batch.
     if (m_pending_occlusion_count.load(std::memory_order_acquire) != 0) {
@@ -2250,7 +2250,12 @@ void RasterizerMetal::InvalidateSequences(
             if (addr == 0 || size == 0) {
                 continue;
             }
-            m_buffer_cache.WriteMemory(addr, size);
+            m_buffer_cache.WriteMemoryProvenFull(
+                addr, size,
+                const_buffer_uploads ? VideoCommon::Coherence::CommandClass::CpuWrite
+                                     : VideoCommon::Coherence::CommandClass::InlineUpload,
+                const_buffer_uploads ? VideoCommon::Coherence::AccessStage::Host
+                                     : VideoCommon::Coherence::AccessStage::Transfer);
         }
     }
     for (const auto& [addr, size] : sequences) {
@@ -2331,6 +2336,23 @@ bool RasterizerMetal::OnCPUWrite(PAddr addr, u64 size) {
         std::scoped_lock lock{m_texture_cache.mutex};
         m_texture_cache.WriteMemory(addr, size);
     }
+    if (caches != CacheType::None && m_coherence_manager.DependenciesEnabled() &&
+        !VideoCommon::Coherence::Manager::IsMappingInvalidationActive()) [[unlikely]] {
+        VideoCommon::Coherence::PhysicalDependencyTracker& deps =
+            m_coherence_manager.Dependencies();
+        VideoCommon::Coherence::ScopedDependencyCommand cmd(
+            &deps, VideoCommon::Coherence::CommandDescriptor{
+                       .kind = VideoCommon::Coherence::CommandClass::CpuWrite,
+                       .tick = m_scheduler.CurrentTick(),
+                       .mapping_gen = m_coherence_manager.MappingGeneration(),
+                   });
+        if (cmd.Owns()) {
+            deps.AddDeviceAccess(m_device_memory, addr, size,
+                                 VideoCommon::Coherence::AccessIntent::Write,
+                                 VideoCommon::Coherence::AccessStage::Host, {}, {},
+                                 VideoCommon::Coherence::WriteCertainty::PossiblePartial);
+        }
+    }
     return false;
 }
 
@@ -2352,7 +2374,7 @@ void RasterizerMetal::UnmapMemory(DAddr addr, u64 size) {
     }
     {
         std::scoped_lock lock{m_buffer_cache.mutex};
-        m_buffer_cache.WriteMemory(addr, size);
+        m_buffer_cache.InvalidateMemory(addr, size);
     }
     m_pipeline_cache.OnCacheInvalidation(addr, size);
 }

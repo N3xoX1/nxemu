@@ -204,7 +204,8 @@ private:
     void ResolveOcclusionQueriesAt(GPUVAddr gpu_addr, u64 size);
     /// Invalidates pending occlusion queries overlapping a CPU write / invalidation / unmap.
     void InvalidatePendingOcclusion(DAddr addr, u64 size);
-    void InvalidateSequences(std::span<const std::pair<DAddr, std::size_t>> sequences);
+    void InvalidateSequences(std::span<const std::pair<DAddr, std::size_t>> sequences,
+                             bool const_buffer_uploads);
 
     struct PendingOcclusion {
         u64 tick;

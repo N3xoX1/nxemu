@@ -150,6 +150,14 @@ void BufferCache<P>::TickFrame() {
 }
 
 template <class P>
+void BufferCache<P>::InvalidateMemory(DAddr device_addr, u64 size) {
+    DiscardOverwrittenGpuData(device_addr, size);
+    memory_tracker.MarkRegionAsCpuModified(device_addr, size);
+    MarkBuffersCpuDirty(device_addr, size);
+    content_signal.Raise();
+}
+
+template <class P>
 void BufferCache<P>::WriteMemory(DAddr device_addr, u64 size) {
     if (coherence_manager.DependenciesEnabled() &&
         !Coherence::Manager::IsMappingInvalidationActive()) [[unlikely]] {
@@ -160,13 +168,35 @@ void BufferCache<P>::WriteMemory(DAddr device_addr, u64 size) {
                        .tick = runtime.CurrentTick(),
                        .mapping_gen = coherence_manager.MappingGeneration(),
                    });
-        deps.AddDeviceAccess(device_memory, device_addr, size, Coherence::AccessIntent::Write,
-                             Coherence::AccessStage::Host);
+        if (cmd.Owns()) {
+            // Page/block-granularity CPU invalidations do not prove every byte was overwritten.
+            deps.AddDeviceAccess(device_memory, device_addr, size, Coherence::AccessIntent::Write,
+                                 Coherence::AccessStage::Host, {}, {},
+                                 Coherence::WriteCertainty::PossiblePartial);
+        }
     }
-    DiscardOverwrittenGpuData(device_addr, size);
-    memory_tracker.MarkRegionAsCpuModified(device_addr, size);
-    MarkBuffersCpuDirty(device_addr, size);
-    content_signal.Raise();
+    InvalidateMemory(device_addr, size);
+}
+
+template <class P>
+void BufferCache<P>::WriteMemoryProvenFull(DAddr device_addr, u64 size,
+                                           Coherence::CommandClass kind,
+                                           Coherence::AccessStage stage) {
+    if (coherence_manager.DependenciesEnabled() &&
+        !Coherence::Manager::IsMappingInvalidationActive()) [[unlikely]] {
+        Coherence::PhysicalDependencyTracker& deps = coherence_manager.Dependencies();
+        Coherence::ScopedDependencyCommand cmd(
+            &deps, Coherence::CommandDescriptor{
+                       .kind = kind,
+                       .tick = runtime.CurrentTick(),
+                       .mapping_gen = coherence_manager.MappingGeneration(),
+                   });
+        if (cmd.Owns()) {
+            deps.AddDeviceAccess(device_memory, device_addr, size, Coherence::AccessIntent::Write,
+                                 stage, {}, {}, Coherence::WriteCertainty::ProvenFull);
+        }
+    }
+    InvalidateMemory(device_addr, size);
 }
 
 template <class P>
@@ -179,11 +209,23 @@ void BufferCache<P>::EngineWriteMemory(DAddr device_addr, u64 size) {
                                  .tick = runtime.CurrentTick(),
                                  .mapping_gen = coherence_manager.MappingGeneration(),
                              });
-        deps.AddDeviceAccess(device_memory, device_addr, size, Coherence::AccessIntent::Write,
-                             Coherence::AccessStage::Transfer);
+        if (dep_cmd.Owns()) {
+            deps.AddDeviceAccess(device_memory, device_addr, size, Coherence::AccessIntent::Write,
+                                 Coherence::AccessStage::Transfer, {}, {},
+                                 Coherence::WriteCertainty::ProvenFull);
+        }
     }
-    ConstBufferWriteMemory(device_addr, size);
+    ConstBufferWriteMemoryImpl(device_addr, size);
     NoteEngineWrite();
+}
+
+template <class P>
+void BufferCache<P>::ConstBufferWriteMemoryImpl(DAddr device_addr, u64 size) {
+    DiscardOverwrittenGpuData(device_addr, size);
+    // Guest stores still fault here: untracking would only be undone by the next upload
+    memory_tracker.MarkRegionAsCpuModifiedKeepTracking(device_addr, size);
+    MarkBuffersCpuDirty(device_addr, size);
+    had_const_buffer_write = true;
 }
 
 template <class P>
@@ -197,14 +239,13 @@ void BufferCache<P>::ConstBufferWriteMemory(DAddr device_addr, u64 size) {
                        .tick = runtime.CurrentTick(),
                        .mapping_gen = coherence_manager.MappingGeneration(),
                    });
-        deps.AddDeviceAccess(device_memory, device_addr, size, Coherence::AccessIntent::Write,
-                             Coherence::AccessStage::Host);
+        if (cmd.Owns()) {
+            deps.AddDeviceAccess(device_memory, device_addr, size, Coherence::AccessIntent::Write,
+                                 Coherence::AccessStage::Host, {}, {},
+                                 Coherence::WriteCertainty::ProvenFull);
+        }
     }
-    DiscardOverwrittenGpuData(device_addr, size);
-    // Guest stores still fault here: untracking would only be undone by the next upload
-    memory_tracker.MarkRegionAsCpuModifiedKeepTracking(device_addr, size);
-    MarkBuffersCpuDirty(device_addr, size);
-    had_const_buffer_write = true;
+    ConstBufferWriteMemoryImpl(device_addr, size);
 }
 
 template <class P>
@@ -246,7 +287,8 @@ u64 BufferCache<P>::WriteMemoryAhead(DAddr device_addr, u64 size) {
         }
     }
     if (clean != 0) {
-        WriteMemory(device_addr, clean);
+        // Preventive ahead invalidation: no CPU write has occurred on these pages yet.
+        InvalidateMemory(device_addr, clean);
     }
     return clean;
 }
@@ -255,7 +297,27 @@ template <class P>
 void BufferCache<P>::CoarseWriteMemory(DAddr device_addr, u64 size) {
     // The OS keeps watching harvested pages. Keep them tracked across the next upload.
     coherence_manager.ForEachBufferGpuModifiedNotInRange(
-        device_addr, size, [&](DAddr start, DAddr end) { EngineWriteMemory(start, end - start); });
+        device_addr, size, [&](DAddr start, DAddr end) {
+            const u64 length = end - start;
+            if (coherence_manager.DependenciesEnabled() &&
+                !Coherence::Manager::IsMappingInvalidationActive()) [[unlikely]] {
+                Coherence::PhysicalDependencyTracker& deps = coherence_manager.Dependencies();
+                Coherence::ScopedDependencyCommand cmd(
+                    &deps, Coherence::CommandDescriptor{
+                               .kind = Coherence::CommandClass::CpuWrite,
+                               .tick = runtime.CurrentTick(),
+                               .mapping_gen = coherence_manager.MappingGeneration(),
+                           });
+                if (cmd.Owns()) {
+                    deps.AddDeviceAccess(device_memory, start, length,
+                                         Coherence::AccessIntent::Write,
+                                         Coherence::AccessStage::Host, {}, {},
+                                         Coherence::WriteCertainty::PossiblePartial);
+                }
+            }
+            ConstBufferWriteMemoryImpl(start, length);
+            NoteEngineWrite();
+        });
 }
 
 template <class P>

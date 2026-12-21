@@ -250,6 +250,7 @@ struct CommandRecord {
     std::uint64_t mapping_gen = 0;
     std::uint64_t gpu_mapping_gen = 0;
     std::uint64_t address_space = 0;
+    bool ordering_uncertain = false;
 };
 
 struct PhysicalAccess {
@@ -277,6 +278,9 @@ struct CommandHazardSummary {
     // A negative alias/tick result is not proof of independence for an unknown extent.
     bool has_unknown = false;
     bool producer_sets_complete = true;
+    // True when >= 1 proven-ordered same-queue partial-write group hit saturation and folded
+    // older producers into its FIFO ordering frontier (ordering preserved, identities incomplete).
+    bool has_transitive_frontier = false;
     // A graphics tick is a retention fence, not a proof of host visibility.
     bool has_host_dependency = false;
     bool pending_host_publication = false;
@@ -489,6 +493,9 @@ public:
     // Check identities, including intermediate producers with the same count and maximum.
     bool IncludesProducers(std::span<const std::uint64_t> raw,
                            std::span<const std::uint64_t> waw, std::uint64_t offset);
+    bool ProducersSubsetOfExpected(std::span<const std::uint64_t> raw,
+                                   std::span<const std::uint64_t> waw,
+                                   std::uint64_t offset);
 
     void Reset() {
         m_commands.clear();
@@ -507,9 +514,6 @@ public:
 private:
     static bool AccessesOverlap(const PhysicalAccess& a, const PhysicalAccess& b) noexcept;
     static bool WriteSubsumes(const PhysicalAccess& writer, const PhysicalAccess& older) noexcept;
-    static bool PartialWriteSupersedes(const CommandRecord& newer_cmd, const PhysicalAccess& newer,
-                                       const CommandRecord& older_cmd,
-                                       const PhysicalAccess& older) noexcept;
 
     std::vector<RecordedCommand> m_commands;
     std::vector<std::uint64_t> m_raw;
@@ -750,6 +754,7 @@ public:
         WriteCertainty write_certainty = WriteCertainty::ProvenFull;
         AccessStage stage{};
         bool unknown = false;
+        bool transitive_frontier = false;
     };
 
     /// Reclaims live entries belonging to commands whose submission tick on their queue has
@@ -790,6 +795,29 @@ private:
         Huge = 3,
     };
 
+    static constexpr std::size_t kMaxExactPartialProducers = 64;
+    static constexpr std::uint32_t kNoGroup = std::numeric_limits<std::uint32_t>::max();
+
+    struct PartialMember {
+        std::uint64_t serial = 0;
+        std::uint64_t tick = 0;
+        std::uint32_t pass_id = 0;
+        CommandClass kind = CommandClass::Draw;
+        bool unconsumed = true;
+    };
+
+    struct PartialGroup {
+        std::vector<PartialMember> members;
+        std::uint64_t indexed_tick = 0;
+        std::uint64_t compressed_max_tick = 0;
+        std::uint64_t compressed_sample_tick = 0;
+        std::uint32_t compressed_sample_pass = 0;
+        bool compressed = false;
+        bool compressed_has_host = false;
+        bool compressed_mixed_tick = false;
+        bool compressed_mixed_pass = false;
+    };
+
     struct LiveEntry {
         PhysicalAccess access{};
         CommandRecord cmd{};
@@ -798,6 +826,7 @@ private:
         bool unconsumed = false;
         SpatialTier tier = SpatialTier::Page;
         std::uint32_t tick_slot = 0;
+        std::uint32_t group_id = kNoGroup;
     };
 
     struct ProducerTrack {
@@ -845,6 +874,7 @@ private:
         static constexpr std::uint8_t kMixedTick = 1u << 4;
         static constexpr std::uint8_t kMixedPass = 1u << 5;
         static constexpr std::uint8_t kSingleSerial = 1u << 6;
+        static constexpr std::uint8_t kHasCompressed = 1u << 7;
 
         std::vector<std::uint32_t> entries;
         std::vector<std::uint64_t> serials;
@@ -870,6 +900,7 @@ private:
         bool has_multiple_resources = false;
         bool mixed_tick = false;
         bool mixed_pass = false;
+        bool has_compressed = false;
         std::vector<std::uint64_t> serials;
         std::uint32_t distinct_count = 0;
         std::uint64_t distinct_hash = 0;
@@ -989,9 +1020,24 @@ private:
 
     // Index helpers (caller holds m_mutex).
     std::uint32_t AllocEntry(const PhysicalAccess& access, const CommandRecord& cmd);
+    std::uint32_t AllocEntryWithGroup(const PhysicalAccess& access, const CommandRecord& cmd,
+                                      const PartialGroup& group);
     void FreeEntry(std::uint32_t entry_id);
     void IndexEntry(std::uint32_t entry_id);
     void UnindexEntry(std::uint32_t entry_id);
+    void MarkEntryDirty(std::uint32_t entry_id);
+    void IncrementSerialRef(std::map<std::uint64_t, LiveSerialRef>& serial_map,
+                            const CommandRecord& cmd);
+    void DecrementSerialRef(std::map<std::uint64_t, LiveSerialRef>& serial_map,
+                            std::uint64_t serial);
+    std::uint32_t AllocPartialGroup();
+    void FreePartialGroup(std::uint32_t group_id);
+    [[nodiscard]] std::uint64_t EntryIndexedTickLocked(const LiveEntry& e) const noexcept;
+    void UnlinkTickLocked(std::uint32_t id, QueueId queue, std::uint64_t tick);
+    bool TryAppendPartialProducerLocked(const PhysicalAccess& access, const CommandRecord& cmd);
+    [[nodiscard]] bool IsEntryCompletedLocked(const LiveEntry& e,
+                                              const TimelinePoint& completed) const noexcept;
+    std::size_t PrunePartialGroupLocked(std::uint32_t entry_id, const TimelinePoint& completed);
     SpatialIndex& IndexForAccess(const PhysicalAccess& access) noexcept {
         if (access.intent == AccessIntent::Write) {
             return access.write_certainty == WriteCertainty::ProvenFull ? m_write_index
@@ -1008,9 +1054,6 @@ private:
     static bool AccessesOverlap(const PhysicalAccess& a, const PhysicalAccess& b) noexcept;
     static bool WriteSubsumes(const PhysicalAccess& writer, const PhysicalAccess& older) noexcept;
     static bool ReadSubsumes(const PhysicalAccess& newer, const PhysicalAccess& older) noexcept;
-    static bool PartialWriteSupersedes(const CommandRecord& newer_cmd, const PhysicalAccess& newer,
-                                       const CommandRecord& older_cmd,
-                                       const PhysicalAccess& older) noexcept;
     static bool IsAliasConflict(const PhysicalAccess& producer,
                                 const PhysicalAccess& consumer) noexcept;
     struct CachedSpan {
@@ -1087,9 +1130,12 @@ private:
     // Write vs Read). Homogeneous pages retain the complete list of serials.
     std::vector<LiveEntry> m_entries;
     std::vector<std::uint32_t> m_free_entries;
+    std::vector<PartialGroup> m_partial_groups;
+    std::vector<std::uint32_t> m_free_partial_groups;
+    std::size_t m_compressed_group_count = 0;
     using TickIndex = std::map<std::uint64_t, std::vector<std::uint32_t>>;
     std::array<TickIndex, kMaxLifetimeQueues> m_entries_by_tick;
-    void IndexTick(std::uint32_t id, const CommandRecord& cmd);
+    void IndexTick(std::uint32_t id, QueueId queue, std::uint64_t tick);
     std::size_t m_live_entry_count = 0;
     SpatialIndex m_write_index;         // ProvenFull writes
     SpatialIndex m_partial_write_index; // PossiblePartial writes
@@ -1190,6 +1236,10 @@ public:
 
     [[nodiscard]] bool Active() const noexcept {
         return m_tracker != nullptr && m_tracker->Enabled();
+    }
+
+    [[nodiscard]] bool Owns() const noexcept {
+        return m_owns;
     }
 
 private:
