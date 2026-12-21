@@ -3312,7 +3312,7 @@ u32 CommandProcessingTimeEstimatorVersion5::Estimate(
     switch (sample_count) {
     case 160:
         if (command.enabled) {
-            if (command.parameter.processing_mode == LightLimiterInfo::ProcessingMode::Mode0) {
+            if (command.parameter.processing_mode == LightLimiterProcessingMode::Mode0) {
                 if (command.parameter.statistics_enabled) {
                     switch (command.parameter.channel_count) {
                     case 1:
@@ -3347,7 +3347,7 @@ u32 CommandProcessingTimeEstimatorVersion5::Estimate(
                     }
                 }
             } else if (command.parameter.processing_mode ==
-                       LightLimiterInfo::ProcessingMode::Mode1) {
+                       LightLimiterProcessingMode::Mode1) {
                 if (command.parameter.statistics_enabled) {
                     switch (command.parameter.channel_count) {
                     case 1:
@@ -3402,7 +3402,7 @@ u32 CommandProcessingTimeEstimatorVersion5::Estimate(
         }
     case 240:
         if (command.enabled) {
-            if (command.parameter.processing_mode == LightLimiterInfo::ProcessingMode::Mode0) {
+            if (command.parameter.processing_mode == LightLimiterProcessingMode::Mode0) {
                 if (command.parameter.statistics_enabled) {
                     switch (command.parameter.channel_count) {
                     case 1:
@@ -3435,7 +3435,7 @@ u32 CommandProcessingTimeEstimatorVersion5::Estimate(
                     }
                 }
             } else if (command.parameter.processing_mode ==
-                       LightLimiterInfo::ProcessingMode::Mode1) {
+                       LightLimiterProcessingMode::Mode1) {
                 if (command.parameter.statistics_enabled) {
                     switch (command.parameter.channel_count) {
                     case 1:

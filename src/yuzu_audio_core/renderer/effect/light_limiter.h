@@ -4,21 +4,17 @@
 #pragma once
 
 #include <array>
-#include <vector>
 
 #include "yuzu_audio_core/common/common.h"
+#include "yuzu_audio_core/renderer/command/effect/light_limiter.h"
 #include "yuzu_audio_core/renderer/effect/effect_info_base.h"
 #include "yuzu_common/common_types.h"
-#include "yuzu_audio_core/renderer/fixed_point.h"
 
 namespace AudioCore::Renderer {
 
 class LightLimiterInfo : public EffectInfoBase {
 public:
-    enum class ProcessingMode {
-        Mode0,
-        Mode1,
-    };
+    using ProcessingMode = LightLimiterProcessingMode;
 
     struct ParameterVersion1 {
         /* 0x00 */ std::array<s8, MaxChannels> inputs;
@@ -45,46 +41,15 @@ public:
     static_assert(sizeof(ParameterVersion1) <= sizeof(EffectInfoBase::InParameterVersion1),
                   "LightLimiterInfo::ParameterVersion1 has the wrong size!");
 
-    struct ParameterVersion2 {
-        /* 0x00 */ std::array<s8, MaxChannels> inputs;
-        /* 0x06 */ std::array<s8, MaxChannels> outputs;
-        /* 0x0C */ u16 channel_count_max;
-        /* 0x0E */ u16 channel_count;
-        /* 0x0C */ u32 sample_rate;
-        /* 0x14 */ s32 look_ahead_time_max;
-        /* 0x18 */ s32 attack_time;
-        /* 0x1C */ s32 release_time;
-        /* 0x20 */ s32 look_ahead_time;
-        /* 0x24 */ f32 attack_coeff;
-        /* 0x28 */ f32 release_coeff;
-        /* 0x2C */ f32 threshold;
-        /* 0x30 */ f32 input_gain;
-        /* 0x34 */ f32 output_gain;
-        /* 0x38 */ s32 look_ahead_samples_min;
-        /* 0x3C */ s32 look_ahead_samples_max;
-        /* 0x40 */ ParameterState state;
-        /* 0x41 */ bool statistics_enabled;
-        /* 0x42 */ bool statistics_reset_required;
-        /* 0x43 */ ProcessingMode processing_mode;
-    };
+    using ParameterVersion2 = LightLimiterParameterVersion2;
     static_assert(sizeof(ParameterVersion2) <= sizeof(EffectInfoBase::InParameterVersion2),
                   "LightLimiterInfo::ParameterVersion2 has the wrong size!");
 
-    struct State {
-        std::array<Common::FixedPoint<49, 15>, MaxChannels> samples_average;
-        std::array<Common::FixedPoint<49, 15>, MaxChannels> compression_gain;
-        std::array<s32, MaxChannels> look_ahead_sample_offsets;
-        std::array<std::vector<Common::FixedPoint<49, 15>>, MaxChannels> look_ahead_sample_buffers;
-    };
+    using State = LightLimiterState;
     static_assert(sizeof(State) <= sizeof(EffectInfoBase::State),
                   "LightLimiterInfo::State has the wrong size!");
 
-    struct StatisticsInternal {
-        /* 0x00 */ std::array<f32, MaxChannels> channel_max_sample;
-        /* 0x18 */ std::array<f32, MaxChannels> channel_compression_gain_min;
-    };
-    static_assert(sizeof(StatisticsInternal) == 0x30,
-                  "LightLimiterInfo::StatisticsInternal has the wrong size!");
+    using StatisticsInternal = LightLimiterStatistics;
 
     /**
      * Update the info with new parameters, version 1.

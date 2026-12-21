@@ -11,23 +11,23 @@
 
 namespace AudioCore::Renderer {
 
-constexpr std::array<f32, I3dl2ReverbInfo::MaxDelayLines> MinDelayLineTimes{
+constexpr std::array<f32, I3dl2ReverbState::MaxDelayLines> MinDelayLineTimes{
     5.0f,
     6.0f,
     13.0f,
     14.0f,
 };
-constexpr std::array<f32, I3dl2ReverbInfo::MaxDelayLines> MaxDelayLineTimes{
+constexpr std::array<f32, I3dl2ReverbState::MaxDelayLines> MaxDelayLineTimes{
     45.7042007446f,
     82.7817001343f,
     149.938293457f,
     271.575805664f,
 };
-constexpr std::array<f32, I3dl2ReverbInfo::MaxDelayLines> Decay0MaxDelayLineTimes{17.0f, 13.0f,
+constexpr std::array<f32, I3dl2ReverbState::MaxDelayLines> Decay0MaxDelayLineTimes{17.0f, 13.0f,
                                                                                   9.0f, 7.0f};
-constexpr std::array<f32, I3dl2ReverbInfo::MaxDelayLines> Decay1MaxDelayLineTimes{19.0f, 11.0f,
+constexpr std::array<f32, I3dl2ReverbState::MaxDelayLines> Decay1MaxDelayLineTimes{19.0f, 11.0f,
                                                                                   10.0f, 6.0f};
-constexpr std::array<f32, I3dl2ReverbInfo::MaxDelayTaps> EarlyTapTimes{
+constexpr std::array<f32, I3dl2ReverbState::MaxDelayTaps> EarlyTapTimes{
     0.0171360000968f,
     0.0591540001333f,
     0.161733001471f,
@@ -50,7 +50,7 @@ constexpr std::array<f32, I3dl2ReverbInfo::MaxDelayTaps> EarlyTapTimes{
     0.85166400671f,
 };
 
-constexpr std::array<f32, I3dl2ReverbInfo::MaxDelayTaps> EarlyGains{
+constexpr std::array<f32, I3dl2ReverbState::MaxDelayTaps> EarlyGains{
     0.67096f, 0.61027f, 1.0f,     0.3568f,  0.68361f, 0.65978f, 0.51939f,
     0.24712f, 0.45945f, 0.45021f, 0.64196f, 0.54879f, 0.92925f, 0.3827f,
     0.72867f, 0.69794f, 0.5464f,  0.24563f, 0.45214f, 0.44042f};
@@ -62,8 +62,8 @@ constexpr std::array<f32, I3dl2ReverbInfo::MaxDelayTaps> EarlyGains{
  * @param state  - State to be updated.
  * @param reset  - If enabled, the state buffers will be reset. Only set this on initialize.
  */
-static void UpdateI3dl2ReverbEffectParameter(const I3dl2ReverbInfo::ParameterVersion1& params,
-                                             I3dl2ReverbInfo::State& state, const bool reset) {
+static void UpdateI3dl2ReverbEffectParameter(const I3dl2ReverbParameterVersion1& params,
+                                             I3dl2ReverbState& state, const bool reset) {
     const auto pow_10 = [](f32 val) -> f32 {
         return (val >= 0.0f) ? 1.0f : (val <= -5.3f) ? 0.0f : std::pow(10.0f, val);
     };
@@ -104,7 +104,7 @@ static void UpdateI3dl2ReverbEffectParameter(const I3dl2ReverbInfo::ParameterVer
         (((params.reflection_delay + params.late_reverb_delay_time) * 1000.0f) * delay).to_int();
     state.last_reverb_echo = params.late_reverb_diffusion * 0.6f * 0.01f;
 
-    for (u32 i = 0; i < I3dl2ReverbInfo::MaxDelayLines; i++) {
+    for (u32 i = 0; i < I3dl2ReverbState::MaxDelayLines; i++) {
         auto curr_delay{
             ((MinDelayLineTimes[i] + (params.late_reverb_density / 100.0f) *
                                          (MaxDelayLineTimes[i] - MinDelayLineTimes[i])) *
@@ -135,7 +135,7 @@ static void UpdateI3dl2ReverbEffectParameter(const I3dl2ReverbInfo::ParameterVer
     if (reset) {
         state.shelf_filter.fill(0.0f);
         state.lowpass_0 = 0.0f;
-        for (u32 i = 0; i < I3dl2ReverbInfo::MaxDelayLines; i++) {
+        for (u32 i = 0; i < I3dl2ReverbState::MaxDelayLines; i++) {
             std::ranges::fill(state.fdn_delay_lines[i].buffer, 0);
             std::ranges::fill(state.decay_delay_lines0[i].buffer, 0);
             std::ranges::fill(state.decay_delay_lines1[i].buffer, 0);
@@ -146,7 +146,7 @@ static void UpdateI3dl2ReverbEffectParameter(const I3dl2ReverbInfo::ParameterVer
 
     const auto reflection_time{(params.late_reverb_delay_time * 0.9998f + 0.02f) * 1000.0f};
     const auto reflection_delay{params.reflection_delay * 1000.0f};
-    for (u32 i = 0; i < I3dl2ReverbInfo::MaxDelayTaps; i++) {
+    for (u32 i = 0; i < I3dl2ReverbState::MaxDelayTaps; i++) {
         auto length{((reflection_delay + reflection_time * EarlyTapTimes[i]) * delay).to_int()};
         if (length >= state.early_delay_line.max_delay) {
             length = state.early_delay_line.max_delay;
@@ -162,12 +162,12 @@ static void UpdateI3dl2ReverbEffectParameter(const I3dl2ReverbInfo::ParameterVer
  * @param state      - State to be updated.
  * @param workbuffer - Game-supplied memory for the state. (Unused)
  */
-static void InitializeI3dl2ReverbEffect(const I3dl2ReverbInfo::ParameterVersion1& params,
-                                        I3dl2ReverbInfo::State& state, const CpuAddr workbuffer) {
+static void InitializeI3dl2ReverbEffect(const I3dl2ReverbParameterVersion1& params,
+                                        I3dl2ReverbState& state, const CpuAddr workbuffer) {
     state = {};
     Common::FixedPoint<50, 14> delay{static_cast<f32>(params.sample_rate) / 1000};
 
-    for (u32 i = 0; i < I3dl2ReverbInfo::MaxDelayLines; i++) {
+    for (u32 i = 0; i < I3dl2ReverbState::MaxDelayLines; i++) {
         auto fdn_delay_time{(MaxDelayLineTimes[i] * delay).to_uint_floor()};
         state.fdn_delay_lines[i].Initialize(fdn_delay_time);
 
@@ -215,9 +215,9 @@ static void ApplyI3dl2ReverbEffectBypass(std::span<std::span<const s32>> inputs,
  * @param mix    - The new calculated sample to be written and decayed.
  * @return The next delayed and decayed sample.
  */
-static Common::FixedPoint<50, 14> Axfx2AllPassTick(I3dl2ReverbInfo::I3dl2DelayLine& decay0,
-                                                   I3dl2ReverbInfo::I3dl2DelayLine& decay1,
-                                                   I3dl2ReverbInfo::I3dl2DelayLine& fdn,
+static Common::FixedPoint<50, 14> Axfx2AllPassTick(I3dl2DelayLine& decay0,
+                                                   I3dl2DelayLine& decay1,
+                                                   I3dl2DelayLine& fdn,
                                                    const Common::FixedPoint<50, 14> mix) {
     auto val{decay0.Read()};
     auto mixed{mix - (val * decay0.wet_gain)};
@@ -243,19 +243,19 @@ static Common::FixedPoint<50, 14> Axfx2AllPassTick(I3dl2ReverbInfo::I3dl2DelayLi
  * @param sample_count - Number of samples to process.
  */
 template <size_t NumChannels>
-static void ApplyI3dl2ReverbEffect(I3dl2ReverbInfo::State& state,
+static void ApplyI3dl2ReverbEffect(I3dl2ReverbState& state,
                                    std::span<std::span<const s32>> inputs,
                                    std::span<std::span<s32>> outputs, const u32 sample_count) {
-    static constexpr std::array<u8, I3dl2ReverbInfo::MaxDelayTaps> OutTapIndexes1Ch{
+    static constexpr std::array<u8, I3dl2ReverbState::MaxDelayTaps> OutTapIndexes1Ch{
         0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
     };
-    static constexpr std::array<u8, I3dl2ReverbInfo::MaxDelayTaps> OutTapIndexes2Ch{
+    static constexpr std::array<u8, I3dl2ReverbState::MaxDelayTaps> OutTapIndexes2Ch{
         0, 0, 0, 1, 1, 1, 1, 0, 0, 0, 1, 1, 1, 0, 0, 0, 0, 1, 1, 1,
     };
-    static constexpr std::array<u8, I3dl2ReverbInfo::MaxDelayTaps> OutTapIndexes4Ch{
+    static constexpr std::array<u8, I3dl2ReverbState::MaxDelayTaps> OutTapIndexes4Ch{
         0, 0, 0, 1, 1, 1, 1, 2, 2, 2, 1, 1, 1, 0, 0, 0, 0, 3, 3, 3,
     };
-    static constexpr std::array<u8, I3dl2ReverbInfo::MaxDelayTaps> OutTapIndexes6Ch{
+    static constexpr std::array<u8, I3dl2ReverbState::MaxDelayTaps> OutTapIndexes6Ch{
         2, 0, 0, 1, 1, 1, 1, 4, 4, 4, 1, 1, 1, 0, 0, 0, 0, 5, 5, 5,
     };
 
@@ -275,7 +275,7 @@ static void ApplyI3dl2ReverbEffect(I3dl2ReverbInfo::State& state,
             state.early_delay_line.TapOut(state.early_to_late_taps)};
         std::array<Common::FixedPoint<50, 14>, NumChannels> output_samples{};
 
-        for (u32 early_tap = 0; early_tap < I3dl2ReverbInfo::MaxDelayTaps; early_tap++) {
+        for (u32 early_tap = 0; early_tap < I3dl2ReverbState::MaxDelayTaps; early_tap++) {
             output_samples[tap_indexes[early_tap]] +=
                 state.early_delay_line.TapOut(state.early_tap_steps[early_tap]) *
                 EarlyGains[early_tap];
@@ -299,8 +299,8 @@ static void ApplyI3dl2ReverbEffect(I3dl2ReverbInfo::State& state,
             output_samples[channel] *= state.early_gain;
         }
 
-        std::array<Common::FixedPoint<50, 14>, I3dl2ReverbInfo::MaxDelayLines> filtered_samples{};
-        for (u32 delay_line = 0; delay_line < I3dl2ReverbInfo::MaxDelayLines; delay_line++) {
+        std::array<Common::FixedPoint<50, 14>, I3dl2ReverbState::MaxDelayLines> filtered_samples{};
+        for (u32 delay_line = 0; delay_line < I3dl2ReverbState::MaxDelayLines; delay_line++) {
             filtered_samples[delay_line] =
                 state.fdn_delay_lines[delay_line].Read() * state.lowpass_coeff[delay_line][0] +
                 state.shelf_filter[delay_line];
@@ -310,15 +310,15 @@ static void ApplyI3dl2ReverbEffect(I3dl2ReverbInfo::State& state,
                     .to_float();
         }
 
-        const std::array<Common::FixedPoint<50, 14>, I3dl2ReverbInfo::MaxDelayLines> mix_matrix{
+        const std::array<Common::FixedPoint<50, 14>, I3dl2ReverbState::MaxDelayLines> mix_matrix{
             filtered_samples[1] + filtered_samples[2] + early_to_late_tap * state.late_gain,
             -filtered_samples[0] - filtered_samples[3] + early_to_late_tap * state.late_gain,
             filtered_samples[0] - filtered_samples[3] + early_to_late_tap * state.late_gain,
             filtered_samples[1] - filtered_samples[2] + early_to_late_tap * state.late_gain,
         };
 
-        std::array<Common::FixedPoint<50, 14>, I3dl2ReverbInfo::MaxDelayLines> allpass_samples{};
-        for (u32 delay_line = 0; delay_line < I3dl2ReverbInfo::MaxDelayLines; delay_line++) {
+        std::array<Common::FixedPoint<50, 14>, I3dl2ReverbState::MaxDelayLines> allpass_samples{};
+        for (u32 delay_line = 0; delay_line < I3dl2ReverbState::MaxDelayLines; delay_line++) {
             allpass_samples[delay_line] = Axfx2AllPassTick(
                 state.decay_delay_lines0[delay_line], state.decay_delay_lines1[delay_line],
                 state.fdn_delay_lines[delay_line], mix_matrix[delay_line]);
@@ -367,8 +367,8 @@ static void ApplyI3dl2ReverbEffect(I3dl2ReverbInfo::State& state,
  * @param outputs      - Output mix buffers to receive the delayed samples.
  * @param sample_count - Number of samples to process.
  */
-static void ApplyI3dl2ReverbEffect(const I3dl2ReverbInfo::ParameterVersion1& params,
-                                   I3dl2ReverbInfo::State& state, const bool enabled,
+static void ApplyI3dl2ReverbEffect(const I3dl2ReverbParameterVersion1& params,
+                                   I3dl2ReverbState& state, const bool enabled,
                                    std::span<std::span<const s32>> inputs,
                                    std::span<std::span<s32>> outputs, const u32 sample_count) {
     if (enabled) {
@@ -420,12 +420,12 @@ void I3dl2ReverbCommand::Process(const AudioRenderer::CommandListProcessor& proc
                                                           processor.sample_count);
     }
 
-    I3dl2ReverbInfo::State* state_{processor.WorkbufferAt<I3dl2ReverbInfo::State>(state)};
+    I3dl2ReverbState* state_{processor.WorkbufferAt<I3dl2ReverbState>(state)};
 
     if (effect_enabled) {
-        if (parameter.state == I3dl2ReverbInfo::ParameterState::Updating) {
+        if (parameter.state == EffectParameterState::Updating) {
             UpdateI3dl2ReverbEffectParameter(parameter, *state_, false);
-        } else if (parameter.state == I3dl2ReverbInfo::ParameterState::Initialized) {
+        } else if (parameter.state == EffectParameterState::Initialized) {
             InitializeI3dl2ReverbEffect(parameter, *state_, workbuffer);
         }
     }

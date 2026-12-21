@@ -8,13 +8,13 @@
 
 #include "yuzu_audio_core/adsp/apps/audio_renderer/command_list_processor.h"
 #include "yuzu_audio_core/renderer/command/effect/compressor.h"
-#include "yuzu_audio_core/renderer/effect/compressor.h"
+#include "yuzu_audio_core/renderer/fixed_point.h"
 #include "yuzu_common/logging/formatter.h"
 
 namespace AudioCore::Renderer {
 
-static void SetCompressorEffectParameter(const CompressorInfo::ParameterVersion2& params,
-                                         CompressorInfo::State& state) {
+static void SetCompressorEffectParameter(const CompressorParameterVersion2& params,
+                                         CompressorState& state) {
     const auto ratio{1.0f / params.compressor_ratio};
     auto makeup_gain{0.0f};
     if (params.makeup_gain_enabled) {
@@ -33,8 +33,8 @@ static void SetCompressorEffectParameter(const CompressorInfo::ParameterVersion2
     state.unk_20 = c;
 }
 
-static void InitializeCompressorEffect(const CompressorInfo::ParameterVersion2& params,
-                                       CompressorInfo::State& state) {
+static void InitializeCompressorEffect(const CompressorParameterVersion2& params,
+                                       CompressorState& state) {
     state = {};
 
     state.unk_00 = 0;
@@ -44,8 +44,8 @@ static void InitializeCompressorEffect(const CompressorInfo::ParameterVersion2& 
     SetCompressorEffectParameter(params, state);
 }
 
-static void ApplyCompressorEffect(const CompressorInfo::ParameterVersion2& params,
-                                  CompressorInfo::State& state, bool enabled,
+static void ApplyCompressorEffect(const CompressorParameterVersion2& params,
+                                  CompressorState& state, bool enabled,
                                   std::span<std::span<const s32>> input_buffers,
                                   std::span<std::span<s32>> output_buffers, u32 sample_count) {
     if (enabled) {
@@ -136,12 +136,12 @@ void CompressorCommand::Process(const AudioRenderer::CommandListProcessor& proce
                                                           processor.sample_count);
     }
 
-    CompressorInfo::State* state_{processor.WorkbufferAt<CompressorInfo::State>(state)};
+    CompressorState* state_{processor.WorkbufferAt<CompressorState>(state)};
 
     if (effect_enabled) {
-        if (parameter.state == CompressorInfo::ParameterState::Updating) {
+        if (parameter.state == EffectParameterState::Updating) {
             SetCompressorEffectParameter(parameter, *state_);
-        } else if (parameter.state == CompressorInfo::ParameterState::Initialized) {
+        } else if (parameter.state == EffectParameterState::Initialized) {
             InitializeCompressorEffect(parameter, *state_);
         }
     }

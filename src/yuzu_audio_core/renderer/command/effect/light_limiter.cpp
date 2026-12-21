@@ -16,8 +16,8 @@ namespace AudioCore::Renderer {
  * @param params - Input parameters to update the state.
  * @param state  - State to be updated.
  */
-static void UpdateLightLimiterEffectParameter(const LightLimiterInfo::ParameterVersion2& params,
-                                              LightLimiterInfo::State& state) {}
+static void UpdateLightLimiterEffectParameter(const LightLimiterParameterVersion2& params,
+                                              LightLimiterState& state) {}
 
 /**
  * Initialize a new LightLimiterInfo state according to the given parameters.
@@ -26,8 +26,8 @@ static void UpdateLightLimiterEffectParameter(const LightLimiterInfo::ParameterV
  * @param state      - State to be updated.
  * @param workbuffer - Game-supplied memory for the state. (Unused)
  */
-static void InitializeLightLimiterEffect(const LightLimiterInfo::ParameterVersion2& params,
-                                         LightLimiterInfo::State& state, const CpuAddr workbuffer) {
+static void InitializeLightLimiterEffect(const LightLimiterParameterVersion2& params,
+                                         LightLimiterState& state, const CpuAddr workbuffer) {
     state = {};
     state.samples_average.fill(0.0f);
     state.compression_gain.fill(1.0f);
@@ -49,11 +49,11 @@ static void InitializeLightLimiterEffect(const LightLimiterInfo::ParameterVersio
  * @param sample_count - Number of samples to process.
  * @params statistics  - Optional output statistics, only used with version 2.
  */
-static void ApplyLightLimiterEffect(const LightLimiterInfo::ParameterVersion2& params,
-                                    LightLimiterInfo::State& state, const bool enabled,
+static void ApplyLightLimiterEffect(const LightLimiterParameterVersion2& params,
+                                    LightLimiterState& state, const bool enabled,
                                     std::span<std::span<const s32>> inputs,
                                     std::span<std::span<s32>> outputs, const u32 sample_count,
-                                    LightLimiterInfo::StatisticsInternal* statistics) {
+                                    LightLimiterStatistics* statistics) {
     constexpr s64 min{std::numeric_limits<s32>::min()};
     constexpr s64 max{std::numeric_limits<s32>::max()};
 
@@ -91,7 +91,7 @@ static void ApplyLightLimiterEffect(const LightLimiterInfo::ParameterVersion2& p
                 // Reciprocal estimate
                 auto new_average_sample{Common::FixedPoint<49, 15>(
                     recip_estimate(state.samples_average[channel].to_double()))};
-                if (params.processing_mode != LightLimiterInfo::ProcessingMode::Mode1) {
+                if (params.processing_mode != LightLimiterProcessingMode::Mode1) {
                     // Two Newton-Raphson steps
                     auto temp{2.0 - (state.samples_average[channel] * new_average_sample)};
                     new_average_sample = 2.0 - (state.samples_average[channel] * temp);
@@ -161,17 +161,17 @@ void LightLimiterVersion1Command::Process(const AudioRenderer::CommandListProces
                                                           processor.sample_count);
     }
 
-    LightLimiterInfo::State* state_{processor.WorkbufferAt<LightLimiterInfo::State>(state)};
+    LightLimiterState* state_{processor.WorkbufferAt<LightLimiterState>(state)};
 
     if (effect_enabled) {
-        if (parameter.state == LightLimiterInfo::ParameterState::Updating) {
+        if (parameter.state == EffectParameterState::Updating) {
             UpdateLightLimiterEffectParameter(parameter, *state_);
-        } else if (parameter.state == LightLimiterInfo::ParameterState::Initialized) {
+        } else if (parameter.state == EffectParameterState::Initialized) {
             InitializeLightLimiterEffect(parameter, *state_, workbuffer);
         }
     }
 
-    LightLimiterInfo::StatisticsInternal* statistics{nullptr};
+    LightLimiterStatistics* statistics{nullptr};
     ApplyLightLimiterEffect(parameter, *state_, effect_enabled, input_buffers, output_buffers,
                             processor.sample_count, statistics);
 }
@@ -204,17 +204,17 @@ void LightLimiterVersion2Command::Process(const AudioRenderer::CommandListProces
                                                           processor.sample_count);
     }
 
-    LightLimiterInfo::State* state_{processor.WorkbufferAt<LightLimiterInfo::State>(state)};
+    LightLimiterState* state_{processor.WorkbufferAt<LightLimiterState>(state)};
 
     if (effect_enabled) {
-        if (parameter.state == LightLimiterInfo::ParameterState::Updating) {
+        if (parameter.state == EffectParameterState::Updating) {
             UpdateLightLimiterEffectParameter(parameter, *state_);
-        } else if (parameter.state == LightLimiterInfo::ParameterState::Initialized) {
+        } else if (parameter.state == EffectParameterState::Initialized) {
             InitializeLightLimiterEffect(parameter, *state_, workbuffer);
         }
     }
 
-    LightLimiterInfo::StatisticsInternal* statistics{processor.WorkbufferAt<LightLimiterInfo::StatisticsInternal>(result_state)};
+    LightLimiterStatistics* statistics{processor.WorkbufferAt<LightLimiterStatistics>(result_state)};
     ApplyLightLimiterEffect(parameter, *state_, effect_enabled, input_buffers, output_buffers,
                             processor.sample_count, statistics);
 }

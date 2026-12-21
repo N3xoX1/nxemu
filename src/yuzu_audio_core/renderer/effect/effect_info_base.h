@@ -7,6 +7,7 @@
 
 #include "yuzu_audio_core/common/common.h"
 #include "yuzu_audio_core/renderer/behavior/behavior_info.h"
+#include "yuzu_audio_core/renderer/command/effect/effect_parameter_state.h"
 #include "yuzu_audio_core/renderer/effect/effect_result_state.h"
 #include "yuzu_audio_core/renderer/memory/address_info.h"
 #include "yuzu_audio_core/renderer/memory/pool_mapper.h"
@@ -47,11 +48,7 @@ public:
         Removed,
     };
 
-    enum class ParameterState : u8 {
-        Initialized,
-        Updating,
-        Updated,
-    };
+    using ParameterState = EffectParameterState;
 
     struct InParameterVersion1 {
         /* 0x00 */ Type type;

@@ -12,6 +12,7 @@
 #include "yuzu_audio_core/common/common.h"
 #include "yuzu_audio_core/common/wave_buffer.h"
 #include "yuzu_audio_core/renderer/behavior/behavior_info.h"
+#include "yuzu_audio_core/renderer/command/effect/biquad_filter.h"
 #include "yuzu_audio_core/renderer/memory/address_info.h"
 #include "yuzu_common/common_types.h"
 
@@ -129,25 +130,6 @@ public:
     };
     static_assert(sizeof(WaveBufferInternal) == 0x38,
                   "VoiceInfo::WaveBufferInternal has the wrong size!");
-
-    struct BiquadFilterParameter {
-        /* 0x00 */ bool enabled;
-        /* 0x02 */ std::array<s16, 3> b;
-        /* 0x08 */ std::array<s16, 2> a;
-    };
-    static_assert(sizeof(BiquadFilterParameter) == 0xC,
-                  "VoiceInfo::BiquadFilterParameter has the wrong size!");
-
-    struct BiquadFilterParameter2 {
-        /* 0x00 */ bool enabled;
-        /* 0x01 */ u8 reserved1;
-        /* 0x02 */ u8 reserved2;
-        /* 0x03 */ u8 reserved3;
-        /* 0x04 */ std::array<f32, 3> numerator;   // b0, b1, b2
-        /* 0x10 */ std::array<f32, 2> denominator; // a1, a2 (a0 = 1)
-    };
-    static_assert(sizeof(BiquadFilterParameter2) == 0x18,
-                  "VoiceInfo::BiquadFilterParameter2 has the wrong size!");
 
     struct InParameter {
         /* 0x000 */ u32 id;

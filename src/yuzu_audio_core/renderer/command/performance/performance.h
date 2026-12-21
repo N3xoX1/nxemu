@@ -6,8 +6,6 @@
 #include <string>
 
 #include "yuzu_audio_core/renderer/command/icommand.h"
-#include "yuzu_audio_core/renderer/performance/performance_entry_addresses.h"
-#include "yuzu_audio_core/renderer/performance/performance_manager.h"
 #include "yuzu_common/common_types.h"
 
 namespace AudioCore::ADSP::AudioRenderer {
@@ -15,6 +13,12 @@ class CommandListProcessor;
 }
 
 namespace AudioCore::Renderer {
+
+enum class PerformanceState {
+    Invalid,
+    Start,
+    Stop,
+};
 
 /**
  * AudioRenderer command for writing AudioRenderer performance metrics back to the sysmodule.
