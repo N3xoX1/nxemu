@@ -3,6 +3,7 @@
 
 #include <algorithm>
 #include <cstring>
+#include <limits>
 #include <utility>
 
 #include "core/file_sys/vfs/vfs_vector.h"
@@ -39,16 +40,29 @@ bool VectorVfsFile::IsReadable() const {
 }
 
 std::size_t VectorVfsFile::Read(u8* data_, std::size_t length, std::size_t offset) const {
+    // Past the end, data.size() - offset would wrap and the copy would read past the vector.
+    if (offset >= data.size()) {
+        return 0;
+    }
     const std::size_t read = std::min(length, data.size() - offset);
-    std::memcpy(data_, data.data() + offset, read);
+    if (read != 0) {
+        std::memcpy(data_, data.data() + offset, read);
+    }
     return read;
 }
 
 std::size_t VectorVfsFile::Write(const u8* data_, std::size_t length, std::size_t offset) {
+    // offset + length must not wrap, or the resize is skipped and the copy lands outside.
+    if (length > std::numeric_limits<std::size_t>::max() - offset) {
+        return 0;
+    }
     if (offset + length > data.size())
         data.resize(offset + length);
     const std::size_t write = std::min(length, data.size() - offset);
-    std::memcpy(data.data() + offset, data_, write);
+    // A zero-length write still grows the file; memcpy is not given a possibly null source.
+    if (write != 0) {
+        std::memcpy(data.data() + offset, data_, write);
+    }
     return write;
 }
 

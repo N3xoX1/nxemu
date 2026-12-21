@@ -43,6 +43,8 @@ Result IFile::Read(FileSys::ReadOption option, Out<s64> out_size, s64 offset, co
 Result IFile::Write(const InBuffer<BufferAttr_HipcMapAlias | BufferAttr_HipcMapTransferAllowsNonSecure> buffer, FileSys::WriteOption option, s64 offset, s64 size)
 {
     LOG_DEBUG(Service_FS, "called, option={}, offset=0x{:X}, length={}", option.value, offset, size);
+    // The size comes from the guest: past the buffer it sent, the write would read host memory.
+    R_UNLESS(size >= 0 && static_cast<u64>(size) <= buffer.size(), FileSys::ResultInvalidSize);
     NoteFileSystemWrite();
     R_RETURN(backend->Write(offset, buffer.data(), size, option));
 }

@@ -3,6 +3,7 @@
 
 #pragma once
 
+#include <algorithm>
 #include <cstring>
 
 #include "common/literals.h"
@@ -379,8 +380,8 @@ private:
                         if (will_use_pooled_buffer) {
                             // Read the compressed data into the pooled buffer.
                             char* const buffer = pooled_buffer.GetBuffer();
-                            m_data_storage->Read(reinterpret_cast<u8*>(buffer), cur_read_size,
-                                                 required_access_physical_offset);
+                            R_TRY(this->ReadDataStorage(buffer, cur_read_size,
+                                                        required_access_physical_offset));
 
                             // Decompress the data.
                             size_t buffer_offset;
@@ -478,10 +479,8 @@ private:
                                     ASSERT(dst_size == cur_read_size);
 
                                     // Perform the read.
-                                    m_data_storage->Read(reinterpret_cast<u8*>(dst), cur_read_size,
-                                                         required_access_physical_offset);
-
-                                    R_SUCCEED();
+                                    R_RETURN(this->ReadDataStorage(
+                                        dst, cur_read_size, required_access_physical_offset));
                                 }));
                         }
 
@@ -501,10 +500,8 @@ private:
                         ASSERT(dst_size == total_required_size);
 
                         // Perform the read.
-                        m_data_storage->Read(reinterpret_cast<u8*>(dst), total_required_size,
-                                             required_access_physical_offset);
-
-                        R_SUCCEED();
+                        R_RETURN(this->ReadDataStorage(dst, total_required_size,
+                                                       required_access_physical_offset));
                     }));
                 }
 
@@ -652,6 +649,17 @@ private:
         }
 
     private:
+        // Reads exactly `size` bytes of the data storage, or fails. An uncompressed entry is
+        // checked against the data storage only where it starts, so a malformed entry table can
+        // map one past the storage's end; the storage then returns fewer bytes, and the rest of
+        // the destination would be left unwritten but counted as read.
+        Result ReadDataStorage(void* buffer, size_t size, s64 offset) {
+            R_UNLESS(m_data_storage->Read(static_cast<u8*>(buffer), size,
+                                          static_cast<size_t>(offset)) == size,
+                     ResultOutOfRange);
+            R_SUCCEED();
+        }
+
         DecompressorFunction GetDecompressor(CompressionType type) const {
             // Check that we can get a decompressor for the type.
             if (CompressionTypeUtility::IsUnknownType(type)) {
@@ -889,6 +897,10 @@ private:
                     R_SUCCEED();
                 }));
 
+            // Each step takes off cur_size only what it wrote. A valid table covers the whole
+            // request; anything left means part of the buffer was never written.
+            R_UNLESS(cur_size == 0, ResultUnexpectedInCompressedStorageD);
+
             R_SUCCEED();
         }
 
@@ -949,8 +961,15 @@ public:
     }
 
     virtual size_t Read(u8* buffer, size_t size, size_t offset) const override {
-        if (R_SUCCEEDED(m_cache_manager.Read(m_core, offset, buffer, size))) {
-            return size;
+        // The cache manager stops at the end of the storage and still succeeds, so a read past
+        // the end must count only what was left.
+        const size_t storage_size = this->GetSize();
+        if (offset >= storage_size) {
+            return 0;
+        }
+        const size_t read_size = std::min(size, storage_size - offset);
+        if (R_SUCCEEDED(m_cache_manager.Read(m_core, offset, buffer, read_size))) {
+            return read_size;
         } else {
             return 0;
         }

@@ -45,6 +45,10 @@ public:
     }
 
     std::size_t Read(u8* data_, std::size_t length, std::size_t offset) const override {
+        // Past the end, size - offset would wrap and the copy would read past the array.
+        if (offset >= size) {
+            return 0;
+        }
         const std::size_t read = std::min(length, size - offset);
         std::memcpy(data_, data.data() + offset, read);
         return read;
