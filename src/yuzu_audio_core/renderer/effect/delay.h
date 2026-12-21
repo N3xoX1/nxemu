@@ -4,33 +4,17 @@
 #pragma once
 
 #include <array>
-#include <vector>
 
 #include "yuzu_audio_core/common/common.h"
+#include "yuzu_audio_core/renderer/command/effect/delay.h"
 #include "yuzu_audio_core/renderer/effect/effect_info_base.h"
 #include "yuzu_common/common_types.h"
-#include "yuzu_audio_core/renderer/fixed_point.h"
 
 namespace AudioCore::Renderer {
 
 class DelayInfo : public EffectInfoBase {
 public:
-    struct ParameterVersion1 {
-        /* 0x00 */ std::array<s8, MaxChannels> inputs;
-        /* 0x06 */ std::array<s8, MaxChannels> outputs;
-        /* 0x0C */ u16 channel_count_max;
-        /* 0x0E */ u16 channel_count;
-        /* 0x10 */ u32 delay_time_max;
-        /* 0x14 */ u32 delay_time;
-        /* 0x18 */ Common::FixedPoint<18, 14> sample_rate;
-        /* 0x1C */ Common::FixedPoint<18, 14> in_gain;
-        /* 0x20 */ Common::FixedPoint<18, 14> feedback_gain;
-        /* 0x24 */ Common::FixedPoint<18, 14> wet_gain;
-        /* 0x28 */ Common::FixedPoint<18, 14> dry_gain;
-        /* 0x2C */ Common::FixedPoint<18, 14> channel_spread;
-        /* 0x30 */ Common::FixedPoint<18, 14> lowpass_amount;
-        /* 0x34 */ ParameterState state;
-    };
+    using ParameterVersion1 = DelayParameterVersion1;
     static_assert(sizeof(ParameterVersion1) <= sizeof(EffectInfoBase::InParameterVersion1),
                   "DelayInfo::ParameterVersion1 has the wrong size!");
 
@@ -53,33 +37,7 @@ public:
     static_assert(sizeof(ParameterVersion2) <= sizeof(EffectInfoBase::InParameterVersion2),
                   "DelayInfo::ParameterVersion2 has the wrong size!");
 
-    struct DelayLine {
-        Common::FixedPoint<50, 14> Read() const {
-            return buffer[buffer_pos];
-        }
-
-        void Write(const Common::FixedPoint<50, 14> value) {
-            buffer[buffer_pos] = value;
-            buffer_pos = static_cast<u32>((buffer_pos + 1) % buffer.size());
-        }
-
-        s32 sample_count_max{};
-        s32 sample_count{};
-        std::vector<Common::FixedPoint<50, 14>> buffer{};
-        u32 buffer_pos{};
-        Common::FixedPoint<18, 14> decay_rate{};
-    };
-
-    struct State {
-        /* 0x000 */ std::array<s32, 8> unk_000;
-        /* 0x020 */ std::array<DelayLine, MaxChannels> delay_lines;
-        /* 0x0B0 */ Common::FixedPoint<18, 14> feedback_gain;
-        /* 0x0B4 */ Common::FixedPoint<18, 14> delay_feedback_gain;
-        /* 0x0B8 */ Common::FixedPoint<18, 14> delay_feedback_cross_gain;
-        /* 0x0BC */ Common::FixedPoint<18, 14> lowpass_gain;
-        /* 0x0C0 */ Common::FixedPoint<18, 14> lowpass_feedback_gain;
-        /* 0x0C4 */ std::array<Common::FixedPoint<50, 14>, MaxChannels> lowpass_z;
-    };
+    using State = DelayState;
     static_assert(sizeof(State) <= sizeof(EffectInfoBase::State),
                   "DelayInfo::State has the wrong size!");
 

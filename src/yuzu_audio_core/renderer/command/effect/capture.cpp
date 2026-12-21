@@ -3,7 +3,7 @@
 
 #include "yuzu_audio_core/adsp/apps/audio_renderer/command_list_processor.h"
 #include "yuzu_audio_core/renderer/command/effect/capture.h"
-#include "yuzu_audio_core/renderer/effect/aux_.h"
+#include "yuzu_audio_core/renderer/command/effect/aux_.h"
 #include <nxemu-module-spec/cpu.h>
 #include "yuzu_common/logging/log.h"
 
@@ -20,9 +20,9 @@ static void ResetAuxBufferDsp(IMemory& memory, const CpuAddr aux_info) {
         return;
     }
 
-    memory.Write32(VAddr(aux_info + offsetof(AuxInfo::AuxInfoDsp, read_offset)), 0);
-    memory.Write32(VAddr(aux_info + offsetof(AuxInfo::AuxInfoDsp, write_offset)), 0);
-    memory.Write32(VAddr(aux_info + offsetof(AuxInfo::AuxInfoDsp, total_sample_count)), 0);
+    memory.Write32(VAddr(aux_info + offsetof(AuxInfoDsp, read_offset)), 0);
+    memory.Write32(VAddr(aux_info + offsetof(AuxInfoDsp, write_offset)), 0);
+    memory.Write32(VAddr(aux_info + offsetof(AuxInfoDsp, total_sample_count)), 0);
 }
 
 /**
@@ -69,8 +69,8 @@ static u32 WriteAuxBufferDsp(IMemory& memory, const CpuAddr send_info_,
         return 0;
     }
 
-    AuxInfo::AuxBufferInfo send_info{};
-    memory.ReadBlockUnsafe(send_info_, &send_info, sizeof(AuxInfo::AuxBufferInfo));
+    AuxBufferInfo send_info{};
+    memory.ReadBlockUnsafe(send_info_, &send_info, sizeof(AuxBufferInfo));
 
     u32 target_write_offset{send_info.dsp_info.write_offset + write_offset};
     if (target_write_offset > count_max || write_count_ == 0) {
@@ -114,7 +114,7 @@ static u32 WriteAuxBufferDsp(IMemory& memory, const CpuAddr send_info_,
         send_info.dsp_info.total_sample_count = new_sample_count;
     }
 
-    memory.WriteBlockUnsafe(send_info_, &send_info, sizeof(AuxInfo::AuxBufferInfo));
+    memory.WriteBlockUnsafe(send_info_, &send_info, sizeof(AuxBufferInfo));
 
     return write_count_;
 }

@@ -46,8 +46,6 @@ endif()
 target_include_directories(nxemu-audio PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}
     ${CMAKE_SOURCE_DIR}/src
-    # Header-only result and error codes the command headers share with the operating system
-    ${CMAKE_SOURCE_DIR}/src/nxemu-os
     ${CMAKE_SOURCE_DIR}/external
     ${CMAKE_SOURCE_DIR}/external/boost
     ${CMAKE_SOURCE_DIR}/external/fmt/include

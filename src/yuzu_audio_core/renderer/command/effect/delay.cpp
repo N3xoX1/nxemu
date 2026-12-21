@@ -14,8 +14,8 @@ namespace AudioCore::Renderer {
  * @param params - Input parameters to update the state.
  * @param state  - State to be updated.
  */
-static void SetDelayEffectParameter(const DelayInfo::ParameterVersion1& params,
-                                    DelayInfo::State& state) {
+static void SetDelayEffectParameter(const DelayParameterVersion1& params,
+                                    DelayState& state) {
     auto channel_spread{params.channel_spread};
     state.feedback_gain = params.feedback_gain * 0.97998046875f;
     state.delay_feedback_gain = state.feedback_gain * (1.0f - channel_spread);
@@ -34,8 +34,8 @@ static void SetDelayEffectParameter(const DelayInfo::ParameterVersion1& params,
  * @param state      - State to be updated.
  * @param workbuffer - Game-supplied memory for the state. (Unused)
  */
-static void InitializeDelayEffect(const DelayInfo::ParameterVersion1& params,
-                                  DelayInfo::State& state,
+static void InitializeDelayEffect(const DelayParameterVersion1& params,
+                                  DelayState& state,
                                   [[maybe_unused]] const CpuAddr workbuffer) {
     state = {};
 
@@ -76,7 +76,7 @@ static void InitializeDelayEffect(const DelayInfo::ParameterVersion1& params,
  * @param sample_count - Number of samples to process.
  */
 template <size_t NumChannels>
-static void ApplyDelay(const DelayInfo::ParameterVersion1& params, DelayInfo::State& state,
+static void ApplyDelay(const DelayParameterVersion1& params, DelayState& state,
                        std::span<std::span<const s32>> inputs, std::span<std::span<s32>> outputs,
                        const u32 sample_count) {
     for (u32 sample_index = 0; sample_index < sample_count; sample_index++) {
@@ -155,7 +155,7 @@ static void ApplyDelay(const DelayInfo::ParameterVersion1& params, DelayInfo::St
  * @param outputs      - Output mix buffers to receive the delayed samples.
  * @param sample_count - Number of samples to process.
  */
-static void ApplyDelayEffect(const DelayInfo::ParameterVersion1& params, DelayInfo::State& state,
+static void ApplyDelayEffect(const DelayParameterVersion1& params, DelayState& state,
                              const bool enabled, std::span<std::span<const s32>> inputs,
                              std::span<std::span<s32>> outputs, const u32 sample_count) {
 
@@ -221,12 +221,12 @@ void DelayCommand::Process(const AudioRenderer::CommandListProcessor& processor)
                                                           processor.sample_count);
     }
 
-    DelayInfo::State* state_{processor.WorkbufferAt<DelayInfo::State>(state)};
+    DelayState* state_{processor.WorkbufferAt<DelayState>(state)};
 
     if (effect_enabled) {
-        if (parameter.state == DelayInfo::ParameterState::Updating) {
+        if (parameter.state == EffectParameterState::Updating) {
             SetDelayEffectParameter(parameter, *state_);
-        } else if (parameter.state == DelayInfo::ParameterState::Initialized) {
+        } else if (parameter.state == EffectParameterState::Initialized) {
             InitializeDelayEffect(parameter, *state_, workbuffer);
         }
     }

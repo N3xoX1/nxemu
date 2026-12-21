@@ -5,9 +5,11 @@
 
 #include <array>
 #include <string>
+#include <vector>
 
 #include "yuzu_audio_core/renderer/command/icommand.h"
-#include "yuzu_audio_core/renderer/effect/light_limiter.h"
+#include "yuzu_audio_core/renderer/command/effect/effect_parameter_state.h"
+#include "yuzu_audio_core/renderer/fixed_point.h"
 #include "yuzu_common/common_types.h"
 
 namespace AudioCore::ADSP::AudioRenderer {
@@ -15,6 +17,48 @@ class CommandListProcessor;
 }
 
 namespace AudioCore::Renderer {
+
+enum class LightLimiterProcessingMode {
+    Mode0,
+    Mode1,
+};
+
+struct LightLimiterParameterVersion2 {
+    /* 0x00 */ std::array<s8, MaxChannels> inputs;
+    /* 0x06 */ std::array<s8, MaxChannels> outputs;
+    /* 0x0C */ u16 channel_count_max;
+    /* 0x0E */ u16 channel_count;
+    /* 0x0C */ u32 sample_rate;
+    /* 0x14 */ s32 look_ahead_time_max;
+    /* 0x18 */ s32 attack_time;
+    /* 0x1C */ s32 release_time;
+    /* 0x20 */ s32 look_ahead_time;
+    /* 0x24 */ f32 attack_coeff;
+    /* 0x28 */ f32 release_coeff;
+    /* 0x2C */ f32 threshold;
+    /* 0x30 */ f32 input_gain;
+    /* 0x34 */ f32 output_gain;
+    /* 0x38 */ s32 look_ahead_samples_min;
+    /* 0x3C */ s32 look_ahead_samples_max;
+    /* 0x40 */ EffectParameterState state;
+    /* 0x41 */ bool statistics_enabled;
+    /* 0x42 */ bool statistics_reset_required;
+    /* 0x43 */ LightLimiterProcessingMode processing_mode;
+};
+
+struct LightLimiterState {
+    std::array<Common::FixedPoint<49, 15>, MaxChannels> samples_average;
+    std::array<Common::FixedPoint<49, 15>, MaxChannels> compression_gain;
+    std::array<s32, MaxChannels> look_ahead_sample_offsets;
+    std::array<std::vector<Common::FixedPoint<49, 15>>, MaxChannels> look_ahead_sample_buffers;
+};
+
+struct LightLimiterStatistics {
+    /* 0x00 */ std::array<f32, MaxChannels> channel_max_sample;
+    /* 0x18 */ std::array<f32, MaxChannels> channel_compression_gain_min;
+};
+static_assert(sizeof(LightLimiterStatistics) == 0x30,
+              "LightLimiterStatistics has the wrong size!");
 
 /**
  * AudioRenderer command for limiting volume between a high and low threshold.
@@ -49,7 +93,7 @@ struct LightLimiterVersion1Command : CommandHeader {
     /// Output mix buffer offsets for each channel
     std::array<s16, MaxChannels> outputs;
     /// Input parameters
-    LightLimiterInfo::ParameterVersion2 parameter;
+    LightLimiterParameterVersion2 parameter;
     /// State, updated each call
     WorkbufferOffset state{NoWorkbufferOffset};
     /// Game-supplied workbuffer (Unused)
@@ -90,7 +134,7 @@ struct LightLimiterVersion2Command : CommandHeader {
     /// Output mix buffer offsets for each channel
     std::array<s16, MaxChannels> outputs;
     /// Input parameters
-    LightLimiterInfo::ParameterVersion2 parameter;
+    LightLimiterParameterVersion2 parameter;
     /// State, updated each call
     WorkbufferOffset state{NoWorkbufferOffset};
     /// Game-supplied workbuffer (Unused)

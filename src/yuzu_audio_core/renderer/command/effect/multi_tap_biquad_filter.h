@@ -10,7 +10,7 @@
 #include <string>
 
 #include "yuzu_audio_core/renderer/command/icommand.h"
-#include "yuzu_audio_core/renderer/voice/voice_info.h"
+#include "yuzu_audio_core/renderer/command/effect/biquad_filter.h"
 #include "yuzu_common/common_types.h"
 
 namespace AudioCore::ADSP::AudioRenderer {
@@ -51,9 +51,9 @@ struct MultiTapBiquadFilterCommand : CommandHeader {
     /// Output mix buffer index
     s16 output;
     /// Biquad parameters
-    std::array<VoiceInfo::BiquadFilterParameter, MaxBiquadFilters> biquads;
+    std::array<BiquadFilterParameter, MaxBiquadFilters> biquads;
     /// Biquad parameters (REV15+ native float)
-    std::array<VoiceInfo::BiquadFilterParameter2, MaxBiquadFilters> biquads_float;
+    std::array<BiquadFilterParameter2, MaxBiquadFilters> biquads_float;
     /// Biquad states, updated each call
     std::array<WorkbufferOffset, MaxBiquadFilters> states;
     /// If each biquad needs initialisation

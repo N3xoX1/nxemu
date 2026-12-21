@@ -97,7 +97,7 @@ Result InfoUpdater::UpdateVoices(VoiceContext& voice_context,
 
     for (u32 i = 0; i < voice_count; i++) {
         VoiceInfo::InParameter local_in{};
-        std::array<VoiceInfo::BiquadFilterParameter2, MaxBiquadFilters> float_biquads{};
+        std::array<BiquadFilterParameter2, MaxBiquadFilters> float_biquads{};
 
         if (!use_v2) {
             const auto* in_param_ptr = reinterpret_cast<const VoiceInfo::InParameter*>(

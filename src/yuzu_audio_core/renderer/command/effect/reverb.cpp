@@ -12,21 +12,21 @@
 
 namespace AudioCore::Renderer {
 
-constexpr std::array<f32, ReverbInfo::MaxDelayLines> FdnMaxDelayLineTimes = {
+constexpr std::array<f32, ReverbState::MaxDelayLines> FdnMaxDelayLineTimes = {
     53.9532470703125f,
     79.19256591796875f,
     116.23876953125f,
     170.61529541015625f,
 };
 
-constexpr std::array<f32, ReverbInfo::MaxDelayLines> DecayMaxDelayLineTimes = {
+constexpr std::array<f32, ReverbState::MaxDelayLines> DecayMaxDelayLineTimes = {
     7.0f,
     9.0f,
     13.0f,
     17.0f,
 };
 
-constexpr std::array<std::array<f32, ReverbInfo::MaxDelayTaps + 1>, ReverbInfo::NumEarlyModes>
+constexpr std::array<std::array<f32, ReverbState::MaxDelayTaps + 1>, ReverbState::NumEarlyModes>
     EarlyDelayTimes = {
         {{0.000000f, 3.500000f, 2.799988f, 3.899963f, 2.699951f, 13.399963f, 7.899963f, 8.399963f,
           9.899963f, 12.000000f, 12.500000f},
@@ -40,7 +40,7 @@ constexpr std::array<std::array<f32, ReverbInfo::MaxDelayTaps + 1>, ReverbInfo::
           0.000000f, 0.000000f, 0.000000f}},
 };
 
-constexpr std::array<std::array<f32, ReverbInfo::MaxDelayTaps>, ReverbInfo::NumEarlyModes>
+constexpr std::array<std::array<f32, ReverbState::MaxDelayTaps>, ReverbState::NumEarlyModes>
     EarlyDelayGains = {{
         {0.699951f, 0.679993f, 0.699951f, 0.679993f, 0.699951f, 0.679993f, 0.699951f, 0.679993f,
          0.679993f, 0.679993f},
@@ -54,7 +54,7 @@ constexpr std::array<std::array<f32, ReverbInfo::MaxDelayTaps>, ReverbInfo::NumE
          0.000000f, 0.000000f},
     }};
 
-constexpr std::array<std::array<f32, ReverbInfo::MaxDelayLines>, ReverbInfo::NumLateModes>
+constexpr std::array<std::array<f32, ReverbState::MaxDelayLines>, ReverbState::NumLateModes>
     FdnDelayTimes = {{
         {53.953247f, 79.192566f, 116.238770f, 130.615295f},
         {53.953247f, 79.192566f, 116.238770f, 170.615295f},
@@ -63,7 +63,7 @@ constexpr std::array<std::array<f32, ReverbInfo::MaxDelayLines>, ReverbInfo::Num
         {53.953247f, 79.192566f, 116.238770f, 170.615295f},
     }};
 
-constexpr std::array<std::array<f32, ReverbInfo::MaxDelayLines>, ReverbInfo::NumLateModes>
+constexpr std::array<std::array<f32, ReverbState::MaxDelayLines>, ReverbState::NumLateModes>
     DecayDelayTimes = {{
         {7.000000f, 9.000000f, 13.000000f, 17.000000f},
         {7.000000f, 9.000000f, 13.000000f, 17.000000f},
@@ -78,8 +78,8 @@ constexpr std::array<std::array<f32, ReverbInfo::MaxDelayLines>, ReverbInfo::Num
  * @param params - Input parameters to update the state.
  * @param state  - State to be updated.
  */
-static void UpdateReverbEffectParameter(const ReverbInfo::ParameterVersion2& params,
-                                        ReverbInfo::State& state) {
+static void UpdateReverbEffectParameter(const ReverbParameterVersion2& params,
+                                        ReverbState& state) {
     const auto pow_10 = [](f32 val) -> f32 {
         return (val >= 0.0f) ? 1.0f : (val <= -5.3f) ? 0.0f : std::pow(10.0f, val);
     };
@@ -93,7 +93,7 @@ static void UpdateReverbEffectParameter(const ReverbInfo::ParameterVersion2& par
     const auto sample_rate{Common::FixedPoint<50, 14>::from_base(params.sample_rate)};
     const auto pre_delay_time{Common::FixedPoint<50, 14>::from_base(params.pre_delay)};
 
-    for (u32 i = 0; i < ReverbInfo::MaxDelayTaps; i++) {
+    for (u32 i = 0; i < ReverbState::MaxDelayTaps; i++) {
         auto early_delay{
             ((pre_delay_time + EarlyDelayTimes[params.early_mode][i]) * sample_rate).to_int()};
         early_delay = std::min(early_delay, state.pre_delay_line.sample_count_max);
@@ -116,7 +116,7 @@ static void UpdateReverbEffectParameter(const ReverbInfo::ParameterVersion2& par
         unk_initialized = true;
     }
 
-    for (u32 i = 0; i < ReverbInfo::MaxDelayLines; i++) {
+    for (u32 i = 0; i < ReverbState::MaxDelayLines; i++) {
         const auto fdn_delay{(FdnDelayTimes[params.late_mode][i] * sample_rate).to_int()};
         state.fdn_delay_lines[i].SetDelay(
             std::min(fdn_delay, state.fdn_delay_lines[i].sample_count_max));
@@ -164,14 +164,14 @@ static void UpdateReverbEffectParameter(const ReverbInfo::ParameterVersion2& par
  * @param workbuffer                    - Game-supplied memory for the state. (Unused)
  * @param long_size_pre_delay_supported - Use a longer pre-delay time before reverb begins.
  */
-static void InitializeReverbEffect(const ReverbInfo::ParameterVersion2& params,
-                                   ReverbInfo::State& state, const CpuAddr workbuffer,
+static void InitializeReverbEffect(const ReverbParameterVersion2& params,
+                                   ReverbState& state, const CpuAddr workbuffer,
                                    const bool long_size_pre_delay_supported) {
     state = {};
 
     auto delay{Common::FixedPoint<50, 14>::from_base(params.sample_rate)};
 
-    for (u32 i = 0; i < ReverbInfo::MaxDelayLines; i++) {
+    for (u32 i = 0; i < ReverbState::MaxDelayLines; i++) {
         auto fdn_delay_time{(FdnMaxDelayLineTimes[i] * delay).to_uint_floor()};
         state.fdn_delay_lines[i].Initialize(fdn_delay_time, 1.0f);
 
@@ -188,7 +188,7 @@ static void InitializeReverbEffect(const ReverbInfo::ParameterVersion2& params,
 
     UpdateReverbEffectParameter(params, state);
 
-    for (u32 i = 0; i < ReverbInfo::MaxDelayLines; i++) {
+    for (u32 i = 0; i < ReverbState::MaxDelayLines; i++) {
         std::ranges::fill(state.fdn_delay_lines[i].buffer, 0);
         std::ranges::fill(state.decay_delay_lines[i].buffer, 0);
     }
@@ -223,8 +223,8 @@ static void ApplyReverbEffectBypass(std::span<std::span<const s32>> inputs,
  * @param mix    - The new calculated sample to be written and decayed.
  * @return The next delayed and decayed sample.
  */
-static Common::FixedPoint<50, 14> Axfx2AllPassTick(ReverbInfo::ReverbDelayLine& decay,
-                                                   ReverbInfo::ReverbDelayLine& fdn,
+static Common::FixedPoint<50, 14> Axfx2AllPassTick(ReverbDelayLine& decay,
+                                                   ReverbDelayLine& fdn,
                                                    const Common::FixedPoint<50, 14> mix) {
     const auto val{decay.Read()};
     const auto mixed{mix - (val * decay.decay)};
@@ -247,19 +247,19 @@ static Common::FixedPoint<50, 14> Axfx2AllPassTick(ReverbInfo::ReverbDelayLine& 
  * @param sample_count - Number of samples to process.
  */
 template <size_t NumChannels>
-static void ApplyReverbEffect(const ReverbInfo::ParameterVersion2& params, ReverbInfo::State& state,
+static void ApplyReverbEffect(const ReverbParameterVersion2& params, ReverbState& state,
                               std::span<std::span<const s32>> inputs,
                               std::span<std::span<s32>> outputs, const u32 sample_count) {
-    static constexpr std::array<u8, ReverbInfo::MaxDelayTaps> OutTapIndexes1Ch{
+    static constexpr std::array<u8, ReverbState::MaxDelayTaps> OutTapIndexes1Ch{
         0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
     };
-    static constexpr std::array<u8, ReverbInfo::MaxDelayTaps> OutTapIndexes2Ch{
+    static constexpr std::array<u8, ReverbState::MaxDelayTaps> OutTapIndexes2Ch{
         0, 0, 1, 1, 0, 1, 0, 0, 1, 1,
     };
-    static constexpr std::array<u8, ReverbInfo::MaxDelayTaps> OutTapIndexes4Ch{
+    static constexpr std::array<u8, ReverbState::MaxDelayTaps> OutTapIndexes4Ch{
         0, 0, 1, 1, 0, 1, 2, 2, 3, 3,
     };
-    static constexpr std::array<u8, ReverbInfo::MaxDelayTaps> OutTapIndexes6Ch{
+    static constexpr std::array<u8, ReverbState::MaxDelayTaps> OutTapIndexes6Ch{
         0, 0, 1, 1, 2, 2, 4, 4, 5, 5,
     };
 
@@ -277,7 +277,7 @@ static void ApplyReverbEffect(const ReverbInfo::ParameterVersion2& params, Rever
     for (u32 sample_index = 0; sample_index < sample_count; sample_index++) {
         std::array<Common::FixedPoint<50, 14>, NumChannels> output_samples{};
 
-        for (u32 early_tap = 0; early_tap < ReverbInfo::MaxDelayTaps; early_tap++) {
+        for (u32 early_tap = 0; early_tap < ReverbState::MaxDelayTaps; early_tap++) {
             const auto sample{state.pre_delay_line.TapOut(state.early_delay_times[early_tap]) *
                               state.early_gains[early_tap]};
             output_samples[tap_indexes[early_tap]] += sample;
@@ -299,7 +299,7 @@ static void ApplyReverbEffect(const ReverbInfo::ParameterVersion2& params, Rever
         input_sample *= Common::FixedPoint<50, 14>::from_base(params.base_gain);
         state.pre_delay_line.Write(input_sample);
 
-        for (u32 i = 0; i < ReverbInfo::MaxDelayLines; i++) {
+        for (u32 i = 0; i < ReverbState::MaxDelayLines; i++) {
             state.prev_feedback_output[i] =
                 state.prev_feedback_output[i] * state.hf_decay_prev_gain[i] +
                 state.fdn_delay_lines[i].Read() * state.hf_decay_gain[i];
@@ -309,15 +309,15 @@ static void ApplyReverbEffect(const ReverbInfo::ParameterVersion2& params, Rever
             state.pre_delay_line.TapOut(state.pre_delay_time) *
             Common::FixedPoint<50, 14>::from_base(params.late_gain)};
 
-        std::array<Common::FixedPoint<50, 14>, ReverbInfo::MaxDelayLines> mix_matrix{
+        std::array<Common::FixedPoint<50, 14>, ReverbState::MaxDelayLines> mix_matrix{
             state.prev_feedback_output[2] + state.prev_feedback_output[1] + pre_delay_sample,
             -state.prev_feedback_output[0] - state.prev_feedback_output[3] + pre_delay_sample,
             state.prev_feedback_output[0] - state.prev_feedback_output[3] + pre_delay_sample,
             state.prev_feedback_output[1] - state.prev_feedback_output[2] + pre_delay_sample,
         };
 
-        std::array<Common::FixedPoint<50, 14>, ReverbInfo::MaxDelayLines> allpass_samples{};
-        for (u32 i = 0; i < ReverbInfo::MaxDelayLines; i++) {
+        std::array<Common::FixedPoint<50, 14>, ReverbState::MaxDelayLines> allpass_samples{};
+        for (u32 i = 0; i < ReverbState::MaxDelayLines; i++) {
             allpass_samples[i] = Axfx2AllPassTick(state.decay_delay_lines[i],
                                                   state.fdn_delay_lines[i], mix_matrix[i]);
         }
@@ -366,7 +366,7 @@ static void ApplyReverbEffect(const ReverbInfo::ParameterVersion2& params, Rever
  * @param outputs      - Output mix buffers to receive the reverbed samples.
  * @param sample_count - Number of samples to process.
  */
-static void ApplyReverbEffect(const ReverbInfo::ParameterVersion2& params, ReverbInfo::State& state,
+static void ApplyReverbEffect(const ReverbParameterVersion2& params, ReverbState& state,
                               const bool enabled, std::span<std::span<const s32>> inputs,
                               std::span<std::span<s32>> outputs, const u32 sample_count) {
     if (enabled) {
@@ -420,14 +420,14 @@ void ReverbCommand::Process(const AudioRenderer::CommandListProcessor& processor
                                                           processor.sample_count);
     }
 
-    ReverbInfo::State* state_{processor.WorkbufferAt<ReverbInfo::State>(state)};
+    ReverbState* state_{processor.WorkbufferAt<ReverbState>(state)};
 
     if (effect_enabled) {
         bool needs_init = state_->pre_delay_line.buffer.empty();
 
-        if (needs_init || parameter.state == ReverbInfo::ParameterState::Initialized) {
+        if (needs_init || parameter.state == EffectParameterState::Initialized) {
             InitializeReverbEffect(parameter, *state_, workbuffer, long_size_pre_delay_supported);
-        } else if (parameter.state == ReverbInfo::ParameterState::Updating) {
+        } else if (parameter.state == EffectParameterState::Updating) {
             UpdateReverbEffectParameter(parameter, *state_);
         }
     }

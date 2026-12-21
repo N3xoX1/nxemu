@@ -6,10 +6,10 @@
 
 #pragma once
 
+#include <array>
 #include <string>
 
 #include "yuzu_audio_core/renderer/command/icommand.h"
-#include "yuzu_audio_core/renderer/voice/voice_info.h"
 #include "yuzu_audio_core/renderer/voice/voice_state.h"
 #include "yuzu_common/common_types.h"
 
@@ -18,6 +18,25 @@ class CommandListProcessor;
 }
 
 namespace AudioCore::Renderer {
+
+struct BiquadFilterParameter {
+    /* 0x00 */ bool enabled;
+    /* 0x02 */ std::array<s16, 3> b;
+    /* 0x08 */ std::array<s16, 2> a;
+};
+static_assert(sizeof(BiquadFilterParameter) == 0xC,
+              "BiquadFilterParameter has the wrong size!");
+
+struct BiquadFilterParameter2 {
+    /* 0x00 */ bool enabled;
+    /* 0x01 */ u8 reserved1;
+    /* 0x02 */ u8 reserved2;
+    /* 0x03 */ u8 reserved3;
+    /* 0x04 */ std::array<f32, 3> numerator;   // b0, b1, b2
+    /* 0x10 */ std::array<f32, 2> denominator; // a1, a2 (a0 = 1)
+};
+static_assert(sizeof(BiquadFilterParameter2) == 0x18,
+              "BiquadFilterParameter2 has the wrong size!");
 
 /**
  * AudioRenderer command for applying a biquad filter to the input mix buffer, saving the results to
@@ -52,9 +71,9 @@ struct BiquadFilterCommand : CommandHeader {
     /// Output mix buffer index
     s16 output;
     /// Input parameters for biquad
-    VoiceInfo::BiquadFilterParameter biquad;
+    BiquadFilterParameter biquad;
     /// Input parameters for biquad (REV15+ native float)
-    VoiceInfo::BiquadFilterParameter2 biquad_float;
+    BiquadFilterParameter2 biquad_float;
     /// Biquad state, updated each call
     WorkbufferOffset state{NoWorkbufferOffset};
     /// If true, reset the state

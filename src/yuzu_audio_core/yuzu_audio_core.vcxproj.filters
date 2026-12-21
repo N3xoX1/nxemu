@@ -241,6 +241,9 @@
     <ClInclude Include="renderer\command\effect\delay.h">
       <Filter>renderer\command\effect</Filter>
     </ClInclude>
+    <ClInclude Include="renderer\command\effect\effect_parameter_state.h">
+      <Filter>renderer\command\effect</Filter>
+    </ClInclude>
     <ClInclude Include="renderer\command\effect\i3dl2_reverb.h">
       <Filter>renderer\command\effect</Filter>
     </ClInclude>

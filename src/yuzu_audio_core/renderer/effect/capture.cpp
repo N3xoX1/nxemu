@@ -21,12 +21,12 @@ void CaptureInfo::Update(BehaviorInfo::ErrorInfo& error_info, const InParameterV
     if (buffer_unmapped || in_params.is_new) {
         buffer_unmapped = !pool_mapper.TryAttachBuffer(
             error_info, workbuffers[0], in_specific->send_buffer_info_address,
-            in_specific->count_max * sizeof(s32) + sizeof(AuxInfo::AuxBufferInfo));
+            in_specific->count_max * sizeof(s32) + sizeof(AuxBufferInfo));
 
         if (!buffer_unmapped) {
             const auto send_address{workbuffers[0].GetReference(false)};
-            send_buffer_info = send_address + sizeof(AuxInfo::AuxInfoDsp);
-            send_buffer = send_address + sizeof(AuxInfo::AuxBufferInfo);
+            send_buffer_info = send_address + sizeof(AuxInfoDsp);
+            send_buffer = send_address + sizeof(AuxBufferInfo);
             return_buffer_info = 0;
             return_buffer = 0;
         }
@@ -50,12 +50,12 @@ void CaptureInfo::Update(BehaviorInfo::ErrorInfo& error_info, const InParameterV
     if (buffer_unmapped || in_params.is_new) {
         buffer_unmapped = !pool_mapper.TryAttachBuffer(
             error_info, workbuffers[0], params->send_buffer_info_address,
-            params->count_max * sizeof(s32) + sizeof(AuxInfo::AuxBufferInfo));
+            params->count_max * sizeof(s32) + sizeof(AuxBufferInfo));
 
         if (!buffer_unmapped) {
             const auto send_address{workbuffers[0].GetReference(false)};
-            send_buffer_info = send_address + sizeof(AuxInfo::AuxInfoDsp);
-            send_buffer = send_address + sizeof(AuxInfo::AuxBufferInfo);
+            send_buffer_info = send_address + sizeof(AuxInfoDsp);
+            send_buffer = send_address + sizeof(AuxBufferInfo);
             return_buffer_info = 0;
             return_buffer = 0;
         }

@@ -88,6 +88,7 @@
     <ClInclude Include="renderer\command\effect\capture.h" />
     <ClInclude Include="renderer\command\effect\compressor.h" />
     <ClInclude Include="renderer\command\effect\delay.h" />
+    <ClInclude Include="renderer\command\effect\effect_parameter_state.h" />
     <ClInclude Include="renderer\command\effect\i3dl2_reverb.h" />
     <ClInclude Include="renderer\command\effect\light_limiter.h" />
     <ClInclude Include="renderer\command\effect\multi_tap_biquad_filter.h" />

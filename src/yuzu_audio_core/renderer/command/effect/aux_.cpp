@@ -5,7 +5,6 @@
 
 #include "yuzu_audio_core/adsp/apps/audio_renderer/command_list_processor.h"
 #include "yuzu_audio_core/renderer/command/effect/aux_.h"
-#include "yuzu_audio_core/renderer/effect/aux_.h"
 #include <nxemu-module-spec/cpu.h>
 #include "yuzu_common/logging/log.h"
 
@@ -22,14 +21,14 @@ static void ResetAuxBufferDsp(IMemory& memory, const CpuAddr aux_info) {
         return;
     }
 
-    AuxInfo::AuxInfoDsp info{};
-    memory.ReadBlockUnsafe(aux_info, &info, sizeof(AuxInfo::AuxInfoDsp));
+    AuxInfoDsp info{};
+    memory.ReadBlockUnsafe(aux_info, &info, sizeof(AuxInfoDsp));
 
     info.read_offset = 0;
     info.write_offset = 0;
     info.total_sample_count = 0;
 
-    memory.WriteBlockUnsafe(aux_info, &info, sizeof(AuxInfo::AuxInfoDsp));
+    memory.WriteBlockUnsafe(aux_info, &info, sizeof(AuxInfoDsp));
 }
 
 /**
@@ -77,8 +76,8 @@ static u32 WriteAuxBufferDsp(IMemory& memory, CpuAddr send_info_,
         return 0;
     }
 
-    AuxInfo::AuxInfoDsp send_info{};
-    memory.ReadBlockUnsafe(send_info_, &send_info, sizeof(AuxInfo::AuxInfoDsp));
+    AuxInfoDsp send_info{};
+    memory.ReadBlockUnsafe(send_info_, &send_info, sizeof(AuxInfoDsp));
 
     u32 target_write_offset{send_info.write_offset + write_offset};
     if (target_write_offset > count_max) {
@@ -102,7 +101,7 @@ static u32 WriteAuxBufferDsp(IMemory& memory, CpuAddr send_info_,
         send_info.write_offset = (send_info.write_offset + update_count) % count_max;
     }
 
-    memory.WriteBlockUnsafe(send_info_, &send_info, sizeof(AuxInfo::AuxInfoDsp));
+    memory.WriteBlockUnsafe(send_info_, &send_info, sizeof(AuxInfoDsp));
     return write_count_;
 }
 
@@ -148,8 +147,8 @@ static u32 ReadAuxBufferDsp(IMemory& memory, CpuAddr return_info_,
         return 0;
     }
 
-    AuxInfo::AuxInfoDsp return_info{};
-    memory.ReadBlockUnsafe(return_info_, &return_info, sizeof(AuxInfo::AuxInfoDsp));
+    AuxInfoDsp return_info{};
+    memory.ReadBlockUnsafe(return_info_, &return_info, sizeof(AuxInfoDsp));
 
     u32 target_read_offset{return_info.read_offset + read_offset};
     if (target_read_offset > count_max) {
@@ -173,7 +172,7 @@ static u32 ReadAuxBufferDsp(IMemory& memory, CpuAddr return_info_,
         return_info.read_offset = (return_info.read_offset + update_count) % count_max;
     }
 
-    memory.WriteBlockUnsafe(return_info_, &return_info, sizeof(AuxInfo::AuxInfoDsp));
+    memory.WriteBlockUnsafe(return_info_, &return_info, sizeof(AuxInfoDsp));
     return read_count_;
 }
 

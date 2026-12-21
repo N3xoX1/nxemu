@@ -31,12 +31,6 @@ enum class PerformanceSysDetailType {
     LightLimiter = 37,
 };
 
-enum class PerformanceState {
-    Invalid,
-    Start,
-    Stop,
-};
-
 /**
  * Manages performance information.
  *
