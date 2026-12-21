@@ -237,6 +237,8 @@ BlockOfCode::BlockOfCode(RunCodeCallbacks cb, JitStateInfo jsi, size_t total_cod
 void BlockOfCode::PreludeComplete() {
     prelude_complete = true;
     code_begin = getCurr();
+    // The prelude is never cleared, nor are the constants it uses
+    constant_pool.KeepCurrentConstants();
     if (far_size != 0) {
         far_begin = top_ + maxSize_ - far_size;
         ASSERT(far_begin > code_begin);
@@ -321,10 +323,17 @@ void BlockOfCode::ClearCache() {
     ASSERT(near_saved == nullptr);
     SetCodePtr(code_begin);
     far_current = far_begin;
+    // No cleared block uses its constants any more. Without this the pool fills up over a long
+    // session (every 64-bit immediate an XMM register takes is a constant) and the JIT stops.
+    constant_pool.Clear();
 }
 
 size_t BlockOfCode::SpaceRemaining() const {
     ASSERT(prelude_complete);
+    // A nearly full constant pool counts as a full cache: the clear that follows empties it.
+    if (constant_pool.SpaceRemaining() < constant_pool.Capacity() / 16) {
+        return 0;
+    }
     const u8* current_ptr = near_saved ? near_saved : getCurr<const u8*>();
     const u8* const near_end = far_begin ? far_begin : &top_[maxSize_];
     if (current_ptr >= near_end)
@@ -343,6 +352,9 @@ bool BlockOfCode::AnyAreaNearlyFull() const {
     const auto nearly_full = [](const u8* current, const u8* begin, const u8* end) {
         return current >= end || static_cast<size_t>(end - current) < static_cast<size_t>(end - begin) / 8;
     };
+    if (constant_pool.SpaceRemaining() < constant_pool.Capacity() / 8) {
+        return true;
+    }
     const u8* const near_end = far_begin ? far_begin : &top_[maxSize_];
     if (nearly_full(near_saved ? near_saved : getCurr<const u8*>(), static_cast<const u8*>(code_begin), near_end)) {
         return true;

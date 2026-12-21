@@ -28,6 +28,20 @@ public:
 
     Xbyak::Address GetConstant(const Xbyak::AddressFrame& frame, u64 lower, u64 upper = 0);
 
+    /// The constants added so far are kept by Clear: the code that uses them (the prelude) is
+    /// never cleared.
+    void KeepCurrentConstants();
+    /// Forgets the constants added since KeepCurrentConstants. Only when no code that uses them
+    /// remains, as after a cache clear.
+    void Clear();
+    /// Free slots, in constants
+    std::size_t SpaceRemaining() const {
+        return pool.size() - insertion_point;
+    }
+    std::size_t Capacity() const {
+        return pool.size();
+    }
+
 private:
     static constexpr size_t align_size = 16;  // bytes
 
@@ -45,6 +59,7 @@ private:
     BlockOfCode& code;
     std::span<ConstantT> pool;
     std::size_t insertion_point;
+    std::size_t kept_count = 0;
 };
 
 }  // namespace Dynarmic::Backend::X64
