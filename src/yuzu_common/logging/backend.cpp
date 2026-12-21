@@ -164,7 +164,11 @@ public:
     void Write(const Entry & entry) override
     {
 #ifdef _WIN32
-        ::OutputDebugStringW(UTF8ToUTF16W(FormatLogMessage(entry).append(1, '\n')).c_str());
+        // Without a debugger nothing reads it, and formatting and converting every line costs
+        if (::IsDebuggerPresent())
+        {
+            ::OutputDebugStringW(UTF8ToUTF16W(FormatLogMessage(entry).append(1, '\n')).c_str());
+        }
 #endif
     }
 

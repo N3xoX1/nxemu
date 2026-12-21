@@ -33,7 +33,8 @@ void SHF(TranslatorVisitor& v, u64 insn, const IR::U32& shift, const IR::U32& hi
         BitField<8, 8, IR::Reg> lo_bits_reg;
         BitField<37, 2, MaxShift> max_shift;
         BitField<47, 1, u64> cc;
-        BitField<48, 2, u64> x_mode;
+        BitField<48, 1, u64> high;
+        BitField<49, 1, u64> x_mode;
         BitField<50, 1, u64> wrap;
     } const shf{insn};
 
@@ -42,6 +43,11 @@ void SHF(TranslatorVisitor& v, u64 insn, const IR::U32& shift, const IR::U32& hi
     }
     if (shf.x_mode != 0) {
         throw NotImplementedException("SHF X Mode");
+    }
+    // .HI (bit 48) makes SHF.R keep the high word of the shifted hi:lo. SHF.L with .HI is not a
+    // valid encoding.
+    if (shf.high != 0 && !right_shift) {
+        throw NotImplementedException("SHF.L HI");
     }
     if (shf.max_shift == MaxShift::Undefined) {
         throw NotImplementedException("SHF Use of undefined MaxShift value");
@@ -56,7 +62,8 @@ void SHF(TranslatorVisitor& v, u64 insn, const IR::U32& shift, const IR::U32& hi
     const IR::U64 shifted_value{PackedShift(v.ir, packed_int, safe_shift, right_shift, is_signed)};
     const IR::Value unpacked_value{v.ir.UnpackUint2x32(shifted_value)};
 
-    IR::U32 result{v.ir.CompositeExtract(unpacked_value, right_shift ? 0 : 1)};
+    const bool high_word{!right_shift || shf.high != 0};
+    IR::U32 result{v.ir.CompositeExtract(unpacked_value, high_word ? 1 : 0)};
     // Without .W the 64-bit forms clamp the amount at 64, and SPIR-V leaves a 64-bit shift by 64
     // undefined. The shift by at most 63 already fills every bit with the sign; logical shifts
     // of 64 or more give zero.

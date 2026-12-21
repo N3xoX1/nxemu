@@ -23,6 +23,16 @@ __forceinline static uint64_t FencedRDTSC()
     _ReadWriteBarrier();
     return result;
 }
+
+// For clock reads: waits for earlier loads, but lets later instructions start
+__forceinline static uint64_t OrderedRDTSC()
+{
+    _mm_lfence();
+    _ReadWriteBarrier();
+    const uint64_t result = __rdtsc();
+    _ReadWriteBarrier();
+    return result;
+}
 #else
 static inline uint64_t FencedRDTSC()
 {
@@ -31,6 +41,17 @@ static inline uint64_t FencedRDTSC()
     asm volatile("lfence\n\t"
                  "rdtsc\n\t"
                  "lfence\n\t"
+                 : "=a"(eax), "=d"(edx));
+    return (edx << 32) | eax;
+}
+
+// For clock reads: waits for earlier loads, but lets later instructions start
+static inline uint64_t OrderedRDTSC()
+{
+    uint64_t eax;
+    uint64_t edx;
+    asm volatile("lfence\n\t"
+                 "rdtsc\n\t"
                  : "=a"(eax), "=d"(edx));
     return (edx << 32) | eax;
 }

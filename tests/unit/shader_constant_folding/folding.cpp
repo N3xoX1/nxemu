@@ -315,10 +315,49 @@ void ResolveHandleSelection() {
     Opt::VerificationPass(f.program);
     Check(result.Arg(0) == IR::Value{&chosen}, "cleanup changed the selected handle");
 }
+
+// A run of folded instructions leaves each Identity pointing at the value itself, not at the
+// Identity before it: a chain as long as the run would be walked by every later Resolve.
+void FlatIdentityChains() {
+    constexpr int RUN = 64;
+    Fixture f;
+    auto& source = f.Add(IR::Opcode::GetCbufU32, {IR::Value{0U}, IR::Value{16U}});
+    std::vector<IR::Inst*> run;
+    IR::Value previous{&source};
+    for (int i = 0; i < RUN; ++i) {
+        IR::Inst& add = f.Add(IR::Opcode::IAdd32, {previous, IR::Value{0U}});
+        run.push_back(&add);
+        previous = IR::Value{&add};
+    }
+    f.Reference(*run.back());
+    Opt::ConstantPropagationPass(f.env, f.program);
+    for (IR::Inst* inst : run) {
+        Check(inst->GetOpcode() == IR::Opcode::Identity, "an addition of zero did not fold");
+        Check(!inst->Arg(0).IsIdentity(), "an Identity points at another Identity");
+        Check(inst->Arg(0) == IR::Value{&source}, "an Identity does not point at the source");
+    }
+    Opt::VerificationPass(f.program);
+
+    // Direct replacements in order, each by the instruction replaced before it
+    Fixture g;
+    auto& base = g.Add(IR::Opcode::GetCbufU32, {IR::Value{0U}, IR::Value{16U}});
+    std::vector<IR::Inst*> copies;
+    for (int i = 0; i < RUN; ++i) {
+        copies.push_back(&g.Add(IR::Opcode::BitwiseOr32, {IR::Value{&base}, IR::Value{0U}}));
+    }
+    copies[0]->ReplaceUsesWith(IR::Value{&base});
+    for (int i = 1; i < RUN; ++i) {
+        copies[i]->ReplaceUsesWith(IR::Value{copies[i - 1]});
+    }
+    for (IR::Inst* inst : copies) {
+        Check(inst->Arg(0) == IR::Value{&base}, "a replacement kept a chain of Identity");
+    }
+    Check(base.UseCount() == RUN, "the source lost or gained uses");
+}
 } // namespace
 
 int main() {
-    const std::array<std::pair<const char*, void (*)()>, 8> tests{{
+    const std::array<std::pair<const char*, void (*)()>, 9> tests{{
         {"unsigned bitfields", [] { BitFields(false); }},
         {"signed bitfields", [] { BitFields(true); }},
         {"logical flags", Logical},
@@ -327,6 +366,7 @@ int main() {
         {"unsupported flags and runtime operands", PreserveUnsupportedFlagsAndDynamicOperands},
         {"out of range bitfields", OutOfRangeBitFields},
         {"handle selection through folded flags", ResolveHandleSelection},
+        {"flat identity chains", FlatIdentityChains},
     }};
     int failures = 0;
     for (const auto& [name, run] : tests) {

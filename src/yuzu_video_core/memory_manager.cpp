@@ -1048,7 +1048,8 @@ bool MemoryManager::IsGranularRange(GPUVAddr gpu_addr, std::size_t size) const
         size_t page_index = gpu_addr >> big_page_bits;
         if (IsBigPageContinuous(page_index)) [[likely]]
         {
-            const std::size_t page{(page_index & big_page_mask) + size};
+            // The offset within the big page comes from the address, not the page index
+            const std::size_t page{static_cast<std::size_t>(gpu_addr & big_page_mask) + size};
             return page <= big_page_size;
         }
         const std::size_t page{(gpu_addr & Core::DEVICE_PAGEMASK) + size};
