@@ -1414,13 +1414,15 @@ static void FillVoidExtentLDR(InputBitStream& strm, std::span<u32> outBuf, u32 b
 static void FillError(std::span<u32> outBuf, u32 blockWidth, u32 blockHeight) {
     for (u32 j = 0; j < blockHeight; j++) {
         for (u32 i = 0; i < blockWidth; i++) {
-            outBuf[j * blockWidth + i] = 0x00000000;
+            // Opaque magenta, the LDR profile's error color (ASTC spec C.2.24)
+            outBuf[j * blockWidth + i] = 0xFFFF00FF;
         }
     }
 }
 
 static void DecompressBlock(std::span<const u8, 16> inBuf, const u32 blockWidth,
-                            const u32 blockHeight, std::span<u32, 12 * 12> outBuf) {
+                            const u32 blockHeight, std::span<u32, 12 * 12> outBuf,
+                            const bool is_srgb) {
     InputBitStream strm(inBuf);
     TexelWeightParams weightParams = DecodeBlockInfo(strm);
 
@@ -1450,6 +1452,13 @@ static void DecompressBlock(std::span<const u8, 16> inBuf, const u32 blockWidth,
 
     if (weightParams.m_Height > blockHeight) {
         assert(false && "Texel weight grid height should be smaller than block height");
+        FillError(outBuf, blockWidth, blockHeight);
+        return;
+    }
+
+    // More than 64 weights, or fewer than 24 or more than 96 weight bits, is an illegal block
+    if (weightParams.GetNumWeightValues() > 64 || weightParams.GetPackedBitSize() < 24 ||
+        weightParams.GetPackedBitSize() > 96) {
         FillError(outBuf, blockWidth, blockHeight);
         return;
     }
@@ -1570,6 +1579,22 @@ static void DecompressBlock(std::span<const u8, 16> inBuf, const u32 blockWidth,
     }
     assert(strm.GetBitsRead() + weightParams.GetPackedBitSize() == 128);
 
+    // More than 18 color values, or fewer color bits than the smallest range needs, is an
+    // illegal block (ASTC spec C.2.22). HDR endpoint modes decode to the error color in the
+    // LDR profile; they are not decoded here.
+    u32 num_color_values = 0;
+    bool hdr_endpoints = false;
+    for (u32 i = 0; i < nPartitions; i++) {
+        const u32 mode = colorEndpointMode[i];
+        num_color_values += ((mode >> 2) + 1) << 1;
+        hdr_endpoints |= mode == 2 || mode == 3 || mode == 7 || mode == 11 || mode >= 14;
+    }
+    if (hdr_endpoints || num_color_values > 18 ||
+        static_cast<s32>(colorDataBits) < static_cast<s32>((13 * num_color_values + 4) / 5)) {
+        FillError(outBuf, blockWidth, blockHeight);
+        return;
+    }
+
     // Decode both color data and texel weight data
     u32 colorValues[32]; // Four values, two endpoints, four maximum partitions
     DecodeColorValues(colorValues, colorEndpointData, colorEndpointMode, nPartitions,
@@ -1618,41 +1643,47 @@ static void DecompressBlock(std::span<const u8, 16> inBuf, const u32 blockWidth,
     UnquantizeTexelWeights(weights, texelWeightValues, weightParams, blockWidth, blockHeight);
 
     // Now that we have endpoints and weights, we can interpolate and generate
-    // the proper decoding...
-    for (u32 j = 0; j < blockHeight; j++)
+    // the proper decoding. Endpoints widen to 16 bits (sRGB: the low byte is 0x80) once per
+    // partition, and each texel is the top 8 bits of the interpolation (ASTC spec C.2.19).
+    u32 wide[4][2][4];
+    for (u32 part = 0; part < nPartitions; part++) {
+        for (u32 e = 0; e < 2; e++) {
+            for (u32 c = 0; c < 4; c++) {
+                const u32 value = static_cast<u32>(endpoints[part][e].Component(c));
+                wide[part][e][c] = is_srgb ? ((value << 8) | 0x80) : ReplicateByteTo16(value);
+            }
+        }
+    }
+    // Pixel::Pack puts the components A, R, G, B at these bits
+    static constexpr u32 component_shift[4] = {24, 0, 8, 16};
+    // The channel that takes the second plane's weight, none (4) for a single plane
+    const u32 second_plane_channel = weightParams.m_bDualPlane ? ((planeIdx + 1) & 3) : 4;
+    const bool small_block = (blockHeight * blockWidth) < 32;
+    for (u32 j = 0; j < blockHeight; j++) {
         for (u32 i = 0; i < blockWidth; i++) {
-            u32 partition = Select2DPartition(partitionIndex, i, j, nPartitions,
-                                              (blockHeight * blockWidth) < 32);
+            const u32 partition =
+                nPartitions == 1
+                    ? 0
+                    : Select2DPartition(partitionIndex, i, j, nPartitions, small_block);
             assert(partition < nPartitions);
 
-            Pixel p;
+            const u32 texel = j * blockWidth + i;
+            u32 packed = 0;
             for (u32 c = 0; c < 4; c++) {
-                u32 C0 = endpoints[partition][0].Component(c);
-                C0 = ReplicateByteTo16(C0);
-                u32 C1 = endpoints[partition][1].Component(c);
-                C1 = ReplicateByteTo16(C1);
-
-                u32 plane = 0;
-                if (weightParams.m_bDualPlane && (((planeIdx + 1) & 3) == c)) {
-                    plane = 1;
-                }
-
-                u32 weight = weights[plane][j * blockWidth + i];
-                u32 C = (C0 * (64 - weight) + C1 * weight + 32) / 64;
-                if (C == 65535) {
-                    p.Component(c) = 255;
-                } else {
-                    double Cf = static_cast<double>(C);
-                    p.Component(c) = static_cast<u16>(255.0 * (Cf / 65536.0) + 0.5);
-                }
+                const u32 weight = weights[c == second_plane_channel ? 1 : 0][texel];
+                const u32 C =
+                    (wide[partition][0][c] * (64 - weight) + wide[partition][1][c] * weight + 32) /
+                    64;
+                packed |= (C >> 8) << component_shift[c];
             }
-
-            outBuf[j * blockWidth + i] = p.Pack();
+            outBuf[texel] = packed;
         }
+    }
 }
 
 void Decompress(std::span<const uint8_t> data, uint32_t width, uint32_t height, uint32_t depth,
-                uint32_t block_width, uint32_t block_height, std::span<uint8_t> output) {
+                uint32_t block_width, uint32_t block_height, std::span<uint8_t> output,
+                bool is_srgb) {
     const u32 rows = Common::DivideUp(height, block_height);
     const u32 cols = Common::DivideUp(width, block_width);
 
@@ -1661,8 +1692,8 @@ void Decompress(std::span<const uint8_t> data, uint32_t width, uint32_t height, 
     for (u32 z = 0; z < depth; ++z) {
         const u32 depth_offset = z * height * width * 4;
         for (u32 y_index = 0; y_index < rows; ++y_index) {
-            auto decompress_stride = [data, width, height, block_width, block_height, output, rows,
-                                      cols, z, depth_offset, y_index] {
+            auto decompress_stride = [data, width, height, block_width, block_height, output,
+                                      rows, cols, z, depth_offset, y_index, is_srgb] {
                 const u32 y = y_index * block_height;
                 for (u32 x_index = 0; x_index < cols; ++x_index) {
                     const u32 block_index = (z * rows * cols) + (y_index * cols) + x_index;
@@ -1672,7 +1703,7 @@ void Decompress(std::span<const uint8_t> data, uint32_t width, uint32_t height, 
 
                     // Blocks can be at most 12x12
                     std::array<u32, 12 * 12> uncompData;
-                    DecompressBlock(blockPtr, block_width, block_height, uncompData);
+                    DecompressBlock(blockPtr, block_width, block_height, uncompData, is_srgb);
 
                     u32 decompWidth = std::min(block_width, width - x);
                     u32 decompHeight = std::min(block_height, height - y);
