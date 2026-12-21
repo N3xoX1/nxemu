@@ -23,6 +23,10 @@ struct TexturePoolInfo {
     bool linked_samplers{};
 };
 
+/// How far, in bytes, a guest program may reach from its start. The shader cache looks this far
+/// for a program's end, and control flow analysis refuses a program that goes farther.
+inline constexpr u32 MAX_PROGRAM_SIZE{0x100000};
+
 class Environment {
 public:
     virtual ~Environment() = default;

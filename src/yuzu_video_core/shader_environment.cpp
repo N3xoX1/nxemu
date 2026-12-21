@@ -385,7 +385,8 @@ void GenericEnvironment::Serialize(std::ostream& file) const {
 
 std::optional<u64> GenericEnvironment::TryFindSize() {
     static constexpr size_t BLOCK_SIZE = 0x1000;
-    static constexpr size_t MAXIMUM_SIZE = 0x100000;
+    // Control flow analysis refuses a program past the same size.
+    static constexpr size_t MAXIMUM_SIZE = Shader::MAX_PROGRAM_SIZE;
 
     static constexpr u64 SELF_BRANCH_A = 0xE2400FFFFF87000FULL;
     static constexpr u64 SELF_BRANCH_B = 0xE2400FFFFF07000FULL;
