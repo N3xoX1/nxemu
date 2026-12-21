@@ -822,6 +822,8 @@ void PhysicalDependencyTracker::IndexEntry(std::uint32_t entry_id) {
                 ++idx.page_count;
             }
             pb.entries.push_back(entry_id);
+            const std::uint64_t end = std::min(kPageSize, e.access.range.end - (p << kPageBits));
+            pb.end_offset = std::max(pb.end_offset, static_cast<std::uint16_t>(end));
             pb.flags = PageBucket::kDirty;
             cur_chunk->summary_dirty = true;
         }
@@ -1101,7 +1103,9 @@ void PhysicalDependencyTracker::GatherOverlappingEntries(SpatialIndex& index,
         const auto visit_chunk = [&](std::uint64_t chunk_key, const PageChunk& chunk) {
             if (first_page == last_page) {
                 if (const PageBucket* pb = chunk.FindPage(first_page)) {
-                    collect(pb->entries, false);
+                    if ((range.begin & (kPageSize - 1)) < pb->end_offset) {
+                        collect(pb->entries, false);
+                    }
                 }
             } else {
                 std::uint64_t mask = chunk.RangeMask(chunk_key, first_page, last_page);
@@ -1924,7 +1928,13 @@ CommandHazardSummary PhysicalDependencyTracker::CommitActiveCommandLocked() {
                 }
                 if (first_page == last_page) {
                     if (PageBucket* pb = chunk.FindPage(first_page)) {
-                        visit_page(first_page, *pb);
+                        // Sparse ascending stores often touch hundreds of disjoint
+                        // spans per page. Wider tiers have already been collected.
+                        if ((query.range.begin & (kPageSize - 1)) >= pb->end_offset) {
+                            m_stats.page_only_false_deps += pb->entries.size();
+                        } else {
+                            visit_page(first_page, *pb);
+                        }
                     }
                 } else {
                     const std::uint64_t chunk_base_page =

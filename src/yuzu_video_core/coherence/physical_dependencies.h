@@ -759,6 +759,9 @@ private:
         std::vector<std::uint64_t> serials;
         std::uint32_t latest_entry_id = 0;
         std::uint8_t flags = kDirty;
+        // Exclusive upper bound relative to this page. Removals can leave it
+        // conservatively high until the page is empty. Fits in existing padding.
+        std::uint16_t end_offset = 0;
     };
 
     struct PageChunk {

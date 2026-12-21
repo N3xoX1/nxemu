@@ -489,6 +489,32 @@ void TestRandomizedOracleFuzz(std::uint64_t seed, bool prune = false) {
     AssertOracleClean(s);
 }
 
+void TestDisjointPageTail() {
+    PhysicalDependencyTracker tracker;
+    tracker.SetEnabled(true);
+    tracker.SetOracleEnabled(true, 32);
+    tracker.SetPruneOnComplete(true);
+    const auto access = [&](std::uint64_t begin, std::uint64_t end, AccessIntent intent) {
+        assert(tracker.BeginCommand({.kind = CommandClass::CpuWrite, .tick = 1}));
+        tracker.AddPhysicalAccess({.range = {begin, end}, .intent = intent});
+        return tracker.EndCommand();
+    };
+    for (std::uint64_t i = 0; i < 256; ++i) {
+        assert(!access(4096 + i * 4, 4097 + i * 4, AccessIntent::Write).has_waw);
+    }
+    assert(tracker.GetStats().page_only_false_deps == 256 * 255 / 2);
+    assert(!access(5117, 5118, AccessIntent::Read).has_raw);
+    assert(access(5116, 5117, AccessIntent::Read).has_raw);
+    // A cross-page span must cover the last byte of the first page.
+    access(8190, 8194, AccessIntent::Write);
+    assert(access(8191, 8192, AccessIntent::Read).has_raw);
+    assert(access(8193, 8194, AccessIntent::Read).has_raw);
+    assert(!access(8194, 8195, AccessIntent::Read).has_raw);
+    tracker.PruneCompleted(TimelinePoint::Single(QueueId::Graphics, 1));
+    assert(!access(8191, 8192, AccessIntent::Read).has_raw);
+    AssertOracleClean(tracker.GetStats());
+}
+
 void TestProducerIdentity() {
     OrderedReferenceOracle oracle;
     const OrderedReferenceOracle::RecordedAccess write{
@@ -1582,6 +1608,7 @@ int main() {
     TestRandomizedOracleFuzz(19);
     TestRandomizedOracleFuzz(17, true);
     TestRandomizedOracleFuzz(19, true);
+    TestDisjointPageTail();
     TestProducerIdentity();
     TestWindowedShadowOracleMode();
     TestSection18AcceptanceSuite();
