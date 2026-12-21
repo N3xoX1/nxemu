@@ -9,6 +9,7 @@
 #endif
 
 #include <cassert>
+#include <chrono>
 #include <cstdint>
 #include <cstdio>
 #include <optional>
@@ -2381,7 +2382,213 @@ static void TestReview2BatchC() {
     }
 }
 
+static void TestFinalReviewFixes() {
+    // 1. P1: TLS command commit ordering — active recorder must remain live until m_mutex is
+    //    acquired at the actual serialization point.
+    {
+        PhysicalDependencyTracker tracker;
+        tracker.SetEnabled(true);
+        // Seed entries on a disjoint range so QueryLiveProducers holds m_mutex for several ms
+        // without touching m_recorder_state.
+        for (std::uint64_t i = 0; i < 60000; ++i) {
+            assert(tracker.BeginCommand({.kind = CommandClass::BufferCopy, .tick = 1}));
+            const std::uint64_t base = 0x10000000ull + i * 4096;
+            tracker.AddPhysicalAccess({.range = {base, base + 64},
+                                       .intent = AccessIntent::Write,
+                                       .stage = AccessStage::Transfer});
+            (void)tracker.EndCommand();
+        }
+
+        const auto spin_us = [](int us) {
+            const auto until =
+                std::chrono::steady_clock::now() + std::chrono::microseconds(us);
+            while (std::chrono::steady_clock::now() < until) {
+                std::this_thread::yield();
+            }
+        };
+
+        bool verified_overlap = false;
+        for (int attempt = 0; attempt < 8 && !verified_overlap; ++attempt) {
+            std::atomic<bool> t1_ready{false};
+            std::atomic<bool> t0_started{false};
+            std::atomic<bool> t0_done{false};
+            std::atomic<bool> t1_calling_end{false};
+            std::atomic<bool> t2_began_while_locked{false};
+            CommandHazardSummary s1{};
+            CommandHazardSummary s2{};
+            const std::uint64_t target = 4096ull + static_cast<std::uint64_t>(attempt) * 8192ull;
+
+            std::thread t1([&] {
+                assert(tracker.BeginCommand({.kind = CommandClass::Compute, .tick = 10}));
+                tracker.AddPhysicalAccess({.range = {target, target + 1024},
+                                           .intent = AccessIntent::Write,
+                                           .stage = AccessStage::Storage,
+                                           .write_certainty = WriteCertainty::ProvenFull});
+                t1_ready.store(true, std::memory_order_release);
+                while (!t0_started.load(std::memory_order_acquire)) {
+                    std::this_thread::yield();
+                }
+                // Wait briefly so t0 is already holding m_mutex inside QueryLiveProducers.
+                spin_us(300);
+                t1_calling_end.store(true, std::memory_order_release);
+                s1 = tracker.EndCommand();
+            });
+
+            while (!t1_ready.load(std::memory_order_acquire)) {
+                std::this_thread::yield();
+            }
+
+            std::thread t0([&] {
+                t0_started.store(true, std::memory_order_release);
+                (void)tracker.QueryLiveProducers({0x10000000ull, 0x30000000ull});
+                t0_done.store(true, std::memory_order_release);
+            });
+
+            std::thread t2([&] {
+                while (!t1_calling_end.load(std::memory_order_acquire)) {
+                    std::this_thread::yield();
+                }
+                // Give t1 time to enter EndCommand() and block on m_mutex while t0 still holds it.
+                spin_us(300);
+                const bool still_locked = !t0_done.load(std::memory_order_acquire);
+                assert(tracker.BeginCommand({.kind = CommandClass::Compute, .tick = 10}));
+                if (still_locked && !t0_done.load(std::memory_order_acquire)) {
+                    t2_began_while_locked.store(true, std::memory_order_release);
+                }
+                tracker.AddPhysicalAccess({.range = {target, target + 1024},
+                                           .intent = AccessIntent::Write,
+                                           .stage = AccessStage::Storage,
+                                           .write_certainty = WriteCertainty::ProvenFull});
+                s2 = tracker.EndCommand();
+            });
+
+            t0.join();
+            t1.join();
+            t2.join();
+
+            if (t2_began_while_locked.load(std::memory_order_acquire)) {
+                verified_overlap = true;
+                assert(s1.has_unknown);
+                assert(s2.has_unknown);
+                const std::vector<PhysicalDependencyTracker::LiveSpanOwner> owners =
+                    tracker.QueryLiveProducers({target, target + 1024});
+                bool saw_s1 = false;
+                bool saw_s2 = false;
+                for (const auto& o : owners) {
+                    if (!o.unknown && o.cmd.serial == s1.serial) {
+                        saw_s1 = true;
+                    }
+                    if (!o.unknown && o.cmd.serial == s2.serial) {
+                        saw_s2 = true;
+                    }
+                }
+                assert(saw_s1 && saw_s2);
+            }
+        }
+        assert(verified_overlap);
+    }
+
+    // 2. P1: Compressed partial producers must preserve indefinite (tick == 0) lifetime across
+    //    mixed zero and nonzero ticks regardless of insertion order.
+    for (int order = 0; order < 2; ++order) {
+        PhysicalDependencyTracker tracker;
+        tracker.SetEnabled(true);
+        tracker.SetPruneOnComplete(true);
+        const ResourceRef res{.domain = ResourceDomain::Buffer, .id = 900 + static_cast<std::uint64_t>(order)};
+        const auto emit_partial = [&](std::uint64_t tick) {
+            assert(tracker.BeginCommand({.kind = CommandClass::Compute, .tick = tick}));
+            tracker.AddPhysicalAccess({.range = {0x90000, 0x90100},
+                                       .intent = AccessIntent::Write,
+                                       .stage = AccessStage::Storage,
+                                       .resource = res,
+                                       .write_certainty = WriteCertainty::PossiblePartial});
+            (void)tracker.EndCommand();
+        };
+        if (order == 0) {
+            // Indefinite tick=0 first, followed by 70 tick=10 producers (forces compression).
+            emit_partial(0);
+            for (int i = 0; i < 70; ++i) {
+                emit_partial(10);
+            }
+        } else {
+            // Nonzero tick=10 first, then tick=0, followed by 70 tick=20 producers.
+            emit_partial(10);
+            emit_partial(0);
+            for (int i = 0; i < 70; ++i) {
+                emit_partial(20);
+            }
+        }
+        // Pruning at tick 1000 MUST prune the finite tick-10/20 members while retaining the
+        // indefinite tick-0 compressed frontier indefinitely.
+        const std::size_t pruned =
+            tracker.PruneCompleted(TimelinePoint::Single(QueueId::Graphics, 1000));
+        assert(pruned >= 64);
+
+        assert(tracker.BeginCommand({.kind = CommandClass::Draw, .tick = 1001}));
+        tracker.AddPhysicalAccess({.range = {0x90000, 0x90100},
+                                   .intent = AccessIntent::Read,
+                                   .stage = AccessStage::Storage,
+                                   .resource = res});
+        const CommandHazardSummary after_prune = tracker.EndCommand();
+        assert(after_prune.has_raw);
+        assert(after_prune.has_transitive_frontier);
+        assert(!after_prune.producer_sets_complete);
+    }
+
+    // 3. P2: ConsumeUnknown O(1) lookup with many non-dominated unknown writers + producers.
+    {
+        PhysicalDependencyTracker tracker;
+        tracker.SetEnabled(true);
+        // Descending GPU ticks prevent dominance so all 1,000 unknown writers stay live.
+        for (std::uint64_t i = 0; i < 1000; ++i) {
+            assert(tracker.BeginCommand({.kind = CommandClass::Compute, .tick = 5000 - i}));
+            tracker.AddUnknownAccess(AccessIntent::Write, AccessStage::Storage);
+            (void)tracker.EndCommand();
+        }
+        for (std::uint64_t i = 0; i < 2000; ++i) {
+            assert(tracker.BeginCommand({.kind = CommandClass::Compute, .tick = 10}));
+            const std::uint64_t base = 0x200000 + i * 64;
+            tracker.AddPhysicalAccess({.range = {base, base + 32},
+                                       .intent = AccessIntent::Write,
+                                       .stage = AccessStage::Storage});
+            (void)tracker.EndCommand();
+        }
+        assert(tracker.BeginCommand({.kind = CommandClass::Draw, .tick = 10}));
+        tracker.AddUnknownAccess(AccessIntent::Read, AccessStage::Texture);
+        const CommandHazardSummary unk = tracker.EndCommand();
+        assert(unk.has_raw);
+        const DependencyStats st = tracker.GetStats();
+        assert(st.compute_possible_first_waw_consumer == 1000);
+        assert(st.compute_possible_first_read_consumer == 2000);
+        assert(st.compute_first_read_consumer == 0);
+    }
+
+    // 4. P3 & zero-overhead disabled mode: AnyEnabled(), lazy Manager allocation, lazy get_tick().
+    {
+        assert(!PhysicalDependencyTracker::AnyEnabled());
+        Manager mgr(false);
+        assert(!mgr.DependenciesEnabled());
+        assert(!PhysicalDependencyTracker::AnyEnabled());
+        MockDeviceMemory dev;
+        dev.MapPage(4096, 4096);
+        int tick_calls = 0;
+        mgr.RecordDeviceWrite(dev, 4096, 64, [&]() -> std::uint64_t {
+            ++tick_calls;
+            return 42;
+        });
+        assert(tick_calls == 0);
+        {
+            PhysicalDependencyTracker temp;
+            assert(!PhysicalDependencyTracker::AnyEnabled());
+            temp.SetEnabled(true);
+            assert(PhysicalDependencyTracker::AnyEnabled());
+        }
+        assert(!PhysicalDependencyTracker::AnyEnabled());
+    }
+}
+
 int main() {
+    TestFinalReviewFixes();
     TestReview2BatchA();
     TestReview2BatchB();
     TestReview2BatchC();

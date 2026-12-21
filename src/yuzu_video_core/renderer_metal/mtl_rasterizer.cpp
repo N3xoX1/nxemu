@@ -172,9 +172,11 @@ bool AccelerateDMA::DmaBufferImageCopy(const VideoCommon::IR::ImageCopy& copy_in
         }
         texture_cache.DownloadImageIntoBuffer(image, buffer->Handle(), offset, copy_span);
     }
-    texture_cache.RecordImageTransferAccesses(scheduler.CurrentTick(), image_id, *image,
-                                              copy.image_subresource, buffer_operand.address,
-                                              buffer_size, IS_IMAGE_UPLOAD);
+    if (buffer_cache.DependenciesEnabled()) [[unlikely]] {
+        texture_cache.RecordImageTransferAccesses(scheduler.CurrentTick(), image_id, *image,
+                                                  copy.image_subresource, buffer_operand.address,
+                                                  buffer_size, IS_IMAGE_UPLOAD);
+    }
     return true;
 }
 
@@ -1015,7 +1017,9 @@ void RasterizerMetal::DrawTexture(const VideoCommon::IR::DrawTextureCommand& sta
 
     m_blit_image.BlitColor(dst, src, dst_region, src_region,
                            VideoCommon::IR::BlitFilter::Bilinear, scissor, override_sampler);
-    m_texture_cache.RecordDrawTextureAccesses(m_scheduler.CurrentTick(), texture);
+    if (m_coherence_manager.DependenciesEnabled()) [[unlikely]] {
+        m_texture_cache.RecordDrawTextureAccesses(m_scheduler.CurrentTick(), texture);
+    }
     m_texture_cache.MarkRenderTargetsWritten(~0U, false);
 }
 
@@ -1089,7 +1093,9 @@ void RasterizerMetal::Clear(const VideoCommon::IR::ClearCommand& clear) {
 
     UpdateRenderTargets(true, aspects, &clear);
     std::scoped_lock lock{m_texture_cache.mutex};
-    m_texture_cache.RecordClearAccesses(m_scheduler.CurrentTick(), clear);
+    if (m_coherence_manager.DependenciesEnabled()) [[unlikely]] {
+        m_texture_cache.RecordClearAccesses(m_scheduler.CurrentTick(), clear);
+    }
     m_texture_cache.MarkRenderTargetsWritten(
         aspects.color ? 1u << aspects.color_target : 0u, aspects.depth || aspects.stencil);
 }
@@ -2338,7 +2344,7 @@ bool RasterizerMetal::OnCPUWrite(PAddr addr, u64 size) {
     }
     if (caches != CacheType::None) {
         m_coherence_manager.RecordDeviceWrite(m_device_memory, addr, size,
-                                              m_scheduler.CurrentTick());
+                                              [&] { return m_scheduler.CurrentTick(); });
     }
     return false;
 }

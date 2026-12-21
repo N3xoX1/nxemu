@@ -48,7 +48,8 @@ Manager::Manager(bool enable_verify_tracking)
     const bool enable_deps =
         EnvIrVerifyEnabled() || EnvFlagEnabled("NXEMU_DEP_VERIFY") || enable_prune;
     if (enable_deps) {
-        m_dependencies.SetEnabled(true);
+        m_dependencies = std::make_unique<PhysicalDependencyTracker>();
+        m_dependencies->SetEnabled(true);
         if (EnvFlagEnabled("NXEMU_DEP_ORACLE")) {
             std::size_t window = 128;
             if (const char* env = std::getenv("NXEMU_DEP_ORACLE")) {
@@ -57,18 +58,20 @@ Manager::Manager(bool enable_verify_tracking)
                     window = static_cast<std::size_t>(parsed);
                 }
             }
-            m_dependencies.SetOracleEnabled(true, window);
+            m_dependencies->SetOracleEnabled(true, window);
         }
         if (enable_prune) {
-            m_dependencies.SetPruneOnComplete(true);
+            m_dependencies->SetPruneOnComplete(true);
         }
+        SetActiveDependencyTracker(m_dependencies.get());
     }
-    SetActiveDependencyTracker(&m_dependencies);
     InstallBufferRangePageCallback();
 }
 
 Manager::~Manager() {
-    ClearActiveDependencyTracker(&m_dependencies);
+    if (m_dependencies) {
+        ClearActiveDependencyTracker(m_dependencies.get());
+    }
 }
 
 void Manager::InstallBufferRangePageCallback() {
@@ -217,8 +220,8 @@ bool Manager::IsAliasedPage(std::uint64_t physical_page) const noexcept {
 std::uint64_t Manager::OnMappingChanged() {
     m_mapping_changes.fetch_add(1, std::memory_order_relaxed);
     const std::uint64_t gen = m_mapping_generation.fetch_add(1, std::memory_order_acq_rel) + 1;
-    if (m_dependencies.Enabled()) [[unlikely]] {
-        m_dependencies.RecordMappingChange(gen);
+    if (DependenciesEnabled()) [[unlikely]] {
+        m_dependencies->RecordMappingChange(gen);
     }
     return gen;
 }
@@ -342,8 +345,8 @@ void Manager::RecordPieces(RangeEvent event, std::span<const PhysPiece> pieces) 
         {
             const std::uint64_t gen =
                 m_mapping_generation.fetch_add(1, std::memory_order_acq_rel) + 1;
-            if (m_dependencies.Enabled()) [[unlikely]] {
-                m_dependencies.RecordMappingChange(gen);
+            if (DependenciesEnabled()) [[unlikely]] {
+                m_dependencies->RecordMappingChange(gen);
             }
         }
         break;

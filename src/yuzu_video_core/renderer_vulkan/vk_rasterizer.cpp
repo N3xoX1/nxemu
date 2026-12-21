@@ -606,7 +606,9 @@ void RasterizerVulkan::DrawTexture(const VideoCommon::IR::DrawTextureCommand& dr
     }
     blit_image.BlitColor(framebuffer, texture.RenderTarget(), texture.ImageHandle(),
                          sampler->Handle(), dst_region, src_region, src_size, scissor);
-    texture_cache.RecordDrawTextureAccesses(scheduler.CurrentTick(), texture);
+    if (coherence_manager.DependenciesEnabled()) [[unlikely]] {
+        texture_cache.RecordDrawTextureAccesses(scheduler.CurrentTick(), texture);
+    }
     texture_cache.MarkRenderTargetsWritten(~0U, false);
 }
 
@@ -665,7 +667,8 @@ void RasterizerVulkan::Clear(const VideoCommon::IR::ClearCommand& command) {
         .width = std::min(clear_rect.rect.extent.width, render_area.width),
         .height = std::min(clear_rect.rect.extent.height, render_area.height),
     };
-    if (clear_rect.rect.extent.width && clear_rect.rect.extent.height && layer_count) {
+    if (coherence_manager.DependenciesEnabled() && clear_rect.rect.extent.width &&
+        clear_rect.rect.extent.height && layer_count) [[unlikely]] {
         texture_cache.RecordClearAccesses(scheduler.CurrentTick(), command);
     }
 
@@ -1283,7 +1286,8 @@ bool RasterizerVulkan::OnCPUWrite(DAddr addr, u64 size) {
     pipeline_cache.InvalidateRegion(addr, size);
     if (caches != VideoCommon::CacheType::None) {
         // Direct CPU fault handled without deferring to GPUDirtyMemoryManager / OnCacheInvalidation.
-        coherence_manager.RecordDeviceWrite(device_memory, addr, size, scheduler.CurrentTick());
+        coherence_manager.RecordDeviceWrite(device_memory, addr, size,
+                                            [&] { return scheduler.CurrentTick(); });
     }
     return false;
 }
@@ -1892,9 +1896,11 @@ bool AccelerateDMA::DmaBufferImageCopy(const VideoCommon::IR::ImageCopy& copy_in
         }
         texture_cache.DownloadImageIntoBuffer(image, buffer->Handle(), offset, copy_span);
     }
-    texture_cache.RecordImageTransferAccesses(scheduler.CurrentTick(), image_id, *image,
-                                              copy.image_subresource, buffer_operand.address,
-                                              buffer_size, IS_IMAGE_UPLOAD);
+    if (buffer_cache.DependenciesEnabled()) [[unlikely]] {
+        texture_cache.RecordImageTransferAccesses(scheduler.CurrentTick(), image_id, *image,
+                                                  copy.image_subresource, buffer_operand.address,
+                                                  buffer_size, IS_IMAGE_UPLOAD);
+    }
     return true;
 }
 

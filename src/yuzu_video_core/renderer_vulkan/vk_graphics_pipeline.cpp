@@ -1023,17 +1023,18 @@ void GraphicsPipeline::Configure(bool is_indexed, bool is_indirect) {
             views, ColorWriteMask(), ds.depth_test != 0 || ds.stencil_test != 0,
             ds.depth_write != 0 || ds.stencil_test != 0, unknown_views);
     };
-    if (buffer_cache.DependenciesEnabled()) [[unlikely]] {
+    const bool dep_tracking = buffer_cache.DependenciesEnabled();
+    if (dep_tracking) [[unlikely]] {
         dependency_cache_hit = nullptr;
     }
     if (published && published->valid && ConfigurePublished(is_indexed, is_indirect)) {
-        if (buffer_cache.DependenciesEnabled()) [[unlikely]] {
+        if (dep_tracking) [[unlikely]] {
             record_deps();
         }
         return;
     }
     configure_func(this, is_indexed);
-    if (buffer_cache.DependenciesEnabled()) [[unlikely]] {
+    if (dep_tracking) [[unlikely]] {
         record_deps();
     }
 }

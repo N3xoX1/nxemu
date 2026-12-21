@@ -966,6 +966,7 @@ void PhysicalDependencyTracker::Reset() {
     for (std::vector<CommandRecord>& lane : m_unknown_writers) {
         lane.clear();
     }
+    m_unknown_writer_serials.clear();
     m_writers.clear();
     m_unconsumed_possible_writers.clear();
     m_last_command = {};
@@ -1308,7 +1309,7 @@ std::uint32_t PhysicalDependencyTracker::AllocEntryWithGroup(const PhysicalAcces
             min_tick = rt;
         }
     }
-    if (dst.compressed && dst.compressed_max_tick != 0 &&
+    if (dst.compressed && !dst.compressed_indefinite_tick && dst.compressed_max_tick != 0 &&
         (min_tick == 0 || dst.compressed_max_tick < min_tick)) {
         min_tick = dst.compressed_max_tick;
     }
@@ -1868,13 +1869,18 @@ bool PhysicalDependencyTracker::TryAppendPartialProducerLocked(const PhysicalAcc
             const std::uint64_t front_rt =
                 cmd.domain == ExecutionDomain::Host ? front.retention_tick : front.tick;
             const bool front_host = IsHostCommand(front.kind);
+            const bool front_indef_tick = (front_rt == 0);
+            const bool front_indef_host =
+                (cmd.domain == ExecutionDomain::Host && front.host_seq == 0);
             if (!g.compressed) {
                 g.compressed = true;
                 ++m_compressed_group_count;
                 g.compressed_sample_tick = front.tick;
                 g.compressed_sample_pass = front.pass_id;
-                g.compressed_max_tick = front_rt;
-                g.compressed_max_host_seq = front.host_seq;
+                g.compressed_indefinite_tick = front_indef_tick;
+                g.compressed_indefinite_host = front_indef_host;
+                g.compressed_max_tick = front_indef_tick ? 0 : front_rt;
+                g.compressed_max_host_seq = front_indef_host ? 0 : front.host_seq;
                 if (front_host) {
                     g.compressed_has_host = true;
                     ++m_compressed_host_group_count;
@@ -1882,8 +1888,18 @@ bool PhysicalDependencyTracker::TryAppendPartialProducerLocked(const PhysicalAcc
             } else {
                 g.compressed_mixed_tick |= (front.tick != g.compressed_sample_tick);
                 g.compressed_mixed_pass |= (front.pass_id != g.compressed_sample_pass);
-                g.compressed_max_tick = std::max(g.compressed_max_tick, front_rt);
-                g.compressed_max_host_seq = std::max(g.compressed_max_host_seq, front.host_seq);
+                if (front_indef_tick) {
+                    g.compressed_indefinite_tick = true;
+                    g.compressed_max_tick = 0;
+                } else if (!g.compressed_indefinite_tick) {
+                    g.compressed_max_tick = std::max(g.compressed_max_tick, front_rt);
+                }
+                if (front_indef_host) {
+                    g.compressed_indefinite_host = true;
+                    g.compressed_max_host_seq = 0;
+                } else if (!g.compressed_indefinite_host) {
+                    g.compressed_max_host_seq = std::max(g.compressed_max_host_seq, front.host_seq);
+                }
                 if (front_host && !g.compressed_has_host) {
                     g.compressed_has_host = true;
                     ++m_compressed_host_group_count;
@@ -1997,9 +2013,23 @@ bool PhysicalDependencyTracker::IsAliasConflict(const PhysicalAccess& producer,
     return false;
 }
 
+void PhysicalDependencyTracker::InsertUnknownWriterSentinelLocked(std::size_t lane_idx,
+                                                                  const CommandRecord& cmd) {
+    std::vector<CommandRecord>& lane = m_unknown_writers[lane_idx];
+    std::erase_if(lane, [&](const CommandRecord& existing) {
+        if (!UnknownDominates(cmd, existing)) {
+            return false;
+        }
+        m_unknown_writer_serials.erase(existing.serial);
+        return true;
+    });
+    lane.push_back(cmd);
+    m_unknown_writer_serials.insert(cmd.serial);
+}
+
 void PhysicalDependencyTracker::ConsumeUnknown(const CommandRecord& consumer, bool is_read) {
-    // Amortized O(1) per producer: each producer enters the unknown-affected worklist once,
-    // recording a possible first consumer while remaining in m_writers for confirmed-consumer tracking.
+    // Strictly O(1) amortized per producer: checks known live serials first, then O(1) hash lookup
+    // of live unknown-writer serials (no linear scan across unknown-writer sentinel vectors).
     while (!m_unconsumed_possible_writers.empty()) {
         const std::uint64_t serial = m_unconsumed_possible_writers.back();
         m_unconsumed_possible_writers.pop_back();
@@ -2008,15 +2038,8 @@ void PhysicalDependencyTracker::ConsumeUnknown(const CommandRecord& consumer, bo
         if (it == m_writers.end() || it->second.proven_consumed || it->second.possible_consumed) {
             continue;
         }
-        bool live_unknown = false;
-        for (const std::vector<CommandRecord>& lane : m_unknown_writers) {
-            if (std::any_of(lane.begin(), lane.end(),
-                            [serial](const CommandRecord& w) { return w.serial == serial; })) {
-                live_unknown = true;
-                break;
-            }
-        }
-        if (m_live_writer_serials.contains(serial) || live_unknown) {
+        if (m_live_writer_serials.contains(serial) ||
+            (!m_unknown_writer_serials.empty() && m_unknown_writer_serials.contains(serial))) {
             RecordFirstConsumer(serial, consumer, is_read, false);
         } else {
             m_writers.erase(it);
@@ -3392,7 +3415,7 @@ CommandHazardSummary PhysicalDependencyTracker::CommitActiveCommandLocked() {
     if (had_unknown_write) {
         // Contract §18: an unknown write is a conservative possible write; it must NEVER discard
         // known prior live producers or readers, and only replaces dominated same-domain sentinels.
-        InsertUnknownSentinel(m_unknown_writers[cmd_lane], cmd);
+        InsertUnknownWriterSentinelLocked(cmd_lane, cmd);
     }
     // Insert reads (subtracting any bytes overwritten by this command's own proven-full subsuming
     // writes, and trimming strictly subsumed older same-domain/same-queue reads of the same resource).
@@ -3508,17 +3531,14 @@ CommandHazardSummary PhysicalDependencyTracker::EndCommand() {
     }
     TlsRecorderState::LocalRecording frame = std::move(slot->stack.back());
     slot->stack.pop_back();
-    std::uint64_t end_epoch = 0;
-    if (slot->stack.empty()) {
-        end_epoch = m_recorder_state.fetch_sub(1, std::memory_order_acq_rel) >> 16;
-    } else {
-        end_epoch = m_recorder_state.load(std::memory_order_acquire) >> 16;
-    }
+    const bool release_recorder = slot->stack.empty();
     if (!Enabled()) {
+        if (release_recorder) {
+            m_recorder_state.fetch_sub(1, std::memory_order_acq_rel);
+        }
         TlsRecorderState::Recycle(*slot, std::move(frame));
         return {};
     }
-    const bool interleaved = frame.interleaved || (end_epoch != frame.start_epoch);
 
     CommandHazardSummary actual{};
     {
@@ -3527,6 +3547,14 @@ CommandHazardSummary PhysicalDependencyTracker::EndCommand() {
             TlsRecorderState::Recycle(*slot, std::move(frame));
             return {};
         }
+        // Keep the active recording count live until inside m_mutex (the actual serialization
+        // point) so no other thread can begin and commit a command concurrently without both
+        // commands being classified as interleaved.
+        const std::uint64_t end_epoch =
+            release_recorder
+                ? (m_recorder_state.fetch_sub(1, std::memory_order_acq_rel) >> 16)
+                : (m_recorder_state.load(std::memory_order_acquire) >> 16);
+        const bool interleaved = frame.interleaved || (end_epoch != frame.start_epoch);
         if (frame.stale_at_begin) {
             ++m_stats.stale_mapping_accesses;
         } else if (frame.command.mapping_gen > m_latest_mapping_gen) {
@@ -4037,7 +4065,9 @@ bool PhysicalDependencyTracker::IsEntryCompletedLocked(
     }
     const std::uint64_t done_tick = completed.ticks[q];
     const PartialGroup& g = m_partial_groups[e.group_id];
-    if (g.compressed && (g.compressed_max_tick == 0 || done_tick < g.compressed_max_tick)) {
+    if (g.compressed &&
+        (g.compressed_indefinite_tick || g.compressed_max_tick == 0 ||
+         done_tick < g.compressed_max_tick)) {
         return false;
     }
     const bool is_host = e.cmd.domain == ExecutionDomain::Host;
@@ -4064,6 +4094,8 @@ std::size_t PhysicalDependencyTracker::PrunePartialGroupByLocked(
             --m_compressed_host_group_count;
         }
         g.compressed = false;
+        g.compressed_indefinite_tick = false;
+        g.compressed_indefinite_host = false;
         g.compressed_has_host = false;
         g.compressed_mixed_tick = false;
         g.compressed_mixed_pass = false;
@@ -4075,7 +4107,8 @@ std::size_t PhysicalDependencyTracker::PrunePartialGroupByLocked(
         ++removed;
     }
     std::size_t out = 0;
-    std::uint64_t min_tick = g.compressed ? g.compressed_max_tick : 0;
+    std::uint64_t min_tick =
+        (g.compressed && !g.compressed_indefinite_tick) ? g.compressed_max_tick : 0;
     bool any_unconsumed = false;
     for (std::size_t i = 0; i < g.members.size(); ++i) {
         const PartialMember& m = g.members[i];
@@ -4138,7 +4171,8 @@ std::size_t PhysicalDependencyTracker::PrunePartialGroupLocked(std::uint32_t ent
     return PrunePartialGroupByLocked(
         entry_id,
         [done_tick](const PartialGroup& g) noexcept {
-            return g.compressed_max_tick != 0 && g.compressed_max_tick <= done_tick;
+            return !g.compressed_indefinite_tick && g.compressed_max_tick != 0 &&
+                   g.compressed_max_tick <= done_tick;
         },
         [done_tick](const PartialMember& m, bool is_host) noexcept {
             const std::uint64_t rt = is_host ? m.retention_tick : m.tick;
@@ -4155,7 +4189,7 @@ std::size_t PhysicalDependencyTracker::PrunePartialGroupHostLocked(
     return PrunePartialGroupByLocked(
         entry_id,
         [completed_host_seq](const PartialGroup& g) noexcept {
-            return g.compressed_max_host_seq != 0 &&
+            return !g.compressed_indefinite_host && g.compressed_max_host_seq != 0 &&
                    g.compressed_max_host_seq <= completed_host_seq;
         },
         [completed_host_seq](const PartialMember& m, bool) noexcept {
@@ -4290,6 +4324,7 @@ std::size_t PhysicalDependencyTracker::PruneCompleted(const TimelinePoint& compl
             if (!is_done(uw)) {
                 return false;
             }
+            m_unknown_writer_serials.erase(uw.serial);
             m_writers.erase(uw.serial);
             ++pruned;
             return true;
@@ -4373,6 +4408,7 @@ std::size_t PhysicalDependencyTracker::PruneHostCompleted(std::uint64_t complete
         if (uw.host_seq == 0 || uw.host_seq > completed_host_seq) {
             return false;
         }
+        m_unknown_writer_serials.erase(uw.serial);
         m_writers.erase(uw.serial);
         ++pruned;
         return true;
@@ -4478,6 +4514,10 @@ std::size_t PhysicalDependencyTracker::EstimateMemoryBytesLocked() const noexcep
     }
     for (const std::vector<CommandRecord>& lane : m_unknown_readers) {
         bytes += lane.capacity() * sizeof(CommandRecord);
+    }
+    if (!m_unknown_writer_serials.empty()) {
+        bytes += m_unknown_writer_serials.bucket_count() * sizeof(void*) +
+                 m_unknown_writer_serials.size() * (sizeof(std::uint64_t) + kHashNodeOverhead);
     }
     if (!m_writers.empty()) {
         bytes += m_writers.bucket_count() * sizeof(void*) +

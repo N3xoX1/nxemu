@@ -25,6 +25,7 @@
 #include <string>
 #include <thread>
 #include <unordered_map>
+#include <unordered_set>
 #include <utility>
 #include <vector>
 
@@ -580,17 +581,33 @@ public:
     static constexpr std::uint64_t kLargeSpanThreshold = 64 * 1024 * 1024; // <= 16 x 4 MiB
 
     PhysicalDependencyTracker();
-    ~PhysicalDependencyTracker() = default;
+    ~PhysicalDependencyTracker() {
+        SetEnabled(false);
+    }
 
     PhysicalDependencyTracker(const PhysicalDependencyTracker&) = delete;
     PhysicalDependencyTracker& operator=(const PhysicalDependencyTracker&) = delete;
 
     void SetEnabled(bool enabled) noexcept {
-        m_enabled.store(enabled, std::memory_order_release);
+        const bool prev = m_enabled.exchange(enabled, std::memory_order_acq_rel);
+        if (prev != enabled) {
+            if (enabled) {
+                s_enabled_count.fetch_add(1, std::memory_order_acq_rel);
+            } else {
+                s_enabled_count.fetch_sub(1, std::memory_order_acq_rel);
+            }
+        }
     }
 
     [[nodiscard]] bool Enabled() const noexcept {
-        return m_enabled.load(std::memory_order_acquire);
+        return m_enabled.load(std::memory_order_relaxed);
+    }
+
+    /// True iff at least one PhysicalDependencyTracker instance is currently enabled.
+    /// Allows leaf mapping paths (e.g. GMMU PTE mutations) to skip synchronization completely
+    /// when dependency tracking is disabled.
+    [[nodiscard]] static bool AnyEnabled() noexcept {
+        return s_enabled_count.load(std::memory_order_relaxed) != 0;
     }
 
     /// Enables live cross-checking against the independent `OrderedReferenceOracle`.
@@ -920,6 +937,8 @@ private:
         std::uint64_t distinct_hash = 0;
         std::uint32_t first_unconsumed = 0;
         bool compressed = false;
+        bool compressed_indefinite_tick = false;
+        bool compressed_indefinite_host = false;
         bool compressed_has_host = false;
         bool compressed_mixed_tick = false;
         bool compressed_mixed_pass = false;
@@ -1224,11 +1243,14 @@ private:
                                        WriteCertainty write_certainty);
     [[nodiscard]] std::size_t EstimateMemoryBytesLocked() const noexcept;
 
+    void InsertUnknownWriterSentinelLocked(std::size_t lane, const CommandRecord& cmd);
     void RecordFirstConsumer(std::uint64_t producer_serial, const CommandRecord& consumer,
                              bool is_read, bool confirmed);
     void TouchResourceUse(const ResourceRef& ref, const CommandRecord& cmd);
     void ApplyWriteTrim(std::uint32_t entry_id, const PhysicalInterval& cut);
     CommandHazardSummary CommitActiveCommandLocked();
+
+    static inline std::atomic<std::uint32_t> s_enabled_count{0};
 
     const std::uint64_t m_instance_id = 0;
     std::atomic<bool> m_enabled{false};
@@ -1282,6 +1304,7 @@ private:
 
     std::array<std::vector<CommandRecord>, kTotalLanes> m_unknown_writers;
     std::array<std::vector<CommandRecord>, kTotalLanes> m_unknown_readers;
+    std::unordered_set<std::uint64_t> m_unknown_writer_serials;
 
     // First-consumer and adjacent-transfer / barrier readiness tracking.
     std::unordered_map<std::uint64_t, ProducerTrack> m_writers;
