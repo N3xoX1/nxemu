@@ -2052,6 +2052,9 @@ void PhysicalDependencyTracker::ConsumeUnknown(const CommandRecord& consumer, bo
             m_writers.erase(it);
         }
     }
+    if (m_unconsumed_possible_writers.capacity() > 2048) {
+        std::vector<std::uint64_t>{}.swap(m_unconsumed_possible_writers);
+    }
 }
 
 void PhysicalDependencyTracker::RecordFirstConsumer(std::uint64_t producer_serial,
@@ -3524,7 +3527,7 @@ CommandHazardSummary PhysicalDependencyTracker::CommitActiveCommandLocked() {
         };
         m_unconsumed_possible_writers.push_back(cmd.serial);
         if (m_unconsumed_possible_writers.size() >
-            std::max<std::size_t>(8192, m_writers.size() * 2)) {
+            std::max<std::size_t>(1024, m_writers.size() * 2)) {
             std::erase_if(m_unconsumed_possible_writers, [&](std::uint64_t serial) {
                 const std::unordered_map<std::uint64_t, ProducerTrack>::const_iterator it =
                     m_writers.find(serial);
@@ -3532,8 +3535,10 @@ CommandHazardSummary PhysicalDependencyTracker::CommitActiveCommandLocked() {
                        it->second.possible_consumed;
             });
             if (m_unconsumed_possible_writers.capacity() >
-                std::max<std::size_t>(16384, m_unconsumed_possible_writers.size() * 4)) {
-                m_unconsumed_possible_writers.shrink_to_fit();
+                std::max<std::size_t>(2048, m_unconsumed_possible_writers.size() * 4)) {
+                std::vector<std::uint64_t>(m_unconsumed_possible_writers.begin(),
+                                           m_unconsumed_possible_writers.end())
+                    .swap(m_unconsumed_possible_writers);
             }
         }
         if (IsComputeClass(cmd.kind)) {
@@ -4424,20 +4429,26 @@ std::size_t PhysicalDependencyTracker::PruneCompleted(const TimelinePoint& compl
     }
     if (m_writers.empty()) {
         m_unconsumed_possible_writers.clear();
-        if (m_unconsumed_possible_writers.capacity() > 4096) {
+        if (m_unconsumed_possible_writers.capacity() > 2048) {
             std::vector<std::uint64_t>{}.swap(m_unconsumed_possible_writers);
         }
         if (m_writers.bucket_count() > 4096) {
             std::unordered_map<std::uint64_t, ProducerTrack>{}.swap(m_writers);
         }
     } else if (m_unconsumed_possible_writers.size() >
-               std::max<std::size_t>(4096, m_writers.size() * 2)) {
+               std::max<std::size_t>(1024, m_writers.size() * 2)) {
         std::erase_if(m_unconsumed_possible_writers, [&](std::uint64_t serial) {
             const std::unordered_map<std::uint64_t, ProducerTrack>::const_iterator it =
                 m_writers.find(serial);
             return it == m_writers.end() || it->second.proven_consumed ||
                    it->second.possible_consumed;
         });
+        if (m_unconsumed_possible_writers.capacity() >
+            std::max<std::size_t>(2048, m_unconsumed_possible_writers.size() * 4)) {
+            std::vector<std::uint64_t>(m_unconsumed_possible_writers.begin(),
+                                       m_unconsumed_possible_writers.end())
+                .swap(m_unconsumed_possible_writers);
+        }
     }
     m_stats.live_entries = m_live_entry_count;
     m_stats.live_pages = m_write_index.page_count + m_partial_write_index.page_count +
