@@ -1281,22 +1281,9 @@ bool RasterizerVulkan::OnCPUWrite(DAddr addr, u64 size) {
     }
 
     pipeline_cache.InvalidateRegion(addr, size);
-    if (caches != VideoCommon::CacheType::None && coherence_manager.DependenciesEnabled() &&
-        !VideoCommon::Coherence::Manager::IsMappingInvalidationActive()) [[unlikely]] {
+    if (caches != VideoCommon::CacheType::None) {
         // Direct CPU fault handled without deferring to GPUDirtyMemoryManager / OnCacheInvalidation.
-        VideoCommon::Coherence::PhysicalDependencyTracker& deps = coherence_manager.Dependencies();
-        VideoCommon::Coherence::ScopedDependencyCommand cmd(
-            &deps, VideoCommon::Coherence::CommandDescriptor{
-                       .kind = VideoCommon::Coherence::CommandClass::CpuWrite,
-                       .tick = scheduler.CurrentTick(),
-                       .mapping_gen = coherence_manager.MappingGeneration(),
-                   });
-        if (cmd.Owns()) {
-            deps.AddDeviceAccess(device_memory, addr, size,
-                                 VideoCommon::Coherence::AccessIntent::Write,
-                                 VideoCommon::Coherence::AccessStage::Host, {}, {},
-                                 VideoCommon::Coherence::WriteCertainty::PossiblePartial);
-        }
+        coherence_manager.RecordDeviceWrite(device_memory, addr, size, scheduler.CurrentTick());
     }
     return false;
 }

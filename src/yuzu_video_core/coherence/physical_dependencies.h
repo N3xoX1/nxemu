@@ -733,71 +733,47 @@ public:
         bool have_first = false;
         std::vector<CachedSpan> extra;
         bool mapped = false;
-        {
-            if constexpr (requires { gpu_memory.TryLockDependencyMapping(); }) {
-                auto gmmu_guard = gpu_memory.TryLockDependencyMapping();
-                if (!gmmu_guard) {
-                    AddUnknownAccess(intent, stage, resource);
-                    return;
-                }
-                std::unique_lock<std::mutex> guard;
-                if constexpr (requires { device_memory.TryLockDependencyMapping(); }) {
-                    guard = device_memory.TryLockDependencyMapping();
-                    if (!guard) {
-                        AddUnknownAccess(intent, stage, resource);
-                        return;
-                    }
-                }
-                gen = gpu_memory.MappingGeneration();
-                if (!stable()) {
-                    AddUnknownAccess(intent, stage, resource);
-                    return;
-                }
-                mapped = TranslateGuestToPhysicalSpans(
-                    gpu_memory, device_memory, gpu_addr, size, gen,
-                    [&](PhysicalInterval phys, std::uint64_t base) {
-                        if (!have_first) {
-                            first = CachedSpan{phys, base};
-                            have_first = true;
-                        } else {
-                            extra.push_back(CachedSpan{phys, base});
-                        }
-                    });
-                if (!stable()) {
-                    mapped = false;
-                    have_first = false;
-                    extra.clear();
-                }
-            } else {
-                std::unique_lock<std::mutex> guard;
-                if constexpr (requires { device_memory.TryLockDependencyMapping(); }) {
-                    guard = device_memory.TryLockDependencyMapping();
-                    if (!guard) {
-                        AddUnknownAccess(intent, stage, resource);
-                        return;
-                    }
-                }
-                gen = gpu_memory.MappingGeneration();
-                if (!stable()) {
-                    AddUnknownAccess(intent, stage, resource);
-                    return;
-                }
-                mapped = TranslateGuestToPhysicalSpans(
-                    gpu_memory, device_memory, gpu_addr, size, gen,
-                    [&](PhysicalInterval phys, std::uint64_t base) {
-                        if (!have_first) {
-                            first = CachedSpan{phys, base};
-                            have_first = true;
-                        } else {
-                            extra.push_back(CachedSpan{phys, base});
-                        }
-                    });
-                if (!stable()) {
-                    mapped = false;
-                    have_first = false;
-                    extra.clear();
+        const auto translate_under_smmu = [&]() -> bool {
+            std::unique_lock<std::mutex> guard;
+            if constexpr (requires { device_memory.TryLockDependencyMapping(); }) {
+                guard = device_memory.TryLockDependencyMapping();
+                if (!guard) {
+                    return false;
                 }
             }
+            gen = gpu_memory.MappingGeneration();
+            if (!stable()) {
+                return false;
+            }
+            mapped = TranslateGuestToPhysicalSpans(
+                gpu_memory, device_memory, gpu_addr, size, gen,
+                [&](PhysicalInterval phys, std::uint64_t base) {
+                    if (!have_first) {
+                        first = CachedSpan{phys, base};
+                        have_first = true;
+                    } else {
+                        extra.push_back(CachedSpan{phys, base});
+                    }
+                });
+            if (!stable()) {
+                mapped = false;
+                have_first = false;
+                extra.clear();
+            }
+            return true;
+        };
+        bool locked_and_stable = false;
+        if constexpr (requires { gpu_memory.TryLockDependencyMapping(); }) {
+            auto gmmu_guard = gpu_memory.TryLockDependencyMapping();
+            if (gmmu_guard) {
+                locked_and_stable = translate_under_smmu();
+            }
+        } else {
+            locked_and_stable = translate_under_smmu();
+        }
+        if (!locked_and_stable) {
+            AddUnknownAccess(intent, stage, resource);
+            return;
         }
         const std::uint64_t active_gpu_gen = ActiveGpuMappingGen();
         if (!stable() || (active_gpu_gen != 0 && active_gpu_gen != gen)) {
@@ -1200,6 +1176,10 @@ private:
     bool TryAppendPartialProducerLocked(const PhysicalAccess& access, const CommandRecord& cmd);
     [[nodiscard]] bool IsEntryCompletedLocked(const LiveEntry& e,
                                               const TimelinePoint& completed) const noexcept;
+    template <typename CompressedDoneFn, typename MemberDoneFn>
+    std::size_t PrunePartialGroupByLocked(std::uint32_t entry_id,
+                                          CompressedDoneFn&& compressed_done,
+                                          MemberDoneFn&& member_done);
     std::size_t PrunePartialGroupLocked(std::uint32_t entry_id, const TimelinePoint& completed);
     std::size_t PrunePartialGroupHostLocked(std::uint32_t entry_id,
                                             std::uint64_t completed_host_seq);

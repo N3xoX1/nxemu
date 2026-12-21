@@ -2336,22 +2336,9 @@ bool RasterizerMetal::OnCPUWrite(PAddr addr, u64 size) {
         std::scoped_lock lock{m_texture_cache.mutex};
         m_texture_cache.WriteMemory(addr, size);
     }
-    if (caches != CacheType::None && m_coherence_manager.DependenciesEnabled() &&
-        !VideoCommon::Coherence::Manager::IsMappingInvalidationActive()) [[unlikely]] {
-        VideoCommon::Coherence::PhysicalDependencyTracker& deps =
-            m_coherence_manager.Dependencies();
-        VideoCommon::Coherence::ScopedDependencyCommand cmd(
-            &deps, VideoCommon::Coherence::CommandDescriptor{
-                       .kind = VideoCommon::Coherence::CommandClass::CpuWrite,
-                       .tick = m_scheduler.CurrentTick(),
-                       .mapping_gen = m_coherence_manager.MappingGeneration(),
-                   });
-        if (cmd.Owns()) {
-            deps.AddDeviceAccess(m_device_memory, addr, size,
-                                 VideoCommon::Coherence::AccessIntent::Write,
-                                 VideoCommon::Coherence::AccessStage::Host, {}, {},
-                                 VideoCommon::Coherence::WriteCertainty::PossiblePartial);
-        }
+    if (caches != CacheType::None) {
+        m_coherence_manager.RecordDeviceWrite(m_device_memory, addr, size,
+                                              m_scheduler.CurrentTick());
     }
     return false;
 }

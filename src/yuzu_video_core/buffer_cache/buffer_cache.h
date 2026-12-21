@@ -159,22 +159,11 @@ void BufferCache<P>::InvalidateMemory(DAddr device_addr, u64 size) {
 
 template <class P>
 void BufferCache<P>::WriteMemory(DAddr device_addr, u64 size) {
-    if (coherence_manager.DependenciesEnabled() &&
-        !Coherence::Manager::IsMappingInvalidationActive()) [[unlikely]] {
-        Coherence::PhysicalDependencyTracker& deps = coherence_manager.Dependencies();
-        Coherence::ScopedDependencyCommand cmd(
-            &deps, Coherence::CommandDescriptor{
-                       .kind = Coherence::CommandClass::CpuWrite,
-                       .tick = runtime.CurrentTick(),
-                       .mapping_gen = coherence_manager.MappingGeneration(),
-                   });
-        if (cmd.Owns()) {
-            // Page/block-granularity CPU invalidations do not prove every byte was overwritten.
-            deps.AddDeviceAccess(device_memory, device_addr, size, Coherence::AccessIntent::Write,
-                                 Coherence::AccessStage::Host, {}, {},
-                                 Coherence::WriteCertainty::PossiblePartial);
-        }
-    }
+    // Page/block-granularity CPU invalidations do not prove every byte was overwritten.
+    coherence_manager.RecordDeviceWrite(device_memory, device_addr, size, runtime.CurrentTick(),
+                                        Coherence::CommandClass::CpuWrite,
+                                        Coherence::AccessStage::Host,
+                                        Coherence::WriteCertainty::PossiblePartial);
     InvalidateMemory(device_addr, size);
 }
 
@@ -182,39 +171,18 @@ template <class P>
 void BufferCache<P>::WriteMemoryProvenFull(DAddr device_addr, u64 size,
                                            Coherence::CommandClass kind,
                                            Coherence::AccessStage stage) {
-    if (coherence_manager.DependenciesEnabled() &&
-        !Coherence::Manager::IsMappingInvalidationActive()) [[unlikely]] {
-        Coherence::PhysicalDependencyTracker& deps = coherence_manager.Dependencies();
-        Coherence::ScopedDependencyCommand cmd(
-            &deps, Coherence::CommandDescriptor{
-                       .kind = kind,
-                       .tick = runtime.CurrentTick(),
-                       .mapping_gen = coherence_manager.MappingGeneration(),
-                   });
-        if (cmd.Owns()) {
-            deps.AddDeviceAccess(device_memory, device_addr, size, Coherence::AccessIntent::Write,
-                                 stage, {}, {}, Coherence::WriteCertainty::ProvenFull);
-        }
-    }
+    coherence_manager.RecordDeviceWrite(device_memory, device_addr, size, runtime.CurrentTick(),
+                                        kind, stage, Coherence::WriteCertainty::ProvenFull);
     InvalidateMemory(device_addr, size);
 }
 
 template <class P>
 void BufferCache<P>::EngineWriteMemory(DAddr device_addr, u64 size) {
-    Coherence::ScopedDependencyCommand dep_cmd;
-    if (coherence_manager.DependenciesEnabled()) [[unlikely]] {
-        Coherence::PhysicalDependencyTracker& deps = coherence_manager.Dependencies();
-        dep_cmd.Begin(&deps, Coherence::CommandDescriptor{
-                                 .kind = Coherence::CommandClass::InlineUpload,
-                                 .tick = runtime.CurrentTick(),
-                                 .mapping_gen = coherence_manager.MappingGeneration(),
-                             });
-        if (dep_cmd.Owns()) {
-            deps.AddDeviceAccess(device_memory, device_addr, size, Coherence::AccessIntent::Write,
-                                 Coherence::AccessStage::Transfer, {}, {},
-                                 Coherence::WriteCertainty::ProvenFull);
-        }
-    }
+    coherence_manager.RecordDeviceWrite(device_memory, device_addr, size, runtime.CurrentTick(),
+                                        Coherence::CommandClass::InlineUpload,
+                                        Coherence::AccessStage::Transfer,
+                                        Coherence::WriteCertainty::ProvenFull,
+                                        /*skip_during_mapping_invalidation=*/false);
     ConstBufferWriteMemoryImpl(device_addr, size);
     NoteEngineWrite();
 }
@@ -230,21 +198,10 @@ void BufferCache<P>::ConstBufferWriteMemoryImpl(DAddr device_addr, u64 size) {
 
 template <class P>
 void BufferCache<P>::ConstBufferWriteMemory(DAddr device_addr, u64 size) {
-    if (coherence_manager.DependenciesEnabled() &&
-        !Coherence::Manager::IsMappingInvalidationActive()) [[unlikely]] {
-        Coherence::PhysicalDependencyTracker& deps = coherence_manager.Dependencies();
-        Coherence::ScopedDependencyCommand cmd(
-            &deps, Coherence::CommandDescriptor{
-                       .kind = Coherence::CommandClass::CpuWrite,
-                       .tick = runtime.CurrentTick(),
-                       .mapping_gen = coherence_manager.MappingGeneration(),
-                   });
-        if (cmd.Owns()) {
-            deps.AddDeviceAccess(device_memory, device_addr, size, Coherence::AccessIntent::Write,
-                                 Coherence::AccessStage::Host, {}, {},
-                                 Coherence::WriteCertainty::ProvenFull);
-        }
-    }
+    coherence_manager.RecordDeviceWrite(device_memory, device_addr, size, runtime.CurrentTick(),
+                                        Coherence::CommandClass::CpuWrite,
+                                        Coherence::AccessStage::Host,
+                                        Coherence::WriteCertainty::ProvenFull);
     ConstBufferWriteMemoryImpl(device_addr, size);
 }
 
@@ -299,22 +256,11 @@ void BufferCache<P>::CoarseWriteMemory(DAddr device_addr, u64 size) {
     coherence_manager.ForEachBufferGpuModifiedNotInRange(
         device_addr, size, [&](DAddr start, DAddr end) {
             const u64 length = end - start;
-            if (coherence_manager.DependenciesEnabled() &&
-                !Coherence::Manager::IsMappingInvalidationActive()) [[unlikely]] {
-                Coherence::PhysicalDependencyTracker& deps = coherence_manager.Dependencies();
-                Coherence::ScopedDependencyCommand cmd(
-                    &deps, Coherence::CommandDescriptor{
-                               .kind = Coherence::CommandClass::CpuWrite,
-                               .tick = runtime.CurrentTick(),
-                               .mapping_gen = coherence_manager.MappingGeneration(),
-                           });
-                if (cmd.Owns()) {
-                    deps.AddDeviceAccess(device_memory, start, length,
-                                         Coherence::AccessIntent::Write,
-                                         Coherence::AccessStage::Host, {}, {},
-                                         Coherence::WriteCertainty::PossiblePartial);
-                }
-            }
+            coherence_manager.RecordDeviceWrite(device_memory, start, length,
+                                                runtime.CurrentTick(),
+                                                Coherence::CommandClass::CpuWrite,
+                                                Coherence::AccessStage::Host,
+                                                Coherence::WriteCertainty::PossiblePartial);
             ConstBufferWriteMemoryImpl(start, length);
             NoteEngineWrite();
         });

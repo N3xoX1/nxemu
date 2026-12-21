@@ -413,6 +413,35 @@ struct TlsRecorderState {
         return *span_cache;
     }
 
+    static void EmitCachedSpans(LocalRecording& frame,
+                                std::span<const PhysicalDependencyTracker::CachedSpan> spans,
+                                AccessIntent intent, AccessStage stage,
+                                const ResourceRef& resource, const ImageSubresource& subresource,
+                                WriteCertainty write_certainty,
+                                std::uint64_t latest_mapping_gen) {
+        for (const PhysicalDependencyTracker::CachedSpan& sp : spans) {
+            ResourceRef ref = resource;
+            ref.device_addr = sp.dev_base;
+            AppendPhysicalAccess(frame,
+                                 PhysicalAccess{
+                                     .range = sp.phys,
+                                     .intent = intent,
+                                     .stage = stage,
+                                     .resource = ref,
+                                     .subresource = subresource,
+                                     .write_certainty = write_certainty,
+                                 },
+                                 latest_mapping_gen);
+        }
+    }
+
+    static std::size_t SpanCacheIndex(std::uint64_t device_addr, std::uint64_t size) noexcept {
+        return static_cast<std::size_t>(
+            ((device_addr >> PhysicalDependencyTracker::kPageBits) * 0x9e3779b97f4a7c15ull ^
+             (size * 0xbf58476d1ce4e5b9ull)) &
+            (kTlsSpanCacheSize - 1));
+    }
+
     static void AppendPhysicalAccess(LocalRecording& frame, const PhysicalAccess& access,
                                      std::uint64_t latest_mapping_gen) {
         if (!access.range.Valid() || (access.resource.mapping_gen != 0 &&
@@ -2295,9 +2324,7 @@ bool PhysicalDependencyTracker::TryAddCachedDeviceAccess(const void* translator,
     if (!tls->span_cache) {
         return false;
     }
-    const std::size_t idx = static_cast<std::size_t>(
-        ((device_addr >> kPageBits) * 0x9e3779b97f4a7c15ull ^ (size * 0xbf58476d1ce4e5b9ull)) &
-        (TlsRecorderState::kTlsSpanCacheSize - 1));
+    const std::size_t idx = TlsRecorderState::SpanCacheIndex(device_addr, size);
     const TlsRecorderState::TlsCachedTranslation& entry = (*tls->span_cache)[idx];
     if (entry.tracker_id != m_instance_id || entry.reset_epoch != reset_epoch ||
         entry.translator != translator || entry.address_space != resource.address_space ||
@@ -2308,36 +2335,11 @@ bool PhysicalDependencyTracker::TryAddCachedDeviceAccess(const void* translator,
     const std::uint64_t latest_gen = m_latest_mapping_gen_atomic.load(std::memory_order_acquire);
     const std::uint32_t inline_count =
         std::min<std::uint32_t>(entry.span_count, TlsRecorderState::kInlineSpans);
-    for (std::uint32_t i = 0; i < inline_count; ++i) {
-        const CachedSpan& sp = entry.inline_spans[i];
-        ResourceRef ref = resource;
-        ref.device_addr = sp.dev_base;
-        TlsRecorderState::AppendPhysicalAccess(
-            frame,
-            PhysicalAccess{
-                .range = sp.phys,
-                .intent = intent,
-                .stage = stage,
-                .resource = ref,
-                .subresource = subresource,
-                .write_certainty = write_certainty,
-            },
-            latest_gen);
-    }
-    for (const CachedSpan& sp : entry.overflow_spans) {
-        ResourceRef ref = resource;
-        ref.device_addr = sp.dev_base;
-        TlsRecorderState::AppendPhysicalAccess(
-            frame,
-            PhysicalAccess{
-                .range = sp.phys,
-                .intent = intent,
-                .stage = stage,
-                .resource = ref,
-                .subresource = subresource,
-                .write_certainty = write_certainty,
-            },
-            latest_gen);
+    TlsRecorderState::EmitCachedSpans(frame, {entry.inline_spans.data(), inline_count}, intent,
+                                      stage, resource, subresource, write_certainty, latest_gen);
+    if (!entry.overflow_spans.empty()) {
+        TlsRecorderState::EmitCachedSpans(frame, entry.overflow_spans, intent, stage, resource,
+                                          subresource, write_certainty, latest_gen);
     }
     if (!entry.all_mapped || entry.span_count == 0) {
         TlsRecorderState::AppendUnknownAccess(frame.reads, frame.writes, intent, stage, resource);
@@ -2359,9 +2361,7 @@ void PhysicalDependencyTracker::StoreAndAddCachedDeviceAccess(
     if (slot == nullptr || slot->stack.empty()) {
         return;
     }
-    const std::size_t idx = static_cast<std::size_t>(
-        ((device_addr >> kPageBits) * 0x9e3779b97f4a7c15ull ^ (size * 0xbf58476d1ce4e5b9ull)) &
-        (TlsRecorderState::kTlsSpanCacheSize - 1));
+    const std::size_t idx = TlsRecorderState::SpanCacheIndex(device_addr, size);
     TlsRecorderState::TlsCachedTranslation& entry = tls->SpanCache()[idx];
     entry.tracker_id = m_instance_id;
     entry.reset_epoch = reset_epoch;
@@ -2383,21 +2383,8 @@ void PhysicalDependencyTracker::StoreAndAddCachedDeviceAccess(
     }
     TlsRecorderState::LocalRecording& frame = slot->stack.back();
     const std::uint64_t latest_gen = m_latest_mapping_gen_atomic.load(std::memory_order_acquire);
-    for (const CachedSpan& sp : spans) {
-        ResourceRef ref = resource;
-        ref.device_addr = sp.dev_base;
-        TlsRecorderState::AppendPhysicalAccess(
-            frame,
-            PhysicalAccess{
-                .range = sp.phys,
-                .intent = intent,
-                .stage = stage,
-                .resource = ref,
-                .subresource = subresource,
-                .write_certainty = write_certainty,
-            },
-            latest_gen);
-    }
+    TlsRecorderState::EmitCachedSpans(frame, spans, intent, stage, resource, subresource,
+                                      write_certainty, latest_gen);
     if (!all_mapped || spans.empty()) {
         TlsRecorderState::AppendUnknownAccess(frame.reads, frame.writes, intent, stage, resource);
     }
@@ -2836,6 +2823,40 @@ CommandHazardSummary PhysicalDependencyTracker::CommitActiveCommandLocked() {
         return skipped_any;
     };
 
+    const auto record_partial_group_meta = [&](LiveEntry& e, PartialGroup& g,
+                                             const PhysicalAccess& consumer_access, bool is_read) {
+        if (e.unconsumed) [[unlikely]] {
+            for (std::size_t i = g.first_unconsumed; i < g.members.size(); ++i) {
+                if (g.members[i].unconsumed) {
+                    g.members[i].unconsumed = false;
+                    RecordFirstConsumer(g.members[i].serial, cmd, is_read, true);
+                }
+            }
+            g.first_unconsumed = static_cast<std::uint32_t>(g.members.size());
+            e.unconsumed = false;
+        }
+        if (g.compressed) {
+            summary.producer_sets_complete = false;
+            summary.has_transitive_frontier = true;
+        }
+        summary.has_host_dependency |= g.any_host;
+        if (g.mixed_tick || g.sample_tick != cmd.tick) {
+            summary.has_cross_tick = true;
+            ++m_stats.cross_tick_hazards;
+        }
+        if (e.cmd.queue != cmd.queue) {
+            summary.has_cross_queue = true;
+            ++m_stats.cross_queue_hazards;
+        }
+        if (g.mixed_pass || g.sample_pass != cmd.pass_id) {
+            ++m_stats.cross_pass_hazards;
+        }
+        if (IsAliasConflict(e.access, consumer_access)) {
+            summary.has_alias = true;
+            ++m_stats.alias_hazards;
+        }
+    };
+
     // 1. Evaluate Reads against existing live Writers (RAW).
     const PageChunk* fast_raw_chunk = nullptr;
     const PartialGroup* fast_raw_group = nullptr;
@@ -2929,36 +2950,7 @@ CommandHazardSummary PhysicalDependencyTracker::CommitActiveCommandLocked() {
                 summary.latest_raw_producer = std::max(summary.latest_raw_producer, e.cmd.serial);
                 if (e.group_id != kNoGroup) {
                     PartialGroup& g = m_partial_groups[e.group_id];
-                    if (e.unconsumed) [[unlikely]] {
-                        for (std::size_t i = g.first_unconsumed; i < g.members.size(); ++i) {
-                            if (g.members[i].unconsumed) {
-                                g.members[i].unconsumed = false;
-                                RecordFirstConsumer(g.members[i].serial, cmd, true, true);
-                            }
-                        }
-                        g.first_unconsumed = static_cast<std::uint32_t>(g.members.size());
-                        e.unconsumed = false;
-                    }
-                    if (g.compressed) {
-                        summary.producer_sets_complete = false;
-                        summary.has_transitive_frontier = true;
-                    }
-                    summary.has_host_dependency |= g.any_host;
-                    if (g.mixed_tick || g.sample_tick != cmd.tick) {
-                        summary.has_cross_tick = true;
-                        ++m_stats.cross_tick_hazards;
-                    }
-                    if (e.cmd.queue != cmd.queue) {
-                        summary.has_cross_queue = true;
-                        ++m_stats.cross_queue_hazards;
-                    }
-                    if (g.mixed_pass || g.sample_pass != cmd.pass_id) {
-                        ++m_stats.cross_pass_hazards;
-                    }
-                    if (IsAliasConflict(e.access, r.access)) {
-                        summary.has_alias = true;
-                        ++m_stats.alias_hazards;
-                    }
+                    record_partial_group_meta(e, g, r.access, true);
                     ++m_stats.raw_hazards;
                     if (fast_raw_chunk == nullptr && fast_raw_group == nullptr &&
                         m_seen_raw_scratch.empty()) {
@@ -3234,36 +3226,7 @@ CommandHazardSummary PhysicalDependencyTracker::CommitActiveCommandLocked() {
                 summary.latest_waw_producer = std::max(summary.latest_waw_producer, e.cmd.serial);
                 if (e.group_id != kNoGroup) {
                     PartialGroup& g = m_partial_groups[e.group_id];
-                    if (e.unconsumed) [[unlikely]] {
-                        for (std::size_t i = g.first_unconsumed; i < g.members.size(); ++i) {
-                            if (g.members[i].unconsumed) {
-                                g.members[i].unconsumed = false;
-                                RecordFirstConsumer(g.members[i].serial, cmd, false, true);
-                            }
-                        }
-                        g.first_unconsumed = static_cast<std::uint32_t>(g.members.size());
-                        e.unconsumed = false;
-                    }
-                    if (g.compressed) {
-                        summary.producer_sets_complete = false;
-                        summary.has_transitive_frontier = true;
-                    }
-                    summary.has_host_dependency |= g.any_host;
-                    if (g.mixed_tick || g.sample_tick != cmd.tick) {
-                        summary.has_cross_tick = true;
-                        ++m_stats.cross_tick_hazards;
-                    }
-                    if (e.cmd.queue != cmd.queue) {
-                        summary.has_cross_queue = true;
-                        ++m_stats.cross_queue_hazards;
-                    }
-                    if (g.mixed_pass || g.sample_pass != cmd.pass_id) {
-                        ++m_stats.cross_pass_hazards;
-                    }
-                    if (IsAliasConflict(e.access, w.access)) {
-                        summary.has_alias = true;
-                        ++m_stats.alias_hazards;
-                    }
+                    record_partial_group_meta(e, g, w.access, false);
                     ++m_stats.waw_hazards;
                     if (fast_waw_group == nullptr && m_seen_waw_scratch.empty()) {
                         fast_waw_group = &g;
@@ -4087,23 +4050,16 @@ bool PhysicalDependencyTracker::IsEntryCompletedLocked(
     return true;
 }
 
-std::size_t PhysicalDependencyTracker::PrunePartialGroupLocked(std::uint32_t entry_id,
-                                                               const TimelinePoint& completed) {
+template <typename CompressedDoneFn, typename MemberDoneFn>
+std::size_t PhysicalDependencyTracker::PrunePartialGroupByLocked(
+    std::uint32_t entry_id, CompressedDoneFn&& compressed_done, MemberDoneFn&& member_done) {
     LiveEntry& e = m_entries[entry_id];
-    if (!e.active || e.group_id == kNoGroup) {
-        return 0;
-    }
     const QueueId rq = RetentionQueueForCommand(e.cmd);
-    const std::size_t q = static_cast<std::size_t>(rq);
-    if (q >= kMaxLifetimeQueues) {
-        return 0;
-    }
-    const std::uint64_t done_tick = completed.ticks[q];
     const bool is_host = e.cmd.domain == ExecutionDomain::Host;
     PartialGroup& g = m_partial_groups[e.group_id];
     std::size_t removed = 0;
     UnlinkTickLocked(entry_id, rq, g.indexed_tick);
-    if (g.compressed && g.compressed_max_tick != 0 && g.compressed_max_tick <= done_tick) {
+    if (g.compressed && compressed_done(g)) {
         if (g.compressed_has_host && m_compressed_host_group_count > 0) {
             --m_compressed_host_group_count;
         }
@@ -4123,8 +4079,7 @@ std::size_t PhysicalDependencyTracker::PrunePartialGroupLocked(std::uint32_t ent
     bool any_unconsumed = false;
     for (std::size_t i = 0; i < g.members.size(); ++i) {
         const PartialMember& m = g.members[i];
-        const std::uint64_t rt = is_host ? m.retention_tick : m.tick;
-        if (rt != 0 && rt <= done_tick) {
+        if (member_done(m, is_host)) {
             DecrementSerialRef(m_live_writer_serials, m.serial, true);
             m_writers.erase(m.serial);
             ++removed;
@@ -4135,6 +4090,7 @@ std::size_t PhysicalDependencyTracker::PrunePartialGroupLocked(std::uint32_t ent
         }
         ++out;
         any_unconsumed |= m.unconsumed;
+        const std::uint64_t rt = is_host ? m.retention_tick : m.tick;
         if (rt != 0 && (min_tick == 0 || rt < min_tick)) {
             min_tick = rt;
         }
@@ -4168,79 +4124,43 @@ std::size_t PhysicalDependencyTracker::PrunePartialGroupLocked(std::uint32_t ent
     return removed;
 }
 
+std::size_t PhysicalDependencyTracker::PrunePartialGroupLocked(std::uint32_t entry_id,
+                                                               const TimelinePoint& completed) {
+    LiveEntry& e = m_entries[entry_id];
+    if (!e.active || e.group_id == kNoGroup) {
+        return 0;
+    }
+    const std::size_t q = static_cast<std::size_t>(RetentionQueueForCommand(e.cmd));
+    if (q >= kMaxLifetimeQueues) {
+        return 0;
+    }
+    const std::uint64_t done_tick = completed.ticks[q];
+    return PrunePartialGroupByLocked(
+        entry_id,
+        [done_tick](const PartialGroup& g) noexcept {
+            return g.compressed_max_tick != 0 && g.compressed_max_tick <= done_tick;
+        },
+        [done_tick](const PartialMember& m, bool is_host) noexcept {
+            const std::uint64_t rt = is_host ? m.retention_tick : m.tick;
+            return rt != 0 && rt <= done_tick;
+        });
+}
+
 std::size_t PhysicalDependencyTracker::PrunePartialGroupHostLocked(
     std::uint32_t entry_id, std::uint64_t completed_host_seq) {
     LiveEntry& e = m_entries[entry_id];
     if (!e.active || e.group_id == kNoGroup || e.cmd.domain != ExecutionDomain::Host) {
         return 0;
     }
-    const QueueId rq = RetentionQueueForCommand(e.cmd);
-    PartialGroup& g = m_partial_groups[e.group_id];
-    std::size_t removed = 0;
-    UnlinkTickLocked(entry_id, rq, g.indexed_tick);
-    if (g.compressed && g.compressed_max_host_seq != 0 &&
-        g.compressed_max_host_seq <= completed_host_seq) {
-        if (g.compressed_has_host && m_compressed_host_group_count > 0) {
-            --m_compressed_host_group_count;
-        }
-        g.compressed = false;
-        g.compressed_has_host = false;
-        g.compressed_mixed_tick = false;
-        g.compressed_mixed_pass = false;
-        g.compressed_max_tick = 0;
-        g.compressed_max_host_seq = 0;
-        if (m_compressed_group_count > 0) {
-            --m_compressed_group_count;
-        }
-        ++removed;
-    }
-    std::size_t out = 0;
-    std::uint64_t min_tick = g.compressed ? g.compressed_max_tick : 0;
-    bool any_unconsumed = false;
-    for (std::size_t i = 0; i < g.members.size(); ++i) {
-        const PartialMember& m = g.members[i];
-        if (m.host_seq != 0 && m.host_seq <= completed_host_seq) {
-            DecrementSerialRef(m_live_writer_serials, m.serial, true);
-            m_writers.erase(m.serial);
-            ++removed;
-            continue;
-        }
-        if (out != i) {
-            g.members[out] = m;
-        }
-        ++out;
-        any_unconsumed |= m.unconsumed;
-        if (m.retention_tick != 0 && (min_tick == 0 || m.retention_tick < min_tick)) {
-            min_tick = m.retention_tick;
-        }
-    }
-    g.members.resize(out);
-    if (g.members.empty() && !g.compressed) {
-        g.indexed_tick = 0;
-        FreeEntry(entry_id);
-        return removed;
-    }
-    if (!g.members.empty()) {
-        const PartialMember& newest = g.members.back();
-        e.cmd.serial = newest.serial;
-        e.cmd.tick = newest.tick;
-        e.cmd.host_seq = newest.host_seq;
-        e.cmd.retention_tick = newest.retention_tick;
-        e.cmd.pass_id = newest.pass_id;
-        e.cmd.kind = newest.kind;
-    }
-    e.unconsumed = any_unconsumed;
-    g.indexed_tick = min_tick;
-    if (removed != 0) {
-        RefreshPartialGroupSummary(g);
-    }
-    if (m_prune_on_complete.load(std::memory_order_relaxed)) {
-        IndexTick(entry_id, rq, g.indexed_tick);
-    }
-    if (removed != 0) {
-        MarkEntryDirty(entry_id);
-    }
-    return removed;
+    return PrunePartialGroupByLocked(
+        entry_id,
+        [completed_host_seq](const PartialGroup& g) noexcept {
+            return g.compressed_max_host_seq != 0 &&
+                   g.compressed_max_host_seq <= completed_host_seq;
+        },
+        [completed_host_seq](const PartialMember& m, bool) noexcept {
+            return m.host_seq != 0 && m.host_seq <= completed_host_seq;
+        });
 }
 
 void PhysicalDependencyTracker::CollectRetiredResources(const TimelinePoint& completed) {

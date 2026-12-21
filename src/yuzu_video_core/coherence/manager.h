@@ -256,6 +256,32 @@ public:
         return m_mapping_generation.load(std::memory_order_acquire);
     }
 
+    /// Single shared entry point for CPU / engine / host device-range writes.
+    /// Zero cost when verify tracking is disabled; Lot 3 light production epochs plug in here
+    /// without duplicating hooks across Vulkan, Metal, and BufferCache.
+    template <typename DeviceMemory>
+    void RecordDeviceWrite(const DeviceMemory& device_memory, std::uint64_t device_addr,
+                           std::uint64_t size, std::uint64_t tick,
+                           CommandClass kind = CommandClass::CpuWrite,
+                           AccessStage stage = AccessStage::Host,
+                           WriteCertainty certainty = WriteCertainty::PossiblePartial,
+                           bool skip_during_mapping_invalidation = true) {
+        if (!DependenciesEnabled() ||
+            (skip_during_mapping_invalidation && IsMappingInvalidationActive())) [[likely]] {
+            return;
+        }
+        ScopedDependencyCommand cmd(&m_dependencies,
+                                    CommandDescriptor{
+                                        .kind = kind,
+                                        .tick = tick,
+                                        .mapping_gen = MappingGeneration(),
+                                    });
+        if (cmd.Owns()) {
+            m_dependencies.AddDeviceAccess(device_memory, device_addr, size, AccessIntent::Write,
+                                           stage, {}, {}, certainty);
+        }
+    }
+
     /// Returns Verify when built with NXEMU_COHERENCE_OBSERVER, otherwise Off.
     [[nodiscard]] static constexpr ManagerMode DefaultMode() noexcept {
 #ifdef NXEMU_COHERENCE_OBSERVER
