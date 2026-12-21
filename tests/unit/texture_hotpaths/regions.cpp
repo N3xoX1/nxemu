@@ -251,6 +251,13 @@ template <class Cache> double Bench(bool gpu, int scenario) {
 }
 int main(int argc, char **) {
   try {
+    Common::SlotVector<Image> slots;
+    Check(!slots.contains({}) && !slots.contains({0}), "empty slot vector");
+    const Common::SlotId first = slots.insert();
+    const Common::SlotId second = slots.insert();
+    Check(slots.contains(first) && !slots.contains({}), "invalid slot sentinel");
+    slots.erase(first);
+    Check(!slots.contains(first) && slots.contains(second), "sparse live slots");
     Tests();
     VideoCommon::AttachmentWriteBounds bounds;
     Check(!bounds.Fits(162), "unknown prior contents");

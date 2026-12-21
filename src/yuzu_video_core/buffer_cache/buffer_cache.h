@@ -892,10 +892,13 @@ void BufferCache<P>::RecordGraphicsBufferAccesses(bool is_indexed, bool is_indir
         if (size == 0) {
             return;
         }
-        if (binding.is_sparse || binding.buffer_id == NULL_BUFFER_ID) {
-            if (binding.buffer_id != NULL_BUFFER_ID || binding.is_sparse) {
-                deps.AddUnknownAccess(intent, stage);
-            }
+        // An invalidated binding keeps its range until rebinding. BufferId{}
+        // is the invalid slot sentinel, distinct from the explicit null buffer.
+        if (binding.is_sparse || !slot_buffers.contains(binding.buffer_id)) {
+            deps.AddUnknownAccess(intent, stage);
+            return;
+        }
+        if (binding.buffer_id == NULL_BUFFER_ID) {
             return;
         }
         if (binding.buffer_id == inline_buffer_id) {
@@ -913,8 +916,16 @@ void BufferCache<P>::RecordGraphicsBufferAccesses(bool is_indexed, bool is_indir
 
     if (is_indexed) {
         const Binding& index = channel_state->index_buffer;
-        record_binding(index, index.size, Coherence::AccessIntent::Read,
-                       Coherence::AccessStage::VertexInput);
+        if (channel_state->is_index_buffer_sparse) {
+            // Indirect draws can address the entire sparse index range. Its
+            // assembled host buffer has no single guest backing slot. Retain
+            // all potential producers without walking every unmapped page.
+            deps.AddUnknownAccess(Coherence::AccessIntent::Read,
+                                  Coherence::AccessStage::VertexInput);
+        } else {
+            record_binding(index, index.size, Coherence::AccessIntent::Read,
+                           Coherence::AccessStage::VertexInput);
+        }
     }
     ForEachEnabledBit(channel_state->active_vertex_buffers_mask, [&](u32 i) {
         const Binding& vb = channel_state->vertex_buffers[i];
@@ -995,7 +1006,8 @@ void BufferCache<P>::BindHostComputeBuffers(const VideoCommon::IR::ComputeComman
             if (size == 0) {
                 return;
             }
-            if (binding.is_sparse || binding.buffer_id == NULL_BUFFER_ID) {
+            if (binding.is_sparse || binding.buffer_id == NULL_BUFFER_ID ||
+                !slot_buffers.contains(binding.buffer_id)) {
                 deps.AddUnknownAccess(
                     written ? Coherence::AccessIntent::ReadWrite : Coherence::AccessIntent::Read,
                     stage);
