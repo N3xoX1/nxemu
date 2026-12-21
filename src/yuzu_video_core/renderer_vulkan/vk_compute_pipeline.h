@@ -81,6 +81,7 @@ private:
     StagingBufferRef runtime_image_write_mask{};
     std::vector<VideoCommon::ImageViewId> runtime_image_views;
     bool has_runtime_image_candidates{};
+    bool has_aliased_runtime_images{};
 
     u32 num_textures{};
     u32 num_combined_samplers{};

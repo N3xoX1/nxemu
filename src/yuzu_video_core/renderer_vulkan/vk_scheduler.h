@@ -11,6 +11,7 @@
 #include <functional>
 #include <memory>
 #include <optional>
+#include <span>
 #include <thread>
 #include <utility>
 #include <vector>
@@ -300,6 +301,12 @@ public:
     static void ComputeMemoryBarrier(vk::CommandBuffer cmdbuf,
                                      VkPipelineStageFlags extra_src_stages = 0);
 
+    /// Worker-only: emits a TRANSFER_WRITE -> TRANSFER_WRITE barrier on `upload_cmdbuf` when any
+    /// destination range in `copies` overlaps an earlier reordered upload to `dst_buffer` in the
+    /// current submission, preserving write order with O(1) monotonic bounding-interval checks.
+    void EnsureUploadOrder(vk::CommandBuffer upload_cmdbuf, VkBuffer dst_buffer,
+                           std::span<const VkBufferCopy> copies);
+
 private:
     /// Records a command; uses_upload opens the upload command buffer before its chunk runs.
     template <typename T>
@@ -399,10 +406,19 @@ private:
 
     VideoCommon::QueryCacheBase<QueryCacheParams>* query_cache = nullptr;
 
+    struct UploadWriteRange {
+        VkBuffer buffer{};
+        u64 begin{};
+        u64 end{};
+    };
+
     vk::CommandBuffer current_cmdbuf;
     vk::CommandBuffer current_upload_cmdbuf;
     /// Worker: true once current_upload_cmdbuf has begun for the current submission
     bool upload_cmdbuf_open = false;
+    /// Worker: tracks destination intervals written on current_upload_cmdbuf in this submission
+    std::vector<UploadWriteRange> upload_buffer_bounds;
+    std::vector<UploadWriteRange> upload_written_ranges;
 
     std::unique_ptr<CommandChunk> chunk;
     std::function<void()> on_submit;

@@ -369,6 +369,8 @@ void Scheduler::AllocateWorkerCommandBuffer() {
     // command uses it, so the queue gets one command buffer instead of two empty ones.
     current_upload_cmdbuf = vk::CommandBuffer{};
     upload_cmdbuf_open = false;
+    upload_buffer_bounds.clear();
+    upload_written_ranges.clear();
     if (VideoCore::gpu_time_status.Measuring()) {
         // GPU time starts before the uploads, which run first
         OpenWorkerUploadBuffer();
@@ -513,6 +515,70 @@ void Scheduler::ComputeMemoryBarrier(vk::CommandBuffer cmdbuf,
     // all consumers: compute, graphics, indirect commands and transfers to sparse aliases.
     cmdbuf.PipelineBarrier(VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT | extra_src_stages,
                            VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, 0, barrier);
+}
+
+void Scheduler::EnsureUploadOrder(vk::CommandBuffer upload_cmdbuf, VkBuffer dst_buffer,
+                                  std::span<const VkBufferCopy> copies) {
+    if (dst_buffer == VK_NULL_HANDLE || copies.empty()) {
+        return;
+    }
+    UploadWriteRange* bounds = nullptr;
+    for (UploadWriteRange& entry : upload_buffer_bounds) {
+        if (entry.buffer == dst_buffer) {
+            bounds = &entry;
+            break;
+        }
+    }
+    bool overlaps = false;
+    if (bounds != nullptr) {
+        for (const VkBufferCopy& copy : copies) {
+            if (copy.size == 0) {
+                continue;
+            }
+            const u64 begin = copy.dstOffset;
+            const u64 end = begin + copy.size;
+            if (begin >= bounds->end || end <= bounds->begin) {
+                continue;
+            }
+            for (const UploadWriteRange& prev : upload_written_ranges) {
+                if (prev.buffer == dst_buffer && begin < prev.end && prev.begin < end) {
+                    overlaps = true;
+                    break;
+                }
+            }
+            if (overlaps) {
+                break;
+            }
+        }
+    }
+    if (overlaps) {
+        static constexpr VkMemoryBarrier UPLOAD_WAW_BARRIER{
+            .sType = VK_STRUCTURE_TYPE_MEMORY_BARRIER,
+            .pNext = nullptr,
+            .srcAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT,
+            .dstAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT,
+        };
+        upload_cmdbuf.PipelineBarrier(VK_PIPELINE_STAGE_TRANSFER_BIT,
+                                      VK_PIPELINE_STAGE_TRANSFER_BIT, 0, UPLOAD_WAW_BARRIER);
+        upload_written_ranges.clear();
+        upload_buffer_bounds.clear();
+        bounds = nullptr;
+    }
+    for (const VkBufferCopy& copy : copies) {
+        if (copy.size == 0) {
+            continue;
+        }
+        const u64 begin = copy.dstOffset;
+        const u64 end = begin + copy.size;
+        if (bounds == nullptr) {
+            upload_buffer_bounds.push_back(UploadWriteRange{dst_buffer, begin, end});
+            bounds = &upload_buffer_bounds.back();
+        } else {
+            bounds->begin = std::min(bounds->begin, begin);
+            bounds->end = std::max(bounds->end, end);
+        }
+        upload_written_ranges.push_back(UploadWriteRange{dst_buffer, begin, end});
+    }
 }
 
 bool Scheduler::EndRenderPass(VkPipelineStageFlags extra_src_stages,

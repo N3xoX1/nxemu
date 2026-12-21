@@ -1181,24 +1181,31 @@ void RasterizerMetal::DispatchCompute(const VideoCommon::IR::ComputeCommand& com
         {
             std::scoped_lock lock{m_texture_cache.mutex};
             for (const VideoCommon::ImageViewId id : runtime_image_writes.views) {
-                if (id != VideoCommon::NULL_IMAGE_VIEW_ID &&
-                    m_texture_cache.HasAliasedImages(m_texture_cache.GetImageView(id).image_id)) {
+                if (id == VideoCommon::NULL_IMAGE_VIEW_ID) {
+                    continue;
+                }
+                const VideoCommon::ImageId image_id = m_texture_cache.GetImageView(id).image_id;
+                if (m_texture_cache.HasAliasedImages(image_id) ||
+                    m_texture_cache.GetImage(image_id).info.forced_flushed) {
                     any_aliased = true;
                     break;
                 }
             }
             if (!any_aliased) {
+                m_texture_cache.SetComputeBinding(true);
                 for (const VideoCommon::ImageViewId id : runtime_image_writes.views) {
                     if (id != VideoCommon::NULL_IMAGE_VIEW_ID) {
                         m_texture_cache.MarkModification(m_texture_cache.GetImageView(id).image_id);
                     }
                 }
+                m_texture_cache.SetComputeBinding(false);
                 return;
             }
         }
         // Guest image aliases must see precisely the images written before their next use.
         m_scheduler.Finish();
         std::scoped_lock lock{m_texture_cache.mutex};
+        m_texture_cache.SetComputeBinding(true);
         for (u32 word = 0; word < runtime_image_writes.mask_words; ++word) {
             u32 bits = 0;
             std::memcpy(&bits,
@@ -1213,6 +1220,7 @@ void RasterizerMetal::DispatchCompute(const VideoCommon::IR::ComputeCommand& com
                 }
             }
         }
+        m_texture_cache.SetComputeBinding(false);
     };
 
     struct ComputePushConstants {

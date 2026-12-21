@@ -1060,8 +1060,10 @@ void BufferCacheRuntime::CopyBuffer(VkBuffer dst_buffer, VkBuffer src_buffer,
         // Upload commands run on current_upload_cmdbuf strictly before current_cmdbuf and end with
         // a TRANSFER -> ALL_COMMANDS barrier, leaving current_cmdbuf execution-idle state intact.
         const bool was_idle = scheduler.IsExecutionIdle();
-        scheduler.RecordWithUploadBuffer([src_buffer, dst_buffer, vk_copies](
+        Scheduler* const sched = &scheduler;
+        scheduler.RecordWithUploadBuffer([sched, src_buffer, dst_buffer, vk_copies](
                                              vk::CommandBuffer, vk::CommandBuffer upload_cmdbuf) {
+            sched->EnsureUploadOrder(upload_cmdbuf, dst_buffer, vk_copies);
             upload_cmdbuf.CopyBuffer(src_buffer, dst_buffer, vk_copies);
         });
         if (was_idle) {

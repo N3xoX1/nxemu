@@ -386,6 +386,7 @@ void ComputePipeline::Configure(const VideoCommon::IR::ComputeCommand& qmd,
         runtime_image_views.assign(info.runtime_image_write_mask_words * 32U,
                                    VideoCommon::NULL_IMAGE_VIEW_ID);
         has_runtime_image_candidates = false;
+        has_aliased_runtime_images = false;
         size_t image_index = num_textures - num_direct_textures +
                              Shader::NumDescriptors(info.texture_buffer_descriptors) +
                              Shader::NumDescriptors(info.image_buffer_descriptors);
@@ -395,6 +396,11 @@ void ComputePipeline::Configure(const VideoCommon::IR::ComputeCommand& qmd,
                 if (desc.is_direct && id != VideoCommon::NULL_IMAGE_VIEW_ID) {
                     runtime_image_views[handle] = id;
                     has_runtime_image_candidates = true;
+                    const VideoCommon::ImageId image_id = texture_cache.GetImageView(id).image_id;
+                    if (texture_cache.HasAliasedImages(image_id) ||
+                        texture_cache.GetImage(image_id).info.forced_flushed) {
+                        has_aliased_runtime_images = true;
+                    }
                 }
             }
         }
@@ -404,8 +410,9 @@ void ComputePipeline::Configure(const VideoCommon::IR::ComputeCommand& qmd,
                                          Shader::Backend::SPIRV::WRITE_TRACK_WORDS * sizeof(u32));
     }
     // Without a bound image the stores are discarded by null descriptors, and the mask
-    // cannot mark anything. It stays bound for the shader but is never read back.
-    if (has_runtime_image_candidates) {
+    // cannot mark anything. Only clear and read back the mask when at least one candidate
+    // image has guest aliases or forced CPU readbacks that require exact per-handle precision.
+    if (has_aliased_runtime_images) {
         const u32 mask_bytes = info.runtime_image_write_mask_words * sizeof(u32);
         scheduler.RequestOutsideRenderPassOperationContext();
         scheduler.Record([mask = runtime_image_write_mask, mask_bytes](vk::CommandBuffer cmdbuf) {
@@ -548,6 +555,16 @@ void ComputePipeline::UpdateRuntimeTextureTable(TextureCache& texture_cache,
 void ComputePipeline::FinishRuntimeImageWrites(Scheduler& scheduler, TextureCache& texture_cache) {
     // No bound image can have been written, so there is nothing to wait for
     if (info.runtime_image_write_mask_words == 0 || !has_runtime_image_candidates) {
+        return;
+    }
+    if (!has_aliased_runtime_images) {
+        texture_cache.SetComputeBinding(true);
+        for (const VideoCommon::ImageViewId id : runtime_image_views) {
+            if (id != VideoCommon::NULL_IMAGE_VIEW_ID) {
+                texture_cache.MarkModification(texture_cache.GetImageView(id).image_id);
+            }
+        }
+        texture_cache.SetComputeBinding(false);
         return;
     }
     scheduler.Record([mask = runtime_image_write_mask,
