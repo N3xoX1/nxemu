@@ -103,6 +103,12 @@ public:
         return ((static_cast<DAddr>(base) << page_bits) + subbits) == expected_daddr;
     }
 
+    // A validated writeback pointer names the bytes actually stored, even
+    // when an unrelated device mapping changes during the fence callback.
+    [[nodiscard]] PAddr PublishedPhysicalAddress(const u8* ptr) const noexcept {
+        return ptr ? GetRawPhysicalAddr(ptr) : 0;
+    }
+
     // Dependency translation may run under a cache lock. Never wait here for
     // a remapper which could itself be waiting for that cache.
     [[nodiscard]] std::unique_lock<std::mutex> TryLockDependencyMapping() const {

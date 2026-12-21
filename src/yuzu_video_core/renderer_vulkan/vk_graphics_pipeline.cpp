@@ -1014,7 +1014,7 @@ void GraphicsPipeline::Configure(bool is_indexed, bool is_indirect) {
         std::span<const VideoCommon::ImageViewInOut> views;
         bool unknown_views = runtime_image_count != 0;
         if (dependency_cache_hit) {
-            views = dependency_cache_hit->dependency_views;
+            views = *dependency_cache_hit;
             unknown_views |= views.empty();
         } else if (draw_cache) {
             views = draw_cache->descriptor_views;
@@ -1023,7 +1023,9 @@ void GraphicsPipeline::Configure(bool is_indexed, bool is_indirect) {
             views, ColorWriteMask(), ds.depth_test != 0 || ds.stencil_test != 0,
             ds.depth_write != 0 || ds.stencil_test != 0, unknown_views);
     };
-    dependency_cache_hit = nullptr;
+    if (buffer_cache.DependenciesEnabled()) [[unlikely]] {
+        dependency_cache_hit = nullptr;
+    }
     if (published && published->valid && ConfigurePublished(is_indexed, is_indirect)) {
         if (buffer_cache.DependenciesEnabled()) [[unlikely]] {
             record_deps();
@@ -1310,7 +1312,10 @@ void GraphicsPipeline::ConfigureImpl(bool is_indexed) {
     }
 
     if (large_cache_hit) {
-        dependency_cache_hit = large_cache_hit;
+        if (large_cache->dependency_views) [[unlikely]] {
+            const size_t slot = static_cast<size_t>(large_cache_hit - large_cache->entries.data());
+            dependency_cache_hit = &(*large_cache->dependency_views)[slot];
+        }
         const auto bind_storage{[&](size_t stage) LAMBDA_FORCEINLINE {
             if constexpr (Spec::has_storage_buffers) {
                 BindStorageBuffers(stage);
@@ -1632,9 +1637,13 @@ void GraphicsPipeline::ConfigureImpl(bool is_indexed) {
             max_tic < texture_cache.RuntimeTrackedTicCount() &&
             max_tsc < texture_cache.RuntimeTrackedTscCount()) {
             if (buffer_cache.DependenciesEnabled()) [[unlikely]] {
-                victim->dependency_views.assign(views.begin(), views.end());
-            } else {
-                victim->dependency_views.clear();
+                if (!large_cache->dependency_views) {
+                    large_cache->dependency_views = std::make_unique<DrawCache::LargeCache::DependencyViews>();
+                }
+                const size_t slot = static_cast<size_t>(victim - large_cache->entries.data());
+                (*large_cache->dependency_views)[slot].assign(views.begin(), views.end());
+            } else if (large_cache->dependency_views) {
+                large_cache->dependency_views.reset();
             }
             victim->cbuf_bytes.resize(large_cache->total_bytes);
             for (const DrawCache::HandleRange& range : large_cache->ranges) {

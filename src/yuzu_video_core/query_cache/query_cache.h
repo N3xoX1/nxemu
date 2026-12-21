@@ -295,8 +295,7 @@ void QueryCacheBase<Traits>::CounterReport(GPUVAddr addr, QueryType counter_type
     }
     DAddr cpu_addr = *cpu_addr_opt;
     const u64 report_size = has_timestamp ? 16 : 4;
-    const u64 generation = coherence_manager && coherence_manager->DependenciesEnabled()
-                               ? coherence_manager->MappingGeneration() : 0;
+    const bool tracking = coherence_manager && coherence_manager->DependenciesEnabled();
     impl->device_memory.PrepareEngineWrite(cpu_addr, report_size);
     // Fast readback publishes payloads at submission, like ordinary fences, unless a readback
     // the CPU could read before its publication keeps them behind it. Commit before this
@@ -334,9 +333,11 @@ void QueryCacheBase<Traits>::CounterReport(GPUVAddr addr, QueryType counter_type
             } else {
                 std::memcpy(pointer, &payload, sizeof(payload));
             }
-            if (generation) [[unlikely]] {
+            if (tracking) [[unlikely]] {
                 coherence_manager->Dependencies().PublishQuery(
-                    impl->device_memory, cpu_addr, report_size, dependency_tick, generation);
+                    impl->device_memory.PublishedPhysicalAddress(pointer),
+                    has_timestamp ? impl->device_memory.PublishedPhysicalAddress(pointer_timestamp) : 0,
+                    has_timestamp, dependency_tick);
             }
         };
         if (pointer != nullptr && (!has_timestamp || pointer_timestamp != nullptr)) [[likely]] {
@@ -466,8 +467,8 @@ void QueryCacheBase<Traits>::CounterReport(GPUVAddr addr, QueryType counter_type
     std::function<void()> operation([this, streamer, query_base = query, query_location, cpu_addr,
                                      pointer, pointer_timestamp, result_size, behind_readback,
                                      order_visibility, protect, track_unprotected_occlusion,
-                                     generation, dependency_tick,
-                                     pending = generation ? coherence_manager->Dependencies().BeginHostPublication()
+                                     dependency_tick,
+                                     pending = tracking ? coherence_manager->Dependencies().BeginHostPublication()
                                                           : Coherence::PhysicalDependencyTracker::Publication{}] {
         SCOPE_EXIT {
             if (behind_readback && order_visibility) {
@@ -552,7 +553,9 @@ void QueryCacheBase<Traits>::CounterReport(GPUVAddr addr, QueryType counter_type
         }
         if (pending) [[unlikely]] {
             coherence_manager->Dependencies().PublishQuery(
-                impl->device_memory, cpu_addr, result_size, dependency_tick, generation, skip_mask);
+                impl->device_memory.PublishedPhysicalAddress(pointer),
+                with_timestamp ? impl->device_memory.PublishedPhysicalAddress(pointer_timestamp) : 0,
+                with_timestamp, dependency_tick, skip_mask);
         }
     });
     if (is_fence && !protect) {

@@ -1377,6 +1377,35 @@ void PhysicalDependencyTracker::ApplyWriteTrim(std::uint32_t entry_id,
     }
 }
 
+void PhysicalDependencyTracker::PublishQuery(std::uint64_t value_phys, std::uint64_t timestamp_phys,
+                                             bool timestamped, std::uint64_t tick,
+                                             std::uint16_t skip_mask) {
+    ScopedDependencyCommand query(this, {.kind = CommandClass::Query, .tick = tick});
+    const auto publish = [&](std::uint64_t phys, unsigned size, unsigned mask) {
+        for (unsigned i = 0; i < size;) {
+            if ((mask >> i) & 1u) {
+                ++i;
+                continue;
+            }
+            const unsigned start = i++;
+            while (i < size && !((mask >> i) & 1u)) {
+                ++i;
+            }
+            if (phys == 0 || phys > std::numeric_limits<std::uint64_t>::max() - i) {
+                AddUnknownAccess(AccessIntent::Write, AccessStage::Query);
+                return;
+            }
+            AddPhysicalAccess({.range = {phys + start, phys + i},
+                               .intent = AccessIntent::Write, .stage = AccessStage::Query,
+                               .resource = {.domain = ResourceDomain::Query}});
+        }
+    };
+    publish(value_phys, timestamped ? 8u : 4u, skip_mask);
+    if (timestamped) {
+        publish(timestamp_phys, 8u, static_cast<unsigned>(skip_mask) >> 8);
+    }
+}
+
 PhysicalDependencyTracker::Publication PhysicalDependencyTracker::BeginHostPublication() {
     std::scoped_lock lock{m_mutex};
     if (!m_publications) {

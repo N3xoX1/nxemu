@@ -1076,14 +1076,24 @@ void RecordImageAccess(Coherence::PhysicalDependencyTracker& deps, GpuMemory* gp
                        Coherence::ResourceRef resource, Coherence::ImageSubresource sub = {},
                        Coherence::WriteCertainty certainty = Coherence::WriteCertainty::PossiblePartial)
 {
+    Coherence::PhysicalInterval range{0, image.guest_size_bytes};
+    const ImageInfo & info = image.info;
+    if (sub.HasBounds() && (info.type == ImageType::e1D || info.type == ImageType::e2D) &&
+        info.resources.levels > 0 && info.resources.layers > 0 &&
+        static_cast<size_t>(info.resources.levels) <= image.mip_level_offsets.size())
+    {
+        range = Coherence::ImageByteBounds(
+            image.guest_size_bytes, info.layer_stride, static_cast<u32>(info.resources.layers),
+            std::span<const u32>{image.mip_level_offsets}.first(static_cast<size_t>(info.resources.levels)), sub);
+    }
     if (False(image.flags & ImageFlagBits::Sparse))
     {
-        deps.AddDeviceAccess(device, image.cpu_addr, image.guest_size_bytes, intent, stage,
+        deps.AddDeviceAccess(device, image.cpu_addr + range.begin, range.Size(), intent, stage,
                              resource, sub, certainty);
     }
     else if (gpu)
     {
-        deps.AddGuestAccess(*gpu, device, image.gpu_addr, image.guest_size_bytes, intent, stage,
+        deps.AddGuestAccess(*gpu, device, image.gpu_addr + range.begin, range.Size(), intent, stage,
                             resource, sub, Coherence::WriteCertainty::PossiblePartial);
     }
     else
@@ -1098,8 +1108,14 @@ inline Coherence::ImageSubresource MakeDependencySubresource(
 {
     const s32 img_levels = std::max<s32>(image.info.resources.levels, 1);
     const s32 img_layers = std::max<s32>(image.info.resources.layers, 1);
-    const s32 eff_levels = std::max<s32>(level_count, 1);
-    const s32 eff_layers = std::max<s32>(layer_count, 1);
+    if (level_count <= 0 || layer_count <= 0 || base_level < 0 || base_layer < 0 ||
+        base_level > img_levels - level_count || base_layer > img_layers - layer_count ||
+        img_levels > std::numeric_limits<u16>::max() || img_layers > std::numeric_limits<u16>::max())
+    {
+        return {};
+    }
+    const s32 eff_levels = level_count;
+    const s32 eff_layers = layer_count;
     const bool partial_depth_stencil =
         aspect_mask == static_cast<std::uint8_t>(Coherence::ImageAspectBits::Depth) ||
         aspect_mask == static_cast<std::uint8_t>(Coherence::ImageAspectBits::Stencil);
@@ -1154,7 +1170,7 @@ void TextureCache<P>::RecordClearAccesses(u64 tick, const VideoCommon::IR::Clear
             Coherence::AccessIntent::ReadWrite,
             stage,
             Coherence::ResourceRef{.domain = Coherence::ResourceDomain::Image,
-                                   .id = image.resource_uid,
+                                   .id = image.resource_uid.Get(),
                                    .version = image.modification_tick,
                                    .mapping_gen = map_gen},
             sub, Coherence::WriteCertainty::PossiblePartial);
@@ -1209,7 +1225,7 @@ void TextureCache<P>::RecordImageTransferAccesses(u64 tick, ImageId image_id, co
         upload ? Coherence::AccessIntent::ReadWrite : Coherence::AccessIntent::Read,
         Coherence::AccessStage::Transfer,
         Coherence::ResourceRef{.domain = Coherence::ResourceDomain::Image,
-                               .id = image.resource_uid,
+                               .id = image.resource_uid.Get(),
                                .version = image.modification_tick,
                                .mapping_gen = map_gen},
         sub, Coherence::WriteCertainty::PossiblePartial);
@@ -1275,7 +1291,7 @@ void TextureCache<P>::RecordGraphicsImageAccesses(std::span<const ImageViewInOut
             v.blacklist ? Coherence::AccessIntent::ReadWrite : Coherence::AccessIntent::Read,
             v.blacklist ? Coherence::AccessStage::Storage : Coherence::AccessStage::Texture,
             Coherence::ResourceRef{.domain = Coherence::ResourceDomain::Image,
-                                   .id = image.resource_uid,
+                                   .id = image.resource_uid.Get(),
                                    .version = image.modification_tick,
                                    .mapping_gen = map_gen},
             sub, Coherence::WriteCertainty::PossiblePartial);
@@ -1303,7 +1319,7 @@ void TextureCache<P>::RecordGraphicsImageAccesses(std::span<const ImageViewInOut
             written ? Coherence::AccessIntent::ReadWrite : Coherence::AccessIntent::Read,
             Coherence::AccessStage::RenderTarget,
             Coherence::ResourceRef{.domain = Coherence::ResourceDomain::Image,
-                                   .id = image.resource_uid,
+                                   .id = image.resource_uid.Get(),
                                    .version = image.modification_tick,
                                    .mapping_gen = map_gen},
             sub, Coherence::WriteCertainty::PossiblePartial);
@@ -1325,7 +1341,7 @@ void TextureCache<P>::RecordGraphicsImageAccesses(std::span<const ImageViewInOut
                 depth_write ? Coherence::AccessIntent::ReadWrite : Coherence::AccessIntent::Read,
                 Coherence::AccessStage::DepthStencil,
                 Coherence::ResourceRef{.domain = Coherence::ResourceDomain::Image,
-                                       .id = image.resource_uid,
+                                       .id = image.resource_uid.Get(),
                                        .version = image.modification_tick,
                                        .mapping_gen = map_gen},
                 sub, Coherence::WriteCertainty::PossiblePartial);
@@ -1378,7 +1394,7 @@ void TextureCache<P>::RecordComputeImageAccesses(std::span<const ImageViewInOut>
             v.blacklist ? Coherence::AccessIntent::ReadWrite : Coherence::AccessIntent::Read,
             Coherence::AccessStage::Compute,
             Coherence::ResourceRef{.domain = Coherence::ResourceDomain::Image,
-                                   .id = image.resource_uid,
+                                   .id = image.resource_uid.Get(),
                                    .version = image.modification_tick,
                                    .mapping_gen = map_gen},
             sub, Coherence::WriteCertainty::PossiblePartial);
@@ -1414,7 +1430,7 @@ void TextureCache<P>::RecordDrawTextureAccesses(u64 tick, const ImageView & src_
         RecordImageAccess(
             deps, gpu_memory, device_memory, image, intent, stage,
             Coherence::ResourceRef{.domain = Coherence::ResourceDomain::Image,
-                                   .id = image.resource_uid,
+                                   .id = image.resource_uid.Get(),
                                    .version = image.modification_tick,
                                    .mapping_gen = map_gen},
             sub, Coherence::WriteCertainty::PossiblePartial);
@@ -1451,7 +1467,7 @@ void TextureCache<P>::RecordPresentAccess(u64 tick, const ImageView & view)
         deps, gpu_memory, device_memory, image, Coherence::AccessIntent::Read,
         Coherence::AccessStage::Host,
         Coherence::ResourceRef{.domain = Coherence::ResourceDomain::Image,
-                               .id = image.resource_uid,
+                               .id = image.resource_uid.Get(),
                                .version = image.modification_tick,
                                .mapping_gen = map_gen},
         sub);
@@ -2661,7 +2677,7 @@ void TextureCache<P>::DownloadMemory(DAddr cpu_addr, size_t size, bool native_re
                 deps, gpu_memory, device_memory, img, Coherence::AccessIntent::Read,
                 Coherence::AccessStage::Host,
                 Coherence::ResourceRef{.domain = Coherence::ResourceDomain::Image,
-                                       .id = img.resource_uid,
+                                       .id = img.resource_uid.Get(),
                                        .version = img.modification_tick,
                                        .mapping_gen = map_gen});
         }
@@ -2973,7 +2989,7 @@ bool TextureCache<P>::BlitImage(const VideoCommon::IR::BlitSurface & dst,
             deps, gpu_memory, device_memory, src_image,
             Coherence::AccessIntent::Read, Coherence::AccessStage::Transfer,
             Coherence::ResourceRef{.domain = Coherence::ResourceDomain::Image,
-                                   .id = src_image.resource_uid,
+                                   .id = src_image.resource_uid.Get(),
                                    .version = src_image.modification_tick,
                                    .mapping_gen = map_gen},
             src_sub);
@@ -2981,7 +2997,7 @@ bool TextureCache<P>::BlitImage(const VideoCommon::IR::BlitSurface & dst,
             deps, gpu_memory, device_memory, dst_image,
             Coherence::AccessIntent::ReadWrite, Coherence::AccessStage::Transfer,
             Coherence::ResourceRef{.domain = Coherence::ResourceDomain::Image,
-                                   .id = dst_image.resource_uid,
+                                   .id = dst_image.resource_uid.Get(),
                                    .version = dst_image.modification_tick,
                                    .mapping_gen = map_gen},
             dst_sub, Coherence::WriteCertainty::PossiblePartial);
@@ -5985,7 +6001,7 @@ void TextureCache<P>::DeleteImage(ImageId image_id, bool immediate_delete,
             (!immediate_delete && life) ? life->CaptureCurrentPoint() : TimelinePoint{};
         const TimelinePoint completed_pt = life ? life->CaptureCompletedPoint() : TimelinePoint{};
         coherence_manager->Dependencies().RecordResourceRetire(
-            Coherence::ResourceDomain::Image, image.resource_uid, image.modification_tick,
+            Coherence::ResourceDomain::Image, image.resource_uid.Get(), image.modification_tick,
             retire_pt, completed_pt);
     }
     if (!immediate_delete)
@@ -6724,7 +6740,7 @@ void TextureCache<P>::CopyImage(ImageId dst_id, ImageId src_id, std::vector<Imag
                 deps, gpu_memory, device_memory, src, Coherence::AccessIntent::Read,
                 Coherence::AccessStage::Transfer,
                 Coherence::ResourceRef{.domain = Coherence::ResourceDomain::Image,
-                                       .id = src.resource_uid,
+                                       .id = src.resource_uid.Get(),
                                        .version = src.modification_tick,
                                        .mapping_gen = map_gen},
                 src_sub);
@@ -6732,7 +6748,7 @@ void TextureCache<P>::CopyImage(ImageId dst_id, ImageId src_id, std::vector<Imag
                 deps, gpu_memory, device_memory, dst,
                 Coherence::AccessIntent::ReadWrite, Coherence::AccessStage::Transfer,
                 Coherence::ResourceRef{.domain = Coherence::ResourceDomain::Image,
-                                       .id = dst.resource_uid,
+                                       .id = dst.resource_uid.Get(),
                                        .version = dst.modification_tick,
                                        .mapping_gen = map_gen},
                 dst_sub, Coherence::WriteCertainty::PossiblePartial);

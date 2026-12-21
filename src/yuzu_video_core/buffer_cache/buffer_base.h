@@ -4,7 +4,6 @@
 #pragma once
 
 #include <algorithm>
-#include <atomic>
 #include <bit>
 #include <limits>
 #include <utility>
@@ -12,6 +11,7 @@
 #include "common/alignment.h"
 #include "yuzu_common/common_funcs.h"
 #include "yuzu_common/common_types.h"
+#include "yuzu_video_core/coherence/resource_identity.h"
 #include "yuzu_video_core/buffer_cache/word_manager.h"
 
 namespace VideoCommon {
@@ -54,17 +54,9 @@ public:
     bool has_sparse_references{};
 
     explicit BufferBase(VAddr cpu_addr_, u64 size_bytes_)
-        : cpu_addr{cpu_addr_}, size_bytes{size_bytes_}, resource_uid{NextUid()} {}
+        : cpu_addr{cpu_addr_}, size_bytes{size_bytes_} {}
 
     explicit BufferBase(NullBufferParams) {}
-
-private:
-    static u64 NextUid() noexcept {
-        static std::atomic<u64> next_uid{1};
-        return next_uid.fetch_add(1, std::memory_order_relaxed);
-    }
-
-public:
 
     BufferBase& operator=(const BufferBase&) = delete;
     BufferBase(const BufferBase&) = delete;
@@ -175,7 +167,7 @@ public:
     }
 
     [[nodiscard]] u64 ResourceUid() const noexcept {
-        return resource_uid;
+        return resource_uid.Get();
     }
 
     size_t SizeBytes() const {
@@ -190,7 +182,7 @@ private:
     u64 lru_tick = 0;
     size_t size_bytes = 0;
     /// Globally unique, never-recycled buffer identity for coherence tracking (cold)
-    u64 resource_uid = 0;
+    Coherence::ResourceIdentity resource_uid;
 };
 
 } // namespace VideoCommon

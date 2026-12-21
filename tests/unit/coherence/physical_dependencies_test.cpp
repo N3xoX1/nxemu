@@ -17,6 +17,7 @@
 #include <vector>
 
 #include "yuzu_video_core/coherence/manager.h"
+#include "yuzu_video_core/coherence/resource_identity.h"
 #include "yuzu_video_core/coherence/physical_dependencies.h"
 
 namespace {
@@ -1643,7 +1644,7 @@ static void TestPublicationFence() {
     tracker.SetPruneOnComplete(true);
     MockDeviceMemory dev;
     dev.MapPage(4096, 4096);
-    tracker.PublishQuery(dev, 4096, 4, 1, 1);
+    tracker.PublishQuery(4096, 0, false, 1);
     {
         const PhysicalDependencyTracker::Publication pending = tracker.BeginHostPublication();
         assert(tracker.BeginCommand({.kind = CommandClass::Draw, .tick = 2}));
@@ -1656,16 +1657,21 @@ static void TestPublicationFence() {
     assert(tracker.BeginCommand({.tick = 2}));
     assert(!tracker.EndCommand().pending_host_publication);
     assert(tracker.QueryLiveProducers({4096, 4100}).front().cmd.serial == 1);
-    tracker.PublishQuery(dev, 4096, 4, 2, 1, 0b0110);
+    tracker.PublishQuery(4096, 0, false, 2, 0b0110);
     assert(tracker.QueryLiveProducers({4097, 4099}).front().cmd.serial == 1);
     assert(tracker.QueryLiveProducers({4096, 4097}).front().cmd.serial == 4);
     const TimelinePoint done = TimelinePoint::Single(QueueId::Graphics, 2);
     tracker.PruneCompleted(done);
-    tracker.PublishQuery(dev, 4096, 4, 1, 1);
+    tracker.PublishQuery(4096, 0, false, 1);
     tracker.PruneCompleted(done);
     assert(tracker.QueryLiveProducers({4096, 4100}).size() == 1);
     tracker.PruneCompleted(TimelinePoint::Single(QueueId::Graphics, 3));
     assert(tracker.QueryLiveProducers({4096, 4100}).empty());
+    tracker.PublishQuery(4096, 16384, true, 4, 0xFF00);
+    assert(tracker.QueryLiveProducers({16384, 16392}).empty());
+    tracker.PublishQuery(4096, 16384, true, 5);
+    assert(tracker.QueryLiveProducers({16384, 16392}).size() == 1);
+    assert(tracker.QueryLiveProducers({4104, 4112}).empty());
 }
 
 static void TestBoundedBookkeeping() {
@@ -1693,7 +1699,23 @@ static void TestBoundedBookkeeping() {
     assert(tracker.PruneCompleted(done) == 1);
 }
 
+static void TestDependencyBounds() {
+    const ResourceIdentity first, second;
+    const std::uint64_t id = first.Get();
+    assert(id && first.Get() == id && second.Get() != id);
+    constexpr std::array<std::uint32_t, 3> offsets{0, 512, 768};
+    ImageSubresource sub{.base_level = 1, .level_count = 1, .base_layer = 1, .layer_count = 1};
+    assert((ImageByteBounds(2048, 1024, 2, offsets, sub) == PhysicalInterval{1536, 1792}));
+    sub.base_layer = 0;
+    sub.layer_count = 2;
+    assert((ImageByteBounds(2048, 1024, 2, offsets, sub) == PhysicalInterval{512, 1792}));
+    assert(ImageByteBounds(2048, 512, 2, offsets, sub).Size() == 2048);
+    sub.is_3d = true;
+    assert(ImageByteBounds(2048, 1024, 2, offsets, sub).Size() == 2048);
+}
+
 int main() {
+    TestDependencyBounds();
     TestBoundedBookkeeping();
     TestPublicationFence();
     TestTentativeAndRemap();

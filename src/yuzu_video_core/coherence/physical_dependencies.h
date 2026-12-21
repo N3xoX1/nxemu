@@ -205,6 +205,32 @@ struct PhysicalInterval {
     }
 };
 
+// Block-linear 1D/2D mips are consecutive inside each layer. Preserve the
+// intervening bytes for multi-layer views, including all inter-layer padding.
+[[nodiscard]] inline PhysicalInterval ImageByteBounds(
+    std::uint64_t bytes, std::uint64_t stride, std::uint32_t layers,
+    std::span<const std::uint32_t> offsets, ImageSubresource sub) noexcept {
+    const PhysicalInterval whole{0, bytes};
+    const std::uint32_t last = sub.base_level + sub.level_count;
+    const std::uint32_t end_layer = sub.base_layer + sub.layer_count;
+    if (!sub.HasBounds() || last > offsets.size() || end_layer > layers ||
+        layers == 0 || bytes == 0 || offsets.front() != 0) {
+        return whole;
+    }
+    if (layers == 1) {
+        stride = bytes;
+    } else if (stride == 0 || bytes / layers != stride || bytes % layers != 0) {
+        return whole;
+    }
+    for (std::size_t i = 1; i < offsets.size(); ++i) {
+        if (offsets[i] <= offsets[i - 1] || offsets[i] >= stride) {
+            return whole;
+        }
+    }
+    return {sub.base_layer * stride + offsets[sub.base_level],
+            (end_layer - 1) * stride + (last == offsets.size() ? stride : offsets[last])};
+}
+
 struct CommandDescriptor {
     CommandClass kind = CommandClass::Draw;
     std::uint64_t tick = 0;
@@ -546,28 +572,9 @@ public:
     using Publication = std::shared_ptr<const std::uint8_t>;
     [[nodiscard]] Publication BeginHostPublication();
 
-    template <typename DeviceMemory>
-    void PublishQuery(const DeviceMemory& memory, std::uint64_t address, std::uint64_t bytes,
-                      std::uint64_t tick, std::uint64_t generation, std::uint16_t skip_mask = 0) {
-        const bool owns = BeginCommand({.kind = CommandClass::Query, .tick = tick,
-                                        .mapping_gen = generation});
-        // Only bytes which the callback actually stored can replace producers.
-        for (std::uint64_t i = 0; i < bytes && i < 16;) {
-            if ((skip_mask >> i) & 1u) {
-                ++i;
-                continue;
-            }
-            const std::uint64_t begin = i++;
-            while (i < bytes && i < 16 && !((skip_mask >> i) & 1u)) {
-                ++i;
-            }
-            AddDeviceAccess(memory, address + begin, i - begin, AccessIntent::Write,
-                            AccessStage::Query, ResourceRef{.domain = ResourceDomain::Query});
-        }
-        if (owns) {
-            (void)EndCommand();
-        }
-    }
+    // A timestamped report has two independently validated destinations.
+    void PublishQuery(std::uint64_t value_phys, std::uint64_t timestamp_phys,
+                      bool timestamped, std::uint64_t tick, std::uint16_t skip_mask = 0);
 
     void AddPhysicalAccess(const PhysicalAccess& access);
     void AddUnknownAccess(AccessIntent intent, AccessStage stage, ResourceRef resource = {});

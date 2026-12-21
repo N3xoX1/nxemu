@@ -923,13 +923,42 @@ void BufferCache<P>::RecordGraphicsBufferAccesses(bool is_indexed, bool is_indir
             deps.AddUnknownAccess(Coherence::AccessIntent::Read,
                                   Coherence::AccessStage::VertexInput);
         } else {
-            record_binding(index, index.size, Coherence::AccessIntent::Read,
+            Binding used = index;
+            if (!is_indirect && ir_draw && ir_draw->command.args.indexed) {
+                const IndexRange range = CurrentIndexRange();
+                const u64 offset = static_cast<u64>(range.first) * range.index_bytes;
+                const u64 bytes = static_cast<u64>(range.count) * range.index_bytes;
+                if (range.inline_indices.empty() && bytes != 0 && offset + bytes <= index.size &&
+                    !index.is_sparse && used.device_addr <= std::numeric_limits<DAddr>::max() - offset) {
+                    used.device_addr += offset;
+                    used.size = static_cast<u32>(bytes);
+                }
+            }
+            record_binding(used, used.size, Coherence::AccessIntent::Read,
                            Coherence::AccessStage::VertexInput);
         }
     }
     ForEachEnabledBit(channel_state->active_vertex_buffers_mask, [&](u32 i) {
         const Binding& vb = channel_state->vertex_buffers[i];
-        record_binding(vb, vb.size, Coherence::AccessIntent::Read,
+        u32 bytes = vb.size;
+        if (!is_indirect && !is_indexed && !vb.is_sparse && ir_draw &&
+            ir_draw->vertex_input && ir_draw->vertex_buffers &&
+            (ir_draw->vertex_input->instanced_mask & (1u << i)) == 0) {
+            const IR::DrawArgs& args = ir_draw->command.args;
+            const u32 stride = ir_draw->vertex_buffers->buffers[i].stride;
+            u32 extent = 0;
+            for (const IR::VertexInputBlock::Attribute& attr : ir_draw->vertex_input->attributes) {
+                if (attr.enable && attr.buffer == i) {
+                    // Include native format widening and alignment reads.
+                    extent = std::max(extent, static_cast<u32>(attr.offset) + 16u);
+                }
+            }
+            const u64 end = static_cast<u64>(args.first) + args.count;
+            if (!args.indexed && extent && args.count && end <= std::numeric_limits<u32>::max()) {
+                bytes = static_cast<u32>(std::min<u64>(bytes, (end - 1) * stride + extent));
+            }
+        }
+        record_binding(vb, bytes, Coherence::AccessIntent::Read,
                        Coherence::AccessStage::VertexInput);
     });
     if (is_indirect && current_draw_indirect != nullptr) {
