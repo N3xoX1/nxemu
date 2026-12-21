@@ -167,5 +167,12 @@ needle = 'g_workingControlBuffer.Store( 4*3, shapeCandidateCount );'
 s = replace_once(needle, needle + '''
         g_workingControlBuffer.Store(4*4, 0);
         g_workingControlBuffer.Store(4*12, 0);''')
+# The argument pass needs the candidate capacity, never the buffer itself.
+# Specialize from the allocation size so reflection cannot infer a second
+# storage write from GetDimensions on the shared RWStructuredBuffer.
+s = '[[vk::constant_id(0)]] const uint candidateCapacity = 1;\n' + s
+s = replace_once('g_workingShapeCandidates.GetDimensions( appendBufferMaxCount, appendBufferStride );',
+                 'appendBufferMaxCount = candidateCapacity;')
+
 out.parent.mkdir(parents=True, exist_ok=True)
 out.write_text(s)

@@ -103,6 +103,24 @@ public:
         return ((static_cast<DAddr>(base) << page_bits) + subbits) == expected_daddr;
     }
 
+    // A validated writeback pointer names the bytes actually stored, even
+    // when an unrelated device mapping changes during the fence callback.
+    [[nodiscard]] PAddr PublishedPhysicalAddress(const u8* ptr) const noexcept {
+        return ptr ? GetRawPhysicalAddr(ptr) : 0;
+    }
+
+    // Dependency translation may run under a cache lock. Never wait here for
+    // a remapper which could itself be waiting for that cache.
+    [[nodiscard]] std::unique_lock<std::mutex> TryLockDependencyMapping() const {
+        return std::unique_lock<std::mutex>{mapping_guard, std::try_to_lock};
+    }
+
+    // Only read while holding mapping_guard. The coherence generation can
+    // advance *before* Map/Unmap reaches the actual page-table mutation.
+    [[nodiscard]] u64 DependencyMappingRevision() const {
+        return dependency_mapping_revision;
+    }
+
     PAddr GetPhysicalRawAddressFromDAddr(DAddr address) const {
         PAddr subbits = static_cast<PAddr>(address & page_mask);
         u32 paddr = compressed_physical_ptr[(address >> page_bits)];
@@ -531,7 +549,8 @@ private:
     std::mutex native_read_pages_mutex;
     std::atomic<bool> has_native_read_pages{false};
     Common::RangeMutex counter_guard;
-    std::mutex mapping_guard;
+    mutable std::mutex mapping_guard;
+    u64 dependency_mapping_revision = 1;
 
     struct QueuedRelease {
         DAddr addr;

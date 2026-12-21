@@ -46,12 +46,12 @@
     <ClInclude Include="android\performance_hint.h" />
     <ClInclude Include="buffer_cache\buffer_base.h" />
     <ClInclude Include="coherence\manager.h" />
+    <ClInclude Include="coherence\physical_dependencies.h" />
     <ClInclude Include="ir\block_delta.h" />
     <ClInclude Include="ir\buffer_access.h" />
     <ClInclude Include="ir\depth_compare.h" />
     <ClInclude Include="ir\draw_blocks.h" />
     <ClInclude Include="ir\transfer_command.h" />
-    <ClInclude Include="ir\access_trace.h" />
     <ClInclude Include="ir\compute_command.h" />
     <ClInclude Include="ir\control_command.h" />
     <ClInclude Include="ir\ir_types.h" />
@@ -337,6 +337,7 @@
     <ClCompile Include="host1x\control.cpp" />
     <ClCompile Include="host1x\ffmpeg\ffmpeg.cpp" />
     <ClCompile Include="coherence\manager.cpp" />
+    <ClCompile Include="coherence\physical_dependencies.cpp" />
     <ClCompile Include="lifetime\resource_lifetime.cpp" />
     <ClCompile Include="ir\maxwell_frontend.cpp" />
     <ClCompile Include="ir\maxwell_lowering.cpp" />

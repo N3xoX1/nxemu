@@ -204,7 +204,8 @@ private:
     void ResolveOcclusionQueriesAt(GPUVAddr gpu_addr, u64 size);
     /// Invalidates pending occlusion queries overlapping a CPU write / invalidation / unmap.
     void InvalidatePendingOcclusion(DAddr addr, u64 size);
-    void InvalidateSequences(std::span<const std::pair<DAddr, std::size_t>> sequences);
+    void InvalidateSequences(std::span<const std::pair<DAddr, std::size_t>> sequences,
+                             bool const_buffer_uploads);
 
     struct PendingOcclusion {
         u64 tick;
@@ -218,7 +219,12 @@ private:
         bool protected_result = false;
         /// True when guest CPU/DMA/newer query overwrote this address before retirement.
         bool invalidated = false;
+        VideoCommon::Coherence::PhysicalDependencyTracker::Publication pending;
+        u64 mapping_gen = 0;
+        u64 gpu_mapping_gen = 0;
     };
+    void RecordPublishedQuery(Tegra::MemoryManager& memory, GPUVAddr addr, bool timeout,
+                              u64 tick, u64 mapping_gen, u64 gpu_mapping_gen);
     void ProtectResult(DAddr addr, u64 size, s32 delta);
     /// Latest submission tick of a pending occlusion result overlapping the range, or 0.
     u64 PendingOcclusionTickAt(DAddr addr, u64 size);

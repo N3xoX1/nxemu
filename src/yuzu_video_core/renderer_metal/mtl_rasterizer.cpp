@@ -21,7 +21,6 @@
 #include "common/scope_exit.h"
 #include "yuzu_common/common_types.h"
 #include "video_settings.h"
-#include "yuzu_video_core/ir/access_trace.h"
 #include "yuzu_video_core/texture_cache/samples_helper.h"
 #include "yuzu_video_core/renderer_metal/metal_options.h"
 #include "yuzu_video_core/control/channel_state.h"
@@ -173,9 +172,10 @@ bool AccelerateDMA::DmaBufferImageCopy(const VideoCommon::IR::ImageCopy& copy_in
         }
         texture_cache.DownloadImageIntoBuffer(image, buffer->Handle(), offset, copy_span);
     }
-    if (VideoCommon::IR::GetMode() == VideoCommon::IR::Mode::Verify) [[unlikely]] {
-        texture_cache.TraceImageTransfer(scheduler.CurrentTick(), *image, buffer_operand.address,
-                                         buffer_size, IS_IMAGE_UPLOAD);
+    if (buffer_cache.DependenciesEnabled()) [[unlikely]] {
+        texture_cache.RecordImageTransferAccesses(scheduler.CurrentTick(), image_id, *image,
+                                                  copy.image_subresource, buffer_operand.address,
+                                                  buffer_size, IS_IMAGE_UPLOAD);
     }
     return true;
 }
@@ -225,7 +225,8 @@ RasterizerMetal::RasterizerMetal(Tegra::GPU& gpu, Tegra::MaxwellDeviceMemoryMana
     m_buffer_cache.SetLifetimeManager(&m_lifetime_manager);
     m_fence_manager.SetLifetimeManager(&m_lifetime_manager);
     m_texture_cache.SetCoherenceManager(&m_coherence_manager, m_coherence_mode);
-    if (m_coherence_mode != VideoCommon::Coherence::ManagerMode::Off) {
+    if (m_coherence_mode != VideoCommon::Coherence::ManagerMode::Off ||
+        m_coherence_manager.DependenciesEnabled()) {
         m_device_memory.SetCoherenceManager(&m_coherence_manager);
     }
 }
@@ -749,6 +750,11 @@ bool RasterizerMetal::ConfigureComputeResources(
     m_buffer_cache_runtime.ClearPendingBindings();
     m_buffer_cache.SetComputeWriteTracking(info.write_tracking_slots);
     m_buffer_cache.BindHostComputeBuffers(qmd);
+    if (m_coherence_manager.DependenciesEnabled()) [[unlikely]] {
+        m_texture_cache.RecordComputeImageAccesses(
+            std::span<const VideoCommon::ImageViewInOut>(views.data(), views.size()),
+            direct_image_count != 0);
+    }
     const std::span<const u32> tracking_words = m_buffer_cache.ComputeWriteTracking();
     out_write_tracking_bytes = static_cast<u32>(tracking_words.size_bytes());
     std::ranges::copy(tracking_words, out_write_tracking.begin());
@@ -1011,6 +1017,9 @@ void RasterizerMetal::DrawTexture(const VideoCommon::IR::DrawTextureCommand& sta
 
     m_blit_image.BlitColor(dst, src, dst_region, src_region,
                            VideoCommon::IR::BlitFilter::Bilinear, scissor, override_sampler);
+    if (m_coherence_manager.DependenciesEnabled()) [[unlikely]] {
+        m_texture_cache.RecordDrawTextureAccesses(m_scheduler.CurrentTick(), texture);
+    }
     m_texture_cache.MarkRenderTargetsWritten(~0U, false);
 }
 
@@ -1084,8 +1093,8 @@ void RasterizerMetal::Clear(const VideoCommon::IR::ClearCommand& clear) {
 
     UpdateRenderTargets(true, aspects, &clear);
     std::scoped_lock lock{m_texture_cache.mutex};
-    if (VideoCommon::IR::GetMode() == VideoCommon::IR::Mode::Verify) [[unlikely]] {
-        m_texture_cache.TraceClear(m_scheduler.CurrentTick(), clear);
+    if (m_coherence_manager.DependenciesEnabled()) [[unlikely]] {
+        m_texture_cache.RecordClearAccesses(m_scheduler.CurrentTick(), clear);
     }
     m_texture_cache.MarkRenderTargetsWritten(
         aspects.color ? 1u << aspects.color_target : 0u, aspects.depth || aspects.stencil);
@@ -1129,6 +1138,18 @@ void RasterizerMetal::DispatchCompute(const VideoCommon::IR::ComputeCommand& com
         m_scheduler.DeferBoundaryFlush(false);
     };
     const u64 bind_tick = m_scheduler.CurrentTick();
+    VideoCommon::Coherence::ScopedDependencyCommand dep_cmd;
+    if (m_coherence_manager.DependenciesEnabled()) [[unlikely]] {
+        dep_cmd.BeginTentative(&m_coherence_manager.Dependencies(),
+                      VideoCommon::Coherence::CommandDescriptor{
+                          .kind = command.indirect_address
+                                      ? VideoCommon::Coherence::CommandClass::ComputeIndirect
+                                      : VideoCommon::Coherence::CommandClass::Compute,
+                          .tick = bind_tick,
+                          .mapping_gen = m_coherence_manager.MappingGeneration(),
+                          .gpu_mapping_gen = gpu_memory ? gpu_memory->MappingGeneration() : 0,
+                      });
+    }
 
     StagingBufferRef argument_buffer{};
     StagingBufferRef table_argument_buffer{};
@@ -1284,6 +1305,7 @@ void RasterizerMetal::DispatchCompute(const VideoCommon::IR::ComputeCommand& com
         }
         // Released m_buffer_cache.mutex before finish_runtime_image_writes() so we
         // never invert lock order with m_texture_cache.mutex or hold it across Finish().
+        dep_cmd.Commit();
         finish_runtime_image_writes();
         if (m_scheduler.CurrentTick() != bind_tick) [[unlikely]] {
             m_scheduler.Flush();
@@ -1338,6 +1360,7 @@ void RasterizerMetal::DispatchCompute(const VideoCommon::IR::ComputeCommand& com
         std::scoped_lock lock{m_buffer_cache.mutex};
         m_buffer_cache.CopySparseWrites();
     }
+    dep_cmd.Commit();
     finish_runtime_image_writes();
     if (m_scheduler.CurrentTick() != bind_tick) [[unlikely]] {
         m_scheduler.Flush();
@@ -1627,6 +1650,10 @@ void RasterizerMetal::ResolveOcclusionQueries(bool wait) {
         } else {
             query.memory->Write<u32>(query.gpu_addr, static_cast<u32>(total));
         }
+        if (query.pending) [[unlikely]] {
+            RecordPublishedQuery(*query.memory, query.gpu_addr, query.has_timeout, query.tick,
+                                 query.mapping_gen, query.gpu_mapping_gen);
+        }
     }
     {
         std::scoped_lock lock{m_occlusion_mutex};
@@ -1664,7 +1691,7 @@ void RasterizerMetal::ResolveOcclusionQueries(bool wait) {
                     Common::AlignUp(query.device_addr + bytes, Core::DEVICE_PAGESIZE);
                 if (!m_buffer_cache.IsRegionGpuModified(aligned_start,
                                                         aligned_end - aligned_start)) {
-                    m_buffer_cache.WriteMemory(query.device_addr, bytes);
+                    m_buffer_cache.InvalidateMemory(query.device_addr, bytes);
                 }
             }
         }
@@ -1714,19 +1741,30 @@ void RasterizerMetal::ResolveOcclusionQueriesAt(GPUVAddr gpu_addr, u64 size) {
     ResolveOcclusionQueries(false);
 }
 
+void RasterizerMetal::RecordPublishedQuery(Tegra::MemoryManager& memory, GPUVAddr addr,
+                                          bool timeout, u64 tick, u64 mapping_gen,
+                                          u64 gpu_mapping_gen) {
+    namespace C = VideoCommon::Coherence;
+    C::PhysicalDependencyTracker& deps = m_coherence_manager.Dependencies();
+    C::ScopedDependencyCommand cmd(&deps, {.kind = C::CommandClass::Query, .tick = tick,
+                                           .mapping_gen = mapping_gen,
+                                           .gpu_mapping_gen = gpu_mapping_gen});
+    deps.AddGuestAccess(memory, m_device_memory, addr, timeout ? 16 : 4, C::AccessIntent::Write,
+                        C::AccessStage::Query, {.domain = C::ResourceDomain::Query});
+}
+
 void RasterizerMetal::Query(const VideoCommon::IR::QueryCommand& command) {
     const auto& [gpu_addr, type, flags, payload, subreport] = command;
-    if (VideoCommon::IR::GetMode() == VideoCommon::IR::Mode::Verify && gpu_memory) [[unlikely]] {
-        using Trace = VideoCommon::IR::AccessTrace;
-        Trace& trace = VideoCommon::IR::VerificationTrace();
-        const u64 bytes = True(flags & VideoCommon::QueryPropertiesFlags::HasTimeout) ? 16 : 4;
-        trace.Guest(trace.Begin(gpu_memory->MappingGeneration(), m_scheduler.CurrentTick()),
-                    *gpu_memory, gpu_addr, bytes, Trace::Intent::Write, Trace::Stage::Query);
-    }
     if (!gpu_memory) {
         return;
     }
     DrainPendingXfb(XfbDrain::ForGuestRead);
+    namespace C = VideoCommon::Coherence;
+    const bool tracking = m_coherence_manager.DependenciesEnabled();
+    const u64 mapping_gen = tracking ? m_coherence_manager.MappingGeneration() : 0;
+    const u64 gpu_gen = tracking ? gpu_memory->MappingGeneration() : 0;
+    const C::PhysicalDependencyTracker::Publication pending =
+        tracking ? m_coherence_manager.Dependencies().BeginHostPublication() : nullptr;
     // An answer must always be written or the guest deadlocks on the semaphore.
     // With no query cache it cannot be truthful, so it errs large: zero makes a
     // title conclude an object is hidden and stop submitting it.
@@ -1799,7 +1837,8 @@ void RasterizerMetal::Query(const VideoCommon::IR::QueryCommand& command) {
                 {
                     std::scoped_lock lock{m_occlusion_mutex};
                     m_pending_occlusion.push_back({query_tick, first, end, gpu_addr, gpu_memory,
-                                                   timeout, device_addr, protect_result, false});
+                                                   timeout, device_addr, protect_result, false,
+                                                   pending, mapping_gen, gpu_gen});
                     m_pending_occlusion_count.store(static_cast<u32>(m_pending_occlusion.size()),
                                                     std::memory_order_release);
                     m_last_occlusion_tick.store(query_tick, std::memory_order_release);
@@ -1827,13 +1866,17 @@ void RasterizerMetal::Query(const VideoCommon::IR::QueryCommand& command) {
 
     const bool has_timeout = True(flags & VideoCommon::QueryPropertiesFlags::HasTimeout);
     Tegra::MemoryManager* const memory = gpu_memory;
-    const auto publish = [this, memory, gpu_addr, answer, has_timeout] {
+    const auto publish = [this, memory, gpu_addr, answer, has_timeout, pending, mapping_gen,
+                          gpu_gen, tick = tracking ? m_scheduler.CurrentTick() : 0] {
         if (has_timeout) {
             const u64 ticks = m_gpu.GetTicks();
             memory->Write<u64>(gpu_addr + 8, ticks);
             memory->Write<u64>(gpu_addr, answer);
         } else {
             memory->Write<u32>(gpu_addr, static_cast<u32>(answer));
+        }
+        if (pending) [[unlikely]] {
+            RecordPublishedQuery(*memory, gpu_addr, has_timeout, tick, mapping_gen, gpu_gen);
         }
     };
     if (type != VideoCommon::QueryType::Payload) {
@@ -1861,7 +1904,7 @@ void RasterizerMetal::Query(const VideoCommon::IR::QueryCommand& command) {
                     Common::AlignUp(device_addr + sync_bytes, Core::DEVICE_PAGESIZE);
                 if (!m_buffer_cache.IsRegionGpuModified(aligned_start,
                                                         aligned_end - aligned_start)) {
-                    m_buffer_cache.WriteMemory(device_addr, sync_bytes);
+                    m_buffer_cache.InvalidateMemory(device_addr, sync_bytes);
                 }
             }
         }
@@ -2178,7 +2221,7 @@ void RasterizerMetal::InvalidateRegion(DAddr addr, u64 size, CacheType which) {
 
 void RasterizerMetal::InnerInvalidation(
     std::span<const std::pair<DAddr, std::size_t>> sequences) {
-    InvalidateSequences(sequences);
+    InvalidateSequences(sequences, false);
     // Copy and inline engines wrote these bytes, maybe where no host buffer holds them
     m_buffer_cache.NoteEngineWrite();
 }
@@ -2186,11 +2229,11 @@ void RasterizerMetal::InnerInvalidation(
 void RasterizerMetal::InnerConstBufferInvalidation(
     std::span<const std::pair<DAddr, std::size_t>> sequences) {
     // Maxwell3D journals constant buffer uploads for the bindings that read them
-    InvalidateSequences(sequences);
+    InvalidateSequences(sequences, true);
 }
 
 void RasterizerMetal::InvalidateSequences(
-    std::span<const std::pair<DAddr, std::size_t>> sequences) {
+    std::span<const std::pair<DAddr, std::size_t>> sequences, bool const_buffer_uploads) {
     // Overridden purely for the LOCKING: the base class takes a pair of
     // cache-mutex round-trips per page rather than per batch.
     if (m_pending_occlusion_count.load(std::memory_order_acquire) != 0) {
@@ -2213,7 +2256,12 @@ void RasterizerMetal::InvalidateSequences(
             if (addr == 0 || size == 0) {
                 continue;
             }
-            m_buffer_cache.WriteMemory(addr, size);
+            m_buffer_cache.WriteMemoryProvenFull(
+                addr, size,
+                const_buffer_uploads ? VideoCommon::Coherence::CommandClass::CpuWrite
+                                     : VideoCommon::Coherence::CommandClass::InlineUpload,
+                const_buffer_uploads ? VideoCommon::Coherence::AccessStage::Host
+                                     : VideoCommon::Coherence::AccessStage::Transfer);
         }
     }
     for (const auto& [addr, size] : sequences) {
@@ -2294,6 +2342,10 @@ bool RasterizerMetal::OnCPUWrite(PAddr addr, u64 size) {
         std::scoped_lock lock{m_texture_cache.mutex};
         m_texture_cache.WriteMemory(addr, size);
     }
+    if (caches != CacheType::None) {
+        m_coherence_manager.RecordDeviceWrite(m_device_memory, addr, size,
+                                              [&] { return m_scheduler.CurrentTick(); });
+    }
     return false;
 }
 
@@ -2315,7 +2367,7 @@ void RasterizerMetal::UnmapMemory(DAddr addr, u64 size) {
     }
     {
         std::scoped_lock lock{m_buffer_cache.mutex};
-        m_buffer_cache.WriteMemory(addr, size);
+        m_buffer_cache.InvalidateMemory(addr, size);
     }
     m_pipeline_cache.OnCacheInvalidation(addr, size);
 }
@@ -2379,6 +2431,9 @@ void RasterizerMetal::ReleaseFences(bool force) {
 }
 
 void RasterizerMetal::WaitForIdle() {
+    if (m_coherence_manager.DependenciesEnabled()) [[unlikely]] {
+        m_coherence_manager.Dependencies().RecordBarrier(m_scheduler.CurrentTick());
+    }
     // A GPU *ordering* request, not a request to stall the CPU. The guest issues
     // it thousands of times a second. Ending the encoder is the ordering: Metal
     // 4 tracks no hazards, and the next encoder to open emits a queue-scope
@@ -2389,6 +2444,9 @@ void RasterizerMetal::WaitForIdle() {
 }
 
 void RasterizerMetal::FragmentBarrier() {
+    if (m_coherence_manager.DependenciesEnabled()) [[unlikely]] {
+        m_coherence_manager.Dependencies().RecordBarrier(m_scheduler.CurrentTick());
+    }
     // Ending the render pass publishes both attachment writes (TBDR tile memory -> RAM)
     // and fragment storage writes before subsequent draws sample them (matches MoltenVK).
     // Skip only when the pass has neither drawn nor cleared any attachment yet.
@@ -2399,6 +2457,9 @@ void RasterizerMetal::FragmentBarrier() {
 }
 
 void RasterizerMetal::TiledCacheBarrier() {
+    if (m_coherence_manager.DependenciesEnabled()) [[unlikely]] {
+        m_coherence_manager.Dependencies().RecordBarrier(m_scheduler.CurrentTick());
+    }
     // On Apple Silicon TBDR, intra-pass attachment RMW is already hardware-ordered
     // in primitive order and TextureCache::CheckFeedbackLoop breaks the render pass
     // whenever a draw samples a render target written in the open pass. Only break on
@@ -2621,6 +2682,19 @@ void RasterizerMetal::TickFrame() {
     if (m_lifetime_manager.GetStats().pending_objects != 0) {
         m_lifetime_manager.RefreshTimelines();
     }
+    if (m_coherence_manager.DependenciesEnabled()) [[unlikely]] {
+        VideoCommon::Coherence::PhysicalDependencyTracker& deps =
+            m_coherence_manager.Dependencies();
+        VideoCommon::TimelinePoint completed{};
+        completed.ticks[static_cast<std::size_t>(VideoCommon::QueueId::Graphics)] =
+            m_scheduler.GetMasterSemaphore().KnownGpuTick();
+        if (deps.PruneOnCompleteEnabled()) {
+            (void)deps.PruneCompleted(completed);
+        } else {
+            deps.CollectRetiredResources(completed);
+        }
+        deps.RecordFrameSample();
+    }
     m_fence_manager.TickFrame();
     // Required, or the bucketed staging cache holds its high-water mark for the
     // rest of the session - every converted index buffer takes one.
@@ -2712,6 +2786,24 @@ bool RasterizerMetal::AccelerateConditionalRendering() {
     }
     const GPUVAddr addr = predicate.address;
     const bool uses_b = predicate.mode != VideoCommon::IR::Predicate::Mode::Conditional;
+    if (m_coherence_manager.DependenciesEnabled() && addr != 0) [[unlikely]] {
+        VideoCommon::Coherence::PhysicalDependencyTracker& deps =
+            m_coherence_manager.Dependencies();
+        const u64 bytes = uses_b ? 24 : 8;
+        VideoCommon::Coherence::ScopedDependencyCommand dep_cmd(
+            &deps, VideoCommon::Coherence::CommandDescriptor{
+                       .kind = VideoCommon::Coherence::CommandClass::Query,
+                       .tick = m_scheduler.CurrentTick(),
+                       .mapping_gen = m_coherence_manager.MappingGeneration(),
+                       .gpu_mapping_gen = gpu_memory->MappingGeneration(),
+                   });
+        deps.AddGuestAccess(*gpu_memory, m_device_memory, addr, bytes,
+                            VideoCommon::Coherence::AccessIntent::Read,
+                            VideoCommon::Coherence::AccessStage::Query,
+                            VideoCommon::Coherence::ResourceRef{
+                                .domain = VideoCommon::Coherence::ResourceDomain::Query,
+                            });
+    }
 
     // Retire any occlusion queries whose GPU tick already finished (non-blocking).
     ResolveOcclusionQueries(false);
@@ -2838,6 +2930,20 @@ VideoCore::AccelerateDMAInterface& RasterizerMetal::AccessAccelerateDMA() {
 
 void RasterizerMetal::AccelerateInlineToMemory(GPUVAddr address, size_t copy_size,
                                                std::span<const u8> memory) {
+    VideoCommon::Coherence::ScopedDependencyCommand dep_cmd;
+    if (m_coherence_manager.DependenciesEnabled() && gpu_memory) [[unlikely]] {
+        VideoCommon::Coherence::PhysicalDependencyTracker& deps =
+            m_coherence_manager.Dependencies();
+        dep_cmd.Begin(&deps, VideoCommon::Coherence::CommandDescriptor{
+                                 .kind = VideoCommon::Coherence::CommandClass::InlineUpload,
+                                 .tick = m_scheduler.CurrentTick(),
+                                 .mapping_gen = m_coherence_manager.MappingGeneration(),
+                                 .gpu_mapping_gen = gpu_memory->MappingGeneration(),
+                             });
+        deps.AddGuestAccess(*gpu_memory, m_device_memory, address, copy_size,
+                            VideoCommon::Coherence::AccessIntent::Write,
+                            VideoCommon::Coherence::AccessStage::Transfer);
+    }
     // The write is the point of this call - invalidating alone leaves the caches
     // re-reading memory nothing ever wrote. Kepler uploads the compute launch
     // descriptor this way, so dropping it zeroes program_start.
@@ -2888,6 +2994,9 @@ MTL::Texture* RasterizerMetal::GetFramebufferTexture(const Tegra::FramebufferCon
         m_texture_cache.TryFindFramebufferImageView(config, framebuffer_addr);
     if (image_view == nullptr) {
         return nullptr;
+    }
+    if (m_coherence_manager.DependenciesEnabled()) [[unlikely]] {
+        m_texture_cache.RecordPresentAccess(m_scheduler.CurrentTick(), *image_view);
     }
 
     // Reported so the caller can normalise the crop, which is in GUEST pixels.

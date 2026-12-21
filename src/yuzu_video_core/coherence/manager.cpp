@@ -4,6 +4,8 @@
 #include "yuzu_video_core/coherence/manager.h"
 
 #include <algorithm>
+#include <cstdlib>
+#include <cstring>
 #include <limits>
 #include <string>
 
@@ -19,6 +21,16 @@ constexpr std::uint64_t BitRange(std::uint32_t begin, std::uint32_t end) {
     return (all << begin) & (all >> (64 - end));
 }
 
+bool EnvFlagEnabled(const char* name) noexcept {
+    const char* value = std::getenv(name);
+    return value != nullptr && value[0] != '\0' && std::strcmp(value, "0") != 0;
+}
+
+bool EnvIrVerifyEnabled() noexcept {
+    const char* value = std::getenv("NXEMU_GPU_IR");
+    return value != nullptr && std::strcmp(value, "verify") == 0;
+}
+
 } // namespace
 
 Manager::Manager(bool enable_verify_tracking)
@@ -32,7 +44,34 @@ Manager::Manager(bool enable_verify_tracking)
         m_active_page_bits = std::make_unique<std::atomic<std::uint64_t>[]>(kBitmapWords);
         m_alias_page_bits = std::make_unique<std::atomic<std::uint64_t>[]>(kBitmapWords);
     }
+    const bool enable_prune = EnvFlagEnabled("NXEMU_DEP_PRUNE");
+    const bool enable_deps =
+        EnvIrVerifyEnabled() || EnvFlagEnabled("NXEMU_DEP_VERIFY") || enable_prune;
+    if (enable_deps) {
+        m_dependencies = std::make_unique<PhysicalDependencyTracker>();
+        m_dependencies->SetEnabled(true);
+        if (EnvFlagEnabled("NXEMU_DEP_ORACLE")) {
+            std::size_t window = 128;
+            if (const char* env = std::getenv("NXEMU_DEP_ORACLE")) {
+                const unsigned long long parsed = std::strtoull(env, nullptr, 10);
+                if (parsed >= 16 && parsed <= 4096) {
+                    window = static_cast<std::size_t>(parsed);
+                }
+            }
+            m_dependencies->SetOracleEnabled(true, window);
+        }
+        if (enable_prune) {
+            m_dependencies->SetPruneOnComplete(true);
+        }
+        SetActiveDependencyTracker(m_dependencies.get());
+    }
     InstallBufferRangePageCallback();
+}
+
+Manager::~Manager() {
+    if (m_dependencies) {
+        ClearActiveDependencyTracker(m_dependencies.get());
+    }
 }
 
 void Manager::InstallBufferRangePageCallback() {
@@ -180,7 +219,11 @@ bool Manager::IsAliasedPage(std::uint64_t physical_page) const noexcept {
 
 std::uint64_t Manager::OnMappingChanged() {
     m_mapping_changes.fetch_add(1, std::memory_order_relaxed);
-    return m_mapping_generation.fetch_add(1, std::memory_order_acq_rel) + 1;
+    const std::uint64_t gen = m_mapping_generation.fetch_add(1, std::memory_order_acq_rel) + 1;
+    if (DependenciesEnabled()) [[unlikely]] {
+        m_dependencies->RecordMappingChange(gen);
+    }
+    return gen;
 }
 
 void Manager::OnAliasMapped(std::uint64_t physical_page) {
@@ -299,7 +342,13 @@ void Manager::RecordPieces(RangeEvent event, std::span<const PhysPiece> pieces) 
         break;
     case RangeEvent::Unmap:
         m_mapping_changes.fetch_add(1, std::memory_order_relaxed);
-        m_mapping_generation.fetch_add(1, std::memory_order_acq_rel);
+        {
+            const std::uint64_t gen =
+                m_mapping_generation.fetch_add(1, std::memory_order_acq_rel) + 1;
+            if (DependenciesEnabled()) [[unlikely]] {
+                m_dependencies->RecordMappingChange(gen);
+            }
+        }
         break;
     default:
         break;

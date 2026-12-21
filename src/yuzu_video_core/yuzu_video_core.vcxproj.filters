@@ -211,9 +211,6 @@
     <ClInclude Include="ir\transfer_command.h">
       <Filter>Header Files\ir</Filter>
     </ClInclude>
-    <ClInclude Include="ir\access_trace.h">
-      <Filter>Header Files\ir</Filter>
-    </ClInclude>
     <ClInclude Include="ir\compute_command.h">
       <Filter>Header Files\ir</Filter>
     </ClInclude>
@@ -236,6 +233,9 @@
       <Filter>Header Files\ir</Filter>
     </ClInclude>
     <ClInclude Include="coherence\manager.h">
+      <Filter>Header Files\coherence</Filter>
+    </ClInclude>
+    <ClInclude Include="coherence\physical_dependencies.h">
       <Filter>Header Files\coherence</Filter>
     </ClInclude>
     <ClInclude Include="lifetime\resource_lifetime.h">
@@ -895,6 +895,9 @@
       <Filter>Source Files\ir</Filter>
     </ClCompile>
     <ClCompile Include="coherence\manager.cpp">
+      <Filter>Source Files\coherence</Filter>
+    </ClCompile>
+    <ClCompile Include="coherence\physical_dependencies.cpp">
       <Filter>Source Files\coherence</Filter>
     </ClCompile>
     <ClCompile Include="lifetime\resource_lifetime.cpp">

@@ -277,7 +277,8 @@ void QueryCacheBase<Traits>::EraseChannel(s32 id) {
 
 template <typename Traits>
 void QueryCacheBase<Traits>::CounterReport(GPUVAddr addr, QueryType counter_type,
-                                           QueryPropertiesFlags flags, u32 payload, u32 subreport) {
+                                           QueryPropertiesFlags flags, u32 payload, u32 subreport,
+                                           u64 dependency_tick) {
     const bool has_timestamp = True(flags & QueryPropertiesFlags::HasTimeout);
     const bool is_fence = True(flags & QueryPropertiesFlags::IsAFence);
     size_t streamer_id = static_cast<size_t>(counter_type);
@@ -294,6 +295,7 @@ void QueryCacheBase<Traits>::CounterReport(GPUVAddr addr, QueryType counter_type
     }
     DAddr cpu_addr = *cpu_addr_opt;
     const u64 report_size = has_timestamp ? 16 : 4;
+    const bool tracking = coherence_manager && coherence_manager->DependenciesEnabled();
     impl->device_memory.PrepareEngineWrite(cpu_addr, report_size);
     // Fast readback publishes payloads at submission, like ordinary fences, unless a readback
     // the CPU could read before its publication keeps them behind it. Commit before this
@@ -330,6 +332,12 @@ void QueryCacheBase<Traits>::CounterReport(GPUVAddr addr, QueryType counter_type
                 std::memcpy(pointer, &value, sizeof(value));
             } else {
                 std::memcpy(pointer, &payload, sizeof(payload));
+            }
+            if (tracking) [[unlikely]] {
+                coherence_manager->Dependencies().PublishQuery(
+                    impl->device_memory.PublishedPhysicalAddress(pointer),
+                    has_timestamp ? impl->device_memory.PublishedPhysicalAddress(pointer_timestamp) : 0,
+                    has_timestamp, dependency_tick);
             }
         };
         if (pointer != nullptr && (!has_timestamp || pointer_timestamp != nullptr)) [[likely]] {
@@ -458,7 +466,10 @@ void QueryCacheBase<Traits>::CounterReport(GPUVAddr addr, QueryType counter_type
     }
     std::function<void()> operation([this, streamer, query_base = query, query_location, cpu_addr,
                                      pointer, pointer_timestamp, result_size, behind_readback,
-                                     order_visibility, protect, track_unprotected_occlusion] {
+                                     order_visibility, protect, track_unprotected_occlusion,
+                                     dependency_tick,
+                                     pending = tracking ? coherence_manager->Dependencies().BeginHostPublication()
+                                                          : Coherence::PhysicalDependencyTracker::Publication{}] {
         SCOPE_EXIT {
             if (behind_readback && order_visibility) {
                 impl->pending_visibility_payloads.fetch_sub(1, std::memory_order_release);
@@ -539,6 +550,12 @@ void QueryCacheBase<Traits>::CounterReport(GPUVAddr addr, QueryType counter_type
             u32 value = static_cast<u32>(query_base->value);
             WriteUnmaskedBytes(pointer, reinterpret_cast<const u8*>(&value),
                                static_cast<u16>(skip_mask & 0x000FU), sizeof(value));
+        }
+        if (pending) [[unlikely]] {
+            coherence_manager->Dependencies().PublishQuery(
+                impl->device_memory.PublishedPhysicalAddress(pointer),
+                with_timestamp ? impl->device_memory.PublishedPhysicalAddress(pointer_timestamp) : 0,
+                with_timestamp, dependency_tick, skip_mask);
         }
     });
     if (is_fence && !protect) {

@@ -11,6 +11,7 @@
 #include "common/alignment.h"
 #include "yuzu_common/common_funcs.h"
 #include "yuzu_common/common_types.h"
+#include "yuzu_video_core/coherence/resource_identity.h"
 #include "yuzu_video_core/buffer_cache/word_manager.h"
 
 namespace VideoCommon {
@@ -165,6 +166,10 @@ public:
         lru_tick = tick;
     }
 
+    [[nodiscard]] u64 ResourceUid() const noexcept {
+        return resource_uid.Get();
+    }
+
     size_t SizeBytes() const {
         return size_bytes;
     }
@@ -176,6 +181,8 @@ private:
     size_t lru_id = SIZE_MAX;
     u64 lru_tick = 0;
     size_t size_bytes = 0;
+    /// Globally unique, never-recycled buffer identity for coherence tracking (cold)
+    Coherence::ResourceIdentity resource_uid;
 };
 
 } // namespace VideoCommon

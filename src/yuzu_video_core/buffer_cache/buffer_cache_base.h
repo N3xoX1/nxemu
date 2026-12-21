@@ -264,6 +264,15 @@ public:
 
     void WriteMemory(DAddr device_addr, u64 size);
 
+    /// Cache-only invalidation (preventive ahead invalidation, unmap, or already-recorded
+    /// publication sync): discards cached host state without recording a CPU write dependency.
+    void InvalidateMemory(DAddr device_addr, u64 size);
+
+    /// Records a proven full overwrite of [device_addr, device_addr + size) and invalidates caches.
+    void WriteMemoryProvenFull(DAddr device_addr, u64 size,
+                               Coherence::CommandClass kind = Coherence::CommandClass::CpuWrite,
+                               Coherence::AccessStage stage = Coherence::AccessStage::Host);
+
     void EngineWriteMemory(DAddr device_addr, u64 size);
 
     /// Engine write of constant buffer data before a draw. Raises no content signal: Maxwell3D
@@ -341,6 +350,12 @@ public:
     void CopySparseWrites();
 
     void BindHostGeometryBuffers(bool is_indexed);
+
+    [[nodiscard]] bool DependenciesEnabled() const noexcept {
+        return coherence_manager.DependenciesEnabled();
+    }
+
+    void RecordGraphicsBufferAccesses(bool is_indexed, bool is_indirect, bool captures_outputs);
 
     void BindHostStageBuffers(size_t stage);
 
@@ -967,6 +982,7 @@ private:
     void ClearDownload(DAddr base_addr, u64 size);
 
     void DiscardOverwrittenGpuData(DAddr device_addr, u64 size);
+    void ConstBufferWriteMemoryImpl(DAddr device_addr, u64 size);
 
     void InlineMemoryImplementation(DAddr dest_address, size_t copy_size,
                                     std::span<const u8> inlined_buffer);

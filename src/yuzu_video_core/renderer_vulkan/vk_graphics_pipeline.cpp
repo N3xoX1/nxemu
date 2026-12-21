@@ -1004,10 +1004,39 @@ void GraphicsPipeline::Configure(bool is_indexed, bool is_indirect) {
             maxwell3d->dirty.flags[VideoCommon::Dirty::VertexBuffer0 + index] = true;
         }
     }
+    const auto record_deps = [&]() {
+        if (ir_draw == nullptr) {
+            return;
+        }
+        const VideoCommon::IR::DepthStencilBlock& ds = *ir_draw->depth_stencil;
+        buffer_cache.RecordGraphicsBufferAccesses(is_indexed, is_indirect,
+                                                  ir_draw->transform_feedback->enable != 0);
+        std::span<const VideoCommon::ImageViewInOut> views;
+        bool unknown_views = runtime_image_count != 0;
+        if (dependency_cache_hit) {
+            views = *dependency_cache_hit;
+            unknown_views |= views.empty();
+        } else if (draw_cache) {
+            views = draw_cache->descriptor_views;
+        }
+        texture_cache.RecordGraphicsImageAccesses(
+            views, ColorWriteMask(), ds.depth_test != 0 || ds.stencil_test != 0,
+            ds.depth_write != 0 || ds.stencil_test != 0, unknown_views);
+    };
+    const bool dep_tracking = buffer_cache.DependenciesEnabled();
+    if (dep_tracking) [[unlikely]] {
+        dependency_cache_hit = nullptr;
+    }
     if (published && published->valid && ConfigurePublished(is_indexed, is_indirect)) {
+        if (dep_tracking) [[unlikely]] {
+            record_deps();
+        }
         return;
     }
     configure_func(this, is_indexed);
+    if (dep_tracking) [[unlikely]] {
+        record_deps();
+    }
 }
 
 void GraphicsPipeline::EndDraw() noexcept {
@@ -1284,6 +1313,10 @@ void GraphicsPipeline::ConfigureImpl(bool is_indexed) {
     }
 
     if (large_cache_hit) {
+        if (large_cache->dependency_views) [[unlikely]] {
+            const size_t slot = static_cast<size_t>(large_cache_hit - large_cache->entries.data());
+            dependency_cache_hit = &(*large_cache->dependency_views)[slot];
+        }
         const auto bind_storage{[&](size_t stage) LAMBDA_FORCEINLINE {
             if constexpr (Spec::has_storage_buffers) {
                 BindStorageBuffers(stage);
@@ -1604,6 +1637,15 @@ void GraphicsPipeline::ConfigureImpl(bool is_indexed) {
         if (texture_cache.RuntimeTablesTracked() &&
             max_tic < texture_cache.RuntimeTrackedTicCount() &&
             max_tsc < texture_cache.RuntimeTrackedTscCount()) {
+            if (buffer_cache.DependenciesEnabled()) [[unlikely]] {
+                if (!large_cache->dependency_views) {
+                    large_cache->dependency_views = std::make_unique<DrawCache::LargeCache::DependencyViews>();
+                }
+                const size_t slot = static_cast<size_t>(victim - large_cache->entries.data());
+                (*large_cache->dependency_views)[slot].assign(views.begin(), views.end());
+            } else if (large_cache->dependency_views) {
+                large_cache->dependency_views.reset();
+            }
             victim->cbuf_bytes.resize(large_cache->total_bytes);
             for (const DrawCache::HandleRange& range : large_cache->ranges) {
                 const Tegra::Engines::ConstBufferInfo& cbuf =

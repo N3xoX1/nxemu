@@ -424,6 +424,78 @@ void TestWaveR5QueryPageTracking() {
     assert(!cm.AnyQueryActiveAsyncPages(0x60000, 4096));
 }
 
+void TestAsyncWorkLifecycleStates() {
+    AsyncWorkLifecycle lifecycle;
+
+    // 1. Recorded -> Cancelled before submit: no false completion, safe retirement, waiter released.
+    const std::uint64_t id_cancel = lifecycle.Record(100, 1);
+    assert(lifecycle.Find(id_cancel) != nullptr);
+    assert(lifecycle.Find(id_cancel)->state == AsyncWorkState::Recorded);
+    assert(!lifecycle.Retire(id_cancel)); // Cannot retire while Recorded.
+    assert(!lifecycle.CanCommitReadback(id_cancel, 1, false, 100));
+    assert(lifecycle.CancelBeforeSubmit(id_cancel));
+    assert(lifecycle.Find(id_cancel)->state == AsyncWorkState::Cancelled);
+    assert(lifecycle.Find(id_cancel)->waiters_released);
+    assert(!lifecycle.Find(id_cancel)->completion_published);
+    assert(!lifecycle.CanCommitReadback(id_cancel, 1, false, 100));
+    assert(lifecycle.Retire(id_cancel));
+    assert(lifecycle.Find(id_cancel)->state == AsyncWorkState::Retired);
+
+    // 2. Recorded -> Submitted -> Completed: delayed readback allowed ONLY if dst_mapping_gen
+    //    matches AND no newer CPU write happened (Contract §18).
+    const std::uint64_t id_ok = lifecycle.Record(200, 5);
+    const TimelinePoint sub_pt = TimelinePoint::Single(QueueId::Graphics, 42);
+    assert(lifecycle.Submit(id_ok, sub_pt));
+    assert(lifecycle.Find(id_ok)->state == AsyncWorkState::Submitted);
+    assert(!lifecycle.Retire(id_ok));             // Cannot retire while Submitted.
+    assert(!lifecycle.CancelBeforeSubmit(id_ok)); // Cannot cancel after submit.
+
+    const TimelinePoint done_early = TimelinePoint::Single(QueueId::Graphics, 41);
+    assert(lifecycle.PollCompletions(done_early).empty());
+    assert(!lifecycle.CanCommitReadback(id_ok, 5, false, 200));
+
+    const TimelinePoint done_ok = TimelinePoint::Single(QueueId::Graphics, 42);
+    const std::vector<std::uint64_t> done_ids = lifecycle.PollCompletions(done_ok);
+    assert(done_ids.size() == 1 && done_ids[0] == id_ok);
+    assert(lifecycle.Find(id_ok)->state == AsyncWorkState::Completed);
+    assert(lifecycle.Find(id_ok)->completion_published);
+    // Exact match and no newer CPU write -> safe to commit readback.
+    assert(lifecycle.CanCommitReadback(id_ok, 5, false, 200));
+    // Newer CPU write -> MUST refuse delayed readback!
+    assert(!lifecycle.CanCommitReadback(id_ok, 5, true, 200));
+    // Remapped destination -> MUST refuse delayed readback!
+    assert(!lifecycle.CanCommitReadback(id_ok, 6, false, 200));
+    assert(!lifecycle.CanCommitReadback(id_ok, 0, false, 200));
+    assert(!lifecycle.CanCommitReadback(id_ok, 5, false, 201));
+    assert(lifecycle.Retire(id_ok));
+
+    // 3. Recorded -> Submitted -> Failed (post-submit failure) & OnDeviceLoss().
+    const std::uint64_t id_fail = lifecycle.Record(300, 7);
+    const TimelinePoint fail_pt = TimelinePoint::Single(QueueId::Graphics, 99);
+    assert(lifecycle.Submit(id_fail, fail_pt));
+    assert(lifecycle.FailAfterSubmit(id_fail));
+    assert(lifecycle.Find(id_fail)->state == AsyncWorkState::Failed);
+    assert(lifecycle.Find(id_fail)->waiters_released);
+    assert(!lifecycle.Find(id_fail)->completion_published);
+    assert(!lifecycle.CanCommitReadback(id_fail, 7, false, 300));
+    assert(!lifecycle.Retire(id_fail));
+    assert(lifecycle.PollCompletions(fail_pt).empty());
+    assert(lifecycle.Retire(id_fail));
+
+    // 4. Device loss transitions in-flight Submitted -> Failed and Recorded -> Cancelled.
+    const std::uint64_t id_dl_rec = lifecycle.Record(400, 9);
+    const std::uint64_t id_dl_sub = lifecycle.Record(400, 9);
+    const TimelinePoint dl_pt = TimelinePoint::Single(QueueId::Graphics, 120);
+    assert(lifecycle.Submit(id_dl_sub, dl_pt));
+    assert(lifecycle.OnDeviceLoss() == 2);
+    assert(lifecycle.Find(id_dl_rec)->state == AsyncWorkState::Cancelled);
+    assert(lifecycle.Find(id_dl_sub)->state == AsyncWorkState::Failed);
+    assert(!lifecycle.CanCommitReadback(id_dl_rec, 9, false, 400));
+    assert(!lifecycle.CanCommitReadback(id_dl_sub, 9, false, 400));
+    assert(lifecycle.Retire(id_dl_rec));
+    assert(lifecycle.Retire(id_dl_sub));
+}
+
 } // namespace
 
 int main() {
@@ -434,6 +506,7 @@ int main() {
     TestConcurrentCoherenceStress();
     TestWaveR2BufferRangeRetirement();
     TestWaveR5QueryPageTracking();
+    TestAsyncWorkLifecycleStates();
     std::printf("ALL G1 LIFETIME AND COHERENCE TESTS PASSED\n");
     return 0;
 }

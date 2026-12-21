@@ -68,6 +68,22 @@ TimelinePoint ResourceLifetimeManager::CaptureCurrentPoint() const noexcept {
     return pt;
 }
 
+TimelinePoint ResourceLifetimeManager::CaptureCompletedPoint() const noexcept {
+    TimelinePoint pt;
+    for (std::size_t i = 0; i < kMaxLifetimeQueues; ++i) {
+        if (!m_queue_active[i].load(std::memory_order_acquire)) {
+            continue;
+        }
+        std::uint64_t completed = m_completed_ticks[i].load(std::memory_order_acquire);
+        if (const std::atomic<std::uint64_t>* ptr =
+                m_completed_ptrs[i].load(std::memory_order_acquire)) {
+            completed = std::max(completed, ptr->load(std::memory_order_acquire));
+        }
+        pt.ticks[i] = completed;
+    }
+    return pt;
+}
+
 bool ResourceLifetimeManager::IsComplete(const TimelinePoint& point) const noexcept {
     for (std::size_t i = 0; i < kMaxLifetimeQueues; ++i) {
         if (point.ticks[i] == 0) {
@@ -115,6 +131,137 @@ LifetimeStats ResourceLifetimeManager::GetStats() const noexcept {
         .pending_bytes = m_pending_bytes.load(std::memory_order_acquire),
         .timeline_refreshes = m_refresh_count.load(std::memory_order_acquire),
     };
+}
+
+std::uint64_t AsyncWorkLifecycle::Record(std::uint64_t source_version,
+                                         std::uint64_t dst_mapping_gen) {
+    const std::uint64_t id = m_next_id++;
+    m_records.push_back(AsyncWorkRecord{
+        .id = id,
+        .state = AsyncWorkState::Recorded,
+        .source_version = source_version,
+        .dst_mapping_gen = dst_mapping_gen,
+    });
+    return id;
+}
+
+AsyncWorkRecord* AsyncWorkLifecycle::FindMut(std::uint64_t id) noexcept {
+    for (AsyncWorkRecord& rec : m_records) {
+        if (rec.id == id) {
+            return &rec;
+        }
+    }
+    return nullptr;
+}
+
+const AsyncWorkRecord* AsyncWorkLifecycle::Find(std::uint64_t id) const noexcept {
+    for (const AsyncWorkRecord& rec : m_records) {
+        if (rec.id == id) {
+            return &rec;
+        }
+    }
+    return nullptr;
+}
+
+bool AsyncWorkLifecycle::CancelBeforeSubmit(std::uint64_t id) {
+    AsyncWorkRecord* rec = FindMut(id);
+    if (rec == nullptr || rec->state != AsyncWorkState::Recorded) {
+        return false;
+    }
+    rec->state = AsyncWorkState::Cancelled;
+    rec->waiters_released = true;
+    rec->completion_published = false;
+    return true;
+}
+
+bool AsyncWorkLifecycle::Submit(std::uint64_t id, const TimelinePoint& point) {
+    AsyncWorkRecord* rec = FindMut(id);
+    if (rec == nullptr || rec->state != AsyncWorkState::Recorded || point.Empty()) {
+        return false;
+    }
+    rec->state = AsyncWorkState::Submitted;
+    rec->submission_point = point;
+    return true;
+}
+
+std::vector<std::uint64_t> AsyncWorkLifecycle::PollCompletions(
+    const TimelinePoint& completed_point) {
+    std::vector<std::uint64_t> done;
+    for (AsyncWorkRecord& rec : m_records) {
+        if (rec.state == AsyncWorkState::Failed && rec.submission_point.IsSatisfiedBy(completed_point)) {
+            rec.storage_released = true;
+        }
+        if (rec.state == AsyncWorkState::Submitted &&
+            rec.submission_point.IsSatisfiedBy(completed_point)) {
+            rec.state = AsyncWorkState::Completed;
+            rec.waiters_released = true;
+            rec.completion_published = true;
+            done.push_back(rec.id);
+        }
+    }
+    return done;
+}
+
+bool AsyncWorkLifecycle::FailAfterSubmit(std::uint64_t id) {
+    AsyncWorkRecord* rec = FindMut(id);
+    if (rec == nullptr || rec->state != AsyncWorkState::Submitted) {
+        return false;
+    }
+    rec->state = AsyncWorkState::Failed;
+    rec->waiters_released = true;
+    rec->completion_published = false;
+    return true;
+}
+
+std::size_t AsyncWorkLifecycle::OnDeviceLoss() {
+    std::size_t affected = 0;
+    for (AsyncWorkRecord& rec : m_records) {
+        // A lost device cannot access submitted storage again.
+        if (rec.state == AsyncWorkState::Submitted || rec.state == AsyncWorkState::Failed) {
+            rec.storage_released = true;
+        }
+        if (rec.state == AsyncWorkState::Recorded) {
+            rec.state = AsyncWorkState::Cancelled;
+            rec.waiters_released = true;
+            rec.completion_published = false;
+            ++affected;
+        } else if (rec.state == AsyncWorkState::Submitted) {
+            rec.state = AsyncWorkState::Failed;
+            rec.waiters_released = true;
+            rec.completion_published = false;
+            ++affected;
+        }
+    }
+    return affected;
+}
+
+bool AsyncWorkLifecycle::CanCommitReadback(std::uint64_t id, std::uint64_t current_dst_mapping_gen,
+                                           bool destination_modified,
+                                           std::uint64_t source_version) const noexcept {
+    const AsyncWorkRecord* rec = Find(id);
+    if (rec == nullptr || rec->state != AsyncWorkState::Completed || !rec->completion_published) {
+        return false;
+    }
+    return !destination_modified && current_dst_mapping_gen != 0 &&
+           rec->dst_mapping_gen == current_dst_mapping_gen && source_version != 0 &&
+           rec->source_version == source_version;
+}
+
+bool AsyncWorkLifecycle::Retire(std::uint64_t id) {
+    AsyncWorkRecord* rec = FindMut(id);
+    if (rec == nullptr) {
+        return false;
+    }
+    if (rec->state != AsyncWorkState::Completed && rec->state != AsyncWorkState::Cancelled &&
+        !(rec->state == AsyncWorkState::Failed && rec->storage_released)) {
+        return false;
+    }
+    // Keep only the most recent retired record for diagnostics.
+    rec->state = AsyncWorkState::Retired;
+    std::erase_if(m_records, [id](const AsyncWorkRecord& item) {
+        return item.id != id && item.state == AsyncWorkState::Retired;
+    });
+    return true;
 }
 
 } // namespace VideoCommon

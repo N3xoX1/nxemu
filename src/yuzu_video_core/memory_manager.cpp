@@ -13,6 +13,7 @@
 #include "yuzu_video_core/continuous_range_cache.h"
 #include "yuzu_video_core/host1x/host1x.h"
 #include "yuzu_video_core/invalidation_accumulator.h"
+#include "yuzu_video_core/coherence/physical_dependencies.h"
 #include "yuzu_video_core/memory_manager.h"
 #include "yuzu_video_core/rasterizer_interface.h"
 #include "yuzu_video_core/renderer_base.h"
@@ -271,6 +272,10 @@ GPUVAddr MemoryManager::Map(GPUVAddr gpu_addr, DAddr dev_addr, std::size_t size,
 {
     MappingChangeScope mapping_change{mapping_generation, mapping_updates_in_progress};
     NotifyMappingChanged(gpu_addr, dev_addr, size, EntryType::Mapped, kind, is_big_pages);
+    std::unique_lock<std::shared_mutex> pte_lock;
+    if (VideoCommon::Coherence::PhysicalDependencyTracker::AnyEnabled()) [[unlikely]] {
+        pte_lock = std::unique_lock<std::shared_mutex>{dependency_mapping_mutex};
+    }
     if (is_big_pages) [[likely]]
     {
         return BigPageTableOp<EntryType::Mapped>(gpu_addr, dev_addr, size, kind);
@@ -318,6 +323,10 @@ GPUVAddr MemoryManager::MapSparse(GPUVAddr gpu_addr, std::size_t size, bool is_b
     }
     MappingChangeScope mapping_change{mapping_generation, mapping_updates_in_progress};
     NotifyMappingChanged(gpu_addr, 0, size, EntryType::Reserved, PTEKind::INVALID, is_big_pages);
+    std::unique_lock<std::shared_mutex> pte_lock;
+    if (VideoCommon::Coherence::PhysicalDependencyTracker::AnyEnabled()) [[unlikely]] {
+        pte_lock = std::unique_lock<std::shared_mutex>{dependency_mapping_mutex};
+    }
     if (is_big_pages) [[likely]]
     {
         return BigPageTableOp<EntryType::Reserved>(gpu_addr, 0, size, PTEKind::INVALID);
@@ -365,6 +374,10 @@ void MemoryManager::Unmap(GPUVAddr gpu_addr, std::size_t size)
 
     const GPUVAddr end = gpu_addr + size;
     const GPUVAddr first_end = std::min(end, Common::AlignUp(gpu_addr, big_page_size));
+    std::unique_lock<std::shared_mutex> pte_lock;
+    if (VideoCommon::Coherence::PhysicalDependencyTracker::AnyEnabled()) [[unlikely]] {
+        pte_lock = std::unique_lock<std::shared_mutex>{dependency_mapping_mutex};
+    }
     if (first_end > gpu_addr) {
         PrepareSmallPageMapping(gpu_addr, first_end - gpu_addr);
         PageTableOp<EntryType::Free>(gpu_addr, 0, first_end - gpu_addr, PTEKind::INVALID);

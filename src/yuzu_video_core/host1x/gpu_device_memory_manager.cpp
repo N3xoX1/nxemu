@@ -349,6 +349,7 @@ void DeviceMemoryManager<Traits>::Map(DAddr address, VAddr virtual_address, size
     std::optional<Common::ScopedRangeLock> counter_lk(std::in_place, counter_guard, address, size);
     MoveCachedWatches(address, size, false);
     std::unique_lock lk(mapping_guard);
+    ++dependency_mapping_revision;
     for (size_t i = 0; i < num_pages; i++)
     {
         const VAddr new_vaddress = virtual_address + i * DEVICE_PAGESIZE;
@@ -422,6 +423,7 @@ void DeviceMemoryManager<Traits>::Unmap(DAddr address, size_t size)
     Common::ScopedRangeLock counter_lk(counter_guard, address, size);
     MoveCachedWatches(address, size, false);
     std::scoped_lock lk(mapping_guard);
+    ++dependency_mapping_revision;
     for (size_t i = 0; i < num_pages; i++)
     {
         u32 phys_addr = compressed_physical_ptr[start_page_d + i];

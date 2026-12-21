@@ -11,6 +11,7 @@
 
 #include "yuzu_common/common_funcs.h"
 #include "yuzu_common/common_types.h"
+#include "yuzu_video_core/coherence/resource_identity.h"
 #include "yuzu_video_core/texture_cache/image_info.h"
 #include "yuzu_video_core/texture_cache/image_view_info.h"
 #include "yuzu_video_core/texture_cache/types.h"
@@ -179,6 +180,8 @@ struct ImageBase {
     /// Overlapping images with several samples, kept to avoid walking the list on each draw
     u32 msaa_overlap_count = 0;
     ImageMapId map_view_id{};
+    /// Globally unique, never-recycled image identity for coherence tracking (cold)
+    Coherence::ResourceIdentity resource_uid;
 };
 
 struct ImageMapView {

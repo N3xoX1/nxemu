@@ -58,6 +58,11 @@ vk::Buffer MakeStorageBuffer(MemoryAllocator& allocator, VkDeviceSize size, VkBu
     return allocator.CreateBuffer(info, MemoryUsage::DeviceLocal);
 }
 
+u32 CandidateCapacity(VkExtent2D extent) {
+    const u64 pixels = static_cast<u64>(extent.width) * extent.height;
+    return static_cast<u32>(std::max<u64>(1, pixels / 4));
+}
+
 void ComputeBarrier(vk::CommandBuffer& cmd, bool indirect = false) {
     const VkMemoryBarrier barrier{
         .sType = VK_STRUCTURE_TYPE_MEMORY_BARRIER,
@@ -102,7 +107,7 @@ IntelCMAA2::IntelCMAA2(const Device& device_, MemoryAllocator& allocator_, size_
     }
     const VkPhysicalDeviceLimits limits = device.GetPhysical().GetProperties().limits;
     if (std::max<u64>(1, pixels / 2) * 8 > limits.maxStorageBufferRange ||
-        (std::max<u64>(1, pixels / 4) + 127) / 128 > limits.maxComputeWorkGroupCount[0]) {
+        (CandidateCapacity(size) + 127) / 128 > limits.maxComputeWorkGroupCount[0]) {
         throw std::invalid_argument("Intel CMAA2 intermediates exceed this device's buffer/dispatch limits");
     }
     frames.resize(count);
@@ -158,11 +163,15 @@ void IntelCMAA2::CreatePipelines() {
     shaders[Edges] = CreateWrappedShaderModule(device, INTEL_CMAA2_EDGES_SPV);
     shaders[Arguments] = CreateWrappedShaderModule(device, INTEL_CMAA2_ARGS_SPV);
     shaders[CandidatesPass] = CreateWrappedShaderModule(device, INTEL_CMAA2_CANDIDATES_SPV);
+    const u32 capacity = CandidateCapacity(extent);
+    constexpr VkSpecializationMapEntry entry{0, 0, sizeof(u32)};
+    const VkSpecializationInfo args_info{1, &entry, sizeof(capacity), &capacity};
     for (size_t i = 0; i < PassCount; ++i) {
         const VkPipelineShaderStageCreateInfo stage{
             .sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO,
             .stage = VK_SHADER_STAGE_COMPUTE_BIT,
             .module = *shaders[i], .pName = "main",
+            .pSpecializationInfo = i == Arguments ? &args_info : nullptr,
         };
         pipelines[i] = device.GetLogical().CreateComputePipeline(VkComputePipelineCreateInfo{
             .sType = VK_STRUCTURE_TYPE_COMPUTE_PIPELINE_CREATE_INFO,
@@ -179,7 +188,7 @@ void IntelCMAA2::CreatePipelines() {
 void IntelCMAA2::CreateFrames() {
     const u64 pixels = static_cast<u64>(extent.width) * extent.height;
     // Keep Intel's memory/performance compromise; a saturated pathological frame may drop candidates.
-    const VkDeviceSize candidate_bytes = std::max<u64>(1, pixels / 4) * sizeof(u32);
+    const VkDeviceSize candidate_bytes = CandidateCapacity(extent) * sizeof(u32);
     // Unused by the fullscreen resolve; retain a dummy binding for the shared layout.
     const VkDeviceSize location_bytes = 16;
     const VkDeviceSize item_bytes = std::max<u64>(1, pixels / 2) * 2 * sizeof(u32);

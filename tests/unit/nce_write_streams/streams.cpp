@@ -103,7 +103,10 @@ struct BufferCache {
     bool IsRegionGpuModified(DAddr addr, u64 size) const {
         return AnyGpuData(addr, size);
     }
-    // Production WriteMemory drops the GPU data of the range and marks it CPU-modified
+    // Production InvalidateMemory drops the GPU data of the range and marks it CPU-modified
+    void InvalidateMemory(DAddr addr, u64 size) {
+        WriteMemory(addr, size);
+    }
     void WriteMemory(DAddr addr, u64 size) {
         for (u64 page = addr / Page; page < (addr + size) / Page; ++page) {
             PageState& state = world->pages[page];

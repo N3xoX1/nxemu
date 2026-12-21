@@ -100,6 +100,10 @@ public:
         delete[] values;
     }
 
+    [[nodiscard]] bool contains(SlotId id) const noexcept {
+        return id.index < values_capacity && ReadStorageBit(id.index);
+    }
+
     [[nodiscard]] T& operator[](SlotId id) noexcept {
         ValidateIndex(id);
         return values[id.index].object;
@@ -179,7 +183,7 @@ private:
         stored_bitset[index / 64] &= ~(u64(1) << (index % 64));
     }
 
-    bool ReadStorageBit(u32 index) noexcept {
+    bool ReadStorageBit(u32 index) const noexcept {
         return ((stored_bitset[index / 64] >> (index % 64)) & 1) != 0;
     }
 

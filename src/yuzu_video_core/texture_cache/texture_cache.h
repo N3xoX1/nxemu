@@ -12,7 +12,6 @@
 #include <unordered_set>
 
 #include "video_settings.h"
-#include "yuzu_video_core/ir/access_trace.h"
 #include "common/alignment.h"
 #include "common/range_sets.inc"
 #include "yuzu_common/common_types.h"
@@ -1068,47 +1067,410 @@ void TextureCache<P>::CheckFeedbackLoop(std::span<const ImageViewInOut> views)
     }
 }
 
-// Only used in verification. Track whole physical images conservatively, including
-// padding and other layers. A subresource bound is not a linear byte interval.
-template <class P>
-void TextureCache<P>::TraceClear(u64 tick, const VideoCommon::IR::ClearCommand& clear)
+namespace {
+// Sparse images need both stages of translation, even when the first page is mapped.
+template <typename GpuMemory, typename DeviceMemory>
+void RecordImageAccess(Coherence::PhysicalDependencyTracker& deps, GpuMemory* gpu,
+                       DeviceMemory& device, const ImageBase& image,
+                       Coherence::AccessIntent intent, Coherence::AccessStage stage,
+                       Coherence::ResourceRef resource, Coherence::ImageSubresource sub = {},
+                       Coherence::WriteCertainty certainty = Coherence::WriteCertainty::PossiblePartial)
 {
-    using Trace = IR::AccessTrace;
-    Trace & trace = IR::VerificationTrace();
-    const Trace::Command command = trace.Begin(gpu_memory->MappingGeneration(), tick);
-    const auto record = [&](ImageViewId view) {
-        if (view)
+    Coherence::PhysicalInterval range{0, image.guest_size_bytes};
+    const ImageInfo & info = image.info;
+    if (sub.HasBounds() && (info.type == ImageType::e1D || info.type == ImageType::e2D) &&
+        info.resources.levels > 0 && info.resources.layers > 0 &&
+        static_cast<size_t>(info.resources.levels) <= image.mip_level_offsets.size())
+    {
+        range = Coherence::ImageByteBounds(
+            image.guest_size_bytes, info.layer_stride, static_cast<u32>(info.resources.layers),
+            std::span<const u32>{image.mip_level_offsets}.first(static_cast<size_t>(info.resources.levels)), sub);
+    }
+    if (False(image.flags & ImageFlagBits::Sparse))
+    {
+        deps.AddDeviceAccess(device, image.cpu_addr + range.begin, range.Size(), intent, stage,
+                             resource, sub, certainty);
+    }
+    else if (gpu)
+    {
+        deps.AddGuestAccess(*gpu, device, image.gpu_addr + range.begin, range.Size(), intent, stage,
+                            resource, sub, Coherence::WriteCertainty::PossiblePartial);
+    }
+    else
+    {
+        deps.AddUnknownAccess(intent, stage, resource);
+    }
+}
+
+inline Coherence::ImageSubresource MakeDependencySubresource(
+    const ImageBase & image, s32 base_level, s32 level_count, s32 base_layer, s32 layer_count,
+    std::uint8_t aspect_mask = 0) noexcept
+{
+    const s32 img_levels = std::max<s32>(image.info.resources.levels, 1);
+    const s32 img_layers = std::max<s32>(image.info.resources.layers, 1);
+    if (level_count <= 0 || layer_count <= 0 || base_level < 0 || base_layer < 0 ||
+        base_level > img_levels - level_count || base_layer > img_layers - layer_count ||
+        img_levels > std::numeric_limits<u16>::max() || img_layers > std::numeric_limits<u16>::max())
+    {
+        return {};
+    }
+    const s32 eff_levels = level_count;
+    const s32 eff_layers = layer_count;
+    const bool partial_depth_stencil =
+        aspect_mask == static_cast<std::uint8_t>(Coherence::ImageAspectBits::Depth) ||
+        aspect_mask == static_cast<std::uint8_t>(Coherence::ImageAspectBits::Stencil);
+    if (image.info.type == ImageType::e3D ||
+        (base_level <= 0 && eff_levels >= img_levels && base_layer <= 0 &&
+         eff_layers >= img_layers && !partial_depth_stencil))
+    {
+        return Coherence::ImageSubresource{};
+    }
+    Coherence::ImageSubresource sub{};
+    sub.base_level = static_cast<std::uint16_t>(std::max<s32>(base_level, 0));
+    sub.level_count = static_cast<std::uint16_t>(eff_levels);
+    sub.base_layer = static_cast<std::uint16_t>(std::max<s32>(base_layer, 0));
+    sub.layer_count = static_cast<std::uint16_t>(eff_layers);
+    sub.aspect_mask = aspect_mask;
+    return sub;
+}
+} // namespace
+
+template <class P>
+void TextureCache<P>::RecordClearAccesses(u64 tick, const VideoCommon::IR::ClearCommand & clear)
+{
+    if (!coherence_manager || !coherence_manager->DependenciesEnabled()) [[likely]]
+    {
+        return;
+    }
+    Coherence::PhysicalDependencyTracker & deps = coherence_manager->Dependencies();
+    const u64 map_gen = coherence_manager->MappingGeneration();
+    Coherence::ScopedDependencyCommand cmd(
+        &deps, Coherence::CommandDescriptor{
+                   .kind = Coherence::CommandClass::Clear,
+                   .tick = tick,
+                   .mapping_gen = map_gen,
+                   .gpu_mapping_gen = gpu_memory ? gpu_memory->MappingGeneration() : 0,
+               });
+    const auto record_target = [&](ImageViewId view_id, std::uint8_t aspect_mask,
+                                   Coherence::AccessStage stage) {
+        if (!view_id)
         {
-            const ImageBase & image = slot_images[slot_image_views[view].image_id];
-            trace.Guest(command, *gpu_memory, image.gpu_addr, image.guest_size_bytes,
-                        Trace::Intent::ReadWrite, Trace::Stage::Attachment);
+            return;
         }
+        const ImageViewBase & view = slot_image_views[view_id];
+        const ImageBase & image = slot_images[view.image_id];
+        const Coherence::ImageSubresource sub = MakeDependencySubresource(
+            image, view.range.base.level, view.range.extent.levels,
+            view.range.base.layer + static_cast<s32>(clear.layer),
+            clear.layer_count != 0 ? static_cast<s32>(clear.layer_count) : view.range.extent.layers,
+            aspect_mask);
+        RecordImageAccess(
+            deps, gpu_memory, device_memory, image,
+            // A whole render area can still cover only part of the underlying storage.
+            Coherence::AccessIntent::ReadWrite,
+            stage,
+            Coherence::ResourceRef{.domain = Coherence::ResourceDomain::Image,
+                                   .id = image.resource_uid.Get(),
+                                   .version = image.modification_tick,
+                                   .mapping_gen = map_gen},
+            sub, Coherence::WriteCertainty::PossiblePartial);
     };
     if (clear.color_mask && clear.target < ir_draw->targets->output_slots.size())
     {
         const size_t slot = ir_draw->targets->output_slots[clear.target];
         if (slot < render_targets.color_buffer_ids.size())
         {
-            record(render_targets.color_buffer_ids[slot]);
+            record_target(render_targets.color_buffer_ids[slot],
+                          static_cast<std::uint8_t>(Coherence::ImageAspectBits::Color),
+                          Coherence::AccessStage::RenderTarget);
         }
     }
     if (clear.depth || clear.stencil)
     {
-        record(render_targets.depth_buffer_id);
+        std::uint8_t mask = 0;
+        if (clear.depth)
+        {
+            mask |= static_cast<std::uint8_t>(Coherence::ImageAspectBits::Depth);
+        }
+        if (clear.stencil)
+        {
+            mask |= static_cast<std::uint8_t>(Coherence::ImageAspectBits::Stencil);
+        }
+        record_target(render_targets.depth_buffer_id, mask, Coherence::AccessStage::DepthStencil);
     }
 }
 
 template <class P>
-void TextureCache<P>::TraceImageTransfer(u64 tick, const Image & image, GPUVAddr buffer, u64 size,
-                                         bool upload)
+void TextureCache<P>::RecordImageTransferAccesses(u64 tick, ImageId image_id, const Image & image,
+                                                  const SubresourceLayers & subresource,
+                                                  GPUVAddr buffer, u64 size, bool upload)
 {
-    using Trace = IR::AccessTrace;
-    Trace & trace = IR::VerificationTrace();
-    const Trace::Command command = trace.Begin(gpu_memory->MappingGeneration(), tick);
-    trace.Guest(command, *gpu_memory, image.gpu_addr, image.guest_size_bytes,
-                upload ? Trace::Intent::ReadWrite : Trace::Intent::Read, Trace::Stage::Transfer);
-    trace.Guest(command, *gpu_memory, buffer, size,
-                upload ? Trace::Intent::Read : Trace::Intent::ReadWrite, Trace::Stage::Transfer);
+    if (!coherence_manager || !coherence_manager->DependenciesEnabled()) [[likely]]
+    {
+        return;
+    }
+    Coherence::PhysicalDependencyTracker & deps = coherence_manager->Dependencies();
+    const u64 map_gen = coherence_manager->MappingGeneration();
+    Coherence::ScopedDependencyCommand cmd(
+        &deps, Coherence::CommandDescriptor{
+                   .kind = Coherence::CommandClass::ImageTransfer,
+                   .tick = tick,
+                   .mapping_gen = map_gen,
+                   .gpu_mapping_gen = gpu_memory ? gpu_memory->MappingGeneration() : 0,
+               });
+    const Coherence::ImageSubresource sub = MakeDependencySubresource(
+        image, subresource.base_level, 1, subresource.base_layer, subresource.num_layers);
+    RecordImageAccess(
+        deps, gpu_memory, device_memory, image,
+        upload ? Coherence::AccessIntent::ReadWrite : Coherence::AccessIntent::Read,
+        Coherence::AccessStage::Transfer,
+        Coherence::ResourceRef{.domain = Coherence::ResourceDomain::Image,
+                               .id = image.resource_uid.Get(),
+                               .version = image.modification_tick,
+                               .mapping_gen = map_gen},
+        sub, Coherence::WriteCertainty::PossiblePartial);
+    if (gpu_memory)
+    {
+        deps.AddGuestAccess(
+            *gpu_memory, device_memory, buffer, size,
+            // Preserve the producer of pitch gaps and untouched packed aspects.
+            upload ? Coherence::AccessIntent::Read : Coherence::AccessIntent::ReadWrite,
+            Coherence::AccessStage::Transfer, {}, {}, Coherence::WriteCertainty::PossiblePartial);
+    }
+    else
+    {
+        deps.AddUnknownAccess(
+            upload ? Coherence::AccessIntent::Read : Coherence::AccessIntent::ReadWrite,
+            Coherence::AccessStage::Transfer);
+    }
+}
+
+template <class P>
+void TextureCache<P>::RecordGraphicsImageAccesses(std::span<const ImageViewInOut> views,
+                                                  u32 color_write_mask, bool depth_read,
+                                                  bool depth_write, bool has_runtime_table)
+{
+    if (!coherence_manager || !coherence_manager->DependenciesEnabled()) [[likely]]
+    {
+        return;
+    }
+    Coherence::PhysicalDependencyTracker & deps = coherence_manager->Dependencies();
+    const u64 map_gen = coherence_manager->MappingGeneration();
+    if (has_runtime_table)
+    {
+        deps.AddUnknownAccess(Coherence::AccessIntent::Read, Coherence::AccessStage::Texture);
+    }
+    for (const ImageViewInOut & v : views)
+    {
+        if (v.dimensions_only)
+        {
+            continue;
+        }
+        if (v.is_table)
+        {
+            deps.AddUnknownAccess(v.blacklist ? Coherence::AccessIntent::ReadWrite
+                                              : Coherence::AccessIntent::Read,
+                                  Coherence::AccessStage::Texture);
+            continue;
+        }
+        if (!v.id || v.id == NULL_IMAGE_VIEW_ID)
+        {
+            continue;
+        }
+        const ImageViewBase & view = slot_image_views[v.id];
+        if (view.IsBuffer() || !view.image_id)
+        {
+            continue;
+        }
+        const ImageBase & image = slot_images[view.image_id];
+        const Coherence::ImageSubresource sub = MakeDependencySubresource(
+            image, view.range.base.level, view.range.extent.levels, view.range.base.layer,
+            view.range.extent.layers);
+        RecordImageAccess(
+            deps, gpu_memory, device_memory, image,
+            v.blacklist ? Coherence::AccessIntent::ReadWrite : Coherence::AccessIntent::Read,
+            v.blacklist ? Coherence::AccessStage::Storage : Coherence::AccessStage::Texture,
+            Coherence::ResourceRef{.domain = Coherence::ResourceDomain::Image,
+                                   .id = image.resource_uid.Get(),
+                                   .version = image.modification_tick,
+                                   .mapping_gen = map_gen},
+            sub, Coherence::WriteCertainty::PossiblePartial);
+    }
+    for (size_t i = 0; i < render_targets.color_buffer_ids.size(); ++i)
+    {
+        const ImageViewId target_id = render_targets.color_buffer_ids[i];
+        if (!target_id || target_id == NULL_IMAGE_VIEW_ID)
+        {
+            continue;
+        }
+        const ImageViewBase & view = slot_image_views[target_id];
+        if (!view.image_id)
+        {
+            continue;
+        }
+        const ImageBase & image = slot_images[view.image_id];
+        const Coherence::ImageSubresource sub = MakeDependencySubresource(
+            image, view.range.base.level, view.range.extent.levels, view.range.base.layer,
+            view.range.extent.layers,
+            static_cast<std::uint8_t>(Coherence::ImageAspectBits::Color));
+        const bool written = ((color_write_mask >> i) & 1U) != 0;
+        RecordImageAccess(
+            deps, gpu_memory, device_memory, image,
+            written ? Coherence::AccessIntent::ReadWrite : Coherence::AccessIntent::Read,
+            Coherence::AccessStage::RenderTarget,
+            Coherence::ResourceRef{.domain = Coherence::ResourceDomain::Image,
+                                   .id = image.resource_uid.Get(),
+                                   .version = image.modification_tick,
+                                   .mapping_gen = map_gen},
+            sub, Coherence::WriteCertainty::PossiblePartial);
+    }
+    if ((depth_read || depth_write) && render_targets.depth_buffer_id &&
+        render_targets.depth_buffer_id != NULL_IMAGE_VIEW_ID)
+    {
+        const ImageViewBase & view = slot_image_views[render_targets.depth_buffer_id];
+        if (view.image_id)
+        {
+            const ImageBase & image = slot_images[view.image_id];
+            const Coherence::ImageSubresource sub = MakeDependencySubresource(
+                image, view.range.base.level, view.range.extent.levels, view.range.base.layer,
+                view.range.extent.layers,
+                static_cast<std::uint8_t>(Coherence::ImageAspectBits::Depth) |
+                    static_cast<std::uint8_t>(Coherence::ImageAspectBits::Stencil));
+            RecordImageAccess(
+                deps, gpu_memory, device_memory, image,
+                depth_write ? Coherence::AccessIntent::ReadWrite : Coherence::AccessIntent::Read,
+                Coherence::AccessStage::DepthStencil,
+                Coherence::ResourceRef{.domain = Coherence::ResourceDomain::Image,
+                                       .id = image.resource_uid.Get(),
+                                       .version = image.modification_tick,
+                                       .mapping_gen = map_gen},
+                sub, Coherence::WriteCertainty::PossiblePartial);
+        }
+    }
+}
+
+template <class P>
+void TextureCache<P>::RecordComputeImageAccesses(std::span<const ImageViewInOut> views,
+                                                 bool has_runtime_table)
+{
+    if (!coherence_manager || !coherence_manager->DependenciesEnabled()) [[likely]]
+    {
+        return;
+    }
+    Coherence::PhysicalDependencyTracker & deps = coherence_manager->Dependencies();
+    const u64 map_gen = coherence_manager->MappingGeneration();
+    if (has_runtime_table)
+    {
+        deps.AddUnknownAccess(Coherence::AccessIntent::Read, Coherence::AccessStage::Compute);
+    }
+    for (const ImageViewInOut & v : views)
+    {
+        if (v.dimensions_only)
+        {
+            continue;
+        }
+        if (v.is_table)
+        {
+            deps.AddUnknownAccess(v.blacklist ? Coherence::AccessIntent::ReadWrite
+                                              : Coherence::AccessIntent::Read,
+                                  Coherence::AccessStage::Compute);
+            continue;
+        }
+        if (!v.id || v.id == NULL_IMAGE_VIEW_ID)
+        {
+            continue;
+        }
+        const ImageViewBase & view = slot_image_views[v.id];
+        if (view.IsBuffer() || !view.image_id)
+        {
+            continue;
+        }
+        const ImageBase & image = slot_images[view.image_id];
+        const Coherence::ImageSubresource sub = MakeDependencySubresource(
+            image, view.range.base.level, view.range.extent.levels, view.range.base.layer,
+            view.range.extent.layers);
+        RecordImageAccess(
+            deps, gpu_memory, device_memory, image,
+            v.blacklist ? Coherence::AccessIntent::ReadWrite : Coherence::AccessIntent::Read,
+            Coherence::AccessStage::Compute,
+            Coherence::ResourceRef{.domain = Coherence::ResourceDomain::Image,
+                                   .id = image.resource_uid.Get(),
+                                   .version = image.modification_tick,
+                                   .mapping_gen = map_gen},
+            sub, Coherence::WriteCertainty::PossiblePartial);
+    }
+}
+
+template <class P>
+void TextureCache<P>::RecordDrawTextureAccesses(u64 tick, const ImageView & src_view)
+{
+    if (!coherence_manager || !coherence_manager->DependenciesEnabled()) [[likely]]
+    {
+        return;
+    }
+    Coherence::PhysicalDependencyTracker & deps = coherence_manager->Dependencies();
+    const u64 map_gen = coherence_manager->MappingGeneration();
+    Coherence::ScopedDependencyCommand cmd(
+        &deps, Coherence::CommandDescriptor{
+                   .kind = Coherence::CommandClass::DrawTexture,
+                   .tick = tick,
+                   .mapping_gen = map_gen,
+                   .gpu_mapping_gen = gpu_memory ? gpu_memory->MappingGeneration() : 0,
+               });
+    const auto record_view_base = [&](const ImageViewBase & view, Coherence::AccessIntent intent,
+                                      Coherence::AccessStage stage) {
+        if (!view.image_id)
+        {
+            return;
+        }
+        const ImageBase & image = slot_images[view.image_id];
+        const Coherence::ImageSubresource sub = MakeDependencySubresource(
+            image, view.range.base.level, view.range.extent.levels, view.range.base.layer,
+            view.range.extent.layers);
+        RecordImageAccess(
+            deps, gpu_memory, device_memory, image, intent, stage,
+            Coherence::ResourceRef{.domain = Coherence::ResourceDomain::Image,
+                                   .id = image.resource_uid.Get(),
+                                   .version = image.modification_tick,
+                                   .mapping_gen = map_gen},
+            sub, Coherence::WriteCertainty::PossiblePartial);
+    };
+    record_view_base(src_view, Coherence::AccessIntent::Read, Coherence::AccessStage::Texture);
+    if (const ImageViewId dst_id = render_targets.color_buffer_ids[0];
+        dst_id && dst_id != NULL_IMAGE_VIEW_ID)
+    {
+        record_view_base(slot_image_views[dst_id], Coherence::AccessIntent::ReadWrite,
+                         Coherence::AccessStage::RenderTarget);
+    }
+}
+
+template <class P>
+void TextureCache<P>::RecordPresentAccess(u64 tick, const ImageView & view)
+{
+    if (!coherence_manager || !coherence_manager->DependenciesEnabled() || !view.image_id) [[likely]]
+    {
+        return;
+    }
+    Coherence::PhysicalDependencyTracker & deps = coherence_manager->Dependencies();
+    const u64 map_gen = coherence_manager->MappingGeneration();
+    Coherence::ScopedDependencyCommand cmd(
+        &deps, Coherence::CommandDescriptor{
+                   .kind = Coherence::CommandClass::CpuReadback,
+                   .tick = tick,
+                   .mapping_gen = map_gen,
+               });
+    const ImageBase & image = slot_images[view.image_id];
+    const Coherence::ImageSubresource sub = MakeDependencySubresource(
+        image, view.range.base.level, view.range.extent.levels, view.range.base.layer,
+        view.range.extent.layers);
+    RecordImageAccess(
+        deps, gpu_memory, device_memory, image, Coherence::AccessIntent::Read,
+        Coherence::AccessStage::Host,
+        Coherence::ResourceRef{.domain = Coherence::ResourceDomain::Image,
+                               .id = image.resource_uid.Get(),
+                               .version = image.modification_tick,
+                               .mapping_gen = map_gen},
+        sub);
 }
 
 template <class P>
@@ -1984,6 +2346,10 @@ typename P::Framebuffer * TextureCache<P>::GetFramebuffer()
     {
         last_framebuffer_id = GetFramebufferId(render_targets);
         last_framebuffer_key = render_targets;
+        if (coherence_manager && coherence_manager->DependenciesEnabled()) [[unlikely]]
+        {
+            coherence_manager->Dependencies().NextPassId();
+        }
     }
     return &slot_framebuffers[last_framebuffer_id];
 }
@@ -2292,6 +2658,30 @@ void TextureCache<P>::DownloadMemory(DAddr cpu_addr, size_t size, bool native_re
     {
         return;
     }
+    if (coherence_manager && coherence_manager->DependenciesEnabled()) [[unlikely]]
+    {
+        Coherence::PhysicalDependencyTracker & deps = coherence_manager->Dependencies();
+        const ResourceLifetimeManager * const life = sentenced_images.Manager();
+        const u64 tick = life ? life->CaptureCurrentPoint().Get(QueueId::Graphics) : 0;
+        const u64 map_gen = coherence_manager->MappingGeneration();
+        Coherence::ScopedDependencyCommand cmd(
+            &deps, Coherence::CommandDescriptor{
+                       .kind = Coherence::CommandClass::CpuReadback,
+                       .tick = tick,
+                       .mapping_gen = map_gen,
+                   });
+        for (const ImageId id : images)
+        {
+            const ImageBase & img = slot_images[id];
+            RecordImageAccess(
+                deps, gpu_memory, device_memory, img, Coherence::AccessIntent::Read,
+                Coherence::AccessStage::Host,
+                Coherence::ResourceRef{.domain = Coherence::ResourceDomain::Image,
+                                       .id = img.resource_uid.Get(),
+                                       .version = img.modification_tick,
+                                       .mapping_gen = map_gen});
+        }
+    }
     std::ranges::sort(images, [this](ImageId lhs, ImageId rhs) {
         return slot_images[lhs].modification_tick < slot_images[rhs].modification_tick;
     });
@@ -2579,6 +2969,39 @@ bool TextureCache<P>::BlitImage(const VideoCommon::IR::BlitSurface & dst,
     Image & src_image = slot_images[src_id];
     const std::optional src_base = src_image.TryFindBase(src.address);
     const std::optional dst_base = dst_image.TryFindBase(dst.address);
+    if (coherence_manager && coherence_manager->DependenciesEnabled() && src_base && dst_base) [[unlikely]]
+    {
+        Coherence::PhysicalDependencyTracker & deps = coherence_manager->Dependencies();
+        const ResourceLifetimeManager * const life = sentenced_images.Manager();
+        const u64 tick = life ? life->CaptureCurrentPoint().Get(QueueId::Graphics) : 0;
+        const u64 map_gen = coherence_manager->MappingGeneration();
+        Coherence::ScopedDependencyCommand cmd(
+            &deps, Coherence::CommandDescriptor{
+                       .kind = Coherence::CommandClass::Blit,
+                       .tick = tick,
+                       .mapping_gen = map_gen,
+                   });
+        const Coherence::ImageSubresource src_sub =
+            MakeDependencySubresource(src_image, src_base->level, 1, src_base->layer, 1);
+        const Coherence::ImageSubresource dst_sub =
+            MakeDependencySubresource(dst_image, dst_base->level, 1, dst_base->layer, 1);
+        RecordImageAccess(
+            deps, gpu_memory, device_memory, src_image,
+            Coherence::AccessIntent::Read, Coherence::AccessStage::Transfer,
+            Coherence::ResourceRef{.domain = Coherence::ResourceDomain::Image,
+                                   .id = src_image.resource_uid.Get(),
+                                   .version = src_image.modification_tick,
+                                   .mapping_gen = map_gen},
+            src_sub);
+        RecordImageAccess(
+            deps, gpu_memory, device_memory, dst_image,
+            Coherence::AccessIntent::ReadWrite, Coherence::AccessStage::Transfer,
+            Coherence::ResourceRef{.domain = Coherence::ResourceDomain::Image,
+                                   .id = dst_image.resource_uid.Get(),
+                                   .version = dst_image.modification_tick,
+                                   .mapping_gen = map_gen},
+            dst_sub, Coherence::WriteCertainty::PossiblePartial);
+    }
     // Before any view is made: scaling an image down erases its views, and src may be dst
     KeepNativeIfLevelIsMissing(src_id, src_base.value().level);
     KeepNativeIfLevelIsMissing(dst_id, dst_base.value().level);
@@ -5571,6 +5994,16 @@ void TextureCache<P>::DeleteImage(ImageId image_id, bool immediate_delete,
         ReleaseBindlessSlot(image_view_id, immediate_delete);
         slot_image_views.erase(image_view_id);
     }
+    if (coherence_manager && coherence_manager->DependenciesEnabled()) [[unlikely]]
+    {
+        const ResourceLifetimeManager * const life = sentenced_images.Manager();
+        const TimelinePoint retire_pt =
+            (!immediate_delete && life) ? life->CaptureCurrentPoint() : TimelinePoint{};
+        const TimelinePoint completed_pt = life ? life->CaptureCompletedPoint() : TimelinePoint{};
+        coherence_manager->Dependencies().RecordResourceRetire(
+            Coherence::ResourceDomain::Image, image.resource_uid.Get(), image.modification_tick,
+            retire_pt, completed_pt);
+    }
     if (!immediate_delete)
     {
         const u64 retired_bytes = slot_images[image_id].guest_size_bytes;
@@ -6282,6 +6715,44 @@ void TextureCache<P>::CopyImage(ImageId dst_id, ImageId src_id, std::vector<Imag
     ScaleImageCopies(dst, src, copies);
     if (copies.empty()) {
         return;
+    }
+    if (coherence_manager && coherence_manager->DependenciesEnabled()) [[unlikely]]
+    {
+        Coherence::PhysicalDependencyTracker & deps = coherence_manager->Dependencies();
+        const ResourceLifetimeManager * const life = sentenced_images.Manager();
+        const u64 tick = life ? life->CaptureCurrentPoint().Get(QueueId::Graphics) : 0;
+        const u64 map_gen = coherence_manager->MappingGeneration();
+        Coherence::ScopedDependencyCommand cmd(
+            &deps, Coherence::CommandDescriptor{
+                       .kind = Coherence::CommandClass::ImageCopy,
+                       .tick = tick,
+                       .mapping_gen = map_gen,
+                   });
+        for (const ImageCopy & copy : copies)
+        {
+            const Coherence::ImageSubresource src_sub = MakeDependencySubresource(
+                src, copy.src_subresource.base_level, 1, copy.src_subresource.base_layer,
+                copy.src_subresource.num_layers);
+            const Coherence::ImageSubresource dst_sub = MakeDependencySubresource(
+                dst, copy.dst_subresource.base_level, 1, copy.dst_subresource.base_layer,
+                copy.dst_subresource.num_layers);
+            RecordImageAccess(
+                deps, gpu_memory, device_memory, src, Coherence::AccessIntent::Read,
+                Coherence::AccessStage::Transfer,
+                Coherence::ResourceRef{.domain = Coherence::ResourceDomain::Image,
+                                       .id = src.resource_uid.Get(),
+                                       .version = src.modification_tick,
+                                       .mapping_gen = map_gen},
+                src_sub);
+            RecordImageAccess(
+                deps, gpu_memory, device_memory, dst,
+                Coherence::AccessIntent::ReadWrite, Coherence::AccessStage::Transfer,
+                Coherence::ResourceRef{.domain = Coherence::ResourceDomain::Image,
+                                       .id = dst.resource_uid.Get(),
+                                       .version = dst.modification_tick,
+                                       .mapping_gen = map_gen},
+                dst_sub, Coherence::WriteCertainty::PossiblePartial);
+        }
     }
     const SurfaceType dst_format_type = GetFormatType(dst.info.format);
     const SurfaceType src_format_type = GetFormatType(src.info.format);

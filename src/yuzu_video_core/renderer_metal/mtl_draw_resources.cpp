@@ -548,6 +548,17 @@ void RasterizerMetal::ConfigureGraphicsResources(
         }
     }
     m_buffer_cache.BindHostGeometryBuffers(is_indexed);
+    if (m_coherence_manager.DependenciesEnabled()) [[unlikely]] {
+        if (ir_draw != nullptr) {
+            const VideoCommon::IR::DepthStencilBlock& ds = *ir_draw->depth_stencil;
+            m_buffer_cache.RecordGraphicsBufferAccesses(is_indexed, true,
+                                                        ir_draw->transform_feedback->enable != 0);
+            m_texture_cache.RecordGraphicsImageAccesses(
+                std::span<const VideoCommon::ImageViewInOut>(views.data(), views.size()),
+                WrittenColorAttachments(pipeline), ds.depth_test != 0 || ds.stencil_test != 0,
+                ds.depth_write != 0 || ds.stencil_test != 0, direct_image_count != 0);
+        }
+    }
 
     if (can_use_published) {
         const u64 post_view_binding = m_texture_cache.ViewBindingSignal();

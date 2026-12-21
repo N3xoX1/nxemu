@@ -30,6 +30,7 @@
 #include "common/alignment.h"
 #include "common/range_sets.h"
 #include "yuzu_video_core/buffer_cache/gpu_modified_ranges.h"
+#include "yuzu_video_core/coherence/physical_dependencies.h"
 #include "yuzu_video_core/gpu_write_history.h"
 
 namespace VideoCommon::Coherence {
@@ -237,10 +238,51 @@ public:
     }
 
     explicit Manager(bool enable_verify_tracking = DefaultMode() == ManagerMode::Verify);
-    ~Manager() = default;
+    ~Manager();
 
     Manager(const Manager&) = delete;
     Manager& operator=(const Manager&) = delete;
+
+    [[nodiscard]] PhysicalDependencyTracker& Dependencies() {
+        if (!m_dependencies) [[unlikely]] {
+            m_dependencies = std::make_unique<PhysicalDependencyTracker>();
+        }
+        return *m_dependencies;
+    }
+    [[nodiscard]] bool DependenciesEnabled() const noexcept {
+        return m_dependencies != nullptr && m_dependencies->Enabled();
+    }
+    [[nodiscard]] std::uint64_t MappingGeneration() const noexcept {
+        return m_mapping_generation.load(std::memory_order_acquire);
+    }
+
+    /// Single shared entry point for CPU / engine / host device-range writes.
+    /// Zero cost when verify tracking is disabled: `get_tick` is never evaluated unless enabled.
+    /// Lot 3 light production epochs plug in here without duplicating hooks across backends.
+    template <typename DeviceMemory, typename TickFn>
+    void RecordDeviceWrite(const DeviceMemory& device_memory, std::uint64_t device_addr,
+                           std::uint64_t size, TickFn&& get_tick,
+                           CommandClass kind = CommandClass::CpuWrite,
+                           AccessStage stage = AccessStage::Host,
+                           WriteCertainty certainty = WriteCertainty::PossiblePartial,
+                           bool skip_during_mapping_invalidation = true) {
+        if (!DependenciesEnabled()) [[likely]] {
+            return;
+        }
+        if (skip_during_mapping_invalidation && IsMappingInvalidationActive()) {
+            return;
+        }
+        ScopedDependencyCommand cmd(m_dependencies.get(),
+                                    CommandDescriptor{
+                                        .kind = kind,
+                                        .tick = static_cast<std::uint64_t>(get_tick()),
+                                        .mapping_gen = MappingGeneration(),
+                                    });
+        if (cmd.Owns()) {
+            m_dependencies->AddDeviceAccess(device_memory, device_addr, size, AccessIntent::Write,
+                                            stage, {}, {}, certainty);
+        }
+    }
 
     /// Returns Verify when built with NXEMU_COHERENCE_OBSERVER, otherwise Off.
     [[nodiscard]] static constexpr ManagerMode DefaultMode() noexcept {
@@ -730,6 +772,9 @@ private:
     std::unique_ptr<std::atomic<std::uint64_t>[]> m_alias_page_bits;
     std::atomic<std::uint64_t> m_high_active_pages{0};
     std::atomic<std::uint64_t> m_high_alias_pages{0};
+
+    // Lot 2: Lazily allocated physical dependency tracker (null and zero heap cost when disabled).
+    std::unique_ptr<PhysicalDependencyTracker> m_dependencies;
 
     std::atomic<std::uint64_t> m_mapping_generation{1};
     std::atomic<std::uint64_t> m_active_gpu_pages{0};

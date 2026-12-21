@@ -443,6 +443,8 @@ private:
             size_t total_bytes{};
             u64 lru_clock{};
             std::array<LargeCacheEntry, SLOTS> entries;
+            using DependencyViews = std::array<std::vector<VideoCommon::ImageViewInOut>, SLOTS>;
+            std::unique_ptr<DependencyViews> dependency_views;
         };
         /// Allocated only by pipelines that use it
         std::unique_ptr<LargeCache> large_cache;
@@ -519,6 +521,7 @@ private:
     void (*configure_func)(GraphicsPipeline*, bool){};
     // Used only by the GPU thread; lazily allocated on first draw so warmed-up pipelines pay 0 B.
     std::unique_ptr<DrawCache> draw_cache;
+    const std::vector<VideoCommon::ImageViewInOut>* dependency_cache_hit{};
     u32 enabled_stage_mask{};
     u8 fragment_color_write_mask{};
     bool has_shared_key{};

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 
 #include "yuzu_video_core/ir/maxwell_frontend.h"
-#include "yuzu_video_core/ir/access_trace.h"
+#include "yuzu_video_core/coherence/physical_dependencies.h"
 
 #include <algorithm>
 #include <atomic>
@@ -153,13 +153,7 @@ std::string Report(Stats& s) {
                            s.built[i].Get(), s.mismatches[i].Get(),
                            s.backend_mismatches[i].Get(), s.missed_changes[i].Get());
     }
-    if (GetMode() == Mode::Verify) {
-        const AccessTrace& trace = VerificationTrace();
-        out += fmt::format("  sampled ranges {}, unknown {}, window resets {}, RAW {}, WAR {}, "
-                           "WAW {}, page-only pairs {}, across submissions {}\n",
-                           trace.ranges, trace.unknown, trace.resets, trace.raw, trace.war,
-                           trace.waw, trace.page_only, trace.cross_tick);
-    }
+    out += Coherence::ActiveDependencyReport();
     return out;
 }
 
