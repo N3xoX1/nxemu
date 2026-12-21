@@ -655,6 +655,111 @@
     <Filter Include="Source Files\core\x64">
       <UniqueIdentifier>{ea74f40a-5b5f-47f0-8be0-55bf955c141d}</UniqueIdentifier>
     </Filter>
+    <Filter Include="Source Files\core\audio">
+      <UniqueIdentifier>{7e665b55-2ed5-4b94-813c-fb8a32ab0a54}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="Source Files\core\audio\device">
+      <UniqueIdentifier>{bec7c1f5-aa7d-485b-8ff2-29d9c8efd95e}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="Source Files\core\audio\in">
+      <UniqueIdentifier>{50a10196-e505-431c-a603-bf5cc2815e82}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="Source Files\core\audio\opus">
+      <UniqueIdentifier>{513b241f-3de3-46e0-b811-5369644492b7}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="Source Files\core\audio\out">
+      <UniqueIdentifier>{99746a0c-4ca3-49b1-9f9c-a5b3066d9382}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="Source Files\core\audio\renderer">
+      <UniqueIdentifier>{7b24963e-9a63-458b-9569-9d4d71a9de97}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="Source Files\core\audio\renderer\behavior">
+      <UniqueIdentifier>{ae59cba4-1aed-44d2-b9c3-38e5a70d4ece}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="Source Files\core\audio\renderer\command">
+      <UniqueIdentifier>{3b06a4c7-0e5d-4b3d-9bb8-7715426ef1aa}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="Source Files\core\audio\renderer\effect">
+      <UniqueIdentifier>{64c70d6d-f84a-4556-95a4-9e0f8de4ae76}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="Source Files\core\audio\renderer\memory">
+      <UniqueIdentifier>{0b4c231c-9af0-4777-a665-474c5d60af17}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="Source Files\core\audio\renderer\mix">
+      <UniqueIdentifier>{cab1b26a-b124-45fe-acf3-40bebd2e6724}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="Source Files\core\audio\renderer\nodes">
+      <UniqueIdentifier>{3dfdbf04-b0ff-4c97-9091-d1163a2e7a37}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="Source Files\core\audio\renderer\performance">
+      <UniqueIdentifier>{9f01d91f-6257-4995-bc8f-a83307a18b22}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="Source Files\core\audio\renderer\sink">
+      <UniqueIdentifier>{0d022c92-b5cf-4804-b294-ee3dfb6bce94}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="Source Files\core\audio\renderer\splitter">
+      <UniqueIdentifier>{ce533963-77cc-43bf-bd33-ff4315f43b77}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="Source Files\core\audio\renderer\upsampler">
+      <UniqueIdentifier>{3b9aa3da-5908-41e3-ac94-9e413c4a2c78}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="Source Files\core\audio\renderer\voice">
+      <UniqueIdentifier>{d9db7da2-90ad-406d-80e1-fe7f21a5b3b0}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="Header Files\core\audio">
+      <UniqueIdentifier>{4a2c4a9e-3064-417d-b3a9-3af7390bedcf}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="Header Files\core\audio\common">
+      <UniqueIdentifier>{d8f2705e-986a-4610-97b4-70d8f2b49dbd}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="Header Files\core\audio\device">
+      <UniqueIdentifier>{4ea0674f-3d9c-47d6-b803-0bcab05774b6}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="Header Files\core\audio\in">
+      <UniqueIdentifier>{9d29579a-7a1e-443f-8a2a-025c1230ae46}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="Header Files\core\audio\opus">
+      <UniqueIdentifier>{f97427bb-6825-4488-bda5-9de37639745c}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="Header Files\core\audio\out">
+      <UniqueIdentifier>{33c84f08-a2ba-4d73-b87a-c76469a26382}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="Header Files\core\audio\renderer">
+      <UniqueIdentifier>{66f014da-ac6d-4a41-ba83-faab1dcfea51}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="Header Files\core\audio\renderer\behavior">
+      <UniqueIdentifier>{5b8f0c46-689b-489b-a5e0-abac2f9dbc1b}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="Header Files\core\audio\renderer\command">
+      <UniqueIdentifier>{b8ee445f-6e58-49db-8e56-c6b8cd6546bd}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="Header Files\core\audio\renderer\effect">
+      <UniqueIdentifier>{c6fbcf7a-413d-494f-834f-ecb638eaf87a}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="Header Files\core\audio\renderer\memory">
+      <UniqueIdentifier>{d639a8df-f56c-4c15-9f16-a4cd10abe0dc}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="Header Files\core\audio\renderer\mix">
+      <UniqueIdentifier>{98c73dd9-5e76-4237-b6c9-9b34f59ed35d}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="Header Files\core\audio\renderer\nodes">
+      <UniqueIdentifier>{0d2b74c3-4547-4d4e-b3b0-891b9cfbaa6a}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="Header Files\core\audio\renderer\performance">
+      <UniqueIdentifier>{6a3e06e1-4e01-4ce9-a1f5-101308d88522}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="Header Files\core\audio\renderer\sink">
+      <UniqueIdentifier>{d0cd6015-f113-4462-8d57-f3ed9a298221}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="Header Files\core\audio\renderer\splitter">
+      <UniqueIdentifier>{2ab6c89b-0b86-4b57-a913-45528ea6b950}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="Header Files\core\audio\renderer\upsampler">
+      <UniqueIdentifier>{bbe4cafa-73fb-4caf-b311-12bb796ade01}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="Header Files\core\audio\renderer\voice">
+      <UniqueIdentifier>{72ba247d-92db-4492-9832-d8a5e10e7979}</UniqueIdentifier>
+    </Filter>
   </ItemGroup>
   <ItemGroup>
     <ClInclude Include="nxemu-os.h">
@@ -662,6 +767,210 @@
     </ClInclude>
     <ClInclude Include="core\hardware_properties.h">
       <Filter>Header Files\core</Filter>
+    </ClInclude>
+    <ClInclude Include="core\audio\audio_core.h">
+      <Filter>Header Files\core\audio</Filter>
+    </ClInclude>
+    <ClInclude Include="core\audio\audio_event.h">
+      <Filter>Header Files\core\audio</Filter>
+    </ClInclude>
+    <ClInclude Include="core\audio\audio_in_manager.h">
+      <Filter>Header Files\core\audio</Filter>
+    </ClInclude>
+    <ClInclude Include="core\audio\audio_manager.h">
+      <Filter>Header Files\core\audio</Filter>
+    </ClInclude>
+    <ClInclude Include="core\audio\audio_out_manager.h">
+      <Filter>Header Files\core\audio</Filter>
+    </ClInclude>
+    <ClInclude Include="core\audio\audio_render_manager.h">
+      <Filter>Header Files\core\audio</Filter>
+    </ClInclude>
+    <ClInclude Include="core\audio\common\audio_renderer_parameter.h">
+      <Filter>Header Files\core\audio\common</Filter>
+    </ClInclude>
+    <ClInclude Include="core\audio\common\feature_support.h">
+      <Filter>Header Files\core\audio\common</Filter>
+    </ClInclude>
+    <ClInclude Include="core\audio\common\workbuffer_allocator.h">
+      <Filter>Header Files\core\audio\common</Filter>
+    </ClInclude>
+    <ClInclude Include="core\audio\device\audio_buffer.h">
+      <Filter>Header Files\core\audio\device</Filter>
+    </ClInclude>
+    <ClInclude Include="core\audio\device\audio_buffers.h">
+      <Filter>Header Files\core\audio\device</Filter>
+    </ClInclude>
+    <ClInclude Include="core\audio\device\device_session.h">
+      <Filter>Header Files\core\audio\device</Filter>
+    </ClInclude>
+    <ClInclude Include="core\audio\in\audio_in.h">
+      <Filter>Header Files\core\audio\in</Filter>
+    </ClInclude>
+    <ClInclude Include="core\audio\in\audio_in_system.h">
+      <Filter>Header Files\core\audio\in</Filter>
+    </ClInclude>
+    <ClInclude Include="core\audio\opus\decoder.h">
+      <Filter>Header Files\core\audio\opus</Filter>
+    </ClInclude>
+    <ClInclude Include="core\audio\opus\decoder_manager.h">
+      <Filter>Header Files\core\audio\opus</Filter>
+    </ClInclude>
+    <ClInclude Include="core\audio\opus\hardware_opus.h">
+      <Filter>Header Files\core\audio\opus</Filter>
+    </ClInclude>
+    <ClInclude Include="core\audio\opus\parameters.h">
+      <Filter>Header Files\core\audio\opus</Filter>
+    </ClInclude>
+    <ClInclude Include="core\audio\out\audio_out.h">
+      <Filter>Header Files\core\audio\out</Filter>
+    </ClInclude>
+    <ClInclude Include="core\audio\out\audio_out_system.h">
+      <Filter>Header Files\core\audio\out</Filter>
+    </ClInclude>
+    <ClInclude Include="core\audio\renderer\audio_device.h">
+      <Filter>Header Files\core\audio\renderer</Filter>
+    </ClInclude>
+    <ClInclude Include="core\audio\renderer\audio_renderer.h">
+      <Filter>Header Files\core\audio\renderer</Filter>
+    </ClInclude>
+    <ClInclude Include="core\audio\renderer\behavior\behavior_info.h">
+      <Filter>Header Files\core\audio\renderer\behavior</Filter>
+    </ClInclude>
+    <ClInclude Include="core\audio\renderer\behavior\info_updater.h">
+      <Filter>Header Files\core\audio\renderer\behavior</Filter>
+    </ClInclude>
+    <ClInclude Include="core\audio\renderer\command\command_buffer.h">
+      <Filter>Header Files\core\audio\renderer\command</Filter>
+    </ClInclude>
+    <ClInclude Include="core\audio\renderer\command\command_generator.h">
+      <Filter>Header Files\core\audio\renderer\command</Filter>
+    </ClInclude>
+    <ClInclude Include="core\audio\renderer\command\command_processing_time_estimator.h">
+      <Filter>Header Files\core\audio\renderer\command</Filter>
+    </ClInclude>
+    <ClInclude Include="core\audio\renderer\effect\aux_.h">
+      <Filter>Header Files\core\audio\renderer\effect</Filter>
+    </ClInclude>
+    <ClInclude Include="core\audio\renderer\effect\biquad_filter.h">
+      <Filter>Header Files\core\audio\renderer\effect</Filter>
+    </ClInclude>
+    <ClInclude Include="core\audio\renderer\effect\buffer_mixer.h">
+      <Filter>Header Files\core\audio\renderer\effect</Filter>
+    </ClInclude>
+    <ClInclude Include="core\audio\renderer\effect\capture.h">
+      <Filter>Header Files\core\audio\renderer\effect</Filter>
+    </ClInclude>
+    <ClInclude Include="core\audio\renderer\effect\compressor.h">
+      <Filter>Header Files\core\audio\renderer\effect</Filter>
+    </ClInclude>
+    <ClInclude Include="core\audio\renderer\effect\delay.h">
+      <Filter>Header Files\core\audio\renderer\effect</Filter>
+    </ClInclude>
+    <ClInclude Include="core\audio\renderer\effect\effect_context.h">
+      <Filter>Header Files\core\audio\renderer\effect</Filter>
+    </ClInclude>
+    <ClInclude Include="core\audio\renderer\effect\effect_info_base.h">
+      <Filter>Header Files\core\audio\renderer\effect</Filter>
+    </ClInclude>
+    <ClInclude Include="core\audio\renderer\effect\effect_reset.h">
+      <Filter>Header Files\core\audio\renderer\effect</Filter>
+    </ClInclude>
+    <ClInclude Include="core\audio\renderer\effect\effect_result_state.h">
+      <Filter>Header Files\core\audio\renderer\effect</Filter>
+    </ClInclude>
+    <ClInclude Include="core\audio\renderer\effect\i3dl2.h">
+      <Filter>Header Files\core\audio\renderer\effect</Filter>
+    </ClInclude>
+    <ClInclude Include="core\audio\renderer\effect\light_limiter.h">
+      <Filter>Header Files\core\audio\renderer\effect</Filter>
+    </ClInclude>
+    <ClInclude Include="core\audio\renderer\effect\reverb.h">
+      <Filter>Header Files\core\audio\renderer\effect</Filter>
+    </ClInclude>
+    <ClInclude Include="core\audio\renderer\memory\address_info.h">
+      <Filter>Header Files\core\audio\renderer\memory</Filter>
+    </ClInclude>
+    <ClInclude Include="core\audio\renderer\memory\memory_pool_info.h">
+      <Filter>Header Files\core\audio\renderer\memory</Filter>
+    </ClInclude>
+    <ClInclude Include="core\audio\renderer\memory\pool_mapper.h">
+      <Filter>Header Files\core\audio\renderer\memory</Filter>
+    </ClInclude>
+    <ClInclude Include="core\audio\renderer\mix\mix_context.h">
+      <Filter>Header Files\core\audio\renderer\mix</Filter>
+    </ClInclude>
+    <ClInclude Include="core\audio\renderer\mix\mix_info.h">
+      <Filter>Header Files\core\audio\renderer\mix</Filter>
+    </ClInclude>
+    <ClInclude Include="core\audio\renderer\nodes\bit_array.h">
+      <Filter>Header Files\core\audio\renderer\nodes</Filter>
+    </ClInclude>
+    <ClInclude Include="core\audio\renderer\nodes\edge_matrix.h">
+      <Filter>Header Files\core\audio\renderer\nodes</Filter>
+    </ClInclude>
+    <ClInclude Include="core\audio\renderer\nodes\node_states.h">
+      <Filter>Header Files\core\audio\renderer\nodes</Filter>
+    </ClInclude>
+    <ClInclude Include="core\audio\renderer\performance\detail_aspect.h">
+      <Filter>Header Files\core\audio\renderer\performance</Filter>
+    </ClInclude>
+    <ClInclude Include="core\audio\renderer\performance\entry_aspect.h">
+      <Filter>Header Files\core\audio\renderer\performance</Filter>
+    </ClInclude>
+    <ClInclude Include="core\audio\renderer\performance\performance_detail.h">
+      <Filter>Header Files\core\audio\renderer\performance</Filter>
+    </ClInclude>
+    <ClInclude Include="core\audio\renderer\performance\performance_entry.h">
+      <Filter>Header Files\core\audio\renderer\performance</Filter>
+    </ClInclude>
+    <ClInclude Include="core\audio\renderer\performance\performance_entry_addresses.h">
+      <Filter>Header Files\core\audio\renderer\performance</Filter>
+    </ClInclude>
+    <ClInclude Include="core\audio\renderer\performance\performance_frame_header.h">
+      <Filter>Header Files\core\audio\renderer\performance</Filter>
+    </ClInclude>
+    <ClInclude Include="core\audio\renderer\performance\performance_manager.h">
+      <Filter>Header Files\core\audio\renderer\performance</Filter>
+    </ClInclude>
+    <ClInclude Include="core\audio\renderer\sink\circular_buffer_sink_info.h">
+      <Filter>Header Files\core\audio\renderer\sink</Filter>
+    </ClInclude>
+    <ClInclude Include="core\audio\renderer\sink\device_sink_info.h">
+      <Filter>Header Files\core\audio\renderer\sink</Filter>
+    </ClInclude>
+    <ClInclude Include="core\audio\renderer\sink\sink_context.h">
+      <Filter>Header Files\core\audio\renderer\sink</Filter>
+    </ClInclude>
+    <ClInclude Include="core\audio\renderer\sink\sink_info_base.h">
+      <Filter>Header Files\core\audio\renderer\sink</Filter>
+    </ClInclude>
+    <ClInclude Include="core\audio\renderer\splitter\splitter_context.h">
+      <Filter>Header Files\core\audio\renderer\splitter</Filter>
+    </ClInclude>
+    <ClInclude Include="core\audio\renderer\splitter\splitter_destinations_data.h">
+      <Filter>Header Files\core\audio\renderer\splitter</Filter>
+    </ClInclude>
+    <ClInclude Include="core\audio\renderer\splitter\splitter_info.h">
+      <Filter>Header Files\core\audio\renderer\splitter</Filter>
+    </ClInclude>
+    <ClInclude Include="core\audio\renderer\system.h">
+      <Filter>Header Files\core\audio\renderer</Filter>
+    </ClInclude>
+    <ClInclude Include="core\audio\renderer\system_manager.h">
+      <Filter>Header Files\core\audio\renderer</Filter>
+    </ClInclude>
+    <ClInclude Include="core\audio\renderer\upsampler\upsampler_manager.h">
+      <Filter>Header Files\core\audio\renderer\upsampler</Filter>
+    </ClInclude>
+    <ClInclude Include="core\audio\renderer\voice\voice_channel_resource.h">
+      <Filter>Header Files\core\audio\renderer\voice</Filter>
+    </ClInclude>
+    <ClInclude Include="core\audio\renderer\voice\voice_context.h">
+      <Filter>Header Files\core\audio\renderer\voice</Filter>
+    </ClInclude>
+    <ClInclude Include="core\audio\renderer\voice\voice_info.h">
+      <Filter>Header Files\core\audio\renderer\voice</Filter>
     </ClInclude>
     <ClInclude Include="core\core.h">
       <Filter>Header Files\core</Filter>
@@ -2328,6 +2637,165 @@
     </ClCompile>
     <ClCompile Include="core\constants.cpp">
       <Filter>Source Files\core</Filter>
+    </ClCompile>
+    <ClCompile Include="core\audio\audio_core.cpp">
+      <Filter>Source Files\core\audio</Filter>
+    </ClCompile>
+    <ClCompile Include="core\audio\audio_event.cpp">
+      <Filter>Source Files\core\audio</Filter>
+    </ClCompile>
+    <ClCompile Include="core\audio\audio_in_manager.cpp">
+      <Filter>Source Files\core\audio</Filter>
+    </ClCompile>
+    <ClCompile Include="core\audio\audio_manager.cpp">
+      <Filter>Source Files\core\audio</Filter>
+    </ClCompile>
+    <ClCompile Include="core\audio\audio_out_manager.cpp">
+      <Filter>Source Files\core\audio</Filter>
+    </ClCompile>
+    <ClCompile Include="core\audio\audio_render_manager.cpp">
+      <Filter>Source Files\core\audio</Filter>
+    </ClCompile>
+    <ClCompile Include="core\audio\device\device_session.cpp">
+      <Filter>Source Files\core\audio\device</Filter>
+    </ClCompile>
+    <ClCompile Include="core\audio\in\audio_in.cpp">
+      <Filter>Source Files\core\audio\in</Filter>
+    </ClCompile>
+    <ClCompile Include="core\audio\in\audio_in_system.cpp">
+      <Filter>Source Files\core\audio\in</Filter>
+    </ClCompile>
+    <ClCompile Include="core\audio\opus\decoder.cpp">
+      <Filter>Source Files\core\audio\opus</Filter>
+    </ClCompile>
+    <ClCompile Include="core\audio\opus\decoder_manager.cpp">
+      <Filter>Source Files\core\audio\opus</Filter>
+    </ClCompile>
+    <ClCompile Include="core\audio\opus\hardware_opus.cpp">
+      <Filter>Source Files\core\audio\opus</Filter>
+    </ClCompile>
+    <ClCompile Include="core\audio\out\audio_out.cpp">
+      <Filter>Source Files\core\audio\out</Filter>
+    </ClCompile>
+    <ClCompile Include="core\audio\out\audio_out_system.cpp">
+      <Filter>Source Files\core\audio\out</Filter>
+    </ClCompile>
+    <ClCompile Include="core\audio\renderer\audio_device.cpp">
+      <Filter>Source Files\core\audio\renderer</Filter>
+    </ClCompile>
+    <ClCompile Include="core\audio\renderer\audio_renderer.cpp">
+      <Filter>Source Files\core\audio\renderer</Filter>
+    </ClCompile>
+    <ClCompile Include="core\audio\renderer\behavior\behavior_info.cpp">
+      <Filter>Source Files\core\audio\renderer\behavior</Filter>
+    </ClCompile>
+    <ClCompile Include="core\audio\renderer\behavior\info_updater.cpp">
+      <Filter>Source Files\core\audio\renderer\behavior</Filter>
+    </ClCompile>
+    <ClCompile Include="core\audio\renderer\command\command_buffer.cpp">
+      <Filter>Source Files\core\audio\renderer\command</Filter>
+    </ClCompile>
+    <ClCompile Include="core\audio\renderer\command\command_generator.cpp">
+      <Filter>Source Files\core\audio\renderer\command</Filter>
+    </ClCompile>
+    <ClCompile Include="core\audio\renderer\command\command_processing_time_estimator.cpp">
+      <Filter>Source Files\core\audio\renderer\command</Filter>
+    </ClCompile>
+    <ClCompile Include="core\audio\renderer\effect\aux_.cpp">
+      <Filter>Source Files\core\audio\renderer\effect</Filter>
+    </ClCompile>
+    <ClCompile Include="core\audio\renderer\effect\biquad_filter.cpp">
+      <Filter>Source Files\core\audio\renderer\effect</Filter>
+    </ClCompile>
+    <ClCompile Include="core\audio\renderer\effect\buffer_mixer.cpp">
+      <Filter>Source Files\core\audio\renderer\effect</Filter>
+    </ClCompile>
+    <ClCompile Include="core\audio\renderer\effect\capture.cpp">
+      <Filter>Source Files\core\audio\renderer\effect</Filter>
+    </ClCompile>
+    <ClCompile Include="core\audio\renderer\effect\compressor.cpp">
+      <Filter>Source Files\core\audio\renderer\effect</Filter>
+    </ClCompile>
+    <ClCompile Include="core\audio\renderer\effect\delay.cpp">
+      <Filter>Source Files\core\audio\renderer\effect</Filter>
+    </ClCompile>
+    <ClCompile Include="core\audio\renderer\effect\effect_context.cpp">
+      <Filter>Source Files\core\audio\renderer\effect</Filter>
+    </ClCompile>
+    <ClCompile Include="core\audio\renderer\effect\i3dl2.cpp">
+      <Filter>Source Files\core\audio\renderer\effect</Filter>
+    </ClCompile>
+    <ClCompile Include="core\audio\renderer\effect\light_limiter.cpp">
+      <Filter>Source Files\core\audio\renderer\effect</Filter>
+    </ClCompile>
+    <ClCompile Include="core\audio\renderer\effect\reverb.cpp">
+      <Filter>Source Files\core\audio\renderer\effect</Filter>
+    </ClCompile>
+    <ClCompile Include="core\audio\renderer\memory\memory_pool_info.cpp">
+      <Filter>Source Files\core\audio\renderer\memory</Filter>
+    </ClCompile>
+    <ClCompile Include="core\audio\renderer\memory\pool_mapper.cpp">
+      <Filter>Source Files\core\audio\renderer\memory</Filter>
+    </ClCompile>
+    <ClCompile Include="core\audio\renderer\mix\mix_context.cpp">
+      <Filter>Source Files\core\audio\renderer\mix</Filter>
+    </ClCompile>
+    <ClCompile Include="core\audio\renderer\mix\mix_info.cpp">
+      <Filter>Source Files\core\audio\renderer\mix</Filter>
+    </ClCompile>
+    <ClCompile Include="core\audio\renderer\nodes\edge_matrix.cpp">
+      <Filter>Source Files\core\audio\renderer\nodes</Filter>
+    </ClCompile>
+    <ClCompile Include="core\audio\renderer\nodes\node_states.cpp">
+      <Filter>Source Files\core\audio\renderer\nodes</Filter>
+    </ClCompile>
+    <ClCompile Include="core\audio\renderer\performance\detail_aspect.cpp">
+      <Filter>Source Files\core\audio\renderer\performance</Filter>
+    </ClCompile>
+    <ClCompile Include="core\audio\renderer\performance\entry_aspect.cpp">
+      <Filter>Source Files\core\audio\renderer\performance</Filter>
+    </ClCompile>
+    <ClCompile Include="core\audio\renderer\performance\performance_manager.cpp">
+      <Filter>Source Files\core\audio\renderer\performance</Filter>
+    </ClCompile>
+    <ClCompile Include="core\audio\renderer\sink\circular_buffer_sink_info.cpp">
+      <Filter>Source Files\core\audio\renderer\sink</Filter>
+    </ClCompile>
+    <ClCompile Include="core\audio\renderer\sink\device_sink_info.cpp">
+      <Filter>Source Files\core\audio\renderer\sink</Filter>
+    </ClCompile>
+    <ClCompile Include="core\audio\renderer\sink\sink_context.cpp">
+      <Filter>Source Files\core\audio\renderer\sink</Filter>
+    </ClCompile>
+    <ClCompile Include="core\audio\renderer\sink\sink_info_base.cpp">
+      <Filter>Source Files\core\audio\renderer\sink</Filter>
+    </ClCompile>
+    <ClCompile Include="core\audio\renderer\splitter\splitter_context.cpp">
+      <Filter>Source Files\core\audio\renderer\splitter</Filter>
+    </ClCompile>
+    <ClCompile Include="core\audio\renderer\splitter\splitter_destinations_data.cpp">
+      <Filter>Source Files\core\audio\renderer\splitter</Filter>
+    </ClCompile>
+    <ClCompile Include="core\audio\renderer\splitter\splitter_info.cpp">
+      <Filter>Source Files\core\audio\renderer\splitter</Filter>
+    </ClCompile>
+    <ClCompile Include="core\audio\renderer\system.cpp">
+      <Filter>Source Files\core\audio\renderer</Filter>
+    </ClCompile>
+    <ClCompile Include="core\audio\renderer\system_manager.cpp">
+      <Filter>Source Files\core\audio\renderer</Filter>
+    </ClCompile>
+    <ClCompile Include="core\audio\renderer\upsampler\upsampler_info.cpp">
+      <Filter>Source Files\core\audio\renderer\upsampler</Filter>
+    </ClCompile>
+    <ClCompile Include="core\audio\renderer\upsampler\upsampler_manager.cpp">
+      <Filter>Source Files\core\audio\renderer\upsampler</Filter>
+    </ClCompile>
+    <ClCompile Include="core\audio\renderer\voice\voice_context.cpp">
+      <Filter>Source Files\core\audio\renderer\voice</Filter>
+    </ClCompile>
+    <ClCompile Include="core\audio\renderer\voice\voice_info.cpp">
+      <Filter>Source Files\core\audio\renderer\voice</Filter>
     </ClCompile>
     <ClCompile Include="core\core.cpp">
       <Filter>Source Files\core</Filter>

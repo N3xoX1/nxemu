@@ -70,7 +70,6 @@ target_compile_definitions(nxemu-os PRIVATE
 target_link_libraries(nxemu-os PRIVATE
     common
     network
-    yuzu_audio_core
     yuzu_common
     yuzu_module_setup
     Boost::context

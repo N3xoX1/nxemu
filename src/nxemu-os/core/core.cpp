@@ -6,7 +6,7 @@
 #include <cstdlib>
 #include <optional>
 
-#include "yuzu_audio_core/audio_core.h"
+#include "core/audio/audio_core.h"
 #include "yuzu_common/hardware_properties.h"
 #include "core/core.h"
 #include "os_settings.h"
