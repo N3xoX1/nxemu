@@ -308,6 +308,19 @@ endif()
 target_link_libraries(test_loader_metadata PRIVATE nxemu_test_support yuzu_common common fmt::fmt ZLIB::ZLIB)
 nxemu_unit_test(test_loader_metadata)
 
+# Reads past the end of in-memory files and of compressed NCA sections count only what they wrote.
+add_executable(test_fs_bounds fs_bounds/bounds.cpp
+    "${CMAKE_SOURCE_DIR}/src/nxemu-loader/core/file_sys/vfs/vfs.cpp"
+    "${CMAKE_SOURCE_DIR}/src/nxemu-loader/core/file_sys/vfs/vfs_vector.cpp"
+    "${CMAKE_SOURCE_DIR}/src/nxemu-loader/core/file_sys/vfs/vfs_offset.cpp"
+    "${CMAKE_SOURCE_DIR}/src/nxemu-loader/core/file_sys/fssystem/fssystem_bucket_tree.cpp"
+    "${CMAKE_SOURCE_DIR}/src/nxemu-loader/core/file_sys/fssystem/fssystem_pooled_buffer.cpp")
+target_include_directories(test_fs_bounds PRIVATE "${CMAKE_SOURCE_DIR}/src"
+    "${CMAKE_SOURCE_DIR}/src/nxemu-loader" "${CMAKE_SOURCE_DIR}/external/boost"
+    "${CMAKE_SOURCE_DIR}/external/fmt/include")
+target_link_libraries(test_fs_bounds PRIVATE nxemu_test_support yuzu_common common fmt::fmt)
+nxemu_unit_test(test_fs_bounds)
+
 # Patch sets (.nxpatch): in-place and cave sites, relocation of PC-relative cave words, whole-set rejection.
 add_executable(test_patch_sets patch_sets/patch_sets.cpp
     "${CMAKE_SOURCE_DIR}/src/nxemu-loader/core/file_sys/patch_sets.cpp"
