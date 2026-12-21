@@ -1598,7 +1598,47 @@ void TestP2IntegrationAndOracleSuperset() {
 
 } // namespace
 
+static void TestTentativeAndRemap() {
+    PhysicalDependencyTracker tracker;
+    tracker.SetEnabled(true);
+    MockDeviceMemory dev;
+    dev.MapPage(4096, 4096);
+    {
+        ScopedDependencyCommand draw;
+        draw.BeginTentative(&tracker, {.kind = CommandClass::Draw, .tick = 1});
+        tracker.AddDeviceAccess(dev, 4100, 4, AccessIntent::Write, AccessStage::Storage);
+        ScopedDependencyCommand upload(&tracker, {.kind = CommandClass::InlineUpload, .tick = 1});
+        tracker.AddDeviceAccess(dev, 4096, 4, AccessIntent::Write, AccessStage::Transfer);
+    }
+    assert(tracker.QueryLiveProducers({4100, 4104}).empty());
+    assert(tracker.QueryLiveProducers({4096, 4100}).size() == 1);
+    struct ChangingGpu : MockGpuMemory {
+        mutable std::uint64_t epoch = 1;
+        std::uint64_t MappingGeneration() const { return epoch; }
+        std::optional<std::uint64_t> GpuToCpuAddress(std::uint64_t addr) const {
+            ++epoch;
+            return addr;
+        }
+    } gpu;
+    gpu.MapPage(4096, 4096);
+    {
+        ScopedDependencyCommand draw;
+        draw.BeginTentative(&tracker, {.kind = CommandClass::Draw, .tick = 2});
+        tracker.AddGuestAccess(gpu, dev, 4096, 4, AccessIntent::Write, AccessStage::Storage);
+        draw.Commit();
+    }
+    const std::vector<PhysicalDependencyTracker::LiveSpanOwner> owners = tracker.QueryLiveProducers({4096, 4100});
+    assert(owners.size() == 2 && owners.front().cmd.kind == CommandClass::InlineUpload);
+    assert(owners.back().unknown);
+    assert(tracker.BeginCommand({.tick = 3, .mapping_gen = 1}));
+    tracker.AddDeviceAccess(dev, 4096, 4, AccessIntent::Write, AccessStage::Transfer);
+    tracker.RecordMappingChange(2);
+    assert(tracker.EndCommand().has_unknown);
+    assert(tracker.QueryLiveProducers({4096, 4100}).front().cmd.kind == CommandClass::InlineUpload);
+}
+
 int main() {
+    TestTentativeAndRemap();
     TestPartialOverwriteSplittingAndAdjacent();
     TestSmmuAliasesAndMultiSegmentTranslation();
     TestImageSubresourcesAndCrossDomainAlias();

@@ -393,7 +393,7 @@ void RasterizerMetal::DrawImpl(bool is_indexed, u32 instance_count, const Indire
     const u64 bind_tick = BeginDrawBindings(draw);
     VideoCommon::Coherence::ScopedDependencyCommand dep_cmd;
     if (m_coherence_manager.DependenciesEnabled()) [[unlikely]] {
-        dep_cmd.Begin(&m_coherence_manager.Dependencies(),
+        dep_cmd.BeginTentative(&m_coherence_manager.Dependencies(),
                       VideoCommon::Coherence::CommandDescriptor{
                           .kind = indirect != nullptr ? VideoCommon::Coherence::CommandClass::DrawIndirect
                                                       : VideoCommon::Coherence::CommandClass::Draw,
@@ -450,6 +450,7 @@ void RasterizerMetal::DrawImpl(bool is_indexed, u32 instance_count, const Indire
         VerifyDrawContext(draw);
     }
     RecordDraw(draw);
+    dep_cmd.Commit();
     m_scheduler.DeferBoundaryFlush(false);
     FinishDraw(draw, bind_tick);
 }

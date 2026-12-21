@@ -1188,11 +1188,23 @@ bool PhysicalDependencyTracker::SelectRecordingLocked() noexcept {
     if (m_has_active_command && owner == m_owner) {
         return true;
     }
-    for (std::size_t i = 0; i < m_suspended.size(); ++i) {
-        Recording& saved = m_suspended[i];
-        if (saved.owner != owner) {
-            continue;
+    // A nested upload takes precedence over its tentative parent even when
+    // another thread has switched the active recording.
+    std::size_t i = m_suspended.size();
+    for (std::size_t j = 0; j < m_suspended.size(); ++j) {
+        if (m_suspended[j].owner == owner) {
+            i = j;
+            if (!m_suspended[j].tentative) {
+                break;
+            }
         }
+    }
+    if (i != m_suspended.size()) {
+        Recording& saved = m_suspended[i];
+        const bool switched_threads = m_has_active_command;
+        std::swap(m_tentative, saved.tentative);
+        std::swap(m_interleaved, saved.interleaved);
+        saved.interleaved = true;
         std::swap(m_owner, saved.owner);
         std::swap(m_active_command, saved.command);
         m_pending_reads.swap(saved.reads);
@@ -1204,7 +1216,7 @@ bool PhysicalDependencyTracker::SelectRecordingLocked() noexcept {
             m_suspended.pop_back();
         }
         m_has_active_command = true;
-        m_interleaved = true;
+        m_interleaved |= switched_threads;
         return true;
     }
     return false;
@@ -1213,11 +1225,6 @@ bool PhysicalDependencyTracker::SelectRecordingLocked() noexcept {
 std::uint64_t PhysicalDependencyTracker::ActiveMappingGen() noexcept {
     std::scoped_lock lock{m_mutex};
     return SelectRecordingLocked() ? m_active_command.mapping_gen : 0;
-}
-
-std::uint64_t PhysicalDependencyTracker::ActiveGpuMappingGen() noexcept {
-    std::scoped_lock lock{m_mutex};
-    return SelectRecordingLocked() ? m_active_command.gpu_mapping_gen : 0;
 }
 
 bool PhysicalDependencyTracker::IsAliasConflict(const PhysicalAccess& producer,
@@ -1334,20 +1341,32 @@ void PhysicalDependencyTracker::ApplyWriteTrim(std::uint32_t entry_id,
     }
 }
 
-bool PhysicalDependencyTracker::BeginCommand(const CommandDescriptor& desc) {
+void PhysicalDependencyTracker::AbortCommand() {
+    std::scoped_lock lock{m_mutex};
+    if (SelectRecordingLocked() && m_tentative) {
+        m_pending_reads.clear();
+        m_pending_writes.clear();
+        m_has_active_command = false;
+    }
+}
+
+bool PhysicalDependencyTracker::BeginCommand(const CommandDescriptor& desc, bool tentative) {
     if (!Enabled()) {
         return false;
     }
     std::scoped_lock lock{m_mutex};
-    if (SelectRecordingLocked()) {
+    if (SelectRecordingLocked() && (!m_tentative || tentative)) {
         return false;
     }
     if (m_has_active_command) {
         m_suspended.push_back(Recording{m_owner, m_active_command, std::move(m_pending_reads),
-                                        std::move(m_pending_writes)});
+                                        std::move(m_pending_writes), m_tentative,
+                                        m_interleaved || m_owner != std::this_thread::get_id()});
     }
+    m_tentative = tentative;
     m_owner = std::this_thread::get_id();
-    m_interleaved = !m_suspended.empty();
+    m_interleaved = std::any_of(m_suspended.begin(), m_suspended.end(),
+                                [&](const Recording& r) { return r.owner != m_owner; });
     m_has_active_command = true;
     m_active_command = CommandRecord{
         .kind = desc.kind,
@@ -1374,7 +1393,8 @@ void PhysicalDependencyTracker::AddPhysicalAccessLocked(const PhysicalAccess& ac
     if (!m_has_active_command) {
         return;
     }
-    if (!access.range.Valid()) {
+    if (!access.range.Valid() || (access.resource.mapping_gen != 0 &&
+                                  access.resource.mapping_gen < m_latest_mapping_gen)) {
         AddUnknownAccessLocked(access.intent, access.stage, access.resource);
         return;
     }
@@ -2559,7 +2579,10 @@ CommandHazardSummary PhysicalDependencyTracker::EndCommand() {
     // Serialize completed recordings, never nested helper calls. Overlapping
     // producers lack a proven order and cannot erase earlier ownership.
     m_active_command.serial = ++m_next_serial;
-    if (m_interleaved) {
+    // A concurrent remap invalidates the proof of complete physical coverage.
+    const bool remapped = m_active_command.mapping_gen != 0 &&
+                          m_active_command.mapping_gen < m_latest_mapping_gen;
+    if (m_interleaved || remapped) {
         for (PendingAccess& w : m_pending_writes) {
             w.access.write_certainty = WriteCertainty::PossiblePartial;
         }

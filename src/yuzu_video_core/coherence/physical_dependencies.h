@@ -532,10 +532,11 @@ public:
 
     void Reset();
 
-    /// Begins recording accesses for one command. Same-thread nested calls are ignored (first owner wins so
-    /// shared cache helpers called inside a rasterizer Draw/Compute scope join the outer command).
+    /// Helpers normally share their parent. A tentative draw/dispatch instead gives
+    /// nested operations their own scope so uploads survive a dropped draw.
     /// Returns true if this call opened a new command scope (caller must call `EndCommand`).
-    bool BeginCommand(const CommandDescriptor& desc);
+    bool BeginCommand(const CommandDescriptor& desc, bool tentative = false);
+    void AbortCommand();
 
     void AddPhysicalAccess(const PhysicalAccess& access);
     void AddUnknownAccess(AccessIntent intent, AccessStage stage, ResourceRef resource = {});
@@ -548,8 +549,18 @@ public:
         if (!Enabled() || size == 0) {
             return;
         }
-        const std::uint64_t map_gen =
-            resource.mapping_gen != 0 ? resource.mapping_gen : ActiveMappingGen();
+        std::unique_lock<std::mutex> guard;
+        std::uint64_t map_gen = resource.mapping_gen;
+        if constexpr (requires { device_memory.TryLockDependencyMapping(); }) {
+            guard = device_memory.TryLockDependencyMapping();
+            if (!guard) {
+                AddUnknownAccess(intent, stage, resource);
+                return;
+            }
+            map_gen = device_memory.DependencyMappingRevision();
+        } else if (size > kPageSize && map_gen == 0) {
+            map_gen = ActiveMappingGen();
+        }
         if (size > kPageSize && map_gen != 0 &&
             TryAddCachedDeviceAccess(&device_memory, device_addr, size, map_gen, intent, stage, resource,
                                      subresource, write_certainty)) {
@@ -597,27 +608,66 @@ public:
         if (!Enabled() || size == 0) {
             return;
         }
-        const std::uint64_t active_gen = ActiveGpuMappingGen();
-        const std::uint64_t expected_gen =
-            active_gen != 0 ? active_gen : gpu_memory.MappingGeneration();
-        bool added_any = false;
-        const bool all_mapped = TranslateGuestToPhysicalSpans(
-            gpu_memory, device_memory, gpu_addr, size, expected_gen,
-            [&](PhysicalInterval phys, std::uint64_t dev_base) {
-                ResourceRef ref = resource;
-                ref.device_addr = dev_base;
-                AddPhysicalAccess(PhysicalAccess{
-                    .range = phys,
-                    .intent = intent,
-                    .stage = stage,
-                    .resource = ref,
-                    .subresource = subresource,
-                    .write_certainty = write_certainty,
-                });
-                added_any = true;
-            });
-        if (!all_mapped || !added_any) {
+        // Translate outside the lock. Publish all spans under one lock only
+        // after checking the generation. Keep the common contiguous case inline.
+        const std::uint64_t gen = gpu_memory.MappingGeneration();
+        const auto stable = [&] {
+            if constexpr (requires { gpu_memory.DependencyMappingStable(gen); }) {
+                return gpu_memory.DependencyMappingStable(gen);
+            } else {
+                return gpu_memory.MappingGeneration() == gen;
+            }
+        };
+        std::unique_lock<std::mutex> guard;
+        if constexpr (requires { device_memory.TryLockDependencyMapping(); }) {
+            guard = device_memory.TryLockDependencyMapping();
+            if (!guard) {
+                AddUnknownAccess(intent, stage, resource);
+                return;
+            }
+        }
+        if (!stable()) {
             AddUnknownAccess(intent, stage, resource);
+            return;
+        }
+        CachedSpan first{};
+        bool have_first = false;
+        std::vector<CachedSpan> extra;
+        const bool mapped = TranslateGuestToPhysicalSpans(
+            gpu_memory, device_memory, gpu_addr, size, gen,
+            [&](PhysicalInterval phys, std::uint64_t base) {
+                if (!have_first) {
+                    first = CachedSpan{phys, base};
+                    have_first = true;
+                } else {
+                    extra.push_back(CachedSpan{phys, base});
+                }
+            });
+        std::scoped_lock lock{m_mutex};
+        if (!SelectRecordingLocked()) {
+            return;
+        }
+        if (!stable() || (m_active_command.gpu_mapping_gen != 0 &&
+                          m_active_command.gpu_mapping_gen != gen)) {
+            AddUnknownAccessLocked(intent, stage, resource);
+            return;
+        }
+        const auto append = [&](const CachedSpan& span) {
+            ResourceRef ref = resource;
+            ref.device_addr = span.dev_base;
+            AddPhysicalAccessLocked(PhysicalAccess{
+                .range = span.phys, .intent = intent, .stage = stage, .resource = ref,
+                .subresource = subresource, .write_certainty = write_certainty,
+            });
+        };
+        if (have_first) {
+            append(first);
+        }
+        for (const CachedSpan& span : extra) {
+            append(span);
+        }
+        if (!mapped || !have_first) {
+            AddUnknownAccessLocked(intent, stage, resource);
         }
     }
 
@@ -940,7 +990,6 @@ private:
     static constexpr std::size_t kSpanCacheSize = 8192;
 
     [[nodiscard]] std::uint64_t ActiveMappingGen() noexcept;
-    [[nodiscard]] std::uint64_t ActiveGpuMappingGen() noexcept;
     void AddPhysicalAccessLocked(const PhysicalAccess& access);
     void AddUnknownAccessLocked(AccessIntent intent, AccessStage stage, ResourceRef resource);
     bool TryAddCachedDeviceAccess(const void* translator, std::uint64_t device_addr, std::uint64_t size,
@@ -978,7 +1027,10 @@ private:
         CommandRecord command;
         std::vector<PendingAccess> reads;
         std::vector<PendingAccess> writes;
+        bool tentative;
+        bool interleaved;
     };
+    bool m_tentative = false;
     bool SelectRecordingLocked() noexcept;
     std::thread::id m_owner{};
     std::vector<Recording> m_suspended;
@@ -1066,9 +1118,24 @@ public:
         }
     }
 
-    ~ScopedDependencyCommand() {
+    void BeginTentative(PhysicalDependencyTracker* tracker, const CommandDescriptor& desc) {
+        m_tracker = tracker;
+        m_owns = tracker && tracker->BeginCommand(desc, true);
+        m_tentative = m_owns;
+    }
+
+    void Commit() {
         if (m_owns) [[unlikely]] {
             (void)m_tracker->EndCommand();
+            m_owns = false;
+        }
+    }
+
+    ~ScopedDependencyCommand() {
+        if (m_owns && m_tentative) [[unlikely]] {
+            m_tracker->AbortCommand();
+        } else {
+            Commit();
         }
     }
 
@@ -1082,6 +1149,7 @@ public:
 private:
     PhysicalDependencyTracker* m_tracker = nullptr;
     bool m_owns = false;
+    bool m_tentative = false;
 };
 
 /// Allocates a globally unique, never-recycled 64-bit resource identity for coherence tracking.

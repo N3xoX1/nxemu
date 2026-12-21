@@ -1134,7 +1134,7 @@ void RasterizerMetal::DispatchCompute(const VideoCommon::IR::ComputeCommand& com
     const u64 bind_tick = m_scheduler.CurrentTick();
     VideoCommon::Coherence::ScopedDependencyCommand dep_cmd;
     if (m_coherence_manager.DependenciesEnabled()) [[unlikely]] {
-        dep_cmd.Begin(&m_coherence_manager.Dependencies(),
+        dep_cmd.BeginTentative(&m_coherence_manager.Dependencies(),
                       VideoCommon::Coherence::CommandDescriptor{
                           .kind = command.indirect_address
                                       ? VideoCommon::Coherence::CommandClass::ComputeIndirect
@@ -1299,6 +1299,7 @@ void RasterizerMetal::DispatchCompute(const VideoCommon::IR::ComputeCommand& com
         }
         // Released m_buffer_cache.mutex before finish_runtime_image_writes() so we
         // never invert lock order with m_texture_cache.mutex or hold it across Finish().
+        dep_cmd.Commit();
         finish_runtime_image_writes();
         if (m_scheduler.CurrentTick() != bind_tick) [[unlikely]] {
             m_scheduler.Flush();
@@ -1353,6 +1354,7 @@ void RasterizerMetal::DispatchCompute(const VideoCommon::IR::ComputeCommand& com
         std::scoped_lock lock{m_buffer_cache.mutex};
         m_buffer_cache.CopySparseWrites();
     }
+    dep_cmd.Commit();
     finish_runtime_image_writes();
     if (m_scheduler.CurrentTick() != bind_tick) [[unlikely]] {
         m_scheduler.Flush();

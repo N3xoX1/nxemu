@@ -175,6 +175,11 @@ public:
     [[nodiscard]] std::optional<std::pair<GPUVAddr, std::size_t>> GetSparseRegion(
         GPUVAddr gpu_addr) const;
 
+    [[nodiscard]] bool DependencyMappingStable(u64 expected) const noexcept {
+        return mapping_updates_in_progress.load(std::memory_order_acquire) == 0 &&
+               mapping_generation.load(std::memory_order_acquire) == expected;
+    }
+
     /// Changes every time the address space is mapped or unmapped
     [[nodiscard]] u64 MappingGeneration() const noexcept {
         return mapping_generation.load(std::memory_order_relaxed);
