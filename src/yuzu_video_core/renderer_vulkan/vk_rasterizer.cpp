@@ -847,9 +847,9 @@ void RasterizerVulkan::DispatchCompute(const VideoCommon::IR::ComputeCommand& co
                       });
     }
     pipeline->Configure(command, *gpu_memory, scheduler, buffer_cache, texture_cache);
-    if (pipeline->WritesImages()) {
-        image_write_stages |= VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT;
-    }
+    // ComputeMemoryBarrier below already publishes COMPUTE_SHADER_BIT SHADER_WRITE_BIT to
+    // ALL_COMMANDS_BIT (MEMORY_READ | MEMORY_WRITE), so compute image writes do not need to be
+    // deferred into image_write_stages for a redundant FragmentBarrier/TiledCacheBarrier pass.
     SCOPE_EXIT {
         buffer_cache.CopySparseWrites();
     };
@@ -871,20 +871,26 @@ void RasterizerVulkan::DispatchCompute(const VideoCommon::IR::ComputeCommand& co
         // The dispatch reads its parameters later in this command buffer. An upload reordered
         // before it would replace parameters an earlier shader wrote.
         buffer->MarkUsage(offset, argument_bytes);
-        scheduler.RequestOutsideRenderPassOperationContext();
+        const bool ended_rp =
+            scheduler.RequestOutsideRenderPassOperationContext(IdleBarrierStages());
+        const bool was_idle = ended_rp || scheduler.IsExecutionIdle();
         scheduler.Record([pipeline, indirect_buffer = buffer->Handle(),
                           indirect_offset = offset](vk::CommandBuffer cmdbuf) {
             if (pipeline->HasBuildFailed()) {
                 return;
             }
             cmdbuf.DispatchIndirect(indirect_buffer, indirect_offset);
-            Scheduler::ComputeMemoryBarrier(cmdbuf);
+            Scheduler::ComputeMemoryBarrier(cmdbuf, VK_PIPELINE_STAGE_DRAW_INDIRECT_BIT);
         });
+        if (was_idle) {
+            scheduler.MarkExecutionIdle();
+        }
         pipeline->FinishRuntimeImageWrites(scheduler, texture_cache);
         update_images_written_by_buffers();
         return;
     }
-    scheduler.RequestOutsideRenderPassOperationContext();
+    const bool ended_rp = scheduler.RequestOutsideRenderPassOperationContext(IdleBarrierStages());
+    const bool was_idle = ended_rp || scheduler.IsExecutionIdle();
     scheduler.Record([pipeline, dim = command.grid](vk::CommandBuffer cmdbuf) {
         if (pipeline->HasBuildFailed()) {
             return;
@@ -892,6 +898,9 @@ void RasterizerVulkan::DispatchCompute(const VideoCommon::IR::ComputeCommand& co
         cmdbuf.Dispatch(dim[0], dim[1], dim[2]);
         Scheduler::ComputeMemoryBarrier(cmdbuf);
     });
+    if (was_idle) {
+        scheduler.MarkExecutionIdle();
+    }
     pipeline->FinishRuntimeImageWrites(scheduler, texture_cache);
     update_images_written_by_buffers();
 }
@@ -1453,8 +1462,19 @@ void RasterizerVulkan::WaitForIdle() {
     // memory barrier; otherwise an execution barrier orders earlier reads before later writes,
     // folded into EndRenderPass when a render pass is active.
     if (has_storage_writes) {
-        scheduler.RequestOutsideRenderPassOperationContext();
-        IdleBarrier(true);
+        static constexpr VkMemoryBarrier WRITE_BARRIER{
+            .sType = VK_STRUCTURE_TYPE_MEMORY_BARRIER,
+            .pNext = nullptr,
+            .srcAccessMask = VK_ACCESS_MEMORY_WRITE_BIT,
+            .dstAccessMask = VK_ACCESS_MEMORY_READ_BIT | VK_ACCESS_MEMORY_WRITE_BIT,
+        };
+        if (scheduler.RequestOutsideRenderPassOperationContext(IdleBarrierStages(),
+                                                               &WRITE_BARRIER)) {
+            has_storage_writes = false;
+            image_write_stages = 0;
+        } else {
+            IdleBarrier(true);
+        }
         scheduler.MarkExecutionIdle();
     } else if (scheduler.RequestOutsideRenderPassOperationContext(IdleBarrierStages())) {
         scheduler.MarkExecutionIdle();
@@ -1482,6 +1502,9 @@ VkPipelineStageFlags RasterizerVulkan::IdleBarrierStages() const noexcept {
 
 void RasterizerVulkan::IdleBarrier(bool publish_writes) {
     has_storage_writes = false;
+    if (publish_writes) {
+        image_write_stages = 0;
+    }
     const VkPipelineStageFlags flags = IdleBarrierStages();
 
     scheduler.Record([flags, publish_writes](vk::CommandBuffer cmdbuf) {
@@ -1505,8 +1528,36 @@ void RasterizerVulkan::FragmentBarrier() {
     if (coherence_manager.DependenciesEnabled()) [[unlikely]] {
         coherence_manager.Dependencies().RecordBarrier(scheduler.CurrentTick());
     }
+    static constexpr VkMemoryBarrier WRITE_BARRIER{
+        .sType = VK_STRUCTURE_TYPE_MEMORY_BARRIER,
+        .pNext = nullptr,
+        .srcAccessMask = VK_ACCESS_MEMORY_WRITE_BIT,
+        .dstAccessMask = VK_ACCESS_MEMORY_READ_BIT | VK_ACCESS_MEMORY_WRITE_BIT,
+    };
+    static constexpr VkMemoryBarrier IMAGE_WRITE_BARRIER{
+        .sType = VK_STRUCTURE_TYPE_MEMORY_BARRIER,
+        .pNext = nullptr,
+        .srcAccessMask = VK_ACCESS_SHADER_WRITE_BIT,
+        .dstAccessMask = VK_ACCESS_SHADER_READ_BIT | VK_ACCESS_SHADER_WRITE_BIT,
+    };
+
     // Ending the render pass already makes color/depth attachment writes visible.
-    scheduler.RequestOutsideRenderPassOperationContext();
+    // Fold IdleBarrierStages and any pending shader/storage write visibility into the post-pass
+    // barrier so an immediately following WaitForIdle / invalidate_texture_data_cache does not
+    // emit a second full-pipeline barrier.
+    const VkPipelineStageFlags pending_image_stages = image_write_stages;
+    const VkPipelineStageFlags extra_stages = IdleBarrierStages() | pending_image_stages;
+    const VkMemoryBarrier* const extra_barrier =
+        has_storage_writes ? &WRITE_BARRIER
+                           : (pending_image_stages != 0 ? &IMAGE_WRITE_BARRIER : nullptr);
+    if (scheduler.RequestOutsideRenderPassOperationContext(extra_stages, extra_barrier)) {
+        if (has_storage_writes) {
+            has_storage_writes = false;
+        }
+        image_write_stages = 0;
+        scheduler.MarkExecutionIdle();
+        return;
+    }
 
     if (image_write_stages == 0) {
         return;
@@ -1516,12 +1567,6 @@ void RasterizerVulkan::FragmentBarrier() {
     // generic graphics stage for the readers.
     static constexpr VkPipelineStageFlags SHADER_STAGES =
         VK_PIPELINE_STAGE_ALL_GRAPHICS_BIT | VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT;
-    static constexpr VkMemoryBarrier IMAGE_WRITE_BARRIER{
-        .sType = VK_STRUCTURE_TYPE_MEMORY_BARRIER,
-        .pNext = nullptr,
-        .srcAccessMask = VK_ACCESS_SHADER_WRITE_BIT,
-        .dstAccessMask = VK_ACCESS_SHADER_READ_BIT | VK_ACCESS_SHADER_WRITE_BIT,
-    };
 
     const VkPipelineStageFlags src_stages = image_write_stages;
     image_write_stages = 0;

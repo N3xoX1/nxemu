@@ -73,6 +73,8 @@ void Scheduler::Finish(VkSemaphore signal_semaphore, VkSemaphore wait_semaphore)
     const u64 presubmit_tick = CurrentTick();
     SubmitExecution(signal_semaphore, wait_semaphore);
     Wait(presubmit_tick);
+    // All submitted GPU work has completed on the device before the new context begins.
+    execution_idle_after_submit = true;
     AllocateNewContext();
 }
 
@@ -195,8 +197,9 @@ void Scheduler::BeginPendingPass() {
     });
 }
 
-bool Scheduler::RequestOutsideRenderPassOperationContext(VkPipelineStageFlags extra_src_stages) {
-    return EndRenderPass(extra_src_stages);
+bool Scheduler::RequestOutsideRenderPassOperationContext(
+    VkPipelineStageFlags extra_src_stages, const VkMemoryBarrier* extra_memory_barrier) {
+    return EndRenderPass(extra_src_stages, extra_memory_barrier);
 }
 
 bool Scheduler::UpdateGraphicsPipeline(GraphicsPipeline* pipeline) {
@@ -391,6 +394,9 @@ void Scheduler::OpenWorkerUploadBuffer() {
 
 u64 Scheduler::SubmitExecution(VkSemaphore signal_semaphore, VkSemaphore wait_semaphore,
                                std::optional<std::chrono::nanoseconds> frame_budget) {
+    // If no GPU commands executed since the last full execution-idle barrier (and no render pass
+    // is open), the next command buffer starts execution-idle as well.
+    execution_idle_after_submit = IsExecutionIdle();
     EndPendingOperations();
     InvalidateState();
 
@@ -464,6 +470,9 @@ bool Scheduler::IsBufferWritten(VkBuffer buffer) const noexcept {
 
 void Scheduler::AllocateNewContext() {
     ++record_epoch;
+    if (std::exchange(execution_idle_after_submit, false)) {
+        MarkExecutionIdle();
+    }
     written_buffers.clear();
     all_buffers_written = false;
     // Enable counters once again. These are disabled when a command buffer is finished.
@@ -492,7 +501,8 @@ void Scheduler::EndPendingOperations() {
     EndRenderPass();
 }
 
-void Scheduler::ComputeMemoryBarrier(vk::CommandBuffer cmdbuf) {
+void Scheduler::ComputeMemoryBarrier(vk::CommandBuffer cmdbuf,
+                                     VkPipelineStageFlags extra_src_stages) {
     static constexpr VkMemoryBarrier barrier{
         .sType = VK_STRUCTURE_TYPE_MEMORY_BARRIER,
         .pNext = nullptr,
@@ -501,11 +511,12 @@ void Scheduler::ComputeMemoryBarrier(vk::CommandBuffer cmdbuf) {
     };
     // Submission order alone does not make storage buffer/image writes visible. Include
     // all consumers: compute, graphics, indirect commands and transfers to sparse aliases.
-    cmdbuf.PipelineBarrier(VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
+    cmdbuf.PipelineBarrier(VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT | extra_src_stages,
                            VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, 0, barrier);
 }
 
-bool Scheduler::EndRenderPass(VkPipelineStageFlags extra_src_stages) {
+bool Scheduler::EndRenderPass(VkPipelineStageFlags extra_src_stages,
+                              const VkMemoryBarrier* extra_memory_barrier) {
     if (!state.renderpass) {
         return false;
     }
@@ -514,8 +525,11 @@ bool Scheduler::EndRenderPass(VkPipelineStageFlags extra_src_stages) {
     if (query_cache) {
         query_cache->NotifyRenderPass(false);
     }
+    const bool has_memory_barrier = extra_memory_barrier != nullptr;
+    const VkMemoryBarrier memory_barrier =
+        has_memory_barrier ? *extra_memory_barrier : VkMemoryBarrier{};
     Record([num_images = num_renderpass_images, images = renderpass_images,
-            ranges = renderpass_image_ranges, extra_src_stages,
+            ranges = renderpass_image_ranges, extra_src_stages, has_memory_barrier, memory_barrier,
             counters_written = std::exchange(transform_feedback_counters_written, false)](
                vk::CommandBuffer cmdbuf) {
         std::array<VkImageMemoryBarrier, 9> barriers;
@@ -539,12 +553,13 @@ bool Scheduler::EndRenderPass(VkPipelineStageFlags extra_src_stages) {
             };
         }
         cmdbuf.EndRenderPass();
-        cmdbuf.PipelineBarrier(VK_PIPELINE_STAGE_EARLY_FRAGMENT_TESTS_BIT |
-                                   VK_PIPELINE_STAGE_LATE_FRAGMENT_TESTS_BIT |
-                                   VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT |
-                                   extra_src_stages,
-                               VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, 0, nullptr, nullptr,
-                               vk::Span(barriers.data(), num_images));
+        cmdbuf.PipelineBarrier(
+            VK_PIPELINE_STAGE_EARLY_FRAGMENT_TESTS_BIT |
+                VK_PIPELINE_STAGE_LATE_FRAGMENT_TESTS_BIT |
+                VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT | extra_src_stages,
+            VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, 0,
+            vk::Span(&memory_barrier, has_memory_barrier ? 1U : 0U), nullptr,
+            vk::Span(barriers.data(), num_images));
         // A barrier recorded in a render pass orders only commands of that pass
         if (counters_written) {
             static constexpr VkMemoryBarrier COUNTER_BARRIER{

@@ -995,10 +995,16 @@ void BufferCacheRuntime::CopyBuffer(VkBuffer dst_buffer, VkBuffer src_buffer,
     boost::container::small_vector<VkBufferCopy, 8> vk_copies(copies.size());
     std::ranges::transform(copies, vk_copies.begin(), MakeBufferCopy);
     if (src_buffer == staging_pool.StreamBuf() && can_reorder_upload) {
+        // Upload commands run on current_upload_cmdbuf strictly before current_cmdbuf and end with
+        // a TRANSFER -> ALL_COMMANDS barrier, leaving current_cmdbuf execution-idle state intact.
+        const bool was_idle = scheduler.IsExecutionIdle();
         scheduler.RecordWithUploadBuffer([src_buffer, dst_buffer, vk_copies](
                                              vk::CommandBuffer, vk::CommandBuffer upload_cmdbuf) {
             upload_cmdbuf.CopyBuffer(src_buffer, dst_buffer, vk_copies);
         });
+        if (was_idle) {
+            scheduler.MarkExecutionIdle();
+        }
         return;
     }
 

@@ -425,7 +425,7 @@ void ComputePipeline::Configure(const VideoCommon::IR::ComputeCommand& qmd,
 
     if (!is_built.load(std::memory_order::relaxed)) {
         // Wait for the pipeline to be built
-        scheduler.Record([this](vk::CommandBuffer) {
+        scheduler.RecordNonExecuting([this](vk::CommandBuffer) {
             if (build_queue) {
                 build_queue->RunNow(queued_build);
             }
@@ -437,7 +437,7 @@ void ComputePipeline::Configure(const VideoCommon::IR::ComputeCommand& qmd,
     const bool is_rescaling = !info.texture_descriptors.empty() || !info.image_descriptors.empty();
     const u32 tracking_bytes = static_cast<u32>(tracking_words.size_bytes());
     const u64 descriptor_tick{scheduler.CurrentTick()};
-    scheduler.Record([this, descriptor_data, is_rescaling, rescaling_data = rescaling.Data(),
+    scheduler.RecordNonExecuting([this, descriptor_data, is_rescaling, rescaling_data = rescaling.Data(),
                       write_tracking, tracking_bytes, descriptor_tick,
                       table_data = texture_table_data,
                       table_version = texture_table_version](vk::CommandBuffer cmdbuf) {

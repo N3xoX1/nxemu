@@ -70,9 +70,11 @@ public:
                                                  size_t slot, const VkClearValue& value);
 
     /// Requests the current execution context to be able to execute operations only allowed outside
-    /// of a renderpass. When a render pass is ended, `extra_src_stages` is folded into its
-    /// post-pass barrier; returns true when a render pass was ended.
-    bool RequestOutsideRenderPassOperationContext(VkPipelineStageFlags extra_src_stages = 0);
+    /// of a renderpass. When a render pass is ended, `extra_src_stages` and an optional memory
+    /// barrier are folded into its post-pass barrier; returns true when a render pass was ended.
+    bool RequestOutsideRenderPassOperationContext(
+        VkPipelineStageFlags extra_src_stages = 0,
+        const VkMemoryBarrier* extra_memory_barrier = nullptr);
 
     [[nodiscard]] bool IsInsideRenderPass() const noexcept {
         return state.renderpass != VK_NULL_HANDLE;
@@ -149,6 +151,18 @@ public:
             command(cmdbuf);
         };
         RecordCommand(command, false);
+    }
+
+    /// Records a command that does not execute GPU pipeline work (e.g. pipeline/descriptor state
+    /// binds or CPU-only build waits), preserving execution-idle state when already idle.
+    template <typename T>
+        requires std::is_invocable_v<T, vk::CommandBuffer>
+    void RecordNonExecuting(T&& c) {
+        const bool was_idle = IsExecutionIdle();
+        Record(std::forward<T>(c));
+        if (was_idle) {
+            MarkExecutionIdle();
+        }
     }
 
     template <class T>
@@ -283,7 +297,8 @@ public:
     }
 
     /// Publishes compute accesses before later dispatches, draws and transfers on the GPU.
-    static void ComputeMemoryBarrier(vk::CommandBuffer cmdbuf);
+    static void ComputeMemoryBarrier(vk::CommandBuffer cmdbuf,
+                                     VkPipelineStageFlags extra_src_stages = 0);
 
 private:
     /// Records a command; uses_upload opens the upload command buffer before its chunk runs.
@@ -367,7 +382,8 @@ private:
 
     void EndPendingOperations();
 
-    bool EndRenderPass(VkPipelineStageFlags extra_src_stages = 0);
+    bool EndRenderPass(VkPipelineStageFlags extra_src_stages = 0,
+                       const VkMemoryBarrier* extra_memory_barrier = nullptr);
 
     /// Records the begin of the requested render pass, with the clears gathered so far.
     void BeginPendingPass();
@@ -408,6 +424,7 @@ private:
     u64 record_epoch = 0;
     u64 context_epoch = 0;
     u64 execution_idle_epoch = 0;
+    bool execution_idle_after_submit = false;
     std::array<VkImage, 9> renderpass_images{};
     std::array<VkImageSubresourceRange, 9> renderpass_image_ranges{};
 
