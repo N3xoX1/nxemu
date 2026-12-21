@@ -217,8 +217,9 @@ private:
         // GPU fence is needed only after that work has been materialized.
         query_cache.PrepareAsyncFlushes();
         const bool should_flush = ShouldFlush();
-        const bool unprotected_image_flush = HasUnprotectedImageFlushes();
         CommitAsyncFlushes();
+        // Read after the commit, which can leave a rare readback unprotected
+        const bool unprotected_image_flush = HasUnprotectedImageFlushes();
 
         if constexpr (can_async_check) {
             guard.lock();
@@ -395,7 +396,7 @@ private:
 
     bool HasUnprotectedImageFlushes() const {
         std::scoped_lock lock{texture_cache.mutex};
-        return texture_cache.HasUnprotectedUncommittedFlushes();
+        return texture_cache.LastCommitUnprotected();
     }
 
     void PopAsyncFlushes() {

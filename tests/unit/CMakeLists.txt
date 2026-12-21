@@ -479,6 +479,15 @@ if(NOT MSVC)
 endif()
 nxemu_unit_test(test_nce_written_ranges LINUX)
 
+# Background readbacks: which ranges keep read protection.
+add_executable(test_rare_readbacks rare_readbacks/rare_readbacks.cpp
+    "${CMAKE_SOURCE_DIR}/src/yuzu_video_core/rare_readbacks.cpp")
+target_include_directories(test_rare_readbacks BEFORE PRIVATE
+    "${CMAKE_CURRENT_SOURCE_DIR}/rare_readbacks/stubs" "${CMAKE_SOURCE_DIR}/src"
+    "${CMAKE_SOURCE_DIR}/external/boost")
+target_compile_features(test_rare_readbacks PRIVATE cxx_std_20)
+nxemu_unit_test(test_rare_readbacks LINUX)
+
 add_executable(test_gpu_modified_ranges gpu_modified_ranges/ranges.cpp)
 target_include_directories(test_gpu_modified_ranges PRIVATE "${CMAKE_SOURCE_DIR}/src"
     "${CMAKE_SOURCE_DIR}/external/boost")

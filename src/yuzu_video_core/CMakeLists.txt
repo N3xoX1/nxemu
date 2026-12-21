@@ -250,6 +250,8 @@ add_library(video_core STATIC
     query_cache/query_cache.h
     query_cache/query_stream.h
     query_cache/types.h
+    rare_readbacks.cpp
+    rare_readbacks.h
     rasterizer_interface.h
     renderer_base.cpp
     renderer_base.h

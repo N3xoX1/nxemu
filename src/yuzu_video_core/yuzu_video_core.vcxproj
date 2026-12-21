@@ -195,6 +195,7 @@
     <ClInclude Include="query_cache\query_cache_base.h" />
     <ClInclude Include="query_cache\query_stream.h" />
     <ClInclude Include="query_cache\types.h" />
+    <ClInclude Include="rare_readbacks.h" />
     <ClInclude Include="rasterizer_download_area.h" />
     <ClInclude Include="rasterizer_interface.h" />
     <ClInclude Include="renderer_base.h" />
@@ -355,6 +356,7 @@
     <ClCompile Include="memory_manager.cpp" />
     <ClCompile Include="multi_level_page_table.cpp" />
     <ClCompile Include="pointer_windows.cpp" />
+    <ClCompile Include="rare_readbacks.cpp" />
     <ClCompile Include="renderer_base.cpp" />
     <ClCompile Include="renderer_null\null_rasterizer.cpp" />
     <ClCompile Include="renderer_null\renderer_null.cpp" />

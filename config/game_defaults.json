@@ -1,30 +1,4 @@
 {
-   "0100B7C00933A000" : {
-      "name" : "Pikmin 4",
-      "reason" : "Reads its exposure from a GPU readback as soon as it sees the fence; with background readbacks the lights stay overexposed",
-      "accuracy" : {
-         "check_modified_textures" : true,
-         "precise_occlusion_queries" : true,
-         "accurate_conditional_rendering" : true,
-         "use_calculated_index_bounds" : true,
-         "safe_dma_reads" : true,
-         "resume_query_counters" : true
-      },
-      "nxemu-video" : {
-         "video" : {
-            "background_gpu_readbacks" : false
-         }
-      }
-   },
-   "0100C9C00E25C000" : {
-      "name" : "Mario Golf: Super Rush",
-      "reason" : "Flickers when it reads a GPU result before the copy is done",
-      "nxemu-video" : {
-         "video" : {
-            "background_gpu_readbacks" : false
-         }
-      }
-   },
    "0100F43008C44000" : {
       "name" : "Pokemon Legends: Z-A",
       "reason" : "Refills its culling job list on the CPU while the GPU uses it; the station roof vanishes. Waits for each frame's fence before building the next, and its culling patch for each frame's GPU work",
