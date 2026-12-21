@@ -38,6 +38,10 @@
       <AdditionalDependencies>setupapi.lib;winmm.lib;imm32.lib;version.lib;%(AdditionalDependencies)</AdditionalDependencies>
       <SubSystem>Windows</SubSystem>
     </Link>
+    <PreBuildEvent>
+      <!-- Same patches as external/CMakeLists.txt -->
+      <Command>git -C "$(SolutionDir)external\sdl" apply --reverse --check "$(SolutionDir)external\sdl-patches\0001-wait-for-rumble-before-closing-device.patch" 2&gt;nul || git -C "$(SolutionDir)external\sdl" apply "$(SolutionDir)external\sdl-patches\0001-wait-for-rumble-before-closing-device.patch"</Command>
+    </PreBuildEvent>
   </ItemDefinitionGroup>
   <ItemGroup>
     <ClInclude Include="sdl\include\SDL3\SDL.h" />

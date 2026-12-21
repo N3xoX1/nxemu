@@ -1,0 +1,28 @@
+diff --git a/src/joystick/hidapi/SDL_hidapijoystick.c b/src/joystick/hidapi/SDL_hidapijoystick.c
+index 8902e77b65..e22e245691 100644
+--- a/src/joystick/hidapi/SDL_hidapijoystick.c
++++ b/src/joystick/hidapi/SDL_hidapijoystick.c
+@@ -450,6 +450,11 @@ static void HIDAPI_CleanupDeviceDriver(SDL_HIDAPI_Device *device)
+         HIDAPI_JoystickDisconnected(device, device->joysticks[0]);
+     }
+ 
++    // Make sure the rumble thread is done with this device
++    while (SDL_GetAtomicInt(&device->rumble_pending) > 0) {
++        SDL_Delay(10);
++    }
++
+     device->driver->FreeDevice(device);
+     device->driver = NULL;
+ 
+@@ -1017,11 +1022,6 @@ static void HIDAPI_DelDevice(SDL_HIDAPI_Device *device)
+ 
+             HIDAPI_CleanupDeviceDriver(device);
+ 
+-            // Make sure the rumble thread is done with this device
+-            while (SDL_GetAtomicInt(&device->rumble_pending) > 0) {
+-                SDL_Delay(10);
+-            }
+-
+             for (i = 0; i < device->num_children; ++i) {
+                 device->children[i]->parent = NULL;
+             }
