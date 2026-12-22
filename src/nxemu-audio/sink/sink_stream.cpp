@@ -121,14 +121,14 @@ std::vector<s16> SinkStream::ReleaseBuffer(u64 num_samples)
     constexpr s32 min = std::numeric_limits<s16>::min();
     constexpr s32 max = std::numeric_limits<s16>::max();
 
-    auto samples{samples_buffer.Pop(num_samples)};
+    std::vector<s16> samples{samples_buffer.Pop(num_samples)};
 
     // TODO: Up-mix to 6 channels if the game expects it.
     // For audio input this is unlikely to ever be the case though.
 
     // Incoming mic volume seems to always be very quiet, so multiply by an additional 8 here.
     // TODO: Play with this and find something that works better.
-    auto volume{system_volume * device_volume * 8};
+    f32 volume{system_volume * device_volume * 8};
     for (u32 i = 0; i < samples.size(); i++)
     {
         samples[i] = static_cast<s16>(
@@ -369,9 +369,9 @@ u64 SinkStream::GetExpectedPlayedSampleCount()
 {
     std::scoped_lock lk{sample_count_lock};
     std::chrono::nanoseconds cur_time{std::chrono::nanoseconds{host.GlobalTimeNs()}};
-    auto time_delta{cur_time - last_sample_count_update_time};
-    auto exp_played_sample_count{min_played_sample_count +
-                                 (TargetSampleRate * time_delta) / std::chrono::seconds{1}};
+    std::chrono::nanoseconds time_delta{cur_time - last_sample_count_update_time};
+    u64 exp_played_sample_count{min_played_sample_count +
+                                (TargetSampleRate * time_delta) / std::chrono::seconds{1}};
 
     // Add 15ms of latency in sample reporting to allow for some leeway in scheduler timings
     return std::min<u64>(exp_played_sample_count, max_played_sample_count) + TargetSampleCount * 3;

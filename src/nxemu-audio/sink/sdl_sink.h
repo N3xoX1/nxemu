@@ -78,6 +78,8 @@ protected:
     u32 ReopenPlayback(u32 channels) override;
 
 private:
+    void CloseStreamDevices();
+
     /// Reads the output's own layout. Only right while no playback stream has it open, or
     /// once SDL reported a new format for it.
     u32 ProbeOutputChannels() const;

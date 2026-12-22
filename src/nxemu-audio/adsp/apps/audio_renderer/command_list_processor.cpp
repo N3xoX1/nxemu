@@ -87,7 +87,7 @@ Sink::SinkStream * CommandListProcessor::GetOutputSinkStream() const
 void CommandListProcessor::Process(u32 session_id)
 {
     const u64 start_time_{host->GlobalTimeUs()};
-    const auto command_base{CpuAddr(commands)};
+    const CpuAddr command_base{CpuAddr(commands)};
 
     if (processed_command_count > 0)
     {
@@ -112,7 +112,7 @@ void CommandListProcessor::Process(u32 session_id)
             return;
         }
 
-        auto current_offset{CpuAddr(commands) - command_base};
+        CpuAddr current_offset{CpuAddr(commands) - command_base};
 
         if (current_offset + command.size > commands_buffer_size)
         {

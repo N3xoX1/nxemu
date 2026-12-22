@@ -147,7 +147,7 @@ private:
         params.layout = params.channels == 6 ? CUBEB_LAYOUT_3F2_LFE : CUBEB_LAYOUT_STEREO;
 
         u32 minimum_latency{0};
-        const auto latency_error = cubeb_get_min_latency(ctx, &params, &minimum_latency);
+        const s32 latency_error = cubeb_get_min_latency(ctx, &params, &minimum_latency);
         if (latency_error != CUBEB_OK) {
             LOG_CRITICAL(Audio_Sink, "Error getting minimum latency, error: {}", latency_error);
             minimum_latency = TargetSampleCount * 2;
@@ -160,7 +160,7 @@ private:
                  "latency {}",
                  name, type, params.rate, params.channels, GetSystemChannels(), minimum_latency);
 
-        auto init_error{0};
+        s32 init_error{0};
         if (type == StreamType::In) {
             init_error = cubeb_stream_init(ctx, &stream_backend, name.c_str(), input_device,
                                            &params, nullptr, nullptr, minimum_latency,
@@ -204,7 +204,7 @@ private:
     static long DataCallback([[maybe_unused]] cubeb_stream* stream, void* user_data,
                              [[maybe_unused]] const void* in_buff, void* out_buff,
                              long num_frames_) {
-        auto* impl = static_cast<CubebSinkStream*>(user_data);
+        CubebSinkStream* impl = static_cast<CubebSinkStream*>(user_data);
         if (!impl) {
             return -1;
         }
@@ -262,8 +262,8 @@ CubebSink::CubebSink(std::string_view target_device_name) {
         if (cubeb_enumerate_devices(ctx, CUBEB_DEVICE_TYPE_OUTPUT, &collection) != CUBEB_OK) {
             LOG_WARNING(Audio_Sink, "Audio output device enumeration not supported");
         } else {
-            const auto collection_end{collection.device + collection.count};
-            const auto device{
+            cubeb_device_info* const collection_end{collection.device + collection.count};
+            cubeb_device_info* const device{
                 std::find_if(collection.device, collection_end, [&](const cubeb_device_info& info) {
                     return info.friendly_name != nullptr &&
                            target_device_name == std::string(info.friendly_name);
@@ -283,7 +283,7 @@ CubebSink::~CubebSink() {
         return;
     }
 
-    for (auto& sink_stream : sink_streams) {
+    for (SinkStreamPtr& sink_stream : sink_streams) {
         sink_stream.reset();
     }
 
@@ -311,8 +311,9 @@ void CubebSink::CloseStream(SinkStream* stream) {
     SinkStreamPtr closed;
     {
         std::scoped_lock lock{streams_mutex};
-        const auto it = std::find_if(sink_streams.begin(), sink_streams.end(),
-                                     [stream](const SinkStreamPtr& s) { return s.get() == stream; });
+        const std::vector<SinkStreamPtr>::iterator it =
+            std::find_if(sink_streams.begin(), sink_streams.end(),
+                         [stream](const SinkStreamPtr& s) { return s.get() == stream; });
         if (it == sink_streams.end()) {
             return;
         }
@@ -336,14 +337,14 @@ f32 CubebSink::GetDeviceVolume() const {
 void CubebSink::SetDeviceVolume(f32 volume) {
     std::scoped_lock lock{streams_mutex};
     device_volume = volume;
-    for (auto& stream : sink_streams) {
+    for (SinkStreamPtr& stream : sink_streams) {
         stream->SetDeviceVolume(volume);
     }
 }
 
 void CubebSink::SetSystemVolume(f32 volume) {
     std::scoped_lock lock{streams_mutex};
-    for (auto& stream : sink_streams) {
+    for (SinkStreamPtr& stream : sink_streams) {
         stream->SetSystemVolume(volume);
     }
 }
@@ -361,10 +362,11 @@ u32 CubebSink::QueryHostChannels() {
         // Read again each time, as the device's layout can be set up anew in the system.
         cubeb_device_collection collection;
         if (cubeb_enumerate_devices(ctx, CUBEB_DEVICE_TYPE_OUTPUT, &collection) == CUBEB_OK) {
-            const auto end{collection.device + collection.count};
-            const auto device{std::find_if(collection.device, end, [&](const cubeb_device_info& info) {
-                return info.friendly_name != nullptr && chosen_device == info.friendly_name;
-            })};
+            cubeb_device_info* const end{collection.device + collection.count};
+            cubeb_device_info* const device{
+                std::find_if(collection.device, end, [&](const cubeb_device_info& info) {
+                    return info.friendly_name != nullptr && chosen_device == info.friendly_name;
+                })};
             if (device != end) {
                 chosen_device_channels = device->max_channels;
             }
@@ -394,7 +396,7 @@ std::vector<std::string> ListCubebSinkDevices(bool capture) {
     cubeb* ctx;
 
 #ifdef _WIN32
-    auto com_init_result = CoInitializeEx(nullptr, COINIT_MULTITHREADED);
+    HRESULT com_init_result = CoInitializeEx(nullptr, COINIT_MULTITHREADED);
 #endif
 
     if (cubeb_init(&ctx, "yuzu Device Enumerator", nullptr) != CUBEB_OK) {
@@ -408,7 +410,7 @@ std::vector<std::string> ListCubebSinkDevices(bool capture) {
     }
 #endif
 
-    auto type{capture ? CUBEB_DEVICE_TYPE_INPUT : CUBEB_DEVICE_TYPE_OUTPUT};
+    cubeb_device_type type{capture ? CUBEB_DEVICE_TYPE_INPUT : CUBEB_DEVICE_TYPE_OUTPUT};
     cubeb_device_collection collection;
     if (cubeb_enumerate_devices(ctx, type, &collection) != CUBEB_OK) {
         LOG_WARNING(Audio_Sink, "Audio output device enumeration not supported");
@@ -441,7 +443,7 @@ bool IsCubebSuitable() {
     cubeb* ctx{nullptr};
 
 #ifdef _WIN32
-    auto com_init_result = CoInitializeEx(nullptr, COINIT_MULTITHREADED);
+    HRESULT com_init_result = CoInitializeEx(nullptr, COINIT_MULTITHREADED);
 #endif
 
     // Init cubeb
@@ -469,7 +471,7 @@ bool IsCubebSuitable() {
     params.layout = CUBEB_LAYOUT_STEREO;
 
     u32 latency{0};
-    const auto latency_error = cubeb_get_min_latency(ctx, &params, &latency);
+    const s32 latency_error = cubeb_get_min_latency(ctx, &params, &latency);
     if (latency_error != CUBEB_OK) {
         LOG_ERROR(Audio_Sink, "Cubeb could not get min latency, it is not suitable.");
         return false;

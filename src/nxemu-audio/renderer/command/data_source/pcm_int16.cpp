@@ -21,10 +21,10 @@ void PcmInt16DataSourceVersion1Command::Dump(const AudioRenderer::CommandListPro
 
 void PcmInt16DataSourceVersion1Command::Process(
     const AudioRenderer::CommandListProcessor& processor) {
-    auto out_buffer = processor.mix_buffers.subspan(output_index * processor.sample_count,
-                                                    processor.sample_count);
+    std::span<s32> out_buffer = processor.mix_buffers.subspan(output_index * processor.sample_count,
+                                                              processor.sample_count);
 
-    for (auto& wave_buffer : wave_buffers) {
+    for (WaveBufferVersion2& wave_buffer : wave_buffers) {
         wave_buffer.loop_start_offset = wave_buffer.start_offset;
         wave_buffer.loop_end_offset = wave_buffer.end_offset;
         wave_buffer.loop_count = wave_buffer.loop ? -1 : 0;
@@ -67,8 +67,8 @@ void PcmInt16DataSourceVersion2Command::Dump(const AudioRenderer::CommandListPro
 
 void PcmInt16DataSourceVersion2Command::Process(
     const AudioRenderer::CommandListProcessor& processor) {
-    auto out_buffer = processor.mix_buffers.subspan(output_index * processor.sample_count,
-                                                    processor.sample_count);
+    std::span<s32> out_buffer = processor.mix_buffers.subspan(output_index * processor.sample_count,
+                                                              processor.sample_count);
     DecodeFromWaveBuffersArgs args{
         .sample_format{SampleFormat::PcmInt16},
         .output{out_buffer},

@@ -89,7 +89,7 @@ static u32 WriteAuxBufferDsp(IMemory& memory, CpuAddr send_info_,
     while (write_count > 0) {
         u32 to_write{std::min(count_max - target_write_offset, write_count)};
         if (to_write > 0) {
-            const auto write_addr = send_buffer + target_write_offset * sizeof(s32);
+            const u64 write_addr = send_buffer + target_write_offset * sizeof(s32);
             memory.WriteBlockUnsafe(write_addr, &input[read_pos], to_write * sizeof(s32));
         }
         target_write_offset = (target_write_offset + to_write) % count_max;
@@ -160,7 +160,7 @@ static u32 ReadAuxBufferDsp(IMemory& memory, CpuAddr return_info_,
     while (read_count > 0) {
         u32 to_read{std::min(count_max - target_read_offset, read_count)};
         if (to_read > 0) {
-            const auto read_addr = return_buffer + target_read_offset * sizeof(s32);
+            const u64 read_addr = return_buffer + target_read_offset * sizeof(s32);
             memory.ReadBlockUnsafe(read_addr, &output[write_pos], to_read * sizeof(s32));
         }
         target_read_offset = (target_read_offset + to_read) % count_max;
@@ -183,9 +183,9 @@ void AuxCommand::Dump([[maybe_unused]] const AudioRenderer::CommandListProcessor
 }
 
 void AuxCommand::Process(const AudioRenderer::CommandListProcessor& processor) {
-    auto input_buffer{
+    std::span<s32> input_buffer{
         processor.mix_buffers.subspan(input * processor.sample_count, processor.sample_count)};
-    auto output_buffer{
+    std::span<s32> output_buffer{
         processor.mix_buffers.subspan(output * processor.sample_count, processor.sample_count)};
 
     if (effect_enabled) {
@@ -193,9 +193,9 @@ void AuxCommand::Process(const AudioRenderer::CommandListProcessor& processor) {
                           count_max, input_buffer, processor.sample_count, write_offset,
                           update_count);
 
-        auto read{ReadAuxBufferDsp(*processor.memory, return_buffer_info, return_buffer, count_max,
-                                   output_buffer, processor.sample_count, write_offset,
-                                   update_count)};
+        u32 read{ReadAuxBufferDsp(*processor.memory, return_buffer_info, return_buffer, count_max,
+                                  output_buffer, processor.sample_count, write_offset,
+                                  update_count)};
 
         if (read != processor.sample_count) {
             std::memset(&output_buffer[read], 0, (processor.sample_count - read) * sizeof(s32));

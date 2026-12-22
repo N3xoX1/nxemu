@@ -55,6 +55,18 @@ constexpr std::array<f32, I3dl2ReverbState::MaxDelayTaps> EarlyGains{
     0.24712f, 0.45945f, 0.45021f, 0.64196f, 0.54879f, 0.92925f, 0.3827f,
     0.72867f, 0.69794f, 0.5464f,  0.24563f, 0.45214f, 0.44042f};
 
+static f32 Pow10(f32 val) {
+    return (val >= 0.0f) ? 1.0f : (val <= -5.3f) ? 0.0f : std::pow(10.0f, val);
+}
+
+static f32 SinDegrees(f32 degrees) {
+    return std::sin(degrees * std::numbers::pi_v<f32> / 180.0f);
+}
+
+static f32 CosDegrees(f32 degrees) {
+    return std::cos(degrees * std::numbers::pi_v<f32> / 180.0f);
+}
+
 /**
  * Update the I3dl2ReverbInfo state according to the given parameters.
  *
@@ -64,35 +76,25 @@ constexpr std::array<f32, I3dl2ReverbState::MaxDelayTaps> EarlyGains{
  */
 static void UpdateI3dl2ReverbEffectParameter(const I3dl2ReverbParameterVersion1& params,
                                              I3dl2ReverbState& state, const bool reset) {
-    const auto pow_10 = [](f32 val) -> f32 {
-        return (val >= 0.0f) ? 1.0f : (val <= -5.3f) ? 0.0f : std::pow(10.0f, val);
-    };
-    const auto sin = [](f32 degrees) -> f32 {
-        return std::sin(degrees * std::numbers::pi_v<f32> / 180.0f);
-    };
-    const auto cos = [](f32 degrees) -> f32 {
-        return std::cos(degrees * std::numbers::pi_v<f32> / 180.0f);
-    };
-
     Common::FixedPoint<50, 14> delay{static_cast<f32>(params.sample_rate) / 1000.0f};
 
     state.dry_gain = params.dry_gain;
     Common::FixedPoint<50, 14> early_gain{
         std::min(params.room_gain + params.reflection_gain, 5000.0f) / 2000.0f};
-    state.early_gain = pow_10(early_gain.to_float());
+    state.early_gain = Pow10(early_gain.to_float());
     Common::FixedPoint<50, 14> late_gain{std::min(params.room_gain + params.reverb_gain, 5000.0f) /
                                          2000.0f};
-    state.late_gain = pow_10(late_gain.to_float());
+    state.late_gain = Pow10(late_gain.to_float());
 
-    Common::FixedPoint<50, 14> hf_gain{pow_10(params.room_HF_gain / 2000.0f)};
+    Common::FixedPoint<50, 14> hf_gain{Pow10(params.room_HF_gain / 2000.0f)};
     if (hf_gain >= 1.0f) {
         state.lowpass_1 = 0.0f;
         state.lowpass_2 = 1.0f;
     } else {
-        const auto reference_hf{(params.reference_HF * 256.0f) /
-                                static_cast<f32>(params.sample_rate)};
+        const f32 reference_hf{(params.reference_HF * 256.0f) /
+                               static_cast<f32>(params.sample_rate)};
         const Common::FixedPoint<50, 14> a{1.0f - hf_gain.to_float()};
-        const Common::FixedPoint<50, 14> b{2.0f + (-cos(reference_hf) * (hf_gain * 2.0f))};
+        const Common::FixedPoint<50, 14> b{2.0f + (-CosDegrees(reference_hf) * (hf_gain * 2.0f))};
         const Common::FixedPoint<50, 14> c{
             std::sqrt(std::pow(b.to_float(), 2.0f) + (std::pow(a.to_float(), 2.0f) * -4.0f))};
 
@@ -105,24 +107,24 @@ static void UpdateI3dl2ReverbEffectParameter(const I3dl2ReverbParameterVersion1&
     state.last_reverb_echo = params.late_reverb_diffusion * 0.6f * 0.01f;
 
     for (u32 i = 0; i < I3dl2ReverbState::MaxDelayLines; i++) {
-        auto curr_delay{
-            ((MinDelayLineTimes[i] + (params.late_reverb_density / 100.0f) *
-                                         (MaxDelayLineTimes[i] - MinDelayLineTimes[i])) *
-             delay)
-                .to_int()};
+        s32 curr_delay{((MinDelayLineTimes[i] + (params.late_reverb_density / 100.0f) *
+                                                    (MaxDelayLineTimes[i] - MinDelayLineTimes[i])) *
+                        delay)
+                           .to_int()};
         state.fdn_delay_lines[i].SetDelay(curr_delay);
 
-        const auto a{
+        const f32 a{
             (static_cast<f32>(state.fdn_delay_lines[i].delay + state.decay_delay_lines0[i].delay +
                               state.decay_delay_lines1[i].delay) *
              -60.0f) /
             (params.late_reverb_decay_time * static_cast<f32>(params.sample_rate))};
-        const auto b{a / params.late_reverb_HF_decay_ratio};
-        const auto c{
-            cos(((params.reference_HF * 0.5f) * 128.0f) / static_cast<f32>(params.sample_rate)) /
-            sin(((params.reference_HF * 0.5f) * 128.0f) / static_cast<f32>(params.sample_rate))};
-        const auto d{pow_10((b - a) / 40.0f)};
-        const auto e{pow_10((b + a) / 40.0f) * 0.7071f};
+        const f32 b{a / params.late_reverb_HF_decay_ratio};
+        const f32 c{CosDegrees(((params.reference_HF * 0.5f) * 128.0f) /
+                               static_cast<f32>(params.sample_rate)) /
+                    SinDegrees(((params.reference_HF * 0.5f) * 128.0f) /
+                               static_cast<f32>(params.sample_rate))};
+        const f32 d{Pow10((b - a) / 40.0f)};
+        const f32 e{Pow10((b + a) / 40.0f) * 0.7071f};
 
         state.lowpass_coeff[i][0] = ((c * d + 1.0f) * e) / (c + d);
         state.lowpass_coeff[i][1] = ((1.0f - (c * d)) * e) / (c + d);
@@ -144,10 +146,10 @@ static void UpdateI3dl2ReverbEffectParameter(const I3dl2ReverbParameterVersion1&
         std::ranges::fill(state.early_delay_line.buffer, 0);
     }
 
-    const auto reflection_time{(params.late_reverb_delay_time * 0.9998f + 0.02f) * 1000.0f};
-    const auto reflection_delay{params.reflection_delay * 1000.0f};
+    const f32 reflection_time{(params.late_reverb_delay_time * 0.9998f + 0.02f) * 1000.0f};
+    const f32 reflection_delay{params.reflection_delay * 1000.0f};
     for (u32 i = 0; i < I3dl2ReverbState::MaxDelayTaps; i++) {
-        auto length{((reflection_delay + reflection_time * EarlyTapTimes[i]) * delay).to_int()};
+        s32 length{((reflection_delay + reflection_time * EarlyTapTimes[i]) * delay).to_int()};
         if (length >= state.early_delay_line.max_delay) {
             length = state.early_delay_line.max_delay;
         }
@@ -168,20 +170,20 @@ static void InitializeI3dl2ReverbEffect(const I3dl2ReverbParameterVersion1& para
     Common::FixedPoint<50, 14> delay{static_cast<f32>(params.sample_rate) / 1000};
 
     for (u32 i = 0; i < I3dl2ReverbState::MaxDelayLines; i++) {
-        auto fdn_delay_time{(MaxDelayLineTimes[i] * delay).to_uint_floor()};
+        u32 fdn_delay_time{(MaxDelayLineTimes[i] * delay).to_uint_floor()};
         state.fdn_delay_lines[i].Initialize(fdn_delay_time);
 
-        auto decay0_delay_time{(Decay0MaxDelayLineTimes[i] * delay).to_uint_floor()};
+        u32 decay0_delay_time{(Decay0MaxDelayLineTimes[i] * delay).to_uint_floor()};
         state.decay_delay_lines0[i].Initialize(decay0_delay_time);
 
-        auto decay1_delay_time{(Decay1MaxDelayLineTimes[i] * delay).to_uint_floor()};
+        u32 decay1_delay_time{(Decay1MaxDelayLineTimes[i] * delay).to_uint_floor()};
         state.decay_delay_lines1[i].Initialize(decay1_delay_time);
     }
 
-    const auto center_delay_time{(5 * delay).to_uint_floor()};
+    const u32 center_delay_time{(5 * delay).to_uint_floor()};
     state.center_delay_line.Initialize(center_delay_time);
 
-    const auto early_delay_time{(400 * delay).to_uint_floor()};
+    const u32 early_delay_time{(400 * delay).to_uint_floor()};
     state.early_delay_line.Initialize(early_delay_time);
 
     UpdateI3dl2ReverbEffectParameter(params, state, true);
@@ -219,9 +221,9 @@ static Common::FixedPoint<50, 14> Axfx2AllPassTick(I3dl2DelayLine& decay0,
                                                    I3dl2DelayLine& decay1,
                                                    I3dl2DelayLine& fdn,
                                                    const Common::FixedPoint<50, 14> mix) {
-    auto val{decay0.Read()};
-    auto mixed{mix - (val * decay0.wet_gain)};
-    auto out{decay0.Tick(mixed) + (mixed * decay0.wet_gain)};
+    Common::FixedPoint<50, 14> val{decay0.Read()};
+    Common::FixedPoint<50, 14> mixed{mix - (val * decay0.wet_gain)};
+    Common::FixedPoint<50, 14> out{decay0.Tick(mixed) + (mixed * decay0.wet_gain)};
 
     val = decay1.Read();
     mixed = out - (val * decay1.wet_gain);
@@ -339,16 +341,18 @@ static void ApplyI3dl2ReverbEffect(I3dl2ReverbState& state,
                     allpass = allpass_outputs[channel];
                 }
 
-                auto out_sample{output_samples[channel] + allpass +
-                                state.dry_gain * static_cast<f32>(inputs[channel][sample_index])};
+                Common::FixedPoint<50, 14> out_sample{
+                    output_samples[channel] + allpass +
+                    state.dry_gain * static_cast<f32>(inputs[channel][sample_index])};
 
                 outputs[channel][sample_index] =
                     static_cast<s32>(std::clamp(out_sample.to_float(), -8388600.0f, 8388600.0f));
             }
         } else {
             for (u32 channel = 0; channel < NumChannels; channel++) {
-                auto out_sample{output_samples[channel] + allpass_samples[channel] +
-                                state.dry_gain * static_cast<f32>(inputs[channel][sample_index])};
+                Common::FixedPoint<50, 14> out_sample{
+                    output_samples[channel] + allpass_samples[channel] +
+                    state.dry_gain * static_cast<f32>(inputs[channel][sample_index])};
                 outputs[channel][sample_index] =
                     static_cast<s32>(std::clamp(out_sample.to_float(), -8388600.0f, 8388600.0f));
             }

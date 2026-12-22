@@ -39,10 +39,10 @@ void MixCommand::Dump([[maybe_unused]] const AudioRenderer::CommandListProcessor
 }
 
 void MixCommand::Process(const AudioRenderer::CommandListProcessor& processor) {
-    auto output{processor.mix_buffers.subspan(output_index * processor.sample_count,
-                                              processor.sample_count)};
-    auto input{processor.mix_buffers.subspan(input_index * processor.sample_count,
-                                             processor.sample_count)};
+    std::span<s32> output{processor.mix_buffers.subspan(output_index * processor.sample_count,
+                                                        processor.sample_count)};
+    std::span<s32> input{processor.mix_buffers.subspan(input_index * processor.sample_count,
+                                                       processor.sample_count)};
 
     // If volume is 0, nothing will be added to the output, so just skip.
     if (volume == 0.0f) {

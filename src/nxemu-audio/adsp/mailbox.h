@@ -33,12 +33,12 @@ public:
     }
 
     void Send(Direction dir, u32 message) {
-        auto& queue = dir == Direction::Host ? host_queue : adsp_queue;
+        Common::SPSCQueue<u32>& queue = dir == Direction::Host ? host_queue : adsp_queue;
         queue.EmplaceWait(message);
     }
 
     u32 Receive(Direction dir, std::stop_token stop_token = {}) {
-        auto& queue = dir == Direction::Host ? host_queue : adsp_queue;
+        Common::SPSCQueue<u32>& queue = dir == Direction::Host ? host_queue : adsp_queue;
         return queue.PopWait(stop_token);
     }
 

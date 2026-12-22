@@ -16,7 +16,7 @@ namespace AudioCore::Renderer {
  */
 static void SetDelayEffectParameter(const DelayParameterVersion1& params,
                                     DelayState& state) {
-    auto channel_spread{params.channel_spread};
+    Common::FixedPoint<18, 14> channel_spread{params.channel_spread};
     state.feedback_gain = params.feedback_gain * 0.97998046875f;
     state.delay_feedback_gain = state.feedback_gain * (1.0f - channel_spread);
     if (params.channel_count == 4 || params.channel_count == 6) {

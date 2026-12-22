@@ -282,20 +282,16 @@ static void ResampleNormalQuality(std::span<s32> output, std::span<const s16> in
         0.80221558f,  0.09750366f,
     };
 
-    const auto get_lut = [&]() -> std::span<const f32> {
-        if (sample_rate_ratio <= 1.0f) {
-            return std::span<const f32>(lut1.data(), lut1.size());
-        } else if (sample_rate_ratio < 1.3f) {
-            return std::span<const f32>(lut2.data(), lut2.size());
-        } else {
-            return std::span<const f32>(lut0.data(), lut0.size());
-        }
-    };
+    std::span<const f32> lut{lut0};
+    if (sample_rate_ratio <= 1.0f) {
+        lut = lut1;
+    } else if (sample_rate_ratio < 1.3f) {
+        lut = lut2;
+    }
 
-    auto lut{get_lut()};
     u32 read_index{0};
     for (u32 i = 0; i < samples_to_write; i++) {
-        const auto lut_index{(fraction.get_frac() >> 8) * 4};
+        const s64 lut_index{(fraction.get_frac() >> 8) * 4};
         const Common::FixedPoint<56, 8> sample0{input[read_index + 0] * lut[lut_index + 0]};
         const Common::FixedPoint<56, 8> sample1{input[read_index + 1] * lut[lut_index + 1]};
         const Common::FixedPoint<56, 8> sample2{input[read_index + 2] * lut[lut_index + 2]};
@@ -832,20 +828,16 @@ static void ResampleHighQuality(std::span<s32> output, std::span<const s16> inpu
         0.99996948f,  -0.00408936f, 0.00143433f,  -0.00036621f,
     };
 
-    const auto get_lut = [&]() -> std::span<const f32> {
-        if (sample_rate_ratio <= 1.0f) {
-            return std::span<const f32>(lut2.data(), lut2.size());
-        } else if (sample_rate_ratio < 1.3f) {
-            return std::span<const f32>(lut1.data(), lut1.size());
-        } else {
-            return std::span<const f32>(lut0.data(), lut0.size());
-        }
-    };
+    std::span<const f32> lut{lut0};
+    if (sample_rate_ratio <= 1.0f) {
+        lut = lut2;
+    } else if (sample_rate_ratio < 1.3f) {
+        lut = lut1;
+    }
 
-    auto lut{get_lut()};
     u32 read_index{0};
     for (u32 i = 0; i < samples_to_write; i++) {
-        const auto lut_index{(fraction.get_frac() >> 8) * 8};
+        const s64 lut_index{(fraction.get_frac() >> 8) * 8};
         const Common::FixedPoint<56, 8> sample0{input[read_index + 0] * lut[lut_index + 0]};
         const Common::FixedPoint<56, 8> sample1{input[read_index + 1] * lut[lut_index + 1]};
         const Common::FixedPoint<56, 8> sample2{input[read_index + 2] * lut[lut_index + 2]};

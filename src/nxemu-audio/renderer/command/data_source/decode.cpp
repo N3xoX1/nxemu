@@ -41,7 +41,7 @@ static u32 DecodePcm(IMemory& memory, std::span<s16> out_buffer,
         return 0;
     }
 
-    auto samples_to_decode{
+    u32 samples_to_decode{
         std::min(req.samples_to_read, req.end_offset - req.start_offset - req.offset)};
     u32 channel_count{static_cast<u32>(req.channel_count)};
 
@@ -55,8 +55,8 @@ static u32 DecodePcm(IMemory& memory, std::span<s16> out_buffer,
             memory, source, size);
         if constexpr (std::is_floating_point_v<T>) {
             for (u32 i = 0; i < samples_to_decode; i++) {
-                auto sample{static_cast<s32>(samples[i * channel_count + req.target_channel] *
-                                             std::numeric_limits<s16>::max())};
+                s32 sample{static_cast<s32>(samples[i * channel_count + req.target_channel] *
+                                            std::numeric_limits<s16>::max())};
                 out_buffer[i] = static_cast<s16>(std::clamp(sample, min, max));
             }
         } else {
@@ -79,8 +79,8 @@ static u32 DecodePcm(IMemory& memory, std::span<s16> out_buffer,
 
         if constexpr (std::is_floating_point_v<T>) {
             for (u32 i = 0; i < samples_to_decode; i++) {
-                auto sample{static_cast<s32>(samples[i * channel_count + req.target_channel] *
-                                             std::numeric_limits<s16>::max())};
+                s32 sample{static_cast<s32>(samples[i * channel_count + req.target_channel] *
+                                            std::numeric_limits<s16>::max())};
                 out_buffer[i] = static_cast<s16>(std::clamp(sample, min, max));
             }
         } else {
@@ -90,6 +90,16 @@ static u32 DecodePcm(IMemory& memory, std::span<s16> out_buffer,
     }
 
     return samples_to_decode;
+}
+
+static s16 DecodeAdpcmSample(s32 code, u8 scale, s32 coeff0, s32 coeff1, s16& yn0, s16& yn1) {
+    const s32 xn = code * (1 << scale);
+    const s32 prediction = coeff0 * yn0 + coeff1 * yn1;
+    const s32 sample = ((xn << 11) + 0x400 + prediction) >> 11;
+    const s32 saturated = std::clamp<s32>(sample, -0x8000, 0x7FFF);
+    yn1 = yn0;
+    yn0 = static_cast<s16>(saturated);
+    return yn0;
 }
 
 /**
@@ -113,8 +123,8 @@ static u32 DecodeAdpcm(IMemory& memory, std::span<s16> out_buffer,
         return 0;
     }
 
-    auto end{(req.end_offset % SamplesPerFrame) +
-             NibblesPerFrame * (req.end_offset / SamplesPerFrame)};
+    u32 end{(req.end_offset % SamplesPerFrame) +
+            NibblesPerFrame * (req.end_offset / SamplesPerFrame)};
     if (req.end_offset % SamplesPerFrame) {
         end += 3;
     } else {
@@ -125,47 +135,37 @@ static u32 DecodeAdpcm(IMemory& memory, std::span<s16> out_buffer,
         return 0;
     }
 
-    auto start_pos{req.start_offset + req.offset};
-    auto samples_to_process{std::min(req.end_offset - start_pos, req.samples_to_read)};
+    u32 start_pos{req.start_offset + req.offset};
+    u32 samples_to_process{std::min(req.end_offset - start_pos, req.samples_to_read)};
     if (samples_to_process == 0) {
         return 0;
     }
 
-    auto samples_to_read{samples_to_process};
-    auto samples_remaining_in_frame{start_pos % SamplesPerFrame};
-    auto position_in_frame{(start_pos / SamplesPerFrame) * NibblesPerFrame +
-                           samples_remaining_in_frame};
+    u32 samples_to_read{samples_to_process};
+    u32 samples_remaining_in_frame{start_pos % SamplesPerFrame};
+    u32 position_in_frame{(start_pos / SamplesPerFrame) * NibblesPerFrame +
+                          samples_remaining_in_frame};
 
     if (samples_remaining_in_frame) {
         position_in_frame += 2;
     }
 
-    const auto size{std::max((samples_to_process / 8U) * SamplesPerFrame, 8U)};
+    const u32 size{std::max((samples_to_process / 8U) * SamplesPerFrame, 8U)};
     GuestMemory<IMemory, u8, ::GuestMemoryFlags::UnsafeRead> wavebuffer(
         memory, req.buffer + position_in_frame / 2, size);
 
-    auto context{req.adpcm_context};
-    auto header{context->header};
+    VoiceState::AdpcmContext* context{req.adpcm_context};
+    u16 header{context->header};
     u8 coeff_index{static_cast<u8>((header >> 4U) & 0x7U)};
     u8 scale{static_cast<u8>(header & 0xFU)};
     s32 coeff0{req.coefficients[coeff_index * 2 + 0]};
     s32 coeff1{req.coefficients[coeff_index * 2 + 1]};
 
-    auto yn0{context->yn0};
-    auto yn1{context->yn1};
+    s16 yn0{context->yn0};
+    s16 yn1{context->yn1};
 
     static constexpr std::array<s32, 16> Steps{
         0, 1, 2, 3, 4, 5, 6, 7, -8, -7, -6, -5, -4, -3, -2, -1,
-    };
-
-    const auto decode_sample = [&](const s32 code) -> s16 {
-        const auto xn = code * (1 << scale);
-        const auto prediction = coeff0 * yn0 + coeff1 * yn1;
-        const auto sample = ((xn << 11) + 0x400 + prediction) >> 11;
-        const auto saturated = std::clamp<s32>(sample, -0x8000, 0x7FFF);
-        yn1 = yn0;
-        yn0 = static_cast<s16>(saturated);
-        return yn0;
     };
 
     u32 read_index{0};
@@ -185,12 +185,14 @@ static u32 DecodeAdpcm(IMemory& memory, std::span<s16> out_buffer,
             if (samples_to_read >= SamplesPerFrame) {
                 // Can grab all samples until the next header
                 for (u32 i = 0; i < SamplesPerFrame / 2; i++) {
-                    auto code0{Steps[(wavebuffer[read_index] >> 4) & 0xF]};
-                    auto code1{Steps[wavebuffer[read_index] & 0xF]};
+                    s32 code0{Steps[(wavebuffer[read_index] >> 4) & 0xF]};
+                    s32 code1{Steps[wavebuffer[read_index] & 0xF]};
                     read_index++;
 
-                    out_buffer[write_index++] = decode_sample(code0);
-                    out_buffer[write_index++] = decode_sample(code1);
+                    out_buffer[write_index++] =
+                        DecodeAdpcmSample(code0, scale, coeff0, coeff1, yn0, yn1);
+                    out_buffer[write_index++] =
+                        DecodeAdpcmSample(code1, scale, coeff0, coeff1, yn0, yn1);
                 }
 
                 position_in_frame += SamplesPerFrame;
@@ -200,7 +202,7 @@ static u32 DecodeAdpcm(IMemory& memory, std::span<s16> out_buffer,
         }
 
         // Decode a single sample
-        auto code{wavebuffer[read_index]};
+        u8 code{wavebuffer[read_index]};
         if (position_in_frame & 1) {
             code &= 0xF;
             read_index++;
@@ -208,7 +210,7 @@ static u32 DecodeAdpcm(IMemory& memory, std::span<s16> out_buffer,
             code >>= 4;
         }
 
-        out_buffer[write_index++] = decode_sample(Steps[code]);
+        out_buffer[write_index++] = DecodeAdpcmSample(Steps[code], scale, coeff0, coeff1, yn0, yn1);
 
         position_in_frame++;
         samples_to_read--;
@@ -221,6 +223,19 @@ static u32 DecodeAdpcm(IMemory& memory, std::span<s16> out_buffer,
     return samples_to_process;
 }
 
+static void EndWaveBuffer(VoiceState& voice_state, const WaveBufferVersion2& wavebuffer, u32& index,
+                          u64& played_samples, u32& consumed) {
+    voice_state.wave_buffer_valid[index] = false;
+    voice_state.loop_count = 0;
+
+    if (wavebuffer.stream_ended) {
+        played_samples = 0;
+    }
+
+    index = (index + 1) % MaxWaveBuffers;
+    consumed++;
+}
+
 /**
  * Decode implementation.
  * Decode wavebuffers according to the given args.
@@ -229,23 +244,11 @@ static u32 DecodeAdpcm(IMemory& memory, std::span<s16> out_buffer,
  * @param args   - The wavebuffer data, and information for how to decode it.
  */
 void DecodeFromWaveBuffers(IMemory& memory, const DecodeFromWaveBuffersArgs& args) {
-    static constexpr auto EndWaveBuffer = [](auto& voice_state, auto& wavebuffer, auto& index,
-                                             auto& played_samples, auto& consumed) -> void {
-        voice_state.wave_buffer_valid[index] = false;
-        voice_state.loop_count = 0;
+    VoiceState& voice_state{*args.voice_state};
+    u32 remaining_sample_count{args.sample_count};
+    Common::FixedPoint<49, 15> fraction{voice_state.fraction};
 
-        if (wavebuffer.stream_ended) {
-            played_samples = 0;
-        }
-
-        index = (index + 1) % MaxWaveBuffers;
-        consumed++;
-    };
-    auto& voice_state{*args.voice_state};
-    auto remaining_sample_count{args.sample_count};
-    auto fraction{voice_state.fraction};
-
-    const auto sample_rate_ratio{Common::FixedPoint<49, 15>(
+    const Common::FixedPoint<49, 15> sample_rate_ratio{Common::FixedPoint<49, 15>(
         (f32)args.source_sample_rate / (f32)args.target_sample_rate * (f32)args.pitch)};
 
     // Pitch and sample rates are guest-controlled. A ratio that is zero (or
@@ -255,35 +258,36 @@ void DecodeFromWaveBuffers(IMemory& memory, const DecodeFromWaveBuffersArgs& arg
         return;
     }
 
-    const auto size_required{fraction + remaining_sample_count * sample_rate_ratio};
+    const Common::FixedPoint<49, 15> size_required{fraction +
+                                                   remaining_sample_count * sample_rate_ratio};
 
     if (size_required < 0) {
         return;
     }
 
-    auto pitch{PitchBySrcQuality[static_cast<u32>(args.src_quality)]};
+    u8 pitch{PitchBySrcQuality[static_cast<u32>(args.src_quality)]};
     if (static_cast<u32>(pitch + size_required.to_int_floor()) > TempBufferSize) {
         return;
     }
 
-    auto max_remaining_sample_count{
+    u32 max_remaining_sample_count{
         ((Common::FixedPoint<17, 15>(TempBufferSize) - fraction) / sample_rate_ratio)
             .to_uint_floor()};
     max_remaining_sample_count = std::min(max_remaining_sample_count, remaining_sample_count);
 
-    auto wavebuffers_consumed{voice_state.wave_buffers_consumed};
-    auto wavebuffer_index{voice_state.wave_buffer_index};
-    auto played_sample_count{voice_state.played_sample_count};
+    u32 wavebuffers_consumed{voice_state.wave_buffers_consumed};
+    u32 wavebuffer_index{voice_state.wave_buffer_index};
+    u64 played_sample_count{voice_state.played_sample_count};
 
     bool is_buffer_starved{false};
     u32 offset{voice_state.offset};
 
-    auto output_buffer{args.output};
+    std::span<s32> output_buffer{args.output};
     std::array<s16, TempBufferSize> temp_buffer{};
 
     while (remaining_sample_count > 0) {
-        const auto samples_to_write{std::min(remaining_sample_count, max_remaining_sample_count)};
-        const auto samples_to_read{
+        const u32 samples_to_write{std::min(remaining_sample_count, max_remaining_sample_count)};
+        const u32 samples_to_read{
             (fraction + samples_to_write * sample_rate_ratio).to_uint_floor()};
 
         u32 temp_buffer_pos{0};
@@ -309,7 +313,7 @@ void DecodeFromWaveBuffers(IMemory& memory, const DecodeFromWaveBuffersArgs& arg
                 break;
             }
 
-            auto& wavebuffer{args.wave_buffers[wavebuffer_index]};
+            WaveBufferVersion2& wavebuffer{args.wave_buffers[wavebuffer_index]};
 
             if (offset == 0 && args.sample_format == SampleFormat::Adpcm &&
                 wavebuffer.context != 0) {
@@ -317,8 +321,8 @@ void DecodeFromWaveBuffers(IMemory& memory, const DecodeFromWaveBuffersArgs& arg
                                        wavebuffer.context_size);
             }
 
-            auto start_offset{wavebuffer.start_offset};
-            auto end_offset{wavebuffer.end_offset};
+            u32 start_offset{wavebuffer.start_offset};
+            u32 end_offset{wavebuffer.end_offset};
 
             if (wavebuffer.loop && voice_state.loop_count > 0 &&
                 wavebuffer.loop_start_offset <= wavebuffer.loop_end_offset) {
