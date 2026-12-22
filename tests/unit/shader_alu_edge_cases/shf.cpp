@@ -306,6 +306,78 @@ void CompilerWords() {
         }
     }
 }
+
+// .HI (bit 48): SHF.R keeps the high word of the shifted hi:lo. Envytools names bits 48-49
+// none, hi, x and xhi. SHF.L with .HI is not a valid encoding and stays refused.
+u32 HighReference(Mode mode, bool wrap, u32 lo, u32 hi, u32 amount) {
+    const u64 value{(u64{hi} << 32) | lo};
+    if (mode == Mode::U32) {
+        const u32 n{wrap ? amount & 31 : std::min(amount, 32U)};
+        return static_cast<u32>((value >> n) >> 32);
+    }
+    const u32 n{wrap ? amount & 63 : std::min(amount, 64U)};
+    if (mode == Mode::S64) {
+        return static_cast<u32>((static_cast<s64>(value) >> std::min(n, 63U)) >> 32);
+    }
+    return n == 64 ? 0 : static_cast<u32>((value >> n) >> 32);
+}
+
+void HighForm() {
+    for (const Mode mode : {Mode::U32, Mode::U64, Mode::S64}) {
+        for (const bool wrap : {false, true}) {
+            const u64 reg_word{WithField(Form(SHF_R_U64_R24_R6_R11_R7, mode, wrap), 48, 1, 1)};
+            if (const std::unique_ptr<Translation> t{Translate(
+                    &TranslatorVisitor::SHF_r_reg, reg_word, false, "SHF.R.HI register")}) {
+                Evaluator eval{t->block};
+                Inputs in;
+                for (const u32 lo : Bases()) {
+                    for (const u32 hi : Bases()) {
+                        for (const u32 amount : ShiftAmounts()) {
+                            in.regs[LowReg(reg_word)] = lo;
+                            in.regs[HighReg(reg_word)] = hi;
+                            in.regs[SHIFT_REG] = amount;
+                            CheckDest(eval.Run(in), reg_word, HighReference(mode, wrap, lo, hi, amount),
+                                      "SHF.R.HI register result", lo, hi, amount);
+                        }
+                    }
+                }
+            }
+            for (u32 amount = 0; amount < 64; ++amount) {
+                const u64 word{WithField(
+                    WithImmediate(Form(SHF_R_U64_R8_R22_0x5_R23, mode, wrap), amount), 48, 1, 1)};
+                for (const bool fold : {false, true}) {
+                    const std::unique_ptr<Translation> t{
+                        Translate(&TranslatorVisitor::SHF_r_imm, word, fold, "SHF.R.HI immediate")};
+                    if (!t) {
+                        continue;
+                    }
+                    Evaluator eval{t->block};
+                    Inputs in;
+                    for (const u32 lo : Bases()) {
+                        for (const u32 hi : Bases()) {
+                            in.regs[LowReg(word)] = lo;
+                            in.regs[HighReg(word)] = hi;
+                            CheckDest(eval.Run(in), word, HighReference(mode, wrap, lo, hi, amount),
+                                      "SHF.R.HI immediate result", lo, hi, amount);
+                        }
+                    }
+                }
+            }
+        }
+    }
+    // .X (bit 49) and SHF.L with .HI are still refused
+    for (const u64 bits : {u64{1} << 49, u64{1} << 48}) {
+        const bool left{bits == (u64{1} << 48)};
+        const u64 word{(left ? SHF_L_U64_R17_R6_R11_R7 : SHF_R_U64_R24_R6_R11_R7) | bits};
+        bool threw{false};
+        try {
+            Translation t{left ? &TranslatorVisitor::SHF_l_reg : &TranslatorVisitor::SHF_r_reg, word};
+        } catch (const std::exception&) {
+            threw = true;
+        }
+        Check(threw, left ? "SHF.L.HI is refused" : "SHF.R.X is refused");
+    }
+}
 } // Anonymous namespace
 
 int main() {
@@ -315,8 +387,9 @@ int main() {
         RegisterForm();
         ImmediateForm();
         ImmediateUnusedBits();
+        HighForm();
     } catch (const std::exception& e) {
         Check(false, e.what());
     }
-    return Finish("SHF matches PTX shf and 64-bit shifts, with .W wrapping 64-bit amounts at 64");
+    return Finish("SHF matches PTX shf and 64-bit shifts, with .W wrapping 64-bit amounts at 64 and .HI keeping the high word");
 }

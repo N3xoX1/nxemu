@@ -37,7 +37,7 @@ s64 NativeClock::GetGPUTick() const {
 }
 
 s64 NativeClock::GetUptime() const {
-    return static_cast<s64>(FencedRDTSC());
+    return static_cast<s64>(OrderedRDTSC());
 }
 
 bool NativeClock::IsNative() const {

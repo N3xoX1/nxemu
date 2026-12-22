@@ -21,4 +21,6 @@ int main() {
     check(MedianRDTSCFrequency({0, 0, 0}) == 0);
     check(!Common::X64::IsValidTSCFrequency(0));
     check(!Common::X64::IsValidTSCFrequency(9'000'000'000'000'000'000ULL));
+    // The kernel's rate or a short calibration, both valid on this host
+    check(Common::X64::IsValidTSCFrequency(Common::X64::EstimateRDTSCFrequency()));
 }

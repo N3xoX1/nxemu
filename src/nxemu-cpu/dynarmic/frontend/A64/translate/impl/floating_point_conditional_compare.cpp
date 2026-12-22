@@ -14,8 +14,10 @@ bool FPCompare(TranslatorVisitor& v, Imm<2> type, Vec Vm, Cond cond, Vec Vn, Imm
     }
     const u32 flags = nzcv.ZeroExtend<u32>() << 28;
 
-    const IR::U32U64 operand1 = v.V_scalar(*datasize, Vn);
-    const IR::U32U64 operand2 = v.V_scalar(*datasize, Vm);
+    // A failed condition loads the flags without raising an exception, so it compares zeros
+    const IR::U32U64 zero = v.I(*datasize, 0);
+    const IR::U32U64 operand1 = v.ir.ConditionalSelect(cond, IR::U32U64{v.V_scalar(*datasize, Vn)}, zero);
+    const IR::U32U64 operand2 = v.ir.ConditionalSelect(cond, IR::U32U64{v.V_scalar(*datasize, Vm)}, zero);
 
     const IR::NZCV then_flags = v.ir.FPCompare(operand1, operand2, exc_on_qnan);
     const IR::NZCV else_flags = v.ir.NZCVFromPackedFlags(v.ir.Imm32(flags));

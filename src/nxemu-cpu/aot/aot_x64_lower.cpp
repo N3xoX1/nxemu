@@ -1727,7 +1727,7 @@ bool OwnCompiler::LowerInst(u32 g) {
     case Op::FPCompare32: case Op::FPCompare64: {
         const Xmm a = ArgXmm(i, 0);
         const Xmm b = ArgXmm(i, 1);
-        o == O(Op::FPCompare64) ? c.vucomisd(a, b) : c.vucomiss(a, b);
+        EmitFpCompare(i, o == O(Op::FPCompare64), a, b);
         const Reg64 d = DefGpr(g);
         const Reg64 t = ScratchGpr();
         c.mov(d.cvt32(), 0x20000000u);  // GT: C=1

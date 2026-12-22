@@ -869,6 +869,15 @@ private:
     }
 
     bool IsImm(const InstRec& i, int a) const { return i.args[a].kind == 2; }
+    // FPCompare's third argument asks for an invalid exception on a quiet NaN too (FCMPE, FCCMPE)
+    void EmitFpCompare(const InstRec& i, bool wide, const Xmm& a, const Xmm& b) {
+        const bool exc_on_qnan = i.nargs > 2 && IsImm(i, 2) && Imm(i, 2) != 0;
+        if (exc_on_qnan) {
+            wide ? c.vcomisd(a, b) : c.vcomiss(a, b);
+        } else {
+            wide ? c.vucomisd(a, b) : c.vucomiss(a, b);
+        }
+    }
     u64 Imm(const InstRec& i, int a) const { return i.args[a].imm; }
     u32 Ref(const InstRec& i, int a) const { return i.args[a].ref; }
 
@@ -1367,7 +1376,7 @@ private:
                 const bool swap = FpCmpSwapped(cond);
                 const Xmm a = ArgXmm(op, swap ? 1 : 0);
                 const Xmm b = ArgXmm(op, swap ? 0 : 1);
-                wide ? c.vucomisd(a, b) : c.vucomiss(a, b);
+                EmitFpCompare(op, wide, a, b);
                 return FusedCC(s, cond);
             }
             if (s == Src::Logic) {

@@ -143,6 +143,13 @@ if(ARCHITECTURE_x86_64)
     target_link_libraries(test_dynarmic_ties_away PRIVATE common yuzu_common yuzu_module_setup fmt merry::mcl ${_cpu_x64_libs})
     nxemu_unit_test(test_dynarmic_ties_away LINUX)
 
+    # FP compares raise exceptions only where A64 does (skipped FCCMP, FCMPE on a quiet NaN).
+    add_executable(test_dynarmic_fp_exceptions dynarmic_fp_exceptions/jit.cpp
+        $<TARGET_OBJECTS:nxemu-cpu>)
+    target_include_directories(test_dynarmic_fp_exceptions PRIVATE "${CMAKE_SOURCE_DIR}/src/nxemu-cpu")
+    target_link_libraries(test_dynarmic_fp_exceptions PRIVATE common yuzu_common yuzu_module_setup fmt merry::mcl ${_cpu_x64_libs})
+    nxemu_unit_test(test_dynarmic_fp_exceptions LINUX)
+
     # The constant pool empties with the cache instead of filling up over a session.
     add_executable(test_dynarmic_constant_pool dynarmic_constant_pool/jit.cpp
         $<TARGET_OBJECTS:nxemu-cpu>)

@@ -3594,6 +3594,70 @@ AOT_TEST_NOINLINE void TestSeries27Features(const std::filesystem::path& dir) {
                     CHECK((st->fpsr & 0x02u) != 0);
                 }
             }
+            // FCCMP with a failed condition loads its flags without an exception. FCMPE raises an
+            // invalid exception on a quiet NaN, also when its flags feed a fused condition.
+            {
+                const uint64_t fccmp_pc = 0x10F80;
+                const uint64_t fcmpe_pc = 0x10FA0;
+                const uint64_t fcmpe_cset_pc = 0x10FC0;
+                const uint32_t fccmp_code[] = {
+                    0x1E210400u,  // fccmp s0, s1, #0, eq
+                    0xD65F03C0u,  // ret
+                };
+                const uint32_t fcmpe_code[] = {
+                    0x1E212010u,  // fcmpe s0, s1
+                    0xD65F03C0u,  // ret
+                };
+                const uint32_t fcmpe_cset_code[] = {
+                    0x1E212010u,  // fcmpe s0, s1
+                    0x1A9F17E0u,  // cset w0, eq
+                    0xD65F03C0u,  // ret
+                };
+                std::memcpy(mem + fccmp_pc, fccmp_code, sizeof(fccmp_code));
+                std::memcpy(mem + fcmpe_pc, fcmpe_code, sizeof(fcmpe_code));
+                std::memcpy(mem + fcmpe_cset_pc, fcmpe_cset_code, sizeof(fcmpe_cset_code));
+                for (uint64_t pc : {fccmp_pc, fcmpe_pc, fcmpe_cset_pc}) {
+                    for (int k = 0; k < 4; ++k) (void)safe_tier.LookupOrProfile(pc);
+                }
+                safe_tier.WaitIdle();
+                CHECK(safe_tier.Lookup(fccmp_pc) != nullptr);
+                CHECK(safe_tier.Lookup(fcmpe_pc) != nullptr);
+                CHECK(safe_tier.Lookup(fcmpe_cset_pc) != nullptr);
+                const auto run = [&](uint64_t pc, uint32_t s0, uint32_t nzcv, uint64_t ret) {
+                    std::unique_ptr<AotGuestState> st = std::make_unique<AotGuestState>();
+                    const uint32_t one = 0x3F800000u;
+                    std::memcpy(st->v[0], &s0, 4);
+                    std::memcpy(st->v[1], &one, 4);
+                    st->nzcv = nzcv;
+                    st->fpsr = 0;
+                    st->x[0] = 0x55;
+                    st->x[30] = ret;
+                    st->sp = 0x80000;
+                    CHECK(AotCompiler::Execute(safe_tier, *st, mem, safe_tier.Lookup(pc)) == ret);
+                    return st;
+                };
+                const uint32_t snan = 0x7F800001u, qnan = 0x7FC00000u;
+                {
+                    const std::unique_ptr<AotGuestState> st = run(fccmp_pc, snan, 0, 0xDEAD3020ull);
+                    CHECK(st->nzcv == 0);
+                    CHECK((st->fpsr & 0x01u) == 0);
+                }
+                {
+                    const std::unique_ptr<AotGuestState> st = run(fccmp_pc, snan, 0x40000000u, 0xDEAD3021ull);
+                    CHECK(st->nzcv == 0x30000000u);
+                    CHECK((st->fpsr & 0x01u) != 0);
+                }
+                {
+                    const std::unique_ptr<AotGuestState> st = run(fcmpe_pc, qnan, 0, 0xDEAD3022ull);
+                    CHECK(st->nzcv == 0x30000000u);
+                    CHECK((st->fpsr & 0x01u) != 0);
+                }
+                {
+                    const std::unique_ptr<AotGuestState> st = run(fcmpe_cset_pc, qnan, 0, 0xDEAD3023ull);
+                    CHECK(st->x[0] == 0);
+                    CHECK((st->fpsr & 0x01u) != 0);
+                }
+            }
             // Regression: ordered scalar stores (STLR / STLRW / STLRH / STLRB) via xchg must preserve
             // source guest registers and store exact values
             {
