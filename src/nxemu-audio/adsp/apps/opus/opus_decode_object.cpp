@@ -43,14 +43,8 @@ s32 OpusDecodeObject::InitializeDecoder(u32 sample_rate, u32 channel_count) {
         return OPUS_OK;
     }
 
-    // Unfortunately libopus does not expose the OpusDecoder struct publicly, so we can't include
-    // it in this class. Nintendo does not allocate memory, which is why we have a workbuffer
-    // provided.
-    // We could use _create and have libopus allocate it for us, but then we have to separately
-    // track which decoder is being used between this and multistream in order to call the correct
-    // destroy from the host side.
-    // This is a bit cringe, but is safe as these objects are only ever initialized inside the given
-    // workbuffer, and GetWorkBufferSize will guarantee there's enough space to follow.
+    // libopus keeps its decoder struct opaque and the game gives no allocation, so the decoder
+    // lives in the work buffer right after this object; GetWorkBufferSize reserves the room.
     decoder = (LibOpusDecoder*)(this + 1);
     s32 ret = opus_decoder_init(decoder, sample_rate, channel_count);
     if (ret == OPUS_OK) {

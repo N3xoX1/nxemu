@@ -130,9 +130,6 @@ void AudioRenderer::Main(std::stop_token stop_token) {
     Common::SetCurrentThreadName(name);
     Common::SetCurrentThreadPriority(Common::ThreadPriority::VeryHigh);
 
-    // TODO: Create buffer map/unmap thread + mailbox
-    // TODO: Create gMix devices, initialize them here
-
     if (mailbox.Receive(Direction::DSP) != Message::InitializeOK) {
         LOG_ERROR(Service_Audio,
                   "ADSP Audio Renderer -- Failed to receive initialize message from host!");
@@ -161,10 +158,9 @@ void AudioRenderer::Main(std::stop_token stop_token) {
                 CommandBuffer& command_buffer{command_buffers[index]};
                 CommandListProcessor& command_list_processor{command_list_processors[index]};
 
-                // Check this buffer is valid, as it may not be used.
+                // Unused sessions have no work buffer.
                 if (command_buffer.workbuffer != nullptr) {
-                    // If there are no remaining commands (from the previous list),
-                    // this is a new command list, initialize it.
+                    // Commands left over continue the previous list; none left starts a new one.
                     if (command_buffer.remaining_command_count == 0) {
                         command_list_processor.Initialize(
                             host, *command_buffer.memory, command_buffer.workbuffer,
