@@ -14,7 +14,7 @@ struct GraphicsPipelineCacheKey {
 VideoSettings videoSettings{};
 namespace Common {
 void SetCurrentThreadName(const char*) {}
-void SetCurrentThreadPriority(ThreadPriority) {}
+bool SetCurrentThreadPriority(ThreadPriority) { return true; }
 }
 namespace Common::Log {
 LogLevel g_classLevel[static_cast<uint8_t>(LogClass::Count)]{};

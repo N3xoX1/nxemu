@@ -12,7 +12,7 @@
 // Only OS thread naming/priority are stubbed; scheduling and synchronization are real.
 namespace Common {
 void SetCurrentThreadName(const char*) {}
-void SetCurrentThreadPriority(ThreadPriority) {}
+bool SetCurrentThreadPriority(ThreadPriority) { return true; }
 }
 using Vulkan::ProgressivePipelineWarmup;
 using Result = ProgressivePipelineWarmup::DemandResult;

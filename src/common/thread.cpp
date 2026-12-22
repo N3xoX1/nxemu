@@ -23,6 +23,11 @@
 #include <sched.h>
 #ifdef __linux__
 #include <sys/resource.h>
+#ifndef __ANDROID__
+#include <cstdint>
+#include <dlfcn.h>
+#include <sys/syscall.h>
+#endif
 #endif
 #endif
 #ifndef _WIN32
@@ -38,7 +43,7 @@ namespace Common
 
 #ifdef _WIN32
 
-void SetCurrentThreadPriority(ThreadPriority new_priority)
+bool SetCurrentThreadPriority(ThreadPriority new_priority)
 {
     auto handle = GetCurrentThread();
     int windows_priority = 0;
@@ -63,12 +68,12 @@ void SetCurrentThreadPriority(ThreadPriority new_priority)
         windows_priority = THREAD_PRIORITY_NORMAL;
         break;
     }
-    SetThreadPriority(handle, windows_priority);
+    return SetThreadPriority(handle, windows_priority) != 0;
 }
 
 #elif defined(__APPLE__)
 
-void SetCurrentThreadPriority(ThreadPriority new_priority)
+bool SetCurrentThreadPriority(ThreadPriority new_priority)
 {
     qos_class_t qos_class = QOS_CLASS_DEFAULT;
     switch (new_priority)
@@ -88,17 +93,17 @@ void SetCurrentThreadPriority(ThreadPriority new_priority)
         break;
     }
 
-    pthread_set_qos_class_self_np(qos_class, 0);
+    return pthread_set_qos_class_self_np(qos_class, 0) == 0;
 }
 
 #elif defined(__linux__)
 
-void SetCurrentThreadPriority(ThreadPriority new_priority)
+bool SetCurrentThreadPriority(ThreadPriority new_priority)
 {
     // Under Linux/Android SCHED_OTHER, pthread_setschedparam has min==max==0 (a no-op).
     // On Linux (NPTL), setpriority(PRIO_PROCESS, 0, nice) adjusts only the calling thread's
     // nice value; lowering priority (nice > 0) always works unprivileged, and raising fails
-    // harmlessly when CAP_SYS_NICE / RLIMIT_NICE does not permit it.
+    // when CAP_SYS_NICE / RLIMIT_NICE does not permit it.
     int nice_value = 0;
     switch (new_priority)
     {
@@ -118,12 +123,32 @@ void SetCurrentThreadPriority(ThreadPriority new_priority)
         nice_value = -12;
         break;
     }
-    setpriority(PRIO_PROCESS, 0, nice_value);
+    if (setpriority(PRIO_PROCESS, 0, nice_value) == 0)
+    {
+        return true;
+    }
+    if (nice_value >= 0)
+    {
+        return false;
+    }
+#ifndef __ANDROID__
+    // A normal user may not lower the nice value, so every thread would compete equally with
+    // other programs, such as a screen recorder. SDL asks rtkit, or the desktop portal in a
+    // Flatpak, for the same nice value. SDL is already loaded by the frontend: look it up
+    // instead of linking it. No realtime scheduling is requested.
+    using SetLinuxThreadPriority = bool (*)(std::int64_t, int);
+    static const SetLinuxThreadPriority set_priority = reinterpret_cast<SetLinuxThreadPriority>(
+        dlsym(RTLD_DEFAULT, "SDL_SetLinuxThreadPriority"));
+    return set_priority != nullptr &&
+           set_priority(static_cast<std::int64_t>(syscall(SYS_gettid)), nice_value);
+#else
+    return false;
+#endif
 }
 
 #else
 
-void SetCurrentThreadPriority(ThreadPriority new_priority)
+bool SetCurrentThreadPriority(ThreadPriority new_priority)
 {
     pthread_t this_thread = pthread_self();
 
@@ -142,7 +167,7 @@ void SetCurrentThreadPriority(ThreadPriority new_priority)
         params.sched_priority = min_prio - ((min_prio - max_prio) * level) / 4;
     }
 
-    pthread_setschedparam(this_thread, scheduling_type, &params);
+    return pthread_setschedparam(this_thread, scheduling_type, &params) == 0;
 }
 
 #endif

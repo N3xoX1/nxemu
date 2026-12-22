@@ -12,7 +12,7 @@
 
 namespace Common {
 void SetCurrentThreadName(const char*) {}
-void SetCurrentThreadPriority(ThreadPriority) {}
+bool SetCurrentThreadPriority(ThreadPriority) { return true; }
 } // namespace Common
 
 namespace {

@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: Copyright 2018 yuzu Emulator Project
 // SPDX-License-Identifier: GPL-2.0-or-later
 
+#include "common/thread.h"
 #include "core/core.h"
 #include "core/hle/service/nvdrv/nvdrv_interface.h"
 #include "core/hle/service/nvnflinger/hos_binder_driver.h"
@@ -15,6 +16,8 @@
 namespace Service::VI {
 
 void LoopProcess(Core::System& system, std::stop_token token) {
+    // Composition requests go through this service: keep it ahead of other host programs.
+    Common::SetCurrentThreadPriority(Common::ThreadPriority::High);
     // The container needs these services: stop when they will not register.
     auto& service_manager = system.ServiceManager();
     if (!service_manager.GetService<Nvnflinger::IHOSBinderDriver>("dispdrv", true) ||

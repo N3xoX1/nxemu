@@ -5,6 +5,7 @@
 #include <utility>
 
 #include <fmt/format.h>
+#include "common/thread.h"
 #include "core/core.h"
 #include "core/hle/kernel/k_event.h"
 #include "core/hle/service/ipc_helpers.h"
@@ -43,6 +44,9 @@ void EventInterface::FreeEvent(Kernel::KEvent* event) {
 }
 
 void LoopProcess(Core::System& system) {
+    // The guest calls this service several times per frame. At normal priority, other host
+    // programs (a screen recorder, a compiler) delay its replies and the game misses frames.
+    Common::SetCurrentThreadPriority(Common::ThreadPriority::High);
     auto server_manager = std::make_unique<ServerManager>(system);
     Kernel::KEvent* deferral_event{};
     server_manager->ManageDeferral(&deferral_event);

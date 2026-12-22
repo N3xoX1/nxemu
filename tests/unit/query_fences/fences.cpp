@@ -13,7 +13,7 @@ bool IsGpuReadbackExact() { return exact_readback.load(std::memory_order_relaxed
 }
 namespace Common {
 void SetCurrentThreadName(const char*) {}
-void SetCurrentThreadPriority(ThreadPriority) {}
+bool SetCurrentThreadPriority(ThreadPriority) { return true; }
 }
 
 namespace {

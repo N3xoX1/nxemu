@@ -12,6 +12,7 @@
 #include "common/asserts.h"
 #include "common/scope_exit.h"
 #include "yuzu_common/common_types.h"
+#include "yuzu_common/logging/log.h"
 #include "common/thread.h"
 #include "yuzu_video_core/control/scheduler.h"
 #include "yuzu_video_core/dma_pusher.h"
@@ -24,6 +25,13 @@ namespace VideoCommon::GPUThread {
 
 namespace {
 constexpr size_t MaxWriteRanges = 1024;
+
+void RaiseGpuThreadPriority() {
+    if (!Common::SetCurrentThreadPriority(Common::ThreadPriority::Critical)) {
+        LOG_WARNING(HW_GPU, "The system refused a higher priority for the GPU thread: other "
+                            "programs using the CPU can cause stutter");
+    }
+}
 
 #if defined(__ANDROID__) && defined(NXEMU_ENABLE_ANDROID_GPU_THREAD_ADPF)
 class GpuAdpfTracker final {
@@ -364,7 +372,7 @@ static void ServiceWaits(SynchState& state, VideoCore::RasterizerInterface* rast
 static void RunDrawThread(std::stop_token stop_token, Tegra::GPU& gpu,
                           VideoCore::RendererBase& renderer, SynchState& state) {
     Common::SetCurrentThreadName("GPU");
-    Common::SetCurrentThreadPriority(Common::ThreadPriority::Critical);
+    RaiseGpuThreadPriority();
     gpu.RegisterHostThread();
     VideoCore::gpu_thread_role = VideoCore::GpuThreadRole::Draw;
 
@@ -464,7 +472,7 @@ static void RunDecodeThread(std::stop_token stop_token, Tegra::GPU& gpu,
 static void RunThread(std::stop_token stop_token, Tegra::GPU & gpu, VideoCore::RendererBase & renderer, Tegra::Control::Scheduler & scheduler, SynchState & state)
 {
     Common::SetCurrentThreadName("GPU");
-    Common::SetCurrentThreadPriority(Common::ThreadPriority::Critical);
+    RaiseGpuThreadPriority();
     gpu.RegisterHostThread();
     VideoCore::gpu_thread_role = VideoCore::GpuThreadRole::Draw;
 
