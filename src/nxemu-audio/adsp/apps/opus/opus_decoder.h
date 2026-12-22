@@ -43,9 +43,6 @@ enum Message : u32 {
     DecodeInterleavedForMultiStreamOK = 50,
 };
 
-/**
- * The AudioRenderer application running on the ADSP.
- */
 class OpusDecoder {
 public:
     explicit OpusDecoder(IAudioHost& host);
@@ -63,26 +60,15 @@ public:
     }
 
 private:
-    /**
-     * Initializing thread, launched at audio_core boot to avoid blocking the main emu boot thread.
-     */
     void Init(std::stop_token stop_token);
-    /**
-     * Main OpusDecoder thread, responsible for processing the incoming Opus packets.
-     */
     void Main(std::stop_token stop_token);
 
     IAudioHost& host;
-    /// Mailbox to communicate messages with the host, drives the main thread
     Mailbox mailbox;
-    /// Init thread
     std::jthread init_thread{};
-    /// Main thread
     std::jthread main_thread{};
-    /// The current state
     bool running{};
-    /// Structure shared with the host, input data set by the host before sending a mailbox message,
-    /// and the responses are written back by the OpusDecoder.
+    // Input is set by the host before each mailbox message; the results are written back here.
     SharedMemory* shared_memory{};
 };
 

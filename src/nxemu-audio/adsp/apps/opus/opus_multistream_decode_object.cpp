@@ -55,7 +55,7 @@ s32 OpusMultiStreamDecodeObject::InitializeDecoder(u32 sample_rate, u32 total_st
         return OPUS_OK;
     }
 
-    // See OpusDecodeObject::InitializeDecoder for an explanation of this
+    // The decoder lives in the work buffer right after this object; GetWorkBufferSize makes room.
     decoder = (LibOpusMSDecoder*)(this + 1);
     s32 ret = opus_multistream_decoder_init(decoder, sample_rate, channel_count, total_stream_count,
                                             stereo_stream_count, mappings);

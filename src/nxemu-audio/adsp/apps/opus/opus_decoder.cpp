@@ -43,7 +43,6 @@ OpusDecoder::~OpusDecoder() {
         return;
     }
 
-    // Shutdown the thread
     Send(Direction::DSP, Message::Shutdown);
     u32 msg = Receive(Direction::Host);
     ASSERT_MSG(msg == Message::ShutdownOK, "Expected Opus shutdown code {}, got {}",
@@ -189,12 +188,8 @@ void OpusDecoder::Main(std::stop_token stop_token) {
             s32 channel_count = static_cast<s32>(shared_memory->host_send_data[3]);
             s32 total_stream_count = static_cast<s32>(shared_memory->host_send_data[4]);
             s32 stereo_stream_count = static_cast<s32>(shared_memory->host_send_data[5]);
-            // Nintendo seem to have a bug here, they try to use &host_send_data[6] for the channel
-            // mappings, but [6] is never set, and there is not enough room in the argument data for
-            // more than 40 channels, when 255 are possible.
-            // It also means the mapping values are undefined, though likely always 0,
-            // and the mappings given by the game are ignored. The mappings are copied to this
-            // dedicated buffer host side, so let's do as intended.
+            // Nintendo reads the mappings from &host_send_data[6], which is never set and has no
+            // room for 255 channels. The host copies the game's mappings into channel_mapping.
             u8* mappings = shared_memory->channel_mapping.data();
 
             ASSERT(IsValidMultiStreamStreamCounts(total_stream_count, stereo_stream_count));

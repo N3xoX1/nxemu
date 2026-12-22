@@ -41,24 +41,13 @@ enum Message : u32 {
     Shutdown = 52,
 };
 
-/**
- * The AudioRenderer application running on the ADSP.
- */
 class AudioRenderer : public IAudioRenderer {
 public:
     explicit AudioRenderer(IAudioHost& host, Sink::Sink& sink);
     ~AudioRenderer();
 
-    /**
-     * Start the AudioRenderer.
-     *
-     * @param mailbox The mailbox to use for this session.
-     */
     void Start() override;
 
-    /**
-     * Stop the AudioRenderer.
-     */
     void Stop() override;
 
     void Signal() override;
@@ -74,35 +63,21 @@ public:
     u64 RenderingStartTick(s32 session_id) const noexcept override;
 
 private:
-    /**
-     * Main AudioRenderer thread, responsible for processing the command lists.
-     */
     void Main(std::stop_token stop_token);
 
-    /**
-     * Creates the streams which will receive the processed samples.
-     */
     void CreateSinkStreams();
 
     void PostDSPClearCommandBuffer() noexcept;
 
     IAudioHost& host;
-    /// The output sink the AudioRenderer will send samples to
     Sink::Sink& sink;
-    /// The active mailbox
     Mailbox mailbox;
-    /// Main thread
     std::jthread main_thread{};
-    /// The current state
     std::atomic<bool> running{};
-    /// Shared memory of input command buffers, set by host, read by DSP
     std::array<CommandBuffer, MaxRendererSessions> command_buffers{};
-    /// The command lists to process
     std::array<CommandListProcessor, MaxRendererSessions> command_list_processors{};
-    /// The streams which will receive the processed samples
     std::array<Sink::SinkStream*, MaxRendererSessions> streams{};
-    /// CPU Tick when the DSP was signalled to process, uses time rather than tick
-    u64 signalled_tick{0};
+    u64 signalled_tick{0}; // In ns
 };
 
 } // namespace ADSP::AudioRenderer
