@@ -19,6 +19,7 @@
 #include "yuzu_video_core/gpu.h"
 #include "yuzu_video_core/gpu_thread.h"
 #include "yuzu_video_core/renderer_base.h"
+#include "yuzu_video_core/textures/unswizzle_workers.h"
 #include "video_settings.h"
 
 namespace VideoCommon::GPUThread {
@@ -375,6 +376,7 @@ static void RunDrawThread(std::stop_token stop_token, Tegra::GPU& gpu,
     RaiseGpuThreadPriority();
     gpu.RegisterHostThread();
     VideoCore::gpu_thread_role = VideoCore::GpuThreadRole::Draw;
+    Tegra::Texture::UnswizzleWorkers unswizzle_workers;
 
     VideoCore::RasterizerInterface* const rasterizer = renderer.ReadRasterizer();
 #if defined(__ANDROID__) && defined(NXEMU_ENABLE_ANDROID_GPU_THREAD_ADPF)
@@ -475,6 +477,7 @@ static void RunThread(std::stop_token stop_token, Tegra::GPU & gpu, VideoCore::R
     RaiseGpuThreadPriority();
     gpu.RegisterHostThread();
     VideoCore::gpu_thread_role = VideoCore::GpuThreadRole::Draw;
+    Tegra::Texture::UnswizzleWorkers unswizzle_workers;
 
     VideoCore::RasterizerInterface* const rasterizer = renderer.ReadRasterizer();
 #if defined(__ANDROID__) && defined(NXEMU_ENABLE_ANDROID_GPU_THREAD_ADPF)

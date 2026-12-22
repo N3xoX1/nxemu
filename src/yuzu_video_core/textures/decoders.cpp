@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: Copyright 2018 yuzu Emulator Project
 // SPDX-License-Identifier: GPL-2.0-or-later
 
+#include <algorithm>
 #include <array>
 #include <cmath>
 #include <cstring>
@@ -13,9 +14,14 @@
 #include "common/div_ceil.h"
 #include "yuzu_video_core/gpu.h"
 #include "yuzu_video_core/textures/decoders.h"
+#include "yuzu_video_core/textures/unswizzle_workers.h"
 
 namespace Tegra::Texture {
 namespace {
+// Waking the helpers costs tens of microseconds
+constexpr u64 MIN_PARALLEL_UNSWIZZLE_SIZE = 512 * 1024;
+constexpr u32 UNSWIZZLE_PART_SIZE = 128 * 1024;
+
 template <u32 mask>
 constexpr u32 pdep(u32 value) {
     u32 result = 0;
@@ -223,6 +229,28 @@ void UnswizzleTexture(std::span<u8> output, std::span<const u8> input, u32 bytes
     const u32 new_bpp = std::min(4U, static_cast<u32>(std::countr_zero(width * bytes_per_pixel)));
     width = (width * bytes_per_pixel) >> new_bpp;
     bytes_per_pixel = 1U << new_bpp;
+    if (UnswizzleWorkers* const workers = UnswizzleWorkers::Current();
+        workers != nullptr && depth == 1 &&
+        u64{width} * bytes_per_pixel * height >= MIN_PARALLEL_UNSWIZZLE_SIZE) {
+        // Split between rows of blocks, which are contiguous in both layouts
+        const u32 pitch = width * bytes_per_pixel;
+        const u32 block_lines_log2 = GOB_SIZE_Y_SHIFT + block_height;
+        const u64 block_row_size = u64{Common::DivCeilLog2(stride, GOB_SIZE_X_SHIFT)}
+                                   << (GOB_SIZE_SHIFT + block_height + block_depth);
+        const u32 block_rows = Common::DivCeilLog2(height, block_lines_log2);
+        const u32 rows_per_part = std::max(
+            1U, UNSWIZZLE_PART_SIZE / std::max(1U, pitch << block_lines_log2));
+        const auto unswizzle_part = [&](u32 part) {
+            const u32 first_row = part * rows_per_part;
+            const u32 first_line = first_row << block_lines_log2;
+            const u32 num_lines = std::min(rows_per_part << block_lines_log2, height - first_line);
+            Swizzle<false>(output.subspan(u64{first_line} * pitch),
+                           input.subspan(first_row * block_row_size), bytes_per_pixel, width,
+                           num_lines, 1, block_height, block_depth, stride);
+        };
+        workers->Run(Common::DivCeil(block_rows, rows_per_part), unswizzle_part);
+        return;
+    }
     Swizzle<false>(output, input, bytes_per_pixel, width, height, depth, block_height, block_depth,
                    stride);
 }
