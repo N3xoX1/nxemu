@@ -53,7 +53,7 @@ public:
     }
 
     [[nodiscard]] constexpr bool HasImages() const noexcept {
-        return has_untracked || image_count != 0;
+        return has_untracked || has_dynamic_image_reads || image_count != 0;
     }
 
     [[nodiscard]] constexpr bool HasBufferWrites() const noexcept {
@@ -89,10 +89,6 @@ public:
         return extra_stages;
     }
 
-    constexpr void ClearNonComputeIdle() noexcept {
-        was_execution_idle = false;
-    }
-
     constexpr void NoteOverlappedDraw() noexcept {
         was_execution_idle = false;
         ++overlapped_draws;
@@ -106,6 +102,7 @@ public:
         active = false;
         has_untracked = false;
         has_image_writes = false;
+        has_dynamic_image_reads = false;
         was_execution_idle = false;
         has_unmapped_buffer_write = false;
         extra_stages = 0;
@@ -167,7 +164,8 @@ public:
         if (!active) {
             return false;
         }
-        if (has_untracked) {
+        // Images read through a runtime table are not listed: any of them may be the written one
+        if (has_untracked || (incoming_write && has_dynamic_image_reads)) {
             return true;
         }
         for (std::size_t i = 0; i < image_count; ++i) {
@@ -213,7 +211,7 @@ public:
     constexpr void AppendDispatch(bool idle_before_burst, std::uint32_t stage_flags,
                                   std::span<const BufferSpan> inc_buffers,
                                   std::span<const ImageSpan> inc_images, bool inc_untracked,
-                                  bool inc_image_writes) noexcept {
+                                  bool inc_image_writes, bool inc_dynamic_image_reads) noexcept {
         if (!active) {
             active = true;
             was_execution_idle = idle_before_burst;
@@ -221,6 +219,7 @@ public:
         extra_stages |= stage_flags;
         has_untracked |= inc_untracked;
         has_image_writes |= inc_image_writes || inc_untracked;
+        has_dynamic_image_reads |= inc_dynamic_image_reads;
         if (has_untracked) {
             return;
         }
@@ -332,6 +331,7 @@ private:
     bool active{};
     bool has_untracked{};
     bool has_image_writes{};
+    bool has_dynamic_image_reads{};
     bool was_execution_idle{};
     bool has_unmapped_buffer_write{};
 };

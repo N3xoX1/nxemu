@@ -1079,35 +1079,17 @@ void BufferCacheRuntime::CopyBuffer(VkBuffer dst_buffer, VkBuffer src_buffer,
     }
 
     scheduler.MarkBufferWrite(dst_buffer);
-    bool keep_pending_compute = false;
-    if (barrier && scheduler.HasPendingComputeBarrier()) [[unlikely]] {
-        const Scheduler::PendingComputeTracker& pending = scheduler.PendingCompute();
-        keep_pending_compute = !pending.HasUntracked();
-        for (const VideoCommon::BufferCopy& copy : copies) {
-            if (!keep_pending_compute) {
-                break;
-            }
-            if (copy.size == 0) {
-                continue;
-            }
-            if (pending.ConflictsWithBuffer(src_buffer, copy.src_offset, copy.size, 0, 0, false) ||
-                pending.ConflictsWithBuffer(dst_buffer, copy.dst_offset, copy.size, 0, 0, true)) {
-                keep_pending_compute = false;
-            }
-        }
-        if (keep_pending_compute) {
-            scheduler.NotePendingComputeNonIdle();
-        }
+    if (barrier) {
+        // The barriers around the copy wait for all earlier commands and publish their writes
+        scheduler.ClearPendingComputeBarrier();
     }
-    scheduler.RequestOutsideRenderPassOperationContext(0, nullptr, keep_pending_compute);
+    scheduler.RequestOutsideRenderPassOperationContext();
     if (barrier && copies.size() == 1 && copies[0].size != 0) {
         const VkBufferTransferBatch header{};
         const VkBufferTransferBatch::Item item =
             VkBufferTransferBatch::Item::MakeCopy(dst_buffer, src_buffer, copies[0]);
         scheduler.RecordVariableBatch(header, item, VkBufferTransferBatch::MaxItems);
-        if (!scheduler.HasPendingComputeBarrier()) {
-            scheduler.MarkExecutionIdle();
-        }
+        scheduler.MarkExecutionIdle();
         return;
     }
 
@@ -1124,7 +1106,7 @@ void BufferCacheRuntime::CopyBuffer(VkBuffer dst_buffer, VkBuffer src_buffer,
                                    VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, 0, WRITE_BARRIER);
         }
     });
-    if (barrier && !scheduler.HasPendingComputeBarrier()) {
+    if (barrier) {
         scheduler.MarkExecutionIdle();
     }
 }
@@ -1163,22 +1145,14 @@ void BufferCacheRuntime::ClearBuffer(VkBuffer dest_buffer, u32 offset, size_t si
         return;
     }
     scheduler.MarkBufferWrite(dest_buffer);
-    bool keep_pending_compute = false;
-    if (scheduler.HasPendingComputeBarrier()) [[unlikely]] {
-        keep_pending_compute = !scheduler.PendingCompute().ConflictsWithBuffer(
-            dest_buffer, offset, size, 0, 0, true);
-        if (keep_pending_compute) {
-            scheduler.NotePendingComputeNonIdle();
-        }
-    }
-    scheduler.RequestOutsideRenderPassOperationContext(0, nullptr, keep_pending_compute);
+    // The barriers around the fill wait for all earlier commands and publish their writes
+    scheduler.ClearPendingComputeBarrier();
+    scheduler.RequestOutsideRenderPassOperationContext();
     const VkBufferTransferBatch header{};
     const VkBufferTransferBatch::Item item =
         VkBufferTransferBatch::Item::MakeFill(dest_buffer, offset, size, value);
     scheduler.RecordVariableBatch(header, item, VkBufferTransferBatch::MaxItems);
-    if (!scheduler.HasPendingComputeBarrier()) {
-        scheduler.MarkExecutionIdle();
-    }
+    scheduler.MarkExecutionIdle();
 }
 
 void BufferCacheRuntime::BindIndexBuffer(PrimitiveTopology topology, IndexFormat index_format,

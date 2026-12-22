@@ -205,6 +205,9 @@
     <ClInclude Include="ir\buffer_transfer_batch.h">
       <Filter>Header Files\ir</Filter>
     </ClInclude>
+    <ClInclude Include="ir\compute_batch_tracker.h">
+      <Filter>Header Files\ir</Filter>
+    </ClInclude>
     <ClInclude Include="ir\depth_compare.h">
       <Filter>Header Files\ir</Filter>
     </ClInclude>

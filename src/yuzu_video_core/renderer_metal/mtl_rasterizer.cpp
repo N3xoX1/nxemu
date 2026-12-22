@@ -922,11 +922,8 @@ bool RasterizerMetal::ConfigureComputeResources(
         m_argument_buffer.AddBufferAddress(bitmap != nullptr
                                                ? bitmap->gpuAddress()
                                                : m_buffer_cache_runtime.GetWriteSinkAddress());
-        if (bitmap != nullptr) {
-            out_accesses.PushBuffer(bitmap, 0,
-                                    Shader::Backend::SPIRV::WRITE_TRACK_WORDS * sizeof(u32), 0, 0,
-                                    true);
-        }
+        // Not an access to order: shaders only set its bits with atomics, in any order, and its
+        // readback starts with a barrier.
     }
     out_accesses.dynamic_image_reads = out_table_argument_buffer.buffer != nullptr;
     out_accesses.untracked = info.runtime_image_write_mask_words != 0;
@@ -1310,7 +1307,8 @@ void RasterizerMetal::DispatchCompute(const VideoCommon::IR::ComputeCommand& com
             }
             m_compute_batch.AppendDispatch(false, 0U, dispatch_accesses.Buffers(),
                                            dispatch_accesses.Images(), dispatch_accesses.untracked,
-                                           dispatch_accesses.has_image_writes);
+                                           dispatch_accesses.has_image_writes,
+                                           dispatch_accesses.dynamic_image_reads);
             m_scheduler.Record([pipeline, threadgroup, declared, handle, indirect_offset,
                                 argument_buffer, table_argument_buffer, compute_uses_push,
                                 compute_push, compute_push_size,
@@ -1381,7 +1379,8 @@ void RasterizerMetal::DispatchCompute(const VideoCommon::IR::ComputeCommand& com
     }
     m_compute_batch.AppendDispatch(false, 0U, dispatch_accesses.Buffers(),
                                    dispatch_accesses.Images(), dispatch_accesses.untracked,
-                                   dispatch_accesses.has_image_writes);
+                                   dispatch_accesses.has_image_writes,
+                                   dispatch_accesses.dynamic_image_reads);
 
     m_scheduler.Record([pipeline, grid, threadgroup, declared, argument_buffer,
                         table_argument_buffer, compute_uses_push, compute_push,

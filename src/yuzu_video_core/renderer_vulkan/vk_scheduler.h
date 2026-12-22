@@ -87,11 +87,10 @@ public:
     /// Requests the current execution context to be able to execute operations only allowed outside
     /// of a renderpass. When a render pass is ended, `extra_src_stages` and an optional memory
     /// barrier are folded into its post-pass barrier; returns true when a render pass was ended.
-    /// Unless `keep_pending_compute` is true, any deferred compute barrier is also published.
+    /// Any deferred compute barrier is also published.
     bool RequestOutsideRenderPassOperationContext(
         VkPipelineStageFlags extra_src_stages = 0,
-        const VkMemoryBarrier* extra_memory_barrier = nullptr,
-        bool keep_pending_compute = false);
+        const VkMemoryBarrier* extra_memory_barrier = nullptr);
 
     [[nodiscard]] bool IsInsideRenderPass() const noexcept {
         return state.renderpass != VK_NULL_HANDLE;
@@ -328,16 +327,13 @@ public:
     void RecordPendingComputeDispatch(bool idle_before_burst, u32 stage_flags,
                                       std::span<const PendingComputeTracker::BufferSpan> buffers,
                                       std::span<const PendingComputeTracker::ImageSpan> images,
-                                      bool untracked, bool image_writes) noexcept {
+                                      bool untracked, bool image_writes,
+                                      bool dynamic_image_reads) noexcept {
         pending_compute->AppendDispatch(idle_before_burst, stage_flags, buffers, images, untracked,
-                                        image_writes);
+                                        image_writes, dynamic_image_reads);
         has_pending_compute = true;
     }
-    void NotePendingComputeNonIdle() noexcept {
-        if (has_pending_compute) {
-            pending_compute->ClearNonComputeIdle();
-        }
-    }
+    /// The caller records a barrier that covers the pending compute, or has done so.
     void ClearPendingComputeBarrier() noexcept {
         if (has_pending_compute) {
             pending_compute->Reset();
@@ -465,9 +461,14 @@ private:
 
     /// The render pass is requested and nothing is recorded in it yet
     bool pass_begin_pending = false;
+    /// Dispatches were recorded without their barrier. Read by every draw, so it shares the
+    /// cache line of pass_begin_pending, read by every command.
+    bool has_pending_compute = false;
     u32 pending_clear_mask = 0;
     VkRenderPass pending_renderpass = nullptr;
     std::array<VkClearValue, 9> pending_clear_values{};
+
+    std::unique_ptr<PendingComputeTracker> pending_compute;
 
     std::vector<VkBuffer> written_buffers;
     bool all_buffers_written = false;
@@ -495,8 +496,6 @@ private:
     std::atomic<u32> pending_chunks{0};
     std::atomic<bool> worker_sleeping{false};
 
-    alignas(64) bool has_pending_compute = false;
-    std::unique_ptr<PendingComputeTracker> pending_compute;
     Common::StackThread worker_thread;
 };
 

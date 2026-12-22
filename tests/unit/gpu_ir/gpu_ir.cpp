@@ -1417,7 +1417,7 @@ void TestComputeBatchTracker() {
     }};
     Check(!tracker.ConflictsWithDispatch(d1_bufs, d1_imgs, false, false),
           "inactive tracker never conflicts");
-    tracker.AppendDispatch(true, 1u, d1_bufs, d1_imgs, false, false);
+    tracker.AppendDispatch(true, 1u, d1_bufs, d1_imgs, false, false, false);
     Check(tracker.IsActive() && tracker.WasExecutionIdle() && !tracker.HasImageWrites() &&
               tracker.ExtraStages() == 1u,
           "first dispatch activates tracker and preserves idle/stage state");
@@ -1429,7 +1429,7 @@ void TestComputeBatchTracker() {
     }};
     Check(!tracker.ConflictsWithDispatch(d2_bufs, d1_imgs, false, false),
           "RAR buffer/image and byte-disjoint SSBO writes do not conflict");
-    tracker.AppendDispatch(false, 2u, d2_bufs, d1_imgs, false, false);
+    tracker.AppendDispatch(false, 2u, d2_bufs, d1_imgs, false, false, false);
     Check(tracker.WasExecutionIdle() && tracker.ExtraStages() == 3u,
           "appending independent compute preserves initial idle state and ORs extra stages");
 
@@ -1458,7 +1458,7 @@ void TestComputeBatchTracker() {
           "sampling an image only read by pending compute does not conflict (RAR)");
 
     // Overlapping non-compute work clears was_execution_idle
-    tracker.ClearNonComputeIdle();
+    tracker.NoteOverlappedDraw();
     Check(!tracker.WasExecutionIdle(), "overlapping non-compute clears execution-idle restoration");
 
     // Capacity saturation falls back conservatively to has_untracked
@@ -1467,7 +1467,7 @@ void TestComputeBatchTracker() {
         BufSpan{4, 0, 16, 0x4000, 16, true},
         BufSpan{5, 0, 16, 0x5000, 16, true},
     }};
-    tracker.AppendDispatch(false, 0, overflow_bufs, {}, false, false);
+    tracker.AppendDispatch(false, 0, overflow_bufs, {}, false, false, false);
     Check(tracker.HasUntracked() && tracker.ConflictsWithBuffer(99, 0, 16, 0x9000, 16, false),
           "exceeding MaxBuffers saturates conservatively and forces barrier on next consumer");
 
@@ -1476,6 +1476,24 @@ void TestComputeBatchTracker() {
               !tracker.HasBufferWrites() && !tracker.MayConflictWithReadDevRange(0x2000, 64) &&
               tracker.ExtraStages() == 0u,
           "Reset clears all pending compute state and write bounds");
+
+    // Images read through a runtime table have no list: writing any image must wait for them
+    tracker.AppendDispatch(false, 0u, {}, {}, false, false, true);
+    Check(tracker.HasImages() && !tracker.HasImageWrites(),
+          "runtime table reads count as images, not as writes");
+    Check(tracker.ConflictsWithImage(77, ~0u, true) && !tracker.ConflictsWithImage(77, 77, false),
+          "any image write conflicts with pending runtime table reads, a read does not");
+    const std::array<ImgSpan, 1> table_write{{ImgSpan{78, 78, true}}};
+    const std::array<ImgSpan, 1> table_read{{ImgSpan{78, 78, false}}};
+    Check(tracker.ConflictsWithDispatch({}, table_write, false, false) &&
+              !tracker.ConflictsWithDispatch({}, table_read, false, true),
+          "a dispatch that writes an image waits for pending runtime table reads");
+    // The property outlives later dispatches of the burst, and Reset forgets it
+    tracker.AppendDispatch(false, 0u, {}, table_read, false, false, false);
+    Check(tracker.ConflictsWithImage(79, 79, true), "runtime table reads last for the burst");
+    tracker.Reset();
+    Check(!tracker.HasImages() && !tracker.ConflictsWithImage(77, ~0u, true),
+          "Reset clears runtime table reads");
 }
 
 } // namespace

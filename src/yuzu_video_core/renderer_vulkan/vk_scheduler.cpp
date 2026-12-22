@@ -294,15 +294,14 @@ void Scheduler::BeginPendingPass() {
 }
 
 bool Scheduler::RequestOutsideRenderPassOperationContext(
-    VkPipelineStageFlags extra_src_stages, const VkMemoryBarrier* extra_memory_barrier,
-    bool keep_pending_compute) {
+    VkPipelineStageFlags extra_src_stages, const VkMemoryBarrier* extra_memory_barrier) {
     static constexpr VkMemoryBarrier COMPUTE_AND_WRITE_BARRIER{
         .sType = VK_STRUCTURE_TYPE_MEMORY_BARRIER,
         .pNext = nullptr,
         .srcAccessMask = VK_ACCESS_MEMORY_WRITE_BIT,
         .dstAccessMask = VK_ACCESS_MEMORY_READ_BIT | VK_ACCESS_MEMORY_WRITE_BIT,
     };
-    if (!keep_pending_compute && has_pending_compute) {
+    if (has_pending_compute) {
         if (state.renderpass != VK_NULL_HANDLE) {
             extra_src_stages |=
                 VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT |

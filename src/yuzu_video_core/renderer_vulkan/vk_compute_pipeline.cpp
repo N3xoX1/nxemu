@@ -370,11 +370,8 @@ void ComputePipeline::Configure(const VideoCommon::IR::ComputeCommand& qmd,
         [&out_accesses](VkBuffer buf, u64 off, u64 sz, DAddr da, u32 dsz, bool is_w) {
             out_accesses.PushBuffer(buf, off, sz, da, dsz, is_w);
         });
-    if (info.write_tracking_slots != 0) {
-        out_accesses.PushBuffer(buffer_cache.WriteTrackBitmap(), 0,
-                                Shader::Backend::SPIRV::WRITE_TRACK_WORDS * sizeof(u32), 0, 0,
-                                true);
-    }
+    // The write tracking bitmap is left out: shaders only set its bits with atomics, in any order,
+    // and its readback starts with a full barrier.
     for (const VideoCommon::ImageViewInOut& vw : views) {
         if (vw.id != VideoCommon::NULL_IMAGE_VIEW_ID) {
             const ImageView& iv = texture_cache.GetImageView(vw.id);

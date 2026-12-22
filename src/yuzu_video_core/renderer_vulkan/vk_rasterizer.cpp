@@ -850,6 +850,7 @@ void RasterizerVulkan::DispatchCompute(const VideoCommon::IR::ComputeCommand& co
         // End any open render pass before configuring compute binds, folding any earlier
         // pending compute barrier into EndRenderPass at zero extra barrier cost.
         scheduler.RequestOutsideRenderPassOperationContext(IdleBarrierStages());
+        scheduler.MarkExecutionIdle();
     }
     VideoCommon::Coherence::ScopedDependencyCommand dep_cmd;
     if (coherence_manager.DependenciesEnabled()) [[unlikely]] {
@@ -863,7 +864,7 @@ void RasterizerVulkan::DispatchCompute(const VideoCommon::IR::ComputeCommand& co
                           .gpu_mapping_gen = gpu_memory ? gpu_memory->MappingGeneration() : 0,
                       });
     }
-    static thread_local ComputeDispatchAccesses dispatch_accesses{};
+    ComputeDispatchAccesses& dispatch_accesses = compute_accesses;
     pipeline->Configure(command, *gpu_memory, scheduler, buffer_cache, texture_cache,
                         dispatch_accesses);
     // Compute write visibility is published lazily by Scheduler::PendingCompute() on the first
@@ -909,7 +910,7 @@ void RasterizerVulkan::DispatchCompute(const VideoCommon::IR::ComputeCommand& co
         scheduler.RecordPendingComputeDispatch(
             was_idle, VK_PIPELINE_STAGE_DRAW_INDIRECT_BIT, dispatch_accesses.Buffers(),
             dispatch_accesses.Images(), dispatch_accesses.untracked,
-            dispatch_accesses.has_image_writes);
+            dispatch_accesses.has_image_writes, dispatch_accesses.dynamic_image_reads);
         pipeline->FinishRuntimeImageWrites(scheduler, texture_cache);
         update_images_written_by_buffers();
         return;
@@ -928,7 +929,8 @@ void RasterizerVulkan::DispatchCompute(const VideoCommon::IR::ComputeCommand& co
     });
     scheduler.RecordPendingComputeDispatch(was_idle, 0U, dispatch_accesses.Buffers(),
                                            dispatch_accesses.Images(), dispatch_accesses.untracked,
-                                           dispatch_accesses.has_image_writes);
+                                           dispatch_accesses.has_image_writes,
+                                           dispatch_accesses.dynamic_image_reads);
     pipeline->FinishRuntimeImageWrites(scheduler, texture_cache);
     update_images_written_by_buffers();
 }
@@ -1504,13 +1506,10 @@ void RasterizerVulkan::WaitForIdle() {
             .srcAccessMask = VK_ACCESS_MEMORY_WRITE_BIT,
             .dstAccessMask = VK_ACCESS_MEMORY_READ_BIT | VK_ACCESS_MEMORY_WRITE_BIT,
         };
-        const VkPipelineStageFlags stages =
-            IdleBarrierStages() |
-            (had_pending_compute
-                 ? static_cast<VkPipelineStageFlags>(scheduler.PendingCompute().ExtraStages())
-                 : 0U);
+        // The idle stages include those of the pending dispatches
         scheduler.ClearPendingComputeBarrier();
-        if (scheduler.RequestOutsideRenderPassOperationContext(stages, &WRITE_BARRIER, true)) {
+        if (scheduler.RequestOutsideRenderPassOperationContext(IdleBarrierStages(),
+                                                               &WRITE_BARRIER)) {
             has_storage_writes = false;
             image_write_stages = 0;
         } else {
@@ -1593,25 +1592,19 @@ void RasterizerVulkan::FragmentBarrier() {
     // barrier so an immediately following WaitForIdle / invalidate_texture_data_cache does not
     // emit a second full-pipeline barrier.
     // The idle stages include every shader stage that can have written an image.
-    const bool had_pending_compute = scheduler.HasPendingComputeBarrier();
-    const VkPipelineStageFlags extra_stages =
-        IdleBarrierStages() |
-        (had_pending_compute
-             ? static_cast<VkPipelineStageFlags>(scheduler.PendingCompute().ExtraStages())
-             : 0U);
-    const VkMemoryBarrier* const extra_barrier =
-        (has_storage_writes || had_pending_compute)
-            ? &WRITE_BARRIER
-            : (image_write_stages != 0 ? &IMAGE_WRITE_BARRIER : nullptr);
-    if (scheduler.RequestOutsideRenderPassOperationContext(extra_stages, extra_barrier, true)) {
+    if (scheduler.IsInsideRenderPass()) {
+        const VkMemoryBarrier* const extra_barrier =
+            has_storage_writes ? &WRITE_BARRIER
+                               : (image_write_stages != 0 ? &IMAGE_WRITE_BARRIER : nullptr);
+        // Pending compute is published by the same barrier
+        scheduler.RequestOutsideRenderPassOperationContext(IdleBarrierStages(), extra_barrier);
         has_storage_writes = false;
-        scheduler.ClearPendingComputeBarrier();
         image_write_stages = 0;
         scheduler.MarkExecutionIdle();
         return;
     }
 
-    if (had_pending_compute && scheduler.PendingCompute().HasImageWrites()) {
+    if (scheduler.HasPendingComputeBarrier() && scheduler.PendingCompute().HasImageWrites()) {
         scheduler.FlushPendingComputeBarrier();
     }
 

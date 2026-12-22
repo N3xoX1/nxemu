@@ -303,6 +303,8 @@ private:
     void IdleBarrier(bool publish_writes);
 
     VkPipelineStageFlags image_write_stages{};
+    /// What the dispatch being recorded reads and writes. Kept here as it is large.
+    ComputeDispatchAccesses compute_accesses{};
     /// Graphics shaders wrote to buffers or images since the last idle barrier
     bool has_storage_writes{};
     VideoCommon::IR::BlockId previous_targets{};
