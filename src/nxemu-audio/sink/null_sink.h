@@ -27,9 +27,8 @@ public:
     ~NullSinkStreamImpl() override {}
 
     void AppendBuffer(SinkBuffer& buffer, std::span<s16>) override {
-        // Only the buffer is queued, for its timing. The samples are never played, and
-        // SinkStream::AppendBuffer would scale them in place, in the game's own memory for
-        // audio out.
+        // Queue only the buffer, for its timing: AppendBuffer would scale the samples in place, in
+        // the game's own memory for audio out.
         SinkStream::AppendBuffer(buffer, {});
     }
     void Start(bool) override {
@@ -48,9 +47,8 @@ public:
     }
 
 private:
-    /// Plays queued output into nothing, or captures silence, at the device rate. The audio
-    /// renderer waits only for free queue space, so without it the renderer would run as fast
-    /// as the game answers, and captured buffers would never be released.
+    // Plays output into nothing, or captures silence, at the device rate. Without it the renderer
+    // would run as fast as the game answers, and captured buffers would never be released.
     void Consume(std::stop_token stop_token) {
         Common::SetCurrentThreadName("NullSinkStream");
         constexpr std::chrono::microseconds period{TargetSampleCount * 1'000'000ULL /
@@ -75,15 +73,12 @@ private:
         }
     }
 
-    /// Held while a block is consumed, so that Stop and ClearQueue wait for it
+    // Held while a block is consumed, so that Stop and ClearQueue wait for it
     std::mutex consume_mutex;
     std::jthread consumer;
 };
 
-/**
- * A sink for when no audio out is wanted: output is played in real time into nothing and
- * capture returns silence.
- */
+// For when no audio out is wanted: output plays in real time into nothing, capture is silent.
 class NullSink final : public Sink {
 public:
     explicit NullSink(std::string_view) {}

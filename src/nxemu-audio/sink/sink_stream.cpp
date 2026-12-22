@@ -123,11 +123,8 @@ std::vector<s16> SinkStream::ReleaseBuffer(u64 num_samples)
 
     std::vector<s16> samples{samples_buffer.Pop(num_samples)};
 
-    // TODO: Up-mix to 6 channels if the game expects it.
-    // For audio input this is unlikely to ever be the case though.
 
-    // Incoming mic volume seems to always be very quiet, so multiply by an additional 8 here.
-    // TODO: Play with this and find something that works better.
+    // Mic input is very quiet, hence the extra factor of 8.
     f32 volume{system_volume * device_volume * 8};
     for (u32 i = 0; i < samples.size(); i++)
     {
@@ -160,8 +157,7 @@ void SinkStream::ProcessAudioIn(std::span<const s16> input_buffer, std::size_t n
     const std::size_t frame_size_bytes = frame_size * sizeof(s16);
     size_t frames_written{0};
 
-    // If we're paused or going to shut down, we don't want to consume buffers as coretiming is
-    // paused and we'll desync, so just return.
+    // Core timing is paused, so consuming buffers now would desync.
     if (host.IsPaused() || host.IsShuttingDown())
     {
         return;
@@ -169,24 +165,19 @@ void SinkStream::ProcessAudioIn(std::span<const s16> input_buffer, std::size_t n
 
     while (frames_written < num_frames)
     {
-        // If the playing buffer has been consumed or has no frames, we need a new one
         if (playing_buffer.consumed || playing_buffer.frames == 0)
         {
             if (!queue.try_dequeue(playing_buffer))
             {
-                // If no buffer was available we've underrun, just push the samples and
-                // continue.
+                // No buffer to fill: keep the samples in the ring anyway.
                 samples_buffer.Push(&input_buffer[frames_written * frame_size],
                                     (num_frames - frames_written) * frame_size);
                 frames_written = num_frames;
                 continue;
             }
-            // Successfully dequeued a new buffer.
             queued_buffers--;
         }
 
-        // Get the minimum frames available between the currently playing buffer, and the
-        // amount we have left to fill
         size_t frames_available{std::min<u64>(playing_buffer.frames - playing_buffer.frames_played,
                                               num_frames - frames_written)};
 
@@ -196,8 +187,6 @@ void SinkStream::ProcessAudioIn(std::span<const s16> input_buffer, std::size_t n
         frames_written += frames_available;
         playing_buffer.frames_played += frames_available;
 
-        // If that's all the frames in the current buffer, add its samples and mark it as
-        // consumed
         if (playing_buffer.frames_played >= playing_buffer.frames)
         {
             playing_buffer.consumed = true;
@@ -208,7 +197,6 @@ void SinkStream::ProcessAudioIn(std::span<const s16> input_buffer, std::size_t n
         std::memcpy(&last_frame[0], &input_buffer[(frames_written - 1) * frame_size], frame_size_bytes);
     }
 
-    // update sample counts fuer audio-ins
     {
         std::scoped_lock lk{sample_count_lock};
         last_sample_count_update_time = std::chrono::nanoseconds{host.GlobalTimeNs()};
@@ -229,8 +217,7 @@ void SinkStream::ProcessAudioOutAndRender(std::span<s16> output_buffer, std::siz
         return;
     }
 
-    // If we're paused or going to shut down, we don't want to consume buffers as coretiming is
-    // paused and we'll desync, so just play silence.
+    // Core timing is paused, so consuming buffers now would desync; play silence.
     if (host.IsPaused() || host.IsShuttingDown())
     {
         if (host.IsShuttingDown())
@@ -254,14 +241,12 @@ void SinkStream::ProcessAudioOutAndRender(std::span<s16> output_buffer, std::siz
 
     while (frames_written < num_frames)
     {
-        // If the playing buffer has been consumed or has no frames, we need a new one
         if (playing_buffer.consumed || playing_buffer.frames == 0)
         {
             if (!queue.try_dequeue(playing_buffer))
             {
-                // If no buffer was available we've underrun. Decay last_frame smoothly toward
-                // silence (time constant ~5 ms at 48 kHz) instead of holding a flat DC offset.
-                // A faster fall is itself a click; resumption cross-fades from this level.
+                // Underrun: fade last_frame out over ~5 ms, not hold a DC offset; a faster fall is
+                // itself a click, and resuming cross-fades from this level.
                 for (size_t i = frames_written; i < num_frames; i++)
                 {
                     for (size_t ch = 0; ch < frame_size; ch++)
@@ -275,7 +260,6 @@ void SinkStream::ProcessAudioOutAndRender(std::span<s16> output_buffer, std::siz
                 frames_written = num_frames;
                 continue;
             }
-            // Successfully dequeued a new buffer.
             queued_buffers--;
 
             {
@@ -285,8 +269,6 @@ void SinkStream::ProcessAudioOutAndRender(std::span<s16> output_buffer, std::siz
             release_cv.notify_one();
         }
 
-        // Get the minimum frames available between the currently playing buffer, and the
-        // amount we have left to fill
         size_t frames_available{std::min<u64>(playing_buffer.frames - playing_buffer.frames_played,
                                               num_frames - frames_written)};
 
@@ -346,8 +328,6 @@ void SinkStream::ProcessAudioOutAndRender(std::span<s16> output_buffer, std::siz
         actual_frames_written += frames_available;
         playing_buffer.frames_played += frames_available;
 
-        // If that's all the frames in the current buffer, add its samples and mark it as
-        // consumed
         if (playing_buffer.frames_played >= playing_buffer.frames)
         {
             playing_buffer.consumed = true;

@@ -51,7 +51,7 @@ std::string ToUtf8(CFStringRef string) {
     return out;
 }
 
-/// Reads a CFString property of an output device, empty if it has none.
+// Reads a CFString property of an output device, empty if it has none.
 std::string OutputString(AudioDeviceID device, AudioObjectPropertySelector selector,
                          AudioValueTranslation* translation = nullptr) {
     const AudioObjectPropertyAddress address{selector, kAudioObjectPropertyScopeOutput,
@@ -72,8 +72,8 @@ std::string OutputString(AudioDeviceID device, AudioObjectPropertySelector selec
     return out;
 }
 
-/// Whether an output device carries this name: SDL uses the device's name, cubeb the name of
-/// its current data source when it has one, such as "MacBook Pro Speakers".
+// Whether an output device carries this name: SDL uses the device's name, cubeb the name of
+// its current data source when it has one, such as "MacBook Pro Speakers".
 bool OutputNamed(AudioDeviceID device, std::string_view name) {
     const AudioObjectPropertyAddress streams{kAudioDevicePropertyStreams,
                                              kAudioObjectPropertyScopeOutput,
@@ -131,10 +131,8 @@ AudioDeviceID FindOutput(std::string_view name) {
     return device;
 }
 
-/// The positions a 5.1 stream reaches through a device layout. Core Audio's own channel map
-/// covers layouts given as descriptions, standard tags or bitmaps, and matches what the output
-/// unit plays. It fails on a layout with no known speaker, such as the unlabelled channels of
-/// an interface nobody set up: no position then.
+// The positions a 5.1 stream reaches through a device layout, from Core Audio's channel map.
+// It fails on a layout with no known speaker, such as an interface nobody set up.
 u32 MacSpeakersOfLayout(const AudioChannelLayout& layout) {
     AudioChannelLayout surround{};
     surround.mChannelLayoutTag = kAudioChannelLayoutTag_MPEG_5_1_A;
@@ -165,7 +163,7 @@ u32 MacSpeakersOfLayout(const AudioChannelLayout& layout) {
     return speakers;
 }
 
-/// The positions of the device's preferred layout, std::nullopt when it has none to read.
+// The positions of the device's preferred layout, std::nullopt when it has none to read.
 std::optional<u32> MappedSpeakers(AudioDeviceID device) {
     const AudioObjectPropertyAddress address{kAudioDevicePropertyPreferredChannelLayout,
                                              kAudioObjectPropertyScopeOutput,
@@ -219,7 +217,7 @@ struct ComRelease {
 template <typename T>
 using ComPtr = std::unique_ptr<T, ComRelease>;
 
-/// The positions of a WAVEFORMATEXTENSIBLE channel mask.
+// The positions of a WAVEFORMATEXTENSIBLE channel mask.
 u32 SpeakersOfMask(DWORD mask) {
     constexpr std::pair<DWORD, u32> positions[]{
         {0x1, Speaker::FrontLeft},     {0x2, Speaker::FrontRight},
@@ -236,7 +234,7 @@ u32 SpeakersOfMask(DWORD mask) {
     return speakers;
 }
 
-/// The active playback endpoint with this friendly name, the name cubeb and SDL list.
+// The active playback endpoint with this friendly name, the name cubeb and SDL list.
 ComPtr<IMMDevice> FindEndpoint(IMMDeviceEnumerator& enumerator, std::string_view name) {
     IMMDeviceCollection* raw_collection = nullptr;
     if (FAILED(enumerator.EnumAudioEndpoints(eRender, DEVICE_STATE_ACTIVE, &raw_collection))) {
@@ -354,8 +352,8 @@ struct SpeakerLayout::Impl {
 
 namespace {
 
-/// The positions of a PulseAudio channel map. PipeWire serves the same protocol; the AUX
-/// channels of a pro-audio profile have no position.
+// The positions of a PulseAudio channel map. PipeWire serves the same protocol; the AUX
+// channels of a pro-audio profile have no position.
 u32 SpeakersOfMap(const pa_channel_map& map) {
     u32 speakers = 0;
     for (u8 i = 0; i < map.channels && i < PA_CHANNELS_MAX; ++i) {
@@ -400,8 +398,8 @@ struct SinkLookup {
 
 } // namespace
 
-/// A client of the sound server, loaded at run time as cubeb does, so that a system without
-/// libpulse still runs. Connected once and kept, with a bounded wait for every answer.
+// A client of the sound server, loaded at run time as cubeb does, so that a system without
+// libpulse still runs. Connected once and kept, with a bounded wait for every answer.
 struct SpeakerLayout::Impl {
     ~Impl() {
         Disconnect();
@@ -435,7 +433,7 @@ private:
         }
     }
 
-    /// cubeb and SDL list a sink by its description.
+    // cubeb and SDL list a sink by its description.
     static void OnSink(pa_context*, const pa_sink_info* info, int eol, void* userdata) {
         if (eol != 0 || info == nullptr) {
             return;
@@ -516,7 +514,7 @@ private:
         }
     }
 
-    /// Runs the loop once, waiting no later than the deadline.
+    // Runs the loop once, waiting no later than the deadline.
     bool Iterate(std::chrono::steady_clock::time_point deadline) {
         const std::chrono::microseconds left =
             std::chrono::duration_cast<std::chrono::microseconds>(deadline -
@@ -528,8 +526,8 @@ private:
                pa_mainloop_poll(loop) >= 0 && pa_mainloop_dispatch(loop) >= 0;
     }
 
-    /// Waits for an operation, cancelling it at the deadline so that its callback, which
-    /// points to the caller's stack, never runs later.
+    // Waits for an operation, cancelling it at the deadline so that its callback, which
+    // points to the caller's stack, never runs later.
     bool Wait(pa_operation* operation, std::chrono::steady_clock::time_point deadline) {
         if (!operation) {
             return false;
@@ -560,7 +558,7 @@ private:
 
 #else
 
-/// No speaker layout to read: outputs play stereo.
+// No speaker layout to read: outputs play stereo.
 struct SpeakerLayout::Impl {
     std::optional<u32> Query(std::string_view) {
         return std::nullopt;

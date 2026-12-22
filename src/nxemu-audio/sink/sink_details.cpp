@@ -25,13 +25,9 @@ struct SinkDetails {
     using ListDevicesFn = std::vector<std::string> (*)(bool);
     using SuitableFn = bool (*)();
 
-    /// Name for this sink.
     AudioEngine id;
-    /// A method to call to construct an instance of this type of sink.
     FactoryFn factory;
-    /// A method to call to list available devices.
     ListDevicesFn list_devices;
-    /// Check whether this backend is suitable to be used.
     SuitableFn is_suitable;
 };
 
@@ -76,8 +72,7 @@ const SinkDetails& GetOutputSinkDetails(AudioEngine sink_id) {
     const SinkDetails* iter = FindBackend(sink_id);
 
     if (sink_id == AudioEngine::Auto) {
-        // Auto-select a backend. Use the sink details ordering, preferring cubeb first, checking
-        // that the backend is available and suitable to use.
+        // Use the first backend in sink_details that is available and suitable.
         for (const SinkDetails& details : sink_details) {
             if (details.is_suitable()) {
                 iter = &details;
