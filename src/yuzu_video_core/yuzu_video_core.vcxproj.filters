@@ -715,6 +715,9 @@
     <ClInclude Include="textures\bcn.h">
       <Filter>Header Files\textures</Filter>
     </ClInclude>
+    <ClInclude Include="textures\unswizzle_workers.h">
+      <Filter>Header Files\textures</Filter>
+    </ClInclude>
     <ClInclude Include="textures\decoders.h">
       <Filter>Header Files\textures</Filter>
     </ClInclude>

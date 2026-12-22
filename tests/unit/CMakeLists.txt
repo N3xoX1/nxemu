@@ -296,6 +296,14 @@ if(NOT MSVC)
 endif()
 nxemu_unit_test(test_session_lifecycle)
 
+add_executable(test_parallel_unswizzle parallel_unswizzle/unswizzle.cpp
+    "${CMAKE_SOURCE_DIR}/src/yuzu_video_core/textures/decoders.cpp")
+target_include_directories(test_parallel_unswizzle PRIVATE "${CMAKE_SOURCE_DIR}/src"
+    "${CMAKE_SOURCE_DIR}/src/nxemu-video" "${CMAKE_SOURCE_DIR}/external/boost"
+    "${CMAKE_SOURCE_DIR}/external/fmt/include")
+target_link_libraries(test_parallel_unswizzle PRIVATE nxemu_test_support common fmt::fmt Threads::Threads)
+nxemu_unit_test(test_parallel_unswizzle)
+
 add_executable(test_query_fences query_fences/fences.cpp
     "${CMAKE_SOURCE_DIR}/src/yuzu_video_core/lifetime/resource_lifetime.cpp")
 target_include_directories(test_query_fences BEFORE PRIVATE

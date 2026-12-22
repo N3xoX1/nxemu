@@ -402,6 +402,7 @@ add_library(video_core STATIC
     textures/bcn.h
     textures/decoders.cpp
     textures/decoders.h
+    textures/unswizzle_workers.h
     textures/texture.cpp
     textures/texture.h
     textures/workers.cpp

@@ -266,6 +266,7 @@
     <ClInclude Include="textures\bcn.h" />
     <ClInclude Include="textures\decoders.h" />
     <ClInclude Include="textures\texture.h" />
+    <ClInclude Include="textures\unswizzle_workers.h" />
     <ClInclude Include="textures\workers.h" />
     <ClInclude Include="texture_cache\accelerated_swizzle.h" />
     <ClInclude Include="texture_cache\decode_bc.h" />
