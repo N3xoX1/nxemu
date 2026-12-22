@@ -372,7 +372,10 @@ Shader::RuntimeInfo MakeRuntimeInfo(std::span<const Shader::IR::Program> program
     return info;
 }
 
-size_t GetTotalPipelineWorkers() {
+size_t GetTotalPipelineWorkers(const Device& device) {
+    if (device.HasBrokenParallelShaderCompiling()) {
+        return 1ULL;
+    }
     const size_t max_core_threads =
         std::max<size_t>(static_cast<size_t>(std::thread::hardware_concurrency()), 2ULL) - 1ULL;
 #ifdef ANDROID
@@ -381,7 +384,9 @@ size_t GetTotalPipelineWorkers() {
     if (max_core_threads <= free_cores) {
         return 1ULL;
     }
-    return max_core_threads - free_cores;
+    const size_t workers = max_core_threads - free_cores;
+    // Builds also run during the game, which needs the fast cores
+    return device.GetDriverID() == VK_DRIVER_ID_QUALCOMM_PROPRIETARY ? std::min<size_t>(workers, 2ULL) : workers;
 #else
     return max_core_threads;
 #endif
@@ -843,10 +848,10 @@ PipelineCache::PipelineCache(Tegra::MaxwellDeviceMemoryManager& device_memory_,
       texture_cache{texture_cache_}, shader_notify{shader_notify_},
       use_asynchronous_shaders{videoSettings.use_asynchronous_shaders},
       use_vulkan_pipeline_cache{videoSettings.use_vulkan_driver_pipeline_cache},
-      workers(device.HasBrokenParallelShaderCompiling() ? 1ULL : GetTotalPipelineWorkers(),
-              "VkPipelineBuilder"),
+      workers(GetTotalPipelineWorkers(device),
+              "VkPipelineBuilder", {}, Common::ThreadPriority::Normal, Common::CompilerStackSize),
       serialization_thread(1, "VkPipelineSerialization", {}, Common::ThreadPriority::Low),
-      runtime_builds(device.HasBrokenParallelShaderCompiling() ? 1ULL : GetTotalPipelineWorkers()) {
+      runtime_builds(GetTotalPipelineWorkers(device)) {
     // This pass prepares GPU-driven indirect draws only when geometry shaders are emulated
     // in compute. Native geometry shaders never use it, so avoid compiling an unused shader.
     if (!device.IsGeometryShaderSupported()) {

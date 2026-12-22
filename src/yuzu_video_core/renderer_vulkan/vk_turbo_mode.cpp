@@ -149,6 +149,11 @@ void TurboMode::Run(std::stop_token stop_token) {
 #if defined(_M_ARM64) || defined(ARCHITECTURE_arm64)
         adrenotools_set_turbo(true);
 #endif
+        // Renew the setting at a low rate: without a GPU fence to wait for, this loop would keep a
+        // CPU core busy while the game submits work.
+        if (!Common::StoppableTimedWait(stop_token, std::chrono::milliseconds{100})) {
+            break;
+        }
 #else
         // Reset the fence.
         fence.Reset();

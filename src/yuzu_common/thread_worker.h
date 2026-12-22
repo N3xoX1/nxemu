@@ -15,6 +15,7 @@
 #include <queue>
 
 #include "common/polyfill_thread.h"
+#include "common/stack_thread.h"
 #include "common/thread.h"
 #include "common/unique_function.h"
 
@@ -36,7 +37,8 @@ class StatefulThreadWorker {
 
 public:
     explicit StatefulThreadWorker(size_t num_workers, std::string name, StateMaker func = {},
-                                  ThreadPriority priority = ThreadPriority::Normal)
+                                  ThreadPriority priority = ThreadPriority::Normal,
+                                  size_t stack_size = 0)
         : workers_queued{num_workers}, thread_name{std::move(name)} {
         const auto lambda = [this, func, priority](std::stop_token stop_token) {
             Common::SetCurrentThreadName(thread_name.c_str());
@@ -73,7 +75,7 @@ public:
         };
         threads.reserve(num_workers);
         for (size_t i = 0; i < num_workers; ++i) {
-            threads.emplace_back(lambda);
+            threads.emplace_back(stack_size, lambda);
         }
     }
 
@@ -118,7 +120,7 @@ private:
     std::atomic<size_t> workers_stopped{};
     std::atomic<size_t> workers_queued{};
     std::string thread_name;
-    std::vector<std::jthread> threads;
+    std::vector<StackThread> threads;
 };
 
 using ThreadWorker = StatefulThreadWorker<>;

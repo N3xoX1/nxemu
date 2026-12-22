@@ -1,0 +1,5 @@
+add_executable(test_stack_thread stack_thread.cpp)
+target_include_directories(test_stack_thread PRIVATE "${CMAKE_SOURCE_DIR}/src")
+target_compile_features(test_stack_thread PRIVATE cxx_std_20)
+target_link_libraries(test_stack_thread PRIVATE common Threads::Threads)
+nxemu_unit_test(test_stack_thread)

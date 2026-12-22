@@ -80,6 +80,16 @@ public:
         last_depth_bias_enable = UNKNOWN_BOOL;
     }
 
+    /// Makes the next draw record all the core dynamic state again. Buffers stay bound.
+    void InvalidateDynamicState() {
+        for (const int flag : {Dirty::Viewports, Dirty::Scissors, Dirty::DepthBias, Dirty::BlendConstants,
+                               Dirty::DepthBounds, Dirty::StencilProperties, Dirty::StencilReference,
+                               Dirty::StencilWriteMask, Dirty::StencilCompare, Dirty::LineWidth}) {
+            (*flags)[flag] = true;
+        }
+        stencil_reset = true;
+    }
+
     void InvalidateViewports() {
         (*flags)[Dirty::Viewports] = true;
     }

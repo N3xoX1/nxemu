@@ -390,7 +390,14 @@ void ArmNce::SetContext(const CpuThreadContext & ctx)
 #if !defined(__APPLE__)
 void ArmNce::SignalInterrupt(IKernelThread * thread)
 {
-    m_guest_ctx.esr_el1.fetch_or((uint64_t)CpuHaltReason::BreakLoop);
+    constexpr uint64_t BreakLoop = static_cast<uint64_t>(CpuHaltReason::BreakLoop);
+
+    // The core stops for the interrupt already requested. Its sender holds the lock until the core
+    // receives it, possibly after a fault that waits on the GPU: waiting here could deadlock.
+    if ((m_guest_ctx.esr_el1.fetch_or(BreakLoop) & BreakLoop) != 0)
+    {
+        return;
+    }
 
     NativeExecutionParameters * params = &thread->GetNativeExecutionParameters();
     LockThreadParameters(params);
