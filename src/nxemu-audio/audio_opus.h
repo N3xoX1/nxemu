@@ -1,9 +1,9 @@
 #pragma once
 
 #include <mutex>
-#include <nxemu-module-spec/audio.h>
 #include <nxemu-audio/adsp/apps/opus/opus_decoder.h>
 #include <nxemu-audio/adsp/apps/opus/shared_memory.h>
+#include <nxemu-module-spec/audio.h>
 
 class AudioOpus : public IAudioOpus
 {

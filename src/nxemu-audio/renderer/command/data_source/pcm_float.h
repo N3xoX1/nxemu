@@ -9,16 +9,19 @@
 #include "nxemu-audio/renderer/command/icommand.h"
 #include "yuzu_common/common_types.h"
 
-namespace AudioCore::ADSP::AudioRenderer {
+namespace AudioCore::ADSP::AudioRenderer
+{
 class CommandListProcessor;
 }
 
-namespace AudioCore::Renderer {
+namespace AudioCore::Renderer
+{
 
-struct PcmFloatDataSourceVersion1Command : CommandHeader {
-    void Dump(const AudioRenderer::CommandListProcessor& processor, std::string& string);
-    void Process(const AudioRenderer::CommandListProcessor& processor);
-    bool Verify(const AudioRenderer::CommandListProcessor& processor);
+struct PcmFloatDataSourceVersion1Command : CommandHeader
+{
+    void Dump(const AudioRenderer::CommandListProcessor & processor, std::string & string);
+    void Process(const AudioRenderer::CommandListProcessor & processor);
+    bool Verify(const AudioRenderer::CommandListProcessor & processor);
 
     SrcQuality src_quality;
     s16 output_index;
@@ -31,10 +34,11 @@ struct PcmFloatDataSourceVersion1Command : CommandHeader {
     WorkbufferOffset voice_state{NoWorkbufferOffset}; // Written back to the game after each call
 };
 
-struct PcmFloatDataSourceVersion2Command : CommandHeader {
-    void Dump(const AudioRenderer::CommandListProcessor& processor, std::string& string);
-    void Process(const AudioRenderer::CommandListProcessor& processor);
-    bool Verify(const AudioRenderer::CommandListProcessor& processor);
+struct PcmFloatDataSourceVersion2Command : CommandHeader
+{
+    void Dump(const AudioRenderer::CommandListProcessor & processor, std::string & string);
+    void Process(const AudioRenderer::CommandListProcessor & processor);
+    bool Verify(const AudioRenderer::CommandListProcessor & processor);
 
     SrcQuality src_quality;
     s16 output_index;

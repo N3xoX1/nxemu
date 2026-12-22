@@ -10,22 +10,26 @@
 #include <nxemu-module-spec/audio.h>
 #include <nxemu-module-spec/cpu.h>
 
+#include "common/polyfill_thread.h"
+#include "common/thread.h"
 #include "nxemu-audio/adsp/apps/audio_renderer/command_buffer.h"
 #include "nxemu-audio/adsp/apps/audio_renderer/command_list_processor.h"
 #include "nxemu-audio/adsp/mailbox.h"
-#include "yuzu_common/common_types.h"
-#include "common/polyfill_thread.h"
 #include "nxemu-audio/sink/reader_writer_queue.h"
-#include "common/thread.h"
+#include "yuzu_common/common_types.h"
 
-namespace AudioCore {
-namespace Sink {
+namespace AudioCore
+{
+namespace Sink
+{
 class Sink;
 }
 
-namespace ADSP::AudioRenderer {
+namespace ADSP::AudioRenderer
+{
 
-enum Message : u32 {
+enum Message : u32
+{
     Invalid = 0,
     MapUnmap_Map = 1,
     MapUnmap_MapResponse = 2,
@@ -41,9 +45,10 @@ enum Message : u32 {
     Shutdown = 52,
 };
 
-class AudioRenderer : public IAudioRenderer {
+class AudioRenderer : public IAudioRenderer
+{
 public:
-    explicit AudioRenderer(IAudioHost& host, Sink::Sink& sink);
+    explicit AudioRenderer(IAudioHost & host, Sink::Sink & sink);
     ~AudioRenderer();
 
     void Start() override;
@@ -56,8 +61,7 @@ public:
     void Send(Direction dir, u32 message);
     u32 Receive(Direction dir);
 
-    void SetCommandBuffer(s32 session_id, IMemory& memory, u8* workbuffer, u64 workbuffer_size,
-                          u64 offset, u64 size, bool reset) noexcept override;
+    void SetCommandBuffer(s32 session_id, IMemory & memory, u8 * workbuffer, u64 workbuffer_size, u64 offset, u64 size, bool reset) noexcept override;
     u32 RemainingCommandCount(s32 session_id) const noexcept override;
     void ClearRemainingCommandCount(s32 session_id) noexcept override;
     u64 RenderingStartTick(s32 session_id) const noexcept override;
@@ -69,14 +73,14 @@ private:
 
     void PostDSPClearCommandBuffer() noexcept;
 
-    IAudioHost& host;
-    Sink::Sink& sink;
+    IAudioHost & host;
+    Sink::Sink & sink;
     Mailbox mailbox;
     std::jthread main_thread{};
     std::atomic<bool> running{};
     std::array<CommandBuffer, MaxRendererSessions> command_buffers{};
     std::array<CommandListProcessor, MaxRendererSessions> command_list_processors{};
-    std::array<Sink::SinkStream*, MaxRendererSessions> streams{};
+    std::array<Sink::SinkStream *, MaxRendererSessions> streams{};
     u64 signalled_tick{0}; // In ns
 };
 

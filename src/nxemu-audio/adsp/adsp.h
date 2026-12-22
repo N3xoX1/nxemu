@@ -7,22 +7,26 @@
 #include "nxemu-audio/adsp/apps/opus/opus_decoder.h"
 #include "yuzu_common/common_types.h"
 
-namespace AudioCore {
-namespace Sink {
+namespace AudioCore
+{
+namespace Sink
+{
 class Sink;
 }
 
-namespace ADSP {
+namespace ADSP
+{
 
 // Only the AudioRenderer and OpusDecoder apps are emulated. Gmix, the final mixer, is skipped:
 // the host OS does the mixing.
-class ADSP {
+class ADSP
+{
 public:
-    explicit ADSP(IAudioHost& host, Sink::Sink& sink);
+    explicit ADSP(IAudioHost & host, Sink::Sink & sink);
     ~ADSP() = default;
 
-    AudioRenderer::AudioRenderer& AudioRenderer();
-    OpusDecoder::OpusDecoder& OpusDecoder();
+    AudioRenderer::AudioRenderer & AudioRenderer();
+    OpusDecoder::OpusDecoder & OpusDecoder();
 
 private:
     std::unique_ptr<AudioRenderer::AudioRenderer> audio_renderer{};

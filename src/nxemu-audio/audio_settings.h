@@ -1,9 +1,9 @@
 #pragma once
 
 #include <cstdint>
+#include <nxemu-audio/audio_types.h>
 #include <string>
 #include <string_view>
-#include <nxemu-audio/audio_types.h>
 
 struct AudioSettings
 {

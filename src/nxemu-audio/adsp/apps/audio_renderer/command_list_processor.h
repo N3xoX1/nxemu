@@ -13,39 +13,44 @@
 #include "nxemu-audio/renderer/command/command_list_header.h"
 #include "yuzu_common/common_types.h"
 
-namespace AudioCore {
-namespace Sink {
+namespace AudioCore
+{
+namespace Sink
+{
 class SinkStream;
 }
 
-namespace ADSP::AudioRenderer {
+namespace ADSP::AudioRenderer
+{
 
-class CommandListProcessor {
+class CommandListProcessor
+{
 public:
-    void Initialize(IAudioHost& host, IMemory& memory, u8* workbuffer, u64 workbuffer_size,
-                    u64 offset, u64 size, Sink::SinkStream* stream);
+    void Initialize(IAudioHost & host, IMemory & memory, u8 * workbuffer, u64 workbuffer_size, u64 offset, u64 size, Sink::SinkStream * stream);
 
     u32 GetRemainingCommandCount() const;
 
-    Sink::SinkStream* GetOutputSinkStream() const;
+    Sink::SinkStream * GetOutputSinkStream() const;
 
     void Process(u32 session_id);
 
     template <typename T>
-    T* WorkbufferAt(WorkbufferOffset offset) const {
-        if (offset == NoWorkbufferOffset) {
+    T * WorkbufferAt(WorkbufferOffset offset) const
+    {
+        if (offset == NoWorkbufferOffset)
+        {
             return nullptr;
         }
-        return reinterpret_cast<T*>(workbuffer + offset);
+        return reinterpret_cast<T *>(workbuffer + offset);
     }
 
-    IAudioHost* host{};
-    IMemory* memory{};
-    u8* workbuffer{};
+    IAudioHost * host{};
+    IMemory * memory{};
+    u8 * workbuffer{};
     u64 workbuffer_size{};
-    Sink::SinkStream* stream{};
-    Renderer::CommandListHeader* header{};
-    u8* commands{};
+    Sink::SinkStream * stream{};
+    Renderer::CommandListHeader * header{};
+    u8 * commands{};
     u64 commands_buffer_size{};
     u32 command_count{};
     u32 sample_count{};

@@ -11,12 +11,12 @@
 #include <span>
 #include <vector>
 
+#include "common/scope_exit.h"
 #include "nxemu-audio/audio_settings.h"
 #include "nxemu-audio/common/common.h"
+#include "nxemu-audio/renderer/fixed_point.h"
 #include "nxemu-audio/sink/sink_stream.h"
 #include "yuzu_common/common_types.h"
-#include "nxemu-audio/renderer/fixed_point.h"
-#include "common/scope_exit.h"
 
 namespace AudioCore::Sink
 {
@@ -123,13 +123,11 @@ std::vector<s16> SinkStream::ReleaseBuffer(u64 num_samples)
 
     std::vector<s16> samples{samples_buffer.Pop(num_samples)};
 
-
     // Mic input is very quiet, hence the extra factor of 8.
     f32 volume{system_volume * device_volume * 8};
     for (u32 i = 0; i < samples.size(); i++)
     {
-        samples[i] = static_cast<s16>(
-            std::clamp(static_cast<s32>(static_cast<f32>(samples[i]) * volume), min, max));
+        samples[i] = static_cast<s16>(std::clamp(static_cast<s32>(static_cast<f32>(samples[i]) * volume), min, max));
     }
 
     if (samples.size() < num_samples)
@@ -170,19 +168,16 @@ void SinkStream::ProcessAudioIn(std::span<const s16> input_buffer, std::size_t n
             if (!queue.try_dequeue(playing_buffer))
             {
                 // No buffer to fill: keep the samples in the ring anyway.
-                samples_buffer.Push(&input_buffer[frames_written * frame_size],
-                                    (num_frames - frames_written) * frame_size);
+                samples_buffer.Push(&input_buffer[frames_written * frame_size], (num_frames - frames_written) * frame_size);
                 frames_written = num_frames;
                 continue;
             }
             queued_buffers--;
         }
 
-        size_t frames_available{std::min<u64>(playing_buffer.frames - playing_buffer.frames_played,
-                                              num_frames - frames_written)};
+        size_t frames_available{std::min<u64>(playing_buffer.frames - playing_buffer.frames_played, num_frames - frames_written)};
 
-        samples_buffer.Push(&input_buffer[frames_written * frame_size],
-                            frames_available * frame_size);
+        samples_buffer.Push(&input_buffer[frames_written * frame_size], frames_available * frame_size);
 
         frames_written += frames_available;
         playing_buffer.frames_played += frames_available;
@@ -193,7 +188,8 @@ void SinkStream::ProcessAudioIn(std::span<const s16> input_buffer, std::size_t n
         }
     }
 
-    if (frames_written > 0) {
+    if (frames_written > 0)
+    {
         std::memcpy(&last_frame[0], &input_buffer[(frames_written - 1) * frame_size], frame_size_bytes);
     }
 
@@ -269,17 +265,13 @@ void SinkStream::ProcessAudioOutAndRender(std::span<s16> output_buffer, std::siz
             release_cv.notify_one();
         }
 
-        size_t frames_available{std::min<u64>(playing_buffer.frames - playing_buffer.frames_played,
-                                              num_frames - frames_written)};
+        size_t frames_available{std::min<u64>(playing_buffer.frames - playing_buffer.frames_played, num_frames - frames_written)};
 
         s16 * out = &output_buffer[frames_written * frame_size];
         const u32 channels = playing_buffer.channels;
         // Only the frames this buffer stored are read from the ring, so that the samples of the
         // next buffer stay for it.
-        const std::size_t stored_left =
-            playing_buffer.stored_frames > playing_buffer.frames_played
-                ? static_cast<std::size_t>(playing_buffer.stored_frames - playing_buffer.frames_played)
-                : 0;
+        const std::size_t stored_left = playing_buffer.stored_frames > playing_buffer.frames_played ? static_cast<std::size_t>(playing_buffer.stored_frames - playing_buffer.frames_played) : 0;
         const std::size_t stored = std::min(frames_available, stored_left);
         if (channels == frame_size)
         {
@@ -295,11 +287,9 @@ void SinkStream::ProcessAudioOutAndRender(std::span<s16> output_buffer, std::siz
                 const std::size_t frames = std::min(chunk_frames, frames_available - done);
                 const std::size_t from_ring = stored > done ? std::min(frames, stored - done) : 0;
                 const std::size_t wanted = frames * channels;
-                const std::size_t read =
-                    from_ring > 0 ? samples_buffer.Pop(convert_buffer.data(), from_ring * channels) : 0;
+                const std::size_t read = from_ring > 0 ? samples_buffer.Pop(convert_buffer.data(), from_ring * channels) : 0;
                 std::fill(convert_buffer.begin() + read, convert_buffer.begin() + wanted, s16{0});
-                ConvertFrames(convert_buffer.data(), channels, out + done * frame_size,
-                              static_cast<u32>(frame_size), frames);
+                ConvertFrames(convert_buffer.data(), channels, out + done * frame_size, static_cast<u32>(frame_size), frames);
             }
         }
 
@@ -317,8 +307,7 @@ void SinkStream::ProcessAudioOutAndRender(std::span<s16> output_buffer, std::siz
                 {
                     const s32 prev = last_frame[ch];
                     const s32 curr = out[f * frame_size + ch];
-                    out[f * frame_size + ch] =
-                        static_cast<s16>(prev + ((curr - prev) * alpha) / denom);
+                    out[f * frame_size + ch] = static_cast<s16>(prev + ((curr - prev) * alpha) / denom);
                 }
             }
             had_underrun = false;
@@ -334,8 +323,7 @@ void SinkStream::ProcessAudioOutAndRender(std::span<s16> output_buffer, std::siz
         }
     }
 
-    std::memcpy(&last_frame[0], &output_buffer[(frames_written - 1) * frame_size],
-                frame_size_bytes);
+    std::memcpy(&last_frame[0], &output_buffer[(frames_written - 1) * frame_size], frame_size_bytes);
 
     {
         std::scoped_lock lk{sample_count_lock};
@@ -350,8 +338,7 @@ u64 SinkStream::GetExpectedPlayedSampleCount()
     std::scoped_lock lk{sample_count_lock};
     std::chrono::nanoseconds cur_time{std::chrono::nanoseconds{host.GlobalTimeNs()}};
     std::chrono::nanoseconds time_delta{cur_time - last_sample_count_update_time};
-    u64 exp_played_sample_count{min_played_sample_count +
-                                (TargetSampleRate * time_delta) / std::chrono::seconds{1}};
+    u64 exp_played_sample_count{min_played_sample_count + (TargetSampleRate * time_delta) / std::chrono::seconds{1}};
 
     // Add 15ms of latency in sample reporting to allow for some leeway in scheduler timings
     return std::min<u64>(exp_played_sample_count, max_played_sample_count) + TargetSampleCount * 3;
@@ -360,12 +347,10 @@ u64 SinkStream::GetExpectedPlayedSampleCount()
 void SinkStream::WaitFreeSpace(std::stop_token stop_token)
 {
     std::unique_lock lk{release_mutex};
-    release_cv.wait_for(lk, std::chrono::milliseconds(5),
-                        [this]() { return paused || queued_buffers < max_queue_size; });
+    release_cv.wait_for(lk, std::chrono::milliseconds(5), [this]() { return paused || queued_buffers < max_queue_size; });
     if (queued_buffers > max_queue_size + 3)
     {
-        Common::CondvarWait(release_cv, lk, stop_token,
-                            [this] { return paused || queued_buffers < max_queue_size; });
+        Common::CondvarWait(release_cv, lk, stop_token, [this] { return paused || queued_buffers < max_queue_size; });
     }
 }
 

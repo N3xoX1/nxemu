@@ -2,9 +2,9 @@
 #include "audio_opus.h"
 #include "audio_settings.h"
 #include <algorithm>
+#include <common/thread.h>
 #include <nxemu-audio/sink/sink_details.h>
 #include <yuzu_common/logging/log.h>
-#include <common/thread.h>
 
 #ifdef _WIN32
 #include <objbase.h>

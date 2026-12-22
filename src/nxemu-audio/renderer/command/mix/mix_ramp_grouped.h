@@ -9,16 +9,19 @@
 #include "nxemu-audio/renderer/command/icommand.h"
 #include "yuzu_common/common_types.h"
 
-namespace AudioCore::ADSP::AudioRenderer {
+namespace AudioCore::ADSP::AudioRenderer
+{
 class CommandListProcessor;
 }
 
-namespace AudioCore::Renderer {
+namespace AudioCore::Renderer
+{
 
-struct MixRampGroupedCommand : CommandHeader {
-    void Dump(const AudioRenderer::CommandListProcessor& processor, std::string& string);
-    void Process(const AudioRenderer::CommandListProcessor& processor);
-    bool Verify(const AudioRenderer::CommandListProcessor& processor);
+struct MixRampGroupedCommand : CommandHeader
+{
+    void Dump(const AudioRenderer::CommandListProcessor & processor, std::string & string);
+    void Process(const AudioRenderer::CommandListProcessor & processor);
+    bool Verify(const AudioRenderer::CommandListProcessor & processor);
 
     u8 precision;
     u32 buffer_count;

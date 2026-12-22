@@ -3,16 +3,18 @@
 
 #pragma once
 
+#include "nxemu-audio/audio_types.h"
 #include <memory>
 #include <string>
 #include <string_view>
 #include <vector>
-#include "nxemu-audio/audio_types.h"
 
-namespace AudioCore {
+namespace AudioCore
+{
 class AudioManager;
 
-namespace Sink {
+namespace Sink
+{
 
 class Sink;
 

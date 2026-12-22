@@ -1,13 +1,13 @@
 #pragma once
 
 #include <atomic>
+#include <common/polyfill_thread.h>
 #include <memory>
 #include <mutex>
-#include <nxemu-module-spec/audio.h>
-#include <vector>
 #include <nxemu-audio/adsp/adsp.h>
 #include <nxemu-audio/sink/sink.h>
-#include <common/polyfill_thread.h>
+#include <nxemu-module-spec/audio.h>
+#include <vector>
 
 class AudioOpus;
 class AudioStream;
