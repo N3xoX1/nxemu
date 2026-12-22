@@ -10,7 +10,6 @@ enum class AudioEngine : u32
     Cubeb,
     Sdl2,
     Null,
-    Oboe,
 };
 
 } // namespace AudioCore::Sink

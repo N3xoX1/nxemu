@@ -145,7 +145,6 @@
     <ClInclude Include="sink\atomic_helpers.h" />
     <ClInclude Include="sink\cubeb_sink.h" />
     <ClInclude Include="sink\null_sink.h" />
-    <ClInclude Include="sink\oboe_sink.h" />
     <ClInclude Include="sink\reader_writer_queue.h" />
     <ClInclude Include="sink\ring_buffer.h" />
     <ClInclude Include="sink\sdl_sink.h" />

@@ -395,9 +395,6 @@
     <ClInclude Include="sink\null_sink.h">
       <Filter>Header Files\sink</Filter>
     </ClInclude>
-    <ClInclude Include="sink\oboe_sink.h">
-      <Filter>Header Files\sink</Filter>
-    </ClInclude>
     <ClInclude Include="sink\reader_writer_queue.h">
       <Filter>Header Files\sink</Filter>
     </ClInclude>
