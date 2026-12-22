@@ -1,16 +1,14 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
-// Lot 8 targeted resilience & policy tests:
-// - CacheStore::Compact failure injection (interrupted write, commit failure, replace failure)
-// - Repeated ABI rotation over pre-existing .old backup
-// - ProgressivePipelineWarmup VRAM/memory pressure gating, ready-artifact preservation,
-//   live demand bypass, and clean resumption
-// - RescalingPass dynamic per-resource scale preservation (#3384)
+// What a failure, another process or a full video memory may do to the shader cache and its background warmup.
 
+#include <algorithm>
 #include <atomic>
 #include <chrono>
 #include <filesystem>
 #include <fstream>
+#include <functional>
 #include <iostream>
+#include <semaphore>
 #include <source_location>
 #include <stdexcept>
 #include <string>
@@ -76,193 +74,339 @@ VideoCommon::CacheStore::Record MakeSampleRecord(u32 seed) {
     return VideoCommon::CacheStore::Record{{env}, key};
 }
 
-void TestCompactFailureInjection(const std::filesystem::path& base_path) {
-    std::error_code ec;
-    std::filesystem::remove(base_path, ec);
-    const std::filesystem::path old_path{base_path.string() + ".old"};
-    std::filesystem::remove(old_path, ec);
-    std::filesystem::remove_all(base_path.parent_path() / "versions", ec);
+constexpr u32 Abi = 31;
+const std::string Context(64, 'a');
 
-    const std::string context(64, 'a');
-    std::vector<std::string> ids;
+void RemoveStore(const std::filesystem::path& path) {
+    std::filesystem::remove(path);
+    std::filesystem::path old = path;
+    old += ".old";
+    std::filesystem::remove_all(old);
+    std::filesystem::remove_all(path.parent_path() / "versions");
+}
+
+// Eight loose records, so that Compact has something to rewrite.
+std::string FillStore(const std::filesystem::path& path) {
+    RemoveStore(path);
     for (u32 i = 0; i < 8; ++i) {
-        std::string id;
-        VideoCommon::CacheStore::Append(base_path, 31, MakeSampleRecord(i), &id, context);
-        ids.push_back(id);
+        VideoCommon::CacheStore::Append(path, Abi, MakeSampleRecord(i), nullptr, Context);
     }
-    const std::string original_bytes{ReadAllBytes(base_path)};
-    Require(VideoCommon::CacheStore::Read(base_path, 31).size() == 8);
-    Require(VideoCommon::CacheStore::ReadContext(base_path, context).size() == 8);
+    return ReadAllBytes(path);
+}
 
-    // 1. Interrupted write mid-compaction
-    {
-        VideoCommon::CacheStore::CompactHooks hooks;
-        hooks.on_write = [](size_t bytes_written) {
-            if (bytes_written > 16) {
-                throw std::runtime_error("injected write failure");
-            }
-        };
-        bool threw{false};
-        try {
-            (void)VideoCommon::CacheStore::Compact(base_path, 31, 0, &hooks);
-        } catch (const std::runtime_error&) {
-            threw = true;
+bool Throws(const std::function<void()>& work) {
+    try {
+        work();
+    } catch (const std::exception&) {
+        return true;
+    }
+    return false;
+}
+
+void TestCompactFailures(const std::filesystem::path& path) {
+    namespace CacheStore = VideoCommon::CacheStore;
+    const std::string original{FillStore(path)};
+    const auto fails = [&](const CacheStore::CompactHooks& hooks) {
+        Require(Throws([&] { (void)CacheStore::Compact(path, Abi, 0, &hooks); }));
+        Require(!HasStagingSibling(path));
+        Require(ReadAllBytes(path) == original);
+    };
+    CacheStore::CompactHooks write;
+    write.on_write = [](size_t written) {
+        if (written > 16) {
+            throw std::runtime_error("injected write failure");
         }
-        Require(threw);
-        Require(!HasStagingSibling(base_path));
-        Require(ReadAllBytes(base_path) == original_bytes);
-        Require(VideoCommon::CacheStore::Read(base_path, 31).size() == 8);
-    }
-
-    // 2. Commit / fsync failure before rename
+    };
+    fails(write);
+    CacheStore::CompactHooks commit;
+    commit.on_commit = [] { throw std::runtime_error("injected commit failure"); };
+    fails(commit);
+    // The real replacement fails: its source is gone.
+    CacheStore::CompactHooks replace;
+    replace.on_replace = [](const std::filesystem::path& staging, const std::filesystem::path&) {
+        Require(std::filesystem::remove(staging));
+    };
+    fails(replace);
+#ifdef _WIN32
+    // Windows refuses to replace a file that a reader keeps open.
     {
-        VideoCommon::CacheStore::CompactHooks hooks;
-        hooks.on_commit = [] { throw std::runtime_error("injected commit failure"); };
-        bool threw{false};
-        try {
-            (void)VideoCommon::CacheStore::Compact(base_path, 31, 0, &hooks);
-        } catch (const std::runtime_error&) {
-            threw = true;
-        }
-        Require(threw);
-        Require(!HasStagingSibling(base_path));
-        Require(ReadAllBytes(base_path) == original_bytes);
+        const std::ifstream reader(path, std::ios::binary);
+        Require(bool(reader));
+        fails({});
     }
+#endif
+    // The writer goes on from the store it knew, then a real compaction works.
+    CacheStore::Append(path, Abi, MakeSampleRecord(8), nullptr, Context);
+#ifndef _WIN32
+    std::filesystem::permissions(path, std::filesystem::perms::owner_all);
+    std::filesystem::path plain = path;
+    plain += ".plain";
+    { std::ofstream(plain) << "x"; }
+    const std::filesystem::perms expected = std::filesystem::status(plain).permissions();
+    std::filesystem::remove(plain);
+#endif
+    Require(CacheStore::Compact(path, Abi, 0));
+#ifndef _WIN32
+    Require(std::filesystem::status(path).permissions() == expected);
+#endif
+    Require(!HasStagingSibling(path));
+    Require(CacheStore::Read(path, Abi).size() == 9);
+    Require(CacheStore::ReadContext(path, Context).size() == 9);
+    RemoveStore(path);
+}
 
-    // 3. Atomic replace failure
-    {
-        VideoCommon::CacheStore::CompactHooks hooks;
-        hooks.on_replace = [](const std::filesystem::path&, const std::filesystem::path&) {
-            throw std::runtime_error("injected replace failure");
-        };
-        bool threw{false};
-        try {
-            (void)VideoCommon::CacheStore::Compact(base_path, 31, 0, &hooks);
-        } catch (const std::runtime_error&) {
-            threw = true;
-        }
-        Require(threw);
-        Require(!HasStagingSibling(base_path));
-        Require(ReadAllBytes(base_path) == original_bytes);
+// The lock of the store is per process: what another one appends during a compaction must stay.
+void TestCompactAgainstAnotherWriter(const std::filesystem::path& path) {
+    namespace CacheStore = VideoCommon::CacheStore;
+    const std::string original{FillStore(path)};
+    CacheStore::Append(path, Abi, MakeSampleRecord(50));
+    const std::string grown{ReadAllBytes(path)};
+    { std::ofstream(path, std::ios::binary | std::ios::trunc) << original; }
+    CacheStore::CompactHooks hooks;
+    hooks.on_replace = [&](const std::filesystem::path&, const std::filesystem::path& target) {
+        std::ofstream other(target, std::ios::binary | std::ios::app);
+        other << grown.substr(original.size());
+    };
+    Require(Throws([&] { (void)CacheStore::Compact(path, Abi, 0, &hooks); }));
+    Require(!HasStagingSibling(path));
+    Require(CacheStore::Read(path, Abi).size() == 9);
+    Require(CacheStore::Compact(path, Abi, 0));
+    Require(CacheStore::Read(path, Abi).size() == 9);
+    RemoveStore(path);
+}
+
+void TestStaleStaging(const std::filesystem::path& path) {
+    (void)FillStore(path);
+    const auto leave = [&](const char* suffix, std::chrono::hours age) {
+        std::filesystem::path name = path;
+        name += suffix;
+        { std::ofstream(name) << "left behind"; }
+        std::filesystem::last_write_time(name, std::filesystem::file_time_type::clock::now() - age);
+        return name;
+    };
+    const std::filesystem::path fixed = leave(".tmp", std::chrono::hours(2));
+    const std::filesystem::path unique = leave(".tmp.123.4", std::chrono::hours(2));
+    const std::filesystem::path live = leave(".tmp.123.5", std::chrono::hours(0));
+    const std::filesystem::path unrelated = leave(".tmpfile", std::chrono::hours(2));
+    // Even when there is nothing to compact.
+    Require(!VideoCommon::CacheStore::Compact(path, Abi, ~size_t{}));
+    Require(!std::filesystem::exists(fixed) && !std::filesystem::exists(unique));
+    Require(std::filesystem::remove(live) && std::filesystem::remove(unrelated));
+    RemoveStore(path);
+}
+
+void TestRotation(const std::filesystem::path& path) {
+    namespace CacheStore = VideoCommon::CacheStore;
+    const std::string original{FillStore(path)};
+    std::filesystem::path old = path;
+    old += ".old";
+    // A failed rotation must fail again, not append records of the new ABI to the old store.
+    std::filesystem::create_directory(old);
+    { std::ofstream(old / "keep") << "keep"; }
+    for (int attempt = 0; attempt < 2; ++attempt) {
+        Require(Throws([&] { CacheStore::Append(path, Abi + 1, MakeSampleRecord(100)); }));
+        Require(ReadAllBytes(path) == original);
     }
+    std::filesystem::remove_all(old);
+    CacheStore::Append(path, Abi + 1, MakeSampleRecord(100));
+    Require(CacheStore::Read(path, Abi + 1).size() == 1);
+    Require(CacheStore::Read(old, Abi).size() == 8);
+    // The backup of an earlier rotation is replaced.
+    CacheStore::Append(path, Abi + 2, MakeSampleRecord(200));
+    Require(CacheStore::Read(path, Abi + 2).size() == 1);
+    Require(CacheStore::Read(old, Abi + 1).size() == 1);
+    RemoveStore(path);
+}
 
-    // 4. Subsequent real Compact succeeds cleanly
-    Require(VideoCommon::CacheStore::Compact(base_path, 31, 0));
-    Require(!HasStagingSibling(base_path));
-    Require(VideoCommon::CacheStore::Read(base_path, 31).size() == 8);
-    Require(VideoCommon::CacheStore::ReadContext(base_path, context).size() == 8);
+void TestPressureThreshold() {
+    using Vulkan::SpeculativeBuildsUnderPressure;
+    constexpr u64 MiB = 1024 * 1024;
+    Require(!SpeculativeBuildsUnderPressure(~u64{}, 0)); // Unknown budget.
+    Require(!SpeculativeBuildsUnderPressure(0, 1));
+    for (u64 budget = 1024 * MiB; budget <= 48 * 1024 * MiB; budget += 256 * MiB) {
+        // critical_memory in texture_cache.h.
+        const s64 local = static_cast<s64>(budget);
+        const s64 vacancy = 2 * std::min<s64>(local, 4096 * MiB) / 10;
+        const u64 critical = static_cast<u64>(std::max<s64>(
+            std::min<s64>(local - vacancy, local - 512 * MiB), 1649 * MiB));
+        if (critical <= budget) {
+            Require(SpeculativeBuildsUnderPressure(critical, budget));
+        }
+        // But not while a third of a small budget, or 1.1 GiB, is still free.
+        const u64 vacant = std::min<u64>(budget / 3, 1127 * MiB);
+        Require(!SpeculativeBuildsUnderPressure(budget - vacant, budget));
+    }
+}
 
-    // 5. Repeated ABI rotation over pre-existing .old backup
-    VideoCommon::CacheStore::Append(base_path, 32, MakeSampleRecord(100));
-    Require(VideoCommon::CacheStore::Read(base_path, 32).size() == 1);
-    Require(VideoCommon::CacheStore::Read(old_path, 31).size() == 8);
-    VideoCommon::CacheStore::Append(base_path, 33, MakeSampleRecord(200));
-    Require(VideoCommon::CacheStore::Read(base_path, 33).size() == 1);
-    Require(VideoCommon::CacheStore::Read(old_path, 32).size() == 1);
-
-    std::filesystem::remove(base_path, ec);
-    std::filesystem::remove(old_path, ec);
-    std::filesystem::remove_all(base_path.parent_path() / "versions", ec);
+template <class Predicate>
+void WaitUntil(Predicate predicate, std::source_location where = std::source_location::current()) {
+    const std::chrono::steady_clock::time_point deadline{std::chrono::steady_clock::now() +
+                                                         std::chrono::seconds(30)};
+    while (!predicate()) {
+        Require(std::chrono::steady_clock::now() < deadline, where);
+        std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    }
 }
 
 void TestWarmupUnderPressure() {
+    using Result = Vulkan::ProgressivePipelineWarmup::DemandResult;
     Vulkan::NativePipelineBuildQueue queue(1);
-    std::atomic<bool> high_pressure{false};
-    std::atomic<u32> built_mask{0};
-    std::atomic<u32> build_counts[6]{};
-
+    std::atomic<bool> pressured{false};
+    std::atomic<u32> builds[6]{};
+    std::atomic<size_t> finished{};
     Vulkan::ProgressivePipelineWarmup warmup(
         queue, 6,
-        [&](size_t index) -> bool {
-            build_counts[index].fetch_add(1, std::memory_order_relaxed);
-            built_mask.fetch_or(1u << static_cast<u32>(index), std::memory_order_release);
+        [&](size_t index) {
+            ++builds[index];
             if (index == 0) {
-                high_pressure.store(true, std::memory_order_release);
+                pressured = true;
             }
             return true;
         },
-        {},
-        [&]() -> bool { return high_pressure.load(std::memory_order_acquire); },
-        std::chrono::milliseconds(15));
-
-    // Wait for job 0 to complete and pressure pause to engage.
-    const std::chrono::steady_clock::time_point deadline{
-        std::chrono::steady_clock::now() + std::chrono::seconds(5)};
-    while (((built_mask.load(std::memory_order_acquire) & 1u) == 0 ||
-            warmup.PressurePauses() == 0) &&
-           std::chrono::steady_clock::now() < deadline) {
-        std::this_thread::sleep_for(std::chrono::milliseconds(5));
-    }
-    Require((built_mask.load(std::memory_order_acquire) & 1u) != 0);
-    Require(warmup.PressurePauses() >= 1);
-
-    // Job 0's completed artifact is preserved and publishable even while paused.
+        [&] { ++finished; },
+        {[&] { return pressured.load(); }, std::chrono::milliseconds(5), std::chrono::hours(1)});
+    // Admission reaches job 1 only once job 0 is complete, and waits there.
+    WaitUntil([&] { return warmup.PressurePauses() >= 2; });
     std::vector<size_t> published;
     warmup.PublishReady([&](size_t index) { published.push_back(index); });
-    Require(published.size() == 1 && published[0] == 0);
-
-    // Speculative jobs 1..5 must remain unbuilt while under pressure.
-    Require((built_mask.load(std::memory_order_acquire) & ~1u) == 0);
-
-    // Live Demand() for job 3 bypasses speculative pause and hands ownership to runtime.
-    const Vulkan::ProgressivePipelineWarmup::DemandResult demand_res{warmup.Demand(3, false)};
-    Require(demand_res == Vulkan::ProgressivePipelineWarmup::DemandResult::Runtime);
-
-    // Clear pressure: remaining queued jobs (1, 2, 4, 5) resume automatically.
-    high_pressure.store(false, std::memory_order_release);
-    warmup.NotifyPressureCleared();
-
-    const u32 expected_mask{(1u << 0) | (1u << 1) | (1u << 2) | (1u << 4) | (1u << 5)};
-    const std::chrono::steady_clock::time_point resume_deadline{
-        std::chrono::steady_clock::now() + std::chrono::seconds(5)};
-    while (built_mask.load(std::memory_order_acquire) != expected_mask &&
-           std::chrono::steady_clock::now() < resume_deadline) {
-        std::this_thread::sleep_for(std::chrono::milliseconds(5));
+    Require(published == std::vector<size_t>{0});
+    for (size_t index = 1; index < 6; ++index) {
+        Require(builds[index] == 0);
     }
-    Require(built_mask.load(std::memory_order_acquire) == expected_mask);
-    Require(build_counts[0].load() == 1); // Never rebuilt
-    Require(build_counts[3].load() == 0); // Owned by runtime
+    // A draw takes the job admission waits on, and another one, without waiting for memory.
+    Require(warmup.Demand(1, false) == Result::Runtime);
+    Require(warmup.Demand(3, false) == Result::Runtime);
+    Require(warmup.Demand(0, false) == Result::Complete);
 
+    pressured = false;
+    WaitUntil([&] { return finished == 6; });
+    // The last job is counted after it is published to the owner.
     warmup.PublishReady([&](size_t index) { published.push_back(index); });
-    Require(published.size() == 5);
+    Require(published == std::vector<size_t>{0, 2, 4, 5});
+    for (size_t index = 0; index < 6; ++index) {
+        Require(builds[index] == (index == 1 || index == 3 ? 0u : 1u));
+    }
 }
 
-void TestRescalingDynamicScalePreservation() {
+void TestWarmupEndsUnderLastingPressure() {
+    Vulkan::NativePipelineBuildQueue queue(1);
+    std::atomic<size_t> finished{};
+    const std::chrono::steady_clock::time_point start{std::chrono::steady_clock::now()};
+    const Vulkan::ProgressivePipelineWarmup warmup(
+        queue, 4, [](size_t) { return true; }, [&] { ++finished; },
+        {[] { return true; }, std::chrono::milliseconds(5), std::chrono::milliseconds(20)});
+    WaitUntil([&] { return finished == 4; });
+    // Each job waited its turn.
+    Require(std::chrono::steady_clock::now() - start >= std::chrono::milliseconds(80));
+    Require(warmup.PressurePauses() >= 4);
+}
+
+void TestWarmupStopUnderPressure() {
+    Vulkan::NativePipelineBuildQueue queue(1);
+    std::atomic<size_t> builds{};
+    {
+        // A wait of an hour: only Stop can end it.
+        Vulkan::ProgressivePipelineWarmup warmup(
+            queue, 4, [&](size_t) { ++builds; return true; }, {},
+            {[] { return true; }, std::chrono::hours(1), std::chrono::hours(1)});
+        WaitUntil([&] { return warmup.PressurePauses() == 1; });
+    }
+    Require(builds == 0);
+    {
+        // A failing query is not a reason to stop building.
+        std::atomic<size_t> finished{};
+        const Vulkan::ProgressivePipelineWarmup warmup(
+            queue, 2, [](size_t) { return true; }, [&] { ++finished; },
+            {[]() -> bool { throw std::runtime_error("query failure"); }});
+        WaitUntil([&] { return finished == 2; });
+        Require(warmup.PressurePauses() == 0);
+    }
+}
+
+// The memory is asked without the lock: a slow frame seen meanwhile must still delay the build.
+void TestSlowFrameDuringPressureCheck() {
+    using Clock = Vulkan::ProgressivePipelineWarmup::Clock;
+    Vulkan::NativePipelineBuildQueue queue(1);
+    std::binary_semaphore asked{0}, answer{0};
+    std::atomic<bool> first{true};
+    std::atomic<Clock::rep> built_at{};
+    Vulkan::ProgressivePipelineWarmup warmup(
+        queue, 1,
+        [&](size_t) {
+            built_at = Clock::now().time_since_epoch().count();
+            return true;
+        },
+        {},
+        {[&] {
+            if (first.exchange(false)) {
+                asked.release();
+                answer.acquire();
+            }
+            return false;
+        }});
+    asked.acquire();
+    const Clock::time_point slow_frame = Clock::now();
+    warmup.RecordFrame(slow_frame - std::chrono::milliseconds(50));
+    warmup.RecordFrame(slow_frame);
+    answer.release();
+    WaitUntil([&] { return built_at != 0; });
+    Require(Clock::time_point(Clock::duration(built_at.load())) - slow_frame >=
+            std::chrono::milliseconds(150));
+}
+
+// A scaled texture and one that is not can meet in one draw: each coordinate must follow its own texture.
+void TestRescalingPerResource() {
+    using Shader::IR::Opcode;
     Shader::ObjectPool<Shader::IR::Inst> inst_pool;
     Shader::ObjectPool<Shader::IR::Block> block_pool;
     Shader::IR::Program program;
     program.stage = Shader::Stage::Compute;
-
     Shader::IR::Block* const block{block_pool.Create(inst_pool)};
     Shader::IR::IREmitter ir{*block};
-    Shader::IR::TextureInstInfo tex_info{};
-    tex_info.type.Assign(Shader::TextureType::Color2D);
-    tex_info.descriptor_index.Assign(0u);
-    const Shader::IR::Value coords{ir.CompositeConstruct(ir.Imm32(4u), ir.Imm32(8u))};
-    (void)block->PrependNewInst(block->end(), Shader::IR::Opcode::ImageFetch,
-                                {ir.Imm32(0u), coords, {}, {}, {}}, tex_info.raw);
+    const auto fetch = [&](Shader::TextureType type, u32 descriptor) {
+        Shader::IR::TextureInstInfo info{};
+        info.type.Assign(type);
+        info.descriptor_index.Assign(descriptor);
+        const Shader::IR::Value coords{
+            type == Shader::TextureType::Color3D
+                ? ir.CompositeConstruct(ir.Imm32(4u), ir.Imm32(8u), ir.Imm32(1u))
+                : ir.CompositeConstruct(ir.Imm32(4u), ir.Imm32(8u))};
+        return &*block->PrependNewInst(block->end(), Opcode::ImageFetch,
+                                       {ir.Imm32(0u), coords, {}, {}, {}}, info.raw);
+    };
+    const Shader::IR::Inst* const first{fetch(Shader::TextureType::Color2D, 0)};
+    const Shader::IR::Inst* const second{fetch(Shader::TextureType::Color2D, 3)};
+    const Shader::IR::Inst* const volume{fetch(Shader::TextureType::Color3D, 5)};
     program.blocks = {block};
     program.post_order_blocks = {block};
 
     videoSettings.resolution_info.active = true;
-    videoSettings.resolution_info.up_scale = 2;
-    videoSettings.resolution_info.down_shift = 0;
-    videoSettings.resolution_info.up_factor = 2.0f;
-    videoSettings.resolution_info.down_factor = 0.5f;
-
+    videoSettings.resolution_info.up_scale = 3;
+    videoSettings.resolution_info.down_shift = 1;
+    videoSettings.resolution_info.up_factor = 1.5f;
+    videoSettings.resolution_info.down_factor = 1.0f / 1.5f;
     Shader::Optimization::RescalingPass(program);
 
-    size_t scale_checks{0};
-    size_t selects{0};
-    for (const Shader::IR::Inst& inst : block->Instructions()) {
-        if (inst.GetOpcode() == Shader::IR::Opcode::IsTextureScaled) {
-            ++scale_checks;
-        } else if (inst.GetOpcode() == Shader::IR::Opcode::SelectU32) {
-            ++selects;
+    const auto follows = [](const Shader::IR::Inst* image, u32 descriptor) {
+        const Shader::IR::Inst* const coords{image->Arg(1).InstRecursive()};
+        for (size_t axis = 0; axis < 2; ++axis) {
+            const Shader::IR::Inst* const select{coords->Arg(axis).InstRecursive()};
+            Require(select->GetOpcode() == Opcode::SelectU32);
+            const Shader::IR::Inst* const scaled{select->Arg(0).InstRecursive()};
+            Require(scaled->GetOpcode() == Opcode::IsTextureScaled);
+            Require(scaled->Arg(0).U32() == descriptor);
+            // Three halves when scaled, the coordinate of the game otherwise.
+            Require(select->Arg(1).InstRecursive()->GetOpcode() == Opcode::ShiftRightArithmetic32);
+            Require(select->Arg(2).IsImmediate() ||
+                    select->Arg(2).InstRecursive()->GetOpcode() == Opcode::CompositeExtractU32x2);
         }
-    }
-    Require(scale_checks == 1);
-    Require(selects >= 2);
+    };
+    follows(first, 0);
+    follows(second, 3);
+    // A volume is never scaled.
+    const Shader::IR::Inst* const volume_coords{volume->Arg(1).InstRecursive()};
+    Require(volume_coords->GetOpcode() == Opcode::CompositeConstructU32x3);
+    Require(volume_coords->Arg(0).IsImmediate());
 }
 
 } // namespace
@@ -271,10 +415,18 @@ int main(int argc, char** argv) try {
     if (argc != 2) {
         return 2;
     }
-    TestCompactFailureInjection(argv[1]);
+    const std::filesystem::path store{argv[1]};
+    TestCompactFailures(store);
+    TestCompactAgainstAnotherWriter(store);
+    TestStaleStaging(store);
+    TestRotation(store);
+    TestPressureThreshold();
     TestWarmupUnderPressure();
-    TestRescalingDynamicScalePreservation();
-    std::cout << "PASS: Lot 8 cache-store resilience, pressure-gated warmup, and dynamic rescaling\n";
+    TestWarmupEndsUnderLastingPressure();
+    TestWarmupStopUnderPressure();
+    TestSlowFrameDuringPressureCheck();
+    TestRescalingPerResource();
+    std::cout << "PASS: cache store failures, warmup under memory pressure, scale per resource\n";
     return 0;
 } catch (const std::exception& error) {
     std::cerr << "FAIL: " << error.what() << '\n';
