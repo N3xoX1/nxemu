@@ -1,6 +1,12 @@
 // SPDX-FileCopyrightText: Copyright 2021 yuzu Emulator Project
 // SPDX-License-Identifier: GPL-2.0-or-later
 
+#include <algorithm>
+#include <limits>
+#include <optional>
+#include <unordered_map>
+#include <unordered_set>
+
 #include "common/alignment.h"
 #include "yuzu_shader_recompiler/environment.h"
 #include "yuzu_shader_recompiler/frontend/ir/modifiers.h"
@@ -999,6 +1005,370 @@ void RejectPatchAccessOutsideTessellation(Stage stage, const IR::Inst& inst) {
     }
 }
 
+u32 StorageWriteByteSize(IR::Opcode opcode) noexcept {
+    switch (opcode) {
+    case IR::Opcode::WriteStorageS8:
+    case IR::Opcode::WriteStorageU8:
+        return 1;
+    case IR::Opcode::WriteStorageS16:
+    case IR::Opcode::WriteStorageU16:
+        return 2;
+    case IR::Opcode::WriteStorage32:
+    case IR::Opcode::StorageAtomicIAdd32:
+    case IR::Opcode::StorageAtomicSMin32:
+    case IR::Opcode::StorageAtomicUMin32:
+    case IR::Opcode::StorageAtomicSMax32:
+    case IR::Opcode::StorageAtomicUMax32:
+    case IR::Opcode::StorageAtomicInc32:
+    case IR::Opcode::StorageAtomicDec32:
+    case IR::Opcode::StorageAtomicAnd32:
+    case IR::Opcode::StorageAtomicOr32:
+    case IR::Opcode::StorageAtomicXor32:
+    case IR::Opcode::StorageAtomicExchange32:
+    case IR::Opcode::StorageAtomicCompareExchange32:
+    case IR::Opcode::StorageAtomicAddF32:
+    case IR::Opcode::StorageAtomicAddF16x2:
+    case IR::Opcode::StorageAtomicMinF16x2:
+    case IR::Opcode::StorageAtomicMaxF16x2:
+        return 4;
+    case IR::Opcode::WriteStorage64:
+    case IR::Opcode::StorageAtomicIAdd64:
+    case IR::Opcode::StorageAtomicSMin64:
+    case IR::Opcode::StorageAtomicUMin64:
+    case IR::Opcode::StorageAtomicSMax64:
+    case IR::Opcode::StorageAtomicUMax64:
+    case IR::Opcode::StorageAtomicAnd64:
+    case IR::Opcode::StorageAtomicOr64:
+    case IR::Opcode::StorageAtomicXor64:
+    case IR::Opcode::StorageAtomicExchange64:
+    case IR::Opcode::StorageAtomicCompareExchange64:
+    case IR::Opcode::StorageAtomicIAdd32x2:
+    case IR::Opcode::StorageAtomicSMin32x2:
+    case IR::Opcode::StorageAtomicUMin32x2:
+    case IR::Opcode::StorageAtomicSMax32x2:
+    case IR::Opcode::StorageAtomicUMax32x2:
+    case IR::Opcode::StorageAtomicAnd32x2:
+    case IR::Opcode::StorageAtomicOr32x2:
+    case IR::Opcode::StorageAtomicXor32x2:
+    case IR::Opcode::StorageAtomicExchange32x2:
+    case IR::Opcode::StorageAtomicCompareExchange32x2:
+    case IR::Opcode::StorageAtomicAddF32x2:
+    case IR::Opcode::StorageAtomicMinF32x2:
+    case IR::Opcode::StorageAtomicMaxF32x2:
+        return 8;
+    case IR::Opcode::WriteStorage128:
+        return 16;
+    default:
+        return 0;
+    }
+}
+
+struct U32Range {
+    u32 lo;
+    u32 hi;
+};
+
+constexpr u32 kMaxRangeDepth = 32;
+
+std::optional<U32Range> EvalU32Range(
+    const IR::Program& program, const IR::Value& raw_value,
+    std::unordered_map<const IR::Inst*, std::optional<U32Range>>& memo,
+    std::unordered_set<const IR::Inst*>& visiting, u32 depth) {
+    if (depth > kMaxRangeDepth) {
+        return std::nullopt;
+    }
+    const IR::Value value{raw_value.Resolve()};
+    if (value.IsEmpty()) {
+        return std::nullopt;
+    }
+    if (value.IsImmediate()) {
+        if (value.Type() != IR::Type::U32) {
+            return std::nullopt;
+        }
+        const u32 imm{value.U32()};
+        return U32Range{imm, imm};
+    }
+    const IR::Inst* const inst{value.Inst()};
+    if (const std::unordered_map<const IR::Inst*, std::optional<U32Range>>::const_iterator it{
+            memo.find(inst)};
+        it != memo.end()) {
+        return it->second;
+    }
+    if (!visiting.insert(inst).second) {
+        return std::nullopt;
+    }
+    const std::optional<U32Range> result{[&]() -> std::optional<U32Range> {
+        switch (inst->GetOpcode()) {
+        case IR::Opcode::BitwiseAnd32: {
+            const std::optional<U32Range> lhs{
+                EvalU32Range(program, inst->Arg(0), memo, visiting, depth + 1)};
+            const std::optional<U32Range> rhs{
+                EvalU32Range(program, inst->Arg(1), memo, visiting, depth + 1)};
+            if (lhs && rhs) {
+                return U32Range{0u, std::min(lhs->hi, rhs->hi)};
+            }
+            if (lhs) {
+                return U32Range{0u, lhs->hi};
+            }
+            if (rhs) {
+                return U32Range{0u, rhs->hi};
+            }
+            return std::nullopt;
+        }
+        case IR::Opcode::UMin32: {
+            const std::optional<U32Range> lhs{
+                EvalU32Range(program, inst->Arg(0), memo, visiting, depth + 1)};
+            const std::optional<U32Range> rhs{
+                EvalU32Range(program, inst->Arg(1), memo, visiting, depth + 1)};
+            if (lhs && rhs) {
+                return U32Range{std::min(lhs->lo, rhs->lo), std::min(lhs->hi, rhs->hi)};
+            }
+            if (lhs) {
+                return U32Range{0u, lhs->hi};
+            }
+            if (rhs) {
+                return U32Range{0u, rhs->hi};
+            }
+            return std::nullopt;
+        }
+        case IR::Opcode::UClamp32: {
+            const IR::Value min_val{inst->Arg(1).Resolve()};
+            const IR::Value max_val{inst->Arg(2).Resolve()};
+            if (max_val.IsImmediate() && max_val.Type() == IR::Type::U32) {
+                const u32 hi{max_val.U32()};
+                u32 lo{0u};
+                if (min_val.IsImmediate() && min_val.Type() == IR::Type::U32 &&
+                    min_val.U32() <= hi) {
+                    lo = min_val.U32();
+                }
+                return U32Range{lo, hi};
+            }
+            return std::nullopt;
+        }
+        case IR::Opcode::BitFieldUExtract: {
+            const IR::Value count_val{inst->Arg(2).Resolve()};
+            if (count_val.IsImmediate() && count_val.Type() == IR::Type::U32) {
+                const u32 count{count_val.U32()};
+                if (count == 0u) {
+                    return U32Range{0u, 0u};
+                }
+                if (count < 32u) {
+                    return U32Range{0u, (1u << count) - 1u};
+                }
+            }
+            return std::nullopt;
+        }
+        case IR::Opcode::ShiftRightLogical32: {
+            const IR::Value shift_val{inst->Arg(1).Resolve()};
+            if (!shift_val.IsImmediate() || shift_val.Type() != IR::Type::U32) {
+                return std::nullopt;
+            }
+            const u32 shift{shift_val.U32()};
+            if (shift >= 32u) {
+                return U32Range{0u, 0u};
+            }
+            const std::optional<U32Range> lhs{
+                EvalU32Range(program, inst->Arg(0), memo, visiting, depth + 1)};
+            if (lhs) {
+                return U32Range{lhs->lo >> shift, lhs->hi >> shift};
+            }
+            if (shift > 0u) {
+                return U32Range{0u, 0xFFFFFFFFu >> shift};
+            }
+            return std::nullopt;
+        }
+        case IR::Opcode::ShiftLeftLogical32: {
+            const IR::Value shift_val{inst->Arg(1).Resolve()};
+            if (!shift_val.IsImmediate() || shift_val.Type() != IR::Type::U32) {
+                return std::nullopt;
+            }
+            const u32 shift{shift_val.U32()};
+            if (shift >= 32u) {
+                return U32Range{0u, 0u};
+            }
+            const std::optional<U32Range> lhs{
+                EvalU32Range(program, inst->Arg(0), memo, visiting, depth + 1)};
+            if (!lhs) {
+                return std::nullopt;
+            }
+            const u64 hi{u64{lhs->hi} << shift};
+            if (hi > std::numeric_limits<u32>::max()) {
+                return std::nullopt;
+            }
+            return U32Range{lhs->lo << shift, static_cast<u32>(hi)};
+        }
+        case IR::Opcode::IAdd32: {
+            const std::optional<U32Range> lhs{
+                EvalU32Range(program, inst->Arg(0), memo, visiting, depth + 1)};
+            const std::optional<U32Range> rhs{
+                EvalU32Range(program, inst->Arg(1), memo, visiting, depth + 1)};
+            if (!lhs || !rhs) {
+                return std::nullopt;
+            }
+            const u64 hi{u64{lhs->hi} + u64{rhs->hi}};
+            if (hi > std::numeric_limits<u32>::max()) {
+                return std::nullopt;
+            }
+            return U32Range{lhs->lo + rhs->lo, static_cast<u32>(hi)};
+        }
+        case IR::Opcode::ISub32: {
+            const std::optional<U32Range> lhs{
+                EvalU32Range(program, inst->Arg(0), memo, visiting, depth + 1)};
+            const std::optional<U32Range> rhs{
+                EvalU32Range(program, inst->Arg(1), memo, visiting, depth + 1)};
+            if (!lhs || !rhs || lhs->lo < rhs->hi) {
+                return std::nullopt;
+            }
+            return U32Range{lhs->lo - rhs->hi, lhs->hi - rhs->lo};
+        }
+        case IR::Opcode::IMul32: {
+            const std::optional<U32Range> lhs{
+                EvalU32Range(program, inst->Arg(0), memo, visiting, depth + 1)};
+            const std::optional<U32Range> rhs{
+                EvalU32Range(program, inst->Arg(1), memo, visiting, depth + 1)};
+            if (!lhs || !rhs) {
+                return std::nullopt;
+            }
+            const u64 hi{u64{lhs->hi} * u64{rhs->hi}};
+            if (hi > std::numeric_limits<u32>::max()) {
+                return std::nullopt;
+            }
+            return U32Range{lhs->lo * rhs->lo, static_cast<u32>(hi)};
+        }
+        case IR::Opcode::CompositeExtractU32x3: {
+            if (program.stage != Stage::Compute) {
+                return std::nullopt;
+            }
+            const IR::Value vec{inst->Arg(0).Resolve()};
+            const IR::Value elem{inst->Arg(1).Resolve()};
+            if (vec.IsImmediate() || vec.IsEmpty() || !elem.IsImmediate() ||
+                elem.Type() != IR::Type::U32) {
+                return std::nullopt;
+            }
+            const u32 axis{elem.U32()};
+            if (vec.Inst()->GetOpcode() == IR::Opcode::LocalInvocationId && axis < 3u &&
+                program.workgroup_size[axis] > 0u) {
+                return U32Range{0u, program.workgroup_size[axis] - 1u};
+            }
+            return std::nullopt;
+        }
+        case IR::Opcode::SelectU32: {
+            const std::optional<U32Range> a{
+                EvalU32Range(program, inst->Arg(1), memo, visiting, depth + 1)};
+            const std::optional<U32Range> b{
+                EvalU32Range(program, inst->Arg(2), memo, visiting, depth + 1)};
+            if (!a || !b) {
+                return std::nullopt;
+            }
+            return U32Range{std::min(a->lo, b->lo), std::max(a->hi, b->hi)};
+        }
+        case IR::Opcode::Phi: {
+            const size_t num_args{inst->NumArgs()};
+            if (num_args == 0) {
+                return std::nullopt;
+            }
+            u32 lo{std::numeric_limits<u32>::max()};
+            u32 hi{0u};
+            for (size_t i = 0; i < num_args; ++i) {
+                const std::optional<U32Range> incoming{
+                    EvalU32Range(program, inst->Arg(i), memo, visiting, depth + 1)};
+                if (!incoming) {
+                    return std::nullopt;
+                }
+                lo = std::min(lo, incoming->lo);
+                hi = std::max(hi, incoming->hi);
+            }
+            return U32Range{lo, hi};
+        }
+        default:
+            return std::nullopt;
+        }
+    }()};
+    visiting.erase(inst);
+    memo.emplace(inst, result);
+    return result;
+}
+
+void AnalyzeStorageWriteBounds(const IR::Program& program, Info& info) {
+    boost::container::static_vector<StorageBufferDescriptor, Info::MAX_SSBOS>& descs{
+        info.storage_buffers_descriptors};
+    if (descs.empty()) {
+        return;
+    }
+    for (StorageBufferDescriptor& desc : descs) {
+        desc.write_range = {};
+    }
+    // Raw global memory stores can alias any storage buffer: keep conservative full-range fallback.
+    if (info.stores_global_memory) {
+        return;
+    }
+    struct BoundAccum {
+        bool seen_write{};
+        bool unbounded{};
+        u32 min_begin{std::numeric_limits<u32>::max()};
+        u32 max_end{};
+    };
+    boost::container::static_vector<BoundAccum, Info::MAX_SSBOS> accum(descs.size());
+    bool any_candidate{false};
+    for (size_t i = 0; i < descs.size(); ++i) {
+        const StorageBufferDescriptor& desc{descs[i]};
+        if (!desc.is_written || desc.untracked_writes_only || desc.is_pointer_window ||
+            desc.count != 1u) {
+            accum[i].unbounded = true;
+        } else {
+            any_candidate = true;
+        }
+    }
+    if (!any_candidate) {
+        return;
+    }
+
+    std::unordered_map<const IR::Inst*, std::optional<U32Range>> memo;
+    std::unordered_set<const IR::Inst*> visiting;
+    for (const IR::Block* const block : program.post_order_blocks) {
+        for (const IR::Inst& inst : block->Instructions()) {
+            const u32 width{StorageWriteByteSize(inst.GetOpcode())};
+            if (width == 0u) {
+                continue;
+            }
+            const IR::Value binding{inst.Arg(0).Resolve()};
+            if (!binding.IsImmediate() || binding.Type() != IR::Type::U32 ||
+                binding.U32() >= descs.size()) {
+                return;
+            }
+            BoundAccum& entry{accum[binding.U32()]};
+            entry.seen_write = true;
+            if (entry.unbounded) {
+                continue;
+            }
+            const std::optional<U32Range> offset_range{
+                EvalU32Range(program, inst.Arg(1), memo, visiting, 0u)};
+            if (!offset_range) {
+                entry.unbounded = true;
+                continue;
+            }
+            const u64 end64{u64{offset_range->hi} + u64{width}};
+            if (end64 > std::numeric_limits<u32>::max()) {
+                entry.unbounded = true;
+                continue;
+            }
+            entry.min_begin = std::min(entry.min_begin, offset_range->lo);
+            entry.max_end = std::max(entry.max_end, static_cast<u32>(end64));
+        }
+    }
+
+    for (size_t i = 0; i < descs.size(); ++i) {
+        const BoundAccum& entry{accum[i]};
+        if (entry.seen_write && !entry.unbounded && entry.min_begin < entry.max_end) {
+            descs[i].write_range = StorageBufferWriteRange{
+                .begin = entry.min_begin,
+                .end = entry.max_end,
+                .bounded = true,
+            };
+        }
+    }
+}
+
 } // Anonymous namespace
 
 void CollectShaderInfoPass(Environment& env, IR::Program& program) {
@@ -1039,6 +1409,7 @@ void CollectShaderInfoPass(Environment& env, IR::Program& program) {
         }
     }
     GatherInfoFromHeader(env, info, direct_stores);
+    AnalyzeStorageWriteBounds(program, info);
 }
 
 } // namespace Shader::Optimization

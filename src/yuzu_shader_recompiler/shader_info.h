@@ -178,6 +178,14 @@ struct ConstantBufferDescriptor {
     std::strong_ordering operator<=>(const ConstantBufferDescriptor&) const = default;
 };
 
+struct StorageBufferWriteRange {
+    u32 begin{};
+    u32 end{};
+    bool bounded{};
+
+    std::strong_ordering operator<=>(const StorageBufferWriteRange&) const = default;
+};
+
 struct StorageBufferDescriptor {
     u32 cbuf_index;
     u32 cbuf_offset;
@@ -188,6 +196,9 @@ struct StorageBufferDescriptor {
     // A window the host binds over memory reached through pointers loaded from a storage buffer;
     // cbuf_offset is then the window's index
     bool is_pointer_window{};
+    // Proven [begin, end) byte write range within the storage buffer when bounded == true.
+    // Remains {0, 0, false} whenever any write offset is unproven or raw pointers may alias.
+    StorageBufferWriteRange write_range{};
 
     std::strong_ordering operator<=>(const StorageBufferDescriptor&) const = default;
 };

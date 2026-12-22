@@ -828,8 +828,22 @@ void JoinStorageInfo(Info& base, Info& source) {
         if (it != descriptors.end()) {
             const bool written_directly = (it->is_written && !it->untracked_writes_only) ||
                                           (desc.is_written && !desc.untracked_writes_only);
+            const bool lhs_written = it->is_written;
+            const bool rhs_written = desc.is_written;
             it->is_written |= desc.is_written;
             it->untracked_writes_only = it->is_written && !written_directly;
+            if (it->untracked_writes_only) {
+                it->write_range = {};
+            } else if (lhs_written && rhs_written) {
+                if (it->write_range.bounded && desc.write_range.bounded) {
+                    it->write_range.begin = std::min(it->write_range.begin, desc.write_range.begin);
+                    it->write_range.end = std::max(it->write_range.end, desc.write_range.end);
+                } else {
+                    it->write_range = {};
+                }
+            } else if (rhs_written) {
+                it->write_range = desc.write_range;
+            }
             continue;
         }
         descriptors.push_back(desc);
