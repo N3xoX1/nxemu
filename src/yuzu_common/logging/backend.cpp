@@ -256,6 +256,12 @@ public:
             instance = std::unique_ptr<Impl, decltype(&Deleter)>(new Impl(log_dir / LOG_FILE, filter),
                                                                  Deleter);
         }
+#ifdef _WIN32
+        if (logger == nullptr)
+        {
+            previous_exception_filter = SetUnhandledExceptionFilter(LogUnhandledException);
+        }
+#endif
         initialization_in_progress_suppress_logging = false;
     }
 
@@ -348,6 +354,54 @@ private:
     }
 
     ~Impl() = default;
+
+#ifdef _WIN32
+    // Without this, a crash loses every entry below Error still queued or unflushed.
+    static LONG WINAPI LogUnhandledException(EXCEPTION_POINTERS * info)
+    {
+        static std::atomic_flag logged = ATOMIC_FLAG_INIT;
+        if (instance && !logged.test_and_set())
+        {
+            const EXCEPTION_RECORD & record = *info->ExceptionRecord;
+            HMODULE module = nullptr;
+            wchar_t module_path[MAX_PATH] = {};
+            if (GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT, static_cast<LPCWSTR>(record.ExceptionAddress), &module))
+            {
+                GetModuleFileNameW(module, module_path, MAX_PATH);
+            }
+            const uint64_t offset = reinterpret_cast<uint64_t>(record.ExceptionAddress) - reinterpret_cast<uint64_t>(module);
+            instance->WriteCrashEntry(fmt::format("Unhandled exception {:#010x} at {}+{:#x} on thread {}", record.ExceptionCode, UTF16ToUTF8(std::wstring_view{module_path}), offset, GetCurrentThreadId()));
+        }
+        return previous_exception_filter != nullptr ? previous_exception_filter(info) : EXCEPTION_CONTINUE_SEARCH;
+    }
+
+    // The crashing thread may hold the queue or thread lock, or be the logger thread itself, so
+    // this never blocks on them; the entry is written directly rather than queued.
+    void WriteCrashEntry(std::string && message)
+    {
+        constexpr DWORD LoggerStopTimeoutMs = 2000;
+        const std::unique_lock lock{backend_thread_mutex, std::try_to_lock};
+        const bool on_logger_thread = std::this_thread::get_id() == backend_thread.get_id();
+        if (lock.owns_lock() && !on_logger_thread && backend_thread.joinable())
+        {
+            backend_thread.request_stop();
+            if (WaitForSingleObject(backend_thread.native_handle(), LoggerStopTimeoutMs) == WAIT_OBJECT_0)
+            {
+                backend_thread.join();
+                Entry entry;
+                for (uint32_t count = 0; count < Common::detail::DefaultCapacity && message_queue.TryPop(entry); count++)
+                {
+                    ForEachBackend([&entry](Backend & backend) { backend.Write(entry); });
+                }
+            }
+        }
+        const Entry crash = CreateEntry(LogClass::Log, LogLevel::Critical, TrimSourcePath(__FILE__), __LINE__, __func__, std::move(message));
+        ForEachBackend([&crash](Backend & backend) { backend.Write(crash); });
+        ForEachBackend([](Backend & backend) { backend.Flush(); });
+    }
+
+    static inline LPTOP_LEVEL_EXCEPTION_FILTER previous_exception_filter = nullptr;
+#endif
 
     void StartBackendThread()
     {
