@@ -1970,6 +1970,8 @@ bool AccelerateDMA::DmaBufferImageCopy(const VideoCommon::IR::ImageCopy& copy_in
                                          : VideoCommon::ObtainBufferOperation::MarkAsWritten;
     const auto [buffer, offset] =
         buffer_cache.ObtainBuffer(buffer_operand.address, buffer_size, sync_info, post_op);
+    // The image copy runs in order: later uploads to these bytes must not move ahead of it.
+    buffer->MarkUsage(offset, buffer_size);
 
     const auto [image, copy] = texture_cache.DmaBufferImageCopy(
         copy_info, buffer_operand, image_operand, image_id, IS_IMAGE_UPLOAD);

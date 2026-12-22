@@ -10,6 +10,7 @@
 #include "yuzu_video_core/buffer_cache/readback_reference.h"
 #include "yuzu_video_core/buffer_cache/memory_tracker_base.h"
 #include "yuzu_video_core/buffer_cache/usage_tracker.h"
+#include "yuzu_video_core/buffer_cache/view_index.h"
 #include "yuzu_video_core/engines/maxwell_3d.h"
 #include "yuzu_video_core/renderer_vulkan/vk_compute_pass.h"
 #include "yuzu_video_core/renderer_vulkan/vk_staging_buffer_pool.h"
@@ -75,8 +76,9 @@ private:
         u64 last_use;
     };
 
-    /// Below this many views a buffer keeps them all
-    static constexpr size_t MIN_VIEW_SWEEP = 64;
+    /// Below this many views a buffer keeps them all. A game that cycles through a ring of
+    /// offsets comes back to its views: dropping them early recreates them every frame.
+    static constexpr size_t MIN_VIEW_SWEEP = 1024;
 
     [[nodiscard]] const BufferView* FindOrCreateView(u32 offset, u32 size,
                                                      VideoCore::Surface::PixelFormat format,
@@ -87,6 +89,8 @@ private:
     /// Views at offsets that move every frame would pile up for the buffer's whole life and
     /// fill the driver's view table: the ones the GPU has finished with are dropped
     std::vector<BufferView> views;
+    VideoCommon::ViewIndex view_index;
+    size_t last_view_index{0};
     size_t view_sweep_size{MIN_VIEW_SWEEP};
     VideoCommon::UsageTracker tracker;
     bool is_null{};
@@ -221,6 +225,10 @@ public:
                          u64 flag_offset, DAddr device_addr);
 
     void ClearBuffer(VkBuffer dest_buffer, u32 offset, size_t size, u32 value);
+
+    /// Clears a range of a new buffer that no command uses yet, ahead of the open pass. Records
+    /// nothing and returns false when that is not possible: the caller then clears it in order.
+    [[nodiscard]] bool ClearNewBuffer(Buffer& buffer, u32 offset, size_t size);
 
     // A direct draw can address a subrange with firstIndex. Indirect arguments,
     // converted indices and compute-emulated vertex stages keep the original binding.

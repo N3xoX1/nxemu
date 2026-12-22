@@ -265,6 +265,9 @@
     <ClInclude Include="buffer_cache\usage_tracker.h">
       <Filter>Header Files\buffer_cache</Filter>
     </ClInclude>
+    <ClInclude Include="buffer_cache\view_index.h">
+      <Filter>Header Files\buffer_cache</Filter>
+    </ClInclude>
     <ClInclude Include="buffer_cache\word_manager.h">
       <Filter>Header Files\buffer_cache</Filter>
     </ClInclude>

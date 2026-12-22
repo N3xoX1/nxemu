@@ -72,6 +72,8 @@ struct Memory {
 };
 struct Buffer {
     VkBuffer Handle() const { return reinterpret_cast<VkBuffer>(std::uintptr_t{1}); }
+    void MarkUsage(u64 offset, u64 size) { used.emplace(offset, size); }
+    std::set<std::pair<u64, u64>> used;
 };
 struct BufferCache {
     std::mutex mutex;
@@ -141,6 +143,13 @@ template<class F> void Test(const char* label, F f) {
 }
 int main() {
     using VideoCommon::LookupData;
+    Test("compared values are marked used", [&] {
+        Impl impl;
+        QueryCacheRuntime runtime{&impl};
+        runtime.HostConditionalRenderingCompareBCImpl(0x200, true);
+        Check(impl.buffer_cache.buffer.used == std::set<std::pair<u64, u64>>{{0x200, 24}},
+              "both compared reports must be marked used");
+    });
     Test("predicate follows render passes without splitting them", [&] {
         Impl impl;
         QueryCacheRuntime runtime{&impl};
@@ -149,6 +158,8 @@ int main() {
         runtime.HostConditionalRenderingCompareValue(predicate, true);
         Check(impl.scheduler.commands.render_pass == 1, "same predicate left the render pass");
         Check(impl.scheduler.commands.begins == 1, "same predicate restarted");
+        Check(impl.buffer_cache.buffer.used == std::set<std::pair<u64, u64>>{{0x100, 8}},
+              "the predicate must mark its value used, or an upload moves ahead of it");
         EndPass(runtime, impl);
         Check(impl.scheduler.commands.ends == 1 && impl.is_hcr_running,
               "pass end did not close the recorded predicate");

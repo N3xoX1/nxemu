@@ -120,6 +120,7 @@
     <ClInclude Include="buffer_cache\memory_tracker_base.h" />
     <ClInclude Include="buffer_cache\readback_reference.h" />
     <ClInclude Include="buffer_cache\usage_tracker.h" />
+    <ClInclude Include="buffer_cache\view_index.h" />
     <ClInclude Include="buffer_cache\word_manager.h" />
     <ClInclude Include="cache_types.h" />
     <ClInclude Include="flush_region_cache_filter.h" />

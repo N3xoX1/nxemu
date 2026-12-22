@@ -288,6 +288,10 @@ public:
         dest_buffer.MarkGpuCopy();
     }
 
+    /// Clears a range of a new buffer that no command uses yet, ahead of the open pass. Records
+    /// nothing and returns false when that is not possible: the caller then clears it in order.
+    [[nodiscard]] bool ClearNewBuffer(Buffer& buffer, u32 offset, size_t size);
+
     /// True when guest data can be copied directly from CPU into @p buffer's
     /// unified-memory StorageModeShared mapping with zero staging or GPU DMA.
     [[nodiscard]] bool CanDirectUpload(const Buffer& buffer) const noexcept;

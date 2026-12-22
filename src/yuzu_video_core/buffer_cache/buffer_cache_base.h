@@ -28,6 +28,7 @@
 #include "yuzu_video_core/slot_vector.h"
 #include "yuzu_video_core/buffer_cache/buffer_base.h"
 #include "yuzu_video_core/buffer_cache/empty_storage_buffer_warning.h"
+#include "yuzu_video_core/buffer_cache/overlap_placement.h"
 #include "yuzu_video_core/buffer_cache/uniform_stream_reuse.h"
 #include "yuzu_video_core/bindings/draw_bindings.h"
 #include "yuzu_video_core/control/channel_state_cache.h"
@@ -1022,11 +1023,17 @@ private:
     /// One staging buffer for `copies` (src offsets relative to it).
     void MappedUploadSlice(Buffer& buffer, u64 total_size_bytes, std::span<BufferCopy> copies);
 
+    /// Records the copies of an upload, ahead of the open pass when nothing recorded uses their
+    /// destination. Otherwise it marks them used, so later uploads stay behind this one.
+    void RecordUpload(Buffer& buffer, Async_Buffer& staging, std::span<const BufferCopy> copies);
+
     void DownloadBufferMemory(Buffer& buffer_id);
 
     void DownloadBufferMemory(Buffer& buffer_id, DAddr device_addr, u64 size);
 
     void DeleteBuffer(BufferId buffer_id, bool do_not_mark = false);
+
+    void RetireReplacedBuffers(std::span<const BufferId> replaced_ids);
 
     [[nodiscard]] Binding StorageBufferBinding(GPUVAddr ssbo_addr, u32 cbuf_index,
                                                u32 cbuf_offset, bool is_written) const;
