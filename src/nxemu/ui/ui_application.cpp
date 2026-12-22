@@ -2,6 +2,8 @@
 #include "cli_options.h"
 #include "settings/ui_settings.h"
 #include "ui/emulation/emulator_session.h"
+#include "ui/host/shell.h"
+#include "ui/host/startup_guard.h"
 #include "ui/host/ui_dialog_window.h"
 #include "ui/host/ui_notification.h"
 #include "ui/host/ui_pack.h"
@@ -24,10 +26,11 @@
 #include <nxemu-core/settings/settings.h>
 #include <nxemu-core/version.h>
 #include <nxemu-os/os_settings_identifiers.h>
-#include <nxemu-video/video_settings_identifiers.h>
 #include <string>
 #include <thread>
+#include <yuzu_common/fs/fs_paths.h>
 #include <yuzu_common/fs/path_util.h>
+#include <yuzu_common/logging/backend.h>
 #include <yuzu_common/logging/log.h>
 
 namespace
@@ -199,7 +202,17 @@ int RunListGames()
     return 0;
 }
 
-int Run(UiNotification & notification, const CliOptions & options)
+// The window needs the GPU before the video module is loaded. Until then the settings store does not
+// know NXVideoSetting::VulkanDevice and reports 0, so read the saved value.
+int32_t SavedVulkanDevice()
+{
+    const JsonValue settings = SettingsStore::GetInstance().GetSettings("nxemu-video");
+    const JsonValue * video = settings.isObject() ? settings.Find("video") : nullptr;
+    const JsonValue * device = video != nullptr && video->isObject() ? video->Find("vulkan_device") : nullptr;
+    return device != nullptr && device->isInt() ? static_cast<int32_t>(device->asInt64()) : 0;
+}
+
+int Run(UiNotification & notification, const CliOptions & options, StartupGuard & startupGuard)
 {
     const std::filesystem::path assetDir = FindAssetDirectory();
     if (assetDir.empty())
@@ -210,9 +223,9 @@ int Run(UiNotification & notification, const CliOptions & options)
 
     UiWindow window;
     const std::string title = std::string("NXEmu ") + VER_FILE_VERSION_STR;
-    if (!window.Create(title.c_str(), kInitialWidth, kInitialHeight, assetDir,
-                       SettingsStore::GetInstance().GetInt(NXVideoSetting::VulkanDevice), options.headless))
+    if (!window.Create(title.c_str(), kInitialWidth, kInitialHeight, assetDir, SavedVulkanDevice(), options.headless, startupGuard.PreviousFailed()))
     {
+        LOG_ERROR(Frontend, "Startup: no window: {}", window.Error());
         std::cerr << "NXEmu: " << window.Error() << '\n';
         if (!options.exitOnError)
         {
@@ -367,9 +380,15 @@ int Run(UiNotification & notification, const CliOptions & options)
         }
         if (now - lastChange < kStillAfterMs || now - lastRender >= kStillFrameMs || KeepGraphicsBusy(window, session))
         {
-            if (window.Render(mainWindow.GameArea()) && lastRender == 0)
+            const bool shown = window.Render(mainWindow.GameArea());
+            if (lastRender == 0)
             {
-                LOG_INFO(Frontend, "Startup: first frame shown");
+                LOG_INFO(Frontend, "Startup: first frame {}", shown ? "shown" : "not shown");
+                startupGuard.Completed();
+                if (!session.IsLaunching())
+                {
+                    Common::Log::SetFlushEachEntry(false);
+                }
             }
             lastRender = SDL_GetTicks();
         }
@@ -379,6 +398,7 @@ int Run(UiNotification & notification, const CliOptions & options)
     notification.SetPresenter({});
     // The game may still be running and calling the applets the main window hosts: end it first.
     session.ShutDown();
+    startupGuard.Completed();
     return mainWindow.HadSessionError() ? 1 : 0;
 }
 } // namespace
@@ -390,6 +410,42 @@ bool probeGraphics(const char * executable)
     bool brokenVulkan = false;
     StartupChecks(executable, &brokenVulkan, true);
     return !brokenVulkan;
+}
+
+// The layers that AMD and NVIDIA install to pick a GPU for the application. With both, the list of
+// GPUs can hold a null one, which crashes the Vulkan loader. NXEmu has its own GPU setting.
+void DisableGpuSwitchingLayers()
+{
+#ifdef _WIN32
+    for (const char * name : {"DISABLE_LAYER_AMD_SWITCHABLE_GRAPHICS_1", "DISABLE_LAYER_NV_OPTIMUS_1"})
+    {
+        if (std::getenv(name) == nullptr)
+        {
+            SetEnvVar(name, "1");
+        }
+    }
+#endif
+}
+
+// Returns after the user has read where the log of the failed start is.
+void ReportFailedStart()
+{
+    const std::filesystem::path & logs = Common::FS::GetYuzuPath(Common::FS::YuzuPath::LogDir);
+    const std::string directory = Common::FS::PathToUTF8String(logs);
+    const std::string message = "NXEmu did not finish starting last time. It now tries again with other Vulkan settings.\n\n"
+                                "If it closes again, please send the files " LOG_FILE " and " LOG_FILE ".old.txt from this folder:\n" +
+                                directory;
+    // There is no window yet, and a UiNotification answers no without one.
+    const SDL_MessageBoxButtonData buttons[] = {
+        {SDL_MESSAGEBOX_BUTTON_ESCAPEKEY_DEFAULT, 0, "Start NXEmu"},
+        {SDL_MESSAGEBOX_BUTTON_RETURNKEY_DEFAULT, 1, "Open folder"},
+    };
+    const SDL_MessageBoxData box{SDL_MESSAGEBOX_WARNING, nullptr, "NXEmu", message.c_str(), static_cast<int>(std::size(buttons)), buttons, nullptr};
+    int button = 0;
+    if (SDL_ShowMessageBox(&box, &button) && button == 1)
+    {
+        OpenDirectory(directory);
+    }
 }
 
 int RunUiApplication(int argc, char ** argv, const CliOptions & options)
@@ -409,6 +465,21 @@ int RunUiApplication(int argc, char ** argv, const CliOptions & options)
     }
 
     int result = 1;
+    // Until the first frame: a graphics driver that crashes takes the unwritten messages with it.
+    Common::Log::SetFlushEachEntry(true);
+    DisableGpuSwitchingLayers();
+    StartupGuard startupGuard(Common::FS::GetYuzuPath(Common::FS::YuzuPath::LogDir) / "startup_state.txt", VER_FILE_VERSION_STR);
+    startupGuard.Begin();
+    if (startupGuard.LayersOff() && std::getenv("VK_LOADER_LAYERS_DISABLE") == nullptr)
+    {
+        SetEnvVar("VK_LOADER_LAYERS_DISABLE", "~implicit~");
+    }
+    LOG_INFO(Frontend, "Startup: {}, implicit Vulkan layers {}", startupGuard.PreviousFailed() ? "the previous start failed" : "normal",
+             startupGuard.LayersOff() ? "off" : "on");
+    if (startupGuard.PreviousFailed() && !options.exitOnError && !options.headless)
+    {
+        ReportFailedStart();
+    }
     LOG_INFO(Frontend, "Startup: checking Vulkan");
     if (argc > 0 && uiSettings.performVulkanCheck && !probeGraphics(argv[0]))
     {
@@ -422,7 +493,7 @@ int RunUiApplication(int argc, char ** argv, const CliOptions & options)
     else
     {
         LOG_INFO(Frontend, "Startup: Vulkan checked");
-        result = Run(notification, options);
+        result = Run(notification, options, startupGuard);
     }
     SetNotification(nullptr);
     return result;

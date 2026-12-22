@@ -38,6 +38,9 @@ add their executable targets as dependencies of `nxemu_unit_tests`.
 | Test | Checks |
 |---|---|
 | `test_conditional_engine` / `test_conditional_runtime` | Register/override/address transitions, deferred draw order, predicate lifetime and polarity, with fake GPU dependencies (ASan, UBSan); Python 3 extracts unchanged production methods |
+| `test_physical_devices` | Order of the GPUs shared by the interface, its settings and the renderer, whatever order the driver lists them in, against the former sort; lists that change or fail while they are read; the GPU chosen for the interface and its fallbacks |
+| `test_startup_guard` | After a start that failed, the next one goes without implicit Vulkan layers; they stay off if that works, and only for the same version |
+| `test_crash_log` | Windows: crashes a child process inside a system function, then checks that its log has the last message, the address and the call stack |
 | `test_session_lifecycle` | Host thread state across kernel sessions, cancellation of Host1x fence waits (ASan, UBSan) |
 | `test_hle_close_request` | The production HLE request and reply methods over a model of the kernel session: an HIPC or TIPC Close is not replied to and ends the client's request with the kernel's session closed result; normal, deferred and client-closed requests keep their replies; Python 3 extracts the methods unchanged |
 | `test_integrated_memory_usage` | The production `Device::GetDeviceMemoryUsage` over a model of the driver's memory budget; Python 3 extracts it unchanged: on an integrated GPU, the part of the cache limit the budget no longer covers counts as used, so the caches collect as system memory runs out; with memory to spare, and on a discrete GPU, the usage of the heaps in use is reported unchanged |

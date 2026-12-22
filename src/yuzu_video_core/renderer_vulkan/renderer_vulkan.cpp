@@ -98,14 +98,22 @@ std::string BuildCommaSeparatedExtensions(
 Device CreateDevice(const vk::Instance & instance, const vk::InstanceDispatch & dld,
                     VkSurfaceKHR surface)
 {
-    const std::vector<VkPhysicalDevice> devices = instance.EnumeratePhysicalDevices();
+    const std::vector<PhysicalDeviceEntry> devices = instance.ListPhysicalDevices();
     const s32 device_index = videoSettings.vulkan_device;
+    if (surface)
+    {
+        for (std::size_t index = 0; index < devices.size(); ++index)
+        {
+            LOG_INFO(Render_Vulkan, "GPU {}: {}", index, DescribePhysicalDevice(devices[index]));
+        }
+        LOG_INFO(Render_Vulkan, "Emulation uses GPU {}", device_index);
+    }
     if (device_index < 0 || device_index >= static_cast<s32>(devices.size()))
     {
         LOG_ERROR(Render_Vulkan, "Invalid device index {}!", device_index);
         throw vk::Exception(VK_ERROR_INITIALIZATION_FAILED);
     }
-    const vk::PhysicalDevice physical_device(devices[device_index], dld);
+    const vk::PhysicalDevice physical_device(devices[device_index].handle, dld);
     return Device(*instance, physical_device, surface, dld);
 }
 

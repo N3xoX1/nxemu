@@ -1509,6 +1509,7 @@ void Device::SetupFamilies(VkSurfaceKHR surface)
     if (present)
     {
         present_family = *present;
+        LOG_INFO(Render_Vulkan, "Queue families: graphics {}, present {}", graphics_family, present_family);
     }
 }
 

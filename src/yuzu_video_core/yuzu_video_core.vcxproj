@@ -301,6 +301,7 @@
     <ClInclude Include="vulkan_common\vulkan_instance.h" />
     <ClInclude Include="vulkan_common\vulkan_library.h" />
     <ClInclude Include="vulkan_common\vulkan_memory_allocator.h" />
+    <ClInclude Include="vulkan_common\physical_devices.h" />
     <ClInclude Include="vulkan_common\vulkan_surface.h" />
     <ClInclude Include="vulkan_common\vulkan_wrapper.h" />
     <ClInclude Include="watermark.h" />

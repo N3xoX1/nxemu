@@ -153,6 +153,7 @@ ScalingFilter DetectDefaultPresentationProfile(int32_t vulkan_device_index) {
         if (!library || !library->IsOpen()) {
             return DefaultPresentationProfile(input);
         }
+        LOG_INFO(Render_Vulkan, "Probing GPU {} for the default presentation profile", vulkan_device_index);
         Vulkan::vk::InstanceDispatch dld{};
         const Vulkan::vk::Instance instance = Vulkan::CreateInstance(
             *library, dld, VK_API_VERSION_1_1, Core::Frontend::WindowSystemType::Headless, false);

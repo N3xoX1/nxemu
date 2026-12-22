@@ -18,6 +18,7 @@
 #include "yuzu_common/logging/log.h"
 #include "common/polyfill_ranges.h"
 #include "vulkan_probe.h"
+#include "yuzu_video_core/vulkan_common/physical_devices.h"
 
 #include <vulkan/vk_enum_string_helper.h>
 
@@ -132,13 +133,13 @@ u32 AvailableVersion(const InstanceDispatch& dld) noexcept {
 
 std::optional<std::vector<VkExtensionProperties>> EnumerateInstanceExtensionProperties(
     const InstanceDispatch& dld) {
-    u32 num;
-    if (dld.vkEnumerateInstanceExtensionProperties(nullptr, &num, nullptr) != VK_SUCCESS) {
-        return std::nullopt;
-    }
-    std::vector<VkExtensionProperties> properties(num);
-    if (dld.vkEnumerateInstanceExtensionProperties(nullptr, &num, properties.data()) !=
-        VK_SUCCESS) {
+    std::vector<VkExtensionProperties> properties;
+    const VkResult result = EnumerateVulkan(properties, [&dld](u32* num, VkExtensionProperties* data) {
+        return dld.vkEnumerateInstanceExtensionProperties(nullptr, num, data);
+    });
+    if (result != VK_SUCCESS) {
+        LOG_ERROR(Render_Vulkan, "vkEnumerateInstanceExtensionProperties returned {}",
+                  string_VkResult(result));
         return std::nullopt;
     }
     return properties;
@@ -146,12 +147,13 @@ std::optional<std::vector<VkExtensionProperties>> EnumerateInstanceExtensionProp
 
 std::optional<std::vector<VkLayerProperties>> EnumerateInstanceLayerProperties(
     const InstanceDispatch& dld) {
-    u32 num;
-    if (dld.vkEnumerateInstanceLayerProperties(&num, nullptr) != VK_SUCCESS) {
-        return std::nullopt;
-    }
-    std::vector<VkLayerProperties> properties(num);
-    if (dld.vkEnumerateInstanceLayerProperties(&num, properties.data()) != VK_SUCCESS) {
+    std::vector<VkLayerProperties> properties;
+    const VkResult result = EnumerateVulkan(properties, [&dld](u32* num, VkLayerProperties* data) {
+        return dld.vkEnumerateInstanceLayerProperties(num, data);
+    });
+    if (result != VK_SUCCESS) {
+        LOG_ERROR(Render_Vulkan, "vkEnumerateInstanceLayerProperties returned {}",
+                  string_VkResult(result));
         return std::nullopt;
     }
     return properties;

@@ -11,6 +11,8 @@
 #include <memory>
 #include <string_view>
 #include <common/stb.h>
+#include <yuzu_common/logging/log.h>
+#include <yuzu_video_core/vulkan_common/physical_devices.h>
 
 namespace
 {
@@ -55,6 +57,7 @@ UiRenderer::~UiRenderer()
 bool UiRenderer::Bind(const VulkanContext & context)
 {
     Unbind();
+    LOG_INFO(Frontend, "Interface Vulkan: setting up the renderer");
     if (!m_api.Load(context.getInstanceProcAddr, context.instance, context.device))
     {
         return Fail("The video module's Vulkan device lacks functions the interface needs");
@@ -204,23 +207,15 @@ std::vector<UiRenderer::GraphicsDevice> UiRenderer::GraphicsDevices() const
     {
         return result;
     }
-    uint32_t count = 0;
-    if (m_api.EnumeratePhysicalDevices(m_context.instance, &count, nullptr) != VK_SUCCESS || count == 0)
+    // The setting stores the position in this list.
+    std::vector<Vulkan::PhysicalDeviceEntry> devices;
+    if (Vulkan::ListPhysicalDevices(m_context.instance, m_api.EnumeratePhysicalDevices, m_api.GetPhysicalDeviceProperties, devices) != VK_SUCCESS)
     {
         return result;
     }
-    std::vector<VkPhysicalDevice> devices(count);
-    const VkResult listed = m_api.EnumeratePhysicalDevices(m_context.instance, &count, devices.data());
-    if (listed != VK_SUCCESS && listed != VK_INCOMPLETE)
+    for (const Vulkan::PhysicalDeviceEntry & device : devices)
     {
-        return result;
-    }
-    devices.resize(count);
-    for (const VkPhysicalDevice device : devices)
-    {
-        VkPhysicalDeviceProperties properties{};
-        m_api.GetPhysicalDeviceProperties(device, &properties);
-        result.push_back({properties.deviceName, properties.deviceType == VK_PHYSICAL_DEVICE_TYPE_INTEGRATED_GPU, device == m_context.physicalDevice});
+        result.push_back({device.properties.deviceName, device.properties.deviceType == VK_PHYSICAL_DEVICE_TYPE_INTEGRATED_GPU, device.handle == m_context.physicalDevice});
     }
     return result;
 }
