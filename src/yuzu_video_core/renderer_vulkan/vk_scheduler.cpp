@@ -40,7 +40,6 @@ constexpr u32 LazyWakeChunks = 2;
 /// Once this many overlapping draws have run after a compute burst, fold the pending compute
 /// visibility barrier for free into the next natural EndRenderPass transition so subsequent
 /// passes pay zero per-draw conflict checks and zero extra barrier commands.
-constexpr u32 MaxComputeOverlapDrawsBeforeFold = 32;
 } // Anonymous namespace
 
 void Scheduler::CommandChunk::ExecuteAll(vk::CommandBuffer cmdbuf,
@@ -135,10 +134,6 @@ void Scheduler::DispatchWorkIfChunkFilled(size_t min_bytes) {
 }
 
 void Scheduler::RequestRenderpass(const Framebuffer* framebuffer, u32 color_scratch_mask) {
-    if (has_pending_compute) [[unlikely]] {
-        RequestRenderpassWithPendingCompute(framebuffer, color_scratch_mask, false);
-        return;
-    }
     color_scratch_mask &= framebuffer->DuplicateColorAttachmentMask();
     const VkRenderPass renderpass = framebuffer->RenderPassVariant(color_scratch_mask);
     const VkFramebuffer framebuffer_handle = framebuffer->HandleVariant(color_scratch_mask);
@@ -148,7 +143,7 @@ void Scheduler::RequestRenderpass(const Framebuffer* framebuffer, u32 color_scra
         render_area.height == state.render_area.height) {
         return;
     }
-    EndRenderPass();
+    RequestOutsideRenderPassOperationContext();
     state.renderpass = renderpass;
     state.framebuffer = framebuffer_handle;
     state.render_area = render_area;
@@ -162,90 +157,11 @@ void Scheduler::RequestRenderpass(const Framebuffer* framebuffer, u32 color_scra
     if (query_cache) {
         query_cache->NotifyRenderPass(true);
     }
-}
-
-void Scheduler::RequestRenderpassWithPendingCompute(const Framebuffer* framebuffer,
-                                                    u32 color_scratch_mask,
-                                                    bool keep_pending_compute) {
-    color_scratch_mask &= framebuffer->DuplicateColorAttachmentMask();
-    const VkRenderPass renderpass = framebuffer->RenderPassVariant(color_scratch_mask);
-    const VkFramebuffer framebuffer_handle = framebuffer->HandleVariant(color_scratch_mask);
-    const VkExtent2D render_area = framebuffer->RenderArea();
-    if (renderpass == state.renderpass && framebuffer_handle == state.framebuffer &&
-        render_area.width == state.render_area.width &&
-        render_area.height == state.render_area.height) {
-        if (!keep_pending_compute) {
-            FlushPendingComputeBarrier();
-        } else {
-            pending_compute->NoteOverlappedDraw();
-            return;
-        }
-    } else if (!keep_pending_compute ||
-               (state.renderpass != VK_NULL_HANDLE &&
-                pending_compute->OverlappedDraws() >= MaxComputeOverlapDrawsBeforeFold)) {
-        if (state.renderpass != VK_NULL_HANDLE) {
-            static constexpr VkMemoryBarrier COMPUTE_AND_WRITE_BARRIER{
-                .sType = VK_STRUCTURE_TYPE_MEMORY_BARRIER,
-                .pNext = nullptr,
-                .srcAccessMask = VK_ACCESS_MEMORY_WRITE_BIT,
-                .dstAccessMask = VK_ACCESS_MEMORY_READ_BIT | VK_ACCESS_MEMORY_WRITE_BIT,
-            };
-            const VkPipelineStageFlags extra =
-                VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT |
-                static_cast<VkPipelineStageFlags>(pending_compute->ExtraStages());
-            ClearPendingComputeBarrier();
-            EndRenderPass(extra, &COMPUTE_AND_WRITE_BARRIER);
-        } else {
-            FlushPendingComputeBarrier();
-        }
-    } else {
-        EndRenderPass();
-        pending_compute->NoteOverlappedDraw();
-    }
-    state.renderpass = renderpass;
-    state.framebuffer = framebuffer_handle;
-    state.render_area = render_area;
-
-    pass_begin_pending = true;
-    pending_clear_mask = 0;
-    pending_renderpass = renderpass;
-    num_renderpass_images = framebuffer->NumImages();
-    renderpass_images = framebuffer->Images(color_scratch_mask);
-    renderpass_image_ranges = framebuffer->ImageRanges(color_scratch_mask);
-    if (query_cache) {
-        query_cache->NotifyRenderPass(true);
-    }
-}
-
-bool Scheduler::PendingComputeConflictsWithFramebuffer(
-    const Framebuffer* framebuffer) const noexcept {
-    if (!has_pending_compute) {
-        return false;
-    }
-    if (pending_compute->HasUntracked()) {
-        return true;
-    }
-    if (!pending_compute->HasImages()) {
-        return false;
-    }
-    const std::array<VkImage, 9>& fb_images = framebuffer->Images();
-    const u32 num_fb_images = framebuffer->NumImages();
-    for (u32 i = 0; i < num_fb_images; ++i) {
-        if (pending_compute->ConflictsWithImage(fb_images[i], ~0u, true)) {
-            return true;
-        }
-    }
-    return false;
 }
 
 bool Scheduler::RequestClearingRenderpass(const Framebuffer* framebuffer, u32 clear_bits,
                                           size_t slot, const VkClearValue& value) {
-    if (has_pending_compute) [[unlikely]] {
-        RequestRenderpassWithPendingCompute(
-            framebuffer, 0, !PendingComputeConflictsWithFramebuffer(framebuffer));
-    } else {
-        RequestRenderpass(framebuffer);
-    }
+    RequestRenderpass(framebuffer);
     // A query or a render condition resumed in the pass has begun it
     if (!pass_begin_pending) {
         return false;
@@ -295,23 +211,8 @@ void Scheduler::BeginPendingPass() {
 
 bool Scheduler::RequestOutsideRenderPassOperationContext(
     VkPipelineStageFlags extra_src_stages, const VkMemoryBarrier* extra_memory_barrier) {
-    static constexpr VkMemoryBarrier COMPUTE_AND_WRITE_BARRIER{
-        .sType = VK_STRUCTURE_TYPE_MEMORY_BARRIER,
-        .pNext = nullptr,
-        .srcAccessMask = VK_ACCESS_MEMORY_WRITE_BIT,
-        .dstAccessMask = VK_ACCESS_MEMORY_READ_BIT | VK_ACCESS_MEMORY_WRITE_BIT,
-    };
-    if (has_pending_compute) {
-        if (state.renderpass != VK_NULL_HANDLE) {
-            extra_src_stages |=
-                VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT |
-                static_cast<VkPipelineStageFlags>(pending_compute->ExtraStages());
-            extra_memory_barrier = &COMPUTE_AND_WRITE_BARRIER;
-            ClearPendingComputeBarrier();
-            return EndRenderPass(extra_src_stages, extra_memory_barrier);
-        }
-        FlushPendingComputeBarrier();
-    }
+    // Compute is only pending outside of render passes: opening one publishes it
+    FlushPendingComputeBarrier();
     return EndRenderPass(extra_src_stages, extra_memory_barrier);
 }
 
@@ -323,16 +224,6 @@ void Scheduler::FlushPendingComputeBarrier() {
         static_cast<VkPipelineStageFlags>(pending_compute->ExtraStages());
     const bool restore_idle = pending_compute->WasExecutionIdle();
     ClearPendingComputeBarrier();
-    if (state.renderpass != VK_NULL_HANDLE) {
-        static constexpr VkMemoryBarrier COMPUTE_WRITE_BARRIER{
-            .sType = VK_STRUCTURE_TYPE_MEMORY_BARRIER,
-            .pNext = nullptr,
-            .srcAccessMask = VK_ACCESS_SHADER_WRITE_BIT,
-            .dstAccessMask = VK_ACCESS_MEMORY_READ_BIT | VK_ACCESS_MEMORY_WRITE_BIT,
-        };
-        EndRenderPass(VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT | extra_stages, &COMPUTE_WRITE_BARRIER);
-        return;
-    }
     Record([extra_stages](vk::CommandBuffer cmdbuf) {
         ComputeMemoryBarrier(cmdbuf, extra_stages);
     });
@@ -538,9 +429,7 @@ void Scheduler::OpenWorkerUploadBuffer() {
 u64 Scheduler::SubmitExecution(VkSemaphore signal_semaphore, VkSemaphore wait_semaphore,
                                std::optional<std::chrono::nanoseconds> frame_budget) {
     if (has_pending_compute) {
-        // RequestOutsideRenderPassOperationContext folds pending compute into EndRenderPass when a
-        // render pass is open, or emits ComputeMemoryBarrier otherwise.
-        RequestOutsideRenderPassOperationContext();
+        FlushPendingComputeBarrier();
     }
     // If no GPU commands executed since the last full execution-idle barrier (and no render pass
     // is open), the next command buffer starts execution-idle as well.

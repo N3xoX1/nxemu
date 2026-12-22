@@ -30,9 +30,8 @@ struct ComputeImageSpan {
 };
 
 /// Bounded, zero-heap tracker for pending compute dispatches on a single queue.
-/// Elides inter-dispatch barriers across independent compute bursts and allows
-/// non-conflicting graphics passes and buffer transfers to overlap pending compute
-/// until the first RAW/WAR/WAW consumer, explicit barrier, or submission boundary.
+/// Elides the barriers between independent dispatches of a burst, until the first RAW/WAR/WAW
+/// consumer, render pass, transfer, explicit barrier, or submission boundary.
 template <typename BufferHandle, typename ImageHandle, std::size_t MaxBuffers = 48,
           std::size_t MaxImages = 24>
 class ComputeBatchTracker {
@@ -52,35 +51,6 @@ public:
         return has_image_writes;
     }
 
-    [[nodiscard]] constexpr bool HasImages() const noexcept {
-        return has_untracked || has_dynamic_image_reads || image_count != 0;
-    }
-
-    [[nodiscard]] constexpr bool HasBufferWrites() const noexcept {
-        return has_untracked || write_buffer_count != 0;
-    }
-
-    /// Fast O(1) bounding-box filter for a read-only buffer consumer with known guest range.
-    /// Returning false proves that no pending compute write can overlap `[dev_addr, +dev_size)`.
-    [[nodiscard]] constexpr bool MayConflictWithReadDevRange(
-        std::uint64_t dev_addr, std::uint64_t dev_size) const noexcept {
-        if (!active) {
-            return false;
-        }
-        if (has_untracked) {
-            return true;
-        }
-        if (write_buffer_count == 0) {
-            return false;
-        }
-        if (has_unmapped_buffer_write || dev_size == 0) {
-            return true;
-        }
-        const std::uint64_t end = dev_addr + dev_size;
-        const std::uint64_t clamped_end = end >= dev_addr ? end : ~std::uint64_t{0};
-        return dev_addr < write_dev_max && write_dev_min < clamped_end;
-    }
-
     [[nodiscard]] constexpr bool WasExecutionIdle() const noexcept {
         return was_execution_idle;
     }
@@ -89,29 +59,16 @@ public:
         return extra_stages;
     }
 
-    constexpr void NoteOverlappedDraw() noexcept {
-        was_execution_idle = false;
-        ++overlapped_draws;
-    }
-
-    [[nodiscard]] constexpr std::uint32_t OverlappedDraws() const noexcept {
-        return overlapped_draws;
-    }
-
     constexpr void Reset() noexcept {
         active = false;
         has_untracked = false;
         has_image_writes = false;
         has_dynamic_image_reads = false;
         was_execution_idle = false;
-        has_unmapped_buffer_write = false;
         extra_stages = 0;
-        overlapped_draws = 0;
         write_buffer_count = 0;
         read_buffer_count = 0;
         image_count = 0;
-        write_dev_min = ~std::uint64_t{0};
-        write_dev_max = 0;
     }
 
     [[nodiscard]] constexpr bool ConflictsWithBuffer(BufferHandle buf, std::uint64_t offset,
@@ -125,10 +82,6 @@ public:
             return true;
         }
         if (!incoming_write && write_buffer_count == 0) {
-            return false;
-        }
-        if (!incoming_write && buf == BufferHandle{} &&
-            !MayConflictWithReadDevRange(dev_addr, dev_size)) {
             return false;
         }
         const auto span_overlaps = [&](const BufferSpan& s) constexpr noexcept -> bool {
@@ -250,21 +203,6 @@ private:
         return a_off < b_clamped && b_off < a_clamped;
     }
 
-    constexpr void RecordWriteDevBounds(const BufferSpan& inc) noexcept {
-        if (inc.dev_size == 0) {
-            has_unmapped_buffer_write = true;
-            return;
-        }
-        if (inc.dev_addr < write_dev_min) {
-            write_dev_min = inc.dev_addr;
-        }
-        const std::uint64_t end = inc.dev_addr + inc.dev_size;
-        const std::uint64_t clamped_end = end >= inc.dev_addr ? end : ~std::uint64_t{0};
-        if (clamped_end > write_dev_max) {
-            write_dev_max = clamped_end;
-        }
-    }
-
     [[nodiscard]] constexpr bool TryMergeOrPushBuffer(const BufferSpan& inc) noexcept {
         if (inc.is_write) {
             for (std::size_t i = 0; i < write_buffer_count; ++i) {
@@ -278,7 +216,6 @@ private:
                 return false;
             }
             write_buffers[write_buffer_count++] = inc;
-            RecordWriteDevBounds(inc);
             return true;
         }
         for (std::size_t i = 0; i < write_buffer_count; ++i) {
@@ -324,16 +261,12 @@ private:
     std::size_t write_buffer_count{};
     std::size_t read_buffer_count{};
     std::size_t image_count{};
-    std::uint64_t write_dev_min{~std::uint64_t{0}};
-    std::uint64_t write_dev_max{};
     std::uint32_t extra_stages{};
-    std::uint32_t overlapped_draws{};
     bool active{};
     bool has_untracked{};
     bool has_image_writes{};
     bool has_dynamic_image_reads{};
     bool was_execution_idle{};
-    bool has_unmapped_buffer_write{};
 };
 
 } // namespace VideoCommon::IR

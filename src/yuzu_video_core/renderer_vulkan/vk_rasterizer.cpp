@@ -719,13 +719,7 @@ void RasterizerVulkan::Clear(const VideoCommon::IR::ClearCommand& command) {
             if (!clears_whole_pass ||
                 !scheduler.RequestClearingRenderpass(framebuffer, 1U << color_attachment,
                                                      color_attachment, clear_value)) {
-                if (scheduler.HasPendingComputeBarrier()) [[unlikely]] {
-                    scheduler.RequestRenderpassWithPendingCompute(
-                        framebuffer, color_scratch_mask,
-                        !scheduler.PendingComputeConflictsWithFramebuffer(framebuffer));
-                } else {
-                    scheduler.RequestRenderpass(framebuffer, color_scratch_mask);
-                }
+                scheduler.RequestRenderpass(framebuffer, color_scratch_mask);
                 scheduler.Record([color_attachment, clear_value,
                                   clear_rect](vk::CommandBuffer cmdbuf) {
                     const VkClearAttachment attachment{
@@ -812,13 +806,7 @@ void RasterizerVulkan::Clear(const VideoCommon::IR::ClearCommand& command) {
             return;
         }
         // A masked color clear may have selected a color-only helper framebuffer.
-        if (scheduler.HasPendingComputeBarrier()) [[unlikely]] {
-            scheduler.RequestRenderpassWithPendingCompute(
-                framebuffer, color_scratch_mask,
-                !scheduler.PendingComputeConflictsWithFramebuffer(framebuffer));
-        } else {
-            scheduler.RequestRenderpass(framebuffer, color_scratch_mask);
-        }
+        scheduler.RequestRenderpass(framebuffer, color_scratch_mask);
         scheduler.Record([clear_depth = command.depth_value, clear_stencil = command.stencil_value,
                           clear_rect, aspect_flags](vk::CommandBuffer cmdbuf) {
             VkClearAttachment attachment;
@@ -847,8 +835,7 @@ void RasterizerVulkan::DispatchCompute(const VideoCommon::IR::ComputeCommand& co
     }
     std::scoped_lock lock{texture_cache.mutex, buffer_cache.mutex};
     if (scheduler.IsInsideRenderPass()) {
-        // End any open render pass before configuring compute binds, folding any earlier
-        // pending compute barrier into EndRenderPass at zero extra barrier cost.
+        // End any open render pass before configuring compute binds
         scheduler.RequestOutsideRenderPassOperationContext(IdleBarrierStages());
         scheduler.MarkExecutionIdle();
     }
@@ -868,7 +855,7 @@ void RasterizerVulkan::DispatchCompute(const VideoCommon::IR::ComputeCommand& co
     pipeline->Configure(command, *gpu_memory, scheduler, buffer_cache, texture_cache,
                         dispatch_accesses);
     // Compute write visibility is published lazily by Scheduler::PendingCompute() on the first
-    // conflicting dispatch, draw, transfer, explicit barrier, or submission boundary.
+    // conflicting dispatch, render pass, transfer, explicit barrier, or submission boundary.
     SCOPE_EXIT {
         buffer_cache.CopySparseWrites();
     };
@@ -1492,7 +1479,7 @@ void RasterizerVulkan::WaitForIdle() {
     // need a memory barrier; otherwise an execution barrier orders earlier reads before later
     // writes, folded into EndRenderPass when a render pass is active.
     const bool had_pending_compute = scheduler.HasPendingComputeBarrier();
-    if (had_pending_compute && !has_storage_writes && !scheduler.IsInsideRenderPass() &&
+    if (had_pending_compute && !has_storage_writes &&
         scheduler.PendingCompute().WasExecutionIdle()) {
         scheduler.FlushPendingComputeBarrier();
         scheduler.MarkExecutionIdle();
@@ -1596,7 +1583,6 @@ void RasterizerVulkan::FragmentBarrier() {
         const VkMemoryBarrier* const extra_barrier =
             has_storage_writes ? &WRITE_BARRIER
                                : (image_write_stages != 0 ? &IMAGE_WRITE_BARRIER : nullptr);
-        // Pending compute is published by the same barrier
         scheduler.RequestOutsideRenderPassOperationContext(IdleBarrierStages(), extra_barrier);
         has_storage_writes = false;
         image_write_stages = 0;

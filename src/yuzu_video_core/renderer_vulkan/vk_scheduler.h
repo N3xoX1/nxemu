@@ -69,14 +69,8 @@ public:
     /// and cause the worker to spin-wait between short slices.
     void DispatchWorkIfChunkFilled(size_t min_bytes);
 
-    /// Requests to begin a renderpass. When a deferred compute barrier is pending, flushes it
-    /// before opening the render pass; callers that verified non-conflict use
-    /// RequestRenderpassWithPendingCompute(..., /*keep_pending_compute=*/true).
+    /// Requests to begin a renderpass. Any deferred compute barrier is published before it.
     void RequestRenderpass(const Framebuffer* framebuffer, u32 color_scratch_mask = 0);
-    void RequestRenderpassWithPendingCompute(const Framebuffer* framebuffer,
-                                             u32 color_scratch_mask, bool keep_pending_compute);
-    [[nodiscard]] bool PendingComputeConflictsWithFramebuffer(
-        const Framebuffer* framebuffer) const noexcept;
 
     /// Requests a render pass that clears whole attachments as it begins, which spares tiled GPUs
     /// the load of their contents. clear_bits are the RenderPassKey::clear_mask bits of `slot`,
@@ -461,8 +455,7 @@ private:
 
     /// The render pass is requested and nothing is recorded in it yet
     bool pass_begin_pending = false;
-    /// Dispatches were recorded without their barrier. Read by every draw, so it shares the
-    /// cache line of pass_begin_pending, read by every command.
+    /// Dispatches were recorded without their barrier, always outside of a render pass
     bool has_pending_compute = false;
     u32 pending_clear_mask = 0;
     VkRenderPass pending_renderpass = nullptr;
