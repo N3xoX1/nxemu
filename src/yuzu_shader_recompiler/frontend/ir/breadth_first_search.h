@@ -7,7 +7,6 @@
 #include <memory>
 #include <optional>
 #include <type_traits>
-#include <queue>
 #include <unordered_set>
 
 #include <boost/container/small_vector.hpp>
@@ -25,7 +24,7 @@ auto BreadthFirstSearch(const Value& value, Pred&& pred)
     }
     // Breadth-first search visiting the right most arguments first
     // Small vector has been determined from shaders in Super Smash Bros. Ultimate
-    boost::container::small_vector<const Inst*, 2> visited;
+    boost::container::small_vector<const Inst*, 16> visited;
     // Most searches are tiny: avoid a hash allocation until a shader produces
     // enough nodes that repeated linear scans become quadratic.
     std::unique_ptr<std::unordered_set<const Inst*>> large_visited;
@@ -44,15 +43,15 @@ auto BreadthFirstSearch(const Value& value, Pred&& pred)
         }
         return true;
     };
-    std::queue<const Inst*> queue;
+    boost::container::small_vector<const Inst*, 32> queue;
     const Inst* const root = value.InstRecursive();
     mark_visited(root);
-    queue.push(root);
+    queue.push_back(root);
 
-    while (!queue.empty()) {
+    size_t head{0};
+    while (head < queue.size()) {
         // Pop one instruction from the queue
-        const Inst* const inst{queue.front()};
-        queue.pop();
+        const Inst* const inst{queue[head++]};
         if (const std::optional result = pred(inst)) {
             // This is the instruction we were looking for
             return result;
@@ -66,7 +65,7 @@ auto BreadthFirstSearch(const Value& value, Pred&& pred)
             // Queue instruction if it hasn't been visited
             const Inst* const arg_inst{arg_value.InstRecursive()};
             if (mark_visited(arg_inst)) {
-                queue.push(arg_inst);
+                queue.push_back(arg_inst);
             }
         }
     }

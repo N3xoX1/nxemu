@@ -2172,6 +2172,9 @@ void TexturePass(Environment& env, IR::Program& program, const HostTranslateInfo
             }
         }
     }
+    if (!to_replace.empty()) {
+        program.InvalidateIR();
+    }
     // Count actual bindings after deduplication, rather than texture instructions.
     // Never map a valid guest index to another handle to satisfy host resource limits.
     const u64 sampled_count = u64{NumDescriptors(program.info.texture_descriptors)} +

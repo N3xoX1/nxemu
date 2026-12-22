@@ -465,18 +465,18 @@ std::optional<StorageBufferAddr> TrackImpl(const IR::Value& value, const Bias* b
         }
         return true;
     };
-    std::queue<const IR::Inst*> pending;
+    small_vector<const IR::Inst*, 32> pending;
     const auto enqueue = [&](const IR::Value& arg) {
         if (arg.IsImmediate()) return;
         const IR::Inst* inst = arg.InstRecursive();
         if (mark_visited(inst)) {
-            pending.push(inst);
+            pending.push_back(inst);
         }
     };
     enqueue(value);
-    while (!pending.empty()) {
-        const IR::Inst* inst = pending.front();
-        pending.pop();
+    size_t head{0};
+    while (head < pending.size()) {
+        const IR::Inst* inst = pending[head++];
         if (const auto result = pred(inst)) return result;
         if (inst->GetOpcode() == IR::Opcode::SelectU32 || inst->GetOpcode() == IR::Opcode::Phi) {
             std::unordered_map<const IR::Inst*, std::optional<StorageBufferAddr>>::iterator cached = state.selections.find(inst);
@@ -800,6 +800,9 @@ void GlobalMemoryToStorageBufferPass(IR::Program& program, const HostTranslateIn
         const IR::U32 offset{
             StorageOffset(*block, *inst, storage_buffer, host_info.min_ssbo_alignment)};
         Replace(*block, *inst, index, offset);
+    }
+    if (!info.to_replace.empty()) {
+        program.InvalidateIR();
     }
 }
 

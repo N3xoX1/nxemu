@@ -456,7 +456,8 @@ private:
     std::vector<u32> heads;
 };
 
-void ProcessBlock(IR::Block* block, ExpressionTable& table, bool allow_input_attr) {
+bool ProcessBlock(IR::Block* block, ExpressionTable& table, bool allow_input_attr) {
+    bool mutated{false};
     for (IR::Inst& inst : block->Instructions()) {
         // Phi, Void and Identity are not eligible.
         if (!IsCseEligible(inst, allow_input_attr)) {
@@ -468,8 +469,10 @@ void ProcessBlock(IR::Block* block, ExpressionTable& table, bool allow_input_att
         }
         if (IR::Inst* const existing = table.FindOrInsert(hash, &inst)) {
             inst.ReplaceUsesWith(IR::Value{existing});
+            mutated = true;
         }
     }
+    return mutated;
 }
 
 } // namespace
@@ -496,238 +499,48 @@ void SsaCsePass(IR::Program& program) {
     const bool allow_input_attr = program.stage != Stage::TessellationControl;
 
     if (scan_blocks.size() == 1) {
-        ProcessBlock(scan_blocks.front(), table, allow_input_attr);
+        if (ProcessBlock(scan_blocks.front(), table, allow_input_attr)) {
+            program.InvalidateIR();
+        }
         return;
     }
 
-    // Build exact CFG edges matching SPIR-V Traverse() when syntax_list is available
-    // (because passes like DemoteCombinationPass rewrite syntax_list without updating
-    // Block::ImmPredecessors). Fall back to post_order_blocks + ImmPredecessors for
-    // synthetic IR programs without a syntax_list.
-    std::vector<IR::Block*> rpo_blocks;
-    std::vector<std::vector<std::size_t>> preds;
-
-    if (!program.syntax_list.empty()) {
-        std::vector<std::pair<const IR::Block*, std::size_t>> blk_index;
-        blk_index.reserve(program.blocks.size());
-        for (std::size_t i = 0; i < program.blocks.size(); ++i) {
-            blk_index.emplace_back(program.blocks[i], i);
-        }
-        std::sort(blk_index.begin(), blk_index.end(),
-                  [](const auto& a, const auto& b) { return a.first < b.first; });
-        auto find_blk = [&](const IR::Block* b) -> std::size_t {
-            const std::vector<std::pair<const IR::Block*, std::size_t>>::iterator it =
-                std::lower_bound(
-                    blk_index.begin(), blk_index.end(), b,
-                    [](const auto& entry, const IR::Block* key) { return entry.first < key; });
-            return (it != blk_index.end() && it->first == b) ? it->second : ~std::size_t{0};
-        };
-
-        const std::size_t nb = program.blocks.size();
-        std::vector<std::vector<std::size_t>> succs(nb);
-        auto add_edge = [&](const IR::Block* from, const IR::Block* to) {
-            const std::size_t u = find_blk(from);
-            const std::size_t v = find_blk(to);
-            if (u != ~std::size_t{0} && v != ~std::size_t{0}) {
-                succs[u].push_back(v);
-            }
-        };
-
-        IR::Block* current_block = nullptr;
-        for (const IR::AbstractSyntaxNode& node : program.syntax_list) {
-            switch (node.type) {
-            case IR::AbstractSyntaxNode::Type::Block:
-                if (current_block) {
-                    add_edge(current_block, node.data.block);
-                }
-                current_block = node.data.block;
-                break;
-            case IR::AbstractSyntaxNode::Type::If:
-                if (current_block) {
-                    add_edge(current_block, node.data.if_node.body);
-                    add_edge(current_block, node.data.if_node.merge);
-                }
-                current_block = nullptr;
-                break;
-            case IR::AbstractSyntaxNode::Type::Loop:
-                if (current_block) {
-                    add_edge(current_block, node.data.loop.body);
-                }
-                current_block = nullptr;
-                break;
-            case IR::AbstractSyntaxNode::Type::Break:
-                if (current_block) {
-                    add_edge(current_block, node.data.break_node.merge);
-                    add_edge(current_block, node.data.break_node.skip);
-                }
-                current_block = nullptr;
-                break;
-            case IR::AbstractSyntaxNode::Type::EndIf:
-                if (current_block) {
-                    add_edge(current_block, node.data.end_if.merge);
-                }
-                current_block = nullptr;
-                break;
-            case IR::AbstractSyntaxNode::Type::Repeat:
-                if (current_block) {
-                    add_edge(current_block, node.data.repeat.loop_header);
-                    add_edge(current_block, node.data.repeat.merge);
-                }
-                current_block = nullptr;
-                break;
-            case IR::AbstractSyntaxNode::Type::Return:
-            case IR::AbstractSyntaxNode::Type::Unreachable:
-                current_block = nullptr;
-                break;
-            }
-        }
-
-        // Iterative DFS post-order from block 0 to produce true RPO over reachable blocks.
-        std::vector<u8> visited(nb, 0);
-        std::vector<std::size_t> post_order;
-        post_order.reserve(nb);
-        std::vector<std::pair<std::size_t, std::size_t>> dfs_stack;
-        dfs_stack.emplace_back(0, 0);
-        visited[0] = 1;
-        while (!dfs_stack.empty()) {
-            auto& [u, next_child] = dfs_stack.back();
-            if (next_child < succs[u].size()) {
-                const std::size_t v = succs[u][next_child++];
-                if (!visited[v]) {
-                    visited[v] = 1;
-                    dfs_stack.emplace_back(v, 0);
-                }
-            } else {
-                post_order.push_back(u);
-                dfs_stack.pop_back();
-            }
-        }
-
-        const std::size_t nr = post_order.size();
-        rpo_blocks.resize(nr);
-        std::vector<std::size_t> blk_to_rpo(nb, ~std::size_t{0});
-        for (std::size_t i = 0; i < nr; ++i) {
-            const std::size_t b_idx = post_order[nr - 1 - i];
-            rpo_blocks[i] = program.blocks[b_idx];
-            blk_to_rpo[b_idx] = i;
-        }
-        preds.resize(nr);
-        for (std::size_t u = 0; u < nb; ++u) {
-            const std::size_t ru = blk_to_rpo[u];
-            if (ru == ~std::size_t{0}) {
-                continue;
-            }
-            for (const std::size_t v : succs[u]) {
-                const std::size_t rv = blk_to_rpo[v];
-                if (rv != ~std::size_t{0}) {
-                    preds[rv].push_back(ru);
-                }
-            }
-        }
-    } else {
-        const std::size_t n = program.post_order_blocks.size();
-        rpo_blocks.resize(n);
-        std::vector<std::pair<const IR::Block*, std::size_t>> rpo_pairs;
-        rpo_pairs.reserve(n);
-        for (std::size_t i = 0; i < n; ++i) {
-            IR::Block* const b = program.post_order_blocks[n - 1 - i];
-            rpo_blocks[i] = b;
-            rpo_pairs.emplace_back(b, i);
-        }
-        std::sort(rpo_pairs.begin(), rpo_pairs.end(),
-                  [](const auto& a, const auto& b) { return a.first < b.first; });
-        auto find_rpo = [&](const IR::Block* b) -> std::size_t {
-            const std::vector<std::pair<const IR::Block*, std::size_t>>::iterator it =
-                std::lower_bound(
-                    rpo_pairs.begin(), rpo_pairs.end(), b,
-                    [](const auto& entry, const IR::Block* key) { return entry.first < key; });
-            return (it != rpo_pairs.end() && it->first == b) ? it->second : ~std::size_t{0};
-        };
-        preds.resize(n);
-        for (std::size_t i = 0; i < n; ++i) {
-            for (IR::Block* const pred : rpo_blocks[i]->ImmPredecessors()) {
-                const std::size_t p = find_rpo(pred);
-                if (p != ~std::size_t{0}) {
-                    preds[i].push_back(p);
-                }
-            }
-        }
-    }
-
-    const std::size_t n = rpo_blocks.size();
-    if (n == 0) {
+    const IR::DominatorTree& dom{IR::GetDominatorTree(program)};
+    if (dom.rpo_blocks.empty()) {
         return;
-    }
-
-    // Cooper-Harvey-Kennedy iterative immediate dominator computation.
-    constexpr std::size_t kUndefDom = ~std::size_t{0};
-    std::vector<std::size_t> idom(n, kUndefDom);
-    idom[0] = 0;
-
-    auto intersect = [&](std::size_t b1, std::size_t b2) -> std::size_t {
-        while (b1 != b2) {
-            while (b1 > b2) {
-                b1 = idom[b1];
-            }
-            while (b2 > b1) {
-                b2 = idom[b2];
-            }
-        }
-        return b1;
-    };
-
-    bool changed = true;
-    while (changed) {
-        changed = false;
-        for (std::size_t i = 1; i < n; ++i) {
-            std::size_t new_idom = kUndefDom;
-            for (const std::size_t p : preds[i]) {
-                if (idom[p] == kUndefDom) {
-                    continue;
-                }
-                new_idom = (new_idom == kUndefDom) ? p : intersect(p, new_idom);
-            }
-            if (new_idom != kUndefDom && idom[i] != new_idom) {
-                idom[i] = new_idom;
-                changed = true;
-            }
-        }
-    }
-
-    std::vector<std::vector<std::size_t>> dom_children(n);
-    std::vector<std::size_t> roots;
-    roots.push_back(0);
-    for (std::size_t i = 1; i < n; ++i) {
-        if (idom[i] != kUndefDom && idom[i] != i) {
-            dom_children[idom[i]].push_back(i);
-        } else {
-            roots.push_back(i);
-        }
     }
 
     // Deep linear shaders must not consume the compiler thread's call stack.
     struct Frame {
-        std::size_t block;
+        u32 block;
         std::size_t mark;
-        std::size_t next_child{};
+        u32 next_child;
+        u32 end_child;
     };
     std::vector<Frame> stack;
-    const auto enter = [&](std::size_t index) {
-        stack.push_back({index, table.Mark()});
-        ProcessBlock(rpo_blocks[index], table, allow_input_attr);
+    stack.reserve(dom.rpo_blocks.size());
+    bool mutated{false};
+    const auto enter = [&](u32 index) {
+        stack.push_back({index, table.Mark(), dom.dom_child_offsets[index],
+                         dom.dom_child_offsets[index + 1u]});
+        if (ProcessBlock(dom.rpo_blocks[index], table, allow_input_attr)) {
+            mutated = true;
+        }
     };
-    for (const std::size_t root : roots) {
+    for (const u32 root : dom.roots) {
         enter(root);
         while (!stack.empty()) {
             Frame& frame = stack.back();
-            const std::vector<std::size_t>& children = dom_children[frame.block];
-            if (frame.next_child < children.size()) {
-                enter(children[frame.next_child++]);
+            if (frame.next_child < frame.end_child) {
+                enter(dom.dom_child_indices[frame.next_child++]);
             } else {
                 table.Restore(frame.mark);
                 stack.pop_back();
             }
         }
+    }
+    if (mutated) {
+        program.InvalidateIR();
     }
 }
 
