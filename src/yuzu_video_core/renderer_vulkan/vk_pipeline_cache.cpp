@@ -666,7 +666,14 @@ struct PipelineCache::ProgressiveWarmup {
         }
         scheduler = std::make_unique<ProgressivePipelineWarmup>(
             cache.runtime_builds, jobs.size(), [this](size_t index) { return Build(index); },
-            [this] { cache.shader_notify.MarkBackgroundWarmupDone(); });
+            [this] { cache.shader_notify.MarkBackgroundWarmupDone(); },
+            [&dev = cache.device]() -> bool {
+                if (!dev.CanReportMemoryUsage()) {
+                    return false;
+                }
+                const u64 budget{dev.GetDeviceLocalMemory()};
+                return budget > 0 && dev.GetDeviceMemoryUsage() >= (budget * 85ULL) / 100ULL;
+            });
     }
 
     void Stop() { scheduler->Stop(); }

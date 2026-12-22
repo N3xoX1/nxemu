@@ -23,9 +23,17 @@ public:
     using Clock = std::chrono::steady_clock;
 
     // finished_: called once per job that leaves the queue (built, failed, or taken by the runtime).
+    // under_pressure_: optional predicate queried outside the lock before queuing speculative work;
+    // when true, admission backs off without discarding queued or already-completed artifacts.
     ProgressivePipelineWarmup(NativePipelineBuildQueue& queue_, size_t count,
-                              std::function<bool(size_t)> build_, std::function<void()> finished_ = {})
-        : queue(queue_), build(std::move(build_)), finished(std::move(finished_)), jobs(count) {
+                              std::function<bool(size_t)> build_,
+                              std::function<void()> finished_ = {},
+                              std::function<bool()> under_pressure_ = {},
+                              std::chrono::milliseconds pressure_backoff_ =
+                                  std::chrono::milliseconds(250))
+        : queue(queue_), build(std::move(build_)), finished(std::move(finished_)),
+          under_pressure(std::move(under_pressure_)), pressure_backoff(pressure_backoff_),
+          jobs(count) {
         completed.reserve(count); // Completion cannot allocate on a compiler worker.
         admission = std::jthread([this](std::stop_token stop) { Run(stop); });
     }
@@ -59,6 +67,14 @@ public:
             pause_until = std::max(pause_until, now + std::chrono::milliseconds(150));
         last_frame = now;
         // Admission already wakes at its previous deadline; extending it needs no notification.
+    }
+
+    void NotifyPressureCleared() {
+        changed.notify_all();
+    }
+
+    [[nodiscard]] size_t PressurePauses() const noexcept {
+        return pressure_pauses.load(std::memory_order_acquire);
     }
 
     template<class Publish>
@@ -121,8 +137,23 @@ private:
     void Run(std::stop_token stop) {
         for (size_t i = 0; i < jobs.size(); ++i) {
             std::unique_lock lock(mutex);
-            while (!stop.stop_requested() && pause_until > Clock::now())
-                changed.wait_until(lock, pause_until);
+            while (!stop.stop_requested()) {
+                if (pause_until > Clock::now()) {
+                    changed.wait_until(lock, pause_until);
+                    continue;
+                }
+                if (jobs[i].status != Status::Queued || !under_pressure) {
+                    break;
+                }
+                lock.unlock();
+                const bool pressured{under_pressure()};
+                lock.lock();
+                if (!pressured || stop.stop_requested() || jobs[i].status != Status::Queued) {
+                    break;
+                }
+                pressure_pauses.fetch_add(1, std::memory_order_release);
+                changed.wait_until(lock, Clock::now() + pressure_backoff);
+            }
             if (stop.stop_requested()) return;
             if (jobs[i].status != Status::Queued) continue;
             jobs[i].status = Status::Running;
@@ -148,9 +179,12 @@ private:
     NativePipelineBuildQueue& queue;
     std::function<bool(size_t)> build;
     std::function<void()> finished;
+    std::function<bool()> under_pressure;
+    std::chrono::milliseconds pressure_backoff;
     std::vector<Job> jobs;
     std::vector<size_t> completed;
     std::atomic<bool> has_ready{};
+    std::atomic<size_t> pressure_pauses{};
     std::mutex mutex;
     std::condition_variable changed;
     Clock::time_point last_frame{}, pause_until{};
