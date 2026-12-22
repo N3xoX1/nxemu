@@ -99,6 +99,9 @@ constexpr std::array VK_FORMAT_A4B4G4R4_UNORM_PACK16{
 
 } // namespace Alternatives
 
+// VMA frees a block only once it is empty, and an integrated GPU's blocks are system memory.
+constexpr VkDeviceSize IntegratedGpuBlockSize = 8_MiB;
+
 template <typename T>
 void SetNext(void **& next, T & data)
 {
@@ -873,7 +876,7 @@ Device::Device(VkInstance instance_, vk::PhysicalDevice physical_, VkSurfaceKHR 
         .flags = 0,
         .physicalDevice = physical,
         .device = *logical,
-        .preferredLargeHeapBlockSize = 0,
+        .preferredLargeHeapBlockSize = is_integrated ? IntegratedGpuBlockSize : 0,
         .pAllocationCallbacks = nullptr,
         .pDeviceMemoryCallbacks = nullptr,
         .pHeapSizeLimit = nullptr,
