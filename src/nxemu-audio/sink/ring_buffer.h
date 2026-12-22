@@ -15,26 +15,17 @@
 
 namespace Common {
 
-/// SPSC ring buffer
-/// @tparam T            Element type
-/// @tparam capacity     Number of slots in ring buffer
+// Single producer, single consumer.
 template <typename T, std::size_t capacity>
 class RingBuffer {
-    /// A "slot" is made of a single `T`.
     static constexpr std::size_t slot_size = sizeof(T);
-    // T must be safely memcpy-able and have a trivial default constructor.
     static_assert(std::is_trivial_v<T>);
-    // Ensure capacity is sensible.
     static_assert(capacity < std::numeric_limits<std::size_t>::max() / 2);
     static_assert((capacity & (capacity - 1)) == 0, "capacity must be a power of two");
-    // Ensure lock-free.
     static_assert(std::atomic_size_t::is_always_lock_free);
 
 public:
-    /// Pushes slots into the ring buffer
-    /// @param new_slots   Pointer to the slots to push
-    /// @param slot_count  Number of slots to push
-    /// @returns The number of slots actually pushed
+    // Returns the number of slots pushed, fewer when the buffer is full.
     std::size_t Push(const void* new_slots, std::size_t slot_count) {
         const std::size_t write_index = m_write_index.load();
         const std::size_t slots_free = capacity + m_read_index.load() - write_index;
@@ -58,10 +49,6 @@ public:
         return Push(input.data(), input.size());
     }
 
-    /// Pops slots from the ring buffer
-    /// @param output     Where to store the popped slots
-    /// @param max_slots  Maximum number of slots to pop
-    /// @returns The number of slots actually popped
     std::size_t Pop(void* output, std::size_t max_slots = ~std::size_t(0)) {
         const std::size_t read_index = m_read_index.load();
         const std::size_t slots_filled = m_write_index.load() - read_index;
@@ -88,12 +75,10 @@ public:
         return out;
     }
 
-    /// @returns Number of slots used
     [[nodiscard]] std::size_t Size() const {
         return m_write_index.load() - m_read_index.load();
     }
 
-    /// @returns Maximum size of ring buffer
     [[nodiscard]] constexpr std::size_t Capacity() const {
         return capacity;
     }
