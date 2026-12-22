@@ -202,6 +202,9 @@
     <ClInclude Include="ir\buffer_access.h">
       <Filter>Header Files\ir</Filter>
     </ClInclude>
+    <ClInclude Include="ir\buffer_transfer_batch.h">
+      <Filter>Header Files\ir</Filter>
+    </ClInclude>
     <ClInclude Include="ir\depth_compare.h">
       <Filter>Header Files\ir</Filter>
     </ClInclude>
@@ -596,6 +599,9 @@
       <Filter>Header Files\renderer_vulkan</Filter>
     </ClInclude>
     <ClInclude Include="renderer_vulkan\vk_resource_pool.h">
+      <Filter>Header Files\renderer_vulkan</Filter>
+    </ClInclude>
+    <ClInclude Include="renderer_vulkan\upload_order_tracker.h">
       <Filter>Header Files\renderer_vulkan</Filter>
     </ClInclude>
     <ClInclude Include="renderer_vulkan\vk_scheduler.h">

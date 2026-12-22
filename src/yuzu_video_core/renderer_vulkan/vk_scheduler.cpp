@@ -369,8 +369,7 @@ void Scheduler::AllocateWorkerCommandBuffer() {
     // command uses it, so the queue gets one command buffer instead of two empty ones.
     current_upload_cmdbuf = vk::CommandBuffer{};
     upload_cmdbuf_open = false;
-    upload_buffer_bounds.clear();
-    upload_written_ranges.clear();
+    upload_order.Reset();
     if (VideoCore::gpu_time_status.Measuring()) {
         // GPU time starts before the uploads, which run first
         OpenWorkerUploadBuffer();
@@ -477,6 +476,7 @@ void Scheduler::AllocateNewContext() {
     }
     written_buffers.clear();
     all_buffers_written = false;
+    has_recorded_uploads = false;
     // Enable counters once again. These are disabled when a command buffer is finished.
     if (query_cache && videoSettings.resume_query_counters) {
         query_cache->NotifySegment(true);
@@ -519,38 +519,9 @@ void Scheduler::ComputeMemoryBarrier(vk::CommandBuffer cmdbuf,
 
 void Scheduler::EnsureUploadOrder(vk::CommandBuffer upload_cmdbuf, VkBuffer dst_buffer,
                                   std::span<const VkBufferCopy> copies) {
-    if (dst_buffer == VK_NULL_HANDLE || copies.empty()) {
-        return;
-    }
-    UploadWriteRange* bounds = nullptr;
-    for (UploadWriteRange& entry : upload_buffer_bounds) {
-        if (entry.buffer == dst_buffer) {
-            bounds = &entry;
-            break;
-        }
-    }
-    bool overlaps = false;
-    if (bounds != nullptr) {
-        for (const VkBufferCopy& copy : copies) {
-            if (copy.size == 0) {
-                continue;
-            }
-            const u64 begin = copy.dstOffset;
-            const u64 end = begin + copy.size;
-            if (begin >= bounds->end || end <= bounds->begin) {
-                continue;
-            }
-            for (const UploadWriteRange& prev : upload_written_ranges) {
-                if (prev.buffer == dst_buffer && begin < prev.end && prev.begin < end) {
-                    overlaps = true;
-                    break;
-                }
-            }
-            if (overlaps) {
-                break;
-            }
-        }
-    }
+    const bool overlaps = std::ranges::any_of(copies, [&](const VkBufferCopy& copy) {
+        return upload_order.Overlaps(dst_buffer, copy.dstOffset, copy.dstOffset + copy.size);
+    });
     if (overlaps) {
         static constexpr VkMemoryBarrier UPLOAD_WAW_BARRIER{
             .sType = VK_STRUCTURE_TYPE_MEMORY_BARRIER,
@@ -560,24 +531,11 @@ void Scheduler::EnsureUploadOrder(vk::CommandBuffer upload_cmdbuf, VkBuffer dst_
         };
         upload_cmdbuf.PipelineBarrier(VK_PIPELINE_STAGE_TRANSFER_BIT,
                                       VK_PIPELINE_STAGE_TRANSFER_BIT, 0, UPLOAD_WAW_BARRIER);
-        upload_written_ranges.clear();
-        upload_buffer_bounds.clear();
-        bounds = nullptr;
+        // It orders the uploads of every buffer
+        upload_order.Reset();
     }
     for (const VkBufferCopy& copy : copies) {
-        if (copy.size == 0) {
-            continue;
-        }
-        const u64 begin = copy.dstOffset;
-        const u64 end = begin + copy.size;
-        if (bounds == nullptr) {
-            upload_buffer_bounds.push_back(UploadWriteRange{dst_buffer, begin, end});
-            bounds = &upload_buffer_bounds.back();
-        } else {
-            bounds->begin = std::min(bounds->begin, begin);
-            bounds->end = std::max(bounds->end, end);
-        }
-        upload_written_ranges.push_back(UploadWriteRange{dst_buffer, begin, end});
+        upload_order.Add(dst_buffer, copy.dstOffset, copy.dstOffset + copy.size);
     }
 }
 

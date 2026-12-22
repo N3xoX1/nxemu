@@ -49,6 +49,7 @@
     <ClInclude Include="coherence\physical_dependencies.h" />
     <ClInclude Include="ir\block_delta.h" />
     <ClInclude Include="ir\buffer_access.h" />
+    <ClInclude Include="ir\buffer_transfer_batch.h" />
     <ClInclude Include="ir\depth_compare.h" />
     <ClInclude Include="ir\draw_blocks.h" />
     <ClInclude Include="ir\transfer_command.h" />
@@ -221,6 +222,7 @@
     <ClInclude Include="renderer_vulkan\present\window_adapt_pass.h" />
     <ClInclude Include="renderer_vulkan\renderer_vulkan.h" />
     <ClInclude Include="renderer_vulkan\descriptor_copy_cache.h" />
+    <ClInclude Include="renderer_vulkan\upload_order_tracker.h" />
     <ClInclude Include="renderer_vulkan\vk_blit_screen.h" />
     <ClInclude Include="renderer_vulkan\vk_buffer_cache.h" />
     <ClInclude Include="renderer_vulkan\vk_command_pool.h" />

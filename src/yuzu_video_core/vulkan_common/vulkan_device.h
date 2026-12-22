@@ -685,6 +685,10 @@ public:
         return features.features.geometryShader;
     }
 
+    bool IsTessellationShaderSupported() const {
+        return features.features.tessellationShader;
+    }
+
     /// Returns true if the device supports VK_EXT_shader_viewport_index_layer.
     bool IsExtShaderViewportIndexLayerSupported() const {
         return extensions.shader_viewport_index_layer;

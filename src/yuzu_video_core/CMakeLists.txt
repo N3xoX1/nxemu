@@ -98,6 +98,7 @@ add_library(video_core STATIC
     coherence/physical_dependencies.h
     ir/block_delta.h
     ir/buffer_access.h
+    ir/buffer_transfer_batch.h
     ir/depth_compare.h
     ir/draw_blocks.h
     ir/transfer_command.h
@@ -337,6 +338,7 @@ add_library(video_core STATIC
     renderer_vulkan/vk_render_pass_cache.h
     renderer_vulkan/vk_resource_pool.cpp
     renderer_vulkan/vk_resource_pool.h
+    renderer_vulkan/upload_order_tracker.h
     renderer_vulkan/vk_bindless_heap.cpp
     renderer_vulkan/vk_bindless_heap.h
     renderer_vulkan/vk_scheduler.cpp

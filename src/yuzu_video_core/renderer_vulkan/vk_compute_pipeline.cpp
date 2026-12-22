@@ -59,9 +59,6 @@ ComputePipeline::ComputePipeline(const Device& device_, vk::PipelineCache& pipel
     }
     std::copy_n(build_info->constant_buffer_used_sizes.begin(), uniform_buffer_sizes.size(),
                 uniform_buffer_sizes.begin());
-    const auto is_written = [](const auto& desc) { return desc.is_written; };
-    writes_images = std::ranges::any_of(info.image_descriptors, is_written) ||
-                    std::ranges::any_of(info.image_buffer_descriptors, is_written);
 
     auto func{[this, &descriptor_pool, shader_notify, pipeline_statistics, runtime_event=VideoCommon::ShaderProfile::Runtime::current] {
         VideoCommon::ShaderProfile::Runtime::Span runtime_timer(runtime_event,VideoCommon::ShaderProfile::Runtime::Work::Native);
@@ -386,7 +383,7 @@ void ComputePipeline::Configure(const VideoCommon::IR::ComputeCommand& qmd,
         runtime_image_views.assign(info.runtime_image_write_mask_words * 32U,
                                    VideoCommon::NULL_IMAGE_VIEW_ID);
         has_runtime_image_candidates = false;
-        has_aliased_runtime_images = false;
+        needs_exact_image_writes = false;
         size_t image_index = num_textures - num_direct_textures +
                              Shader::NumDescriptors(info.texture_buffer_descriptors) +
                              Shader::NumDescriptors(info.image_buffer_descriptors);
@@ -397,10 +394,7 @@ void ComputePipeline::Configure(const VideoCommon::IR::ComputeCommand& qmd,
                     runtime_image_views[handle] = id;
                     has_runtime_image_candidates = true;
                     const VideoCommon::ImageId image_id = texture_cache.GetImageView(id).image_id;
-                    if (texture_cache.HasAliasedImages(image_id) ||
-                        texture_cache.GetImage(image_id).info.forced_flushed) {
-                        has_aliased_runtime_images = true;
-                    }
+                    needs_exact_image_writes |= texture_cache.NeedsExactWrites(image_id);
                 }
             }
         }
@@ -411,8 +405,8 @@ void ComputePipeline::Configure(const VideoCommon::IR::ComputeCommand& qmd,
     }
     // Without a bound image the stores are discarded by null descriptors, and the mask
     // cannot mark anything. Only clear and read back the mask when at least one candidate
-    // image has guest aliases or forced CPU readbacks that require exact per-handle precision.
-    if (has_aliased_runtime_images) {
+    // image shares its guest memory or is always read back, which needs the exact images written.
+    if (needs_exact_image_writes) {
         const u32 mask_bytes = info.runtime_image_write_mask_words * sizeof(u32);
         scheduler.RequestOutsideRenderPassOperationContext();
         scheduler.Record([mask = runtime_image_write_mask, mask_bytes](vk::CommandBuffer cmdbuf) {
@@ -557,7 +551,7 @@ void ComputePipeline::FinishRuntimeImageWrites(Scheduler& scheduler, TextureCach
     if (info.runtime_image_write_mask_words == 0 || !has_runtime_image_candidates) {
         return;
     }
-    if (!has_aliased_runtime_images) {
+    if (!needs_exact_image_writes) {
         texture_cache.SetComputeBinding(true);
         for (const VideoCommon::ImageViewId id : runtime_image_views) {
             if (id != VideoCommon::NULL_IMAGE_VIEW_ID) {
@@ -579,7 +573,7 @@ void ComputePipeline::FinishRuntimeImageWrites(Scheduler& scheduler, TextureCach
         cmdbuf.PipelineBarrier(VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
                                VK_PIPELINE_STAGE_HOST_BIT, 0, barrier);
     });
-    // Guest image aliases must see precisely the images written before their next use.
+    // Images that share guest memory must see precisely the images written before their next use.
     // This bounded readback is only needed by shaders with untrackable runtime handles.
     scheduler.Finish();
     for (u32 word = 0; word < info.runtime_image_write_mask_words; ++word) {

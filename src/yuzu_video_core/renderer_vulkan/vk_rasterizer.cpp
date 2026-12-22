@@ -1490,10 +1490,16 @@ VkPipelineStageFlags RasterizerVulkan::IdleBarrierStages() const noexcept {
     // fragment shaders can still read textures or write storage buffers.
     VkPipelineStageFlags flags =
         VK_PIPELINE_STAGE_DRAW_INDIRECT_BIT | VK_PIPELINE_STAGE_VERTEX_INPUT_BIT |
-        VK_PIPELINE_STAGE_VERTEX_SHADER_BIT | VK_PIPELINE_STAGE_TESSELLATION_CONTROL_SHADER_BIT |
-        VK_PIPELINE_STAGE_TESSELLATION_EVALUATION_SHADER_BIT |
-        VK_PIPELINE_STAGE_GEOMETRY_SHADER_BIT | VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT |
+        VK_PIPELINE_STAGE_VERTEX_SHADER_BIT | VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT |
         VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT | VK_PIPELINE_STAGE_TRANSFER_BIT;
+    // Naming these stages needs their device features. Without them no shader runs there.
+    if (device.IsTessellationShaderSupported()) {
+        flags |= VK_PIPELINE_STAGE_TESSELLATION_CONTROL_SHADER_BIT |
+                 VK_PIPELINE_STAGE_TESSELLATION_EVALUATION_SHADER_BIT;
+    }
+    if (device.IsGeometryShaderSupported()) {
+        flags |= VK_PIPELINE_STAGE_GEOMETRY_SHADER_BIT;
+    }
     if (device.IsExtTransformFeedbackSupported()) {
         flags |= VK_PIPELINE_STAGE_TRANSFORM_FEEDBACK_BIT_EXT;
     }
@@ -1545,15 +1551,12 @@ void RasterizerVulkan::FragmentBarrier() {
     // Fold IdleBarrierStages and any pending shader/storage write visibility into the post-pass
     // barrier so an immediately following WaitForIdle / invalidate_texture_data_cache does not
     // emit a second full-pipeline barrier.
-    const VkPipelineStageFlags pending_image_stages = image_write_stages;
-    const VkPipelineStageFlags extra_stages = IdleBarrierStages() | pending_image_stages;
+    // The idle stages include every shader stage that can have written an image.
     const VkMemoryBarrier* const extra_barrier =
         has_storage_writes ? &WRITE_BARRIER
-                           : (pending_image_stages != 0 ? &IMAGE_WRITE_BARRIER : nullptr);
-    if (scheduler.RequestOutsideRenderPassOperationContext(extra_stages, extra_barrier)) {
-        if (has_storage_writes) {
-            has_storage_writes = false;
-        }
+                           : (image_write_stages != 0 ? &IMAGE_WRITE_BARRIER : nullptr);
+    if (scheduler.RequestOutsideRenderPassOperationContext(IdleBarrierStages(), extra_barrier)) {
+        has_storage_writes = false;
         image_write_stages = 0;
         scheduler.MarkExecutionIdle();
         return;

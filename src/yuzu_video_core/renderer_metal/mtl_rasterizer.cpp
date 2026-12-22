@@ -1175,23 +1175,19 @@ void RasterizerMetal::DispatchCompute(const VideoCommon::IR::ComputeCommand& com
             return;
         }
         // Only stall the GPU thread to read back the exact write mask when at least one
-        // candidate 3D image has guest aliases that must observe exact write ordering.
-        // Non-aliased candidates can be marked directly with zero synchronization stall.
-        bool any_aliased = false;
+        // candidate 3D image shares its guest memory with another image or is always read back.
+        // Other candidates can be marked directly with zero synchronization stall.
+        bool needs_exact_writes = false;
         {
             std::scoped_lock lock{m_texture_cache.mutex};
             for (const VideoCommon::ImageViewId id : runtime_image_writes.views) {
-                if (id == VideoCommon::NULL_IMAGE_VIEW_ID) {
-                    continue;
-                }
-                const VideoCommon::ImageId image_id = m_texture_cache.GetImageView(id).image_id;
-                if (m_texture_cache.HasAliasedImages(image_id) ||
-                    m_texture_cache.GetImage(image_id).info.forced_flushed) {
-                    any_aliased = true;
+                if (id != VideoCommon::NULL_IMAGE_VIEW_ID &&
+                    m_texture_cache.NeedsExactWrites(m_texture_cache.GetImageView(id).image_id)) {
+                    needs_exact_writes = true;
                     break;
                 }
             }
-            if (!any_aliased) {
+            if (!needs_exact_writes) {
                 m_texture_cache.SetComputeBinding(true);
                 for (const VideoCommon::ImageViewId id : runtime_image_writes.views) {
                     if (id != VideoCommon::NULL_IMAGE_VIEW_ID) {
@@ -1202,7 +1198,7 @@ void RasterizerMetal::DispatchCompute(const VideoCommon::IR::ComputeCommand& com
                 return;
             }
         }
-        // Guest image aliases must see precisely the images written before their next use.
+        // Images that share guest memory must see precisely the images written before their next use.
         m_scheduler.Finish();
         std::scoped_lock lock{m_texture_cache.mutex};
         m_texture_cache.SetComputeBinding(true);

@@ -20,6 +20,7 @@
 #include "yuzu_common/common_types.h"
 #include "common/polyfill_thread.h"
 #include "yuzu_video_core/command_stream.h"
+#include "yuzu_video_core/renderer_vulkan/upload_order_tracker.h"
 #include "yuzu_video_core/renderer_vulkan/vk_master_semaphore.h"
 #include "yuzu_video_core/vulkan_common/vulkan_wrapper.h"
 
@@ -145,6 +146,23 @@ public:
         RecordCommand(command, true);
     }
 
+    /// Records a command that only uses the upload command buffer, which runs before the main one.
+    /// Nothing changes for the main one: what the last draw bound stays bound, it stays idle if it
+    /// was, and a render pass that has not begun yet can still gather clears.
+    template <typename T>
+        requires std::is_invocable_v<T, vk::CommandBuffer>
+    void RecordUpload(T&& c) {
+        auto command = [command = std::move(c)](vk::CommandBuffer, vk::CommandBuffer upload_cmdbuf) {
+            command(upload_cmdbuf);
+        };
+        if (!chunk->Record(command)) {
+            DispatchWork();
+            (void)chunk->Record(command);
+        }
+        chunk->MarkUpload();
+        has_recorded_uploads = true;
+    }
+
     template <typename T>
         requires std::is_invocable_v<T, vk::CommandBuffer>
     void Record(T&& c) {
@@ -197,7 +215,7 @@ public:
 
     /// True once at least one command or pending render pass has been recorded in this submission.
     [[nodiscard]] bool HasRecordedWork() const noexcept {
-        return record_epoch != context_epoch || pass_begin_pending;
+        return record_epoch != context_epoch || pass_begin_pending || has_recorded_uploads;
     }
 
     /// Marks that the latest recorded command already established an execution barrier
@@ -303,7 +321,7 @@ public:
 
     /// Worker-only: emits a TRANSFER_WRITE -> TRANSFER_WRITE barrier on `upload_cmdbuf` when any
     /// destination range in `copies` overlaps an earlier reordered upload to `dst_buffer` in the
-    /// current submission, preserving write order with O(1) monotonic bounding-interval checks.
+    /// current submission, preserving write order.
     void EnsureUploadOrder(vk::CommandBuffer upload_cmdbuf, VkBuffer dst_buffer,
                            std::span<const VkBufferCopy> copies);
 
@@ -406,19 +424,12 @@ private:
 
     VideoCommon::QueryCacheBase<QueryCacheParams>* query_cache = nullptr;
 
-    struct UploadWriteRange {
-        VkBuffer buffer{};
-        u64 begin{};
-        u64 end{};
-    };
-
     vk::CommandBuffer current_cmdbuf;
     vk::CommandBuffer current_upload_cmdbuf;
     /// Worker: true once current_upload_cmdbuf has begun for the current submission
     bool upload_cmdbuf_open = false;
-    /// Worker: tracks destination intervals written on current_upload_cmdbuf in this submission
-    std::vector<UploadWriteRange> upload_buffer_bounds;
-    std::vector<UploadWriteRange> upload_written_ranges;
+    /// Worker: ranges written by the uploads of current_upload_cmdbuf
+    UploadOrderTracker<VkBuffer> upload_order;
 
     std::unique_ptr<CommandChunk> chunk;
     std::function<void()> on_submit;
@@ -441,6 +452,8 @@ private:
     u64 context_epoch = 0;
     u64 execution_idle_epoch = 0;
     bool execution_idle_after_submit = false;
+    /// RecordUpload does not change record_epoch
+    bool has_recorded_uploads = false;
     std::array<VkImage, 9> renderpass_images{};
     std::array<VkImageSubresourceRange, 9> renderpass_image_ranges{};
 

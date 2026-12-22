@@ -1016,13 +1016,19 @@ struct alignas(VideoCommon::IR::BufferTransferItem<VkBuffer>) VkBufferTransferBa
             const VkBuffer src = item.src;
             const VkBuffer dst = item.dst;
             while (i < num_items && items[i].kind == Item::Kind::Copy && items[i].src == src &&
-                   items[i].dst == dst && run < MaxItems) {
+                   items[i].dst == dst) {
+                const Item& copy = items[i++];
+                VkBufferCopy* const previous = run != 0 ? &vk_copies[run - 1] : nullptr;
+                if (previous && previous->srcOffset + previous->size == copy.src_offset &&
+                    previous->dstOffset + previous->size == copy.dst_offset) {
+                    previous->size += copy.size;
+                    continue;
+                }
                 vk_copies[run++] = VkBufferCopy{
-                    .srcOffset = items[i].src_offset,
-                    .dstOffset = items[i].dst_offset,
-                    .size = items[i].size,
+                    .srcOffset = copy.src_offset,
+                    .dstOffset = copy.dst_offset,
+                    .size = copy.size,
                 };
-                ++i;
             }
             cmdbuf.CopyBuffer(src, dst, vk::Span(vk_copies.data(), run));
         }
@@ -1057,18 +1063,12 @@ void BufferCacheRuntime::CopyBuffer(VkBuffer dst_buffer, VkBuffer src_buffer,
         // Measuring a popular game, this number never exceeds the specified size once data is warmed up
         boost::container::small_vector<VkBufferCopy, 8> vk_copies(copies.size());
         std::ranges::transform(copies, vk_copies.begin(), MakeBufferCopy);
-        // Upload commands run on current_upload_cmdbuf strictly before current_cmdbuf and end with
-        // a TRANSFER -> ALL_COMMANDS barrier, leaving current_cmdbuf execution-idle state intact.
-        const bool was_idle = scheduler.IsExecutionIdle();
         Scheduler* const sched = &scheduler;
-        scheduler.RecordWithUploadBuffer([sched, src_buffer, dst_buffer, vk_copies](
-                                             vk::CommandBuffer, vk::CommandBuffer upload_cmdbuf) {
-            sched->EnsureUploadOrder(upload_cmdbuf, dst_buffer, vk_copies);
-            upload_cmdbuf.CopyBuffer(src_buffer, dst_buffer, vk_copies);
-        });
-        if (was_idle) {
-            scheduler.MarkExecutionIdle();
-        }
+        scheduler.RecordUpload(
+            [sched, src_buffer, dst_buffer, vk_copies](vk::CommandBuffer upload_cmdbuf) {
+                sched->EnsureUploadOrder(upload_cmdbuf, dst_buffer, vk_copies);
+                upload_cmdbuf.CopyBuffer(src_buffer, dst_buffer, vk_copies);
+            });
         return;
     }
 
