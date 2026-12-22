@@ -1314,6 +1314,11 @@ void RasterizerMetal::DispatchCompute(const VideoCommon::IR::ComputeCommand& com
                                 compute_push, compute_push_size,
                                 need_compute_barrier](CommandContext& context) {
                 pipeline->WaitBuilt();
+                // Before any return: later dispatches count on this barrier even if this one is skipped
+                ComputeEncoder encoder = context.RequestCompute(need_compute_barrier);
+                if (encoder == nullptr) {
+                    return;
+                }
                 MTL::ComputePipelineState* const state = pipeline->Handle();
                 if (state == nullptr) {
                     return;
@@ -1323,10 +1328,6 @@ void RasterizerMetal::DispatchCompute(const VideoCommon::IR::ComputeCommand& com
                     LOG_WARNING(Render_Metal,
                                 "Compute kernel wants {} threads per group, max is {}", declared,
                                 max_threads);
-                    return;
-                }
-                ComputeEncoder encoder = context.RequestCompute(need_compute_barrier);
-                if (encoder == nullptr) {
                     return;
                 }
                 encoder->setComputePipelineState(state);
@@ -1386,6 +1387,11 @@ void RasterizerMetal::DispatchCompute(const VideoCommon::IR::ComputeCommand& com
                         table_argument_buffer, compute_uses_push, compute_push,
                         compute_push_size, need_compute_barrier](CommandContext& context) {
         pipeline->WaitBuilt();
+        // Before any return: later dispatches count on this barrier even if this one is skipped
+        ComputeEncoder encoder = context.RequestCompute(need_compute_barrier);
+        if (encoder == nullptr) {
+            return;
+        }
         MTL::ComputePipelineState* const state = pipeline->Handle();
         if (state == nullptr) {
             return;
@@ -1396,11 +1402,6 @@ void RasterizerMetal::DispatchCompute(const VideoCommon::IR::ComputeCommand& com
                         declared, max_threads);
             return;
         }
-        ComputeEncoder encoder = context.RequestCompute(need_compute_barrier);
-        if (encoder == nullptr) {
-            return;
-        }
-
         encoder->setComputePipelineState(state);
         if (argument_buffer.buffer != nullptr) {
             encoder->setBuffer(argument_buffer.buffer, argument_buffer.offset,

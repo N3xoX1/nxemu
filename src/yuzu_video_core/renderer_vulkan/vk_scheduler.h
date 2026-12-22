@@ -17,6 +17,7 @@
 #include <vector>
 
 #include "common/alignment.h"
+#include "common/asserts.h"
 #include "yuzu_common/common_types.h"
 #include "common/polyfill_thread.h"
 #include "common/stack_thread.h"
@@ -323,6 +324,7 @@ public:
                                       std::span<const PendingComputeTracker::ImageSpan> images,
                                       bool untracked, bool image_writes,
                                       bool dynamic_image_reads) noexcept {
+        DEBUG_ASSERT(!IsInsideRenderPass());
         pending_compute->AppendDispatch(idle_before_burst, stage_flags, buffers, images, untracked,
                                         image_writes, dynamic_image_reads);
         has_pending_compute = true;

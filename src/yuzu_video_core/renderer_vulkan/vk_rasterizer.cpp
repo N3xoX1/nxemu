@@ -834,11 +834,14 @@ void RasterizerVulkan::DispatchCompute(const VideoCommon::IR::ComputeCommand& co
         scheduler.Flush();
     }
     std::scoped_lock lock{texture_cache.mutex, buffer_cache.mutex};
-    if (scheduler.IsInsideRenderPass()) {
-        // End any open render pass before configuring compute binds
-        scheduler.RequestOutsideRenderPassOperationContext(IdleBarrierStages());
-        scheduler.MarkExecutionIdle();
-    }
+    const auto end_render_pass = [this] {
+        if (scheduler.IsInsideRenderPass()) {
+            scheduler.RequestOutsideRenderPassOperationContext(IdleBarrierStages());
+            scheduler.MarkExecutionIdle();
+        }
+    };
+    // Before the uploads of Configure, which would end the pass without waiting for all its stages
+    end_render_pass();
     VideoCommon::Coherence::ScopedDependencyCommand dep_cmd;
     if (coherence_manager.DependenciesEnabled()) [[unlikely]] {
         dep_cmd.Begin(&coherence_manager.Dependencies(),
@@ -854,6 +857,8 @@ void RasterizerVulkan::DispatchCompute(const VideoCommon::IR::ComputeCommand& co
     ComputeDispatchAccesses& dispatch_accesses = compute_accesses;
     pipeline->Configure(command, *gpu_memory, scheduler, buffer_cache, texture_cache,
                         dispatch_accesses);
+    // Converting or rescaling an image draws it, which leaves a render pass open
+    end_render_pass();
     // Compute write visibility is published lazily by Scheduler::PendingCompute() on the first
     // conflicting dispatch, render pass, transfer, explicit barrier, or submission boundary.
     SCOPE_EXIT {
