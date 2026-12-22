@@ -63,10 +63,6 @@ public:
         return build_failed.load(std::memory_order::relaxed);
     }
 
-    [[nodiscard]] bool WritesImages() const noexcept {
-        return writes_images;
-    }
-
 private:
     void UpdateRuntimeTextureTable(TextureCache& texture_cache,
                                    const VideoCommon::RuntimeTextureTable& table);
@@ -76,11 +72,11 @@ private:
     GuestDescriptorQueue& guest_descriptor_queue;
     CompactStageInfo info;
     std::unique_ptr<Shader::Info> build_info;
-    bool writes_images{};
     StagingBufferPool& staging_pool;
     StagingBufferRef runtime_image_write_mask{};
     std::vector<VideoCommon::ImageViewId> runtime_image_views;
     bool has_runtime_image_candidates{};
+    bool needs_exact_image_writes{};
 
     u32 num_textures{};
     u32 num_combined_samplers{};

@@ -11,6 +11,7 @@
 #include <vector>
 
 #include "yuzu_video_core/renderer_vulkan/vk_buffer_cache.h"
+#include "yuzu_video_core/ir/buffer_transfer_batch.h"
 #include "common/alignment.h"
 #include "yuzu_common/assert_format.h"
 #include "yuzu_video_core/buffer_cache/readback_reference.h"
@@ -972,10 +973,77 @@ bool BufferCacheRuntime::CanReorderUpload(const Buffer& buffer,
     });
 }
 
+namespace {
+struct alignas(VideoCommon::IR::BufferTransferItem<VkBuffer>) VkBufferTransferBatch {
+    using Item = VideoCommon::IR::BufferTransferItem<VkBuffer>;
+    static constexpr size_t MaxItems = 24;
+
+    u32 count{1};
+    u32 padding{};
+
+    [[nodiscard]] bool CanAppend(const VkBufferTransferBatch&, const Item* existing,
+                                 const Item& incoming) const noexcept {
+        return VideoCommon::IR::CanAppendBufferTransfer(existing, count, incoming);
+    }
+
+    void operator()(vk::CommandBuffer cmdbuf, vk::CommandBuffer, const Item* items,
+                    size_t num_items) const {
+        static constexpr VkMemoryBarrier READ_BARRIER{
+            .sType = VK_STRUCTURE_TYPE_MEMORY_BARRIER,
+            .pNext = nullptr,
+            .srcAccessMask = VK_ACCESS_MEMORY_WRITE_BIT,
+            .dstAccessMask = VK_ACCESS_TRANSFER_READ_BIT | VK_ACCESS_TRANSFER_WRITE_BIT,
+        };
+        static constexpr VkMemoryBarrier WRITE_BARRIER{
+            .sType = VK_STRUCTURE_TYPE_MEMORY_BARRIER,
+            .pNext = nullptr,
+            .srcAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT,
+            .dstAccessMask = VK_ACCESS_MEMORY_READ_BIT | VK_ACCESS_MEMORY_WRITE_BIT,
+        };
+        cmdbuf.PipelineBarrier(VK_PIPELINE_STAGE_ALL_COMMANDS_BIT,
+                               VK_PIPELINE_STAGE_TRANSFER_BIT, 0, READ_BARRIER);
+        std::array<VkBufferCopy, MaxItems> vk_copies;
+        size_t i = 0;
+        while (i < num_items) {
+            const Item& item = items[i];
+            if (item.kind == Item::Kind::Fill) {
+                cmdbuf.FillBuffer(item.dst, item.dst_offset, item.size, item.fill_value);
+                ++i;
+                continue;
+            }
+            // Coalesce consecutive Copy items sharing the same (src, dst) pair into one API call.
+            size_t run = 0;
+            const VkBuffer src = item.src;
+            const VkBuffer dst = item.dst;
+            while (i < num_items && items[i].kind == Item::Kind::Copy && items[i].src == src &&
+                   items[i].dst == dst) {
+                const Item& copy = items[i++];
+                VkBufferCopy* const previous = run != 0 ? &vk_copies[run - 1] : nullptr;
+                if (previous && previous->srcOffset + previous->size == copy.src_offset &&
+                    previous->dstOffset + previous->size == copy.dst_offset) {
+                    previous->size += copy.size;
+                    continue;
+                }
+                vk_copies[run++] = VkBufferCopy{
+                    .srcOffset = copy.src_offset,
+                    .dstOffset = copy.dst_offset,
+                    .size = copy.size,
+                };
+            }
+            cmdbuf.CopyBuffer(src, dst, vk::Span(vk_copies.data(), run));
+        }
+        cmdbuf.PipelineBarrier(VK_PIPELINE_STAGE_TRANSFER_BIT,
+                               VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, 0, WRITE_BARRIER);
+    }
+};
+static_assert(std::is_trivially_destructible_v<VkBufferTransferBatch>);
+static_assert(std::is_trivially_copyable_v<VkBufferTransferBatch::Item>);
+} // Anonymous namespace
+
 void BufferCacheRuntime::CopyBuffer(VkBuffer dst_buffer, VkBuffer src_buffer,
                                     std::span<const VideoCommon::BufferCopy> copies, bool barrier,
                                     bool can_reorder_upload) {
-    if (dst_buffer == VK_NULL_HANDLE || src_buffer == VK_NULL_HANDLE) {
+    if (dst_buffer == VK_NULL_HANDLE || src_buffer == VK_NULL_HANDLE || copies.empty()) {
         return;
     }
     static constexpr VkMemoryBarrier READ_BARRIER{
@@ -991,19 +1059,38 @@ void BufferCacheRuntime::CopyBuffer(VkBuffer dst_buffer, VkBuffer src_buffer,
         .dstAccessMask = VK_ACCESS_MEMORY_READ_BIT | VK_ACCESS_MEMORY_WRITE_BIT,
     };
 
-    // Measuring a popular game, this number never exceeds the specified size once data is warmed up
-    boost::container::small_vector<VkBufferCopy, 8> vk_copies(copies.size());
-    std::ranges::transform(copies, vk_copies.begin(), MakeBufferCopy);
     if (src_buffer == staging_pool.StreamBuf() && can_reorder_upload) {
-        scheduler.RecordWithUploadBuffer([src_buffer, dst_buffer, vk_copies](
+        // Measuring a popular game, this number never exceeds the specified size once data is warmed up
+        boost::container::small_vector<VkBufferCopy, 8> vk_copies(copies.size());
+        std::ranges::transform(copies, vk_copies.begin(), MakeBufferCopy);
+        // Upload commands run on current_upload_cmdbuf strictly before current_cmdbuf and end with
+        // a TRANSFER -> ALL_COMMANDS barrier, leaving current_cmdbuf execution-idle state intact.
+        const bool was_idle = scheduler.IsExecutionIdle();
+        Scheduler* const sched = &scheduler;
+        scheduler.RecordWithUploadBuffer([sched, src_buffer, dst_buffer, vk_copies](
                                              vk::CommandBuffer, vk::CommandBuffer upload_cmdbuf) {
+            sched->EnsureUploadOrder(upload_cmdbuf, dst_buffer, vk_copies);
             upload_cmdbuf.CopyBuffer(src_buffer, dst_buffer, vk_copies);
         });
+        if (was_idle) {
+            scheduler.MarkExecutionIdle();
+        }
         return;
     }
 
     scheduler.MarkBufferWrite(dst_buffer);
     scheduler.RequestOutsideRenderPassOperationContext();
+    if (barrier && copies.size() == 1 && copies[0].size != 0) {
+        const VkBufferTransferBatch header{};
+        const VkBufferTransferBatch::Item item =
+            VkBufferTransferBatch::Item::MakeCopy(dst_buffer, src_buffer, copies[0]);
+        scheduler.RecordVariableBatch(header, item, VkBufferTransferBatch::MaxItems);
+        scheduler.MarkExecutionIdle();
+        return;
+    }
+
+    boost::container::small_vector<VkBufferCopy, 8> vk_copies(copies.size());
+    std::ranges::transform(copies, vk_copies.begin(), MakeBufferCopy);
     scheduler.Record([src_buffer, dst_buffer, vk_copies, barrier](vk::CommandBuffer cmdbuf) {
         if (barrier) {
             cmdbuf.PipelineBarrier(VK_PIPELINE_STAGE_ALL_COMMANDS_BIT,
@@ -1050,31 +1137,15 @@ void BufferCacheRuntime::PostCopyBarrier() {
 }
 
 void BufferCacheRuntime::ClearBuffer(VkBuffer dest_buffer, u32 offset, size_t size, u32 value) {
-    if (dest_buffer == VK_NULL_HANDLE) {
+    if (dest_buffer == VK_NULL_HANDLE || size == 0) {
         return;
     }
-    static constexpr VkMemoryBarrier READ_BARRIER{
-        .sType = VK_STRUCTURE_TYPE_MEMORY_BARRIER,
-        .pNext = nullptr,
-        .srcAccessMask = VK_ACCESS_MEMORY_WRITE_BIT,
-        .dstAccessMask = VK_ACCESS_TRANSFER_READ_BIT | VK_ACCESS_TRANSFER_WRITE_BIT,
-    };
-    static constexpr VkMemoryBarrier WRITE_BARRIER{
-        .sType = VK_STRUCTURE_TYPE_MEMORY_BARRIER,
-        .pNext = nullptr,
-        .srcAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT,
-        .dstAccessMask = VK_ACCESS_MEMORY_READ_BIT | VK_ACCESS_MEMORY_WRITE_BIT,
-    };
-
     scheduler.MarkBufferWrite(dest_buffer);
     scheduler.RequestOutsideRenderPassOperationContext();
-    scheduler.Record([dest_buffer, offset, size, value](vk::CommandBuffer cmdbuf) {
-        cmdbuf.PipelineBarrier(VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT,
-                               0, READ_BARRIER);
-        cmdbuf.FillBuffer(dest_buffer, offset, size, value);
-        cmdbuf.PipelineBarrier(VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT,
-                               0, WRITE_BARRIER);
-    });
+    const VkBufferTransferBatch header{};
+    const VkBufferTransferBatch::Item item =
+        VkBufferTransferBatch::Item::MakeFill(dest_buffer, offset, size, value);
+    scheduler.RecordVariableBatch(header, item, VkBufferTransferBatch::MaxItems);
     scheduler.MarkExecutionIdle();
 }
 

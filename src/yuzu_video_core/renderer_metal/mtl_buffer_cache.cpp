@@ -18,6 +18,7 @@
 #include "yuzu_common/logging/log.h"
 #include "yuzu_shader_recompiler/backend/spirv/emit_spirv.h"
 #include "video_settings.h"
+#include "yuzu_video_core/ir/buffer_transfer_batch.h"
 #include "yuzu_video_core/metal_common/metal_device.h"
 #include "yuzu_video_core/renderer_metal/maxwell_to_mtl.h"
 #include "yuzu_video_core/renderer_metal/mtl_buffer_cache.h"
@@ -930,6 +931,42 @@ void BufferCacheRuntime::WaitForTick(u64 tick) {
     scheduler.Wait(tick);
 }
 
+namespace {
+struct alignas(VideoCommon::IR::BufferTransferItem<MTL::Buffer*>) MtlBufferTransferBatch {
+    using Item = VideoCommon::IR::BufferTransferItem<MTL::Buffer*>;
+    static constexpr size_t MaxItems = 24;
+
+    u32 count{1};
+    u32 padding{};
+
+    [[nodiscard]] bool CanAppend(const MtlBufferTransferBatch&, const Item* existing,
+                                 const Item& incoming) const noexcept {
+        return VideoCommon::IR::CanAppendBufferTransfer(existing, count, incoming);
+    }
+
+    void operator()(CommandContext& context, const Item* items, size_t num_items) const {
+        BlitEncoder encoder = context.RequestBlit(true);
+        if (encoder == nullptr) {
+            return;
+        }
+        for (size_t i = 0; i < num_items; ++i) {
+            const Item& item = items[i];
+            if (item.kind == Item::Kind::Fill) {
+                encoder->fillBuffer(item.dst,
+                                    NS::Range::Make(static_cast<NS::UInteger>(item.dst_offset),
+                                                    static_cast<NS::UInteger>(item.size)),
+                                    static_cast<u8>(item.fill_value));
+                continue;
+            }
+            encoder->copyFromBuffer(item.src, item.src_offset, item.dst, item.dst_offset,
+                                    item.size);
+        }
+    }
+};
+static_assert(std::is_trivially_destructible_v<MtlBufferTransferBatch>);
+static_assert(std::is_trivially_copyable_v<MtlBufferTransferBatch::Item>);
+} // Anonymous namespace
+
 void BufferCacheRuntime::CopyBuffer(MTL::Buffer* dst_buffer, MTL::Buffer* src_buffer,
                                     std::span<const VideoCommon::BufferCopy> copies, bool barrier,
                                     bool can_reorder_upload) {
@@ -987,6 +1024,13 @@ void BufferCacheRuntime::CopyBuffer(MTL::Buffer* dst_buffer, MTL::Buffer* src_bu
     // Without this the recording thread's mirror still reports a pass open.
     scheduler.MarkBufferWrite(dst_buffer);
     scheduler.RequestOutsideRenderPassOperationContext();
+    if (barrier && owned_copies.size() == 1 && owned_copies[0].size != 0) {
+        const MtlBufferTransferBatch header{};
+        const MtlBufferTransferBatch::Item item =
+            MtlBufferTransferBatch::Item::MakeCopy(dst_buffer, src_buffer, owned_copies[0]);
+        scheduler.RecordVariableBatch(header, item, MtlBufferTransferBatch::MaxItems);
+        return;
+    }
     scheduler.Record([src_buffer, dst_buffer, barrier,
                       copies = std::move(owned_copies)](CommandContext& context) {
         BlitEncoder encoder = context.RequestBlit(barrier);
@@ -1029,13 +1073,10 @@ void BufferCacheRuntime::ClearBuffer(MTL::Buffer* dest_buffer, u32 offset, size_
     }
 
     scheduler.RequestOutsideRenderPassOperationContext();
-    scheduler.Record([dest_buffer, offset, size, byte_value](CommandContext& context) {
-        BlitEncoder encoder = context.RequestBlit();
-        if (encoder == nullptr) {
-            return;
-        }
-        encoder->fillBuffer(dest_buffer, NS::Range::Make(offset, size), byte_value);
-    });
+    const MtlBufferTransferBatch header{};
+    const MtlBufferTransferBatch::Item item =
+        MtlBufferTransferBatch::Item::MakeFill(dest_buffer, offset, size, byte_value);
+    scheduler.RecordVariableBatch(header, item, MtlBufferTransferBatch::MaxItems);
 }
 
 std::span<u8> BufferCacheRuntime::BindMappedUniformBuffer(u32 size) {

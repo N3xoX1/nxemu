@@ -456,8 +456,16 @@ public:
         return id && True(slot_images[id].flags & ImageFlagBits::GpuModified);
     }
 
-    [[nodiscard]] bool HasAliasedImages(ImageId id) const noexcept {
-        return id && !slot_images[id].aliased_images.empty();
+    /// True when marking the image as written while it was not can lose guest data. Another image
+    /// then holds the same guest memory, and the last one marked wins: its alias copies or its
+    /// readback would overwrite newer data. Images flushed by force also download for nothing.
+    [[nodiscard]] bool NeedsExactWrites(ImageId id) const noexcept {
+        if (!id) {
+            return false;
+        }
+        const ImageBase& image = slot_images[id];
+        return !image.aliased_images.empty() || !image.overlapping_images.empty() ||
+               image.info.forced_flushed;
     }
 
     /// Refresh the state for graphics image view and sampler descriptors
