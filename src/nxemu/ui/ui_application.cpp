@@ -2,6 +2,7 @@
 #include "cli_options.h"
 #include "settings/ui_settings.h"
 #include "ui/emulation/emulator_session.h"
+#include "ui/host/shell.h"
 #include "ui/host/ui_dialog_window.h"
 #include "ui/host/ui_notification.h"
 #include "ui/host/ui_pack.h"
@@ -27,6 +28,7 @@
 #include <nxemu-video/video_settings_identifiers.h>
 #include <string>
 #include <thread>
+#include <yuzu_common/crash_dump.h>
 #include <yuzu_common/fs/path_util.h>
 #include <yuzu_common/logging/log.h>
 
@@ -199,6 +201,23 @@ int RunListGames()
     return 0;
 }
 
+void ShowLastCrash(const UiNotification & notification)
+{
+    const std::filesystem::path dump = Common::TakeNewCrashDump(Common::FS::GetYuzuPath(Common::FS::YuzuPath::CrashDumpsDir));
+    if (dump.empty())
+    {
+        return;
+    }
+    const std::string name = Common::FS::PathToUTF8String(dump.filename());
+    LOG_INFO(Frontend, "Last crash: {}", name);
+    // Translators: %1 is a file name.
+    const std::string message = Tr("NXEmu crashed last time and saved the report %1.\n\nThe report stays on this computer. It can help to fix the problem if you send it with the log, but may contain personal data such as your user name.\n\nOpen its folder?", {name});
+    if (notification.Query(message.c_str(), Tr("Crash Report").c_str()) == NotificationResponse::Yes)
+    {
+        OpenDirectory(Common::FS::PathToUTF8String(dump.parent_path()));
+    }
+}
+
 int Run(UiNotification & notification, const CliOptions & options)
 {
     const std::filesystem::path assetDir = FindAssetDirectory();
@@ -367,11 +386,17 @@ int Run(UiNotification & notification, const CliOptions & options)
         }
         if (now - lastChange < kStillAfterMs || now - lastRender >= kStillFrameMs || KeepGraphicsBusy(window, session))
         {
-            if (window.Render(mainWindow.GameArea()) && lastRender == 0)
+            const bool firstFrame = window.Render(mainWindow.GameArea()) && lastRender == 0;
+            lastRender = SDL_GetTicks();
+            if (firstFrame)
             {
                 LOG_INFO(Frontend, "Startup: first frame shown");
+                // Not over a game, nor for a frontend that starts one.
+                if (!options.headless && !options.exitOnError && options.gamePath.empty())
+                {
+                    ShowLastCrash(notification);
+                }
             }
-            lastRender = SDL_GetTicks();
         }
         liveResize.busy = false;
     }
@@ -408,6 +433,7 @@ int RunUiApplication(int argc, char ** argv, const CliOptions & options)
         return result;
     }
 
+    Common::PrepareCrashDumps(Common::FS::GetYuzuPath(Common::FS::YuzuPath::CrashDumpsDir), VER_FILE_VERSION_STR);
     int result = 1;
     LOG_INFO(Frontend, "Startup: checking Vulkan");
     if (argc > 0 && uiSettings.performVulkanCheck && !probeGraphics(argv[0]))

@@ -4863,3 +4863,26 @@ msgstr "Quando desativado, os jogos e applets podem usar a Internet."
 #: src/nxemu/ui/emulation/emulator_session.cpp
 msgid "The GPU stopped responding, so the game was stopped. Start the game again."
 msgstr "A GPU deixou de responder e o jogo foi interrompido. Inicie o jogo novamente."
+
+#: src/nxemu/ui/views/main_window.cpp
+msgid "&Crash Reports"
+msgstr "&Relatórios de falhas"
+
+#: src/nxemu/ui/ui_application.cpp
+msgid "Crash Report"
+msgstr "Relatório de falha"
+
+#. %1 is a file name.
+#: src/nxemu/ui/ui_application.cpp
+msgid ""
+"NXEmu crashed last time and saved the report %1.\n"
+"\n"
+"The report stays on this computer. It can help to fix the problem if you send it with the log, but may contain personal data such as your user name.\n"
+"\n"
+"Open its folder?"
+msgstr ""
+"O NXEmu falhou da última vez e guardou o relatório %1.\n"
+"\n"
+"O relatório permanece neste computador. Pode ajudar a corrigir o problema se o enviar com o registo, mas pode conter dados pessoais, como o seu nome de utilizador.\n"
+"\n"
+"Abrir a pasta?"

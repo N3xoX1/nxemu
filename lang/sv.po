@@ -5242,3 +5242,26 @@ msgstr "Om det är avstängt kan spel och miniprogram använda internet."
 #: src/nxemu/ui/emulation/emulator_session.cpp
 msgid "The GPU stopped responding, so the game was stopped. Start the game again."
 msgstr "Grafikprocessorn slutade svara och spelet stoppades. Starta spelet igen."
+
+#: src/nxemu/ui/views/main_window.cpp
+msgid "&Crash Reports"
+msgstr "&Kraschrapporter"
+
+#: src/nxemu/ui/ui_application.cpp
+msgid "Crash Report"
+msgstr "Kraschrapport"
+
+#. %1 is a file name.
+#: src/nxemu/ui/ui_application.cpp
+msgid ""
+"NXEmu crashed last time and saved the report %1.\n"
+"\n"
+"The report stays on this computer. It can help to fix the problem if you send it with the log, but may contain personal data such as your user name.\n"
+"\n"
+"Open its folder?"
+msgstr ""
+"NXEmu kraschade förra gången och sparade rapporten %1.\n"
+"\n"
+"Rapporten stannar på den här datorn. Den kan hjälpa till att lösa problemet om du skickar den med loggen, men kan innehålla personuppgifter som ditt användarnamn.\n"
+"\n"
+"Öppna dess mapp?"

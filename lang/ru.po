@@ -4880,3 +4880,26 @@ msgstr "Если выключен, игры и апплеты могут исп�
 #: src/nxemu/ui/emulation/emulator_session.cpp
 msgid "The GPU stopped responding, so the game was stopped. Start the game again."
 msgstr "Графический процессор перестал отвечать. Игра остановлена. Запустите её снова."
+
+#: src/nxemu/ui/views/main_window.cpp
+msgid "&Crash Reports"
+msgstr "&Отчёты о сбоях"
+
+#: src/nxemu/ui/ui_application.cpp
+msgid "Crash Report"
+msgstr "Отчёт о сбое"
+
+#. %1 is a file name.
+#: src/nxemu/ui/ui_application.cpp
+msgid ""
+"NXEmu crashed last time and saved the report %1.\n"
+"\n"
+"The report stays on this computer. It can help to fix the problem if you send it with the log, but may contain personal data such as your user name.\n"
+"\n"
+"Open its folder?"
+msgstr ""
+"В прошлый раз в NXEmu произошёл сбой, и был сохранён отчёт %1.\n"
+"\n"
+"Отчёт остаётся на этом компьютере. Он поможет исправить проблему, если отправить его вместе с журналом, но может содержать личные данные, например имя пользователя.\n"
+"\n"
+"Открыть его папку?"

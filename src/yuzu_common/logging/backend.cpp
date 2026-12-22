@@ -26,6 +26,7 @@
 #include "yuzu_common/logging/log_entry.h"
 #include "yuzu_common/logging/text_formatter.h"
 #ifdef _WIN32
+#include "yuzu_common/crash_dump.h"
 #include "yuzu_common/string_util.h"
 #endif
 #include "common/bounded_threadsafe_queue.h"
@@ -371,6 +372,9 @@ private:
             }
             const uint64_t offset = reinterpret_cast<uint64_t>(record.ExceptionAddress) - reinterpret_cast<uint64_t>(module);
             instance->WriteCrashEntry(fmt::format("Unhandled exception {:#010x} at {}+{:#x} on thread {}", record.ExceptionCode, UTF16ToUTF8(std::wstring_view{module_path}), offset, GetCurrentThreadId()));
+            // After the log, which is then safe if writing the dump fails.
+            const wchar_t * dump = Common::WriteCrashDump(info);
+            instance->WriteCrashEntry(dump != nullptr ? fmt::format("Crash dump: {}", UTF16ToUTF8(std::wstring_view{dump})) : std::string("No crash dump was written"));
         }
         return previous_exception_filter != nullptr ? previous_exception_filter(info) : EXCEPTION_CONTINUE_SEARCH;
     }
