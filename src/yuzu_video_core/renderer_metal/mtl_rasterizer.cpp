@@ -604,7 +604,9 @@ bool RasterizerMetal::ConfigureComputeResources(
     StagingBufferRef& out_argument_buffer, StagingBufferRef& out_table_argument_buffer,
     std::array<u32, 6>& out_rescaling_masks,
     std::array<u32, BufferCache::MAX_WRITE_TRACK_SLOTS * 2>& out_write_tracking,
-    u32& out_write_tracking_bytes, RuntimeImageWriteState& out_runtime_image_writes) {
+    u32& out_write_tracking_bytes, RuntimeImageWriteState& out_runtime_image_writes,
+    ComputeDispatchAccesses& out_accesses) {
+    out_accesses.Reset();
     out_table_argument_buffer = {};
     out_rescaling_masks.fill(0);
     out_write_tracking.fill(BufferCache::WRITE_TRACK_DISABLED);
@@ -920,6 +922,24 @@ bool RasterizerMetal::ConfigureComputeResources(
         m_argument_buffer.AddBufferAddress(bitmap != nullptr
                                                ? bitmap->gpuAddress()
                                                : m_buffer_cache_runtime.GetWriteSinkAddress());
+        if (bitmap != nullptr) {
+            out_accesses.PushBuffer(bitmap, 0,
+                                    Shader::Backend::SPIRV::WRITE_TRACK_WORDS * sizeof(u32), 0, 0,
+                                    true);
+        }
+    }
+    out_accesses.dynamic_image_reads = out_table_argument_buffer.buffer != nullptr;
+    out_accesses.untracked = info.runtime_image_write_mask_words != 0;
+    m_buffer_cache.ForEachBoundComputeBuffer(
+        out_accesses.untracked,
+        [&out_accesses](const MTL::Buffer* buf, u64 off, u64 sz, DAddr da, u32 dsz, bool is_w) {
+            out_accesses.PushBuffer(buf, off, sz, da, dsz, is_w);
+        });
+    for (const VideoCommon::ImageViewInOut& vw : views) {
+        if (vw.id != VideoCommon::NULL_IMAGE_VIEW_ID) {
+            const VideoCommon::ImageId image_id = m_texture_cache.GetImageView(vw.id).image_id;
+            out_accesses.PushImage(image_id.index, vw.blacklist);
+        }
     }
 
     if (track_rescaling) {
@@ -1157,9 +1177,11 @@ void RasterizerMetal::DispatchCompute(const VideoCommon::IR::ComputeCommand& com
     std::array<u32, BufferCache::MAX_WRITE_TRACK_SLOTS * 2> compute_write_tracking{};
     u32 compute_write_tracking_bytes = 0;
     RuntimeImageWriteState runtime_image_writes{};
+    ComputeDispatchAccesses dispatch_accesses{};
     if (!ConfigureComputeResources(command, *pipeline, argument_buffer, table_argument_buffer,
                                    compute_rescaling_masks, compute_write_tracking,
-                                   compute_write_tracking_bytes, runtime_image_writes)) {
+                                   compute_write_tracking_bytes, runtime_image_writes,
+                                   dispatch_accesses)) {
         static std::atomic<u32> skipped{0};
         const u32 count = ++skipped;
         if (std::has_single_bit(count)) {
@@ -1270,10 +1292,29 @@ void RasterizerMetal::DispatchCompute(const VideoCommon::IR::ComputeCommand& com
             // would replace arguments an earlier shader wrote.
             indirect_buffer->MarkUsage(indirect_offset, DISPATCH_ARGS_SIZE);
             MTL::Buffer* const handle = indirect_buffer->Handle();
+            dispatch_accesses.PushBuffer(handle, indirect_offset, DISPATCH_ARGS_SIZE,
+                                         indirect_buffer->CpuAddr() + indirect_offset,
+                                         DISPATCH_ARGS_SIZE, false);
             m_scheduler.RequestOutsideRenderPassOperationContext();
+            if (m_scheduler.CurrentTick() != m_last_compute_tick ||
+                m_scheduler.RecordEpoch() != m_last_compute_record_epoch) {
+                m_compute_batch.Reset();
+            }
+            const bool need_compute_barrier =
+                !m_compute_batch.IsActive() ||
+                m_compute_batch.ConflictsWithDispatch(
+                    dispatch_accesses.Buffers(), dispatch_accesses.Images(),
+                    dispatch_accesses.untracked, dispatch_accesses.dynamic_image_reads);
+            if (need_compute_barrier) {
+                m_compute_batch.Reset();
+            }
+            m_compute_batch.AppendDispatch(false, 0U, dispatch_accesses.Buffers(),
+                                           dispatch_accesses.Images(), dispatch_accesses.untracked,
+                                           dispatch_accesses.has_image_writes);
             m_scheduler.Record([pipeline, threadgroup, declared, handle, indirect_offset,
                                 argument_buffer, table_argument_buffer, compute_uses_push,
-                                compute_push, compute_push_size](CommandContext& context) {
+                                compute_push, compute_push_size,
+                                need_compute_barrier](CommandContext& context) {
                 pipeline->WaitBuilt();
                 MTL::ComputePipelineState* const state = pipeline->Handle();
                 if (state == nullptr) {
@@ -1286,7 +1327,7 @@ void RasterizerMetal::DispatchCompute(const VideoCommon::IR::ComputeCommand& com
                                 max_threads);
                     return;
                 }
-                ComputeEncoder encoder = context.RequestCompute();
+                ComputeEncoder encoder = context.RequestCompute(need_compute_barrier);
                 if (encoder == nullptr) {
                     return;
                 }
@@ -1305,6 +1346,8 @@ void RasterizerMetal::DispatchCompute(const VideoCommon::IR::ComputeCommand& com
                 }
                 encoder->dispatchThreadgroups(handle, indirect_offset, threadgroup);
             });
+            m_last_compute_tick = m_scheduler.CurrentTick();
+            m_last_compute_record_epoch = m_scheduler.RecordEpoch();
             m_buffer_cache.CopySparseWrites();
         }
         // Released m_buffer_cache.mutex before finish_runtime_image_writes() so we
@@ -1324,10 +1367,25 @@ void RasterizerMetal::DispatchCompute(const VideoCommon::IR::ComputeCommand& com
     }
 
     m_scheduler.RequestOutsideRenderPassOperationContext();
+    if (m_scheduler.CurrentTick() != m_last_compute_tick ||
+        m_scheduler.RecordEpoch() != m_last_compute_record_epoch) {
+        m_compute_batch.Reset();
+    }
+    const bool need_compute_barrier =
+        !m_compute_batch.IsActive() ||
+        m_compute_batch.ConflictsWithDispatch(
+            dispatch_accesses.Buffers(), dispatch_accesses.Images(), dispatch_accesses.untracked,
+            dispatch_accesses.dynamic_image_reads);
+    if (need_compute_barrier) {
+        m_compute_batch.Reset();
+    }
+    m_compute_batch.AppendDispatch(false, 0U, dispatch_accesses.Buffers(),
+                                   dispatch_accesses.Images(), dispatch_accesses.untracked,
+                                   dispatch_accesses.has_image_writes);
 
     m_scheduler.Record([pipeline, grid, threadgroup, declared, argument_buffer,
                         table_argument_buffer, compute_uses_push, compute_push,
-                        compute_push_size](CommandContext& context) {
+                        compute_push_size, need_compute_barrier](CommandContext& context) {
         pipeline->WaitBuilt();
         MTL::ComputePipelineState* const state = pipeline->Handle();
         if (state == nullptr) {
@@ -1339,7 +1397,7 @@ void RasterizerMetal::DispatchCompute(const VideoCommon::IR::ComputeCommand& com
                         declared, max_threads);
             return;
         }
-        ComputeEncoder encoder = context.RequestCompute();
+        ComputeEncoder encoder = context.RequestCompute(need_compute_barrier);
         if (encoder == nullptr) {
             return;
         }
@@ -1360,6 +1418,8 @@ void RasterizerMetal::DispatchCompute(const VideoCommon::IR::ComputeCommand& com
 
         encoder->dispatchThreadgroups(grid, threadgroup);
     });
+    m_last_compute_tick = m_scheduler.CurrentTick();
+    m_last_compute_record_epoch = m_scheduler.RecordEpoch();
     if (m_buffer_cache.HasSparseWrites()) {
         std::scoped_lock lock{m_buffer_cache.mutex};
         m_buffer_cache.CopySparseWrites();

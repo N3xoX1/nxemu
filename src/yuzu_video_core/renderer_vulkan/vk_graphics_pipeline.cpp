@@ -1729,7 +1729,10 @@ void GraphicsPipeline::ConfigureImpl(bool is_indexed) {
         }
         ScaleTrace::capture_pending = true;
     }
-    ConfigureDraw(rescaling, render_area);
+    const u8 impl_draw_flags = static_cast<u8>(
+        (is_indexed ? DrawFlagIndexed : 0U) | DrawFlagIndirect |
+        (large_cache_hit != nullptr ? DrawFlagLargeCacheHit : 0U));
+    ConfigureDraw(rescaling, render_area, impl_draw_flags);
 
     // Only a view_binding change (image created, deleted, or rescaled by the RT lookup)
     // invalidates the resolved Vulkan image views; marking an aliased RT dirty only bumps
@@ -2007,7 +2010,10 @@ bool GraphicsPipeline::ConfigurePublished(bool is_indexed, bool is_indirect) {
         }
         texture_cache.CheckFeedbackLoop(cache.descriptor_views);
         // A feedback loop barrier or an 8-bit index conversion ends the render pass
-        RequestRenderPass();
+        const u8 pub_unchanged_flags = static_cast<u8>(
+            (is_indexed ? DrawFlagIndexed : 0U) | (is_indirect ? DrawFlagIndirect : 0U) |
+            DrawFlagUnchangedPublished);
+        RequestRenderPass(pub_unchanged_flags);
         // Buffer uploads or an alias copy may have invalidated all graphics state
         if (!scheduler.IsGraphicsPipelineBound(this)) {
             return false;
@@ -2153,8 +2159,10 @@ bool GraphicsPipeline::ConfigurePublished(bool is_indexed, bool is_indirect) {
     texture_cache.CheckFeedbackLoop(cache.descriptor_views);
     const std::array<u32, Shader::Backend::SPIRV::NUM_TEXTURE_AND_IMAGE_SCALING_WORDS>
         draw_rescaling = push_images ? rescaling.Data() : pub.rescaling;
+    const u8 pub_draw_flags =
+        static_cast<u8>((is_indexed ? DrawFlagIndexed : 0U) | (is_indirect ? DrawFlagIndirect : 0U));
     if (single_uniform) {
-        RequestRenderPass();
+        RequestRenderPass(pub_draw_flags);
         // Buffer uploads or a feedback barrier may have invalidated all graphics state.
         if (!scheduler.IsGraphicsPipelineBound(this) ||
             texture_cache.ViewBindingSignal() != view_binding ||
@@ -2167,7 +2175,7 @@ bool GraphicsPipeline::ConfigurePublished(bool is_indexed, bool is_indirect) {
                                                     descriptor_set_index, data);
         });
     } else {
-        ConfigureDraw(RescalingPushConstant(draw_rescaling), render_area);
+        ConfigureDraw(RescalingPushConstant(draw_rescaling), render_area, pub_draw_flags);
     }
     // Only a view_binding change invalidates the published Vulkan views; an aliased RT raising
     // view_content is stamped with pre_rt_view_content so the next draw prepares if needed.
@@ -3274,7 +3282,54 @@ u32 GraphicsPipeline::ColorWriteMask() const {
     return ir_draw->blend->written_outputs & fragment_color_write_mask;
 }
 
-void GraphicsPipeline::RequestRenderPass() {
+bool GraphicsPipeline::ConflictsWithPendingCompute(const Framebuffer* framebuffer,
+                                                   u8 draw_flags) const {
+    const Scheduler::PendingComputeTracker& pending = scheduler.PendingCompute();
+    if (pending.HasUntracked() || vtg != nullptr || xfb != nullptr) {
+        return true;
+    }
+    if ((uses_texture_table || runtime_image_count != 0) && pending.HasImageWrites()) {
+        return true;
+    }
+    if (pending.HasImages()) {
+        const std::array<VkImage, 9>& fb_images = framebuffer->Images();
+        const u32 num_fb_images = framebuffer->NumImages();
+        for (u32 i = 0; i < num_fb_images; ++i) {
+            if (pending.ConflictsWithImage(fb_images[i], ~0u, true)) {
+                return true;
+            }
+        }
+        if (pending.HasImageWrites() || image_write_stages != 0) {
+            if ((draw_flags & DrawFlagLargeCacheHit) != 0 || !draw_cache) {
+                return true;
+            }
+            for (const VideoCommon::ImageViewInOut& vw : draw_cache->descriptor_views) {
+                if (vw.id == VideoCommon::NULL_IMAGE_VIEW_ID) {
+                    continue;
+                }
+                const ImageView& iv = texture_cache.GetImageView(vw.id);
+                if (pending.ConflictsWithImage(iv.ImageHandle(), iv.image_id.index, vw.blacklist)) {
+                    return true;
+                }
+            }
+        }
+    }
+    const bool unchanged_published = (draw_flags & DrawFlagUnchangedPublished) != 0;
+    const BufferCache::ReadOnlyBufferUses* const readonly_uses =
+        (unchanged_published && published != nullptr) ? &published->read_only_buffers : nullptr;
+    return buffer_cache.AnyGraphicsBufferConflicts(
+        (draw_flags & DrawFlagIndexed) != 0, (draw_flags & DrawFlagIndirect) != 0,
+        captures_outputs, binds_only_uniform_buffers, readonly_uses != nullptr, readonly_uses,
+        enabled_uniform_buffer_masks, uniform_buffer_sizes, pending.HasBufferWrites(),
+        [&pending](DAddr da, u64 dsz) noexcept {
+            return pending.MayConflictWithReadDevRange(da, dsz);
+        },
+        [&pending](VkBuffer buf, u64 off, u64 sz, DAddr da, u64 dsz, bool is_w) noexcept {
+            return pending.ConflictsWithBuffer(buf, off, sz, da, dsz, is_w);
+        });
+}
+
+void GraphicsPipeline::RequestRenderPass(u8 draw_flags) {
     const Framebuffer* const framebuffer = texture_cache.GetFramebuffer();
     u32 color_scratch_mask{};
     if (device.GetDriverID() == VK_DRIVER_ID_MOLTENVK) {
@@ -3285,7 +3340,13 @@ void GraphicsPipeline::RequestRenderPass() {
             color_scratch_mask = framebuffer->ColorScratchMask(ColorWriteMask());
         }
     }
-    scheduler.RequestRenderpass(framebuffer, color_scratch_mask);
+    if (!scheduler.HasPendingComputeBarrier()) [[likely]] {
+        scheduler.RequestRenderpass(framebuffer, color_scratch_mask);
+        return;
+    }
+    const bool keep_pending_compute = !ConflictsWithPendingCompute(framebuffer, draw_flags);
+    scheduler.RequestRenderpassWithPendingCompute(framebuffer, color_scratch_mask,
+                                                  keep_pending_compute);
 }
 
 void GraphicsPipeline::UpdateRuntimeTextureTable(const VideoCommon::RuntimeTextureTable& table) {
@@ -3339,8 +3400,8 @@ void GraphicsPipeline::UpdateRuntimeTextureTable(const VideoCommon::RuntimeTextu
 }
 
 void GraphicsPipeline::ConfigureDraw(const RescalingPushConstant& rescaling,
-                                     const RenderAreaPushConstant& render_area) {
-    RequestRenderPass();
+                                     const RenderAreaPushConstant& render_area, u8 draw_flags) {
+    RequestRenderPass(draw_flags);
     if (!attachment_read_kinds.empty()) {
         // The shader reads all declared inputs before selecting its texel, including
         // when no sampled descriptor matched an attachment for this draw.

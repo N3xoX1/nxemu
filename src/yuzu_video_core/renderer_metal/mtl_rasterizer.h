@@ -19,6 +19,7 @@
 #include "yuzu_common/common_types.h"
 #include "yuzu_video_core/coherence/manager.h"
 #include "yuzu_video_core/control/channel_state_cache.h"
+#include "yuzu_video_core/ir/compute_batch_tracker.h"
 #include "yuzu_video_core/ir/draw_blocks.h"
 #include "yuzu_video_core/lifetime/resource_lifetime.h"
 #include "yuzu_video_core/metal_common/metal_memory_allocator.h"
@@ -563,12 +564,65 @@ private:
         std::vector<VideoCommon::ImageViewId> views;
     };
 
+    using MetalComputeBatchTracker =
+        VideoCommon::IR::ComputeBatchTracker<const MTL::Buffer*, const void*>;
+
+    struct ComputeDispatchAccesses {
+        static constexpr size_t MaxBuffers = 48;
+        static constexpr size_t MaxImages = 24;
+        using BufferSpan = MetalComputeBatchTracker::BufferSpan;
+        using ImageSpan = MetalComputeBatchTracker::ImageSpan;
+
+        std::array<BufferSpan, MaxBuffers> buffers{};
+        std::array<ImageSpan, MaxImages> images{};
+        size_t num_buffers{};
+        size_t num_images{};
+        bool untracked{};
+        bool has_image_writes{};
+        bool dynamic_image_reads{};
+
+        void Reset() noexcept {
+            num_buffers = 0;
+            num_images = 0;
+            untracked = false;
+            has_image_writes = false;
+            dynamic_image_reads = false;
+        }
+
+        void PushBuffer(const MTL::Buffer* buf, u64 off, u64 sz, u64 dev_addr, u64 dev_size,
+                        bool is_write) noexcept {
+            if (num_buffers >= MaxBuffers) {
+                untracked = true;
+                return;
+            }
+            buffers[num_buffers++] = BufferSpan{buf, off, sz, dev_addr, dev_size, is_write};
+        }
+
+        void PushImage(u32 img_id, bool is_write) noexcept {
+            has_image_writes |= is_write;
+            if (num_images >= MaxImages) {
+                untracked = true;
+                return;
+            }
+            images[num_images++] = ImageSpan{nullptr, img_id, is_write};
+        }
+
+        [[nodiscard]] std::span<const BufferSpan> Buffers() const noexcept {
+            return std::span<const BufferSpan>(buffers.data(), num_buffers);
+        }
+
+        [[nodiscard]] std::span<const ImageSpan> Images() const noexcept {
+            return std::span<const ImageSpan>(images.data(), num_images);
+        }
+    };
+
     [[nodiscard]] bool ConfigureComputeResources(
         const VideoCommon::IR::ComputeCommand& qmd, const ComputePipeline& pipeline,
         StagingBufferRef& out_argument_buffer, StagingBufferRef& out_table_argument_buffer,
         std::array<u32, 6>& out_rescaling_masks,
         std::array<u32, BufferCache::MAX_WRITE_TRACK_SLOTS * 2>& out_write_tracking,
-        u32& out_write_tracking_bytes, RuntimeImageWriteState& out_runtime_image_writes);
+        u32& out_write_tracking_bytes, RuntimeImageWriteState& out_runtime_image_writes,
+        ComputeDispatchAccesses& out_accesses);
 
     const VideoCommon::IR::DrawBlocks* ir_draw{};
     Tegra::GPU& m_gpu;
@@ -785,6 +839,9 @@ private:
 
     /// Submits queued readback copies promptly when leaving a CPU-read render target.
     void CommitPendingReadbacks();
+    MetalComputeBatchTracker m_compute_batch;
+    u64 m_last_compute_record_epoch{~0ull};
+    u64 m_last_compute_tick{~0ull};
     u32 m_frame_draws{};
     u32 m_frame_skipped_draws{};
 };

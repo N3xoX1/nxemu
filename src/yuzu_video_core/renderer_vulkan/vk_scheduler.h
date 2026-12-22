@@ -21,6 +21,7 @@
 #include "common/polyfill_thread.h"
 #include "common/stack_thread.h"
 #include "yuzu_video_core/command_stream.h"
+#include "yuzu_video_core/ir/compute_batch_tracker.h"
 #include "yuzu_video_core/renderer_vulkan/upload_order_tracker.h"
 #include "yuzu_video_core/renderer_vulkan/vk_master_semaphore.h"
 #include "yuzu_video_core/vulkan_common/vulkan_wrapper.h"
@@ -63,8 +64,14 @@ public:
     /// only once a few chunks wait: the chunks are recorded before any submission anyway.
     void DispatchWork(bool urgent = true);
 
-    /// Requests to begin a renderpass.
+    /// Requests to begin a renderpass. When a deferred compute barrier is pending, flushes it
+    /// before opening the render pass; callers that verified non-conflict use
+    /// RequestRenderpassWithPendingCompute(..., /*keep_pending_compute=*/true).
     void RequestRenderpass(const Framebuffer* framebuffer, u32 color_scratch_mask = 0);
+    void RequestRenderpassWithPendingCompute(const Framebuffer* framebuffer,
+                                             u32 color_scratch_mask, bool keep_pending_compute);
+    [[nodiscard]] bool PendingComputeConflictsWithFramebuffer(
+        const Framebuffer* framebuffer) const noexcept;
 
     /// Requests a render pass that clears whole attachments as it begins, which spares tiled GPUs
     /// the load of their contents. clear_bits are the RenderPassKey::clear_mask bits of `slot`,
@@ -75,9 +82,11 @@ public:
     /// Requests the current execution context to be able to execute operations only allowed outside
     /// of a renderpass. When a render pass is ended, `extra_src_stages` and an optional memory
     /// barrier are folded into its post-pass barrier; returns true when a render pass was ended.
+    /// Unless `keep_pending_compute` is true, any deferred compute barrier is also published.
     bool RequestOutsideRenderPassOperationContext(
         VkPipelineStageFlags extra_src_stages = 0,
-        const VkMemoryBarrier* extra_memory_barrier = nullptr);
+        const VkMemoryBarrier* extra_memory_barrier = nullptr,
+        bool keep_pending_compute = false);
 
     [[nodiscard]] bool IsInsideRenderPass() const noexcept {
         return state.renderpass != VK_NULL_HANDLE;
@@ -303,6 +312,35 @@ public:
     static void ComputeMemoryBarrier(vk::CommandBuffer cmdbuf,
                                      VkPipelineStageFlags extra_src_stages = 0);
 
+    using PendingComputeTracker = VideoCommon::IR::ComputeBatchTracker<VkBuffer, VkImage>;
+
+    [[nodiscard]] bool HasPendingComputeBarrier() const noexcept {
+        return has_pending_compute;
+    }
+    [[nodiscard]] const PendingComputeTracker& PendingCompute() const noexcept {
+        return *pending_compute;
+    }
+    void RecordPendingComputeDispatch(bool idle_before_burst, u32 stage_flags,
+                                      std::span<const PendingComputeTracker::BufferSpan> buffers,
+                                      std::span<const PendingComputeTracker::ImageSpan> images,
+                                      bool untracked, bool image_writes) noexcept {
+        pending_compute->AppendDispatch(idle_before_burst, stage_flags, buffers, images, untracked,
+                                        image_writes);
+        has_pending_compute = true;
+    }
+    void NotePendingComputeNonIdle() noexcept {
+        if (has_pending_compute) {
+            pending_compute->ClearNonComputeIdle();
+        }
+    }
+    void ClearPendingComputeBarrier() noexcept {
+        if (has_pending_compute) {
+            pending_compute->Reset();
+            has_pending_compute = false;
+        }
+    }
+    void FlushPendingComputeBarrier();
+
     /// Worker-only: emits a TRANSFER_WRITE -> TRANSFER_WRITE barrier on `upload_cmdbuf` when any
     /// destination range in `copies` overlaps an earlier reordered upload to `dst_buffer` in the
     /// current submission, preserving write order.
@@ -451,6 +489,9 @@ private:
     /// Chunks in work_queue, readable without queue_mutex. The worker sleeps on it.
     std::atomic<u32> pending_chunks{0};
     std::atomic<bool> worker_sleeping{false};
+
+    alignas(64) bool has_pending_compute = false;
+    std::unique_ptr<PendingComputeTracker> pending_compute;
     Common::StackThread worker_thread;
 };
 

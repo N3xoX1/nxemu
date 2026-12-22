@@ -325,11 +325,18 @@ private:
     /// Returns the color attachments the draw writes
     [[nodiscard]] u32 ColorWriteMask() const;
 
-    void RequestRenderPass();
+    static constexpr u8 DrawFlagIndexed = 1U << 0;
+    static constexpr u8 DrawFlagIndirect = 1U << 1;
+    static constexpr u8 DrawFlagUnchangedPublished = 1U << 2;
+    static constexpr u8 DrawFlagLargeCacheHit = 1U << 3;
+
+    void RequestRenderPass(u8 draw_flags = 0);
+    [[nodiscard]] bool ConflictsWithPendingCompute(const Framebuffer* framebuffer,
+                                                   u8 draw_flags) const;
 
     void UpdateRuntimeTextureTable(const VideoCommon::RuntimeTextureTable& table);
     void ConfigureDraw(const RescalingPushConstant& rescaling,
-                       const RenderAreaPushConstant& render_are);
+                       const RenderAreaPushConstant& render_are, u8 draw_flags = 0);
 
     enum class TextureRefresh { Same, Changed, Failed };
 

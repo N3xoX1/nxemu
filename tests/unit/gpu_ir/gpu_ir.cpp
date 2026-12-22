@@ -21,6 +21,7 @@
 #include "yuzu_video_core/coherence/physical_dependencies.h"
 #include "yuzu_video_core/command_stream.h"
 #include "yuzu_video_core/ir/buffer_transfer_batch.h"
+#include "yuzu_video_core/ir/compute_batch_tracker.h"
 #include "yuzu_video_core/ir/block_delta.h"
 #include "yuzu_video_core/ir/maxwell_frontend.h"
 #include "yuzu_video_core/ir/maxwell_lowering.h"
@@ -1394,6 +1395,85 @@ void TestBufferTransferBatch() {
           "CommandPage::RecordVariableBatch merges independent runs and splits on cap/RAW/other");
 }
 
+void TestComputeBatchTracker() {
+    using Tracker = VideoCommon::IR::ComputeBatchTracker<std::uint64_t, std::uint64_t, 4, 3>;
+    using BufSpan = Tracker::BufferSpan;
+    using ImgSpan = Tracker::ImageSpan;
+
+    Tracker tracker;
+    Check(!tracker.IsActive(), "fresh ComputeBatchTracker is inactive");
+
+    // Dispatch 1: reads buffer 1 [0, 64) @ DAddr 0x1000, writes buffer 2 [0, 128) @ DAddr 0x2000
+    const std::array<BufSpan, 2> d1_bufs{{
+        BufSpan{1, 0, 64, 0x1000, 64, false},
+        BufSpan{2, 0, 128, 0x2000, 128, true},
+    }};
+    const std::array<ImgSpan, 1> d1_imgs{{
+        ImgSpan{10, 10, false},
+    }};
+    Check(!tracker.ConflictsWithDispatch(d1_bufs, d1_imgs, false, false),
+          "inactive tracker never conflicts");
+    tracker.AppendDispatch(true, 1u, d1_bufs, d1_imgs, false, false);
+    Check(tracker.IsActive() && tracker.WasExecutionIdle() && !tracker.HasImageWrites() &&
+              tracker.ExtraStages() == 1u,
+          "first dispatch activates tracker and preserves idle/stage state");
+
+    // Dispatch 2: RAR on buffer 1 + disjoint write on buffer 2 [128, 256) @ DAddr 0x2080 + RAR image 10
+    const std::array<BufSpan, 2> d2_bufs{{
+        BufSpan{1, 0, 64, 0x1000, 64, false},
+        BufSpan{2, 128, 128, 0x2080, 128, true},
+    }};
+    Check(!tracker.ConflictsWithDispatch(d2_bufs, d1_imgs, false, false),
+          "RAR buffer/image and byte-disjoint SSBO writes do not conflict");
+    tracker.AppendDispatch(false, 2u, d2_bufs, d1_imgs, false, false);
+    Check(tracker.WasExecutionIdle() && tracker.ExtraStages() == 3u,
+          "appending independent compute preserves initial idle state and ORs extra stages");
+
+    // RAW on buffer 2 via host handle
+    Check(tracker.ConflictsWithBuffer(2, 64, 32, 0, 0, false),
+          "RAW overlap on written buffer handle conflicts");
+    // RAW on buffer 2 via guest device address alone (e.g. UBO not yet materialized as host handle)
+    Check(tracker.ConflictsWithBuffer(0, 0, 0, 0x2040, 16, false),
+          "RAW overlap on written guest device address conflicts");
+    // WAR on read buffer 1
+    Check(tracker.ConflictsWithBuffer(1, 32, 16, 0x1020, 16, true),
+          "WAR overlap on read buffer conflicts");
+    // Disjoint buffer read/write and O(1) write bounding-box filter
+    Check(!tracker.MayConflictWithReadDevRange(0x1000, 64),
+          "read-only guest range outside written bounding box is rejected in O(1)");
+    Check(tracker.MayConflictWithReadDevRange(0x2040, 16),
+          "read-only guest range inside written bounding box passes prefilter");
+    Check(tracker.HasImages() && tracker.HasBufferWrites(),
+          "tracker reports bound images and buffer writes accurately");
+    Check(!tracker.ConflictsWithBuffer(2, 256, 64, 0x2100, 64, true),
+          "adjacent disjoint subrange on same buffer does not conflict");
+    // WAR on read image 10 (e.g. render pass target write)
+    Check(tracker.ConflictsWithImage(10, ~0u, true),
+          "writing an image read by pending compute conflicts (WAR)");
+    Check(!tracker.ConflictsWithImage(10, 10, false),
+          "sampling an image only read by pending compute does not conflict (RAR)");
+
+    // Overlapping non-compute work clears was_execution_idle
+    tracker.ClearNonComputeIdle();
+    Check(!tracker.WasExecutionIdle(), "overlapping non-compute clears execution-idle restoration");
+
+    // Capacity saturation falls back conservatively to has_untracked
+    const std::array<BufSpan, 3> overflow_bufs{{
+        BufSpan{3, 0, 16, 0x3000, 16, true},
+        BufSpan{4, 0, 16, 0x4000, 16, true},
+        BufSpan{5, 0, 16, 0x5000, 16, true},
+    }};
+    tracker.AppendDispatch(false, 0, overflow_bufs, {}, false, false);
+    Check(tracker.HasUntracked() && tracker.ConflictsWithBuffer(99, 0, 16, 0x9000, 16, false),
+          "exceeding MaxBuffers saturates conservatively and forces barrier on next consumer");
+
+    tracker.Reset();
+    Check(!tracker.IsActive() && !tracker.HasUntracked() && !tracker.HasImages() &&
+              !tracker.HasBufferWrites() && !tracker.MayConflictWithReadDevRange(0x2000, 64) &&
+              tracker.ExtraStages() == 0u,
+          "Reset clears all pending compute state and write bounds");
+}
+
 } // namespace
 
 int main() {
@@ -1420,6 +1500,7 @@ int main() {
     TestInlineIndicesAndMultiChannel();
     TestIrOnlyAndHelpers();
     TestBufferTransferBatch();
+    TestComputeBatchTracker();
     if (failures != 0) {
         std::fprintf(stderr, "%u checks failed\n", failures);
         return 1;
