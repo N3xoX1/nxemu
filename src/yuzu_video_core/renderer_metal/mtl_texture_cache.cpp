@@ -20,7 +20,6 @@
 #include "yuzu_common/logging/log.h"
 #include "common/scope_exit.h"
 #include "yuzu_common/common_types.h"
-#include "common/virtual_buffer.h"
 #include "video_settings.h"
 #include "yuzu_video_core/metal_common/metal_device.h"
 #include "yuzu_video_core/renderer_metal/maxwell_to_mtl.h"
@@ -776,8 +775,8 @@ void TextureCacheRuntime::TickFrame() {
     image_slots.Reclaim(scheduler.GetMasterSemaphore().KnownGpuTick());
     ++frame_index;
     constexpr u64 TEMP_BUFFER_IDLE_FRAMES = 300;
+    // Retired buffers are GPU allocations: no host heap trim on the GPU thread for them
     if ((frame_index % 60) == 0) {
-        bool retired_any = false;
         for (size_t log2 = 0; log2 < INDEXING_SLOTS; ++log2) {
             if (!temporary_buffers[log2]) {
                 continue;
@@ -786,11 +785,7 @@ void TextureCacheRuntime::TickFrame() {
                 scheduler.IsFree(temporary_buffer_ticks[log2])) {
                 device.RemoveResidentAllocation(temporary_buffers[log2].get());
                 temporary_buffers[log2].reset();
-                retired_any = true;
             }
-        }
-        if (retired_any) {
-            Common::PurgeHostHeap();
         }
     }
 }
