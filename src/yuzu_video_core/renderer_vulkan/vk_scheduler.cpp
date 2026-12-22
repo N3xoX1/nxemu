@@ -476,7 +476,6 @@ void Scheduler::AllocateNewContext() {
     }
     written_buffers.clear();
     all_buffers_written = false;
-    has_recorded_uploads = false;
     // Enable counters once again. These are disabled when a command buffer is finished.
     if (query_cache && videoSettings.resume_query_counters) {
         query_cache->NotifySegment(true);

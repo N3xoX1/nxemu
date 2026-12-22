@@ -146,23 +146,6 @@ public:
         RecordCommand(command, true);
     }
 
-    /// Records a command that only uses the upload command buffer, which runs before the main one.
-    /// Nothing changes for the main one: what the last draw bound stays bound, it stays idle if it
-    /// was, and a render pass that has not begun yet can still gather clears.
-    template <typename T>
-        requires std::is_invocable_v<T, vk::CommandBuffer>
-    void RecordUpload(T&& c) {
-        auto command = [command = std::move(c)](vk::CommandBuffer, vk::CommandBuffer upload_cmdbuf) {
-            command(upload_cmdbuf);
-        };
-        if (!chunk->Record(command)) {
-            DispatchWork();
-            (void)chunk->Record(command);
-        }
-        chunk->MarkUpload();
-        has_recorded_uploads = true;
-    }
-
     template <typename T>
         requires std::is_invocable_v<T, vk::CommandBuffer>
     void Record(T&& c) {
@@ -215,7 +198,7 @@ public:
 
     /// True once at least one command or pending render pass has been recorded in this submission.
     [[nodiscard]] bool HasRecordedWork() const noexcept {
-        return record_epoch != context_epoch || pass_begin_pending || has_recorded_uploads;
+        return record_epoch != context_epoch || pass_begin_pending;
     }
 
     /// Marks that the latest recorded command already established an execution barrier
@@ -452,8 +435,6 @@ private:
     u64 context_epoch = 0;
     u64 execution_idle_epoch = 0;
     bool execution_idle_after_submit = false;
-    /// RecordUpload does not change record_epoch
-    bool has_recorded_uploads = false;
     std::array<VkImage, 9> renderpass_images{};
     std::array<VkImageSubresourceRange, 9> renderpass_image_ranges{};
 

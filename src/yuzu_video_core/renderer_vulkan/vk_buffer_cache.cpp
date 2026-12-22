@@ -1063,12 +1063,18 @@ void BufferCacheRuntime::CopyBuffer(VkBuffer dst_buffer, VkBuffer src_buffer,
         // Measuring a popular game, this number never exceeds the specified size once data is warmed up
         boost::container::small_vector<VkBufferCopy, 8> vk_copies(copies.size());
         std::ranges::transform(copies, vk_copies.begin(), MakeBufferCopy);
+        // Upload commands run on current_upload_cmdbuf strictly before current_cmdbuf and end with
+        // a TRANSFER -> ALL_COMMANDS barrier, leaving current_cmdbuf execution-idle state intact.
+        const bool was_idle = scheduler.IsExecutionIdle();
         Scheduler* const sched = &scheduler;
-        scheduler.RecordUpload(
-            [sched, src_buffer, dst_buffer, vk_copies](vk::CommandBuffer upload_cmdbuf) {
-                sched->EnsureUploadOrder(upload_cmdbuf, dst_buffer, vk_copies);
-                upload_cmdbuf.CopyBuffer(src_buffer, dst_buffer, vk_copies);
-            });
+        scheduler.RecordWithUploadBuffer([sched, src_buffer, dst_buffer, vk_copies](
+                                             vk::CommandBuffer, vk::CommandBuffer upload_cmdbuf) {
+            sched->EnsureUploadOrder(upload_cmdbuf, dst_buffer, vk_copies);
+            upload_cmdbuf.CopyBuffer(src_buffer, dst_buffer, vk_copies);
+        });
+        if (was_idle) {
+            scheduler.MarkExecutionIdle();
+        }
         return;
     }
 
