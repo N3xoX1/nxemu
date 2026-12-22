@@ -508,6 +508,61 @@ public:
         });
     }
 
+    /// Visits all host-bound uniform, storage, and texture buffers of the current compute launch.
+    /// Sets `has_untracked` when a sparse, unmapped, or untracked-write binding is active.
+    template <typename Func>
+    void ForEachBoundComputeBuffer(bool& has_untracked, Func&& func) const {
+        ForEachEnabledBit(channel_state->enabled_compute_uniform_buffer_mask, [&](u32 index) {
+            const Binding& b = channel_state->compute_uniform_buffers[index];
+            const u32 sz = std::min(b.size, (*channel_state->compute_uniform_buffer_sizes)[index]);
+            if (sz == 0) {
+                return;
+            }
+            if (b.is_sparse || b.buffer_id == NULL_BUFFER_ID || !slot_buffers.contains(b.buffer_id)) {
+                if (b.device_addr != 0 && !b.is_sparse) {
+                    func(decltype(slot_buffers[NULL_BUFFER_ID].Handle()){}, u64{0}, u64{0},
+                         b.device_addr, sz, false);
+                } else {
+                    has_untracked = true;
+                }
+                return;
+            }
+            const Buffer& buf = slot_buffers[b.buffer_id];
+            func(buf.Handle(), buf.Offset(b.device_addr), sz, b.device_addr, sz, false);
+        });
+        ForEachEnabledBit(channel_state->enabled_compute_storage_buffers, [&](u32 index) {
+            const Binding& b = channel_state->compute_storage_buffers[index];
+            const bool is_w = ((channel_state->written_compute_storage_buffers >> index) & 1U) != 0;
+            const bool is_u = ((channel_state->untracked_compute_storage_buffers >> index) & 1U) != 0;
+            if (is_u) {
+                has_untracked = true;
+                return;
+            }
+            if (b.size == 0) {
+                return;
+            }
+            if (b.is_sparse || b.buffer_id == NULL_BUFFER_ID || !slot_buffers.contains(b.buffer_id)) {
+                has_untracked = true;
+                return;
+            }
+            const Buffer& buf = slot_buffers[b.buffer_id];
+            func(buf.Handle(), buf.Offset(b.device_addr), b.size, b.device_addr, b.size, is_w);
+        });
+        ForEachEnabledBit(channel_state->enabled_compute_texture_buffers, [&](u32 index) {
+            const TextureBufferBinding& b = channel_state->compute_texture_buffers[index];
+            const bool is_w = ((channel_state->written_compute_texture_buffers >> index) & 1U) != 0;
+            if (b.size == 0) {
+                return;
+            }
+            if (b.is_sparse || b.buffer_id == NULL_BUFFER_ID || !slot_buffers.contains(b.buffer_id)) {
+                has_untracked = true;
+                return;
+            }
+            const Buffer& buf = slot_buffers[b.buffer_id];
+            func(buf.Handle(), buf.Offset(b.device_addr), b.size, b.device_addr, b.size, is_w);
+        });
+    }
+
     void SetUniformBuffersState(const std::array<u32, NUM_STAGES>& mask,
                                 const UniformBufferSizes* sizes);
 

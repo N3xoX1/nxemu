@@ -50,6 +50,7 @@
     <ClInclude Include="ir\block_delta.h" />
     <ClInclude Include="ir\buffer_access.h" />
     <ClInclude Include="ir\buffer_transfer_batch.h" />
+    <ClInclude Include="ir\compute_batch_tracker.h" />
     <ClInclude Include="ir\depth_compare.h" />
     <ClInclude Include="ir\draw_blocks.h" />
     <ClInclude Include="ir\transfer_command.h" />

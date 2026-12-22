@@ -99,6 +99,7 @@ add_library(video_core STATIC
     ir/block_delta.h
     ir/buffer_access.h
     ir/buffer_transfer_batch.h
+    ir/compute_batch_tracker.h
     ir/depth_compare.h
     ir/draw_blocks.h
     ir/transfer_command.h

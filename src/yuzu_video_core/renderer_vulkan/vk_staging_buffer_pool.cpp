@@ -193,10 +193,13 @@ StagingBufferRef StagingBufferPool::GetStreamBuffer(size_t size) {
     // Regions up to the one holding free_iterator were checked when it advanced. At the start of
     // the buffer nothing has been checked yet.
     const size_t first_unchecked_region = free_iterator == 0 ? 0 : Region(free_iterator) + 1;
-    if (AreRegionsActive(first_unchecked_region,
-                         std::min(Region(iterator + size) + 1, NUM_SYNCS))) {
-        // Avoid waiting for the previous usages to be free
-        return GetStagingBuffer(size, MemoryUsage::Upload);
+    const size_t tail_region_end = std::min(Region(iterator + size) + 1, NUM_SYNCS);
+    if (AreRegionsActive(first_unchecked_region, tail_region_end)) {
+        scheduler.GetMasterSemaphore().Refresh();
+        if (AreRegionsActive(first_unchecked_region, tail_region_end)) {
+            // Avoid waiting for the previous usages to be free
+            return GetStagingBuffer(size, MemoryUsage::Upload);
+        }
     }
     const u64 current_tick = scheduler.CurrentTick();
     std::fill(sync_ticks.begin() + Region(used_iterator), sync_ticks.begin() + Region(iterator),
@@ -211,12 +214,16 @@ StagingBufferRef StagingBufferPool::GetStreamBuffer(size_t size) {
         iterator = 0;
         free_iterator = size;
 
-        if (AreRegionsActive(0, Region(size) + 1)) {
-            // The start of the buffer is still in use. Leave it unchecked, otherwise the next
-            // requests would be handed memory that pending copies still read from.
-            free_iterator = 0;
-            // Avoid waiting for the previous usages to be free
-            return GetStagingBuffer(size, MemoryUsage::Upload);
+        const size_t head_region_end = Region(size) + 1;
+        if (AreRegionsActive(0, head_region_end)) {
+            scheduler.GetMasterSemaphore().Refresh();
+            if (AreRegionsActive(0, head_region_end)) {
+                // The start of the buffer is still in use. Leave it unchecked, otherwise the next
+                // requests would be handed memory that pending copies still read from.
+                free_iterator = 0;
+                // Avoid waiting for the previous usages to be free
+                return GetStagingBuffer(size, MemoryUsage::Upload);
+            }
         }
     }
     const size_t offset = iterator;
@@ -255,7 +262,7 @@ std::optional<StagingBufferRef> StagingBufferPool::TryGetReservedBuffer(size_t s
     // A free buffer of the next size is reused rather than allocating another one.
     // A buffer in use only becomes free once the GPU completes more work, so the search
     // resumes after the buffers found in use until then.
-    const u64 gpu_tick = scheduler.GetMasterSemaphore().KnownGpuTick();
+    u64 gpu_tick = scheduler.GetMasterSemaphore().KnownGpuTick();
     const auto find_free = [&](StagingBuffers& level) {
         if (level.scan_tick != gpu_tick) {
             level.scan_index = 0;
@@ -268,11 +275,27 @@ std::optional<StagingBufferRef> StagingBufferPool::TryGetReservedBuffer(size_t s
     };
     StagingBuffersCache& cache = GetCache(usage);
     const size_t log2 = Common::Log2Ceil64(size);
-    StagingBuffers* level = &cache[log2];
-    std::vector<StagingBuffer>::iterator it = find_free(*level);
-    if (it == level->entries.end() && log2 + 1 < NUM_LEVELS) {
-        level = &cache[log2 + 1];
-        it = find_free(*level);
+    const auto search_levels = [&](StagingBuffers*& out_level) {
+        out_level = &cache[log2];
+        std::vector<StagingBuffer>::iterator found = find_free(*out_level);
+        if (found == out_level->entries.end() && log2 + 1 < NUM_LEVELS) {
+            out_level = &cache[log2 + 1];
+            found = find_free(*out_level);
+        }
+        return found;
+    };
+    StagingBuffers* level = nullptr;
+    std::vector<StagingBuffer>::iterator it = search_levels(level);
+    if (it == level->entries.end() &&
+        (!cache[log2].entries.empty() ||
+         (log2 + 1 < NUM_LEVELS && !cache[log2 + 1].entries.empty()))) {
+        // Refresh the timeline semaphore on cache miss before allocating a new host-visible buffer.
+        scheduler.GetMasterSemaphore().Refresh();
+        const u64 refreshed_tick = scheduler.GetMasterSemaphore().KnownGpuTick();
+        if (refreshed_tick != gpu_tick) {
+            gpu_tick = refreshed_tick;
+            it = search_levels(level);
+        }
     }
     if (it == level->entries.end()) {
         return std::nullopt;

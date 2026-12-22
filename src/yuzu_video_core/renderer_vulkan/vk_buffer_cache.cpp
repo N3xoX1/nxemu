@@ -1079,6 +1079,10 @@ void BufferCacheRuntime::CopyBuffer(VkBuffer dst_buffer, VkBuffer src_buffer,
     }
 
     scheduler.MarkBufferWrite(dst_buffer);
+    if (barrier) {
+        // The barriers around the copy wait for all earlier commands and publish their writes
+        scheduler.ClearPendingComputeBarrier();
+    }
     scheduler.RequestOutsideRenderPassOperationContext();
     if (barrier && copies.size() == 1 && copies[0].size != 0) {
         const VkBufferTransferBatch header{};
@@ -1141,6 +1145,8 @@ void BufferCacheRuntime::ClearBuffer(VkBuffer dest_buffer, u32 offset, size_t si
         return;
     }
     scheduler.MarkBufferWrite(dest_buffer);
+    // The barriers around the fill wait for all earlier commands and publish their writes
+    scheduler.ClearPendingComputeBarrier();
     scheduler.RequestOutsideRenderPassOperationContext();
     const VkBufferTransferBatch header{};
     const VkBufferTransferBatch::Item item =

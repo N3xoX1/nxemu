@@ -51,7 +51,7 @@ public:
     /// The render encoder that is open right now, or null.
     [[nodiscard]] RenderEncoder CurrentRender() const;
 
-    [[nodiscard]] ComputeEncoder RequestCompute();
+    [[nodiscard]] ComputeEncoder RequestCompute(bool barrier = true);
     [[nodiscard]] BlitEncoder RequestBlit(bool barrier = true);
     /// Emits an intra-encoder barrier only if a blit or compute encoder is
     /// already open. No-op in a render pass or outside any encoder.
@@ -316,6 +316,7 @@ public:
     template <class Header, class Item>
     void RecordVariableBatch(const Header& header, const Item& item, size_t max_items) {
         std::scoped_lock lock{chunk_mutex};
+        record_epoch.fetch_add(1, std::memory_order_release);
         if (chunk->RecordVariableBatch(header, item, max_items)) {
             return;
         }
@@ -331,11 +332,16 @@ public:
     template <typename T>
         requires std::is_invocable_v<T, CommandContext&>
     void RecordLocked(T&& command) {
+        record_epoch.fetch_add(1, std::memory_order_release);
         if (chunk->Record(command)) {
             return;
         }
         DispatchWorkLocked();
         (void)chunk->Record(command);
+    }
+
+    [[nodiscard]] u64 RecordEpoch() const noexcept {
+        return record_epoch.load(std::memory_order_acquire);
     }
 
     /// Bumped each time a render pass is opened rather than continued.
@@ -535,7 +541,7 @@ private:
     void WorkerBeginUpload();
 
     RenderEncoder WorkerRequestRender(const RenderPassState& state);
-    ComputeEncoder WorkerRequestCompute();
+    ComputeEncoder WorkerRequestCompute(bool barrier = true);
 
     BlitEncoder WorkerRequestBlit(bool barrier = true);
     void WorkerEndEncoding();
@@ -648,6 +654,7 @@ private:
     std::atomic<u32> max_passes_per_submission{MAX_PASSES_PER_SUBMISSION};
     std::atomic<bool> defer_boundary_flush{false};
     std::atomic<u64> pass_serial{0};
+    std::atomic<u64> record_epoch{0};
 
     std::unique_ptr<CommandChunk> chunk;
     /// Guards `chunk` itself. Taking queue_mutex here instead would mean holding it across

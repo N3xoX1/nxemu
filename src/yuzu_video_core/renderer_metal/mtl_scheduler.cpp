@@ -66,8 +66,8 @@ MTL::Buffer* CommandContext::CurrentPassVisibilityBuffer() const {
     return scheduler.encoder.pass.visibility_buffer;
 }
 
-ComputeEncoder CommandContext::RequestCompute() {
-    return scheduler.WorkerRequestCompute();
+ComputeEncoder CommandContext::RequestCompute(bool barrier) {
+    return scheduler.WorkerRequestCompute(barrier);
 }
 
 BlitEncoder CommandContext::RequestBlit(bool barrier) {
@@ -1055,7 +1055,7 @@ RenderEncoder Scheduler::WorkerRequestRender(const RenderPassState& state) {
     return wrapper;
 }
 
-ComputeEncoder Scheduler::WorkerRequestCompute() {
+ComputeEncoder Scheduler::WorkerRequestCompute(bool barrier) {
     if (!mtl4_command_buffer || mtl4_committed) {
         return {};
     }
@@ -1066,11 +1066,12 @@ ComputeEncoder Scheduler::WorkerRequestCompute() {
         MTL4::ComputeCommandEncoder* const open = encoder.type == EncoderType::Compute
                                                       ? encoder.mtl4_compute.get()
                                                       : encoder.mtl4_blit.get();
-        // Metal 4 does not order dispatches inside one compute encoder. On an M1 a
-        // second dispatch reproducibly read the pre-write value of what the first
-        // wrote. Serializes independent dispatches too, until per-resource tracking.
-        open->barrierAfterEncoderStages(COMPUTE_ENCODER_STAGES, COMPUTE_ENCODER_STAGES,
-                                        MTL4::VisibilityOptionDevice);
+        // Metal 4 does not order dispatches inside one compute encoder: emit the intra-encoder
+        // barrier when transitioning from blit or when the dispatch conflicts with an earlier one.
+        if (encoder.type != EncoderType::Compute || barrier) {
+            open->barrierAfterEncoderStages(COMPUTE_ENCODER_STAGES, COMPUTE_ENCODER_STAGES,
+                                            MTL4::VisibilityOptionDevice);
+        }
         // Only call setArgumentTable when switching from a copy/blit encoder that
         // never bound mtl4_compute_table; an already-open compute encoder has it bound.
         ComputeEncoder wrapper{open};
