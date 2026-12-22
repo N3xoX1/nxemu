@@ -8,12 +8,6 @@
 #include "yuzu_common/logging/log.h"
 
 namespace AudioCore::Renderer {
-/**
- * Update the DelayInfo state according to the given parameters.
- *
- * @param params - Input parameters to update the state.
- * @param state  - State to be updated.
- */
 static void SetDelayEffectParameter(const DelayParameterVersion1& params,
                                     DelayState& state) {
     Common::FixedPoint<18, 14> channel_spread{params.channel_spread};
@@ -27,13 +21,6 @@ static void SetDelayEffectParameter(const DelayParameterVersion1& params,
     state.lowpass_gain = 1.0f - state.lowpass_feedback_gain;
 }
 
-/**
- * Initialize a new DelayInfo state according to the given parameters.
- *
- * @param params     - Input parameters to update the state.
- * @param state      - State to be updated.
- * @param workbuffer - Game-supplied memory for the state. (Unused)
- */
 static void InitializeDelayEffect(const DelayParameterVersion1& params,
                                   DelayState& state,
                                   [[maybe_unused]] const CpuAddr workbuffer) {
@@ -64,17 +51,6 @@ static void InitializeDelayEffect(const DelayParameterVersion1& params,
     SetDelayEffectParameter(params, state);
 }
 
-/**
- * Delay effect impl, according to the parameters and current state, on the input mix buffers,
- * saving the results to the output mix buffers.
- *
- * @tparam NumChannels - Number of channels to process. 1-6.
- * @param params       - Input parameters to use.
- * @param state        - State to use, must be initialized (see InitializeDelayEffect).
- * @param inputs       - Input mix buffers to performan the delay on.
- * @param outputs      - Output mix buffers to receive the delayed samples.
- * @param sample_count - Number of samples to process.
- */
 template <size_t NumChannels>
 static void ApplyDelay(const DelayParameterVersion1& params, DelayState& state,
                        std::span<std::span<const s32>> inputs, std::span<std::span<s32>> outputs,
@@ -144,17 +120,6 @@ static void ApplyDelay(const DelayParameterVersion1& params, DelayState& state,
     }
 }
 
-/**
- * Apply a delay effect if enabled, according to the parameters and current state, on the input mix
- * buffers, saving the results to the output mix buffers.
- *
- * @param params       - Input parameters to use.
- * @param state        - State to use, must be initialized (see InitializeDelayEffect).
- * @param enabled      - If enabled, delay will be applied, otherwise input is copied to output.
- * @param inputs       - Input mix buffers to performan the delay on.
- * @param outputs      - Output mix buffers to receive the delayed samples.
- * @param sample_count - Number of samples to process.
- */
 static void ApplyDelayEffect(const DelayParameterVersion1& params, DelayState& state,
                              const bool enabled, std::span<std::span<const s32>> inputs,
                              std::span<std::span<s32>> outputs, const u32 sample_count) {

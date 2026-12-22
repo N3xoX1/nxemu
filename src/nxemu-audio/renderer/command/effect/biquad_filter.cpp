@@ -26,16 +26,6 @@ void ResetNonFiniteState(std::array<f64, 4>& state) {
     }
 }
 } // namespace
-/**
- * Biquad filter float implementation.
- *
- * @param output       - Output container for filtered samples.
- * @param input        - Input container for samples to be filtered.
- * @param b            - Feedforward coefficients.
- * @param a            - Feedback coefficients.
- * @param state        - State to track previous samples between calls.
- * @param sample_count - Number of samples to process.
- */
 void ApplyBiquadFilterFloat(std::span<s32> output, std::span<const s32> input,
                             std::array<s16, 3>& b_, std::array<s16, 2>& a_,
                             VoiceState::BiquadFilterState& state, const u32 sample_count) {
@@ -72,9 +62,6 @@ void ApplyBiquadFilterFloat(std::span<s32> output, std::span<const s32> input,
     state.s3 = std::bit_cast<s64>(s[3]);
 }
 
-/**
- * Biquad filter float implementation with native float coefficients.
- */
 void ApplyBiquadFilterFloat2(std::span<s32> output, std::span<const s32> input,
                              std::array<f32, 3>& b, std::array<f32, 2>& a,
                              VoiceState::BiquadFilterState& state, const u32 sample_count) {
@@ -117,16 +104,6 @@ void ApplyBiquadFilterFloat2(std::span<s32> output, std::span<const s32> input,
     state.s3 = std::bit_cast<s64>(s[3]);
 }
 
-/**
- * Biquad filter s32 implementation.
- *
- * @param output       - Output container for filtered samples.
- * @param input        - Input container for samples to be filtered.
- * @param b            - Feedforward coefficients.
- * @param a            - Feedback coefficients.
- * @param state        - State to track previous samples between calls.
- * @param sample_count - Number of samples to process.
- */
 static void ApplyBiquadFilterInt(std::span<s32> output, std::span<const s32> input,
                                  std::array<s16, 3>& b, std::array<s16, 2>& a,
                                  VoiceState::BiquadFilterState& state, const u32 sample_count) {
@@ -176,7 +153,6 @@ void BiquadFilterCommand::Process(const AudioRenderer::CommandListProcessor& pro
         processor.mix_buffers.subspan(output * processor.sample_count, processor.sample_count)};
 
     if (use_float_processing) {
-        // REV15+: Use native float coefficients if available
         if (use_float_coefficients) {
             ApplyBiquadFilterFloat2(output_buffer, input_buffer, biquad_float.numerator,
                                     biquad_float.denominator, *state_, processor.sample_count);

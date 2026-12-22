@@ -44,14 +44,7 @@ static s32 InterpolateSample(const UpsamplerState& state,
     return static_cast<s32>(result >> (8 + 15));
 }
 
-/**
- * Upsampling impl. Input must be 8K, 16K or 32K, output is 48K.
- *
- * @param output              - Output buffer.
- * @param input               - Input buffer.
- * @param target_sample_count - Number of samples for output.
- * @param state               - Upsampler state, updated each call.
- */
+// Input must be 8K, 16K or 32K; output is 48K.
 static void SrcProcessFrame(std::span<s32> output, std::span<const s32> input,
                             const u32 target_sample_count, const u32 source_sample_count,
                             UpsamplerState* state) {
@@ -99,7 +92,7 @@ static void SrcProcessFrame(std::span<s32> output, std::span<const s32> input,
 
         default:
             LOG_ERROR(Service_Audio, "Invalid upsampling source count {}!", source_sample_count);
-            // This continues anyway, but let's assume 160 for sanity
+            // Carry on as if the source were 160 samples.
             state->window_size = WindowSize;
             state->ratio = 1.5f;
             state->history.fill(0);

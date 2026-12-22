@@ -11,8 +11,7 @@ namespace AudioCore::Renderer {
 struct CommandListHeader {
     u64 buffer_size;
     u32 command_count;
-    /// The mix buffers, as s32
-    WorkbufferOffset samples_buffer;
+    WorkbufferOffset samples_buffer; // s32 samples
     u64 samples_buffer_count;
     s16 buffer_count;
     u32 sample_count;

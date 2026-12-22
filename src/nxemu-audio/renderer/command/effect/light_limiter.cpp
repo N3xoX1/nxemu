@@ -9,23 +9,9 @@
 #include "yuzu_common/logging/formatter.h"
 
 namespace AudioCore::Renderer {
-/**
- * Update the LightLimiterInfo state according to the given parameters.
- * A no-op.
- *
- * @param params - Input parameters to update the state.
- * @param state  - State to be updated.
- */
 static void UpdateLightLimiterEffectParameter(const LightLimiterParameterVersion2& params,
                                               LightLimiterState& state) {}
 
-/**
- * Initialize a new LightLimiterInfo state according to the given parameters.
- *
- * @param params     - Input parameters to update the state.
- * @param state      - State to be updated.
- * @param workbuffer - Game-supplied memory for the state. (Unused)
- */
 static void InitializeLightLimiterEffect(const LightLimiterParameterVersion2& params,
                                          LightLimiterState& state, const CpuAddr workbuffer) {
     state = {};
@@ -46,18 +32,6 @@ static f64 ReciprocalEstimate(f64 a) {
     return ((f64)s / 256.0);
 }
 
-/**
- * Apply a light limiter effect if enabled, according to the current state, on the input mix
- * buffers, saving the results to the output mix buffers.
- *
- * @param params       - Input parameters to use.
- * @param state        - State to use, must be initialized (see InitializeLightLimiterEffect).
- * @param enabled      - If enabled, limiter will be applied, otherwise input is copied to output.
- * @param inputs       - Input mix buffers to perform the limiter on.
- * @param outputs      - Output mix buffers to receive the limited samples.
- * @param sample_count - Number of samples to process.
- * @params statistics  - Optional output statistics, only used with version 2.
- */
 static void ApplyLightLimiterEffect(const LightLimiterParameterVersion2& params,
                                     LightLimiterState& state, const bool enabled,
                                     std::span<std::span<const s32>> inputs,
@@ -89,7 +63,6 @@ static void ApplyLightLimiterEffect(const LightLimiterParameterVersion2& params,
                 state.samples_average[channel] +=
                     ((abs_sample - state.samples_average[channel]) * coeff).to_float();
 
-                // Reciprocal estimate
                 Common::FixedPoint<49, 15> new_average_sample{Common::FixedPoint<49, 15>(
                     ReciprocalEstimate(state.samples_average[channel].to_double()))};
                 if (params.processing_mode != LightLimiterProcessingMode::Mode1) {

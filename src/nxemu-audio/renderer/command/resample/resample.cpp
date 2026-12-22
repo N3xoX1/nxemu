@@ -859,10 +859,8 @@ void Resample(std::span<s32> output, std::span<const s16> input,
               Common::FixedPoint<49, 15>& fraction, const u32 samples_to_write,
               const SrcQuality src_quality) {
 
-    // The voice's pitch is guest-controlled and unvalidated, so the ratio can
-    // be negative. A negative ratio moves the read index backwards: the u32
-    // cast of a negative floor wraps it to ~4G, and the next sample reads far
-    // out of bounds. Play nothing for such a voice.
+    // Guest pitch can make the ratio negative; the u32 cast of the read index would then wrap
+    // to ~4G and read far out of bounds.
     if (sample_rate_ratio <= 0.0f) {
         return;
     }

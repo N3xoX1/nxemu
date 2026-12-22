@@ -25,9 +25,7 @@ void DepopPrepareCommand::Process(const AudioRenderer::CommandListProcessor& pro
     s32* samples{processor.WorkbufferAt<s32>(previous_samples)};
     s32* buffer{processor.WorkbufferAt<s32>(depop_buffer)};
 
-    // inputs has MaxMixBuffers entries; never run past it. A negative input
-    // marks a mix buffer that lies outside the depop buffer (see
-    // CommandBuffer::GenerateDepopPrepareCommand) and is skipped.
+    // A negative input marks a mix buffer outside the depop buffer and is skipped.
     const u32 count{std::min(buffer_count, static_cast<u32>(MaxMixBuffers))};
     for (u32 i = 0; i < count; i++) {
         if (samples[i] && inputs[i] >= 0) {

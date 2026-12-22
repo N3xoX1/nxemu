@@ -20,36 +20,12 @@ enum class PerformanceState {
     Stop,
 };
 
-/**
- * AudioRenderer command for writing AudioRenderer performance metrics back to the sysmodule.
- */
 struct PerformanceCommand : CommandHeader {
-    /**
-     * Print this command's information to a string.
-     *
-     * @param processor - The CommandListProcessor processing this command.
-     * @param string    - The string to print into.
-     */
     void Dump(const AudioRenderer::CommandListProcessor& processor, std::string& string);
-
-    /**
-     * Process this command.
-     *
-     * @param processor - The CommandListProcessor processing this command.
-     */
     void Process(const AudioRenderer::CommandListProcessor& processor);
-
-    /**
-     * Verify this command's data is valid.
-     *
-     * @param processor - The CommandListProcessor processing this command.
-     * @return True if the command is valid, otherwise false.
-     */
     bool Verify(const AudioRenderer::CommandListProcessor& processor);
 
-    /// State of the performance
     PerformanceState state;
-    /// u32 fields of the performance entry
     WorkbufferOffset entry_start_time{NoWorkbufferOffset};
     WorkbufferOffset entry_processed_time{NoWorkbufferOffset};
     WorkbufferOffset header_entry_count{NoWorkbufferOffset};
