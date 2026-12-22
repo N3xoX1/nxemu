@@ -20,8 +20,6 @@ struct DominatorTree {
 
     u64 cfg_generation{0};
     BlockList rpo_blocks;
-    std::vector<u32> pred_offsets;
-    std::vector<u32> pred_indices;
     std::vector<u32> idom;
     std::vector<u32> dom_child_offsets;
     std::vector<u32> dom_child_indices;

@@ -13,6 +13,35 @@
 #include "yuzu_shader_recompiler/frontend/ir/value.h"
 
 namespace Shader::IR {
+namespace {
+
+/// Arrays a dominator tree is built with, kept by each compiler thread between programs
+struct DominatorScratch {
+    std::vector<std::pair<u32, u32>> edges;
+    std::vector<u32> succ_counts;
+    std::vector<u32> succ_offsets;
+    std::vector<u32> succ_indices;
+    std::vector<u32> succ_cursor;
+    std::vector<u8> visited;
+    std::vector<u32> post_order;
+    std::vector<std::pair<u32, u32>> dfs_stack;
+    std::vector<u32> blk_to_rpo;
+    std::vector<u32> pred_counts;
+    std::vector<u32> pred_offsets;
+    std::vector<u32> pred_indices;
+    std::vector<u32> pred_cursor;
+    std::vector<u32> child_counts;
+    std::vector<u32> child_cursor;
+
+    void TrimOversized() {
+        constexpr size_t kMaxRetainedEdges = 8192;
+        if (edges.capacity() > kMaxRetainedEdges || pred_indices.capacity() > kMaxRetainedEdges) {
+            *this = {};
+        }
+    }
+};
+
+} // Anonymous namespace
 
 const DominatorTree& GetDominatorTree(Program& program) {
     DominatorTree& tree{program.dominator_tree};
@@ -21,8 +50,6 @@ const DominatorTree& GetDominatorTree(Program& program) {
     }
 
     tree.rpo_blocks.clear();
-    tree.pred_offsets.clear();
-    tree.pred_indices.clear();
     tree.idom.clear();
     tree.dom_child_offsets.clear();
     tree.dom_child_indices.clear();
@@ -34,6 +61,16 @@ const DominatorTree& GetDominatorTree(Program& program) {
         tree.cfg_generation = program.cfg_generation;
         return tree;
     }
+
+    thread_local DominatorScratch scratch;
+    struct ScratchTrimGuard {
+        DominatorScratch& ref;
+        ~ScratchTrimGuard() {
+            ref.TrimOversized();
+        }
+    } trim_guard{scratch};
+    std::vector<u32>& pred_offsets{scratch.pred_offsets};
+    std::vector<u32>& pred_indices{scratch.pred_indices};
 
     if (!program.syntax_list.empty()) {
         const u32 nb{static_cast<u32>(program.blocks.size())};
@@ -50,9 +87,11 @@ const DominatorTree& GetDominatorTree(Program& program) {
         };
 
         // Collect directed CFG edges from syntax_list in a single pass.
-        std::vector<std::pair<u32, u32>> edges;
+        std::vector<std::pair<u32, u32>>& edges{scratch.edges};
+        edges.clear();
         edges.reserve(static_cast<size_t>(nb) * 2u);
-        std::vector<u32> succ_counts(nb, 0);
+        std::vector<u32>& succ_counts{scratch.succ_counts};
+        succ_counts.assign(nb, 0);
 
         const auto add_edge = [&](const Block* from, const Block* to) {
             const u32 u{lookup_blk(from)};
@@ -113,21 +152,27 @@ const DominatorTree& GetDominatorTree(Program& program) {
         }
 
         // Build flat CSR successor adjacency list.
-        std::vector<u32> succ_offsets(static_cast<size_t>(nb) + 1u, 0);
+        std::vector<u32>& succ_offsets{scratch.succ_offsets};
+        succ_offsets.assign(static_cast<size_t>(nb) + 1u, 0);
         for (u32 i = 0; i < nb; ++i) {
             succ_offsets[i + 1u] = succ_offsets[i] + succ_counts[i];
         }
-        std::vector<u32> succ_indices(edges.size(), 0);
-        std::vector<u32> succ_cursor(succ_offsets.begin(), succ_offsets.begin() + nb);
+        std::vector<u32>& succ_indices{scratch.succ_indices};
+        succ_indices.assign(edges.size(), 0);
+        std::vector<u32>& succ_cursor{scratch.succ_cursor};
+        succ_cursor.assign(succ_offsets.begin(), succ_offsets.begin() + nb);
         for (const auto& [u, v] : edges) {
             succ_indices[succ_cursor[u]++] = v;
         }
 
         // Iterative DFS post-order from block 0 to produce true RPO over reachable blocks.
-        std::vector<u8> visited(nb, 0);
-        std::vector<u32> post_order;
+        std::vector<u8>& visited{scratch.visited};
+        visited.assign(nb, 0);
+        std::vector<u32>& post_order{scratch.post_order};
+        post_order.clear();
         post_order.reserve(nb);
-        std::vector<std::pair<u32, u32>> dfs_stack;
+        std::vector<std::pair<u32, u32>>& dfs_stack{scratch.dfs_stack};
+        dfs_stack.clear();
         dfs_stack.reserve(nb);
         dfs_stack.emplace_back(0u, succ_offsets[0]);
         visited[0] = 1;
@@ -148,7 +193,8 @@ const DominatorTree& GetDominatorTree(Program& program) {
 
         const u32 nr{static_cast<u32>(post_order.size())};
         tree.rpo_blocks.resize(nr);
-        std::vector<u32> blk_to_rpo(nb, DominatorTree::UNDEF_DOM);
+        std::vector<u32>& blk_to_rpo{scratch.blk_to_rpo};
+        blk_to_rpo.assign(nb, DominatorTree::UNDEF_DOM);
         for (u32 i = 0; i < nr; ++i) {
             const u32 b_idx{post_order[nr - 1u - i]};
             tree.rpo_blocks[i] = program.blocks[b_idx];
@@ -156,7 +202,8 @@ const DominatorTree& GetDominatorTree(Program& program) {
         }
 
         // Build flat CSR predecessors in RPO space.
-        std::vector<u32> pred_counts(nr, 0);
+        std::vector<u32>& pred_counts{scratch.pred_counts};
+        pred_counts.assign(nr, 0);
         for (const auto& [u, v] : edges) {
             const u32 ru{blk_to_rpo[u]};
             const u32 rv{blk_to_rpo[v]};
@@ -164,17 +211,18 @@ const DominatorTree& GetDominatorTree(Program& program) {
                 ++pred_counts[rv];
             }
         }
-        tree.pred_offsets.assign(static_cast<size_t>(nr) + 1u, 0);
+        pred_offsets.assign(static_cast<size_t>(nr) + 1u, 0);
         for (u32 i = 0; i < nr; ++i) {
-            tree.pred_offsets[i + 1u] = tree.pred_offsets[i] + pred_counts[i];
+            pred_offsets[i + 1u] = pred_offsets[i] + pred_counts[i];
         }
-        tree.pred_indices.resize(tree.pred_offsets[nr]);
-        std::vector<u32> pred_cursor(tree.pred_offsets.begin(), tree.pred_offsets.begin() + nr);
+        pred_indices.resize(pred_offsets[nr]);
+        std::vector<u32>& pred_cursor{scratch.pred_cursor};
+        pred_cursor.assign(pred_offsets.begin(), pred_offsets.begin() + nr);
         for (const auto& [u, v] : edges) {
             const u32 ru{blk_to_rpo[u]};
             const u32 rv{blk_to_rpo[v]};
             if (ru != DominatorTree::UNDEF_DOM && rv != DominatorTree::UNDEF_DOM) {
-                tree.pred_indices[pred_cursor[rv]++] = ru;
+                pred_indices[pred_cursor[rv]++] = ru;
             }
         }
     } else {
@@ -185,7 +233,7 @@ const DominatorTree& GetDominatorTree(Program& program) {
             tree.rpo_blocks[i] = b;
             b->SetDenseIndex(i);
         }
-        tree.pred_offsets.assign(static_cast<size_t>(n) + 1u, 0);
+        pred_offsets.assign(static_cast<size_t>(n) + 1u, 0);
         for (u32 i = 0; i < n; ++i) {
             u32 count{0};
             for (Block* const pred : tree.rpo_blocks[i]->ImmPredecessors()) {
@@ -194,15 +242,15 @@ const DominatorTree& GetDominatorTree(Program& program) {
                     ++count;
                 }
             }
-            tree.pred_offsets[i + 1u] = tree.pred_offsets[i] + count;
+            pred_offsets[i + 1u] = pred_offsets[i] + count;
         }
-        tree.pred_indices.resize(tree.pred_offsets[n]);
+        pred_indices.resize(pred_offsets[n]);
         u32 cursor{0};
         for (u32 i = 0; i < n; ++i) {
             for (Block* const pred : tree.rpo_blocks[i]->ImmPredecessors()) {
                 const u32 p{pred->DenseIndex()};
                 if (p < n && tree.rpo_blocks[p] == pred) {
-                    tree.pred_indices[cursor++] = p;
+                    pred_indices[cursor++] = p;
                 }
             }
         }
@@ -235,10 +283,10 @@ const DominatorTree& GetDominatorTree(Program& program) {
         changed = false;
         for (u32 i = 1; i < n; ++i) {
             u32 new_idom{DominatorTree::UNDEF_DOM};
-            const u32 p_begin{tree.pred_offsets[i]};
-            const u32 p_end{tree.pred_offsets[i + 1u]};
+            const u32 p_begin{pred_offsets[i]};
+            const u32 p_end{pred_offsets[i + 1u]};
             for (u32 pi = p_begin; pi < p_end; ++pi) {
-                const u32 p{tree.pred_indices[pi]};
+                const u32 p{pred_indices[pi]};
                 if (tree.idom[p] == DominatorTree::UNDEF_DOM) {
                     continue;
                 }
@@ -252,7 +300,8 @@ const DominatorTree& GetDominatorTree(Program& program) {
     }
 
     // Build flat CSR dominator-tree children.
-    std::vector<u32> child_counts(n, 0);
+    std::vector<u32>& child_counts{scratch.child_counts};
+    child_counts.assign(n, 0);
     tree.roots.push_back(0);
     for (u32 i = 1; i < n; ++i) {
         if (tree.idom[i] != DominatorTree::UNDEF_DOM && tree.idom[i] != i) {
@@ -266,8 +315,8 @@ const DominatorTree& GetDominatorTree(Program& program) {
         tree.dom_child_offsets[i + 1u] = tree.dom_child_offsets[i] + child_counts[i];
     }
     tree.dom_child_indices.resize(tree.dom_child_offsets[n]);
-    std::vector<u32> child_cursor(tree.dom_child_offsets.begin(),
-                                  tree.dom_child_offsets.begin() + n);
+    std::vector<u32>& child_cursor{scratch.child_cursor};
+    child_cursor.assign(tree.dom_child_offsets.begin(), tree.dom_child_offsets.begin() + n);
     for (u32 i = 1; i < n; ++i) {
         if (tree.idom[i] != DominatorTree::UNDEF_DOM && tree.idom[i] != i) {
             tree.dom_child_indices[child_cursor[tree.idom[i]]++] = i;

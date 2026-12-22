@@ -1073,6 +1073,89 @@ constexpr u32 kMaxRangeDepth = 32;
 std::optional<U32Range> EvalU32Range(
     const IR::Program& program, const IR::Value& raw_value,
     std::unordered_map<const IR::Inst*, std::optional<U32Range>>& memo,
+    std::unordered_set<const IR::Inst*>& visiting, u32 depth);
+
+/// Whether two values are the same one, or read the same constant
+bool IsSameValue(const IR::Value& a, const IR::Value& b) {
+    if (a == b) {
+        return true;
+    }
+    if (a.IsImmediate() || b.IsImmediate() || a.IsEmpty() || b.IsEmpty()) {
+        return false;
+    }
+    const IR::Inst* const lhs{a.Inst()};
+    const IR::Inst* const rhs{b.Inst()};
+    if (lhs->GetOpcode() != IR::Opcode::GetCbufU32 || rhs->GetOpcode() != IR::Opcode::GetCbufU32) {
+        return false;
+    }
+    for (size_t index = 0; index < 2; ++index) {
+        const IR::Value arg{lhs->Arg(index).Resolve()};
+        if (!arg.IsImmediate() || arg != rhs->Arg(index).Resolve()) {
+            return false;
+        }
+    }
+    return true;
+}
+
+/// Range of (base + x) - (base & ~(alignment - 1)), what a guest address becomes relative to its
+/// storage buffer. The base is only known when the shader runs, but it cancels out whatever wraps
+/// around: the result is x plus the base's low bits.
+std::optional<U32Range> EvalRebasedOffset(
+    const IR::Program& program, const IR::Inst& sub,
+    std::unordered_map<const IR::Inst*, std::optional<U32Range>>& memo,
+    std::unordered_set<const IR::Inst*>& visiting, u32 depth) {
+    const IR::Value aligned{sub.Arg(1).Resolve()};
+    if (aligned.IsEmpty() || aligned.IsImmediate() ||
+        aligned.Inst()->GetOpcode() != IR::Opcode::BitwiseAnd32) {
+        return std::nullopt;
+    }
+    const IR::Value base{aligned.Inst()->Arg(0).Resolve()};
+    const IR::Value mask{aligned.Inst()->Arg(1).Resolve()};
+    if (base.IsEmpty() || base.IsImmediate() || !mask.IsImmediate() ||
+        mask.Type() != IR::Type::U32) {
+        return std::nullopt;
+    }
+    const u32 low_bits{~mask.U32()};
+    if ((low_bits & (low_bits + 1u)) != 0u) {
+        return std::nullopt;
+    }
+    constexpr size_t kMaxTerms = 16;
+    boost::container::static_vector<IR::Value, kMaxTerms> terms{sub.Arg(0).Resolve()};
+    bool has_base{false};
+    u64 lo{0};
+    u64 hi{low_bits};
+    for (size_t index = 0; index < terms.size(); ++index) {
+        const IR::Value term{terms[index]};
+        if (!has_base && IsSameValue(term, base)) {
+            has_base = true;
+            continue;
+        }
+        if (!term.IsEmpty() && !term.IsImmediate() &&
+            term.Inst()->GetOpcode() == IR::Opcode::IAdd32) {
+            if (terms.size() + 2 > kMaxTerms) {
+                return std::nullopt;
+            }
+            terms.push_back(term.Inst()->Arg(0).Resolve());
+            terms.push_back(term.Inst()->Arg(1).Resolve());
+            continue;
+        }
+        const std::optional<U32Range> range{
+            EvalU32Range(program, term, memo, visiting, depth + 1)};
+        if (!range) {
+            return std::nullopt;
+        }
+        lo += range->lo;
+        hi += range->hi;
+    }
+    if (!has_base || hi > std::numeric_limits<u32>::max()) {
+        return std::nullopt;
+    }
+    return U32Range{static_cast<u32>(lo), static_cast<u32>(hi)};
+}
+
+std::optional<U32Range> EvalU32Range(
+    const IR::Program& program, const IR::Value& raw_value,
+    std::unordered_map<const IR::Inst*, std::optional<U32Range>>& memo,
     std::unordered_set<const IR::Inst*>& visiting, u32 depth) {
     if (depth > kMaxRangeDepth) {
         return std::nullopt;
@@ -1132,18 +1215,16 @@ std::optional<U32Range> EvalU32Range(
             return std::nullopt;
         }
         case IR::Opcode::UClamp32: {
+            // SPIR-V leaves UClamp undefined when min > max, and the workaround for drivers with a
+            // broken clamp returns min then: the maximum only bounds a proven min <= max.
             const IR::Value min_val{inst->Arg(1).Resolve()};
             const IR::Value max_val{inst->Arg(2).Resolve()};
-            if (max_val.IsImmediate() && max_val.Type() == IR::Type::U32) {
-                const u32 hi{max_val.U32()};
-                u32 lo{0u};
-                if (min_val.IsImmediate() && min_val.Type() == IR::Type::U32 &&
-                    min_val.U32() <= hi) {
-                    lo = min_val.U32();
-                }
-                return U32Range{lo, hi};
+            if (!min_val.IsImmediate() || min_val.Type() != IR::Type::U32 ||
+                !max_val.IsImmediate() || max_val.Type() != IR::Type::U32 ||
+                min_val.U32() > max_val.U32()) {
+                return std::nullopt;
             }
-            return std::nullopt;
+            return U32Range{min_val.U32(), max_val.U32()};
         }
         case IR::Opcode::BitFieldUExtract: {
             const IR::Value count_val{inst->Arg(2).Resolve()};
@@ -1165,7 +1246,8 @@ std::optional<U32Range> EvalU32Range(
             }
             const u32 shift{shift_val.U32()};
             if (shift >= 32u) {
-                return U32Range{0u, 0u};
+                // Undefined in SPIR-V: hosts may shift by the low five bits only
+                return std::nullopt;
             }
             const std::optional<U32Range> lhs{
                 EvalU32Range(program, inst->Arg(0), memo, visiting, depth + 1)};
@@ -1184,7 +1266,8 @@ std::optional<U32Range> EvalU32Range(
             }
             const u32 shift{shift_val.U32()};
             if (shift >= 32u) {
-                return U32Range{0u, 0u};
+                // Undefined in SPIR-V: hosts may shift by the low five bits only
+                return std::nullopt;
             }
             const std::optional<U32Range> lhs{
                 EvalU32Range(program, inst->Arg(0), memo, visiting, depth + 1)};
@@ -1212,6 +1295,10 @@ std::optional<U32Range> EvalU32Range(
             return U32Range{lhs->lo + rhs->lo, static_cast<u32>(hi)};
         }
         case IR::Opcode::ISub32: {
+            if (const std::optional<U32Range> rebased{
+                    EvalRebasedOffset(program, *inst, memo, visiting, depth)}) {
+                return rebased;
+            }
             const std::optional<U32Range> lhs{
                 EvalU32Range(program, inst->Arg(0), memo, visiting, depth + 1)};
             const std::optional<U32Range> rhs{
@@ -1309,22 +1396,27 @@ void AnalyzeStorageWriteBounds(const IR::Program& program, Info& info) {
         u32 max_end{};
     };
     boost::container::static_vector<BoundAccum, Info::MAX_SSBOS> accum(descs.size());
-    bool any_candidate{false};
+    size_t num_candidates{0};
     for (size_t i = 0; i < descs.size(); ++i) {
         const StorageBufferDescriptor& desc{descs[i]};
         if (!desc.is_written || desc.untracked_writes_only || desc.is_pointer_window ||
             desc.count != 1u) {
             accum[i].unbounded = true;
         } else {
-            any_candidate = true;
+            ++num_candidates;
         }
     }
-    if (!any_candidate) {
+    if (num_candidates == 0) {
         return;
     }
 
     std::unordered_map<const IR::Inst*, std::optional<U32Range>> memo;
     std::unordered_set<const IR::Inst*> visiting;
+    // Most programs write at offsets nothing bounds: stop once no buffer can be bounded anymore
+    const auto give_up = [&](BoundAccum& entry) {
+        entry.unbounded = true;
+        return --num_candidates == 0;
+    };
     for (const IR::Block* const block : program.post_order_blocks) {
         for (const IR::Inst& inst : block->Instructions()) {
             const u32 width{StorageWriteByteSize(inst.GetOpcode())};
@@ -1344,15 +1436,21 @@ void AnalyzeStorageWriteBounds(const IR::Program& program, Info& info) {
             const std::optional<U32Range> offset_range{
                 EvalU32Range(program, inst.Arg(1), memo, visiting, 0u)};
             if (!offset_range) {
-                entry.unbounded = true;
+                if (give_up(entry)) {
+                    return;
+                }
                 continue;
             }
             const u64 end64{u64{offset_range->hi} + u64{width}};
             if (end64 > std::numeric_limits<u32>::max()) {
-                entry.unbounded = true;
+                if (give_up(entry)) {
+                    return;
+                }
                 continue;
             }
-            entry.min_begin = std::min(entry.min_begin, offset_range->lo);
+            // Backends index the buffer in elements, which rounds a misaligned offset down to the
+            // access size. The rounded store never ends past the unrounded one.
+            entry.min_begin = std::min(entry.min_begin, offset_range->lo & ~(width - 1u));
             entry.max_end = std::max(entry.max_end, static_cast<u32>(end64));
         }
     }
