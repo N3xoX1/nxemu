@@ -45,12 +45,6 @@ struct DecodeArg {
     u32 samples_to_read;
 };
 
-/**
- * Decode wavebuffers according to the given args.
- *
- * @param memory - Core memory to read data from.
- * @param args - The wavebuffer data, and information for how to decode it.
- */
 void DecodeFromWaveBuffers(IMemory& memory, const DecodeFromWaveBuffersArgs& args);
 
 } // namespace AudioCore::Renderer

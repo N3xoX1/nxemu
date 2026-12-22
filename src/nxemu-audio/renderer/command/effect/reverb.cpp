@@ -80,12 +80,6 @@ static f32 CosDegrees(f32 degrees) {
     return std::cos(degrees * std::numbers::pi_v<f32> / 180.0f);
 }
 
-/**
- * Update the ReverbInfo state according to the given parameters.
- *
- * @param params - Input parameters to update the state.
- * @param state  - State to be updated.
- */
 static void UpdateReverbEffectParameter(const ReverbParameterVersion2& params,
                                         ReverbState& state) {
     static bool unk_initialized{false};
@@ -162,14 +156,6 @@ static void UpdateReverbEffectParameter(const ReverbParameterVersion2& params,
     }
 }
 
-/**
- * Initialize a new ReverbInfo state according to the given parameters.
- *
- * @param params                        - Input parameters to update the state.
- * @param state                         - State to be updated.
- * @param workbuffer                    - Game-supplied memory for the state. (Unused)
- * @param long_size_pre_delay_supported - Use a longer pre-delay time before reverb begins.
- */
 static void InitializeReverbEffect(const ReverbParameterVersion2& params,
                                    ReverbState& state, const CpuAddr workbuffer,
                                    const bool long_size_pre_delay_supported) {
@@ -202,14 +188,6 @@ static void InitializeReverbEffect(const ReverbParameterVersion2& params,
     std::ranges::fill(state.pre_delay_line.buffer, 0);
 }
 
-/**
- * Pass-through the effect, copying input to output directly, with no reverb applied.
- *
- * @param inputs        - Array of input mix buffers to copy.
- * @param outputs       - Array of output mix buffers to receive copy.
- * @param channel_count - Number of channels in inputs and outputs.
- * @param sample_count  - Number of samples within each channel.
- */
 static void ApplyReverbEffectBypass(std::span<std::span<const s32>> inputs,
                                     std::span<std::span<s32>> outputs, const u32 channel_count,
                                     const u32 sample_count) {
@@ -220,15 +198,6 @@ static void ApplyReverbEffectBypass(std::span<std::span<const s32>> inputs,
     }
 }
 
-/**
- * Tick the delay lines, reading and returning their current output, and writing a new decaying
- * sample (mix).
- *
- * @param decay  - The decay line.
- * @param fdn    - Feedback delay network.
- * @param mix    - The new calculated sample to be written and decayed.
- * @return The next delayed and decayed sample.
- */
 static Common::FixedPoint<50, 14> Axfx2AllPassTick(ReverbDelayLine& decay,
                                                    ReverbDelayLine& fdn,
                                                    const Common::FixedPoint<50, 14> mix) {
@@ -240,18 +209,6 @@ static Common::FixedPoint<50, 14> Axfx2AllPassTick(ReverbDelayLine& decay,
     return out;
 }
 
-/**
- * Impl. Apply a Reverb according to the current state, on the input mix buffers,
- * saving the results to the output mix buffers.
- *
- * @tparam NumChannels - Number of channels to process. 1-6.
-                         Inputs/outputs should have this many buffers.
- * @param params       - Input parameters to update the state.
- * @param state        - State to use, must be initialized (see InitializeReverbEffect).
- * @param inputs       - Input mix buffers to perform the reverb on.
- * @param outputs      - Output mix buffers to receive the reverbed samples.
- * @param sample_count - Number of samples to process.
- */
 template <size_t NumChannels>
 static void ApplyReverbEffect(const ReverbParameterVersion2& params, ReverbState& state,
                               std::span<std::span<const s32>> inputs,
@@ -365,17 +322,6 @@ static void ApplyReverbEffect(const ReverbParameterVersion2& params, ReverbState
     }
 }
 
-/**
- * Apply a Reverb if enabled, according to the current state, on the input mix buffers,
- * saving the results to the output mix buffers.
- *
- * @param params       - Input parameters to use.
- * @param state        - State to use, must be initialized (see InitializeReverbEffect).
- * @param enabled      - If enabled, delay will be applied, otherwise input is copied to output.
- * @param inputs       - Input mix buffers to performan the reverb on.
- * @param outputs      - Output mix buffers to receive the reverbed samples.
- * @param sample_count - Number of samples to process.
- */
 static void ApplyReverbEffect(const ReverbParameterVersion2& params, ReverbState& state,
                               const bool enabled, std::span<std::span<const s32>> inputs,
                               std::span<std::span<s32>> outputs, const u32 sample_count) {

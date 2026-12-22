@@ -53,7 +53,6 @@ void MixRampCommand::Process(const AudioRenderer::CommandListProcessor& processo
     const f32 ramp{(volume - prev_volume) / static_cast<f32>(processor.sample_count)};
     s32* prev_sample_ptr{processor.WorkbufferAt<s32>(previous_sample)};
 
-    // If previous volume and ramp are both 0, nothing will be added to the output, so just skip.
     if (prev_volume == 0.0f && ramp == 0.0f) {
         *prev_sample_ptr = 0;
         return;

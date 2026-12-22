@@ -18,15 +18,6 @@ namespace AudioCore::Renderer {
 constexpr u32 TempBufferSize = 0x3F00;
 constexpr std::array<u8, 3> PitchBySrcQuality = {4, 8, 4};
 
-/**
- * Decode PCM data. Only s16 or f32 is supported.
- *
- * @tparam T         - Type to decode. Only s16 and f32 are supported.
- * @param memory     - Core memory for reading samples.
- * @param out_buffer - Output mix buffer to receive the samples.
- * @param req        - Information for how to decode.
- * @return Number of samples decoded.
- */
 template <typename T>
 static u32 DecodePcm(IMemory& memory, std::span<s16> out_buffer,
                      const DecodeArg& req) {
@@ -102,14 +93,6 @@ static s16 DecodeAdpcmSample(s32 code, u8 scale, s32 coeff0, s32 coeff1, s16& yn
     return yn0;
 }
 
-/**
- * Decode ADPCM data.
- *
- * @param memory     - Core memory for reading samples.
- * @param out_buffer - Output mix buffer to receive the samples.
- * @param req        - Information for how to decode.
- * @return Number of samples decoded.
- */
 static u32 DecodeAdpcm(IMemory& memory, std::span<s16> out_buffer,
                        const DecodeArg& req) {
     constexpr u32 SamplesPerFrame{14};
@@ -172,7 +155,6 @@ static u32 DecodeAdpcm(IMemory& memory, std::span<s16> out_buffer,
     u32 write_index{0};
 
     while (samples_to_read > 0) {
-        // Are we at a new frame?
         if ((position_in_frame % NibblesPerFrame) == 0) {
             header = wavebuffer[read_index++];
             coeff_index = (header >> 4) & 0x7;
@@ -181,9 +163,7 @@ static u32 DecodeAdpcm(IMemory& memory, std::span<s16> out_buffer,
             coeff1 = req.coefficients[coeff_index * 2 + 1];
             position_in_frame += 2;
 
-            // Can we consume all of this frame's samples?
             if (samples_to_read >= SamplesPerFrame) {
-                // Can grab all samples until the next header
                 for (u32 i = 0; i < SamplesPerFrame / 2; i++) {
                     s32 code0{Steps[(wavebuffer[read_index] >> 4) & 0xF]};
                     s32 code1{Steps[wavebuffer[read_index] & 0xF]};
@@ -201,7 +181,6 @@ static u32 DecodeAdpcm(IMemory& memory, std::span<s16> out_buffer,
             }
         }
 
-        // Decode a single sample
         u8 code{wavebuffer[read_index]};
         if (position_in_frame & 1) {
             code &= 0xF;
@@ -236,13 +215,6 @@ static void EndWaveBuffer(VoiceState& voice_state, const WaveBufferVersion2& wav
     consumed++;
 }
 
-/**
- * Decode implementation.
- * Decode wavebuffers according to the given args.
- *
- * @param memory - Core memory to read data from.
- * @param args   - The wavebuffer data, and information for how to decode it.
- */
 void DecodeFromWaveBuffers(IMemory& memory, const DecodeFromWaveBuffersArgs& args) {
     VoiceState& voice_state{*args.voice_state};
     u32 remaining_sample_count{args.sample_count};
@@ -251,9 +223,8 @@ void DecodeFromWaveBuffers(IMemory& memory, const DecodeFromWaveBuffersArgs& arg
     const Common::FixedPoint<49, 15> sample_rate_ratio{Common::FixedPoint<49, 15>(
         (f32)args.source_sample_rate / (f32)args.target_sample_rate * (f32)args.pitch)};
 
-    // Pitch and sample rates are guest-controlled. A ratio that is zero (or
-    // rounds to zero in fixed point) would divide by zero below, and a
-    // negative one would move the read index backwards. Play nothing.
+    // Guest pitch and rates can give a zero ratio, which would divide by zero below, or a
+    // negative one, which would read backwards.
     if (sample_rate_ratio <= 0) {
         return;
     }

@@ -51,18 +51,12 @@ constexpr u32 CommandMagic{0xCAFEBABE};
 
 // Commands are plain data packed back to back for the ADSP, so each keeps the next 8-byte aligned
 struct alignas(8) CommandHeader {
-    /// Command magic 0xCAFEBABE
     u32 magic{};
-    /// Command enabled
     bool enabled{};
-    /// Type of this command (see CommandId)
     CommandId type{};
-    /// Size of this command
     s16 size{};
-    /// Estimated processing time for this command
     u32 estimated_process_time{};
-    /// Node id of the voice or mix this command was generated from
-    u32 node_id{};
+    u32 node_id{}; // The voice or mix this command was generated from
 };
 
 } // namespace AudioCore::Renderer

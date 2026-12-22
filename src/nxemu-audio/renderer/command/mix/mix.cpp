@@ -11,15 +11,6 @@
 #include "yuzu_common/logging/log.h"
 
 namespace AudioCore::Renderer {
-/**
- * Mix input mix buffer into output mix buffer, with volume applied to the input.
- *
- * @tparam Q           - Number of bits for fixed point operations.
- * @param output       - Output mix buffer.
- * @param input        - Input mix buffer.
- * @param volume       - Volume applied to the input.
- * @param sample_count - Number of samples to process.
- */
 template <size_t Q>
 static void ApplyMix(std::span<s32> output, std::span<const s32> input, const f32 volume_,
                      const u32 sample_count) {
@@ -44,7 +35,6 @@ void MixCommand::Process(const AudioRenderer::CommandListProcessor& processor) {
     std::span<s32> input{processor.mix_buffers.subspan(input_index * processor.sample_count,
                                                        processor.sample_count)};
 
-    // If volume is 0, nothing will be added to the output, so just skip.
     if (volume == 0.0f) {
         return;
     }

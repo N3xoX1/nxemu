@@ -62,88 +62,30 @@ struct LightLimiterStatistics {
 static_assert(sizeof(LightLimiterStatistics) == 0x30,
               "LightLimiterStatistics has the wrong size!");
 
-/**
- * AudioRenderer command for limiting volume between a high and low threshold.
- * Version 1.
- */
 struct LightLimiterVersion1Command : CommandHeader {
-    /**
-     * Print this command's information to a string.
-     *
-     * @param processor - The CommandListProcessor processing this command.
-     * @param string    - The string to print into.
-     */
     void Dump(const AudioRenderer::CommandListProcessor& processor, std::string& string);
-
-    /**
-     * Process this command.
-     *
-     * @param processor - The CommandListProcessor processing this command.
-     */
     void Process(const AudioRenderer::CommandListProcessor& processor);
-
-    /**
-     * Verify this command's data is valid.
-     *
-     * @param processor - The CommandListProcessor processing this command.
-     * @return True if the command is valid, otherwise false.
-     */
     bool Verify(const AudioRenderer::CommandListProcessor& processor);
 
-    /// Input mix buffer offsets for each channel
     std::array<s16, MaxChannels> inputs;
-    /// Output mix buffer offsets for each channel
     std::array<s16, MaxChannels> outputs;
-    /// Input parameters
     LightLimiterParameterVersion2 parameter;
-    /// State, updated each call
     WorkbufferOffset state{NoWorkbufferOffset};
-    /// Game-supplied workbuffer (Unused)
-    CpuAddr workbuffer;
-    /// Is this effect enabled?
+    CpuAddr workbuffer; // Unused
     bool effect_enabled;
 };
 
-/**
- * AudioRenderer command for limiting volume between a high and low threshold.
- * Version 2 with output statistics.
- */
 struct LightLimiterVersion2Command : CommandHeader {
-    /**
-     * Print this command's information to a string.
-     *
-     * @param processor - The CommandListProcessor processing this command.
-     * @param string    - The string to print into.
-     */
     void Dump(const AudioRenderer::CommandListProcessor& processor, std::string& string);
-
-    /**
-     * Process this command.
-     *
-     * @param processor - The CommandListProcessor processing this command.
-     */
     void Process(const AudioRenderer::CommandListProcessor& processor);
-
-    /**
-     * Verify this command's data is valid.
-     *
-     * @param processor - The CommandListProcessor processing this command.
-     */
     bool Verify(const AudioRenderer::CommandListProcessor& processor);
 
-    /// Input mix buffer offsets for each channel
     std::array<s16, MaxChannels> inputs;
-    /// Output mix buffer offsets for each channel
     std::array<s16, MaxChannels> outputs;
-    /// Input parameters
     LightLimiterParameterVersion2 parameter;
-    /// State, updated each call
     WorkbufferOffset state{NoWorkbufferOffset};
-    /// Game-supplied workbuffer (Unused)
-    CpuAddr workbuffer;
-    /// Optional statistics, sent back to the sysmodule
-    WorkbufferOffset result_state{NoWorkbufferOffset};
-    /// Is this effect enabled?
+    CpuAddr workbuffer; // Unused
+    WorkbufferOffset result_state{NoWorkbufferOffset}; // Sent back to the sysmodule
     bool effect_enabled;
 };
 
