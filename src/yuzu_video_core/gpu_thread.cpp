@@ -575,11 +575,15 @@ void ThreadManager::StartThread(VideoCore::RendererBase & renderer, Tegra::Contr
     if (is_async && Settings::IsGpuThreadSplit())
     {
         state->back.threaded = true;
-        thread = std::jthread(RunDrawThread, std::ref(gpu), std::ref(renderer), std::ref(*state));
+        thread = Common::StackThread(Common::CompilerStackSize, [&gpu = gpu, &renderer, &state = *state](std::stop_token token) {
+            RunDrawThread(token, gpu, renderer, state);
+        });
         decode_thread = std::jthread(RunDecodeThread, std::ref(gpu), rasterizer, std::ref(scheduler), std::ref(*state));
         return;
     }
-    thread = std::jthread(RunThread, std::ref(gpu), std::ref(renderer), std::ref(scheduler), std::ref(*state));
+    thread = Common::StackThread(Common::CompilerStackSize, [&gpu = gpu, &renderer, &scheduler, &state = *state](std::stop_token token) {
+        RunThread(token, gpu, renderer, scheduler, state);
+    });
 }
 
 Tegra::ExecutionLock ThreadManager::LockExecution()

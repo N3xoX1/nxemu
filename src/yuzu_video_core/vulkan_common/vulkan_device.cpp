@@ -734,9 +734,16 @@ Device::Device(VkInstance instance_, vk::PhysicalDevice physical_, VkSurfaceKHR 
     if (is_qualcomm)
     {
         const u32 version = (properties.properties.driverVersion << 3) >> 3;
-        if (version < VK_MAKE_API_VERSION(0, 255, 615, 512))
+        // The mask above drops the major version (512), so compare the rest only
+        if (version < VK_MAKE_API_VERSION(0, 0, 615, 512))
         {
             has_broken_parallel_compiling = true;
+        }
+        if (version < VK_MAKE_API_VERSION(0, 0, 800, 0))
+        {
+            // Seen on 512.676 and 512.762: shadow passes hang and draws use wrong depth or stencil state
+            LOG_WARNING(Render_Vulkan, "Qualcomm drivers before 512.800 lose dynamic state when the pipeline changes");
+            has_broken_dynamic_state_on_bind = true;
         }
     }
     if (extensions.sampler_filter_minmax && is_amd)

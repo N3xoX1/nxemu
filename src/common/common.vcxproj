@@ -73,6 +73,7 @@
     <ClInclude Include="spin_lock.h" />
     <ClInclude Include="stb.h" />
     <ClInclude Include="std_string.h" />
+    <ClInclude Include="stack_thread.h" />
     <ClInclude Include="steady_clock.h" />
     <ClInclude Include="swap.h" />
     <ClInclude Include="thread.h" />

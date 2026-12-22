@@ -17,6 +17,7 @@
 
 #include "common/bounded_threadsafe_queue.h"
 #include "common/polyfill_thread.h"
+#include "common/stack_thread.h"
 #include "yuzu_video_core/framebuffer_config.h"
 #include "yuzu_video_core/dma_pusher.h"
 #include "yuzu_video_core/gpu.h"
@@ -282,7 +283,7 @@ private:
     VideoCore::RasterizerInterface* rasterizer = nullptr;
 
     std::shared_ptr<SynchState> state{std::make_shared<SynchState>()};
-    std::jthread thread;
+    Common::StackThread thread;
     std::jthread decode_thread;
 };
 

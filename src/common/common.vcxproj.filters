@@ -141,6 +141,9 @@
     <ClInclude Include="std_string.h">
       <Filter>Header Files</Filter>
     </ClInclude>
+    <ClInclude Include="stack_thread.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
     <ClInclude Include="steady_clock.h">
       <Filter>Header Files</Filter>
     </ClInclude>

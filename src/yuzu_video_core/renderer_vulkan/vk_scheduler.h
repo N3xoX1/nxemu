@@ -18,6 +18,7 @@
 #include "common/alignment.h"
 #include "yuzu_common/common_types.h"
 #include "common/polyfill_thread.h"
+#include "common/stack_thread.h"
 #include "yuzu_video_core/command_stream.h"
 #include "yuzu_video_core/renderer_vulkan/vk_master_semaphore.h"
 #include "yuzu_video_core/vulkan_common/vulkan_wrapper.h"
@@ -423,7 +424,7 @@ private:
     /// Chunks in work_queue, readable without queue_mutex. The worker sleeps on it.
     std::atomic<u32> pending_chunks{0};
     std::atomic<bool> worker_sleeping{false};
-    std::jthread worker_thread;
+    Common::StackThread worker_thread;
 };
 
 } // namespace Vulkan

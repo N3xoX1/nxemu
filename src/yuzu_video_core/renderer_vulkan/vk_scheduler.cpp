@@ -54,7 +54,9 @@ Scheduler::Scheduler(const Device& device_, StateTracker& state_tracker_)
       gpu_timer{std::make_unique<GpuTimer>(device, *master_semaphore)} {
     AcquireNewChunk();
     AllocateWorkerCommandBuffer();
-    worker_thread = std::jthread([this](std::stop_token token) { WorkerThread(token); });
+    // The worker builds the pipelines that a recorded command waits for
+    worker_thread = Common::StackThread(Common::CompilerStackSize,
+                                        [this](std::stop_token token) { WorkerThread(token); });
 }
 
 Scheduler::~Scheduler() = default;
@@ -204,6 +206,9 @@ bool Scheduler::UpdateGraphicsPipeline(GraphicsPipeline* pipeline) {
         return false;
     }
     state.graphics_pipeline = pipeline;
+    if (device.HasBrokenDynamicStateOnBind()) [[unlikely]] {
+        state_tracker.InvalidateDynamicState();
+    }
     return true;
 }
 
