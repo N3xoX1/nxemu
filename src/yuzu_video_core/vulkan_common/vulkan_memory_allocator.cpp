@@ -247,7 +247,9 @@ vk::Image MemoryAllocator::CreateImage(const VkImageCreateInfo& ci, bool dedicat
     VkImage handle{};
     VmaAllocation allocation{};
 
-    if (!dedicated) {
+    // An integrated GPU's host visible memory types are device local too, so this pass would place
+    // images in staging blocks, which then stay held for as long as the image lives.
+    if (!dedicated && !device.IsIntegrated()) {
         // Prefer free space in existing blocks before VMA considers a driver-
         // preferred dedicated allocation. Required dedicated allocations and
         // exhausted blocks still use the normal budget-aware fallback below.

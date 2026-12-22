@@ -1,0 +1,685 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+#include <algorithm>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <map>
+#include <span>
+#include <utility>
+#include <vector>
+#define VK_NO_PROTOTYPES
+#include <vulkan/vulkan_core.h>
+#define VMA_STATIC_VULKAN_FUNCTIONS 0
+#define VMA_DYNAMIC_VULKAN_FUNCTIONS 1
+#define VMA_IMPLEMENTATION
+#include <vk_mem_alloc.h>
+
+#include "common/literals.h"
+#include "yuzu_common/common_types.h"
+
+using namespace Common::Literals;
+
+namespace
+{
+
+int failures;
+
+void Require(bool condition, const char * what)
+{
+    if (!condition)
+    {
+        std::fprintf(stderr, "FAILED: %s\n", what);
+        ++failures;
+    }
+}
+
+struct MemoryObject
+{
+    u64 size;
+    u32 type;
+};
+
+// A driver that hands out handles and keeps no memory. The integrated GPU has the Intel UHD's
+// layout: one heap, every memory type device local, images allowed in all of them.
+struct FakeDriver
+{
+    bool integrated{};
+    VkPhysicalDeviceMemoryProperties properties{};
+    u64 next_handle{1};
+    std::map<u64, u64> resource_sizes;
+    std::map<u64, bool> prefers_dedicated;
+    std::map<u64, MemoryObject> memory;
+
+    u64 HeldBytes() const
+    {
+        u64 bytes{};
+        for (const std::pair<const u64, MemoryObject> & object : memory)
+        {
+            bytes += object.second.size;
+        }
+        return bytes;
+    }
+};
+
+FakeDriver driver;
+u8 dispatchable_handle;
+
+void AddMemoryType(VkMemoryPropertyFlags flags, u32 heap)
+{
+    VkPhysicalDeviceMemoryProperties & properties = driver.properties;
+    properties.memoryTypes[properties.memoryTypeCount++] = {flags, heap};
+}
+
+void MakeIntegratedGpu()
+{
+    driver = FakeDriver{};
+    driver.integrated = true;
+    driver.properties.memoryHeapCount = 1;
+    driver.properties.memoryHeaps[0] = {12_GiB, VK_MEMORY_HEAP_DEVICE_LOCAL_BIT};
+    AddMemoryType(VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT, 0);
+    AddMemoryType(VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT | VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT |
+                      VK_MEMORY_PROPERTY_HOST_COHERENT_BIT,
+                  0);
+    AddMemoryType(VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT | VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT |
+                      VK_MEMORY_PROPERTY_HOST_COHERENT_BIT | VK_MEMORY_PROPERTY_HOST_CACHED_BIT,
+                  0);
+}
+
+void MakeDiscreteGpu()
+{
+    driver = FakeDriver{};
+    driver.properties.memoryHeapCount = 2;
+    driver.properties.memoryHeaps[0] = {8_GiB, VK_MEMORY_HEAP_DEVICE_LOCAL_BIT};
+    driver.properties.memoryHeaps[1] = {16_GiB, 0};
+    AddMemoryType(VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT, 0);
+    AddMemoryType(VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT, 1);
+    AddMemoryType(VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT |
+                      VK_MEMORY_PROPERTY_HOST_CACHED_BIT,
+                  1);
+    AddMemoryType(VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT | VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT |
+                      VK_MEMORY_PROPERTY_HOST_COHERENT_BIT,
+                  0);
+}
+
+template <typename Handle>
+Handle NewHandle()
+{
+    return reinterpret_cast<Handle>(static_cast<uintptr_t>(driver.next_handle++));
+}
+
+template <typename Handle>
+u64 Key(Handle handle)
+{
+    return static_cast<u64>(reinterpret_cast<uintptr_t>(handle));
+}
+
+u64 ImageSize(const VkImageCreateInfo & ci)
+{
+    const u64 bytes_per_texel = ci.format == VK_FORMAT_R8G8B8A8_UNORM ? 4 : 8;
+    u64 size{};
+    for (u32 level = 0; level < ci.mipLevels; ++level)
+    {
+        const u64 width = std::max<u64>(1, ci.extent.width >> level);
+        const u64 height = std::max<u64>(1, ci.extent.height >> level);
+        size += width * height * bytes_per_texel;
+    }
+    return size;
+}
+
+u32 AllTypes()
+{
+    return (1U << driver.properties.memoryTypeCount) - 1;
+}
+
+VkMemoryRequirements Requirements(u64 key, VkDeviceSize alignment)
+{
+    return VkMemoryRequirements{driver.resource_sizes.at(key), alignment, AllTypes()};
+}
+
+void FillDedicated(void * next, u64 key)
+{
+    VkBaseOutStructure * structure = static_cast<VkBaseOutStructure *>(next);
+    for (; structure != nullptr; structure = structure->pNext)
+    {
+        if (structure->sType == VK_STRUCTURE_TYPE_MEMORY_DEDICATED_REQUIREMENTS)
+        {
+            VkMemoryDedicatedRequirements * dedicated =
+                reinterpret_cast<VkMemoryDedicatedRequirements *>(structure);
+            dedicated->prefersDedicatedAllocation = driver.prefers_dedicated[key];
+            dedicated->requiresDedicatedAllocation = VK_FALSE;
+        }
+    }
+}
+
+void VKAPI_PTR GetPhysicalDeviceProperties(VkPhysicalDevice,
+                                           VkPhysicalDeviceProperties * properties)
+{
+    *properties = {};
+    properties->apiVersion = VK_API_VERSION_1_1;
+    properties->deviceType = driver.integrated ? VK_PHYSICAL_DEVICE_TYPE_INTEGRATED_GPU
+                                               : VK_PHYSICAL_DEVICE_TYPE_DISCRETE_GPU;
+    properties->limits.maxMemoryAllocationCount = 4096;
+    properties->limits.bufferImageGranularity = 1;
+    properties->limits.nonCoherentAtomSize = 64;
+}
+
+void VKAPI_PTR GetPhysicalDeviceMemoryProperties(VkPhysicalDevice,
+                                                 VkPhysicalDeviceMemoryProperties * properties)
+{
+    *properties = driver.properties;
+}
+
+void VKAPI_PTR GetPhysicalDeviceMemoryProperties2(VkPhysicalDevice,
+                                                  VkPhysicalDeviceMemoryProperties2 * properties)
+{
+    properties->memoryProperties = driver.properties;
+}
+
+VkResult VKAPI_PTR AllocateMemory(VkDevice, const VkMemoryAllocateInfo * info,
+                                  const VkAllocationCallbacks *, VkDeviceMemory * memory)
+{
+    *memory = NewHandle<VkDeviceMemory>();
+    driver.memory[Key(*memory)] = MemoryObject{info->allocationSize, info->memoryTypeIndex};
+    return VK_SUCCESS;
+}
+
+void VKAPI_PTR FreeMemory(VkDevice, VkDeviceMemory memory, const VkAllocationCallbacks *)
+{
+    driver.memory.erase(Key(memory));
+}
+
+VkResult VKAPI_PTR MapMemory(VkDevice, VkDeviceMemory, VkDeviceSize, VkDeviceSize,
+                             VkMemoryMapFlags, void ** data)
+{
+    // Only offsets are taken from the mapping; nothing writes through it.
+    *data = reinterpret_cast<void *>(static_cast<uintptr_t>(1_GiB));
+    return VK_SUCCESS;
+}
+
+void VKAPI_PTR UnmapMemory(VkDevice, VkDeviceMemory)
+{
+}
+
+VkResult VKAPI_PTR MappedRanges(VkDevice, uint32_t, const VkMappedMemoryRange *)
+{
+    return VK_SUCCESS;
+}
+
+VkResult VKAPI_PTR BindBufferMemory(VkDevice, VkBuffer, VkDeviceMemory, VkDeviceSize)
+{
+    return VK_SUCCESS;
+}
+
+VkResult VKAPI_PTR BindImageMemory(VkDevice, VkImage, VkDeviceMemory, VkDeviceSize)
+{
+    return VK_SUCCESS;
+}
+
+VkResult VKAPI_PTR BindBufferMemory2(VkDevice, uint32_t, const VkBindBufferMemoryInfo *)
+{
+    return VK_SUCCESS;
+}
+
+VkResult VKAPI_PTR BindImageMemory2(VkDevice, uint32_t, const VkBindImageMemoryInfo *)
+{
+    return VK_SUCCESS;
+}
+
+VkResult VKAPI_PTR CreateBuffer(VkDevice, const VkBufferCreateInfo * ci,
+                                const VkAllocationCallbacks *, VkBuffer * buffer)
+{
+    *buffer = NewHandle<VkBuffer>();
+    driver.resource_sizes[Key(*buffer)] = ci->size;
+    return VK_SUCCESS;
+}
+
+void VKAPI_PTR DestroyBuffer(VkDevice, VkBuffer buffer, const VkAllocationCallbacks *)
+{
+    driver.resource_sizes.erase(Key(buffer));
+}
+
+VkResult VKAPI_PTR CreateImage(VkDevice, const VkImageCreateInfo * ci,
+                               const VkAllocationCallbacks *, VkImage * image)
+{
+    *image = NewHandle<VkImage>();
+    driver.resource_sizes[Key(*image)] = ImageSize(*ci);
+    // Like a desktop driver: render targets would rather have their own memory.
+    driver.prefers_dedicated[Key(*image)] =
+        !driver.integrated && (ci->usage & VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT) != 0;
+    return VK_SUCCESS;
+}
+
+void VKAPI_PTR DestroyImage(VkDevice, VkImage image, const VkAllocationCallbacks *)
+{
+    driver.resource_sizes.erase(Key(image));
+    driver.prefers_dedicated.erase(Key(image));
+}
+
+void VKAPI_PTR GetBufferMemoryRequirements(VkDevice, VkBuffer buffer,
+                                           VkMemoryRequirements * requirements)
+{
+    *requirements = Requirements(Key(buffer), 256);
+}
+
+void VKAPI_PTR GetImageMemoryRequirements(VkDevice, VkImage image,
+                                          VkMemoryRequirements * requirements)
+{
+    *requirements = Requirements(Key(image), 4096);
+}
+
+void VKAPI_PTR GetBufferMemoryRequirements2(VkDevice, const VkBufferMemoryRequirementsInfo2 * info,
+                                            VkMemoryRequirements2 * requirements)
+{
+    requirements->memoryRequirements = Requirements(Key(info->buffer), 256);
+    FillDedicated(requirements->pNext, Key(info->buffer));
+}
+
+void VKAPI_PTR GetImageMemoryRequirements2(VkDevice, const VkImageMemoryRequirementsInfo2 * info,
+                                           VkMemoryRequirements2 * requirements)
+{
+    requirements->memoryRequirements = Requirements(Key(info->image), 4096);
+    FillDedicated(requirements->pNext, Key(info->image));
+}
+
+void VKAPI_PTR CmdCopyBuffer(VkCommandBuffer, VkBuffer, VkBuffer, uint32_t, const VkBufferCopy *)
+{
+}
+
+struct NamedFunction
+{
+    const char * name;
+    PFN_vkVoidFunction function;
+};
+
+template <typename Function>
+NamedFunction Fake(const char * name, Function function)
+{
+    return NamedFunction{name, reinterpret_cast<PFN_vkVoidFunction>(function)};
+}
+
+const NamedFunction FakeFunctions[] = {
+    Fake("vkGetPhysicalDeviceProperties", &GetPhysicalDeviceProperties),
+    Fake("vkGetPhysicalDeviceMemoryProperties", &GetPhysicalDeviceMemoryProperties),
+    Fake("vkGetPhysicalDeviceMemoryProperties2", &GetPhysicalDeviceMemoryProperties2),
+    Fake("vkAllocateMemory", &AllocateMemory),
+    Fake("vkFreeMemory", &FreeMemory),
+    Fake("vkMapMemory", &MapMemory),
+    Fake("vkUnmapMemory", &UnmapMemory),
+    Fake("vkFlushMappedMemoryRanges", &MappedRanges),
+    Fake("vkInvalidateMappedMemoryRanges", &MappedRanges),
+    Fake("vkBindBufferMemory", &BindBufferMemory),
+    Fake("vkBindImageMemory", &BindImageMemory),
+    Fake("vkBindBufferMemory2", &BindBufferMemory2),
+    Fake("vkBindImageMemory2", &BindImageMemory2),
+    Fake("vkCreateBuffer", &CreateBuffer),
+    Fake("vkDestroyBuffer", &DestroyBuffer),
+    Fake("vkCreateImage", &CreateImage),
+    Fake("vkDestroyImage", &DestroyImage),
+    Fake("vkGetBufferMemoryRequirements", &GetBufferMemoryRequirements),
+    Fake("vkGetImageMemoryRequirements", &GetImageMemoryRequirements),
+    Fake("vkGetBufferMemoryRequirements2", &GetBufferMemoryRequirements2),
+    Fake("vkGetImageMemoryRequirements2", &GetImageMemoryRequirements2),
+    Fake("vkCmdCopyBuffer", &CmdCopyBuffer),
+};
+
+PFN_vkVoidFunction FindFunction(const char * name)
+{
+    for (const NamedFunction & entry : FakeFunctions)
+    {
+        if (std::strcmp(entry.name, name) == 0)
+        {
+            return entry.function;
+        }
+    }
+    return nullptr;
+}
+
+PFN_vkVoidFunction VKAPI_PTR GetInstanceProcAddr(VkInstance, const char * name)
+{
+    return FindFunction(name);
+}
+
+PFN_vkVoidFunction VKAPI_PTR GetDeviceProcAddr(VkDevice, const char * name)
+{
+    return FindFunction(name);
+}
+
+} // Anonymous namespace
+
+namespace Vulkan
+{
+namespace vk
+{
+
+struct DeviceDispatch
+{
+};
+
+void Check(VkResult result)
+{
+    Require(result == VK_SUCCESS, "every allocation succeeds");
+}
+
+class Image
+{
+public:
+    Image(VkImage handle_, VkDevice, VmaAllocator allocator_, VmaAllocation allocation_,
+          const DeviceDispatch &) :
+        handle{handle_},
+        allocator{allocator_},
+        allocation{allocation_}
+    {
+    }
+    Image(Image && rhs) noexcept :
+        handle{std::exchange(rhs.handle, nullptr)},
+        allocator{rhs.allocator},
+        allocation{rhs.allocation}
+    {
+    }
+    Image & operator=(Image && rhs) = delete;
+    ~Image()
+    {
+        if (handle != nullptr)
+        {
+            vmaDestroyImage(allocator, handle, allocation);
+        }
+    }
+
+    VkImage handle;
+    VmaAllocator allocator;
+    VmaAllocation allocation;
+};
+
+class Buffer
+{
+public:
+    Buffer() = default;
+    Buffer(VkBuffer handle_, VkDevice, VmaAllocator allocator_, VmaAllocation allocation_,
+           std::span<u8>, bool, const DeviceDispatch &) :
+        handle{handle_},
+        allocator{allocator_},
+        allocation{allocation_}
+    {
+    }
+    Buffer(Buffer && rhs) noexcept :
+        handle{std::exchange(rhs.handle, nullptr)},
+        allocator{rhs.allocator},
+        allocation{rhs.allocation}
+    {
+    }
+    Buffer & operator=(Buffer && rhs) noexcept
+    {
+        std::swap(handle, rhs.handle);
+        std::swap(allocator, rhs.allocator);
+        std::swap(allocation, rhs.allocation);
+        return *this;
+    }
+    ~Buffer()
+    {
+        if (handle != nullptr)
+        {
+            vmaDestroyBuffer(allocator, handle, allocation);
+        }
+    }
+
+    VkBuffer handle{};
+    VmaAllocator allocator{};
+    VmaAllocation allocation{};
+};
+
+} // namespace vk
+
+enum class MemoryUsage
+{
+    DeviceLocal,
+    Upload,
+    Download,
+    Stream,
+};
+
+struct FakeLogicalDevice
+{
+    VkDevice operator*() const
+    {
+        return reinterpret_cast<VkDevice>(&dispatchable_handle);
+    }
+};
+
+class Device
+{
+public:
+    explicit Device(bool integrated) :
+        instance{reinterpret_cast<VkInstance>(&dispatchable_handle)},
+        physical{reinterpret_cast<VkPhysicalDevice>(&dispatchable_handle)},
+        is_integrated{integrated}
+    {
+        if (integrated)
+        {
+            MakeIntegratedGpu();
+        }
+        else
+        {
+            MakeDiscreteGpu();
+        }
+        VmaVulkanFunctions functions{};
+        functions.vkGetInstanceProcAddr = &GetInstanceProcAddr;
+        functions.vkGetDeviceProcAddr = &GetDeviceProcAddr;
+#include "allocator_create_info.inc"
+        vk::Check(vmaCreateAllocator(&allocator_info, &allocator));
+    }
+    ~Device()
+    {
+        vmaDestroyAllocator(allocator);
+    }
+
+    VmaAllocator GetAllocator() const
+    {
+        return allocator;
+    }
+    VmaAllocator GetImageAllocator() const
+    {
+        return allocator;
+    }
+    const FakeLogicalDevice & GetLogical() const
+    {
+        return logical;
+    }
+    const vk::DeviceDispatch & GetDispatchLoader() const
+    {
+        return dld;
+    }
+    bool IsIntegrated() const
+    {
+        return is_integrated;
+    }
+
+private:
+    VkInstance instance;
+    VkPhysicalDevice physical;
+    FakeLogicalDevice logical;
+    vk::DeviceDispatch dld;
+    bool is_integrated;
+    VmaAllocator allocator{};
+};
+
+namespace
+{
+#include "memory_usage.inc"
+} // Anonymous namespace
+
+class MemoryAllocator
+{
+public:
+    explicit MemoryAllocator(const Device & device_) :
+        device{device_},
+        allocator{device_.GetAllocator()}
+    {
+    }
+
+    vk::Image CreateImage(const VkImageCreateInfo & ci, bool dedicated = false) const;
+    vk::Buffer CreateBuffer(const VkBufferCreateInfo & ci, MemoryUsage usage) const;
+
+private:
+    VkResult AllocateBuffer(const VkBufferCreateInfo & ci, MemoryUsage usage,
+                            vk::Buffer & buffer) const;
+
+    const Device & device;
+    VmaAllocator allocator;
+    u32 valid_memory_types{~0u};
+};
+
+#include "memory_allocator.inc"
+
+} // namespace Vulkan
+
+namespace
+{
+
+using Vulkan::MemoryAllocator;
+using Vulkan::MemoryUsage;
+
+VkImageCreateInfo Texture(u32 size)
+{
+    VkImageCreateInfo ci{};
+    ci.sType = VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO;
+    ci.imageType = VK_IMAGE_TYPE_2D;
+    ci.format = VK_FORMAT_R8G8B8A8_UNORM;
+    ci.extent = {size, size, 1};
+    ci.mipLevels = 1;
+    while ((size >> ci.mipLevels) != 0)
+    {
+        ++ci.mipLevels;
+    }
+    ci.arrayLayers = 1;
+    ci.samples = VK_SAMPLE_COUNT_1_BIT;
+    ci.tiling = VK_IMAGE_TILING_OPTIMAL;
+    ci.usage = VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT |
+               VK_IMAGE_USAGE_TRANSFER_SRC_BIT;
+    return ci;
+}
+
+VkImageCreateInfo RenderTarget(u32 width, u32 height)
+{
+    VkImageCreateInfo ci = Texture(1);
+    ci.extent = {width, height, 1};
+    ci.usage |= VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT;
+    return ci;
+}
+
+VkBufferCreateInfo BufferInfo(u64 size)
+{
+    VkBufferCreateInfo ci{};
+    ci.sType = VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO;
+    ci.size = size;
+    ci.usage = VK_BUFFER_USAGE_TRANSFER_SRC_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT |
+               VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT;
+    ci.sharingMode = VK_SHARING_MODE_EXCLUSIVE;
+    return ci;
+}
+
+VmaAllocationInfo2 AllocationInfo(const Vulkan::Device & device, VmaAllocation allocation)
+{
+    VmaAllocationInfo2 info{};
+    vmaGetAllocationInfo2(device.GetAllocator(), allocation, &info);
+    return info;
+}
+
+u64 LiveBytes(const Vulkan::Device & device)
+{
+    VmaTotalStatistics statistics{};
+    vmaCalculateStatistics(device.GetAllocator(), &statistics);
+    return statistics.total.statistics.allocationBytes;
+}
+
+// Scenes of textures uploaded through staging buffers, where one texture in eight outlives its
+// scene, as shared assets do.
+void LoadAndDropScenes(const MemoryAllocator & allocator, std::vector<Vulkan::vk::Image> & kept)
+{
+    for (u32 scene = 0; scene < 3; ++scene)
+    {
+        std::vector<Vulkan::vk::Image> scene_images;
+        std::vector<Vulkan::vk::Buffer> staging;
+        for (u32 index = 0; index < 48; ++index)
+        {
+            staging.push_back(allocator.CreateBuffer(BufferInfo(2_MiB), MemoryUsage::Upload));
+            Vulkan::vk::Image image = allocator.CreateImage(Texture(index % 2 == 0 ? 512 : 1024));
+            if (index % 8 == 0)
+            {
+                kept.push_back(std::move(image));
+            }
+            else
+            {
+                scene_images.push_back(std::move(image));
+            }
+        }
+    }
+}
+
+void GivesFreedSceneMemoryBack()
+{
+    Vulkan::Device device{true};
+    const MemoryAllocator allocator{device};
+    const Vulkan::vk::Buffer stream_buffer =
+        allocator.CreateBuffer(BufferInfo(64_MiB), MemoryUsage::Stream);
+    std::vector<Vulkan::vk::Image> kept;
+    LoadAndDropScenes(allocator, kept);
+
+    const u64 live = LiveBytes(device);
+    const u64 held = driver.HeldBytes();
+    std::printf("integrated GPU after the scenes: %llu MiB held, %llu MiB live\n",
+                static_cast<unsigned long long>(held / 1_MiB),
+                static_cast<unsigned long long>(live / 1_MiB));
+    Require(held <= 2 * live,
+            "an integrated GPU gives the memory of freed textures and staging buffers back");
+}
+
+void KeepsImagesOutOfStagingMemory()
+{
+    Vulkan::Device device{true};
+    const MemoryAllocator allocator{device};
+    const Vulkan::vk::Buffer staging = allocator.CreateBuffer(BufferInfo(1_MiB),
+                                                              MemoryUsage::Upload);
+    const Vulkan::vk::Image image = allocator.CreateImage(Texture(256));
+    const u32 type = AllocationInfo(device, image.allocation).allocationInfo.memoryType;
+    Require((driver.properties.memoryTypes[type].propertyFlags &
+             VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT) == 0,
+            "an image on an integrated GPU does not share a block with staging buffers");
+}
+
+void DiscreteGpusKeepLargeBlocks()
+{
+    Vulkan::Device device{false};
+    const MemoryAllocator allocator{device};
+    std::vector<Vulkan::vk::Image> images;
+    for (u32 index = 0; index < 40; ++index)
+    {
+        images.push_back(allocator.CreateImage(Texture(512)));
+    }
+    Require(driver.memory.size() <= 2, "a discrete GPU keeps VMA's default block size");
+}
+
+void DiscreteGpusFillBlocksBeforeDedicatedMemory()
+{
+    Vulkan::Device device{false};
+    const MemoryAllocator allocator{device};
+    const Vulkan::vk::Image texture = allocator.CreateImage(Texture(512));
+    const Vulkan::vk::Image target = allocator.CreateImage(RenderTarget(1280, 720));
+    Require(!AllocationInfo(device, target.allocation).dedicatedMemory,
+            "a discrete GPU places a render target in free block space before dedicated memory");
+}
+
+} // Anonymous namespace
+
+int main()
+{
+    GivesFreedSceneMemoryBack();
+    KeepsImagesOutOfStagingMemory();
+    DiscreteGpusKeepLargeBlocks();
+    DiscreteGpusFillBlocksBeforeDedicatedMemory();
+    if (failures != 0)
+    {
+        return 1;
+    }
+    std::puts("integrated GPU VMA blocks: OK");
+    return 0;
+}
