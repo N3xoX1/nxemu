@@ -7,9 +7,6 @@
 #include <vector>
 
 #include "nxemu-audio/sink/sink_details.h"
-#ifdef HAVE_OBOE
-#include "nxemu-audio/sink/oboe_sink.h"
-#endif
 #ifdef HAVE_CUBEB
 #include "nxemu-audio/sink/cubeb_sink.h"
 #endif
@@ -40,16 +37,6 @@ struct SinkDetails {
 
 // sink_details is ordered in terms of desirability, with the best choice at the top.
 constexpr SinkDetails sink_details[] = {
-#ifdef HAVE_OBOE
-    SinkDetails{
-        AudioEngine::Oboe,
-        [](std::string_view device_id) -> std::unique_ptr<Sink> {
-            return std::make_unique<OboeSink>();
-        },
-        [](bool capture) { return std::vector<std::string>{"Default"}; },
-        []() { return true; },
-    },
-#endif
 #ifdef HAVE_CUBEB
     SinkDetails{
         AudioEngine::Cubeb,

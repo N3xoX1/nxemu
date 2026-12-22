@@ -317,7 +317,7 @@ constexpr List kLists[] = {
 };
 
 // In the order the audio engines are numbered.
-constexpr const char * kAudioEngines[] = {TrMark("Automatic"), "Cubeb", "SDL", TrMark("None (no sound)"), "Oboe"};
+constexpr const char * kAudioEngines[] = {TrMark("Automatic"), "Cubeb", "SDL", TrMark("None (no sound)")};
 
 bool IsDisabledDebugSetting(const char * setting)
 {
