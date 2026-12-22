@@ -53,6 +53,7 @@ public:
     }
 
     void DispatchWork(bool) {}
+    void DispatchWorkIfChunkFilled(size_t) {}
 
     u64 current_tick = 1;
     u64 submissions = 0;

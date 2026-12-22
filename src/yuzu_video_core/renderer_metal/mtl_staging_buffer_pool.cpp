@@ -146,12 +146,17 @@ StagingBufferRef StagingBufferPool::GetStreamBuffer(size_t size) {
     const size_t first_unchecked_region = free_iterator == 0 ? 0 : Region(free_iterator) + 1;
     // Test both the tail and (on wrap) the head BEFORE mutating any iterator or
     // sync_ticks, so a bail-out leaves the stream pool state completely untouched.
-    if (AreRegionsActive(first_unchecked_region,
-                         std::min(Region(iterator + size) + 1, NUM_SYNCS)) ||
-        (wraps && AreRegionsActive(0, Region(size) + 1))) {
-        // The write would land in a region still in flight; fall back to a
-        // dedicated allocation rather than stalling the recording thread.
-        return GetStagingBuffer(size, MemoryUsage::Upload, false);
+    const size_t tail_region_end = std::min(Region(iterator + size) + 1, NUM_SYNCS);
+    const size_t head_region_end = Region(size) + 1;
+    if (AreRegionsActive(first_unchecked_region, tail_region_end) ||
+        (wraps && AreRegionsActive(0, head_region_end))) {
+        scheduler.GetMasterSemaphore().Refresh();
+        if (AreRegionsActive(first_unchecked_region, tail_region_end) ||
+            (wraps && AreRegionsActive(0, head_region_end))) {
+            // The write would land in a region still in flight; fall back to a
+            // dedicated allocation rather than stalling the recording thread.
+            return GetStagingBuffer(size, MemoryUsage::Upload, false);
+        }
     }
 
     // Regions handed out since the last call are consumed by the submission
@@ -200,14 +205,35 @@ std::optional<StagingBufferRef> StagingBufferPool::TryGetReservedBuffer(size_t s
                                                                        MemoryUsage usage,
                                                                        bool deferred) {
     const size_t alloc_size = std::max<size_t>(size, 1);
-    StagingBuffers& cache_level = GetCache(usage)[std::bit_width(alloc_size - 1)];
+    const size_t log2 = static_cast<size_t>(std::bit_width(alloc_size - 1));
+    StagingBuffersCache& cache = GetCache(usage);
 
     const auto is_free = [this](const StagingBuffer& entry) {
         return !entry.deferred && scheduler.IsFree(entry.tick);
     };
+    const auto search_levels = [&](StagingBuffers*& out_level) {
+        out_level = &cache[log2];
+        std::vector<StagingBuffer>::iterator found =
+            std::find_if(out_level->entries.begin(), out_level->entries.end(), is_free);
+        if (found == out_level->entries.end() && log2 + 1 < NUM_LEVELS) {
+            out_level = &cache[log2 + 1];
+            found = std::find_if(out_level->entries.begin(), out_level->entries.end(), is_free);
+        }
+        return found;
+    };
 
-    std::vector<StagingBuffer>::iterator it = std::find_if(cache_level.entries.begin(), cache_level.entries.end(), is_free);
-    if (it == cache_level.entries.end()) {
+    const u64 prev_tick = scheduler.GetMasterSemaphore().KnownGpuTick();
+    StagingBuffers* level = nullptr;
+    std::vector<StagingBuffer>::iterator it = search_levels(level);
+    if (it == level->entries.end() &&
+        (!cache[log2].entries.empty() ||
+         (log2 + 1 < NUM_LEVELS && !cache[log2 + 1].entries.empty()))) {
+        scheduler.GetMasterSemaphore().Refresh();
+        if (scheduler.GetMasterSemaphore().KnownGpuTick() != prev_tick) {
+            it = search_levels(level);
+        }
+    }
+    if (it == level->entries.end()) {
         return std::nullopt;
     }
 

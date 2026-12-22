@@ -1373,6 +1373,8 @@ void TestBufferTransferBatch() {
         }
     };
     VideoCommon::CommandPage<void(Log&)> page;
+    Check(page.Empty() && page.UsedBytes() == 0 && decltype(page)::CapacityBytes == 0x8000,
+          "fresh CommandPage starts at 0 UsedBytes with 32 KiB default capacity");
     const PageBatch header{};
     constexpr std::size_t MaxItems = 3;
     auto other_cmd = [](Log& log) { ++log.other; };
@@ -1389,10 +1391,12 @@ void TestBufferTransferBatch() {
               page.Record(other_cmd) &&
               page.RecordVariableBatch(header, Item::MakeFill(40, 0, 32, 2u), MaxItems),
           "CommandPage::RecordVariableBatch records mixed transfer batches");
+    Check(page.UsedBytes() > 0 && !page.Empty(), "recorded CommandPage tracks UsedBytes");
     Log log{};
     page.Execute({log});
-    Check(log.batches == 4 && log.items == 7 && log.other == 1,
-          "CommandPage::RecordVariableBatch merges independent runs and splits on cap/RAW/other");
+    Check(page.Empty() && page.UsedBytes() == 0 && log.batches == 4 && log.items == 7 &&
+              log.other == 1,
+          "CommandPage::RecordVariableBatch merges independent runs and resets UsedBytes on drain");
 }
 
 void TestComputeBatchTracker() {

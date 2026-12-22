@@ -1898,12 +1898,12 @@ void RasterizerVulkan::FlushWork(const VideoCommon::IR::DrawBlocks* draw) {
         return;
     }
     if (draw_counter < DRAWS_TO_DISPATCH) {
-        // Batch opportunistic worker handoffs. Explicit guest flushes/waits
-        // and the periodic driver submission below retain their original cadence.
-        // Not urgent: a busy or spinning worker takes each chunk at once, a sleeping one is
-        // woken only once two wait.
+        // Batch opportunistic worker handoffs once at least half a 32 KiB CommandPage has
+        // accumulated. Explicit guest flushes/waits, natural page overflows, and the periodic
+        // driver submission below retain their original cadence.
         if ((draw_counter & 31) == 31) {
-            scheduler.DispatchWork(false);
+            static constexpr size_t OpportunisticChunkMinBytes = 16384;
+            scheduler.DispatchWorkIfChunkFilled(OpportunisticChunkMinBytes);
         }
         return;
     }

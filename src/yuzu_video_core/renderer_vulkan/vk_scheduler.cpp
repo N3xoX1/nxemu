@@ -128,6 +128,12 @@ void Scheduler::DispatchWork(bool urgent) {
     }
 }
 
+void Scheduler::DispatchWorkIfChunkFilled(size_t min_bytes) {
+    if (chunk->UsedBytes() >= min_bytes) {
+        DispatchWork(false);
+    }
+}
+
 void Scheduler::RequestRenderpass(const Framebuffer* framebuffer, u32 color_scratch_mask) {
     if (has_pending_compute) [[unlikely]] {
         RequestRenderpassWithPendingCompute(framebuffer, color_scratch_mask, false);

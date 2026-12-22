@@ -15,7 +15,14 @@ public:
         return gpu_tick;
     }
 
+    void Refresh() noexcept {
+        ++refreshes;
+        gpu_tick = std::max(gpu_tick, pending_gpu_tick);
+    }
+
     u64 gpu_tick = 0;
+    u64 pending_gpu_tick = 0;
+    u64 refreshes = 0;
 };
 
 /// Submissions as in the real scheduler: the commands of tick N are submitted by the flush that

@@ -64,6 +64,11 @@ public:
     /// only once a few chunks wait: the chunks are recorded before any submission anyway.
     void DispatchWork(bool urgent = true);
 
+    /// Opportunistically hands the current chunk to the worker once at least `min_bytes` of
+    /// commands have accumulated, avoiding tiny ~6 KiB handoffs that fragment multi-draw batches
+    /// and cause the worker to spin-wait between short slices.
+    void DispatchWorkIfChunkFilled(size_t min_bytes);
+
     /// Requests to begin a renderpass. When a deferred compute barrier is pending, flushes it
     /// before opening the render pass; callers that verified non-conflict use
     /// RequestRenderpassWithPendingCompute(..., /*keep_pending_compute=*/true).

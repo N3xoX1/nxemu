@@ -200,6 +200,10 @@ public:
     bool Empty() const noexcept {
         return used == 0;
     }
+    [[nodiscard]] size_t UsedBytes() const noexcept {
+        return used;
+    }
+    static constexpr size_t CapacityBytes = Capacity;
     void Execute(const Context& context) {
         Drain(&context);
     }
