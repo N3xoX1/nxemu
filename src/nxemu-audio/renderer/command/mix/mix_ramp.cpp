@@ -35,7 +35,7 @@ template s32 ApplyMixRamp<23>(std::span<s32>, std::span<const s32>, f32, f32, u3
 
 void MixRampCommand::Dump(const AudioRenderer::CommandListProcessor& processor,
                           std::string& string) {
-    const auto ramp{(volume - prev_volume) / static_cast<f32>(processor.sample_count)};
+    const f32 ramp{(volume - prev_volume) / static_cast<f32>(processor.sample_count)};
     string += fmt::format("MixRampCommand");
     string += fmt::format("\n\tinput {:02X}", input_index);
     string += fmt::format("\n\toutput {:02X}", output_index);
@@ -46,11 +46,11 @@ void MixRampCommand::Dump(const AudioRenderer::CommandListProcessor& processor,
 }
 
 void MixRampCommand::Process(const AudioRenderer::CommandListProcessor& processor) {
-    auto output{processor.mix_buffers.subspan(output_index * processor.sample_count,
-                                              processor.sample_count)};
-    auto input{processor.mix_buffers.subspan(input_index * processor.sample_count,
-                                             processor.sample_count)};
-    const auto ramp{(volume - prev_volume) / static_cast<f32>(processor.sample_count)};
+    std::span<s32> output{processor.mix_buffers.subspan(output_index * processor.sample_count,
+                                                        processor.sample_count)};
+    std::span<s32> input{processor.mix_buffers.subspan(input_index * processor.sample_count,
+                                                       processor.sample_count)};
+    const f32 ramp{(volume - prev_volume) / static_cast<f32>(processor.sample_count)};
     s32* prev_sample_ptr{processor.WorkbufferAt<s32>(previous_sample)};
 
     // If previous volume and ramp are both 0, nothing will be added to the output, so just skip.

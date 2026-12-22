@@ -6,6 +6,7 @@
 
 #pragma once
 
+#include <compare>
 #include <cstddef> // for size_t
 #include <cstdint>
 #include <exception>
@@ -304,7 +305,7 @@ public:
     }
 
 public: // comparison operators
-    friend constexpr auto operator<=>(FixedPoint lhs, FixedPoint rhs) = default;
+    friend constexpr std::strong_ordering operator<=>(FixedPoint lhs, FixedPoint rhs) = default;
 
 public: // unary operators
     [[nodiscard]] constexpr bool operator!() const {

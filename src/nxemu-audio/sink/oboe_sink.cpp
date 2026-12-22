@@ -65,7 +65,7 @@ public:
         std::shared_ptr<oboe::AudioStream> temp_stream;
         oboe::AudioStreamBuilder builder;
 
-        const auto result = ConfigureBuilder(builder, direction)->openStream(temp_stream);
+        const oboe::Result result = ConfigureBuilder(builder, direction)->openStream(temp_stream);
         if (result == oboe::Result::OK) {
             return temp_stream->getChannelCount() >= 6 ? 6 : 2;
         }
@@ -119,7 +119,7 @@ private:
     }
 
     bool OpenStream() {
-        const auto direction = [&]() {
+        const oboe::Direction direction = [&]() {
             switch (type) {
             case StreamType::In:
                 return oboe::Direction::Input;
@@ -132,8 +132,8 @@ private:
             }
         }();
 
-        const auto expected_channels = QueryChannelCount(direction);
-        const auto expected_mask = [&]() {
+        const s32 expected_channels = QueryChannelCount(direction);
+        const oboe::ChannelMask expected_mask = [&]() {
             switch (expected_channels) {
             case 1:
                 return oboe::ChannelMask::Mono;
@@ -148,13 +148,13 @@ private:
         }();
 
         oboe::AudioStreamBuilder builder;
-        const auto result = ConfigureBuilder(builder, direction)
-                                ->setChannelCount(expected_channels)
-                                ->setChannelMask(expected_mask)
-                                ->setChannelConversionAllowed(true)
-                                ->setDataCallback(this)
-                                ->setErrorCallback(this)
-                                ->openStream(m_stream);
+        const oboe::Result result = ConfigureBuilder(builder, direction)
+                                        ->setChannelCount(expected_channels)
+                                        ->setChannelMask(expected_mask)
+                                        ->setChannelConversionAllowed(true)
+                                        ->setDataCallback(this)
+                                        ->setErrorCallback(this)
+                                        ->openStream(m_stream);
         ASSERT(result == oboe::Result::OK);
         return result == oboe::Result::OK && this->SetStreamProperties();
     }
@@ -165,9 +165,9 @@ private:
         m_stream->setBufferSizeInFrames(TargetSampleCount * 2);
         device_channels = m_stream->getChannelCount();
 
-        const auto sample_rate = m_stream->getSampleRate();
-        const auto buffer_capacity = m_stream->getBufferCapacityInFrames();
-        const auto stream_backend =
+        const s32 sample_rate = m_stream->getSampleRate();
+        const s32 buffer_capacity = m_stream->getBufferCapacityInFrames();
+        const char* const stream_backend =
             m_stream->getAudioApi() == oboe::AudioApi::AAudio ? "AAudio" : "OpenSLES";
 
         LOG_INFO(Audio_Sink, "Opened Oboe {} stream with {} channels sample rate {} capacity {}",
@@ -197,7 +197,7 @@ SinkStream* OboeSink::AcquireSinkStream(IAudioHost& host, u32 system_channels,
 }
 
 void OboeSink::CloseStream(SinkStream* to_remove) {
-    sink_streams.remove_if([&](auto& stream) { return stream.get() == to_remove; });
+    sink_streams.remove_if([&](SinkStreamPtr& stream) { return stream.get() == to_remove; });
 }
 
 void OboeSink::CloseStreams() {
@@ -210,13 +210,13 @@ f32 OboeSink::GetDeviceVolume() const {
 
 void OboeSink::SetDeviceVolume(f32 volume) {
     device_volume = volume;
-    for (auto& stream : sink_streams) {
+    for (SinkStreamPtr& stream : sink_streams) {
         stream->SetDeviceVolume(volume);
     }
 }
 
 void OboeSink::SetSystemVolume(f32 volume) {
-    for (auto& stream : sink_streams) {
+    for (SinkStreamPtr& stream : sink_streams) {
         stream->SetSystemVolume(volume);
     }
 }

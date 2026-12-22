@@ -80,18 +80,18 @@ constexpr SinkDetails sink_details[] = {
     },
 };
 
-const SinkDetails& GetOutputSinkDetails(AudioEngine sink_id) {
-    const auto find_backend{[](AudioEngine id) {
-        return std::find_if(std::begin(sink_details), std::end(sink_details),
-                            [&id](const auto& sink_detail) { return sink_detail.id == id; });
-    }};
+const SinkDetails* FindBackend(AudioEngine id) {
+    return std::find_if(std::begin(sink_details), std::end(sink_details),
+                        [id](const SinkDetails& sink_detail) { return sink_detail.id == id; });
+}
 
-    auto iter = find_backend(sink_id);
+const SinkDetails& GetOutputSinkDetails(AudioEngine sink_id) {
+    const SinkDetails* iter = FindBackend(sink_id);
 
     if (sink_id == AudioEngine::Auto) {
         // Auto-select a backend. Use the sink details ordering, preferring cubeb first, checking
         // that the backend is available and suitable to use.
-        for (auto& details : sink_details) {
+        for (const SinkDetails& details : sink_details) {
             if (details.is_suitable()) {
                 iter = &details;
                 break;
@@ -102,13 +102,13 @@ const SinkDetails& GetOutputSinkDetails(AudioEngine sink_id) {
         if (iter != std::end(sink_details) && !iter->is_suitable()) {
             LOG_ERROR(Service_Audio, "Selected backend {} is not suitable, falling back to null",
                       AudioEngineToString(iter->id));
-            iter = find_backend(AudioEngine::Null);
+            iter = FindBackend(AudioEngine::Null);
         }
     }
 
     if (iter == std::end(sink_details)) {
         LOG_ERROR(Audio, "Invalid sink_id {}", AudioEngineToString(sink_id));
-        iter = find_backend(AudioEngine::Null);
+        iter = FindBackend(AudioEngine::Null);
     }
 
     return *iter;
@@ -119,7 +119,7 @@ std::vector<AudioEngine> GetSinkIDs() {
     std::vector<AudioEngine> sink_ids(std::size(sink_details));
 
     std::transform(std::begin(sink_details), std::end(sink_details), std::begin(sink_ids),
-                   [](const auto& sink) { return sink.id; });
+                   [](const SinkDetails& sink) { return sink.id; });
 
     return sink_ids;
 }

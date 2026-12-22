@@ -93,10 +93,10 @@ static u32 WriteAuxBufferDsp(IMemory& memory, const CpuAddr send_info_,
     }
 
     if (update_count) {
-        const auto count_diff{send_info.dsp_info.total_sample_count -
-                              send_info.cpu_info.total_sample_count};
+        const u32 count_diff{send_info.dsp_info.total_sample_count -
+                             send_info.cpu_info.total_sample_count};
         if (count_diff >= count_max) {
-            auto dsp_lost_count{send_info.dsp_info.lost_sample_count + update_count};
+            u32 dsp_lost_count{send_info.dsp_info.lost_sample_count + update_count};
             if (dsp_lost_count - send_info.cpu_info.lost_sample_count <
                 send_info.dsp_info.lost_sample_count - send_info.cpu_info.lost_sample_count) {
                 dsp_lost_count = send_info.cpu_info.lost_sample_count - 1;
@@ -107,7 +107,7 @@ static u32 WriteAuxBufferDsp(IMemory& memory, const CpuAddr send_info_,
         send_info.dsp_info.write_offset =
             (send_info.dsp_info.write_offset + update_count + count_max) % count_max;
 
-        auto new_sample_count{send_info.dsp_info.total_sample_count + update_count};
+        u32 new_sample_count{send_info.dsp_info.total_sample_count + update_count};
         if (new_sample_count - send_info.cpu_info.total_sample_count < count_diff) {
             new_sample_count = send_info.cpu_info.total_sample_count - 1;
         }
@@ -127,7 +127,7 @@ void CaptureCommand::Dump([[maybe_unused]] const AudioRenderer::CommandListProce
 
 void CaptureCommand::Process(const AudioRenderer::CommandListProcessor& processor) {
     if (effect_enabled) {
-        auto input_buffer{
+        std::span<s32> input_buffer{
             processor.mix_buffers.subspan(input * processor.sample_count, processor.sample_count)};
         WriteAuxBufferDsp(*processor.memory, send_buffer_info, send_buffer, count_max, input_buffer,
                           processor.sample_count, write_offset, update_count);

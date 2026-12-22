@@ -37,6 +37,15 @@ static void InitializeLightLimiterEffect(const LightLimiterParameterVersion2& pa
     }
 }
 
+static f64 ReciprocalEstimate(f64 a) {
+    s32 q, s;
+    f64 r;
+    q = (s32)(a * 512.0);               /* a in units of 1/512 rounded down */
+    r = 1.0 / (((f64)q + 0.5) / 512.0); /* reciprocal r */
+    s = (s32)(256.0 * r + 0.5);         /* r in units of 1/256 rounded to nearest */
+    return ((f64)s / 256.0);
+}
+
 /**
  * Apply a light limiter effect if enabled, according to the current state, on the input mix
  * buffers, saving the results to the output mix buffers.
@@ -57,15 +66,6 @@ static void ApplyLightLimiterEffect(const LightLimiterParameterVersion2& params,
     constexpr s64 min{std::numeric_limits<s32>::min()};
     constexpr s64 max{std::numeric_limits<s32>::max()};
 
-    const auto recip_estimate = [](f64 a) -> f64 {
-        s32 q, s;
-        f64 r;
-        q = (s32)(a * 512.0);               /* a in units of 1/512 rounded down */
-        r = 1.0 / (((f64)q + 0.5) / 512.0); /* reciprocal r */
-        s = (s32)(256.0 * r + 0.5);         /* r in units of 1/256 rounded to nearest */
-        return ((f64)s / 256.0);
-    };
-
     if (enabled) {
         if (statistics && params.statistics_reset_required) {
             for (u32 i = 0; i < params.channel_count; i++) {
@@ -76,35 +76,38 @@ static void ApplyLightLimiterEffect(const LightLimiterParameterVersion2& params,
 
         for (u32 sample_index = 0; sample_index < sample_count; sample_index++) {
             for (u32 channel = 0; channel < params.channel_count; channel++) {
-                auto sample{(Common::FixedPoint<49, 15>(inputs[channel][sample_index]) /
-                             Common::FixedPoint<49, 15>::one) *
-                            params.input_gain};
-                auto abs_sample{sample};
+                Common::FixedPoint<49, 15> sample{
+                    (Common::FixedPoint<49, 15>(inputs[channel][sample_index]) /
+                     Common::FixedPoint<49, 15>::one) *
+                    params.input_gain};
+                Common::FixedPoint<49, 15> abs_sample{sample};
                 if (sample < 0.0f) {
                     abs_sample = -sample;
                 }
-                auto coeff{abs_sample > state.samples_average[channel] ? params.attack_coeff
-                                                                       : params.release_coeff};
+                f32 coeff{abs_sample > state.samples_average[channel] ? params.attack_coeff
+                                                                      : params.release_coeff};
                 state.samples_average[channel] +=
                     ((abs_sample - state.samples_average[channel]) * coeff).to_float();
 
                 // Reciprocal estimate
-                auto new_average_sample{Common::FixedPoint<49, 15>(
-                    recip_estimate(state.samples_average[channel].to_double()))};
+                Common::FixedPoint<49, 15> new_average_sample{Common::FixedPoint<49, 15>(
+                    ReciprocalEstimate(state.samples_average[channel].to_double()))};
                 if (params.processing_mode != LightLimiterProcessingMode::Mode1) {
                     // Two Newton-Raphson steps
-                    auto temp{2.0 - (state.samples_average[channel] * new_average_sample)};
+                    Common::FixedPoint<49, 15> temp{
+                        2.0 - (state.samples_average[channel] * new_average_sample)};
                     new_average_sample = 2.0 - (state.samples_average[channel] * temp);
                 }
 
-                auto above_threshold{state.samples_average[channel] > params.threshold};
-                auto attenuation{above_threshold ? params.threshold * new_average_sample : 1.0f};
+                bool above_threshold{state.samples_average[channel] > params.threshold};
+                Common::FixedPoint<49, 15> attenuation{
+                    above_threshold ? params.threshold * new_average_sample : 1.0f};
                 coeff = attenuation < state.compression_gain[channel] ? params.attack_coeff
                                                                       : params.release_coeff;
                 state.compression_gain[channel] +=
                     (attenuation - state.compression_gain[channel]) * coeff;
 
-                auto lookahead_sample{
+                Common::FixedPoint<49, 15> lookahead_sample{
                     state.look_ahead_sample_buffers[channel]
                                                    [state.look_ahead_sample_offsets[channel]]};
 

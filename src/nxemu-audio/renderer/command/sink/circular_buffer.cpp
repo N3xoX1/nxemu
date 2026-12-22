@@ -28,8 +28,8 @@ void CircularBufferSinkCommand::Process(const AudioRenderer::CommandListProcesso
 
     std::array<s16, TargetSampleCount * MaxChannels> output{};
     for (u32 channel = 0; channel < input_count; channel++) {
-        auto input{processor.mix_buffers.subspan(inputs[channel] * processor.sample_count,
-                                                 processor.sample_count)};
+        std::span<s32> input{processor.mix_buffers.subspan(inputs[channel] * processor.sample_count,
+                                                           processor.sample_count)};
         for (u32 sample_index = 0; sample_index < processor.sample_count; sample_index++) {
             output[sample_index] = static_cast<s16>(std::clamp(input[sample_index], min, max));
         }

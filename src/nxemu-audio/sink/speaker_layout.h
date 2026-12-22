@@ -20,6 +20,10 @@ constexpr u32 BackLeft = 1U << 4;
 constexpr u32 BackRight = 1U << 5;
 constexpr u32 SideLeft = 1U << 6;
 constexpr u32 SideRight = 1U << 7;
+
+constexpr bool HasAll(u32 speakers, u32 positions) {
+    return (speakers & positions) == positions;
+}
 } // namespace Speaker
 
 /**
@@ -40,9 +44,9 @@ constexpr u32 SurroundPolicy(u32 channels, std::optional<u32> speakers) {
     if (channels < 6 || !speakers) {
         return 2;
     }
-    const auto has = [&](u32 positions) { return (*speakers & positions) == positions; };
-    const bool surround_pair = has(BackLeft | BackRight) || has(SideLeft | SideRight);
-    return has(FrontLeft | FrontRight | FrontCenter) && surround_pair ? 6 : 2;
+    const bool surround_pair =
+        HasAll(*speakers, BackLeft | BackRight) || HasAll(*speakers, SideLeft | SideRight);
+    return HasAll(*speakers, FrontLeft | FrontRight | FrontCenter) && surround_pair ? 6 : 2;
 }
 
 /**

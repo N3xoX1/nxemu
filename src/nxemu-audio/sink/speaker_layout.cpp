@@ -178,7 +178,7 @@ std::optional<u32> MappedSpeakers(AudioDeviceID device) {
     }
     // Aligned storage for the variable-length layout.
     std::vector<AudioChannelDescription> storage(size / sizeof(AudioChannelDescription) + 1);
-    auto* layout = reinterpret_cast<AudioChannelLayout*>(storage.data());
+    AudioChannelLayout* layout = reinterpret_cast<AudioChannelLayout*>(storage.data());
     if (AudioObjectGetPropertyData(device, &address, 0, nullptr, &size, layout) != noErr ||
         size < header_size ||
         (layout->mChannelLayoutTag == kAudioChannelLayoutTag_UseChannelDescriptions &&
@@ -228,9 +228,9 @@ u32 SpeakersOfMask(DWORD mask) {
         {0x200, Speaker::SideLeft},    {0x400, Speaker::SideRight},
     };
     u32 speakers = 0;
-    for (const auto& [bit, position] : positions) {
-        if (mask & bit) {
-            speakers |= position;
+    for (const std::pair<DWORD, u32>& entry : positions) {
+        if (mask & entry.first) {
+            speakers |= entry.second;
         }
     }
     return speakers;
@@ -414,7 +414,8 @@ struct SpeakerLayout::Impl {
         if (!Load() || !Connect()) {
             return std::nullopt;
         }
-        const auto deadline = std::chrono::steady_clock::now() + std::chrono::milliseconds{500};
+        const std::chrono::steady_clock::time_point deadline =
+            std::chrono::steady_clock::now() + std::chrono::milliseconds{500};
         SinkLookup lookup{.name = device_name};
         const bool answered =
             Wait(pa_context_get_server_info(context, &OnServerInfo, &lookup), deadline) &&
@@ -439,7 +440,7 @@ private:
         if (eol != 0 || info == nullptr) {
             return;
         }
-        auto& lookup = *static_cast<SinkLookup*>(userdata);
+        SinkLookup& lookup = *static_cast<SinkLookup*>(userdata);
         const u32 speakers = SpeakersOfMap(info->channel_map);
         if (!lookup.name.empty() && !lookup.named &&
             ((info->description != nullptr && lookup.name == info->description) ||
@@ -489,7 +490,8 @@ private:
             Disconnect();
             return false;
         }
-        const auto deadline = std::chrono::steady_clock::now() + std::chrono::milliseconds{500};
+        const std::chrono::steady_clock::time_point deadline =
+            std::chrono::steady_clock::now() + std::chrono::milliseconds{500};
         for (;;) {
             const pa_context_state_t state = pa_context_get_state(context);
             if (state == PA_CONTEXT_READY) {
@@ -516,8 +518,9 @@ private:
 
     /// Runs the loop once, waiting no later than the deadline.
     bool Iterate(std::chrono::steady_clock::time_point deadline) {
-        const auto left = std::chrono::duration_cast<std::chrono::microseconds>(
-            deadline - std::chrono::steady_clock::now());
+        const std::chrono::microseconds left =
+            std::chrono::duration_cast<std::chrono::microseconds>(deadline -
+                                                                  std::chrono::steady_clock::now());
         if (left.count() <= 0) {
             return false;
         }

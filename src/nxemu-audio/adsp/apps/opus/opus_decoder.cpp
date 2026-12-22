@@ -45,7 +45,7 @@ OpusDecoder::~OpusDecoder() {
 
     // Shutdown the thread
     Send(Direction::DSP, Message::Shutdown);
-    auto msg = Receive(Direction::Host);
+    u32 msg = Receive(Direction::Host);
     ASSERT_MSG(msg == Message::ShutdownOK, "Expected Opus shutdown code {}, got {}",
                Message::ShutdownOK, msg);
     main_thread.request_stop();
@@ -79,14 +79,14 @@ void OpusDecoder::Main(std::stop_token stop_token) {
     Common::SetCurrentThreadPriority(Common::ThreadPriority::VeryHigh);
 
     while (!stop_token.stop_requested()) {
-        auto msg = Receive(Direction::DSP, stop_token);
+        u32 msg = Receive(Direction::DSP, stop_token);
         switch (msg) {
         case Shutdown:
             Send(Direction::Host, Message::ShutdownOK);
             return;
 
         case GetWorkBufferSize: {
-            auto channel_count = static_cast<s32>(shared_memory->host_send_data[0]);
+            s32 channel_count = static_cast<s32>(shared_memory->host_send_data[0]);
 
             ASSERT(IsValidChannelCount(channel_count));
 
@@ -95,16 +95,16 @@ void OpusDecoder::Main(std::stop_token stop_token) {
         } break;
 
         case InitializeDecodeObject: {
-            auto buffer = shared_memory->host_send_data[0];
-            auto buffer_size = shared_memory->host_send_data[1];
-            auto sample_rate = static_cast<s32>(shared_memory->host_send_data[2]);
-            auto channel_count = static_cast<s32>(shared_memory->host_send_data[3]);
+            u64 buffer = shared_memory->host_send_data[0];
+            u64 buffer_size = shared_memory->host_send_data[1];
+            s32 sample_rate = static_cast<s32>(shared_memory->host_send_data[2]);
+            s32 channel_count = static_cast<s32>(shared_memory->host_send_data[3]);
 
             ASSERT(sample_rate >= 0);
             ASSERT(IsValidChannelCount(channel_count));
             ASSERT(buffer_size >= OpusDecodeObject::GetWorkBufferSize(channel_count));
 
-            auto& decoder_object = OpusDecodeObject::Initialize(buffer, buffer);
+            OpusDecodeObject& decoder_object = OpusDecodeObject::Initialize(buffer, buffer);
             shared_memory->dsp_return_data[0] =
                 decoder_object.InitializeDecoder(sample_rate, channel_count);
 
@@ -112,10 +112,10 @@ void OpusDecoder::Main(std::stop_token stop_token) {
         } break;
 
         case ShutdownDecodeObject: {
-            auto buffer = shared_memory->host_send_data[0];
-            [[maybe_unused]] auto buffer_size = shared_memory->host_send_data[1];
+            u64 buffer = shared_memory->host_send_data[0];
+            [[maybe_unused]] u64 buffer_size = shared_memory->host_send_data[1];
 
-            auto& decoder_object = OpusDecodeObject::Initialize(buffer, buffer);
+            OpusDecodeObject& decoder_object = OpusDecodeObject::Initialize(buffer, buffer);
             shared_memory->dsp_return_data[0] = decoder_object.Shutdown();
 
             Send(Direction::Host, Message::ShutdownDecodeObjectOK);
@@ -124,17 +124,17 @@ void OpusDecoder::Main(std::stop_token stop_token) {
         case DecodeInterleaved: {
             const u64 start_time = host.GlobalTimeUs();
 
-            auto buffer = shared_memory->host_send_data[0];
-            auto input_data = shared_memory->host_send_data[1];
-            auto input_data_size = shared_memory->host_send_data[2];
-            auto output_data = shared_memory->host_send_data[3];
-            auto output_data_size = shared_memory->host_send_data[4];
-            auto final_range = static_cast<u32>(shared_memory->host_send_data[5]);
-            auto reset_requested = shared_memory->host_send_data[6];
+            u64 buffer = shared_memory->host_send_data[0];
+            u64 input_data = shared_memory->host_send_data[1];
+            u64 input_data_size = shared_memory->host_send_data[2];
+            u64 output_data = shared_memory->host_send_data[3];
+            u64 output_data_size = shared_memory->host_send_data[4];
+            u32 final_range = static_cast<u32>(shared_memory->host_send_data[5]);
+            u64 reset_requested = shared_memory->host_send_data[6];
 
             u32 decoded_samples{0};
 
-            auto& decoder_object = OpusDecodeObject::Initialize(buffer, buffer);
+            OpusDecodeObject& decoder_object = OpusDecodeObject::Initialize(buffer, buffer);
             s32 error_code{OPUS_OK};
             if (reset_requested) {
                 error_code = decoder_object.ResetDecoder();
@@ -160,20 +160,20 @@ void OpusDecoder::Main(std::stop_token stop_token) {
         } break;
 
         case MapMemory: {
-            [[maybe_unused]] auto buffer = shared_memory->host_send_data[0];
-            [[maybe_unused]] auto buffer_size = shared_memory->host_send_data[1];
+            [[maybe_unused]] u64 buffer = shared_memory->host_send_data[0];
+            [[maybe_unused]] u64 buffer_size = shared_memory->host_send_data[1];
             Send(Direction::Host, Message::MapMemoryOK);
         } break;
 
         case UnmapMemory: {
-            [[maybe_unused]] auto buffer = shared_memory->host_send_data[0];
-            [[maybe_unused]] auto buffer_size = shared_memory->host_send_data[1];
+            [[maybe_unused]] u64 buffer = shared_memory->host_send_data[0];
+            [[maybe_unused]] u64 buffer_size = shared_memory->host_send_data[1];
             Send(Direction::Host, Message::UnmapMemoryOK);
         } break;
 
         case GetWorkBufferSizeForMultiStream: {
-            auto total_stream_count = static_cast<s32>(shared_memory->host_send_data[0]);
-            auto stereo_stream_count = static_cast<s32>(shared_memory->host_send_data[1]);
+            s32 total_stream_count = static_cast<s32>(shared_memory->host_send_data[0]);
+            s32 stereo_stream_count = static_cast<s32>(shared_memory->host_send_data[1]);
 
             ASSERT(IsValidMultiStreamStreamCounts(total_stream_count, stereo_stream_count));
 
@@ -183,26 +183,27 @@ void OpusDecoder::Main(std::stop_token stop_token) {
         } break;
 
         case InitializeMultiStreamDecodeObject: {
-            auto buffer = shared_memory->host_send_data[0];
-            auto buffer_size = shared_memory->host_send_data[1];
-            auto sample_rate = static_cast<s32>(shared_memory->host_send_data[2]);
-            auto channel_count = static_cast<s32>(shared_memory->host_send_data[3]);
-            auto total_stream_count = static_cast<s32>(shared_memory->host_send_data[4]);
-            auto stereo_stream_count = static_cast<s32>(shared_memory->host_send_data[5]);
+            u64 buffer = shared_memory->host_send_data[0];
+            u64 buffer_size = shared_memory->host_send_data[1];
+            s32 sample_rate = static_cast<s32>(shared_memory->host_send_data[2]);
+            s32 channel_count = static_cast<s32>(shared_memory->host_send_data[3]);
+            s32 total_stream_count = static_cast<s32>(shared_memory->host_send_data[4]);
+            s32 stereo_stream_count = static_cast<s32>(shared_memory->host_send_data[5]);
             // Nintendo seem to have a bug here, they try to use &host_send_data[6] for the channel
             // mappings, but [6] is never set, and there is not enough room in the argument data for
             // more than 40 channels, when 255 are possible.
             // It also means the mapping values are undefined, though likely always 0,
             // and the mappings given by the game are ignored. The mappings are copied to this
             // dedicated buffer host side, so let's do as intended.
-            auto mappings = shared_memory->channel_mapping.data();
+            u8* mappings = shared_memory->channel_mapping.data();
 
             ASSERT(IsValidMultiStreamStreamCounts(total_stream_count, stereo_stream_count));
             ASSERT(sample_rate >= 0);
             ASSERT(buffer_size >= OpusMultiStreamDecodeObject::GetWorkBufferSize(
                                       total_stream_count, stereo_stream_count));
 
-            auto& decoder_object = OpusMultiStreamDecodeObject::Initialize(buffer, buffer);
+            OpusMultiStreamDecodeObject& decoder_object =
+                OpusMultiStreamDecodeObject::Initialize(buffer, buffer);
             shared_memory->dsp_return_data[0] = decoder_object.InitializeDecoder(
                 sample_rate, total_stream_count, channel_count, stereo_stream_count, mappings);
 
@@ -210,10 +211,11 @@ void OpusDecoder::Main(std::stop_token stop_token) {
         } break;
 
         case ShutdownMultiStreamDecodeObject: {
-            auto buffer = shared_memory->host_send_data[0];
-            [[maybe_unused]] auto buffer_size = shared_memory->host_send_data[1];
+            u64 buffer = shared_memory->host_send_data[0];
+            [[maybe_unused]] u64 buffer_size = shared_memory->host_send_data[1];
 
-            auto& decoder_object = OpusMultiStreamDecodeObject::Initialize(buffer, buffer);
+            OpusMultiStreamDecodeObject& decoder_object =
+                OpusMultiStreamDecodeObject::Initialize(buffer, buffer);
             shared_memory->dsp_return_data[0] = decoder_object.Shutdown();
 
             Send(Direction::Host, Message::ShutdownMultiStreamDecodeObjectOK);
@@ -222,17 +224,18 @@ void OpusDecoder::Main(std::stop_token stop_token) {
         case DecodeInterleavedForMultiStream: {
             const u64 start_time = host.GlobalTimeUs();
 
-            auto buffer = shared_memory->host_send_data[0];
-            auto input_data = shared_memory->host_send_data[1];
-            auto input_data_size = shared_memory->host_send_data[2];
-            auto output_data = shared_memory->host_send_data[3];
-            auto output_data_size = shared_memory->host_send_data[4];
-            auto final_range = static_cast<u32>(shared_memory->host_send_data[5]);
-            auto reset_requested = shared_memory->host_send_data[6];
+            u64 buffer = shared_memory->host_send_data[0];
+            u64 input_data = shared_memory->host_send_data[1];
+            u64 input_data_size = shared_memory->host_send_data[2];
+            u64 output_data = shared_memory->host_send_data[3];
+            u64 output_data_size = shared_memory->host_send_data[4];
+            u32 final_range = static_cast<u32>(shared_memory->host_send_data[5]);
+            u64 reset_requested = shared_memory->host_send_data[6];
 
             u32 decoded_samples{0};
 
-            auto& decoder_object = OpusMultiStreamDecodeObject::Initialize(buffer, buffer);
+            OpusMultiStreamDecodeObject& decoder_object =
+                OpusMultiStreamDecodeObject::Initialize(buffer, buffer);
             s32 error_code{OPUS_OK};
             if (reset_requested) {
                 error_code = decoder_object.ResetDecoder();

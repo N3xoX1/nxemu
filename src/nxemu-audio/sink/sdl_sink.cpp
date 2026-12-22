@@ -211,7 +211,7 @@ private:
      */
     static void SDLCALL DataCallback(void* userdata, SDL_AudioStream* stream,
                                      int additional_amount, int total_amount) {
-        auto* impl = static_cast<SDLSinkStream*>(userdata);
+        SDLSinkStream* impl = static_cast<SDLSinkStream*>(userdata);
 
         if (!impl || additional_amount <= 0) {
             return;
@@ -303,8 +303,9 @@ void SDLSink::CloseStream(SinkStream* stream) {
     SinkStreamPtr closed;
     {
         std::scoped_lock lock{streams_mutex};
-        const auto it = std::find_if(sink_streams.begin(), sink_streams.end(),
-                                     [stream](const SinkStreamPtr& s) { return s.get() == stream; });
+        const std::vector<SinkStreamPtr>::iterator it =
+            std::find_if(sink_streams.begin(), sink_streams.end(),
+                         [stream](const SinkStreamPtr& s) { return s.get() == stream; });
         if (it == sink_streams.end()) {
             return;
         }
@@ -328,14 +329,14 @@ f32 SDLSink::GetDeviceVolume() const {
 void SDLSink::SetDeviceVolume(f32 volume) {
     std::scoped_lock lock{streams_mutex};
     device_volume = volume;
-    for (auto& stream : sink_streams) {
+    for (SinkStreamPtr& stream : sink_streams) {
         stream->SetDeviceVolume(volume);
     }
 }
 
 void SDLSink::SetSystemVolume(f32 volume) {
     std::scoped_lock lock{streams_mutex};
-    for (auto& stream : sink_streams) {
+    for (SinkStreamPtr& stream : sink_streams) {
         stream->SetSystemVolume(volume);
     }
 }
@@ -366,7 +367,7 @@ bool SDLSink::OutputDeviceChanged() {
             // SDL moved the streams to the new default with their own layout, which is then
             // all it reports. Close them to read the device's.
             std::scoped_lock lock{streams_mutex};
-            for (auto& stream : sink_streams) {
+            for (SinkStreamPtr& stream : sink_streams) {
                 static_cast<SDLSinkStream*>(stream.get())->CloseDevice();
             }
             output_channels = ProbeOutputChannels();
@@ -388,21 +389,22 @@ std::string SDLSink::OutputDeviceName() const {
     return output_device;
 }
 
+void SDLSink::CloseStreamDevices() {
+    for (SinkStreamPtr& stream : sink_streams) {
+        static_cast<SDLSinkStream*>(stream.get())->CloseDevice();
+    }
+}
+
 u32 SDLSink::ReopenPlayback(u32 channels) {
     std::scoped_lock lock{streams_mutex};
     // The streams share one physical device, which keeps the format it was opened with and
     // converts the others to it (a 5.1 stream on a device left in stereo plays 10 dB lower).
     // Close them all first, so that the device opens again in the new layout.
-    const auto close_all = [this] {
-        for (auto& stream : sink_streams) {
-            static_cast<SDLSinkStream*>(stream.get())->CloseDevice();
-        }
-    };
-    close_all();
+    CloseStreamDevices();
     const u32 opened = ReopenStreams(sink_streams, channels);
     if (opened < channels) {
         // A refused layout: the streams were reopened one by one, so once more all together.
-        close_all();
+        CloseStreamDevices();
         ReopenStreams(sink_streams, opened);
     }
     return opened;

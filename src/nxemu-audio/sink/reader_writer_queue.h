@@ -128,7 +128,7 @@ public:
             largestBlockSize = MAX_BLOCK_SIZE;
             Block* lastBlock = nullptr;
             for (size_t i = 0; i != initialBlockCount; ++i) {
-                auto block = make_block(largestBlockSize);
+                Block* block = make_block(largestBlockSize);
                 if (block == nullptr) {
 #ifdef MOODYCAMEL_EXCEPTIONS_ENABLED
                     throw std::bad_alloc();
@@ -214,12 +214,12 @@ public:
             size_t blockTail = block->tail;
 
             for (size_t i = blockFront; i != blockTail; i = (i + 1) & block->sizeMask) {
-                auto element = reinterpret_cast<T*>(block->data + i * sizeof(T));
+                T* element = reinterpret_cast<T*>(block->data + i * sizeof(T));
                 element->~T();
                 (void)element;
             }
 
-            auto rawBlock = block->rawThis;
+            char* rawBlock = block->rawThis;
             block->~Block();
             std::free(rawBlock);
             block = nextBlock;
@@ -306,7 +306,7 @@ public:
 
         non_empty_front_block:
             // Front block not empty, dequeue from here
-            auto element = reinterpret_cast<T*>(frontBlock_->data + blockFront * sizeof(T));
+            T* element = reinterpret_cast<T*>(frontBlock_->data + blockFront * sizeof(T));
             result = std::move(*element);
             element->~T();
 
@@ -349,7 +349,7 @@ public:
 
             compiler_fence(memory_order_release); // Not strictly needed
 
-            auto element = reinterpret_cast<T*>(frontBlock_->data + nextBlockFront * sizeof(T));
+            T* element = reinterpret_cast<T*>(frontBlock_->data + nextBlockFront * sizeof(T));
 
             result = std::move(*element);
             element->~T();
@@ -427,7 +427,7 @@ public:
             fence(memory_order_acquire);
 
         non_empty_front_block:
-            auto element = reinterpret_cast<T*>(frontBlock_->data + blockFront * sizeof(T));
+            T* element = reinterpret_cast<T*>(frontBlock_->data + blockFront * sizeof(T));
             element->~T();
 
             blockFront = (blockFront + 1) & frontBlock_->sizeMask;
@@ -460,7 +460,7 @@ public:
 
             compiler_fence(memory_order_release);
 
-            auto element = reinterpret_cast<T*>(frontBlock_->data + nextBlockFront * sizeof(T));
+            T* element = reinterpret_cast<T*>(frontBlock_->data + nextBlockFront * sizeof(T));
             element->~T();
 
             nextBlockFront = (nextBlockFront + 1) & frontBlock_->sizeMask;
@@ -587,9 +587,9 @@ private:
                 tailBlock = tailBlockNext;
             } else if (canAlloc == CanAlloc) {
                 // tailBlock is full and there's no free block ahead; create a new block
-                auto newBlockSize =
+                size_t newBlockSize =
                     largestBlockSize >= MAX_BLOCK_SIZE ? largestBlockSize : largestBlockSize * 2;
-                auto newBlock = make_block(newBlockSize);
+                Block* newBlock = make_block(newBlockSize);
                 if (newBlock == nullptr) {
                     // Could not allocate a block!
                     return false;
@@ -708,15 +708,15 @@ private:
 
     static Block* make_block(size_t capacity) AE_NO_TSAN {
         // Allocate enough memory for the block itself, as well as all the elements it will contain
-        auto size = sizeof(Block) + std::alignment_of<Block>::value - 1;
+        size_t size = sizeof(Block) + std::alignment_of<Block>::value - 1;
         size += sizeof(T) * capacity + std::alignment_of<T>::value - 1;
-        auto newBlockRaw = static_cast<char*>(std::malloc(size));
+        char* newBlockRaw = static_cast<char*>(std::malloc(size));
         if (newBlockRaw == nullptr) {
             return nullptr;
         }
 
-        auto newBlockAligned = align_for<Block>(newBlockRaw);
-        auto newBlockData = align_for<T>(newBlockAligned + sizeof(Block));
+        char* newBlockAligned = align_for<Block>(newBlockRaw);
+        char* newBlockData = align_for<T>(newBlockAligned + sizeof(Block));
         return new (newBlockAligned) Block(capacity, newBlockRaw, newBlockData);
     }
 

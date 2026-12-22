@@ -24,7 +24,7 @@ void DeviceSinkCommand::Process(const AudioRenderer::CommandListProcessor& proce
     constexpr s32 min = std::numeric_limits<s16>::min();
     constexpr s32 max = std::numeric_limits<s16>::max();
 
-    auto stream{processor.GetOutputSinkStream()};
+    Sink::SinkStream* stream{processor.GetOutputSinkStream()};
     stream->SetSystemChannels(input_count);
 
     Sink::SinkBuffer out_buffer{
@@ -38,7 +38,7 @@ void DeviceSinkCommand::Process(const AudioRenderer::CommandListProcessor& proce
                                               sample_buffer_count};
     std::array<s16, TargetSampleCount * MaxChannels> samples{};
     for (u32 channel = 0; channel < input_count; channel++) {
-        const auto offset{inputs[channel] * out_buffer.frames};
+        const u64 offset{inputs[channel] * out_buffer.frames};
 
         for (u32 index = 0; index < out_buffer.frames; index++) {
             samples[index * input_count + channel] =

@@ -19,8 +19,8 @@ u32 OpusDecodeObject::GetWorkBufferSize(u32 channel_count) {
 }
 
 OpusDecodeObject& OpusDecodeObject::Initialize(u64 buffer, u64 buffer2) {
-    auto* new_decoder = reinterpret_cast<OpusDecodeObject*>(buffer);
-    auto* comparison = reinterpret_cast<OpusDecodeObject*>(buffer2);
+    OpusDecodeObject* new_decoder = reinterpret_cast<OpusDecodeObject*>(buffer);
+    OpusDecodeObject* comparison = reinterpret_cast<OpusDecodeObject*>(buffer2);
 
     if (new_decoder->magic == DecodeObjectMagic) {
         if (!new_decoder->initialized ||
@@ -92,7 +92,7 @@ s32 OpusDecodeObject::Decode(u32& out_sample_count, u64 output_data, u64 output_
         return OPUS_INVALID_STATE;
     }
 
-    auto ret_code_or_samples = opus_decode(
+    s32 ret_code_or_samples = opus_decode(
         decoder, reinterpret_cast<const u8*>(input_data), static_cast<opus_int32>(input_data_size),
         reinterpret_cast<opus_int16*>(output_data), static_cast<opus_int32>(output_data_size), 0);
 

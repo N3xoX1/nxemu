@@ -56,7 +56,7 @@ private:
         constexpr std::chrono::microseconds period{TargetSampleCount * 1'000'000ULL /
                                                    TargetSampleRate};
         std::vector<s16> block(TargetSampleCount * GetDeviceChannels());
-        auto next = std::chrono::steady_clock::now();
+        std::chrono::steady_clock::time_point next = std::chrono::steady_clock::now();
         while (!stop_token.stop_requested()) {
             next += period;
             std::this_thread::sleep_until(next);
@@ -110,12 +110,12 @@ public:
     }
     void SetDeviceVolume(f32 volume) override {
         device_volume = volume;
-        for (auto& stream : sink_streams) {
+        for (SinkStreamPtr& stream : sink_streams) {
             stream->SetDeviceVolume(volume);
         }
     }
     void SetSystemVolume(f32 volume) override {
-        for (auto& stream : sink_streams) {
+        for (SinkStreamPtr& stream : sink_streams) {
             stream->SetSystemVolume(volume);
         }
     }

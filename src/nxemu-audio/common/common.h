@@ -90,13 +90,13 @@ constexpr bool IsChannelCountValid(u16 channel_count) {
 }
 
 constexpr void UseOldChannelMapping(std::span<s16> inputs, std::span<s16> outputs) {
-    constexpr auto old_center{static_cast<u32>(OldChannels::Center)};
-    constexpr auto new_center{static_cast<u32>(Channels::Center)};
-    constexpr auto old_lfe{static_cast<u32>(OldChannels::LFE)};
-    constexpr auto new_lfe{static_cast<u32>(Channels::LFE)};
+    constexpr u32 old_center{static_cast<u32>(OldChannels::Center)};
+    constexpr u32 new_center{static_cast<u32>(Channels::Center)};
+    constexpr u32 old_lfe{static_cast<u32>(OldChannels::LFE)};
+    constexpr u32 new_lfe{static_cast<u32>(Channels::LFE)};
 
-    auto center{inputs[old_center]};
-    auto lfe{inputs[old_lfe]};
+    s16 center{inputs[old_center]};
+    s16 lfe{inputs[old_lfe]};
     inputs[old_center] = inputs[new_center];
     inputs[old_lfe] = inputs[new_lfe];
     inputs[new_center] = center;

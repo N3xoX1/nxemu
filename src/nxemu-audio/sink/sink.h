@@ -180,25 +180,28 @@ protected:
         return channels;
     }
 
+    /// Opens every stream in one layout and returns the fewest channels one got.
+    u32 OpenStreams(const std::vector<SinkStreamPtr>& streams, u32 layout) {
+        u32 opened = layout;
+        playback_closed = false;
+        for (const SinkStreamPtr& stream : streams) {
+            const u32 got = stream->SetDeviceChannels(layout);
+            if (got == 0) {
+                // No hardware stream: the output is tried again at a later check.
+                playback_closed = true;
+            } else {
+                opened = std::min(opened, got);
+            }
+        }
+        return opened;
+    }
+
     /// Reopens the playback streams of a backend, all in one layout. Needs its streams lock.
     u32 ReopenStreams(const std::vector<SinkStreamPtr>& streams, u32 channels) {
-        u32 opened = channels;
-        const auto open_all = [&](u32 layout) {
-            playback_closed = false;
-            for (const auto& stream : streams) {
-                const u32 got = stream->SetDeviceChannels(layout);
-                if (got == 0) {
-                    // No hardware stream: the output is tried again at a later check.
-                    playback_closed = true;
-                } else {
-                    opened = std::min(opened, got);
-                }
-            }
-        };
-        open_all(channels);
+        u32 opened = OpenStreams(streams, channels);
         if (opened < channels) {
             // One stream fell back to stereo: the others follow, so that all play the same.
-            open_all(opened);
+            opened = OpenStreams(streams, opened);
         }
         device_channels.store(opened, std::memory_order_relaxed);
         return opened;
@@ -219,7 +222,7 @@ protected:
     /// What the playing playback streams of a backend receive and play. Needs its streams lock.
     static PlayingChannels PlayingChannelsOf(const std::vector<SinkStreamPtr>& streams) {
         PlayingChannels playing{};
-        for (const auto& stream : streams) {
+        for (const SinkStreamPtr& stream : streams) {
             if (stream && stream->GetType() != StreamType::In && !stream->IsPaused()) {
                 playing.source = std::max(playing.source, stream->GetSystemChannels());
                 const u32 output = stream->GetDeviceChannels();
