@@ -9,6 +9,10 @@
 #include "core/hle_execution_time.h"
 #include "os_settings.h"
 
+#ifdef __linux__
+#include <sys/prctl.h>
+#endif
+
 #ifdef _WIN32
 #include <Windows.h>
 #undef CreateEvent
@@ -107,7 +111,15 @@ CoreTiming::~CoreTiming() {
 void CoreTiming::ThreadEntry(CoreTiming& instance) {
     static constexpr char name[] = "HostTiming";
     Common::SetCurrentThreadName(name);
+#ifdef __ANDROID__
+    Common::SetCurrentThreadPriority(Common::ThreadPriority::VeryHigh);
+#else
     Common::SetCurrentThreadPriority(Common::ThreadPriority::High);
+#endif
+#ifdef __linux__
+    // Linux wakes a sleeping thread up to 50 us late by default, which delays every guest timer
+    prctl(PR_SET_TIMERSLACK, 1UL);
+#endif
     instance.on_thread_init();
     instance.ThreadLoop();
 }

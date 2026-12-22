@@ -237,7 +237,7 @@ void Scheduler::WorkerThread(std::stop_token stop_token) {
 #ifdef NXEMU_VK_PASS_PROFILE
     gpu_timer->StartWorker();
 #endif
-#ifdef __APPLE__
+#if defined(__APPLE__) || defined(__ANDROID__)
     Common::SetCurrentThreadPriority(Common::ThreadPriority::Critical);
 #endif
 
