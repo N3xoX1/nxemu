@@ -7,14 +7,25 @@
 #include "common/sha256.h"
 #include <algorithm>
 #include <array>
+#include <atomic>
+#include <cerrno>
 #include <chrono>
+#include <cstdio>
 #include <fstream>
 #include <map>
 #include <mutex>
 #include <set>
 #include <stdexcept>
+#include <system_error>
+#include <utility>
 #ifdef _WIN32
 #include <windows.h>
+#include <fcntl.h>
+#include <io.h>
+#include <sys/stat.h>
+#else
+#include <fcntl.h>
+#include <unistd.h>
 #endif
 #ifdef _MSC_VER
 #include <share.h>
@@ -77,7 +88,88 @@ void KeepTail(std::string& tail, std::string_view written) {
     tail += written;
     if (tail.size() > TailBytes) tail.erase(0, tail.size() - TailBytes);
 }
-struct ContextIndex { std::set<std::string> ids; size_t valid_bytes{}; std::filesystem::file_time_type modified{}; std::string tail; };
+struct ContextIndex { std::set<std::string, std::less<>> ids; size_t valid_bytes{}; std::filesystem::file_time_type modified{}; std::string tail; };
+
+std::FILE* OpenExclusiveStaging(const std::filesystem::path& base, std::filesystem::path& staging_out) {
+    static std::atomic<u64> serial{};
+    for (unsigned attempt = 0; attempt < 64; ++attempt) {
+        std::filesystem::path candidate = base;
+        if (attempt == 0) {
+            candidate += ".tmp";
+            std::error_code dir_error;
+            if (std::filesystem::is_directory(candidate, dir_error)) {
+                throw std::system_error(EISDIR, std::generic_category(),
+                                        "Create temporary local shader cache");
+            }
+        } else {
+            candidate += ".tmp." + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()) +
+                         "." + std::to_string(serial.fetch_add(1, std::memory_order_relaxed));
+        }
+#ifdef _WIN32
+        const int fd = _wopen(candidate.c_str(), _O_CREAT | _O_EXCL | _O_WRONLY | _O_BINARY,
+                              _S_IREAD | _S_IWRITE);
+#else
+        const int fd = ::open(candidate.c_str(), O_CREAT | O_EXCL | O_WRONLY | O_CLOEXEC, 0600);
+#endif
+        if (fd < 0) {
+            if (errno == EEXIST) continue;
+            throw std::system_error(errno ? errno : EIO, std::generic_category(),
+                                    "Create temporary local shader cache");
+        }
+#ifdef _WIN32
+        std::FILE* file = _fdopen(fd, "wb");
+#else
+        std::FILE* file = ::fdopen(fd, "wb");
+#endif
+        if (!file) {
+            const int error = errno;
+#ifdef _WIN32
+            _close(fd);
+#else
+            ::close(fd);
+#endif
+            std::error_code ignored;
+            std::filesystem::remove(candidate, ignored);
+            throw std::system_error(error ? error : EIO, std::generic_category(),
+                                    "Open temporary local shader cache");
+        }
+        staging_out = std::move(candidate);
+        return file;
+    }
+    throw std::runtime_error("Cannot create unique temporary local shader cache");
+}
+
+void DurableCommitFile(std::FILE* file) {
+    errno = 0;
+    if (std::fflush(file) != 0) {
+        throw std::system_error(errno ? errno : EIO, std::generic_category(),
+                                "Flush local shader cache");
+    }
+    int result{};
+    do {
+#ifdef _WIN32
+        result = _commit(_fileno(file));
+#else
+        result = ::fsync(::fileno(file));
+#endif
+    } while (result != 0 && errno == EINTR);
+    if (result != 0) {
+        throw std::system_error(errno ? errno : EIO, std::generic_category(),
+                                "Commit local shader cache");
+    }
+}
+
+void AtomicReplaceFile(const std::filesystem::path& source, const std::filesystem::path& target) {
+#ifdef _WIN32
+    if (!MoveFileExW(source.c_str(), target.c_str(),
+                     MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH)) {
+        const std::error_code error{static_cast<int>(GetLastError()), std::system_category()};
+        throw std::filesystem::filesystem_error("Replace local shader cache", source, target, error);
+    }
+#else
+    std::filesystem::rename(source, target);
+#endif
+}
 // One index per game version and cache file ("vulkan.idx" for vulkan.nxc), in
 // that version's folder next to its recording. NXCTX002 names its full context
 // so the folder can be identified from it alone.
@@ -173,11 +265,11 @@ void AppendContext(const std::filesystem::path& cache, std::string_view context,
 struct Index
 {
     size_t valid_bytes{};
-    std::map<std::string, std::shared_ptr<const std::string>> code;
-    std::map<std::string, SharedShaderBytes> environments;
-    std::map<std::string, size_t> code_sizes;
-    std::set<std::string> pipelines;
-    std::map<std::string, std::string> pipeline_envs;
+    std::map<std::string, std::shared_ptr<const std::string>, std::less<>> code;
+    std::map<std::string, SharedShaderBytes, std::less<>> environments;
+    std::map<std::string, size_t, std::less<>> code_sizes;
+    std::set<std::string, std::less<>> pipelines;
+    std::map<std::string, std::string, std::less<>> pipeline_envs;
     std::vector<Record> records;
 };
 std::string Header(u32 abi)
@@ -249,28 +341,29 @@ Index Parse(const std::filesystem::path & path, u32 abi, bool records, const Rea
         if (type == 1)
         {
             if (data.empty() || data.size() % 8 != 0 || data.size() > 1024 * 1024) return false;
-            if (!index.code.contains(std::string(id)))
+            if (!index.code.contains(id))
             {
                 Check(data.size() <= limits.index_bytes - table_bytes);
                 table_bytes += data.size();
                 if (collect && layout) layout->loose.push_back({type, cursor});
-                index.code_sizes.emplace(id, data.size());
-                index.code.emplace(id, records ? std::make_shared<const std::string>(std::move(data)) : nullptr);
+                index.code_sizes.emplace(std::string(id), data.size());
+                index.code.emplace(std::string(id), records ? std::make_shared<const std::string>(std::move(data)) : nullptr);
             }
         }
         else if (type == 2)
         {
             if (data.size() < EnvHeader + 32) return false;
-            const std::map<std::string, std::shared_ptr<const std::string>>::iterator found = index.code.find(data.substr(EnvHeader, 32));
+            const std::string_view code_ref{std::string_view(data).substr(EnvHeader, 32)};
+            const std::map<std::string, std::shared_ptr<const std::string>, std::less<>>::iterator found = index.code.find(code_ref);
             if (found == index.code.end() || Get(data, 0, 8) != index.code_sizes.at(found->first)) return false;
-            if (!index.environments.contains(std::string(id)))
+            if (!index.environments.contains(id))
             {
                 const size_t expanded = data.size() - 32;
                 Check(expanded <= limits.index_bytes - table_bytes);
                 table_bytes += expanded;
                 if (collect && layout) layout->loose.push_back({type, cursor});
                 SharedShaderBytes env = records ? SharedShaderBytes::FromStore(data,found->second) : SharedShaderBytes{};
-                index.environments.emplace(id, std::move(env));
+                index.environments.emplace(std::string(id), std::move(env));
             }
         }
         else
@@ -281,9 +374,9 @@ Index Parse(const std::filesystem::path & path, u32 abi, bool records, const Rea
             const size_t key_size = static_cast<size_t>(Get(data, 4 + 32 * count, 4));
             if (key_size == 0 || key_size > 65536 || data.size() != 8 + 32 * count + key_size) return false;
             for (size_t i = 0; i < count; ++i)
-                if (!index.environments.contains(data.substr(4 + 32 * i, 32))) return false;
+                if (!index.environments.contains(std::string_view(data).substr(4 + 32 * i, 32))) return false;
             const bool fresh = index.pipelines.emplace(id).second;
-            if (fresh) index.pipeline_envs.emplace(id, data.substr(0, 4 + 32 * count));
+            if (fresh) index.pipeline_envs.emplace(std::string(id), data.substr(0, 4 + 32 * count));
             if (collect && layout && fresh) layout->loose.push_back({type, cursor});
             if (records && fresh)
             {
@@ -292,7 +385,9 @@ Index Parse(const std::filesystem::path & path, u32 abi, bool records, const Rea
                 {
                     Check(sizeof(SharedShaderBytes) <= limits.record_bytes - record_bytes);
                     record_bytes += sizeof(SharedShaderBytes);
-                    record.environments.push_back(index.environments.at(data.substr(4 + 32 * i, 32)));
+                    const std::map<std::string, SharedShaderBytes, std::less<>>::iterator env_it =
+                        index.environments.find(std::string_view(data).substr(4 + 32 * i, 32));
+                    record.environments.push_back(env_it->second);
                 }
                 Check(key_size <= limits.record_bytes - record_bytes);
                 record_bytes += key_size;
@@ -416,7 +511,7 @@ void SyncWriter(const std::filesystem::path& path,u32 shader_abi) {
             // as the legacy cache did, instead of failing every later append.
             std::filesystem::path previous = path;
             previous += ".old";
-            std::filesystem::rename(path, previous);
+            AtomicReplaceFile(path, previous);
         }
         else if (writer.index.valid_bytes != size)
             std::filesystem::resize_file(path, writer.index.valid_bytes);
@@ -430,7 +525,10 @@ std::vector<Record> Read(const std::filesystem::path & path, u32 shader_abi, con
                          std::set<std::string>* record_ids)
 {
     Index parsed=Parse(path, shader_abi, true, limits);
-    if(record_ids)*record_ids=std::move(parsed.pipelines);
+    if(record_ids) {
+        record_ids->clear();
+        for (const std::string& id : parsed.pipelines) record_ids->insert(id);
+    }
     return std::move(parsed.records);
 }
 void Append(const std::filesystem::path & path, u32 shader_abi, const Record & record,
@@ -543,7 +641,7 @@ bool AliasRecord(const std::filesystem::path& path, u32 shader_abi,
     std::scoped_lock lock(writer_mutex);
     Check(source_record_id.size() == 32 && !new_key.empty() && new_key.size() <= 65536);
     SyncWriter(path, shader_abi);
-    const std::map<std::string, std::string>::iterator found = writer.index.pipeline_envs.find(source_record_id);
+    const std::map<std::string, std::string, std::less<>>::iterator found = writer.index.pipeline_envs.find(source_record_id);
     if (found == writer.index.pipeline_envs.end()) {
         return false;
     }
@@ -600,6 +698,11 @@ bool AliasRecord(const std::filesystem::path& path, u32 shader_abi,
 }
 
 bool Compact(const std::filesystem::path& path, u32 shader_abi, size_t min_loose_bytes) {
+    return Compact(path, shader_abi, min_loose_bytes, nullptr);
+}
+
+bool Compact(const std::filesystem::path& path, u32 shader_abi, size_t min_loose_bytes,
+             const CompactHooks* hooks) {
     std::scoped_lock lock(writer_mutex);
     CloseHeldStore();
     if (!std::filesystem::exists(path)) return false;
@@ -632,15 +735,21 @@ bool Compact(const std::filesystem::path& path, u32 shader_abi, size_t min_loose
     // Blocks are copied as they are. The other frames become new blocks, each
     // kind together (code, then environments, then pipelines: every frame still
     // follows what it names), which compresses about twice as well.
-    std::filesystem::path staging = path;
-    staging += ".tmp";
+    std::filesystem::path staging;
+    std::FILE* file{OpenExclusiveStaging(path, staging)};
+    size_t total_written{};
     try
     {
         std::ifstream in(path, std::ios::binary);
-        std::ofstream file(staging, std::ios::binary | std::ios::trunc);
         const auto write = [&](std::string_view bytes) {
-            file.write(bytes.data(), static_cast<std::streamsize>(bytes.size()));
-            Check(bool(file));
+            if (bytes.empty()) return;
+            errno = 0;
+            if (std::fwrite(bytes.data(), 1, bytes.size(), file) != bytes.size()) {
+                throw std::system_error(errno ? errno : EIO, std::generic_category(),
+                                        "Write local shader cache");
+            }
+            total_written += bytes.size();
+            if (hooks && hooks->on_write) hooks->on_write(total_written);
         };
         write(Header(shader_abi));
         // Copy existing blocks in bounded chunks instead of retaining the output.
@@ -691,16 +800,22 @@ bool Compact(const std::filesystem::path& path, u32 shader_abi, size_t min_loose
             if (block.size() >= BlockTarget) flush();
         }
         flush();
-        file.flush();
-        Check(bool(file));
-        file.close();
-        Check(bool(file));
+        if (hooks && hooks->on_commit) hooks->on_commit();
+        DurableCommitFile(file);
+        errno = 0;
+        if (std::fclose(std::exchange(file, nullptr)) != 0) {
+            throw std::system_error(errno ? errno : EIO, std::generic_category(),
+                                    "Close local shader cache");
+        }
         in.close();
-        // Written aside and renamed over the store: a crash keeps the old file.
-        std::filesystem::rename(staging, path);
+        // Written exclusively to a unique sibling, durably committed, and replaced atomically:
+        // any crash or failed replacement preserves the prior store intact.
+        if (hooks && hooks->on_replace) hooks->on_replace(staging, path);
+        AtomicReplaceFile(staging, path);
     }
     catch (...)
     {
+        if (file) std::fclose(file);
         std::error_code error;
         std::filesystem::remove(staging, error);
         throw;
@@ -729,7 +844,9 @@ std::filesystem::path ContextIndexPath(const std::filesystem::path& path, std::s
 }
 
 std::set<std::string> ReadContext(const std::filesystem::path& path, std::string_view context, bool generated) {
-    return ParseContext(ContextPath(path,context,false,generated),context).ids;
+    const std::set<std::string, std::less<>> ids{
+        ParseContext(ContextPath(path, context, false, generated), context).ids};
+    return std::set<std::string>(ids.begin(), ids.end());
 }
 
 } // namespace VideoCommon::CacheStore

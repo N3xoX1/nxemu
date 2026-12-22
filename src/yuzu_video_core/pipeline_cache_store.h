@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #pragma once
 #include <filesystem>
+#include <functional>
 #include <span>
 #include <string>
 #include <vector>
@@ -54,10 +55,20 @@ bool AliasRecord(const std::filesystem::path& path, u32 shader_abi,
                  std::string_view context = {}, bool generated = false);
 // The records of a version: recorded ones, or with generated those of synthetic recipes.
 std::set<std::string> ReadContext(const std::filesystem::path& path, std::string_view context, bool generated = false);
+// Optional failure-injection hooks for testing interrupted writes and failed replacements
+// directly on the real Compact() path. Production callers pass nullptr.
+struct CompactHooks {
+    std::function<void(size_t bytes_written)> on_write;
+    std::function<void()> on_commit;
+    std::function<void(const std::filesystem::path& staging, const std::filesystem::path& target)>
+        on_replace;
+};
 // While loading, never while playing: regroups the frames appended since the
 // last call into compressed blocks once they reach min_loose_bytes. Returns true
 // when the file was rewritten.
 bool Compact(const std::filesystem::path& path, u32 shader_abi, size_t min_loose_bytes = 1024 * 1024);
+bool Compact(const std::filesystem::path& path, u32 shader_abi, size_t min_loose_bytes,
+             const CompactHooks* hooks);
 // Where the associations of one version are kept; empty when it has none yet.
 std::filesystem::path ContextIndexPath(const std::filesystem::path& path, std::string_view context);
 } // namespace VideoCommon::CacheStore
