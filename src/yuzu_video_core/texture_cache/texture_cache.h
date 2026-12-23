@@ -231,8 +231,7 @@ void TextureCache<P>::PollGCReadbacks()
                 NewerOverlapGuard guard{*this, id, image, image.gpu_write_tick};
                 if (!guard.Covered())
                 {
-                    SwizzleImage(*owner->second.gpu_memory, image.gpu_addr, image.info, copies,
-                                 readback.map.mapped_span, swizzle_data_buffer);
+                    WriteBackImage(*owner->second.gpu_memory, image, copies, readback.map.mapped_span);
                 }
                 if (True(image.flags & ImageFlagBits::Tracked))
                 {
@@ -505,8 +504,7 @@ void TextureCache<P>::RunGarbageCollector()
             NewerOverlapGuard guard{*this, image_id, image, image.gpu_write_tick};
             if (!guard.Covered())
             {
-                SwizzleImage(*image_gpu_memory, image.gpu_addr, image.info, copies,
-                             map.mapped_span, swizzle_data_buffer);
+                WriteBackImage(*image_gpu_memory, image, copies, map.mapped_span);
             }
         }
         if (True(image.flags & ImageFlagBits::Tracked))
@@ -2575,7 +2573,17 @@ void TextureCache<P>::WriteMemory(DAddr cpu_addr, size_t size, bool keep_tracked
     {
         UntrackRuntimeDescriptorTables();
     }
-    ForEachImageInRegion(cpu_addr, size, [this, keep_tracked](ImageId image_id, Image & image) {
+    ForEachImageInRegion(cpu_addr, size, [this, cpu_addr, size, keep_tracked](ImageId image_id, Image & image) {
+        if (keep_tracked && False(image.flags & ImageFlagBits::Sparse)) {
+            const DAddr begin = std::max<DAddr>(cpu_addr, image.cpu_addr);
+            const DAddr end = std::min<DAddr>(cpu_addr + size, image.cpu_addr_end);
+            if (begin < end) {
+                image.dirty_spans.Add(static_cast<u32>(begin - image.cpu_addr),
+                                      static_cast<u32>(end - image.cpu_addr));
+            }
+        } else {
+            image.dirty_spans.MarkFull();
+        }
         MarkImageCpuModified(image_id, image, keep_tracked);
     });
 }
@@ -2614,11 +2622,8 @@ void TextureCache<P>::UpdateImagesFromBuffer(DAddr cpu_addr, size_t size, Buffer
             if (image.cpu_addr != cpu_addr || image.guest_size_bytes > size ||
                 size - image.guest_size_bytes > MAX_BINDING_PADDING ||
                 True(image.flags & ImageFlagBits::Remapped) ||
-                True(image.flags & ImageFlagBits::Sparse))
-            {
-                return;
-            }
-            if (!image.UploadSwizzledFromBuffer(buffer, buffer_offset))
+                True(image.flags & ImageFlagBits::Sparse) ||
+                !image.UploadSwizzledFromBuffer(buffer, buffer_offset))
             {
                 return;
             }
@@ -2629,6 +2634,7 @@ void TextureCache<P>::UpdateImagesFromBuffer(DAddr cpu_addr, size_t size, Buffer
                 {
                     TrackImage(image, id);
                 }
+                ClearDirtySpans(image);
             }
             MarkModification(image, id);
         });
@@ -2687,10 +2693,9 @@ void TextureCache<P>::DownloadMemory(DAddr cpu_addr, size_t size, bool native_re
         return slot_images[lhs].modification_tick < slot_images[rhs].modification_tick;
     });
     // Keep independent staging allocations alive until their shared GPU fence completes.
-    // A 16 KiB native fault can overlap many tiny images; waiting once per image
-    // serializes CPU and GPU even though every copy belongs to the same read request.
+    // Waiting once per image serializes CPU and GPU when a readback spans multiple images.
     static const bool batch_native = std::getenv("NXEMU_NCE_BATCH_READBACK") != nullptr;
-    if (native_read && batch_native)
+    if (images.size() > 1 || (native_read && batch_native))
     {
         constexpr size_t MAX_BATCH_BYTES = 64_MiB;
         constexpr size_t MAX_BATCH_IMAGES = 64;
@@ -2709,8 +2714,7 @@ void TextureCache<P>::DownloadMemory(DAddr cpu_addr, size_t size, bool native_re
                     runtime.FreeDeferredStagingBuffer(map);
                     continue;
                 }
-                SwizzleImage(*image_memory, image.gpu_addr, image.info, FullDownloadCopies(image.info),
-                             map.mapped_span, swizzle_data_buffer);
+                WriteBackImage(*image_memory, image, FullDownloadCopies(image.info), map.mapped_span);
                 image.published_tick = image.modification_tick;
                 image.published_observed_pages = false;
                 MarkReadbackSynchronized(image);
@@ -2751,8 +2755,7 @@ void TextureCache<P>::DownloadMemory(DAddr cpu_addr, size_t size, bool native_re
         {
             continue;
         }
-        SwizzleImage(*image_memory, image.gpu_addr, image.info, copies, map.mapped_span,
-                     swizzle_data_buffer);
+        WriteBackImage(*image_memory, image, copies, map.mapped_span);
         image.published_tick = image.modification_tick;
         image.published_observed_pages = false;
         MarkReadbackSynchronized(image);
@@ -2879,8 +2882,7 @@ void TextureCache<P>::UnmapGPUMemory(size_t as_id, GPUVAddr gpu_addr, size_t siz
         {
             const Image & image = slot_images[id];
             const boost::container::small_vector<BufferImageCopy, 16> copies = FullDownloadCopies(image.info);
-            SwizzleImage(*this->GetFromID(as_id), image.gpu_addr, image.info, copies, map.mapped_span,
-                         swizzle_data_buffer);
+            WriteBackImage(*this->GetFromID(as_id), image, copies, map.mapped_span);
             runtime.FreeDeferredStagingBuffer(map);
         }
         downloads.clear();
@@ -3521,6 +3523,11 @@ bool TextureCache<P>::PublishObservedReadback(const ImageBase & image,
                                         memory_owner->WriteBlockForGpuReadback(
                                             image.gpu_addr + offset, swizzle_data_buffer.data(), size);
                                     }
+                                    if (coherence_manager)
+                                    {
+                                        coherence_manager->Readbacks().Record(image.cpu_addr + offset, size,
+                                                                              image.resource_uid.Get());
+                                    }
                                 });
     if (profile)
     {
@@ -3698,8 +3705,7 @@ void TextureCache<P>::PopAsyncFlushes()
                 {
                     if (Tegra::MemoryManager * const image_memory = ImageGpuMemory(image))
                     {
-                        SwizzleImage(*image_memory, image.gpu_addr, image.info, copies, download_span,
-                                     swizzle_data_buffer);
+                        WriteBackImage(*image_memory, image, copies, download_span);
                     }
                     else
                     {
@@ -3774,8 +3780,7 @@ void TextureCache<P>::PopAsyncFlushes()
                 {
                     if (Tegra::MemoryManager * const image_memory = ImageGpuMemory(image))
                     {
-                        SwizzleImage(*image_memory, image.gpu_addr, image.info, copies, download_span,
-                                     swizzle_data_buffer);
+                        WriteBackImage(*image_memory, image, copies, download_span);
                     }
                 }
             }
@@ -4066,6 +4071,26 @@ void TextureCache<P>::DownloadImageIntoBuffer(typename TextureCache<P>::Image * 
 }
 
 template <class P>
+void TextureCache<P>::ClearDirtySpans(ImageBase& image) {
+    image.dirty_spans.Clear();
+    image.guest_readback_serial = coherence_manager ? coherence_manager->Readbacks().Serial() : 0;
+}
+
+template <class P>
+void TextureCache<P>::WriteBackImage(Tegra::MemoryManager& image_memory, const ImageBase& image,
+                                     std::span<const BufferImageCopy> copies,
+                                     std::span<const u8> memory) {
+    SwizzleImage(image_memory, image.gpu_addr, image.info, copies, memory, swizzle_data_buffer);
+    if (!coherence_manager) {
+        return;
+    }
+    for (const std::pair<DAddr, size_t>& range :
+         image_memory.GetSubmappedDeviceRange(image.gpu_addr, image.guest_size_bytes)) {
+        coherence_manager->Readbacks().Record(range.first, range.second, image.resource_uid.Get());
+    }
+}
+
+template <class P>
 void TextureCache<P>::RefreshContents(Image & image, ImageId image_id)
 {
     if (False(image.flags & ImageFlagBits::CpuModified))
@@ -4073,6 +4098,9 @@ void TextureCache<P>::RefreshContents(Image & image, ImageId image_id)
         // Only upload modified images
         return;
     }
+    const DirtySpanTracker pending_dirty = image.dirty_spans;
+    const u64 pending_serial = image.guest_readback_serial;
+    ClearDirtySpans(image);
     InvalidateAliasPublications(image);
     image.flags &= ~ImageFlagBits::CpuModified;
     if (False(image.flags & ImageFlagBits::Tracked))
@@ -4096,12 +4124,83 @@ void TextureCache<P>::RefreshContents(Image & image, ImageId image_id)
         QueueAsyncDecode(image, image_id);
         return;
     }
+    if (UploadPartialImageContents(image, pending_dirty, pending_serial)) {
+        return;
+    }
     if (UploadInChunks(image)) {
         return;
     }
     AsyncBuffer staging = runtime.UploadStagingBuffer(MapSizeBytes(image));
     UploadImageContents(image, staging);
     runtime.InsertUploadMemoryBarrier();
+}
+
+template <class P>
+bool TextureCache<P>::UploadPartialImageContents(Image& image, DirtySpanTracker dirty_spans,
+                                                 u64 readback_serial) {
+    constexpr u64 max_size = 32_MiB;
+    constexpr ImageFlagBits excluded = ImageFlagBits::Sparse | ImageFlagBits::Converted |
+                                       ImageFlagBits::AcceleratedUpload | ImageFlagBits::Rescaled |
+                                       ImageFlagBits::AsynchronousDecode;
+    if (dirty_spans.IsFull() || dirty_spans.Empty() || True(image.flags & excluded) ||
+        image.info.num_samples > 1 || !coherence_manager) {
+        return false;
+    }
+    // Vulkan reads the stencil of a combined format at one byte per texel, from the same offset as
+    // the depth: which bytes it takes depends on how the upload is split.
+    if (VideoCore::Surface::GetFormatType(image.info.format) ==
+        VideoCore::Surface::SurfaceType::DepthStencil) {
+        return false;
+    }
+    // The spans are offsets in device memory. Only TIC images get the Sparse flag, so a render
+    // target can still be split there: its writes past the first piece are not in the spans.
+    const std::optional<DAddr> device_addr = gpu_memory->GpuToCpuAddress(image.gpu_addr);
+    if (!device_addr || *device_addr != image.cpu_addr ||
+        !gpu_memory->IsContinuousRange(image.gpu_addr, image.guest_size_bytes)) {
+        return false;
+    }
+    // Readbacks of other resources change this guest memory without a WriteMemory
+    if (!coherence_manager->Readbacks().ForEachSince(
+            readback_serial, image.cpu_addr, image.cpu_addr_end, image.resource_uid.Get(),
+            [&](DAddr begin, DAddr end) {
+                dirty_spans.Add(static_cast<u32>(begin - image.cpu_addr),
+                                static_cast<u32>(end - image.cpu_addr));
+            })) {
+        return false;
+    }
+    const u64 full_size = MapSizeBytes(image);
+    if (image.info.type == ImageType::Linear) {
+        const boost::container::small_vector<BufferImageCopy, 16> copies =
+            PitchLinearRowCopies(image.info, dirty_spans.Spans());
+        if (copies.empty()) {
+            return false;
+        }
+        const u64 total_size = copies.back().buffer_offset + copies.back().buffer_size;
+        if (total_size >= full_size || total_size > max_size) {
+            return false;
+        }
+        AsyncBuffer staging = runtime.UploadStagingBuffer(total_size);
+        for (const BufferImageCopy& copy : copies) {
+            const u64 guest_offset = static_cast<u64>(copy.image_offset.y) * image.info.pitch;
+            gpu_memory->ReadBlockUnsafe(image.gpu_addr + guest_offset,
+                                        staging.mapped_span.data() + copy.buffer_offset,
+                                        copy.buffer_size);
+        }
+        image.UploadMemory(staging, copies);
+        runtime.InsertUploadMemoryBarrier();
+        return true;
+    }
+    const UnswizzlePlan plan =
+        PlanUnswizzleImageSpans(image.gpu_addr, image.info, dirty_spans.Spans());
+    if (!plan.layout_valid || plan.copies.empty() || plan.total_host_bytes >= full_size ||
+        plan.total_host_bytes > max_size) {
+        return false;
+    }
+    AsyncBuffer staging = runtime.UploadStagingBuffer(plan.total_host_bytes);
+    ExecuteUnswizzlePlan(*gpu_memory, plan, staging.mapped_span, swizzle_data_buffer);
+    image.UploadMemory(staging, plan.copies);
+    runtime.InsertUploadMemoryBarrier();
+    return true;
 }
 
 template <class P>
@@ -4122,7 +4221,6 @@ bool TextureCache<P>::UploadInChunks(Image& image) {
     if (!PlanUnswizzleImageRows(image.gpu_addr, image.info, 0, 1).layout_valid) {
         return false; // layout not handled: one staging buffer after all
     }
-    std::vector<u8> scratch;
     for (u64 offset = 0; offset < image.guest_size_bytes; offset += chunk_size) {
         const u64 end = std::min<u64>(offset + chunk_size, image.guest_size_bytes);
         const UnswizzlePlan plan = PlanUnswizzleImageRows(image.gpu_addr, image.info, offset, end);
@@ -4130,7 +4228,7 @@ bool TextureCache<P>::UploadInChunks(Image& image) {
             continue; // padding between levels or layers
         }
         AsyncBuffer staging = runtime.UploadStagingBuffer(plan.total_host_bytes);
-        ExecuteUnswizzlePlan(*gpu_memory, plan, staging.mapped_span, scratch);
+        ExecuteUnswizzlePlan(*gpu_memory, plan, staging.mapped_span, swizzle_data_buffer);
         image.UploadMemory(staging, plan.copies);
     }
     runtime.InsertUploadMemoryBarrier();
@@ -4848,6 +4946,7 @@ ImageId TextureCache<P>::JoinImages(const ImageInfo & info, GPUVAddr gpu_addr, D
         new_image.flags |= ImageFlagBits::GpuModified;
         UpdateNativeReadTracking(new_image, new_image_id);
         TrackImage(new_image, new_image_id);
+        ClearDirtySpans(new_image);
         runtime.TransitionImageLayout(new_image);
     }
     else
@@ -5885,6 +5984,8 @@ void TextureCache<P>::UntrackImage(ImageBase & image, ImageId image_id)
 {
     ASSERT(True(image.flags & ImageFlagBits::Tracked));
     image.flags &= ~ImageFlagBits::Tracked;
+    // From here the CPU writes to the image without a fault, so nothing reports what it changes
+    image.dirty_spans.MarkFull();
     UpdateNativeReadTracking(image, image_id);
     if (False(image.flags & ImageFlagBits::Sparse))
     {
@@ -6606,6 +6707,8 @@ void TextureCache<P>::PrepareImage(ImageId image_id, bool is_modification, bool 
         {
             TrackImage(image, image_id);
         }
+        // The GPU replaces the whole image: guest memory only becomes newer with later writes
+        ClearDirtySpans(image);
     }
     else
     {

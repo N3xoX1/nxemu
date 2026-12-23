@@ -797,6 +797,18 @@ private:
     /// Refresh the contents (pixel data) of an image
     void RefreshContents(Image& image, ImageId image_id);
 
+    /// Uploads only what the dirty spans cover, and what was written back to guest memory since
+    /// they were started. Returns false when the image needs a full upload.
+    bool UploadPartialImageContents(Image& image, DirtySpanTracker dirty_spans,
+                                    u64 readback_serial);
+
+    /// The image is up to date with guest memory, or replaces it
+    void ClearDirtySpans(ImageBase& image);
+
+    /// Writes the downloaded contents of an image to guest memory
+    void WriteBackImage(Tegra::MemoryManager& image_memory, const ImageBase& image,
+                        std::span<const BufferImageCopy> copies, std::span<const u8> memory);
+
     /// Uploads a large 2D image in 32 MiB chunks instead of one staging buffer of its size.
     bool UploadInChunks(Image& image);
 

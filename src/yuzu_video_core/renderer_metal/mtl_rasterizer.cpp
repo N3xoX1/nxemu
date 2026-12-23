@@ -2272,7 +2272,8 @@ void RasterizerMetal::InvalidateRegion(DAddr addr, u64 size, CacheType which) {
     InvalidatePendingOcclusion(addr, size);
     if (True(which & CacheType::TextureCache)) {
         std::scoped_lock lock{m_texture_cache.mutex};
-        m_texture_cache.WriteMemory(addr, size);
+        m_texture_cache.WriteMemory(addr, size,
+                                    VideoCore::gpu_thread_role == VideoCore::GpuThreadRole::Draw);
     }
     if (True(which & CacheType::BufferCache)) {
         std::scoped_lock lock{m_buffer_cache.mutex};
@@ -2307,11 +2308,12 @@ void RasterizerMetal::InvalidateSequences(
     }
     {
         std::scoped_lock lock{m_texture_cache.mutex};
+        const bool keep_tracked = VideoCore::gpu_thread_role == VideoCore::GpuThreadRole::Draw;
         for (const auto& [addr, size] : sequences) {
             if (addr == 0 || size == 0) {
                 continue;
             }
-            m_texture_cache.WriteMemory(addr, size);
+            m_texture_cache.WriteMemory(addr, size, keep_tracked);
         }
     }
     {
@@ -2615,6 +2617,10 @@ void RasterizerMetal::DrainPendingXfb(XfbDrain drain) {
             // WriteBlockUnsafe on purpose, the same bytes already reached the
             // cache buffer through the GPU gather, so no invalidation is wanted.
             gpu_memory->WriteBlockUnsafe(destination.guest_address, scratch.data(), total_bytes);
+            for (const std::pair<DAddr, size_t>& range :
+                 gpu_memory->GetSubmappedDeviceRange(destination.guest_address, total_bytes)) {
+                m_coherence_manager.Readbacks().Record(range.first, range.second);
+            }
         }
         m_transform_feedback.ReleaseCaptureSegment(pending.capture);
         consumed.push_back(&pending);
@@ -3018,13 +3024,13 @@ void RasterizerMetal::AccelerateInlineToMemory(GPUVAddr address, size_t copy_siz
         return;
     }
     gpu_memory->WriteBlockUnsafe(address, memory.data(), copy_size);
-    m_gpu.InvalidateRegion(*cpu_addr, copy_size);
+    InvalidateRegion(*cpu_addr, copy_size);
 
     std::scoped_lock lock{m_buffer_cache.mutex};
     // The handles of a constant buffer no host buffer holds are read from guest memory
     m_buffer_cache.NoteEngineWrite();
     if (!m_buffer_cache.InlineMemory(*cpu_addr, copy_size, memory)) {
-        m_gpu.InvalidateRegion(*cpu_addr, copy_size);
+        InvalidateRegion(*cpu_addr, copy_size);
     }
 }
 

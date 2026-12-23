@@ -600,16 +600,60 @@ void SwizzlePitchLinearImage(Tegra::MemoryManager & gpu_memory, GPUVAddr gpu_add
     ASSERT(copy.image_subresource.base_layer == 0);
     ASSERT(copy.image_subresource.num_layers == 1);
 
+    if (copy.image_extent.height == 0 || copy.image_extent.width == 0)
+    {
+        return;
+    }
+
     const u32 bytes_per_block = BytesPerBlock(info.format);
     const u32 row_length = copy.image_extent.width * bytes_per_block;
     const u32 guest_offset_x = copy.image_offset.x * bytes_per_block;
+    const u64 guest_offset_0 =
+        u64{guest_offset_x} + static_cast<u64>(copy.image_offset.y) * info.pitch;
+    const u8 * const src_base = memory.data() + copy.buffer_offset;
+
+    if (row_length == info.pitch && guest_offset_x == 0)
+    {
+        const size_t total_bytes = size_t{copy.image_extent.height} * info.pitch;
+        gpu_memory.WriteBlockForGpuReadback(gpu_addr + guest_offset_0, src_base, total_bytes);
+        return;
+    }
+
+    if (copy.image_extent.height > 1 && row_length <= info.pitch)
+    {
+        const size_t span_bytes = size_t{copy.image_extent.height - 1} * info.pitch + row_length;
+        struct RowCopyCtx
+        {
+            const u8 * src;
+            u32 pitch;
+            u32 row_length;
+            u32 height;
+        };
+        RowCopyCtx ctx{src_base, info.pitch, row_length, copy.image_extent.height};
+        const bool ran_in_place = gpu_memory.TryRunInPlaceGpuReadback(
+            gpu_addr + guest_offset_0, span_bytes,
+            [](u8 * dst, u64, void * user) {
+                const RowCopyCtx * const c = static_cast<const RowCopyCtx *>(user);
+                for (u32 line = 0; line < c->height; ++line)
+                {
+                    const size_t off = size_t{line} * c->pitch;
+                    std::memcpy(dst + off, c->src + off, c->row_length);
+                }
+            },
+            &ctx);
+        if (ran_in_place)
+        {
+            return;
+        }
+    }
 
     for (u32 line = 0; line < copy.image_extent.height; ++line)
     {
-        const u32 host_offset_y = line * info.pitch;
-        const u32 guest_offset_y = (copy.image_offset.y + line) * info.pitch;
-        const u32 guest_offset = guest_offset_x + guest_offset_y;
-        gpu_memory.WriteBlockForGpuReadback(gpu_addr + guest_offset, memory.data() + host_offset_y,
+        const u64 host_offset_y = u64{line} * info.pitch;
+        const u64 guest_offset_y =
+            static_cast<u64>(copy.image_offset.y + static_cast<s32>(line)) * info.pitch;
+        const u64 guest_offset = guest_offset_x + guest_offset_y;
+        gpu_memory.WriteBlockForGpuReadback(gpu_addr + guest_offset, src_base + host_offset_y,
                                             row_length);
     }
 }
@@ -1089,14 +1133,17 @@ boost::container::small_vector<BufferImageCopy, 16> UnswizzleImage(Tegra::Memory
     return copies;
 }
 
-UnswizzlePlan PlanUnswizzleImageRows(GPUVAddr gpu_addr, const ImageInfo& info, u64 begin,
-                                     u64 end) {
+namespace {
+/// Largest block of a 2D image: one GOB wide, 32 GOBs tall
+constexpr u32 MAX_BLOCK_BYTES = GOB_SIZE << 5;
+
+void AppendUnswizzleRows(UnswizzlePlan& plan, GPUVAddr gpu_addr, const ImageInfo& info, u64 begin,
+                         u64 end) {
     // Port of Lichii 073b877965 (chunked staging uploads of large 2D images).
-    UnswizzlePlan plan;
     if (info.type != ImageType::e2D || info.size.depth != 1 || info.block.depth != 0 ||
         info.num_samples != 1 || begin >= end) {
         plan.layout_valid = false;
-        return plan;
+        return;
     }
     const u32 bpp_log2 = BytesPerBlockLog2(info.format);
     plan.bpp_log2 = bpp_log2;
@@ -1112,7 +1159,9 @@ UnswizzlePlan PlanUnswizzleImageRows(GPUVAddr gpu_addr, const ImageInfo& info, u
     const u32 gob_tiles = 1U << (GOB_SIZE_X_SHIFT - bpp_log2);
     const u32 run_alignment = GOB_SIZE_X_SHIFT - bpp_log2;
     u32 level_offset = 0;
-    size_t host_offset = 0;
+    // Copies need offsets that are multiples of the texel size, and of 4 for depth and stencil
+    constexpr size_t host_alignment = 16;
+    size_t host_offset = Common::AlignUp(plan.total_host_bytes, host_alignment);
     for (s32 level = 0; level < num_levels; ++level) {
         const Extent3D level_size = AdjustMipSize(info.size, level);
         const Extent3D num_tiles = AdjustTileSize(level_size, tile_size);
@@ -1126,10 +1175,13 @@ UnswizzlePlan PlanUnswizzleImageRows(GPUVAddr gpu_addr, const ImageInfo& info, u
         if (num_bands == 0 || level_sizes[level] % num_bands != 0 ||
             (level_sizes[level] / num_bands) % block_bytes != 0) {
             plan.layout_valid = false;
-            return plan;
+            return;
         }
         const u32 band_bytes = level_sizes[level] / num_bands;
         const u32 blocks_per_band = band_bytes / block_bytes;
+        // Whole bands without padding at their end follow each other in both layouts
+        const bool can_join_bands =
+            Common::DivCeil(num_tiles.width, gob_tiles) == blocks_per_band;
         for (s32 layer = 0; layer < info.resources.layers; ++layer) {
             const u64 segment_begin = static_cast<u64>(layer) * layer_stride + level_offset;
             const u64 segment_end = segment_begin + level_sizes[level];
@@ -1141,24 +1193,31 @@ UnswizzlePlan PlanUnswizzleImageRows(GPUVAddr gpu_addr, const ImageInfo& info, u
             const u64 high = std::min(end, segment_end) - segment_begin;
             const u64 first_block = low / block_bytes;
             const u64 last_block = Common::DivCeil(high, u64{block_bytes});
+            u32 joined_bands = 1;
             for (u32 band = static_cast<u32>(first_block / blocks_per_band);
-                 band < num_bands && u64{band} * blocks_per_band < last_block; ++band) {
+                 band < num_bands && u64{band} * blocks_per_band < last_block;
+                 band += joined_bands) {
                 const u64 band_first = u64{band} * blocks_per_band;
                 const u32 first =
                     static_cast<u32>(std::max(first_block, band_first) - band_first);
                 const u32 last = static_cast<u32>(
                     std::min(last_block, band_first + blocks_per_band) - band_first);
+                joined_bands = 1;
+                if (can_join_bands && first == 0 && last == blocks_per_band) {
+                    joined_bands = static_cast<u32>(last_block / blocks_per_band) - band;
+                }
                 const u32 first_tile = first * gob_tiles;
                 if (first_tile >= num_tiles.width) {
                     continue; // only padding blocks past the width of the image
                 }
                 const u32 first_row = band * rows_per_band;
-                const u32 tile_rows = std::min(rows_per_band, num_tiles.height - first_row);
+                const u32 tile_rows =
+                    std::min(joined_bands * rows_per_band, num_tiles.height - first_row);
                 const u32 remaining_tiles = num_tiles.width - first_tile;
                 const u32 num_blocks =
                     std::min(last - first, Common::DivCeil(remaining_tiles, gob_tiles));
                 const u32 run_tiles = std::min(num_blocks * gob_tiles, remaining_tiles);
-                const size_t guest_bytes = size_t{num_blocks} * block_bytes;
+                const size_t guest_bytes = size_t{joined_bands} * num_blocks * block_bytes;
                 const size_t host_bytes = (size_t{tile_rows} * run_tiles) << bpp_log2;
                 plan.runs.push_back(UnswizzleRowRun{
                     .src_addr = gpu_addr + segment_begin + u64{band} * band_bytes +
@@ -1189,21 +1248,88 @@ UnswizzlePlan PlanUnswizzleImageRows(GPUVAddr gpu_addr, const ImageInfo& info, u
                                      std::min(tile_rows * tile_size.height, level_size.height - y),
                                      1},
                 });
-                host_offset += host_bytes;
+                plan.total_host_bytes = host_offset + host_bytes;
+                host_offset = Common::AlignUp(plan.total_host_bytes, host_alignment);
             }
         }
         level_offset += level_sizes[level];
     }
-    plan.total_host_bytes = host_offset;
+}
+} // Anonymous namespace
+
+UnswizzlePlan PlanUnswizzleImageRows(GPUVAddr gpu_addr, const ImageInfo& info, u64 begin,
+                                     u64 end) {
+    UnswizzlePlan plan;
+    AppendUnswizzleRows(plan, gpu_addr, info, begin, end);
     return plan;
 }
 
+UnswizzlePlan PlanUnswizzleImageSpans(GPUVAddr gpu_addr, const ImageInfo& info,
+                                      std::span<const DirtyByteSpan> spans) {
+    UnswizzlePlan plan;
+    for (size_t i = 0; i < spans.size() && plan.layout_valid;) {
+        const u32 begin = spans[i].begin;
+        u32 end = spans[i].end;
+        // Ranges closer than a block can be in the same one, which must be copied once
+        while (++i < spans.size() && spans[i].begin - end < MAX_BLOCK_BYTES) {
+            end = spans[i].end;
+        }
+        AppendUnswizzleRows(plan, gpu_addr, info, begin, end);
+    }
+    return plan;
+}
+
+boost::container::small_vector<BufferImageCopy, 16> PitchLinearRowCopies(
+    const ImageInfo& info, std::span<const DirtyByteSpan> spans) {
+    boost::container::small_vector<BufferImageCopy, 16> copies;
+    const u32 bytes_per_block = BytesPerBlock(info.format);
+    if (info.type != ImageType::Linear || info.pitch == 0 || info.pitch % bytes_per_block != 0 ||
+        u64{info.size.width} * bytes_per_block > info.pitch ||
+        DefaultBlockWidth(info.format) != 1 || DefaultBlockHeight(info.format) != 1) {
+        return copies;
+    }
+    const auto append = [&](u32 first_row, u32 last_row) {
+        const size_t buffer_offset =
+            copies.empty() ? 0 : copies.back().buffer_offset + copies.back().buffer_size;
+        const u32 num_rows = last_row - first_row;
+        copies.push_back(BufferImageCopy{
+            .buffer_offset = buffer_offset,
+            .buffer_size = size_t{num_rows} * info.pitch,
+            .buffer_row_length = info.pitch / bytes_per_block,
+            .buffer_image_height = num_rows,
+            .image_subresource = {.base_level = 0, .base_layer = 0, .num_layers = 1},
+            .image_offset = {0, static_cast<s32>(first_row), 0},
+            .image_extent = {info.size.width, num_rows, 1},
+        });
+    };
+    u32 first_row = 0;
+    u32 last_row = 0;
+    for (const DirtyByteSpan& span : spans) {
+        const u32 span_first = span.begin / info.pitch;
+        const u32 span_last =
+            std::min(info.size.height, Common::DivCeil(span.end, info.pitch));
+        if (span_first > last_row) {
+            if (last_row > first_row) {
+                append(first_row, last_row);
+            }
+            first_row = span_first;
+        } else if (last_row == first_row) {
+            first_row = span_first;
+        }
+        last_row = std::max(last_row, span_last);
+    }
+    if (last_row > first_row) {
+        append(first_row, last_row);
+    }
+    return copies;
+}
+
 void ExecuteUnswizzlePlan(Tegra::MemoryManager& gpu_memory, const UnswizzlePlan& plan,
-                          std::span<u8> output, std::vector<u8>& scratch) {
+                          std::span<u8> output, Common::ScratchBuffer<u8>& scratch) {
     for (const UnswizzleRowRun& run : plan.runs) {
-        scratch.resize(run.guest_bytes);
-        gpu_memory.ReadBlockUnsafe(run.src_addr, scratch.data(), run.guest_bytes);
-        UnswizzleTexture(output.subspan(run.host_offset, run.host_bytes), scratch,
+        const Tegra::Memory::GpuGuestMemory<u8, GuestMemoryFlags::UnsafeRead> guest(
+            gpu_memory, run.src_addr, run.guest_bytes, &scratch);
+        UnswizzleTexture(output.subspan(run.host_offset, run.host_bytes), guest,
                          1U << plan.bpp_log2, run.run_tiles, run.tile_rows, 1, run.block.height,
                          run.block.depth, run.run_alignment);
     }

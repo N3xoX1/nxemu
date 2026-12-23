@@ -95,9 +95,18 @@ struct UnswizzlePlan {
 [[nodiscard]] UnswizzlePlan PlanUnswizzleImageRows(GPUVAddr gpu_addr, const ImageInfo& info,
                                                    u64 begin, u64 end);
 
+/// PlanUnswizzleImageRows for several sorted ranges. No block is copied twice.
+[[nodiscard]] UnswizzlePlan PlanUnswizzleImageSpans(GPUVAddr gpu_addr, const ImageInfo& info,
+                                                    std::span<const DirtyByteSpan> spans);
+
+/// Copies of the rows of a pitch-linear image touched by sorted byte ranges, packed one after the
+/// other in the buffer. No row is copied twice. Empty for layouts it does not handle.
+[[nodiscard]] boost::container::small_vector<BufferImageCopy, 16> PitchLinearRowCopies(
+    const ImageInfo& info, std::span<const DirtyByteSpan> spans);
+
 /// Runs a plan into `output` (at least plan.total_host_bytes bytes).
 void ExecuteUnswizzlePlan(Tegra::MemoryManager& gpu_memory, const UnswizzlePlan& plan,
-                          std::span<u8> output, std::vector<u8>& scratch);
+                          std::span<u8> output, Common::ScratchBuffer<u8>& scratch);
 
 void ConvertImage(std::span<const u8> input, const ImageInfo& info, std::span<u8> output,
                   std::span<BufferImageCopy> copies);

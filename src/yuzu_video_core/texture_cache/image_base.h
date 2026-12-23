@@ -12,6 +12,7 @@
 #include "yuzu_common/common_funcs.h"
 #include "yuzu_common/common_types.h"
 #include "yuzu_video_core/coherence/resource_identity.h"
+#include "yuzu_video_core/texture_cache/dirty_span_tracker.h"
 #include "yuzu_video_core/texture_cache/image_info.h"
 #include "yuzu_video_core/texture_cache/image_view_info.h"
 #include "yuzu_video_core/texture_cache/types.h"
@@ -180,6 +181,10 @@ struct ImageBase {
     /// Overlapping images with several samples, kept to avoid walking the list on each draw
     u32 msaa_overlap_count = 0;
     ImageMapId map_view_id{};
+    /// What the next upload has to read from guest memory (cold)
+    DirtySpanTracker dirty_spans;
+    /// Coherence::GuestReadbacks serial when dirty_spans was last cleared (cold)
+    u64 guest_readback_serial = 0;
     /// Globally unique, never-recycled image identity for coherence tracking (cold)
     Coherence::ResourceIdentity resource_uid;
 };
