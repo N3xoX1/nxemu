@@ -7,8 +7,6 @@
 #include "yuzu_common/logging/log.h"
 #include <nxemu-module-spec/cpu.h>
 
-namespace AudioCore::Renderer
-{
 static void ResetAuxBufferDsp(IMemory & memory, const CpuAddr aux_info)
 {
     if (aux_info == 0)
@@ -107,12 +105,12 @@ static u32 WriteAuxBufferDsp(IMemory & memory, const CpuAddr send_info_, const C
     return write_count_;
 }
 
-void CaptureCommand::Dump([[maybe_unused]] const AudioRenderer::CommandListProcessor & processor, std::string & string)
+void CaptureCommand::Dump([[maybe_unused]] const CommandListProcessor & processor, std::string & string)
 {
     string += fmt::format("CaptureCommand\n\tenabled {} input {:02X} output {:02X}", effect_enabled, input, output);
 }
 
-void CaptureCommand::Process(const AudioRenderer::CommandListProcessor & processor)
+void CaptureCommand::Process(const CommandListProcessor & processor)
 {
     if (effect_enabled)
     {
@@ -125,9 +123,7 @@ void CaptureCommand::Process(const AudioRenderer::CommandListProcessor & process
     }
 }
 
-bool CaptureCommand::Verify(const AudioRenderer::CommandListProcessor & processor)
+bool CaptureCommand::Verify(const CommandListProcessor & processor)
 {
     return true;
 }
-
-} // namespace AudioCore::Renderer

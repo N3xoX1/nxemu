@@ -9,19 +9,13 @@
 #include "nxemu-audio/renderer/command/icommand.h"
 #include "yuzu_common/common_types.h"
 
-namespace AudioCore::ADSP::AudioRenderer
-{
 class CommandListProcessor;
-}
-
-namespace AudioCore::Renderer
-{
 
 struct DeviceSinkCommand : CommandHeader
 {
-    void Dump(const AudioRenderer::CommandListProcessor & processor, std::string & string);
-    void Process(const AudioRenderer::CommandListProcessor & processor);
-    bool Verify(const AudioRenderer::CommandListProcessor & processor);
+    void Dump(const CommandListProcessor & processor, std::string & string);
+    void Process(const CommandListProcessor & processor);
+    bool Verify(const CommandListProcessor & processor);
 
     char name[0x100];
     s32 session_id;                                     // Unused
@@ -30,5 +24,3 @@ struct DeviceSinkCommand : CommandHeader
     u32 input_count;
     std::array<s16, MaxChannels> inputs;
 };
-
-} // namespace AudioCore::Renderer

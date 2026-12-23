@@ -31,9 +31,6 @@
 #include <string>
 #endif
 
-namespace AudioCore::Sink
-{
-
 #if defined(__APPLE__) && TARGET_OS_OSX
 
 namespace
@@ -652,5 +649,3 @@ u32 SpeakerLayout::HostChannels(u32 channels, std::string_view device_name)
     logged_speakers = speakers;
     return host;
 }
-
-} // namespace AudioCore::Sink

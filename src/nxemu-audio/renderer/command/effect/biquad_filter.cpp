@@ -14,8 +14,6 @@
 #include <cstddef>
 #include <numeric>
 
-namespace AudioCore::Renderer
-{
 namespace
 {
 bool IsFinite(f32 value)
@@ -123,12 +121,12 @@ static void ApplyBiquadFilterInt(std::span<s32> output, std::span<const s32> inp
     }
 }
 
-void BiquadFilterCommand::Dump([[maybe_unused]] const AudioRenderer::CommandListProcessor & processor, std::string & string)
+void BiquadFilterCommand::Dump([[maybe_unused]] const CommandListProcessor & processor, std::string & string)
 {
     string += fmt::format("BiquadFilterCommand\n\tinput {:02X} output {:02X} needs_init {} use_float_processing {}\n", input, output, needs_init, use_float_processing);
 }
 
-void BiquadFilterCommand::Process(const AudioRenderer::CommandListProcessor & processor)
+void BiquadFilterCommand::Process(const CommandListProcessor & processor)
 {
     // Verify the generated command before touching the filter state or indexing the mix buffers.
     // This also protects voice commands, which bypass effect parameter validation.
@@ -167,9 +165,7 @@ void BiquadFilterCommand::Process(const AudioRenderer::CommandListProcessor & pr
     }
 }
 
-bool BiquadFilterCommand::Verify(const AudioRenderer::CommandListProcessor & processor)
+bool BiquadFilterCommand::Verify(const CommandListProcessor & processor)
 {
     return true;
 }
-
-} // namespace AudioCore::Renderer

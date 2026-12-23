@@ -13,24 +13,16 @@
 #include "nxemu-audio/renderer/command/command_list_header.h"
 #include "yuzu_common/common_types.h"
 
-namespace AudioCore
-{
-namespace Sink
-{
-class SinkStream;
-}
-
-namespace ADSP::AudioRenderer
-{
+class AudioSinkStream;
 
 class CommandListProcessor
 {
 public:
-    void Initialize(IAudioHost & host, IMemory & memory, u8 * workbuffer, u64 workbuffer_size, u64 offset, u64 size, Sink::SinkStream * stream);
+    void Initialize(IAudioHost & host, IMemory & memory, u8 * workbuffer, u64 workbuffer_size, u64 offset, u64 size, AudioSinkStream * stream);
 
     u32 GetRemainingCommandCount() const;
 
-    Sink::SinkStream * GetOutputSinkStream() const;
+    AudioSinkStream * GetOutputSinkStream() const;
 
     void Process(u32 session_id);
 
@@ -48,8 +40,8 @@ public:
     IMemory * memory{};
     u8 * workbuffer{};
     u64 workbuffer_size{};
-    Sink::SinkStream * stream{};
-    Renderer::CommandListHeader * header{};
+    AudioSinkStream * stream{};
+    CommandListHeader * header{};
     u8 * commands{};
     u64 commands_buffer_size{};
     u32 command_count{};
@@ -64,6 +56,3 @@ public:
     u64 end_time{};
     std::string last_dump{}; // Only a changed list is dumped
 };
-
-} // namespace ADSP::AudioRenderer
-} // namespace AudioCore

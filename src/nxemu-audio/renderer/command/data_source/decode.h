@@ -12,9 +12,6 @@
 #include "yuzu_common/common_types.h"
 #include <nxemu-module-spec/cpu.h>
 
-namespace AudioCore::Renderer
-{
-
 struct DecodeFromWaveBuffersArgs
 {
     SampleFormat sample_format;
@@ -49,5 +46,3 @@ struct DecodeArg
 };
 
 void DecodeFromWaveBuffers(IMemory & memory, const DecodeFromWaveBuffersArgs & args);
-
-} // namespace AudioCore::Renderer

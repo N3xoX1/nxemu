@@ -4,8 +4,6 @@
 #include "nxemu-audio/adsp/apps/opus/opus_decode_object.h"
 #include "common/asserts.h"
 
-namespace AudioCore::ADSP::OpusDecoder
-{
 namespace
 {
 bool IsValidChannelCount(u32 channel_count)
@@ -114,5 +112,3 @@ s32 OpusDecodeObject::Decode(u32 & out_sample_count, u64 output_data, u64 output
     out_sample_count = ret_code_or_samples;
     return opus_decoder_ctl(decoder, OPUS_GET_FINAL_RANGE_REQUEST, &final_range);
 }
-
-} // namespace AudioCore::ADSP::OpusDecoder

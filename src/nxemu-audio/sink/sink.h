@@ -17,22 +17,20 @@ namespace Common
 {
 class Event;
 }
-namespace AudioCore::Sink
-{
 
 constexpr char auto_device_name[] = "auto";
 
-class Sink
+class AudioSink
 {
 public:
-    virtual ~Sink() = default;
-    virtual void CloseStream(SinkStream * stream) = 0;
+    virtual ~AudioSink() = default;
+    virtual void CloseStream(AudioSinkStream * stream) = 0;
 
     virtual void CloseStreams() = 0;
 
     // Do not free the returned stream: close it with CloseStream. system_channels may differ
     // from the device's channel count.
-    virtual SinkStream * AcquireSinkStream(IAudioHost & host, u32 system_channels, const std::string & name, StreamType type) = 0;
+    virtual AudioSinkStream * AcquireSinkStream(IAudioHost & host, u32 system_channels, const std::string & name, AudioStreamType type) = 0;
 
     // The channels the playback streams carry now, 2 or 6: a 5.1 game on a stereo output is
     // mixed down to it.
@@ -136,11 +134,11 @@ protected:
     }
 
     // Opens every stream in one layout and returns the fewest channels one got.
-    u32 OpenStreams(const std::vector<SinkStreamPtr> & streams, u32 layout)
+    u32 OpenStreams(const std::vector<AudioSinkStreamPtr> & streams, u32 layout)
     {
         u32 opened = layout;
         playback_closed = false;
-        for (const SinkStreamPtr & stream : streams)
+        for (const AudioSinkStreamPtr & stream : streams)
         {
             const u32 got = stream->SetDeviceChannels(layout);
             if (got == 0)
@@ -157,7 +155,7 @@ protected:
     }
 
     // Reopens the playback streams of a backend, all in one layout. Needs its streams lock.
-    u32 ReopenStreams(const std::vector<SinkStreamPtr> & streams, u32 channels)
+    u32 ReopenStreams(const std::vector<AudioSinkStreamPtr> & streams, u32 channels)
     {
         u32 opened = OpenStreams(streams, channels);
         if (opened < channels)
@@ -183,12 +181,12 @@ protected:
     }
 
     // What the playing playback streams of a backend receive and play. Needs its streams lock.
-    static PlayingChannels PlayingChannelsOf(const std::vector<SinkStreamPtr> & streams)
+    static PlayingChannels PlayingChannelsOf(const std::vector<AudioSinkStreamPtr> & streams)
     {
         PlayingChannels playing{};
-        for (const SinkStreamPtr & stream : streams)
+        for (const AudioSinkStreamPtr & stream : streams)
         {
-            if (stream && stream->GetType() != StreamType::In && !stream->IsPaused())
+            if (stream && stream->GetType() != AudioStreamType::In && !stream->IsPaused())
             {
                 playing.source = std::max(playing.source, stream->GetSystemChannels());
                 const u32 output = stream->GetDeviceChannels();
@@ -217,7 +215,3 @@ protected:
     // in backends that have one.
     f32 device_volume{1.0f};
 };
-
-using SinkPtr = std::unique_ptr<Sink>;
-
-} // namespace AudioCore::Sink

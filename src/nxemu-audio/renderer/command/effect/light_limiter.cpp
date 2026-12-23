@@ -8,8 +8,6 @@
 #include "nxemu-audio/renderer/command/effect/light_limiter.h"
 #include "yuzu_common/logging/formatter.h"
 
-namespace AudioCore::Renderer
-{
 static void UpdateLightLimiterEffectParameter(const LightLimiterParameterVersion2 & params, LightLimiterState & state)
 {
 }
@@ -105,7 +103,7 @@ static void ApplyLightLimiterEffect(const LightLimiterParameterVersion2 & params
     }
 }
 
-void LightLimiterVersion1Command::Dump([[maybe_unused]] const AudioRenderer::CommandListProcessor & processor, std::string & string)
+void LightLimiterVersion1Command::Dump([[maybe_unused]] const CommandListProcessor & processor, std::string & string)
 {
     string += fmt::format("LightLimiterVersion1Command\n\tinputs: ");
     for (u32 i = 0; i < MaxChannels; i++)
@@ -120,7 +118,7 @@ void LightLimiterVersion1Command::Dump([[maybe_unused]] const AudioRenderer::Com
     string += "\n";
 }
 
-void LightLimiterVersion1Command::Process(const AudioRenderer::CommandListProcessor & processor)
+void LightLimiterVersion1Command::Process(const CommandListProcessor & processor)
 {
     std::array<std::span<const s32>, MaxChannels> input_buffers{};
     std::array<std::span<s32>, MaxChannels> output_buffers{};
@@ -149,12 +147,12 @@ void LightLimiterVersion1Command::Process(const AudioRenderer::CommandListProces
     ApplyLightLimiterEffect(parameter, *state_, effect_enabled, input_buffers, output_buffers, processor.sample_count, statistics);
 }
 
-bool LightLimiterVersion1Command::Verify(const AudioRenderer::CommandListProcessor & processor)
+bool LightLimiterVersion1Command::Verify(const CommandListProcessor & processor)
 {
     return true;
 }
 
-void LightLimiterVersion2Command::Dump([[maybe_unused]] const AudioRenderer::CommandListProcessor & processor, std::string & string)
+void LightLimiterVersion2Command::Dump([[maybe_unused]] const CommandListProcessor & processor, std::string & string)
 {
     string += fmt::format("LightLimiterVersion2Command\n\tinputs: \n");
     for (u32 i = 0; i < MaxChannels; i++)
@@ -169,7 +167,7 @@ void LightLimiterVersion2Command::Dump([[maybe_unused]] const AudioRenderer::Com
     string += "\n";
 }
 
-void LightLimiterVersion2Command::Process(const AudioRenderer::CommandListProcessor & processor)
+void LightLimiterVersion2Command::Process(const CommandListProcessor & processor)
 {
     std::array<std::span<const s32>, MaxChannels> input_buffers{};
     std::array<std::span<s32>, MaxChannels> output_buffers{};
@@ -198,9 +196,7 @@ void LightLimiterVersion2Command::Process(const AudioRenderer::CommandListProces
     ApplyLightLimiterEffect(parameter, *state_, effect_enabled, input_buffers, output_buffers, processor.sample_count, statistics);
 }
 
-bool LightLimiterVersion2Command::Verify(const AudioRenderer::CommandListProcessor & processor)
+bool LightLimiterVersion2Command::Verify(const CommandListProcessor & processor)
 {
     return true;
 }
-
-} // namespace AudioCore::Renderer

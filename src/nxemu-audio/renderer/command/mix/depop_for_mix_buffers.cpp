@@ -8,8 +8,6 @@
 #include "nxemu-audio/renderer/command/mix/depop_for_mix_buffers.h"
 #include "yuzu_common/logging/formatter.h"
 
-namespace AudioCore::Renderer
-{
 static s32 ApplyDepopMix(std::span<s32> output, const s32 depop_sample, Common::FixedPoint<49, 15> & decay_, const u32 sample_count)
 {
     s32 sample{std::abs(depop_sample)};
@@ -35,12 +33,12 @@ static s32 ApplyDepopMix(std::span<s32> output, const s32 depop_sample, Common::
     }
 }
 
-void DepopForMixBuffersCommand::Dump([[maybe_unused]] const AudioRenderer::CommandListProcessor & processor, std::string & string)
+void DepopForMixBuffersCommand::Dump([[maybe_unused]] const CommandListProcessor & processor, std::string & string)
 {
     string += fmt::format("DepopForMixBuffersCommand\n\tinput {:02X} count {} decay {}\n", input, count, decay.to_float());
 }
 
-void DepopForMixBuffersCommand::Process(const AudioRenderer::CommandListProcessor & processor)
+void DepopForMixBuffersCommand::Process(const CommandListProcessor & processor)
 {
     u32 end_index{std::min(processor.buffer_count, input + count)};
     std::span<s32> depop_buff{processor.WorkbufferAt<s32>(depop_buffer), end_index};
@@ -56,9 +54,7 @@ void DepopForMixBuffersCommand::Process(const AudioRenderer::CommandListProcesso
     }
 }
 
-bool DepopForMixBuffersCommand::Verify(const AudioRenderer::CommandListProcessor & processor)
+bool DepopForMixBuffersCommand::Verify(const CommandListProcessor & processor)
 {
     return true;
 }
-
-} // namespace AudioCore::Renderer

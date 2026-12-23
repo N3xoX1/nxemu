@@ -15,8 +15,6 @@
 #include "yuzu_common/common_types.h"
 #include "yuzu_common/logging/log.h"
 
-namespace AudioCore::Sink
-{
 namespace
 {
 // Finds an audio device by name. An empty or unknown name gives the default device.
@@ -58,16 +56,16 @@ bool InitAudio()
 }
 } // Anonymous namespace
 
-class SDLSinkStream final : public SinkStream
+class SDLSinkStream final : public AudioSinkStream
 {
 public:
-    SDLSinkStream(u32 device_channels_, u32 system_channels_, const std::string & output_device, const std::string & input_device, StreamType type_, IAudioHost & host_) :
-        SinkStream{host_, type_}
+    SDLSinkStream(u32 device_channels_, u32 system_channels_, const std::string & output_device, const std::string & input_device, AudioStreamType type_, IAudioHost & host_) :
+        AudioSinkStream{host_, type_}
     {
         system_channels = system_channels_;
         // Recording is stereo; only playback follows the output layout.
-        device_channels = type == StreamType::In ? 2 : device_channels_;
-        device_name = type == StreamType::In ? input_device : output_device;
+        device_channels = type == AudioStreamType::In ? 2 : device_channels_;
+        device_name = type == AudioStreamType::In ? input_device : output_device;
         std::scoped_lock lock{backend_mutex};
         OpenBackend();
     }
@@ -110,7 +108,7 @@ public:
 
     u32 SetDeviceChannels(u32 channels) override
     {
-        if (type == StreamType::In)
+        if (type == AudioStreamType::In)
         {
             return channels;
         }
@@ -133,7 +131,7 @@ public:
     // Closes the device, to read its own layout or to open it again in another one.
     void CloseDevice()
     {
-        if (type == StreamType::In)
+        if (type == AudioStreamType::In)
         {
             return;
         }
@@ -166,7 +164,7 @@ private:
 
         // Keep the device period SDL 2 was asked for. The hint is read when a device opens.
         SDL_SetHint(SDL_HINT_AUDIO_DEVICE_SAMPLE_FRAMES, std::to_string(TargetSampleCount * 2).c_str());
-        stream = SDL_OpenAudioDeviceStream(FindAudioDevice(device_name, type == StreamType::In), &spec, &SDLSinkStream::DataCallback, this);
+        stream = SDL_OpenAudioDeviceStream(FindAudioDevice(device_name, type == AudioStreamType::In), &spec, &SDLSinkStream::DataCallback, this);
         if (stream == nullptr)
         {
             LOG_CRITICAL(Audio_Sink, "Error opening SDL audio device: {}", SDL_GetError());
@@ -205,7 +203,7 @@ private:
         const std::size_t frame_size = num_channels;
         const std::size_t frame_bytes = frame_size * sizeof(s16);
         // Playback rounds up to whole frames; recording takes only the whole frames available.
-        const std::size_t num_frames = impl->type == StreamType::In ? additional_amount / frame_bytes : (additional_amount + frame_bytes - 1) / frame_bytes;
+        const std::size_t num_frames = impl->type == AudioStreamType::In ? additional_amount / frame_bytes : (additional_amount + frame_bytes - 1) / frame_bytes;
         if (num_frames == 0)
         {
             return;
@@ -214,7 +212,7 @@ private:
         buffer.resize(num_frames * frame_size);
         const int bytes = static_cast<int>(num_frames * frame_bytes);
 
-        if (impl->type == StreamType::In)
+        if (impl->type == AudioStreamType::In)
         {
             const int read = SDL_GetAudioStreamData(stream, buffer.data(), bytes);
             if (read <= 0)
@@ -285,20 +283,20 @@ SDLSink::~SDLSink()
     SDL_RemoveEventWatch(&WatchAudioFormat, &format_changed);
 }
 
-SinkStream * SDLSink::AcquireSinkStream(IAudioHost & host, u32 system_channels_, const std::string &, StreamType type)
+AudioSinkStream * SDLSink::AcquireSinkStream(IAudioHost & host, u32 system_channels_, const std::string &, AudioStreamType type)
 {
     std::scoped_lock lock{streams_mutex};
-    SinkStreamPtr & stream = sink_streams.emplace_back(std::make_unique<SDLSinkStream>(GetDeviceChannels(), system_channels_, output_device, input_device, type, host));
+    AudioSinkStreamPtr & stream = sink_streams.emplace_back(std::make_unique<SDLSinkStream>(GetDeviceChannels(), system_channels_, output_device, input_device, type, host));
     stream->SetDeviceVolume(device_volume);
     return stream.get();
 }
 
-void SDLSink::CloseStream(SinkStream * stream)
+void SDLSink::CloseStream(AudioSinkStream * stream)
 {
-    SinkStreamPtr closed;
+    AudioSinkStreamPtr closed;
     {
         std::scoped_lock lock{streams_mutex};
-        const std::vector<SinkStreamPtr>::iterator it = std::find_if(sink_streams.begin(), sink_streams.end(), [stream](const SinkStreamPtr & s) { return s.get() == stream; });
+        const std::vector<AudioSinkStreamPtr>::iterator it = std::find_if(sink_streams.begin(), sink_streams.end(), [stream](const AudioSinkStreamPtr & s) { return s.get() == stream; });
         if (it == sink_streams.end())
         {
             return;
@@ -311,7 +309,7 @@ void SDLSink::CloseStream(SinkStream * stream)
 
 void SDLSink::CloseStreams()
 {
-    std::vector<SinkStreamPtr> closed;
+    std::vector<AudioSinkStreamPtr> closed;
     std::scoped_lock lock{streams_mutex};
     closed.swap(sink_streams);
 }
@@ -326,7 +324,7 @@ void SDLSink::SetDeviceVolume(f32 volume)
 {
     std::scoped_lock lock{streams_mutex};
     device_volume = volume;
-    for (SinkStreamPtr & stream : sink_streams)
+    for (AudioSinkStreamPtr & stream : sink_streams)
     {
         stream->SetDeviceVolume(volume);
     }
@@ -335,13 +333,13 @@ void SDLSink::SetDeviceVolume(f32 volume)
 void SDLSink::SetSystemVolume(f32 volume)
 {
     std::scoped_lock lock{streams_mutex};
-    for (SinkStreamPtr & stream : sink_streams)
+    for (AudioSinkStreamPtr & stream : sink_streams)
     {
         stream->SetSystemVolume(volume);
     }
 }
 
-Sink::PlayingChannels SDLSink::GetPlayingChannels() const
+AudioSink::PlayingChannels SDLSink::GetPlayingChannels() const
 {
     std::scoped_lock lock{streams_mutex};
     return PlayingChannelsOf(sink_streams);
@@ -374,7 +372,7 @@ bool SDLSink::OutputDeviceChanged()
             // SDL moved the streams to the new default with their own layout, which is then
             // all it reports. Close them to read the device's.
             std::scoped_lock lock{streams_mutex};
-            for (SinkStreamPtr & stream : sink_streams)
+            for (AudioSinkStreamPtr & stream : sink_streams)
             {
                 static_cast<SDLSinkStream *>(stream.get())->CloseDevice();
             }
@@ -402,7 +400,7 @@ std::string SDLSink::OutputDeviceName() const
 
 void SDLSink::CloseStreamDevices()
 {
-    for (SinkStreamPtr & stream : sink_streams)
+    for (AudioSinkStreamPtr & stream : sink_streams)
     {
         static_cast<SDLSinkStream *>(stream.get())->CloseDevice();
     }
@@ -480,5 +478,3 @@ bool IsSDLSuitable()
     return true;
 #endif
 }
-
-} // namespace AudioCore::Sink

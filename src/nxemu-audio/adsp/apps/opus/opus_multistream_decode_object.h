@@ -7,8 +7,6 @@
 
 #include "yuzu_common/common_types.h"
 
-namespace AudioCore::ADSP::OpusDecoder
-{
 using LibOpusMSDecoder = ::OpusMSDecoder;
 static constexpr u32 DecodeMultiStreamObjectMagic = 0xDEADBEEF;
 
@@ -36,5 +34,3 @@ private:
     LibOpusMSDecoder * decoder;
 };
 static_assert(std::is_trivially_constructible_v<OpusMultiStreamDecodeObject>);
-
-} // namespace AudioCore::ADSP::OpusDecoder

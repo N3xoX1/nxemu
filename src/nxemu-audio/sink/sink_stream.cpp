@@ -18,9 +18,6 @@
 #include "nxemu-audio/sink/sink_stream.h"
 #include "yuzu_common/common_types.h"
 
-namespace AudioCore::Sink
-{
-
 namespace
 {
 // Rounds to the nearest value: truncating would bias every sample towards zero.
@@ -71,7 +68,7 @@ void ConvertFrames(const s16 * in, u32 in_channels, s16 * out, u32 out_channels,
 }
 } // namespace
 
-void SinkStream::AppendBuffer(SinkBuffer & buffer, std::span<s16> samples)
+void AudioSinkStream::AppendBuffer(AudioSinkBuffer & buffer, std::span<s16> samples)
 {
     SCOPE_EXIT
     {
@@ -79,7 +76,7 @@ void SinkStream::AppendBuffer(SinkBuffer & buffer, std::span<s16> samples)
         ++queued_buffers;
     };
 
-    if (type == StreamType::In)
+    if (type == AudioStreamType::In)
     {
         return;
     }
@@ -116,7 +113,7 @@ void SinkStream::AppendBuffer(SinkBuffer & buffer, std::span<s16> samples)
     samples_buffer.Push(samples);
 }
 
-std::vector<s16> SinkStream::ReleaseBuffer(u64 num_samples)
+std::vector<s16> AudioSinkStream::ReleaseBuffer(u64 num_samples)
 {
     constexpr s32 min = std::numeric_limits<s16>::min();
     constexpr s32 max = std::numeric_limits<s16>::max();
@@ -137,7 +134,7 @@ std::vector<s16> SinkStream::ReleaseBuffer(u64 num_samples)
     return samples;
 }
 
-void SinkStream::ClearQueue()
+void AudioSinkStream::ClearQueue()
 {
     samples_buffer.Pop();
     while (queue.pop())
@@ -148,7 +145,7 @@ void SinkStream::ClearQueue()
     playing_buffer.consumed = true;
 }
 
-void SinkStream::ProcessAudioIn(std::span<const s16> input_buffer, std::size_t num_frames)
+void AudioSinkStream::ProcessAudioIn(std::span<const s16> input_buffer, std::size_t num_frames)
 {
     const std::size_t num_channels = GetDeviceChannels();
     const std::size_t frame_size = num_channels;
@@ -201,7 +198,7 @@ void SinkStream::ProcessAudioIn(std::span<const s16> input_buffer, std::size_t n
     }
 }
 
-void SinkStream::ProcessAudioOutAndRender(std::span<s16> output_buffer, std::size_t num_frames)
+void AudioSinkStream::ProcessAudioOutAndRender(std::span<s16> output_buffer, std::size_t num_frames)
 {
     const std::size_t num_channels = GetDeviceChannels();
     const std::size_t frame_size = num_channels;
@@ -333,7 +330,7 @@ void SinkStream::ProcessAudioOutAndRender(std::span<s16> output_buffer, std::siz
     }
 }
 
-u64 SinkStream::GetExpectedPlayedSampleCount()
+u64 AudioSinkStream::GetExpectedPlayedSampleCount()
 {
     std::scoped_lock lk{sample_count_lock};
     std::chrono::nanoseconds cur_time{std::chrono::nanoseconds{host.GlobalTimeNs()}};
@@ -344,7 +341,7 @@ u64 SinkStream::GetExpectedPlayedSampleCount()
     return std::min<u64>(exp_played_sample_count, max_played_sample_count) + TargetSampleCount * 3;
 }
 
-void SinkStream::WaitFreeSpace(std::stop_token stop_token)
+void AudioSinkStream::WaitFreeSpace(std::stop_token stop_token)
 {
     std::unique_lock lk{release_mutex};
     release_cv.wait_for(lk, std::chrono::milliseconds(5), [this]() { return paused || queued_buffers < max_queue_size; });
@@ -354,13 +351,13 @@ void SinkStream::WaitFreeSpace(std::stop_token stop_token)
     }
 }
 
-void SinkStream::ResetDeviceChannels(u32 channels)
+void AudioSinkStream::ResetDeviceChannels(u32 channels)
 {
     device_channels.store(channels, std::memory_order_relaxed);
     last_frame.fill(0);
 }
 
-void SinkStream::SignalPause()
+void AudioSinkStream::SignalPause()
 {
     {
         std::scoped_lock lk{release_mutex};
@@ -368,5 +365,3 @@ void SinkStream::SignalPause()
     }
     release_cv.notify_one();
 }
-
-} // namespace AudioCore::Sink

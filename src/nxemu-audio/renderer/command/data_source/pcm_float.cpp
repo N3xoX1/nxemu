@@ -6,15 +6,12 @@
 #include "nxemu-audio/renderer/command/data_source/decode.h"
 #include "yuzu_common/logging/formatter.h"
 
-namespace AudioCore::Renderer
-{
-
-void PcmFloatDataSourceVersion1Command::Dump(const AudioRenderer::CommandListProcessor & processor, std::string & string)
+void PcmFloatDataSourceVersion1Command::Dump(const CommandListProcessor & processor, std::string & string)
 {
     string += fmt::format("PcmFloatDataSourceVersion1Command\n\toutput_index {:02X} channel {} channel count {} source sample rate {} target sample rate {} src quality {}\n", output_index, channel_index, channel_count, sample_rate, processor.target_sample_rate, src_quality);
 }
 
-void PcmFloatDataSourceVersion1Command::Process(const AudioRenderer::CommandListProcessor & processor)
+void PcmFloatDataSourceVersion1Command::Process(const CommandListProcessor & processor)
 {
     std::span<s32> out_buffer = processor.mix_buffers.subspan(output_index * processor.sample_count, processor.sample_count);
 
@@ -46,17 +43,17 @@ void PcmFloatDataSourceVersion1Command::Process(const AudioRenderer::CommandList
     DecodeFromWaveBuffers(*processor.memory, args);
 }
 
-bool PcmFloatDataSourceVersion1Command::Verify(const AudioRenderer::CommandListProcessor & processor)
+bool PcmFloatDataSourceVersion1Command::Verify(const CommandListProcessor & processor)
 {
     return true;
 }
 
-void PcmFloatDataSourceVersion2Command::Dump(const AudioRenderer::CommandListProcessor & processor, std::string & string)
+void PcmFloatDataSourceVersion2Command::Dump(const CommandListProcessor & processor, std::string & string)
 {
     string += fmt::format("PcmFloatDataSourceVersion2Command\n\toutput_index {:02X} channel {} channel count {} source sample rate {} target sample rate {} src quality {}\n", output_index, channel_index, channel_count, sample_rate, processor.target_sample_rate, src_quality);
 }
 
-void PcmFloatDataSourceVersion2Command::Process(const AudioRenderer::CommandListProcessor & processor)
+void PcmFloatDataSourceVersion2Command::Process(const CommandListProcessor & processor)
 {
     std::span<s32> out_buffer = processor.mix_buffers.subspan(output_index * processor.sample_count, processor.sample_count);
 
@@ -81,9 +78,7 @@ void PcmFloatDataSourceVersion2Command::Process(const AudioRenderer::CommandList
     DecodeFromWaveBuffers(*processor.memory, args);
 }
 
-bool PcmFloatDataSourceVersion2Command::Verify(const AudioRenderer::CommandListProcessor & processor)
+bool PcmFloatDataSourceVersion2Command::Verify(const CommandListProcessor & processor)
 {
     return true;
 }
-
-} // namespace AudioCore::Renderer

@@ -8,7 +8,6 @@
 #include "nxemu-audio/renderer/command/effect/biquad_filter.cpp"
 
 int main() {
-    using namespace AudioCore::Renderer;
     const auto check = [](bool condition) { if (!condition) std::abort(); };
     for (float value : {std::numeric_limits<float>::quiet_NaN(),
                         std::numeric_limits<float>::infinity(),

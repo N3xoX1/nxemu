@@ -6,9 +6,6 @@
 #include "nxemu-audio/renderer/fixed_point.h"
 #include "yuzu_common/logging/log.h"
 
-namespace AudioCore::Renderer
-{
-
 template <size_t Q>
 s32 ApplyMixRamp(std::span<s32> output, std::span<const s32> input, const f32 volume_, const f32 ramp_, const u32 sample_count)
 {
@@ -39,7 +36,7 @@ s32 ApplyMixRamp(std::span<s32> output, std::span<const s32> input, const f32 vo
 template s32 ApplyMixRamp<15>(std::span<s32>, std::span<const s32>, f32, f32, u32);
 template s32 ApplyMixRamp<23>(std::span<s32>, std::span<const s32>, f32, f32, u32);
 
-void MixRampCommand::Dump(const AudioRenderer::CommandListProcessor & processor, std::string & string)
+void MixRampCommand::Dump(const CommandListProcessor & processor, std::string & string)
 {
     const f32 ramp{(volume - prev_volume) / static_cast<f32>(processor.sample_count)};
     string += fmt::format("MixRampCommand");
@@ -51,7 +48,7 @@ void MixRampCommand::Dump(const AudioRenderer::CommandListProcessor & processor,
     string += "\n";
 }
 
-void MixRampCommand::Process(const AudioRenderer::CommandListProcessor & processor)
+void MixRampCommand::Process(const CommandListProcessor & processor)
 {
     std::span<s32> output{processor.mix_buffers.subspan(output_index * processor.sample_count, processor.sample_count)};
     std::span<s32> input{processor.mix_buffers.subspan(input_index * processor.sample_count, processor.sample_count)};
@@ -80,9 +77,7 @@ void MixRampCommand::Process(const AudioRenderer::CommandListProcessor & process
     }
 }
 
-bool MixRampCommand::Verify(const AudioRenderer::CommandListProcessor & processor)
+bool MixRampCommand::Verify(const CommandListProcessor & processor)
 {
     return true;
 }
-
-} // namespace AudioCore::Renderer

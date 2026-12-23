@@ -8,8 +8,6 @@
 #include "nxemu-audio/renderer/fixed_point.h"
 #include "yuzu_common/common_types.h"
 
-namespace AudioCore::Renderer
-{
 struct UpsamplerState
 {
     static constexpr u16 HistorySize = 20;
@@ -24,5 +22,3 @@ struct UpsamplerState
     bool initialized;
     u8 sample_index; // e.g. 0-2 for 16K -> 48K
 };
-
-} // namespace AudioCore::Renderer

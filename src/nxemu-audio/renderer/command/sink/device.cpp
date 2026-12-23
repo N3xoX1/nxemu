@@ -8,10 +8,7 @@
 #include "nxemu-audio/sink/sink.h"
 #include "yuzu_common/logging/formatter.h"
 
-namespace AudioCore::Renderer
-{
-
-void DeviceSinkCommand::Dump([[maybe_unused]] const AudioRenderer::CommandListProcessor & processor, std::string & string)
+void DeviceSinkCommand::Dump([[maybe_unused]] const CommandListProcessor & processor, std::string & string)
 {
     string += fmt::format("DeviceSinkCommand\n\t{} session {} input_count {}\n\tinputs: ", std::string_view(name), session_id, input_count);
     for (u32 i = 0; i < input_count; i++)
@@ -21,15 +18,15 @@ void DeviceSinkCommand::Dump([[maybe_unused]] const AudioRenderer::CommandListPr
     string += "\n";
 }
 
-void DeviceSinkCommand::Process(const AudioRenderer::CommandListProcessor & processor)
+void DeviceSinkCommand::Process(const CommandListProcessor & processor)
 {
     constexpr s32 min = std::numeric_limits<s16>::min();
     constexpr s32 max = std::numeric_limits<s16>::max();
 
-    Sink::SinkStream * stream{processor.GetOutputSinkStream()};
+    AudioSinkStream * stream{processor.GetOutputSinkStream()};
     stream->SetSystemChannels(input_count);
 
-    Sink::SinkBuffer out_buffer{
+    AudioSinkBuffer out_buffer{
         .frames{TargetSampleCount},
         .frames_played{0},
         .tag{0},
@@ -57,9 +54,7 @@ void DeviceSinkCommand::Process(const AudioRenderer::CommandListProcessor & proc
     }
 }
 
-bool DeviceSinkCommand::Verify(const AudioRenderer::CommandListProcessor & processor)
+bool DeviceSinkCommand::Verify(const CommandListProcessor & processor)
 {
     return true;
 }
-
-} // namespace AudioCore::Renderer

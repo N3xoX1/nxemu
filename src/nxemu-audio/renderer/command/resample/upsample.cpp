@@ -8,8 +8,6 @@
 #include "nxemu-audio/renderer/upsampler/upsampler_info.h"
 #include "yuzu_common/logging/log.h"
 
-namespace AudioCore::Renderer
-{
 static void PushSample(UpsamplerState & state, s32 sample)
 {
     state.history[state.history_input_index] = sample;
@@ -238,7 +236,7 @@ static void SrcProcessFrame(std::span<s32> output, std::span<const s32> input, c
     }
 }
 
-void UpsampleCommand::Dump([[maybe_unused]] const AudioRenderer::CommandListProcessor & processor, std::string & string)
+void UpsampleCommand::Dump([[maybe_unused]] const CommandListProcessor & processor, std::string & string)
 {
     string += fmt::format("UpsampleCommand\n\tsource_sample_count {} source_sample_rate {}", source_sample_count, source_sample_rate);
     UpsamplerInfo * const upsampler{processor.WorkbufferAt<UpsamplerInfo>(upsampler_info)};
@@ -253,7 +251,7 @@ void UpsampleCommand::Dump([[maybe_unused]] const AudioRenderer::CommandListProc
     string += "\n";
 }
 
-void UpsampleCommand::Process(const AudioRenderer::CommandListProcessor & processor)
+void UpsampleCommand::Process(const CommandListProcessor & processor)
 {
     UpsamplerInfo * const info{processor.WorkbufferAt<UpsamplerInfo>(upsampler_info)};
     const u32 input_count{std::min(info->input_count, buffer_count)};
@@ -274,9 +272,7 @@ void UpsampleCommand::Process(const AudioRenderer::CommandListProcessor & proces
     }
 }
 
-bool UpsampleCommand::Verify(const AudioRenderer::CommandListProcessor & processor)
+bool UpsampleCommand::Verify(const CommandListProcessor & processor)
 {
     return true;
 }
-
-} // namespace AudioCore::Renderer

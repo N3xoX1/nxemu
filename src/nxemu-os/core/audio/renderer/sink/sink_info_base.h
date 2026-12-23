@@ -13,8 +13,9 @@
 #include "yuzu_common/common_types.h"
 #include "nxemu-audio/renderer/fixed_point.h"
 
-namespace AudioCore::Renderer {
 struct UpsamplerInfo;
+
+namespace AudioCore::Renderer {
 class PoolMapper;
 
 /**

@@ -7,8 +7,6 @@
 
 #include "yuzu_common/common_types.h"
 
-namespace AudioCore::ADSP::OpusDecoder
-{
 using LibOpusDecoder = ::OpusDecoder;
 static constexpr u32 DecodeObjectMagic = 0xDEADBEEF;
 
@@ -36,5 +34,3 @@ private:
     LibOpusDecoder * decoder;
 };
 static_assert(std::is_trivially_constructible_v<OpusDecodeObject>);
-
-} // namespace AudioCore::ADSP::OpusDecoder

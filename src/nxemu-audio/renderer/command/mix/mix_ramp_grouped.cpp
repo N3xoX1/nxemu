@@ -6,10 +6,7 @@
 #include "nxemu-audio/renderer/command/mix/mix_ramp.h"
 #include "yuzu_common/logging/log.h"
 
-namespace AudioCore::Renderer
-{
-
-void MixRampGroupedCommand::Dump(const AudioRenderer::CommandListProcessor & processor, std::string & string)
+void MixRampGroupedCommand::Dump(const CommandListProcessor & processor, std::string & string)
 {
     string += "MixRampGroupedCommand";
     for (u32 i = 0; i < buffer_count; i++)
@@ -25,7 +22,7 @@ void MixRampGroupedCommand::Dump(const AudioRenderer::CommandListProcessor & pro
     }
 }
 
-void MixRampGroupedCommand::Process(const AudioRenderer::CommandListProcessor & processor)
+void MixRampGroupedCommand::Process(const CommandListProcessor & processor)
 {
     std::span<s32> prev_samples = {processor.WorkbufferAt<s32>(previous_samples), MaxMixBuffers};
 
@@ -62,9 +59,7 @@ void MixRampGroupedCommand::Process(const AudioRenderer::CommandListProcessor & 
     }
 }
 
-bool MixRampGroupedCommand::Verify(const AudioRenderer::CommandListProcessor & processor)
+bool MixRampGroupedCommand::Verify(const CommandListProcessor & processor)
 {
     return true;
 }
-
-} // namespace AudioCore::Renderer

@@ -7,10 +7,7 @@
 #include "nxemu-audio/renderer/command/resample/downmix_6ch_to_2ch.h"
 #include "yuzu_common/logging/formatter.h"
 
-namespace AudioCore::Renderer
-{
-
-void DownMix6chTo2chCommand::Dump([[maybe_unused]] const AudioRenderer::CommandListProcessor & processor, std::string & string)
+void DownMix6chTo2chCommand::Dump([[maybe_unused]] const CommandListProcessor & processor, std::string & string)
 {
     string += fmt::format("DownMix6chTo2chCommand\n\tinputs:  ");
     for (u32 i = 0; i < MaxChannels; i++)
@@ -25,7 +22,7 @@ void DownMix6chTo2chCommand::Dump([[maybe_unused]] const AudioRenderer::CommandL
     string += "\n";
 }
 
-void DownMix6chTo2chCommand::Process(const AudioRenderer::CommandListProcessor & processor)
+void DownMix6chTo2chCommand::Process(const CommandListProcessor & processor)
 {
     std::span<s32> in_front_left{processor.mix_buffers.subspan(inputs[0] * processor.sample_count, processor.sample_count)};
     std::span<s32> in_front_right{processor.mix_buffers.subspan(inputs[1] * processor.sample_count, processor.sample_count)};
@@ -57,9 +54,7 @@ void DownMix6chTo2chCommand::Process(const AudioRenderer::CommandListProcessor &
     std::memset(out_back_right.data(), 0, out_back_right.size_bytes());
 }
 
-bool DownMix6chTo2chCommand::Verify(const AudioRenderer::CommandListProcessor & processor)
+bool DownMix6chTo2chCommand::Verify(const CommandListProcessor & processor)
 {
     return true;
 }
-
-} // namespace AudioCore::Renderer

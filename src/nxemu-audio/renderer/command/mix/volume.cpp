@@ -8,8 +8,6 @@
 #include "nxemu-audio/renderer/fixed_point.h"
 #include "yuzu_common/logging/log.h"
 
-namespace AudioCore::Renderer
-{
 template <size_t Q>
 static void ApplyUniformGain(std::span<s32> output, std::span<const s32> input, const f32 volume, const u32 sample_count)
 {
@@ -27,7 +25,7 @@ static void ApplyUniformGain(std::span<s32> output, std::span<const s32> input, 
     }
 }
 
-void VolumeCommand::Dump([[maybe_unused]] const AudioRenderer::CommandListProcessor & processor, std::string & string)
+void VolumeCommand::Dump([[maybe_unused]] const CommandListProcessor & processor, std::string & string)
 {
     string += fmt::format("VolumeCommand");
     string += fmt::format("\n\tinput {:02X}", input_index);
@@ -36,7 +34,7 @@ void VolumeCommand::Dump([[maybe_unused]] const AudioRenderer::CommandListProces
     string += "\n";
 }
 
-void VolumeCommand::Process(const AudioRenderer::CommandListProcessor & processor)
+void VolumeCommand::Process(const CommandListProcessor & processor)
 {
     if (input_index == output_index && volume == 1.0f)
     {
@@ -62,9 +60,7 @@ void VolumeCommand::Process(const AudioRenderer::CommandListProcessor & processo
     }
 }
 
-bool VolumeCommand::Verify(const AudioRenderer::CommandListProcessor & processor)
+bool VolumeCommand::Verify(const CommandListProcessor & processor)
 {
     return true;
 }
-
-} // namespace AudioCore::Renderer
