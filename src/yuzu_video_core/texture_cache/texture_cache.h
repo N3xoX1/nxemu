@@ -2794,8 +2794,24 @@ std::optional<RasterizerDownloadArea> TextureCache<P>::GetFlushArea(DAddr cpu_ad
             area->endAddress = cpu_addr + size;
             area->preemtive = true;
         }
-        area->startAddress = std::min(area->startAddress, image.cpu_addr);
-        area->endAddress = std::max(area->endAddress, image.cpu_addr_end);
+        if (False(image.flags & ImageFlagBits::Sparse))
+        {
+            area->startAddress = std::min(area->startAddress, image.cpu_addr);
+            area->endAddress = std::max(area->endAddress, image.cpu_addr_end);
+        }
+        else if (const SparseViews::const_iterator it = sparse_views.find(image_id); it != sparse_views.end())
+        {
+            // Unrelated memory can separate the parts of the image: only cover the requested ones
+            for (const ImageMapId map_id : it->second)
+            {
+                const ImageMapView & map = slot_map_views[map_id];
+                if (map.Overlaps(cpu_addr, size))
+                {
+                    area->startAddress = std::min(area->startAddress, map.cpu_addr);
+                    area->endAddress = std::max(area->endAddress, map.cpu_addr + map.size);
+                }
+            }
+        }
         for (ImageViewId image_view_id : image.image_view_ids)
         {
             ImageView & image_view = slot_image_views[image_view_id];
@@ -4113,10 +4129,15 @@ bool TextureCache<P>::UploadInChunks(Image& image) {
     // drop those bindings and stall the GPU).
     constexpr u64 min_size = 64_MiB;
     constexpr u64 chunk_size = 32_MiB;
-    constexpr ImageFlagBits excluded = ImageFlagBits::Sparse | ImageFlagBits::Converted |
+    constexpr ImageFlagBits excluded = ImageFlagBits::Converted |
                                        ImageFlagBits::AcceleratedUpload | ImageFlagBits::Rescaled;
     if (True(image.flags & excluded) || image.info.type != ImageType::e2D ||
         MapSizeBytes(image) < min_size) {
+        return false;
+    }
+    // An image split in memory is read through its GPU addresses, but it must not have holes
+    if (True(image.flags & ImageFlagBits::Sparse) &&
+        !gpu_memory->IsFullyMappedRange(image.gpu_addr, image.guest_size_bytes)) {
         return false;
     }
     if (!PlanUnswizzleImageRows(image.gpu_addr, image.info, 0, 1).layout_valid) {
@@ -4616,6 +4637,8 @@ ImageId TextureCache<P>::JoinImages(const ImageInfo & info, GPUVAddr gpu_addr, D
             join_ignore_textures.insert(overlap_id);
             return;
         }
+        // Found through its memory: region_check_gpu must not delete it, whatever is decided here
+        join_overlaps_found.insert(overlap_id);
         const bool overlap_is_linear = overlap.info.type == ImageType::Linear;
         if (this_is_linear != overlap_is_linear)
         {
@@ -4630,7 +4653,6 @@ ImageId TextureCache<P>::JoinImages(const ImageInfo & info, GPUVAddr gpu_addr, D
             }
             return;
         }
-        join_overlaps_found.insert(overlap_id);
         static constexpr bool strict_size = true;
         const std::optional<OverlapResult> solution = ResolveOverlap(
             new_info, gpu_addr, cpu_addr, overlap, strict_size, broken_views, native_bgr);
@@ -4730,8 +4752,11 @@ ImageId TextureCache<P>::JoinImages(const ImageInfo & info, GPUVAddr gpu_addr, D
     const ImageId new_image_id = slot_images.insert(runtime, new_info, gpu_addr, cpu_addr);
     Image & new_image = slot_images[new_image_id];
 
+    // Buffers of the game mapped side by side are not next to each other in device memory: without
+    // the flag, the image would be registered and tracked over memory that is not its own.
+    // An image without any memory keeps its made-up address: it has no part to track.
     if (!gpu_memory->IsContinuousRange(new_image.gpu_addr, new_image.guest_size_bytes) &&
-        new_info.is_sparse)
+        gpu_memory->GpuToCpuAddress(new_image.gpu_addr, new_image.guest_size_bytes))
     {
         new_image.flags |= ImageFlagBits::Sparse;
     }
