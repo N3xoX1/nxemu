@@ -25,6 +25,8 @@
 [submodule "external/sdl"]
 	path = external/sdl
 	url = https://github.com/libsdl-org/SDL.git
+	# Until SDL has 79306fb73a: external/CMakeLists.txt and sdl.vcxproj patch it in place
+	ignore = dirty
 [submodule "external/libusb"]
 	path = external/libusb
 	url = https://github.com/libusb/libusb.git
