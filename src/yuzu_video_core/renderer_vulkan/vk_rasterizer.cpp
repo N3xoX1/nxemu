@@ -227,7 +227,7 @@ void RasterizerVulkan::PrepareDraw(DrawArguments arguments, Func&& draw_func) {
     }
     // Other threads share the cache locks, so taking and releasing them costs a draw ~400 ns
     if (!std::exchange(draw_locks_kept, false)) {
-        std::lock(buffer_cache.mutex, texture_cache.mutex);
+        Common::LockBoth(buffer_cache.mutex, texture_cache.mutex);
     }
     SCOPE_EXIT {
         draw_locks_kept = true;
@@ -833,7 +833,7 @@ void RasterizerVulkan::DispatchCompute(const VideoCommon::IR::ComputeCommand& co
         ReleaseDrawLocks();
         scheduler.Flush();
     }
-    std::scoped_lock lock{texture_cache.mutex, buffer_cache.mutex};
+    Common::ScopedLockBoth lock{texture_cache.mutex, buffer_cache.mutex};
     const auto end_render_pass = [this] {
         if (scheduler.IsInsideRenderPass()) {
             scheduler.RequestOutsideRenderPassOperationContext(IdleBarrierStages());
@@ -1058,13 +1058,13 @@ bool RasterizerVulkan::CommitReadbacksForEarlySignal() {
     // the signal is published.
     bool pending;
     {
-        std::scoped_lock lock{buffer_cache.mutex, texture_cache.mutex};
+        Common::ScopedLockBoth lock{buffer_cache.mutex, texture_cache.mutex};
         pending = buffer_cache.HasUncommittedFlushes() || texture_cache.HasUncommittedFlushes();
     }
     if (pending) {
         fence_manager.SignalReference();
     }
-    std::scoped_lock lock{buffer_cache.mutex, texture_cache.mutex};
+    Common::ScopedLockBoth lock{buffer_cache.mutex, texture_cache.mutex};
     return !texture_cache.HasUnprotectedDownloads() && !buffer_cache.HasUnprotectedDownloads();
 }
 
@@ -1905,7 +1905,7 @@ AccelerateDMA::AccelerateDMA(BufferCache& buffer_cache_, TextureCache& texture_c
 
 bool AccelerateDMA::BufferClear(const VideoCommon::IR::BufferClearCommand& command) {
     const auto& [src_address, amount, value] = command;
-    std::scoped_lock lock{buffer_cache.mutex, texture_cache.mutex};
+    Common::ScopedLockBoth lock{buffer_cache.mutex, texture_cache.mutex};
     if (!buffer_cache.AcceptsDMAClear(src_address, amount)) {
         // MaxwellDMA writes through tracked guest memory, which notifies the texture cache
         return false;
@@ -1918,7 +1918,7 @@ bool AccelerateDMA::BufferClear(const VideoCommon::IR::BufferClearCommand& comma
 
 bool AccelerateDMA::BufferCopy(const VideoCommon::IR::BufferCopyCommand& command) {
     const auto& [src_address, dest_address, amount] = command;
-    std::scoped_lock lock{buffer_cache.mutex, texture_cache.mutex};
+    Common::ScopedLockBoth lock{buffer_cache.mutex, texture_cache.mutex};
     if (!buffer_cache.AcceptsDMACopy(src_address, dest_address, amount)) {
         // MaxwellDMA copies it through tracked writes, which notify the texture cache
         return false;
@@ -1932,7 +1932,7 @@ template <bool IS_IMAGE_UPLOAD>
 bool AccelerateDMA::DmaBufferImageCopy(const VideoCommon::IR::ImageCopy& copy_info,
                                        const VideoCommon::IR::BufferOperand& buffer_operand,
                                        const VideoCommon::IR::ImageOperand& image_operand) {
-    std::scoped_lock lock{buffer_cache.mutex, texture_cache.mutex};
+    Common::ScopedLockBoth lock{buffer_cache.mutex, texture_cache.mutex};
     const VideoCommon::ImageId image_id = texture_cache.DmaImageId(image_operand, IS_IMAGE_UPLOAD);
     if (image_id == VideoCommon::NULL_IMAGE_ID) {
         return false;
@@ -2025,7 +2025,7 @@ bool AccelerateDMA::ImageToImage(Tegra::MemoryManager& gpu_memory,
     if (size == 0) {
         return false;
     }
-    std::scoped_lock lock{buffer_cache.mutex, texture_cache.mutex};
+    Common::ScopedLockBoth lock{buffer_cache.mutex, texture_cache.mutex};
     const std::optional<DAddr> cpu_src = gpu_memory.GpuToCpuAddress(src.address);
     const std::optional<DAddr> cpu_dst = gpu_memory.GpuToCpuAddress(dst.address);
     if (!cpu_src || !cpu_dst || gpu_memory.MaxContinuousRange(src.address, size) != size ||
@@ -2040,7 +2040,7 @@ bool AccelerateDMA::ImageToImage(Tegra::MemoryManager& gpu_memory,
 void RasterizerVulkan::InitializeChannel(Tegra::Control::ChannelState& channel) {
     CreateChannel(channel);
     {
-        std::scoped_lock lock{buffer_cache.mutex, texture_cache.mutex};
+        Common::ScopedLockBoth lock{buffer_cache.mutex, texture_cache.mutex};
         texture_cache.CreateChannel(channel);
         buffer_cache.CreateChannel(channel);
     }
@@ -2056,7 +2056,7 @@ void RasterizerVulkan::BindChannel(Tegra::Control::ChannelState& channel) {
     const s32 channel_id = channel.bind_id;
     BindToChannel(channel_id);
     {
-        std::scoped_lock lock{buffer_cache.mutex, texture_cache.mutex};
+        Common::ScopedLockBoth lock{buffer_cache.mutex, texture_cache.mutex};
         texture_cache.BindToChannel(channel_id);
         buffer_cache.BindToChannel(channel_id);
     }
@@ -2074,7 +2074,7 @@ void RasterizerVulkan::ReleaseChannel(s32 channel_id) {
         SetDrawBlocks(nullptr);
     }
     {
-        std::scoped_lock lock{buffer_cache.mutex, texture_cache.mutex};
+        Common::ScopedLockBoth lock{buffer_cache.mutex, texture_cache.mutex};
         texture_cache.EraseChannel(channel_id);
         buffer_cache.EraseChannel(channel_id);
     }

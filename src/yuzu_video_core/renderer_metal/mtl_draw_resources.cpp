@@ -119,7 +119,7 @@ void RasterizerMetal::ConfigureGraphicsResources(
     views.clear();
     samplers.clear();
 
-    std::scoped_lock lock{m_texture_cache.mutex, m_buffer_cache.mutex};
+    Common::ScopedLockBoth lock{m_texture_cache.mutex, m_buffer_cache.mutex};
 
     if (!descriptors_synced) {
         m_texture_cache.SynchronizeGraphicsDescriptors();
