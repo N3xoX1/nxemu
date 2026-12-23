@@ -34,10 +34,14 @@ Id ImageType(EmitContext& ctx, const TextureDescriptor& desc) {
     const Id type{ctx.F32[1]};
     const bool depth{desc.is_depth};
     const bool ms{desc.is_multisample};
+    // Capabilities go with the declared type: dead code elimination can remove every sample of
+    // a descriptor, which stays declared
     switch (desc.type) {
     case TextureType::Color1D:
+        ctx.AddCapability(spv::Capability::Sampled1D);
         return ctx.TypeImage(type, spv::Dim::Dim1D, depth, false, false, 1, format);
     case TextureType::ColorArray1D:
+        ctx.AddCapability(spv::Capability::Sampled1D);
         return ctx.TypeImage(type, spv::Dim::Dim1D, depth, true, false, 1, format);
     case TextureType::Color2D:
     case TextureType::Color2DRect:
@@ -49,6 +53,7 @@ Id ImageType(EmitContext& ctx, const TextureDescriptor& desc) {
     case TextureType::ColorCube:
         return ctx.TypeImage(type, spv::Dim::Cube, depth, false, false, 1, format);
     case TextureType::ColorArrayCube:
+        ctx.AddCapability(spv::Capability::SampledCubeArray);
         return ctx.TypeImage(type, spv::Dim::Cube, depth, true, false, 1, format);
     case TextureType::Buffer:
         break;
@@ -76,6 +81,36 @@ spv::ImageFormat GetImageFormat(ImageFormat format) {
         return spv::ImageFormat::Rgba32ui;
     }
     throw InvalidArgument("Invalid image format {}", format);
+}
+
+/// A declared storage format needs StorageImageExtendedFormats unless the Shader capability
+/// covers it: of ours, R32ui and Rgba32ui are the only ones it covers
+bool IsExtendedStorageFormat(ImageFormat format) {
+    switch (format) {
+    case ImageFormat::R8_UINT:
+    case ImageFormat::R8_SINT:
+    case ImageFormat::R16_UINT:
+    case ImageFormat::R16_SINT:
+    case ImageFormat::R32G32_UINT:
+        return true;
+    default:
+        return false;
+    }
+}
+
+struct StorageSampledType {
+    bool is_integer;
+    bool is_signed;
+};
+
+/// The sampled type of a storage image or texel buffer. A declared format fixes it to the
+/// format's own type (VUID-StandaloneSpirv-Image-04965): the host binds a view in that format.
+/// A typeless one follows the bound view.
+StorageSampledType SampledTypeOf(ImageFormat format, bool is_integer, bool is_signed) {
+    if (format == ImageFormat::Typeless) {
+        return {is_integer, is_integer && is_signed};
+    }
+    return {true, format == ImageFormat::R8_SINT || format == ImageFormat::R16_SINT};
 }
 
 Id ImageType(EmitContext& ctx, const ImageDescriptor& desc, Id sampled_type) {
@@ -2035,9 +2070,15 @@ void EmitContext::DefineImageBuffers(const Info& info, u32& binding) {
             throw NotImplementedException("Array of image buffers");
         }
         const spv::ImageFormat format{GetImageFormat(desc.format)};
-        const Id sampled_type{desc.is_integer ? U32[1] : F32[1]};
+        const StorageSampledType type{SampledTypeOf(desc.format, desc.is_integer, false)};
+        const Id sampled_type{type.is_signed ? S32[1] : type.is_integer ? U32[1] : F32[1]};
         const Id image_type{
             TypeImage(sampled_type, spv::Dim::Buffer, false, false, false, 2, format)};
+        // Added with the type: a texel buffer only read, or a typed one, needs them as well
+        AddCapability(spv::Capability::ImageBuffer);
+        if (IsExtendedStorageFormat(desc.format)) {
+            AddCapability(spv::Capability::StorageImageExtendedFormats);
+        }
         const Id pointer_type{TypePointer(spv::StorageClass::UniformConstant, image_type)};
         const Id variable_type{
             DescType(*this, image_type, pointer_type, profile.texel_buffer_size_view ? 2U : 1U)};
@@ -2049,7 +2090,8 @@ void EmitContext::DefineImageBuffers(const Info& info, u32& binding) {
             .id = id,
             .image_type = image_type,
             .count = desc.count,
-            .is_integer = desc.is_integer,
+            .is_integer = type.is_integer,
+            .is_signed = type.is_signed,
         });
         ++binding;
     }
@@ -2163,8 +2205,17 @@ void EmitContext::DefineRuntimeSamplers(const Info& info, u32& table_binding) {
 void EmitContext::DefineImages(const Info& info, u32& binding, u32& scaling_index) {
     images.reserve(info.image_descriptors.size());
     for (const ImageDescriptor& desc : info.image_descriptors) {
-        const Id sampled_type{desc.is_signed ? S32[1] : desc.is_integer ? U32[1] : F32[1]};
+        const StorageSampledType type{SampledTypeOf(desc.format, desc.is_integer, desc.is_signed)};
+        const Id sampled_type{type.is_signed ? S32[1] : type.is_integer ? U32[1] : F32[1]};
         const Id image_type{ImageType(*this, desc, sampled_type)};
+        // Capabilities go with the declared type: dead code elimination can remove every
+        // instruction that uses a descriptor, which stays declared
+        if (desc.type == TextureType::Color1D || desc.type == TextureType::ColorArray1D) {
+            AddCapability(spv::Capability::Image1D);
+        }
+        if (IsExtendedStorageFormat(desc.format)) {
+            AddCapability(spv::Capability::StorageImageExtendedFormats);
+        }
         const Id pointer_type{TypePointer(spv::StorageClass::UniformConstant, image_type)};
         const Id desc_type{DescType(*this, image_type, pointer_type, desc.count)};
         const Id id{AddGlobalVariable(desc_type, spv::StorageClass::UniformConstant)};
@@ -2176,8 +2227,8 @@ void EmitContext::DefineImages(const Info& info, u32& binding, u32& scaling_inde
             .image_type = image_type,
             .pointer_type = pointer_type,
             .count = desc.count,
-            .is_integer = desc.is_integer,
-            .is_signed = desc.is_signed,
+            .is_integer = type.is_integer,
+            .is_signed = type.is_signed,
             .is_direct = desc.is_direct,
         });
         ++binding;

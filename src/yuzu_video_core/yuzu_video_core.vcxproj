@@ -254,6 +254,7 @@
     <ClInclude Include="renderer_vulkan\vk_staging_buffer_pool.h" />
     <ClInclude Include="renderer_vulkan\vk_state_tracker.h" />
     <ClInclude Include="renderer_vulkan\vk_swapchain.h" />
+    <ClInclude Include="renderer_vulkan\swapchain_formats.h" />
     <ClInclude Include="renderer_vulkan\vk_texture_cache.h" />
     <ClInclude Include="renderer_vulkan\vk_turbo_mode.h" />
     <ClInclude Include="renderer_vulkan\vk_update_descriptor.h" />
