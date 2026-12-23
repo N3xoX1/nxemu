@@ -4,24 +4,24 @@
 #include "nxemu-audio/adsp/adsp.h"
 #include "yuzu_common/logging/log.h"
 
-namespace AudioCore::ADSP {
-
-ADSP::ADSP(IAudioHost& host, Sink::Sink& sink) {
-    audio_renderer = std::make_unique<AudioRenderer::AudioRenderer>(host, sink);
-    opus_decoder = std::make_unique<OpusDecoder::OpusDecoder>(host);
-    opus_decoder->Send(Direction::DSP, OpusDecoder::Message::Start);
-    if (opus_decoder->Receive(Direction::Host) != OpusDecoder::Message::StartOK) {
+ADSP::ADSP(IAudioHost & host, AudioSink & sink)
+{
+    audio_renderer = std::make_unique<AdspAudioRenderer>(host, sink);
+    opus_decoder = std::make_unique<AdspOpusDecoder>(host);
+    opus_decoder->Send(MailboxDirection::DSP, AdspOpusDecoder::Message::Start);
+    if (opus_decoder->Receive(MailboxDirection::Host) != AdspOpusDecoder::Message::StartOK)
+    {
         LOG_ERROR(Service_Audio, "OpusDecoder failed to initialize.");
         return;
     }
 }
 
-AudioRenderer::AudioRenderer& ADSP::AudioRenderer() {
+AdspAudioRenderer & ADSP::AudioRenderer()
+{
     return *audio_renderer.get();
 }
 
-OpusDecoder::OpusDecoder& ADSP::OpusDecoder() {
+AdspOpusDecoder & ADSP::OpusDecoder()
+{
     return *opus_decoder.get();
 }
-
-} // namespace AudioCore::ADSP

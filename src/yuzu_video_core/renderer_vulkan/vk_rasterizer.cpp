@@ -227,7 +227,7 @@ void RasterizerVulkan::PrepareDraw(DrawArguments arguments, Func&& draw_func) {
     }
     // Other threads share the cache locks, so taking and releasing them costs a draw ~400 ns
     if (!std::exchange(draw_locks_kept, false)) {
-        std::lock(buffer_cache.mutex, texture_cache.mutex);
+        Common::LockBoth(buffer_cache.mutex, texture_cache.mutex);
     }
     SCOPE_EXIT {
         draw_locks_kept = true;
@@ -833,7 +833,15 @@ void RasterizerVulkan::DispatchCompute(const VideoCommon::IR::ComputeCommand& co
         ReleaseDrawLocks();
         scheduler.Flush();
     }
-    std::scoped_lock lock{texture_cache.mutex, buffer_cache.mutex};
+    Common::ScopedLockBoth lock{texture_cache.mutex, buffer_cache.mutex};
+    const auto end_render_pass = [this] {
+        if (scheduler.IsInsideRenderPass()) {
+            scheduler.RequestOutsideRenderPassOperationContext(IdleBarrierStages());
+            scheduler.MarkExecutionIdle();
+        }
+    };
+    // Before the uploads of Configure, which would end the pass without waiting for all its stages
+    end_render_pass();
     VideoCommon::Coherence::ScopedDependencyCommand dep_cmd;
     if (coherence_manager.DependenciesEnabled()) [[unlikely]] {
         dep_cmd.Begin(&coherence_manager.Dependencies(),
@@ -846,10 +854,13 @@ void RasterizerVulkan::DispatchCompute(const VideoCommon::IR::ComputeCommand& co
                           .gpu_mapping_gen = gpu_memory ? gpu_memory->MappingGeneration() : 0,
                       });
     }
-    pipeline->Configure(command, *gpu_memory, scheduler, buffer_cache, texture_cache);
-    // ComputeMemoryBarrier below already publishes COMPUTE_SHADER_BIT SHADER_WRITE_BIT to
-    // ALL_COMMANDS_BIT (MEMORY_READ | MEMORY_WRITE), so compute image writes do not need to be
-    // deferred into image_write_stages for a redundant FragmentBarrier/TiledCacheBarrier pass.
+    ComputeDispatchAccesses& dispatch_accesses = compute_accesses;
+    pipeline->Configure(command, *gpu_memory, scheduler, buffer_cache, texture_cache,
+                        dispatch_accesses);
+    // Converting or rescaling an image draws it, which leaves a render pass open
+    end_render_pass();
+    // Compute write visibility is published lazily by Scheduler::PendingCompute() on the first
+    // conflicting dispatch, render pass, transfer, explicit barrier, or submission boundary.
     SCOPE_EXIT {
         buffer_cache.CopySparseWrites();
     };
@@ -866,41 +877,52 @@ void RasterizerVulkan::DispatchCompute(const VideoCommon::IR::ComputeCommand& co
         static constexpr VideoCommon::ObtainBufferSynchronize sync_info = VideoCommon::ObtainBufferSynchronize::FullSynchronize;
         // The parameters are only read, what the GPU wrote there still has to reach the guest
         const VideoCommon::ObtainBufferOperation post_op = VideoCommon::ObtainBufferOperation::DoNothing;
-        const auto [buffer, offset] =
+        const std::pair<Buffer*, u32> indirect_pair =
             buffer_cache.ObtainBuffer(*command.indirect_address, argument_bytes, sync_info, post_op);
+        Buffer* const buffer = indirect_pair.first;
+        const u32 offset = indirect_pair.second;
         // The dispatch reads its parameters later in this command buffer. An upload reordered
         // before it would replace parameters an earlier shader wrote.
         buffer->MarkUsage(offset, argument_bytes);
-        const bool ended_rp =
-            scheduler.RequestOutsideRenderPassOperationContext(IdleBarrierStages());
-        const bool was_idle = ended_rp || scheduler.IsExecutionIdle();
+        dispatch_accesses.PushBuffer(buffer->Handle(), offset, argument_bytes,
+                                     buffer->CpuAddr() + offset, argument_bytes, false);
+        if (scheduler.PendingCompute().ConflictsWithDispatch(
+                dispatch_accesses.Buffers(), dispatch_accesses.Images(),
+                dispatch_accesses.untracked, dispatch_accesses.dynamic_image_reads)) {
+            scheduler.FlushPendingComputeBarrier();
+        }
+        const bool was_idle = scheduler.IsExecutionIdle();
         scheduler.Record([pipeline, indirect_buffer = buffer->Handle(),
                           indirect_offset = offset](vk::CommandBuffer cmdbuf) {
             if (pipeline->HasBuildFailed()) {
                 return;
             }
             cmdbuf.DispatchIndirect(indirect_buffer, indirect_offset);
-            Scheduler::ComputeMemoryBarrier(cmdbuf, VK_PIPELINE_STAGE_DRAW_INDIRECT_BIT);
         });
-        if (was_idle) {
-            scheduler.MarkExecutionIdle();
-        }
+        scheduler.RecordPendingComputeDispatch(
+            was_idle, VK_PIPELINE_STAGE_DRAW_INDIRECT_BIT, dispatch_accesses.Buffers(),
+            dispatch_accesses.Images(), dispatch_accesses.untracked,
+            dispatch_accesses.has_image_writes, dispatch_accesses.dynamic_image_reads);
         pipeline->FinishRuntimeImageWrites(scheduler, texture_cache);
         update_images_written_by_buffers();
         return;
     }
-    const bool ended_rp = scheduler.RequestOutsideRenderPassOperationContext(IdleBarrierStages());
-    const bool was_idle = ended_rp || scheduler.IsExecutionIdle();
+    if (scheduler.PendingCompute().ConflictsWithDispatch(
+            dispatch_accesses.Buffers(), dispatch_accesses.Images(), dispatch_accesses.untracked,
+            dispatch_accesses.dynamic_image_reads)) {
+        scheduler.FlushPendingComputeBarrier();
+    }
+    const bool was_idle = scheduler.IsExecutionIdle();
     scheduler.Record([pipeline, dim = command.grid](vk::CommandBuffer cmdbuf) {
         if (pipeline->HasBuildFailed()) {
             return;
         }
         cmdbuf.Dispatch(dim[0], dim[1], dim[2]);
-        Scheduler::ComputeMemoryBarrier(cmdbuf);
     });
-    if (was_idle) {
-        scheduler.MarkExecutionIdle();
-    }
+    scheduler.RecordPendingComputeDispatch(was_idle, 0U, dispatch_accesses.Buffers(),
+                                           dispatch_accesses.Images(), dispatch_accesses.untracked,
+                                           dispatch_accesses.has_image_writes,
+                                           dispatch_accesses.dynamic_image_reads);
     pipeline->FinishRuntimeImageWrites(scheduler, texture_cache);
     update_images_written_by_buffers();
 }
@@ -1036,13 +1058,13 @@ bool RasterizerVulkan::CommitReadbacksForEarlySignal() {
     // the signal is published.
     bool pending;
     {
-        std::scoped_lock lock{buffer_cache.mutex, texture_cache.mutex};
+        Common::ScopedLockBoth lock{buffer_cache.mutex, texture_cache.mutex};
         pending = buffer_cache.HasUncommittedFlushes() || texture_cache.HasUncommittedFlushes();
     }
     if (pending) {
         fence_manager.SignalReference();
     }
-    std::scoped_lock lock{buffer_cache.mutex, texture_cache.mutex};
+    Common::ScopedLockBoth lock{buffer_cache.mutex, texture_cache.mutex};
     return !texture_cache.HasUnprotectedDownloads() && !buffer_cache.HasUnprotectedDownloads();
 }
 
@@ -1457,17 +1479,27 @@ void RasterizerVulkan::WaitForIdle() {
     }
     query_cache.NotifyWFI();
 
-    // Ending a render pass publishes its attachments, and dispatches, copies and uploads publish
-    // what they write. Only graphics shader storage and transform-feedback writes still need a
-    // memory barrier; otherwise an execution barrier orders earlier reads before later writes,
-    // folded into EndRenderPass when a render pass is active.
-    if (has_storage_writes) {
+    // Ending a render pass publishes its attachments, and copies and uploads publish what they
+    // write. Deferred compute bursts, graphics shader storage, and transform-feedback writes still
+    // need a memory barrier; otherwise an execution barrier orders earlier reads before later
+    // writes, folded into EndRenderPass when a render pass is active.
+    const bool had_pending_compute = scheduler.HasPendingComputeBarrier();
+    if (had_pending_compute && !has_storage_writes &&
+        scheduler.PendingCompute().WasExecutionIdle()) {
+        scheduler.FlushPendingComputeBarrier();
+        scheduler.MarkExecutionIdle();
+        fence_manager.SignalOrdering();
+        return;
+    }
+    if (has_storage_writes || had_pending_compute) {
         static constexpr VkMemoryBarrier WRITE_BARRIER{
             .sType = VK_STRUCTURE_TYPE_MEMORY_BARRIER,
             .pNext = nullptr,
             .srcAccessMask = VK_ACCESS_MEMORY_WRITE_BIT,
             .dstAccessMask = VK_ACCESS_MEMORY_READ_BIT | VK_ACCESS_MEMORY_WRITE_BIT,
         };
+        // The idle stages include those of the pending dispatches
+        scheduler.ClearPendingComputeBarrier();
         if (scheduler.RequestOutsideRenderPassOperationContext(IdleBarrierStages(),
                                                                &WRITE_BARRIER)) {
             has_storage_writes = false;
@@ -1552,14 +1584,19 @@ void RasterizerVulkan::FragmentBarrier() {
     // barrier so an immediately following WaitForIdle / invalidate_texture_data_cache does not
     // emit a second full-pipeline barrier.
     // The idle stages include every shader stage that can have written an image.
-    const VkMemoryBarrier* const extra_barrier =
-        has_storage_writes ? &WRITE_BARRIER
-                           : (image_write_stages != 0 ? &IMAGE_WRITE_BARRIER : nullptr);
-    if (scheduler.RequestOutsideRenderPassOperationContext(IdleBarrierStages(), extra_barrier)) {
+    if (scheduler.IsInsideRenderPass()) {
+        const VkMemoryBarrier* const extra_barrier =
+            has_storage_writes ? &WRITE_BARRIER
+                               : (image_write_stages != 0 ? &IMAGE_WRITE_BARRIER : nullptr);
+        scheduler.RequestOutsideRenderPassOperationContext(IdleBarrierStages(), extra_barrier);
         has_storage_writes = false;
         image_write_stages = 0;
         scheduler.MarkExecutionIdle();
         return;
+    }
+
+    if (scheduler.HasPendingComputeBarrier() && scheduler.PendingCompute().HasImageWrites()) {
+        scheduler.FlushPendingComputeBarrier();
     }
 
     if (image_write_stages == 0) {
@@ -1682,6 +1719,9 @@ bool RasterizerVulkan::AccelerateConditionalRendering() {
         }
     }
     gpu_memory->FlushCaching();
+    if (scheduler.HasPendingComputeBarrier()) [[unlikely]] {
+        scheduler.FlushPendingComputeBarrier();
+    }
     if (query_cache.AccelerateHostConditionalRendering()) {
         return true;
     }
@@ -1750,6 +1790,11 @@ std::optional<FramebufferTextureInfo> RasterizerVulkan::AccelerateDisplay(
         texture_cache.TryFindFramebufferImageView(config, framebuffer_addr);
     if (!image_view) {
         return {};
+    }
+    if (scheduler.HasPendingComputeBarrier() &&
+        scheduler.PendingCompute().ConflictsWithImage(image_view->ImageHandle(),
+                                                      image_view->image_id.index, false)) [[unlikely]] {
+        scheduler.FlushPendingComputeBarrier();
     }
     if (coherence_manager.DependenciesEnabled()) [[unlikely]] {
         texture_cache.RecordPresentAccess(scheduler.CurrentTick(), *image_view);
@@ -1837,12 +1882,12 @@ void RasterizerVulkan::FlushWork(const VideoCommon::IR::DrawBlocks* draw) {
         return;
     }
     if (draw_counter < DRAWS_TO_DISPATCH) {
-        // Batch opportunistic worker handoffs. Explicit guest flushes/waits
-        // and the periodic driver submission below retain their original cadence.
-        // Not urgent: a busy or spinning worker takes each chunk at once, a sleeping one is
-        // woken only once two wait.
+        // Batch opportunistic worker handoffs once at least half a 32 KiB CommandPage has
+        // accumulated. Explicit guest flushes/waits, natural page overflows, and the periodic
+        // driver submission below retain their original cadence.
         if ((draw_counter & 31) == 31) {
-            scheduler.DispatchWork(false);
+            static constexpr size_t OpportunisticChunkMinBytes = 16384;
+            scheduler.DispatchWorkIfChunkFilled(OpportunisticChunkMinBytes);
         }
         return;
     }
@@ -1860,7 +1905,7 @@ AccelerateDMA::AccelerateDMA(BufferCache& buffer_cache_, TextureCache& texture_c
 
 bool AccelerateDMA::BufferClear(const VideoCommon::IR::BufferClearCommand& command) {
     const auto& [src_address, amount, value] = command;
-    std::scoped_lock lock{buffer_cache.mutex, texture_cache.mutex};
+    Common::ScopedLockBoth lock{buffer_cache.mutex, texture_cache.mutex};
     if (!buffer_cache.AcceptsDMAClear(src_address, amount)) {
         // MaxwellDMA writes through tracked guest memory, which notifies the texture cache
         return false;
@@ -1873,7 +1918,7 @@ bool AccelerateDMA::BufferClear(const VideoCommon::IR::BufferClearCommand& comma
 
 bool AccelerateDMA::BufferCopy(const VideoCommon::IR::BufferCopyCommand& command) {
     const auto& [src_address, dest_address, amount] = command;
-    std::scoped_lock lock{buffer_cache.mutex, texture_cache.mutex};
+    Common::ScopedLockBoth lock{buffer_cache.mutex, texture_cache.mutex};
     if (!buffer_cache.AcceptsDMACopy(src_address, dest_address, amount)) {
         // MaxwellDMA copies it through tracked writes, which notify the texture cache
         return false;
@@ -1887,7 +1932,7 @@ template <bool IS_IMAGE_UPLOAD>
 bool AccelerateDMA::DmaBufferImageCopy(const VideoCommon::IR::ImageCopy& copy_info,
                                        const VideoCommon::IR::BufferOperand& buffer_operand,
                                        const VideoCommon::IR::ImageOperand& image_operand) {
-    std::scoped_lock lock{buffer_cache.mutex, texture_cache.mutex};
+    Common::ScopedLockBoth lock{buffer_cache.mutex, texture_cache.mutex};
     const VideoCommon::ImageId image_id = texture_cache.DmaImageId(image_operand, IS_IMAGE_UPLOAD);
     if (image_id == VideoCommon::NULL_IMAGE_ID) {
         return false;
@@ -1925,6 +1970,8 @@ bool AccelerateDMA::DmaBufferImageCopy(const VideoCommon::IR::ImageCopy& copy_in
                                          : VideoCommon::ObtainBufferOperation::MarkAsWritten;
     const auto [buffer, offset] =
         buffer_cache.ObtainBuffer(buffer_operand.address, buffer_size, sync_info, post_op);
+    // The image copy runs in order: later uploads to these bytes must not move ahead of it.
+    buffer->MarkUsage(offset, buffer_size);
 
     const auto [image, copy] = texture_cache.DmaBufferImageCopy(
         copy_info, buffer_operand, image_operand, image_id, IS_IMAGE_UPLOAD);
@@ -1980,7 +2027,7 @@ bool AccelerateDMA::ImageToImage(Tegra::MemoryManager& gpu_memory,
     if (size == 0) {
         return false;
     }
-    std::scoped_lock lock{buffer_cache.mutex, texture_cache.mutex};
+    Common::ScopedLockBoth lock{buffer_cache.mutex, texture_cache.mutex};
     const std::optional<DAddr> cpu_src = gpu_memory.GpuToCpuAddress(src.address);
     const std::optional<DAddr> cpu_dst = gpu_memory.GpuToCpuAddress(dst.address);
     if (!cpu_src || !cpu_dst || gpu_memory.MaxContinuousRange(src.address, size) != size ||
@@ -1995,7 +2042,7 @@ bool AccelerateDMA::ImageToImage(Tegra::MemoryManager& gpu_memory,
 void RasterizerVulkan::InitializeChannel(Tegra::Control::ChannelState& channel) {
     CreateChannel(channel);
     {
-        std::scoped_lock lock{buffer_cache.mutex, texture_cache.mutex};
+        Common::ScopedLockBoth lock{buffer_cache.mutex, texture_cache.mutex};
         texture_cache.CreateChannel(channel);
         buffer_cache.CreateChannel(channel);
     }
@@ -2011,7 +2058,7 @@ void RasterizerVulkan::BindChannel(Tegra::Control::ChannelState& channel) {
     const s32 channel_id = channel.bind_id;
     BindToChannel(channel_id);
     {
-        std::scoped_lock lock{buffer_cache.mutex, texture_cache.mutex};
+        Common::ScopedLockBoth lock{buffer_cache.mutex, texture_cache.mutex};
         texture_cache.BindToChannel(channel_id);
         buffer_cache.BindToChannel(channel_id);
     }
@@ -2029,7 +2076,7 @@ void RasterizerVulkan::ReleaseChannel(s32 channel_id) {
         SetDrawBlocks(nullptr);
     }
     {
-        std::scoped_lock lock{buffer_cache.mutex, texture_cache.mutex};
+        Common::ScopedLockBoth lock{buffer_cache.mutex, texture_cache.mutex};
         texture_cache.EraseChannel(channel_id);
         buffer_cache.EraseChannel(channel_id);
     }

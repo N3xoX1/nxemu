@@ -8,19 +8,14 @@
 #include "nxemu-audio/renderer/command/icommand.h"
 #include "yuzu_common/common_types.h"
 
-namespace AudioCore::ADSP::AudioRenderer {
 class CommandListProcessor;
-}
 
-namespace AudioCore::Renderer {
-
-struct CopyMixBufferCommand : CommandHeader {
-    void Dump(const AudioRenderer::CommandListProcessor& processor, std::string& string);
-    void Process(const AudioRenderer::CommandListProcessor& processor);
-    bool Verify(const AudioRenderer::CommandListProcessor& processor);
+struct CopyMixBufferCommand : CommandHeader
+{
+    void Dump(const CommandListProcessor & processor, std::string & string);
+    void Process(const CommandListProcessor & processor);
+    bool Verify(const CommandListProcessor & processor);
 
     s16 input_index;
     s16 output_index;
 };
-
-} // namespace AudioCore::Renderer

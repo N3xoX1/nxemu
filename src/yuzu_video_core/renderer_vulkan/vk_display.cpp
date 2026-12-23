@@ -12,6 +12,7 @@
 #include "yuzu_video_core/renderer_vulkan/vk_display.h"
 #include "yuzu_video_core/renderer_vulkan/vk_present_manager.h"
 #include "yuzu_video_core/renderer_vulkan/vk_shader_util.h"
+#include "yuzu_video_core/vulkan_common/vk_enum_string_helper.h"
 #include "yuzu_video_core/vulkan_common/vulkan_debug_callback.h"
 #include "yuzu_video_core/vulkan_common/vulkan_instance.h"
 #include "yuzu_video_core/vulkan_common/vulkan_library.h"
@@ -354,8 +355,16 @@ bool Display::PresentImage(Frame* frame, bool fresh, bool* submitted) {
         switch (swapchain.AcquireNextImage(fresh ? GameAcquireTimeoutNs : UiAcquireTimeoutNs)) {
         case Swapchain::AcquireResult::Acquired:
             acquired = true;
+            acquire_timeouts.OnAcquired();
             break;
         case Swapchain::AcquireResult::RetryLater:
+            if (acquire_timeouts.OnTimeout(std::chrono::steady_clock::now(),
+                                           swapchain.GetGeneration())) {
+                // No image for a while on this swapchain: the presentation engine may be
+                // holding them for good. Retire it; the next present makes a new one.
+                LOG_WARNING(Render_Vulkan, "No swapchain image acquired for a while, recreating");
+                swapchain.MarkOutdated();
+            }
             return false;
         case Swapchain::AcquireResult::Outdated:
             RecreateSwapchain(width, height);
@@ -439,11 +448,23 @@ bool Display::PresentImage(Frame* frame, bool fresh, bool* submitted) {
                 slot->sampled_game_frame = frame;
             }
             break;
-        case VK_ERROR_DEVICE_LOST:
-            device.ReportLoss();
-            [[fallthrough]];
         default:
-            vk::Check(result);
+            switch (ClassifyPresentFailure(result)) {
+            case PresentFailure::Recreate:
+                // Not queued: the acquired image and the signaled acquire semaphore are still
+                // held, and the next acquire would reuse that semaphore. A new swapchain lets
+                // go of both. The caller consumes the frame's render_ready semaphore.
+                LOG_WARNING(Render_Vulkan, "Present submit returned {}, recreating the swapchain",
+                            string_VkResult(result));
+                swapchain.MarkOutdated();
+                return false;
+            case PresentFailure::DeviceLost:
+                device.ReportLoss();
+                [[fallthrough]];
+            case PresentFailure::Raise:
+                vk::Check(result);
+                break;
+            }
             break;
         }
     }

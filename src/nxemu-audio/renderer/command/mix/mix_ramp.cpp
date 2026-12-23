@@ -1,27 +1,30 @@
 // SPDX-FileCopyrightText: Copyright 2022 yuzu Emulator Project
 // SPDX-License-Identifier: GPL-2.0-or-later
 
-#include "nxemu-audio/adsp/apps/audio_renderer/command_list_processor.h"
 #include "nxemu-audio/renderer/command/mix/mix_ramp.h"
+#include "nxemu-audio/adsp/apps/audio_renderer/command_list_processor.h"
 #include "nxemu-audio/renderer/fixed_point.h"
 #include "yuzu_common/logging/log.h"
 
-namespace AudioCore::Renderer {
-
 template <size_t Q>
-s32 ApplyMixRamp(std::span<s32> output, std::span<const s32> input, const f32 volume_,
-                 const f32 ramp_, const u32 sample_count) {
+s32 ApplyMixRamp(std::span<s32> output, std::span<const s32> input, const f32 volume_, const f32 ramp_, const u32 sample_count)
+{
     Common::FixedPoint<64 - Q, Q> volume{volume_};
     Common::FixedPoint<64 - Q, Q> sample{0};
 
-    if (ramp_ == 0.0f) {
-        for (u32 i = 0; i < sample_count; i++) {
+    if (ramp_ == 0.0f)
+    {
+        for (u32 i = 0; i < sample_count; i++)
+        {
             sample = input[i] * volume;
             output[i] = (output[i] + sample).to_int();
         }
-    } else {
+    }
+    else
+    {
         Common::FixedPoint<64 - Q, Q> ramp{ramp_};
-        for (u32 i = 0; i < sample_count; i++) {
+        for (u32 i = 0; i < sample_count; i++)
+        {
             sample = input[i] * volume;
             output[i] = (output[i] + sample).to_int();
             volume += ramp;
@@ -33,8 +36,8 @@ s32 ApplyMixRamp(std::span<s32> output, std::span<const s32> input, const f32 vo
 template s32 ApplyMixRamp<15>(std::span<s32>, std::span<const s32>, f32, f32, u32);
 template s32 ApplyMixRamp<23>(std::span<s32>, std::span<const s32>, f32, f32, u32);
 
-void MixRampCommand::Dump(const AudioRenderer::CommandListProcessor& processor,
-                          std::string& string) {
+void MixRampCommand::Dump(const CommandListProcessor & processor, std::string & string)
+{
     const f32 ramp{(volume - prev_volume) / static_cast<f32>(processor.sample_count)};
     string += fmt::format("MixRampCommand");
     string += fmt::format("\n\tinput {:02X}", input_index);
@@ -45,28 +48,27 @@ void MixRampCommand::Dump(const AudioRenderer::CommandListProcessor& processor,
     string += "\n";
 }
 
-void MixRampCommand::Process(const AudioRenderer::CommandListProcessor& processor) {
-    std::span<s32> output{processor.mix_buffers.subspan(output_index * processor.sample_count,
-                                                        processor.sample_count)};
-    std::span<s32> input{processor.mix_buffers.subspan(input_index * processor.sample_count,
-                                                       processor.sample_count)};
+void MixRampCommand::Process(const CommandListProcessor & processor)
+{
+    std::span<s32> output{processor.mix_buffers.subspan(output_index * processor.sample_count, processor.sample_count)};
+    std::span<s32> input{processor.mix_buffers.subspan(input_index * processor.sample_count, processor.sample_count)};
     const f32 ramp{(volume - prev_volume) / static_cast<f32>(processor.sample_count)};
-    s32* prev_sample_ptr{processor.WorkbufferAt<s32>(previous_sample)};
+    s32 * prev_sample_ptr{processor.WorkbufferAt<s32>(previous_sample)};
 
-    if (prev_volume == 0.0f && ramp == 0.0f) {
+    if (prev_volume == 0.0f && ramp == 0.0f)
+    {
         *prev_sample_ptr = 0;
         return;
     }
 
-    switch (precision) {
+    switch (precision)
+    {
     case 15:
-        *prev_sample_ptr =
-            ApplyMixRamp<15>(output, input, prev_volume, ramp, processor.sample_count);
+        *prev_sample_ptr = ApplyMixRamp<15>(output, input, prev_volume, ramp, processor.sample_count);
         break;
 
     case 23:
-        *prev_sample_ptr =
-            ApplyMixRamp<23>(output, input, prev_volume, ramp, processor.sample_count);
+        *prev_sample_ptr = ApplyMixRamp<23>(output, input, prev_volume, ramp, processor.sample_count);
         break;
 
     default:
@@ -75,8 +77,7 @@ void MixRampCommand::Process(const AudioRenderer::CommandListProcessor& processo
     }
 }
 
-bool MixRampCommand::Verify(const AudioRenderer::CommandListProcessor& processor) {
+bool MixRampCommand::Verify(const CommandListProcessor & processor)
+{
     return true;
 }
-
-} // namespace AudioCore::Renderer

@@ -35,6 +35,7 @@ add_library(nxemu_ui STATIC
     host/sdl_input.h
     host/shell.cpp
     host/shell.h
+    host/startup_guard.h
     host/system_language.cpp
     host/system_language.h
     host/system_fonts.cpp
@@ -185,7 +186,7 @@ endif()
 target_link_libraries(nxemu_ui
     PUBLIC RmlUi::RmlUi SDL3::SDL3
     PRIVATE nxemu_core common yuzu_common discord-rpc fmt::fmt stb::headers Freetype::Freetype
-        Vulkan::Headers GPUOpen::VulkanMemoryAllocator)
+        Vulkan::Headers Vulkan::UtilityHeaders GPUOpen::VulkanMemoryAllocator)
 
 if(APPLE)
     find_library(CORETEXT_FRAMEWORK CoreText REQUIRED)

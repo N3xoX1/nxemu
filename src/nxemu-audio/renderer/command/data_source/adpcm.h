@@ -11,16 +11,13 @@
 #include "nxemu-audio/renderer/command/icommand.h"
 #include "yuzu_common/common_types.h"
 
-namespace AudioCore::ADSP::AudioRenderer {
 class CommandListProcessor;
-}
 
-namespace AudioCore::Renderer {
-
-struct AdpcmDataSourceVersion1Command : CommandHeader {
-    void Dump(const AudioRenderer::CommandListProcessor& processor, std::string& string);
-    void Process(const AudioRenderer::CommandListProcessor& processor);
-    bool Verify(const AudioRenderer::CommandListProcessor& processor);
+struct AdpcmDataSourceVersion1Command : CommandHeader
+{
+    void Dump(const CommandListProcessor & processor, std::string & string);
+    void Process(const CommandListProcessor & processor);
+    bool Verify(const CommandListProcessor & processor);
 
     SrcQuality src_quality;
     s16 output_index;
@@ -33,10 +30,11 @@ struct AdpcmDataSourceVersion1Command : CommandHeader {
     u64 data_size;
 };
 
-struct AdpcmDataSourceVersion2Command : CommandHeader {
-    void Dump(const AudioRenderer::CommandListProcessor& processor, std::string& string);
-    void Process(const AudioRenderer::CommandListProcessor& processor);
-    bool Verify(const AudioRenderer::CommandListProcessor& processor);
+struct AdpcmDataSourceVersion2Command : CommandHeader
+{
+    void Dump(const CommandListProcessor & processor, std::string & string);
+    void Process(const CommandListProcessor & processor);
+    bool Verify(const CommandListProcessor & processor);
 
     SrcQuality src_quality;
     s16 output_index;
@@ -50,5 +48,3 @@ struct AdpcmDataSourceVersion2Command : CommandHeader {
     CpuAddr data_address;
     u64 data_size;
 };
-
-} // namespace AudioCore::Renderer

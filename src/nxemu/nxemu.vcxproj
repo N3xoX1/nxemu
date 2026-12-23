@@ -173,6 +173,7 @@
     <ClInclude Include="ui\i18n\translation.h" />
     <ClInclude Include="ui\host\system_fonts.h" />
     <ClInclude Include="ui\host\shell.h" />
+    <ClInclude Include="ui\host\startup_guard.h" />
     <ClInclude Include="ui\platform\native_window.h" />
     <ClInclude Include="ui\library\game_directory_notifications.h" />
     <ClInclude Include="ui\library\game_directory_watcher.h" />

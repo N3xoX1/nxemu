@@ -311,7 +311,13 @@ target_include_directories(test_parallel_unswizzle PRIVATE "${CMAKE_SOURCE_DIR}/
 target_link_libraries(test_parallel_unswizzle PRIVATE nxemu_test_support common fmt::fmt Threads::Threads)
 nxemu_unit_test(test_parallel_unswizzle)
 
+add_executable(test_lock_both lock_both/lock_both.cpp)
+target_include_directories(test_lock_both PRIVATE "${CMAKE_SOURCE_DIR}/src")
+target_link_libraries(test_lock_both PRIVATE common Threads::Threads)
+nxemu_unit_test(test_lock_both)
+
 add_executable(test_query_fences query_fences/fences.cpp
+    "${CMAKE_SOURCE_DIR}/src/common/spin_lock.cpp"
     "${CMAKE_SOURCE_DIR}/src/yuzu_video_core/lifetime/resource_lifetime.cpp")
 target_include_directories(test_query_fences BEFORE PRIVATE
     "${CMAKE_CURRENT_SOURCE_DIR}/query_fences/stubs" "${CMAKE_SOURCE_DIR}/src"
@@ -609,6 +615,11 @@ target_include_directories(test_shader_analysis_bounds PRIVATE "${CMAKE_SOURCE_D
 target_link_libraries(test_shader_analysis_bounds PRIVATE nxemu_test_support shader_recompiler yuzu_common)
 nxemu_unit_test(test_shader_analysis_bounds)
 
+add_executable(test_shader_lot7_differential shader_lot7_differential/lot7_differential.cpp)
+target_include_directories(test_shader_lot7_differential PRIVATE "${CMAKE_SOURCE_DIR}/src")
+target_link_libraries(test_shader_lot7_differential PRIVATE nxemu_test_support shader_recompiler yuzu_common)
+nxemu_unit_test(test_shader_lot7_differential)
+
 add_executable(test_spirv_write_tracking spirv_write_tracking/write_tracking.cpp)
 target_include_directories(test_spirv_write_tracking PRIVATE "${CMAKE_SOURCE_DIR}/src")
 target_link_libraries(test_spirv_write_tracking PRIVATE nxemu_test_support shader_recompiler yuzu_common)
@@ -862,6 +873,33 @@ target_link_libraries(test_mapping_continuity PRIVATE nxemu_test_support
     $<TARGET_FILE:video_core> $<TARGET_FILE:yuzu_common> $<TARGET_FILE:common>
     fmt bc_decoder stb_dxt)
 nxemu_unit_test(test_mapping_continuity)
+
+add_executable(test_lot5_buffer_transfers lot5_buffer_transfers/lot5_buffer_transfers.cpp)
+target_include_directories(test_lot5_buffer_transfers PRIVATE "${CMAKE_SOURCE_DIR}/src"
+    "${CMAKE_SOURCE_DIR}/src/yuzu_video_core" "${CMAKE_SOURCE_DIR}/external/fmt/include"
+    "${CMAKE_SOURCE_DIR}/external/boost")
+add_dependencies(test_lot5_buffer_transfers video_core yuzu_common common)
+target_link_libraries(test_lot5_buffer_transfers PRIVATE nxemu_test_support
+    $<TARGET_FILE:video_core> $<TARGET_FILE:yuzu_common> $<TARGET_FILE:common>
+    fmt bc_decoder stb_dxt)
+nxemu_unit_test(test_lot5_buffer_transfers)
+
+# BufferCache::CreateBuffer and its helpers, copied unchanged, over a fake runtime that fails.
+set(_buffer_replacement_inc "${CMAKE_CURRENT_BINARY_DIR}/buffer_replacement/buffer_replacement.inc")
+add_custom_command(OUTPUT "${_buffer_replacement_inc}"
+    COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/buffer_replacement/extract.py"
+        "${CMAKE_SOURCE_DIR}/src/yuzu_video_core/buffer_cache/buffer_cache.h"
+        "${_buffer_replacement_inc}"
+    DEPENDS buffer_replacement/extract.py
+        "${CMAKE_SOURCE_DIR}/src/yuzu_video_core/buffer_cache/buffer_cache.h"
+    VERBATIM)
+add_executable(test_buffer_replacement buffer_replacement/buffer_replacement.cpp
+    "${_buffer_replacement_inc}")
+target_include_directories(test_buffer_replacement PRIVATE
+    "${CMAKE_CURRENT_BINARY_DIR}/buffer_replacement" "${CMAKE_SOURCE_DIR}/src"
+    "${CMAKE_SOURCE_DIR}/external/boost" "${CMAKE_SOURCE_DIR}/external/fmt/include")
+target_link_libraries(test_buffer_replacement PRIVATE nxemu_test_support)
+nxemu_unit_test(test_buffer_replacement LINUX)
 
 add_executable(test_gpu_modified_protection gpu_modified_ranges/protection.cpp)
 target_include_directories(test_gpu_modified_protection PRIVATE "${CMAKE_SOURCE_DIR}/src"

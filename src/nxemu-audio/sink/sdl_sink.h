@@ -10,18 +10,17 @@
 
 #include "nxemu-audio/sink/sink.h"
 
-namespace AudioCore::Sink {
-class SinkStream;
+class AudioSinkStream;
 
-class SDLSink final : public Sink {
+class SDLSink final : public AudioSink
+{
 public:
     explicit SDLSink(std::string_view device_id);
     ~SDLSink() override;
 
-    SinkStream* AcquireSinkStream(IAudioHost& host, u32 system_channels,
-                                  const std::string& name, StreamType type) override;
+    AudioSinkStream * AcquireSinkStream(IAudioHost & host, u32 system_channels, const std::string & name, AudioStreamType type) override;
 
-    void CloseStream(SinkStream* stream) override;
+    void CloseStream(AudioSinkStream * stream) override;
 
     void CloseStreams() override;
 
@@ -56,11 +55,9 @@ private:
     std::atomic<bool> format_changed{};
     // Guards sink_streams, which the output monitor walks
     mutable std::mutex streams_mutex;
-    std::vector<SinkStreamPtr> sink_streams;
+    std::vector<AudioSinkStreamPtr> sink_streams;
 };
 
 std::vector<std::string> ListSDLSinkDevices(bool capture);
 
 bool IsSDLSuitable();
-
-} // namespace AudioCore::Sink

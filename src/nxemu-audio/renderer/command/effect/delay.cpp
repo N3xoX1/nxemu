@@ -7,13 +7,13 @@
 #include "nxemu-audio/renderer/command/effect/delay.h"
 #include "yuzu_common/logging/log.h"
 
-namespace AudioCore::Renderer {
-static void SetDelayEffectParameter(const DelayParameterVersion1& params,
-                                    DelayState& state) {
+static void SetDelayEffectParameter(const DelayParameterVersion1 & params, DelayState & state)
+{
     Common::FixedPoint<18, 14> channel_spread{params.channel_spread};
     state.feedback_gain = params.feedback_gain * 0.97998046875f;
     state.delay_feedback_gain = state.feedback_gain * (1.0f - channel_spread);
-    if (params.channel_count == 4 || params.channel_count == 6) {
+    if (params.channel_count == 4 || params.channel_count == 6)
+    {
         channel_spread >>= 1;
     }
     state.delay_feedback_cross_gain = channel_spread * state.feedback_gain;
@@ -21,12 +21,12 @@ static void SetDelayEffectParameter(const DelayParameterVersion1& params,
     state.lowpass_gain = 1.0f - state.lowpass_feedback_gain;
 }
 
-static void InitializeDelayEffect(const DelayParameterVersion1& params,
-                                  DelayState& state,
-                                  [[maybe_unused]] const CpuAddr workbuffer) {
+static void InitializeDelayEffect(const DelayParameterVersion1 & params, DelayState & state, [[maybe_unused]] const CpuAddr workbuffer)
+{
     state = {};
 
-    for (u32 channel = 0; channel < params.channel_count; channel++) {
+    for (u32 channel = 0; channel < params.channel_count; channel++)
+    {
         Common::FixedPoint<32, 32> sample_count_max{0.064f};
         sample_count_max *= params.sample_rate.to_int_floor() * params.delay_time_max;
 
@@ -34,14 +34,16 @@ static void InitializeDelayEffect(const DelayParameterVersion1& params,
         delay_time *= params.sample_rate / 1000;
         Common::FixedPoint<32, 32> sample_count{delay_time};
 
-        if (sample_count > sample_count_max) {
+        if (sample_count > sample_count_max)
+        {
             sample_count = sample_count_max;
         }
 
         state.delay_lines[channel].sample_count_max = sample_count_max.to_int_floor();
         state.delay_lines[channel].sample_count = sample_count.to_int_floor();
         state.delay_lines[channel].buffer.resize(state.delay_lines[channel].sample_count, 0);
-        if (state.delay_lines[channel].sample_count == 0) {
+        if (state.delay_lines[channel].sample_count == 0)
+        {
             state.delay_lines[channel].buffer.push_back(0);
         }
         state.delay_lines[channel].buffer_pos = 0;
@@ -52,17 +54,19 @@ static void InitializeDelayEffect(const DelayParameterVersion1& params,
 }
 
 template <size_t NumChannels>
-static void ApplyDelay(const DelayParameterVersion1& params, DelayState& state,
-                       std::span<std::span<const s32>> inputs, std::span<std::span<s32>> outputs,
-                       const u32 sample_count) {
-    for (u32 sample_index = 0; sample_index < sample_count; sample_index++) {
+static void ApplyDelay(const DelayParameterVersion1 & params, DelayState & state, std::span<std::span<const s32>> inputs, std::span<std::span<s32>> outputs, const u32 sample_count)
+{
+    for (u32 sample_index = 0; sample_index < sample_count; sample_index++)
+    {
         std::array<Common::FixedPoint<50, 14>, NumChannels> input_samples{};
-        for (u32 channel = 0; channel < NumChannels; channel++) {
+        for (u32 channel = 0; channel < NumChannels; channel++)
+        {
             input_samples[channel] = inputs[channel][sample_index] * 64;
         }
 
         std::array<Common::FixedPoint<50, 14>, NumChannels> delay_samples{};
-        for (u32 channel = 0; channel < NumChannels; channel++) {
+        for (u32 channel = 0; channel < NumChannels; channel++)
+        {
             delay_samples[channel] = state.delay_lines[channel].Read();
         }
 
@@ -97,40 +101,42 @@ static void ApplyDelay(const DelayParameterVersion1& params, DelayState& state,
         // clang-format on
 
         std::array<Common::FixedPoint<50, 14>, NumChannels> gained_samples{};
-        for (u32 channel = 0; channel < NumChannels; channel++) {
+        for (u32 channel = 0; channel < NumChannels; channel++)
+        {
             Common::FixedPoint<50, 14> delay{};
-            for (u32 j = 0; j < NumChannels; j++) {
+            for (u32 j = 0; j < NumChannels; j++)
+            {
                 delay += delay_samples[j] * matrix[j][channel];
             }
             gained_samples[channel] = input_samples[channel] * params.in_gain + delay;
         }
 
-        for (u32 channel = 0; channel < NumChannels; channel++) {
-            state.lowpass_z[channel] = gained_samples[channel] * state.lowpass_gain +
-                                       state.lowpass_z[channel] * state.lowpass_feedback_gain;
+        for (u32 channel = 0; channel < NumChannels; channel++)
+        {
+            state.lowpass_z[channel] = gained_samples[channel] * state.lowpass_gain + state.lowpass_z[channel] * state.lowpass_feedback_gain;
             state.delay_lines[channel].Write(state.lowpass_z[channel]);
         }
 
-        for (u32 channel = 0; channel < NumChannels; channel++) {
-            outputs[channel][sample_index] = (input_samples[channel] * params.dry_gain +
-                                              delay_samples[channel] * params.wet_gain)
-                                                 .to_int_floor() /
-                                             64;
+        for (u32 channel = 0; channel < NumChannels; channel++)
+        {
+            outputs[channel][sample_index] = (input_samples[channel] * params.dry_gain + delay_samples[channel] * params.wet_gain).to_int_floor() / 64;
         }
     }
 }
 
-static void ApplyDelayEffect(const DelayParameterVersion1& params, DelayState& state,
-                             const bool enabled, std::span<std::span<const s32>> inputs,
-                             std::span<std::span<s32>> outputs, const u32 sample_count) {
+static void ApplyDelayEffect(const DelayParameterVersion1 & params, DelayState & state, const bool enabled, std::span<std::span<const s32>> inputs, std::span<std::span<s32>> outputs, const u32 sample_count)
+{
 
-    if (!IsChannelCountValid(params.channel_count)) {
+    if (!IsChannelCountValid(params.channel_count))
+    {
         LOG_ERROR(Service_Audio, "Invalid delay channels {}", params.channel_count);
         return;
     }
 
-    if (enabled) {
-        switch (params.channel_count) {
+    if (enabled)
+    {
+        switch (params.channel_count)
+        {
         case 1:
             ApplyDelay<1>(params, state, inputs, outputs, sample_count);
             break;
@@ -144,63 +150,71 @@ static void ApplyDelayEffect(const DelayParameterVersion1& params, DelayState& s
             ApplyDelay<6>(params, state, inputs, outputs, sample_count);
             break;
         default:
-            for (u32 channel = 0; channel < params.channel_count; channel++) {
-                if (inputs[channel].data() != outputs[channel].data()) {
-                    std::memcpy(outputs[channel].data(), inputs[channel].data(),
-                                sample_count * sizeof(s32));
+            for (u32 channel = 0; channel < params.channel_count; channel++)
+            {
+                if (inputs[channel].data() != outputs[channel].data())
+                {
+                    std::memcpy(outputs[channel].data(), inputs[channel].data(), sample_count * sizeof(s32));
                 }
             }
             break;
         }
-    } else {
-        for (u32 channel = 0; channel < params.channel_count; channel++) {
-            if (inputs[channel].data() != outputs[channel].data()) {
-                std::memcpy(outputs[channel].data(), inputs[channel].data(),
-                            sample_count * sizeof(s32));
+    }
+    else
+    {
+        for (u32 channel = 0; channel < params.channel_count; channel++)
+        {
+            if (inputs[channel].data() != outputs[channel].data())
+            {
+                std::memcpy(outputs[channel].data(), inputs[channel].data(), sample_count * sizeof(s32));
             }
         }
     }
 }
 
-void DelayCommand::Dump([[maybe_unused]] const AudioRenderer::CommandListProcessor& processor,
-                        std::string& string) {
+void DelayCommand::Dump([[maybe_unused]] const CommandListProcessor & processor, std::string & string)
+{
     string += fmt::format("DelayCommand\n\tenabled {} \n\tinputs: ", effect_enabled);
-    for (u32 i = 0; i < MaxChannels; i++) {
+    for (u32 i = 0; i < MaxChannels; i++)
+    {
         string += fmt::format("{:02X}, ", inputs[i]);
     }
     string += "\n\toutputs: ";
-    for (u32 i = 0; i < MaxChannels; i++) {
+    for (u32 i = 0; i < MaxChannels; i++)
+    {
         string += fmt::format("{:02X}, ", outputs[i]);
     }
     string += "\n";
 }
 
-void DelayCommand::Process(const AudioRenderer::CommandListProcessor& processor) {
+void DelayCommand::Process(const CommandListProcessor & processor)
+{
     std::array<std::span<const s32>, MaxChannels> input_buffers{};
     std::array<std::span<s32>, MaxChannels> output_buffers{};
 
-    for (s16 i = 0; i < parameter.channel_count; i++) {
-        input_buffers[i] = processor.mix_buffers.subspan(inputs[i] * processor.sample_count,
-                                                         processor.sample_count);
-        output_buffers[i] = processor.mix_buffers.subspan(outputs[i] * processor.sample_count,
-                                                          processor.sample_count);
+    for (s16 i = 0; i < parameter.channel_count; i++)
+    {
+        input_buffers[i] = processor.mix_buffers.subspan(inputs[i] * processor.sample_count, processor.sample_count);
+        output_buffers[i] = processor.mix_buffers.subspan(outputs[i] * processor.sample_count, processor.sample_count);
     }
 
-    DelayState* state_{processor.WorkbufferAt<DelayState>(state)};
+    DelayState * state_{processor.WorkbufferAt<DelayState>(state)};
 
-    if (effect_enabled) {
-        if (parameter.state == EffectParameterState::Updating) {
+    if (effect_enabled)
+    {
+        if (parameter.state == EffectParameterState::Updating)
+        {
             SetDelayEffectParameter(parameter, *state_);
-        } else if (parameter.state == EffectParameterState::Initialized) {
+        }
+        else if (parameter.state == EffectParameterState::Initialized)
+        {
             InitializeDelayEffect(parameter, *state_, workbuffer);
         }
     }
-    ApplyDelayEffect(parameter, *state_, effect_enabled, input_buffers, output_buffers,
-                     processor.sample_count);
+    ApplyDelayEffect(parameter, *state_, effect_enabled, input_buffers, output_buffers, processor.sample_count);
 }
 
-bool DelayCommand::Verify(const AudioRenderer::CommandListProcessor& processor) {
+bool DelayCommand::Verify(const CommandListProcessor & processor)
+{
     return true;
 }
-
-} // namespace AudioCore::Renderer

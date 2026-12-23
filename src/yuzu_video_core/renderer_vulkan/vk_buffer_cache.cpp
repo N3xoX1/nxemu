@@ -159,14 +159,28 @@ const Buffer::BufferView* Buffer::FindOrCreateView(u32 offset, u32 size,
         offset = 0;
         size = 0;
     }
-    const std::vector<BufferView>::iterator it{std::ranges::find_if(views, [offset, size, format](const BufferView& view) {
-        return offset == view.offset && size == view.size && format == view.format;
-    })};
     // The view is bound now and its descriptor is recorded in this tick
     const u64 tick{scheduler.CurrentTick()};
-    if (it != views.end()) {
-        it->last_use = tick;
-        return &*it;
+    if (last_view_index < views.size()) {
+        BufferView& cached = views[last_view_index];
+        if (cached.offset == offset && cached.size == size && cached.format == format) {
+            cached.last_use = tick;
+            return &cached;
+        }
+    }
+    const auto hash_of = [this](size_t position) {
+        const BufferView& view = views[position];
+        return VideoCommon::ViewIndex::Hash(view.offset, view.size, static_cast<u32>(view.format));
+    };
+    const u64 hash = VideoCommon::ViewIndex::Hash(offset, size, static_cast<u32>(format));
+    const u32 found = view_index.Find(hash, [&](u32 position) {
+        const BufferView& view = views[position];
+        return view.offset == offset && view.size == size && view.format == format;
+    });
+    if (found != VideoCommon::ViewIndex::NOT_FOUND) {
+        views[found].last_use = tick;
+        last_view_index = found;
+        return &views[found];
     }
     if (views.size() >= view_sweep_size) {
         // A flush may come between the bind and the recorded descriptor update: keep a view
@@ -175,6 +189,8 @@ const Buffer::BufferView* Buffer::FindOrCreateView(u32 offset, u32 size,
         std::erase_if(views, [&](const BufferView& view) {
             return scheduler.IsFree(view.last_use + SAFETY_TICKS);
         });
+        last_view_index = 0;
+        view_index.Rebuild(views.size(), hash_of);
         // Views still in use stay: grow the limit so a busy buffer is not swept every bind
         view_sweep_size = (std::max)(MIN_VIEW_SWEEP, views.size() * 2);
     }
@@ -200,6 +216,7 @@ const Buffer::BufferView* Buffer::FindOrCreateView(u32 offset, u32 size,
             .range = view_size,
         });
     }};
+    view_index.Reserve(views.size(), hash_of);
     views.push_back({
         .offset = offset,
         .size = size,
@@ -210,6 +227,8 @@ const Buffer::BufferView* Buffer::FindOrCreateView(u32 offset, u32 size,
                                                           : vk::BufferView{},
         .last_use = tick,
     });
+    last_view_index = views.size() - 1;
+    view_index.Insert(hash, static_cast<u32>(last_view_index));
     return &views.back();
 }
 
@@ -1059,7 +1078,7 @@ void BufferCacheRuntime::CopyBuffer(VkBuffer dst_buffer, VkBuffer src_buffer,
         .dstAccessMask = VK_ACCESS_MEMORY_READ_BIT | VK_ACCESS_MEMORY_WRITE_BIT,
     };
 
-    if (src_buffer == staging_pool.StreamBuf() && can_reorder_upload) {
+    if (can_reorder_upload) {
         // Measuring a popular game, this number never exceeds the specified size once data is warmed up
         boost::container::small_vector<VkBufferCopy, 8> vk_copies(copies.size());
         std::ranges::transform(copies, vk_copies.begin(), MakeBufferCopy);
@@ -1079,6 +1098,10 @@ void BufferCacheRuntime::CopyBuffer(VkBuffer dst_buffer, VkBuffer src_buffer,
     }
 
     scheduler.MarkBufferWrite(dst_buffer);
+    if (barrier) {
+        // The barriers around the copy wait for all earlier commands and publish their writes
+        scheduler.ClearPendingComputeBarrier();
+    }
     scheduler.RequestOutsideRenderPassOperationContext();
     if (barrier && copies.size() == 1 && copies[0].size != 0) {
         const VkBufferTransferBatch header{};
@@ -1141,12 +1164,41 @@ void BufferCacheRuntime::ClearBuffer(VkBuffer dest_buffer, u32 offset, size_t si
         return;
     }
     scheduler.MarkBufferWrite(dest_buffer);
+    // The barriers around the fill wait for all earlier commands and publish their writes
+    scheduler.ClearPendingComputeBarrier();
     scheduler.RequestOutsideRenderPassOperationContext();
     const VkBufferTransferBatch header{};
     const VkBufferTransferBatch::Item item =
         VkBufferTransferBatch::Item::MakeFill(dest_buffer, offset, size, value);
     scheduler.RecordVariableBatch(header, item, VkBufferTransferBatch::MaxItems);
     scheduler.MarkExecutionIdle();
+}
+
+bool BufferCacheRuntime::ClearNewBuffer(Buffer& buffer, u32 offset, size_t size) {
+    const VkBuffer dst_buffer = buffer.Handle();
+    if (dst_buffer == VK_NULL_HANDLE || size == 0) {
+        return true;
+    }
+    if (videoSettings.disable_buffer_reorder || (offset & 3U) != 0 || (size & 3U) != 0) {
+        return false;
+    }
+    const bool was_idle = scheduler.IsExecutionIdle();
+    Scheduler* const sched = &scheduler;
+    scheduler.RecordWithUploadBuffer([sched, dst_buffer, offset, size](
+                                         vk::CommandBuffer, vk::CommandBuffer upload_cmdbuf) {
+        const VkBufferCopy range{
+            .srcOffset = 0,
+            .dstOffset = offset,
+            .size = size,
+        };
+        sched->EnsureUploadOrder(upload_cmdbuf, dst_buffer,
+                                 std::span<const VkBufferCopy>(&range, 1));
+        upload_cmdbuf.FillBuffer(dst_buffer, offset, size, 0);
+    });
+    if (was_idle) {
+        scheduler.MarkExecutionIdle();
+    }
+    return true;
 }
 
 void BufferCacheRuntime::BindIndexBuffer(PrimitiveTopology topology, IndexFormat index_format,

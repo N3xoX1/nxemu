@@ -11,59 +11,71 @@
 #include <thread>
 #include <vector>
 
+#include "common/thread.h"
 #include "nxemu-audio/common/common.h"
 #include "nxemu-audio/sink/sink.h"
 #include "nxemu-audio/sink/sink_stream.h"
-#include "common/thread.h"
 #include "yuzu_common/common_types.h"
 
-namespace AudioCore::Sink {
-class NullSinkStreamImpl final : public SinkStream {
+class NullSinkStreamImpl final : public AudioSinkStream
+{
 public:
-    explicit NullSinkStreamImpl(IAudioHost& host_, StreamType type_)
-        : SinkStream{host_, type_} {
+    explicit NullSinkStreamImpl(IAudioHost & host_, AudioStreamType type_) :
+        AudioSinkStream{host_, type_}
+    {
         consumer = std::jthread([this](std::stop_token stop_token) { Consume(stop_token); });
     }
-    ~NullSinkStreamImpl() override {}
+    ~NullSinkStreamImpl() override
+    {
+    }
 
-    void AppendBuffer(SinkBuffer& buffer, std::span<s16>) override {
+    void AppendBuffer(AudioSinkBuffer & buffer, std::span<s16>) override
+    {
         // Queue only the buffer, for its timing: AppendBuffer would scale the samples in place, in
         // the game's own memory for audio out.
-        SinkStream::AppendBuffer(buffer, {});
+        AudioSinkStream::AppendBuffer(buffer, {});
     }
-    void Start(bool) override {
+    void Start(bool) override
+    {
         paused = false;
     }
-    void Stop() override {
+    void Stop() override
+    {
         SignalPause();
         // Wait for a block in progress, so that nothing is consumed once this returns.
         std::scoped_lock lock{consume_mutex};
     }
-    void ClearQueue() override {
+    void ClearQueue() override
+    {
         // Also called by the renderer to reset a stream that keeps playing, so it must not
         // run while the consumer is in the middle of a block.
         std::scoped_lock lock{consume_mutex};
-        SinkStream::ClearQueue();
+        AudioSinkStream::ClearQueue();
     }
 
 private:
     // Plays output into nothing, or captures silence, at the device rate. Without it the renderer
     // would run as fast as the game answers, and captured buffers would never be released.
-    void Consume(std::stop_token stop_token) {
+    void Consume(std::stop_token stop_token)
+    {
         Common::SetCurrentThreadName("NullSinkStream");
-        constexpr std::chrono::microseconds period{TargetSampleCount * 1'000'000ULL /
-                                                   TargetSampleRate};
+        constexpr std::chrono::microseconds period{TargetSampleCount * 1'000'000ULL / TargetSampleRate};
         std::vector<s16> block(TargetSampleCount * GetDeviceChannels());
         std::chrono::steady_clock::time_point next = std::chrono::steady_clock::now();
-        while (!stop_token.stop_requested()) {
+        while (!stop_token.stop_requested())
+        {
             next += period;
             std::this_thread::sleep_until(next);
             {
                 std::scoped_lock lock{consume_mutex};
-                if (!paused) {
-                    if (type == StreamType::In) {
+                if (!paused)
+                {
+                    if (type == AudioStreamType::In)
+                    {
                         ProcessAudioIn(block, TargetSampleCount);
-                    } else {
+                    }
+                    else
+                    {
                         ProcessAudioOutAndRender(block, TargetSampleCount);
                     }
                 }
@@ -79,44 +91,50 @@ private:
 };
 
 // For when no audio out is wanted: output plays in real time into nothing, capture is silent.
-class NullSink final : public Sink {
+class NullSink final : public AudioSink
+{
 public:
-    explicit NullSink(std::string_view) {}
+    explicit NullSink(std::string_view)
+    {
+    }
     ~NullSink() override = default;
 
-    SinkStream* AcquireSinkStream(IAudioHost& host, u32 system_channels_, const std::string&,
-                                  StreamType type) override {
-        SinkStreamPtr& stream =
-            sink_streams.emplace_back(std::make_unique<NullSinkStreamImpl>(host, type));
+    AudioSinkStream * AcquireSinkStream(IAudioHost & host, u32 system_channels_, const std::string &, AudioStreamType type) override
+    {
+        AudioSinkStreamPtr & stream = sink_streams.emplace_back(std::make_unique<NullSinkStreamImpl>(host, type));
         stream->SetSystemChannels(system_channels_);
         stream->SetDeviceVolume(device_volume);
         return stream.get();
     }
 
-    void CloseStream(SinkStream* stream) override {
-        std::erase_if(sink_streams,
-                      [stream](const SinkStreamPtr& s) { return s.get() == stream; });
+    void CloseStream(AudioSinkStream * stream) override
+    {
+        std::erase_if(sink_streams, [stream](const AudioSinkStreamPtr & s) { return s.get() == stream; });
     }
-    void CloseStreams() override {
+    void CloseStreams() override
+    {
         sink_streams.clear();
     }
-    f32 GetDeviceVolume() const override {
+    f32 GetDeviceVolume() const override
+    {
         return device_volume;
     }
-    void SetDeviceVolume(f32 volume) override {
+    void SetDeviceVolume(f32 volume) override
+    {
         device_volume = volume;
-        for (SinkStreamPtr& stream : sink_streams) {
+        for (AudioSinkStreamPtr & stream : sink_streams)
+        {
             stream->SetDeviceVolume(volume);
         }
     }
-    void SetSystemVolume(f32 volume) override {
-        for (SinkStreamPtr& stream : sink_streams) {
+    void SetSystemVolume(f32 volume) override
+    {
+        for (AudioSinkStreamPtr & stream : sink_streams)
+        {
             stream->SetSystemVolume(volume);
         }
     }
 
 private:
-    std::vector<SinkStreamPtr> sink_streams{};
+    std::vector<AudioSinkStreamPtr> sink_streams{};
 };
-
-} // namespace AudioCore::Sink

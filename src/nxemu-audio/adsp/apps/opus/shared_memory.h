@@ -6,12 +6,9 @@
 #include "yuzu_common/common_funcs.h"
 #include "yuzu_common/common_types.h"
 
-namespace AudioCore::ADSP::OpusDecoder {
-
-struct SharedMemory {
+struct OpusSharedMemory
+{
     std::array<u8, 0x100> channel_mapping{};
     std::array<u64, 16> host_send_data{};
     std::array<u64, 16> dsp_return_data{};
 };
-
-} // namespace AudioCore::ADSP::OpusDecoder

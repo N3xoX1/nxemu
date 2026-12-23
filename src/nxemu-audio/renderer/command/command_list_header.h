@@ -6,9 +6,8 @@
 #include "nxemu-audio/common/common.h"
 #include "yuzu_common/common_types.h"
 
-namespace AudioCore::Renderer {
-
-struct CommandListHeader {
+struct CommandListHeader
+{
     u64 buffer_size;
     u32 command_count;
     WorkbufferOffset samples_buffer; // s32 samples
@@ -17,5 +16,3 @@ struct CommandListHeader {
     u32 sample_count;
     u32 sample_rate;
 };
-
-} // namespace AudioCore::Renderer

@@ -7,18 +7,15 @@
 #include <string>
 #include <vector>
 
-#include "nxemu-audio/renderer/command/icommand.h"
 #include "nxemu-audio/renderer/command/effect/effect_parameter_state.h"
+#include "nxemu-audio/renderer/command/icommand.h"
 #include "nxemu-audio/renderer/fixed_point.h"
 #include "yuzu_common/common_types.h"
 
-namespace AudioCore::ADSP::AudioRenderer {
 class CommandListProcessor;
-}
 
-namespace AudioCore::Renderer {
-
-struct ReverbParameterVersion2 {
+struct ReverbParameterVersion2
+{
     /* 0x00 */ std::array<s8, MaxChannels> inputs;
     /* 0x06 */ std::array<s8, MaxChannels> outputs;
     /* 0x0C */ u16 channel_count_max;
@@ -38,8 +35,10 @@ struct ReverbParameterVersion2 {
     /* 0x40 */ EffectParameterState state;
 };
 
-struct ReverbDelayLine {
-    void Initialize(const s32 delay_time, const f32 decay_rate) {
+struct ReverbDelayLine
+{
+    void Initialize(const s32 delay_time, const f32 decay_rate)
+    {
         buffer.resize(delay_time + 1, 0);
         buffer_end = &buffer[delay_time];
         output = &buffer[0];
@@ -49,18 +48,22 @@ struct ReverbDelayLine {
         SetDelay(delay_time);
     }
 
-    void SetDelay(const s32 delay_time) {
-        if (sample_count_max < delay_time) {
+    void SetDelay(const s32 delay_time)
+    {
+        if (sample_count_max < delay_time)
+        {
             return;
         }
         sample_count = delay_time;
     }
 
-    Common::FixedPoint<50, 14> Tick(const Common::FixedPoint<50, 14> sample) {
+    Common::FixedPoint<50, 14> Tick(const Common::FixedPoint<50, 14> sample)
+    {
         const Common::FixedPoint<50, 14> out_sample{Read()};
 
         output++;
-        if (output >= buffer_end) {
+        if (output >= buffer_end)
+        {
             output = buffer.data();
         }
 
@@ -68,24 +71,30 @@ struct ReverbDelayLine {
         return out_sample;
     }
 
-    Common::FixedPoint<50, 14> Read() const {
+    Common::FixedPoint<50, 14> Read() const
+    {
         return *output;
     }
 
-    void Write(const Common::FixedPoint<50, 14> sample) {
+    void Write(const Common::FixedPoint<50, 14> sample)
+    {
         *input = sample;
         input++;
-        if (input >= buffer_end) {
+        if (input >= buffer_end)
+        {
             input = buffer.data();
         }
     }
 
-    Common::FixedPoint<50, 14> TapOut(const s32 index) const {
-        const Common::FixedPoint<50, 14>* out{input - index};
-        if (out < buffer.data()) {
+    Common::FixedPoint<50, 14> TapOut(const s32 index) const
+    {
+        const Common::FixedPoint<50, 14> * out{input - index};
+        if (out < buffer.data())
+        {
             out += sample_count;
         }
-        if (out >= buffer_end) {
+        if (out >= buffer_end)
+        {
             out = buffer.data() + ((out - buffer.data()) % (sample_count_max + 1));
         }
         return *out;
@@ -94,13 +103,14 @@ struct ReverbDelayLine {
     s32 sample_count{};
     s32 sample_count_max{};
     std::vector<Common::FixedPoint<50, 14>> buffer{};
-    Common::FixedPoint<50, 14>* buffer_end;
-    Common::FixedPoint<50, 14>* input{};
-    Common::FixedPoint<50, 14>* output{};
+    Common::FixedPoint<50, 14> * buffer_end;
+    Common::FixedPoint<50, 14> * input{};
+    Common::FixedPoint<50, 14> * output{};
     Common::FixedPoint<50, 14> decay{};
 };
 
-struct ReverbState {
+struct ReverbState
+{
     static constexpr u32 MaxDelayLines = 4;
     static constexpr u32 MaxDelayTaps = 10;
     static constexpr u32 NumEarlyModes = 5;
@@ -118,10 +128,11 @@ struct ReverbState {
     std::array<Common::FixedPoint<50, 14>, MaxDelayLines> prev_feedback_output;
 };
 
-struct ReverbCommand : CommandHeader {
-    void Dump(const AudioRenderer::CommandListProcessor& processor, std::string& string);
-    void Process(const AudioRenderer::CommandListProcessor& processor);
-    bool Verify(const AudioRenderer::CommandListProcessor& processor);
+struct ReverbCommand : CommandHeader
+{
+    void Dump(const CommandListProcessor & processor, std::string & string);
+    void Process(const CommandListProcessor & processor);
+    bool Verify(const CommandListProcessor & processor);
 
     std::array<s16, MaxChannels> inputs;
     std::array<s16, MaxChannels> outputs;
@@ -131,5 +142,3 @@ struct ReverbCommand : CommandHeader {
     bool effect_enabled;
     bool long_size_pre_delay_supported;
 };
-
-} // namespace AudioCore::Renderer

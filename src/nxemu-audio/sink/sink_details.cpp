@@ -13,15 +13,16 @@
 #ifdef HAVE_SDL
 #include "nxemu-audio/sink/sdl_sink.h"
 #endif
-#include "nxemu-audio/sink/null_sink.h"
 #include "nxemu-audio/audio_settings.h"
-#include "yuzu_common/logging/log.h"
 #include "nxemu-audio/audio_types.h"
+#include "nxemu-audio/sink/null_sink.h"
+#include "yuzu_common/logging/log.h"
 
-namespace AudioCore::Sink {
-namespace {
-struct SinkDetails {
-    using FactoryFn = std::unique_ptr<Sink> (*)(std::string_view);
+namespace
+{
+struct SinkDetails
+{
+    using FactoryFn = std::unique_ptr<AudioSink> (*)(std::string_view);
     using ListDevicesFn = std::vector<std::string> (*)(bool);
     using SuitableFn = bool (*)();
 
@@ -36,9 +37,7 @@ constexpr SinkDetails sink_details[] = {
 #ifdef HAVE_CUBEB
     SinkDetails{
         AudioEngine::Cubeb,
-        [](std::string_view device_id) -> std::unique_ptr<Sink> {
-            return std::make_unique<CubebSink>(device_id);
-        },
+        [](std::string_view device_id) -> std::unique_ptr<AudioSink> { return std::make_unique<CubebSink>(device_id); },
         &ListCubebSinkDevices,
         &IsCubebSuitable,
     },
@@ -46,49 +45,52 @@ constexpr SinkDetails sink_details[] = {
 #ifdef HAVE_SDL
     SinkDetails{
         AudioEngine::Sdl2,
-        [](std::string_view device_id) -> std::unique_ptr<Sink> {
-            return std::make_unique<SDLSink>(device_id);
-        },
+        [](std::string_view device_id) -> std::unique_ptr<AudioSink> { return std::make_unique<SDLSink>(device_id); },
         &ListSDLSinkDevices,
         &IsSDLSuitable,
     },
 #endif
     SinkDetails{
         AudioEngine::Null,
-        [](std::string_view device_id) -> std::unique_ptr<Sink> {
-            return std::make_unique<NullSink>(device_id);
-        },
+        [](std::string_view device_id) -> std::unique_ptr<AudioSink> { return std::make_unique<NullSink>(device_id); },
         [](bool capture) { return std::vector<std::string>{"null"}; },
         []() { return true; },
     },
 };
 
-const SinkDetails* FindBackend(AudioEngine id) {
-    return std::find_if(std::begin(sink_details), std::end(sink_details),
-                        [id](const SinkDetails& sink_detail) { return sink_detail.id == id; });
+const SinkDetails * FindBackend(AudioEngine id)
+{
+    return std::find_if(std::begin(sink_details), std::end(sink_details), [id](const SinkDetails & sink_detail) { return sink_detail.id == id; });
 }
 
-const SinkDetails& GetOutputSinkDetails(AudioEngine sink_id) {
-    const SinkDetails* iter = FindBackend(sink_id);
+const SinkDetails & GetOutputSinkDetails(AudioEngine sink_id)
+{
+    const SinkDetails * iter = FindBackend(sink_id);
 
-    if (sink_id == AudioEngine::Auto) {
+    if (sink_id == AudioEngine::Auto)
+    {
         // Use the first backend in sink_details that is available and suitable.
-        for (const SinkDetails& details : sink_details) {
-            if (details.is_suitable()) {
+        for (const SinkDetails & details : sink_details)
+        {
+            if (details.is_suitable())
+            {
                 iter = &details;
                 break;
             }
         }
         LOG_INFO(Service_Audio, "Auto-selecting the {} backend", AudioEngineToString(iter->id));
-    } else {
-        if (iter != std::end(sink_details) && !iter->is_suitable()) {
-            LOG_ERROR(Service_Audio, "Selected backend {} is not suitable, falling back to null",
-                      AudioEngineToString(iter->id));
+    }
+    else
+    {
+        if (iter != std::end(sink_details) && !iter->is_suitable())
+        {
+            LOG_ERROR(Service_Audio, "Selected backend {} is not suitable, falling back to null", AudioEngineToString(iter->id));
             iter = FindBackend(AudioEngine::Null);
         }
     }
 
-    if (iter == std::end(sink_details)) {
+    if (iter == std::end(sink_details))
+    {
         LOG_ERROR(Audio, "Invalid sink_id {}", AudioEngineToString(sink_id));
         iter = FindBackend(AudioEngine::Null);
     }
@@ -97,21 +99,21 @@ const SinkDetails& GetOutputSinkDetails(AudioEngine sink_id) {
 }
 } // Anonymous namespace
 
-std::vector<AudioEngine> GetSinkIDs() {
+std::vector<AudioEngine> GetSinkIDs()
+{
     std::vector<AudioEngine> sink_ids(std::size(sink_details));
 
-    std::transform(std::begin(sink_details), std::end(sink_details), std::begin(sink_ids),
-                   [](const SinkDetails& sink) { return sink.id; });
+    std::transform(std::begin(sink_details), std::end(sink_details), std::begin(sink_ids), [](const SinkDetails & sink) { return sink.id; });
 
     return sink_ids;
 }
 
-std::vector<std::string> GetDeviceListForSink(AudioEngine sink_id, bool capture) {
+std::vector<std::string> ListSinkDevices(AudioEngine sink_id, bool capture)
+{
     return GetOutputSinkDetails(sink_id).list_devices(capture);
 }
 
-std::unique_ptr<Sink> CreateSinkFromID(AudioEngine sink_id, std::string_view device_id) {
+std::unique_ptr<AudioSink> CreateSinkFromID(AudioEngine sink_id, std::string_view device_id)
+{
     return GetOutputSinkDetails(sink_id).factory(device_id);
 }
-
-} // namespace AudioCore::Sink

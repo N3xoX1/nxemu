@@ -4,8 +4,13 @@
 #include <cstdlib>
 #include <cstring>
 #include <filesystem>
+#include <optional>
 #include <common/dynamic_library.h>
+#include <vulkan/vk_enum_string_helper.h>
 #include <yuzu_common/fs/path_util.h>
+#include <yuzu_common/logging/backend.h>
+#include <yuzu_common/logging/log.h>
+#include <yuzu_video_core/vulkan_common/physical_devices.h>
 
 #ifdef _WIN32
 extern "C" __declspec(dllimport) void * __stdcall GetModuleHandleW(const wchar_t * moduleName);
@@ -68,6 +73,7 @@ struct UiPresenter::Api
     PFN_vkGetInstanceProcAddr GetInstanceProcAddr = nullptr;
     PFN_vkCreateInstance CreateInstance = nullptr;
     PFN_vkEnumerateInstanceExtensionProperties EnumerateInstanceExtensionProperties = nullptr;
+    PFN_vkEnumerateInstanceLayerProperties EnumerateInstanceLayerProperties = nullptr;
 
 #define NXEMU_VK_DECLARE(name) PFN_vk##name name = nullptr;
     NXEMU_PRESENTER_INSTANCE_FUNCTIONS(NXEMU_VK_DECLARE)
@@ -138,6 +144,20 @@ bool HasExtension(const std::vector<VkExtensionProperties> & extensions, const c
     return false;
 }
 
+// Announces a call into the graphics driver. The message is on disk before the call, so the log
+// of a crash inside the driver ends with the step that crashed.
+void LogStep(const char * step)
+{
+    LOG_INFO(Frontend, "Interface Vulkan: {}", step);
+    Common::Log::Flush();
+}
+
+VKAPI_ATTR VkBool32 VKAPI_CALL LogLoaderMessage(VkDebugUtilsMessageSeverityFlagBitsEXT, VkDebugUtilsMessageTypeFlagsEXT, const VkDebugUtilsMessengerCallbackDataEXT * data, void *)
+{
+    LOG_INFO(Frontend, "Vulkan loader: {}", data->pMessage != nullptr ? data->pMessage : "");
+    return VK_FALSE;
+}
+
 void Barrier(PFN_vkCmdPipelineBarrier pipelineBarrier, VkCommandBuffer commandBuffer, VkImage image, VkPipelineStageFlags sourceStage, VkAccessFlags sourceAccess,
              VkPipelineStageFlags destinationStage, VkAccessFlags destinationAccess, VkImageLayout from, VkImageLayout to)
 {
@@ -166,29 +186,55 @@ UiPresenter::~UiPresenter()
         m_api->DeviceWaitIdle(m_context.device);
         DestroySwapchain();
         DestroyTarget();
-        m_api->DestroySemaphore(m_context.device, m_imageAcquired, nullptr);
-        m_api->DestroyFence(m_context.device, m_frameDone, nullptr);
-        m_api->DestroyCommandPool(m_context.device, m_commandPool, nullptr);
-        if (m_ownsDevice)
-        {
-            m_api->DestroyDevice(m_context.device, nullptr);
-        }
+        DestroyDeviceObjects();
     }
     if (m_surface != VK_NULL_HANDLE)
     {
         m_api->DestroySurfaceKHR(m_context.instance, m_surface, nullptr);
     }
-    if (m_ownsDevice && m_context.instance != VK_NULL_HANDLE)
+    if (m_messenger != VK_NULL_HANDLE)
+    {
+        const auto destroyMessenger = reinterpret_cast<PFN_vkDestroyDebugUtilsMessengerEXT>(m_api->GetInstanceProcAddr(m_context.instance, "vkDestroyDebugUtilsMessengerEXT"));
+        if (destroyMessenger != nullptr)
+        {
+            destroyMessenger(m_context.instance, m_messenger, nullptr);
+        }
+    }
+    // An incomplete instance may lack even this function.
+    if (m_ownsDevice && m_context.instance != VK_NULL_HANDLE && m_api->DestroyInstance != nullptr)
     {
         m_api->DestroyInstance(m_context.instance, nullptr);
     }
 }
 
-bool UiPresenter::Create(IRenderWindow & window, int32_t deviceIndex)
+void UiPresenter::DestroyDeviceObjects()
+{
+    m_api->DestroySemaphore(m_context.device, m_imageAcquired, nullptr);
+    m_api->DestroyFence(m_context.device, m_frameDone, nullptr);
+    m_api->DestroyCommandPool(m_context.device, m_commandPool, nullptr);
+    m_imageAcquired = VK_NULL_HANDLE;
+    m_frameDone = VK_NULL_HANDLE;
+    m_commandPool = VK_NULL_HANDLE;
+    m_commandBuffer = VK_NULL_HANDLE;
+    if (m_ownsDevice)
+    {
+        m_api->DestroyDevice(m_context.device, nullptr);
+    }
+    m_context.device = VK_NULL_HANDLE;
+    m_context.physicalDevice = VK_NULL_HANDLE;
+    m_queue = VK_NULL_HANDLE;
+}
+
+bool UiPresenter::Create(IRenderWindow & window, int32_t deviceIndex, bool logLoader)
 {
     m_window = &window;
     m_ownsDevice = true;
-    return CreateInstance() && CreateSurface() && ChooseDevice(deviceIndex) && CreateDevice() && CreateFrameObjects();
+    if (!CreateInstance(logLoader))
+    {
+        return false;
+    }
+    LogStep("creating the surface");
+    return CreateSurface() && SelectDevice(deviceIndex);
 }
 
 bool UiPresenter::Create(IRenderWindow & window, UiPresenter & shared)
@@ -211,13 +257,38 @@ bool UiPresenter::Create(IRenderWindow & window, UiPresenter & shared)
     {
         return Fail("The interface's Vulkan device cannot show the window");
     }
-    return CreateFrameObjects();
+    const VkResult created = CreateFrameObjects();
+    return created == VK_SUCCESS || Fail("Unable to create the interface's frame objects", created);
 }
 
 bool UiPresenter::Fail(const std::string & message)
 {
     m_error = message;
     return false;
+}
+
+bool UiPresenter::Fail(const std::string & message, VkResult result)
+{
+    return Fail(message + " (" + string_VkResult(result) + ")");
+}
+
+void UiPresenter::LogFrameStep(const char * step) const
+{
+    if (!m_framePresented)
+    {
+        LogStep(step);
+    }
+}
+
+void UiPresenter::ReportFailure(const char * call, VkResult result)
+{
+    // A frame that fails is tried again: report the same failure once.
+    if (m_reportedCall != call || m_reportedResult != result)
+    {
+        m_reportedCall = call;
+        m_reportedResult = result;
+        LOG_ERROR(Frontend, "Interface Vulkan: {} returned {}", call, string_VkResult(result));
+    }
 }
 
 namespace
@@ -295,8 +366,9 @@ private:
 };
 } // namespace
 
-bool UiPresenter::CreateInstance()
+bool UiPresenter::CreateInstance(bool logLoader)
 {
+    LogStep("loading the library");
     m_library = std::make_unique<DynamicLibrary>();
 #if defined(__APPLE__)
     const std::filesystem::path exeDir = Common::FS::GetExeDirectory();
@@ -321,16 +393,35 @@ bool UiPresenter::CreateInstance()
     api.CreateInstance = reinterpret_cast<PFN_vkCreateInstance>(api.GetInstanceProcAddr(VK_NULL_HANDLE, "vkCreateInstance"));
     api.EnumerateInstanceExtensionProperties = reinterpret_cast<PFN_vkEnumerateInstanceExtensionProperties>(
         api.GetInstanceProcAddr(VK_NULL_HANDLE, "vkEnumerateInstanceExtensionProperties"));
+    api.EnumerateInstanceLayerProperties = reinterpret_cast<PFN_vkEnumerateInstanceLayerProperties>(
+        api.GetInstanceProcAddr(VK_NULL_HANDLE, "vkEnumerateInstanceLayerProperties"));
     if (api.CreateInstance == nullptr || api.EnumerateInstanceExtensionProperties == nullptr)
     {
         return Fail("The Vulkan library is incomplete");
     }
 
-    uint32_t count = 0;
-    api.EnumerateInstanceExtensionProperties(nullptr, &count, nullptr);
-    std::vector<VkExtensionProperties> available(count);
-    api.EnumerateInstanceExtensionProperties(nullptr, &count, available.data());
-    available.resize(count);
+    std::vector<VkExtensionProperties> available;
+    const VkResult listed = Vulkan::EnumerateVulkan(available, [&api](uint32_t * count, VkExtensionProperties * data) {
+        return api.EnumerateInstanceExtensionProperties(nullptr, count, data);
+    });
+    if (listed != VK_SUCCESS)
+    {
+        return Fail("Unable to list the Vulkan extensions", listed);
+    }
+    if (api.EnumerateInstanceLayerProperties != nullptr)
+    {
+        // Drivers and overlays add implicit layers to each instance, which can filter the GPUs.
+        std::vector<VkLayerProperties> layers;
+        const VkResult layersListed = Vulkan::EnumerateVulkan(layers, api.EnumerateInstanceLayerProperties);
+        if (layersListed != VK_SUCCESS)
+        {
+            LOG_WARNING(Frontend, "Interface Vulkan: vkEnumerateInstanceLayerProperties returned {}", string_VkResult(layersListed));
+        }
+        for (const VkLayerProperties & layer : layers)
+        {
+            LOG_INFO(Frontend, "Interface Vulkan: installed layer {} ({})", layer.layerName, layer.description);
+        }
+    }
 
     const char * platformSurfaceExtension = PlatformSurfaceExtension(m_window->WindowSystem());
     if (platformSurfaceExtension == nullptr)
@@ -346,10 +437,24 @@ bool UiPresenter::CreateInstance()
         }
     }
     VkInstanceCreateFlags flags = 0;
+#if defined(__APPLE__)
+    // Only where the renderer asks for them too: an additional device would shift the indices.
     if (HasExtension(available, VK_KHR_PORTABILITY_ENUMERATION_EXTENSION_NAME))
     {
         extensions.push_back(VK_KHR_PORTABILITY_ENUMERATION_EXTENSION_NAME);
         flags |= VK_INSTANCE_CREATE_ENUMERATE_PORTABILITY_BIT_KHR;
+    }
+#endif
+
+    VkDebugUtilsMessengerCreateInfoEXT messenger{VK_STRUCTURE_TYPE_DEBUG_UTILS_MESSENGER_CREATE_INFO_EXT};
+    messenger.messageSeverity = VK_DEBUG_UTILS_MESSAGE_SEVERITY_VERBOSE_BIT_EXT | VK_DEBUG_UTILS_MESSAGE_SEVERITY_INFO_BIT_EXT |
+                                VK_DEBUG_UTILS_MESSAGE_SEVERITY_WARNING_BIT_EXT | VK_DEBUG_UTILS_MESSAGE_SEVERITY_ERROR_BIT_EXT;
+    messenger.messageType = VK_DEBUG_UTILS_MESSAGE_TYPE_GENERAL_BIT_EXT | VK_DEBUG_UTILS_MESSAGE_TYPE_VALIDATION_BIT_EXT;
+    messenger.pfnUserCallback = LogLoaderMessage;
+    logLoader = logLoader && HasExtension(available, VK_EXT_DEBUG_UTILS_EXTENSION_NAME);
+    if (logLoader)
+    {
+        extensions.push_back(VK_EXT_DEBUG_UTILS_EXTENSION_NAME);
     }
 
     VkApplicationInfo application{VK_STRUCTURE_TYPE_APPLICATION_INFO};
@@ -357,10 +462,13 @@ bool UiPresenter::CreateInstance()
     application.pEngineName = "NXEmu";
     application.apiVersion = VK_API_VERSION_1_0;
     VkInstanceCreateInfo info{VK_STRUCTURE_TYPE_INSTANCE_CREATE_INFO};
+    // Covers the creation of the instance; the messenger below covers what follows.
+    info.pNext = logLoader ? &messenger : nullptr;
     info.flags = flags;
     info.pApplicationInfo = &application;
     info.enabledExtensionCount = static_cast<uint32_t>(extensions.size());
     info.ppEnabledExtensionNames = extensions.data();
+    LogStep("creating the instance");
     VkResult created = VK_ERROR_INITIALIZATION_FAILED;
     {
         // Overlay layers that the Vulkan loader adds to every instance: RivaTuner (RTSS) on
@@ -376,7 +484,7 @@ bool UiPresenter::CreateInstance()
     if (created != VK_SUCCESS)
     {
         m_context.instance = VK_NULL_HANDLE;
-        return Fail("Unable to create a Vulkan instance");
+        return Fail("Unable to create a Vulkan instance", created);
     }
     m_context.getInstanceProcAddr = api.GetInstanceProcAddr;
 
@@ -386,6 +494,14 @@ bool UiPresenter::CreateInstance()
     complete = complete && api.name != nullptr;
     NXEMU_PRESENTER_INSTANCE_FUNCTIONS(NXEMU_VK_LOAD)
 #undef NXEMU_VK_LOAD
+    if (logLoader)
+    {
+        const auto createMessenger = reinterpret_cast<PFN_vkCreateDebugUtilsMessengerEXT>(api.GetInstanceProcAddr(m_context.instance, "vkCreateDebugUtilsMessengerEXT"));
+        if (createMessenger != nullptr && createMessenger(m_context.instance, &messenger, nullptr, &m_messenger) != VK_SUCCESS)
+        {
+            m_messenger = VK_NULL_HANDLE;
+        }
+    }
     return complete || Fail("The Vulkan instance is incomplete");
 }
 
@@ -444,71 +560,126 @@ bool UiPresenter::CreateSurface()
     if (result != VK_SUCCESS)
     {
         m_surface = VK_NULL_HANDLE;
-        return Fail("Unable to create a Vulkan surface for the window");
+        return Fail("Unable to create a Vulkan surface for the window", result);
     }
     return true;
 }
 
-bool UiPresenter::ChooseDevice(int32_t deviceIndex)
+bool UiPresenter::SelectDevice(int32_t deviceIndex)
 {
-    const Api & api = *m_api;
-    uint32_t count = 0;
-    if (api.EnumeratePhysicalDevices(m_context.instance, &count, nullptr) != VK_SUCCESS || count == 0)
+    LogStep("listing the GPUs");
+    std::vector<Vulkan::PhysicalDeviceEntry> devices;
+    const VkResult listed = Vulkan::ListPhysicalDevices(m_context.instance, m_api->EnumeratePhysicalDevices, m_api->GetPhysicalDeviceProperties, devices);
+    if (listed != VK_SUCCESS)
+    {
+        return Fail("Unable to list the Vulkan devices", listed);
+    }
+    if (devices.empty())
     {
         return Fail("No Vulkan device found");
     }
-    std::vector<VkPhysicalDevice> devices(count);
-    const VkResult listed = api.EnumeratePhysicalDevices(m_context.instance, &count, devices.data());
-    if (listed != VK_SUCCESS && listed != VK_INCOMPLETE)
+    for (size_t index = 0; index < devices.size(); index++)
     {
-        return Fail("No Vulkan device found");
+        LOG_INFO(Frontend, "Interface Vulkan: GPU {}: {}", index, Vulkan::DescribePhysicalDevice(devices[index]));
     }
-    devices.resize(count);
-    if (deviceIndex > 0 && static_cast<uint32_t>(deviceIndex) < count)
-    {
-        std::rotate(devices.begin(), devices.begin() + deviceIndex, devices.begin() + deviceIndex + 1);
-    }
+    LOG_INFO(Frontend, "Interface Vulkan: GPU {} requested", deviceIndex);
 
-    for (VkPhysicalDevice device : devices)
+    std::optional<uint32_t> failed;
+    const Vulkan::DeviceSelection selection = Vulkan::SelectPhysicalDevice(deviceIndex, static_cast<uint32_t>(devices.size()), [&](uint32_t index) {
+        if (failed)
+        {
+            LOG_WARNING(Frontend, "Interface Vulkan: trying GPU {} instead of GPU {}", index, *failed);
+        }
+        const VkResult result = TryDevice(devices[index].handle);
+        if (result != VK_SUCCESS)
+        {
+            LOG_ERROR(Frontend, "Interface Vulkan: GPU {} failed: {}: {}", index, m_error, string_VkResult(result));
+            failed = index;
+        }
+        return result;
+    });
+    if (!selection.index)
     {
-        uint32_t extensionCount = 0;
-        api.EnumerateDeviceExtensionProperties(device, nullptr, &extensionCount, nullptr);
-        std::vector<VkExtensionProperties> extensions(extensionCount);
-        api.EnumerateDeviceExtensionProperties(device, nullptr, &extensionCount, extensions.data());
-        extensions.resize(extensionCount);
-        if (!HasExtension(extensions, VK_KHR_SWAPCHAIN_EXTENSION_NAME))
-        {
-            continue;
-        }
-        uint32_t familyCount = 0;
-        api.GetPhysicalDeviceQueueFamilyProperties(device, &familyCount, nullptr);
-        std::vector<VkQueueFamilyProperties> families(familyCount);
-        api.GetPhysicalDeviceQueueFamilyProperties(device, &familyCount, families.data());
-        for (uint32_t family = 0; family < familyCount; family++)
-        {
-            VkBool32 presents = VK_FALSE;
-            if ((families[family].queueFlags & VK_QUEUE_GRAPHICS_BIT) != 0 &&
-                api.GetPhysicalDeviceSurfaceSupportKHR(device, family, m_surface, &presents) == VK_SUCCESS && presents == VK_TRUE)
-            {
-                m_context.physicalDevice = device;
-                m_queueFamily = family;
-                return true;
-            }
-        }
+        return Fail("No Vulkan device can show the window. " + m_error, selection.result);
     }
-    return Fail("No Vulkan device can show the window");
+    m_error.clear();
+    LOG_INFO(Frontend, "Interface Vulkan: using GPU {} ({})", *selection.index, devices[*selection.index].properties.deviceName);
+    if (failed)
+    {
+        LOG_WARNING(Frontend, "Interface Vulkan: only the interface changed GPU, games keep the one in the settings");
+    }
+    return true;
 }
 
-bool UiPresenter::CreateDevice()
+VkResult UiPresenter::TryDevice(VkPhysicalDevice physicalDevice)
+{
+    const Api & api = *m_api;
+    std::vector<VkExtensionProperties> extensions;
+    VkResult result = Vulkan::EnumerateVulkan(extensions, [&](uint32_t * count, VkExtensionProperties * data) {
+        return api.EnumerateDeviceExtensionProperties(physicalDevice, nullptr, count, data);
+    });
+    if (result != VK_SUCCESS)
+    {
+        Fail("Unable to list its extensions");
+        return result;
+    }
+    if (!HasExtension(extensions, VK_KHR_SWAPCHAIN_EXTENSION_NAME))
+    {
+        Fail("It has no swapchain support");
+        return VK_ERROR_EXTENSION_NOT_PRESENT;
+    }
+
+    uint32_t familyCount = 0;
+    api.GetPhysicalDeviceQueueFamilyProperties(physicalDevice, &familyCount, nullptr);
+    std::vector<VkQueueFamilyProperties> families(familyCount);
+    api.GetPhysicalDeviceQueueFamilyProperties(physicalDevice, &familyCount, families.data());
+    families.resize(std::min<size_t>(familyCount, families.size()));
+    std::optional<uint32_t> chosen;
+    result = VK_ERROR_FEATURE_NOT_PRESENT;
+    for (uint32_t family = 0; family < families.size() && !chosen; family++)
+    {
+        VkBool32 presents = VK_FALSE;
+        const VkResult asked = api.GetPhysicalDeviceSurfaceSupportKHR(physicalDevice, family, m_surface, &presents);
+        LOG_INFO(Frontend, "Interface Vulkan: queue family {}: flags {:#x}, {} queues, presents {} ({})", family, families[family].queueFlags,
+                 families[family].queueCount, asked == VK_SUCCESS && presents == VK_TRUE, string_VkResult(asked));
+        if (asked != VK_SUCCESS)
+        {
+            result = asked;
+        }
+        else if ((families[family].queueFlags & VK_QUEUE_GRAPHICS_BIT) != 0 && presents == VK_TRUE)
+        {
+            chosen = family;
+        }
+    }
+    if (!chosen)
+    {
+        Fail("It cannot draw to the window");
+        return result;
+    }
+    m_context.physicalDevice = physicalDevice;
+    m_queueFamily = *chosen;
+
+    result = CreateDevice(HasExtension(extensions, kPortabilitySubset));
+    if (result != VK_SUCCESS)
+    {
+        m_context.physicalDevice = VK_NULL_HANDLE;
+        Fail("Unable to create the interface's Vulkan device");
+        return result;
+    }
+    result = CreateFrameObjects();
+    if (result != VK_SUCCESS)
+    {
+        DestroyDeviceObjects();
+        Fail("Unable to create the interface's frame objects");
+    }
+    return result;
+}
+
+VkResult UiPresenter::CreateDevice(bool portabilitySubset)
 {
     Api & api = *m_api;
-    uint32_t extensionCount = 0;
-    api.EnumerateDeviceExtensionProperties(m_context.physicalDevice, nullptr, &extensionCount, nullptr);
-    std::vector<VkExtensionProperties> available(extensionCount);
-    api.EnumerateDeviceExtensionProperties(m_context.physicalDevice, nullptr, &extensionCount, available.data());
-    available.resize(extensionCount);
     std::vector<const char *> extensions = {VK_KHR_SWAPCHAIN_EXTENSION_NAME};
-    if (HasExtension(available, kPortabilitySubset))
+    if (portabilitySubset)
     {
         extensions.push_back(kPortabilitySubset);
     }
@@ -523,10 +694,12 @@ bool UiPresenter::CreateDevice()
     info.pQueueCreateInfos = &queue;
     info.enabledExtensionCount = static_cast<uint32_t>(extensions.size());
     info.ppEnabledExtensionNames = extensions.data();
+    LogStep("creating the device");
     VkDevice device = VK_NULL_HANDLE;
-    if (api.CreateDevice(m_context.physicalDevice, &info, nullptr, &device) != VK_SUCCESS)
+    const VkResult created = api.CreateDevice(m_context.physicalDevice, &info, nullptr, &device);
+    if (created != VK_SUCCESS)
     {
-        return Fail("Unable to create the interface's Vulkan device");
+        return created;
     }
 
     bool complete = true;
@@ -541,37 +714,42 @@ bool UiPresenter::CreateDevice()
         {
             api.DestroyDevice(device, nullptr);
         }
-        return Fail("The interface's Vulkan device is incomplete");
+        return VK_ERROR_INCOMPATIBLE_DRIVER;
     }
     m_context.device = device;
     api.GetDeviceQueue(device, m_queueFamily, 0, &m_queue);
-    return true;
+    return VK_SUCCESS;
 }
 
-bool UiPresenter::CreateFrameObjects()
+VkResult UiPresenter::CreateFrameObjects()
 {
     const Api & api = *m_api;
     const VkDevice device = m_context.device;
     VkCommandPoolCreateInfo poolInfo{VK_STRUCTURE_TYPE_COMMAND_POOL_CREATE_INFO};
     poolInfo.flags = VK_COMMAND_POOL_CREATE_RESET_COMMAND_BUFFER_BIT;
     poolInfo.queueFamilyIndex = m_queueFamily;
+    VkResult result = api.CreateCommandPool(device, &poolInfo, nullptr, &m_commandPool);
+    if (result != VK_SUCCESS)
+    {
+        return result;
+    }
     VkCommandBufferAllocateInfo bufferInfo{VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO};
+    bufferInfo.commandPool = m_commandPool;
     bufferInfo.level = VK_COMMAND_BUFFER_LEVEL_PRIMARY;
     bufferInfo.commandBufferCount = 1;
+    result = api.AllocateCommandBuffers(device, &bufferInfo, &m_commandBuffer);
+    if (result != VK_SUCCESS)
+    {
+        return result;
+    }
     const VkFenceCreateInfo fenceInfo{VK_STRUCTURE_TYPE_FENCE_CREATE_INFO};
+    result = api.CreateFence(device, &fenceInfo, nullptr, &m_frameDone);
+    if (result != VK_SUCCESS)
+    {
+        return result;
+    }
     const VkSemaphoreCreateInfo semaphoreInfo{VK_STRUCTURE_TYPE_SEMAPHORE_CREATE_INFO};
-    if (api.CreateCommandPool(device, &poolInfo, nullptr, &m_commandPool) != VK_SUCCESS)
-    {
-        return Fail("Unable to create the interface's command pool");
-    }
-    bufferInfo.commandPool = m_commandPool;
-    if (api.AllocateCommandBuffers(device, &bufferInfo, &m_commandBuffer) != VK_SUCCESS ||
-        api.CreateFence(device, &fenceInfo, nullptr, &m_frameDone) != VK_SUCCESS ||
-        api.CreateSemaphore(device, &semaphoreInfo, nullptr, &m_imageAcquired) != VK_SUCCESS)
-    {
-        return Fail("Unable to create the interface's frame objects");
-    }
-    return true;
+    return api.CreateSemaphore(device, &semaphoreInfo, nullptr, &m_imageAcquired);
 }
 
 void UiPresenter::ReleaseWindow()
@@ -607,10 +785,13 @@ void UiPresenter::WaitFrame()
 
 bool UiPresenter::CreateSwapchain(uint32_t width, uint32_t height)
 {
+    LogFrameStep("creating the swapchain");
     const Api & api = *m_api;
     VkSurfaceCapabilitiesKHR capabilities{};
-    if (api.GetPhysicalDeviceSurfaceCapabilitiesKHR(m_context.physicalDevice, m_surface, &capabilities) != VK_SUCCESS)
+    const VkResult queried = api.GetPhysicalDeviceSurfaceCapabilitiesKHR(m_context.physicalDevice, m_surface, &capabilities);
+    if (queried != VK_SUCCESS)
     {
+        ReportFailure("vkGetPhysicalDeviceSurfaceCapabilitiesKHR", queried);
         return false;
     }
     VkExtent2D extent = capabilities.currentExtent;
@@ -624,13 +805,13 @@ bool UiPresenter::CreateSwapchain(uint32_t width, uint32_t height)
         return false;
     }
 
-    uint32_t formatCount = 0;
-    api.GetPhysicalDeviceSurfaceFormatsKHR(m_context.physicalDevice, m_surface, &formatCount, nullptr);
-    std::vector<VkSurfaceFormatKHR> formats(formatCount);
-    api.GetPhysicalDeviceSurfaceFormatsKHR(m_context.physicalDevice, m_surface, &formatCount, formats.data());
-    formats.resize(formatCount);
+    std::vector<VkSurfaceFormatKHR> formats;
+    const VkResult listed = Vulkan::EnumerateVulkan(formats, [&](uint32_t * count, VkSurfaceFormatKHR * data) {
+        return api.GetPhysicalDeviceSurfaceFormatsKHR(m_context.physicalDevice, m_surface, count, data);
+    });
     if (formats.empty())
     {
+        ReportFailure("vkGetPhysicalDeviceSurfaceFormatsKHR (no formats)", listed);
         return false;
     }
     VkSurfaceFormatKHR format = formats[0];
@@ -684,6 +865,7 @@ bool UiPresenter::CreateSwapchain(uint32_t width, uint32_t height)
     DestroySwapchain();
     if (created != VK_SUCCESS)
     {
+        ReportFailure("vkCreateSwapchainKHR", created);
         return false;
     }
     m_swapchain = swapchain;
@@ -695,13 +877,17 @@ bool UiPresenter::CreateSwapchain(uint32_t width, uint32_t height)
     api.GetPhysicalDeviceFormatProperties(m_context.physicalDevice, format.format, &properties);
     m_swapchainBlit = (properties.optimalTilingFeatures & VK_FORMAT_FEATURE_BLIT_DST_BIT) != 0;
 
-    uint32_t count = 0;
-    api.GetSwapchainImagesKHR(m_context.device, m_swapchain, &count, nullptr);
-    m_swapchainImages.resize(count);
-    api.GetSwapchainImagesKHR(m_context.device, m_swapchain, &count, m_swapchainImages.data());
-    m_swapchainImages.resize(count);
+    const VkResult imagesListed = Vulkan::EnumerateVulkan(m_swapchainImages, [&](uint32_t * count, VkImage * data) {
+        return api.GetSwapchainImagesKHR(m_context.device, m_swapchain, count, data);
+    });
+    if (m_swapchainImages.empty())
+    {
+        ReportFailure("vkGetSwapchainImagesKHR", imagesListed);
+        DestroySwapchain();
+        return false;
+    }
     const VkSemaphoreCreateInfo semaphoreInfo{VK_STRUCTURE_TYPE_SEMAPHORE_CREATE_INFO};
-    m_renderDone.assign(count, VK_NULL_HANDLE);
+    m_renderDone.assign(m_swapchainImages.size(), VK_NULL_HANDLE);
     for (VkSemaphore & semaphore : m_renderDone)
     {
         if (api.CreateSemaphore(m_context.device, &semaphoreInfo, nullptr, &semaphore) != VK_SUCCESS)
@@ -820,6 +1006,7 @@ VkCommandBuffer UiPresenter::BeginFrame(uint32_t width, uint32_t height, VkImage
         {
             return VK_NULL_HANDLE;
         }
+        LogFrameStep("acquiring an image");
         const VkResult result = api.AcquireNextImageKHR(m_context.device, m_swapchain, UINT64_MAX, m_imageAcquired, VK_NULL_HANDLE, &m_imageIndex);
         if (result == VK_SUCCESS || result == VK_SUBOPTIMAL_KHR)
         {
@@ -832,6 +1019,7 @@ VkCommandBuffer UiPresenter::BeginFrame(uint32_t width, uint32_t height, VkImage
         }
         else
         {
+            ReportFailure("vkAcquireNextImageKHR", result);
             if (result == VK_ERROR_SURFACE_LOST_KHR)
             {
                 ReleaseWindow();
@@ -894,8 +1082,11 @@ void UiPresenter::EndFrame()
     submit.pCommandBuffers = &m_commandBuffer;
     submit.signalSemaphoreCount = 1;
     submit.pSignalSemaphores = &m_renderDone[m_imageIndex];
-    if (api.QueueSubmit(m_queue, 1, &submit, m_frameDone) != VK_SUCCESS)
+    LogFrameStep("submitting the frame");
+    const VkResult submitted = api.QueueSubmit(m_queue, 1, &submit, m_frameDone);
+    if (submitted != VK_SUCCESS)
     {
+        ReportFailure("vkQueueSubmit", submitted);
         m_swapchainStale = true;
         return;
     }
@@ -907,13 +1098,19 @@ void UiPresenter::EndFrame()
     present.swapchainCount = 1;
     present.pSwapchains = &m_swapchain;
     present.pImageIndices = &m_imageIndex;
+    LogFrameStep("presenting the frame");
     const VkResult result = api.QueuePresentKHR(m_queue, &present);
+    m_framePresented = true;
     if (result == VK_ERROR_OUT_OF_DATE_KHR || result == VK_SUBOPTIMAL_KHR)
     {
         m_swapchainStale = true;
     }
-    else if (result == VK_ERROR_SURFACE_LOST_KHR)
+    else if (result != VK_SUCCESS)
     {
-        ReleaseWindow();
+        ReportFailure("vkQueuePresentKHR", result);
+        if (result == VK_ERROR_SURFACE_LOST_KHR)
+        {
+            ReleaseWindow();
+        }
     }
 }

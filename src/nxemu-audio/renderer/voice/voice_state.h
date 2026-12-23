@@ -6,20 +6,22 @@
 #include <array>
 
 #include "nxemu-audio/common/common.h"
-#include "yuzu_common/common_types.h"
 #include "nxemu-audio/renderer/fixed_point.h"
+#include "yuzu_common/common_types.h"
 
-namespace AudioCore::Renderer {
 // The DSP works on its own copy; the host-side state picks it up on the next update.
-struct VoiceState {
-    struct BiquadFilterState {
+struct VoiceState
+{
+    struct BiquadFilterState
+    {
         s64 s0;
         s64 s1;
         s64 s2;
         s64 s3;
     };
 
-    struct AdpcmContext {
+    struct AdpcmContext
+    {
         u16 header;
         s16 yn0;
         s16 yn1;
@@ -38,10 +40,8 @@ struct VoiceState {
 
     std::array<std::array<BiquadFilterState, MaxBiquadFilters>, MaxBiquadFilters> biquad_states;
     std::array<s32, MaxMixBuffers> previous_samples;
-    u32 external_context_size; // Unused
+    u32 external_context_size;     // Unused
     bool external_context_enabled; // Unused
     bool voice_dropped;
     s32 loop_count;
 };
-
-} // namespace AudioCore::Renderer

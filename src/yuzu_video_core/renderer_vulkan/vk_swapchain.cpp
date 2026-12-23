@@ -8,12 +8,14 @@
 
 #include "yuzu_common/logging/log.h"
 #include "common/polyfill_ranges.h"
+#include "yuzu_video_core/renderer_vulkan/present_recovery.h"
 #include "yuzu_video_core/renderer_vulkan/vk_swapchain.h"
 #include "yuzu_video_core/vulkan_common/vk_enum_string_helper.h"
 #include "yuzu_video_core/vulkan_common/vulkan_device.h"
 #include "yuzu_video_core/vulkan_common/vulkan_wrapper.h"
 #include "vulkan/vulkan_core.h"
 #include "video_settings.h"
+#include "yuzu_video_core/renderer_vulkan/swapchain_formats.h"
 #include "yuzu_video_core/renderer_vulkan/swapchain_present_mode.h"
 #include "nxemu-os/os_settings_identifiers.h"
 #include <nxemu-module-spec/base.h>
@@ -104,6 +106,7 @@ void Swapchain::Create(VkSurfaceKHR surface_, u32 width_, u32 height_) {
 
     CreateSwapchain(capabilities);
     CreateSemaphores();
+    ++generation;
 }
 
 Swapchain::AcquireResult Swapchain::AcquireNextImage(u64 timeout_ns) {
@@ -132,6 +135,15 @@ Swapchain::AcquireResult Swapchain::AcquireNextImage(u64 timeout_ns) {
         vk::Check(result);
         break;
     default:
+        if (ClassifyPresentFailure(result) == PresentFailure::Recreate) {
+            // No image was acquired. Making the swapchain again now could run out of memory too,
+            // so it is made again on the next present.
+            LOG_WARNING(Render_Vulkan,
+                        "vkAcquireNextImageKHR returned {}, recreating the swapchain",
+                        string_VkResult(result));
+            is_outdated = true;
+            return AcquireResult::RetryLater;
+        }
         LOG_ERROR(Render_Vulkan, "vkAcquireNextImageKHR returned {}", string_VkResult(result));
         vk::Check(result);
         break;
@@ -172,6 +184,14 @@ bool Swapchain::Present(VkSemaphore render_semaphore) {
         vk::Check(result);
         break;
     default:
+        if (ClassifyPresentFailure(result) == PresentFailure::Recreate) {
+            // The present may not have been queued: its image can stay acquired and its
+            // semaphore signaled. A new swapchain lets go of both.
+            LOG_WARNING(Render_Vulkan, "vkQueuePresentKHR returned {}, recreating the swapchain",
+                        string_VkResult(result));
+            is_outdated = true;
+            break;
+        }
         LOG_CRITICAL(Render_Vulkan, "Failed to present with error {}", string_VkResult(result));
         vk::Check(result);
         break;
@@ -243,14 +263,16 @@ void Swapchain::CreateSwapchain(const VkSurfaceCapabilitiesKHR& capabilities) {
         swapchain_ci.queueFamilyIndexCount = static_cast<u32>(queue_indices.size());
         swapchain_ci.pQueueFamilyIndices = queue_indices.data();
     }
-    static constexpr std::array view_formats{VK_FORMAT_B8G8R8A8_UNORM, VK_FORMAT_B8G8R8A8_SRGB};
+    // The base format must be in the list, and an sRGB view must keep the image's channel order
+    // (RGBA on Android, and whatever ChooseSwapSurfaceFormat fell back to)
+    const auto view_formats = SwapchainViewFormats(swapchain_ci.imageFormat);
     VkImageFormatListCreateInfo format_list{
         .sType = VK_STRUCTURE_TYPE_IMAGE_FORMAT_LIST_CREATE_INFO_KHR,
         .pNext = nullptr,
         .viewFormatCount = static_cast<u32>(view_formats.size()),
         .pViewFormats = view_formats.data(),
     };
-    if (device.IsKhrSwapchainMutableFormatEnabled()) {
+    if (view_formats[1] != VK_FORMAT_UNDEFINED && device.IsKhrSwapchainMutableFormatEnabled()) {
         format_list.pNext = std::exchange(swapchain_ci.pNext, &format_list);
         swapchain_ci.flags |= VK_SWAPCHAIN_CREATE_MUTABLE_FORMAT_BIT_KHR;
     }
@@ -267,12 +289,7 @@ void Swapchain::CreateSwapchain(const VkSurfaceCapabilitiesKHR& capabilities) {
     LOG_INFO(Render_Vulkan, "Swapchain {}x{}, {} images (requested {}), {}, mailbox={}, immediate={}",
              extent.width, extent.height, image_count, requested_image_count,
              string_VkPresentModeKHR(present_mode), has_mailbox, has_imm);
-#ifdef ANDROID
-    // Android is already ordered the same as Switch.
-    image_view_format = VK_FORMAT_R8G8B8A8_UNORM;
-#else
-    image_view_format = VK_FORMAT_B8G8R8A8_UNORM;
-#endif
+    image_view_format = SwapchainImageViewFormat(swapchain_ci.imageFormat);
 }
 
 void Swapchain::CreateSemaphores() {

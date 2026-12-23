@@ -399,9 +399,10 @@ std::optional<DAddr> MemoryManager::GpuToCpuAddress(GPUVAddr gpu_addr) const
     {
         return std::nullopt;
     }
-    if (GetEntry<true>(gpu_addr) != EntryType::Mapped) [[unlikely]]
+    const EntryType big_entry = GetEntry<true>(gpu_addr);
+    if (big_entry != EntryType::Mapped) [[unlikely]]
     {
-        if (GetEntry<false>(gpu_addr) != EntryType::Mapped)
+        if (big_entry != EntryType::SmallPages || GetEntry<false>(gpu_addr) != EntryType::Mapped)
         {
             return std::nullopt;
         }
@@ -418,14 +419,35 @@ std::optional<DAddr> MemoryManager::GpuToCpuAddress(GPUVAddr gpu_addr) const
 
 std::optional<DAddr> MemoryManager::GpuToCpuAddress(GPUVAddr addr, std::size_t size) const
 {
+    if (size == 0 || !IsWithinGPUAddressRange(addr)) [[unlikely]]
+    {
+        return std::nullopt;
+    }
+    const std::size_t clamped_size = std::min<std::size_t>(size, address_space_size - addr);
     size_t page_index{addr >> page_bits};
-    const size_t page_last{(addr + size + page_size - 1) >> page_bits};
+    const size_t page_last{(addr + clamped_size + page_size - 1) >> page_bits};
+    const size_t small_per_big = static_cast<size_t>(big_page_size >> page_bits);
     while (page_index < page_last)
     {
-        const std::optional<DAddr> page_addr{GpuToCpuAddress(page_index << page_bits)};
-        if (page_addr)
+        const GPUVAddr current = static_cast<GPUVAddr>(page_index) << page_bits;
+        const EntryType big_entry = GetEntry<true>(current);
+        if (big_entry == EntryType::Mapped)
         {
-            return page_addr;
+            const DAddr dev_addr_base =
+                static_cast<DAddr>(big_page_table_dev[PageEntryIndex<true>(current)])
+                << cpu_page_bits;
+            return dev_addr_base + (current & big_page_mask);
+        }
+        if (big_entry != EntryType::SmallPages)
+        {
+            page_index = (page_index & ~(small_per_big - 1)) + small_per_big;
+            continue;
+        }
+        if (GetEntry<false>(current) == EntryType::Mapped)
+        {
+            const DAddr dev_addr_base =
+                static_cast<DAddr>(page_table[PageEntryIndex<false>(current)]) << cpu_page_bits;
+            return dev_addr_base + (current & page_mask);
         }
         ++page_index;
     }

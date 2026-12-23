@@ -17,10 +17,12 @@
 #include <vector>
 
 #include "common/alignment.h"
+#include "common/asserts.h"
 #include "yuzu_common/common_types.h"
 #include "common/polyfill_thread.h"
 #include "common/stack_thread.h"
 #include "yuzu_video_core/command_stream.h"
+#include "yuzu_video_core/ir/compute_batch_tracker.h"
 #include "yuzu_video_core/renderer_vulkan/upload_order_tracker.h"
 #include "yuzu_video_core/renderer_vulkan/vk_master_semaphore.h"
 #include "yuzu_video_core/vulkan_common/vulkan_wrapper.h"
@@ -63,7 +65,12 @@ public:
     /// only once a few chunks wait: the chunks are recorded before any submission anyway.
     void DispatchWork(bool urgent = true);
 
-    /// Requests to begin a renderpass.
+    /// Opportunistically hands the current chunk to the worker once at least `min_bytes` of
+    /// commands have accumulated, avoiding tiny ~6 KiB handoffs that fragment multi-draw batches
+    /// and cause the worker to spin-wait between short slices.
+    void DispatchWorkIfChunkFilled(size_t min_bytes);
+
+    /// Requests to begin a renderpass. Any deferred compute barrier is published before it.
     void RequestRenderpass(const Framebuffer* framebuffer, u32 color_scratch_mask = 0);
 
     /// Requests a render pass that clears whole attachments as it begins, which spares tiled GPUs
@@ -75,6 +82,7 @@ public:
     /// Requests the current execution context to be able to execute operations only allowed outside
     /// of a renderpass. When a render pass is ended, `extra_src_stages` and an optional memory
     /// barrier are folded into its post-pass barrier; returns true when a render pass was ended.
+    /// Any deferred compute barrier is also published.
     bool RequestOutsideRenderPassOperationContext(
         VkPipelineStageFlags extra_src_stages = 0,
         const VkMemoryBarrier* extra_memory_barrier = nullptr);
@@ -303,6 +311,33 @@ public:
     static void ComputeMemoryBarrier(vk::CommandBuffer cmdbuf,
                                      VkPipelineStageFlags extra_src_stages = 0);
 
+    using PendingComputeTracker = VideoCommon::IR::ComputeBatchTracker<VkBuffer, VkImage>;
+
+    [[nodiscard]] bool HasPendingComputeBarrier() const noexcept {
+        return has_pending_compute;
+    }
+    [[nodiscard]] const PendingComputeTracker& PendingCompute() const noexcept {
+        return *pending_compute;
+    }
+    void RecordPendingComputeDispatch(bool idle_before_burst, u32 stage_flags,
+                                      std::span<const PendingComputeTracker::BufferSpan> buffers,
+                                      std::span<const PendingComputeTracker::ImageSpan> images,
+                                      bool untracked, bool image_writes,
+                                      bool dynamic_image_reads) noexcept {
+        DEBUG_ASSERT(!IsInsideRenderPass());
+        pending_compute->AppendDispatch(idle_before_burst, stage_flags, buffers, images, untracked,
+                                        image_writes, dynamic_image_reads);
+        has_pending_compute = true;
+    }
+    /// The caller records a barrier that covers the pending compute, or has done so.
+    void ClearPendingComputeBarrier() noexcept {
+        if (has_pending_compute) {
+            pending_compute->Reset();
+            has_pending_compute = false;
+        }
+    }
+    void FlushPendingComputeBarrier();
+
     /// Worker-only: emits a TRANSFER_WRITE -> TRANSFER_WRITE barrier on `upload_cmdbuf` when any
     /// destination range in `copies` overlaps an earlier reordered upload to `dst_buffer` in the
     /// current submission, preserving write order.
@@ -422,9 +457,13 @@ private:
 
     /// The render pass is requested and nothing is recorded in it yet
     bool pass_begin_pending = false;
+    /// Dispatches were recorded without their barrier, always outside of a render pass
+    bool has_pending_compute = false;
     u32 pending_clear_mask = 0;
     VkRenderPass pending_renderpass = nullptr;
     std::array<VkClearValue, 9> pending_clear_values{};
+
+    std::unique_ptr<PendingComputeTracker> pending_compute;
 
     std::vector<VkBuffer> written_buffers;
     bool all_buffers_written = false;
@@ -451,6 +490,7 @@ private:
     /// Chunks in work_queue, readable without queue_mutex. The worker sleeps on it.
     std::atomic<u32> pending_chunks{0};
     std::atomic<bool> worker_sleeping{false};
+
     Common::StackThread worker_thread;
 };
 

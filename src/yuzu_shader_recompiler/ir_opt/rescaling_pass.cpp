@@ -378,6 +378,7 @@ void RescalingPass(IR::Program& program) {
             Visit(program, *block, inst, physical_reconstruction);
         }
     }
+    program.InvalidateIR();
     if (is_fragment_shader && ScaleTrace::Directory())
         ScaleTrace::Text(ScaleTrace::shader_hash,"-rescaled.ir",IR::DumpProgram(program));
 }

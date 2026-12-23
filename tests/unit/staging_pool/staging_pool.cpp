@@ -254,6 +254,33 @@ void ReleaseMemoryKeepsUnrecordedInput() {
     }
 }
 
+void MissPathRefreshReusesCompletedStagingBuffer() {
+    Vulkan::Device device;
+    Vulkan::MemoryAllocator allocator;
+    Scheduler scheduler;
+    ResetWorld(scheduler);
+    {
+        StagingBufferPool pool(device, allocator, scheduler);
+        const StagingBufferRef first = Take(pool, 60_MiB, MemoryUsage::Upload);
+        Record(scheduler, first);
+        const u64 submitted = scheduler.Flush();
+        // GPU finished `submitted`, but KnownGpuTick() is still stale until Refresh() runs.
+        scheduler.semaphore.pending_gpu_tick = submitted;
+        const size_t bytes_before = world.staging_bytes;
+        const u64 refreshes_before = scheduler.semaphore.refreshes;
+
+        const StagingBufferRef second = Take(pool, 60_MiB, MemoryUsage::Upload);
+        Check(second.buffer == first.buffer,
+              "miss-path refresh did not reuse completed staging buffer");
+        Check(world.staging_bytes == bytes_before,
+              "miss-path refresh allocated extra staging memory");
+        Check(scheduler.semaphore.refreshes > refreshes_before,
+              "miss-path did not call MasterSemaphore::Refresh()");
+        Record(scheduler, second);
+        Drain(scheduler);
+    }
+}
+
 } // Anonymous namespace
 
 namespace Vulkan {
@@ -299,6 +326,7 @@ int main() {
     IntegratedLoadKeepsDeferredBuffers();
     DiscreteLoadIsUnchanged();
     ReleaseMemoryKeepsUnrecordedInput();
+    MissPathRefreshReusesCompletedStagingBuffer();
     if (world.failures != 0) {
         std::fprintf(stderr, "%d failures\n", world.failures);
         return 1;

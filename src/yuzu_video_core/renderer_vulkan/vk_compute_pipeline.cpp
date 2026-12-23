@@ -158,7 +158,9 @@ static_assert(Shader::Backend::SPIRV::WRITE_TRACK_PAGE_BITS == BufferCache::WRIT
 
 void ComputePipeline::Configure(const VideoCommon::IR::ComputeCommand& qmd,
                                 Tegra::MemoryManager& gpu_memory, Scheduler& scheduler,
-                                BufferCache& buffer_cache, TextureCache& texture_cache) {
+                                BufferCache& buffer_cache, TextureCache& texture_cache,
+                                ComputeDispatchAccesses& out_accesses) {
+    out_accesses.Reset();
     guest_descriptor_queue.Acquire(num_descriptor_entries);
 
     buffer_cache.SetComputeUniformBufferState(info.constant_buffer_mask, &uniform_buffer_sizes);
@@ -360,6 +362,21 @@ void ComputePipeline::Configure(const VideoCommon::IR::ComputeCommand& qmd,
         texture_cache.RecordComputeImageAccesses(
             std::span<const VideoCommon::ImageViewInOut>(views.data(), views.size()),
             num_direct_textures != 0);
+    }
+    out_accesses.dynamic_image_reads = num_direct_textures != 0;
+    out_accesses.untracked = info.runtime_image_write_mask_words != 0;
+    buffer_cache.ForEachBoundComputeBuffer(
+        out_accesses.untracked,
+        [&out_accesses](VkBuffer buf, u64 off, u64 sz, DAddr da, u32 dsz, bool is_w) {
+            out_accesses.PushBuffer(buf, off, sz, da, dsz, is_w);
+        });
+    // The write tracking bitmap is left out: shaders only set its bits with atomics, in any order,
+    // and its readback starts with a full barrier.
+    for (const VideoCommon::ImageViewInOut& vw : views) {
+        if (vw.id != VideoCommon::NULL_IMAGE_VIEW_ID) {
+            const ImageView& iv = texture_cache.GetImageView(vw.id);
+            out_accesses.PushImage(iv.ImageHandle(), iv.image_id.index, vw.blacklist);
+        }
     }
     std::array<u32, Shader::Backend::SPIRV::MAX_WRITE_TRACK_SLOTS * 2> write_tracking{};
     const std::span<const u32> tracking_words = buffer_cache.ComputeWriteTracking();

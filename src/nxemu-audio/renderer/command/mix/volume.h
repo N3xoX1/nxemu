@@ -8,21 +8,16 @@
 #include "nxemu-audio/renderer/command/icommand.h"
 #include "yuzu_common/common_types.h"
 
-namespace AudioCore::ADSP::AudioRenderer {
 class CommandListProcessor;
-}
 
-namespace AudioCore::Renderer {
-
-struct VolumeCommand : CommandHeader {
-    void Dump(const AudioRenderer::CommandListProcessor& processor, std::string& string);
-    void Process(const AudioRenderer::CommandListProcessor& processor);
-    bool Verify(const AudioRenderer::CommandListProcessor& processor);
+struct VolumeCommand : CommandHeader
+{
+    void Dump(const CommandListProcessor & processor, std::string & string);
+    void Process(const CommandListProcessor & processor);
+    bool Verify(const CommandListProcessor & processor);
 
     u8 precision;
     s16 input_index;
     s16 output_index;
     f32 volume;
 };
-
-} // namespace AudioCore::Renderer

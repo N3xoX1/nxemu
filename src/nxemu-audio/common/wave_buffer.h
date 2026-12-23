@@ -3,11 +3,11 @@
 
 #pragma once
 
+#include "nxemu-audio/common/common.h"
 #include "yuzu_common/common_types.h"
 
-namespace AudioCore {
-
-struct WaveBufferVersion1 {
+struct WaveBufferVersion1
+{
     CpuAddr buffer;
     u64 buffer_size;
     u32 start_offset;
@@ -18,7 +18,8 @@ struct WaveBufferVersion1 {
     u64 context_size;
 };
 
-struct WaveBufferVersion2 {
+struct WaveBufferVersion2
+{
     CpuAddr buffer;
     CpuAddr context;
     u64 buffer_size;
@@ -31,5 +32,3 @@ struct WaveBufferVersion2 {
     bool loop;
     bool stream_ended;
 };
-
-} // namespace AudioCore

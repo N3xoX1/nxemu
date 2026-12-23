@@ -7,18 +7,15 @@
 #include <string>
 #include <vector>
 
-#include "nxemu-audio/renderer/command/icommand.h"
 #include "nxemu-audio/renderer/command/effect/effect_parameter_state.h"
+#include "nxemu-audio/renderer/command/icommand.h"
 #include "nxemu-audio/renderer/fixed_point.h"
 #include "yuzu_common/common_types.h"
 
-namespace AudioCore::ADSP::AudioRenderer {
 class CommandListProcessor;
-}
 
-namespace AudioCore::Renderer {
-
-struct I3dl2ReverbParameterVersion1 {
+struct I3dl2ReverbParameterVersion1
+{
     /* 0x00 */ std::array<s8, MaxChannels> inputs;
     /* 0x06 */ std::array<s8, MaxChannels> outputs;
     /* 0x0C */ u16 channel_count_max;
@@ -41,8 +38,10 @@ struct I3dl2ReverbParameterVersion1 {
     /* 0x49 */ char unk49[0x3];
 };
 
-struct I3dl2DelayLine {
-    void Initialize(const s32 delay_time) {
+struct I3dl2DelayLine
+{
+    void Initialize(const s32 delay_time)
+    {
         max_delay = delay_time;
         buffer.resize(delay_time + 1, 0);
         buffer_end = &buffer[delay_time];
@@ -51,57 +50,67 @@ struct I3dl2DelayLine {
         wet_gain = 0.0f;
     }
 
-    void SetDelay(const s32 delay_time) {
-        if (max_delay < delay_time) {
+    void SetDelay(const s32 delay_time)
+    {
+        if (max_delay < delay_time)
+        {
             return;
         }
         delay = delay_time;
         input = &buffer[(output - buffer.data() + delay) % (max_delay + 1)];
     }
 
-    Common::FixedPoint<50, 14> Tick(const Common::FixedPoint<50, 14> sample) {
+    Common::FixedPoint<50, 14> Tick(const Common::FixedPoint<50, 14> sample)
+    {
         Write(sample);
 
         const Common::FixedPoint<50, 14> out_sample{Read()};
 
         output++;
-        if (output >= buffer_end) {
+        if (output >= buffer_end)
+        {
             output = buffer.data();
         }
 
         return out_sample;
     }
 
-    Common::FixedPoint<50, 14> Read() const {
+    Common::FixedPoint<50, 14> Read() const
+    {
         return *output;
     }
 
-    void Write(const Common::FixedPoint<50, 14> sample) {
+    void Write(const Common::FixedPoint<50, 14> sample)
+    {
         *input = sample;
         input++;
-        if (input >= buffer_end) {
+        if (input >= buffer_end)
+        {
             input = buffer.data();
         }
     }
 
-    Common::FixedPoint<50, 14> TapOut(const s32 index) const {
-        const Common::FixedPoint<50, 14>* out{input - (index + 1)};
-        if (out < buffer.data()) {
+    Common::FixedPoint<50, 14> TapOut(const s32 index) const
+    {
+        const Common::FixedPoint<50, 14> * out{input - (index + 1)};
+        if (out < buffer.data())
+        {
             out += max_delay + 1;
         }
         return *out;
     }
 
     std::vector<Common::FixedPoint<50, 14>> buffer{};
-    Common::FixedPoint<50, 14>* buffer_end{};
+    Common::FixedPoint<50, 14> * buffer_end{};
     s32 max_delay{};
-    Common::FixedPoint<50, 14>* input{};
-    Common::FixedPoint<50, 14>* output{};
+    Common::FixedPoint<50, 14> * input{};
+    Common::FixedPoint<50, 14> * output{};
     s32 delay{};
     f32 wet_gain{};
 };
 
-struct I3dl2ReverbState {
+struct I3dl2ReverbState
+{
     static constexpr u32 MaxDelayLines = 4;
     static constexpr u32 MaxDelayTaps = 20;
 
@@ -123,10 +132,11 @@ struct I3dl2ReverbState {
     f32 dry_gain;
 };
 
-struct I3dl2ReverbCommand : CommandHeader {
-    void Dump(const AudioRenderer::CommandListProcessor& processor, std::string& string);
-    void Process(const AudioRenderer::CommandListProcessor& processor);
-    bool Verify(const AudioRenderer::CommandListProcessor& processor);
+struct I3dl2ReverbCommand : CommandHeader
+{
+    void Dump(const CommandListProcessor & processor, std::string & string);
+    void Process(const CommandListProcessor & processor);
+    bool Verify(const CommandListProcessor & processor);
 
     std::array<s16, MaxChannels> inputs;
     std::array<s16, MaxChannels> outputs;
@@ -135,5 +145,3 @@ struct I3dl2ReverbCommand : CommandHeader {
     CpuAddr workbuffer; // Unused
     bool effect_enabled;
 };
-
-} // namespace AudioCore::Renderer

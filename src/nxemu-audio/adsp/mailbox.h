@@ -8,46 +8,54 @@
 #include "common/bounded_threadsafe_queue.h"
 #include "yuzu_common/common_types.h"
 
-namespace AudioCore::ADSP {
-
-enum class AppMailboxId : u32 {
+enum class AppMailboxId : u32
+{
     Invalid = 0,
     AudioRenderer = 50,
     AudioRendererMemoryMapUnmap = 51,
 };
 
-enum class Direction : u32 {
+enum class MailboxDirection : u32
+{
     Host,
     DSP,
 };
 
-class Mailbox {
+class AdspMailbox
+{
 public:
-    void Initialize(AppMailboxId id_) {
+    void Initialize(AppMailboxId id_)
+    {
         Reset();
         id = id_;
     }
 
-    AppMailboxId Id() const noexcept {
+    AppMailboxId Id() const noexcept
+    {
         return id;
     }
 
-    void Send(Direction dir, u32 message) {
-        Common::SPSCQueue<u32>& queue = dir == Direction::Host ? host_queue : adsp_queue;
+    void Send(MailboxDirection dir, u32 message)
+    {
+        Common::SPSCQueue<u32> & queue = dir == MailboxDirection::Host ? host_queue : adsp_queue;
         queue.EmplaceWait(message);
     }
 
-    u32 Receive(Direction dir, std::stop_token stop_token = {}) {
-        Common::SPSCQueue<u32>& queue = dir == Direction::Host ? host_queue : adsp_queue;
+    u32 Receive(MailboxDirection dir, std::stop_token stop_token = {})
+    {
+        Common::SPSCQueue<u32> & queue = dir == MailboxDirection::Host ? host_queue : adsp_queue;
         return queue.PopWait(stop_token);
     }
 
-    void Reset() {
+    void Reset()
+    {
         id = AppMailboxId::Invalid;
         u32 t{};
-        while (host_queue.TryPop(t)) {
+        while (host_queue.TryPop(t))
+        {
         }
-        while (adsp_queue.TryPop(t)) {
+        while (adsp_queue.TryPop(t))
+        {
         }
     }
 
@@ -56,5 +64,3 @@ private:
     Common::SPSCQueue<u32> host_queue;
     Common::SPSCQueue<u32> adsp_queue;
 };
-
-} // namespace AudioCore::ADSP

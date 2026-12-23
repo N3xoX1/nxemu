@@ -8,16 +8,13 @@
 #include "nxemu-audio/renderer/command/icommand.h"
 #include "yuzu_common/common_types.h"
 
-namespace AudioCore::ADSP::AudioRenderer {
 class CommandListProcessor;
-}
 
-namespace AudioCore::Renderer {
-
-struct UpsampleCommand : CommandHeader {
-    void Dump(const AudioRenderer::CommandListProcessor& processor, std::string& string);
-    void Process(const AudioRenderer::CommandListProcessor& processor);
-    bool Verify(const AudioRenderer::CommandListProcessor& processor);
+struct UpsampleCommand : CommandHeader
+{
+    void Dump(const CommandListProcessor & processor, std::string & string);
+    void Process(const CommandListProcessor & processor);
+    bool Verify(const CommandListProcessor & processor);
 
     WorkbufferOffset samples_buffer{NoWorkbufferOffset};
     WorkbufferOffset inputs{NoWorkbufferOffset};
@@ -27,5 +24,3 @@ struct UpsampleCommand : CommandHeader {
     u32 source_sample_rate;
     WorkbufferOffset upsampler_info{NoWorkbufferOffset};
 };
-
-} // namespace AudioCore::Renderer

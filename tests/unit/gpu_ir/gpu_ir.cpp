@@ -21,6 +21,7 @@
 #include "yuzu_video_core/coherence/physical_dependencies.h"
 #include "yuzu_video_core/command_stream.h"
 #include "yuzu_video_core/ir/buffer_transfer_batch.h"
+#include "yuzu_video_core/ir/compute_batch_tracker.h"
 #include "yuzu_video_core/ir/block_delta.h"
 #include "yuzu_video_core/ir/maxwell_frontend.h"
 #include "yuzu_video_core/ir/maxwell_lowering.h"
@@ -1372,6 +1373,8 @@ void TestBufferTransferBatch() {
         }
     };
     VideoCommon::CommandPage<void(Log&)> page;
+    Check(page.Empty() && page.UsedBytes() == 0 && decltype(page)::CapacityBytes == 0x8000,
+          "fresh CommandPage starts at 0 UsedBytes with 32 KiB default capacity");
     const PageBatch header{};
     constexpr std::size_t MaxItems = 3;
     auto other_cmd = [](Log& log) { ++log.other; };
@@ -1388,10 +1391,99 @@ void TestBufferTransferBatch() {
               page.Record(other_cmd) &&
               page.RecordVariableBatch(header, Item::MakeFill(40, 0, 32, 2u), MaxItems),
           "CommandPage::RecordVariableBatch records mixed transfer batches");
+    Check(page.UsedBytes() > 0 && !page.Empty(), "recorded CommandPage tracks UsedBytes");
     Log log{};
     page.Execute({log});
-    Check(log.batches == 4 && log.items == 7 && log.other == 1,
-          "CommandPage::RecordVariableBatch merges independent runs and splits on cap/RAW/other");
+    Check(page.Empty() && page.UsedBytes() == 0 && log.batches == 4 && log.items == 7 &&
+              log.other == 1,
+          "CommandPage::RecordVariableBatch merges independent runs and resets UsedBytes on drain");
+}
+
+void TestComputeBatchTracker() {
+    using Tracker = VideoCommon::IR::ComputeBatchTracker<std::uint64_t, std::uint64_t, 4, 3>;
+    using BufSpan = Tracker::BufferSpan;
+    using ImgSpan = Tracker::ImageSpan;
+
+    Tracker tracker;
+    Check(!tracker.IsActive(), "fresh ComputeBatchTracker is inactive");
+
+    // Dispatch 1: reads buffer 1 [0, 64) @ DAddr 0x1000, writes buffer 2 [0, 128) @ DAddr 0x2000
+    const std::array<BufSpan, 2> d1_bufs{{
+        BufSpan{1, 0, 64, 0x1000, 64, false},
+        BufSpan{2, 0, 128, 0x2000, 128, true},
+    }};
+    const std::array<ImgSpan, 1> d1_imgs{{
+        ImgSpan{10, 10, false},
+    }};
+    Check(!tracker.ConflictsWithDispatch(d1_bufs, d1_imgs, false, false),
+          "inactive tracker never conflicts");
+    tracker.AppendDispatch(true, 1u, d1_bufs, d1_imgs, false, false, false);
+    Check(tracker.IsActive() && tracker.WasExecutionIdle() && !tracker.HasImageWrites() &&
+              tracker.ExtraStages() == 1u,
+          "first dispatch activates tracker and preserves idle/stage state");
+
+    // Dispatch 2: RAR on buffer 1 + disjoint write on buffer 2 [128, 256) @ DAddr 0x2080 + RAR image 10
+    const std::array<BufSpan, 2> d2_bufs{{
+        BufSpan{1, 0, 64, 0x1000, 64, false},
+        BufSpan{2, 128, 128, 0x2080, 128, true},
+    }};
+    Check(!tracker.ConflictsWithDispatch(d2_bufs, d1_imgs, false, false),
+          "RAR buffer/image and byte-disjoint SSBO writes do not conflict");
+    tracker.AppendDispatch(false, 2u, d2_bufs, d1_imgs, false, false, false);
+    Check(tracker.WasExecutionIdle() && tracker.ExtraStages() == 3u,
+          "appending independent compute preserves initial idle state and ORs extra stages");
+
+    // RAW on buffer 2 via host handle
+    Check(tracker.ConflictsWithBuffer(2, 64, 32, 0, 0, false),
+          "RAW overlap on written buffer handle conflicts");
+    // RAW on buffer 2 via guest device address alone (e.g. UBO not yet materialized as host handle)
+    Check(tracker.ConflictsWithBuffer(0, 0, 0, 0x2040, 16, false),
+          "RAW overlap on written guest device address conflicts");
+    // WAR on read buffer 1
+    Check(tracker.ConflictsWithBuffer(1, 32, 16, 0x1020, 16, true),
+          "WAR overlap on read buffer conflicts");
+    Check(!tracker.ConflictsWithBuffer(0, 0, 0, 0x1000, 64, false),
+          "reading a guest range that no dispatch wrote does not conflict");
+    Check(!tracker.ConflictsWithBuffer(2, 256, 64, 0x2100, 64, true),
+          "adjacent disjoint subrange on same buffer does not conflict");
+    // WAR on read image 10 (e.g. render pass target write)
+    Check(tracker.ConflictsWithImage(10, ~0u, true),
+          "writing an image read by pending compute conflicts (WAR)");
+    Check(!tracker.ConflictsWithImage(10, 10, false),
+          "sampling an image only read by pending compute does not conflict (RAR)");
+
+    // Capacity saturation falls back conservatively to has_untracked
+    const std::array<BufSpan, 3> overflow_bufs{{
+        BufSpan{3, 0, 16, 0x3000, 16, true},
+        BufSpan{4, 0, 16, 0x4000, 16, true},
+        BufSpan{5, 0, 16, 0x5000, 16, true},
+    }};
+    tracker.AppendDispatch(false, 0, overflow_bufs, {}, false, false, false);
+    Check(tracker.HasUntracked() && tracker.ConflictsWithBuffer(99, 0, 16, 0x9000, 16, false),
+          "exceeding MaxBuffers saturates conservatively and forces barrier on next consumer");
+
+    tracker.Reset();
+    Check(!tracker.IsActive() && !tracker.HasUntracked() && !tracker.WasExecutionIdle() &&
+              !tracker.ConflictsWithBuffer(2, 0, 64, 0x2000, 64, true) &&
+              tracker.ExtraStages() == 0u,
+          "Reset clears all pending compute state");
+
+    // Images read through a runtime table have no list: writing any image must wait for them
+    tracker.AppendDispatch(false, 0u, {}, {}, false, false, true);
+    Check(!tracker.HasImageWrites(), "runtime table reads are not image writes");
+    Check(tracker.ConflictsWithImage(77, ~0u, true) && !tracker.ConflictsWithImage(77, 77, false),
+          "any image write conflicts with pending runtime table reads, a read does not");
+    const std::array<ImgSpan, 1> table_write{{ImgSpan{78, 78, true}}};
+    const std::array<ImgSpan, 1> table_read{{ImgSpan{78, 78, false}}};
+    Check(tracker.ConflictsWithDispatch({}, table_write, false, false) &&
+              !tracker.ConflictsWithDispatch({}, table_read, false, true),
+          "a dispatch that writes an image waits for pending runtime table reads");
+    // The property outlives later dispatches of the burst, and Reset forgets it
+    tracker.AppendDispatch(false, 0u, {}, table_read, false, false, false);
+    Check(tracker.ConflictsWithImage(79, 79, true), "runtime table reads last for the burst");
+    tracker.Reset();
+    Check(!tracker.ConflictsWithImage(77, ~0u, true),
+          "Reset clears runtime table reads");
 }
 
 } // namespace
@@ -1420,6 +1512,7 @@ int main() {
     TestInlineIndicesAndMultiChannel();
     TestIrOnlyAndHelpers();
     TestBufferTransferBatch();
+    TestComputeBatchTracker();
     if (failures != 0) {
         std::fprintf(stderr, "%u checks failed\n", failures);
         return 1;

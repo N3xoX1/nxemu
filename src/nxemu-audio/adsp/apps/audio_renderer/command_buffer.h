@@ -8,12 +8,11 @@
 #include "nxemu-audio/common/common.h"
 #include "yuzu_common/common_types.h"
 
-namespace AudioCore::ADSP::AudioRenderer {
-
-struct CommandBuffer {
+struct AdspCommandBuffer
+{
     // Set by the host
-    IMemory* memory{};
-    u8* workbuffer{};
+    IMemory * memory{};
+    u8 * workbuffer{};
     u64 workbuffer_size{};
     u64 offset{};
     u64 size{};
@@ -22,5 +21,3 @@ struct CommandBuffer {
     u32 remaining_command_count{};
     u64 render_time_taken_us{};
 };
-
-} // namespace AudioCore::ADSP::AudioRenderer

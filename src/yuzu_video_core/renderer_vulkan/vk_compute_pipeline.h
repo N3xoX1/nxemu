@@ -15,6 +15,7 @@
 #include "yuzu_video_core/renderer_vulkan/native_pipeline_build_queue.h"
 #include "yuzu_shader_recompiler/shader_info.h"
 #include "yuzu_video_core/renderer_vulkan/descriptor_lookup.h"
+#include "yuzu_video_core/ir/compute_batch_tracker.h"
 #include "yuzu_video_core/ir/compute_command.h"
 #include "yuzu_video_core/renderer_vulkan/vk_buffer_cache.h"
 #include "yuzu_video_core/renderer_vulkan/vk_descriptor_pool.h"
@@ -30,6 +31,55 @@ namespace Vulkan {
 class Device;
 class PipelineStatistics;
 class Scheduler;
+
+struct ComputeDispatchAccesses {
+    static constexpr size_t MaxBuffers = 48;
+    static constexpr size_t MaxImages = 24;
+    using BufferSpan = VideoCommon::IR::ComputeBufferSpan<VkBuffer>;
+    using ImageSpan = VideoCommon::IR::ComputeImageSpan<VkImage>;
+
+    std::array<BufferSpan, MaxBuffers> buffers{};
+    std::array<ImageSpan, MaxImages> images{};
+    size_t num_buffers{};
+    size_t num_images{};
+    bool untracked{};
+    bool has_image_writes{};
+    bool dynamic_image_reads{};
+
+    void Reset() noexcept {
+        num_buffers = 0;
+        num_images = 0;
+        untracked = false;
+        has_image_writes = false;
+        dynamic_image_reads = false;
+    }
+
+    void PushBuffer(VkBuffer buf, u64 off, u64 sz, u64 dev_addr, u64 dev_size,
+                    bool is_write) noexcept {
+        if (num_buffers >= MaxBuffers) {
+            untracked = true;
+            return;
+        }
+        buffers[num_buffers++] = BufferSpan{buf, off, sz, dev_addr, dev_size, is_write};
+    }
+
+    void PushImage(VkImage img, u32 img_id, bool is_write) noexcept {
+        has_image_writes |= is_write;
+        if (num_images >= MaxImages) {
+            untracked = true;
+            return;
+        }
+        images[num_images++] = ImageSpan{img, img_id, is_write};
+    }
+
+    [[nodiscard]] std::span<const BufferSpan> Buffers() const noexcept {
+        return std::span<const BufferSpan>(buffers.data(), num_buffers);
+    }
+
+    [[nodiscard]] std::span<const ImageSpan> Images() const noexcept {
+        return std::span<const ImageSpan>(images.data(), num_images);
+    }
+};
 
 class ComputePipeline {
 public:
@@ -48,7 +98,8 @@ public:
     ComputePipeline(const ComputePipeline&) = delete;
 
     void Configure(const VideoCommon::IR::ComputeCommand& qmd, Tegra::MemoryManager& gpu_memory,
-                   Scheduler& scheduler, BufferCache& buffer_cache, TextureCache& texture_cache);
+                   Scheduler& scheduler, BufferCache& buffer_cache, TextureCache& texture_cache,
+                   ComputeDispatchAccesses& out_accesses);
     void FinishRuntimeImageWrites(Scheduler& scheduler, TextureCache& texture_cache);
 
     /// Set once the recipe recorder has seen this pipeline's key in this session.

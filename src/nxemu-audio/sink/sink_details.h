@@ -3,24 +3,16 @@
 
 #pragma once
 
+#include "nxemu-audio/audio_types.h"
 #include <memory>
 #include <string>
 #include <string_view>
 #include <vector>
-#include "nxemu-audio/audio_types.h"
 
-namespace AudioCore {
-class AudioManager;
-
-namespace Sink {
-
-class Sink;
+class AudioSink;
 
 std::vector<AudioEngine> GetSinkIDs();
 
-std::vector<std::string> GetDeviceListForSink(AudioEngine sink_id, bool capture);
+std::vector<std::string> ListSinkDevices(AudioEngine sink_id, bool capture);
 
-std::unique_ptr<Sink> CreateSinkFromID(AudioEngine sink_id, std::string_view device_id);
-
-} // namespace Sink
-} // namespace AudioCore
+std::unique_ptr<AudioSink> CreateSinkFromID(AudioEngine sink_id, std::string_view device_id);

@@ -5,12 +5,9 @@
 
 #include "yuzu_common/common_types.h"
 
-namespace AudioCore::Renderer {
-
-enum class EffectParameterState : u8 {
+enum class EffectParameterState : u8
+{
     Initialized,
     Updating,
     Updated,
 };
-
-} // namespace AudioCore::Renderer

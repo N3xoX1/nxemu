@@ -205,6 +205,9 @@
     <ClInclude Include="ir\buffer_transfer_batch.h">
       <Filter>Header Files\ir</Filter>
     </ClInclude>
+    <ClInclude Include="ir\compute_batch_tracker.h">
+      <Filter>Header Files\ir</Filter>
+    </ClInclude>
     <ClInclude Include="ir\depth_compare.h">
       <Filter>Header Files\ir</Filter>
     </ClInclude>
@@ -260,6 +263,9 @@
       <Filter>Header Files\buffer_cache</Filter>
     </ClInclude>
     <ClInclude Include="buffer_cache\usage_tracker.h">
+      <Filter>Header Files\buffer_cache</Filter>
+    </ClInclude>
+    <ClInclude Include="buffer_cache\view_index.h">
       <Filter>Header Files\buffer_cache</Filter>
     </ClInclude>
     <ClInclude Include="buffer_cache\word_manager.h">
@@ -619,6 +625,12 @@
     <ClInclude Include="renderer_vulkan\vk_swapchain.h">
       <Filter>Header Files\renderer_vulkan</Filter>
     </ClInclude>
+    <ClInclude Include="renderer_vulkan\swapchain_formats.h">
+      <Filter>Header Files\renderer_vulkan</Filter>
+    </ClInclude>
+    <ClInclude Include="renderer_vulkan\present_recovery.h">
+      <Filter>Header Files\renderer_vulkan</Filter>
+    </ClInclude>
     <ClInclude Include="renderer_vulkan\vk_texture_cache.h">
       <Filter>Header Files\renderer_vulkan</Filter>
     </ClInclude>
@@ -764,6 +776,9 @@
       <Filter>Header Files\vulkan_common</Filter>
     </ClInclude>
     <ClInclude Include="vulkan_common\vulkan_memory_allocator.h">
+      <Filter>Header Files\vulkan_common</Filter>
+    </ClInclude>
+    <ClInclude Include="vulkan_common\physical_devices.h">
       <Filter>Header Files\vulkan_common</Filter>
     </ClInclude>
     <ClInclude Include="vulkan_common\vulkan_surface.h">

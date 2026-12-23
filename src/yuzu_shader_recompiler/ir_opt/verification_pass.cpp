@@ -3,6 +3,7 @@
 
 #include <map>
 #include <set>
+#include <vector>
 
 #include "yuzu_shader_recompiler/exception.h"
 #include "yuzu_shader_recompiler/frontend/ir/basic_block.h"
@@ -85,6 +86,33 @@ static void ValidatePhiNodes(const IR::Program& program) {
             }
         }
     }
+}
+
+bool VerifySkippedConstantPropagation(Environment& env, IR::Program& program) {
+    struct Snapshot {
+        const IR::Inst* inst;
+        IR::Opcode opcode;
+        u32 flags;
+        std::vector<IR::Value> args;
+
+        bool operator==(const Snapshot&) const = default;
+    };
+    const auto take_snapshot = [&program] {
+        std::vector<Snapshot> snapshot;
+        for (const IR::Block* const block : program.post_order_blocks) {
+            for (const IR::Inst& inst : *block) {
+                Snapshot& entry{snapshot.emplace_back(
+                    Snapshot{&inst, inst.GetOpcode(), inst.Flags<u32>(), {}})};
+                for (size_t index = 0; index < inst.NumArgs(); ++index) {
+                    entry.args.push_back(inst.Arg(index));
+                }
+            }
+        }
+        return snapshot;
+    };
+    const std::vector<Snapshot> before{take_snapshot()};
+    ConstantPropagationPass(env, program);
+    return take_snapshot() != before;
 }
 
 void VerificationPass(const IR::Program& program) {

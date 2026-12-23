@@ -8,22 +8,25 @@
 #include "nxemu-audio/renderer/fixed_point.h"
 #include "yuzu_common/logging/log.h"
 
-namespace AudioCore::Renderer {
 template <size_t Q>
-static void ApplyUniformGain(std::span<s32> output, std::span<const s32> input, const f32 volume,
-                             const u32 sample_count) {
-    if (volume == 1.0f) {
+static void ApplyUniformGain(std::span<s32> output, std::span<const s32> input, const f32 volume, const u32 sample_count)
+{
+    if (volume == 1.0f)
+    {
         std::memcpy(output.data(), input.data(), input.size_bytes());
-    } else {
+    }
+    else
+    {
         const Common::FixedPoint<64 - Q, Q> gain{volume};
-        for (u32 i = 0; i < sample_count; i++) {
+        for (u32 i = 0; i < sample_count; i++)
+        {
             output[i] = (input[i] * gain).to_int();
         }
     }
 }
 
-void VolumeCommand::Dump([[maybe_unused]] const AudioRenderer::CommandListProcessor& processor,
-                         std::string& string) {
+void VolumeCommand::Dump([[maybe_unused]] const CommandListProcessor & processor, std::string & string)
+{
     string += fmt::format("VolumeCommand");
     string += fmt::format("\n\tinput {:02X}", input_index);
     string += fmt::format("\n\toutput {:02X}", output_index);
@@ -31,17 +34,18 @@ void VolumeCommand::Dump([[maybe_unused]] const AudioRenderer::CommandListProces
     string += "\n";
 }
 
-void VolumeCommand::Process(const AudioRenderer::CommandListProcessor& processor) {
-    if (input_index == output_index && volume == 1.0f) {
+void VolumeCommand::Process(const CommandListProcessor & processor)
+{
+    if (input_index == output_index && volume == 1.0f)
+    {
         return;
     }
 
-    std::span<s32> output{processor.mix_buffers.subspan(output_index * processor.sample_count,
-                                                        processor.sample_count)};
-    std::span<s32> input{processor.mix_buffers.subspan(input_index * processor.sample_count,
-                                                       processor.sample_count)};
+    std::span<s32> output{processor.mix_buffers.subspan(output_index * processor.sample_count, processor.sample_count)};
+    std::span<s32> input{processor.mix_buffers.subspan(input_index * processor.sample_count, processor.sample_count)};
 
-    switch (precision) {
+    switch (precision)
+    {
     case 15:
         ApplyUniformGain<15>(output, input, volume, processor.sample_count);
         break;
@@ -56,8 +60,7 @@ void VolumeCommand::Process(const AudioRenderer::CommandListProcessor& processor
     }
 }
 
-bool VolumeCommand::Verify(const AudioRenderer::CommandListProcessor& processor) {
+bool VolumeCommand::Verify(const CommandListProcessor & processor)
+{
     return true;
 }
-
-} // namespace AudioCore::Renderer

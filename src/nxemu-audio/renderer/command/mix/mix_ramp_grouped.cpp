@@ -1,17 +1,16 @@
 // SPDX-FileCopyrightText: Copyright 2022 yuzu Emulator Project
 // SPDX-License-Identifier: GPL-2.0-or-later
 
+#include "nxemu-audio/renderer/command/mix/mix_ramp_grouped.h"
 #include "nxemu-audio/adsp/apps/audio_renderer/command_list_processor.h"
 #include "nxemu-audio/renderer/command/mix/mix_ramp.h"
-#include "nxemu-audio/renderer/command/mix/mix_ramp_grouped.h"
 #include "yuzu_common/logging/log.h"
 
-namespace AudioCore::Renderer {
-
-void MixRampGroupedCommand::Dump(const AudioRenderer::CommandListProcessor& processor,
-                                 std::string& string) {
+void MixRampGroupedCommand::Dump(const CommandListProcessor & processor, std::string & string)
+{
     string += "MixRampGroupedCommand";
-    for (u32 i = 0; i < buffer_count; i++) {
+    for (u32 i = 0; i < buffer_count; i++)
+    {
         string += fmt::format("\n\t{}", i);
         const f32 ramp{(volumes[i] - prev_volumes[i]) / static_cast<f32>(processor.sample_count)};
         string += fmt::format("\n\t\tinput {:02X}", inputs[i]);
@@ -23,32 +22,32 @@ void MixRampGroupedCommand::Dump(const AudioRenderer::CommandListProcessor& proc
     }
 }
 
-void MixRampGroupedCommand::Process(const AudioRenderer::CommandListProcessor& processor) {
+void MixRampGroupedCommand::Process(const CommandListProcessor & processor)
+{
     std::span<s32> prev_samples = {processor.WorkbufferAt<s32>(previous_samples), MaxMixBuffers};
 
-    for (u32 i = 0; i < buffer_count; i++) {
+    for (u32 i = 0; i < buffer_count; i++)
+    {
         s32 last_sample{0};
-        if (prev_volumes[i] != 0.0f || volumes[i] != 0.0f) {
-            const std::span<s32> output{processor.mix_buffers.subspan(
-                outputs[i] * processor.sample_count, processor.sample_count)};
-            const std::span<s32> input{processor.mix_buffers.subspan(
-                inputs[i] * processor.sample_count, processor.sample_count)};
-            const f32 ramp{(volumes[i] - prev_volumes[i]) /
-                           static_cast<f32>(processor.sample_count)};
+        if (prev_volumes[i] != 0.0f || volumes[i] != 0.0f)
+        {
+            const std::span<s32> output{processor.mix_buffers.subspan(outputs[i] * processor.sample_count, processor.sample_count)};
+            const std::span<s32> input{processor.mix_buffers.subspan(inputs[i] * processor.sample_count, processor.sample_count)};
+            const f32 ramp{(volumes[i] - prev_volumes[i]) / static_cast<f32>(processor.sample_count)};
 
-            if (prev_volumes[i] == 0.0f && ramp == 0.0f) {
+            if (prev_volumes[i] == 0.0f && ramp == 0.0f)
+            {
                 prev_samples[i] = 0;
                 continue;
             }
 
-            switch (precision) {
+            switch (precision)
+            {
             case 15:
-                last_sample =
-                    ApplyMixRamp<15>(output, input, prev_volumes[i], ramp, processor.sample_count);
+                last_sample = ApplyMixRamp<15>(output, input, prev_volumes[i], ramp, processor.sample_count);
                 break;
             case 23:
-                last_sample =
-                    ApplyMixRamp<23>(output, input, prev_volumes[i], ramp, processor.sample_count);
+                last_sample = ApplyMixRamp<23>(output, input, prev_volumes[i], ramp, processor.sample_count);
                 break;
             default:
                 LOG_ERROR(Service_Audio, "Invalid precision {}", precision);
@@ -60,8 +59,7 @@ void MixRampGroupedCommand::Process(const AudioRenderer::CommandListProcessor& p
     }
 }
 
-bool MixRampGroupedCommand::Verify(const AudioRenderer::CommandListProcessor& processor) {
+bool MixRampGroupedCommand::Verify(const CommandListProcessor & processor)
+{
     return true;
 }
-
-} // namespace AudioCore::Renderer

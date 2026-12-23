@@ -7,18 +7,15 @@
 #include <string>
 #include <vector>
 
-#include "nxemu-audio/renderer/command/icommand.h"
 #include "nxemu-audio/renderer/command/effect/effect_parameter_state.h"
+#include "nxemu-audio/renderer/command/icommand.h"
 #include "nxemu-audio/renderer/fixed_point.h"
 #include "yuzu_common/common_types.h"
 
-namespace AudioCore::ADSP::AudioRenderer {
 class CommandListProcessor;
-}
 
-namespace AudioCore::Renderer {
-
-struct DelayParameterVersion1 {
+struct DelayParameterVersion1
+{
     /* 0x00 */ std::array<s8, MaxChannels> inputs;
     /* 0x06 */ std::array<s8, MaxChannels> outputs;
     /* 0x0C */ u16 channel_count_max;
@@ -35,12 +32,15 @@ struct DelayParameterVersion1 {
     /* 0x34 */ EffectParameterState state;
 };
 
-struct DelayLine {
-    Common::FixedPoint<50, 14> Read() const {
+struct DelayLine
+{
+    Common::FixedPoint<50, 14> Read() const
+    {
         return buffer[buffer_pos];
     }
 
-    void Write(const Common::FixedPoint<50, 14> value) {
+    void Write(const Common::FixedPoint<50, 14> value)
+    {
         buffer[buffer_pos] = value;
         buffer_pos = static_cast<u32>((buffer_pos + 1) % buffer.size());
     }
@@ -52,7 +52,8 @@ struct DelayLine {
     Common::FixedPoint<18, 14> decay_rate{};
 };
 
-struct DelayState {
+struct DelayState
+{
     /* 0x000 */ std::array<s32, 8> unk_000;
     /* 0x020 */ std::array<DelayLine, MaxChannels> delay_lines;
     /* 0x0B0 */ Common::FixedPoint<18, 14> feedback_gain;
@@ -63,10 +64,11 @@ struct DelayState {
     /* 0x0C4 */ std::array<Common::FixedPoint<50, 14>, MaxChannels> lowpass_z;
 };
 
-struct DelayCommand : CommandHeader {
-    void Dump(const AudioRenderer::CommandListProcessor& processor, std::string& string);
-    void Process(const AudioRenderer::CommandListProcessor& processor);
-    bool Verify(const AudioRenderer::CommandListProcessor& processor);
+struct DelayCommand : CommandHeader
+{
+    void Dump(const CommandListProcessor & processor, std::string & string);
+    void Process(const CommandListProcessor & processor);
+    bool Verify(const CommandListProcessor & processor);
 
     std::array<s16, MaxChannels> inputs;
     std::array<s16, MaxChannels> outputs;
@@ -75,5 +77,3 @@ struct DelayCommand : CommandHeader {
     CpuAddr workbuffer; // Unused
     bool effect_enabled;
 };
-
-} // namespace AudioCore::Renderer

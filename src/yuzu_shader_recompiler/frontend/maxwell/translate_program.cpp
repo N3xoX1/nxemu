@@ -385,6 +385,7 @@ IR::Program TranslateProgram(ObjectPool<IR::Inst>& inst_pool, ObjectPool<IR::Blo
 
     Optimization::DeadCodeEliminationPass(program);
     Optimization::ConstantPropagationPass(env, program);
+    program.const_prop_generation = program.ir_generation;
 
     Optimization::PositionPass(env, program);
 
@@ -394,7 +395,13 @@ IR::Program TranslateProgram(ObjectPool<IR::Inst>& inst_pool, ObjectPool<IR::Blo
     if (videoSettings.resolution_info.active) {
         Optimization::RescalingPass(program);
     }
-    Optimization::ConstantPropagationPass(env, program);
+    if (program.ir_generation != program.const_prop_generation) {
+        Optimization::ConstantPropagationPass(env, program);
+        program.const_prop_generation = program.ir_generation;
+    } else if (videoSettings.renderer_debug &&
+               Optimization::VerifySkippedConstantPropagation(env, program)) {
+        LOG_ERROR(Shader, "A pass changed the program without invalidating its analyses");
+    }
     Optimization::SsaCsePass(program);
     Optimization::DeadCodeEliminationPass(program);
     if (videoSettings.renderer_debug) {

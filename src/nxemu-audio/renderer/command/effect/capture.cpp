@@ -1,15 +1,16 @@
 // SPDX-FileCopyrightText: Copyright 2022 yuzu Emulator Project
 // SPDX-License-Identifier: GPL-2.0-or-later
 
-#include "nxemu-audio/adsp/apps/audio_renderer/command_list_processor.h"
 #include "nxemu-audio/renderer/command/effect/capture.h"
+#include "nxemu-audio/adsp/apps/audio_renderer/command_list_processor.h"
 #include "nxemu-audio/renderer/command/effect/aux_.h"
-#include <nxemu-module-spec/cpu.h>
 #include "yuzu_common/logging/log.h"
+#include <nxemu-module-spec/cpu.h>
 
-namespace AudioCore::Renderer {
-static void ResetAuxBufferDsp(IMemory& memory, const CpuAddr aux_info) {
-    if (aux_info == 0) {
+static void ResetAuxBufferDsp(IMemory & memory, const CpuAddr aux_info)
+{
+    if (aux_info == 0)
+    {
         LOG_ERROR(Service_Audio, "Aux info is 0!");
         return;
     }
@@ -20,33 +21,34 @@ static void ResetAuxBufferDsp(IMemory& memory, const CpuAddr aux_info) {
 }
 
 // A non-zero update_count also updates send_info_, telling the game new samples arrived.
-static u32 WriteAuxBufferDsp(IMemory& memory, const CpuAddr send_info_,
-                             const CpuAddr send_buffer, u32 count_max, std::span<const s32> input,
-                             const u32 write_count_, const u32 write_offset,
-                             const u32 update_count) {
-    if (write_count_ > count_max) {
-        LOG_ERROR(Service_Audio,
-                  "write_count must be smaller than count_max! write_count {}, count_max {}",
-                  write_count_, count_max);
+static u32 WriteAuxBufferDsp(IMemory & memory, const CpuAddr send_info_, const CpuAddr send_buffer, u32 count_max, std::span<const s32> input, const u32 write_count_, const u32 write_offset, const u32 update_count)
+{
+    if (write_count_ > count_max)
+    {
+        LOG_ERROR(Service_Audio, "write_count must be smaller than count_max! write_count {}, count_max {}", write_count_, count_max);
         return 0;
     }
 
-    if (send_info_ == 0) {
+    if (send_info_ == 0)
+    {
         LOG_ERROR(Service_Audio, "send_info is 0!");
         return 0;
     }
 
-    if (input.empty()) {
+    if (input.empty())
+    {
         LOG_ERROR(Service_Audio, "input buffer is empty!");
         return 0;
     }
 
-    if (send_buffer == 0) {
+    if (send_buffer == 0)
+    {
         LOG_ERROR(Service_Audio, "send_buffer is 0!");
         return 0;
     }
 
-    if (count_max == 0) {
+    if (count_max == 0)
+    {
         return 0;
     }
 
@@ -54,18 +56,20 @@ static u32 WriteAuxBufferDsp(IMemory& memory, const CpuAddr send_info_,
     memory.ReadBlockUnsafe(send_info_, &send_info, sizeof(AuxBufferInfo));
 
     u32 target_write_offset{send_info.dsp_info.write_offset + write_offset};
-    if (target_write_offset > count_max || write_count_ == 0) {
+    if (target_write_offset > count_max || write_count_ == 0)
+    {
         return 0;
     }
 
     u32 write_count{write_count_};
     u32 write_pos{0};
-    while (write_count > 0) {
+    while (write_count > 0)
+    {
         u32 to_write{std::min(count_max - target_write_offset, write_count)};
 
-        if (to_write > 0) {
-            memory.WriteBlockUnsafe(send_buffer + target_write_offset * sizeof(s32),
-                                    &input[write_pos], to_write * sizeof(s32));
+        if (to_write > 0)
+        {
+            memory.WriteBlockUnsafe(send_buffer + target_write_offset * sizeof(s32), &input[write_pos], to_write * sizeof(s32));
         }
 
         target_write_offset = (target_write_offset + to_write) % count_max;
@@ -73,23 +77,24 @@ static u32 WriteAuxBufferDsp(IMemory& memory, const CpuAddr send_info_,
         write_pos += to_write;
     }
 
-    if (update_count) {
-        const u32 count_diff{send_info.dsp_info.total_sample_count -
-                             send_info.cpu_info.total_sample_count};
-        if (count_diff >= count_max) {
+    if (update_count)
+    {
+        const u32 count_diff{send_info.dsp_info.total_sample_count - send_info.cpu_info.total_sample_count};
+        if (count_diff >= count_max)
+        {
             u32 dsp_lost_count{send_info.dsp_info.lost_sample_count + update_count};
-            if (dsp_lost_count - send_info.cpu_info.lost_sample_count <
-                send_info.dsp_info.lost_sample_count - send_info.cpu_info.lost_sample_count) {
+            if (dsp_lost_count - send_info.cpu_info.lost_sample_count < send_info.dsp_info.lost_sample_count - send_info.cpu_info.lost_sample_count)
+            {
                 dsp_lost_count = send_info.cpu_info.lost_sample_count - 1;
             }
             send_info.dsp_info.lost_sample_count = dsp_lost_count;
         }
 
-        send_info.dsp_info.write_offset =
-            (send_info.dsp_info.write_offset + update_count + count_max) % count_max;
+        send_info.dsp_info.write_offset = (send_info.dsp_info.write_offset + update_count + count_max) % count_max;
 
         u32 new_sample_count{send_info.dsp_info.total_sample_count + update_count};
-        if (new_sample_count - send_info.cpu_info.total_sample_count < count_diff) {
+        if (new_sample_count - send_info.cpu_info.total_sample_count < count_diff)
+        {
             new_sample_count = send_info.cpu_info.total_sample_count - 1;
         }
         send_info.dsp_info.total_sample_count = new_sample_count;
@@ -100,25 +105,25 @@ static u32 WriteAuxBufferDsp(IMemory& memory, const CpuAddr send_info_,
     return write_count_;
 }
 
-void CaptureCommand::Dump([[maybe_unused]] const AudioRenderer::CommandListProcessor& processor,
-                          std::string& string) {
-    string += fmt::format("CaptureCommand\n\tenabled {} input {:02X} output {:02X}", effect_enabled,
-                          input, output);
+void CaptureCommand::Dump([[maybe_unused]] const CommandListProcessor & processor, std::string & string)
+{
+    string += fmt::format("CaptureCommand\n\tenabled {} input {:02X} output {:02X}", effect_enabled, input, output);
 }
 
-void CaptureCommand::Process(const AudioRenderer::CommandListProcessor& processor) {
-    if (effect_enabled) {
-        std::span<s32> input_buffer{
-            processor.mix_buffers.subspan(input * processor.sample_count, processor.sample_count)};
-        WriteAuxBufferDsp(*processor.memory, send_buffer_info, send_buffer, count_max, input_buffer,
-                          processor.sample_count, write_offset, update_count);
-    } else {
+void CaptureCommand::Process(const CommandListProcessor & processor)
+{
+    if (effect_enabled)
+    {
+        std::span<s32> input_buffer{processor.mix_buffers.subspan(input * processor.sample_count, processor.sample_count)};
+        WriteAuxBufferDsp(*processor.memory, send_buffer_info, send_buffer, count_max, input_buffer, processor.sample_count, write_offset, update_count);
+    }
+    else
+    {
         ResetAuxBufferDsp(*processor.memory, send_buffer_info);
     }
 }
 
-bool CaptureCommand::Verify(const AudioRenderer::CommandListProcessor& processor) {
+bool CaptureCommand::Verify(const CommandListProcessor & processor)
+{
     return true;
 }
-
-} // namespace AudioCore::Renderer

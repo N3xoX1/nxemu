@@ -2,32 +2,18 @@
 #include "audio_opus.h"
 #include "audio_settings.h"
 #include <algorithm>
+#include <common/thread.h>
 #include <nxemu-audio/sink/sink_details.h>
 #include <yuzu_common/logging/log.h>
-#include <common/thread.h>
 
 #ifdef _WIN32
 #include <objbase.h>
 #endif
 
-namespace
-{
-AudioCore::Sink::StreamType SinkStreamType(AudioStreamType type)
-{
-    switch (type)
-    {
-    case AudioStreamType::Render: return AudioCore::Sink::StreamType::Render;
-    case AudioStreamType::In: return AudioCore::Sink::StreamType::In;
-    case AudioStreamType::Out: return AudioCore::Sink::StreamType::Out;
-    }
-    return AudioCore::Sink::StreamType::Out;
-}
-} // namespace
-
 class AudioStream : public IAudioStream
 {
 public:
-    AudioStream(AudioCore::Sink::Sink & sink, AudioCore::Sink::SinkStream * stream) :
+    AudioStream(AudioSink & sink, AudioSinkStream * stream) :
         m_sink(sink),
         m_stream(stream)
     {
@@ -58,7 +44,7 @@ public:
 
     void AppendBuffer(uint64_t tag, uint64_t frames, int16_t * samples, uint64_t sampleCount) override
     {
-        AudioCore::Sink::SinkBuffer buffer{
+        AudioSinkBuffer buffer{
             .frames = frames,
             .frames_played = 0,
             .tag = tag,
@@ -91,8 +77,8 @@ public:
     }
 
 private:
-    AudioCore::Sink::Sink & m_sink;
-    AudioCore::Sink::SinkStream * m_stream;
+    AudioSink & m_sink;
+    AudioSinkStream * m_stream;
 };
 
 AudioSystem::AudioSystem() = default;
@@ -109,12 +95,12 @@ bool AudioSystem::StartAudio(IAudioHost & host)
         return false;
     }
     m_host = &host;
-    m_outputSink = AudioCore::Sink::CreateSinkFromID(audioSettings.sink_id, audioSettings.output_device_id);
-    m_inputSink = AudioCore::Sink::CreateSinkFromID(audioSettings.sink_id, audioSettings.input_device_id);
+    m_outputSink = CreateSinkFromID(audioSettings.sink_id, audioSettings.output_device_id);
+    m_inputSink = CreateSinkFromID(audioSettings.sink_id, audioSettings.input_device_id);
     // Before the renderer opens its streams, so that they start in the right layout
     m_outputSink->UpdateOutput(host.SurroundAllowed());
     LOG_INFO(Audio, "Games get {} channels, output plays {} (host {})", m_outputSink->GetGuestChannels(), m_outputSink->GetDeviceChannels(), m_outputSink->GetHostChannels());
-    m_adsp = std::make_unique<AudioCore::ADSP::ADSP>(host, *m_outputSink);
+    m_adsp = std::make_unique<ADSP>(host, *m_outputSink);
     m_opus = std::make_unique<AudioOpus>(m_adsp->OpusDecoder());
     m_outputMonitor = std::jthread([this](std::stop_token stop_token) { MonitorOutput(stop_token); });
     return true;
@@ -151,8 +137,8 @@ IAudioOpus & AudioSystem::Opus()
 
 IAudioStream * AudioSystem::OpenStream(AudioStreamType type, uint32_t channels, const char * name)
 {
-    AudioCore::Sink::Sink & sink = type == AudioStreamType::In ? *m_inputSink : *m_outputSink;
-    AudioCore::Sink::SinkStream * sinkStream = sink.AcquireSinkStream(*m_host, channels, name, SinkStreamType(type));
+    AudioSink & sink = type == AudioStreamType::In ? *m_inputSink : *m_outputSink;
+    AudioSinkStream * sinkStream = sink.AcquireSinkStream(*m_host, channels, name, type);
     if (sinkStream == nullptr)
     {
         return nullptr;
@@ -194,7 +180,7 @@ uint32_t AudioSystem::SelectedSinkId() const
 
 void AudioSystem::GetSinkIds(uint32_t * ids, uint32_t maxCount, uint32_t * actualCount)
 {
-    const std::vector<AudioCore::Sink::AudioEngine> sinkIds = AudioCore::Sink::GetSinkIDs();
+    const std::vector<AudioEngine> sinkIds = GetSinkIDs();
     const uint32_t count = static_cast<uint32_t>(sinkIds.size());
     if (actualCount != nullptr)
     {
@@ -208,7 +194,7 @@ void AudioSystem::GetSinkIds(uint32_t * ids, uint32_t maxCount, uint32_t * actua
 
 void AudioSystem::GetDeviceListForSink(uint32_t sinkId, bool capture, DeviceEnumCallback callback, void * userData)
 {
-    const std::vector<std::string> devices = AudioCore::Sink::GetDeviceListForSink(static_cast<AudioCore::Sink::AudioEngine>(sinkId), capture);
+    const std::vector<std::string> devices = ListSinkDevices(static_cast<AudioEngine>(sinkId), capture);
     for (const std::string & device : devices)
     {
         callback(device.c_str(), userData);
@@ -227,7 +213,7 @@ void AudioSystem::PublishStatus(bool running, bool surroundAllowed)
     if (running)
     {
         // What the streams play, which is less than asked when a device refused 5.1
-        const AudioCore::Sink::Sink::PlayingChannels playing = m_outputSink->GetPlayingChannels();
+        const AudioSink::PlayingChannels playing = m_outputSink->GetPlayingChannels();
         packed = (playing.output & 0xFF) | (m_outputSink->GetHostChannels() & 0xFF) << 8 | (playing.source & 0xFF) << 16 | (surroundAllowed ? 1U : 0U) << 24;
     }
     m_publishedStatus.store(packed, std::memory_order_relaxed);

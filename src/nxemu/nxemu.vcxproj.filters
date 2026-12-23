@@ -553,6 +553,9 @@
     <ClInclude Include="ui\host\shell.h">
       <Filter>Header Files\ui\host</Filter>
     </ClInclude>
+    <ClInclude Include="ui\host\startup_guard.h">
+      <Filter>Header Files\ui\host</Filter>
+    </ClInclude>
     <ClInclude Include="ui\platform\native_window.h">
       <Filter>Header Files\ui\platform</Filter>
     </ClInclude>

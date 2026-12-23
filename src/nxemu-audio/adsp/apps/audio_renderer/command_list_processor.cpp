@@ -3,21 +3,17 @@
 
 #include <string>
 
-#include "nxemu-audio/audio_settings.h"
 #include "nxemu-audio/adsp/apps/audio_renderer/command_list_processor.h"
+#include "nxemu-audio/audio_settings.h"
 #include "nxemu-audio/renderer/command/command_list_header.h"
 #include "nxemu-audio/renderer/command/commands.h"
 #include "yuzu_common/logging/log.h"
 
-namespace AudioCore::ADSP::AudioRenderer
-{
-
 namespace
 {
 template <typename Visitor>
-bool VisitCommand(Renderer::CommandHeader & header, Visitor && visit)
+bool VisitCommand(CommandHeader & header, Visitor && visit)
 {
-    using namespace Renderer;
     switch (header.type)
     {
     case CommandId::DataSourcePcmInt16Version1: visit(static_cast<PcmInt16DataSourceVersion1Command &>(header)); return true;
@@ -56,15 +52,15 @@ bool VisitCommand(Renderer::CommandHeader & header, Visitor && visit)
 }
 } // namespace
 
-void CommandListProcessor::Initialize(IAudioHost & host_, IMemory & memory_, u8 * workbuffer_, u64 workbuffer_size_, u64 offset, u64 size, Sink::SinkStream * stream_)
+void CommandListProcessor::Initialize(IAudioHost & host_, IMemory & memory_, u8 * workbuffer_, u64 workbuffer_size_, u64 offset, u64 size, AudioSinkStream * stream_)
 {
     host = &host_;
     memory = &memory_;
     workbuffer = workbuffer_;
     workbuffer_size = workbuffer_size_;
     stream = stream_;
-    header = reinterpret_cast<Renderer::CommandListHeader *>(workbuffer + offset);
-    commands = workbuffer + offset + sizeof(Renderer::CommandListHeader);
+    header = reinterpret_cast<CommandListHeader *>(workbuffer + offset);
+    commands = workbuffer + offset + sizeof(CommandListHeader);
     commands_buffer_size = size;
     command_count = header->command_count;
     sample_count = header->sample_count;
@@ -79,7 +75,7 @@ u32 CommandListProcessor::GetRemainingCommandCount() const
     return command_count - processed_command_count;
 }
 
-Sink::SinkStream * CommandListProcessor::GetOutputSinkStream() const
+AudioSinkStream * CommandListProcessor::GetOutputSinkStream() const
 {
     return stream;
 }
@@ -103,12 +99,11 @@ void CommandListProcessor::Process(u32 session_id)
 
     for (u32 index = 0; index < command_count; index++)
     {
-        Renderer::CommandHeader & command{*reinterpret_cast<Renderer::CommandHeader *>(commands)};
+        CommandHeader & command{*reinterpret_cast<CommandHeader *>(commands)};
 
         if (command.magic != 0xCAFEBABE)
         {
-            LOG_ERROR(Service_Audio, "Command has invalid magic! Expected 0xCAFEBABE, got {:08X}",
-                      command.magic);
+            LOG_ERROR(Service_Audio, "Command has invalid magic! Expected 0xCAFEBABE, got {:08X}", command.magic);
             return;
         }
 
@@ -116,7 +111,7 @@ void CommandListProcessor::Process(u32 session_id)
 
         if (current_offset + command.size > commands_buffer_size)
         {
-            LOG_ERROR(Service_Audio, "Command exceeded command buffer, buffer size {:08X}, command ends at {:08X}", commands_buffer_size, CpuAddr(commands) + command.size - sizeof(Renderer::CommandListHeader));
+            LOG_ERROR(Service_Audio, "Command exceeded command buffer, buffer size {:08X}, command ends at {:08X}", commands_buffer_size, CpuAddr(commands) + command.size - sizeof(CommandListHeader));
             return;
         }
 
@@ -162,5 +157,3 @@ void CommandListProcessor::Process(u32 session_id)
 
     end_time = host->GlobalTimeUs();
 }
-
-} // namespace AudioCore::ADSP::AudioRenderer

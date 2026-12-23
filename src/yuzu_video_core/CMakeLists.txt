@@ -99,6 +99,7 @@ add_library(video_core STATIC
     ir/block_delta.h
     ir/buffer_access.h
     ir/buffer_transfer_batch.h
+    ir/compute_batch_tracker.h
     ir/depth_compare.h
     ir/draw_blocks.h
     ir/transfer_command.h
@@ -121,6 +122,7 @@ add_library(video_core STATIC
     buffer_cache/memory_tracker_base.h
     buffer_cache/readback_reference.h
     buffer_cache/usage_tracker.h
+    buffer_cache/view_index.h
     buffer_cache/word_manager.h
     cache_types.h
     flush_region_cache_filter.h
@@ -351,6 +353,8 @@ add_library(video_core STATIC
     renderer_vulkan/vk_state_tracker.h
     renderer_vulkan/vk_swapchain.cpp
     renderer_vulkan/vk_swapchain.h
+    renderer_vulkan/swapchain_formats.h
+    renderer_vulkan/present_recovery.h
     renderer_vulkan/vk_texture_cache.cpp
     renderer_vulkan/vk_texture_cache.h
     renderer_vulkan/vk_texture_cache_base.cpp
@@ -427,6 +431,7 @@ add_library(video_core STATIC
     vulkan_common/vulkan_library.h
     vulkan_common/vulkan_memory_allocator.cpp
     vulkan_common/vulkan_memory_allocator.h
+    vulkan_common/physical_devices.h
     vulkan_common/vulkan_surface.cpp
     vulkan_common/vulkan_surface.h
     vulkan_common/vulkan_wrapper.cpp

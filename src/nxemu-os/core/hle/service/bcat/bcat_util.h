@@ -18,15 +18,15 @@
 
 namespace Service::BCAT {
 
-// For a name to be valid it must be non-empty, must have a null terminating character as the final
-// char, can only contain numbers, letters, underscores and a hyphen if directory and a period if
-// file.
+// A name is the bytes before its first NUL, which must be in the array. It must be non-empty and
+// only contain numbers, letters, underscores and a hyphen if directory or a period if file. Games
+// may leave stale bytes after the NUL, so those bytes are not checked.
 constexpr Result VerifyNameValidInternal(std::array<char, 0x20> name, char match_char) {
-    const auto null_chars = std::count(name.begin(), name.end(), 0);
-    const auto bad_chars = std::count_if(name.begin(), name.end(), [match_char](char c) {
-        return !std::isalnum(static_cast<u8>(c)) && c != '_' && c != match_char && c != '\0';
+    const auto end = std::find(name.begin(), name.end(), '\0');
+    const bool bad_chars = std::any_of(name.begin(), end, [match_char](char c) {
+        return !std::isalnum(static_cast<u8>(c)) && c != '_' && c != match_char;
     });
-    if (null_chars == 0x20 || null_chars == 0 || bad_chars != 0 || name[0x1F] != '\0') {
+    if (end == name.begin() || end == name.end() || bad_chars) {
         LOG_ERROR(Service_BCAT, "Name passed was invalid!");
         return ResultInvalidArgument;
     }

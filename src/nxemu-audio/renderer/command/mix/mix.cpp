@@ -10,18 +10,18 @@
 #include "nxemu-audio/renderer/fixed_point.h"
 #include "yuzu_common/logging/log.h"
 
-namespace AudioCore::Renderer {
 template <size_t Q>
-static void ApplyMix(std::span<s32> output, std::span<const s32> input, const f32 volume_,
-                     const u32 sample_count) {
+static void ApplyMix(std::span<s32> output, std::span<const s32> input, const f32 volume_, const u32 sample_count)
+{
     const Common::FixedPoint<64 - Q, Q> volume{volume_};
-    for (u32 i = 0; i < sample_count; i++) {
+    for (u32 i = 0; i < sample_count; i++)
+    {
         output[i] = (output[i] + input[i] * volume).to_int();
     }
 }
 
-void MixCommand::Dump([[maybe_unused]] const AudioRenderer::CommandListProcessor& processor,
-                      std::string& string) {
+void MixCommand::Dump([[maybe_unused]] const CommandListProcessor & processor, std::string & string)
+{
     string += fmt::format("MixCommand");
     string += fmt::format("\n\tinput {:02X}", input_index);
     string += fmt::format("\n\toutput {:02X}", output_index);
@@ -29,17 +29,18 @@ void MixCommand::Dump([[maybe_unused]] const AudioRenderer::CommandListProcessor
     string += "\n";
 }
 
-void MixCommand::Process(const AudioRenderer::CommandListProcessor& processor) {
-    std::span<s32> output{processor.mix_buffers.subspan(output_index * processor.sample_count,
-                                                        processor.sample_count)};
-    std::span<s32> input{processor.mix_buffers.subspan(input_index * processor.sample_count,
-                                                       processor.sample_count)};
+void MixCommand::Process(const CommandListProcessor & processor)
+{
+    std::span<s32> output{processor.mix_buffers.subspan(output_index * processor.sample_count, processor.sample_count)};
+    std::span<s32> input{processor.mix_buffers.subspan(input_index * processor.sample_count, processor.sample_count)};
 
-    if (volume == 0.0f) {
+    if (volume == 0.0f)
+    {
         return;
     }
 
-    switch (precision) {
+    switch (precision)
+    {
     case 15:
         ApplyMix<15>(output, input, volume, processor.sample_count);
         break;
@@ -54,8 +55,7 @@ void MixCommand::Process(const AudioRenderer::CommandListProcessor& processor) {
     }
 }
 
-bool MixCommand::Verify(const AudioRenderer::CommandListProcessor& processor) {
+bool MixCommand::Verify(const CommandListProcessor & processor)
+{
     return true;
 }
-
-} // namespace AudioCore::Renderer

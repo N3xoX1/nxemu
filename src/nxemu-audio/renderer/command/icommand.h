@@ -6,14 +6,10 @@
 #include "nxemu-audio/common/common.h"
 #include "yuzu_common/common_types.h"
 
-namespace AudioCore::ADSP::AudioRenderer {
 class CommandListProcessor;
-}
 
-namespace AudioCore::Renderer {
-using namespace ::AudioCore::ADSP;
-
-enum class CommandId : u8 {
+enum class CommandId : u8
+{
     /* 0x00 */ Invalid,
     /* 0x01 */ DataSourcePcmInt16Version1,
     /* 0x02 */ DataSourcePcmInt16Version2,
@@ -50,7 +46,8 @@ enum class CommandId : u8 {
 constexpr u32 CommandMagic{0xCAFEBABE};
 
 // Commands are plain data packed back to back for the ADSP, so each keeps the next 8-byte aligned
-struct alignas(8) CommandHeader {
+struct alignas(8) CommandHeader
+{
     u32 magic{};
     bool enabled{};
     CommandId type{};
@@ -58,5 +55,3 @@ struct alignas(8) CommandHeader {
     u32 estimated_process_time{};
     u32 node_id{}; // The voice or mix this command was generated from
 };
-
-} // namespace AudioCore::Renderer

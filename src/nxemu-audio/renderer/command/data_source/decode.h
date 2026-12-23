@@ -12,12 +12,11 @@
 #include "yuzu_common/common_types.h"
 #include <nxemu-module-spec/cpu.h>
 
-namespace AudioCore::Renderer {
-
-struct DecodeFromWaveBuffersArgs {
+struct DecodeFromWaveBuffersArgs
+{
     SampleFormat sample_format;
     std::span<s32> output;
-    VoiceState* voice_state;
+    VoiceState * voice_state;
     std::span<WaveBufferVersion2> wave_buffers;
     s8 channel;
     s8 channel_count;
@@ -32,19 +31,18 @@ struct DecodeFromWaveBuffersArgs {
     bool IsVoicePitchAndSrcSkippedSupported;
 };
 
-struct DecodeArg {
+struct DecodeArg
+{
     CpuAddr buffer;
     u64 buffer_size;
     u32 start_offset;
     u32 end_offset;
     s8 channel_count;
     std::array<s16, 16> coefficients;
-    VoiceState::AdpcmContext* adpcm_context;
+    VoiceState::AdpcmContext * adpcm_context;
     s8 target_channel;
     u32 offset;
     u32 samples_to_read;
 };
 
-void DecodeFromWaveBuffers(IMemory& memory, const DecodeFromWaveBuffersArgs& args);
-
-} // namespace AudioCore::Renderer
+void DecodeFromWaveBuffers(IMemory & memory, const DecodeFromWaveBuffersArgs & args);

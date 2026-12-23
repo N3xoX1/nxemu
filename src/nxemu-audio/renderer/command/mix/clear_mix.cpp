@@ -7,19 +7,17 @@
 #include "nxemu-audio/renderer/command/mix/clear_mix.h"
 #include "yuzu_common/logging/formatter.h"
 
-namespace AudioCore::Renderer {
-
-void ClearMixBufferCommand::Dump(
-    [[maybe_unused]] const AudioRenderer::CommandListProcessor& processor, std::string& string) {
+void ClearMixBufferCommand::Dump([[maybe_unused]] const CommandListProcessor & processor, std::string & string)
+{
     string += fmt::format("ClearMixBufferCommand\n");
 }
 
-void ClearMixBufferCommand::Process(const AudioRenderer::CommandListProcessor& processor) {
+void ClearMixBufferCommand::Process(const CommandListProcessor & processor)
+{
     memset(processor.mix_buffers.data(), 0, processor.mix_buffers.size_bytes());
 }
 
-bool ClearMixBufferCommand::Verify(const AudioRenderer::CommandListProcessor& processor) {
+bool ClearMixBufferCommand::Verify(const CommandListProcessor & processor)
+{
     return true;
 }
-
-} // namespace AudioCore::Renderer

@@ -11,24 +11,26 @@
 #include "yuzu_common/common_funcs.h"
 #include "yuzu_common/common_types.h"
 
-namespace AudioCore {
 using CpuAddr = std::uintptr_t;
 using WorkbufferOffset = u64;
 constexpr WorkbufferOffset NoWorkbufferOffset{~WorkbufferOffset{0}};
 
-enum class PlayState : u8 {
+enum class PlayState : u8
+{
     Started,
     Stopped,
     Paused,
 };
 
-enum class SrcQuality : u8 {
+enum class SrcQuality : u8
+{
     Medium,
     High,
     Low,
 };
 
-enum class SampleFormat : u8 {
+enum class SampleFormat : u8
+{
     Invalid,
     PcmInt8,
     PcmInt16,
@@ -38,13 +40,15 @@ enum class SampleFormat : u8 {
     Adpcm,
 };
 
-enum class SessionTypes {
+enum class SessionTypes
+{
     AudioIn,
     AudioOut,
     FinalOutputRecorder,
 };
 
-enum class Channels : u32 {
+enum class Channels : u32
+{
     FrontLeft,
     FrontRight,
     Center,
@@ -54,7 +58,8 @@ enum class Channels : u32 {
 };
 
 // These are used by Delay, Reverb and I3dl2Reverb prior to Revision 11.
-enum class OldChannels : u32 {
+enum class OldChannels : u32
+{
     FrontLeft,
     FrontRight,
     BackLeft,
@@ -84,12 +89,13 @@ constexpr s32 InvalidProcessOrder = -1;
 constexpr u32 MaxBiquadFilters = 2;
 constexpr u32 MaxEffects = 256;
 
-constexpr bool IsChannelCountValid(u16 channel_count) {
-    return channel_count <= 6 &&
-           (channel_count == 1 || channel_count == 2 || channel_count == 4 || channel_count == 6);
+constexpr bool IsChannelCountValid(u16 channel_count)
+{
+    return channel_count <= 6 && (channel_count == 1 || channel_count == 2 || channel_count == 4 || channel_count == 6);
 }
 
-constexpr void UseOldChannelMapping(std::span<s16> inputs, std::span<s16> outputs) {
+constexpr void UseOldChannelMapping(std::span<s16> inputs, std::span<s16> outputs)
+{
     constexpr u32 old_center{static_cast<u32>(OldChannels::Center)};
     constexpr u32 new_center{static_cast<u32>(Channels::Center)};
     constexpr u32 old_lfe{static_cast<u32>(OldChannels::LFE)};
@@ -110,20 +116,25 @@ constexpr void UseOldChannelMapping(std::span<s16> inputs, std::span<s16> output
     outputs[new_lfe] = lfe;
 }
 
-constexpr u32 GetSplitterInParamHeaderMagic() {
+constexpr u32 GetSplitterInParamHeaderMagic()
+{
     return Common::MakeMagic('S', 'N', 'D', 'H');
 }
 
-constexpr u32 GetSplitterInfoMagic() {
+constexpr u32 GetSplitterInfoMagic()
+{
     return Common::MakeMagic('S', 'N', 'D', 'I');
 }
 
-constexpr u32 GetSplitterSendDataMagic() {
+constexpr u32 GetSplitterSendDataMagic()
+{
     return Common::MakeMagic('S', 'N', 'D', 'D');
 }
 
-constexpr size_t GetSampleFormatByteSize(SampleFormat format) {
-    switch (format) {
+constexpr size_t GetSampleFormatByteSize(SampleFormat format)
+{
+    switch (format)
+    {
     case SampleFormat::PcmInt8:
         return 1;
     case SampleFormat::PcmInt16:
@@ -137,5 +148,3 @@ constexpr size_t GetSampleFormatByteSize(SampleFormat format) {
         return 2;
     }
 }
-
-} // namespace AudioCore

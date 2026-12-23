@@ -50,6 +50,7 @@
     <ClInclude Include="ir\block_delta.h" />
     <ClInclude Include="ir\buffer_access.h" />
     <ClInclude Include="ir\buffer_transfer_batch.h" />
+    <ClInclude Include="ir\compute_batch_tracker.h" />
     <ClInclude Include="ir\depth_compare.h" />
     <ClInclude Include="ir\draw_blocks.h" />
     <ClInclude Include="ir\transfer_command.h" />
@@ -119,6 +120,7 @@
     <ClInclude Include="buffer_cache\memory_tracker_base.h" />
     <ClInclude Include="buffer_cache\readback_reference.h" />
     <ClInclude Include="buffer_cache\usage_tracker.h" />
+    <ClInclude Include="buffer_cache\view_index.h" />
     <ClInclude Include="buffer_cache\word_manager.h" />
     <ClInclude Include="cache_types.h" />
     <ClInclude Include="flush_region_cache_filter.h" />
@@ -253,6 +255,8 @@
     <ClInclude Include="renderer_vulkan\vk_staging_buffer_pool.h" />
     <ClInclude Include="renderer_vulkan\vk_state_tracker.h" />
     <ClInclude Include="renderer_vulkan\vk_swapchain.h" />
+    <ClInclude Include="renderer_vulkan\swapchain_formats.h" />
+    <ClInclude Include="renderer_vulkan\present_recovery.h" />
     <ClInclude Include="renderer_vulkan\vk_texture_cache.h" />
     <ClInclude Include="renderer_vulkan\vk_turbo_mode.h" />
     <ClInclude Include="renderer_vulkan\vk_update_descriptor.h" />
@@ -301,6 +305,7 @@
     <ClInclude Include="vulkan_common\vulkan_instance.h" />
     <ClInclude Include="vulkan_common\vulkan_library.h" />
     <ClInclude Include="vulkan_common\vulkan_memory_allocator.h" />
+    <ClInclude Include="vulkan_common\physical_devices.h" />
     <ClInclude Include="vulkan_common\vulkan_surface.h" />
     <ClInclude Include="vulkan_common\vulkan_wrapper.h" />
     <ClInclude Include="watermark.h" />

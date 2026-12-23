@@ -1,13 +1,13 @@
 #pragma once
 
 #include <atomic>
+#include <common/polyfill_thread.h>
 #include <memory>
 #include <mutex>
-#include <nxemu-module-spec/audio.h>
-#include <vector>
 #include <nxemu-audio/adsp/adsp.h>
 #include <nxemu-audio/sink/sink.h>
-#include <common/polyfill_thread.h>
+#include <nxemu-module-spec/audio.h>
+#include <vector>
 
 class AudioOpus;
 class AudioStream;
@@ -42,9 +42,9 @@ private:
     void PublishStatus(bool running, bool surroundAllowed);
 
     IAudioHost * m_host{nullptr};
-    std::unique_ptr<AudioCore::Sink::Sink> m_outputSink;
-    std::unique_ptr<AudioCore::Sink::Sink> m_inputSink;
-    std::unique_ptr<AudioCore::ADSP::ADSP> m_adsp;
+    std::unique_ptr<AudioSink> m_outputSink;
+    std::unique_ptr<AudioSink> m_inputSink;
+    std::unique_ptr<ADSP> m_adsp;
     std::unique_ptr<AudioOpus> m_opus;
     std::mutex m_streamsMutex;
     std::vector<std::unique_ptr<AudioStream>> m_streams;

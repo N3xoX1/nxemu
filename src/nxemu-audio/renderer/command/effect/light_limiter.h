@@ -8,23 +8,21 @@
 #include <string>
 #include <vector>
 
-#include "nxemu-audio/renderer/command/icommand.h"
 #include "nxemu-audio/renderer/command/effect/effect_parameter_state.h"
+#include "nxemu-audio/renderer/command/icommand.h"
 #include "nxemu-audio/renderer/fixed_point.h"
 #include "yuzu_common/common_types.h"
 
-namespace AudioCore::ADSP::AudioRenderer {
 class CommandListProcessor;
-}
 
-namespace AudioCore::Renderer {
-
-enum class LightLimiterProcessingMode : u8 {
+enum class LightLimiterProcessingMode : u8
+{
     Mode0,
     Mode1,
 };
 
-struct LightLimiterParameterVersion2 {
+struct LightLimiterParameterVersion2
+{
     /* 0x00 */ std::array<s8, MaxChannels> inputs;
     /* 0x06 */ std::array<s8, MaxChannels> outputs;
     /* 0x0C */ u16 channel_count_max;
@@ -48,24 +46,26 @@ struct LightLimiterParameterVersion2 {
 };
 static_assert(offsetof(LightLimiterParameterVersion2, processing_mode) == 0x43);
 
-struct LightLimiterState {
+struct LightLimiterState
+{
     std::array<Common::FixedPoint<49, 15>, MaxChannels> samples_average;
     std::array<Common::FixedPoint<49, 15>, MaxChannels> compression_gain;
     std::array<s32, MaxChannels> look_ahead_sample_offsets;
     std::array<std::vector<Common::FixedPoint<49, 15>>, MaxChannels> look_ahead_sample_buffers;
 };
 
-struct LightLimiterStatistics {
+struct LightLimiterStatistics
+{
     /* 0x00 */ std::array<f32, MaxChannels> channel_max_sample;
     /* 0x18 */ std::array<f32, MaxChannels> channel_compression_gain_min;
 };
-static_assert(sizeof(LightLimiterStatistics) == 0x30,
-              "LightLimiterStatistics has the wrong size!");
+static_assert(sizeof(LightLimiterStatistics) == 0x30, "LightLimiterStatistics has the wrong size!");
 
-struct LightLimiterVersion1Command : CommandHeader {
-    void Dump(const AudioRenderer::CommandListProcessor& processor, std::string& string);
-    void Process(const AudioRenderer::CommandListProcessor& processor);
-    bool Verify(const AudioRenderer::CommandListProcessor& processor);
+struct LightLimiterVersion1Command : CommandHeader
+{
+    void Dump(const CommandListProcessor & processor, std::string & string);
+    void Process(const CommandListProcessor & processor);
+    bool Verify(const CommandListProcessor & processor);
 
     std::array<s16, MaxChannels> inputs;
     std::array<s16, MaxChannels> outputs;
@@ -75,18 +75,17 @@ struct LightLimiterVersion1Command : CommandHeader {
     bool effect_enabled;
 };
 
-struct LightLimiterVersion2Command : CommandHeader {
-    void Dump(const AudioRenderer::CommandListProcessor& processor, std::string& string);
-    void Process(const AudioRenderer::CommandListProcessor& processor);
-    bool Verify(const AudioRenderer::CommandListProcessor& processor);
+struct LightLimiterVersion2Command : CommandHeader
+{
+    void Dump(const CommandListProcessor & processor, std::string & string);
+    void Process(const CommandListProcessor & processor);
+    bool Verify(const CommandListProcessor & processor);
 
     std::array<s16, MaxChannels> inputs;
     std::array<s16, MaxChannels> outputs;
     LightLimiterParameterVersion2 parameter;
     WorkbufferOffset state{NoWorkbufferOffset};
-    CpuAddr workbuffer; // Unused
+    CpuAddr workbuffer;                                // Unused
     WorkbufferOffset result_state{NoWorkbufferOffset}; // Sent back to the sysmodule
     bool effect_enabled;
 };
-
-} // namespace AudioCore::Renderer

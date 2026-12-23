@@ -8,31 +8,39 @@
 #include "nxemu-audio/renderer/fixed_point.h"
 #include "yuzu_common/logging/log.h"
 
-namespace AudioCore::Renderer {
 template <size_t Q>
-static void ApplyLinearEnvelopeGain(std::span<s32> output, std::span<const s32> input,
-                                    const f32 volume, const f32 ramp_, const u32 sample_count) {
-    if (volume == 0.0f && ramp_ == 0.0f) {
+static void ApplyLinearEnvelopeGain(std::span<s32> output, std::span<const s32> input, const f32 volume, const f32 ramp_, const u32 sample_count)
+{
+    if (volume == 0.0f && ramp_ == 0.0f)
+    {
         std::memset(output.data(), 0, output.size_bytes());
-    } else if (volume == 1.0f && ramp_ == 0.0f) {
+    }
+    else if (volume == 1.0f && ramp_ == 0.0f)
+    {
         std::memcpy(output.data(), input.data(), output.size_bytes());
-    } else if (ramp_ == 0.0f) {
+    }
+    else if (ramp_ == 0.0f)
+    {
         const Common::FixedPoint<64 - Q, Q> gain{volume};
-        for (u32 i = 0; i < sample_count; i++) {
+        for (u32 i = 0; i < sample_count; i++)
+        {
             output[i] = (input[i] * gain).to_int();
         }
-    } else {
+    }
+    else
+    {
         Common::FixedPoint<64 - Q, Q> gain{volume};
         const Common::FixedPoint<64 - Q, Q> ramp{ramp_};
-        for (u32 i = 0; i < sample_count; i++) {
+        for (u32 i = 0; i < sample_count; i++)
+        {
             output[i] = (input[i] * gain).to_int();
             gain += ramp;
         }
     }
 }
 
-void VolumeRampCommand::Dump(const AudioRenderer::CommandListProcessor& processor,
-                             std::string& string) {
+void VolumeRampCommand::Dump(const CommandListProcessor & processor, std::string & string)
+{
     const f32 ramp{(volume - prev_volume) / static_cast<f32>(processor.sample_count)};
     string += fmt::format("VolumeRampCommand");
     string += fmt::format("\n\tinput {:02X}", input_index);
@@ -43,18 +51,19 @@ void VolumeRampCommand::Dump(const AudioRenderer::CommandListProcessor& processo
     string += "\n";
 }
 
-void VolumeRampCommand::Process(const AudioRenderer::CommandListProcessor& processor) {
-    std::span<s32> output{processor.mix_buffers.subspan(output_index * processor.sample_count,
-                                                        processor.sample_count)};
-    std::span<s32> input{processor.mix_buffers.subspan(input_index * processor.sample_count,
-                                                       processor.sample_count)};
+void VolumeRampCommand::Process(const CommandListProcessor & processor)
+{
+    std::span<s32> output{processor.mix_buffers.subspan(output_index * processor.sample_count, processor.sample_count)};
+    std::span<s32> input{processor.mix_buffers.subspan(input_index * processor.sample_count, processor.sample_count)};
     const f32 ramp{(volume - prev_volume) / static_cast<f32>(processor.sample_count)};
 
-    if (input_index == output_index && prev_volume == 1.0f && ramp == 0.0f) {
+    if (input_index == output_index && prev_volume == 1.0f && ramp == 0.0f)
+    {
         return;
     }
 
-    switch (precision) {
+    switch (precision)
+    {
     case 15:
         ApplyLinearEnvelopeGain<15>(output, input, prev_volume, ramp, processor.sample_count);
         break;
@@ -69,8 +78,7 @@ void VolumeRampCommand::Process(const AudioRenderer::CommandListProcessor& proce
     }
 }
 
-bool VolumeRampCommand::Verify(const AudioRenderer::CommandListProcessor& processor) {
+bool VolumeRampCommand::Verify(const CommandListProcessor & processor)
+{
     return true;
 }
-
-} // namespace AudioCore::Renderer

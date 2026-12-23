@@ -3,18 +3,20 @@
 
 #include "nxemu-audio/renderer/command/resample/resample.h"
 
-namespace AudioCore::Renderer {
-
-static void ResampleLowQuality(std::span<s32> output, std::span<const s16> input,
-                               const Common::FixedPoint<49, 15>& sample_rate_ratio,
-                               Common::FixedPoint<49, 15>& fraction, const u32 samples_to_write) {
-    if (sample_rate_ratio == 1.0f) {
-        for (u32 i = 0; i < samples_to_write; i++) {
+static void ResampleLowQuality(std::span<s32> output, std::span<const s16> input, const Common::FixedPoint<49, 15> & sample_rate_ratio, Common::FixedPoint<49, 15> & fraction, const u32 samples_to_write)
+{
+    if (sample_rate_ratio == 1.0f)
+    {
+        for (u32 i = 0; i < samples_to_write; i++)
+        {
             output[i] = input[i];
         }
-    } else {
+    }
+    else
+    {
         u32 read_index{0};
-        for (u32 i = 0; i < samples_to_write; i++) {
+        for (u32 i = 0; i < samples_to_write; i++)
+        {
             output[i] = input[read_index + (fraction >= 0.5f)];
             fraction += sample_rate_ratio;
             read_index += static_cast<u32>(fraction.to_int_floor());
@@ -23,10 +25,9 @@ static void ResampleLowQuality(std::span<s32> output, std::span<const s16> input
     }
 }
 
-static void ResampleNormalQuality(std::span<s32> output, std::span<const s16> input,
-                                  const Common::FixedPoint<49, 15>& sample_rate_ratio,
-                                  Common::FixedPoint<49, 15>& fraction,
-                                  const u32 samples_to_write) {
+static void ResampleNormalQuality(std::span<s32> output, std::span<const s16> input, const Common::FixedPoint<49, 15> & sample_rate_ratio, Common::FixedPoint<49, 15> & fraction, const u32 samples_to_write)
+{
+    // clang-format off
     static constexpr std::array<f32, 512> lut0 = {
         0.20141602f, 0.59283447f, 0.20513916f, 0.00009155f, 0.19772339f, 0.59277344f, 0.20889282f,
         0.00027466f, 0.19406128f, 0.59262085f, 0.21264648f, 0.00045776f, 0.19039917f, 0.59240723f,
@@ -281,16 +282,21 @@ static void ResampleNormalQuality(std::span<s32> output, std::span<const s16> in
         -0.00103760f, 0.10580444f,  0.80203247f,  0.09350586f,  -0.00097656f, 0.10159302f,
         0.80221558f,  0.09750366f,
     };
+    // clang-format on
 
     std::span<const f32> lut{lut0};
-    if (sample_rate_ratio <= 1.0f) {
+    if (sample_rate_ratio <= 1.0f)
+    {
         lut = lut1;
-    } else if (sample_rate_ratio < 1.3f) {
+    }
+    else if (sample_rate_ratio < 1.3f)
+    {
         lut = lut2;
     }
 
     u32 read_index{0};
-    for (u32 i = 0; i < samples_to_write; i++) {
+    for (u32 i = 0; i < samples_to_write; i++)
+    {
         const s64 lut_index{(fraction.get_frac() >> 8) * 4};
         const Common::FixedPoint<56, 8> sample0{input[read_index + 0] * lut[lut_index + 0]};
         const Common::FixedPoint<56, 8> sample1{input[read_index + 1] * lut[lut_index + 1]};
@@ -303,9 +309,9 @@ static void ResampleNormalQuality(std::span<s32> output, std::span<const s16> in
     }
 }
 
-static void ResampleHighQuality(std::span<s32> output, std::span<const s16> input,
-                                const Common::FixedPoint<49, 15>& sample_rate_ratio,
-                                Common::FixedPoint<49, 15>& fraction, const u32 samples_to_write) {
+static void ResampleHighQuality(std::span<s32> output, std::span<const s16> input, const Common::FixedPoint<49, 15> & sample_rate_ratio, Common::FixedPoint<49, 15> & fraction, const u32 samples_to_write)
+{
+    // clang-format off
     static constexpr std::array<f32, 1024> lut0 = {
         -0.01776123f, -0.00070190f, 0.26672363f,  0.50006104f,  0.26956177f,  0.00024414f,
         -0.01800537f, 0.00000000f,  -0.01748657f, -0.00164795f, 0.26388550f,  0.50003052f,
@@ -827,16 +833,21 @@ static void ResampleHighQuality(std::span<s32> output, std::span<const s16> inpu
         0.00329590f,  -0.00079346f, 0.00000000f,  0.00006104f,  -0.00048828f, 0.00247192f,
         0.99996948f,  -0.00408936f, 0.00143433f,  -0.00036621f,
     };
+    // clang-format on
 
     std::span<const f32> lut{lut0};
-    if (sample_rate_ratio <= 1.0f) {
+    if (sample_rate_ratio <= 1.0f)
+    {
         lut = lut2;
-    } else if (sample_rate_ratio < 1.3f) {
+    }
+    else if (sample_rate_ratio < 1.3f)
+    {
         lut = lut1;
     }
 
     u32 read_index{0};
-    for (u32 i = 0; i < samples_to_write; i++) {
+    for (u32 i = 0; i < samples_to_write; i++)
+    {
         const s64 lut_index{(fraction.get_frac() >> 8) * 8};
         const Common::FixedPoint<56, 8> sample0{input[read_index + 0] * lut[lut_index + 0]};
         const Common::FixedPoint<56, 8> sample1{input[read_index + 1] * lut[lut_index + 1]};
@@ -846,26 +857,25 @@ static void ResampleHighQuality(std::span<s32> output, std::span<const s16> inpu
         const Common::FixedPoint<56, 8> sample5{input[read_index + 5] * lut[lut_index + 5]};
         const Common::FixedPoint<56, 8> sample6{input[read_index + 6] * lut[lut_index + 6]};
         const Common::FixedPoint<56, 8> sample7{input[read_index + 7] * lut[lut_index + 7]};
-        output[i] = (sample0 + sample1 + sample2 + sample3 + sample4 + sample5 + sample6 + sample7)
-                        .to_int_floor();
+        output[i] = (sample0 + sample1 + sample2 + sample3 + sample4 + sample5 + sample6 + sample7).to_int_floor();
         fraction += sample_rate_ratio;
         read_index += static_cast<u32>(fraction.to_int_floor());
         fraction.clear_int();
     }
 }
 
-void Resample(std::span<s32> output, std::span<const s16> input,
-              const Common::FixedPoint<49, 15>& sample_rate_ratio,
-              Common::FixedPoint<49, 15>& fraction, const u32 samples_to_write,
-              const SrcQuality src_quality) {
+void Resample(std::span<s32> output, std::span<const s16> input, const Common::FixedPoint<49, 15> & sample_rate_ratio, Common::FixedPoint<49, 15> & fraction, const u32 samples_to_write, const SrcQuality src_quality)
+{
 
     // Guest pitch can make the ratio negative; the u32 cast of the read index would then wrap
     // to ~4G and read far out of bounds.
-    if (sample_rate_ratio <= 0.0f) {
+    if (sample_rate_ratio <= 0.0f)
+    {
         return;
     }
 
-    switch (src_quality) {
+    switch (src_quality)
+    {
     case SrcQuality::Low:
         ResampleLowQuality(output, input, sample_rate_ratio, fraction, samples_to_write);
         break;
@@ -877,5 +887,3 @@ void Resample(std::span<s32> output, std::span<const s16> input,
         break;
     }
 }
-
-} // namespace AudioCore::Renderer

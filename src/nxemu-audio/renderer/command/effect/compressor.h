@@ -6,17 +6,14 @@
 #include <array>
 #include <string>
 
-#include "nxemu-audio/renderer/command/icommand.h"
 #include "nxemu-audio/renderer/command/effect/effect_parameter_state.h"
+#include "nxemu-audio/renderer/command/icommand.h"
 #include "yuzu_common/common_types.h"
 
-namespace AudioCore::ADSP::AudioRenderer {
 class CommandListProcessor;
-}
 
-namespace AudioCore::Renderer {
-
-struct CompressorParameterVersion2 {
+struct CompressorParameterVersion2
+{
     /* 0x00 */ std::array<s8, MaxChannels> inputs;
     /* 0x06 */ std::array<s8, MaxChannels> outputs;
     /* 0x0C */ s16 channel_count_max;
@@ -34,7 +31,8 @@ struct CompressorParameterVersion2 {
     /* 0x35 */ bool makeup_gain_enabled;
 };
 
-struct CompressorState {
+struct CompressorState
+{
     f32 unk_00;
     f32 unk_04;
     f32 unk_08;
@@ -47,10 +45,11 @@ struct CompressorState {
     char unk_24[0x1C];
 };
 
-struct CompressorCommand : CommandHeader {
-    void Dump(const AudioRenderer::CommandListProcessor& processor, std::string& string);
-    void Process(const AudioRenderer::CommandListProcessor& processor);
-    bool Verify(const AudioRenderer::CommandListProcessor& processor);
+struct CompressorCommand : CommandHeader
+{
+    void Dump(const CommandListProcessor & processor, std::string & string);
+    void Process(const CommandListProcessor & processor);
+    bool Verify(const CommandListProcessor & processor);
 
     std::array<s16, MaxChannels> inputs;
     std::array<s16, MaxChannels> outputs;
@@ -59,5 +58,3 @@ struct CompressorCommand : CommandHeader {
     CpuAddr workbuffer; // Unused
     bool effect_enabled;
 };
-
-} // namespace AudioCore::Renderer

@@ -37,6 +37,9 @@ namespace {
 constexpr std::chrono::microseconds WorkerSpinWindow = std::chrono::microseconds{50};
 /// Chunks dispatched without urgency wake a sleeping worker once this many wait
 constexpr u32 LazyWakeChunks = 2;
+/// Once this many overlapping draws have run after a compute burst, fold the pending compute
+/// visibility barrier for free into the next natural EndRenderPass transition so subsequent
+/// passes pay zero per-draw conflict checks and zero extra barrier commands.
 } // Anonymous namespace
 
 void Scheduler::CommandChunk::ExecuteAll(vk::CommandBuffer cmdbuf,
@@ -51,7 +54,8 @@ Scheduler::Scheduler(const Device& device_, StateTracker& state_tracker_)
     : device{device_}, state_tracker{state_tracker_},
       master_semaphore{std::make_unique<MasterSemaphore>(device)},
       command_pool{std::make_unique<CommandPool>(*master_semaphore, device)},
-      gpu_timer{std::make_unique<GpuTimer>(device, *master_semaphore)} {
+      gpu_timer{std::make_unique<GpuTimer>(device, *master_semaphore)},
+      pending_compute{std::make_unique<PendingComputeTracker>()} {
     AcquireNewChunk();
     AllocateWorkerCommandBuffer();
     // The worker builds the pipelines that a recorded command waits for
@@ -123,6 +127,12 @@ void Scheduler::DispatchWork(bool urgent) {
     }
 }
 
+void Scheduler::DispatchWorkIfChunkFilled(size_t min_bytes) {
+    if (chunk->UsedBytes() >= min_bytes) {
+        DispatchWork(false);
+    }
+}
+
 void Scheduler::RequestRenderpass(const Framebuffer* framebuffer, u32 color_scratch_mask) {
     color_scratch_mask &= framebuffer->DuplicateColorAttachmentMask();
     const VkRenderPass renderpass = framebuffer->RenderPassVariant(color_scratch_mask);
@@ -133,7 +143,7 @@ void Scheduler::RequestRenderpass(const Framebuffer* framebuffer, u32 color_scra
         render_area.height == state.render_area.height) {
         return;
     }
-    EndRenderPass();
+    RequestOutsideRenderPassOperationContext();
     state.renderpass = renderpass;
     state.framebuffer = framebuffer_handle;
     state.render_area = render_area;
@@ -201,7 +211,25 @@ void Scheduler::BeginPendingPass() {
 
 bool Scheduler::RequestOutsideRenderPassOperationContext(
     VkPipelineStageFlags extra_src_stages, const VkMemoryBarrier* extra_memory_barrier) {
+    // Compute is only pending outside of render passes: opening one publishes it
+    FlushPendingComputeBarrier();
     return EndRenderPass(extra_src_stages, extra_memory_barrier);
+}
+
+void Scheduler::FlushPendingComputeBarrier() {
+    if (!has_pending_compute) {
+        return;
+    }
+    const VkPipelineStageFlags extra_stages =
+        static_cast<VkPipelineStageFlags>(pending_compute->ExtraStages());
+    const bool restore_idle = pending_compute->WasExecutionIdle();
+    ClearPendingComputeBarrier();
+    Record([extra_stages](vk::CommandBuffer cmdbuf) {
+        ComputeMemoryBarrier(cmdbuf, extra_stages);
+    });
+    if (restore_idle) {
+        MarkExecutionIdle();
+    }
 }
 
 bool Scheduler::UpdateGraphicsPipeline(GraphicsPipeline* pipeline) {
@@ -400,6 +428,9 @@ void Scheduler::OpenWorkerUploadBuffer() {
 
 u64 Scheduler::SubmitExecution(VkSemaphore signal_semaphore, VkSemaphore wait_semaphore,
                                std::optional<std::chrono::nanoseconds> frame_budget) {
+    if (has_pending_compute) {
+        FlushPendingComputeBarrier();
+    }
     // If no GPU commands executed since the last full execution-idle barrier (and no render pass
     // is open), the next command buffer starts execution-idle as well.
     execution_idle_after_submit = IsExecutionIdle();

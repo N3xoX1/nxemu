@@ -1,14 +1,14 @@
 #pragma once
 
 #include <mutex>
-#include <nxemu-module-spec/audio.h>
 #include <nxemu-audio/adsp/apps/opus/opus_decoder.h>
 #include <nxemu-audio/adsp/apps/opus/shared_memory.h>
+#include <nxemu-module-spec/audio.h>
 
 class AudioOpus : public IAudioOpus
 {
 public:
-    explicit AudioOpus(AudioCore::ADSP::OpusDecoder::OpusDecoder & decoder);
+    explicit AudioOpus(AdspOpusDecoder & decoder);
 
     AudioOpus(const AudioOpus &) = delete;
     AudioOpus & operator=(const AudioOpus &) = delete;
@@ -30,7 +30,7 @@ private:
     bool Exchange(uint32_t message, uint32_t expected);
     AudioOpusResult Decode(uint32_t message, uint32_t expected, void * output, uint64_t outputSize, const void * input, uint64_t inputSize, void * buffer, bool reset);
 
-    AudioCore::ADSP::OpusDecoder::OpusDecoder & m_decoder;
+    AdspOpusDecoder & m_decoder;
     std::mutex m_mutex;
-    AudioCore::ADSP::OpusDecoder::SharedMemory m_sharedMemory;
+    OpusSharedMemory m_sharedMemory;
 };
