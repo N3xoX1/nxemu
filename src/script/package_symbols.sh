@@ -44,7 +44,8 @@ for file in "${files[@]}"; do
         fi
         # Not linked again since the last call: the file from that call still belongs to it.
         [ -s "$debug" ] || fail "$file has no line tables"
-        sections="$(readelf -SW "$debug")"
+        # It has no contents for the other sections, which readelf complains about.
+        sections="$(readelf -SW "$debug" 2>/dev/null)"
     fi
     [[ "$sections" == *debug_line* ]] || fail "No line tables for $file"
 done
