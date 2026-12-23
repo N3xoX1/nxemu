@@ -122,6 +122,7 @@ add_library(video_core STATIC
     buffer_cache/memory_tracker_base.h
     buffer_cache/readback_reference.h
     buffer_cache/usage_tracker.h
+    buffer_cache/view_index.h
     buffer_cache/word_manager.h
     cache_types.h
     flush_region_cache_filter.h

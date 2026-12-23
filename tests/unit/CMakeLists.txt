@@ -874,6 +874,33 @@ target_link_libraries(test_mapping_continuity PRIVATE nxemu_test_support
     fmt bc_decoder stb_dxt)
 nxemu_unit_test(test_mapping_continuity)
 
+add_executable(test_lot5_buffer_transfers lot5_buffer_transfers/lot5_buffer_transfers.cpp)
+target_include_directories(test_lot5_buffer_transfers PRIVATE "${CMAKE_SOURCE_DIR}/src"
+    "${CMAKE_SOURCE_DIR}/src/yuzu_video_core" "${CMAKE_SOURCE_DIR}/external/fmt/include"
+    "${CMAKE_SOURCE_DIR}/external/boost")
+add_dependencies(test_lot5_buffer_transfers video_core yuzu_common common)
+target_link_libraries(test_lot5_buffer_transfers PRIVATE nxemu_test_support
+    $<TARGET_FILE:video_core> $<TARGET_FILE:yuzu_common> $<TARGET_FILE:common>
+    fmt bc_decoder stb_dxt)
+nxemu_unit_test(test_lot5_buffer_transfers)
+
+# BufferCache::CreateBuffer and its helpers, copied unchanged, over a fake runtime that fails.
+set(_buffer_replacement_inc "${CMAKE_CURRENT_BINARY_DIR}/buffer_replacement/buffer_replacement.inc")
+add_custom_command(OUTPUT "${_buffer_replacement_inc}"
+    COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/buffer_replacement/extract.py"
+        "${CMAKE_SOURCE_DIR}/src/yuzu_video_core/buffer_cache/buffer_cache.h"
+        "${_buffer_replacement_inc}"
+    DEPENDS buffer_replacement/extract.py
+        "${CMAKE_SOURCE_DIR}/src/yuzu_video_core/buffer_cache/buffer_cache.h"
+    VERBATIM)
+add_executable(test_buffer_replacement buffer_replacement/buffer_replacement.cpp
+    "${_buffer_replacement_inc}")
+target_include_directories(test_buffer_replacement PRIVATE
+    "${CMAKE_CURRENT_BINARY_DIR}/buffer_replacement" "${CMAKE_SOURCE_DIR}/src"
+    "${CMAKE_SOURCE_DIR}/external/boost" "${CMAKE_SOURCE_DIR}/external/fmt/include")
+target_link_libraries(test_buffer_replacement PRIVATE nxemu_test_support)
+nxemu_unit_test(test_buffer_replacement LINUX)
+
 add_executable(test_gpu_modified_protection gpu_modified_ranges/protection.cpp)
 target_include_directories(test_gpu_modified_protection PRIVATE "${CMAKE_SOURCE_DIR}/src"
     "${CMAKE_SOURCE_DIR}/src/yuzu_video_core" "${CMAKE_SOURCE_DIR}/external/fmt/include"

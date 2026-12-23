@@ -1079,6 +1079,27 @@ void BufferCacheRuntime::ClearBuffer(MTL::Buffer* dest_buffer, u32 offset, size_
     scheduler.RecordVariableBatch(header, item, MtlBufferTransferBatch::MaxItems);
 }
 
+bool BufferCacheRuntime::ClearNewBuffer(Buffer& buffer, u32 offset, size_t size) {
+    MTL::Buffer* const dst_buffer = buffer.Handle();
+    if (dst_buffer == nullptr || size == 0) {
+        return true;
+    }
+    if (videoSettings.disable_buffer_reorder || (offset & 3U) != 0 || (size & 3U) != 0) {
+        return false;
+    }
+    scheduler.RecordUpload(
+        [dst_buffer, offset, size](Scheduler& self, MTL4::ComputeCommandEncoder* encoder) {
+            self.EnsureUploadOrder(encoder, dst_buffer, offset, offset + size);
+            encoder->fillBuffer(dst_buffer,
+                                NS::Range::Make(static_cast<NS::UInteger>(offset),
+                                                static_cast<NS::UInteger>(size)),
+                                0);
+        });
+    // The GPU writes the shared memory: keep CPU copies away until this tick is done.
+    buffer.MarkGpuCopy();
+    return true;
+}
+
 std::span<u8> BufferCacheRuntime::BindMappedUniformBuffer(u32 size) {
     // The chunk must be dropped when the submission tick changes, or a write into it can race
     // a region the pool has reissued.

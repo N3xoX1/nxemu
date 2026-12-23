@@ -2945,7 +2945,7 @@ void BufferCache<P>::JoinOverlap(BufferId new_buffer_id, BufferId overlap_id,
     if (accumulate_stream_score) {
         new_buffer.IncreaseStreamScore(overlap.StreamScore() + 1);
     }
-    boost::container::small_vector<BufferCopy, 10> copies;
+    boost::container::small_vector<BufferCopy, 1> copies;
     const size_t dst_base_offset = overlap.CpuAddr() - new_buffer.CpuAddr();
     copies.push_back(BufferCopy{
         .src_offset = 0,
@@ -2954,7 +2954,6 @@ void BufferCache<P>::JoinOverlap(BufferId new_buffer_id, BufferId overlap_id,
     });
     new_buffer.MarkUsage(copies[0].dst_offset, copies[0].size);
     runtime.CopyBuffer(new_buffer, overlap, copies, true);
-    DeleteBuffer(overlap_id, true);
 }
 
 template <class P>
@@ -2962,22 +2961,94 @@ BufferId BufferCache<P>::CreateBuffer(DAddr device_addr, u32 wanted_size) {
     DAddr device_addr_end = Common::AlignUp(device_addr + wanted_size, CACHING_PAGESIZE);
     device_addr = Common::AlignDown(device_addr, CACHING_PAGESIZE);
     wanted_size = static_cast<u32>(device_addr_end - device_addr);
-    const OverlapResult overlap = ResolveOverlaps(device_addr, wanted_size);
-    for (const BufferId cut_id : overlap.cut) {
-        DownloadBufferMemory(slot_buffers[cut_id]);
-        DeleteBuffer(cut_id);
-    }
+    OverlapResult overlap = ResolveOverlaps(device_addr, wanted_size);
+    const u64 expected_page_table_gen = page_table_generation;
+
+    // Transactional preparation: prepare the replacement buffer before mutating page_table or
+    // retiring existing allocations. On any failure (e.g. OOM or generation mismatch), unpick
+    // all candidate overlaps and retire the uncommitted replacement without publishing it.
+    bool settled = false;
+    BufferId new_buffer_id{};
+    const auto rollback = [&] {
+        const auto unpick = [this](BufferId id) {
+            // A page table change may have deleted a candidate
+            if (slot_buffers.contains(id)) {
+                slot_buffers[id].Unpick();
+            }
+        };
+        std::ranges::for_each(overlap.ids, unpick);
+        std::ranges::for_each(overlap.cut, unpick);
+        if (new_buffer_id) {
+            const u64 retired_bytes = slot_buffers[new_buffer_id].SizeBytes();
+            delayed_destruction_ring.Push(std::move(slot_buffers[new_buffer_id]), retired_bytes);
+            slot_buffers.erase(new_buffer_id);
+        }
+    };
+    SCOPE_EXIT {
+        if (!settled) {
+            rollback();
+        }
+    };
+
     const u32 size = static_cast<u32>(overlap.end - overlap.begin);
-    const BufferId new_buffer_id = slot_buffers.insert(runtime, overlap.begin, size);
-    frame_created_buffers.push_back(new_buffer_id);
+    new_buffer_id = slot_buffers.insert(runtime, overlap.begin, size);
     Buffer& new_buffer = slot_buffers[new_buffer_id];
     const size_t size_bytes = new_buffer.SizeBytes();
-    runtime.ClearBuffer(new_buffer, 0, size_bytes, 0);
-    MarkBufferContentChanged(new_buffer);
-    new_buffer.MarkUsage(0, size_bytes);
-    for (const BufferId overlap_id : overlap.ids) {
-        JoinOverlap(new_buffer_id, overlap_id, !overlap.has_stream_leap);
+
+    for (const BufferId cut_id : overlap.cut) {
+        DownloadBufferMemory(slot_buffers[cut_id]);
     }
+    if (page_table_generation != expected_page_table_gen) [[unlikely]] {
+        // The candidates no longer describe the page table: never publish from them.
+        rollback();
+        settled = true;
+        return CreateBuffer(device_addr, wanted_size);
+    }
+
+    // No command uses these ranges yet. A clear ahead of the open pass leaves them unused, so
+    // the uploads that follow do not have to end the pass either.
+    const auto clear_new_range = [&](u64 offset, u64 range_size) {
+        if (!runtime.ClearNewBuffer(new_buffer, static_cast<u32>(offset), range_size)) {
+            runtime.ClearBuffer(new_buffer, static_cast<u32>(offset), range_size, 0);
+            new_buffer.MarkUsage(offset, range_size);
+        }
+    };
+    if (overlap.ids.empty()) {
+        clear_new_range(0, size_bytes);
+        MarkBufferContentChanged(new_buffer);
+    } else {
+        std::sort(overlap.ids.begin(), overlap.ids.end(),
+                  [this](BufferId lhs, BufferId rhs) {
+                      return slot_buffers[lhs].CpuAddr() < slot_buffers[rhs].CpuAddr();
+                  });
+        boost::container::small_vector<std::pair<DAddr, DAddr>, 16> covered;
+        covered.reserve(overlap.ids.size());
+        for (const BufferId overlap_id : overlap.ids) {
+            const Buffer& overlap_buf = slot_buffers[overlap_id];
+            covered.emplace_back(overlap_buf.CpuAddr(),
+                                 overlap_buf.CpuAddr() + overlap_buf.SizeBytes());
+        }
+        const boost::container::small_vector<ByteRange, 16> gaps =
+            ComputeOverlapUncoveredGaps(overlap.begin, size_bytes, covered);
+        for (const ByteRange& gap : gaps) {
+            clear_new_range(gap.offset, gap.size);
+        }
+        MarkBufferContentChanged(new_buffer);
+        for (const BufferId overlap_id : overlap.ids) {
+            JoinOverlap(new_buffer_id, overlap_id, !overlap.has_stream_leap);
+        }
+    }
+
+    // Commit phase (no-throw): publish the new mapping in one shot and retain old allocations
+    // through delayed_destruction_ring until their last GPU use completes.
+    settled = true;
+    for (const BufferId cut_id : overlap.cut) {
+        DeleteBuffer(cut_id);
+    }
+    if (!overlap.ids.empty()) {
+        RetireReplacedBuffers(overlap.ids);
+    }
+    frame_created_buffers.push_back(new_buffer_id);
     Register(new_buffer_id);
     TouchBuffer(new_buffer, new_buffer_id);
     return new_buffer_id;
@@ -3198,12 +3269,24 @@ void BufferCache<P>::MappedUploadSlice(Buffer& buffer, u64 total_size_bytes,
             return;
         }
         const std::span<BufferCopy> split_copies(split_upload_copies);
-        const bool can_reorder = runtime.CanReorderUpload(buffer, split_copies);
-        runtime.CopyBuffer(buffer, upload_staging.buffer, split_copies, true, can_reorder);
+        RecordUpload(buffer, upload_staging, split_copies);
         return;
     }
+    RecordUpload(buffer, upload_staging, copies);
+}
+
+template <class P>
+void BufferCache<P>::RecordUpload(Buffer& buffer, Async_Buffer& staging,
+                                  std::span<const BufferCopy> copies) {
     const bool can_reorder = runtime.CanReorderUpload(buffer, copies);
-    runtime.CopyBuffer(buffer, upload_staging.buffer, copies, true, can_reorder);
+    runtime.CopyBuffer(buffer, staging.buffer, copies, true, can_reorder);
+    if (can_reorder) {
+        return;
+    }
+    // This upload runs in order. A later one over the same bytes must not move ahead of it.
+    for (const BufferCopy& copy : copies) {
+        buffer.MarkUsage(copy.dst_offset, copy.size);
+    }
 }
 
 template <class P>
@@ -3293,8 +3376,7 @@ void BufferCache<P>::InlineMemoryImplementation(DAddr dest_address, size_t copy_
     }};
     u8* const src_pointer = upload_staging.mapped_span.data();
     std::memcpy(src_pointer, inlined_buffer.data(), copy_size);
-    const bool can_reorder = runtime.CanReorderUpload(buffer, copies);
-    runtime.CopyBuffer(buffer, upload_staging.buffer, copies, true, can_reorder);
+    RecordUpload(buffer, upload_staging, copies);
     MarkBufferContentChanged(buffer, dest_address, copy_size);
     content_signal.Raise();
 }
@@ -3347,6 +3429,20 @@ void BufferCache<P>::DownloadBufferMemory(Buffer& buffer, DAddr device_addr, u64
     if (total_size_bytes == 0) {
         return;
     }
+    // The ranges above no longer count as GPU modified. If the readback fails before guest RAM
+    // holds the data, the buffer is still its only copy: track it again.
+    bool downloaded = false;
+    SCOPE_EXIT {
+        if (downloaded) {
+            return;
+        }
+        for (const BufferCopy& copy : copies) {
+            const DAddr copy_device_addr = buffer.CpuAddr() + copy.src_offset;
+            memory_tracker.MarkRegionAsGpuModified(copy_device_addr, copy.size);
+            AddGpuModifiedRange(copy_device_addr, copy.size);
+            AddUncommittedGpuModifiedRange(copy_device_addr, copy.size);
+        }
+    };
 
     const auto record_download = [&](DAddr addr, u64 bytes) {
         if (CoherenceGranulesActive()) [[unlikely]] {
@@ -3387,6 +3483,7 @@ void BufferCache<P>::DownloadBufferMemory(Buffer& buffer, DAddr device_addr, u64
                         copy_device_addr, src_base + copy.src_offset, copy.size);
                     record_download(copy_device_addr, copy.size);
                 }
+                downloaded = true;
                 return;
             }
         }
@@ -3490,6 +3587,7 @@ void BufferCache<P>::DownloadBufferMemory(Buffer& buffer, DAddr device_addr, u64
             publish_slices();
         }
     }
+    downloaded = true;
 }
 
 template <class P>
@@ -3563,6 +3661,84 @@ void BufferCache<P>::DeleteBuffer(BufferId buffer_id, bool do_not_mark) {
     if (dirty_vertex_buffers.size() > 0) {
         flags[Dirty::VertexBuffers] = true;
         for (u64 index : dirty_vertex_buffers) {
+            flags[Dirty::VertexBuffer0 + index] = true;
+        }
+    }
+    channel_state->has_deleted_buffers = true;
+    binding_signal.Raise();
+}
+
+template <class P>
+void BufferCache<P>::RetireReplacedBuffers(std::span<const BufferId> replaced_ids) {
+    ++buffer_deletions;
+    bool dirty_index{false};
+    boost::container::small_vector<u64, NUM_VERTEX_BUFFERS> dirty_vertex_buffers;
+    const auto is_replaced = [replaced_ids](BufferId id) {
+        return id && std::ranges::find(replaced_ids, id) != replaced_ids.end();
+    };
+    const auto scalar_replace = [&is_replaced](Binding& binding) {
+        if (is_replaced(binding.buffer_id)) {
+            binding.buffer_id = BufferId{};
+        }
+    };
+    const auto replace = [&scalar_replace](std::span<Binding> bindings) {
+        std::ranges::for_each(bindings, scalar_replace);
+    };
+
+    if (is_replaced(channel_state->index_buffer.buffer_id)) {
+        channel_state->index_buffer.buffer_id = BufferId{};
+        channel_state->index_source = {};
+        dirty_index = true;
+    }
+    for (SparseBuffer& sparse : sparse_buffers) {
+        for (SparseBufferPart& part : sparse.parts) {
+            if (is_replaced(part.buffer_id)) {
+                part.buffer_id = BufferId{};
+            }
+        }
+    }
+    for (u32 index = 0; index < channel_state->vertex_buffers.size(); ++index) {
+        Binding& binding = channel_state->vertex_buffers[index];
+        if (is_replaced(binding.buffer_id)) {
+            binding.buffer_id = BufferId{};
+            channel_state->active_vertex_buffers_mask &= ~(1U << index);
+            channel_state->vertex_sources[index] = {};
+            dirty_vertex_buffers.push_back(index);
+        }
+    }
+    std::ranges::for_each(channel_state->uniform_buffers, replace);
+    std::ranges::for_each(channel_state->storage_buffers, replace);
+    replace(channel_state->transform_feedback_buffers);
+    replace(channel_state->compute_uniform_buffers);
+    replace(channel_state->compute_storage_buffers);
+
+    const bool deps_enabled = coherence_manager.DependenciesEnabled();
+    for (const BufferId buffer_id : replaced_ids) {
+        Buffer& buffer = slot_buffers[buffer_id];
+        const size_t size = buffer.SizeBytes();
+        total_used_memory -= Common::AlignUp(size, 1024);
+        lru_cache.Free(buffer.getLRUID());
+        if (deps_enabled) [[unlikely]] {
+            const ResourceLifetimeManager* const life = delayed_destruction_ring.Manager();
+            const TimelinePoint retire_pt =
+                life ? life->CaptureCurrentPoint()
+                     : TimelinePoint::Single(QueueId::Graphics, runtime.CurrentTick());
+            const TimelinePoint completed_pt = life ? life->CaptureCompletedPoint() : TimelinePoint{};
+            coherence_manager.Dependencies().RecordResourceRetire(
+                Coherence::ResourceDomain::Buffer, buffer.ResourceUid(), buffer.WriteVersion(),
+                retire_pt, completed_pt);
+        }
+        delayed_destruction_ring.Push(std::move(buffer), size);
+        slot_buffers.erase(buffer_id);
+    }
+
+    Tegra::Engines::Maxwell3D::DirtyState::Flags& flags = maxwell3d->dirty.flags;
+    if (dirty_index) {
+        flags[Dirty::IndexBuffer] = true;
+    }
+    if (!dirty_vertex_buffers.empty()) {
+        flags[Dirty::VertexBuffers] = true;
+        for (const u64 index : dirty_vertex_buffers) {
             flags[Dirty::VertexBuffer0 + index] = true;
         }
     }
