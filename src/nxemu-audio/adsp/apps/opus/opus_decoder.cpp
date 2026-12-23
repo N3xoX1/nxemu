@@ -14,9 +14,6 @@
 #include "yuzu_common/common_types.h"
 #include "yuzu_common/logging/log.h"
 
-namespace AudioCore::ADSP::OpusDecoder
-{
-
 namespace
 {
 constexpr size_t OpusStreamCountMax = 255;
@@ -37,13 +34,13 @@ bool IsValidMultiStreamStreamCounts(s32 total_stream_count, s32 stereo_stream_co
 }
 } // namespace
 
-OpusDecoder::OpusDecoder(IAudioHost & host_) :
+AdspOpusDecoder::AdspOpusDecoder(IAudioHost & host_) :
     host{host_}
 {
     init_thread = std::jthread([this](std::stop_token stop_token) { Init(stop_token); });
 }
 
-OpusDecoder::~OpusDecoder()
+AdspOpusDecoder::~AdspOpusDecoder()
 {
     if (!running)
     {
@@ -51,50 +48,50 @@ OpusDecoder::~OpusDecoder()
         return;
     }
 
-    Send(Direction::DSP, Message::Shutdown);
-    u32 msg = Receive(Direction::Host);
+    Send(MailboxDirection::DSP, Message::Shutdown);
+    u32 msg = Receive(MailboxDirection::Host);
     ASSERT_MSG(msg == Message::ShutdownOK, "Expected Opus shutdown code {}, got {}", Message::ShutdownOK, msg);
     main_thread.request_stop();
     main_thread.join();
     running = false;
 }
 
-void OpusDecoder::Send(Direction dir, u32 message)
+void AdspOpusDecoder::Send(MailboxDirection dir, u32 message)
 {
     mailbox.Send(dir, std::move(message));
 }
 
-u32 OpusDecoder::Receive(Direction dir, std::stop_token stop_token)
+u32 AdspOpusDecoder::Receive(MailboxDirection dir, std::stop_token stop_token)
 {
     return mailbox.Receive(dir, stop_token);
 }
 
-void OpusDecoder::Init(std::stop_token stop_token)
+void AdspOpusDecoder::Init(std::stop_token stop_token)
 {
     Common::SetCurrentThreadName("DSP_OpusDecoder_Init");
 
-    if (Receive(Direction::DSP, stop_token) != Message::Start)
+    if (Receive(MailboxDirection::DSP, stop_token) != Message::Start)
     {
         LOG_ERROR(Service_Audio, "DSP OpusDecoder failed to receive Start message. Opus initialization failed.");
         return;
     }
     main_thread = std::jthread([this](std::stop_token st) { Main(st); });
     running = true;
-    Send(Direction::Host, Message::StartOK);
+    Send(MailboxDirection::Host, Message::StartOK);
 }
 
-void OpusDecoder::Main(std::stop_token stop_token)
+void AdspOpusDecoder::Main(std::stop_token stop_token)
 {
     Common::SetCurrentThreadName("DSP_OpusDecoder_Main");
     Common::SetCurrentThreadPriority(Common::ThreadPriority::VeryHigh);
 
     while (!stop_token.stop_requested())
     {
-        u32 msg = Receive(Direction::DSP, stop_token);
+        u32 msg = Receive(MailboxDirection::DSP, stop_token);
         switch (msg)
         {
         case Shutdown:
-            Send(Direction::Host, Message::ShutdownOK);
+            Send(MailboxDirection::Host, Message::ShutdownOK);
             return;
 
         case GetWorkBufferSize:
@@ -104,7 +101,7 @@ void OpusDecoder::Main(std::stop_token stop_token)
             ASSERT(IsValidChannelCount(channel_count));
 
             shared_memory->dsp_return_data[0] = OpusDecodeObject::GetWorkBufferSize(channel_count);
-            Send(Direction::Host, Message::GetWorkBufferSizeOK);
+            Send(MailboxDirection::Host, Message::GetWorkBufferSizeOK);
         }
         break;
 
@@ -122,7 +119,7 @@ void OpusDecoder::Main(std::stop_token stop_token)
             OpusDecodeObject & decoder_object = OpusDecodeObject::Initialize(buffer, buffer);
             shared_memory->dsp_return_data[0] = decoder_object.InitializeDecoder(sample_rate, channel_count);
 
-            Send(Direction::Host, Message::InitializeDecodeObjectOK);
+            Send(MailboxDirection::Host, Message::InitializeDecodeObjectOK);
         }
         break;
 
@@ -134,7 +131,7 @@ void OpusDecoder::Main(std::stop_token stop_token)
             OpusDecodeObject & decoder_object = OpusDecodeObject::Initialize(buffer, buffer);
             shared_memory->dsp_return_data[0] = decoder_object.Shutdown();
 
-            Send(Direction::Host, Message::ShutdownDecodeObjectOK);
+            Send(MailboxDirection::Host, Message::ShutdownDecodeObjectOK);
         }
         break;
 
@@ -177,7 +174,7 @@ void OpusDecoder::Main(std::stop_token stop_token)
             shared_memory->dsp_return_data[1] = decoded_samples;
             shared_memory->dsp_return_data[2] = end_time - start_time;
 
-            Send(Direction::Host, Message::DecodeInterleavedOK);
+            Send(MailboxDirection::Host, Message::DecodeInterleavedOK);
         }
         break;
 
@@ -185,7 +182,7 @@ void OpusDecoder::Main(std::stop_token stop_token)
         {
             [[maybe_unused]] u64 buffer = shared_memory->host_send_data[0];
             [[maybe_unused]] u64 buffer_size = shared_memory->host_send_data[1];
-            Send(Direction::Host, Message::MapMemoryOK);
+            Send(MailboxDirection::Host, Message::MapMemoryOK);
         }
         break;
 
@@ -193,7 +190,7 @@ void OpusDecoder::Main(std::stop_token stop_token)
         {
             [[maybe_unused]] u64 buffer = shared_memory->host_send_data[0];
             [[maybe_unused]] u64 buffer_size = shared_memory->host_send_data[1];
-            Send(Direction::Host, Message::UnmapMemoryOK);
+            Send(MailboxDirection::Host, Message::UnmapMemoryOK);
         }
         break;
 
@@ -205,7 +202,7 @@ void OpusDecoder::Main(std::stop_token stop_token)
             ASSERT(IsValidMultiStreamStreamCounts(total_stream_count, stereo_stream_count));
 
             shared_memory->dsp_return_data[0] = OpusMultiStreamDecodeObject::GetWorkBufferSize(total_stream_count, stereo_stream_count);
-            Send(Direction::Host, Message::GetWorkBufferSizeForMultiStreamOK);
+            Send(MailboxDirection::Host, Message::GetWorkBufferSizeForMultiStreamOK);
         }
         break;
 
@@ -228,7 +225,7 @@ void OpusDecoder::Main(std::stop_token stop_token)
             OpusMultiStreamDecodeObject & decoder_object = OpusMultiStreamDecodeObject::Initialize(buffer, buffer);
             shared_memory->dsp_return_data[0] = decoder_object.InitializeDecoder(sample_rate, total_stream_count, channel_count, stereo_stream_count, mappings);
 
-            Send(Direction::Host, Message::InitializeMultiStreamDecodeObjectOK);
+            Send(MailboxDirection::Host, Message::InitializeMultiStreamDecodeObjectOK);
         }
         break;
 
@@ -240,7 +237,7 @@ void OpusDecoder::Main(std::stop_token stop_token)
             OpusMultiStreamDecodeObject & decoder_object = OpusMultiStreamDecodeObject::Initialize(buffer, buffer);
             shared_memory->dsp_return_data[0] = decoder_object.Shutdown();
 
-            Send(Direction::Host, Message::ShutdownMultiStreamDecodeObjectOK);
+            Send(MailboxDirection::Host, Message::ShutdownMultiStreamDecodeObjectOK);
         }
         break;
 
@@ -283,7 +280,7 @@ void OpusDecoder::Main(std::stop_token stop_token)
             shared_memory->dsp_return_data[1] = decoded_samples;
             shared_memory->dsp_return_data[2] = end_time - start_time;
 
-            Send(Direction::Host, Message::DecodeInterleavedForMultiStreamOK);
+            Send(MailboxDirection::Host, Message::DecodeInterleavedForMultiStreamOK);
         }
         break;
 
@@ -293,5 +290,3 @@ void OpusDecoder::Main(std::stop_token stop_token)
         }
     }
 }
-
-} // namespace AudioCore::ADSP::OpusDecoder

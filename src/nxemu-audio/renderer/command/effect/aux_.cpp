@@ -8,8 +8,6 @@
 #include "yuzu_common/logging/log.h"
 #include <nxemu-module-spec/cpu.h>
 
-namespace AudioCore::Renderer
-{
 static void ResetAuxBufferDsp(IMemory & memory, const CpuAddr aux_info)
 {
     if (aux_info == 0)
@@ -158,12 +156,12 @@ static u32 ReadAuxBufferDsp(IMemory & memory, CpuAddr return_info_, CpuAddr retu
     return read_count_;
 }
 
-void AuxCommand::Dump([[maybe_unused]] const AudioRenderer::CommandListProcessor & processor, std::string & string)
+void AuxCommand::Dump([[maybe_unused]] const CommandListProcessor & processor, std::string & string)
 {
     string += fmt::format("AuxCommand\n\tenabled {} input {:02X} output {:02X}\n", effect_enabled, input, output);
 }
 
-void AuxCommand::Process(const AudioRenderer::CommandListProcessor & processor)
+void AuxCommand::Process(const CommandListProcessor & processor)
 {
     std::span<s32> input_buffer{processor.mix_buffers.subspan(input * processor.sample_count, processor.sample_count)};
     std::span<s32> output_buffer{processor.mix_buffers.subspan(output * processor.sample_count, processor.sample_count)};
@@ -190,9 +188,7 @@ void AuxCommand::Process(const AudioRenderer::CommandListProcessor & processor)
     }
 }
 
-bool AuxCommand::Verify(const AudioRenderer::CommandListProcessor & processor)
+bool AuxCommand::Verify(const CommandListProcessor & processor)
 {
     return true;
 }
-
-} // namespace AudioCore::Renderer

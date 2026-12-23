@@ -18,13 +18,11 @@
 #include "nxemu-audio/sink/null_sink.h"
 #include "yuzu_common/logging/log.h"
 
-namespace AudioCore::Sink
-{
 namespace
 {
 struct SinkDetails
 {
-    using FactoryFn = std::unique_ptr<Sink> (*)(std::string_view);
+    using FactoryFn = std::unique_ptr<AudioSink> (*)(std::string_view);
     using ListDevicesFn = std::vector<std::string> (*)(bool);
     using SuitableFn = bool (*)();
 
@@ -39,7 +37,7 @@ constexpr SinkDetails sink_details[] = {
 #ifdef HAVE_CUBEB
     SinkDetails{
         AudioEngine::Cubeb,
-        [](std::string_view device_id) -> std::unique_ptr<Sink> { return std::make_unique<CubebSink>(device_id); },
+        [](std::string_view device_id) -> std::unique_ptr<AudioSink> { return std::make_unique<CubebSink>(device_id); },
         &ListCubebSinkDevices,
         &IsCubebSuitable,
     },
@@ -47,14 +45,14 @@ constexpr SinkDetails sink_details[] = {
 #ifdef HAVE_SDL
     SinkDetails{
         AudioEngine::Sdl2,
-        [](std::string_view device_id) -> std::unique_ptr<Sink> { return std::make_unique<SDLSink>(device_id); },
+        [](std::string_view device_id) -> std::unique_ptr<AudioSink> { return std::make_unique<SDLSink>(device_id); },
         &ListSDLSinkDevices,
         &IsSDLSuitable,
     },
 #endif
     SinkDetails{
         AudioEngine::Null,
-        [](std::string_view device_id) -> std::unique_ptr<Sink> { return std::make_unique<NullSink>(device_id); },
+        [](std::string_view device_id) -> std::unique_ptr<AudioSink> { return std::make_unique<NullSink>(device_id); },
         [](bool capture) { return std::vector<std::string>{"null"}; },
         []() { return true; },
     },
@@ -110,14 +108,12 @@ std::vector<AudioEngine> GetSinkIDs()
     return sink_ids;
 }
 
-std::vector<std::string> GetDeviceListForSink(AudioEngine sink_id, bool capture)
+std::vector<std::string> ListSinkDevices(AudioEngine sink_id, bool capture)
 {
     return GetOutputSinkDetails(sink_id).list_devices(capture);
 }
 
-std::unique_ptr<Sink> CreateSinkFromID(AudioEngine sink_id, std::string_view device_id)
+std::unique_ptr<AudioSink> CreateSinkFromID(AudioEngine sink_id, std::string_view device_id)
 {
     return GetOutputSinkDetails(sink_id).factory(device_id);
 }
-
-} // namespace AudioCore::Sink

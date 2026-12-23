@@ -6,9 +6,6 @@
 #include "nxemu-audio/common/common.h"
 #include "yuzu_common/common_types.h"
 
-namespace AudioCore
-{
-
 struct WaveBufferVersion1
 {
     CpuAddr buffer;
@@ -35,5 +32,3 @@ struct WaveBufferVersion2
     bool loop;
     bool stream_ended;
 };
-
-} // namespace AudioCore

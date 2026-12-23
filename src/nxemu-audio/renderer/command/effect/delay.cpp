@@ -7,8 +7,6 @@
 #include "nxemu-audio/renderer/command/effect/delay.h"
 #include "yuzu_common/logging/log.h"
 
-namespace AudioCore::Renderer
-{
 static void SetDelayEffectParameter(const DelayParameterVersion1 & params, DelayState & state)
 {
     Common::FixedPoint<18, 14> channel_spread{params.channel_spread};
@@ -174,7 +172,7 @@ static void ApplyDelayEffect(const DelayParameterVersion1 & params, DelayState &
     }
 }
 
-void DelayCommand::Dump([[maybe_unused]] const AudioRenderer::CommandListProcessor & processor, std::string & string)
+void DelayCommand::Dump([[maybe_unused]] const CommandListProcessor & processor, std::string & string)
 {
     string += fmt::format("DelayCommand\n\tenabled {} \n\tinputs: ", effect_enabled);
     for (u32 i = 0; i < MaxChannels; i++)
@@ -189,7 +187,7 @@ void DelayCommand::Dump([[maybe_unused]] const AudioRenderer::CommandListProcess
     string += "\n";
 }
 
-void DelayCommand::Process(const AudioRenderer::CommandListProcessor & processor)
+void DelayCommand::Process(const CommandListProcessor & processor)
 {
     std::array<std::span<const s32>, MaxChannels> input_buffers{};
     std::array<std::span<s32>, MaxChannels> output_buffers{};
@@ -216,9 +214,7 @@ void DelayCommand::Process(const AudioRenderer::CommandListProcessor & processor
     ApplyDelayEffect(parameter, *state_, effect_enabled, input_buffers, output_buffers, processor.sample_count);
 }
 
-bool DelayCommand::Verify(const AudioRenderer::CommandListProcessor & processor)
+bool DelayCommand::Verify(const CommandListProcessor & processor)
 {
     return true;
 }
-
-} // namespace AudioCore::Renderer

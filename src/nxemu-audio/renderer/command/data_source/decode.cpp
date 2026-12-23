@@ -13,9 +13,6 @@
 #include "yuzu_common/logging/log.h"
 #include <nxemu-module-spec/cpu.h>
 
-namespace AudioCore::Renderer
-{
-
 constexpr u32 TempBufferSize = 0x3F00;
 constexpr std::array<u8, 3> PitchBySrcQuality = {4, 8, 4};
 
@@ -452,5 +449,3 @@ void DecodeFromWaveBuffers(IMemory & memory, const DecodeFromWaveBuffersArgs & a
     voice_state.offset = offset;
     voice_state.fraction = fraction;
 }
-
-} // namespace AudioCore::Renderer

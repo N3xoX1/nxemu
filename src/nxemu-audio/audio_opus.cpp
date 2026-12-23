@@ -4,10 +4,9 @@
 #include <nxemu-audio/common/common.h>
 #include <yuzu_common/logging/log.h>
 
-using namespace AudioCore::ADSP;
-using OpusMessage = AudioCore::ADSP::OpusDecoder::Message;
+using OpusMessage = AdspOpusDecoder::Message;
 
-AudioOpus::AudioOpus(OpusDecoder::OpusDecoder & decoder) :
+AudioOpus::AudioOpus(AdspOpusDecoder & decoder) :
     m_decoder(decoder)
 {
     m_decoder.SetSharedMemory(m_sharedMemory);
@@ -20,8 +19,8 @@ bool AudioOpus::IsRunning() const
 
 bool AudioOpus::Exchange(uint32_t message, uint32_t expected)
 {
-    m_decoder.Send(Direction::DSP, message);
-    const uint32_t answer = m_decoder.Receive(Direction::Host);
+    m_decoder.Send(MailboxDirection::DSP, message);
+    const uint32_t answer = m_decoder.Receive(MailboxDirection::Host);
     if (answer != expected)
     {
         LOG_ERROR(Service_Audio, "OpusDecoder returned invalid message. Expected {} got {}", expected, answer);

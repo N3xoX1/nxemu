@@ -13,13 +13,7 @@
 #include "nxemu-audio/renderer/voice/voice_state.h"
 #include "yuzu_common/common_types.h"
 
-namespace AudioCore::ADSP::AudioRenderer
-{
 class CommandListProcessor;
-}
-
-namespace AudioCore::Renderer
-{
 
 struct BiquadFilterParameter
 {
@@ -42,9 +36,9 @@ static_assert(sizeof(BiquadFilterParameter2) == 0x18, "BiquadFilterParameter2 ha
 
 struct BiquadFilterCommand : CommandHeader
 {
-    void Dump(const AudioRenderer::CommandListProcessor & processor, std::string & string);
-    void Process(const AudioRenderer::CommandListProcessor & processor);
-    bool Verify(const AudioRenderer::CommandListProcessor & processor);
+    void Dump(const CommandListProcessor & processor, std::string & string);
+    void Process(const CommandListProcessor & processor);
+    bool Verify(const CommandListProcessor & processor);
 
     s16 input;
     s16 output;
@@ -59,5 +53,3 @@ struct BiquadFilterCommand : CommandHeader
 void ApplyBiquadFilterFloat(std::span<s32> output, std::span<const s32> input, std::array<s16, 3> & b, std::array<s16, 2> & a, VoiceState::BiquadFilterState & state, const u32 sample_count);
 
 void ApplyBiquadFilterFloat2(std::span<s32> output, std::span<const s32> input, std::array<f32, 3> & b, std::array<f32, 2> & a, VoiceState::BiquadFilterState & state, const u32 sample_count);
-
-} // namespace AudioCore::Renderer

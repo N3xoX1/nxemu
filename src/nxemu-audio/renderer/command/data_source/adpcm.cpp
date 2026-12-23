@@ -8,15 +8,12 @@
 #include "nxemu-audio/renderer/command/data_source/decode.h"
 #include "yuzu_common/logging/formatter.h"
 
-namespace AudioCore::Renderer
-{
-
-void AdpcmDataSourceVersion1Command::Dump(const AudioRenderer::CommandListProcessor & processor, std::string & string)
+void AdpcmDataSourceVersion1Command::Dump(const CommandListProcessor & processor, std::string & string)
 {
     string += fmt::format("AdpcmDataSourceVersion1Command\n\toutput_index {:02X} source sample rate {} target sample rate {} src quality {}\n", output_index, sample_rate, processor.target_sample_rate, src_quality);
 }
 
-void AdpcmDataSourceVersion1Command::Process(const AudioRenderer::CommandListProcessor & processor)
+void AdpcmDataSourceVersion1Command::Process(const CommandListProcessor & processor)
 {
     std::span<s32> out_buffer{processor.mix_buffers.subspan(output_index * processor.sample_count, processor.sample_count)};
 
@@ -48,17 +45,17 @@ void AdpcmDataSourceVersion1Command::Process(const AudioRenderer::CommandListPro
     DecodeFromWaveBuffers(*processor.memory, args);
 }
 
-bool AdpcmDataSourceVersion1Command::Verify(const AudioRenderer::CommandListProcessor & processor)
+bool AdpcmDataSourceVersion1Command::Verify(const CommandListProcessor & processor)
 {
     return true;
 }
 
-void AdpcmDataSourceVersion2Command::Dump(const AudioRenderer::CommandListProcessor & processor, std::string & string)
+void AdpcmDataSourceVersion2Command::Dump(const CommandListProcessor & processor, std::string & string)
 {
     string += fmt::format("AdpcmDataSourceVersion2Command\n\toutput_index {:02X} source sample rate {} target sample rate {} src quality {}\n", output_index, sample_rate, processor.target_sample_rate, src_quality);
 }
 
-void AdpcmDataSourceVersion2Command::Process(const AudioRenderer::CommandListProcessor & processor)
+void AdpcmDataSourceVersion2Command::Process(const CommandListProcessor & processor)
 {
     std::span<s32> out_buffer{processor.mix_buffers.subspan(output_index * processor.sample_count, processor.sample_count)};
 
@@ -83,9 +80,7 @@ void AdpcmDataSourceVersion2Command::Process(const AudioRenderer::CommandListPro
     DecodeFromWaveBuffers(*processor.memory, args);
 }
 
-bool AdpcmDataSourceVersion2Command::Verify(const AudioRenderer::CommandListProcessor & processor)
+bool AdpcmDataSourceVersion2Command::Verify(const CommandListProcessor & processor)
 {
     return true;
 }
-
-} // namespace AudioCore::Renderer

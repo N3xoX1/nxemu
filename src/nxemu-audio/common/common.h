@@ -11,8 +11,6 @@
 #include "yuzu_common/common_funcs.h"
 #include "yuzu_common/common_types.h"
 
-namespace AudioCore
-{
 using CpuAddr = std::uintptr_t;
 using WorkbufferOffset = u64;
 constexpr WorkbufferOffset NoWorkbufferOffset{~WorkbufferOffset{0}};
@@ -150,5 +148,3 @@ constexpr size_t GetSampleFormatByteSize(SampleFormat format)
         return 2;
     }
 }
-
-} // namespace AudioCore

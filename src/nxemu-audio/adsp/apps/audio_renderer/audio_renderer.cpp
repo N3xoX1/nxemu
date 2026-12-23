@@ -11,21 +11,18 @@
 #include "yuzu_common/common_types.h"
 #include "yuzu_common/logging/log.h"
 
-namespace AudioCore::ADSP::AudioRenderer
-{
-
-AudioRenderer::AudioRenderer(IAudioHost & host_, Sink::Sink & sink_) :
+AdspAudioRenderer::AdspAudioRenderer(IAudioHost & host_, AudioSink & sink_) :
     host{host_},
     sink{sink_}
 {
 }
 
-AudioRenderer::~AudioRenderer()
+AdspAudioRenderer::~AdspAudioRenderer()
 {
     Stop();
 }
 
-void AudioRenderer::Start()
+void AdspAudioRenderer::Start()
 {
     CreateSinkStreams();
 
@@ -33,8 +30,8 @@ void AudioRenderer::Start()
 
     main_thread = std::jthread([this](std::stop_token stop_token) { Main(stop_token); });
 
-    mailbox.Send(Direction::DSP, Message::InitializeOK);
-    if (mailbox.Receive(Direction::Host) != Message::InitializeOK)
+    mailbox.Send(MailboxDirection::DSP, Message::InitializeOK);
+    if (mailbox.Receive(MailboxDirection::Host) != Message::InitializeOK)
     {
         LOG_ERROR(Service_Audio, "Host Audio Renderer -- Failed to receive shutdown message response from ADSP!");
         return;
@@ -42,22 +39,22 @@ void AudioRenderer::Start()
     running = true;
 }
 
-void AudioRenderer::Stop()
+void AdspAudioRenderer::Stop()
 {
     if (!running)
     {
         return;
     }
 
-    mailbox.Send(Direction::DSP, Message::Shutdown);
-    if (mailbox.Receive(Direction::Host) != Message::Shutdown)
+    mailbox.Send(MailboxDirection::DSP, Message::Shutdown);
+    if (mailbox.Receive(MailboxDirection::Host) != Message::Shutdown)
     {
         LOG_ERROR(Service_Audio, "Host Audio Renderer -- Failed to receive shutdown message response from ADSP!");
     }
     main_thread.request_stop();
     main_thread.join();
 
-    for (Sink::SinkStream *& stream : streams)
+    for (AudioSinkStream *& stream : streams)
     {
         if (stream)
         {
@@ -69,15 +66,15 @@ void AudioRenderer::Stop()
     running = false;
 }
 
-void AudioRenderer::Signal()
+void AdspAudioRenderer::Signal()
 {
     signalled_tick = host.GlobalTimeNs();
-    Send(Direction::DSP, Message::Render);
+    Send(MailboxDirection::DSP, Message::Render);
 }
 
-void AudioRenderer::Wait()
+void AdspAudioRenderer::Wait()
 {
-    u32 msg = Receive(Direction::Host);
+    u32 msg = Receive(MailboxDirection::Host);
     if (msg != Message::RenderResponse)
     {
         LOG_ERROR(Service_Audio, "Did not receive the expected render response from the AudioRenderer! Expected {}, got {}", Message::RenderResponse, msg);
@@ -85,19 +82,19 @@ void AudioRenderer::Wait()
     PostDSPClearCommandBuffer();
 }
 
-void AudioRenderer::Send(Direction dir, u32 message)
+void AdspAudioRenderer::Send(MailboxDirection dir, u32 message)
 {
     mailbox.Send(dir, std::move(message));
 }
 
-u32 AudioRenderer::Receive(Direction dir)
+u32 AdspAudioRenderer::Receive(MailboxDirection dir)
 {
     return mailbox.Receive(dir);
 }
 
-void AudioRenderer::SetCommandBuffer(s32 session_id, IMemory & memory, u8 * workbuffer, u64 workbuffer_size, u64 offset, u64 size, bool reset) noexcept
+void AdspAudioRenderer::SetCommandBuffer(s32 session_id, IMemory & memory, u8 * workbuffer, u64 workbuffer_size, u64 offset, u64 size, bool reset) noexcept
 {
-    CommandBuffer & command_buffer{command_buffers[session_id]};
+    AdspCommandBuffer & command_buffer{command_buffers[session_id]};
     command_buffer.memory = &memory;
     command_buffer.workbuffer = workbuffer;
     command_buffer.workbuffer_size = workbuffer_size;
@@ -106,9 +103,9 @@ void AudioRenderer::SetCommandBuffer(s32 session_id, IMemory & memory, u8 * work
     command_buffer.reset_buffer = reset;
 }
 
-void AudioRenderer::PostDSPClearCommandBuffer() noexcept
+void AdspAudioRenderer::PostDSPClearCommandBuffer() noexcept
 {
-    for (CommandBuffer & buffer : command_buffers)
+    for (AdspCommandBuffer & buffer : command_buffers)
     {
         buffer.workbuffer = nullptr;
         buffer.size = 0;
@@ -116,53 +113,53 @@ void AudioRenderer::PostDSPClearCommandBuffer() noexcept
     }
 }
 
-u32 AudioRenderer::RemainingCommandCount(s32 session_id) const noexcept
+u32 AdspAudioRenderer::RemainingCommandCount(s32 session_id) const noexcept
 {
     return command_buffers[session_id].remaining_command_count;
 }
 
-void AudioRenderer::ClearRemainingCommandCount(s32 session_id) noexcept
+void AdspAudioRenderer::ClearRemainingCommandCount(s32 session_id) noexcept
 {
     command_buffers[session_id].remaining_command_count = 0;
 }
 
-u64 AudioRenderer::RenderingStartTick(s32 session_id) const noexcept
+u64 AdspAudioRenderer::RenderingStartTick(s32 session_id) const noexcept
 {
     return (1000 * command_buffers[session_id].render_time_taken_us) + signalled_tick;
 }
 
-void AudioRenderer::CreateSinkStreams()
+void AdspAudioRenderer::CreateSinkStreams()
 {
     u32 channels{sink.GetDeviceChannels()};
     for (u32 i = 0; i < MaxRendererSessions; i++)
     {
         std::string name{fmt::format("ADSP_RenderStream-{}", i)};
-        streams[i] = sink.AcquireSinkStream(host, channels, name, ::AudioCore::Sink::StreamType::Render);
+        streams[i] = sink.AcquireSinkStream(host, channels, name, AudioStreamType::Render);
         streams[i]->SetRingSize(4);
     }
 }
 
-void AudioRenderer::Main(std::stop_token stop_token)
+void AdspAudioRenderer::Main(std::stop_token stop_token)
 {
     static constexpr char name[]{"DSP_AudioRenderer_Main"};
     Common::SetCurrentThreadName(name);
     Common::SetCurrentThreadPriority(Common::ThreadPriority::VeryHigh);
 
-    if (mailbox.Receive(Direction::DSP) != Message::InitializeOK)
+    if (mailbox.Receive(MailboxDirection::DSP) != Message::InitializeOK)
     {
         LOG_ERROR(Service_Audio, "ADSP Audio Renderer -- Failed to receive initialize message from host!");
         return;
     }
 
-    mailbox.Send(Direction::Host, Message::InitializeOK);
+    mailbox.Send(MailboxDirection::Host, Message::InitializeOK);
 
     while (!stop_token.stop_requested())
     {
-        u32 msg{mailbox.Receive(Direction::DSP)};
+        u32 msg{mailbox.Receive(MailboxDirection::DSP)};
         switch (msg)
         {
         case Message::Shutdown:
-            mailbox.Send(Direction::Host, Message::Shutdown);
+            mailbox.Send(MailboxDirection::Host, Message::Shutdown);
             return;
 
         case Message::Render:
@@ -170,7 +167,7 @@ void AudioRenderer::Main(std::stop_token stop_token)
             if (host.IsShuttingDown()) [[unlikely]]
             {
                 std::this_thread::sleep_for(std::chrono::milliseconds(5));
-                mailbox.Send(Direction::Host, Message::RenderResponse);
+                mailbox.Send(MailboxDirection::Host, Message::RenderResponse);
                 continue;
             }
             std::array<bool, MaxRendererSessions> buffers_reset{};
@@ -178,7 +175,7 @@ void AudioRenderer::Main(std::stop_token stop_token)
 
             for (u32 index = 0; index < MaxRendererSessions; index++)
             {
-                CommandBuffer & command_buffer{command_buffers[index]};
+                AdspCommandBuffer & command_buffer{command_buffers[index]};
                 CommandListProcessor & command_list_processor{command_list_processors[index]};
 
                 // Unused sessions have no work buffer.
@@ -210,7 +207,7 @@ void AudioRenderer::Main(std::stop_token stop_token)
                 }
             }
 
-            mailbox.Send(Direction::Host, Message::RenderResponse);
+            mailbox.Send(MailboxDirection::Host, Message::RenderResponse);
         }
         break;
 
@@ -220,5 +217,3 @@ void AudioRenderer::Main(std::stop_token stop_token)
         }
     }
 }
-
-} // namespace AudioCore::ADSP::AudioRenderer

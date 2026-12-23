@@ -9,12 +9,14 @@
 #include "core/audio/renderer/performance/performance_manager.h"
 #include "yuzu_common/common_types.h"
 
+struct CommandListHeader;
+struct VoiceState;
+
 namespace AudioCore {
 struct AudioRendererSystemContext;
 
 namespace Renderer {
 class CommandBuffer;
-struct CommandListHeader;
 class VoiceContext;
 class MixContext;
 class EffectContext;
@@ -22,7 +24,6 @@ class SplitterContext;
 class SinkContext;
 class BehaviorInfo;
 class VoiceInfo;
-struct VoiceState;
 class MixInfo;
 class SinkInfoBase;
 

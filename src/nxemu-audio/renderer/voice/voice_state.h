@@ -9,8 +9,6 @@
 #include "nxemu-audio/renderer/fixed_point.h"
 #include "yuzu_common/common_types.h"
 
-namespace AudioCore::Renderer
-{
 // The DSP works on its own copy; the host-side state picks it up on the next update.
 struct VoiceState
 {
@@ -47,5 +45,3 @@ struct VoiceState
     bool voice_dropped;
     s32 loop_count;
 };
-
-} // namespace AudioCore::Renderer

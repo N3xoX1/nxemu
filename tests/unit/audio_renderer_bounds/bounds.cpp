@@ -43,8 +43,8 @@ void Check(bool condition, const char* what) {
 }
 
 // Depop prepare reads its samples and its depop buffer from the processor's work buffer.
-const AudioRenderer::CommandListProcessor& ProcessorFor(std::vector<s32>& workbuffer) {
-    static AudioRenderer::CommandListProcessor processor;
+const CommandListProcessor& ProcessorFor(std::vector<s32>& workbuffer) {
+    static CommandListProcessor processor;
     processor.workbuffer = reinterpret_cast<u8*>(workbuffer.data());
     processor.workbuffer_size = workbuffer.size() * sizeof(s32);
     return processor;

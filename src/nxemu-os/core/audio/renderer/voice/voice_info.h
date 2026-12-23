@@ -16,10 +16,11 @@
 #include "core/audio/renderer/memory/address_info.h"
 #include "yuzu_common/common_types.h"
 
+struct VoiceState;
+
 namespace AudioCore::Renderer {
 class PoolMapper;
 class VoiceContext;
-struct VoiceState;
 
 /**
  * Represents one voice. Voices are essentially noises, and they can be further mixed and have

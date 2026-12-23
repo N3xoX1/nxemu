@@ -9,10 +9,7 @@
 #include "yuzu_common/logging/formatter.h"
 #include <nxemu-module-spec/cpu.h>
 
-namespace AudioCore::Renderer
-{
-
-void CircularBufferSinkCommand::Dump([[maybe_unused]] const AudioRenderer::CommandListProcessor & processor, std::string & string)
+void CircularBufferSinkCommand::Dump([[maybe_unused]] const CommandListProcessor & processor, std::string & string)
 {
     string += fmt::format("CircularBufferSinkCommand\n\tinput_count {} ring size {:04X} ring pos {:04X}\n\tinputs: ", input_count, size, pos);
     for (u32 i = 0; i < input_count; i++)
@@ -22,7 +19,7 @@ void CircularBufferSinkCommand::Dump([[maybe_unused]] const AudioRenderer::Comma
     string += "\n";
 }
 
-void CircularBufferSinkCommand::Process(const AudioRenderer::CommandListProcessor & processor)
+void CircularBufferSinkCommand::Process(const CommandListProcessor & processor)
 {
     constexpr s32 min{std::numeric_limits<s16>::min()};
     constexpr s32 max{std::numeric_limits<s16>::max()};
@@ -45,9 +42,7 @@ void CircularBufferSinkCommand::Process(const AudioRenderer::CommandListProcesso
     }
 }
 
-bool CircularBufferSinkCommand::Verify(const AudioRenderer::CommandListProcessor & processor)
+bool CircularBufferSinkCommand::Verify(const CommandListProcessor & processor)
 {
     return true;
 }
-
-} // namespace AudioCore::Renderer

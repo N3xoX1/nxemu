@@ -10,9 +10,6 @@
 #include "nxemu-audio/renderer/command/effect/reverb.h"
 #include "yuzu_common/logging/formatter.h"
 
-namespace AudioCore::Renderer
-{
-
 constexpr std::array<f32, ReverbState::MaxDelayLines> FdnMaxDelayLineTimes = {
     53.9532470703125f,
     79.19256591796875f,
@@ -387,7 +384,7 @@ static void ApplyReverbEffect(const ReverbParameterVersion2 & params, ReverbStat
     }
 }
 
-void ReverbCommand::Dump([[maybe_unused]] const AudioRenderer::CommandListProcessor & processor, std::string & string)
+void ReverbCommand::Dump([[maybe_unused]] const CommandListProcessor & processor, std::string & string)
 {
     string += fmt::format("ReverbCommand\n\tenabled {} long_size_pre_delay_supported {}\n\tinputs: ", effect_enabled, long_size_pre_delay_supported);
     for (u32 i = 0; i < MaxChannels; i++)
@@ -402,7 +399,7 @@ void ReverbCommand::Dump([[maybe_unused]] const AudioRenderer::CommandListProces
     string += "\n";
 }
 
-void ReverbCommand::Process(const AudioRenderer::CommandListProcessor & processor)
+void ReverbCommand::Process(const CommandListProcessor & processor)
 {
     std::array<std::span<const s32>, MaxChannels> input_buffers{};
     std::array<std::span<s32>, MaxChannels> output_buffers{};
@@ -431,9 +428,7 @@ void ReverbCommand::Process(const AudioRenderer::CommandListProcessor & processo
     ApplyReverbEffect(parameter, *state_, effect_enabled, input_buffers, output_buffers, processor.sample_count);
 }
 
-bool ReverbCommand::Verify(const AudioRenderer::CommandListProcessor & processor)
+bool ReverbCommand::Verify(const CommandListProcessor & processor)
 {
     return true;
 }
-
-} // namespace AudioCore::Renderer

@@ -3,9 +3,6 @@
 
 #include "nxemu-audio/renderer/command/resample/resample.h"
 
-namespace AudioCore::Renderer
-{
-
 static void ResampleLowQuality(std::span<s32> output, std::span<const s16> input, const Common::FixedPoint<49, 15> & sample_rate_ratio, Common::FixedPoint<49, 15> & fraction, const u32 samples_to_write)
 {
     if (sample_rate_ratio == 1.0f)
@@ -890,5 +887,3 @@ void Resample(std::span<s32> output, std::span<const s16> input, const Common::F
         break;
     }
 }
-
-} // namespace AudioCore::Renderer

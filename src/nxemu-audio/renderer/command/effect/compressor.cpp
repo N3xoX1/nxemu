@@ -11,9 +11,6 @@
 #include "nxemu-audio/renderer/fixed_point.h"
 #include "yuzu_common/logging/formatter.h"
 
-namespace AudioCore::Renderer
-{
-
 static void SetCompressorEffectParameter(const CompressorParameterVersion2 & params, CompressorState & state)
 {
     const f32 ratio{1.0f / params.compressor_ratio};
@@ -119,7 +116,7 @@ static void ApplyCompressorEffect(const CompressorParameterVersion2 & params, Co
     }
 }
 
-void CompressorCommand::Dump([[maybe_unused]] const AudioRenderer::CommandListProcessor & processor, std::string & string)
+void CompressorCommand::Dump([[maybe_unused]] const CommandListProcessor & processor, std::string & string)
 {
     string += fmt::format("CompressorCommand\n\tenabled {} \n\tinputs: ", effect_enabled);
     for (s16 i = 0; i < parameter.channel_count; i++)
@@ -134,7 +131,7 @@ void CompressorCommand::Dump([[maybe_unused]] const AudioRenderer::CommandListPr
     string += "\n";
 }
 
-void CompressorCommand::Process(const AudioRenderer::CommandListProcessor & processor)
+void CompressorCommand::Process(const CommandListProcessor & processor)
 {
     std::array<std::span<const s32>, MaxChannels> input_buffers{};
     std::array<std::span<s32>, MaxChannels> output_buffers{};
@@ -162,9 +159,7 @@ void CompressorCommand::Process(const AudioRenderer::CommandListProcessor & proc
     ApplyCompressorEffect(parameter, *state_, effect_enabled, input_buffers, output_buffers, processor.sample_count);
 }
 
-bool CompressorCommand::Verify(const AudioRenderer::CommandListProcessor & processor)
+bool CompressorCommand::Verify(const CommandListProcessor & processor)
 {
     return true;
 }
-
-} // namespace AudioCore::Renderer

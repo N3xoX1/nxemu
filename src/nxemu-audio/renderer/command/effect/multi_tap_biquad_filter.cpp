@@ -9,15 +9,12 @@
 #include "nxemu-audio/renderer/command/effect/biquad_filter.h"
 #include "yuzu_common/logging/log.h"
 
-namespace AudioCore::Renderer
-{
-
-void MultiTapBiquadFilterCommand::Dump([[maybe_unused]] const AudioRenderer::CommandListProcessor & processor, std::string & string)
+void MultiTapBiquadFilterCommand::Dump([[maybe_unused]] const CommandListProcessor & processor, std::string & string)
 {
     string += fmt::format("MultiTapBiquadFilterCommand\n\tinput {:02X}\n\toutput {:02X}\n\tneeds_init ({}, {})\n", input, output, needs_init[0], needs_init[1]);
 }
 
-void MultiTapBiquadFilterCommand::Process(const AudioRenderer::CommandListProcessor & processor)
+void MultiTapBiquadFilterCommand::Process(const CommandListProcessor & processor)
 {
     if (filter_tap_count > MaxBiquadFilters)
     {
@@ -48,9 +45,7 @@ void MultiTapBiquadFilterCommand::Process(const AudioRenderer::CommandListProces
     }
 }
 
-bool MultiTapBiquadFilterCommand::Verify(const AudioRenderer::CommandListProcessor & processor)
+bool MultiTapBiquadFilterCommand::Verify(const CommandListProcessor & processor)
 {
     return true;
 }
-
-} // namespace AudioCore::Renderer

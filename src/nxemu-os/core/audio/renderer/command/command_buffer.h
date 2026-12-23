@@ -10,9 +10,10 @@
 #include "core/audio/renderer/performance/performance_manager.h"
 #include "yuzu_common/common_types.h"
 
-namespace AudioCore::Renderer {
 struct UpsamplerInfo;
 struct VoiceState;
+
+namespace AudioCore::Renderer {
 class EffectInfoBase;
 class ICommandProcessingTimeEstimator;
 class MixInfo;

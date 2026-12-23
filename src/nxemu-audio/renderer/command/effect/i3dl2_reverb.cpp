@@ -9,9 +9,6 @@
 #include "nxemu-audio/renderer/command/effect/i3dl2_reverb.h"
 #include "yuzu_common/logging/formatter.h"
 
-namespace AudioCore::Renderer
-{
-
 constexpr std::array<f32, I3dl2ReverbState::MaxDelayLines> MinDelayLineTimes{
     5.0f,
     6.0f,
@@ -445,7 +442,7 @@ static void ApplyI3dl2ReverbEffect(const I3dl2ReverbParameterVersion1 & params, 
     }
 }
 
-void I3dl2ReverbCommand::Dump([[maybe_unused]] const AudioRenderer::CommandListProcessor & processor, std::string & string)
+void I3dl2ReverbCommand::Dump([[maybe_unused]] const CommandListProcessor & processor, std::string & string)
 {
     string += fmt::format("I3dl2ReverbCommand\n\tenabled {} \n\tinputs: ", effect_enabled);
     for (u32 i = 0; i < parameter.channel_count; i++)
@@ -460,7 +457,7 @@ void I3dl2ReverbCommand::Dump([[maybe_unused]] const AudioRenderer::CommandListP
     string += "\n";
 }
 
-void I3dl2ReverbCommand::Process(const AudioRenderer::CommandListProcessor & processor)
+void I3dl2ReverbCommand::Process(const CommandListProcessor & processor)
 {
     std::array<std::span<const s32>, MaxChannels> input_buffers{};
     std::array<std::span<s32>, MaxChannels> output_buffers{};
@@ -487,9 +484,7 @@ void I3dl2ReverbCommand::Process(const AudioRenderer::CommandListProcessor & pro
     ApplyI3dl2ReverbEffect(parameter, *state_, effect_enabled, input_buffers, output_buffers, processor.sample_count);
 }
 
-bool I3dl2ReverbCommand::Verify(const AudioRenderer::CommandListProcessor & processor)
+bool I3dl2ReverbCommand::Verify(const CommandListProcessor & processor)
 {
     return true;
 }
-
-} // namespace AudioCore::Renderer

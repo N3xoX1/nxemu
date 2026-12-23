@@ -21,17 +21,7 @@
 #include "nxemu-audio/sink/ring_buffer.h"
 #include "yuzu_common/common_types.h"
 
-namespace AudioCore::Sink
-{
-
-enum class StreamType
-{
-    Render,
-    Out,
-    In,
-};
-
-struct SinkBuffer
+struct AudioSinkBuffer
 {
     u64 frames;
     u64 frames_played;
@@ -46,15 +36,15 @@ struct SinkBuffer
 
 // Buffers play in the order they were appended, so IsBufferConsumed must be checked in that
 // order: skipping one leaves the queue stuck until ClearQueue.
-class SinkStream
+class AudioSinkStream
 {
 public:
-    explicit SinkStream(IAudioHost & host_, StreamType type_) :
+    explicit AudioSinkStream(IAudioHost & host_, AudioStreamType type_) :
         host{host_},
         type{type_}
     {
     }
-    virtual ~SinkStream()
+    virtual ~AudioSinkStream()
     {
     }
 
@@ -77,7 +67,7 @@ public:
         return channels;
     }
 
-    StreamType GetType() const
+    AudioStreamType GetType() const
     {
         return type;
     }
@@ -132,7 +122,7 @@ public:
         max_queue_size = ring_size;
     }
 
-    virtual void AppendBuffer(SinkBuffer & buffer, std::span<s16> samples);
+    virtual void AppendBuffer(AudioSinkBuffer & buffer, std::span<s16> samples);
 
     // Audio in only. May return fewer than num_samples.
     virtual std::vector<s16> ReleaseBuffer(u64 num_samples);
@@ -157,7 +147,7 @@ protected:
 
 protected:
     IAudioHost & host;
-    StreamType type;
+    AudioStreamType type;
     std::atomic<u32> system_channels{2};
     // Channels of the hardware stream, changed only while it is stopped
     std::atomic<u32> device_channels{2};
@@ -167,9 +157,9 @@ protected:
 private:
     // Samples stay in the game's layout: 43,690 frames of 5.1 (910 ms), no less time than the
     // stereo queued when 5.1 was mixed down on the way in.
-    Common::RingBuffer<s16, 0x40000> samples_buffer;
-    Common::ReaderWriterQueue<SinkBuffer> queue;
-    SinkBuffer playing_buffer{};
+    RingBuffer<s16, 0x40000> samples_buffer;
+    Common::ReaderWriterQueue<AudioSinkBuffer> queue;
+    AudioSinkBuffer playing_buffer{};
     // The last played (or received) frame of audio, used when the callback underruns
     std::array<s16, MaxChannels> last_frame{};
     // Tracks whether the previous callback underran so resumption ramps smoothly without popping
@@ -190,6 +180,4 @@ private:
     std::mutex release_mutex;
 };
 
-using SinkStreamPtr = std::unique_ptr<SinkStream>;
-
-} // namespace AudioCore::Sink
+using AudioSinkStreamPtr = std::unique_ptr<AudioSinkStream>;

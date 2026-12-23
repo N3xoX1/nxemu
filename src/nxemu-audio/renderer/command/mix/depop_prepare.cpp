@@ -9,10 +9,7 @@
 #include "nxemu-audio/renderer/voice/voice_state.h"
 #include "yuzu_common/logging/formatter.h"
 
-namespace AudioCore::Renderer
-{
-
-void DepopPrepareCommand::Dump([[maybe_unused]] const AudioRenderer::CommandListProcessor & processor, std::string & string)
+void DepopPrepareCommand::Dump([[maybe_unused]] const CommandListProcessor & processor, std::string & string)
 {
     string += fmt::format("DepopPrepareCommand\n\tinputs: ");
     const u32 count{std::min(buffer_count, static_cast<u32>(MaxMixBuffers))};
@@ -23,7 +20,7 @@ void DepopPrepareCommand::Dump([[maybe_unused]] const AudioRenderer::CommandList
     string += "\n";
 }
 
-void DepopPrepareCommand::Process(const AudioRenderer::CommandListProcessor & processor)
+void DepopPrepareCommand::Process(const CommandListProcessor & processor)
 {
     s32 * samples{processor.WorkbufferAt<s32>(previous_samples)};
     s32 * buffer{processor.WorkbufferAt<s32>(depop_buffer)};
@@ -40,9 +37,7 @@ void DepopPrepareCommand::Process(const AudioRenderer::CommandListProcessor & pr
     }
 }
 
-bool DepopPrepareCommand::Verify(const AudioRenderer::CommandListProcessor & processor)
+bool DepopPrepareCommand::Verify(const CommandListProcessor & processor)
 {
     return true;
 }
-
-} // namespace AudioCore::Renderer

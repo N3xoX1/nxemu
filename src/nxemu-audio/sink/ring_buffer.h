@@ -13,9 +13,6 @@
 #include <type_traits>
 #include <vector>
 
-namespace Common
-{
-
 // Single producer, single consumer.
 template <typename T, std::size_t capacity>
 class RingBuffer
@@ -98,5 +95,3 @@ private:
 
     std::array<T, capacity> m_data;
 };
-
-} // namespace Common

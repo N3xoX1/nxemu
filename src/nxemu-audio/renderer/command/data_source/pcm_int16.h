@@ -9,19 +9,13 @@
 #include "nxemu-audio/renderer/command/icommand.h"
 #include "yuzu_common/common_types.h"
 
-namespace AudioCore::ADSP::AudioRenderer
-{
 class CommandListProcessor;
-}
-
-namespace AudioCore::Renderer
-{
 
 struct PcmInt16DataSourceVersion1Command : CommandHeader
 {
-    void Dump(const AudioRenderer::CommandListProcessor & processor, std::string & string);
-    void Process(const AudioRenderer::CommandListProcessor & processor);
-    bool Verify(const AudioRenderer::CommandListProcessor & processor);
+    void Dump(const CommandListProcessor & processor, std::string & string);
+    void Process(const CommandListProcessor & processor);
+    bool Verify(const CommandListProcessor & processor);
 
     SrcQuality src_quality;
     s16 output_index;
@@ -36,9 +30,9 @@ struct PcmInt16DataSourceVersion1Command : CommandHeader
 
 struct PcmInt16DataSourceVersion2Command : CommandHeader
 {
-    void Dump(const AudioRenderer::CommandListProcessor & processor, std::string & string);
-    void Process(const AudioRenderer::CommandListProcessor & processor);
-    bool Verify(const AudioRenderer::CommandListProcessor & processor);
+    void Dump(const CommandListProcessor & processor, std::string & string);
+    void Process(const CommandListProcessor & processor);
+    bool Verify(const CommandListProcessor & processor);
 
     SrcQuality src_quality;
     s16 output_index;
@@ -50,5 +44,3 @@ struct PcmInt16DataSourceVersion2Command : CommandHeader
     std::array<WaveBufferVersion2, MaxWaveBuffers> wave_buffers;
     WorkbufferOffset voice_state{NoWorkbufferOffset}; // Written back to the game after each call
 };
-
-} // namespace AudioCore::Renderer

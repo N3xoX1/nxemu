@@ -38,7 +38,7 @@ Result IAudioRendererManager::OpenAudioRenderer(
     InCopyHandle<Kernel::KProcess> process_handle, ClientAppletResourceUserId aruid) {
     LOG_DEBUG(Service_Audio, "called");
 
-    if (impl->GetSessionCount() + 1 > AudioCore::MaxRendererSessions) {
+    if (impl->GetSessionCount() + 1 > MaxRendererSessions) {
         LOG_ERROR(Service_Audio, "Too many AudioRenderer sessions open!");
         R_THROW(Audio::ResultOutOfSessions);
     }

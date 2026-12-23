@@ -9,24 +9,24 @@ extern IModuleSettings * g_settings;
 
 AudioSettings audioSettings{};
 
-const char * AudioEngineToString(AudioCore::Sink::AudioEngine value)
+const char * AudioEngineToString(AudioEngine value)
 {
     switch (value)
     {
-    case AudioCore::Sink::AudioEngine::Auto: return "auto";
-    case AudioCore::Sink::AudioEngine::Cubeb: return "cubeb";
-    case AudioCore::Sink::AudioEngine::Sdl2: return "sdl2";
-    case AudioCore::Sink::AudioEngine::Null: return "null";
+    case AudioEngine::Auto: return "auto";
+    case AudioEngine::Cubeb: return "cubeb";
+    case AudioEngine::Sdl2: return "sdl2";
+    case AudioEngine::Null: return "null";
     }
     return "auto";
 }
 
-AudioCore::Sink::AudioEngine AudioEngineFromString(std::string_view str)
+AudioEngine AudioEngineFromString(std::string_view str)
 {
-    if (str == "cubeb") return AudioCore::Sink::AudioEngine::Cubeb;
-    if (str == "sdl2") return AudioCore::Sink::AudioEngine::Sdl2;
-    if (str == "null") return AudioCore::Sink::AudioEngine::Null;
-    return AudioCore::Sink::AudioEngine::Auto;
+    if (str == "cubeb") return AudioEngine::Cubeb;
+    if (str == "sdl2") return AudioEngine::Sdl2;
+    if (str == "null") return AudioEngine::Null;
+    return AudioEngine::Auto;
 }
 
 namespace
@@ -47,7 +47,7 @@ public:
     AudioSetting(const char * id, const char * path, bool * val, bool defaultValue);
     AudioSetting(const char * id, const char * path, std::string * val, const char * defaultValue);
     AudioSetting(const char * id, const char * path, uint8_t * val, int32_t defaultValue, int32_t minValue, int32_t maxValue);
-    AudioSetting(const char * id, const char * path, AudioCore::Sink::AudioEngine * val, AudioCore::Sink::AudioEngine defaultValue);
+    AudioSetting(const char * id, const char * path, AudioEngine * val, AudioEngine defaultValue);
 
     const char * identifier;
     const char * json_path;
@@ -63,19 +63,19 @@ public:
         bool boolValue;
         const char * stringValue;
         int32_t intValue;
-        AudioCore::Sink::AudioEngine audioEngine;
+        AudioEngine audioEngine;
     } defaults;
     union
     {
         bool * boolValue;
         std::string * stringValue;
         uint8_t * u8Value;
-        AudioCore::Sink::AudioEngine * audioEngine;
+        AudioEngine * audioEngine;
     } value;
 };
 
 AudioSetting settings[] = {
-    {NXAudioSetting::SinkId, "audio\\sink_id", &audioSettings.sink_id, AudioCore::Sink::AudioEngine::Auto},
+    {NXAudioSetting::SinkId, "audio\\sink_id", &audioSettings.sink_id, AudioEngine::Auto},
     {NXAudioSetting::OutputDeviceId, "audio\\output_device_id", &audioSettings.output_device_id, "auto"},
     {NXAudioSetting::InputDeviceId, "audio\\input_device_id", &audioSettings.input_device_id, "auto"},
     {NXAudioSetting::Volume, "audio\\volume", &audioSettings.volume, 100, 0, 200},
@@ -101,7 +101,7 @@ void LoadStoreSetting(const AudioSetting & setting, const char * id)
         ApplyRangedU8(setting, g_settings->GetInt(id));
         break;
     case SettingType::AudioEngine:
-        *setting.value.audioEngine = static_cast<AudioCore::Sink::AudioEngine>(g_settings->GetInt(id));
+        *setting.value.audioEngine = static_cast<AudioEngine>(g_settings->GetInt(id));
         break;
     }
 }
@@ -285,7 +285,7 @@ AudioSetting::AudioSetting(const char * id, const char * path, uint8_t * val, in
     value.u8Value = val;
 }
 
-AudioSetting::AudioSetting(const char * id, const char * path, AudioCore::Sink::AudioEngine * val, AudioCore::Sink::AudioEngine defaultValue) :
+AudioSetting::AudioSetting(const char * id, const char * path, AudioEngine * val, AudioEngine defaultValue) :
     identifier(id),
     json_path(path),
     settingType(SettingType::AudioEngine)

@@ -13,13 +13,7 @@
 #include "nxemu-audio/renderer/fixed_point.h"
 #include "yuzu_common/common_types.h"
 
-namespace AudioCore::ADSP::AudioRenderer
-{
 class CommandListProcessor;
-}
-
-namespace AudioCore::Renderer
-{
 
 enum class LightLimiterProcessingMode : u8
 {
@@ -69,9 +63,9 @@ static_assert(sizeof(LightLimiterStatistics) == 0x30, "LightLimiterStatistics ha
 
 struct LightLimiterVersion1Command : CommandHeader
 {
-    void Dump(const AudioRenderer::CommandListProcessor & processor, std::string & string);
-    void Process(const AudioRenderer::CommandListProcessor & processor);
-    bool Verify(const AudioRenderer::CommandListProcessor & processor);
+    void Dump(const CommandListProcessor & processor, std::string & string);
+    void Process(const CommandListProcessor & processor);
+    bool Verify(const CommandListProcessor & processor);
 
     std::array<s16, MaxChannels> inputs;
     std::array<s16, MaxChannels> outputs;
@@ -83,9 +77,9 @@ struct LightLimiterVersion1Command : CommandHeader
 
 struct LightLimiterVersion2Command : CommandHeader
 {
-    void Dump(const AudioRenderer::CommandListProcessor & processor, std::string & string);
-    void Process(const AudioRenderer::CommandListProcessor & processor);
-    bool Verify(const AudioRenderer::CommandListProcessor & processor);
+    void Dump(const CommandListProcessor & processor, std::string & string);
+    void Process(const CommandListProcessor & processor);
+    bool Verify(const CommandListProcessor & processor);
 
     std::array<s16, MaxChannels> inputs;
     std::array<s16, MaxChannels> outputs;
@@ -95,5 +89,3 @@ struct LightLimiterVersion2Command : CommandHeader
     WorkbufferOffset result_state{NoWorkbufferOffset}; // Sent back to the sysmodule
     bool effect_enabled;
 };
-
-} // namespace AudioCore::Renderer
