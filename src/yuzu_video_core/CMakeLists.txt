@@ -285,6 +285,7 @@ add_library(video_core STATIC
     renderer_vulkan/blit_image.cpp
     renderer_vulkan/blit_image.h
     renderer_vulkan/descriptor_lookup.h
+    renderer_vulkan/numeric_type_variants.h
     renderer_vulkan/descriptor_limits.h
     renderer_vulkan/descriptor_copy_cache.h
     renderer_vulkan/descriptor_payload.h

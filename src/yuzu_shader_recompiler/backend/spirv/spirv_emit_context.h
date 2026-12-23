@@ -51,11 +51,15 @@ struct TextureDefinition {
     u32 attachment_read_slot{NO_ATTACHMENT_READ};
 
     static constexpr u32 NO_ATTACHMENT_READ = ~0U;
+
+    TextureNumericType numeric_type{};
 };
 
 struct TextureBufferDefinition {
     Id id;
+    Id image_type;
     u32 count;
+    TextureNumericType numeric_type;
 };
 
 struct ImageBufferDefinition {
@@ -315,7 +319,6 @@ public:
     Id output_f32{};
     Id output_u32{};
 
-    Id image_buffer_type{};
     Id image_u32{};
 
     /// Pointer to one view of a texel buffer descriptor, which holds two when

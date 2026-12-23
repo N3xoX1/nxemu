@@ -82,9 +82,10 @@ public:
     }
 
     /// GPU thread. The slot of the host sampler a guest sampler resolves to.
-    [[nodiscard]] u32 SamplerSlot(u32 sampler_index, bool default_anisotropy, VkSampler handle) {
+    [[nodiscard]] u32 SamplerSlot(u32 sampler_index, VideoCommon::Bindless::SamplerVariant variant,
+                                  VkSampler handle) {
         const VideoCommon::Bindless::SlotLookup lookup =
-            samplers.Acquire(sampler_index, default_anisotropy);
+            samplers.Acquire(sampler_index, variant);
         if (lookup.write) [[unlikely]] {
             writes.push_back(Write{
                 .image_view = VK_NULL_HANDLE,

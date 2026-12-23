@@ -204,6 +204,8 @@ public:
 
     u32 ReadTextureSamples(u32 handle) override;
 
+    Shader::TextureNumericType ReadTextureNumericType(u32 handle) override;
+
     u32 ReadViewportTransformState() override;
 
     std::optional<Shader::ReplaceConstant> GetReplaceConstBuffer(u32 bank, u32 offset) override;
@@ -242,6 +244,8 @@ public:
     bool IsTexturePixelFormatInteger(u32 handle) override;
 
     u32 ReadTextureSamples(u32 handle) override;
+
+    Shader::TextureNumericType ReadTextureNumericType(u32 handle) override;
 
     u32 ReadViewportTransformState() override;
 
@@ -345,6 +349,8 @@ public:
 
     [[nodiscard]] u32 ReadTextureSamples(u32 handle) override;
 
+    [[nodiscard]] Shader::TextureNumericType ReadTextureNumericType(u32 handle) override;
+
     [[nodiscard]] u32 ReadViewportTransformState() override;
 
     [[nodiscard]] u32 LocalMemorySize() const override;
@@ -370,6 +376,8 @@ private:
     std::string compilation_identity,program_digest;
     size_t program_bytes{};
     std::optional<bool> reuse_hle;
+    [[nodiscard]] bool HoldsTextureNumericType(const Shader::TextureHandleSource& source) const;
+
     std::optional<ShaderProfile::AskedQuestions> asked;
     bool asking_texture{};
     bool reuse_proof_complete{},reuse_viewport_queried{},reuse_relative_safe{},reuse_missing_pool{};

@@ -242,7 +242,7 @@ bool Passes(const std::array<vk::ShaderModule, NUM_STAGES>& modules,
     return true;
 }
 
-using ConfigureFuncPtr = void (*)(GraphicsPipeline*, bool);
+using ConfigureFuncPtr = GraphicsPipeline* (*)(GraphicsPipeline*, bool, bool, bool);
 
 template <typename Spec, typename... Specs>
 ConfigureFuncPtr FindSpec(const std::array<vk::ShaderModule, NUM_STAGES>& modules,
@@ -834,10 +834,36 @@ GraphicsPipeline::GraphicsPipeline(
             }
         }
     }
+    // Collect descriptors whose numeric type was queried from the bound texture.
+    {
+        boost::container::small_vector<NumericTypeBinding, 4> bindings;
+        u32 view_index{};
+        if (vtg) {
+            CollectNumericTypeBindings(vtg->stages[VtgPipelineInfo::VERTEX].guest_info, false,
+                                       view_index, bindings);
+            CollectNumericTypeBindings(vtg->stages[VtgPipelineInfo::GEOMETRY].guest_info, false,
+                                       view_index, bindings);
+            CollectNumericTypeBindings(StageInfo(NUM_STAGES - 1), false, view_index, bindings);
+        } else {
+            const bool skip_direct = runtime_image_count != 0;
+            for (u32 mask = enabled_stage_mask; mask != 0; mask &= mask - 1) {
+                const size_t stage = static_cast<size_t>(std::countr_zero(mask));
+                CollectNumericTypeBindings(StageInfo(stage), skip_direct, view_index, bindings);
+            }
+        }
+        ASSERT(view_index == num_image_elements - num_runtime_image_elements);
+        if (!bindings.empty()) {
+            numeric_variants = std::make_unique<NumericVariants>();
+            numeric_variants->bindings = std::move(bindings);
+        }
+    }
     // Select the configuration before queuing the native build. The worker can release the
     // SPIR-V modules as soon as pipeline creation completes, including on the failure path.
     if (vtg) {
-        configure_func = [](GraphicsPipeline* pl, bool is_indexed) { pl->ConfigureVtg(is_indexed); };
+        configure_func = [](GraphicsPipeline* pl, bool is_indexed, bool is_indirect,
+                            bool reject_on_mismatch) {
+            return pl->ConfigureVtg(is_indexed, is_indirect, reject_on_mismatch);
+        };
     } else {
         configure_func = ConfigureFunc(spv_modules, *build_stage_infos);
     }
@@ -994,7 +1020,59 @@ GraphicsPipeline::GraphicsPipeline(
     }
 }
 
-void GraphicsPipeline::Configure(bool is_indexed, bool is_indirect) {
+bool GraphicsPipeline::NumericTypesMatch(
+    std::span<const VideoCommon::ImageViewInOut> views) const noexcept {
+    return !numeric_variants || numeric_variants->Matches(
+        [&](u32 index, Shader::TextureNumericType expected) noexcept {
+            const VideoCommon::ImageViewId id = views[index].id;
+            if (id == VideoCommon::NULL_IMAGE_VIEW_ID) {
+                return expected;
+            }
+            return PixelFormatNumericType(texture_cache.GetImageView(id).format);
+        });
+}
+
+GraphicsPipeline* GraphicsPipeline::ResolveNumericVariant(
+    std::span<const VideoCommon::ImageViewInOut> views) {
+    if (!numeric_variants->builder) {
+        return this;
+    }
+    return numeric_variants->FindOrBuild(
+        [&](u32 index, Shader::TextureNumericType expected) noexcept {
+            const VideoCommon::ImageViewId id = views[index].id;
+            if (id == VideoCommon::NULL_IMAGE_VIEW_ID) {
+                return expected;
+            }
+            return PixelFormatNumericType(texture_cache.GetImageView(id).format);
+        },
+        [&] { return numeric_variants->builder(key); });
+}
+
+void GraphicsPipeline::ForwardDrawState(GraphicsPipeline& target) const noexcept {
+    target.SetEngine(maxwell3d, gpu_memory);
+    target.SetBlocks(*ir_draw);
+    if (vtg) {
+        target.SetVtgInstanceCount(vtg->instance_count);
+        target.SetVtgIndirect(vtg->indirect, vtg->indirect_instance_mask);
+    } else if (xfb) {
+        target.SetVtgInstanceCount(xfb->instance_count);
+    }
+}
+
+GraphicsPipeline* GraphicsPipeline::Configure(bool is_indexed, bool is_indirect) {
+    if (numeric_variants && numeric_variants->active) [[unlikely]] {
+        GraphicsPipeline* const active = numeric_variants->active;
+        ForwardDrawState(*active);
+        if (GraphicsPipeline* const result = active->ConfigureSelf(is_indexed, is_indirect, true)) {
+            return result;
+        }
+        numeric_variants->active = nullptr;
+    }
+    return ConfigureSelf(is_indexed, is_indirect, false);
+}
+
+GraphicsPipeline* GraphicsPipeline::ConfigureSelf(bool is_indexed, bool is_indirect,
+                                                  bool reject_on_mismatch) {
     if ((device.GetMaxVertexInputAttributes() < Maxwell::NumVertexAttributes ||
          device.GetMaxVertexInputBindings() < Maxwell::NumVertexArrays) &&
         buffer_cache.runtime.SetVertexBindingMap(vertex_input_mapping.bindings)) {
@@ -1031,12 +1109,14 @@ void GraphicsPipeline::Configure(bool is_indexed, bool is_indirect) {
         if (dep_tracking) [[unlikely]] {
             record_deps();
         }
-        return;
+        return this;
     }
-    configure_func(this, is_indexed);
-    if (dep_tracking) [[unlikely]] {
+    GraphicsPipeline* const result =
+        configure_func(this, is_indexed, is_indirect, reject_on_mismatch);
+    if (result == this && dep_tracking) [[unlikely]] {
         record_deps();
     }
+    return result;
 }
 
 void GraphicsPipeline::EndDraw() noexcept {
@@ -1111,7 +1191,8 @@ u64 GraphicsPipeline::BindlessMisses() const noexcept {
 }
 
 template <typename Spec>
-void GraphicsPipeline::ConfigureImpl(bool is_indexed) {
+GraphicsPipeline* GraphicsPipeline::ConfigureImpl(bool is_indexed, bool is_indirect,
+                                                  bool reject_on_mismatch) {
     // A texture that found no bindless slot read the null one: such a set is resolved again
     const u64 bindless_misses = BindlessMisses();
     // Before the draw marks what it writes
@@ -1148,7 +1229,7 @@ void GraphicsPipeline::ConfigureImpl(bool is_indexed) {
     const bool use_large_cache = !Spec::has_texture_buffers && !Spec::has_image_buffers &&
                                  !Spec::has_images && views.size() > 64 && !xfb && !vtg &&
                                  image_write_stages == 0 && attachment_read_kinds.empty() &&
-                                 !ScaleTrace::Active();
+                                 !ScaleTrace::Active() && !numeric_variants;
     // Pipelines with large descriptor arrays reuse the descriptors of an earlier draw of the same
     // frame that read the same texture handles, with the same tables, images and render targets.
     if (use_large_cache && !cache.large_cache) {
@@ -1517,6 +1598,32 @@ void GraphicsPipeline::ConfigureImpl(bool is_indexed) {
             }
         }
     }
+    if (numeric_variants) [[unlikely]] {
+        // The binding is cleared when the views were resolved again after the cached ones
+        if (!reuse_descriptors || cached_view_binding == 0 ||
+            !numeric_variants->verified_cached_views) {
+            if (!NumericTypesMatch(views)) {
+                numeric_variants->verified_cached_views = false;
+                if (reject_on_mismatch) {
+                    return nullptr;
+                }
+                if (!numeric_variants->is_variant) {
+                    GraphicsPipeline* const variant = ResolveNumericVariant(views);
+                    if (!variant || variant->IsFailed()) {
+                        return nullptr;
+                    }
+                    if (variant != this) {
+                        // A variant built from newer handles is not the one to try first
+                        numeric_variants->active = variant->NumericTypesMatch(views) ? variant : nullptr;
+                        ForwardDrawState(*variant);
+                        return variant->ConfigureSelf(is_indexed, is_indirect, false);
+                    }
+                }
+            } else {
+                numeric_variants->verified_cached_views = cached_view_binding != 0;
+            }
+        }
+    }
     }
     if (!attachment_read_kinds.empty()) {
         attachment_reads = SelectAttachmentReads(std::span(views.data(), views.size()));
@@ -1742,6 +1849,7 @@ void GraphicsPipeline::ConfigureImpl(bool is_indexed) {
     } else {
         UnpublishBindings();
     }
+    return this;
 }
 
 void GraphicsPipeline::BindStorageBuffers(size_t stage) {
@@ -1785,14 +1893,17 @@ void GraphicsPipeline::BindTextureBuffers(size_t stage,
     const auto add_buffer{[&](const auto& desc) {
         constexpr bool is_image = std::is_same_v<decltype(desc), const ImageBufferDescriptor&>;
         for (u32 i = 0; i < desc.count; ++i) {
+            ImageView& image_view{texture_cache.GetImageView(views_it->id)};
+            VideoCore::Surface::PixelFormat format{image_view.format};
             bool is_written{false};
             if constexpr (is_image) {
                 is_written = desc.is_written;
+                if (desc.is_integer) {
+                    format = VideoCore::Surface::UnsignedFormat32(format);
+                }
             }
-            ImageView& image_view{texture_cache.GetImageView(views_it->id)};
             buffer_cache.BindGraphicsTextureBuffer(stage, index, image_view.GpuAddr(),
-                                                   image_view.BufferSize(), image_view.format,
-                                                   is_written);
+                                                   image_view.BufferSize(), format, is_written);
             ++index;
             ++views_it;
         }
@@ -2042,6 +2153,15 @@ bool GraphicsPipeline::ConfigurePublished(bool is_indexed, bool is_indirect) {
         const TextureRefresh refresh = RefreshTextures(prepare_all, changes.view_binding);
         if (refresh == TextureRefresh::Failed) {
             return false;
+        }
+        if ((refresh == TextureRefresh::Changed || changes.view_binding) && numeric_variants)
+            [[unlikely]] {
+            if (!NumericTypesMatch(cache.descriptor_views)) {
+                numeric_variants->verified_cached_views = false;
+                UnpublishBindings();
+                return false;
+            }
+            numeric_variants->verified_cached_views = true;
         }
         // The same view may have another host handle, after a rescale
         push_images = refresh == TextureRefresh::Changed || changes.view_binding;
@@ -2483,7 +2603,8 @@ u32 GraphicsPipeline::SelectAttachmentReads(std::span<VideoCommon::ImageViewInOu
     return reads;
 }
 
-void GraphicsPipeline::ConfigureVtg(bool is_indexed) {
+GraphicsPipeline* GraphicsPipeline::ConfigureVtg(bool is_indexed, bool is_indirect,
+                                                 bool reject_on_mismatch) {
     using Shader::VTG_LOCAL_SIZE;
     namespace DrawInfo = Shader::VtgDrawInfo;
     static constexpr size_t FRAGMENT_STAGE = 4;
@@ -2613,6 +2734,22 @@ void GraphicsPipeline::ConfigureVtg(bool is_indexed) {
     ASSERT(view_index == views.size());
     ASSERT(sampler_index == samplers.size());
     texture_cache.FillGraphicsImageViews<true>(std::span(views.data(), views.size()));
+    if (numeric_variants && !NumericTypesMatch(views)) [[unlikely]] {
+        if (reject_on_mismatch) {
+            return nullptr;
+        }
+        if (!numeric_variants->is_variant) {
+            GraphicsPipeline* const variant = ResolveNumericVariant(views);
+            if (!variant || variant->IsFailed()) {
+                return nullptr;
+            }
+            if (variant != this) {
+                numeric_variants->active = variant->NumericTypesMatch(views) ? variant : nullptr;
+                ForwardDrawState(*variant);
+                return variant->ConfigureSelf(is_indexed, is_indirect, false);
+            }
+        }
+    }
 
     VideoCommon::ImageViewInOut* texture_buffer_it{views.data()};
     for (const auto& [stage, info_pointer] : stages) {
@@ -2621,14 +2758,17 @@ void GraphicsPipeline::ConfigureVtg(bool is_indexed) {
         const auto add_buffer{[&](const auto& desc) {
             constexpr bool is_image = std::is_same_v<decltype(desc), const ImageBufferDescriptor&>;
             for (u32 i = 0; i < desc.count; ++i) {
+                ImageView& image_view{texture_cache.GetImageView(texture_buffer_it->id)};
+                VideoCore::Surface::PixelFormat format{image_view.format};
                 bool is_written{false};
                 if constexpr (is_image) {
                     is_written = desc.is_written;
+                    if (desc.is_integer) {
+                        format = VideoCore::Surface::UnsignedFormat32(format);
+                    }
                 }
-                ImageView& image_view{texture_cache.GetImageView(texture_buffer_it->id)};
                 buffer_cache.BindGraphicsTextureBuffer(stage, index, image_view.GpuAddr(),
-                                                       image_view.BufferSize(), image_view.format,
-                                                       is_written);
+                                                       image_view.BufferSize(), format, is_written);
                 ++index;
                 ++texture_buffer_it;
             }
@@ -3001,6 +3141,7 @@ void GraphicsPipeline::ConfigureVtg(bool is_indexed) {
         state.index_offset = index_offset;
         state.index_count = static_cast<u32>(total_primitives) * indices_per_primitive;
     }
+    return this;
 }
 
 void GraphicsPipeline::ConfigureTransformFeedback(bool is_indexed) {

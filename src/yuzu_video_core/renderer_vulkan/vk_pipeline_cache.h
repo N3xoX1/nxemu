@@ -227,7 +227,11 @@ private:
     std::unique_ptr<GraphicsPipeline> CreateGraphicsPipeline(
         ShaderPools& pools, const GraphicsPipelineCacheKey& key,
         std::span<Shader::Environment* const> envs, PipelineStatistics* statistics,
-        bool build_in_parallel, const std::function<bool()>* skip_build = nullptr);
+        bool build_in_parallel, const std::function<bool()>* skip_build = nullptr,
+        bool is_numeric_variant = false);
+
+    std::unique_ptr<GraphicsPipeline> BuildGraphicsNumericVariant(
+        const GraphicsPipelineCacheKey& key);
 
     std::unique_ptr<ComputePipeline> CreateComputePipeline(
         const VideoCommon::IR::ComputeCommand& command, const ComputePipelineCacheKey& key,
@@ -237,7 +241,11 @@ private:
                                                            const ComputePipelineCacheKey& key,
                                                            Shader::Environment& env,
                                                            PipelineStatistics* statistics,
-                                                           bool build_in_parallel);
+                                                           bool build_in_parallel,
+                                                           bool is_numeric_variant = false);
+
+    std::unique_ptr<ComputePipeline> BuildComputeNumericVariant(
+        const ComputePipelineCacheKey& key, const VideoCommon::IR::ComputeCommand& command);
 
     void SerializeVulkanPipelineCache(const std::filesystem::path& filename,
                                       const vk::PipelineCache& pipeline_cache, u32 cache_version);

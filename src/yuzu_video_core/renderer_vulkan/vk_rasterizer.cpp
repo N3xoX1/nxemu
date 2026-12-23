@@ -261,7 +261,10 @@ void RasterizerVulkan::PrepareDraw(DrawArguments arguments, Func&& draw_func) {
                           .gpu_mapping_gen = gpu_memory ? gpu_memory->MappingGeneration() : 0,
                       });
     }
-    pipeline->Configure(is_indexed, is_indirect_draw);
+    pipeline = pipeline->Configure(is_indexed, is_indirect_draw);
+    if (!pipeline) {
+        return;
+    }
     image_write_stages |= pipeline->ImageWriteStages();
 
     UpdateDynamicStates(blocks);
@@ -823,7 +826,7 @@ void RasterizerVulkan::DispatchCompute(const VideoCommon::IR::ComputeCommand& co
     FlushWork(nullptr);
     gpu_memory->FlushCaching();
 
-    ComputePipeline* const pipeline{pipeline_cache.CurrentComputePipeline(command)};
+    ComputePipeline* pipeline{pipeline_cache.CurrentComputePipeline(command)};
     if (!pipeline) {
         return;
     }
@@ -855,8 +858,11 @@ void RasterizerVulkan::DispatchCompute(const VideoCommon::IR::ComputeCommand& co
                       });
     }
     ComputeDispatchAccesses& dispatch_accesses = compute_accesses;
-    pipeline->Configure(command, *gpu_memory, scheduler, buffer_cache, texture_cache,
-                        dispatch_accesses);
+    pipeline = pipeline->Configure(command, *gpu_memory, scheduler, buffer_cache, texture_cache,
+                                   dispatch_accesses);
+    if (!pipeline) {
+        return;
+    }
     // Converting or rescaling an image draws it, which leaves a render pass open
     end_render_pass();
     // Compute write visibility is published lazily by Scheduler::PendingCompute() on the first

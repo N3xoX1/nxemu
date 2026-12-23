@@ -1596,6 +1596,59 @@ u32 ReadTextureSamples(Environment& env, const ConstBufferAddr& cbuf) {
     return env.ReadTextureQuery(TextureQuerySource(cbuf), TextureQueryKind::Samples);
 }
 
+TextureNumericType ReadTextureNumericType(Environment& env, const ConstBufferAddr& cbuf) {
+    return static_cast<TextureNumericType>(env.ReadTextureQuery(TextureQuerySource(cbuf), TextureQueryKind::Numeric));
+}
+
+// The texture instruction that a value is a component of, or null.
+const IR::Inst* TexelOfComponent(const IR::Value& value) {
+    const IR::Inst* const component{value.TryInstRecursive()};
+    if (!component || component->GetOpcode() != IR::Opcode::CompositeExtractF32x4) {
+        return nullptr;
+    }
+    const IR::Inst* const texel{component->Arg(0).TryInstRecursive()};
+    return texel && IsTextureInstruction(*texel) ? texel : nullptr;
+}
+
+// The texture instructions with a component used as raw bits, or only copied to the color targets.
+// Integer texels are always read this way: a component that goes through float operations comes
+// from a float texture.
+std::unordered_set<const IR::Inst*> FindRawTexelReads(IR::Program& program) {
+    std::unordered_set<const IR::Inst*> reads;
+    std::unordered_set<const IR::Inst*> copied;
+    std::unordered_set<const IR::Inst*> computed;
+    for (IR::Block* const block : program.post_order_blocks) {
+        for (const IR::Inst& inst : block->Instructions()) {
+            // Registers hold raw bits: every component is cast to be written to one. Constant
+            // propagation leaves these casts unused when the reads are float operations.
+            const IR::Opcode opcode{inst.GetOpcode()};
+            if (opcode == IR::Opcode::Identity || (!inst.HasUses() && !inst.MayHaveSideEffects())) {
+                continue;
+            }
+            if (opcode == IR::Opcode::BitCastU32F32) {
+                if (const IR::Inst* const texel{TexelOfComponent(inst.Arg(0))}) {
+                    reads.insert(texel);
+                }
+                continue;
+            }
+            if (program.stage != Stage::Fragment) {
+                continue;
+            }
+            for (size_t arg = 0; arg < inst.NumArgs(); ++arg) {
+                if (const IR::Inst* const texel{TexelOfComponent(inst.Arg(arg))}) {
+                    (opcode == IR::Opcode::SetFragColor ? copied : computed).insert(texel);
+                }
+            }
+        }
+    }
+    for (const IR::Inst* const texel : copied) {
+        if (!computed.contains(texel)) {
+            reads.insert(texel);
+        }
+    }
+    return reads;
+}
+
 TexturePixelFormat ReadTexturePixelFormat(Environment& env, const ConstBufferAddr& cbuf) {
     return static_cast<TexturePixelFormat>(env.ReadTextureQuery(TextureQuerySource(cbuf), TextureQueryKind::Format));
 }
@@ -1643,7 +1696,7 @@ public:
           texture_descriptors{texture_descriptors_}, image_descriptors{image_descriptors_} {}
 
     u32 Add(const TextureBufferDescriptor& desc) {
-        return Add(texture_buffer_descriptors, desc, [&desc](const auto& existing) {
+        const u32 index{Add(texture_buffer_descriptors, desc, [&desc](const auto& existing) {
             return desc.cbuf_index == existing.cbuf_index &&
                    desc.cbuf_offset == existing.cbuf_offset &&
                    desc.shift_left == existing.shift_left &&
@@ -1655,7 +1708,11 @@ public:
                    desc.mask == existing.mask && desc.secondary_mask == existing.secondary_mask &&
                    desc.has_secondary == existing.has_secondary &&
                    desc.extra_terms == existing.extra_terms && desc.sources == existing.sources;
-        });
+        })};
+        texture_buffer_descriptors[index].numeric_type_from_binding |=
+            desc.numeric_type_from_binding;
+        MergeNumericType(texture_buffer_descriptors[index].numeric_type, desc.numeric_type);
+        return index;
     }
 
     u32 Add(const ImageBufferDescriptor& desc) {
@@ -1694,6 +1751,8 @@ public:
         texture_descriptors[index].is_multisample |= desc.is_multisample;
         texture_descriptors[index].samples_from_binding |= desc.samples_from_binding;
         texture_descriptors[index].dimensions_only &= desc.dimensions_only;
+        texture_descriptors[index].numeric_type_from_binding |= desc.numeric_type_from_binding;
+        MergeNumericType(texture_descriptors[index].numeric_type, desc.numeric_type);
         return index;
     }
 
@@ -1713,6 +1772,13 @@ public:
     }
 
 private:
+    // Only the accesses that read raw bits know the type
+    static void MergeNumericType(TextureNumericType& type, TextureNumericType other) {
+        if (type == TextureNumericType::Float) {
+            type = other;
+        }
+    }
+
     template <typename Descriptors, typename Descriptor, typename Func>
     static u32 Add(Descriptors& descriptors, const Descriptor& desc, Func&& pred) {
         // TODO: Handle arrays
@@ -1937,6 +2003,7 @@ void TexturePass(Environment& env, IR::Program& program, const HostTranslateInfo
                                            .is_direct = true};
         }
     }
+    const std::unordered_set<const IR::Inst*> raw_texel_reads{FindRawTexelReads(program)};
     Descriptors descriptors{
         program.info.texture_buffer_descriptors,
         program.info.image_buffer_descriptors,
@@ -2058,7 +2125,14 @@ void TexturePass(Environment& env, IR::Program& program, const HostTranslateInfo
             }
             break;
         }
-        default:
+        default: {
+            // Several textures behind one access may not agree: they stay float
+            const bool asks_numeric_type{raw_texel_reads.contains(inst) && flags.is_depth == 0 &&
+                                         SameStaticHandle(cbuf, cbuf) && !cbuf.is_direct &&
+                                         texture_inst.sources.empty()};
+            const TextureNumericType numeric_type{asks_numeric_type
+                                                      ? ReadTextureNumericType(env, cbuf)
+                                                      : TextureNumericType::Float};
             if (flags.type == TextureType::Buffer) {
                 index = descriptors.Add(TextureBufferDescriptor{
                     .has_secondary = cbuf.has_secondary,
@@ -2075,6 +2149,8 @@ void TexturePass(Environment& env, IR::Program& program, const HostTranslateInfo
                     .secondary_mask = cbuf.secondary_mask,
                     .extra_terms = cbuf.extra_terms,
                     .sources = texture_inst.sources,
+                    .numeric_type_from_binding = asks_numeric_type,
+                    .numeric_type = numeric_type,
                 });
             } else {
                 index = descriptors.Add(TextureDescriptor{
@@ -2102,9 +2178,12 @@ void TexturePass(Environment& env, IR::Program& program, const HostTranslateInfo
                     .sources = texture_inst.sources,
                     .samples_from_binding = samples_from_binding,
                     .dimensions_only = inst->GetOpcode() == IR::Opcode::ImageQueryDimensions,
+                    .numeric_type_from_binding = asks_numeric_type,
+                    .numeric_type = numeric_type,
                 });
             }
             break;
+        }
         }
         flags.descriptor_index.Assign(index);
         inst->SetFlags(flags);

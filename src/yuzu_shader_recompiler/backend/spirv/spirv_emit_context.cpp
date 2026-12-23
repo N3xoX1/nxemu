@@ -29,9 +29,21 @@ enum class Operation {
     FPMax,
 };
 
+Id TexelComponentType(EmitContext& ctx, TextureNumericType type) {
+    switch (type) {
+    case TextureNumericType::Float:
+        return ctx.F32[1];
+    case TextureNumericType::SignedInt:
+        return ctx.S32[1];
+    case TextureNumericType::UnsignedInt:
+        return ctx.U32[1];
+    }
+    throw InvalidArgument("Invalid texture numeric type {}", static_cast<u32>(type));
+}
+
 Id ImageType(EmitContext& ctx, const TextureDescriptor& desc) {
     const spv::ImageFormat format{spv::ImageFormat::Unknown};
-    const Id type{ctx.F32[1]};
+    const Id type{TexelComponentType(ctx, desc.numeric_type)};
     const bool depth{desc.is_depth};
     const bool ms{desc.is_multisample};
     // Capabilities go with the declared type: dead code elimination can remove every sample of
@@ -2028,20 +2040,22 @@ void EmitContext::DefineTextureBuffers(const Info& info, u32& binding) {
         return;
     }
     const spv::ImageFormat format{spv::ImageFormat::Unknown};
-    image_buffer_type = TypeImage(F32[1], spv::Dim::Buffer, 0U, false, false, 1, format);
-
-    const Id type{TypePointer(spv::StorageClass::UniformConstant, image_buffer_type)};
     texture_buffers.reserve(info.texture_buffer_descriptors.size());
     for (const TextureBufferDescriptor& desc : info.texture_buffer_descriptors) {
         const u32 views{profile.texel_buffer_size_view ? desc.count * 2 : desc.count};
-        const Id array_type{DescType(*this, image_buffer_type, type, views)};
+        const Id image_type{TypeImage(TexelComponentType(*this, desc.numeric_type),
+                                      spv::Dim::Buffer, 0U, false, false, 1, format)};
+        const Id type{TypePointer(spv::StorageClass::UniformConstant, image_type)};
+        const Id array_type{DescType(*this, image_type, type, views)};
         const Id id{AddGlobalVariable(array_type, spv::StorageClass::UniformConstant)};
         Decorate(id, spv::Decoration::Binding, binding);
         Decorate(id, spv::Decoration::DescriptorSet, descriptor_set);
         Name(id, NameOf(stage, desc, "texbuf"));
         texture_buffers.push_back({
             .id = id,
+            .image_type = image_type,
             .count = desc.count,
+            .numeric_type = desc.numeric_type,
         });
         ++binding;
     }
@@ -2121,6 +2135,7 @@ void EmitContext::DefineTextures(const Info& info, u32& binding, u32& scaling_in
             .count = desc.count,
             .is_multisample = desc.is_multisample,
             .is_direct = desc.is_direct,
+            .numeric_type = desc.numeric_type,
         });
         ++scaling_index;
     }
@@ -2176,6 +2191,7 @@ void EmitContext::DefineBindlessTextures(const Info& info, u32& scaling_index, u
             .is_bindless = true,
             .bindless_index = index,
             .bindless_images = images,
+            .numeric_type = desc.numeric_type,
         });
         index += desc.count;
         ++scaling_index;

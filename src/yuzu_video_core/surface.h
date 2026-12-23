@@ -513,6 +513,21 @@ bool IsPixelFormatInteger(PixelFormat format);
 
 bool IsPixelFormatSignedInteger(PixelFormat format);
 
+/// The unsigned format with the same bits, for shaders that declare every integer as unsigned.
+/// Smaller signed components are left alone: they are sign extended when read.
+constexpr PixelFormat UnsignedFormat32(PixelFormat format) {
+    switch (format) {
+    case PixelFormat::R32_SINT:
+        return PixelFormat::R32_UINT;
+    case PixelFormat::R32G32_SINT:
+        return PixelFormat::R32G32_UINT;
+    case PixelFormat::R32G32B32A32_SINT:
+        return PixelFormat::R32G32B32A32_UINT;
+    default:
+        return format;
+    }
+}
+
 size_t PixelComponentSizeBitsInteger(PixelFormat format);
 
 std::pair<u32, u32> GetASTCBlockSize(PixelFormat format);

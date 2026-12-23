@@ -6,9 +6,11 @@
 #include <array>
 #include <atomic>
 #include <condition_variable>
+#include <functional>
 #include <memory>
 #include <mutex>
 #include <optional>
+#include <span>
 #include <unordered_map>
 
 #include "yuzu_common/common_funcs.h"
@@ -23,6 +25,7 @@
 #include "yuzu_video_core/metal_common/metal_wrapper.h"
 #include "yuzu_video_core/renderer_metal/fixed_pipeline_state.h"
 #include "yuzu_video_core/renderer_metal/mtl_shader_util.h"
+#include "yuzu_video_core/renderer_vulkan/numeric_type_variants.h"
 
 namespace VideoCore {
 class ShaderNotify;
@@ -249,6 +252,57 @@ public:
         return uniform_buffer_sizes;
     }
 
+    using NumericVariantBuilder = std::function<std::unique_ptr<GraphicsPipeline>()>;
+
+    [[nodiscard]] bool HasNumericTypeBindings() const noexcept {
+        return numeric_variants != nullptr;
+    }
+
+    void SetNumericVariantBuilder(NumericVariantBuilder builder) {
+        if (numeric_variants) {
+            numeric_variants->builder = std::move(builder);
+        }
+    }
+
+    void MarkNumericVariant() noexcept {
+        if (numeric_variants) {
+            numeric_variants->is_variant = true;
+        }
+    }
+
+    [[nodiscard]] GraphicsPipeline* ActiveNumericVariant() const noexcept {
+        return numeric_variants ? numeric_variants->active : nullptr;
+    }
+
+    template <typename FormatAt>
+    [[nodiscard]] GraphicsPipeline* ResolveNumericVariant(
+        std::span<const VideoCommon::ImageViewInOut> views, FormatAt&& format_at) {
+        if (!numeric_variants) [[likely]] {
+            return this;
+        }
+        const auto type_at = [&](u32 idx, Shader::TextureNumericType expected) noexcept {
+            const VideoCommon::ImageViewId id = views[idx].id;
+            if (id == VideoCommon::NULL_IMAGE_VIEW_ID) {
+                return expected;
+            }
+            return Vulkan::PixelFormatNumericType(format_at(id));
+        };
+        if (numeric_variants->Matches(type_at)) {
+            numeric_variants->active = nullptr;
+            return this;
+        }
+        if (numeric_variants->is_variant || !numeric_variants->builder) {
+            return this;
+        }
+        GraphicsPipeline* const variant =
+            numeric_variants->FindOrBuild(type_at, [&] { return numeric_variants->builder(); });
+        if (!variant || !variant->IsValid()) {
+            return nullptr;
+        }
+        numeric_variants->active = variant;
+        return variant;
+    }
+
     [[nodiscard]] const VideoCommon::Bindings::WatchedSlotTable& WatchedSlots() const noexcept {
         return watched_slots;
     }
@@ -392,6 +446,10 @@ private:
     u32 enabled_vertex_slots{};
     VideoCommon::Bindings::WatchedSlotTable watched_slots;
     mutable std::unique_ptr<PublishedHandles> published_handles;
+    struct NumericVariants : Vulkan::NumericTypeVariantCache<GraphicsPipeline> {
+        NumericVariantBuilder builder;
+    };
+    std::unique_ptr<NumericVariants> numeric_variants;
 
     Owned<MTL::RenderPipelineState> pipeline_state;
 

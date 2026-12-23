@@ -21,6 +21,16 @@ ComputePipeline::ComputePipeline(const Device& device_, Scheduler& scheduler_,
         std::min(info_.constant_buffer_used_sizes.size(), uniform_buffer_sizes.size());
     std::copy_n(info_.constant_buffer_used_sizes.begin(), num_cbufs, uniform_buffer_sizes.begin());
 
+    {
+        boost::container::small_vector<Vulkan::NumericTypeBinding, 4> bindings;
+        u32 view_index{};
+        Vulkan::CollectNumericTypeBindings(info, true, view_index, bindings);
+        if (!bindings.empty()) {
+            numeric_variants = std::make_unique<NumericVariants>();
+            numeric_variants->bindings = std::move(bindings);
+        }
+    }
+
     if (shader_notify_ != nullptr) {
         shader_notify_->MarkShaderBuilding();
     }

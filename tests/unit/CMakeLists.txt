@@ -782,6 +782,7 @@ nxemu_unit_test(test_strided_handles)
 
 # Built from source: linking shader_recompiler.lib defines fmt twice with the test stubs on MSVC.
 add_executable(test_texture_query_type texture_query_type/query_type.cpp
+    "${CMAKE_SOURCE_DIR}/src/yuzu_shader_recompiler/ir_opt/constant_propagation_pass.cpp"
     "${CMAKE_SOURCE_DIR}/src/yuzu_shader_recompiler/ir_opt/pixel_local_read_pass.cpp"
     "${CMAKE_SOURCE_DIR}/src/yuzu_shader_recompiler/ir_opt/texture_pass.cpp")
 foreach(source attribute basic_block condition flow_test ir_emitter microinstruction opcodes patch program type value)
@@ -792,6 +793,14 @@ target_include_directories(test_texture_query_type PRIVATE "${CMAKE_SOURCE_DIR}/
     "${CMAKE_SOURCE_DIR}/external/boost" "${CMAKE_SOURCE_DIR}/external/fmt/include")
 target_link_libraries(test_texture_query_type PRIVATE nxemu_test_support)
 nxemu_unit_test(test_texture_query_type LINUX)
+
+add_executable(test_numeric_type_variants texture_query_type/numeric_variants.cpp
+    "${CMAKE_SOURCE_DIR}/src/yuzu_video_core/surface.cpp")
+target_include_directories(test_numeric_type_variants PRIVATE "${CMAKE_SOURCE_DIR}/src"
+    "${CMAKE_SOURCE_DIR}/src/nxemu-video" "${CMAKE_SOURCE_DIR}/external/boost"
+    "${CMAKE_SOURCE_DIR}/external/fmt/include")
+target_link_libraries(test_numeric_type_variants PRIVATE nxemu_test_support)
+nxemu_unit_test(test_numeric_type_variants LINUX)
 
 # Differential tests execute the production DMA and Maxwell register methods.
 set(_gpu_commands_generated "${CMAKE_CURRENT_BINARY_DIR}/gpu_commands")

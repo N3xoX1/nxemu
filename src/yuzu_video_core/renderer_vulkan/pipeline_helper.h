@@ -476,8 +476,7 @@ inline void PushImageDescriptors(TextureCache& texture_cache,
                         desc.is_multisample, static_cast<u32>(image_view.Samples()));
                 }
                 Sampler& sampler{texture_cache.GetSampler(sampler_id)};
-                const bool use_fallback_sampler{sampler.HasAddedAnisotropy() &&
-                                                !image_view.SupportsAnisotropy()};
+                const VideoCommon::Bindless::SamplerVariant variant{sampler.VariantFor(image_view)};
                 if (desc.is_bindless) {
                     const VideoCommon::Bindless::ImageKind kind =
                         VideoCommon::Bindless::KindOf(desc.type, desc.is_multisample);
@@ -489,12 +488,10 @@ inline void PushImageDescriptors(TextureCache& texture_cache,
                             image_view.bindless_written_mask |= bit;
                         }
                     }
-                    u32& slot = sampler.bindless_slots[use_fallback_sampler];
+                    u32& slot = sampler.bindless_slots[static_cast<size_t>(variant)];
                     if (!slot) [[unlikely]] {
                         slot = bindless_heap->SamplerSlot(
-                            sampler_id.index, use_fallback_sampler,
-                            use_fallback_sampler ? sampler.HandleWithDefaultAnisotropy()
-                                                 : sampler.Handle());
+                            sampler_id.index, variant, sampler.Handle(variant));
                     }
                     prev_slots = VideoCommon::Bindless::PackSlots(image_view.bindless_slot, slot);
                 } else {
@@ -503,8 +500,7 @@ inline void PushImageDescriptors(TextureCache& texture_cache,
                                 texture_cache.IsBoundRenderTarget(image_view.image_id)
                             ? image_view.DimensionsView(texture_cache.GetRuntime())
                             : image_view.Handle(desc.type);
-                    prev_vk_sampler = use_fallback_sampler ? sampler.HandleWithDefaultAnisotropy()
-                                                           : sampler.Handle();
+                    prev_vk_sampler = sampler.Handle(variant);
                 }
                 if (rescaling_active && !is_rescaled) {
                     is_rescaled = texture_cache.IsRescaling(image_view);

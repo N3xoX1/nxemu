@@ -119,11 +119,14 @@ GraphicsPipeline::GraphicsPipeline(
     bool uses_direct_table = false;
     bool uses_attachment_reads = false;
     bool has_large_texture_array = false;
+    boost::container::small_vector<Vulkan::NumericTypeBinding, 4> numeric_bindings;
+    u32 numeric_view_index{};
     for (size_t stage_index = 0; stage_index < stage_infos.size(); ++stage_index) {
         const std::optional<CompactStageInfo>& info = stage_infos[stage_index];
         if (!info) {
             continue;
         }
+        Vulkan::CollectNumericTypeBindings(*info, true, numeric_view_index, numeric_bindings);
         binds_only_uniform_buffers &= VideoCommon::Bindings::BindsOnlyUniformBuffers(*info);
         uses_pointer_windows |= info->uses_pointer_windows;
         uses_direct_table |= info->runtime_sampler_count != 0;
@@ -159,6 +162,10 @@ GraphicsPipeline::GraphicsPipeline(
                           VideoCommon::Bindless::Mode::On;
     has_stable_bindings = !has_storage_writes && !geometry && !vtg && !uses_pointer_windows &&
                           !uses_direct_table && !uses_attachment_reads && !has_large_texture_array;
+    if (!numeric_bindings.empty()) {
+        numeric_variants = std::make_unique<NumericVariants>();
+        numeric_variants->bindings = std::move(numeric_bindings);
+    }
     if (const CompactStageInfo* const vertex_info = StageInfo(PipelineStage::Vertex)) {
         vertex_reads_textures =
             !vertex_info->texture_descriptors.empty() || !vertex_info->image_descriptors.empty();

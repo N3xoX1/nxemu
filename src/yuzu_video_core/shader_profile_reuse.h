@@ -18,6 +18,11 @@ inline constexpr u32 TEXTURE_SAMPLES_BANK = UINT32_MAX - 1;
 [[nodiscard]] constexpr u64 TextureSamplesKey(u32 handle) {
     return (u64{TEXTURE_SAMPLES_BANK} << 32) | handle;
 }
+// The same for the numeric type of the texture (Shader::TextureNumericType).
+inline constexpr u32 TEXTURE_NUMERIC_BANK = UINT32_MAX - 2;
+[[nodiscard]] constexpr u64 TextureNumericKey(u32 handle) {
+    return (u64{TEXTURE_NUMERIC_BANK} << 32) | handle;
+}
 // Runtime proof only. Hash each immutable target program once, independently
 // of pipeline count. Candidate guest code can be released after preparation.
 class ProgramEquivalence {
@@ -97,8 +102,9 @@ struct SemanticTextureProof {
                (source.has_secondary && key==((u64{source.secondary_cbuf_index}<<32)|source.secondary_cbuf_offset)))return true;
             for(const Shader::TextureHandleTerm& term:source.extra_terms)
                 if(key==((u64{term.cbuf_index}<<32)|term.cbuf_offset))return true;
-            // The sample count of a queried texture is proven by the query on the live handle.
+            // What was asked of a queried texture is proven by the query on the live handle.
             if(query.kind==Shader::TextureQueryKind::Samples && key==TextureSamplesKey(query.old_handle))return true;
+            if(query.kind==Shader::TextureQueryKind::Numeric && key==TextureNumericKey(query.old_handle))return true;
         }
         return false;
     }
@@ -179,6 +185,8 @@ struct DependencyProof {
                 if(expected!=value)return false;
             } else if(bank==TEXTURE_SAMPLES_BANK) {
                 if(live.ReadTextureSamples(offset)!=value)return false;
+            } else if(bank==TEXTURE_NUMERIC_BANK) {
+                if(static_cast<u32>(live.ReadTextureNumericType(offset))!=value)return false;
             } else {
                 if(bank >= (stage==Shader::Stage::Compute?8U:18U))return false;
                 if(offset==UINT32_MAX) {
@@ -271,6 +279,8 @@ inline std::optional<SyntheticAnswers> AnswerSynthetic(const DependencyProof& q,
             if (expected != value) return differ("texture pool");
         } else if (bank == TEXTURE_SAMPLES_BANK) {
             if (live.ReadTextureSamples(offset) != value) return differ("texture samples");
+        } else if (bank == TEXTURE_NUMERIC_BANK) {
+            if (static_cast<u32>(live.ReadTextureNumericType(offset)) != value) return differ("texture numeric type");
         } else if (bank >= banks) {
             return differ("constant buffer");
         } else if (offset == UINT32_MAX) {
@@ -322,6 +332,12 @@ inline std::optional<SyntheticAnswers> AnswerSynthetic(const DependencyProof& q,
             const u32 answer = live.ReadTextureSamples(handle);
             if (answer != query.answer) return differ("texture samples");
             answers.constants.emplace(TextureSamplesKey(handle), answer);
+            break;
+        }
+        case Shader::TextureQueryKind::Numeric: {
+            const u32 answer = static_cast<u32>(live.ReadTextureNumericType(handle));
+            if (answer != query.answer) return differ("texture numeric type");
+            answers.constants.emplace(TextureNumericKey(handle), answer);
             break;
         }
         }
