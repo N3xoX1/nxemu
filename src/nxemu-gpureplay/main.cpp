@@ -788,6 +788,20 @@ int main(int argc, char** argv) {
         }
     }
     videoModule.EmulationStarting();
+    // The GPU starts on another thread and cannot be told of a memory write before that: wait for
+    // it, as the emulation thread does before it runs a game
+    const auto gpu_state = [&settings] {
+        return static_cast<GpuInitializationState>(
+            settings.GetInt(NXCoreSetting::GpuInitializationState));
+    };
+    while (gpu_state() == GpuInitializationState::Preparing) {
+        std::this_thread::sleep_for(std::chrono::milliseconds{1});
+    }
+    if (gpu_state() != GpuInitializationState::Ready) {
+        std::fprintf(stderr, "nxgpureplay: the GPU failed to start\n");
+        AppCleanup();
+        return 1;
+    }
 
     // Hot-start captures carry the GPU state at their start, loaded by the video module
     using LoadStateFn = bool(__cdecl*)(uint16_t, const uint8_t*, uint32_t);
