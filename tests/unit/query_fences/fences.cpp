@@ -20,7 +20,7 @@ namespace {
 // Fake the GPU's completion signal and cache contents; exercise the production
 // fence queue, flush retirement, callbacks and asynchronous worker unchanged.
 struct Cache {
-    std::mutex mutex;
+    Common::RecursiveMutex mutex;
     bool pending{};
     bool pending_on_presync{};
     mutable std::mutex slot_guard;

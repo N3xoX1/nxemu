@@ -311,7 +311,13 @@ target_include_directories(test_parallel_unswizzle PRIVATE "${CMAKE_SOURCE_DIR}/
 target_link_libraries(test_parallel_unswizzle PRIVATE nxemu_test_support common fmt::fmt Threads::Threads)
 nxemu_unit_test(test_parallel_unswizzle)
 
+add_executable(test_lock_both lock_both/lock_both.cpp)
+target_include_directories(test_lock_both PRIVATE "${CMAKE_SOURCE_DIR}/src")
+target_link_libraries(test_lock_both PRIVATE common Threads::Threads)
+nxemu_unit_test(test_lock_both)
+
 add_executable(test_query_fences query_fences/fences.cpp
+    "${CMAKE_SOURCE_DIR}/src/common/spin_lock.cpp"
     "${CMAKE_SOURCE_DIR}/src/yuzu_video_core/lifetime/resource_lifetime.cpp")
 target_include_directories(test_query_fences BEFORE PRIVATE
     "${CMAKE_CURRENT_SOURCE_DIR}/query_fences/stubs" "${CMAKE_SOURCE_DIR}/src"

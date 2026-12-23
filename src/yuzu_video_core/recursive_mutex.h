@@ -106,4 +106,40 @@ private:
     PlainLock plain_lock;
 };
 
+/// Locks both without a fixed order, like std::lock. The one of MSVC and libc++ yields the time
+/// slice each time the second mutex is busy, and a loaded CPU can take milliseconds to give it back.
+inline void LockBoth(RecursiveMutex& first, RecursiveMutex& second) {
+    while (true) {
+        first.lock();
+        if (second.try_lock()) {
+            return;
+        }
+        first.unlock();
+        // Wait for the busy one: lock() spins, then sleeps until its holder releases it
+        second.lock();
+        if (first.try_lock()) {
+            return;
+        }
+        second.unlock();
+    }
+}
+
+class ScopedLockBoth {
+public:
+    explicit ScopedLockBoth(RecursiveMutex& first_, RecursiveMutex& second_)
+        : first{first_}, second{second_} {
+        LockBoth(first, second);
+    }
+    ~ScopedLockBoth() {
+        second.unlock();
+        first.unlock();
+    }
+    ScopedLockBoth(const ScopedLockBoth&) = delete;
+    ScopedLockBoth& operator=(const ScopedLockBoth&) = delete;
+
+private:
+    RecursiveMutex& first;
+    RecursiveMutex& second;
+};
+
 } // namespace Common

@@ -84,7 +84,7 @@ AccelerateDMA::AccelerateDMA(BufferCache& buffer_cache_, TextureCache& texture_c
 
 bool AccelerateDMA::BufferCopy(const VideoCommon::IR::BufferCopyCommand& command) {
     const auto& [start_address, end_address, amount] = command;
-    std::scoped_lock lock{buffer_cache.mutex, texture_cache.mutex};
+    Common::ScopedLockBoth lock{buffer_cache.mutex, texture_cache.mutex};
     if (!buffer_cache.AcceptsDMACopy(start_address, end_address, amount)) {
         // MaxwellDMA copies it through tracked writes, which notify the texture cache
         return false;
@@ -101,7 +101,7 @@ bool AccelerateDMA::BufferCopy(const VideoCommon::IR::BufferCopyCommand& command
 
 bool AccelerateDMA::BufferClear(const VideoCommon::IR::BufferClearCommand& command) {
     const auto& [src_address, amount, value] = command;
-    std::scoped_lock lock{buffer_cache.mutex, texture_cache.mutex};
+    Common::ScopedLockBoth lock{buffer_cache.mutex, texture_cache.mutex};
     if (!buffer_cache.AcceptsDMAClear(src_address, amount)) {
         // MaxwellDMA writes through tracked guest memory, which notifies the texture cache
         return false;
@@ -125,7 +125,7 @@ bool AccelerateDMA::DmaBufferImageCopy(const VideoCommon::IR::ImageCopy& copy_in
     SCOPE_EXIT {
         scheduler.DeferBoundaryFlush(false);
     };
-    std::scoped_lock lock{buffer_cache.mutex, texture_cache.mutex};
+    Common::ScopedLockBoth lock{buffer_cache.mutex, texture_cache.mutex};
     const VideoCommon::ImageId image_id = texture_cache.DmaImageId(image_operand, IS_IMAGE_UPLOAD);
     if (image_id == VideoCommon::NULL_IMAGE_ID) {
         return false;
@@ -621,7 +621,7 @@ bool RasterizerMetal::ConfigureComputeResources(
     boost::container::small_vector<VideoCommon::ImageViewInOut, 32> views;
     boost::container::small_vector<VideoCommon::SamplerId, 32> samplers;
 
-    std::scoped_lock lock{m_texture_cache.mutex, m_buffer_cache.mutex};
+    Common::ScopedLockBoth lock{m_texture_cache.mutex, m_buffer_cache.mutex};
 
     m_texture_cache.SynchronizeComputeDescriptors(qmd);
     m_buffer_cache.SetComputeUniformBufferState(info.constant_buffer_mask,
@@ -2187,13 +2187,13 @@ bool RasterizerMetal::CommitReadbacksForEarlySignal() {
     }
     bool pending;
     {
-        std::scoped_lock lock{m_buffer_cache.mutex, m_texture_cache.mutex};
+        Common::ScopedLockBoth lock{m_buffer_cache.mutex, m_texture_cache.mutex};
         pending = m_buffer_cache.HasUncommittedFlushes() || m_texture_cache.HasUncommittedFlushes();
     }
     if (pending) {
         m_fence_manager.SignalReference();
     }
-    std::scoped_lock lock{m_buffer_cache.mutex, m_texture_cache.mutex};
+    Common::ScopedLockBoth lock{m_buffer_cache.mutex, m_texture_cache.mutex};
     return !m_texture_cache.HasUnprotectedDownloads() && !m_buffer_cache.HasUnprotectedDownloads();
 }
 
@@ -3087,7 +3087,7 @@ void RasterizerMetal::InitializeChannel(Tegra::Control::ChannelState& channel) {
 
     CreateChannel(channel);
     {
-        std::scoped_lock lock{m_texture_cache.mutex, m_buffer_cache.mutex};
+        Common::ScopedLockBoth lock{m_texture_cache.mutex, m_buffer_cache.mutex};
         m_texture_cache.CreateChannel(channel);
         m_buffer_cache.CreateChannel(channel);
     }
@@ -3098,7 +3098,7 @@ void RasterizerMetal::BindChannel(Tegra::Control::ChannelState& channel) {
     m_gpu_predicate = {};
     BindToChannel(channel.bind_id);
     {
-        std::scoped_lock lock{m_texture_cache.mutex, m_buffer_cache.mutex};
+        Common::ScopedLockBoth lock{m_texture_cache.mutex, m_buffer_cache.mutex};
         m_texture_cache.BindToChannel(channel.bind_id);
         m_buffer_cache.BindToChannel(channel.bind_id);
     }
@@ -3129,7 +3129,7 @@ void RasterizerMetal::ReleaseChannel(s32 channel_id) {
         SetDrawBlocks(nullptr);
     }
     {
-        std::scoped_lock lock{m_texture_cache.mutex, m_buffer_cache.mutex};
+        Common::ScopedLockBoth lock{m_texture_cache.mutex, m_buffer_cache.mutex};
         m_texture_cache.EraseChannel(channel_id);
         m_buffer_cache.EraseChannel(channel_id);
     }
