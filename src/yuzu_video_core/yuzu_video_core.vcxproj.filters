@@ -772,6 +772,9 @@
     <ClInclude Include="vulkan_common\vulkan_memory_allocator.h">
       <Filter>Header Files\vulkan_common</Filter>
     </ClInclude>
+    <ClInclude Include="vulkan_common\physical_devices.h">
+      <Filter>Header Files\vulkan_common</Filter>
+    </ClInclude>
     <ClInclude Include="vulkan_common\vulkan_surface.h">
       <Filter>Header Files\vulkan_common</Filter>
     </ClInclude>

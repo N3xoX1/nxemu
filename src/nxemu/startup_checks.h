@@ -3,10 +3,6 @@
 
 #pragma once
 
-#include <stdint.h>
-#include <string>
-#include <vector>
-
 #ifdef _WIN32
 #include <windows.h>
 #elif defined(NXEMU_UNIX)
@@ -20,17 +16,6 @@ constexpr char ENV_VAR_ENABLED_TEXT[] = "ON";
 bool CheckVulkan();
 bool CheckEnvVars(bool* is_child);
 bool StartupChecks(const char* arg0, bool* has_broken_vulkan, bool perform_vulkan_check);
-
-class VkDeviceRecord {
-public:
-    explicit VkDeviceRecord(const std::string & name, const std::vector<uint32_t> & vsync_modes, bool has_broken_compute);
-    ~VkDeviceRecord();
-
-    const std::string name;
-    const std::vector<uint32_t> vsync_support;
-    const bool has_broken_compute;
-};
-void PopulateVulkanRecords(std::vector<VkDeviceRecord> & records, void * renderSurface);
 
 #ifdef _WIN32
 bool SpawnChild(const char* arg0, PROCESS_INFORMATION* pi, int flags);

@@ -1,5 +1,6 @@
 #include "emulator_session.h"
 #include <chrono>
+#include <common/scope_exit.h>
 #include <cstdio>
 #include <exception>
 #include <filesystem>
@@ -13,6 +14,7 @@
 #include <nxemu/ui/i18n/translation.h>
 #include <yuzu_common/fs/filesystem_interfaces.h>
 #include <yuzu_common/fs/fs_util.h>
+#include <yuzu_common/logging/backend.h>
 #include <yuzu_common/logging/log.h>
 #ifdef __APPLE__
 #include <malloc/malloc.h>
@@ -279,8 +281,11 @@ bool EmulatorSession::LoadProgram(const std::string & path, int32_t programIndex
     m_pendingLaunch = PendingLaunch{path, programId, programIndex, previousProgramIndex, launchType, userChannel, started};
     m_launchCancelled = false;
     m_notification.BindWindow(m_window);
+    // Until FinishLaunch has started the renderer, which can crash in the graphics driver.
+    Common::Log::SetFlushEachEntry(true);
     if (!m_modules.StartLaunch(m_renderWindow, PrepareLaunch, this))
     {
+        Common::Log::SetFlushEachEntry(false);
         SettingsStore::GetInstance().SetString(NXCoreSetting::GameTitleId, "");
         m_ownsGameTitle = false;
         ReportError(Tr("Required modules failed to load."));
@@ -305,6 +310,10 @@ bool EmulatorSession::PrepareLaunch(void * userData)
 
 void EmulatorSession::FinishLaunch()
 {
+    SCOPE_EXIT
+    {
+        Common::Log::SetFlushEachEntry(false);
+    };
     const bool prepared = m_modules.FinishLaunch();
     const PendingLaunch launch = std::move(m_pendingLaunch);
     const std::chrono::steady_clock::time_point preparedAt = std::chrono::steady_clock::now();

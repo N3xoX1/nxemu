@@ -22,54 +22,6 @@ namespace Vulkan::vk {
 
 namespace {
 
-template <typename Func>
-void SortPhysicalDevices(std::vector<VkPhysicalDevice>& devices, const InstanceDispatch& dld,
-                         Func&& func) {
-    // Calling GetProperties calls Vulkan more than needed. But they are supposed to be cheap
-    // functions.
-    std::stable_sort(devices.begin(), devices.end(),
-                     [&dld, &func](VkPhysicalDevice lhs, VkPhysicalDevice rhs) {
-                         return func(vk::PhysicalDevice(lhs, dld).GetProperties(),
-                                     vk::PhysicalDevice(rhs, dld).GetProperties());
-                     });
-}
-
-void SortPhysicalDevicesPerVendor(std::vector<VkPhysicalDevice>& devices,
-                                  const InstanceDispatch& dld,
-                                  std::initializer_list<u32> vendor_ids) {
-    for (const u32* it = vendor_ids.end(); it != vendor_ids.begin();) {
-        --it;
-        SortPhysicalDevices(devices, dld, [id = *it](const auto& lhs, const auto& rhs) {
-            return lhs.vendorID == id && rhs.vendorID != id;
-        });
-    }
-}
-
-bool IsMicrosoftDozen(const char* device_name) {
-    return std::strstr(device_name, "Microsoft") != nullptr;
-}
-
-void SortPhysicalDevices(std::vector<VkPhysicalDevice>& devices, const InstanceDispatch& dld) {
-    // Sort by name, this will set a base and make GPUs with higher numbers appear first
-    // (e.g. GTX 1650 will intentionally be listed before a GTX 1080).
-    SortPhysicalDevices(devices, dld, [](const auto& lhs, const auto& rhs) {
-        return std::string_view{lhs.deviceName} > std::string_view{rhs.deviceName};
-    });
-    // Prefer discrete over non-discrete
-    SortPhysicalDevices(devices, dld, [](const auto& lhs, const auto& rhs) {
-        return lhs.deviceType == VK_PHYSICAL_DEVICE_TYPE_DISCRETE_GPU &&
-               rhs.deviceType != VK_PHYSICAL_DEVICE_TYPE_DISCRETE_GPU;
-    });
-    // Prefer Nvidia over AMD, AMD over Intel, Intel over the rest.
-    SortPhysicalDevicesPerVendor(devices, dld, {0x10DE, 0x1002, 0x8086});
-    // Demote Microsoft's Dozen devices to the bottom.
-    SortPhysicalDevices(
-        devices, dld,
-        [](const VkPhysicalDeviceProperties& lhs, const VkPhysicalDeviceProperties& rhs) {
-            return IsMicrosoftDozen(rhs.deviceName) && !IsMicrosoftDozen(lhs.deviceName);
-        });
-}
-
 template <typename T>
 bool Proc(T& result, const InstanceDispatch& dld, const char* proc_name,
           VkInstance instance = nullptr) noexcept {
@@ -519,12 +471,18 @@ Instance Instance::Create(u32 version, Span<const char*> layers, Span<const char
     return Instance(instance, dispatch);
 }
 
+std::vector<PhysicalDeviceEntry> Instance::ListPhysicalDevices() const {
+    std::vector<PhysicalDeviceEntry> devices;
+    Check(Vulkan::ListPhysicalDevices(handle, dld->vkEnumeratePhysicalDevices,
+                                      dld->vkGetPhysicalDeviceProperties, devices));
+    return devices;
+}
+
 std::vector<VkPhysicalDevice> Instance::EnumeratePhysicalDevices() const {
-    u32 num;
-    Check(dld->vkEnumeratePhysicalDevices(handle, &num, nullptr));
-    std::vector<VkPhysicalDevice> physical_devices(num);
-    Check(dld->vkEnumeratePhysicalDevices(handle, &num, physical_devices.data()));
-    SortPhysicalDevices(physical_devices, *dld);
+    std::vector<VkPhysicalDevice> physical_devices;
+    for (const PhysicalDeviceEntry& device : ListPhysicalDevices()) {
+        physical_devices.push_back(device.handle);
+    }
     return physical_devices;
 }
 
@@ -992,10 +950,14 @@ VkFormatProperties PhysicalDevice::GetFormatProperties(VkFormat format) const no
 }
 
 std::vector<VkExtensionProperties> PhysicalDevice::EnumerateDeviceExtensionProperties() const {
-    u32 num;
-    dld->vkEnumerateDeviceExtensionProperties(physical_device, nullptr, &num, nullptr);
-    std::vector<VkExtensionProperties> properties(num);
-    dld->vkEnumerateDeviceExtensionProperties(physical_device, nullptr, &num, properties.data());
+    std::vector<VkExtensionProperties> properties;
+    const VkResult result = EnumerateVulkan(properties, [this](u32* num, VkExtensionProperties* data) {
+        return dld->vkEnumerateDeviceExtensionProperties(physical_device, nullptr, num, data);
+    });
+    if (result != VK_SUCCESS) {
+        LOG_ERROR(Render_Vulkan, "vkEnumerateDeviceExtensionProperties returned {}",
+                  string_VkResult(result));
+    }
     return properties;
 }
 
@@ -1033,21 +995,19 @@ VkSurfaceCapabilitiesKHR PhysicalDevice::GetSurfaceCapabilitiesKHR(VkSurfaceKHR 
 }
 
 std::vector<VkSurfaceFormatKHR> PhysicalDevice::GetSurfaceFormatsKHR(VkSurfaceKHR surface) const {
-    u32 num;
-    Check(dld->vkGetPhysicalDeviceSurfaceFormatsKHR(physical_device, surface, &num, nullptr));
-    std::vector<VkSurfaceFormatKHR> formats(num);
-    Check(
-        dld->vkGetPhysicalDeviceSurfaceFormatsKHR(physical_device, surface, &num, formats.data()));
+    std::vector<VkSurfaceFormatKHR> formats;
+    Check(EnumerateVulkan(formats, [&](u32* num, VkSurfaceFormatKHR* data) {
+        return dld->vkGetPhysicalDeviceSurfaceFormatsKHR(physical_device, surface, num, data);
+    }));
     return formats;
 }
 
 std::vector<VkPresentModeKHR> PhysicalDevice::GetSurfacePresentModesKHR(
     VkSurfaceKHR surface) const {
-    u32 num;
-    Check(dld->vkGetPhysicalDeviceSurfacePresentModesKHR(physical_device, surface, &num, nullptr));
-    std::vector<VkPresentModeKHR> modes(num);
-    Check(dld->vkGetPhysicalDeviceSurfacePresentModesKHR(physical_device, surface, &num,
-                                                         modes.data()));
+    std::vector<VkPresentModeKHR> modes;
+    Check(EnumerateVulkan(modes, [&](u32* num, VkPresentModeKHR* data) {
+        return dld->vkGetPhysicalDeviceSurfacePresentModesKHR(physical_device, surface, num, data);
+    }));
     return modes;
 }
 
@@ -1077,13 +1037,13 @@ u32 AvailableVersion(const InstanceDispatch& dld) noexcept {
 
 std::optional<std::vector<VkExtensionProperties>> EnumerateInstanceExtensionProperties(
     const InstanceDispatch& dld) {
-    u32 num;
-    if (dld.vkEnumerateInstanceExtensionProperties(nullptr, &num, nullptr) != VK_SUCCESS) {
-        return std::nullopt;
-    }
-    std::vector<VkExtensionProperties> properties(num);
-    if (dld.vkEnumerateInstanceExtensionProperties(nullptr, &num, properties.data()) !=
-        VK_SUCCESS) {
+    std::vector<VkExtensionProperties> properties;
+    const VkResult result = EnumerateVulkan(properties, [&dld](u32* num, VkExtensionProperties* data) {
+        return dld.vkEnumerateInstanceExtensionProperties(nullptr, num, data);
+    });
+    if (result != VK_SUCCESS) {
+        LOG_ERROR(Render_Vulkan, "vkEnumerateInstanceExtensionProperties returned {}",
+                  string_VkResult(result));
         return std::nullopt;
     }
     return properties;
@@ -1091,12 +1051,13 @@ std::optional<std::vector<VkExtensionProperties>> EnumerateInstanceExtensionProp
 
 std::optional<std::vector<VkLayerProperties>> EnumerateInstanceLayerProperties(
     const InstanceDispatch& dld) {
-    u32 num;
-    if (dld.vkEnumerateInstanceLayerProperties(&num, nullptr) != VK_SUCCESS) {
-        return std::nullopt;
-    }
-    std::vector<VkLayerProperties> properties(num);
-    if (dld.vkEnumerateInstanceLayerProperties(&num, properties.data()) != VK_SUCCESS) {
+    std::vector<VkLayerProperties> properties;
+    const VkResult result = EnumerateVulkan(properties, [&dld](u32* num, VkLayerProperties* data) {
+        return dld.vkEnumerateInstanceLayerProperties(num, data);
+    });
+    if (result != VK_SUCCESS) {
+        LOG_ERROR(Render_Vulkan, "vkEnumerateInstanceLayerProperties returned {}",
+                  string_VkResult(result));
         return std::nullopt;
     }
     return properties;

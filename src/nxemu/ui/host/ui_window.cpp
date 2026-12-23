@@ -214,7 +214,7 @@ UiWindow::~UiWindow()
     }
 }
 
-bool UiWindow::Create(const char * title, int width, int height, const std::filesystem::path & assetDir, int32_t deviceIndex, bool hidden)
+bool UiWindow::Create(const char * title, int width, int height, const std::filesystem::path & assetDir, int32_t deviceIndex, bool hidden, bool logLoader)
 {
     SDL_SetMainReady();
 #if defined(__linux__)
@@ -318,7 +318,7 @@ bool UiWindow::Create(const char * title, int width, int height, const std::file
     UpdateDimensions();
 
     m_presenter = std::make_unique<UiPresenter>();
-    if (!m_presenter->Create(*this, deviceIndex))
+    if (!m_presenter->Create(*this, deviceIndex, logLoader))
     {
         return Fail(m_presenter->Error());
     }

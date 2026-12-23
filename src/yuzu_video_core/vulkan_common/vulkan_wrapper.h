@@ -14,6 +14,7 @@
 
 #include "yuzu_common/common_types.h"
 #include "yuzu_video_core/vulkan_common/vulkan.h"
+#include "yuzu_video_core/vulkan_common/physical_devices.h" // needs the Vulkan options above
 
 #ifdef _MSC_VER
 #pragma warning(disable : 26812) // Disable prefer enum class over enum
@@ -607,6 +608,9 @@ public:
     /// @return Physical devices and an empty handle on failure.
     /// @throw Exception on Vulkan error.
     std::vector<VkPhysicalDevice> EnumeratePhysicalDevices() const;
+
+    /// Same devices in the same order, with their properties.
+    std::vector<PhysicalDeviceEntry> ListPhysicalDevices() const;
 
     /// Creates a debug callback messenger.
     /// @throw Exception on creation failure.

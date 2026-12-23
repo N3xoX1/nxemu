@@ -32,5 +32,9 @@ void ResetFilter(const char * filterType);
 
 void SetColorConsoleBackendEnabled(bool enabled);
 
+/// Flushes the log file after each message, so that a crash loses as little as possible. Turning it
+/// off first writes the messages that are still queued.
+void SetFlushEachEntry(bool flush);
+
 IModuleLogger * ModuleLogger();
 } // namespace Common::Log

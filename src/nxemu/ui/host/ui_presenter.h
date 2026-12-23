@@ -14,7 +14,7 @@ public:
     UiPresenter();
     ~UiPresenter();
 
-    bool Create(IRenderWindow & window, int32_t deviceIndex);
+    bool Create(IRenderWindow & window, int32_t deviceIndex, bool logLoader);
     bool Create(IRenderWindow & window, UiPresenter & shared);
     const VulkanContext & Context() const { return m_context; }
     const std::string & Error() const { return m_error; }
@@ -32,11 +32,18 @@ private:
     struct Api;
 
     bool Fail(const std::string & message);
-    bool CreateInstance();
+    bool Fail(const std::string & message, VkResult result);
+    void ReportFailure(const char * call, VkResult result);
+    // Until the first frame has been presented.
+    void LogFrameStep(const char * step) const;
+    bool CreateInstance(bool logLoader);
     bool CreateSurface();
-    bool ChooseDevice(int32_t deviceIndex);
-    bool CreateDevice();
-    bool CreateFrameObjects();
+    bool SelectDevice(int32_t deviceIndex);
+    // Sets up everything that depends on the device, or nothing on failure.
+    VkResult TryDevice(VkPhysicalDevice physicalDevice);
+    VkResult CreateDevice(bool portabilitySubset);
+    VkResult CreateFrameObjects();
+    void DestroyDeviceObjects();
     bool CreateSwapchain(uint32_t width, uint32_t height);
     void DestroySwapchain();
     bool CreateTarget(uint32_t width, uint32_t height);
@@ -56,6 +63,8 @@ private:
     VkFence m_frameDone = VK_NULL_HANDLE;
     VkSemaphore m_imageAcquired = VK_NULL_HANDLE;
     bool m_framePending = false;
+    bool m_framePresented = false;
+    VkDebugUtilsMessengerEXT m_messenger = VK_NULL_HANDLE;
 
     VkSwapchainKHR m_swapchain = VK_NULL_HANDLE;
     VkFormat m_swapchainFormat = VK_FORMAT_UNDEFINED;
@@ -71,4 +80,6 @@ private:
     VkExtent2D m_targetExtent{};
 
     std::string m_error;
+    std::string m_reportedCall;
+    VkResult m_reportedResult = VK_SUCCESS;
 };

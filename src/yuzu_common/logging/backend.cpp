@@ -4,6 +4,7 @@
 #include <atomic>
 #include <chrono>
 #include <climits>
+#include <iterator>
 #include <mutex>
 #include <thread>
 
@@ -35,6 +36,95 @@ namespace Common::Log
 
 namespace
 {
+
+#ifdef _WIN32
+#ifdef _M_X64
+// Return addresses from a crash, without allocating. Stops at the first frame that cannot be read.
+int UnwindStack(CONTEXT context, DWORD64 * addresses, int capacity)
+{
+    int count = 0;
+    __try
+    {
+        while (count < capacity && context.Rip != 0)
+        {
+            addresses[count++] = context.Rip;
+            DWORD64 image = 0;
+            if (RUNTIME_FUNCTION * function = RtlLookupFunctionEntry(context.Rip, &image, nullptr))
+            {
+                void * handler = nullptr;
+                DWORD64 frame = 0;
+                RtlVirtualUnwind(UNW_FLAG_NHANDLER, image, context.Rip, function, &context, &handler, &frame, nullptr);
+            }
+            else
+            {
+                // A function without unwind data has not moved the stack pointer.
+                context.Rip = *reinterpret_cast<const DWORD64 *>(context.Rsp);
+                context.Rsp += sizeof(DWORD64);
+            }
+        }
+    }
+    __except (EXCEPTION_EXECUTE_HANDLER)
+    {
+    }
+    return count;
+}
+#endif
+
+// The export of a module that starts closest before an address: the name of the function when the
+// address is in an exported one. Null when there is none.
+const char * NearestExport(HMODULE module, uint64_t offset, uint64_t & distance)
+{
+    const char * name = nullptr;
+    __try
+    {
+        const BYTE * const base = reinterpret_cast<const BYTE *>(module);
+        const IMAGE_DOS_HEADER & dos = *reinterpret_cast<const IMAGE_DOS_HEADER *>(base);
+        const IMAGE_NT_HEADERS & headers = *reinterpret_cast<const IMAGE_NT_HEADERS *>(base + dos.e_lfanew);
+        const IMAGE_DATA_DIRECTORY & directory = headers.OptionalHeader.DataDirectory[IMAGE_DIRECTORY_ENTRY_EXPORT];
+        if (directory.VirtualAddress == 0)
+        {
+            return nullptr;
+        }
+        const IMAGE_EXPORT_DIRECTORY & exports = *reinterpret_cast<const IMAGE_EXPORT_DIRECTORY *>(base + directory.VirtualAddress);
+        const DWORD * const functions = reinterpret_cast<const DWORD *>(base + exports.AddressOfFunctions);
+        const DWORD * const names = reinterpret_cast<const DWORD *>(base + exports.AddressOfNames);
+        const WORD * const ordinals = reinterpret_cast<const WORD *>(base + exports.AddressOfNameOrdinals);
+        for (DWORD i = 0; i < exports.NumberOfNames; i++)
+        {
+            const DWORD start = functions[ordinals[i]];
+            if (start <= offset && (name == nullptr || offset - start < distance))
+            {
+                name = reinterpret_cast<const char *>(base + names[i]);
+                distance = offset - start;
+            }
+        }
+    }
+    __except (EXCEPTION_EXECUTE_HANDLER)
+    {
+        return nullptr;
+    }
+    return name;
+}
+
+std::string DescribeCodeAddress(uint64_t address)
+{
+    HMODULE module = nullptr;
+    if (!GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT, reinterpret_cast<LPCWSTR>(address), &module))
+    {
+        return fmt::format("{:#x}", address);
+    }
+    wchar_t module_path[MAX_PATH] = {};
+    GetModuleFileNameW(module, module_path, MAX_PATH);
+    const uint64_t offset = address - reinterpret_cast<uint64_t>(module);
+    std::string description = fmt::format("{}+{:#x}", UTF16ToUTF8(std::wstring_view{module_path}), offset);
+    uint64_t distance = 0;
+    if (const char * name = NearestExport(module, offset, distance))
+    {
+        description += fmt::format(" (nearest export {}+{:#x})", name, distance);
+    }
+    return description;
+}
+#endif
 
 /**
  * Interface for logging backends.
@@ -122,7 +212,7 @@ public:
         using namespace Common::Literals;
         // Prevent logs from exceeding a set maximum size in the event that log entries are spammed.
         const bool write_limit_exceeded = bytes_written > 100_MiB;
-        if (entry.log_level >= LogLevel::Error || write_limit_exceeded)
+        if (entry.log_level >= LogLevel::Error || write_limit_exceeded || flush_each_entry.load(std::memory_order_relaxed))
         {
             if (write_limit_exceeded)
             {
@@ -145,10 +235,16 @@ public:
         bytes_written = 0;
     }
 
+    void SetFlushEachEntry(bool flush)
+    {
+        flush_each_entry.store(flush, std::memory_order_relaxed);
+    }
+
 private:
     std::unique_ptr<FS::IOFile> file;
     bool enabled = true;
     std::size_t bytes_written = 0;
+    std::atomic_bool flush_each_entry{false};
 };
 
 /**
@@ -312,6 +408,14 @@ public:
         color_console_backend.SetEnabled(enabled);
     }
 
+    void SetFlushEachEntry(bool flush)
+    {
+        if (file_backend != nullptr)
+        {
+            file_backend->SetFlushEachEntry(flush);
+        }
+    }
+
     void Log(LogClass log_class, LogLevel log_level, const char * filename, unsigned int line_num, const char * function, const char * message)
     {
         if (modulelogger != nullptr)
@@ -363,14 +467,21 @@ private:
         if (instance && !logged.test_and_set())
         {
             const EXCEPTION_RECORD & record = *info->ExceptionRecord;
-            HMODULE module = nullptr;
-            wchar_t module_path[MAX_PATH] = {};
-            if (GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT, static_cast<LPCWSTR>(record.ExceptionAddress), &module))
+            std::string message = fmt::format("Unhandled exception {:#010x} at {} on thread {}", record.ExceptionCode, DescribeCodeAddress(reinterpret_cast<uint64_t>(record.ExceptionAddress)), GetCurrentThreadId());
+            if (record.ExceptionCode == EXCEPTION_ACCESS_VIOLATION && record.NumberParameters >= 2)
             {
-                GetModuleFileNameW(module, module_path, MAX_PATH);
+                const ULONG_PTR access = record.ExceptionInformation[0];
+                message += fmt::format(", {} {:#x}", access == 0 ? "reading" : access == 1 ? "writing" : "executing", record.ExceptionInformation[1]);
             }
-            const uint64_t offset = reinterpret_cast<uint64_t>(record.ExceptionAddress) - reinterpret_cast<uint64_t>(module);
-            instance->WriteCrashEntry(fmt::format("Unhandled exception {:#010x} at {}+{:#x} on thread {}", record.ExceptionCode, UTF16ToUTF8(std::wstring_view{module_path}), offset, GetCurrentThreadId()));
+#ifdef _M_X64
+            DWORD64 addresses[32];
+            const int count = UnwindStack(*info->ContextRecord, addresses, static_cast<int>(std::size(addresses)));
+            for (int i = 0; i < count; i++)
+            {
+                message += fmt::format("\n    #{} {}", i, DescribeCodeAddress(addresses[i]));
+            }
+#endif
+            instance->WriteCrashEntry(std::move(message));
         }
         return previous_exception_filter != nullptr ? previous_exception_filter(info) : EXCEPTION_CONTINUE_SEARCH;
     }
@@ -552,6 +663,15 @@ void SetGlobalFilter(const Filter & filter)
 void SetColorConsoleBackendEnabled(bool enabled)
 {
     Impl::Instance().SetColorConsoleBackendEnabled(enabled);
+}
+
+void SetFlushEachEntry(bool flush)
+{
+    if (!flush)
+    {
+        Impl::Flush();
+    }
+    Impl::Instance().SetFlushEachEntry(flush);
 }
 
 void FmtLogMessageImpl(LogClass log_class, LogLevel log_level, const char * filename, unsigned int line_num, const char * function, const char * format, const fmt::format_args & args)
