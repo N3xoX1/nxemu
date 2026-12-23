@@ -99,12 +99,12 @@ void SinkStream::AppendBuffer(SinkBuffer & buffer, std::span<s16> samples)
     buffer.stored_frames = std::min<u64>({buffer.frames, samples.size() / channels, free_frames});
     samples = samples.first(buffer.stored_frames * channels);
 
-    f32 yuzu_volume = audioSettings.muted ? 0.0f : audioSettings.volume / 100.0f;
-    if (yuzu_volume > 1.0f)
+    f32 user_volume = audioSettings.muted ? 0.0f : audioSettings.volume / 100.0f;
+    if (user_volume > 1.0f)
     {
-        yuzu_volume = 0.6f + 20 * std::log10(yuzu_volume);
+        user_volume = 0.6f + 20 * std::log10(user_volume);
     }
-    const f32 volume = system_volume * device_volume * yuzu_volume;
+    const f32 volume = system_volume * device_volume * user_volume;
     if (volume != 1.0f)
     {
         for (s16 & sample : samples)

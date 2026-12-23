@@ -385,7 +385,7 @@ std::vector<std::string> ListCubebSinkDevices(bool capture)
     HRESULT com_init_result = CoInitializeEx(nullptr, COINIT_MULTITHREADED);
 #endif
 
-    if (cubeb_init(&ctx, "yuzu Device Enumerator", nullptr) != CUBEB_OK)
+    if (cubeb_init(&ctx, "NxEmu Device Enumerator", nullptr) != CUBEB_OK)
     {
         LOG_CRITICAL(Audio_Sink, "cubeb_init failed");
         return {};
@@ -443,7 +443,7 @@ bool IsCubebSuitable()
     HRESULT com_init_result = CoInitializeEx(nullptr, COINIT_MULTITHREADED);
 #endif
 
-    if (cubeb_init(&ctx, "yuzu Latency Getter", nullptr) != CUBEB_OK)
+    if (cubeb_init(&ctx, "NxEmu Latency Getter", nullptr) != CUBEB_OK)
     {
         LOG_ERROR(Audio_Sink, "Cubeb failed to init, it is not suitable.");
         return false;
@@ -479,7 +479,7 @@ bool IsCubebSuitable()
 
     cubeb_devid output_device{0};
     cubeb_devid input_device{0};
-    std::string name{"Yuzu test"};
+    std::string name{"NxEmu test"};
     cubeb_stream * stream{nullptr};
 
     if (cubeb_stream_init(ctx, &stream, name.c_str(), input_device, nullptr, output_device, &params, latency, &TmpDataCallback, &TmpStateCallback, nullptr) != CUBEB_OK)
