@@ -1,4 +1,4 @@
-// Crashes a child process and checks what its log and its crash dump keep of it.
+// Crashes child processes and checks what the log and the crash dump of each one keep of it.
 
 #include <cstdio>
 #include <cstdlib>
@@ -6,7 +6,9 @@
 #include <filesystem>
 #include <fstream>
 #include <iterator>
+#include <stdexcept>
 #include <string>
+#include <vector>
 
 #include <windows.h>
 // After windows.h, which it needs.
@@ -42,12 +44,7 @@ static DWORD DumpedException(const std::filesystem::path& path) {
     return 0;
 }
 
-static int RunChild(const char* log_file) {
-    SetErrorMode(SEM_FAILCRITICALERRORS | SEM_NOGPFAULTERRORBOX);
-    Common::Log::Initialize(nullptr, "*:Info", log_file);
-    Common::Log::Start();
-    Common::PrepareCrashDumps(std::filesystem::path(log_file).parent_path(), "test");
-    LOG_INFO(Frontend, "last step");
+static int ReadBadAddress() {
     // A system function that faults on an address that is easy to recognise.
     using CopyMemoryFn = void*(__cdecl*)(void*, const void*, size_t);
     const auto copy = reinterpret_cast<CopyMemoryFn>(
@@ -57,23 +54,51 @@ static int RunChild(const char* log_file) {
     return target[0];
 }
 
-int main(int argc, char** argv) {
-    if (argc == 2) {
-        return RunChild(argv[1]);
+#pragma warning(suppress : 4717) // Recursive on all paths: on purpose.
+__declspec(noinline) static int Overflow(int depth) {
+    volatile char block[1024];
+    block[0] = static_cast<char>(depth);
+    return Overflow(depth + 1) + block[0];
+}
+
+static int RunChild(const std::string& mode, const std::filesystem::path& directory) {
+    SetErrorMode(SEM_FAILCRITICALERRORS | SEM_NOGPFAULTERRORBOX);
+    Common::Log::Initialize(nullptr, "*:Info", (directory / "log.txt").string().c_str());
+    Common::Log::Start();
+    Common::PrepareCrashDumps(directory, "test");
+    LOG_INFO(Frontend, "last step");
+    if (mode == "access") {
+        return ReadBadAddress();
     }
-    const std::filesystem::path directory =
-        std::filesystem::temp_directory_path() / "nxemu_test_crash_dump";
-    std::filesystem::remove_all(directory);
+    if (mode == "overflow") {
+        return Overflow(0);
+    }
+    if (mode == "abort") {
+        std::abort();
+    }
+    if (mode == "exception") {
+        throw std::runtime_error("not caught");
+    }
+    return 0;
+}
+
+struct Case {
+    std::string mode;
+    DWORD exception;
+    DWORD exit_code;
+    std::vector<std::string> expected;
+};
+
+static int Check(const char* program, const Case& test, const std::filesystem::path& root) {
+    const std::filesystem::path directory = root / test.mode;
     std::filesystem::create_directories(directory);
-    const std::filesystem::path log = directory / "log.txt";
     // The oldest ones have to go, a file of another name has to stay.
-    for (const char* name : {"nxemu_crash_20200101-000001.dmp", "nxemu_crash_20200101-000002.dmp",
-                             "nxemu_crash_20200101-000003.dmp", "nxemu_crash_20200101-000004.dmp",
-                             "nxemu_crash_20200101-000005.dmp", "nxemu_crash_20200101-000006.dmp",
-                             "another.dmp"}) {
-        std::ofstream(directory / name) << name;
+    for (int i = 1; i <= 6; ++i) {
+        std::ofstream(directory / ("nxemu_crash_20200101-00000" + std::to_string(i) + ".dmp"));
     }
-    std::string command = "\"" + std::string(argv[0]) + "\" \"" + log.string() + "\"";
+    std::ofstream(directory / "another.dmp");
+    std::string command =
+        "\"" + std::string(program) + "\" " + test.mode + " \"" + directory.string() + "\"";
     STARTUPINFOA startup{};
     startup.cb = sizeof(startup);
     PROCESS_INFORMATION process{};
@@ -82,41 +107,65 @@ int main(int argc, char** argv) {
         std::printf("CreateProcess failed: %lu\n", GetLastError());
         return 1;
     }
-    WaitForSingleObject(process.hProcess, 60000);
     DWORD code = 0;
+    if (WaitForSingleObject(process.hProcess, 60000) != WAIT_OBJECT_0) {
+        TerminateProcess(process.hProcess, 0);
+        WaitForSingleObject(process.hProcess, INFINITE);
+    }
     GetExitCodeProcess(process.hProcess, &code);
     CloseHandle(process.hThread);
     CloseHandle(process.hProcess);
 
-    std::ifstream input(log);
-    const std::string text{std::istreambuf_iterator<char>(input), {}};
-    std::printf("exit code %#lx\n%s\n", code, text.c_str());
     int failures = 0;
-    for (const char* expected :
-         {"last step", "Unhandled exception 0xc0000005", "Crash dump: "}) {
+    const auto fail = [&](const std::string& reason) {
+        std::printf("%s: %s\n", test.mode.c_str(), reason.c_str());
+        ++failures;
+    };
+    std::ifstream input(directory / "log.txt");
+    const std::string text{std::istreambuf_iterator<char>(input), {}};
+    std::printf("--- %s: exit code %#lx\n%s\n", test.mode.c_str(), code, text.c_str());
+    if (code != test.exit_code) {
+        fail("wrong exit code");
+    }
+    for (const std::string& expected : test.expected) {
         if (text.find(expected) == std::string::npos) {
-            std::printf("missing: %s\n", expected);
-            ++failures;
+            fail("missing: " + expected);
         }
     }
     const std::filesystem::path dump = Common::TakeNewCrashDump(directory);
-    std::error_code error;
-    std::printf("dump %s, %llu bytes\n", dump.string().c_str(),
-                static_cast<unsigned long long>(std::filesystem::file_size(dump, error)));
-    if (DumpedException(dump) != 0xC0000005) {
-        std::puts("the dump does not hold the exception");
-        ++failures;
+    if (DumpedException(dump) != test.exception) {
+        fail("the dump does not hold the exception");
     }
     if (std::filesystem::exists(directory / "nxemu_crash_20200101-000002.dmp") ||
         !std::filesystem::exists(directory / "nxemu_crash_20200101-000003.dmp") ||
         !std::filesystem::exists(directory / "another.dmp")) {
-        std::puts("wrong dumps removed");
-        ++failures;
+        fail("wrong dumps removed");
     }
     if (dump.empty() || !Common::TakeNewCrashDump(directory).empty()) {
-        std::puts("the dump has to be reported once");
-        ++failures;
+        fail("the dump has to be reported once");
     }
-    std::puts(failures == 0 && code == 0xC0000005 ? "PASS" : "FAIL");
-    return failures != 0 || code != 0xC0000005;
+    return failures;
+}
+
+int main(int argc, char** argv) {
+    if (argc == 3) {
+        return RunChild(argv[1], argv[2]);
+    }
+    const std::vector<Case> cases{
+        {"access", 0xC0000005, 0xC0000005, {"last step", "Unhandled exception 0xc0000005", "Crash dump: "}},
+        {"overflow", 0xC00000FD, 0xC00000FD, {"last step", "Unhandled exception 0xc00000fd", "Crash dump: "}},
+        // The exception that the handler of abort() raises.
+        {"abort", 0x40000015, 0x40000015, {"last step", "Unhandled exception 0x40000015", "Crash dump: "}},
+        // Not caught: std::terminate then calls abort().
+        {"exception", 0xE06D7363, 0x40000015, {"last step", "Unhandled exception 0xe06d7363", "Crash dump: "}},
+    };
+    const std::filesystem::path root =
+        std::filesystem::temp_directory_path() / "nxemu_test_crash_dump";
+    std::filesystem::remove_all(root);
+    int failures = 0;
+    for (const Case& test : cases) {
+        failures += Check(argv[0], test, root);
+    }
+    std::puts(failures == 0 ? "PASS" : "FAIL");
+    return failures != 0;
 }

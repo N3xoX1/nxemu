@@ -456,9 +456,15 @@ void ReportFailedStart()
 {
     const std::filesystem::path & logs = Common::FS::GetYuzuPath(Common::FS::YuzuPath::LogDir);
     const std::string directory = Common::FS::PathToUTF8String(logs);
-    const std::string message = "NXEmu did not finish starting last time. It now tries again with other Vulkan settings.\n\n"
-                                "If it closes again, please send the files " LOG_FILE " and " LOG_FILE ".old.txt from this folder:\n" +
-                                directory;
+    std::string message = "NXEmu did not finish starting last time. It now tries again with other Vulkan settings.\n\n"
+                          "If it closes again, please send the files " LOG_FILE " and " LOG_FILE ".old.txt from this folder:\n" +
+                          directory;
+    // Taken here, so that ShowLastCrash does not report the same crash again.
+    const std::filesystem::path dump = Common::TakeNewCrashDump(Common::FS::GetYuzuPath(Common::FS::YuzuPath::CrashDumpsDir));
+    if (!dump.empty())
+    {
+        message += "\n\nThis crash report can help too, but may contain personal data such as your user name:\n" + Common::FS::PathToUTF8String(dump);
+    }
     // There is no window yet, and a UiNotification answers no without one.
     const SDL_MessageBoxButtonData buttons[] = {
         {SDL_MESSAGEBOX_BUTTON_ESCAPEKEY_DEFAULT, 0, "Start NXEmu"},
