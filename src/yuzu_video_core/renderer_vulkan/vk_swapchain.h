@@ -46,6 +46,16 @@ public:
         return is_suboptimal;
     }
 
+    /// Makes the next present recreate the swapchain
+    void MarkOutdated() {
+        is_outdated = true;
+    }
+
+    /// Changes each time a swapchain is made
+    u64 GetGeneration() const {
+        return generation;
+    }
+
     /// Returns false while the surface cannot hold a swapchain (for example minimized).
     bool IsCreated() const {
         return static_cast<bool>(swapchain);
@@ -129,6 +139,7 @@ private:
 
     u32 image_index{};
     u32 frame_index{};
+    u64 generation{};
 
     // Known before any swapchain exists: frames can be rendered while the
     // surface cannot hold one yet (for example a window started minimized).
