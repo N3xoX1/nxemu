@@ -14,22 +14,25 @@
 
 #include <nxemu-module-spec/audio.h>
 
-#include "nxemu-audio/common/common.h"
-#include "yuzu_common/common_types.h"
 #include "common/polyfill_thread.h"
+#include "common/thread.h"
+#include "nxemu-audio/common/common.h"
 #include "nxemu-audio/sink/reader_writer_queue.h"
 #include "nxemu-audio/sink/ring_buffer.h"
-#include "common/thread.h"
+#include "yuzu_common/common_types.h"
 
-namespace AudioCore::Sink {
+namespace AudioCore::Sink
+{
 
-enum class StreamType {
+enum class StreamType
+{
     Render,
     Out,
     In,
 };
 
-struct SinkBuffer {
+struct SinkBuffer
+{
     u64 frames;
     u64 frames_played;
     u64 tag;
@@ -43,68 +46,93 @@ struct SinkBuffer {
 
 // Buffers play in the order they were appended, so IsBufferConsumed must be checked in that
 // order: skipping one leaves the queue stuck until ClearQueue.
-class SinkStream {
+class SinkStream
+{
 public:
-    explicit SinkStream(IAudioHost& host_, StreamType type_) : host{host_}, type{type_} {}
-    virtual ~SinkStream() {}
+    explicit SinkStream(IAudioHost & host_, StreamType type_) :
+        host{host_},
+        type{type_}
+    {
+    }
+    virtual ~SinkStream()
+    {
+    }
 
-    virtual void Finalize() {}
+    virtual void Finalize()
+    {
+    }
 
-    virtual void Start(bool resume = false) {}
+    virtual void Start(bool resume = false)
+    {
+    }
 
-    virtual void Stop() {}
+    virtual void Stop()
+    {
+    }
 
     // Keeps queued audio and falls back to stereo on a refused layout. Returns 0 when no hardware
     // stream could open. Never called from the audio callback.
-    virtual u32 SetDeviceChannels(u32 channels) {
+    virtual u32 SetDeviceChannels(u32 channels)
+    {
         return channels;
     }
 
-    StreamType GetType() const {
+    StreamType GetType() const
+    {
         return type;
     }
 
-    bool IsPaused() const {
+    bool IsPaused() const
+    {
         return paused;
     }
 
-    u32 GetSystemChannels() const {
+    u32 GetSystemChannels() const
+    {
         return system_channels.load(std::memory_order_relaxed);
     }
 
-    void SetSystemChannels(u32 channels) {
+    void SetSystemChannels(u32 channels)
+    {
         system_channels.store(channels, std::memory_order_relaxed);
     }
 
-    u32 GetDeviceChannels() const {
+    u32 GetDeviceChannels() const
+    {
         return device_channels.load(std::memory_order_relaxed);
     }
 
-    f32 GetSystemVolume() const {
+    f32 GetSystemVolume() const
+    {
         return system_volume;
     }
 
-    f32 GetDeviceVolume() const {
+    f32 GetDeviceVolume() const
+    {
         return device_volume;
     }
 
-    void SetSystemVolume(f32 volume_) {
+    void SetSystemVolume(f32 volume_)
+    {
         system_volume = volume_;
     }
 
-    void SetDeviceVolume(f32 volume_) {
+    void SetDeviceVolume(f32 volume_)
+    {
         device_volume = volume_;
     }
 
-    u32 GetQueueSize() const {
+    u32 GetQueueSize() const
+    {
         return queued_buffers.load();
     }
 
-    void SetRingSize(u32 ring_size) {
+    void SetRingSize(u32 ring_size)
+    {
         max_queue_size = ring_size;
     }
 
-    virtual void AppendBuffer(SinkBuffer& buffer, std::span<s16> samples);
+    virtual void AppendBuffer(SinkBuffer & buffer, std::span<s16> samples);
 
     // Audio in only. May return fewer than num_samples.
     virtual std::vector<s16> ReleaseBuffer(u64 num_samples);
@@ -128,7 +156,7 @@ protected:
     void ResetDeviceChannels(u32 channels);
 
 protected:
-    IAudioHost& host;
+    IAudioHost & host;
     StreamType type;
     std::atomic<u32> system_channels{2};
     // Channels of the hardware stream, changed only while it is stopped

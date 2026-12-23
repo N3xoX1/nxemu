@@ -3,8 +3,8 @@
 
 #include <string>
 
-#include "nxemu-audio/audio_settings.h"
 #include "nxemu-audio/adsp/apps/audio_renderer/command_list_processor.h"
+#include "nxemu-audio/audio_settings.h"
 #include "nxemu-audio/renderer/command/command_list_header.h"
 #include "nxemu-audio/renderer/command/commands.h"
 #include "yuzu_common/logging/log.h"
@@ -107,8 +107,7 @@ void CommandListProcessor::Process(u32 session_id)
 
         if (command.magic != 0xCAFEBABE)
         {
-            LOG_ERROR(Service_Audio, "Command has invalid magic! Expected 0xCAFEBABE, got {:08X}",
-                      command.magic);
+            LOG_ERROR(Service_Audio, "Command has invalid magic! Expected 0xCAFEBABE, got {:08X}", command.magic);
             return;
         }
 

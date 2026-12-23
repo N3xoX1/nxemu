@@ -11,18 +11,19 @@
 
 #include "nxemu-audio/sink/sink.h"
 
-namespace AudioCore::Sink {
+namespace AudioCore::Sink
+{
 class SinkStream;
 
-class CubebSink final : public Sink {
+class CubebSink final : public Sink
+{
 public:
     explicit CubebSink(std::string_view device_id);
     ~CubebSink() override;
 
-    SinkStream* AcquireSinkStream(IAudioHost& host, u32 system_channels,
-                                  const std::string& name, StreamType type) override;
+    SinkStream * AcquireSinkStream(IAudioHost & host, u32 system_channels, const std::string & name, StreamType type) override;
 
-    void CloseStream(SinkStream* stream) override;
+    void CloseStream(SinkStream * stream) override;
 
     void CloseStreams() override;
 
@@ -40,7 +41,7 @@ protected:
     u32 ReopenPlayback(u32 channels) override;
 
 private:
-    cubeb* ctx{};
+    cubeb * ctx{};
     cubeb_devid output_device{};
     cubeb_devid input_device{};
     // Name of the chosen output device, empty when streams follow the system default

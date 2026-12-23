@@ -10,18 +10,19 @@
 
 #include "nxemu-audio/sink/sink.h"
 
-namespace AudioCore::Sink {
+namespace AudioCore::Sink
+{
 class SinkStream;
 
-class SDLSink final : public Sink {
+class SDLSink final : public Sink
+{
 public:
     explicit SDLSink(std::string_view device_id);
     ~SDLSink() override;
 
-    SinkStream* AcquireSinkStream(IAudioHost& host, u32 system_channels,
-                                  const std::string& name, StreamType type) override;
+    SinkStream * AcquireSinkStream(IAudioHost & host, u32 system_channels, const std::string & name, StreamType type) override;
 
-    void CloseStream(SinkStream* stream) override;
+    void CloseStream(SinkStream * stream) override;
 
     void CloseStreams() override;
 

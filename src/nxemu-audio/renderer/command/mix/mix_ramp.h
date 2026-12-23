@@ -9,16 +9,19 @@
 #include "nxemu-audio/renderer/command/icommand.h"
 #include "yuzu_common/common_types.h"
 
-namespace AudioCore::ADSP::AudioRenderer {
+namespace AudioCore::ADSP::AudioRenderer
+{
 class CommandListProcessor;
 }
 
-namespace AudioCore::Renderer {
+namespace AudioCore::Renderer
+{
 
-struct MixRampCommand : CommandHeader {
-    void Dump(const AudioRenderer::CommandListProcessor& processor, std::string& string);
-    void Process(const AudioRenderer::CommandListProcessor& processor);
-    bool Verify(const AudioRenderer::CommandListProcessor& processor);
+struct MixRampCommand : CommandHeader
+{
+    void Dump(const AudioRenderer::CommandListProcessor & processor, std::string & string);
+    void Process(const AudioRenderer::CommandListProcessor & processor);
+    bool Verify(const AudioRenderer::CommandListProcessor & processor);
 
     u8 precision;
     s16 input_index;
@@ -30,7 +33,6 @@ struct MixRampCommand : CommandHeader {
 
 // Returns the last gained sample, for depopping.
 template <size_t Q>
-s32 ApplyMixRamp(std::span<s32> output, std::span<const s32> input, f32 volume_, f32 ramp_,
-                 u32 sample_count);
+s32 ApplyMixRamp(std::span<s32> output, std::span<const s32> input, f32 volume_, f32 ramp_, u32 sample_count);
 
 } // namespace AudioCore::Renderer

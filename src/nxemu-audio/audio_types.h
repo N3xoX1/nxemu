@@ -2,7 +2,8 @@
 
 #include "yuzu_common/common_types.h"
 
-namespace AudioCore::Sink {
+namespace AudioCore::Sink
+{
 
 enum class AudioEngine : u32
 {
