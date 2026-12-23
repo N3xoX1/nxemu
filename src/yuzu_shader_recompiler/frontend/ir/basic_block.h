@@ -79,18 +79,11 @@ public:
         return Common::BitCast<DefinitionType>(definition);
     }
 
-    void SetSsaRegValue(IR::Reg reg, const Value& value) noexcept {
-        ssa_reg_values[RegIndex(reg)] = value;
+    void SetDenseIndex(u32 index) noexcept {
+        dense_index = index;
     }
-    const Value& SsaRegValue(IR::Reg reg) const noexcept {
-        return ssa_reg_values[RegIndex(reg)];
-    }
-
-    void SsaSeal() noexcept {
-        is_ssa_sealed = true;
-    }
-    [[nodiscard]] bool IsSsaSealed() const noexcept {
-        return is_ssa_sealed;
+    [[nodiscard]] u32 DenseIndex() const noexcept {
+        return dense_index;
     }
 
     [[nodiscard]] bool empty() const {
@@ -177,16 +170,14 @@ private:
     /// Block immediate successors
     std::vector<Block*> imm_successors;
 
-    /// Intrusively store the value of a register in the block.
-    std::array<Value, NUM_REGS> ssa_reg_values;
-    /// Intrusively store if the block is sealed in the SSA pass.
-    bool is_ssa_sealed{false};
-
     /// Intrusively stored host definition of this block.
     u32 definition{};
 
     /// Order of the block.
     u32 order{};
+
+    /// Scratch dense block index used by analysis and optimization passes.
+    u32 dense_index{~0u};
 };
 
 using BlockList = std::vector<Block*>;

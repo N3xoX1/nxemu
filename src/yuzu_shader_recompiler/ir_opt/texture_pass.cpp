@@ -1810,6 +1810,7 @@ void TexturePass(Environment& env, IR::Program& program, const HostTranslateInfo
                 IR::IREmitter ir{*block, IR::Block::InstructionList::s_iterator_to(inst)};
                 const IR::F32 zero = ir.Imm32(0.0f);
                 inst.ReplaceUsesWith(ir.CompositeConstruct(zero, zero, zero, zero));
+                program.InvalidateIR();
                 continue;
             }
             to_replace.push_back(MakeInst(env, block, inst, host_info, tracker));
@@ -2171,6 +2172,9 @@ void TexturePass(Environment& env, IR::Program& program, const HostTranslateInfo
                 PatchTexelFetch(*texture_inst.block, *texture_inst.inst, pixel_format);
             }
         }
+    }
+    if (!to_replace.empty()) {
+        program.InvalidateIR();
     }
     // Count actual bindings after deduplication, rather than texture instructions.
     // Never map a valid guest index to another handle to satisfy host resource limits.

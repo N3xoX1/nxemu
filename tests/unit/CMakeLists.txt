@@ -609,6 +609,11 @@ target_include_directories(test_shader_analysis_bounds PRIVATE "${CMAKE_SOURCE_D
 target_link_libraries(test_shader_analysis_bounds PRIVATE nxemu_test_support shader_recompiler yuzu_common)
 nxemu_unit_test(test_shader_analysis_bounds)
 
+add_executable(test_shader_lot7_differential shader_lot7_differential/lot7_differential.cpp)
+target_include_directories(test_shader_lot7_differential PRIVATE "${CMAKE_SOURCE_DIR}/src")
+target_link_libraries(test_shader_lot7_differential PRIVATE nxemu_test_support shader_recompiler yuzu_common)
+nxemu_unit_test(test_shader_lot7_differential)
+
 add_executable(test_spirv_write_tracking spirv_write_tracking/write_tracking.cpp)
 target_include_directories(test_spirv_write_tracking PRIVATE "${CMAKE_SOURCE_DIR}/src")
 target_link_libraries(test_spirv_write_tracking PRIVATE nxemu_test_support shader_recompiler yuzu_common)

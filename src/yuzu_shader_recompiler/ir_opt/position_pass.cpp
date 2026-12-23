@@ -73,5 +73,8 @@ void PositionPass(Environment& env, IR::Program& program) {
             break;
         }
     }
+    if (!to_replace.empty()) {
+        program.InvalidateIR();
+    }
 }
 } // namespace Shader::Optimization

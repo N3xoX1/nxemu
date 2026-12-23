@@ -13,13 +13,14 @@
 //      https://link.springer.com/chapter/10.1007/978-3-642-37051-9_6
 //
 
-#include <compare>
-#include <deque>
-#include <map>
+#include <algorithm>
+#include <cstring>
 #include <span>
-#include <unordered_map>
-#include <variant>
+#include <utility>
 #include <vector>
+
+#include <boost/container/small_vector.hpp>
+#include <boost/unordered/unordered_flat_map.hpp>
 
 #include "yuzu_shader_recompiler/exception.h"
 #include "yuzu_shader_recompiler/frontend/ir/basic_block.h"
@@ -31,114 +32,8 @@
 
 namespace Shader::Optimization {
 namespace {
-struct FlagTag {
-    std::strong_ordering operator<=>(const FlagTag&) const noexcept = default;
-};
-struct ZeroFlagTag : FlagTag {};
-struct SignFlagTag : FlagTag {};
-struct CarryFlagTag : FlagTag {};
-struct OverflowFlagTag : FlagTag {};
 
-struct GotoVariable : FlagTag {
-    GotoVariable() = default;
-    explicit GotoVariable(u32 index_) : index{index_} {}
-
-    std::strong_ordering operator<=>(const GotoVariable&) const noexcept = default;
-
-    u32 index;
-};
-
-struct IndirectBranchVariable {
-    std::strong_ordering operator<=>(const IndirectBranchVariable&) const noexcept = default;
-};
-
-using Variant = std::variant<IR::Reg, IR::Pred, ZeroFlagTag, SignFlagTag, CarryFlagTag,
-                             OverflowFlagTag, GotoVariable, IndirectBranchVariable>;
-using ValueMap = std::unordered_map<IR::Block*, IR::Value>;
-
-struct DefTable {
-    const IR::Value& Def(IR::Block* block, IR::Reg variable) {
-        return block->SsaRegValue(variable);
-    }
-    void SetDef(IR::Block* block, IR::Reg variable, const IR::Value& value) {
-        block->SetSsaRegValue(variable, value);
-    }
-
-    const IR::Value& Def(IR::Block* block, IR::Pred variable) {
-        return preds[IR::PredIndex(variable)][block];
-    }
-    void SetDef(IR::Block* block, IR::Pred variable, const IR::Value& value) {
-        preds[IR::PredIndex(variable)].insert_or_assign(block, value);
-    }
-
-    const IR::Value& Def(IR::Block* block, GotoVariable variable) {
-        return goto_vars[variable.index][block];
-    }
-    void SetDef(IR::Block* block, GotoVariable variable, const IR::Value& value) {
-        goto_vars[variable.index].insert_or_assign(block, value);
-    }
-
-    const IR::Value& Def(IR::Block* block, IndirectBranchVariable) {
-        return indirect_branch_var[block];
-    }
-    void SetDef(IR::Block* block, IndirectBranchVariable, const IR::Value& value) {
-        indirect_branch_var.insert_or_assign(block, value);
-    }
-
-    const IR::Value& Def(IR::Block* block, ZeroFlagTag) {
-        return zero_flag[block];
-    }
-    void SetDef(IR::Block* block, ZeroFlagTag, const IR::Value& value) {
-        zero_flag.insert_or_assign(block, value);
-    }
-
-    const IR::Value& Def(IR::Block* block, SignFlagTag) {
-        return sign_flag[block];
-    }
-    void SetDef(IR::Block* block, SignFlagTag, const IR::Value& value) {
-        sign_flag.insert_or_assign(block, value);
-    }
-
-    const IR::Value& Def(IR::Block* block, CarryFlagTag) {
-        return carry_flag[block];
-    }
-    void SetDef(IR::Block* block, CarryFlagTag, const IR::Value& value) {
-        carry_flag.insert_or_assign(block, value);
-    }
-
-    const IR::Value& Def(IR::Block* block, OverflowFlagTag) {
-        return overflow_flag[block];
-    }
-    void SetDef(IR::Block* block, OverflowFlagTag, const IR::Value& value) {
-        overflow_flag.insert_or_assign(block, value);
-    }
-
-    std::array<ValueMap, IR::NUM_USER_PREDS> preds;
-    std::unordered_map<u32, ValueMap> goto_vars;
-    ValueMap indirect_branch_var;
-    ValueMap zero_flag;
-    ValueMap sign_flag;
-    ValueMap carry_flag;
-    ValueMap overflow_flag;
-};
-
-IR::Opcode UndefOpcode(IR::Reg) noexcept {
-    return IR::Opcode::UndefU32;
-}
-
-IR::Opcode UndefOpcode(IR::Pred) noexcept {
-    return IR::Opcode::UndefU1;
-}
-
-IR::Opcode UndefOpcode(const FlagTag&) noexcept {
-    return IR::Opcode::UndefU1;
-}
-
-IR::Opcode UndefOpcode(IndirectBranchVariable) noexcept {
-    return IR::Opcode::UndefU32;
-}
-
-enum class Status {
+enum class Status : u8 {
     Start,
     SetValue,
     PreparePhiArgument,
@@ -146,7 +41,7 @@ enum class Status {
 };
 
 struct ReadState {
-    ReadState(IR::Block* block_) : block{block_} {}
+    explicit ReadState(IR::Block* block_) : block{block_} {}
     ReadState() = default;
 
     IR::Block* block{};
@@ -155,79 +50,225 @@ struct ReadState {
     IR::Inst* phi{};
     IR::Block* const* pred_it{};
     IR::Block* const* pred_end{};
-    /// Operands of a pending phi, in Pass::pending_operands
+    /// Operands of a pending phi, in Workspace::pending_operands
     size_t operands_begin{};
     size_t num_operands{};
     Status pc{Status::Start};
 };
 
+// Variable slots. Incomplete phis are completed in this order, which decides the order of the phis
+// they create.
+//   [0 .. num_regs)                 : registers
+//   [num_regs + 0 .. num_regs + 6]  : user predicates P0..P6
+//   num_regs + 7                    : ZeroFlag
+//   num_regs + 8                    : SignFlag
+//   num_regs + 9                    : CarryFlag
+//   num_regs + 10                   : OverflowFlag
+//   [num_regs + 11 .. num_slots-1)  : GotoVariables, in increasing id
+//   num_slots - 1                   : IndirectBranchVariable
+constexpr u32 kDenseNonRegSlots = static_cast<u32>(IR::NUM_USER_PREDS) + 4u;
+
+struct IncompletePhiEntry {
+    u32 slot;
+    IR::Inst* phi;
+};
+
+struct SsaWorkspace {
+    std::vector<IR::Block*> indexed_blocks;
+    /// Definitions of registers, predicates and flags: one row of slots per block. Only grows, and
+    /// is cleared by the next program that uses it.
+    std::vector<IR::Value> dense_defs;
+    /// Definitions of the other variables. A program can have hundreds of goto variables, each
+    /// defined in few of its blocks.
+    boost::unordered_flat_map<u64, IR::Value> sparse_defs;
+    /// Set once every reachable predecessor is visited: its definitions are final
+    std::vector<u8> sealed;
+    /// Reachable predecessors left to visit
+    std::vector<u32> unvisited_predecessors;
+    std::vector<boost::container::small_vector<IncompletePhiEntry, 4>> incomplete_phis;
+    std::vector<ReadState> read_stack;
+    std::vector<std::pair<IR::Block*, IR::Value>> pending_operands;
+    boost::container::small_vector<u32, 8> goto_ids;
+
+    void TrimOversized() {
+        constexpr size_t kMaxRetainedDefs = 65536; // 1 MiB
+        constexpr size_t kMaxRetainedSparseDefs = 32768;
+        constexpr size_t kMaxRetainedBlocks = 1024;
+        if (dense_defs.capacity() > kMaxRetainedDefs) {
+            std::vector<IR::Value>{}.swap(dense_defs);
+        }
+        if (sparse_defs.bucket_count() > kMaxRetainedSparseDefs) {
+            boost::unordered_flat_map<u64, IR::Value>{}.swap(sparse_defs);
+        } else {
+            sparse_defs.clear();
+        }
+        if (indexed_blocks.capacity() > kMaxRetainedBlocks) {
+            std::vector<IR::Block*>{}.swap(indexed_blocks);
+            std::vector<u8>{}.swap(sealed);
+            std::vector<u32>{}.swap(unvisited_predecessors);
+            std::vector<boost::container::small_vector<IncompletePhiEntry, 4>>{}.swap(
+                incomplete_phis);
+        } else {
+            indexed_blocks.clear();
+            sealed.clear();
+            unvisited_predecessors.clear();
+            for (boost::container::small_vector<IncompletePhiEntry, 4>& vec : incomplete_phis) {
+                vec.clear();
+            }
+            incomplete_phis.clear();
+        }
+        if (read_stack.capacity() > kMaxRetainedBlocks) {
+            std::vector<ReadState>{}.swap(read_stack);
+        } else {
+            read_stack.clear();
+        }
+        if (pending_operands.capacity() > kMaxRetainedBlocks) {
+            std::vector<std::pair<IR::Block*, IR::Value>>{}.swap(pending_operands);
+        } else {
+            pending_operands.clear();
+        }
+        goto_ids.clear();
+    }
+};
+
 class Pass {
 public:
-    template <typename Type>
-    void WriteVariable(Type variable, IR::Block* block, const IR::Value& value) {
-        current_def.SetDef(block, variable, value);
+    Pass(SsaWorkspace& ws_, u32 num_blocks_, u32 num_regs_, u32 num_gotos_)
+        : ws{ws_}, num_blocks{num_blocks_}, num_regs{num_regs_},
+          num_dense_slots{num_regs_ + kDenseNonRegSlots},
+          num_slots{num_regs_ + kDenseNonRegSlots + num_gotos_ + 1u} {
+        const size_t total_defs{static_cast<size_t>(num_blocks) *
+                                static_cast<size_t>(num_dense_slots)};
+        const size_t reused_defs{std::min(total_defs, ws.dense_defs.size())};
+        if (reused_defs > 0) {
+            std::memset(ws.dense_defs.data(), 0, reused_defs * sizeof(IR::Value));
+        }
+        if (total_defs > ws.dense_defs.size()) {
+            ws.dense_defs.resize(total_defs);
+        }
+        ws.sealed.assign(num_blocks, 0);
+        ws.incomplete_phis.resize(num_blocks);
+        for (boost::container::small_vector<IncompletePhiEntry, 4>& vec : ws.incomplete_phis) {
+            vec.clear();
+        }
     }
 
-    template <typename Type>
-    IR::Value ReadVariable(Type variable, IR::Block* root_block) {
-        // Reads walk back through every block until they find a definition, often dozens deep:
-        // reuse one stack instead of growing a new vector on every read.
-        std::vector<ReadState>& stack{read_stack};
+    [[nodiscard]] u32 RegSlot(IR::Reg reg) const noexcept {
+        return static_cast<u32>(IR::RegIndex(reg));
+    }
+    [[nodiscard]] u32 PredSlot(IR::Pred pred) const noexcept {
+        return num_regs + static_cast<u32>(IR::PredIndex(pred));
+    }
+    [[nodiscard]] u32 ZeroFlagSlot() const noexcept {
+        return num_regs + static_cast<u32>(IR::NUM_USER_PREDS) + 0u;
+    }
+    [[nodiscard]] u32 SignFlagSlot() const noexcept {
+        return num_regs + static_cast<u32>(IR::NUM_USER_PREDS) + 1u;
+    }
+    [[nodiscard]] u32 CarryFlagSlot() const noexcept {
+        return num_regs + static_cast<u32>(IR::NUM_USER_PREDS) + 2u;
+    }
+    [[nodiscard]] u32 OverflowFlagSlot() const noexcept {
+        return num_regs + static_cast<u32>(IR::NUM_USER_PREDS) + 3u;
+    }
+    [[nodiscard]] u32 IndirectBranchSlot() const noexcept {
+        return num_slots - 1u;
+    }
+    [[nodiscard]] u32 GotoSlot(u32 goto_id) const noexcept {
+        const boost::container::small_vector<u32, 8>::const_iterator it{
+            std::lower_bound(ws.goto_ids.begin(), ws.goto_ids.end(), goto_id)};
+        return num_dense_slots + static_cast<u32>(it - ws.goto_ids.begin());
+    }
+
+    [[nodiscard]] IR::Opcode UndefOpcodeForSlot(u32 slot) const noexcept {
+        if (slot < num_regs || slot == IndirectBranchSlot()) {
+            return IR::Opcode::UndefU32;
+        }
+        return IR::Opcode::UndefU1;
+    }
+
+    [[nodiscard]] static u64 SparseKey(u32 slot, const IR::Block* block) noexcept {
+        return (u64{block->DenseIndex()} << 32) | slot;
+    }
+
+    void WriteSlot(u32 slot, IR::Block* block, const IR::Value& value) {
+        if (slot < num_dense_slots) {
+            ws.dense_defs[static_cast<size_t>(block->DenseIndex()) * num_dense_slots + slot] = value;
+        } else {
+            ws.sparse_defs.insert_or_assign(SparseKey(slot, block), value);
+        }
+    }
+
+    [[nodiscard]] IR::Value DefSlot(u32 slot, const IR::Block* block) const noexcept {
+        if (slot < num_dense_slots) {
+            return ws.dense_defs[static_cast<size_t>(block->DenseIndex()) * num_dense_slots + slot];
+        }
+        const boost::unordered_flat_map<u64, IR::Value>::const_iterator it{
+            ws.sparse_defs.find(SparseKey(slot, block))};
+        return it != ws.sparse_defs.end() ? it->second : IR::Value{};
+    }
+
+    IR::Value ReadSlot(u32 slot, IR::Block* root_block) {
+        std::vector<ReadState>& stack{ws.read_stack};
         stack.clear();
         stack.emplace_back(nullptr);
         stack.emplace_back(root_block);
-        const IR::Opcode undef_opcode{UndefOpcode(variable)};
-        const auto prepare_phi_operand{[&] {
+        const IR::Opcode undef_opcode{UndefOpcodeForSlot(slot)};
+        const auto prepare_phi_operand = [&] {
             ReadState& state{stack.back()};
             if (state.pred_it == state.pred_end) {
                 IR::Block* const block{state.block};
                 const IR::Value result{state.phi
                                            ? TryRemoveTrivialPhi(*state.phi, block, undef_opcode)
                                            : ResolvePendingPhi(state, undef_opcode)};
-                pending_operands.resize(state.operands_begin);
+                ws.pending_operands.resize(state.operands_begin);
                 stack.pop_back();
                 stack.back().result = result;
-                WriteVariable(variable, block, result);
+                WriteSlot(slot, block, result);
             } else {
                 IR::Block* const imm_pred{*state.pred_it};
                 state.pc = Status::PushPhiArgument;
                 stack.emplace_back(imm_pred);
             }
-        }};
+        };
         do {
             IR::Block* const block{stack.back().block};
             switch (stack.back().pc) {
             case Status::Start: {
-                if (IR::Value def{current_def.Def(block, variable)}; !def.IsEmpty()) {
+                if (IR::Value def{DefSlot(slot, block)}; !def.IsEmpty()) {
                     if (def == pending_phi) {
-                        // A cycle reached a pending phi: it needs to exist now
                         def = IR::Value{MaterializePhi(PendingFrame(block), undef_opcode)};
-                        WriteVariable(variable, block, def);
+                        WriteSlot(slot, block, def);
                     }
                     stack.back().result = def;
-                } else if (!block->IsSsaSealed()) {
-                    // Incomplete CFG
-                    IR::Inst* phi{&*block->PrependNewInst(block->begin(), IR::Opcode::Phi)};
+                } else if (!ws.sealed[block->DenseIndex()]) {
+                    IR::Inst* const phi{&*block->PrependNewInst(block->begin(), IR::Opcode::Phi)};
                     phi->SetFlags(IR::TypeOf(undef_opcode));
 
-                    incomplete_phis[block].insert_or_assign(variable, phi);
-                    stack.back().result = IR::Value{&*phi};
-                } else if (const std::span imm_preds = block->ImmPredecessors();
+                    boost::container::small_vector<IncompletePhiEntry, 4>& list{
+                        ws.incomplete_phis[block->DenseIndex()]};
+                    bool updated{false};
+                    for (IncompletePhiEntry& entry : list) {
+                        if (entry.slot == slot) {
+                            entry.phi = phi;
+                            updated = true;
+                            break;
+                        }
+                    }
+                    if (!updated) {
+                        list.push_back({slot, phi});
+                    }
+                    stack.back().result = IR::Value{phi};
+                } else if (const std::span<IR::Block* const> imm_preds{block->ImmPredecessors()};
                            imm_preds.size() == 1) {
-                    // Optimize the common case of one predecessor: no phi needed
                     stack.back().pc = Status::SetValue;
                     stack.emplace_back(imm_preds.front());
                     break;
                 } else {
-                    // Break potential cycles with an operandless phi. Most of these phis turn out
-                    // trivial, so it stays pending (pending_phi marks the block) and is only
-                    // created when a cycle reads it or when it merges different values. Nothing
-                    // is inserted at the front of this block until then, so it is created where
-                    // it would have been created right away.
-                    WriteVariable(variable, block, pending_phi);
+                    WriteSlot(slot, block, pending_phi);
 
                     stack.back().phi = nullptr;
-                    stack.back().operands_begin = pending_operands.size();
+                    stack.back().operands_begin = ws.pending_operands.size();
                     stack.back().num_operands = 0;
                     stack.back().pred_it = imm_preds.data();
                     stack.back().pred_end = imm_preds.data() + imm_preds.size();
@@ -238,7 +279,7 @@ public:
                 [[fallthrough]];
             case Status::SetValue: {
                 const IR::Value result{stack.back().result};
-                WriteVariable(variable, block, result);
+                WriteSlot(slot, block, result);
                 stack.pop_back();
                 stack.back().result = result;
                 break;
@@ -248,7 +289,7 @@ public:
                 if (state.phi) {
                     state.phi->AddPhiOperand(*state.pred_it, state.result);
                 } else {
-                    pending_operands.emplace_back(*state.pred_it, state.result);
+                    ws.pending_operands.emplace_back(*state.pred_it, state.result);
                     ++state.num_operands;
                 }
                 ++state.pred_it;
@@ -262,21 +303,48 @@ public:
         return stack.back().result;
     }
 
-    void SealBlock(IR::Block* block) {
-        const std::unordered_map<IR::Block*, std::map<Variant, IR::Inst*>>::iterator it{incomplete_phis.find(block)};
-        if (it != incomplete_phis.end()) {
-            for (std::pair<const Variant, IR::Inst*>& pair : it->second) {
-                const Variant& variant{pair.first};
-                IR::Inst*& phi{pair.second};
-                std::visit([&](auto& variable) { AddPhiOperands(variable, *phi, block); }, variant);
+    /// Counts the predecessors each reachable block waits for. They are the first num_reachable
+    /// blocks: the others are never visited, so nothing waits for them.
+    void PrepareSealing(u32 num_reachable) {
+        ws.unvisited_predecessors.assign(num_reachable, 0);
+        for (u32 index = 0; index < num_reachable; ++index) {
+            for (const IR::Block* const pred : ws.indexed_blocks[index]->ImmPredecessors()) {
+                ws.unvisited_predecessors[index] += pred->DenseIndex() < num_reachable ? 1u : 0u;
+            }
+            ws.sealed[index] = ws.unvisited_predecessors[index] == 0 ? 1 : 0;
+        }
+    }
+
+    /// The definitions of a block are final once it is visited: seals the successors that were
+    /// only waiting for it. A loop header has to wait for the end of its loop, whose definitions
+    /// would be read too early otherwise.
+    void FinishBlock(const IR::Block* block) {
+        for (IR::Block* const successor : block->ImmSuccessors()) {
+            if (--ws.unvisited_predecessors[successor->DenseIndex()] == 0) {
+                SealBlock(successor);
             }
         }
-        block->SsaSeal();
     }
 
 private:
+    void SealBlock(IR::Block* block) {
+        const u32 bidx{block->DenseIndex()};
+        boost::container::small_vector<IncompletePhiEntry, 4>& list{ws.incomplete_phis[bidx]};
+        if (!list.empty()) {
+            std::sort(list.begin(), list.end(),
+                      [](const IncompletePhiEntry& a, const IncompletePhiEntry& b) {
+                          return a.slot < b.slot;
+                      });
+            for (const IncompletePhiEntry& entry : list) {
+                AddPhiOperands(entry.slot, *entry.phi, block);
+            }
+        }
+        ws.sealed[bidx] = 1;
+    }
+
     ReadState& PendingFrame(IR::Block* block) {
-        for (std::vector<ReadState>::reverse_iterator it = read_stack.rbegin(); it != read_stack.rend(); ++it) {
+        for (std::vector<ReadState>::reverse_iterator it = ws.read_stack.rbegin();
+             it != ws.read_stack.rend(); ++it) {
             if (it->block == block && it->pc == Status::PushPhiArgument && !it->phi) {
                 return *it;
             }
@@ -284,25 +352,22 @@ private:
         throw LogicError("Pending phi without a frame");
     }
 
-    /// Creates the phi of a pending frame with the operands it collected so far
     IR::Inst* MaterializePhi(ReadState& state, IR::Opcode undef_opcode) {
         IR::Block* const block{state.block};
         IR::Inst* const phi{&*block->PrependNewInst(block->begin(), IR::Opcode::Phi)};
         phi->SetFlags(IR::TypeOf(undef_opcode));
         for (size_t i = 0; i < state.num_operands; ++i) {
-            const auto& [pred, value]{pending_operands[state.operands_begin + i]};
+            const auto& [pred, value]{ws.pending_operands[state.operands_begin + i]};
             phi->AddPhiOperand(pred, value);
         }
         state.phi = phi;
         return phi;
     }
 
-    /// TryRemoveTrivialPhi for a phi nothing has seen yet: no self-references, and nothing to
-    /// remove or reroute when it is trivial
     IR::Value ResolvePendingPhi(ReadState& state, IR::Opcode undef_opcode) {
         IR::Value same;
         for (size_t i = 0; i < state.num_operands; ++i) {
-            const IR::Value& op{pending_operands[state.operands_begin + i].second};
+            const IR::Value& op{ws.pending_operands[state.operands_begin + i].second};
             if (op.Resolve() == same.Resolve()) {
                 continue;
             }
@@ -312,19 +377,19 @@ private:
             same = op;
         }
         if (same.IsEmpty()) {
-            // Unreachable, or the start block: same insertion point as in TryRemoveTrivialPhi
             IR::Block* const block{state.block};
-            const IR::Block::iterator insert_point{std::ranges::find_if_not(block->Instructions(), IR::IsPhi)};
+            const IR::Block::iterator insert_point{
+                std::ranges::find_if_not(block->Instructions(), IR::IsPhi)};
             same = IR::Value{&*block->PrependNewInst(insert_point, undef_opcode)};
         }
         return same;
     }
-    template <typename Type>
-    IR::Value AddPhiOperands(Type variable, IR::Inst& phi, IR::Block* block) {
+
+    IR::Value AddPhiOperands(u32 slot, IR::Inst& phi, IR::Block* block) {
         for (IR::Block* const imm_pred : block->ImmPredecessors()) {
-            phi.AddPhiOperand(imm_pred, ReadVariable(variable, imm_pred));
+            phi.AddPhiOperand(imm_pred, ReadSlot(slot, imm_pred));
         }
-        return TryRemoveTrivialPhi(phi, block, UndefOpcode(variable));
+        return TryRemoveTrivialPhi(phi, block, UndefOpcodeForSlot(slot));
     }
 
     IR::Value TryRemoveTrivialPhi(IR::Inst& phi, IR::Block* block, IR::Opcode undef_opcode) {
@@ -332,43 +397,33 @@ private:
         const size_t num_args{phi.NumArgs()};
         for (size_t arg_index = 0; arg_index < num_args; ++arg_index) {
             const IR::Value& op{phi.Arg(arg_index)};
-            if (op.Resolve() == same.Resolve() || op == IR::Value{&phi}) {
-                // Unique value or self-reference
+            if (op.Resolve() == same.Resolve() || op.Resolve() == IR::Value{&phi}) {
                 continue;
             }
             if (!same.IsEmpty()) {
-                // The phi merges at least two values: not trivial
                 return IR::Value{&phi};
             }
             same = op;
         }
-        // Remove the phi node from the block, it will be reinserted
         IR::Block::InstructionList& list{block->Instructions()};
         list.erase(IR::Block::InstructionList::s_iterator_to(phi));
 
-        // Find the first non-phi instruction and use it as an insertion point
         IR::Block::iterator reinsert_point{std::ranges::find_if_not(list, IR::IsPhi)};
         if (same.IsEmpty()) {
-            // The phi is unreachable or in the start block
-            // Insert an undefined instruction and make it the phi node replacement
-            // The "phi" node reinsertion point is specified after this instruction
             reinsert_point = block->PrependNewInst(reinsert_point, undef_opcode);
             same = IR::Value{&*reinsert_point};
             ++reinsert_point;
         }
-        // Reinsert the phi node and reroute all its uses to the "same" value
         list.insert(reinsert_point, phi);
         phi.ReplaceUsesWith(same);
-        // TODO: Try to recursively remove all phi users, which might have become trivial
         return same;
     }
 
-    std::unordered_map<IR::Block*, std::map<Variant, IR::Inst*>> incomplete_phis;
-    DefTable current_def;
-    // ReadVariable never nests, so its walk stack can be shared
-    std::vector<ReadState> read_stack;
-    std::vector<std::pair<IR::Block*, IR::Value>> pending_operands;
-    // Definition of blocks whose phi is pending
+    SsaWorkspace& ws;
+    u32 num_blocks{};
+    u32 num_regs{};
+    u32 num_dense_slots{};
+    u32 num_slots{};
     IR::Inst pending_phi_inst{IR::Opcode::Void, 0};
     const IR::Value pending_phi{&pending_phi_inst};
 };
@@ -377,59 +432,59 @@ void VisitInst(Pass& pass, IR::Block* block, IR::Inst& inst) {
     switch (inst.GetOpcode()) {
     case IR::Opcode::SetRegister:
         if (const IR::Reg reg{inst.Arg(0).Reg()}; reg != IR::Reg::RZ) {
-            pass.WriteVariable(reg, block, inst.Arg(1));
+            pass.WriteSlot(pass.RegSlot(reg), block, inst.Arg(1));
         }
         break;
     case IR::Opcode::SetPred:
         if (const IR::Pred pred{inst.Arg(0).Pred()}; pred != IR::Pred::PT) {
-            pass.WriteVariable(pred, block, inst.Arg(1));
+            pass.WriteSlot(pass.PredSlot(pred), block, inst.Arg(1));
         }
         break;
     case IR::Opcode::SetGotoVariable:
-        pass.WriteVariable(GotoVariable{inst.Arg(0).U32()}, block, inst.Arg(1));
+        pass.WriteSlot(pass.GotoSlot(inst.Arg(0).U32()), block, inst.Arg(1));
         break;
     case IR::Opcode::SetIndirectBranchVariable:
-        pass.WriteVariable(IndirectBranchVariable{}, block, inst.Arg(0));
+        pass.WriteSlot(pass.IndirectBranchSlot(), block, inst.Arg(0));
         break;
     case IR::Opcode::SetZFlag:
-        pass.WriteVariable(ZeroFlagTag{}, block, inst.Arg(0));
+        pass.WriteSlot(pass.ZeroFlagSlot(), block, inst.Arg(0));
         break;
     case IR::Opcode::SetSFlag:
-        pass.WriteVariable(SignFlagTag{}, block, inst.Arg(0));
+        pass.WriteSlot(pass.SignFlagSlot(), block, inst.Arg(0));
         break;
     case IR::Opcode::SetCFlag:
-        pass.WriteVariable(CarryFlagTag{}, block, inst.Arg(0));
+        pass.WriteSlot(pass.CarryFlagSlot(), block, inst.Arg(0));
         break;
     case IR::Opcode::SetOFlag:
-        pass.WriteVariable(OverflowFlagTag{}, block, inst.Arg(0));
+        pass.WriteSlot(pass.OverflowFlagSlot(), block, inst.Arg(0));
         break;
     case IR::Opcode::GetRegister:
         if (const IR::Reg reg{inst.Arg(0).Reg()}; reg != IR::Reg::RZ) {
-            inst.ReplaceUsesWith(pass.ReadVariable(reg, block));
+            inst.ReplaceUsesWith(pass.ReadSlot(pass.RegSlot(reg), block));
         }
         break;
     case IR::Opcode::GetPred:
         if (const IR::Pred pred{inst.Arg(0).Pred()}; pred != IR::Pred::PT) {
-            inst.ReplaceUsesWith(pass.ReadVariable(pred, block));
+            inst.ReplaceUsesWith(pass.ReadSlot(pass.PredSlot(pred), block));
         }
         break;
     case IR::Opcode::GetGotoVariable:
-        inst.ReplaceUsesWith(pass.ReadVariable(GotoVariable{inst.Arg(0).U32()}, block));
+        inst.ReplaceUsesWith(pass.ReadSlot(pass.GotoSlot(inst.Arg(0).U32()), block));
         break;
     case IR::Opcode::GetIndirectBranchVariable:
-        inst.ReplaceUsesWith(pass.ReadVariable(IndirectBranchVariable{}, block));
+        inst.ReplaceUsesWith(pass.ReadSlot(pass.IndirectBranchSlot(), block));
         break;
     case IR::Opcode::GetZFlag:
-        inst.ReplaceUsesWith(pass.ReadVariable(ZeroFlagTag{}, block));
+        inst.ReplaceUsesWith(pass.ReadSlot(pass.ZeroFlagSlot(), block));
         break;
     case IR::Opcode::GetSFlag:
-        inst.ReplaceUsesWith(pass.ReadVariable(SignFlagTag{}, block));
+        inst.ReplaceUsesWith(pass.ReadSlot(pass.SignFlagSlot(), block));
         break;
     case IR::Opcode::GetCFlag:
-        inst.ReplaceUsesWith(pass.ReadVariable(CarryFlagTag{}, block));
+        inst.ReplaceUsesWith(pass.ReadSlot(pass.CarryFlagSlot(), block));
         break;
     case IR::Opcode::GetOFlag:
-        inst.ReplaceUsesWith(pass.ReadVariable(OverflowFlagTag{}, block));
+        inst.ReplaceUsesWith(pass.ReadSlot(pass.OverflowFlagSlot(), block));
         break;
     default:
         break;
@@ -440,18 +495,18 @@ void VisitBlock(Pass& pass, IR::Block* block) {
     for (IR::Inst& inst : block->Instructions()) {
         VisitInst(pass, block, inst);
     }
-    pass.SealBlock(block);
+    pass.FinishBlock(block);
 }
 
 IR::Type GetConcreteType(IR::Inst* inst) {
-    std::deque<IR::Inst*> queue;
+    boost::container::small_vector<IR::Inst*, 16> queue;
     queue.push_back(inst);
-    while (!queue.empty()) {
-        IR::Inst* current = queue.front();
-        queue.pop_front();
+    size_t head{0};
+    while (head < queue.size()) {
+        IR::Inst* const current{queue[head++]};
         const size_t num_args{current->NumArgs()};
         for (size_t i = 0; i < num_args; ++i) {
-            const IR::Type set_type = current->Arg(i).Type();
+            const IR::Type set_type{current->Arg(i).Type()};
             if (set_type != IR::Type::Opaque) {
                 return set_type;
             }
@@ -465,12 +520,70 @@ IR::Type GetConcreteType(IR::Inst* inst) {
 } // Anonymous namespace
 
 void SsaRewritePass(IR::Program& program) {
-    Pass pass;
-    const IR::BlockList::reverse_iterator end{program.post_order_blocks.rend()};
-    for (IR::BlockList::reverse_iterator block = program.post_order_blocks.rbegin(); block != end; ++block) {
+    if (program.post_order_blocks.empty()) {
+        return;
+    }
+    thread_local SsaWorkspace ws;
+    struct WorkspaceTrimGuard {
+        SsaWorkspace& ref;
+        ~WorkspaceTrimGuard() {
+            ref.TrimOversized();
+        }
+    } trim_guard{ws};
+
+    ws.indexed_blocks.clear();
+    ws.goto_ids.clear();
+
+    const auto register_block = [&](IR::Block* block) {
+        const u32 idx{block->DenseIndex()};
+        if (idx < ws.indexed_blocks.size() && ws.indexed_blocks[idx] == block) {
+            return;
+        }
+        block->SetDenseIndex(static_cast<u32>(ws.indexed_blocks.size()));
+        ws.indexed_blocks.push_back(block);
+    };
+
+    u32 max_reg{0};
+    const IR::BlockList::reverse_iterator rbegin{program.post_order_blocks.rbegin()};
+    const IR::BlockList::reverse_iterator rend{program.post_order_blocks.rend()};
+    for (IR::BlockList::reverse_iterator it = rbegin; it != rend; ++it) {
+        register_block(*it);
+    }
+    const u32 num_reachable{static_cast<u32>(ws.indexed_blocks.size())};
+    for (IR::BlockList::reverse_iterator it = rbegin; it != rend; ++it) {
+        IR::Block* const block{*it};
+        for (IR::Block* const pred : block->ImmPredecessors()) {
+            register_block(pred);
+        }
+        for (const IR::Inst& inst : block->Instructions()) {
+            switch (inst.GetOpcode()) {
+            case IR::Opcode::SetRegister:
+            case IR::Opcode::GetRegister:
+                if (const IR::Reg reg{inst.Arg(0).Reg()}; reg != IR::Reg::RZ) {
+                    max_reg = std::max(max_reg, static_cast<u32>(IR::RegIndex(reg)) + 1u);
+                }
+                break;
+            case IR::Opcode::SetGotoVariable:
+            case IR::Opcode::GetGotoVariable: {
+                ws.goto_ids.push_back(inst.Arg(0).U32());
+                break;
+            }
+            default:
+                break;
+            }
+        }
+    }
+
+    std::sort(ws.goto_ids.begin(), ws.goto_ids.end());
+    ws.goto_ids.erase(std::unique(ws.goto_ids.begin(), ws.goto_ids.end()), ws.goto_ids.end());
+
+    Pass pass{ws, static_cast<u32>(ws.indexed_blocks.size()), max_reg,
+              static_cast<u32>(ws.goto_ids.size())};
+    pass.PrepareSealing(num_reachable);
+    for (IR::BlockList::reverse_iterator block = rbegin; block != rend; ++block) {
         VisitBlock(pass, *block);
     }
-    for (IR::BlockList::reverse_iterator block = program.post_order_blocks.rbegin(); block != end; ++block) {
+    for (IR::BlockList::reverse_iterator block = rbegin; block != rend; ++block) {
         for (IR::Inst& inst : (*block)->Instructions()) {
             if (inst.GetOpcode() == IR::Opcode::Phi) {
                 if (inst.Type() == IR::Type::Opaque) {

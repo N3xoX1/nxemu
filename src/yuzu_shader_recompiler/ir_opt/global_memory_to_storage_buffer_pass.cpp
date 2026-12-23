@@ -465,18 +465,18 @@ std::optional<StorageBufferAddr> TrackImpl(const IR::Value& value, const Bias* b
         }
         return true;
     };
-    std::queue<const IR::Inst*> pending;
+    small_vector<const IR::Inst*, 32> pending;
     const auto enqueue = [&](const IR::Value& arg) {
         if (arg.IsImmediate()) return;
         const IR::Inst* inst = arg.InstRecursive();
         if (mark_visited(inst)) {
-            pending.push(inst);
+            pending.push_back(inst);
         }
     };
     enqueue(value);
-    while (!pending.empty()) {
-        const IR::Inst* inst = pending.front();
-        pending.pop();
+    size_t head{0};
+    while (head < pending.size()) {
+        const IR::Inst* inst = pending[head++];
         if (const auto result = pred(inst)) return result;
         if (inst->GetOpcode() == IR::Opcode::SelectU32 || inst->GetOpcode() == IR::Opcode::Phi) {
             std::unordered_map<const IR::Inst*, std::optional<StorageBufferAddr>>::iterator cached = state.selections.find(inst);
@@ -801,6 +801,9 @@ void GlobalMemoryToStorageBufferPass(IR::Program& program, const HostTranslateIn
             StorageOffset(*block, *inst, storage_buffer, host_info.min_ssbo_alignment)};
         Replace(*block, *inst, index, offset);
     }
+    if (!info.to_replace.empty()) {
+        program.InvalidateIR();
+    }
 }
 
 template <typename Descriptors, typename Descriptor, typename Func>
@@ -825,8 +828,22 @@ void JoinStorageInfo(Info& base, Info& source) {
         if (it != descriptors.end()) {
             const bool written_directly = (it->is_written && !it->untracked_writes_only) ||
                                           (desc.is_written && !desc.untracked_writes_only);
+            const bool lhs_written = it->is_written;
+            const bool rhs_written = desc.is_written;
             it->is_written |= desc.is_written;
             it->untracked_writes_only = it->is_written && !written_directly;
+            if (it->untracked_writes_only) {
+                it->write_range = {};
+            } else if (lhs_written && rhs_written) {
+                if (it->write_range.bounded && desc.write_range.bounded) {
+                    it->write_range.begin = std::min(it->write_range.begin, desc.write_range.begin);
+                    it->write_range.end = std::max(it->write_range.end, desc.write_range.end);
+                } else {
+                    it->write_range = {};
+                }
+            } else if (rhs_written) {
+                it->write_range = desc.write_range;
+            }
             continue;
         }
         descriptors.push_back(desc);

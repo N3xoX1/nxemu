@@ -61,6 +61,9 @@ bool FindPixelLocalTextureReads(IR::Program& program, u32 screen_position_generi
 void LayerPass(IR::Program& program, const HostTranslateInfo& host_info);
 void VendorWorkaroundPass(IR::Program& program);
 void VerificationPass(const IR::Program& program);
+/// Runs a constant propagation that was skipped because nothing reported a change since the last
+/// one. Returns whether it changed the program, which means that a pass did not report a change.
+[[nodiscard]] bool VerifySkippedConstantPropagation(Environment& env, IR::Program& program);
 
 // Dual Vertex
 void VertexATransformPass(IR::Program& program);
