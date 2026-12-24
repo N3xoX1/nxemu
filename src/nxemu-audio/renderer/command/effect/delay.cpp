@@ -25,7 +25,7 @@ static void InitializeDelayEffect(const DelayParameterVersion1 & params, DelaySt
 {
     state = {};
 
-    for (u32 channel = 0; channel < params.channel_count; channel++)
+    for (uint32_t channel = 0; channel < params.channel_count; channel++)
     {
         Common::FixedPoint<32, 32> sample_count_max{0.064f};
         sample_count_max *= params.sample_rate.to_int_floor() * params.delay_time_max;
@@ -53,19 +53,19 @@ static void InitializeDelayEffect(const DelayParameterVersion1 & params, DelaySt
     SetDelayEffectParameter(params, state);
 }
 
-template <size_t NumChannels>
-static void ApplyDelay(const DelayParameterVersion1 & params, DelayState & state, std::span<std::span<const s32>> inputs, std::span<std::span<s32>> outputs, const u32 sample_count)
+template <uint32_t NumChannels>
+static void ApplyDelay(const DelayParameterVersion1 & params, DelayState & state, std::span<std::span<const int32_t>> inputs, std::span<std::span<int32_t>> outputs, const uint32_t sample_count)
 {
-    for (u32 sample_index = 0; sample_index < sample_count; sample_index++)
+    for (uint32_t sample_index = 0; sample_index < sample_count; sample_index++)
     {
         std::array<Common::FixedPoint<50, 14>, NumChannels> input_samples{};
-        for (u32 channel = 0; channel < NumChannels; channel++)
+        for (uint32_t channel = 0; channel < NumChannels; channel++)
         {
             input_samples[channel] = inputs[channel][sample_index] * 64;
         }
 
         std::array<Common::FixedPoint<50, 14>, NumChannels> delay_samples{};
-        for (u32 channel = 0; channel < NumChannels; channel++)
+        for (uint32_t channel = 0; channel < NumChannels; channel++)
         {
             delay_samples[channel] = state.delay_lines[channel].Read();
         }
@@ -101,30 +101,30 @@ static void ApplyDelay(const DelayParameterVersion1 & params, DelayState & state
         // clang-format on
 
         std::array<Common::FixedPoint<50, 14>, NumChannels> gained_samples{};
-        for (u32 channel = 0; channel < NumChannels; channel++)
+        for (uint32_t channel = 0; channel < NumChannels; channel++)
         {
             Common::FixedPoint<50, 14> delay{};
-            for (u32 j = 0; j < NumChannels; j++)
+            for (uint32_t j = 0; j < NumChannels; j++)
             {
                 delay += delay_samples[j] * matrix[j][channel];
             }
             gained_samples[channel] = input_samples[channel] * params.in_gain + delay;
         }
 
-        for (u32 channel = 0; channel < NumChannels; channel++)
+        for (uint32_t channel = 0; channel < NumChannels; channel++)
         {
             state.lowpass_z[channel] = gained_samples[channel] * state.lowpass_gain + state.lowpass_z[channel] * state.lowpass_feedback_gain;
             state.delay_lines[channel].Write(state.lowpass_z[channel]);
         }
 
-        for (u32 channel = 0; channel < NumChannels; channel++)
+        for (uint32_t channel = 0; channel < NumChannels; channel++)
         {
             outputs[channel][sample_index] = (input_samples[channel] * params.dry_gain + delay_samples[channel] * params.wet_gain).to_int_floor() / 64;
         }
     }
 }
 
-static void ApplyDelayEffect(const DelayParameterVersion1 & params, DelayState & state, const bool enabled, std::span<std::span<const s32>> inputs, std::span<std::span<s32>> outputs, const u32 sample_count)
+static void ApplyDelayEffect(const DelayParameterVersion1 & params, DelayState & state, const bool enabled, std::span<std::span<const int32_t>> inputs, std::span<std::span<int32_t>> outputs, const uint32_t sample_count)
 {
 
     if (!IsChannelCountValid(params.channel_count))
@@ -150,11 +150,11 @@ static void ApplyDelayEffect(const DelayParameterVersion1 & params, DelayState &
             ApplyDelay<6>(params, state, inputs, outputs, sample_count);
             break;
         default:
-            for (u32 channel = 0; channel < params.channel_count; channel++)
+            for (uint32_t channel = 0; channel < params.channel_count; channel++)
             {
                 if (inputs[channel].data() != outputs[channel].data())
                 {
-                    std::memcpy(outputs[channel].data(), inputs[channel].data(), sample_count * sizeof(s32));
+                    std::memcpy(outputs[channel].data(), inputs[channel].data(), sample_count * sizeof(int32_t));
                 }
             }
             break;
@@ -162,11 +162,11 @@ static void ApplyDelayEffect(const DelayParameterVersion1 & params, DelayState &
     }
     else
     {
-        for (u32 channel = 0; channel < params.channel_count; channel++)
+        for (uint32_t channel = 0; channel < params.channel_count; channel++)
         {
             if (inputs[channel].data() != outputs[channel].data())
             {
-                std::memcpy(outputs[channel].data(), inputs[channel].data(), sample_count * sizeof(s32));
+                std::memcpy(outputs[channel].data(), inputs[channel].data(), sample_count * sizeof(int32_t));
             }
         }
     }
@@ -175,12 +175,12 @@ static void ApplyDelayEffect(const DelayParameterVersion1 & params, DelayState &
 void DelayCommand::Dump([[maybe_unused]] const CommandListProcessor & processor, std::string & string)
 {
     string += fmt::format("DelayCommand\n\tenabled {} \n\tinputs: ", effect_enabled);
-    for (u32 i = 0; i < MaxChannels; i++)
+    for (uint32_t i = 0; i < MaxChannels; i++)
     {
         string += fmt::format("{:02X}, ", inputs[i]);
     }
     string += "\n\toutputs: ";
-    for (u32 i = 0; i < MaxChannels; i++)
+    for (uint32_t i = 0; i < MaxChannels; i++)
     {
         string += fmt::format("{:02X}, ", outputs[i]);
     }
@@ -189,10 +189,10 @@ void DelayCommand::Dump([[maybe_unused]] const CommandListProcessor & processor,
 
 void DelayCommand::Process(const CommandListProcessor & processor)
 {
-    std::array<std::span<const s32>, MaxChannels> input_buffers{};
-    std::array<std::span<s32>, MaxChannels> output_buffers{};
+    std::array<std::span<const int32_t>, MaxChannels> input_buffers{};
+    std::array<std::span<int32_t>, MaxChannels> output_buffers{};
 
-    for (s16 i = 0; i < parameter.channel_count; i++)
+    for (int16_t i = 0; i < parameter.channel_count; i++)
     {
         input_buffers[i] = processor.mix_buffers.subspan(inputs[i] * processor.sample_count, processor.sample_count);
         output_buffers[i] = processor.mix_buffers.subspan(outputs[i] * processor.sample_count, processor.sample_count);

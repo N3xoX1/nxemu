@@ -6,15 +6,15 @@
 #include "nxemu-audio/renderer/fixed_point.h"
 #include "yuzu_common/logging/log.h"
 
-template <size_t Q>
-s32 ApplyMixRamp(std::span<s32> output, std::span<const s32> input, const f32 volume_, const f32 ramp_, const u32 sample_count)
+template <uint32_t Q>
+int32_t ApplyMixRamp(std::span<int32_t> output, std::span<const int32_t> input, const float volume_, const float ramp_, const uint32_t sample_count)
 {
     Common::FixedPoint<64 - Q, Q> volume{volume_};
     Common::FixedPoint<64 - Q, Q> sample{0};
 
     if (ramp_ == 0.0f)
     {
-        for (u32 i = 0; i < sample_count; i++)
+        for (uint32_t i = 0; i < sample_count; i++)
         {
             sample = input[i] * volume;
             output[i] = (output[i] + sample).to_int();
@@ -23,7 +23,7 @@ s32 ApplyMixRamp(std::span<s32> output, std::span<const s32> input, const f32 vo
     else
     {
         Common::FixedPoint<64 - Q, Q> ramp{ramp_};
-        for (u32 i = 0; i < sample_count; i++)
+        for (uint32_t i = 0; i < sample_count; i++)
         {
             sample = input[i] * volume;
             output[i] = (output[i] + sample).to_int();
@@ -33,12 +33,12 @@ s32 ApplyMixRamp(std::span<s32> output, std::span<const s32> input, const f32 vo
     return sample.to_int();
 }
 
-template s32 ApplyMixRamp<15>(std::span<s32>, std::span<const s32>, f32, f32, u32);
-template s32 ApplyMixRamp<23>(std::span<s32>, std::span<const s32>, f32, f32, u32);
+template int32_t ApplyMixRamp<15>(std::span<int32_t>, std::span<const int32_t>, float, float, uint32_t);
+template int32_t ApplyMixRamp<23>(std::span<int32_t>, std::span<const int32_t>, float, float, uint32_t);
 
 void MixRampCommand::Dump(const CommandListProcessor & processor, std::string & string)
 {
-    const f32 ramp{(volume - prev_volume) / static_cast<f32>(processor.sample_count)};
+    const float ramp{(volume - prev_volume) / static_cast<float>(processor.sample_count)};
     string += fmt::format("MixRampCommand");
     string += fmt::format("\n\tinput {:02X}", input_index);
     string += fmt::format("\n\toutput {:02X}", output_index);
@@ -50,10 +50,10 @@ void MixRampCommand::Dump(const CommandListProcessor & processor, std::string & 
 
 void MixRampCommand::Process(const CommandListProcessor & processor)
 {
-    std::span<s32> output{processor.mix_buffers.subspan(output_index * processor.sample_count, processor.sample_count)};
-    std::span<s32> input{processor.mix_buffers.subspan(input_index * processor.sample_count, processor.sample_count)};
-    const f32 ramp{(volume - prev_volume) / static_cast<f32>(processor.sample_count)};
-    s32 * prev_sample_ptr{processor.WorkbufferAt<s32>(previous_sample)};
+    std::span<int32_t> output{processor.mix_buffers.subspan(output_index * processor.sample_count, processor.sample_count)};
+    std::span<int32_t> input{processor.mix_buffers.subspan(input_index * processor.sample_count, processor.sample_count)};
+    const float ramp{(volume - prev_volume) / static_cast<float>(processor.sample_count)};
+    int32_t * prev_sample_ptr{processor.WorkbufferAt<int32_t>(previous_sample)};
 
     if (prev_volume == 0.0f && ramp == 0.0f)
     {

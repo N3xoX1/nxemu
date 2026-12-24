@@ -3,12 +3,13 @@
 
 #pragma once
 
+#include <cstdint>
+
 #include "nxemu-audio/common/common.h"
-#include "yuzu_common/common_types.h"
 
 class CommandListProcessor;
 
-enum class CommandId : u8
+enum class CommandId : uint8_t
 {
     /* 0x00 */ Invalid,
     /* 0x01 */ DataSourcePcmInt16Version1,
@@ -43,15 +44,15 @@ enum class CommandId : u8
     /* 0x1E */ Compressor,
 };
 
-constexpr u32 CommandMagic{0xCAFEBABE};
+constexpr uint32_t CommandMagic{0xCAFEBABE};
 
 // Commands are plain data packed back to back for the ADSP, so each keeps the next 8-byte aligned
 struct alignas(8) CommandHeader
 {
-    u32 magic{};
+    uint32_t magic{};
     bool enabled{};
     CommandId type{};
-    s16 size{};
-    u32 estimated_process_time{};
-    u32 node_id{}; // The voice or mix this command was generated from
+    int16_t size{};
+    uint32_t estimated_process_time{};
+    uint32_t node_id{}; // The voice or mix this command was generated from
 };

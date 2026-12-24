@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 
 #include <algorithm>
+#include <cstdint>
 #include <mutex>
 #include <span>
 #include <vector>
@@ -10,7 +11,6 @@
 #include "nxemu-audio/common/common.h"
 #include "nxemu-audio/sink/cubeb_sink.h"
 #include "nxemu-audio/sink/sink_stream.h"
-#include "yuzu_common/common_types.h"
 #include "yuzu_common/logging/log.h"
 
 #ifdef _WIN32
@@ -21,7 +21,7 @@
 class CubebSinkStream final : public AudioSinkStream
 {
 public:
-    CubebSinkStream(cubeb * ctx_, u32 device_channels_, u32 system_channels_, cubeb_devid output_device_, cubeb_devid input_device_, const std::string & name_, AudioStreamType type_, IAudioHost & host_) :
+    CubebSinkStream(cubeb * ctx_, uint32_t device_channels_, uint32_t system_channels_, cubeb_devid output_device_, cubeb_devid input_device_, const std::string & name_, AudioStreamType type_, IAudioHost & host_) :
         AudioSinkStream(host_, type_),
         ctx{ctx_},
         output_device{output_device_},
@@ -84,7 +84,7 @@ public:
         }
     }
 
-    u32 SetDeviceChannels(u32 channels) override
+    uint32_t SetDeviceChannels(uint32_t channels) override
     {
         if (type == AudioStreamType::In)
         {
@@ -131,8 +131,8 @@ private:
         // The Switch's 5.1 order: front left, front right, center, LFE, surround left, right.
         params.layout = params.channels == 6 ? CUBEB_LAYOUT_3F2_LFE : CUBEB_LAYOUT_STEREO;
 
-        u32 minimum_latency{0};
-        const s32 latency_error = cubeb_get_min_latency(ctx, &params, &minimum_latency);
+        uint32_t minimum_latency{0};
+        const int32_t latency_error = cubeb_get_min_latency(ctx, &params, &minimum_latency);
         if (latency_error != CUBEB_OK)
         {
             LOG_CRITICAL(Audio_Sink, "Error getting minimum latency, error: {}", latency_error);
@@ -143,7 +143,7 @@ private:
 
         LOG_INFO(Service_Audio, "Opening cubeb stream {} type {} with: rate {} channels {} (system channels {}) latency {}", name, type, params.rate, params.channels, GetSystemChannels(), minimum_latency);
 
-        s32 init_error{0};
+        int32_t init_error{0};
         if (type == AudioStreamType::In)
         {
             init_error = cubeb_stream_init(ctx, &stream_backend, name.c_str(), input_device, &params, nullptr, nullptr, minimum_latency, &CubebSinkStream::DataCallback, &CubebSinkStream::StateCallback, this);
@@ -182,18 +182,18 @@ private:
             return -1;
         }
 
-        const std::size_t num_channels = impl->GetDeviceChannels();
-        const std::size_t frame_size = num_channels;
-        const std::size_t num_frames{static_cast<size_t>(num_frames_)};
+        const uint64_t num_channels = impl->GetDeviceChannels();
+        const uint64_t frame_size = num_channels;
+        const uint64_t num_frames{static_cast<uint64_t>(num_frames_)};
 
         if (impl->type == AudioStreamType::In)
         {
-            std::span<const s16> input_buffer{reinterpret_cast<const s16 *>(in_buff), num_frames * frame_size};
+            std::span<const int16_t> input_buffer{reinterpret_cast<const int16_t *>(in_buff), num_frames * frame_size};
             impl->ProcessAudioIn(input_buffer, num_frames);
         }
         else
         {
-            std::span<s16> output_buffer{reinterpret_cast<s16 *>(out_buff), num_frames * frame_size};
+            std::span<int16_t> output_buffer{reinterpret_cast<int16_t *>(out_buff), num_frames * frame_size};
             impl->ProcessAudioOutAndRender(output_buffer, num_frames);
         }
 
@@ -269,7 +269,7 @@ CubebSink::~CubebSink()
 #endif
 }
 
-AudioSinkStream * CubebSink::AcquireSinkStream(IAudioHost & host, u32 system_channels_, const std::string & name, AudioStreamType type)
+AudioSinkStream * CubebSink::AcquireSinkStream(IAudioHost & host, uint32_t system_channels_, const std::string & name, AudioStreamType type)
 {
     std::scoped_lock lock{streams_mutex};
     AudioSinkStreamPtr & stream = sink_streams.emplace_back(std::make_unique<CubebSinkStream>(ctx, GetDeviceChannels(), system_channels_, output_device, input_device, name, type, host));
@@ -301,13 +301,13 @@ void CubebSink::CloseStreams()
     closed.swap(sink_streams);
 }
 
-f32 CubebSink::GetDeviceVolume() const
+float CubebSink::GetDeviceVolume() const
 {
     std::scoped_lock lock{streams_mutex};
     return device_volume;
 }
 
-void CubebSink::SetDeviceVolume(f32 volume)
+void CubebSink::SetDeviceVolume(float volume)
 {
     std::scoped_lock lock{streams_mutex};
     device_volume = volume;
@@ -317,7 +317,7 @@ void CubebSink::SetDeviceVolume(f32 volume)
     }
 }
 
-void CubebSink::SetSystemVolume(f32 volume)
+void CubebSink::SetSystemVolume(float volume)
 {
     std::scoped_lock lock{streams_mutex};
     for (AudioSinkStreamPtr & stream : sink_streams)
@@ -332,7 +332,7 @@ AudioSink::PlayingChannels CubebSink::GetPlayingChannels() const
     return PlayingChannelsOf(sink_streams);
 }
 
-u32 CubebSink::QueryHostChannels()
+uint32_t CubebSink::QueryHostChannels()
 {
     if (!ctx)
     {
@@ -355,7 +355,7 @@ u32 CubebSink::QueryHostChannels()
         return chosen_device_channels;
     }
     // The layout of the current default output, as set up in the system's sound settings.
-    u32 channels{2};
+    uint32_t channels{2};
     if (cubeb_get_max_channel_count(ctx, &channels) != CUBEB_OK)
     {
         return 2;
@@ -368,7 +368,7 @@ std::string CubebSink::OutputDeviceName() const
     return chosen_device;
 }
 
-u32 CubebSink::ReopenPlayback(u32 channels)
+uint32_t CubebSink::ReopenPlayback(uint32_t channels)
 {
     std::scoped_lock lock{streams_mutex};
     return ReopenStreams(sink_streams, channels);
@@ -404,7 +404,7 @@ std::vector<std::string> ListCubebSinkDevices(bool capture)
     }
     else
     {
-        for (std::size_t i = 0; i < collection.count; i++)
+        for (uint64_t i = 0; i < collection.count; i++)
         {
             const cubeb_device_info & device = collection.device[i];
             if (device.friendly_name && device.friendly_name[0] != '\0' && device.state == CUBEB_DEVICE_STATE_ENABLED)
@@ -466,8 +466,8 @@ bool IsCubebSuitable()
     params.prefs = CUBEB_STREAM_PREF_NONE;
     params.layout = CUBEB_LAYOUT_STEREO;
 
-    u32 latency{0};
-    const s32 latency_error = cubeb_get_min_latency(ctx, &params, &latency);
+    uint32_t latency{0};
+    const int32_t latency_error = cubeb_get_min_latency(ctx, &params, &latency);
     if (latency_error != CUBEB_OK)
     {
         LOG_ERROR(Audio_Sink, "Cubeb could not get min latency, it is not suitable.");

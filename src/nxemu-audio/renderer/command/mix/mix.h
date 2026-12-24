@@ -3,10 +3,10 @@
 
 #pragma once
 
+#include <cstdint>
 #include <string>
 
 #include "nxemu-audio/renderer/command/icommand.h"
-#include "yuzu_common/common_types.h"
 
 class CommandListProcessor;
 
@@ -16,8 +16,8 @@ struct MixCommand : CommandHeader
     void Process(const CommandListProcessor & processor);
     bool Verify(const CommandListProcessor & processor);
 
-    u8 precision;
-    s16 input_index;
-    s16 output_index;
-    f32 volume;
+    uint8_t precision;
+    int16_t input_index;
+    int16_t output_index;
+    float volume;
 };

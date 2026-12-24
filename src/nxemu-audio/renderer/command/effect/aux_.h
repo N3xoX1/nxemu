@@ -3,19 +3,19 @@
 
 #pragma once
 
+#include <cstdint>
 #include <string>
 
 #include "nxemu-audio/renderer/command/icommand.h"
-#include "yuzu_common/common_types.h"
 
 class CommandListProcessor;
 
 struct AuxInfoDsp
 {
-    /* 0x00 */ u32 read_offset;
-    /* 0x04 */ u32 write_offset;
-    /* 0x08 */ u32 lost_sample_count;
-    /* 0x0C */ u32 total_sample_count;
+    /* 0x00 */ uint32_t read_offset;
+    /* 0x04 */ uint32_t write_offset;
+    /* 0x08 */ uint32_t lost_sample_count;
+    /* 0x0C */ uint32_t total_sample_count;
     /* 0x10 */ char unk10[0x30];
 };
 static_assert(sizeof(AuxInfoDsp) == 0x40, "AuxInfoDsp has the wrong size!");
@@ -33,14 +33,14 @@ struct AuxCommand : CommandHeader
     void Process(const CommandListProcessor & processor);
     bool Verify(const CommandListProcessor & processor);
 
-    s16 input;
-    s16 output;
+    int16_t input;
+    int16_t output;
     CpuAddr send_buffer_info;
     CpuAddr return_buffer_info;
     CpuAddr send_buffer;
     CpuAddr return_buffer;
-    u32 count_max;
-    u32 write_offset; // Used for both reading and writing
-    u32 update_count;
+    uint32_t count_max;
+    uint32_t write_offset; // Used for both reading and writing
+    uint32_t update_count;
     bool effect_enabled;
 };

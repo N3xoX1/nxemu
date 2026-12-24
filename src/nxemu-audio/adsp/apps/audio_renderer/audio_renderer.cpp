@@ -3,12 +3,12 @@
 
 #include <array>
 #include <chrono>
+#include <cstdint>
 
 #include "common/thread.h"
 #include "nxemu-audio/adsp/apps/audio_renderer/audio_renderer.h"
 #include "nxemu-audio/common/common.h"
 #include "nxemu-audio/sink/sink.h"
-#include "yuzu_common/common_types.h"
 #include "yuzu_common/logging/log.h"
 
 AdspAudioRenderer::AdspAudioRenderer(IAudioHost & host_, AudioSink & sink_) :
@@ -74,7 +74,7 @@ void AdspAudioRenderer::Signal()
 
 void AdspAudioRenderer::Wait()
 {
-    u32 msg = Receive(MailboxDirection::Host);
+    uint32_t msg = Receive(MailboxDirection::Host);
     if (msg != Message::RenderResponse)
     {
         LOG_ERROR(Service_Audio, "Did not receive the expected render response from the AudioRenderer! Expected {}, got {}", Message::RenderResponse, msg);
@@ -82,17 +82,17 @@ void AdspAudioRenderer::Wait()
     PostDSPClearCommandBuffer();
 }
 
-void AdspAudioRenderer::Send(MailboxDirection dir, u32 message)
+void AdspAudioRenderer::Send(MailboxDirection dir, uint32_t message)
 {
     mailbox.Send(dir, std::move(message));
 }
 
-u32 AdspAudioRenderer::Receive(MailboxDirection dir)
+uint32_t AdspAudioRenderer::Receive(MailboxDirection dir)
 {
     return mailbox.Receive(dir);
 }
 
-void AdspAudioRenderer::SetCommandBuffer(s32 session_id, IMemory & memory, u8 * workbuffer, u64 workbuffer_size, u64 offset, u64 size, bool reset) noexcept
+void AdspAudioRenderer::SetCommandBuffer(int32_t session_id, IMemory & memory, uint8_t * workbuffer, uint64_t workbuffer_size, uint64_t offset, uint64_t size, bool reset) noexcept
 {
     AdspCommandBuffer & command_buffer{command_buffers[session_id]};
     command_buffer.memory = &memory;
@@ -113,25 +113,25 @@ void AdspAudioRenderer::PostDSPClearCommandBuffer() noexcept
     }
 }
 
-u32 AdspAudioRenderer::RemainingCommandCount(s32 session_id) const noexcept
+uint32_t AdspAudioRenderer::RemainingCommandCount(int32_t session_id) const noexcept
 {
     return command_buffers[session_id].remaining_command_count;
 }
 
-void AdspAudioRenderer::ClearRemainingCommandCount(s32 session_id) noexcept
+void AdspAudioRenderer::ClearRemainingCommandCount(int32_t session_id) noexcept
 {
     command_buffers[session_id].remaining_command_count = 0;
 }
 
-u64 AdspAudioRenderer::RenderingStartTick(s32 session_id) const noexcept
+uint64_t AdspAudioRenderer::RenderingStartTick(int32_t session_id) const noexcept
 {
     return (1000 * command_buffers[session_id].render_time_taken_us) + signalled_tick;
 }
 
 void AdspAudioRenderer::CreateSinkStreams()
 {
-    u32 channels{sink.GetDeviceChannels()};
-    for (u32 i = 0; i < MaxRendererSessions; i++)
+    uint32_t channels{sink.GetDeviceChannels()};
+    for (uint32_t i = 0; i < MaxRendererSessions; i++)
     {
         std::string name{fmt::format("ADSP_RenderStream-{}", i)};
         streams[i] = sink.AcquireSinkStream(host, channels, name, AudioStreamType::Render);
@@ -155,7 +155,7 @@ void AdspAudioRenderer::Main(std::stop_token stop_token)
 
     while (!stop_token.stop_requested())
     {
-        u32 msg{mailbox.Receive(MailboxDirection::DSP)};
+        uint32_t msg{mailbox.Receive(MailboxDirection::DSP)};
         switch (msg)
         {
         case Message::Shutdown:
@@ -171,9 +171,9 @@ void AdspAudioRenderer::Main(std::stop_token stop_token)
                 continue;
             }
             std::array<bool, MaxRendererSessions> buffers_reset{};
-            const u64 start_time{host.GlobalTimeUs()};
+            const uint64_t start_time{host.GlobalTimeUs()};
 
-            for (u32 index = 0; index < MaxRendererSessions; index++)
+            for (uint32_t index = 0; index < MaxRendererSessions; index++)
             {
                 AdspCommandBuffer & command_buffer{command_buffers[index]};
                 CommandListProcessor & command_list_processor{command_list_processors[index]};
@@ -200,7 +200,7 @@ void AdspAudioRenderer::Main(std::stop_token stop_token)
 
                     command_list_processor.Process(index);
 
-                    const u64 end_time{host.GlobalTimeUs()};
+                    const uint64_t end_time{host.GlobalTimeUs()};
 
                     command_buffer.remaining_command_count = command_list_processor.GetRemainingCommandCount();
                     command_buffer.render_time_taken_us = end_time - start_time;

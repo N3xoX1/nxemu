@@ -11,7 +11,7 @@
 void DeviceSinkCommand::Dump([[maybe_unused]] const CommandListProcessor & processor, std::string & string)
 {
     string += fmt::format("DeviceSinkCommand\n\t{} session {} input_count {}\n\tinputs: ", std::string_view(name), session_id, input_count);
-    for (u32 i = 0; i < input_count; i++)
+    for (uint32_t i = 0; i < input_count; i++)
     {
         string += fmt::format("{:02X}, ", inputs[i]);
     }
@@ -20,8 +20,8 @@ void DeviceSinkCommand::Dump([[maybe_unused]] const CommandListProcessor & proce
 
 void DeviceSinkCommand::Process(const CommandListProcessor & processor)
 {
-    constexpr s32 min = std::numeric_limits<s16>::min();
-    constexpr s32 max = std::numeric_limits<s16>::max();
+    constexpr int32_t min = std::numeric_limits<int16_t>::min();
+    constexpr int32_t max = std::numeric_limits<int16_t>::max();
 
     AudioSinkStream * stream{processor.GetOutputSinkStream()};
     stream->SetSystemChannels(input_count);
@@ -33,19 +33,19 @@ void DeviceSinkCommand::Process(const CommandListProcessor & processor)
         .consumed{false},
     };
 
-    const std::span<const s32> sample_buffer_{processor.WorkbufferAt<s32>(sample_buffer), sample_buffer_count};
-    std::array<s16, TargetSampleCount * MaxChannels> samples{};
-    for (u32 channel = 0; channel < input_count; channel++)
+    const std::span<const int32_t> sample_buffer_{processor.WorkbufferAt<int32_t>(sample_buffer), sample_buffer_count};
+    std::array<int16_t, TargetSampleCount * MaxChannels> samples{};
+    for (uint32_t channel = 0; channel < input_count; channel++)
     {
-        const u64 offset{inputs[channel] * out_buffer.frames};
+        const uint64_t offset{inputs[channel] * out_buffer.frames};
 
-        for (u32 index = 0; index < out_buffer.frames; index++)
+        for (uint32_t index = 0; index < out_buffer.frames; index++)
         {
-            samples[index * input_count + channel] = static_cast<s16>(std::clamp(sample_buffer_[offset + index], min, max));
+            samples[index * input_count + channel] = static_cast<int16_t>(std::clamp(sample_buffer_[offset + index], min, max));
         }
     }
 
-    out_buffer.tag = reinterpret_cast<u64>(samples.data());
+    out_buffer.tag = reinterpret_cast<uint64_t>(samples.data());
     stream->AppendBuffer(out_buffer, {samples.data(), out_buffer.frames * input_count});
 
     if (stream->IsPaused())

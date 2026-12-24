@@ -2,25 +2,24 @@
 
 #pragma once
 
+#include <cstdint>
 #include <memory>
 #include <optional>
 #include <string_view>
 
-#include "yuzu_common/common_types.h"
-
 // Speaker positions of an output, one bit each.
 struct Speaker
 {
-    static constexpr u32 FrontLeft = 1U << 0;
-    static constexpr u32 FrontRight = 1U << 1;
-    static constexpr u32 FrontCenter = 1U << 2;
-    static constexpr u32 LowFrequency = 1U << 3;
-    static constexpr u32 BackLeft = 1U << 4;
-    static constexpr u32 BackRight = 1U << 5;
-    static constexpr u32 SideLeft = 1U << 6;
-    static constexpr u32 SideRight = 1U << 7;
+    static constexpr uint32_t FrontLeft = 1U << 0;
+    static constexpr uint32_t FrontRight = 1U << 1;
+    static constexpr uint32_t FrontCenter = 1U << 2;
+    static constexpr uint32_t LowFrequency = 1U << 3;
+    static constexpr uint32_t BackLeft = 1U << 4;
+    static constexpr uint32_t BackRight = 1U << 5;
+    static constexpr uint32_t SideLeft = 1U << 6;
+    static constexpr uint32_t SideRight = 1U << 7;
 
-    static constexpr bool HasAll(u32 speakers, u32 positions)
+    static constexpr bool HasAll(uint32_t speakers, uint32_t positions)
     {
         return (speakers & positions) == positions;
     }
@@ -28,7 +27,7 @@ struct Speaker
 
 // 5.1 only with six channels or more and speakers that include the front pair, the center and
 // a surround pair (LFE optional): an interface's discrete outputs are not surround.
-constexpr u32 SurroundPolicy(u32 channels, std::optional<u32> speakers)
+constexpr uint32_t SurroundPolicy(uint32_t channels, std::optional<uint32_t> speakers)
 {
     if (channels < 6 || !speakers)
     {
@@ -50,17 +49,17 @@ public:
     SpeakerLayout & operator=(const SpeakerLayout &) = delete;
 
     // Logs when the policy limits the channels.
-    u32 HostChannels(u32 channels, std::string_view device_name);
+    uint32_t HostChannels(uint32_t channels, std::string_view device_name);
 
     // An empty or unknown name reads the default output. std::nullopt when the system doesn't say.
-    std::optional<u32> QuerySpeakers(std::string_view device_name);
+    std::optional<uint32_t> QuerySpeakers(std::string_view device_name);
 
 private:
     struct Impl;
     std::unique_ptr<Impl> impl;
     // The last result of HostChannels, so that only changes are logged
-    std::optional<u32> logged_speakers;
-    u32 logged_channels{};
+    std::optional<uint32_t> logged_speakers;
+    uint32_t logged_channels{};
 };
 
 static_assert(SurroundPolicy(6, Speaker::FrontLeft | Speaker::FrontRight | Speaker::FrontCenter | Speaker::LowFrequency | Speaker::SideLeft | Speaker::SideRight) == 6);

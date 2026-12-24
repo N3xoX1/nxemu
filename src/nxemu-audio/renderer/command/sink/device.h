@@ -4,10 +4,10 @@
 #pragma once
 
 #include <array>
+#include <cstdint>
 #include <string>
 
 #include "nxemu-audio/renderer/command/icommand.h"
-#include "yuzu_common/common_types.h"
 
 class CommandListProcessor;
 
@@ -18,9 +18,9 @@ struct DeviceSinkCommand : CommandHeader
     bool Verify(const CommandListProcessor & processor);
 
     char name[0x100];
-    s32 session_id;                                     // Unused
-    WorkbufferOffset sample_buffer{NoWorkbufferOffset}; // s32 samples
-    u64 sample_buffer_count;
-    u32 input_count;
-    std::array<s16, MaxChannels> inputs;
+    int32_t session_id;                                 // Unused
+    WorkbufferOffset sample_buffer{NoWorkbufferOffset}; // int32_t samples
+    uint64_t sample_buffer_count;
+    uint32_t input_count;
+    std::array<int16_t, MaxChannels> inputs;
 };

@@ -15,7 +15,6 @@
 #include <vector>
 #elif defined(_WIN32)
 #include "common/scope_exit.h"
-#include "yuzu_common/common_types.h"
 #include "yuzu_common/string_util.h"
 #include <cstring>
 #include <mmdeviceapi.h>
@@ -43,7 +42,7 @@ std::string ToUtf8(CFStringRef string)
         return direct;
     }
     const CFIndex capacity = CFStringGetMaximumSizeForEncoding(CFStringGetLength(string), kCFStringEncodingUTF8) + 1;
-    std::string out(static_cast<size_t>(capacity), '\0');
+    std::string out(static_cast<uint64_t>(capacity), '\0');
     if (!CFStringGetCString(string, out.data(), capacity, kCFStringEncodingUTF8))
     {
         return {};
@@ -129,7 +128,7 @@ AudioDeviceID FindOutput(std::string_view name)
 
 // The positions a 5.1 stream reaches through a device layout, from Core Audio's channel map.
 // It fails on a layout with no known speaker, such as an interface nobody set up.
-u32 MacSpeakersOfLayout(const AudioChannelLayout & layout)
+uint32_t MacSpeakersOfLayout(const AudioChannelLayout & layout)
 {
     AudioChannelLayout surround{};
     surround.mChannelLayoutTag = kAudioChannelLayoutTag_MPEG_5_1_A;
@@ -148,8 +147,8 @@ u32 MacSpeakersOfLayout(const AudioChannelLayout & layout)
     map.resize(map_size / sizeof(SInt32));
 
     // MPEG_5_1_A: L R C LFE Ls Rs.
-    constexpr u32 positions[6]{Speaker::FrontLeft, Speaker::FrontRight, Speaker::FrontCenter, Speaker::LowFrequency, Speaker::SideLeft, Speaker::SideRight};
-    u32 speakers = 0;
+    constexpr uint32_t positions[6]{Speaker::FrontLeft, Speaker::FrontRight, Speaker::FrontCenter, Speaker::LowFrequency, Speaker::SideLeft, Speaker::SideRight};
+    uint32_t speakers = 0;
     for (const SInt32 channel : map)
     {
         if (channel >= 0 && channel < 6)
@@ -161,7 +160,7 @@ u32 MacSpeakersOfLayout(const AudioChannelLayout & layout)
 }
 
 // The positions of the device's preferred layout, std::nullopt when it has none to read.
-std::optional<u32> MappedSpeakers(AudioDeviceID device)
+std::optional<uint32_t> MappedSpeakers(AudioDeviceID device)
 {
     const AudioObjectPropertyAddress address{kAudioDevicePropertyPreferredChannelLayout, kAudioObjectPropertyScopeOutput, kAudioObjectPropertyElementMain};
     constexpr UInt32 header_size = offsetof(AudioChannelLayout, mChannelDescriptions);
@@ -184,7 +183,7 @@ std::optional<u32> MappedSpeakers(AudioDeviceID device)
 
 struct SpeakerLayout::Impl
 {
-    std::optional<u32> Query(std::string_view device_name)
+    std::optional<uint32_t> Query(std::string_view device_name)
     {
         const AudioDeviceID device = FindOutput(device_name);
         if (device == kAudioObjectUnknown)
@@ -215,9 +214,9 @@ template <typename T>
 using ComPtr = std::unique_ptr<T, ComRelease>;
 
 // The positions of a WAVEFORMATEXTENSIBLE channel mask.
-u32 SpeakersOfMask(DWORD mask)
+uint32_t SpeakersOfMask(DWORD mask)
 {
-    constexpr std::pair<DWORD, u32> positions[]{
+    constexpr std::pair<DWORD, uint32_t> positions[]{
         {0x1, Speaker::FrontLeft},
         {0x2, Speaker::FrontRight},
         {0x4, Speaker::FrontCenter},
@@ -227,8 +226,8 @@ u32 SpeakersOfMask(DWORD mask)
         {0x200, Speaker::SideLeft},
         {0x400, Speaker::SideRight},
     };
-    u32 speakers = 0;
-    for (const std::pair<DWORD, u32> & entry : positions)
+    uint32_t speakers = 0;
+    for (const std::pair<DWORD, uint32_t> & entry : positions)
     {
         if (mask & entry.first)
         {
@@ -282,7 +281,7 @@ ComPtr<IMMDevice> FindEndpoint(IMMDeviceEnumerator & enumerator, std::string_vie
 
 struct SpeakerLayout::Impl
 {
-    std::optional<u32> Query(std::string_view device_name)
+    std::optional<uint32_t> Query(std::string_view device_name)
     {
         // The audio monitor already joined the multithreaded apartment; the first check may
         // run on another thread. A thread in another apartment still gets the objects.
@@ -371,10 +370,10 @@ namespace
 
 // The positions of a PulseAudio channel map. PipeWire serves the same protocol; the AUX
 // channels of a pro-audio profile have no position.
-u32 SpeakersOfMap(const pa_channel_map & map)
+uint32_t SpeakersOfMap(const pa_channel_map & map)
 {
-    u32 speakers = 0;
-    for (u8 i = 0; i < map.channels && i < PA_CHANNELS_MAX; ++i)
+    uint32_t speakers = 0;
+    for (uint8_t i = 0; i < map.channels && i < PA_CHANNELS_MAX; ++i)
     {
         switch (map.map[i])
         {
@@ -413,8 +412,8 @@ struct SinkLookup
 {
     std::string_view name;
     std::string default_sink{};
-    std::optional<u32> named{};
-    std::optional<u32> by_default{};
+    std::optional<uint32_t> named{};
+    std::optional<uint32_t> by_default{};
 };
 
 } // namespace
@@ -432,7 +431,7 @@ struct SpeakerLayout::Impl
         }
     }
 
-    std::optional<u32> Query(std::string_view device_name)
+    std::optional<uint32_t> Query(std::string_view device_name)
     {
         if (!Load() || !Connect())
         {
@@ -467,7 +466,7 @@ private:
             return;
         }
         SinkLookup & lookup = *static_cast<SinkLookup *>(userdata);
-        const u32 speakers = SpeakersOfMap(info->channel_map);
+        const uint32_t speakers = SpeakersOfMap(info->channel_map);
         if (!lookup.name.empty() && !lookup.named && ((info->description != nullptr && lookup.name == info->description) || (info->name != nullptr && lookup.name == info->name)))
         {
             lookup.named = speakers;
@@ -605,7 +604,7 @@ private:
 // No speaker layout to read: outputs play stereo.
 struct SpeakerLayout::Impl
 {
-    std::optional<u32> Query(std::string_view)
+    std::optional<uint32_t> Query(std::string_view)
     {
         return std::nullopt;
     }
@@ -620,16 +619,16 @@ SpeakerLayout::SpeakerLayout() :
 
 SpeakerLayout::~SpeakerLayout() = default;
 
-std::optional<u32> SpeakerLayout::QuerySpeakers(std::string_view device_name)
+std::optional<uint32_t> SpeakerLayout::QuerySpeakers(std::string_view device_name)
 {
     return impl->Query(device_name);
 }
 
-u32 SpeakerLayout::HostChannels(u32 channels, std::string_view device_name)
+uint32_t SpeakerLayout::HostChannels(uint32_t channels, std::string_view device_name)
 {
     // Fewer than six channels play stereo whatever the speakers, so they are not read.
-    const std::optional<u32> speakers = channels >= 6 ? QuerySpeakers(device_name) : std::nullopt;
-    const u32 host = SurroundPolicy(channels, speakers);
+    const std::optional<uint32_t> speakers = channels >= 6 ? QuerySpeakers(device_name) : std::nullopt;
+    const uint32_t host = SurroundPolicy(channels, speakers);
     if (channels >= 6 && (channels != logged_channels || speakers != logged_speakers))
     {
         if (host == 6)

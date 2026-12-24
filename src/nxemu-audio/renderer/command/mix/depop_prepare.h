@@ -3,10 +3,11 @@
 
 #pragma once
 
+#include <array>
+#include <cstdint>
 #include <string>
 
 #include "nxemu-audio/renderer/command/icommand.h"
-#include "yuzu_common/common_types.h"
 
 class CommandListProcessor;
 
@@ -17,8 +18,8 @@ struct DepopPrepareCommand : CommandHeader
     void Process(const CommandListProcessor & processor);
     bool Verify(const CommandListProcessor & processor);
 
-    std::array<s16, MaxMixBuffers> inputs; // Depop buffer offset of each mix buffer
+    std::array<int16_t, MaxMixBuffers> inputs; // Depop buffer offset of each mix buffer
     WorkbufferOffset previous_samples{NoWorkbufferOffset};
-    u32 buffer_count;
+    uint32_t buffer_count;
     WorkbufferOffset depop_buffer{NoWorkbufferOffset};
 };

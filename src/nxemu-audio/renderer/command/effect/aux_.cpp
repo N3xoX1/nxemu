@@ -27,7 +27,7 @@ static void ResetAuxBufferDsp(IMemory & memory, const CpuAddr aux_info)
 }
 
 // A non-zero update_count also updates send_info_, telling the game new samples arrived.
-static u32 WriteAuxBufferDsp(IMemory & memory, CpuAddr send_info_, [[maybe_unused]] u32 sample_count, CpuAddr send_buffer, u32 count_max, std::span<const s32> input, u32 write_count_, u32 write_offset, u32 update_count)
+static uint32_t WriteAuxBufferDsp(IMemory & memory, CpuAddr send_info_, [[maybe_unused]] uint32_t sample_count, CpuAddr send_buffer, uint32_t count_max, std::span<const int32_t> input, uint32_t write_count_, uint32_t write_offset, uint32_t update_count)
 {
     if (write_count_ > count_max)
     {
@@ -61,21 +61,21 @@ static u32 WriteAuxBufferDsp(IMemory & memory, CpuAddr send_info_, [[maybe_unuse
     AuxInfoDsp send_info{};
     memory.ReadBlockUnsafe(send_info_, &send_info, sizeof(AuxInfoDsp));
 
-    u32 target_write_offset{send_info.write_offset + write_offset};
+    uint32_t target_write_offset{send_info.write_offset + write_offset};
     if (target_write_offset > count_max)
     {
         return 0;
     }
 
-    u32 write_count{write_count_};
-    u32 read_pos{0};
+    uint32_t write_count{write_count_};
+    uint32_t read_pos{0};
     while (write_count > 0)
     {
-        u32 to_write{std::min(count_max - target_write_offset, write_count)};
+        uint32_t to_write{std::min(count_max - target_write_offset, write_count)};
         if (to_write > 0)
         {
-            const u64 write_addr = send_buffer + target_write_offset * sizeof(s32);
-            memory.WriteBlockUnsafe(write_addr, &input[read_pos], to_write * sizeof(s32));
+            const uint64_t write_addr = send_buffer + target_write_offset * sizeof(int32_t);
+            memory.WriteBlockUnsafe(write_addr, &input[read_pos], to_write * sizeof(int32_t));
         }
         target_write_offset = (target_write_offset + to_write) % count_max;
         write_count -= to_write;
@@ -92,7 +92,7 @@ static u32 WriteAuxBufferDsp(IMemory & memory, CpuAddr send_info_, [[maybe_unuse
 }
 
 // A non-zero update_count also updates return_info_, telling the game samples were read.
-static u32 ReadAuxBufferDsp(IMemory & memory, CpuAddr return_info_, CpuAddr return_buffer, u32 count_max, std::span<s32> output, u32 read_count_, u32 read_offset, u32 update_count)
+static uint32_t ReadAuxBufferDsp(IMemory & memory, CpuAddr return_info_, CpuAddr return_buffer, uint32_t count_max, std::span<int32_t> output, uint32_t read_count_, uint32_t read_offset, uint32_t update_count)
 {
     if (count_max == 0)
     {
@@ -126,21 +126,21 @@ static u32 ReadAuxBufferDsp(IMemory & memory, CpuAddr return_info_, CpuAddr retu
     AuxInfoDsp return_info{};
     memory.ReadBlockUnsafe(return_info_, &return_info, sizeof(AuxInfoDsp));
 
-    u32 target_read_offset{return_info.read_offset + read_offset};
+    uint32_t target_read_offset{return_info.read_offset + read_offset};
     if (target_read_offset > count_max)
     {
         return 0;
     }
 
-    u32 read_count{read_count_};
-    u32 write_pos{0};
+    uint32_t read_count{read_count_};
+    uint32_t write_pos{0};
     while (read_count > 0)
     {
-        u32 to_read{std::min(count_max - target_read_offset, read_count)};
+        uint32_t to_read{std::min(count_max - target_read_offset, read_count)};
         if (to_read > 0)
         {
-            const u64 read_addr = return_buffer + target_read_offset * sizeof(s32);
-            memory.ReadBlockUnsafe(read_addr, &output[write_pos], to_read * sizeof(s32));
+            const uint64_t read_addr = return_buffer + target_read_offset * sizeof(int32_t);
+            memory.ReadBlockUnsafe(read_addr, &output[write_pos], to_read * sizeof(int32_t));
         }
         target_read_offset = (target_read_offset + to_read) % count_max;
         read_count -= to_read;
@@ -163,18 +163,18 @@ void AuxCommand::Dump([[maybe_unused]] const CommandListProcessor & processor, s
 
 void AuxCommand::Process(const CommandListProcessor & processor)
 {
-    std::span<s32> input_buffer{processor.mix_buffers.subspan(input * processor.sample_count, processor.sample_count)};
-    std::span<s32> output_buffer{processor.mix_buffers.subspan(output * processor.sample_count, processor.sample_count)};
+    std::span<int32_t> input_buffer{processor.mix_buffers.subspan(input * processor.sample_count, processor.sample_count)};
+    std::span<int32_t> output_buffer{processor.mix_buffers.subspan(output * processor.sample_count, processor.sample_count)};
 
     if (effect_enabled)
     {
         WriteAuxBufferDsp(*processor.memory, send_buffer_info, processor.sample_count, send_buffer, count_max, input_buffer, processor.sample_count, write_offset, update_count);
 
-        u32 read{ReadAuxBufferDsp(*processor.memory, return_buffer_info, return_buffer, count_max, output_buffer, processor.sample_count, write_offset, update_count)};
+        uint32_t read{ReadAuxBufferDsp(*processor.memory, return_buffer_info, return_buffer, count_max, output_buffer, processor.sample_count, write_offset, update_count)};
 
         if (read != processor.sample_count)
         {
-            std::memset(&output_buffer[read], 0, (processor.sample_count - read) * sizeof(s32));
+            std::memset(&output_buffer[read], 0, (processor.sample_count - read) * sizeof(int32_t));
         }
     }
     else

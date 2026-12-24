@@ -7,11 +7,11 @@
 #pragma once
 
 #include <array>
+#include <cstdint>
 #include <string>
 
 #include "nxemu-audio/renderer/command/effect/biquad_filter.h"
 #include "nxemu-audio/renderer/command/icommand.h"
-#include "yuzu_common/common_types.h"
 
 class CommandListProcessor;
 
@@ -21,12 +21,12 @@ struct MultiTapBiquadFilterCommand : CommandHeader
     void Process(const CommandListProcessor & processor);
     bool Verify(const CommandListProcessor & processor);
 
-    s16 input;
-    s16 output;
+    int16_t input;
+    int16_t output;
     std::array<BiquadFilterParameter, MaxBiquadFilters> biquads;
     std::array<BiquadFilterParameter2, MaxBiquadFilters> biquads_float; // REV15+
     std::array<WorkbufferOffset, MaxBiquadFilters> states;
     std::array<bool, MaxBiquadFilters> needs_init;
-    u8 filter_tap_count;
+    uint8_t filter_tap_count;
     bool use_float_coefficients; // REV15+
 };

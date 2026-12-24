@@ -9,10 +9,10 @@
 void MixRampGroupedCommand::Dump(const CommandListProcessor & processor, std::string & string)
 {
     string += "MixRampGroupedCommand";
-    for (u32 i = 0; i < buffer_count; i++)
+    for (uint32_t i = 0; i < buffer_count; i++)
     {
         string += fmt::format("\n\t{}", i);
-        const f32 ramp{(volumes[i] - prev_volumes[i]) / static_cast<f32>(processor.sample_count)};
+        const float ramp{(volumes[i] - prev_volumes[i]) / static_cast<float>(processor.sample_count)};
         string += fmt::format("\n\t\tinput {:02X}", inputs[i]);
         string += fmt::format("\n\t\toutput {:02X}", outputs[i]);
         string += fmt::format("\n\t\tvolume {:.8f}", volumes[i]);
@@ -24,16 +24,16 @@ void MixRampGroupedCommand::Dump(const CommandListProcessor & processor, std::st
 
 void MixRampGroupedCommand::Process(const CommandListProcessor & processor)
 {
-    std::span<s32> prev_samples = {processor.WorkbufferAt<s32>(previous_samples), MaxMixBuffers};
+    std::span<int32_t> prev_samples = {processor.WorkbufferAt<int32_t>(previous_samples), MaxMixBuffers};
 
-    for (u32 i = 0; i < buffer_count; i++)
+    for (uint32_t i = 0; i < buffer_count; i++)
     {
-        s32 last_sample{0};
+        int32_t last_sample{0};
         if (prev_volumes[i] != 0.0f || volumes[i] != 0.0f)
         {
-            const std::span<s32> output{processor.mix_buffers.subspan(outputs[i] * processor.sample_count, processor.sample_count)};
-            const std::span<s32> input{processor.mix_buffers.subspan(inputs[i] * processor.sample_count, processor.sample_count)};
-            const f32 ramp{(volumes[i] - prev_volumes[i]) / static_cast<f32>(processor.sample_count)};
+            const std::span<int32_t> output{processor.mix_buffers.subspan(outputs[i] * processor.sample_count, processor.sample_count)};
+            const std::span<int32_t> input{processor.mix_buffers.subspan(inputs[i] * processor.sample_count, processor.sample_count)};
+            const float ramp{(volumes[i] - prev_volumes[i]) / static_cast<float>(processor.sample_count)};
 
             if (prev_volumes[i] == 0.0f && ramp == 0.0f)
             {

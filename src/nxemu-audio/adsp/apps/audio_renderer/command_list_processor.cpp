@@ -52,7 +52,7 @@ bool VisitCommand(CommandHeader & header, Visitor && visit)
 }
 } // namespace
 
-void CommandListProcessor::Initialize(IAudioHost & host_, IMemory & memory_, u8 * workbuffer_, u64 workbuffer_size_, u64 offset, u64 size, AudioSinkStream * stream_)
+void CommandListProcessor::Initialize(IAudioHost & host_, IMemory & memory_, uint8_t * workbuffer_, uint64_t workbuffer_size_, uint64_t offset, uint64_t size, AudioSinkStream * stream_)
 {
     host = &host_;
     memory = &memory_;
@@ -65,12 +65,12 @@ void CommandListProcessor::Initialize(IAudioHost & host_, IMemory & memory_, u8 
     command_count = header->command_count;
     sample_count = header->sample_count;
     target_sample_rate = header->sample_rate;
-    mix_buffers = {WorkbufferAt<s32>(header->samples_buffer), header->samples_buffer_count};
+    mix_buffers = {WorkbufferAt<int32_t>(header->samples_buffer), header->samples_buffer_count};
     buffer_count = header->buffer_count;
     processed_command_count = 0;
 }
 
-u32 CommandListProcessor::GetRemainingCommandCount() const
+uint32_t CommandListProcessor::GetRemainingCommandCount() const
 {
     return command_count - processed_command_count;
 }
@@ -80,9 +80,9 @@ AudioSinkStream * CommandListProcessor::GetOutputSinkStream() const
     return stream;
 }
 
-void CommandListProcessor::Process(u32 session_id)
+void CommandListProcessor::Process(uint32_t session_id)
 {
-    const u64 start_time_{host->GlobalTimeUs()};
+    const uint64_t start_time_{host->GlobalTimeUs()};
     const CpuAddr command_base{CpuAddr(commands)};
 
     if (processed_command_count > 0)
@@ -97,7 +97,7 @@ void CommandListProcessor::Process(u32 session_id)
 
     std::string dump{fmt::format("\nSession {}\n", session_id)};
 
-    for (u32 index = 0; index < command_count; index++)
+    for (uint32_t index = 0; index < command_count; index++)
     {
         CommandHeader & command{*reinterpret_cast<CommandHeader *>(commands)};
 
@@ -137,7 +137,7 @@ void CommandListProcessor::Process(u32 session_id)
         });
         if (!known)
         {
-            LOG_ERROR(Service_Audio, "Command has unknown type {}", static_cast<u32>(command.type));
+            LOG_ERROR(Service_Audio, "Command has unknown type {}", static_cast<uint32_t>(command.type));
             return;
         }
         if (!verified)

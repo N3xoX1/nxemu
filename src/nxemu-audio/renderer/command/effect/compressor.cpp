@@ -13,8 +13,8 @@
 
 static void SetCompressorEffectParameter(const CompressorParameterVersion2 & params, CompressorState & state)
 {
-    const f32 ratio{1.0f / params.compressor_ratio};
-    f32 makeup_gain{0.0f};
+    const float ratio{1.0f / params.compressor_ratio};
+    float makeup_gain{0.0f};
     if (params.makeup_gain_enabled)
     {
         makeup_gain = (params.threshold * 0.5f) * (ratio - 1.0f) - 3.0f;
@@ -22,9 +22,9 @@ static void SetCompressorEffectParameter(const CompressorParameterVersion2 & par
     state.makeup_gain = makeup_gain;
     state.unk_18 = params.unk_28;
 
-    const f32 a{(params.out_gain + makeup_gain) / 20.0f * 3.3219f};
-    const f32 b{(a - std::trunc(a)) * 0.69315f};
-    const f32 c{std::pow(2.0f, b)};
+    const float a{(params.out_gain + makeup_gain) / 20.0f * 3.3219f};
+    const float b{(a - std::trunc(a)) * 0.69315f};
+    const float c{std::pow(2.0f, b)};
 
     state.unk_0C = (1.0f - ratio) / 6.0f;
     state.unk_14 = params.threshold + 1.5f;
@@ -43,19 +43,19 @@ static void InitializeCompressorEffect(const CompressorParameterVersion2 & param
     SetCompressorEffectParameter(params, state);
 }
 
-static void ApplyCompressorEffect(const CompressorParameterVersion2 & params, CompressorState & state, bool enabled, std::span<std::span<const s32>> input_buffers, std::span<std::span<s32>> output_buffers, u32 sample_count)
+static void ApplyCompressorEffect(const CompressorParameterVersion2 & params, CompressorState & state, bool enabled, std::span<std::span<const int32_t>> input_buffers, std::span<std::span<int32_t>> output_buffers, uint32_t sample_count)
 {
     if (enabled)
     {
-        f32 state_00{state.unk_00};
-        f32 state_04{state.unk_04};
-        f32 state_08{state.unk_08};
-        f32 state_18{state.unk_18};
+        float state_00{state.unk_00};
+        float state_04{state.unk_04};
+        float state_08{state.unk_08};
+        float state_18{state.unk_18};
 
-        for (u32 i = 0; i < sample_count; i++)
+        for (uint32_t i = 0; i < sample_count; i++)
         {
-            f32 a{0.0f};
-            for (s16 channel = 0; channel < params.channel_count; channel++)
+            float a{0.0f};
+            for (int16_t channel = 0; channel < params.channel_count; channel++)
             {
                 const Common::FixedPoint<49, 15> input_sample{Common::FixedPoint<49, 15>(input_buffers[channel][i])};
                 a += (input_sample * input_sample).to_float();
@@ -63,8 +63,8 @@ static void ApplyCompressorEffect(const CompressorParameterVersion2 & params, Co
 
             state_00 += params.unk_24 * ((a / params.channel_count) - state.unk_00);
 
-            f32 b{-100.0f};
-            f32 c{0.0f};
+            float b{-100.0f};
+            float c{0.0f};
             if (state_00 >= 1.0e-10)
             {
                 b = std::log10(state_00) * 10.0f;
@@ -73,14 +73,14 @@ static void ApplyCompressorEffect(const CompressorParameterVersion2 & params, Co
 
             if (b >= state.unk_10)
             {
-                const f32 d{b >= state.unk_14 ? ((1.0f / params.compressor_ratio) - 1.0f) * (b - params.threshold) : (b - state.unk_10) * (b - state.unk_10) * -state.unk_0C};
-                const f32 e{d / 20.0f * 3.3219f};
-                const f32 f{(e - std::trunc(e)) * 0.69315f};
+                const float d{b >= state.unk_14 ? ((1.0f / params.compressor_ratio) - 1.0f) * (b - params.threshold) : (b - state.unk_10) * (b - state.unk_10) * -state.unk_0C};
+                const float e{d / 20.0f * 3.3219f};
+                const float f{(e - std::trunc(e)) * 0.69315f};
                 c = std::pow(2.0f, f);
             }
 
             state_18 = params.unk_28;
-            f32 tmp{c};
+            float tmp{c};
             if ((state_04 - c) <= 0.08f)
             {
                 state_18 = params.unk_2C;
@@ -93,9 +93,9 @@ static void ApplyCompressorEffect(const CompressorParameterVersion2 & params, Co
             state_04 = tmp;
             state_08 += (c - state_08) * state_18;
 
-            for (s16 channel = 0; channel < params.channel_count; channel++)
+            for (int16_t channel = 0; channel < params.channel_count; channel++)
             {
-                output_buffers[channel][i] = static_cast<s32>(static_cast<f32>(input_buffers[channel][i]) * state_08 * state.unk_20);
+                output_buffers[channel][i] = static_cast<int32_t>(static_cast<float>(input_buffers[channel][i]) * state_08 * state.unk_20);
             }
         }
 
@@ -106,7 +106,7 @@ static void ApplyCompressorEffect(const CompressorParameterVersion2 & params, Co
     }
     else
     {
-        for (s16 channel = 0; channel < params.channel_count; channel++)
+        for (int16_t channel = 0; channel < params.channel_count; channel++)
         {
             if (params.inputs[channel] != params.outputs[channel])
             {
@@ -119,12 +119,12 @@ static void ApplyCompressorEffect(const CompressorParameterVersion2 & params, Co
 void CompressorCommand::Dump([[maybe_unused]] const CommandListProcessor & processor, std::string & string)
 {
     string += fmt::format("CompressorCommand\n\tenabled {} \n\tinputs: ", effect_enabled);
-    for (s16 i = 0; i < parameter.channel_count; i++)
+    for (int16_t i = 0; i < parameter.channel_count; i++)
     {
         string += fmt::format("{:02X}, ", inputs[i]);
     }
     string += "\n\toutputs: ";
-    for (s16 i = 0; i < parameter.channel_count; i++)
+    for (int16_t i = 0; i < parameter.channel_count; i++)
     {
         string += fmt::format("{:02X}, ", outputs[i]);
     }
@@ -133,10 +133,10 @@ void CompressorCommand::Dump([[maybe_unused]] const CommandListProcessor & proce
 
 void CompressorCommand::Process(const CommandListProcessor & processor)
 {
-    std::array<std::span<const s32>, MaxChannels> input_buffers{};
-    std::array<std::span<s32>, MaxChannels> output_buffers{};
+    std::array<std::span<const int32_t>, MaxChannels> input_buffers{};
+    std::array<std::span<int32_t>, MaxChannels> output_buffers{};
 
-    for (s16 i = 0; i < parameter.channel_count; i++)
+    for (int16_t i = 0; i < parameter.channel_count; i++)
     {
         input_buffers[i] = processor.mix_buffers.subspan(inputs[i] * processor.sample_count, processor.sample_count);
         output_buffers[i] = processor.mix_buffers.subspan(outputs[i] * processor.sample_count, processor.sample_count);

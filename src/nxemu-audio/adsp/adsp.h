@@ -5,7 +5,6 @@
 
 #include "nxemu-audio/adsp/apps/audio_renderer/audio_renderer.h"
 #include "nxemu-audio/adsp/apps/opus/opus_decoder.h"
-#include "yuzu_common/common_types.h"
 
 class AudioSink;
 

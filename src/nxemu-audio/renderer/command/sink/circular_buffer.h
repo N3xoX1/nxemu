@@ -3,10 +3,11 @@
 
 #pragma once
 
+#include <array>
+#include <cstdint>
 #include <string>
 
 #include "nxemu-audio/renderer/command/icommand.h"
-#include "yuzu_common/common_types.h"
 
 class CommandListProcessor;
 
@@ -16,9 +17,9 @@ struct CircularBufferSinkCommand : CommandHeader
     void Process(const CommandListProcessor & processor);
     bool Verify(const CommandListProcessor & processor);
 
-    u32 input_count;
-    std::array<s16, MaxChannels> inputs;
+    uint32_t input_count;
+    std::array<int16_t, MaxChannels> inputs;
     CpuAddr address;
-    u32 size;
-    u32 pos;
+    uint32_t size;
+    uint32_t pos;
 };

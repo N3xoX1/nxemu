@@ -4,6 +4,7 @@
 #pragma once
 
 #include <array>
+#include <cstdint>
 #include <memory>
 #include <thread>
 
@@ -16,14 +17,13 @@
 #include "nxemu-audio/adsp/apps/audio_renderer/command_list_processor.h"
 #include "nxemu-audio/adsp/mailbox.h"
 #include "nxemu-audio/sink/reader_writer_queue.h"
-#include "yuzu_common/common_types.h"
 
 class AudioSink;
 
 class AdspAudioRenderer : public IAudioRenderer
 {
 public:
-    enum Message : u32
+    enum Message : uint32_t
     {
         Invalid = 0,
         MapUnmap_Map = 1,
@@ -50,13 +50,13 @@ public:
     void Signal() override;
     void Wait() override;
 
-    void Send(MailboxDirection dir, u32 message);
-    u32 Receive(MailboxDirection dir);
+    void Send(MailboxDirection dir, uint32_t message);
+    uint32_t Receive(MailboxDirection dir);
 
-    void SetCommandBuffer(s32 session_id, IMemory & memory, u8 * workbuffer, u64 workbuffer_size, u64 offset, u64 size, bool reset) noexcept override;
-    u32 RemainingCommandCount(s32 session_id) const noexcept override;
-    void ClearRemainingCommandCount(s32 session_id) noexcept override;
-    u64 RenderingStartTick(s32 session_id) const noexcept override;
+    void SetCommandBuffer(int32_t session_id, IMemory & memory, uint8_t * workbuffer, uint64_t workbuffer_size, uint64_t offset, uint64_t size, bool reset) noexcept override;
+    uint32_t RemainingCommandCount(int32_t session_id) const noexcept override;
+    void ClearRemainingCommandCount(int32_t session_id) noexcept override;
+    uint64_t RenderingStartTick(int32_t session_id) const noexcept override;
 
 private:
     void Main(std::stop_token stop_token);
@@ -73,5 +73,5 @@ private:
     std::array<AdspCommandBuffer, MaxRendererSessions> command_buffers{};
     std::array<CommandListProcessor, MaxRendererSessions> command_list_processors{};
     std::array<AudioSinkStream *, MaxRendererSessions> streams{};
-    u64 signalled_tick{0}; // In ns
+    uint64_t signalled_tick{0}; // In ns
 };

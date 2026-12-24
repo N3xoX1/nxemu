@@ -3,33 +3,32 @@
 
 #pragma once
 
+#include <cstdint>
 #include <limits>
 #include <numeric>
 #include <span>
 
 #include "common/asserts.h"
-#include "yuzu_common/common_funcs.h"
-#include "yuzu_common/common_types.h"
 
-using CpuAddr = std::uintptr_t;
-using WorkbufferOffset = u64;
+using CpuAddr = uint64_t;
+using WorkbufferOffset = uint64_t;
 constexpr WorkbufferOffset NoWorkbufferOffset{~WorkbufferOffset{0}};
 
-enum class PlayState : u8
+enum class PlayState : uint8_t
 {
     Started,
     Stopped,
     Paused,
 };
 
-enum class SrcQuality : u8
+enum class SrcQuality : uint8_t
 {
     Medium,
     High,
     Low,
 };
 
-enum class SampleFormat : u8
+enum class SampleFormat : uint8_t
 {
     Invalid,
     PcmInt8,
@@ -47,7 +46,7 @@ enum class SessionTypes
     FinalOutputRecorder,
 };
 
-enum class Channels : u32
+enum class Channels : uint32_t
 {
     FrontLeft,
     FrontRight,
@@ -58,7 +57,7 @@ enum class Channels : u32
 };
 
 // These are used by Delay, Reverb and I3dl2Reverb prior to Revision 11.
-enum class OldChannels : u32
+enum class OldChannels : uint32_t
 {
     FrontLeft,
     FrontRight,
@@ -68,41 +67,41 @@ enum class OldChannels : u32
     LFE,
 };
 
-constexpr u32 BufferCount = 32;
+constexpr uint32_t BufferCount = 32;
 
-constexpr u32 MaxRendererSessions = 2;
-constexpr u32 TargetSampleCount = 240;
-constexpr u32 TargetSampleRate = 48'000;
-constexpr u32 MaxChannels = 6;
-constexpr u32 MaxMixBuffers = 24;
-constexpr u32 MaxWaveBuffers = 4;
-constexpr s32 LowestVoicePriority = 0xFF;
-constexpr s32 HighestVoicePriority = 0;
-constexpr u32 BufferAlignment = 0x40;
-constexpr u32 WorkbufferAlignment = 0x1000;
-constexpr s32 FinalMixId = 0;
-constexpr s32 InvalidDistanceFromFinalMix = std::numeric_limits<s32>::min();
-constexpr s32 UnusedSplitterId = -1;
-constexpr s32 UnusedMixId = std::numeric_limits<s32>::max();
-constexpr u32 InvalidNodeId = 0xF0000000;
-constexpr s32 InvalidProcessOrder = -1;
-constexpr u32 MaxBiquadFilters = 2;
-constexpr u32 MaxEffects = 256;
+constexpr uint32_t MaxRendererSessions = 2;
+constexpr uint32_t TargetSampleCount = 240;
+constexpr uint32_t TargetSampleRate = 48'000;
+constexpr uint32_t MaxChannels = 6;
+constexpr uint32_t MaxMixBuffers = 24;
+constexpr uint32_t MaxWaveBuffers = 4;
+constexpr int32_t LowestVoicePriority = 0xFF;
+constexpr int32_t HighestVoicePriority = 0;
+constexpr uint32_t BufferAlignment = 0x40;
+constexpr uint32_t WorkbufferAlignment = 0x1000;
+constexpr int32_t FinalMixId = 0;
+constexpr int32_t InvalidDistanceFromFinalMix = std::numeric_limits<int32_t>::min();
+constexpr int32_t UnusedSplitterId = -1;
+constexpr int32_t UnusedMixId = std::numeric_limits<int32_t>::max();
+constexpr uint32_t InvalidNodeId = 0xF0000000;
+constexpr int32_t InvalidProcessOrder = -1;
+constexpr uint32_t MaxBiquadFilters = 2;
+constexpr uint32_t MaxEffects = 256;
 
-constexpr bool IsChannelCountValid(u16 channel_count)
+constexpr bool IsChannelCountValid(uint16_t channel_count)
 {
     return channel_count <= 6 && (channel_count == 1 || channel_count == 2 || channel_count == 4 || channel_count == 6);
 }
 
-constexpr void UseOldChannelMapping(std::span<s16> inputs, std::span<s16> outputs)
+constexpr void UseOldChannelMapping(std::span<int16_t> inputs, std::span<int16_t> outputs)
 {
-    constexpr u32 old_center{static_cast<u32>(OldChannels::Center)};
-    constexpr u32 new_center{static_cast<u32>(Channels::Center)};
-    constexpr u32 old_lfe{static_cast<u32>(OldChannels::LFE)};
-    constexpr u32 new_lfe{static_cast<u32>(Channels::LFE)};
+    constexpr uint32_t old_center{static_cast<uint32_t>(OldChannels::Center)};
+    constexpr uint32_t new_center{static_cast<uint32_t>(Channels::Center)};
+    constexpr uint32_t old_lfe{static_cast<uint32_t>(OldChannels::LFE)};
+    constexpr uint32_t new_lfe{static_cast<uint32_t>(Channels::LFE)};
 
-    s16 center{inputs[old_center]};
-    s16 lfe{inputs[old_lfe]};
+    int16_t center{inputs[old_center]};
+    int16_t lfe{inputs[old_lfe]};
     inputs[old_center] = inputs[new_center];
     inputs[old_lfe] = inputs[new_lfe];
     inputs[new_center] = center;
@@ -116,22 +115,22 @@ constexpr void UseOldChannelMapping(std::span<s16> inputs, std::span<s16> output
     outputs[new_lfe] = lfe;
 }
 
-constexpr u32 GetSplitterInParamHeaderMagic()
+constexpr uint32_t GetSplitterInParamHeaderMagic()
 {
-    return Common::MakeMagic('S', 'N', 'D', 'H');
+    return 'S' | 'N' << 8 | 'D' << 16 | 'H' << 24;
 }
 
-constexpr u32 GetSplitterInfoMagic()
+constexpr uint32_t GetSplitterInfoMagic()
 {
-    return Common::MakeMagic('S', 'N', 'D', 'I');
+    return 'S' | 'N' << 8 | 'D' << 16 | 'I' << 24;
 }
 
-constexpr u32 GetSplitterSendDataMagic()
+constexpr uint32_t GetSplitterSendDataMagic()
 {
-    return Common::MakeMagic('S', 'N', 'D', 'D');
+    return 'S' | 'N' << 8 | 'D' << 16 | 'D' << 24;
 }
 
-constexpr size_t GetSampleFormatByteSize(SampleFormat format)
+constexpr uint64_t GetSampleFormatByteSize(SampleFormat format)
 {
     switch (format)
     {

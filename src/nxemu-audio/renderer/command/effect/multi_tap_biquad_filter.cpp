@@ -22,12 +22,12 @@ void MultiTapBiquadFilterCommand::Process(const CommandListProcessor & processor
         filter_tap_count = MaxBiquadFilters;
     }
 
-    std::span<s32> input_buffer{processor.mix_buffers.subspan(input * processor.sample_count, processor.sample_count)};
-    std::span<s32> output_buffer{processor.mix_buffers.subspan(output * processor.sample_count, processor.sample_count)};
+    std::span<int32_t> input_buffer{processor.mix_buffers.subspan(input * processor.sample_count, processor.sample_count)};
+    std::span<int32_t> output_buffer{processor.mix_buffers.subspan(output * processor.sample_count, processor.sample_count)};
 
-    for (u32 i = 0; i < filter_tap_count; i++)
+    for (uint32_t i = 0; i < filter_tap_count; i++)
     {
-        const std::span<s32> stage_input = i == 0 ? input_buffer : output_buffer;
+        const std::span<int32_t> stage_input = i == 0 ? input_buffer : output_buffer;
         VoiceState::BiquadFilterState * state{processor.WorkbufferAt<VoiceState::BiquadFilterState>(states[i])};
         if (needs_init[i])
         {

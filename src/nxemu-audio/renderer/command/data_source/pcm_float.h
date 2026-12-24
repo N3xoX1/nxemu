@@ -3,11 +3,12 @@
 
 #pragma once
 
+#include <array>
+#include <cstdint>
 #include <string>
 
 #include "nxemu-audio/common/wave_buffer.h"
 #include "nxemu-audio/renderer/command/icommand.h"
-#include "yuzu_common/common_types.h"
 
 class CommandListProcessor;
 
@@ -18,12 +19,12 @@ struct PcmFloatDataSourceVersion1Command : CommandHeader
     bool Verify(const CommandListProcessor & processor);
 
     SrcQuality src_quality;
-    s16 output_index;
-    u16 flags;
-    u32 sample_rate;
-    f32 pitch;
-    s8 channel_index;
-    s8 channel_count;
+    int16_t output_index;
+    uint16_t flags;
+    uint32_t sample_rate;
+    float pitch;
+    int8_t channel_index;
+    int8_t channel_count;
     std::array<WaveBufferVersion2, MaxWaveBuffers> wave_buffers;
     WorkbufferOffset voice_state{NoWorkbufferOffset}; // Written back to the game after each call
 };
@@ -35,12 +36,12 @@ struct PcmFloatDataSourceVersion2Command : CommandHeader
     bool Verify(const CommandListProcessor & processor);
 
     SrcQuality src_quality;
-    s16 output_index;
-    u16 flags;
-    u32 sample_rate;
-    f32 pitch;
-    s8 channel_index;
-    s8 channel_count;
+    int16_t output_index;
+    uint16_t flags;
+    uint32_t sample_rate;
+    float pitch;
+    int8_t channel_index;
+    int8_t channel_count;
     std::array<WaveBufferVersion2, MaxWaveBuffers> wave_buffers;
     WorkbufferOffset voice_state{NoWorkbufferOffset}; // Written back to the game after each call
 };

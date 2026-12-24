@@ -3,6 +3,7 @@
 
 #include <SDL3/SDL.h>
 #include <algorithm>
+#include <cstdint>
 #include <mutex>
 #include <span>
 #include <string>
@@ -12,7 +13,6 @@
 #include "nxemu-audio/common/common.h"
 #include "nxemu-audio/sink/sdl_sink.h"
 #include "nxemu-audio/sink/sink_stream.h"
-#include "yuzu_common/common_types.h"
 #include "yuzu_common/logging/log.h"
 
 namespace
@@ -59,7 +59,7 @@ bool InitAudio()
 class SDLSinkStream final : public AudioSinkStream
 {
 public:
-    SDLSinkStream(u32 device_channels_, u32 system_channels_, const std::string & output_device, const std::string & input_device, AudioStreamType type_, IAudioHost & host_) :
+    SDLSinkStream(uint32_t device_channels_, uint32_t system_channels_, const std::string & output_device, const std::string & input_device, AudioStreamType type_, IAudioHost & host_) :
         AudioSinkStream{host_, type_}
     {
         system_channels = system_channels_;
@@ -106,7 +106,7 @@ public:
         SDL_PauseAudioStreamDevice(stream);
     }
 
-    u32 SetDeviceChannels(u32 channels) override
+    uint32_t SetDeviceChannels(uint32_t channels) override
     {
         if (type == AudioStreamType::In)
         {
@@ -199,16 +199,16 @@ private:
             return;
         }
 
-        const std::size_t num_channels = impl->GetDeviceChannels();
-        const std::size_t frame_size = num_channels;
-        const std::size_t frame_bytes = frame_size * sizeof(s16);
+        const uint64_t num_channels = impl->GetDeviceChannels();
+        const uint64_t frame_size = num_channels;
+        const uint64_t frame_bytes = frame_size * sizeof(int16_t);
         // Playback rounds up to whole frames; recording takes only the whole frames available.
-        const std::size_t num_frames = impl->type == AudioStreamType::In ? additional_amount / frame_bytes : (additional_amount + frame_bytes - 1) / frame_bytes;
+        const uint64_t num_frames = impl->type == AudioStreamType::In ? additional_amount / frame_bytes : (additional_amount + frame_bytes - 1) / frame_bytes;
         if (num_frames == 0)
         {
             return;
         }
-        std::vector<s16> & buffer = impl->callback_buffer;
+        std::vector<int16_t> & buffer = impl->callback_buffer;
         buffer.resize(num_frames * frame_size);
         const int bytes = static_cast<int>(num_frames * frame_bytes);
 
@@ -219,12 +219,12 @@ private:
             {
                 return;
             }
-            const std::size_t read_frames = static_cast<std::size_t>(read) / frame_bytes;
-            impl->ProcessAudioIn(std::span<const s16>{buffer.data(), read_frames * frame_size}, read_frames);
+            const uint64_t read_frames = static_cast<uint64_t>(read) / frame_bytes;
+            impl->ProcessAudioIn(std::span<const int16_t>{buffer.data(), read_frames * frame_size}, read_frames);
         }
         else
         {
-            impl->ProcessAudioOutAndRender(std::span<s16>{buffer}, num_frames);
+            impl->ProcessAudioOutAndRender(std::span<int16_t>{buffer}, num_frames);
             SDL_PutAudioStreamData(stream, buffer.data(), bytes);
         }
     }
@@ -233,7 +233,7 @@ private:
     std::string device_name;
     SDL_AudioStream * stream{};
     // Samples passed between the stream and the audio system, used only by the callback
-    std::vector<s16> callback_buffer;
+    std::vector<int16_t> callback_buffer;
     // Guards stream against a reopen from the output monitor
     std::mutex backend_mutex;
 };
@@ -283,7 +283,7 @@ SDLSink::~SDLSink()
     SDL_RemoveEventWatch(&WatchAudioFormat, &format_changed);
 }
 
-AudioSinkStream * SDLSink::AcquireSinkStream(IAudioHost & host, u32 system_channels_, const std::string &, AudioStreamType type)
+AudioSinkStream * SDLSink::AcquireSinkStream(IAudioHost & host, uint32_t system_channels_, const std::string &, AudioStreamType type)
 {
     std::scoped_lock lock{streams_mutex};
     AudioSinkStreamPtr & stream = sink_streams.emplace_back(std::make_unique<SDLSinkStream>(GetDeviceChannels(), system_channels_, output_device, input_device, type, host));
@@ -314,13 +314,13 @@ void SDLSink::CloseStreams()
     closed.swap(sink_streams);
 }
 
-f32 SDLSink::GetDeviceVolume() const
+float SDLSink::GetDeviceVolume() const
 {
     std::scoped_lock lock{streams_mutex};
     return device_volume;
 }
 
-void SDLSink::SetDeviceVolume(f32 volume)
+void SDLSink::SetDeviceVolume(float volume)
 {
     std::scoped_lock lock{streams_mutex};
     device_volume = volume;
@@ -330,7 +330,7 @@ void SDLSink::SetDeviceVolume(f32 volume)
     }
 }
 
-void SDLSink::SetSystemVolume(f32 volume)
+void SDLSink::SetSystemVolume(float volume)
 {
     std::scoped_lock lock{streams_mutex};
     for (AudioSinkStreamPtr & stream : sink_streams)
@@ -345,14 +345,14 @@ AudioSink::PlayingChannels SDLSink::GetPlayingChannels() const
     return PlayingChannelsOf(sink_streams);
 }
 
-u32 SDLSink::ProbeOutputChannels() const
+uint32_t SDLSink::ProbeOutputChannels() const
 {
     SDL_AudioSpec spec{};
     if (!SDL_GetAudioDeviceFormat(FindAudioDevice(output_device, false), &spec, nullptr))
     {
         return 2;
     }
-    return static_cast<u32>(spec.channels);
+    return static_cast<uint32_t>(spec.channels);
 }
 
 bool SDLSink::OutputDeviceChanged()
@@ -388,7 +388,7 @@ bool SDLSink::OutputDeviceChanged()
     return false;
 }
 
-u32 SDLSink::QueryHostChannels()
+uint32_t SDLSink::QueryHostChannels()
 {
     return output_channels;
 }
@@ -406,13 +406,13 @@ void SDLSink::CloseStreamDevices()
     }
 }
 
-u32 SDLSink::ReopenPlayback(u32 channels)
+uint32_t SDLSink::ReopenPlayback(uint32_t channels)
 {
     std::scoped_lock lock{streams_mutex};
     // The streams share one device, which keeps the format it opened with and converts the others
     // to it (5.1 on a device left in stereo plays 10 dB lower), so close them all first.
     CloseStreamDevices();
-    const u32 opened = ReopenStreams(sink_streams, channels);
+    const uint32_t opened = ReopenStreams(sink_streams, channels);
     if (opened < channels)
     {
         // A refused layout: the streams were reopened one by one, so once more all together.

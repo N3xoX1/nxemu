@@ -4,24 +4,24 @@
 #pragma once
 
 #include <array>
+#include <cstdint>
 #include <string>
 #include <vector>
 
 #include "nxemu-audio/renderer/command/effect/effect_parameter_state.h"
 #include "nxemu-audio/renderer/command/icommand.h"
 #include "nxemu-audio/renderer/fixed_point.h"
-#include "yuzu_common/common_types.h"
 
 class CommandListProcessor;
 
 struct DelayParameterVersion1
 {
-    /* 0x00 */ std::array<s8, MaxChannels> inputs;
-    /* 0x06 */ std::array<s8, MaxChannels> outputs;
-    /* 0x0C */ u16 channel_count_max;
-    /* 0x0E */ u16 channel_count;
-    /* 0x10 */ u32 delay_time_max;
-    /* 0x14 */ u32 delay_time;
+    /* 0x00 */ std::array<int8_t, MaxChannels> inputs;
+    /* 0x06 */ std::array<int8_t, MaxChannels> outputs;
+    /* 0x0C */ uint16_t channel_count_max;
+    /* 0x0E */ uint16_t channel_count;
+    /* 0x10 */ uint32_t delay_time_max;
+    /* 0x14 */ uint32_t delay_time;
     /* 0x18 */ Common::FixedPoint<18, 14> sample_rate;
     /* 0x1C */ Common::FixedPoint<18, 14> in_gain;
     /* 0x20 */ Common::FixedPoint<18, 14> feedback_gain;
@@ -42,19 +42,19 @@ struct DelayLine
     void Write(const Common::FixedPoint<50, 14> value)
     {
         buffer[buffer_pos] = value;
-        buffer_pos = static_cast<u32>((buffer_pos + 1) % buffer.size());
+        buffer_pos = static_cast<uint32_t>((buffer_pos + 1) % buffer.size());
     }
 
-    s32 sample_count_max{};
-    s32 sample_count{};
+    int32_t sample_count_max{};
+    int32_t sample_count{};
     std::vector<Common::FixedPoint<50, 14>> buffer{};
-    u32 buffer_pos{};
+    uint32_t buffer_pos{};
     Common::FixedPoint<18, 14> decay_rate{};
 };
 
 struct DelayState
 {
-    /* 0x000 */ std::array<s32, 8> unk_000;
+    /* 0x000 */ std::array<int32_t, 8> unk_000;
     /* 0x020 */ std::array<DelayLine, MaxChannels> delay_lines;
     /* 0x0B0 */ Common::FixedPoint<18, 14> feedback_gain;
     /* 0x0B4 */ Common::FixedPoint<18, 14> delay_feedback_gain;
@@ -70,8 +70,8 @@ struct DelayCommand : CommandHeader
     void Process(const CommandListProcessor & processor);
     bool Verify(const CommandListProcessor & processor);
 
-    std::array<s16, MaxChannels> inputs;
-    std::array<s16, MaxChannels> outputs;
+    std::array<int16_t, MaxChannels> inputs;
+    std::array<int16_t, MaxChannels> outputs;
     DelayParameterVersion1 parameter;
     WorkbufferOffset state{NoWorkbufferOffset};
     CpuAddr workbuffer; // Unused
