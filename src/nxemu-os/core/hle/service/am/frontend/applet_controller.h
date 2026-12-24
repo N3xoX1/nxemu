@@ -26,6 +26,7 @@ enum class ControllerAppletVersion : u32_le {
     Version5 = 0x5, // 6.0.0 - 7.0.1
     Version7 = 0x7, // 8.0.0 - 10.2.0
     Version8 = 0x8, // 11.0.0+
+    Version9 = 0x9, // same argument as version 8
 };
 
 enum class ControllerSupportMode : uint8_t {
