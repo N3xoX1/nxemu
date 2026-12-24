@@ -79,6 +79,13 @@ target_include_directories(test_lot1_audio PRIVATE "${CMAKE_SOURCE_DIR}/src"
 target_link_libraries(test_lot1_audio PRIVATE fmt::fmt)
 nxemu_unit_test(test_lot1_audio LINUX)
 
+add_executable(test_audio_compressor audio_compressor/compressor.cpp)
+target_include_directories(test_audio_compressor PRIVATE "${CMAKE_SOURCE_DIR}/src"
+    "${CMAKE_SOURCE_DIR}/src/nxemu-os" "${CMAKE_SOURCE_DIR}/external/boost"
+    "${CMAKE_SOURCE_DIR}/external/fmt/include")
+target_link_libraries(test_audio_compressor PRIVATE fmt::fmt)
+nxemu_unit_test(test_audio_compressor LINUX)
+
 # Audio callbacks must not outlive their manager; circular sinks own no upsampler.
 add_executable(test_audio_manager_lifetime audio_lifetime/manager.cpp
     ${CMAKE_SOURCE_DIR}/src/nxemu-os/core/audio/audio_manager.cpp

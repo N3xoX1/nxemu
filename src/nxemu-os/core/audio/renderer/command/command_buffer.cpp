@@ -804,8 +804,8 @@ void CommandBuffer::GenerateCompressorCommand(s16 buffer_offset, EffectInfoBase&
                 cmd.outputs[channel] = buffer_offset + parameter.outputs[channel];
             }
             cmd.parameter = parameter;
-            cmd.workbuffer = WorkbufferOffsetOf(state_buffer);
-            cmd.enabled = effect_info.IsEnabled();
+            cmd.effect_enabled = effect_info.IsEnabled();
+            cmd.state = WorkbufferOffsetOf(state_buffer);
         }
     }
 
