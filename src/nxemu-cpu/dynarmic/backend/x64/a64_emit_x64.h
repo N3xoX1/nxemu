@@ -175,6 +175,7 @@ protected:
 
     // Memory access helpers
     void EmitCheckMemoryAbort(A64EmitContext& ctx, IR::Inst* inst, Xbyak::Label* end = nullptr);
+    void EmitExitOnDataAbort(u64 pc, Xbyak::Label * end = nullptr);
     template<std::size_t bitsize, auto callback>
     void EmitMemoryRead(A64EmitContext& ctx, IR::Inst* inst);
     template<std::size_t bitsize, auto callback>
@@ -187,6 +188,24 @@ protected:
     void EmitExclusiveReadMemoryInline(A64EmitContext& ctx, IR::Inst* inst);
     template<std::size_t bitsize, auto callback>
     void EmitExclusiveWriteMemoryInline(A64EmitContext& ctx, IR::Inst* inst);
+    template <std::size_t bitsize>
+    void EmitAtomicMemory(A64EmitContext & ctx, IR::Inst * inst);
+    template <std::size_t bitsize>
+    void EmitCompareAndSwapMemory(A64EmitContext & ctx, IR::Inst * inst);
+    struct AtomicFallbackSite
+    {
+        u64 pc;
+        u64 fallback;
+        Xbyak::Reg64 vaddr;
+        Xbyak::Reg64 value;
+        std::optional<Xbyak::Reg64> second_value;
+        u8 atomic_op;
+        std::vector<const void *> fault_locations;
+        SharedLabel abort;
+        SharedLabel end;
+        DoNotFastmemMarker marker;
+    };
+    void EmitAtomicFallback(const AtomicFallbackSite & site);
 
     // Terminal instruction emitters
     void EmitTerminalImpl(IR::Term::Interpret terminal, IR::LocationDescriptor initial_location, bool is_single_step) override;

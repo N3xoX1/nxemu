@@ -8,6 +8,7 @@ struct CpuSettings
     CpuAccuracy cpu_accuracy;
     CpuBackend global_cpu_backend;
     CpuAccuracy global_cpu_accuracy;
+    CpuModel cpu_model;
     bool cpu_debug_mode;
     bool record_recompiler_asm;
 

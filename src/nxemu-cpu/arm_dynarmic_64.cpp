@@ -9,6 +9,7 @@
 #include <cstdio>
 #include <mutex>
 #include <cstring>
+#include "cpu_model.h"
 #include "cpu_settings.h"
 #include "recompiler_log.h"
 #include <array>
@@ -435,6 +436,8 @@ std::shared_ptr<Dynarmic::A64::Jit> ArmDynarmic64::MakeJit(IKernelProcess & proc
     config.dczid_el0 = 4;
     config.ctr_el0 = 0x8444c004;
     config.cntfrq_el0 = Hardware::CNTFREQ;
+    config.arch_features = ArchFeaturesOf(cpuSettings.cpu_model);
+    config.virtual_address_bits = static_cast<std::uint8_t>(page_table.GetAddressSpaceWidth());
 
     // Unpredictable instructions
     config.define_unpredictable_behaviour = true;

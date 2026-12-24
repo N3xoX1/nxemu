@@ -186,6 +186,65 @@ IR::U32 IREmitter::ExclusiveWriteMemory128(const IR::U64& vaddr, const IR::U128&
     return Inst<IR::U32>(Opcode::A64ExclusiveWriteMemory128, ImmCurrentLocationDescriptor(), vaddr, value, IR::Value{acc_type});
 }
 
+IR::U8 IREmitter::AtomicMemory8(const IR::U64 & vaddr, const IR::U8 & operand, IR::AtomicOp op)
+{
+    return Inst<IR::U8>(Opcode::A64AtomicMemory8, ImmCurrentLocationDescriptor(), vaddr, operand,
+                        Imm8(static_cast<u8>(op)));
+}
+
+IR::U16 IREmitter::AtomicMemory16(const IR::U64 & vaddr, const IR::U16 & operand, IR::AtomicOp op)
+{
+    return Inst<IR::U16>(Opcode::A64AtomicMemory16, ImmCurrentLocationDescriptor(), vaddr, operand,
+                         Imm8(static_cast<u8>(op)));
+}
+
+IR::U32 IREmitter::AtomicMemory32(const IR::U64 & vaddr, const IR::U32 & operand, IR::AtomicOp op)
+{
+    return Inst<IR::U32>(Opcode::A64AtomicMemory32, ImmCurrentLocationDescriptor(), vaddr, operand,
+                         Imm8(static_cast<u8>(op)));
+}
+
+IR::U64 IREmitter::AtomicMemory64(const IR::U64 & vaddr, const IR::U64 & operand, IR::AtomicOp op)
+{
+    return Inst<IR::U64>(Opcode::A64AtomicMemory64, ImmCurrentLocationDescriptor(), vaddr, operand,
+                         Imm8(static_cast<u8>(op)));
+}
+
+IR::U8 IREmitter::CompareAndSwapMemory8(const IR::U64 & vaddr, const IR::U8 & expected,
+                                        const IR::U8 & desired)
+{
+    return Inst<IR::U8>(Opcode::A64CompareAndSwapMemory8, ImmCurrentLocationDescriptor(), vaddr,
+                        expected, desired);
+}
+
+IR::U16 IREmitter::CompareAndSwapMemory16(const IR::U64 & vaddr, const IR::U16 & expected,
+                                          const IR::U16 & desired)
+{
+    return Inst<IR::U16>(Opcode::A64CompareAndSwapMemory16, ImmCurrentLocationDescriptor(), vaddr,
+                         expected, desired);
+}
+
+IR::U32 IREmitter::CompareAndSwapMemory32(const IR::U64 & vaddr, const IR::U32 & expected,
+                                          const IR::U32 & desired)
+{
+    return Inst<IR::U32>(Opcode::A64CompareAndSwapMemory32, ImmCurrentLocationDescriptor(), vaddr,
+                         expected, desired);
+}
+
+IR::U64 IREmitter::CompareAndSwapMemory64(const IR::U64 & vaddr, const IR::U64 & expected,
+                                          const IR::U64 & desired)
+{
+    return Inst<IR::U64>(Opcode::A64CompareAndSwapMemory64, ImmCurrentLocationDescriptor(), vaddr,
+                         expected, desired);
+}
+
+IR::U128 IREmitter::CompareAndSwapMemory128(const IR::U64 & vaddr, const IR::U128 & expected,
+                                            const IR::U128 & desired)
+{
+    return Inst<IR::U128>(Opcode::A64CompareAndSwapMemory128, ImmCurrentLocationDescriptor(), vaddr,
+                          expected, desired);
+}
+
 IR::U32 IREmitter::GetW(Reg reg) {
     if (reg == Reg::ZR)
         return Imm32(0);

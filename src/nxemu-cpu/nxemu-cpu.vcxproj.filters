@@ -156,6 +156,9 @@
     <ClInclude Include="dynarmic\ir\acc_type.h">
       <Filter>Header Files\dynamic\ir</Filter>
     </ClInclude>
+    <ClInclude Include="dynarmic\ir\atomic_op.h">
+      <Filter>Header Files\dynamic\ir</Filter>
+    </ClInclude>
     <ClInclude Include="dynarmic\ir\basic_block.h">
       <Filter>Header Files\dynamic\ir</Filter>
     </ClInclude>
@@ -188,6 +191,9 @@
     </ClInclude>
     <ClInclude Include="dynarmic\ir\opt\passes.h">
       <Filter>Header Files\dynamic\ir\opt</Filter>
+    </ClInclude>
+    <ClInclude Include="dynarmic\backend\atomic_memory_callbacks.h">
+      <Filter>Header Files\dynamic\backend</Filter>
     </ClInclude>
     <ClInclude Include="dynarmic\backend\block_range_information.h">
       <Filter>Header Files\dynamic\backend</Filter>
@@ -535,6 +541,9 @@
       <Filter>Header Files\dynamic\interface\A32</Filter>
     </ClInclude>
     <ClInclude Include="dynarmic\interface\A64\a64.h">
+      <Filter>Header Files\dynamic\interface\A64</Filter>
+    </ClInclude>
+    <ClInclude Include="dynarmic\interface\A64\arch_features.h">
       <Filter>Header Files\dynamic\interface\A64</Filter>
     </ClInclude>
     <ClInclude Include="dynarmic\interface\A64\config.h">
@@ -977,6 +986,9 @@
     <ClCompile Include="dynarmic\frontend\A64\translate\impl\impl.cpp">
       <Filter>Source Files\frontend\A64\translate</Filter>
     </ClCompile>
+    <ClCompile Include="dynarmic\frontend\A64\translate\impl\load_store_atomic.cpp">
+      <Filter>Source Files\frontend\A64\translate</Filter>
+    </ClCompile>
     <ClCompile Include="dynarmic\frontend\A64\translate\impl\load_store_exclusive.cpp">
       <Filter>Source Files\frontend\A64\translate</Filter>
     </ClCompile>
@@ -1005,6 +1017,9 @@
       <Filter>Source Files\frontend\A64\translate</Filter>
     </ClCompile>
     <ClCompile Include="dynarmic\frontend\A64\translate\impl\move_wide.cpp">
+      <Filter>Source Files\frontend\A64\translate</Filter>
+    </ClCompile>
+    <ClCompile Include="dynarmic\frontend\A64\translate\impl\pointer_authentication.cpp">
       <Filter>Source Files\frontend\A64\translate</Filter>
     </ClCompile>
     <ClCompile Include="dynarmic\frontend\A64\translate\impl\simd_across_lanes.cpp">
@@ -1092,6 +1107,9 @@
       <Filter>Source Files</Filter>
     </ClCompile>
     <ClCompile Include="cpu_manager.cpp">
+      <Filter>Source Files</Filter>
+    </ClCompile>
+    <ClCompile Include="cpu_model.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>
     <ClCompile Include="cpu_enum_strings.cpp">

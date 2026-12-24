@@ -41,6 +41,8 @@ add_library(nxemu-cpu SHARED
     cpu_manager.cpp
     jit_fuzz.cpp
     cpu_manager.h
+    cpu_model.cpp
+    cpu_model.h
     cpu_settings.cpp
     cpu_halt_reason.h
     cpu_settings.h
@@ -61,6 +63,7 @@ add_library(nxemu-cpu SHARED
     nxemu-cpu.cpp
     arm_dynarmic_32.h
     exclusive_monitor_interface.h
+    dynarmic/backend/atomic_memory_callbacks.h
     dynarmic/backend/block_range_information.cpp
     dynarmic/backend/block_range_information.h
     dynarmic/backend/exception_handler.h
@@ -129,8 +132,10 @@ add_library(nxemu-cpu SHARED
     dynarmic/frontend/decoder/matcher.h
     dynarmic/frontend/imm.cpp
     dynarmic/frontend/imm.h
+    dynarmic/interface/A64/arch_features.h
     dynarmic/interface/optimization_flags.h
     dynarmic/ir/acc_type.h
+    dynarmic/ir/atomic_op.h
     dynarmic/ir/basic_block.cpp
     dynarmic/ir/basic_block.h
     dynarmic/ir/cond.h
@@ -263,6 +268,7 @@ add_library(nxemu-cpu SHARED
     dynarmic/frontend/A64/translate/impl/floating_point_data_processing_three_register.cpp
     dynarmic/frontend/A64/translate/impl/floating_point_data_processing_two_register.cpp
     dynarmic/frontend/A64/translate/impl/impl.cpp
+    dynarmic/frontend/A64/translate/impl/load_store_atomic.cpp
     dynarmic/frontend/A64/translate/impl/load_store_exclusive.cpp
     dynarmic/frontend/A64/translate/impl/load_store_load_literal.cpp
     dynarmic/frontend/A64/translate/impl/load_store_multiple_structures.cpp
@@ -273,6 +279,7 @@ add_library(nxemu-cpu SHARED
     dynarmic/frontend/A64/translate/impl/load_store_register_unprivileged.cpp
     dynarmic/frontend/A64/translate/impl/load_store_single_structure.cpp
     dynarmic/frontend/A64/translate/impl/move_wide.cpp
+    dynarmic/frontend/A64/translate/impl/pointer_authentication.cpp
     dynarmic/frontend/A64/translate/impl/simd_across_lanes.cpp
     dynarmic/frontend/A64/translate/impl/simd_aes.cpp
     dynarmic/frontend/A64/translate/impl/simd_copy.cpp

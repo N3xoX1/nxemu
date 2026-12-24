@@ -118,15 +118,18 @@ struct CompiledBlob {
     std::vector<AotResumeSite> resumes;
 };
 
-FunctionIR BuildFunction(u64 entry, u32 fpcr, const CodeReader& read, SlotTable& slots, const StartPredicate& is_start,
-                         bool integer_regions = false, const CodeReader& peek_leaf = {}, u32 region_budget = 0,
-                         const AotDispatchTable* linked = nullptr, bool precise_exits = false, bool join_suffixes = false, bool group_leaves = false, bool group_imports = false,
+FunctionIR BuildFunction(u64 entry, u32 fpcr, const CodeReader & read, SlotTable & slots, const StartPredicate & is_start,
+                         bool integer_regions = false, const CodeReader & peek_leaf = {}, u32 region_budget = 0,
+                         const AotDispatchTable * linked = nullptr, bool precise_exits = false, bool join_suffixes = false, bool group_leaves = false, bool group_imports = false,
                          bool inline_registers = true, bool local_branch = false,
-                         const CodeBlockReader& read_table = {});
+                         const CodeBlockReader & read_table = {},
+                         const GuestCpuFeatures & guest = {});
 // One block, for AbiScan::Scanner: registers read before written, written, and how it ends
-bool SummarizeBlock(u64 pc, const CodeReader& read, NxCpu::Aot::AbiScan::Block& out);
-std::vector<u64> ResolveSwitchBlock(u64 pc, u32 bound, const CodeReader& read, const CodeBlockReader& read_table,
-                                    u64 module_base, u64 module_size);
+bool SummarizeBlock(u64 pc, const CodeReader & read, NxCpu::Aot::AbiScan::Block & out,
+                    const GuestCpuFeatures & guest = {});
+std::vector<u64> ResolveSwitchBlock(u64 pc, u32 bound, const CodeReader & read, const CodeBlockReader & read_table,
+                                    u64 module_base, u64 module_size,
+                                    const GuestCpuFeatures & guest = {});
 FunctionIR OptimizeFunctionIR(FunctionIR fn, bool aapcs_abi = false, bool preempt = false);
 // Accesses that keep meeting pages the GPU holds: they test for one instead of faulting
 struct AccessChecks {

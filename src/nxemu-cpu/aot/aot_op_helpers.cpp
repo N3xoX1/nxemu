@@ -41,7 +41,7 @@ using s32 = std::int32_t;
 using s64 = std::int64_t;
 
 // Cached code holds opcode numbers: raise the code generation version when this changes
-static_assert(Dynarmic::IR::OpcodeCount == 728);
+static_assert(Dynarmic::IR::OpcodeCount == 737);
 
 template<typename T>
 struct Wider;

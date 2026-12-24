@@ -76,12 +76,25 @@ ArgRec MakeArg(const IR::Value& v) {
     return a;
 }
 
+A64::TranslationOptions TranslationOptionsFor(const GuestCpuFeatures & guest)
+{
+    A64::TranslationOptions options{};
+    options.define_unpredictable_behaviour = true;
+    options.wall_clock_cntpct = true;
+    options.side_exits = false;
+    options.arch_features = guest.arch_features;
+    options.virtual_address_bits = guest.virtual_address_bits;
+    return options;
+}
+
 }  // namespace
 
-FunctionIR BuildFunction(u64 entry, u32 fpcr, const CodeReader& read, SlotTable& slots, const StartPredicate& is_start,
-                         bool integer_regions, const CodeReader& peek_leaf, u32 region_budget,
-                         const AotDispatchTable* linked, bool precise_exits, bool join_suffixes, bool group_leaves,
-                         bool group_imports, bool inline_registers, bool local_branch, const CodeBlockReader& read_table) {
+FunctionIR BuildFunction(u64 entry, u32 fpcr, const CodeReader & read, SlotTable & slots, const StartPredicate & is_start,
+                         bool integer_regions, const CodeReader & peek_leaf, u32 region_budget,
+                         const AotDispatchTable * linked, bool precise_exits, bool join_suffixes, bool group_leaves,
+                         bool group_imports, bool inline_registers, bool local_branch,
+                         const CodeBlockReader & read_table, const GuestCpuFeatures & guest)
+{
     const std::chrono::steady_clock::time_point t0 = std::chrono::steady_clock::now();
     FunctionIR fn;
     fn.entry = entry;
@@ -103,10 +116,7 @@ FunctionIR BuildFunction(u64 entry, u32 fpcr, const CodeReader& read, SlotTable&
         }
         return word;
     };
-    A64::TranslationOptions options{};
-    options.define_unpredictable_behaviour = true;
-    options.wall_clock_cntpct = true;
-    options.side_exits = false;
+    const A64::TranslationOptions options = TranslationOptionsFor(guest);
 
     // Speculate only on bounded same-module leaves ending
     // in RET X30. Preserve the BL write of X30, including reads by the leaf.
@@ -142,7 +152,9 @@ FunctionIR BuildFunction(u64 entry, u32 fpcr, const CodeReader& read, SlotTable&
                     const IR::LocationDescriptor continuation = block.EndLocation();
                     block.ReplaceTerminal(IR::Term::Invalid{});
                     for (size_t j = 0; j < stub.size(); ++j) {
-                        if (A64::TranslateSingleInstruction(block, callee.AdvancePC(static_cast<int>(4 * j)), stub[j]) != (j < 3)) {
+                        if (A64::TranslateSingleInstruction(
+                                block, callee.AdvancePC(static_cast<int>(4 * j)), stub[j], options) != (j < 3))
+                        {
                             fn.error = "unexpected control flow in import";
                             return false;
                         }
@@ -166,7 +178,9 @@ FunctionIR BuildFunction(u64 entry, u32 fpcr, const CodeReader& read, SlotTable&
                     if (read(target + 4 * j) != words[j]) return false;
                 const IR::LocationDescriptor continuation = block.EndLocation();
                 for (size_t j = 0; j < i; ++j) {
-                    if (!A64::TranslateSingleInstruction(block, callee.AdvancePC(static_cast<int>(4 * j)), words[j])) {
+                    if (!A64::TranslateSingleInstruction(
+                            block, callee.AdvancePC(static_cast<int>(4 * j)), words[j], options))
+                    {
                         fn.error = "unexpected control flow in inline leaf";
                         return false;
                     }
@@ -287,7 +301,12 @@ FunctionIR BuildFunction(u64 entry, u32 fpcr, const CodeReader& read, SlotTable&
         bool push_rsb = false;
         for (const IR::Inst& inst : *block) {
             push_rsb |= !inlined && inst.GetOpcode() == IR::Opcode::PushRSB;
+            if (inst.ExitsOnDataAbort())
+            {
+                fn.error = "instruction that exits on a data abort";
+            }
         }
+        if (!fn.error.empty()) return fn;
         const IR::Terminal& term = block->GetTerminal();
         const auto link_pc = [](const IR::Terminal& t, bool& ok) -> u64 {
             if (const IR::Term::LinkBlock* l = boost::get<IR::Term::LinkBlock>(&t)) {
@@ -493,13 +512,12 @@ std::map<std::string, u32> OpcodeHistogram(const FunctionIR& fn) {
     return h;
 }
 
-bool SummarizeBlock(u64 pc, const CodeReader& read, NxCpu::Aot::AbiScan::Block& out) {
+bool SummarizeBlock(u64 pc, const CodeReader & read, NxCpu::Aot::AbiScan::Block & out,
+                    const GuestCpuFeatures & guest)
+{
     using NxCpu::Aot::AbiScan::Kind;
     const auto get_code = [&](u64 vaddr) { return read(vaddr); };
-    A64::TranslationOptions options{};
-    options.define_unpredictable_behaviour = true;
-    options.wall_clock_cntpct = true;
-    options.side_exits = false;
+    const A64::TranslationOptions options = TranslationOptionsFor(guest);
     if (!read(pc)) {
         return false;
     }
@@ -636,14 +654,13 @@ bool SummarizeBlock(u64 pc, const CodeReader& read, NxCpu::Aot::AbiScan::Block& 
     return true;
 }
 
-std::vector<u64> ResolveSwitchBlock(u64 pc, u32 bound, const CodeReader& read, const CodeBlockReader& read_table,
-                                    u64 module_base, u64 module_size) {
+std::vector<u64> ResolveSwitchBlock(u64 pc, u32 bound, const CodeReader & read, const CodeBlockReader & read_table,
+                                    u64 module_base, u64 module_size,
+                                    const GuestCpuFeatures & guest)
+{
     if (bound < 2 || bound > 256 || !read(pc)) return {};
     const auto get_code = [&](u64 vaddr) { return read(vaddr); };
-    A64::TranslationOptions options{};
-    options.define_unpredictable_behaviour = true;
-    options.wall_clock_cntpct = true;
-    options.side_exits = false;
+    const A64::TranslationOptions options = TranslationOptionsFor(guest);
     const A64::LocationDescriptor loc{pc, FP::FPCR{0}, false};
     IR::Block block(loc);
     A64::Translate(block, loc, get_code, options);

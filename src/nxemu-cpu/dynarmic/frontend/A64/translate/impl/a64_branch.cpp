@@ -71,6 +71,40 @@ bool TranslatorVisitor::RET(Reg Rn) {
     return false;
 }
 
+// SCTLR_EL1.EnIA and EnIB are clear, so authenticating the target leaves it unchanged.
+static bool AuthenticatedRegisterBranchIsDefined(const TranslationOptions & options, bool Z,
+                                                 Reg Rm)
+{
+    return options.HasFeature(ArchFeature::PAuth) && (Z || Rm == Reg::R31);
+}
+
+bool TranslatorVisitor::BLRA(bool Z, bool, Reg Rn, Reg Rm)
+{
+    if (!AuthenticatedRegisterBranchIsDefined(options, Z, Rm))
+    {
+        return UnallocatedEncoding();
+    }
+    return BLR(Rn);
+}
+
+bool TranslatorVisitor::BRA(bool Z, bool, Reg Rn, Reg Rm)
+{
+    if (!AuthenticatedRegisterBranchIsDefined(options, Z, Rm))
+    {
+        return UnallocatedEncoding();
+    }
+    return BR(Rn);
+}
+
+bool TranslatorVisitor::RETA(bool)
+{
+    if (!options.HasFeature(ArchFeature::PAuth))
+    {
+        return UnallocatedEncoding();
+    }
+    return RET(Reg::R30);
+}
+
 bool TranslatorVisitor::CBZ(bool sf, Imm<19> imm19, Reg Rt) {
     const size_t datasize = sf ? 64 : 32;
     const s64 offset = concatenate(imm19, Imm<2>{0}).SignExtend<s64>();

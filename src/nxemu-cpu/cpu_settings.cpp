@@ -22,6 +22,7 @@ enum class SettingType
     Boolean,
     CpuBackend,
     CpuAccuracy,
+    CpuModel,
 };
 
 class CpuSetting
@@ -30,6 +31,7 @@ public:
     CpuSetting(const char * id, const char * section, const char * key, bool * val, bool defaultValue, bool debugSetting = false);
     CpuSetting(const char * id, const char * section, const char * key, CpuBackend * val, CpuBackend defaultValue, bool debugSetting = false);
     CpuSetting(const char * id, const char * section, const char * key, CpuAccuracy * val, CpuAccuracy defaultValue, bool debugSetting = false);
+    CpuSetting(const char * id, const char * section, const char * key, CpuModel * val, CpuModel defaultValue, bool debugSetting = false);
     CpuSetting(const char * id, const char * section, const char * key, bool * val, const char * fallbackId);
     CpuSetting(const char * id, const char * section, const char * key, CpuBackend * val, const char * fallbackId);
     CpuSetting(const char * id, const char * section, const char * key, CpuAccuracy * val, const char * fallbackId);
@@ -46,12 +48,14 @@ public:
         bool boolValue;
         CpuBackend cpuBackend;
         CpuAccuracy cpuAccuracy;
+        CpuModel cpuModel;
     } defaults;
     union
     {
         bool * boolValue;
         CpuBackend * cpuBackend;
         CpuAccuracy * cpuAccuracy;
+        CpuModel * cpuModel;
     } value;
 };
 
@@ -62,6 +66,7 @@ static CpuSetting settings[] = {
     {NXCpuSetting::SystemCpuBackend, "cpu", "cpu_backend", &cpuSettings.global_cpu_backend, CpuBackend::Dynarmic, true},
 #endif
     {NXCpuSetting::SystemCpuAccuracy, "cpu", "cpu_accuracy", &cpuSettings.global_cpu_accuracy, CpuAccuracy::Auto, false},
+    {NXCpuSetting::CpuModel, "cpu", "cpu_model", &cpuSettings.cpu_model, CpuModel::Max, false},
     {NXCpuSetting::CpuDebugMode, "cpu", "cpu_debug_mode", &cpuSettings.cpu_debug_mode, false},
     {NXCpuSetting::RecordRecompilerAsm, "cpu", "record_recompiler_asm", &cpuSettings.record_recompiler_asm, false, true},
     {NXCpuSetting::CpuoptPageTables, "cpu", "cpuopt_page_tables", &cpuSettings.cpuopt_page_tables, true},
@@ -121,6 +126,17 @@ CpuSetting::CpuSetting(const char * id, const char * section, const char * key, 
 {
     defaults.cpuAccuracy = defaultValue;
     value.cpuAccuracy = val;
+}
+
+CpuSetting::CpuSetting(const char * id, const char * section, const char * key, CpuModel * val, CpuModel defaultValue, bool debugSetting) :
+    identifier(id),
+    json_section(section),
+    json_key(key),
+    settingType(SettingType::CpuModel),
+    debugSetting(debugSetting)
+{
+    defaults.cpuModel = defaultValue;
+    value.cpuModel = val;
 }
 
 CpuSetting::CpuSetting(const char * id, const char * section, const char * key, bool * val, const char * fallbackId) :
@@ -286,6 +302,9 @@ void LoadStoreSetting(const CpuSetting & cpuSetting, const char * setting)
     case SettingType::CpuAccuracy:
         *cpuSetting.value.cpuAccuracy = static_cast<CpuAccuracy>(g_settings->GetInt(setting));
         break;
+    case SettingType::CpuModel:
+        *cpuSetting.value.cpuModel = static_cast<CpuModel>(g_settings->GetInt(setting));
+        break;
     default:
         UNIMPLEMENTED();
     }
@@ -303,6 +322,9 @@ void ApplyDefault(const CpuSetting & cpuSetting)
         break;
     case SettingType::CpuAccuracy:
         *cpuSetting.value.cpuAccuracy = cpuSetting.defaults.cpuAccuracy;
+        break;
+    case SettingType::CpuModel:
+        *cpuSetting.value.cpuModel = cpuSetting.defaults.cpuModel;
         break;
     default:
         UNIMPLEMENTED();
@@ -333,6 +355,12 @@ void ReadJsonSetting(const CpuSetting & cpuSetting, const JsonValue & root)
             *cpuSetting.value.cpuAccuracy = CpuAccuracyFromString(value.asString());
         }
         break;
+    case SettingType::CpuModel:
+        if (value.isString())
+        {
+            *cpuSetting.value.cpuModel = CpuModelFromString(value.asString());
+        }
+        break;
     default:
         UNIMPLEMENTED();
     }
@@ -353,6 +381,10 @@ void StoreSetting(const CpuSetting & cpuSetting)
     case SettingType::CpuAccuracy:
         g_settings->SetDefaultInt(cpuSetting.identifier, static_cast<int32_t>(cpuSetting.defaults.cpuAccuracy));
         g_settings->SetInt(cpuSetting.identifier, static_cast<int32_t>(*cpuSetting.value.cpuAccuracy));
+        break;
+    case SettingType::CpuModel:
+        g_settings->SetDefaultInt(cpuSetting.identifier, static_cast<int32_t>(cpuSetting.defaults.cpuModel));
+        g_settings->SetInt(cpuSetting.identifier, static_cast<int32_t>(*cpuSetting.value.cpuModel));
         break;
     default:
         UNIMPLEMENTED();
@@ -379,6 +411,12 @@ void WriteJsonSetting(const CpuSetting & cpuSetting, JsonValue & root, bool alwa
         if (always || *cpuSetting.value.cpuAccuracy != cpuSetting.defaults.cpuAccuracy)
         {
             SetJsonSettingValue(cpuSetting, root, CpuAccuracyToString(*cpuSetting.value.cpuAccuracy));
+        }
+        break;
+    case SettingType::CpuModel:
+        if (always || *cpuSetting.value.cpuModel != cpuSetting.defaults.cpuModel)
+        {
+            SetJsonSettingValue(cpuSetting, root, CpuModelToString(*cpuSetting.value.cpuModel));
         }
         break;
     default:

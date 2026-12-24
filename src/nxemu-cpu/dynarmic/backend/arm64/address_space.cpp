@@ -260,6 +260,15 @@ void AddressSpace::Link(EmittedBlockInfo& block_info) {
         case LinkTarget::ExclusiveWriteMemory128:
             c.BL(prelude_info.exclusive_write_memory_128);
             break;
+        case LinkTarget::AtomicMemory:
+            c.BL(prelude_info.atomic_memory);
+            break;
+        case LinkTarget::CompareAndSwapMemory:
+            c.BL(prelude_info.compare_and_swap_memory);
+            break;
+        case LinkTarget::CompareAndSwapMemory128:
+            c.BL(prelude_info.compare_and_swap_memory_128);
+            break;
         case LinkTarget::CallSVC:
             c.BL(prelude_info.call_svc);
             break;

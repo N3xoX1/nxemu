@@ -74,8 +74,10 @@ IR::Block Translate(LocationDescriptor descriptor, MemoryReadCodeFuncType memory
     return block;
 }
 
-bool TranslateSingleInstruction(IR::Block& block, LocationDescriptor descriptor, u32 instruction) {
-    TranslatorVisitor visitor{block, descriptor, {}};
+bool TranslateSingleInstruction(IR::Block & block, LocationDescriptor descriptor, u32 instruction,
+                                const TranslationOptions & options)
+{
+    TranslatorVisitor visitor{block, descriptor, options};
 
     bool should_continue = true;
     if (auto decoder = Decode<TranslatorVisitor>(instruction)) {

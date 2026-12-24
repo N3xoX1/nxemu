@@ -5,6 +5,8 @@
 
 #include "dynarmic/backend/arm64/a64_address_space.h"
 
+#include "dynarmic/backend/atomic_memory_callbacks.h"
+
 #include "dynarmic/backend/arm64/a64_jitstate.h"
 #include "dynarmic/backend/arm64/abi.h"
 #include "dynarmic/backend/arm64/devirtualize.h"
@@ -321,6 +323,93 @@ static void* EmitExclusiveWrite128CallTrampoline(oaknut::CodeGenerator& code, co
     return target;
 }
 
+static u64 AtomicMemoryThroughCallbacks(const A64::UserConfig & conf, u64 vaddr, u64 operand,
+                                        u64 size_and_op, volatile u32 * halt_reason)
+{
+    A64::UserCallbacks & callbacks = *conf.callbacks;
+    const A64::ArchFeature features = conf.arch_features;
+    const IR::AtomicOp op = static_cast<IR::AtomicOp>(size_and_op & 0xFF);
+    switch (size_and_op >> 8)
+    {
+    case 1:
+        return Backend::AtomicMemoryViaCallbacks<u8>(callbacks, features, halt_reason, vaddr,
+                                                     static_cast<u8>(operand), op);
+    case 2:
+        return Backend::AtomicMemoryViaCallbacks<u16>(callbacks, features, halt_reason, vaddr,
+                                                      static_cast<u16>(operand), op);
+    case 4:
+        return Backend::AtomicMemoryViaCallbacks<u32>(callbacks, features, halt_reason, vaddr,
+                                                      static_cast<u32>(operand), op);
+    default:
+        return Backend::AtomicMemoryViaCallbacks<u64>(callbacks, features, halt_reason, vaddr,
+                                                      operand, op);
+    }
+}
+
+static u64 CompareAndSwapThroughCallbacks(const A64::UserConfig & conf, u64 vaddr, u64 expected,
+                                          u64 desired, u64 bytesize, volatile u32 * halt_reason)
+{
+    A64::UserCallbacks & callbacks = *conf.callbacks;
+    const A64::ArchFeature features = conf.arch_features;
+    switch (bytesize)
+    {
+    case 1:
+        return Backend::CompareAndSwapViaCallbacks<u8>(callbacks, features, halt_reason, vaddr,
+                                                       static_cast<u8>(expected),
+                                                       static_cast<u8>(desired));
+    case 2:
+        return Backend::CompareAndSwapViaCallbacks<u16>(callbacks, features, halt_reason, vaddr,
+                                                        static_cast<u16>(expected),
+                                                        static_cast<u16>(desired));
+    case 4:
+        return Backend::CompareAndSwapViaCallbacks<u32>(callbacks, features, halt_reason, vaddr,
+                                                        static_cast<u32>(expected),
+                                                        static_cast<u32>(desired));
+    default:
+        return Backend::CompareAndSwapViaCallbacks<u64>(callbacks, features, halt_reason, vaddr,
+                                                        expected, desired);
+    }
+}
+
+static Vector CompareAndSwap128ThroughCallbacks(const A64::UserConfig & conf, u64 vaddr,
+                                                u64 expected_lo, u64 expected_hi, u64 desired_lo,
+                                                u64 desired_hi, volatile u32 * halt_reason)
+{
+    const Vector expected{expected_lo, expected_hi};
+    const Vector desired{desired_lo, desired_hi};
+    return Backend::CompareAndSwapViaCallbacks<Vector>(*conf.callbacks, conf.arch_features,
+                                                       halt_reason, vaddr, expected, desired);
+}
+
+template <typename Function>
+static void * EmitConfigCallTrampoline(oaknut::CodeGenerator & code, const A64::UserConfig & conf,
+                                       Function fn, bool vector_arguments)
+{
+    using namespace oaknut::util;
+
+    oaknut::Label l_addr, l_this;
+
+    void * target = code.xptr<void *>();
+    code.LDR(X0, l_this);
+    if (vector_arguments)
+    {
+        code.FMOV(X2, D0);
+        code.FMOV(X3, V0.D()[1]);
+        code.FMOV(X4, D1);
+        code.FMOV(X5, V1.D()[1]);
+    }
+    code.LDR(Xscratch0, l_addr);
+    code.BR(Xscratch0);
+
+    code.align(8);
+    code.l(l_this);
+    code.dx(mcl::bit_cast<u64>(&conf));
+    code.l(l_addr);
+    code.dx(mcl::bit_cast<u64>(fn));
+
+    return target;
+}
+
 A64AddressSpace::A64AddressSpace(const A64::UserConfig& conf)
         : AddressSpace(conf.code_cache_size)
         , conf(conf) {
@@ -336,6 +425,8 @@ IR::Block A64AddressSpace::GenerateIR(IR::LocationDescriptor descriptor) const {
     const auto get_code = [this](u64 vaddr) { return conf.callbacks->MemoryReadCode(vaddr); };
     const A64::LocationDescriptor location{descriptor};
     A64::TranslationOptions options{conf.define_unpredictable_behaviour, conf.wall_clock_cntpct};
+    options.arch_features = conf.arch_features;
+    options.virtual_address_bits = conf.virtual_address_bits;
     options.side_exits = conf.HasOptimization(OptimizationFlag::BlockLinking) && (conf.test_variant & 64) == 0;
     IR::Block ir_block = A64::Translate(location, get_code, options);
     if (options.side_exits && EndsInInterpreter(ir_block)) {
@@ -355,7 +446,7 @@ IR::Block A64AddressSpace::GenerateIR(IR::LocationDescriptor descriptor) const {
         Optimization::DeadCodeElimination(ir_block);
     }
     if (conf.HasOptimization(OptimizationFlag::MiscIROpt)) {
-        Optimization::A64MergeInterpretBlocksPass(ir_block, conf.callbacks);
+        Optimization::A64MergeInterpretBlocksPass(ir_block, conf.callbacks, options);
     }
     if (!conf.HasOptimization(OptimizationFlag::DisableVerification)) {
         Optimization::VerificationPass(ir_block);
@@ -403,6 +494,9 @@ void A64AddressSpace::EmitPrelude() {
     prelude_info.exclusive_write_memory_32 = EmitExclusiveWriteCallTrampoline<&A64::UserCallbacks::MemoryWriteExclusive32, u32>(code, conf);
     prelude_info.exclusive_write_memory_64 = EmitExclusiveWriteCallTrampoline<&A64::UserCallbacks::MemoryWriteExclusive64, u64>(code, conf);
     prelude_info.exclusive_write_memory_128 = EmitExclusiveWrite128CallTrampoline(code, conf);
+    prelude_info.atomic_memory = EmitConfigCallTrampoline(code, conf, &AtomicMemoryThroughCallbacks, false);
+    prelude_info.compare_and_swap_memory = EmitConfigCallTrampoline(code, conf, &CompareAndSwapThroughCallbacks, false);
+    prelude_info.compare_and_swap_memory_128 = EmitConfigCallTrampoline(code, conf, &CompareAndSwap128ThroughCallbacks, true);
     prelude_info.call_svc = EmitCallTrampoline<&A64::UserCallbacks::CallSVC>(code, conf.callbacks);
     prelude_info.exception_raised = EmitCallTrampoline<&A64::UserCallbacks::ExceptionRaised>(code, conf.callbacks);
     prelude_info.isb_raised = EmitCallTrampoline<&A64::UserCallbacks::InstructionSynchronizationBarrierRaised>(code, conf.callbacks);

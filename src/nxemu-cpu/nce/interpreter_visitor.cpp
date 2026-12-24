@@ -4,6 +4,7 @@
 
 #include "interpreter_visitor.h"
 #include <array>
+#include <atomic>
 #include <cstring>
 #include "common/bit_cast.h"
 #include "yuzu_common/logging/log.h"
@@ -496,6 +497,536 @@ bool InterpreterVisitor::LDAR(Imm<2> sz, Reg Rn, Reg Rt) {
     const bool L = 1;
     const bool o0 = 1;
     return this->Ordered(size, L, o0, Rn, Rt);
+}
+
+namespace
+{
+
+// The typed reads ignore the top 16 address bits, as WriteExclusive does. ReadBlock refuses a
+// tagged address, which would leave the compare-and-swap loops retrying forever.
+template <typename T>
+T ReadValue(IMemory & memory, u64 address)
+{
+    if constexpr (sizeof(T) == 1)
+    {
+        return memory.Read8(address);
+    }
+    else if constexpr (sizeof(T) == 2)
+    {
+        return memory.Read16(address);
+    }
+    else if constexpr (sizeof(T) == 4)
+    {
+        return memory.Read32(address);
+    }
+    else if constexpr (sizeof(T) == 8)
+    {
+        return memory.Read64(address);
+    }
+    else
+    {
+        return T{memory.Read64(address), memory.Read64(address + 8)};
+    }
+}
+
+template <typename T>
+bool CompareAndWrite(IMemory & memory, u64 address, T value, T expected)
+{
+    if constexpr (sizeof(T) == 1)
+    {
+        return memory.WriteExclusive8(address, value, expected);
+    }
+    else if constexpr (sizeof(T) == 2)
+    {
+        return memory.WriteExclusive16(address, value, expected);
+    }
+    else if constexpr (sizeof(T) == 4)
+    {
+        return memory.WriteExclusive32(address, value, expected);
+    }
+    else
+    {
+        return memory.WriteExclusive64(address, value, expected);
+    }
+}
+
+constexpr u64 single_copy_atomic_block = 16;
+
+template <typename T>
+T ReadFromBlock(const u128 & block, size_t offset)
+{
+    T value{};
+    std::memcpy(&value, reinterpret_cast<const u8 *>(block.data()) + offset, sizeof(T));
+    return value;
+}
+
+template <typename T>
+u128 WriteToBlock(u128 block, size_t offset, T value)
+{
+    std::memcpy(reinterpret_cast<u8 *>(block.data()) + offset, &value, sizeof(T));
+    return block;
+}
+
+bool CompareAndWriteBlock(IMemory & memory, u64 block_address, const u128 & value,
+                          const u128 & expected)
+{
+    return memory.WriteExclusive128(block_address, value[1], value[0], expected[1], expected[0]);
+}
+
+// Host atomics need aligned addresses. An unaligned access that FEAT_LSE2 allows stays inside one
+// aligned 16-byte block, so a compare-and-swap of the whole block keeps it atomic.
+template <typename T>
+u64 AtomicMemoryOperationInBlock(IMemory & memory, u64 address, u64 operand,
+                                 Dynarmic::IR::AtomicOp op)
+{
+    const u64 block_address = address - address % single_copy_atomic_block;
+    const size_t offset = static_cast<size_t>(address - block_address);
+    while (true)
+    {
+        const u128 old_block = ReadValue<u128>(memory, block_address);
+        const T old_value = ReadFromBlock<T>(old_block, offset);
+        const T new_value = Dynarmic::IR::ApplyAtomicOp(op, old_value, static_cast<T>(operand));
+        if (CompareAndWriteBlock(memory, block_address, WriteToBlock(old_block, offset, new_value),
+                                 old_block))
+        {
+            return old_value;
+        }
+    }
+}
+
+template <typename T>
+u64 CompareAndSwapInBlock(IMemory & memory, u64 address, u64 expected, u64 desired)
+{
+    const u64 block_address = address - address % single_copy_atomic_block;
+    const size_t offset = static_cast<size_t>(address - block_address);
+    while (true)
+    {
+        const u128 old_block = ReadValue<u128>(memory, block_address);
+        const T current = ReadFromBlock<T>(old_block, offset);
+        // On a failed compare the block is written over itself, which proves memory held current
+        const u128 new_block = current == static_cast<T>(expected)
+                                   ? WriteToBlock(old_block, offset, static_cast<T>(desired))
+                                   : old_block;
+        if (CompareAndWriteBlock(memory, block_address, new_block, old_block))
+        {
+            return current;
+        }
+    }
+}
+
+template <typename T>
+u64 AtomicMemoryOperationOfSize(IMemory & memory, u64 address, u64 operand,
+                                Dynarmic::IR::AtomicOp op)
+{
+    if (address % sizeof(T) != 0)
+    {
+        return AtomicMemoryOperationInBlock<T>(memory, address, operand, op);
+    }
+    T old_value = ReadValue<T>(memory, address);
+    while (true)
+    {
+        const T new_value = Dynarmic::IR::ApplyAtomicOp(op, old_value, static_cast<T>(operand));
+        if (CompareAndWrite<T>(memory, address, new_value, old_value))
+        {
+            return old_value;
+        }
+        old_value = ReadValue<T>(memory, address);
+    }
+}
+
+template <typename T>
+u64 CompareAndSwapOfSize(IMemory & memory, u64 address, u64 expected, u64 desired)
+{
+    if (address % sizeof(T) != 0)
+    {
+        return CompareAndSwapInBlock<T>(memory, address, expected, desired);
+    }
+    const T expected_value = static_cast<T>(expected);
+    while (true)
+    {
+        // Memory may be brought up to date only on a read, so the compare follows one
+        const T current = ReadValue<T>(memory, address);
+        if (current != expected_value)
+        {
+            return current;
+        }
+        if (CompareAndWrite<T>(memory, address, static_cast<T>(desired), expected_value))
+        {
+            return expected_value;
+        }
+    }
+}
+
+// A 16-byte read can tear: writing the value over itself proves memory held it.
+u128 CompareAndSwap128(IMemory & memory, u64 address, u128 expected, u128 desired)
+{
+    while (true)
+    {
+        const u128 current = ReadValue<u128>(memory, address);
+        if (current != expected)
+        {
+            if (CompareAndWriteBlock(memory, address, current, current))
+            {
+                return current;
+            }
+            continue;
+        }
+        if (CompareAndWriteBlock(memory, address, desired, expected))
+        {
+            return expected;
+        }
+    }
+}
+
+#if defined(__aarch64__)
+// The native instruction authenticated with the host's data keys, so the retry does as well.
+u64 AuthenticateDataAddressWithZeroModifier(u64 address, bool key_b)
+{
+    register u64 x16 asm("x16") = address;
+    if (key_b)
+    {
+        asm volatile(".inst 0xDAC13FF0" : "+r"(x16)); // AUTDZB X16
+    }
+    else
+    {
+        asm volatile(".inst 0xDAC13BF0" : "+r"(x16)); // AUTDZA X16
+    }
+    return x16;
+}
+#endif
+
+// FEAT_LSE2 allows an atomic unaligned inside an aligned 16-byte block. A refused instruction is
+// skipped, not faulted, so only an access that faults on hardware may be refused.
+bool AtomicAccessFitsBlock(u64 address, size_t bytes)
+{
+    return address % single_copy_atomic_block + bytes <= single_copy_atomic_block;
+}
+
+} // namespace
+
+bool InterpreterVisitor::AtomicMemoryOperation(size_t size, Dynarmic::IR::AtomicOp op, Reg Rs,
+                                               Reg Rn, Reg Rt)
+{
+    const u64 address = Rn == Reg::SP ? this->GetSp() : this->GetReg(Rn);
+    const u64 operand = this->GetReg(Rs);
+    if (!AtomicAccessFitsBlock(address, size_t{1} << size))
+    {
+        return false;
+    }
+
+    std::atomic_thread_fence(std::memory_order_seq_cst);
+    u64 data = 0;
+    switch (size)
+    {
+    case 0:
+        data = AtomicMemoryOperationOfSize<u8>(m_memory, address, operand, op);
+        break;
+    case 1:
+        data = AtomicMemoryOperationOfSize<u16>(m_memory, address, operand, op);
+        break;
+    case 2:
+        data = AtomicMemoryOperationOfSize<u32>(m_memory, address, operand, op);
+        break;
+    default:
+        data = AtomicMemoryOperationOfSize<u64>(m_memory, address, operand, op);
+        break;
+    }
+    std::atomic_thread_fence(std::memory_order_seq_cst);
+
+    this->SetReg(Rt, data);
+    return true;
+}
+
+bool InterpreterVisitor::CompareAndSwap(size_t size, Reg Rs, Reg Rn, Reg Rt)
+{
+    const u64 address = Rn == Reg::SP ? this->GetSp() : this->GetReg(Rn);
+    const u64 expected = this->GetReg(Rs);
+    const u64 desired = this->GetReg(Rt);
+    if (!AtomicAccessFitsBlock(address, size_t{1} << size))
+    {
+        return false;
+    }
+
+    std::atomic_thread_fence(std::memory_order_seq_cst);
+    u64 data = 0;
+    switch (size)
+    {
+    case 0:
+        data = CompareAndSwapOfSize<u8>(m_memory, address, expected, desired);
+        break;
+    case 1:
+        data = CompareAndSwapOfSize<u16>(m_memory, address, expected, desired);
+        break;
+    case 2:
+        data = CompareAndSwapOfSize<u32>(m_memory, address, expected, desired);
+        break;
+    default:
+        data = CompareAndSwapOfSize<u64>(m_memory, address, expected, desired);
+        break;
+    }
+    std::atomic_thread_fence(std::memory_order_seq_cst);
+
+    this->SetReg(Rs, data);
+    return true;
+}
+
+bool InterpreterVisitor::LoadAcquireRCpc(size_t size, Reg Rn, Reg Rt)
+{
+    const u64 address = Rn == Reg::SP ? this->GetSp() : this->GetReg(Rn);
+    u64 value = 0;
+    switch (size)
+    {
+    case 0:
+        value = ReadValue<u8>(m_memory, address);
+        break;
+    case 1:
+        value = ReadValue<u16>(m_memory, address);
+        break;
+    case 2:
+        value = ReadValue<u32>(m_memory, address);
+        break;
+    default:
+        value = ReadValue<u64>(m_memory, address);
+        break;
+    }
+    std::atomic_thread_fence(std::memory_order_seq_cst);
+    this->SetReg(Rt, value);
+    return true;
+}
+
+bool InterpreterVisitor::CASP(bool sz, bool, Reg Rs, bool, Reg Rn, Reg Rt)
+{
+    if (static_cast<u32>(Rs) % 2 != 0 || static_cast<u32>(Rt) % 2 != 0)
+    {
+        return false;
+    }
+    const Reg Rs2 = Rs + 1;
+    const Reg Rt2 = Rt + 1;
+    const u64 address = Rn == Reg::SP ? this->GetSp() : this->GetReg(Rn);
+    if (!AtomicAccessFitsBlock(address, sz ? 16 : 8))
+    {
+        return false;
+    }
+
+    std::atomic_thread_fence(std::memory_order_seq_cst);
+    if (sz)
+    {
+        const u128 expected{this->GetReg(Rs), this->GetReg(Rs2)};
+        const u128 desired{this->GetReg(Rt), this->GetReg(Rt2)};
+        const u128 data = CompareAndSwap128(m_memory, address, expected, desired);
+        this->SetReg(Rs, data[0]);
+        this->SetReg(Rs2, data[1]);
+    }
+    else
+    {
+        const u64 expected = (this->GetReg(Rs2) << 32) | static_cast<u32>(this->GetReg(Rs));
+        const u64 desired = (this->GetReg(Rt2) << 32) | static_cast<u32>(this->GetReg(Rt));
+        const u64 data = CompareAndSwapOfSize<u64>(m_memory, address, expected, desired);
+        this->SetReg(Rs, static_cast<u32>(data));
+        this->SetReg(Rs2, data >> 32);
+    }
+    std::atomic_thread_fence(std::memory_order_seq_cst);
+    return true;
+}
+
+bool InterpreterVisitor::CASB(bool, Reg Rs, bool, Reg Rn, Reg Rt)
+{
+    return this->CompareAndSwap(0, Rs, Rn, Rt);
+}
+
+bool InterpreterVisitor::CASH(bool, Reg Rs, bool, Reg Rn, Reg Rt)
+{
+    return this->CompareAndSwap(1, Rs, Rn, Rt);
+}
+
+bool InterpreterVisitor::CAS(bool sz, bool, Reg Rs, bool, Reg Rn, Reg Rt)
+{
+    return this->CompareAndSwap(sz ? 3 : 2, Rs, Rn, Rt);
+}
+
+bool InterpreterVisitor::LDADDB(bool, bool, Reg Rs, Reg Rn, Reg Rt)
+{
+    return this->AtomicMemoryOperation(0, Dynarmic::IR::AtomicOp::Add, Rs, Rn, Rt);
+}
+
+bool InterpreterVisitor::LDCLRB(bool, bool, Reg Rs, Reg Rn, Reg Rt)
+{
+    return this->AtomicMemoryOperation(0, Dynarmic::IR::AtomicOp::Clear, Rs, Rn, Rt);
+}
+
+bool InterpreterVisitor::LDEORB(bool, bool, Reg Rs, Reg Rn, Reg Rt)
+{
+    return this->AtomicMemoryOperation(0, Dynarmic::IR::AtomicOp::Eor, Rs, Rn, Rt);
+}
+
+bool InterpreterVisitor::LDSETB(bool, bool, Reg Rs, Reg Rn, Reg Rt)
+{
+    return this->AtomicMemoryOperation(0, Dynarmic::IR::AtomicOp::Set, Rs, Rn, Rt);
+}
+
+bool InterpreterVisitor::LDSMAXB(bool, bool, Reg Rs, Reg Rn, Reg Rt)
+{
+    return this->AtomicMemoryOperation(0, Dynarmic::IR::AtomicOp::SignedMax, Rs, Rn, Rt);
+}
+
+bool InterpreterVisitor::LDSMINB(bool, bool, Reg Rs, Reg Rn, Reg Rt)
+{
+    return this->AtomicMemoryOperation(0, Dynarmic::IR::AtomicOp::SignedMin, Rs, Rn, Rt);
+}
+
+bool InterpreterVisitor::LDUMAXB(bool, bool, Reg Rs, Reg Rn, Reg Rt)
+{
+    return this->AtomicMemoryOperation(0, Dynarmic::IR::AtomicOp::UnsignedMax, Rs, Rn, Rt);
+}
+
+bool InterpreterVisitor::LDUMINB(bool, bool, Reg Rs, Reg Rn, Reg Rt)
+{
+    return this->AtomicMemoryOperation(0, Dynarmic::IR::AtomicOp::UnsignedMin, Rs, Rn, Rt);
+}
+
+bool InterpreterVisitor::SWPB(bool, bool, Reg Rs, Reg Rn, Reg Rt)
+{
+    return this->AtomicMemoryOperation(0, Dynarmic::IR::AtomicOp::Swap, Rs, Rn, Rt);
+}
+
+bool InterpreterVisitor::LDAPRB(Reg Rn, Reg Rt)
+{
+    return this->LoadAcquireRCpc(0, Rn, Rt);
+}
+
+bool InterpreterVisitor::LDADDH(bool, bool, Reg Rs, Reg Rn, Reg Rt)
+{
+    return this->AtomicMemoryOperation(1, Dynarmic::IR::AtomicOp::Add, Rs, Rn, Rt);
+}
+
+bool InterpreterVisitor::LDCLRH(bool, bool, Reg Rs, Reg Rn, Reg Rt)
+{
+    return this->AtomicMemoryOperation(1, Dynarmic::IR::AtomicOp::Clear, Rs, Rn, Rt);
+}
+
+bool InterpreterVisitor::LDEORH(bool, bool, Reg Rs, Reg Rn, Reg Rt)
+{
+    return this->AtomicMemoryOperation(1, Dynarmic::IR::AtomicOp::Eor, Rs, Rn, Rt);
+}
+
+bool InterpreterVisitor::LDSETH(bool, bool, Reg Rs, Reg Rn, Reg Rt)
+{
+    return this->AtomicMemoryOperation(1, Dynarmic::IR::AtomicOp::Set, Rs, Rn, Rt);
+}
+
+bool InterpreterVisitor::LDSMAXH(bool, bool, Reg Rs, Reg Rn, Reg Rt)
+{
+    return this->AtomicMemoryOperation(1, Dynarmic::IR::AtomicOp::SignedMax, Rs, Rn, Rt);
+}
+
+bool InterpreterVisitor::LDSMINH(bool, bool, Reg Rs, Reg Rn, Reg Rt)
+{
+    return this->AtomicMemoryOperation(1, Dynarmic::IR::AtomicOp::SignedMin, Rs, Rn, Rt);
+}
+
+bool InterpreterVisitor::LDUMAXH(bool, bool, Reg Rs, Reg Rn, Reg Rt)
+{
+    return this->AtomicMemoryOperation(1, Dynarmic::IR::AtomicOp::UnsignedMax, Rs, Rn, Rt);
+}
+
+bool InterpreterVisitor::LDUMINH(bool, bool, Reg Rs, Reg Rn, Reg Rt)
+{
+    return this->AtomicMemoryOperation(1, Dynarmic::IR::AtomicOp::UnsignedMin, Rs, Rn, Rt);
+}
+
+bool InterpreterVisitor::SWPH(bool, bool, Reg Rs, Reg Rn, Reg Rt)
+{
+    return this->AtomicMemoryOperation(1, Dynarmic::IR::AtomicOp::Swap, Rs, Rn, Rt);
+}
+
+bool InterpreterVisitor::LDAPRH(Reg Rn, Reg Rt)
+{
+    return this->LoadAcquireRCpc(1, Rn, Rt);
+}
+
+bool InterpreterVisitor::LDADD(bool sz, bool, bool, Reg Rs, Reg Rn, Reg Rt)
+{
+    return this->AtomicMemoryOperation(sz ? 3 : 2, Dynarmic::IR::AtomicOp::Add, Rs, Rn, Rt);
+}
+
+bool InterpreterVisitor::LDCLR(bool sz, bool, bool, Reg Rs, Reg Rn, Reg Rt)
+{
+    return this->AtomicMemoryOperation(sz ? 3 : 2, Dynarmic::IR::AtomicOp::Clear, Rs, Rn, Rt);
+}
+
+bool InterpreterVisitor::LDEOR(bool sz, bool, bool, Reg Rs, Reg Rn, Reg Rt)
+{
+    return this->AtomicMemoryOperation(sz ? 3 : 2, Dynarmic::IR::AtomicOp::Eor, Rs, Rn, Rt);
+}
+
+bool InterpreterVisitor::LDSET(bool sz, bool, bool, Reg Rs, Reg Rn, Reg Rt)
+{
+    return this->AtomicMemoryOperation(sz ? 3 : 2, Dynarmic::IR::AtomicOp::Set, Rs, Rn, Rt);
+}
+
+bool InterpreterVisitor::LDSMAX(bool sz, bool, bool, Reg Rs, Reg Rn, Reg Rt)
+{
+    return this->AtomicMemoryOperation(sz ? 3 : 2, Dynarmic::IR::AtomicOp::SignedMax, Rs, Rn, Rt);
+}
+
+bool InterpreterVisitor::LDSMIN(bool sz, bool, bool, Reg Rs, Reg Rn, Reg Rt)
+{
+    return this->AtomicMemoryOperation(sz ? 3 : 2, Dynarmic::IR::AtomicOp::SignedMin, Rs, Rn, Rt);
+}
+
+bool InterpreterVisitor::LDUMAX(bool sz, bool, bool, Reg Rs, Reg Rn, Reg Rt)
+{
+    return this->AtomicMemoryOperation(sz ? 3 : 2, Dynarmic::IR::AtomicOp::UnsignedMax, Rs, Rn, Rt);
+}
+
+bool InterpreterVisitor::LDUMIN(bool sz, bool, bool, Reg Rs, Reg Rn, Reg Rt)
+{
+    return this->AtomicMemoryOperation(sz ? 3 : 2, Dynarmic::IR::AtomicOp::UnsignedMin, Rs, Rn, Rt);
+}
+
+bool InterpreterVisitor::SWP(bool sz, bool, bool, Reg Rs, Reg Rn, Reg Rt)
+{
+    return this->AtomicMemoryOperation(sz ? 3 : 2, Dynarmic::IR::AtomicOp::Swap, Rs, Rn, Rt);
+}
+
+bool InterpreterVisitor::LDAPR(bool sz, Reg Rn, Reg Rt)
+{
+    return this->LoadAcquireRCpc(sz ? 3 : 2, Rn, Rt);
+}
+
+bool InterpreterVisitor::LDRA(bool M, bool S, Imm<9> imm9, bool W, Reg Rn, Reg Rt)
+{
+#if defined(__aarch64__)
+    const bool wback = W;
+    if (wback && Rn == Rt && Rn != Reg::R31)
+    {
+        return false;
+    }
+
+    constexpr size_t scale = 3;
+    const u64 offset = Dynarmic::concatenate(Imm<1>{S}, imm9).SignExtend<u64>() << scale;
+    const u64 base = Rn == Reg::SP ? this->GetSp() : this->GetReg(Rn);
+    const u64 address = AuthenticateDataAddressWithZeroModifier(base, M) + offset;
+
+    u64 data = 0;
+    m_memory.ReadBlock(address, &data, sizeof(data));
+    this->SetReg(Rt, data);
+
+    if (wback)
+    {
+        if (Rn == Reg::SP)
+        {
+            this->SetSp(address);
+        }
+        else
+        {
+            this->SetReg(Rn, address);
+        }
+    }
+    return true;
+#else
+    return false;
+#endif
 }
 
 bool InterpreterVisitor::LDR_lit_gen(bool opc_0, Imm<19> imm19, Reg Rt) {

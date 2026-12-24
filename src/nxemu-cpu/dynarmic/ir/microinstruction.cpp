@@ -9,6 +9,7 @@
 
 #include <mcl/assert.hpp>
 
+#include "dynarmic/ir/acc_type.h"
 #include "dynarmic/ir/opcodes.h"
 #include "dynarmic/ir/type.h"
 
@@ -136,14 +137,47 @@ bool Inst::IsExclusiveMemoryWrite() const {
     }
 }
 
+bool Inst::IsAtomicMemoryReadModifyWrite() const
+{
+    switch (op)
+    {
+    case Opcode::A64AtomicMemory8:
+    case Opcode::A64AtomicMemory16:
+    case Opcode::A64AtomicMemory32:
+    case Opcode::A64AtomicMemory64:
+    case Opcode::A64CompareAndSwapMemory8:
+    case Opcode::A64CompareAndSwapMemory16:
+    case Opcode::A64CompareAndSwapMemory32:
+    case Opcode::A64CompareAndSwapMemory64:
+    case Opcode::A64CompareAndSwapMemory128:
+        return true;
+
+    default:
+        return false;
+    }
+}
+
+bool Inst::ExitsOnDataAbort() const
+{
+    return IsAtomicMemoryReadModifyWrite();
+}
+
+bool Inst::IsOrderedMemoryRead() const
+{
+    if (!IsSharedMemoryRead())
+    {
+        return false;
+    }
+    const AccType acc_type = GetArg(2).GetAccType();
+    return acc_type == AccType::ORDERED || acc_type == AccType::ORDEREDRW || acc_type == AccType::LIMITEDORDERED;
+}
+
 bool Inst::IsMemoryRead() const {
-    return IsSharedMemoryRead()
-        || IsExclusiveMemoryRead();
+    return IsSharedMemoryRead() || IsExclusiveMemoryRead() || IsAtomicMemoryReadModifyWrite();
 }
 
 bool Inst::IsMemoryWrite() const {
-    return IsSharedMemoryWrite()
-        || IsExclusiveMemoryWrite();
+    return IsSharedMemoryWrite() || IsExclusiveMemoryWrite() || IsAtomicMemoryReadModifyWrite();
 }
 
 bool Inst::IsMemoryReadOrWrite() const {
@@ -568,22 +602,7 @@ bool Inst::IsSetCheckBitOperation() const {
 }
 
 bool Inst::MayHaveSideEffects() const {
-    return op == Opcode::PushRSB
-        || op == Opcode::A64SideExit
-        || op == Opcode::CallHostFunction
-        || op == Opcode::A64DataCacheOperationRaised
-        || op == Opcode::A64InstructionCacheOperationRaised
-        || IsSetCheckBitOperation()
-        || IsBarrier()
-        || CausesCPUException()
-        || WritesToCoreRegister()
-        || WritesToSystemRegister()
-        || WritesToCPSR()
-        || WritesToFPCR()
-        || WritesToFPSR()
-        || AltersExclusiveState()
-        || IsMemoryWrite()
-        || IsCoprocessorInstruction();
+    return op == Opcode::PushRSB || op == Opcode::A64SideExit || op == Opcode::CallHostFunction || op == Opcode::A64DataCacheOperationRaised || op == Opcode::A64InstructionCacheOperationRaised || IsSetCheckBitOperation() || IsBarrier() || CausesCPUException() || WritesToCoreRegister() || WritesToSystemRegister() || WritesToCPSR() || WritesToFPCR() || WritesToFPSR() || AltersExclusiveState() || IsMemoryWrite() || IsOrderedMemoryRead() || IsCoprocessorInstruction();
 }
 
 bool Inst::IsAPseudoOperation() const {

@@ -35,3 +35,22 @@ CpuAccuracy CpuAccuracyFromString(std::string_view str)
     if (str == "Paranoid") return CpuAccuracy::Paranoid;
     return CpuAccuracy::Auto;
 }
+
+const char * CpuModelToString(CpuModel value)
+{
+    switch (value)
+    {
+    case CpuModel::Max: return "Max";
+    case CpuModel::CortexA57: return "CortexA57";
+    case CpuModel::CortexA78C: return "CortexA78C";
+    }
+    return "Max";
+}
+
+CpuModel CpuModelFromString(std::string_view str)
+{
+    if (str == "Max") return CpuModel::Max;
+    if (str == "CortexA57") return CpuModel::CortexA57;
+    if (str == "CortexA78C") return CpuModel::CortexA78C;
+    return CpuModel::Max;
+}

@@ -166,6 +166,15 @@ bool MayLeaveBlock(IR::Opcode op) {
     case IR::Opcode::A64ExclusiveWriteMemory32:
     case IR::Opcode::A64ExclusiveWriteMemory64:
     case IR::Opcode::A64ExclusiveWriteMemory128:
+    case IR::Opcode::A64AtomicMemory8:
+    case IR::Opcode::A64AtomicMemory16:
+    case IR::Opcode::A64AtomicMemory32:
+    case IR::Opcode::A64AtomicMemory64:
+    case IR::Opcode::A64CompareAndSwapMemory8:
+    case IR::Opcode::A64CompareAndSwapMemory16:
+    case IR::Opcode::A64CompareAndSwapMemory32:
+    case IR::Opcode::A64CompareAndSwapMemory64:
+    case IR::Opcode::A64CompareAndSwapMemory128:
         return true;
     default:
         return false;
@@ -291,9 +300,11 @@ void A64EmitX64::PlanNZCVAtExits(A64EmitContext& ctx) const {
                 }
                 continue;
             }
-            if (inst.ReadsFromCPSR() || inst.CausesCPUException() || op == IR::Opcode::CallHostFunction
-                || op == IR::Opcode::A64DataCacheOperationRaised || op == IR::Opcode::A64InstructionCacheOperationRaised) {
-                ok = false;  // reads NZCV from the guest state, or something may look at it
+            if (inst.ReadsFromCPSR() || inst.CausesCPUException() || op == IR::Opcode::CallHostFunction || op == IR::Opcode::A64DataCacheOperationRaised || op == IR::Opcode::A64InstructionCacheOperationRaised || inst.ExitsOnDataAbort())
+            {
+                // reads NZCV from the guest state, or something may look at it (a data abort
+                // leaves the block)
+                ok = false;
                 continue;
             }
             if (!IsHostFlagNeutral(inst, vector_moves)) {
@@ -349,10 +360,11 @@ void A64EmitX64::PlanRegistersAtExits(A64EmitContext& ctx) const {
                 exits.push_back(&inst);
                 continue;
             }
-            if (inst.CausesCPUException() || op == IR::Opcode::A64CallSupervisor || op == IR::Opcode::A64ExceptionRaised
-                || op == IR::Opcode::CallHostFunction || op == IR::Opcode::A64DataCacheOperationRaised
-                || op == IR::Opcode::A64InstructionCacheOperationRaised) {
-                ok = false;  // something outside the block may look at the guest state
+            if (inst.CausesCPUException() || op == IR::Opcode::A64CallSupervisor || op == IR::Opcode::A64ExceptionRaised || op == IR::Opcode::CallHostFunction || op == IR::Opcode::A64DataCacheOperationRaised || op == IR::Opcode::A64InstructionCacheOperationRaised || inst.ExitsOnDataAbort())
+            {
+                // something outside the block may look at the guest state (a data abort leaves
+                // the block)
+                ok = false;
                 break;
             }
         }

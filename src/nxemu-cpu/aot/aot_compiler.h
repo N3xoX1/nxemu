@@ -9,6 +9,7 @@
 #include "aot_cache_format.h"
 #include "aot_profiler.h"
 #include "aot_runtime.h"
+#include "dynarmic/interface/A64/arch_features.h"
 
 #include <cstdint>
 #include <functional>
@@ -152,6 +153,13 @@ static_assert(offsetof(AotGuestState, halt) == 872);
 static_assert(offsetof(AotGuestState, mem_fallback) == 880);
 static_assert(offsetof(AotGuestState, mem_ctx) == 888);
 
+struct GuestCpuFeatures
+{
+    Dynarmic::A64::ArchFeature arch_features = Dynarmic::A64::all_arch_features;
+    uint8_t virtual_address_bits = 48;
+};
+static_assert(static_cast<uint32_t>(Dynarmic::A64::all_arch_features) < (1u << (IrOptVirtualAddressBitsShift - IrOptArchFeaturesShift)));
+
 struct AotCompilerOptions {
     bool hw_write_track = false;
     bool fast_nan = false;
@@ -172,6 +180,7 @@ struct AotCompilerOptions {
     bool verified_abi = false;  // AbiScan facts: skip writing registers no reader can see (exact)
     bool preempt_check = false; // Cooperative `halt` check at entry & loop headers
     bool fastmem_traps = false; // Fault table per load/store (no code), used by the fault handler
+    GuestCpuFeatures guest;
 
     static AotCompilerOptions Strict() { return AotCompilerOptions{}; }
     // Native HLE may clobber AAPCS caller-saved state and approximate libm.
@@ -212,6 +221,8 @@ struct AotCompilerOptions {
         if (preempt_check) f |= IrOptPreemptCheck;
         if (preempt_check && run_until_exit) f |= IrOptRunUntilExit;
         if (fastmem_traps) f |= IrOptFastmemTrap;
+        f |= static_cast<uint32_t>(guest.arch_features) << IrOptArchFeaturesShift;
+        f |= uint32_t{guest.virtual_address_bits} << IrOptVirtualAddressBitsShift;
         return f;
     }
 

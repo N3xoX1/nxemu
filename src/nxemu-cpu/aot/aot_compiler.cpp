@@ -414,12 +414,12 @@ bool AotCompiler::CompileFunction(const HotFunctionJob& job, const CodeReader& r
         };
     }
     Internal::FunctionIR fn = Internal::BuildFunction(job.guest_pc, fpcr, bounded_read, slots, boundary,
-                                                       strict_regs && m_opts.integer_regions, peek,
-                                                       strict_regs && m_opts.compact_regions ? 256u : 0u,
-                                                       strict_regs ? job.linked : nullptr, strict_regs,
-                                                       strict_regs && m_opts.join_suffixes, groups, imports, m_opts.inline_leaves,
-                                                       (m_opts.ToIrOptionFlags() & IrOptLocalBranch) != 0,
-                                                       table_reader);
+                                                      strict_regs && m_opts.integer_regions, peek,
+                                                      strict_regs && m_opts.compact_regions ? 256u : 0u,
+                                                      strict_regs ? job.linked : nullptr, strict_regs,
+                                                      strict_regs && m_opts.join_suffixes, groups, imports, m_opts.inline_leaves,
+                                                      (m_opts.ToIrOptionFlags() & IrOptLocalBranch) != 0,
+                                                      table_reader, m_opts.guest);
     if (strict_regs && m_opts.hle_mem) fn.byte_loop = RecognizeByteLoop(fn, header);
     fn.needs_default_fpcr |= !strict_regs;
     if (truncated) {
@@ -451,11 +451,13 @@ bool AotCompiler::CompileFunction(const HotFunctionJob& job, const CodeReader& r
             }
             scan = std::make_unique<AbiScan::Scanner>(
                 code.data(), base, size,
-                [read, base, size](uint64_t pc, AbiScan::Block& out) {
-                    return pc >= base && pc + 4 <= base + size && Internal::SummarizeBlock(pc, read, out);
+                [read, base, size, guest = m_opts.guest](uint64_t pc, AbiScan::Block & out) {
+                    return pc >= base && pc + 4 <= base + size && Internal::SummarizeBlock(pc, read, out, guest);
                 },
-                [read, table_reader, base, size](uint64_t pc, uint32_t bound) {
-                    return Internal::ResolveSwitchBlock(pc, bound, read, table_reader, base, size);
+                [read, table_reader, base, size,
+                 guest = m_opts.guest](uint64_t pc, uint32_t bound) {
+                    return Internal::ResolveSwitchBlock(pc, bound, read, table_reader, base, size,
+                                                        guest);
                 });
         }
         AbiScan::Annotate<Internal::FunctionIR, Internal::BlockKind>(fn, *scan);
