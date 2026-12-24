@@ -835,7 +835,17 @@ private:
         return v >= base && v < base + is_zero_vec.size() && is_zero_vec[v - base];
     }
 
-    Xmm ValXmm(u32 v) {
+    // Whether a pinned register holds a guest register in each half.
+    bool HoldsGprPair(int x) const {
+        for (int g = 0; g < 32; ++g) {
+            if (gpr_xmm_pin[g] == x && gpr_xmm_partner[g] >= 0) return true;
+        }
+        return false;
+    }
+
+    // A vector, or a scalar in the low half of a register. The high half of an integer is zero, unless
+    // `in_place`: the caller then reads the half given by xmm_lane, and the other may hold anything.
+    Xmm ValXmm(u32 v, bool in_place = false) {
         if (IsZeroVec(v)) {
             const Xmm t = ScratchXmm();
             c.vxorps(t, t, t);
@@ -848,6 +858,12 @@ private:
         }
         if (l.xmm >= 0) {
             locked_xmm |= 1u << l.xmm;
+            const bool integer = !xmm_class[v - base] && !(I(v).type & kU128);
+            if (!in_place && (l.xmm_lane == 1 || (integer && l.alias && HoldsGprPair(l.xmm)))) {
+                const Xmm t = ScratchXmm();
+                l.xmm_lane == 1 ? c.vpsrldq(t, X(l.xmm), 8) : c.vmovq(t, X(l.xmm));
+                return t;
+            }
             return X(l.xmm);
         }
         if (l.gpr >= 0) {

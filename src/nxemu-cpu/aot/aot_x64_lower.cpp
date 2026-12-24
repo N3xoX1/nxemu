@@ -1490,7 +1490,7 @@ bool OwnCompiler::LowerInst(u32 g) {
             locked_gpr |= 1u << va.getIdx();
             Reg64 tmp = rax;
             if (vx) {
-                const Xmm v = ValXmm(Ref(i, 2));
+                const Xmm v = ValXmm(Ref(i, 2), bytes <= 8);
                 tmp = ScratchGpr();
                 if (bytes == 8 && L(Ref(i, 2)).xmm_lane == 1) {
                     c.vpextrq(tmp, v, 1);
@@ -1535,7 +1535,7 @@ bool OwnCompiler::LowerInst(u32 g) {
             }
             EmitFastmemStoreFallback(trap_off, va, disp, bytes, 4, v.getIdx(), static_cast<u64>(sf.lane) * bytes);
         } else if (vx) {
-            const Xmm v = ValXmm(Ref(i, 2));
+            const Xmm v = ValXmm(Ref(i, 2), bytes <= 8);
             const u32 trap_off = static_cast<u32>(c.getSize());
             if (bytes == 8 && L(Ref(i, 2)).xmm_lane == 1) {
                 c.vpextrq(Mem(va, 64, disp), v, 1);
