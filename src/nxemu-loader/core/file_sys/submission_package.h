@@ -65,6 +65,7 @@ private:
     const uint64_t expected_program_id;
     const std::size_t program_index;
     const uint64_t content_filter_base_id;
+    uint64_t first_application_id = 0;
 
     bool extracted = false;
     LoaderResultStatus status;
