@@ -141,6 +141,7 @@ public:
     bool MustFlushRegion(DAddr addr, uint64_t size,
                          VideoCommon::CacheType which = VideoCommon::CacheType::All) override;
     RasterizerDownloadArea GetFlushArea(DAddr addr, uint64_t size) override;
+    bool ReleasePublishedImages(DAddr addr, uint64_t size) override;
     void InvalidateRegion(DAddr addr, uint64_t size,
                           VideoCommon::CacheType which = VideoCommon::CacheType::All) override;
     void InnerInvalidation(std::span<const std::pair<DAddr, std::size_t>> sequences) override;
