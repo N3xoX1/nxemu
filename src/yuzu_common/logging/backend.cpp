@@ -474,12 +474,19 @@ private:
     // Without this, a crash loses every entry below Error still queued or unflushed.
     static LONG WINAPI LogUnhandledException(EXCEPTION_POINTERS * info)
     {
-        static std::atomic_flag logged = ATOMIC_FLAG_INIT;
-        if (instance && !logged.test_and_set())
+        static std::atomic<DWORD> reporter{0};
+        static std::atomic_bool reported{false};
+        static CrashedThread crashed;
+        const DWORD thread_id = GetCurrentThreadId();
+        DWORD owner = 0;
+        if (!instance)
         {
-            static CrashedThread crashed;
+            // Nowhere to log to.
+        }
+        else if (reporter.compare_exchange_strong(owner, thread_id))
+        {
             crashed.info = info;
-            crashed.id = GetCurrentThreadId();
+            crashed.id = thread_id;
             if (info->ExceptionRecord->ExceptionCode == EXCEPTION_STACK_OVERFLOW)
             {
                 // Hardly any stack is left here: the dump has its own thread, and so does the log.
@@ -493,10 +500,39 @@ private:
             }
             else
             {
-                // After the log, which is then safe if writing the dump fails.
-                LogException(crashed);
+                // After the log, which is then safe if writing the dump fails. Logging can crash too, on
+                // a damaged heap for example: the dump needs none, and is written with the stack intact.
+                __try
+                {
+                    LogException(crashed);
+                }
+                __except (Common::WriteCrashDump(info), EXCEPTION_EXECUTE_HANDLER)
+                {
+                }
                 crashed.dump = Common::WriteCrashDump(info);
-                LogDump(crashed);
+                __try
+                {
+                    LogDump(crashed);
+                }
+                __except (EXCEPTION_EXECUTE_HANDLER)
+                {
+                }
+            }
+            reported.store(true);
+        }
+        else if (owner != thread_id)
+        {
+            // Returning ends the process, which would cut the report of the other thread short.
+            constexpr int ReportWaits = 1000;
+            constexpr DWORD ReportWaitMs = 10;
+            for (int i = 0; i < ReportWaits && !reported.load(); i++)
+            {
+                Sleep(ReportWaitMs);
+            }
+            if (!reported.load())
+            {
+                // It may be stuck on a lock that this thread holds.
+                Common::WriteCrashDump(info);
             }
         }
         return previous_exception_filter != nullptr ? previous_exception_filter(info) : EXCEPTION_CONTINUE_SEARCH;
@@ -512,8 +548,15 @@ private:
     static DWORD WINAPI LogStackOverflow(void * parameter)
     {
         const CrashedThread & crashed = *static_cast<const CrashedThread *>(parameter);
-        LogException(crashed);
-        LogDump(crashed);
+        __try
+        {
+            LogException(crashed);
+            LogDump(crashed);
+        }
+        __except (EXCEPTION_EXECUTE_HANDLER)
+        {
+            // The dump is written already, and the crashed thread waits for this one.
+        }
         return 0;
     }
 

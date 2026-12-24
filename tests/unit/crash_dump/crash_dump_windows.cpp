@@ -6,8 +6,10 @@
 #include <filesystem>
 #include <fstream>
 #include <iterator>
+#include <new>
 #include <stdexcept>
 #include <string>
+#include <thread>
 #include <vector>
 
 #include <windows.h>
@@ -17,6 +19,30 @@
 #include "yuzu_common/crash_dump.h"
 #include "yuzu_common/logging/backend.h"
 #include "yuzu_common/logging/log.h"
+
+// A heap that a crash left damaged: this thread cannot allocate any more, or not for a while.
+static thread_local bool damaged_heap = false;
+static thread_local bool slow_heap = false;
+
+void* operator new(size_t size) {
+    if (damaged_heap) {
+        RaiseException(0xC0000374, 0, 0, nullptr); // STATUS_HEAP_CORRUPTION
+    }
+    if (slow_heap) {
+        slow_heap = false;
+        Sleep(1000);
+    }
+    if (void* const memory = std::malloc(size != 0 ? size : 1)) {
+        return memory;
+    }
+    throw std::bad_alloc();
+}
+void operator delete(void* memory) noexcept {
+    std::free(memory);
+}
+void operator delete(void* memory, size_t) noexcept {
+    std::free(memory);
+}
 
 // The exception that a dump was written for, 0 when it cannot be read.
 static DWORD DumpedException(const std::filesystem::path& path) {
@@ -47,7 +73,7 @@ static DWORD DumpedException(const std::filesystem::path& path) {
 static int ReadBadAddress() {
     // A system function that faults on an address that is easy to recognise.
     using CopyMemoryFn = void*(__cdecl*)(void*, const void*, size_t);
-    const auto copy = reinterpret_cast<CopyMemoryFn>(
+    const CopyMemoryFn copy = reinterpret_cast<CopyMemoryFn>(
         GetProcAddress(GetModuleHandleW(L"ntdll.dll"), "memcpy"));
     char target[16];
     copy(target, reinterpret_cast<const void*>(0x1230), sizeof(target));
@@ -76,6 +102,19 @@ static int RunChild(const std::string& mode, const std::filesystem::path& direct
     if (mode == "abort") {
         std::abort();
     }
+    if (mode == "heap") {
+        damaged_heap = true;
+        return ReadBadAddress();
+    }
+    if (mode == "threads") {
+        // The second crash comes while the first one is being logged.
+        std::thread first([] {
+            slow_heap = true;
+            ReadBadAddress();
+        });
+        Sleep(300);
+        RaiseException(0xE0000001, EXCEPTION_NONCONTINUABLE, 0, nullptr);
+    }
     if (mode == "exception") {
         throw std::runtime_error("not caught");
     }
@@ -85,7 +124,7 @@ static int RunChild(const std::string& mode, const std::filesystem::path& direct
 struct Case {
     std::string mode;
     DWORD exception;
-    DWORD exit_code;
+    DWORD exit_code; // 0 when it depends on which thread ends the process.
     std::vector<std::string> expected;
 };
 
@@ -124,7 +163,7 @@ static int Check(const char* program, const Case& test, const std::filesystem::p
     std::ifstream input(directory / "log.txt");
     const std::string text{std::istreambuf_iterator<char>(input), {}};
     std::printf("--- %s: exit code %#lx\n%s\n", test.mode.c_str(), code, text.c_str());
-    if (code != test.exit_code) {
+    if (test.exit_code != 0 ? code != test.exit_code : code == 0) {
         fail("wrong exit code");
     }
     for (const std::string& expected : test.expected) {
@@ -156,6 +195,9 @@ int main(int argc, char** argv) {
         {"overflow", 0xC00000FD, 0xC00000FD, {"last step", "Unhandled exception 0xc00000fd", "Crash dump: "}},
         // The exception that the handler of abort() raises.
         {"abort", 0x40000015, 0x40000015, {"last step", "Unhandled exception 0x40000015", "Crash dump: "}},
+        // Logging it fails, the dump still holds the first exception.
+        {"heap", 0xC0000005, 0xC0000005, {}},
+        {"threads", 0xC0000005, 0, {"last step", "Unhandled exception 0xc0000005", "Crash dump: "}},
         // Not caught: std::terminate then calls abort().
         {"exception", 0xE06D7363, 0x40000015, {"last step", "Unhandled exception 0xe06d7363", "Crash dump: "}},
     };

@@ -22,7 +22,8 @@ std::filesystem::path TakeNewCrashDump(const std::filesystem::path& directory);
 
 #ifdef _WIN32
 /// Writes a minidump for an exception of the calling thread. Returns its path, or null when dumps
-/// are not prepared or it could not be written. Only the first call writes one.
+/// are not prepared or it could not be written. Only the first call writes one: the others wait for
+/// it and return the same.
 const wchar_t* WriteCrashDump(_EXCEPTION_POINTERS* exception);
 #endif
 

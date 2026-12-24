@@ -10,11 +10,28 @@
 #include <thread>
 #include <vector>
 
+#include <dlfcn.h>
 #include <sys/resource.h>
 #include <sys/wait.h>
 #include <unistd.h>
 
 #include "yuzu_common/crash_dump.h"
+
+// Stands in for the lock of the dynamic linker, held by a thread that crashed as well.
+static volatile std::sig_atomic_t linker_locked = 0;
+
+extern "C" int dladdr(const void* address, Dl_info* info)
+#ifdef __GLIBC__
+    noexcept
+#endif
+{
+    while (linker_locked != 0) {
+        pause();
+    }
+    using AddressInfoFn = int (*)(const void*, Dl_info*);
+    static const AddressInfoFn next = reinterpret_cast<AddressInfoFn>(dlsym(RTLD_NEXT, "dladdr"));
+    return next(address, info);
+}
 
 // An address that is easy to recognise.
 [[gnu::noinline]] static void ReadBadAddress() {
@@ -53,6 +70,17 @@ static void RunChild(const std::string& mode, const std::filesystem::path& direc
     } else if (mode == "sent") {
         kill(getpid(), SIGSEGV);
         sleep(5);
+    } else if (mode == "stuck") {
+        linker_locked = 1;
+        ReadBadAddress();
+    } else if (mode == "threads") {
+        std::vector<std::thread> threads;
+        for (int i = 0; i < 8; ++i) {
+            threads.emplace_back(ReadBadAddress);
+        }
+        for (std::thread& thread : threads) {
+            thread.join();
+        }
     } else if (mode == "overflow") {
         Overflow(0);
     }
@@ -72,6 +100,9 @@ int main(int argc, char** argv) {
         {"access", {SIGSEGV}, {"Signal SIGSEGV", "Fault address 0x1230\n", "#1 "}},
         {"thread", {SIGSEGV}, {"Signal SIGSEGV", "Fault address 0x1230\n", "#1 "}},
         {"chained", {SIGSEGV}, {"Signal SIGSEGV", "Fault address 0x1230\n", "#1 "}},
+        {"threads", {SIGSEGV}, {"Signal SIGSEGV", "Fault address 0x1230\n", "#1 "}},
+        // The end is still the one of the crash, and what comes before the symbols is there.
+        {"stuck", {SIGSEGV}, {"Signal SIGSEGV", "Fault address 0x1230\n", "pc 0x"}},
         {"abort", {SIGABRT}, {"Signal SIGABRT", "#1 "}},
 #ifdef __linux__
         {"sent", {SIGSEGV}, {"Signal SIGSEGV"}},
@@ -116,7 +147,7 @@ int main(int argc, char** argv) {
                 fail("missing: " + expected);
             }
         }
-        if (text.find("NXEmu test version\n") != 0 || (test.mode != "sent" && text.find("test_crash_dump+0x") == std::string::npos)) {
+        if (text.find("NXEmu test version\n") != 0 || (test.mode != "sent" && test.mode != "stuck" && text.find("test_crash_dump+0x") == std::string::npos)) {
             fail("no version or module");
         }
         if (!Common::TakeNewCrashDump(directory).empty()) {

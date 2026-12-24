@@ -103,11 +103,16 @@ DWORD WINAPI WriteRequestedDump(void*) {
     if (file != INVALID_HANDLE_VALUE) {
         MINIDUMP_EXCEPTION_INFORMATION information{writer.thread_id, writer.exception, FALSE};
         // Stacks and what they point to, not the whole memory: that would hold the game's.
-        const auto type = static_cast<MINIDUMP_TYPE>(
+        const MINIDUMP_TYPE type = static_cast<MINIDUMP_TYPE>(
             MiniDumpNormal | MiniDumpWithThreadInfo | MiniDumpWithUnloadedModules |
             MiniDumpWithIndirectlyReferencedMemory);
-        writer.written = writer.write(GetCurrentProcess(), GetCurrentProcessId(), file, type,
-                                      &information, nullptr, nullptr) != FALSE;
+        __try {
+            writer.written = writer.write(GetCurrentProcess(), GetCurrentProcessId(), file, type,
+                                          &information, nullptr, nullptr) != FALSE;
+        } __except (EXCEPTION_EXECUTE_HANDLER) {
+            // The threads that wait for the dump have to be told.
+            writer.written = false;
+        }
         CloseHandle(file);
         if (!writer.written) {
             DeleteFileW(writer.path);
@@ -128,9 +133,11 @@ struct sigaction previous_actions[std::size(CrashSignals)];
 char report_directory[PATH_MAX];
 char report_version[128];
 long utc_offset = 0;
-std::atomic_flag reported = ATOMIC_FLAG_INIT;
+// Also claims the report: a thread that finds it taken always sees who took it.
+std::atomic<pthread_t> reporting_thread{};
+static_assert(std::atomic<pthread_t>::is_always_lock_free);
+std::atomic_int reported_signal{0};
 std::atomic_bool report_done{false};
-pthread_t reporting_thread;
 std::atomic_bool prepared{false};
 alignas(16) char signal_stack[128 * 1024];
 
@@ -142,7 +149,7 @@ struct CrashContext {
 };
 
 CrashContext ReadContext(const void* raw_context) {
-    const auto& machine = static_cast<const ucontext_t*>(raw_context)->uc_mcontext;
+    const mcontext_t& machine = static_cast<const ucontext_t*>(raw_context)->uc_mcontext;
 #if defined(__APPLE__) && defined(__aarch64__)
     return {static_cast<uintptr_t>(machine->__ss.__pc), static_cast<uintptr_t>(machine->__ss.__sp),
             static_cast<uintptr_t>(machine->__ss.__fp), static_cast<uintptr_t>(machine->__ss.__lr)};
@@ -269,6 +276,44 @@ int CollectFrames(const CrashContext& context, uintptr_t (&frames)[MaxFrames]) {
     return count;
 }
 
+#ifndef __APPLE__
+/// Where the code of each module is. With it, the addresses are enough to find the source lines.
+void WriteModules(int file) {
+    const int maps = open("/proc/self/maps", O_RDONLY | O_CLOEXEC);
+    if (maps < 0) {
+        return;
+    }
+    static ReportLine line;
+    static char data[4096];
+    static char entry[PATH_MAX + 128];
+    size_t size = 0;
+    while (true) {
+        const ssize_t count = read(maps, data, sizeof(data));
+        if (count < 0 && errno == EINTR) {
+            continue;
+        }
+        if (count <= 0) {
+            break;
+        }
+        for (ssize_t i = 0; i < count; ++i) {
+            if (data[i] != '\n') {
+                if (size < sizeof(entry) - 1) {
+                    entry[size++] = data[i];
+                }
+                continue;
+            }
+            entry[size] = '\0';
+            size = 0;
+            // Generated code has no file, and there can be a lot of it.
+            if (std::strstr(entry, " r-xp ") != nullptr && std::strchr(entry, '/') != nullptr) {
+                line.Text(entry).Write(file);
+            }
+        }
+    }
+    close(maps);
+}
+#endif
+
 const char* SignalName(int signal) {
     switch (signal) {
     case SIGSEGV:
@@ -293,7 +338,7 @@ void WriteReport(int signal, const siginfo_t* info, const void* raw_context) {
     clock_gettime(CLOCK_REALTIME, &now);
     // localtime may take locks.
     const std::chrono::sys_seconds time{std::chrono::seconds{now.tv_sec + utc_offset}};
-    const auto day = std::chrono::floor<std::chrono::days>(time);
+    const std::chrono::sys_days day = std::chrono::floor<std::chrono::days>(time);
     const std::chrono::year_month_day date{day};
     const std::chrono::hh_mm_ss clock{time - day};
 
@@ -318,7 +363,14 @@ void WriteReport(int signal, const siginfo_t* info, const void* raw_context) {
         line.Text("Fault address ").Hex(reinterpret_cast<uintptr_t>(info->si_addr)).Write(file);
     }
     line.Text("pc ").Hex(context.pc).Text(" sp ").Hex(context.sp).Text(" fp ").Hex(context.fp);
-    line.Write(file);
+    line.Text(" lr ").Hex(context.lr).Write(file);
+#ifndef __APPLE__
+    line.Text("Code of the modules:").Write(file);
+    WriteModules(file);
+#endif
+
+    // From here on, the unwinder and the dynamic linker may wait for a lock that a stopped thread
+    // holds. OnReportTimeout ends the process then, and the lines above are already written.
     line.Text("Crashed at ");
     AppendAddress(line, context.pc);
     line.Write(file);
@@ -342,14 +394,31 @@ void WriteReport(int signal, const siginfo_t* info, const void* raw_context) {
     line.Text("NXEmu crashed, report: ").Text(path.Terminated()).Write(STDERR_FILENO);
 }
 
+/// Ends the process with the signal of the crash, so that the system still makes its own report.
+void OnReportTimeout(int) {
+    const int signal = reported_signal.load();
+    struct sigaction fallback {};
+    fallback.sa_handler = SIG_DFL;
+    sigaction(signal, &fallback, nullptr);
+    // Blocked when this interrupts the crash handler.
+    sigset_t crash_signal;
+    sigemptyset(&crash_signal);
+    sigaddset(&crash_signal, signal);
+    pthread_sigmask(SIG_UNBLOCK, &crash_signal, nullptr);
+    raise(signal);
+}
+
 void OnCrashSignal(int signal, siginfo_t* info, void* raw_context) {
     const int saved_errno = errno;
-    if (!reported.test_and_set()) {
-        reporting_thread = pthread_self();
+    pthread_t reporter{};
+    if (reporting_thread.compare_exchange_strong(reporter, pthread_self())) {
+        reported_signal.store(signal);
         // Another thread may have crashed with the lock of the dynamic linker: end the process
         // then, rather than leave it hanging.
         struct sigaction expire {};
-        expire.sa_handler = SIG_DFL;
+        expire.sa_handler = OnReportTimeout;
+        expire.sa_flags = SA_ONSTACK;
+        sigemptyset(&expire.sa_mask);
         sigaction(SIGALRM, &expire, nullptr);
         sigset_t alarm_signal;
         sigemptyset(&alarm_signal);
@@ -359,7 +428,7 @@ void OnCrashSignal(int signal, siginfo_t* info, void* raw_context) {
         WriteReport(signal, info, raw_context);
         alarm(0);
         report_done.store(true);
-    } else if (!pthread_equal(reporting_thread, pthread_self())) {
+    } else if (!pthread_equal(reporter, pthread_self())) {
         // Ending the process here would cut the report short.
         while (!report_done.load()) {
             usleep(10000);
@@ -430,16 +499,19 @@ void PrepareCrashDumps(const std::filesystem::path& directory, const char*) {
 }
 
 const wchar_t* WriteCrashDump(_EXCEPTION_POINTERS* exception) {
-    if (!prepared.load() || used.test_and_set()) {
+    if (!prepared.load()) {
         return nullptr;
     }
-    SYSTEMTIME now;
-    GetLocalTime(&now);
-    swprintf_s(writer.path, L"%ls\\nxemu_crash_%04u%02u%02u-%02u%02u%02u.dmp", writer.directory,
-               now.wYear, now.wMonth, now.wDay, now.wHour, now.wMinute, now.wSecond);
-    writer.thread_id = GetCurrentThreadId();
-    writer.exception = exception;
-    SetEvent(writer.requested);
+    if (!used.test_and_set()) {
+        SYSTEMTIME now;
+        GetLocalTime(&now);
+        swprintf_s(writer.path, L"%ls\\nxemu_crash_%04u%02u%02u-%02u%02u%02u.dmp",
+                   writer.directory, now.wYear, now.wMonth, now.wDay, now.wHour, now.wMinute,
+                   now.wSecond);
+        writer.thread_id = GetCurrentThreadId();
+        writer.exception = exception;
+        SetEvent(writer.requested);
+    }
     const bool finished = WaitForSingleObject(writer.finished, WriteTimeoutMs) == WAIT_OBJECT_0;
     return finished && writer.written ? writer.path : nullptr;
 }
