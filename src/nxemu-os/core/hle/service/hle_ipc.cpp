@@ -599,6 +599,18 @@ std::size_t HLERequestContext::GetWriteBufferSize(std::size_t buffer_index) cons
     return 0;
 }
 
+void HLERequestContext::LoadWriteBuffer(void* buffer, std::size_t size,
+                                        std::size_t buffer_index) const {
+    if (size == 0) {
+        return;
+    }
+    const bool is_buffer_b{BufferDescriptorB().size() > buffer_index &&
+                           BufferDescriptorB()[buffer_index].Size()};
+    const u64 address{is_buffer_b ? BufferDescriptorB()[buffer_index].Address()
+                                  : BufferDescriptorC()[buffer_index].Address()};
+    memory.ReadBlockUnsafe(address, buffer, size);
+}
+
 bool HLERequestContext::CanReadBuffer(std::size_t buffer_index) const {
     const bool is_buffer_a{BufferDescriptorA().size() > buffer_index &&
                            BufferDescriptorA()[buffer_index].Size()};
