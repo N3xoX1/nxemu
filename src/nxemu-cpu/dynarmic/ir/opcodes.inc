@@ -760,6 +760,15 @@ A64OPC(ExclusiveWriteMemory16,                              U32,            U64,
 A64OPC(ExclusiveWriteMemory32,                              U32,            U64,            U64,            U32,            AccType         )
 A64OPC(ExclusiveWriteMemory64,                              U32,            U64,            U64,            U64,            AccType         )
 A64OPC(ExclusiveWriteMemory128,                             U32,            U64,            U64,            U128,           AccType         )
+A64OPC(AtomicMemory8,                                       U8,             U64,            U64,            U8,             U8              )
+A64OPC(AtomicMemory16,                                      U16,            U64,            U64,            U16,            U8              )
+A64OPC(AtomicMemory32,                                      U32,            U64,            U64,            U32,            U8              )
+A64OPC(AtomicMemory64,                                      U64,            U64,            U64,            U64,            U8              )
+A64OPC(CompareAndSwapMemory8,                               U8,             U64,            U64,            U8,             U8              )
+A64OPC(CompareAndSwapMemory16,                              U16,            U64,            U64,            U16,            U16             )
+A64OPC(CompareAndSwapMemory32,                              U32,            U64,            U64,            U32,            U32             )
+A64OPC(CompareAndSwapMemory64,                              U64,            U64,            U64,            U64,            U64             )
+A64OPC(CompareAndSwapMemory128,                             U128,           U64,            U64,            U128,           U128            )
 
 // Coprocessor
 A32OPC(CoprocInternalOperation,                             Void,           CoprocInfo                                                      )

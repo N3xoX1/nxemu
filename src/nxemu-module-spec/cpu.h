@@ -17,10 +17,19 @@ enum class CpuAccuracy : uint32_t
     Paranoid,
 };
 
+// Max enables every architecture feature the CPU module supports
+enum class CpuModel : uint32_t
+{
+    Max = 0,
+    CortexA57,
+    CortexA78C,
+};
+
 enum class CpuSettingTranslationType : uint32_t
 {
     CpuBackend = 0,
     CpuAccuracy,
+    CpuModel,
 };
 
 nxinterface ICpuCore;

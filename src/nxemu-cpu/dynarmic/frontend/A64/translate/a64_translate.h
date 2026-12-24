@@ -10,6 +10,8 @@
 
 #include <mcl/stdint.hpp>
 
+#include "dynarmic/interface/A64/arch_features.h"
+
 namespace Dynarmic {
 
 namespace IR {
@@ -47,7 +49,16 @@ struct TranslationOptions {
     /// becomes an A64SideExit instruction, so the backend must support it.
     bool side_exits = false;
 
+    ArchFeature arch_features = no_arch_features;
+
+    u8 virtual_address_bits = 48;
+
     std::vector<TranslatedInstruction>* guest_log = nullptr;
+
+    bool HasFeature(ArchFeature feature) const
+    {
+        return (arch_features & feature) == feature;
+    }
 };
 
 /**
@@ -69,9 +80,11 @@ void TranslateUntil(IR::Block& block, LocationDescriptor descriptor, MemoryReadC
  * @param block The block to append the IR for the instruction to.
  * @param descriptor The location of the instruction. Includes information like PC, FPCR state, &c.
  * @param instruction The instruction to translate.
+ * @param options Configures how the instruction is translated.
  * @return The translated instruction translated to the intermediate representation.
  */
-bool TranslateSingleInstruction(IR::Block& block, LocationDescriptor descriptor, u32 instruction);
+bool TranslateSingleInstruction(IR::Block & block, LocationDescriptor descriptor, u32 instruction,
+                                const TranslationOptions & options);
 
 }  // namespace A64
 }  // namespace Dynarmic

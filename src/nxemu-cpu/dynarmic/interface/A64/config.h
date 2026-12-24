@@ -12,6 +12,7 @@
 #include <optional>
 #include <string>
 
+#include "dynarmic/interface/A64/arch_features.h"
 #include "dynarmic/interface/optimization_flags.h"
 
 namespace Dynarmic {
@@ -204,6 +205,11 @@ struct UserConfig {
     /// DCZID_EL0<3:0> is log2 of the block size in words
     /// DCZID_EL0<4> is 0 if the DC ZVA instruction is permitted.
     std::uint32_t dczid_el0 = 4;
+
+    ArchFeature arch_features = all_arch_features;
+
+    /// 64 - TCR_EL1.T0SZ. Pointer authentication codes sit above this bit.
+    std::uint8_t virtual_address_bits = 48;
 
     /// Pointer to the host MXCSR of the running core. Block compilation runs from the dispatcher,
     /// with the guest MXCSR loaded: it switches to this one (0: only the guest flags are kept).

@@ -9,6 +9,7 @@
 #include <span>
 #include <unistd.h>
 
+#include "dynarmic/ir/atomic_op.h"
 #include "nce/visitor_base.h"
 #include "yuzu_common/common_types.h"
 #include <nxemu-module-spec/cpu.h>
@@ -80,6 +81,48 @@ public:
     bool STLR(Imm<2> size, Reg Rn, Reg Rt) override;
     bool LDLAR(Imm<2> size, Reg Rn, Reg Rt) override;
     bool LDAR(Imm<2> size, Reg Rn, Reg Rt) override;
+
+    // Loads and stores - Atomic memory operations, compare and swap, load-acquire RCpc
+    bool AtomicMemoryOperation(size_t size, Dynarmic::IR::AtomicOp op, Reg Rs, Reg Rn, Reg Rt);
+    bool CompareAndSwap(size_t size, Reg Rs, Reg Rn, Reg Rt);
+    bool LoadAcquireRCpc(size_t size, Reg Rn, Reg Rt);
+    bool CASP(bool sz, bool L, Reg Rs, bool o0, Reg Rn, Reg Rt) override;
+    bool CASB(bool L, Reg Rs, bool o0, Reg Rn, Reg Rt) override;
+    bool CASH(bool L, Reg Rs, bool o0, Reg Rn, Reg Rt) override;
+    bool CAS(bool sz, bool L, Reg Rs, bool o0, Reg Rn, Reg Rt) override;
+    bool LDADDB(bool A, bool R, Reg Rs, Reg Rn, Reg Rt) override;
+    bool LDCLRB(bool A, bool R, Reg Rs, Reg Rn, Reg Rt) override;
+    bool LDEORB(bool A, bool R, Reg Rs, Reg Rn, Reg Rt) override;
+    bool LDSETB(bool A, bool R, Reg Rs, Reg Rn, Reg Rt) override;
+    bool LDSMAXB(bool A, bool R, Reg Rs, Reg Rn, Reg Rt) override;
+    bool LDSMINB(bool A, bool R, Reg Rs, Reg Rn, Reg Rt) override;
+    bool LDUMAXB(bool A, bool R, Reg Rs, Reg Rn, Reg Rt) override;
+    bool LDUMINB(bool A, bool R, Reg Rs, Reg Rn, Reg Rt) override;
+    bool SWPB(bool A, bool R, Reg Rs, Reg Rn, Reg Rt) override;
+    bool LDAPRB(Reg Rn, Reg Rt) override;
+    bool LDADDH(bool A, bool R, Reg Rs, Reg Rn, Reg Rt) override;
+    bool LDCLRH(bool A, bool R, Reg Rs, Reg Rn, Reg Rt) override;
+    bool LDEORH(bool A, bool R, Reg Rs, Reg Rn, Reg Rt) override;
+    bool LDSETH(bool A, bool R, Reg Rs, Reg Rn, Reg Rt) override;
+    bool LDSMAXH(bool A, bool R, Reg Rs, Reg Rn, Reg Rt) override;
+    bool LDSMINH(bool A, bool R, Reg Rs, Reg Rn, Reg Rt) override;
+    bool LDUMAXH(bool A, bool R, Reg Rs, Reg Rn, Reg Rt) override;
+    bool LDUMINH(bool A, bool R, Reg Rs, Reg Rn, Reg Rt) override;
+    bool SWPH(bool A, bool R, Reg Rs, Reg Rn, Reg Rt) override;
+    bool LDAPRH(Reg Rn, Reg Rt) override;
+    bool LDADD(bool sz, bool A, bool R, Reg Rs, Reg Rn, Reg Rt) override;
+    bool LDCLR(bool sz, bool A, bool R, Reg Rs, Reg Rn, Reg Rt) override;
+    bool LDEOR(bool sz, bool A, bool R, Reg Rs, Reg Rn, Reg Rt) override;
+    bool LDSET(bool sz, bool A, bool R, Reg Rs, Reg Rn, Reg Rt) override;
+    bool LDSMAX(bool sz, bool A, bool R, Reg Rs, Reg Rn, Reg Rt) override;
+    bool LDSMIN(bool sz, bool A, bool R, Reg Rs, Reg Rn, Reg Rt) override;
+    bool LDUMAX(bool sz, bool A, bool R, Reg Rs, Reg Rn, Reg Rt) override;
+    bool LDUMIN(bool sz, bool A, bool R, Reg Rs, Reg Rn, Reg Rt) override;
+    bool SWP(bool sz, bool A, bool R, Reg Rs, Reg Rn, Reg Rt) override;
+    bool LDAPR(bool sz, Reg Rn, Reg Rt) override;
+
+    // Loads and stores - Load register (pointer authentication)
+    bool LDRA(bool M, bool S, Imm<9> imm9, bool W, Reg Rn, Reg Rt) override;
 
     // Loads and stores - Load register (literal)
     bool LDR_lit_gen(bool opc_0, Imm<19> imm19, Reg Rt) override;

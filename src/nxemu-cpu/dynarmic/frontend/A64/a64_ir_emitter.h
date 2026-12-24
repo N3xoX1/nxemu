@@ -12,6 +12,7 @@
 #include "dynarmic/frontend/A64/a64_location_descriptor.h"
 #include "dynarmic/frontend/A64/a64_types.h"
 #include "dynarmic/interface/A64/config.h"
+#include "dynarmic/ir/atomic_op.h"
 #include "dynarmic/ir/ir_emitter.h"
 #include "dynarmic/ir/value.h"
 
@@ -80,6 +81,20 @@ public:
     IR::U32 ExclusiveWriteMemory32(const IR::U64& vaddr, const IR::U32& value, IR::AccType acc_type);
     IR::U32 ExclusiveWriteMemory64(const IR::U64& vaddr, const IR::U64& value, IR::AccType acc_type);
     IR::U32 ExclusiveWriteMemory128(const IR::U64& vaddr, const IR::U128& value, IR::AccType acc_type);
+    IR::U8 AtomicMemory8(const IR::U64 & vaddr, const IR::U8 & operand, IR::AtomicOp op);
+    IR::U16 AtomicMemory16(const IR::U64 & vaddr, const IR::U16 & operand, IR::AtomicOp op);
+    IR::U32 AtomicMemory32(const IR::U64 & vaddr, const IR::U32 & operand, IR::AtomicOp op);
+    IR::U64 AtomicMemory64(const IR::U64 & vaddr, const IR::U64 & operand, IR::AtomicOp op);
+    IR::U8 CompareAndSwapMemory8(const IR::U64 & vaddr, const IR::U8 & expected,
+                                 const IR::U8 & desired);
+    IR::U16 CompareAndSwapMemory16(const IR::U64 & vaddr, const IR::U16 & expected,
+                                   const IR::U16 & desired);
+    IR::U32 CompareAndSwapMemory32(const IR::U64 & vaddr, const IR::U32 & expected,
+                                   const IR::U32 & desired);
+    IR::U64 CompareAndSwapMemory64(const IR::U64 & vaddr, const IR::U64 & expected,
+                                   const IR::U64 & desired);
+    IR::U128 CompareAndSwapMemory128(const IR::U64 & vaddr, const IR::U128 & expected,
+                                     const IR::U128 & desired);
 
     IR::U32 GetW(Reg source_reg);
     IR::U64 GetX(Reg source_reg);

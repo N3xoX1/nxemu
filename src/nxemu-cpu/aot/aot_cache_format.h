@@ -72,6 +72,10 @@ enum IrOptionFlags : uint32_t {
     IrOptLocalBranch = 1u << 19,
 };
 
+// The guest CPU's architecture features and virtual address width change the translated IR
+constexpr uint32_t IrOptArchFeaturesShift = 20;
+constexpr uint32_t IrOptVirtualAddressBitsShift = 25;
+
 struct AotCacheConfig {
     HostArch host_arch = HostArch::Unknown;
     uint32_t host_isa_flags = IsaNone;

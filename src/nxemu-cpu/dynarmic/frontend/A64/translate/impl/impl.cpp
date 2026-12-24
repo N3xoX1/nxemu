@@ -323,6 +323,44 @@ IR::U32 TranslatorVisitor::ExclusiveMem(IR::U64 address, size_t bytesize, IR::Ac
     }
 }
 
+IR::UAny TranslatorVisitor::AtomicMem(IR::U64 address, size_t bytesize, IR::UAny operand,
+                                      IR::AtomicOp op)
+{
+    switch (bytesize)
+    {
+    case 1:
+        return ir.AtomicMemory8(address, operand, op);
+    case 2:
+        return ir.AtomicMemory16(address, operand, op);
+    case 4:
+        return ir.AtomicMemory32(address, operand, op);
+    case 8:
+        return ir.AtomicMemory64(address, operand, op);
+    default:
+        ASSERT_FALSE("Invalid bytesize parameter {}", bytesize);
+    }
+}
+
+IR::UAnyU128 TranslatorVisitor::CompareAndSwapMem(IR::U64 address, size_t bytesize,
+                                                  IR::UAnyU128 expected, IR::UAnyU128 desired)
+{
+    switch (bytesize)
+    {
+    case 1:
+        return ir.CompareAndSwapMemory8(address, expected, desired);
+    case 2:
+        return ir.CompareAndSwapMemory16(address, expected, desired);
+    case 4:
+        return ir.CompareAndSwapMemory32(address, expected, desired);
+    case 8:
+        return ir.CompareAndSwapMemory64(address, expected, desired);
+    case 16:
+        return ir.CompareAndSwapMemory128(address, expected, desired);
+    default:
+        ASSERT_FALSE("Invalid bytesize parameter {}", bytesize);
+    }
+}
+
 IR::U32U64 TranslatorVisitor::SignExtend(IR::UAny value, size_t to_size) {
     switch (to_size) {
     case 32:

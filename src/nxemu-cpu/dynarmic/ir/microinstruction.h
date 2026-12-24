@@ -50,6 +50,11 @@ public:
     bool IsExclusiveMemoryRead() const;
     /// Determines whether or not this instruction performs an atomic memory write.
     bool IsExclusiveMemoryWrite() const;
+    bool IsAtomicMemoryReadModifyWrite() const;
+    /// Leaves the block on a data abort, also without UserConfig::check_halt_on_memory_access
+    bool ExitsOnDataAbort() const;
+    /// A load-acquire orders the accesses after it even when its value is unused
+    bool IsOrderedMemoryRead() const;
 
     /// Determines whether or not this instruction performs any kind of memory read.
     bool IsMemoryRead() const;

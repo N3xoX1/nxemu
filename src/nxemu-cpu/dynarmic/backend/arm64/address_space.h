@@ -129,6 +129,9 @@ protected:
         void* exclusive_write_memory_32;
         void* exclusive_write_memory_64;
         void* exclusive_write_memory_128;
+        void * atomic_memory;
+        void * compare_and_swap_memory;
+        void * compare_and_swap_memory_128;
 
         void* call_svc;
         void* exception_raised;

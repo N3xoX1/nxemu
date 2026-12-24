@@ -60,6 +60,7 @@
     <ClInclude Include="dynarmic\backend\arm64\reg_alloc.h" />
     <ClInclude Include="dynarmic\backend\arm64\stack_layout.h" />
     <ClInclude Include="dynarmic\backend\arm64\verbose_debugging_output.h" />
+    <ClInclude Include="dynarmic\backend\atomic_memory_callbacks.h" />
     <ClInclude Include="dynarmic\backend\block_range_information.h" />
     <ClInclude Include="dynarmic\backend\exception_handler.h" />
     <ClInclude Include="dynarmic\backend\x64\a32_emit_x64.h" />
@@ -158,8 +159,10 @@
     <ClInclude Include="dynarmic\interface\A32\coprocessor_util.h" />
     <ClInclude Include="dynarmic\interface\A32\disassembler.h" />
     <ClInclude Include="dynarmic\interface\A64\a64.h" />
+    <ClInclude Include="dynarmic\interface\A64\arch_features.h" />
     <ClInclude Include="dynarmic\interface\A64\config.h" />
     <ClInclude Include="dynarmic\ir\acc_type.h" />
+    <ClInclude Include="dynarmic\ir\atomic_op.h" />
     <ClInclude Include="dynarmic\ir\basic_block.h" />
     <ClInclude Include="dynarmic\ir\cond.h" />
     <ClInclude Include="dynarmic\ir\ir_emitter.h" />
@@ -201,6 +204,7 @@
     <ClCompile Include="arm_dynarmic_32.cpp" />
     <ClCompile Include="arm_dynarmic_64.cpp" />
     <ClCompile Include="cpu_manager.cpp" />
+    <ClCompile Include="cpu_model.cpp" />
     <ClCompile Include="jit_fuzz.cpp" />
     <ClCompile Include="cpu_enum_strings.cpp" />
     <ClCompile Include="cpu_settings.cpp" />
@@ -338,6 +342,7 @@
     <ClCompile Include="dynarmic\frontend\A64\translate\impl\floating_point_data_processing_three_register.cpp" />
     <ClCompile Include="dynarmic\frontend\A64\translate\impl\floating_point_data_processing_two_register.cpp" />
     <ClCompile Include="dynarmic\frontend\A64\translate\impl\impl.cpp" />
+    <ClCompile Include="dynarmic\frontend\A64\translate\impl\load_store_atomic.cpp" />
     <ClCompile Include="dynarmic\frontend\A64\translate\impl\load_store_exclusive.cpp" />
     <ClCompile Include="dynarmic\frontend\A64\translate\impl\load_store_load_literal.cpp" />
     <ClCompile Include="dynarmic\frontend\A64\translate\impl\load_store_multiple_structures.cpp" />
@@ -348,6 +353,7 @@
     <ClCompile Include="dynarmic\frontend\A64\translate\impl\load_store_register_unprivileged.cpp" />
     <ClCompile Include="dynarmic\frontend\A64\translate\impl\load_store_single_structure.cpp" />
     <ClCompile Include="dynarmic\frontend\A64\translate\impl\move_wide.cpp" />
+    <ClCompile Include="dynarmic\frontend\A64\translate\impl\pointer_authentication.cpp" />
     <ClCompile Include="dynarmic\frontend\A64\translate\impl\simd_across_lanes.cpp" />
     <ClCompile Include="dynarmic\frontend\A64\translate\impl\simd_aes.cpp" />
     <ClCompile Include="dynarmic\frontend\A64\translate\impl\simd_copy.cpp" />

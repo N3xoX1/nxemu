@@ -1,6 +1,7 @@
 #include "cpu_manager.h"
 #include "arm_dynarmic_64.h"
 #include "arm_dynarmic_32.h"
+#include "cpu_model.h"
 #include "cpu_settings.h"
 #if defined(_M_X64) || defined(__x86_64__)
 #include "aot/aot_compiler.h"
@@ -187,6 +188,9 @@ ICpuCore * CpuInterface::CreateCpuCore(ICoreSystem & system, bool is64Bit, bool 
                                      cpuSettings.cpuopt_unsafe_inaccurate_nan;
                 uint32_t wt_l2 = 0, wt_l1 = 0;
                 comp_opts.hw_write_track = process.GetPageTable().WriteTrackMap(wt_l2, wt_l1) == nullptr;
+                comp_opts.guest.arch_features = ArchFeaturesOf(cpuSettings.cpu_model);
+                comp_opts.guest.virtual_address_bits =
+                    static_cast<uint8_t>(process.GetPageTable().GetAddressSpaceWidth());
                 NxCpu::Aot::BackgroundTierOptions tier_opts;
                 // RunThread samples scheduler entries, not every guest call.
                 const auto threshold = [](const char* name, uint32_t fallback, bool allow_zero = false) {
@@ -204,7 +208,7 @@ ICpuCore * CpuInterface::CreateCpuCore(ICoreSystem & system, bool is64Bit, bool 
                 tier_opts.chain_threshold = threshold("NXEMU_AOT_CHAIN_THRESHOLD", 2);
                 tier_opts.cache_dir = AotCacheDir();
                 tier_opts.cache_config = NxCpu::Aot::MakeDefaultHostConfig(
-                    NxCpu::Aot::CodegenId::OwnSsaV1, 49, comp_opts.ToAbiId(), comp_opts.ToIrOptionFlags());
+                    NxCpu::Aot::CodegenId::OwnSsaV1, 50, comp_opts.ToAbiId(), comp_opts.ToIrOptionFlags());
                 tier_opts.cache_config.ir_options |= NxCpu::Aot::IrOptShareRegions;
                 tier_opts.cache_config.build_hash = AotBuildHash();
                 IMemory & mem = process.GetMemory();

@@ -662,6 +662,60 @@ void EmitExclusiveWriteMemory(oaknut::CodeGenerator& code, EmitContext& ctx, IR:
     CallbackOnlyEmitExclusiveWriteMemory<bitsize>(code, ctx, inst);
 }
 
+// The barriers order the plain accesses of the JIT code around the callback's atomic access.
+template <size_t bitsize>
+void EmitAtomicMemory(oaknut::CodeGenerator & code, EmitContext & ctx, IR::Inst * inst)
+{
+    RegAlloc::ArgumentInfo args = ctx.reg_alloc.GetArgumentInfo(inst);
+    const u64 op = args[3].GetImmediateU8();
+    ctx.reg_alloc.PrepareForCall({}, args[1], args[2]);
+
+    code.MOV(X3, (bitsize / 8) << 8 | op);
+    code.MOV(X4, Xhalt);
+    code.DMB(oaknut::BarrierOp::ISH);
+    EmitRelocation(code, ctx, LinkTarget::AtomicMemory);
+    code.DMB(oaknut::BarrierOp::ISH);
+    oaknut::Label end;
+    EmitA64ExitOnDataAbort(code, ctx, inst, end);
+    code.l(end);
+    ctx.reg_alloc.DefineAsRegister(inst, X0);
+}
+
+template <size_t bitsize>
+void EmitCompareAndSwapMemory(oaknut::CodeGenerator & code, EmitContext & ctx, IR::Inst * inst)
+{
+    RegAlloc::ArgumentInfo args = ctx.reg_alloc.GetArgumentInfo(inst);
+    ctx.reg_alloc.PrepareForCall({}, args[1], args[2], args[3]);
+
+    code.DMB(oaknut::BarrierOp::ISH);
+    if constexpr (bitsize == 128)
+    {
+        code.MOV(X6, Xhalt);
+        EmitRelocation(code, ctx, LinkTarget::CompareAndSwapMemory128);
+        code.DMB(oaknut::BarrierOp::ISH);
+        code.FMOV(D8, X0);
+        code.FMOV(V8.D()[1], X1);
+    }
+    else
+    {
+        code.MOV(X4, bitsize / 8);
+        code.MOV(X5, Xhalt);
+        EmitRelocation(code, ctx, LinkTarget::CompareAndSwapMemory);
+        code.DMB(oaknut::BarrierOp::ISH);
+    }
+    oaknut::Label end;
+    EmitA64ExitOnDataAbort(code, ctx, inst, end);
+    code.l(end);
+    if constexpr (bitsize == 128)
+    {
+        ctx.reg_alloc.DefineAsRegister(inst, Q8);
+    }
+    else
+    {
+        ctx.reg_alloc.DefineAsRegister(inst, X0);
+    }
+}
+
 template void EmitReadMemory<8>(oaknut::CodeGenerator& code, EmitContext& ctx, IR::Inst* inst);
 template void EmitReadMemory<16>(oaknut::CodeGenerator& code, EmitContext& ctx, IR::Inst* inst);
 template void EmitReadMemory<32>(oaknut::CodeGenerator& code, EmitContext& ctx, IR::Inst* inst);
@@ -682,5 +736,19 @@ template void EmitExclusiveWriteMemory<16>(oaknut::CodeGenerator& code, EmitCont
 template void EmitExclusiveWriteMemory<32>(oaknut::CodeGenerator& code, EmitContext& ctx, IR::Inst* inst);
 template void EmitExclusiveWriteMemory<64>(oaknut::CodeGenerator& code, EmitContext& ctx, IR::Inst* inst);
 template void EmitExclusiveWriteMemory<128>(oaknut::CodeGenerator& code, EmitContext& ctx, IR::Inst* inst);
+template void EmitAtomicMemory<8>(oaknut::CodeGenerator & code, EmitContext & ctx, IR::Inst * inst);
+template void EmitAtomicMemory<16>(oaknut::CodeGenerator & code, EmitContext & ctx, IR::Inst * inst);
+template void EmitAtomicMemory<32>(oaknut::CodeGenerator & code, EmitContext & ctx, IR::Inst * inst);
+template void EmitAtomicMemory<64>(oaknut::CodeGenerator & code, EmitContext & ctx, IR::Inst * inst);
+template void EmitCompareAndSwapMemory<8>(oaknut::CodeGenerator & code, EmitContext & ctx,
+                                          IR::Inst * inst);
+template void EmitCompareAndSwapMemory<16>(oaknut::CodeGenerator & code, EmitContext & ctx,
+                                           IR::Inst * inst);
+template void EmitCompareAndSwapMemory<32>(oaknut::CodeGenerator & code, EmitContext & ctx,
+                                           IR::Inst * inst);
+template void EmitCompareAndSwapMemory<64>(oaknut::CodeGenerator & code, EmitContext & ctx,
+                                           IR::Inst * inst);
+template void EmitCompareAndSwapMemory<128>(oaknut::CodeGenerator & code, EmitContext & ctx,
+                                            IR::Inst * inst);
 
 }  // namespace Dynarmic::Backend::Arm64

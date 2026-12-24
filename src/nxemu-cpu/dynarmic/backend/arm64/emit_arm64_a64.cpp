@@ -166,11 +166,16 @@ void EmitA64CheckMemoryAbort(oaknut::CodeGenerator& code, EmitContext& ctx, IR::
     if (!ctx.conf.check_halt_on_memory_access) {
         return;
     }
+    EmitA64ExitOnDataAbort(code, ctx, inst, end);
+}
 
+void EmitA64ExitOnDataAbort(oaknut::CodeGenerator & code, EmitContext & ctx, IR::Inst * inst,
+                            oaknut::Label & end)
+{
     const A64::LocationDescriptor current_location{IR::LocationDescriptor{inst->GetArg(0).GetU64()}};
 
-    code.LDAR(Xscratch0, Xhalt);
-    code.TST(Xscratch0, static_cast<u32>(CpuHaltReason::DataAbort));
+    code.LDAR(Wscratch0, Xhalt);
+    code.TST(Wscratch0, static_cast<u32>(CpuHaltReason::DataAbort));
     EmitFarConditionalBranch(code, EQ, end);
     code.MOV(Xscratch0, current_location.PC());
     code.STR(Xscratch0, Xstate, offsetof(A64JitState, pc));

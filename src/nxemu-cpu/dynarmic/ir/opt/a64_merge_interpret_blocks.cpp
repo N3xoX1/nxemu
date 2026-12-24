@@ -14,20 +14,23 @@
 
 namespace Dynarmic::Optimization {
 
-void A64MergeInterpretBlocksPass(IR::Block& block, A64::UserCallbacks* cb) {
-    const auto is_interpret_instruction = [cb](A64::LocationDescriptor location) {
+void A64MergeInterpretBlocksPass(IR::Block & block, A64::UserCallbacks * cb,
+                                 const A64::TranslationOptions & options)
+{
+    const auto is_interpret_instruction = [cb, &options](A64::LocationDescriptor location) {
         const auto instruction = cb->MemoryReadCode(location.PC());
         if (!instruction)
             return false;
 
         IR::Block new_block{location};
-        A64::TranslateSingleInstruction(new_block, location, *instruction);
+        A64::TranslateSingleInstruction(new_block, location, *instruction, options);
 
         if (!new_block.Instructions().empty())
             return false;
 
         const IR::Terminal terminal = new_block.GetTerminal();
-        if (auto term = boost::get<IR::Term::Interpret>(&terminal)) {
+        if (auto term = boost::get<IR::Term::Interpret>(&terminal))
+        {
             return term->next == location;
         }
 

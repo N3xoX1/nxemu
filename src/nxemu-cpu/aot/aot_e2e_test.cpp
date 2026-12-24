@@ -4848,7 +4848,70 @@ static void TestHleGuards() {
     CHECK(AotHleLz4DecompressSafe(&st, bytes, &args) < 0);
 }
 
+namespace
+{
+
+struct ProgramReader
+{
+    uint64_t base;
+    std::vector<uint32_t> words;
+    std::optional<uint32_t> operator()(uint64_t pc) const
+    {
+        if (pc < base || (pc - base) / 4 >= words.size()) return std::nullopt;
+        return words[(pc - base) / 4];
+    }
+};
+
+bool NeverAFunctionStart(uint64_t)
+{
+    return false;
+}
+
+} // namespace
+
+// The AOT tier translates for the guest CPU's features: an atomic leaves the function to the JIT,
+// and a block with one keeps its registers live instead of ending the program.
+static void TestGuestCpuFeatures()
+{
+    using AbiScan::Kind;
+    constexpr uint32_t ldadd_w2_w3_x1 = 0xB8220023u;
+    constexpr uint32_t pacia_x0_x1 = 0xDAC10020u;
+    constexpr uint32_t ret = 0xD65F03C0u;
+    const ProgramReader atomic{0x1000, {ldadd_w2_w3_x1, ret}};
+    const ProgramReader pointer_authentication{0x2000, {pacia_x0_x1, ret}};
+
+    Internal::SlotTable slots;
+    const Internal::FunctionIR atomic_fn = Internal::BuildFunction(atomic.base, 0, atomic, slots, NeverAFunctionStart);
+    CHECK(atomic_fn.error == "instruction that exits on a data abort");
+
+    AbiScan::Block block;
+    CHECK(Internal::SummarizeBlock(atomic.base, atomic, block));
+    CHECK(block.kind == Kind::Return);
+    CHECK((block.use.x & 0x6u) == 0x6u);
+
+    const Internal::FunctionIR pac_fn = Internal::BuildFunction(
+        pointer_authentication.base, 0, pointer_authentication, slots, NeverAFunctionStart);
+    CHECK(pac_fn.error.empty());
+    CHECK(Internal::SummarizeBlock(pointer_authentication.base, pointer_authentication, block));
+    CHECK(block.kind == Kind::Return);
+
+    GuestCpuFeatures armv8_0;
+    armv8_0.arch_features = Dynarmic::A64::no_arch_features;
+    CHECK(Internal::SummarizeBlock(atomic.base, atomic, block, armv8_0));
+    CHECK(block.kind == Kind::Trap);
+
+    AotCompilerOptions all_features;
+    AotCompilerOptions no_features;
+    no_features.guest = armv8_0;
+    AotCompilerOptions narrow_address_space;
+    narrow_address_space.guest.virtual_address_bits = 39;
+    CHECK(all_features.ToIrOptionFlags() != no_features.ToIrOptionFlags());
+    CHECK(all_features.ToIrOptionFlags() != narrow_address_space.ToIrOptionFlags());
+    std::printf("PASS TestGuestCpuFeatures\n");
+}
+
 int main() {
+    TestGuestCpuFeatures();
     TestHleGuards();
     TestHostFloatMode();
     std::setvbuf(stdout, nullptr, _IONBF, 0);

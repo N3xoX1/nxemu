@@ -104,6 +104,22 @@ void A64GetSetElimination(IR::Block& block, bool forward_conversions) {
     };
 
     for (auto inst = block.begin(); inst != block.end(); ++inst) {
+        // The block leaves at a side exit and at a data abort. The guest state must be complete
+        // there, so earlier sets stay; later gets can still be forwarded.
+        if (inst->GetOpcode() == IR::Opcode::A64SideExit || inst->ExitsOnDataAbort())
+        {
+            for (RegisterInfo & info : reg_info)
+            {
+                info.set_instruction_present = false;
+            }
+            sp_info.set_instruction_present = false;
+            for (RegisterInfo & info : vec_info)
+            {
+                info.set_instruction_present = false;
+            }
+            nzcv_info.set_instruction_present = false;
+            continue;
+        }
         switch (inst->GetOpcode()) {
         case IR::Opcode::A64GetW: {
             const size_t index = A64::RegNumber(inst->GetArg(0).GetA64RegRef());
@@ -173,19 +189,6 @@ void A64GetSetElimination(IR::Block& block, bool forward_conversions) {
         }
         case IR::Opcode::A64SetNZCVRaw: {
             do_set(nzcv_info, inst->GetArg(0), inst, TrackingType::NZCVRaw);
-            break;
-        }
-        case IR::Opcode::A64SideExit: {
-            // The guest state must be complete when the block leaves here, so earlier sets
-            // stay. The values are still the same, so later gets can still be forwarded.
-            for (auto& info : reg_info) {
-                info.set_instruction_present = false;
-            }
-            sp_info.set_instruction_present = false;
-            for (auto& info : vec_info) {
-                info.set_instruction_present = false;
-            }
-            nzcv_info.set_instruction_present = false;
             break;
         }
         default: {

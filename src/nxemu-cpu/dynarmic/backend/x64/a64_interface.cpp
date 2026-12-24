@@ -69,27 +69,7 @@ static Optimization::PolyfillOptions GenPolyfillOptions(const BlockOfCode& code)
 }
 
 static bool SameGeneratedCode(const UserConfig& a, const UserConfig& b) {
-    return a.global_monitor == b.global_monitor && a.optimizations == b.optimizations
-        && a.unsafe_optimizations == b.unsafe_optimizations && a.hook_data_cache_operations == b.hook_data_cache_operations
-        && a.hook_isb == b.hook_isb && a.hook_hint_instructions == b.hook_hint_instructions
-        && a.cntfrq_el0 == b.cntfrq_el0 && a.ctr_el0 == b.ctr_el0 && a.dczid_el0 == b.dczid_el0
-        && (a.tpidrro_el0 == nullptr) == (b.tpidrro_el0 == nullptr) && (a.tpidr_el0 == nullptr) == (b.tpidr_el0 == nullptr)
-        && a.page_table == b.page_table && a.page_table_address_space_bits == b.page_table_address_space_bits
-        && a.page_table_pointer_mask_bits == b.page_table_pointer_mask_bits && a.silently_mirror_page_table == b.silently_mirror_page_table
-        && a.absolute_offset_page_table == b.absolute_offset_page_table
-        && a.detect_misaligned_access_via_page_table == b.detect_misaligned_access_via_page_table
-        && a.only_detect_misalignment_via_page_table_on_page_boundary == b.only_detect_misalignment_via_page_table_on_page_boundary
-        && a.fastmem_pointer == b.fastmem_pointer && a.recompile_on_fastmem_failure == b.recompile_on_fastmem_failure
-        && a.fastmem_address_space_bits == b.fastmem_address_space_bits && a.silently_mirror_fastmem == b.silently_mirror_fastmem
-        && a.fastmem_exclusive_access == b.fastmem_exclusive_access
-        && a.recompile_on_exclusive_fastmem_failure == b.recompile_on_exclusive_fastmem_failure
-        && a.write_track_map == b.write_track_map && a.write_track_l2_offset == b.write_track_l2_offset
-        && a.write_track_l1_offset == b.write_track_l1_offset
-        && a.define_unpredictable_behaviour == b.define_unpredictable_behaviour
-        && a.wall_clock_cntpct == b.wall_clock_cntpct && a.check_halt_on_memory_access == b.check_halt_on_memory_access
-        && a.enable_cycle_counting == b.enable_cycle_counting && a.notify_compilation == b.notify_compilation
-        && a.code_cache_size == b.code_cache_size && a.very_verbose_debugging_output == b.very_verbose_debugging_output
-        && a.test_variant == b.test_variant && a.share_code_cache_key == b.share_code_cache_key;
+    return a.global_monitor == b.global_monitor && a.optimizations == b.optimizations && a.unsafe_optimizations == b.unsafe_optimizations && a.hook_data_cache_operations == b.hook_data_cache_operations && a.hook_isb == b.hook_isb && a.hook_hint_instructions == b.hook_hint_instructions && a.cntfrq_el0 == b.cntfrq_el0 && a.ctr_el0 == b.ctr_el0 && a.dczid_el0 == b.dczid_el0 && a.arch_features == b.arch_features && a.virtual_address_bits == b.virtual_address_bits && (a.tpidrro_el0 == nullptr) == (b.tpidrro_el0 == nullptr) && (a.tpidr_el0 == nullptr) == (b.tpidr_el0 == nullptr) && a.page_table == b.page_table && a.page_table_address_space_bits == b.page_table_address_space_bits && a.page_table_pointer_mask_bits == b.page_table_pointer_mask_bits && a.silently_mirror_page_table == b.silently_mirror_page_table && a.absolute_offset_page_table == b.absolute_offset_page_table && a.detect_misaligned_access_via_page_table == b.detect_misaligned_access_via_page_table && a.only_detect_misalignment_via_page_table_on_page_boundary == b.only_detect_misalignment_via_page_table_on_page_boundary && a.fastmem_pointer == b.fastmem_pointer && a.recompile_on_fastmem_failure == b.recompile_on_fastmem_failure && a.fastmem_address_space_bits == b.fastmem_address_space_bits && a.silently_mirror_fastmem == b.silently_mirror_fastmem && a.fastmem_exclusive_access == b.fastmem_exclusive_access && a.recompile_on_exclusive_fastmem_failure == b.recompile_on_exclusive_fastmem_failure && a.write_track_map == b.write_track_map && a.write_track_l2_offset == b.write_track_l2_offset && a.write_track_l1_offset == b.write_track_l1_offset && a.define_unpredictable_behaviour == b.define_unpredictable_behaviour && a.wall_clock_cntpct == b.wall_clock_cntpct && a.check_halt_on_memory_access == b.check_halt_on_memory_access && a.enable_cycle_counting == b.enable_cycle_counting && a.notify_compilation == b.notify_compilation && a.code_cache_size == b.code_cache_size && a.very_verbose_debugging_output == b.very_verbose_debugging_output && a.test_variant == b.test_variant && a.share_code_cache_key == b.share_code_cache_key;
 }
 
 /// Code shared by the cores of one process: one code buffer and one set of block maps. Each
@@ -489,6 +469,8 @@ private:
         const auto descriptor = A64::LocationDescriptor{current_location};
         ir_block.Reset(descriptor);
         A64::TranslationOptions options{conf.define_unpredictable_behaviour, conf.wall_clock_cntpct};
+        options.arch_features = conf.arch_features;
+        options.virtual_address_bits = conf.virtual_address_bits;
         // Test variant bit 64 turns side exits off (the translation before them)
         options.side_exits = conf.HasOptimization(OptimizationFlag::BlockLinking) && (conf.test_variant & 64) == 0;
         const bool log_block = cpuSettings.record_recompiler_asm && RecompilerLog::CanRecord();
@@ -520,7 +502,7 @@ private:
             Optimization::DeadCodeElimination(ir_block);
         }
         if (conf.HasOptimization(OptimizationFlag::MiscIROpt)) {
-            Optimization::A64MergeInterpretBlocksPass(ir_block, conf.callbacks);
+            Optimization::A64MergeInterpretBlocksPass(ir_block, conf.callbacks, options);
         }
         if (!conf.HasOptimization(OptimizationFlag::DisableVerification)) {
             Optimization::VerificationPass(ir_block);

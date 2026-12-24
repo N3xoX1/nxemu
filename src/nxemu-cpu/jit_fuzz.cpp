@@ -190,6 +190,42 @@ struct Env final : A64::UserCallbacks {
         WriteN(a, v[0]);
         WriteN(a + 8, v[1]);
     }
+    // Each Env serves one core, so comparing and then writing is atomic
+    template <typename T>
+    bool WriteIfUnchanged(u64 a, T value, T expected)
+    {
+        if (ReadN<T>(a) != expected)
+        {
+            return false;
+        }
+        WriteN(a, value);
+        return true;
+    }
+    bool MemoryWriteExclusive8(u64 a, u8 v, u8 expected) override
+    {
+        return WriteIfUnchanged(a, v, expected);
+    }
+    bool MemoryWriteExclusive16(u64 a, std::uint16_t v, std::uint16_t expected) override
+    {
+        return WriteIfUnchanged(a, v, expected);
+    }
+    bool MemoryWriteExclusive32(u64 a, u32 v, u32 expected) override
+    {
+        return WriteIfUnchanged(a, v, expected);
+    }
+    bool MemoryWriteExclusive64(u64 a, u64 v, u64 expected) override
+    {
+        return WriteIfUnchanged(a, v, expected);
+    }
+    bool MemoryWriteExclusive128(u64 a, A64::Vector v, A64::Vector expected) override
+    {
+        if (MemoryRead128(a) != expected)
+        {
+            return false;
+        }
+        MemoryWrite128(a, v);
+        return true;
+    }
     void InterpreterFallback(u64 pc, size_t) override {
         const size_t i = (pc - code_base) / 4;
         Skip(std::string("fallback ") + (i < names.size() ? names[i] : "?"));

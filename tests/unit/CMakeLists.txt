@@ -184,6 +184,17 @@ if(ARCHITECTURE_x86_64 OR ARCHITECTURE_arm64)
         target_link_libraries(test_dynarmic_side_exits PRIVATE ${_cpu_x64_libs})
     endif()
     nxemu_unit_test(test_dynarmic_side_exits LINUX)
+
+    # LSE atomics, LDAPR and pointer authentication against the Arm ARM.
+    add_executable(test_dynarmic_armv8_instructions dynarmic_armv8_instructions/jit.cpp
+        $<TARGET_OBJECTS:nxemu-cpu>)
+    target_include_directories(test_dynarmic_armv8_instructions PRIVATE "${CMAKE_SOURCE_DIR}/src/nxemu-cpu")
+    target_link_libraries(test_dynarmic_armv8_instructions PRIVATE common yuzu_common yuzu_module_setup fmt merry::mcl
+        Threads::Threads)
+    if(ARCHITECTURE_x86_64)
+        target_link_libraries(test_dynarmic_armv8_instructions PRIVATE ${_cpu_x64_libs})
+    endif()
+    nxemu_unit_test(test_dynarmic_armv8_instructions LINUX)
 endif()
 
 # Real Fermi2D, software blitter, GPU page tables and device-memory mappings.
