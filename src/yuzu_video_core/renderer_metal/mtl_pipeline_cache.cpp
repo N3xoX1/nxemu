@@ -2203,7 +2203,8 @@ bool PipelineCache::CanSkipCurrentDraw() const noexcept {
     }
     // A transform feedback draw fills a buffer the next draws read as vertices. Skipping it
     // leaves whatever an earlier capture put there, so those draws come out as spikes.
-    if (ir_draw->transform_feedback->enable != 0) {
+    // Shaders that write memory leave the same kind of stale data, such as indirect draw counts.
+    if (ir_draw->transform_feedback->enable != 0 || stages_write_memory) {
         return false;
     }
     // The same goes for a draw writing buffers from its vertex or geometry shader.

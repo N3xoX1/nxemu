@@ -122,6 +122,8 @@ protected:
     /// Channel the stages were looked up for: its Shaders flag knows nothing of the others
     const Tegra::Engines::Maxwell3D* stage_engine{};
     bool last_shaders_valid = false;
+    /// Whether a stage RefreshStages looked up writes memory: later draws can read what it wrote
+    bool stages_write_memory = false;
     /// Set when shaders are removed: shader_infos may point to freed shaders
     std::atomic<bool> shader_infos_stale{false};
 

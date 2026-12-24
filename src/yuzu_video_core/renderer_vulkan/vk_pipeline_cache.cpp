@@ -2625,7 +2625,9 @@ bool PipelineCache::ShouldWaitForAsyncPipeline() const noexcept {
         return true;
     }
     // Transform feedback writes buffers that later draws read, so skipping it is not temporary.
-    if (ir_draw->transform_feedback->enable != 0) {
+    // So do shaders that write memory: Nintendo Switch Sports resets the counts of its indirect
+    // draws in a vertex shader, and without that reset they grow until the GPU hangs.
+    if (ir_draw->transform_feedback->enable != 0 || stages_write_memory) {
         return true;
     }
     // The same goes for a draw writing buffers from its vertex or geometry shader.

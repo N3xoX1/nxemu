@@ -105,6 +105,7 @@ bool ShaderCache::RefreshStages(std::array<uint64_t, 6>& unique_hashes) {
     }
     stage_engine = maxwell3d;
     stage_sources = sources;
+    stages_write_memory = false;
     for (size_t index = 0; index < NUM_PROGRAMS; ++index) {
         if ((enabled_mask & (1U << index)) == 0) {
             shader_infos[index] = nullptr;
@@ -136,6 +137,7 @@ bool ShaderCache::RefreshStages(std::array<uint64_t, 6>& unique_hashes) {
         }
         shader_infos[index] = shader_info;
         unique_hashes[index] = shader_info->unique_hash;
+        stages_write_memory |= shader_info->writes_memory;
     }
     geometry_stages_write_memory = false;
     for (size_t index = 0; index < static_cast<size_t>(Regs::ShaderType::Pixel); ++index) {
