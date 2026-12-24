@@ -25,6 +25,7 @@
 #include <sys/stat.h>
 #else
 #include <fcntl.h>
+#include <sys/file.h>
 #include <unistd.h>
 #endif
 
@@ -38,14 +39,96 @@ namespace Common::DurableFile
     throw std::system_error(errno ? errno : EIO, std::generic_category(), operation);
 }
 
-// Null when it cannot be created, with the reason in errno.
-inline std::FILE * OpenExclusive(const std::filesystem::path & path)
+// Keeps out the other processes, and the other holders in this one, that lock the same file. The
+// system releases it when its process ends. The file stays: removing it would let two holders in.
+class FileLock
+{
+public:
+    enum class Mode
+    {
+        Wait,
+        Try,
+    };
+
+    FileLock(const std::filesystem::path & path, Mode mode)
+    {
+#ifdef _WIN32
+        m_file = CreateFileW(path.c_str(), GENERIC_READ | GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+                             nullptr, OPEN_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
+        if (m_file == INVALID_HANDLE_VALUE)
+        {
+            return;
+        }
+        OVERLAPPED start{};
+        const DWORD flags = LOCKFILE_EXCLUSIVE_LOCK | (mode == Mode::Try ? LOCKFILE_FAIL_IMMEDIATELY : 0);
+        m_owned = LockFileEx(m_file, flags, 0, 1, 0, &start) != FALSE;
+        m_busy = !m_owned && GetLastError() == ERROR_LOCK_VIOLATION;
+#else
+        m_file = ::open(path.c_str(), O_RDWR | O_CREAT | O_CLOEXEC, 0666);
+        if (m_file < 0)
+        {
+            return;
+        }
+        int result{};
+        do
+        {
+            result = ::flock(m_file, LOCK_EX | (mode == Mode::Try ? LOCK_NB : 0));
+        } while (result != 0 && errno == EINTR);
+        m_owned = result == 0;
+        m_busy = !m_owned && errno == EWOULDBLOCK;
+#endif
+    }
+
+    ~FileLock()
+    {
+#ifdef _WIN32
+        if (m_file != INVALID_HANDLE_VALUE)
+        {
+            if (m_owned)
+            {
+                // Closing releases it too, but not always at once.
+                OVERLAPPED start{};
+                UnlockFileEx(m_file, 0, 1, 0, &start);
+            }
+            CloseHandle(m_file);
+        }
+#else
+        if (m_file >= 0)
+        {
+            ::close(m_file);
+        }
+#endif
+    }
+
+    FileLock(const FileLock &) = delete;
+    FileLock & operator=(const FileLock &) = delete;
+
+    // Someone else holds it. Not set when the file system has no locks or the file cannot be opened.
+    bool Busy() const
+    {
+        return m_busy;
+    }
+
+private:
+#ifdef _WIN32
+    HANDLE m_file = INVALID_HANDLE_VALUE;
+#else
+    int m_file = -1;
+#endif
+    bool m_owned = false;
+    bool m_busy = false;
+};
+
+// Null when it cannot be created, with the reason in errno. The replaced file takes these
+// permissions, less the umask; Windows gives it those of the directory.
+constexpr unsigned SharedFile = 0666;
+constexpr unsigned PrivateFile = 0600;
+inline std::FILE * OpenExclusive(const std::filesystem::path & path, [[maybe_unused]] unsigned permissions = SharedFile)
 {
 #ifdef _WIN32
     const int fd = _wopen(path.c_str(), _O_CREAT | _O_EXCL | _O_WRONLY | _O_BINARY, _S_IREAD | _S_IWRITE);
 #else
-    // The replaced file takes these permissions: the usual ones, less the umask, as a stream would give.
-    const int fd = ::open(path.c_str(), O_CREAT | O_EXCL | O_WRONLY | O_CLOEXEC, 0666);
+    const int fd = ::open(path.c_str(), O_CREAT | O_EXCL | O_WRONLY | O_CLOEXEC, static_cast<mode_t>(permissions));
 #endif
     if (fd < 0)
     {

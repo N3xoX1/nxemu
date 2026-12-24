@@ -4,6 +4,7 @@
 #include <algorithm>
 #include <atomic>
 #include <chrono>
+#include <cstdlib>
 #include <filesystem>
 #include <fstream>
 #include <functional>
@@ -15,6 +16,7 @@
 #include <thread>
 #include <vector>
 
+#include "common/durable_file.h"
 #include "nxemu-video/video_settings.h"
 #include "yuzu_common/logging/log.h"
 #include "yuzu_shader_recompiler/frontend/ir/basic_block.h"
@@ -25,6 +27,7 @@
 #include "yuzu_shader_recompiler/ir_opt/passes.h"
 #include "yuzu_shader_recompiler/object_pool.h"
 #include "yuzu_video_core/pipeline_cache_store.h"
+#include "yuzu_video_core/renderer_vulkan/driver_pipeline_cache_io.h"
 #include "yuzu_video_core/renderer_vulkan/native_pipeline_build_queue.h"
 #include "yuzu_video_core/renderer_vulkan/progressive_pipeline_warmup.h"
 #include "yuzu_video_core/shader_profile_context.h"
@@ -79,6 +82,9 @@ const std::string Context(64, 'a');
 
 void RemoveStore(const std::filesystem::path& path) {
     std::filesystem::remove(path);
+    std::filesystem::path lock = path;
+    lock += ".lock";
+    std::filesystem::remove(lock);
     std::filesystem::path old = path;
     old += ".old";
     std::filesystem::remove_all(old);
@@ -155,7 +161,71 @@ void TestCompactFailures(const std::filesystem::path& path) {
     RemoveStore(path);
 }
 
-// The lock of the store is per process: what another one appends during a compaction must stay.
+// Another process that appends between the last check and the replacement waits, and loses nothing.
+void TestCompactAgainstAnotherProcess(const std::filesystem::path& program, const std::filesystem::path& path) {
+    namespace CacheStore = VideoCommon::CacheStore;
+    using Common::DurableFile::FileLock;
+    const std::string original{FillStore(path)};
+    std::filesystem::path lock_path = path;
+    lock_path += ".lock";
+    const std::filesystem::path started = path.parent_path() / "started";
+    std::filesystem::remove(started);
+    std::string command = "\"" + program.string() + "\" append \"" + path.string() + "\"";
+#ifdef _WIN32
+    command = "\"" + command + "\""; // cmd removes the outer ones.
+#endif
+    int result{-1};
+    std::thread other;
+    CacheStore::CompactHooks hooks;
+    hooks.on_replace = [&](const std::filesystem::path&, const std::filesystem::path&) {
+        Require(FileLock(lock_path, FileLock::Mode::Try).Busy());
+        other = std::thread([&] { result = std::system(command.c_str()); });
+        const std::chrono::steady_clock::time_point deadline{std::chrono::steady_clock::now() + std::chrono::seconds(30)};
+        while (!std::filesystem::exists(started) && std::chrono::steady_clock::now() < deadline) {
+            std::this_thread::sleep_for(std::chrono::milliseconds(5));
+        }
+        std::this_thread::sleep_for(std::chrono::milliseconds(200));
+    };
+    const bool compacted = CacheStore::Compact(path, Abi, 0, &hooks);
+    other.join();
+    Require(compacted && std::filesystem::remove(started));
+    Require(result == 0);
+    Require(CacheStore::Read(path, Abi).size() == 9);
+    Require(CacheStore::ReadContext(path, Context).size() == 9);
+    // This process sees what the other one wrote.
+    CacheStore::Append(path, Abi, MakeSampleRecord(10), nullptr, Context);
+    Require(CacheStore::Read(path, Abi).size() == 10);
+    {
+        // Compaction can wait for another load, unlike an append.
+        const FileLock writing(lock_path, FileLock::Mode::Try);
+        Require(!writing.Busy());
+        Require(!CacheStore::Compact(path, Abi, 0));
+    }
+    Require(CacheStore::Compact(path, Abi, 0));
+    RemoveStore(path);
+}
+
+int AppendAsAnotherProcess(const std::filesystem::path& path) {
+    { std::ofstream(path.parent_path() / "started") << "x"; }
+    VideoCommon::CacheStore::Append(path, Abi, MakeSampleRecord(9), nullptr, Context);
+    return 0;
+}
+
+void TestDriverCachePermissions([[maybe_unused]] const std::filesystem::path& path) {
+#ifndef _WIN32
+    const std::filesystem::path file = path.parent_path() / "driver.bin";
+    const std::string bytes(16, 'x');
+    for (int save = 0; save < 2; ++save) {
+        Vulkan::DriverPipelineCacheIO::SaveAtomically(file, bytes, 1, bytes);
+        Require((std::filesystem::status(file).permissions() &
+                 (std::filesystem::perms::group_all | std::filesystem::perms::others_all)) ==
+                std::filesystem::perms::none);
+    }
+    std::filesystem::remove(file);
+#endif
+}
+
+// An older build takes no lock: what it appends during a compaction must stay.
 void TestCompactAgainstAnotherWriter(const std::filesystem::path& path) {
     namespace CacheStore = VideoCommon::CacheStore;
     const std::string original{FillStore(path)};
@@ -412,10 +482,16 @@ void TestRescalingPerResource() {
 } // namespace
 
 int main(int argc, char** argv) try {
+    if (argc == 3 && std::string(argv[1]) == "append") {
+        return AppendAsAnotherProcess(argv[2]);
+    }
     if (argc != 2) {
         return 2;
     }
     const std::filesystem::path store{argv[1]};
+    std::filesystem::create_directories(store.parent_path());
+    TestCompactAgainstAnotherProcess(argv[0], store);
+    TestDriverCachePermissions(store);
     TestCompactFailures(store);
     TestCompactAgainstAnotherWriter(store);
     TestStaleStaging(store);

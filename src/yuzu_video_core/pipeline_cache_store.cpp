@@ -12,6 +12,7 @@
 #include <fstream>
 #include <map>
 #include <mutex>
+#include <optional>
 #include <set>
 #include <stdexcept>
 #include <utility>
@@ -396,6 +397,26 @@ void CloseHeldStore() {
     held_store_path.clear();
 }
 
+std::filesystem::path LockPath(const std::filesystem::path& path) {
+    std::filesystem::path lock = path;
+    lock += ".lock";
+    return lock;
+}
+
+// Taken before SyncWriter and until the write is done: writer_mutex does not keep out another nxemu,
+// which could replace the store in between and lose the write.
+class ProcessLock {
+public:
+    explicit ProcessLock(const std::filesystem::path& path) {
+        // A store that this session holds open cannot be replaced.
+        if (held_store_path != path)
+            lock.emplace(LockPath(path), Common::DurableFile::FileLock::Mode::Wait);
+    }
+
+private:
+    std::optional<Common::DurableFile::FileLock> lock;
+};
+
 void SyncWriter(const std::filesystem::path& path,u32 shader_abi) {
     // Nothing else can have written a store this session holds.
     if (held_store_path == path && writer_path == path && writer.abi == shader_abi) return;
@@ -446,6 +467,7 @@ void Append(const std::filesystem::path & path, u32 shader_abi, const Record & r
     std::scoped_lock lock(writer_mutex);
     Check(!record.environments.empty() && record.environments.size() <= 6 &&
           !record.key.empty() && record.key.size() <= 65536);
+    const ProcessLock process_lock(path);
     SyncWriter(path,shader_abi);
     try
     {
@@ -538,6 +560,7 @@ bool AssociateContext(const std::filesystem::path& path,u32 shader_abi,
                       const std::string& record_id,std::string_view context,bool generated) {
     std::scoped_lock lock(writer_mutex);
     Check(record_id.size()==32 && ShaderProfile::ValidContext(context));
+    const ProcessLock process_lock(path);
     SyncWriter(path,shader_abi);
     if(!writer.index.pipelines.contains(record_id))return false;
     AppendContext(path,context,record_id,generated);
@@ -549,6 +572,7 @@ bool AliasRecord(const std::filesystem::path& path, u32 shader_abi,
                  std::string_view context, bool generated) {
     std::scoped_lock lock(writer_mutex);
     Check(source_record_id.size() == 32 && !new_key.empty() && new_key.size() <= 65536);
+    const ProcessLock process_lock(path);
     SyncWriter(path, shader_abi);
     const std::map<std::string, std::string>::iterator found = writer.index.pipeline_envs.find(source_record_id);
     if (found == writer.index.pipeline_envs.end()) {
@@ -610,9 +634,12 @@ bool Compact(const std::filesystem::path& path, u32 shader_abi, size_t min_loose
              const CompactHooks* hooks) {
     std::scoped_lock lock(writer_mutex);
     CloseHeldStore();
+    if (!std::filesystem::exists(path)) return false;
+    // Another nxemu that writes this store makes it wait for the next load, and waits for this one.
+    const Common::DurableFile::FileLock process_lock(LockPath(path), Common::DurableFile::FileLock::Mode::Try);
+    if (process_lock.Busy()) return false;
     // Each one can be as large as the store.
     Common::DurableFile::RemoveStaleStaging(path);
-    if (!std::filesystem::exists(path)) return false;
     // Most loads have nothing to regroup: frame headers alone tell, without
     // decompressing or digesting anything.
     const auto worth = [&] {
@@ -709,7 +736,7 @@ bool Compact(const std::filesystem::path& path, u32 shader_abi, size_t min_loose
         Common::DurableFile::Close(std::exchange(file, nullptr));
         in.close();
         if (hooks && hooks->on_replace) hooks->on_replace(staging, path);
-        // The lock does not cover another nxemu: replacing the store would drop what it appended meanwhile.
+        // An older nxemu does not take the lock: replacing the store would drop what it appended meanwhile.
         if (std::filesystem::file_size(path) != source_size || std::filesystem::last_write_time(path) != source_modified)
             throw std::runtime_error("another process changed it meanwhile");
         Common::DurableFile::Replace(staging, path);

@@ -21,7 +21,7 @@ namespace Vulkan::DriverPipelineCacheIO {
 namespace Detail {
 struct FileOperations {
     static std::FILE* OpenExclusive(const std::filesystem::path& path) {
-        return Common::DurableFile::OpenExclusive(path);
+        return Common::DurableFile::OpenExclusive(path, Common::DurableFile::PrivateFile);
     }
     static void Write(std::FILE* file, std::span<const char> bytes) {
         Common::DurableFile::Write(file, bytes.data(), bytes.size());
