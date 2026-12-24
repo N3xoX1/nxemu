@@ -3,34 +3,35 @@
 
 #pragma once
 
+#include <cstdint>
+#include <type_traits>
+
 #include <opus.h>
 
-#include "yuzu_common/common_types.h"
-
 using LibOpusDecoder = ::OpusDecoder;
-static constexpr u32 DecodeObjectMagic = 0xDEADBEEF;
+static constexpr uint32_t DecodeObjectMagic = 0xDEADBEEF;
 
 class OpusDecodeObject
 {
 public:
-    static u32 GetWorkBufferSize(u32 channel_count);
-    static OpusDecodeObject & Initialize(u64 buffer, u64 buffer2);
+    static uint32_t GetWorkBufferSize(uint32_t channel_count);
+    static OpusDecodeObject & Initialize(uint64_t buffer, uint64_t buffer2);
 
-    s32 InitializeDecoder(u32 sample_rate, u32 channel_count);
-    s32 Shutdown();
-    s32 ResetDecoder();
-    s32 Decode(u32 & out_sample_count, u64 output_data, u64 output_data_size, u64 input_data, u64 input_data_size);
-    u32 GetFinalRange() const noexcept
+    int32_t InitializeDecoder(uint32_t sample_rate, uint32_t channel_count);
+    int32_t Shutdown();
+    int32_t ResetDecoder();
+    int32_t Decode(uint32_t & out_sample_count, uint64_t output_data, uint64_t output_data_size, uint64_t input_data, uint64_t input_data_size);
+    uint32_t GetFinalRange() const noexcept
     {
         return final_range;
     }
 
 private:
-    u32 magic;
+    uint32_t magic;
     bool initialized;
     bool state_valid;
     OpusDecodeObject * self;
-    u32 final_range;
+    uint32_t final_range;
     LibOpusDecoder * decoder;
 };
 static_assert(std::is_trivially_constructible_v<OpusDecodeObject>);

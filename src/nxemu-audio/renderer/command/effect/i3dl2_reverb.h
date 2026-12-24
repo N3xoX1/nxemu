@@ -4,43 +4,43 @@
 #pragma once
 
 #include <array>
+#include <cstdint>
 #include <string>
 #include <vector>
 
 #include "nxemu-audio/renderer/command/effect/effect_parameter_state.h"
 #include "nxemu-audio/renderer/command/icommand.h"
 #include "nxemu-audio/renderer/fixed_point.h"
-#include "yuzu_common/common_types.h"
 
 class CommandListProcessor;
 
 struct I3dl2ReverbParameterVersion1
 {
-    /* 0x00 */ std::array<s8, MaxChannels> inputs;
-    /* 0x06 */ std::array<s8, MaxChannels> outputs;
-    /* 0x0C */ u16 channel_count_max;
-    /* 0x0E */ u16 channel_count;
+    /* 0x00 */ std::array<int8_t, MaxChannels> inputs;
+    /* 0x06 */ std::array<int8_t, MaxChannels> outputs;
+    /* 0x0C */ uint16_t channel_count_max;
+    /* 0x0E */ uint16_t channel_count;
     /* 0x10 */ char unk10[0x4];
-    /* 0x14 */ u32 sample_rate;
-    /* 0x18 */ f32 room_HF_gain;
-    /* 0x1C */ f32 reference_HF;
-    /* 0x20 */ f32 late_reverb_decay_time;
-    /* 0x24 */ f32 late_reverb_HF_decay_ratio;
-    /* 0x28 */ f32 room_gain;
-    /* 0x2C */ f32 reflection_gain;
-    /* 0x30 */ f32 reverb_gain;
-    /* 0x34 */ f32 late_reverb_diffusion;
-    /* 0x38 */ f32 reflection_delay;
-    /* 0x3C */ f32 late_reverb_delay_time;
-    /* 0x40 */ f32 late_reverb_density;
-    /* 0x44 */ f32 dry_gain;
+    /* 0x14 */ uint32_t sample_rate;
+    /* 0x18 */ float room_HF_gain;
+    /* 0x1C */ float reference_HF;
+    /* 0x20 */ float late_reverb_decay_time;
+    /* 0x24 */ float late_reverb_HF_decay_ratio;
+    /* 0x28 */ float room_gain;
+    /* 0x2C */ float reflection_gain;
+    /* 0x30 */ float reverb_gain;
+    /* 0x34 */ float late_reverb_diffusion;
+    /* 0x38 */ float reflection_delay;
+    /* 0x3C */ float late_reverb_delay_time;
+    /* 0x40 */ float late_reverb_density;
+    /* 0x44 */ float dry_gain;
     /* 0x48 */ EffectParameterState state;
     /* 0x49 */ char unk49[0x3];
 };
 
 struct I3dl2DelayLine
 {
-    void Initialize(const s32 delay_time)
+    void Initialize(const int32_t delay_time)
     {
         max_delay = delay_time;
         buffer.resize(delay_time + 1, 0);
@@ -50,7 +50,7 @@ struct I3dl2DelayLine
         wet_gain = 0.0f;
     }
 
-    void SetDelay(const s32 delay_time)
+    void SetDelay(const int32_t delay_time)
     {
         if (max_delay < delay_time)
         {
@@ -90,7 +90,7 @@ struct I3dl2DelayLine
         }
     }
 
-    Common::FixedPoint<50, 14> TapOut(const s32 index) const
+    Common::FixedPoint<50, 14> TapOut(const int32_t index) const
     {
         const Common::FixedPoint<50, 14> * out{input - (index + 1)};
         if (out < buffer.data())
@@ -102,34 +102,34 @@ struct I3dl2DelayLine
 
     std::vector<Common::FixedPoint<50, 14>> buffer{};
     Common::FixedPoint<50, 14> * buffer_end{};
-    s32 max_delay{};
+    int32_t max_delay{};
     Common::FixedPoint<50, 14> * input{};
     Common::FixedPoint<50, 14> * output{};
-    s32 delay{};
-    f32 wet_gain{};
+    int32_t delay{};
+    float wet_gain{};
 };
 
 struct I3dl2ReverbState
 {
-    static constexpr u32 MaxDelayLines = 4;
-    static constexpr u32 MaxDelayTaps = 20;
+    static constexpr uint32_t MaxDelayLines = 4;
+    static constexpr uint32_t MaxDelayTaps = 20;
 
-    f32 lowpass_0;
-    f32 lowpass_1;
-    f32 lowpass_2;
+    float lowpass_0;
+    float lowpass_1;
+    float lowpass_2;
     I3dl2DelayLine early_delay_line;
-    std::array<s32, MaxDelayTaps> early_tap_steps;
-    f32 early_gain;
-    f32 late_gain;
-    s32 early_to_late_taps;
+    std::array<int32_t, MaxDelayTaps> early_tap_steps;
+    float early_gain;
+    float late_gain;
+    int32_t early_to_late_taps;
     std::array<I3dl2DelayLine, MaxDelayLines> fdn_delay_lines;
     std::array<I3dl2DelayLine, MaxDelayLines> decay_delay_lines0;
     std::array<I3dl2DelayLine, MaxDelayLines> decay_delay_lines1;
-    f32 last_reverb_echo;
+    float last_reverb_echo;
     I3dl2DelayLine center_delay_line;
-    std::array<std::array<f32, 3>, MaxDelayLines> lowpass_coeff;
-    std::array<f32, MaxDelayLines> shelf_filter;
-    f32 dry_gain;
+    std::array<std::array<float, 3>, MaxDelayLines> lowpass_coeff;
+    std::array<float, MaxDelayLines> shelf_filter;
+    float dry_gain;
 };
 
 struct I3dl2ReverbCommand : CommandHeader
@@ -138,8 +138,8 @@ struct I3dl2ReverbCommand : CommandHeader
     void Process(const CommandListProcessor & processor);
     bool Verify(const CommandListProcessor & processor);
 
-    std::array<s16, MaxChannels> inputs;
-    std::array<s16, MaxChannels> outputs;
+    std::array<int16_t, MaxChannels> inputs;
+    std::array<int16_t, MaxChannels> outputs;
     I3dl2ReverbParameterVersion1 parameter;
     WorkbufferOffset state{NoWorkbufferOffset};
     CpuAddr workbuffer; // Unused

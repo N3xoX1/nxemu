@@ -3,16 +3,17 @@
 
 #pragma once
 
+#include <cstdint>
+
 #include "nxemu-audio/common/common.h"
-#include "yuzu_common/common_types.h"
 
 struct CommandListHeader
 {
-    u64 buffer_size;
-    u32 command_count;
-    WorkbufferOffset samples_buffer; // s32 samples
-    u64 samples_buffer_count;
-    s16 buffer_count;
-    u32 sample_count;
-    u32 sample_rate;
+    uint64_t buffer_size;
+    uint32_t command_count;
+    WorkbufferOffset samples_buffer; // int32_t samples
+    uint64_t samples_buffer_count;
+    int16_t buffer_count;
+    uint32_t sample_count;
+    uint32_t sample_rate;
 };

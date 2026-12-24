@@ -4,10 +4,10 @@
 #pragma once
 
 #include <array>
+#include <cstdint>
 
 #include "nxemu-audio/common/common.h"
 #include "nxemu-audio/renderer/upsampler/upsampler_state.h"
-#include "yuzu_common/common_types.h"
 
 namespace AudioCore::Renderer
 {
@@ -19,8 +19,8 @@ struct UpsamplerInfo
     std::array<UpsamplerState, MaxChannels> states{};
     AudioCore::Renderer::UpsamplerManager * manager{};
     CpuAddr samples_pos{};
-    u32 sample_count{};
-    u32 input_count{};
+    uint32_t sample_count{};
+    uint32_t input_count{};
     bool enabled{};
-    std::array<s16, MaxChannels> inputs{};
+    std::array<int16_t, MaxChannels> inputs{};
 };

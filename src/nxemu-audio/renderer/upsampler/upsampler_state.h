@@ -4,21 +4,21 @@
 #pragma once
 
 #include <array>
+#include <cstdint>
 
 #include "nxemu-audio/renderer/fixed_point.h"
-#include "yuzu_common/common_types.h"
 
 struct UpsamplerState
 {
-    static constexpr u16 HistorySize = 20;
+    static constexpr uint16_t HistorySize = 20;
 
     Common::FixedPoint<16, 16> ratio; // Output rate over input rate, e.g. 48000/32000 = 1.5
     std::array<Common::FixedPoint<24, 8>, HistorySize> history;
-    u16 window_size;
-    u16 history_output_index;
-    u16 history_input_index;
-    u16 history_start_index; // Always 0
-    u16 history_end_index;   // Always HistorySize
+    uint16_t window_size;
+    uint16_t history_output_index;
+    uint16_t history_input_index;
+    uint16_t history_start_index; // Always 0
+    uint16_t history_end_index;   // Always HistorySize
     bool initialized;
-    u8 sample_index; // e.g. 0-2 for 16K -> 48K
+    uint8_t sample_index; // e.g. 0-2 for 16K -> 48K
 };

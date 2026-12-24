@@ -3,11 +3,11 @@
 
 #pragma once
 
+#include <cstdint>
 #include <string>
 
 #include "nxemu-audio/renderer/command/icommand.h"
 #include "nxemu-audio/renderer/fixed_point.h"
-#include "yuzu_common/common_types.h"
 
 class CommandListProcessor;
 
@@ -18,8 +18,8 @@ struct DepopForMixBuffersCommand : CommandHeader
     void Process(const CommandListProcessor & processor);
     bool Verify(const CommandListProcessor & processor);
 
-    u32 input;
-    u32 count;
+    uint32_t input;
+    uint32_t count;
     Common::FixedPoint<49, 15> decay;
     WorkbufferOffset depop_buffer{NoWorkbufferOffset}; // Last sample of every mix buffer
 };

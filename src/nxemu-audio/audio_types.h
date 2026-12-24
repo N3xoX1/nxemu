@@ -1,8 +1,8 @@
 #pragma once
 
-#include "yuzu_common/common_types.h"
+#include <cstdint>
 
-enum class AudioEngine : u32
+enum class AudioEngine : uint32_t
 {
     Auto = 0,
     Cubeb,

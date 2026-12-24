@@ -4,44 +4,44 @@
 #pragma once
 
 #include <array>
+#include <cstdint>
 #include <string>
 
 #include "nxemu-audio/renderer/command/effect/effect_parameter_state.h"
 #include "nxemu-audio/renderer/command/icommand.h"
-#include "yuzu_common/common_types.h"
 
 class CommandListProcessor;
 
 struct CompressorParameterVersion2
 {
-    /* 0x00 */ std::array<s8, MaxChannels> inputs;
-    /* 0x06 */ std::array<s8, MaxChannels> outputs;
-    /* 0x0C */ s16 channel_count_max;
-    /* 0x0E */ s16 channel_count;
-    /* 0x10 */ s32 sample_rate;
-    /* 0x14 */ f32 threshold;
-    /* 0x18 */ f32 compressor_ratio;
-    /* 0x1C */ s32 attack_time;
-    /* 0x20 */ s32 release_time;
-    /* 0x24 */ f32 unk_24;
-    /* 0x28 */ f32 unk_28;
-    /* 0x2C */ f32 unk_2C;
-    /* 0x30 */ f32 out_gain;
+    /* 0x00 */ std::array<int8_t, MaxChannels> inputs;
+    /* 0x06 */ std::array<int8_t, MaxChannels> outputs;
+    /* 0x0C */ int16_t channel_count_max;
+    /* 0x0E */ int16_t channel_count;
+    /* 0x10 */ int32_t sample_rate;
+    /* 0x14 */ float threshold;
+    /* 0x18 */ float compressor_ratio;
+    /* 0x1C */ int32_t attack_time;
+    /* 0x20 */ int32_t release_time;
+    /* 0x24 */ float unk_24;
+    /* 0x28 */ float unk_28;
+    /* 0x2C */ float unk_2C;
+    /* 0x30 */ float out_gain;
     /* 0x34 */ EffectParameterState state;
     /* 0x35 */ bool makeup_gain_enabled;
 };
 
 struct CompressorState
 {
-    f32 unk_00;
-    f32 unk_04;
-    f32 unk_08;
-    f32 unk_0C;
-    f32 unk_10;
-    f32 unk_14;
-    f32 unk_18;
-    f32 makeup_gain;
-    f32 unk_20;
+    float unk_00;
+    float unk_04;
+    float unk_08;
+    float unk_0C;
+    float unk_10;
+    float unk_14;
+    float unk_18;
+    float makeup_gain;
+    float unk_20;
     char unk_24[0x1C];
 };
 
@@ -51,8 +51,8 @@ struct CompressorCommand : CommandHeader
     void Process(const CommandListProcessor & processor);
     bool Verify(const CommandListProcessor & processor);
 
-    std::array<s16, MaxChannels> inputs;
-    std::array<s16, MaxChannels> outputs;
+    std::array<int16_t, MaxChannels> inputs;
+    std::array<int16_t, MaxChannels> outputs;
     CompressorParameterVersion2 parameter;
     WorkbufferOffset state{NoWorkbufferOffset};
     CpuAddr workbuffer; // Unused

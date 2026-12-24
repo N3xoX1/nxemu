@@ -3,11 +3,11 @@
 
 #pragma once
 
+#include <cstdint>
 #include <span>
 #include <string>
 
 #include "nxemu-audio/renderer/command/icommand.h"
-#include "yuzu_common/common_types.h"
 
 class CommandListProcessor;
 
@@ -17,14 +17,14 @@ struct MixRampCommand : CommandHeader
     void Process(const CommandListProcessor & processor);
     bool Verify(const CommandListProcessor & processor);
 
-    u8 precision;
-    s16 input_index;
-    s16 output_index;
-    f32 prev_volume;
-    f32 volume;
+    uint8_t precision;
+    int16_t input_index;
+    int16_t output_index;
+    float prev_volume;
+    float volume;
     WorkbufferOffset previous_sample{NoWorkbufferOffset}; // For depopping
 };
 
 // Returns the last gained sample, for depopping.
-template <size_t Q>
-s32 ApplyMixRamp(std::span<s32> output, std::span<const s32> input, f32 volume_, f32 ramp_, u32 sample_count);
+template <uint32_t Q>
+int32_t ApplyMixRamp(std::span<int32_t> output, std::span<const int32_t> input, float volume_, float ramp_, uint32_t sample_count);

@@ -8,8 +8,8 @@
 #include "nxemu-audio/renderer/fixed_point.h"
 #include "yuzu_common/logging/log.h"
 
-template <size_t Q>
-static void ApplyLinearEnvelopeGain(std::span<s32> output, std::span<const s32> input, const f32 volume, const f32 ramp_, const u32 sample_count)
+template <uint32_t Q>
+static void ApplyLinearEnvelopeGain(std::span<int32_t> output, std::span<const int32_t> input, const float volume, const float ramp_, const uint32_t sample_count)
 {
     if (volume == 0.0f && ramp_ == 0.0f)
     {
@@ -22,7 +22,7 @@ static void ApplyLinearEnvelopeGain(std::span<s32> output, std::span<const s32> 
     else if (ramp_ == 0.0f)
     {
         const Common::FixedPoint<64 - Q, Q> gain{volume};
-        for (u32 i = 0; i < sample_count; i++)
+        for (uint32_t i = 0; i < sample_count; i++)
         {
             output[i] = (input[i] * gain).to_int();
         }
@@ -31,7 +31,7 @@ static void ApplyLinearEnvelopeGain(std::span<s32> output, std::span<const s32> 
     {
         Common::FixedPoint<64 - Q, Q> gain{volume};
         const Common::FixedPoint<64 - Q, Q> ramp{ramp_};
-        for (u32 i = 0; i < sample_count; i++)
+        for (uint32_t i = 0; i < sample_count; i++)
         {
             output[i] = (input[i] * gain).to_int();
             gain += ramp;
@@ -41,7 +41,7 @@ static void ApplyLinearEnvelopeGain(std::span<s32> output, std::span<const s32> 
 
 void VolumeRampCommand::Dump(const CommandListProcessor & processor, std::string & string)
 {
-    const f32 ramp{(volume - prev_volume) / static_cast<f32>(processor.sample_count)};
+    const float ramp{(volume - prev_volume) / static_cast<float>(processor.sample_count)};
     string += fmt::format("VolumeRampCommand");
     string += fmt::format("\n\tinput {:02X}", input_index);
     string += fmt::format("\n\toutput {:02X}", output_index);
@@ -53,9 +53,9 @@ void VolumeRampCommand::Dump(const CommandListProcessor & processor, std::string
 
 void VolumeRampCommand::Process(const CommandListProcessor & processor)
 {
-    std::span<s32> output{processor.mix_buffers.subspan(output_index * processor.sample_count, processor.sample_count)};
-    std::span<s32> input{processor.mix_buffers.subspan(input_index * processor.sample_count, processor.sample_count)};
-    const f32 ramp{(volume - prev_volume) / static_cast<f32>(processor.sample_count)};
+    std::span<int32_t> output{processor.mix_buffers.subspan(output_index * processor.sample_count, processor.sample_count)};
+    std::span<int32_t> input{processor.mix_buffers.subspan(input_index * processor.sample_count, processor.sample_count)};
+    const float ramp{(volume - prev_volume) / static_cast<float>(processor.sample_count)};
 
     if (input_index == output_index && prev_volume == 1.0f && ramp == 0.0f)
     {

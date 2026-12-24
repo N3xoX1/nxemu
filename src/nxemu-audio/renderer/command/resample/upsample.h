@@ -3,10 +3,10 @@
 
 #pragma once
 
+#include <cstdint>
 #include <string>
 
 #include "nxemu-audio/renderer/command/icommand.h"
-#include "yuzu_common/common_types.h"
 
 class CommandListProcessor;
 
@@ -18,9 +18,9 @@ struct UpsampleCommand : CommandHeader
 
     WorkbufferOffset samples_buffer{NoWorkbufferOffset};
     WorkbufferOffset inputs{NoWorkbufferOffset};
-    u32 buffer_count;
-    u32 unk_20; // Unused
-    u32 source_sample_count;
-    u32 source_sample_rate;
+    uint32_t buffer_count;
+    uint32_t unk_20; // Unused
+    uint32_t source_sample_count;
+    uint32_t source_sample_rate;
     WorkbufferOffset upsampler_info{NoWorkbufferOffset};
 };

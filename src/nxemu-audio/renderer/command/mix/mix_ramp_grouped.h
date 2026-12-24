@@ -4,10 +4,10 @@
 #pragma once
 
 #include <array>
+#include <cstdint>
 #include <string>
 
 #include "nxemu-audio/renderer/command/icommand.h"
-#include "yuzu_common/common_types.h"
 
 class CommandListProcessor;
 
@@ -17,11 +17,11 @@ struct MixRampGroupedCommand : CommandHeader
     void Process(const CommandListProcessor & processor);
     bool Verify(const CommandListProcessor & processor);
 
-    u8 precision;
-    u32 buffer_count;
-    std::array<s16, MaxMixBuffers> inputs;
-    std::array<s16, MaxMixBuffers> outputs;
-    std::array<f32, MaxMixBuffers> prev_volumes;
-    std::array<f32, MaxMixBuffers> volumes;
+    uint8_t precision;
+    uint32_t buffer_count;
+    std::array<int16_t, MaxMixBuffers> inputs;
+    std::array<int16_t, MaxMixBuffers> outputs;
+    std::array<float, MaxMixBuffers> prev_volumes;
+    std::array<float, MaxMixBuffers> volumes;
     WorkbufferOffset previous_samples{NoWorkbufferOffset}; // For depopping
 };

@@ -4,40 +4,40 @@
 #pragma once
 
 #include <array>
+#include <cstdint>
 #include <string>
 #include <vector>
 
 #include "nxemu-audio/renderer/command/effect/effect_parameter_state.h"
 #include "nxemu-audio/renderer/command/icommand.h"
 #include "nxemu-audio/renderer/fixed_point.h"
-#include "yuzu_common/common_types.h"
 
 class CommandListProcessor;
 
 struct ReverbParameterVersion2
 {
-    /* 0x00 */ std::array<s8, MaxChannels> inputs;
-    /* 0x06 */ std::array<s8, MaxChannels> outputs;
-    /* 0x0C */ u16 channel_count_max;
-    /* 0x0E */ u16 channel_count;
-    /* 0x10 */ u32 sample_rate;
-    /* 0x14 */ u32 early_mode;
-    /* 0x18 */ s32 early_gain;
-    /* 0x1C */ s32 pre_delay;
-    /* 0x20 */ s32 late_mode;
-    /* 0x24 */ s32 late_gain;
-    /* 0x28 */ s32 decay_time;
-    /* 0x2C */ s32 high_freq_decay_ratio;
-    /* 0x30 */ s32 colouration;
-    /* 0x34 */ s32 base_gain;
-    /* 0x38 */ s32 wet_gain;
-    /* 0x3C */ s32 dry_gain;
+    /* 0x00 */ std::array<int8_t, MaxChannels> inputs;
+    /* 0x06 */ std::array<int8_t, MaxChannels> outputs;
+    /* 0x0C */ uint16_t channel_count_max;
+    /* 0x0E */ uint16_t channel_count;
+    /* 0x10 */ uint32_t sample_rate;
+    /* 0x14 */ uint32_t early_mode;
+    /* 0x18 */ int32_t early_gain;
+    /* 0x1C */ int32_t pre_delay;
+    /* 0x20 */ int32_t late_mode;
+    /* 0x24 */ int32_t late_gain;
+    /* 0x28 */ int32_t decay_time;
+    /* 0x2C */ int32_t high_freq_decay_ratio;
+    /* 0x30 */ int32_t colouration;
+    /* 0x34 */ int32_t base_gain;
+    /* 0x38 */ int32_t wet_gain;
+    /* 0x3C */ int32_t dry_gain;
     /* 0x40 */ EffectParameterState state;
 };
 
 struct ReverbDelayLine
 {
-    void Initialize(const s32 delay_time, const f32 decay_rate)
+    void Initialize(const int32_t delay_time, const float decay_rate)
     {
         buffer.resize(delay_time + 1, 0);
         buffer_end = &buffer[delay_time];
@@ -48,7 +48,7 @@ struct ReverbDelayLine
         SetDelay(delay_time);
     }
 
-    void SetDelay(const s32 delay_time)
+    void SetDelay(const int32_t delay_time)
     {
         if (sample_count_max < delay_time)
         {
@@ -86,7 +86,7 @@ struct ReverbDelayLine
         }
     }
 
-    Common::FixedPoint<50, 14> TapOut(const s32 index) const
+    Common::FixedPoint<50, 14> TapOut(const int32_t index) const
     {
         const Common::FixedPoint<50, 14> * out{input - index};
         if (out < buffer.data())
@@ -100,8 +100,8 @@ struct ReverbDelayLine
         return *out;
     }
 
-    s32 sample_count{};
-    s32 sample_count_max{};
+    int32_t sample_count{};
+    int32_t sample_count_max{};
     std::vector<Common::FixedPoint<50, 14>> buffer{};
     Common::FixedPoint<50, 14> * buffer_end;
     Common::FixedPoint<50, 14> * input{};
@@ -111,16 +111,16 @@ struct ReverbDelayLine
 
 struct ReverbState
 {
-    static constexpr u32 MaxDelayLines = 4;
-    static constexpr u32 MaxDelayTaps = 10;
-    static constexpr u32 NumEarlyModes = 5;
-    static constexpr u32 NumLateModes = 5;
+    static constexpr uint32_t MaxDelayLines = 4;
+    static constexpr uint32_t MaxDelayTaps = 10;
+    static constexpr uint32_t NumEarlyModes = 5;
+    static constexpr uint32_t NumLateModes = 5;
 
     ReverbDelayLine pre_delay_line;
     ReverbDelayLine center_delay_line;
-    std::array<s32, MaxDelayTaps> early_delay_times;
+    std::array<int32_t, MaxDelayTaps> early_delay_times;
     std::array<Common::FixedPoint<50, 14>, MaxDelayTaps> early_gains;
-    s32 pre_delay_time;
+    int32_t pre_delay_time;
     std::array<ReverbDelayLine, MaxDelayLines> decay_delay_lines;
     std::array<ReverbDelayLine, MaxDelayLines> fdn_delay_lines;
     std::array<Common::FixedPoint<50, 14>, MaxDelayLines> hf_decay_gain;
@@ -134,8 +134,8 @@ struct ReverbCommand : CommandHeader
     void Process(const CommandListProcessor & processor);
     bool Verify(const CommandListProcessor & processor);
 
-    std::array<s16, MaxChannels> inputs;
-    std::array<s16, MaxChannels> outputs;
+    std::array<int16_t, MaxChannels> inputs;
+    std::array<int16_t, MaxChannels> outputs;
     ReverbParameterVersion2 parameter;
     WorkbufferOffset state{NoWorkbufferOffset};
     CpuAddr workbuffer; // Unused

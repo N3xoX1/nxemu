@@ -8,25 +8,25 @@
 #include "nxemu-audio/renderer/command/mix/depop_for_mix_buffers.h"
 #include "yuzu_common/logging/formatter.h"
 
-static s32 ApplyDepopMix(std::span<s32> output, const s32 depop_sample, Common::FixedPoint<49, 15> & decay_, const u32 sample_count)
+static int32_t ApplyDepopMix(std::span<int32_t> output, const int32_t depop_sample, Common::FixedPoint<49, 15> & decay_, const uint32_t sample_count)
 {
-    s32 sample{std::abs(depop_sample)};
-    s64 decay{decay_.to_raw()};
+    int32_t sample{std::abs(depop_sample)};
+    int64_t decay{decay_.to_raw()};
 
     if (depop_sample <= 0)
     {
-        for (u32 i = 0; i < sample_count; i++)
+        for (uint32_t i = 0; i < sample_count; i++)
         {
-            sample = static_cast<s32>((static_cast<s64>(sample) * decay) >> 15);
+            sample = static_cast<int32_t>((static_cast<int64_t>(sample) * decay) >> 15);
             output[i] -= sample;
         }
         return -sample;
     }
     else
     {
-        for (u32 i = 0; i < sample_count; i++)
+        for (uint32_t i = 0; i < sample_count; i++)
         {
-            sample = static_cast<s32>((static_cast<s64>(sample) * decay) >> 15);
+            sample = static_cast<int32_t>((static_cast<int64_t>(sample) * decay) >> 15);
             output[i] += sample;
         }
         return sample;
@@ -40,15 +40,15 @@ void DepopForMixBuffersCommand::Dump([[maybe_unused]] const CommandListProcessor
 
 void DepopForMixBuffersCommand::Process(const CommandListProcessor & processor)
 {
-    u32 end_index{std::min(processor.buffer_count, input + count)};
-    std::span<s32> depop_buff{processor.WorkbufferAt<s32>(depop_buffer), end_index};
+    uint32_t end_index{std::min(processor.buffer_count, input + count)};
+    std::span<int32_t> depop_buff{processor.WorkbufferAt<int32_t>(depop_buffer), end_index};
 
-    for (u32 index = input; index < end_index; index++)
+    for (uint32_t index = input; index < end_index; index++)
     {
-        const s32 depop_sample{depop_buff[index]};
+        const int32_t depop_sample{depop_buff[index]};
         if (depop_sample != 0)
         {
-            std::span<s32> input_buffer{processor.mix_buffers.subspan(index * processor.sample_count, processor.sample_count)};
+            std::span<int32_t> input_buffer{processor.mix_buffers.subspan(index * processor.sample_count, processor.sample_count)};
             depop_buff[index] = ApplyDepopMix(input_buffer, depop_sample, decay, processor.sample_count);
         }
     }

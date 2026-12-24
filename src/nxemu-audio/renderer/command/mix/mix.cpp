@@ -10,11 +10,11 @@
 #include "nxemu-audio/renderer/fixed_point.h"
 #include "yuzu_common/logging/log.h"
 
-template <size_t Q>
-static void ApplyMix(std::span<s32> output, std::span<const s32> input, const f32 volume_, const u32 sample_count)
+template <uint32_t Q>
+static void ApplyMix(std::span<int32_t> output, std::span<const int32_t> input, const float volume_, const uint32_t sample_count)
 {
     const Common::FixedPoint<64 - Q, Q> volume{volume_};
-    for (u32 i = 0; i < sample_count; i++)
+    for (uint32_t i = 0; i < sample_count; i++)
     {
         output[i] = (output[i] + input[i] * volume).to_int();
     }
@@ -31,8 +31,8 @@ void MixCommand::Dump([[maybe_unused]] const CommandListProcessor & processor, s
 
 void MixCommand::Process(const CommandListProcessor & processor)
 {
-    std::span<s32> output{processor.mix_buffers.subspan(output_index * processor.sample_count, processor.sample_count)};
-    std::span<s32> input{processor.mix_buffers.subspan(input_index * processor.sample_count, processor.sample_count)};
+    std::span<int32_t> output{processor.mix_buffers.subspan(output_index * processor.sample_count, processor.sample_count)};
+    std::span<int32_t> input{processor.mix_buffers.subspan(input_index * processor.sample_count, processor.sample_count)};
 
     if (volume == 0.0f)
     {

@@ -12,8 +12,8 @@
 void DepopPrepareCommand::Dump([[maybe_unused]] const CommandListProcessor & processor, std::string & string)
 {
     string += fmt::format("DepopPrepareCommand\n\tinputs: ");
-    const u32 count{std::min(buffer_count, static_cast<u32>(MaxMixBuffers))};
-    for (u32 i = 0; i < count; i++)
+    const uint32_t count{std::min(buffer_count, static_cast<uint32_t>(MaxMixBuffers))};
+    for (uint32_t i = 0; i < count; i++)
     {
         string += fmt::format("{:02X}, ", inputs[i]);
     }
@@ -22,12 +22,12 @@ void DepopPrepareCommand::Dump([[maybe_unused]] const CommandListProcessor & pro
 
 void DepopPrepareCommand::Process(const CommandListProcessor & processor)
 {
-    s32 * samples{processor.WorkbufferAt<s32>(previous_samples)};
-    s32 * buffer{processor.WorkbufferAt<s32>(depop_buffer)};
+    int32_t * samples{processor.WorkbufferAt<int32_t>(previous_samples)};
+    int32_t * buffer{processor.WorkbufferAt<int32_t>(depop_buffer)};
 
     // A negative input marks a mix buffer outside the depop buffer and is skipped.
-    const u32 count{std::min(buffer_count, static_cast<u32>(MaxMixBuffers))};
-    for (u32 i = 0; i < count; i++)
+    const uint32_t count{std::min(buffer_count, static_cast<uint32_t>(MaxMixBuffers))};
+    for (uint32_t i = 0; i < count; i++)
     {
         if (samples[i] && inputs[i] >= 0)
         {

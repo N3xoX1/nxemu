@@ -3,6 +3,7 @@
 
 #include <array>
 #include <chrono>
+#include <cstdint>
 
 #include "common/thread.h"
 #include "nxemu-audio/adsp/apps/opus/opus_decode_object.h"
@@ -11,24 +12,23 @@
 #include "nxemu-audio/adsp/apps/opus/shared_memory.h"
 #include "nxemu-audio/common/common.h"
 #include "yuzu_common/assert_format.h"
-#include "yuzu_common/common_types.h"
 #include "yuzu_common/logging/log.h"
 
 namespace
 {
-constexpr size_t OpusStreamCountMax = 255;
+constexpr uint32_t OpusStreamCountMax = 255;
 
-bool IsValidChannelCount(u32 channel_count)
+bool IsValidChannelCount(uint32_t channel_count)
 {
     return channel_count == 1 || channel_count == 2;
 }
 
-bool IsValidMultiStreamChannelCount(u32 channel_count)
+bool IsValidMultiStreamChannelCount(uint32_t channel_count)
 {
     return channel_count <= OpusStreamCountMax;
 }
 
-bool IsValidMultiStreamStreamCounts(s32 total_stream_count, s32 stereo_stream_count)
+bool IsValidMultiStreamStreamCounts(int32_t total_stream_count, int32_t stereo_stream_count)
 {
     return IsValidMultiStreamChannelCount(total_stream_count) && total_stream_count > 0 && stereo_stream_count >= 0 && stereo_stream_count <= total_stream_count;
 }
@@ -49,19 +49,19 @@ AdspOpusDecoder::~AdspOpusDecoder()
     }
 
     Send(MailboxDirection::DSP, Message::Shutdown);
-    u32 msg = Receive(MailboxDirection::Host);
+    uint32_t msg = Receive(MailboxDirection::Host);
     ASSERT_MSG(msg == Message::ShutdownOK, "Expected Opus shutdown code {}, got {}", Message::ShutdownOK, msg);
     main_thread.request_stop();
     main_thread.join();
     running = false;
 }
 
-void AdspOpusDecoder::Send(MailboxDirection dir, u32 message)
+void AdspOpusDecoder::Send(MailboxDirection dir, uint32_t message)
 {
     mailbox.Send(dir, std::move(message));
 }
 
-u32 AdspOpusDecoder::Receive(MailboxDirection dir, std::stop_token stop_token)
+uint32_t AdspOpusDecoder::Receive(MailboxDirection dir, std::stop_token stop_token)
 {
     return mailbox.Receive(dir, stop_token);
 }
@@ -87,7 +87,7 @@ void AdspOpusDecoder::Main(std::stop_token stop_token)
 
     while (!stop_token.stop_requested())
     {
-        u32 msg = Receive(MailboxDirection::DSP, stop_token);
+        uint32_t msg = Receive(MailboxDirection::DSP, stop_token);
         switch (msg)
         {
         case Shutdown:
@@ -96,7 +96,7 @@ void AdspOpusDecoder::Main(std::stop_token stop_token)
 
         case GetWorkBufferSize:
         {
-            s32 channel_count = static_cast<s32>(shared_memory->host_send_data[0]);
+            int32_t channel_count = static_cast<int32_t>(shared_memory->host_send_data[0]);
 
             ASSERT(IsValidChannelCount(channel_count));
 
@@ -107,10 +107,10 @@ void AdspOpusDecoder::Main(std::stop_token stop_token)
 
         case InitializeDecodeObject:
         {
-            u64 buffer = shared_memory->host_send_data[0];
-            u64 buffer_size = shared_memory->host_send_data[1];
-            s32 sample_rate = static_cast<s32>(shared_memory->host_send_data[2]);
-            s32 channel_count = static_cast<s32>(shared_memory->host_send_data[3]);
+            uint64_t buffer = shared_memory->host_send_data[0];
+            uint64_t buffer_size = shared_memory->host_send_data[1];
+            int32_t sample_rate = static_cast<int32_t>(shared_memory->host_send_data[2]);
+            int32_t channel_count = static_cast<int32_t>(shared_memory->host_send_data[3]);
 
             ASSERT(sample_rate >= 0);
             ASSERT(IsValidChannelCount(channel_count));
@@ -125,8 +125,8 @@ void AdspOpusDecoder::Main(std::stop_token stop_token)
 
         case ShutdownDecodeObject:
         {
-            u64 buffer = shared_memory->host_send_data[0];
-            [[maybe_unused]] u64 buffer_size = shared_memory->host_send_data[1];
+            uint64_t buffer = shared_memory->host_send_data[0];
+            [[maybe_unused]] uint64_t buffer_size = shared_memory->host_send_data[1];
 
             OpusDecodeObject & decoder_object = OpusDecodeObject::Initialize(buffer, buffer);
             shared_memory->dsp_return_data[0] = decoder_object.Shutdown();
@@ -137,20 +137,20 @@ void AdspOpusDecoder::Main(std::stop_token stop_token)
 
         case DecodeInterleaved:
         {
-            const u64 start_time = host.GlobalTimeUs();
+            const uint64_t start_time = host.GlobalTimeUs();
 
-            u64 buffer = shared_memory->host_send_data[0];
-            u64 input_data = shared_memory->host_send_data[1];
-            u64 input_data_size = shared_memory->host_send_data[2];
-            u64 output_data = shared_memory->host_send_data[3];
-            u64 output_data_size = shared_memory->host_send_data[4];
-            u32 final_range = static_cast<u32>(shared_memory->host_send_data[5]);
-            u64 reset_requested = shared_memory->host_send_data[6];
+            uint64_t buffer = shared_memory->host_send_data[0];
+            uint64_t input_data = shared_memory->host_send_data[1];
+            uint64_t input_data_size = shared_memory->host_send_data[2];
+            uint64_t output_data = shared_memory->host_send_data[3];
+            uint64_t output_data_size = shared_memory->host_send_data[4];
+            uint32_t final_range = static_cast<uint32_t>(shared_memory->host_send_data[5]);
+            uint64_t reset_requested = shared_memory->host_send_data[6];
 
-            u32 decoded_samples{0};
+            uint32_t decoded_samples{0};
 
             OpusDecodeObject & decoder_object = OpusDecodeObject::Initialize(buffer, buffer);
-            s32 error_code{OPUS_OK};
+            int32_t error_code{OPUS_OK};
             if (reset_requested)
             {
                 error_code = decoder_object.ResetDecoder();
@@ -169,7 +169,7 @@ void AdspOpusDecoder::Main(std::stop_token stop_token)
                 }
             }
 
-            const u64 end_time = host.GlobalTimeUs();
+            const uint64_t end_time = host.GlobalTimeUs();
             shared_memory->dsp_return_data[0] = error_code;
             shared_memory->dsp_return_data[1] = decoded_samples;
             shared_memory->dsp_return_data[2] = end_time - start_time;
@@ -180,24 +180,24 @@ void AdspOpusDecoder::Main(std::stop_token stop_token)
 
         case MapMemory:
         {
-            [[maybe_unused]] u64 buffer = shared_memory->host_send_data[0];
-            [[maybe_unused]] u64 buffer_size = shared_memory->host_send_data[1];
+            [[maybe_unused]] uint64_t buffer = shared_memory->host_send_data[0];
+            [[maybe_unused]] uint64_t buffer_size = shared_memory->host_send_data[1];
             Send(MailboxDirection::Host, Message::MapMemoryOK);
         }
         break;
 
         case UnmapMemory:
         {
-            [[maybe_unused]] u64 buffer = shared_memory->host_send_data[0];
-            [[maybe_unused]] u64 buffer_size = shared_memory->host_send_data[1];
+            [[maybe_unused]] uint64_t buffer = shared_memory->host_send_data[0];
+            [[maybe_unused]] uint64_t buffer_size = shared_memory->host_send_data[1];
             Send(MailboxDirection::Host, Message::UnmapMemoryOK);
         }
         break;
 
         case GetWorkBufferSizeForMultiStream:
         {
-            s32 total_stream_count = static_cast<s32>(shared_memory->host_send_data[0]);
-            s32 stereo_stream_count = static_cast<s32>(shared_memory->host_send_data[1]);
+            int32_t total_stream_count = static_cast<int32_t>(shared_memory->host_send_data[0]);
+            int32_t stereo_stream_count = static_cast<int32_t>(shared_memory->host_send_data[1]);
 
             ASSERT(IsValidMultiStreamStreamCounts(total_stream_count, stereo_stream_count));
 
@@ -208,15 +208,15 @@ void AdspOpusDecoder::Main(std::stop_token stop_token)
 
         case InitializeMultiStreamDecodeObject:
         {
-            u64 buffer = shared_memory->host_send_data[0];
-            u64 buffer_size = shared_memory->host_send_data[1];
-            s32 sample_rate = static_cast<s32>(shared_memory->host_send_data[2]);
-            s32 channel_count = static_cast<s32>(shared_memory->host_send_data[3]);
-            s32 total_stream_count = static_cast<s32>(shared_memory->host_send_data[4]);
-            s32 stereo_stream_count = static_cast<s32>(shared_memory->host_send_data[5]);
+            uint64_t buffer = shared_memory->host_send_data[0];
+            uint64_t buffer_size = shared_memory->host_send_data[1];
+            int32_t sample_rate = static_cast<int32_t>(shared_memory->host_send_data[2]);
+            int32_t channel_count = static_cast<int32_t>(shared_memory->host_send_data[3]);
+            int32_t total_stream_count = static_cast<int32_t>(shared_memory->host_send_data[4]);
+            int32_t stereo_stream_count = static_cast<int32_t>(shared_memory->host_send_data[5]);
             // Nintendo reads the mappings from &host_send_data[6], which is never set and has no
             // room for 255 channels. The host copies the game's mappings into channel_mapping.
-            u8 * mappings = shared_memory->channel_mapping.data();
+            uint8_t * mappings = shared_memory->channel_mapping.data();
 
             ASSERT(IsValidMultiStreamStreamCounts(total_stream_count, stereo_stream_count));
             ASSERT(sample_rate >= 0);
@@ -231,8 +231,8 @@ void AdspOpusDecoder::Main(std::stop_token stop_token)
 
         case ShutdownMultiStreamDecodeObject:
         {
-            u64 buffer = shared_memory->host_send_data[0];
-            [[maybe_unused]] u64 buffer_size = shared_memory->host_send_data[1];
+            uint64_t buffer = shared_memory->host_send_data[0];
+            [[maybe_unused]] uint64_t buffer_size = shared_memory->host_send_data[1];
 
             OpusMultiStreamDecodeObject & decoder_object = OpusMultiStreamDecodeObject::Initialize(buffer, buffer);
             shared_memory->dsp_return_data[0] = decoder_object.Shutdown();
@@ -243,20 +243,20 @@ void AdspOpusDecoder::Main(std::stop_token stop_token)
 
         case DecodeInterleavedForMultiStream:
         {
-            const u64 start_time = host.GlobalTimeUs();
+            const uint64_t start_time = host.GlobalTimeUs();
 
-            u64 buffer = shared_memory->host_send_data[0];
-            u64 input_data = shared_memory->host_send_data[1];
-            u64 input_data_size = shared_memory->host_send_data[2];
-            u64 output_data = shared_memory->host_send_data[3];
-            u64 output_data_size = shared_memory->host_send_data[4];
-            u32 final_range = static_cast<u32>(shared_memory->host_send_data[5]);
-            u64 reset_requested = shared_memory->host_send_data[6];
+            uint64_t buffer = shared_memory->host_send_data[0];
+            uint64_t input_data = shared_memory->host_send_data[1];
+            uint64_t input_data_size = shared_memory->host_send_data[2];
+            uint64_t output_data = shared_memory->host_send_data[3];
+            uint64_t output_data_size = shared_memory->host_send_data[4];
+            uint32_t final_range = static_cast<uint32_t>(shared_memory->host_send_data[5]);
+            uint64_t reset_requested = shared_memory->host_send_data[6];
 
-            u32 decoded_samples{0};
+            uint32_t decoded_samples{0};
 
             OpusMultiStreamDecodeObject & decoder_object = OpusMultiStreamDecodeObject::Initialize(buffer, buffer);
-            s32 error_code{OPUS_OK};
+            int32_t error_code{OPUS_OK};
             if (reset_requested)
             {
                 error_code = decoder_object.ResetDecoder();
@@ -275,7 +275,7 @@ void AdspOpusDecoder::Main(std::stop_token stop_token)
                 }
             }
 
-            const u64 end_time = host.GlobalTimeUs();
+            const uint64_t end_time = host.GlobalTimeUs();
             shared_memory->dsp_return_data[0] = error_code;
             shared_memory->dsp_return_data[1] = decoded_samples;
             shared_memory->dsp_return_data[2] = end_time - start_time;

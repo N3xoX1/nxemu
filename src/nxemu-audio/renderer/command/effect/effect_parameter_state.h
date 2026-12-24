@@ -3,9 +3,9 @@
 
 #pragma once
 
-#include "yuzu_common/common_types.h"
+#include <cstdint>
 
-enum class EffectParameterState : u8
+enum class EffectParameterState : uint8_t
 {
     Initialized,
     Updating,

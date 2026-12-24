@@ -3,6 +3,7 @@
 
 #pragma once
 
+#include <cstdint>
 #include <span>
 #include <string>
 
@@ -11,20 +12,19 @@
 
 #include "nxemu-audio/common/common.h"
 #include "nxemu-audio/renderer/command/command_list_header.h"
-#include "yuzu_common/common_types.h"
 
 class AudioSinkStream;
 
 class CommandListProcessor
 {
 public:
-    void Initialize(IAudioHost & host, IMemory & memory, u8 * workbuffer, u64 workbuffer_size, u64 offset, u64 size, AudioSinkStream * stream);
+    void Initialize(IAudioHost & host, IMemory & memory, uint8_t * workbuffer, uint64_t workbuffer_size, uint64_t offset, uint64_t size, AudioSinkStream * stream);
 
-    u32 GetRemainingCommandCount() const;
+    uint32_t GetRemainingCommandCount() const;
 
     AudioSinkStream * GetOutputSinkStream() const;
 
-    void Process(u32 session_id);
+    void Process(uint32_t session_id);
 
     template <typename T>
     T * WorkbufferAt(WorkbufferOffset offset) const
@@ -38,21 +38,21 @@ public:
 
     IAudioHost * host{};
     IMemory * memory{};
-    u8 * workbuffer{};
-    u64 workbuffer_size{};
+    uint8_t * workbuffer{};
+    uint64_t workbuffer_size{};
     AudioSinkStream * stream{};
     CommandListHeader * header{};
-    u8 * commands{};
-    u64 commands_buffer_size{};
-    u32 command_count{};
-    u32 sample_count{};
-    u32 target_sample_rate{};
-    std::span<s32> mix_buffers{};
-    u32 buffer_count{};
-    u32 processed_command_count{};
+    uint8_t * commands{};
+    uint64_t commands_buffer_size{};
+    uint32_t command_count{};
+    uint32_t sample_count{};
+    uint32_t target_sample_rate{};
+    std::span<int32_t> mix_buffers{};
+    uint32_t buffer_count{};
+    uint32_t processed_command_count{};
     // In microseconds
-    u64 start_time{};
-    u64 current_processing_time{};
-    u64 end_time{};
+    uint64_t start_time{};
+    uint64_t current_processing_time{};
+    uint64_t end_time{};
     std::string last_dump{}; // Only a changed list is dumped
 };

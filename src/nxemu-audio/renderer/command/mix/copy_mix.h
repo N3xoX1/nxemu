@@ -3,10 +3,10 @@
 
 #pragma once
 
+#include <cstdint>
 #include <string>
 
 #include "nxemu-audio/renderer/command/icommand.h"
-#include "yuzu_common/common_types.h"
 
 class CommandListProcessor;
 
@@ -16,6 +16,6 @@ struct CopyMixBufferCommand : CommandHeader
     void Process(const CommandListProcessor & processor);
     bool Verify(const CommandListProcessor & processor);
 
-    s16 input_index;
-    s16 output_index;
+    int16_t input_index;
+    int16_t output_index;
 };

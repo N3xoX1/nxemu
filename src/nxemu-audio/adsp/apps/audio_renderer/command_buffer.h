@@ -3,21 +3,22 @@
 
 #pragma once
 
+#include <cstdint>
+
 #include <nxemu-module-spec/cpu.h>
 
 #include "nxemu-audio/common/common.h"
-#include "yuzu_common/common_types.h"
 
 struct AdspCommandBuffer
 {
     // Set by the host
     IMemory * memory{};
-    u8 * workbuffer{};
-    u64 workbuffer_size{};
-    u64 offset{};
-    u64 size{};
+    uint8_t * workbuffer{};
+    uint64_t workbuffer_size{};
+    uint64_t offset{};
+    uint64_t size{};
     bool reset_buffer{};
     // Set by the DSP
-    u32 remaining_command_count{};
-    u64 render_time_taken_us{};
+    uint32_t remaining_command_count{};
+    uint64_t render_time_taken_us{};
 };

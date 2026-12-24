@@ -19,24 +19,24 @@ public:
     explicit CubebSink(std::string_view device_id);
     ~CubebSink() override;
 
-    AudioSinkStream * AcquireSinkStream(IAudioHost & host, u32 system_channels, const std::string & name, AudioStreamType type) override;
+    AudioSinkStream * AcquireSinkStream(IAudioHost & host, uint32_t system_channels, const std::string & name, AudioStreamType type) override;
 
     void CloseStream(AudioSinkStream * stream) override;
 
     void CloseStreams() override;
 
-    f32 GetDeviceVolume() const override;
+    float GetDeviceVolume() const override;
 
-    void SetDeviceVolume(f32 volume) override;
+    void SetDeviceVolume(float volume) override;
 
-    void SetSystemVolume(f32 volume) override;
+    void SetSystemVolume(float volume) override;
 
     PlayingChannels GetPlayingChannels() const override;
 
 protected:
-    u32 QueryHostChannels() override;
+    uint32_t QueryHostChannels() override;
     std::string OutputDeviceName() const override;
-    u32 ReopenPlayback(u32 channels) override;
+    uint32_t ReopenPlayback(uint32_t channels) override;
 
 private:
     cubeb * ctx{};
@@ -45,14 +45,14 @@ private:
     // Name of the chosen output device, empty when streams follow the system default
     std::string chosen_device;
     // Channels of the chosen output device at the last check
-    u32 chosen_device_channels{2};
+    uint32_t chosen_device_channels{2};
     // Guards sink_streams, which the output monitor walks
     mutable std::mutex streams_mutex;
     std::vector<AudioSinkStreamPtr> sink_streams{};
 
 #ifdef _WIN32
     // Cubeb required COM to be initialized multi-threaded on Windows
-    u32 com_init_result = 0;
+    uint32_t com_init_result = 0;
 #endif
 };
 

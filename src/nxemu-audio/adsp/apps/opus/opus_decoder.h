@@ -3,6 +3,7 @@
 
 #pragma once
 
+#include <cstdint>
 #include <memory>
 #include <thread>
 
@@ -10,12 +11,11 @@
 
 #include "nxemu-audio/adsp/apps/opus/shared_memory.h"
 #include "nxemu-audio/adsp/mailbox.h"
-#include "yuzu_common/common_types.h"
 
 class AdspOpusDecoder
 {
 public:
-    enum Message : u32
+    enum Message : uint32_t
     {
         Invalid = 0,
         Start = 1,
@@ -53,8 +53,8 @@ public:
         return running;
     }
 
-    void Send(MailboxDirection dir, u32 message);
-    u32 Receive(MailboxDirection dir, std::stop_token stop_token = {});
+    void Send(MailboxDirection dir, uint32_t message);
+    uint32_t Receive(MailboxDirection dir, std::stop_token stop_token = {});
 
     void SetSharedMemory(OpusSharedMemory & shared_memory_)
     {

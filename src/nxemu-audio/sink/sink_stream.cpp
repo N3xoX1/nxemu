@@ -5,6 +5,7 @@
 #include <array>
 #include <atomic>
 #include <cmath>
+#include <cstdint>
 #include <cstring>
 #include <limits>
 #include <memory>
@@ -16,28 +17,27 @@
 #include "nxemu-audio/common/common.h"
 #include "nxemu-audio/renderer/fixed_point.h"
 #include "nxemu-audio/sink/sink_stream.h"
-#include "yuzu_common/common_types.h"
 
 namespace
 {
 // Rounds to the nearest value: truncating would bias every sample towards zero.
-s16 Clamp(f32 sample)
+int16_t Clamp(float sample)
 {
-    constexpr f32 min = std::numeric_limits<s16>::min(), max = std::numeric_limits<s16>::max();
-    return static_cast<s16>(std::lrint(std::clamp(sample, min, max)));
+    constexpr float min = std::numeric_limits<int16_t>::min(), max = std::numeric_limits<int16_t>::max();
+    return static_cast<int16_t>(std::lrint(std::clamp(sample, min, max)));
 }
 
 // Writes frames of `in_channels` samples as frames of `out_channels` samples (2 or 6).
 // No upmix: a stereo source plays on the front speakers of a 5.1 output.
-void ConvertFrames(const s16 * in, u32 in_channels, s16 * out, u32 out_channels, std::size_t frames)
+void ConvertFrames(const int16_t * in, uint32_t in_channels, int16_t * out, uint32_t out_channels, uint64_t frames)
 {
     // Default 5.1 to stereo weights of the console: center and back -3 dB, LFE -12 dB.
-    constexpr f32 front = 1.0f, center = 0.707f, lfe = 0.251f, back = 0.707f;
-    for (std::size_t i = 0; i < frames; i++, in += in_channels, out += out_channels)
+    constexpr float front = 1.0f, center = 0.707f, lfe = 0.251f, back = 0.707f;
+    for (uint64_t i = 0; i < frames; i++, in += in_channels, out += out_channels)
     {
         if (out_channels == 2 && in_channels == 6)
         {
-            const f32 common = in[2] * center + in[3] * lfe;
+            const float common = in[2] * center + in[3] * lfe;
             out[0] = Clamp(in[0] * front + common + in[4] * back);
             out[1] = Clamp(in[1] * front + common + in[5] * back);
             continue;
@@ -48,7 +48,7 @@ void ConvertFrames(const s16 * in, u32 in_channels, s16 * out, u32 out_channels,
             out[1] = Clamp(in[1] * front + in[3] * back);
             continue;
         }
-        std::fill_n(out, out_channels, s16{0});
+        std::fill_n(out, out_channels, int16_t{0});
         switch (in_channels)
         {
         case 1:
@@ -68,7 +68,7 @@ void ConvertFrames(const s16 * in, u32 in_channels, s16 * out, u32 out_channels,
 }
 } // namespace
 
-void AudioSinkStream::AppendBuffer(AudioSinkBuffer & buffer, std::span<s16> samples)
+void AudioSinkStream::AppendBuffer(AudioSinkBuffer & buffer, std::span<int16_t> samples)
 {
     SCOPE_EXIT
     {
@@ -83,7 +83,7 @@ void AudioSinkStream::AppendBuffer(AudioSinkBuffer & buffer, std::span<s16> samp
 
     // Samples stay in the layout of the game; the callback converts them to the
     // device's, which can change while they wait.
-    const u32 channels = GetSystemChannels();
+    const uint32_t channels = GetSystemChannels();
     buffer.channels = channels;
     buffer.stored_frames = 0;
     if (channels == 0 || channels > MaxChannels)
@@ -92,39 +92,39 @@ void AudioSinkStream::AppendBuffer(AudioSinkBuffer & buffer, std::span<s16> samp
     }
     // The buffer keeps the length the game submitted: the played count must reach its end for
     // the game to get it back. Frames past the free room in the ring play as silence.
-    const std::size_t free_frames = (samples_buffer.Capacity() - samples_buffer.Size()) / channels;
-    buffer.stored_frames = std::min<u64>({buffer.frames, samples.size() / channels, free_frames});
+    const uint64_t free_frames = (samples_buffer.Capacity() - samples_buffer.Size()) / channels;
+    buffer.stored_frames = std::min<uint64_t>({buffer.frames, samples.size() / channels, free_frames});
     samples = samples.first(buffer.stored_frames * channels);
 
-    f32 user_volume = audioSettings.muted ? 0.0f : audioSettings.volume / 100.0f;
+    float user_volume = audioSettings.muted ? 0.0f : audioSettings.volume / 100.0f;
     if (user_volume > 1.0f)
     {
         user_volume = 0.6f + 20 * std::log10(user_volume);
     }
-    const f32 volume = system_volume * device_volume * user_volume;
+    const float volume = system_volume * device_volume * user_volume;
     if (volume != 1.0f)
     {
-        for (s16 & sample : samples)
+        for (int16_t & sample : samples)
         {
-            sample = Clamp(static_cast<f32>(sample) * volume);
+            sample = Clamp(static_cast<float>(sample) * volume);
         }
     }
 
     samples_buffer.Push(samples);
 }
 
-std::vector<s16> AudioSinkStream::ReleaseBuffer(u64 num_samples)
+std::vector<int16_t> AudioSinkStream::ReleaseBuffer(uint64_t num_samples)
 {
-    constexpr s32 min = std::numeric_limits<s16>::min();
-    constexpr s32 max = std::numeric_limits<s16>::max();
+    constexpr int32_t min = std::numeric_limits<int16_t>::min();
+    constexpr int32_t max = std::numeric_limits<int16_t>::max();
 
-    std::vector<s16> samples{samples_buffer.Pop(num_samples)};
+    std::vector<int16_t> samples{samples_buffer.Pop(num_samples)};
 
     // Mic input is very quiet, hence the extra factor of 8.
-    f32 volume{system_volume * device_volume * 8};
-    for (u32 i = 0; i < samples.size(); i++)
+    float volume{system_volume * device_volume * 8};
+    for (uint32_t i = 0; i < samples.size(); i++)
     {
-        samples[i] = static_cast<s16>(std::clamp(static_cast<s32>(static_cast<f32>(samples[i]) * volume), min, max));
+        samples[i] = static_cast<int16_t>(std::clamp(static_cast<int32_t>(static_cast<float>(samples[i]) * volume), min, max));
     }
 
     if (samples.size() < num_samples)
@@ -145,12 +145,12 @@ void AudioSinkStream::ClearQueue()
     playing_buffer.consumed = true;
 }
 
-void AudioSinkStream::ProcessAudioIn(std::span<const s16> input_buffer, std::size_t num_frames)
+void AudioSinkStream::ProcessAudioIn(std::span<const int16_t> input_buffer, uint64_t num_frames)
 {
-    const std::size_t num_channels = GetDeviceChannels();
-    const std::size_t frame_size = num_channels;
-    const std::size_t frame_size_bytes = frame_size * sizeof(s16);
-    size_t frames_written{0};
+    const uint64_t num_channels = GetDeviceChannels();
+    const uint64_t frame_size = num_channels;
+    const uint64_t frame_size_bytes = frame_size * sizeof(int16_t);
+    uint64_t frames_written{0};
 
     // Core timing is paused, so consuming buffers now would desync.
     if (host.IsPaused() || host.IsShuttingDown())
@@ -172,7 +172,7 @@ void AudioSinkStream::ProcessAudioIn(std::span<const s16> input_buffer, std::siz
             queued_buffers--;
         }
 
-        size_t frames_available{std::min<u64>(playing_buffer.frames - playing_buffer.frames_played, num_frames - frames_written)};
+        uint64_t frames_available{std::min<uint64_t>(playing_buffer.frames - playing_buffer.frames_played, num_frames - frames_written)};
 
         samples_buffer.Push(&input_buffer[frames_written * frame_size], frames_available * frame_size);
 
@@ -198,13 +198,13 @@ void AudioSinkStream::ProcessAudioIn(std::span<const s16> input_buffer, std::siz
     }
 }
 
-void AudioSinkStream::ProcessAudioOutAndRender(std::span<s16> output_buffer, std::size_t num_frames)
+void AudioSinkStream::ProcessAudioOutAndRender(std::span<int16_t> output_buffer, uint64_t num_frames)
 {
-    const std::size_t num_channels = GetDeviceChannels();
-    const std::size_t frame_size = num_channels;
-    const std::size_t frame_size_bytes = frame_size * sizeof(s16);
-    size_t frames_written{0};
-    size_t actual_frames_written{0};
+    const uint64_t num_channels = GetDeviceChannels();
+    const uint64_t frame_size = num_channels;
+    const uint64_t frame_size_bytes = frame_size * sizeof(int16_t);
+    uint64_t frames_written{0};
+    uint64_t actual_frames_written{0};
     if (num_frames == 0)
     {
         return;
@@ -223,7 +223,7 @@ void AudioSinkStream::ProcessAudioOutAndRender(std::span<s16> output_buffer, std
         }
 
         // Silence must cover the negotiated channel count, not a fixed six-sample array.
-        for (size_t i = frames_written; i < num_frames; i++)
+        for (uint64_t i = frames_written; i < num_frames; i++)
         {
             std::memset(&output_buffer[i * frame_size], 0, frame_size_bytes);
         }
@@ -240,12 +240,12 @@ void AudioSinkStream::ProcessAudioOutAndRender(std::span<s16> output_buffer, std
             {
                 // Underrun: fade last_frame out over ~5 ms, not hold a DC offset; a faster fall is
                 // itself a click, and resuming cross-fades from this level.
-                for (size_t i = frames_written; i < num_frames; i++)
+                for (uint64_t i = frames_written; i < num_frames; i++)
                 {
-                    for (size_t ch = 0; ch < frame_size; ch++)
+                    for (uint64_t ch = 0; ch < frame_size; ch++)
                     {
-                        const s32 s = last_frame[ch];
-                        last_frame[ch] = static_cast<s16>((s * 255) / 256);
+                        const int32_t s = last_frame[ch];
+                        last_frame[ch] = static_cast<int16_t>((s * 255) / 256);
                         output_buffer[i * frame_size + ch] = last_frame[ch];
                     }
                 }
@@ -262,31 +262,31 @@ void AudioSinkStream::ProcessAudioOutAndRender(std::span<s16> output_buffer, std
             release_cv.notify_one();
         }
 
-        size_t frames_available{std::min<u64>(playing_buffer.frames - playing_buffer.frames_played, num_frames - frames_written)};
+        uint64_t frames_available{std::min<uint64_t>(playing_buffer.frames - playing_buffer.frames_played, num_frames - frames_written)};
 
-        s16 * out = &output_buffer[frames_written * frame_size];
-        const u32 channels = playing_buffer.channels;
+        int16_t * out = &output_buffer[frames_written * frame_size];
+        const uint32_t channels = playing_buffer.channels;
         // Only the frames this buffer stored are read from the ring, so that the samples of the
         // next buffer stay for it.
-        const std::size_t stored_left = playing_buffer.stored_frames > playing_buffer.frames_played ? static_cast<std::size_t>(playing_buffer.stored_frames - playing_buffer.frames_played) : 0;
-        const std::size_t stored = std::min(frames_available, stored_left);
+        const uint64_t stored_left = playing_buffer.stored_frames > playing_buffer.frames_played ? static_cast<uint64_t>(playing_buffer.stored_frames - playing_buffer.frames_played) : 0;
+        const uint64_t stored = std::min(frames_available, stored_left);
         if (channels == frame_size)
         {
-            const std::size_t wanted = frames_available * frame_size;
-            const std::size_t read = samples_buffer.Pop(out, stored * frame_size);
-            std::fill(out + read, out + wanted, s16{0});
+            const uint64_t wanted = frames_available * frame_size;
+            const uint64_t read = samples_buffer.Pop(out, stored * frame_size);
+            std::fill(out + read, out + wanted, int16_t{0});
         }
         else
         {
-            const std::size_t chunk_frames = convert_buffer.size() / MaxChannels;
-            for (std::size_t done = 0; done < frames_available; done += chunk_frames)
+            const uint64_t chunk_frames = static_cast<uint64_t>(convert_buffer.size()) / MaxChannels;
+            for (uint64_t done = 0; done < frames_available; done += chunk_frames)
             {
-                const std::size_t frames = std::min(chunk_frames, frames_available - done);
-                const std::size_t from_ring = stored > done ? std::min(frames, stored - done) : 0;
-                const std::size_t wanted = frames * channels;
-                const std::size_t read = from_ring > 0 ? samples_buffer.Pop(convert_buffer.data(), from_ring * channels) : 0;
-                std::fill(convert_buffer.begin() + read, convert_buffer.begin() + wanted, s16{0});
-                ConvertFrames(convert_buffer.data(), channels, out + done * frame_size, static_cast<u32>(frame_size), frames);
+                const uint64_t frames = std::min(chunk_frames, frames_available - done);
+                const uint64_t from_ring = stored > done ? std::min(frames, stored - done) : 0;
+                const uint64_t wanted = frames * channels;
+                const uint64_t read = from_ring > 0 ? samples_buffer.Pop(convert_buffer.data(), from_ring * channels) : 0;
+                std::fill(convert_buffer.begin() + read, convert_buffer.begin() + wanted, int16_t{0});
+                ConvertFrames(convert_buffer.data(), channels, out + done * frame_size, static_cast<uint32_t>(frame_size), frames);
             }
         }
 
@@ -294,17 +294,17 @@ void AudioSinkStream::ProcessAudioOutAndRender(std::span<s16> output_buffer, std
         {
             // Short ~2 ms linear cross-fade from the decayed underrun level into the
             // resumed signal to eliminate step-discontinuity pops.
-            constexpr size_t FADE_FRAMES = 96;
-            const size_t ramp = std::min(frames_available, FADE_FRAMES);
-            const s32 denom = static_cast<s32>(ramp + 1);
-            for (size_t f = 0; f < ramp; ++f)
+            constexpr uint64_t FADE_FRAMES = 96;
+            const uint64_t ramp = std::min(frames_available, FADE_FRAMES);
+            const int32_t denom = static_cast<int32_t>(ramp + 1);
+            for (uint64_t f = 0; f < ramp; ++f)
             {
-                const s32 alpha = static_cast<s32>(f + 1);
-                for (size_t ch = 0; ch < frame_size; ++ch)
+                const int32_t alpha = static_cast<int32_t>(f + 1);
+                for (uint64_t ch = 0; ch < frame_size; ++ch)
                 {
-                    const s32 prev = last_frame[ch];
-                    const s32 curr = out[f * frame_size + ch];
-                    out[f * frame_size + ch] = static_cast<s16>(prev + ((curr - prev) * alpha) / denom);
+                    const int32_t prev = last_frame[ch];
+                    const int32_t curr = out[f * frame_size + ch];
+                    out[f * frame_size + ch] = static_cast<int16_t>(prev + ((curr - prev) * alpha) / denom);
                 }
             }
             had_underrun = false;
@@ -330,15 +330,15 @@ void AudioSinkStream::ProcessAudioOutAndRender(std::span<s16> output_buffer, std
     }
 }
 
-u64 AudioSinkStream::GetExpectedPlayedSampleCount()
+uint64_t AudioSinkStream::GetExpectedPlayedSampleCount()
 {
     std::scoped_lock lk{sample_count_lock};
     std::chrono::nanoseconds cur_time{std::chrono::nanoseconds{host.GlobalTimeNs()}};
     std::chrono::nanoseconds time_delta{cur_time - last_sample_count_update_time};
-    u64 exp_played_sample_count{min_played_sample_count + (TargetSampleRate * time_delta) / std::chrono::seconds{1}};
+    uint64_t exp_played_sample_count{min_played_sample_count + (TargetSampleRate * time_delta) / std::chrono::seconds{1}};
 
     // Add 15ms of latency in sample reporting to allow for some leeway in scheduler timings
-    return std::min<u64>(exp_played_sample_count, max_played_sample_count) + TargetSampleCount * 3;
+    return std::min<uint64_t>(exp_played_sample_count, max_played_sample_count) + TargetSampleCount * 3;
 }
 
 void AudioSinkStream::WaitFreeSpace(std::stop_token stop_token)
@@ -351,7 +351,7 @@ void AudioSinkStream::WaitFreeSpace(std::stop_token stop_token)
     }
 }
 
-void AudioSinkStream::ResetDeviceChannels(u32 channels)
+void AudioSinkStream::ResetDeviceChannels(uint32_t channels)
 {
     device_channels.store(channels, std::memory_order_relaxed);
     last_frame.fill(0);

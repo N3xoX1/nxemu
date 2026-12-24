@@ -14,9 +14,9 @@ void CopyMixBufferCommand::Dump([[maybe_unused]] const CommandListProcessor & pr
 
 void CopyMixBufferCommand::Process(const CommandListProcessor & processor)
 {
-    std::span<s32> output{processor.mix_buffers.subspan(output_index * processor.sample_count, processor.sample_count)};
-    std::span<s32> input{processor.mix_buffers.subspan(input_index * processor.sample_count, processor.sample_count)};
-    std::memcpy(output.data(), input.data(), processor.sample_count * sizeof(s32));
+    std::span<int32_t> output{processor.mix_buffers.subspan(output_index * processor.sample_count, processor.sample_count)};
+    std::span<int32_t> input{processor.mix_buffers.subspan(input_index * processor.sample_count, processor.sample_count)};
+    std::memcpy(output.data(), input.data(), processor.sample_count * sizeof(int32_t));
 }
 
 bool CopyMixBufferCommand::Verify(const CommandListProcessor & processor)

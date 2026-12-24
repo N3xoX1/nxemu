@@ -5,6 +5,7 @@
 
 #include <algorithm>
 #include <chrono>
+#include <cstdint>
 #include <mutex>
 #include <string>
 #include <string_view>
@@ -15,7 +16,6 @@
 #include "nxemu-audio/common/common.h"
 #include "nxemu-audio/sink/sink.h"
 #include "nxemu-audio/sink/sink_stream.h"
-#include "yuzu_common/common_types.h"
 
 class NullSinkStreamImpl final : public AudioSinkStream
 {
@@ -29,7 +29,7 @@ public:
     {
     }
 
-    void AppendBuffer(AudioSinkBuffer & buffer, std::span<s16>) override
+    void AppendBuffer(AudioSinkBuffer & buffer, std::span<int16_t>) override
     {
         // Queue only the buffer, for its timing: AppendBuffer would scale the samples in place, in
         // the game's own memory for audio out.
@@ -60,7 +60,7 @@ private:
     {
         Common::SetCurrentThreadName("NullSinkStream");
         constexpr std::chrono::microseconds period{TargetSampleCount * 1'000'000ULL / TargetSampleRate};
-        std::vector<s16> block(TargetSampleCount * GetDeviceChannels());
+        std::vector<int16_t> block(TargetSampleCount * GetDeviceChannels());
         std::chrono::steady_clock::time_point next = std::chrono::steady_clock::now();
         while (!stop_token.stop_requested())
         {
@@ -99,7 +99,7 @@ public:
     }
     ~NullSink() override = default;
 
-    AudioSinkStream * AcquireSinkStream(IAudioHost & host, u32 system_channels_, const std::string &, AudioStreamType type) override
+    AudioSinkStream * AcquireSinkStream(IAudioHost & host, uint32_t system_channels_, const std::string &, AudioStreamType type) override
     {
         AudioSinkStreamPtr & stream = sink_streams.emplace_back(std::make_unique<NullSinkStreamImpl>(host, type));
         stream->SetSystemChannels(system_channels_);
@@ -115,11 +115,11 @@ public:
     {
         sink_streams.clear();
     }
-    f32 GetDeviceVolume() const override
+    float GetDeviceVolume() const override
     {
         return device_volume;
     }
-    void SetDeviceVolume(f32 volume) override
+    void SetDeviceVolume(float volume) override
     {
         device_volume = volume;
         for (AudioSinkStreamPtr & stream : sink_streams)
@@ -127,7 +127,7 @@ public:
             stream->SetDeviceVolume(volume);
         }
     }
-    void SetSystemVolume(f32 volume) override
+    void SetSystemVolume(float volume) override
     {
         for (AudioSinkStreamPtr & stream : sink_streams)
         {

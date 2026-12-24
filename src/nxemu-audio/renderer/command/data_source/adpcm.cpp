@@ -15,7 +15,7 @@ void AdpcmDataSourceVersion1Command::Dump(const CommandListProcessor & processor
 
 void AdpcmDataSourceVersion1Command::Process(const CommandListProcessor & processor)
 {
-    std::span<s32> out_buffer{processor.mix_buffers.subspan(output_index * processor.sample_count, processor.sample_count)};
+    std::span<int32_t> out_buffer{processor.mix_buffers.subspan(output_index * processor.sample_count, processor.sample_count)};
 
     for (WaveBufferVersion2 & wave_buffer : wave_buffers)
     {
@@ -57,7 +57,7 @@ void AdpcmDataSourceVersion2Command::Dump(const CommandListProcessor & processor
 
 void AdpcmDataSourceVersion2Command::Process(const CommandListProcessor & processor)
 {
-    std::span<s32> out_buffer{processor.mix_buffers.subspan(output_index * processor.sample_count, processor.sample_count)};
+    std::span<int32_t> out_buffer{processor.mix_buffers.subspan(output_index * processor.sample_count, processor.sample_count)};
 
     DecodeFromWaveBuffersArgs args{
         .sample_format{SampleFormat::Adpcm},

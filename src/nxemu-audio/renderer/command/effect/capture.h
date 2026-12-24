@@ -3,10 +3,10 @@
 
 #pragma once
 
+#include <cstdint>
 #include <string>
 
 #include "nxemu-audio/renderer/command/icommand.h"
-#include "yuzu_common/common_types.h"
 
 class CommandListProcessor;
 
@@ -16,12 +16,12 @@ struct CaptureCommand : CommandHeader
     void Process(const CommandListProcessor & processor);
     bool Verify(const CommandListProcessor & processor);
 
-    s16 input;
-    s16 output;
+    int16_t input;
+    int16_t output;
     CpuAddr send_buffer_info;
     CpuAddr send_buffer;
-    u32 count_max;
-    u32 write_offset;
-    u32 update_count;
+    uint32_t count_max;
+    uint32_t write_offset;
+    uint32_t update_count;
     bool effect_enabled;
 };

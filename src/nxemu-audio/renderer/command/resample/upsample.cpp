@@ -8,41 +8,41 @@
 #include "nxemu-audio/renderer/upsampler/upsampler_info.h"
 #include "yuzu_common/logging/log.h"
 
-static void PushSample(UpsamplerState & state, s32 sample)
+static void PushSample(UpsamplerState & state, int32_t sample)
 {
     state.history[state.history_input_index] = sample;
-    state.history_input_index = static_cast<u16>((state.history_input_index + 1) % UpsamplerState::HistorySize);
-    state.history_output_index = static_cast<u16>((state.history_output_index + 1) % UpsamplerState::HistorySize);
+    state.history_input_index = static_cast<uint16_t>((state.history_input_index + 1) % UpsamplerState::HistorySize);
+    state.history_output_index = static_cast<uint16_t>((state.history_output_index + 1) % UpsamplerState::HistorySize);
 }
 
-static s32 InterpolateSample(const UpsamplerState & state, std::span<const Common::FixedPoint<17, 15>> coeffs1, std::span<const Common::FixedPoint<17, 15>> coeffs2)
+static int32_t InterpolateSample(const UpsamplerState & state, std::span<const Common::FixedPoint<17, 15>> coeffs1, std::span<const Common::FixedPoint<17, 15>> coeffs2)
 {
-    u16 output_index{state.history_output_index};
-    u64 result{0};
+    uint16_t output_index{state.history_output_index};
+    uint64_t result{0};
 
-    for (u32 coeff_index = 0; coeff_index < 10; coeff_index++)
+    for (uint32_t coeff_index = 0; coeff_index < 10; coeff_index++)
     {
-        result += static_cast<u64>(state.history[output_index].to_raw()) * coeffs1[coeff_index].to_raw();
+        result += static_cast<uint64_t>(state.history[output_index].to_raw()) * coeffs1[coeff_index].to_raw();
 
         output_index = output_index == state.history_start_index ? state.history_end_index : output_index - 1;
     }
 
-    output_index = static_cast<u16>((state.history_output_index + 1) % UpsamplerState::HistorySize);
+    output_index = static_cast<uint16_t>((state.history_output_index + 1) % UpsamplerState::HistorySize);
 
-    for (u32 coeff_index = 0; coeff_index < 10; coeff_index++)
+    for (uint32_t coeff_index = 0; coeff_index < 10; coeff_index++)
     {
-        result += static_cast<u64>(state.history[output_index].to_raw()) * coeffs2[coeff_index].to_raw();
+        result += static_cast<uint64_t>(state.history[output_index].to_raw()) * coeffs2[coeff_index].to_raw();
 
         output_index = output_index == state.history_end_index ? state.history_start_index : output_index + 1;
     }
 
-    return static_cast<s32>(result >> (8 + 15));
+    return static_cast<int32_t>(result >> (8 + 15));
 }
 
 // Input must be 8K, 16K or 32K; output is 48K.
-static void SrcProcessFrame(std::span<s32> output, std::span<const s32> input, const u32 target_sample_count, const u32 source_sample_count, UpsamplerState * state)
+static void SrcProcessFrame(std::span<int32_t> output, std::span<const int32_t> input, const uint32_t target_sample_count, const uint32_t source_sample_count, UpsamplerState * state)
 {
-    static constexpr u32 WindowSize = 10;
+    static constexpr uint32_t WindowSize = 10;
     static constexpr std::array<Common::FixedPoint<17, 15>, WindowSize> WindowedSinc1{
         0.95376587f,
         -0.12872314f,
@@ -147,13 +147,13 @@ static void SrcProcessFrame(std::span<s32> output, std::span<const s32> input, c
         return;
     }
 
-    u32 read_index{0};
+    uint32_t read_index{0};
 
     switch (state->ratio.to_int_floor())
     {
     // 40 -> 240
     case 6:
-        for (u32 write_index = 0; write_index < target_sample_count; write_index++)
+        for (uint32_t write_index = 0; write_index < target_sample_count; write_index++)
         {
             switch (state->sample_index)
             {
@@ -182,13 +182,13 @@ static void SrcProcessFrame(std::span<s32> output, std::span<const s32> input, c
                 output[write_index] = InterpolateSample(*state, WindowedSinc5, WindowedSinc1);
                 break;
             }
-            state->sample_index = static_cast<u8>((state->sample_index + 1) % 6);
+            state->sample_index = static_cast<uint8_t>((state->sample_index + 1) % 6);
         }
         break;
 
     // 80 -> 240
     case 3:
-        for (u32 write_index = 0; write_index < target_sample_count; write_index++)
+        for (uint32_t write_index = 0; write_index < target_sample_count; write_index++)
         {
             switch (state->sample_index)
             {
@@ -205,13 +205,13 @@ static void SrcProcessFrame(std::span<s32> output, std::span<const s32> input, c
                 output[write_index] = InterpolateSample(*state, WindowedSinc4, WindowedSinc2);
                 break;
             }
-            state->sample_index = static_cast<u8>((state->sample_index + 1) % 3);
+            state->sample_index = static_cast<uint8_t>((state->sample_index + 1) % 3);
         }
         break;
 
     // 160 -> 240
     default:
-        for (u32 write_index = 0; write_index < target_sample_count; write_index++)
+        for (uint32_t write_index = 0; write_index < target_sample_count; write_index++)
         {
             switch (state->sample_index)
             {
@@ -229,7 +229,7 @@ static void SrcProcessFrame(std::span<s32> output, std::span<const s32> input, c
                 output[write_index] = InterpolateSample(*state, WindowedSinc2, WindowedSinc4);
                 break;
             }
-            state->sample_index = static_cast<u8>((state->sample_index + 1) % 3);
+            state->sample_index = static_cast<uint8_t>((state->sample_index + 1) % 3);
         }
 
         break;
@@ -243,7 +243,7 @@ void UpsampleCommand::Dump([[maybe_unused]] const CommandListProcessor & process
     if (upsampler != nullptr)
     {
         string += fmt::format("\n\tUpsampler\n\t\tenabled {} sample count {}\n\tinputs: ", upsampler->enabled, upsampler->sample_count);
-        for (u32 i = 0; i < upsampler->input_count; i++)
+        for (uint32_t i = 0; i < upsampler->input_count; i++)
         {
             string += fmt::format("{:02X}, ", upsampler->inputs[i]);
         }
@@ -254,18 +254,18 @@ void UpsampleCommand::Dump([[maybe_unused]] const CommandListProcessor & process
 void UpsampleCommand::Process(const CommandListProcessor & processor)
 {
     UpsamplerInfo * const info{processor.WorkbufferAt<UpsamplerInfo>(upsampler_info)};
-    const u32 input_count{std::min(info->input_count, buffer_count)};
-    const std::span<const s16> inputs_{processor.WorkbufferAt<const s16>(inputs), input_count};
+    const uint32_t input_count{std::min(info->input_count, buffer_count)};
+    const std::span<const int16_t> inputs_{processor.WorkbufferAt<const int16_t>(inputs), input_count};
 
-    for (u32 i = 0; i < input_count; i++)
+    for (uint32_t i = 0; i < input_count; i++)
     {
-        const s16 channel{inputs_[i]};
+        const int16_t channel{inputs_[i]};
 
-        if (channel >= 0 && channel < static_cast<s16>(processor.buffer_count))
+        if (channel >= 0 && channel < static_cast<int16_t>(processor.buffer_count))
         {
             UpsamplerState * state{&info->states[i]};
-            std::span<s32> output{processor.WorkbufferAt<s32>(samples_buffer) + info->sample_count * channel, info->sample_count};
-            std::span<s32> input{processor.mix_buffers.subspan(channel * processor.sample_count, processor.sample_count)};
+            std::span<int32_t> output{processor.WorkbufferAt<int32_t>(samples_buffer) + info->sample_count * channel, info->sample_count};
+            std::span<int32_t> input{processor.mix_buffers.subspan(channel * processor.sample_count, processor.sample_count)};
 
             SrcProcessFrame(output, input, info->sample_count, source_sample_count, state);
         }

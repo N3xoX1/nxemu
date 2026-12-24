@@ -3,32 +3,33 @@
 
 #pragma once
 
+#include <cstdint>
+
 #include "nxemu-audio/common/common.h"
-#include "yuzu_common/common_types.h"
 
 struct WaveBufferVersion1
 {
     CpuAddr buffer;
-    u64 buffer_size;
-    u32 start_offset;
-    u32 end_offset;
+    uint64_t buffer_size;
+    uint32_t start_offset;
+    uint32_t end_offset;
     bool loop;
     bool stream_ended;
     CpuAddr context;
-    u64 context_size;
+    uint64_t context_size;
 };
 
 struct WaveBufferVersion2
 {
     CpuAddr buffer;
     CpuAddr context;
-    u64 buffer_size;
-    u64 context_size;
-    u32 start_offset;
-    u32 end_offset;
-    u32 loop_start_offset;
-    u32 loop_end_offset;
-    s32 loop_count;
+    uint64_t buffer_size;
+    uint64_t context_size;
+    uint32_t start_offset;
+    uint32_t end_offset;
+    uint32_t loop_start_offset;
+    uint32_t loop_end_offset;
+    int32_t loop_count;
     bool loop;
     bool stream_ended;
 };

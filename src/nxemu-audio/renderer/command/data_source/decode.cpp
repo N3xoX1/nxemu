@@ -13,14 +13,14 @@
 #include "yuzu_common/logging/log.h"
 #include <nxemu-module-spec/cpu.h>
 
-constexpr u32 TempBufferSize = 0x3F00;
-constexpr std::array<u8, 3> PitchBySrcQuality = {4, 8, 4};
+constexpr uint32_t TempBufferSize = 0x3F00;
+constexpr std::array<uint8_t, 3> PitchBySrcQuality = {4, 8, 4};
 
 template <typename T>
-static u32 DecodePcm(IMemory & memory, std::span<s16> out_buffer, const DecodeArg & req)
+static uint32_t DecodePcm(IMemory & memory, std::span<int16_t> out_buffer, const DecodeArg & req)
 {
-    constexpr s32 min{std::numeric_limits<s16>::min()};
-    constexpr s32 max{std::numeric_limits<s16>::max()};
+    constexpr int32_t min{std::numeric_limits<int16_t>::min()};
+    constexpr int32_t max{std::numeric_limits<int16_t>::max()};
 
     if (req.buffer == 0 || req.buffer_size == 0)
     {
@@ -32,28 +32,28 @@ static u32 DecodePcm(IMemory & memory, std::span<s16> out_buffer, const DecodeAr
         return 0;
     }
 
-    u32 samples_to_decode{std::min(req.samples_to_read, req.end_offset - req.start_offset - req.offset)};
-    u32 channel_count{static_cast<u32>(req.channel_count)};
+    uint32_t samples_to_decode{std::min(req.samples_to_read, req.end_offset - req.start_offset - req.offset)};
+    uint32_t channel_count{static_cast<uint32_t>(req.channel_count)};
 
     switch (req.channel_count)
     {
     default:
     {
-        const VAddr source{req.buffer + (((req.start_offset + req.offset) * channel_count) * sizeof(T))};
-        const u64 size{channel_count * samples_to_decode};
+        const CpuAddr source{req.buffer + (((req.start_offset + req.offset) * channel_count) * sizeof(T))};
+        const uint64_t size{channel_count * samples_to_decode};
 
         GuestMemory<IMemory, T, ::GuestMemoryFlags::UnsafeRead> samples(memory, source, size);
         if constexpr (std::is_floating_point_v<T>)
         {
-            for (u32 i = 0; i < samples_to_decode; i++)
+            for (uint32_t i = 0; i < samples_to_decode; i++)
             {
-                s32 sample{static_cast<s32>(samples[i * channel_count + req.target_channel] * std::numeric_limits<s16>::max())};
-                out_buffer[i] = static_cast<s16>(std::clamp(sample, min, max));
+                int32_t sample{static_cast<int32_t>(samples[i * channel_count + req.target_channel] * std::numeric_limits<int16_t>::max())};
+                out_buffer[i] = static_cast<int16_t>(std::clamp(sample, min, max));
             }
         }
         else
         {
-            for (u32 i = 0; i < samples_to_decode; i++)
+            for (uint32_t i = 0; i < samples_to_decode; i++)
             {
                 out_buffer[i] = samples[i * channel_count + req.target_channel];
             }
@@ -68,20 +68,20 @@ static u32 DecodePcm(IMemory & memory, std::span<s16> out_buffer, const DecodeAr
             return 0;
         }
 
-        const VAddr source{req.buffer + ((req.start_offset + req.offset) * sizeof(T))};
+        const CpuAddr source{req.buffer + ((req.start_offset + req.offset) * sizeof(T))};
         GuestMemory<IMemory, T, ::GuestMemoryFlags::UnsafeRead> samples(memory, source, samples_to_decode);
 
         if constexpr (std::is_floating_point_v<T>)
         {
-            for (u32 i = 0; i < samples_to_decode; i++)
+            for (uint32_t i = 0; i < samples_to_decode; i++)
             {
-                s32 sample{static_cast<s32>(samples[i * channel_count + req.target_channel] * std::numeric_limits<s16>::max())};
-                out_buffer[i] = static_cast<s16>(std::clamp(sample, min, max));
+                int32_t sample{static_cast<int32_t>(samples[i * channel_count + req.target_channel] * std::numeric_limits<int16_t>::max())};
+                out_buffer[i] = static_cast<int16_t>(std::clamp(sample, min, max));
             }
         }
         else
         {
-            std::memcpy(out_buffer.data(), samples.data(), samples_to_decode * sizeof(s16));
+            std::memcpy(out_buffer.data(), samples.data(), samples_to_decode * sizeof(int16_t));
         }
         break;
     }
@@ -89,21 +89,21 @@ static u32 DecodePcm(IMemory & memory, std::span<s16> out_buffer, const DecodeAr
     return samples_to_decode;
 }
 
-static s16 DecodeAdpcmSample(s32 code, u8 scale, s32 coeff0, s32 coeff1, s16 & yn0, s16 & yn1)
+static int16_t DecodeAdpcmSample(int32_t code, uint8_t scale, int32_t coeff0, int32_t coeff1, int16_t & yn0, int16_t & yn1)
 {
-    const s32 xn = code * (1 << scale);
-    const s32 prediction = coeff0 * yn0 + coeff1 * yn1;
-    const s32 sample = ((xn << 11) + 0x400 + prediction) >> 11;
-    const s32 saturated = std::clamp<s32>(sample, -0x8000, 0x7FFF);
+    const int32_t xn = code * (1 << scale);
+    const int32_t prediction = coeff0 * yn0 + coeff1 * yn1;
+    const int32_t sample = ((xn << 11) + 0x400 + prediction) >> 11;
+    const int32_t saturated = std::clamp<int32_t>(sample, -0x8000, 0x7FFF);
     yn1 = yn0;
-    yn0 = static_cast<s16>(saturated);
+    yn0 = static_cast<int16_t>(saturated);
     return yn0;
 }
 
-static u32 DecodeAdpcm(IMemory & memory, std::span<s16> out_buffer, const DecodeArg & req)
+static uint32_t DecodeAdpcm(IMemory & memory, std::span<int16_t> out_buffer, const DecodeArg & req)
 {
-    constexpr u32 SamplesPerFrame{14};
-    constexpr u32 NibblesPerFrame{16};
+    constexpr uint32_t SamplesPerFrame{14};
+    constexpr uint32_t NibblesPerFrame{16};
 
     if (req.buffer == 0 || req.buffer_size == 0)
     {
@@ -115,7 +115,7 @@ static u32 DecodeAdpcm(IMemory & memory, std::span<s16> out_buffer, const Decode
         return 0;
     }
 
-    u32 end{(req.end_offset % SamplesPerFrame) + NibblesPerFrame * (req.end_offset / SamplesPerFrame)};
+    uint32_t end{(req.end_offset % SamplesPerFrame) + NibblesPerFrame * (req.end_offset / SamplesPerFrame)};
     if (req.end_offset % SamplesPerFrame)
     {
         end += 3;
@@ -130,36 +130,36 @@ static u32 DecodeAdpcm(IMemory & memory, std::span<s16> out_buffer, const Decode
         return 0;
     }
 
-    u32 start_pos{req.start_offset + req.offset};
-    u32 samples_to_process{std::min(req.end_offset - start_pos, req.samples_to_read)};
+    uint32_t start_pos{req.start_offset + req.offset};
+    uint32_t samples_to_process{std::min(req.end_offset - start_pos, req.samples_to_read)};
     if (samples_to_process == 0)
     {
         return 0;
     }
 
-    u32 samples_to_read{samples_to_process};
-    u32 samples_remaining_in_frame{start_pos % SamplesPerFrame};
-    u32 position_in_frame{(start_pos / SamplesPerFrame) * NibblesPerFrame + samples_remaining_in_frame};
+    uint32_t samples_to_read{samples_to_process};
+    uint32_t samples_remaining_in_frame{start_pos % SamplesPerFrame};
+    uint32_t position_in_frame{(start_pos / SamplesPerFrame) * NibblesPerFrame + samples_remaining_in_frame};
 
     if (samples_remaining_in_frame)
     {
         position_in_frame += 2;
     }
 
-    const u32 size{std::max((samples_to_process / 8U) * SamplesPerFrame, 8U)};
-    GuestMemory<IMemory, u8, ::GuestMemoryFlags::UnsafeRead> wavebuffer(memory, req.buffer + position_in_frame / 2, size);
+    const uint32_t size{std::max((samples_to_process / 8U) * SamplesPerFrame, 8U)};
+    GuestMemory<IMemory, uint8_t, ::GuestMemoryFlags::UnsafeRead> wavebuffer(memory, req.buffer + position_in_frame / 2, size);
 
     VoiceState::AdpcmContext * context{req.adpcm_context};
-    u16 header{context->header};
-    u8 coeff_index{static_cast<u8>((header >> 4U) & 0x7U)};
-    u8 scale{static_cast<u8>(header & 0xFU)};
-    s32 coeff0{req.coefficients[coeff_index * 2 + 0]};
-    s32 coeff1{req.coefficients[coeff_index * 2 + 1]};
+    uint16_t header{context->header};
+    uint8_t coeff_index{static_cast<uint8_t>((header >> 4U) & 0x7U)};
+    uint8_t scale{static_cast<uint8_t>(header & 0xFU)};
+    int32_t coeff0{req.coefficients[coeff_index * 2 + 0]};
+    int32_t coeff1{req.coefficients[coeff_index * 2 + 1]};
 
-    s16 yn0{context->yn0};
-    s16 yn1{context->yn1};
+    int16_t yn0{context->yn0};
+    int16_t yn1{context->yn1};
 
-    static constexpr std::array<s32, 16> Steps{
+    static constexpr std::array<int32_t, 16> Steps{
         0,
         1,
         2,
@@ -178,8 +178,8 @@ static u32 DecodeAdpcm(IMemory & memory, std::span<s16> out_buffer, const Decode
         -1,
     };
 
-    u32 read_index{0};
-    u32 write_index{0};
+    uint32_t read_index{0};
+    uint32_t write_index{0};
 
     while (samples_to_read > 0)
     {
@@ -194,10 +194,10 @@ static u32 DecodeAdpcm(IMemory & memory, std::span<s16> out_buffer, const Decode
 
             if (samples_to_read >= SamplesPerFrame)
             {
-                for (u32 i = 0; i < SamplesPerFrame / 2; i++)
+                for (uint32_t i = 0; i < SamplesPerFrame / 2; i++)
                 {
-                    s32 code0{Steps[(wavebuffer[read_index] >> 4) & 0xF]};
-                    s32 code1{Steps[wavebuffer[read_index] & 0xF]};
+                    int32_t code0{Steps[(wavebuffer[read_index] >> 4) & 0xF]};
+                    int32_t code1{Steps[wavebuffer[read_index] & 0xF]};
                     read_index++;
 
                     out_buffer[write_index++] = DecodeAdpcmSample(code0, scale, coeff0, coeff1, yn0, yn1);
@@ -210,7 +210,7 @@ static u32 DecodeAdpcm(IMemory & memory, std::span<s16> out_buffer, const Decode
             }
         }
 
-        u8 code{wavebuffer[read_index]};
+        uint8_t code{wavebuffer[read_index]};
         if (position_in_frame & 1)
         {
             code &= 0xF;
@@ -234,7 +234,7 @@ static u32 DecodeAdpcm(IMemory & memory, std::span<s16> out_buffer, const Decode
     return samples_to_process;
 }
 
-static void EndWaveBuffer(VoiceState & voice_state, const WaveBufferVersion2 & wavebuffer, u32 & index, u64 & played_samples, u32 & consumed)
+static void EndWaveBuffer(VoiceState & voice_state, const WaveBufferVersion2 & wavebuffer, uint32_t & index, uint64_t & played_samples, uint32_t & consumed)
 {
     voice_state.wave_buffer_valid[index] = false;
     voice_state.loop_count = 0;
@@ -251,10 +251,10 @@ static void EndWaveBuffer(VoiceState & voice_state, const WaveBufferVersion2 & w
 void DecodeFromWaveBuffers(IMemory & memory, const DecodeFromWaveBuffersArgs & args)
 {
     VoiceState & voice_state{*args.voice_state};
-    u32 remaining_sample_count{args.sample_count};
+    uint32_t remaining_sample_count{args.sample_count};
     Common::FixedPoint<49, 15> fraction{voice_state.fraction};
 
-    const Common::FixedPoint<49, 15> sample_rate_ratio{Common::FixedPoint<49, 15>((f32)args.source_sample_rate / (f32)args.target_sample_rate * (f32)args.pitch)};
+    const Common::FixedPoint<49, 15> sample_rate_ratio{Common::FixedPoint<49, 15>((float)args.source_sample_rate / (float)args.target_sample_rate * (float)args.pitch)};
 
     // Guest pitch and rates can give a zero ratio, which would divide by zero below, or a
     // negative one, which would read backwards.
@@ -270,42 +270,42 @@ void DecodeFromWaveBuffers(IMemory & memory, const DecodeFromWaveBuffersArgs & a
         return;
     }
 
-    u8 pitch{PitchBySrcQuality[static_cast<u32>(args.src_quality)]};
-    if (static_cast<u32>(pitch + size_required.to_int_floor()) > TempBufferSize)
+    uint8_t pitch{PitchBySrcQuality[static_cast<uint32_t>(args.src_quality)]};
+    if (static_cast<uint32_t>(pitch + size_required.to_int_floor()) > TempBufferSize)
     {
         return;
     }
 
-    u32 max_remaining_sample_count{((Common::FixedPoint<17, 15>(TempBufferSize) - fraction) / sample_rate_ratio).to_uint_floor()};
+    uint32_t max_remaining_sample_count{((Common::FixedPoint<17, 15>(TempBufferSize) - fraction) / sample_rate_ratio).to_uint_floor()};
     max_remaining_sample_count = std::min(max_remaining_sample_count, remaining_sample_count);
 
-    u32 wavebuffers_consumed{voice_state.wave_buffers_consumed};
-    u32 wavebuffer_index{voice_state.wave_buffer_index};
-    u64 played_sample_count{voice_state.played_sample_count};
+    uint32_t wavebuffers_consumed{voice_state.wave_buffers_consumed};
+    uint32_t wavebuffer_index{voice_state.wave_buffer_index};
+    uint64_t played_sample_count{voice_state.played_sample_count};
 
     bool is_buffer_starved{false};
-    u32 offset{voice_state.offset};
+    uint32_t offset{voice_state.offset};
 
-    std::span<s32> output_buffer{args.output};
-    std::array<s16, TempBufferSize> temp_buffer{};
+    std::span<int32_t> output_buffer{args.output};
+    std::array<int16_t, TempBufferSize> temp_buffer{};
 
     while (remaining_sample_count > 0)
     {
-        const u32 samples_to_write{std::min(remaining_sample_count, max_remaining_sample_count)};
-        const u32 samples_to_read{(fraction + samples_to_write * sample_rate_ratio).to_uint_floor()};
+        const uint32_t samples_to_write{std::min(remaining_sample_count, max_remaining_sample_count)};
+        const uint32_t samples_to_read{(fraction + samples_to_write * sample_rate_ratio).to_uint_floor()};
 
-        u32 temp_buffer_pos{0};
+        uint32_t temp_buffer_pos{0};
 
         if (!args.IsVoicePitchAndSrcSkippedSupported)
         {
-            for (u32 i = 0; i < pitch; i++)
+            for (uint32_t i = 0; i < pitch; i++)
             {
                 temp_buffer[i] = voice_state.sample_history[i];
             }
             temp_buffer_pos = pitch;
         }
 
-        u32 samples_read{0};
+        uint32_t samples_read{0};
         while (samples_read < samples_to_read)
         {
             if (wavebuffer_index >= MaxWaveBuffers)
@@ -329,8 +329,8 @@ void DecodeFromWaveBuffers(IMemory & memory, const DecodeFromWaveBuffersArgs & a
                 memory.ReadBlockUnsafe(wavebuffer.context, &voice_state.adpcm_context, wavebuffer.context_size);
             }
 
-            u32 start_offset{wavebuffer.start_offset};
-            u32 end_offset{wavebuffer.end_offset};
+            uint32_t start_offset{wavebuffer.start_offset};
+            uint32_t end_offset{wavebuffer.end_offset};
 
             if (wavebuffer.loop && voice_state.loop_count > 0 && wavebuffer.loop_start_offset <= wavebuffer.loop_end_offset)
             {
@@ -351,16 +351,16 @@ void DecodeFromWaveBuffers(IMemory & memory, const DecodeFromWaveBuffersArgs & a
                 .samples_to_read{samples_to_read - samples_read},
             };
 
-            s32 samples_decoded{0};
+            int32_t samples_decoded{0};
 
             switch (args.sample_format)
             {
             case SampleFormat::PcmInt16:
-                samples_decoded = DecodePcm<s16>(memory, {&temp_buffer[temp_buffer_pos], TempBufferSize - temp_buffer_pos}, decode_arg);
+                samples_decoded = DecodePcm<int16_t>(memory, {&temp_buffer[temp_buffer_pos], TempBufferSize - temp_buffer_pos}, decode_arg);
                 break;
 
             case SampleFormat::PcmFloat:
-                samples_decoded = DecodePcm<f32>(memory, {&temp_buffer[temp_buffer_pos], TempBufferSize - temp_buffer_pos}, decode_arg);
+                samples_decoded = DecodePcm<float>(memory, {&temp_buffer[temp_buffer_pos], TempBufferSize - temp_buffer_pos}, decode_arg);
                 break;
 
             case SampleFormat::Adpcm:
@@ -372,7 +372,7 @@ void DecodeFromWaveBuffers(IMemory & memory, const DecodeFromWaveBuffersArgs & a
             break;
 
             default:
-                LOG_ERROR(Service_Audio, "Invalid sample format to decode {}", static_cast<u32>(args.sample_format));
+                LOG_ERROR(Service_Audio, "Invalid sample format to decode {}", static_cast<uint32_t>(args.sample_format));
                 samples_decoded = 0;
                 break;
             }
@@ -419,18 +419,18 @@ void DecodeFromWaveBuffers(IMemory & memory, const DecodeFromWaveBuffersArgs & a
             {
                 LOG_ERROR(Service_Audio, "Attempting to write past the end of output buffer!");
             }
-            for (u32 i = 0; i < samples_read; i++)
+            for (uint32_t i = 0; i < samples_read; i++)
             {
                 output_buffer[i] = temp_buffer[i];
             }
         }
         else
         {
-            std::memset(&temp_buffer[temp_buffer_pos], 0, (samples_to_read - samples_read) * sizeof(s16));
+            std::memset(&temp_buffer[temp_buffer_pos], 0, (samples_to_read - samples_read) * sizeof(int16_t));
 
             Resample(output_buffer, temp_buffer, sample_rate_ratio, fraction, samples_to_write, args.src_quality);
 
-            std::memcpy(voice_state.sample_history.data(), &temp_buffer[samples_to_read], pitch * sizeof(s16));
+            std::memcpy(voice_state.sample_history.data(), &temp_buffer[samples_to_read], pitch * sizeof(int16_t));
         }
 
         remaining_sample_count -= samples_to_write;

@@ -6,22 +6,22 @@
 
 namespace
 {
-bool IsValidChannelCount(u32 channel_count)
+bool IsValidChannelCount(uint32_t channel_count)
 {
     return channel_count == 1 || channel_count == 2;
 }
 } // namespace
 
-u32 OpusDecodeObject::GetWorkBufferSize(u32 channel_count)
+uint32_t OpusDecodeObject::GetWorkBufferSize(uint32_t channel_count)
 {
     if (!IsValidChannelCount(channel_count))
     {
         return 0;
     }
-    return static_cast<u32>(sizeof(OpusDecodeObject)) + opus_decoder_get_size(channel_count);
+    return static_cast<uint32_t>(sizeof(OpusDecodeObject)) + opus_decoder_get_size(channel_count);
 }
 
-OpusDecodeObject & OpusDecodeObject::Initialize(u64 buffer, u64 buffer2)
+OpusDecodeObject & OpusDecodeObject::Initialize(uint64_t buffer, uint64_t buffer2)
 {
     OpusDecodeObject * new_decoder = reinterpret_cast<OpusDecodeObject *>(buffer);
     OpusDecodeObject * comparison = reinterpret_cast<OpusDecodeObject *>(buffer2);
@@ -41,7 +41,7 @@ OpusDecodeObject & OpusDecodeObject::Initialize(u64 buffer, u64 buffer2)
     return *new_decoder;
 }
 
-s32 OpusDecodeObject::InitializeDecoder(u32 sample_rate, u32 channel_count)
+int32_t OpusDecodeObject::InitializeDecoder(uint32_t sample_rate, uint32_t channel_count)
 {
     if (!state_valid)
     {
@@ -56,7 +56,7 @@ s32 OpusDecodeObject::InitializeDecoder(u32 sample_rate, u32 channel_count)
     // libopus keeps its decoder struct opaque and the game gives no allocation, so the decoder
     // lives in the work buffer right after this object; GetWorkBufferSize reserves the room.
     decoder = (LibOpusDecoder *)(this + 1);
-    s32 ret = opus_decoder_init(decoder, sample_rate, channel_count);
+    int32_t ret = opus_decoder_init(decoder, sample_rate, channel_count);
     if (ret == OPUS_OK)
     {
         magic = DecodeObjectMagic;
@@ -68,7 +68,7 @@ s32 OpusDecodeObject::InitializeDecoder(u32 sample_rate, u32 channel_count)
     return ret;
 }
 
-s32 OpusDecodeObject::Shutdown()
+int32_t OpusDecodeObject::Shutdown()
 {
     if (!state_valid)
     {
@@ -87,12 +87,12 @@ s32 OpusDecodeObject::Shutdown()
     return OPUS_OK;
 }
 
-s32 OpusDecodeObject::ResetDecoder()
+int32_t OpusDecodeObject::ResetDecoder()
 {
     return opus_decoder_ctl(decoder, OPUS_RESET_STATE);
 }
 
-s32 OpusDecodeObject::Decode(u32 & out_sample_count, u64 output_data, u64 output_data_size, u64 input_data, u64 input_data_size)
+int32_t OpusDecodeObject::Decode(uint32_t & out_sample_count, uint64_t output_data, uint64_t output_data_size, uint64_t input_data, uint64_t input_data_size)
 {
     ASSERT(initialized);
     out_sample_count = 0;
@@ -102,7 +102,7 @@ s32 OpusDecodeObject::Decode(u32 & out_sample_count, u64 output_data, u64 output
         return OPUS_INVALID_STATE;
     }
 
-    s32 ret_code_or_samples = opus_decode(decoder, reinterpret_cast<const u8 *>(input_data), static_cast<opus_int32>(input_data_size), reinterpret_cast<opus_int16 *>(output_data), static_cast<opus_int32>(output_data_size), 0);
+    int32_t ret_code_or_samples = opus_decode(decoder, reinterpret_cast<const uint8_t *>(input_data), static_cast<opus_int32>(input_data_size), reinterpret_cast<opus_int16 *>(output_data), static_cast<opus_int32>(output_data_size), 0);
 
     if (ret_code_or_samples < OPUS_OK)
     {
