@@ -124,8 +124,18 @@ inline LoadResult Load(const std::filesystem::path& filename, std::span<const ch
 #ifdef _WIN32
     // A replacement may open the old file for deletion while a reader is opening it.
     // Share delete access so the reader can finish reading its original file handle.
-    HANDLE raw = CreateFileW(filename.c_str(), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE |
-                             FILE_SHARE_DELETE, nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+    // The replacement itself makes the name fail to open for a moment: try again before
+    // treating a cache another instance is saving as missing.
+    constexpr int MaxAttempts = 20;
+    HANDLE raw = INVALID_HANDLE_VALUE;
+    for (int attempt = 0; attempt < MaxAttempts; ++attempt) {
+        raw = CreateFileW(filename.c_str(), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE |
+                          FILE_SHARE_DELETE, nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+        if (raw != INVALID_HANDLE_VALUE) break;
+        const DWORD error = GetLastError();
+        if (error != ERROR_ACCESS_DENIED && error != ERROR_SHARING_VIOLATION) break;
+        Sleep(1);
+    }
     if (raw == INVALID_HANDLE_VALUE) return {LoadStatus::Unavailable, {}};
     std::unique_ptr<void, decltype(&CloseHandle)> file{raw, CloseHandle};
     LARGE_INTEGER size{};
