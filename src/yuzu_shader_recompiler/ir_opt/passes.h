@@ -59,6 +59,8 @@ void TexturePass(Environment& env, IR::Program& program, const HostTranslateInfo
 // Returns true when any texture was marked.
 bool FindPixelLocalTextureReads(IR::Program& program, u32 screen_position_generics);
 void LayerPass(IR::Program& program, const HostTranslateInfo& host_info);
+// Turns the stores of a tessellation control shader to its output buffer into attribute writes.
+void DirectOutputWritePass(Environment& env, IR::Program& program);
 void VendorWorkaroundPass(IR::Program& program);
 void VerificationPass(const IR::Program& program);
 /// Runs a constant propagation that was skipped because nothing reported a change since the last
