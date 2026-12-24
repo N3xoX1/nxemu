@@ -246,6 +246,13 @@ void PatchPage()
     std::puts("PASS: patch page");
 }
 
+PatchSets WithRewrittenSvc(const char * word, uint32_t max_svc_id)
+{
+    const std::string text = std::string("@nsobid-ab12\nset s ENV_UNUSED 1\nsite s main 200 d503201f 91000400 ") + word + "\n";
+    const PatchSets::Support support{.page_written = true, .native_code = true, .native_svc = true, .max_svc_id = max_svc_id, .cave_alignment = 0x4000U};
+    return PatchSets({File(text)}, "AB12", "main", support);
+}
+
 void NativeCode()
 {
     // Native code execution: the caves start and end on the host page (16 KiB here) after the patch page
@@ -295,14 +302,13 @@ void NativeCode()
         Check(!Make(std::string("@nsobid-ab12\nset s ENV_UNUSED 1\nsite s main 200 d503201f 91000400 ") + word + "\n", true, true).Empty(),
               std::string("cave word ") + word + " runs from a cave with native code execution");
     }
-    const auto with_rewritten_svc = [](const char * word) {
-        return PatchSets({File(std::string("@nsobid-ab12\nset s ENV_UNUSED 1\nsite s main 200 d503201f 91000400 ") + word + "\n")},
-                         "AB12", "main", {.page_written = true, .native_code = true, .native_svc = true, .cave_alignment = 0x4000U});
-    };
-    Check(!with_rewritten_svc("d4000161").Empty(), "cave svc 0xB runs from a cave when the patcher rewrites it");
-    Check(!with_rewritten_svc("d4000fe1").Empty(), "cave svc 0x7F runs from a cave when the patcher rewrites it");
-    Check(with_rewritten_svc("d4001001").Empty(), "cave svc 0x80 is not Horizon's and leaves its set out");
-    Check(with_rewritten_svc("d4200000").Empty(), "cave brk leaves its set out when the patcher rewrites svc");
+    Check(!WithRewrittenSvc("d4000161", 0x7F).Empty(), "cave svc 0xB runs up to 0x7F");
+    Check(!WithRewrittenSvc("d4000fe1", 0x7F).Empty(), "cave svc 0x7F runs up to 0x7F");
+    Check(WithRewrittenSvc("d4001001", 0x7F).Empty(), "cave svc 0x80 is refused up to 0x7F");
+    Check(!WithRewrittenSvc("d4001001", 0xBF).Empty(), "cave svc 0x80 runs up to 0xBF");
+    Check(!WithRewrittenSvc("d40017e1", 0xBF).Empty(), "cave svc 0xBF runs up to 0xBF");
+    Check(WithRewrittenSvc("d4001801", 0xBF).Empty(), "cave svc 0xC0 is refused up to 0xBF");
+    Check(WithRewrittenSvc("d4200000", 0xBF).Empty(), "cave brk is refused");
     std::puts("PASS: native code execution");
 }
 

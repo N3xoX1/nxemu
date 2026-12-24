@@ -422,6 +422,9 @@ void SetupCpuSetting(void)
     g_settings->RegisterCallback(NXCoreSetting::Is64BitProgram, NceInputChanged, nullptr);
 
     g_settings->SetDefaultBool(NXCpuSetting::NceEnabled, false);
+    // An SVC the patcher leaves in place runs as a host system call.
+    constexpr int32_t LargestSvcImmediate = 0xFFFF;
+    g_settings->SetDefaultInt(NXCpuSetting::NceMaxSvcId, LargestSvcImmediate);
     UpdateNceEnabled();
 }
 

@@ -68,6 +68,7 @@ public:
     const uint32_t * GetKernelCapabilities() const;
     uint32_t GetKernelCapabilitiesSize() const;
     const char * GetName() const;
+    u32 GetMaxSvcId() const;
 
     void Print() const;
 
@@ -168,6 +169,7 @@ private:
     FileAccessHeader aci_file_access{};
 
     KernelCapabilityDescriptors aci_kernel_capabilities{};
+    bool switch2_acid{};
 };
 
 } // namespace FileSys

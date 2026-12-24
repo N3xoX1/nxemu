@@ -285,6 +285,7 @@ AppLoader_DeconstructedRomDirectory::LoadResult AppLoader_DeconstructedRomDirect
     g_settings->SetBool(NXCoreSetting::Has36BitAddressSpace, metadata.GetAddressSpaceType() == ProgramAddressSpaceType::Is36Bit);
     g_settings->SetBool(NXCoreSetting::Has39BitAddressSpace, metadata.GetAddressSpaceType() == ProgramAddressSpaceType::Is39Bit);
     g_settings->SetBool(NXCoreSetting::Is64BitProgram, metadata.Is64BitProgram());
+    g_settings->SetInt(NXCpuSetting::NceMaxSvcId, static_cast<int32_t>(metadata.GetMaxSvcId()));
 
     IOperatingSystem & operatingSystem = systemModules.OperatingSystem();
 

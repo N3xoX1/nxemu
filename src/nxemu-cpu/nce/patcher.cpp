@@ -31,7 +31,6 @@ constexpr u32 ModuleCodeIndex = 0x24 / sizeof(u32);
 constexpr u32 PstateNzcvMask = 0xF0000000;
 constexpr u64 GuestCntfrq = 19'200'000;
 constexpr u64 GuestCtrEl0 = 0x8444C004;
-constexpr u32 MaxSvcId = 0x7F;
 constexpr size_t DataWindowWords = 4_KiB / sizeof(u32);
 
 // Some modules keep data in .text (.NET NativeAOT stores 1.7 MiB of it there). About one word
@@ -52,7 +51,7 @@ static bool IsDataWindow(std::span<const u32> words, size_t window)
     return undecodable * 4 > nonzero;
 }
 
-Patcher::Patcher() : c(m_patch_instructions)
+Patcher::Patcher(u32 max_svc_id) : m_max_svc_id(max_svc_id), c(m_patch_instructions)
 {
     // The first word of the patch section is always a branch to the first instruction of the
     // module.
@@ -252,10 +251,10 @@ bool Patcher::PatchText(const uint8_t * program_image, uint64_t image_size, uint
             continue;
         }
 
-        // SVC. Horizon has no SVC above 0x7F: a larger immediate is data, left untouched.
+        // An SVC id the guest OS does not define is a data word in .text.
         if (auto svc = SVC{inst}; svc.Verify())
         {
-            if (svc.GetValue() > MaxSvcId)
+            if (svc.GetValue() > m_max_svc_id)
             {
                 ++skipped_svcs;
                 continue;
@@ -354,7 +353,7 @@ void Patcher::PatchCaves(const uint8_t * program_image, uint64_t code_offset, ui
                                       cave_size / sizeof(u32)};
     const uint64_t caves_from_text = cave_offset - code_offset;
     for (size_t i = 0; i < cave_words.size(); i++) {
-        if (auto svc = SVC{cave_words[i]}; svc.Verify() && svc.GetValue() <= MaxSvcId) {
+        if (SVC svc{cave_words[i]}; svc.Verify() && svc.GetValue() <= m_max_svc_id) {
             const uintptr_t this_offset = caves_from_text + i * sizeof(u32);
             this->BranchToPatch(this_offset);
             WriteSvcTrampoline(this_offset + sizeof(u32), svc.GetValue());

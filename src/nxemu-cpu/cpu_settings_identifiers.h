@@ -31,5 +31,6 @@ namespace NXCpuSetting
     constexpr const char * GameCpuoptAotTier = "nxcpu:GameCpuoptAotTier";
     constexpr const char * GameCpuoptAotRecomp = "nxcpu:GameCpuoptAotRecomp";
     constexpr const char * NceEnabled = "nxcpu:NceEnabled";
+    constexpr const char * NceMaxSvcId = "nxcpu:NceMaxSvcId";
 
 } // namespace NXCpuSetting

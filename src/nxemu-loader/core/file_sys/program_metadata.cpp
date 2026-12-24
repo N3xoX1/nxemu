@@ -56,6 +56,7 @@ LoaderResultStatus ProgramMetadata::Load(VirtualFile file) {
             break;
         }
     }
+    switch2_acid = acid_shift != 0;
     if (sizeof(AcidHeader) != file->ReadObject(&acid_header, acid + acid_shift)) {
         return LoaderResultStatus::ErrorBadACIDHeader;
     }
@@ -230,6 +231,14 @@ uint32_t ProgramMetadata::GetKernelCapabilitiesSize() const
 const char * ProgramMetadata::GetName() const
 {
     return (const char *)npdm_header.application_name.data();
+}
+
+u32 ProgramMetadata::GetMaxSvcId() const
+{
+    // Switch 2 programs also call SVCs from 0x80. Kernel capabilities grant SVC ids up to 0xBF.
+    constexpr u32 Switch1MaxSvcId = 0x7F;
+    constexpr u32 Switch2MaxSvcId = 0xBF;
+    return switch2_acid ? Switch2MaxSvcId : Switch1MaxSvcId;
 }
 
 void ProgramMetadata::Print() const {

@@ -6,7 +6,7 @@
 
 class RuntimeCodePatch final : public IRuntimeCodePatch {
 public:
-    RuntimeCodePatch(const uint8_t* text, uint32_t size, uint64_t atomic_table = 0) : original(text, text + size) {
+    RuntimeCodePatch(const uint8_t* text, uint32_t size, uint64_t atomic_table, u32 max_svc_id) : patcher(max_svc_id), original(text, text + size) {
         patcher.PatchText(text, size, 0, size, atomic_table);
         if (atomic_table) patcher.SetAtomicTable(atomic_table);
     }
