@@ -62,6 +62,7 @@ public:
         bool native_code{};
         // The native code patcher rewrites the caves' svc words
         bool native_svc{};
+        uint32_t max_svc_id{};
         // The caves start, and end, on this boundary after the patch page: the host page with native code execution
         uint32_t cave_alignment{PageSize};
     };

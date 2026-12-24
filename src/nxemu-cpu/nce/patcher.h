@@ -29,7 +29,7 @@ using RestartPcs = std::vector<std::pair<PatchTextAddress, PatchTextAddress>>;
 class Patcher
 {
 public:
-    explicit Patcher();
+    explicit Patcher(u32 max_svc_id);
     ~Patcher();
 
     bool PatchText(const uint8_t * program_image, uint64_t image_size, uint64_t code_offset, uint64_t code_size, uint64_t atomic_table = 0, bool legacy_36bit = false, bool legacy_36bit_sdk = false, bool read_thunks = false, bool all_read_bases = false, bool float_reads = false, bool store_thunks = false);
@@ -109,6 +109,7 @@ private:
     std::vector<ptrdiff_t> m_atomic_table_relocations;
     size_t m_basic_read_bytes{}, m_extra_read_bytes{}, m_store_bytes{};
     size_t m_dynamic_arena_size{};
+    u32 m_max_svc_id;
     u64 m_legacy_region_start{};
     u64 m_legacy_region_end{};
 

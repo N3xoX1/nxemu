@@ -11,13 +11,20 @@
 
 extern IModuleSettings * g_settings;
 
+#if defined(NXEMU_HAS_NCE)
+static uint32_t GuestMaxSvcId()
+{
+    return static_cast<uint32_t>(g_settings->GetInt(NXCpuSetting::NceMaxSvcId));
+}
+#endif
+
 PatchCollection::PatchCollection(ISystemModules & modules, bool is_application) :
     m_modules(modules),
     m_is_application(is_application)
 {
     std::fill(std::begin(m_module_patcher_indices), std::end(m_module_patcher_indices), -1);
 #if defined(NXEMU_HAS_NCE)
-    m_patchers.emplace_back();
+    m_patchers.emplace_back(GuestMaxSvcId());
 #endif
 }
 
@@ -46,7 +53,7 @@ void PatchCollection::PatchText(int32_t patch_index, const uint8_t * program_ima
 #endif
                              ))
     {
-        patch = &m_patchers.emplace_back();
+        patch = &m_patchers.emplace_back(GuestMaxSvcId());
     }
     // A cave svc the patcher skips would run as a host system call
     const bool caves_in_image = uint64_t{cave_offset} + cave_size <= image_size;

@@ -212,10 +212,12 @@ std::optional<VAddr> AppLoader_NSO::LoadModule(Systemloader & loader, ISystemMod
         constexpr u32 NativeCodeBranchRange = 128 * 1024 * 1024;
         const bool caves_reach_patch_section = static_cast<u64>(image_size - module_start) + FileSys::PatchSets::MaxCaveBytes +
                                                    2 * NativeCodePageSize <= NativeCodeBranchRange;
+        const uint32_t max_svc_id = static_cast<uint32_t>(g_settings->GetInt(NXCpuSetting::NceMaxSvcId));
         // The frame step (nxemu-os core/frame_step.h) writes the patch page
         const FileSys::PatchSets::Support support{.page_written = true,
                                                   .native_code = native_code,
                                                   .native_svc = native_code && is_application && patch_collection && patch_index >= 0 && caves_reach_patch_section,
+                                                  .max_svc_id = max_svc_id,
                                                   .cave_alignment = native_code ? NativeCodePageSize : FileSys::PatchSets::PageSize};
         patch_sets.emplace(pm->CollectPatchSetFiles(), build_id_raw.substr(0, build_id_raw.find_last_not_of('0') + 1), nso_file.GetName(), support);
         if (load_into_process)

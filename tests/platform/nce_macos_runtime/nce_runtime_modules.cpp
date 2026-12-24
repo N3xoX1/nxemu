@@ -8,6 +8,7 @@
 
 using namespace NceTest;
 namespace {
+constexpr uint32_t EverySvc = 0xFFFF;
 Common::NativeCodeMetadata metadata;
 std::atomic<uint64_t> signal_reads{};
 std::atomic<bool> invalid_read{};
@@ -63,7 +64,7 @@ void RuntimeModule(bool before, unsigned version) {
     const uint32_t instructions[] = {0xD53BD055, 0xD53BD076, 0xD53BE017,
         0xD2800018u | ((1234u + version) << 5), 0xD51BD058, 0xD53BD059, 0xD4000841};
     std::memcpy(original.data() + 0x80, instructions, sizeof(instructions));
-    RuntimeCodePatch patch(original.data(), original.size());
+    RuntimeCodePatch patch(original.data(), original.size(), 0, EverySvc);
     Check(!patch.Relocate(actual_text, actual_text + (1ULL << 28)), "out-of-range branch refused");
     Check(patch.Relocate(actual_text, patch_base), "runtime relocation after refused placement");
     std::memcpy(reinterpret_cast<void*>(actual_text), original.data(), original.size());
@@ -183,7 +184,7 @@ void NativeAtomics() {
         c.B(oaknut::Cond::NE, loop);
         c.SVC(0x42);
         words.resize(0x1000 / sizeof(uint32_t));
-        RuntimeCodePatch patch(reinterpret_cast<const uint8_t*>(words.data()), 0x1000, table_address);
+        RuntimeCodePatch patch(reinterpret_cast<const uint8_t*>(words.data()), 0x1000, table_address, EverySvc);
         Check(patch.Relocate(text_base, island), "atomic runtime relocation");
         std::memcpy(reinterpret_cast<void*>(writer), words.data(), 0x1000);
         std::memcpy(reinterpret_cast<void*>(island), patch.GetCode(), patch.GetCodeSize());
@@ -295,7 +296,7 @@ void StackLockAtomics() {
     c.B(oaknut::Cond::NE, loop);
     c.SVC(0x42);
     words.resize(0x1000 / sizeof(uint32_t));
-    RuntimeCodePatch patch(reinterpret_cast<const uint8_t*>(words.data()), 0x1000, table_address);
+    RuntimeCodePatch patch(reinterpret_cast<const uint8_t*>(words.data()), 0x1000, table_address, EverySvc);
     Check(patch.Relocate(text_base, island), "stack lock relocation");
     std::memcpy(reinterpret_cast<void*>(text_base), words.data(), 0x1000);
     std::memcpy(reinterpret_cast<void*>(island), patch.GetCode(), patch.GetCodeSize());

@@ -399,6 +399,16 @@ endif()
 target_link_libraries(test_loader_metadata PRIVATE nxemu_test_support yuzu_common common fmt::fmt ZLIB::ZLIB)
 nxemu_unit_test(test_loader_metadata)
 
+# The SVC ids an NPDM gives native code execution: Switch 1 and Switch 2 signatures, homebrew.
+add_executable(test_program_metadata loader_metadata/npdm.cpp
+    "${CMAKE_SOURCE_DIR}/src/nxemu-loader/core/file_sys/program_metadata.cpp"
+    "${CMAKE_SOURCE_DIR}/src/nxemu-loader/core/file_sys/vfs/vfs.cpp"
+    "${CMAKE_SOURCE_DIR}/src/nxemu-loader/core/file_sys/vfs/vfs_vector.cpp")
+target_include_directories(test_program_metadata PRIVATE "${CMAKE_SOURCE_DIR}/src"
+    "${CMAKE_SOURCE_DIR}/src/nxemu-loader" "${CMAKE_SOURCE_DIR}/external/fmt/include")
+target_link_libraries(test_program_metadata PRIVATE nxemu_test_support yuzu_common common fmt::fmt)
+nxemu_unit_test(test_program_metadata LINUX)
+
 # Reads past the end of in-memory files and of compressed NCA sections count only what they wrote.
 add_executable(test_fs_bounds fs_bounds/bounds.cpp
     "${CMAKE_SOURCE_DIR}/src/nxemu-loader/core/file_sys/vfs/vfs.cpp"
@@ -537,6 +547,21 @@ target_include_directories(test_nce_store_thunk PRIVATE "${CMAKE_SOURCE_DIR}/src
 target_compile_options(test_nce_store_thunk PRIVATE
     $<$<CXX_COMPILER_ID:MSVC>:/UNDEBUG> $<$<NOT:$<CXX_COMPILER_ID:MSVC>>:-UNDEBUG>)
 nxemu_unit_test(test_nce_store_thunk)
+
+# SVC immediates the native code patcher traps, for each guest OS range and in patch set caves.
+add_executable(test_nce_svc_range nce_svc_range/svc_range.cpp
+    "${CMAKE_SOURCE_DIR}/src/nxemu-cpu/nce/patcher.cpp"
+    "${CMAKE_SOURCE_DIR}/src/nxemu-cpu/nce/decode.cpp")
+target_include_directories(test_nce_svc_range BEFORE PRIVATE
+    "${CMAKE_CURRENT_SOURCE_DIR}/nce_svc_range/stubs" "${CMAKE_SOURCE_DIR}/src/nxemu-cpu"
+    "${CMAKE_SOURCE_DIR}/src" "${CMAKE_SOURCE_DIR}/external/oaknut/include"
+    "${CMAKE_SOURCE_DIR}/external/dynarmic/src" "${CMAKE_SOURCE_DIR}/external/mcl/include"
+    "${CMAKE_SOURCE_DIR}/external/fmt/include")
+target_link_libraries(test_nce_svc_range PRIVATE nxemu_test_support merry::mcl)
+if(WIN32)
+    target_include_directories(test_nce_svc_range PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/nce_svc_range/windows")
+endif()
+nxemu_unit_test(test_nce_svc_range LINUX)
 
 add_executable(test_storage_pointer_tracking
     storage_pointer_tracking/loops.cpp

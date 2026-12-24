@@ -351,7 +351,10 @@ IRuntimeCodePatch* CpuInterface::CreateRuntimeCodePatch(const uint8_t* text, uin
 {
 #if defined(NXEMU_HAS_NCE)
     if (g_settings && g_settings->GetBool(NXCpuSetting::NceEnabled) && text && size && !(size & 3))
-        return new RuntimeCodePatch(text, size, atomic_table);
+    {
+        const uint32_t max_svc_id = static_cast<uint32_t>(g_settings->GetInt(NXCpuSetting::NceMaxSvcId));
+        return new RuntimeCodePatch(text, size, atomic_table, max_svc_id);
+    }
 #else
     (void)text;
     (void)size;

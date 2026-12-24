@@ -234,6 +234,8 @@ static bool LoadNroImpl(Systemloader & loader, ISystemModules & modules, const s
     g_settings->SetBool(NXCoreSetting::Has36BitAddressSpace, false);
     g_settings->SetBool(NXCoreSetting::Has39BitAddressSpace, true);
     g_settings->SetBool(NXCoreSetting::Is64BitProgram, true);
+    const FileSys::ProgramMetadata metadata = FileSys::ProgramMetadata::GetDefault();
+    g_settings->SetInt(NXCpuSetting::NceMaxSvcId, static_cast<int32_t>(metadata.GetMaxSvcId()));
 
     IOperatingSystem & operatingSystem = modules.OperatingSystem();
 
@@ -268,7 +270,7 @@ static bool LoadNroImpl(Systemloader & loader, ISystemModules & modules, const s
 #endif
 
     uint64_t process_base = 0;
-    if (!operatingSystem.SetupCurrentProcess(image_size, FileSys::ProgramMetadata::GetDefault(), fastmem_base, process_base, processID, false))
+    if (!operatingSystem.SetupCurrentProcess(image_size, metadata, fastmem_base, process_base, processID, false))
     {
         return false;
     }

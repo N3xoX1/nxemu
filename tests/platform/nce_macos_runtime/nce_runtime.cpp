@@ -113,7 +113,8 @@ int main(int argc, char**) {
     const uint32_t unaligned_sp[] = {0xD2800089, 0xCB2963FF, 0xA90053F3, 0xA9405BF5, 0x3D8007E0,
                                      0x3DC007E1, 0x8B2963FF, 0xD4000861, 0x14000000};
     std::memcpy(image.data() + 0x80, unaligned_sp, sizeof(unaligned_sp));
-    Core::NCE::Patcher patcher;
+    constexpr uint32_t EverySvc = 0xFFFF;
+    Core::NCE::Patcher patcher{EverySvc};
     Check(patcher.PatchText(image.data(), 0x4000, 0, 0x4000), "PatchText");
     uint64_t image_size = 0x4000;
     Check(patcher.RelocateAndCopy(Base, 0, 0x4000, image.data(), &image_size, &process.handlers, &process.restarts), "RelocateAndCopy");
