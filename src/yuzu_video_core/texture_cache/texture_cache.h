@@ -3788,7 +3788,8 @@ void TextureCache<P>::PopAsyncFlushes()
 }
 
 template <class P>
-ImageId TextureCache<P>::DmaImageId(const VideoCommon::IR::ImageOperand & operand, bool is_upload)
+ImageId TextureCache<P>::DmaImageId(const VideoCommon::IR::ImageCopy & copy_info,
+                                    const VideoCommon::IR::ImageOperand & operand, bool is_upload)
 {
     const ImageInfo dst_info(operand);
     const ImageId dst_id = FindDMAImage(dst_info, operand.address);
@@ -3815,6 +3816,15 @@ ImageId TextureCache<P>::DmaImageId(const VideoCommon::IR::ImageOperand & operan
     }
     const std::optional<SubresourceBase> base = image.TryFindBase(operand.address);
     if (!base)
+    {
+        return NULL_IMAGE_ID;
+    }
+    // The guest can reuse the memory of a smaller image: a host copy must stay inside the image.
+    const u64 bpp = BytesPerBlock(image.info.format);
+    const u64 right = (u64{operand.params.origin.x} + copy_info.length_x) * operand.bytes_per_pixel;
+    const u64 bottom = u64{operand.params.origin.y} + copy_info.length_y;
+    if (right > u64{std::max(image.info.size.width >> base->level, 1U)} * bpp ||
+        bottom > std::max(image.info.size.height >> base->level, 1U))
     {
         return NULL_IMAGE_ID;
     }
