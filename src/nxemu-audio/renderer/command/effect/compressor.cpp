@@ -8,103 +8,56 @@
 
 #include "nxemu-audio/adsp/apps/audio_renderer/command_list_processor.h"
 #include "nxemu-audio/renderer/command/effect/compressor.h"
-#include "nxemu-audio/renderer/fixed_point.h"
 #include "yuzu_common/logging/formatter.h"
+
+constexpr float KneeWidth = 3.0f;
+// Mix buffers hold samples at 16-bit scale.
+constexpr float SampleScale = 32768.0f;
+constexpr float SilenceLevel = -100.0f;
+
+static float DecibelToLinear(float decibels)
+{
+    return std::pow(10.0f, decibels / 20.0f);
+}
 
 static void SetCompressorEffectParameter(const CompressorParameterVersion2 & params, CompressorState & state)
 {
     const float ratio{1.0f / params.compressor_ratio};
-    float makeup_gain{0.0f};
-    if (params.makeup_gain_enabled)
-    {
-        makeup_gain = (params.threshold * 0.5f) * (ratio - 1.0f) - 3.0f;
-    }
+    const float makeup_gain{params.makeup_gain_enabled ? params.threshold * 0.5f * (ratio - 1.0f) - 3.0f : 0.0f};
     state.makeup_gain = makeup_gain;
-    state.unk_18 = params.unk_28;
-
-    const float a{(params.out_gain + makeup_gain) / 20.0f * 3.3219f};
-    const float b{(a - std::trunc(a)) * 0.69315f};
-    const float c{std::pow(2.0f, b)};
-
-    state.unk_0C = (1.0f - ratio) / 6.0f;
-    state.unk_14 = params.threshold + 1.5f;
-    state.unk_10 = params.threshold - 1.5f;
-    state.unk_20 = c;
+    state.gain_coefficient = params.attack_coefficient;
+    state.knee_factor = (1.0f - ratio) / (2.0f * KneeWidth);
+    state.knee_start = params.threshold - KneeWidth / 2.0f;
+    state.knee_end = params.threshold + KneeWidth / 2.0f;
+    state.output_gain = DecibelToLinear(params.out_gain + makeup_gain);
 }
 
 static void InitializeCompressorEffect(const CompressorParameterVersion2 & params, CompressorState & state)
 {
     state = {};
-
-    state.unk_00 = 0;
-    state.unk_04 = 1.0f;
-    state.unk_08 = 1.0f;
-
+    state.input_mean_square = 0.0f;
+    state.gain_target = 1.0f;
+    state.gain = 1.0f;
     SetCompressorEffectParameter(params, state);
+}
+
+static float CompressorGainTarget(const CompressorParameterVersion2 & params, const CompressorState & state, float mean_square)
+{
+    const float level{mean_square < 1.0e-10f ? SilenceLevel : std::log10(mean_square) * 10.0f};
+    if (level < state.knee_start)
+    {
+        return 1.0f;
+    }
+    if (level >= state.knee_end)
+    {
+        return DecibelToLinear((1.0f / params.compressor_ratio - 1.0f) * (level - params.threshold));
+    }
+    return DecibelToLinear((level - state.knee_start) * (level - state.knee_start) * -state.knee_factor);
 }
 
 static void ApplyCompressorEffect(const CompressorParameterVersion2 & params, CompressorState & state, bool enabled, std::span<std::span<const int32_t>> input_buffers, std::span<std::span<int32_t>> output_buffers, uint32_t sample_count)
 {
-    if (enabled)
-    {
-        float state_00{state.unk_00};
-        float state_04{state.unk_04};
-        float state_08{state.unk_08};
-        float state_18{state.unk_18};
-
-        for (uint32_t i = 0; i < sample_count; i++)
-        {
-            float a{0.0f};
-            for (int16_t channel = 0; channel < params.channel_count; channel++)
-            {
-                const Common::FixedPoint<49, 15> input_sample{Common::FixedPoint<49, 15>(input_buffers[channel][i])};
-                a += (input_sample * input_sample).to_float();
-            }
-
-            state_00 += params.unk_24 * ((a / params.channel_count) - state.unk_00);
-
-            float b{-100.0f};
-            float c{0.0f};
-            if (state_00 >= 1.0e-10)
-            {
-                b = std::log10(state_00) * 10.0f;
-                c = 1.0f;
-            }
-
-            if (b >= state.unk_10)
-            {
-                const float d{b >= state.unk_14 ? ((1.0f / params.compressor_ratio) - 1.0f) * (b - params.threshold) : (b - state.unk_10) * (b - state.unk_10) * -state.unk_0C};
-                const float e{d / 20.0f * 3.3219f};
-                const float f{(e - std::trunc(e)) * 0.69315f};
-                c = std::pow(2.0f, f);
-            }
-
-            state_18 = params.unk_28;
-            float tmp{c};
-            if ((state_04 - c) <= 0.08f)
-            {
-                state_18 = params.unk_2C;
-                if (((state_04 - c) >= -0.08f) && (std::abs(state_08 - c) >= 0.001f))
-                {
-                    tmp = state_04;
-                }
-            }
-
-            state_04 = tmp;
-            state_08 += (c - state_08) * state_18;
-
-            for (int16_t channel = 0; channel < params.channel_count; channel++)
-            {
-                output_buffers[channel][i] = static_cast<int32_t>(static_cast<float>(input_buffers[channel][i]) * state_08 * state.unk_20);
-            }
-        }
-
-        state.unk_00 = state_00;
-        state.unk_04 = state_04;
-        state.unk_08 = state_08;
-        state.unk_18 = state_18;
-    }
-    else
+    if (!enabled)
     {
         for (int16_t channel = 0; channel < params.channel_count; channel++)
         {
@@ -113,7 +66,53 @@ static void ApplyCompressorEffect(const CompressorParameterVersion2 & params, Co
                 std::memcpy(output_buffers[channel].data(), input_buffers[channel].data(), output_buffers[channel].size_bytes());
             }
         }
+        return;
     }
+
+    float input_mean_square{state.input_mean_square};
+    float gain_target{state.gain_target};
+    float gain{state.gain};
+    float gain_coefficient{state.gain_coefficient};
+
+    for (uint32_t i = 0; i < sample_count; i++)
+    {
+        float mean_square{0.0f};
+        for (int16_t channel = 0; channel < params.channel_count; channel++)
+        {
+            const float sample{static_cast<float>(input_buffers[channel][i]) / SampleScale};
+            mean_square += sample * sample;
+        }
+        input_mean_square += params.input_coefficient * (mean_square / params.channel_count - input_mean_square);
+
+        const float target{CompressorGainTarget(params, state, input_mean_square)};
+        float next_gain_target{target};
+        float coefficient{params.attack_coefficient};
+        if (gain_target - target <= 0.08f)
+        {
+            coefficient = params.release_coefficient;
+            if (gain_target - target >= -0.08f)
+            {
+                if (std::abs(gain - target) >= 0.001f)
+                {
+                    next_gain_target = gain_target;
+                }
+                coefficient = gain_coefficient;
+            }
+        }
+        gain += coefficient * (target - gain);
+
+        for (int16_t channel = 0; channel < params.channel_count; channel++)
+        {
+            output_buffers[channel][i] = static_cast<int32_t>(static_cast<float>(input_buffers[channel][i]) * gain * state.output_gain);
+        }
+        gain_target = next_gain_target;
+        gain_coefficient = coefficient;
+    }
+
+    state.input_mean_square = input_mean_square;
+    state.gain_target = gain_target;
+    state.gain = gain;
+    state.gain_coefficient = gain_coefficient;
 }
 
 void CompressorCommand::Dump([[maybe_unused]] const CommandListProcessor & processor, std::string & string)

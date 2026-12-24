@@ -23,9 +23,9 @@ struct CompressorParameterVersion2
     /* 0x18 */ float compressor_ratio;
     /* 0x1C */ int32_t attack_time;
     /* 0x20 */ int32_t release_time;
-    /* 0x24 */ float unk_24;
-    /* 0x28 */ float unk_28;
-    /* 0x2C */ float unk_2C;
+    /* 0x24 */ float input_coefficient;
+    /* 0x28 */ float attack_coefficient;
+    /* 0x2C */ float release_coefficient;
     /* 0x30 */ float out_gain;
     /* 0x34 */ EffectParameterState state;
     /* 0x35 */ bool makeup_gain_enabled;
@@ -33,16 +33,16 @@ struct CompressorParameterVersion2
 
 struct CompressorState
 {
-    float unk_00;
-    float unk_04;
-    float unk_08;
-    float unk_0C;
-    float unk_10;
-    float unk_14;
-    float unk_18;
+    float input_mean_square;
+    float gain_target;
+    float gain;
+    float knee_factor;
+    float knee_start;
+    float knee_end;
+    float gain_coefficient;
     float makeup_gain;
-    float unk_20;
-    char unk_24[0x1C];
+    float output_gain;
+    char reserved[0x1C];
 };
 
 struct CompressorCommand : CommandHeader
@@ -55,6 +55,5 @@ struct CompressorCommand : CommandHeader
     std::array<int16_t, MaxChannels> outputs;
     CompressorParameterVersion2 parameter;
     WorkbufferOffset state{NoWorkbufferOffset};
-    CpuAddr workbuffer; // Unused
     bool effect_enabled;
 };
