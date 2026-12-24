@@ -116,6 +116,7 @@ private:
         const std::size_t written = backend->WriteBytes(static_cast<const u8 *>(buffer), size, offset);
 
         ASSERT_MSG(written == size, "Could not write all bytes to file (requested={:016X}, actual={:016X}).", size, written);
+        R_UNLESS(written == size, ResultUsableSpaceNotEnough);
         R_SUCCEED();
     }
 

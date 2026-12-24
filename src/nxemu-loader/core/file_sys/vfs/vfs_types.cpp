@@ -1,5 +1,6 @@
 #include "vfs_types.h"
 #include "core/file_sys/romfs.h"
+#include "core/file_sys/save_transaction.h"
 #include "core/file_sys/savedata_factory.h"
 #include "core/file_sys/vfs/vfs.h"
 #include <yuzu_common/fs/path_util.h>
@@ -228,6 +229,17 @@ const char * VirtualDirectoryImpl::GetName() const
 {
     m_cachedName = m_directory->GetName();
     return m_cachedName.c_str();
+}
+
+bool VirtualDirectoryImpl::Commit(IVirtualDirectory * const * others, uint32_t other_count)
+{
+    std::vector<FileSys::VirtualDir> directories{m_directory};
+    for (uint32_t i = 0; i < other_count; i++)
+    {
+        // The only implementation of the interface.
+        directories.push_back(static_cast<const VirtualDirectoryImpl *>(others[i])->m_directory);
+    }
+    return FileSys::CommitSaves(directories);
 }
 
 void VirtualDirectoryImpl::Release()

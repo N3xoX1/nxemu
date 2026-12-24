@@ -212,7 +212,7 @@ Result VfsDirectoryServiceWrapper::RenameFile(const std::string & src_path_, con
             return FileSys::ResultPathNotFound;
         }
 
-        if (dst && Common::FS::Exists(std::string(dst->GetFullPath())))
+        if (dst)
         {
             LOG_ERROR(Service_FS, "File at new_path={} already exists", dst->GetFullPath());
             return FileSys::ResultPathAlreadyExists;
@@ -354,6 +354,15 @@ Result VfsDirectoryServiceWrapper::GetFileTimeStampRaw(VirtualFileTimeStampRaw* 
     if (!dir->GetFileTimeStamp(out_file_time_stamp_raw, std::string(Common::FS::GetFilename(path)).c_str()))
     {
         return ResultUnknown;
+    }
+    return ResultSuccess;
+}
+
+Result VfsDirectoryServiceWrapper::Commit(std::span<IVirtualDirectory * const> others) const
+{
+    if (!backing->Commit(others.data(), static_cast<uint32_t>(others.size())))
+    {
+        return FileSys::ResultUsableSpaceNotEnough;
     }
     return ResultSuccess;
 }

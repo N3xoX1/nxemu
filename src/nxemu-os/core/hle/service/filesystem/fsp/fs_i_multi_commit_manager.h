@@ -3,6 +3,9 @@
 
 #pragma once
 
+#include <memory>
+#include <vector>
+
 #include "core/hle/service/service.h"
 
 namespace Service::FileSystem {
@@ -17,6 +20,8 @@ public:
 private:
     Result Add(std::shared_ptr<IFileSystem> filesystem);
     Result Commit();
+
+    std::vector<std::shared_ptr<IFileSystem>> filesystems;
 };
 
 } // namespace Service::FileSystem

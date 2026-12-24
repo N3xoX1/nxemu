@@ -45,6 +45,9 @@
     <ClInclude Include="div_ceil.h">
       <Filter>Header Files</Filter>
     </ClInclude>
+    <ClInclude Include="durable_file.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
     <ClInclude Include="dynamic_library.h">
       <Filter>Header Files</Filter>
     </ClInclude>

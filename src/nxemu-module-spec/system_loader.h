@@ -221,6 +221,8 @@ nxinterface IVirtualDirectory
     virtual bool RenameDirectory(const char * old_path, const char * new_path) const = 0;
     virtual bool GetFileTimeStamp(VirtualFileTimeStampRaw * out, const char * path) const = 0;
     virtual const char * GetName() const = 0;
+    // Save data: keeps the changes made to it and to the others since the last commit, all or none.
+    virtual bool Commit(IVirtualDirectory * const * others, uint32_t other_count) = 0;
     virtual void Release() = 0;
 };
 

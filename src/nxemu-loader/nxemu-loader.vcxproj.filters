@@ -297,6 +297,12 @@
     <ClCompile Include="core\file_sys\save_data_controller.cpp">
       <Filter>Source Files\core\file_sys</Filter>
     </ClCompile>
+    <ClCompile Include="core\file_sys\save_journal.cpp">
+      <Filter>Source Files\core\file_sys</Filter>
+    </ClCompile>
+    <ClCompile Include="core\file_sys\save_transaction.cpp">
+      <Filter>Source Files\core\file_sys</Filter>
+    </ClCompile>
     <ClCompile Include="core\loader\nsp.cpp">
       <Filter>Source Files\core\loader</Filter>
     </ClCompile>
@@ -594,6 +600,12 @@
       <Filter>Header Files\core\hle\service\set</Filter>
     </ClInclude>
     <ClInclude Include="core\file_sys\save_data_controller.h">
+      <Filter>Header Files\core\file_sys</Filter>
+    </ClInclude>
+    <ClInclude Include="core\file_sys\save_journal.h">
+      <Filter>Header Files\core\file_sys</Filter>
+    </ClInclude>
+    <ClInclude Include="core\file_sys\save_transaction.h">
       <Filter>Header Files\core\file_sys</Filter>
     </ClInclude>
     <ClInclude Include="core\loader\nsp.h">
