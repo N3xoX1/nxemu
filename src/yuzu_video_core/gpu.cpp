@@ -483,10 +483,11 @@ struct GPU::Impl :
         gpu_thread.FlushRegion(addr, size);
     }
 
-    RasterizerDownloadArea OnCPURead(DAddr addr, uint64_t size)
+    RasterizerDownloadArea OnCPURead(DAddr addr, uint64_t size, bool release)
     {
         RasterizerDownloadArea raster_area = rasterizer->GetFlushArea(addr, size);
-        if (raster_area.preemtive)
+        // An asynchronous copy only has to be waited for when the caller opens the pages
+        if (raster_area.preemtive && (!release || rasterizer->ReleasePublishedImages(addr, size)))
         {
             return raster_area;
         }
@@ -1056,9 +1057,9 @@ void GPU::ClearCdmaInstance(uint32_t id)
     impl->ClearCdmaInstance(id);
 }
 
-RasterizerDownloadArea GPU::OnCPURead(DAddr addr, uint64_t size)
+RasterizerDownloadArea GPU::OnCPURead(DAddr addr, uint64_t size, bool release)
 {
-    return impl->OnCPURead(addr, size);
+    return impl->OnCPURead(addr, size, release);
 }
 
 bool GPU::AwaitPendingResult(DAddr addr, uint64_t size, bool kick)

@@ -224,6 +224,10 @@ public:
 
     virtual RasterizerDownloadArea GetFlushArea(DAddr addr, uint64_t size) = 0;
 
+    /// Stop protecting the images of a region that guest memory already has a copy of. Returns
+    /// false when it still misses what the GPU wrote to one of them.
+    virtual bool ReleasePublishedImages(DAddr addr, uint64_t size) { return true; }
+
     /// Notify rasterizer that any caches of the specified region should be invalidated
     virtual void InvalidateRegion(DAddr addr, uint64_t size,
                                   VideoCommon::CacheType which = VideoCommon::CacheType::All) = 0;

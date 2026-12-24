@@ -158,6 +158,8 @@ struct RasterizerDownloadArea
     bool pending_result = false;
     // Request: also make the GPU write it now.
     bool kick = false;
+    // Request: guest memory must hold what the GPU wrote, so that its pages can be read natively.
+    bool release = false;
 };
 
 nxinterface IChannelState

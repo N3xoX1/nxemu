@@ -1144,6 +1144,14 @@ RasterizerDownloadArea RasterizerVulkan::GetFlushArea(DAddr addr, uint64_t size)
     return new_area;
 }
 
+bool RasterizerVulkan::ReleasePublishedImages(DAddr addr, uint64_t size) {
+    if (False(device_memory.FilterFlushCaches(addr, size, VideoCommon::CacheType::TextureCache))) {
+        return true;
+    }
+    std::scoped_lock lock{texture_cache.mutex};
+    return texture_cache.ReleasePublishedImages(addr, size);
+}
+
 void RasterizerVulkan::InvalidateRegion(DAddr addr, uint64_t size, VideoCommon::CacheType which) {
     if (addr == 0 || size == 0) {
         return;

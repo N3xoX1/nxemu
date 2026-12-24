@@ -423,6 +423,41 @@ void CleanDescriptor() {
           "the storage image is the live view of its descriptor");
 }
 
+/// A page opens for the CPU once guest memory holds what the GPU wrote, and not before
+void ReadBackTarget() {
+    constexpr uint64_t page_size = 0x1000;
+    Fixture f;
+    videoSettings.resolution_info = {};
+    f.targets.colors[0] =
+        Fixture::MakeSurface(SHARED_ADDRESS, VideoCore::Surface::PixelFormat::A8B8G8R8_UNORM);
+    f.BindTargets();
+    std::optional<RasterizerDownloadArea> area = f.cache->GetFlushArea(SHARED_ADDRESS, page_size);
+    Check(area && !area->preemtive, "the first read of a target downloads it");
+    Check(!f.cache->ReleasePublishedImages(SHARED_ADDRESS, page_size),
+          "a target that was never downloaded stays protected");
+    f.cache->DownloadMemory(SHARED_ADDRESS, page_size);
+    Check(!f.cache->GetFlushArea(SHARED_ADDRESS, page_size), "a downloaded target can be read");
+
+    f.BindTargets();
+    area = f.cache->GetFlushArea(SHARED_ADDRESS, page_size);
+    Check(area && area->preemtive, "the next draws download the target without being asked");
+    Check(!f.cache->ReleasePublishedImages(SHARED_ADDRESS, page_size),
+          "the target stays protected until its download ends");
+    f.cache->CommitAsyncFlushes();
+    f.cache->PopAsyncFlushes();
+    Check(f.cache->GetFlushArea(SHARED_ADDRESS, page_size).has_value(),
+          "an asynchronous download alone does not open the target");
+    // macOS only publishes the pages the CPU observed: the whole target cannot open there
+    const bool opened = f.cache->ReleasePublishedImages(SHARED_ADDRESS, page_size);
+    Check(opened != VideoCommon::OBSERVED_READBACK &&
+              opened != f.cache->GetFlushArea(SHARED_ADDRESS, page_size).has_value(),
+          "the target opens without a second download");
+
+    f.BindTargets();
+    Check(!f.cache->ReleasePublishedImages(SHARED_ADDRESS, page_size),
+          "a new draw protects the target again");
+}
+
 /// GPU addresses that follow each other over two far apart parts of device memory
 struct SplitMemory {
     static constexpr GPUVAddr ADDRESS = 0x4000000;
@@ -499,7 +534,7 @@ struct Scenario {
     void (*run)();
 };
 
-constexpr std::array<Scenario, 12> SCENARIOS{{
+constexpr std::array<Scenario, 13> SCENARIOS{{
     {"graphics_table", GraphicsTable},
     {"compute_table", ComputeTable},
     {"image_view_by_index", ImageViewByIndex},
@@ -512,6 +547,7 @@ constexpr std::array<Scenario, 12> SCENARIOS{{
     {"unmapped_target", UnmappedTarget},
     {"split_linear_alias", SplitLinearAlias},
     {"split_readback", SplitReadback},
+    {"read_back_target", ReadBackTarget},
 }};
 
 } // namespace

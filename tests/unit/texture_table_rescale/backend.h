@@ -34,6 +34,7 @@ using VideoCommon::ImageFlagBits;
 
 struct AsyncBuffer {
     std::span<uint8_t> mapped_span;
+    size_t offset{};
 };
 
 struct Image;
@@ -146,7 +147,7 @@ struct Framebuffer {
 struct Params {
     static constexpr bool ENABLE_VALIDATION = true;
     static constexpr bool HAS_DEVICE_MEMORY_INFO = false;
-    static constexpr bool IMPLEMENTS_ASYNC_DOWNLOADS = false;
+    static constexpr bool IMPLEMENTS_ASYNC_DOWNLOADS = true;
 
     using Runtime = TestBackend::Runtime;
     using Image = TestBackend::Image;

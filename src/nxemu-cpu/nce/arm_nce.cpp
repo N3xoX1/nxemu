@@ -77,6 +77,30 @@ fpsimd_context * GetFloatingPointState(mcontext_t & host_ctx)
     return reinterpret_cast<fpsimd_context *>(header);
 }
 
+// The syndrome of a data abort tells whether the access was a read
+bool IsReadFault(const mcontext_t & host_ctx)
+{
+    constexpr uint32_t data_abort = 0x24;
+    constexpr uint64_t write_not_read = 1ULL << 6;
+    const uint8_t * record = reinterpret_cast<const uint8_t *>(&host_ctx.__reserved);
+    const uint8_t * const end = record + sizeof(host_ctx.__reserved);
+    while (record + sizeof(esr_context) <= end)
+    {
+        const _aarch64_ctx * const header = reinterpret_cast<const _aarch64_ctx *>(record);
+        if (header->magic == ESR_MAGIC)
+        {
+            const uint64_t esr = reinterpret_cast<const esr_context *>(record)->esr;
+            return ((esr >> 26) & 0x3F) == data_abort && (esr & write_not_read) == 0;
+        }
+        if (header->magic == 0 || header->size == 0)
+        {
+            break;
+        }
+        record += header->size;
+    }
+    return false;
+}
+
 using namespace Common::Literals;
 constexpr uint32_t StackSize = 128_KiB;
 constexpr uint64_t NcePageSize = 0x1000;
@@ -174,6 +198,11 @@ bool ArmNce::HandleGuestAccessFault(GuestContext * guest_ctx, void * raw_info, v
     siginfo_t * info = static_cast<siginfo_t *>(raw_info);
 
     const uint64_t addr = (reinterpret_cast<uint64_t>(info->si_addr) & ~NcePageMask);
+    // The GPU data of the page is written to guest memory before the guest reads it
+    if (IsReadFault(static_cast<ucontext_t *>(raw_context)->uc_mcontext) && guest_ctx->memory->NceTrackReads(addr))
+    {
+        return true;
+    }
     if (guest_ctx->memory->InvalidateNCE(addr, NcePageSize))
     {
         // We handled the access successfully and are returning to guest code.
