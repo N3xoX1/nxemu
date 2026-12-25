@@ -107,9 +107,9 @@ u32 RasterizerMetal::SelectAttachmentReads(const CompactStageInfo& fragment,
 }
 
 void RasterizerMetal::ConfigureGraphicsResources(
-    const GraphicsPipeline& pipeline, bool is_indexed,
+    GraphicsPipeline& pipeline, bool is_indexed,
     std::array<StageResources, NUM_PIPELINE_STAGES>& out, bool descriptors_synced,
-    VtgStageBindings* vtg_bindings) {
+    VtgStageBindings* vtg_bindings, GraphicsPipeline** out_pipeline) {
     using Maxwell = Tegra::Engines::Maxwell3D::Regs;
 
     const bool via_header_index = ir_draw->resource_tables->linked_samplers != 0;
@@ -234,6 +234,11 @@ void RasterizerMetal::ConfigureGraphicsResources(
         }
     }
     if (reused_published_textures) {
+        if (out_pipeline != nullptr && pipeline.HasNumericTypeBindings()) [[unlikely]] {
+            if (GraphicsPipeline* const active = pipeline.ActiveNumericVariant()) {
+                *out_pipeline = active;
+            }
+        }
         const GraphicsPipeline::PublishedHandles& pub = *pipeline.GetPublishedHandles();
         samplers.assign(pub.samplers.begin(), pub.samplers.end());
         stage_view_end = pub.stage_view_end;
@@ -320,7 +325,7 @@ void RasterizerMetal::ConfigureGraphicsResources(
                 }
                 if (metal_index != VERTEX_STAGE && desc.count >= 64 &&
                     desc.count <= MAX_CACHED_ARRAY_COUNT && desc.sources.empty() &&
-                    !desc.has_index_cbuf) {
+                    !desc.has_index_cbuf && !pipeline.HasNumericTypeBindings()) {
                     const std::optional<Bound> primary = bind(desc.cbuf_index, desc.count);
                     const u64 needed_bytes =
                         static_cast<u64>(desc.count - 1u) * desc.stride + sizeof(u32);
@@ -471,6 +476,16 @@ void RasterizerMetal::ConfigureGraphicsResources(
                 m_texture_cache.FillGraphicsImageViews<true>(std::span(views.data(), views.size()));
             }
         }
+        if (out_pipeline != nullptr && pipeline.HasNumericTypeBindings()) [[unlikely]] {
+            *out_pipeline = pipeline.ResolveNumericVariant(
+                std::span<const VideoCommon::ImageViewInOut>(views.data(), views.size()),
+                [&](VideoCommon::ImageViewId id) noexcept {
+                    return m_texture_cache.GetImageView(id).format;
+                });
+            if (*out_pipeline == nullptr) {
+                return;
+            }
+        }
     }
 
     if (!attachment_reads.empty()) {
@@ -591,7 +606,10 @@ void RasterizerMetal::ConfigureGraphicsResources(
         pub.valid = true;
     }
 
-    const VtgEmulation* const vtg = pipeline.VtgParams();
+    // The draw runs on the variant for the types of its textures: it has its own state and slots
+    const GraphicsPipeline& draw_pipeline =
+        out_pipeline != nullptr && *out_pipeline != nullptr ? **out_pipeline : pipeline;
+    const VtgEmulation* const vtg = draw_pipeline.VtgParams();
     VtgArguments vtg_arguments;
     if (vtg != nullptr && vtg_bindings != nullptr) {
         vtg_bindings->runs = PrepareVtgDispatch(*vtg, *vtg_bindings, vtg_arguments);
@@ -632,7 +650,7 @@ void RasterizerMetal::ConfigureGraphicsResources(
 
         m_argument_buffer.Reset();
         m_argument_buffer.Reserve(
-            pipeline.ExpectedArgumentSlots(static_cast<PipelineStage>(metal_index)));
+            draw_pipeline.ExpectedArgumentSlots(static_cast<PipelineStage>(metal_index)));
         m_buffer_cache_runtime.ClearPendingBindings();
 
         m_buffer_cache.BindHostStageBuffers(stage);
@@ -723,7 +741,7 @@ void RasterizerMetal::ConfigureGraphicsResources(
                 continue;
             }
             const LargeDescRecord& large_rec = large_desc_records[large_rec_it++];
-            const bool use_slots = pipeline.UsesSlotTables() && desc.count >= 64;
+            const bool use_slots = draw_pipeline.UsesSlotTables() && desc.count >= 64;
             const auto resolve_image = [&](VideoCommon::ImageViewId id, const ImageView& view) {
                 return use_slots ? m_texture_cache_runtime.SampledImageId(id, view, desc)
                                  : view.ResourceId(desc.type, desc.is_multisample);
@@ -1011,7 +1029,7 @@ void RasterizerMetal::ConfigureGraphicsResources(
         // Nothing in Metal checks that the slots written line up with the ones
         // the shader declares, a mismatch silently samples the wrong resource.
         const u32 expected =
-            pipeline.ExpectedArgumentSlots(static_cast<PipelineStage>(metal_index));
+            draw_pipeline.ExpectedArgumentSlots(static_cast<PipelineStage>(metal_index));
         const u32 written = m_argument_buffer.SlotCount();
         if (expected != written) {
             static std::atomic<u32> warned{0};
@@ -1034,8 +1052,8 @@ void RasterizerMetal::ConfigureGraphicsResources(
         }
 
         const u32 expected_table =
-            pipeline.ExpectedTableArgumentSlots(static_cast<PipelineStage>(metal_index));
-        if (pipeline.IsBuilt() && expected_table != direct_table.slot_count) {
+            draw_pipeline.ExpectedTableArgumentSlots(static_cast<PipelineStage>(metal_index));
+        if (draw_pipeline.IsBuilt() && expected_table != direct_table.slot_count) {
             static std::atomic<u32> warned{0};
             if (warned++ < 8) {
                 LOG_WARNING(Render_Metal,

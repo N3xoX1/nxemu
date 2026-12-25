@@ -757,8 +757,10 @@ u64 TextureCacheRuntime::SampledSamplerId(VideoCommon::SamplerId id, const Sampl
     if (state != sampler.Handle() && state != sampler.HandleWithDefaultAnisotropy()) {
         return sampler.ResourceId(state);
     }
-    const VideoCommon::Bindless::SlotLookup lookup =
-        sampler_slots.Acquire(id.index, state != sampler.Handle());
+    const VideoCommon::Bindless::SamplerVariant variant =
+        state == sampler.Handle() ? VideoCommon::Bindless::SamplerVariant::Guest
+                                  : VideoCommon::Bindless::SamplerVariant::DefaultAnisotropy;
+    const VideoCommon::Bindless::SlotLookup lookup = sampler_slots.Acquire(id.index, variant);
     if (!lookup.slot) {
         return sampler.ResourceId(state);
     }

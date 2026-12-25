@@ -275,6 +275,10 @@ public:
         return inner.ReadTextureSamples(raw_handle);
     }
 
+    Shader::TextureNumericType ReadTextureNumericType(u32 raw_handle) override {
+        return inner.ReadTextureNumericType(raw_handle);
+    }
+
     u32 ReadViewportTransformState() override {
         const u32 val = inner.ReadViewportTransformState();
         if (!recorded.viewport_transform_state) {
@@ -3086,12 +3090,25 @@ ComputePipeline* PipelineCache::CurrentComputePipeline(const VideoCommon::IR::Co
 
 std::unique_ptr<GraphicsPipeline> PipelineCache::CreateGraphicsPipeline(
     ShaderPools& pools, const GraphicsPipelineCacheKey& key,
-    const GraphicsEnvironments& environments, bool build_in_parallel) try {
+    const GraphicsEnvironments& environments, bool build_in_parallel,
+    bool is_numeric_variant) try {
     using Maxwell = Tegra::Engines::Maxwell3D::Regs;
 
     // No guest-register access from here down, and the pools are a parameter
     // because the disk cache rebuilds pipelines on several threads at once.
     pools.ReleaseContents();
+    const auto attach_numeric_variants = [&](GraphicsPipeline& pipeline) {
+        if (!pipeline.HasNumericTypeBindings()) {
+            return;
+        }
+        if (is_numeric_variant) {
+            pipeline.MarkNumericVariant();
+        } else {
+            pipeline.SetNumericVariantBuilder([this, key]() {
+                return BuildGraphicsNumericVariant(key);
+            });
+        }
+    };
 
     std::span<Shader::Environment* const> envs = environments.Span();
 
@@ -3223,6 +3240,9 @@ std::unique_ptr<GraphicsPipeline> PipelineCache::CreateGraphicsPipeline(
         std::unique_ptr<GraphicsPipeline> pipeline = std::make_unique<GraphicsPipeline>(
             device, scheduler, build_in_parallel ? workers.get() : nullptr, key.state, infos,
             shader_ptrs, &shader_notify);
+        if (pipeline) {
+            attach_numeric_variants(*pipeline);
+        }
         LOG_DEBUG(Render_Metal, "Queued graphics pipeline {:016x}", key.Hash());
         return pipeline;
     }
@@ -3675,6 +3695,9 @@ std::unique_ptr<GraphicsPipeline> PipelineCache::CreateGraphicsPipeline(
     if (dropped_geometry) {
         pipeline->SetDroppedGeometry();
     }
+    if (pipeline) {
+        attach_numeric_variants(*pipeline);
+    }
     LOG_DEBUG(Render_Metal, "Queued graphics pipeline {:016x}", key.Hash());
     return pipeline;
 } catch (const std::exception& error) {
@@ -3682,10 +3705,42 @@ std::unique_ptr<GraphicsPipeline> PipelineCache::CreateGraphicsPipeline(
     return nullptr;
 }
 
+std::unique_ptr<GraphicsPipeline> PipelineCache::BuildGraphicsNumericVariant(
+    const GraphicsPipelineCacheKey& key) {
+    GraphicsEnvironments environments;
+    GetGraphicsEnvironments(environments, key.unique_hashes);
+    return CreateGraphicsPipeline(main_pools, key, environments, false, true);
+}
+
+std::unique_ptr<ComputePipeline> PipelineCache::BuildComputeNumericVariant(
+    const ComputePipelineCacheKey& key, const VideoCommon::IR::ComputeCommand& command) {
+    const VideoCommon::ShaderInfo* const shader = ComputeShader(command);
+    VideoCommon::ComputeEnvironment env{command, *gpu_memory, command.program_base,
+                                        command.program_start};
+    if (shader != nullptr) {
+        env.SetCachedSize(shader->size_bytes);
+    }
+    return CreateComputePipeline(main_pools, key, env, false, &command, true);
+}
+
 std::unique_ptr<ComputePipeline> PipelineCache::CreateComputePipeline(
     ShaderPools& pools, const ComputePipelineCacheKey& key, Shader::Environment& env,
-    bool build_in_parallel, const VideoCommon::IR::ComputeCommand* command) try {
+    bool build_in_parallel, const VideoCommon::IR::ComputeCommand* command,
+    bool is_numeric_variant) try {
     pools.ReleaseContents();
+    const auto attach_numeric_variants = [&](ComputePipeline& pipeline) {
+        if (!pipeline.HasNumericTypeBindings()) {
+            return;
+        }
+        if (is_numeric_variant) {
+            pipeline.MarkNumericVariant();
+        } else {
+            pipeline.SetNumericVariantBuilder(
+                [this, key](const VideoCommon::IR::ComputeCommand& cmd) {
+                    return BuildComputeNumericVariant(key, cmd);
+                });
+        }
+    };
 
     const u32 max_shared = static_cast<u32>(device.GetMaxThreadgroupMemoryLength());
     const StageCacheKey cmp_cache_key{
@@ -3704,6 +3759,7 @@ std::unique_ptr<ComputePipeline> PipelineCache::CreateComputePipeline(
             if (!pipeline->IsValid()) {
                 return nullptr;
             }
+            attach_numeric_variants(*pipeline);
             LOG_DEBUG(Render_Metal, "Queued cached compute pipeline {:#016x}", key.unique_hash);
             return pipeline;
         }
@@ -3755,6 +3811,7 @@ std::unique_ptr<ComputePipeline> PipelineCache::CreateComputePipeline(
     if (!pipeline->IsValid()) {
         return nullptr;
     }
+    attach_numeric_variants(*pipeline);
     LOG_DEBUG(Render_Metal, "Queued compute pipeline {:#016x}", key.unique_hash);
     return pipeline;
 } catch (const std::exception& error) {

@@ -500,11 +500,15 @@ enum Fact : u32
     // key: texture handle; value: samples. Asked only of a texture a shader queries and never
     // reads. Optional: a reader that does not know it builds the one sample shader it always did.
     TextureSamplesFact = OptionalFacts,
+    // key: texture handle; value: Shader::TextureNumericType. Asked of a texture read as raw bits.
+    // Optional: a reader that does not know it builds the float shader it always did.
+    TextureNumericFact = OptionalFacts + 1,
 };
 constexpr u64 PoolTexturesKey = (u64{UINT32_MAX} << 32) | (UINT32_MAX - 1);
 constexpr u64 PoolSamplersKey = (u64{UINT32_MAX} << 32) | (UINT32_MAX - 2);
 constexpr u64 TextureTableKey = UINT64_MAX;
 constexpr u32 TextureSamplesBank = UINT32_MAX - 1; // ShaderProfile::TEXTURE_SAMPLES_BANK
+constexpr u32 TextureNumericBank = UINT32_MAX - 2; // ShaderProfile::TEXTURE_NUMERIC_BANK
 // Portable stage numbers: pipeline order, then compute.
 constexpr std::array<u32, 7> PortableStage{1, 2, 3, 4, 5, 6, 0}; // indexed by Shader::Stage
 constexpr std::array<u32, 7> EmulatorStage{6, 0, 1, 2, 3, 4, 5}; // indexed by portable stage
@@ -555,9 +559,11 @@ std::vector<FactEntry> Facts(const Env & env)
             facts.push_back({SamplerPoolFact, 0, value});
         else if (bank == TextureSamplesBank)
             facts.push_back({TextureSamplesFact, static_cast<u32>(key), value});
+        else if (bank == TextureNumericBank)
+            facts.push_back({TextureNumericFact, static_cast<u32>(key), value});
         else
         {
-            Check(bank < TextureSamplesBank, "Unknown environment query");
+            Check(bank < TextureNumericBank, "Unknown environment query");
             if (static_cast<u32>(key) == UINT32_MAX)
                 facts.push_back({CbufSizeFact, bank, value});
             else
@@ -621,6 +627,10 @@ void Apply(Env & env, const FactEntry & fact)
     case TextureSamplesFact:
         Check(fact.key <= UINT32_MAX && value >= 1 && value <= 16, "Invalid texture samples fact");
         env.maps[2].emplace_back(u64{TextureSamplesBank} << 32 | fact.key, value);
+        return;
+    case TextureNumericFact:
+        Check(fact.key <= UINT32_MAX && value <= 2, "Invalid texture numeric type fact");
+        env.maps[2].emplace_back(u64{TextureNumericBank} << 32 | fact.key, value);
         return;
     }
     Check(fact.tag >= OptionalFacts, "Shader file made by a newer version");

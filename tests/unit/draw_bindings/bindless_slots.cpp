@@ -118,14 +118,14 @@ void TestImageSlots() {
 
 void TestSamplerSlots() {
     SamplerSlots slots{4};
-    const SlotLookup aniso = slots.Acquire(5, false);
-    const SlotLookup plain = slots.Acquire(5, true);
+    const SlotLookup aniso = slots.Acquire(5, SamplerVariant::Guest);
+    const SlotLookup plain = slots.Acquire(5, SamplerVariant::DefaultAnisotropy);
     Check(aniso.write && plain.write && aniso.slot != plain.slot,
-          "both host samplers of a guest sampler have their own slot");
-    Check(!slots.Acquire(5, false).write, "a sampler is written once");
+          "the host samplers of a guest sampler have their own slot");
+    Check(!slots.Acquire(5, SamplerVariant::Guest).write, "a sampler is written once");
     slots.Release(5, 8);
     slots.Reclaim(8);
-    const SlotLookup again = slots.Acquire(6, false);
+    const SlotLookup again = slots.Acquire(6, SamplerVariant::Guest);
     Check(again.write && (again.slot == aniso.slot || again.slot == plain.slot),
           "released sampler slots are reused once the GPU is done");
 }

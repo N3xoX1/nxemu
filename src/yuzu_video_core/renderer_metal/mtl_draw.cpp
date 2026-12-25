@@ -406,7 +406,9 @@ void RasterizerMetal::DrawImpl(bool is_indexed, u32 instance_count, const Indire
     SCOPE_EXIT {
         m_scheduler.DeferBoundaryFlush(false);
     };
-    BindDrawResources(draw);
+    if (!BindDrawResources(draw)) {
+        return;
+    }
     if (!ResolveDrawIndices(draw)) {
         return;
     }
@@ -634,7 +636,7 @@ u64 RasterizerMetal::BeginDrawBindings(const DrawContext& draw) {
     return bind_tick;
 }
 
-void RasterizerMetal::BindDrawResources(DrawContext& draw) {
+bool RasterizerMetal::BindDrawResources(DrawContext& draw) {
     const IR::DrawArgs& args = ir_draw->command.args;
     draw.params = MakeDrawParams(args, draw.instance_count);
     if (draw.vtg != nullptr) {
@@ -652,9 +654,24 @@ void RasterizerMetal::BindDrawResources(DrawContext& draw) {
     }
 
     const u64 alias_syncs = m_texture_cache.AliasSyncCount();
+    GraphicsPipeline* active_pipeline = draw.pipeline;
     ConfigureGraphicsResources(*draw.pipeline, draw.is_indexed, draw.stages,
                                /*descriptors_synced=*/true,
-                               draw.vtg != nullptr ? &draw.vtg_bindings : nullptr);
+                               draw.vtg != nullptr ? &draw.vtg_bindings : nullptr,
+                               &active_pipeline);
+    if (active_pipeline == nullptr) {
+        return false;
+    }
+    if (active_pipeline != draw.pipeline) [[unlikely]] {
+        draw.pipeline = active_pipeline;
+        draw.geometry = draw.pipeline->GeometryParams();
+        draw.vtg = draw.pipeline->VtgParams();
+        draw.xfb_capture = nullptr;
+        if (draw.geometry != nullptr && draw.geometry->xfb_only) {
+            draw.xfb_capture = draw.geometry;
+            draw.geometry = nullptr;
+        }
+    }
     // Vulkan fills the sampled views first and prepares the render targets after, so a
     // target is always newer than the aliases this draw reads. Here the targets were
     // prepared first, and syncing a sampled alias (a padded twin) stamped it newer than
@@ -671,6 +688,7 @@ void RasterizerMetal::BindDrawResources(DrawContext& draw) {
 
     // What gl_BaseVertex and gl_BaseInstance read in capture and geometry kernels.
     m_capture_draw_base = {draw.params.base_vertex, draw.params.base_instance};
+    return true;
 }
 
 bool RasterizerMetal::ResolveDrawIndices(DrawContext& draw) {

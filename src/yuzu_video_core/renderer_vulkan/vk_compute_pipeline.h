@@ -5,6 +5,7 @@
 
 #include <atomic>
 #include <condition_variable>
+#include <functional>
 #include <memory>
 #include <mutex>
 #include <vector>
@@ -15,6 +16,7 @@
 #include "yuzu_video_core/renderer_vulkan/native_pipeline_build_queue.h"
 #include "yuzu_shader_recompiler/shader_info.h"
 #include "yuzu_video_core/renderer_vulkan/descriptor_lookup.h"
+#include "yuzu_video_core/renderer_vulkan/numeric_type_variants.h"
 #include "yuzu_video_core/ir/compute_batch_tracker.h"
 #include "yuzu_video_core/ir/compute_command.h"
 #include "yuzu_video_core/renderer_vulkan/vk_buffer_cache.h"
@@ -97,10 +99,31 @@ public:
     ComputePipeline& operator=(const ComputePipeline&) = delete;
     ComputePipeline(const ComputePipeline&) = delete;
 
-    void Configure(const VideoCommon::IR::ComputeCommand& qmd, Tegra::MemoryManager& gpu_memory,
-                   Scheduler& scheduler, BufferCache& buffer_cache, TextureCache& texture_cache,
-                   ComputeDispatchAccesses& out_accesses);
+    [[nodiscard]] ComputePipeline* Configure(const VideoCommon::IR::ComputeCommand& qmd,
+                                             Tegra::MemoryManager& gpu_memory,
+                                             Scheduler& scheduler, BufferCache& buffer_cache,
+                                             TextureCache& texture_cache,
+                                             ComputeDispatchAccesses& out_accesses);
     void FinishRuntimeImageWrites(Scheduler& scheduler, TextureCache& texture_cache);
+
+    using NumericVariantBuilder =
+        std::function<std::unique_ptr<ComputePipeline>(const VideoCommon::IR::ComputeCommand&)>;
+
+    [[nodiscard]] bool HasNumericTypeBindings() const noexcept {
+        return numeric_variants != nullptr;
+    }
+
+    void SetNumericVariantBuilder(NumericVariantBuilder builder) {
+        if (numeric_variants) {
+            numeric_variants->builder = std::move(builder);
+        }
+    }
+
+    void MarkNumericVariant() noexcept {
+        if (numeric_variants) {
+            numeric_variants->is_variant = true;
+        }
+    }
 
     /// Set once the recipe recorder has seen this pipeline's key in this session.
     bool recipe_recorded{};
@@ -115,6 +138,12 @@ public:
     }
 
 private:
+    [[nodiscard]] ComputePipeline* ConfigureSelf(const VideoCommon::IR::ComputeCommand& qmd,
+                                                 Tegra::MemoryManager& gpu_memory,
+                                                 Scheduler& scheduler, BufferCache& buffer_cache,
+                                                 TextureCache& texture_cache,
+                                                 ComputeDispatchAccesses& out_accesses,
+                                                 bool reject_on_mismatch);
     void UpdateRuntimeTextureTable(TextureCache& texture_cache,
                                    const VideoCommon::RuntimeTextureTable& table);
 
@@ -169,5 +198,10 @@ private:
     std::atomic_bool build_failed{false};
     NativePipelineBuildQueue* build_queue{};
     NativePipelineBuildQueue::Handle queued_build;
+
+    struct NumericVariants : NumericTypeVariantCache<ComputePipeline> {
+        NumericVariantBuilder builder;
+    };
+    std::unique_ptr<NumericVariants> numeric_variants;
 };
 } // namespace Vulkan

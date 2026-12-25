@@ -3062,7 +3062,8 @@ GraphicsPipeline* PipelineCache::BuiltPipeline(GraphicsPipeline* pipeline) noexc
 std::unique_ptr<GraphicsPipeline> PipelineCache::CreateGraphicsPipeline(
     ShaderPools& pools, const GraphicsPipelineCacheKey& key,
     std::span<Shader::Environment* const> envs, PipelineStatistics* statistics,
-    bool build_in_parallel, const std::function<bool()>* skip_build) try {
+    bool build_in_parallel, const std::function<bool()>* skip_build,
+    bool is_numeric_variant) try {
     namespace Runtime = VideoCommon::ShaderProfile::Runtime;
     Runtime::Context runtime_context(runtime_report && runtime_report->active ? runtime_report->Begin(key.Hash(),false,quarantined_graphics.Contains(key)) : nullptr);
     Runtime::Span runtime_timer(Runtime::current,Runtime::Work::Compiler);
@@ -3459,11 +3460,21 @@ std::unique_ptr<GraphicsPipeline> PipelineCache::CreateGraphicsPipeline(
     }
     NativePipelineBuildQueue* const thread_worker{build_in_parallel ? &runtime_builds : nullptr};
     LOG_DEBUG(Render_Vulkan, "Queued graphics pipeline {:016x}", key.Hash());
-    return std::make_unique<GraphicsPipeline>(
+    std::unique_ptr<GraphicsPipeline> pipeline{std::make_unique<GraphicsPipeline>(
         scheduler, buffer_cache, texture_cache, vulkan_pipeline_cache, &shader_notify, device,
         descriptor_pool, guest_descriptor_queue, thread_worker, statistics, render_pass_cache, key,
         std::move(modules), infos, rasterizes_lines, std::move(vtg_info),
-        build_in_parallel && urgent_graphics_build);
+        build_in_parallel && urgent_graphics_build)};
+    if (pipeline && pipeline->HasNumericTypeBindings()) {
+        if (is_numeric_variant) {
+            pipeline->MarkNumericVariant();
+        } else {
+            pipeline->SetNumericVariantBuilder([this](const GraphicsPipelineCacheKey& variant_key) {
+                return BuildGraphicsNumericVariant(variant_key);
+            });
+        }
+    }
+    return pipeline;
 } catch (const Shader::Exception& exception) {
     size_t hash = key.Hash();
     size_t env_index{0};
@@ -3575,9 +3586,29 @@ std::unique_ptr<ComputePipeline> PipelineCache::CreateComputePipeline(
     return pipeline;
 }
 
+std::unique_ptr<GraphicsPipeline> PipelineCache::BuildGraphicsNumericVariant(
+    const GraphicsPipelineCacheKey& key) {
+    GraphicsEnvironments environments;
+    GetGraphicsEnvironments(environments, key.unique_hashes);
+    main_pools.ReleaseContents();
+    return CreateGraphicsPipeline(main_pools, key, environments.Span(), nullptr, false, nullptr,
+                                  true);
+}
+
+std::unique_ptr<ComputePipeline> PipelineCache::BuildComputeNumericVariant(
+    const ComputePipelineCacheKey& key, const VideoCommon::IR::ComputeCommand& command) {
+    const ShaderInfo* const shader{ComputeShader(command)};
+    ComputeEnvironment env{command, *gpu_memory, command.program_base, command.program_start};
+    if (shader) {
+        env.SetCachedSize(shader->size_bytes);
+    }
+    main_pools.ReleaseContents();
+    return CreateComputePipeline(main_pools, key, env, nullptr, false, true);
+}
+
 std::unique_ptr<ComputePipeline> PipelineCache::CreateComputePipeline(
     ShaderPools& pools, const ComputePipelineCacheKey& key, Shader::Environment& env,
-    PipelineStatistics* statistics, bool build_in_parallel) try {
+    PipelineStatistics* statistics, bool build_in_parallel, bool is_numeric_variant) try {
     namespace Runtime = VideoCommon::ShaderProfile::Runtime;
     Runtime::Context runtime_context(runtime_report && runtime_report->active ? runtime_report->Begin(key.Hash(),true,quarantined_compute.Contains(key)) : nullptr);
     Runtime::Span runtime_timer(Runtime::current,Runtime::Work::Compiler);
@@ -3624,9 +3655,20 @@ std::unique_ptr<ComputePipeline> PipelineCache::CreateComputePipeline(
     }
     NativePipelineBuildQueue* const thread_worker{build_in_parallel ? &runtime_builds : nullptr};
     LOG_DEBUG(Render_Vulkan, "Queued compute pipeline {:016x}", key.Hash());
-    return std::make_unique<ComputePipeline>(device, vulkan_pipeline_cache, descriptor_pool,
-                                             guest_descriptor_queue, thread_worker, statistics,
-                                             &shader_notify, program.info, std::move(spv_module), staging_pool);
+    std::unique_ptr<ComputePipeline> pipeline{std::make_unique<ComputePipeline>(
+        device, vulkan_pipeline_cache, descriptor_pool, guest_descriptor_queue, thread_worker,
+        statistics, &shader_notify, program.info, std::move(spv_module), staging_pool)};
+    if (pipeline && pipeline->HasNumericTypeBindings()) {
+        if (is_numeric_variant) {
+            pipeline->MarkNumericVariant();
+        } else {
+            pipeline->SetNumericVariantBuilder(
+                [this, key](const VideoCommon::IR::ComputeCommand& command) {
+                    return BuildComputeNumericVariant(key, command);
+                });
+        }
+    }
+    return pipeline;
 } catch (const Shader::Exception& exception) {
     env.Dump(key.Hash(), key.unique_hash);
     LOG_ERROR(Render_Vulkan, "Compute shader {:#016x}, TIC table size={}: {}",

@@ -54,6 +54,16 @@ ComputePipeline::ComputePipeline(const Device& device_, vk::PipelineCache& pipel
                          Shader::NumDescriptors(info.texture_buffer_descriptors) +
                          Shader::NumDescriptors(info.image_buffer_descriptors) +
                          Shader::NumDescriptors(info.image_descriptors);
+    {
+        boost::container::small_vector<NumericTypeBinding, 4> bindings;
+        u32 view_index{};
+        CollectNumericTypeBindings(info, true, view_index, bindings);
+        ASSERT(view_index == num_image_elements);
+        if (!bindings.empty()) {
+            numeric_variants = std::make_unique<NumericVariants>();
+            numeric_variants->bindings = std::move(bindings);
+        }
+    }
     if (shader_notify) {
         shader_notify->MarkShaderBuilding();
     }
@@ -156,12 +166,29 @@ static_assert(Shader::Backend::SPIRV::MAX_WRITE_TRACK_SLOTS ==
               BufferCache::MAX_WRITE_TRACK_SLOTS);
 static_assert(Shader::Backend::SPIRV::WRITE_TRACK_PAGE_BITS == BufferCache::WRITE_TRACK_PAGE_BITS);
 
-void ComputePipeline::Configure(const VideoCommon::IR::ComputeCommand& qmd,
-                                Tegra::MemoryManager& gpu_memory, Scheduler& scheduler,
-                                BufferCache& buffer_cache, TextureCache& texture_cache,
-                                ComputeDispatchAccesses& out_accesses) {
+ComputePipeline* ComputePipeline::Configure(const VideoCommon::IR::ComputeCommand& qmd,
+                                            Tegra::MemoryManager& gpu_memory, Scheduler& scheduler,
+                                            BufferCache& buffer_cache, TextureCache& texture_cache,
+                                            ComputeDispatchAccesses& out_accesses) {
+    if (numeric_variants && numeric_variants->active) [[unlikely]] {
+        ComputePipeline* const active = numeric_variants->active;
+        if (ComputePipeline* const result = active->ConfigureSelf(
+                qmd, gpu_memory, scheduler, buffer_cache, texture_cache, out_accesses, true)) {
+            return result;
+        }
+        numeric_variants->active = nullptr;
+    }
+    return ConfigureSelf(qmd, gpu_memory, scheduler, buffer_cache, texture_cache, out_accesses,
+                         false);
+}
+
+ComputePipeline* ComputePipeline::ConfigureSelf(const VideoCommon::IR::ComputeCommand& qmd,
+                                                Tegra::MemoryManager& gpu_memory,
+                                                Scheduler& scheduler, BufferCache& buffer_cache,
+                                                TextureCache& texture_cache,
+                                                ComputeDispatchAccesses& out_accesses,
+                                                bool reject_on_mismatch) {
     out_accesses.Reset();
-    guest_descriptor_queue.Acquire(num_descriptor_entries);
 
     buffer_cache.SetComputeUniformBufferState(info.constant_buffer_mask, &uniform_buffer_sizes);
     buffer_cache.UnbindComputeStorageBuffers();
@@ -335,20 +362,51 @@ void ComputePipeline::Configure(const VideoCommon::IR::ComputeCommand& qmd,
             texture_cache.FillComputeImageViews(std::span(views.data(), views.size()));
         }
     }
+    if (numeric_variants) [[unlikely]] {
+        const auto type_at = [&](u32 idx, Shader::TextureNumericType expected) noexcept {
+            const VideoCommon::ImageViewId id = views[idx].id;
+            if (id == VideoCommon::NULL_IMAGE_VIEW_ID) {
+                return expected;
+            }
+            return PixelFormatNumericType(texture_cache.GetImageView(id).format);
+        };
+        if (!numeric_variants->Matches(type_at)) {
+            if (reject_on_mismatch) {
+                return nullptr;
+            }
+            if (!numeric_variants->is_variant && numeric_variants->builder) {
+                ComputePipeline* const variant = numeric_variants->FindOrBuild(
+                    type_at, [&] { return numeric_variants->builder(qmd); });
+                if (!variant || variant->HasBuildFailed()) {
+                    return nullptr;
+                }
+                // A variant built from newer handles is not the one to try first
+                const bool matches =
+                    !variant->numeric_variants || variant->numeric_variants->Matches(type_at);
+                numeric_variants->active = matches ? variant : nullptr;
+                return variant->ConfigureSelf(qmd, gpu_memory, scheduler, buffer_cache,
+                                              texture_cache, out_accesses, false);
+            }
+        }
+    }
 
+    guest_descriptor_queue.Acquire(num_descriptor_entries);
     buffer_cache.UnbindComputeTextureBuffers();
     size_t index{};
     const auto add_buffer{[&](const auto& desc) {
         constexpr bool is_image = std::is_same_v<decltype(desc), const ImageBufferDescriptor&>;
         for (u32 i = 0; i < desc.count; ++i) {
+            ImageView& image_view = texture_cache.GetImageView(views[index].id);
+            VideoCore::Surface::PixelFormat format{image_view.format};
             bool is_written{false};
             if constexpr (is_image) {
                 is_written = desc.is_written;
+                if (desc.is_integer) {
+                    format = VideoCore::Surface::UnsignedFormat32(format);
+                }
             }
-            ImageView& image_view = texture_cache.GetImageView(views[index].id);
             buffer_cache.BindComputeTextureBuffer(index, image_view.GpuAddr(),
-                                                  image_view.BufferSize(), image_view.format,
-                                                  is_written);
+                                                  image_view.BufferSize(), format, is_written);
             ++index;
         }
     }};
@@ -510,6 +568,7 @@ void ComputePipeline::Configure(const VideoCommon::IR::ComputeCommand& qmd,
                                       texture_table_set, nullptr);
         }
     });
+    return this;
 }
 
 void ComputePipeline::UpdateRuntimeTextureTable(TextureCache& texture_cache,

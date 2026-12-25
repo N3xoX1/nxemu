@@ -7,6 +7,7 @@
 #include <array>
 #include <atomic>
 #include <condition_variable>
+#include <functional>
 #include <memory>
 #include <mutex>
 #include <optional>
@@ -27,6 +28,7 @@
 #include "yuzu_video_core/engines/maxwell_3d.h"
 #include "yuzu_video_core/renderer_vulkan/fixed_pipeline_state.h"
 #include "yuzu_video_core/renderer_vulkan/descriptor_lookup.h"
+#include "yuzu_video_core/renderer_vulkan/numeric_type_variants.h"
 #include "yuzu_video_core/renderer_vulkan/vk_buffer_cache.h"
 #include "yuzu_video_core/pointer_windows.h"
 #include "yuzu_video_core/renderer_vulkan/vk_descriptor_pool.h"
@@ -183,7 +185,27 @@ public:
 
     /// Configures a draw. Reads the bindings an earlier draw of this pipeline published and
     /// replaces only the parts that changed since (see bindings/draw_bindings.h).
-    void Configure(bool is_indexed, bool is_indirect);
+    /// Returns the pipeline used for the draw (this or a numeric-type variant), or null on failure.
+    [[nodiscard]] GraphicsPipeline* Configure(bool is_indexed, bool is_indirect);
+
+    using NumericVariantBuilder =
+        std::function<std::unique_ptr<GraphicsPipeline>(const GraphicsPipelineCacheKey&)>;
+
+    [[nodiscard]] bool HasNumericTypeBindings() const noexcept {
+        return numeric_variants != nullptr;
+    }
+
+    void SetNumericVariantBuilder(NumericVariantBuilder builder) {
+        if (numeric_variants) {
+            numeric_variants->builder = std::move(builder);
+        }
+    }
+
+    void MarkNumericVariant() noexcept {
+        if (numeric_variants) {
+            numeric_variants->is_variant = true;
+        }
+    }
 
     /// After the draw is recorded: while nothing else is, the pipeline and the descriptor set of
     /// the published bindings stay bound
@@ -246,8 +268,9 @@ public:
     }
 
     template <typename Spec>
-    static void ConfigureSpec(GraphicsPipeline* pl, bool is_indexed) {
-        pl->ConfigureImpl<Spec>(is_indexed);
+    static GraphicsPipeline* ConfigureSpec(GraphicsPipeline* pl, bool is_indexed, bool is_indirect,
+                                           bool reject_on_mismatch) {
+        return pl->ConfigureImpl<Spec>(is_indexed, is_indirect, reject_on_mismatch);
     }
 
     /// Whether a pipeline of this key takes its topology from the draw: list and strip topologies
@@ -307,9 +330,17 @@ public:
 
 private:
     template <typename Spec>
-    void ConfigureImpl(bool is_indexed);
+    GraphicsPipeline* ConfigureImpl(bool is_indexed, bool is_indirect, bool reject_on_mismatch);
 
-    void ConfigureVtg(bool is_indexed);
+    GraphicsPipeline* ConfigureVtg(bool is_indexed, bool is_indirect, bool reject_on_mismatch);
+
+    [[nodiscard]] GraphicsPipeline* ConfigureSelf(bool is_indexed, bool is_indirect,
+                                                  bool reject_on_mismatch);
+    [[nodiscard]] bool NumericTypesMatch(
+        std::span<const VideoCommon::ImageViewInOut> views) const noexcept;
+    [[nodiscard]] GraphicsPipeline* ResolveNumericVariant(
+        std::span<const VideoCommon::ImageViewInOut> views);
+    void ForwardDrawState(GraphicsPipeline& target) const noexcept;
 
     /// Runs the vertex stage as compute to write what transform feedback captures
     void ConfigureTransformFeedback(bool is_indexed);
@@ -501,6 +532,10 @@ private:
         return *draw_cache;
     }
 
+    struct NumericVariants : NumericTypeVariantCache<GraphicsPipeline> {
+        NumericVariantBuilder builder;
+    };
+
     // --- Hot per-draw fields (packed in the leading cache lines) ---
     u64 key_sig{};
     u64 shared_key_sig{};
@@ -512,13 +547,15 @@ private:
     Tegra::MemoryManager* gpu_memory{};
     /// Allocated by the first draw that publishes
     std::unique_ptr<PublishedBindings> published;
+    /// Allocated only when a shader queries a texture's numeric type from its binding
+    std::unique_ptr<NumericVariants> numeric_variants;
 
     const Device& device;
     TextureCache& texture_cache;
     BufferCache& buffer_cache;
     Scheduler& scheduler;
     GuestDescriptorQueue& guest_descriptor_queue;
-    void (*configure_func)(GraphicsPipeline*, bool){};
+    GraphicsPipeline* (*configure_func)(GraphicsPipeline*, bool, bool, bool){};
     // Used only by the GPU thread; lazily allocated on first draw so warmed-up pipelines pay 0 B.
     std::unique_ptr<DrawCache> draw_cache;
     const std::vector<VideoCommon::ImageViewInOut>* dependency_cache_hit{};

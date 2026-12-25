@@ -600,12 +600,12 @@ RasterizerMetal::DirectTable RasterizerMetal::BuildDirectTextureTable(
 // Maxwell's shader stages, and header indexing from linked_tsc. Otherwise the
 // same walk in declaration order, which is what SPIRV-Cross numbers by.
 bool RasterizerMetal::ConfigureComputeResources(
-    const VideoCommon::IR::ComputeCommand& qmd, const ComputePipeline& pipeline,
+    const VideoCommon::IR::ComputeCommand& qmd, ComputePipeline& pipeline,
     StagingBufferRef& out_argument_buffer, StagingBufferRef& out_table_argument_buffer,
     std::array<u32, 6>& out_rescaling_masks,
     std::array<u32, BufferCache::MAX_WRITE_TRACK_SLOTS * 2>& out_write_tracking,
     u32& out_write_tracking_bytes, RuntimeImageWriteState& out_runtime_image_writes,
-    ComputeDispatchAccesses& out_accesses) {
+    ComputeDispatchAccesses& out_accesses, ComputePipeline** out_pipeline) {
     out_accesses.Reset();
     out_table_argument_buffer = {};
     out_rescaling_masks.fill(0);
@@ -707,6 +707,16 @@ bool RasterizerMetal::ConfigureComputeResources(
             return false;
         }
         out_table_argument_buffer = direct_table.buffer;
+    }
+    if (out_pipeline != nullptr && pipeline.HasNumericTypeBindings()) [[unlikely]] {
+        *out_pipeline = pipeline.ResolveNumericVariant(
+            qmd, std::span<const VideoCommon::ImageViewInOut>(views.data(), views.size()),
+            [&](VideoCommon::ImageViewId id) noexcept {
+                return m_texture_cache.GetImageView(id).format;
+            });
+        if (*out_pipeline == nullptr) {
+            return false;
+        }
     }
 
     // Texel buffers are linear textures the *buffer* cache builds. The texture
@@ -1127,7 +1137,7 @@ void RasterizerMetal::DispatchCompute(const VideoCommon::IR::ComputeCommand& com
     // See the note in Clear(): the same FlushWork()/++m_draw_counter pair is
     // out here for the same bisect, and for the same Z-A striping.
 
-    ComputePipeline* const pipeline = m_pipeline_cache.CurrentComputePipeline(command);
+    ComputePipeline* pipeline = m_pipeline_cache.CurrentComputePipeline(command);
     if (pipeline == nullptr) {
         static std::atomic<u32> skipped{0};
         const u32 n = ++skipped;
@@ -1175,10 +1185,11 @@ void RasterizerMetal::DispatchCompute(const VideoCommon::IR::ComputeCommand& com
     u32 compute_write_tracking_bytes = 0;
     RuntimeImageWriteState runtime_image_writes{};
     ComputeDispatchAccesses dispatch_accesses{};
+    ComputePipeline* active_pipeline = pipeline;
     if (!ConfigureComputeResources(command, *pipeline, argument_buffer, table_argument_buffer,
                                    compute_rescaling_masks, compute_write_tracking,
                                    compute_write_tracking_bytes, runtime_image_writes,
-                                   dispatch_accesses)) {
+                                   dispatch_accesses, &active_pipeline)) {
         static std::atomic<u32> skipped{0};
         const u32 count = ++skipped;
         if (std::has_single_bit(count)) {
@@ -1187,6 +1198,7 @@ void RasterizerMetal::DispatchCompute(const VideoCommon::IR::ComputeCommand& com
         }
         return;
     }
+    pipeline = active_pipeline;
 
     const auto finish_runtime_image_writes = [&]() {
         if (runtime_image_writes.mask_words == 0 || !runtime_image_writes.has_candidates ||

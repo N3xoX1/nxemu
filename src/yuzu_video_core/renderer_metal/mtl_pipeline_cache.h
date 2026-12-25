@@ -271,14 +271,22 @@ private:
     /// before it counts it as built.
     [[nodiscard]] std::unique_ptr<GraphicsPipeline> CreateGraphicsPipeline(
         ShaderPools& pools, const GraphicsPipelineCacheKey& key,
-        const GraphicsEnvironments& envs, bool build_in_parallel = true);
+        const GraphicsEnvironments& envs, bool build_in_parallel = true,
+        bool is_numeric_variant = false);
+
+    [[nodiscard]] std::unique_ptr<GraphicsPipeline> BuildGraphicsNumericVariant(
+        const GraphicsPipelineCacheKey& key);
 
     /// Builds a compute pipeline from @p env instead of the live registers,
     /// that's what lets the disk loader preload compute at all.
     /// build_in_parallel hands SPIRV-Cross + MSL + PSO creation to the worker pool.
     [[nodiscard]] std::unique_ptr<ComputePipeline> CreateComputePipeline(
         ShaderPools& pools, const ComputePipelineCacheKey& key, Shader::Environment& env,
-        bool build_in_parallel = true, const VideoCommon::IR::ComputeCommand* command = nullptr);
+        bool build_in_parallel = true, const VideoCommon::IR::ComputeCommand* command = nullptr,
+        bool is_numeric_variant = false);
+
+    [[nodiscard]] std::unique_ptr<ComputePipeline> BuildComputeNumericVariant(
+        const ComputePipelineCacheKey& key, const VideoCommon::IR::ComputeCommand& command);
 
     const Device& device;
     Scheduler& scheduler;

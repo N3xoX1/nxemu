@@ -430,7 +430,7 @@ class Sampler {
 public:
     explicit Sampler(TextureCacheRuntime&, const Tegra::Texture::TSCEntry&);
 
-    std::array<u32, 2> bindless_slots{};
+    std::array<u32, VideoCommon::Bindless::NUM_SAMPLER_VARIANTS> bindless_slots{};
 
     [[nodiscard]] VkSampler Handle() const noexcept {
         return *sampler;
@@ -444,9 +444,40 @@ public:
         return static_cast<bool>(sampler_default_anisotropy);
     }
 
+    [[nodiscard]] VideoCommon::Bindless::SamplerVariant VariantFor(
+        const ImageView& image_view) const noexcept {
+        if (has_integer_variant && image_view.is_integer) [[unlikely]] {
+            return VideoCommon::Bindless::SamplerVariant::Integer;
+        }
+        return HasAddedAnisotropy() && !image_view.SupportsAnisotropy()
+                   ? VideoCommon::Bindless::SamplerVariant::DefaultAnisotropy
+                   : VideoCommon::Bindless::SamplerVariant::Guest;
+    }
+
+    [[nodiscard]] VkSampler Handle(VideoCommon::Bindless::SamplerVariant variant) {
+        switch (variant) {
+        case VideoCommon::Bindless::SamplerVariant::Integer:
+            return IntegerHandle();
+        case VideoCommon::Bindless::SamplerVariant::DefaultAnisotropy:
+            return *sampler_default_anisotropy;
+        default:
+            return *sampler;
+        }
+    }
+
 private:
+    [[nodiscard]] vk::Sampler Create(f32 max_anisotropy, bool integer) const;
+
+    /// Few samplers read integer textures: this one is created on first use
+    [[nodiscard]] VkSampler IntegerHandle();
+
+    const Device* device;
+    Tegra::Texture::TSCEntry tsc;
     vk::Sampler sampler;
     vk::Sampler sampler_default_anisotropy;
+    vk::Sampler sampler_integer;
+    /// Integer views cannot be filtered, and their borders are integers
+    bool has_integer_variant;
 };
 
 class Framebuffer {

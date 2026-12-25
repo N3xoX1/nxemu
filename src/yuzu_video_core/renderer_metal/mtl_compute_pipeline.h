@@ -6,15 +6,24 @@
 #include <array>
 #include <atomic>
 #include <condition_variable>
+#include <functional>
+#include <memory>
 #include <mutex>
+#include <span>
 #include <vector>
 
 #include "yuzu_common/common_funcs.h"
 #include "yuzu_common/common_types.h"
 #include "yuzu_shader_recompiler/shader_info.h"
 #include "yuzu_video_core/buffer_cache/buffer_cache_base.h"
+#include "yuzu_video_core/texture_cache/texture_cache_base.h"
 #include "yuzu_video_core/metal_common/metal_wrapper.h"
 #include "yuzu_video_core/renderer_metal/mtl_shader_util.h"
+#include "yuzu_video_core/renderer_vulkan/numeric_type_variants.h"
+
+namespace VideoCommon::IR {
+struct ComputeCommand;
+}
 
 namespace VideoCore {
 class ShaderNotify;
@@ -87,6 +96,53 @@ public:
         return expected_table_argument_slots.load(std::memory_order::acquire);
     }
 
+    using NumericVariantBuilder =
+        std::function<std::unique_ptr<ComputePipeline>(const VideoCommon::IR::ComputeCommand&)>;
+
+    [[nodiscard]] bool HasNumericTypeBindings() const noexcept {
+        return numeric_variants != nullptr;
+    }
+
+    void SetNumericVariantBuilder(NumericVariantBuilder builder) {
+        if (numeric_variants) {
+            numeric_variants->builder = std::move(builder);
+        }
+    }
+
+    void MarkNumericVariant() noexcept {
+        if (numeric_variants) {
+            numeric_variants->is_variant = true;
+        }
+    }
+
+    template <typename FormatAt>
+    [[nodiscard]] ComputePipeline* ResolveNumericVariant(
+        const VideoCommon::IR::ComputeCommand& command,
+        std::span<const VideoCommon::ImageViewInOut> views, FormatAt&& format_at) {
+        if (!numeric_variants) [[likely]] {
+            return this;
+        }
+        const auto type_at = [&](u32 idx, Shader::TextureNumericType expected) noexcept {
+            const VideoCommon::ImageViewId id = views[idx].id;
+            if (id == VideoCommon::NULL_IMAGE_VIEW_ID) {
+                return expected;
+            }
+            return Vulkan::PixelFormatNumericType(format_at(id));
+        };
+        if (numeric_variants->Matches(type_at)) {
+            return this;
+        }
+        if (numeric_variants->is_variant || !numeric_variants->builder) {
+            return this;
+        }
+        ComputePipeline* const variant = numeric_variants->FindOrBuild(
+            type_at, [&] { return numeric_variants->builder(command); });
+        if (!variant || !variant->IsValid()) {
+            return nullptr;
+        }
+        return variant;
+    }
+
 private:
     void Build(std::vector<u32> spirv, const Shader::Info& full_info);
     void SignalBuilt();
@@ -109,6 +165,11 @@ private:
     mutable std::condition_variable build_condvar;
     std::atomic<bool> is_built{false};
     std::atomic<bool> build_failed{false};
+
+    struct NumericVariants : Vulkan::NumericTypeVariantCache<ComputePipeline> {
+        NumericVariantBuilder builder;
+    };
+    std::unique_ptr<NumericVariants> numeric_variants;
 };
 
 } // namespace Metal

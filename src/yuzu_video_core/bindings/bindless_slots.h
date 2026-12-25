@@ -224,14 +224,22 @@ private:
     u64 misses{};
 };
 
-/// Slots of host samplers. A guest sampler resolves to one of two host samplers: the one with
-/// the added anisotropy, or the default one for views that cannot use it.
+/// The host samplers a guest sampler resolves to, depending on the view it samples
+enum class SamplerVariant : u32 {
+    Guest,             ///< With the anisotropy the user added
+    DefaultAnisotropy, ///< Without it, for views that cannot use it
+    Integer,           ///< Without filtering and with integer borders, for integer views
+};
+inline constexpr size_t NUM_SAMPLER_VARIANTS = 3;
+
+/// Slots of host samplers, one per variant in use of each guest sampler
 class SamplerSlots {
 public:
     explicit SamplerSlots(u32 capacity) : allocator{capacity} {}
 
-    [[nodiscard]] SlotLookup Acquire(u32 sampler_index, bool default_anisotropy) {
-        const size_t key = static_cast<size_t>(sampler_index) * 2 + (default_anisotropy ? 1 : 0);
+    [[nodiscard]] SlotLookup Acquire(u32 sampler_index, SamplerVariant variant) {
+        const size_t key =
+            static_cast<size_t>(sampler_index) * NUM_SAMPLER_VARIANTS + static_cast<size_t>(variant);
         if (key >= slots.size()) {
             slots.resize(key + 1, NULL_SLOT);
         }
@@ -248,10 +256,10 @@ public:
         return SlotLookup{.slot = slot, .write = true};
     }
 
-    /// The sampler is gone: both of its host samplers are free once the work up to tick is done
+    /// The sampler is gone: its host samplers are free once the work up to tick is done
     void Release(u32 sampler_index, u64 tick) {
-        for (size_t variant = 0; variant < 2; ++variant) {
-            const size_t key = static_cast<size_t>(sampler_index) * 2 + variant;
+        for (size_t variant = 0; variant < NUM_SAMPLER_VARIANTS; ++variant) {
+            const size_t key = static_cast<size_t>(sampler_index) * NUM_SAMPLER_VARIANTS + variant;
             if (key < slots.size() && slots[key] != NULL_SLOT) {
                 allocator.Release(slots[key], tick);
                 slots[key] = NULL_SLOT;

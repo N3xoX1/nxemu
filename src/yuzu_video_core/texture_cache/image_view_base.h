@@ -42,6 +42,7 @@ struct ImageViewBase {
     SubresourceRange range;
     Extent3D size{0, 0, 0};
     ImageViewFlagBits flags{};
+    bool is_integer{}; ///< Whether format holds integers, which cannot be filtered
 
     u64 invalidation_tick = 0;
     u64 modification_tick = 0;

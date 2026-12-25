@@ -18,7 +18,7 @@ ImageViewBase::ImageViewBase(const ImageViewInfo& info, const ImageInfo& image_i
                              ImageId image_id_, GPUVAddr addr)
     : image_id{image_id_}, gpu_addr{addr}, format{info.format}, type{info.type},
       range{info.range},
-      size{} {
+      size{}, is_integer{VideoCore::Surface::IsPixelFormatInteger(info.format)} {
     ASSERT_MSG(VideoCore::Surface::IsViewCompatible(image_info.format, info.format, false, true),
                "Image view format {} is incompatible with image format {}", info.format,
                image_info.format);

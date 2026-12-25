@@ -559,6 +559,9 @@
     <ClInclude Include="renderer_vulkan\descriptor_lookup.h">
       <Filter>Header Files\renderer_vulkan</Filter>
     </ClInclude>
+    <ClInclude Include="renderer_vulkan\numeric_type_variants.h">
+      <Filter>Header Files\renderer_vulkan</Filter>
+    </ClInclude>
     <ClInclude Include="renderer_vulkan\cbuf_size_dependencies.h">
       <Filter>Header Files\renderer_vulkan</Filter>
     </ClInclude>

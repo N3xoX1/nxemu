@@ -169,6 +169,18 @@ static Shader::TexturePixelFormat ConvertTexturePixelFormat(
                                    entry.a_type, entry.srgb_conversion));
 }
 
+static Shader::TextureNumericType ConvertTextureNumericType(
+    const std::optional<Tegra::Texture::TICEntry>& entry) {
+    const VideoCore::Surface::PixelFormat format =
+        static_cast<VideoCore::Surface::PixelFormat>(ConvertTexturePixelFormat(entry));
+    if (!VideoCore::Surface::IsPixelFormatInteger(format)) {
+        return Shader::TextureNumericType::Float;
+    }
+    return VideoCore::Surface::IsPixelFormatSignedInteger(format)
+               ? Shader::TextureNumericType::SignedInt
+               : Shader::TextureNumericType::UnsignedInt;
+}
+
 static std::string_view StageToPrefix(Shader::Stage stage) {
     switch (stage) {
     case Shader::Stage::VertexB:
@@ -800,6 +812,17 @@ u32 GraphicsEnvironment::ReadTextureSamples(u32 handle) {
     return result;
 }
 
+Shader::TextureNumericType GraphicsEnvironment::ReadTextureNumericType(u32 handle) {
+    const std::optional<Tegra::Texture::TICEntry> entry = snapshot
+        ? ReadSnapshotTextureInfo(handle)
+        : ReadTextureInfo(tables.images, tables.last_image, tables.linked_samplers != 0, handle);
+    const Shader::TextureNumericType result = ConvertTextureNumericType(entry);
+    if (recording_queries) {
+        cbuf_values.emplace(ShaderProfile::TextureNumericKey(handle), static_cast<u32>(result));
+    }
+    return result;
+}
+
 u32 GraphicsEnvironment::ReadViewportTransformState() {
     viewport_transform_state =
         snapshot ? snapshot->viewport_transform_state : viewport_transform;
@@ -904,6 +927,17 @@ u32 ComputeEnvironment::ReadTextureSamples(u32 handle) {
         ReadTextureInfo(qmd.texture_table, qmd.TextureTableLimit(), qmd.linked_samplers, handle);
     const u32 result = ConvertTextureSamples(entry);
     if (recording_queries) cbuf_values.emplace(ShaderProfile::TextureSamplesKey(handle), result);
+    return result;
+}
+
+Shader::TextureNumericType ComputeEnvironment::ReadTextureNumericType(u32 handle) {
+    const VideoCommon::IR::ComputeCommand& qmd = compute_command;
+    const std::optional<Tegra::Texture::TICEntry> entry =
+        ReadTextureInfo(qmd.texture_table, qmd.TextureTableLimit(), qmd.linked_samplers, handle);
+    const Shader::TextureNumericType result = ConvertTextureNumericType(entry);
+    if (recording_queries) {
+        cbuf_values.emplace(ShaderProfile::TextureNumericKey(handle), static_cast<u32>(result));
+    }
     return result;
 }
 
@@ -1172,6 +1206,11 @@ u32 FileEnvironment::ReadCbufSize(u32 cbuf_index) {
 
 u32 FileEnvironment::ReadTextureQuery(const Shader::TextureHandleSource& source,
                                     Shader::TextureQueryKind kind) {
+    // An older cache holds no answer, nor maybe the handle. Do not record the question then:
+    // its shaders were built as float, and a draw with another type can still use them.
+    if (kind == Shader::TextureQueryKind::Numeric && !HoldsTextureNumericType(source)) {
+        return static_cast<u32>(Shader::TextureNumericType::Float);
+    }
     if(asked && !reuse_hle.has_value() && !asking_texture) {
         // The constant reads of a query only find its handle; the code itself does not use them.
         asking_texture=true;
@@ -1243,6 +1282,34 @@ u32 FileEnvironment::ReadTextureSamples(u32 handle) {
     if(reuse_hle.has_value())semantic_textures.Strict(0,key);
     const std::unordered_map<u64, u32>::iterator it{cbuf_values.find(key)};
     return it != cbuf_values.end() ? it->second : 1;
+}
+
+Shader::TextureNumericType FileEnvironment::ReadTextureNumericType(u32 handle) {
+    const u64 key = ShaderProfile::TextureNumericKey(handle);
+    const std::unordered_map<u64, u32>::const_iterator it = cbuf_values.find(key);
+    if (it == cbuf_values.end()) {
+        return Shader::TextureNumericType::Float;
+    }
+    if(asked && !asking_texture)asked->constants.insert(key);
+    if(reuse_hle.has_value())semantic_textures.Strict(0,key);
+    return static_cast<Shader::TextureNumericType>(it->second);
+}
+
+bool FileEnvironment::HoldsTextureNumericType(const Shader::TextureHandleSource& source) const {
+    const auto holds = [this](u32 index, u32 offset) {
+        return cbuf_values.contains(MakeCbufKey(index, offset));
+    };
+    if (!holds(source.cbuf_index, source.cbuf_offset) ||
+        (source.has_secondary && !holds(source.secondary_cbuf_index, source.secondary_cbuf_offset)) ||
+        !std::ranges::all_of(source.extra_terms, [&](const Shader::TextureHandleTerm& term) {
+            return holds(term.cbuf_index, term.cbuf_offset);
+        })) {
+        return false;
+    }
+    const u32 handle = Shader::ResolveTextureHandle(source, [this](u32 index, u32 offset) {
+        return cbuf_values.at(MakeCbufKey(index, offset));
+    });
+    return cbuf_values.contains(ShaderProfile::TextureNumericKey(handle));
 }
 
 u32 FileEnvironment::ReadViewportTransformState() {

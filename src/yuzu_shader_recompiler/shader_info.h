@@ -37,6 +37,13 @@ enum class TextureType : u32 {
 };
 constexpr u32 NUM_TEXTURE_TYPES = 9;
 
+/// How a sampled texture returns its texels, which its shader type has to match.
+enum class TextureNumericType : u32 {
+    Float,
+    SignedInt,
+    UnsignedInt,
+};
+
 enum class TexturePixelFormat {
     A8B8G8R8_UNORM,
     A8B8G8R8_SNORM,
@@ -262,6 +269,10 @@ struct TextureBufferDescriptor {
     /// Compact alternatives for a handle selected by a Phi or Select.
     std::vector<TextureHandleSource> sources;
 
+    /// numeric_type comes from the texture bound at translation (raw texel read).
+    bool numeric_type_from_binding{};
+    TextureNumericType numeric_type{};
+
     std::strong_ordering operator<=>(const TextureBufferDescriptor&) const = default;
 };
 using TextureBufferDescriptors = boost::container::small_vector<TextureBufferDescriptor, 6>;
@@ -321,6 +332,9 @@ struct TextureDescriptor {
     bool samples_from_binding{};
     /// Every instruction sharing this binding asks for dimensions, never texels.
     bool dimensions_only{};
+    /// numeric_type comes from the texture bound at translation (raw texel read).
+    bool numeric_type_from_binding{};
+    TextureNumericType numeric_type{};
 
     std::strong_ordering operator<=>(const TextureDescriptor&) const = default;
 };
