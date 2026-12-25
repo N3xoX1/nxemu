@@ -132,6 +132,7 @@ public:
     bool HasReadCachedProtectedDownloads() const override;
     void WaitProtectedBufferDownloads(DAddr addr, u64 size) override;
     bool CommitReadbacksForEarlySignal() override;
+    void DiscardReadbacksForEarlySignal(DAddr addr, u64 size) override;
     bool HasPendingResult(DAddr addr, u64 size) override;
     void GpuWrittenResults(DAddr addr, u64 size,
                            std::vector<std::pair<DAddr, u64>>& ranges) override;

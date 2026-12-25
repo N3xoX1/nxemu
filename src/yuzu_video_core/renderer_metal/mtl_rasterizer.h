@@ -120,6 +120,7 @@ public:
     void WaitProtectedBufferDownloads(DAddr addr, u64 size) override;
     bool HasPendingResult(DAddr addr, u64 size) override;
     bool CommitReadbacksForEarlySignal() override;
+    void DiscardReadbacksForEarlySignal(DAddr addr, u64 size) override;
     void FlushRegion(DAddr addr, u64 size,
                      VideoCommon::CacheType which = VideoCommon::CacheType::All) override;
     bool MustFlushRegion(DAddr addr, u64 size,

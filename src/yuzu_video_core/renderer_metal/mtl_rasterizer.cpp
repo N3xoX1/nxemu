@@ -2012,6 +2012,9 @@ void RasterizerMetal::Query(const VideoCommon::IR::QueryCommand& command) {
         }
         return;
     }
+    if (payload_device_addr != 0) {
+        DiscardReadbacksForEarlySignal(payload_device_addr, has_timeout ? 16u : 4u);
+    }
     publish();
     if (is_fence) {
         SignalReference();
@@ -2207,6 +2210,13 @@ bool RasterizerMetal::CommitReadbacksForEarlySignal() {
     }
     Common::ScopedLockBoth lock{m_buffer_cache.mutex, m_texture_cache.mutex};
     return !m_texture_cache.HasUnprotectedDownloads() && !m_buffer_cache.HasUnprotectedDownloads();
+}
+
+void RasterizerMetal::DiscardReadbacksForEarlySignal(DAddr addr, u64 size) {
+    std::scoped_lock lock{m_buffer_cache.mutex};
+    if (m_buffer_cache.IsRegionGpuModified(addr, size)) {
+        m_buffer_cache.EngineWriteMemory(addr, size);
+    }
 }
 
 VideoCore::SharedPageAccess RasterizerMetal::ObserveSharedPage(DAddr addr, u64 size) {

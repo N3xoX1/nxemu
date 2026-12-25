@@ -341,6 +341,7 @@ void QueryCacheBase<Traits>::CounterReport(GPUVAddr addr, QueryType counter_type
             }
         };
         if (pointer != nullptr && (!has_timestamp || pointer_timestamp != nullptr)) [[likely]] {
+            impl->rasterizer.DiscardReadbacksForEarlySignal(cpu_addr, report_size);
             if (!coherence_manager ||
                 !coherence_manager->AnyQueryActiveAsyncPages(cpu_addr, report_size)) [[likely]] {
                 publish();
