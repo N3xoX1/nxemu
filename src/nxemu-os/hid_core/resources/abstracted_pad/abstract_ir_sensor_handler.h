@@ -3,7 +3,7 @@
 
 #pragma once
 
-#include "yuzu_common/common_types.h"
+#include <cstdint>
 #include "core/hle/result.h"
 #include "hid_core/hid_types.h"
 
@@ -16,7 +16,7 @@ class KEvent;
 class KReadableEvent;
 } // namespace Kernel
 
-enum class NpadIrSensorState : u32 {
+enum class NpadIrSensorState : uint32_t {
     Disabled,
     Unavailable,
     Available,
@@ -44,7 +44,7 @@ public:
 
     Result GetIrSensorEventHandle(Kernel::KReadableEvent** out_event);
 
-    Result GetXcdHandleForNpadWithIrSensor(u64& handle) const;
+    Result GetXcdHandleForNpadWithIrSensor(uint64_t& handle) const;
 
     NpadIrSensorState GetSensorState() const;
 
@@ -52,7 +52,7 @@ private:
     NpadAbstractedPadHolder* abstract_pad_holder{nullptr};
     NpadAbstractPropertiesHandler* properties_handler{nullptr};
 
-    s32 ref_counter{};
+    int32_t ref_counter{};
     Kernel::KEvent* ir_sensor_event{nullptr};
     Core::HID::EmulatedController* xcd_handle{};
     NpadIrSensorState sensor_state{};

@@ -151,7 +151,7 @@ Result ILibraryAppletSelfAccessor::GetMainAppletIdentityInfo(
         };
     }
     LOG_INFO(Service_AM, "Main applet identity: applet={}, application={:016x}",
-             static_cast<u32>(out_identity_info->applet_id), out_identity_info->application_id);
+             static_cast<uint32_t>(out_identity_info->applet_id), out_identity_info->application_id);
     R_SUCCEED();
 }
 
@@ -163,11 +163,11 @@ Result ILibraryAppletSelfAccessor::CanUseApplicationCore(Out<bool> out_can_use_a
 }
 
 Result ILibraryAppletSelfAccessor::GetMainAppletApplicationControlProperty(
-    OutLargeData<std::array<u8, 0x4000>, BufferAttr_HipcMapAlias> out_nacp) {
+    OutLargeData<std::array<uint8_t, 0x4000>, BufferAttr_HipcMapAlias> out_nacp) {
     LOG_WARNING(Service_AM, "(STUBBED) called");
 
     const auto application = GetCallerIdentity(*m_applet);
-    std::vector<u8> nacp;
+    std::vector<uint8_t> nacp;
     const auto result = system.GetARPManager().GetControlProperty(&nacp, application.application_id);
 
     if (R_SUCCEEDED(result)) {
@@ -204,14 +204,14 @@ Result ILibraryAppletSelfAccessor::GetCallerAppletIdentityInfo(
 }
 
 Result ILibraryAppletSelfAccessor::GetCallerAppletIdentityInfoStack(
-    Out<s32> out_count, OutArray<AppletIdentityInfo, BufferAttr_HipcMapAlias> out_identity_info) {
+    Out<int32_t> out_count, OutArray<AppletIdentityInfo, BufferAttr_HipcMapAlias> out_identity_info) {
     LOG_INFO(Service_AM, "called");
 
     std::shared_ptr<Applet> applet = m_applet;
     *out_count = 0;
 
     do {
-        if (*out_count >= static_cast<s32>(out_identity_info.size())) {
+        if (*out_count >= static_cast<int32_t>(out_identity_info.size())) {
             break;
         }
         out_identity_info[(*out_count)++] = GetCallerIdentity(*applet);
@@ -220,7 +220,7 @@ Result ILibraryAppletSelfAccessor::GetCallerAppletIdentityInfoStack(
     R_SUCCEED();
 }
 
-Result ILibraryAppletSelfAccessor::GetDesirableKeyboardLayout(Out<u32> out_desirable_layout) {
+Result ILibraryAppletSelfAccessor::GetDesirableKeyboardLayout(Out<uint32_t> out_desirable_layout) {
     LOG_WARNING(Service_AM, "(STUBBED) called");
     *out_desirable_layout = 0;
     R_SUCCEED();
@@ -240,11 +240,11 @@ Result ILibraryAppletSelfAccessor::ReportVisibleErrorWithErrorContext(
 }
 
 Result ILibraryAppletSelfAccessor::GetMainAppletApplicationDesiredLanguage(
-    Out<u64> out_desired_language) {
+    Out<uint64_t> out_desired_language) {
     const auto application = GetCallerIdentity(*m_applet);
     LOG_DEBUG(Service_AM, "called");
 
-    u32 supported_languages = 0;
+    uint32_t supported_languages = 0;
 
     ISystemloader& loader = system.GetSystemloader();
     IFileSysNACPPtr metadata(loader.GetPMControlMetadata(application.application_id));
@@ -269,7 +269,7 @@ Result ILibraryAppletSelfAccessor::GetMainAppletApplicationDesiredLanguage(
     R_SUCCEED();
 }
 
-Result ILibraryAppletSelfAccessor::GetCurrentApplicationId(Out<u64> out_application_id) {
+Result ILibraryAppletSelfAccessor::GetCurrentApplicationId(Out<uint64_t> out_application_id) {
     LOG_WARNING(Service_AM, "(STUBBED) called");
 
     // TODO: this should be the main applet, not the caller applet
@@ -280,7 +280,7 @@ Result ILibraryAppletSelfAccessor::GetCurrentApplicationId(Out<u64> out_applicat
 }
 
 Result ILibraryAppletSelfAccessor::GetMainAppletAvailableUsers(
-    Out<bool> out_can_select_any_user, Out<s32> out_users_count,
+    Out<bool> out_can_select_any_user, Out<int32_t> out_users_count,
     OutArray<Common::UUID, BufferAttr_HipcMapAlias> out_users) {
     const Service::Account::ProfileManager manager{};
 
@@ -291,7 +291,7 @@ Result ILibraryAppletSelfAccessor::GetMainAppletAvailableUsers(
 
     if (manager.GetUserCount() > 0) {
         *out_can_select_any_user = true;
-        *out_users_count = static_cast<s32>(manager.GetUserCount());
+        *out_users_count = static_cast<int32_t>(manager.GetUserCount());
 
         const auto users = manager.GetAllUsers();
         for (size_t i = 0; i < users.size() && i < out_users.size(); i++) {
@@ -309,7 +309,7 @@ Result ILibraryAppletSelfAccessor::ShouldSetGpuTimeSliceManually(
     R_SUCCEED();
 }
 
-Result ILibraryAppletSelfAccessor::Cmd160(Out<u64> out_unknown0) {
+Result ILibraryAppletSelfAccessor::Cmd160(Out<uint64_t> out_unknown0) {
     LOG_WARNING(Service_AM, "(STUBBED) called");
     *out_unknown0 = 0;
     R_SUCCEED();

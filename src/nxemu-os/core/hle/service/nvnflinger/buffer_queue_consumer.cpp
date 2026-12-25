@@ -24,7 +24,7 @@ std::pair<bool, bool> BufferQueueConsumer::GetBufferQueueHints() const {
             core->producers_waiting_for_slot.load(std::memory_order_relaxed) != 0};
 }
 
-Status BufferQueueConsumer::ReleaseBufferIfNeeded(s32 slot, u64 frame_number,
+Status BufferQueueConsumer::ReleaseBufferIfNeeded(int32_t slot, uint64_t frame_number,
                                                  const Fence& release_fence,
                                                  bool& has_pending_buffer) {
     return ReleaseBufferImpl(slot, frame_number, release_fence, &has_pending_buffer);
@@ -35,8 +35,8 @@ Status BufferQueueConsumer::AcquireBuffer(BufferItem* out_buffer,
     std::scoped_lock lock{core->mutex};
 
     // Check that the consumer doesn't currently have the maximum number of buffers acquired.
-    const s32 num_acquired_buffers{
-        static_cast<s32>(std::count_if(slots.begin(), slots.end(), [](const auto& slot) {
+    const int32_t num_acquired_buffers{
+        static_cast<int32_t>(std::count_if(slots.begin(), slots.end(), [](const auto& slot) {
             return slot.buffer_state == BufferState::Acquired;
         }))};
 
@@ -131,11 +131,11 @@ Status BufferQueueConsumer::AcquireBuffer(BufferItem* out_buffer,
     return Status::NoError;
 }
 
-Status BufferQueueConsumer::ReleaseBuffer(s32 slot, u64 frame_number, const Fence& release_fence) {
+Status BufferQueueConsumer::ReleaseBuffer(int32_t slot, uint64_t frame_number, const Fence& release_fence) {
     return ReleaseBufferImpl(slot, frame_number, release_fence, nullptr);
 }
 
-Status BufferQueueConsumer::ReleaseBufferImpl(s32 slot, u64 frame_number, const Fence& release_fence,
+Status BufferQueueConsumer::ReleaseBufferImpl(int32_t slot, uint64_t frame_number, const Fence& release_fence,
                                              bool* has_pending_buffer) {
     if (slot < 0 || slot >= BufferQueueDefs::NUM_BUFFER_SLOTS) {
         LOG_ERROR(Service_Nvnflinger, "slot {} out of range", slot);
@@ -247,7 +247,7 @@ Status BufferQueueConsumer::Disconnect() {
     return Status::NoError;
 }
 
-Status BufferQueueConsumer::GetReleasedBuffers(u64* out_slot_mask) {
+Status BufferQueueConsumer::GetReleasedBuffers(uint64_t* out_slot_mask) {
     if (out_slot_mask == nullptr) {
         LOG_ERROR(Service_Nvnflinger, "out_slot_mask may not be nullptr");
         return Status::BadValue;
@@ -260,7 +260,7 @@ Status BufferQueueConsumer::GetReleasedBuffers(u64* out_slot_mask) {
         return Status::NoInit;
     }
 
-    u64 mask = 0;
+    uint64_t mask = 0;
     for (int s = 0; s < BufferQueueDefs::NUM_BUFFER_SLOTS; ++s) {
         if (!slots[s].acquire_called) {
             mask |= (1ULL << s);
@@ -282,8 +282,8 @@ Status BufferQueueConsumer::GetReleasedBuffers(u64* out_slot_mask) {
     return Status::NoError;
 }
 
-void BufferQueueConsumer::Transact(u32 code, std::span<const u8> parcel_data,
-                                   std::span<u8> parcel_reply, u32 flags) {
+void BufferQueueConsumer::Transact(uint32_t code, std::span<const uint8_t> parcel_data,
+                                   std::span<uint8_t> parcel_reply, uint32_t flags) {
     // Values used by BnGraphicBufferConsumer onTransact
     enum class TransactionId {
         AcquireBuffer = 1,
@@ -313,7 +313,7 @@ void BufferQueueConsumer::Transact(u32 code, std::span<const u8> parcel_data,
     switch (static_cast<TransactionId>(code)) {
     case TransactionId::AcquireBuffer: {
         BufferItem item;
-        const s64 present_when = parcel_in.Read<s64>();
+        const int64_t present_when = parcel_in.Read<int64_t>();
 
         status = AcquireBuffer(&item, std::chrono::nanoseconds{present_when});
 
@@ -322,8 +322,8 @@ void BufferQueueConsumer::Transact(u32 code, std::span<const u8> parcel_data,
         UNREACHABLE();
     }
     case TransactionId::ReleaseBuffer: {
-        const s32 slot = parcel_in.Read<s32>();
-        const u64 frame_number = parcel_in.Read<u64>();
+        const int32_t slot = parcel_in.Read<int32_t>();
+        const uint64_t frame_number = parcel_in.Read<uint64_t>();
         const auto release_fence = parcel_in.ReadFlattened<Fence>();
 
         status = ReleaseBuffer(slot, frame_number, release_fence);
@@ -331,7 +331,7 @@ void BufferQueueConsumer::Transact(u32 code, std::span<const u8> parcel_data,
         break;
     }
     case TransactionId::GetReleasedBuffers: {
-        u64 slot_mask = 0;
+        uint64_t slot_mask = 0;
 
         status = GetReleasedBuffers(&slot_mask);
 
@@ -350,7 +350,7 @@ void BufferQueueConsumer::Transact(u32 code, std::span<const u8> parcel_data,
                 std::min(parcel_reply.size(), serialized.size()));
 }
 
-Kernel::KReadableEvent* BufferQueueConsumer::GetNativeHandle(u32 type_id) {
+Kernel::KReadableEvent* BufferQueueConsumer::GetNativeHandle(uint32_t type_id) {
     ASSERT_MSG(false, "called, type_id={}", type_id);
     return nullptr;
 }

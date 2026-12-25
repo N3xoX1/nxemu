@@ -31,7 +31,7 @@ private:
         ClientAppletResourceUserId aruid);
     Result ProcessTouchScreenAutoTune();
     Result ForceStopTouchScreenManagement();
-    Result ForceRestartTouchScreenManagement(u32 basic_gesture_id,
+    Result ForceRestartTouchScreenManagement(uint32_t basic_gesture_id,
                                              ClientAppletResourceUserId aruid);
     Result IsTouchScreenManaged(Out<bool> out_is_managed);
     Result DeactivateGesture();

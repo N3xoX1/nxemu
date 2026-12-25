@@ -13,15 +13,16 @@
 #include "common/asserts.h"
 #include "yuzu_common/logging/log.h"
 #include "yuzu_common/common_funcs.h"
-#include "yuzu_common/common_types.h"
+#include <array>
+#include <cstdint>
 #include "common/polyfill_ranges.h"
 
 namespace AudioCore {
-constexpr u32 CurrentRevision = 15;
+constexpr uint32_t CurrentRevision = 15;
 /// Newest revision accepted (firmware 23.0.0). Revisions 16 to 18 only add refinements stored in
 /// reserved bytes, which are ignored: the voice biquad crossfade curve (16) and volume ramps on
 /// the final and sub mixes (17) and on the buffer mixer (18). Rejecting them aborts the game.
-constexpr u32 MaxAcceptedRevision = 18;
+constexpr uint32_t MaxAcceptedRevision = 18;
 
 enum class SupportTags {
     CommandProcessingTimeEstimatorVersion5,
@@ -63,7 +64,7 @@ enum class SupportTags {
     Size
 };
 
-constexpr u32 GetRevisionNum(u32 user_revision) {
+constexpr uint32_t GetRevisionNum(uint32_t user_revision) {
     if (user_revision >= 0x100) {
         user_revision -= Common::MakeMagic('R', 'E', 'V', '0');
         user_revision >>= 24;
@@ -71,8 +72,8 @@ constexpr u32 GetRevisionNum(u32 user_revision) {
     return user_revision;
 };
 
-constexpr bool CheckFeatureSupported(SupportTags tag, u32 user_revision) {
-    constexpr std::array<std::pair<SupportTags, u32>, static_cast<u32>(SupportTags::Size)> features{
+constexpr bool CheckFeatureSupported(SupportTags tag, uint32_t user_revision) {
+    constexpr std::array<std::pair<SupportTags, uint32_t>, static_cast<uint32_t>(SupportTags::Size)> features{
         {
             {SupportTags::AudioRendererProcessingTimeLimit70Percent, 1},
             {SupportTags::Splitter, 2},
@@ -113,14 +114,14 @@ constexpr bool CheckFeatureSupported(SupportTags tag, u32 user_revision) {
     const auto& feature =
         std::ranges::find_if(features, [tag](const auto& entry) { return entry.first == tag; });
     if (feature == features.cend()) {
-        LOG_ERROR(Service_Audio, "Invalid SupportTag {}!", static_cast<u32>(tag));
+        LOG_ERROR(Service_Audio, "Invalid SupportTag {}!", static_cast<uint32_t>(tag));
         return false;
     }
     user_revision = GetRevisionNum(user_revision);
     return (*feature).second <= user_revision;
 }
 
-constexpr bool CheckValidRevision(u32 user_revision) {
+constexpr bool CheckValidRevision(uint32_t user_revision) {
     return GetRevisionNum(user_revision) <= MaxAcceptedRevision;
 };
 

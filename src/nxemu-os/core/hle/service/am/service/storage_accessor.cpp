@@ -23,18 +23,18 @@ IStorageAccessor::IStorageAccessor(Core::System& system_,
 
 IStorageAccessor::~IStorageAccessor() = default;
 
-Result IStorageAccessor::GetSize(Out<s64> out_size) {
+Result IStorageAccessor::GetSize(Out<int64_t> out_size) {
     LOG_DEBUG(Service_AM, "called");
     *out_size = m_impl->GetSize();
     R_SUCCEED();
 }
 
-Result IStorageAccessor::Write(InBuffer<BufferAttr_HipcAutoSelect> buffer, s64 offset) {
+Result IStorageAccessor::Write(InBuffer<BufferAttr_HipcAutoSelect> buffer, int64_t offset) {
     LOG_DEBUG(Service_AM, "called, offset={} size={}", offset, buffer.size());
     R_RETURN(m_impl->Write(offset, buffer.data(), buffer.size()));
 }
 
-Result IStorageAccessor::Read(OutBuffer<BufferAttr_HipcAutoSelect> out_buffer, s64 offset) {
+Result IStorageAccessor::Read(OutBuffer<BufferAttr_HipcAutoSelect> out_buffer, int64_t offset) {
     LOG_DEBUG(Service_AM, "called, offset={} size={}", offset, out_buffer.size());
     R_RETURN(m_impl->Read(offset, out_buffer.data(), out_buffer.size()));
 }
@@ -52,13 +52,13 @@ ITransferStorageAccessor::ITransferStorageAccessor(Core::System& system_,
 
 ITransferStorageAccessor::~ITransferStorageAccessor() = default;
 
-Result ITransferStorageAccessor::GetSize(Out<s64> out_size) {
+Result ITransferStorageAccessor::GetSize(Out<int64_t> out_size) {
     LOG_DEBUG(Service_AM, "called");
     *out_size = m_impl->GetSize();
     R_SUCCEED();
 }
 
-Result ITransferStorageAccessor::GetHandle(Out<s64> out_size,
+Result ITransferStorageAccessor::GetHandle(Out<int64_t> out_size,
                                            OutCopyHandle<Kernel::KTransferMemory> out_handle) {
     LOG_INFO(Service_AM, "called");
     *out_size = m_impl->GetSize();

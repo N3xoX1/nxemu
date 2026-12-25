@@ -8,7 +8,7 @@
 
 #include <memory>
 
-#include "yuzu_common/common_types.h"
+#include <cstdint>
 #include "yuzu_common/fence.h"
 #include "common/math_util.h"
 #include "core/hle/service/nvnflinger/window.h"
@@ -23,24 +23,24 @@ public:
 
     std::shared_ptr<GraphicBuffer> graphic_buffer;
     Fence fence;
-    Common::Rectangle<s32> crop;
+    Common::Rectangle<int32_t> crop;
     NativeWindowTransform transform{};
-    u32 scaling_mode{};
-    s64 timestamp{};
+    uint32_t scaling_mode{};
+    int64_t timestamp{};
     bool is_auto_timestamp{};
-    u64 frame_number{};
+    uint64_t frame_number{};
 
     // The default value for buf, used to indicate this doesn't correspond to a slot.
-    static constexpr s32 INVALID_BUFFER_SLOT = -1;
+    static constexpr int32_t INVALID_BUFFER_SLOT = -1;
     union {
-        s32 slot{INVALID_BUFFER_SLOT};
-        s32 buf;
+        int32_t slot{INVALID_BUFFER_SLOT};
+        int32_t buf;
     };
 
     bool is_droppable{};
     bool acquire_called{};
     bool transform_to_display_inverse{};
-    s32 swap_interval{};
+    int32_t swap_interval{};
 };
 
 } // namespace Service::android

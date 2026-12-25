@@ -17,7 +17,7 @@ void KLightClientSession::Destroy() {
 
 void KLightClientSession::OnServerClosed() {}
 
-Result KLightClientSession::SendSyncRequest(u32* data) {
+Result KLightClientSession::SendSyncRequest(uint32_t* data) {
     // Get the request thread.
     KThread* cur_thread = GetCurrentThreadPointer(m_kernel);
 

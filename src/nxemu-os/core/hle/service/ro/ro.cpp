@@ -9,7 +9,8 @@
 #include <common/sha256.h>
 
 #include "common/scope_exit.h"
-#include "yuzu_common/common_types.h"
+#include <array>
+#include <cstdint>
 #include "yuzu_common/logging/log.h"
 #include "core/hle/kernel/k_process.h"
 
@@ -32,28 +33,28 @@ constexpr size_t MaxSessions = 0x3;
 constexpr size_t MaxNrrInfos = 0x100;
 constexpr size_t MaxNroInfos = 0x100;
 
-constexpr u64 InvalidProcessId = 0xffffffffffffffffULL;
-constexpr u64 InvalidContextId = 0xffffffffffffffffULL;
+constexpr uint64_t InvalidProcessId = 0xffffffffffffffffULL;
+constexpr uint64_t InvalidContextId = 0xffffffffffffffffULL;
 
 // Types.
-using Sha256Hash = std::array<u8, 32>;
+using Sha256Hash = std::array<uint8_t, 32>;
 
 struct NroInfo {
-    u64 base_address;
-    u64 nro_heap_address;
-    u64 nro_heap_size;
-    u64 bss_heap_address;
-    u64 bss_heap_size;
-    u64 code_size;
-    u64 rw_size;
-    u64 aot_code_size = 0; // text given to the AOT tier, 0 if none
+    uint64_t base_address;
+    uint64_t nro_heap_address;
+    uint64_t nro_heap_size;
+    uint64_t bss_heap_address;
+    uint64_t bss_heap_size;
+    uint64_t code_size;
+    uint64_t rw_size;
+    uint64_t aot_code_size = 0; // text given to the AOT tier, 0 if none
     ModuleId module_id;
     std::unique_ptr<NceRuntimeModule> native_module;
 };
 
 struct NrrInfo {
-    u64 nrr_heap_address;
-    u64 nrr_heap_size;
+    uint64_t nrr_heap_address;
+    uint64_t nrr_heap_size;
 
     // Verification.
     std::vector<Sha256Hash> hashes;
@@ -62,7 +63,7 @@ struct NrrInfo {
 struct ProcessContext {
     constexpr ProcessContext() = default;
 
-    void Initialize(Kernel::KProcess* process, u64 process_id) {
+    void Initialize(Kernel::KProcess* process, uint64_t process_id) {
         ASSERT(!m_in_use);
 
         m_nro_in_use = {};
@@ -106,7 +107,7 @@ struct ProcessContext {
         return m_process;
     }
 
-    u64 GetProcessId() const {
+    uint64_t GetProcessId() const {
         return m_process_id;
     }
 
@@ -114,7 +115,7 @@ struct ProcessContext {
         return !m_in_use;
     }
 
-    u64 GetProgramId(Kernel::KProcess* other_process) const {
+    uint64_t GetProgramId(Kernel::KProcess* other_process) const {
         // Automatically select a handle, allowing for override.
         if (other_process) {
             return other_process->GetProgramId();
@@ -125,7 +126,7 @@ struct ProcessContext {
         }
     }
 
-    Result GetNrrInfoByAddress(NrrInfo** out, u64 nrr_heap_address) {
+    Result GetNrrInfoByAddress(NrrInfo** out, uint64_t nrr_heap_address) {
         for (size_t i = 0; i < m_nrr_scan_limit; i++) {
             if (m_nrr_in_use[i] && m_nrr_infos[i].nrr_heap_address == nrr_heap_address) {
                 if (out != nullptr) {
@@ -149,7 +150,7 @@ struct ProcessContext {
         R_THROW(RO::ResultTooManyNrr);
     }
 
-    Result GetNroInfoByAddress(NroInfo** out, u64 nro_address) {
+    Result GetNroInfoByAddress(NroInfo** out, uint64_t nro_address) {
         for (size_t i = 0; i < m_nro_scan_limit; i++) {
             if (m_nro_in_use[i] && m_nro_infos[i].base_address == nro_address) {
                 if (out != nullptr) {
@@ -186,13 +187,13 @@ struct ProcessContext {
         R_THROW(RO::ResultTooManyNro);
     }
 
-    Result ValidateHasNroHash(u64 base_address, const NroHeader* nro_header) const {
+    Result ValidateHasNroHash(uint64_t base_address, const NroHeader* nro_header) const {
         // Calculate hash.
         Sha256Hash hash;
         {
-            const u64 size = nro_header->GetSize();
+            const uint64_t size = nro_header->GetSize();
 
-            std::vector<u8> nro_data(size);
+            std::vector<uint8_t> nro_data(size);
             m_process->GetCoreMemory().ReadBlock(base_address, nro_data.data(), size);
 
             SHA256 sha256;
@@ -220,9 +221,9 @@ struct ProcessContext {
         R_THROW(RO::ResultNotAuthorized);
     }
 
-    Result ValidateNro(ModuleId* out_module_id, u64* out_rx_size, u64* out_ro_size,
-                       u64* out_rw_size, u64 base_address, u64 expected_nro_size,
-                       u64 expected_bss_size) {
+    Result ValidateNro(ModuleId* out_module_id, uint64_t* out_rx_size, uint64_t* out_ro_size,
+                       uint64_t* out_rw_size, uint64_t base_address, uint64_t expected_nro_size,
+                       uint64_t expected_bss_size) {
         // Ensure we have a process to work on.
         R_UNLESS(m_process != nullptr, RO::ResultInvalidProcess);
 
@@ -234,14 +235,14 @@ struct ProcessContext {
         R_UNLESS(header.IsMagicValid(), RO::ResultInvalidNro);
 
         // Read sizes from header.
-        const u64 nro_size = header.GetSize();
-        const u64 text_ofs = header.GetTextOffset();
-        const u64 text_size = header.GetTextSize();
-        const u64 ro_ofs = header.GetRoOffset();
-        const u64 ro_size = header.GetRoSize();
-        const u64 rw_ofs = header.GetRwOffset();
-        const u64 rw_size = header.GetRwSize();
-        const u64 bss_size = header.GetBssSize();
+        const uint64_t nro_size = header.GetSize();
+        const uint64_t text_ofs = header.GetTextOffset();
+        const uint64_t text_size = header.GetTextSize();
+        const uint64_t ro_ofs = header.GetRoOffset();
+        const uint64_t ro_size = header.GetRoSize();
+        const uint64_t rw_ofs = header.GetRwOffset();
+        const uint64_t rw_size = header.GetRwSize();
+        const uint64_t bss_size = header.GetBssSize();
 
         // Validate sizes meet expected.
         R_UNLESS(nro_size == expected_nro_size, RO::ResultInvalidNro);
@@ -271,7 +272,7 @@ struct ProcessContext {
         R_UNLESS(R_FAILED(this->GetNroInfoByModuleId(nullptr, module_id)), RO::ResultAlreadyLoaded);
 
         // Apply patches to NRO.
-        // LocateAndApplyIpsPatchesToModule(module_id, static_cast<u8*>(mapped_memory), nro_size);
+        // LocateAndApplyIpsPatchesToModule(module_id, static_cast<uint8_t*>(mapped_memory), nro_size);
 
         // Copy to output.
         *out_module_id = *module_id;
@@ -319,11 +320,11 @@ private:
     size_t m_nro_scan_limit{};
     size_t m_nrr_scan_limit{};
     Kernel::KProcess* m_process{};
-    u64 m_process_id{InvalidProcessId};
+    uint64_t m_process_id{InvalidProcessId};
     bool m_in_use{};
 };
 
-Result ValidateAddressAndNonZeroSize(u64 address, u64 size) {
+Result ValidateAddressAndNonZeroSize(uint64_t address, uint64_t size) {
     R_UNLESS(Common::IsAligned(address, Core::Memory::YUZU_PAGESIZE), RO::ResultInvalidAddress);
     R_UNLESS(size != 0, RO::ResultInvalidSize);
     R_UNLESS(Common::IsAligned(size, Core::Memory::YUZU_PAGESIZE), RO::ResultInvalidSize);
@@ -331,7 +332,7 @@ Result ValidateAddressAndNonZeroSize(u64 address, u64 size) {
     R_SUCCEED();
 }
 
-Result ValidateAddressAndSize(u64 address, u64 size) {
+Result ValidateAddressAndSize(uint64_t address, uint64_t size) {
     R_UNLESS(Common::IsAligned(address, Core::Memory::YUZU_PAGESIZE), RO::ResultInvalidAddress);
     R_UNLESS(Common::IsAligned(size, Core::Memory::YUZU_PAGESIZE), RO::ResultInvalidSize);
     R_UNLESS(size == 0 || address < address + size, RO::ResultInvalidSize);
@@ -342,7 +343,7 @@ class RoContext {
 public:
     explicit RoContext(Core::System& system) : system(system) {}
 
-    Result RegisterProcess(size_t* out_context_id, Kernel::KProcess* process, u64 process_id) {
+    Result RegisterProcess(size_t* out_context_id, Kernel::KProcess* process, uint64_t process_id) {
         // Validate process id.
         R_UNLESS(process->GetProcessId() == process_id, RO::ResultInvalidProcess);
 
@@ -355,7 +356,7 @@ public:
         R_SUCCEED();
     }
 
-    Result ValidateProcess(size_t context_id, u64 process_id) {
+    Result ValidateProcess(size_t context_id, uint64_t process_id) {
         const ProcessContext* ctx = this->GetContextById(context_id);
         R_UNLESS(ctx != nullptr, RO::ResultInvalidProcess);
         R_UNLESS(ctx->GetProcessId() == process_id, RO::ResultInvalidProcess);
@@ -366,7 +367,7 @@ public:
         this->FreeContext(context_id);
     }
 
-    Result RegisterModuleInfo(size_t context_id, u64 nrr_address, u64 nrr_size, NrrKind nrr_kind,
+    Result RegisterModuleInfo(size_t context_id, uint64_t nrr_address, uint64_t nrr_size, NrrKind nrr_kind,
                               bool enforce_nrr_kind) {
         // Get context.
         ProcessContext* context = this->GetContextById(context_id);
@@ -401,7 +402,7 @@ public:
         R_SUCCEED();
     }
 
-    Result UnregisterModuleInfo(size_t context_id, u64 nrr_address) {
+    Result UnregisterModuleInfo(size_t context_id, uint64_t nrr_address) {
         // Get context.
         ProcessContext* context = this->GetContextById(context_id);
         ASSERT(context != nullptr);
@@ -421,8 +422,8 @@ public:
         R_SUCCEED();
     }
 
-    Result MapManualLoadModuleMemory(u64* out_address, size_t context_id, u64 nro_address,
-                                     u64 nro_size, u64 bss_address, u64 bss_size) {
+    Result MapManualLoadModuleMemory(uint64_t* out_address, size_t context_id, uint64_t nro_address,
+                                     uint64_t nro_size, uint64_t bss_address, uint64_t bss_size) {
         // NXEMU_NCE_NRO_RELOAD=N unloads and reloads each NRO N times before the game sees it.
         // Each reload checks the NRR hash again, so unloading must give back the exact image.
         static const int reloads = [] {
@@ -444,8 +445,8 @@ public:
         R_SUCCEED();
     }
 
-    Result MapModule(u64* out_address, size_t context_id, u64 nro_address,
-                     u64 nro_size, u64 bss_address, u64 bss_size) {
+    Result MapModule(uint64_t* out_address, size_t context_id, uint64_t nro_address,
+                     uint64_t nro_size, uint64_t bss_address, uint64_t bss_size) {
         // Get context.
         ProcessContext* context = this->GetContextById(context_id);
         ASSERT(context != nullptr);
@@ -454,7 +455,7 @@ public:
         R_TRY(ValidateAddressAndNonZeroSize(nro_address, nro_size));
         R_TRY(ValidateAddressAndSize(bss_address, bss_size));
 
-        const u64 total_size = nro_size + bss_size;
+        const uint64_t total_size = nro_size + bss_size;
         R_UNLESS(total_size >= nro_size, RO::ResultInvalidSize);
         R_UNLESS(total_size >= bss_size, RO::ResultInvalidSize);
 
@@ -478,7 +479,7 @@ public:
         };
 
         // Validate the NRO (parsing region extents).
-        u64 rx_size = 0, ro_size = 0, rw_size = 0;
+        uint64_t rx_size = 0, ro_size = 0, rw_size = 0;
         R_TRY(context->ValidateNro(std::addressof(nro_info->module_id), std::addressof(rx_size),
                                    std::addressof(ro_size), std::addressof(rw_size),
                                    nro_info->base_address, nro_size, bss_size));
@@ -502,7 +503,7 @@ public:
         R_SUCCEED();
     }
 
-    Result UnmapManualLoadModuleMemory(size_t context_id, u64 nro_address) {
+    Result UnmapManualLoadModuleMemory(size_t context_id, uint64_t nro_address) {
         // Get context.
         ProcessContext* context = this->GetContextById(context_id);
         ASSERT(context != nullptr);
@@ -536,25 +537,25 @@ public:
 private:
     // Gives the text of a loaded NRO to the AOT tier, as the loader does for NSOs. Returns the
     // registered size (0 when the process does not use it).
-    u64 RegisterAotCode(Kernel::KProcess& process, u64 base_address, u64 rx_size) {
+    uint64_t RegisterAotCode(Kernel::KProcess& process, uint64_t base_address, uint64_t rx_size) {
         if (!process.IsApplication() || !process.Is64Bit() || rx_size == 0 ||
-            rx_size > std::numeric_limits<u32>::max()) {
+            rx_size > std::numeric_limits<uint32_t>::max()) {
             return 0;
         }
-        std::vector<u8> text(rx_size);
+        std::vector<uint8_t> text(rx_size);
         process.GetCoreMemory().ReadBlock(base_address, text.data(), text.size());
         system.GetSystemModules().Cpu().RegisterCodeModule(base_address, rx_size, text.data(),
-                                                           static_cast<u32>(rx_size));
+                                                           static_cast<uint32_t>(rx_size));
         LOG_INFO(Service_LDR, "AOT: NRO text at {:#x} ({:#x} bytes) registered", base_address, rx_size);
         return rx_size;
     }
 
-    static u64 NroAddressSeed(Kernel::KProcess& process, u64 nro_address, u64 nro_size) {
-        std::array<u8, 0x80> header{};
+    static uint64_t NroAddressSeed(Kernel::KProcess& process, uint64_t nro_address, uint64_t nro_size) {
+        std::array<uint8_t, 0x80> header{};
         process.GetCoreMemory().ReadBlock(nro_address, header.data(),
-                                          std::min<u64>(nro_size, header.size()));
-        u64 seed = 0xcbf29ce484222325ULL ^ nro_size;
-        for (const u8 byte : header) {
+                                          std::min<uint64_t>(nro_size, header.size()));
+        uint64_t seed = 0xcbf29ce484222325ULL ^ nro_size;
+        for (const uint8_t byte : header) {
             seed = (seed ^ byte) * 0x100000001b3ULL;
         }
         return seed;
@@ -573,7 +574,7 @@ private:
         return std::addressof(process_contexts[context_id]);
     }
 
-    ProcessContext* GetContextByProcessId(u64 process_id) {
+    ProcessContext* GetContextByProcessId(uint64_t process_id) {
         for (size_t i = 0; i < MaxSessions; i++) {
             if (process_contexts[i].GetProcessId() == process_id) {
                 return std::addressof(process_contexts[i]);
@@ -582,7 +583,7 @@ private:
         return nullptr;
     }
 
-    size_t AllocateContext(Kernel::KProcess* process, u64 process_id) {
+    size_t AllocateContext(Kernel::KProcess* process, uint64_t process_id) {
         // Find a free process context.
         for (size_t i = 0; i < MaxSessions; i++) {
             ProcessContext* context = std::addressof(process_contexts[i]);
@@ -629,25 +630,25 @@ public:
         m_ro->UnregisterProcess(m_context_id);
     }
 
-    Result MapManualLoadModuleMemory(Out<u64> out_load_address, ClientProcessId client_pid,
-                                     u64 nro_address, u64 nro_size, u64 bss_address, u64 bss_size) {
+    Result MapManualLoadModuleMemory(Out<uint64_t> out_load_address, ClientProcessId client_pid,
+                                     uint64_t nro_address, uint64_t nro_size, uint64_t bss_address, uint64_t bss_size) {
         R_TRY(m_ro->ValidateProcess(m_context_id, *client_pid));
         R_RETURN(m_ro->MapManualLoadModuleMemory(out_load_address.Get(), m_context_id, nro_address,
                                                  nro_size, bss_address, bss_size));
     }
 
-    Result UnmapManualLoadModuleMemory(ClientProcessId client_pid, u64 nro_address) {
+    Result UnmapManualLoadModuleMemory(ClientProcessId client_pid, uint64_t nro_address) {
         R_TRY(m_ro->ValidateProcess(m_context_id, *client_pid));
         R_RETURN(m_ro->UnmapManualLoadModuleMemory(m_context_id, nro_address));
     }
 
-    Result RegisterModuleInfo(ClientProcessId client_pid, u64 nrr_address, u64 nrr_size) {
+    Result RegisterModuleInfo(ClientProcessId client_pid, uint64_t nrr_address, uint64_t nrr_size) {
         R_TRY(m_ro->ValidateProcess(m_context_id, *client_pid));
         R_RETURN(
             m_ro->RegisterModuleInfo(m_context_id, nrr_address, nrr_size, NrrKind::User, true));
     }
 
-    Result UnregisterModuleInfo(ClientProcessId client_pid, u64 nrr_address) {
+    Result UnregisterModuleInfo(ClientProcessId client_pid, uint64_t nrr_address) {
         R_TRY(m_ro->ValidateProcess(m_context_id, *client_pid));
         R_RETURN(m_ro->UnregisterModuleInfo(m_context_id, nrr_address));
     }
@@ -658,7 +659,7 @@ public:
         R_RETURN(m_ro->RegisterProcess(std::addressof(m_context_id), process.Get(), *client_pid));
     }
 
-    Result RegisterProcessModuleInfo(ClientProcessId client_pid, u64 nrr_address, u64 nrr_size,
+    Result RegisterProcessModuleInfo(ClientProcessId client_pid, uint64_t nrr_address, uint64_t nrr_size,
                                      InCopyHandle<Kernel::KProcess> process) {
         // Validate the process.
         R_TRY(m_ro->ValidateProcess(m_context_id, *client_pid));

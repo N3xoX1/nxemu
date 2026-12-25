@@ -5,7 +5,8 @@
 
 #include <memory>
 
-#include "yuzu_common/common_types.h"
+#include <array>
+#include <cstdint>
 #include "hid_core/hid_types.h"
 #include "hid_core/resources/controller_base.h"
 #include "hid_core/resources/ring_lifo.h"

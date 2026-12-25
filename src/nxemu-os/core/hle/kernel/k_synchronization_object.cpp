@@ -2,7 +2,8 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 
 #include "common/asserts.h"
-#include "yuzu_common/common_types.h"
+#include <array>
+#include <cstdint>
 #include "common/scratch_buffer.h"
 #include "core/hle/kernel/k_scheduler.h"
 #include "core/hle/kernel/k_scoped_scheduler_lock_and_sleep.h"
@@ -19,13 +20,13 @@ namespace {
 class ThreadQueueImplForKSynchronizationObjectWait final : public KThreadQueueWithoutEndWait {
 public:
     ThreadQueueImplForKSynchronizationObjectWait(KernelCore& kernel, KSynchronizationObject** o,
-                                                 KSynchronizationObject::ThreadListNode* n, s32 c)
+                                                 KSynchronizationObject::ThreadListNode* n, int32_t c)
         : KThreadQueueWithoutEndWait(kernel), m_objects(o), m_nodes(n), m_count(c) {}
 
     void NotifyAvailable(KThread* waiting_thread, KSynchronizationObject* signaled_object,
                          Result wait_result) override {
         // Determine the sync index, and unlink all nodes.
-        s32 sync_index = -1;
+        int32_t sync_index = -1;
         for (auto i = 0; i < m_count; ++i) {
             // Check if this is the signaled object.
             if (m_objects[i] == signaled_object && sync_index == -1) {
@@ -62,7 +63,7 @@ public:
 private:
     KSynchronizationObject** m_objects;
     KSynchronizationObject::ThreadListNode* m_nodes;
-    s32 m_count;
+    int32_t m_count;
 };
 
 } // namespace
@@ -72,9 +73,9 @@ void KSynchronizationObject::Finalize() {
     KAutoObject::Finalize();
 }
 
-Result KSynchronizationObject::Wait(KernelCore& kernel, s32* out_index,
-                                    KSynchronizationObject** objects, const s32 num_objects,
-                                    s64 timeout) {
+Result KSynchronizationObject::Wait(KernelCore& kernel, int32_t* out_index,
+                                    KSynchronizationObject** objects, const int32_t num_objects,
+                                    int64_t timeout) {
     // Allocate space on stack for thread nodes.
     std::array<ThreadListNode, Svc::ArgumentHandleCountMax> thread_nodes;
 

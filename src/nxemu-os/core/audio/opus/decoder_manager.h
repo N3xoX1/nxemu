@@ -5,7 +5,8 @@
 
 #include "core/audio/opus/hardware_opus.h"
 #include "core/audio/opus/parameters.h"
-#include "yuzu_common/common_types.h"
+#include <array>
+#include <cstdint>
 #include "core/hle/service/audio/errors.h"
 
 namespace Core {
@@ -22,19 +23,19 @@ public:
         return hardware_opus;
     }
 
-    Result GetWorkBufferSize(const OpusParameters& params, u32& out_size);
-    Result GetWorkBufferSizeEx(const OpusParametersEx& params, u32& out_size);
-    Result GetWorkBufferSizeExEx(const OpusParametersEx& params, u32& out_size);
-    Result GetWorkBufferSizeForMultiStream(const OpusMultiStreamParameters& params, u32& out_size);
+    Result GetWorkBufferSize(const OpusParameters& params, uint32_t& out_size);
+    Result GetWorkBufferSizeEx(const OpusParametersEx& params, uint32_t& out_size);
+    Result GetWorkBufferSizeExEx(const OpusParametersEx& params, uint32_t& out_size);
+    Result GetWorkBufferSizeForMultiStream(const OpusMultiStreamParameters& params, uint32_t& out_size);
     Result GetWorkBufferSizeForMultiStreamEx(const OpusMultiStreamParametersEx& params,
-                                             u32& out_size);
+                                             uint32_t& out_size);
     Result GetWorkBufferSizeForMultiStreamExEx(const OpusMultiStreamParametersEx& params,
-                                               u32& out_size);
+                                               uint32_t& out_size);
 
 private:
     Core::System& system;
     HardwareOpus hardware_opus;
-    std::array<u32, MaxChannels> required_workbuffer_sizes{};
+    std::array<uint32_t, MaxChannels> required_workbuffer_sizes{};
 };
 
 } // namespace AudioCore::OpusDecoder

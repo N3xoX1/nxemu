@@ -137,7 +137,7 @@ void ProfileSelect::SelectionComplete(std::optional<Common::UUID> uuid)
         output.uuid_selected = Common::InvalidUUID;
     }
 
-    final_data = std::vector<u8>(sizeof(UiReturnArg));
+    final_data = std::vector<uint8_t>(sizeof(UiReturnArg));
     std::memcpy(final_data.data(), &output, final_data.size());
 
     PushOutData(std::make_shared<IStorage>(system, std::move(final_data)));
@@ -155,7 +155,7 @@ void CALL ProfileSelect::OnProfileSelected(void * user_data, bool has_uuid, cons
     ProfileSelect * const self = (ProfileSelect *)user_data;
     if (has_uuid)
     {
-        std::array<u8, 16> uuid{};
+        std::array<uint8_t, 16> uuid{};
         std::memcpy(uuid.data(), uuid_bytes, uuid.size());
         self->SelectionComplete(Common::UUID{uuid});
     }

@@ -165,7 +165,7 @@ Result ICommonStateGetter::SetHandlingHomeButtonShortPressedEnabled(bool enabled
 }
 
 Result ICommonStateGetter::GetReaderLockAccessorEx(
-    Out<SharedPointer<ILockAccessor>> out_lock_accessor, u32 button_type)
+    Out<SharedPointer<ILockAccessor>> out_lock_accessor, uint32_t button_type)
 {
     LOG_INFO(Service_AM, "called, button_type={}", button_type);
     *out_lock_accessor = std::make_shared<ILockAccessor>(system);
@@ -173,14 +173,14 @@ Result ICommonStateGetter::GetReaderLockAccessorEx(
 }
 
 Result ICommonStateGetter::GetWriterLockAccessorEx(
-    Out<SharedPointer<ILockAccessor>> out_lock_accessor, u32 button_type)
+    Out<SharedPointer<ILockAccessor>> out_lock_accessor, uint32_t button_type)
 {
     LOG_INFO(Service_AM, "called, button_type={}", button_type);
     *out_lock_accessor = std::make_shared<ILockAccessor>(system);
     R_SUCCEED();
 }
 
-Result ICommonStateGetter::GetHdcpAuthenticationState(Out<s32> out_state) {
+Result ICommonStateGetter::GetHdcpAuthenticationState(Out<int32_t> out_state) {
     LOG_DEBUG(Service_AM, "called");
 
     std::scoped_lock lk{m_applet->lock};
@@ -273,20 +273,20 @@ Result ICommonStateGetter::IsInControllerFirmwareUpdateSection(
     R_SUCCEED();
 }
 
-Result ICommonStateGetter::GetDefaultDisplayResolution(Out<s32> out_width, Out<s32> out_height)
+Result ICommonStateGetter::GetDefaultDisplayResolution(Out<int32_t> out_width, Out<int32_t> out_height)
 {
     LOG_DEBUG(Service_AM, "called");
 
     const bool docked = osSettings.use_docked_mode == DockedMode::Docked;
     if (docked)
     {
-        *out_width = static_cast<u32>(Service::VI::DisplayResolution::DockedWidth);
-        *out_height = static_cast<u32>(Service::VI::DisplayResolution::DockedHeight);
+        *out_width = static_cast<uint32_t>(Service::VI::DisplayResolution::DockedWidth);
+        *out_height = static_cast<uint32_t>(Service::VI::DisplayResolution::DockedHeight);
     }
     else
     {
-        *out_width = static_cast<u32>(Service::VI::DisplayResolution::UndockedWidth);
-        *out_height = static_cast<u32>(Service::VI::DisplayResolution::UndockedHeight);
+        *out_width = static_cast<uint32_t>(Service::VI::DisplayResolution::UndockedWidth);
+        *out_height = static_cast<uint32_t>(Service::VI::DisplayResolution::UndockedHeight);
     }
 
     R_SUCCEED();
@@ -303,7 +303,7 @@ void ICommonStateGetter::SetCpuBoostMode(HLERequestContext & ctx)
     apm_sys->SetCpuBoostMode(ctx);
 }
 
-Result ICommonStateGetter::GetBuiltInDisplayType(Out<s32> out_display_type)
+Result ICommonStateGetter::GetBuiltInDisplayType(Out<int32_t> out_display_type)
 {
     LOG_WARNING(Service_AM, "(STUBBED) called");
     *out_display_type = 0;
@@ -316,7 +316,7 @@ Result ICommonStateGetter::PerformSystemButtonPressingIfInFocus(SystemButtonType
     R_SUCCEED();
 }
 
-Result ICommonStateGetter::GetOperationModeSystemInfo(Out<u32> out_operation_mode_system_info)
+Result ICommonStateGetter::GetOperationModeSystemInfo(Out<uint32_t> out_operation_mode_system_info)
 {
     LOG_WARNING(Service_AM, "(STUBBED) called");
     *out_operation_mode_system_info = 0;
@@ -324,14 +324,14 @@ Result ICommonStateGetter::GetOperationModeSystemInfo(Out<u32> out_operation_mod
 }
 
 Result ICommonStateGetter::GetAppletLaunchedHistory(
-    Out<s32> out_count, OutArray<AppletId, BufferAttr_HipcMapAlias> out_applet_ids)
+    Out<int32_t> out_count, OutArray<AppletId, BufferAttr_HipcMapAlias> out_applet_ids)
 {
     LOG_INFO(Service_AM, "called");
 
     std::shared_ptr<Applet> current_applet = m_applet;
 
     for (*out_count = 0;
-         *out_count < static_cast<s32>(out_applet_ids.size()) && current_applet != nullptr;
+         *out_count < static_cast<int32_t>(out_applet_ids.size()) && current_applet != nullptr;
          /* ... */)
     {
         out_applet_ids[(*out_count)++] = current_applet->applet_id;
@@ -359,12 +359,12 @@ Result ICommonStateGetter::SetRequestExitToLibraryAppletAtExecuteNextProgramEnab
     R_SUCCEED();
 }
 
-Result ICommonStateGetter::Unknown610(u64 unk) {
+Result ICommonStateGetter::Unknown610(uint64_t unk) {
     LOG_WARNING(Service_AM, "(STUBBED) called");
     R_SUCCEED();
 }
 
-Result ICommonStateGetter::Unknown611(u8 unk) {
+Result ICommonStateGetter::Unknown611(uint8_t unk) {
     LOG_WARNING(Service_AM, "(STUBBED) called");
     R_SUCCEED();
 }

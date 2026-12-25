@@ -4,12 +4,13 @@
 #pragma once
 
 #include <optional>
-#include "yuzu_common/common_types.h"
+#include <array>
+#include <cstdint>
 #include "core/hle/service/set/system_settings_server.h"
 
 namespace Service::NS {
 /// This is nn::ns::detail::ApplicationLanguage
-enum class ApplicationLanguage : u8 {
+enum class ApplicationLanguage : uint8_t {
     AmericanEnglish = 0,
     BritishEnglish,
     Japanese,
@@ -31,8 +32,8 @@ enum class ApplicationLanguage : u8 {
 using ApplicationLanguagePriorityList =
     const std::array<ApplicationLanguage, static_cast<std::size_t>(ApplicationLanguage::Count)>;
 
-constexpr u32 GetSupportedLanguageFlag(const ApplicationLanguage lang) {
-    return 1U << static_cast<u32>(lang);
+constexpr uint32_t GetSupportedLanguageFlag(const ApplicationLanguage lang) {
+    return 1U << static_cast<uint32_t>(lang);
 }
 
 const ApplicationLanguagePriorityList* GetApplicationLanguagePriorityList(ApplicationLanguage lang);

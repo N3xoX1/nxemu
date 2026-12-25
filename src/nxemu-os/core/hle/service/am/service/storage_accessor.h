@@ -15,9 +15,9 @@ public:
     ~IStorageAccessor() override;
 
 private:
-    Result GetSize(Out<s64> out_size);
-    Result Write(InBuffer<BufferAttr_HipcAutoSelect> buffer, s64 offset);
-    Result Read(OutBuffer<BufferAttr_HipcAutoSelect> out_buffer, s64 offset);
+    Result GetSize(Out<int64_t> out_size);
+    Result Write(InBuffer<BufferAttr_HipcAutoSelect> buffer, int64_t offset);
+    Result Read(OutBuffer<BufferAttr_HipcAutoSelect> out_buffer, int64_t offset);
 
     const std::shared_ptr<LibraryAppletStorage> m_impl;
 };
@@ -29,8 +29,8 @@ public:
     ~ITransferStorageAccessor() override;
 
 private:
-    Result GetSize(Out<s64> out_size);
-    Result GetHandle(Out<s64> out_size, OutCopyHandle<Kernel::KTransferMemory> out_handle);
+    Result GetSize(Out<int64_t> out_size);
+    Result GetHandle(Out<int64_t> out_size, OutCopyHandle<Kernel::KTransferMemory> out_handle);
 
     const std::shared_ptr<LibraryAppletStorage> m_impl;
 };

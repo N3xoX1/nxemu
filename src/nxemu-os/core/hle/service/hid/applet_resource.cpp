@@ -10,7 +10,7 @@
 namespace Service::HID {
 
 IAppletResource::IAppletResource(Core::System& system_, std::shared_ptr<ResourceManager> resource,
-                                 u64 applet_resource_user_id)
+                                 uint64_t applet_resource_user_id)
     : ServiceFramework{system_, "IAppletResource"}, aruid{applet_resource_user_id},
       resource_manager{resource} {
     static const FunctionInfo functions[] = {

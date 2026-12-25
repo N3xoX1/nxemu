@@ -42,11 +42,11 @@ CommandGenerator::CommandGenerator(CommandBuffer& command_buffer_,
 }
 
 void CommandGenerator::GenerateDataSourceCommand(VoiceInfo& voice_info,
-                                                 const VoiceState& voice_state, const s8 channel) {
+                                                 const VoiceState& voice_state, const int8_t channel) {
     if (voice_info.mix_id == UnusedMixId) {
         if (voice_info.splitter_id != UnusedSplitterId) {
             auto destination{splitter_context.GetDestinationData(voice_info.splitter_id, 0)};
-            u32 dest_id{0};
+            uint32_t dest_id{0};
             while (destination != nullptr) {
                 if (destination->IsConfigured()) {
                     auto mix_id{destination->GetMixId()};
@@ -91,7 +91,7 @@ void CommandGenerator::GenerateDataSourceCommand(VoiceInfo& voice_info,
             break;
         default:
             LOG_ERROR(Service_Audio, "Invalid SampleFormat {}",
-                      static_cast<u32>(voice_info.sample_format));
+                      static_cast<uint32_t>(voice_info.sample_format));
             break;
         }
     } else {
@@ -113,32 +113,32 @@ void CommandGenerator::GenerateDataSourceCommand(VoiceInfo& voice_info,
             break;
         default:
             LOG_ERROR(Service_Audio, "Invalid SampleFormat {}",
-                      static_cast<u32>(voice_info.sample_format));
+                      static_cast<uint32_t>(voice_info.sample_format));
             break;
         }
     }
 }
 
-void CommandGenerator::GenerateVoiceMixCommand(std::span<const f32> mix_volumes,
-                                               std::span<const f32> prev_mix_volumes,
-                                               const VoiceState& voice_state, s16 output_index,
-                                               const s16 buffer_count, const s16 input_index,
-                                               const s32 node_id) {
-    u8 precision{15};
+void CommandGenerator::GenerateVoiceMixCommand(std::span<const float> mix_volumes,
+                                               std::span<const float> prev_mix_volumes,
+                                               const VoiceState& voice_state, int16_t output_index,
+                                               const int16_t buffer_count, const int16_t input_index,
+                                               const int32_t node_id) {
+    uint8_t precision{15};
     if (render_context.behavior->IsVolumeMixParameterPrecisionQ23Supported()) {
         precision = 23;
     }
 
     if (buffer_count > 8) {
         const auto prev_samples{render_context.memory_pool_info->Translate(
-            CpuAddr(voice_state.previous_samples.data()), buffer_count * sizeof(s32))};
+            uint64_t(voice_state.previous_samples.data()), buffer_count * sizeof(int32_t))};
         command_buffer.GenerateMixRampGroupedCommand(node_id, buffer_count, input_index,
                                                      output_index, mix_volumes, prev_mix_volumes,
                                                      prev_samples, precision);
     } else {
-        for (s16 i = 0; i < buffer_count; i++, output_index++) {
+        for (int16_t i = 0; i < buffer_count; i++, output_index++) {
             const auto prev_samples{render_context.memory_pool_info->Translate(
-                CpuAddr(&voice_state.previous_samples[i]), sizeof(s32))};
+                uint64_t(&voice_state.previous_samples[i]), sizeof(int32_t))};
 
             command_buffer.GenerateMixRampCommand(node_id, buffer_count, input_index, output_index,
                                                   mix_volumes[i], prev_mix_volumes[i], prev_samples,
@@ -149,8 +149,8 @@ void CommandGenerator::GenerateVoiceMixCommand(std::span<const f32> mix_volumes,
 
 void CommandGenerator::GenerateBiquadFilterCommandForVoice(VoiceInfo& voice_info,
                                                            const VoiceState& voice_state,
-                                                           const s16 buffer_count, const s8 channel,
-                                                           const s32 node_id) {
+                                                           const int16_t buffer_count, const int8_t channel,
+                                                           const int32_t node_id) {
     const bool both_biquads_enabled{voice_info.biquads[0].enabled && voice_info.biquads[1].enabled};
     const auto use_float_processing{render_context.behavior->UseBiquadFilterFloatProcessing()};
 
@@ -159,7 +159,7 @@ void CommandGenerator::GenerateBiquadFilterCommandForVoice(VoiceInfo& voice_info
         command_buffer.GenerateMultitapBiquadFilterCommand(node_id, voice_info, voice_state,
                                                            buffer_count, channel);
     } else {
-        for (u32 i = 0; i < MaxBiquadFilters; i++) {
+        for (uint32_t i = 0; i < MaxBiquadFilters; i++) {
             if (voice_info.biquads[i].enabled) {
                 command_buffer.GenerateBiquadFilterCommand(node_id, voice_info, voice_state,
                                                            buffer_count, channel, i,
@@ -170,12 +170,12 @@ void CommandGenerator::GenerateBiquadFilterCommandForVoice(VoiceInfo& voice_info
 }
 
 void CommandGenerator::GenerateVoiceCommand(VoiceInfo& voice_info) {
-    u8 precision{15};
+    uint8_t precision{15};
     if (render_context.behavior->IsVolumeMixParameterPrecisionQ23Supported()) {
         precision = 23;
     }
 
-    for (s8 channel = 0; channel < voice_info.channel_count; channel++) {
+    for (int8_t channel = 0; channel < voice_info.channel_count; channel++) {
         const auto resource_id{voice_info.channel_resource_ids[channel]};
         auto& voice_state{voice_context.GetDspSharedState(resource_id)};
         auto& channel_resource{voice_context.GetChannelResource(resource_id)};
@@ -243,7 +243,7 @@ void CommandGenerator::GenerateVoiceCommand(VoiceInfo& voice_info) {
                     if (destination->IsConfigured()) {
                         const auto mix_id{destination->GetMixId()};
                         if (mix_id < mix_context.GetCount() &&
-                            static_cast<s32>(mix_id) != UnusedSplitterId) {
+                            static_cast<int32_t>(mix_id) != UnusedSplitterId) {
                             auto mix_info{mix_context.GetInfo(mix_id)};
                             GenerateVoiceMixCommand(
                                 destination->GetMixVolume(), destination->GetMixVolumePrev(),
@@ -279,7 +279,7 @@ void CommandGenerator::GenerateVoiceCommand(VoiceInfo& voice_info) {
 void CommandGenerator::GenerateVoiceCommands() {
     const auto voice_count{voice_context.GetCount()};
 
-    for (u32 i = 0; i < voice_count; i++) {
+    for (uint32_t i = 0; i < voice_count; i++) {
         auto sorted_info{voice_context.GetSortedInfo(i)};
 
         if (sorted_info->ShouldSkip() || !sorted_info->UpdateForCommandGeneration(voice_context)) {
@@ -300,9 +300,9 @@ void CommandGenerator::GenerateVoiceCommands() {
     splitter_context.UpdateInternalState();
 }
 
-void CommandGenerator::GenerateBufferMixerCommand(const s16 buffer_offset,
-                                                  EffectInfoBase& effect_info, const s32 node_id) {
-    u8 precision{15};
+void CommandGenerator::GenerateBufferMixerCommand(const int16_t buffer_offset,
+                                                  EffectInfoBase& effect_info, const int32_t node_id) {
+    uint8_t precision{15};
     if (render_context.behavior->IsVolumeMixParameterPrecisionQ23Supported()) {
         precision = 23;
     }
@@ -310,7 +310,7 @@ void CommandGenerator::GenerateBufferMixerCommand(const s16 buffer_offset,
     if (effect_info.IsEnabled()) {
         const auto& parameter{
             *reinterpret_cast<BufferMixerInfo::ParameterVersion1*>(effect_info.GetParameter())};
-        for (u32 i = 0; i < parameter.mix_count; i++) {
+        for (uint32_t i = 0; i < parameter.mix_count; i++) {
             if (parameter.volumes[i] != 0.0f) {
                 command_buffer.GenerateMixCommand(node_id, buffer_offset + parameter.inputs[i],
                                                   buffer_offset + parameter.outputs[i],
@@ -320,26 +320,26 @@ void CommandGenerator::GenerateBufferMixerCommand(const s16 buffer_offset,
     }
 }
 
-void CommandGenerator::GenerateDelayCommand(const s16 buffer_offset, EffectInfoBase& effect_info,
-                                            const s32 node_id) {
+void CommandGenerator::GenerateDelayCommand(const int16_t buffer_offset, EffectInfoBase& effect_info,
+                                            const int32_t node_id) {
     command_buffer.GenerateDelayCommand(node_id, effect_info, buffer_offset);
 }
 
-void CommandGenerator::GenerateReverbCommand(const s16 buffer_offset, EffectInfoBase& effect_info,
-                                             const s32 node_id,
+void CommandGenerator::GenerateReverbCommand(const int16_t buffer_offset, EffectInfoBase& effect_info,
+                                             const int32_t node_id,
                                              const bool long_size_pre_delay_supported) {
     command_buffer.GenerateReverbCommand(node_id, effect_info, buffer_offset,
                                          long_size_pre_delay_supported);
 }
 
-void CommandGenerator::GenerateI3dl2ReverbEffectCommand(const s16 buffer_offset,
+void CommandGenerator::GenerateI3dl2ReverbEffectCommand(const int16_t buffer_offset,
                                                         EffectInfoBase& effect_info,
-                                                        const s32 node_id) {
+                                                        const int32_t node_id) {
     command_buffer.GenerateI3dl2ReverbCommand(node_id, effect_info, buffer_offset);
 }
 
-void CommandGenerator::GenerateAuxCommand(const s16 buffer_offset, EffectInfoBase& effect_info,
-                                          const s32 node_id) {
+void CommandGenerator::GenerateAuxCommand(const int16_t buffer_offset, EffectInfoBase& effect_info,
+                                          const int32_t node_id) {
 
     if (effect_info.IsEnabled()) {
         effect_info.GetWorkbuffer(0);
@@ -350,8 +350,8 @@ void CommandGenerator::GenerateAuxCommand(const s16 buffer_offset, EffectInfoBas
         const auto& parameter{
             *reinterpret_cast<AuxInfo::ParameterVersion1*>(effect_info.GetParameter())};
         auto channel_index{parameter.mix_buffer_count - 1};
-        u32 write_offset{0};
-        for (u32 i = 0; i < parameter.mix_buffer_count; i++, channel_index--) {
+        uint32_t write_offset{0};
+        for (uint32_t i = 0; i < parameter.mix_buffer_count; i++, channel_index--) {
             auto new_update_count{command_header.sample_count + write_offset};
             const auto update_count{channel_index > 0 ? 0 : new_update_count};
             command_buffer.GenerateAuxCommand(node_id, effect_info, parameter.inputs[i],
@@ -362,11 +362,11 @@ void CommandGenerator::GenerateAuxCommand(const s16 buffer_offset, EffectInfoBas
     }
 }
 
-void CommandGenerator::GenerateBiquadFilterEffectCommand(const s16 buffer_offset,
+void CommandGenerator::GenerateBiquadFilterEffectCommand(const int16_t buffer_offset,
                                                          EffectInfoBase& effect_info,
-                                                         const s32 node_id) {
+                                                         const int32_t node_id) {
     EffectInfoBase::ParameterState param_state{};
-    s8 channel_count = 0;
+    int8_t channel_count = 0;
 
     // Reject malformed guest effect parameters before generating commands. An exception handler
     // would not protect against out-of-range reads or DSP mix-buffer accesses.
@@ -374,12 +374,12 @@ void CommandGenerator::GenerateBiquadFilterEffectCommand(const s16 buffer_offset
         if (parameter.channel_count < 0 || parameter.channel_count > MaxChannels) {
             return false;
         }
-        for (s32 channel = 0; channel < parameter.channel_count; ++channel) {
-            const s32 input = static_cast<s32>(buffer_offset) + parameter.inputs[channel];
-            const s32 output = static_cast<s32>(buffer_offset) + parameter.outputs[channel];
+        for (int32_t channel = 0; channel < parameter.channel_count; ++channel) {
+            const int32_t input = static_cast<int32_t>(buffer_offset) + parameter.inputs[channel];
+            const int32_t output = static_cast<int32_t>(buffer_offset) + parameter.outputs[channel];
             if (input < 0 || output < 0 ||
-                input >= static_cast<s32>(render_context.mix_buffer_count) ||
-                output >= static_cast<s32>(render_context.mix_buffer_count)) {
+                input >= static_cast<int32_t>(render_context.mix_buffer_count) ||
+                output >= static_cast<int32_t>(render_context.mix_buffer_count)) {
                 return false;
             }
         }
@@ -424,12 +424,12 @@ void CommandGenerator::GenerateBiquadFilterEffectCommand(const s16 buffer_offset
             const bool use_float_processing =
                 render_context.behavior->UseBiquadFilterFloatProcessing();
 
-            for (s8 channel = 0; channel < channel_count; channel++) {
+            for (int8_t channel = 0; channel < channel_count; channel++) {
                 command_buffer.GenerateBiquadFilterCommand(node_id, effect_info, buffer_offset, channel,
                                                            needs_init, use_float_processing);
             }
         } else {
-            for (s8 channel = 0; channel < channel_count; channel++) {
+            for (int8_t channel = 0; channel < channel_count; channel++) {
                 command_buffer.GenerateCopyMixBufferCommand(node_id, effect_info, buffer_offset,
                                                             channel);
             }
@@ -437,10 +437,10 @@ void CommandGenerator::GenerateBiquadFilterEffectCommand(const s16 buffer_offset
     }
 }
 
-void CommandGenerator::GenerateLightLimiterEffectCommand(const s16 buffer_offset,
+void CommandGenerator::GenerateLightLimiterEffectCommand(const int16_t buffer_offset,
                                                          EffectInfoBase& effect_info,
-                                                         const s32 node_id,
-                                                         const u32 effect_index) {
+                                                         const int32_t node_id,
+                                                         const uint32_t effect_index) {
 
     const auto& state{*reinterpret_cast<LightLimiterInfo::State*>(effect_info.GetStateBuffer())};
 
@@ -461,8 +461,8 @@ void CommandGenerator::GenerateLightLimiterEffectCommand(const s16 buffer_offset
     }
 }
 
-void CommandGenerator::GenerateCaptureCommand(const s16 buffer_offset, EffectInfoBase& effect_info,
-                                              const s32 node_id) {
+void CommandGenerator::GenerateCaptureCommand(const int16_t buffer_offset, EffectInfoBase& effect_info,
+                                              const int32_t node_id) {
     if (effect_info.IsEnabled()) {
         effect_info.GetWorkbuffer(0);
     }
@@ -471,8 +471,8 @@ void CommandGenerator::GenerateCaptureCommand(const s16 buffer_offset, EffectInf
         const auto& parameter{
             *reinterpret_cast<AuxInfo::ParameterVersion1*>(effect_info.GetParameter())};
         auto channel_index{parameter.mix_buffer_count - 1};
-        u32 write_offset{0};
-        for (u32 i = 0; i < parameter.mix_buffer_count; i++, channel_index--) {
+        uint32_t write_offset{0};
+        for (uint32_t i = 0; i < parameter.mix_buffer_count; i++, channel_index--) {
             auto new_update_count{command_header.sample_count + write_offset};
             const auto update_count{channel_index > 0 ? 0 : new_update_count};
             command_buffer.GenerateCaptureCommand(node_id, effect_info, parameter.inputs[i],
@@ -483,14 +483,14 @@ void CommandGenerator::GenerateCaptureCommand(const s16 buffer_offset, EffectInf
     }
 }
 
-void CommandGenerator::GenerateCompressorCommand(const s16 buffer_offset,
-                                                 EffectInfoBase& effect_info, const s32 node_id) {
+void CommandGenerator::GenerateCompressorCommand(const int16_t buffer_offset,
+                                                 EffectInfoBase& effect_info, const int32_t node_id) {
     command_buffer.GenerateCompressorCommand(buffer_offset, effect_info, node_id);
 }
 
 void CommandGenerator::GenerateEffectCommand(MixInfo& mix_info) {
     const auto effect_count{effect_context.GetCount()};
-    for (u32 i = 0; i < effect_count; i++) {
+    for (uint32_t i = 0; i < effect_count; i++) {
         const auto effect_index{mix_info.effect_order_buffer[i]};
         if (effect_index == -1) {
             break;
@@ -609,7 +609,7 @@ void CommandGenerator::GenerateEffectCommand(MixInfo& mix_info) {
 
         default:
             LOG_ERROR(Service_Audio, "Invalid effect type {}",
-                      static_cast<u32>(effect_info.GetType()));
+                      static_cast<uint32_t>(effect_info.GetType()));
             break;
         }
 
@@ -618,7 +618,7 @@ void CommandGenerator::GenerateEffectCommand(MixInfo& mix_info) {
 }
 
 void CommandGenerator::GenerateMixCommands(MixInfo& mix_info) {
-    u8 precision{15};
+    uint8_t precision{15};
     if (render_context.behavior->IsVolumeMixParameterPrecisionQ23Supported()) {
         precision = 23;
     }
@@ -629,7 +629,7 @@ void CommandGenerator::GenerateMixCommands(MixInfo& mix_info) {
 
     if (mix_info.dst_mix_id == UnusedMixId) {
         if (mix_info.dst_splitter_id != UnusedSplitterId) {
-            s16 dest_id{0};
+            int16_t dest_id{0};
             auto destination{
                 splitter_context.GetDestinationData(mix_info.dst_splitter_id, dest_id)};
             while (destination != nullptr) {
@@ -637,9 +637,9 @@ void CommandGenerator::GenerateMixCommands(MixInfo& mix_info) {
                     auto splitter_mix_id{destination->GetMixId()};
                     if (splitter_mix_id < mix_context.GetCount()) {
                         auto splitter_mix_info{mix_context.GetInfo(splitter_mix_id)};
-                        const s16 input_index{static_cast<s16>(mix_info.buffer_offset +
+                        const int16_t input_index{static_cast<int16_t>(mix_info.buffer_offset +
                                                                (dest_id % mix_info.buffer_count))};
-                        for (s16 i = 0; i < splitter_mix_info->buffer_count; i++) {
+                        for (int16_t i = 0; i < splitter_mix_info->buffer_count; i++) {
                             auto volume{mix_info.volume * destination->GetMixVolume(i)};
                             if (volume != 0.0f) {
                                 command_buffer.GenerateMixCommand(
@@ -657,8 +657,8 @@ void CommandGenerator::GenerateMixCommands(MixInfo& mix_info) {
         }
     } else {
         auto dest_mix_info{mix_context.GetInfo(mix_info.dst_mix_id)};
-        for (s16 i = 0; i < mix_info.buffer_count; i++) {
-            for (s16 j = 0; j < dest_mix_info->buffer_count; j++) {
+        for (int16_t i = 0; i < mix_info.buffer_count; i++) {
+            for (int16_t j = 0; j < dest_mix_info->buffer_count; j++) {
                 auto volume{mix_info.volume * mix_info.mix_volumes[i][j]};
                 if (volume != 0.0f) {
                     command_buffer.GenerateMixCommand(mix_info.node_id, mix_info.buffer_offset + i,
@@ -688,7 +688,7 @@ void CommandGenerator::GenerateSubMixCommand(MixInfo& mix_info) {
 
 void CommandGenerator::GenerateSubMixCommands() {
     const auto submix_count{mix_context.GetCount()};
-    for (s32 i = 0; i < submix_count; i++) {
+    for (int32_t i = 0; i < submix_count; i++) {
         auto sorted_info{mix_context.GetSortedInfo(i)};
         if (!sorted_info->in_use || sorted_info->mix_id == FinalMixId) {
             continue;
@@ -713,12 +713,12 @@ void CommandGenerator::GenerateFinalMixCommand() {
                                                      render_context.depop_buffer);
     GenerateEffectCommand(final_mix_info);
 
-    u8 precision{15};
+    uint8_t precision{15};
     if (render_context.behavior->IsVolumeMixParameterPrecisionQ23Supported()) {
         precision = 23;
     }
 
-    for (s16 i = 0; i < final_mix_info.buffer_count; i++) {
+    for (int16_t i = 0; i < final_mix_info.buffer_count; i++) {
         DetailAspect volume_aspect(*this, PerformanceEntryType::FinalMix, final_mix_info.node_id,
                                    PerformanceDetailType::Unk3);
         command_buffer.GenerateVolumeCommand(final_mix_info.node_id, final_mix_info.buffer_offset,
@@ -743,7 +743,7 @@ void CommandGenerator::GenerateFinalMixCommands() {
 void CommandGenerator::GenerateSinkCommands() {
     const auto sink_count{sink_context.GetCount()};
 
-    for (u32 i = 0; i < sink_count; i++) {
+    for (uint32_t i = 0; i < sink_count; i++) {
         auto sink_info{sink_context.GetInfo(i)};
         if (sink_info->IsUsed() && sink_info->GetType() == SinkInfoBase::Type::DeviceSink) {
             auto state{reinterpret_cast<DeviceSinkInfo::DeviceState*>(sink_info->GetState())};
@@ -766,7 +766,7 @@ void CommandGenerator::GenerateSinkCommands() {
         }
     }
 
-    for (u32 i = 0; i < sink_count; i++) {
+    for (uint32_t i = 0; i < sink_count; i++) {
         auto sink_info{sink_context.GetInfo(i)};
         if (sink_info->IsUsed() && sink_info->GetType() == SinkInfoBase::Type::CircularBufferSink) {
             EntryAspect circular_buffer_entry(*this, PerformanceEntryType::Sink,
@@ -783,7 +783,7 @@ void CommandGenerator::GenerateSinkCommands() {
     }
 }
 
-void CommandGenerator::GenerateSinkCommand(const s16 buffer_offset, SinkInfoBase& sink_info) {
+void CommandGenerator::GenerateSinkCommand(const int16_t buffer_offset, SinkInfoBase& sink_info) {
     if (sink_info.ShouldSkip()) {
         return;
     }
@@ -799,14 +799,14 @@ void CommandGenerator::GenerateSinkCommand(const s16 buffer_offset, SinkInfoBase
         break;
 
     default:
-        LOG_ERROR(Service_Audio, "Invalid sink type {}", static_cast<u32>(sink_info.GetType()));
+        LOG_ERROR(Service_Audio, "Invalid sink type {}", static_cast<uint32_t>(sink_info.GetType()));
         break;
     }
 
     sink_info.UpdateForCommandGeneration();
 }
 
-void CommandGenerator::GenerateDeviceSinkCommand(const s16 buffer_offset, SinkInfoBase& sink_info) {
+void CommandGenerator::GenerateDeviceSinkCommand(const int16_t buffer_offset, SinkInfoBase& sink_info) {
     auto& parameter{
         *reinterpret_cast<DeviceSinkInfo::DeviceInParameter*>(sink_info.GetParameter())};
     auto state{*reinterpret_cast<DeviceSinkInfo::DeviceState*>(sink_info.GetState())};
@@ -830,7 +830,7 @@ void CommandGenerator::GenerateDeviceSinkCommand(const s16 buffer_offset, SinkIn
 }
 
 void CommandGenerator::GeneratePerformanceCommand(
-    s32 node_id, PerformanceState state, const PerformanceEntryAddresses& entry_addresses) {
+    int32_t node_id, PerformanceState state, const PerformanceEntryAddresses& entry_addresses) {
     command_buffer.GeneratePerformanceCommand(node_id, state, entry_addresses);
 }
 

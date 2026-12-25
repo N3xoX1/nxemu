@@ -22,9 +22,9 @@ bool IsAllCertificates(std::span<const CaCertificateId> ids) {
 // need interface version 5 or later. Ids 0x8000-0x8FFF (the ssl-rr-NN.netdev certificates of
 // firmware 20+) also need the -1 selector: -2 leaves them out. The firmware 22+ browser asks
 // with -2 and aborts when it gets more than 126 certificates.
-bool IsSelectedByAll(CaCertificateId id, CaCertificateId selector, u32 interface_version) {
+bool IsSelectedByAll(CaCertificateId id, CaCertificateId selector, uint32_t interface_version) {
     const bool new_interface = interface_version > 4;
-    switch (static_cast<u32>(id) & 0xFFFFF000) {
+    switch (static_cast<uint32_t>(id) & 0xFFFFF000) {
     case 0x7000:
         return new_interface;
     case 0x8000:
@@ -38,7 +38,7 @@ bool IsSelectedByAll(CaCertificateId id, CaCertificateId selector, u32 interface
 // https://switchbrew.org/wiki/SSL_services#CertStore
 
 CertStore::CertStore(Core::System& system) {
-    constexpr u64 CertStoreDataId = 0x0100000000000800ULL;
+    constexpr uint64_t CertStoreDataId = 0x0100000000000800ULL;
 
     auto& loader = system.GetSystemloader();
     auto& fsc = loader.FileSystemController();
@@ -73,7 +73,7 @@ CertStore::CertStore(Core::System& system) {
     }
 
     CertStoreHeader header{};
-    if (cert_store_file->ReadBytes(reinterpret_cast<u8*>(&header), sizeof(header), 0) !=
+    if (cert_store_file->ReadBytes(reinterpret_cast<uint8_t*>(&header), sizeof(header), 0) !=
         sizeof(header)) {
         LOG_ERROR(Service_SSL, "Failed to read CertStore header");
         return;
@@ -84,8 +84,8 @@ CertStore::CertStore(Core::System& system) {
         return;
     }
 
-    const u64 file_size = cert_store_file->GetSize();
-    const u64 entries_size = static_cast<u64>(sizeof(CertStoreEntry)) * header.num_entries;
+    const uint64_t file_size = cert_store_file->GetSize();
+    const uint64_t entries_size = static_cast<uint64_t>(sizeof(CertStoreEntry)) * header.num_entries;
     if (header.num_entries != 0 && entries_size / sizeof(CertStoreEntry) != header.num_entries) {
         LOG_ERROR(Service_SSL, "CertStore entry count overflow");
         return;
@@ -97,7 +97,7 @@ CertStore::CertStore(Core::System& system) {
 
     std::vector<CertStoreEntry> entries(header.num_entries);
     if (!entries.empty() &&
-        cert_store_file->ReadBytes(reinterpret_cast<u8*>(entries.data()), entries_size,
+        cert_store_file->ReadBytes(reinterpret_cast<uint8_t*>(entries.data()), entries_size,
                                    sizeof(header)) != entries_size) {
         LOG_ERROR(Service_SSL, "Failed to read CertStore entries");
         return;
@@ -105,20 +105,20 @@ CertStore::CertStore(Core::System& system) {
 
     for (const auto& entry : entries) {
         // Data offsets in ssl_TrustedCerts are relative to the first byte after the 0x8-byte header.
-        const u64 data_offset = sizeof(header) + static_cast<u64>(entry.der_offset);
-        const u64 data_size = entry.der_size;
+        const uint64_t data_offset = sizeof(header) + static_cast<uint64_t>(entry.der_offset);
+        const uint64_t data_size = entry.der_size;
         if (data_offset > file_size || data_size > file_size - data_offset) {
             LOG_ERROR(Service_SSL,
                       "CertStore entry {} points outside file (offset={}, size={}, file={})",
-                      static_cast<s32>(entry.certificate_id), data_offset, data_size, file_size);
+                      static_cast<int32_t>(entry.certificate_id), data_offset, data_size, file_size);
             return;
         }
 
-        std::vector<u8> der_data(data_size);
+        std::vector<uint8_t> der_data(data_size);
         if (data_size != 0 &&
             cert_store_file->ReadBytes(der_data.data(), data_size, data_offset) != data_size) {
             LOG_ERROR(Service_SSL, "Failed to read certificate {}",
-                      static_cast<s32>(entry.certificate_id));
+                      static_cast<int32_t>(entry.certificate_id));
             return;
         }
 
@@ -134,7 +134,7 @@ CertStore::~CertStore() = default;
 
 template <typename F>
 void CertStore::ForEachCertificate(std::span<const CaCertificateId> certificate_ids,
-                                   u32 interface_version, F&& f) {
+                                   uint32_t interface_version, F&& f) {
     if (IsAllCertificates(certificate_ids)) {
         for (const auto& entry : m_certs) {
             if (IsSelectedByAll(entry.first, certificate_ids.front(), interface_version)) {
@@ -152,22 +152,22 @@ void CertStore::ForEachCertificate(std::span<const CaCertificateId> certificate_
     }
 }
 
-Result CertStore::GetCertificates(u32* out_num_entries, std::span<u8> out_data,
+Result CertStore::GetCertificates(uint32_t* out_num_entries, std::span<uint8_t> out_data,
                                   std::span<const CaCertificateId> certificate_ids,
-                                  u32 interface_version) {
-    u32 required_size{};
+                                  uint32_t interface_version) {
+    uint32_t required_size{};
     R_TRY(this->GetCertificateBufSize(std::addressof(required_size), out_num_entries,
                                       certificate_ids, interface_version));
     R_UNLESS(out_data.size_bytes() >= required_size, ResultInvalidCertBufSize);
 
     const bool include_terminator =
         IsAllCertificates(certificate_ids);
-    const u32 info_count = *out_num_entries + (include_terminator ? 1U : 0U);
-    u32 cur_der_offset = info_count * sizeof(BuiltInCertificateInfo);
+    const uint32_t info_count = *out_num_entries + (include_terminator ? 1U : 0U);
+    uint32_t cur_der_offset = info_count * sizeof(BuiltInCertificateInfo);
 
     std::vector<BuiltInCertificateInfo> cert_infos;
     cert_infos.reserve(info_count);
-    std::vector<u8> der_datas;
+    std::vector<uint8_t> der_datas;
     der_datas.reserve(required_size - cur_der_offset);
 
     this->ForEachCertificate(certificate_ids, interface_version, [&](const auto& entry) {
@@ -180,7 +180,7 @@ Result CertStore::GetCertificates(u32* out_num_entries, std::span<u8> out_data,
         });
 
         der_datas.insert(der_datas.end(), cur_der_data.begin(), cur_der_data.end());
-        cur_der_offset += static_cast<u32>(cur_der_data.size());
+        cur_der_offset += static_cast<uint32_t>(cur_der_data.size());
     });
 
     if (include_terminator) {
@@ -204,9 +204,9 @@ Result CertStore::GetCertificates(u32* out_num_entries, std::span<u8> out_data,
     R_SUCCEED();
 }
 
-Result CertStore::GetCertificateBufSize(u32* out_size, u32* out_num_entries,
+Result CertStore::GetCertificateBufSize(uint32_t* out_size, uint32_t* out_num_entries,
                                         std::span<const CaCertificateId> certificate_ids,
-                                        u32 interface_version) {
+                                        uint32_t interface_version) {
     const bool include_terminator =
         IsAllCertificates(certificate_ids);
 
@@ -215,7 +215,7 @@ Result CertStore::GetCertificateBufSize(u32* out_size, u32* out_num_entries,
 
     this->ForEachCertificate(certificate_ids, interface_version, [&](const auto& entry) {
         *out_size += sizeof(BuiltInCertificateInfo);
-        *out_size += Common::AlignUp(static_cast<u32>(entry.second.der_data.size()), 4);
+        *out_size += Common::AlignUp(static_cast<uint32_t>(entry.second.der_data.size()), 4);
         (*out_num_entries)++;
     });
 

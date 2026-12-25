@@ -20,7 +20,7 @@ public:
     explicit KDeviceAddressSpace(KernelCore& kernel);
     ~KDeviceAddressSpace();
 
-    Result Initialize(u64 address, u64 size);
+    Result Initialize(uint64_t address, uint64_t size);
     void Finalize() override;
 
     bool IsInitialized() const override {
@@ -32,29 +32,29 @@ public:
     Result Detach(Svc::DeviceName device_name);
 
     Result MapByForce(KProcessPageTable* page_table, KProcessAddress process_address, size_t size,
-                      u64 device_address, u32 option) {
+                      uint64_t device_address, uint32_t option) {
         R_RETURN(this->Map(page_table, process_address, size, device_address, option, false));
     }
 
     Result MapAligned(KProcessPageTable* page_table, KProcessAddress process_address, size_t size,
-                      u64 device_address, u32 option) {
+                      uint64_t device_address, uint32_t option) {
         R_RETURN(this->Map(page_table, process_address, size, device_address, option, true));
     }
 
     Result Unmap(KProcessPageTable* page_table, KProcessAddress process_address, size_t size,
-                 u64 device_address);
+                 uint64_t device_address);
 
     static void Initialize();
 
 private:
     Result Map(KProcessPageTable* page_table, KProcessAddress process_address, size_t size,
-               u64 device_address, u32 option, bool is_aligned);
+               uint64_t device_address, uint32_t option, bool is_aligned);
 
 private:
     KLightLock m_lock;
     // KDevicePageTable m_table;
-    u64 m_space_address{};
-    u64 m_space_size{};
+    uint64_t m_space_address{};
+    uint64_t m_space_size{};
     bool m_is_initialized{};
 };
 

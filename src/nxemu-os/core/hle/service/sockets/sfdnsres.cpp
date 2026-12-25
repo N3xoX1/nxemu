@@ -7,7 +7,7 @@
 
 #include "yuzu_common/string_util.h"
 #include "common/swap.h"
-#include "yuzu_common/common_types.h"
+#include <cstdint>
 #include "yuzu_common/logging/log.h"
 #include "core/core.h"
 #include "core/hle/service/ipc_helpers.h"
@@ -44,7 +44,7 @@ SFDNSRES::SFDNSRES(Core::System& system_) : ServiceFramework{system_, "sfdnsres"
 
 SFDNSRES::~SFDNSRES() = default;
 
-enum class NetDbError : s32 {
+enum class NetDbError : int32_t {
     Internal = -1,
     Success = 0,
     HostNotFound = 1,
@@ -90,13 +90,13 @@ static Errno GetAddrInfoErrorToErrno(GetAddrInfoError result) {
 }
 
 template <typename T>
-static void Append(std::vector<u8>& vec, T t) {
+static void Append(std::vector<uint8_t>& vec, T t) {
     const size_t offset = vec.size();
     vec.resize(offset + sizeof(T));
     std::memcpy(vec.data() + offset, &t, sizeof(T));
 }
 
-static void AppendNulTerminated(std::vector<u8>& vec, std::string_view str) {
+static void AppendNulTerminated(std::vector<uint8_t>& vec, std::string_view str) {
     const size_t offset = vec.size();
     vec.resize(offset + str.size() + 1);
     std::memmove(vec.data() + offset, str.data(), str.size());
@@ -106,17 +106,17 @@ static void AppendNulTerminated(std::vector<u8>& vec, std::string_view str) {
 // host's gethostbyname, because it simplifies portability: e.g., getaddrinfo
 // behaves the same on Unix and Windows, unlike gethostbyname where Windows
 // doesn't implement h_errno.
-static std::vector<u8> SerializeAddrInfoAsHostEnt(const std::vector<Network::AddrInfo>& vec,
+static std::vector<uint8_t> SerializeAddrInfoAsHostEnt(const std::vector<Network::AddrInfo>& vec,
                                                   std::string_view host) {
 
-    std::vector<u8> data;
+    std::vector<uint8_t> data;
     // h_name: use the input hostname (append nul-terminated)
     AppendNulTerminated(data, host);
     // h_aliases: leave empty
 
     Append<u32_be>(data, 0); // count of h_aliases
     // (If the count were nonzero, the aliases would be appended as nul-terminated here.)
-    Append<u16_be>(data, static_cast<u16>(Domain::INET)); // h_addrtype
+    Append<u16_be>(data, static_cast<uint16_t>(Domain::INET)); // h_addrtype
     Append<u16_be>(data, sizeof(Network::IPv4Address));   // h_length
     // h_addr_list:
     size_t count = vec.size();
@@ -133,11 +133,11 @@ static std::vector<u8> SerializeAddrInfoAsHostEnt(const std::vector<Network::Add
     return data;
 }
 
-static std::pair<u32, GetAddrInfoError> GetHostByNameRequestImpl(HLERequestContext& ctx) {
+static std::pair<uint32_t, GetAddrInfoError> GetHostByNameRequestImpl(HLERequestContext& ctx) {
     struct InputParameters {
-        u8 use_nsd_resolve;
-        u32 cancel_handle;
-        u64 process_id;
+        uint8_t use_nsd_resolve;
+        uint32_t cancel_handle;
+        uint64_t process_id;
     };
     static_assert(sizeof(InputParameters) == 0x10);
 
@@ -172,8 +172,8 @@ static std::pair<u32, GetAddrInfoError> GetHostByNameRequestImpl(HLERequestConte
         return {0, Translate(res.error())};
     }
 
-    const std::vector<u8> data = SerializeAddrInfoAsHostEnt(res.value(), host);
-    const u32 data_size = static_cast<u32>(data.size());
+    const std::vector<uint8_t> data = SerializeAddrInfoAsHostEnt(res.value(), host);
+    const uint32_t data_size = static_cast<uint32_t>(data.size());
     ctx.WriteBuffer(data, 0);
 
     return {data_size, GetAddrInfoError::SUCCESS};
@@ -185,7 +185,7 @@ void SFDNSRES::GetHostByNameRequest(HLERequestContext& ctx) {
     struct OutputParameters {
         NetDbError netdb_error;
         Errno bsd_errno;
-        u32 data_size;
+        uint32_t data_size;
     };
     static_assert(sizeof(OutputParameters) == 0xc);
 
@@ -202,7 +202,7 @@ void SFDNSRES::GetHostByNameRequestWithOptions(HLERequestContext& ctx) {
     auto [data_size, emu_gai_err] = GetHostByNameRequestImpl(ctx);
 
     struct OutputParameters {
-        u32 data_size;
+        uint32_t data_size;
         NetDbError netdb_error;
         Errno bsd_errno;
     };
@@ -217,24 +217,24 @@ void SFDNSRES::GetHostByNameRequestWithOptions(HLERequestContext& ctx) {
     });
 }
 
-static std::vector<u8> SerializeAddrInfo(const std::vector<Network::AddrInfo>& vec,
+static std::vector<uint8_t> SerializeAddrInfo(const std::vector<Network::AddrInfo>& vec,
                                          std::string_view host) {
     // Adapted from
     // https://github.com/switchbrew/libnx/blob/c5a9a909a91657a9818a3b7e18c9b91ff0cbb6e3/nx/source/runtime/resolver.c#L190
-    std::vector<u8> data;
+    std::vector<uint8_t> data;
 
     for (const Network::AddrInfo& addrinfo : vec) {
         // serialized addrinfo:
         Append<u32_be>(data, 0xBEEFCAFE);                                        // magic
         Append<u32_be>(data, 0);                                                 // ai_flags
-        Append<u32_be>(data, static_cast<u32>(Translate(addrinfo.family)));      // ai_family
-        Append<u32_be>(data, static_cast<u32>(Translate(addrinfo.socket_type))); // ai_socktype
-        Append<u32_be>(data, static_cast<u32>(Translate(addrinfo.protocol)));    // ai_protocol
+        Append<u32_be>(data, static_cast<uint32_t>(Translate(addrinfo.family)));      // ai_family
+        Append<u32_be>(data, static_cast<uint32_t>(Translate(addrinfo.socket_type))); // ai_socktype
+        Append<u32_be>(data, static_cast<uint32_t>(Translate(addrinfo.protocol)));    // ai_protocol
         Append<u32_be>(data, sizeof(SockAddrIn));                                // ai_addrlen
         // ^ *not* sizeof(SerializedSockAddrIn), not that it matters since they're the same size
 
         // ai_addr:
-        Append<u16_be>(data, static_cast<u16>(Translate(addrinfo.addr.family))); // sin_family
+        Append<u16_be>(data, static_cast<uint16_t>(Translate(addrinfo.addr.family))); // sin_family
         // On the Switch, the following fields are passed through htonl despite
         // already being big-endian, so they end up as little-endian.
         Append<u16_le>(data, addrinfo.addr.portno);                            // sin_port
@@ -256,11 +256,11 @@ static std::vector<u8> SerializeAddrInfo(const std::vector<Network::AddrInfo>& v
     return data;
 }
 
-static std::pair<u32, GetAddrInfoError> GetAddrInfoRequestImpl(HLERequestContext& ctx) {
+static std::pair<uint32_t, GetAddrInfoError> GetAddrInfoRequestImpl(HLERequestContext& ctx) {
     struct InputParameters {
-        u8 use_nsd_resolve;
-        u32 cancel_handle;
-        u64 process_id;
+        uint8_t use_nsd_resolve;
+        uint32_t cancel_handle;
+        uint64_t process_id;
     };
     static_assert(sizeof(InputParameters) == 0x10);
 
@@ -291,7 +291,7 @@ static std::pair<u32, GetAddrInfoError> GetAddrInfoRequestImpl(HLERequestContext
 
     std::optional<std::string> service = std::nullopt;
     if (ctx.CanReadBuffer(1)) {
-        const std::span<const u8> service_buffer = ctx.ReadBuffer(1);
+        const std::span<const uint8_t> service_buffer = ctx.ReadBuffer(1);
         service = Common::StringFromBuffer(service_buffer);
     }
 
@@ -302,8 +302,8 @@ static std::pair<u32, GetAddrInfoError> GetAddrInfoRequestImpl(HLERequestContext
         return {0, Translate(res.error())};
     }
 
-    const std::vector<u8> data = SerializeAddrInfo(res.value(), host);
-    const u32 data_size = static_cast<u32>(data.size());
+    const std::vector<uint8_t> data = SerializeAddrInfo(res.value(), host);
+    const uint32_t data_size = static_cast<uint32_t>(data.size());
     ctx.WriteBuffer(data, 0);
 
     return {data_size, GetAddrInfoError::SUCCESS};
@@ -315,7 +315,7 @@ void SFDNSRES::GetAddrInfoRequest(HLERequestContext& ctx) {
     struct OutputParameters {
         Errno bsd_errno;
         GetAddrInfoError gai_error;
-        u32 data_size;
+        uint32_t data_size;
     };
     static_assert(sizeof(OutputParameters) == 0xc);
 
@@ -347,7 +347,7 @@ void SFDNSRES::GetAddrInfoRequestWithOptions(HLERequestContext& ctx) {
     auto [data_size, emu_gai_err] = GetAddrInfoRequestImpl(ctx);
 
     struct OutputParameters {
-        u32 data_size;
+        uint32_t data_size;
         GetAddrInfoError gai_error;
         NetDbError netdb_error;
         Errno bsd_errno;
@@ -366,13 +366,13 @@ void SFDNSRES::GetAddrInfoRequestWithOptions(HLERequestContext& ctx) {
 
 void SFDNSRES::GetNameInfoRequest(HLERequestContext& ctx) {
     struct InputParameters {
-        u32 flags;
-        u32 cancel_handle;
-        u64 pid_placeholder;
+        uint32_t flags;
+        uint32_t cancel_handle;
+        uint64_t pid_placeholder;
     };
     static_assert(sizeof(InputParameters) == 0x10);
 
-    constexpr u32 NiNameRequired = 0x04;
+    constexpr uint32_t NiNameRequired = 0x04;
 
     IPC::RequestParser rp{ctx};
     const auto parameters = rp.PopRaw<InputParameters>();
@@ -398,7 +398,7 @@ void SFDNSRES::GetNameInfoRequest(HLERequestContext& ctx) {
         SockAddrIn guest_address{};
         std::memcpy(&guest_address, input_buffer.data(), sizeof(guest_address));
 
-        if (guest_address.family != static_cast<u8>(Domain::INET)) {
+        if (guest_address.family != static_cast<uint8_t>(Domain::INET)) {
             LOG_WARNING(Service, "GetNameInfoRequest: unsupported address family={}",
                         guest_address.family);
             gai_error = GetAddrInfoError::FAMILY;
@@ -407,7 +407,7 @@ void SFDNSRES::GetNameInfoRequest(HLERequestContext& ctx) {
             gai_error = GetAddrInfoError::NONAME;
         } else {
             host = Network::IPv4AddressToString(guest_address.ip);
-            const u16 port = static_cast<u16>((guest_address.portno >> 8) |
+            const uint16_t port = static_cast<uint16_t>((guest_address.portno >> 8) |
                                               (guest_address.portno << 8));
             service = std::to_string(port);
 
@@ -450,7 +450,7 @@ void SFDNSRES::ResolverSetOptionRequest(HLERequestContext& ctx) {
     IPC::ResponseBuilder rb{ctx, 3};
 
     rb.Push(ResultSuccess);
-    rb.Push<s32>(0); // bsd errno
+    rb.Push<int32_t>(0); // bsd errno
 }
 
 } // namespace Service::Sockets

@@ -10,7 +10,7 @@
 #include "core/hle/kernel/svc_results.h"
 
 namespace Kernel {
-constexpr s64 DefaultTimeout = 10000000000; // 10 seconds
+constexpr int64_t DefaultTimeout = 10000000000; // 10 seconds
 
 KResourceLimit::KResourceLimit(KernelCore& kernel)
     : KAutoObjectWithSlabHeapAndContainer{kernel}, m_lock{m_kernel}, m_cond_var{m_kernel} {}
@@ -20,9 +20,9 @@ void KResourceLimit::Initialize() {}
 
 void KResourceLimit::Finalize() {}
 
-s64 KResourceLimit::GetLimitValue(LimitableResource which) const {
+int64_t KResourceLimit::GetLimitValue(LimitableResource which) const {
     const auto index = static_cast<std::size_t>(which);
-    s64 value{};
+    int64_t value{};
     {
         KScopedLightLock lk{m_lock};
         value = m_limit_values[index];
@@ -33,9 +33,9 @@ s64 KResourceLimit::GetLimitValue(LimitableResource which) const {
     return value;
 }
 
-s64 KResourceLimit::GetCurrentValue(LimitableResource which) const {
+int64_t KResourceLimit::GetCurrentValue(LimitableResource which) const {
     const auto index = static_cast<std::size_t>(which);
-    s64 value{};
+    int64_t value{};
     {
         KScopedLightLock lk{m_lock};
         value = m_current_values[index];
@@ -46,9 +46,9 @@ s64 KResourceLimit::GetCurrentValue(LimitableResource which) const {
     return value;
 }
 
-s64 KResourceLimit::GetPeakValue(LimitableResource which) const {
+int64_t KResourceLimit::GetPeakValue(LimitableResource which) const {
     const auto index = static_cast<std::size_t>(which);
-    s64 value{};
+    int64_t value{};
     {
         KScopedLightLock lk{m_lock};
         value = m_peak_values[index];
@@ -59,9 +59,9 @@ s64 KResourceLimit::GetPeakValue(LimitableResource which) const {
     return value;
 }
 
-s64 KResourceLimit::GetFreeValue(LimitableResource which) const {
+int64_t KResourceLimit::GetFreeValue(LimitableResource which) const {
     const auto index = static_cast<std::size_t>(which);
-    s64 value{};
+    int64_t value{};
     {
         KScopedLightLock lk(m_lock);
         ASSERT(m_current_values[index] >= 0);
@@ -73,7 +73,7 @@ s64 KResourceLimit::GetFreeValue(LimitableResource which) const {
     return value;
 }
 
-Result KResourceLimit::SetLimitValue(LimitableResource which, s64 value) {
+Result KResourceLimit::SetLimitValue(LimitableResource which, int64_t value) {
     const auto index = static_cast<std::size_t>(which);
     KScopedLightLock lk(m_lock);
     R_UNLESS(m_current_values[index] <= value, ResultInvalidState);
@@ -84,11 +84,11 @@ Result KResourceLimit::SetLimitValue(LimitableResource which, s64 value) {
     R_SUCCEED();
 }
 
-bool KResourceLimit::Reserve(LimitableResource which, s64 value) {
+bool KResourceLimit::Reserve(LimitableResource which, int64_t value) {
     return Reserve(which, value, m_kernel.HardwareTimer().GetTick() + DefaultTimeout);
 }
 
-bool KResourceLimit::Reserve(LimitableResource which, s64 value, s64 timeout) {
+bool KResourceLimit::Reserve(LimitableResource which, int64_t value, int64_t timeout) {
     ASSERT(value >= 0);
     const auto index = static_cast<std::size_t>(which);
     KScopedLightLock lk(m_lock);
@@ -128,11 +128,11 @@ bool KResourceLimit::Reserve(LimitableResource which, s64 value, s64 timeout) {
     return false;
 }
 
-void KResourceLimit::Release(LimitableResource which, s64 value) {
+void KResourceLimit::Release(LimitableResource which, int64_t value) {
     Release(which, value, value);
 }
 
-void KResourceLimit::Release(LimitableResource which, s64 value, s64 hint) {
+void KResourceLimit::Release(LimitableResource which, int64_t value, int64_t hint) {
     ASSERT(value >= 0);
     ASSERT(hint >= 0);
 
@@ -151,7 +151,7 @@ void KResourceLimit::Release(LimitableResource which, s64 value, s64 hint) {
     }
 }
 
-KResourceLimit* CreateResourceLimitForProcess(Core::System& system, s64 physical_memory_size) {
+KResourceLimit* CreateResourceLimitForProcess(Core::System& system, int64_t physical_memory_size) {
     auto* resource_limit = KResourceLimit::Create(system.Kernel());
     resource_limit->Initialize();
 

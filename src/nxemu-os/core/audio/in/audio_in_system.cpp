@@ -57,7 +57,7 @@ Result System::IsConfigValid(const std::string_view device_name,
 }
 
 Result System::Initialize(std::string device_name, const AudioInParameter& in_params,
-                          Kernel::KProcess* handle_, const u64 applet_resource_user_id_) {
+                          Kernel::KProcess* handle_, const uint64_t applet_resource_user_id_) {
     auto result{IsConfigValid(device_name, in_params)};
     if (result.IsError()) {
         return result;
@@ -93,7 +93,7 @@ Result System::Start() {
     boost::container::static_vector<AudioBuffer, BufferCount> buffers_to_flush{};
     buffers.RegisterBuffers(buffers_to_flush);
     session->AppendBuffers(buffers_to_flush);
-    session->SetRingSize(static_cast<u32>(buffers_to_flush.size()));
+    session->SetRingSize(static_cast<uint32_t>(buffers_to_flush.size()));
 
     return ResultSuccess;
 }
@@ -112,7 +112,7 @@ Result System::Stop() {
     return ResultSuccess;
 }
 
-bool System::AppendBuffer(const AudioInBuffer& buffer, const u64 tag) {
+bool System::AppendBuffer(const AudioInBuffer& buffer, const uint64_t tag) {
     if (buffers.GetTotalBufferCount() == BufferCount) {
         return false;
     }
@@ -120,7 +120,7 @@ bool System::AppendBuffer(const AudioInBuffer& buffer, const u64 tag) {
     const auto timestamp{buffers.GetNextTimestamp()};
     const AudioBuffer new_buffer{
         .start_timestamp = timestamp,
-        .end_timestamp = timestamp + buffer.size / (channel_count * sizeof(s16)),
+        .end_timestamp = timestamp + buffer.size / (channel_count * sizeof(int16_t)),
         .played_timestamp = 0,
         .samples = buffer.samples,
         .tag = tag,
@@ -150,7 +150,7 @@ void System::ReleaseBuffers() {
     }
 }
 
-u32 System::GetReleasedBuffers(std::span<u64> tags) {
+uint32_t System::GetReleasedBuffers(std::span<uint64_t> tags) {
     return buffers.GetReleasedBuffers(tags);
 }
 
@@ -159,7 +159,7 @@ bool System::FlushAudioInBuffers() {
         return false;
     }
 
-    u32 buffers_released{};
+    uint32_t buffers_released{};
     buffers.FlushBuffers(buffers_released);
 
     if (buffers_released > 0) {
@@ -168,11 +168,11 @@ bool System::FlushAudioInBuffers() {
     return true;
 }
 
-u16 System::GetChannelCount() const {
+uint16_t System::GetChannelCount() const {
     return channel_count;
 }
 
-u32 System::GetSampleRate() const {
+uint32_t System::GetSampleRate() const {
     return sample_rate;
 }
 
@@ -197,24 +197,24 @@ std::string System::GetName() const {
     return name;
 }
 
-f32 System::GetVolume() const {
+float System::GetVolume() const {
     return volume;
 }
 
-void System::SetVolume(const f32 volume_) {
+void System::SetVolume(const float volume_) {
     volume = volume_;
     session->SetVolume(volume_);
 }
 
-bool System::ContainsAudioBuffer(const u64 tag) const {
+bool System::ContainsAudioBuffer(const uint64_t tag) const {
     return buffers.ContainsBuffer(tag);
 }
 
-u32 System::GetBufferCount() const {
+uint32_t System::GetBufferCount() const {
     return buffers.GetAppendedRegisteredCount();
 }
 
-u64 System::GetPlayedSampleCount() const {
+uint64_t System::GetPlayedSampleCount() const {
     return session->GetPlayedSampleCount();
 }
 

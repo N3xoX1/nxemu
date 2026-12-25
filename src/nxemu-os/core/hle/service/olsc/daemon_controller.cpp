@@ -31,7 +31,7 @@ IDaemonController::~IDaemonController() = default;
 
 Result IDaemonController::GetAutoTransferEnabledForAccountAndApplication(Out<bool> out_is_enabled,
                                                                          Common::UUID user_id,
-                                                                         u64 application_id) {
+                                                                         uint64_t application_id) {
     LOG_WARNING(Service_OLSC, "(STUBBED) called, user_id={} application_id={:016X}",
                 user_id.FormattedString(), application_id);
     *out_is_enabled = false;

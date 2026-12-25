@@ -20,31 +20,31 @@ public:
     ~ISystemDisplayService() override;
 
 private:
-    Result GetLayerZ(Out<s64> out_z_value, u64 layer_id);
-    Result SetLayerZ(u64 layer_id, s64 z_value);
-    Result SetLayerVisibility(bool visible, u64 layer_id);
-    Result CreateStrayLayer(Out<u64> out_layer_id, Out<u64> out_size,
-                            OutBuffer<BufferAttr_HipcMapAlias> out_native_window, u32 flags,
-                            u64 display_id);
-    Result ListDisplayModes(Out<u64> out_count, u64 display_id,
+    Result GetLayerZ(Out<int64_t> out_z_value, uint64_t layer_id);
+    Result SetLayerZ(uint64_t layer_id, int64_t z_value);
+    Result SetLayerVisibility(bool visible, uint64_t layer_id);
+    Result CreateStrayLayer(Out<uint64_t> out_layer_id, Out<uint64_t> out_size,
+                            OutBuffer<BufferAttr_HipcMapAlias> out_native_window, uint32_t flags,
+                            uint64_t display_id);
+    Result ListDisplayModes(Out<uint64_t> out_count, uint64_t display_id,
                             OutArray<DisplayMode, BufferAttr_HipcMapAlias> out_display_modes);
-    Result GetDisplayMode(Out<DisplayMode> out_display_mode, u64 display_id);
+    Result GetDisplayMode(Out<DisplayMode> out_display_mode, uint64_t display_id);
 
     Result GetSharedBufferMemoryHandleId(
-        Out<s32> out_nvmap_handle, Out<u64> out_size,
+        Out<int32_t> out_nvmap_handle, Out<uint64_t> out_size,
         OutLargeData<SharedMemoryPoolLayout, BufferAttr_HipcMapAlias> out_pool_layout,
-        u64 buffer_id, ClientAppletResourceUserId aruid);
-    Result OpenSharedLayer(u64 layer_id);
-    Result ConnectSharedLayer(u64 layer_id);
+        uint64_t buffer_id, ClientAppletResourceUserId aruid);
+    Result OpenSharedLayer(uint64_t layer_id);
+    Result ConnectSharedLayer(uint64_t layer_id);
     Result GetSharedFrameBufferAcquirableEvent(OutCopyHandle<Kernel::KReadableEvent> out_event,
-                                               u64 layer_id);
+                                               uint64_t layer_id);
     Result AcquireSharedFrameBuffer(Out<android::Fence> out_fence,
-                                    Out<std::array<s32, 4>> out_slots, Out<s64> out_target_slot,
-                                    u64 layer_id);
-    Result PresentSharedFrameBuffer(android::Fence fence, Common::Rectangle<s32> crop_region,
-                                    u32 window_transform, s32 swap_interval, u64 layer_id,
-                                    s64 surface_id);
-    Result CancelSharedFrameBuffer(u64 layer_id, s64 slot);
+                                    Out<std::array<int32_t, 4>> out_slots, Out<int64_t> out_target_slot,
+                                    uint64_t layer_id);
+    Result PresentSharedFrameBuffer(android::Fence fence, Common::Rectangle<int32_t> crop_region,
+                                    uint32_t window_transform, int32_t swap_interval, uint64_t layer_id,
+                                    int64_t surface_id);
+    Result CancelSharedFrameBuffer(uint64_t layer_id, int64_t slot);
 
 private:
     const std::shared_ptr<Container> m_container;

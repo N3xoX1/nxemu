@@ -81,17 +81,17 @@ RingController::RingConData RingController::GetSensorValue() const {
         .data = 0,
     };
 
-    const f32 force_value = input->GetRingSensorForce().force * range;
-    ringcon_sensor_value.data = static_cast<s16>(force_value) + idle_value;
+    const float force_value = input->GetRingSensorForce().force * range;
+    ringcon_sensor_value.data = static_cast<int16_t>(force_value) + idle_value;
 
     return ringcon_sensor_value;
 }
 
-u8 RingController::GetDeviceId() const {
+uint8_t RingController::GetDeviceId() const {
     return device_id;
 }
 
-u64 RingController::GetReply(std::span<u8> out_data) const {
+uint64_t RingController::GetReply(std::span<uint8_t> out_data) const {
     const RingConCommands current_command = command;
 
     switch (current_command) {
@@ -120,7 +120,7 @@ u64 RingController::GetReply(std::span<u8> out_data) const {
     }
 }
 
-bool RingController::SetCommand(std::span<const u8> data) {
+bool RingController::SetCommand(std::span<const uint8_t> data) {
     if (data.size() < 4) {
         LOG_ERROR(Service_HID, "Command size not supported {}", data.size());
         command = RingConCommands::Error;
@@ -164,7 +164,7 @@ bool RingController::SetCommand(std::span<const u8> data) {
     }
 }
 
-u64 RingController::GetFirmwareVersionReply(std::span<u8> out_data) const {
+uint64_t RingController::GetFirmwareVersionReply(std::span<uint8_t> out_data) const {
     const FirmwareVersionReply reply{
         .status = DataValid::Valid,
         .firmware = version,
@@ -173,7 +173,7 @@ u64 RingController::GetFirmwareVersionReply(std::span<u8> out_data) const {
     return GetData(reply, out_data);
 }
 
-u64 RingController::GetReadIdReply(std::span<u8> out_data) const {
+uint64_t RingController::GetReadIdReply(std::span<uint8_t> out_data) const {
     // The values are hardcoded from a real joycon
     const ReadIdReply reply{
         .status = DataValid::Valid,
@@ -188,7 +188,7 @@ u64 RingController::GetReadIdReply(std::span<u8> out_data) const {
     return GetData(reply, out_data);
 }
 
-u64 RingController::GetC020105Reply(std::span<u8> out_data) const {
+uint64_t RingController::GetC020105Reply(std::span<uint8_t> out_data) const {
     const Cmd020105Reply reply{
         .status = DataValid::Valid,
         .data = 1,
@@ -197,7 +197,7 @@ u64 RingController::GetC020105Reply(std::span<u8> out_data) const {
     return GetData(reply, out_data);
 }
 
-u64 RingController::GetReadUnkCalReply(std::span<u8> out_data) const {
+uint64_t RingController::GetReadUnkCalReply(std::span<uint8_t> out_data) const {
     const ReadUnkCalReply reply{
         .status = DataValid::Valid,
         .data = 0,
@@ -206,7 +206,7 @@ u64 RingController::GetReadUnkCalReply(std::span<u8> out_data) const {
     return GetData(reply, out_data);
 }
 
-u64 RingController::GetReadFactoryCalReply(std::span<u8> out_data) const {
+uint64_t RingController::GetReadFactoryCalReply(std::span<uint8_t> out_data) const {
     const ReadFactoryCalReply reply{
         .status = DataValid::Valid,
         .calibration = factory_calibration,
@@ -215,7 +215,7 @@ u64 RingController::GetReadFactoryCalReply(std::span<u8> out_data) const {
     return GetData(reply, out_data);
 }
 
-u64 RingController::GetReadUserCalReply(std::span<u8> out_data) const {
+uint64_t RingController::GetReadUserCalReply(std::span<uint8_t> out_data) const {
     const ReadUserCalReply reply{
         .status = DataValid::Valid,
         .calibration = user_calibration,
@@ -224,7 +224,7 @@ u64 RingController::GetReadUserCalReply(std::span<u8> out_data) const {
     return GetData(reply, out_data);
 }
 
-u64 RingController::GetReadRepCountReply(std::span<u8> out_data) const {
+uint64_t RingController::GetReadRepCountReply(std::span<uint8_t> out_data) const {
     const GetThreeByteReply reply{
         .status = DataValid::Valid,
         .data = {total_rep_count, 0, 0},
@@ -234,7 +234,7 @@ u64 RingController::GetReadRepCountReply(std::span<u8> out_data) const {
     return GetData(reply, out_data);
 }
 
-u64 RingController::GetReadTotalPushCountReply(std::span<u8> out_data) const {
+uint64_t RingController::GetReadTotalPushCountReply(std::span<uint8_t> out_data) const {
     const GetThreeByteReply reply{
         .status = DataValid::Valid,
         .data = {total_push_count, 0, 0},
@@ -244,11 +244,11 @@ u64 RingController::GetReadTotalPushCountReply(std::span<u8> out_data) const {
     return GetData(reply, out_data);
 }
 
-u64 RingController::GetResetRepCountReply(std::span<u8> out_data) const {
+uint64_t RingController::GetResetRepCountReply(std::span<uint8_t> out_data) const {
     return GetReadRepCountReply(out_data);
 }
 
-u64 RingController::GetSaveDataReply(std::span<u8> out_data) const {
+uint64_t RingController::GetSaveDataReply(std::span<uint8_t> out_data) const {
     const StatusReply reply{
         .status = DataValid::Valid,
     };
@@ -256,7 +256,7 @@ u64 RingController::GetSaveDataReply(std::span<u8> out_data) const {
     return GetData(reply, out_data);
 }
 
-u64 RingController::GetErrorReply(std::span<u8> out_data) const {
+uint64_t RingController::GetErrorReply(std::span<uint8_t> out_data) const {
     const ErrorReply reply{
         .status = DataValid::BadCRC,
     };
@@ -264,10 +264,10 @@ u64 RingController::GetErrorReply(std::span<u8> out_data) const {
     return GetData(reply, out_data);
 }
 
-u8 RingController::GetCrcValue(const std::vector<u8>& data) const {
-    u8 crc = 0;
+uint8_t RingController::GetCrcValue(const std::vector<uint8_t>& data) const {
+    uint8_t crc = 0;
     for (std::size_t index = 0; index < data.size(); index++) {
-        for (u8 i = 0x80; i > 0; i >>= 1) {
+        for (uint8_t i = 0x80; i > 0; i >>= 1) {
             bool bit = (crc & 0x80) != 0;
             if ((data[index] & i) != 0) {
                 bit = !bit;
@@ -282,9 +282,9 @@ u8 RingController::GetCrcValue(const std::vector<u8>& data) const {
 }
 
 template <typename T>
-u64 RingController::GetData(const T& reply, std::span<u8> out_data) const {
+uint64_t RingController::GetData(const T& reply, std::span<uint8_t> out_data) const {
     static_assert(std::is_trivially_copyable_v<T>);
-    const auto data_size = static_cast<u64>(std::min(sizeof(reply), out_data.size()));
+    const uint64_t data_size = static_cast<uint64_t>(std::min(sizeof(reply), out_data.size()));
     std::memcpy(out_data.data(), &reply, data_size);
     return data_size;
 }

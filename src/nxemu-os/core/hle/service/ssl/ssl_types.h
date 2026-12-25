@@ -3,11 +3,11 @@
 
 #pragma once
 
-#include "yuzu_common/common_types.h"
+#include <cstdint>
 
 namespace Service::SSL {
 
-enum class CaCertificateId : s32 {
+enum class CaCertificateId : int32_t {
     AllV2 = -2, // Selector used by the firmware 22.5 web applet.
     All = -1,
     NintendoCAG3 = 1,
@@ -75,7 +75,7 @@ enum class CaCertificateId : s32 {
     DigiCertTLSRSA4096RootG5 = 1059,
 };
 
-enum class TrustedCertStatus : s32 {
+enum class TrustedCertStatus : int32_t {
     Invalid = -1,
     Removed = 0,
     EnabledTrusted = 1,
@@ -86,22 +86,22 @@ enum class TrustedCertStatus : s32 {
 struct BuiltInCertificateInfo {
     CaCertificateId cert_id;
     TrustedCertStatus status;
-    u64 der_size;
-    u64 der_offset;
+    uint64_t der_size;
+    uint64_t der_offset;
 };
 static_assert(sizeof(BuiltInCertificateInfo) == 0x18, "BuiltInCertificateInfo has incorrect size.");
 
 struct CertStoreHeader {
-    u32 magic;
-    u32 num_entries;
+    uint32_t magic;
+    uint32_t num_entries;
 };
 static_assert(sizeof(CertStoreHeader) == 0x8, "CertStoreHeader has incorrect size.");
 
 struct CertStoreEntry {
     CaCertificateId certificate_id;
     TrustedCertStatus certificate_status;
-    u32 der_size;
-    u32 der_offset;
+    uint32_t der_size;
+    uint32_t der_offset;
 };
 static_assert(sizeof(CertStoreEntry) == 0x10, "CertStoreEntry has incorrect size.");
 

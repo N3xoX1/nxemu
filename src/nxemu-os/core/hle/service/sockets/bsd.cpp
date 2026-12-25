@@ -34,11 +34,11 @@ namespace Service::Sockets {
 
 class BSD::EventFdEntry {
 public:
-    EventFdEntry(u64 initial_value_, bool semaphore_, bool nonblocking_)
+    EventFdEntry(uint64_t initial_value_, bool semaphore_, bool nonblocking_)
         : counter{initial_value_}, semaphore{semaphore_}, nonblocking{nonblocking_} {}
 
-    std::pair<s32, Errno> Read(std::span<u8> buffer) {
-        if (buffer.size() < sizeof(u64)) {
+    std::pair<int32_t, Errno> Read(std::span<uint8_t> buffer) {
+        if (buffer.size() < sizeof(uint64_t)) {
             return {-1, Errno::INVAL};
         }
 
@@ -54,18 +54,18 @@ public:
             return {-1, Errno::AGAIN};
         }
 
-        const u64 value = semaphore ? 1 : counter;
+        const uint64_t value = semaphore ? 1 : counter;
         counter -= value;
         std::memcpy(buffer.data(), &value, sizeof(value));
-        return {static_cast<s32>(sizeof(value)), Errno::SUCCESS};
+        return {static_cast<int32_t>(sizeof(value)), Errno::SUCCESS};
     }
 
-    std::pair<s32, Errno> Write(std::span<const u8> buffer) {
-        if (buffer.size() < sizeof(u64)) {
+    std::pair<int32_t, Errno> Write(std::span<const uint8_t> buffer) {
+        if (buffer.size() < sizeof(uint64_t)) {
             return {-1, Errno::INVAL};
         }
 
-        u64 value{};
+        uint64_t value{};
         std::memcpy(&value, buffer.data(), sizeof(value));
         if (value > MaxCounter) {
             return {-1, Errno::INVAL};
@@ -83,7 +83,7 @@ public:
         }
 
         counter += value;
-        return {static_cast<s32>(sizeof(value)), Errno::SUCCESS};
+        return {static_cast<int32_t>(sizeof(value)), Errno::SUCCESS};
     }
 
     PollEvents GetPollEvents(PollEvents requested) const {
@@ -98,9 +98,9 @@ public:
         return result;
     }
 
-    s32 GetStatusFlags() const {
+    int32_t GetStatusFlags() const {
         std::scoped_lock lock{mutex};
-        return nonblocking ? static_cast<s32>(Network::FLAG_O_NONBLOCK) : 0;
+        return nonblocking ? static_cast<int32_t>(Network::FLAG_O_NONBLOCK) : 0;
     }
 
     void SetNonBlocking(bool enable) {
@@ -108,11 +108,11 @@ public:
         nonblocking = enable;
     }
 
-    static constexpr u64 MaxCounter = std::numeric_limits<u64>::max() - 1;
+    static constexpr uint64_t MaxCounter = std::numeric_limits<uint64_t>::max() - 1;
 
 private:
     mutable std::mutex mutex;
-    u64 counter;
+    uint64_t counter;
     bool semaphore;
     bool nonblocking;
     bool warned_blocking_read{};
@@ -134,14 +134,14 @@ bool IsConnectionBased(Type type) {
 }
 
 template <typename T>
-T GetValue(std::span<const u8> buffer) {
+T GetValue(std::span<const uint8_t> buffer) {
     T t{};
     std::memcpy(&t, buffer.data(), std::min(sizeof(T), buffer.size()));
     return t;
 }
 
 template <typename T>
-void PutValue(std::span<u8> buffer, const T& t) {
+void PutValue(std::span<uint8_t> buffer, const T& t) {
     std::memcpy(buffer.data(), &t, std::min(sizeof(T), buffer.size()));
 }
 
@@ -158,7 +158,7 @@ void BSD::PollWork::Response(HLERequestContext& ctx) {
 
     IPC::ResponseBuilder rb{ctx, 4};
     rb.Push(ResultSuccess);
-    rb.Push<s32>(ret);
+    rb.Push<int32_t>(ret);
     rb.PushEnum(bsd_errno);
 }
 
@@ -173,9 +173,9 @@ void BSD::AcceptWork::Response(HLERequestContext& ctx) {
 
     IPC::ResponseBuilder rb{ctx, 5};
     rb.Push(ResultSuccess);
-    rb.Push<s32>(ret);
+    rb.Push<int32_t>(ret);
     rb.PushEnum(bsd_errno);
-    rb.Push<u32>(static_cast<u32>(write_buffer.size()));
+    rb.Push<uint32_t>(static_cast<uint32_t>(write_buffer.size()));
 }
 
 void BSD::ConnectWork::Execute(BSD* bsd) {
@@ -185,7 +185,7 @@ void BSD::ConnectWork::Execute(BSD* bsd) {
 void BSD::ConnectWork::Response(HLERequestContext& ctx) {
     IPC::ResponseBuilder rb{ctx, 4};
     rb.Push(ResultSuccess);
-    rb.Push<s32>(bsd_errno == Errno::SUCCESS ? 0 : -1);
+    rb.Push<int32_t>(bsd_errno == Errno::SUCCESS ? 0 : -1);
     rb.PushEnum(bsd_errno);
 }
 
@@ -198,7 +198,7 @@ void BSD::RecvWork::Response(HLERequestContext& ctx) {
 
     IPC::ResponseBuilder rb{ctx, 4};
     rb.Push(ResultSuccess);
-    rb.Push<s32>(ret);
+    rb.Push<int32_t>(ret);
     rb.PushEnum(bsd_errno);
 }
 
@@ -214,9 +214,9 @@ void BSD::RecvFromWork::Response(HLERequestContext& ctx) {
 
     IPC::ResponseBuilder rb{ctx, 5};
     rb.Push(ResultSuccess);
-    rb.Push<s32>(ret);
+    rb.Push<int32_t>(ret);
     rb.PushEnum(bsd_errno);
-    rb.Push<u32>(static_cast<u32>(addr.size()));
+    rb.Push<uint32_t>(static_cast<uint32_t>(addr.size()));
 }
 
 void BSD::SendWork::Execute(BSD* bsd) {
@@ -226,7 +226,7 @@ void BSD::SendWork::Execute(BSD* bsd) {
 void BSD::SendWork::Response(HLERequestContext& ctx) {
     IPC::ResponseBuilder rb{ctx, 4};
     rb.Push(ResultSuccess);
-    rb.Push<s32>(ret);
+    rb.Push<int32_t>(ret);
     rb.PushEnum(bsd_errno);
 }
 
@@ -237,7 +237,7 @@ void BSD::SendToWork::Execute(BSD* bsd) {
 void BSD::SendToWork::Response(HLERequestContext& ctx) {
     IPC::ResponseBuilder rb{ctx, 4};
     rb.Push(ResultSuccess);
-    rb.Push<s32>(ret);
+    rb.Push<int32_t>(ret);
     rb.PushEnum(bsd_errno);
 }
 
@@ -247,7 +247,7 @@ void BSD::RegisterClient(HLERequestContext& ctx) {
     IPC::ResponseBuilder rb{ctx, 3};
 
     rb.Push(ResultSuccess);
-    rb.Push<s32>(0); // bsd errno
+    rb.Push<int32_t>(0); // bsd errno
 }
 
 void BSD::StartMonitoring(HLERequestContext& ctx) {
@@ -260,9 +260,9 @@ void BSD::StartMonitoring(HLERequestContext& ctx) {
 
 void BSD::Socket(HLERequestContext& ctx) {
     IPC::RequestParser rp{ctx};
-    const u32 domain = rp.Pop<u32>();
-    const u32 type = rp.Pop<u32>();
-    const u32 protocol = rp.Pop<u32>();
+    const uint32_t domain = rp.Pop<uint32_t>();
+    const uint32_t type = rp.Pop<uint32_t>();
+    const uint32_t protocol = rp.Pop<uint32_t>();
 
     LOG_DEBUG(Service, "called. domain={} type={} protocol={}", domain, type, protocol);
 
@@ -271,46 +271,46 @@ void BSD::Socket(HLERequestContext& ctx) {
 
     IPC::ResponseBuilder rb{ctx, 4};
     rb.Push(ResultSuccess);
-    rb.Push<s32>(fd);
+    rb.Push<int32_t>(fd);
     rb.PushEnum(bsd_errno);
 }
 
 void BSD::Select(HLERequestContext& ctx) {
     struct SelectParameters {
-        s32 nfds;
-        u32 padding;
-        s64 timeout_sec;
-        s64 timeout_usec;
+        int32_t nfds;
+        uint32_t padding;
+        int64_t timeout_sec;
+        int64_t timeout_usec;
         bool null_timeout;
     };
     IPC::RequestParser rp{ctx};
     const auto params = rp.PopRaw<SelectParameters>();
 
-    const auto respond = [&ctx](s32 ret, Errno bsd_errno) {
+    const auto respond = [&ctx](int32_t ret, Errno bsd_errno) {
         IPC::ResponseBuilder rb{ctx, 4};
         rb.Push(ResultSuccess);
-        rb.Push<s32>(ret);
+        rb.Push<int32_t>(ret);
         rb.PushEnum(bsd_errno);
     };
 
     // -1 waits forever. Partial milliseconds round up: select() used as a short sleep must not
     // turn into a busy loop.
-    s32 timeout_ms = -1;
+    int32_t timeout_ms = -1;
     if (!params.null_timeout) {
         if (params.timeout_sec < 0 || params.timeout_usec < 0 || params.timeout_usec >= 1'000'000) {
             respond(-1, Errno::INVAL);
             return;
         }
-        const s64 max_sec = std::numeric_limits<s32>::max() / 1000;
-        const s64 ms = params.timeout_sec >= max_sec
-                           ? std::numeric_limits<s32>::max()
+        const int64_t max_sec = std::numeric_limits<int32_t>::max() / 1000;
+        const int64_t ms = params.timeout_sec >= max_sec
+                           ? std::numeric_limits<int32_t>::max()
                            : params.timeout_sec * 1000 + (params.timeout_usec + 999) / 1000;
-        timeout_ms = static_cast<s32>(std::min<s64>(ms, std::numeric_limits<s32>::max()));
+        timeout_ms = static_cast<int32_t>(std::min<int64_t>(ms, std::numeric_limits<int32_t>::max()));
     }
 
     // readfds, writefds and exceptfds come as three input buffers and go back as three output
     // buffers. A missing set has a zero-size buffer. A deferred request replays its first snapshot.
-    std::array<std::vector<u8>, 3> requested_sets;
+    std::array<std::vector<uint8_t>, 3> requested_sets;
     std::optional<std::chrono::steady_clock::time_point> deadline;
     bool was_deferred = false;
     {
@@ -374,20 +374,20 @@ void BSD::Select(HLERequestContext& ctx) {
     respond(ret, bsd_errno);
 }
 
-std::pair<s32, Errno> BSD::SelectImpl(std::array<std::vector<u8>, 3>& sets, s32 nfds, s32 timeout,
+std::pair<int32_t, Errno> BSD::SelectImpl(std::array<std::vector<uint8_t>, 3>& sets, int32_t nfds, int32_t timeout,
                                       bool& wait_for_event_fd) {
     wait_for_event_fd = false;
-    if (nfds < 0 || nfds > static_cast<s32>(MAX_FD)) {
+    if (nfds < 0 || nfds > static_cast<int32_t>(MAX_FD)) {
         return {-1, Errno::INVAL};
     }
 
-    const auto is_set = [&](size_t set, s32 fd) {
+    const auto is_set = [&](size_t set, int32_t fd) {
         const size_t byte = static_cast<size_t>(fd) / 8;
         return byte < sets[set].size() && (sets[set][byte] & (1U << (fd % 8))) != 0;
     };
 
     struct Entry {
-        s32 fd;
+        int32_t fd;
         PollEvents requested;
         PollEvents ready;
     };
@@ -395,7 +395,7 @@ std::pair<s32, Errno> BSD::SelectImpl(std::array<std::vector<u8>, 3>& sets, s32 
     bool has_event_fd = false;
     bool has_host_socket = false;
     bool event_fd_ready = false;
-    for (s32 fd = 0; fd < nfds; ++fd) {
+    for (int32_t fd = 0; fd < nfds; ++fd) {
         PollEvents requested{};
         if (is_set(0, fd)) {
             requested |= PollEvents::In;
@@ -466,17 +466,17 @@ std::pair<s32, Errno> BSD::SelectImpl(std::array<std::vector<u8>, 3>& sets, s32 
     }
 
     for (auto& set : sets) {
-        std::fill(set.begin(), set.end(), u8{0});
+        std::fill(set.begin(), set.end(), uint8_t{0});
     }
-    const auto mark = [&](size_t set, s32 fd) {
+    const auto mark = [&](size_t set, int32_t fd) {
         const size_t byte = static_cast<size_t>(fd) / 8;
         if (byte < sets[set].size()) {
-            sets[set][byte] |= static_cast<u8>(1U << (fd % 8));
+            sets[set][byte] |= static_cast<uint8_t>(1U << (fd % 8));
         }
     };
 
     // Like select(), count each ready bit. Errors and hang-ups wake readers and writers.
-    s32 count = 0;
+    int32_t count = 0;
     for (const Entry& entry : entries) {
         const bool error = True(entry.ready & (PollEvents::Err | PollEvents::Hup));
         if (True(entry.requested & PollEvents::In) &&
@@ -499,10 +499,10 @@ std::pair<s32, Errno> BSD::SelectImpl(std::array<std::vector<u8>, 3>& sets, s32 
 
 void BSD::Poll(HLERequestContext& ctx) {
     IPC::RequestParser rp{ctx};
-    const s32 nfds = rp.Pop<s32>();
-    const s32 timeout = rp.Pop<s32>();
+    const int32_t nfds = rp.Pop<int32_t>();
+    const int32_t timeout = rp.Pop<int32_t>();
 
-    std::vector<u8> read_buffer;
+    std::vector<uint8_t> read_buffer;
     std::optional<std::chrono::steady_clock::time_point> deadline;
     bool was_deferred = false;
     {
@@ -522,7 +522,7 @@ void BSD::Poll(HLERequestContext& ctx) {
                                  .nfds = nfds,
                                  .timeout = timeout,
                                  .read_buffer = live_buffer,
-                                 .write_buffer = std::vector<u8>(ctx.GetWriteBufferSize()),
+                                 .write_buffer = std::vector<uint8_t>(ctx.GetWriteBufferSize()),
                              });
             return;
         }
@@ -539,13 +539,13 @@ void BSD::Poll(HLERequestContext& ctx) {
             LOG_WARNING(Service, "Mixed socket/EventFd poll is not implemented");
             IPC::ResponseBuilder rb{ctx, 4};
             rb.Push(ResultSuccess);
-            rb.Push<s32>(-1);
+            rb.Push<int32_t>(-1);
             rb.PushEnum(Errno::INVAL);
             return;
         }
     }
 
-    std::vector<u8> write_buffer(ctx.GetWriteBufferSize());
+    std::vector<uint8_t> write_buffer(ctx.GetWriteBufferSize());
     auto [ret, bsd_errno] = PollEventFdImpl(write_buffer, read_buffer, nfds);
 
     if (timeout < -1) {
@@ -586,25 +586,25 @@ void BSD::Poll(HLERequestContext& ctx) {
     }
     IPC::ResponseBuilder rb{ctx, 4};
     rb.Push(ResultSuccess);
-    rb.Push<s32>(ret);
+    rb.Push<int32_t>(ret);
     rb.PushEnum(bsd_errno);
 }
 
 void BSD::Accept(HLERequestContext& ctx) {
     IPC::RequestParser rp{ctx};
-    const s32 fd = rp.Pop<s32>();
+    const int32_t fd = rp.Pop<int32_t>();
 
     LOG_DEBUG(Service, "called. fd={}", fd);
 
     ExecuteWork(ctx, AcceptWork{
                          .fd = fd,
-                         .write_buffer = std::vector<u8>(ctx.GetWriteBufferSize()),
+                         .write_buffer = std::vector<uint8_t>(ctx.GetWriteBufferSize()),
                      });
 }
 
 void BSD::Bind(HLERequestContext& ctx) {
     IPC::RequestParser rp{ctx};
-    const s32 fd = rp.Pop<s32>();
+    const int32_t fd = rp.Pop<int32_t>();
 
     LOG_DEBUG(Service, "called. fd={} addrlen={}", fd, ctx.GetReadBufferSize());
     BuildErrnoResponse(ctx, BindImpl(fd, ctx.ReadBuffer()));
@@ -612,7 +612,7 @@ void BSD::Bind(HLERequestContext& ctx) {
 
 void BSD::Connect(HLERequestContext& ctx) {
     IPC::RequestParser rp{ctx};
-    const s32 fd = rp.Pop<s32>();
+    const int32_t fd = rp.Pop<int32_t>();
 
     LOG_DEBUG(Service, "called. fd={} addrlen={}", fd, ctx.GetReadBufferSize());
 
@@ -624,47 +624,47 @@ void BSD::Connect(HLERequestContext& ctx) {
 
 void BSD::GetPeerName(HLERequestContext& ctx) {
     IPC::RequestParser rp{ctx};
-    const s32 fd = rp.Pop<s32>();
+    const int32_t fd = rp.Pop<int32_t>();
 
     LOG_DEBUG(Service, "called. fd={}", fd);
 
-    std::vector<u8> write_buffer(ctx.GetWriteBufferSize());
+    std::vector<uint8_t> write_buffer(ctx.GetWriteBufferSize());
     const Errno bsd_errno = GetPeerNameImpl(fd, write_buffer);
 
     ctx.WriteBuffer(write_buffer);
 
     IPC::ResponseBuilder rb{ctx, 5};
     rb.Push(ResultSuccess);
-    rb.Push<s32>(bsd_errno != Errno::SUCCESS ? -1 : 0);
+    rb.Push<int32_t>(bsd_errno != Errno::SUCCESS ? -1 : 0);
     rb.PushEnum(bsd_errno);
-    rb.Push<u32>(static_cast<u32>(write_buffer.size()));
+    rb.Push<uint32_t>(static_cast<uint32_t>(write_buffer.size()));
 }
 
 void BSD::GetSockName(HLERequestContext& ctx) {
     IPC::RequestParser rp{ctx};
-    const s32 fd = rp.Pop<s32>();
+    const int32_t fd = rp.Pop<int32_t>();
 
     LOG_DEBUG(Service, "called. fd={}", fd);
 
-    std::vector<u8> write_buffer(ctx.GetWriteBufferSize());
+    std::vector<uint8_t> write_buffer(ctx.GetWriteBufferSize());
     const Errno bsd_errno = GetSockNameImpl(fd, write_buffer);
 
     ctx.WriteBuffer(write_buffer);
 
     IPC::ResponseBuilder rb{ctx, 5};
     rb.Push(ResultSuccess);
-    rb.Push<s32>(bsd_errno != Errno::SUCCESS ? -1 : 0);
+    rb.Push<int32_t>(bsd_errno != Errno::SUCCESS ? -1 : 0);
     rb.PushEnum(bsd_errno);
-    rb.Push<u32>(static_cast<u32>(write_buffer.size()));
+    rb.Push<uint32_t>(static_cast<uint32_t>(write_buffer.size()));
 }
 
 void BSD::GetSockOpt(HLERequestContext& ctx) {
     IPC::RequestParser rp{ctx};
-    const s32 fd = rp.Pop<s32>();
-    const u32 level = rp.Pop<u32>();
-    const auto optname = static_cast<OptName>(rp.Pop<u32>());
+    const int32_t fd = rp.Pop<int32_t>();
+    const uint32_t level = rp.Pop<uint32_t>();
+    const OptName optname = static_cast<OptName>(rp.Pop<uint32_t>());
 
-    std::vector<u8> optval(ctx.GetWriteBufferSize());
+    std::vector<uint8_t> optval(ctx.GetWriteBufferSize());
 
     LOG_DEBUG(Service, "called. fd={} level={} optname=0x{:x} len=0x{:x}", fd, level, optname,
               optval.size());
@@ -675,15 +675,15 @@ void BSD::GetSockOpt(HLERequestContext& ctx) {
 
     IPC::ResponseBuilder rb{ctx, 5};
     rb.Push(ResultSuccess);
-    rb.Push<s32>(err == Errno::SUCCESS ? 0 : -1);
+    rb.Push<int32_t>(err == Errno::SUCCESS ? 0 : -1);
     rb.PushEnum(err);
-    rb.Push<u32>(static_cast<u32>(optval.size()));
+    rb.Push<uint32_t>(static_cast<uint32_t>(optval.size()));
 }
 
 void BSD::Listen(HLERequestContext& ctx) {
     IPC::RequestParser rp{ctx};
-    const s32 fd = rp.Pop<s32>();
-    const s32 backlog = rp.Pop<s32>();
+    const int32_t fd = rp.Pop<int32_t>();
+    const int32_t backlog = rp.Pop<int32_t>();
 
     LOG_DEBUG(Service, "called. fd={} backlog={}", fd, backlog);
 
@@ -692,9 +692,9 @@ void BSD::Listen(HLERequestContext& ctx) {
 
 void BSD::Fcntl(HLERequestContext& ctx) {
     IPC::RequestParser rp{ctx};
-    const s32 fd = rp.Pop<s32>();
-    const s32 cmd = rp.Pop<s32>();
-    const s32 arg = rp.Pop<s32>();
+    const int32_t fd = rp.Pop<int32_t>();
+    const int32_t cmd = rp.Pop<int32_t>();
+    const int32_t arg = rp.Pop<int32_t>();
 
     LOG_DEBUG(Service, "called. fd={} cmd={} arg={}", fd, cmd, arg);
 
@@ -702,20 +702,20 @@ void BSD::Fcntl(HLERequestContext& ctx) {
 
     IPC::ResponseBuilder rb{ctx, 4};
     rb.Push(ResultSuccess);
-    rb.Push<s32>(ret);
+    rb.Push<int32_t>(ret);
     rb.PushEnum(bsd_errno);
 }
 
 void BSD::SetSockOpt(HLERequestContext& ctx) {
     IPC::RequestParser rp{ctx};
 
-    const s32 fd = rp.Pop<s32>();
-    const u32 level = rp.Pop<u32>();
-    const OptName optname = static_cast<OptName>(rp.Pop<u32>());
+    const int32_t fd = rp.Pop<int32_t>();
+    const uint32_t level = rp.Pop<uint32_t>();
+    const OptName optname = static_cast<OptName>(rp.Pop<uint32_t>());
     const auto optval = ctx.ReadBuffer();
 
     LOG_DEBUG(Service, "called. fd={} level={} optname=0x{:x} optlen={}", fd, level,
-              static_cast<u32>(optname), optval.size());
+              static_cast<uint32_t>(optname), optval.size());
 
     BuildErrnoResponse(ctx, SetSockOptImpl(fd, level, optname, optval));
 }
@@ -723,8 +723,8 @@ void BSD::SetSockOpt(HLERequestContext& ctx) {
 void BSD::Shutdown(HLERequestContext& ctx) {
     IPC::RequestParser rp{ctx};
 
-    const s32 fd = rp.Pop<s32>();
-    const s32 how = rp.Pop<s32>();
+    const int32_t fd = rp.Pop<int32_t>();
+    const int32_t how = rp.Pop<int32_t>();
 
     LOG_DEBUG(Service, "called. fd={} how={}", fd, how);
 
@@ -734,23 +734,23 @@ void BSD::Shutdown(HLERequestContext& ctx) {
 void BSD::Recv(HLERequestContext& ctx) {
     IPC::RequestParser rp{ctx};
 
-    const s32 fd = rp.Pop<s32>();
-    const u32 flags = rp.Pop<u32>();
+    const int32_t fd = rp.Pop<int32_t>();
+    const uint32_t flags = rp.Pop<uint32_t>();
 
     LOG_DEBUG(Service, "called. fd={} flags=0x{:x} len={}", fd, flags, ctx.GetWriteBufferSize());
 
     ExecuteWork(ctx, RecvWork{
                          .fd = fd,
                          .flags = flags,
-                         .message = std::vector<u8>(ctx.GetWriteBufferSize()),
+                         .message = std::vector<uint8_t>(ctx.GetWriteBufferSize()),
                      });
 }
 
 void BSD::RecvFrom(HLERequestContext& ctx) {
     IPC::RequestParser rp{ctx};
 
-    const s32 fd = rp.Pop<s32>();
-    const u32 flags = rp.Pop<u32>();
+    const int32_t fd = rp.Pop<int32_t>();
+    const uint32_t flags = rp.Pop<uint32_t>();
 
     LOG_DEBUG(Service, "called. fd={} flags=0x{:x} len={} addrlen={}", fd, flags,
               ctx.GetWriteBufferSize(0), ctx.GetWriteBufferSize(1));
@@ -758,16 +758,16 @@ void BSD::RecvFrom(HLERequestContext& ctx) {
     ExecuteWork(ctx, RecvFromWork{
                          .fd = fd,
                          .flags = flags,
-                         .message = std::vector<u8>(ctx.GetWriteBufferSize(0)),
-                         .addr = std::vector<u8>(ctx.GetWriteBufferSize(1)),
+                         .message = std::vector<uint8_t>(ctx.GetWriteBufferSize(0)),
+                         .addr = std::vector<uint8_t>(ctx.GetWriteBufferSize(1)),
                      });
 }
 
 void BSD::Send(HLERequestContext& ctx) {
     IPC::RequestParser rp{ctx};
 
-    const s32 fd = rp.Pop<s32>();
-    const u32 flags = rp.Pop<u32>();
+    const int32_t fd = rp.Pop<int32_t>();
+    const uint32_t flags = rp.Pop<uint32_t>();
 
     LOG_DEBUG(Service, "called. fd={} flags=0x{:x} len={}", fd, flags, ctx.GetReadBufferSize());
 
@@ -780,8 +780,8 @@ void BSD::Send(HLERequestContext& ctx) {
 
 void BSD::SendTo(HLERequestContext& ctx) {
     IPC::RequestParser rp{ctx};
-    const s32 fd = rp.Pop<s32>();
-    const u32 flags = rp.Pop<u32>();
+    const int32_t fd = rp.Pop<int32_t>();
+    const uint32_t flags = rp.Pop<uint32_t>();
 
     LOG_DEBUG(Service, "called. fd={} flags=0x{} len={} addrlen={}", fd, flags,
               ctx.GetReadBufferSize(0), ctx.GetReadBufferSize(1));
@@ -796,7 +796,7 @@ void BSD::SendTo(HLERequestContext& ctx) {
 
 void BSD::Write(HLERequestContext& ctx) {
     IPC::RequestParser rp{ctx};
-    const s32 fd = rp.Pop<s32>();
+    const int32_t fd = rp.Pop<int32_t>();
 
     LOG_DEBUG(Service, "called. fd={} len={}", fd, ctx.GetReadBufferSize());
 
@@ -808,7 +808,7 @@ void BSD::Write(HLERequestContext& ctx) {
 
         IPC::ResponseBuilder rb{ctx, 4};
         rb.Push(ResultSuccess);
-        rb.Push<s32>(ret);
+        rb.Push<int32_t>(ret);
         rb.PushEnum(bsd_errno);
         return;
     }
@@ -822,19 +822,19 @@ void BSD::Write(HLERequestContext& ctx) {
 
 void BSD::Read(HLERequestContext& ctx) {
     IPC::RequestParser rp{ctx};
-    const s32 fd = rp.Pop<s32>();
+    const int32_t fd = rp.Pop<int32_t>();
 
     if (!IsFileDescriptorValid(fd)) {
         IPC::ResponseBuilder rb{ctx, 4};
         rb.Push(ResultSuccess);
-        rb.Push<s32>(-1);
+        rb.Push<int32_t>(-1);
         rb.PushEnum(Errno::BADF);
         return;
     }
 
     if (file_descriptors[fd]->event_fd) {
         LOG_DEBUG(Service, "called. fd={} len={}", fd, ctx.GetWriteBufferSize());
-        std::vector<u8> message(std::min<size_t>(ctx.GetWriteBufferSize(), sizeof(u64)));
+        std::vector<uint8_t> message(std::min<size_t>(ctx.GetWriteBufferSize(), sizeof(uint64_t)));
         const auto [ret, bsd_errno] = file_descriptors[fd]->event_fd->Read(message);
         if (bsd_errno == Errno::SUCCESS) {
             ctx.WriteBuffer(message);
@@ -843,7 +843,7 @@ void BSD::Read(HLERequestContext& ctx) {
 
         IPC::ResponseBuilder rb{ctx, 4};
         rb.Push(ResultSuccess);
-        rb.Push<s32>(ret);
+        rb.Push<int32_t>(ret);
         rb.PushEnum(bsd_errno);
         return;
     }
@@ -852,13 +852,13 @@ void BSD::Read(HLERequestContext& ctx) {
 
     IPC::ResponseBuilder rb{ctx, 4};
     rb.Push(ResultSuccess);
-    rb.Push<u32>(0); // ret
-    rb.Push<u32>(0); // bsd errno
+    rb.Push<uint32_t>(0); // ret
+    rb.Push<uint32_t>(0); // bsd errno
 }
 
 void BSD::Close(HLERequestContext& ctx) {
     IPC::RequestParser rp{ctx};
-    const s32 fd = rp.Pop<s32>();
+    const int32_t fd = rp.Pop<int32_t>();
 
     LOG_DEBUG(Service, "called. fd={}", fd);
 
@@ -867,13 +867,13 @@ void BSD::Close(HLERequestContext& ctx) {
 
 void BSD::DuplicateSocket(HLERequestContext& ctx) {
     struct InputParameters {
-        s32 fd;
-        u64 reserved;
+        int32_t fd;
+        uint64_t reserved;
     };
     static_assert(sizeof(InputParameters) == 0x10);
 
     struct OutputParameters {
-        s32 ret;
+        int32_t ret;
         Errno bsd_errno;
     };
     static_assert(sizeof(OutputParameters) == 0x8);
@@ -881,7 +881,7 @@ void BSD::DuplicateSocket(HLERequestContext& ctx) {
     IPC::RequestParser rp{ctx};
     auto input = rp.PopRaw<InputParameters>();
 
-    Expected<s32, Errno> res = DuplicateSocketImpl(input.fd);
+    Expected<int32_t, Errno> res = DuplicateSocketImpl(input.fd);
     IPC::ResponseBuilder rb{ctx, 4};
     rb.Push(ResultSuccess);
     rb.PushRaw(OutputParameters{
@@ -892,17 +892,17 @@ void BSD::DuplicateSocket(HLERequestContext& ctx) {
 
 void BSD::EventFd(HLERequestContext& ctx) {
     IPC::RequestParser rp{ctx};
-    // Horizon 7.0.0+: EventFd(EventFdFlags flags, u32 padding, u64 initval).
-    const u32 flags = rp.Pop<u32>();
-    rp.Pop<u32>();
-    const u64 initval = rp.Pop<u64>();
+    // Horizon 7.0.0+: EventFd(EventFdFlags flags, uint32_t padding, uint64_t initval).
+    const uint32_t flags = rp.Pop<uint32_t>();
+    rp.Pop<uint32_t>();
+    const uint64_t initval = rp.Pop<uint64_t>();
 
-    constexpr u32 EFD_SEMAPHORE = 1U << 0;
-    constexpr u32 EFD_NONBLOCK = 1U << 2;
-    constexpr u32 known_flags = EFD_SEMAPHORE | EFD_NONBLOCK;
+    constexpr uint32_t EFD_SEMAPHORE = 1U << 0;
+    constexpr uint32_t EFD_NONBLOCK = 1U << 2;
+    constexpr uint32_t known_flags = EFD_SEMAPHORE | EFD_NONBLOCK;
 
     LOG_DEBUG(Service, "called. initval={} flags=0x{:x}", initval, flags);
-    if (const u32 unknown_flags = flags & ~known_flags; unknown_flags != 0) {
+    if (const uint32_t unknown_flags = flags & ~known_flags; unknown_flags != 0) {
         // 0x2 is observed in current Horizon software. It does not affect EventFd counter/poll
         // semantics, so keep it as a no-op instead of rejecting the descriptor.
         LOG_DEBUG(Service, "Ignoring EventFd flags=0x{:x}", unknown_flags);
@@ -912,14 +912,14 @@ void BSD::EventFd(HLERequestContext& ctx) {
     rb.Push(ResultSuccess);
 
     if (initval > EventFdEntry::MaxCounter) {
-        rb.Push<s32>(-1);
+        rb.Push<int32_t>(-1);
         rb.PushEnum(Errno::INVAL);
         return;
     }
 
-    const s32 fd = FindFreeFileDescriptorHandle();
+    const int32_t fd = FindFreeFileDescriptorHandle();
     if (fd < 0) {
-        rb.Push<s32>(-1);
+        rb.Push<int32_t>(-1);
         rb.PushEnum(Errno::MFILE);
         return;
     }
@@ -927,10 +927,10 @@ void BSD::EventFd(HLERequestContext& ctx) {
     file_descriptors[fd] = FileDescriptor{
         .event_fd = std::make_shared<EventFdEntry>(initval, (flags & EFD_SEMAPHORE) != 0,
                                                    (flags & EFD_NONBLOCK) != 0),
-        .flags = (flags & EFD_NONBLOCK) != 0 ? static_cast<s32>(Network::FLAG_O_NONBLOCK) : 0,
+        .flags = (flags & EFD_NONBLOCK) != 0 ? static_cast<int32_t>(Network::FLAG_O_NONBLOCK) : 0,
     };
 
-    rb.Push<s32>(fd);
+    rb.Push<int32_t>(fd);
     rb.PushEnum(Errno::SUCCESS);
 }
 
@@ -940,7 +940,7 @@ void BSD::ExecuteWork(HLERequestContext& ctx, Work work) {
     work.Response(ctx);
 }
 
-std::pair<s32, Errno> BSD::SocketImpl(Domain domain, Type type, Protocol protocol) {
+std::pair<int32_t, Errno> BSD::SocketImpl(Domain domain, Type type, Protocol protocol) {
     if (type == Type::SEQPACKET) {
         UNIMPLEMENTED_MSG("SOCK_SEQPACKET errno management");
     } else if (type == Type::RAW && (domain != Domain::INET || protocol != Protocol::ICMP)) {
@@ -948,12 +948,12 @@ std::pair<s32, Errno> BSD::SocketImpl(Domain domain, Type type, Protocol protoco
     }
 
     // Horizon accepts SOCK_NONBLOCK and SOCK_CLOEXEC in the type, like FreeBSD.
-    constexpr u32 SockNonBlock = 0x20000000;
-    constexpr u32 SockCloExec = 0x10000000;
-    const bool nonblocking = (static_cast<u32>(type) & SockNonBlock) != 0;
-    type = static_cast<Type>(static_cast<u32>(type) & ~(SockNonBlock | SockCloExec));
+    constexpr uint32_t SockNonBlock = 0x20000000;
+    constexpr uint32_t SockCloExec = 0x10000000;
+    const bool nonblocking = (static_cast<uint32_t>(type) & SockNonBlock) != 0;
+    type = static_cast<Type>(static_cast<uint32_t>(type) & ~(SockNonBlock | SockCloExec));
 
-    const s32 fd = FindFreeFileDescriptorHandle();
+    const int32_t fd = FindFreeFileDescriptorHandle();
     if (fd < 0) {
         LOG_ERROR(Service, "No more file descriptors available");
         return {-1, Errno::MFILE};
@@ -976,7 +976,7 @@ std::pair<s32, Errno> BSD::SocketImpl(Domain domain, Type type, Protocol protoco
     descriptor.socket->Initialize(Translate(domain), Translate(type), Translate(protocol));
     descriptor.is_connection_based = IsConnectionBased(type);
     if (nonblocking && descriptor.socket->SetNonBlock(true) == Network::Errno::SUCCESS) {
-        descriptor.flags |= static_cast<s32>(Network::FLAG_O_NONBLOCK);
+        descriptor.flags |= static_cast<int32_t>(Network::FLAG_O_NONBLOCK);
     }
 
     return {fd, Errno::SUCCESS};
@@ -994,16 +994,16 @@ bool BSD::IsBlockedByAirplaneMode(const FileDescriptor& descriptor, const SockAd
     return true;
 }
 
-bool BSD::PollSetContainsEventFd(std::span<const u8> read_buffer, s32 nfds) const {
+bool BSD::PollSetContainsEventFd(std::span<const uint8_t> read_buffer, int32_t nfds) const {
     if (nfds <= 0 || read_buffer.size() < static_cast<size_t>(nfds) * sizeof(PollFD)) {
         return false;
     }
 
-    for (s32 i = 0; i < nfds; ++i) {
+    for (int32_t i = 0; i < nfds; ++i) {
         PollFD pollfd{};
         std::memcpy(&pollfd, read_buffer.data() + static_cast<size_t>(i) * sizeof(PollFD),
                     sizeof(PollFD));
-        if (pollfd.fd >= 0 && pollfd.fd < static_cast<s32>(MAX_FD)) {
+        if (pollfd.fd >= 0 && pollfd.fd < static_cast<int32_t>(MAX_FD)) {
             const auto& descriptor = file_descriptors[static_cast<size_t>(pollfd.fd)];
             if (descriptor && descriptor->event_fd) {
                 return true;
@@ -1013,16 +1013,16 @@ bool BSD::PollSetContainsEventFd(std::span<const u8> read_buffer, s32 nfds) cons
     return false;
 }
 
-bool BSD::PollSetContainsHostSocket(std::span<const u8> read_buffer, s32 nfds) const {
+bool BSD::PollSetContainsHostSocket(std::span<const uint8_t> read_buffer, int32_t nfds) const {
     if (nfds <= 0 || read_buffer.size() < static_cast<size_t>(nfds) * sizeof(PollFD)) {
         return false;
     }
 
-    for (s32 i = 0; i < nfds; ++i) {
+    for (int32_t i = 0; i < nfds; ++i) {
         PollFD pollfd{};
         std::memcpy(&pollfd, read_buffer.data() + static_cast<size_t>(i) * sizeof(PollFD),
                     sizeof(PollFD));
-        if (pollfd.fd >= 0 && pollfd.fd < static_cast<s32>(MAX_FD)) {
+        if (pollfd.fd >= 0 && pollfd.fd < static_cast<int32_t>(MAX_FD)) {
             const auto& descriptor = file_descriptors[static_cast<size_t>(pollfd.fd)];
             if (descriptor && descriptor->socket) {
                 return true;
@@ -1032,8 +1032,8 @@ bool BSD::PollSetContainsHostSocket(std::span<const u8> read_buffer, s32 nfds) c
     return false;
 }
 
-std::pair<s32, Errno> BSD::PollEventFdImpl(std::vector<u8>& write_buffer,
-                                           std::span<const u8> read_buffer, s32 nfds) {
+std::pair<int32_t, Errno> BSD::PollEventFdImpl(std::vector<uint8_t>& write_buffer,
+                                           std::span<const uint8_t> read_buffer, int32_t nfds) {
     if (nfds <= 0) {
         return {-1, Errno::SUCCESS};
     }
@@ -1045,13 +1045,13 @@ std::pair<s32, Errno> BSD::PollEventFdImpl(std::vector<u8>& write_buffer,
     std::vector<PollFD> fds(static_cast<size_t>(nfds));
     std::memcpy(fds.data(), read_buffer.data(), fds.size() * sizeof(PollFD));
 
-    s32 ready = 0;
+    int32_t ready = 0;
     for (PollFD& pollfd : fds) {
         pollfd.revents = PollEvents{};
         if (pollfd.fd < 0) {
             continue;
         }
-        if (pollfd.fd >= static_cast<s32>(MAX_FD) || !file_descriptors[pollfd.fd]) {
+        if (pollfd.fd >= static_cast<int32_t>(MAX_FD) || !file_descriptors[pollfd.fd]) {
             pollfd.revents = PollEvents::Nval;
             ++ready;
             continue;
@@ -1072,8 +1072,8 @@ std::pair<s32, Errno> BSD::PollEventFdImpl(std::vector<u8>& write_buffer,
     return {ready, Errno::SUCCESS};
 }
 
-std::pair<s32, Errno> BSD::PollImpl(std::vector<u8>& write_buffer, std::span<const u8> read_buffer,
-                                    s32 nfds, s32 timeout) {
+std::pair<int32_t, Errno> BSD::PollImpl(std::vector<uint8_t>& write_buffer, std::span<const uint8_t> read_buffer,
+                                    int32_t nfds, int32_t timeout) {
     if (nfds <= 0) {
         // When no entries are provided, -1 is returned with errno zero
         return {-1, Errno::SUCCESS};
@@ -1089,8 +1089,8 @@ std::pair<s32, Errno> BSD::PollImpl(std::vector<u8>& write_buffer, std::span<con
     std::memcpy(fds.data(), read_buffer.data(), nfds * sizeof(PollFD));
 
     if (timeout >= 0) {
-        const s64 seconds = timeout / 1000;
-        const u64 nanoseconds = 1'000'000 * (static_cast<u64>(timeout) % 1000);
+        const int64_t seconds = timeout / 1000;
+        const uint64_t nanoseconds = 1'000'000 * (static_cast<uint64_t>(timeout) % 1000);
 
         if (seconds < 0) {
             return {-1, Errno::INVAL};
@@ -1105,7 +1105,7 @@ std::pair<s32, Errno> BSD::PollImpl(std::vector<u8>& write_buffer, std::span<con
     for (PollFD& pollfd : fds) {
         ASSERT(False(pollfd.revents));
 
-        if (pollfd.fd >= static_cast<s32>(MAX_FD) || pollfd.fd < 0) {
+        if (pollfd.fd >= static_cast<int32_t>(MAX_FD) || pollfd.fd < 0) {
             LOG_ERROR(Service, "File descriptor handle={} is invalid", pollfd.fd);
             pollfd.revents = PollEvents{};
             return {0, Errno::SUCCESS};
@@ -1139,12 +1139,12 @@ std::pair<s32, Errno> BSD::PollImpl(std::vector<u8>& write_buffer, std::span<con
     return Translate(result);
 }
 
-std::pair<s32, Errno> BSD::AcceptImpl(s32 fd, std::vector<u8>& write_buffer) {
+std::pair<int32_t, Errno> BSD::AcceptImpl(int32_t fd, std::vector<uint8_t>& write_buffer) {
     if (!IsSocketDescriptorValid(fd)) {
         return {-1, Errno::BADF};
     }
 
-    const s32 new_fd = FindFreeFileDescriptorHandle();
+    const int32_t new_fd = FindFreeFileDescriptorHandle();
     if (new_fd < 0) {
         LOG_ERROR(Service, "No more file descriptors available");
         return {-1, Errno::MFILE};
@@ -1168,7 +1168,7 @@ std::pair<s32, Errno> BSD::AcceptImpl(s32 fd, std::vector<u8>& write_buffer) {
     return {new_fd, Errno::SUCCESS};
 }
 
-Errno BSD::BindImpl(s32 fd, std::span<const u8> addr) {
+Errno BSD::BindImpl(int32_t fd, std::span<const uint8_t> addr) {
     if (!IsSocketDescriptorValid(fd)) {
         return Errno::BADF;
     }
@@ -1178,7 +1178,7 @@ Errno BSD::BindImpl(s32 fd, std::span<const u8> addr) {
     return Translate(file_descriptors[fd]->socket->Bind(Translate(addr_in)));
 }
 
-Errno BSD::ConnectImpl(s32 fd, std::span<const u8> addr) {
+Errno BSD::ConnectImpl(int32_t fd, std::span<const uint8_t> addr) {
     if (!IsSocketDescriptorValid(fd)) {
         return Errno::BADF;
     }
@@ -1192,7 +1192,7 @@ Errno BSD::ConnectImpl(s32 fd, std::span<const u8> addr) {
     return Translate(file_descriptors[fd]->socket->Connect(Translate(addr_in)));
 }
 
-Errno BSD::GetPeerNameImpl(s32 fd, std::vector<u8>& write_buffer) {
+Errno BSD::GetPeerNameImpl(int32_t fd, std::vector<uint8_t>& write_buffer) {
     if (!IsSocketDescriptorValid(fd)) {
         return Errno::BADF;
     }
@@ -1209,7 +1209,7 @@ Errno BSD::GetPeerNameImpl(s32 fd, std::vector<u8>& write_buffer) {
     return Translate(bsd_errno);
 }
 
-Errno BSD::GetSockNameImpl(s32 fd, std::vector<u8>& write_buffer) {
+Errno BSD::GetSockNameImpl(int32_t fd, std::vector<uint8_t>& write_buffer) {
     if (!IsSocketDescriptorValid(fd)) {
         return Errno::BADF;
     }
@@ -1226,14 +1226,14 @@ Errno BSD::GetSockNameImpl(s32 fd, std::vector<u8>& write_buffer) {
     return Translate(bsd_errno);
 }
 
-Errno BSD::ListenImpl(s32 fd, s32 backlog) {
+Errno BSD::ListenImpl(int32_t fd, int32_t backlog) {
     if (!IsSocketDescriptorValid(fd)) {
         return Errno::BADF;
     }
     return Translate(file_descriptors[fd]->socket->Listen(backlog));
 }
 
-std::pair<s32, Errno> BSD::FcntlImpl(s32 fd, FcntlCmd cmd, s32 arg) {
+std::pair<int32_t, Errno> BSD::FcntlImpl(int32_t fd, FcntlCmd cmd, int32_t arg) {
     if (!IsFileDescriptorValid(fd)) {
         return {-1, Errno::BADF};
     }
@@ -1275,12 +1275,12 @@ std::pair<s32, Errno> BSD::FcntlImpl(s32 fd, FcntlCmd cmd, s32 arg) {
     }
 }
 
-Errno BSD::GetSockOptImpl(s32 fd, u32 level, OptName optname, std::vector<u8>& optval) {
+Errno BSD::GetSockOptImpl(int32_t fd, uint32_t level, OptName optname, std::vector<uint8_t>& optval) {
     if (!IsSocketDescriptorValid(fd)) {
         return Errno::BADF;
     }
 
-    if (level != static_cast<u32>(SocketLevel::SOCKET)) {
+    if (level != static_cast<uint32_t>(SocketLevel::SOCKET)) {
         UNIMPLEMENTED_MSG("Unknown getsockopt level");
         return Errno::SUCCESS;
     }
@@ -1306,15 +1306,15 @@ Errno BSD::GetSockOptImpl(s32 fd, u32 level, OptName optname, std::vector<u8>& o
     }
 }
 
-Errno BSD::SetSockOptImpl(s32 fd, u32 level, OptName optname, std::span<const u8> optval) {
+Errno BSD::SetSockOptImpl(int32_t fd, uint32_t level, OptName optname, std::span<const uint8_t> optval) {
     if (!IsSocketDescriptorValid(fd)) {
         return Errno::BADF;
     }
 
-    if (level != static_cast<u32>(SocketLevel::SOCKET)) {
+    if (level != static_cast<uint32_t>(SocketLevel::SOCKET)) {
         // TCP-level tuning (keepalive timings, Nagle) does not change the result on the host.
         LOG_DEBUG(Service, "Ignoring setsockopt level={} optname={:#x}", level,
-                  static_cast<u32>(optname));
+                  static_cast<uint32_t>(optname));
         return Errno::SUCCESS;
     }
 
@@ -1328,13 +1328,13 @@ Errno BSD::SetSockOptImpl(s32 fd, u32 level, OptName optname, std::span<const u8
         return Translate(socket->SetLinger(linger.onoff != 0, linger.linger));
     }
 
-    if (optval.size() != sizeof(u32)) {
+    if (optval.size() != sizeof(uint32_t)) {
         // Horizon-specific options (for example 0x80000001 with an 8-byte value).
-        LOG_DEBUG(Service, "Ignoring setsockopt optname={:#x} size={}", static_cast<u32>(optname),
+        LOG_DEBUG(Service, "Ignoring setsockopt optname={:#x} size={}", static_cast<uint32_t>(optname),
                   optval.size());
         return Errno::SUCCESS;
     }
-    auto value = GetValue<u32>(optval);
+    uint32_t value = GetValue<uint32_t>(optval);
 
     switch (optname) {
     case OptName::REUSEADDR:
@@ -1363,7 +1363,7 @@ Errno BSD::SetSockOptImpl(s32 fd, u32 level, OptName optname, std::span<const u8
     }
 }
 
-Errno BSD::ShutdownImpl(s32 fd, s32 how) {
+Errno BSD::ShutdownImpl(int32_t fd, int32_t how) {
     if (!IsSocketDescriptorValid(fd)) {
         return Errno::BADF;
     }
@@ -1371,7 +1371,7 @@ Errno BSD::ShutdownImpl(s32 fd, s32 how) {
     return Translate(file_descriptors[fd]->socket->Shutdown(host_how));
 }
 
-std::pair<s32, Errno> BSD::RecvImpl(s32 fd, u32 flags, std::vector<u8>& message) {
+std::pair<int32_t, Errno> BSD::RecvImpl(int32_t fd, uint32_t flags, std::vector<uint8_t>& message) {
     if (!IsSocketDescriptorValid(fd)) {
         return {-1, Errno::BADF};
     }
@@ -1398,8 +1398,8 @@ std::pair<s32, Errno> BSD::RecvImpl(s32 fd, u32 flags, std::vector<u8>& message)
     return {ret, bsd_errno};
 }
 
-std::pair<s32, Errno> BSD::RecvFromImpl(s32 fd, u32 flags, std::vector<u8>& message,
-                                        std::vector<u8>& addr) {
+std::pair<int32_t, Errno> BSD::RecvFromImpl(int32_t fd, uint32_t flags, std::vector<uint8_t>& message,
+                                        std::vector<uint8_t>& addr) {
     if (!IsSocketDescriptorValid(fd)) {
         return {-1, Errno::BADF};
     }
@@ -1445,15 +1445,15 @@ std::pair<s32, Errno> BSD::RecvFromImpl(s32 fd, u32 flags, std::vector<u8>& mess
     return {ret, bsd_errno};
 }
 
-std::pair<s32, Errno> BSD::SendImpl(s32 fd, u32 flags, std::span<const u8> message) {
+std::pair<int32_t, Errno> BSD::SendImpl(int32_t fd, uint32_t flags, std::span<const uint8_t> message) {
     if (!IsSocketDescriptorValid(fd)) {
         return {-1, Errno::BADF};
     }
     return Translate(file_descriptors[fd]->socket->Send(message, flags));
 }
 
-std::pair<s32, Errno> BSD::SendToImpl(s32 fd, u32 flags, std::span<const u8> message,
-                                      std::span<const u8> addr) {
+std::pair<int32_t, Errno> BSD::SendToImpl(int32_t fd, uint32_t flags, std::span<const uint8_t> message,
+                                      std::span<const uint8_t> addr) {
     if (!IsSocketDescriptorValid(fd)) {
         return {-1, Errno::BADF};
     }
@@ -1473,7 +1473,7 @@ std::pair<s32, Errno> BSD::SendToImpl(s32 fd, u32 flags, std::span<const u8> mes
     return Translate(file_descriptors[fd]->socket->SendTo(flags, message, p_addr_in));
 }
 
-Errno BSD::CloseImpl(s32 fd) {
+Errno BSD::CloseImpl(int32_t fd) {
     if (!IsFileDescriptorValid(fd)) {
         return Errno::BADF;
     }
@@ -1502,12 +1502,12 @@ Errno BSD::CloseImpl(s32 fd) {
     return Errno::SUCCESS;
 }
 
-Expected<s32, Errno> BSD::DuplicateSocketImpl(s32 fd) {
+Expected<int32_t, Errno> BSD::DuplicateSocketImpl(int32_t fd) {
     if (!IsFileDescriptorValid(fd)) {
         return Unexpected(Errno::BADF);
     }
 
-    const s32 new_fd = FindFreeFileDescriptorHandle();
+    const int32_t new_fd = FindFreeFileDescriptorHandle();
     if (new_fd < 0) {
         LOG_ERROR(Service, "No more file descriptors available");
         return Unexpected(Errno::MFILE);
@@ -1517,15 +1517,15 @@ Expected<s32, Errno> BSD::DuplicateSocketImpl(s32 fd) {
     return new_fd;
 }
 
-std::optional<std::shared_ptr<Network::SocketBase>> BSD::GetSocket(s32 fd) {
+std::optional<std::shared_ptr<Network::SocketBase>> BSD::GetSocket(int32_t fd) {
     if (!IsFileDescriptorValid(fd) || !file_descriptors[fd]->socket) {
         return std::nullopt;
     }
     return file_descriptors[fd]->socket;
 }
 
-s32 BSD::FindFreeFileDescriptorHandle() noexcept {
-    for (s32 fd = 0; fd < static_cast<s32>(file_descriptors.size()); ++fd) {
+int32_t BSD::FindFreeFileDescriptorHandle() noexcept {
+    for (int32_t fd = 0; fd < static_cast<int32_t>(file_descriptors.size()); ++fd) {
         if (!file_descriptors[fd]) {
             return fd;
         }
@@ -1533,8 +1533,8 @@ s32 BSD::FindFreeFileDescriptorHandle() noexcept {
     return -1;
 }
 
-bool BSD::IsFileDescriptorValid(s32 fd) const noexcept {
-    if (fd >= static_cast<s32>(MAX_FD) || fd < 0) {
+bool BSD::IsFileDescriptorValid(int32_t fd) const noexcept {
+    if (fd >= static_cast<int32_t>(MAX_FD) || fd < 0) {
         LOG_ERROR(Service, "Invalid file descriptor handle={}", fd);
         return false;
     }
@@ -1545,7 +1545,7 @@ bool BSD::IsFileDescriptorValid(s32 fd) const noexcept {
     return true;
 }
 
-bool BSD::IsSocketDescriptorValid(s32 fd) const noexcept {
+bool BSD::IsSocketDescriptorValid(int32_t fd) const noexcept {
     return IsFileDescriptorValid(fd) && file_descriptors[fd]->socket != nullptr;
 }
 
@@ -1553,7 +1553,7 @@ void BSD::BuildErrnoResponse(HLERequestContext& ctx, Errno bsd_errno) const noex
     IPC::ResponseBuilder rb{ctx, 4};
 
     rb.Push(ResultSuccess);
-    rb.Push<s32>(bsd_errno == Errno::SUCCESS ? 0 : -1);
+    rb.Push<int32_t>(bsd_errno == Errno::SUCCESS ? 0 : -1);
     rb.PushEnum(bsd_errno);
 }
 

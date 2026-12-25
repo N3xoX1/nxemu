@@ -30,7 +30,7 @@ void NpadAbstractBatteryHandler::SetPropertiesHandler(NpadAbstractPropertiesHand
 }
 
 Result NpadAbstractBatteryHandler::IncrementRefCounter() {
-    if (ref_counter == std::numeric_limits<s32>::max() - 1) {
+    if (ref_counter == std::numeric_limits<int32_t>::max() - 1) {
         return ResultNpadHandlerOverflow;
     }
     ref_counter++;
@@ -45,7 +45,7 @@ Result NpadAbstractBatteryHandler::DecrementRefCounter() {
     return ResultSuccess;
 }
 
-Result NpadAbstractBatteryHandler::UpdateBatteryState(u64 aruid) {
+Result NpadAbstractBatteryHandler::UpdateBatteryState(uint64_t aruid) {
     const auto npad_index = NpadIdTypeToIndex(properties_handler->GetNpadId());
     AruidData* aruid_data = applet_resource_holder->applet_resource->GetAruidData(aruid);
     if (aruid_data == nullptr) {
@@ -151,7 +151,7 @@ void NpadAbstractBatteryHandler::UpdateCoreBatteryState() {
     UpdateBatteryState(0);
 }
 
-void NpadAbstractBatteryHandler::InitializeBatteryState(u64 aruid) {
+void NpadAbstractBatteryHandler::InitializeBatteryState(uint64_t aruid) {
     UpdateBatteryState(aruid);
 }
 

@@ -13,8 +13,8 @@
 namespace Service::Audio {
 using namespace AudioCore::Renderer;
 
-IAudioDevice::IAudioDevice(Core::System& system_, u64 applet_resource_user_id, u32 revision,
-                           u32 device_num)
+IAudioDevice::IAudioDevice(Core::System& system_, uint64_t applet_resource_user_id, uint32_t revision,
+                           uint32_t device_num)
     : ServiceFramework{system_, "IAudioDevice"}, service_context{system_, "IAudioDevice"},
       impl{std::make_unique<AudioDevice>(system_, applet_resource_user_id, revision)},
       event{service_context.CreateEvent(fmt::format("IAudioDeviceEvent-{}", device_num))},
@@ -51,7 +51,7 @@ IAudioDevice::IAudioDevice(Core::System& system_, u64 applet_resource_user_id, u
     // switches between surround and stereo.
     output_changed_event = Core::Timing::CreateEvent(
         fmt::format("IAudioDeviceOutputChanged-{}", device_num),
-        [this](s64, std::chrono::nanoseconds) -> std::optional<std::chrono::nanoseconds> {
+        [this](int64_t, std::chrono::nanoseconds) -> std::optional<std::chrono::nanoseconds> {
             event->Signal();
             return std::nullopt;
         });
@@ -75,17 +75,17 @@ IAudioDevice::~IAudioDevice() {
 }
 
 Result IAudioDevice::ListAudioDeviceName(
-    OutArray<AudioDevice::AudioDeviceName, BufferAttr_HipcMapAlias> out_names, Out<s32> out_count) {
+    OutArray<AudioDevice::AudioDeviceName, BufferAttr_HipcMapAlias> out_names, Out<int32_t> out_count) {
     R_RETURN(this->ListAudioDeviceNameAuto(out_names, out_count));
 }
 
 Result IAudioDevice::SetAudioDeviceOutputVolume(
-    InArray<AudioDevice::AudioDeviceName, BufferAttr_HipcMapAlias> name, f32 volume) {
+    InArray<AudioDevice::AudioDeviceName, BufferAttr_HipcMapAlias> name, float volume) {
     R_RETURN(this->SetAudioDeviceOutputVolumeAuto(name, volume));
 }
 
 Result IAudioDevice::GetAudioDeviceOutputVolume(
-    Out<f32> out_volume, InArray<AudioDevice::AudioDeviceName, BufferAttr_HipcMapAlias> name) {
+    Out<float> out_volume, InArray<AudioDevice::AudioDeviceName, BufferAttr_HipcMapAlias> name) {
     R_RETURN(this->GetAudioDeviceOutputVolumeAuto(out_volume, name));
 }
 
@@ -96,13 +96,13 @@ Result IAudioDevice::GetActiveAudioDeviceName(
 
 Result IAudioDevice::ListAudioDeviceNameAuto(
     OutArray<AudioDevice::AudioDeviceName, BufferAttr_HipcAutoSelect> out_names,
-    Out<s32> out_count) {
+    Out<int32_t> out_count) {
     *out_count = impl->ListAudioDeviceName(out_names);
 
     std::string out{};
-    for (s32 i = 0; i < *out_count; i++) {
+    for (int32_t i = 0; i < *out_count; i++) {
         std::string a{};
-        u32 j = 0;
+        uint32_t j = 0;
         while (out_names[i].name[j] != '\0') {
             a += out_names[i].name[j];
             j++;
@@ -115,7 +115,7 @@ Result IAudioDevice::ListAudioDeviceNameAuto(
 }
 
 Result IAudioDevice::SetAudioDeviceOutputVolumeAuto(
-    InArray<AudioDevice::AudioDeviceName, BufferAttr_HipcAutoSelect> name, f32 volume) {
+    InArray<AudioDevice::AudioDeviceName, BufferAttr_HipcAutoSelect> name, float volume) {
     R_UNLESS(!name.empty(), Audio::ResultInsufficientBuffer);
 
     const std::string device_name = Common::StringFromBuffer(name[0].name);
@@ -129,7 +129,7 @@ Result IAudioDevice::SetAudioDeviceOutputVolumeAuto(
 }
 
 Result IAudioDevice::GetAudioDeviceOutputVolumeAuto(
-    Out<f32> out_volume, InArray<AudioDevice::AudioDeviceName, BufferAttr_HipcAutoSelect> name) {
+    Out<float> out_volume, InArray<AudioDevice::AudioDeviceName, BufferAttr_HipcAutoSelect> name) {
     R_UNLESS(!name.empty(), Audio::ResultInsufficientBuffer);
 
     const std::string device_name = Common::StringFromBuffer(name[0].name);
@@ -170,20 +170,20 @@ Result IAudioDevice::QueryAudioDeviceOutputEvent(OutCopyHandle<Kernel::KReadable
     R_SUCCEED();
 }
 
-Result IAudioDevice::GetActiveChannelCount(Out<u32> out_active_channel_count) {
+Result IAudioDevice::GetActiveChannelCount(Out<uint32_t> out_active_channel_count) {
     *out_active_channel_count = system.AudioCore().Audio().GuestChannels();
     LOG_DEBUG(Service_Audio, "called. Channels={}", *out_active_channel_count);
     R_SUCCEED();
 }
 
 Result IAudioDevice::ListAudioOutputDeviceName(
-    OutArray<AudioDevice::AudioDeviceName, BufferAttr_HipcMapAlias> out_names, Out<s32> out_count) {
+    OutArray<AudioDevice::AudioDeviceName, BufferAttr_HipcMapAlias> out_names, Out<int32_t> out_count) {
     *out_count = impl->ListAudioOutputDeviceName(out_names);
 
     std::string out{};
-    for (s32 i = 0; i < *out_count; i++) {
+    for (int32_t i = 0; i < *out_count; i++) {
         std::string a{};
-        u32 j = 0;
+        uint32_t j = 0;
         while (out_names[i].name[j] != '\0') {
             a += out_names[i].name[j];
             j++;
@@ -198,14 +198,14 @@ Result IAudioDevice::ListAudioOutputDeviceName(
 // 15-18 (17.0.0+): device notifications. The Switch 1 only returns an error; Switch 2 titles
 // need an event, which never fires as the emulated device set does not change.
 Result IAudioDevice::AcquireDeviceNotification(OutCopyHandle<Kernel::KReadableEvent> out_event,
-                                               u64 device) {
+                                               uint64_t device) {
     LOG_DEBUG(Service_Audio, "called, device={:#x}", device);
     R_UNLESS(switch2_caller, ResultNotSupported);
     *out_event = &notification_event->GetReadableEvent();
     R_SUCCEED();
 }
 
-Result IAudioDevice::ReleaseDeviceNotification(u64 device) {
+Result IAudioDevice::ReleaseDeviceNotification(uint64_t device) {
     LOG_DEBUG(Service_Audio, "called, device={:#x}", device);
     R_UNLESS(switch2_caller, ResultNotSupported);
     R_SUCCEED();

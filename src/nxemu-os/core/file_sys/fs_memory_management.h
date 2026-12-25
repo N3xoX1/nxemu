@@ -8,7 +8,7 @@
 
 namespace FileSys {
 
-constexpr size_t RequiredAlignment = alignof(u64);
+constexpr size_t RequiredAlignment = alignof(uint64_t);
 
 inline void* AllocateUnsafe(size_t size) {
     // Allocate

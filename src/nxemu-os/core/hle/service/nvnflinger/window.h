@@ -4,12 +4,12 @@
 #pragma once
 
 #include "yuzu_common/common_funcs.h"
-#include "yuzu_common/common_types.h"
+#include <cstdint>
 
 namespace Service::android {
 
 /// Attributes queryable with Query
-enum class NativeWindow : s32 {
+enum class NativeWindow : int32_t {
     Width = 0,
     Height = 1,
     Format = 2,
@@ -27,7 +27,7 @@ enum class NativeWindow : s32 {
 };
 
 /// Parameter for Connect/Disconnect
-enum class NativeWindowApi : s32 {
+enum class NativeWindowApi : int32_t {
     NoConnectedApi = 0,
     Egl = 1,
     Cpu = 2,
@@ -36,7 +36,7 @@ enum class NativeWindowApi : s32 {
 };
 
 /// Scaling mode parameter for QueueBuffer
-enum class NativeWindowScalingMode : s32 {
+enum class NativeWindowScalingMode : int32_t {
     Freeze = 0,
     ScaleToWindow = 1,
     ScaleCrop = 2,
@@ -45,7 +45,7 @@ enum class NativeWindowScalingMode : s32 {
 };
 
 /// Transform parameter for QueueBuffer
-enum class NativeWindowTransform : u32 {
+enum class NativeWindowTransform : uint32_t {
     None = 0x0,
     InverseDisplay = 0x08,
 };

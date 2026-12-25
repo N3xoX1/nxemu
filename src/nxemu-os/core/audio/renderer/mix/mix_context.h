@@ -8,7 +8,7 @@
 #include "core/audio/renderer/mix/mix_info.h"
 #include "core/audio/renderer/nodes/edge_matrix.h"
 #include "core/audio/renderer/nodes/node_states.h"
-#include "yuzu_common/common_types.h"
+#include <cstdint>
 
 namespace AudioCore::Renderer {
 class SplitterContext;
@@ -30,10 +30,10 @@ public:
      * @param edge_matrix_workbuffer - Buffer for edge matrix.
      * @param edge_matrix_size - Size of the edge matrix buffer.
      */
-    void Initialize(std::span<MixInfo*> sorted_mix_infos, std::span<MixInfo> mix_infos, u32 count_,
-                    std::span<s32> effect_process_order_buffer, u32 effect_count,
-                    std::span<u8> node_states_workbuffer, u64 node_buffer_size,
-                    std::span<u8> edge_matrix_workbuffer, u64 edge_matrix_size);
+    void Initialize(std::span<MixInfo*> sorted_mix_infos, std::span<MixInfo> mix_infos, uint32_t count_,
+                    std::span<int32_t> effect_process_order_buffer, uint32_t effect_count,
+                    std::span<uint8_t> node_states_workbuffer, uint64_t node_buffer_size,
+                    std::span<uint8_t> edge_matrix_workbuffer, uint64_t edge_matrix_size);
 
     /**
      * Get a sorted mix at the given index.
@@ -41,7 +41,7 @@ public:
      * @param index - Index of sorted mix.
      * @return The sorted mix.
      */
-    MixInfo* GetSortedInfo(s32 index);
+    MixInfo* GetSortedInfo(int32_t index);
 
     /**
      * Set the sorted info at the given index.
@@ -49,7 +49,7 @@ public:
      * @param index    - Index of sorted mix.
      * @param mix_info - The new mix for this index.
      */
-    void SetSortedInfo(s32 index, MixInfo& mix_info);
+    void SetSortedInfo(int32_t index, MixInfo& mix_info);
 
     /**
      * Get a mix at the given index.
@@ -57,7 +57,7 @@ public:
      * @param index - Index of mix.
      * @return The mix.
      */
-    MixInfo* GetInfo(s32 index);
+    MixInfo* GetInfo(int32_t index);
 
     /**
      * Get the final mix.
@@ -71,7 +71,7 @@ public:
      *
      * @return The number of active mixes.
      */
-    s32 GetCount() const;
+    int32_t GetCount() const;
 
     /**
      * Update all of the mixes' distance from the final mix.
@@ -110,11 +110,11 @@ private:
     /// Array of mixes
     std::span<MixInfo> mix_infos{};
     /// Number of active mixes
-    s32 count{};
+    int32_t count{};
     /// Array of effect process orderings
-    std::span<s32> effect_process_order_buffer{};
+    std::span<int32_t> effect_process_order_buffer{};
     /// Number of effects in the process ordering buffer
-    u64 effect_count{};
+    uint64_t effect_count{};
     /// Node states used in splitter sort
     NodeStates node_states{};
     /// Edge matrix for connected nodes used in splitter sort

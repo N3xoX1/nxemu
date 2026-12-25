@@ -37,7 +37,7 @@ INewsService::INewsService(Core::System& system_) : ServiceFramework{system_, "I
 
 INewsService::~INewsService() = default;
 
-Result INewsService::GetSubscriptionStatus(Out<u32> out_status,
+Result INewsService::GetSubscriptionStatus(Out<uint32_t> out_status,
                                            InBuffer<BufferAttr_HipcPointer> buffer_data) {
     LOG_WARNING(Service_BCAT, "(STUBBED) called, buffer_size={}", buffer_data.size());
     *out_status = 0;
@@ -50,7 +50,7 @@ Result INewsService::IsSystemUpdateRequired(Out<bool> out_is_system_update_requi
     R_SUCCEED();
 }
 
-Result INewsService::RequestAutoSubscription(u64 value) {
+Result INewsService::RequestAutoSubscription(uint64_t value) {
     LOG_WARNING(Service_BCAT, "(STUBBED) called");
     R_SUCCEED();
 }

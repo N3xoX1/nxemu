@@ -17,7 +17,7 @@
 #include "core/hle/result.h"
 
 namespace Common {
-enum class MemoryPermission : u32;
+enum class MemoryPermission : uint32_t;
 struct PageTable;
 } // namespace Common
 
@@ -41,11 +41,11 @@ namespace Core::Memory {
  * be mapped.
  */
 constexpr std::size_t YUZU_PAGEBITS = 12;
-constexpr u64 YUZU_PAGESIZE = 1ULL << YUZU_PAGEBITS;
-constexpr u64 YUZU_PAGEMASK = YUZU_PAGESIZE - 1;
+constexpr uint64_t YUZU_PAGESIZE = 1ULL << YUZU_PAGEBITS;
+constexpr uint64_t YUZU_PAGEMASK = YUZU_PAGESIZE - 1;
 
 /// Virtual user-space memory regions
-enum : u64 {
+enum : uint64_t {
     /// TLS (Thread-Local Storage) related.
     TLS_ENTRY_SIZE = 0x200,
 
@@ -89,7 +89,7 @@ public:
      *                   `size`.
      * @param perms      The permissions to map the memory with.
      */
-    void MapMemoryRegion(Common::PageTable& page_table, Common::ProcessAddress base, u64 size,
+    void MapMemoryRegion(Common::PageTable& page_table, Common::ProcessAddress base, uint64_t size,
                          Common::PhysicalAddress target, Common::MemoryPermission perms,
                          bool separate_heap);
 
@@ -100,7 +100,7 @@ public:
      * @param base       The address to begin unmapping at.
      * @param size       The amount of bytes to unmap.
      */
-    void UnmapRegion(Common::PageTable& page_table, Common::ProcessAddress base, u64 size,
+    void UnmapRegion(Common::PageTable& page_table, Common::ProcessAddress base, uint64_t size,
                      bool separate_heap);
 
     /**
@@ -111,7 +111,7 @@ public:
      * @param size       The amount of bytes to protect. Must be page-aligned.
      * @param perms      The permissions the address range is mapped.
      */
-    void ProtectRegion(Common::PageTable& page_table, Common::ProcessAddress base, u64 size,
+    void ProtectRegion(Common::PageTable& page_table, Common::ProcessAddress base, uint64_t size,
                        Common::MemoryPermission perms);
 
     /**
@@ -134,10 +134,10 @@ public:
      * @returns True if all bytes in the given range are valid, false otherwise.
      */
     [[nodiscard]] bool IsValidVirtualAddressRange(uint64_t base, uint64_t size) const override;
-    [[nodiscard]] u8 * TryGetPlainContiguousSpan(uint64_t base, uint64_t size);
+    [[nodiscard]] uint8_t * TryGetPlainContiguousSpan(uint64_t base, uint64_t size);
     // The process page-table lock serializes registration, mapping changes and journal access.
-    void WatchCheatCodeMappings(VAddr base, u64 size);
-    u64 GetCheatCodeMappingGeneration() const;
+    void WatchCheatCodeMappings(uint64_t base, uint64_t size);
+    uint64_t GetCheatCodeMappingGeneration() const;
 
     /**
      * Gets a pointer to the given address.
@@ -147,8 +147,8 @@ public:
      * @returns The pointer to the given address, if the address is valid.
      *          If the address is not valid, nullptr will be returned.
      */
-    u8* GetPointer(Common::ProcessAddress vaddr);
-    u8* GetPointerSilent(uint64_t vaddr) override;
+    uint8_t* GetPointer(Common::ProcessAddress vaddr);
+    uint8_t* GetPointerSilent(uint64_t vaddr) override;
     bool InvalidateNCE(uint64_t vaddr, uint64_t size) override;
     bool NceAccessAllowed(uint64_t vaddr, bool write) override;
     bool NceTrackWrites(uint64_t vaddr) override;
@@ -185,7 +185,7 @@ public:
      * @returns The pointer to the given address, if the address is valid.
      *          If the address is not valid, nullptr will be returned.
      */
-    [[nodiscard]] const u8* GetPointer(Common::ProcessAddress vaddr) const;
+    [[nodiscard]] const uint8_t* GetPointer(Common::ProcessAddress vaddr) const;
 
     template <typename T>
     const T* GetPointer(Common::ProcessAddress vaddr) const {
@@ -397,7 +397,7 @@ public:
     bool ReadBlockUnsafe(Common::ProcessAddress src_addr, void* dest_buffer, uint64_t size);
     bool ReadBlockUnsafe(uint64_t src_addr, void * dest_buffer, uint64_t size) override;
 
-    const u8* GetSpan(uint64_t src_addr, uint64_t size) const;
+    const uint8_t* GetSpan(uint64_t src_addr, uint64_t size) const;
     uint8_t * GetSpan(uint64_t src_addr, uint64_t size) override;
 
     /**
@@ -506,7 +506,7 @@ public:
      * @param debug Whether or not any pages within the address range should be
      *              marked as debug or non-debug.
      */
-    void MarkRegionDebug(Common::ProcessAddress vaddr, u64 size, bool debug);
+    void MarkRegionDebug(Common::ProcessAddress vaddr, uint64_t size, bool debug);
 
     void SetGPUDirtyManagers(std::span<Core::GPUDirtyMemoryManager> managers);
 

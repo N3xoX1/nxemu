@@ -18,8 +18,8 @@ Renderer::Renderer(Core::System& system_, Manager& manager_, Kernel::KEvent* ren
 
 Result Renderer::Initialize(const AudioRendererParameterInternal& params,
                             Kernel::KTransferMemory* transfer_memory,
-                            const u64 transfer_memory_size, Kernel::KProcess* process_handle,
-                            const u64 applet_resource_user_id, const s32 session_id) {
+                            const uint64_t transfer_memory_size, Kernel::KProcess* process_handle,
+                            const uint64_t applet_resource_user_id, const int32_t session_id) {
     if (params.execution_mode == ExecutionMode::Auto) {
         if (!manager.AddSystem(system)) {
             LOG_ERROR(Service_Audio,
@@ -61,8 +61,8 @@ void Renderer::Stop() {
     system.Stop();
 }
 
-Result Renderer::RequestUpdate(std::span<const u8> input, std::span<u8> performance,
-                               std::span<u8> output) {
+Result Renderer::RequestUpdate(std::span<const uint8_t> input, std::span<uint8_t> performance,
+                               std::span<uint8_t> output) {
     return system.Update(input, performance, output);
 }
 

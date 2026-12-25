@@ -7,7 +7,7 @@
 
 #include "core/audio/renderer/nodes/bit_array.h"
 #include "common/alignment.h"
-#include "yuzu_common/common_types.h"
+#include <cstdint>
 
 namespace AudioCore::Renderer {
 /**
@@ -21,8 +21,8 @@ public:
      * @param count - The number of nodes in the graph.
      * @return The required workbuffer size.
      */
-    static u64 GetWorkBufferSize(u32 count) {
-        return Common::AlignUp(count * count, 0x40) / sizeof(u64);
+    static uint64_t GetWorkBufferSize(uint32_t count) {
+        return Common::AlignUp(count * count, 0x40) / sizeof(uint64_t);
     }
 
     /**
@@ -32,7 +32,7 @@ public:
      * @param node_buffer_size - The size of the workbuffer. Unused.
      * @param count            - The number of nodes in the graph.
      */
-    void Initialize(std::span<u8> buffer, u64 node_buffer_size, u32 count);
+    void Initialize(std::span<uint8_t> buffer, uint64_t node_buffer_size, uint32_t count);
 
     /**
      * Check if a node is connected to another.
@@ -40,7 +40,7 @@ public:
      * @param id             - The node id to check.
      * @param destination_id - Node id to check connection with.
      */
-    bool Connected(u32 id, u32 destination_id) const;
+    bool Connected(uint32_t id, uint32_t destination_id) const;
 
     /**
      * Connect a node to another.
@@ -48,7 +48,7 @@ public:
      * @param id             - The node id to connect.
      * @param destination_id - Destination to connect it to.
      */
-    void Connect(u32 id, u32 destination_id);
+    void Connect(uint32_t id, uint32_t destination_id);
 
     /**
      * Disconnect a node from another.
@@ -56,27 +56,27 @@ public:
      * @param id             - The node id to disconnect.
      * @param destination_id - Destination to disconnect it from.
      */
-    void Disconnect(u32 id, u32 destination_id);
+    void Disconnect(uint32_t id, uint32_t destination_id);
 
     /**
      * Remove all connections for a given node.
      *
      * @param id - The node id to disconnect.
      */
-    void RemoveEdges(u32 id);
+    void RemoveEdges(uint32_t id);
 
     /**
      * Get the number of nodes in the graph.
      *
      * @return Number of nodes.
      */
-    u32 GetNodeCount() const;
+    uint32_t GetNodeCount() const;
 
 private:
     /// Edges for the current graph
     BitArray edges;
     /// Number of nodes (not edges) in the graph
-    u32 count;
+    uint32_t count;
 };
 
 } // namespace AudioCore::Renderer

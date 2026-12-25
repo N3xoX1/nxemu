@@ -12,7 +12,7 @@
 #include <string>
 #include <unordered_map>
 
-#include "yuzu_common/common_types.h"
+#include <cstdint>
 #include "yuzu_common/nvdata.h"
 #include "core/hle/service/kernel_helpers.h"
 #include "core/hle/service/nvdrv/core/container.h"
@@ -73,7 +73,7 @@ public:
     NvResult VerifyFD(DeviceFD fd) const;
 
     std::optional<Devices::SyncpointWaitParams> GetSyncpointWait(
-        DeviceFD fd, Ioctl command, std::span<const u8> input) const;
+        DeviceFD fd, Ioctl command, std::span<const uint8_t> input) const;
 
     Kernel::KEvent& GetDeferralEvent() const {
         return *deferral_event;
@@ -83,21 +83,21 @@ public:
     DeviceFD Open(const std::string& device_name, NvCore::SessionId session_id);
 
     /// Sends an ioctl command to the specified file descriptor.
-    NvResult Ioctl1(DeviceFD fd, Ioctl command, std::span<const u8> input, std::span<u8> output);
+    NvResult Ioctl1(DeviceFD fd, Ioctl command, std::span<const uint8_t> input, std::span<uint8_t> output);
 
-    NvResult Ioctl2(DeviceFD fd, Ioctl command, std::span<const u8> input,
-                    std::span<const u8> inline_input, std::span<u8> output);
+    NvResult Ioctl2(DeviceFD fd, Ioctl command, std::span<const uint8_t> input,
+                    std::span<const uint8_t> inline_input, std::span<uint8_t> output);
 
-    NvResult Ioctl3(DeviceFD fd, Ioctl command, std::span<const u8> input, std::span<u8> output,
-                    std::span<u8> inline_output);
+    NvResult Ioctl3(DeviceFD fd, Ioctl command, std::span<const uint8_t> input, std::span<uint8_t> output,
+                    std::span<uint8_t> inline_output);
 
     /// Closes a device file descriptor and returns operation success.
     NvResult Close(DeviceFD fd);
 
     // The video registry keeps GMMUs alive until shutdown, including after their AS FD closes.
-    void RetainNvMapPinUntilShutdown(u32 handle, std::shared_ptr<void> pin);
+    void RetainNvMapPinUntilShutdown(uint32_t handle, std::shared_ptr<void> pin);
 
-    NvResult QueryEvent(DeviceFD fd, u32 event_id, Kernel::KEvent*& event);
+    NvResult QueryEvent(DeviceFD fd, uint32_t event_id, Kernel::KEvent*& event);
 
     NvCore::Container& GetContainer() {
         return container;
@@ -115,7 +115,7 @@ private:
     using FilesContainerType = std::unordered_map<DeviceFD, std::shared_ptr<Devices::nvdevice>>;
     /// Mapping of file descriptors to the devices they reference.
     FilesContainerType open_files;
-    std::unordered_map<u32, std::shared_ptr<void>> retained_nvmap_pins;
+    std::unordered_map<uint32_t, std::shared_ptr<void>> retained_nvmap_pins;
 
     KernelHelpers::ServiceContext service_context;
 

@@ -20,7 +20,7 @@ bool SystemClockCore::CheckClockSourceMatches() {
     return context.steady_time_point.IdMatches(time_point);
 }
 
-Result SystemClockCore::GetCurrentTime(s64* out_time) const {
+Result SystemClockCore::GetCurrentTime(int64_t* out_time) const {
     R_UNLESS(out_time != nullptr, ResultInvalidArgument);
 
     SystemClockContext context{};
@@ -35,7 +35,7 @@ Result SystemClockCore::GetCurrentTime(s64* out_time) const {
     R_SUCCEED();
 }
 
-Result SystemClockCore::SetCurrentTime(s64 time) {
+Result SystemClockCore::SetCurrentTime(int64_t time) {
     SteadyClockTimePoint time_point{};
     R_TRY(m_steady_clock.GetCurrentTimePoint(time_point));
 

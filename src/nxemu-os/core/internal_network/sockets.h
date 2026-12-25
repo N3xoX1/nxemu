@@ -13,7 +13,7 @@
 #error "Platform not implemented"
 #endif
 
-#include "yuzu_common/common_types.h"
+#include <cstdint>
 #include "core/internal_network/network.h"
 
 // TODO: C++20 Replace std::vector usages with std::span
@@ -56,20 +56,20 @@ public:
 
     virtual Errno Bind(SockAddrIn addr) = 0;
 
-    virtual Errno Listen(s32 backlog) = 0;
+    virtual Errno Listen(int32_t backlog) = 0;
 
     virtual Errno Shutdown(ShutdownHow how) = 0;
 
-    virtual std::pair<s32, Errno> Recv(int flags, std::span<u8> message) = 0;
+    virtual std::pair<int32_t, Errno> Recv(int flags, std::span<uint8_t> message) = 0;
 
-    virtual std::pair<s32, Errno> RecvFrom(int flags, std::span<u8> message, SockAddrIn* addr) = 0;
+    virtual std::pair<int32_t, Errno> RecvFrom(int flags, std::span<uint8_t> message, SockAddrIn* addr) = 0;
 
-    virtual std::pair<s32, Errno> Send(std::span<const u8> message, int flags) = 0;
+    virtual std::pair<int32_t, Errno> Send(std::span<const uint8_t> message, int flags) = 0;
 
-    virtual std::pair<s32, Errno> SendTo(u32 flags, std::span<const u8> message,
+    virtual std::pair<int32_t, Errno> SendTo(uint32_t flags, std::span<const uint8_t> message,
                                          const SockAddrIn* addr) = 0;
 
-    virtual Errno SetLinger(bool enable, u32 linger) = 0;
+    virtual Errno SetLinger(bool enable, uint32_t linger) = 0;
 
     virtual Errno SetReuseAddr(bool enable) = 0;
 
@@ -77,13 +77,13 @@ public:
 
     virtual Errno SetBroadcast(bool enable) = 0;
 
-    virtual Errno SetSndBuf(u32 value) = 0;
+    virtual Errno SetSndBuf(uint32_t value) = 0;
 
-    virtual Errno SetRcvBuf(u32 value) = 0;
+    virtual Errno SetRcvBuf(uint32_t value) = 0;
 
-    virtual Errno SetSndTimeo(u32 value) = 0;
+    virtual Errno SetSndTimeo(uint32_t value) = 0;
 
-    virtual Errno SetRcvTimeo(u32 value) = 0;
+    virtual Errno SetRcvTimeo(uint32_t value) = 0;
 
     virtual Errno SetNonBlock(bool enable) = 0;
 
@@ -124,20 +124,20 @@ public:
 
     Errno Bind(SockAddrIn addr) override;
 
-    Errno Listen(s32 backlog) override;
+    Errno Listen(int32_t backlog) override;
 
     Errno Shutdown(ShutdownHow how) override;
 
-    std::pair<s32, Errno> Recv(int flags, std::span<u8> message) override;
+    std::pair<int32_t, Errno> Recv(int flags, std::span<uint8_t> message) override;
 
-    std::pair<s32, Errno> RecvFrom(int flags, std::span<u8> message, SockAddrIn* addr) override;
+    std::pair<int32_t, Errno> RecvFrom(int flags, std::span<uint8_t> message, SockAddrIn* addr) override;
 
-    std::pair<s32, Errno> Send(std::span<const u8> message, int flags) override;
+    std::pair<int32_t, Errno> Send(std::span<const uint8_t> message, int flags) override;
 
-    std::pair<s32, Errno> SendTo(u32 flags, std::span<const u8> message,
+    std::pair<int32_t, Errno> SendTo(uint32_t flags, std::span<const uint8_t> message,
                                  const SockAddrIn* addr) override;
 
-    Errno SetLinger(bool enable, u32 linger) override;
+    Errno SetLinger(bool enable, uint32_t linger) override;
 
     Errno SetReuseAddr(bool enable) override;
 
@@ -145,13 +145,13 @@ public:
 
     Errno SetBroadcast(bool enable) override;
 
-    Errno SetSndBuf(u32 value) override;
+    Errno SetSndBuf(uint32_t value) override;
 
-    Errno SetRcvBuf(u32 value) override;
+    Errno SetRcvBuf(uint32_t value) override;
 
-    Errno SetSndTimeo(u32 value) override;
+    Errno SetSndTimeo(uint32_t value) override;
 
-    Errno SetRcvTimeo(u32 value) override;
+    Errno SetRcvTimeo(uint32_t value) override;
 
     Errno SetNonBlock(bool enable) override;
 
@@ -171,6 +171,6 @@ private:
     bool is_non_blocking = false;
 };
 
-std::pair<s32, Errno> Poll(std::vector<PollFD>& poll_fds, s32 timeout);
+std::pair<int32_t, Errno> Poll(std::vector<PollFD>& poll_fds, int32_t timeout);
 
 } // namespace Network

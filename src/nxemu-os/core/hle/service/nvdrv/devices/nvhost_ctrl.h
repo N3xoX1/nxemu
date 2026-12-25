@@ -7,7 +7,7 @@
 #include <array>
 #include <vector>
 #include "common/bit_field.h"
-#include "yuzu_common/common_types.h"
+#include <cstdint>
 #include "core/hle/service/nvdrv/devices/nvdevice.h"
 #include "core/hle/service/nvdrv/nvdrv.h"
 
@@ -25,37 +25,37 @@ public:
     ~nvhost_ctrl() override;
 
     std::optional<SyncpointWaitParams> GetSyncpointWait(
-        Ioctl command, std::span<const u8> input) const override;
+        Ioctl command, std::span<const uint8_t> input) const override;
 
-    NvResult Ioctl1(DeviceFD fd, Ioctl command, std::span<const u8> input,
-                    std::span<u8> output) override;
-    NvResult Ioctl2(DeviceFD fd, Ioctl command, std::span<const u8> input,
-                    std::span<const u8> inline_input, std::span<u8> output) override;
-    NvResult Ioctl3(DeviceFD fd, Ioctl command, std::span<const u8> input, std::span<u8> output,
-                    std::span<u8> inline_output) override;
+    NvResult Ioctl1(DeviceFD fd, Ioctl command, std::span<const uint8_t> input,
+                    std::span<uint8_t> output) override;
+    NvResult Ioctl2(DeviceFD fd, Ioctl command, std::span<const uint8_t> input,
+                    std::span<const uint8_t> inline_input, std::span<uint8_t> output) override;
+    NvResult Ioctl3(DeviceFD fd, Ioctl command, std::span<const uint8_t> input, std::span<uint8_t> output,
+                    std::span<uint8_t> inline_output) override;
 
     void OnOpen(NvCore::SessionId session_id, DeviceFD fd) override;
     void OnClose(DeviceFD fd) override;
 
-    Kernel::KEvent* QueryEvent(u32 event_id) override;
+    Kernel::KEvent* QueryEvent(uint32_t event_id) override;
 
     union SyncpointEventValue {
-        u32 raw;
+        uint32_t raw;
 
         union {
-            BitField<0, 4, u32> partial_slot;
-            BitField<4, 28, u32> syncpoint_id;
+            BitField<0, 4, uint32_t> partial_slot;
+            BitField<4, 28, uint32_t> syncpoint_id;
         };
 
         struct {
-            u16 slot;
+            uint16_t slot;
             union {
-                BitField<0, 12, u16> syncpoint_id_for_allocation;
-                BitField<12, 1, u16> event_allocated;
+                BitField<0, 12, uint16_t> syncpoint_id_for_allocation;
+                BitField<12, 1, uint16_t> event_allocated;
             };
         };
     };
-    static_assert(sizeof(SyncpointEventValue) == sizeof(u32));
+    static_assert(sizeof(SyncpointEventValue) == sizeof(uint32_t));
 
 private:
     struct InternalEvent {
@@ -67,13 +67,13 @@ private:
         std::atomic<EventState> status{};
 
         // Tells the NVEvent that it has failed.
-        u32 fails{};
+        uint32_t fails{};
         // When an NVEvent is waiting on GPU interrupt, this is the sync_point
         // associated with it.
-        u32 assigned_syncpt{};
+        uint32_t assigned_syncpt{};
         // This is the value of the GPU interrupt for which the NVEvent is waiting
         // for.
-        u32 assigned_value{};
+        uint32_t assigned_value{};
 
         // Tells if an NVEvent is registered or not
         bool registered{};
@@ -91,15 +91,15 @@ private:
 
     std::unique_lock<std::mutex> NvEventsLock();
 
-    void CreateNvEvent(u32 event_id);
+    void CreateNvEvent(uint32_t event_id);
 
-    void FreeNvEvent(u32 event_id);
+    void FreeNvEvent(uint32_t event_id);
 
-    u32 FindFreeNvEvent(u32 syncpoint_id);
+    uint32_t FindFreeNvEvent(uint32_t syncpoint_id);
 
     std::array<InternalEvent, MaxNvEvents> events{};
     std::mutex events_mutex;
-    u64 events_mask{};
+    uint64_t events_mask{};
 
     struct IocSyncptReadParams {
         u32_le id{};
@@ -200,7 +200,7 @@ private:
     NvResult IocCtrlEventWait(IocCtrlEventWaitParams& params, bool is_allocation);
     NvResult IocCtrlClearEventWait(IocCtrlEventClearParams& params);
 
-    NvResult FreeEvent(u32 slot);
+    NvResult FreeEvent(uint32_t slot);
 
     static void HostActionCallback(uint32_t slot, void * userData);
 

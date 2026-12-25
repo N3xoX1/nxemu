@@ -11,7 +11,7 @@ class Display {
 public:
     constexpr Display() = default;
 
-    void Initialize(u64 id, const DisplayName& display_name) {
+    void Initialize(uint64_t id, const DisplayName& display_name) {
         m_id = id;
         m_display_name = display_name;
         m_is_initialized = true;
@@ -23,7 +23,7 @@ public:
         m_is_initialized = {};
     }
 
-    u64 GetId() const {
+    uint64_t GetId() const {
         return m_id;
     }
 
@@ -36,7 +36,7 @@ public:
     }
 
 private:
-    u64 m_id{};
+    uint64_t m_id{};
     DisplayName m_display_name{};
     bool m_is_initialized{};
 };

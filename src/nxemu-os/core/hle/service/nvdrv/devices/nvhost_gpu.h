@@ -10,7 +10,7 @@
 #include <vector>
 #include "common/bit_field.h"
 #include "yuzu_common/common_funcs.h"
-#include "yuzu_common/common_types.h"
+#include <cstdint>
 #include "yuzu_common/fence.h"
 #include "common/interface_pointer.h"
 #include "yuzu_common/nvdata.h"
@@ -24,7 +24,7 @@ using IChannelStatePtr = InterfacePtr<IChannelState>;
 
 namespace Tegra {
 
-enum class SubmissionMode : u32 {
+enum class SubmissionMode : uint32_t {
     IncreasingOld = 0,
     Increasing = 1,
     NonIncreasingOld = 2,
@@ -34,33 +34,33 @@ enum class SubmissionMode : u32 {
 };
 
 union CommandHeader {
-    u32 argument;
-    BitField<0, 13, u32> method;
-    BitField<0, 24, u32> method_count_;
-    BitField<13, 3, u32> subchannel;
-    BitField<16, 13, u32> arg_count;
-    BitField<16, 13, u32> method_count;
+    uint32_t argument;
+    BitField<0, 13, uint32_t> method;
+    BitField<0, 24, uint32_t> method_count_;
+    BitField<13, 3, uint32_t> subchannel;
+    BitField<16, 13, uint32_t> arg_count;
+    BitField<16, 13, uint32_t> method_count;
     BitField<29, 3, SubmissionMode> mode;
 };
 static_assert(std::is_standard_layout_v<CommandHeader>, "CommandHeader is not standard layout");
-static_assert(sizeof(CommandHeader) == sizeof(u32), "CommandHeader has incorrect size!");
+static_assert(sizeof(CommandHeader) == sizeof(uint32_t), "CommandHeader has incorrect size!");
 
 struct CommandListHeader {
     union {
-        u64 raw;
-        BitField<0, 1, u64> conditional_fetch;
-        BitField<40, 1, u64> is_privileged;
-        BitField<41, 1, u64> is_non_main;
-        BitField<42, 21, u64> size;
-        BitField<63, 1, u64> sync;
+        uint64_t raw;
+        BitField<0, 1, uint64_t> conditional_fetch;
+        BitField<40, 1, uint64_t> is_privileged;
+        BitField<41, 1, uint64_t> is_non_main;
+        BitField<42, 21, uint64_t> size;
+        BitField<63, 1, uint64_t> sync;
     };
 
-    [[nodiscard]] GPUVAddr Address() const {
+    [[nodiscard]] uint64_t Address() const {
         // GP_ENTRY0 bits 0-1 are not part of the byte address.
-        return static_cast<GPUVAddr>(raw & 0xFFFFFFFFFCULL);
+        return static_cast<uint64_t>(raw & 0xFFFFFFFFFCULL);
     }
 };
-static_assert(sizeof(CommandListHeader) == sizeof(u64), "CommandListHeader is incorrect size");
+static_assert(sizeof(CommandListHeader) == sizeof(uint64_t), "CommandListHeader is incorrect size");
 
 struct CommandList final {
     CommandList() = default;
@@ -100,22 +100,22 @@ public:
                         NvCore::Container& core);
     ~nvhost_gpu() override;
 
-    NvResult Ioctl1(DeviceFD fd, Ioctl command, std::span<const u8> input,
-                    std::span<u8> output) override;
-    NvResult Ioctl2(DeviceFD fd, Ioctl command, std::span<const u8> input,
-                    std::span<const u8> inline_input, std::span<u8> output) override;
-    NvResult Ioctl3(DeviceFD fd, Ioctl command, std::span<const u8> input, std::span<u8> output,
-                    std::span<u8> inline_output) override;
+    NvResult Ioctl1(DeviceFD fd, Ioctl command, std::span<const uint8_t> input,
+                    std::span<uint8_t> output) override;
+    NvResult Ioctl2(DeviceFD fd, Ioctl command, std::span<const uint8_t> input,
+                    std::span<const uint8_t> inline_input, std::span<uint8_t> output) override;
+    NvResult Ioctl3(DeviceFD fd, Ioctl command, std::span<const uint8_t> input, std::span<uint8_t> output,
+                    std::span<uint8_t> inline_output) override;
 
     void OnOpen(NvCore::SessionId session_id, DeviceFD fd) override;
     void OnClose(DeviceFD fd) override;
 
-    Kernel::KEvent* QueryEvent(u32 event_id) override;
+    Kernel::KEvent* QueryEvent(uint32_t event_id) override;
 
 private:
     friend class nvhost_as_gpu;
 
-    enum class ChannelPriority : u32 {
+    enum class ChannelPriority : uint32_t {
         Low = 0x32,
         Medium = 0x64,
         High = 0x96,
@@ -225,8 +225,8 @@ private:
                   "IoctlSubmitGpfifo is incorrect size");
 
     struct IoctlGetWaitbase {
-        u32 unknown{}; // seems to be ignored? Nintendo added this
-        u32 value{};
+        uint32_t unknown{}; // seems to be ignored? Nintendo added this
+        uint32_t value{};
     };
     static_assert(sizeof(IoctlGetWaitbase) == 8, "IoctlGetWaitbase is incorrect size");
 
@@ -267,7 +267,7 @@ private:
     IChannelStatePtr channel_state;
     std::atomic_bool address_space_bound{};
     std::unordered_map<DeviceFD, std::weak_ptr<NvCore::Session>> sessions;
-    u32 channel_syncpoint;
+    uint32_t channel_syncpoint;
     std::mutex channel_mutex;
 
     // Events

@@ -199,7 +199,7 @@ public:
     void SetCurrentEmuThread(KThread* thread);
 
     /// Gets the current host_thread handle.
-    u32 GetCurrentHostThreadID() const;
+    uint32_t GetCurrentHostThreadID() const;
 
     /// Register the current thread as a CPU Core Thread.
     void RegisterCoreThread(std::size_t core_id);
@@ -302,16 +302,16 @@ private:
     friend class KThread;
 
     /// Creates a new object ID, incrementing the internal object ID counter.
-    u32 CreateNewObjectID();
+    uint32_t CreateNewObjectID();
 
     /// Creates a new process ID, incrementing the internal process ID counter;
-    u64 CreateNewKernelProcessID();
+    uint64_t CreateNewKernelProcessID();
 
     /// Creates a new process ID, incrementing the internal process ID counter;
-    u64 CreateNewUserProcessID();
+    uint64_t CreateNewUserProcessID();
 
     /// Creates a new thread ID, incrementing the internal thread ID counter.
-    u64 CreateNewThreadID();
+    uint64_t CreateNewThreadID();
 
     /// Provides a reference to the global handle table.
     KHandleTable& GlobalHandleTable();

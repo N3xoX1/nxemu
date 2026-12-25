@@ -17,7 +17,7 @@ public:
         KScopedDisableDispatch dd{m_kernel};
         KScopedSpinLock lk{m_lock};
 
-        if (const s64 task_time = task->GetTime(); task_time > 0) {
+        if (const int64_t task_time = task->GetTime(); task_time > 0) {
             this->RemoveTaskFromTree(task);
         }
     }
@@ -27,7 +27,7 @@ protected:
         return m_lock;
     }
 
-    s64 DoInterruptTaskImpl(s64 cur_time) {
+    int64_t DoInterruptTaskImpl(int64_t cur_time) {
         // We want to handle all tasks, returning the next time that a task is scheduled.
         while (true) {
             // Get the next task. If there isn't one, return 0.
@@ -37,7 +37,7 @@ protected:
             }
 
             // If the task needs to be done in the future, do it in the future and not now.
-            if (const s64 task_time = task->GetTime(); task_time > cur_time) {
+            if (const int64_t task_time = task->GetTime(); task_time > cur_time) {
                 return task_time;
             }
 
@@ -49,7 +49,7 @@ protected:
         }
     }
 
-    bool RegisterAbsoluteTaskImpl(KTimerTask* task, s64 task_time) {
+    bool RegisterAbsoluteTaskImpl(KTimerTask* task, int64_t task_time) {
         ASSERT(task_time > 0);
 
         // Set the task's time, and insert it into our tree.

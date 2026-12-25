@@ -6,7 +6,7 @@
 #include "core/hle/result.h"
 #include "core/hle/service/am/frontend/applet_software_keyboard_types.h"
 #include "core/hle/service/am/frontend/applets.h"
-#include "yuzu_common/common_types.h"
+#include <cstdint>
 #include <atomic>
 #include <mutex>
 #include <nxemu-module-spec/operating_system.h>
@@ -54,7 +54,7 @@ public:
      * @param submitted_text UTF-16 encoded string
      * @param cursor_position The current position of the text cursor
      */
-    void SubmitTextInline(SwkbdReplyType reply_type, std::u16string submitted_text, s32 cursor_position);
+    void SubmitTextInline(SwkbdReplyType reply_type, std::u16string submitted_text, int32_t cursor_position);
 
 private:
     /// Initializes the normal software keyboard.
@@ -122,16 +122,16 @@ private:
 
     // Inline Software Keyboard Requests
 
-    void RequestFinalize(const std::vector<u8> & request_data);
-    void RequestSetUserWordInfo(const std::vector<u8> & request_data);
-    void RequestSetCustomizeDic(const std::vector<u8> & request_data);
-    void RequestCalc(const std::vector<u8> & request_data);
+    void RequestFinalize(const std::vector<uint8_t> & request_data);
+    void RequestSetUserWordInfo(const std::vector<uint8_t> & request_data);
+    void RequestSetCustomizeDic(const std::vector<uint8_t> & request_data);
+    void RequestCalc(const std::vector<uint8_t> & request_data);
     void RequestCalcOld();
     void RequestCalcNew();
-    void RequestSetCustomizedDictionaries(const std::vector<u8> & request_data);
-    void RequestUnsetCustomizedDictionaries(const std::vector<u8> & request_data);
-    void RequestSetChangedStringV2Flag(const std::vector<u8> & request_data);
-    void RequestSetMovedCursorV2Flag(const std::vector<u8> & request_data);
+    void RequestSetCustomizedDictionaries(const std::vector<uint8_t> & request_data);
+    void RequestUnsetCustomizedDictionaries(const std::vector<uint8_t> & request_data);
+    void RequestSetChangedStringV2Flag(const std::vector<uint8_t> & request_data);
+    void RequestSetMovedCursorV2Flag(const std::vector<uint8_t> & request_data);
 
     // Inline Software Keyboard Replies
 
@@ -176,7 +176,7 @@ private:
     bool use_changed_string_v2{false};
     bool use_moved_cursor_v2{false};
     bool inline_use_utf8{false};
-    s32 current_cursor_position{};
+    int32_t current_cursor_position{};
 
     std::u16string current_text;
 

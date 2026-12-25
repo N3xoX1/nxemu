@@ -31,20 +31,20 @@ void IFile::ReadWithTiming(HLERequestContext& ctx) {
     ReplyWithStorageReadTiming(system, ctx, [&] { CmifReplyWrap<true, &IFile::Read>(ctx); });
 }
 
-Result IFile::Read(FileSys::ReadOption option, Out<s64> out_size, s64 offset, const OutBuffer<BufferAttr_HipcMapAlias | BufferAttr_HipcMapTransferAllowsNonSecure> out_buffer, s64 size)
+Result IFile::Read(FileSys::ReadOption option, Out<int64_t> out_size, int64_t offset, const OutBuffer<BufferAttr_HipcMapAlias | BufferAttr_HipcMapTransferAllowsNonSecure> out_buffer, int64_t size)
 {
     LOG_DEBUG(Service_FS, "called, option={}, offset=0x{:X}, length={}", option.value, offset, size);
-    R_UNLESS(size >= 0 && static_cast<u64>(size) <= out_buffer.size(), FileSys::ResultInvalidSize);
+    R_UNLESS(size >= 0 && static_cast<uint64_t>(size) <= out_buffer.size(), FileSys::ResultInvalidSize);
 
     // Read the data from the Storage backend
     R_RETURN(backend->Read(reinterpret_cast<size_t*>(out_size.Get()), offset, out_buffer.data(), size));
 }
 
-Result IFile::Write(const InBuffer<BufferAttr_HipcMapAlias | BufferAttr_HipcMapTransferAllowsNonSecure> buffer, FileSys::WriteOption option, s64 offset, s64 size)
+Result IFile::Write(const InBuffer<BufferAttr_HipcMapAlias | BufferAttr_HipcMapTransferAllowsNonSecure> buffer, FileSys::WriteOption option, int64_t offset, int64_t size)
 {
     LOG_DEBUG(Service_FS, "called, option={}, offset=0x{:X}, length={}", option.value, offset, size);
     // The size comes from the guest: past the buffer it sent, the write would read host memory.
-    R_UNLESS(size >= 0 && static_cast<u64>(size) <= buffer.size(), FileSys::ResultInvalidSize);
+    R_UNLESS(size >= 0 && static_cast<uint64_t>(size) <= buffer.size(), FileSys::ResultInvalidSize);
     NoteFileSystemWrite();
     R_RETURN(backend->Write(offset, buffer.data(), size, option));
 }
@@ -56,14 +56,14 @@ Result IFile::Flush()
     R_RETURN(backend->Flush());
 }
 
-Result IFile::SetSize(s64 size)
+Result IFile::SetSize(int64_t size)
 {
     LOG_DEBUG(Service_FS, "called, size={}", size);
     NoteFileSystemWrite();
     R_RETURN(backend->SetSize(size));
 }
 
-Result IFile::GetSize(Out<s64> out_size)
+Result IFile::GetSize(Out<int64_t> out_size)
 {
     LOG_DEBUG(Service_FS, "called");
 

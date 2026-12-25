@@ -10,7 +10,7 @@
 #include <mutex>
 #include <string>
 #include <nxemu-module-spec/system_loader.h>
-#include <yuzu_common/common_types.h>
+#include <cstdint>
 #include <yuzu_common/fs/filesystem_interfaces.h>
 
 namespace Core
@@ -53,7 +53,7 @@ public:
      * @param size The size of the new file, filled with zeroes
      * @return Result of the operation
      */
-    Result CreateFile(const std::string & path, u64 size) const;
+    Result CreateFile(const std::string & path, uint64_t size) const;
 
     /**
      * Delete a file specified by its path

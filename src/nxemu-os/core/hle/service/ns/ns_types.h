@@ -5,11 +5,12 @@
 
 #include "yuzu_common/common_funcs.h"
 #include "common/uuid.h"
-#include "yuzu_common/common_types.h"
+#include <array>
+#include <cstdint>
 
 namespace Service::NS {
 
-enum class ApplicationRecordType : u8 {
+enum class ApplicationRecordType : uint8_t {
     Installing = 2,
     Installed = 3,
     GameCardNotInserted = 5,
@@ -17,50 +18,50 @@ enum class ApplicationRecordType : u8 {
     GameCard = 16,
 };
 
-enum class ApplicationControlSource : u8 {
+enum class ApplicationControlSource : uint8_t {
     CacheOnly = 0,
     Storage = 1,
     StorageOnly = 2,
 };
 
-enum class BackgroundNetworkUpdateState : u8 {
+enum class BackgroundNetworkUpdateState : uint8_t {
     None,
     InProgress,
     Ready,
 };
 
 struct ApplicationRecord {
-    u64 application_id;
+    uint64_t application_id;
     ApplicationRecordType type;
-    u8 unknown;
+    uint8_t unknown;
     INSERT_PADDING_BYTES_NOINIT(0x6);
-    u8 unknown2;
+    uint8_t unknown2;
     INSERT_PADDING_BYTES_NOINIT(0x7);
 };
 static_assert(sizeof(ApplicationRecord) == 0x18, "ApplicationRecord has incorrect size.");
 
 /// ApplicationView
 struct ApplicationView {
-    u64 application_id;           ///< ApplicationId.
-    u32 unk;                      ///< Unknown.
-    u32 flags;                    ///< Flags.
-    std::array<u8, 0x10> unk_x10; ///< Unknown.
-    u32 unk_x20;                  ///< Unknown.
-    u16 unk_x24;                  ///< Unknown.
-    std::array<u8, 0x2> unk_x26;  ///< Unknown.
-    std::array<u8, 0x8> unk_x28;  ///< Unknown.
-    std::array<u8, 0x10> unk_x30; ///< Unknown.
-    u32 unk_x40;                  ///< Unknown.
-    u8 unk_x44;                   ///< Unknown.
-    std::array<u8, 0xb> unk_x45;  ///< Unknown.
+    uint64_t application_id;           ///< ApplicationId.
+    uint32_t unk;                      ///< Unknown.
+    uint32_t flags;                    ///< Flags.
+    std::array<uint8_t, 0x10> unk_x10; ///< Unknown.
+    uint32_t unk_x20;                  ///< Unknown.
+    uint16_t unk_x24;                  ///< Unknown.
+    std::array<uint8_t, 0x2> unk_x26;  ///< Unknown.
+    std::array<uint8_t, 0x8> unk_x28;  ///< Unknown.
+    std::array<uint8_t, 0x10> unk_x30; ///< Unknown.
+    uint32_t unk_x40;                  ///< Unknown.
+    uint8_t unk_x44;                   ///< Unknown.
+    std::array<uint8_t, 0xb> unk_x45;  ///< Unknown.
 };
 static_assert(sizeof(ApplicationView) == 0x50, "ApplicationView has incorrect size.");
 
 struct ApplicationRightsOnClient {
-    u64 application_id;
+    uint64_t application_id;
     Common::UUID uid;
-    u8 flags;
-    u8 flags2;
+    uint8_t flags;
+    uint8_t flags2;
     INSERT_PADDING_BYTES_NOINIT(0x6);
 };
 static_assert(sizeof(ApplicationRightsOnClient) == 0x20,
@@ -68,12 +69,12 @@ static_assert(sizeof(ApplicationRightsOnClient) == 0x20,
 
 /// NsPromotionInfo
 struct PromotionInfo {
-    u64 start_timestamp; ///< POSIX timestamp for the promotion start.
-    u64 end_timestamp;   ///< POSIX timestamp for the promotion end.
-    s64 remaining_time;  ///< Remaining time until the promotion ends, in nanoseconds
+    uint64_t start_timestamp; ///< POSIX timestamp for the promotion start.
+    uint64_t end_timestamp;   ///< POSIX timestamp for the promotion end.
+    int64_t remaining_time;  ///< Remaining time until the promotion ends, in nanoseconds
                          ///< ({end_timestamp - current_time} converted to nanoseconds).
     INSERT_PADDING_BYTES_NOINIT(0x4);
-    u8 flags; ///< Flags. Bit0: whether the PromotionInfo is valid (including bit1). Bit1 clear:
+    uint8_t flags; ///< Flags. Bit0: whether the PromotionInfo is valid (including bit1). Bit1 clear:
               ///< remaining_time is set.
     INSERT_PADDING_BYTES_NOINIT(0x3);
 };
@@ -88,8 +89,8 @@ static_assert(sizeof(ApplicationViewWithPromotionInfo) == 0x70,
               "ApplicationViewWithPromotionInfo has incorrect size.");
 
 struct ContentPath {
-    u8 file_system_proxy_type;
-    u64 program_id;
+    uint8_t file_system_proxy_type;
+    uint64_t program_id;
 };
 static_assert(sizeof(ContentPath) == 0x10, "ContentPath has incorrect size.");
 

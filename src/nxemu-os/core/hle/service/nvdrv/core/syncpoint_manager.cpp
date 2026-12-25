@@ -9,8 +9,8 @@
 namespace Service::Nvidia::NvCore {
 
 SyncpointManager::SyncpointManager(IVideo & video_) : video{video_} {
-    constexpr u32 VBlank0SyncpointId{26};
-    constexpr u32 VBlank1SyncpointId{27};
+    constexpr uint32_t VBlank0SyncpointId{26};
+    constexpr uint32_t VBlank1SyncpointId{27};
 
     // Reserve both vblank syncpoints as client managed as they use Continuous Mode
     // Refer to section 14.3.5.3 of the TRM for more information on Continuous Mode
@@ -18,7 +18,7 @@ SyncpointManager::SyncpointManager(IVideo & video_) : video{video_} {
     ReserveSyncpoint(VBlank0SyncpointId, true);
     ReserveSyncpoint(VBlank1SyncpointId, true);
 
-    for (u32 syncpoint_id : channel_syncpoints) {
+    for (uint32_t syncpoint_id : channel_syncpoints) {
         if (syncpoint_id) {
             ReserveSyncpoint(syncpoint_id, false);
         }
@@ -27,7 +27,7 @@ SyncpointManager::SyncpointManager(IVideo & video_) : video{video_} {
 
 SyncpointManager::~SyncpointManager() = default;
 
-u32 SyncpointManager::ReserveSyncpoint(u32 id, bool client_managed) {
+uint32_t SyncpointManager::ReserveSyncpoint(uint32_t id, bool client_managed) {
     auto& syncpoint = syncpoints.at(id);
 
     if (syncpoint.reserved) {
@@ -41,8 +41,8 @@ u32 SyncpointManager::ReserveSyncpoint(u32 id, bool client_managed) {
     return id;
 }
 
-u32 SyncpointManager::FindFreeSyncpoint() {
-    for (u32 i{1}; i < syncpoints.size(); i++) {
+uint32_t SyncpointManager::FindFreeSyncpoint() {
+    for (uint32_t i{1}; i < syncpoints.size(); i++) {
         if (!syncpoints[i].reserved) {
             return i;
         }
@@ -51,16 +51,16 @@ u32 SyncpointManager::FindFreeSyncpoint() {
     return 0;
 }
 
-u32 SyncpointManager::AllocateSyncpoint(bool client_managed) {
+uint32_t SyncpointManager::AllocateSyncpoint(bool client_managed) {
     std::lock_guard lock(reservation_lock);
-    const u32 id = FindFreeSyncpoint();
+    const uint32_t id = FindFreeSyncpoint();
     if (id == 0) {
         return 0;
     }
     return ReserveSyncpoint(id, client_managed);
 }
 
-void SyncpointManager::FreeSyncpoint(u32 id) {
+void SyncpointManager::FreeSyncpoint(uint32_t id) {
     if (id == 0) {
         return;
     }
@@ -71,23 +71,23 @@ void SyncpointManager::FreeSyncpoint(u32 id) {
     syncpoint.reserved = false;
 }
 
-bool SyncpointManager::IsSyncpointAllocated(u32 id) const {
+bool SyncpointManager::IsSyncpointAllocated(uint32_t id) const {
     return (id < SyncpointCount) && syncpoints[id].reserved;
 }
 
-bool SyncpointManager::HasSyncpointExpired(u32 id, u32 threshold) const {
+bool SyncpointManager::HasSyncpointExpired(uint32_t id, uint32_t threshold) const {
     const SyncpointInfo& syncpoint{syncpoints.at(id)};
 
     // If the interface manages counters then we don't keep track of the maximum value as it handles
     // sanity checking the values then
     if (syncpoint.interface_managed) {
-        return static_cast<s32>(syncpoint.counter_min - threshold) >= 0;
+        return static_cast<int32_t>(syncpoint.counter_min - threshold) >= 0;
     } else {
         return (syncpoint.counter_max - threshold) >= (syncpoint.counter_min - threshold);
     }
 }
 
-u32 SyncpointManager::IncrementSyncpointMaxExt(u32 id, u32 amount) {
+uint32_t SyncpointManager::IncrementSyncpointMaxExt(uint32_t id, uint32_t amount) {
     auto& syncpoint = syncpoints.at(id);
 
     if (!syncpoint.reserved) {
@@ -98,7 +98,7 @@ u32 SyncpointManager::IncrementSyncpointMaxExt(u32 id, u32 amount) {
     return syncpoint.counter_max += amount;
 }
 
-void SyncpointManager::IncrementSyncpoint(u32 id) {
+void SyncpointManager::IncrementSyncpoint(uint32_t id) {
     auto& syncpoint = syncpoints.at(id);
 
     if (syncpoint.interface_managed) {
@@ -108,17 +108,17 @@ void SyncpointManager::IncrementSyncpoint(u32 id) {
     video.HostSyncpointIncrement(id);
 }
 
-u32 SyncpointManager::ReadSyncpointValue(u32 id) {
+uint32_t SyncpointManager::ReadSyncpointValue(uint32_t id) {
     auto& syncpoint = syncpoints.at(id);
     syncpoint.counter_min = video.HostSyncpointValue(id);
     return syncpoint.counter_min;
 }
 
-u32 SyncpointManager::ReadSyncpointMaxValue(u32 id) const {
+uint32_t SyncpointManager::ReadSyncpointMaxValue(uint32_t id) const {
     return syncpoints.at(id).counter_max.load(std::memory_order_acquire);
 }
 
-bool SyncpointManager::PollSyncpoint(u32 id, u32 threshold, u32* value) {
+bool SyncpointManager::PollSyncpoint(uint32_t id, uint32_t threshold, uint32_t* value) {
     if (value) {
         *value = 0;
     }
@@ -130,7 +130,7 @@ bool SyncpointManager::PollSyncpoint(u32 id, u32 threshold, u32* value) {
         return true;
     }
 
-    const u32 current = UpdateMin(id);
+    const uint32_t current = UpdateMin(id);
     if (HasSyncpointExpired(id, threshold)) {
         if (value) {
             *value = current;
@@ -141,18 +141,18 @@ bool SyncpointManager::PollSyncpoint(u32 id, u32 threshold, u32* value) {
     return false;
 }
 
-u32 SyncpointManager::ReadSyncpointMinValue(u32 id) {
+uint32_t SyncpointManager::ReadSyncpointMinValue(uint32_t id) {
     return syncpoints.at(id).counter_min;
 }
 
-u32 SyncpointManager::UpdateMin(u32 id) {
+uint32_t SyncpointManager::UpdateMin(uint32_t id) {
     auto& syncpoint = syncpoints.at(id);
 
     syncpoint.counter_min = video.HostSyncpointValue(id);
     return syncpoint.counter_min;
 }
 
-NvFence SyncpointManager::GetSyncpointFence(u32 id) {
+NvFence SyncpointManager::GetSyncpointFence(uint32_t id) {
     auto& syncpoint = syncpoints.at(id);
 
     if (!syncpoint.reserved) {
@@ -161,7 +161,7 @@ NvFence SyncpointManager::GetSyncpointFence(u32 id) {
     }
 
     return {
-        .id = static_cast<s32>(id),
+        .id = static_cast<int32_t>(id),
         .value = syncpoint.counter_max,
     };
 }

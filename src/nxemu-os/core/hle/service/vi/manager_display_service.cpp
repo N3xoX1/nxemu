@@ -112,8 +112,8 @@ IManagerDisplayService::IManagerDisplayService(
 IManagerDisplayService::~IManagerDisplayService() = default;
 
 Result IManagerDisplayService::CreateSharedLayerSession(Kernel::KProcess* owner_process,
-                                                        u64* out_buffer_id, u64* out_layer_handle,
-                                                        u64 display_id, bool enable_blending) {
+                                                        uint64_t* out_buffer_id, uint64_t* out_layer_handle,
+                                                        uint64_t display_id, bool enable_blending) {
     R_RETURN(m_container->GetSharedBufferManager()->CreateSession(
         owner_process, out_buffer_id, out_layer_handle, display_id, enable_blending));
 }
@@ -122,48 +122,48 @@ void IManagerDisplayService::DestroySharedLayerSession(Kernel::KProcess* owner_p
     m_container->GetSharedBufferManager()->DestroySession(owner_process);
 }
 
-Result IManagerDisplayService::SetLayerBlending(bool enabled, u64 layer_id) {
+Result IManagerDisplayService::SetLayerBlending(bool enabled, uint64_t layer_id) {
     R_RETURN(m_container->SetLayerBlending(layer_id, enabled));
 }
 
-Result IManagerDisplayService::GetDisplayResolution(Out<s64> out_width, Out<s64> out_height,
-                                                      u64 display_id) {
+Result IManagerDisplayService::GetDisplayResolution(Out<int64_t> out_width, Out<int64_t> out_height,
+                                                      uint64_t display_id) {
     LOG_DEBUG(Service_VI, "called. display_id={}", display_id);
 
     const bool is_docked =
         osSettings.use_docked_mode == DockedMode::Docked;
-    *out_width = static_cast<s64>(is_docked ? DisplayResolution::DockedWidth
+    *out_width = static_cast<int64_t>(is_docked ? DisplayResolution::DockedWidth
                                              : DisplayResolution::UndockedWidth);
-    *out_height = static_cast<s64>(is_docked ? DisplayResolution::DockedHeight
+    *out_height = static_cast<int64_t>(is_docked ? DisplayResolution::DockedHeight
                                               : DisplayResolution::UndockedHeight);
     R_SUCCEED();
 }
 
-Result IManagerDisplayService::CreateManagedLayer(Out<u64> out_layer_id, u32 flags, u64 display_id,
+Result IManagerDisplayService::CreateManagedLayer(Out<uint64_t> out_layer_id, uint32_t flags, uint64_t display_id,
                                                   AppletResourceUserId aruid) {
     LOG_DEBUG(Service_VI, "called. flags={}, display={}, aruid={}", flags, display_id, aruid.pid);
     R_RETURN(m_container->CreateManagedLayer(out_layer_id, display_id, aruid.pid));
 }
 
-Result IManagerDisplayService::DestroyManagedLayer(u64 layer_id) {
+Result IManagerDisplayService::DestroyManagedLayer(uint64_t layer_id) {
     LOG_DEBUG(Service_VI, "called. layer_id={}", layer_id);
     R_RETURN(m_container->DestroyManagedLayer(layer_id));
 }
 
 Result IManagerDisplayService::CreateStrayLayer(
-    Out<u64> out_layer_id, Out<u64> out_size,
-    OutBuffer<BufferAttr_HipcMapAlias> out_native_window, u32 flags, u64 display_id) {
+    Out<uint64_t> out_layer_id, Out<uint64_t> out_size,
+    OutBuffer<BufferAttr_HipcMapAlias> out_native_window, uint32_t flags, uint64_t display_id) {
     LOG_DEBUG(Service_VI, "called. flags={}, display_id={}", flags, display_id);
     R_RETURN(m_application_service->CreateStrayLayer(out_layer_id, out_size, out_native_window,
                                                       flags, display_id));
 }
 
-Result IManagerDisplayService::AddToLayerStack(u32 stack_id, u64 layer_id) {
+Result IManagerDisplayService::AddToLayerStack(uint32_t stack_id, uint64_t layer_id) {
     LOG_WARNING(Service_VI, "(STUBBED) called. stack_id={}, layer_id={}", stack_id, layer_id);
     R_SUCCEED();
 }
 
-Result IManagerDisplayService::SetLayerVisibility(bool visible, u64 layer_id) {
+Result IManagerDisplayService::SetLayerVisibility(bool visible, uint64_t layer_id) {
     LOG_DEBUG(Service_VI, "called, layer_id={}, visible={}", layer_id, visible);
     R_RETURN(m_container->SetLayerVisibility(layer_id, visible));
 }

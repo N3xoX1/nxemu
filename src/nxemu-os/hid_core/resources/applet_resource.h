@@ -8,7 +8,7 @@
 #include <mutex>
 
 #include "common/bit_field.h"
-#include "yuzu_common/common_types.h"
+#include <cstdint>
 #include "core/hle/result.h"
 #include "hid_core/resources/shared_memory_holder.h"
 
@@ -27,9 +27,9 @@ class AppletResource;
 class NPadResource;
 
 static constexpr std::size_t AruidIndexMax = 0x20;
-static constexpr u64 SystemAruid = 0;
+static constexpr uint64_t SystemAruid = 0;
 
-enum class RegistrationStatus : u32 {
+enum class RegistrationStatus : uint32_t {
     None,
     Initialized,
     PendingDelete,
@@ -37,28 +37,28 @@ enum class RegistrationStatus : u32 {
 
 struct DataStatusFlag {
     union {
-        u32 raw{};
+        uint32_t raw{};
 
-        BitField<0, 1, u32> is_initialized;
-        BitField<1, 1, u32> is_assigned;
-        BitField<16, 1, u32> enable_pad_input;
-        BitField<17, 1, u32> enable_six_axis_sensor;
-        BitField<18, 1, u32> bit_18;
-        BitField<19, 1, u32> is_palma_connectable;
-        BitField<20, 1, u32> enable_palma_boost_mode;
-        BitField<21, 1, u32> enable_touchscreen;
+        BitField<0, 1, uint32_t> is_initialized;
+        BitField<1, 1, uint32_t> is_assigned;
+        BitField<16, 1, uint32_t> enable_pad_input;
+        BitField<17, 1, uint32_t> enable_six_axis_sensor;
+        BitField<18, 1, uint32_t> bit_18;
+        BitField<19, 1, uint32_t> is_palma_connectable;
+        BitField<20, 1, uint32_t> enable_palma_boost_mode;
+        BitField<21, 1, uint32_t> enable_touchscreen;
     };
 };
 
 struct AruidRegisterList {
     std::array<RegistrationStatus, AruidIndexMax> flag{};
-    std::array<u64, AruidIndexMax> aruid{};
+    std::array<uint64_t, AruidIndexMax> aruid{};
 };
 static_assert(sizeof(AruidRegisterList) == 0x180, "AruidRegisterList is an invalid size");
 
 struct AruidData {
     DataStatusFlag flag{};
-    u64 aruid{};
+    uint64_t aruid{};
     SharedMemoryFormat* shared_memory_format{nullptr};
 };
 
@@ -84,43 +84,43 @@ public:
     explicit AppletResource(Core::System& system_);
     ~AppletResource();
 
-    Result CreateAppletResource(u64 aruid);
+    Result CreateAppletResource(uint64_t aruid);
 
-    Result RegisterAppletResourceUserId(u64 aruid, bool enable_input);
-    void UnregisterAppletResourceUserId(u64 aruid);
+    Result RegisterAppletResourceUserId(uint64_t aruid, bool enable_input);
+    void UnregisterAppletResourceUserId(uint64_t aruid);
 
-    void FreeAppletResourceId(u64 aruid);
+    void FreeAppletResourceId(uint64_t aruid);
 
-    u64 GetActiveAruid();
-    Result GetSharedMemoryHandle(Kernel::KSharedMemory** out_handle, u64 aruid);
-    Result GetSharedMemoryFormat(SharedMemoryFormat** out_shared_memory_format, u64 aruid);
-    AruidData* GetAruidData(u64 aruid);
+    uint64_t GetActiveAruid();
+    Result GetSharedMemoryHandle(Kernel::KSharedMemory** out_handle, uint64_t aruid);
+    Result GetSharedMemoryFormat(SharedMemoryFormat** out_shared_memory_format, uint64_t aruid);
+    AruidData* GetAruidData(uint64_t aruid);
     AruidData* GetAruidDataByIndex(std::size_t aruid_index);
 
-    bool IsVibrationAruidActive(u64 aruid) const;
+    bool IsVibrationAruidActive(uint64_t aruid) const;
 
-    u64 GetIndexFromAruid(u64 aruid);
+    uint64_t GetIndexFromAruid(uint64_t aruid);
 
     Result DestroySevenSixAxisTransferMemory();
 
-    void EnableInput(u64 aruid, bool is_enabled);
-    bool SetAruidValidForVibration(u64 aruid, bool is_enabled);
-    void EnableSixAxisSensor(u64 aruid, bool is_enabled);
-    void EnablePadInput(u64 aruid, bool is_enabled);
-    void EnableTouchScreen(u64 aruid, bool is_enabled);
-    void SetIsPalmaConnectable(u64 aruid, bool is_connectable);
-    void EnablePalmaBoostMode(u64 aruid, bool is_enabled);
+    void EnableInput(uint64_t aruid, bool is_enabled);
+    bool SetAruidValidForVibration(uint64_t aruid, bool is_enabled);
+    void EnableSixAxisSensor(uint64_t aruid, bool is_enabled);
+    void EnablePadInput(uint64_t aruid, bool is_enabled);
+    void EnableTouchScreen(uint64_t aruid, bool is_enabled);
+    void SetIsPalmaConnectable(uint64_t aruid, bool is_connectable);
+    void EnablePalmaBoostMode(uint64_t aruid, bool is_enabled);
 
     Result RegisterCoreAppletResource();
     Result UnregisterCoreAppletResource();
 
 private:
-    u64 active_aruid{};
+    uint64_t active_aruid{};
     AruidRegisterList registration_list{};
     std::array<AruidData, AruidIndexMax> data{};
     std::array<SharedMemoryHolder, AruidIndexMax> shared_memory_holder{};
-    s32 ref_counter{};
-    u64 active_vibration_aruid;
+    int32_t ref_counter{};
+    uint64_t active_vibration_aruid;
 
     Core::System& system;
 };

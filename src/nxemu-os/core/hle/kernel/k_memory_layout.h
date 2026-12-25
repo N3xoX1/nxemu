@@ -7,7 +7,7 @@
 
 #include "common/alignment.h"
 #include "common/literals.h"
-#include "yuzu_common/common_types.h"
+#include <cstdint>
 #include "core/device_memory.h"
 #include "core/hle/kernel/k_memory_region.h"
 #include "core/hle/kernel/k_memory_region_type.h"
@@ -128,13 +128,13 @@ public:
         return Find(address, GetPhysicalLinearMemoryRegionTree());
     }
 
-    KVirtualAddress GetMainStackTopAddress(s32 core_id) const {
+    KVirtualAddress GetMainStackTopAddress(int32_t core_id) const {
         return GetStackTopAddress(core_id, KMemoryRegionType_KernelMiscMainStack);
     }
-    KVirtualAddress GetIdleStackTopAddress(s32 core_id) const {
+    KVirtualAddress GetIdleStackTopAddress(int32_t core_id) const {
         return GetStackTopAddress(core_id, KMemoryRegionType_KernelMiscIdleStack);
     }
-    KVirtualAddress GetExceptionStackTopAddress(s32 core_id) const {
+    KVirtualAddress GetExceptionStackTopAddress(int32_t core_id) const {
         return GetStackTopAddress(core_id, KMemoryRegionType_KernelMiscExceptionStack);
     }
 
@@ -356,7 +356,7 @@ private:
     static bool IsTypedAddress(const KMemoryRegion*& region, AddressType address, size_t size,
                                const KMemoryRegionTree& tree, KMemoryRegionType type) {
         // Get the end of the checked region.
-        const u64 last_address = address.GetValue() + size - 1;
+        const uint64_t last_address = address.GetValue() + size - 1;
 
         // Walk the tree to verify the region is correct.
         const KMemoryRegion* cur = (region != nullptr && region->Contains(address.GetValue()))
@@ -388,9 +388,9 @@ private:
         return *region;
     }
 
-    KVirtualAddress GetStackTopAddress(s32 core_id, KMemoryRegionType type) const {
+    KVirtualAddress GetStackTopAddress(int32_t core_id, KMemoryRegionType type) const {
         const auto& region = Dereference(
-            GetVirtualMemoryRegionTree().FindByTypeAndAttribute(type, static_cast<u32>(core_id)));
+            GetVirtualMemoryRegionTree().FindByTypeAndAttribute(type, static_cast<uint32_t>(core_id)));
         ASSERT(region.GetEndAddress() != 0);
         return region.GetEndAddress();
     }
@@ -404,8 +404,8 @@ public:
     }
 
 private:
-    u64 m_linear_phys_to_virt_diff{};
-    u64 m_linear_virt_to_phys_diff{};
+    uint64_t m_linear_phys_to_virt_diff{};
+    uint64_t m_linear_virt_to_phys_diff{};
     KMemoryRegionAllocator m_memory_region_allocator;
     KMemoryRegionTree m_virtual_tree;
     KMemoryRegionTree m_physical_tree;

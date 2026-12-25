@@ -19,7 +19,7 @@ public:
     ~ISfMonitorService() override;
 
 private:
-    Result Initialize(Out<u32> out_value);
+    Result Initialize(Out<uint32_t> out_value);
     Result GetGroupInfo(OutLargeData<GroupInfo, BufferAttr_HipcAutoSelect> out_group_info);
 };
 

@@ -10,7 +10,7 @@
 #include <memory>
 #include <utility>
 
-#include "yuzu_common/common_types.h"
+#include <cstdint>
 #include "core/hle/service/nvnflinger/consumer_base.h"
 #include "core/hle/service/nvnflinger/status.h"
 

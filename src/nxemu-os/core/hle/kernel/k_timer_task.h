@@ -4,7 +4,7 @@
 #pragma once
 
 #include "common/intrusive_red_black_tree.h"
-#include "yuzu_common/common_types.h"
+#include <cstdint>
 
 namespace Kernel {
 
@@ -20,11 +20,11 @@ public:
 
     constexpr explicit KTimerTask() = default;
 
-    constexpr void SetTime(s64 t) {
+    constexpr void SetTime(int64_t t) {
         m_time = t;
     }
 
-    constexpr s64 GetTime() const {
+    constexpr int64_t GetTime() const {
         return m_time;
     }
 
@@ -35,7 +35,7 @@ public:
 
 private:
     // Absolute time in nanoseconds
-    s64 m_time{};
+    int64_t m_time{};
 };
 
 } // namespace Kernel

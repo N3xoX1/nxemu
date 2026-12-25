@@ -7,7 +7,7 @@
 #include <set>
 #include <vector>
 
-#include "yuzu_common/common_types.h"
+#include <cstdint>
 #include "core/hardware_properties.h"
 #include "core/hle/kernel/k_priority_queue.h"
 #include "core/hle/kernel/k_scheduler_lock.h"
@@ -21,7 +21,7 @@ class SchedulerLock;
 
 using KSchedulerPriorityQueue = KPriorityQueue<KThread, Hardware::NUM_CPU_CORES, Svc::LowestThreadPriority, Svc::HighestThreadPriority>;
 
-static constexpr s32 HighestCoreMigrationAllowedPriority = 2;
+static constexpr int32_t HighestCoreMigrationAllowedPriority = 2;
 static_assert(Svc::LowestThreadPriority >= HighestCoreMigrationAllowedPriority);
 static_assert(Svc::HighestThreadPriority <= HighestCoreMigrationAllowedPriority);
 
@@ -63,11 +63,11 @@ public:
     void RegisterDummyThreadForWakeup(KThread* thread);
     void WakeupWaitingDummyThreads();
     struct HleWork {
-        u64 virtual_start{};
+        uint64_t virtual_start{};
         KThread* executing_thread{};
     };
     HleWork BeginHle();
-    u64 EndHle(const HleWork& work);
+    uint64_t EndHle(const HleWork& work);
 
 
     LockType& SchedulerLock() {

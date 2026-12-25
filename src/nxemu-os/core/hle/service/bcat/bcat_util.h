@@ -10,7 +10,7 @@
 #include <span>
 
 #include "common/cityhash.h"
-#include "yuzu_common/common_types.h"
+#include <cstdint>
 #include "yuzu_common/logging/log.h"
 
 #include "core/hle/service/bcat/bcat_result.h"
@@ -24,7 +24,7 @@ namespace Service::BCAT {
 constexpr Result VerifyNameValidInternal(std::array<char, 0x20> name, char match_char) {
     const auto end = std::find(name.begin(), name.end(), '\0');
     const bool bad_chars = std::any_of(name.begin(), end, [match_char](char c) {
-        return !std::isalnum(static_cast<u8>(c)) && c != '_' && c != match_char;
+        return !std::isalnum(static_cast<uint8_t>(c)) && c != '_' && c != match_char;
     });
     if (end == name.begin() || end == name.end() || bad_chars) {
         LOG_ERROR(Service_BCAT, "Name passed was invalid!");
@@ -42,7 +42,7 @@ constexpr Result VerifyNameValidFile(FileName name) {
     return VerifyNameValidInternal(name, '.');
 }
 
-inline BcatDigest DigestBytes(std::span<const u8> bytes) {
+inline BcatDigest DigestBytes(std::span<const uint8_t> bytes) {
     const auto hash = Common::CityHash128(reinterpret_cast<const char*>(bytes.data()), bytes.size());
     BcatDigest digest{};
     std::memcpy(digest.data(), hash.data(), digest.size());

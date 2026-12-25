@@ -7,7 +7,7 @@
 #include <mutex>
 #include <span>
 
-#include "yuzu_common/common_types.h"
+#include <cstdint>
 #include "core/hle/result.h"
 #include "core/hle/service/kernel_helpers.h"
 #include "hid_core/hid_types.h"
@@ -35,7 +35,7 @@ struct NpadControllerState {
 
 struct NpadState {
     DataStatusFlag flag{};
-    u64 aruid{};
+    uint64_t aruid{};
     NPadData data{};
     std::array<std::array<Core::HID::NpadButton, StyleIndexCount>, MaxSupportedNpadIdTypes>
         button_config;
@@ -50,82 +50,82 @@ public:
     ~NPadResource();
 
     NPadData* GetActiveData();
-    u64 GetActiveDataAruid();
+    uint64_t GetActiveDataAruid();
 
-    Result RegisterAppletResourceUserId(u64 aruid);
-    void UnregisterAppletResourceUserId(u64 aruid);
+    Result RegisterAppletResourceUserId(uint64_t aruid);
+    void UnregisterAppletResourceUserId(uint64_t aruid);
 
-    void FreeAppletResourceId(u64 aruid);
+    void FreeAppletResourceId(uint64_t aruid);
 
-    Result Activate(u64 aruid);
+    Result Activate(uint64_t aruid);
     Result Activate();
     Result Deactivate();
 
-    void SetAppletResourceUserId(u64 aruid);
-    std::size_t GetIndexFromAruid(u64 aruid) const;
+    void SetAppletResourceUserId(uint64_t aruid);
+    std::size_t GetIndexFromAruid(uint64_t aruid) const;
 
-    Result ApplyNpadSystemCommonPolicy(u64 aruid, bool is_full_policy);
-    Result ClearNpadSystemCommonPolicy(u64 aruid);
+    Result ApplyNpadSystemCommonPolicy(uint64_t aruid, bool is_full_policy);
+    Result ClearNpadSystemCommonPolicy(uint64_t aruid);
 
-    Result SetSupportedNpadStyleSet(u64 aruid, NpadStyleSet style_set);
-    Result GetSupportedNpadStyleSet(NpadStyleSet& out_style_Set, u64 aruid) const;
-    Result GetMaskedSupportedNpadStyleSet(NpadStyleSet& out_style_set, u64 aruid) const;
-    Result GetAvailableStyleset(NpadStyleSet& out_style_set, u64 aruid) const;
+    Result SetSupportedNpadStyleSet(uint64_t aruid, NpadStyleSet style_set);
+    Result GetSupportedNpadStyleSet(NpadStyleSet& out_style_Set, uint64_t aruid) const;
+    Result GetMaskedSupportedNpadStyleSet(NpadStyleSet& out_style_set, uint64_t aruid) const;
+    Result GetAvailableStyleset(NpadStyleSet& out_style_set, uint64_t aruid) const;
 
-    NpadRevision GetNpadRevision(u64 aruid) const;
-    void SetNpadRevision(u64 aruid, NpadRevision revision);
+    NpadRevision GetNpadRevision(uint64_t aruid) const;
+    void SetNpadRevision(uint64_t aruid, NpadRevision revision);
 
-    Result IsSupportedNpadStyleSet(bool& is_set, u64 aruid);
+    Result IsSupportedNpadStyleSet(bool& is_set, uint64_t aruid);
 
-    Result SetNpadJoyHoldType(u64 aruid, NpadJoyHoldType hold_type);
-    Result GetNpadJoyHoldType(NpadJoyHoldType& hold_type, u64 aruid) const;
+    Result SetNpadJoyHoldType(uint64_t aruid, NpadJoyHoldType hold_type);
+    Result GetNpadJoyHoldType(NpadJoyHoldType& hold_type, uint64_t aruid) const;
 
-    Result SetNpadHandheldActivationMode(u64 aruid, NpadHandheldActivationMode activation_mode);
+    Result SetNpadHandheldActivationMode(uint64_t aruid, NpadHandheldActivationMode activation_mode);
     Result GetNpadHandheldActivationMode(NpadHandheldActivationMode& activation_mode,
-                                         u64 aruid) const;
+                                         uint64_t aruid) const;
 
-    Result SetSupportedNpadIdType(u64 aruid,
+    Result SetSupportedNpadIdType(uint64_t aruid,
                                   std::span<const NpadIdType> supported_npad_list);
-    bool IsControllerSupported(u64 aruid, NpadStyleIndex style_index) const;
+    bool IsControllerSupported(uint64_t aruid, NpadStyleIndex style_index) const;
 
-    Result SetLrAssignmentMode(u64 aruid, bool is_enabled);
-    Result GetLrAssignmentMode(bool& is_enabled, u64 aruid) const;
+    Result SetLrAssignmentMode(uint64_t aruid, bool is_enabled);
+    Result GetLrAssignmentMode(bool& is_enabled, uint64_t aruid) const;
 
-    Result SetAssigningSingleOnSlSrPress(u64 aruid, bool is_enabled);
-    Result IsAssigningSingleOnSlSrPressEnabled(bool& is_enabled, u64 aruid) const;
+    Result SetAssigningSingleOnSlSrPress(uint64_t aruid, bool is_enabled);
+    Result IsAssigningSingleOnSlSrPressEnabled(bool& is_enabled, uint64_t aruid) const;
 
-    Result AcquireNpadStyleSetUpdateEventHandle(u64 aruid, Kernel::KReadableEvent** out_event,
+    Result AcquireNpadStyleSetUpdateEventHandle(uint64_t aruid, Kernel::KReadableEvent** out_event,
                                                 NpadIdType npad_id);
-    Result SignalStyleSetUpdateEvent(u64 aruid, NpadIdType npad_id);
+    Result SignalStyleSetUpdateEvent(uint64_t aruid, NpadIdType npad_id);
 
-    Result GetHomeProtectionEnabled(bool& is_enabled, u64 aruid,
+    Result GetHomeProtectionEnabled(bool& is_enabled, uint64_t aruid,
                                     NpadIdType npad_id) const;
-    Result SetHomeProtectionEnabled(u64 aruid, NpadIdType npad_id, bool is_enabled);
+    Result SetHomeProtectionEnabled(uint64_t aruid, NpadIdType npad_id, bool is_enabled);
 
-    Result SetNpadAnalogStickUseCenterClamp(u64 aruid, bool is_enabled);
+    Result SetNpadAnalogStickUseCenterClamp(uint64_t aruid, bool is_enabled);
 
-    Result SetButtonConfig(u64 aruid, NpadIdType npad_id, std::size_t index,
+    Result SetButtonConfig(uint64_t aruid, NpadIdType npad_id, std::size_t index,
                            Core::HID::NpadButton button_config);
-    Core::HID::NpadButton GetButtonConfig(u64 aruid, NpadIdType npad_id,
+    Core::HID::NpadButton GetButtonConfig(uint64_t aruid, NpadIdType npad_id,
                                           std::size_t index, Core::HID::NpadButton mask,
                                           bool is_enabled);
     void ResetButtonConfig();
 
-    Result SetNpadCaptureButtonAssignment(u64 aruid, NpadStyleSet npad_style_set,
+    Result SetNpadCaptureButtonAssignment(uint64_t aruid, NpadStyleSet npad_style_set,
                                           Core::HID::NpadButton button_assignment);
-    Result ClearNpadCaptureButtonAssignment(u64 aruid);
+    Result ClearNpadCaptureButtonAssignment(uint64_t aruid);
     std::size_t GetNpadCaptureButtonAssignment(std::span<Core::HID::NpadButton> out_list,
-                                               u64 aruid) const;
+                                               uint64_t aruid) const;
 
-    Result SetNpadSystemExtStateEnabled(u64 aruid, bool is_enabled);
+    Result SetNpadSystemExtStateEnabled(uint64_t aruid, bool is_enabled);
 
 private:
     NPadData active_data{};
     AruidRegisterList registration_list{};
     std::array<NpadState, AruidIndexMax> state{};
-    u64 active_data_aruid{};
+    uint64_t active_data_aruid{};
     NpadJoyHoldType default_hold_type{};
-    s32 ref_counter{};
+    int32_t ref_counter{};
 
     KernelHelpers::ServiceContext& service_context;
 };

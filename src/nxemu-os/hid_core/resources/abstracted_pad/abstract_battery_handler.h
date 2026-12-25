@@ -3,7 +3,7 @@
 
 #pragma once
 
-#include "yuzu_common/common_types.h"
+#include <cstdint>
 #include "core/hle/result.h"
 #include "hid_core/hid_types.h"
 
@@ -25,11 +25,11 @@ public:
     Result IncrementRefCounter();
     Result DecrementRefCounter();
 
-    Result UpdateBatteryState(u64 aruid);
+    Result UpdateBatteryState(uint64_t aruid);
     void UpdateBatteryState();
     bool GetNewBatteryState();
     void UpdateCoreBatteryState();
-    void InitializeBatteryState(u64 aruid);
+    void InitializeBatteryState(uint64_t aruid);
 
     bool HasBattery() const;
     void HasLeftRightBattery(bool& has_left, bool& has_right) const;
@@ -39,7 +39,7 @@ private:
     NpadAbstractedPadHolder* abstract_pad_holder{nullptr};
     NpadAbstractPropertiesHandler* properties_handler{nullptr};
 
-    s32 ref_counter{};
+    int32_t ref_counter{};
     Core::HID::NpadPowerInfo dual_battery{};
     Core::HID::NpadPowerInfo left_battery{};
     Core::HID::NpadPowerInfo right_battery{};

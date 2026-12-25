@@ -23,8 +23,8 @@ public:
 
     ~SystemClock() override = default;
 
-    Result GetCurrentTime(Out<s64> out_time);
-    Result SetCurrentTime(s64 time);
+    Result GetCurrentTime(Out<int64_t> out_time);
+    Result SetCurrentTime(int64_t time);
     Result GetSystemClockContext(Out<SystemClockContext> out_context);
     Result SetSystemClockContext(const SystemClockContext& context);
     Result GetOperationEventReadableHandle(OutCopyHandle<Kernel::KReadableEvent> out_event);

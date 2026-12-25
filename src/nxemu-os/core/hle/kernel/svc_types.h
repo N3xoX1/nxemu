@@ -7,13 +7,14 @@
 
 #include "common/bit_field.h"
 #include "yuzu_common/common_funcs.h"
-#include "yuzu_common/common_types.h"
+#include <array>
+#include <cstdint>
 
 namespace Kernel::Svc {
 
-using Handle = u32;
+using Handle = uint32_t;
 
-enum class MemoryState : u32 {
+enum class MemoryState : uint32_t {
     Free = 0x00,
     Io = 0x01,
     Static = 0x02,
@@ -41,7 +42,7 @@ enum class MemoryState : u32 {
 };
 DECLARE_ENUM_FLAG_OPERATORS(MemoryState);
 
-enum class MemoryAttribute : u32 {
+enum class MemoryAttribute : uint32_t {
     Locked = (1 << 0),
     IpcLocked = (1 << 1),
     DeviceShared = (1 << 2),
@@ -50,7 +51,7 @@ enum class MemoryAttribute : u32 {
 };
 DECLARE_ENUM_FLAG_OPERATORS(MemoryAttribute);
 
-enum class MemoryPermission : u32 {
+enum class MemoryPermission : uint32_t {
     None = (0 << 0),
     Read = (1 << 0),
     Write = (1 << 1),
@@ -61,46 +62,46 @@ enum class MemoryPermission : u32 {
 };
 DECLARE_ENUM_FLAG_OPERATORS(MemoryPermission);
 
-enum class SignalType : u32 {
+enum class SignalType : uint32_t {
     Signal = 0,
     SignalAndIncrementIfEqual = 1,
     SignalAndModifyByWaitingCountIfEqual = 2,
 };
 
-enum class ArbitrationType : u32 {
+enum class ArbitrationType : uint32_t {
     WaitIfLessThan = 0,
     DecrementAndWaitIfLessThan = 1,
     WaitIfEqual = 2,
 };
 
-enum class YieldType : s64 {
+enum class YieldType : int64_t {
     WithoutCoreMigration = 0,
     WithCoreMigration = -1,
     ToAnyThread = -2,
 };
 
-enum class ThreadExitReason : u32 {
+enum class ThreadExitReason : uint32_t {
     ExitThread = 0,
     TerminateThread = 1,
     ExitProcess = 2,
     TerminateProcess = 3,
 };
 
-enum class ThreadActivity : u32 {
+enum class ThreadActivity : uint32_t {
     Runnable = 0,
     Paused = 1,
 };
 
-constexpr inline s32 IdealCoreDontCare = -1;
-constexpr inline s32 IdealCoreUseProcessValue = -2;
-constexpr inline s32 IdealCoreNoUpdate = -3;
+constexpr inline int32_t IdealCoreDontCare = -1;
+constexpr inline int32_t IdealCoreUseProcessValue = -2;
+constexpr inline int32_t IdealCoreNoUpdate = -3;
 
-constexpr inline s32 LowestThreadPriority = 63;
-constexpr inline s32 HighestThreadPriority = 0;
+constexpr inline int32_t LowestThreadPriority = 63;
+constexpr inline int32_t HighestThreadPriority = 0;
 
-constexpr inline s32 SystemThreadPriorityHighest = 16;
+constexpr inline int32_t SystemThreadPriorityHighest = 16;
 
-enum class ProcessState : u32 {
+enum class ProcessState : uint32_t {
     Created = 0,
     CreatedAttached = 1,
     Running = 2,
@@ -111,7 +112,7 @@ enum class ProcessState : u32 {
     DebugBreak = 7,
 };
 
-enum class ProcessExitReason : u32 {
+enum class ProcessExitReason : uint32_t {
     ExitProcess = 0,
     TerminateProcess = 1,
     Exception = 2,
@@ -120,11 +121,11 @@ enum class ProcessExitReason : u32 {
 constexpr inline size_t ThreadLocalRegionSize = 0x200;
 
 struct PageInfo {
-    u32 flags;
+    uint32_t flags;
 };
 
 // Info Types.
-enum class InfoType : u32 {
+enum class InfoType : uint32_t {
     CoreMask = 0,
     PriorityMask = 1,
     AliasRegionAddress = 2,
@@ -163,7 +164,7 @@ enum class InfoType : u32 {
     MesosphereCurrentProcess = 65001,
 };
 
-enum class BreakReason : u32 {
+enum class BreakReason : uint32_t {
     Panic = 0,
     Assert = 1,
     User = 2,
@@ -177,7 +178,7 @@ enum class BreakReason : u32 {
 };
 DECLARE_ENUM_FLAG_OPERATORS(BreakReason);
 
-enum class DebugEvent : u32 {
+enum class DebugEvent : uint32_t {
     CreateProcess = 0,
     CreateThread = 1,
     ExitProcess = 2,
@@ -185,7 +186,7 @@ enum class DebugEvent : u32 {
     Exception = 4,
 };
 
-enum class DebugThreadParam : u32 {
+enum class DebugThreadParam : uint32_t {
     Priority = 0,
     State = 1,
     IdealCore = 2,
@@ -193,7 +194,7 @@ enum class DebugThreadParam : u32 {
     AffinityMask = 4,
 };
 
-enum class DebugException : u32 {
+enum class DebugException : uint32_t {
     UndefinedInstruction = 0,
     InstructionAbort = 1,
     DataAbort = 2,
@@ -206,16 +207,16 @@ enum class DebugException : u32 {
     MemorySystemError = 9,
 };
 
-enum class DebugEventFlag : u32 {
+enum class DebugEventFlag : uint32_t {
     Stopped = (1u << 0),
 };
 
-enum class BreakPointType : u32 {
+enum class BreakPointType : uint32_t {
     HardwareInstruction = 0,
     HardwareData = 1,
 };
 
-enum class HardwareBreakPointRegisterName : u32 {
+enum class HardwareBreakPointRegisterName : uint32_t {
     I0 = 0,
     I1 = 1,
     I2 = 2,
@@ -252,30 +253,30 @@ enum class HardwareBreakPointRegisterName : u32 {
 
 namespace lp64 {
 struct LastThreadContext {
-    u64 fp;
-    u64 sp;
-    u64 lr;
-    u64 pc;
+    uint64_t fp;
+    uint64_t sp;
+    uint64_t lr;
+    uint64_t pc;
 };
 
 struct PhysicalMemoryInfo {
-    u64 physical_address;
-    u64 virtual_address;
-    u64 size;
+    uint64_t physical_address;
+    uint64_t virtual_address;
+    uint64_t size;
 };
 
 struct DebugInfoCreateProcess {
-    u64 program_id;
-    u64 process_id;
+    uint64_t program_id;
+    uint64_t process_id;
     std::array<char, 0xC> name;
-    u32 flags;
-    u64 user_exception_context_address; // 5.0.0+
+    uint32_t flags;
+    uint64_t user_exception_context_address; // 5.0.0+
 };
 
 struct DebugInfoCreateThread {
-    u64 thread_id;
-    u64 tls_address;
-    // Removed in 11.0.0 u64 entrypoint;
+    uint64_t thread_id;
+    uint64_t tls_address;
+    // Removed in 11.0.0 uint64_t entrypoint;
 };
 
 struct DebugInfoExitProcess {
@@ -287,34 +288,34 @@ struct DebugInfoExitThread {
 };
 
 struct DebugInfoUndefinedInstructionException {
-    u32 insn;
+    uint32_t insn;
 };
 
 struct DebugInfoDataAbortException {
-    u64 address;
+    uint64_t address;
 };
 
 struct DebugInfoAlignmentFaultException {
-    u64 address;
+    uint64_t address;
 };
 
 struct DebugInfoBreakPointException {
     BreakPointType type;
-    u64 address;
+    uint64_t address;
 };
 
 struct DebugInfoUserBreakException {
     BreakReason break_reason;
-    u64 address;
-    u64 size;
+    uint64_t address;
+    uint64_t size;
 };
 
 struct DebugInfoDebuggerBreakException {
-    std::array<u64, 4> active_thread_ids;
+    std::array<uint64_t, 4> active_thread_ids;
 };
 
 struct DebugInfoUndefinedSystemCallException {
-    u32 id;
+    uint32_t id;
 };
 
 union DebugInfoSpecificException {
@@ -325,12 +326,12 @@ union DebugInfoSpecificException {
     DebugInfoUserBreakException user_break;
     DebugInfoDebuggerBreakException debugger_break;
     DebugInfoUndefinedSystemCallException undefined_system_call;
-    u64 raw;
+    uint64_t raw;
 };
 
 struct DebugInfoException {
     DebugException type;
-    u64 address;
+    uint64_t address;
     DebugInfoSpecificException specific;
 };
 
@@ -344,44 +345,44 @@ union DebugInfo {
 
 struct DebugEventInfo {
     DebugEvent type;
-    u32 flags;
-    u64 thread_id;
+    uint32_t flags;
+    uint64_t thread_id;
     DebugInfo info;
 };
 static_assert(sizeof(DebugEventInfo) >= 0x40);
 
 struct SecureMonitorArguments {
-    std::array<u64, 8> r;
+    std::array<uint64_t, 8> r;
 };
 static_assert(sizeof(SecureMonitorArguments) == 0x40);
 } // namespace lp64
 
 namespace ilp32 {
 struct LastThreadContext {
-    u32 fp;
-    u32 sp;
-    u32 lr;
-    u32 pc;
+    uint32_t fp;
+    uint32_t sp;
+    uint32_t lr;
+    uint32_t pc;
 };
 
 struct PhysicalMemoryInfo {
-    u64 physical_address;
-    u32 virtual_address;
-    u32 size;
+    uint64_t physical_address;
+    uint32_t virtual_address;
+    uint32_t size;
 };
 
 struct DebugInfoCreateProcess {
-    u64 program_id;
-    u64 process_id;
+    uint64_t program_id;
+    uint64_t process_id;
     std::array<char, 0xC> name;
-    u32 flags;
-    u32 user_exception_context_address; // 5.0.0+
+    uint32_t flags;
+    uint32_t user_exception_context_address; // 5.0.0+
 };
 
 struct DebugInfoCreateThread {
-    u64 thread_id;
-    u32 tls_address;
-    // Removed in 11.0.0 u32 entrypoint;
+    uint64_t thread_id;
+    uint32_t tls_address;
+    // Removed in 11.0.0 uint32_t entrypoint;
 };
 
 struct DebugInfoExitProcess {
@@ -393,34 +394,34 @@ struct DebugInfoExitThread {
 };
 
 struct DebugInfoUndefinedInstructionException {
-    u32 insn;
+    uint32_t insn;
 };
 
 struct DebugInfoDataAbortException {
-    u32 address;
+    uint32_t address;
 };
 
 struct DebugInfoAlignmentFaultException {
-    u32 address;
+    uint32_t address;
 };
 
 struct DebugInfoBreakPointException {
     BreakPointType type;
-    u32 address;
+    uint32_t address;
 };
 
 struct DebugInfoUserBreakException {
     BreakReason break_reason;
-    u32 address;
-    u32 size;
+    uint32_t address;
+    uint32_t size;
 };
 
 struct DebugInfoDebuggerBreakException {
-    std::array<u64, 4> active_thread_ids;
+    std::array<uint64_t, 4> active_thread_ids;
 };
 
 struct DebugInfoUndefinedSystemCallException {
-    u32 id;
+    uint32_t id;
 };
 
 union DebugInfoSpecificException {
@@ -431,12 +432,12 @@ union DebugInfoSpecificException {
     DebugInfoUserBreakException user_break;
     DebugInfoDebuggerBreakException debugger_break;
     DebugInfoUndefinedSystemCallException undefined_system_call;
-    u64 raw;
+    uint64_t raw;
 };
 
 struct DebugInfoException {
     DebugException type;
-    u32 address;
+    uint32_t address;
     DebugInfoSpecificException specific;
 };
 
@@ -450,29 +451,29 @@ union DebugInfo {
 
 struct DebugEventInfo {
     DebugEvent type;
-    u32 flags;
-    u64 thread_id;
+    uint32_t flags;
+    uint64_t thread_id;
     DebugInfo info;
 };
 
 struct SecureMonitorArguments {
-    std::array<u32, 8> r;
+    std::array<uint32_t, 8> r;
 };
 static_assert(sizeof(SecureMonitorArguments) == 0x20);
 } // namespace ilp32
 
 struct MemoryInfo {
-    u64 base_address;
-    u64 size;
+    uint64_t base_address;
+    uint64_t size;
     MemoryState state;
     MemoryAttribute attribute;
     MemoryPermission permission;
-    u32 ipc_count;
-    u32 device_count;
-    u32 padding;
+    uint32_t ipc_count;
+    uint32_t device_count;
+    uint32_t padding;
 };
 
-enum class LimitableResource : u32 {
+enum class LimitableResource : uint32_t {
     PhysicalMemoryMax = 0,
     ThreadCountMax = 1,
     EventCountMax = 2,
@@ -481,31 +482,31 @@ enum class LimitableResource : u32 {
     Count,
 };
 
-enum class IoPoolType : u32 {
+enum class IoPoolType : uint32_t {
     // Not supported.
     Count = 0,
 };
 
-enum class MemoryMapping : u32 {
+enum class MemoryMapping : uint32_t {
     IoRegister = 0,
     Uncached = 1,
     Memory = 2,
 };
 
-enum class MapDeviceAddressSpaceFlag : u32 {
+enum class MapDeviceAddressSpaceFlag : uint32_t {
     None = (0U << 0),
     NotIoRegister = (1U << 0),
 };
 DECLARE_ENUM_FLAG_OPERATORS(MapDeviceAddressSpaceFlag);
 
 union MapDeviceAddressSpaceOption {
-    u32 raw;
+    uint32_t raw;
     BitField<0, 16, MemoryPermission> permission;
     BitField<16, 1, MapDeviceAddressSpaceFlag> flags;
-    BitField<17, 15, u32> reserved;
+    BitField<17, 15, uint32_t> reserved;
 };
 
-enum class KernelDebugType : u32 {
+enum class KernelDebugType : uint32_t {
     Thread = 0,
     ThreadCallStack = 1,
     KernelObject = 2,
@@ -519,19 +520,19 @@ enum class KernelDebugType : u32 {
     Port = 10,
 };
 
-enum class KernelTraceState : u32 {
+enum class KernelTraceState : uint32_t {
     Disabled = 0,
     Enabled = 1,
 };
 
-enum class CodeMemoryOperation : u32 {
+enum class CodeMemoryOperation : uint32_t {
     Map = 0,
     MapToOwner = 1,
     Unmap = 2,
     UnmapFromOwner = 3,
 };
 
-enum class InterruptType : u32 {
+enum class InterruptType : uint32_t {
     Edge = 0,
     Level = 1,
 };
@@ -579,22 +580,22 @@ enum class DeviceName {
     Count,
 };
 
-enum class SystemInfoType : u32 {
+enum class SystemInfoType : uint32_t {
     TotalPhysicalMemorySize = 0,
     UsedPhysicalMemorySize = 1,
     InitialProcessIdRange = 2,
 };
 
-enum class ProcessInfoType : u32 {
+enum class ProcessInfoType : uint32_t {
     ProcessState = 0,
 };
 
-enum class ProcessActivity : u32 {
+enum class ProcessActivity : uint32_t {
     Runnable,
     Paused,
 };
 
-enum class CreateProcessFlag : u32 {
+enum class CreateProcessFlag : uint32_t {
     // Is 64 bit?
     Is64Bit = (1 << 0),
 
@@ -640,20 +641,20 @@ DECLARE_ENUM_FLAG_OPERATORS(CreateProcessFlag);
 
 struct CreateProcessParameter {
     std::array<char, 12> name;
-    u32 version;
-    u64 program_id;
-    u64 code_address;
-    s32 code_num_pages;
+    uint32_t version;
+    uint64_t program_id;
+    uint64_t code_address;
+    int32_t code_num_pages;
     CreateProcessFlag flags;
     Handle reslimit;
-    s32 system_resource_num_pages;
+    int32_t system_resource_num_pages;
 };
 static_assert(sizeof(CreateProcessParameter) == 0x30);
 
 constexpr size_t NumSupervisorCalls = 0xC0;
 using SvcAccessFlagSet = std::bitset<NumSupervisorCalls>;
 
-enum class InitialProcessIdRangeInfo : u64 {
+enum class InitialProcessIdRangeInfo : uint64_t {
     Minimum = 0,
     Maximum = 1,
 };

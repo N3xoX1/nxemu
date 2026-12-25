@@ -78,8 +78,8 @@ void NfcInterface::IsNfcEnabled(HLERequestContext& ctx) {
 }
 
 void NfcInterface::ListDevices(HLERequestContext& ctx) {
-    std::vector<u64> nfp_devices;
-    const std::size_t max_allowed_devices = ctx.GetWriteBufferNumElements<u64>();
+    std::vector<uint64_t> nfp_devices;
+    const std::size_t max_allowed_devices = ctx.GetWriteBufferNumElements<uint64_t>();
     LOG_DEBUG(Service_NFC, "called");
 
     auto result = GetManager()->ListDevices(nfp_devices, max_allowed_devices, true);
@@ -95,12 +95,12 @@ void NfcInterface::ListDevices(HLERequestContext& ctx) {
 
     IPC::ResponseBuilder rb{ctx, 3};
     rb.Push(ResultSuccess);
-    rb.Push(static_cast<s32>(nfp_devices.size()));
+    rb.Push(static_cast<int32_t>(nfp_devices.size()));
 }
 
 void NfcInterface::GetDeviceState(HLERequestContext& ctx) {
     IPC::RequestParser rp{ctx};
-    const auto device_handle{rp.Pop<u64>()};
+    const uint64_t device_handle{rp.Pop<uint64_t>()};
     LOG_DEBUG(Service_NFC, "called, device_handle={}", device_handle);
 
     const auto device_state = GetManager()->GetDeviceState(device_handle);
@@ -116,7 +116,7 @@ void NfcInterface::GetDeviceState(HLERequestContext& ctx) {
 
 void NfcInterface::GetNpadId(HLERequestContext& ctx) {
     IPC::RequestParser rp{ctx};
-    const auto device_handle{rp.Pop<u64>()};
+    const uint64_t device_handle{rp.Pop<uint64_t>()};
     LOG_DEBUG(Service_NFC, "called, device_handle={}", device_handle);
 
     NpadIdType npad_id{};
@@ -144,7 +144,7 @@ void NfcInterface::AttachAvailabilityChangeEvent(HLERequestContext& ctx) {
 
 void NfcInterface::StartDetection(HLERequestContext& ctx) {
     IPC::RequestParser rp{ctx};
-    const auto device_handle{rp.Pop<u64>()};
+    const uint64_t device_handle{rp.Pop<uint64_t>()};
     auto tag_protocol{NfcProtocol::All};
 
     if (backend_type == BackendType::Nfc) {
@@ -161,7 +161,7 @@ void NfcInterface::StartDetection(HLERequestContext& ctx) {
 
 void NfcInterface::StopDetection(HLERequestContext& ctx) {
     IPC::RequestParser rp{ctx};
-    const auto device_handle{rp.Pop<u64>()};
+    const uint64_t device_handle{rp.Pop<uint64_t>()};
     LOG_INFO(Service_NFC, "called, device_handle={}", device_handle);
 
     auto result = GetManager()->StopDetection(device_handle);
@@ -173,7 +173,7 @@ void NfcInterface::StopDetection(HLERequestContext& ctx) {
 
 void NfcInterface::GetTagInfo(HLERequestContext& ctx) {
     IPC::RequestParser rp{ctx};
-    const auto device_handle{rp.Pop<u64>()};
+    const uint64_t device_handle{rp.Pop<uint64_t>()};
     LOG_INFO(Service_NFC, "called, device_handle={}", device_handle);
 
     TagInfo tag_info{};
@@ -190,7 +190,7 @@ void NfcInterface::GetTagInfo(HLERequestContext& ctx) {
 
 void NfcInterface::AttachActivateEvent(HLERequestContext& ctx) {
     IPC::RequestParser rp{ctx};
-    const auto device_handle{rp.Pop<u64>()};
+    const uint64_t device_handle{rp.Pop<uint64_t>()};
     LOG_DEBUG(Service_NFC, "called, device_handle={}", device_handle);
 
     Kernel::KReadableEvent* out_event = nullptr;
@@ -204,7 +204,7 @@ void NfcInterface::AttachActivateEvent(HLERequestContext& ctx) {
 
 void NfcInterface::AttachDeactivateEvent(HLERequestContext& ctx) {
     IPC::RequestParser rp{ctx};
-    const auto device_handle{rp.Pop<u64>()};
+    const uint64_t device_handle{rp.Pop<uint64_t>()};
     LOG_DEBUG(Service_NFC, "called, device_handle={}", device_handle);
 
     Kernel::KReadableEvent* out_event = nullptr;
@@ -229,7 +229,7 @@ void NfcInterface::SetNfcEnabled(HLERequestContext& ctx) {
 
 void NfcInterface::ReadMifare(HLERequestContext& ctx) {
     IPC::RequestParser rp{ctx};
-    const auto device_handle{rp.Pop<u64>()};
+    const uint64_t device_handle{rp.Pop<uint64_t>()};
     const auto buffer{ctx.ReadBuffer()};
     const auto number_of_commands{ctx.GetReadBufferNumElements<MifareReadBlockParameter>()};
     std::vector<MifareReadBlockParameter> read_commands(number_of_commands);
@@ -254,7 +254,7 @@ void NfcInterface::ReadMifare(HLERequestContext& ctx) {
 
 void NfcInterface::WriteMifare(HLERequestContext& ctx) {
     IPC::RequestParser rp{ctx};
-    const auto device_handle{rp.Pop<u64>()};
+    const uint64_t device_handle{rp.Pop<uint64_t>()};
     const auto buffer{ctx.ReadBuffer()};
     const auto number_of_commands{ctx.GetReadBufferNumElements<MifareWriteBlockParameter>()};
     std::vector<MifareWriteBlockParameter> write_commands(number_of_commands);
@@ -274,13 +274,13 @@ void NfcInterface::WriteMifare(HLERequestContext& ctx) {
 
 void NfcInterface::SendCommandByPassThrough(HLERequestContext& ctx) {
     IPC::RequestParser rp{ctx};
-    const auto device_handle{rp.Pop<u64>()};
-    const auto timeout{rp.PopRaw<s64>()};
+    const uint64_t device_handle{rp.Pop<uint64_t>()};
+    const int64_t timeout{rp.PopRaw<int64_t>()};
     const auto command_data{ctx.ReadBuffer()};
     LOG_INFO(Service_NFC, "(STUBBED) called, device_handle={}, timeout={}, data_size={}",
              device_handle, timeout, command_data.size());
 
-    std::vector<u8> out_data(1);
+    std::vector<uint8_t> out_data(1);
     auto result =
         GetManager()->SendCommandByPassThrough(device_handle, timeout, command_data, out_data);
     result = TranslateResultToServiceError(result);
@@ -295,7 +295,7 @@ void NfcInterface::SendCommandByPassThrough(HLERequestContext& ctx) {
 
     IPC::ResponseBuilder rb{ctx, 3};
     rb.Push(ResultSuccess);
-    rb.Push(static_cast<u32>(out_data.size()));
+    rb.Push(static_cast<uint32_t>(out_data.size()));
 }
 
 std::shared_ptr<DeviceManager> NfcInterface::GetManager() {

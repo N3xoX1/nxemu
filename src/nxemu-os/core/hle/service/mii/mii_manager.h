@@ -26,21 +26,21 @@ public:
     Result Initialize(DatabaseSessionMetadata& metadata);
 
     // Auto generated mii
-    void BuildDefault(CharInfo& out_char_info, u32 index) const;
+    void BuildDefault(CharInfo& out_char_info, uint32_t index) const;
     void BuildBase(CharInfo& out_char_info, Gender gender) const;
     void BuildRandom(CharInfo& out_char_info, Age age, Gender gender, Race race) const;
 
     // Database operations
     bool IsFullDatabase() const;
-    void SetInterfaceVersion(DatabaseSessionMetadata& metadata, u32 version) const;
+    void SetInterfaceVersion(DatabaseSessionMetadata& metadata, uint32_t version) const;
     bool IsUpdated(DatabaseSessionMetadata& metadata, SourceFlag source_flag) const;
-    u32 GetCount(const DatabaseSessionMetadata& metadata, SourceFlag source_flag) const;
-    Result Move(DatabaseSessionMetadata& metadata, u32 index, const Common::UUID& create_id);
+    uint32_t GetCount(const DatabaseSessionMetadata& metadata, SourceFlag source_flag) const;
+    Result Move(DatabaseSessionMetadata& metadata, uint32_t index, const Common::UUID& create_id);
     Result AddOrReplace(DatabaseSessionMetadata& metadata, const StoreData& store_data);
     Result Delete(DatabaseSessionMetadata& metadata, const Common::UUID& create_id);
-    s32 FindIndex(const Common::UUID& create_id, bool is_special) const;
+    int32_t FindIndex(const Common::UUID& create_id, bool is_special) const;
     Result GetIndex(const DatabaseSessionMetadata& metadata, const CharInfo& char_info,
-                    s32& out_index) const;
+                    int32_t& out_index) const;
     Result Append(DatabaseSessionMetadata& metadata, const CharInfo& char_info);
 
     // Test database operations
@@ -60,22 +60,22 @@ public:
 
     // Overloaded getters
     Result Get(const DatabaseSessionMetadata& metadata, std::span<CharInfoElement> out_elements,
-               u32& out_count, SourceFlag source_flag) const;
+               uint32_t& out_count, SourceFlag source_flag) const;
     Result Get(const DatabaseSessionMetadata& metadata, std::span<CharInfo> out_char_info,
-               u32& out_count, SourceFlag source_flag) const;
+               uint32_t& out_count, SourceFlag source_flag) const;
     Result Get(const DatabaseSessionMetadata& metadata, std::span<StoreDataElement> out_elements,
-               u32& out_count, SourceFlag source_flag) const;
+               uint32_t& out_count, SourceFlag source_flag) const;
     Result Get(const DatabaseSessionMetadata& metadata, std::span<StoreData> out_store_data,
-               u32& out_count, SourceFlag source_flag) const;
+               uint32_t& out_count, SourceFlag source_flag) const;
 
 private:
-    Result BuildDefault(std::span<CharInfoElement> out_elements, u32& out_count,
+    Result BuildDefault(std::span<CharInfoElement> out_elements, uint32_t& out_count,
                         SourceFlag source_flag) const;
-    Result BuildDefault(std::span<CharInfo> out_char_info, u32& out_count,
+    Result BuildDefault(std::span<CharInfo> out_char_info, uint32_t& out_count,
                         SourceFlag source_flag) const;
-    Result BuildDefault(std::span<StoreDataElement> out_char_info, u32& out_count,
+    Result BuildDefault(std::span<StoreDataElement> out_char_info, uint32_t& out_count,
                         SourceFlag source_flag) const;
-    Result BuildDefault(std::span<StoreData> out_char_info, u32& out_count,
+    Result BuildDefault(std::span<StoreData> out_char_info, uint32_t& out_count,
                         SourceFlag source_flag) const;
 
     DatabaseManager database_manager{};

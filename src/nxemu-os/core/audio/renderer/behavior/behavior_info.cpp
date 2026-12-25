@@ -11,31 +11,31 @@ namespace AudioCore::Renderer {
 
 BehaviorInfo::BehaviorInfo() : process_revision{CurrentRevision} {}
 
-u32 BehaviorInfo::GetProcessRevisionNum() const {
+uint32_t BehaviorInfo::GetProcessRevisionNum() const {
     return process_revision;
 }
 
-u32 BehaviorInfo::GetProcessRevision() const {
+uint32_t BehaviorInfo::GetProcessRevision() const {
     return Common::MakeMagic('R', 'E', 'V',
-                             static_cast<char>(static_cast<u8>('0') + process_revision));
+                             static_cast<char>(static_cast<uint8_t>('0') + process_revision));
 }
 
-u32 BehaviorInfo::GetUserRevisionNum() const {
+uint32_t BehaviorInfo::GetUserRevisionNum() const {
     return user_revision;
 }
 
-u32 BehaviorInfo::GetUserRevision() const {
+uint32_t BehaviorInfo::GetUserRevision() const {
     return user_revision_tag;
 }
 
-void BehaviorInfo::SetUserLibRevision(const u32 user_revision_) {
+void BehaviorInfo::SetUserLibRevision(const uint32_t user_revision_) {
     user_revision = GetRevisionNum(user_revision_);
     // Keep the tag the caller opened with, as its updates must carry the same one: Switch 2
     // callers use REv rather than REV.
     user_revision_tag = user_revision_ >= 0x100
                             ? user_revision_
                             : Common::MakeMagic('R', 'E', 'V',
-                                                static_cast<char>(static_cast<u8>('0') +
+                                                static_cast<char>(static_cast<uint8_t>('0') +
                                                                   user_revision));
 }
 
@@ -51,7 +51,7 @@ void BehaviorInfo::AppendError(const ErrorInfo& error) {
     }
 }
 
-void BehaviorInfo::CopyErrorInfo(std::span<ErrorInfo> out_errors, u32& out_count) const {
+void BehaviorInfo::CopyErrorInfo(std::span<ErrorInfo> out_errors, uint32_t& out_count) const {
     out_count = std::min(error_count, MaxErrors);
 
     for (size_t i = 0; i < MaxErrors; i++) {

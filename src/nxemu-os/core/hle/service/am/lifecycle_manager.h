@@ -17,14 +17,14 @@ class System;
 
 namespace Service::AM {
 
-enum class ActivityState : u32 {
+enum class ActivityState : uint32_t {
     ForegroundVisible = 0,
     ForegroundObscured = 1,
     BackgroundVisible = 2,
     BackgroundObscured = 3,
 };
 
-enum class FocusHandlingMode : u32 {
+enum class FocusHandlingMode : uint32_t {
     AlwaysSuspend = 0,
     SuspendHomeSleep = 1,
     NoSuspend = 2,

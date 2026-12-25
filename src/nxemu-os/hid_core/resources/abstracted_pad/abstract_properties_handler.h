@@ -5,7 +5,7 @@
 
 #include <span>
 
-#include "yuzu_common/common_types.h"
+#include <cstdint>
 #include "core/hle/result.h"
 #include "hid_core/hid_types.h"
 #include "hid_core/resources/npad/npad_types.h"
@@ -37,7 +37,7 @@ public:
     Result IncrementRefCounter();
     Result DecrementRefCounter();
 
-    Result ActivateNpadUnknown0x88(u64 aruid);
+    Result ActivateNpadUnknown0x88(uint64_t aruid);
 
     void UpdateDeviceType();
     void UpdateDeviceColor();
@@ -47,7 +47,7 @@ public:
     Core::HID::NpadInterfaceType GetFullkeyInterfaceType();
     Core::HID::NpadInterfaceType GetInterfaceType();
 
-    NpadStyleSet GetStyleSet(u64 aruid);
+    NpadStyleSet GetStyleSet(uint64_t aruid);
     std::size_t GetAbstractedPadsWithStyleTag(std::span<IAbstractedPad*> list,
                                               Core::HID::NpadStyleTag style);
     std::size_t GetAbstractedPads(std::span<IAbstractedPad*> list);
@@ -56,7 +56,7 @@ public:
 
     AppletDetailedUiType GetAppletDetailedUiType();
 
-    void UpdateDeviceProperties(u64 aruid, NpadSharedMemoryEntry& internal_state);
+    void UpdateDeviceProperties(uint64_t aruid, NpadSharedMemoryEntry& internal_state);
 
     Core::HID::NpadInterfaceType GetNpadInterfaceType();
 
@@ -70,7 +70,7 @@ private:
     AppletResourceHolder* applet_resource_holder{nullptr};
     NpadAbstractedPadHolder* abstract_pad_holder{nullptr};
     NpadIdType npad_id_type{NpadIdType::Invalid};
-    s32 ref_counter{};
+    int32_t ref_counter{};
     Core::HID::DeviceIndex device_type{};
     AppletDetailedUiType applet_ui_type{};
     AppletFooterUiAttributes applet_ui_attributes{};

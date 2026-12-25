@@ -54,14 +54,14 @@ private:
         R_SUCCEED();
     }
 
-    Result CreateReportV0(u32 report_type, InBuffer<BufferAttr_HipcMapAlias> context_entry,
+    Result CreateReportV0(uint32_t report_type, InBuffer<BufferAttr_HipcMapAlias> context_entry,
                           InBuffer<BufferAttr_HipcMapAlias> report_list,
                           InBuffer<BufferAttr_HipcMapAlias> report_meta_data) {
         LOG_WARNING(Service_SET, "(STUBBED) called, report_type={:#x}", report_type);
         R_SUCCEED();
     }
 
-    Result CreateReportV1(u32 report_type, u32 unknown,
+    Result CreateReportV1(uint32_t report_type, uint32_t unknown,
                           InBuffer<BufferAttr_HipcMapAlias> context_entry,
                           InBuffer<BufferAttr_HipcMapAlias> report_list,
                           InBuffer<BufferAttr_HipcMapAlias> report_meta_data) {
@@ -70,7 +70,7 @@ private:
         R_SUCCEED();
     }
 
-    Result CreateReport(u32 report_type, u32 unknown, u32 create_report_option_flag,
+    Result CreateReport(uint32_t report_type, uint32_t unknown, uint32_t create_report_option_flag,
                         InBuffer<BufferAttr_HipcMapAlias> context_entry,
                         InBuffer<BufferAttr_HipcMapAlias> report_list,
                         InBuffer<BufferAttr_HipcMapAlias> report_meta_data) {

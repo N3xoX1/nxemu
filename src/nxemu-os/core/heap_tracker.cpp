@@ -11,9 +11,9 @@ namespace Common {
 
 namespace {
 
-s64 GetMaxPermissibleResidentMapCount() {
+int64_t GetMaxPermissibleResidentMapCount() {
     // Default value.
-    s64 value = 65530;
+    int64_t value = 65530;
 
     // Try to read how many mappings we can make.
     std::ifstream s("/proc/sys/vm/max_map_count");
@@ -23,7 +23,7 @@ s64 GetMaxPermissibleResidentMapCount() {
     LOG_INFO(HW_Memory, "Current maximum map count: {}", value);
 
     // Allow 20000 maps for other code and to account for split inaccuracy.
-    return std::max<s64>(value - 20000, 0);
+    return std::max<int64_t>(value - 20000, 0);
 }
 
 } // namespace
@@ -108,11 +108,11 @@ void HeapTracker::Protect(size_t virtual_offset, size_t size, MemoryPermission p
     this->SplitHeapMap(virtual_offset, size);
 
     // Declare tracking variables.
-    const VAddr end = virtual_offset + size;
-    VAddr cur = virtual_offset;
+    const uint64_t end = virtual_offset + size;
+    uint64_t cur = virtual_offset;
 
     while (cur < end) {
-        VAddr next = cur;
+        uint64_t next = cur;
         bool should_protect = false;
 
         {
@@ -157,7 +157,7 @@ void HeapTracker::Protect(size_t virtual_offset, size_t size, MemoryPermission p
     }
 }
 
-bool HeapTracker::DeferredMapSeparateHeap(u8* fault_address) {
+bool HeapTracker::DeferredMapSeparateHeap(uint8_t* fault_address) {
     if (m_buffer.IsInVirtualRange(fault_address)) {
         return this->DeferredMapSeparateHeap(fault_address - m_buffer.VirtualBasePointer());
     }
@@ -227,14 +227,14 @@ void HeapTracker::RebuildSeparateHeapAddressSpace() {
     }
 }
 
-void HeapTracker::SplitHeapMap(VAddr offset, size_t size) {
+void HeapTracker::SplitHeapMap(uint64_t offset, size_t size) {
     std::scoped_lock lk{m_lock};
 
     this->SplitHeapMapLocked(offset);
     this->SplitHeapMapLocked(offset + size);
 }
 
-void HeapTracker::SplitHeapMapLocked(VAddr offset) {
+void HeapTracker::SplitHeapMapLocked(uint64_t offset) {
     const auto it = this->GetNearestHeapMapLocked(offset);
     if (it == m_mappings.end() || it->vaddr == offset) {
         // Not contained or no split required.
@@ -270,7 +270,7 @@ void HeapTracker::SplitHeapMapLocked(VAddr offset) {
     }
 }
 
-HeapTracker::AddrTree::iterator HeapTracker::GetNearestHeapMapLocked(VAddr offset) {
+HeapTracker::AddrTree::iterator HeapTracker::GetNearestHeapMapLocked(uint64_t offset) {
     const SeparateHeapMap key{
         .vaddr = offset,
     };

@@ -18,8 +18,8 @@
 
 namespace FileSys {
 
-    constexpr u64 AOC_TITLE_ID_MASK = 0x7FF;
-    constexpr u64 BASE_TITLE_ID_MASK = 0xFFFFFFFFFFFFE000;
+    constexpr uint64_t AOC_TITLE_ID_MASK = 0x7FF;
+    constexpr uint64_t BASE_TITLE_ID_MASK = 0xFFFFFFFFFFFFE000;
 
     /**
      * Gets the base title ID from a given title ID.
@@ -27,7 +27,7 @@ namespace FileSys {
      * @param title_id The title ID.
      * @returns The base title ID.
      */
-    [[nodiscard]] constexpr u64 GetBaseTitleID(u64 title_id) {
+    [[nodiscard]] constexpr uint64_t GetBaseTitleID(uint64_t title_id) {
         return title_id & BASE_TITLE_ID_MASK;
     }
 
@@ -37,19 +37,19 @@ namespace FileSys {
      * @param aoc_title_id The AOC title ID.
      * @returns The AOC ID.
      */
-    [[nodiscard]] constexpr u64 GetAOCID(u64 aoc_title_id) {
+    [[nodiscard]] constexpr uint64_t GetAOCID(uint64_t aoc_title_id) {
         return aoc_title_id & AOC_TITLE_ID_MASK;
     }
 }
 
 namespace Service::AOC {
 
-static bool CheckAOCTitleIDMatchesBase(u64 title_id, u64 base) {
+static bool CheckAOCTitleIDMatchesBase(uint64_t title_id, uint64_t base) {
     return FileSys::GetBaseTitleID(title_id) == base;
 }
 
-static std::vector<u64> AccumulateAOCTitleIDs(Core::System & system) {
-    std::vector<u64> add_on_content;
+static std::vector<uint64_t> AccumulateAOCTitleIDs(Core::System & system) {
+    std::vector<uint64_t> add_on_content;
     ISystemloader & loader = system.GetSystemloader();
     uint32_t entriesCount = loader.GetContentProviderEntriesCount(true, LoaderTitleType::AOC, true, LoaderContentRecordType::Data, false, 0);
     
@@ -64,7 +64,7 @@ static std::vector<u64> AccumulateAOCTitleIDs(Core::System & system) {
         add_on_content.erase(
             std::remove_if(
                 add_on_content.begin(), add_on_content.end(),
-                [&loader](u64 tid) {
+                [&loader](uint64_t tid) {
                     return FileSysNCAPtr(loader.GetContentProviderEntry(tid, LoaderContentRecordType::Data))->GetStatus() != LoaderResultStatus::Success;
                 }),
             add_on_content.end());
@@ -111,7 +111,7 @@ IAddOnContentManager::~IAddOnContentManager() {
     service_context.CloseEvent(aoc_change_event);
 }
 
-Result IAddOnContentManager::CountAddOnContent(Out<u32> out_count, ClientProcessId process_id) {
+Result IAddOnContentManager::CountAddOnContent(Out<uint32_t> out_count, ClientProcessId process_id) {
     LOG_DEBUG(Service_AOC, "called. process_id={}", process_id.pid);
 
     const auto current = system.GetApplicationProcessProgramID();
@@ -121,54 +121,54 @@ Result IAddOnContentManager::CountAddOnContent(Out<u32> out_count, ClientProcess
         R_SUCCEED();
     }
 
-    *out_count = static_cast<u32>(
+    *out_count = static_cast<uint32_t>(
         std::count_if(add_on_content.begin(), add_on_content.end(),
-                      [current](u64 tid) { return CheckAOCTitleIDMatchesBase(tid, current); }));
+                      [current](uint64_t tid) { return CheckAOCTitleIDMatchesBase(tid, current); }));
 
     R_SUCCEED();
 }
 
-Result IAddOnContentManager::ListAddOnContent(Out<u32> out_count,
+Result IAddOnContentManager::ListAddOnContent(Out<uint32_t> out_count,
                                               OutBuffer<BufferAttr_HipcMapAlias> out_addons,
-                                              u32 offset, u32 count, ClientProcessId process_id) {
+                                              uint32_t offset, uint32_t count, ClientProcessId process_id) {
     LOG_DEBUG(Service_AOC, "called with offset={}, count={}, process_id={}", offset, count,
               process_id.pid);
 
     const auto current = FileSys::GetBaseTitleID(system.GetApplicationProcessProgramID());
 
-    std::vector<u32> out;
+    std::vector<uint32_t> out;
     if (!system.GetSystemloader().IsAddonDisabled(current, "DLC")) {
-        for (u64 content_id : add_on_content) {
+        for (uint64_t content_id : add_on_content) {
             if (FileSys::GetBaseTitleID(content_id) != current) {
                 continue;
             }
 
-            out.push_back(static_cast<u32>(FileSys::GetAOCID(content_id)));
+            out.push_back(static_cast<uint32_t>(FileSys::GetAOCID(content_id)));
         }
     }
 
     // TODO(DarkLordZach): Find the correct error code.
     R_UNLESS(out.size() >= offset, ResultUnknown);
 
-    *out_count = static_cast<u32>(std::min<size_t>(out.size() - offset, count));
+    *out_count = static_cast<uint32_t>(std::min<size_t>(out.size() - offset, count));
     std::rotate(out.begin(), out.begin() + offset, out.end());
 
-    std::memcpy(out_addons.data(), out.data(), *out_count * sizeof(u32));
+    std::memcpy(out_addons.data(), out.data(), *out_count * sizeof(uint32_t));
 
     R_SUCCEED();
 }
 
-Result IAddOnContentManager::GetAddOnContentBaseId(Out<u64> out_title_id,
+Result IAddOnContentManager::GetAddOnContentBaseId(Out<uint64_t> out_title_id,
                                                    ClientProcessId process_id) {
     LOG_DEBUG(Service_AOC, "called, process_id={}", process_id.pid);
 
-    const u64 application_id = system.GetApplicationProcessProgramID();
+    const uint64_t application_id = system.GetApplicationProcessProgramID();
     *out_title_id = FileSys::GetBaseTitleID(application_id) | 0x1000;
 
     R_SUCCEED();
 }
 
-Result IAddOnContentManager::PrepareAddOnContent(s32 addon_index, ClientProcessId process_id) {
+Result IAddOnContentManager::PrepareAddOnContent(int32_t addon_index, ClientProcessId process_id) {
     LOG_WARNING(Service_AOC, "(STUBBED) called with addon_index={}, process_id={}", addon_index,
                 process_id.pid);
 

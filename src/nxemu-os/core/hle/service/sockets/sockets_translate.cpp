@@ -4,7 +4,7 @@
 #include <utility>
 
 #include "yuzu_common/assert_format.h"
-#include "yuzu_common/common_types.h"
+#include <cstdint>
 #include "core/hle/service/sockets/sockets.h"
 #include "core/hle/service/sockets/sockets_translate.h"
 #include "core/internal_network/network.h"
@@ -45,7 +45,7 @@ Errno Translate(Network::Errno value) {
     }
 }
 
-std::pair<s32, Errno> Translate(std::pair<s32, Network::Errno> value) {
+std::pair<int32_t, Errno> Translate(std::pair<int32_t, Network::Errno> value) {
     return {value.first, Translate(value.second)};
 }
 
@@ -233,7 +233,7 @@ Network::PollEvents Translate(PollEvents flags) {
     translate(PollEvents::RdBand, Network::PollEvents::RdBand);
     translate(PollEvents::WrBand, Network::PollEvents::WrBand);
 
-    UNIMPLEMENTED_IF_MSG((u16)flags != 0, "Unimplemented flags={}", (u16)flags);
+    UNIMPLEMENTED_IF_MSG((uint16_t)flags != 0, "Unimplemented flags={}", (uint16_t)flags);
     return result;
 }
 
@@ -256,7 +256,7 @@ PollEvents Translate(Network::PollEvents flags) {
     translate(Network::PollEvents::RdBand, PollEvents::RdBand);
     translate(Network::PollEvents::WrBand, PollEvents::WrBand);
 
-    UNIMPLEMENTED_IF_MSG((u16)flags != 0, "Unimplemented flags={}", (u16)flags);
+    UNIMPLEMENTED_IF_MSG((uint16_t)flags != 0, "Unimplemented flags={}", (uint16_t)flags);
     return result;
 }
 
@@ -268,15 +268,15 @@ Network::SockAddrIn Translate(SockAddrIn value) {
     return {
         .family = Translate(static_cast<Domain>(value.family)),
         .ip = value.ip,
-        .portno = static_cast<u16>(value.portno >> 8 | value.portno << 8),
+        .portno = static_cast<uint16_t>(value.portno >> 8 | value.portno << 8),
     };
 }
 
 SockAddrIn Translate(Network::SockAddrIn value) {
     return {
         .len = sizeof(SockAddrIn),
-        .family = static_cast<u8>(Translate(value.family)),
-        .portno = static_cast<u16>(value.portno >> 8 | value.portno << 8),
+        .family = static_cast<uint8_t>(Translate(value.family)),
+        .portno = static_cast<uint16_t>(value.portno >> 8 | value.portno << 8),
         .ip = value.ip,
         .zeroes = {},
     };

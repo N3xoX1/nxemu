@@ -72,7 +72,7 @@ void ImageTransferProcessor::OnControllerUpdate(ControllerTriggerType type) {
         return;
     }
 
-    std::vector<u8> window_data{};
+    std::vector<uint8_t> window_data{};
     const auto origin_width = GetDataWidth(current_config.origin_format);
     const auto origin_height = GetDataHeight(current_config.origin_format);
     const auto trimming_width = GetDataWidth(current_config.trimming_format);
@@ -145,7 +145,7 @@ void ImageTransferProcessor::SetTransferMemoryAddress(Common::ProcessAddress t_m
     transfer_memory = t_mem;
 }
 
-Core::IrSensor::ImageTransferProcessorState ImageTransferProcessor::GetState(std::span<u8> data) const 
+Core::IrSensor::ImageTransferProcessorState ImageTransferProcessor::GetState(std::span<uint8_t> data) const 
 {
     const auto size = std::min(GetDataSize(current_config.trimming_format), data.size());
     system.ApplicationMemory().ReadBlock(transfer_memory.GetValue(), data.data(), size);

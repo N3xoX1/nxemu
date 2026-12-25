@@ -3,23 +3,23 @@
 
 #pragma once
 
-#include "yuzu_common/common_types.h"
+#include <cstdint>
 
 namespace AudioCore {
 
 struct AudioBuffer {
     /// Timestamp this buffer started playing.
-    u64 start_timestamp;
+    uint64_t start_timestamp;
     /// Timestamp this buffer should finish playing.
-    u64 end_timestamp;
+    uint64_t end_timestamp;
     /// Timestamp this buffer completed playing.
-    s64 played_timestamp;
+    int64_t played_timestamp;
     /// Game memory address for these samples.
-    VAddr samples;
+    uint64_t samples;
     /// Unique identifier for this buffer.
-    u64 tag;
+    uint64_t tag;
     /// Size of the samples buffer.
-    u64 size;
+    uint64_t size;
 };
 
 } // namespace AudioCore

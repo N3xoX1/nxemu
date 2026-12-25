@@ -68,7 +68,7 @@ public:
     }
 
 private:
-    enum class BacklightSwitchStatus : u32 {
+    enum class BacklightSwitchStatus : uint32_t {
         Off = 0,
         On = 1,
     };
@@ -221,7 +221,7 @@ private:
 
         const auto state = GetAmbientLightSensorStateForApplet();
         // Preserve the existing pre-5.0.0 lbl ABI here. HOS 5.0.0+ changed cmd 16 to return
-        // AmbientLightSensorValue { u32 over_limit; f32 lux }; version-aware handling of that
+        // AmbientLightSensorValue { uint32_t over_limit; float lux }; version-aware handling of that
         // direct lbl command is a separate issue from the AM forwarding implemented here.
         IPC::ResponseBuilder rb{ctx, 3};
         rb.Push(ResultSuccess);
@@ -349,7 +349,7 @@ private:
 
         IPC::ResponseBuilder rb{ctx, 3};
         rb.Push(ResultSuccess);
-        rb.Push<u8>(auto_brightness_supported);
+        rb.Push<uint8_t>(auto_brightness_supported);
     }
 
     bool vr_mode_enabled = false;

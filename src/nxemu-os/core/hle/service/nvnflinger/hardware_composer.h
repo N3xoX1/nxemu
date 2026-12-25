@@ -14,24 +14,24 @@ class nvdisp_disp0;
 
 namespace Service::Nvnflinger {
 
-using ConsumerId = s32;
+using ConsumerId = int32_t;
 
 class HardwareComposer {
 public:
     explicit HardwareComposer();
     ~HardwareComposer();
 
-    u32 ComposeLocked(f32* out_speed_scale, Display& display,
+    uint32_t ComposeLocked(float* out_speed_scale, Display& display,
                       Nvidia::Devices::nvdisp_disp0& nvdisp, bool allow_framebuffer_update);
     bool NeedsFramebufferUpdate(Display& display) const;
     void RemoveLayerLocked(Display& display, ConsumerId consumer_id,
                            Nvidia::Devices::nvdisp_disp0& nvdisp);
 
 private:
-    u64 m_frame_number{0};
+    uint64_t m_frame_number{0};
 
 private:
-    using ReleaseFrameNumber = u64;
+    using ReleaseFrameNumber = uint64_t;
 
     struct Framebuffer {
         android::BufferItem item{};
@@ -41,7 +41,7 @@ private:
         bool needs_present{false};
     };
 
-    enum class CacheStatus : u32 {
+    enum class CacheStatus : uint32_t {
         NoBufferAvailable,
         BufferAcquired,
         CachedBufferReused,

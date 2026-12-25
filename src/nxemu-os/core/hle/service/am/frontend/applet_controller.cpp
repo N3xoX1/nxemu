@@ -31,7 +31,7 @@ static ControllerHostParameters ConvertToFrontendParameters(
     npad_style_set.raw = private_arg.style_set;
 
     ControllerHostParameters params{};
-    params.min_players = std::max(s8{1}, header.player_count_min);
+    params.min_players = std::max(int8_t{1}, header.player_count_min);
     params.max_players = header.player_count_max;
     params.keep_controllers_connected = header.enable_take_over_connection;
     params.enable_single_mode = header.enable_single_mode;
@@ -274,7 +274,7 @@ void Controller::ConfigurationComplete(bool is_success)
     // Otherwise, only count connected players from P1-P8.
     result_info.player_count = is_single_mode ? 1 : system.HIDCore().GetPlayerCount();
 
-    result_info.selected_id = static_cast<u32>(system.HIDCore().GetFirstNpadId());
+    result_info.selected_id = static_cast<uint32_t>(system.HIDCore().GetFirstNpadId());
 
     result_info.result =
         is_success ? ControllerSupportResult::Success : ControllerSupportResult::Cancel;
@@ -283,7 +283,7 @@ void Controller::ConfigurationComplete(bool is_success)
               result_info.player_count, result_info.selected_id, result_info.result);
 
     complete = true;
-    out_data = std::vector<u8>(sizeof(ControllerSupportResultInfo));
+    out_data = std::vector<uint8_t>(sizeof(ControllerSupportResultInfo));
     std::memcpy(out_data.data(), &result_info, out_data.size());
 
     PushOutData(std::make_shared<IStorage>(system, std::move(out_data)));

@@ -68,7 +68,7 @@ void AbstractPad::SetNpadId(NpadIdType npad_id) {
 }
 
 Result AbstractPad::Activate() {
-    if (ref_counter == std::numeric_limits<s32>::max() - 1) {
+    if (ref_counter == std::numeric_limits<int32_t>::max() - 1) {
         return ResultNpadHandlerOverflow;
     }
 
@@ -176,7 +176,7 @@ Result AbstractPad::Deactivate() {
     return ResultSuccess;
 }
 
-Result AbstractPad::ActivateNpad(u64 aruid) {
+Result AbstractPad::ActivateNpad(uint64_t aruid) {
     Result result = ResultSuccess;
     if (result.IsSuccess()) {
         result = properties_handler.ActivateNpadUnknown0x88(aruid);
@@ -282,7 +282,7 @@ void AbstractPad::UpdatePadState() {
     battery_handler.UpdateCoreBatteryState();
 }
 
-void AbstractPad::EnableAppletToGetInput(u64 aruid) {
+void AbstractPad::EnableAppletToGetInput(uint64_t aruid) {
     button_handler.UpdateButtonState(aruid);
     sixaxis_handler.UpdateSixAxisState(aruid);
     battery_handler.UpdateBatteryState(aruid);

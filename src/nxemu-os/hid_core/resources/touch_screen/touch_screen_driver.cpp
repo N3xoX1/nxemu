@@ -94,7 +94,7 @@ Result TouchDriver::WaitForInput()
     const auto active_fingers_count =
         static_cast<std::size_t>(std::distance(active_fingers.begin(), end_iter));
 
-    touch_status.entry_count = static_cast<s32>(active_fingers_count);
+    touch_status.entry_count = static_cast<int32_t>(active_fingers_count);
     for (std::size_t id = 0; id < MaxFingers; ++id)
     {
         auto & touch_entry = touch_status.states[id];
@@ -102,8 +102,8 @@ Result TouchDriver::WaitForInput()
         {
             const auto & [active_x, active_y] = active_fingers[id].position;
             touch_entry.position = {
-                .x = static_cast<u16>(active_x * TouchSensorWidth),
-                .y = static_cast<u16>(active_y * TouchSensorHeight),
+                .x = static_cast<uint16_t>(active_x * TouchSensorWidth),
+                .y = static_cast<uint16_t>(active_y * TouchSensorHeight),
             };
             touch_entry.diameter_x = osSettings.touchscreen.diameter_x;
             touch_entry.diameter_y = osSettings.touchscreen.diameter_y;

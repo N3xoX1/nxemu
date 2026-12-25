@@ -39,7 +39,7 @@ struct CodeSet final {
         KProcessAddress addr = 0;
 
         /// The size of this segment in bytes.
-        u32 size = 0;
+        uint32_t size = 0;
     };
 
     explicit CodeSet();

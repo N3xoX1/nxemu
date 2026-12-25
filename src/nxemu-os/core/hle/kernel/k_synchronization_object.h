@@ -24,8 +24,8 @@ public:
         KThread* thread{};
     };
 
-    static Result Wait(KernelCore& kernel, s32* out_index, KSynchronizationObject** objects,
-                       const s32 num_objects, s64 timeout);
+    static Result Wait(KernelCore& kernel, int32_t* out_index, KSynchronizationObject** objects,
+                       const int32_t num_objects, int64_t timeout);
 
     void Finalize() override;
 

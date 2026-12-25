@@ -8,7 +8,7 @@
 
 #include "core/audio/renderer/nodes/edge_matrix.h"
 #include "common/alignment.h"
-#include "yuzu_common/common_types.h"
+#include <cstdint>
 
 namespace AudioCore::Renderer {
 /**
@@ -34,8 +34,8 @@ class NodeStates {
          * @param count - Maximum number of nodes for the stack.
          * @return Required buffer size.
          */
-        static u32 CalcBufferSize(u32 count) {
-            return count * sizeof(u32);
+        static uint32_t CalcBufferSize(uint32_t count) {
+            return count * sizeof(uint32_t);
         }
 
         /**
@@ -44,7 +44,7 @@ class NodeStates {
          * @param buffer_ - The new buffer to use.
          * @param size_   - The size of the new buffer.
          */
-        void Reset(u32* buffer_, u32 size_) {
+        void Reset(uint32_t* buffer_, uint32_t size_) {
             stack = {buffer_, size_};
             size = size_;
             pos = 0;
@@ -56,7 +56,7 @@ class NodeStates {
          *
          * @return The current stack position.
          */
-        u32 Count() const {
+        uint32_t Count() const {
             return pos;
         }
 
@@ -65,7 +65,7 @@ class NodeStates {
          *
          * @param data - The node to push.
          */
-        void push(u32 data) {
+        void push(uint32_t data) {
             stack[pos++] = data;
         }
 
@@ -74,7 +74,7 @@ class NodeStates {
          *
          * @return The node on the top of the stack.
          */
-        u32 pop() {
+        uint32_t pop() {
             return stack[--pos];
         }
 
@@ -83,18 +83,18 @@ class NodeStates {
          *
          * @return The node on the top of the stack.
          */
-        u32 top() const {
+        uint32_t top() const {
             return stack[pos - 1];
         }
 
         /// Buffer for the stack
-        std::span<u32> stack{};
+        std::span<uint32_t> stack{};
         /// Size of the stack buffer
-        u32 size{};
+        uint32_t size{};
         /// Current stack position
-        u32 pos{};
+        uint32_t pos{};
         /// Unknown
-        u32 unk_10{};
+        uint32_t unk_10{};
     };
 
 public:
@@ -104,8 +104,8 @@ public:
      * @param count - The number of nodes.
      * @return The required workbuffer size.
      */
-    static u64 GetWorkBufferSize(u32 count) {
-        return (Common::AlignUp(count, 0x40) / sizeof(u64)) * 2 + count * sizeof(BitArray) +
+    static uint64_t GetWorkBufferSize(uint32_t count) {
+        return (Common::AlignUp(count, 0x40) / sizeof(uint64_t)) * 2 + count * sizeof(BitArray) +
                count * Stack::CalcBufferSize(count);
     }
 
@@ -116,7 +116,7 @@ public:
      * @param node_buffer_size - The size of the workbuffer. Unused.
      * @param count            - The number of nodes in the graph.
      */
-    void Initialize(std::span<u8> buffer_, u64 node_buffer_size, u32 count);
+    void Initialize(std::span<uint8_t> buffer_, uint64_t node_buffer_size, uint32_t count);
 
     /**
      * Sort the graph. Only calls DepthFirstSearch.
@@ -141,14 +141,14 @@ public:
      * @param id - The node id to check.
      * @return The node's search state. See SearchState
      */
-    SearchState GetState(u32 id) const;
+    SearchState GetState(uint32_t id) const;
 
     /**
      * Push a node id to the results buffer when found in the DFS.
      *
      * @param id - The node id to push.
      */
-    void PushTsortResult(u32 id);
+    void PushTsortResult(uint32_t id);
 
     /**
      * Set the state of a node.
@@ -156,7 +156,7 @@ public:
      * @param id - The node id to alter.
      * @param state - The new search state.
      */
-    void SetState(u32 id, SearchState state);
+    void SetState(uint32_t id, SearchState state);
 
     /**
      * Reset the nodes found, complete and the results.
@@ -168,26 +168,26 @@ public:
      *
      * @return The number of nodes.
      */
-    u32 GetNodeCount() const;
+    uint32_t GetNodeCount() const;
 
     /**
      * Get the sorted results from the DFS.
      *
      * @return Vector of nodes in reverse order.
      */
-    std::pair<std::span<u32>::reverse_iterator, size_t> GetSortedResuls() const;
+    std::pair<std::span<uint32_t>::reverse_iterator, size_t> GetSortedResuls() const;
 
 private:
     /// Number of nodes in the graph
-    u32 node_count{};
+    uint32_t node_count{};
     /// Position in results buffer
-    u32 result_pos{};
+    uint32_t result_pos{};
     /// List of nodes found
     BitArray nodes_found{};
     /// List of nodes completed
     BitArray nodes_complete{};
     /// List of results from the depth first search
-    std::span<u32> results{};
+    std::span<uint32_t> results{};
     /// Stack used during the depth first search
     Stack stack{};
 };

@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 
 #include "common/scope_exit.h"
-#include "yuzu_common/common_types.h"
+#include <cstdint>
 #include "yuzu_common/logging/log.h"
 #include "core/core.h"
 #include "core/core_timing.h"
@@ -22,8 +22,8 @@ constexpr bool IsValidVirtualCoreId(int32_t core_id) {
 } // Anonymous namespace
 
 /// Creates a new thread
-Result CreateThread(Core::System& system, Handle* out_handle, u64 entry_point, u64 arg,
-                    u64 stack_bottom, s32 priority, s32 core_id) {
+Result CreateThread(Core::System& system, Handle* out_handle, uint64_t entry_point, uint64_t arg,
+                    uint64_t stack_bottom, int32_t priority, int32_t core_id) {
     LOG_DEBUG(Kernel_SVC,
               "called entry_point=0x{:08X}, arg=0x{:08X}, stack_bottom=0x{:08X}, "
               "priority=0x{:08X}, core_id=0x{:08X}",
@@ -105,7 +105,7 @@ void ExitThread(Core::System& system) {
 }
 
 /// Sleep the current thread
-void SleepThread(Core::System& system, s64 ns) {
+void SleepThread(Core::System& system, int64_t ns) {
     auto& kernel = system.Kernel();
     const auto yield_type = static_cast<Svc::YieldType>(ns);
 
@@ -113,7 +113,7 @@ void SleepThread(Core::System& system, s64 ns) {
 
     // When the input tick is positive, sleep.
     if (ns > 0) {
-        const s64 timeout = kernel.HardwareTimer().GetTimeoutDeadlineNs(ns);
+        const int64_t timeout = kernel.HardwareTimer().GetTimeoutDeadlineNs(ns);
 
         // Sleep.
         // NOTE: Nintendo does not check the result of this sleep.
@@ -130,7 +130,7 @@ void SleepThread(Core::System& system, s64 ns) {
 }
 
 /// Gets the thread context
-Result GetThreadContext3(Core::System& system, u64 out_context, Handle thread_handle) {
+Result GetThreadContext3(Core::System& system, uint64_t out_context, Handle thread_handle) {
     LOG_DEBUG(Kernel_SVC, "called, out_context=0x{:08X}, thread_handle=0x{:X}", out_context,
               thread_handle);
 
@@ -157,7 +157,7 @@ Result GetThreadContext3(Core::System& system, u64 out_context, Handle thread_ha
 }
 
 /// Gets the priority for the specified thread
-Result GetThreadPriority(Core::System& system, s32* out_priority, Handle handle) {
+Result GetThreadPriority(Core::System& system, int32_t* out_priority, Handle handle) {
     LOG_TRACE(Kernel_SVC, "called");
 
     // Get the thread from its handle.
@@ -171,7 +171,7 @@ Result GetThreadPriority(Core::System& system, s32* out_priority, Handle handle)
 }
 
 /// Sets the priority for the specified thread
-Result SetThreadPriority(Core::System& system, Handle thread_handle, s32 priority) {
+Result SetThreadPriority(Core::System& system, Handle thread_handle, int32_t priority) {
     // Get the current process.
     KProcess& process = GetCurrentProcess(system.Kernel());
 
@@ -189,15 +189,15 @@ Result SetThreadPriority(Core::System& system, Handle thread_handle, s32 priorit
     R_SUCCEED();
 }
 
-Result GetThreadList(Core::System& system, s32* out_num_threads, u64 out_thread_ids,
-                     s32 out_thread_ids_size, Handle debug_handle) {
+Result GetThreadList(Core::System& system, int32_t* out_num_threads, uint64_t out_thread_ids,
+                     int32_t out_thread_ids_size, Handle debug_handle) {
     // TODO: Handle this case when debug events are supported.
     UNIMPLEMENTED_IF(debug_handle != InvalidHandle);
 
     LOG_DEBUG(Kernel_SVC, "called. out_thread_ids=0x{:016X}, out_thread_ids_size={}",
               out_thread_ids, out_thread_ids_size);
 
-    // If the size is negative or larger than INT32_MAX / sizeof(u64)
+    // If the size is negative or larger than INT32_MAX / sizeof(uint64_t)
     if ((out_thread_ids_size & 0xF0000000) != 0) {
         LOG_ERROR(Kernel_SVC, "Supplied size outside [0, 0x0FFFFFFF] range. size={}",
                   out_thread_ids_size);
@@ -205,7 +205,7 @@ Result GetThreadList(Core::System& system, s32* out_num_threads, u64 out_thread_
     }
 
     auto* const current_process = GetCurrentProcessPointer(system.Kernel());
-    const auto total_copy_size = out_thread_ids_size * sizeof(u64);
+    const uint64_t total_copy_size = out_thread_ids_size * sizeof(uint64_t);
 
     if (out_thread_ids_size > 0 &&
         !current_process->GetKPageTable().Contains(out_thread_ids, total_copy_size)) {
@@ -222,14 +222,14 @@ Result GetThreadList(Core::System& system, s32* out_num_threads, u64 out_thread_
     auto list_iter = thread_list.cbegin();
     for (std::size_t i = 0; i < copy_amount; ++i, ++list_iter) {
         memory.Write64(out_thread_ids, list_iter->GetThreadId());
-        out_thread_ids += sizeof(u64);
+        out_thread_ids += sizeof(uint64_t);
     }
 
-    *out_num_threads = static_cast<u32>(num_threads);
+    *out_num_threads = static_cast<uint32_t>(num_threads);
     R_SUCCEED();
 }
 
-Result GetThreadCoreMask(Core::System& system, s32* out_core_id, u64* out_affinity_mask,
+Result GetThreadCoreMask(Core::System& system, int32_t* out_core_id, uint64_t* out_affinity_mask,
                          Handle thread_handle) {
     LOG_TRACE(Kernel_SVC, "called, handle=0x{:08X}", thread_handle);
 
@@ -242,15 +242,15 @@ Result GetThreadCoreMask(Core::System& system, s32* out_core_id, u64* out_affini
     R_RETURN(thread->GetCoreMask(out_core_id, out_affinity_mask));
 }
 
-Result SetThreadCoreMask(Core::System& system, Handle thread_handle, s32 core_id,
-                         u64 affinity_mask) {
+Result SetThreadCoreMask(Core::System& system, Handle thread_handle, int32_t core_id,
+                         uint64_t affinity_mask) {
     // Determine the core id/affinity mask.
     if (core_id == IdealCoreUseProcessValue) {
         core_id = GetCurrentProcess(system.Kernel()).GetIdealCoreId();
         affinity_mask = (1ULL << core_id);
     } else {
         // Validate the affinity mask.
-        const u64 process_core_mask = GetCurrentProcess(system.Kernel()).GetCoreMask();
+        const uint64_t process_core_mask = GetCurrentProcess(system.Kernel()).GetCoreMask();
         R_UNLESS((affinity_mask | process_core_mask) == process_core_mask, ResultInvalidCoreId);
         R_UNLESS(affinity_mask != 0, ResultInvalidCombination);
 
@@ -273,7 +273,7 @@ Result SetThreadCoreMask(Core::System& system, Handle thread_handle, s32 core_id
 }
 
 /// Get the ID for the specified thread.
-Result GetThreadId(Core::System& system, u64* out_thread_id, Handle thread_handle) {
+Result GetThreadId(Core::System& system, uint64_t* out_thread_id, Handle thread_handle) {
     // Get the thread from its handle.
     KScopedAutoObject thread =
         GetCurrentProcess(system.Kernel()).GetHandleTable().GetObject<KThread>(thread_handle);

@@ -6,14 +6,14 @@
 #include <array>
 #include <memory>
 
-#include "yuzu_common/common_types.h"
+#include <cstdint>
 
 namespace Core {
 class System;
 }
 
 namespace Core::HID {
-enum class NpadButton : u64;
+enum class NpadButton : uint64_t;
 }
 
 namespace Service::HID {

@@ -51,11 +51,11 @@ Result IAppletCommonFunctions::SetHomeButtonDoubleClickEnabled(
     R_SUCCEED();
 }
 
-Result IAppletCommonFunctions::SetDisplayMagnification(f32 x, f32 y, f32 width, f32 height) {
+Result IAppletCommonFunctions::SetDisplayMagnification(float x, float y, float width, float height) {
     LOG_DEBUG(Service_AM, "(STUBBED) called, x={}, y={}, width={}, height={}", x, y, width,
               height);
     std::scoped_lock lk{applet->lock};
-    applet->display_magnification = Common::Rectangle<f32>{x, y, x + width, y + height};
+    applet->display_magnification = Common::Rectangle<float>{x, y, x + width, y + height};
     R_SUCCEED();
 }
 
@@ -66,27 +66,27 @@ Result IAppletCommonFunctions::GetHomeButtonDoubleClickEnabled(
     R_SUCCEED();
 }
 
-Result IAppletCommonFunctions::SetCpuBoostRequestPriority(s32 priority) {
+Result IAppletCommonFunctions::SetCpuBoostRequestPriority(int32_t priority) {
     LOG_WARNING(Service_AM, "(STUBBED) called");
     std::scoped_lock lk{applet->lock};
     applet->cpu_boost_request_priority = priority;
     R_SUCCEED();
 }
 
-Result IAppletCommonFunctions::GetCurrentApplicationId(Out<u64> out_application_id) {
+Result IAppletCommonFunctions::GetCurrentApplicationId(Out<uint64_t> out_application_id) {
     LOG_WARNING(Service_AM, "(STUBBED) called");
     *out_application_id = system.GetApplicationProcessProgramID() & ~0xFFFULL;
     R_SUCCEED();
 }
 
-Result IAppletCommonFunctions::SetApplicationCoreUsageMode(u32 mode) {
+Result IAppletCommonFunctions::SetApplicationCoreUsageMode(uint32_t mode) {
     LOG_WARNING(Service_AM, "(STUBBED) application core usage mode={}", mode);
     std::scoped_lock lk{applet->lock};
     applet->application_core_usage_mode = mode;
     R_SUCCEED();
 }
 
-Result IAppletCommonFunctions::SetGpuTimeSliceBoost(s64 time_span) {
+Result IAppletCommonFunctions::SetGpuTimeSliceBoost(int64_t time_span) {
     LOG_WARNING(Service_AM, "(STUBBED) called, time_span={}", time_span);
     R_SUCCEED();
 }
@@ -98,7 +98,7 @@ Result IAppletCommonFunctions::GetGpuErrorEventForApplet(
     R_SUCCEED();
 }
 
-Result IAppletCommonFunctions::Unknown350(Out<u16> out_unknown) {
+Result IAppletCommonFunctions::Unknown350(Out<uint16_t> out_unknown) {
     LOG_WARNING(Service_AM, "(STUBBED) called");
     *out_unknown = 0;
     R_SUCCEED();

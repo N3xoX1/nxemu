@@ -60,11 +60,11 @@ inline std::vector<CheatEntry> ParseCheatText(std::string_view text) {
         if (!current || text.size() - pos < 8 || total >= MaxCheatProgramOpcodes) {
             return {};
         }
-        std::vector<u32>& words = entries[*current].definition.opcodes;
+        std::vector<uint32_t>& words = entries[*current].definition.opcodes;
         if (words.size() >= MaxCheatOpcodes) {
             return {};
         }
-        u32 word{};
+        uint32_t word{};
         const char* const first = text.data() + pos;
         const auto [end, error] = std::from_chars(first, first + 8, word, 16);
         if (error != std::errc{} || end != first + 8) {
@@ -80,7 +80,7 @@ inline std::vector<CheatEntry> ParseCheatText(std::string_view text) {
     }
     entries[0].is_master = master_seen;
     for (std::size_t i = 0; i < entries.size(); ++i) {
-        entries[i].cheat_id = static_cast<u32>(i);
+        entries[i].cheat_id = static_cast<uint32_t>(i);
         entries[i].enabled = !entries[i].definition.opcodes.empty();
     }
     return entries;

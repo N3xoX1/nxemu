@@ -22,7 +22,7 @@ void NpadAbstractMcuHandler::SetPropertiesHandler(NpadAbstractPropertiesHandler*
 }
 
 Result NpadAbstractMcuHandler::IncrementRefCounter() {
-    if (ref_counter == std::numeric_limits<s32>::max() - 1) {
+    if (ref_counter == std::numeric_limits<int32_t>::max() - 1) {
         return ResultNpadHandlerOverflow;
     }
     ref_counter++;
@@ -69,7 +69,7 @@ void NpadAbstractMcuHandler::UpdateMcuState() {
     }
 }
 
-Result NpadAbstractMcuHandler::GetAbstractedPad(IAbstractedPad** data, u32 mcu_index) {
+Result NpadAbstractMcuHandler::GetAbstractedPad(IAbstractedPad** data, uint32_t mcu_index) {
     if (mcu_holder[mcu_index].state == NpadMcuState::None ||
         mcu_holder[mcu_index].abstracted_pad == nullptr) {
         return ResultMcuIsNotReady;
@@ -78,11 +78,11 @@ Result NpadAbstractMcuHandler::GetAbstractedPad(IAbstractedPad** data, u32 mcu_i
     return ResultSuccess;
 }
 
-NpadMcuState NpadAbstractMcuHandler::GetMcuState(u32 mcu_index) {
+NpadMcuState NpadAbstractMcuHandler::GetMcuState(uint32_t mcu_index) {
     return mcu_holder[mcu_index].state;
 }
 
-Result NpadAbstractMcuHandler::SetMcuState(bool is_enabled, u32 mcu_index) {
+Result NpadAbstractMcuHandler::SetMcuState(bool is_enabled, uint32_t mcu_index) {
     NpadMcuState& state = mcu_holder[mcu_index].state;
 
     if (state == NpadMcuState::None) {

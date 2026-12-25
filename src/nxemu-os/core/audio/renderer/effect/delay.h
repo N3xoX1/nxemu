@@ -8,7 +8,7 @@
 #include "nxemu-audio/common/common.h"
 #include "nxemu-audio/renderer/command/effect/delay.h"
 #include "core/audio/renderer/effect/effect_info_base.h"
-#include "yuzu_common/common_types.h"
+#include <cstdint>
 
 namespace AudioCore::Renderer {
 
@@ -19,19 +19,19 @@ public:
                   "DelayInfo::ParameterVersion1 has the wrong size!");
 
     struct ParameterVersion2 {
-        /* 0x00 */ std::array<s8, MaxChannels> inputs;
-        /* 0x06 */ std::array<s8, MaxChannels> outputs;
-        /* 0x0C */ s16 channel_count_max;
-        /* 0x0E */ s16 channel_count;
-        /* 0x10 */ s32 delay_time_max;
-        /* 0x14 */ s32 delay_time;
-        /* 0x18 */ s32 sample_rate;
-        /* 0x1C */ s32 in_gain;
-        /* 0x20 */ s32 feedback_gain;
-        /* 0x24 */ s32 wet_gain;
-        /* 0x28 */ s32 dry_gain;
-        /* 0x2C */ s32 channel_spread;
-        /* 0x30 */ s32 lowpass_amount;
+        /* 0x00 */ std::array<int8_t, MaxChannels> inputs;
+        /* 0x06 */ std::array<int8_t, MaxChannels> outputs;
+        /* 0x0C */ int16_t channel_count_max;
+        /* 0x0E */ int16_t channel_count;
+        /* 0x10 */ int32_t delay_time_max;
+        /* 0x14 */ int32_t delay_time;
+        /* 0x18 */ int32_t sample_rate;
+        /* 0x1C */ int32_t in_gain;
+        /* 0x20 */ int32_t feedback_gain;
+        /* 0x24 */ int32_t wet_gain;
+        /* 0x28 */ int32_t dry_gain;
+        /* 0x2C */ int32_t channel_spread;
+        /* 0x30 */ int32_t lowpass_amount;
         /* 0x34 */ ParameterState state;
     };
     static_assert(sizeof(ParameterVersion2) <= sizeof(EffectInfoBase::InParameterVersion2),
@@ -87,7 +87,7 @@ public:
      * @param index - Workbuffer index.
      * @return Address of the buffer.
      */
-    CpuAddr GetWorkbuffer(s32 index) override;
+    uint64_t GetWorkbuffer(int32_t index) override;
 };
 
 } // namespace AudioCore::Renderer

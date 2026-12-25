@@ -19,7 +19,7 @@ class KLightSession final
     KERNEL_AUTOOBJECT_TRAITS(KLightSession, KAutoObject);
 
 private:
-    enum class State : u8 {
+    enum class State : uint8_t {
         Invalid = 0,
         Normal = 1,
         ClientClosed = 2,
@@ -27,8 +27,8 @@ private:
     };
 
 public:
-    static constexpr size_t DataSize = sizeof(u32) * 7;
-    static constexpr u32 ReplyFlag = (1U << 31);
+    static constexpr size_t DataSize = sizeof(uint32_t) * 7;
+    static constexpr uint32_t ReplyFlag = (1U << 31);
 
 private:
     KLightServerSession m_server;

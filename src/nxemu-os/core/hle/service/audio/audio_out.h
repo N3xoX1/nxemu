@@ -20,33 +20,33 @@ public:
     explicit IAudioOut(Core::System& system_, std::shared_ptr<AudioCore::AudioOut::Manager> manager,
                        size_t session_id, const std::string& device_name,
                        const AudioCore::AudioOut::AudioOutParameter& in_params,
-                       Kernel::KProcess* handle, u64 applet_resource_user_id);
+                       Kernel::KProcess* handle, uint64_t applet_resource_user_id);
     ~IAudioOut() override;
 
     std::shared_ptr<AudioCore::AudioOut::Out> GetImpl() {
         return impl;
     }
 
-    Result GetAudioOutState(Out<u32> out_state);
+    Result GetAudioOutState(Out<uint32_t> out_state);
     Result Start();
     Result Stop();
     Result AppendAudioOutBuffer(
         InArray<AudioCore::AudioOut::AudioOutBuffer, BufferAttr_HipcMapAlias> audio_out_buffer,
-        u64 buffer_client_ptr);
+        uint64_t buffer_client_ptr);
     Result AppendAudioOutBufferAuto(
         InArray<AudioCore::AudioOut::AudioOutBuffer, BufferAttr_HipcAutoSelect> audio_out_buffer,
-        u64 buffer_client_ptr);
+        uint64_t buffer_client_ptr);
     Result RegisterBufferEvent(OutCopyHandle<Kernel::KReadableEvent> out_event);
-    Result GetReleasedAudioOutBuffers(OutArray<u64, BufferAttr_HipcMapAlias> out_audio_buffer,
-                                      Out<u32> out_count);
-    Result GetReleasedAudioOutBuffersAuto(OutArray<u64, BufferAttr_HipcAutoSelect> out_audio_buffer,
-                                          Out<u32> out_count);
-    Result ContainsAudioOutBuffer(Out<bool> out_contains_buffer, u64 buffer_client_ptr);
-    Result GetAudioOutBufferCount(Out<u32> out_buffer_count);
-    Result GetAudioOutPlayedSampleCount(Out<u64> out_played_sample_count);
+    Result GetReleasedAudioOutBuffers(OutArray<uint64_t, BufferAttr_HipcMapAlias> out_audio_buffer,
+                                      Out<uint32_t> out_count);
+    Result GetReleasedAudioOutBuffersAuto(OutArray<uint64_t, BufferAttr_HipcAutoSelect> out_audio_buffer,
+                                          Out<uint32_t> out_count);
+    Result ContainsAudioOutBuffer(Out<bool> out_contains_buffer, uint64_t buffer_client_ptr);
+    Result GetAudioOutBufferCount(Out<uint32_t> out_buffer_count);
+    Result GetAudioOutPlayedSampleCount(Out<uint64_t> out_played_sample_count);
     Result FlushAudioOutBuffers(Out<bool> out_flushed);
-    Result SetAudioOutVolume(f32 volume);
-    Result GetAudioOutVolume(Out<f32> out_volume);
+    Result SetAudioOutVolume(float volume);
+    Result GetAudioOutVolume(Out<float> out_volume);
 
 private:
     KernelHelpers::ServiceContext service_context;
