@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
+#include <array>
 #include <cstdio>
 #include "nxemu-video/video_settings.h"
 #include "yuzu_video_core/texture_cache/image_info.h"
@@ -83,5 +84,33 @@ int main() {
                                                     .extent = {.levels = 11, .layers = 1}};
     check(VideoCommon::ClampLevels(whole_chain, 10).extent.levels == 10,
           "a view of the whole chain stops at its last scaled level");
+    // Pitch linear images taller than the host allows merge their rows
+    VideoCommon::ImageInfo tall{};
+    tall.type = VideoCommon::ImageType::Linear;
+    tall.format = VideoCore::Surface::PixelFormat::R8_UNORM;
+    tall.size = {.width = 2, .height = 5, .depth = 1};
+    tall.pitch = 2;
+    check(VideoCommon::HostRowScale(tall, 5) == 1, "an image the host can hold keeps its rows");
+    check(VideoCommon::HostRowScale(tall, 3) == 2, "a taller image merges as few rows as needed");
+    check(VideoCommon::FitsHostImage(tall, 3), "a merged image fits");
+    const std::array<u8, 10> rows{10, 20, 30, 41, 50, 60, 70, 80, 90, 100};
+    std::array<u8, 6> merged{};
+    std::array<VideoCommon::BufferImageCopy, 1> copies{};
+    copies[0].buffer_row_length = 2;
+    copies[0].image_extent = tall.size;
+    VideoCommon::ReduceImageRows(rows, tall, 2, merged, copies);
+    check(merged == std::array<u8, 6>{20, 31, 60, 70, 90, 100},
+          "merged rows are averaged and the last one is kept alone");
+    check(copies[0].image_extent.height == 3 && copies[0].buffer_image_height == 3 &&
+              copies[0].buffer_size == 6,
+          "the copy covers the merged rows");
+    tall.format = VideoCore::Surface::PixelFormat::R16_FLOAT;
+    copies[0].buffer_row_length = 1;
+    VideoCommon::ReduceImageRows(rows, tall, 2, merged, copies);
+    check(merged == std::array<u8, 6>{10, 20, 50, 60, 90, 100},
+          "formats that are not normalized bytes keep one row out of each group");
+    tall.type = VideoCommon::ImageType::e2D;
+    check(VideoCommon::HostRowScale(tall, 3) == 1 && !VideoCommon::FitsHostImage(tall, 3),
+          "other images are refused instead");
     return failures ? 1 : 0;
 }

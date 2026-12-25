@@ -7,6 +7,7 @@
 // The sections using code from Ryujinx are marked with a link to the original version
 
 #include <algorithm>
+#include <cstring>
 #include <array>
 #include <bit>
 #include <chrono>
@@ -1004,6 +1005,68 @@ bool IsValidEntry(const Tegra::MemoryManager & gpu_memory, const TICEntry & conf
     const ImageInfo info{config};
     const size_t guest_size_bytes = CalculateGuestSizeInBytes(info);
     return gpu_memory.GpuToCpuAddress(address, guest_size_bytes).has_value();
+}
+
+u32 HostRowScale(const ImageInfo & info, u32 max_dimension) noexcept
+{
+    if (info.type != ImageType::Linear || info.size.height <= max_dimension ||
+        info.resources.levels != 1 || info.resources.layers != 1 || info.num_samples != 1 ||
+        DefaultBlockHeight(info.format) != 1)
+    {
+        return 1;
+    }
+    return Common::DivCeil(info.size.height, max_dimension);
+}
+
+bool FitsHostImage(const ImageInfo & info, u32 max_dimension) noexcept
+{
+    if (info.type == ImageType::Buffer)
+    {
+        return true;
+    }
+    const auto [samples_x, samples_y] = SamplesLog2(info.num_samples);
+    return (info.size.width >> samples_x) <= max_dimension &&
+           Common::DivCeil(info.size.height >> samples_y, HostRowScale(info, max_dimension)) <=
+               max_dimension;
+}
+
+void ReduceImageRows(std::span<const u8> input, const ImageInfo & info, u32 scale,
+                     std::span<u8> output, std::span<BufferImageCopy> copies)
+{
+    ASSERT(copies.size() == 1);
+    BufferImageCopy & copy = copies.front();
+    const size_t row_bytes = size_t{copy.buffer_row_length} * BytesPerBlock(info.format);
+    const u32 host_rows = Common::DivCeil(info.size.height, scale);
+    // Only formats made of normalized bytes can be averaged byte by byte
+    const bool average = info.format == PixelFormat::R8_UNORM ||
+                         info.format == PixelFormat::R8G8_UNORM ||
+                         info.format == PixelFormat::A8B8G8R8_UNORM ||
+                         info.format == PixelFormat::B8G8R8A8_UNORM;
+    ASSERT(row_bytes * host_rows <= output.size());
+    for (u32 row = 0; row < host_rows; ++row)
+    {
+        const u32 first = row * scale;
+        const u32 count = average ? std::min(scale, info.size.height - first) : 1;
+        const u8 * const src = input.data() + first * row_bytes;
+        u8 * const dst = output.data() + row * row_bytes;
+        if (count == 1)
+        {
+            std::memcpy(dst, src, row_bytes);
+            continue;
+        }
+        for (size_t byte = 0; byte < row_bytes; ++byte)
+        {
+            u32 sum = count / 2;
+            for (u32 index = 0; index < count; ++index)
+            {
+                sum += src[index * row_bytes + byte];
+            }
+            dst[byte] = static_cast<u8>(sum / count);
+        }
+    }
+    copy.buffer_size = row_bytes * host_rows;
+    copy.buffer_image_height = host_rows;
+    copy.image_extent.height = host_rows;
 }
 
 boost::container::small_vector<BufferImageCopy, 16> UnswizzleImage(Tegra::MemoryManager & gpu_memory,

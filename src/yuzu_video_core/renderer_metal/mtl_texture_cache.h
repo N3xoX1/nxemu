@@ -133,6 +133,11 @@ public:
     void WaitReadback(u64 tick);
     void SubmitReadbacks();
 
+    /// Widest and tallest 2D texture of every Apple silicon GPU
+    [[nodiscard]] u32 MaxImageDimension() const noexcept {
+        return 16384;
+    }
+
     [[nodiscard]] bool HasBrokenTextureViewFormats() const noexcept {
         // Metal texture views need the source texture created with a compatible
         // pixel format list, which we always do.

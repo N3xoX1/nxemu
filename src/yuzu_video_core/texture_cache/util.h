@@ -102,6 +102,17 @@ void ExecuteUnswizzlePlan(Tegra::MemoryManager& gpu_memory, const UnswizzlePlan&
 void ConvertImage(std::span<const u8> input, const ImageInfo& info, std::span<u8> output,
                   std::span<BufferImageCopy> copies);
 
+/// Guest rows held by each row of the host image: more than one when a pitch linear image is taller
+/// than the host allows. Normalized coordinates still reach the same place.
+[[nodiscard]] u32 HostRowScale(const ImageInfo& info, u32 max_dimension) noexcept;
+
+/// True when the host can hold the image, with the rows merged by HostRowScale
+[[nodiscard]] bool FitsHostImage(const ImageInfo& info, u32 max_dimension) noexcept;
+
+/// Merges `scale` guest rows into each host row and updates the copy accordingly
+void ReduceImageRows(std::span<const u8> input, const ImageInfo& info, u32 scale,
+                     std::span<u8> output, std::span<BufferImageCopy> copies);
+
 [[nodiscard]] boost::container::small_vector<BufferImageCopy, 16> FullDownloadCopies(
     const ImageInfo& info);
 

@@ -63,6 +63,9 @@ struct Runtime {
     void TransitionImageLayout(Image&) {}
     void AccelerateImageUpload(Image&, const AsyncBuffer&,
                                std::span<const VideoCommon::SwizzleParameters>) {}
+    u32 MaxImageDimension() const {
+        return 16384;
+    }
     bool HasBrokenTextureViewFormats() const {
         return false;
     }

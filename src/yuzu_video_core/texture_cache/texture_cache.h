@@ -4163,6 +4163,15 @@ void TextureCache<P>::UploadImageContents(Image & image, StagingBuffer & staging
         ConvertImage(unswizzle_data_buffer, image.info, mapped_span, copies);
         image.UploadMemory(staging, copies);
     }
+    else if (const u32 row_scale = HostRowScale(image.info, runtime.MaxImageDimension());
+             row_scale > 1)
+    {
+        unswizzle_data_buffer.resize_destructive(image.unswizzled_size_bytes);
+        boost::container::small_vector<BufferImageCopy, 16> copies =
+            UnswizzleImage(*gpu_memory, gpu_addr, image.info, swizzle_data, unswizzle_data_buffer);
+        ReduceImageRows(unswizzle_data_buffer, image.info, row_scale, mapped_span, copies);
+        image.UploadMemory(staging, copies);
+    }
     else
     {
         const boost::container::small_vector<BufferImageCopy, 16> copies =
@@ -4199,6 +4208,12 @@ ImageViewId TextureCache<P>::CreateImageView(const TICEntry & config)
     {
         const ImageViewInfo view_info(config, 0);
         return slot_image_views.insert(runtime, info, view_info, config.Address());
+    }
+    if (!FitsHostImage(info, runtime.MaxImageDimension())) [[unlikely]]
+    {
+        LOG_ERROR(HW_GPU, "Image of {}x{} is larger than the host allows", info.size.width,
+                  info.size.height);
+        return NULL_IMAGE_VIEW_ID;
     }
     const u32 layer_offset = config.BaseLayer() * info.layer_stride;
     const GPUVAddr image_gpu_addr = config.Address() - layer_offset;
@@ -6728,6 +6743,12 @@ void TextureCache<P>::CopyImage(ImageId dst_id, ImageId src_id, std::vector<Imag
 {
     Image & dst = slot_images[dst_id];
     Image & src = slot_images[src_id];
+    const u32 max_dimension = runtime.MaxImageDimension();
+    if (HostRowScale(dst.info, max_dimension) != HostRowScale(src.info, max_dimension)) [[unlikely]]
+    {
+        // Their rows do not match: such an image only gets its contents from guest memory
+        return;
+    }
     const bool is_rescaled = True(src.flags & ImageFlagBits::Rescaled);
     ScaleImageCopies(dst, src, copies);
     if (copies.empty()) {

@@ -14,6 +14,7 @@
 #include "common/alignment.h"
 #include "common/bit_cast.h"
 #include "common/bit_util.h"
+#include "common/div_ceil.h"
 #include "yuzu_common/common_types.h"
 #include "yuzu_common/assert_format.h"
 #include "video_settings.h"
@@ -157,7 +158,9 @@ constexpr VkBorderColor ConvertBorderColor(const std::array<float, 4>& color) {
         .format = format_info.format,
         .extent{
             .width = info.size.width >> samples_x,
-            .height = info.size.height >> samples_y,
+            .height = Common::DivCeil(
+                info.size.height >> samples_y,
+                VideoCommon::HostRowScale(info, device.GetMaxImageDimension2D())),
             .depth = info.size.depth,
         },
         .mipLevels = static_cast<u32>(info.resources.levels),

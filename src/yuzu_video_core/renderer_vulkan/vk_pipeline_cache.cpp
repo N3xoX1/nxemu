@@ -3190,12 +3190,12 @@ std::unique_ptr<GraphicsPipeline> PipelineCache::CreateGraphicsPipeline(
         const Shader::OutputTopology geometry_topology{geometry.output_topology};
 
         std::unique_ptr<VtgPipelineInfo> info{std::make_unique<VtgPipelineInfo>()};
-        if (Shader::Optimization::VtgVertexToCompute(vertex, MakeVtgVertexInputs(key.state),
-                                                     vertex_layout, info->vertex_bindings)) {
-            if (!Shader::Optimization::VtgGeometryToCompute(geometry, *vtg_topology,
-                                                            input_vertices, vertex_layout,
-                                                            geometry_layout,
-                                                            info->geometry_bindings)) {
+        if (Shader::Optimization::VtgVertexToCompute(
+                pools.inst, pools.block, vertex, MakeVtgVertexInputs(key.state), vertex_layout,
+                info->vertex_bindings)) {
+            if (!Shader::Optimization::VtgGeometryToCompute(
+                    pools.inst, pools.block, geometry, *vtg_topology, input_vertices, vertex_layout,
+                    geometry_layout, info->geometry_bindings)) {
                 LOG_ERROR(Render_Vulkan, "Geometry shader {:016x} cannot run as compute",
                           key.unique_hashes[geometry_index]);
                 return nullptr;
@@ -3287,9 +3287,9 @@ std::unique_ptr<GraphicsPipeline> PipelineCache::CreateGraphicsPipeline(
         ConvertLegacyToGeneric(vertex, vertex_runtime);
         std::unique_ptr<VtgPipelineInfo> info{std::make_unique<VtgPipelineInfo>()};
         info->transform_feedback = MakeVtgTransformFeedback(key.state.xfb_state, *vtg_topology);
-        if (Shader::Optimization::VtgVertexToTransformFeedback(vertex, MakeVtgVertexInputs(key.state),
-                                                               info->transform_feedback,
-                                                               info->vertex_bindings)) {
+        if (Shader::Optimization::VtgVertexToTransformFeedback(
+                pools.inst, pools.block, vertex, MakeVtgVertexInputs(key.state),
+                info->transform_feedback, info->vertex_bindings)) {
             Shader::Backend::Bindings compute_binding;
             const std::vector<u32> code{Timing::Measure(Timing::current, Timing::Phase::SpirvEmission,
                 [&] { return EmitSPIRV(vtg_profile, vertex_runtime, vertex, compute_binding); })};
