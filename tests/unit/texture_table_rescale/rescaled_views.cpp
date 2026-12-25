@@ -15,6 +15,7 @@
 #include <array>
 #include <cstring>
 #include <memory>
+#include <optional>
 #include <string_view>
 
 IModuleNotification* g_notify{};
@@ -421,12 +422,83 @@ void CleanDescriptor() {
           "the storage image is the live view of its descriptor");
 }
 
+/// GPU addresses that follow each other over two far apart parts of device memory
+struct SplitMemory {
+    static constexpr GPUVAddr ADDRESS = 0x4000000;
+    static constexpr DAddr FIRST = CopyFixture::Source + 0x800000;
+    static constexpr DAddr SECOND = CopyFixture::Source;
+
+    SplitMemory(Fixture& f, u64 part_size) {
+        videoSettings.resolution_info = {};
+        f.memory.gpu.Map(ADDRESS, FIRST, part_size);
+        f.memory.gpu.Map(ADDRESS + part_size, SECOND, part_size);
+    }
+};
+
+/// Each lookup of the target replaces its image: returning at all is the test
+void UnmappedTarget() {
+    Fixture f;
+    videoSettings.resolution_info = {};
+    f.targets.colors[0] =
+        Fixture::MakeSurface(0x8000000, VideoCore::Surface::PixelFormat::A8B8G8R8_UNORM);
+    f.BindTargets();
+    f.BindTargets();
+    const ImageViewId id = f.cache->CurrentRenderTargets().color_buffer_ids[0];
+    Check(static_cast<bool>(id) && f.cache->GetImageView(id).IsCurrent(),
+          "a target without memory stays bound");
+}
+
+/// The second texture is an alias of the first one, which must not be deleted
+void SplitLinearAlias() {
+    constexpr u32 pitch = 1024;
+    constexpr u32 height = 128;
+    Fixture f;
+    const SplitMemory split{f, pitch * height / 2};
+    TICEntry texture = MakeTexture(SplitMemory::ADDRESS, height);
+    texture.header_version.Assign(Tegra::Texture::TICHeaderVersion::Pitch);
+    texture.block_height.Assign(0);
+    texture.pitch_high.Assign(pitch >> 5);
+    texture.texture_type.Assign(Tegra::Texture::TextureType::Texture2DNoMipmap);
+    texture.width_minus_one.Assign(pitch / 4 - 1);
+    f.WriteTexture(0, texture);
+    texture.width_minus_one.Assign(pitch / 4 - 17);
+    f.WriteTexture(1, texture);
+    f.cache->SynchronizeGraphicsDescriptors();
+    std::array<ImageViewInOut, 2> views{{{.index = 0}, {.index = 1}}};
+    f.cache->FillGraphicsImageViews<false>(views);
+    const TestBackend::ImageView& first = f.cache->GetImageView(views[0].id);
+    const TestBackend::ImageView& second = f.cache->GetImageView(views[1].id);
+    Check(first.size.width == pitch / 4 && first.IsCurrent(), "the first texture still exists");
+    Check(second.size.width == pitch / 4 - 16 && second.IsCurrent(), "the second texture exists");
+    Check(first.image_id != second.image_id, "the textures have an image each");
+}
+
+/// A CPU read of a part only covers that part, not the memory between the two
+void SplitReadback() {
+    constexpr u64 part_size = 0x80000;
+    Fixture f;
+    const SplitMemory split{f, part_size};
+    f.targets.colors[0] =
+        Fixture::MakeSurface(SplitMemory::ADDRESS, VideoCore::Surface::PixelFormat::A8B8G8R8_UNORM);
+    f.targets.colors[0].height = 512;
+    f.BindTargets();
+    for (const DAddr part : {SplitMemory::FIRST, SplitMemory::SECOND}) {
+        const std::optional<RasterizerDownloadArea> area =
+            f.cache->GetFlushArea(part + 0x2000, 0x1000);
+        Check(area && area->startAddress >= part && area->startAddress <= part + 0x2000 &&
+                  area->endAddress >= part + 0x3000 && area->endAddress <= part + part_size,
+              "a read of a split target stays in the part it reads");
+    }
+    Check(!f.cache->GetFlushArea(SplitMemory::SECOND + part_size, 0x1000),
+          "the target does not cover the memory next to its parts");
+}
+
 struct Scenario {
     const char* name;
     void (*run)();
 };
 
-constexpr std::array<Scenario, 9> SCENARIOS{{
+constexpr std::array<Scenario, 12> SCENARIOS{{
     {"graphics_table", GraphicsTable},
     {"compute_table", ComputeTable},
     {"image_view_by_index", ImageViewByIndex},
@@ -436,6 +508,9 @@ constexpr std::array<Scenario, 9> SCENARIOS{{
     {"merged_targets", MergedTargets},
     {"disagreeing_targets", DisagreeingTargets},
     {"clean_descriptor", CleanDescriptor},
+    {"unmapped_target", UnmappedTarget},
+    {"split_linear_alias", SplitLinearAlias},
+    {"split_readback", SplitReadback},
 }};
 
 } // namespace
