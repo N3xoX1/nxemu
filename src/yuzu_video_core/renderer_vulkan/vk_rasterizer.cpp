@@ -1185,8 +1185,9 @@ void RasterizerVulkan::InvalidateInner(std::span<const std::pair<DAddr, std::siz
     }
     if (True(caches & VideoCommon::CacheType::TextureCache)) {
         std::scoped_lock lock{texture_cache.mutex};
+        const bool keep_tracked = VideoCore::gpu_thread_role == VideoCore::GpuThreadRole::Draw;
         for (const auto& [addr, size] : sequences) {
-            texture_cache.WriteMemory(addr, size);
+            texture_cache.WriteMemory(addr, size, keep_tracked);
         }
     }
     {
@@ -1787,7 +1788,8 @@ void RasterizerVulkan::AccelerateInlineToMemory(GPUVAddr address, size_t copy_si
     }
     {
         std::scoped_lock lock_texture{texture_cache.mutex};
-        texture_cache.WriteMemory(*cpu_addr, copy_size);
+        texture_cache.WriteMemory(*cpu_addr, copy_size,
+                                  VideoCore::gpu_thread_role == VideoCore::GpuThreadRole::Draw);
     }
     pipeline_cache.InvalidateRegion(*cpu_addr, copy_size);
     query_cache.InvalidateRegion(*cpu_addr, copy_size);

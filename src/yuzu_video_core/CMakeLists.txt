@@ -92,6 +92,7 @@ add_library(video_core STATIC
     android/performance_hint.cpp
     android/performance_hint.h
     buffer_cache/buffer_base.h
+    coherence/guest_readbacks.h
     coherence/manager.cpp
     coherence/manager.h
     coherence/physical_dependencies.cpp

@@ -1652,6 +1652,7 @@ void BufferCache<P>::PopAsyncBuffers() {
             if (tracked_flags == std::numeric_limits<u64>::max()) {
                 device_memory.WriteBlockForGpuReadback(alive_start,
                     &read_mapped_memory[alive_start - device_addr], alive_end - alive_start);
+                coherence_manager.Readbacks().Record(alive_start, alive_end - alive_start);
             } else {
                 // Pages the GPU did not write still hold in guest memory what it has
                 const u32* page_flags =
@@ -1665,6 +1666,7 @@ void BufferCache<P>::PopAsyncBuffers() {
                         device_memory.WriteBlockForGpuReadback(
                             run_start, &read_mapped_memory[run_start - device_addr],
                             run_end - run_start);
+                        coherence_manager.Readbacks().Record(run_start, run_end - run_start);
                     }
                 };
                 for (DAddr page = alive_start / page_size; page * page_size < alive_end; ++page) {
@@ -3445,6 +3447,7 @@ void BufferCache<P>::DownloadBufferMemory(Buffer& buffer, DAddr device_addr, u64
     };
 
     const auto record_download = [&](DAddr addr, u64 bytes) {
+        coherence_manager.Readbacks().Record(addr, bytes);
         if (CoherenceGranulesActive()) [[unlikely]] {
             coherence_manager.OnDeviceRange(device_memory, Coherence::Manager::RangeEvent::GuestDownload,
                                             addr, bytes);
