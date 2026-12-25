@@ -666,10 +666,15 @@ struct PipelineCache::ProgressiveWarmup {
         }
         scheduler = std::make_unique<ProgressivePipelineWarmup>(
             cache.runtime_builds, jobs.size(), [this](size_t index) { return Build(index); },
-            [this] { cache.shader_notify.MarkBackgroundWarmupDone(); });
+            [this] { cache.shader_notify.MarkBackgroundWarmupDone(); },
+            MemoryPressurePolicy(cache.device));
     }
 
-    void Stop() { scheduler->Stop(); }
+    void Stop() {
+        scheduler->Stop();
+        if (const size_t pauses = scheduler->PressurePauses())
+            LOG_INFO(Render_Vulkan, "Background shaders waited {} times for video memory", pauses);
+    }
     void RecordFrame() { scheduler->RecordFrame(); }
 
     void PublishReady() {
@@ -753,6 +758,16 @@ struct PipelineCache::ProgressiveWarmup {
     }
 
 private:
+    static WarmupPressurePolicy MemoryPressurePolicy(const Device& device) {
+        WarmupPressurePolicy policy;
+        // Without VK_EXT_memory_budget the usage is unknown: never wait.
+        if (device.CanReportMemoryUsage()) {
+            policy.under_pressure = [&device] {
+                return SpeculativeBuildsUnderPressure(device.GetDeviceMemoryUsage(), device.GetDeviceLocalMemory());
+            };
+        }
+        return policy;
+    }
     void ReleaseInputs(size_t index) {
         if (Graphics* g = std::get_if<Graphics>(&jobs[index].input))
             std::vector<StoredEnvironment>{}.swap(g->environments);

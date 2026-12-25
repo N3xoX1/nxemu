@@ -232,7 +232,6 @@ int main(int argc,char** argv) try {
         // Multiple output blocks and chunked copying of existing blocks must
         // preserve payloads, including when a temporary-file write fails.
         auto large=path;large+=".streaming";
-        auto staging=large;staging+=".tmp";
         const auto bytes_of=[](const std::filesystem::path& name) {
             std::ifstream file(name,std::ios::binary);
             return std::string(std::istreambuf_iterator<char>(file),{});
@@ -252,13 +251,17 @@ int main(int argc,char** argv) try {
         const auto original=CacheStore::Read(large,20);
         require(original.size()==12);
         const auto before=bytes_of(large);
-        std::filesystem::create_directory(staging);
-        {std::ofstream sentinel(staging/"keep");sentinel<<"keep";}
+        const auto staging_left=[&] {
+            for(const std::filesystem::directory_entry& entry:std::filesystem::directory_iterator(large.parent_path()))
+                if(entry.path().filename().string().starts_with(large.filename().string()+".tmp"))return true;
+            return false;
+        };
+        CacheStore::CompactHooks full_disk;
+        full_disk.on_write=[](size_t written){if(written>4*1024*1024)throw std::runtime_error("disk full");};
         bool failed=false;
-        try { CacheStore::Compact(large,20,0); }
+        try { CacheStore::Compact(large,20,0,&full_disk); }
         catch(const std::exception&) { failed=true; }
-        require(failed && bytes_of(large)==before);
-        std::filesystem::remove_all(staging);
+        require(failed && bytes_of(large)==before && !staging_left());
         require(CacheStore::Compact(large,20,0));
         const auto prefix=bytes_of(large);
         require(prefix.size()>4*1024*1024);
@@ -267,7 +270,7 @@ int main(int argc,char** argv) try {
         {std::ofstream tail(large,std::ios::binary|std::ios::app);tail<<"torn";}
         require(CacheStore::Compact(large,20,0));
         const auto after=bytes_of(large);
-        require(after.starts_with(prefix) && !std::filesystem::exists(staging));
+        require(after.starts_with(prefix) && !staging_left());
         const auto records=CacheStore::Read(large,20);
         require(records.size()==13);
         for(size_t i=0;i<original.size();++i)

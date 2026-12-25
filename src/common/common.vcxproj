@@ -41,6 +41,7 @@
     <ClInclude Include="cityhash.h" />
     <ClInclude Include="concepts.h" />
     <ClInclude Include="div_ceil.h" />
+    <ClInclude Include="durable_file.h" />
     <ClInclude Include="dynamic_library.h" />
     <ClInclude Include="error.h" />
     <ClInclude Include="expected.h" />

@@ -4,18 +4,18 @@
 #include "yuzu_video_core/shader_profile_file_stamp.h"
 #include "yuzu_video_core/shader_profile_context.h"
 #include "yuzu_video_core/shader_profile_limits.h"
+#include "common/durable_file.h"
 #include "common/sha256.h"
 #include <algorithm>
 #include <array>
-#include <chrono>
+#include <cstdio>
 #include <fstream>
 #include <map>
 #include <mutex>
+#include <optional>
 #include <set>
 #include <stdexcept>
-#ifdef _WIN32
-#include <windows.h>
-#endif
+#include <utility>
 #ifdef _MSC_VER
 #include <share.h>
 #endif
@@ -78,6 +78,7 @@ void KeepTail(std::string& tail, std::string_view written) {
     if (tail.size() > TailBytes) tail.erase(0, tail.size() - TailBytes);
 }
 struct ContextIndex { std::set<std::string> ids; size_t valid_bytes{}; std::filesystem::file_time_type modified{}; std::string tail; };
+
 // One index per game version and cache file ("vulkan.idx" for vulkan.nxc), in
 // that version's folder next to its recording. NXCTX002 names its full context
 // so the folder can be identified from it alone.
@@ -173,8 +174,9 @@ void AppendContext(const std::filesystem::path& cache, std::string_view context,
 struct Index
 {
     size_t valid_bytes{};
-    std::map<std::string, std::shared_ptr<const std::string>> code;
-    std::map<std::string, SharedShaderBytes> environments;
+    // Looked up once per reference while parsing: transparent, so that a lookup allocates no key.
+    std::map<std::string, std::shared_ptr<const std::string>, std::less<>> code;
+    std::map<std::string, SharedShaderBytes, std::less<>> environments;
     std::map<std::string, size_t> code_sizes;
     std::set<std::string> pipelines;
     std::map<std::string, std::string> pipeline_envs;
@@ -249,28 +251,29 @@ Index Parse(const std::filesystem::path & path, u32 abi, bool records, const Rea
         if (type == 1)
         {
             if (data.empty() || data.size() % 8 != 0 || data.size() > 1024 * 1024) return false;
-            if (!index.code.contains(std::string(id)))
+            if (!index.code.contains(id))
             {
                 Check(data.size() <= limits.index_bytes - table_bytes);
                 table_bytes += data.size();
                 if (collect && layout) layout->loose.push_back({type, cursor});
-                index.code_sizes.emplace(id, data.size());
-                index.code.emplace(id, records ? std::make_shared<const std::string>(std::move(data)) : nullptr);
+                index.code_sizes.emplace(std::string(id), data.size());
+                index.code.emplace(std::string(id), records ? std::make_shared<const std::string>(std::move(data)) : nullptr);
             }
         }
         else if (type == 2)
         {
             if (data.size() < EnvHeader + 32) return false;
-            const std::map<std::string, std::shared_ptr<const std::string>>::iterator found = index.code.find(data.substr(EnvHeader, 32));
+            const std::string_view code_ref{std::string_view(data).substr(EnvHeader, 32)};
+            const std::map<std::string, std::shared_ptr<const std::string>, std::less<>>::iterator found = index.code.find(code_ref);
             if (found == index.code.end() || Get(data, 0, 8) != index.code_sizes.at(found->first)) return false;
-            if (!index.environments.contains(std::string(id)))
+            if (!index.environments.contains(id))
             {
                 const size_t expanded = data.size() - 32;
                 Check(expanded <= limits.index_bytes - table_bytes);
                 table_bytes += expanded;
                 if (collect && layout) layout->loose.push_back({type, cursor});
                 SharedShaderBytes env = records ? SharedShaderBytes::FromStore(data,found->second) : SharedShaderBytes{};
-                index.environments.emplace(id, std::move(env));
+                index.environments.emplace(std::string(id), std::move(env));
             }
         }
         else
@@ -281,9 +284,9 @@ Index Parse(const std::filesystem::path & path, u32 abi, bool records, const Rea
             const size_t key_size = static_cast<size_t>(Get(data, 4 + 32 * count, 4));
             if (key_size == 0 || key_size > 65536 || data.size() != 8 + 32 * count + key_size) return false;
             for (size_t i = 0; i < count; ++i)
-                if (!index.environments.contains(data.substr(4 + 32 * i, 32))) return false;
+                if (!index.environments.contains(std::string_view(data).substr(4 + 32 * i, 32))) return false;
             const bool fresh = index.pipelines.emplace(id).second;
-            if (fresh) index.pipeline_envs.emplace(id, data.substr(0, 4 + 32 * count));
+            if (fresh) index.pipeline_envs.emplace(std::string(id), data.substr(0, 4 + 32 * count));
             if (collect && layout && fresh) layout->loose.push_back({type, cursor});
             if (records && fresh)
             {
@@ -292,7 +295,9 @@ Index Parse(const std::filesystem::path & path, u32 abi, bool records, const Rea
                 {
                     Check(sizeof(SharedShaderBytes) <= limits.record_bytes - record_bytes);
                     record_bytes += sizeof(SharedShaderBytes);
-                    record.environments.push_back(index.environments.at(data.substr(4 + 32 * i, 32)));
+                    const std::map<std::string, SharedShaderBytes, std::less<>>::iterator env_it =
+                        index.environments.find(std::string_view(data).substr(4 + 32 * i, 32));
+                    record.environments.push_back(env_it->second);
                 }
                 Check(key_size <= limits.record_bytes - record_bytes);
                 record_bytes += key_size;
@@ -392,6 +397,26 @@ void CloseHeldStore() {
     held_store_path.clear();
 }
 
+std::filesystem::path LockPath(const std::filesystem::path& path) {
+    std::filesystem::path lock = path;
+    lock += ".lock";
+    return lock;
+}
+
+// Taken before SyncWriter and until the write is done: writer_mutex does not keep out another nxemu,
+// which could replace the store in between and lose the write.
+class ProcessLock {
+public:
+    explicit ProcessLock(const std::filesystem::path& path) {
+        // A store that this session holds open cannot be replaced.
+        if (held_store_path != path)
+            lock.emplace(LockPath(path), Common::DurableFile::FileLock::Mode::Wait);
+    }
+
+private:
+    std::optional<Common::DurableFile::FileLock> lock;
+};
+
 void SyncWriter(const std::filesystem::path& path,u32 shader_abi) {
     // Nothing else can have written a store this session holds.
     if (held_store_path == path && writer_path == path && writer.abi == shader_abi) return;
@@ -407,6 +432,9 @@ void SyncWriter(const std::filesystem::path& path,u32 shader_abi) {
         ReadTail(path, size) != writer.tail)
     {
         bool foreign_header{};
+        // Until this is done the writer describes no file: a failed rotation or truncation must be tried
+        // again, not taken for an up-to-date store that the next append can extend.
+        writer.disk_size = 0;
         writer.index = Parse(path, shader_abi, false, {}, &foreign_header);
         writer.shared_code_ids.clear();
         writer.abi = shader_abi;
@@ -416,7 +444,7 @@ void SyncWriter(const std::filesystem::path& path,u32 shader_abi) {
             // as the legacy cache did, instead of failing every later append.
             std::filesystem::path previous = path;
             previous += ".old";
-            std::filesystem::rename(path, previous);
+            Common::DurableFile::Replace(path, previous);
         }
         else if (writer.index.valid_bytes != size)
             std::filesystem::resize_file(path, writer.index.valid_bytes);
@@ -439,6 +467,7 @@ void Append(const std::filesystem::path & path, u32 shader_abi, const Record & r
     std::scoped_lock lock(writer_mutex);
     Check(!record.environments.empty() && record.environments.size() <= 6 &&
           !record.key.empty() && record.key.size() <= 65536);
+    const ProcessLock process_lock(path);
     SyncWriter(path,shader_abi);
     try
     {
@@ -531,6 +560,7 @@ bool AssociateContext(const std::filesystem::path& path,u32 shader_abi,
                       const std::string& record_id,std::string_view context,bool generated) {
     std::scoped_lock lock(writer_mutex);
     Check(record_id.size()==32 && ShaderProfile::ValidContext(context));
+    const ProcessLock process_lock(path);
     SyncWriter(path,shader_abi);
     if(!writer.index.pipelines.contains(record_id))return false;
     AppendContext(path,context,record_id,generated);
@@ -542,6 +572,7 @@ bool AliasRecord(const std::filesystem::path& path, u32 shader_abi,
                  std::string_view context, bool generated) {
     std::scoped_lock lock(writer_mutex);
     Check(source_record_id.size() == 32 && !new_key.empty() && new_key.size() <= 65536);
+    const ProcessLock process_lock(path);
     SyncWriter(path, shader_abi);
     const std::map<std::string, std::string>::iterator found = writer.index.pipeline_envs.find(source_record_id);
     if (found == writer.index.pipeline_envs.end()) {
@@ -599,10 +630,16 @@ bool AliasRecord(const std::filesystem::path& path, u32 shader_abi,
     }
 }
 
-bool Compact(const std::filesystem::path& path, u32 shader_abi, size_t min_loose_bytes) {
+bool Compact(const std::filesystem::path& path, u32 shader_abi, size_t min_loose_bytes,
+             const CompactHooks* hooks) {
     std::scoped_lock lock(writer_mutex);
     CloseHeldStore();
     if (!std::filesystem::exists(path)) return false;
+    // Another nxemu that writes this store makes it wait for the next load, and waits for this one.
+    const Common::DurableFile::FileLock process_lock(LockPath(path), Common::DurableFile::FileLock::Mode::Try);
+    if (process_lock.Busy()) return false;
+    // Each one can be as large as the store.
+    Common::DurableFile::RemoveStaleStaging(path);
     // Most loads have nothing to regroup: frame headers alone tell, without
     // decompressing or digesting anything.
     const auto worth = [&] {
@@ -623,6 +660,8 @@ bool Compact(const std::filesystem::path& path, u32 shader_abi, size_t min_loose
         return loose >= min_loose_bytes;
     };
     if (!worth()) return false;
+    const std::uintmax_t source_size = std::filesystem::file_size(path);
+    const std::filesystem::file_time_type source_modified = std::filesystem::last_write_time(path);
     Layout layout;
     bool foreign{};
     {
@@ -632,15 +671,16 @@ bool Compact(const std::filesystem::path& path, u32 shader_abi, size_t min_loose
     // Blocks are copied as they are. The other frames become new blocks, each
     // kind together (code, then environments, then pipelines: every frame still
     // follows what it names), which compresses about twice as well.
-    std::filesystem::path staging = path;
-    staging += ".tmp";
+    std::filesystem::path staging;
+    std::FILE* file{Common::DurableFile::CreateStaging(path, staging)};
+    size_t total_written{};
     try
     {
         std::ifstream in(path, std::ios::binary);
-        std::ofstream file(staging, std::ios::binary | std::ios::trunc);
         const auto write = [&](std::string_view bytes) {
-            file.write(bytes.data(), static_cast<std::streamsize>(bytes.size()));
-            Check(bool(file));
+            Common::DurableFile::Write(file, bytes.data(), bytes.size());
+            total_written += bytes.size();
+            if (hooks && hooks->on_write) hooks->on_write(total_written);
         };
         write(Header(shader_abi));
         // Copy existing blocks in bounded chunks instead of retaining the output.
@@ -691,16 +731,19 @@ bool Compact(const std::filesystem::path& path, u32 shader_abi, size_t min_loose
             if (block.size() >= BlockTarget) flush();
         }
         flush();
-        file.flush();
-        Check(bool(file));
-        file.close();
-        Check(bool(file));
+        if (hooks && hooks->on_commit) hooks->on_commit();
+        Common::DurableFile::Commit(file);
+        Common::DurableFile::Close(std::exchange(file, nullptr));
         in.close();
-        // Written aside and renamed over the store: a crash keeps the old file.
-        std::filesystem::rename(staging, path);
+        if (hooks && hooks->on_replace) hooks->on_replace(staging, path);
+        // An older nxemu does not take the lock: replacing the store would drop what it appended meanwhile.
+        if (std::filesystem::file_size(path) != source_size || std::filesystem::last_write_time(path) != source_modified)
+            throw std::runtime_error("another process changed it meanwhile");
+        Common::DurableFile::Replace(staging, path);
     }
     catch (...)
     {
+        if (file) std::fclose(file);
         std::error_code error;
         std::filesystem::remove(staging, error);
         throw;
