@@ -1068,6 +1068,13 @@ bool RasterizerVulkan::CommitReadbacksForEarlySignal() {
     return !texture_cache.HasUnprotectedDownloads() && !buffer_cache.HasUnprotectedDownloads();
 }
 
+void RasterizerVulkan::DiscardReadbacksForEarlySignal(DAddr addr, u64 size) {
+    std::scoped_lock lock{buffer_cache.mutex};
+    if (buffer_cache.IsRegionGpuModified(addr, size)) {
+        buffer_cache.EngineWriteMemory(addr, size);
+    }
+}
+
 VideoCore::SharedPageAccess RasterizerVulkan::ObserveSharedPage(DAddr addr, u64 size) {
     bool deferred = false;
     {

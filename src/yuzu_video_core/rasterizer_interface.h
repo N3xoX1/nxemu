@@ -199,6 +199,10 @@ public:
     /// flight before its publication, so a GPU signal may be published ahead of the GPU.
     virtual bool CommitReadbacksForEarlySignal() { return true; }
 
+    /// A GPU signal is about to be published at addr ahead of the GPU: a pending readback of
+    /// the region holds an older value and must not write it back over the signal.
+    virtual void DiscardReadbacksForEarlySignal(DAddr addr, u64 size) {}
+
     /// True when a query result in the region is not written to guest memory yet.
     /// Backends (such as Metal) may perform a bounded wait on already-submitted GPU work
     /// and resolve ready results inline before returning.
