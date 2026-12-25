@@ -10,7 +10,7 @@
 struct InlineTextParameters
 {
     std::u16string input_text;
-    s32 cursor_position;
+    int32_t cursor_position;
 };
 
 class DefaultSoftwareKeyboardApplet final :

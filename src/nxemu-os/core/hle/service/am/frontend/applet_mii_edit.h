@@ -34,7 +34,7 @@ public:
     void Execute() override;
     Result RequestExit() override;
 
-    void MiiEditOutput(MiiEditResult result, s32 index);
+    void MiiEditOutput(MiiEditResult result, int32_t index);
 
     void MiiEditOutputForCharInfoEditing(MiiEditResult result, const MiiEditCharInfo & char_info);
 

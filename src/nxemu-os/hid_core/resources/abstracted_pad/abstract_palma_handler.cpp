@@ -25,7 +25,7 @@ void NpadAbstractPalmaHandler::SetPalmaResource(PalmaResource* resource) {
 }
 
 Result NpadAbstractPalmaHandler::IncrementRefCounter() {
-    if (ref_counter == std::numeric_limits<s32>::max() - 1) {
+    if (ref_counter == std::numeric_limits<int32_t>::max() - 1) {
         return ResultNpadHandlerOverflow;
     }
     ref_counter++;

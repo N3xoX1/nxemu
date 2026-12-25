@@ -42,32 +42,32 @@ private:
     Result SetOutOfFocusSuspendingEnabled(bool enabled);
     Result SetAlbumImageOrientation(Capture::AlbumImageOrientation album_image_orientation);
     Result IsSystemBufferSharingEnabled();
-    Result GetSystemSharedBufferHandle(Out<u64> out_buffer_id);
-    Result GetSystemSharedLayerHandle(Out<u64> out_buffer_id, Out<u64> out_layer_id);
-    Result CreateManagedDisplayLayer(Out<u64> out_layer_id);
-    Result CreateManagedDisplaySeparableLayer(Out<u64> out_layer_id,
-                                              Out<u64> out_recording_layer_id);
+    Result GetSystemSharedBufferHandle(Out<uint64_t> out_buffer_id);
+    Result GetSystemSharedLayerHandle(Out<uint64_t> out_buffer_id, Out<uint64_t> out_layer_id);
+    Result CreateManagedDisplayLayer(Out<uint64_t> out_layer_id);
+    Result CreateManagedDisplaySeparableLayer(Out<uint64_t> out_layer_id,
+                                              Out<uint64_t> out_recording_layer_id);
     Result SetHandlesRequestToDisplay(bool enable);
     Result ApproveToDisplay();
     Result SetMediaPlaybackState(bool state);
-    Result OverrideAutoSleepTimeAndDimmingTime(s32 a, s32 b, s32 c, s32 d);
+    Result OverrideAutoSleepTimeAndDimmingTime(int32_t a, int32_t b, int32_t c, int32_t d);
     Result SetIdleTimeDetectionExtension(IdleTimeDetectionExtension idle_time_detection_extension);
     Result GetIdleTimeDetectionExtension(
         Out<IdleTimeDetectionExtension> out_idle_time_detection_extension);
     Result ReportUserIsActive();
-    Result GetCurrentIlluminance(Out<f32> out_illuminance);
+    Result GetCurrentIlluminance(Out<float> out_illuminance);
     Result IsIlluminanceAvailable(Out<bool> out_is_illuminance_available);
-    Result GetCurrentIlluminanceEx(Out<bool> out_over_limit, Out<f32> out_illuminance);
+    Result GetCurrentIlluminanceEx(Out<bool> out_over_limit, Out<float> out_illuminance);
     Result SetAutoSleepDisabled(bool is_auto_sleep_disabled);
     Result IsAutoSleepDisabled(Out<bool> out_is_auto_sleep_disabled);
     Result SetInputDetectionPolicy(InputDetectionPolicy input_detection_policy);
-    Result GetAccumulatedSuspendedTickValue(Out<u64> out_accumulated_suspended_tick_value);
+    Result GetAccumulatedSuspendedTickValue(Out<uint64_t> out_accumulated_suspended_tick_value);
     Result GetAccumulatedSuspendedTickChangedEvent(OutCopyHandle<Kernel::KReadableEvent> out_event);
     Result SetAlbumImageTakenNotificationEnabled(bool enabled);
     Result SaveCurrentScreenshot(Capture::AlbumReportOption album_report_option);
     Result SetRecordVolumeMuted(bool muted);
-    Result Unknown230(u32 in_val, Out<u16> out_val);
-    Result Unknown240(u32 in_val);
+    Result Unknown230(uint32_t in_val, Out<uint16_t> out_val);
+    Result Unknown240(uint32_t in_val);
 
     Kernel::KProcess* const m_process;
     const std::shared_ptr<Applet> m_applet;

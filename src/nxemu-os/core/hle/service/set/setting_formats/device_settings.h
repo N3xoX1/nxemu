@@ -6,7 +6,7 @@
 #include <array>
 #include <cstddef>
 
-#include "yuzu_common/common_types.h"
+#include <cstdint>
 #include "common/vector_math.h"
 #include "core/hle/service/set/settings_types.h"
 
@@ -15,32 +15,32 @@ struct DeviceSettings {
     INSERT_PADDING_BYTES(0x10); // Reserved
 
     // nn::settings::BatteryLot
-    std::array<u8, 0x18> ptm_battery_lot;
+    std::array<uint8_t, 0x18> ptm_battery_lot;
     // nn::settings::system::PtmFuelGaugeParameter
-    std::array<u8, 0x18> ptm_fuel_gauge_parameter;
-    u8 ptm_battery_version;
+    std::array<uint8_t, 0x18> ptm_fuel_gauge_parameter;
+    uint8_t ptm_battery_version;
     // nn::settings::system::PtmCycleCountReliability
-    u32 ptm_cycle_count_reliability;
+    uint32_t ptm_cycle_count_reliability;
     INSERT_PADDING_BYTES(0x48); // Reserved
 
     // nn::settings::system::AnalogStickUserCalibration L
-    std::array<u8, 0x10> analog_user_stick_calibration_l;
+    std::array<uint8_t, 0x10> analog_user_stick_calibration_l;
     // nn::settings::system::AnalogStickUserCalibration R
-    std::array<u8, 0x10> analog_user_stick_calibration_r;
+    std::array<uint8_t, 0x10> analog_user_stick_calibration_r;
     INSERT_PADDING_BYTES(0x20); // Reserved
 
     // nn::settings::system::ConsoleSixAxisSensorAccelerationBias
-    Common::Vec3<f32> console_six_axis_sensor_acceleration_bias;
+    Common::Vec3<float> console_six_axis_sensor_acceleration_bias;
     // nn::settings::system::ConsoleSixAxisSensorAngularVelocityBias
-    Common::Vec3<f32> console_six_axis_sensor_angular_velocity_bias;
+    Common::Vec3<float> console_six_axis_sensor_angular_velocity_bias;
     // nn::settings::system::ConsoleSixAxisSensorAccelerationGain
-    std::array<u8, 0x24> console_six_axis_sensor_acceleration_gain;
+    std::array<uint8_t, 0x24> console_six_axis_sensor_acceleration_gain;
     // nn::settings::system::ConsoleSixAxisSensorAngularVelocityGain
-    std::array<u8, 0x24> console_six_axis_sensor_angular_velocity_gain;
+    std::array<uint8_t, 0x24> console_six_axis_sensor_angular_velocity_gain;
     // nn::settings::system::ConsoleSixAxisSensorAngularVelocityTimeBias
-    Common::Vec3<f32> console_six_axis_sensor_angular_velocity_time_bias;
+    Common::Vec3<float> console_six_axis_sensor_angular_velocity_time_bias;
     // nn::settings::system::ConsoleSixAxisSensorAngularAcceleration
-    std::array<u8, 0x24> console_six_axis_sensor_angular_acceleration;
+    std::array<uint8_t, 0x24> console_six_axis_sensor_angular_acceleration;
 };
 static_assert(offsetof(DeviceSettings, ptm_battery_lot) == 0x10);
 static_assert(offsetof(DeviceSettings, ptm_cycle_count_reliability) == 0x44);

@@ -44,7 +44,7 @@ NetworkSystemClockContextWriter::NetworkSystemClockContextWriter(Core::System& s
     : m_system{system}, m_shared_memory{shared_memory}, m_system_clock{system_clock} {}
 
 Result NetworkSystemClockContextWriter::Write(const SystemClockContext& context) {
-    s64 time{};
+    int64_t time{};
     [[maybe_unused]] auto res = m_system_clock.GetCurrentTime(&time);
 
     if (m_in_use) {

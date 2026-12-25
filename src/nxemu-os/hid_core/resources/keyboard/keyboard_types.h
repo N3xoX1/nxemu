@@ -3,14 +3,14 @@
 
 #pragma once
 
-#include "yuzu_common/common_types.h"
+#include <cstdint>
 #include "hid_core/hid_types.h"
 
 namespace Service::HID {
 
 // This is nn::hid::detail::KeyboardState
 struct KeyboardState {
-    s64 sampling_number{};
+    int64_t sampling_number{};
     Core::HID::KeyboardModifier modifier{};
     Core::HID::KeyboardAttribute attribute{};
     Core::HID::KeyboardKey key{};

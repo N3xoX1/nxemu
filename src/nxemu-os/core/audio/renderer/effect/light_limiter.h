@@ -10,7 +10,7 @@
 #include "nxemu-audio/common/common.h"
 #include "nxemu-audio/renderer/command/effect/light_limiter.h"
 #include "core/audio/renderer/effect/effect_info_base.h"
-#include "yuzu_common/common_types.h"
+#include <cstdint>
 
 namespace AudioCore::Renderer {
 
@@ -19,22 +19,22 @@ public:
     using ProcessingMode = LightLimiterProcessingMode;
 
     struct ParameterVersion1 {
-        /* 0x00 */ std::array<s8, MaxChannels> inputs;
-        /* 0x06 */ std::array<s8, MaxChannels> outputs;
-        /* 0x0C */ u16 channel_count_max;
-        /* 0x0E */ u16 channel_count;
-        /* 0x10 */ u32 sample_rate;
-        /* 0x14 */ s32 look_ahead_time_max;
-        /* 0x18 */ s32 attack_time;
-        /* 0x1C */ s32 release_time;
-        /* 0x20 */ s32 look_ahead_time;
-        /* 0x24 */ f32 attack_coeff;
-        /* 0x28 */ f32 release_coeff;
-        /* 0x2C */ f32 threshold;
-        /* 0x30 */ f32 input_gain;
-        /* 0x34 */ f32 output_gain;
-        /* 0x38 */ s32 look_ahead_samples_min;
-        /* 0x3C */ s32 look_ahead_samples_max;
+        /* 0x00 */ std::array<int8_t, MaxChannels> inputs;
+        /* 0x06 */ std::array<int8_t, MaxChannels> outputs;
+        /* 0x0C */ uint16_t channel_count_max;
+        /* 0x0E */ uint16_t channel_count;
+        /* 0x10 */ uint32_t sample_rate;
+        /* 0x14 */ int32_t look_ahead_time_max;
+        /* 0x18 */ int32_t attack_time;
+        /* 0x1C */ int32_t release_time;
+        /* 0x20 */ int32_t look_ahead_time;
+        /* 0x24 */ float attack_coeff;
+        /* 0x28 */ float release_coeff;
+        /* 0x2C */ float threshold;
+        /* 0x30 */ float input_gain;
+        /* 0x34 */ float output_gain;
+        /* 0x38 */ int32_t look_ahead_samples_min;
+        /* 0x3C */ int32_t look_ahead_samples_max;
         /* 0x40 */ ParameterState state;
         /* 0x41 */ bool statistics_enabled;
         /* 0x42 */ bool statistics_reset_required;
@@ -100,7 +100,7 @@ public:
      * @param index - Workbuffer index.
      * @return Address of the buffer.
      */
-    CpuAddr GetWorkbuffer(s32 index) override;
+    uint64_t GetWorkbuffer(int32_t index) override;
 };
 
 } // namespace AudioCore::Renderer

@@ -38,7 +38,7 @@ void SvcWrap_CallSecureMonitor64(Core::System& system, std::span<uint64_t, 8> ar
 void SvcWrap_CallSecureMonitor64From32(Core::System& system, std::span<uint64_t, 8> args) {
     ilp32::SecureMonitorArguments smc_args{};
     for (int i = 0; i < 8; i++) {
-        smc_args.r[i] = static_cast<u32>(args[i]);
+        smc_args.r[i] = static_cast<uint32_t>(args[i]);
     }
 
     CallSecureMonitor64From32(system, std::addressof(smc_args));

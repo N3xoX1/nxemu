@@ -4,7 +4,7 @@
 #include <chrono>
 
 #include "common/scope_exit.h"
-#include "yuzu_common/common_types.h"
+#include <cstdint>
 #include "yuzu_common/logging/log.h"
 #include "core/core.h"
 #include "core/hle/kernel/k_shared_memory.h"
@@ -133,7 +133,7 @@ Result StaticService::GetSharedMemoryNativeHandle(
     R_RETURN(m_wrapped_service->GetSharedMemoryNativeHandle(out_shared_memory));
 }
 
-Result StaticService::SetStandardSteadyClockInternalOffset(s64 offset_ns) {
+Result StaticService::SetStandardSteadyClockInternalOffset(int64_t offset_ns) {
     LOG_DEBUG(Service_Time, "called. offset_ns={}", offset_ns);
 
     R_UNLESS(m_setup_info.can_write_steady_clock, Service::PSC::Time::ResultPermissionDenied);
@@ -143,7 +143,7 @@ Result StaticService::SetStandardSteadyClockInternalOffset(s64 offset_ns) {
         std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::seconds(1)).count()));
 }
 
-Result StaticService::GetStandardSteadyClockRtcValue(Out<s64> out_rtc_value) {
+Result StaticService::GetStandardSteadyClockRtcValue(Out<int64_t> out_rtc_value) {
     SCOPE_EXIT {
         LOG_DEBUG(Service_Time, "called. out_rtc_value={}", *out_rtc_value);
     };
@@ -169,12 +169,12 @@ Result StaticService::SetStandardUserSystemClockAutomaticCorrectionEnabled(
         automatic_correction));
 }
 
-Result StaticService::GetStandardUserSystemClockInitialYear(Out<s32> out_year) {
+Result StaticService::GetStandardUserSystemClockInitialYear(Out<int32_t> out_year) {
     SCOPE_EXIT {
         LOG_DEBUG(Service_Time, "called. out_year={}", *out_year);
     };
 
-    R_RETURN(m_set_sys->GetSettingsItemValueImpl<s32>(*out_year, "time",
+    R_RETURN(m_set_sys->GetSettingsItemValueImpl<int32_t>(*out_year, "time",
                                                       "standard_user_clock_initial_year"));
 }
 
@@ -197,7 +197,7 @@ Result StaticService::GetStandardUserSystemClockAutomaticCorrectionUpdatedTime(
 }
 
 Result StaticService::CalculateMonotonicSystemClockBaseTimePoint(
-    Out<s64> out_time, const Service::PSC::Time::SystemClockContext& context) {
+    Out<int64_t> out_time, const Service::PSC::Time::SystemClockContext& context) {
     SCOPE_EXIT {
         LOG_DEBUG(Service_Time, "called. context={} out_time={}", context, *out_time);
     };
@@ -228,7 +228,7 @@ Result StaticService::GetClockSnapshotFromSystemClockContext(
         type, out_snapshot, user_context, network_context));
 }
 
-Result StaticService::CalculateStandardUserSystemClockDifferenceByUser(Out<s64> out_time,
+Result StaticService::CalculateStandardUserSystemClockDifferenceByUser(Out<int64_t> out_time,
                                                                        InClockSnapshot a,
                                                                        InClockSnapshot b) {
     SCOPE_EXIT {
@@ -238,7 +238,7 @@ Result StaticService::CalculateStandardUserSystemClockDifferenceByUser(Out<s64> 
     R_RETURN(m_wrapped_service->CalculateStandardUserSystemClockDifferenceByUser(out_time, a, b));
 }
 
-Result StaticService::CalculateSpanBetween(Out<s64> out_time, InClockSnapshot a,
+Result StaticService::CalculateSpanBetween(Out<int64_t> out_time, InClockSnapshot a,
                                            InClockSnapshot b) {
     SCOPE_EXIT {
         LOG_DEBUG(Service_Time, "called. a={} b={} out_time={}", *a, *b, *out_time);

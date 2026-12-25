@@ -28,7 +28,7 @@ public:
         return m_parent;
     }
 
-    Result SendSyncRequest(u32* data);
+    Result SendSyncRequest(uint32_t* data);
 
     void OnServerClosed();
 

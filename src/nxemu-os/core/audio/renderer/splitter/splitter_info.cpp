@@ -5,14 +5,14 @@
 
 namespace AudioCore::Renderer {
 
-SplitterInfo::SplitterInfo(const s32 id_) : id{id_} {}
+SplitterInfo::SplitterInfo(const int32_t id_) : id{id_} {}
 
-void SplitterInfo::InitializeInfos(SplitterInfo* splitters, const u32 count) {
+void SplitterInfo::InitializeInfos(SplitterInfo* splitters, const uint32_t count) {
     if (splitters == nullptr) {
         return;
     }
 
-    for (u32 i = 0; i < count; i++) {
+    for (uint32_t i = 0; i < count; i++) {
         auto& splitter{splitters[i]};
         splitter.destinations = nullptr;
         splitter.destination_count = 0;
@@ -20,19 +20,19 @@ void SplitterInfo::InitializeInfos(SplitterInfo* splitters, const u32 count) {
     }
 }
 
-u32 SplitterInfo::Update(const InParameter* params) {
+uint32_t SplitterInfo::Update(const InParameter* params) {
     if (params->id != id) {
         return 0;
     }
     sample_rate = params->sample_rate;
     has_new_connection = true;
-    return static_cast<u32>((sizeof(InParameter) + 3 * sizeof(s32)) +
-                            params->destination_count * sizeof(s32));
+    return static_cast<uint32_t>((sizeof(InParameter) + 3 * sizeof(int32_t)) +
+                            params->destination_count * sizeof(int32_t));
 }
 
-SplitterDestinationData* SplitterInfo::GetData(const u32 destination_id) {
+SplitterDestinationData* SplitterInfo::GetData(const uint32_t destination_id) {
     auto out_destination{destinations};
-    u32 i{0};
+    uint32_t i{0};
     while (i < destination_id) {
         if (out_destination == nullptr) {
             break;
@@ -44,11 +44,11 @@ SplitterDestinationData* SplitterInfo::GetData(const u32 destination_id) {
     return out_destination;
 }
 
-u32 SplitterInfo::GetDestinationCount() const {
+uint32_t SplitterInfo::GetDestinationCount() const {
     return destination_count;
 }
 
-void SplitterInfo::SetDestinationCount(const u32 count) {
+void SplitterInfo::SetDestinationCount(const uint32_t count) {
     destination_count = count;
 }
 

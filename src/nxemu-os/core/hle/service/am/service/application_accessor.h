@@ -4,7 +4,7 @@
 #pragma once
 
 #include "common/uuid.h"
-#include "yuzu_common/common_types.h"
+#include <cstdint>
 #include "core/hle/service/am/am_types.h"
 #include "core/hle/service/cmif_types.h"
 #include "core/hle/service/service.h"
@@ -32,7 +32,7 @@ private:
     Result GetCurrentLibraryApplet(Out<SharedPointer<ILibraryAppletAccessor>> out_accessor);
     Result RequestForApplicationToGetForeground();
     Result CheckRightsEnvironmentAvailable(Out<bool> out_is_available);
-    Result GetNsRightsEnvironmentHandle(Out<u64> out_handle);
+    Result GetNsRightsEnvironmentHandle(Out<uint64_t> out_handle);
     Result ReportApplicationExitTimeout();
 
     const std::shared_ptr<Applet> m_applet;

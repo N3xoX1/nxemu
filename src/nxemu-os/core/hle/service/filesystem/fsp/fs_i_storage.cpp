@@ -27,13 +27,13 @@ void IStorage::ReadWithTiming(HLERequestContext& ctx) {
     ReplyWithStorageReadTiming(system, ctx, [&] { CmifReplyWrap<true, &IStorage::Read>(ctx); });
 }
 
-Result IStorage::Read(OutBuffer<BufferAttr_HipcMapAlias | BufferAttr_HipcMapTransferAllowsNonSecure> out_bytes, s64 offset, s64 length)
+Result IStorage::Read(OutBuffer<BufferAttr_HipcMapAlias | BufferAttr_HipcMapTransferAllowsNonSecure> out_bytes, int64_t offset, int64_t length)
 {
     LOG_DEBUG(Service_FS, "called, offset=0x{:X}, length={}", offset, length);
 
     R_UNLESS(length >= 0, FileSys::ResultInvalidSize);
     R_UNLESS(offset >= 0, FileSys::ResultInvalidOffset);
-    R_UNLESS(static_cast<u64>(length) <= out_bytes.size(), FileSys::ResultInvalidSize);
+    R_UNLESS(static_cast<uint64_t>(length) <= out_bytes.size(), FileSys::ResultInvalidSize);
 
     // Read the data from the Storage backend
     backend->ReadBytes(out_bytes.data(), length, offset);
@@ -41,7 +41,7 @@ Result IStorage::Read(OutBuffer<BufferAttr_HipcMapAlias | BufferAttr_HipcMapTran
     R_SUCCEED();
 }
 
-Result IStorage::GetSize(Out<u64> out_size) {
+Result IStorage::GetSize(Out<uint64_t> out_size) {
     *out_size = backend->GetSize();
 
     LOG_DEBUG(Service_FS, "called, size={}", *out_size);

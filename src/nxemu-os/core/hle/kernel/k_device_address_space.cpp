@@ -19,7 +19,7 @@ void KDeviceAddressSpace::Initialize() {
 }
 
 // Member functions.
-Result KDeviceAddressSpace::Initialize(u64 address, u64 size) {
+Result KDeviceAddressSpace::Initialize(uint64_t address, uint64_t size) {
     // Initialize the device page table.
     // R_TRY(m_table.Initialize(address, size));
 
@@ -55,7 +55,7 @@ Result KDeviceAddressSpace::Detach(Svc::DeviceName device_name) {
 }
 
 Result KDeviceAddressSpace::Map(KProcessPageTable* page_table, KProcessAddress process_address,
-                                size_t size, u64 device_address, u32 option, bool is_aligned) {
+                                size_t size, uint64_t device_address, uint32_t option, bool is_aligned) {
     // Check that the address falls within the space.
     R_UNLESS((m_space_address <= device_address &&
               device_address + size - 1 <= m_space_address + m_space_size - 1),
@@ -91,7 +91,7 @@ Result KDeviceAddressSpace::Map(KProcessPageTable* page_table, KProcessAddress p
 
     // Check that the io status is allowable.
     if (is_io) {
-        R_UNLESS(static_cast<u32>(flags & Svc::MapDeviceAddressSpaceFlag::NotIoRegister) == 0,
+        R_UNLESS(static_cast<uint32_t>(flags & Svc::MapDeviceAddressSpaceFlag::NotIoRegister) == 0,
                  ResultInvalidCombination);
     }
 
@@ -114,7 +114,7 @@ Result KDeviceAddressSpace::Map(KProcessPageTable* page_table, KProcessAddress p
 }
 
 Result KDeviceAddressSpace::Unmap(KProcessPageTable* page_table, KProcessAddress process_address,
-                                  size_t size, u64 device_address) {
+                                  size_t size, uint64_t device_address) {
     // Check that the address falls within the space.
     R_UNLESS((m_space_address <= device_address &&
               device_address + size - 1 <= m_space_address + m_space_size - 1),

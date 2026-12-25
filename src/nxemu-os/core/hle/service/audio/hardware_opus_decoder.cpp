@@ -34,18 +34,18 @@ IHardwareOpusDecoder::~IHardwareOpusDecoder() = default;
 
 Result IHardwareOpusDecoder::Initialize(const OpusParametersEx& params,
                                         Kernel::KTransferMemory* transfer_memory,
-                                        u64 transfer_memory_size) {
+                                        uint64_t transfer_memory_size) {
     return impl->Initialize(params, transfer_memory, transfer_memory_size);
 }
 
 Result IHardwareOpusDecoder::Initialize(const OpusMultiStreamParametersEx& params,
                                         Kernel::KTransferMemory* transfer_memory,
-                                        u64 transfer_memory_size) {
+                                        uint64_t transfer_memory_size) {
     return impl->Initialize(params, transfer_memory, transfer_memory_size);
 }
 
 Result IHardwareOpusDecoder::DecodeInterleavedOld(OutBuffer<BufferAttr_HipcMapAlias> out_pcm_data,
-                                                  Out<u32> out_data_size, Out<u32> out_sample_count,
+                                                  Out<uint32_t> out_data_size, Out<uint32_t> out_sample_count,
                                                   InBuffer<BufferAttr_HipcMapAlias> opus_data) {
     R_TRY(impl->DecodeInterleaved(out_data_size, nullptr, out_sample_count, opus_data, out_pcm_data,
                                   false));
@@ -60,8 +60,8 @@ Result IHardwareOpusDecoder::SetContext(InBuffer<BufferAttr_HipcMapAlias> decode
 }
 
 Result IHardwareOpusDecoder::DecodeInterleavedForMultiStreamOld(
-    OutBuffer<BufferAttr_HipcMapAlias> out_pcm_data, Out<u32> out_data_size,
-    Out<u32> out_sample_count, InBuffer<BufferAttr_HipcMapAlias> opus_data) {
+    OutBuffer<BufferAttr_HipcMapAlias> out_pcm_data, Out<uint32_t> out_data_size,
+    Out<uint32_t> out_sample_count, InBuffer<BufferAttr_HipcMapAlias> opus_data) {
     R_TRY(impl->DecodeInterleavedForMultiStream(out_data_size, nullptr, out_sample_count, opus_data,
                                                 out_pcm_data, false));
     LOG_DEBUG(Service_Audio, "bytes read {:#x} samples generated {}", *out_data_size,
@@ -77,7 +77,7 @@ Result IHardwareOpusDecoder::SetContextForMultiStream(
 
 Result IHardwareOpusDecoder::DecodeInterleavedWithPerfOld(
     OutBuffer<BufferAttr_HipcMapAlias | BufferAttr_HipcMapTransferAllowsNonSecure> out_pcm_data,
-    Out<u32> out_data_size, Out<u32> out_sample_count, Out<u64> out_time_taken,
+    Out<uint32_t> out_data_size, Out<uint32_t> out_sample_count, Out<uint64_t> out_time_taken,
     InBuffer<BufferAttr_HipcMapAlias> opus_data) {
     R_TRY(impl->DecodeInterleaved(out_data_size, out_time_taken, out_sample_count, opus_data,
                                   out_pcm_data, false));
@@ -88,7 +88,7 @@ Result IHardwareOpusDecoder::DecodeInterleavedWithPerfOld(
 
 Result IHardwareOpusDecoder::DecodeInterleavedForMultiStreamWithPerfOld(
     OutBuffer<BufferAttr_HipcMapAlias | BufferAttr_HipcMapTransferAllowsNonSecure> out_pcm_data,
-    Out<u32> out_data_size, Out<u32> out_sample_count, Out<u64> out_time_taken,
+    Out<uint32_t> out_data_size, Out<uint32_t> out_sample_count, Out<uint64_t> out_time_taken,
     InBuffer<BufferAttr_HipcMapAlias> opus_data) {
     R_TRY(impl->DecodeInterleavedForMultiStream(out_data_size, out_time_taken, out_sample_count,
                                                 opus_data, out_pcm_data, false));
@@ -99,7 +99,7 @@ Result IHardwareOpusDecoder::DecodeInterleavedForMultiStreamWithPerfOld(
 
 Result IHardwareOpusDecoder::DecodeInterleavedWithPerfAndResetOld(
     OutBuffer<BufferAttr_HipcMapAlias | BufferAttr_HipcMapTransferAllowsNonSecure> out_pcm_data,
-    Out<u32> out_data_size, Out<u32> out_sample_count, Out<u64> out_time_taken,
+    Out<uint32_t> out_data_size, Out<uint32_t> out_sample_count, Out<uint64_t> out_time_taken,
     InBuffer<BufferAttr_HipcMapAlias> opus_data, bool reset) {
     R_TRY(impl->DecodeInterleaved(out_data_size, out_time_taken, out_sample_count, opus_data,
                                   out_pcm_data, reset));
@@ -110,7 +110,7 @@ Result IHardwareOpusDecoder::DecodeInterleavedWithPerfAndResetOld(
 
 Result IHardwareOpusDecoder::DecodeInterleavedForMultiStreamWithPerfAndResetOld(
     OutBuffer<BufferAttr_HipcMapAlias | BufferAttr_HipcMapTransferAllowsNonSecure> out_pcm_data,
-    Out<u32> out_data_size, Out<u32> out_sample_count, Out<u64> out_time_taken,
+    Out<uint32_t> out_data_size, Out<uint32_t> out_sample_count, Out<uint64_t> out_time_taken,
     InBuffer<BufferAttr_HipcMapAlias> opus_data, bool reset) {
     R_TRY(impl->DecodeInterleavedForMultiStream(out_data_size, out_time_taken, out_sample_count,
                                                 opus_data, out_pcm_data, reset));
@@ -121,7 +121,7 @@ Result IHardwareOpusDecoder::DecodeInterleavedForMultiStreamWithPerfAndResetOld(
 
 Result IHardwareOpusDecoder::DecodeInterleaved(
     OutBuffer<BufferAttr_HipcMapAlias | BufferAttr_HipcMapTransferAllowsNonSecure> out_pcm_data,
-    Out<u32> out_data_size, Out<u32> out_sample_count, Out<u64> out_time_taken,
+    Out<uint32_t> out_data_size, Out<uint32_t> out_sample_count, Out<uint64_t> out_time_taken,
     InBuffer<BufferAttr_HipcMapAlias | BufferAttr_HipcMapTransferAllowsNonSecure> opus_data,
     bool reset) {
     R_TRY(impl->DecodeInterleaved(out_data_size, out_time_taken, out_sample_count, opus_data,
@@ -133,7 +133,7 @@ Result IHardwareOpusDecoder::DecodeInterleaved(
 
 Result IHardwareOpusDecoder::DecodeInterleavedForMultiStream(
     OutBuffer<BufferAttr_HipcMapAlias | BufferAttr_HipcMapTransferAllowsNonSecure> out_pcm_data,
-    Out<u32> out_data_size, Out<u32> out_sample_count, Out<u64> out_time_taken,
+    Out<uint32_t> out_data_size, Out<uint32_t> out_sample_count, Out<uint64_t> out_time_taken,
     InBuffer<BufferAttr_HipcMapAlias | BufferAttr_HipcMapTransferAllowsNonSecure> opus_data,
     bool reset) {
     R_TRY(impl->DecodeInterleavedForMultiStream(out_data_size, out_time_taken, out_sample_count,

@@ -6,7 +6,7 @@
 #include <utility>
 
 #include "common/asserts.h"
-#include "yuzu_common/common_types.h"
+#include <cstdint>
 #include "yuzu_common/logging/log.h"
 #include "core/core.h"
 #include "core/hle/kernel/k_process.h"
@@ -23,7 +23,7 @@ namespace {
 // Copies count amount of type T from the input vector into the dst vector.
 // Returns the number of bytes written into dst.
 template <typename T>
-std::size_t SliceVectors(std::span<const u8> input, std::vector<T>& dst, std::size_t count,
+std::size_t SliceVectors(std::span<const uint8_t> input, std::vector<T>& dst, std::size_t count,
                          std::size_t offset) {
     if (dst.empty()) {
         return 0;
@@ -39,7 +39,7 @@ std::size_t SliceVectors(std::span<const u8> input, std::vector<T>& dst, std::si
 // Writes the data in src to an offset into the dst vector. The offset is specified in bytes
 // Returns the number of bytes written into dst.
 template <typename T>
-std::size_t WriteVectors(std::span<u8> dst, const std::vector<T>& src, std::size_t offset) {
+std::size_t WriteVectors(std::span<uint8_t> dst, const std::vector<T>& src, std::size_t offset) {
     if (src.empty()) {
         return 0;
     }
@@ -94,16 +94,16 @@ NvResult nvhost_nvdec_common::SetNVMAPfd(IoctlSetNvmapFD& params)
     return NvResult::Success;
 }
 
-NvResult nvhost_nvdec_common::Submit(IoctlSubmit& params, std::span<u8> data, DeviceFD fd)
+NvResult nvhost_nvdec_common::Submit(IoctlSubmit& params, std::span<uint8_t> data, DeviceFD fd)
 {
     LOG_DEBUG(Service_NVDRV, "called NVDEC Submit, cmd_buffer_count={}", params.cmd_buffer_count);
 
     // Instantiate param buffers
     std::vector<CommandBuffer> command_buffers(params.cmd_buffer_count);
     std::vector<Reloc> relocs(params.relocation_count);
-    std::vector<u32> reloc_shifts(params.relocation_count);
+    std::vector<uint32_t> reloc_shifts(params.relocation_count);
     std::vector<SyncptIncr> syncpt_increments(params.syncpoint_count);
-    std::vector<u32> fence_thresholds(params.fence_count);
+    std::vector<uint32_t> fence_thresholds(params.fence_count);
 
     // Slice input into their respective buffers
     std::size_t offset = 0;
@@ -189,7 +189,7 @@ NvResult nvhost_nvdec_common::MapBuffer(IoctlMapBuffer& params, std::span<MapBuf
     next->insert(next->end(), added.begin(), added.end());
     core.Host1xDeviceFile().mappings.Replace(this, next);
     mappings = std::move(next);
-    for (size_t i = 0; i < added.size(); ++i) entries[i].map_address = static_cast<u32>(added[i]->Address());
+    for (size_t i = 0; i < added.size(); ++i) entries[i].map_address = static_cast<uint32_t>(added[i]->Address());
     return NvResult::Success;
 }
 
@@ -217,14 +217,14 @@ NvResult nvhost_nvdec_common::UnmapBuffer(IoctlMapBuffer& params, std::span<MapB
     return NvResult::Success;
 }
 
-NvResult nvhost_nvdec_common::SetSubmitTimeout(u32 timeout)
+NvResult nvhost_nvdec_common::SetSubmitTimeout(uint32_t timeout)
 {
     submit_timeout = timeout;
     LOG_DEBUG(Service_NVDRV, "called, timeout=0x{:X}", timeout);
     return NvResult::Success;
 }
 
-Kernel::KEvent* nvhost_nvdec_common::QueryEvent(u32 event_id)
+Kernel::KEvent* nvhost_nvdec_common::QueryEvent(uint32_t event_id)
 {
     LOG_CRITICAL(Service_NVDRV, "Unknown HOSTX1 Event {}", event_id);
     return nullptr;

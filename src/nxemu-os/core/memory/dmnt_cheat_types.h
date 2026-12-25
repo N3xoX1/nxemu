@@ -8,23 +8,23 @@
 #include <string>
 #include <vector>
 #include <nxemu-module-spec/operating_system.h>
-#include "yuzu_common/common_types.h"
+#include <cstdint>
 
 namespace Core::Memory {
 
 struct MemoryRegionExtents {
-    u64 base{};
-    u64 size{};
+    uint64_t base{};
+    uint64_t size{};
 };
 
 struct CheatProcessMetadata {
-    u64 process_id{};
-    u64 title_id{};
+    uint64_t process_id{};
+    uint64_t title_id{};
     MemoryRegionExtents main_nso_extents{};
     MemoryRegionExtents heap_extents{};
     MemoryRegionExtents alias_extents{};
     MemoryRegionExtents aslr_extents{};
-    std::array<u8, 0x20> main_nso_build_id{};
+    std::array<uint8_t, 0x20> main_nso_build_id{};
 };
 
 // These are resource limits, not fixed storage allocations.
@@ -36,13 +36,13 @@ inline constexpr std::size_t MaxCheatProgramOpcodes = 262144;
 
 struct CheatDefinition {
     std::string readable_name;
-    std::vector<u32> opcodes;
+    std::vector<uint32_t> opcodes;
 };
 
 struct CheatEntry {
     bool enabled{};
     bool is_master{};
-    u32 cheat_id{};
+    uint32_t cheat_id{};
     std::string source{};
     CheatDefinition definition{};
 };

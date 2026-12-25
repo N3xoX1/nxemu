@@ -62,7 +62,7 @@ Result IOverlayFunctions::EndToWatchShortHomeButtonMessage() {
     R_SUCCEED();
 }
 
-Result IOverlayFunctions::GetApplicationIdForLogo(Out<u64> out_application_id) {
+Result IOverlayFunctions::GetApplicationIdForLogo(Out<uint64_t> out_application_id) {
     LOG_DEBUG(Service_AM, "called");
 
     const auto target_applet = system.GetAppletManager().GetApplicationApplet();
@@ -72,7 +72,7 @@ Result IOverlayFunctions::GetApplicationIdForLogo(Out<u64> out_application_id) {
     }
 
     std::scoped_lock lk{target_applet->lock};
-    const u64 id = target_applet->screen_shot_identity.application_id != 0
+    const uint64_t id = target_applet->screen_shot_identity.application_id != 0
                        ? target_applet->screen_shot_identity.application_id
                        : target_applet->program_id;
     *out_application_id = id;

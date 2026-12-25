@@ -19,7 +19,7 @@ namespace Service::SPL
 Module::Interface::Interface(Core::System & system_, std::shared_ptr<Module> module_, const char * name) :
     ServiceFramework{system_, name},
     module{std::move(module_)},
-    rng(osSettings.rng_seed_enabled ? osSettings.rng_seed : static_cast<u32>(std::time(nullptr)))
+    rng(osSettings.rng_seed_enabled ? osSettings.rng_seed : static_cast<uint32_t>(std::time(nullptr)))
 {
 }
 
@@ -32,7 +32,7 @@ void Module::Interface::GetConfig(HLERequestContext & ctx)
 
     // This should call svcCallSecureMonitor with the appropriate args.
     // Since we do not have it implemented yet, we will use this for now.
-    u64 smc_result{};
+    uint64_t smc_result{};
     const auto result_code = GetConfigImpl(&smc_result, config_item);
 
     if (result_code != ResultSuccess)
@@ -72,9 +72,9 @@ void Module::Interface::GenerateRandomBytes(HLERequestContext & ctx)
 
     const std::size_t size = ctx.GetWriteBufferSize();
 
-    std::uniform_int_distribution<u16> distribution(0, std::numeric_limits<u8>::max());
-    std::vector<u8> data(size);
-    std::generate(data.begin(), data.end(), [&] { return static_cast<u8>(distribution(rng)); });
+    std::uniform_int_distribution<uint16_t> distribution(0, std::numeric_limits<uint8_t>::max());
+    std::vector<uint8_t> data(size);
+    std::generate(data.begin(), data.end(), [&] { return static_cast<uint8_t>(distribution(rng)); });
 
     ctx.WriteBuffer(data);
 
@@ -106,7 +106,7 @@ void Module::Interface::GetBootReason(HLERequestContext & ctx)
     rb.Push(ResultSecureMonitorNotImplemented);
 }
 
-Result Module::Interface::GetConfigImpl(u64 * out_config, ConfigItem config_item) const
+Result Module::Interface::GetConfigImpl(uint64_t * out_config, ConfigItem config_item) const
 {
     switch (config_item)
     {
@@ -134,42 +134,42 @@ Result Module::Interface::GetConfigImpl(u64 * out_config, ConfigItem config_item
         return ResultSuccess;
     case ConfigItem::ExosphereNeedsReboot:
         // We are executing, so we aren't in the process of rebooting.
-        *out_config = u64{0};
+        *out_config = uint64_t{0};
         return ResultSuccess;
     case ConfigItem::ExosphereNeedsShutdown:
         // We are executing, so we aren't in the process of shutting down.
-        *out_config = u64{0};
+        *out_config = uint64_t{0};
         return ResultSuccess;
     case ConfigItem::ExosphereGitCommitHash:
         // Get information about the current exosphere git commit hash.
-        *out_config = u64{0};
+        *out_config = uint64_t{0};
         return ResultSuccess;
     case ConfigItem::ExosphereHasRcmBugPatch:
         // Get information about whether this unit has the RCM bug patched.
-        *out_config = u64{0};
+        *out_config = uint64_t{0};
         return ResultSuccess;
     case ConfigItem::ExosphereBlankProdInfo:
         // Get whether this unit should simulate a "blanked" PRODINFO.
-        *out_config = u64{0};
+        *out_config = uint64_t{0};
         return ResultSuccess;
     case ConfigItem::ExosphereAllowCalWrites:
         // Get whether this unit should allow writing to the calibration partition.
-        *out_config = u64{0};
+        *out_config = uint64_t{0};
         return ResultSuccess;
     case ConfigItem::ExosphereEmummcType:
         // Get what kind of emummc this unit has active.
-        *out_config = u64{0};
+        *out_config = uint64_t{0};
         return ResultSuccess;
     case ConfigItem::ExospherePayloadAddress:
         // Gets the physical address of the reboot payload buffer, if one exists.
         return ResultSecureMonitorNotInitialized;
     case ConfigItem::ExosphereLogConfiguration:
         // Get the log configuration.
-        *out_config = u64{0};
+        *out_config = uint64_t{0};
         return ResultSuccess;
     case ConfigItem::ExosphereForceEnableUsb30:
         // Get whether usb 3.0 should be force-enabled.
-        *out_config = u64{0};
+        *out_config = uint64_t{0};
         return ResultSuccess;
     default:
         return ResultSecureMonitorInvalidArgument;

@@ -5,7 +5,7 @@
 
 #include "os_settings.h"
 #include "common/literals.h"
-#include "yuzu_common/common_types.h"
+#include <cstdint>
 #include "common/random_seed.h"
 #include "core/hle/kernel/board/nintendo/nx/k_system_control.h"
 #include "core/hle/kernel/board/nintendo/nx/secure_monitor.h"
@@ -41,7 +41,7 @@ namespace {
 
 using namespace Common::Literals;
 
-u32 GetMemorySizeForInit() {
+uint32_t GetMemorySizeForInit() {
     switch (osSettings.memory_layout_mode) {
     case MemoryLayout::Memory_4Gb:
         return Smc::MemorySize_4GB;
@@ -169,17 +169,17 @@ size_t KSystemControl::Init::GetMinimumNonSecureSystemPoolSize() {
 
 namespace {
 template <typename F>
-u64 GenerateUniformRange(u64 min, u64 max, F f) {
+uint64_t GenerateUniformRange(uint64_t min, uint64_t max, F f) {
     // Handle the case where the difference is too large to represent.
-    if (max == std::numeric_limits<u64>::max() && min == std::numeric_limits<u64>::min()) {
+    if (max == std::numeric_limits<uint64_t>::max() && min == std::numeric_limits<uint64_t>::min()) {
         return f();
     }
 
     // Iterate until we get a value in range.
-    const u64 range_size = ((max + 1) - min);
-    const u64 effective_max = (std::numeric_limits<u64>::max() / range_size) * range_size;
+    const uint64_t range_size = ((max + 1) - min);
+    const uint64_t effective_max = (std::numeric_limits<uint64_t>::max() / range_size) * range_size;
     while (true) {
-        if (const u64 rnd = f(); rnd < effective_max) {
+        if (const uint64_t rnd = f(); rnd < effective_max) {
             return min + (rnd % range_size);
         }
     }
@@ -187,22 +187,22 @@ u64 GenerateUniformRange(u64 min, u64 max, F f) {
 
 } // Anonymous namespace
 
-u64 KSystemControl::GenerateRandomU64() {
+uint64_t KSystemControl::GenerateRandomU64() {
     // Seeding an engine from std::random_device on each call made every value the same when the
     // device is deterministic, and the ASLR search that retries until a candidate fits never ended
-    u64 value;
+    uint64_t value;
     do {
         value = Common::RandomU64();
     } while (value == 0);
     return value;
 }
 
-u64 KSystemControl::GenerateRandomRange(u64 min, u64 max) {
+uint64_t KSystemControl::GenerateRandomRange(uint64_t min, uint64_t max) {
     return GenerateUniformRange(min, max, GenerateRandomU64);
 }
 
 size_t KSystemControl::CalculateRequiredSecureMemorySize(size_t size,
-                                                         [[maybe_unused]] u32 pool) {
+                                                         [[maybe_unused]] uint32_t pool) {
     // The real kernel charges nothing for applets: their secure memory is a region reserved
     // at boot. Here it comes from the applet pool, so it counts against the process limit
     // like the secure memory of the other pools.
@@ -210,14 +210,14 @@ size_t KSystemControl::CalculateRequiredSecureMemorySize(size_t size,
 }
 
 Result KSystemControl::AllocateSecureMemory(KernelCore& kernel, KVirtualAddress* out, size_t size,
-                                            u32 pool) {
+                                            uint32_t pool) {
     // The real kernel hands applets a region reserved at boot. Here the applet's
     // secure memory comes from the applet pool instead; it is freed when the
     // applet exits, so applets can be launched again.
 
     // Ensure the size is aligned.
     const size_t alignment =
-        (pool == static_cast<u32>(KMemoryManager::Pool::System) ? PageSize : SecureAlignment);
+        (pool == static_cast<uint32_t>(KMemoryManager::Pool::System) ? PageSize : SecureAlignment);
     R_UNLESS(Common::IsAligned(size, alignment), ResultInvalidSize);
 
     // Allocate the memory.
@@ -239,12 +239,12 @@ Result KSystemControl::AllocateSecureMemory(KernelCore& kernel, KVirtualAddress*
 }
 
 void KSystemControl::FreeSecureMemory(KernelCore& kernel, KVirtualAddress address, size_t size,
-                                      u32 pool) {
+                                      uint32_t pool) {
     // Applet secure memory comes from the applet pool, see AllocateSecureMemory.
 
     // Ensure the size is aligned.
     const size_t alignment =
-        (pool == static_cast<u32>(KMemoryManager::Pool::System) ? PageSize : SecureAlignment);
+        (pool == static_cast<uint32_t>(KMemoryManager::Pool::System) ? PageSize : SecureAlignment);
     ASSERT(Common::IsAligned(address.GetValue(), alignment));
     ASSERT(Common::IsAligned(size, alignment));
 
@@ -258,8 +258,8 @@ KResourceLimit* KSystemControl::GetInsecureMemoryResourceLimit(KernelCore& kerne
     return kernel.GetSystemResourceLimit();
 }
 
-u32 KSystemControl::GetInsecureMemoryPool() {
-    return static_cast<u32>(KMemoryManager::Pool::SystemNonSecure);
+uint32_t KSystemControl::GetInsecureMemoryPool() {
+    return static_cast<uint32_t>(KMemoryManager::Pool::SystemNonSecure);
 }
 
 } // namespace Kernel::Board::Nintendo::Nx

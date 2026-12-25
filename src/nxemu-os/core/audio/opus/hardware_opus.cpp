@@ -14,8 +14,8 @@ namespace AudioCore::OpusDecoder {
 namespace {
 using namespace Service::Audio;
 
-static constexpr Result ResultCodeFromLibOpusErrorCode(u64 error_code) {
-    s32 error{static_cast<s32>(error_code)};
+static constexpr Result ResultCodeFromLibOpusErrorCode(uint64_t error_code) {
+    int32_t error{static_cast<int32_t>(error_code)};
     ASSERT(error <= OPUS_OK);
     switch (error) {
     case OPUS_ALLOC_FAIL:
@@ -42,7 +42,7 @@ Result ResultOf(const AudioOpusResult& result) {
     if (!result.dspResponded) {
         R_THROW(ResultInvalidOpusDSPReturnCode);
     }
-    R_RETURN(ResultCodeFromLibOpusErrorCode(static_cast<u64>(static_cast<s64>(result.error))));
+    R_RETURN(ResultCodeFromLibOpusErrorCode(static_cast<uint64_t>(static_cast<int64_t>(result.error))));
 }
 
 } // namespace
@@ -50,48 +50,48 @@ Result ResultOf(const AudioOpusResult& result) {
 HardwareOpus::HardwareOpus(Core::System& system_)
     : system{system_}, opus{system.AudioCore().Audio().Opus()} {}
 
-u32 HardwareOpus::GetWorkBufferSize(u32 channel) {
+uint32_t HardwareOpus::GetWorkBufferSize(uint32_t channel) {
     if (!opus.IsRunning()) {
         return 0;
     }
     return opus.WorkBufferSize(channel);
 }
 
-u32 HardwareOpus::GetWorkBufferSizeForMultiStream(u32 total_stream_count, u32 stereo_stream_count) {
+uint32_t HardwareOpus::GetWorkBufferSizeForMultiStream(uint32_t total_stream_count, uint32_t stereo_stream_count) {
     return opus.WorkBufferSizeForMultiStream(total_stream_count, stereo_stream_count);
 }
 
-Result HardwareOpus::InitializeDecodeObject(u32 sample_rate, u32 channel_count, void* buffer,
-                                            u64 buffer_size) {
+Result HardwareOpus::InitializeDecodeObject(uint32_t sample_rate, uint32_t channel_count, void* buffer,
+                                            uint64_t buffer_size) {
     R_RETURN(ResultOf(opus.InitializeDecodeObject(sample_rate, channel_count, buffer, buffer_size)));
 }
 
-Result HardwareOpus::InitializeMultiStreamDecodeObject(u32 sample_rate, u32 channel_count,
-                                                       u32 total_stream_count,
-                                                       u32 stereo_stream_count,
+Result HardwareOpus::InitializeMultiStreamDecodeObject(uint32_t sample_rate, uint32_t channel_count,
+                                                       uint32_t total_stream_count,
+                                                       uint32_t stereo_stream_count,
                                                        const void* mappings, void* buffer,
-                                                       u64 buffer_size) {
+                                                       uint64_t buffer_size) {
     ASSERT(channel_count <= MaxChannels);
     R_RETURN(ResultOf(opus.InitializeMultiStreamDecodeObject(
         sample_rate, channel_count, total_stream_count, stereo_stream_count,
-        static_cast<const u8*>(mappings), buffer, buffer_size)));
+        static_cast<const uint8_t*>(mappings), buffer, buffer_size)));
 }
 
-Result HardwareOpus::ShutdownDecodeObject(void* buffer, u64 buffer_size) {
+Result HardwareOpus::ShutdownDecodeObject(void* buffer, uint64_t buffer_size) {
     const AudioOpusResult result{opus.ShutdownDecodeObject(buffer, buffer_size)};
     ASSERT_MSG(result.dspResponded, "OpusDecoder did not confirm the shutdown");
-    R_RETURN(ResultCodeFromLibOpusErrorCode(static_cast<u64>(static_cast<s64>(result.error))));
+    R_RETURN(ResultCodeFromLibOpusErrorCode(static_cast<uint64_t>(static_cast<int64_t>(result.error))));
 }
 
-Result HardwareOpus::ShutdownMultiStreamDecodeObject(void* buffer, u64 buffer_size) {
+Result HardwareOpus::ShutdownMultiStreamDecodeObject(void* buffer, uint64_t buffer_size) {
     const AudioOpusResult result{opus.ShutdownMultiStreamDecodeObject(buffer, buffer_size)};
     ASSERT_MSG(result.dspResponded, "OpusDecoder did not confirm the shutdown");
-    R_RETURN(ResultCodeFromLibOpusErrorCode(static_cast<u64>(static_cast<s64>(result.error))));
+    R_RETURN(ResultCodeFromLibOpusErrorCode(static_cast<uint64_t>(static_cast<int64_t>(result.error))));
 }
 
-Result HardwareOpus::DecodeInterleaved(u32& out_sample_count, void* output_data,
-                                       u64 output_data_size, u32 channel_count, void* input_data,
-                                       u64 input_data_size, void* buffer, u64& out_time_taken,
+Result HardwareOpus::DecodeInterleaved(uint32_t& out_sample_count, void* output_data,
+                                       uint64_t output_data_size, uint32_t channel_count, void* input_data,
+                                       uint64_t input_data_size, void* buffer, uint64_t& out_time_taken,
                                        bool reset) {
     const AudioOpusResult result{opus.DecodeInterleaved(output_data, output_data_size, input_data,
                                                         input_data_size, buffer, reset)};
@@ -102,10 +102,10 @@ Result HardwareOpus::DecodeInterleaved(u32& out_sample_count, void* output_data,
     R_RETURN(ResultOf(result));
 }
 
-Result HardwareOpus::DecodeInterleavedForMultiStream(u32& out_sample_count, void* output_data,
-                                                     u64 output_data_size, u32 channel_count,
-                                                     void* input_data, u64 input_data_size,
-                                                     void* buffer, u64& out_time_taken,
+Result HardwareOpus::DecodeInterleavedForMultiStream(uint32_t& out_sample_count, void* output_data,
+                                                     uint64_t output_data_size, uint32_t channel_count,
+                                                     void* input_data, uint64_t input_data_size,
+                                                     void* buffer, uint64_t& out_time_taken,
                                                      bool reset) {
     const AudioOpusResult result{opus.DecodeInterleavedForMultiStream(
         output_data, output_data_size, input_data, input_data_size, buffer, reset)};
@@ -116,12 +116,12 @@ Result HardwareOpus::DecodeInterleavedForMultiStream(u32& out_sample_count, void
     R_RETURN(ResultOf(result));
 }
 
-Result HardwareOpus::MapMemory(void* buffer, u64 buffer_size) {
+Result HardwareOpus::MapMemory(void* buffer, uint64_t buffer_size) {
     R_UNLESS(opus.MapMemory(buffer, buffer_size), ResultInvalidOpusDSPReturnCode);
     R_SUCCEED();
 }
 
-Result HardwareOpus::UnmapMemory(void* buffer, u64 buffer_size) {
+Result HardwareOpus::UnmapMemory(void* buffer, uint64_t buffer_size) {
     R_UNLESS(opus.UnmapMemory(buffer, buffer_size), ResultInvalidOpusDSPReturnCode);
     R_SUCCEED();
 }

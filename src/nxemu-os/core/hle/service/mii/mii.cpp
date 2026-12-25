@@ -81,7 +81,7 @@ private:
         R_SUCCEED();
     }
 
-    Result GetCount(Out<u32> out_mii_count, SourceFlag source_flag) {
+    Result GetCount(Out<uint32_t> out_mii_count, SourceFlag source_flag) {
         *out_mii_count = manager->GetCount(metadata, source_flag);
 
         LOG_DEBUG(Service_Mii, "called with source_flag={}, mii_count={}", source_flag,
@@ -90,7 +90,7 @@ private:
         R_SUCCEED();
     }
 
-    Result Get(Out<u32> out_mii_count, SourceFlag source_flag,
+    Result Get(Out<uint32_t> out_mii_count, SourceFlag source_flag,
                OutArray<CharInfoElement, BufferAttr_HipcMapAlias> char_info_element_buffer) {
         const auto result =
             manager->Get(metadata, char_info_element_buffer, *out_mii_count, source_flag);
@@ -101,7 +101,7 @@ private:
         R_RETURN(result);
     }
 
-    Result Get1(Out<u32> out_mii_count, SourceFlag source_flag,
+    Result Get1(Out<uint32_t> out_mii_count, SourceFlag source_flag,
                 OutArray<CharInfo, BufferAttr_HipcMapAlias> char_info_buffer) {
         const auto result = manager->Get(metadata, char_info_buffer, *out_mii_count, source_flag);
 
@@ -130,16 +130,16 @@ private:
         R_SUCCEED();
     }
 
-    Result BuildDefault(Out<CharInfo> out_char_info, s32 index) {
+    Result BuildDefault(Out<CharInfo> out_char_info, int32_t index) {
         LOG_DEBUG(Service_Mii, "called with index={}", index);
-        R_UNLESS(index < static_cast<s32>(RawData::DefaultMii.size()), ResultInvalidArgument);
+        R_UNLESS(index < static_cast<int32_t>(RawData::DefaultMii.size()), ResultInvalidArgument);
 
         manager->BuildDefault(*out_char_info, index);
 
         R_SUCCEED();
     }
 
-    Result Get2(Out<u32> out_mii_count, SourceFlag source_flag,
+    Result Get2(Out<uint32_t> out_mii_count, SourceFlag source_flag,
                 OutArray<StoreDataElement, BufferAttr_HipcMapAlias> store_data_element_buffer) {
         const auto result =
             manager->Get(metadata, store_data_element_buffer, *out_mii_count, source_flag);
@@ -150,7 +150,7 @@ private:
         R_RETURN(result);
     }
 
-    Result Get3(Out<u32> out_mii_count, SourceFlag source_flag,
+    Result Get3(Out<uint32_t> out_mii_count, SourceFlag source_flag,
                 OutArray<StoreData, BufferAttr_HipcMapAlias> store_data_buffer) {
         const auto result = manager->Get(metadata, store_data_buffer, *out_mii_count, source_flag);
 
@@ -168,7 +168,7 @@ private:
         R_RETURN(manager->UpdateLatest(metadata, *out_store_data, store_data, source_flag));
     }
 
-    Result FindIndex(Out<s32> out_index, Common::UUID create_id, bool is_special) {
+    Result FindIndex(Out<int32_t> out_index, Common::UUID create_id, bool is_special) {
         LOG_INFO(Service_Mii, "called with create_id={}, is_special={}",
                  create_id.FormattedString(), is_special);
 
@@ -177,14 +177,14 @@ private:
         R_SUCCEED();
     }
 
-    Result Move(Common::UUID create_id, s32 new_index) {
+    Result Move(Common::UUID create_id, int32_t new_index) {
         LOG_INFO(Service_Mii, "called with create_id={}, new_index={}", create_id.FormattedString(),
                  new_index);
         R_UNLESS(is_system, ResultPermissionDenied);
 
-        const u32 count = manager->GetCount(metadata, SourceFlag::Database);
+        const uint32_t count = manager->GetCount(metadata, SourceFlag::Database);
 
-        R_UNLESS(new_index >= 0 && new_index < static_cast<s32>(count), ResultInvalidArgument);
+        R_UNLESS(new_index >= 0 && new_index < static_cast<int32_t>(count), ResultInvalidArgument);
 
         R_RETURN(manager->Move(metadata, new_index, create_id));
     }
@@ -247,13 +247,13 @@ private:
         R_SUCCEED();
     }
 
-    Result GetIndex(Out<s32> out_index, const CharInfo& char_info) {
+    Result GetIndex(Out<int32_t> out_index, const CharInfo& char_info) {
         LOG_DEBUG(Service_Mii, "called");
 
         R_RETURN(manager->GetIndex(metadata, char_info, *out_index));
     }
 
-    Result SetInterfaceVersion(u32 interface_version) {
+    Result SetInterfaceVersion(uint32_t interface_version) {
         LOG_INFO(Service_Mii, "called, interface_version={:08X}", interface_version);
 
         manager->SetInterfaceVersion(metadata, interface_version);
@@ -351,7 +351,7 @@ private:
         R_SUCCEED();
     }
 
-    Result GetCount(Out<u32> out_count) {
+    Result GetCount(Out<uint32_t> out_count) {
         LOG_DEBUG(Service_Mii, "called");
 
         *out_count = 0;

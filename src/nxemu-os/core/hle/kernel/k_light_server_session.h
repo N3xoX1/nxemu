@@ -19,7 +19,7 @@ private:
     KLightSession* m_parent{};
     KThread::WaiterList m_request_list{};
     KThread* m_current_request{};
-    u64 m_server_thread_id{std::numeric_limits<u64>::max()};
+    uint64_t m_server_thread_id{std::numeric_limits<uint64_t>::max()};
     KThread* m_server_thread{};
 
 public:
@@ -38,7 +38,7 @@ public:
     }
 
     Result OnRequest(KThread* request_thread);
-    Result ReplyAndReceive(u32* data);
+    Result ReplyAndReceive(uint32_t* data);
 
     void OnClientClosed();
 

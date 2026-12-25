@@ -59,7 +59,7 @@ void SharedMemory::SetNetworkSystemContext(const SystemClockContext& context) {
     WriteToLockFreeAtomicType(&m_shared_memory_ptr->network_system_clock_contexts, context);
 }
 
-void SharedMemory::SetSteadyClockTimePoint(ClockSourceId clock_source_id, s64 time_point) {
+void SharedMemory::SetSteadyClockTimePoint(ClockSourceId clock_source_id, int64_t time_point) {
     WriteToLockFreeAtomicType(&m_shared_memory_ptr->steady_time_points,
                               {time_point, clock_source_id});
 }
@@ -72,7 +72,7 @@ void SharedMemory::SetAutomaticCorrection(bool automatic_correction) {
     WriteToLockFreeAtomicType(&m_shared_memory_ptr->automatic_corrections, automatic_correction);
 }
 
-void SharedMemory::UpdateBaseTime(s64 time) {
+void SharedMemory::UpdateBaseTime(int64_t time) {
     SteadyClockTimePoint time_point{
         ReadFromLockFreeAtomicType(&m_shared_memory_ptr->steady_time_points)};
 

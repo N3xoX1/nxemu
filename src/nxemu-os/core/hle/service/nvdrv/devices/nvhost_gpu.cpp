@@ -27,7 +27,7 @@ namespace Tegra {
 //
 // Register Description (approx):
 // https://github.com/NVIDIA/open-gpu-doc/blob/ab27fc22db5de0d02a4cabe08e555663b62db4d4/manuals/volta/gv100/dev_pbdma.ref.txt
-enum class BufferMethods : u32 {
+enum class BufferMethods : uint32_t {
     BindObject = 0x0,
     Illegal = 0x1,
     Nop = 0x2,
@@ -52,9 +52,9 @@ enum class BufferMethods : u32 {
     NonPullerMethods = 0x40,
 };
 
-inline CommandHeader BuildCommandHeader(BufferMethods method, u32 arg_count, SubmissionMode mode) {
+inline CommandHeader BuildCommandHeader(BufferMethods method, uint32_t arg_count, SubmissionMode mode) {
     CommandHeader result{};
-    result.method.Assign(static_cast<u32>(method));
+    result.method.Assign(static_cast<uint32_t>(method));
     result.arg_count.Assign(arg_count);
     result.mode.Assign(mode);
     return result;
@@ -63,22 +63,22 @@ inline CommandHeader BuildCommandHeader(BufferMethods method, u32 arg_count, Sub
 
 namespace Tegra::Engines {
 
-enum class FenceOperation : u32 {
+enum class FenceOperation : uint32_t {
     Acquire = 0,
     Increment = 1,
 };
 
 union FenceAction {
-    u32 raw;
+    uint32_t raw;
     BitField<0, 1, FenceOperation> op;
-    BitField<8, 24, u32> syncpoint_id;
+    BitField<8, 24, uint32_t> syncpoint_id;
 };
 
 } // namespace Tegra::Engines
 
 namespace Service::Nvidia::Devices {
 namespace {
-Tegra::CommandHeader BuildFenceAction(Tegra::Engines::FenceOperation op, u32 syncpoint_id) {
+Tegra::CommandHeader BuildFenceAction(Tegra::Engines::FenceOperation op, uint32_t syncpoint_id) {
     Tegra::Engines::FenceAction result{};
     result.op.Assign(op);
     result.syncpoint_id.Assign(syncpoint_id);
@@ -106,8 +106,8 @@ nvhost_gpu::~nvhost_gpu() {
     syncpoint_manager.FreeSyncpoint(channel_syncpoint);
 }
 
-NvResult nvhost_gpu::Ioctl1(DeviceFD fd, Ioctl command, std::span<const u8> input,
-                            std::span<u8> output) {
+NvResult nvhost_gpu::Ioctl1(DeviceFD fd, Ioctl command, std::span<const uint8_t> input,
+                            std::span<uint8_t> output) {
     switch (command.group) {
     case 0x0:
         switch (command.cmd) {
@@ -160,8 +160,8 @@ NvResult nvhost_gpu::Ioctl1(DeviceFD fd, Ioctl command, std::span<const u8> inpu
     return NvResult::NotImplemented;
 };
 
-NvResult nvhost_gpu::Ioctl2(DeviceFD fd, Ioctl command, std::span<const u8> input,
-                            std::span<const u8> inline_input, std::span<u8> output) {
+NvResult nvhost_gpu::Ioctl2(DeviceFD fd, Ioctl command, std::span<const uint8_t> input,
+                            std::span<const uint8_t> inline_input, std::span<uint8_t> output) {
     switch (command.group) {
     case 'H':
         switch (command.cmd) {
@@ -175,8 +175,8 @@ NvResult nvhost_gpu::Ioctl2(DeviceFD fd, Ioctl command, std::span<const u8> inpu
     return NvResult::NotImplemented;
 }
 
-NvResult nvhost_gpu::Ioctl3(DeviceFD fd, Ioctl command, std::span<const u8> input,
-                            std::span<u8> output, std::span<u8> inline_output) {
+NvResult nvhost_gpu::Ioctl3(DeviceFD fd, Ioctl command, std::span<const uint8_t> input,
+                            std::span<uint8_t> output, std::span<uint8_t> inline_output) {
     UNIMPLEMENTED_MSG("Unimplemented ioctl={:08X}", command.raw);
     return NvResult::NotImplemented;
 }
@@ -224,7 +224,7 @@ NvResult nvhost_gpu::SetErrorNotifier(IoctlSetErrorNotifier& params) {
 }
 
 NvResult nvhost_gpu::SetChannelPriority(IoctlChannelSetPriority& params) {
-    u32 timeslice{};
+    uint32_t timeslice{};
     switch (static_cast<ChannelPriority>(params.priority)) {
     case ChannelPriority::Low:
         timeslice = 1300;
@@ -260,7 +260,7 @@ NvResult nvhost_gpu::AllocGPFIFOEx(IoctlAllocGpfifoEx& params, DeviceFD fd) {
 
     const auto session = GetSessionReference(fd);
     if (!session) return NvResult::InvalidState;
-    const u64 program_id = session->process->GetProgramId();
+    const uint64_t program_id = session->process->GetProgramId();
 
     channel_state->Init(program_id);
     params.fence_out = syncpoint_manager.GetSyncpointFence(channel_syncpoint);
@@ -299,7 +299,7 @@ static boost::container::small_vector<Tegra::CommandHeader, 512> BuildIncrementC
                                   Tegra::SubmissionMode::Increasing),
         {}};
 
-    for (u32 count = 0; count < 2; ++count) {
+    for (uint32_t count = 0; count < 2; ++count) {
         result.push_back(Tegra::BuildCommandHeader(Tegra::BufferMethods::SyncpointOperation, 1,
                                                    Tegra::SubmissionMode::Increasing));
         result.push_back(
@@ -336,7 +336,7 @@ NvResult nvhost_gpu::SubmitGPFIFOImpl(IoctlSubmitGpfifo& params, Tegra::CommandL
         if (flags.increment_value.Value()) {
             return NvResult::BadParameter;
         }
-        if (params.fence.id < 0 || static_cast<u32>(params.fence.id) >= MaxSyncPoints) {
+        if (params.fence.id < 0 || static_cast<uint32_t>(params.fence.id) >= MaxSyncPoints) {
             return NvResult::BadParameter;
         }
 
@@ -350,7 +350,7 @@ NvResult nvhost_gpu::SubmitGPFIFOImpl(IoctlSubmitGpfifo& params, Tegra::CommandL
 
     params.fence.id = channel_syncpoint;
 
-    u32 increment{(flags.fence_increment.Value() != 0 ? 2 : 0) +
+    uint32_t increment{(flags.fence_increment.Value() != 0 ? 2 : 0) +
                   (flags.increment_value.Value() != 0 ? params.fence.value : 0)};
     params.fence.value = syncpoint_manager.IncrementSyncpointMaxExt(channel_syncpoint, increment);
     video.PushGPUEntries(bind_id, (const uint64_t*)entries.command_lists.data(), (uint32_t)entries.command_lists.size(), (const uint32_t*)entries.prefetch_command_list.data(), (uint32_t)entries.prefetch_command_list.size());
@@ -449,7 +449,7 @@ NvResult nvhost_gpu::ChannelSetTimeslice(IoctlSetTimeslice& params) {
     return NvResult::Success;
 }
 
-Kernel::KEvent* nvhost_gpu::QueryEvent(u32 event_id) {
+Kernel::KEvent* nvhost_gpu::QueryEvent(uint32_t event_id) {
     switch (event_id) {
     case 1:
         return sm_exception_breakpoint_int_report_event;

@@ -256,7 +256,7 @@ void IHidSystemServer::GetPlatformConfig(HLERequestContext& ctx) {
 
 void IHidSystemServer::ApplyNpadSystemCommonPolicy(HLERequestContext& ctx) {
     IPC::RequestParser rp{ctx};
-    const auto applet_resource_user_id{rp.Pop<u64>()};
+    const uint64_t applet_resource_user_id{rp.Pop<uint64_t>()};
 
     LOG_INFO(Service_HID, "called, applet_resource_user_id={}", applet_resource_user_id);
 
@@ -268,7 +268,7 @@ void IHidSystemServer::ApplyNpadSystemCommonPolicy(HLERequestContext& ctx) {
 
 void IHidSystemServer::EnableAssigningSingleOnSlSrPress(HLERequestContext& ctx) {
     IPC::RequestParser rp{ctx};
-    const auto applet_resource_user_id{rp.Pop<u64>()};
+    const uint64_t applet_resource_user_id{rp.Pop<uint64_t>()};
 
     LOG_INFO(Service_HID, "called, applet_resource_user_id={}", applet_resource_user_id);
 
@@ -280,7 +280,7 @@ void IHidSystemServer::EnableAssigningSingleOnSlSrPress(HLERequestContext& ctx) 
 
 void IHidSystemServer::DisableAssigningSingleOnSlSrPress(HLERequestContext& ctx) {
     IPC::RequestParser rp{ctx};
-    const auto applet_resource_user_id{rp.Pop<u64>()};
+    const uint64_t applet_resource_user_id{rp.Pop<uint64_t>()};
 
     LOG_INFO(Service_HID, "called, applet_resource_user_id={}", applet_resource_user_id);
 
@@ -313,12 +313,12 @@ void IHidSystemServer::GetNpadSystemExtStyle(HLERequestContext& ctx) {
 
     IPC::ResponseBuilder rb{ctx, 4};
     rb.Push(result);
-    rb.Push((u64)style_set);
+    rb.Push((uint64_t)style_set);
 }
 
 void IHidSystemServer::ApplyNpadSystemCommonPolicyFull(HLERequestContext& ctx) {
     IPC::RequestParser rp{ctx};
-    const auto applet_resource_user_id{rp.Pop<u64>()};
+    const uint64_t applet_resource_user_id{rp.Pop<uint64_t>()};
 
     LOG_INFO(Service_HID, "called, applet_resource_user_id={}", applet_resource_user_id);
 
@@ -347,7 +347,7 @@ void IHidSystemServer::GetNpadFullKeyGripColor(HLERequestContext& ctx) {
 
 void IHidSystemServer::GetMaskedSupportedNpadStyleSet(HLERequestContext& ctx) {
     IPC::RequestParser rp{ctx};
-    const auto applet_resource_user_id{rp.Pop<u64>()};
+    const uint64_t applet_resource_user_id{rp.Pop<uint64_t>()};
 
     LOG_INFO(Service_HID, "called, applet_resource_user_id={}", applet_resource_user_id);
 
@@ -363,7 +363,7 @@ void IHidSystemServer::GetMaskedSupportedNpadStyleSet(HLERequestContext& ctx) {
 
 void IHidSystemServer::SetSupportedNpadStyleSetAll(HLERequestContext& ctx) {
     IPC::RequestParser rp{ctx};
-    const auto applet_resource_user_id{rp.Pop<u64>()};
+    const uint64_t applet_resource_user_id{rp.Pop<uint64_t>()};
 
     LOG_DEBUG(Service_HID, "called, applet_resource_user_id={}", applet_resource_user_id);
 
@@ -377,14 +377,14 @@ void IHidSystemServer::SetSupportedNpadStyleSetAll(HLERequestContext& ctx) {
 
 void IHidSystemServer::GetNpadCaptureButtonAssignment(HLERequestContext& ctx) {
     IPC::RequestParser rp{ctx};
-    const auto applet_resource_user_id{rp.Pop<u64>()};
+    const uint64_t applet_resource_user_id{rp.Pop<uint64_t>()};
     const auto capture_button_list_size{ctx.GetWriteBufferNumElements<Core::HID::NpadButton>()};
 
     LOG_DEBUG(Service_HID, "called, applet_resource_user_id={}", applet_resource_user_id);
 
     std::vector<Core::HID::NpadButton> capture_button_list(capture_button_list_size);
     const auto& npad = GetResourceManager()->GetNpad();
-    const u64 list_size =
+    const uint64_t list_size =
         npad->GetNpadCaptureButtonAssignment(capture_button_list, applet_resource_user_id);
 
     if (list_size != 0) {
@@ -499,7 +499,7 @@ void IHidSystemServer::GetUniquePadsFromNpad(HLERequestContext& ctx) {
 
     IPC::ResponseBuilder rb{ctx, 3};
     rb.Push(ResultSuccess);
-    rb.Push(static_cast<u32>(unique_pads.size()));
+    rb.Push(static_cast<uint32_t>(unique_pads.size()));
 }
 
 void IHidSystemServer::SetNpadSystemExtStateEnabled(HLERequestContext& ctx) {
@@ -507,7 +507,7 @@ void IHidSystemServer::SetNpadSystemExtStateEnabled(HLERequestContext& ctx) {
     struct Parameters {
         bool is_enabled;
         INSERT_PADDING_BYTES_NOINIT(7);
-        u64 applet_resource_user_id;
+        uint64_t applet_resource_user_id;
     };
     static_assert(sizeof(Parameters) == 0x10, "Parameters has incorrect size.");
 
@@ -527,7 +527,7 @@ void IHidSystemServer::RegisterAppletResourceUserId(HLERequestContext& ctx) {
     struct Parameters {
         bool enable_input;
         INSERT_PADDING_WORDS_NOINIT(1);
-        u64 applet_resource_user_id;
+        uint64_t applet_resource_user_id;
     };
     static_assert(sizeof(Parameters) == 0x10, "Parameters has incorrect size.");
 
@@ -545,7 +545,7 @@ void IHidSystemServer::RegisterAppletResourceUserId(HLERequestContext& ctx) {
 
 void IHidSystemServer::UnregisterAppletResourceUserId(HLERequestContext& ctx) {
     IPC::RequestParser rp{ctx};
-    u64 applet_resource_user_id{rp.Pop<u64>()};
+    uint64_t applet_resource_user_id{rp.Pop<uint64_t>()};
 
     LOG_INFO(Service_HID, "called, applet_resource_user_id={}", applet_resource_user_id);
 
@@ -560,7 +560,7 @@ void IHidSystemServer::EnableAppletToGetInput(HLERequestContext& ctx) {
     struct Parameters {
         bool is_enabled;
         INSERT_PADDING_WORDS_NOINIT(1);
-        u64 applet_resource_user_id;
+        uint64_t applet_resource_user_id;
     };
     static_assert(sizeof(Parameters) == 0x10, "Parameters has incorrect size.");
 
@@ -581,7 +581,7 @@ void IHidSystemServer::SetAruidValidForVibration(HLERequestContext& ctx) {
     struct Parameters {
         bool is_enabled;
         INSERT_PADDING_WORDS_NOINIT(1);
-        u64 applet_resource_user_id;
+        uint64_t applet_resource_user_id;
     };
     static_assert(sizeof(Parameters) == 0x10, "Parameters has incorrect size.");
 
@@ -602,7 +602,7 @@ void IHidSystemServer::EnableAppletToGetSixAxisSensor(HLERequestContext& ctx) {
     struct Parameters {
         bool is_enabled;
         INSERT_PADDING_WORDS_NOINIT(1);
-        u64 applet_resource_user_id;
+        uint64_t applet_resource_user_id;
     };
     static_assert(sizeof(Parameters) == 0x10, "Parameters has incorrect size.");
 
@@ -623,7 +623,7 @@ void IHidSystemServer::EnableAppletToGetPadInput(HLERequestContext& ctx) {
     struct Parameters {
         bool is_enabled;
         INSERT_PADDING_WORDS_NOINIT(1);
-        u64 applet_resource_user_id;
+        uint64_t applet_resource_user_id;
     };
     static_assert(sizeof(Parameters) == 0x10, "Parameters has incorrect size.");
 
@@ -644,7 +644,7 @@ void IHidSystemServer::EnableAppletToGetTouchScreen(HLERequestContext& ctx) {
     struct Parameters {
         bool is_enabled;
         INSERT_PADDING_WORDS_NOINIT(1);
-        u64 applet_resource_user_id;
+        uint64_t applet_resource_user_id;
     };
     static_assert(sizeof(Parameters) == 0x10, "Parameters has incorrect size.");
 
@@ -662,7 +662,7 @@ void IHidSystemServer::EnableAppletToGetTouchScreen(HLERequestContext& ctx) {
 
 void IHidSystemServer::SetVibrationMasterVolume(HLERequestContext& ctx) {
     IPC::RequestParser rp{ctx};
-    const auto master_volume{rp.Pop<f32>()};
+    const float master_volume{rp.Pop<float>()};
 
     LOG_INFO(Service_HID, "called, volume={}", master_volume);
 
@@ -675,7 +675,7 @@ void IHidSystemServer::SetVibrationMasterVolume(HLERequestContext& ctx) {
 }
 
 void IHidSystemServer::GetVibrationMasterVolume(HLERequestContext& ctx) {
-    f32 master_volume{};
+    float master_volume{};
     const auto result =
         GetResourceManager()->GetNpad()->GetVibrationHandler()->GetVibrationMasterVolume(
             master_volume);
@@ -689,7 +689,7 @@ void IHidSystemServer::GetVibrationMasterVolume(HLERequestContext& ctx) {
 
 void IHidSystemServer::BeginPermitVibrationSession(HLERequestContext& ctx) {
     IPC::RequestParser rp{ctx};
-    const auto applet_resource_user_id{rp.Pop<u64>()};
+    const uint64_t applet_resource_user_id{rp.Pop<uint64_t>()};
 
     LOG_INFO(Service_HID, "called, applet_resource_user_id={}", applet_resource_user_id);
 
@@ -751,7 +751,7 @@ void IHidSystemServer::GetRegisteredDevices(HLERequestContext& ctx) {
     LOG_WARNING(Service_HID, "(STUBBED) called");
 
     struct RegisterData {
-        std::array<u8, 0x68> data;
+        std::array<uint8_t, 0x68> data;
     };
     static_assert(sizeof(RegisterData) == 0x68, "RegisterData is an invalid size");
     std::vector<RegisterData> registered_devices{};
@@ -762,7 +762,7 @@ void IHidSystemServer::GetRegisteredDevices(HLERequestContext& ctx) {
 
     IPC::ResponseBuilder rb{ctx, 4};
     rb.Push(ResultSuccess);
-    rb.Push<u64>(registered_devices.size());
+    rb.Push<uint64_t>(registered_devices.size());
 }
 
 void IHidSystemServer::AcquireUniquePadConnectionEventHandle(HLERequestContext& ctx) {
@@ -778,7 +778,7 @@ void IHidSystemServer::GetUniquePadIds(HLERequestContext& ctx) {
 
     IPC::ResponseBuilder rb{ctx, 4};
     rb.Push(ResultSuccess);
-    rb.Push<u64>(0);
+    rb.Push<uint64_t>(0);
 }
 
 void IHidSystemServer::AcquireJoyDetachOnBluetoothOffEventHandle(HLERequestContext& ctx) {
@@ -871,10 +871,10 @@ void IHidSystemServer::InitializeUsbFirmwareUpdateWithoutMemory(HLERequestContex
 
 void IHidSystemServer::SetTouchScreenMagnification(HLERequestContext& ctx) {
     IPC::RequestParser rp{ctx};
-    const auto point1x{rp.Pop<f32>()};
-    const auto point1y{rp.Pop<f32>()};
-    const auto point2x{rp.Pop<f32>()};
-    const auto point2y{rp.Pop<f32>()};
+    const float point1x{rp.Pop<float>()};
+    const float point1y{rp.Pop<float>()};
+    const float point2x{rp.Pop<float>()};
+    const float point2y{rp.Pop<float>()};
 
     LOG_INFO(Service_HID, "called, point1=-({},{}), point2=({},{})", point1x, point1y, point2x,
              point2y);

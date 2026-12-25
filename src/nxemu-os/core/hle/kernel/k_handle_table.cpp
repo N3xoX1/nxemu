@@ -8,7 +8,7 @@ namespace Kernel {
 
 Result KHandleTable::Finalize() {
     // Get the table and clear our record of it.
-    u16 saved_table_size = 0;
+    uint16_t saved_table_size = 0;
     {
         KScopedDisableDispatch dd{m_kernel};
         KScopedSpinLock lk(m_lock);
@@ -77,7 +77,7 @@ Result KHandleTable::Add(Handle* out_handle, KAutoObject* obj) {
 
         obj->Open();
 
-        *out_handle = EncodeHandle(static_cast<u16>(index), linear_id);
+        *out_handle = EncodeHandle(static_cast<uint16_t>(index), linear_id);
     }
 
     R_SUCCEED();
@@ -106,7 +106,7 @@ Result KHandleTable::Reserve(Handle* out_handle) {
     // Never exceed our capacity.
     R_UNLESS(m_count < m_table_size, ResultOutOfHandles);
 
-    *out_handle = EncodeHandle(static_cast<u16>(this->AllocateEntry()), this->AllocateLinearId());
+    *out_handle = EncodeHandle(static_cast<uint16_t>(this->AllocateEntry()), this->AllocateLinearId());
     R_SUCCEED();
 }
 
@@ -145,7 +145,7 @@ void KHandleTable::Register(Handle handle, KAutoObject* obj) {
         // Set the entry.
         ASSERT(m_objects[index] == nullptr);
 
-        m_entry_infos[index].linear_id = static_cast<u16>(linear_id);
+        m_entry_infos[index].linear_id = static_cast<uint16_t>(linear_id);
         m_objects[index] = obj;
 
         obj->Open();

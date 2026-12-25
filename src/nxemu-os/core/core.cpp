@@ -296,7 +296,7 @@ struct System::Impl {
 
     std::atomic<bool> nvdec_active{};
 
-    std::array<u8, 0x20> build_id{};
+    std::array<uint8_t, 0x20> build_id{};
 
     ISystemModules & modules;
 
@@ -341,8 +341,8 @@ struct System::Impl {
     std::array<Core::GPUDirtyMemoryManager, Hardware::NUM_CPU_CORES>
         gpu_dirty_memory_managers;
 
-    std::deque<std::vector<u8>> user_channel;
-    std::vector<std::vector<u8>> general_channel;
+    std::deque<std::vector<uint8_t>> user_channel;
+    std::vector<std::vector<uint8_t>> general_channel;
     std::mutex general_channel_mutex;
     std::optional<Service::KernelHelpers::ServiceContext> general_channel_context;
     std::optional<Service::Event> general_channel_event;
@@ -618,13 +618,13 @@ Core::FrameStep & System::FrameStep()
     return impl->frame_step;
 }
 
-u64 System::GetApplicationProcessProgramID() const {
+uint64_t System::GetApplicationProcessProgramID() const {
     return impl->kernel.ApplicationProcess()->GetProgramId();
 }
 
 void System::AddGlueRegistrationForProcess(Kernel::KProcess & process, uint32_t version, StorageId baseGameStorageId, StorageId updateStorageId, uint8_t * nacpData, uint32_t nacpDataLen)
 {
-    std::vector<u8> nacp_data;
+    std::vector<uint8_t> nacp_data;
     if (nacpDataLen > 0)
     {
         nacp_data.resize(nacpDataLen);
@@ -701,8 +701,8 @@ bool System::GetExitRequested() const
     return impl->exit_requested;
 }
 
-bool System::RegisterCheatList(u64 process_id, std::vector<Memory::CheatEntry> list,
-                               const std::array<u8, 0x20> & build_id, u64 main_address, u64 main_size)
+bool System::RegisterCheatList(uint64_t process_id, std::vector<Memory::CheatEntry> list,
+                               const std::array<uint8_t, 0x20> & build_id, uint64_t main_address, uint64_t main_size)
 {
     std::scoped_lock lock{impl->cheat_mutex};
     if (IsShuttingDown() || ApplicationProcess() == nullptr ||
@@ -745,7 +745,7 @@ void System::VisitCheats(CheatEntryVisitor visitor, void * context)
     }
 }
 
-bool System::SetCheatEnabled(u32 id, bool enabled)
+bool System::SetCheatEnabled(uint32_t id, bool enabled)
 {
     std::scoped_lock lock{impl->cheat_mutex};
     return impl->cheat_engine && !IsShuttingDown() && impl->cheat_engine->SetCheatEnabled(id, enabled);
@@ -838,12 +838,12 @@ void System::ExecuteProgram(std::size_t program_index)
     }
 }
 
-std::deque<std::vector<u8>> & System::GetUserChannel()
+std::deque<std::vector<uint8_t>> & System::GetUserChannel()
 {
     return impl->user_channel;
 }
 
-void System::PushGeneralChannelData(std::vector<u8>&& data) {
+void System::PushGeneralChannelData(std::vector<uint8_t>&& data) {
     std::scoped_lock lk{impl->general_channel_mutex};
     impl->EnsureGeneralChannelInitialized(*this);
     const bool was_empty = impl->general_channel.empty();
@@ -853,7 +853,7 @@ void System::PushGeneralChannelData(std::vector<u8>&& data) {
     }
 }
 
-bool System::TryPopGeneralChannel(std::vector<u8>& out_data) {
+bool System::TryPopGeneralChannel(std::vector<uint8_t>& out_data) {
     std::scoped_lock lk{impl->general_channel_mutex};
     if (!impl->general_channel_event || impl->general_channel.empty()) {
         return false;

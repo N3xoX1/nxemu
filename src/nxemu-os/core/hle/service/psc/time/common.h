@@ -7,7 +7,7 @@
 #include <chrono>
 #include <fmt/format.h>
 
-#include "yuzu_common/common_types.h"
+#include <cstdint>
 #include "common/intrusive_list.h"
 #include "common/uuid.h"
 #include "yuzu_common/wall_clock.h"
@@ -22,7 +22,7 @@ class System;
 namespace Service::PSC::Time {
 using ClockSourceId = Common::UUID;
 
-enum class TimeType : u8 {
+enum class TimeType : uint8_t {
     UserSystemClock = 0,
     NetworkSystemClock = 1,
     LocalSystemClock = 2,
@@ -34,7 +34,7 @@ struct SteadyClockTimePoint {
     }
     bool operator==(const SteadyClockTimePoint& other) const = default;
 
-    s64 time_point;
+    int64_t time_point;
     ClockSourceId clock_source_id;
 };
 static_assert(sizeof(SteadyClockTimePoint) == 0x18, "SteadyClockTimePoint has the wrong size!");
@@ -43,28 +43,28 @@ static_assert(std::is_trivial_v<ClockSourceId>);
 struct SystemClockContext {
     bool operator==(const SystemClockContext& other) const = default;
 
-    s64 offset;
+    int64_t offset;
     SteadyClockTimePoint steady_time_point;
 };
 static_assert(sizeof(SystemClockContext) == 0x20, "SystemClockContext has the wrong size!");
 static_assert(std::is_trivial_v<SystemClockContext>);
 
 struct CalendarTime {
-    s16 year;
-    s8 month;
-    s8 day;
-    s8 hour;
-    s8 minute;
-    s8 second;
+    int16_t year;
+    int8_t month;
+    int8_t day;
+    int8_t hour;
+    int8_t minute;
+    int8_t second;
 };
 static_assert(sizeof(CalendarTime) == 0x8, "CalendarTime has the wrong size!");
 
 struct CalendarAdditionalInfo {
-    s32 day_of_week;
-    s32 day_of_year;
+    int32_t day_of_week;
+    int32_t day_of_year;
     std::array<char, 8> name;
-    s32 is_dst;
-    s32 ut_offset;
+    int32_t is_dst;
+    int32_t ut_offset;
 };
 static_assert(sizeof(CalendarAdditionalInfo) == 0x18, "CalendarAdditionalInfo has the wrong size!");
 
@@ -77,8 +77,8 @@ static_assert(sizeof(RuleVersion) == 0x10, "RuleVersion has the wrong size!");
 struct ClockSnapshot {
     SystemClockContext user_context;
     SystemClockContext network_context;
-    s64 user_time;
-    s64 network_time;
+    int64_t user_time;
+    int64_t network_time;
     CalendarTime user_calendar_time;
     CalendarTime network_calendar_time;
     CalendarAdditionalInfo user_calendar_additional_time;
@@ -87,17 +87,17 @@ struct ClockSnapshot {
     LocationName location_name;
     bool is_automatic_correction_enabled;
     TimeType type;
-    u16 unk_CE;
+    uint16_t unk_CE;
 };
 static_assert(sizeof(ClockSnapshot) == 0xD0, "ClockSnapshot has the wrong size!");
 static_assert(std::is_trivial_v<ClockSnapshot>);
 
 struct ContinuousAdjustmentTimePoint {
-    s64 rtc_offset;
-    s64 diff_scale;
-    s64 shift_amount;
-    s64 lower;
-    s64 upper;
+    int64_t rtc_offset;
+    int64_t diff_scale;
+    int64_t shift_amount;
+    int64_t lower;
+    int64_t upper;
     ClockSourceId clock_source_id;
 };
 static_assert(sizeof(ContinuousAdjustmentTimePoint) == 0x38,
@@ -105,8 +105,8 @@ static_assert(sizeof(ContinuousAdjustmentTimePoint) == 0x38,
 static_assert(std::is_trivial_v<ContinuousAdjustmentTimePoint>);
 
 struct AlarmInfo {
-    s64 alert_time;
-    u32 priority;
+    int64_t alert_time;
+    uint32_t priority;
 };
 static_assert(sizeof(AlarmInfo) == 0x10, "AlarmInfo has the wrong size!");
 
@@ -130,17 +130,17 @@ struct OperationEvent : public Common::IntrusiveListBaseNode<OperationEvent> {
     Kernel::KEvent* m_event{};
 };
 
-constexpr inline std::chrono::nanoseconds ConvertToTimeSpan(s64 ticks) {
+constexpr inline std::chrono::nanoseconds ConvertToTimeSpan(int64_t ticks) {
     constexpr auto one_second_ns{
         std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::seconds(1)).count()};
 
-    constexpr s64 max{Common::WallClock::CNTFRQ *
-                      (std::numeric_limits<s64>::max() / one_second_ns)};
+    constexpr int64_t max{Common::WallClock::CNTFRQ *
+                      (std::numeric_limits<int64_t>::max() / one_second_ns)};
 
     if (ticks > max) {
-        return std::chrono::nanoseconds(std::numeric_limits<s64>::max());
+        return std::chrono::nanoseconds(std::numeric_limits<int64_t>::max());
     } else if (ticks < -max) {
-        return std::chrono::nanoseconds(std::numeric_limits<s64>::min());
+        return std::chrono::nanoseconds(std::numeric_limits<int64_t>::min());
     }
 
     auto a{ticks / Common::WallClock::CNTFRQ * one_second_ns};
@@ -149,13 +149,13 @@ constexpr inline std::chrono::nanoseconds ConvertToTimeSpan(s64 ticks) {
     return std::chrono::nanoseconds(a + b);
 }
 
-constexpr inline Result GetSpanBetweenTimePoints(s64* out_seconds, const SteadyClockTimePoint& a,
+constexpr inline Result GetSpanBetweenTimePoints(int64_t* out_seconds, const SteadyClockTimePoint& a,
                                                  const SteadyClockTimePoint& b) {
     R_UNLESS(out_seconds, ResultInvalidArgument);
     R_UNLESS(a.IdMatches(b), ResultInvalidArgument);
-    R_UNLESS(a.time_point >= 0 || b.time_point <= a.time_point + std::numeric_limits<s64>::max(),
+    R_UNLESS(a.time_point >= 0 || b.time_point <= a.time_point + std::numeric_limits<int64_t>::max(),
              ResultOverflow);
-    R_UNLESS(a.time_point < 0 || b.time_point >= a.time_point + std::numeric_limits<s64>::min(),
+    R_UNLESS(a.time_point < 0 || b.time_point >= a.time_point + std::numeric_limits<int64_t>::min(),
              ResultOverflow);
 
     *out_seconds = b.time_point - a.time_point;

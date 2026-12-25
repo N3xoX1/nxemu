@@ -8,7 +8,7 @@
 #include <vector>
 
 #include "common/bit_cast.h"
-#include "yuzu_common/common_types.h"
+#include <cstdint>
 #include "yuzu_common/logging/log.h"
 #include "common/polyfill_ranges.h"
 #include "yuzu_common/string_util.h"
@@ -117,7 +117,7 @@ std::vector<NetworkInterface> GetAvailableNetworkInterfaces() {
             continue;
         }
 
-        u32 gateway{};
+        uint32_t gateway{};
 
 #if !defined(__APPLE__)
         std::ifstream file{"/proc/net/route"};
@@ -148,7 +148,7 @@ std::vector<NetworkInterface> GetAvailableNetworkInterfaces() {
 
             iss >> std::hex;
 
-            u32 dest{};
+            uint32_t dest{};
             iss >> dest;
             if (dest != 0) {
                 // not the default route
@@ -157,7 +157,7 @@ std::vector<NetworkInterface> GetAvailableNetworkInterfaces() {
 
             iss >> gateway;
 
-            u16 flags{};
+            uint16_t flags{};
             iss >> flags;
 
             // flag RTF_GATEWAY (defined in <linux/route.h>)

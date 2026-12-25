@@ -6,7 +6,7 @@
 #include <iterator>
 
 #include "common/scope_exit.h"
-#include "yuzu_common/common_types.h"
+#include <cstdint>
 #include "yuzu_common/common_funcs.h"
 #include "yuzu_common/logging/log.h"
 #include "core/core.h"
@@ -75,7 +75,7 @@ public:
 };
 
 template <typename AddressType>
-void InvalidateInstructionCache(KernelCore & kernel, KPageTableBase * table, AddressType addr, u64 size)
+void InvalidateInstructionCache(KernelCore & kernel, KPageTableBase * table, AddressType addr, uint64_t size)
 {
     // TODO: lock the process list
     for (auto & process : kernel.GetProcessList())
@@ -96,7 +96,7 @@ void InvalidateInstructionCache(KernelCore & kernel, KPageTableBase * table, Add
     }
 }
 
-void ClearBackingRegion(Core::System & system, KPhysicalAddress addr, u64 size, u32 fill_value)
+void ClearBackingRegion(Core::System & system, KPhysicalAddress addr, uint64_t size, uint32_t fill_value)
 {
     system.DeviceMemory().buffer.ClearBackingRegion(addr.GetValue() - Core::DramMemoryMap::Base,
                                                     size, fill_value);
@@ -106,7 +106,7 @@ void CopyPageGroupToPhysical(Core::System & system, KPhysicalAddress dst, const 
 {
     for (const auto & block : pg)
     {
-        std::memcpy(system.DeviceMemory().GetPointer<u8>(dst), system.DeviceMemory().GetPointer<u8>(block.GetAddress()), block.GetSize());
+        std::memcpy(system.DeviceMemory().GetPointer<uint8_t>(dst), system.DeviceMemory().GetPointer<uint8_t>(block.GetAddress()), block.GetSize());
         dst += block.GetSize();
     }
 }
@@ -115,25 +115,25 @@ void CopyPhysicalToPageGroup(Core::System & system, const KPageGroup & pg, KPhys
 {
     for (const auto & block : pg)
     {
-        std::memcpy(system.DeviceMemory().GetPointer<u8>(block.GetAddress()), system.DeviceMemory().GetPointer<u8>(src), block.GetSize());
+        std::memcpy(system.DeviceMemory().GetPointer<uint8_t>(block.GetAddress()), system.DeviceMemory().GetPointer<uint8_t>(src), block.GetSize());
         src += block.GetSize();
     }
 }
 
 template <typename AddressType>
-Result InvalidateDataCache(AddressType addr, u64 size)
+Result InvalidateDataCache(AddressType addr, uint64_t size)
 {
     R_SUCCEED();
 }
 
 template <typename AddressType>
-Result StoreDataCache(AddressType addr, u64 size)
+Result StoreDataCache(AddressType addr, uint64_t size)
 {
     R_SUCCEED();
 }
 
 template <typename AddressType>
-Result FlushDataCache(AddressType addr, u64 size)
+Result FlushDataCache(AddressType addr, uint64_t size)
 {
     R_SUCCEED();
 }
@@ -192,7 +192,7 @@ KPageTableBase::~KPageTableBase() = default;
 Result KPageTableBase::InitializeForKernel(bool is_64_bit, KVirtualAddress start, KVirtualAddress end, Core::Memory::Memory& memory)
 {
     // Initialize our members.
-    m_address_space_width = static_cast<u32>(is_64_bit ? Common::BitSize<u64>() : Common::BitSize<u32>());
+    m_address_space_width = static_cast<uint32_t>(is_64_bit ? Common::BitSize<uint64_t>() : Common::BitSize<uint32_t>());
     m_address_space_start = KProcessAddress(start.GetValue());
     m_address_space_end = KProcessAddress(end.GetValue());
     m_is_kernel = true;
@@ -262,7 +262,7 @@ Result KPageTableBase::InitializeForProcess(Svc::CreateProcessFlag as_type, bool
     };
 
     // Set our bit width and heap/alias sizes.
-    m_address_space_width = static_cast<u32>(GetAddressSpaceWidth(as_type));
+    m_address_space_width = static_cast<uint32_t>(GetAddressSpaceWidth(as_type));
     size_t alias_region_size = GetSpaceSize(KAddressSpaceInfo::Type::Alias);
     size_t heap_region_size = GetSpaceSize(KAddressSpaceInfo::Type::Heap);
 
@@ -276,8 +276,8 @@ Result KPageTableBase::InitializeForProcess(Svc::CreateProcessFlag as_type, bool
     // Native code execution on 16 KiB hosts: guest addresses are host addresses, and the host
     // only has two free ranges for them (see Common::NceDirectMap). The code, heap, stack and
     // kernel map regions go in the low one, and the alias region fills the high one.
-    u64 nce_window_starts[2]{};
-    u64 nce_window_ends[2]{};
+    uint64_t nce_window_starts[2]{};
+    uint64_t nce_window_ends[2]{};
     const bool nce_windows = (m_address_space_width == 39 || m_address_space_width == 36) &&
                              aslr_space_start != 0 &&
                              GetNceWindows(nce_window_starts, nce_window_ends, 2) == 2;
@@ -320,7 +320,7 @@ Result KPageTableBase::InitializeForProcess(Svc::CreateProcessFlag as_type, bool
             // below 64 GiB and entirely inside the reserved low host window.
             m_code_region_start += aslr_space_start.GetValue();
             m_code_region_end += aslr_space_start.GetValue();
-            alloc_end = std::min<u64>(nce_window_ends[0], end.GetValue());
+            alloc_end = std::min<uint64_t>(nce_window_ends[0], end.GetValue());
             R_UNLESS(m_code_region_start >= nce_window_starts[0] &&
                      m_code_region_end <= alloc_end &&
                      code_address >= m_code_region_start &&
@@ -523,8 +523,8 @@ uint64_t KPageTableBase::GetNceAtomicTable() const {
     return reinterpret_cast<uint64_t>(m_system.DeviceMemory().buffer.GetNceAtomicTable());
 }
 
-u32 KPageTableBase::GetNceWindows(u64* starts, u64* ends, u32 max) const {
-    return static_cast<u32>(m_system.DeviceMemory().buffer.GetNceWindows(starts, ends, max));
+uint32_t KPageTableBase::GetNceWindows(uint64_t* starts, uint64_t* ends, uint32_t max) const {
+    return static_cast<uint32_t>(m_system.DeviceMemory().buffer.GetNceWindows(starts, ends, max));
 }
 
 Result KPageTableBase::FinalizeProcess() {
@@ -546,7 +546,7 @@ Result KPageTableBase::FinalizeProcess() {
 void KPageTableBase::Finalize() {
     this->FinalizeProcess();
 
-    auto BlockCallback = [&](KProcessAddress addr, u64 size) {
+    auto BlockCallback = [&](KProcessAddress addr, uint64_t size) {
         if (m_impl->fastmem_arena) {
             m_system.DeviceMemory().buffer.Unmap(addr.GetValue(), size, false);
         }
@@ -1872,9 +1872,9 @@ void KPageTableBase::RemapPageGroup(PageLinkedList* page_list, KProcessAddress a
         const KMemoryInfo info = it->GetMemoryInfo();
 
         // Determine the range to map.
-        KProcessAddress map_address = std::max<u64>(info.GetAddress(), start_address.GetValue());
+        KProcessAddress map_address = std::max<uint64_t>(info.GetAddress(), start_address.GetValue());
         const KProcessAddress map_end_address =
-            std::min<u64>(info.GetEndAddress(), end_address.GetValue());
+            std::min<uint64_t>(info.GetEndAddress(), end_address.GetValue());
         ASSERT(map_end_address != map_address);
 
         // Determine if we should disable head merge.
@@ -3010,7 +3010,7 @@ NativeCodeBacking::~NativeCodeBacking() {
         auto cursor = address;
         for (const auto& block : *original) {
             table.m_memory->ReadBlock(cursor.GetValue(),
-                table.m_system.DeviceMemory().GetPointer<u8>(block.GetAddress()), block.GetSize());
+                table.m_system.DeviceMemory().GetPointer<uint8_t>(block.GetAddress()), block.GetSize());
             cursor += block.GetSize();
         }
         KScopedLightLock lock(table.m_general_lock);
@@ -3451,8 +3451,8 @@ Result KPageTableBase::ReadDebugMemory(KProcessAddress dst_address, KProcessAddr
         R_UNLESS(IsLinearMappedPhysicalAddress(cur_addr), ResultInvalidCurrentMemory);
 
         // Copy as much aligned data as we can.
-        if (cur_size >= sizeof(u32)) {
-            const size_t copy_size = Common::AlignDown(cur_size, sizeof(u32));
+        if (cur_size >= sizeof(uint32_t)) {
+            const size_t copy_size = Common::AlignDown(cur_size, sizeof(uint32_t));
             const void* copy_src = GetLinearMappedVirtualPointer(m_kernel, cur_addr);
             FlushDataCache(copy_src, copy_size);
             R_UNLESS(dst_memory.WriteBlock(dst_address, copy_src, copy_size), ResultInvalidPointer);
@@ -3547,8 +3547,8 @@ Result KPageTableBase::WriteDebugMemory(KProcessAddress dst_address, KProcessAdd
         R_UNLESS(IsLinearMappedPhysicalAddress(cur_addr), ResultInvalidCurrentMemory);
 
         // Copy as much aligned data as we can.
-        if (cur_size >= sizeof(u32)) {
-            const size_t copy_size = Common::AlignDown(cur_size, sizeof(u32));
+        if (cur_size >= sizeof(uint32_t)) {
+            const size_t copy_size = Common::AlignDown(cur_size, sizeof(uint32_t));
             void* copy_dst = GetLinearMappedVirtualPointer(m_kernel, cur_addr);
             R_UNLESS(src_memory.ReadBlock(src_address.GetValue(), copy_dst, copy_size), ResultInvalidCurrentMemory);
 
@@ -4050,8 +4050,8 @@ Result KPageTableBase::CopyMemoryFromLinearToUser(
             R_UNLESS(IsLinearMappedPhysicalAddress(cur_addr), ResultInvalidCurrentMemory);
 
             // Copy as much aligned data as we can.
-            if (cur_size >= sizeof(u32)) {
-                const size_t copy_size = Common::AlignDown(cur_size, sizeof(u32));
+            if (cur_size >= sizeof(uint32_t)) {
+                const size_t copy_size = Common::AlignDown(cur_size, sizeof(uint32_t));
                 R_UNLESS(dst_memory.WriteBlock(dst_addr,
                                                GetLinearMappedVirtualPointer(m_kernel, cur_addr),
                                                copy_size),
@@ -4218,9 +4218,9 @@ Result KPageTableBase::CopyMemoryFromUserToLinear(KProcessAddress dst_addr, size
             R_UNLESS(IsLinearMappedPhysicalAddress(cur_addr), ResultInvalidCurrentMemory);
 
             // Copy as much aligned data as we can.
-            if (cur_size >= sizeof(u32))
+            if (cur_size >= sizeof(uint32_t))
             {
-                const size_t copy_size = Common::AlignDown(cur_size, sizeof(u32));
+                const size_t copy_size = Common::AlignDown(cur_size, sizeof(uint32_t));
                 R_UNLESS(src_memory.ReadBlock(src_addr.GetValue(), GetLinearMappedVirtualPointer(m_kernel, cur_addr), copy_size), ResultInvalidCurrentMemory);
                 src_addr += copy_size;
                 cur_addr += copy_size;
@@ -4863,7 +4863,7 @@ Result KPageTableBase::SetupForIpcServer(KProcessAddress* out_addr, size_t size,
     // Map the start page, if we have one.
     if (start_partial_page != 0) {
         // Ensure the page holds correct data.
-        u8* const start_partial_virt = GetHeapVirtualPointer(m_kernel, start_partial_page);
+        uint8_t* const start_partial_virt = GetHeapVirtualPointer(m_kernel, start_partial_page);
         if (send) {
             const size_t partial_offset = src_start - aligned_src_start;
             size_t copy_size, clear_size;
@@ -4966,7 +4966,7 @@ Result KPageTableBase::SetupForIpcServer(KProcessAddress* out_addr, size_t size,
     // Map the end page, if we have one.
     if (end_partial_page != 0) {
         // Ensure the page holds correct data.
-        u8* const end_partial_virt = GetHeapVirtualPointer(m_kernel, end_partial_page);
+        uint8_t* const end_partial_virt = GetHeapVirtualPointer(m_kernel, end_partial_page);
         if (send) {
             const size_t copy_size = src_end - mapping_src_end;
             std::memcpy(end_partial_virt, GetHeapVirtualPointer(m_kernel, cur_block_addr),
@@ -5889,7 +5889,7 @@ Result KPageTableBase::MapHostPhysicalPages(PageLinkedList* page_list, KProcessA
 
     while (num_pages > 0) {
         // Get the block of the host page, allocating it the first time.
-        const u64 host_address = Common::AlignDown(address.GetValue(), host_page_size);
+        const uint64_t host_address = Common::AlignDown(address.GetValue(), host_page_size);
         auto it = m_host_physical_blocks.find(host_address);
         if (it == m_host_physical_blocks.end()) {
             const KPhysicalAddress block = m_kernel.MemoryManager().AllocateAndOpenContinuous(
@@ -5946,8 +5946,8 @@ void KPageTableBase::ReleaseFreeHostPhysicalBlocks(KProcessAddress address, size
 
     const size_t host_ratio = KMemoryManager::GuestPagesPerHostPage();
     const size_t host_page_size = host_ratio * PageSize;
-    const u64 end = Common::AlignUp(address.GetValue() + size, host_page_size);
-    for (u64 host_address = Common::AlignDown(address.GetValue(), host_page_size);
+    const uint64_t end = Common::AlignUp(address.GetValue() + size, host_page_size);
+    for (uint64_t host_address = Common::AlignDown(address.GetValue(), host_page_size);
          host_address < end; host_address += host_page_size) {
         const auto it = m_host_physical_blocks.find(host_address);
         if (it == m_host_physical_blocks.end()) {

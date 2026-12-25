@@ -26,7 +26,7 @@ void AlarmWorker::Initialize(std::shared_ptr<Service::PSC::Time::ServiceManager>
     m_timer_event = m_ctx.CreateEvent("Glue:AlarmWorker:TimerEvent");
     m_timer_timing_event = Core::Timing::CreateEvent(
         "Glue:AlarmWorker::AlarmTimer",
-        [this](s64 time,
+        [this](int64_t time,
                std::chrono::nanoseconds ns_late) -> std::optional<std::chrono::nanoseconds> {
             m_timer_event->Signal();
             return std::nullopt;
@@ -36,10 +36,10 @@ void AlarmWorker::Initialize(std::shared_ptr<Service::PSC::Time::ServiceManager>
 }
 
 bool AlarmWorker::GetClosestAlarmInfo(Service::PSC::Time::AlarmInfo& out_alarm_info,
-                                      s64& out_time) {
+                                      int64_t& out_time) {
     bool is_valid{};
     Service::PSC::Time::AlarmInfo alarm_info{};
-    s64 closest_time{};
+    int64_t closest_time{};
 
     auto res = m_time_m->GetClosestAlarmInfo(&is_valid, &alarm_info, &closest_time);
     ASSERT(res == ResultSuccess);
@@ -54,7 +54,7 @@ bool AlarmWorker::GetClosestAlarmInfo(Service::PSC::Time::AlarmInfo& out_alarm_i
 
 void AlarmWorker::OnPowerStateChanged() {
     Service::PSC::Time::AlarmInfo closest_alarm_info{};
-    s64 closest_time{};
+    int64_t closest_time{};
     if (!GetClosestAlarmInfo(closest_alarm_info, closest_time)) {
         m_system.CoreTiming().UnscheduleEvent(m_timer_timing_event);
         m_timer_event->Clear();

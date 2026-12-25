@@ -7,7 +7,7 @@
 #include <memory>
 #include <mutex>
 
-#include "yuzu_common/common_types.h"
+#include <cstdint>
 #include "hid_core/point.h"
 #include "core/hle/result.h"
 #include "hid_core/hid_types.h"
@@ -42,10 +42,10 @@ public:
     ~TouchResource();
 
     Result ActivateTouch();
-    Result ActivateTouch(u64 aruid);
+    Result ActivateTouch(uint64_t aruid);
 
     Result ActivateGesture();
-    Result ActivateGesture(u64 aruid, u32 basic_gesture_id);
+    Result ActivateGesture(uint64_t aruid, uint32_t basic_gesture_id);
 
     Result DeactivateTouch();
     Result DeactivateGesture();
@@ -66,20 +66,20 @@ public:
     Result RequestNextDummyInput();
 
     Result ProcessTouchScreenAutoTune();
-    void SetTouchScreenMagnification(f32 point1_x, f32 point1_y, f32 point2_x, f32 point2_y);
-    Result SetTouchScreenResolution(u32 width, u32 height, u64 aruid);
+    void SetTouchScreenMagnification(float point1_x, float point1_y, float point2_x, float point2_y);
+    Result SetTouchScreenResolution(uint32_t width, uint32_t height, uint64_t aruid);
 
     Result SetTouchScreenConfiguration(
-        const Core::HID::TouchScreenConfigurationForNx& touch_configuration, u64 aruid);
+        const Core::HID::TouchScreenConfigurationForNx& touch_configuration, uint64_t aruid);
     Result GetTouchScreenConfiguration(
-        Core::HID::TouchScreenConfigurationForNx& out_touch_configuration, u64 aruid) const;
+        Core::HID::TouchScreenConfigurationForNx& out_touch_configuration, uint64_t aruid) const;
 
     Result SetTouchScreenDefaultConfiguration(
         const Core::HID::TouchScreenConfigurationForNx& touch_configuration);
     Result GetTouchScreenDefaultConfiguration(
         Core::HID::TouchScreenConfigurationForNx& out_touch_configuration) const;
 
-    void OnTouchUpdate(s64 timestamp);
+    void OnTouchUpdate(int64_t timestamp);
 
 private:
     Result Finalize();
@@ -92,11 +92,11 @@ private:
 
     void SanitizeInput(TouchScreenState& state) const;
 
-    s32 global_ref_counter{};
-    s32 gesture_ref_counter{};
-    s32 touch_ref_counter{};
+    int32_t global_ref_counter{};
+    int32_t gesture_ref_counter{};
+    int32_t touch_ref_counter{};
     bool is_initalized{};
-    u64 sample_number{};
+    uint64_t sample_number{};
 
     // External resources
     std::shared_ptr<Core::Timing::EventType> timer_event{nullptr};
@@ -115,8 +115,8 @@ private:
     AutoPilotState auto_pilot{};
     GestureHandler gesture_handler{};
     std::array<TouchAruidData, 0x20> aruid_data{};
-    Common::Point<f32> magnification{1.0f, 1.0f};
-    Common::Point<f32> offset{0.0f, 0.0f};
+    Common::Point<float> magnification{1.0f, 1.0f};
+    Common::Point<float> offset{0.0f, 0.0f};
     Core::HID::TouchScreenModeForNx default_touch_screen_mode{
         Core::HID::TouchScreenModeForNx::Finger};
 

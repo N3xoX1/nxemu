@@ -243,19 +243,19 @@ Gender CharInfo::GetGender() const {
     return gender;
 }
 
-u8 CharInfo::GetHeight() const {
+uint8_t CharInfo::GetHeight() const {
     return height;
 }
 
-u8 CharInfo::GetBuild() const {
+uint8_t CharInfo::GetBuild() const {
     return build;
 }
 
-u8 CharInfo::GetType() const {
+uint8_t CharInfo::GetType() const {
     return type;
 }
 
-u8 CharInfo::GetRegionMove() const {
+uint8_t CharInfo::GetRegionMove() const {
     return region_move;
 }
 
@@ -295,23 +295,23 @@ CommonColor CharInfo::GetEyeColor() const {
     return eye_color;
 }
 
-u8 CharInfo::GetEyeScale() const {
+uint8_t CharInfo::GetEyeScale() const {
     return eye_scale;
 }
 
-u8 CharInfo::GetEyeAspect() const {
+uint8_t CharInfo::GetEyeAspect() const {
     return eye_aspect;
 }
 
-u8 CharInfo::GetEyeRotate() const {
+uint8_t CharInfo::GetEyeRotate() const {
     return eye_rotate;
 }
 
-u8 CharInfo::GetEyeX() const {
+uint8_t CharInfo::GetEyeX() const {
     return eye_x;
 }
 
-u8 CharInfo::GetEyeY() const {
+uint8_t CharInfo::GetEyeY() const {
     return eye_y;
 }
 
@@ -323,23 +323,23 @@ CommonColor CharInfo::GetEyebrowColor() const {
     return eyebrow_color;
 }
 
-u8 CharInfo::GetEyebrowScale() const {
+uint8_t CharInfo::GetEyebrowScale() const {
     return eyebrow_scale;
 }
 
-u8 CharInfo::GetEyebrowAspect() const {
+uint8_t CharInfo::GetEyebrowAspect() const {
     return eyebrow_aspect;
 }
 
-u8 CharInfo::GetEyebrowRotate() const {
+uint8_t CharInfo::GetEyebrowRotate() const {
     return eyebrow_rotate;
 }
 
-u8 CharInfo::GetEyebrowX() const {
+uint8_t CharInfo::GetEyebrowX() const {
     return eyebrow_x;
 }
 
-u8 CharInfo::GetEyebrowY() const {
+uint8_t CharInfo::GetEyebrowY() const {
     return eyebrow_y;
 }
 
@@ -347,11 +347,11 @@ NoseType CharInfo::GetNoseType() const {
     return nose_type;
 }
 
-u8 CharInfo::GetNoseScale() const {
+uint8_t CharInfo::GetNoseScale() const {
     return nose_scale;
 }
 
-u8 CharInfo::GetNoseY() const {
+uint8_t CharInfo::GetNoseY() const {
     return nose_y;
 }
 
@@ -363,15 +363,15 @@ CommonColor CharInfo::GetMouthColor() const {
     return mouth_color;
 }
 
-u8 CharInfo::GetMouthScale() const {
+uint8_t CharInfo::GetMouthScale() const {
     return mouth_scale;
 }
 
-u8 CharInfo::GetMouthAspect() const {
+uint8_t CharInfo::GetMouthAspect() const {
     return mouth_aspect;
 }
 
-u8 CharInfo::GetMouthY() const {
+uint8_t CharInfo::GetMouthY() const {
     return mouth_y;
 }
 
@@ -387,11 +387,11 @@ MustacheType CharInfo::GetMustacheType() const {
     return mustache_type;
 }
 
-u8 CharInfo::GetMustacheScale() const {
+uint8_t CharInfo::GetMustacheScale() const {
     return mustache_scale;
 }
 
-u8 CharInfo::GetMustacheY() const {
+uint8_t CharInfo::GetMustacheY() const {
     return mustache_y;
 }
 
@@ -403,11 +403,11 @@ CommonColor CharInfo::GetGlassColor() const {
     return glass_color;
 }
 
-u8 CharInfo::GetGlassScale() const {
+uint8_t CharInfo::GetGlassScale() const {
     return glass_scale;
 }
 
-u8 CharInfo::GetGlassY() const {
+uint8_t CharInfo::GetGlassY() const {
     return glass_y;
 }
 
@@ -415,15 +415,15 @@ MoleType CharInfo::GetMoleType() const {
     return mole_type;
 }
 
-u8 CharInfo::GetMoleScale() const {
+uint8_t CharInfo::GetMoleScale() const {
     return mole_scale;
 }
 
-u8 CharInfo::GetMoleX() const {
+uint8_t CharInfo::GetMoleX() const {
     return mole_x;
 }
 
-u8 CharInfo::GetMoleY() const {
+uint8_t CharInfo::GetMoleY() const {
     return mole_y;
 }
 

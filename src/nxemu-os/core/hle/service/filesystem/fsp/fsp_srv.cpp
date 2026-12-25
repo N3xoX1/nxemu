@@ -22,7 +22,7 @@
 #include "core/hle/service/filesystem/fsp/save_data_transfer_prohibiter.h"
 #include "core/hle/service/hle_ipc.h"
 #include "core/hle/service/ipc_helpers.h"
-#include "yuzu_common/common_types.h"
+#include <cstdint>
 #include "common/hex_util.h"
 #include "yuzu_common/logging/log.h"
 #include "yuzu_common/string_util.h"
@@ -34,7 +34,7 @@ namespace
 {
 std::string DebugInfo(const SaveDataAttribute & attr)
 {
-    return fmt::format("[title_id={:016X}, user_id={:016X}{:016X}, save_id={:016X}, type={:02X}, rank={}, index={}]", attr.program_id, attr.user_id[1], attr.user_id[0], attr.system_save_data_id, static_cast<u8>(attr.type), static_cast<u8>(attr.rank), attr.index);
+    return fmt::format("[title_id={:016X}, user_id={:016X}{:016X}, save_id={:016X}, type={:02X}, rank={}, index={}]", attr.program_id, attr.user_id[1], attr.user_id[0], attr.system_save_data_id, static_cast<uint8_t>(attr.type), static_cast<uint8_t>(attr.rank), attr.index);
 }
 } // namespace
 
@@ -180,10 +180,10 @@ FSP_SRV::~FSP_SRV() = default;
 
 Result FSP_SRV::SetCurrentProcess(ClientProcessId pid)
 {
-    const u64 next_process_id = *pid;
+    const uint64_t next_process_id = *pid;
     LOG_DEBUG(Service_FS, "called. current_process_id=0x{:016X}", next_process_id);
 
-    u64 next_program_id{};
+    uint64_t next_program_id{};
     SaveDataFactoryPtr next_save_data_controller;
     RomFsControllerPtr next_romfs_controller;
     if (!fsc.OpenProcess(&next_program_id, next_save_data_controller.GetAddressForSet(),
@@ -204,7 +204,7 @@ Result FSP_SRV::SetCurrentProcess(ClientProcessId pid)
     R_SUCCEED();
 }
 
-Result FSP_SRV::OpenFileSystemWithPatch(OutInterface<IFileSystem> out_interface, FileSystemProxyType type, u64 open_program_id)
+Result FSP_SRV::OpenFileSystemWithPatch(OutInterface<IFileSystem> out_interface, FileSystemProxyType type, uint64_t open_program_id)
 {
     LOG_DEBUG(Service_FS, "called with type={}, program_id={:016X}", type, open_program_id);
 
@@ -335,13 +335,13 @@ Result FSP_SRV::OpenSaveDataInfoReaderOnlyCacheStorage(OutInterface<ISaveDataInf
     R_SUCCEED();
 }
 
-Result FSP_SRV::FindSaveDataWithFilter(Out<s64> out_count, OutBuffer<BufferAttr_HipcMapAlias> out_buffer, SaveDataSpaceId space_id, FileSys::SaveDataFilter filter)
+Result FSP_SRV::FindSaveDataWithFilter(Out<int64_t> out_count, OutBuffer<BufferAttr_HipcMapAlias> out_buffer, SaveDataSpaceId space_id, FileSys::SaveDataFilter filter)
 {
     LOG_WARNING(Service_FS, "(STUBBED) called");
     R_THROW(FileSys::ResultTargetNotFound);
 }
 
-Result FSP_SRV::WriteSaveDataFileSystemExtraData(InBuffer<BufferAttr_HipcMapAlias> buffer, SaveDataSpaceId space_id, u64 save_data_id)
+Result FSP_SRV::WriteSaveDataFileSystemExtraData(InBuffer<BufferAttr_HipcMapAlias> buffer, SaveDataSpaceId space_id, uint64_t save_data_id)
 {
     LOG_WARNING(Service_FS, "(STUBBED) called, space_id={}, save_data_id={:016X}", space_id, save_data_id);
     R_SUCCEED();
@@ -358,13 +358,13 @@ Result FSP_SRV::ReadSaveDataFileSystemExtraDataWithMaskBySaveDataAttribute(SaveD
     // Stub this to None for now, backend needs an impl to read/write the SaveDataExtraData
     // In an earlier version of the code, this was returned as an out argument, but this is not
     // correct
-    [[maybe_unused]] constexpr auto flags = static_cast<u32>(FileSys::SaveDataFlags::None);
+    [[maybe_unused]] constexpr uint32_t flags = static_cast<uint32_t>(FileSys::SaveDataFlags::None);
 
     LOG_WARNING(Service_FS, "(STUBBED) called, flags={}, space_id={}, attribute.program_id={:016X}\nattribute.user_id={:016X}{:016X}, attribute.save_id={:016X}\nattribute.type={}, attribute.rank={}, attribute.index={}", flags, space_id, attribute.program_id, attribute.user_id[1], attribute.user_id[0], attribute.system_save_data_id, attribute.type, attribute.rank, attribute.index);
     R_SUCCEED();
 }
 
-Result FSP_SRV::ReadSaveDataFileSystemExtraData(OutBuffer<BufferAttr_HipcMapAlias> out_buffer, u64 save_data_id)
+Result FSP_SRV::ReadSaveDataFileSystemExtraData(OutBuffer<BufferAttr_HipcMapAlias> out_buffer, uint64_t save_data_id)
 {
     // Stub, backend needs an impl to read/write the SaveDataExtraData
     LOG_WARNING(Service_FS, "(STUBBED) called, save_data_id={:016X}", save_data_id);
@@ -380,7 +380,7 @@ Result FSP_SRV::ReadSaveDataFileSystemExtraDataBySaveDataAttribute(OutBuffer<Buf
     R_SUCCEED();
 }
 
-Result FSP_SRV::ReadSaveDataFileSystemExtraDataBySaveDataSpaceId(OutBuffer<BufferAttr_HipcMapAlias> out_buffer, SaveDataSpaceId space_id, u64 save_data_id)
+Result FSP_SRV::ReadSaveDataFileSystemExtraDataBySaveDataSpaceId(OutBuffer<BufferAttr_HipcMapAlias> out_buffer, SaveDataSpaceId space_id, uint64_t save_data_id)
 {
     // Stub, backend needs an impl to read/write the SaveDataExtraData
     LOG_WARNING(Service_FS, "(STUBBED) called, space_id={}, save_data_id={:016X}", space_id, save_data_id);
@@ -388,7 +388,7 @@ Result FSP_SRV::ReadSaveDataFileSystemExtraDataBySaveDataSpaceId(OutBuffer<Buffe
     R_SUCCEED();
 }
 
-Result FSP_SRV::OpenSaveDataTransferProhibiter(OutInterface<ISaveDataTransferProhibiter> out_prohibiter, u64 id)
+Result FSP_SRV::OpenSaveDataTransferProhibiter(OutInterface<ISaveDataTransferProhibiter> out_prohibiter, uint64_t id)
 {
     LOG_WARNING(Service_FS, "(STUBBED) called, id={:016X}", id);
     *out_prohibiter = std::make_shared<ISaveDataTransferProhibiter>(system);
@@ -434,7 +434,7 @@ Result FSP_SRV::OpenDataStorageByCurrentProcess(OutInterface<IStorage> out_inter
     R_SUCCEED();
 }
 
-Result FSP_SRV::OpenDataStorageByDataId(OutInterface<IStorage> out_interface, StorageId storage_id, u32 unknown, u64 title_id)
+Result FSP_SRV::OpenDataStorageByDataId(OutInterface<IStorage> out_interface, StorageId storage_id, uint32_t unknown, uint64_t title_id)
 {
     LOG_DEBUG(Service_FS, "called with storage_id={:02X}, unknown={:08X}, title_id={:016X}", storage_id, unknown, title_id);
     IVirtualFilePtr data(romfs_controller->OpenRomFS(title_id, storage_id, LoaderContentRecordType::Data));
@@ -456,18 +456,18 @@ Result FSP_SRV::OpenDataStorageByDataId(OutInterface<IStorage> out_interface, St
     R_SUCCEED();
 }
 
-Result FSP_SRV::OpenPatchDataStorageByCurrentProcess(OutInterface<IStorage> out_interface, StorageId storage_id, u64 title_id)
+Result FSP_SRV::OpenPatchDataStorageByCurrentProcess(OutInterface<IStorage> out_interface, StorageId storage_id, uint64_t title_id)
 {
     LOG_WARNING(Service_FS, "(STUBBED) called with storage_id={:02X}, title_id={:016X}", storage_id, title_id);
     R_RETURN(FileSys::ResultTargetNotFound);
 }
 
-Result FSP_SRV::OpenDataStorageWithProgramIndex(OutInterface<IStorage> out_interface, u8 program_index)
+Result FSP_SRV::OpenDataStorageWithProgramIndex(OutInterface<IStorage> out_interface, uint8_t program_index)
 {
     LOG_DEBUG(Service_FS, "called, program_index={}", program_index);
 
-    constexpr u64 BaseTitleIdMask = 0xFFFFFFFFFFFFE000ULL;
-    const u64 target_program_id = (program_id & BaseTitleIdMask) + program_index;
+    constexpr uint64_t BaseTitleIdMask = 0xFFFFFFFFFFFFE000ULL;
+    const uint64_t target_program_id = (program_id & BaseTitleIdMask) + program_index;
 
     IVirtualFilePtr base_romfs(romfs_controller->OpenRomFS(target_program_id, StorageId::None, LoaderContentRecordType::Program));
     if (!base_romfs)
@@ -514,7 +514,7 @@ Result FSP_SRV::OutputAccessLogToSdCard(InBuffer<BufferAttr_HipcMapAlias> log_me
     R_SUCCEED();
 }
 
-Result FSP_SRV::GetProgramIndexForAccessLog(Out<AccessLogVersion> out_access_log_version, Out<u32> out_access_log_program_index)
+Result FSP_SRV::GetProgramIndexForAccessLog(Out<AccessLogVersion> out_access_log_version, Out<uint32_t> out_access_log_program_index)
 {
     LOG_DEBUG(Service_FS, "(STUBBED) called");
 
@@ -530,14 +530,14 @@ Result FSP_SRV::FlushAccessLogOnSdCard()
     R_SUCCEED();
 }
 
-Result FSP_SRV::ExtendSaveDataFileSystem(SaveDataSpaceId space_id, u64 save_data_id, s64 available_size, s64 journal_size)
+Result FSP_SRV::ExtendSaveDataFileSystem(SaveDataSpaceId space_id, uint64_t save_data_id, int64_t available_size, int64_t journal_size)
 {
     // We don't have an index of save data ids, so we can't implement this.
     LOG_WARNING(Service_FS, "(STUBBED) called, space_id={}, save_data_id={:016X}, available_size={:#x}, journal_size={:#x}", space_id, save_data_id, available_size, journal_size);
     R_SUCCEED();
 }
 
-Result FSP_SRV::GetCacheStorageSize(s32 index, Out<s64> out_data_size, Out<s64> out_journal_size)
+Result FSP_SRV::GetCacheStorageSize(int32_t index, Out<int64_t> out_data_size, Out<int64_t> out_journal_size)
 {
     LOG_WARNING(Service_FS, "(STUBBED) called with index={}", index);
 

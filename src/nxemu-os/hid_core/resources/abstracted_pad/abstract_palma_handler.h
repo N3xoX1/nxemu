@@ -3,7 +3,7 @@
 
 #pragma once
 
-#include "yuzu_common/common_types.h"
+#include <cstdint>
 #include "core/hle/result.h"
 #include "hid_core/hid_types.h"
 
@@ -31,7 +31,7 @@ private:
     NpadAbstractPropertiesHandler* properties_handler{nullptr};
     PalmaResource* palma_resource{nullptr};
 
-    s32 ref_counter{};
+    int32_t ref_counter{};
 };
 
 } // namespace Service::HID

@@ -21,7 +21,7 @@ constexpr Result ResultProcessNotFound{ErrorModule::PM, 1};
 [[maybe_unused]] constexpr Result ResultApplicationRunning{ErrorModule::PM, 5};
 [[maybe_unused]] constexpr Result ResultInvalidSize{ErrorModule::PM, 6};
 
-constexpr u64 NO_PROCESS_FOUND_PID{0};
+constexpr uint64_t NO_PROCESS_FOUND_PID{0};
 
 using ProcessList = std::list<Kernel::KScopedAutoObject<Kernel::KProcess>>;
 
@@ -101,7 +101,7 @@ public:
 private:
     void GetProcessId(HLERequestContext& ctx) {
         IPC::RequestParser rp{ctx};
-        const auto program_id = rp.PopRaw<u64>();
+        const uint64_t program_id = rp.PopRaw<uint64_t>();
 
         LOG_DEBUG(Service_PM, "called, program_id={:016X}", program_id);
 
@@ -130,7 +130,7 @@ private:
         // https://github.com/Atmosphere-NX/Atmosphere/blob/master/stratosphere/pm/source/impl/pm_process_manager.cpp#L614
         // This implementation is incomplete; only a handle to the process is returned.
         IPC::RequestParser rp{ctx};
-        const auto pid = rp.PopRaw<u64>();
+        const uint64_t pid = rp.PopRaw<uint64_t>();
 
         LOG_WARNING(Service_PM, "(Partial Implementation) called, pid={:016X}", pid);
 
@@ -144,14 +144,14 @@ private:
         }
 
         struct ProgramLocation {
-            u64 program_id;
-            u8 storage_id;
+            uint64_t program_id;
+            uint8_t storage_id;
         };
         static_assert(sizeof(ProgramLocation) == 0x10, "ProgramLocation has an invalid size");
 
         struct OverrideStatus {
-            u64 keys_held;
-            u64 flags;
+            uint64_t keys_held;
+            uint64_t flags;
         };
         static_assert(sizeof(OverrideStatus) == 0x10, "OverrideStatus has an invalid size");
 
@@ -184,7 +184,7 @@ public:
 private:
     void GetProgramId(HLERequestContext& ctx) {
         IPC::RequestParser rp{ctx};
-        const auto process_id = rp.PopRaw<u64>();
+        const uint64_t process_id = rp.PopRaw<uint64_t>();
 
         LOG_DEBUG(Service_PM, "called, process_id={:016X}", process_id);
 
@@ -205,7 +205,7 @@ private:
 
     void AtmosphereGetProcessId(HLERequestContext& ctx) {
         IPC::RequestParser rp{ctx};
-        const auto program_id = rp.PopRaw<u64>();
+        const uint64_t program_id = rp.PopRaw<uint64_t>();
 
         LOG_DEBUG(Service_PM, "called, program_id={:016X}", program_id);
 

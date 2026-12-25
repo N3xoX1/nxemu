@@ -10,12 +10,12 @@
 #include <span>
 #include <utility>
 #include "yuzu_common/common_funcs.h"
-#include "yuzu_common/common_types.h"
+#include <cstdint>
 #include "common/virtual_buffer.h"
 
 namespace Common {
 
-enum class MemoryPermission : u32 {
+enum class MemoryPermission : uint32_t {
     Read = 1 << 0,
     Write = 1 << 1,
     ReadWrite = Read | Write,
@@ -72,20 +72,20 @@ public:
 
     /// Native code execution on 16 KiB pages: whether the guest permission of the page holding
     /// `address` allows the access, so that the fault handler can emulate it.
-    bool NceAccessAllowed(u64 address, bool write) const;
+    bool NceAccessAllowed(uint64_t address, bool write) const;
 
     /// Native code execution on 16 KiB pages: whether the host page holding `address` allows
     /// the access, or is about to.
-    bool NceHostAccessAllowed(u64 address, bool write) const;
+    bool NceHostAccessAllowed(uint64_t address, bool write) const;
 
     /// Permission after GPU tracking of the individual 4 KiB guest page.
-    bool NceTrackedAccessAllowed(u64 address, bool write) const;
+    bool NceTrackedAccessAllowed(uint64_t address, bool write) const;
 
     /// Native code execution on 16 KiB pages: host ranges holding guest memory.
-    size_t GetNceWindows(u64* starts, u64* ends, size_t max) const;
+    size_t GetNceWindows(uint64_t* starts, uint64_t* ends, size_t max) const;
     const void* GetNceAtomicTable() const;
 
-    void ClearBackingRegion(size_t physical_offset, size_t length, u32 fill_value);
+    void ClearBackingRegion(size_t physical_offset, size_t length, uint32_t fill_value);
 
     /// Zero-fill tracking: backing memory starts zero and gets RAM only once touched, so a
     /// zero clear skips 64 KiB granules that cannot hold data. The kernel marks pages used when
@@ -127,24 +127,24 @@ public:
     /// or nothing when its scratch memory could not be allocated.
     [[nodiscard]] std::optional<std::pair<size_t, size_t>> TrimZeroPages() const;
     /// Bytes mapped, unmapped or reprotected so far, to wait for bulk changes to settle.
-    [[nodiscard]] u64 MappedBytes() const noexcept;
+    [[nodiscard]] uint64_t MappedBytes() const noexcept;
     /// Called after every 64 MiB of guest memory changes.
     void SetTrimActivityCallback(std::function<void()> callback);
 
-    [[nodiscard]] u8* BackingBasePointer() noexcept {
+    [[nodiscard]] uint8_t* BackingBasePointer() noexcept {
         return backing_base;
     }
-    [[nodiscard]] const u8* BackingBasePointer() const noexcept {
+    [[nodiscard]] const uint8_t* BackingBasePointer() const noexcept {
         return backing_base;
     }
     [[nodiscard]] size_t BackingSize() const noexcept {
         return backing_size;
     }
 
-    [[nodiscard]] u8* VirtualBasePointer() noexcept {
+    [[nodiscard]] uint8_t* VirtualBasePointer() noexcept {
         return virtual_base;
     }
-    [[nodiscard]] const u8* VirtualBasePointer() const noexcept {
+    [[nodiscard]] const uint8_t* VirtualBasePointer() const noexcept {
         return virtual_base;
     }
 
@@ -160,21 +160,21 @@ private:
     // Low level handler for the platform dependent memory routines
     class Impl;
     std::unique_ptr<Impl> impl;
-    u8* backing_base{};
-    u8* virtual_base{};
+    uint8_t* backing_base{};
+    uint8_t* virtual_base{};
     size_t virtual_base_offset{};
 
     // Fallback if fastmem is not supported on this platform
-    std::unique_ptr<Common::VirtualBuffer<u8>> fallback_buffer;
+    std::unique_ptr<Common::VirtualBuffer<uint8_t>> fallback_buffer;
 
     [[nodiscard]] bool HasPinnedGranule(size_t physical_offset, size_t length) const noexcept;
 
     static constexpr size_t GranuleShift = 16;
-    static constexpr u8 GranuleUsed = 1;
-    static constexpr u8 GranuleDirty = 2;
-    static constexpr u8 GranulePinned = 4;
+    static constexpr uint8_t GranuleUsed = 1;
+    static constexpr uint8_t GranuleDirty = 2;
+    static constexpr uint8_t GranulePinned = 4;
     size_t num_granules{};
-    std::unique_ptr<std::atomic<u8>[]> granules;
+    std::unique_ptr<std::atomic<uint8_t>[]> granules;
 };
 
 } // namespace Common

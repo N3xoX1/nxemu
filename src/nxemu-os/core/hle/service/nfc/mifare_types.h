@@ -6,11 +6,11 @@
 #include <array>
 
 #include "yuzu_common/common_funcs.h"
-#include "yuzu_common/common_types.h"
+#include <cstdint>
 
 namespace Service::NFC {
 
-enum class MifareCmd : u8 {
+enum class MifareCmd : uint8_t {
     None = 0x00,
     Read = 0x30,
     AuthA = 0x60,
@@ -22,12 +22,12 @@ enum class MifareCmd : u8 {
     Store = 0xC2
 };
 
-using DataBlock = std::array<u8, 0x10>;
-using KeyData = std::array<u8, 0x6>;
+using DataBlock = std::array<uint8_t, 0x10>;
+using KeyData = std::array<uint8_t, 0x6>;
 
 struct SectorKey {
     MifareCmd command;
-    u8 unknown; // Usually 1
+    uint8_t unknown; // Usually 1
     INSERT_PADDING_BYTES(0x6);
     KeyData sector_key;
     INSERT_PADDING_BYTES(0x2);
@@ -36,7 +36,7 @@ static_assert(sizeof(SectorKey) == 0x10, "SectorKey is an invalid size");
 
 // This is nn::nfc::MifareReadBlockParameter
 struct MifareReadBlockParameter {
-    u8 sector_number{};
+    uint8_t sector_number{};
     INSERT_PADDING_BYTES(0x7);
     SectorKey sector_key{};
 };
@@ -46,7 +46,7 @@ static_assert(sizeof(MifareReadBlockParameter) == 0x18,
 // This is nn::nfc::MifareReadBlockData
 struct MifareReadBlockData {
     DataBlock data{};
-    u8 sector_number{};
+    uint8_t sector_number{};
     INSERT_PADDING_BYTES(0x7);
 };
 static_assert(sizeof(MifareReadBlockData) == 0x18, "MifareReadBlockData is an invalid size");
@@ -54,7 +54,7 @@ static_assert(sizeof(MifareReadBlockData) == 0x18, "MifareReadBlockData is an in
 // This is nn::nfc::MifareWriteBlockParameter
 struct MifareWriteBlockParameter {
     DataBlock data;
-    u8 sector_number;
+    uint8_t sector_number;
     INSERT_PADDING_BYTES(0x7);
     SectorKey sector_key;
 };

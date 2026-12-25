@@ -6,15 +6,15 @@
 #include <array>
 
 #include "yuzu_common/common_funcs.h"
-#include "yuzu_common/common_types.h"
+#include <cstdint>
 #include "core/hle/result.h"
 
 namespace Service::BCAT {
 
 using DirectoryName = std::array<char, 0x20>;
 using FileName = std::array<char, 0x20>;
-using BcatDigest = std::array<u8, 0x10>;
-using Passphrase = std::array<u8, 0x20>;
+using BcatDigest = std::array<uint8_t, 0x10>;
+using Passphrase = std::array<uint8_t, 0x20>;
 
 enum class SyncType {
     Normal,
@@ -22,7 +22,7 @@ enum class SyncType {
     Count,
 };
 
-enum class DeliveryCacheProgressStatus : s32 {
+enum class DeliveryCacheProgressStatus : int32_t {
     None = 0x0,
     Queued = 0x1,
     Connecting = 0x2,
@@ -34,13 +34,13 @@ enum class DeliveryCacheProgressStatus : s32 {
 
 struct DeliveryCacheDirectoryEntry {
     FileName name;
-    u64 size;
+    uint64_t size;
     BcatDigest digest;
 };
 
 struct TitleIDVersion {
-    u64 title_id;
-    u64 build_id;
+    uint64_t title_id;
+    uint64_t build_id;
 };
 
 struct DeliveryCacheProgressImpl {
@@ -48,10 +48,10 @@ struct DeliveryCacheProgressImpl {
     Result result;
     DirectoryName current_directory;
     FileName current_file;
-    s64 current_downloaded_bytes; ///< Bytes downloaded on current file.
-    s64 current_total_bytes;      ///< Bytes total on current file.
-    s64 total_downloaded_bytes;   ///< Bytes downloaded on overall download.
-    s64 total_bytes;              ///< Bytes total on overall download.
+    int64_t current_downloaded_bytes; ///< Bytes downloaded on current file.
+    int64_t current_total_bytes;      ///< Bytes total on current file.
+    int64_t total_downloaded_bytes;   ///< Bytes downloaded on overall download.
+    int64_t total_bytes;              ///< Bytes total on overall download.
     INSERT_PADDING_BYTES_NOINIT(
         0x198); ///< Appears to be unused in official code, possibly reserved for future use.
 };

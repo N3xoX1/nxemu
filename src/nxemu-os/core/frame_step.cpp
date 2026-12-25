@@ -16,14 +16,14 @@ namespace Core {
 
 namespace {
 
-constexpr f64 StepMaxS = 1.0 / 15.0;
-constexpr f64 PauseS = 0.25;
-constexpr f64 StepFirstS = 1.0 / 60.0;
+constexpr double StepMaxS = 1.0 / 15.0;
+constexpr double PauseS = 0.25;
+constexpr double StepFirstS = 1.0 / 60.0;
 // Tears of the Kingdom's physics runs out of memory with shorter steps
-constexpr f64 StepMinS = 1.0 / 240.0;
-constexpr f64 ReportS = 10.0;
-constexpr u32 GpuCompletedOffset = 16;
-constexpr u32 GpuSubmittedOffset = 20;
+constexpr double StepMinS = 1.0 / 240.0;
+constexpr double ReportS = 10.0;
+constexpr uint32_t GpuCompletedOffset = 16;
+constexpr uint32_t GpuSubmittedOffset = 20;
 
 } // namespace
 
@@ -34,14 +34,14 @@ void FrameStep::Reset()
     m_pages.clear();
     // Not the GPU counts: a list submitted before the reset can still complete after it
     m_active.store(false, std::memory_order_relaxed);
-    m_step = static_cast<f32>(StepFirstS);
+    m_step = static_cast<float>(StepFirstS);
     m_video_playing = false;
     m_has_last = false;
     m_count = m_next = 0;
     m_report_frames = 0;
 }
 
-void FrameStep::AddAddress(Memory::Memory & memory, u64 address)
+void FrameStep::AddAddress(Memory::Memory & memory, uint64_t address)
 {
     std::scoped_lock lock{m_mutex};
     if (std::find(m_addresses.begin(), m_addresses.end(), address) != m_addresses.end())
@@ -55,11 +55,11 @@ void FrameStep::AddAddress(Memory::Memory & memory, u64 address)
         return;
     }
     m_addresses.push_back(address);
-    if (u8 * const page = memory.GetPointer(address))
+    if (uint8_t * const page = memory.GetPointer(address))
     {
         m_pages.push_back(page);
-        const u32 completed = m_gpu_completed.load(std::memory_order_relaxed);
-        const u32 submitted = m_gpu_submitted.load(std::memory_order_relaxed);
+        const uint32_t completed = m_gpu_completed.load(std::memory_order_relaxed);
+        const uint32_t submitted = m_gpu_submitted.load(std::memory_order_relaxed);
         std::memcpy(page + GpuCompletedOffset, &completed, sizeof(completed));
         std::memcpy(page + GpuSubmittedOffset, &submitted, sizeof(submitted));
     }
@@ -83,10 +83,10 @@ void FrameStep::OnGpuListCompleted()
 }
 
 // The GPU thread calls this, so it writes the pages' host memory rather than going through Memory
-void FrameStep::StoreGpuCount(u32 offset, u32 count)
+void FrameStep::StoreGpuCount(uint32_t offset, uint32_t count)
 {
     std::scoped_lock lock{m_mutex};
-    for (u8 * const page : m_pages)
+    for (uint8_t * const page : m_pages)
     {
         std::memcpy(page + offset, &count, sizeof(count));
     }
@@ -108,7 +108,7 @@ void FrameStep::OnPresent(Memory::Memory & memory, bool video_playing)
     const auto now = std::chrono::steady_clock::now();
     if (m_has_last)
     {
-        f64 dt = std::chrono::duration<f64>(now - m_last).count();
+        double dt = std::chrono::duration<double>(now - m_last).count();
         if (dt > PauseS || dt < 0.001)
         {
             m_count = m_next = 0;
@@ -116,13 +116,13 @@ void FrameStep::OnPresent(Memory::Memory & memory, bool video_playing)
         else
         {
             m_samples[m_next++ % m_samples.size()] = std::min(dt, StepMaxS);
-            m_count = std::min<u32>(m_count + 1, static_cast<u32>(m_samples.size()));
-            f64 sum = 0;
-            for (u32 i = 0; i < m_count; i++)
+            m_count = std::min<uint32_t>(m_count + 1, static_cast<uint32_t>(m_samples.size()));
+            double sum = 0;
+            for (uint32_t i = 0; i < m_count; i++)
             {
                 sum += m_samples[i];
             }
-            Store(memory, static_cast<f32>(std::max(sum / m_count, StepMinS)));
+            Store(memory, static_cast<float>(std::max(sum / m_count, StepMinS)));
         }
     }
     m_last = now;
@@ -135,7 +135,7 @@ void FrameStep::OnPresent(Memory::Memory & memory, bool video_playing)
     }
     m_report_frames++;
     m_report_stepped += m_step;
-    const f64 wall = std::chrono::duration<f64>(now - m_report_start).count();
+    const double wall = std::chrono::duration<double>(now - m_report_start).count();
     if (wall >= ReportS)
     {
         LOG_INFO(Core, "Frame step: {} frames in {:.2f} s ({:.1f} fps), {:.2f} s stepped (speed {:.3f}), step now {:.2f} ms",
@@ -146,21 +146,21 @@ void FrameStep::OnPresent(Memory::Memory & memory, bool video_playing)
 
 // Two 64-bit stores: the game reads the values on its own threads, and each stays finite and in range whichever store
 // it sees.
-bool FrameStep::Write(Memory::Memory & memory, u64 address, f32 seconds, bool video_playing)
+bool FrameStep::Write(Memory::Memory & memory, uint64_t address, float seconds, bool video_playing)
 {
     if (!memory.IsValidVirtualAddressRange(address, 16))
     {
         return false;
     }
-    const f32 ratio = seconds * 30.0f, interval = seconds * 60.0f;
-    memory.Write64(address, static_cast<u64>(std::bit_cast<u32>(ratio)) | static_cast<u64>(std::bit_cast<u32>(seconds)) << 32);
-    memory.Write64(address + 8, static_cast<u64>(std::bit_cast<u32>(interval)) | static_cast<u64>(video_playing ? 1 : 0) << 32);
+    const float ratio = seconds * 30.0f, interval = seconds * 60.0f;
+    memory.Write64(address, static_cast<uint64_t>(std::bit_cast<uint32_t>(ratio)) | static_cast<uint64_t>(std::bit_cast<uint32_t>(seconds)) << 32);
+    memory.Write64(address + 8, static_cast<uint64_t>(std::bit_cast<uint32_t>(interval)) | static_cast<uint64_t>(video_playing ? 1 : 0) << 32);
     return true;
 }
 
-void FrameStep::Store(Memory::Memory & memory, f32 seconds)
+void FrameStep::Store(Memory::Memory & memory, float seconds)
 {
-    for (const u64 address : m_addresses)
+    for (const uint64_t address : m_addresses)
     {
         Write(memory, address, seconds, m_video_playing);
     }

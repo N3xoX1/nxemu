@@ -3,6 +3,6 @@
 
 #pragma once
 
-#include "yuzu_common/common_types.h"
+#include <cstdint>
 
 namespace Service::HID {} // namespace Service::HID

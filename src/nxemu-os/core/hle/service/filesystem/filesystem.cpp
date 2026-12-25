@@ -46,7 +46,7 @@ VfsDirectoryServiceWrapper::VfsDirectoryServiceWrapper(IVirtualDirectoryPtr && b
 
 VfsDirectoryServiceWrapper::~VfsDirectoryServiceWrapper() = default;
 
-Result VfsDirectoryServiceWrapper::CreateFile(const std::string& path_, u64 size) const
+Result VfsDirectoryServiceWrapper::CreateFile(const std::string& path_, uint64_t size) const
 {
     std::string path(Common::FS::SanitizePath(path_));
     

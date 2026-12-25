@@ -28,15 +28,15 @@ public:
     }
 
 private:
-    Result TransactParcel(s32 binder_id, u32 transaction_id,
+    Result TransactParcel(int32_t binder_id, uint32_t transaction_id,
                           InBuffer<BufferAttr_HipcMapAlias> parcel_data,
-                          OutBuffer<BufferAttr_HipcMapAlias> parcel_reply, u32 flags);
-    Result AdjustRefcount(s32 binder_id, s32 addval, s32 type);
-    Result GetNativeHandle(s32 binder_id, u32 type_id,
+                          OutBuffer<BufferAttr_HipcMapAlias> parcel_reply, uint32_t flags);
+    Result AdjustRefcount(int32_t binder_id, int32_t addval, int32_t type);
+    Result GetNativeHandle(int32_t binder_id, uint32_t type_id,
                            OutCopyHandle<Kernel::KReadableEvent> out_handle);
-    Result TransactParcelAuto(s32 binder_id, u32 transaction_id,
+    Result TransactParcelAuto(int32_t binder_id, uint32_t transaction_id,
                               InBuffer<BufferAttr_HipcAutoSelect> parcel_data,
-                              OutBuffer<BufferAttr_HipcAutoSelect> parcel_reply, u32 flags);
+                              OutBuffer<BufferAttr_HipcAutoSelect> parcel_reply, uint32_t flags);
 
 private:
     const std::shared_ptr<HosBinderDriverServer> m_server;

@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 
 #include "common/scope_exit.h"
-#include "yuzu_common/common_types.h"
+#include <cstdint>
 #include "common/scratch_buffer.h"
 #include "yuzu_common/logging/log.h"
 #include "core/core.h"
@@ -52,7 +52,7 @@ Result ResetSignal(Core::System& system, Handle handle) {
 }
 
 /// Wait for the given handles to synchronize, timeout after the specified nanoseconds
-Result WaitSynchronization(Core::System& system, int32_t* out_index, u64 user_handles,
+Result WaitSynchronization(Core::System& system, int32_t* out_index, uint64_t user_handles,
                            int32_t num_handles, int64_t timeout_ns) {
     LOG_TRACE(Kernel_SVC, "called user_handles={:#x}, num_handles={}, timeout_ns={}", user_handles,
               num_handles, timeout_ns);
@@ -86,7 +86,7 @@ Result WaitSynchronization(Core::System& system, int32_t* out_index, u64 user_ha
         }
     };
 
-    const s64 timeout = kernel.HardwareTimer().GetTimeoutDeadlineNs(timeout_ns);
+    const int64_t timeout = kernel.HardwareTimer().GetTimeoutDeadlineNs(timeout_ns);
 
     // Wait on the objects.
     Result res = KSynchronizationObject::Wait(kernel, out_index, objs.data(), num_handles, timeout);

@@ -3,7 +3,7 @@
 
 #pragma once
 
-#include "yuzu_common/common_types.h"
+#include <cstdint>
 #include "hid_core/hidbus/hidbus_base.h"
 
 namespace Core::HID {
@@ -25,13 +25,13 @@ public:
     void OnUpdate() override;
 
     // Returns the device ID of the joycon
-    u8 GetDeviceId() const override;
+    uint8_t GetDeviceId() const override;
 
     // Assigns a command from data
-    bool SetCommand(std::span<const u8> data) override;
+    bool SetCommand(std::span<const uint8_t> data) override;
 
     // Returns a reply from a command
-    u64 GetReply(std::span<u8> out_data) const override;
+    uint64_t GetReply(std::span<uint8_t> out_data) const override;
 };
 
 } // namespace Service::HID

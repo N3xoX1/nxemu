@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 
 #include "common/scope_exit.h"
-#include "yuzu_common/common_types.h"
+#include <cstdint>
 #include "core/hle/kernel/k_client_port.h"
 #include "core/hle/kernel/k_light_session.h"
 #include "core/hle/kernel/k_port.h"
@@ -16,7 +16,7 @@ namespace Kernel {
 KClientPort::KClientPort(KernelCore& kernel) : KSynchronizationObject{kernel} {}
 KClientPort::~KClientPort() = default;
 
-void KClientPort::Initialize(KPort* parent, s32 max_sessions) {
+void KClientPort::Initialize(KPort* parent, int32_t max_sessions) {
     // Set member variables.
     m_num_sessions = 0;
     m_peak_sessions = 0;
@@ -77,7 +77,7 @@ Result KClientPort::CreateSession(KClientSession** out) {
         };
 
         // Atomically increment the number of sessions.
-        s32 new_sessions{};
+        int32_t new_sessions{};
         {
             const auto max = m_max_sessions;
             auto cur_sessions = m_num_sessions.load(std::memory_order_acquire);
@@ -144,7 +144,7 @@ Result KClientPort::CreateLightSession(KLightClientSession** out) {
         };
 
         // Atomically increment the number of sessions.
-        s32 new_sessions;
+        int32_t new_sessions;
         {
             const auto max = m_max_sessions;
             auto cur_sessions = m_num_sessions.load(std::memory_order_acquire);

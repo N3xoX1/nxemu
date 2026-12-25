@@ -4,7 +4,8 @@
 #pragma once
 
 #include "common/uuid.h"
-#include "yuzu_common/common_types.h"
+#include <array>
+#include <cstdint>
 #include "core/hle/service/am/am_types.h"
 #include "core/hle/service/cmif_types.h"
 #include "core/hle/service/service.h"
@@ -27,15 +28,15 @@ struct LibraryAppletInfo {
 static_assert(sizeof(LibraryAppletInfo) == 0x8, "LibraryAppletInfo has incorrect size.");
 
 struct ErrorCode {
-    u32 category;
-    u32 number;
+    uint32_t category;
+    uint32_t number;
 };
 static_assert(sizeof(ErrorCode) == 0x8, "ErrorCode has incorrect size.");
 
 struct ErrorContext {
-    u8 type;
+    uint8_t type;
     INSERT_PADDING_BYTES_NOINIT(0x7);
-    std::array<u8, 0x1f4> data;
+    std::array<uint8_t, 0x1f4> data;
     Result result;
 };
 static_assert(sizeof(ErrorContext) == 0x200, "ErrorContext has incorrect size.");
@@ -56,23 +57,23 @@ private:
     Result GetMainAppletIdentityInfo(Out<AppletIdentityInfo> out_identity_info);
     Result CanUseApplicationCore(Out<bool> out_can_use_application_core);
     Result GetMainAppletApplicationControlProperty(
-        OutLargeData<std::array<u8, 0x4000>, BufferAttr_HipcMapAlias> out_nacp);
+        OutLargeData<std::array<uint8_t, 0x4000>, BufferAttr_HipcMapAlias> out_nacp);
     Result GetMainAppletStorageId(Out<StorageId> out_storage_id);
     Result ExitProcessAndReturn();
     Result GetCallerAppletIdentityInfo(Out<AppletIdentityInfo> out_identity_info);
     Result GetCallerAppletIdentityInfoStack(
-        Out<s32> out_count,
+        Out<int32_t> out_count,
         OutArray<AppletIdentityInfo, BufferAttr_HipcMapAlias> out_identity_info);
-    Result GetDesirableKeyboardLayout(Out<u32> out_desirable_layout);
+    Result GetDesirableKeyboardLayout(Out<uint32_t> out_desirable_layout);
     Result ReportVisibleError(ErrorCode error_code);
     Result ReportVisibleErrorWithErrorContext(
         ErrorCode error_code, InLargeData<ErrorContext, BufferAttr_HipcMapAlias> error_context);
-    Result GetMainAppletApplicationDesiredLanguage(Out<u64> out_desired_language);
-    Result GetCurrentApplicationId(Out<u64> out_application_id);
-    Result GetMainAppletAvailableUsers(Out<bool> out_can_select_any_user, Out<s32> out_users_count,
+    Result GetMainAppletApplicationDesiredLanguage(Out<uint64_t> out_desired_language);
+    Result GetCurrentApplicationId(Out<uint64_t> out_application_id);
+    Result GetMainAppletAvailableUsers(Out<bool> out_can_select_any_user, Out<int32_t> out_users_count,
                                        OutArray<Common::UUID, BufferAttr_HipcMapAlias> out_users);
     Result ShouldSetGpuTimeSliceManually(Out<bool> out_should_set_gpu_time_slice_manually);
-    Result Cmd160(Out<u64> out_unknown0);
+    Result Cmd160(Out<uint64_t> out_unknown0);
 
     const std::shared_ptr<Applet> m_applet;
     const std::shared_ptr<AppletDataBroker> m_broker;

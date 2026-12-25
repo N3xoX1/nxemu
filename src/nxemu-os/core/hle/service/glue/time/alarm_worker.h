@@ -3,7 +3,7 @@
 
 #pragma once
 
-#include "yuzu_common/common_types.h"
+#include <cstdint>
 #include "core/hle/kernel/k_event.h"
 #include "core/hle/service/kernel_helpers.h"
 #include "core/hle/service/psc/time/common.h"
@@ -37,7 +37,7 @@ public:
     void OnPowerStateChanged();
 
 private:
-    bool GetClosestAlarmInfo(Service::PSC::Time::AlarmInfo& out_alarm_info, s64& out_time);
+    bool GetClosestAlarmInfo(Service::PSC::Time::AlarmInfo& out_alarm_info, int64_t& out_time);
     Result AttachToClosestAlarmEvent();
 
     Core::System& m_system;

@@ -4,7 +4,7 @@
 #pragma once
 
 #include "common/bit_field.h"
-#include "yuzu_common/common_types.h"
+#include <cstdint>
 #include "hid_core/hid_types.h"
 
 namespace Service::HID {
@@ -12,15 +12,15 @@ namespace Service::HID {
 // This is nn::hid::DebugPadAttribute
 struct DebugPadAttribute {
     union {
-        u32 raw{};
-        BitField<0, 1, u32> connected;
+        uint32_t raw{};
+        BitField<0, 1, uint32_t> connected;
     };
 };
 static_assert(sizeof(DebugPadAttribute) == 0x4, "DebugPadAttribute is an invalid size");
 
 // This is nn::hid::DebugPadState
 struct DebugPadState {
-    s64 sampling_number{};
+    int64_t sampling_number{};
     DebugPadAttribute attribute{};
     Core::HID::DebugPadButton pad_state{};
     Core::HID::AnalogStickState r_stick{};

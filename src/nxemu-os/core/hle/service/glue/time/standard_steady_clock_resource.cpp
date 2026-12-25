@@ -14,10 +14,10 @@ namespace Service::Glue::Time
 {
 namespace
 {
-[[maybe_unused]] constexpr u32 Max77620PmicSession = 0x3A000001;
-[[maybe_unused]] constexpr u32 Max77620RtcSession = 0x3B000001;
+[[maybe_unused]] constexpr uint32_t Max77620PmicSession = 0x3A000001;
+[[maybe_unused]] constexpr uint32_t Max77620RtcSession = 0x3B000001;
 
-Result GetTimeInSeconds(Core::System & system, s64 & out_time_s)
+Result GetTimeInSeconds(Core::System & system, int64_t & out_time_s)
 {
     out_time_s = std::chrono::duration_cast<std::chrono::seconds>(std::chrono::system_clock::now().time_since_epoch()).count();
 
@@ -93,7 +93,7 @@ Result StandardSteadyClockResource::SetCurrentTime()
 {
     auto start_tick{m_system.CoreTiming().GetClockTicks()};
 
-    s64 rtc_time_s{};
+    int64_t rtc_time_s{};
     // TODO R_TRY(Rtc::GetTimeInSeconds(rtc_time_s, Max77620RtcSession))
     R_TRY(GetTimeInSeconds(m_system, rtc_time_s));
 
@@ -104,7 +104,7 @@ Result StandardSteadyClockResource::SetCurrentTime()
 
     auto one_second_ns{
         std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::seconds(1)).count()};
-    s64 boot_time{rtc_time_s * one_second_ns -
+    int64_t boot_time{rtc_time_s * one_second_ns -
                   Service::PSC::Time::ConvertToTimeSpan(end_tick).count()};
 
     std::scoped_lock l{m_mutex};
@@ -112,7 +112,7 @@ Result StandardSteadyClockResource::SetCurrentTime()
     R_SUCCEED();
 }
 
-Result StandardSteadyClockResource::GetRtcTimeInSeconds(s64 & out_time)
+Result StandardSteadyClockResource::GetRtcTimeInSeconds(int64_t & out_time)
 {
     // TODO
     // R_TRY(Rtc::GetTimeInSeconds(time_s, Max77620RtcSession)

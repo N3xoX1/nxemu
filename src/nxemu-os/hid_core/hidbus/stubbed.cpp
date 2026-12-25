@@ -7,7 +7,7 @@
 #include "yuzu_common/logging/log.h"
 
 namespace Service::HID {
-constexpr u8 DEVICE_ID = 0xFF;
+constexpr uint8_t DEVICE_ID = 0xFF;
 
 HidbusStubbed::HidbusStubbed(Core::System& system_, KernelHelpers::ServiceContext& service_context_)
     : HidbusBase(system_, service_context_) {}
@@ -35,15 +35,15 @@ void HidbusStubbed::OnUpdate() {
     LOG_ERROR(Service_HID, "Polling mode not supported {}", polling_mode);
 }
 
-u8 HidbusStubbed::GetDeviceId() const {
+uint8_t HidbusStubbed::GetDeviceId() const {
     return DEVICE_ID;
 }
 
-u64 HidbusStubbed::GetReply(std::span<u8> out_data) const {
+uint64_t HidbusStubbed::GetReply(std::span<uint8_t> out_data) const {
     return {};
 }
 
-bool HidbusStubbed::SetCommand(std::span<const u8> data) {
+bool HidbusStubbed::SetCommand(std::span<const uint8_t> data) {
     LOG_ERROR(Service_HID, "Command not implemented");
     return false;
 }

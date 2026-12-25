@@ -6,7 +6,7 @@
 #include <array>
 #include <cstddef>
 
-#include "yuzu_common/common_types.h"
+#include <cstdint>
 #include "common/uuid.h"
 #include "core/hle/service/set/settings_types.h"
 
@@ -19,7 +19,7 @@ struct ApplnSettings {
     INSERT_PADDING_BYTES(0x30); // Reserved
 
     // nn::settings::system::ServiceDiscoveryControlSettings
-    u32 service_discovery_control_settings;
+    uint32_t service_discovery_control_settings;
     INSERT_PADDING_BYTES(0x20); // Reserved
 
     bool in_repair_process_enable_flag;

@@ -168,7 +168,7 @@ Result IUserLocalCommunicationService::GetNetworkInfoLatestUpdate(
 }
 
 Result IUserLocalCommunicationService::Scan(
-    Out<s16> network_count, WifiChannel channel, const ScanFilter& scan_filter,
+    Out<int16_t> network_count, WifiChannel channel, const ScanFilter& scan_filter,
     OutArray<NetworkInfo, BufferAttr_HipcAutoSelect> out_network_info) {
     LOG_INFO(Service_LDN, "called, channel={}, filter_scan_flag={}, filter_network_type={}",
              channel, scan_filter.flag, scan_filter.network_type);
@@ -178,7 +178,7 @@ Result IUserLocalCommunicationService::Scan(
 }
 
 Result IUserLocalCommunicationService::ScanPrivate(
-    Out<s16> network_count, WifiChannel channel, const ScanFilter& scan_filter,
+    Out<int16_t> network_count, WifiChannel channel, const ScanFilter& scan_filter,
     OutArray<NetworkInfo, BufferAttr_HipcAutoSelect> out_network_info) {
     LOG_INFO(Service_LDN, "called, channel={}, filter_scan_flag={}, filter_network_type={}",
              channel, scan_filter.flag, scan_filter.network_type);
@@ -187,7 +187,7 @@ Result IUserLocalCommunicationService::ScanPrivate(
     R_RETURN(lan_discovery.Scan(out_network_info, *network_count, scan_filter));
 }
 
-Result IUserLocalCommunicationService::SetProtocol(u32 protocol) {
+Result IUserLocalCommunicationService::SetProtocol(uint32_t protocol) {
     LOG_WARNING(Service_LDN, "(STUBBED) called, protocol={}", protocol);
     R_SUCCEED();
 }
@@ -276,7 +276,7 @@ Result IUserLocalCommunicationService::Connect(
              connect_data.security_config.security_mode, connect_data.local_communication_version);
 
     R_RETURN(lan_discovery.Connect(*network_info, connect_data.user_config,
-                                   static_cast<u16>(connect_data.local_communication_version)));
+                                   static_cast<uint16_t>(connect_data.local_communication_version)));
 }
 
 Result IUserLocalCommunicationService::Disconnect() {
@@ -315,7 +315,7 @@ Result IUserLocalCommunicationService::Finalize() {
     R_RETURN(lan_discovery.Finalize());
 }
 
-Result IUserLocalCommunicationService::Initialize2(u32 version, ClientProcessId process_id) {
+Result IUserLocalCommunicationService::Initialize2(uint32_t version, ClientProcessId process_id) {
     LOG_INFO(Service_LDN, "called, version={}, process_id={}", version, process_id.pid);
     R_RETURN(Initialize(process_id));
 }

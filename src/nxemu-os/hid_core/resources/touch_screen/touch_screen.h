@@ -6,7 +6,7 @@
 #include <memory>
 #include <mutex>
 
-#include "yuzu_common/common_types.h"
+#include <cstdint>
 #include "core/hle/result.h"
 
 namespace Core::HID {
@@ -28,7 +28,7 @@ public:
     ~TouchScreen();
 
     Result Activate();
-    Result Activate(u64 aruid);
+    Result Activate(uint64_t aruid);
 
     Result Deactivate();
 
@@ -42,19 +42,19 @@ public:
 
     Result ProcessTouchScreenAutoTune();
 
-    Result SetTouchScreenMagnification(f32 point1_x, f32 point1_y, f32 point2_x, f32 point2_y);
-    Result SetTouchScreenResolution(u32 width, u32 height, u64 aruid);
+    Result SetTouchScreenMagnification(float point1_x, float point1_y, float point2_x, float point2_y);
+    Result SetTouchScreenResolution(uint32_t width, uint32_t height, uint64_t aruid);
 
     Result SetTouchScreenConfiguration(const Core::HID::TouchScreenConfigurationForNx& mode,
-                                       u64 aruid);
+                                       uint64_t aruid);
     Result GetTouchScreenConfiguration(Core::HID::TouchScreenConfigurationForNx& out_mode,
-                                       u64 aruid) const;
+                                       uint64_t aruid) const;
 
     Result SetTouchScreenDefaultConfiguration(const Core::HID::TouchScreenConfigurationForNx& mode);
     Result GetTouchScreenDefaultConfiguration(
         Core::HID::TouchScreenConfigurationForNx& out_mode) const;
 
-    void OnTouchUpdate(u64 timestamp);
+    void OnTouchUpdate(uint64_t timestamp);
 
 private:
     mutable std::mutex mutex;

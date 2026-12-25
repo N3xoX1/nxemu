@@ -3,30 +3,30 @@
 
 #pragma once
 
-#include "yuzu_common/common_types.h"
+#include <cstdint>
 
 namespace AudioCore::Renderer {
 
 struct PerformanceFrameHeaderVersion1 {
-    /* 0x00 */ u32 magic; // "PERF"
-    /* 0x04 */ u32 entry_count;
-    /* 0x08 */ u32 detail_count;
-    /* 0x0C */ u32 next_offset;
-    /* 0x10 */ u32 total_processing_time;
-    /* 0x14 */ u32 frame_index;
+    /* 0x00 */ uint32_t magic; // "PERF"
+    /* 0x04 */ uint32_t entry_count;
+    /* 0x08 */ uint32_t detail_count;
+    /* 0x0C */ uint32_t next_offset;
+    /* 0x10 */ uint32_t total_processing_time;
+    /* 0x14 */ uint32_t frame_index;
 };
 static_assert(sizeof(PerformanceFrameHeaderVersion1) == 0x18,
               "PerformanceFrameHeaderVersion1 has the wrong size!");
 
 struct PerformanceFrameHeaderVersion2 {
-    /* 0x00 */ u32 magic; // "PERF"
-    /* 0x04 */ u32 entry_count;
-    /* 0x08 */ u32 detail_count;
-    /* 0x0C */ u32 next_offset;
-    /* 0x10 */ u32 total_processing_time;
-    /* 0x14 */ u32 voices_dropped;
-    /* 0x18 */ u64 start_time;
-    /* 0x20 */ u32 frame_index;
+    /* 0x00 */ uint32_t magic; // "PERF"
+    /* 0x04 */ uint32_t entry_count;
+    /* 0x08 */ uint32_t detail_count;
+    /* 0x0C */ uint32_t next_offset;
+    /* 0x10 */ uint32_t total_processing_time;
+    /* 0x14 */ uint32_t voices_dropped;
+    /* 0x18 */ uint64_t start_time;
+    /* 0x20 */ uint32_t frame_index;
     /* 0x24 */ bool render_time_exceeded;
     /* 0x25 */ char unk25[0xB];
 };

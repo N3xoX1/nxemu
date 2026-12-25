@@ -27,7 +27,7 @@ void ExitProcess(Core::System& system) {
 }
 
 /// Gets the ID of the specified process or a specified thread's owning process.
-Result GetProcessId(Core::System& system, u64* out_process_id, Handle handle) {
+Result GetProcessId(Core::System& system, uint64_t* out_process_id, Handle handle) {
     LOG_DEBUG(Kernel_SVC, "called handle=0x{:08X}", handle);
 
     // Get the object from the handle table.
@@ -58,12 +58,12 @@ Result GetProcessId(Core::System& system, u64* out_process_id, Handle handle) {
     R_SUCCEED();
 }
 
-Result GetProcessList(Core::System& system, s32* out_num_processes, u64 out_process_ids,
+Result GetProcessList(Core::System& system, int32_t* out_num_processes, uint64_t out_process_ids,
                       int32_t out_process_ids_size) {
     LOG_DEBUG(Kernel_SVC, "called. out_process_ids=0x{:016X}, out_process_ids_size={}",
               out_process_ids, out_process_ids_size);
 
-    // If the supplied size is negative or greater than INT32_MAX / sizeof(u64), bail.
+    // If the supplied size is negative or greater than INT32_MAX / sizeof(uint64_t), bail.
     if ((out_process_ids_size & 0xF0000000) != 0) {
         LOG_ERROR(Kernel_SVC,
                   "Supplied size outside [0, 0x0FFFFFFF] range. out_process_ids_size={}",
@@ -72,7 +72,7 @@ Result GetProcessList(Core::System& system, s32* out_num_processes, u64 out_proc
     }
 
     auto& kernel = system.Kernel();
-    const auto total_copy_size = out_process_ids_size * sizeof(u64);
+    const uint64_t total_copy_size = out_process_ids_size * sizeof(uint64_t);
 
     if (out_process_ids_size > 0 &&
         !GetCurrentProcess(kernel).GetKPageTable().Contains(out_process_ids, total_copy_size)) {
@@ -91,14 +91,14 @@ Result GetProcessList(Core::System& system, s32* out_num_processes, u64 out_proc
 
     for (std::size_t i = 0; i < copy_amount && it != process_list.end(); ++i, ++it) {
         memory.Write64(out_process_ids, (*it)->GetProcessId());
-        out_process_ids += sizeof(u64);
+        out_process_ids += sizeof(uint64_t);
     }
 
-    *out_num_processes = static_cast<u32>(num_processes);
+    *out_num_processes = static_cast<uint32_t>(num_processes);
     R_SUCCEED();
 }
 
-Result GetProcessInfo(Core::System& system, s64* out, Handle process_handle,
+Result GetProcessInfo(Core::System& system, int64_t* out, Handle process_handle,
                       ProcessInfoType info_type) {
     LOG_DEBUG(Kernel_SVC, "called, handle=0x{:08X}, type=0x{:X}", process_handle, info_type);
 
@@ -116,7 +116,7 @@ Result GetProcessInfo(Core::System& system, s64* out, Handle process_handle,
         R_THROW(ResultInvalidEnumValue);
     }
 
-    *out = static_cast<s64>(process->GetState());
+    *out = static_cast<int64_t>(process->GetState());
     R_SUCCEED();
 }
 

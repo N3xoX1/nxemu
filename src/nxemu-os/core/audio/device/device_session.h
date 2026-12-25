@@ -48,8 +48,8 @@ public:
      * @param type                    - Type of this stream (Render, In, Out).
      * @return Result code for this call.
      */
-    Result Initialize(std::string_view name, SampleFormat sample_format, u16 channel_count,
-                      size_t session_id, Kernel::KProcess* handle, u64 applet_resource_user_id,
+    Result Initialize(std::string_view name, SampleFormat sample_format, uint16_t channel_count,
+                      size_t session_id, Kernel::KProcess* handle, uint64_t applet_resource_user_id,
                       AudioStreamType type);
 
     /**
@@ -100,14 +100,14 @@ public:
      *
      * @param volume - New volume for this session.
      */
-    void SetVolume(f32 volume) const;
+    void SetVolume(float volume) const;
 
     /**
      * Get this device session's total played sample count.
      *
      * @return Samples played by this session.
      */
-    u64 GetPlayedSampleCount() const;
+    uint64_t GetPlayedSampleCount() const;
 
     /*
      * CoreTiming callback to increment played_sample_count over time.
@@ -117,7 +117,7 @@ public:
     /*
      * Set the size of the ring buffer.
      */
-    void SetRingSize(u32 ring_size);
+    void SetRingSize(uint32_t ring_size);
 
 private:
     /// System
@@ -132,21 +132,21 @@ private:
     /// Sample format for this device.
     SampleFormat sample_format{SampleFormat::PcmInt16};
     /// Channel count for this device session
-    u16 channel_count{};
+    uint16_t channel_count{};
     /// Session id of this device session
     size_t session_id{};
     /// Process handle of device memory owner
     Kernel::KProcess* handle{};
     /// Applet resource user id of this device session
-    u64 applet_resource_user_id{};
+    uint64_t applet_resource_user_id{};
     /// Total number of samples played by this device session
-    std::atomic<u64> played_sample_count{};
+    std::atomic<uint64_t> played_sample_count{};
     /// Event increasing the played sample count every 5ms
     std::shared_ptr<Core::Timing::EventType> thread_event;
     /// Is this session initialised?
     bool initialized{};
     /// Temporary sample buffer
-    Common::ScratchBuffer<s16> tmp_samples{};
+    Common::ScratchBuffer<int16_t> tmp_samples{};
 };
 
 } // namespace AudioCore

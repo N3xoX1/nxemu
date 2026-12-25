@@ -35,14 +35,14 @@ public:
     Result GetStaticServiceAsRepair(OutInterface<StaticService> out_service);
     Result GetStaticServiceAsServiceManager(OutInterface<StaticService> out_service);
     Result SetupStandardSteadyClockCore(bool is_rtc_reset_detected,
-                                        const Common::UUID& clock_source_id, s64 rtc_offset,
-                                        s64 internal_offset, s64 test_offset);
-    Result SetupStandardLocalSystemClockCore(const SystemClockContext& context, s64 time);
-    Result SetupStandardNetworkSystemClockCore(SystemClockContext context, s64 accuracy);
+                                        const Common::UUID& clock_source_id, int64_t rtc_offset,
+                                        int64_t internal_offset, int64_t test_offset);
+    Result SetupStandardLocalSystemClockCore(const SystemClockContext& context, int64_t time);
+    Result SetupStandardNetworkSystemClockCore(SystemClockContext context, int64_t accuracy);
     Result SetupStandardUserSystemClockCore(bool automatic_correction,
                                             SteadyClockTimePoint time_point);
     Result SetupTimeZoneServiceCore(const LocationName& name, const RuleVersion& rule_version,
-                                    u32 location_count, const SteadyClockTimePoint& time_point,
+                                    uint32_t location_count, const SteadyClockTimePoint& time_point,
                                     InBuffer<BufferAttr_HipcAutoSelect> rule_buffer);
     Result SetupEphemeralNetworkSystemClockCore();
     Result GetStandardLocalClockOperationEvent(OutCopyHandle<Kernel::KReadableEvent> out_event);
@@ -52,10 +52,10 @@ public:
         OutCopyHandle<Kernel::KReadableEvent> out_event);
     Result GetStandardUserSystemClockAutomaticCorrectionUpdatedEvent(
         OutCopyHandle<Kernel::KReadableEvent> out_event);
-    Result SetStandardSteadyClockBaseTime(s64 base_time);
+    Result SetStandardSteadyClockBaseTime(int64_t base_time);
     Result GetClosestAlarmUpdatedEvent(OutCopyHandle<Kernel::KReadableEvent> out_event);
     Result CheckAndSignalAlarms();
-    Result GetClosestAlarmInfo(Out<bool> out_is_valid, Out<AlarmInfo> out_info, Out<s64> out_time);
+    Result GetClosestAlarmInfo(Out<bool> out_is_valid, Out<AlarmInfo> out_info, Out<int64_t> out_time);
 
 private:
     void CheckAndSetupServicesSAndP();

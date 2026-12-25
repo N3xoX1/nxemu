@@ -23,21 +23,21 @@ namespace
 {
 
 template <typename T>
-void ParseRawValue(T & value, const std::vector<u8> & data)
+void ParseRawValue(T & value, const std::vector<uint8_t> & data)
 {
     static_assert(std::is_trivially_copyable_v<T>, "It's undefined behavior to use memcpy with non-trivially copyable objects");
     std::memcpy(&value, data.data(), data.size());
 }
 
 template <typename T>
-T ParseRawValue(const std::vector<u8> & data)
+T ParseRawValue(const std::vector<uint8_t> & data)
 {
     T value;
     ParseRawValue(value, data);
     return value;
 }
 
-std::string ParseStringValue(const std::vector<u8> & data)
+std::string ParseStringValue(const std::vector<uint8_t> & data)
 {
     return Common::StringFromFixedZeroTerminatedBuffer((const char *)data.data(),data.size());
 }
@@ -74,7 +74,7 @@ std::string ResolveURL(const std::string & url)
     return url.substr(0, index) + "lp1" + url.substr(index + 1);
 }
 
-WebArgInputTLVMap ReadWebArgs(const std::vector<u8> & web_arg, WebArgHeader & web_arg_header)
+WebArgInputTLVMap ReadWebArgs(const std::vector<uint8_t> & web_arg, WebArgHeader & web_arg_header)
 {
     std::memcpy(&web_arg_header, web_arg.data(), sizeof(WebArgHeader));
 
@@ -85,7 +85,7 @@ WebArgInputTLVMap ReadWebArgs(const std::vector<u8> & web_arg, WebArgHeader & we
 
     WebArgInputTLVMap input_tlv_map;
 
-    u64 current_offset = sizeof(WebArgHeader);
+    uint64_t current_offset = sizeof(WebArgHeader);
 
     for (std::size_t i = 0; i < web_arg_header.total_tlv_entries; ++i)
     {
@@ -104,7 +104,7 @@ WebArgInputTLVMap ReadWebArgs(const std::vector<u8> & web_arg, WebArgHeader & we
             return input_tlv_map;
         }
 
-        std::vector<u8> data(input_tlv.arg_data_size);
+        std::vector<uint8_t> data(input_tlv.arg_data_size);
         std::memcpy(data.data(), web_arg.data() + current_offset, input_tlv.arg_data_size);
 
         current_offset += input_tlv.arg_data_size;
@@ -115,7 +115,7 @@ WebArgInputTLVMap ReadWebArgs(const std::vector<u8> & web_arg, WebArgHeader & we
     return input_tlv_map;
 }
 
-IVirtualFilePtr GetOfflineRomFS(Core::System & system, u64 title_id, LoaderContentRecordType nca_type)
+IVirtualFilePtr GetOfflineRomFS(Core::System & system, uint64_t title_id, LoaderContentRecordType nca_type)
 {
     ISystemloader & loader = system.GetSystemloader();
 
@@ -188,17 +188,17 @@ bool CopyVirtualDirectoryTree(IVirtualDirectoryPtr & src, IVirtualDirectoryPtr &
             {
                 return false;
             }
-            const u64 sz = src_file->GetSize();
+            const uint64_t sz = src_file->GetSize();
             if (!dst_file->Resize(sz))
             {
                 return false;
             }
-            constexpr u64 k_chunk = 0x100000;
-            std::vector<u8> buf(static_cast<std::size_t>(std::min<u64>(k_chunk, std::max<u64>(sz, 1ULL))));
-            u64 off = 0;
+            constexpr uint64_t k_chunk = 0x100000;
+            std::vector<uint8_t> buf(static_cast<std::size_t>(std::min<uint64_t>(k_chunk, std::max<uint64_t>(sz, 1ULL))));
+            uint64_t off = 0;
             while (off < sz)
             {
-                const u64 chunk = std::min<u64>(static_cast<u64>(buf.size()), sz - off);
+                const uint64_t chunk = std::min<uint64_t>(static_cast<uint64_t>(buf.size()), sz - off);
                 if (src_file->ReadBytes(buf.data(), chunk, off) != chunk)
                 {
                     return false;
@@ -371,7 +371,7 @@ void WebBrowser::ExtractOfflineRomFS()
     }
 }
 
-std::vector<u8> MakeWebExitData(ShimKind shim_kind, WebAppletVersion version, WebExitReason exit_reason, const std::string & last_url)
+std::vector<uint8_t> MakeWebExitData(ShimKind shim_kind, WebAppletVersion version, WebExitReason exit_reason, const std::string & last_url)
 {
     const bool use_tlv_output =
         (shim_kind == ShimKind::Share && version >= WebAppletVersion::Version196608) ||
@@ -382,9 +382,9 @@ std::vector<u8> MakeWebExitData(ShimKind shim_kind, WebAppletVersion version, We
         // Share on 3.0.0+ and Web on 8.0.0+ return a 0x2000-byte TLV storage.
         // TLVs follow the header without alignment padding.
         constexpr std::size_t tlv_storage_size = 0x2000;
-        std::vector<u8> out_data(tlv_storage_size, 0);
+        std::vector<uint8_t> out_data(tlv_storage_size, 0);
         std::size_t current_offset = sizeof(WebArgHeader);
-        u16 tlv_count = 0;
+        uint16_t tlv_count = 0;
 
         const auto append_tlv = [&](WebArgOutputTLVType type, const void * data,
                                     std::size_t data_size) -> bool
@@ -397,7 +397,7 @@ std::vector<u8> MakeWebExitData(ShimKind shim_kind, WebAppletVersion version, We
 
             WebArgOutputTLV tlv{};
             tlv.output_tlv_type = type;
-            tlv.arg_data_size = static_cast<u16>(data_size);
+            tlv.arg_data_size = static_cast<uint16_t>(data_size);
             std::memcpy(out_data.data() + current_offset, &tlv, sizeof(tlv));
             current_offset += sizeof(tlv);
 
@@ -411,7 +411,7 @@ std::vector<u8> MakeWebExitData(ShimKind shim_kind, WebAppletVersion version, We
             return true;
         };
 
-        const u32 exit_reason_value = static_cast<u32>(exit_reason);
+        const uint32_t exit_reason_value = static_cast<uint32_t>(exit_reason);
         const bool exit_reason_written =
             append_tlv(WebArgOutputTLVType::ShareExitReason, &exit_reason_value,
                        sizeof(exit_reason_value));
@@ -428,7 +428,7 @@ std::vector<u8> MakeWebExitData(ShimKind shim_kind, WebAppletVersion version, We
             const bool last_url_written =
                 append_tlv(WebArgOutputTLVType::LastURL, last_url_data.data(),
                            last_url_data.size());
-            const u64 last_url_size = static_cast<u64>(last_url_data.size());
+            const uint64_t last_url_size = static_cast<uint64_t>(last_url_data.size());
             const bool last_url_size_written =
                 append_tlv(WebArgOutputTLVType::LastURLSize, &last_url_size,
                            sizeof(last_url_size));
@@ -457,12 +457,12 @@ std::vector<u8> MakeWebExitData(ShimKind shim_kind, WebAppletVersion version, We
     LOG_DEBUG(Service_AM, "WebCommonReturnValue: exit_reason={}, last_url={}, last_url_size={}",
               exit_reason, last_url, web_common_return_value.last_url_size);
 
-    std::vector<u8> out_data(sizeof(WebCommonReturnValue));
+    std::vector<uint8_t> out_data(sizeof(WebCommonReturnValue));
     std::memcpy(out_data.data(), &web_common_return_value, out_data.size());
     return out_data;
 }
 
-std::optional<std::vector<u8>> MakeWebExitDataFromArgs(const std::vector<u8> & common_arg, const std::vector<u8> & web_arg, WebExitReason exit_reason)
+std::optional<std::vector<uint8_t>> MakeWebExitDataFromArgs(const std::vector<uint8_t> & common_arg, const std::vector<uint8_t> & web_arg, WebExitReason exit_reason)
 {
     if (common_arg.size() < sizeof(CommonArguments) || web_arg.size() < sizeof(WebArgHeader))
     {
@@ -511,7 +511,7 @@ void WebBrowser::OpenWebPage(void * this_, uint32_t exit_reason_raw, const char 
     }
 }
 
-std::optional<std::vector<u8>> WebBrowser::GetInputTLVData(WebArgInputTLVType input_tlv_type)
+std::optional<std::vector<uint8_t>> WebBrowser::GetInputTLVData(WebArgInputTLVType input_tlv_type)
 {
     const auto map_it = web_arg_input_tlv_map.find(input_tlv_type);
 
@@ -547,11 +547,11 @@ void WebBrowser::InitializeOffline()
         additional_paths = "html-document";
         break;
     case DocumentKind::ApplicationLegalInformation:
-        title_id = ParseRawValue<u64>(GetInputTLVData(WebArgInputTLVType::ApplicationID).value());
+        title_id = ParseRawValue<uint64_t>(GetInputTLVData(WebArgInputTLVType::ApplicationID).value());
         nca_type = LoaderContentRecordType::LegalInformation;
         break;
     case DocumentKind::SystemDataPage:
-        title_id = ParseRawValue<u64>(GetInputTLVData(WebArgInputTLVType::SystemDataID).value());
+        title_id = ParseRawValue<uint64_t>(GetInputTLVData(WebArgInputTLVType::SystemDataID).value());
         nca_type = LoaderContentRecordType::Data;
         break;
     }
@@ -562,7 +562,7 @@ void WebBrowser::InitializeOffline()
         "system_data",
     };
 
-    offline_cache_dir = Common::FS::GetYuzuPath(Common::FS::YuzuPath::CacheDir) / fmt::format("offline_web_applet_{}/{:016X}", RESOURCE_TYPES[static_cast<u32>(document_kind) - 1], title_id);
+    offline_cache_dir = Common::FS::GetYuzuPath(Common::FS::YuzuPath::CacheDir) / fmt::format("offline_web_applet_{}/{:016X}", RESOURCE_TYPES[static_cast<uint32_t>(document_kind) - 1], title_id);
     offline_document = Common::FS::ConcatPathSafe(offline_cache_dir, fmt::format("{}/{}", additional_paths, document_path));
 }
 

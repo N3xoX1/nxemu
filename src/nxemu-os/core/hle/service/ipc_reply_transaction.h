@@ -9,7 +9,7 @@
 #include <span>
 #include <vector>
 #include <boost/container/small_vector.hpp>
-#include "yuzu_common/common_types.h"
+#include <cstdint>
 #include "common/scratch_buffer.h"
 
 namespace Service {
@@ -18,8 +18,8 @@ namespace Service {
 // reply retains the pool, so service destruction cannot invalidate its buffer.
 class IpcResponseBufferPool {
 public:
-    Common::ScratchBuffer<u8> Acquire(size_t size) {
-        Common::ScratchBuffer<u8> buffer;
+    Common::ScratchBuffer<uint8_t> Acquire(size_t size) {
+        Common::ScratchBuffer<uint8_t> buffer;
         {
             std::scoped_lock lock{mutex};
             size_t best = buffers.size();
@@ -43,7 +43,7 @@ public:
         return buffer;
     }
 
-    void Recycle(Common::ScratchBuffer<u8>&& buffer) {
+    void Recycle(Common::ScratchBuffer<uint8_t>&& buffer) {
         // At most 8 MiB idle storage per service; large exceptional responses
         // and more than four simultaneous replies are released normally.
         if (!buffer.capacity() || buffer.capacity() > 2 * 1024 * 1024) return;
@@ -60,7 +60,7 @@ public:
     }
 private:
     std::mutex mutex;
-    std::array<Common::ScratchBuffer<u8>, 4> buffers;
+    std::array<Common::ScratchBuffer<uint8_t>, 4> buffers;
 };
 
 // Response buffers are private until the reply transaction accepts the request.
@@ -68,25 +68,25 @@ private:
 // additional copy/allocation for large responses.
 class IpcResponseWrites {
     struct Write {
-        u64 address;
-        Common::ScratchBuffer<u8> data;
+        uint64_t address;
+        Common::ScratchBuffer<uint8_t> data;
         std::shared_ptr<IpcResponseBufferPool> pool;
     };
 public:
     ~IpcResponseWrites() { Clear(); }
-    void Add(u64 address, const void* data, size_t size) {
-        Common::ScratchBuffer<u8> copy(size);
+    void Add(uint64_t address, const void* data, size_t size) {
+        Common::ScratchBuffer<uint8_t> copy(size);
         std::memcpy(copy.data(), data, size);
         Add(address, std::move(copy));
     }
-    void Add(u64 address, Common::ScratchBuffer<u8>&& data,
+    void Add(uint64_t address, Common::ScratchBuffer<uint8_t>&& data,
              const std::shared_ptr<IpcResponseBufferPool>& pool = {}) {
         writes.push_back({address, std::move(data), pool});
     }
     template <typename Publish>
     bool PublishTo(Publish&& publish) {
         for (const auto& write : writes) {
-            if (!publish(write.address, std::span<const u8>{write.data.data(), write.data.size()})) {
+            if (!publish(write.address, std::span<const uint8_t>{write.data.data(), write.data.size()})) {
                 Clear();
                 return false;
             }
@@ -113,11 +113,11 @@ public:
     ~IpcHandleRollback() { if (!committed) for (const auto handle : handles) table.Remove(handle); }
     IpcHandleRollback(const IpcHandleRollback&) = delete;
     IpcHandleRollback& operator=(const IpcHandleRollback&) = delete;
-    void Track(u32 handle) { handles.push_back(handle); }
+    void Track(uint32_t handle) { handles.push_back(handle); }
     void Commit() { committed = true; }
 private:
     Table& table;
-    std::vector<u32> handles;
+    std::vector<uint32_t> handles;
     bool committed{};
 };
 } // namespace Service

@@ -3,11 +3,11 @@
 
 #pragma once
 
-#include "yuzu_common/common_types.h"
+#include <cstdint>
 
 namespace FileSys {
 
-enum class OperationId : s64 {
+enum class OperationId : int64_t {
     FillZero = 0,
     DestroySignature = 1,
     Invalidate = 2,

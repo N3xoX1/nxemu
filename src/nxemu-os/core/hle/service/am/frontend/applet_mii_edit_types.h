@@ -6,19 +6,19 @@
 #include <array>
 
 #include "yuzu_common/common_funcs.h"
-#include "yuzu_common/common_types.h"
+#include <cstdint>
 #include "common/uuid.h"
 #include "core/hle/service/mii/types/char_info.h"
 
 namespace Service::AM::Frontend {
 
-enum class MiiEditAppletVersion : s32 {
+enum class MiiEditAppletVersion : int32_t {
     Version3 = 0x3, // 1.0.0 - 10.1.1
     Version4 = 0x4, // 10.2.0+
 };
 
 // This is nn::mii::AppletMode
-enum class MiiEditAppletMode : u32 {
+enum class MiiEditAppletMode : uint32_t {
     ShowMiiEdit = 0,
     AppendMii = 1,
     AppendMiiImage = 2,
@@ -27,7 +27,7 @@ enum class MiiEditAppletMode : u32 {
     EditMii = 5,
 };
 
-enum class MiiEditResult : u32 {
+enum class MiiEditResult : uint32_t {
     Success,
     Cancel,
 };
@@ -45,7 +45,7 @@ static_assert(sizeof(MiiEditAppletInputCommon) == 0x8,
               "MiiEditAppletInputCommon has incorrect size.");
 
 struct MiiEditAppletInputV3 {
-    u32 special_mii_key_code{};
+    uint32_t special_mii_key_code{};
     std::array<Common::UUID, 8> valid_uuids{};
     Common::UUID used_uuid{};
     INSERT_PADDING_BYTES(0x64);
@@ -54,7 +54,7 @@ static_assert(sizeof(MiiEditAppletInputV3) == 0x100 - sizeof(MiiEditAppletInputC
               "MiiEditAppletInputV3 has incorrect size.");
 
 struct MiiEditAppletInputV4 {
-    u32 special_mii_key_code{};
+    uint32_t special_mii_key_code{};
     MiiEditCharInfo char_info{};
     INSERT_PADDING_BYTES(0x28);
     Common::UUID used_uuid{};
@@ -66,7 +66,7 @@ static_assert(sizeof(MiiEditAppletInputV4) == 0x100 - sizeof(MiiEditAppletInputC
 // This is nn::mii::AppletOutput
 struct MiiEditAppletOutput {
     MiiEditResult result{};
-    s32 index{};
+    int32_t index{};
     INSERT_PADDING_BYTES(0x18);
 };
 static_assert(sizeof(MiiEditAppletOutput) == 0x20, "MiiEditAppletOutput has incorrect size.");

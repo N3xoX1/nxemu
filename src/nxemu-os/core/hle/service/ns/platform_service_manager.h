@@ -13,7 +13,7 @@ namespace Service {
 
 namespace NS {
 
-enum class FontArchives : u64 {
+enum class FontArchives : uint64_t {
     Extension = 0x0100000000000810,
     Standard = 0x0100000000000811,
     Korean = 0x0100000000000812,
@@ -21,7 +21,7 @@ enum class FontArchives : u64 {
     ChineseSimple = 0x0100000000000814,
 };
 
-enum class SharedFontType : u32 {
+enum class SharedFontType : uint32_t {
     JapanUSEuropeStandard = 0,
     ChineseSimplified = 1,
     ExtendedChineseSimplified = 2,
@@ -30,7 +30,7 @@ enum class SharedFontType : u32 {
     NintendoExtended = 5,
 };
 
-enum class LoadState : u32 {
+enum class LoadState : uint32_t {
     Loading = 0,
     Loaded = 1,
 };
@@ -45,8 +45,8 @@ constexpr std::array<std::pair<FontArchives, const char*>, 7> SHARED_FONTS{
     std::make_pair(FontArchives::Extension, "nintendo_ext2_003.bfttf"),
 };
 
-void DecryptSharedFontToTTF(const std::vector<u32>& input, std::vector<u8>& output);
-void EncryptSharedFont(const std::vector<u32>& input, std::vector<u8>& output, std::size_t& offset);
+void DecryptSharedFontToTTF(const std::vector<uint32_t>& input, std::vector<uint8_t>& output);
+void EncryptSharedFont(const std::vector<uint32_t>& input, std::vector<uint8_t>& output, std::size_t& offset);
 
 class IPlatformServiceManager final : public ServiceFramework<IPlatformServiceManager> {
 public:
@@ -56,14 +56,14 @@ public:
 private:
     Result RequestLoad(SharedFontType type);
     Result GetLoadState(Out<LoadState> out_load_state, SharedFontType type);
-    Result GetSize(Out<u32> out_size, SharedFontType type);
-    Result GetSharedMemoryAddressOffset(Out<u32> out_shared_memory_offset, SharedFontType type);
+    Result GetSize(Out<uint32_t> out_size, SharedFontType type);
+    Result GetSharedMemoryAddressOffset(Out<uint32_t> out_shared_memory_offset, SharedFontType type);
     Result GetSharedMemoryNativeHandle(
         OutCopyHandle<Kernel::KSharedMemory> out_shared_memory_native_handle);
-    Result GetSharedFontInOrderOfPriority(OutArray<u32, BufferAttr_HipcMapAlias> out_font_codes,
-                                          OutArray<u32, BufferAttr_HipcMapAlias> out_font_offsets,
-                                          OutArray<u32, BufferAttr_HipcMapAlias> out_font_sizes,
-                                          Out<bool> out_fonts_are_loaded, Out<u32> out_font_count,
+    Result GetSharedFontInOrderOfPriority(OutArray<uint32_t, BufferAttr_HipcMapAlias> out_font_codes,
+                                          OutArray<uint32_t, BufferAttr_HipcMapAlias> out_font_offsets,
+                                          OutArray<uint32_t, BufferAttr_HipcMapAlias> out_font_sizes,
+                                          Out<bool> out_fonts_are_loaded, Out<uint32_t> out_font_count,
                                           Set::LanguageCode language_code);
 
     struct Impl;

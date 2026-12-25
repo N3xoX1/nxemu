@@ -115,7 +115,7 @@ public:
 
 } // namespace impl
 
-constexpr inline CharacterEncodingResult ConvertCharacterUtf8ToUtf32(u32* dst, const char* src) {
+constexpr inline CharacterEncodingResult ConvertCharacterUtf8ToUtf32(uint32_t* dst, const char* src) {
     // Check pre-conditions
     ASSERT(dst != nullptr);
     ASSERT(src != nullptr);
@@ -124,13 +124,13 @@ constexpr inline CharacterEncodingResult ConvertCharacterUtf8ToUtf32(u32* dst, c
     const auto* p = src;
     switch (impl::CharacterEncodingHelper::GetUtf8NBytes(static_cast<unsigned char>(p[0]))) {
     case 1:
-        *dst = static_cast<u32>(p[0]);
+        *dst = static_cast<uint32_t>(p[0]);
         return CharacterEncodingResult_Success;
     case 2:
-        if ((static_cast<u32>(p[0]) & 0x1E) != 0) {
+        if ((static_cast<uint32_t>(p[0]) & 0x1E) != 0) {
             if (impl::CharacterEncodingHelper::GetUtf8NBytes(static_cast<unsigned char>(p[1])) ==
                 0) {
-                *dst = (static_cast<u32>(p[0] & 0x1F) << 6) | (static_cast<u32>(p[1] & 0x3F) << 0);
+                *dst = (static_cast<uint32_t>(p[0] & 0x1F) << 6) | (static_cast<uint32_t>(p[1] & 0x3F) << 0);
                 return CharacterEncodingResult_Success;
             }
         }
@@ -138,9 +138,9 @@ constexpr inline CharacterEncodingResult ConvertCharacterUtf8ToUtf32(u32* dst, c
     case 3:
         if (impl::CharacterEncodingHelper::GetUtf8NBytes(static_cast<unsigned char>(p[1])) == 0 &&
             impl::CharacterEncodingHelper::GetUtf8NBytes(static_cast<unsigned char>(p[2])) == 0) {
-            const u32 c = (static_cast<u32>(p[0] & 0xF) << 12) |
-                          (static_cast<u32>(p[1] & 0x3F) << 6) |
-                          (static_cast<u32>(p[2] & 0x3F) << 0);
+            const uint32_t c = (static_cast<uint32_t>(p[0] & 0xF) << 12) |
+                          (static_cast<uint32_t>(p[1] & 0x3F) << 6) |
+                          (static_cast<uint32_t>(p[2] & 0x3F) << 0);
             if ((c & 0xF800) != 0 && (c & 0xF800) != 0xD800) {
                 *dst = c;
                 return CharacterEncodingResult_Success;
@@ -151,9 +151,9 @@ constexpr inline CharacterEncodingResult ConvertCharacterUtf8ToUtf32(u32* dst, c
         if (impl::CharacterEncodingHelper::GetUtf8NBytes(static_cast<unsigned char>(p[1])) == 0 &&
             impl::CharacterEncodingHelper::GetUtf8NBytes(static_cast<unsigned char>(p[2])) == 0 &&
             impl::CharacterEncodingHelper::GetUtf8NBytes(static_cast<unsigned char>(p[3])) == 0) {
-            const u32 c =
-                (static_cast<u32>(p[0] & 0x7) << 18) | (static_cast<u32>(p[1] & 0x3F) << 12) |
-                (static_cast<u32>(p[2] & 0x3F) << 6) | (static_cast<u32>(p[3] & 0x3F) << 0);
+            const uint32_t c =
+                (static_cast<uint32_t>(p[0] & 0x7) << 18) | (static_cast<uint32_t>(p[1] & 0x3F) << 12) |
+                (static_cast<uint32_t>(p[2] & 0x3F) << 6) | (static_cast<uint32_t>(p[3] & 0x3F) << 0);
             if (c >= 0x10000 && c < 0x110000) {
                 *dst = c;
                 return CharacterEncodingResult_Success;
@@ -183,7 +183,7 @@ constexpr inline CharacterEncodingResult PickOutCharacterFromUtf8String(char* ds
 
     // Perform the conversion
     const auto* p = *str;
-    u32 c = static_cast<u32>(*p);
+    uint32_t c = static_cast<uint32_t>(*p);
     switch (impl::CharacterEncodingHelper::GetUtf8NBytes(c)) {
     case 1:
         dst[0] = (*str)[0];
@@ -193,7 +193,7 @@ constexpr inline CharacterEncodingResult PickOutCharacterFromUtf8String(char* ds
         if ((p[0] & 0x1E) != 0) {
             if (impl::CharacterEncodingHelper::GetUtf8NBytes(static_cast<unsigned char>(p[1])) ==
                 0) {
-                c = (static_cast<u32>(p[0] & 0x1F) << 6) | (static_cast<u32>(p[1] & 0x3F) << 0);
+                c = (static_cast<uint32_t>(p[0] & 0x1F) << 6) | (static_cast<uint32_t>(p[1] & 0x3F) << 0);
                 dst[0] = (*str)[0];
                 dst[1] = (*str)[1];
                 (*str) += 2;
@@ -204,8 +204,8 @@ constexpr inline CharacterEncodingResult PickOutCharacterFromUtf8String(char* ds
     case 3:
         if (impl::CharacterEncodingHelper::GetUtf8NBytes(static_cast<unsigned char>(p[1])) == 0 &&
             impl::CharacterEncodingHelper::GetUtf8NBytes(static_cast<unsigned char>(p[2])) == 0) {
-            c = (static_cast<u32>(p[0] & 0xF) << 12) | (static_cast<u32>(p[1] & 0x3F) << 6) |
-                (static_cast<u32>(p[2] & 0x3F) << 0);
+            c = (static_cast<uint32_t>(p[0] & 0xF) << 12) | (static_cast<uint32_t>(p[1] & 0x3F) << 6) |
+                (static_cast<uint32_t>(p[2] & 0x3F) << 0);
             if ((c & 0xF800) != 0 && (c & 0xF800) != 0xD800) {
                 dst[0] = (*str)[0];
                 dst[1] = (*str)[1];
@@ -219,8 +219,8 @@ constexpr inline CharacterEncodingResult PickOutCharacterFromUtf8String(char* ds
         if (impl::CharacterEncodingHelper::GetUtf8NBytes(static_cast<unsigned char>(p[1])) == 0 &&
             impl::CharacterEncodingHelper::GetUtf8NBytes(static_cast<unsigned char>(p[2])) == 0 &&
             impl::CharacterEncodingHelper::GetUtf8NBytes(static_cast<unsigned char>(p[3])) == 0) {
-            c = (static_cast<u32>(p[0] & 0x7) << 18) | (static_cast<u32>(p[1] & 0x3F) << 12) |
-                (static_cast<u32>(p[2] & 0x3F) << 6) | (static_cast<u32>(p[3] & 0x3F) << 0);
+            c = (static_cast<uint32_t>(p[0] & 0x7) << 18) | (static_cast<uint32_t>(p[1] & 0x3F) << 12) |
+                (static_cast<uint32_t>(p[2] & 0x3F) << 6) | (static_cast<uint32_t>(p[3] & 0x3F) << 0);
             if (c >= 0x10000 && c < 0x110000) {
                 dst[0] = (*str)[0];
                 dst[1] = (*str)[1];

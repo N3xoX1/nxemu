@@ -4,7 +4,7 @@
 #pragma once
 
 #include <map>
-#include "yuzu_common/common_types.h"
+#include <cstdint>
 
 namespace Core::Timing {
 class CoreTiming;
@@ -12,7 +12,7 @@ class CoreTiming;
 
 namespace Service::APM {
 
-enum class PerformanceConfiguration : u32 {
+enum class PerformanceConfiguration : uint32_t {
     Config1 = 0x00010000,
     Config2 = 0x00010001,
     Config3 = 0x00010002,
@@ -32,14 +32,14 @@ enum class PerformanceConfiguration : u32 {
 };
 
 // This is nn::oe::CpuBoostMode
-enum class CpuBoostMode : u32 {
+enum class CpuBoostMode : uint32_t {
     Normal = 0,   // Boost mode disabled
     FastLoad = 1, // CPU + GPU -> Config 13, 14, 15, or 16
     Partial = 2,  // GPU Only -> Config 15 or 16
 };
 
 // This is nn::oe::PerformanceMode
-enum class PerformanceMode : s32 {
+enum class PerformanceMode : int32_t {
     Invalid = -1,
     Normal = 0,
     Boost = 1,
@@ -62,7 +62,7 @@ public:
     PerformanceConfiguration GetCurrentPerformanceConfiguration(PerformanceMode mode);
 
 private:
-    void SetClockSpeed(u32 mhz);
+    void SetClockSpeed(uint32_t mhz);
 
     [[maybe_unused]] Core::Timing::CoreTiming& core_timing;
 

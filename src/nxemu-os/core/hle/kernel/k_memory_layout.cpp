@@ -21,11 +21,11 @@ KMemoryRegion* AllocateRegion(KMemoryRegionAllocator& memory_region_allocator, A
 KMemoryRegionTree::KMemoryRegionTree(KMemoryRegionAllocator& memory_region_allocator)
     : m_memory_region_allocator{memory_region_allocator} {}
 
-void KMemoryRegionTree::InsertDirectly(u64 address, u64 last_address, u32 attr, u32 type_id) {
+void KMemoryRegionTree::InsertDirectly(uint64_t address, uint64_t last_address, uint32_t attr, uint32_t type_id) {
     this->insert(*AllocateRegion(m_memory_region_allocator, address, last_address, attr, type_id));
 }
 
-bool KMemoryRegionTree::Insert(u64 address, size_t size, u32 type_id, u32 new_attr, u32 old_attr) {
+bool KMemoryRegionTree::Insert(uint64_t address, size_t size, uint32_t type_id, uint32_t new_attr, uint32_t old_attr) {
     // Locate the memory region that contains the address.
     KMemoryRegion* found = this->FindModifiable(address);
 
@@ -35,8 +35,8 @@ bool KMemoryRegionTree::Insert(u64 address, size_t size, u32 type_id, u32 new_at
     }
 
     // We further require that the region can be split from the old region.
-    const u64 inserted_region_end = address + size;
-    const u64 inserted_region_last = inserted_region_end - 1;
+    const uint64_t inserted_region_end = address + size;
+    const uint64_t inserted_region_last = inserted_region_end - 1;
     if (found->GetLastAddress() < inserted_region_last) {
         return false;
     }
@@ -47,10 +47,10 @@ bool KMemoryRegionTree::Insert(u64 address, size_t size, u32 type_id, u32 new_at
     }
 
     // Cache information from the region before we remove it.
-    const u64 old_address = found->GetAddress();
-    const u64 old_last = found->GetLastAddress();
-    const u64 old_pair = found->GetPairAddress();
-    const u32 old_type = found->GetType();
+    const uint64_t old_address = found->GetAddress();
+    const uint64_t old_last = found->GetLastAddress();
+    const uint64_t old_pair = found->GetPairAddress();
+    const uint32_t old_type = found->GetType();
 
     // Erase the existing region from the tree.
     this->erase(this->iterator_to(*found));
@@ -66,7 +66,7 @@ bool KMemoryRegionTree::Insert(u64 address, size_t size, u32 type_id, u32 new_at
         this->insert(*found);
 
         // Insert a new region for the split.
-        const u64 new_pair = (old_pair != std::numeric_limits<u64>::max())
+        const uint64_t new_pair = (old_pair != std::numeric_limits<uint64_t>::max())
                                  ? old_pair + (address - old_address)
                                  : old_pair;
         this->insert(*AllocateRegion(m_memory_region_allocator, address, inserted_region_last,
@@ -75,7 +75,7 @@ bool KMemoryRegionTree::Insert(u64 address, size_t size, u32 type_id, u32 new_at
 
     // If we need to insert a region after the region, do so.
     if (old_last != inserted_region_last) {
-        const u64 after_pair = (old_pair != std::numeric_limits<u64>::max())
+        const uint64_t after_pair = (old_pair != std::numeric_limits<uint64_t>::max())
                                    ? old_pair + (inserted_region_end - old_address)
                                    : old_pair;
         this->insert(*AllocateRegion(m_memory_region_allocator, inserted_region_end, old_last,
@@ -86,21 +86,21 @@ bool KMemoryRegionTree::Insert(u64 address, size_t size, u32 type_id, u32 new_at
 }
 
 KVirtualAddress KMemoryRegionTree::GetRandomAlignedRegion(size_t size, size_t alignment,
-                                                          u32 type_id) {
+                                                          uint32_t type_id) {
     // We want to find the total extents of the type id.
     const auto extents = this->GetDerivedRegionExtents(static_cast<KMemoryRegionType>(type_id));
 
     // Ensure that our alignment is correct.
     ASSERT(Common::IsAligned(extents.GetAddress(), alignment));
 
-    const u64 first_address = extents.GetAddress();
-    const u64 last_address = extents.GetLastAddress();
+    const uint64_t first_address = extents.GetAddress();
+    const uint64_t last_address = extents.GetLastAddress();
 
-    const u64 first_index = first_address / alignment;
-    const u64 last_index = last_address / alignment;
+    const uint64_t first_index = first_address / alignment;
+    const uint64_t last_index = last_address / alignment;
 
     while (true) {
-        const u64 candidate =
+        const uint64_t candidate =
             KSystemControl::GenerateRandomRange(first_index, last_index) * alignment;
 
         // Ensure that the candidate doesn't overflow with the size.
@@ -108,7 +108,7 @@ KVirtualAddress KMemoryRegionTree::GetRandomAlignedRegion(size_t size, size_t al
             continue;
         }
 
-        const u64 candidate_last = candidate + size - 1;
+        const uint64_t candidate_last = candidate + size - 1;
 
         // Ensure that the candidate fits within the region.
         if (candidate_last > last_address) {

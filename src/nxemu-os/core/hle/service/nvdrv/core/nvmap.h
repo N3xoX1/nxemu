@@ -13,7 +13,7 @@
 #include <assert.h>
 
 #include "common/bit_field.h"
-#include "yuzu_common/common_types.h"
+#include <cstdint>
 #include "yuzu_common/nvdata.h"
 #include "core/hle/service/nvdrv/core/container.h"
 
@@ -40,38 +40,38 @@ public:
     struct Handle {
         std::mutex mutex;
 
-        u64 align{};      //!< The alignment to use when pinning the handle onto the SMMU
-        u64 size;         //!< Page-aligned size of the memory the handle refers to
-        u64 aligned_size; //!< `align`-aligned size of the memory the handle refers to
-        u64 orig_size;    //!< Original unaligned size of the memory this handle refers to
+        uint64_t align{};      //!< The alignment to use when pinning the handle onto the SMMU
+        uint64_t size;         //!< Page-aligned size of the memory the handle refers to
+        uint64_t aligned_size; //!< `align`-aligned size of the memory the handle refers to
+        uint64_t orig_size;    //!< Original unaligned size of the memory this handle refers to
 
-        s32 dupes{1};          //!< How many guest references there are to this handle
-        s32 internal_dupes{0}; //!< How many emulator-internal references there are to this handle
+        int32_t dupes{1};          //!< How many guest references there are to this handle
+        int32_t internal_dupes{0}; //!< How many emulator-internal references there are to this handle
         // Non-owning keys; session closure removes all matching guest references.
-        std::unordered_map<const Session*, s32> guest_refs;
+        std::unordered_map<const Session*, int32_t> guest_refs;
 
-        using Id = u32;
+        using Id = uint32_t;
         Id id; //!< A globally unique identifier for this handle
 
-        s64 pins{};
-        u32 pin_virt_address{};
+        int64_t pins{};
+        uint32_t pin_virt_address{};
         std::optional<typename std::list<std::shared_ptr<Handle>>::iterator> unmap_queue_entry{};
 
         union Flags {
-            u32 raw;
-            BitField<0, 1, u32> map_uncached; //!< If the handle should be mapped as uncached
-            BitField<2, 1, u32> keep_uncached_after_free; //!< Only applicable when the handle was
+            uint32_t raw;
+            BitField<0, 1, uint32_t> map_uncached; //!< If the handle should be mapped as uncached
+            BitField<2, 1, uint32_t> keep_uncached_after_free; //!< Only applicable when the handle was
                                                           //!< allocated with a fixed address
-            BitField<4, 1, u32> _unk0_;                   //!< Passed to IOVMM for pins
+            BitField<4, 1, uint32_t> _unk0_;                   //!< Passed to IOVMM for pins
         } flags{};
-        static_assert(sizeof(Flags) == sizeof(u32));
+        static_assert(sizeof(Flags) == sizeof(uint32_t));
 
-        VAddr address{}; //!< The memory location in the guest's AS that this handle corresponds to,
+        uint64_t address{}; //!< The memory location in the guest's AS that this handle corresponds to,
                          //!< this can also be in the nvdrv tmem
         bool is_shared_mem_mapped{}; //!< If this nvmap has been mapped with the MapSharedMem IPC
                                      //!< call
 
-        u8 kind{};        //!< Used for memory compression
+        uint8_t kind{};        //!< Used for memory compression
         bool allocated{}; //!< If the handle has been allocated with `Alloc`
         bool in_heap{};
         NvCore::SessionId session_id{};
@@ -79,16 +79,16 @@ public:
         Kernel::KProcess* owner_process{}; //!< Process whose page table owns the CPU-side lock
         bool device_address_space_locked{}; //!< Whether IocAlloc marked the range DeviceShared
 
-        DAddr d_address{}; //!< The memory location in the device's AS that this handle corresponds
+        uint64_t d_address{}; //!< The memory location in the device's AS that this handle corresponds
                            //!< to, this can also be in the nvdrv tmem
 
-        Handle(u64 size, Id id);
+        Handle(uint64_t size, Id id);
 
         /**
          * @brief Sets up the handle with the given memory config, can allocate memory from the tmem
          * if a 0 address is passed
          */
-        [[nodiscard]] NvResult Alloc(Flags pFlags, u32 pAlign, u8 pKind, u64 pAddress,
+        [[nodiscard]] NvResult Alloc(Flags pFlags, uint32_t pAlign, uint8_t pKind, uint64_t pAddress,
                                      const std::shared_ptr<Session>& session);
 
         /**
@@ -101,13 +101,13 @@ public:
          * @brief Obtains a pointer to the handle's memory and marks the handle it as having been
          * mapped
          */
-        u8* GetPointer() {
+        uint8_t* GetPointer() {
             if (!address) {
                 return nullptr;
             }
 
             is_shared_mem_mapped = true;
-            return reinterpret_cast<u8*>(address);
+            return reinterpret_cast<uint8_t*>(address);
         }
     };
 
@@ -115,8 +115,8 @@ public:
      * @brief Encapsulates the result of a FreeHandle operation
      */
     struct FreeInfo {
-        u64 address;       //!< Address the handle referred to before deletion
-        u64 size;          //!< Page-aligned handle size
+        uint64_t address;       //!< Address the handle referred to before deletion
+        uint64_t size;          //!< Page-aligned handle size
         bool was_uncached; //!< If the handle was allocated as uncached
     };
 
@@ -125,12 +125,12 @@ public:
     /**
      * @brief Creates an unallocated handle of the given size
      */
-    [[nodiscard]] NvResult CreateHandle(u64 size, std::shared_ptr<NvMap::Handle>& result_out,
+    [[nodiscard]] NvResult CreateHandle(uint64_t size, std::shared_ptr<NvMap::Handle>& result_out,
                                         const std::shared_ptr<Session>& session);
 
     std::shared_ptr<Handle> GetHandle(Handle::Id handle);
 
-    DAddr GetHandleAddress(Handle::Id handle);
+    uint64_t GetHandleAddress(Handle::Id handle);
 
     /**
      * @brief Maps a handle into the SMMU address space
@@ -138,7 +138,7 @@ public:
      * number of calls to `UnpinHandle`
      * @return The SMMU virtual address that the handle has been mapped to
      */
-    DAddr PinHandle(Handle::Id handle, bool low_area_pin);
+    uint64_t PinHandle(Handle::Id handle, bool low_area_pin);
 
     /**
      * @brief When this has been called an equal number of times to `PinHandle` for the supplied
@@ -170,9 +170,9 @@ private:
     HandleMap handles{};     //!< Main owning map of handles
     std::mutex handles_lock; //!< Protects access to `handles`
 
-    static constexpr u32 HandleIdIncrement{
+    static constexpr uint32_t HandleIdIncrement{
         4}; //!< Each new handle ID is an increment of 4 from the previous
-    std::atomic<u32> next_handle_id{HandleIdIncrement};
+    std::atomic<uint32_t> next_handle_id{HandleIdIncrement};
     IVideo& video;
 
     void AddHandle(std::shared_ptr<Handle> handle);

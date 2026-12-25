@@ -13,7 +13,7 @@
 #include <vector>
 
 #include "yuzu_common/assert_format.h"
-#include "yuzu_common/common_types.h"
+#include <cstdint>
 #include "common/concepts.h"
 #include "common/swap.h"
 #include "core/hle/ipc.h"
@@ -193,13 +193,13 @@ class HLERequestContext {
 public:
     explicit HLERequestContext(Kernel::KernelCore& kernel, Core::Memory::Memory& memory,
                                Kernel::KServerSession* session, Kernel::KThread* thread,
-                               u64 command_buffer_address, Kernel::KSessionRequest* request);
+                               uint64_t command_buffer_address, Kernel::KSessionRequest* request);
     ~HLERequestContext();
     HLERequestContext(const HLERequestContext&) = delete;
     HLERequestContext& operator=(const HLERequestContext&) = delete;
 
     /// Returns a pointer to the IPC command buffer for this request.
-    [[nodiscard]] u32* CommandBuffer() {
+    [[nodiscard]] uint32_t* CommandBuffer() {
         return cmd_buf.data();
     }
 
@@ -238,11 +238,11 @@ public:
         return command_header->type;
     }
 
-    [[nodiscard]] u64 GetPID() const {
+    [[nodiscard]] uint64_t GetPID() const {
         return pid;
     }
 
-    [[nodiscard]] u32 GetDataPayloadOffset() const {
+    [[nodiscard]] uint32_t GetDataPayloadOffset() const {
         return data_payload_offset;
     }
 
@@ -271,16 +271,16 @@ public:
     }
 
     /// Helper function to get a span of a buffer using the buffer descriptor A
-    [[nodiscard]] std::span<const u8> ReadBufferA(std::size_t buffer_index = 0) const;
+    [[nodiscard]] std::span<const uint8_t> ReadBufferA(std::size_t buffer_index = 0) const;
 
     /// Helper function to get a span of a buffer using the buffer descriptor X
-    [[nodiscard]] std::span<const u8> ReadBufferX(std::size_t buffer_index = 0) const;
+    [[nodiscard]] std::span<const uint8_t> ReadBufferX(std::size_t buffer_index = 0) const;
 
     /// Helper function to get a span of a buffer using the appropriate buffer descriptor
-    [[nodiscard]] std::span<const u8> ReadBuffer(std::size_t buffer_index = 0) const;
+    [[nodiscard]] std::span<const uint8_t> ReadBuffer(std::size_t buffer_index = 0) const;
 
     /// Helper function to read a copy of a buffer using the appropriate buffer descriptor
-    [[nodiscard]] std::vector<u8> ReadBufferCopy(std::size_t buffer_index = 0) const;
+    [[nodiscard]] std::vector<uint8_t> ReadBufferCopy(std::size_t buffer_index = 0) const;
 
     /// Helper function to write a buffer using the appropriate buffer descriptor
     std::size_t WriteBuffer(const void* buffer, std::size_t size,
@@ -316,12 +316,12 @@ public:
         }
     }
 
-    std::size_t WriteBuffer(Common::ScratchBuffer<u8>&& buffer, std::size_t index = 0) const;
-    std::size_t WriteBufferPooled(Common::ScratchBuffer<u8>&& buffer, std::size_t index,
+    std::size_t WriteBuffer(Common::ScratchBuffer<uint8_t>&& buffer, std::size_t index = 0) const;
+    std::size_t WriteBufferPooled(Common::ScratchBuffer<uint8_t>&& buffer, std::size_t index,
                                 const std::shared_ptr<IpcResponseBufferPool>& pool) const;
     bool ResponseBuffersDeferred() const { return defer_response_buffers; }
-    std::size_t WriteBufferB(Common::ScratchBuffer<u8>&& buffer, std::size_t index = 0) const;
-    std::size_t WriteBufferC(Common::ScratchBuffer<u8>&& buffer, std::size_t index = 0) const;
+    std::size_t WriteBufferB(Common::ScratchBuffer<uint8_t>&& buffer, std::size_t index = 0) const;
+    std::size_t WriteBufferC(Common::ScratchBuffer<uint8_t>&& buffer, std::size_t index = 0) const;
 
     /// Helper function to get the size of the input buffer
     [[nodiscard]] std::size_t GetReadBufferSize(std::size_t buffer_index = 0) const;
@@ -387,7 +387,7 @@ public:
     }
 
     template <typename T>
-    Kernel::KScopedAutoObject<T> GetObjectFromHandle(u32 handle) {
+    Kernel::KScopedAutoObject<T> GetObjectFromHandle(uint32_t handle) {
         auto obj = client_handle_table->GetObjectForIpc(handle, thread);
         if (obj.IsNotNull()) {
             return obj->DynamicCast<T*>();
@@ -406,23 +406,23 @@ public:
     void SetIsDeferred(bool is_deferred_ = true) {
         is_deferred = is_deferred_;
     }
-    void SetCompletionTime(u64 value) { completion_time = value; }
-    u64 GetCompletionTime() const { return completion_time; }
+    void SetCompletionTime(uint64_t value) { completion_time = value; }
+    uint64_t GetCompletionTime() const { return completion_time; }
 
 private:
     friend class IPC::ResponseBuilder;
 
     void ParseCommandBuffer(u32_le* src_cmdbuf, bool incoming);
     void ClearOutgoingObjects();
-    std::size_t WriteResponseBuffer(u64 address, const void* buffer, std::size_t size) const;
+    std::size_t WriteResponseBuffer(uint64_t address, const void* buffer, std::size_t size) const;
 
-    std::array<u32, IPC::COMMAND_BUFFER_LENGTH> cmd_buf;
+    std::array<uint32_t, IPC::COMMAND_BUFFER_LENGTH> cmd_buf;
     Kernel::KServerSession* server_session{};
     Kernel::KHandleTable* client_handle_table{};
     Kernel::KThread* thread{};
     Kernel::KSessionRequest* session_request{};
-    u64 command_buffer_address{};
-    u64 completion_time{};
+    uint64_t command_buffer_address{};
+    uint64_t completion_time{};
     bool defer_response_buffers{};
     mutable IpcResponseWrites response_writes;
     mutable bool response_write_failed{};
@@ -445,11 +445,11 @@ private:
     std::vector<IPC::BufferDescriptorC> buffer_c_descriptors;
 
     u32_le command{};
-    u64 pid{};
-    u32 write_size{};
-    u32 data_payload_offset{};
-    u32 handles_offset{};
-    u32 domain_offset{};
+    uint64_t pid{};
+    uint32_t write_size{};
+    uint32_t data_payload_offset{};
+    uint32_t handles_offset{};
+    uint32_t domain_offset{};
 
     std::weak_ptr<SessionRequestManager> manager{};
     bool is_deferred{false};
@@ -457,8 +457,8 @@ private:
     Kernel::KernelCore& kernel;
     Core::Memory::Memory& memory;
 
-    mutable std::array<Common::ScratchBuffer<u8>, 3> read_buffer_data_a{};
-    mutable std::array<Common::ScratchBuffer<u8>, 3> read_buffer_data_x{};
+    mutable std::array<Common::ScratchBuffer<uint8_t>, 3> read_buffer_data_a{};
+    mutable std::array<Common::ScratchBuffer<uint8_t>, 3> read_buffer_data_x{};
 };
 
 } // namespace Service

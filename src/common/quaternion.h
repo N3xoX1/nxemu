@@ -3,6 +3,7 @@
 
 #pragma once
 
+#include <array>
 #include "common/vector_math.h"
 
 namespace Common

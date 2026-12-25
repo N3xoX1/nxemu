@@ -82,7 +82,7 @@ IAudioController::~IAudioController() {
     service_context.CloseEvent(notification_event);
 };
 
-Result IAudioController::GetTargetVolumeMin(Out<s32> out_target_min_volume) {
+Result IAudioController::GetTargetVolumeMin(Out<int32_t> out_target_min_volume) {
     LOG_DEBUG(Audio, "called.");
 
     // This service function is currently hardcoded on the
@@ -91,7 +91,7 @@ Result IAudioController::GetTargetVolumeMin(Out<s32> out_target_min_volume) {
     R_SUCCEED();
 }
 
-Result IAudioController::GetTargetVolumeMax(Out<s32> out_target_max_volume) {
+Result IAudioController::GetTargetVolumeMax(Out<int32_t> out_target_max_volume) {
     LOG_DEBUG(Audio, "called.");
 
     // This service function is currently hardcoded on the

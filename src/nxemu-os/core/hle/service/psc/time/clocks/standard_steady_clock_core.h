@@ -17,22 +17,22 @@ public:
     explicit StandardSteadyClockCore(Core::System& system) : m_system{system} {}
     ~StandardSteadyClockCore() override = default;
 
-    void Initialize(ClockSourceId clock_source_id, s64 rtc_offset, s64 internal_offset,
-                    s64 test_offset, bool is_rtc_reset_detected);
+    void Initialize(ClockSourceId clock_source_id, int64_t rtc_offset, int64_t internal_offset,
+                    int64_t test_offset, bool is_rtc_reset_detected);
 
-    void SetRtcOffset(s64 offset);
-    void SetContinuousAdjustment(ClockSourceId clock_source_id, s64 time);
+    void SetRtcOffset(int64_t offset);
+    void SetContinuousAdjustment(ClockSourceId clock_source_id, int64_t time);
     void GetContinuousAdjustment(ContinuousAdjustmentTimePoint& out_time_point) const;
-    void UpdateContinuousAdjustmentTime(s64 time);
+    void UpdateContinuousAdjustmentTime(int64_t time);
 
     Result GetCurrentTimePointImpl(SteadyClockTimePoint& out_time_point) override;
-    s64 GetCurrentRawTimePointImpl() override;
-    s64 GetTestOffsetImpl() const override;
-    void SetTestOffsetImpl(s64 offset) override;
-    s64 GetInternalOffsetImpl() const override;
-    void SetInternalOffsetImpl(s64 offset) override;
+    int64_t GetCurrentRawTimePointImpl() override;
+    int64_t GetTestOffsetImpl() const override;
+    void SetTestOffsetImpl(int64_t offset) override;
+    int64_t GetInternalOffsetImpl() const override;
+    void SetInternalOffsetImpl(int64_t offset) override;
 
-    Result GetRtcValueImpl(s64& out_value) override {
+    Result GetRtcValueImpl(int64_t& out_value) override {
         R_RETURN(ResultNotImplemented);
     }
 
@@ -44,11 +44,11 @@ private:
     Core::System& m_system;
 
     std::mutex m_mutex;
-    s64 m_test_offset{};
-    s64 m_internal_offset{};
+    int64_t m_test_offset{};
+    int64_t m_internal_offset{};
     ClockSourceId m_clock_source_id{};
-    s64 m_rtc_offset{};
-    s64 m_cached_time_point{};
+    int64_t m_rtc_offset{};
+    int64_t m_cached_time_point{};
     ContinuousAdjustmentTimePoint m_continuous_adjustment_time_point{};
 };
 } // namespace Service::PSC::Time

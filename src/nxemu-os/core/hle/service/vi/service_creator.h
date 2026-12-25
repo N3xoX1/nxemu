@@ -5,7 +5,7 @@
 
 #include <memory>
 
-#include "yuzu_common/common_types.h"
+#include <cstdint>
 
 namespace Core {
 class System;
@@ -18,7 +18,7 @@ namespace Service::VI {
 class Container;
 class IApplicationDisplayService;
 enum class Permission;
-enum class Policy : u32;
+enum class Policy : uint32_t;
 
 Result GetApplicationDisplayService(
     std::shared_ptr<IApplicationDisplayService>* out_application_display_service,

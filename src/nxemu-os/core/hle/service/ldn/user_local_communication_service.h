@@ -44,13 +44,13 @@ private:
         OutLargeData<NetworkInfo, BufferAttr_HipcPointer> out_network_info,
         OutArray<NodeLatestUpdate, BufferAttr_HipcPointer> out_node_latest_update);
 
-    Result Scan(Out<s16> network_count, WifiChannel channel, const ScanFilter& scan_filter,
+    Result Scan(Out<int16_t> network_count, WifiChannel channel, const ScanFilter& scan_filter,
                 OutArray<NetworkInfo, BufferAttr_HipcAutoSelect> out_network_info);
 
-    Result ScanPrivate(Out<s16> network_count, WifiChannel channel, const ScanFilter& scan_filter,
+    Result ScanPrivate(Out<int16_t> network_count, WifiChannel channel, const ScanFilter& scan_filter,
                        OutArray<NetworkInfo, BufferAttr_HipcAutoSelect> out_network_info);
 
-    Result SetProtocol(u32 protocol);
+    Result SetProtocol(uint32_t protocol);
 
     Result SetWirelessControllerRestriction(WirelessControllerRestriction wireless_restriction);
 
@@ -86,7 +86,7 @@ private:
 
     Result Finalize();
 
-    Result Initialize2(u32 version, ClientProcessId aruid);
+    Result Initialize2(uint32_t version, ClientProcessId aruid);
 
 private:
     /// Callback to parse and handle a received LDN packet.

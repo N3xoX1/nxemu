@@ -16,7 +16,7 @@
 namespace Core {
 
 namespace {
-using Modules = std::map<VAddr, std::string>;
+using Modules = std::map<uint64_t, std::string>;
 
 Modules FindModules(Kernel::KProcess * process)
 {
@@ -24,7 +24,7 @@ Modules FindModules(Kernel::KProcess * process)
 
     auto & page_table = process->GetKPageTable();
     auto & memory = process->GetMemory();
-    VAddr cur_addr = 0;
+    uint64_t cur_addr = 0;
 
     while (true)
     {
@@ -40,11 +40,11 @@ Modules FindModules(Kernel::KProcess * process)
             (svc_mem_info.state == Kernel::Svc::MemoryState::Code ||
              svc_mem_info.state == Kernel::Svc::MemoryState::AliasCode))
         {
-            constexpr s32 PathLengthMax = 0x200;
+            constexpr int32_t PathLengthMax = 0x200;
             struct ModulePath
             {
-                u32 zero;
-                s32 path_length;
+                uint32_t zero;
+                int32_t path_length;
                 std::array<char, PathLengthMax> path;
             } module_path{};
 
@@ -52,7 +52,7 @@ Modules FindModules(Kernel::KProcess * process)
                                  sizeof(module_path)) &&
                 module_path.zero == 0 && module_path.path_length > 0)
             {
-                const auto path_length = std::min<s32>(PathLengthMax, module_path.path_length);
+                const int32_t path_length = std::min<int32_t>(PathLengthMax, module_path.path_length);
                 auto path_end = std::find(module_path.path.begin(),
                                           module_path.path.begin() + path_length, '\0');
                 auto path_begin = module_path.path.begin();
@@ -68,7 +68,7 @@ Modules FindModules(Kernel::KProcess * process)
             }
         }
 
-        const VAddr next_address = svc_mem_info.base_address + svc_mem_info.size;
+        const uint64_t next_address = svc_mem_info.base_address + svc_mem_info.size;
         if (next_address <= cur_addr)
         {
             break;
@@ -81,13 +81,13 @@ Modules FindModules(Kernel::KProcess * process)
 
 void SymbolicateBacktrace(Kernel::KProcess * process, std::vector<BacktraceEntry> & out)
 {
-    static constexpr std::array<u64, 2> SegmentBases{0x60000000ULL, 0x7100000000ULL};
+    static constexpr std::array<uint64_t, 2> SegmentBases{0x60000000ULL, 0x7100000000ULL};
     const auto modules = FindModules(process);
     const bool is_64 = process->Is64Bit();
 
     for (auto & entry : out)
     {
-        VAddr base = 0;
+        uint64_t base = 0;
         for (auto iter = modules.rbegin(); iter != modules.rend(); ++iter)
         {
             if (entry.original_address >= iter->first)

@@ -38,7 +38,7 @@ Alarms::~Alarms() {
     m_ctx.CloseEvent(m_event);
 }
 
-Result Alarms::Enable(Alarm& alarm, s64 time) {
+Result Alarms::Enable(Alarm& alarm, int64_t time) {
     R_UNLESS(m_steady_clock.IsInitialized(), ResultClockUninitialized);
 
     std::scoped_lock l{m_mutex};
@@ -182,7 +182,7 @@ void ISteadyClockAlarm::Enable(HLERequestContext& ctx) {
     LOG_DEBUG(Service_Time, "called.");
 
     IPC::RequestParser rp{ctx};
-    auto time{rp.Pop<s64>()};
+    int64_t time{rp.Pop<int64_t>()};
 
     auto res = m_alarms.Enable(m_alarm, time);
 

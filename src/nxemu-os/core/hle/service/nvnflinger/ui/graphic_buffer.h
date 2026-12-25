@@ -9,7 +9,7 @@
 #include <memory>
 
 #include "yuzu_common/common_funcs.h"
-#include "yuzu_common/common_types.h"
+#include <cstdint>
 #include "yuzu_common/nvdata.h"
 
 namespace Service::Nvidia::NvCore {
@@ -21,31 +21,31 @@ namespace Service::android {
 struct NvGraphicBuffer {
     constexpr NvGraphicBuffer() = default;
 
-    constexpr NvGraphicBuffer(u32 width_, u32 height_, PixelFormat format_, u32 usage_)
-        : width{static_cast<s32>(width_)}, height{static_cast<s32>(height_)}, format{format_},
-          usage{static_cast<s32>(usage_)} {}
+    constexpr NvGraphicBuffer(uint32_t width_, uint32_t height_, PixelFormat format_, uint32_t usage_)
+        : width{static_cast<int32_t>(width_)}, height{static_cast<int32_t>(height_)}, format{format_},
+          usage{static_cast<int32_t>(usage_)} {}
 
-    constexpr u32 Width() const {
-        return static_cast<u32>(width);
+    constexpr uint32_t Width() const {
+        return static_cast<uint32_t>(width);
     }
 
-    constexpr u32 Height() const {
-        return static_cast<u32>(height);
+    constexpr uint32_t Height() const {
+        return static_cast<uint32_t>(height);
     }
 
-    constexpr u32 Stride() const {
-        return static_cast<u32>(stride);
+    constexpr uint32_t Stride() const {
+        return static_cast<uint32_t>(stride);
     }
 
-    constexpr u32 Usage() const {
-        return static_cast<u32>(usage);
+    constexpr uint32_t Usage() const {
+        return static_cast<uint32_t>(usage);
     }
 
     constexpr PixelFormat Format() const {
         return format;
     }
 
-    constexpr u32 BufferId() const {
+    constexpr uint32_t BufferId() const {
         return buffer_id;
     }
 
@@ -53,21 +53,21 @@ struct NvGraphicBuffer {
         return external_format;
     }
 
-    constexpr u32 Handle() const {
+    constexpr uint32_t Handle() const {
         return handle;
     }
 
-    constexpr u32 Offset() const {
+    constexpr uint32_t Offset() const {
         return offset;
     }
 
-    constexpr bool NeedsReallocation(u32 width_, u32 height_, PixelFormat format_,
-                                     u32 usage_) const {
-        if (static_cast<s32>(width_) != width) {
+    constexpr bool NeedsReallocation(uint32_t width_, uint32_t height_, PixelFormat format_,
+                                     uint32_t usage_) const {
+        if (static_cast<int32_t>(width_) != width) {
             return true;
         }
 
-        if (static_cast<s32>(height_) != height) {
+        if (static_cast<int32_t>(height_) != height) {
             return true;
         }
 
@@ -75,35 +75,35 @@ struct NvGraphicBuffer {
             return true;
         }
 
-        if ((static_cast<u32>(usage) & usage_) != usage_) {
+        if ((static_cast<uint32_t>(usage) & usage_) != usage_) {
             return true;
         }
 
         return false;
     }
 
-    u32 magic{};
-    s32 width{};
-    s32 height{};
-    s32 stride{};
+    uint32_t magic{};
+    int32_t width{};
+    int32_t height{};
+    int32_t stride{};
     PixelFormat format{};
-    s32 usage{};
+    int32_t usage{};
     INSERT_PADDING_WORDS(1);
-    u32 index{};
+    uint32_t index{};
     INSERT_PADDING_WORDS(3);
-    u32 buffer_id{};
+    uint32_t buffer_id{};
     INSERT_PADDING_WORDS(6);
     PixelFormat external_format{};
     INSERT_PADDING_WORDS(10);
-    u32 handle{};
-    u32 offset{};
+    uint32_t handle{};
+    uint32_t offset{};
     INSERT_PADDING_WORDS(60);
 };
 static_assert(sizeof(NvGraphicBuffer) == 0x16C, "NvGraphicBuffer has wrong size");
 
 class GraphicBuffer final : public NvGraphicBuffer {
 public:
-    explicit GraphicBuffer(u32 width, u32 height, PixelFormat format, u32 usage);
+    explicit GraphicBuffer(uint32_t width, uint32_t height, PixelFormat format, uint32_t usage);
     explicit GraphicBuffer(Service::Nvidia::NvCore::NvMap& nvmap,
                            std::shared_ptr<NvGraphicBuffer> buffer);
     ~GraphicBuffer();

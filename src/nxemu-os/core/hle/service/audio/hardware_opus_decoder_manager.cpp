@@ -32,7 +32,7 @@ IHardwareOpusDecoderManager::IHardwareOpusDecoderManager(Core::System& system_)
 IHardwareOpusDecoderManager::~IHardwareOpusDecoderManager() = default;
 
 Result IHardwareOpusDecoderManager::OpenHardwareOpusDecoder(
-    Out<SharedPointer<IHardwareOpusDecoder>> out_decoder, OpusParameters params, u32 tmem_size,
+    Out<SharedPointer<IHardwareOpusDecoder>> out_decoder, OpusParameters params, uint32_t tmem_size,
     InCopyHandle<Kernel::KTransferMemory> tmem_handle) {
     LOG_DEBUG(Service_Audio, "sample_rate {} channel_count {} transfer_memory_size {:#x}",
               params.sample_rate, params.channel_count, tmem_size);
@@ -49,7 +49,7 @@ Result IHardwareOpusDecoderManager::OpenHardwareOpusDecoder(
     R_SUCCEED();
 }
 
-Result IHardwareOpusDecoderManager::GetWorkBufferSize(Out<u32> out_size, OpusParameters params) {
+Result IHardwareOpusDecoderManager::GetWorkBufferSize(Out<uint32_t> out_size, OpusParameters params) {
     R_TRY(impl.GetWorkBufferSize(params, *out_size));
     LOG_DEBUG(Service_Audio, "sample_rate {} channel_count {} -- returned size {:#x}",
               params.sample_rate, params.channel_count, *out_size);
@@ -58,7 +58,7 @@ Result IHardwareOpusDecoderManager::GetWorkBufferSize(Out<u32> out_size, OpusPar
 
 Result IHardwareOpusDecoderManager::OpenHardwareOpusDecoderForMultiStream(
     Out<SharedPointer<IHardwareOpusDecoder>> out_decoder,
-    InLargeData<OpusMultiStreamParameters, BufferAttr_HipcPointer> params, u32 tmem_size,
+    InLargeData<OpusMultiStreamParameters, BufferAttr_HipcPointer> params, uint32_t tmem_size,
     InCopyHandle<Kernel::KTransferMemory> tmem_handle) {
     LOG_DEBUG(Service_Audio,
               "sample_rate {} channel_count {} total_stream_count {} stereo_stream_count {} "
@@ -84,14 +84,14 @@ Result IHardwareOpusDecoderManager::OpenHardwareOpusDecoderForMultiStream(
 }
 
 Result IHardwareOpusDecoderManager::GetWorkBufferSizeForMultiStream(
-    Out<u32> out_size, InLargeData<OpusMultiStreamParameters, BufferAttr_HipcPointer> params) {
+    Out<uint32_t> out_size, InLargeData<OpusMultiStreamParameters, BufferAttr_HipcPointer> params) {
     R_TRY(impl.GetWorkBufferSizeForMultiStream(*params, *out_size));
     LOG_DEBUG(Service_Audio, "size {:#x}", *out_size);
     R_SUCCEED();
 }
 
 Result IHardwareOpusDecoderManager::OpenHardwareOpusDecoderEx(
-    Out<SharedPointer<IHardwareOpusDecoder>> out_decoder, OpusParametersEx params, u32 tmem_size,
+    Out<SharedPointer<IHardwareOpusDecoder>> out_decoder, OpusParametersEx params, uint32_t tmem_size,
     InCopyHandle<Kernel::KTransferMemory> tmem_handle) {
     LOG_DEBUG(Service_Audio, "sample_rate {} channel_count {} transfer_memory_size {:#x}",
               params.sample_rate, params.channel_count, tmem_size);
@@ -103,7 +103,7 @@ Result IHardwareOpusDecoderManager::OpenHardwareOpusDecoderEx(
     R_SUCCEED();
 }
 
-Result IHardwareOpusDecoderManager::GetWorkBufferSizeEx(Out<u32> out_size,
+Result IHardwareOpusDecoderManager::GetWorkBufferSizeEx(Out<uint32_t> out_size,
                                                         OpusParametersEx params) {
     R_TRY(impl.GetWorkBufferSizeEx(params, *out_size));
     LOG_DEBUG(Service_Audio, "size {:#x}", *out_size);
@@ -112,7 +112,7 @@ Result IHardwareOpusDecoderManager::GetWorkBufferSizeEx(Out<u32> out_size,
 
 Result IHardwareOpusDecoderManager::OpenHardwareOpusDecoderForMultiStreamEx(
     Out<SharedPointer<IHardwareOpusDecoder>> out_decoder,
-    InLargeData<OpusMultiStreamParametersEx, BufferAttr_HipcPointer> params, u32 tmem_size,
+    InLargeData<OpusMultiStreamParametersEx, BufferAttr_HipcPointer> params, uint32_t tmem_size,
     InCopyHandle<Kernel::KTransferMemory> tmem_handle) {
     LOG_DEBUG(Service_Audio,
               "sample_rate {} channel_count {} total_stream_count {} stereo_stream_count {} "
@@ -130,7 +130,7 @@ Result IHardwareOpusDecoderManager::OpenHardwareOpusDecoderForMultiStreamEx(
 }
 
 Result IHardwareOpusDecoderManager::GetWorkBufferSizeForMultiStreamEx(
-    Out<u32> out_size, InLargeData<OpusMultiStreamParametersEx, BufferAttr_HipcPointer> params) {
+    Out<uint32_t> out_size, InLargeData<OpusMultiStreamParametersEx, BufferAttr_HipcPointer> params) {
     R_TRY(impl.GetWorkBufferSizeForMultiStreamEx(*params, *out_size));
     LOG_DEBUG(Service_Audio,
               "sample_rate {} channel_count {} total_stream_count {} stereo_stream_count {} "
@@ -140,7 +140,7 @@ Result IHardwareOpusDecoderManager::GetWorkBufferSizeForMultiStreamEx(
     R_SUCCEED();
 }
 
-Result IHardwareOpusDecoderManager::GetWorkBufferSizeExEx(Out<u32> out_size,
+Result IHardwareOpusDecoderManager::GetWorkBufferSizeExEx(Out<uint32_t> out_size,
                                                           OpusParametersEx params) {
     R_TRY(impl.GetWorkBufferSizeExEx(params, *out_size));
     LOG_DEBUG(Service_Audio, "size {:#x}", *out_size);
@@ -148,7 +148,7 @@ Result IHardwareOpusDecoderManager::GetWorkBufferSizeExEx(Out<u32> out_size,
 }
 
 Result IHardwareOpusDecoderManager::GetWorkBufferSizeForMultiStreamExEx(
-    Out<u32> out_size, InLargeData<OpusMultiStreamParametersEx, BufferAttr_HipcPointer> params) {
+    Out<uint32_t> out_size, InLargeData<OpusMultiStreamParametersEx, BufferAttr_HipcPointer> params) {
     R_TRY(impl.GetWorkBufferSizeForMultiStreamExEx(*params, *out_size));
     LOG_DEBUG(Service_Audio, "size {:#x}", *out_size);
     R_SUCCEED();

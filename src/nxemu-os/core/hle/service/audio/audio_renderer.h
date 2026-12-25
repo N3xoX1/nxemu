@@ -18,16 +18,16 @@ class IAudioRenderer final : public ServiceFramework<IAudioRenderer> {
 public:
     explicit IAudioRenderer(Core::System& system_, std::shared_ptr<AudioCore::Renderer::Manager> manager_,
                             AudioCore::AudioRendererParameterInternal& params,
-                            Kernel::KTransferMemory* transfer_memory, u64 transfer_memory_size,
-                            Kernel::KProcess* process_handle_, u64 applet_resource_user_id,
-                            s32 session_id);
+                            Kernel::KTransferMemory* transfer_memory, uint64_t transfer_memory_size,
+                            Kernel::KProcess* process_handle_, uint64_t applet_resource_user_id,
+                            int32_t session_id);
     ~IAudioRenderer() override;
 
 private:
-    Result GetSampleRate(Out<u32> out_sample_rate);
-    Result GetSampleCount(Out<u32> out_sample_count);
-    Result GetState(Out<u32> out_state);
-    Result GetMixBufferCount(Out<u32> out_mix_buffer_count);
+    Result GetSampleRate(Out<uint32_t> out_sample_rate);
+    Result GetSampleCount(Out<uint32_t> out_sample_count);
+    Result GetState(Out<uint32_t> out_state);
+    Result GetMixBufferCount(Out<uint32_t> out_mix_buffer_count);
     Result RequestUpdate(OutBuffer<BufferAttr_HipcMapAlias> out_buffer,
                          OutBuffer<BufferAttr_HipcMapAlias> out_performance_buffer,
                          InBuffer<BufferAttr_HipcMapAlias> input);
@@ -37,10 +37,10 @@ private:
     Result Start();
     Result Stop();
     Result QuerySystemEvent(OutCopyHandle<Kernel::KReadableEvent> out_event);
-    Result SetRenderingTimeLimit(u32 rendering_time_limit);
-    Result GetRenderingTimeLimit(Out<u32> out_rendering_time_limit);
-    Result SetVoiceDropParameter(f32 voice_drop_parameter);
-    Result GetVoiceDropParameter(Out<f32> out_voice_drop_parameter);
+    Result SetRenderingTimeLimit(uint32_t rendering_time_limit);
+    Result GetRenderingTimeLimit(Out<uint32_t> out_rendering_time_limit);
+    Result SetVoiceDropParameter(float voice_drop_parameter);
+    Result GetVoiceDropParameter(Out<float> out_voice_drop_parameter);
     Result SetAsyncMemoryPoolControlEnabled(bool enabled);
 
     KernelHelpers::ServiceContext service_context;
@@ -49,8 +49,8 @@ private:
     std::shared_ptr<AudioCore::Renderer::Manager> manager;
     std::unique_ptr<AudioCore::Renderer::Renderer> impl;
     Kernel::KProcess* process_handle;
-    Common::ScratchBuffer<u8> output_buffer;
-    Common::ScratchBuffer<u8> performance_buffer;
+    Common::ScratchBuffer<uint8_t> output_buffer;
+    Common::ScratchBuffer<uint8_t> performance_buffer;
 };
 
 } // namespace Service::Audio

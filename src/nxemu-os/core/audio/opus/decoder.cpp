@@ -9,7 +9,7 @@
 #include "core/audio/opus/parameters.h"
 #include "common/alignment.h"
 #include "common/swap.h"
-#include "yuzu_common/common_types.h"
+#include <cstdint>
 #include "core/core.h"
 #include "yuzu_common/logging/log.h"
 
@@ -34,16 +34,16 @@ OpusDecoder::~OpusDecoder() {
 }
 
 Result OpusDecoder::Initialize(const OpusParametersEx& params,
-                               Kernel::KTransferMemory* transfer_memory, u64 transfer_memory_size) {
+                               Kernel::KTransferMemory* transfer_memory, uint64_t transfer_memory_size) {
     auto frame_size{params.use_large_frame_size ? 5760 : 1920};
     // The guest buffer can be smaller than the decoder state (GetWorkBufferSizeExEx leaves it
     // out), so the host buffer holds the decode object, the input and the output frame.
-    const u64 required_size{
+    const uint64_t required_size{
         hardware_opus.GetWorkBufferSize(params.channel_count) +
         Common::AlignUp((frame_size * params.channel_count) / (48'000 / params.sample_rate), 64) +
         0x600};
     shared_buffer_size = (std::max)(transfer_memory_size, required_size);
-    shared_buffer = std::make_unique<u8[]>(shared_buffer_size);
+    shared_buffer = std::make_unique<uint8_t[]>(shared_buffer_size);
     shared_memory_mapped = true;
 
     buffer_size =
@@ -71,10 +71,10 @@ Result OpusDecoder::Initialize(const OpusParametersEx& params,
 }
 
 Result OpusDecoder::Initialize(const OpusMultiStreamParametersEx& params,
-                               Kernel::KTransferMemory* transfer_memory, u64 transfer_memory_size) {
+                               Kernel::KTransferMemory* transfer_memory, uint64_t transfer_memory_size) {
     auto frame_size{params.use_large_frame_size ? 5760 : 1920};
     shared_buffer_size = transfer_memory_size;
-    shared_buffer = std::make_unique<u8[]>(shared_buffer_size);
+    shared_buffer = std::make_unique<uint8_t[]>(shared_buffer_size);
     shared_memory_mapped = true;
 
     buffer_size =
@@ -105,11 +105,11 @@ Result OpusDecoder::Initialize(const OpusMultiStreamParametersEx& params,
     R_SUCCEED();
 }
 
-Result OpusDecoder::DecodeInterleaved(u32* out_data_size, u64* out_time_taken,
-                                      u32* out_sample_count, std::span<const u8> input_data,
-                                      std::span<u8> output_data, bool reset) {
-    u32 out_samples;
-    u64 time_taken{};
+Result OpusDecoder::DecodeInterleaved(uint32_t* out_data_size, uint64_t* out_time_taken,
+                                      uint32_t* out_sample_count, std::span<const uint8_t> input_data,
+                                      std::span<uint8_t> output_data, bool reset) {
+    uint32_t out_samples;
+    uint64_t time_taken{};
 
     R_UNLESS(input_data.size_bytes() > sizeof(OpusPacketHeader), ResultInputDataTooSmall);
 
@@ -131,7 +131,7 @@ Result OpusDecoder::DecodeInterleaved(u32* out_data_size, u64* out_time_taken,
                                           channel_count, in_data.data(), header.size,
                                           shared_buffer.get(), time_taken, reset));
 
-    std::memcpy(output_data.data(), out_data.data(), out_samples * channel_count * sizeof(s16));
+    std::memcpy(output_data.data(), out_data.data(), out_samples * channel_count * sizeof(int16_t));
 
     *out_data_size = header.size + sizeof(OpusPacketHeader);
     *out_sample_count = out_samples;
@@ -141,18 +141,18 @@ Result OpusDecoder::DecodeInterleaved(u32* out_data_size, u64* out_time_taken,
     R_SUCCEED();
 }
 
-Result OpusDecoder::SetContext([[maybe_unused]] std::span<const u8> context) {
+Result OpusDecoder::SetContext([[maybe_unused]] std::span<const uint8_t> context) {
     R_SUCCEED_IF(shared_memory_mapped);
     shared_memory_mapped = true;
     R_RETURN(hardware_opus.MapMemory(shared_buffer.get(), shared_buffer_size));
 }
 
-Result OpusDecoder::DecodeInterleavedForMultiStream(u32* out_data_size, u64* out_time_taken,
-                                                    u32* out_sample_count,
-                                                    std::span<const u8> input_data,
-                                                    std::span<u8> output_data, bool reset) {
-    u32 out_samples;
-    u64 time_taken{};
+Result OpusDecoder::DecodeInterleavedForMultiStream(uint32_t* out_data_size, uint64_t* out_time_taken,
+                                                    uint32_t* out_sample_count,
+                                                    std::span<const uint8_t> input_data,
+                                                    std::span<uint8_t> output_data, bool reset) {
+    uint32_t out_samples;
+    uint64_t time_taken{};
 
     R_UNLESS(input_data.size_bytes() > sizeof(OpusPacketHeader), ResultInputDataTooSmall);
 
@@ -177,7 +177,7 @@ Result OpusDecoder::DecodeInterleavedForMultiStream(u32* out_data_size, u64* out
         out_samples, out_data.data(), out_data.size_bytes(), channel_count, in_data.data(),
         header.size, shared_buffer.get(), time_taken, reset));
 
-    std::memcpy(output_data.data(), out_data.data(), out_samples * channel_count * sizeof(s16));
+    std::memcpy(output_data.data(), out_data.data(), out_samples * channel_count * sizeof(int16_t));
 
     *out_data_size = header.size + sizeof(OpusPacketHeader);
     *out_sample_count = out_samples;

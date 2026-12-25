@@ -7,7 +7,7 @@
 
 #include "nxemu-audio/renderer/command/commands.h"
 #include "core/audio/renderer/performance/performance_manager.h"
-#include "yuzu_common/common_types.h"
+#include <cstdint>
 
 struct CommandListHeader;
 struct VoiceState;
@@ -47,15 +47,15 @@ public:
      * @param behavior - Used to check what features are enabled.
      * @param params    - Input rendering parameters for numbers of voices/mixes/sinks etc.
      */
-    static u64 CalculateCommandBufferSize(const BehaviorInfo& behavior,
+    static uint64_t CalculateCommandBufferSize(const BehaviorInfo& behavior,
                                           const AudioRendererParameterInternal& params) {
-        u64 size{0};
+        uint64_t size{0};
 
         // Effects
         size += params.effects * sizeof(EffectInfoBase);
 
         // Voices
-        u64 voice_size{0};
+        uint64_t voice_size{0};
         if (behavior.IsWaveBufferVer2Supported()) {
             voice_size = std::max(std::max(sizeof(AdpcmDataSourceVersion2Command),
                                            sizeof(PcmInt16DataSourceVersion2Command)),
@@ -119,7 +119,7 @@ public:
      * @param channel     - Channel index to generate the command into.
      */
     void GenerateDataSourceCommand(VoiceInfo& voice_info, const VoiceState& voice_state,
-                                   s8 channel);
+                                   int8_t channel);
 
     /**
      * Generate voice mixing commands.
@@ -135,10 +135,10 @@ public:
      * @param input_index      - Input mix buffer index.
      * @param node_id          - Node id of the voice this command is generated for.
      */
-    void GenerateVoiceMixCommand(std::span<const f32> mix_volumes,
-                                 std::span<const f32> prev_mix_volumes,
-                                 const VoiceState& voice_state, s16 output_index, s16 buffer_count,
-                                 s16 input_index, s32 node_id);
+    void GenerateVoiceMixCommand(std::span<const float> mix_volumes,
+                                 std::span<const float> prev_mix_volumes,
+                                 const VoiceState& voice_state, int16_t output_index, int16_t buffer_count,
+                                 int16_t input_index, int32_t node_id);
 
     /**
      * Generate a biquad filter command for a voice.
@@ -150,7 +150,7 @@ public:
      * @param node_id      - Node id of the voice this command is generated for.
      */
     void GenerateBiquadFilterCommandForVoice(VoiceInfo& voice_info, const VoiceState& voice_state,
-                                             s16 buffer_count, s8 channel, s32 node_id);
+                                             int16_t buffer_count, int8_t channel, int32_t node_id);
 
     /**
      * Generate commands for a voice.
@@ -172,8 +172,8 @@ public:
      * @param effect_info_base - BufferMixer effect info.
      * @param node_id          - Node id of the mix this command is generated for.
      */
-    void GenerateBufferMixerCommand(s16 buffer_offset, EffectInfoBase& effect_info_base,
-                                    s32 node_id);
+    void GenerateBufferMixerCommand(int16_t buffer_offset, EffectInfoBase& effect_info_base,
+                                    int32_t node_id);
 
     /**
      * Generate a delay effect command.
@@ -182,7 +182,7 @@ public:
      * @param effect_info_base - Delay effect info.
      * @param node_id          - Node id of the mix this command is generated for.
      */
-    void GenerateDelayCommand(s16 buffer_offset, EffectInfoBase& effect_info_base, s32 node_id);
+    void GenerateDelayCommand(int16_t buffer_offset, EffectInfoBase& effect_info_base, int32_t node_id);
 
     /**
      * Generate a reverb effect command.
@@ -192,7 +192,7 @@ public:
      * @param node_id                       - Node id of the mix this command is generated for.
      * @param long_size_pre_delay_supported - Use a longer pre-delay time before reverb starts.
      */
-    void GenerateReverbCommand(s16 buffer_offset, EffectInfoBase& effect_info_base, s32 node_id,
+    void GenerateReverbCommand(int16_t buffer_offset, EffectInfoBase& effect_info_base, int32_t node_id,
                                bool long_size_pre_delay_supported);
 
     /**
@@ -202,8 +202,8 @@ public:
      * @param effect_info   - I3DL2Reverb effect info.
      * @param node_id       - Node id of the mix this command is generated for.
      */
-    void GenerateI3dl2ReverbEffectCommand(s16 buffer_offset, EffectInfoBase& effect_info,
-                                          s32 node_id);
+    void GenerateI3dl2ReverbEffectCommand(int16_t buffer_offset, EffectInfoBase& effect_info,
+                                          int32_t node_id);
 
     /**
      * Generate an aux effect command.
@@ -212,7 +212,7 @@ public:
      * @param effect_info   - Aux effect info.
      * @param node_id       - Node id of the mix this command is generated for.
      */
-    void GenerateAuxCommand(s16 buffer_offset, EffectInfoBase& effect_info, s32 node_id);
+    void GenerateAuxCommand(int16_t buffer_offset, EffectInfoBase& effect_info, int32_t node_id);
 
     /**
      * Generate a biquad filter effect command.
@@ -221,8 +221,8 @@ public:
      * @param effect_info   - Aux effect info.
      * @param node_id       - Node id of the mix this command is generated for.
      */
-    void GenerateBiquadFilterEffectCommand(s16 buffer_offset, EffectInfoBase& effect_info,
-                                           s32 node_id);
+    void GenerateBiquadFilterEffectCommand(int16_t buffer_offset, EffectInfoBase& effect_info,
+                                           int32_t node_id);
 
     /**
      * Generate a light limiter effect command.
@@ -232,8 +232,8 @@ public:
      * @param node_id       - Node id of the mix this command is generated for.
      * @param effect_index  - Index for the statistics state.
      */
-    void GenerateLightLimiterEffectCommand(s16 buffer_offset, EffectInfoBase& effect_info,
-                                           s32 node_id, u32 effect_index);
+    void GenerateLightLimiterEffectCommand(int16_t buffer_offset, EffectInfoBase& effect_info,
+                                           int32_t node_id, uint32_t effect_index);
 
     /**
      * Generate a capture effect command.
@@ -243,7 +243,7 @@ public:
      * @param effect_info   - Capture effect info.
      * @param node_id       - Node id of the mix this command is generated for.
      */
-    void GenerateCaptureCommand(s16 buffer_offset, EffectInfoBase& effect_info, s32 node_id);
+    void GenerateCaptureCommand(int16_t buffer_offset, EffectInfoBase& effect_info, int32_t node_id);
 
     /**
      * Generate a compressor effect command.
@@ -252,7 +252,7 @@ public:
      * @param effect_info   - Compressor effect info.
      * @param node_id       - Node id of the mix this command is generated for.
      */
-    void GenerateCompressorCommand(s16 buffer_offset, EffectInfoBase& effect_info, s32 node_id);
+    void GenerateCompressorCommand(int16_t buffer_offset, EffectInfoBase& effect_info, int32_t node_id);
 
     /**
      * Generate all effect commands for a mix.
@@ -303,7 +303,7 @@ public:
      * @param buffer_offset - Base mix buffer offset to use.
      * @param sink_info     - Sink info to generate the commands from.
      */
-    void GenerateSinkCommand(s16 buffer_offset, SinkInfoBase& sink_info);
+    void GenerateSinkCommand(int16_t buffer_offset, SinkInfoBase& sink_info);
 
     /**
      * Generate a device sink command.
@@ -312,7 +312,7 @@ public:
      * @param buffer_offset - Base mix buffer offset to use.
      * @param sink_info     - Sink info to generate the commands from.
      */
-    void GenerateDeviceSinkCommand(s16 buffer_offset, SinkInfoBase& sink_info);
+    void GenerateDeviceSinkCommand(int16_t buffer_offset, SinkInfoBase& sink_info);
 
     /**
      * Generate a performance command.
@@ -322,7 +322,7 @@ public:
      * @param state           - Output state of the generated performance command
      * @param entry_addresses - Addresses to be written
      */
-    void GeneratePerformanceCommand(s32 node_id, PerformanceState state,
+    void GeneratePerformanceCommand(int32_t node_id, PerformanceState state,
                                     const PerformanceEntryAddresses& entry_addresses);
 
 private:

@@ -93,8 +93,8 @@ public:
     }
 
 private:
-    Result CreateNetworkService(OutInterface<ISfService> out_interface, u32 input,
-                                u64 reserved_input) {
+    Result CreateNetworkService(OutInterface<ISfService> out_interface, uint32_t input,
+                                uint64_t reserved_input) {
         LOG_WARNING(Service_LDN, "(STUBBED) called reserved_input={} input={}", reserved_input,
                     input);
 
@@ -103,7 +103,7 @@ private:
     }
 
     Result CreateNetworkServiceMonitor(OutInterface<ISfServiceMonitor> out_interface,
-                                       u64 reserved_input) {
+                                       uint64_t reserved_input) {
         LOG_WARNING(Service_LDN, "(STUBBED) called reserved_input={}", reserved_input);
 
         *out_interface = std::make_shared<ISfServiceMonitor>(system);
@@ -126,7 +126,7 @@ public:
     }
 
 private:
-    Result CreateMonitorService(OutInterface<ISfMonitorService> out_interface, u64 reserved_input) {
+    Result CreateMonitorService(OutInterface<ISfMonitorService> out_interface, uint64_t reserved_input) {
         LOG_INFO(Service_LDN, "called, reserved_input={}", reserved_input);
 
         *out_interface = std::make_shared<ISfMonitorService>(system);
