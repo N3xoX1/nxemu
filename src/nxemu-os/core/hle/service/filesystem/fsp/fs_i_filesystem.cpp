@@ -137,10 +137,22 @@ Result IFileSystem::GetEntryType(Out<uint32_t> out_type, const InLargeData<FileS
 
 Result IFileSystem::Commit()
 {
-    LOG_WARNING(Service_FS, "(STUBBED) called");
+    LOG_DEBUG(Service_FS, "called");
     NoteFileSystemWrite();
 
-    R_SUCCEED();
+    R_RETURN(backend->Commit());
+}
+
+Result IFileSystem::CommitWith(std::span<const std::shared_ptr<IFileSystem>> others)
+{
+    NoteFileSystemWrite();
+
+    std::vector<FileSys::Fsa::IFileSystem *> backends;
+    for (const std::shared_ptr<IFileSystem> & other : others)
+    {
+        backends.push_back(other->backend.get());
+    }
+    R_RETURN(backend->CommitWith(backends));
 }
 
 Result IFileSystem::GetFreeSpaceSize(Out<int64_t> out_size, const InLargeData<FileSys::Sf::Path, BufferAttr_HipcPointer> path)

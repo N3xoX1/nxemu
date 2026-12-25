@@ -3,6 +3,9 @@
 
 #pragma once
 
+#include <span>
+#include <vector>
+
 #include "core/file_sys/errors.h"
 #include "core/file_sys/fs_filesystem.h"
 #include "core/file_sys/fs_path.h"
@@ -99,7 +102,18 @@ public:
 
     Result Commit()
     {
-        R_RETURN(this->DoCommit());
+        R_RETURN(this->DoCommit({}));
+    }
+
+    // The changes of all of them, or of none.
+    Result CommitWith(std::span<IFileSystem * const> others)
+    {
+        std::vector<IVirtualDirectory *> directories;
+        for (const IFileSystem * const other : others)
+        {
+            directories.push_back(other->backend.Backing());
+        }
+        R_RETURN(this->DoCommit(directories));
     }
 
     Result GetFreeSpaceSize(int64_t * out, const Path & path)
@@ -200,10 +214,9 @@ private:
         R_RETURN(backend.OpenDirectory(out_directory, path.GetString()));
     }
 
-    Result DoCommit()
+    Result DoCommit(std::span<IVirtualDirectory * const> others)
     {
-        UNIMPLEMENTED();
-        R_SUCCEED();
+        R_RETURN(backend.Commit(others));
     }
 
     Result DoGetFreeSpaceSize(int64_t * out, const Path & path)

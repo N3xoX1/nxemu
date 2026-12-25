@@ -3,6 +3,9 @@
 
 #pragma once
 
+#include <memory>
+#include <span>
+
 #include "yuzu_common/common_funcs.h"
 #include "core/file_sys/fs_filesystem.h"
 #include "core/file_sys/fsa/fs_i_filesystem.h"
@@ -41,6 +44,9 @@ public:
     Result GetFileTimeStampRaw(Out<VirtualFileTimeStampRaw> out_timestamp,
                                const InLargeData<FileSys::Sf::Path, BufferAttr_HipcPointer> path);
     Result GetFileSystemAttribute(Out<FileSys::FileSystemAttribute> out_attribute);
+
+    // For IMultiCommitManager: the changes of all of them, or of none.
+    Result CommitWith(std::span<const std::shared_ptr<IFileSystem>> others);
 
 private:
     std::unique_ptr<FileSys::Fsa::IFileSystem> backend;
