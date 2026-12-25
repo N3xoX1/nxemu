@@ -1,0 +1,11 @@
+if(WIN32)
+    # The log writes the dump. Not nxemu_test_support, which replaces the log.
+    add_executable(test_crash_dump crash_dump_windows.cpp "${CMAKE_SOURCE_DIR}/tests/common/assert_stubs.cpp")
+    target_link_libraries(test_crash_dump PRIVATE yuzu_common fmt::fmt)
+else()
+    find_package(Threads REQUIRED)
+    add_executable(test_crash_dump crash_dump_signals.cpp "${CMAKE_SOURCE_DIR}/src/yuzu_common/crash_dump.cpp")
+    target_link_libraries(test_crash_dump PRIVATE Threads::Threads ${CMAKE_DL_LIBS})
+endif()
+target_include_directories(test_crash_dump PRIVATE "${CMAKE_SOURCE_DIR}/src")
+nxemu_unit_test(test_crash_dump LINUX)

@@ -38,6 +38,7 @@ add their executable targets as dependencies of `nxemu_unit_tests`.
 | Test | Checks |
 |---|---|
 | `test_conditional_engine` / `test_conditional_runtime` | Register/override/address transitions, deferred draw order, predicate lifetime and polarity, with fake GPU dependencies (ASan, UBSan); Python 3 extracts unchanged production methods |
+| `test_crash_dump` | Crashes child processes, then checks the file each one leaves: the exception of the minidump on Windows, for a bad access, a stack overflow, `abort()` and a C++ exception that is not caught; the signal, address and call stack of the report on Linux and macOS, for a bad access (also on another thread or passed on by a later handler), an abort and a stack overflow. The process still ends by its signal, only old files are removed and a crash is reported once |
 | `test_physical_devices` | Order of the GPUs shared by the interface, its settings and the renderer, whatever order the driver lists them in, against the former sort; lists that change or fail while they are read; the GPU chosen for the interface and its fallbacks |
 | `test_startup_guard` | After a start that failed, the next one goes without implicit Vulkan layers; they stay off if that works, and only for the same version |
 | `test_crash_log` | Windows: crashes a child process inside a system function, then checks that its log has the last message, the address and the call stack |

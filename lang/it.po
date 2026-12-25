@@ -4863,3 +4863,26 @@ msgstr "Se disattivata, giochi e applet possono usare Internet."
 #: src/nxemu/ui/emulation/emulator_session.cpp
 msgid "The GPU stopped responding, so the game was stopped. Start the game again."
 msgstr "La GPU ha smesso di rispondere. Il gioco è stato interrotto. Riavvialo."
+
+#: src/nxemu/ui/views/main_window.cpp
+msgid "&Crash Reports"
+msgstr "&Rapporti di arresto anomalo"
+
+#: src/nxemu/ui/ui_application.cpp
+msgid "Crash Report"
+msgstr "Rapporto di arresto anomalo"
+
+#. %1 is a file name.
+#: src/nxemu/ui/ui_application.cpp
+msgid ""
+"NXEmu crashed last time and saved the report %1.\n"
+"\n"
+"The report stays on this computer. It can help to fix the problem if you send it with the log, but may contain personal data such as your user name.\n"
+"\n"
+"Open its folder?"
+msgstr ""
+"L'ultima volta NXEmu si è arrestato in modo anomalo e ha salvato il rapporto %1.\n"
+"\n"
+"Il rapporto resta su questo computer. Può aiutare a risolvere il problema se lo invii con il registro, ma può contenere dati personali come il tuo nome utente.\n"
+"\n"
+"Aprire la sua cartella?"

@@ -4846,3 +4846,26 @@ msgstr "关闭后，游戏和小程序可访问互联网。"
 #: src/nxemu/ui/emulation/emulator_session.cpp
 msgid "The GPU stopped responding, so the game was stopped. Start the game again."
 msgstr "GPU 停止响应，游戏已停止。请重新启动游戏。"
+
+#: src/nxemu/ui/views/main_window.cpp
+msgid "&Crash Reports"
+msgstr "崩溃报告(&C)"
+
+#: src/nxemu/ui/ui_application.cpp
+msgid "Crash Report"
+msgstr "崩溃报告"
+
+#. %1 is a file name.
+#: src/nxemu/ui/ui_application.cpp
+msgid ""
+"NXEmu crashed last time and saved the report %1.\n"
+"\n"
+"The report stays on this computer. It can help to fix the problem if you send it with the log, but may contain personal data such as your user name.\n"
+"\n"
+"Open its folder?"
+msgstr ""
+"NXEmu 上次发生崩溃，并保存了报告 %1。\n"
+"\n"
+"报告只保留在此计算机上。将其与日志一起发送有助于解决问题，但其中可能包含用户名等个人数据。\n"
+"\n"
+"是否打开所在文件夹？"

@@ -1933,6 +1933,20 @@ msgid_plural "%n years ago"
 msgstr[0] ""
 msgstr[1] ""
 
+#. %1 is a file name.
+#: src/nxemu/ui/ui_application.cpp
+msgid ""
+"NXEmu crashed last time and saved the report %1.\n"
+"\n"
+"The report stays on this computer. It can help to fix the problem if you send it with the log, but may contain personal data such as your user name.\n"
+"\n"
+"Open its folder?"
+msgstr ""
+
+#: src/nxemu/ui/ui_application.cpp
+msgid "Crash Report"
+msgstr ""
+
 #: src/nxemu/ui/views/about_dialog.cpp
 #: src/android/app/src/main/jni/ui/ui_settings_pages.cpp
 msgid "Debug settings are already enabled."
@@ -2997,6 +3011,10 @@ msgstr ""
 
 #: src/nxemu/ui/views/main_window.cpp
 msgid "&Log Folder"
+msgstr ""
+
+#: src/nxemu/ui/views/main_window.cpp
+msgid "&Crash Reports"
 msgstr ""
 
 #: src/nxemu/ui/views/main_window.cpp

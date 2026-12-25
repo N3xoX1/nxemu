@@ -4863,3 +4863,26 @@ msgstr "Als dit uitstaat, kunnen games en applets internet gebruiken."
 #: src/nxemu/ui/emulation/emulator_session.cpp
 msgid "The GPU stopped responding, so the game was stopped. Start the game again."
 msgstr "De GPU reageerde niet meer. Het spel is gestopt. Start het opnieuw."
+
+#: src/nxemu/ui/views/main_window.cpp
+msgid "&Crash Reports"
+msgstr "&Crashrapporten"
+
+#: src/nxemu/ui/ui_application.cpp
+msgid "Crash Report"
+msgstr "Crashrapport"
+
+#. %1 is a file name.
+#: src/nxemu/ui/ui_application.cpp
+msgid ""
+"NXEmu crashed last time and saved the report %1.\n"
+"\n"
+"The report stays on this computer. It can help to fix the problem if you send it with the log, but may contain personal data such as your user name.\n"
+"\n"
+"Open its folder?"
+msgstr ""
+"NXEmu is de vorige keer gecrasht en heeft het rapport %1 opgeslagen.\n"
+"\n"
+"Het rapport blijft op deze computer. Het kan helpen het probleem op te lossen als je het samen met het logboek verstuurt, maar het kan persoonlijke gegevens bevatten, zoals je gebruikersnaam.\n"
+"\n"
+"De map openen?"

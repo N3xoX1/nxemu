@@ -28,6 +28,7 @@
 #include <nxemu-os/os_settings_identifiers.h>
 #include <string>
 #include <thread>
+#include <yuzu_common/crash_dump.h>
 #include <yuzu_common/fs/fs_paths.h>
 #include <yuzu_common/fs/path_util.h>
 #include <yuzu_common/logging/backend.h>
@@ -200,6 +201,23 @@ int RunListGames()
     std::cout << JsonStyledWriter().write(output);
     modules.ShutDown();
     return 0;
+}
+
+void ShowLastCrash(const UiNotification & notification)
+{
+    const std::filesystem::path dump = Common::TakeNewCrashDump(Common::FS::GetYuzuPath(Common::FS::YuzuPath::CrashDumpsDir));
+    if (dump.empty())
+    {
+        return;
+    }
+    const std::string name = Common::FS::PathToUTF8String(dump.filename());
+    LOG_INFO(Frontend, "Last crash: {}", name);
+    // Translators: %1 is a file name.
+    const std::string message = Tr("NXEmu crashed last time and saved the report %1.\n\nThe report stays on this computer. It can help to fix the problem if you send it with the log, but may contain personal data such as your user name.\n\nOpen its folder?", {name});
+    if (notification.Query(message.c_str(), Tr("Crash Report").c_str()) == NotificationResponse::Yes)
+    {
+        OpenDirectory(Common::FS::PathToUTF8String(dump.parent_path()));
+    }
 }
 
 // The window needs the GPU before the video module is loaded. Until then the settings store does not
@@ -381,7 +399,9 @@ int Run(UiNotification & notification, const CliOptions & options, StartupGuard 
         if (now - lastChange < kStillAfterMs || now - lastRender >= kStillFrameMs || KeepGraphicsBusy(window, session))
         {
             const bool shown = window.Render(mainWindow.GameArea());
-            if (lastRender == 0)
+            const bool firstRender = lastRender == 0;
+            lastRender = SDL_GetTicks();
+            if (firstRender)
             {
                 LOG_INFO(Frontend, "Startup: first frame {}", shown ? "shown" : "not shown");
                 startupGuard.Completed();
@@ -389,8 +409,12 @@ int Run(UiNotification & notification, const CliOptions & options, StartupGuard 
                 {
                     Common::Log::SetFlushEachEntry(false);
                 }
+                // Not over a game, nor for a frontend that starts one.
+                if (shown && !options.headless && !options.exitOnError && options.gamePath.empty())
+                {
+                    ShowLastCrash(notification);
+                }
             }
-            lastRender = SDL_GetTicks();
         }
         liveResize.busy = false;
     }
@@ -432,9 +456,15 @@ void ReportFailedStart()
 {
     const std::filesystem::path & logs = Common::FS::GetYuzuPath(Common::FS::YuzuPath::LogDir);
     const std::string directory = Common::FS::PathToUTF8String(logs);
-    const std::string message = "NXEmu did not finish starting last time. It now tries again with other Vulkan settings.\n\n"
-                                "If it closes again, please send the files " LOG_FILE " and " LOG_FILE ".old.txt from this folder:\n" +
-                                directory;
+    std::string message = "NXEmu did not finish starting last time. It now tries again with other Vulkan settings.\n\n"
+                          "If it closes again, please send the files " LOG_FILE " and " LOG_FILE ".old.txt from this folder:\n" +
+                          directory;
+    // Taken here, so that ShowLastCrash does not report the same crash again.
+    const std::filesystem::path dump = Common::TakeNewCrashDump(Common::FS::GetYuzuPath(Common::FS::YuzuPath::CrashDumpsDir));
+    if (!dump.empty())
+    {
+        message += "\n\nThis crash report can help too, but may contain personal data such as your user name:\n" + Common::FS::PathToUTF8String(dump);
+    }
     // There is no window yet, and a UiNotification answers no without one.
     const SDL_MessageBoxButtonData buttons[] = {
         {SDL_MESSAGEBOX_BUTTON_ESCAPEKEY_DEFAULT, 0, "Start NXEmu"},
@@ -464,6 +494,7 @@ int RunUiApplication(int argc, char ** argv, const CliOptions & options)
         return result;
     }
 
+    Common::PrepareCrashDumps(Common::FS::GetYuzuPath(Common::FS::YuzuPath::CrashDumpsDir), VER_FILE_VERSION_STR);
     int result = 1;
     // Until the first frame: a graphics driver that crashes takes the unwritten messages with it.
     Common::Log::SetFlushEachEntry(true);

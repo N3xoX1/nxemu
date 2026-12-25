@@ -4873,3 +4873,26 @@ msgstr "Ce fichier est destiné à un autre jeu."
 #: src/nxemu/ui/views/main_window.cpp
 msgid "This file is not a valid NXEmu CPU code file."
 msgstr "Ce fichier n'est pas un fichier de code CPU NXEmu valide."
+
+#: src/nxemu/ui/views/main_window.cpp
+msgid "&Crash Reports"
+msgstr "&Rapports de plantage"
+
+#: src/nxemu/ui/ui_application.cpp
+msgid "Crash Report"
+msgstr "Rapport de plantage"
+
+#. %1 is a file name.
+#: src/nxemu/ui/ui_application.cpp
+msgid ""
+"NXEmu crashed last time and saved the report %1.\n"
+"\n"
+"The report stays on this computer. It can help to fix the problem if you send it with the log, but may contain personal data such as your user name.\n"
+"\n"
+"Open its folder?"
+msgstr ""
+"NXEmu a planté la dernière fois et a enregistré le rapport %1.\n"
+"\n"
+"Le rapport reste sur cet ordinateur. Il peut aider à corriger le problème si vous l'envoyez avec le journal, mais peut contenir des données personnelles comme votre nom d'utilisateur.\n"
+"\n"
+"Ouvrir son dossier ?"
