@@ -33,7 +33,7 @@ void NpadAbstractSixAxisHandler::SetSixaxisResource(SixAxisResource* resource) {
 }
 
 Result NpadAbstractSixAxisHandler::IncrementRefCounter() {
-    if (ref_counter == std::numeric_limits<s32>::max() - 1) {
+    if (ref_counter == std::numeric_limits<int32_t>::max() - 1) {
         return ResultNpadHandlerOverflow;
     }
     ref_counter++;
@@ -48,7 +48,7 @@ Result NpadAbstractSixAxisHandler::DecrementRefCounter() {
     return ResultSuccess;
 }
 
-u64 NpadAbstractSixAxisHandler::IsFirmwareUpdateAvailable() {
+uint64_t NpadAbstractSixAxisHandler::IsFirmwareUpdateAvailable() {
     // TODO
     return false;
 }
@@ -67,7 +67,7 @@ Result NpadAbstractSixAxisHandler::UpdateSixAxisState() {
     return ResultSuccess;
 }
 
-Result NpadAbstractSixAxisHandler::UpdateSixAxisState(u64 aruid) {
+Result NpadAbstractSixAxisHandler::UpdateSixAxisState(uint64_t aruid) {
     NpadIdType npad_id = properties_handler->GetNpadId();
     auto* data = applet_resource_holder->applet_resource->GetAruidData(aruid);
     if (data == nullptr) {
@@ -79,7 +79,7 @@ Result NpadAbstractSixAxisHandler::UpdateSixAxisState(u64 aruid) {
     return ResultSuccess;
 }
 
-Result NpadAbstractSixAxisHandler::UpdateSixAxisState2(u64 aruid) {
+Result NpadAbstractSixAxisHandler::UpdateSixAxisState2(uint64_t aruid) {
     const auto npad_index = NpadIdTypeToIndex(properties_handler->GetNpadId());
     AruidData* aruid_data = applet_resource_holder->applet_resource->GetAruidData(aruid);
     if (aruid_data == nullptr) {
@@ -92,7 +92,7 @@ Result NpadAbstractSixAxisHandler::UpdateSixAxisState2(u64 aruid) {
 }
 
 void NpadAbstractSixAxisHandler::UpdateSixaxisInternalState(NpadSharedMemoryEntry& npad_entry,
-                                                            u64 aruid, bool is_sensor_enabled) {
+                                                            uint64_t aruid, bool is_sensor_enabled) {
     const Core::HID::NpadStyleTag style_tag{properties_handler->GetStyleSet(aruid)};
 
     if (!style_tag.palma) {

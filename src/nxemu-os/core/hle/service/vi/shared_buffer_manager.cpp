@@ -22,7 +22,7 @@ namespace Service::VI {
 namespace {
 
 Result AllocateSharedBufferMemory(std::unique_ptr<Kernel::KPageGroup>* out_page_group,
-                                  Core::System& system, u32 size) {
+                                  Core::System& system, uint32_t size) {
     using Core::Memory::YUZU_PAGESIZE;
 
     // Allocate memory for the system shared buffer.
@@ -40,8 +40,8 @@ Result AllocateSharedBufferMemory(std::unique_ptr<Kernel::KPageGroup>* out_page_
 
     // Initialize the shared buffer to transparent black.
     for (auto& block : *pg) {
-        u32* start = system.DeviceMemory().GetPointer<u32>(block.GetAddress());
-        u32* end = system.DeviceMemory().GetPointer<u32>(block.GetAddress() + block.GetSize());
+        uint32_t* start = system.DeviceMemory().GetPointer<uint32_t>(block.GetAddress());
+        uint32_t* end = system.DeviceMemory().GetPointer<uint32_t>(block.GetAddress() + block.GetSize());
 
         for (; start < end; start++) {
             *start = 0x00000000;
@@ -63,8 +63,8 @@ Result MapSharedBufferIntoProcessAddressSpace(Common::ProcessAddress* out_map_ad
     auto& page_table = process->GetKPageTable();
 
     // Get bounds of where mapping is possible.
-    const VAddr alias_code_begin = page_table.GetAliasCodeRegionStart().GetValue();
-    const VAddr alias_code_size = page_table.GetAliasCodeRegionSize() / YUZU_PAGESIZE;
+    const uint64_t alias_code_begin = page_table.GetAliasCodeRegionStart().GetValue();
+    const uint64_t alias_code_size = page_table.GetAliasCodeRegionSize() / YUZU_PAGESIZE;
     const auto state = Kernel::KMemoryState::IoMemory;
     const auto perm = Kernel::KMemoryPermission::UserReadWrite;
     std::mt19937_64 rng{process->GetRandomEntropy(0)};
@@ -87,7 +87,7 @@ Result MapSharedBufferIntoProcessAddressSpace(Common::ProcessAddress* out_map_ad
     R_SUCCEED();
 }
 
-Result CreateNvMapHandle(u32* out_nv_map_handle, Nvidia::Devices::nvmap& nvmap, u32 size,
+Result CreateNvMapHandle(uint32_t* out_nv_map_handle, Nvidia::Devices::nvmap& nvmap, uint32_t size,
                          Nvidia::DeviceFD nvmap_fd) {
     // Create a handle.
     Nvidia::Devices::nvmap::IocCreateParams create_params{
@@ -104,7 +104,7 @@ Result CreateNvMapHandle(u32* out_nv_map_handle, Nvidia::Devices::nvmap& nvmap, 
     R_SUCCEED();
 }
 
-Result FreeNvMapHandle(Nvidia::Devices::nvmap& nvmap, u32 handle, Nvidia::DeviceFD nvmap_fd) {
+Result FreeNvMapHandle(Nvidia::Devices::nvmap& nvmap, uint32_t handle, Nvidia::DeviceFD nvmap_fd) {
     // Free the handle.
     Nvidia::Devices::nvmap::IocFreeParams free_params{
         .handle = handle,
@@ -116,8 +116,8 @@ Result FreeNvMapHandle(Nvidia::Devices::nvmap& nvmap, u32 handle, Nvidia::Device
     R_SUCCEED();
 }
 
-Result AllocNvMapHandle(Nvidia::Devices::nvmap& nvmap, u32 handle, Common::ProcessAddress buffer,
-                        u32 size, Nvidia::DeviceFD nvmap_fd) {
+Result AllocNvMapHandle(Nvidia::Devices::nvmap& nvmap, uint32_t handle, Common::ProcessAddress buffer,
+                        uint32_t size, Nvidia::DeviceFD nvmap_fd) {
     // Assign the allocated memory to the handle.
     Nvidia::Devices::nvmap::IocAllocParams alloc_params{
         .handle = handle,
@@ -134,8 +134,8 @@ Result AllocNvMapHandle(Nvidia::Devices::nvmap& nvmap, u32 handle, Common::Proce
     R_SUCCEED();
 }
 
-Result AllocateHandleForBuffer(u32* out_handle, Nvidia::Module& nvdrv, Nvidia::DeviceFD nvmap_fd,
-                               Common::ProcessAddress buffer, u32 size) {
+Result AllocateHandleForBuffer(uint32_t* out_handle, Nvidia::Module& nvdrv, Nvidia::DeviceFD nvmap_fd,
+                               Common::ProcessAddress buffer, uint32_t size) {
     // Get the nvmap device.
     auto nvmap = nvdrv.GetDevice<Nvidia::Devices::nvmap>(nvmap_fd);
     ASSERT(nvmap != nullptr);
@@ -152,7 +152,7 @@ Result AllocateHandleForBuffer(u32* out_handle, Nvidia::Module& nvdrv, Nvidia::D
     R_RETURN(AllocNvMapHandle(*nvmap, *out_handle, buffer, size, nvmap_fd));
 }
 
-void FreeHandle(u32 handle, Nvidia::Module& nvdrv, Nvidia::DeviceFD nvmap_fd) {
+void FreeHandle(uint32_t handle, Nvidia::Module& nvdrv, Nvidia::DeviceFD nvmap_fd) {
     auto nvmap = nvdrv.GetDevice<Nvidia::Devices::nvmap>(nvmap_fd);
     ASSERT(nvmap != nullptr);
 
@@ -160,30 +160,30 @@ void FreeHandle(u32 handle, Nvidia::Module& nvdrv, Nvidia::DeviceFD nvmap_fd) {
 }
 
 constexpr auto SharedBufferBlockLinearFormat = android::PixelFormat::Rgba8888;
-constexpr u32 SharedBufferBlockLinearBpp = 4;
+constexpr uint32_t SharedBufferBlockLinearBpp = 4;
 
-constexpr u32 SharedBufferBlockLinearWidth = 1280;
-constexpr u32 SharedBufferBlockLinearHeight = 768;
-constexpr u32 SharedBufferBlockLinearStride =
+constexpr uint32_t SharedBufferBlockLinearWidth = 1280;
+constexpr uint32_t SharedBufferBlockLinearHeight = 768;
+constexpr uint32_t SharedBufferBlockLinearStride =
     SharedBufferBlockLinearWidth * SharedBufferBlockLinearBpp;
 
-constexpr u32 SharedBufferNumCaptureSlots = 3;
-constexpr u32 SharedBufferSlotsPerSession = 2;
-constexpr u32 SharedBufferNumSlots = 7;
+constexpr uint32_t SharedBufferNumCaptureSlots = 3;
+constexpr uint32_t SharedBufferSlotsPerSession = 2;
+constexpr uint32_t SharedBufferNumSlots = 7;
 
-constexpr u32 SharedBufferWidth = 1280;
-constexpr u32 SharedBufferHeight = 720;
-constexpr u32 SharedBufferAsync = false;
+constexpr uint32_t SharedBufferWidth = 1280;
+constexpr uint32_t SharedBufferHeight = 720;
+constexpr uint32_t SharedBufferAsync = false;
 
-constexpr u32 SharedBufferSlotSize =
+constexpr uint32_t SharedBufferSlotSize =
     SharedBufferBlockLinearWidth * SharedBufferBlockLinearHeight * SharedBufferBlockLinearBpp;
-constexpr u32 SharedBufferSize = SharedBufferSlotSize * SharedBufferNumSlots;
+constexpr uint32_t SharedBufferSize = SharedBufferSlotSize * SharedBufferNumSlots;
 
 constexpr SharedMemoryPoolLayout SharedBufferPoolLayout = [] {
     SharedMemoryPoolLayout layout{};
     layout.num_slots = SharedBufferNumSlots;
 
-    for (u32 i = 0; i < SharedBufferNumSlots; i++) {
+    for (uint32_t i = 0; i < SharedBufferNumSlots; i++) {
         layout.slots[i].buffer_offset = i * SharedBufferSlotSize;
         layout.slots[i].size = SharedBufferSlotSize;
         layout.slots[i].width = SharedBufferWidth;
@@ -193,26 +193,26 @@ constexpr SharedMemoryPoolLayout SharedBufferPoolLayout = [] {
     return layout;
 }();
 
-constexpr u32 GetCaptureSlot(CaptureKind kind) {
-    return static_cast<u32>(kind);
+constexpr uint32_t GetCaptureSlot(CaptureKind kind) {
+    return static_cast<uint32_t>(kind);
 }
-static_assert(static_cast<u32>(CaptureKind::CallerApplet) + 1 == SharedBufferNumCaptureSlots);
+static_assert(static_cast<uint32_t>(CaptureKind::CallerApplet) + 1 == SharedBufferNumCaptureSlots);
 
-constexpr u32 GetPresentationSlot(u32 producer_slot) {
+constexpr uint32_t GetPresentationSlot(uint32_t producer_slot) {
     return SharedBufferNumCaptureSlots + producer_slot;
 }
 
-constexpr u32 ColorOpaqueBlackRgba32 = 0xFF000000;
+constexpr uint32_t ColorOpaqueBlackRgba32 = 0xFF000000;
 
 template <typename F>
-void ForEachPoolChunk(Core::System& system, Kernel::KPageGroup& page_group, u64 offset, u64 size,
+void ForEachPoolChunk(Core::System& system, Kernel::KPageGroup& page_group, uint64_t offset, uint64_t size,
                       F&& writer) {
-    const u64 range_end = offset + size;
-    u64 pool_pos = 0;
+    const uint64_t range_end = offset + size;
+    uint64_t pool_pos = 0;
 
     for (auto& block : page_group) {
-        const u64 block_begin = pool_pos;
-        const u64 block_end = block_begin + block.GetSize();
+        const uint64_t block_begin = pool_pos;
+        const uint64_t block_end = block_begin + block.GetSize();
         pool_pos = block_end;
 
         if (block_end <= offset) {
@@ -222,10 +222,10 @@ void ForEachPoolChunk(Core::System& system, Kernel::KPageGroup& page_group, u64 
             break;
         }
 
-        const u64 chunk_begin = (std::max)(block_begin, offset);
-        const u64 chunk_end = (std::min)(block_end, range_end);
-        const u64 chunk_size = chunk_end - chunk_begin;
-        u8* const dst = system.DeviceMemory().GetPointer<u8>(block.GetAddress()) +
+        const uint64_t chunk_begin = (std::max)(block_begin, offset);
+        const uint64_t chunk_end = (std::min)(block_end, range_end);
+        const uint64_t chunk_size = chunk_end - chunk_begin;
+        uint8_t* const dst = system.DeviceMemory().GetPointer<uint8_t>(block.GetAddress()) +
                         (chunk_begin - block_begin);
 
         writer(dst, chunk_begin - offset, chunk_size);
@@ -233,8 +233,8 @@ void ForEachPoolChunk(Core::System& system, Kernel::KPageGroup& page_group, u64 
     }
 }
 
-void MakeGraphicBuffer(android::BufferQueueProducer& producer, u32 producer_slot, u32 pool_slot,
-                       u32 handle) {
+void MakeGraphicBuffer(android::BufferQueueProducer& producer, uint32_t producer_slot, uint32_t pool_slot,
+                       uint32_t handle) {
     auto buffer = std::make_shared<android::NvGraphicBuffer>();
     buffer->width = SharedBufferWidth;
     buffer->height = SharedBufferHeight;
@@ -254,13 +254,13 @@ SharedBufferManager::SharedBufferManager(Core::System& system, Container& contai
 
 SharedBufferManager::~SharedBufferManager() = default;
 
-Result SharedBufferManager::CreateSession(Kernel::KProcess* owner_process, u64* out_buffer_id,
-                                          u64* out_layer_handle, u64 display_id,
+Result SharedBufferManager::CreateSession(Kernel::KProcess* owner_process, uint64_t* out_buffer_id,
+                                          uint64_t* out_layer_handle, uint64_t display_id,
                                           bool enable_blending) {
     std::scoped_lock lk{m_guard};
 
     // Ensure we haven't already created.
-    const u64 aruid = owner_process->GetProcessId();
+    const uint64_t aruid = owner_process->GetProcessId();
     R_UNLESS(!m_sessions.contains(aruid), VI::ResultPermissionDenied);
 
     // Allocate memory for the shared buffer if needed.
@@ -275,10 +275,10 @@ Result SharedBufferManager::CreateSession(Kernel::KProcess* owner_process, u64* 
         m_display_id = display_id;
 
         // Capture slots start as opaque black, matching Eden/Horizon transition-buffer behavior.
-        for (u32 slot = 0; slot < SharedBufferNumCaptureSlots; slot++) {
-            ForEachPoolChunk(m_system, *m_buffer_page_group, u64{slot} * SharedBufferSlotSize,
-                             SharedBufferSlotSize, [](u8* dst, u64, u64 length) {
-                                 std::fill_n(reinterpret_cast<u32*>(dst), length / sizeof(u32),
+        for (uint32_t slot = 0; slot < SharedBufferNumCaptureSlots; slot++) {
+            ForEachPoolChunk(m_system, *m_buffer_page_group, uint64_t{slot} * SharedBufferSlotSize,
+                             SharedBufferSlotSize, [](uint8_t* dst, uint64_t, uint64_t length) {
+                                 std::fill_n(reinterpret_cast<uint32_t*>(dst), length / sizeof(uint32_t),
                                              ColorOpaqueBlackRgba32);
                              });
         }
@@ -302,7 +302,7 @@ Result SharedBufferManager::CreateSession(Kernel::KProcess* owner_process, u64* 
                                   session.nvmap_fd, map_address, SharedBufferSize));
 
     // Create and open a layer for the display.
-    s32 producer_binder_id;
+    int32_t producer_binder_id;
     R_TRY(m_container.CreateStrayLayer(std::addressof(producer_binder_id),
                                        std::addressof(session.layer_id), display_id));
 
@@ -312,7 +312,7 @@ Result SharedBufferManager::CreateSession(Kernel::KProcess* owner_process, u64* 
     // Get the producer and set preallocated buffers.
     std::shared_ptr<android::BufferQueueProducer> producer;
     R_TRY(m_container.GetLayerProducerHandle(std::addressof(producer), session.layer_id));
-    for (u32 i = 0; i < SharedBufferSlotsPerSession; i++) {
+    for (uint32_t i = 0; i < SharedBufferSlotsPerSession; i++) {
         MakeGraphicBuffer(*producer, i, GetPresentationSlot(i), session.buffer_nvmap_handle);
     }
 
@@ -331,7 +331,7 @@ void SharedBufferManager::DestroySession(Kernel::KProcess* owner_process) {
         return;
     }
 
-    const u64 aruid = owner_process->GetProcessId();
+    const uint64_t aruid = owner_process->GetProcessId();
     const auto it = m_sessions.find(aruid);
     if (it == m_sessions.end()) {
         return;
@@ -356,11 +356,11 @@ void SharedBufferManager::DestroySession(Kernel::KProcess* owner_process) {
     m_sessions.erase(it);
 }
 
-Result SharedBufferManager::GetSharedBufferMemoryHandleId(u64* out_buffer_size,
-                                                          s32* out_nvmap_handle,
+Result SharedBufferManager::GetSharedBufferMemoryHandleId(uint64_t* out_buffer_size,
+                                                          int32_t* out_nvmap_handle,
                                                           SharedMemoryPoolLayout* out_pool_layout,
-                                                          u64 buffer_id,
-                                                          u64 applet_resource_user_id) {
+                                                          uint64_t buffer_id,
+                                                          uint64_t applet_resource_user_id) {
     std::scoped_lock lk{m_guard};
 
     R_UNLESS(m_buffer_id > 0, VI::ResultNotFound);
@@ -375,48 +375,48 @@ Result SharedBufferManager::GetSharedBufferMemoryHandleId(u64* out_buffer_size,
 }
 
 Result SharedBufferManager::AcquireSharedFrameBuffer(android::Fence* out_fence,
-                                                     std::array<s32, 4>& out_slot_indexes,
-                                                     s64* out_target_slot, u64 layer_id) {
+                                                     std::array<int32_t, 4>& out_slot_indexes,
+                                                     int64_t* out_target_slot, uint64_t layer_id) {
     // Get the producer.
     std::shared_ptr<android::BufferQueueProducer> producer;
     R_TRY(m_container.GetLayerProducerHandle(std::addressof(producer), layer_id));
 
     // Get the next buffer from the producer.
-    s32 slot;
+    int32_t slot;
     R_UNLESS(producer->DequeueBuffer(std::addressof(slot), out_fence, SharedBufferAsync != 0,
                                      SharedBufferWidth, SharedBufferHeight,
                                      SharedBufferBlockLinearFormat, 0) == android::Status::NoError,
              VI::ResultOperationFailed);
 
     // Assign remaining outputs.
-    *out_target_slot = static_cast<s64>(GetPresentationSlot(static_cast<u32>(slot)));
-    out_slot_indexes = {static_cast<s32>(GetPresentationSlot(0)),
-                        static_cast<s32>(GetPresentationSlot(1)), -1, -1};
+    *out_target_slot = static_cast<int64_t>(GetPresentationSlot(static_cast<uint32_t>(slot)));
+    out_slot_indexes = {static_cast<int32_t>(GetPresentationSlot(0)),
+                        static_cast<int32_t>(GetPresentationSlot(1)), -1, -1};
 
     // We succeeded.
     R_SUCCEED();
 }
 
 Result SharedBufferManager::PresentSharedFrameBuffer(android::Fence fence,
-                                                     Common::Rectangle<s32> crop_region,
-                                                     u32 transform, s32 swap_interval, u64 layer_id,
-                                                     s64 slot) {
+                                                     Common::Rectangle<int32_t> crop_region,
+                                                     uint32_t transform, int32_t swap_interval, uint64_t layer_id,
+                                                     int64_t slot) {
     // Get the producer.
     std::shared_ptr<android::BufferQueueProducer> producer;
     R_TRY(m_container.GetLayerProducerHandle(std::addressof(producer), layer_id));
 
-    const s64 producer_slot = slot - static_cast<s64>(SharedBufferNumCaptureSlots);
+    const int64_t producer_slot = slot - static_cast<int64_t>(SharedBufferNumCaptureSlots);
     R_UNLESS(producer_slot >= 0 && producer_slot < SharedBufferSlotsPerSession,
              VI::ResultOperationFailed);
 
     // Request to queue the buffer.
     std::shared_ptr<android::GraphicBuffer> buffer;
-    R_UNLESS(producer->RequestBuffer(static_cast<s32>(producer_slot), std::addressof(buffer)) ==
+    R_UNLESS(producer->RequestBuffer(static_cast<int32_t>(producer_slot), std::addressof(buffer)) ==
                  android::Status::NoError,
              VI::ResultOperationFailed);
 
     ON_RESULT_FAILURE {
-        producer->CancelBuffer(static_cast<s32>(producer_slot), fence);
+        producer->CancelBuffer(static_cast<int32_t>(producer_slot), fence);
     };
 
     // Queue the buffer to the producer.
@@ -426,7 +426,7 @@ Result SharedBufferManager::PresentSharedFrameBuffer(android::Fence fence,
     input.fence = fence;
     input.transform = static_cast<android::NativeWindowTransform>(transform);
     input.swap_interval = swap_interval;
-    R_UNLESS(producer->QueueBuffer(static_cast<s32>(producer_slot), input, std::addressof(output)) ==
+    R_UNLESS(producer->QueueBuffer(static_cast<int32_t>(producer_slot), input, std::addressof(output)) ==
                  android::Status::NoError,
              VI::ResultOperationFailed);
 
@@ -434,24 +434,24 @@ Result SharedBufferManager::PresentSharedFrameBuffer(android::Fence fence,
     R_SUCCEED();
 }
 
-Result SharedBufferManager::CancelSharedFrameBuffer(u64 layer_id, s64 slot) {
+Result SharedBufferManager::CancelSharedFrameBuffer(uint64_t layer_id, int64_t slot) {
     // Get the producer.
     std::shared_ptr<android::BufferQueueProducer> producer;
     R_TRY(m_container.GetLayerProducerHandle(std::addressof(producer), layer_id));
 
-    const s64 producer_slot = slot - static_cast<s64>(SharedBufferNumCaptureSlots);
+    const int64_t producer_slot = slot - static_cast<int64_t>(SharedBufferNumCaptureSlots);
     R_UNLESS(producer_slot >= 0 && producer_slot < SharedBufferSlotsPerSession,
              VI::ResultOperationFailed);
 
     // Cancel.
-    producer->CancelBuffer(static_cast<s32>(producer_slot), android::Fence::NoFence());
+    producer->CancelBuffer(static_cast<int32_t>(producer_slot), android::Fence::NoFence());
 
     // We succeeded.
     R_SUCCEED();
 }
 
 Result SharedBufferManager::GetSharedFrameBufferAcquirableEvent(Kernel::KReadableEvent** out_event,
-                                                                u64 layer_id) {
+                                                                uint64_t layer_id) {
     // Get the producer.
     std::shared_ptr<android::BufferQueueProducer> producer;
     R_TRY(m_container.GetLayerProducerHandle(std::addressof(producer), layer_id));
@@ -463,48 +463,48 @@ Result SharedBufferManager::GetSharedFrameBufferAcquirableEvent(Kernel::KReadabl
     R_SUCCEED();
 }
 
-Result SharedBufferManager::WriteAppletCaptureBuffer(bool* out_was_written, s32* out_layer_index,
+Result SharedBufferManager::WriteAppletCaptureBuffer(bool* out_was_written, int32_t* out_layer_index,
                                                        CaptureKind kind) {
     std::scoped_lock lk{m_guard};
     R_UNLESS(m_buffer_page_group != nullptr, VI::ResultNotFound);
 
     IVideo& video = m_system.GetVideo();
     const uint32_t capture_size = video.GetAppletCaptureBuffer(nullptr, 0);
-    const u32 slot = GetCaptureSlot(kind);
+    const uint32_t slot = GetCaptureSlot(kind);
 
     if (capture_size < SharedBufferSlotSize) {
         *out_was_written = false;
-        *out_layer_index = static_cast<s32>(slot);
+        *out_layer_index = static_cast<int32_t>(slot);
         R_SUCCEED();
     }
 
-    std::vector<u8> capture_buffer(capture_size);
+    std::vector<uint8_t> capture_buffer(capture_size);
     video.GetAppletCaptureBuffer(capture_buffer.data(), capture_size);
 
-    ForEachPoolChunk(m_system, *m_buffer_page_group, u64{slot} * SharedBufferSlotSize,
-                     SharedBufferSlotSize, [&](u8* dst, u64 src_offset, u64 length) {
+    ForEachPoolChunk(m_system, *m_buffer_page_group, uint64_t{slot} * SharedBufferSlotSize,
+                     SharedBufferSlotSize, [&](uint8_t* dst, uint64_t src_offset, uint64_t length) {
                          std::memcpy(dst, capture_buffer.data() + src_offset, length);
                      });
 
     *out_was_written = true;
-    *out_layer_index = static_cast<s32>(slot);
+    *out_layer_index = static_cast<int32_t>(slot);
     R_SUCCEED();
 }
 
-Result SharedBufferManager::ClearAppletCaptureBuffer(s32 layer_index, u32 color) {
+Result SharedBufferManager::ClearAppletCaptureBuffer(int32_t layer_index, uint32_t color) {
     std::scoped_lock lk{m_guard};
     R_UNLESS(m_buffer_page_group != nullptr, VI::ResultNotFound);
 
-    if (layer_index < 0 || layer_index >= static_cast<s32>(SharedBufferNumCaptureSlots)) {
+    if (layer_index < 0 || layer_index >= static_cast<int32_t>(SharedBufferNumCaptureSlots)) {
         LOG_WARNING(Service_VI, "Couldn't clear non-capture slot {}", layer_index);
         R_SUCCEED();
     }
 
     ForEachPoolChunk(m_system, *m_buffer_page_group,
-                     u64{static_cast<u32>(layer_index)} * SharedBufferSlotSize,
-                     SharedBufferSlotSize, [&](u8* dst, u64, u64 length) {
-                         ASSERT(length % sizeof(u32) == 0);
-                         std::fill_n(reinterpret_cast<u32*>(dst), length / sizeof(u32), color);
+                     uint64_t{static_cast<uint32_t>(layer_index)} * SharedBufferSlotSize,
+                     SharedBufferSlotSize, [&](uint8_t* dst, uint64_t, uint64_t length) {
+                         ASSERT(length % sizeof(uint32_t) == 0);
+                         std::fill_n(reinterpret_cast<uint32_t*>(dst), length / sizeof(uint32_t), color);
                      });
 
     R_SUCCEED();

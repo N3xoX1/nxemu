@@ -2,13 +2,13 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 
 #include "common/bit_field.h"
-#include "yuzu_common/common_types.h"
+#include <cstdint>
 #include "yuzu_shader_recompiler/frontend/ir/modifiers.h"
 #include "yuzu_shader_recompiler/frontend/maxwell/translate/impl/impl.h"
 
 namespace Shader::Maxwell {
 namespace {
-enum class Type : u64 {
+enum class Type : uint64_t {
     _1D,
     BUFFER_1D,
     ARRAY_1D,
@@ -17,7 +17,7 @@ enum class Type : u64 {
     _3D,
 };
 
-enum class Size : u64 {
+enum class Size : uint64_t {
     U32,
     S32,
     U64,
@@ -28,7 +28,7 @@ enum class Size : u64 {
     SD64,
 };
 
-enum class AtomicOp : u64 {
+enum class AtomicOp : uint64_t {
     ADD,
     MIN,
     MAX,
@@ -40,7 +40,7 @@ enum class AtomicOp : u64 {
     EXCH,
 };
 
-enum class Clamp : u64 {
+enum class Clamp : uint64_t {
     IGN,
     Default,
     TRAP,
@@ -138,7 +138,7 @@ bool IsSizeInt32(Size size) {
 
 void ImageAtomOp(TranslatorVisitor& v, IR::Reg dest_reg, IR::Reg operand_reg, IR::Reg coord_reg,
                  IR::Reg bindless_reg, AtomicOp op, Clamp clamp, Size size, Type type,
-                 u64 bound_offset, bool is_bindless, bool write_result) {
+                 uint64_t bound_offset, bool is_bindless, bool write_result) {
     if (clamp != Clamp::IGN) {
         throw NotImplementedException("Clamp {}", clamp);
     }
@@ -151,7 +151,7 @@ void ImageAtomOp(TranslatorVisitor& v, IR::Reg dest_reg, IR::Reg operand_reg, IR
     const IR::Value coords{MakeCoords(v, coord_reg, type)};
 
     const IR::U32 handle{is_bindless != 0 ? v.X(bindless_reg)
-                                          : v.ir.Imm32(static_cast<u32>(bound_offset * 4))};
+                                          : v.ir.Imm32(static_cast<uint32_t>(bound_offset * 4))};
     IR::TextureInstInfo info{};
     info.type.Assign(tex_type);
     info.image_format.Assign(format);
@@ -166,10 +166,10 @@ void ImageAtomOp(TranslatorVisitor& v, IR::Reg dest_reg, IR::Reg operand_reg, IR
 }
 } // Anonymous namespace
 
-void TranslatorVisitor::SUATOM(u64 insn) {
+void TranslatorVisitor::SUATOM(uint64_t insn) {
     union {
-        u64 raw;
-        BitField<54, 1, u64> is_bindless;
+        uint64_t raw;
+        BitField<54, 1, uint64_t> is_bindless;
         BitField<29, 4, AtomicOp> op;
         BitField<33, 3, Type> type;
         BitField<51, 3, Size> size;
@@ -177,7 +177,7 @@ void TranslatorVisitor::SUATOM(u64 insn) {
         BitField<0, 8, IR::Reg> dest_reg;
         BitField<8, 8, IR::Reg> coord_reg;
         BitField<20, 8, IR::Reg> operand_reg;
-        BitField<36, 13, u64> bound_offset;    // !is_bindless
+        BitField<36, 13, uint64_t> bound_offset;    // !is_bindless
         BitField<39, 8, IR::Reg> bindless_reg; // is_bindless
     } const suatom{insn};
 
@@ -186,18 +186,18 @@ void TranslatorVisitor::SUATOM(u64 insn) {
                 suatom.is_bindless != 0, true);
 }
 
-void TranslatorVisitor::SURED(u64 insn) {
+void TranslatorVisitor::SURED(uint64_t insn) {
     union {
-        u64 raw;
-        BitField<51, 1, u64> is_bound;
+        uint64_t raw;
+        BitField<51, 1, uint64_t> is_bound;
         BitField<24, 3, AtomicOp> op;
-        BitField<23, 1, u64> byte_address;
+        BitField<23, 1, uint64_t> byte_address;
         BitField<33, 3, Type> type;
         BitField<20, 3, Size> size;
         BitField<49, 2, Clamp> clamp;
         BitField<0, 8, IR::Reg> operand_reg;
         BitField<8, 8, IR::Reg> coord_reg;
-        BitField<36, 13, u64> bound_offset;    // is_bound
+        BitField<36, 13, uint64_t> bound_offset;    // is_bound
         BitField<39, 8, IR::Reg> bindless_reg; // !is_bound
     } const sured{insn};
     if (sured.byte_address != 0) {

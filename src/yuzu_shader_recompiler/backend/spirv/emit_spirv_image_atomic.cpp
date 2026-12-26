@@ -23,7 +23,7 @@ Id Image(EmitContext& ctx, IR::TextureInstInfo info, bool size_view = false) {
 }
 
 std::pair<Id, Id> AtomicArgs(EmitContext& ctx) {
-    const Id scope{ctx.Const(static_cast<u32>(spv::Scope::Device))};
+    const Id scope{ctx.Const(static_cast<uint32_t>(spv::Scope::Device))};
     const Id semantics{ctx.u32_zero_value};
     return {scope, semantics};
 }

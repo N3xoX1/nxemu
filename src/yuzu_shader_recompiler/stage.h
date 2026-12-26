@@ -3,11 +3,11 @@
 
 #pragma once
 
-#include "yuzu_common/common_types.h"
+#include <cstdint>
 
 namespace Shader {
 
-enum class Stage : u32 {
+enum class Stage : uint32_t {
     VertexB,
     TessellationControl,
     TessellationEval,
@@ -18,7 +18,7 @@ enum class Stage : u32 {
 
     VertexA,
 };
-constexpr u32 MaxStageTypes = 6;
+constexpr uint32_t MaxStageTypes = 6;
 
 [[nodiscard]] constexpr Stage StageFromIndex(size_t index) noexcept {
     return static_cast<Stage>(static_cast<size_t>(Stage::VertexB) + index);

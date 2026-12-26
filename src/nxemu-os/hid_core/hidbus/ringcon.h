@@ -6,7 +6,7 @@
 #include <array>
 #include <span>
 
-#include "yuzu_common/common_types.h"
+#include <cstdint>
 #include "hid_core/hidbus/hidbus_base.h"
 
 namespace Core::HID {
@@ -28,22 +28,22 @@ public:
     void OnUpdate() override;
 
     // Returns the device ID of the joycon
-    u8 GetDeviceId() const override;
+    uint8_t GetDeviceId() const override;
 
     // Assigns a command from data
-    bool SetCommand(std::span<const u8> data) override;
+    bool SetCommand(std::span<const uint8_t> data) override;
 
     // Returns a reply from a command
-    u64 GetReply(std::span<u8> data) const override;
+    uint64_t GetReply(std::span<uint8_t> data) const override;
 
 private:
     // These values are obtained from a real ring controller
-    static constexpr s16 idle_value = 2280;
-    static constexpr s16 idle_deadzone = 120;
-    static constexpr s16 range = 2500;
+    static constexpr int16_t idle_value = 2280;
+    static constexpr int16_t idle_deadzone = 120;
+    static constexpr int16_t range = 2500;
 
     // Most missing command names are leftovers from other firmware versions
-    enum class RingConCommands : u32 {
+    enum class RingConCommands : uint32_t {
         GetFirmwareVersion = 0x00020000,
         ReadId = 0x00020100,
         JoyPolling = 0x00020101,
@@ -68,15 +68,15 @@ private:
         Error = 0xFFFFFFFF,
     };
 
-    enum class DataValid : u32 {
+    enum class DataValid : uint32_t {
         Valid,
         BadCRC,
         Cal,
     };
 
     struct FirmwareVersion {
-        u8 sub;
-        u8 main;
+        uint8_t sub;
+        uint8_t main;
     };
     static_assert(sizeof(FirmwareVersion) == 0x2, "FirmwareVersion is an invalid size");
 
@@ -89,8 +89,8 @@ private:
     static_assert(sizeof(FactoryCalibration) == 0x10, "FactoryCalibration is an invalid size");
 
     struct CalibrationValue {
-        s16 value;
-        u16 crc;
+        int16_t value;
+        uint16_t crc;
     };
     static_assert(sizeof(CalibrationValue) == 0x4, "CalibrationValue is an invalid size");
 
@@ -119,7 +119,7 @@ private:
 
     struct Cmd020105Reply {
         DataValid status;
-        u8 data;
+        uint8_t data;
         INSERT_PADDING_BYTES(0x3);
     };
     static_assert(sizeof(Cmd020105Reply) == 0x8, "Cmd020105Reply is an invalid size");
@@ -131,14 +131,14 @@ private:
 
     struct GetThreeByteReply {
         DataValid status;
-        std::array<u8, 3> data;
-        u8 crc;
+        std::array<uint8_t, 3> data;
+        uint8_t crc;
     };
     static_assert(sizeof(GetThreeByteReply) == 0x8, "GetThreeByteReply is an invalid size");
 
     struct ReadUnkCalReply {
         DataValid status;
-        u16 data;
+        uint16_t data;
         INSERT_PADDING_BYTES(0x2);
     };
     static_assert(sizeof(ReadUnkCalReply) == 0x8, "ReadUnkCalReply is an invalid size");
@@ -158,12 +158,12 @@ private:
 
     struct ReadIdReply {
         DataValid status;
-        u16 id_l_x0;
-        u16 id_l_x0_2;
-        u16 id_l_x4;
-        u16 id_h_x0;
-        u16 id_h_x0_2;
-        u16 id_h_x4;
+        uint16_t id_l_x0;
+        uint16_t id_l_x0_2;
+        uint16_t id_l_x4;
+        uint16_t id_h_x0;
+        uint16_t id_h_x0_2;
+        uint16_t id_h_x4;
     };
     static_assert(sizeof(ReadIdReply) == 0x10, "ReadIdReply is an invalid size");
 
@@ -184,54 +184,54 @@ private:
     RingConData GetSensorValue() const;
 
     // Returns 8 byte reply with firmware version
-    u64 GetFirmwareVersionReply(std::span<u8> out_data) const;
+    uint64_t GetFirmwareVersionReply(std::span<uint8_t> out_data) const;
 
     // Returns 16 byte reply with ID values
-    u64 GetReadIdReply(std::span<u8> out_data) const;
+    uint64_t GetReadIdReply(std::span<uint8_t> out_data) const;
 
     // (STUBBED) Returns 8 byte reply
-    u64 GetC020105Reply(std::span<u8> out_data) const;
+    uint64_t GetC020105Reply(std::span<uint8_t> out_data) const;
 
     // (STUBBED) Returns 8 byte empty reply
-    u64 GetReadUnkCalReply(std::span<u8> out_data) const;
+    uint64_t GetReadUnkCalReply(std::span<uint8_t> out_data) const;
 
     // Returns 20 byte reply with factory calibration values
-    u64 GetReadFactoryCalReply(std::span<u8> out_data) const;
+    uint64_t GetReadFactoryCalReply(std::span<uint8_t> out_data) const;
 
     // Returns 20 byte reply with user calibration values
-    u64 GetReadUserCalReply(std::span<u8> out_data) const;
+    uint64_t GetReadUserCalReply(std::span<uint8_t> out_data) const;
 
     // Returns 8 byte reply
-    u64 GetReadRepCountReply(std::span<u8> out_data) const;
+    uint64_t GetReadRepCountReply(std::span<uint8_t> out_data) const;
 
     // Returns 8 byte reply
-    u64 GetReadTotalPushCountReply(std::span<u8> out_data) const;
+    uint64_t GetReadTotalPushCountReply(std::span<uint8_t> out_data) const;
 
     // Returns 8 byte reply
-    u64 GetResetRepCountReply(std::span<u8> out_data) const;
+    uint64_t GetResetRepCountReply(std::span<uint8_t> out_data) const;
 
     // Returns 4 byte save data reply
-    u64 GetSaveDataReply(std::span<u8> out_data) const;
+    uint64_t GetSaveDataReply(std::span<uint8_t> out_data) const;
 
     // Returns 8 byte error reply
-    u64 GetErrorReply(std::span<u8> out_data) const;
+    uint64_t GetErrorReply(std::span<uint8_t> out_data) const;
 
     // Returns 8 bit redundancy check from provided data
-    u8 GetCrcValue(const std::vector<u8>& data) const;
+    uint8_t GetCrcValue(const std::vector<uint8_t>& data) const;
 
-    // Converts structs to an u8 vector equivalent
+    // Converts structs to a uint8_t vector equivalent
     template <typename T>
-    u64 GetData(const T& reply, std::span<u8> out_data) const;
+    uint64_t GetData(const T& reply, std::span<uint8_t> out_data) const;
 
     RingConCommands command{RingConCommands::Error};
 
     // These counters are used in multitasking mode while the switch is sleeping
     // Total steps taken
-    u8 total_rep_count = 0;
+    uint8_t total_rep_count = 0;
     // Total times the ring was pushed
-    u8 total_push_count = 0;
+    uint8_t total_push_count = 0;
 
-    const u8 device_id = 0x20;
+    const uint8_t device_id = 0x20;
     const FirmwareVersion version = {
         .sub = 0x0,
         .main = 0x2c,

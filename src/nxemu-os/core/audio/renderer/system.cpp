@@ -37,20 +37,20 @@
 
 namespace AudioCore::Renderer {
 
-u64 System::GetWorkBufferSize(const AudioRendererParameterInternal& params) {
+uint64_t System::GetWorkBufferSize(const AudioRendererParameterInternal& params) {
     BehaviorInfo behavior;
     behavior.SetUserLibRevision(params.revision);
 
-    u64 size{0};
+    uint64_t size{0};
 
-    size += Common::AlignUp(params.mixes * sizeof(s32), 0x40);
-    size += params.sub_mixes * MaxEffects * sizeof(s32);
+    size += Common::AlignUp(params.mixes * sizeof(int32_t), 0x40);
+    size += params.sub_mixes * MaxEffects * sizeof(int32_t);
     size += (params.sub_mixes + 1) * sizeof(MixInfo);
     size += params.voices * (sizeof(VoiceInfo) + sizeof(VoiceChannelResource) + sizeof(VoiceState));
     size += Common::AlignUp((params.sub_mixes + 1) * sizeof(MixInfo*), 0x10);
     size += Common::AlignUp(params.voices * sizeof(VoiceInfo*), 0x10);
-    size += Common::AlignUp(((params.sinks + params.sub_mixes) * TargetSampleCount * sizeof(s32) +
-                             params.sample_count * sizeof(s32)) *
+    size += Common::AlignUp(((params.sinks + params.sub_mixes) * TargetSampleCount * sizeof(int32_t) +
+                             params.sample_count * sizeof(int32_t)) *
                                 (params.mixes + MaxChannels),
                             0x40);
 
@@ -100,9 +100,9 @@ System::System(Core::System& core_, Kernel::KEvent* adsp_rendered_event_)
       adsp_rendered_event{adsp_rendered_event_} {}
 
 Result System::Initialize(const AudioRendererParameterInternal& params,
-                          Kernel::KTransferMemory* transfer_memory, u64 transfer_memory_size,
-                          Kernel::KProcess* process_handle_, u64 applet_resource_user_id_,
-                          s32 session_id_) {
+                          Kernel::KTransferMemory* transfer_memory, uint64_t transfer_memory_size,
+                          Kernel::KProcess* process_handle_, uint64_t applet_resource_user_id_,
+                          int32_t session_id_) {
     if (!CheckValidRevision(params.revision)) {
         return Service::Audio::ResultInvalidRevision;
     }
@@ -127,7 +127,7 @@ Result System::Initialize(const AudioRendererParameterInternal& params,
 
     sample_rate = params.sample_rate;
     sample_count = params.sample_count;
-    mix_buffer_count = static_cast<s16>(params.mixes);
+    mix_buffer_count = static_cast<int16_t>(params.mixes);
     voice_channels = MaxChannels;
     upsampler_count = params.sinks + params.sub_mixes;
     memory_pool_count = params.effects + params.voices * MaxWaveBuffers;
@@ -138,7 +138,7 @@ Result System::Initialize(const AudioRendererParameterInternal& params,
 
     // Note: We're not actually using the transfer memory because it's a pain to code for.
     // Allocate the memory normally instead and hope the game doesn't try to read anything back
-    workbuffer = std::make_unique<u8[]>(transfer_memory_size);
+    workbuffer = std::make_unique<uint8_t[]>(transfer_memory_size);
     workbuffer_size = transfer_memory_size;
 
     PoolMapper pool_mapper(process_handle, false);
@@ -147,19 +147,19 @@ Result System::Initialize(const AudioRendererParameterInternal& params,
     WorkbufferAllocator allocator({workbuffer.get(), workbuffer_size}, workbuffer_size);
 
     samples_workbuffer =
-        allocator.Allocate<s32>((voice_channels + mix_buffer_count) * sample_count, 0x10);
+        allocator.Allocate<int32_t>((voice_channels + mix_buffer_count) * sample_count, 0x10);
     if (samples_workbuffer.empty()) {
         return Service::Audio::ResultInsufficientBuffer;
     }
 
-    auto upsampler_workbuffer{allocator.Allocate<s32>(
+    std::span<int32_t> upsampler_workbuffer{allocator.Allocate<int32_t>(
         (voice_channels + mix_buffer_count) * TargetSampleCount * upsampler_count, 0x10)};
     if (upsampler_workbuffer.empty()) {
         return Service::Audio::ResultInsufficientBuffer;
     }
 
     depop_buffer =
-        allocator.Allocate<s32>(Common::AlignUp(static_cast<u32>(mix_buffer_count), 0x40), 0x40);
+        allocator.Allocate<int32_t>(Common::AlignUp(static_cast<uint32_t>(mix_buffer_count), 0x40), 0x40);
     if (depop_buffer.empty()) {
         return Service::Audio::ResultInsufficientBuffer;
     }
@@ -183,7 +183,7 @@ Result System::Initialize(const AudioRendererParameterInternal& params,
     std::memset(sorted_voice_infos.data(), 0, sorted_voice_infos.size_bytes());
 
     auto voice_channel_resources{allocator.Allocate<VoiceChannelResource>(params.voices, 0x10)};
-    u32 i{0};
+    uint32_t i{0};
     for (auto& voice_channel_resource : voice_channel_resources) {
         std::construct_at<VoiceChannelResource>(&voice_channel_resource, i++);
     }
@@ -207,12 +207,12 @@ Result System::Initialize(const AudioRendererParameterInternal& params,
         return Service::Audio::ResultInsufficientBuffer;
     }
 
-    u32 effect_process_order_count{0};
-    std::span<s32> effect_process_order_buffer{};
+    uint32_t effect_process_order_count{0};
+    std::span<int32_t> effect_process_order_buffer{};
 
     if (params.effects > 0) {
         effect_process_order_count = params.effects * (params.sub_mixes + 1);
-        effect_process_order_buffer = allocator.Allocate<s32>(effect_process_order_count, 0x10);
+        effect_process_order_buffer = allocator.Allocate<int32_t>(effect_process_order_count, 0x10);
         if (effect_process_order_buffer.empty()) {
             return Service::Audio::ResultInsufficientBuffer;
         }
@@ -234,11 +234,11 @@ Result System::Initialize(const AudioRendererParameterInternal& params,
     std::memset(sorted_mix_infos.data(), 0, sorted_mix_infos.size_bytes());
 
     if (behavior.IsSplitterSupported()) {
-        u64 node_state_size{NodeStates::GetWorkBufferSize(params.sub_mixes + 1)};
-        u64 edge_matrix_size{EdgeMatrix::GetWorkBufferSize(params.sub_mixes + 1)};
+        uint64_t node_state_size{NodeStates::GetWorkBufferSize(params.sub_mixes + 1)};
+        uint64_t edge_matrix_size{EdgeMatrix::GetWorkBufferSize(params.sub_mixes + 1)};
 
-        auto node_states_workbuffer{allocator.Allocate<u8>(node_state_size, 1)};
-        auto edge_matrix_workbuffer{allocator.Allocate<u8>(edge_matrix_size, 1)};
+        std::span<uint8_t> node_states_workbuffer{allocator.Allocate<uint8_t>(node_state_size, 1)};
+        std::span<uint8_t> edge_matrix_workbuffer{allocator.Allocate<uint8_t>(edge_matrix_size, 1)};
 
         if (node_states_workbuffer.empty() || edge_matrix_workbuffer.size() == 0) {
             return Service::Audio::ResultInsufficientBuffer;
@@ -348,7 +348,7 @@ Result System::Initialize(const AudioRendererParameterInternal& params,
                                                                                    params) *
                 (params.perf_frames + 1) +
             0xC};
-        performance_workbuffer = allocator.Allocate<u8>(perf_workbuffer_size, 0x40);
+        performance_workbuffer = allocator.Allocate<uint8_t>(perf_workbuffer_size, 0x40);
         if (performance_workbuffer.empty()) {
             return Service::Audio::ResultInsufficientBuffer;
         }
@@ -364,7 +364,7 @@ Result System::Initialize(const AudioRendererParameterInternal& params,
 
     allocator.Align(0x40);
     command_workbuffer_size = allocator.GetRemainingSize();
-    command_workbuffer = allocator.Allocate<u8>(command_workbuffer_size, 0x40);
+    command_workbuffer = allocator.Allocate<uint8_t>(command_workbuffer_size, 0x40);
     if (command_workbuffer.empty()) {
         return Service::Audio::ResultInsufficientBuffer;
     }
@@ -447,7 +447,7 @@ void System::Stop() {
     }
 }
 
-Result System::Update(std::span<const u8> input, std::span<u8> performance, std::span<u8> output) {
+Result System::Update(std::span<const uint8_t> input, std::span<uint8_t> performance, std::span<uint8_t> output) {
     std::scoped_lock l{lock};
 
     const auto start_time{core.CoreTiming().GetGlobalTimeNs().count()};
@@ -548,27 +548,27 @@ Result System::Update(std::span<const u8> input, std::span<u8> performance, std:
     return ResultSuccess;
 }
 
-u32 System::GetRenderingTimeLimit() const {
+uint32_t System::GetRenderingTimeLimit() const {
     return render_time_limit_percent;
 }
 
-void System::SetRenderingTimeLimit(u32 limit) {
+void System::SetRenderingTimeLimit(uint32_t limit) {
     render_time_limit_percent = limit;
 }
 
-u32 System::GetSessionId() const {
+uint32_t System::GetSessionId() const {
     return session_id;
 }
 
-u32 System::GetSampleRate() const {
+uint32_t System::GetSampleRate() const {
     return sample_rate;
 }
 
-u32 System::GetSampleCount() const {
+uint32_t System::GetSampleCount() const {
     return sample_count;
 }
 
-u32 System::GetMixBufferCount() const {
+uint32_t System::GetMixBufferCount() const {
     return mix_buffer_count;
 }
 
@@ -576,7 +576,7 @@ ExecutionMode System::GetExecutionMode() const {
     return execution_mode;
 }
 
-u32 System::GetRenderingDevice() const {
+uint32_t System::GetRenderingDevice() const {
     return render_device;
 }
 
@@ -590,8 +590,8 @@ void System::SendCommandToDsp() {
     if (initialized) {
         if (active) {
             terminate_event.Reset();
-            const u32 remaining_command_count{audio_renderer.RemainingCommandCount(session_id)};
-            u64 command_size{0};
+            const uint32_t remaining_command_count{audio_renderer.RemainingCommandCount(session_id)};
+            uint64_t command_size{0};
 
             if (remaining_command_count) {
                 adsp_behind = true;
@@ -600,13 +600,13 @@ void System::SendCommandToDsp() {
                 command_size = GenerateCommand(command_workbuffer, command_workbuffer_size);
             }
 
-            const CpuAddr translated_addr{
-                memory_pool_info.Translate(CpuAddr(command_workbuffer.data()), command_size)};
+            const uint64_t translated_addr{
+                memory_pool_info.Translate(uint64_t(command_workbuffer.data()), command_size)};
             // An address the pool does not map gives no command list to the DSP
-            u8* const dsp_workbuffer{translated_addr != 0 ? workbuffer.get() : nullptr};
+            uint8_t* const dsp_workbuffer{translated_addr != 0 ? workbuffer.get() : nullptr};
             audio_renderer.SetCommandBuffer(
                 session_id, process_handle->GetCoreMemory(), dsp_workbuffer, workbuffer_size,
-                translated_addr - reinterpret_cast<CpuAddr>(workbuffer.get()), command_size,
+                translated_addr - reinterpret_cast<uint64_t>(workbuffer.get()), command_size,
                 reset_command_buffers);
             reset_command_buffers = false;
             command_buffer_size = command_size;
@@ -620,18 +620,18 @@ void System::SendCommandToDsp() {
     }
 }
 
-u64 System::GenerateCommand(std::span<u8> in_command_buffer,
-                            [[maybe_unused]] u64 command_buffer_size_) {
+uint64_t System::GenerateCommand(std::span<uint8_t> in_command_buffer,
+                            [[maybe_unused]] uint64_t command_buffer_size_) {
     PoolMapper::ClearUseState(memory_pool_workbuffer, memory_pool_count);
     const auto start_time{core.CoreTiming().GetGlobalTimeNs().count()};
 
     auto command_list_header{reinterpret_cast<CommandListHeader*>(in_command_buffer.data())};
 
-    command_list_header->buffer_count = static_cast<s16>(voice_channels + mix_buffer_count);
+    command_list_header->buffer_count = static_cast<int16_t>(voice_channels + mix_buffer_count);
     command_list_header->sample_count = sample_count;
     command_list_header->sample_rate = sample_rate;
     command_list_header->samples_buffer =
-        reinterpret_cast<const u8*>(samples_workbuffer.data()) - workbuffer.get();
+        reinterpret_cast<const uint8_t*>(samples_workbuffer.data()) - workbuffer.get();
     command_list_header->samples_buffer_count = samples_workbuffer.size();
 
     const auto performance_initialized{performance_manager.IsInitialized()};
@@ -642,9 +642,9 @@ u64 System::GenerateCommand(std::span<u8> in_command_buffer,
         render_start_tick = 0;
     }
 
-    s8 channel_count{2};
+    int8_t channel_count{2};
     if (execution_mode == ExecutionMode::Auto) {
-        channel_count = static_cast<s8>(core.AudioCore().Audio().DeviceChannels());
+        channel_count = static_cast<int8_t>(core.AudioCore().Audio().DeviceChannels());
     }
 
     AudioRendererSystemContext render_context{
@@ -683,14 +683,14 @@ u64 System::GenerateCommand(std::span<u8> in_command_buffer,
     command_generator.GenerateVoiceCommands();
 
     const auto start_estimated_time{drop_voice_param *
-                                    static_cast<f32>(command_buffer.estimated_process_time)};
+                                    static_cast<float>(command_buffer.estimated_process_time)};
 
     command_generator.GenerateSubMixCommands();
     command_generator.GenerateFinalMixCommands();
     command_generator.GenerateSinkCommands();
 
     if (drop_voice) {
-        f32 time_limit_percent{70.0f};
+        float time_limit_percent{70.0f};
         if (render_context.behavior->IsAudioRendererProcessingTimeLimit80PercentSupported()) {
             time_limit_percent = 80.0f;
         } else if (render_context.behavior
@@ -703,16 +703,16 @@ u64 System::GenerateCommand(std::span<u8> in_command_buffer,
         }
 
         const auto end_estimated_time{drop_voice_param *
-                                      static_cast<f32>(command_buffer.estimated_process_time)};
+                                      static_cast<float>(command_buffer.estimated_process_time)};
 
         const auto dsp_time_limit{((time_limit_percent / 100.0f) * 2'880'000.0f) *
-                                  (static_cast<f32>(render_time_limit_percent) / 100.0f)};
+                                  (static_cast<float>(render_time_limit_percent) / 100.0f)};
 
         const auto estimated_time{start_estimated_time - end_estimated_time};
 
-        const auto time_limit{static_cast<u32>(std::max(dsp_time_limit + estimated_time, 0.0f))};
+        const uint32_t time_limit{static_cast<uint32_t>(std::max(dsp_time_limit + estimated_time, 0.0f))};
         num_voices_dropped =
-            DropVoices(command_buffer, static_cast<u32>(start_estimated_time), time_limit);
+            DropVoices(command_buffer, static_cast<uint32_t>(start_estimated_time), time_limit);
     }
 
     command_list_header->buffer_size = command_buffer.size;
@@ -733,16 +733,16 @@ u64 System::GenerateCommand(std::span<u8> in_command_buffer,
     return command_buffer.size;
 }
 
-f32 System::GetVoiceDropParameter() const {
+float System::GetVoiceDropParameter() const {
     return drop_voice_param;
 }
 
-void System::SetVoiceDropParameter(f32 voice_drop_) {
+void System::SetVoiceDropParameter(float voice_drop_) {
     drop_voice_param = voice_drop_;
 }
 
-u32 System::DropVoices(CommandBuffer& command_buffer, u32 estimated_process_time, u32 time_limit) {
-    u32 i{0};
+uint32_t System::DropVoices(CommandBuffer& command_buffer, uint32_t estimated_process_time, uint32_t time_limit) {
+    uint32_t i{0};
     auto command_list{command_buffer.command_list.data() + sizeof(CommandListHeader)};
     CommandHeader* cmd{nullptr};
 
@@ -799,8 +799,8 @@ u32 System::DropVoices(CommandBuffer& command_buffer, u32 estimated_process_time
                 cmd->enabled = true;
             } else if (cmd->enabled && cmd->type != CommandId::Performance) {
                 cmd->enabled = false;
-                estimated_process_time -= static_cast<u32>(
-                    drop_voice_param * static_cast<f32>(cmd->estimated_process_time));
+                estimated_process_time -= static_cast<uint32_t>(
+                    drop_voice_param * static_cast<float>(cmd->estimated_process_time));
             }
             command_list += cmd->size;
             cmd = reinterpret_cast<CommandHeader*>(command_list);

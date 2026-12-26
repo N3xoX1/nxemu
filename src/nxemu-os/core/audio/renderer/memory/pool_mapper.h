@@ -7,7 +7,7 @@
 
 #include "core/audio/renderer/behavior/behavior_info.h"
 #include "core/audio/renderer/memory/memory_pool_info.h"
-#include "yuzu_common/common_types.h"
+#include <cstdint>
 #include "core/hle/service/audio/errors.h"
 
 namespace Kernel {
@@ -24,7 +24,7 @@ class PoolMapper {
 public:
     explicit PoolMapper(Kernel::KProcess* process_handle, bool force_map);
     explicit PoolMapper(Kernel::KProcess* process_handle, std::span<MemoryPoolInfo> pool_infos,
-                        u32 pool_count, bool force_map);
+                        uint32_t pool_count, bool force_map);
 
     /**
      * Clear the usage state for all given pools.
@@ -32,7 +32,7 @@ public:
      * @param pools - The memory pools to clear.
      * @param count - The number of pools.
      */
-    static void ClearUseState(std::span<MemoryPoolInfo> pools, u32 count);
+    static void ClearUseState(std::span<MemoryPoolInfo> pools, uint32_t count);
 
     /**
      * Find the memory pool containing the given address and size from a given list of pools.
@@ -43,8 +43,8 @@ public:
      * @param size    - The size of the region to find.
      * @return Pointer to the memory pool if found, otherwise nullptr.
      */
-    MemoryPoolInfo* FindMemoryPool(MemoryPoolInfo* pools, u64 count, CpuAddr address,
-                                   u64 size) const;
+    MemoryPoolInfo* FindMemoryPool(MemoryPoolInfo* pools, uint64_t count, uint64_t address,
+                                   uint64_t size) const;
 
     /**
      * Find the memory pool containing the given address and size from the PoolMapper's memory pool.
@@ -53,7 +53,7 @@ public:
      * @param size    - The size of the region to find.
      * @return Pointer to the memory pool if found, otherwise nullptr.
      */
-    MemoryPoolInfo* FindMemoryPool(CpuAddr address, u64 size) const;
+    MemoryPoolInfo* FindMemoryPool(uint64_t address, uint64_t size) const;
 
     /**
      * Set the PoolMapper's memory pool to one in the given list of pools, which contains
@@ -64,7 +64,7 @@ public:
      * @param count        - The number of pools given.
      * @return True if successfully mapped, otherwise false.
      */
-    bool FillDspAddr(AddressInfo& address_info, MemoryPoolInfo* pools, u32 count) const;
+    bool FillDspAddr(AddressInfo& address_info, MemoryPoolInfo* pools, uint32_t count) const;
 
     /**
      * Set the PoolMapper's memory pool to the one containing address_info.
@@ -86,7 +86,7 @@ public:
      * @return True if successfully attached, otherwise false.
      */
     bool TryAttachBuffer(BehaviorInfo::ErrorInfo& error_info, AddressInfo& address_info,
-                         CpuAddr address, u64 size) const;
+                         uint64_t address, uint64_t size) const;
 
     /**
      * Return whether force mapping is enabled.
@@ -112,7 +112,7 @@ public:
      * @param size     - Size to map.
      * @return True if successfully mapped, otherwise false.
      */
-    bool Map(u32 handle, CpuAddr cpu_addr, u64 size) const;
+    bool Map(uint32_t handle, uint64_t cpu_addr, uint64_t size) const;
 
     /**
      * Map the given memory pool.
@@ -130,7 +130,7 @@ public:
      * @param size     - Size to unmap.
      * @return True if successfully unmapped, otherwise false.
      */
-    bool Unmap(u32 handle, CpuAddr cpu_addr, u64 size) const;
+    bool Unmap(uint32_t handle, uint64_t cpu_addr, uint64_t size) const;
 
     /**
      * Unmap the given memory pool.
@@ -167,7 +167,7 @@ public:
      * @param size   - Size of the memory region for the pool.
      * @return True if initialized successfully, otherwise false.
      */
-    bool InitializeSystemPool(MemoryPoolInfo& pool, const u8* memory, u64 size) const;
+    bool InitializeSystemPool(MemoryPoolInfo& pool, const uint8_t* memory, uint64_t size) const;
 
 private:
     /// Process handle for this mapper, used when location == CPU
@@ -175,7 +175,7 @@ private:
     /// List of memory pools assigned to this mapper
     MemoryPoolInfo* pool_infos{};
     /// The number of pools
-    u64 pool_count{};
+    uint64_t pool_count{};
     /// Is forced mapping enabled
     bool force_map;
 };

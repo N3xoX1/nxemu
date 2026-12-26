@@ -9,14 +9,14 @@
 
 namespace AudioCore::Renderer {
 
-SplitterDestinationData::SplitterDestinationData(const s32 id_) : id{id_} {}
+SplitterDestinationData::SplitterDestinationData(const int32_t id_) : id{id_} {}
 
 void SplitterDestinationData::ClearMixVolume() {
     mix_volumes.fill(0.0f);
     prev_mix_volumes.fill(0.0f);
 }
 
-s32 SplitterDestinationData::GetId() const {
+int32_t SplitterDestinationData::GetId() const {
     return id;
 }
 
@@ -24,11 +24,11 @@ bool SplitterDestinationData::IsConfigured() const {
     return in_use && destination_id != UnusedMixId;
 }
 
-s32 SplitterDestinationData::GetMixId() const {
+int32_t SplitterDestinationData::GetMixId() const {
     return destination_id;
 }
 
-f32 SplitterDestinationData::GetMixVolume(const u32 index) const {
+float SplitterDestinationData::GetMixVolume(const uint32_t index) const {
     if (index >= mix_volumes.size()) {
         LOG_ERROR(Service_Audio, "SplitterDestinationData::GetMixVolume Invalid index {}", index);
         return 0.0f;
@@ -36,11 +36,11 @@ f32 SplitterDestinationData::GetMixVolume(const u32 index) const {
     return mix_volumes[index];
 }
 
-std::span<f32> SplitterDestinationData::GetMixVolume() {
+std::span<float> SplitterDestinationData::GetMixVolume() {
     return mix_volumes;
 }
 
-f32 SplitterDestinationData::GetMixVolumePrev(const u32 index) const {
+float SplitterDestinationData::GetMixVolumePrev(const uint32_t index) const {
     if (index >= prev_mix_volumes.size()) {
         LOG_ERROR(Service_Audio, "SplitterDestinationData::GetMixVolumePrev Invalid index {}",
                   index);
@@ -49,7 +49,7 @@ f32 SplitterDestinationData::GetMixVolumePrev(const u32 index) const {
     return prev_mix_volumes[index];
 }
 
-std::span<f32> SplitterDestinationData::GetMixVolumePrev() {
+std::span<float> SplitterDestinationData::GetMixVolumePrev() {
     return prev_mix_volumes;
 }
 

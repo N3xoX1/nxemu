@@ -15,7 +15,7 @@
 
 #include "common/asserts.h"
 #include "common/bit_cast.h"
-#include "yuzu_common/common_types.h"
+#include <cstdint>
 #include "yuzu_shader_recompiler/exception.h"
 #include "yuzu_shader_recompiler/frontend/ir/attribute.h"
 #include "yuzu_shader_recompiler/frontend/ir/opcodes.h"
@@ -40,12 +40,12 @@ public:
     explicit Value(IR::Attribute value) noexcept;
     explicit Value(IR::Patch value) noexcept;
     explicit Value(bool value) noexcept;
-    explicit Value(u8 value) noexcept;
-    explicit Value(u16 value) noexcept;
-    explicit Value(u32 value) noexcept;
-    explicit Value(f32 value) noexcept;
-    explicit Value(u64 value) noexcept;
-    explicit Value(f64 value) noexcept;
+    explicit Value(uint8_t value) noexcept;
+    explicit Value(uint16_t value) noexcept;
+    explicit Value(uint32_t value) noexcept;
+    explicit Value(float value) noexcept;
+    explicit Value(uint64_t value) noexcept;
+    explicit Value(double value) noexcept;
 
     [[nodiscard]] bool IsIdentity() const noexcept;
     [[nodiscard]] bool IsPhi() const noexcept;
@@ -62,12 +62,12 @@ public:
     [[nodiscard]] IR::Attribute Attribute() const;
     [[nodiscard]] IR::Patch Patch() const;
     [[nodiscard]] bool U1() const;
-    [[nodiscard]] u8 U8() const;
-    [[nodiscard]] u16 U16() const;
-    [[nodiscard]] u32 U32() const;
-    [[nodiscard]] f32 F32() const;
-    [[nodiscard]] u64 U64() const;
-    [[nodiscard]] f64 F64() const;
+    [[nodiscard]] uint8_t U8() const;
+    [[nodiscard]] uint16_t U16() const;
+    [[nodiscard]] uint32_t U32() const;
+    [[nodiscard]] float F32() const;
+    [[nodiscard]] uint64_t U64() const;
+    [[nodiscard]] double F64() const;
 
     [[nodiscard]] bool operator==(const Value& other) const;
     [[nodiscard]] bool operator!=(const Value& other) const;
@@ -81,15 +81,15 @@ private:
         IR::Attribute attribute;
         IR::Patch patch;
         bool imm_u1;
-        u8 imm_u8;
-        u16 imm_u16;
-        u32 imm_u32;
-        f32 imm_f32;
-        u64 imm_u64;
-        f64 imm_f64;
+        uint8_t imm_u8;
+        uint16_t imm_u16;
+        uint32_t imm_u32;
+        float imm_f32;
+        uint64_t imm_u64;
+        double imm_f64;
     };
 };
-static_assert(static_cast<u32>(IR::Type::Void) == 0, "memset relies on IR::Type being zero");
+static_assert(static_cast<uint32_t>(IR::Type::Void) == 0, "memset relies on IR::Type being zero");
 static_assert(std::is_trivially_copyable_v<Value>);
 
 template <IR::Type type_>
@@ -112,7 +112,7 @@ public:
 
 class Inst : public boost::intrusive::list_base_hook<> {
 public:
-    explicit Inst(IR::Opcode op_, u32 flags_) noexcept;
+    explicit Inst(IR::Opcode op_, uint32_t flags_) noexcept;
     explicit Inst(const Inst& base);
     ~Inst();
 
@@ -190,7 +190,7 @@ public:
     void ReplaceOpcode(IR::Opcode opcode);
 
     template <typename FlagsType>
-        requires(sizeof(FlagsType) <= sizeof(u32) && std::is_trivially_copyable_v<FlagsType>)
+        requires(sizeof(FlagsType) <= sizeof(uint32_t) && std::is_trivially_copyable_v<FlagsType>)
     [[nodiscard]] FlagsType Flags() const noexcept {
         FlagsType ret;
         std::memcpy(reinterpret_cast<char*>(&ret), &flags, sizeof(ret));
@@ -198,7 +198,7 @@ public:
     }
 
     template <typename FlagsType>
-        requires(sizeof(FlagsType) <= sizeof(u32) && std::is_trivially_copyable_v<FlagsType>)
+        requires(sizeof(FlagsType) <= sizeof(uint32_t) && std::is_trivially_copyable_v<FlagsType>)
     void SetFlags(FlagsType value) noexcept {
         std::memcpy(&flags, &value, sizeof(value));
     }
@@ -206,7 +206,7 @@ public:
     /// Intrusively store the host definition of this instruction.
     template <typename DefinitionType>
     void SetDefinition(DefinitionType def) {
-        definition = Common::BitCast<u32>(def);
+        definition = Common::BitCast<uint32_t>(def);
     }
 
     /// Return the intrusively stored host definition of this instruction.
@@ -239,8 +239,8 @@ private:
 
     IR::Opcode op{};
     int use_count{};
-    u32 flags{};
-    u32 definition{};
+    uint32_t flags{};
+    uint32_t definition{};
     union {
         NonTriviallyDummy dummy{};
         boost::container::small_vector<std::pair<Block*, Value>, 2> phi_args;
@@ -353,7 +353,7 @@ inline bool Value::U1() const {
     return imm_u1;
 }
 
-inline u8 Value::U8() const {
+inline uint8_t Value::U8() const {
     if (IsIdentity()) {
         return inst->Arg(0).U8();
     }
@@ -361,7 +361,7 @@ inline u8 Value::U8() const {
     return imm_u8;
 }
 
-inline u16 Value::U16() const {
+inline uint16_t Value::U16() const {
     if (IsIdentity()) {
         return inst->Arg(0).U16();
     }
@@ -369,7 +369,7 @@ inline u16 Value::U16() const {
     return imm_u16;
 }
 
-inline u32 Value::U32() const {
+inline uint32_t Value::U32() const {
     if (IsIdentity()) {
         return inst->Arg(0).U32();
     }
@@ -377,7 +377,7 @@ inline u32 Value::U32() const {
     return imm_u32;
 }
 
-inline f32 Value::F32() const {
+inline float Value::F32() const {
     if (IsIdentity()) {
         return inst->Arg(0).F32();
     }
@@ -385,7 +385,7 @@ inline f32 Value::F32() const {
     return imm_f32;
 }
 
-inline u64 Value::U64() const {
+inline uint64_t Value::U64() const {
     if (IsIdentity()) {
         return inst->Arg(0).U64();
     }
@@ -393,7 +393,7 @@ inline u64 Value::U64() const {
     return imm_u64;
 }
 
-inline f64 Value::F64() const {
+inline double Value::F64() const {
     if (IsIdentity()) {
         return inst->Arg(0).F64();
     }

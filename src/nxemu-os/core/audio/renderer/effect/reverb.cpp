@@ -37,7 +37,7 @@ void ReverbInfo::Update(BehaviorInfo::ErrorInfo& error_info, const InParameterVe
         }
     }
     error_info.error_code = ResultSuccess;
-    error_info.address = CpuAddr(0);
+    error_info.address = uint64_t(0);
 }
 
 void ReverbInfo::Update(BehaviorInfo::ErrorInfo& error_info, const InParameterVersion2& in_params,
@@ -70,7 +70,7 @@ void ReverbInfo::Update(BehaviorInfo::ErrorInfo& error_info, const InParameterVe
         }
     }
     error_info.error_code = ResultSuccess;
-    error_info.address = CpuAddr(0);
+    error_info.address = uint64_t(0);
 }
 
 void ReverbInfo::UpdateForCommandGeneration() {
@@ -88,7 +88,7 @@ void ReverbInfo::InitializeResultState(EffectResultState& result_state) {}
 
 void ReverbInfo::UpdateResultState(EffectResultState& cpu_state, EffectResultState& dsp_state) {}
 
-CpuAddr ReverbInfo::GetWorkbuffer(s32 index) {
+uint64_t ReverbInfo::GetWorkbuffer(int32_t index) {
     return GetSingleBuffer(index);
 }
 

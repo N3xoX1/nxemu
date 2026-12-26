@@ -31,7 +31,7 @@ Result NpadAbstractedPadHolder::RegisterAbstractPad(IAbstractedPad* abstracted_p
     return ResultSuccess;
 }
 
-void NpadAbstractedPadHolder::RemoveAbstractPadByControllerId(u64 controller_id) {
+void NpadAbstractedPadHolder::RemoveAbstractPadByControllerId(uint64_t controller_id) {
     if (list_size == 0) {
         return;
     }
@@ -59,7 +59,7 @@ void NpadAbstractedPadHolder::DetachAbstractedPad() {
     }
 }
 
-u64 NpadAbstractedPadHolder::RemoveAbstractPadByAssignmentStyle(
+uint64_t NpadAbstractedPadHolder::RemoveAbstractPadByAssignmentStyle(
     Service::HID::AssignmentStyle assignment_style) {
     for (std::size_t i = 0; i < list_size; i++) {
         if ((assignment_style.raw & assignment_list[i].abstracted_pad->assignment_style.raw) == 0) {
@@ -74,8 +74,8 @@ u64 NpadAbstractedPadHolder::RemoveAbstractPadByAssignmentStyle(
     return list_size;
 }
 
-u32 NpadAbstractedPadHolder::GetAbstractedPads(std::span<IAbstractedPad*> list) const {
-    u32 num_elements = std::min(static_cast<u32>(list.size()), list_size);
+uint32_t NpadAbstractedPadHolder::GetAbstractedPads(std::span<IAbstractedPad*> list) const {
+    uint32_t num_elements = std::min(static_cast<uint32_t>(list.size()), list_size);
     for (std::size_t i = 0; i < num_elements; i++) {
         list[i] = assignment_list[i].abstracted_pad;
     }

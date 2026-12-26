@@ -6,17 +6,17 @@
 
 namespace Shader::Maxwell {
 namespace {
-void HSET2(TranslatorVisitor& v, u64 insn, const IR::U32& src_b, bool bf, bool ftz, bool neg_b,
+void HSET2(TranslatorVisitor& v, uint64_t insn, const IR::U32& src_b, bool bf, bool ftz, bool neg_b,
            bool abs_b, FPCompareOp compare_op, Swizzle swizzle_b) {
     union {
-        u64 insn;
+        uint64_t insn;
         BitField<0, 8, IR::Reg> dest_reg;
         BitField<8, 8, IR::Reg> src_a_reg;
         BitField<39, 3, IR::Pred> pred;
-        BitField<42, 1, u64> neg_pred;
-        BitField<43, 1, u64> neg_a;
+        BitField<42, 1, uint64_t> neg_pred;
+        BitField<43, 1, uint64_t> neg_a;
         BitField<45, 2, BooleanOp> bop;
-        BitField<44, 1, u64> abs_a;
+        BitField<44, 1, uint64_t> abs_a;
         BitField<47, 2, Swizzle> swizzle_a;
     } const hset2{insn};
 
@@ -55,7 +55,7 @@ void HSET2(TranslatorVisitor& v, u64 insn, const IR::U32& src_b, bool bf, bool f
     const IR::U1 bop_result_lhs{PredicateCombine(v.ir, cmp_result_lhs, pred, hset2.bop)};
     const IR::U1 bop_result_rhs{PredicateCombine(v.ir, cmp_result_rhs, pred, hset2.bop)};
 
-    const u32 true_value = bf ? 0x3c00 : 0xffff;
+    const uint32_t true_value = bf ? 0x3c00 : 0xffff;
     const IR::U32 true_val_lhs{v.ir.Imm32(true_value)};
     const IR::U32 true_val_rhs{v.ir.Imm32(true_value << 16)};
     const IR::U32 fail_result{v.ir.Imm32(0)};
@@ -66,13 +66,13 @@ void HSET2(TranslatorVisitor& v, u64 insn, const IR::U32& src_b, bool bf, bool f
 }
 } // Anonymous namespace
 
-void TranslatorVisitor::HSET2_reg(u64 insn) {
+void TranslatorVisitor::HSET2_reg(uint64_t insn) {
     union {
-        u64 insn;
-        BitField<30, 1, u64> abs_b;
-        BitField<49, 1, u64> bf;
-        BitField<31, 1, u64> neg_b;
-        BitField<50, 1, u64> ftz;
+        uint64_t insn;
+        BitField<30, 1, uint64_t> abs_b;
+        BitField<49, 1, uint64_t> bf;
+        BitField<31, 1, uint64_t> neg_b;
+        BitField<50, 1, uint64_t> ftz;
         BitField<35, 4, FPCompareOp> compare_op;
         BitField<28, 2, Swizzle> swizzle_b;
     } const hset2{insn};
@@ -81,12 +81,12 @@ void TranslatorVisitor::HSET2_reg(u64 insn) {
           hset2.abs_b != 0, hset2.compare_op, hset2.swizzle_b);
 }
 
-void TranslatorVisitor::HSET2_cbuf(u64 insn) {
+void TranslatorVisitor::HSET2_cbuf(uint64_t insn) {
     union {
-        u64 insn;
-        BitField<53, 1, u64> bf;
-        BitField<56, 1, u64> neg_b;
-        BitField<54, 1, u64> ftz;
+        uint64_t insn;
+        BitField<53, 1, uint64_t> bf;
+        BitField<56, 1, uint64_t> neg_b;
+        BitField<54, 1, uint64_t> ftz;
         BitField<49, 4, FPCompareOp> compare_op;
     } const hset2{insn};
 
@@ -94,21 +94,21 @@ void TranslatorVisitor::HSET2_cbuf(u64 insn) {
           hset2.compare_op, Swizzle::F32);
 }
 
-void TranslatorVisitor::HSET2_imm(u64 insn) {
+void TranslatorVisitor::HSET2_imm(uint64_t insn) {
     union {
-        u64 insn;
-        BitField<53, 1, u64> bf;
-        BitField<54, 1, u64> ftz;
+        uint64_t insn;
+        BitField<53, 1, uint64_t> bf;
+        BitField<54, 1, uint64_t> ftz;
         BitField<49, 4, FPCompareOp> compare_op;
-        BitField<56, 1, u64> neg_high;
-        BitField<30, 9, u64> high;
-        BitField<29, 1, u64> neg_low;
-        BitField<20, 9, u64> low;
+        BitField<56, 1, uint64_t> neg_high;
+        BitField<30, 9, uint64_t> high;
+        BitField<29, 1, uint64_t> neg_low;
+        BitField<20, 9, uint64_t> low;
     } const hset2{insn};
 
-    const u32 imm{
-        static_cast<u32>(hset2.low << 6) | static_cast<u32>((hset2.neg_low != 0 ? 1 : 0) << 15) |
-        static_cast<u32>(hset2.high << 22) | static_cast<u32>((hset2.neg_high != 0 ? 1 : 0) << 31)};
+    const uint32_t imm{
+        static_cast<uint32_t>(hset2.low << 6) | static_cast<uint32_t>((hset2.neg_low != 0 ? 1 : 0) << 15) |
+        static_cast<uint32_t>(hset2.high << 22) | static_cast<uint32_t>((hset2.neg_high != 0 ? 1 : 0) << 31)};
 
     HSET2(*this, insn, ir.Imm32(imm), hset2.bf != 0, hset2.ftz != 0, false, false, hset2.compare_op,
           Swizzle::H1_H0);

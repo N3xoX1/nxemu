@@ -11,17 +11,17 @@ int main() {
     using namespace Tegra::Macro;
 
     // All five-bit bitfield sizes are legal; the 31-bit case must not shift a signed int.
-    for (u32 width = 0; width <= 31; ++width) {
+    for (uint32_t width = 0; width <= 31; ++width) {
         Opcode opcode{};
         opcode.bf_size.Assign(width);
-        const u32 expected = width == 0 ? 0U : (0xffffffffU >> (32 - width));
+        const uint32_t expected = width == 0 ? 0U : (0xffffffffU >> (32 - width));
         assert(opcode.GetBitfieldMask() == expected);
     }
 
-    constexpr std::array<u32, 10> shifts{0, 1, 7, 15, 31, 32, 33, 63, 64, 0xffffffffU};
-    constexpr u32 source = 0xb4792d05U;
-    for (const u32 count : shifts) {
-        const u32 masked = MaskShiftCount(count);
+    constexpr std::array<uint32_t, 10> shifts{0, 1, 7, 15, 31, 32, 33, 63, 64, 0xffffffffU};
+    constexpr uint32_t source = 0xb4792d05U;
+    for (const uint32_t count : shifts) {
+        const uint32_t masked = MaskShiftCount(count);
         assert(masked < 32);
         assert(masked == (count % 32));
         // Both variable-shift interpreter opcodes must agree with the x64 JIT for all counts.

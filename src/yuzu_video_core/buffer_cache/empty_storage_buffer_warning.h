@@ -3,7 +3,7 @@
 
 #include <array>
 #include <limits>
-#include "yuzu_common/common_types.h"
+#include <cstdint>
 
 namespace VideoCommon {
 // Only throttles repetitions of the same empty descriptor. A different descriptor
@@ -12,13 +12,13 @@ namespace VideoCommon {
 class EmptyStorageBufferWarningCounter {
 public:
     // Returns the occurrence to report, or zero when this repetition is omitted.
-    u64 Observe(const std::array<u64, 4>& descriptor) {
+    uint64_t Observe(const std::array<uint64_t, 4>& descriptor) {
         if (count == 0 || descriptor != previous) {
             previous = descriptor;
             count = 1;
             return count;
         }
-        if (count == std::numeric_limits<u64>::max()) {
+        if (count == std::numeric_limits<uint64_t>::max()) {
             return 0;
         }
         ++count;
@@ -26,7 +26,7 @@ public:
     }
 
 private:
-    std::array<u64, 4> previous{};
-    u64 count{};
+    std::array<uint64_t, 4> previous{};
+    uint64_t count{};
 };
 } // namespace VideoCommon

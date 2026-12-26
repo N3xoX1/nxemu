@@ -15,8 +15,8 @@ creates a unique temporary sibling. It writes the unchanged magic/version/payloa
 format, flushes stdio buffers, commits the file with `fsync` or `_commit`, and
 checks close before publishing. Publication uses a same-filesystem rename on POSIX
 and `MoveFileExW(REPLACE_EXISTING | WRITE_THROUGH)` on Windows. No failure path
-removes the destination. Temporary cleanup is best effort and only targets the
-current writer's own file.
+removes the destination. Temporary cleanup is best effort. These steps are in
+`src/common/durable_file.h`, shared with the local shader cache.
 
 The reader checks lengths, every header/payload read, magic and version. Invalid,
 short or unavailable files cause an empty Vulkan cache to be created. Short-file
@@ -77,10 +77,10 @@ ctest --test-dir build/fast-standalone -L '^fast$' --output-on-failure
 - Standalone fast suite: **4/4 passed**.
 
 This tests process interruption and I/O failure, not an actual power cut. File
-contents are synchronized before rename; POSIX directory metadata is not explicitly
-fsynced, so full power-loss durability is not claimed. An interrupted process can
-leave its temporary sibling; loads ignore it. There is no wildcard sweep that could
-delete another live writer's temporary file.
+contents are synchronized before rename, and the directory after it on POSIX, but
+power-loss durability is not claimed: nothing here tests it. An interrupted process can
+leave its temporary sibling; loads ignore it. A later save removes the ones older than an
+hour, so never the file of another live writer.
 
 Concurrent successful saves follow last-writer-wins semantics; driver cache blobs
 are not merged across processes. The legacy format has no payload checksum or

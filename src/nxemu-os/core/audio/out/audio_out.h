@@ -70,7 +70,7 @@ public:
      * @param tag    - Unique tag for this buffer.
      * @return Result code.
      */
-    Result AppendBuffer(const AudioOutBuffer& buffer, u64 tag);
+    Result AppendBuffer(const AudioOutBuffer& buffer, uint64_t tag);
 
     /**
      * Release all completed buffers, and register any appended.
@@ -88,7 +88,7 @@ public:
      * @param tags - Output container for the buffer tags which were released.
      * @return The number of buffers released.
      */
-    u32 GetReleasedBuffers(std::span<u64> tags);
+    uint32_t GetReleasedBuffers(std::span<uint64_t> tags);
 
     /**
      * Get the buffer event for this audio out, this event will be signalled when a buffer is
@@ -102,14 +102,14 @@ public:
      *
      * @return The current volume.
      */
-    f32 GetVolume() const;
+    float GetVolume() const;
 
     /**
      * Set the system volume.
      *
      * @param volume - The volume to set.
      */
-    void SetVolume(f32 volume);
+    void SetVolume(float volume);
 
     /**
      * Check if a buffer is in the system.
@@ -117,21 +117,21 @@ public:
      * @param tag - The tag to search for.
      * @return True if the buffer is in the system, otherwise false.
      */
-    bool ContainsAudioBuffer(u64 tag) const;
+    bool ContainsAudioBuffer(uint64_t tag) const;
 
     /**
      * Get the maximum number of buffers.
      *
      * @return The maximum number of buffers.
      */
-    u32 GetBufferCount() const;
+    uint32_t GetBufferCount() const;
 
     /**
      * Get the total played sample count for this audio out.
      *
      * @return The played sample count.
      */
-    u64 GetPlayedSampleCount() const;
+    uint64_t GetPlayedSampleCount() const;
 
 private:
     /// The AudioOut::Manager this audio out is registered with

@@ -2,7 +2,7 @@
 #pragma once
 #include <algorithm>
 #include <vulkan/vulkan_core.h>
-#include "yuzu_common/common_types.h"
+#include <cstdint>
 
 namespace Vulkan {
 // A lower-left window counts rows up from the bottom of the surface clip. Viewports, scissors
@@ -11,14 +11,14 @@ inline void FlipLowerLeftViewportY(float& y, float& height, float clip_height) {
     y = clip_height - y;
     height = -height;
 }
-inline void FlipLowerLeftScissorY(s32& min_y, s32& max_y, s32 clip_height) {
-    const s32 flipped_min = clip_height - max_y;
+inline void FlipLowerLeftScissorY(int32_t& min_y, int32_t& max_y, int32_t clip_height) {
+    const int32_t flipped_min = clip_height - max_y;
     max_y = clip_height - min_y;
     min_y = flipped_min;
 }
 // Pixel-space vertices are normalized against the guest's logical surface clip.
 // The corresponding host viewport/scissor must still cover the scaled target.
-inline VkViewport SurfaceClipViewport(u32 x, u32 y, u32 width, u32 height,
+inline VkViewport SurfaceClipViewport(uint32_t x, uint32_t y, uint32_t width, uint32_t height,
                                      bool lower_left, float scale) {
     const float host_height = std::max(1.0f, float(height) * scale);
     return VkViewport{
@@ -30,20 +30,20 @@ inline VkViewport SurfaceClipViewport(u32 x, u32 y, u32 width, u32 height,
         .maxDepth = 1.0f,
     };
 }
-inline VkRect2D SurfaceClipScissor(u32 x, u32 y, u32 width, u32 height,
-                                 u32 up_scale, u32 down_shift) {
+inline VkRect2D SurfaceClipScissor(uint32_t x, uint32_t y, uint32_t width, uint32_t height,
+                                 uint32_t up_scale, uint32_t down_shift) {
     // Floor the start and ceil the end so fractional scales cover the whole viewport.
-    const u64 round_up = (u64{1} << down_shift) - 1;
-    const auto floor_scaled = [=](u64 value) { return u32((value * up_scale) >> down_shift); };
-    const auto ceil_scaled = [=](u64 value) {
-        return u32((value * up_scale + round_up) >> down_shift);
+    const uint64_t round_up = (uint64_t{1} << down_shift) - 1;
+    const auto floor_scaled = [=](uint64_t value) { return uint32_t((value * up_scale) >> down_shift); };
+    const auto ceil_scaled = [=](uint64_t value) {
+        return uint32_t((value * up_scale + round_up) >> down_shift);
     };
-    const u32 left = floor_scaled(x);
-    const u32 top = floor_scaled(y);
-    const u32 right = ceil_scaled(u64(x) + width);
-    const u32 bottom = ceil_scaled(u64(y) + height);
+    const uint32_t left = floor_scaled(x);
+    const uint32_t top = floor_scaled(y);
+    const uint32_t right = ceil_scaled(uint64_t(x) + width);
+    const uint32_t bottom = ceil_scaled(uint64_t(y) + height);
     return VkRect2D{
-        .offset = {static_cast<s32>(left), static_cast<s32>(top)},
+        .offset = {static_cast<int32_t>(left), static_cast<int32_t>(top)},
         .extent = {std::max(1U, right - left), std::max(1U, bottom - top)},
     };
 }

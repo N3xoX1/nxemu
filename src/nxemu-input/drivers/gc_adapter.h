@@ -8,8 +8,8 @@
 #include <string>
 #include <thread>
 
-#include "input_engine.h"
 #include "common/polyfill_thread.h"
+#include "input_engine.h"
 
 struct libusb_context;
 struct libusb_device;

@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 
 #include "common/scope_exit.h"
-#include "yuzu_common/common_types.h"
+#include <cstdint>
 #include "yuzu_common/logging/log.h"
 #include "core/core.h"
 #include "core/hle/service/cmif_serialization.h"
@@ -27,7 +27,7 @@ SystemClock::SystemClock(Core::System& system_, SystemClockCore& clock_core, boo
     RegisterHandlers(functions);
 }
 
-Result SystemClock::GetCurrentTime(Out<s64> out_time) {
+Result SystemClock::GetCurrentTime(Out<int64_t> out_time) {
     SCOPE_EXIT {
         LOG_DEBUG(Service_Time, "called. out_time={}", *out_time);
     };
@@ -38,7 +38,7 @@ Result SystemClock::GetCurrentTime(Out<s64> out_time) {
     R_RETURN(m_clock_core.GetCurrentTime(out_time.Get()));
 }
 
-Result SystemClock::SetCurrentTime(s64 time) {
+Result SystemClock::SetCurrentTime(int64_t time) {
     LOG_DEBUG(Service_Time, "called. time={}", time);
 
     R_UNLESS(m_can_write_clock, ResultPermissionDenied);

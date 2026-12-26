@@ -12,6 +12,8 @@
 
 namespace FileSys {
 
+class SaveStore;
+
 constexpr const char* GetSaveDataSizeFileName() 
 {
     return ".nxemu_save_size";
@@ -43,6 +45,7 @@ public:
 private:
     ProgramId program_id;
     VirtualDir dir;
+    std::shared_ptr<SaveStore> store;
     bool auto_create;
 };
 

@@ -70,7 +70,7 @@ public:
     }
 
 private:
-    static constexpr u32 NgcContentVersion = 1;
+    static constexpr uint32_t NgcContentVersion = 1;
 
     // This is nn::ngc::detail::ProfanityFilterOption
     struct ProfanityFilterOption {
@@ -83,7 +83,7 @@ private:
         LOG_INFO(Service_NGC, "(STUBBED) called");
 
         // This calls nn::ngc::ProfanityFilter::GetContentVersion
-        const u32 version = NgcContentVersion;
+        const uint32_t version = NgcContentVersion;
 
         IPC::ResponseBuilder rb{ctx, 3};
         rb.Push(ResultSuccess);
@@ -94,7 +94,7 @@ private:
         LOG_INFO(Service_NGC, "(STUBBED) called");
 
         struct InputParameters {
-            u32 flags;
+            uint32_t flags;
             ProfanityFilterOption option;
         };
 
@@ -103,7 +103,7 @@ private:
         [[maybe_unused]] const auto input = ctx.ReadBuffer(0);
 
         // This calls nn::ngc::ProfanityFilter::CheckProfanityWords
-        const u32 out_flags = 0;
+        const uint32_t out_flags = 0;
 
         IPC::ResponseBuilder rb{ctx, 3};
         rb.Push(ResultSuccess);
@@ -114,7 +114,7 @@ private:
         LOG_INFO(Service_NGC, "(STUBBED) called");
 
         struct InputParameters {
-            u32 flags;
+            uint32_t flags;
             ProfanityFilterOption option;
         };
 
@@ -123,7 +123,7 @@ private:
         const auto input = ctx.ReadBuffer(0);
 
         // This calls nn::ngc::ProfanityFilter::MaskProfanityWordsInText
-        const u32 out_flags = 0;
+        const uint32_t out_flags = 0;
         ctx.WriteBuffer(input);
 
         IPC::ResponseBuilder rb{ctx, 3};

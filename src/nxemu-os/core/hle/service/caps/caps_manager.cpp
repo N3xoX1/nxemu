@@ -55,8 +55,8 @@ Result AlbumManager::IsAlbumMounted(AlbumStorage storage) {
     return is_mounted ? ResultSuccess : ResultIsNotMounted;
 }
 
-Result AlbumManager::GetAlbumFileList(std::span<AlbumEntry> out_entries, u64& out_entries_count,
-                                      AlbumStorage storage, u8 flags) const {
+Result AlbumManager::GetAlbumFileList(std::span<AlbumEntry> out_entries, uint64_t& out_entries_count,
+                                      AlbumStorage storage, uint8_t flags) const {
     if (storage > AlbumStorage::Sd) {
         return ResultInvalidStorage;
     }
@@ -87,8 +87,8 @@ Result AlbumManager::GetAlbumFileList(std::span<AlbumEntry> out_entries, u64& ou
 }
 
 Result AlbumManager::GetAlbumFileList(std::span<ApplicationAlbumFileEntry> out_entries,
-                                      u64& out_entries_count, ContentType content_type,
-                                      s64 start_posix_time, s64 end_posix_time, u64 aruid) const {
+                                      uint64_t& out_entries_count, ContentType content_type,
+                                      int64_t start_posix_time, int64_t end_posix_time, uint64_t aruid) const {
     if (!is_mounted) {
         return ResultIsNotMounted;
     }
@@ -115,9 +115,9 @@ Result AlbumManager::GetAlbumFileList(std::span<ApplicationAlbumFileEntry> out_e
 }
 
 Result AlbumManager::GetAlbumFileList(std::span<ApplicationAlbumEntry> out_entries,
-                                      u64& out_entries_count, ContentType content_type,
+                                      uint64_t& out_entries_count, ContentType content_type,
                                       AlbumFileDateTime start_date, AlbumFileDateTime end_date,
-                                      u64 aruid) const {
+                                      uint64_t aruid) const {
     if (!is_mounted) {
         return ResultIsNotMounted;
     }
@@ -159,7 +159,7 @@ Result AlbumManager::GetAutoSavingStorage(bool& out_is_autosaving) const {
 }
 
 Result AlbumManager::LoadAlbumScreenShotImage(LoadAlbumScreenShotImageOutput& out_image_output,
-                                              std::span<u8> out_image, const AlbumFileId& file_id,
+                                              std::span<uint8_t> out_image, const AlbumFileId& file_id,
                                               const ScreenShotDecodeOption& decoder_options) const {
     if (file_id.storage > AlbumStorage::Sd) {
         return ResultInvalidStorage;
@@ -178,9 +178,7 @@ Result AlbumManager::LoadAlbumScreenShotImage(LoadAlbumScreenShotImageOutput& ou
                 .orientation = AlbumImageOrientation::None,
                 .unknown_1{},
                 .unknown_2{},
-                .pad163{},
             },
-        .pad179{},
     };
 
     std::filesystem::path path;
@@ -195,7 +193,7 @@ Result AlbumManager::LoadAlbumScreenShotImage(LoadAlbumScreenShotImageOutput& ou
 }
 
 Result AlbumManager::LoadAlbumScreenShotThumbnail(
-    LoadAlbumScreenShotImageOutput& out_image_output, std::span<u8> out_image,
+    LoadAlbumScreenShotImageOutput& out_image_output, std::span<uint8_t> out_image,
     const AlbumFileId& file_id, const ScreenShotDecodeOption& decoder_options) const {
     if (file_id.storage > AlbumStorage::Sd) {
         return ResultInvalidStorage;
@@ -214,9 +212,7 @@ Result AlbumManager::LoadAlbumScreenShotThumbnail(
                 .orientation = AlbumImageOrientation::None,
                 .unknown_1{},
                 .unknown_2{},
-                .pad163{},
             },
-        .pad179{},
     };
 
     std::filesystem::path path;
@@ -232,16 +228,16 @@ Result AlbumManager::LoadAlbumScreenShotThumbnail(
 
 Result AlbumManager::SaveScreenShot(ApplicationAlbumEntry& out_entry,
                                     const ScreenShotAttribute& attribute,
-                                    AlbumReportOption report_option, std::span<const u8> image_data,
-                                    u64 aruid) {
+                                    AlbumReportOption report_option, std::span<const uint8_t> image_data,
+                                    uint64_t aruid) {
     return SaveScreenShot(out_entry, attribute, report_option, {}, image_data, aruid);
 }
 
 Result AlbumManager::SaveScreenShot(ApplicationAlbumEntry& out_entry,
                                     const ScreenShotAttribute& attribute,
                                     AlbumReportOption report_option,
-                                    const ApplicationData& app_data, std::span<const u8> image_data,
-                                    u64 aruid) {
+                                    const ApplicationData& app_data, std::span<const uint8_t> image_data,
+                                    uint64_t aruid) {
     UNIMPLEMENTED();
     R_SUCCEED();
 }
@@ -249,7 +245,7 @@ Result AlbumManager::SaveScreenShot(ApplicationAlbumEntry& out_entry,
 Result AlbumManager::SaveEditedScreenShot(ApplicationAlbumEntry& out_entry,
                                           const ScreenShotAttribute& attribute,
                                           const AlbumFileId& file_id,
-                                          std::span<const u8> image_data) {
+                                          std::span<const uint8_t> image_data) {
     UNIMPLEMENTED();
     R_SUCCEED();
 }
@@ -323,15 +319,15 @@ Result AlbumManager::GetAlbumEntry(AlbumEntry& out_entry, const std::filesystem:
         out_entry = {
             .entry_size = 1,
             .file_id{
-                .application_id = static_cast<u64>(std::stoll(application, 0, 16)),
+                .application_id = static_cast<uint64_t>(std::stoll(application, 0, 16)),
                 .date =
                     {
-                        .year = static_cast<s16>(std::stoi(year)),
-                        .month = static_cast<s8>(std::stoi(month)),
-                        .day = static_cast<s8>(std::stoi(day)),
-                        .hour = static_cast<s8>(std::stoi(hour)),
-                        .minute = static_cast<s8>(std::stoi(minute)),
-                        .second = static_cast<s8>(std::stoi(second)),
+                        .year = static_cast<int16_t>(std::stoi(year)),
+                        .month = static_cast<int8_t>(std::stoi(month)),
+                        .day = static_cast<int8_t>(std::stoi(day)),
+                        .hour = static_cast<int8_t>(std::stoi(hour)),
+                        .minute = static_cast<int8_t>(std::stoi(minute)),
+                        .second = static_cast<int8_t>(std::stoi(second)),
                         .unique_id = 0,
                     },
                 .storage = AlbumStorage::Sd,
@@ -350,7 +346,7 @@ Result AlbumManager::GetAlbumEntry(AlbumEntry& out_entry, const std::filesystem:
     return ResultSuccess;
 }
 
-Result AlbumManager::LoadImage(std::span<u8> out_image, const std::filesystem::path& path,
+Result AlbumManager::LoadImage(std::span<uint8_t> out_image, const std::filesystem::path& path,
                                int width, int height, ScreenShotDecoderFlag flag) const {
     UNIMPLEMENTED();
     R_SUCCEED();
@@ -361,18 +357,18 @@ void AlbumManager::FlipVerticallyOnWrite(bool flip) {
 }
 
 static void PNGToMemory(void* context, void* data, int len) {
-    std::vector<u8>* png_image = static_cast<std::vector<u8>*>(context);
+    std::vector<uint8_t>* png_image = static_cast<std::vector<uint8_t>*>(context);
     unsigned char* png = static_cast<unsigned char*>(data);
     png_image->insert(png_image->end(), png, png + len);
 }
 
-Result AlbumManager::SaveImage(ApplicationAlbumEntry& out_entry, std::span<const u8> image,
-                               u64 title_id, const AlbumFileDateTime& date) const {
+Result AlbumManager::SaveImage(ApplicationAlbumEntry& out_entry, std::span<const uint8_t> image,
+                               uint64_t title_id, const AlbumFileDateTime& date) const {
     UNIMPLEMENTED();
     R_SUCCEED();
 }
 
-AlbumFileDateTime AlbumManager::ConvertToAlbumDateTime(u64 posix_time) const {
+AlbumFileDateTime AlbumManager::ConvertToAlbumDateTime(uint64_t posix_time) const {
     UNIMPLEMENTED();
     return {};
 }

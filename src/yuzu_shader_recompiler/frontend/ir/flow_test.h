@@ -6,11 +6,11 @@
 #include <string>
 #include <fmt/format.h>
 
-#include "yuzu_common/common_types.h"
+#include <cstdint>
 
 namespace Shader::IR {
 
-enum class FlowTest : u64 {
+enum class FlowTest : uint64_t {
     F,
     LT,
     EQ,

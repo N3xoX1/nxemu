@@ -69,7 +69,7 @@ inline void Poll(bool applet)
     remaining_captures = burst - 1;
     arm();
 }
-inline void Write(const char * suffix, std::span<const u8> bytes)
+inline void Write(const char * suffix, std::span<const uint8_t> bytes)
 {
     std::filesystem::path path = prefix;
     path += suffix;
@@ -78,9 +78,9 @@ inline void Write(const char * suffix, std::span<const u8> bytes)
 }
 
 struct ColorReadback {
-    u32 width{};
-    u32 height{};
-    std::vector<u8> pixels;
+    uint32_t width{};
+    uint32_t height{};
+    std::vector<uint8_t> pixels;
 };
 
 inline ColorReadback ReadColor(const Device & device, MemoryAllocator & allocator,
@@ -115,7 +115,7 @@ inline ColorReadback ReadColor(const Device & device, MemoryAllocator & allocato
     vk::RenderPass pass =
         CreateWrappedRenderPass(device, VK_FORMAT_R8G8B8A8_UNORM, VK_IMAGE_LAYOUT_UNDEFINED);
     vk::Pipeline pipeline = CreateWrappedPipeline(device, pass, layout, std::tie(vert, frag));
-    const auto read = [&](u32 width, u32 height, bool size_only) {
+    const auto read = [&](uint32_t width, uint32_t height, bool size_only) {
         vk::Image image = allocator.CreateImage(VkImageCreateInfo{
             .sType = VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO,
             .imageType = VK_IMAGE_TYPE_2D,
@@ -131,7 +131,7 @@ inline ColorReadback ReadColor(const Device & device, MemoryAllocator & allocato
         vk::ImageView view = CreateWrappedImageView(device, image, VK_FORMAT_R8G8B8A8_UNORM);
         vk::Framebuffer framebuffer = CreateWrappedFramebuffer(device, pass, view, {width, height});
         vk::Buffer buffer =
-            CreateWrappedBuffer(allocator, u64(width) * height * 4, MemoryUsage::Download);
+            CreateWrappedBuffer(allocator, uint64_t(width) * height * 4, MemoryUsage::Download);
         PresentPushConstants pc{};
         pc.transform = MakeOrthographicTransform(float(width), float(height));
         pc.vertices = {ScreenRectVertex(0, 0, 0, 0), ScreenRectVertex(float(width), 0, 1, 0),
@@ -155,12 +155,12 @@ inline ColorReadback ReadColor(const Device & device, MemoryAllocator & allocato
         });
         scheduler.Finish();
         buffer.Invalidate();
-        std::span<u8> mapped = buffer.Mapped();
-        return std::vector<u8>(mapped.begin(), mapped.begin() + u64(width) * height * 4);
+        std::span<uint8_t> mapped = buffer.Mapped();
+        return std::vector<uint8_t>(mapped.begin(), mapped.begin() + uint64_t(width) * height * 4);
     };
-    const std::vector<u8> size = read(1, 1, true);
-    const u32 width = size[0] | u32(size[1]) << 8;
-    const u32 height = size[2] | u32(size[3]) << 8;
+    const std::vector<uint8_t> size = read(1, 1, true);
+    const uint32_t width = size[0] | uint32_t(size[1]) << 8;
+    const uint32_t height = size[2] | uint32_t(size[3]) << 8;
     if (!width || !height ||
         width > device.GetPhysical().GetProperties().limits.maxImageDimension2D ||
         height > device.GetPhysical().GetProperties().limits.maxImageDimension2D)
@@ -171,7 +171,7 @@ inline ColorReadback ReadColor(const Device & device, MemoryAllocator & allocato
 }
 
 inline void Source(const Device & device, MemoryAllocator & allocator, Scheduler & scheduler,
-                   VkImageView source, u32 reported_width, u32 reported_height,
+                   VkImageView source, uint32_t reported_width, uint32_t reported_height,
                    Common::Rectangle<float> crop, const Layout::FramebufferLayout & screen,
                    unsigned downscale_filter, unsigned aa)
 {
@@ -197,21 +197,21 @@ inline void Source(const Device & device, MemoryAllocator & allocator, Scheduler
          << ",\n\"output_height\":" << screen.height << ",\n\"downscale_filter\":" << downscale_filter
          << ",\n\"anti_aliasing\":" << aa << "\n}\n";
 }
-inline void Output(MemoryAllocator & allocator, Scheduler & scheduler, VkImage image, u32 width,
-                   u32 height, VkFormat format)
+inline void Output(MemoryAllocator & allocator, Scheduler & scheduler, VkImage image, uint32_t width,
+                   uint32_t height, VkFormat format)
 {
     if (!active || !source_written)
         return;
     scheduler.RequestOutsideRenderPassOperationContext();
-    vk::Buffer buffer = CreateWrappedBuffer(allocator, u64(width) * height * 4, MemoryUsage::Download);
+    vk::Buffer buffer = CreateWrappedBuffer(allocator, uint64_t(width) * height * 4, MemoryUsage::Download);
     scheduler.Record([&](vk::CommandBuffer cmd) {
         DownloadColorImage(cmd, image, *buffer, {width, height, 1});
     });
     scheduler.Finish();
     buffer.Invalidate();
-    std::span<u8> bytes = buffer.Mapped();
+    std::span<uint8_t> bytes = buffer.Mapped();
     // Presentation images use BGRA or RGBA8. Store canonical RGBA, preserving alpha.
-    std::vector<u8> rgba(bytes.begin(), bytes.begin() + u64(width) * height * 4);
+    std::vector<uint8_t> rgba(bytes.begin(), bytes.begin() + uint64_t(width) * height * 4);
     if (format == VK_FORMAT_B8G8R8A8_UNORM || format == VK_FORMAT_B8G8R8A8_SRGB)
         for (size_t i = 0; i < rgba.size(); i += 4)
             std::swap(rgba[i], rgba[i + 2]);

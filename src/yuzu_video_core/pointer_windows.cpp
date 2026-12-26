@@ -6,6 +6,7 @@
 
 #include "common/alignment.h"
 #include "yuzu_common/logging/log.h"
+#include "yuzu_video_core/address_types.h"
 #include "yuzu_video_core/engines/maxwell_3d.h"
 #include "yuzu_video_core/memory_manager.h"
 #include "yuzu_video_core/pointer_windows.h"
@@ -13,10 +14,10 @@
 namespace VideoCommon {
 namespace {
 // A table holds at most this many bytes of pointers
-constexpr u32 MAX_TABLE_SIZE = 0x10000;
+constexpr uint32_t MAX_TABLE_SIZE = 0x10000;
 // Bytes assumed reachable past each pointer: the fields of the record it points to
-constexpr u64 ACCESS_SIZE = 0x100;
-constexpr u64 MAX_WINDOW_SIZE = 4ULL << 20;
+constexpr uint64_t ACCESS_SIZE = 0x100;
+constexpr uint64_t MAX_WINDOW_SIZE = 4ULL << 20;
 } // Anonymous namespace
 
 namespace {
@@ -41,15 +42,15 @@ void ForEachTable(const Tegra::MemoryManager& gpu_memory,
                 !gpu_memory.IsWithinGPUAddressRange(descriptor_addr + 11)) {
                 continue;
             }
-            const GPUVAddr table_addr{gpu_memory.Read<u64>(descriptor_addr)};
-            const u32 table_size{
-                (std::min)(gpu_memory.Read<u32>(descriptor_addr + 8), MAX_TABLE_SIZE)};
-            const size_t num_entries{table_size / sizeof(u64)};
+            const GPUVAddr table_addr{gpu_memory.Read<uint64_t>(descriptor_addr)};
+            const uint32_t table_size{
+                (std::min)(gpu_memory.Read<uint32_t>(descriptor_addr + 8), MAX_TABLE_SIZE)};
+            const size_t num_entries{table_size / sizeof(uint64_t)};
             // The read must stay inside the address space: the page walk past its end is not
             // checked. table_addr is below 2^40 here, so the end cannot wrap.
             if (table_addr == 0 || num_entries == 0 ||
                 !gpu_memory.IsWithinGPUAddressRange(table_addr) ||
-                !gpu_memory.IsWithinGPUAddressRange(table_addr + num_entries * sizeof(u64) - 1)) {
+                !gpu_memory.IsWithinGPUAddressRange(table_addr + num_entries * sizeof(uint64_t) - 1)) {
                 continue;
             }
             visit(table_addr, num_entries);
@@ -60,8 +61,8 @@ void ForEachTable(const Tegra::MemoryManager& gpu_memory,
 
 void PointerWindowBuilder::Build(const Tegra::MemoryManager& gpu_memory,
                                  const Tegra::Engines::Maxwell3D& maxwell3d,
-                                 const StageTables& tables, u32 alignment, PointerWindows& out) {
-    const u64 generation{gpu_memory.MappingGeneration()};
+                                 const StageTables& tables, uint32_t alignment, PointerWindows& out) {
+    const uint64_t generation{gpu_memory.MappingGeneration()};
     // A draw whose tables and mappings match the previous build reuses its windows. The tables
     // are compared in guest memory, without copying them.
     if (last_valid && last_memory == &gpu_memory && last_generation == generation &&
@@ -76,8 +77,8 @@ void PointerWindowBuilder::Build(const Tegra::MemoryManager& gpu_memory,
                 last_raw[cursor + 1] != num_entries ||
                 !gpu_memory.MatchesBlockUnsafe(
                     table_addr,
-                    std::span<const u8>(reinterpret_cast<const u8*>(&last_raw[cursor + 2]),
-                                        num_entries * sizeof(u64)))) {
+                    std::span<const uint8_t>(reinterpret_cast<const uint8_t*>(&last_raw[cursor + 2]),
+                                        num_entries * sizeof(uint64_t)))) {
                 same = false;
                 return;
             }
@@ -95,14 +96,14 @@ void PointerWindowBuilder::Build(const Tegra::MemoryManager& gpu_memory,
         raw.resize(begin + 2 + num_entries);
         raw[begin] = table_addr;
         raw[begin + 1] = num_entries;
-        gpu_memory.ReadBlockUnsafe(table_addr, raw.data() + begin + 2, num_entries * sizeof(u64));
+        gpu_memory.ReadBlockUnsafe(table_addr, raw.data() + begin + 2, num_entries * sizeof(uint64_t));
     });
 
     pointers.clear();
     for (size_t index = 0; index < raw.size();) {
         const size_t num_entries{static_cast<size_t>(raw[index + 1])};
         for (size_t entry = index + 2; entry < index + 2 + num_entries; ++entry) {
-            const u64 pointer{raw[entry]};
+            const uint64_t pointer{raw[entry]};
             // GPU virtual addresses are 40 bits wide
             if (pointer != 0 && (pointer >> 40) == 0 && gpu_memory.GpuToCpuAddress(pointer)) {
                 pointers.push_back(pointer);
@@ -118,10 +119,10 @@ void PointerWindowBuilder::Build(const Tegra::MemoryManager& gpu_memory,
     }};
     // As few windows as fit: tight windows first, bridging gaps of 64 KiB, then 1 MiB, then
     // 4 MiB only when the pointers do not fit otherwise
-    static constexpr std::array<u64, 3> MAX_GAPS{0x10000, 1ULL << 20, MAX_WINDOW_SIZE};
+    static constexpr std::array<uint64_t, 3> MAX_GAPS{0x10000, 1ULL << 20, MAX_WINDOW_SIZE};
     std::array<PointerWindowRange, Shader::NUM_POINTER_WINDOWS> windows{};
     bool fits{};
-    for (const u64 max_gap : MAX_GAPS) {
+    for (const uint64_t max_gap : MAX_GAPS) {
         windows = {};
         size_t num_windows{};
         fits = true;
@@ -134,7 +135,7 @@ void PointerWindowBuilder::Build(const Tegra::MemoryManager& gpu_memory,
                     access_end - window.gpu_addr <= MAX_WINDOW_SIZE &&
                     contiguous(window_end - 1, access_end)) {
                     window.size =
-                        static_cast<u32>(std::max(window_end, access_end) - window.gpu_addr);
+                        static_cast<uint32_t>(std::max(window_end, access_end) - window.gpu_addr);
                     continue;
                 }
             }
@@ -142,11 +143,11 @@ void PointerWindowBuilder::Build(const Tegra::MemoryManager& gpu_memory,
                 fits = false;
                 break;
             }
-            const u64 max_len{gpu_memory.MaxContinuousRange(pointer, ACCESS_SIZE)};
+            const uint64_t max_len{gpu_memory.MaxContinuousRange(pointer, ACCESS_SIZE)};
             if (max_len == 0) {
                 continue;
             }
-            windows[num_windows++] = {.gpu_addr = pointer, .size = static_cast<u32>(max_len)};
+            windows[num_windows++] = {.gpu_addr = pointer, .size = static_cast<uint32_t>(max_len)};
         }
         if (fits) {
             break;
@@ -168,14 +169,14 @@ void PointerWindowBuilder::Build(const Tegra::MemoryManager& gpu_memory,
             continue;
         }
         const GPUVAddr base{Common::AlignDown(windows[index].gpu_addr, alignment)};
-        const u32 size{static_cast<u32>(windows[index].gpu_addr - base) + windows[index].size};
+        const uint32_t size{static_cast<uint32_t>(windows[index].gpu_addr - base) + windows[index].size};
         if (!gpu_memory.GpuToCpuAddress(base) || !contiguous(base, base + size)) {
             continue;
         }
         out.ranges[index] = {.gpu_addr = base, .size = size};
-        u32* const words{&out.words[index * Shader::Backend::SPIRV::NUM_POINTER_WINDOW_WORDS]};
-        words[0] = static_cast<u32>(base);
-        words[1] = static_cast<u32>(base >> 32);
+        uint32_t* const words{&out.words[index * Shader::Backend::SPIRV::NUM_POINTER_WINDOW_WORDS]};
+        words[0] = static_cast<uint32_t>(base);
+        words[1] = static_cast<uint32_t>(base >> 32);
         words[2] = size;
     }
     last_valid = true;

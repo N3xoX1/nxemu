@@ -4,7 +4,7 @@
 #include <algorithm>
 #include <array>
 
-#include "yuzu_common/common_types.h"
+#include <cstdint>
 #include "yuzu_common/logging/log.h"
 #include "yuzu_common/assert_format.h"
 #include "yuzu_video_core/texture_cache/format_lookup_table.h"
@@ -25,18 +25,18 @@ constexpr ComponentType FLOAT = ComponentType::FLOAT;
 constexpr bool LINEAR = false;
 constexpr bool SRGB = true;
 
-constexpr u32 Hash(TextureFormat format, ComponentType red_component, ComponentType green_component,
+constexpr uint32_t Hash(TextureFormat format, ComponentType red_component, ComponentType green_component,
                    ComponentType blue_component, ComponentType alpha_component, bool is_srgb) {
-    u32 hash = is_srgb ? 1 : 0;
-    hash |= static_cast<u32>(red_component) << 1;
-    hash |= static_cast<u32>(green_component) << 4;
-    hash |= static_cast<u32>(blue_component) << 7;
-    hash |= static_cast<u32>(alpha_component) << 10;
-    hash |= static_cast<u32>(format) << 13;
+    uint32_t hash = is_srgb ? 1 : 0;
+    hash |= static_cast<uint32_t>(red_component) << 1;
+    hash |= static_cast<uint32_t>(green_component) << 4;
+    hash |= static_cast<uint32_t>(blue_component) << 7;
+    hash |= static_cast<uint32_t>(alpha_component) << 10;
+    hash |= static_cast<uint32_t>(format) << 13;
     return hash;
 }
 
-constexpr u32 Hash(TextureFormat format, ComponentType component, bool is_srgb = LINEAR) {
+constexpr uint32_t Hash(TextureFormat format, ComponentType component, bool is_srgb = LINEAR) {
     return Hash(format, component, component, component, component, is_srgb);
 }
 
@@ -152,7 +152,7 @@ constexpr EntryTable Table{{
     {TextureFormat::ASTC_2D_6X5, UNORM, UNORM, UNORM, UNORM, SRGB, PixelFormat::ASTC_2D_6X5_SRGB},
 }};
 
-constexpr u32 Hash(const Entry& entry) {
+constexpr uint32_t Hash(const Entry& entry) {
     return Hash(entry.format, entry.red, entry.green, entry.blue, entry.alpha, entry.srgb);
 }
 
@@ -168,7 +168,7 @@ static_assert(std::ranges::adjacent_find(SortedTable, {}, [](const Entry& entry)
 
 std::optional<PixelFormat> FindPixelFormat(TextureFormat format, ComponentType red, ComponentType green,
                                            ComponentType blue, ComponentType alpha, bool is_srgb) noexcept {
-    const u32 hash = Hash(format, red, green, blue, alpha, is_srgb);
+    const uint32_t hash = Hash(format, red, green, blue, alpha, is_srgb);
     const EntryTable::const_iterator it = std::ranges::lower_bound(SortedTable, hash, {}, [](const Entry& entry) { return Hash(entry); });
     if (it != SortedTable.end() && Hash(*it) == hash) {
         return it->pixel_format;

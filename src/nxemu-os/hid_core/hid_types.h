@@ -5,7 +5,8 @@
 
 #include "common/bit_field.h"
 #include "yuzu_common/common_funcs.h"
-#include "yuzu_common/common_types.h"
+#include <array>
+#include <cstdint>
 #include "hid_core/point.h"
 #include "common/uuid.h"
 #include "common/vector_math.h"
@@ -14,7 +15,7 @@
 
 namespace Core::HID {
 
-enum class DeviceIndex : u8 {
+enum class DeviceIndex : uint8_t {
     Left = 0,
     Right = 1,
     None = 2,
@@ -22,7 +23,7 @@ enum class DeviceIndex : u8 {
 };
 
 // This is nn::hid::NpadButton
-enum class NpadButton : u64 {
+enum class NpadButton : uint64_t {
     None = 0,
     A = 1U << 0,
     B = 1U << 1,
@@ -70,7 +71,7 @@ enum class NpadButton : u64 {
 };
 DECLARE_ENUM_FLAG_OPERATORS(NpadButton);
 
-enum class KeyboardKeyIndex : u32 {
+enum class KeyboardKeyIndex : uint32_t {
     A = 4,
     B = 5,
     C = 6,
@@ -205,7 +206,7 @@ enum class KeyboardKeyIndex : u32 {
     RightGui = 231,
 };
 
-enum class NpadInterfaceType : u8 {
+enum class NpadInterfaceType : uint8_t {
     None = 0,
     Bluetooth = 1,
     Rail = 2,
@@ -214,14 +215,14 @@ enum class NpadInterfaceType : u8 {
 };
 
 // This is nn::hid::VibrationDevicePosition
-enum class VibrationDevicePosition : u32 {
+enum class VibrationDevicePosition : uint32_t {
     None = 0,
     Left = 1,
     Right = 2,
 };
 
 // This is nn::hid::VibrationDeviceType
-enum class VibrationDeviceType : u32 {
+enum class VibrationDeviceType : uint32_t {
     Unknown = 0,
     LinearResonantActuator = 1,
     GcErm = 2,
@@ -229,28 +230,28 @@ enum class VibrationDeviceType : u32 {
 };
 
 // This is nn::hid::VibrationGcErmCommand
-enum class VibrationGcErmCommand : u64 {
+enum class VibrationGcErmCommand : uint64_t {
     Stop = 0,
     Start = 1,
     StopHard = 2,
 };
 
 // This is nn::hid::GyroscopeZeroDriftMode
-enum class GyroscopeZeroDriftMode : u32 {
+enum class GyroscopeZeroDriftMode : uint32_t {
     Loose = 0,
     Standard = 1,
     Tight = 2,
 };
 
 // This is nn::hid::TouchScreenModeForNx
-enum class TouchScreenModeForNx : u8 {
+enum class TouchScreenModeForNx : uint8_t {
     UseSystemSetting,
     Finger,
     Heat2,
 };
 
 // This is nn::hid::system::NpadBatteryLevel
-enum class NpadBatteryLevel : u32 {
+enum class NpadBatteryLevel : uint32_t {
     Empty,
     Critical,
     Low,
@@ -263,20 +264,20 @@ struct NpadStyleTag {
     union {
         NpadStyleSet raw{};
 
-        BitField<0, 1, u32> fullkey;
-        BitField<1, 1, u32> handheld;
-        BitField<2, 1, u32> joycon_dual;
-        BitField<3, 1, u32> joycon_left;
-        BitField<4, 1, u32> joycon_right;
-        BitField<5, 1, u32> gamecube;
-        BitField<6, 1, u32> palma;
-        BitField<7, 1, u32> lark;
-        BitField<8, 1, u32> handheld_lark;
-        BitField<9, 1, u32> lucia;
-        BitField<10, 1, u32> lagoon;
-        BitField<11, 1, u32> lager;
-        BitField<29, 1, u32> system_ext;
-        BitField<30, 1, u32> system;
+        BitField<0, 1, uint32_t> fullkey;
+        BitField<1, 1, uint32_t> handheld;
+        BitField<2, 1, uint32_t> joycon_dual;
+        BitField<3, 1, uint32_t> joycon_left;
+        BitField<4, 1, uint32_t> joycon_right;
+        BitField<5, 1, uint32_t> gamecube;
+        BitField<6, 1, uint32_t> palma;
+        BitField<7, 1, uint32_t> lark;
+        BitField<8, 1, uint32_t> handheld_lark;
+        BitField<9, 1, uint32_t> lucia;
+        BitField<10, 1, uint32_t> lagoon;
+        BitField<11, 1, uint32_t> lager;
+        BitField<29, 1, uint32_t> system_ext;
+        BitField<30, 1, uint32_t> system;
     };
 };
 static_assert(sizeof(NpadStyleTag) == 4, "NpadStyleTag is an invalid size");
@@ -284,17 +285,17 @@ static_assert(sizeof(NpadStyleTag) == 4, "NpadStyleTag is an invalid size");
 // This is nn::hid::TouchAttribute
 struct TouchAttribute {
     union {
-        u32 raw{};
-        BitField<0, 1, u32> start_touch;
-        BitField<1, 1, u32> end_touch;
+        uint32_t raw{};
+        BitField<0, 1, uint32_t> start_touch;
+        BitField<1, 1, uint32_t> end_touch;
     };
 };
 static_assert(sizeof(TouchAttribute) == 0x4, "TouchAttribute is an invalid size");
 
 struct TouchFinger {
-    u64 last_touch{};
+    uint64_t last_touch{};
     Common::Point<float> position{};
-    u32 id{};
+    uint32_t id{};
     TouchAttribute attribute{};
     bool pressed{};
 };
@@ -308,10 +309,10 @@ static_assert(sizeof(TouchScreenConfigurationForNx) == 0x10,
               "TouchScreenConfigurationForNx is an invalid size");
 
 struct NpadColor {
-    u8 r{};
-    u8 g{};
-    u8 b{};
-    u8 a{};
+    uint8_t r{};
+    uint8_t g{};
+    uint8_t b{};
+    uint8_t a{};
 };
 static_assert(sizeof(NpadColor) == 4, "NpadColor is an invalid size");
 
@@ -324,16 +325,16 @@ static_assert(sizeof(NpadControllerColor) == 8, "NpadControllerColor is an inval
 
 // This is nn::hid::AnalogStickState
 struct AnalogStickState {
-    s32 x{};
-    s32 y{};
+    int32_t x{};
+    int32_t y{};
 };
 static_assert(sizeof(AnalogStickState) == 8, "AnalogStickState is an invalid size");
 
 // This is nn::hid::server::NpadGcTriggerState
 struct NpadGcTriggerState {
-    s64 sampling_number{};
-    s32 left{};
-    s32 right{};
+    int64_t sampling_number{};
+    int32_t left{};
+    int32_t right{};
 };
 static_assert(sizeof(NpadGcTriggerState) == 0x10, "NpadGcTriggerState is an invalid size");
 
@@ -350,47 +351,47 @@ struct LedPattern {
     LedPattern() {
         raw = 0;
     }
-    LedPattern(u64 light1, u64 light2, u64 light3, u64 light4) {
+    LedPattern(uint64_t light1, uint64_t light2, uint64_t light3, uint64_t light4) {
         position1.Assign(light1);
         position2.Assign(light2);
         position3.Assign(light3);
         position4.Assign(light4);
     }
     union {
-        u64 raw{};
-        BitField<0, 1, u64> position1;
-        BitField<1, 1, u64> position2;
-        BitField<2, 1, u64> position3;
-        BitField<3, 1, u64> position4;
+        uint64_t raw{};
+        BitField<0, 1, uint64_t> position1;
+        BitField<1, 1, uint64_t> position2;
+        BitField<2, 1, uint64_t> position3;
+        BitField<3, 1, uint64_t> position4;
     };
 };
 
 struct SleepButtonState {
     union {
-        u64 raw{};
+        uint64_t raw{};
 
         // Buttons
-        BitField<0, 1, u64> sleep;
+        BitField<0, 1, uint64_t> sleep;
     };
 };
 static_assert(sizeof(SleepButtonState) == 0x8, "SleepButtonState has incorrect size.");
 
 struct HomeButtonState {
     union {
-        u64 raw{};
+        uint64_t raw{};
 
         // Buttons
-        BitField<0, 1, u64> home;
+        BitField<0, 1, uint64_t> home;
     };
 };
 static_assert(sizeof(HomeButtonState) == 0x8, "HomeButtonState has incorrect size.");
 
 struct CaptureButtonState {
     union {
-        u64 raw{};
+        uint64_t raw{};
 
         // Buttons
-        BitField<0, 1, u64> capture;
+        BitField<0, 1, uint64_t> capture;
     };
 };
 static_assert(sizeof(CaptureButtonState) == 0x8, "CaptureButtonState has incorrect size.");
@@ -400,50 +401,50 @@ struct NpadButtonState {
         NpadButton raw{};
 
         // Buttons
-        BitField<0, 1, u64> a;
-        BitField<1, 1, u64> b;
-        BitField<2, 1, u64> x;
-        BitField<3, 1, u64> y;
-        BitField<4, 1, u64> stick_l;
-        BitField<5, 1, u64> stick_r;
-        BitField<6, 1, u64> l;
-        BitField<7, 1, u64> r;
-        BitField<8, 1, u64> zl;
-        BitField<9, 1, u64> zr;
-        BitField<10, 1, u64> plus;
-        BitField<11, 1, u64> minus;
+        BitField<0, 1, uint64_t> a;
+        BitField<1, 1, uint64_t> b;
+        BitField<2, 1, uint64_t> x;
+        BitField<3, 1, uint64_t> y;
+        BitField<4, 1, uint64_t> stick_l;
+        BitField<5, 1, uint64_t> stick_r;
+        BitField<6, 1, uint64_t> l;
+        BitField<7, 1, uint64_t> r;
+        BitField<8, 1, uint64_t> zl;
+        BitField<9, 1, uint64_t> zr;
+        BitField<10, 1, uint64_t> plus;
+        BitField<11, 1, uint64_t> minus;
 
         // D-Pad
-        BitField<12, 1, u64> left;
-        BitField<13, 1, u64> up;
-        BitField<14, 1, u64> right;
-        BitField<15, 1, u64> down;
+        BitField<12, 1, uint64_t> left;
+        BitField<13, 1, uint64_t> up;
+        BitField<14, 1, uint64_t> right;
+        BitField<15, 1, uint64_t> down;
 
         // Left JoyStick
-        BitField<16, 1, u64> stick_l_left;
-        BitField<17, 1, u64> stick_l_up;
-        BitField<18, 1, u64> stick_l_right;
-        BitField<19, 1, u64> stick_l_down;
+        BitField<16, 1, uint64_t> stick_l_left;
+        BitField<17, 1, uint64_t> stick_l_up;
+        BitField<18, 1, uint64_t> stick_l_right;
+        BitField<19, 1, uint64_t> stick_l_down;
 
         // Right JoyStick
-        BitField<20, 1, u64> stick_r_left;
-        BitField<21, 1, u64> stick_r_up;
-        BitField<22, 1, u64> stick_r_right;
-        BitField<23, 1, u64> stick_r_down;
+        BitField<20, 1, uint64_t> stick_r_left;
+        BitField<21, 1, uint64_t> stick_r_up;
+        BitField<22, 1, uint64_t> stick_r_right;
+        BitField<23, 1, uint64_t> stick_r_down;
 
-        BitField<24, 1, u64> left_sl;
-        BitField<25, 1, u64> left_sr;
+        BitField<24, 1, uint64_t> left_sl;
+        BitField<25, 1, uint64_t> left_sr;
 
-        BitField<26, 1, u64> right_sl;
-        BitField<27, 1, u64> right_sr;
+        BitField<26, 1, uint64_t> right_sl;
+        BitField<27, 1, uint64_t> right_sr;
 
-        BitField<28, 1, u64> palma;
-        BitField<29, 1, u64> verification;
-        BitField<30, 1, u64> handheld_left_b;
-        BitField<31, 1, u64> lagon_c_left;
-        BitField<32, 1, u64> lagon_c_up;
-        BitField<33, 1, u64> lagon_c_right;
-        BitField<34, 1, u64> lagon_c_down;
+        BitField<28, 1, uint64_t> palma;
+        BitField<29, 1, uint64_t> verification;
+        BitField<30, 1, uint64_t> handheld_left_b;
+        BitField<31, 1, uint64_t> lagon_c_left;
+        BitField<32, 1, uint64_t> lagon_c_up;
+        BitField<33, 1, uint64_t> lagon_c_right;
+        BitField<34, 1, uint64_t> lagon_c_down;
     };
 };
 static_assert(sizeof(NpadButtonState) == 0x8, "NpadButtonState has incorrect size.");
@@ -451,29 +452,29 @@ static_assert(sizeof(NpadButtonState) == 0x8, "NpadButtonState has incorrect siz
 // This is nn::hid::DebugPadButton
 struct DebugPadButton {
     union {
-        u32 raw{};
-        BitField<0, 1, u32> a;
-        BitField<1, 1, u32> b;
-        BitField<2, 1, u32> x;
-        BitField<3, 1, u32> y;
-        BitField<4, 1, u32> l;
-        BitField<5, 1, u32> r;
-        BitField<6, 1, u32> zl;
-        BitField<7, 1, u32> zr;
-        BitField<8, 1, u32> plus;
-        BitField<9, 1, u32> minus;
-        BitField<10, 1, u32> d_left;
-        BitField<11, 1, u32> d_up;
-        BitField<12, 1, u32> d_right;
-        BitField<13, 1, u32> d_down;
+        uint32_t raw{};
+        BitField<0, 1, uint32_t> a;
+        BitField<1, 1, uint32_t> b;
+        BitField<2, 1, uint32_t> x;
+        BitField<3, 1, uint32_t> y;
+        BitField<4, 1, uint32_t> l;
+        BitField<5, 1, uint32_t> r;
+        BitField<6, 1, uint32_t> zl;
+        BitField<7, 1, uint32_t> zr;
+        BitField<8, 1, uint32_t> plus;
+        BitField<9, 1, uint32_t> minus;
+        BitField<10, 1, uint32_t> d_left;
+        BitField<11, 1, uint32_t> d_up;
+        BitField<12, 1, uint32_t> d_right;
+        BitField<13, 1, uint32_t> d_down;
     };
 };
 static_assert(sizeof(DebugPadButton) == 0x4, "DebugPadButton is an invalid size");
 
 // This is nn::hid::ConsoleSixAxisSensorHandle
 struct ConsoleSixAxisSensorHandle {
-    u8 unknown_1{};
-    u8 unknown_2{};
+    uint8_t unknown_1{};
+    uint8_t unknown_2{};
     INSERT_PADDING_BYTES_NOINIT(2);
 };
 static_assert(sizeof(ConsoleSixAxisSensorHandle) == 4,
@@ -482,7 +483,7 @@ static_assert(sizeof(ConsoleSixAxisSensorHandle) == 4,
 // This is nn::hid::SixAxisSensorHandle
 struct SixAxisSensorHandle {
     NpadStyleIndex npad_type{NpadStyleIndex::None};
-    u8 npad_id{};
+    uint8_t npad_id{};
     DeviceIndex device_index{DeviceIndex::None};
     INSERT_PADDING_BYTES_NOINIT(1);
 };
@@ -490,8 +491,8 @@ static_assert(sizeof(SixAxisSensorHandle) == 4, "SixAxisSensorHandle is an inval
 
 // These parameters seem related to how much gyro/accelerometer is used
 struct SixAxisSensorFusionParameters {
-    f32 parameter1{0.03f}; // Range 0.0 to 1.0, default 0.03
-    f32 parameter2{0.4f};  // Default 0.4
+    float parameter1{0.03f}; // Range 0.0 to 1.0, default 0.03
+    float parameter2{0.4f};  // Default 0.4
 };
 static_assert(sizeof(SixAxisSensorFusionParameters) == 8,
               "SixAxisSensorFusionParameters is an invalid size");
@@ -499,16 +500,16 @@ static_assert(sizeof(SixAxisSensorFusionParameters) == 8,
 // This is nn::hid::server::SixAxisSensorProperties
 struct SixAxisSensorProperties {
     union {
-        u8 raw{};
-        BitField<0, 1, u8> is_newly_assigned;
-        BitField<1, 1, u8> is_firmware_update_available;
+        uint8_t raw{};
+        BitField<0, 1, uint8_t> is_newly_assigned;
+        BitField<1, 1, uint8_t> is_firmware_update_available;
     };
 };
 static_assert(sizeof(SixAxisSensorProperties) == 1, "SixAxisSensorProperties is an invalid size");
 
 // This is nn::hid::SixAxisSensorCalibrationParameter
 struct SixAxisSensorCalibrationParameter {
-    std::array<u8, 0x744> unknown_data;
+    std::array<uint8_t, 0x744> unknown_data;
 };
 static_assert(sizeof(SixAxisSensorCalibrationParameter) == 0x744,
               "SixAxisSensorCalibrationParameter is an invalid size");
@@ -517,14 +518,14 @@ static_assert(std::is_trivial_v<SixAxisSensorCalibrationParameter>,
 
 // This is nn::hid::SixAxisSensorIcInformation
 struct SixAxisSensorIcInformation {
-    f32 angular_rate;                      // dps
-    std::array<f32, 6> unknown_gyro_data1; // dps
-    std::array<f32, 9> unknown_gyro_data2;
-    std::array<f32, 9> unknown_gyro_data3;
-    f32 acceleration_range;                 // g force
-    std::array<f32, 6> unknown_accel_data1; // g force
-    std::array<f32, 9> unknown_accel_data2;
-    std::array<f32, 9> unknown_accel_data3;
+    float angular_rate;                      // dps
+    std::array<float, 6> unknown_gyro_data1; // dps
+    std::array<float, 9> unknown_gyro_data2;
+    std::array<float, 9> unknown_gyro_data3;
+    float acceleration_range;                 // g force
+    std::array<float, 6> unknown_accel_data1; // g force
+    std::array<float, 9> unknown_accel_data2;
+    std::array<float, 9> unknown_accel_data3;
 };
 static_assert(sizeof(SixAxisSensorIcInformation) == 0xC8,
               "SixAxisSensorIcInformation is an invalid size");
@@ -534,17 +535,17 @@ static_assert(std::is_trivial_v<SixAxisSensorIcInformation>,
 // This is nn::hid::SixAxisSensorAttribute
 struct SixAxisSensorAttribute {
     union {
-        u32 raw{};
-        BitField<0, 1, u32> is_connected;
-        BitField<1, 1, u32> is_interpolated;
+        uint32_t raw{};
+        BitField<0, 1, uint32_t> is_connected;
+        BitField<1, 1, uint32_t> is_interpolated;
     };
 };
 static_assert(sizeof(SixAxisSensorAttribute) == 4, "SixAxisSensorAttribute is an invalid size");
 
 // This is nn::hid::SixAxisSensorState
 struct SixAxisSensorState {
-    s64 delta_time{};
-    s64 sampling_number{};
+    int64_t delta_time{};
+    int64_t sampling_number{};
     Common::Vec3f accel{};
     Common::Vec3f gyro{};
     Common::Vec3f rotation{};
@@ -557,7 +558,7 @@ static_assert(sizeof(SixAxisSensorState) == 0x60, "SixAxisSensorState is an inva
 // This is nn::hid::VibrationDeviceHandle
 struct VibrationDeviceHandle {
     NpadStyleIndex npad_type{NpadStyleIndex::None};
-    u8 npad_id{};
+    uint8_t npad_id{};
     DeviceIndex device_index{DeviceIndex::None};
     INSERT_PADDING_BYTES_NOINIT(1);
 };
@@ -565,10 +566,10 @@ static_assert(sizeof(VibrationDeviceHandle) == 4, "SixAxisSensorHandle is an inv
 
 // This is nn::hid::VibrationValue
 struct VibrationValue {
-    f32 low_amplitude{};
-    f32 low_frequency{};
-    f32 high_amplitude{};
-    f32 high_frequency{};
+    float low_amplitude{};
+    float low_frequency{};
+    float high_amplitude{};
+    float high_frequency{};
     bool operator==(const VibrationValue& b) {
         if (low_amplitude != b.low_amplitude || high_amplitude != b.high_amplitude) {
             return false;
@@ -602,17 +603,17 @@ static_assert(sizeof(VibrationDeviceInfo) == 0x8, "VibrationDeviceInfo has incor
 // This is nn::hid::KeyboardModifier
 struct KeyboardModifier {
     union {
-        u32 raw{};
-        BitField<0, 1, u32> control;
-        BitField<1, 1, u32> shift;
-        BitField<2, 1, u32> left_alt;
-        BitField<3, 1, u32> right_alt;
-        BitField<4, 1, u32> gui;
-        BitField<8, 1, u32> caps_lock;
-        BitField<9, 1, u32> scroll_lock;
-        BitField<10, 1, u32> num_lock;
-        BitField<11, 1, u32> katakana;
-        BitField<12, 1, u32> hiragana;
+        uint32_t raw{};
+        BitField<0, 1, uint32_t> control;
+        BitField<1, 1, uint32_t> shift;
+        BitField<2, 1, uint32_t> left_alt;
+        BitField<3, 1, uint32_t> right_alt;
+        BitField<4, 1, uint32_t> gui;
+        BitField<8, 1, uint32_t> caps_lock;
+        BitField<9, 1, uint32_t> scroll_lock;
+        BitField<10, 1, uint32_t> num_lock;
+        BitField<11, 1, uint32_t> katakana;
+        BitField<12, 1, uint32_t> hiragana;
     };
 };
 
@@ -621,8 +622,8 @@ static_assert(sizeof(KeyboardModifier) == 0x4, "KeyboardModifier is an invalid s
 // This is nn::hid::KeyboardAttribute
 struct KeyboardAttribute {
     union {
-        u32 raw{};
-        BitField<0, 1, u32> is_connected;
+        uint32_t raw{};
+        BitField<0, 1, uint32_t> is_connected;
     };
 };
 static_assert(sizeof(KeyboardAttribute) == 0x4, "KeyboardAttribute is an invalid size");
@@ -630,7 +631,7 @@ static_assert(sizeof(KeyboardAttribute) == 0x4, "KeyboardAttribute is an invalid
 // This is nn::hid::KeyboardKey
 struct KeyboardKey {
     // This should be a 256 bit flag
-    std::array<u8, 32> key{};
+    std::array<uint8_t, 32> key{};
 };
 static_assert(sizeof(KeyboardKey) == 0x20, "KeyboardKey is an invalid size");
 
@@ -638,11 +639,11 @@ static_assert(sizeof(KeyboardKey) == 0x20, "KeyboardKey is an invalid size");
 struct MouseButton {
     union {
         u32_le raw{};
-        BitField<0, 1, u32> left;
-        BitField<1, 1, u32> right;
-        BitField<2, 1, u32> middle;
-        BitField<3, 1, u32> forward;
-        BitField<4, 1, u32> back;
+        BitField<0, 1, uint32_t> left;
+        BitField<1, 1, uint32_t> right;
+        BitField<2, 1, uint32_t> middle;
+        BitField<3, 1, uint32_t> forward;
+        BitField<4, 1, uint32_t> back;
     };
 };
 static_assert(sizeof(MouseButton) == 0x4, "MouseButton is an invalid size");
@@ -650,39 +651,39 @@ static_assert(sizeof(MouseButton) == 0x4, "MouseButton is an invalid size");
 // This is nn::hid::MouseAttribute
 struct MouseAttribute {
     union {
-        u32 raw{};
-        BitField<0, 1, u32> transferable;
-        BitField<1, 1, u32> is_connected;
+        uint32_t raw{};
+        BitField<0, 1, uint32_t> transferable;
+        BitField<1, 1, uint32_t> is_connected;
     };
 };
 static_assert(sizeof(MouseAttribute) == 0x4, "MouseAttribute is an invalid size");
 
 // This is nn::hid::detail::MouseState
 struct MouseState {
-    s64 sampling_number{};
-    s32 x{};
-    s32 y{};
-    s32 delta_x{};
-    s32 delta_y{};
+    int64_t sampling_number{};
+    int32_t x{};
+    int32_t y{};
+    int32_t delta_x{};
+    int32_t delta_y{};
     // Axis Order in HW is switched for the wheel
-    s32 delta_wheel_y{};
-    s32 delta_wheel_x{};
+    int32_t delta_wheel_y{};
+    int32_t delta_wheel_x{};
     MouseButton button{};
     MouseAttribute attribute{};
 };
 static_assert(sizeof(MouseState) == 0x28, "MouseState is an invalid size");
 
 struct UniquePadId {
-    u64 id;
+    uint64_t id;
 };
 static_assert(sizeof(UniquePadId) == 0x8, "UniquePadId is an invalid size");
 
 // This is nn::hid::system::FirmwareVersion
 struct FirmwareVersion {
-    u8 major;
-    u8 minor;
-    u8 micro;
-    u8 revision;
+    uint8_t major;
+    uint8_t minor;
+    uint8_t micro;
+    uint8_t revision;
     std::array<char, 0xc> device_identifier;
 };
 static_assert(sizeof(FirmwareVersion) == 0x10, "FirmwareVersion is an invalid size");

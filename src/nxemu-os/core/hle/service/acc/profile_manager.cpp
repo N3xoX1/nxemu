@@ -28,7 +28,7 @@ using Common::UUID;
 struct UserRaw {
     UUID uuid{};
     UUID uuid2{};
-    u64 timestamp{};
+    uint64_t timestamp{};
     ProfileUsername username{};
     UserData extra_data{};
 };
@@ -41,8 +41,8 @@ struct ProfileDataRaw {
 static_assert(sizeof(ProfileDataRaw) == 0x650, "ProfileDataRaw has incorrect size.");
 
 // TODO(ogniK): Get actual error codes
-constexpr Result ERROR_TOO_MANY_USERS(ErrorModule::Account, u32(-1));
-constexpr Result ERROR_USER_ALREADY_EXISTS(ErrorModule::Account, u32(-2));
+constexpr Result ERROR_TOO_MANY_USERS(ErrorModule::Account, uint32_t(-1));
+constexpr Result ERROR_USER_ALREADY_EXISTS(ErrorModule::Account, uint32_t(-2));
 constexpr Result ERROR_ARGUMENT_IS_NULL(ErrorModule::Account, 20);
 
 constexpr char ACC_SAVE_AVATORS_BASE_PATH[] = "system/save/8000000000000010/su/avators";
@@ -65,7 +65,7 @@ ProfileManager::ProfileManager() {
         WriteUserSaveFile();
     }
 
-    auto current = std::clamp<int>(static_cast<s32>(osSettings.current_user), 0,
+    int32_t current = std::clamp<int32_t>(static_cast<int32_t>(osSettings.current_user), 0,
                                    MAX_USERS - 1);
 
     // If user index don't exist. Load the first user and change the active user

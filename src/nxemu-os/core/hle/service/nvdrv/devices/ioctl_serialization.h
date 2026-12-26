@@ -29,7 +29,7 @@ struct Null {};
 // clang-format off
 
 template <typename FixedArg, typename VarArg, typename InlInVarArg, typename InlOutVarArg, typename F>
-NvResult WrapGeneric(F&& callable, std::span<const u8> input, std::span<const u8> inline_input, std::span<u8> output, std::span<u8> inline_output) {
+NvResult WrapGeneric(F&& callable, std::span<const uint8_t> input, std::span<const uint8_t> inline_input, std::span<uint8_t> output, std::span<uint8_t> inline_output) {
     constexpr bool HasFixedArg     = !std::is_same_v<FixedArg, Null>;
     constexpr bool HasVarArg       = !std::is_same_v<VarArg, Null>;
     constexpr bool HasInlInVarArg  = !std::is_same_v<InlInVarArg, Null>;
@@ -97,7 +97,7 @@ NvResult WrapGeneric(F&& callable, std::span<const u8> input, std::span<const u8
 }
 
 template <typename Self, typename F, typename... Rest>
-NvResult WrapFixed(Self* self, F&& callable, std::span<const u8> input, std::span<u8> output, Rest&&... rest) {
+NvResult WrapFixed(Self* self, F&& callable, std::span<const uint8_t> input, std::span<uint8_t> output, Rest&&... rest) {
     using FixedArg = typename std::remove_reference_t<decltype(IoctlOneArgTraits::GetFirstArgImpl(callable))>;
 
     const auto Callable = [&](FixedArg& fixed, std::vector<Null>&, std::vector<Null>&, std::vector<Null>&) -> NvResult {
@@ -108,7 +108,7 @@ NvResult WrapFixed(Self* self, F&& callable, std::span<const u8> input, std::spa
 }
 
 template <typename Self, typename F, typename... Rest>
-NvResult WrapFixedInlOut(Self* self, F&& callable, std::span<const u8> input, std::span<u8> output, std::span<u8> inline_output, Rest&&... rest) {
+NvResult WrapFixedInlOut(Self* self, F&& callable, std::span<const uint8_t> input, std::span<uint8_t> output, std::span<uint8_t> inline_output, Rest&&... rest) {
     using FixedArg     = typename std::remove_reference_t<decltype(IoctlTwoArgTraits::GetFirstArgImpl(callable))>;
     using InlOutVarArg = typename std::remove_reference_t<decltype(IoctlTwoArgTraits::GetSecondArgImpl(callable))>::value_type;
 
@@ -120,7 +120,7 @@ NvResult WrapFixedInlOut(Self* self, F&& callable, std::span<const u8> input, st
 }
 
 template <typename Self, typename F, typename... Rest>
-NvResult WrapVariable(Self* self, F&& callable, std::span<const u8> input, std::span<u8> output, Rest&&... rest) {
+NvResult WrapVariable(Self* self, F&& callable, std::span<const uint8_t> input, std::span<uint8_t> output, Rest&&... rest) {
     using VarArg = typename std::remove_reference_t<decltype(IoctlOneArgTraits::GetFirstArgImpl(callable))>::value_type;
 
     const auto Callable = [&](Null&, std::vector<VarArg>& var, std::vector<Null>&, std::vector<Null>&) -> NvResult {
@@ -131,7 +131,7 @@ NvResult WrapVariable(Self* self, F&& callable, std::span<const u8> input, std::
 }
 
 template <typename Self, typename F, typename... Rest>
-NvResult WrapFixedVariable(Self* self, F&& callable, std::span<const u8> input, std::span<u8> output, Rest&&... rest) {
+NvResult WrapFixedVariable(Self* self, F&& callable, std::span<const uint8_t> input, std::span<uint8_t> output, Rest&&... rest) {
     using FixedArg = typename std::remove_reference_t<decltype(IoctlTwoArgTraits::GetFirstArgImpl(callable))>;
     using VarArg   = typename std::remove_reference_t<decltype(IoctlTwoArgTraits::GetSecondArgImpl(callable))>::value_type;
 
@@ -143,7 +143,7 @@ NvResult WrapFixedVariable(Self* self, F&& callable, std::span<const u8> input, 
 }
 
 template <typename Self, typename F, typename... Rest>
-NvResult WrapFixedInlIn(Self* self, F&& callable, std::span<const u8> input, std::span<const u8> inline_input, std::span<u8> output, Rest&&... rest) {
+NvResult WrapFixedInlIn(Self* self, F&& callable, std::span<const uint8_t> input, std::span<const uint8_t> inline_input, std::span<uint8_t> output, Rest&&... rest) {
     using FixedArg    = typename std::remove_reference_t<decltype(IoctlTwoArgTraits::GetFirstArgImpl(callable))>;
     using InlInVarArg = typename std::remove_reference_t<decltype(IoctlTwoArgTraits::GetSecondArgImpl(callable))>::value_type;
 

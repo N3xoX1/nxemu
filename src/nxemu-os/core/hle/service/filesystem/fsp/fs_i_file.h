@@ -14,13 +14,13 @@ class IVirtualFilePtr;
 namespace Service::FileSystem {
 
 // Counts guest changes to files and directories, so shutdown can wait for a save to settle.
-inline std::atomic<u64> g_file_system_write_count{0};
+inline std::atomic<uint64_t> g_file_system_write_count{0};
 
 inline void NoteFileSystemWrite() {
     g_file_system_write_count.fetch_add(1, std::memory_order_relaxed);
 }
 
-inline u64 GetFileSystemWriteCount() {
+inline uint64_t GetFileSystemWriteCount() {
     return g_file_system_write_count.load(std::memory_order_relaxed);
 }
 
@@ -33,11 +33,11 @@ private:
     std::unique_ptr<FileSys::Fsa::IFile> backend;
     void ReadWithTiming(HLERequestContext& ctx);
 
-    Result Read(FileSys::ReadOption option, Out<s64> out_size, s64 offset, const OutBuffer<BufferAttr_HipcMapAlias | BufferAttr_HipcMapTransferAllowsNonSecure> out_buffer, s64 size);
-    Result Write(const InBuffer<BufferAttr_HipcMapAlias | BufferAttr_HipcMapTransferAllowsNonSecure> buffer, FileSys::WriteOption option, s64 offset, s64 size);
+    Result Read(FileSys::ReadOption option, Out<int64_t> out_size, int64_t offset, const OutBuffer<BufferAttr_HipcMapAlias | BufferAttr_HipcMapTransferAllowsNonSecure> out_buffer, int64_t size);
+    Result Write(const InBuffer<BufferAttr_HipcMapAlias | BufferAttr_HipcMapTransferAllowsNonSecure> buffer, FileSys::WriteOption option, int64_t offset, int64_t size);
     Result Flush();
-    Result SetSize(s64 size);
-    Result GetSize(Out<s64> out_size);
+    Result SetSize(int64_t size);
+    Result GetSize(Out<int64_t> out_size);
 };
 
 } // namespace Service::FileSystem

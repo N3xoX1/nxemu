@@ -161,15 +161,15 @@ MTL::VertexFormat VertexFormat(IR::VertexLayout layout, IR::VertexNumeric numeri
 
     // Worth a warning: the caller drops the attribute entirely, so a dropped
     // position collapses the mesh to the origin.
-    static std::atomic<u32> reported{0};
+    static std::atomic<uint32_t> reported{0};
     if (reported++ < 8) {
         LOG_WARNING(Render_Metal, "Unsupported vertex format: layout {} numeric {}",
-                    static_cast<u32>(layout), static_cast<u32>(numeric));
+                    static_cast<uint32_t>(layout), static_cast<uint32_t>(numeric));
     }
     return MTL::VertexFormatInvalid;
 }
 
-u32 VertexFormatSize(MTL::VertexFormat format) {
+uint32_t VertexFormatSize(MTL::VertexFormat format) {
     switch (format) {
     case MTL::VertexFormatUChar:
     case MTL::VertexFormatChar:
@@ -253,7 +253,7 @@ MTL::PrimitiveType PrimitiveTopology(IR::Topology topology) {
         // Metal has no fans, loops, adjacency primitives or quads, these get
         // rewritten into triangle or line lists before the draw.
         LOG_DEBUG(Render_Metal, "Topology {} needs index conversion",
-                  static_cast<u32>(topology));
+                  static_cast<uint32_t>(topology));
         return MTL::PrimitiveTypeTriangle;
     }
 }

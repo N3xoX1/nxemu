@@ -9,7 +9,7 @@
 
 #include "common/asserts.h"
 #include "core/hle/kernel/bit_set.h"
-#include "yuzu_common/common_types.h"
+#include <cstdint>
 #include "common/concepts.h"
 
 namespace Kernel {
@@ -19,7 +19,7 @@ class KThread;
 template <typename T>
 concept KPriorityQueueAffinityMask = !
 std::is_reference_v<T>&& requires(T& t) {
-                             { t.GetAffinityMask() } -> Common::ConvertibleTo<u64>;
+                             { t.GetAffinityMask() } -> Common::ConvertibleTo<uint64_t>;
                              { t.SetAffinityMask(0) };
 
                              { t.GetAffinity(0) } -> std::same_as<bool>;
@@ -45,8 +45,8 @@ std::is_reference_v<T>&& requires(T& t) {
                                  std::remove_cvref_t<decltype(t.GetAffinityMask())>()
                                  } -> KPriorityQueueAffinityMask;
 
-                             { t.GetActiveCore() } -> Common::ConvertibleTo<s32>;
-                             { t.GetPriority() } -> Common::ConvertibleTo<s32>;
+                             { t.GetActiveCore() } -> Common::ConvertibleTo<int32_t>;
+                             { t.GetPriority() } -> Common::ConvertibleTo<int32_t>;
                              { t.IsDummyThread() } -> Common::ConvertibleTo<bool>;
                          };
 
@@ -63,11 +63,11 @@ public:
     static constexpr size_t NumPriority = LowestPriority - HighestPriority + 1;
     static constexpr size_t NumCores = NumCores_;
 
-    static constexpr bool IsValidCore(s32 core) {
-        return 0 <= core && core < static_cast<s32>(NumCores);
+    static constexpr bool IsValidCore(int32_t core) {
+        return 0 <= core && core < static_cast<int32_t>(NumCores);
     }
 
-    static constexpr bool IsValidPriority(s32 priority) {
+    static constexpr bool IsValidPriority(int32_t priority) {
         return HighestPriority <= priority && priority <= LowestPriority + 1;
     }
 
@@ -86,7 +86,7 @@ public:
             }
         }
 
-        constexpr bool PushBack(s32 core, Member* member) {
+        constexpr bool PushBack(int32_t core, Member* member) {
             // Get the entry associated with the member.
             Entry& member_entry = member->GetPriorityQueueEntry(core);
 
@@ -104,7 +104,7 @@ public:
             return tail == nullptr;
         }
 
-        constexpr bool PushFront(s32 core, Member* member) {
+        constexpr bool PushFront(int32_t core, Member* member) {
             // Get the entry associated with the member.
             Entry& member_entry = member->GetPriorityQueueEntry(core);
 
@@ -122,7 +122,7 @@ public:
             return (head == nullptr);
         }
 
-        constexpr bool Remove(s32 core, Member* member) {
+        constexpr bool Remove(int32_t core, Member* member) {
             // Get the entry associated with the member.
             Entry& member_entry = member->GetPriorityQueueEntry(core);
 
@@ -141,7 +141,7 @@ public:
             return (this->GetFront(core) == nullptr);
         }
 
-        constexpr Member* GetFront(s32 core) const {
+        constexpr Member* GetFront(int32_t core) const {
             return m_root[core].GetNext();
         }
     };
@@ -150,7 +150,7 @@ public:
     public:
         constexpr KPriorityQueueImpl() = default;
 
-        constexpr void PushBack(s32 priority, s32 core, Member* member) {
+        constexpr void PushBack(int32_t priority, int32_t core, Member* member) {
             ASSERT(IsValidCore(core));
             ASSERT(IsValidPriority(priority));
 
@@ -163,7 +163,7 @@ public:
             }
         }
 
-        constexpr void PushFront(s32 priority, s32 core, Member* member) {
+        constexpr void PushFront(int32_t priority, int32_t core, Member* member) {
             ASSERT(IsValidCore(core));
             ASSERT(IsValidPriority(priority));
 
@@ -176,7 +176,7 @@ public:
             }
         }
 
-        constexpr void Remove(s32 priority, s32 core, Member* member) {
+        constexpr void Remove(int32_t priority, int32_t core, Member* member) {
             ASSERT(IsValidCore(core));
             ASSERT(IsValidPriority(priority));
 
@@ -189,10 +189,10 @@ public:
             }
         }
 
-        constexpr Member* GetFront(s32 core) const {
+        constexpr Member* GetFront(int32_t core) const {
             ASSERT(IsValidCore(core));
 
-            const s32 priority = static_cast<s32>(m_available_priorities[core].CountLeadingZero());
+            const int32_t priority = static_cast<int32_t>(m_available_priorities[core].CountLeadingZero());
             if (priority <= LowestPriority) {
                 return m_queues[priority].GetFront(core);
             } else {
@@ -200,7 +200,7 @@ public:
             }
         }
 
-        constexpr Member* GetFront(s32 priority, s32 core) const {
+        constexpr Member* GetFront(int32_t priority, int32_t core) const {
             ASSERT(IsValidCore(core));
             ASSERT(IsValidPriority(priority));
 
@@ -211,12 +211,12 @@ public:
             }
         }
 
-        constexpr Member* GetNext(s32 core, const Member* member) const {
+        constexpr Member* GetNext(int32_t core, const Member* member) const {
             ASSERT(IsValidCore(core));
 
             Member* next = member->GetPriorityQueueEntry(core).GetNext();
             if (next == nullptr) {
-                const s32 priority = static_cast<s32>(
+                const int32_t priority = static_cast<int32_t>(
                     m_available_priorities[core].GetNextSet(member->GetPriority()));
                 if (priority <= LowestPriority) {
                     next = m_queues[priority].GetFront(core);
@@ -225,7 +225,7 @@ public:
             return next;
         }
 
-        constexpr void MoveToFront(s32 priority, s32 core, Member* member) {
+        constexpr void MoveToFront(int32_t priority, int32_t core, Member* member) {
             ASSERT(IsValidCore(core));
             ASSERT(IsValidPriority(priority));
 
@@ -235,7 +235,7 @@ public:
             }
         }
 
-        constexpr Member* MoveToBack(s32 priority, s32 core, Member* member) {
+        constexpr Member* MoveToBack(int32_t priority, int32_t core, Member* member) {
             ASSERT(IsValidCore(core));
             ASSERT(IsValidPriority(priority));
 
@@ -258,22 +258,22 @@ private:
     KPriorityQueueImpl m_suggested_queue;
 
 private:
-    static constexpr void ClearAffinityBit(u64& affinity, s32 core) {
+    static constexpr void ClearAffinityBit(uint64_t& affinity, int32_t core) {
         affinity &= ~(UINT64_C(1) << core);
     }
 
-    static constexpr s32 GetNextCore(u64& affinity) {
-        const s32 core = std::countr_zero(affinity);
+    static constexpr int32_t GetNextCore(uint64_t& affinity) {
+        const int32_t core = std::countr_zero(affinity);
         ClearAffinityBit(affinity, core);
         return core;
     }
 
-    constexpr void PushBack(s32 priority, Member* member) {
+    constexpr void PushBack(int32_t priority, Member* member) {
         ASSERT(IsValidPriority(priority));
 
         // Push onto the scheduled queue for its core, if we can.
-        u64 affinity = member->GetAffinityMask().GetAffinityMask();
-        if (const s32 core = member->GetActiveCore(); core >= 0) {
+        uint64_t affinity = member->GetAffinityMask().GetAffinityMask();
+        if (const int32_t core = member->GetActiveCore(); core >= 0) {
             m_scheduled_queue.PushBack(priority, core, member);
             ClearAffinityBit(affinity, core);
         }
@@ -284,12 +284,12 @@ private:
         }
     }
 
-    constexpr void PushFront(s32 priority, Member* member) {
+    constexpr void PushFront(int32_t priority, Member* member) {
         ASSERT(IsValidPriority(priority));
 
         // Push onto the scheduled queue for its core, if we can.
-        u64 affinity = member->GetAffinityMask().GetAffinityMask();
-        if (const s32 core = member->GetActiveCore(); core >= 0) {
+        uint64_t affinity = member->GetAffinityMask().GetAffinityMask();
+        if (const int32_t core = member->GetActiveCore(); core >= 0) {
             m_scheduled_queue.PushFront(priority, core, member);
             ClearAffinityBit(affinity, core);
         }
@@ -301,12 +301,12 @@ private:
         }
     }
 
-    constexpr void Remove(s32 priority, Member* member) {
+    constexpr void Remove(int32_t priority, Member* member) {
         ASSERT(IsValidPriority(priority));
 
         // Remove from the scheduled queue for its core.
-        u64 affinity = member->GetAffinityMask().GetAffinityMask();
-        if (const s32 core = member->GetActiveCore(); core >= 0) {
+        uint64_t affinity = member->GetAffinityMask().GetAffinityMask();
+        if (const int32_t core = member->GetActiveCore(); core >= 0) {
             m_scheduled_queue.Remove(priority, core, member);
             ClearAffinityBit(affinity, core);
         }
@@ -321,31 +321,31 @@ public:
     constexpr KPriorityQueue() = default;
 
     // Getters.
-    constexpr Member* GetScheduledFront(s32 core) const {
+    constexpr Member* GetScheduledFront(int32_t core) const {
         return m_scheduled_queue.GetFront(core);
     }
 
-    constexpr Member* GetScheduledFront(s32 core, s32 priority) const {
+    constexpr Member* GetScheduledFront(int32_t core, int32_t priority) const {
         return m_scheduled_queue.GetFront(priority, core);
     }
 
-    constexpr Member* GetSuggestedFront(s32 core) const {
+    constexpr Member* GetSuggestedFront(int32_t core) const {
         return m_suggested_queue.GetFront(core);
     }
 
-    constexpr Member* GetSuggestedFront(s32 core, s32 priority) const {
+    constexpr Member* GetSuggestedFront(int32_t core, int32_t priority) const {
         return m_suggested_queue.GetFront(priority, core);
     }
 
-    constexpr Member* GetScheduledNext(s32 core, const Member* member) const {
+    constexpr Member* GetScheduledNext(int32_t core, const Member* member) const {
         return m_scheduled_queue.GetNext(core, member);
     }
 
-    constexpr Member* GetSuggestedNext(s32 core, const Member* member) const {
+    constexpr Member* GetSuggestedNext(int32_t core, const Member* member) const {
         return m_suggested_queue.GetNext(core, member);
     }
 
-    constexpr Member* GetSamePriorityNext(s32 core, const Member* member) const {
+    constexpr Member* GetSamePriorityNext(int32_t core, const Member* member) const {
         return member->GetPriorityQueueEntry(core).GetNext();
     }
 
@@ -387,7 +387,7 @@ public:
     }
 
     // First class fancy operations.
-    constexpr void ChangePriority(s32 prev_priority, bool is_running, Member* member) {
+    constexpr void ChangePriority(int32_t prev_priority, bool is_running, Member* member) {
         // This is for host (dummy) threads that we do not want to enter the priority queue.
         if (member->IsDummyThread()) {
             return;
@@ -396,7 +396,7 @@ public:
         ASSERT(IsValidPriority(prev_priority));
 
         // Remove the member from the queues.
-        const s32 new_priority = member->GetPriority();
+        const int32_t new_priority = member->GetPriority();
         this->Remove(prev_priority, member);
 
         // And enqueue. If the member is running, we want to keep it running.
@@ -407,7 +407,7 @@ public:
         }
     }
 
-    constexpr void ChangeAffinityMask(s32 prev_core, const AffinityMaskType& prev_affinity,
+    constexpr void ChangeAffinityMask(int32_t prev_core, const AffinityMaskType& prev_affinity,
                                       Member* member) {
         // This is for host (dummy) threads that we do not want to enter the priority queue.
         if (member->IsDummyThread()) {
@@ -415,12 +415,12 @@ public:
         }
 
         // Get the new information.
-        const s32 priority = member->GetPriority();
+        const int32_t priority = member->GetPriority();
         const AffinityMaskType& new_affinity = member->GetAffinityMask();
-        const s32 new_core = member->GetActiveCore();
+        const int32_t new_core = member->GetActiveCore();
 
         // Remove the member from all queues it was in before.
-        for (s32 core = 0; core < static_cast<s32>(NumCores); core++) {
+        for (int32_t core = 0; core < static_cast<int32_t>(NumCores); core++) {
             if (prev_affinity.GetAffinity(core)) {
                 if (core == prev_core) {
                     m_scheduled_queue.Remove(priority, core, member);
@@ -431,7 +431,7 @@ public:
         }
 
         // And add the member to all queues it should be in now.
-        for (s32 core = 0; core < static_cast<s32>(NumCores); core++) {
+        for (int32_t core = 0; core < static_cast<int32_t>(NumCores); core++) {
             if (new_affinity.GetAffinity(core)) {
                 if (core == new_core) {
                     m_scheduled_queue.PushBack(priority, core, member);
@@ -442,15 +442,15 @@ public:
         }
     }
 
-    constexpr void ChangeCore(s32 prev_core, Member* member, bool to_front = false) {
+    constexpr void ChangeCore(int32_t prev_core, Member* member, bool to_front = false) {
         // This is for host (dummy) threads that we do not want to enter the priority queue.
         if (member->IsDummyThread()) {
             return;
         }
 
         // Get the new information.
-        const s32 new_core = member->GetActiveCore();
-        const s32 priority = member->GetPriority();
+        const int32_t new_core = member->GetActiveCore();
+        const int32_t priority = member->GetPriority();
 
         // We don't need to do anything if the core is the same.
         if (prev_core != new_core) {

@@ -3,7 +3,7 @@
 
 #pragma once
 
-#include "yuzu_common/common_types.h"
+#include <cstdint>
 #include "common/quaternion.h"
 #include "yuzu_common/typed_address.h"
 #include "hid_core/resources/controller_base.h"
@@ -37,20 +37,20 @@ public:
 private:
     struct SevenSixAxisState {
         INSERT_PADDING_WORDS(2); // unused
-        u64 timestamp{};
-        u64 sampling_number{};
-        u64 unknown{};
+        uint64_t timestamp{};
+        uint64_t sampling_number{};
+        uint64_t unknown{};
         Common::Vec3f accel{};
         Common::Vec3f gyro{};
-        Common::Quaternion<f32> quaternion{};
+        Common::Quaternion<float> quaternion{};
     };
     static_assert(sizeof(SevenSixAxisState) == 0x48, "SevenSixAxisState is an invalid size");
 
     Lifo<SevenSixAxisState, 0x21> seven_sixaxis_lifo{};
     static_assert(sizeof(seven_sixaxis_lifo) == 0xA70, "SevenSixAxisState is an invalid size");
 
-    u64 last_saved_timestamp{};
-    u64 last_global_timestamp{};
+    uint64_t last_saved_timestamp{};
+    uint64_t last_global_timestamp{};
 
     SevenSixAxisState next_seven_sixaxis_state{};
     Common::ProcessAddress transfer_memory{};

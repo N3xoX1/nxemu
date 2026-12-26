@@ -5,7 +5,8 @@
 
 #include <memory>
 
-#include "yuzu_common/common_types.h"
+#include <array>
+#include <cstdint>
 #include "core/hle/service/set/settings_types.h"
 
 namespace Core {
@@ -21,7 +22,7 @@ namespace Service::HID {
 /// Loads firmware config from nn::settings::fwdbg
 class HidFirmwareSettings {
 public:
-    using FirmwareSetting = std::array<u8, 4>;
+    using FirmwareSetting = std::array<uint8_t, 4>;
     using FeaturesPerId = std::array<bool, 0xA8>;
 
     HidFirmwareSettings(Core::System& system);

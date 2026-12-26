@@ -10,7 +10,7 @@
 
 namespace Kernel::KInterruptManager {
 
-void HandleInterrupt(KernelCore& kernel, s32 core_id) {
+void HandleInterrupt(KernelCore& kernel, int32_t core_id) {
     // Acknowledge the interrupt.
     kernel.PhysicalCore(core_id).ClearInterrupt();
 
@@ -33,7 +33,7 @@ void HandleInterrupt(KernelCore& kernel, s32 core_id) {
     kernel.CurrentScheduler()->RequestScheduleOnInterrupt();
 }
 
-void SendInterProcessorInterrupt(KernelCore& kernel, u64 core_mask) {
+void SendInterProcessorInterrupt(KernelCore& kernel, uint64_t core_mask) {
     for (std::size_t core_id = 0; core_id < Hardware::NUM_CPU_CORES; ++core_id) {
         if (core_mask & (1ULL << core_id)) {
             kernel.PhysicalCore(core_id).Interrupt();

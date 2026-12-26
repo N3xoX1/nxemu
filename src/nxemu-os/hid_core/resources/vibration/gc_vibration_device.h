@@ -6,7 +6,7 @@
 #include <array>
 #include <mutex>
 
-#include "yuzu_common/common_types.h"
+#include <cstdint>
 #include "core/hle/result.h"
 #include "hid_core/hid_types.h"
 #include "hid_core/resources/npad/npad_types.h"
@@ -23,7 +23,7 @@ public:
     Result Activate() override;
     Result Deactivate() override;
 
-    Result Mount(IAbstractedPad& abstracted_pad, u32 slot, NpadVibration* handler);
+    Result Mount(IAbstractedPad& abstracted_pad, uint32_t slot, NpadVibration* handler);
     Result Unmount();
 
     Result SendVibrationGcErmCommand(Core::HID::VibrationGcErmCommand command);
@@ -32,6 +32,6 @@ public:
     Result SendVibrationNotificationPattern(Core::HID::VibrationGcErmCommand command);
 
 private:
-    u32 adapter_slot;
+    uint32_t adapter_slot;
 };
 } // namespace Service::HID

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #pragma once
 
-#include "yuzu_common/common_types.h"
+#include <cstdint>
 
 namespace Core::Timing {
 
@@ -10,7 +10,7 @@ namespace Core::Timing {
 // conversion accuracy or detect undercounting; startup calibration is retained.
 class ThreadTimeValidation {
 public:
-    bool Observe(u64 cpu, u64 wall_begin, u64 wall_end) {
+    bool Observe(uint64_t cpu, uint64_t wall_begin, uint64_t wall_end) {
         if (failed) return false;
         if (wall_end < wall_begin) return Fail();
         if (initialized) {
@@ -29,7 +29,7 @@ public:
     }
 private:
     bool Fail() { failed = true; return false; }
-    u64 previous_cpu{}, previous_wall_begin{}, previous_wall_end{};
+    uint64_t previous_cpu{}, previous_wall_begin{}, previous_wall_end{};
     bool initialized{}, failed{};
 };
 } // namespace Core::Timing

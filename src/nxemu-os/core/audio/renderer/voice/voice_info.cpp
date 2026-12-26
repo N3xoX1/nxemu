@@ -60,7 +60,7 @@ void VoiceInfo::UpdateParameters(BehaviorInfo::ErrorInfo& error_info, const InPa
     sort_order = params.sort_order;
     sample_rate = params.sample_rate;
     sample_format = params.sample_format;
-    channel_count = static_cast<s8>(params.channel_count);
+    channel_count = static_cast<int8_t>(params.channel_count);
     pitch = params.pitch;
     volume = params.volume;
     biquads = params.biquads;
@@ -81,13 +81,13 @@ void VoiceInfo::UpdateParameters(BehaviorInfo::ErrorInfo& error_info, const InPa
 
     channel_resource_ids = params.channel_resource_ids;
 
-    flags &= u16(~0b11);
+    flags &= uint16_t(~0b11);
     if (behavior.IsVoicePlayedSampleCountResetAtLoopPointSupported()) {
-        flags |= u16(params.flags.IsVoicePlayedSampleCountResetAtLoopPointSupported);
+        flags |= uint16_t(params.flags.IsVoicePlayedSampleCountResetAtLoopPointSupported);
     }
 
     if (behavior.IsVoicePitchAndSrcSkippedSupported()) {
-        flags |= u16(params.flags.IsVoicePitchAndSrcSkippedSupported);
+        flags |= uint16_t(params.flags.IsVoicePitchAndSrcSkippedSupported);
     }
 
     if (params.clear_voice_drop) {
@@ -99,7 +99,7 @@ void VoiceInfo::UpdateParameters(BehaviorInfo::ErrorInfo& error_info, const InPa
                                                      params.src_data_address, params.src_data_size);
     } else {
         error_info.error_code = ResultSuccess;
-        error_info.address = CpuAddr(0);
+        error_info.address = uint64_t(0);
     }
 }
 
@@ -119,7 +119,7 @@ void VoiceInfo::UpdatePlayState(const PlayState state) {
         current_play_state = ServerPlayState::Paused;
         break;
     default:
-        LOG_ERROR(Service_Audio, "Invalid input play state {}", static_cast<u32>(state));
+        LOG_ERROR(Service_Audio, "Invalid input play state {}", static_cast<uint32_t>(state));
         break;
     }
 }
@@ -136,13 +136,13 @@ void VoiceInfo::UpdateSrcQuality(const SrcQuality quality) {
         src_quality = quality;
         break;
     default:
-        LOG_ERROR(Service_Audio, "Invalid input src quality {}", static_cast<u32>(quality));
+        LOG_ERROR(Service_Audio, "Invalid input src quality {}", static_cast<uint32_t>(quality));
         break;
     }
 }
 
 void VoiceInfo::UpdateWaveBuffers(std::span<std::array<BehaviorInfo::ErrorInfo, 2>> error_infos,
-                                  [[maybe_unused]] u32 error_count, const InParameter& params,
+                                  [[maybe_unused]] uint32_t error_count, const InParameter& params,
                                   std::span<VoiceState*> voice_states,
                                   const PoolMapper& pool_mapper, const BehaviorInfo& behavior) {
     if (params.is_new) {
@@ -150,12 +150,12 @@ void VoiceInfo::UpdateWaveBuffers(std::span<std::array<BehaviorInfo::ErrorInfo, 
             wavebuffers[i].Initialize();
         }
 
-        for (s8 channel = 0; channel < static_cast<s8>(params.channel_count); channel++) {
+        for (int8_t channel = 0; channel < static_cast<int8_t>(params.channel_count); channel++) {
             voice_states[channel]->wave_buffer_valid.fill(false);
         }
     }
 
-    for (u32 i = 0; i < MaxWaveBuffers; i++) {
+    for (uint32_t i = 0; i < MaxWaveBuffers; i++) {
         UpdateWaveBuffer(error_infos[i], wavebuffers[i], params.wave_buffer_internal[i],
                          params.sample_format, voice_states[0]->wave_buffer_valid[i], pool_mapper,
                          behavior);
@@ -214,8 +214,8 @@ void VoiceInfo::UpdateWaveBuffer(std::span<BehaviorInfo::ErrorInfo> error_info,
                                        ((wave_buffer_internal.end_offset % 14) % 2)};
         const auto end{end_frame * 8 + end_extra};
 
-        if (start > static_cast<s64>(wave_buffer_internal.size) ||
-            end > static_cast<s64>(wave_buffer_internal.size)) {
+        if (start > static_cast<int64_t>(wave_buffer_internal.size) ||
+            end > static_cast<int64_t>(wave_buffer_internal.size)) {
             LOG_ERROR(Service_Audio, "Invalid ADPCM start/end wavebuffer sizes!");
             error_info[0].error_code = Service::Audio::ResultInvalidUpdateInfo;
             error_info[0].address = wave_buffer_internal.address;
@@ -287,14 +287,14 @@ bool VoiceInfo::HasAnyConnection() const {
     return mix_id != UnusedMixId || splitter_id != UnusedSplitterId;
 }
 
-void VoiceInfo::FlushWaveBuffers(const u32 flush_count, std::span<VoiceState*> voice_states,
-                                 const s8 channel_count_) {
+void VoiceInfo::FlushWaveBuffers(const uint32_t flush_count, std::span<VoiceState*> voice_states,
+                                 const int8_t channel_count_) {
     auto wave_index{wave_buffer_index};
 
     for (size_t i = 0; i < flush_count; i++) {
         wavebuffers[wave_index].sent_to_DSP = true;
 
-        for (s8 j = 0; j < channel_count_; j++) {
+        for (int8_t j = 0; j < channel_count_; j++) {
             auto voice_state{voice_states[j]};
             if (voice_state->wave_buffer_index == wave_index) {
                 voice_state->wave_buffer_index =
@@ -316,9 +316,9 @@ bool VoiceInfo::UpdateParametersForCommandGeneration(std::span<VoiceState*> voic
 
     switch (current_play_state) {
     case ServerPlayState::Started:
-        for (u32 i = 0; i < MaxWaveBuffers; i++) {
+        for (uint32_t i = 0; i < MaxWaveBuffers; i++) {
             if (!wavebuffers[i].sent_to_DSP) {
-                for (s8 channel = 0; channel < channel_count; channel++) {
+                for (int8_t channel = 0; channel < channel_count; channel++) {
                     voice_states[channel]->wave_buffer_valid[i] = true;
                 }
                 wavebuffers[i].sent_to_DSP = true;
@@ -327,7 +327,7 @@ bool VoiceInfo::UpdateParametersForCommandGeneration(std::span<VoiceState*> voic
 
         was_playing = false;
 
-        for (u32 i = 0; i < MaxWaveBuffers; i++) {
+        for (uint32_t i = 0; i < MaxWaveBuffers; i++) {
             if (voice_states[0]->wave_buffer_valid[i]) {
                 return true;
             }
@@ -351,10 +351,10 @@ bool VoiceInfo::UpdateParametersForCommandGeneration(std::span<VoiceState*> voic
         break;
 
     case ServerPlayState::RequestStop:
-        for (u32 i = 0; i < MaxWaveBuffers; i++) {
+        for (uint32_t i = 0; i < MaxWaveBuffers; i++) {
             wavebuffers[i].sent_to_DSP = true;
 
-            for (s8 channel = 0; channel < channel_count; channel++) {
+            for (int8_t channel = 0; channel < channel_count; channel++) {
                 if (voice_states[channel]->wave_buffer_valid[i]) {
                     voice_states[channel]->wave_buffer_index =
                         (voice_states[channel]->wave_buffer_index + 1) % MaxWaveBuffers;
@@ -364,7 +364,7 @@ bool VoiceInfo::UpdateParametersForCommandGeneration(std::span<VoiceState*> voic
             }
         }
 
-        for (s8 channel = 0; channel < channel_count; channel++) {
+        for (int8_t channel = 0; channel < channel_count; channel++) {
             voice_states[channel]->offset = 0;
             voice_states[channel]->played_sample_count = 0;
             voice_states[channel]->adpcm_context = {};
@@ -389,7 +389,7 @@ bool VoiceInfo::UpdateForCommandGeneration(VoiceContext& voice_context) {
         is_new = false;
     }
 
-    for (s8 channel = 0; channel < channel_count; channel++) {
+    for (int8_t channel = 0; channel < channel_count; channel++) {
         voice_states[channel] = &voice_context.GetDspSharedState(channel_resource_ids[channel]);
     }
 
@@ -397,7 +397,7 @@ bool VoiceInfo::UpdateForCommandGeneration(VoiceContext& voice_context) {
 }
 
 void VoiceInfo::ResetResources(VoiceContext& voice_context) const {
-    for (s8 channel = 0; channel < channel_count; channel++) {
+    for (int8_t channel = 0; channel < channel_count; channel++) {
         auto& state{voice_context.GetDspSharedState(channel_resource_ids[channel])};
         state = {};
 

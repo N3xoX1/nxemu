@@ -5,7 +5,7 @@
 #include <initializer_list>
 #include <map>
 
-#include "yuzu_common/common_types.h"
+#include <cstdint>
 #include "yuzu_common/logging/formatter.h"
 #include "yuzu_shader_recompiler/frontend/ir/basic_block.h"
 #include "yuzu_shader_recompiler/frontend/ir/value.h"
@@ -26,7 +26,7 @@ Block::iterator Block::PrependNewInst(iterator insertion_point, const Inst& base
 }
 
 Block::iterator Block::PrependNewInst(iterator insertion_point, Opcode op,
-                                      std::initializer_list<Value> args, u32 flags) {
+                                      std::initializer_list<Value> args, uint32_t flags) {
     Inst* const inst{inst_pool->Create(op, flags)};
     const iterator result_it{instructions.insert(insertion_point, *inst)};
 
@@ -56,7 +56,7 @@ static std::string BlockToIndex(const std::map<const Block*, size_t>& block_to_i
     if (const std::map<const Block*, size_t>::const_iterator it{block_to_index.find(block)}; it != block_to_index.end()) {
         return fmt::format("{{Block ${}}}", it->second);
     }
-    return fmt::format("$<unknown block {:016x}>", reinterpret_cast<u64>(block));
+    return fmt::format("$<unknown block {:016x}>", reinterpret_cast<uint64_t>(block));
 }
 
 static size_t InstIndex(std::map<const Inst*, size_t>& inst_to_index, size_t& inst_index,
@@ -115,7 +115,7 @@ std::string DumpBlock(const Block& block, const std::map<const Block*, size_t>& 
     ret += '\n';
     for (const Inst& inst : block) {
         const Opcode op{inst.GetOpcode()};
-        ret += fmt::format("[{:016x}] ", reinterpret_cast<u64>(&inst));
+        ret += fmt::format("[{:016x}] ", reinterpret_cast<uint64_t>(&inst));
         if (TypeOf(op) != Type::Void) {
             ret += fmt::format("%{:<5} = {}", InstIndex(inst_to_index, inst_index, &inst), op);
         } else {

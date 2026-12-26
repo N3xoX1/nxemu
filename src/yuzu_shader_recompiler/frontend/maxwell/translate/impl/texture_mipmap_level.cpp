@@ -2,14 +2,14 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 
 #include "common/bit_field.h"
-#include "yuzu_common/common_types.h"
+#include <cstdint>
 #include "yuzu_shader_recompiler/frontend/ir/modifiers.h"
 #include "yuzu_shader_recompiler/frontend/maxwell/translate/impl/impl.h"
 
 namespace Shader::Maxwell {
 namespace {
 
-enum class TextureType : u64 {
+enum class TextureType : uint64_t {
     _1D,
     ARRAY_1D,
     _2D,
@@ -66,17 +66,17 @@ IR::Value MakeCoords(TranslatorVisitor& v, IR::Reg reg, TextureType type) {
     throw NotImplementedException("Invalid texture type {}", type);
 }
 
-void Impl(TranslatorVisitor& v, u64 insn, bool is_bindless) {
+void Impl(TranslatorVisitor& v, uint64_t insn, bool is_bindless) {
     union {
-        u64 raw;
-        BitField<49, 1, u64> nodep;
-        BitField<35, 1, u64> ndv;
+        uint64_t raw;
+        BitField<49, 1, uint64_t> nodep;
+        BitField<35, 1, uint64_t> ndv;
         BitField<0, 8, IR::Reg> dest_reg;
         BitField<8, 8, IR::Reg> coord_reg;
         BitField<20, 8, IR::Reg> meta_reg;
         BitField<28, 3, TextureType> type;
-        BitField<31, 4, u64> mask;
-        BitField<36, 13, u64> cbuf_offset;
+        BitField<31, 4, uint64_t> mask;
+        BitField<36, 13, uint64_t> cbuf_offset;
     } const tmml{insn};
 
     if ((tmml.mask & 0b1100) != 0) {
@@ -89,7 +89,7 @@ void Impl(TranslatorVisitor& v, u64 insn, bool is_bindless) {
     if (is_bindless) {
         handle = v.X(meta_reg++);
     } else {
-        handle = v.ir.Imm32(static_cast<u32>(tmml.cbuf_offset.Value() * 4));
+        handle = v.ir.Imm32(static_cast<uint32_t>(tmml.cbuf_offset.Value() * 4));
     }
     IR::TextureInstInfo info{};
     info.type.Assign(GetType(tmml.type));
@@ -112,11 +112,11 @@ void Impl(TranslatorVisitor& v, u64 insn, bool is_bindless) {
 }
 } // Anonymous namespace
 
-void TranslatorVisitor::TMML(u64 insn) {
+void TranslatorVisitor::TMML(uint64_t insn) {
     Impl(*this, insn, false);
 }
 
-void TranslatorVisitor::TMML_b(u64 insn) {
+void TranslatorVisitor::TMML_b(uint64_t insn) {
     Impl(*this, insn, true);
 }
 

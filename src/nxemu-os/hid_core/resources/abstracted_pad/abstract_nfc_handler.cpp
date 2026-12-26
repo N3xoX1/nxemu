@@ -24,7 +24,7 @@ void NpadAbstractNfcHandler::SetPropertiesHandler(NpadAbstractPropertiesHandler*
 }
 
 Result NpadAbstractNfcHandler::IncrementRefCounter() {
-    if (ref_counter == std::numeric_limits<s32>::max() - 1) {
+    if (ref_counter == std::numeric_limits<int32_t>::max() - 1) {
         return ResultNpadHandlerOverflow;
     }
     ref_counter++;
@@ -125,7 +125,7 @@ Result NpadAbstractNfcHandler::ActivateNfc(bool is_enabled) {
     return ResultSuccess;
 }
 
-Result NpadAbstractNfcHandler::GetXcdHandleWithNfc(u64& out_xcd_handle) const {
+Result NpadAbstractNfcHandler::GetXcdHandleWithNfc(uint64_t& out_xcd_handle) const {
     if (sensor_state == NpadNfcState::Unavailable) {
         return ResultNfcIsNotReady;
     }

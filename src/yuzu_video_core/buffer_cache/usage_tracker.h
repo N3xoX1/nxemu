@@ -6,7 +6,7 @@
 #include <cstring>
 
 #include "common/alignment.h"
-#include "yuzu_common/common_types.h"
+#include <cstdint>
 
 namespace VideoCommon {
 
@@ -30,7 +30,7 @@ public:
         covered_begin = covered_end = 0;
     }
 
-    void Track(u64 offset, u64 size) noexcept {
+    void Track(uint64_t offset, uint64_t size) noexcept {
         if (size == 0) {
             return;
         }
@@ -41,8 +41,8 @@ public:
         }
         // Usage only grows until Reset. Rebinding a large texel buffer must not fill
         // its bitmap on every draw when these blocks are already known to be used.
-        const u64 begin_block = offset >> BYTES_PER_BIT_SHIFT;
-        const u64 end_block = ((offset + size - 1) >> BYTES_PER_BIT_SHIFT) + 1;
+        const uint64_t begin_block = offset >> BYTES_PER_BIT_SHIFT;
+        const uint64_t end_block = ((offset + size - 1) >> BYTES_PER_BIT_SHIFT) + 1;
         if (covered_begin <= begin_block && end_block <= covered_end) {
             return;
         }
@@ -60,14 +60,14 @@ public:
             return;
         }
         if (page + 1 < page_end) {
-            std::memset(&pages[page + 1], 0xFF, (page_end - page - 1) * sizeof(u64));
+            std::memset(&pages[page + 1], 0xFF, (page_end - page - 1) * sizeof(uint64_t));
         }
         const size_t offset_end = offset + size;
         const size_t offset_end_page_aligned = Common::AlignDown(offset_end, PAGE_BYTES);
         TrackPage(page_end, offset_end_page_aligned, offset_end - offset_end_page_aligned);
     }
 
-    [[nodiscard]] bool IsUsed(u64 offset, u64 size) const noexcept {
+    [[nodiscard]] bool IsUsed(uint64_t offset, uint64_t size) const noexcept {
         if (size == 0) {
             return false;
         }
@@ -93,31 +93,31 @@ public:
     }
 
 private:
-    static u64 PageMask(u64 offset, u64 size) noexcept {
+    static uint64_t PageMask(uint64_t offset, uint64_t size) noexcept {
         if (size == 0) {
             return 0;
         }
         const size_t offset_in_page = offset % PAGE_BYTES;
         const size_t first_bit = offset_in_page >> BYTES_PER_BIT_SHIFT;
-        const size_t end_offset = std::min<u64>(offset_in_page + size, PAGE_BYTES);
+        const size_t end_offset = std::min<uint64_t>(offset_in_page + size, PAGE_BYTES);
         const size_t end_bit =
             Common::AlignUp(end_offset, size_t{1} << BYTES_PER_BIT_SHIFT) >> BYTES_PER_BIT_SHIFT;
         // Every touched 64-byte block is used, including unaligned and sub-block writes.
-        return (~u64{0} << first_bit) & (~u64{0} >> (64 - end_bit));
+        return (~uint64_t{0} << first_bit) & (~uint64_t{0} >> (64 - end_bit));
     }
 
-    void TrackPage(u64 page, u64 offset, u64 size) noexcept {
+    void TrackPage(uint64_t page, uint64_t offset, uint64_t size) noexcept {
         pages[page] |= PageMask(offset, size);
     }
 
-    bool IsPageUsed(u64 page, u64 offset, u64 size) const noexcept {
+    bool IsPageUsed(uint64_t page, uint64_t offset, uint64_t size) const noexcept {
         return (pages[page] & PageMask(offset, size)) != 0;
     }
 
 private:
-    std::vector<u64> pages;
-    u64 covered_begin{};
-    u64 covered_end{};
+    std::vector<uint64_t> pages;
+    uint64_t covered_begin{};
+    uint64_t covered_end{};
     bool tracked{};
 };
 

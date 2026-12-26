@@ -10,7 +10,7 @@ namespace Service::Nvnflinger {
 
 struct Layer {
     explicit Layer(std::shared_ptr<android::BufferItemConsumer> buffer_item_consumer_,
-                   s32 consumer_id_)
+                   int32_t consumer_id_)
         : buffer_item_consumer(std::move(buffer_item_consumer_)), consumer_id(consumer_id_),
           blending(LayerBlending::None), z_index(0), visible(true) {}
     ~Layer() {
@@ -18,16 +18,16 @@ struct Layer {
     }
 
     std::shared_ptr<android::BufferItemConsumer> buffer_item_consumer;
-    s32 consumer_id;
+    int32_t consumer_id;
     LayerBlending blending;
-    s32 z_index;
+    int32_t z_index;
     bool visible;
 };
 
 struct LayerStack {
     std::vector<std::shared_ptr<Layer>> layers;
 
-    std::shared_ptr<Layer> FindLayer(s32 consumer_id) {
+    std::shared_ptr<Layer> FindLayer(int32_t consumer_id) {
         for (auto& layer : layers) {
             if (layer->consumer_id == consumer_id) {
                 return layer;
@@ -43,11 +43,11 @@ struct LayerStack {
 };
 
 struct Display {
-    explicit Display(u64 id_) {
+    explicit Display(uint64_t id_) {
         id = id_;
     }
 
-    u64 id;
+    uint64_t id;
     LayerStack stack;
 };
 

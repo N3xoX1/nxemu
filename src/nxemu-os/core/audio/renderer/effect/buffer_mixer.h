@@ -7,26 +7,26 @@
 
 #include "nxemu-audio/common/common.h"
 #include "core/audio/renderer/effect/effect_info_base.h"
-#include "yuzu_common/common_types.h"
+#include <cstdint>
 
 namespace AudioCore::Renderer {
 
 class BufferMixerInfo : public EffectInfoBase {
 public:
     struct ParameterVersion1 {
-        /* 0x00 */ std::array<s8, MaxMixBuffers> inputs;
-        /* 0x18 */ std::array<s8, MaxMixBuffers> outputs;
-        /* 0x30 */ std::array<f32, MaxMixBuffers> volumes;
-        /* 0x90 */ u32 mix_count;
+        /* 0x00 */ std::array<int8_t, MaxMixBuffers> inputs;
+        /* 0x18 */ std::array<int8_t, MaxMixBuffers> outputs;
+        /* 0x30 */ std::array<float, MaxMixBuffers> volumes;
+        /* 0x90 */ uint32_t mix_count;
     };
     static_assert(sizeof(ParameterVersion1) <= sizeof(EffectInfoBase::InParameterVersion1),
                   "BufferMixerInfo::ParameterVersion1 has the wrong size!");
 
     struct ParameterVersion2 {
-        /* 0x00 */ std::array<s8, MaxMixBuffers> inputs;
-        /* 0x18 */ std::array<s8, MaxMixBuffers> outputs;
-        /* 0x30 */ std::array<f32, MaxMixBuffers> volumes;
-        /* 0x90 */ u32 mix_count;
+        /* 0x00 */ std::array<int8_t, MaxMixBuffers> inputs;
+        /* 0x18 */ std::array<int8_t, MaxMixBuffers> outputs;
+        /* 0x30 */ std::array<float, MaxMixBuffers> volumes;
+        /* 0x90 */ uint32_t mix_count;
     };
     static_assert(sizeof(ParameterVersion2) <= sizeof(EffectInfoBase::InParameterVersion2),
                   "BufferMixerInfo::ParameterVersion2 has the wrong size!");

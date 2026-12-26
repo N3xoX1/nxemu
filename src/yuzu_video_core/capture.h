@@ -5,26 +5,26 @@
 
 #include "common/alignment.h"
 #include "common/bit_util.h"
-#include "yuzu_common/common_types.h"
+#include <cstdint>
 #include "frontend/framebuffer_layout.h"
 #include "yuzu_video_core/surface.h"
 
 namespace VideoCore::Capture {
 
-constexpr u32 BlockHeight = 4;
-constexpr u32 BlockDepth = 0;
-constexpr u32 BppLog2 = 2;
+constexpr uint32_t BlockHeight = 4;
+constexpr uint32_t BlockDepth = 0;
+constexpr uint32_t BppLog2 = 2;
 
 constexpr Surface::PixelFormat PixelFormat = Surface::PixelFormat::B8G8R8A8_UNORM;
 
-constexpr u32 LinearWidth = Layout::ScreenUndocked::Width;
-constexpr u32 LinearHeight = Layout::ScreenUndocked::Height;
-constexpr u32 LinearDepth = 1U;
-constexpr u32 BytesPerPixel = 4U;
+constexpr uint32_t LinearWidth = Layout::ScreenUndocked::Width;
+constexpr uint32_t LinearHeight = Layout::ScreenUndocked::Height;
+constexpr uint32_t LinearDepth = 1U;
+constexpr uint32_t BytesPerPixel = 4U;
 
-constexpr u32 TiledWidth = LinearWidth;
-constexpr u32 TiledHeight = Common::AlignUpLog2(LinearHeight, BlockHeight + BlockDepth + BppLog2);
-constexpr u32 TiledSize = TiledWidth * TiledHeight * (1 << BppLog2);
+constexpr uint32_t TiledWidth = LinearWidth;
+constexpr uint32_t TiledHeight = Common::AlignUpLog2(LinearHeight, BlockHeight + BlockDepth + BppLog2);
+constexpr uint32_t TiledSize = TiledWidth * TiledHeight * (1 << BppLog2);
 
 constexpr Layout::FramebufferLayout Layout{
     .width = LinearWidth,

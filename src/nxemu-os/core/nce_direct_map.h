@@ -14,7 +14,7 @@
 
 #include <mach/mach_types.h>
 
-#include "yuzu_common/common_types.h"
+#include <cstdint>
 
 namespace Common {
 
@@ -28,20 +28,20 @@ namespace Common {
  */
 class NceDirectMap {
 public:
-    static constexpr u64 GuestPageSize = 0x1000;
-    static constexpr u64 HostPageSize = 0x4000;
+    static constexpr uint64_t GuestPageSize = 0x1000;
+    static constexpr uint64_t HostPageSize = 0x4000;
 
     // Permission and access mask bits, as Common::MemoryPermission.
-    static constexpr u32 PermRead = 1;
-    static constexpr u32 PermWrite = 2;
-    static constexpr u32 PermExecute = 4;
+    static constexpr uint32_t PermRead = 1;
+    static constexpr uint32_t PermWrite = 2;
+    static constexpr uint32_t PermExecute = 4;
 
     struct Window {
-        u64 start;
-        u64 end;
+        uint64_t start;
+        uint64_t end;
     };
 
-    explicit NceDirectMap(mach_port_t backing_entry, u8* backing_base = nullptr);
+    explicit NceDirectMap(mach_port_t backing_entry, uint8_t* backing_base = nullptr);
     const void* AtomicTable() const { return atomic_table; }
     ~NceDirectMap();
 
@@ -51,29 +51,29 @@ public:
     /// Reserves the host windows that hold guest memory: the largest free range below the
     /// kernel reservation that starts at 63 GiB, of at least min_low_size bytes, and
     /// [448 GiB, 512 GiB). Returns false if they are not available.
-    bool Reserve(u64 min_low_size);
+    bool Reserve(uint64_t min_low_size);
 
     /// Low window first, then high window.
     const std::vector<Window>& Windows() const {
         return windows;
     }
 
-    bool Contains(u64 address, u64 size) const;
+    bool Contains(uint64_t address, uint64_t size) const;
 
     /// Operations are clipped to the reserved windows. Ranges may span holes;
     /// wrapping ranges are rejected before any state changes.
-    void Map(u64 address, u64 backing_offset, u64 size, u32 perm);
-    void Unmap(u64 address, u64 size);
-    void Protect(u64 address, u64 size, u32 perm);
+    void Map(uint64_t address, uint64_t backing_offset, uint64_t size, uint32_t perm);
+    void Unmap(uint64_t address, uint64_t size);
+    void Protect(uint64_t address, uint64_t size, uint32_t perm);
 
     /// Limits host access to [address, address + size) to `allowed`, independently of the guest
     /// permission. Used for pages the GPU caches and debugger watchpoints.
-    void SetAccessMask(u64 address, u64 size, u32 allowed);
+    void SetAccessMask(uint64_t address, uint64_t size, uint32_t allowed);
 
     struct AccessMaskRange {
-        u64 address{};
-        u64 size{};
-        u32 allowed{};
+        uint64_t address{};
+        uint64_t size{};
+        uint32_t allowed{};
     };
 
     /// Applies multiple SetAccessMask updates under a single lock, deduplicating shared 16 KiB
@@ -82,39 +82,39 @@ public:
 
     /// Whether the guest permission of the page holding `address` allows the access. Safe to
     /// call from a signal handler.
-    bool AccessAllowed(u64 address, bool write) const;
+    bool AccessAllowed(uint64_t address, bool write) const;
 
     /// Guest permission AND GPU access mask of this 4 KiB page. Unlike the host
     /// permission, this is unaffected by a differently protected 4 KiB neighbor.
-    bool TrackedAccessAllowed(u64 address, bool write) const;
+    bool TrackedAccessAllowed(uint64_t address, bool write) const;
 
     /// Whether the host page holding `address` allows the access, or is about to. Safe to call
     /// from a signal handler.
-    bool HostAccessAllowed(u64 address, bool write) const;
+    bool HostAccessAllowed(uint64_t address, bool write) const;
 
 private:
     // Guest page entry: backing offset (page aligned) | Mapped | perm | denied << DenyShift.
-    static constexpr u64 Mapped = 1ULL << 63;
-    static constexpr u64 PermMask = 7;
-    static constexpr u64 DenyShift = 3;
-    static constexpr u64 OffsetMask = 0x0000'FFFF'FFFF'F000ULL;
+    static constexpr uint64_t Mapped = 1ULL << 63;
+    static constexpr uint64_t PermMask = 7;
+    static constexpr uint64_t DenyShift = 3;
+    static constexpr uint64_t OffsetMask = 0x0000'FFFF'FFFF'F000ULL;
 
     struct WindowState {
         Window window;
-        std::atomic<u64>* guest{};  // one entry per guest page
-        u64* host{};                // current host page state, see HostState()
+        std::atomic<uint64_t>* guest{};  // one entry per guest page
+        uint64_t* host{};                // current host page state, see HostState()
         size_t guest_count{};
     };
 
-    std::atomic<u64>* GuestEntry(u64 address) const;
-    void Update(WindowState& state, u64 begin, u64 end);
-    void UpdateWindow(WindowState& state, u64 begin, u64 end);
+    std::atomic<uint64_t>* GuestEntry(uint64_t address) const;
+    void Update(WindowState& state, uint64_t begin, uint64_t end);
+    void UpdateWindow(WindowState& state, uint64_t begin, uint64_t end);
 
     // One canonical pointer/permission entry per guest page. Aligning the table to its size
     // permits index formation without borrowing a second register for its base address.
-    static constexpr u64 AtomicTableSize = (1ULL << (39 - 12)) * sizeof(u64);
-    std::atomic<u64>* atomic_table{};
-    u8* backing_base{};
+    static constexpr uint64_t AtomicTableSize = (1ULL << (39 - 12)) * sizeof(uint64_t);
+    std::atomic<uint64_t>* atomic_table{};
+    uint8_t* backing_base{};
     mach_port_t entry;
     std::vector<Window> windows;
     std::vector<WindowState> states;

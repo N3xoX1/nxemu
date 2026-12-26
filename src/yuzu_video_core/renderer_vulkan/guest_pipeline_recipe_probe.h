@@ -25,7 +25,7 @@ public:
     void Observe(const Maxwell& regs, Maxwell::PrimitiveTopology topology,
                  Tegra::Engines::Maxwell3D::EngineHint hint,
                  const GraphicsPipelineCacheKey& key, const DynamicFeatures& features,
-                 u64 vertex_inputs = ~0ULL) noexcept {
+                 uint64_t vertex_inputs = ~0ULL) noexcept {
         if (failed) return;
         const std::chrono::steady_clock::time_point start = std::chrono::steady_clock::now();
         try {
@@ -50,18 +50,18 @@ public:
                     }
                 }
             }
-            std::vector<u32> words = guest.Words();
+            std::vector<uint32_t> words = guest.Words();
             state_words = words.size();
-            for (const u64 hash : key.unique_hashes) {
-                words.push_back(static_cast<u32>(hash));
-                words.push_back(static_cast<u32>(hash >> 32));
+            for (const uint64_t hash : key.unique_hashes) {
+                words.push_back(static_cast<uint32_t>(hash));
+                words.push_back(static_cast<uint32_t>(hash >> 32));
             }
-            for (const std::array<u32, 18>& stage : key.cbuf_sizes) {
+            for (const std::array<uint32_t, 18>& stage : key.cbuf_sizes) {
                 words.insert(words.end(), stage.begin(), stage.end());
             }
             words.insert(words.end(), key.texture_pool.begin(), key.texture_pool.end());
             // Compare complete values, never use a hash alone to merge recipes.
-            std::map<std::vector<u32>, u64>::iterator found = recipes.find(words);
+            std::map<std::vector<uint32_t>, uint64_t>::iterator found = recipes.find(words);
             if (found != recipes.end()) ++found->second;
             else if (recipes.size() < MaxRecipes) recipes.emplace(std::move(words), 1);
             else ++dropped;
@@ -110,11 +110,11 @@ public:
 private:
     static constexpr size_t MaxRecipes = 16384;
     std::string path;
-    std::map<std::vector<u32>, u64> recipes;
+    std::map<std::vector<uint32_t>, uint64_t> recipes;
     std::set<std::string> local_keys;
-    u64 observations{}, mismatches{}, dropped{}, elapsed_ns{};
+    uint64_t observations{}, mismatches{}, dropped{}, elapsed_ns{};
     size_t state_words{};
-    u32 feature_bits{};
+    uint32_t feature_bits{};
     int first_mismatch_byte{-1};
     bool failed{};
 };

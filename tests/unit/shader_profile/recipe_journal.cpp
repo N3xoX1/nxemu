@@ -86,7 +86,7 @@ int main(int argc, char **argv) try {
   constexpr size_t count=8192;
   many.reserve(count);
   for(size_t i=0;i<count;++i) {
-    auto entry=a;entry[12]=static_cast<u32>((i*7919)%count);
+    auto entry=a;entry[12]=static_cast<uint32_t>((i*7919)%count);
     many.push_back(entry);
   }
   AppendBatch(many_path,many);
@@ -101,7 +101,7 @@ int main(int argc, char **argv) try {
     // Compute dispatches share the journal and its first-use order.
     Entry compute{};
     compute[0] = ComputeFlag;
-    for (size_t i = 1; i <= ComputeWords; ++i) compute[i] = static_cast<u32>(i * 977);
+    for (size_t i = 1; i <= ComputeWords; ++i) compute[i] = static_cast<uint32_t>(i * 977);
     Check(IsCompute(compute) && !IsCompute(a), "Compute entry flag");
     AppendBatch(path, std::array{a, compute, c});
     saved = Read(path);

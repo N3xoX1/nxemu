@@ -44,10 +44,10 @@ static_assert(sizeof(AudioOutParameterInternal) == 0x10,
 
 struct AudioOutBuffer {
     /* 0x00 */ AudioOutBuffer* next;
-    /* 0x08 */ VAddr samples;
-    /* 0x10 */ u64 capacity;
-    /* 0x18 */ u64 size;
-    /* 0x20 */ u64 offset;
+    /* 0x08 */ uint64_t samples;
+    /* 0x10 */ uint64_t capacity;
+    /* 0x18 */ uint64_t size;
+    /* 0x20 */ uint64_t offset;
 };
 static_assert(sizeof(AudioOutBuffer) == 0x28, "AudioOutBuffer is an invalid size");
 
@@ -90,7 +90,7 @@ public:
      * @return Result code.
      */
     Result Initialize(std::string device_name, const AudioOutParameter& in_params,
-                      Kernel::KProcess* handle, u64 applet_resource_user_id);
+                      Kernel::KProcess* handle, uint64_t applet_resource_user_id);
 
     /**
      * Start this system.
@@ -128,7 +128,7 @@ public:
      * @param tag    - Unique tag of the buffer.
      * @return True if the buffer was appended, otherwise false.
      */
-    bool AppendBuffer(const AudioOutBuffer& buffer, u64 tag);
+    bool AppendBuffer(const AudioOutBuffer& buffer, uint64_t tag);
 
     /**
      * Register all appended buffers.
@@ -146,7 +146,7 @@ public:
      * @param tags - Container to be filled with the released buffers' tags.
      * @return The number of buffers released.
      */
-    u32 GetReleasedBuffers(std::span<u64> tags);
+    uint32_t GetReleasedBuffers(std::span<uint64_t> tags);
 
     /**
      * Flush all appended and registered buffers.
@@ -160,14 +160,14 @@ public:
      *
      * @return The channel count.
      */
-    u16 GetChannelCount() const;
+    uint16_t GetChannelCount() const;
 
     /**
      * Get this system's current sample rate.
      *
      * @return The sample rate.
      */
-    u32 GetSampleRate() const;
+    uint32_t GetSampleRate() const;
 
     /**
      * Get this system's current sample format.
@@ -195,14 +195,14 @@ public:
      *
      * @return The system's current volume.
      */
-    f32 GetVolume() const;
+    float GetVolume() const;
 
     /**
      * Set this system's current volume.
      *
      * @param volume The new volume.
      */
-    void SetVolume(f32 volume);
+    void SetVolume(float volume);
 
     /**
      * Does the system contain this buffer?
@@ -210,21 +210,21 @@ public:
      * @param tag - Unique tag to search for.
      * @return True if the buffer is in the system, otherwise false.
      */
-    bool ContainsAudioBuffer(u64 tag) const;
+    bool ContainsAudioBuffer(uint64_t tag) const;
 
     /**
      * Get the maximum number of usable buffers (default 32).
      *
      * @return The number of buffers.
      */
-    u32 GetBufferCount() const;
+    uint32_t GetBufferCount() const;
 
     /**
      * Get the total number of samples played by this system.
      *
      * @return The number of samples.
      */
-    u64 GetPlayedSampleCount() const;
+    uint64_t GetPlayedSampleCount() const;
 
 private:
     /// Core system
@@ -232,7 +232,7 @@ private:
     /// Process handle
     Kernel::KProcess* handle{};
     /// (Unused)
-    u64 applet_resource_user_id{};
+    uint64_t applet_resource_user_id{};
     /// Buffer event, signalled when a buffer is ready
     Kernel::KEvent* buffer_event;
     /// Session id of this system
@@ -242,17 +242,17 @@ private:
     /// Audio buffers in use by this system
     AudioBuffers<BufferCount> buffers{BufferCount};
     /// Sample rate of this system
-    u32 sample_rate{};
+    uint32_t sample_rate{};
     /// Sample format of this system
     SampleFormat sample_format{SampleFormat::PcmInt16};
     /// Channel count of this system
-    u16 channel_count{};
+    uint16_t channel_count{};
     /// State of this system
     std::atomic<State> state{State::Stopped};
     /// Name of this system
     std::string name{};
     /// Volume of this system
-    f32 volume{1.0f};
+    float volume{1.0f};
 };
 
 } // namespace AudioCore::AudioOut

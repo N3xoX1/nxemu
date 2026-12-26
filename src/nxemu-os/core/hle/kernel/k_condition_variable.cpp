@@ -20,22 +20,22 @@ namespace Kernel {
 
 namespace {
 
-bool ReadFromUser(KernelCore& kernel, u32* out, KProcessAddress address) {
+bool ReadFromUser(KernelCore& kernel, uint32_t* out, KProcessAddress address) {
     *out = GetCurrentMemory(kernel).Read32(address.GetValue());
     return true;
 }
 
-bool WriteToUser(KernelCore& kernel, KProcessAddress address, const u32* p) {
+bool WriteToUser(KernelCore& kernel, KProcessAddress address, const uint32_t* p) {
     GetCurrentMemory(kernel).Write32(address.GetValue(), *p);
     return true;
 }
 
-bool UpdateLockAtomic(KernelCore& kernel, u32* out, KProcessAddress address, u32 if_zero, u32 new_orr_mask)
+bool UpdateLockAtomic(KernelCore& kernel, uint32_t* out, KProcessAddress address, uint32_t if_zero, uint32_t new_orr_mask)
 {
     auto& monitor = GetCurrentProcess(kernel).GetExclusiveMonitor();
     const auto current_core = kernel.CurrentPhysicalCoreIndex();
 
-    u32 expected{};
+    uint32_t expected{};
 
     while (true) 
     {
@@ -43,7 +43,7 @@ bool UpdateLockAtomic(KernelCore& kernel, u32* out, KProcessAddress address, u32
         expected = monitor.ExclusiveRead32((uint32_t)current_core, address.GetValue());
 
         // Orr in the new mask.
-        u32 value = expected | new_orr_mask;
+        uint32_t value = expected | new_orr_mask;
 
         // If the value is zero, use the if_zero value, otherwise use the newly orr'd value.
         if (!expected) {
@@ -124,7 +124,7 @@ Result KConditionVariable::SignalToAddress(KernelCore& kernel, KProcessAddress a
             owner_thread->RemoveUserWaiterByKey(std::addressof(has_waiters), addr);
 
         // Determine the next tag.
-        u32 next_value{};
+        uint32_t next_value{};
         if (next_owner_thread != nullptr) {
             next_value = next_owner_thread->GetAddressKeyValue();
             if (has_waiters) {
@@ -167,7 +167,7 @@ void KConditionVariable::ReleaseAbandonedUserLocks(KernelCore& kernel) {
             owner_thread->RemoveUserWaiterByKey(std::addressof(has_waiters), addr);
         ASSERT(next_owner_thread != nullptr);
 
-        u32 next_value = next_owner_thread->GetAddressKeyValue();
+        uint32_t next_value = next_owner_thread->GetAddressKeyValue();
         if (has_waiters) {
             next_value |= Svc::HandleWaitMask;
         }
@@ -184,7 +184,7 @@ void KConditionVariable::ReleaseAbandonedUserLocks(KernelCore& kernel) {
 }
 
 Result KConditionVariable::WaitForAddress(KernelCore& kernel, Handle handle, KProcessAddress addr,
-                                          u32 value) {
+                                          uint32_t value) {
     KThread* cur_thread = GetCurrentThreadPointer(kernel);
     ThreadQueueImplForKConditionVariableWaitForAddress wait_queue(kernel);
 
@@ -198,7 +198,7 @@ Result KConditionVariable::WaitForAddress(KernelCore& kernel, Handle handle, KPr
         R_UNLESS(!cur_thread->IsTerminationRequested(), ResultTerminationRequested);
 
         // Read the tag from userspace.
-        u32 test_tag{};
+        uint32_t test_tag{};
         R_UNLESS(ReadFromUser(kernel, std::addressof(test_tag), addr), ResultInvalidCurrentMemory);
 
         // If the tag isn't the handle (with wait mask), we're done.
@@ -249,9 +249,9 @@ void KConditionVariable::SignalImpl(KThread* thread) {
 
     // Update the tag.
     KProcessAddress address = thread->GetAddressKey();
-    u32 own_tag = thread->GetAddressKeyValue();
+    uint32_t own_tag = thread->GetAddressKeyValue();
 
-    u32 prev_tag{};
+    uint32_t prev_tag{};
     bool can_access{};
     {
         // NOTE: If scheduler lock is not held here, interrupt disable is required.
@@ -307,9 +307,9 @@ void KConditionVariable::SignalImpl(KThread* thread) {
     }
 }
 
-void KConditionVariable::Signal(u64 cv_key, s32 count) {
+void KConditionVariable::Signal(uint64_t cv_key, int32_t count) {
     // Perform signaling.
-    s32 num_waiters{};
+    int32_t num_waiters{};
     {
         KScopedSchedulerLock sl(m_kernel);
 
@@ -328,13 +328,13 @@ void KConditionVariable::Signal(u64 cv_key, s32 count) {
 
         // If we have no waiters, clear the has waiter flag.
         if (it == m_tree.end() || it->GetConditionVariableKey() != cv_key) {
-            const u32 has_waiter_flag{};
+            const uint32_t has_waiter_flag{};
             WriteToUser(m_kernel, cv_key, std::addressof(has_waiter_flag));
         }
     }
 }
 
-Result KConditionVariable::Wait(KProcessAddress addr, u64 key, u32 value, s64 timeout) {
+Result KConditionVariable::Wait(KProcessAddress addr, uint64_t key, uint32_t value, int64_t timeout) {
     // Prepare to wait.
     KThread* cur_thread = GetCurrentThreadPointer(m_kernel);
     KHardwareTimer* timer{};
@@ -358,7 +358,7 @@ Result KConditionVariable::Wait(KProcessAddress addr, u64 key, u32 value, s64 ti
                 cur_thread->RemoveUserWaiterByKey(std::addressof(has_waiters), addr);
 
             // Update for the next owner thread.
-            u32 next_value{};
+            uint32_t next_value{};
             if (next_owner_thread != nullptr) {
                 // Get the next tag value.
                 next_value = next_owner_thread->GetAddressKeyValue();
@@ -372,7 +372,7 @@ Result KConditionVariable::Wait(KProcessAddress addr, u64 key, u32 value, s64 ti
 
             // Write to the cv key.
             {
-                const u32 has_waiter_flag = 1;
+                const uint32_t has_waiter_flag = 1;
                 WriteToUser(m_kernel, key, std::addressof(has_waiter_flag));
                 std::atomic_thread_fence(std::memory_order_seq_cst);
             }

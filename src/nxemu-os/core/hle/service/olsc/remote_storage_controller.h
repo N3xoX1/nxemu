@@ -12,9 +12,9 @@ public:
     ~IRemoteStorageController() override;
 
 private:
-    Result GetSecondarySave(Out<bool> out_has_secondary_save, Out<std::array<u64, 3>> out_unknown,
-                            u64 application_id);
-    Result GetDataInfo(Out<std::array<u8, 0x38>> out_data, u64 application_id);
+    Result GetSecondarySave(Out<bool> out_has_secondary_save, Out<std::array<uint64_t, 3>> out_unknown,
+                            uint64_t application_id);
+    Result GetDataInfo(Out<std::array<uint8_t, 0x38>> out_data, uint64_t application_id);
 };
 
 } // namespace Service::OLSC

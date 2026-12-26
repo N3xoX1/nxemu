@@ -44,20 +44,20 @@ nvdisp_disp0::nvdisp_disp0(Core::System& system_, NvCore::Container& core)
     : nvdevice{system_}, container{core}, nvmap{core.GetNvMapFile()} {}
 nvdisp_disp0::~nvdisp_disp0() = default;
 
-NvResult nvdisp_disp0::Ioctl1(DeviceFD fd, Ioctl command, std::span<const u8> input,
-                              std::span<u8> output) {
+NvResult nvdisp_disp0::Ioctl1(DeviceFD fd, Ioctl command, std::span<const uint8_t> input,
+                              std::span<uint8_t> output) {
     UNIMPLEMENTED_MSG("Unimplemented ioctl={:08X}", command.raw);
     return NvResult::NotImplemented;
 }
 
-NvResult nvdisp_disp0::Ioctl2(DeviceFD fd, Ioctl command, std::span<const u8> input,
-                              std::span<const u8> inline_input, std::span<u8> output) {
+NvResult nvdisp_disp0::Ioctl2(DeviceFD fd, Ioctl command, std::span<const uint8_t> input,
+                              std::span<const uint8_t> inline_input, std::span<uint8_t> output) {
     UNIMPLEMENTED_MSG("Unimplemented ioctl={:08X}", command.raw);
     return NvResult::NotImplemented;
 }
 
-NvResult nvdisp_disp0::Ioctl3(DeviceFD fd, Ioctl command, std::span<const u8> input,
-                              std::span<u8> output, std::span<u8> inline_output) {
+NvResult nvdisp_disp0::Ioctl3(DeviceFD fd, Ioctl command, std::span<const uint8_t> input,
+                              std::span<uint8_t> output, std::span<uint8_t> inline_output) {
     UNIMPLEMENTED_MSG("Unimplemented ioctl={:08X}", command.raw);
     return NvResult::NotImplemented;
 }
@@ -66,8 +66,8 @@ void nvdisp_disp0::OnOpen(NvCore::SessionId session_id, DeviceFD fd) {}
 void nvdisp_disp0::OnClose(DeviceFD fd) {}
 
 void nvdisp_disp0::Composite(std::span<const Nvnflinger::HwcLayer> sorted_layers,
-                            u32 swap_interval, float compose_speed_scale) {
-    u32 frame_interval_ns = 0;
+                            uint32_t swap_interval, float compose_speed_scale) {
+    uint32_t frame_interval_ns = 0;
 #ifdef __ANDROID__
     // Match VI's requested cadence and speed controls, including video playback.
     float speed_scale = osSettings.use_speed_limit
@@ -106,7 +106,7 @@ void nvdisp_disp0::Composite(std::span<const Nvnflinger::HwcLayer> sorted_layers
             if (fence.id < 0) {
                 continue;
             }
-            if (static_cast<u32>(fence.id) >= MaxSyncPoints) {
+            if (static_cast<uint32_t>(fence.id) >= MaxSyncPoints) {
                 LOG_WARNING(Service_NVDRV, "Ignoring invalid display acquire fence id={} value={}",
                             fence.id, fence.value);
                 continue;
@@ -133,7 +133,7 @@ void nvdisp_disp0::CancelPendingComposite() {
     system.GetVideo().CancelPendingComposite();
 }
 
-Kernel::KEvent* nvdisp_disp0::QueryEvent(u32 event_id) {
+Kernel::KEvent* nvdisp_disp0::QueryEvent(uint32_t event_id) {
     LOG_CRITICAL(Service_NVDRV, "Unknown DISP Event {}", event_id);
     return nullptr;
 }

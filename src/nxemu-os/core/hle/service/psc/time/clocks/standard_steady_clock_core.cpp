@@ -9,8 +9,8 @@
 
 namespace Service::PSC::Time {
 
-void StandardSteadyClockCore::Initialize(ClockSourceId clock_source_id, s64 rtc_offset,
-                                         s64 internal_offset, s64 test_offset,
+void StandardSteadyClockCore::Initialize(ClockSourceId clock_source_id, int64_t rtc_offset,
+                                         int64_t internal_offset, int64_t test_offset,
                                          bool is_rtc_reset_detected) {
     m_clock_source_id = clock_source_id;
     m_rtc_offset = rtc_offset;
@@ -22,11 +22,11 @@ void StandardSteadyClockCore::Initialize(ClockSourceId clock_source_id, s64 rtc_
     SetInitialized();
 }
 
-void StandardSteadyClockCore::SetRtcOffset(s64 offset) {
+void StandardSteadyClockCore::SetRtcOffset(int64_t offset) {
     m_rtc_offset = offset;
 }
 
-void StandardSteadyClockCore::SetContinuousAdjustment(ClockSourceId clock_source_id, s64 time) {
+void StandardSteadyClockCore::SetContinuousAdjustment(ClockSourceId clock_source_id, int64_t time) {
     auto ticks{m_system.CoreTiming().GetClockTicks()};
 
     m_continuous_adjustment_time_point.rtc_offset = ConvertToTimeSpan(ticks).count();
@@ -42,7 +42,7 @@ void StandardSteadyClockCore::GetContinuousAdjustment(
     out_time_point = m_continuous_adjustment_time_point;
 }
 
-void StandardSteadyClockCore::UpdateContinuousAdjustmentTime(s64 in_time) {
+void StandardSteadyClockCore::UpdateContinuousAdjustmentTime(int64_t in_time) {
     auto ticks{m_system.CoreTiming().GetClockTicks()};
     auto uptime_ns{ConvertToTimeSpan(ticks).count()};
     auto adjusted_time{((uptime_ns - m_continuous_adjustment_time_point.rtc_offset) *
@@ -52,8 +52,8 @@ void StandardSteadyClockCore::UpdateContinuousAdjustmentTime(s64 in_time) {
 
     auto last_time_point{m_continuous_adjustment_time_point.upper};
     m_continuous_adjustment_time_point.upper = in_time;
-    auto t1{std::min<s64>(expected_time, last_time_point)};
-    expected_time = std::max<s64>(expected_time, last_time_point);
+    int64_t t1{std::min<int64_t>(expected_time, last_time_point)};
+    expected_time = std::max<int64_t>(expected_time, last_time_point);
     expected_time = m_continuous_adjustment_time_point.diff_scale >= 0 ? t1 : expected_time;
 
     auto new_diff{in_time < expected_time ? -55 : 55};
@@ -73,28 +73,28 @@ Result StandardSteadyClockCore::GetCurrentTimePointImpl(SteadyClockTimePoint& ou
     R_SUCCEED();
 }
 
-s64 StandardSteadyClockCore::GetCurrentRawTimePointImpl() {
+int64_t StandardSteadyClockCore::GetCurrentRawTimePointImpl() {
     std::scoped_lock l{m_mutex};
-    auto ticks{static_cast<s64>(m_system.CoreTiming().GetClockTicks())};
+    int64_t ticks{static_cast<int64_t>(m_system.CoreTiming().GetClockTicks())};
     auto current_time_ns = m_rtc_offset + ConvertToTimeSpan(ticks).count();
-    auto time_point = std::max<s64>(current_time_ns, m_cached_time_point);
+    int64_t time_point = std::max<int64_t>(current_time_ns, m_cached_time_point);
     m_cached_time_point = time_point;
     return time_point;
 }
 
-s64 StandardSteadyClockCore::GetTestOffsetImpl() const {
+int64_t StandardSteadyClockCore::GetTestOffsetImpl() const {
     return m_test_offset;
 }
 
-void StandardSteadyClockCore::SetTestOffsetImpl(s64 offset) {
+void StandardSteadyClockCore::SetTestOffsetImpl(int64_t offset) {
     m_test_offset = offset;
 }
 
-s64 StandardSteadyClockCore::GetInternalOffsetImpl() const {
+int64_t StandardSteadyClockCore::GetInternalOffsetImpl() const {
     return m_internal_offset;
 }
 
-void StandardSteadyClockCore::SetInternalOffsetImpl(s64 offset) {
+void StandardSteadyClockCore::SetInternalOffsetImpl(int64_t offset) {
     m_internal_offset = offset;
 }
 

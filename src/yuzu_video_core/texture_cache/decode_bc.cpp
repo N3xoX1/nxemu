@@ -6,13 +6,13 @@
 #include <span>
 #include <bc_decoder.h>
 
-#include "yuzu_common/common_types.h"
+#include <cstdint>
 #include "yuzu_video_core/texture_cache/decode_bc.h"
 
 namespace VideoCommon {
 
 namespace {
-constexpr u32 BLOCK_SIZE = 4;
+constexpr uint32_t BLOCK_SIZE = 4;
 
 using VideoCore::Surface::PixelFormat;
 
@@ -30,7 +30,7 @@ constexpr bool IsSigned(PixelFormat pixel_format) {
     }
 }
 
-constexpr u32 BlockSize(PixelFormat pixel_format) {
+constexpr uint32_t BlockSize(PixelFormat pixel_format) {
     switch (pixel_format) {
     case PixelFormat::BC1_RGBA_SRGB:
     case PixelFormat::BC1_RGBA_UNORM:
@@ -43,7 +43,7 @@ constexpr u32 BlockSize(PixelFormat pixel_format) {
 }
 } // Anonymous namespace
 
-u32 ConvertedBytesPerBlock(VideoCore::Surface::PixelFormat pixel_format) {
+uint32_t ConvertedBytesPerBlock(VideoCore::Surface::PixelFormat pixel_format) {
     switch (pixel_format) {
     case PixelFormat::BC4_SNORM:
     case PixelFormat::BC4_UNORM:
@@ -60,25 +60,25 @@ u32 ConvertedBytesPerBlock(VideoCore::Surface::PixelFormat pixel_format) {
 }
 
 template <auto decompress, PixelFormat pixel_format>
-void DecompressBlocks(std::span<const u8> input, std::span<u8> output, BufferImageCopy& copy,
+void DecompressBlocks(std::span<const uint8_t> input, std::span<uint8_t> output, BufferImageCopy& copy,
                       bool is_signed = false) {
-    const u32 out_bpp = ConvertedBytesPerBlock(pixel_format);
-    const u32 block_size = BlockSize(pixel_format);
-    const u32 width = copy.image_extent.width;
-    const u32 height = copy.image_extent.height * copy.image_subresource.num_layers;
-    const u32 depth = copy.image_extent.depth;
-    const u32 block_width = std::min(width, BLOCK_SIZE);
-    const u32 block_height = std::min(height, BLOCK_SIZE);
-    const u32 pitch = width * out_bpp;
+    const uint32_t out_bpp = ConvertedBytesPerBlock(pixel_format);
+    const uint32_t block_size = BlockSize(pixel_format);
+    const uint32_t width = copy.image_extent.width;
+    const uint32_t height = copy.image_extent.height * copy.image_subresource.num_layers;
+    const uint32_t depth = copy.image_extent.depth;
+    const uint32_t block_width = std::min(width, BLOCK_SIZE);
+    const uint32_t block_height = std::min(height, BLOCK_SIZE);
+    const uint32_t pitch = width * out_bpp;
     size_t input_offset = 0;
     size_t output_offset = 0;
-    for (u32 slice = 0; slice < depth; ++slice) {
-        for (u32 y = 0; y < height; y += block_height) {
+    for (uint32_t slice = 0; slice < depth; ++slice) {
+        for (uint32_t y = 0; y < height; y += block_height) {
             size_t src_offset = input_offset;
             size_t dst_offset = output_offset;
-            for (u32 x = 0; x < width; x += block_width) {
-                const u8* src = input.data() + src_offset;
-                u8* const dst = output.data() + dst_offset;
+            for (uint32_t x = 0; x < width; x += block_width) {
+                const uint8_t* src = input.data() + src_offset;
+                uint8_t* const dst = output.data() + dst_offset;
                 if constexpr (IsSigned(pixel_format)) {
                     decompress(src, dst, x, y, width, height, is_signed);
                 } else {
@@ -93,7 +93,7 @@ void DecompressBlocks(std::span<const u8> input, std::span<u8> output, BufferIma
     }
 }
 
-void DecompressBCn(std::span<const u8> input, std::span<u8> output, BufferImageCopy& copy,
+void DecompressBCn(std::span<const uint8_t> input, std::span<uint8_t> output, BufferImageCopy& copy,
                    VideoCore::Surface::PixelFormat pixel_format) {
     switch (pixel_format) {
     case PixelFormat::BC1_RGBA_UNORM:

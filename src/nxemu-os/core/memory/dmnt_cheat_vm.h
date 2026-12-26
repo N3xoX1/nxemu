@@ -9,12 +9,12 @@
 #include <variant>
 #include <vector>
 #include <fmt/printf.h>
-#include "yuzu_common/common_types.h"
+#include <cstdint>
 #include "core/memory/dmnt_cheat_types.h"
 
 namespace Core::Memory {
 
-enum class CheatVmOpcodeType : u32 {
+enum class CheatVmOpcodeType : uint32_t {
     StoreStatic = 0,
     BeginConditionalBlock = 1,
     EndConditionalBlock = 2,
@@ -50,14 +50,14 @@ enum class CheatVmOpcodeType : u32 {
     DebugLog = 0xFFF,
 };
 
-enum class MemoryAccessType : u32 {
+enum class MemoryAccessType : uint32_t {
     MainNso = 0,
     Heap = 1,
     Alias = 2,
     Aslr = 3,
 };
 
-enum class ConditionalComparisonType : u32 {
+enum class ConditionalComparisonType : uint32_t {
     GT = 1,
     GE = 2,
     LT = 3,
@@ -66,7 +66,7 @@ enum class ConditionalComparisonType : u32 {
     NE = 6,
 };
 
-enum class RegisterArithmeticType : u32 {
+enum class RegisterArithmeticType : uint32_t {
     Addition = 0,
     Subtraction = 1,
     Multiplication = 2,
@@ -82,7 +82,7 @@ enum class RegisterArithmeticType : u32 {
     None = 9,
 };
 
-enum class StoreRegisterOffsetType : u32 {
+enum class StoreRegisterOffsetType : uint32_t {
     None = 0,
     Reg = 1,
     Imm = 2,
@@ -91,7 +91,7 @@ enum class StoreRegisterOffsetType : u32 {
     MemImmReg = 5,
 };
 
-enum class CompareRegisterValueType : u32 {
+enum class CompareRegisterValueType : uint32_t {
     MemoryRelAddr = 0,
     MemoryOfsReg = 1,
     RegisterRelAddr = 2,
@@ -100,14 +100,14 @@ enum class CompareRegisterValueType : u32 {
     OtherRegister = 5,
 };
 
-enum class SaveRestoreRegisterOpType : u32 {
+enum class SaveRestoreRegisterOpType : uint32_t {
     Restore = 0,
     Save = 1,
     ClearSaved = 2,
     ClearRegs = 3,
 };
 
-enum class DebugLogValueType : u32 {
+enum class DebugLogValueType : uint32_t {
     MemoryRelAddr = 0,
     MemoryOfsReg = 1,
     RegisterRelAddr = 2,
@@ -116,25 +116,25 @@ enum class DebugLogValueType : u32 {
 };
 
 union VmInt {
-    u8 bit8;
-    u16 bit16;
-    u32 bit32;
-    u64 bit64;
+    uint8_t bit8;
+    uint16_t bit16;
+    uint32_t bit32;
+    uint64_t bit64;
 };
 
 struct StoreStaticOpcode {
-    u32 bit_width{};
+    uint32_t bit_width{};
     MemoryAccessType mem_type{};
-    u32 offset_register{};
-    u64 rel_address{};
+    uint32_t offset_register{};
+    uint64_t rel_address{};
     VmInt value{};
 };
 
 struct BeginConditionalOpcode {
-    u32 bit_width{};
+    uint32_t bit_width{};
     MemoryAccessType mem_type{};
     ConditionalComparisonType cond_type{};
-    u64 rel_address{};
+    uint64_t rel_address{};
     VmInt value{};
 };
 
@@ -144,80 +144,80 @@ struct EndConditionalOpcode {
 
 struct ControlLoopOpcode {
     bool start_loop{};
-    u32 reg_index{};
-    u32 num_iters{};
+    uint32_t reg_index{};
+    uint32_t num_iters{};
 };
 
 struct LoadRegisterStaticOpcode {
-    u32 reg_index{};
-    u64 value{};
+    uint32_t reg_index{};
+    uint64_t value{};
 };
 
 struct LoadRegisterMemoryOpcode {
-    u32 bit_width{};
+    uint32_t bit_width{};
     MemoryAccessType mem_type{};
-    u32 reg_index{};
+    uint32_t reg_index{};
     bool load_from_reg{};
-    u64 rel_address{};
+    uint64_t rel_address{};
 };
 
 struct StoreStaticToAddressOpcode {
-    u32 bit_width{};
-    u32 reg_index{};
+    uint32_t bit_width{};
+    uint32_t reg_index{};
     bool increment_reg{};
     bool add_offset_reg{};
-    u32 offset_reg_index{};
-    u64 value{};
+    uint32_t offset_reg_index{};
+    uint64_t value{};
 };
 
 struct PerformArithmeticStaticOpcode {
-    u32 bit_width{};
-    u32 reg_index{};
+    uint32_t bit_width{};
+    uint32_t reg_index{};
     RegisterArithmeticType math_type{};
-    u32 value{};
+    uint32_t value{};
 };
 
 struct BeginKeypressConditionalOpcode {
-    u32 key_mask{};
+    uint32_t key_mask{};
 };
 
 struct PerformArithmeticRegisterOpcode {
-    u32 bit_width{};
+    uint32_t bit_width{};
     RegisterArithmeticType math_type{};
-    u32 dst_reg_index{};
-    u32 src_reg_1_index{};
-    u32 src_reg_2_index{};
+    uint32_t dst_reg_index{};
+    uint32_t src_reg_1_index{};
+    uint32_t src_reg_2_index{};
     bool has_immediate{};
     VmInt value{};
 };
 
 struct StoreRegisterToAddressOpcode {
-    u32 bit_width{};
-    u32 str_reg_index{};
-    u32 addr_reg_index{};
+    uint32_t bit_width{};
+    uint32_t str_reg_index{};
+    uint32_t addr_reg_index{};
     bool increment_reg{};
     StoreRegisterOffsetType ofs_type{};
     MemoryAccessType mem_type{};
-    u32 ofs_reg_index{};
-    u64 rel_address{};
+    uint32_t ofs_reg_index{};
+    uint64_t rel_address{};
 };
 
 struct BeginRegisterConditionalOpcode {
-    u32 bit_width{};
+    uint32_t bit_width{};
     ConditionalComparisonType cond_type{};
-    u32 val_reg_index{};
+    uint32_t val_reg_index{};
     CompareRegisterValueType comp_type{};
     MemoryAccessType mem_type{};
-    u32 addr_reg_index{};
-    u32 other_reg_index{};
-    u32 ofs_reg_index{};
-    u64 rel_address{};
+    uint32_t addr_reg_index{};
+    uint32_t other_reg_index{};
+    uint32_t ofs_reg_index{};
+    uint64_t rel_address{};
     VmInt value{};
 };
 
 struct SaveRestoreRegisterOpcode {
-    u32 dst_index{};
-    u32 src_index{};
+    uint32_t dst_index{};
+    uint32_t src_index{};
     SaveRestoreRegisterOpType op_type{};
 };
 
@@ -227,8 +227,8 @@ struct SaveRestoreRegisterMaskOpcode {
 };
 
 struct ReadWriteStaticRegisterOpcode {
-    u32 static_idx{};
-    u32 idx{};
+    uint32_t static_idx{};
+    uint32_t idx{};
 };
 
 struct PauseProcessOpcode {};
@@ -236,14 +236,14 @@ struct PauseProcessOpcode {};
 struct ResumeProcessOpcode {};
 
 struct DebugLogOpcode {
-    u32 bit_width{};
-    u32 log_id{};
+    uint32_t bit_width{};
+    uint32_t log_id{};
     DebugLogValueType val_type{};
     MemoryAccessType mem_type{};
-    u32 addr_reg_index{};
-    u32 val_reg_index{};
-    u32 ofs_reg_index{};
-    u64 rel_address{};
+    uint32_t addr_reg_index{};
+    uint32_t val_reg_index{};
+    uint32_t ofs_reg_index{};
+    uint64_t rel_address{};
 };
 
 struct UnrecognizedInstruction {
@@ -269,18 +269,18 @@ public:
     public:
         virtual ~Callbacks();
 
-        virtual void MemoryReadUnsafe(VAddr address, void* data, u64 size) = 0;
-        virtual void MemoryWriteUnsafe(VAddr address, const void* data, u64 size) = 0;
+        virtual void MemoryReadUnsafe(uint64_t address, void* data, uint64_t size) = 0;
+        virtual void MemoryWriteUnsafe(uint64_t address, const void* data, uint64_t size) = 0;
 
-        virtual u64 HidKeysDown() = 0;
+        virtual uint64_t HidKeysDown() = 0;
 
         virtual void PauseProcess() = 0;
         virtual void ResumeProcess() = 0;
 
-        virtual void DebugLog(u8 id, u64 value) = 0;
+        virtual void DebugLog(uint8_t id, uint64_t value) = 0;
         virtual bool CommandLoggingEnabled() const { return false; }
         virtual void CommandLog(std::string_view data) = 0;
-        virtual void BeginCheat(u32) {}
+        virtual void BeginCheat(uint32_t) {}
     };
 
     static constexpr std::size_t MaximumProgramOpcodeCount = MaxCheatProgramOpcodes;
@@ -300,7 +300,7 @@ public:
 
     bool LoadProgram(const std::vector<CheatEntry>& cheats, bool keep_current_on_error = false);
     void Execute(const CheatProcessMetadata& metadata);
-    bool HasLoadedCheat(u32 id) const;
+    bool HasLoadedCheat(uint32_t id) const;
 
 private:
     std::unique_ptr<Callbacks> callbacks;
@@ -312,15 +312,15 @@ private:
     bool decode_success = false;
     bool reads_input{};
     bool budget_exhausted = false;
-    std::vector<u32> program;
+    std::vector<uint32_t> program;
     struct ProgramEntry {
         size_t start;
-        u32 id;
+        uint32_t id;
     };
     std::vector<ProgramEntry> program_entries;
-    std::array<u64, NumRegisters> registers{};
-    std::array<u64, NumRegisters> saved_values{};
-    std::array<u64, NumStaticRegisters> static_registers{};
+    std::array<uint64_t, NumRegisters> registers{};
+    std::array<uint64_t, NumRegisters> saved_values{};
+    std::array<uint64_t, NumStaticRegisters> static_registers{};
     std::array<std::size_t, NumRegisters> loop_tops{};
 
     bool DecodeNextOpcode(CheatVmOpcode& out);
@@ -328,13 +328,13 @@ private:
     void ResetState();
 
     // For implementing the DebugLog opcode.
-    void DebugLog(u32 log_id, u64 value);
+    void DebugLog(uint32_t log_id, uint64_t value);
 
     void LogOpcode(const CheatVmOpcode& opcode);
 
-    static u64 GetVmInt(VmInt value, u32 bit_width);
-    static u64 GetCheatProcessAddress(const CheatProcessMetadata& metadata,
-                                      MemoryAccessType mem_type, u64 rel_address);
+    static uint64_t GetVmInt(VmInt value, uint32_t bit_width);
+    static uint64_t GetCheatProcessAddress(const CheatProcessMetadata& metadata,
+                                      MemoryAccessType mem_type, uint64_t rel_address);
 };
 
 }; // namespace Core::Memory

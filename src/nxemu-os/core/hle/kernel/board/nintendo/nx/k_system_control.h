@@ -33,19 +33,19 @@ public:
     };
 
     // Randomness.
-    static u64 GenerateRandomRange(u64 min, u64 max);
-    static u64 GenerateRandomU64();
+    static uint64_t GenerateRandomRange(uint64_t min, uint64_t max);
+    static uint64_t GenerateRandomU64();
 
     // Secure Memory.
-    static size_t CalculateRequiredSecureMemorySize(size_t size, u32 pool);
+    static size_t CalculateRequiredSecureMemorySize(size_t size, uint32_t pool);
     static Result AllocateSecureMemory(KernelCore& kernel, KVirtualAddress* out, size_t size,
-                                       u32 pool);
+                                       uint32_t pool);
     static void FreeSecureMemory(KernelCore& kernel, KVirtualAddress address, size_t size,
-                                 u32 pool);
+                                 uint32_t pool);
 
     // Insecure Memory.
     static KResourceLimit* GetInsecureMemoryResourceLimit(KernelCore& kernel);
-    static u32 GetInsecureMemoryPool();
+    static uint32_t GetInsecureMemoryPool();
 };
 
 } // namespace Kernel::Board::Nintendo::Nx

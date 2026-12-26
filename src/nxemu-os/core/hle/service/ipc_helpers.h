@@ -8,7 +8,7 @@
 #include <type_traits>
 #include <utility>
 #include "common/asserts.h"
-#include "yuzu_common/common_types.h"
+#include <cstdint>
 #include "core/hle/ipc.h"
 #include "core/hle/kernel/k_process.h"
 #include "core/hle/kernel/k_resource_limit.h"
@@ -24,18 +24,18 @@ constexpr Result ResultSessionClosed{ErrorModule::HIPC, 301};
 class RequestHelperBase {
 protected:
     Service::HLERequestContext* context = nullptr;
-    u32* cmdbuf;
-    u32 index = 0;
+    uint32_t* cmdbuf;
+    uint32_t index = 0;
 
 public:
-    explicit RequestHelperBase(u32* command_buffer) : cmdbuf(command_buffer) {}
+    explicit RequestHelperBase(uint32_t* command_buffer) : cmdbuf(command_buffer) {}
 
     explicit RequestHelperBase(Service::HLERequestContext& ctx)
         : context(&ctx), cmdbuf(ctx.CommandBuffer()) {}
 
-    void Skip(u32 size_in_words, bool set_to_null) {
+    void Skip(uint32_t size_in_words, bool set_to_null) {
         if (set_to_null) {
-            memset(cmdbuf + index, 0, size_in_words * sizeof(u32));
+            memset(cmdbuf + index, 0, size_in_words * sizeof(uint32_t));
         }
         index += size_in_words;
     }
@@ -45,15 +45,15 @@ public:
      */
     void AlignWithPadding() {
         if (index & 3) {
-            Skip(static_cast<u32>(4 - (index & 3)), true);
+            Skip(static_cast<uint32_t>(4 - (index & 3)), true);
         }
     }
 
-    u32 GetCurrentOffset() const {
+    uint32_t GetCurrentOffset() const {
         return index;
     }
 
-    void SetCurrentOffset(u32 offset) {
+    void SetCurrentOffset(uint32_t offset) {
         index = offset;
     }
 };
@@ -61,33 +61,33 @@ public:
 class ResponseBuilder : public RequestHelperBase {
 public:
     /// Flags used for customizing the behavior of ResponseBuilder
-    enum class Flags : u32 {
+    enum class Flags : uint32_t {
         None = 0,
         /// Uses move handles to move objects in the response, even when in a domain. This is
         /// required when PushMoveObjects is used.
         AlwaysMoveHandles = 1,
     };
 
-    explicit ResponseBuilder(Service::HLERequestContext& ctx, u32 normal_params_size_,
-                             u32 num_handles_to_copy_ = 0, u32 num_objects_to_move_ = 0,
+    explicit ResponseBuilder(Service::HLERequestContext& ctx, uint32_t normal_params_size_,
+                             uint32_t num_handles_to_copy_ = 0, uint32_t num_objects_to_move_ = 0,
                              Flags flags = Flags::None)
         : RequestHelperBase(ctx), normal_params_size(normal_params_size_),
           num_handles_to_copy(num_handles_to_copy_),
           num_objects_to_move(num_objects_to_move_), kernel{ctx.kernel} {
 
         ctx.ClearOutgoingObjects();
-        memset(cmdbuf, 0, sizeof(u32) * IPC::COMMAND_BUFFER_LENGTH);
+        memset(cmdbuf, 0, sizeof(uint32_t) * IPC::COMMAND_BUFFER_LENGTH);
 
         IPC::CommandHeader header{};
 
-        // The entire size of the raw data section in u32 units, including the 16 bytes of mandatory
+        // The entire size of the raw data section in uint32_t units, including the 16 bytes of mandatory
         // padding.
-        u32 raw_data_size = ctx.write_size =
+        uint32_t raw_data_size = ctx.write_size =
             ctx.IsTipc() ? normal_params_size - 1 : normal_params_size;
-        u32 num_handles_to_move{};
-        u32 num_domain_objects{};
+        uint32_t num_handles_to_move{};
+        uint32_t num_domain_objects{};
         const bool always_move_handles{
-            (static_cast<u32>(flags) & static_cast<u32>(Flags::AlwaysMoveHandles)) != 0};
+            (static_cast<uint32_t>(flags) & static_cast<uint32_t>(Flags::AlwaysMoveHandles)) != 0};
         if (!ctx.GetManager()->IsDomain() || always_move_handles) {
             num_handles_to_move = num_objects_to_move;
         } else {
@@ -96,14 +96,14 @@ public:
 
         if (ctx.GetManager()->IsDomain()) {
             raw_data_size +=
-                static_cast<u32>(sizeof(DomainMessageHeader) / sizeof(u32) + num_domain_objects);
+                static_cast<uint32_t>(sizeof(DomainMessageHeader) / sizeof(uint32_t) + num_domain_objects);
             ctx.write_size += num_domain_objects;
         }
 
         if (ctx.IsTipc()) {
             header.type.Assign(ctx.GetCommandType());
         } else {
-            raw_data_size += static_cast<u32>(sizeof(IPC::DataPayloadHeader) / sizeof(u32) + 4 +
+            raw_data_size += static_cast<uint32_t>(sizeof(IPC::DataPayloadHeader) / sizeof(uint32_t) + 4 +
                                               normal_params_size);
         }
 
@@ -142,7 +142,7 @@ public:
 
         ctx.data_payload_offset = index;
         ctx.write_size += index;
-        ctx.domain_offset = static_cast<u32>(index + raw_data_size / sizeof(u32));
+        ctx.domain_offset = static_cast<uint32_t>(index + raw_data_size / sizeof(uint32_t));
     }
 
     template <class T>
@@ -173,14 +173,14 @@ public:
         PushIpcInterface<T>(std::make_shared<T>(std::forward<Args>(args)...));
     }
 
-    void PushImpl(s8 value);
-    void PushImpl(s16 value);
-    void PushImpl(s32 value);
-    void PushImpl(s64 value);
-    void PushImpl(u8 value);
-    void PushImpl(u16 value);
-    void PushImpl(u32 value);
-    void PushImpl(u64 value);
+    void PushImpl(int8_t value);
+    void PushImpl(int16_t value);
+    void PushImpl(int32_t value);
+    void PushImpl(int64_t value);
+    void PushImpl(uint8_t value);
+    void PushImpl(uint16_t value);
+    void PushImpl(uint32_t value);
+    void PushImpl(uint64_t value);
     void PushImpl(float value);
     void PushImpl(double value);
     void PushImpl(bool value);
@@ -202,8 +202,8 @@ public:
      * @param value The value to push.
      *
      * @note The underlying size of the enumeration type is the size of the
-     *       data that gets pushed. e.g. "enum class SomeEnum : u16" will
-     *       push a u16-sized amount of data.
+     *       data that gets pushed. e.g. "enum class SomeEnum : uint16_t" will
+     *       push a uint16_t-sized amount of data.
      */
     template <typename Enum>
     void PushEnum(Enum value) {
@@ -234,20 +234,20 @@ public:
     void PushCopyObjects(O&... pointers);
 
 private:
-    u32 normal_params_size{};
-    u32 num_handles_to_copy{};
-    u32 num_objects_to_move{}; ///< Domain objects or move handles, context dependent
-    u32 data_payload_index{};
+    uint32_t normal_params_size{};
+    uint32_t num_handles_to_copy{};
+    uint32_t num_objects_to_move{}; ///< Domain objects or move handles, context dependent
+    uint32_t data_payload_index{};
     Kernel::KernelCore& kernel;
 };
 
 /// Push ///
 
-inline void ResponseBuilder::PushImpl(s32 value) {
+inline void ResponseBuilder::PushImpl(int32_t value) {
     cmdbuf[index++] = value;
 }
 
-inline void ResponseBuilder::PushImpl(u32 value) {
+inline void ResponseBuilder::PushImpl(uint32_t value) {
     cmdbuf[index++] = value;
 }
 
@@ -262,49 +262,49 @@ void ResponseBuilder::PushRaw(const T& value) {
 inline void ResponseBuilder::PushImpl(Result value) {
     // Result codes are actually 64-bit in the IPC buffer, but only the high part is discarded.
     Push(value.raw);
-    Push<u32>(0);
+    Push<uint32_t>(0);
 }
 
-inline void ResponseBuilder::PushImpl(s8 value) {
+inline void ResponseBuilder::PushImpl(int8_t value) {
     PushRaw(value);
 }
 
-inline void ResponseBuilder::PushImpl(s16 value) {
+inline void ResponseBuilder::PushImpl(int16_t value) {
     PushRaw(value);
 }
 
-inline void ResponseBuilder::PushImpl(s64 value) {
-    PushImpl(static_cast<u32>(value));
-    PushImpl(static_cast<u32>(value >> 32));
+inline void ResponseBuilder::PushImpl(int64_t value) {
+    PushImpl(static_cast<uint32_t>(value));
+    PushImpl(static_cast<uint32_t>(value >> 32));
 }
 
-inline void ResponseBuilder::PushImpl(u8 value) {
+inline void ResponseBuilder::PushImpl(uint8_t value) {
     PushRaw(value);
 }
 
-inline void ResponseBuilder::PushImpl(u16 value) {
+inline void ResponseBuilder::PushImpl(uint16_t value) {
     PushRaw(value);
 }
 
-inline void ResponseBuilder::PushImpl(u64 value) {
-    PushImpl(static_cast<u32>(value));
-    PushImpl(static_cast<u32>(value >> 32));
+inline void ResponseBuilder::PushImpl(uint64_t value) {
+    PushImpl(static_cast<uint32_t>(value));
+    PushImpl(static_cast<uint32_t>(value >> 32));
 }
 
 inline void ResponseBuilder::PushImpl(float value) {
-    u32 integral;
-    std::memcpy(&integral, &value, sizeof(u32));
+    uint32_t integral;
+    std::memcpy(&integral, &value, sizeof(uint32_t));
     PushImpl(integral);
 }
 
 inline void ResponseBuilder::PushImpl(double value) {
-    u64 integral;
-    std::memcpy(&integral, &value, sizeof(u64));
+    uint64_t integral;
+    std::memcpy(&integral, &value, sizeof(uint64_t));
     PushImpl(integral);
 }
 
 inline void ResponseBuilder::PushImpl(bool value) {
-    PushImpl(static_cast<u8>(value));
+    PushImpl(static_cast<uint8_t>(value));
 }
 
 template <typename First, typename... Other>
@@ -347,7 +347,7 @@ inline void ResponseBuilder::PushMoveObjects(O&... pointers) {
 
 class RequestParser : public RequestHelperBase {
 public:
-    explicit RequestParser(u32* command_buffer) : RequestHelperBase(command_buffer) {}
+    explicit RequestParser(uint32_t* command_buffer) : RequestHelperBase(command_buffer) {}
 
     explicit RequestParser(Service::HLERequestContext& ctx) : RequestHelperBase(ctx) {
         // TIPC does not have data payload offset
@@ -356,8 +356,8 @@ public:
             Skip(ctx.GetDataPayloadOffset(), false);
         }
 
-        // Skip the u64 command id, it's already stored in the context
-        static constexpr u32 CommandIdSize = 2;
+        // Skip the uint64_t command id, it's already stored in the context
+        static constexpr uint32_t CommandIdSize = 2;
         Skip(CommandIdSize, false);
     }
 
@@ -396,20 +396,20 @@ public:
     std::weak_ptr<T> PopIpcInterface() {
         ASSERT(context->GetManager()->IsDomain());
         ASSERT(context->GetDomainMessageHeader().input_object_count > 0);
-        return context->GetDomainHandler<T>(Pop<u32>() - 1);
+        return context->GetDomainHandler<T>(Pop<uint32_t>() - 1);
     }
 };
 
 /// Pop ///
 
 template <>
-inline u32 RequestParser::Pop() {
+inline uint32_t RequestParser::Pop() {
     return cmdbuf[index++];
 }
 
 template <>
-inline s32 RequestParser::Pop() {
-    return static_cast<s32>(Pop<u32>());
+inline int32_t RequestParser::Pop() {
+    return static_cast<int32_t>(Pop<uint32_t>());
 }
 
 // Ignore the -Wclass-memaccess warning on memcpy for non-trivially default constructible objects.
@@ -436,40 +436,40 @@ T RequestParser::PopRaw() {
 }
 
 template <>
-inline u8 RequestParser::Pop() {
-    return PopRaw<u8>();
+inline uint8_t RequestParser::Pop() {
+    return PopRaw<uint8_t>();
 }
 
 template <>
-inline u16 RequestParser::Pop() {
-    return PopRaw<u16>();
+inline uint16_t RequestParser::Pop() {
+    return PopRaw<uint16_t>();
 }
 
 template <>
-inline u64 RequestParser::Pop() {
-    const u64 lsw = Pop<u32>();
-    const u64 msw = Pop<u32>();
+inline uint64_t RequestParser::Pop() {
+    const uint64_t lsw = Pop<uint32_t>();
+    const uint64_t msw = Pop<uint32_t>();
     return msw << 32 | lsw;
 }
 
 template <>
-inline s8 RequestParser::Pop() {
-    return static_cast<s8>(Pop<u8>());
+inline int8_t RequestParser::Pop() {
+    return static_cast<int8_t>(Pop<uint8_t>());
 }
 
 template <>
-inline s16 RequestParser::Pop() {
-    return static_cast<s16>(Pop<u16>());
+inline int16_t RequestParser::Pop() {
+    return static_cast<int16_t>(Pop<uint16_t>());
 }
 
 template <>
-inline s64 RequestParser::Pop() {
-    return static_cast<s64>(Pop<u64>());
+inline int64_t RequestParser::Pop() {
+    return static_cast<int64_t>(Pop<uint64_t>());
 }
 
 template <>
 inline float RequestParser::Pop() {
-    const u32 value = Pop<u32>();
+    const uint32_t value = Pop<uint32_t>();
     float real;
     std::memcpy(&real, &value, sizeof(real));
     return real;
@@ -477,7 +477,7 @@ inline float RequestParser::Pop() {
 
 template <>
 inline double RequestParser::Pop() {
-    const u64 value = Pop<u64>();
+    const uint64_t value = Pop<uint64_t>();
     double real;
     std::memcpy(&real, &value, sizeof(real));
     return real;
@@ -485,12 +485,12 @@ inline double RequestParser::Pop() {
 
 template <>
 inline bool RequestParser::Pop() {
-    return Pop<u8>() != 0;
+    return Pop<uint8_t>() != 0;
 }
 
 template <>
 inline Result RequestParser::Pop() {
-    return Result{Pop<u32>()};
+    return Result{Pop<uint32_t>()};
 }
 
 template <typename T>

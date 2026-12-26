@@ -10,6 +10,7 @@
 #include "core/hle/service/server_manager.h"
 #include "core/hle/service/sockets/sockets.h"
 #include "network/network.h"
+#include <array>
 
 namespace {
 
@@ -27,7 +28,7 @@ namespace {
 namespace Service::NIFM {
 
 // This is nn::nifm::RequestState
-enum class RequestState : u32 {
+enum class RequestState : uint32_t {
     NotSubmitted = 1,
     Invalid = 1, ///< The duplicate 1 is intentional; it means both not submitted and error on HW.
     OnHold = 2,
@@ -36,13 +37,13 @@ enum class RequestState : u32 {
 };
 
 // This is nn::nifm::NetworkInterfaceType
-enum class NetworkInterfaceType : u32 {
+enum class NetworkInterfaceType : uint32_t {
     Invalid = 0,
     WiFi_Ieee80211 = 1,
     Ethernet = 2,
 };
 
-enum class InternetConnectionStatus : u8 {
+enum class InternetConnectionStatus : uint8_t {
     ConnectingUnknown1,
     ConnectingUnknown2,
     ConnectingUnknown3,
@@ -51,7 +52,7 @@ enum class InternetConnectionStatus : u8 {
 };
 
 // This is nn::nifm::NetworkProfileType
-enum class NetworkProfileType : u32 {
+enum class NetworkProfileType : uint32_t {
     User,
     SsidList,
     Temporary,
@@ -86,7 +87,7 @@ static_assert(sizeof(AuthenticationSetting) == 0x41, "AuthenticationSetting has 
 struct ProxySetting {
     bool is_enabled{};
     INSERT_PADDING_BYTES(1);
-    u16 port{};
+    uint16_t port{};
     std::array<char, 0x64> proxy_server{};
     AuthenticationSetting authentication{};
     INSERT_PADDING_BYTES(1);
@@ -98,27 +99,27 @@ struct IpSettingData {
     IpAddressSetting ip_address_setting{};
     DnsSetting dns_setting{};
     ProxySetting proxy_setting{};
-    u16 mtu{};
+    uint16_t mtu{};
 };
 static_assert(sizeof(IpSettingData) == 0xC2, "IpSettingData has incorrect size.");
 
 struct SfWirelessSettingData {
-    u8 ssid_length{};
+    uint8_t ssid_length{};
     std::array<char, 0x20> ssid{};
-    u8 unknown_1{};
-    u8 unknown_2{};
-    u8 unknown_3{};
+    uint8_t unknown_1{};
+    uint8_t unknown_2{};
+    uint8_t unknown_3{};
     std::array<char, 0x41> passphrase{};
 };
 static_assert(sizeof(SfWirelessSettingData) == 0x65, "SfWirelessSettingData has incorrect size.");
 
 struct NifmWirelessSettingData {
-    u8 ssid_length{};
+    uint8_t ssid_length{};
     std::array<char, 0x21> ssid{};
-    u8 unknown_1{};
+    uint8_t unknown_1{};
     INSERT_PADDING_BYTES(1);
-    u32 unknown_2{};
-    u32 unknown_3{};
+    uint32_t unknown_2{};
+    uint32_t unknown_3{};
     std::array<char, 0x41> passphrase{};
     INSERT_PADDING_BYTES(3);
 };
@@ -129,12 +130,12 @@ static_assert(sizeof(NifmWirelessSettingData) == 0x70,
 // This is nn::nifm::detail::sf::NetworkProfileData
 struct SfNetworkProfileData {
     IpSettingData ip_setting_data{};
-    u128 uuid{};
+    std::array<uint64_t, 2> uuid{};
     std::array<char, 0x40> network_name{};
-    u8 unknown_1{};
-    u8 unknown_2{};
-    u8 unknown_3{};
-    u8 unknown_4{};
+    uint8_t unknown_1{};
+    uint8_t unknown_2{};
+    uint8_t unknown_3{};
+    uint8_t unknown_4{};
     SfWirelessSettingData wireless_setting_data{};
     INSERT_PADDING_BYTES(1);
 };
@@ -142,7 +143,7 @@ static_assert(sizeof(SfNetworkProfileData) == 0x17C, "SfNetworkProfileData has i
 
 // This is nn::nifm::NetworkProfileData
 struct NifmNetworkProfileData {
-    u128 uuid{};
+    std::array<uint64_t, 2> uuid{};
     std::array<char, 0x40> network_name{};
     NetworkProfileType network_profile_type{};
     NetworkInterfaceType network_interface_type{};
@@ -229,14 +230,14 @@ private:
                 IsInternetAccessEnabled() && Network::GetHostIPv4Address().has_value();
             UpdateState(has_connection ? RequestState::Accepted : RequestState::Invalid);
         }
-        LOG_DEBUG(Service_NIFM, "called, preset={}, state={}", preset, static_cast<u32>(state));
+        LOG_DEBUG(Service_NIFM, "called, preset={}, state={}", preset, static_cast<uint32_t>(state));
 
         IPC::ResponseBuilder rb{ctx, 2};
         rb.Push(ResultSuccess);
     }
 
     void GetRequestState(HLERequestContext& ctx) {
-        LOG_DEBUG(Service_NIFM, "called, preset={}, state={}", preset, static_cast<u32>(state));
+        LOG_DEBUG(Service_NIFM, "called, preset={}, state={}", preset, static_cast<uint32_t>(state));
 
         IPC::ResponseBuilder rb{ctx, 3};
         rb.Push(ResultSuccess);
@@ -245,7 +246,7 @@ private:
 
     void SetRequirementPreset(HLERequestContext& ctx) {
         IPC::RequestParser rp{ctx};
-        const auto param_1 = rp.Pop<u32>();
+        const uint32_t param_1 = rp.Pop<uint32_t>();
 
         LOG_WARNING(Service_NIFM, "(STUBBED) called, param_1={}", param_1);
         preset = param_1;
@@ -276,7 +277,7 @@ private:
         }();
 
         LOG_DEBUG(Service_NIFM, "called, preset={}, state={}, result={:#x}", preset,
-                  static_cast<u32>(state), result.raw);
+                  static_cast<uint32_t>(state), result.raw);
         IPC::ResponseBuilder rb{ctx, 2};
         rb.Push(result);
     }
@@ -308,8 +309,8 @@ private:
 
         // nifmLa consumes length-prefixed storage blocks, terminated by -1.
         // Supply the common arguments required by the HLE NetConnect frontend.
-        const std::array<u32, 10> arguments{
-            sizeof(AM::CommonArguments), static_cast<u32>(AM::CommonArgumentVersion::Version3),
+        const std::array<uint32_t, 10> arguments{
+            sizeof(AM::CommonArguments), static_cast<uint32_t>(AM::CommonArgumentVersion::Version3),
             sizeof(AM::CommonArguments), 0, 0, 0, 0, 0, 0,
             0xffffffffU};
         const auto buffer_size = ctx.GetWriteBufferSize();
@@ -324,7 +325,7 @@ private:
         rb.Push(ResultSuccess);
         rb.PushEnum(AM::AppletId::NetConnect);
         rb.PushEnum(AM::LibraryAppletMode::AllForeground);
-        rb.Push<u32>(sizeof(arguments));
+        rb.Push<uint32_t>(sizeof(arguments));
     }
 
     // The client library reads the request state on the first event and refreshes its
@@ -338,7 +339,7 @@ private:
     KernelHelpers::ServiceContext service_context;
 
     RequestState state;
-    u32 preset{};
+    uint32_t preset{};
 
     Kernel::KEvent* event1;
     Kernel::KEvent* event2;
@@ -357,7 +358,7 @@ public:
 };
 
 void IGeneralService::GetClientId(HLERequestContext& ctx) {
-    static constexpr u32 client_id = 1;
+    static constexpr uint32_t client_id = 1;
     LOG_DEBUG(Service_NIFM, "called, client_id={}", client_id);
 
     // nn::nifm::ClientId is a 4-byte value returned through a HIPC pointer buffer.
@@ -474,15 +475,15 @@ void IGeneralService::CreateTemporaryNetworkProfile(HLERequestContext& ctx) {
     LOG_DEBUG(Service_NIFM, "called");
 
     ASSERT_MSG(ctx.GetReadBufferSize() == 0x17c, "SfNetworkProfileData is not the correct size");
-    u128 uuid{};
+    std::array<uint64_t, 2> uuid{};
     auto buffer = ctx.ReadBuffer();
-    std::memcpy(&uuid, buffer.data() + 8, sizeof(u128));
+    std::memcpy(&uuid, buffer.data() + 8, sizeof(uuid));
 
     IPC::ResponseBuilder rb{ctx, 6, 0, 1};
 
     rb.Push(ResultSuccess);
     rb.PushIpcInterface<INetworkProfile>(system);
-    rb.PushRaw<u128>(uuid);
+    rb.PushRaw<std::array<uint64_t, 2>>(uuid);
 }
 
 void IGeneralService::GetCurrentIpConfigInfo(HLERequestContext& ctx) {
@@ -524,14 +525,14 @@ void IGeneralService::GetCurrentIpConfigInfo(HLERequestContext& ctx) {
         }
     }
 
-    IPC::ResponseBuilder rb{ctx, 2 + (sizeof(IpConfigInfo) + 3) / sizeof(u32)};
+    IPC::ResponseBuilder rb{ctx, 2 + (sizeof(IpConfigInfo) + 3) / sizeof(uint32_t)};
     rb.Push(ResultSuccess);
     rb.PushRaw<IpConfigInfo>(ip_config_info);
 }
 
 void IGeneralService::SetWirelessCommunicationEnabled(HLERequestContext& ctx) {
     IPC::RequestParser rp{ctx};
-    const u8 enable = rp.Pop<u8>();
+    const uint8_t enable = rp.Pop<uint8_t>();
     Sockets::SetGuestWirelessEnabled(enable != 0);
     IPC::ResponseBuilder{ctx, 2}.Push(ResultSuccess);
 }
@@ -539,13 +540,13 @@ void IGeneralService::SetWirelessCommunicationEnabled(HLERequestContext& ctx) {
 void IGeneralService::IsWirelessCommunicationEnabled(HLERequestContext& ctx) {
     IPC::ResponseBuilder rb{ctx, 3};
     rb.Push(ResultSuccess);
-    rb.Push<u8>(IsInternetAccessEnabled());
+    rb.Push<uint8_t>(IsInternetAccessEnabled());
 }
 
 void IGeneralService::GetInternetConnectionStatus(HLERequestContext& ctx) {
     struct Output {
-        u8 type{static_cast<u8>(NetworkInterfaceType::WiFi_Ieee80211)};
-        u8 wifi_strength{};
+        uint8_t type{static_cast<uint8_t>(NetworkInterfaceType::WiFi_Ieee80211)};
+        uint8_t wifi_strength{};
         InternetConnectionStatus state{InternetConnectionStatus::ConnectingUnknown1};
     };
     static_assert(sizeof(Output) == 0x3, "Output has incorrect size.");
@@ -567,9 +568,9 @@ void IGeneralService::IsEthernetCommunicationEnabled(HLERequestContext& ctx) {
     IPC::ResponseBuilder rb{ctx, 3};
     rb.Push(ResultSuccess);
     if (Network::GetHostIPv4Address().has_value()) {
-        rb.Push<u8>(1);
+        rb.Push<uint8_t>(1);
     } else {
-        rb.Push<u8>(0);
+        rb.Push<uint8_t>(0);
     }
 }
 
@@ -579,7 +580,7 @@ void IGeneralService::IsAnyInternetRequestAccepted(HLERequestContext& ctx) {
 
     IPC::ResponseBuilder rb{ctx, 3};
     rb.Push(ResultSuccess);
-    rb.Push<u8>(accepted);
+    rb.Push<uint8_t>(accepted);
 }
 
 void IGeneralService::IsAnyForegroundRequestAccepted(HLERequestContext& ctx) {
@@ -589,7 +590,7 @@ void IGeneralService::IsAnyForegroundRequestAccepted(HLERequestContext& ctx) {
 
     IPC::ResponseBuilder rb{ctx, 3};
     rb.Push(ResultSuccess);
-    rb.Push<u8>(is_accepted);
+    rb.Push<uint8_t>(is_accepted);
 }
 
 IGeneralService::IGeneralService(Core::System& system_)

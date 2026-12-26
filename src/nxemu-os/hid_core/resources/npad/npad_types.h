@@ -6,7 +6,7 @@
 
 #include "common/bit_field.h"
 #include "yuzu_common/common_funcs.h"
-#include "yuzu_common/common_types.h"
+#include <cstdint>
 #include "hid_core/hid_types.h"
 
 namespace Core::HID {
@@ -18,25 +18,25 @@ static constexpr std::size_t MaxSupportedNpadIdTypes = 10;
 static constexpr std::size_t StyleIndexCount = 7;
 
 // This is nn::hid::NpadJoyHoldType
-enum class NpadJoyHoldType : u64 {
+enum class NpadJoyHoldType : uint64_t {
     Vertical = 0,
     Horizontal = 1,
 };
 
 // This is nn::hid::NpadJoyAssignmentMode
-enum class NpadJoyAssignmentMode : u32 {
+enum class NpadJoyAssignmentMode : uint32_t {
     Dual = 0,
     Single = 1,
 };
 
 // This is nn::hid::NpadJoyDeviceType
-enum class NpadJoyDeviceType : s64 {
+enum class NpadJoyDeviceType : int64_t {
     Left = 0,
     Right = 1,
 };
 
 // This is nn::hid::NpadHandheldActivationMode
-enum class NpadHandheldActivationMode : u64 {
+enum class NpadHandheldActivationMode : uint64_t {
     Dual = 0,
     Single = 1,
     None = 2,
@@ -49,7 +49,7 @@ struct AppletFooterUiAttributes {
 };
 
 // This is nn::hid::system::AppletFooterUiType
-enum class AppletFooterUiType : u8 {
+enum class AppletFooterUiType : uint8_t {
     None = 0,
     HandheldNone = 1,
     HandheldJoyConLeftOnly = 2,
@@ -74,7 +74,7 @@ enum class AppletFooterUiType : u8 {
     Lagon = 21,
 };
 
-using AppletFooterUiVariant = u8;
+using AppletFooterUiVariant = uint8_t;
 
 // This is "nn::hid::system::AppletDetailedUiType".
 struct AppletDetailedUiType {
@@ -84,14 +84,14 @@ struct AppletDetailedUiType {
 };
 static_assert(sizeof(AppletDetailedUiType) == 0x4, "AppletDetailedUiType is an invalid size");
 // This is nn::hid::NpadCommunicationMode
-enum class NpadCommunicationMode : u64 {
+enum class NpadCommunicationMode : uint64_t {
     Mode_5ms = 0,
     Mode_10ms = 1,
     Mode_15ms = 2,
     Default = 3,
 };
 
-enum class NpadRevision : u32 {
+enum class NpadRevision : uint32_t {
     Revision0 = 0,
     Revision1 = 1,
     Revision2 = 2,
@@ -100,7 +100,7 @@ enum class NpadRevision : u32 {
 };
 
 // This is nn::hid::detail::ColorAttribute
-enum class ColorAttribute : u32 {
+enum class ColorAttribute : uint32_t {
     Ok = 0,
     ReadError = 1,
     NoController = 2,
@@ -125,13 +125,13 @@ static_assert(sizeof(NpadJoyColorState) == 0x14, "NpadJoyColorState is an invali
 // This is nn::hid::NpadAttribute
 struct NpadAttribute {
     union {
-        u32 raw{};
-        BitField<0, 1, u32> is_connected;
-        BitField<1, 1, u32> is_wired;
-        BitField<2, 1, u32> is_left_connected;
-        BitField<3, 1, u32> is_left_wired;
-        BitField<4, 1, u32> is_right_connected;
-        BitField<5, 1, u32> is_right_wired;
+        uint32_t raw{};
+        BitField<0, 1, uint32_t> is_connected;
+        BitField<1, 1, uint32_t> is_wired;
+        BitField<2, 1, uint32_t> is_left_connected;
+        BitField<3, 1, uint32_t> is_left_wired;
+        BitField<4, 1, uint32_t> is_right_connected;
+        BitField<5, 1, uint32_t> is_right_wired;
     };
 };
 static_assert(sizeof(NpadAttribute) == 4, "NpadAttribute is an invalid size");
@@ -155,38 +155,38 @@ static_assert(sizeof(NPadGenericState) == 0x28, "NPadGenericState is an invalid 
 
 // This is nn::hid::server::NpadGcTriggerState
 struct NpadGcTriggerState {
-    s64 sampling_number{};
-    s32 l_analog{};
-    s32 r_analog{};
+    int64_t sampling_number{};
+    int32_t l_analog{};
+    int32_t r_analog{};
 };
 static_assert(sizeof(NpadGcTriggerState) == 0x10, "NpadGcTriggerState is an invalid size");
 
 // This is nn::hid::NpadCondition (global controller condition structure)
 struct NpadCondition {
-    u32 _00{};
-    u32 is_initialized{1};
-    u32 hold_type{static_cast<u32>(NpadJoyHoldType::Horizontal)};
-    u32 is_valid{1};
+    uint32_t _00{};
+    uint32_t is_initialized{1};
+    uint32_t hold_type{static_cast<uint32_t>(NpadJoyHoldType::Horizontal)};
+    uint32_t is_valid{1};
 };
 static_assert(sizeof(NpadCondition) == 0x10, "NpadCondition is an invalid size");
 
 // This is nn::hid::NpadSystemProperties
 struct NPadSystemProperties {
     union {
-        s64 raw{};
-        BitField<0, 1, s64> is_charging_joy_dual;
-        BitField<1, 1, s64> is_charging_joy_left;
-        BitField<2, 1, s64> is_charging_joy_right;
-        BitField<3, 1, s64> is_powered_joy_dual;
-        BitField<4, 1, s64> is_powered_joy_left;
-        BitField<5, 1, s64> is_powered_joy_right;
-        BitField<9, 1, s64> is_system_unsupported_button;
-        BitField<10, 1, s64> is_system_ext_unsupported_button;
-        BitField<11, 1, s64> is_vertical;
-        BitField<12, 1, s64> is_horizontal;
-        BitField<13, 1, s64> use_plus;
-        BitField<14, 1, s64> use_minus;
-        BitField<15, 1, s64> use_directional_buttons;
+        int64_t raw{};
+        BitField<0, 1, int64_t> is_charging_joy_dual;
+        BitField<1, 1, int64_t> is_charging_joy_left;
+        BitField<2, 1, int64_t> is_charging_joy_right;
+        BitField<3, 1, int64_t> is_powered_joy_dual;
+        BitField<4, 1, int64_t> is_powered_joy_left;
+        BitField<5, 1, int64_t> is_powered_joy_right;
+        BitField<9, 1, int64_t> is_system_unsupported_button;
+        BitField<10, 1, int64_t> is_system_ext_unsupported_button;
+        BitField<11, 1, int64_t> is_vertical;
+        BitField<12, 1, int64_t> is_horizontal;
+        BitField<13, 1, int64_t> use_plus;
+        BitField<14, 1, int64_t> use_minus;
+        BitField<15, 1, int64_t> use_directional_buttons;
     };
 };
 static_assert(sizeof(NPadSystemProperties) == 0x8, "NPadSystemProperties is an invalid size");
@@ -194,8 +194,8 @@ static_assert(sizeof(NPadSystemProperties) == 0x8, "NPadSystemProperties is an i
 // This is nn::hid::NpadSystemButtonProperties
 struct NpadSystemButtonProperties {
     union {
-        s32 raw{};
-        BitField<0, 1, s32> is_home_button_protection_enabled;
+        int32_t raw{};
+        BitField<0, 1, int32_t> is_home_button_protection_enabled;
     };
 };
 static_assert(sizeof(NpadSystemButtonProperties) == 0x4, "NPadButtonProperties is an invalid size");
@@ -203,42 +203,42 @@ static_assert(sizeof(NpadSystemButtonProperties) == 0x4, "NPadButtonProperties i
 // This is nn::hid::system::DeviceType
 struct DeviceType {
     union {
-        u32 raw{};
-        BitField<0, 1, s32> fullkey;
-        BitField<1, 1, s32> debug_pad;
-        BitField<2, 1, s32> handheld_left;
-        BitField<3, 1, s32> handheld_right;
-        BitField<4, 1, s32> joycon_left;
-        BitField<5, 1, s32> joycon_right;
-        BitField<6, 1, s32> palma;
-        BitField<7, 1, s32> lark_hvc_left;
-        BitField<8, 1, s32> lark_hvc_right;
-        BitField<9, 1, s32> lark_nes_left;
-        BitField<10, 1, s32> lark_nes_right;
-        BitField<11, 1, s32> handheld_lark_hvc_left;
-        BitField<12, 1, s32> handheld_lark_hvc_right;
-        BitField<13, 1, s32> handheld_lark_nes_left;
-        BitField<14, 1, s32> handheld_lark_nes_right;
-        BitField<15, 1, s32> lucia;
-        BitField<16, 1, s32> lagon;
-        BitField<17, 1, s32> lager;
-        BitField<31, 1, s32> system;
+        uint32_t raw{};
+        BitField<0, 1, int32_t> fullkey;
+        BitField<1, 1, int32_t> debug_pad;
+        BitField<2, 1, int32_t> handheld_left;
+        BitField<3, 1, int32_t> handheld_right;
+        BitField<4, 1, int32_t> joycon_left;
+        BitField<5, 1, int32_t> joycon_right;
+        BitField<6, 1, int32_t> palma;
+        BitField<7, 1, int32_t> lark_hvc_left;
+        BitField<8, 1, int32_t> lark_hvc_right;
+        BitField<9, 1, int32_t> lark_nes_left;
+        BitField<10, 1, int32_t> lark_nes_right;
+        BitField<11, 1, int32_t> handheld_lark_hvc_left;
+        BitField<12, 1, int32_t> handheld_lark_hvc_right;
+        BitField<13, 1, int32_t> handheld_lark_nes_left;
+        BitField<14, 1, int32_t> handheld_lark_nes_right;
+        BitField<15, 1, int32_t> lucia;
+        BitField<16, 1, int32_t> lagon;
+        BitField<17, 1, int32_t> lager;
+        BitField<31, 1, int32_t> system;
     };
 };
 
 // This is nn::hid::detail::NfcXcdDeviceHandleStateImpl
 struct NfcXcdDeviceHandleStateImpl {
-    u64 handle{};
+    uint64_t handle{};
     bool is_available{};
     bool is_activated{};
     INSERT_PADDING_BYTES(0x6); // Reserved
-    u64 sampling_number{};
+    uint64_t sampling_number{};
 };
 static_assert(sizeof(NfcXcdDeviceHandleStateImpl) == 0x18,
               "NfcXcdDeviceHandleStateImpl is an invalid size");
 
 // This is nn::hid::NpadLarkType
-enum class NpadLarkType : u32 {
+enum class NpadLarkType : uint32_t {
     Invalid,
     H1,
     H2,
@@ -247,7 +247,7 @@ enum class NpadLarkType : u32 {
 };
 
 // This is nn::hid::NpadLuciaType
-enum class NpadLuciaType : u32 {
+enum class NpadLuciaType : uint32_t {
     Invalid,
     J,
     E,
@@ -255,12 +255,12 @@ enum class NpadLuciaType : u32 {
 };
 
 // This is nn::hid::NpadLagonType
-enum class NpadLagonType : u32 {
+enum class NpadLagonType : uint32_t {
     Invalid,
 };
 
 // This is nn::hid::NpadLagerType
-enum class NpadLagerType : u32 {
+enum class NpadLagerType : uint32_t {
     Invalid,
     J,
     E,
@@ -270,43 +270,43 @@ enum class NpadLagerType : u32 {
 // nn::hidtypes::FeatureType
 struct FeatureType {
     union {
-        u64 raw{};
-        BitField<0, 1, u64> has_left_analog_stick;
-        BitField<1, 1, u64> has_right_analog_stick;
-        BitField<2, 1, u64> has_left_joy_six_axis_sensor;
-        BitField<3, 1, u64> has_right_joy_six_axis_sensor;
-        BitField<4, 1, u64> has_fullkey_joy_six_axis_sensor;
-        BitField<5, 1, u64> has_left_lra_vibration_device;
-        BitField<6, 1, u64> has_right_lra_vibration_device;
-        BitField<7, 1, u64> has_gc_vibration_device;
-        BitField<8, 1, u64> has_erm_vibration_device;
-        BitField<9, 1, u64> has_left_joy_rail_bus;
-        BitField<10, 1, u64> has_right_joy_rail_bus;
-        BitField<11, 1, u64> has_internal_bus;
-        BitField<12, 1, u64> is_palma;
-        BitField<13, 1, u64> has_nfc;
-        BitField<14, 1, u64> has_ir_sensor;
-        BitField<15, 1, u64> is_analog_stick_calibration_supported;
-        BitField<16, 1, u64> is_six_axis_Sensor_user_calibration_supported;
-        BitField<17, 1, u64> has_left_right_joy_battery;
-        BitField<18, 1, u64> has_fullkey_battery;
-        BitField<19, 1, u64> is_disconnect_controller_if_battery_none;
-        BitField<20, 1, u64> has_controller_color;
-        BitField<21, 1, u64> has_grip_color;
-        BitField<22, 1, u64> has_identification_code;
-        BitField<23, 1, u64> has_bluetooth_address;
-        BitField<24, 1, u64> has_mcu;
-        BitField<25, 1, u64> has_notification_led;
-        BitField<26, 1, u64> has_directional_buttons;
-        BitField<27, 1, u64> has_indicator_led;
-        BitField<28, 1, u64> is_button_config_embedded_supported;
-        BitField<29, 1, u64> is_button_config_full_supported;
-        BitField<30, 1, u64> is_button_config_left_supported;
-        BitField<31, 1, u64> is_button_config_right_supported;
-        BitField<32, 1, u64> is_usb_hid_device;
-        BitField<33, 1, u64> is_kuina_device;
-        BitField<34, 1, u64> is_direct_usb_to_bt_switching_device;
-        BitField<35, 1, u64> is_normalize_analog_stick_with_inner_cross;
+        uint64_t raw{};
+        BitField<0, 1, uint64_t> has_left_analog_stick;
+        BitField<1, 1, uint64_t> has_right_analog_stick;
+        BitField<2, 1, uint64_t> has_left_joy_six_axis_sensor;
+        BitField<3, 1, uint64_t> has_right_joy_six_axis_sensor;
+        BitField<4, 1, uint64_t> has_fullkey_joy_six_axis_sensor;
+        BitField<5, 1, uint64_t> has_left_lra_vibration_device;
+        BitField<6, 1, uint64_t> has_right_lra_vibration_device;
+        BitField<7, 1, uint64_t> has_gc_vibration_device;
+        BitField<8, 1, uint64_t> has_erm_vibration_device;
+        BitField<9, 1, uint64_t> has_left_joy_rail_bus;
+        BitField<10, 1, uint64_t> has_right_joy_rail_bus;
+        BitField<11, 1, uint64_t> has_internal_bus;
+        BitField<12, 1, uint64_t> is_palma;
+        BitField<13, 1, uint64_t> has_nfc;
+        BitField<14, 1, uint64_t> has_ir_sensor;
+        BitField<15, 1, uint64_t> is_analog_stick_calibration_supported;
+        BitField<16, 1, uint64_t> is_six_axis_Sensor_user_calibration_supported;
+        BitField<17, 1, uint64_t> has_left_right_joy_battery;
+        BitField<18, 1, uint64_t> has_fullkey_battery;
+        BitField<19, 1, uint64_t> is_disconnect_controller_if_battery_none;
+        BitField<20, 1, uint64_t> has_controller_color;
+        BitField<21, 1, uint64_t> has_grip_color;
+        BitField<22, 1, uint64_t> has_identification_code;
+        BitField<23, 1, uint64_t> has_bluetooth_address;
+        BitField<24, 1, uint64_t> has_mcu;
+        BitField<25, 1, uint64_t> has_notification_led;
+        BitField<26, 1, uint64_t> has_directional_buttons;
+        BitField<27, 1, uint64_t> has_indicator_led;
+        BitField<28, 1, uint64_t> is_button_config_embedded_supported;
+        BitField<29, 1, uint64_t> is_button_config_full_supported;
+        BitField<30, 1, uint64_t> is_button_config_left_supported;
+        BitField<31, 1, uint64_t> is_button_config_right_supported;
+        BitField<32, 1, uint64_t> is_usb_hid_device;
+        BitField<33, 1, uint64_t> is_kuina_device;
+        BitField<34, 1, uint64_t> is_direct_usb_to_bt_switching_device;
+        BitField<35, 1, uint64_t> is_normalize_analog_stick_with_inner_cross;
     };
 };
 static_assert(sizeof(FeatureType) == 8, "FeatureType is an invalid size");
@@ -314,13 +314,13 @@ static_assert(sizeof(FeatureType) == 8, "FeatureType is an invalid size");
 // This is nn::hid::AssignmentStyle
 struct AssignmentStyle {
     union {
-        u32 raw{};
-        BitField<0, 1, u32> is_external_assigned;
-        BitField<1, 1, u32> is_external_left_assigned;
-        BitField<2, 1, u32> is_external_right_assigned;
-        BitField<3, 1, u32> is_handheld_assigned;
-        BitField<4, 1, u32> is_handheld_left_assigned;
-        BitField<5, 1, u32> is_handheld_right_assigned;
+        uint32_t raw{};
+        BitField<0, 1, uint32_t> is_external_assigned;
+        BitField<1, 1, uint32_t> is_external_left_assigned;
+        BitField<2, 1, uint32_t> is_external_right_assigned;
+        BitField<3, 1, uint32_t> is_handheld_assigned;
+        BitField<4, 1, uint32_t> is_handheld_left_assigned;
+        BitField<5, 1, uint32_t> is_handheld_right_assigned;
     };
 };
 static_assert(sizeof(AssignmentStyle) == 4, "AssignmentStyle is an invalid size");
@@ -328,18 +328,18 @@ static_assert(sizeof(AssignmentStyle) == 4, "AssignmentStyle is an invalid size"
 // This is nn::hid::server::IAbstractedPad::InternalFlags
 struct InternalFlags {
     union {
-        u32 raw{};
-        BitField<0, 1, u32> is_bound;
-        BitField<1, 1, u32> is_connected;
-        BitField<2, 1, u32> is_battery_low_ovln_required;
-        BitField<3, 1, u32> is_battery_low_ovln_delay_required;
-        BitField<4, 1, u32> is_sample_received;
-        BitField<5, 1, u32> is_virtual_input;
-        BitField<6, 1, u32> is_wired;
-        BitField<8, 1, u32> use_center_clamp;
-        BitField<9, 1, u32> has_virtual_six_axis_sensor_acceleration;
-        BitField<10, 1, u32> has_virtual_six_axis_sensor_angle;
-        BitField<11, 1, u32> is_debug_pad;
+        uint32_t raw{};
+        BitField<0, 1, uint32_t> is_bound;
+        BitField<1, 1, uint32_t> is_connected;
+        BitField<2, 1, uint32_t> is_battery_low_ovln_required;
+        BitField<3, 1, uint32_t> is_battery_low_ovln_delay_required;
+        BitField<4, 1, uint32_t> is_sample_received;
+        BitField<5, 1, uint32_t> is_virtual_input;
+        BitField<6, 1, uint32_t> is_wired;
+        BitField<8, 1, uint32_t> use_center_clamp;
+        BitField<9, 1, uint32_t> has_virtual_six_axis_sensor_acceleration;
+        BitField<10, 1, uint32_t> has_virtual_six_axis_sensor_angle;
+        BitField<11, 1, uint32_t> is_debug_pad;
     };
 };
 static_assert(sizeof(InternalFlags) == 4, "InternalFlags is an invalid size");
@@ -347,23 +347,23 @@ static_assert(sizeof(InternalFlags) == 4, "InternalFlags is an invalid size");
 /// This is nn::hid::server::IAbstractedPad
 struct IAbstractedPad {
     InternalFlags internal_flags;
-    u64 controller_id;
-    u32 controller_number;
-    u64 low_battery_display_delay_time;
-    u64 low_battery_display_delay_interval;
+    uint64_t controller_id;
+    uint32_t controller_number;
+    uint64_t low_battery_display_delay_time;
+    uint64_t low_battery_display_delay_interval;
     FeatureType feature_set;
     FeatureType disabled_feature_set;
     AssignmentStyle assignment_style;
     NpadStyleIndex device_type;
     Core::HID::NpadInterfaceType interface_type;
     Core::HID::NpadPowerInfo power_info;
-    u32 pad_state;
-    u32 button_mask;
-    u32 system_button_mask;
-    u8 indicator;
-    std::vector<f32> virtual_six_axis_sensor_acceleration;
-    std::vector<f32> virtual_six_axis_sensor_angle;
+    uint32_t pad_state;
+    uint32_t button_mask;
+    uint32_t system_button_mask;
+    uint8_t indicator;
+    std::vector<float> virtual_six_axis_sensor_acceleration;
+    std::vector<float> virtual_six_axis_sensor_angle;
     Core::HID::EmulatedController* xcd_handle;
-    u64 color;
+    uint64_t color;
 };
 } // namespace Service::HID

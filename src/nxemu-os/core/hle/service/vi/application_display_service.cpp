@@ -92,7 +92,7 @@ Result IApplicationDisplayService::GetIndirectDisplayTransactionService(
     R_RETURN(m_container->GetBinderDriver(out_indirect_display_transaction_service));
 }
 
-Result IApplicationDisplayService::OpenDisplay(Out<u64> out_display_id, DisplayName display_name) {
+Result IApplicationDisplayService::OpenDisplay(Out<uint64_t> out_display_id, DisplayName display_name) {
     display_name[display_name.size() - 1] = '\0';
     LOG_DEBUG(Service_VI, "called with display_name={}", display_name.data());
 
@@ -112,17 +112,17 @@ Result IApplicationDisplayService::OpenDisplay(Out<u64> out_display_id, DisplayN
     R_RETURN(m_container->OpenDisplay(out_display_id, display_name));
 }
 
-Result IApplicationDisplayService::OpenDefaultDisplay(Out<u64> out_display_id) {
+Result IApplicationDisplayService::OpenDefaultDisplay(Out<uint64_t> out_display_id) {
     LOG_DEBUG(Service_VI, "called");
     R_RETURN(this->OpenDisplay(out_display_id, DisplayName{"Default"}));
 }
 
-Result IApplicationDisplayService::CloseDisplay(u64 display_id) {
+Result IApplicationDisplayService::CloseDisplay(uint64_t display_id) {
     LOG_DEBUG(Service_VI, "called");
     R_RETURN(m_container->CloseDisplay(display_id));
 }
 
-Result IApplicationDisplayService::SetDisplayEnabled(u32 state, u64 display_id) {
+Result IApplicationDisplayService::SetDisplayEnabled(uint32_t state, uint64_t display_id) {
     LOG_DEBUG(Service_VI, "called");
 
     // This literally does nothing internally in the actual service itself,
@@ -130,18 +130,18 @@ Result IApplicationDisplayService::SetDisplayEnabled(u32 state, u64 display_id) 
     R_SUCCEED();
 }
 
-Result IApplicationDisplayService::GetDisplayResolution(Out<s64> out_width, Out<s64> out_height,
-                                                        u64 display_id) {
+Result IApplicationDisplayService::GetDisplayResolution(Out<int64_t> out_width, Out<int64_t> out_height,
+                                                        uint64_t display_id) {
     LOG_DEBUG(Service_VI, "called. display_id={}", display_id);
 
     // This only returns the fixed values of 1280x720 and makes no distinguishing
     // between docked and undocked dimensions.
-    *out_width = static_cast<s64>(DisplayResolution::UndockedWidth);
-    *out_height = static_cast<s64>(DisplayResolution::UndockedHeight);
+    *out_width = static_cast<int64_t>(DisplayResolution::UndockedWidth);
+    *out_height = static_cast<int64_t>(DisplayResolution::UndockedHeight);
     R_SUCCEED();
 }
 
-Result IApplicationDisplayService::SetLayerScalingMode(NintendoScaleMode scale_mode, u64 layer_id) {
+Result IApplicationDisplayService::SetLayerScalingMode(NintendoScaleMode scale_mode, uint64_t layer_id) {
     LOG_DEBUG(Service_VI, "called. scale_mode={}, unknown=0x{:016X}", scale_mode, layer_id);
 
     if (scale_mode > NintendoScaleMode::PreserveAspectRatio) {
@@ -159,7 +159,7 @@ Result IApplicationDisplayService::SetLayerScalingMode(NintendoScaleMode scale_m
 }
 
 Result IApplicationDisplayService::ListDisplays(
-    Out<u64> out_count, OutArray<DisplayInfo, BufferAttr_HipcMapAlias> out_displays) {
+    Out<uint64_t> out_count, OutArray<DisplayInfo, BufferAttr_HipcMapAlias> out_displays) {
     LOG_WARNING(Service_VI, "(STUBBED) called");
 
     if (out_displays.size() > 0) {
@@ -172,18 +172,18 @@ Result IApplicationDisplayService::ListDisplays(
     R_SUCCEED();
 }
 
-Result IApplicationDisplayService::OpenLayer(Out<u64> out_size,
+Result IApplicationDisplayService::OpenLayer(Out<uint64_t> out_size,
                                              OutBuffer<BufferAttr_HipcMapAlias> out_native_window,
-                                             DisplayName display_name, u64 layer_id,
+                                             DisplayName display_name, uint64_t layer_id,
                                              ClientAppletResourceUserId aruid) {
     display_name[display_name.size() - 1] = '\0';
 
     LOG_DEBUG(Service_VI, "called. layer_id={}, aruid={:#x}", layer_id, aruid.pid);
 
-    u64 display_id;
+    uint64_t display_id;
     R_TRY(m_container->OpenDisplay(&display_id, display_name));
 
-    s32 producer_binder_id;
+    int32_t producer_binder_id;
     R_TRY(m_container->OpenLayer(&producer_binder_id, layer_id, aruid.pid));
 
     {
@@ -202,7 +202,7 @@ Result IApplicationDisplayService::OpenLayer(Out<u64> out_size,
     R_SUCCEED();
 }
 
-Result IApplicationDisplayService::CloseLayer(u64 layer_id) {
+Result IApplicationDisplayService::CloseLayer(uint64_t layer_id) {
     LOG_DEBUG(Service_VI, "called. layer_id={}", layer_id);
 
     {
@@ -215,11 +215,11 @@ Result IApplicationDisplayService::CloseLayer(u64 layer_id) {
 }
 
 Result IApplicationDisplayService::CreateStrayLayer(
-    Out<u64> out_layer_id, Out<u64> out_size, OutBuffer<BufferAttr_HipcMapAlias> out_native_window,
-    u32 flags, u64 display_id) {
+    Out<uint64_t> out_layer_id, Out<uint64_t> out_size, OutBuffer<BufferAttr_HipcMapAlias> out_native_window,
+    uint32_t flags, uint64_t display_id) {
     LOG_DEBUG(Service_VI, "called. flags={}, display_id={}", flags, display_id);
 
-    s32 producer_binder_id;
+    int32_t producer_binder_id;
     R_TRY(m_container->CreateStrayLayer(&producer_binder_id, out_layer_id, display_id));
 
     std::scoped_lock lk{m_lock};
@@ -237,7 +237,7 @@ Result IApplicationDisplayService::CreateStrayLayer(
     R_SUCCEED();
 }
 
-Result IApplicationDisplayService::DestroyStrayLayer(u64 layer_id) {
+Result IApplicationDisplayService::DestroyStrayLayer(uint64_t layer_id) {
     LOG_WARNING(Service_VI, "(STUBBED) called. layer_id={}", layer_id);
 
     {
@@ -250,7 +250,7 @@ Result IApplicationDisplayService::DestroyStrayLayer(u64 layer_id) {
 }
 
 Result IApplicationDisplayService::GetDisplayVsyncEvent(
-    OutCopyHandle<Kernel::KReadableEvent> out_vsync_event, u64 display_id) {
+    OutCopyHandle<Kernel::KReadableEvent> out_vsync_event, uint64_t display_id) {
     LOG_DEBUG(Service_VI, "called. display_id={}", display_id);
 
     std::scoped_lock lk{m_lock};
@@ -290,16 +290,16 @@ Result IApplicationDisplayService::ConvertScalingMode(Out<ConvertedScaleMode> ou
     }
 }
 
-Result IApplicationDisplayService::Cmd2103(Out<std::array<u8, 0x18>> out_unknown) {
+Result IApplicationDisplayService::Cmd2103(Out<std::array<uint8_t, 0x18>> out_unknown) {
     LOG_WARNING(Service_VI, "(STUBBED) called");
     *out_unknown = {};
     R_SUCCEED();
 }
 
 Result IApplicationDisplayService::GetIndirectLayerImageMap(
-    Out<u64> out_size, Out<u64> out_stride,
+    Out<uint64_t> out_size, Out<uint64_t> out_stride,
     OutBuffer<BufferAttr_HipcMapTransferAllowsNonSecure | BufferAttr_HipcMapAlias> out_buffer,
-    s64 width, s64 height, u64 indirect_layer_consumer_handle, ClientAppletResourceUserId aruid) {
+    int64_t width, int64_t height, uint64_t indirect_layer_consumer_handle, ClientAppletResourceUserId aruid) {
     LOG_WARNING(
         Service_VI,
         "(STUBBED) called, width={}, height={}, indirect_layer_consumer_handle={}, aruid={:#x}",
@@ -312,12 +312,12 @@ Result IApplicationDisplayService::GetIndirectLayerImageMap(
     R_SUCCEED();
 }
 
-Result IApplicationDisplayService::GetIndirectLayerImageRequiredMemoryInfo(Out<s64> out_size,
-                                                                           Out<s64> out_alignment,
-                                                                           s64 width, s64 height) {
+Result IApplicationDisplayService::GetIndirectLayerImageRequiredMemoryInfo(Out<int64_t> out_size,
+                                                                           Out<int64_t> out_alignment,
+                                                                           int64_t width, int64_t height) {
     LOG_DEBUG(Service_VI, "called width={}, height={}", width, height);
 
-    constexpr u64 base_size = 0x20000;
+    constexpr uint64_t base_size = 0x20000;
     const auto texture_size = width * height * 4;
 
     *out_alignment = 0x1000;

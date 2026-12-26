@@ -26,7 +26,7 @@ INewsDatabaseService::INewsDatabaseService(Core::System& system_)
 
 INewsDatabaseService::~INewsDatabaseService() = default;
 
-Result INewsDatabaseService::Count(Out<s32> out_count,
+Result INewsDatabaseService::Count(Out<int32_t> out_count,
                                    InBuffer<BufferAttr_HipcPointer> buffer_data) {
     LOG_WARNING(Service_BCAT, "(STUBBED) called, buffer_size={}", buffer_data.size());
     *out_count = 0;
@@ -34,14 +34,14 @@ Result INewsDatabaseService::Count(Out<s32> out_count,
 }
 
 Result INewsDatabaseService::UpdateIntegerValueWithAddition(
-    u32 value, InBuffer<BufferAttr_HipcPointer> buffer_data_1,
+    uint32_t value, InBuffer<BufferAttr_HipcPointer> buffer_data_1,
     InBuffer<BufferAttr_HipcPointer> buffer_data_2) {
     LOG_WARNING(Service_BCAT, "(STUBBED) called, value={}, buffer_size_1={}, buffer_data_2={}",
                 value, buffer_data_1.size(), buffer_data_2.size());
     R_SUCCEED();
 }
 
-Result INewsDatabaseService::GetList(Out<s32> out_count, u32 value,
+Result INewsDatabaseService::GetList(Out<int32_t> out_count, uint32_t value,
                                      OutBuffer<BufferAttr_HipcMapAlias> out_buffer_data,
                                      InBuffer<BufferAttr_HipcPointer> buffer_data_1,
                                      InBuffer<BufferAttr_HipcPointer> buffer_data_2) {

@@ -251,7 +251,7 @@ private:
     void IsLargeResourceAvailable(HLERequestContext& ctx) {
         IPC::RequestParser rp{ctx};
 
-        const auto unknown{rp.Pop<u64>()};
+        const uint64_t unknown{rp.Pop<uint64_t>()};
 
         LOG_INFO(Service_NIM, "(STUBBED) called, unknown={}", unknown);
 
@@ -362,18 +362,18 @@ private:
 
         IPC::ResponseBuilder rb{ctx, 3};
         rb.Push(ResultSuccess);
-        rb.PushRaw<u32>(0); // We instantly process the request
+        rb.PushRaw<uint32_t>(0); // We instantly process the request
     }
 
     void GetServerTime(HLERequestContext& ctx) {
         LOG_DEBUG(Service_NIM, "called");
 
-        const s64 server_time{std::chrono::duration_cast<std::chrono::seconds>(
+        const int64_t server_time{std::chrono::duration_cast<std::chrono::seconds>(
                                   std::chrono::system_clock::now().time_since_epoch())
                                   .count()};
         IPC::ResponseBuilder rb{ctx, 4};
         rb.Push(ResultSuccess);
-        rb.PushRaw<s64>(server_time);
+        rb.PushRaw<int64_t>(server_time);
     }
 
     KernelHelpers::ServiceContext service_context;

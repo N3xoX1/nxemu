@@ -21,9 +21,9 @@ public:
 
 private:
     Result Open(const DirectoryName& dir_name_raw, const FileName& file_name_raw);
-    Result Read(Out<u64> out_buffer_size, u64 offset,
+    Result Read(Out<uint64_t> out_buffer_size, uint64_t offset,
                 OutBuffer<BufferAttr_HipcMapAlias> out_buffer);
-    Result GetSize(Out<u64> out_size);
+    Result GetSize(Out<uint64_t> out_size);
     Result GetDigest(Out<BcatDigest> out_digest);
 
     IVirtualDirectoryPtr root;

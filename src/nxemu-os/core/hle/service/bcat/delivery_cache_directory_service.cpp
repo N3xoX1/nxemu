@@ -46,7 +46,7 @@ Result IDeliveryCacheDirectoryService::Open(const DirectoryName& dir_name_raw)
     R_SUCCEED();
 }
 
-Result IDeliveryCacheDirectoryService::Read(Out<s32> out_count, OutArray<DeliveryCacheDirectoryEntry, BufferAttr_HipcMapAlias> out_buffer)
+Result IDeliveryCacheDirectoryService::Read(Out<int32_t> out_count, OutArray<DeliveryCacheDirectoryEntry, BufferAttr_HipcMapAlias> out_buffer)
 {
     LOG_DEBUG(Service_BCAT, "called, write_size={:016X}", out_buffer.size());
 
@@ -55,9 +55,9 @@ Result IDeliveryCacheDirectoryService::Read(Out<s32> out_count, OutArray<Deliver
     R_UNLESS(files, ResultFailedOpenEntity);
 
     const auto output_count =
-        static_cast<u32>(std::min<std::size_t>(files->GetSize(), out_buffer.size()));
-    *out_count = static_cast<s32>(output_count);
-    for (u32 i = 0; i < output_count; ++i) {
+        static_cast<uint32_t>(std::min<std::size_t>(files->GetSize(), out_buffer.size()));
+    *out_count = static_cast<int32_t>(output_count);
+    for (uint32_t i = 0; i < output_count; ++i) {
         IVirtualFilePtr file(files->GetItem(i));
         FileName name{};
         const std::string_view file_name(file->GetName());
@@ -69,14 +69,14 @@ Result IDeliveryCacheDirectoryService::Read(Out<s32> out_count, OutArray<Deliver
     R_SUCCEED();
 }
 
-Result IDeliveryCacheDirectoryService::GetCount(Out<s32> out_count)
+Result IDeliveryCacheDirectoryService::GetCount(Out<int32_t> out_count)
 {
     LOG_DEBUG(Service_BCAT, "called");
 
     R_UNLESS(current_dir, ResultNoOpenEntry);
     IVirtualFileListPtr files(current_dir->GetFiles());
     R_UNLESS(files, ResultFailedOpenEntity);
-    *out_count = static_cast<s32>(files->GetSize());
+    *out_count = static_cast<int32_t>(files->GetSize());
     R_SUCCEED();
 }
 

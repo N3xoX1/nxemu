@@ -9,7 +9,8 @@
 #include <unordered_map>
 #include <vector>
 
-#include "yuzu_common/common_types.h"
+#include <array>
+#include <cstdint>
 #include "common/swap.h"
 #include "core/hle/service/nvdrv/core/syncpoint_manager.h"
 #include "core/hle/service/nvdrv/devices/nvdevice.h"
@@ -53,26 +54,26 @@ protected:
     static_assert(sizeof(IoctlSubmit) == 0x10, "IoctlSubmit has incorrect size");
 
     struct CommandBuffer {
-        s32 memory_id{};
-        u32 offset{};
-        s32 word_count{};
+        int32_t memory_id{};
+        uint32_t offset{};
+        int32_t word_count{};
     };
     static_assert(sizeof(CommandBuffer) == 0xC, "CommandBuffer has incorrect size");
 
     struct Reloc {
-        s32 cmdbuffer_memory{};
-        s32 cmdbuffer_offset{};
-        s32 target{};
-        s32 target_offset{};
+        int32_t cmdbuffer_memory{};
+        int32_t cmdbuffer_offset{};
+        int32_t target{};
+        int32_t target_offset{};
     };
     static_assert(sizeof(Reloc) == 0x10, "Reloc has incorrect size");
 
     struct SyncptIncr {
-        u32 id{};
-        u32 increments{};
-        u32 unk0{};
-        u32 unk1{};
-        u32 unk2{};
+        uint32_t id{};
+        uint32_t increments{};
+        uint32_t unk0{};
+        uint32_t unk1{};
+        uint32_t unk2{};
     };
     static_assert(sizeof(SyncptIncr) == 0x14, "SyncptIncr has incorrect size");
 
@@ -114,27 +115,27 @@ protected:
 
     /// Ioctl command implementations
     NvResult SetNVMAPfd(IoctlSetNvmapFD&);
-    NvResult Submit(IoctlSubmit& params, std::span<u8> input, DeviceFD fd);
+    NvResult Submit(IoctlSubmit& params, std::span<uint8_t> input, DeviceFD fd);
     NvResult GetSyncpoint(IoctlGetSyncpoint& params);
     NvResult GetWaitbase(IoctlGetWaitbase& params);
     NvResult MapBuffer(IoctlMapBuffer& params, std::span<MapBufferEntry> entries, DeviceFD fd);
     NvResult UnmapBuffer(IoctlMapBuffer& params, std::span<MapBufferEntry> entries);
-    NvResult SetSubmitTimeout(u32 timeout);
+    NvResult SetSubmitTimeout(uint32_t timeout);
 
     using Mappings = std::vector<std::shared_ptr<NvCore::PinnedHandle>>;
     std::mutex mappings_mutex;
     std::shared_ptr<const Mappings> mappings = std::make_shared<const Mappings>();
 
-    Kernel::KEvent* QueryEvent(u32 event_id) override;
+    Kernel::KEvent* QueryEvent(uint32_t event_id) override;
 
-    u32 channel_syncpoint;
+    uint32_t channel_syncpoint;
     s32_le nvmap_fd{};
     u32_le submit_timeout{};
     NvCore::Container& core;
     NvCore::SyncpointManager& syncpoint_manager;
     NvCore::NvMap& nvmap;
     NvCore::ChannelType channel_type;
-    std::array<u32, MaxSyncPoints> device_syncpoints{};
+    std::array<uint32_t, MaxSyncPoints> device_syncpoints{};
     std::unordered_map<DeviceFD, std::weak_ptr<NvCore::Session>> sessions;
 };
 }; // namespace Devices

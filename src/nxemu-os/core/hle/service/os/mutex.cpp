@@ -26,7 +26,7 @@ Mutex::~Mutex() {
 void Mutex::lock() {
     // Infinitely retry until we successfully clear the event.
     while (R_FAILED(m_event->GetReadableEvent().Reset())) {
-        s32 index;
+        int32_t index;
         Kernel::KSynchronizationObject* obj = &m_event->GetReadableEvent();
 
         // The event was already cleared!

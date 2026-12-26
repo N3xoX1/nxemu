@@ -8,42 +8,42 @@
 
 #include "common/bit_field.h"
 #include "yuzu_common/common_funcs.h"
-#include "yuzu_common/common_types.h"
+#include <cstdint>
 #include "common/uuid.h"
 
 namespace Service::Mii {
 
 constexpr std::size_t MaxNameSize = 10;
-constexpr u8 MaxHeight = 127;
-constexpr u8 MaxBuild = 127;
-constexpr u8 MaxType = 1;
-constexpr u8 MaxRegionMove = 3;
-constexpr u8 MaxEyeScale = 7;
-constexpr u8 MaxEyeAspect = 6;
-constexpr u8 MaxEyeRotate = 7;
-constexpr u8 MaxEyeX = 12;
-constexpr u8 MaxEyeY = 18;
-constexpr u8 MaxEyebrowScale = 8;
-constexpr u8 MaxEyebrowAspect = 6;
-constexpr u8 MaxEyebrowRotate = 11;
-constexpr u8 MaxEyebrowX = 12;
-constexpr u8 MaxEyebrowY = 15;
-constexpr u8 MaxNoseScale = 8;
-constexpr u8 MaxNoseY = 18;
-constexpr u8 MaxMouthScale = 8;
-constexpr u8 MaxMoutAspect = 6;
-constexpr u8 MaxMouthY = 18;
-constexpr u8 MaxMustacheScale = 8;
-constexpr u8 MaxMustacheY = 16;
-constexpr u8 MaxGlassScale = 7;
-constexpr u8 MaxGlassY = 20;
-constexpr u8 MaxMoleScale = 8;
-constexpr u8 MaxMoleX = 16;
-constexpr u8 MaxMoleY = 30;
-constexpr u8 MaxVer3CommonColor = 7;
-constexpr u8 MaxVer3GlassType = 8;
+constexpr uint8_t MaxHeight = 127;
+constexpr uint8_t MaxBuild = 127;
+constexpr uint8_t MaxType = 1;
+constexpr uint8_t MaxRegionMove = 3;
+constexpr uint8_t MaxEyeScale = 7;
+constexpr uint8_t MaxEyeAspect = 6;
+constexpr uint8_t MaxEyeRotate = 7;
+constexpr uint8_t MaxEyeX = 12;
+constexpr uint8_t MaxEyeY = 18;
+constexpr uint8_t MaxEyebrowScale = 8;
+constexpr uint8_t MaxEyebrowAspect = 6;
+constexpr uint8_t MaxEyebrowRotate = 11;
+constexpr uint8_t MaxEyebrowX = 12;
+constexpr uint8_t MaxEyebrowY = 15;
+constexpr uint8_t MaxNoseScale = 8;
+constexpr uint8_t MaxNoseY = 18;
+constexpr uint8_t MaxMouthScale = 8;
+constexpr uint8_t MaxMoutAspect = 6;
+constexpr uint8_t MaxMouthY = 18;
+constexpr uint8_t MaxMustacheScale = 8;
+constexpr uint8_t MaxMustacheY = 16;
+constexpr uint8_t MaxGlassScale = 7;
+constexpr uint8_t MaxGlassY = 20;
+constexpr uint8_t MaxMoleScale = 8;
+constexpr uint8_t MaxMoleX = 16;
+constexpr uint8_t MaxMoleY = 30;
+constexpr uint8_t MaxVer3CommonColor = 7;
+constexpr uint8_t MaxVer3GlassType = 8;
 
-enum class Age : u8 {
+enum class Age : uint8_t {
     Young,
     Normal,
     Old,
@@ -52,7 +52,7 @@ enum class Age : u8 {
     Max = All,
 };
 
-enum class Gender : u8 {
+enum class Gender : uint8_t {
     Male,
     Female,
     All, // Default
@@ -60,7 +60,7 @@ enum class Gender : u8 {
     Max = Female,
 };
 
-enum class Race : u8 {
+enum class Race : uint8_t {
     Black,
     White,
     Asian,
@@ -69,7 +69,7 @@ enum class Race : u8 {
     Max = All,
 };
 
-enum class HairType : u8 {
+enum class HairType : uint8_t {
     NormalLong, // Default
     NormalShort,
     NormalMedium,
@@ -206,27 +206,27 @@ enum class HairType : u8 {
     Max = LongFrontTwoBackPonyTails,
 };
 
-enum class MoleType : u8 {
+enum class MoleType : uint8_t {
     None, // Default
     OneDot,
 
     Max = OneDot,
 };
 
-enum class HairFlip : u8 {
+enum class HairFlip : uint8_t {
     Left, // Default
     Right,
 
     Max = Right,
 };
 
-enum class CommonColor : u8 {
+enum class CommonColor : uint8_t {
     // For simplicity common colors aren't listed
     Max = 99,
     Count = 100,
 };
 
-enum class FavoriteColor : u8 {
+enum class FavoriteColor : uint8_t {
     Red, // Default
     Orange,
     Yellow,
@@ -243,7 +243,7 @@ enum class FavoriteColor : u8 {
     Max = Black,
 };
 
-enum class EyeType : u8 {
+enum class EyeType : uint8_t {
     Normal, // Default
     NormalLash,
     WhiteLash,
@@ -308,7 +308,7 @@ enum class EyeType : u8 {
     Max = WhiteLarge,
 };
 
-enum class MouthType : u8 {
+enum class MouthType : uint8_t {
     Neutral, // Default
     NeutralLips,
     Smile,
@@ -349,7 +349,7 @@ enum class MouthType : u8 {
     Max = Kiss,
 };
 
-enum class FontRegion : u8 {
+enum class FontRegion : uint8_t {
     Standard, // Default
     China,
     Korea,
@@ -358,7 +358,7 @@ enum class FontRegion : u8 {
     Max = Taiwan,
 };
 
-enum class FacelineType : u8 {
+enum class FacelineType : uint8_t {
     Sharp, // Default
     Rounded,
     SharpRounded,
@@ -375,7 +375,7 @@ enum class FacelineType : u8 {
     Max = AngularSmall,
 };
 
-enum class FacelineColor : u8 {
+enum class FacelineColor : uint8_t {
     Beige, // Default
     WarmBeige,
     Natural,
@@ -391,7 +391,7 @@ enum class FacelineColor : u8 {
     Count = Max + 1,
 };
 
-enum class FacelineWrinkle : u8 {
+enum class FacelineWrinkle : uint8_t {
     None, // Default
     TearTroughs,
     FacialPain,
@@ -408,7 +408,7 @@ enum class FacelineWrinkle : u8 {
     Max = FoldsCrowsFrown,
 };
 
-enum class FacelineMake : u8 {
+enum class FacelineMake : uint8_t {
     None, // Default
     CheekPorcelain,
     CheekNatural,
@@ -425,7 +425,7 @@ enum class FacelineMake : u8 {
     Max = StubbleBeard,
 };
 
-enum class EyebrowType : u8 {
+enum class EyebrowType : uint8_t {
     FlatAngledLarge, // Default
     LowArchRoundedThin,
     SoftAngledLarge,
@@ -454,7 +454,7 @@ enum class EyebrowType : u8 {
     Max = None,
 };
 
-enum class NoseType : u8 {
+enum class NoseType : uint8_t {
     Normal, // Default
     Rounded,
     Dot,
@@ -477,7 +477,7 @@ enum class NoseType : u8 {
     Max = ArrowLarge,
 };
 
-enum class BeardType : u8 {
+enum class BeardType : uint8_t {
     None,
     Goatee,
     GoateeLong,
@@ -489,7 +489,7 @@ enum class BeardType : u8 {
     Max = Full,
 };
 
-enum class MustacheType : u8 {
+enum class MustacheType : uint8_t {
     None,
     Walrus,
     Pencil,
@@ -501,7 +501,7 @@ enum class MustacheType : u8 {
     Max = Toothbrush,
 };
 
-enum class GlassType : u8 {
+enum class GlassType : uint8_t {
     None,
     Oval,
     Wayfarer,
@@ -527,28 +527,28 @@ enum class GlassType : u8 {
     Count = Max + 1,
 };
 
-enum class BeardAndMustacheFlag : u32 {
+enum class BeardAndMustacheFlag : uint32_t {
     Beard = 1,
     Mustache,
     All = Beard | Mustache,
 };
 DECLARE_ENUM_FLAG_OPERATORS(BeardAndMustacheFlag);
 
-enum class Source : u32 {
+enum class Source : uint32_t {
     Database = 0,
     Default = 1,
     Account = 2,
     Friend = 3,
 };
 
-enum class SourceFlag : u32 {
+enum class SourceFlag : uint32_t {
     None = 0,
     Database = 1 << 0,
     Default = 1 << 1,
 };
 DECLARE_ENUM_FLAG_OPERATORS(SourceFlag);
 
-enum class ValidationResult : u32 {
+enum class ValidationResult : uint32_t {
     NoErrors = 0x0,
     InvalidBeardColor = 0x1,
     InvalidBeardType = 0x2,
@@ -626,65 +626,65 @@ struct Nickname {
 static_assert(sizeof(Nickname) == 0x14, "Nickname is an invalid size");
 
 struct DefaultMii {
-    u32 face_type{};
-    u32 face_color{};
-    u32 face_wrinkle{};
-    u32 face_makeup{};
-    u32 hair_type{};
-    u32 hair_color{};
-    u32 hair_flip{};
-    u32 eye_type{};
-    u32 eye_color{};
-    u32 eye_scale{};
-    u32 eye_aspect{};
-    u32 eye_rotate{};
-    u32 eye_x{};
-    u32 eye_y{};
-    u32 eyebrow_type{};
-    u32 eyebrow_color{};
-    u32 eyebrow_scale{};
-    u32 eyebrow_aspect{};
-    u32 eyebrow_rotate{};
-    u32 eyebrow_x{};
-    u32 eyebrow_y{};
-    u32 nose_type{};
-    u32 nose_scale{};
-    u32 nose_y{};
-    u32 mouth_type{};
-    u32 mouth_color{};
-    u32 mouth_scale{};
-    u32 mouth_aspect{};
-    u32 mouth_y{};
-    u32 mustache_type{};
-    u32 beard_type{};
-    u32 beard_color{};
-    u32 mustache_scale{};
-    u32 mustache_y{};
-    u32 glasses_type{};
-    u32 glasses_color{};
-    u32 glasses_scale{};
-    u32 glasses_y{};
-    u32 mole_type{};
-    u32 mole_scale{};
-    u32 mole_x{};
-    u32 mole_y{};
-    u32 height{};
-    u32 weight{};
-    u32 gender{};
-    u32 favorite_color{};
-    u32 region_move{};
-    u32 font_region{};
-    u32 type{};
+    uint32_t face_type{};
+    uint32_t face_color{};
+    uint32_t face_wrinkle{};
+    uint32_t face_makeup{};
+    uint32_t hair_type{};
+    uint32_t hair_color{};
+    uint32_t hair_flip{};
+    uint32_t eye_type{};
+    uint32_t eye_color{};
+    uint32_t eye_scale{};
+    uint32_t eye_aspect{};
+    uint32_t eye_rotate{};
+    uint32_t eye_x{};
+    uint32_t eye_y{};
+    uint32_t eyebrow_type{};
+    uint32_t eyebrow_color{};
+    uint32_t eyebrow_scale{};
+    uint32_t eyebrow_aspect{};
+    uint32_t eyebrow_rotate{};
+    uint32_t eyebrow_x{};
+    uint32_t eyebrow_y{};
+    uint32_t nose_type{};
+    uint32_t nose_scale{};
+    uint32_t nose_y{};
+    uint32_t mouth_type{};
+    uint32_t mouth_color{};
+    uint32_t mouth_scale{};
+    uint32_t mouth_aspect{};
+    uint32_t mouth_y{};
+    uint32_t mustache_type{};
+    uint32_t beard_type{};
+    uint32_t beard_color{};
+    uint32_t mustache_scale{};
+    uint32_t mustache_y{};
+    uint32_t glasses_type{};
+    uint32_t glasses_color{};
+    uint32_t glasses_scale{};
+    uint32_t glasses_y{};
+    uint32_t mole_type{};
+    uint32_t mole_scale{};
+    uint32_t mole_x{};
+    uint32_t mole_y{};
+    uint32_t height{};
+    uint32_t weight{};
+    uint32_t gender{};
+    uint32_t favorite_color{};
+    uint32_t region_move{};
+    uint32_t font_region{};
+    uint32_t type{};
     Nickname nickname;
 };
 static_assert(sizeof(DefaultMii) == 0xd8, "DefaultMii has incorrect size.");
 
 struct DatabaseSessionMetadata {
-    u32 interface_version;
-    u32 magic;
-    u64 update_counter;
+    uint32_t interface_version;
+    uint32_t magic;
+    uint64_t update_counter;
 
-    bool IsInterfaceVersionSupported(u32 version) const {
+    bool IsInterfaceVersionSupported(uint32_t version) const {
         return version <= interface_version;
     }
 };

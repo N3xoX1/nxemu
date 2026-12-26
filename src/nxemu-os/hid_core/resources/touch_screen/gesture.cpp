@@ -28,7 +28,7 @@ Result Gesture::Activate() {
     return result;
 }
 
-Result Gesture::Activate(u64 aruid, u32 basic_gesture_id) {
+Result Gesture::Activate(uint64_t aruid, uint32_t basic_gesture_id) {
     std::scoped_lock lock{mutex};
     return touch_resource->ActivateGesture(aruid, basic_gesture_id);
 }

@@ -32,10 +32,10 @@ public:
 
     Result GetDeviceLocationName(Out<LocationName> out_location_name);
     Result SetDeviceLocationName(const LocationName& location_name);
-    Result GetTotalLocationNameCount(Out<u32> out_count);
-    Result LoadLocationNameList(Out<u32> out_count,
+    Result GetTotalLocationNameCount(Out<uint32_t> out_count);
+    Result LoadLocationNameList(Out<uint32_t> out_count,
                                 OutArray<LocationName, BufferAttr_HipcMapAlias> out_names,
-                                u32 index);
+                                uint32_t index);
     Result LoadTimeZoneRule(OutRule out_rule, const LocationName& location_name);
     Result GetTimeZoneRuleVersion(Out<RuleVersion> out_rule_version);
     Result GetDeviceLocationNameAndUpdatedTime(Out<LocationName> location_name,
@@ -46,13 +46,13 @@ public:
     Result GetDeviceLocationNameOperationEventReadableHandle(
         OutCopyHandle<Kernel::KReadableEvent> out_event);
     Result ToCalendarTime(Out<CalendarTime> out_calendar_time,
-                          Out<CalendarAdditionalInfo> out_additional_info, s64 time, InRule rule);
+                          Out<CalendarAdditionalInfo> out_additional_info, int64_t time, InRule rule);
     Result ToCalendarTimeWithMyRule(Out<CalendarTime> out_calendar_time,
-                                    Out<CalendarAdditionalInfo> out_additional_info, s64 time);
-    Result ToPosixTime(Out<u32> out_count, OutArray<s64, BufferAttr_HipcPointer> out_times,
+                                    Out<CalendarAdditionalInfo> out_additional_info, int64_t time);
+    Result ToPosixTime(Out<uint32_t> out_count, OutArray<int64_t, BufferAttr_HipcPointer> out_times,
                        const CalendarTime& calendar_time, InRule rule);
-    Result ToPosixTimeWithMyRule(Out<u32> out_count,
-                                 OutArray<s64, BufferAttr_HipcPointer> out_times,
+    Result ToPosixTimeWithMyRule(Out<uint32_t> out_count,
+                                 OutArray<int64_t, BufferAttr_HipcPointer> out_times,
                                  const CalendarTime& calendar_time);
 
 private:

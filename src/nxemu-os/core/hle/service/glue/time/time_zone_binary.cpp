@@ -10,13 +10,13 @@
 
 namespace Service::Glue::Time {
 namespace {
-constexpr u64 TimeZoneBinaryId = 0x10000000000080E;
+constexpr uint64_t TimeZoneBinaryId = 0x10000000000080E;
 
 static IVirtualDirectoryPtr g_time_zone_binary_romfs{};
 static Result g_time_zone_binary_mount_result{ResultUnknown};
-static std::vector<u8> g_time_zone_scratch_space(0x2800, 0);
+static std::vector<uint8_t> g_time_zone_scratch_space(0x2800, 0);
 
-Result TimeZoneReadBinary(Core::System& system, uint32_t & out_read_size, std::span<u8> out_buffer, size_t out_buffer_size,
+Result TimeZoneReadBinary(Core::System& system, uint32_t & out_read_size, std::span<uint8_t> out_buffer, size_t out_buffer_size,
                           std::string_view path) {
     R_UNLESS(g_time_zone_binary_mount_result == ResultSuccess, g_time_zone_binary_mount_result);
 
@@ -119,7 +119,7 @@ bool IsTimeZoneBinaryValid(Core::System & system, const Service::PSC::Time::Loca
     return vfs_file->GetSize() != 0;
 }
 
-u32 GetTimeZoneCount(Core::System & system) {
+uint32_t GetTimeZoneCount(Core::System & system) {
     std::string path{};
     GetTimeZoneBinaryListPath(path);
 
@@ -132,7 +132,7 @@ u32 GetTimeZoneCount(Core::System & system) {
     }
 
     auto chars = std::span(reinterpret_cast<char*>(g_time_zone_scratch_space.data()), bytes_read);
-    u32 count{};
+    uint32_t count{};
     for (auto chr : chars) {
         if (chr == '\n') {
             count++;
@@ -145,7 +145,7 @@ Result GetTimeZoneVersion(Core::System & system, Service::PSC::Time::RuleVersion
     std::string path{};
     GetTimeZoneBinaryVersionPath(path);
 
-    auto rule_version_buffer{std::span(reinterpret_cast<u8*>(&out_rule_version),
+    std::span<uint8_t> rule_version_buffer{std::span(reinterpret_cast<uint8_t*>(&out_rule_version),
                                        sizeof(Service::PSC::Time::RuleVersion))};
     uint32_t bytes_read{};
     R_TRY(TimeZoneReadBinary(system, bytes_read, rule_version_buffer, rule_version_buffer.size_bytes(),
@@ -155,7 +155,7 @@ Result GetTimeZoneVersion(Core::System & system, Service::PSC::Time::RuleVersion
     R_SUCCEED();
 }
 
-Result GetTimeZoneRule(Core::System & system, std::span<const u8>& out_rule, size_t& out_rule_size,
+Result GetTimeZoneRule(Core::System & system, std::span<const uint8_t>& out_rule, size_t& out_rule_size,
                        const Service::PSC::Time::LocationName& name) {
     std::string path{};
     GetTimeZoneZonePath(path, name);
@@ -169,9 +169,9 @@ Result GetTimeZoneRule(Core::System & system, std::span<const u8>& out_rule, siz
     R_SUCCEED();
 }
 
-Result GetTimeZoneLocationList(Core::System& system, u32& out_count,
+Result GetTimeZoneLocationList(Core::System& system, uint32_t& out_count,
                                std::span<Service::PSC::Time::LocationName> out_names,
-                               size_t max_names, u32 index) {
+                               size_t max_names, uint32_t index) {
     std::string path{};
     GetTimeZoneBinaryListPath(path);
 
@@ -184,8 +184,8 @@ Result GetTimeZoneLocationList(Core::System& system, u32& out_count,
 
     Service::PSC::Time::LocationName current_name{};
     size_t current_name_len{};
-    std::span<const u8> chars{g_time_zone_scratch_space};
-    u32 name_count{};
+    std::span<const uint8_t> chars{g_time_zone_scratch_space};
+    uint32_t name_count{};
 
     for (auto chr : chars) {
         if (chr == '\r') {

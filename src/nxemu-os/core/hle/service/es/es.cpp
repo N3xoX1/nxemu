@@ -6,6 +6,7 @@
 #include "core/hle/service/server_manager.h"
 #include "core/hle/service/service.h"
 #include "yuzu_common/logging/log.h"
+#include <array>
 
 namespace Service::ES {
 
@@ -107,8 +108,8 @@ public:
     }
 
 private:
-    bool CheckRightsId(HLERequestContext& ctx, const u128& rights_id) {
-        if (rights_id == u128{}) {
+    bool CheckRightsId(HLERequestContext& ctx, const std::array<uint64_t, 2>& rights_id) {
+        if (rights_id == std::array<uint64_t, 2>{}) {
             LOG_ERROR(Service_ETicket, "The rights ID was invalid!");
             IPC::ResponseBuilder rb{ctx, 2};
             rb.Push(ERROR_INVALID_RIGHTS_ID);

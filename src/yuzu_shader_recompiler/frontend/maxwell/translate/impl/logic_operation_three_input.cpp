@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 
 #include "common/bit_field.h"
-#include "yuzu_common/common_types.h"
+#include <cstdint>
 #include "yuzu_shader_recompiler/frontend/maxwell/translate/impl/common_funcs.h"
 #include "yuzu_shader_recompiler/frontend/maxwell/translate/impl/impl.h"
 
@@ -11,7 +11,7 @@ namespace {
 // https://forums.developer.nvidia.com/t/reverse-lut-for-lop3-lut/110651
 // Emulate GPU's LOP3.LUT (three-input logic op with 8-bit truth table)
 IR::U32 ApplyLUT(IR::IREmitter& ir, const IR::U32& a, const IR::U32& b, const IR::U32& c,
-                 u64 ttbl) {
+                 uint64_t ttbl) {
     switch (ttbl) {
         // generated code, do not edit manually
     case 0:
@@ -543,12 +543,12 @@ IR::U32 ApplyLUT(IR::IREmitter& ir, const IR::U32& a, const IR::U32& b, const IR
     throw NotImplementedException("LOP3 with out of range ttbl");
 }
 
-IR::U32 LOP3(TranslatorVisitor& v, u64 insn, const IR::U32& op_b, const IR::U32& op_c, u64 lut) {
+IR::U32 LOP3(TranslatorVisitor& v, uint64_t insn, const IR::U32& op_b, const IR::U32& op_c, uint64_t lut) {
     union {
-        u64 insn;
+        uint64_t insn;
         BitField<0, 8, IR::Reg> dest_reg;
         BitField<8, 8, IR::Reg> src_reg;
-        BitField<47, 1, u64> cc;
+        BitField<47, 1, uint64_t> cc;
     } const lop3{insn};
 
     if (lop3.cc != 0) {
@@ -561,20 +561,20 @@ IR::U32 LOP3(TranslatorVisitor& v, u64 insn, const IR::U32& op_b, const IR::U32&
     return result;
 }
 
-u64 GetLut48(u64 insn) {
+uint64_t GetLut48(uint64_t insn) {
     union {
-        u64 raw;
-        BitField<48, 8, u64> lut;
+        uint64_t raw;
+        BitField<48, 8, uint64_t> lut;
     } const lut{insn};
     return lut.lut;
 }
 } // Anonymous namespace
 
-void TranslatorVisitor::LOP3_reg(u64 insn) {
+void TranslatorVisitor::LOP3_reg(uint64_t insn) {
     union {
-        u64 insn;
-        BitField<28, 8, u64> lut;
-        BitField<38, 1, u64> x;
+        uint64_t insn;
+        BitField<28, 8, uint64_t> lut;
+        BitField<38, 1, uint64_t> x;
         BitField<36, 2, PredicateOp> pred_op;
         BitField<48, 3, IR::Pred> pred;
     } const lop3{insn};
@@ -587,11 +587,11 @@ void TranslatorVisitor::LOP3_reg(u64 insn) {
     ir.SetPred(lop3.pred, pred_result);
 }
 
-void TranslatorVisitor::LOP3_cbuf(u64 insn) {
+void TranslatorVisitor::LOP3_cbuf(uint64_t insn) {
     LOP3(*this, insn, GetCbuf(insn), GetReg39(insn), GetLut48(insn));
 }
 
-void TranslatorVisitor::LOP3_imm(u64 insn) {
+void TranslatorVisitor::LOP3_imm(uint64_t insn) {
     LOP3(*this, insn, GetImm20(insn), GetReg39(insn), GetLut48(insn));
 }
 } // namespace Shader::Maxwell

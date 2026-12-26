@@ -15,8 +15,8 @@ public:
 
 private:
     Result NotifyApplicationRightsCheckStart();
-    Result GetRunningApplicationStatus(Out<u32> out_status, u64 rights_handle);
-    Result VerifyActivatedRightsOwners(u64 rights_handle);
+    Result GetRunningApplicationStatus(Out<uint32_t> out_status, uint64_t rights_handle);
+    Result VerifyActivatedRightsOwners(uint64_t rights_handle);
 };
 
 } // namespace Service::NS

@@ -93,6 +93,8 @@
     <ClInclude Include="core\file_sys\romfs_factory.h" />
     <ClInclude Include="core\file_sys\savedata_factory.h" />
     <ClInclude Include="core\file_sys\save_data_controller.h" />
+    <ClInclude Include="core\file_sys\save_journal.h" />
+    <ClInclude Include="core\file_sys\save_transaction.h" />
     <ClInclude Include="core\file_sys\sdmc_factory.h" />
     <ClInclude Include="core\file_sys\submission_package.h" />
     <ClInclude Include="core\file_sys\system_archive\data\font_chinese_simplified.h" />
@@ -132,6 +134,7 @@
     <ClInclude Include="core\hle\service\set\settings_types.h" />
     <ClInclude Include="core\loader\deconstructed_rom_directory.h" />
     <ClInclude Include="core\loader\hle_zstd_patcher.h" />
+    <ClInclude Include="core\loader\nvn_function_scanner.h" />
     <ClInclude Include="core\loader\loader.h" />
     <ClInclude Include="core\loader\loose_romfs_paths.h" />
     <ClInclude Include="core\loader\nca.h" />
@@ -183,6 +186,8 @@
     <ClCompile Include="core\file_sys\romfs_factory.cpp" />
     <ClCompile Include="core\file_sys\savedata_factory.cpp" />
     <ClCompile Include="core\file_sys\save_data_controller.cpp" />
+    <ClCompile Include="core\file_sys\save_journal.cpp" />
+    <ClCompile Include="core\file_sys\save_transaction.cpp" />
     <ClCompile Include="core\file_sys\sdmc_factory.cpp" />
     <ClCompile Include="core\file_sys\submission_package.cpp" />
     <ClCompile Include="core\file_sys\system_archive\data\font_chinese_simplified.cpp" />
@@ -215,6 +220,7 @@
     <ClCompile Include="core\hle\service\set\settings_server.cpp" />
     <ClCompile Include="core\loader\deconstructed_rom_directory.cpp" />
     <ClCompile Include="core\loader\hle_zstd_patcher.cpp" />
+    <ClCompile Include="core\loader\nvn_function_scanner.cpp" />
     <ClCompile Include="core\loader\loader.cpp" />
     <ClCompile Include="core\loader\nx.cpp" />
     <ClCompile Include="core\file_sys\vfs\vfs_nx.cpp" />

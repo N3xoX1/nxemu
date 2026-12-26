@@ -72,7 +72,7 @@ void TransitionImageLayout(vk::CommandBuffer& cmdbuf, VkImage image, VkImageLayo
 
 void UploadImage(const Device& device, MemoryAllocator& allocator, Scheduler& scheduler,
                  vk::Image& image, VkExtent2D dimensions, VkFormat format,
-                 std::span<const u8> initial_contents) {
+                 std::span<const uint8_t> initial_contents) {
     const VkBufferCreateInfo upload_ci = {
         .sType = VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO,
         .pNext = nullptr,
@@ -286,7 +286,7 @@ vk::Sampler CreateWrappedSampler(const Device& device, VkFilter filter) {
     });
 }
 
-vk::ShaderModule CreateWrappedShaderModule(const Device& device, std::span<const u32> code) {
+vk::ShaderModule CreateWrappedShaderModule(const Device& device, std::span<const uint32_t> code) {
     return device.GetLogical().CreateShaderModule(VkShaderModuleCreateInfo{
         .sType = VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO,
         .pNext = nullptr,
@@ -300,10 +300,10 @@ vk::DescriptorPool CreateWrappedDescriptorPool(const Device& device, size_t max_
                                                size_t max_sets,
                                                std::initializer_list<VkDescriptorType> types) {
     std::vector<VkDescriptorPoolSize> pool_sizes(types.size());
-    for (u32 i = 0; i < types.size(); i++) {
+    for (uint32_t i = 0; i < types.size(); i++) {
         pool_sizes[i] = VkDescriptorPoolSize{
             .type = std::data(types)[i],
-            .descriptorCount = static_cast<u32>(max_descriptors),
+            .descriptorCount = static_cast<uint32_t>(max_descriptors),
         };
     }
 
@@ -311,8 +311,8 @@ vk::DescriptorPool CreateWrappedDescriptorPool(const Device& device, size_t max_
         .sType = VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO,
         .pNext = nullptr,
         .flags = 0,
-        .maxSets = static_cast<u32>(max_sets),
-        .poolSizeCount = static_cast<u32>(pool_sizes.size()),
+        .maxSets = static_cast<uint32_t>(max_sets),
+        .poolSizeCount = static_cast<uint32_t>(pool_sizes.size()),
         .pPoolSizes = pool_sizes.data(),
     });
 }
@@ -322,7 +322,7 @@ vk::DescriptorSetLayout CreateWrappedDescriptorSetLayout(
     std::vector<VkDescriptorSetLayoutBinding> bindings(types.size());
     for (size_t i = 0; i < types.size(); i++) {
         bindings[i] = {
-            .binding = static_cast<u32>(i),
+            .binding = static_cast<uint32_t>(i),
             .descriptorType = std::data(types)[i],
             .descriptorCount = 1,
             .stageFlags = VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT,
@@ -334,7 +334,7 @@ vk::DescriptorSetLayout CreateWrappedDescriptorSetLayout(
         .sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO,
         .pNext = nullptr,
         .flags = 0,
-        .bindingCount = static_cast<u32>(bindings.size()),
+        .bindingCount = static_cast<uint32_t>(bindings.size()),
         .pBindings = bindings.data(),
     });
 }
@@ -464,7 +464,7 @@ static vk::Pipeline CreateWrappedPipelineImpl(
         .sType = VK_STRUCTURE_TYPE_PIPELINE_DYNAMIC_STATE_CREATE_INFO,
         .pNext = nullptr,
         .flags = 0,
-        .dynamicStateCount = static_cast<u32>(dynamic_states.size()),
+        .dynamicStateCount = static_cast<uint32_t>(dynamic_states.size()),
         .pDynamicStates = dynamic_states.data(),
     };
 
@@ -472,7 +472,7 @@ static vk::Pipeline CreateWrappedPipelineImpl(
         .sType = VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_CREATE_INFO,
         .pNext = nullptr,
         .flags = 0,
-        .stageCount = static_cast<u32>(shader_stages.size()),
+        .stageCount = static_cast<uint32_t>(shader_stages.size()),
         .pStages = shader_stages.data(),
         .pVertexInputState = &vertex_input_ci,
         .pInputAssemblyState = &input_assembly_ci,
@@ -551,7 +551,7 @@ vk::Pipeline CreateWrappedCoverageBlendingPipeline(
 
 VkWriteDescriptorSet CreateWriteDescriptorSet(std::vector<VkDescriptorImageInfo>& images,
                                               VkSampler sampler, VkImageView view,
-                                              VkDescriptorSet set, u32 binding) {
+                                              VkDescriptorSet set, uint32_t binding) {
     ASSERT(images.capacity() > images.size());
     VkDescriptorImageInfo& image_info = images.emplace_back(VkDescriptorImageInfo{
         .sampler = sampler,

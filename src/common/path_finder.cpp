@@ -250,5 +250,5 @@ void PathFinder::CloseFindHandle()
         closedir((DIR *)m_findDir);
         m_findDir = nullptr;
     }
-#endif 
+#endif
 }

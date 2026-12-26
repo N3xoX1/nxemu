@@ -5,8 +5,8 @@
 
 namespace AudioCore::Renderer {
 
-UpsamplerManager::UpsamplerManager(const u32 count_, std::span<UpsamplerInfo> infos_,
-                                   std::span<s32> workbuffer_)
+UpsamplerManager::UpsamplerManager(const uint32_t count_, std::span<UpsamplerInfo> infos_,
+                                   std::span<int32_t> workbuffer_)
     : count{count_}, upsampler_infos{infos_}, workbuffer{workbuffer_} {}
 
 UpsamplerInfo* UpsamplerManager::Allocate() {
@@ -16,7 +16,7 @@ UpsamplerInfo* UpsamplerManager::Allocate() {
         return nullptr;
     }
 
-    u32 free_index{0};
+    uint32_t free_index{0};
     for (auto& upsampler : upsampler_infos) {
         if (!upsampler.enabled) {
             break;
@@ -31,7 +31,7 @@ UpsamplerInfo* UpsamplerManager::Allocate() {
     auto& upsampler{upsampler_infos[free_index]};
     upsampler.manager = this;
     upsampler.sample_count = TargetSampleCount;
-    upsampler.samples_pos = CpuAddr(&workbuffer[upsampler.sample_count * MaxChannels]);
+    upsampler.samples_pos = uint64_t(&workbuffer[upsampler.sample_count * MaxChannels]);
     upsampler.enabled = true;
     return &upsampler;
 }

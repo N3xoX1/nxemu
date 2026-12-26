@@ -5,7 +5,7 @@
 
 #include <memory>
 
-#include "yuzu_common/common_types.h"
+#include <cstdint>
 #include <nxemu-module-spec/cpu.h>
 
 namespace Kernel {
@@ -23,7 +23,7 @@ public:
      * Blocks and waits for a connection on localhost, port `server_port`.
      * Does not create the debugger if the port is already in use.
      */
-    explicit Debugger(Core::System& system, u16 server_port);
+    explicit Debugger(Core::System& system, uint16_t server_port);
     ~Debugger();
 
     /**

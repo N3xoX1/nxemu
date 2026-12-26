@@ -12,7 +12,7 @@
 #include "core/audio/renderer/effect/i3dl2.h"
 #include "core/audio/renderer/effect/light_limiter.h"
 #include "core/audio/renderer/effect/reverb.h"
-#include "yuzu_common/common_types.h"
+#include <cstdint>
 
 namespace AudioCore::Renderer {
 /**

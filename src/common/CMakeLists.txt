@@ -45,3 +45,5 @@ endif()
 
 target_link_libraries(common PUBLIC stb::headers Boost::headers fmt::fmt Threads::Threads)
 target_link_libraries(common PRIVATE zstd::zstd ${CMAKE_DL_LIBS})
+
+nxemu_check_format(common)

@@ -12,7 +12,7 @@
 #include <utility>
 #include <vector>
 
-#include "yuzu_common/common_types.h"
+#include <cstdint>
 #include "yuzu_video_core/vulkan_common/vulkan.h"
 #include "yuzu_video_core/vulkan_common/physical_devices.h" // needs the Vulkan options above
 
@@ -34,7 +34,7 @@ template <typename T>
 class Span {
 public:
     using value_type = T;
-    using size_type = u32;
+    using size_type = uint32_t;
     using difference_type = std::ptrdiff_t;
     using reference = const T&;
     using const_reference = const T&;
@@ -69,8 +69,8 @@ public:
 
     /// Returns the number of elements in the span.
     /// @note Returns a 32 bits integer because most Vulkan functions expect this type.
-    constexpr u32 size() const noexcept {
-        return static_cast<u32>(num);
+    constexpr uint32_t size() const noexcept {
+        return static_cast<uint32_t>(num);
     }
 
     /// Returns true when the span is empty.
@@ -601,7 +601,7 @@ class Instance : public Handle<VkInstance, NoOwner, InstanceDispatch> {
 public:
     /// Creates a Vulkan instance.
     /// @throw Exception on initialization error.
-    static Instance Create(u32 version, Span<const char*> layers, Span<const char*> extensions,
+    static Instance Create(uint32_t version, Span<const char*> layers, Span<const char*> extensions,
                            InstanceDispatch& dispatch, const void* next = nullptr);
 
     /// Enumerates physical devices.
@@ -685,7 +685,7 @@ private:
 class Buffer {
 public:
     explicit Buffer(VkBuffer handle_, VkDevice owner_, VmaAllocator allocator_,
-                    VmaAllocation allocation_, std::span<u8> mapped_, bool is_coherent_,
+                    VmaAllocation allocation_, std::span<uint8_t> mapped_, bool is_coherent_,
                     const DeviceDispatch& dld_) noexcept
         : handle{handle_}, owner{owner_}, allocator{allocator_},
           allocation{allocation_}, mapped{mapped_}, is_coherent{is_coherent_}, dld{&dld_} {}
@@ -729,11 +729,11 @@ public:
     }
 
     /// Returns the host mapped memory, an empty span otherwise.
-    std::span<u8> Mapped() noexcept {
+    std::span<uint8_t> Mapped() noexcept {
         return mapped;
     }
 
-    std::span<const u8> Mapped() const noexcept {
+    std::span<const uint8_t> Mapped() const noexcept {
         return mapped;
     }
 
@@ -759,7 +759,7 @@ private:
     VkDevice owner = nullptr;
     VmaAllocator allocator = nullptr;
     VmaAllocation allocation = nullptr;
-    std::span<u8> mapped = {};
+    std::span<uint8_t> mapped = {};
     bool is_coherent = false;
     const DeviceDispatch* dld = nullptr;
 };
@@ -816,10 +816,10 @@ public:
     /// Set object name.
     void SetObjectNameEXT(const char* name) const;
 
-    u8* Map(VkDeviceSize offset, VkDeviceSize size) const {
+    uint8_t* Map(VkDeviceSize offset, VkDeviceSize size) const {
         void* data;
         Check(dld->vkMapMemory(owner, handle, offset, size, 0, &data));
-        return static_cast<u8*>(data);
+        return static_cast<uint8_t*>(data);
     }
 
     void Unmap() const noexcept {
@@ -834,7 +834,7 @@ public:
     /// Set object name.
     void SetObjectNameEXT(const char* name) const;
 
-    VkResult Wait(u64 timeout = std::numeric_limits<u64>::max()) const noexcept {
+    VkResult Wait(uint64_t timeout = std::numeric_limits<uint64_t>::max()) const noexcept {
         return dld->vkWaitForFences(owner, 1, &handle, true, timeout);
     }
 
@@ -926,8 +926,8 @@ public:
     /// Set object name.
     void SetObjectNameEXT(const char* name) const;
 
-    [[nodiscard]] u64 GetCounter() const {
-        u64 value;
+    [[nodiscard]] uint64_t GetCounter() const {
+        uint64_t value;
         Check(dld->vkGetSemaphoreCounterValue(owner, handle, &value));
         return value;
     }
@@ -939,7 +939,7 @@ public:
      * @param timeout Time in nanoseconds to timeout
      * @return        True on successful wait, false on timeout
      */
-    bool Wait(u64 value, u64 timeout = std::numeric_limits<u64>::max()) const {
+    bool Wait(uint64_t value, uint64_t timeout = std::numeric_limits<uint64_t>::max()) const {
         const VkSemaphoreWaitInfo wait_info{
             .sType = VK_STRUCTURE_TYPE_SEMAPHORE_WAIT_INFO,
             .pNext = nullptr,
@@ -968,7 +968,7 @@ public:
                          Span<const char*> enabled_extensions, const void* next,
                          DeviceDispatch& dispatch);
 
-    Queue GetQueue(u32 family_index) const noexcept;
+    Queue GetQueue(uint32_t family_index) const noexcept;
 
     BufferView CreateBufferView(const VkBufferViewCreateInfo& ci) const;
 
@@ -1027,7 +1027,7 @@ public:
         VkPipeline pipeline) const;
 
     std::vector<VkPipelineExecutableStatisticKHR> GetPipelineExecutableStatisticsKHR(
-        VkPipeline pipeline, u32 executable_index) const;
+        VkPipeline pipeline, uint32_t executable_index) const;
 
     void UpdateDescriptorSets(Span<VkWriteDescriptorSet> writes,
                               Span<VkCopyDescriptorSet> copies) const noexcept;
@@ -1037,8 +1037,8 @@ public:
         dld->vkUpdateDescriptorSetWithTemplate(handle, set, update_template, data);
     }
 
-    VkResult AcquireNextImageKHR(VkSwapchainKHR swapchain, u64 timeout, VkSemaphore semaphore,
-                                 VkFence fence, u32* image_index) const noexcept {
+    VkResult AcquireNextImageKHR(VkSwapchainKHR swapchain, uint64_t timeout, VkSemaphore semaphore,
+                                 VkFence fence, uint32_t* image_index) const noexcept {
         return dld->vkAcquireNextImageKHR(handle, swapchain, timeout, semaphore, fence,
                                           image_index);
     }
@@ -1047,11 +1047,11 @@ public:
         return dld->vkDeviceWaitIdle(handle);
     }
 
-    void ResetQueryPool(VkQueryPool query_pool, u32 first, u32 count) const noexcept {
+    void ResetQueryPool(VkQueryPool query_pool, uint32_t first, uint32_t count) const noexcept {
         dld->vkResetQueryPool(handle, query_pool, first, count);
     }
 
-    VkResult GetQueryResults(VkQueryPool query_pool, u32 first, u32 count, std::size_t data_size,
+    VkResult GetQueryResults(VkQueryPool query_pool, uint32_t first, uint32_t count, std::size_t data_size,
                              void* data, VkDeviceSize stride,
                              VkQueryResultFlags flags) const noexcept {
         return dld->vkGetQueryPoolResults(handle, query_pool, first, count, data_size, data, stride,
@@ -1087,7 +1087,7 @@ public:
 
     std::vector<VkPhysicalDeviceToolProperties> GetPhysicalDeviceToolProperties() const;
 
-    bool GetSurfaceSupportKHR(u32 queue_family_index, VkSurfaceKHR) const;
+    bool GetSurfaceSupportKHR(uint32_t queue_family_index, VkSurfaceKHR) const;
 
     VkSurfaceCapabilitiesKHR GetSurfaceCapabilitiesKHR(VkSurfaceKHR) const;
 
@@ -1135,26 +1135,26 @@ public:
         dld->vkCmdEndRenderPass(handle);
     }
 
-    void BeginQuery(VkQueryPool query_pool, u32 query, VkQueryControlFlags flags) const noexcept {
+    void BeginQuery(VkQueryPool query_pool, uint32_t query, VkQueryControlFlags flags) const noexcept {
         dld->vkCmdBeginQuery(handle, query_pool, query, flags);
     }
 
-    void WriteTimestamp(VkPipelineStageFlagBits stage, VkQueryPool pool, u32 query) const noexcept {
+    void WriteTimestamp(VkPipelineStageFlagBits stage, VkQueryPool pool, uint32_t query) const noexcept {
         dld->vkCmdWriteTimestamp(handle, stage, pool, query);
     }
 
-    void EndQuery(VkQueryPool query_pool, u32 query) const noexcept {
+    void EndQuery(VkQueryPool query_pool, uint32_t query) const noexcept {
         dld->vkCmdEndQuery(handle, query_pool, query);
     }
 
-    void BindDescriptorSets(VkPipelineBindPoint bind_point, VkPipelineLayout layout, u32 first,
-                            Span<VkDescriptorSet> sets, Span<u32> dynamic_offsets) const noexcept {
+    void BindDescriptorSets(VkPipelineBindPoint bind_point, VkPipelineLayout layout, uint32_t first,
+                            Span<VkDescriptorSet> sets, Span<uint32_t> dynamic_offsets) const noexcept {
         dld->vkCmdBindDescriptorSets(handle, bind_point, layout, first, sets.size(), sets.data(),
                                      dynamic_offsets.size(), dynamic_offsets.data());
     }
 
     void PushDescriptorSetWithTemplateKHR(VkDescriptorUpdateTemplate update_template,
-                                          VkPipelineLayout layout, u32 set,
+                                          VkPipelineLayout layout, uint32_t set,
                                           const void* data) const noexcept {
         dld->vkCmdPushDescriptorSetWithTemplateKHR(handle, update_template, layout, set, data);
     }
@@ -1168,58 +1168,58 @@ public:
         dld->vkCmdBindIndexBuffer(handle, buffer, offset, index_type);
     }
 
-    void BindVertexBuffers(u32 first, u32 count, const VkBuffer* buffers,
+    void BindVertexBuffers(uint32_t first, uint32_t count, const VkBuffer* buffers,
                            const VkDeviceSize* offsets) const noexcept {
         dld->vkCmdBindVertexBuffers(handle, first, count, buffers, offsets);
     }
 
-    void BindVertexBuffer(u32 binding, VkBuffer buffer, VkDeviceSize offset) const noexcept {
+    void BindVertexBuffer(uint32_t binding, VkBuffer buffer, VkDeviceSize offset) const noexcept {
         BindVertexBuffers(binding, 1, &buffer, &offset);
     }
 
-    void Draw(u32 vertex_count, u32 instance_count, u32 first_vertex,
-              u32 first_instance) const noexcept {
+    void Draw(uint32_t vertex_count, uint32_t instance_count, uint32_t first_vertex,
+              uint32_t first_instance) const noexcept {
         dld->vkCmdDraw(handle, vertex_count, instance_count, first_vertex, first_instance);
     }
 
-    void DrawIndexed(u32 index_count, u32 instance_count, u32 first_index, u32 vertex_offset,
-                     u32 first_instance) const noexcept {
+    void DrawIndexed(uint32_t index_count, uint32_t instance_count, uint32_t first_index, uint32_t vertex_offset,
+                     uint32_t first_instance) const noexcept {
         dld->vkCmdDrawIndexed(handle, index_count, instance_count, first_index, vertex_offset,
                               first_instance);
     }
 
-    void DrawMultiIndexed(const VkMultiDrawIndexedInfoEXT* draws, u32 count, u32 instances,
-                          u32 first_instance) const noexcept {
+    void DrawMultiIndexed(const VkMultiDrawIndexedInfoEXT* draws, uint32_t count, uint32_t instances,
+                          uint32_t first_instance) const noexcept {
         dld->vkCmdDrawMultiIndexedEXT(handle, count, draws, instances, first_instance,
                                       sizeof(VkMultiDrawIndexedInfoEXT), nullptr);
     }
 
-    void DrawIndirect(VkBuffer src_buffer, VkDeviceSize src_offset, u32 draw_count,
-                      u32 stride) const noexcept {
+    void DrawIndirect(VkBuffer src_buffer, VkDeviceSize src_offset, uint32_t draw_count,
+                      uint32_t stride) const noexcept {
         dld->vkCmdDrawIndirect(handle, src_buffer, src_offset, draw_count, stride);
     }
 
-    void DrawIndexedIndirect(VkBuffer src_buffer, VkDeviceSize src_offset, u32 draw_count,
-                             u32 stride) const noexcept {
+    void DrawIndexedIndirect(VkBuffer src_buffer, VkDeviceSize src_offset, uint32_t draw_count,
+                             uint32_t stride) const noexcept {
         dld->vkCmdDrawIndexedIndirect(handle, src_buffer, src_offset, draw_count, stride);
     }
 
     void DrawIndirectCount(VkBuffer src_buffer, VkDeviceSize src_offset, VkBuffer count_buffer,
-                           VkDeviceSize count_offset, u32 draw_count, u32 stride) const noexcept {
+                           VkDeviceSize count_offset, uint32_t draw_count, uint32_t stride) const noexcept {
         dld->vkCmdDrawIndirectCount(handle, src_buffer, src_offset, count_buffer, count_offset,
                                     draw_count, stride);
     }
 
     void DrawIndexedIndirectCount(VkBuffer src_buffer, VkDeviceSize src_offset,
-                                  VkBuffer count_buffer, VkDeviceSize count_offset, u32 draw_count,
-                                  u32 stride) const noexcept {
+                                  VkBuffer count_buffer, VkDeviceSize count_offset, uint32_t draw_count,
+                                  uint32_t stride) const noexcept {
         dld->vkCmdDrawIndexedIndirectCount(handle, src_buffer, src_offset, count_buffer,
                                            count_offset, draw_count, stride);
     }
 
-    void DrawIndirectByteCountEXT(u32 instance_count, u32 first_instance, VkBuffer counter_buffer,
-                                  VkDeviceSize counter_buffer_offset, u32 counter_offset,
-                                  u32 stride) {
+    void DrawIndirectByteCountEXT(uint32_t instance_count, uint32_t first_instance, VkBuffer counter_buffer,
+                                  VkDeviceSize counter_buffer_offset, uint32_t counter_offset,
+                                  uint32_t stride) {
         dld->vkCmdDrawIndirectByteCountEXT(handle, instance_count, first_instance, counter_buffer,
                                            counter_buffer_offset, counter_offset, stride);
     }
@@ -1248,7 +1248,7 @@ public:
                                regions.data());
     }
 
-    void Dispatch(u32 x, u32 y, u32 z) const noexcept {
+    void Dispatch(uint32_t x, uint32_t y, uint32_t z) const noexcept {
         dld->vkCmdDispatch(handle, x, y, z);
     }
 
@@ -1312,7 +1312,7 @@ public:
                                     regions.data());
     }
 
-    void CopyQueryPoolResults(VkQueryPool query_pool, u32 first_query, u32 query_count,
+    void CopyQueryPoolResults(VkQueryPool query_pool, uint32_t first_query, uint32_t query_count,
                               VkBuffer dst_buffer, VkDeviceSize dst_offset, VkDeviceSize stride,
                               VkQueryResultFlags flags) const noexcept {
         dld->vkCmdCopyQueryPoolResults(handle, query_pool, first_query, query_count, dst_buffer,
@@ -1320,11 +1320,11 @@ public:
     }
 
     void FillBuffer(VkBuffer dst_buffer, VkDeviceSize dst_offset, VkDeviceSize size,
-                    u32 data) const noexcept {
+                    uint32_t data) const noexcept {
         dld->vkCmdFillBuffer(handle, dst_buffer, dst_offset, size, data);
     }
 
-    void PushConstants(VkPipelineLayout layout, VkShaderStageFlags flags, u32 offset, u32 size,
+    void PushConstants(VkPipelineLayout layout, VkShaderStageFlags flags, uint32_t offset, uint32_t size,
                        const void* values) const noexcept {
         dld->vkCmdPushConstants(handle, layout, flags, offset, size, values);
     }
@@ -1333,14 +1333,14 @@ public:
     void PushConstants(VkPipelineLayout layout, VkShaderStageFlags flags,
                        const T& data) const noexcept {
         static_assert(std::is_trivially_copyable_v<T>, "<data> is not trivially copyable");
-        dld->vkCmdPushConstants(handle, layout, flags, 0, static_cast<u32>(sizeof(T)), &data);
+        dld->vkCmdPushConstants(handle, layout, flags, 0, static_cast<uint32_t>(sizeof(T)), &data);
     }
 
-    void SetViewport(u32 first, Span<VkViewport> viewports) const noexcept {
+    void SetViewport(uint32_t first, Span<VkViewport> viewports) const noexcept {
         dld->vkCmdSetViewport(handle, first, viewports.size(), viewports.data());
     }
 
-    void SetScissor(u32 first, Span<VkRect2D> scissors) const noexcept {
+    void SetScissor(uint32_t first, Span<VkRect2D> scissors) const noexcept {
         dld->vkCmdSetScissor(handle, first, scissors.size(), scissors.data());
     }
 
@@ -1348,15 +1348,15 @@ public:
         dld->vkCmdSetBlendConstants(handle, blend_constants);
     }
 
-    void SetStencilCompareMask(VkStencilFaceFlags face_mask, u32 compare_mask) const noexcept {
+    void SetStencilCompareMask(VkStencilFaceFlags face_mask, uint32_t compare_mask) const noexcept {
         dld->vkCmdSetStencilCompareMask(handle, face_mask, compare_mask);
     }
 
-    void SetStencilReference(VkStencilFaceFlags face_mask, u32 reference) const noexcept {
+    void SetStencilReference(VkStencilFaceFlags face_mask, uint32_t reference) const noexcept {
         dld->vkCmdSetStencilReference(handle, face_mask, reference);
     }
 
-    void SetStencilWriteMask(VkStencilFaceFlags face_mask, u32 write_mask) const noexcept {
+    void SetStencilWriteMask(VkStencilFaceFlags face_mask, uint32_t write_mask) const noexcept {
         dld->vkCmdSetStencilWriteMask(handle, face_mask, write_mask);
     }
 
@@ -1393,7 +1393,7 @@ public:
                              buffer_barriers.data(), image_barriers.size(), image_barriers.data());
     }
 
-    void BindVertexBuffers2EXT(u32 first_binding, u32 binding_count, const VkBuffer* buffers,
+    void BindVertexBuffers2EXT(uint32_t first_binding, uint32_t binding_count, const VkBuffer* buffers,
                                const VkDeviceSize* offsets, const VkDeviceSize* sizes,
                                const VkDeviceSize* strides) const noexcept {
         dld->vkCmdBindVertexBuffers2EXT(handle, first_binding, binding_count, buffers, offsets,
@@ -1452,15 +1452,15 @@ public:
         dld->vkCmdSetPatchControlPointsEXT(handle, patch_control_points);
     }
 
-    void SetColorWriteMaskEXT(u32 first, Span<VkColorComponentFlags> masks) const noexcept {
+    void SetColorWriteMaskEXT(uint32_t first, Span<VkColorComponentFlags> masks) const noexcept {
         dld->vkCmdSetColorWriteMaskEXT(handle, first, masks.size(), masks.data());
     }
 
-    void SetColorBlendEnableEXT(u32 first, Span<VkBool32> enables) const noexcept {
+    void SetColorBlendEnableEXT(uint32_t first, Span<VkBool32> enables) const noexcept {
         dld->vkCmdSetColorBlendEnableEXT(handle, first, enables.size(), enables.data());
     }
 
-    void SetColorBlendEquationEXT(u32 first,
+    void SetColorBlendEquationEXT(uint32_t first,
                                   Span<VkColorBlendEquationEXT> equations) const noexcept {
         dld->vkCmdSetColorBlendEquationEXT(handle, first, equations.size(), equations.data());
     }
@@ -1489,20 +1489,20 @@ public:
                                     attributes.data());
     }
 
-    void BindTransformFeedbackBuffersEXT(u32 first, u32 count, const VkBuffer* buffers,
+    void BindTransformFeedbackBuffersEXT(uint32_t first, uint32_t count, const VkBuffer* buffers,
                                          const VkDeviceSize* offsets,
                                          const VkDeviceSize* sizes) const noexcept {
         dld->vkCmdBindTransformFeedbackBuffersEXT(handle, first, count, buffers, offsets, sizes);
     }
 
-    void BeginTransformFeedbackEXT(u32 first_counter_buffer, u32 counter_buffers_count,
+    void BeginTransformFeedbackEXT(uint32_t first_counter_buffer, uint32_t counter_buffers_count,
                                    const VkBuffer* counter_buffers,
                                    const VkDeviceSize* counter_buffer_offsets) const noexcept {
         dld->vkCmdBeginTransformFeedbackEXT(handle, first_counter_buffer, counter_buffers_count,
                                             counter_buffers, counter_buffer_offsets);
     }
 
-    void EndTransformFeedbackEXT(u32 first_counter_buffer, u32 counter_buffers_count,
+    void EndTransformFeedbackEXT(uint32_t first_counter_buffer, uint32_t counter_buffers_count,
                                  const VkBuffer* counter_buffers,
                                  const VkDeviceSize* counter_buffer_offsets) const noexcept {
         dld->vkCmdEndTransformFeedbackEXT(handle, first_counter_buffer, counter_buffers_count,
@@ -1537,7 +1537,7 @@ private:
     const DeviceDispatch* dld;
 };
 
-u32 AvailableVersion(const InstanceDispatch& dld) noexcept;
+uint32_t AvailableVersion(const InstanceDispatch& dld) noexcept;
 
 std::optional<std::vector<VkExtensionProperties>> EnumerateInstanceExtensionProperties(
     const InstanceDispatch& dld);

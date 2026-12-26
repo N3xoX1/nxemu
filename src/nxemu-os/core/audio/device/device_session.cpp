@@ -21,15 +21,15 @@ constexpr auto INCREMENT_TIME{5ms};
 DeviceSession::DeviceSession(Core::System& system_)
     : system{system_}, thread_event{Core::Timing::CreateEvent(
                            "AudioOutSampleTick",
-                           [this](s64 time, std::chrono::nanoseconds) { return ThreadFunc(); })} {}
+                           [this](int64_t time, std::chrono::nanoseconds) { return ThreadFunc(); })} {}
 
 DeviceSession::~DeviceSession() {
     Finalize();
 }
 
 Result DeviceSession::Initialize(std::string_view name_, SampleFormat sample_format_,
-                                 u16 channel_count_, size_t session_id_, Kernel::KProcess* handle_,
-                                 u64 applet_resource_user_id_, AudioStreamType type_) {
+                                 uint16_t channel_count_, size_t session_id_, Kernel::KProcess* handle_,
+                                 uint64_t applet_resource_user_id_, AudioStreamType type_) {
     if (stream) {
         Finalize();
     }
@@ -84,13 +84,13 @@ void DeviceSession::ClearBuffers() {
 
 void DeviceSession::AppendBuffers(std::span<const AudioBuffer> buffers) {
     for (const auto& buffer : buffers) {
-        const u64 frames{buffer.size / (channel_count * sizeof(s16))};
-        tmp_samples.resize_destructive(buffer.size / sizeof(s16));
+        const uint64_t frames{buffer.size / (channel_count * sizeof(int16_t))};
+        tmp_samples.resize_destructive(buffer.size / sizeof(int16_t));
         if (type == AudioStreamType::In) {
             stream->AppendBuffer(buffer.tag, frames, tmp_samples.data(), tmp_samples.size());
         } else {
-            Core::Memory::CpuGuestMemory<s16, ::GuestMemoryFlags::UnsafeRead> samples(
-                handle->GetCoreMemory(), buffer.samples, buffer.size / sizeof(s16));
+            Core::Memory::CpuGuestMemory<int16_t, ::GuestMemoryFlags::UnsafeRead> samples(
+                handle->GetCoreMemory(), buffer.samples, buffer.size / sizeof(int16_t));
             stream->AppendBuffer(buffer.tag, frames, samples.data(), samples.size());
         }
     }
@@ -98,7 +98,7 @@ void DeviceSession::AppendBuffers(std::span<const AudioBuffer> buffers) {
 
 void DeviceSession::ReleaseBuffer(const AudioBuffer& buffer) const {
     if (type == AudioStreamType::In) {
-        std::vector<s16> samples(buffer.size / sizeof(s16));
+        std::vector<int16_t> samples(buffer.size / sizeof(int16_t));
         stream->ReleaseBuffer(samples.data(), samples.size());
         handle->GetCoreMemory().WriteBlockUnsafe(buffer.samples, samples.data(), buffer.size);
     }
@@ -108,13 +108,13 @@ bool DeviceSession::IsBufferConsumed(const AudioBuffer& buffer) const {
     return played_sample_count >= buffer.end_timestamp;
 }
 
-void DeviceSession::SetVolume(f32 volume) const {
+void DeviceSession::SetVolume(float volume) const {
     if (stream) {
         stream->SetSystemVolume(volume);
     }
 }
 
-u64 DeviceSession::GetPlayedSampleCount() const {
+uint64_t DeviceSession::GetPlayedSampleCount() const {
     return played_sample_count;
 }
 
@@ -128,7 +128,7 @@ std::optional<std::chrono::nanoseconds> DeviceSession::ThreadFunc() {
     return std::nullopt;
 }
 
-void DeviceSession::SetRingSize(u32 ring_size) {
+void DeviceSession::SetRingSize(uint32_t ring_size) {
     stream->SetRingSize(ring_size);
 }
 

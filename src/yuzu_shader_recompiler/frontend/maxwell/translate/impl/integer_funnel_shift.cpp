@@ -2,12 +2,12 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 
 #include "common/bit_field.h"
-#include "yuzu_common/common_types.h"
+#include <cstdint>
 #include "yuzu_shader_recompiler/frontend/maxwell/translate/impl/impl.h"
 
 namespace Shader::Maxwell {
 namespace {
-enum class MaxShift : u64 {
+enum class MaxShift : uint64_t {
     U32,
     Undefined,
     U64,
@@ -25,17 +25,17 @@ IR::U64 PackedShift(IR::IREmitter& ir, const IR::U64& packed_int, const IR::U32&
     return ir.ShiftRightLogical(packed_int, safe_shift);
 }
 
-void SHF(TranslatorVisitor& v, u64 insn, const IR::U32& shift, const IR::U32& high_bits,
+void SHF(TranslatorVisitor& v, uint64_t insn, const IR::U32& shift, const IR::U32& high_bits,
          bool right_shift) {
     union {
-        u64 insn;
+        uint64_t insn;
         BitField<0, 8, IR::Reg> dest_reg;
         BitField<8, 8, IR::Reg> lo_bits_reg;
         BitField<37, 2, MaxShift> max_shift;
-        BitField<47, 1, u64> cc;
-        BitField<48, 1, u64> high;
-        BitField<49, 1, u64> x_mode;
-        BitField<50, 1, u64> wrap;
+        BitField<47, 1, uint64_t> cc;
+        BitField<48, 1, uint64_t> high;
+        BitField<49, 1, uint64_t> x_mode;
+        BitField<50, 1, uint64_t> wrap;
     } const shf{insn};
 
     if (shf.cc != 0) {
@@ -75,28 +75,28 @@ void SHF(TranslatorVisitor& v, u64 insn, const IR::U32& shift, const IR::U32& hi
 }
 
 // The amount is the 6 bits at 20-25. GetImm20 would also read bits 37-38, which hold MaxShift.
-IR::U32 ShiftImmediate(TranslatorVisitor& v, u64 insn) {
+IR::U32 ShiftImmediate(TranslatorVisitor& v, uint64_t insn) {
     union {
-        u64 insn;
-        BitField<20, 6, u64> amount;
+        uint64_t insn;
+        BitField<20, 6, uint64_t> amount;
     } const imm{insn};
-    return v.ir.Imm32(static_cast<u32>(imm.amount));
+    return v.ir.Imm32(static_cast<uint32_t>(imm.amount));
 }
 } // Anonymous namespace
 
-void TranslatorVisitor::SHF_l_reg(u64 insn) {
+void TranslatorVisitor::SHF_l_reg(uint64_t insn) {
     SHF(*this, insn, GetReg20(insn), GetReg39(insn), false);
 }
 
-void TranslatorVisitor::SHF_l_imm(u64 insn) {
+void TranslatorVisitor::SHF_l_imm(uint64_t insn) {
     SHF(*this, insn, ShiftImmediate(*this, insn), GetReg39(insn), false);
 }
 
-void TranslatorVisitor::SHF_r_reg(u64 insn) {
+void TranslatorVisitor::SHF_r_reg(uint64_t insn) {
     SHF(*this, insn, GetReg20(insn), GetReg39(insn), true);
 }
 
-void TranslatorVisitor::SHF_r_imm(u64 insn) {
+void TranslatorVisitor::SHF_r_imm(uint64_t insn) {
     SHF(*this, insn, ShiftImmediate(*this, insn), GetReg39(insn), true);
 }
 

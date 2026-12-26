@@ -57,7 +57,7 @@ void PerfStats::EndGameFrame() {
         return;
     }
     const Clock::rep length = now - previous;
-    const u32 index = game_frame_times_written.load(std::memory_order_relaxed);
+    const uint32_t index = game_frame_times_written.load(std::memory_order_relaxed);
     game_frame_times[index % game_frame_times.size()].store(
         std::chrono::duration<float, std::milli>(Clock::duration{length}).count(),
         std::memory_order_relaxed);
@@ -81,12 +81,12 @@ void PerfStats::RestartGameFrames() {
     last_game_frame.store(0, std::memory_order_relaxed);
 }
 
-u32 PerfStats::GameFrameTimes(float* times, u32 max_count) {
+uint32_t PerfStats::GameFrameTimes(float* times, uint32_t max_count) {
     std::scoped_lock lock{object_mutex};
-    const u32 written = game_frame_times_written.load(std::memory_order_acquire);
-    const u32 count = std::min({written - game_frame_times_read, max_count,
-                                static_cast<u32>(game_frame_times.size())});
-    for (u32 i = 0; i < count; i++) {
+    const uint32_t written = game_frame_times_written.load(std::memory_order_acquire);
+    const uint32_t count = std::min({written - game_frame_times_read, max_count,
+                                static_cast<uint32_t>(game_frame_times.size())});
+    for (uint32_t i = 0; i < count; i++) {
         times[i] = game_frame_times[(written - count + i) % game_frame_times.size()].load(
             std::memory_order_relaxed);
     }

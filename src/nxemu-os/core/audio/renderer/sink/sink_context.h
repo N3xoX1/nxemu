@@ -6,7 +6,7 @@
 #include <span>
 
 #include "core/audio/renderer/sink/sink_info_base.h"
-#include "yuzu_common/common_types.h"
+#include <cstdint>
 
 namespace AudioCore::Renderer {
 /**
@@ -20,7 +20,7 @@ public:
      * @param sink_infos - Workbuffer for the sinks.
      * @param sink_count - Number of sinks in the buffer.
      */
-    void Initialize(std::span<SinkInfoBase> sink_infos, u32 sink_count);
+    void Initialize(std::span<SinkInfoBase> sink_infos, uint32_t sink_count);
 
     /**
      * Get a given index's info.
@@ -28,20 +28,20 @@ public:
      * @param index - Sink index to get.
      * @return The sink info base for the given index.
      */
-    SinkInfoBase* GetInfo(u32 index);
+    SinkInfoBase* GetInfo(uint32_t index);
 
     /**
      * Get the current number of sinks.
      *
      * @return The number of sinks.
      */
-    u32 GetCount() const;
+    uint32_t GetCount() const;
 
 private:
     /// Buffer of sink infos
     std::span<SinkInfoBase> sink_infos{};
     /// Number of sinks in the buffer
-    u32 sink_count{};
+    uint32_t sink_count{};
 };
 
 } // namespace AudioCore::Renderer

@@ -15,7 +15,7 @@
 namespace Core {
 
 namespace DramMemoryMap {
-enum : u64 {
+enum : uint64_t {
     Base = 0x80000000ULL,
     KernelReserveBase = Base + 0x60000,
     SlabHeapBase = KernelReserveBase + 0x85000,
@@ -71,8 +71,8 @@ public:
     }
 
     template <typename T>
-    PAddr GetRawPhysicalAddr(const T* ptr) const {
-        return static_cast<PAddr>(reinterpret_cast<uintptr_t>(ptr) -
+    uint64_t GetRawPhysicalAddr(const T* ptr) const {
+        return static_cast<uint64_t>(reinterpret_cast<uintptr_t>(ptr) -
                                   reinterpret_cast<uintptr_t>(buffer.BackingBasePointer()));
     }
 
@@ -89,19 +89,19 @@ public:
     }
 
     template <typename T>
-    T* GetPointerFromRaw(PAddr addr) {
+    T* GetPointerFromRaw(uint64_t addr) {
         return reinterpret_cast<T*>(buffer.BackingBasePointer() + addr);
     }
 
     template <typename T>
-    const T* GetPointerFromRaw(PAddr addr) const {
+    const T* GetPointerFromRaw(uint64_t addr) const {
         return reinterpret_cast<T*>(buffer.BackingBasePointer() + addr);
     }
 
     /// Guest memory the process working set counts more than once (see
     /// HostMemory::DuplicateResidentBytes). Measured every 10 s on a background thread while
     /// callers keep asking; the first calls return 0.
-    [[nodiscard]] u64 DuplicateResidentBytes();
+    [[nodiscard]] uint64_t DuplicateResidentBytes();
 
     Common::HostMemory buffer;
 
@@ -112,8 +112,8 @@ private:
 
     std::mutex trim_wake_mutex;
     std::condition_variable_any trim_wake_cv;
-    std::atomic<u64> duplicate_bytes{0};
-    std::atomic<s64> duplicate_asked_ms{0};
+    std::atomic<uint64_t> duplicate_bytes{0};
+    std::atomic<int64_t> duplicate_asked_ms{0};
     std::once_flag duplicate_start;
     std::mutex duplicate_wake_mutex;
     std::condition_variable_any duplicate_wake_cv;

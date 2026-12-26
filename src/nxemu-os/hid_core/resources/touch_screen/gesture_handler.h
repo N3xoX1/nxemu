@@ -14,10 +14,10 @@ public:
     GestureHandler();
     ~GestureHandler();
 
-    void SetTouchState(std::span<TouchState> touch_state, u32 count, s64 timestamp);
+    void SetTouchState(std::span<TouchState> touch_state, uint32_t count, int64_t timestamp);
 
     bool NeedsUpdate();
-    void UpdateGestureState(GestureState& next_state, s64 timestamp);
+    void UpdateGestureState(GestureState& next_state, int64_t timestamp);
 
 private:
     // Initializes new gesture
@@ -44,10 +44,10 @@ private:
     GestureProperties gesture{};
     GestureProperties last_gesture{};
     GestureState last_gesture_state{};
-    s64 last_update_timestamp{};
-    s64 last_tap_timestamp{};
-    f32 last_pan_time_difference{};
-    f32 time_difference{};
+    int64_t last_update_timestamp{};
+    int64_t last_tap_timestamp{};
+    float last_pan_time_difference{};
+    float time_difference{};
     bool force_update{true};
     bool enable_press_and_tap{false};
 };

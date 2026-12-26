@@ -3,17 +3,17 @@
 
 #pragma once
 
-#include "yuzu_common/common_types.h"
+#include <cstdint>
 
 namespace FileSys {
 
 struct ReadOption {
-    u32 value;
+    uint32_t value;
 
     static const ReadOption None;
 };
 
-enum ReadOptionFlag : u32 {
+enum ReadOptionFlag : uint32_t {
     ReadOptionFlag_None = (0 << 0),
 };
 
@@ -27,15 +27,15 @@ inline constexpr bool operator!=(const ReadOption& lhs, const ReadOption& rhs) {
     return !(lhs == rhs);
 }
 
-static_assert(sizeof(ReadOption) == sizeof(u32));
+static_assert(sizeof(ReadOption) == sizeof(uint32_t));
 
-enum WriteOptionFlag : u32 {
+enum WriteOptionFlag : uint32_t {
     WriteOptionFlag_None = (0 << 0),
     WriteOptionFlag_Flush = (1 << 0),
 };
 
 struct WriteOption {
-    u32 value;
+    uint32_t value;
 
     constexpr inline bool HasFlushFlag() const {
         return value & WriteOptionFlag_Flush;
@@ -56,7 +56,7 @@ inline constexpr bool operator!=(const WriteOption& lhs, const WriteOption& rhs)
     return !(lhs == rhs);
 }
 
-static_assert(sizeof(WriteOption) == sizeof(u32));
+static_assert(sizeof(WriteOption) == sizeof(uint32_t));
 
 struct FileHandle {
     void* handle;

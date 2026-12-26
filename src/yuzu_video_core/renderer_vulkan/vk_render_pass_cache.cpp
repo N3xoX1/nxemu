@@ -64,8 +64,8 @@ VkRenderPass RenderPassCache::Get(const RenderPassKey& key) {
     boost::container::static_vector<VkAttachmentDescription, 17> descriptions;
     std::array<VkAttachmentReference, 8> references{};
     std::array<VkAttachmentReference, 8> resolve_references{};
-    u32 num_attachments{};
-    u32 num_colors{};
+    uint32_t num_attachments{};
+    uint32_t num_colors{};
     for (size_t index = 0; index < key.color_formats.size(); ++index) {
         const PixelFormat format{key.color_formats[index]};
         const bool is_valid{format != PixelFormat::Invalid};
@@ -84,7 +84,7 @@ VkRenderPass RenderPassCache::Get(const RenderPassKey& key) {
                 description.loadOp = VK_ATTACHMENT_LOAD_OP_CLEAR;
             }
             descriptions.push_back(description);
-            num_attachments = static_cast<u32>(index + 1);
+            num_attachments = static_cast<uint32_t>(index + 1);
             ++num_colors;
         }
     }
@@ -112,7 +112,7 @@ VkRenderPass RenderPassCache::Get(const RenderPassKey& key) {
             const PixelFormat format{key.color_formats[index]};
             const bool valid{format != PixelFormat::Invalid};
             resolve_references[index] = VkAttachmentReference{
-                .attachment = valid ? static_cast<u32>(descriptions.size())
+                .attachment = valid ? static_cast<uint32_t>(descriptions.size())
                                     : VK_ATTACHMENT_UNUSED,
                 .layout = VK_IMAGE_LAYOUT_GENERAL,
             };
@@ -154,11 +154,11 @@ VkRenderPass RenderPassCache::Get(const RenderPassKey& key) {
         .sType = VK_STRUCTURE_TYPE_RENDER_PASS_CREATE_INFO,
         .pNext = nullptr,
         .flags = 0,
-        .attachmentCount = static_cast<u32>(descriptions.size()),
+        .attachmentCount = static_cast<uint32_t>(descriptions.size()),
         .pAttachments = descriptions.empty() ? nullptr : descriptions.data(),
         .subpassCount = 1,
         .pSubpasses = &subpass,
-        .dependencyCount = static_cast<u32>(dependencies.size()),
+        .dependencyCount = static_cast<uint32_t>(dependencies.size()),
         .pDependencies = dependencies.empty() ? nullptr : dependencies.data(),
     });
     return *pair->second;

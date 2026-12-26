@@ -27,7 +27,7 @@ bool BufferQueueCore::WaitForDequeueCondition(std::unique_lock<std::mutex>& lk) 
     return true;
 }
 
-s32 BufferQueueCore::GetMinUndequeuedBufferCountLocked(bool async) const {
+int32_t BufferQueueCore::GetMinUndequeuedBufferCountLocked(bool async) const {
     // If DequeueBuffer is allowed to error out, we don't have to add an extra buffer.
     if (!use_async_buffer) {
         return 0;
@@ -40,11 +40,11 @@ s32 BufferQueueCore::GetMinUndequeuedBufferCountLocked(bool async) const {
     return max_acquired_buffer_count;
 }
 
-s32 BufferQueueCore::GetMinMaxBufferCountLocked(bool async) const {
+int32_t BufferQueueCore::GetMinMaxBufferCountLocked(bool async) const {
     return GetMinUndequeuedBufferCountLocked(async);
 }
 
-s32 BufferQueueCore::GetMaxBufferCountLocked(bool async) const {
+int32_t BufferQueueCore::GetMaxBufferCountLocked(bool async) const {
     const auto min_buffer_count = GetMinMaxBufferCountLocked(async);
     auto max_buffer_count = std::max(default_max_buffer_count, min_buffer_count);
 
@@ -55,7 +55,7 @@ s32 BufferQueueCore::GetMaxBufferCountLocked(bool async) const {
 
     // Any buffers that are dequeued by the producer or sitting in the queue waiting to be consumed
     // need to have their slots preserved.
-    for (s32 slot = max_buffer_count; slot < BufferQueueDefs::NUM_BUFFER_SLOTS; ++slot) {
+    for (int32_t slot = max_buffer_count; slot < BufferQueueDefs::NUM_BUFFER_SLOTS; ++slot) {
         const auto state = slots[slot].buffer_state;
         if (state == BufferState::Queued || state == BufferState::Dequeued) {
             max_buffer_count = slot + 1;
@@ -65,12 +65,12 @@ s32 BufferQueueCore::GetMaxBufferCountLocked(bool async) const {
     return max_buffer_count;
 }
 
-s32 BufferQueueCore::GetPreallocatedBufferCountLocked() const {
-    return static_cast<s32>(std::count_if(slots.begin(), slots.end(),
+int32_t BufferQueueCore::GetPreallocatedBufferCountLocked() const {
+    return static_cast<int32_t>(std::count_if(slots.begin(), slots.end(),
                                           [](const auto& slot) { return slot.is_preallocated; }));
 }
 
-void BufferQueueCore::FreeBufferLocked(s32 slot) {
+void BufferQueueCore::FreeBufferLocked(int32_t slot) {
     LOG_DEBUG(Service_Nvnflinger, "slot {}", slot);
 
     slots[slot].graphic_buffer.reset();
@@ -88,7 +88,7 @@ void BufferQueueCore::FreeBufferLocked(s32 slot) {
 void BufferQueueCore::FreeAllBuffersLocked() {
     buffer_has_been_queued = false;
 
-    for (s32 slot = 0; slot < BufferQueueDefs::NUM_BUFFER_SLOTS; ++slot) {
+    for (int32_t slot = 0; slot < BufferQueueDefs::NUM_BUFFER_SLOTS; ++slot) {
         FreeBufferLocked(slot);
     }
 }

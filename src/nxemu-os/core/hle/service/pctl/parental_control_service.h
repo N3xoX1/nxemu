@@ -24,9 +24,9 @@ private:
     Result Initialize();
     Result CheckFreeCommunicationPermission();
     Result ConfirmLaunchApplicationPermission(InBuffer<BufferAttr_HipcPointer> restriction_bitset,
-                                              u64 nacp_flag, u64 application_id);
+                                              uint64_t nacp_flag, uint64_t application_id);
     Result ConfirmResumeApplicationPermission(InBuffer<BufferAttr_HipcPointer> restriction_bitset,
-                                              u64 nacp_flag, u64 application_id);
+                                              uint64_t nacp_flag, uint64_t application_id);
     Result ConfirmSnsPostPermission();
     Result IsRestrictionTemporaryUnlocked(Out<bool> out_is_temporary_unlocked);
     Result IsRestrictedSystemSettingsEntered(Out<bool> out_is_restricted_system_settings_entered);
@@ -34,12 +34,12 @@ private:
     Result EndFreeCommunication();
     Result IsFreeCommunicationAvailable();
     Result IsRestrictionEnabled(Out<bool> out_restriction_enabled);
-    Result GetSafetyLevel(Out<u32> out_safety_level);
+    Result GetSafetyLevel(Out<uint32_t> out_safety_level);
     Result GetCurrentSettings(Out<RestrictionSettings> out_settings);
-    Result GetFreeCommunicationApplicationListCount(Out<s32> out_count);
+    Result GetFreeCommunicationApplicationListCount(Out<int32_t> out_count);
     Result ConfirmStereoVisionRestrictionConfigurable();
     Result IsStereoVisionPermitted(Out<bool> out_is_permitted);
-    Result GetPinCodeLength(Out<s32> out_length);
+    Result GetPinCodeLength(Out<int32_t> out_length);
     Result IsPairingActive(Out<bool> out_is_pairing_active);
     Result GetSynchronizationEvent(OutCopyHandle<Kernel::KReadableEvent> out_event);
     Result StartPlayTimer();
@@ -51,16 +51,16 @@ private:
     Result GetPlayTimerEventToRequestSuspension(OutCopyHandle<Kernel::KReadableEvent> out_event);
     Result IsPlayTimerAlarmDisabled(Out<bool> out_play_timer_alarm_disabled);
     Result GetPlayTimerRemainingTimeDisplayInfo(Out<PlayTimerRemainingTimeDisplayInfo> out_info);
-    Result Unknown1460(u8 mode, Out<PlayTimerRemainingTimeDisplayInfo> out_info);
+    Result Unknown1460(uint8_t mode, Out<PlayTimerRemainingTimeDisplayInfo> out_info);
     Result GetUnlinkedEvent(OutCopyHandle<Kernel::KReadableEvent> out_event);
     Result GetStereoVisionRestriction(Out<bool> out_stereo_vision_restriction);
     Result SetStereoVisionRestriction(bool stereo_vision_restriction);
     Result ResetConfirmedStereoVisionPermission();
 
     struct States {
-        u64 current_tid{};
+        uint64_t current_tid{};
         ApplicationInfo application_info{};
-        u64 tid_from_event{};
+        uint64_t tid_from_event{};
         bool launch_time_valid{};
         bool is_suspended{};
         bool temporary_unlocked{};

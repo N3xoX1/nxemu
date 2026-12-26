@@ -20,7 +20,7 @@ IStorage::IStorage(Core::System& system_, std::shared_ptr<LibraryAppletStorage> 
     RegisterHandlers(functions);
 }
 
-IStorage::IStorage(Core::System& system_, std::vector<u8>&& data)
+IStorage::IStorage(Core::System& system_, std::vector<uint8_t>&& data)
     : IStorage(system_, CreateStorage(std::move(data))) {}
 
 IStorage::~IStorage() = default;
@@ -42,7 +42,7 @@ Result IStorage::OpenTransferStorage(
     R_SUCCEED();
 }
 
-std::vector<u8> IStorage::GetData() const {
+std::vector<uint8_t> IStorage::GetData() const {
     return m_impl->GetData();
 }
 

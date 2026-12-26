@@ -26,7 +26,8 @@
 #endif
 
 #include "yuzu_common/assert_format.h"
-#include "yuzu_common/common_types.h"
+#include <array>
+#include <cstdint>
 #include "common/expected.h"
 #include "yuzu_common/logging/log.h"
 #include "core/internal_network/network.h"
@@ -103,7 +104,7 @@ sockaddr TranslateFromSockAddrIn(SockAddrIn input) {
     return addr;
 }
 
-LINGER MakeLinger(bool enable, u32 linger_value) {
+LINGER MakeLinger(bool enable, uint32_t linger_value) {
     ASSERT(linger_value <= std::numeric_limits<u_short>::max());
 
     LINGER value;
@@ -165,7 +166,7 @@ Errno TranslateNativeError(int e, CallType call_type = CallType::Other) {
 
 using SOCKET = int;
 using WSAPOLLFD = pollfd;
-using ULONG = u64;
+using ULONG = uint64_t;
 
 constexpr SOCKET SOCKET_ERROR = -1;
 
@@ -196,12 +197,12 @@ void Finalize() {
 }
 
 void InterruptSocketOperations() {
-    u8 value = 0;
+    uint8_t value = 0;
     ASSERT(write(interrupt_pipe_fd[1], &value, sizeof(value)) == 1);
 }
 
 void AcknowledgeInterrupt() {
-    u8 value = 0;
+    uint8_t value = 0;
     ssize_t ret = read(interrupt_pipe_fd[0], &value, sizeof(value));
     if (ret != 1 && errno != EAGAIN && errno != EWOULDBLOCK) {
         LOG_ERROR(Network, "Failed to acknowledge interrupt on shutdown");
@@ -242,7 +243,7 @@ int closesocket(SOCKET fd) {
     return close(fd);
 }
 
-linger MakeLinger(bool enable, u32 linger_value) {
+linger MakeLinger(bool enable, uint32_t linger_value) {
     linger value;
     value.l_onoff = enable ? 1 : 0;
     value.l_linger = linger_value;
@@ -507,7 +508,7 @@ short TranslatePollEvents(PollEvents events) {
     result &= allowed_events;
 #endif
 
-    UNIMPLEMENTED_IF_MSG((u16)events != 0, "Unhandled guest events=0x{:x}", (u16)events);
+    UNIMPLEMENTED_IF_MSG((uint16_t)events != 0, "Unhandled guest events=0x{:x}", (uint16_t)events);
 
     return result;
 }
@@ -576,9 +577,9 @@ std::string IPv4AddressToString(IPv4Address ip_addr) {
     return std::string(buf.data());
 }
 
-u32 IPv4AddressToInteger(IPv4Address ip_addr) {
-    return static_cast<u32>(ip_addr[0]) << 24 | static_cast<u32>(ip_addr[1]) << 16 |
-           static_cast<u32>(ip_addr[2]) << 8 | static_cast<u32>(ip_addr[3]);
+uint32_t IPv4AddressToInteger(IPv4Address ip_addr) {
+    return static_cast<uint32_t>(ip_addr[0]) << 24 | static_cast<uint32_t>(ip_addr[1]) << 16 |
+           static_cast<uint32_t>(ip_addr[2]) << 8 | static_cast<uint32_t>(ip_addr[3]);
 }
 
 Common::Expected<std::vector<AddrInfo>, GetAddrInfoError> GetAddressInfo(
@@ -586,7 +587,7 @@ Common::Expected<std::vector<AddrInfo>, GetAddrInfoError> GetAddressInfo(
     addrinfo hints{};
     hints.ai_family = AF_INET; // Switch only supports IPv4.
     addrinfo* addrinfo;
-    s32 gai_err = getaddrinfo(host.c_str(), service.has_value() ? service->c_str() : nullptr,
+    int32_t gai_err = getaddrinfo(host.c_str(), service.has_value() ? service->c_str() : nullptr,
                               &hints, &addrinfo);
     if (gai_err != 0) {
         return Common::Unexpected(TranslateGetAddrInfoErrorFromNative(gai_err));
@@ -612,7 +613,7 @@ Common::Expected<std::vector<AddrInfo>, GetAddrInfoError> GetAddressInfo(
     return ret;
 }
 
-std::pair<s32, Errno> Poll(std::vector<PollFD>& pollfds, s32 timeout) {
+std::pair<int32_t, Errno> Poll(std::vector<PollFD>& pollfds, int32_t timeout) {
     const size_t num = pollfds.size();
 
     std::vector<WSAPOLLFD> host_pollfds(pollfds.size());
@@ -777,7 +778,7 @@ Errno Socket::Bind(SockAddrIn addr) {
     return GetAndLogLastError();
 }
 
-Errno Socket::Listen(s32 backlog) {
+Errno Socket::Listen(int32_t backlog) {
     if (listen(fd, backlog) != SOCKET_ERROR) {
         return Errno::SUCCESS;
     }
@@ -808,20 +809,20 @@ Errno Socket::Shutdown(ShutdownHow how) {
     return GetAndLogLastError();
 }
 
-std::pair<s32, Errno> Socket::Recv(int flags, std::span<u8> message) {
+std::pair<int32_t, Errno> Socket::Recv(int flags, std::span<uint8_t> message) {
     ASSERT(flags == 0);
     ASSERT(message.size() < static_cast<size_t>(std::numeric_limits<int>::max()));
 
     const auto result =
         recv(fd, reinterpret_cast<char*>(message.data()), static_cast<int>(message.size()), 0);
     if (result != SOCKET_ERROR) {
-        return {static_cast<s32>(result), Errno::SUCCESS};
+        return {static_cast<int32_t>(result), Errno::SUCCESS};
     }
 
     return {-1, GetAndLogLastError()};
 }
 
-std::pair<s32, Errno> Socket::RecvFrom(int flags, std::span<u8> message, SockAddrIn* addr) {
+std::pair<int32_t, Errno> Socket::RecvFrom(int flags, std::span<uint8_t> message, SockAddrIn* addr) {
     ASSERT(flags == 0);
     ASSERT(message.size() < static_cast<size_t>(std::numeric_limits<int>::max()));
 
@@ -836,13 +837,13 @@ std::pair<s32, Errno> Socket::RecvFrom(int flags, std::span<u8> message, SockAdd
         if (addr) {
             *addr = TranslateToSockAddrIn(addr_in, addrlen);
         }
-        return {static_cast<s32>(result), Errno::SUCCESS};
+        return {static_cast<int32_t>(result), Errno::SUCCESS};
     }
 
     return {-1, GetAndLogLastError()};
 }
 
-std::pair<s32, Errno> Socket::Send(std::span<const u8> message, int flags) {
+std::pair<int32_t, Errno> Socket::Send(std::span<const uint8_t> message, int flags) {
     ASSERT(message.size() < static_cast<size_t>(std::numeric_limits<int>::max()));
     ASSERT(flags == 0);
 
@@ -853,13 +854,13 @@ std::pair<s32, Errno> Socket::Send(std::span<const u8> message, int flags) {
     const auto result = send(fd, reinterpret_cast<const char*>(message.data()),
                              static_cast<int>(message.size()), native_flags);
     if (result != SOCKET_ERROR) {
-        return {static_cast<s32>(result), Errno::SUCCESS};
+        return {static_cast<int32_t>(result), Errno::SUCCESS};
     }
 
     return {-1, GetAndLogLastError(CallType::Send)};
 }
 
-std::pair<s32, Errno> Socket::SendTo(u32 flags, std::span<const u8> message,
+std::pair<int32_t, Errno> Socket::SendTo(uint32_t flags, std::span<const uint8_t> message,
                                      const SockAddrIn* addr) {
     ASSERT(flags == 0);
 
@@ -875,7 +876,7 @@ std::pair<s32, Errno> Socket::SendTo(u32 flags, std::span<const u8> message,
     const auto result = sendto(fd, reinterpret_cast<const char*>(message.data()),
                                static_cast<int>(message.size()), 0, to, to_len);
     if (result != SOCKET_ERROR) {
-        return {static_cast<s32>(result), Errno::SUCCESS};
+        return {static_cast<int32_t>(result), Errno::SUCCESS};
     }
 
     return {-1, GetAndLogLastError(CallType::Send)};
@@ -894,35 +895,35 @@ std::pair<Errno, Errno> Socket::GetPendingError() {
     return {TranslateNativeError(pending_err), getsockopt_err};
 }
 
-Errno Socket::SetLinger(bool enable, u32 linger) {
+Errno Socket::SetLinger(bool enable, uint32_t linger) {
     return SetSockOpt(fd, SO_LINGER, MakeLinger(enable, linger));
 }
 
 Errno Socket::SetReuseAddr(bool enable) {
-    return SetSockOpt<u32>(fd, SO_REUSEADDR, enable ? 1 : 0);
+    return SetSockOpt<uint32_t>(fd, SO_REUSEADDR, enable ? 1 : 0);
 }
 
 Errno Socket::SetKeepAlive(bool enable) {
-    return SetSockOpt<u32>(fd, SO_KEEPALIVE, enable ? 1 : 0);
+    return SetSockOpt<uint32_t>(fd, SO_KEEPALIVE, enable ? 1 : 0);
 }
 
 Errno Socket::SetBroadcast(bool enable) {
-    return SetSockOpt<u32>(fd, SO_BROADCAST, enable ? 1 : 0);
+    return SetSockOpt<uint32_t>(fd, SO_BROADCAST, enable ? 1 : 0);
 }
 
-Errno Socket::SetSndBuf(u32 value) {
+Errno Socket::SetSndBuf(uint32_t value) {
     return SetSockOpt(fd, SO_SNDBUF, value);
 }
 
-Errno Socket::SetRcvBuf(u32 value) {
+Errno Socket::SetRcvBuf(uint32_t value) {
     return SetSockOpt(fd, SO_RCVBUF, value);
 }
 
-Errno Socket::SetSndTimeo(u32 value) {
+Errno Socket::SetSndTimeo(uint32_t value) {
     return SetSockOpt(fd, SO_SNDTIMEO, value);
 }
 
-Errno Socket::SetRcvTimeo(u32 value) {
+Errno Socket::SetRcvTimeo(uint32_t value) {
     return SetSockOpt(fd, SO_RCVTIMEO, value);
 }
 

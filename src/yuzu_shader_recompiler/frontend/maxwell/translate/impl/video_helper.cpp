@@ -7,7 +7,7 @@
 namespace Shader::Maxwell {
 
 IR::U32 ExtractVideoOperandValue(IR::IREmitter& ir, const IR::U32& value, VideoWidth width,
-                                 u32 selector, bool is_signed) {
+                                 uint32_t selector, bool is_signed) {
     switch (width) {
     case VideoWidth::Byte:
     case VideoWidth::Unknown:

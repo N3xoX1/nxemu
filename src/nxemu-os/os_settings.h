@@ -8,7 +8,6 @@
 #include <cstdint>
 #include <string>
 #include <vector>
-#include <yuzu_common/common_types.h>
 
 struct OSSettings
 {
@@ -34,18 +33,18 @@ struct OSSettings
 
     // System
     Language language_index;
-    s32 region_setting;
-    s32 global_region_setting;
+    int32_t region_setting;
+    int32_t global_region_setting;
     TimeZone time_zone_index;
     MemoryLayout memory_layout_mode;
     MemoryLayout global_memory_layout_mode;
     bool custom_rtc_enabled;
-    s64 custom_rtc;
-    s64 custom_rtc_offset;
+    int64_t custom_rtc;
+    int64_t custom_rtc_offset;
     bool rng_seed_enabled;
-    u32 rng_seed;
+    uint32_t rng_seed;
     std::string device_name;
-    s32 current_user;
+    int32_t current_user;
     DockedMode use_docked_mode;
     DockedMode global_docked_mode;
     bool use_multi_core;
@@ -56,8 +55,8 @@ struct OSSettings
     bool global_native_zstd;
     bool use_speed_limit;
     bool uncapped_present;
-    u16 speed_limit;
-    u16 global_speed_limit;
+    uint16_t speed_limit;
+    uint16_t global_speed_limit;
 
     // Video
     bool use_reactive_flushing;

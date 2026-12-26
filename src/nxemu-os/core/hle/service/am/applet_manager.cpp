@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 
 #include "common/uuid.h"
-#include "yuzu_common/common_types.h"
+#include <cstdint>
 #include <nxemu-module-spec/base.h>
 #include "os_settings.h"
 #include "os_settings_identifiers.h"
@@ -24,11 +24,11 @@ namespace Service::AM {
 
 namespace {
 
-constexpr u32 LaunchParameterAccountPreselectedUserMagic = 0xC79497CA;
+constexpr uint32_t LaunchParameterAccountPreselectedUserMagic = 0xC79497CA;
 
 struct LaunchParameterAccountPreselectedUser {
-    u32 magic;
-    u32 is_account_selected;
+    uint32_t magic;
+    uint32_t is_account_selected;
     Common::UUID current_user;
     INSERT_PADDING_BYTES(0x70);
 };
@@ -50,7 +50,7 @@ void PushInShowQlaunch(Core::System& system, AppletStorageChannel& channel) {
         .system_tick = system.CoreTiming().GetClockTicks(),
     };
 
-    std::vector<u8> argument_data(sizeof(arguments));
+    std::vector<uint8_t> argument_data(sizeof(arguments));
     std::memcpy(argument_data.data(), &arguments, sizeof(arguments));
     channel.Push(std::make_shared<IStorage>(system, std::move(argument_data)));
 }
@@ -65,8 +65,8 @@ void PushInShowAlbum(Core::System& system, AppletStorageChannel& channel) {
         .system_tick = system.CoreTiming().GetClockTicks(),
     };
 
-    std::vector<u8> argument_data(sizeof(arguments));
-    std::vector<u8> settings_data{2};
+    std::vector<uint8_t> argument_data(sizeof(arguments));
+    std::vector<uint8_t> settings_data{2};
     std::memcpy(argument_data.data(), &arguments, sizeof(arguments));
     channel.Push(std::make_shared<IStorage>(system, std::move(argument_data)));
     channel.Push(std::make_shared<IStorage>(system, std::move(settings_data)));
@@ -88,7 +88,7 @@ void PushInShowSoftwareKeyboard(Core::System& system, AppletStorageChannel& chan
     const CommonArguments arguments{
         .arguments_version = CommonArgumentVersion::Version3,
         .size = CommonArgumentSize::Version3,
-        .library_version = static_cast<u32>(Frontend::SwkbdAppletVersion::Version524301),
+        .library_version = static_cast<uint32_t>(Frontend::SwkbdAppletVersion::Version524301),
         .theme_color = ThemeColor::BasicBlack,
         .play_startup_sound = true,
         .system_tick = system.CoreTiming().GetClockTicks(),
@@ -115,7 +115,7 @@ void PushInShowSoftwareKeyboard(Core::System& system, AppletStorageChannel& chan
         .use_utf8 = false,
         .use_blur_background = true,
         .initial_string_offset{},
-        .initial_string_length = static_cast<u32>(initial_string.size()),
+        .initial_string_length = static_cast<uint32_t>(initial_string.size()),
         .user_dictionary_offset{},
         .user_dictionary_entries{},
         .use_text_check = false,
@@ -123,9 +123,9 @@ void PushInShowSoftwareKeyboard(Core::System& system, AppletStorageChannel& chan
 
     Frontend::SwkbdConfigNew swkbd_config_new{};
 
-    std::vector<u8> argument_data(sizeof(arguments));
-    std::vector<u8> swkbd_data(sizeof(swkbd_config) + sizeof(swkbd_config_new));
-    std::vector<u8> work_buffer(swkbd_config.initial_string_length * sizeof(char16_t));
+    std::vector<uint8_t> argument_data(sizeof(arguments));
+    std::vector<uint8_t> swkbd_data(sizeof(swkbd_config) + sizeof(swkbd_config_new));
+    std::vector<uint8_t> work_buffer(swkbd_config.initial_string_length * sizeof(char16_t));
 
     std::memcpy(argument_data.data(), &arguments, sizeof(arguments));
     std::memcpy(swkbd_data.data(), &swkbd_config, sizeof(swkbd_config));
@@ -210,7 +210,7 @@ void AppletManager::CreateAndInsertByFrontendAppletParameters(
         ASSERT(uuid.has_value() && uuid->IsValid());
         lp.current_user = *uuid;
 
-        std::vector<u8> buffer(sizeof(LaunchParameterAccountPreselectedUser));
+        std::vector<uint8_t> buffer(sizeof(LaunchParameterAccountPreselectedUser));
         std::memcpy(buffer.data(), &lp, buffer.size());
 
         applet->preselected_user_launch_parameter.push_back(std::move(buffer));

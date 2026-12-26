@@ -25,19 +25,19 @@ namespace Service::Set
 
 namespace
 {
-constexpr u32 SETTINGS_VERSION{4u};
+constexpr uint32_t SETTINGS_VERSION{4u};
 constexpr auto SETTINGS_MAGIC = Common::MakeMagic('y', 'u', 'z', 'u', '_', 's', 'e', 't');
 struct SettingsHeader
 {
-    u64 magic;
-    u32 version;
-    u32 reserved;
+    uint64_t magic;
+    uint32_t version;
+    uint32_t reserved;
 };
 } // Anonymous namespace
 
 Result GetFirmwareVersionImpl(FirmwareVersionFormat & out_firmware, Core::System & system, GetFirmwareVersionType type)
 {
-    constexpr u64 FirmwareVersionSystemDataId = 0x0100000000000809;
+    constexpr uint64_t FirmwareVersionSystemDataId = 0x0100000000000809;
     ISystemloader & loader = system.GetSystemloader();
     IFileSystemController & fsc = loader.FileSystemController();
 
@@ -567,12 +567,12 @@ Result ISystemSettingsServer::SetAccountSettings(AccountSettings account_setting
 }
 
 Result ISystemSettingsServer::GetEulaVersions(
-    Out<s32> out_count, OutArray<EulaVersion, BufferAttr_HipcMapAlias> out_eula_versions)
+    Out<int32_t> out_count, OutArray<EulaVersion, BufferAttr_HipcMapAlias> out_eula_versions)
 {
     LOG_INFO(Service_SET, "called, elements={}", m_system_settings.eula_version_count);
 
     *out_count =
-        std::min(m_system_settings.eula_version_count, static_cast<s32>(out_eula_versions.size()));
+        std::min(m_system_settings.eula_version_count, static_cast<int32_t>(out_eula_versions.size()));
     memcpy(out_eula_versions.data(), m_system_settings.eula_versions.data(),
            static_cast<std::size_t>(*out_count) * sizeof(EulaVersion));
     R_SUCCEED();
@@ -585,7 +585,7 @@ Result ISystemSettingsServer::SetEulaVersions(
 
     ASSERT(eula_versions.size() <= m_system_settings.eula_versions.size());
 
-    m_system_settings.eula_version_count = static_cast<s32>(eula_versions.size());
+    m_system_settings.eula_version_count = static_cast<int32_t>(eula_versions.size());
     std::memcpy(m_system_settings.eula_versions.data(), eula_versions.data(),
                 eula_versions.size() * sizeof(EulaVersion));
     SetSaveNeeded();
@@ -633,11 +633,11 @@ Result ISystemSettingsServer::SetNotificationSettings(const NotificationSettings
     R_SUCCEED();
 }
 
-Result ISystemSettingsServer::GetAccountNotificationSettings(Out<s32> out_count, OutArray<AccountNotificationSettings, BufferAttr_HipcMapAlias> out_account_notification_settings)
+Result ISystemSettingsServer::GetAccountNotificationSettings(Out<int32_t> out_count, OutArray<AccountNotificationSettings, BufferAttr_HipcMapAlias> out_account_notification_settings)
 {
     LOG_INFO(Service_SET, "called, elements={}", m_system_settings.account_notification_settings_count);
 
-    *out_count = std::min(m_system_settings.account_notification_settings_count, static_cast<s32>(out_account_notification_settings.size()));
+    *out_count = std::min(m_system_settings.account_notification_settings_count, static_cast<int32_t>(out_account_notification_settings.size()));
     memcpy(out_account_notification_settings.data(), m_system_settings.account_notification_settings.data(), static_cast<std::size_t>(*out_count) * sizeof(AccountNotificationSettings));
 
     R_SUCCEED();
@@ -649,13 +649,13 @@ Result ISystemSettingsServer::SetAccountNotificationSettings(InArray<AccountNoti
 
     ASSERT(account_notification_settings.size() <= m_system_settings.account_notification_settings.size());
 
-    m_system_settings.account_notification_settings_count = static_cast<s32>(account_notification_settings.size());
+    m_system_settings.account_notification_settings_count = static_cast<int32_t>(account_notification_settings.size());
     std::memcpy(m_system_settings.account_notification_settings.data(), account_notification_settings.data(), account_notification_settings.size() * sizeof(AccountNotificationSettings));
     SetSaveNeeded();
     R_SUCCEED();
 }
 
-Result ISystemSettingsServer::GetVibrationMasterVolume(Out<f32> vibration_master_volume)
+Result ISystemSettingsServer::GetVibrationMasterVolume(Out<float> vibration_master_volume)
 {
     LOG_DEBUG(Service_SET, "called, vibration_master_volume={}", m_system_settings.vibration_master_volume);
 
@@ -663,7 +663,7 @@ Result ISystemSettingsServer::GetVibrationMasterVolume(Out<f32> vibration_master
     R_SUCCEED();
 }
 
-Result ISystemSettingsServer::SetVibrationMasterVolume(f32 vibration_master_volume)
+Result ISystemSettingsServer::SetVibrationMasterVolume(float vibration_master_volume)
 {
     LOG_INFO(Service_SET, "called, vibration_master_volume={}", vibration_master_volume);
 
@@ -675,33 +675,33 @@ Result ISystemSettingsServer::SetVibrationMasterVolume(f32 vibration_master_volu
 // FIXME: implement support for the real system_settings.ini
 
 template <typename T>
-static std::vector<u8> ToBytes(const T & value)
+static std::vector<uint8_t> ToBytes(const T & value)
 {
     static_assert(std::is_trivially_copyable_v<T>);
 
-    const auto * begin = reinterpret_cast<const u8 *>(&value);
+    const uint8_t * begin = reinterpret_cast<const uint8_t *>(&value);
     const auto * end = begin + sizeof(T);
 
-    return std::vector<u8>(begin, end);
+    return std::vector<uint8_t>(begin, end);
 }
 
-using Settings = std::map<std::string, std::map<std::string, std::vector<u8>, std::less<>>, std::less<>>;
+using Settings = std::map<std::string, std::map<std::string, std::vector<uint8_t>, std::less<>>, std::less<>>;
 
 static Settings GetSettings()
 {
     Settings ret;
 
     // AM
-    ret["hbloader"]["applet_heap_size"] = ToBytes(u64{0x0});
-    ret["hbloader"]["applet_heap_reservation_size"] = ToBytes(u64{0x8600000});
+    ret["hbloader"]["applet_heap_size"] = ToBytes(uint64_t{0x0});
+    ret["hbloader"]["applet_heap_reservation_size"] = ToBytes(uint64_t{0x8600000});
 
     // Time
-    ret["time"]["notify_time_to_fs_interval_seconds"] = ToBytes(s32{600});
+    ret["time"]["notify_time_to_fs_interval_seconds"] = ToBytes(int32_t{600});
     ret["time"]["standard_network_clock_sufficient_accuracy_minutes"] =
-        ToBytes(s32{43200}); // 30 days
-    ret["time"]["standard_steady_clock_rtc_update_interval_minutes"] = ToBytes(s32{5});
-    ret["time"]["standard_steady_clock_test_offset_minutes"] = ToBytes(s32{0});
-    ret["time"]["standard_user_clock_initial_year"] = ToBytes(s32{2023});
+        ToBytes(int32_t{43200}); // 30 days
+    ret["time"]["standard_steady_clock_rtc_update_interval_minutes"] = ToBytes(int32_t{5});
+    ret["time"]["standard_steady_clock_test_offset_minutes"] = ToBytes(int32_t{0});
+    ret["time"]["standard_user_clock_initial_year"] = ToBytes(int32_t{2023});
 
     // HID
     ret["hid"]["has_rail_interface"] = ToBytes(bool{true});
@@ -713,11 +713,11 @@ static Settings GetSettings()
     ret["hid_debug"]["emulate_mcu_hardware_error"] = ToBytes(bool{false});
     ret["hid_debug"]["enables_rail"] = ToBytes(bool{true});
     ret["hid_debug"]["emulate_firmware_update_failure"] = ToBytes(bool{false});
-    ret["hid_debug"]["failure_firmware_update"] = ToBytes(s32{0});
+    ret["hid_debug"]["failure_firmware_update"] = ToBytes(int32_t{0});
     ret["hid_debug"]["ble_disabled"] = ToBytes(bool{false});
     ret["hid_debug"]["dscale_disabled"] = ToBytes(bool{false});
     ret["hid_debug"]["force_handheld"] = ToBytes(bool{true});
-    ret["hid_debug"]["disabled_features_per_id"] = std::vector<u8>(0xa8);
+    ret["hid_debug"]["disabled_features_per_id"] = std::vector<uint8_t>(0xa8);
     ret["hid_debug"]["touch_firmware_auto_update_disabled"] = ToBytes(bool{false});
 
     // Mii
@@ -732,7 +732,7 @@ static Settings GetSettings()
     return ret;
 }
 
-Result ISystemSettingsServer::GetSettingsItemValueSize(Out<u64> out_size, InLargeData<SettingItemName, BufferAttr_HipcPointer> setting_category_buffer, InLargeData<SettingItemName, BufferAttr_HipcPointer> setting_name_buffer)
+Result ISystemSettingsServer::GetSettingsItemValueSize(Out<uint64_t> out_size, InLargeData<SettingItemName, BufferAttr_HipcPointer> setting_category_buffer, InLargeData<SettingItemName, BufferAttr_HipcPointer> setting_name_buffer)
 {
     const std::string setting_category{Common::StringFromBuffer(*setting_category_buffer)};
     const std::string setting_name{Common::StringFromBuffer(*setting_name_buffer)};
@@ -751,7 +751,7 @@ Result ISystemSettingsServer::GetSettingsItemValueSize(Out<u64> out_size, InLarg
     R_SUCCEED();
 }
 
-Result ISystemSettingsServer::GetSettingsItemValue(Out<u64> out_size, OutBuffer<BufferAttr_HipcMapAlias> out_data, InLargeData<SettingItemName, BufferAttr_HipcPointer> setting_category_buffer, InLargeData<SettingItemName, BufferAttr_HipcPointer> setting_name_buffer)
+Result ISystemSettingsServer::GetSettingsItemValue(Out<uint64_t> out_size, OutBuffer<BufferAttr_HipcMapAlias> out_data, InLargeData<SettingItemName, BufferAttr_HipcPointer> setting_category_buffer, InLargeData<SettingItemName, BufferAttr_HipcPointer> setting_name_buffer)
 {
     const std::string setting_category{Common::StringFromBuffer(*setting_category_buffer)};
     const std::string setting_name{Common::StringFromBuffer(*setting_name_buffer)};
@@ -1106,7 +1106,7 @@ Result ISystemSettingsServer::SetInitialLaunchSettings(InitialLaunchSettings ini
     R_SUCCEED();
 }
 
-Result ISystemSettingsServer::GetDeviceNickName(OutLargeData<std::array<u8, 0x80>, BufferAttr_HipcMapAlias> out_device_name)
+Result ISystemSettingsServer::GetDeviceNickName(OutLargeData<std::array<uint8_t, 0x80>, BufferAttr_HipcMapAlias> out_device_name)
 {
     LOG_DEBUG(Service_SET, "called");
 
@@ -1117,7 +1117,7 @@ Result ISystemSettingsServer::GetDeviceNickName(OutLargeData<std::array<u8, 0x80
     R_SUCCEED();
 }
 
-Result ISystemSettingsServer::SetDeviceNickName(InLargeData<std::array<u8, 0x80>, BufferAttr_HipcMapAlias> device_name_buffer)
+Result ISystemSettingsServer::SetDeviceNickName(InLargeData<std::array<uint8_t, 0x80>, BufferAttr_HipcMapAlias> device_name_buffer)
 {
     const std::string device_name = Common::StringFromBuffer(*device_name_buffer);
 
@@ -1127,9 +1127,9 @@ Result ISystemSettingsServer::SetDeviceNickName(InLargeData<std::array<u8, 0x80>
     R_SUCCEED();
 }
 
-Result ISystemSettingsServer::GetProductModel(Out<u32> out_product_model)
+Result ISystemSettingsServer::GetProductModel(Out<uint32_t> out_product_model)
 {
-    const u32 product_model = 1;
+    const uint32_t product_model = 1;
 
     LOG_WARNING(Service_SET, "(STUBBED) called, product_model={}", product_model);
 
@@ -1202,7 +1202,7 @@ Result ISystemSettingsServer::SetBatteryPercentageFlag(bool battery_percentage_f
     R_SUCCEED();
 }
 
-Result ISystemSettingsServer::SetExternalSteadyClockInternalOffset(s64 offset)
+Result ISystemSettingsServer::SetExternalSteadyClockInternalOffset(int64_t offset)
 {
     LOG_DEBUG(Service_SET, "called, external_steady_clock_internal_offset={}", offset);
 
@@ -1211,7 +1211,7 @@ Result ISystemSettingsServer::SetExternalSteadyClockInternalOffset(s64 offset)
     R_SUCCEED();
 }
 
-Result ISystemSettingsServer::GetExternalSteadyClockInternalOffset(Out<s64> out_offset)
+Result ISystemSettingsServer::GetExternalSteadyClockInternalOffset(Out<int64_t> out_offset)
 {
     LOG_DEBUG(Service_SET, "called, external_steady_clock_internal_offset={}", m_private_settings.external_steady_clock_internal_offset);
 
@@ -1219,7 +1219,7 @@ Result ISystemSettingsServer::GetExternalSteadyClockInternalOffset(Out<s64> out_
     R_SUCCEED();
 }
 
-Result ISystemSettingsServer::GetPushNotificationActivityModeOnSleep(Out<s32> out_push_notification_activity_mode_on_sleep)
+Result ISystemSettingsServer::GetPushNotificationActivityModeOnSleep(Out<int32_t> out_push_notification_activity_mode_on_sleep)
 {
     LOG_INFO(Service_SET, "called, push_notification_activity_mode_on_sleep={}", m_system_settings.push_notification_activity_mode_on_sleep);
 
@@ -1227,7 +1227,7 @@ Result ISystemSettingsServer::GetPushNotificationActivityModeOnSleep(Out<s32> ou
     R_SUCCEED();
 }
 
-Result ISystemSettingsServer::SetPushNotificationActivityModeOnSleep(s32 push_notification_activity_mode_on_sleep)
+Result ISystemSettingsServer::SetPushNotificationActivityModeOnSleep(int32_t push_notification_activity_mode_on_sleep)
 {
     LOG_INFO(Service_SET, "called, push_notification_activity_mode_on_sleep={}",
              push_notification_activity_mode_on_sleep);
@@ -1256,7 +1256,7 @@ Result ISystemSettingsServer::SetErrorReportSharePermission(ErrorReportSharePerm
     R_SUCCEED();
 }
 
-Result ISystemSettingsServer::GetAppletLaunchFlags(Out<u32> out_applet_launch_flag)
+Result ISystemSettingsServer::GetAppletLaunchFlags(Out<uint32_t> out_applet_launch_flag)
 {
     LOG_INFO(Service_SET, "called, applet_launch_flag={}", m_system_settings.applet_launch_flag);
 
@@ -1264,7 +1264,7 @@ Result ISystemSettingsServer::GetAppletLaunchFlags(Out<u32> out_applet_launch_fl
     R_SUCCEED();
 }
 
-Result ISystemSettingsServer::SetAppletLaunchFlags(u32 applet_launch_flag)
+Result ISystemSettingsServer::SetAppletLaunchFlags(uint32_t applet_launch_flag)
 {
     LOG_INFO(Service_SET, "called, applet_launch_flag={}", applet_launch_flag);
 
@@ -1359,7 +1359,7 @@ Result ISystemSettingsServer::SetPlatformRegion(PlatformRegion platform_region)
     R_SUCCEED();
 }
 
-Result ISystemSettingsServer::GetHomeMenuSchemeModel(Out<u32> out_home_menu_scheme_model)
+Result ISystemSettingsServer::GetHomeMenuSchemeModel(Out<uint32_t> out_home_menu_scheme_model)
 {
     LOG_WARNING(Service_SET, "(STUBBED) called");
 
@@ -1392,7 +1392,7 @@ Result ISystemSettingsServer::GetFieldTestingFlag(Out<bool> out_field_testing_fl
     R_SUCCEED();
 }
 
-Result ISystemSettingsServer::GetPanelCrcMode(Out<s32> out_panel_crc_mode)
+Result ISystemSettingsServer::GetPanelCrcMode(Out<int32_t> out_panel_crc_mode)
 {
     LOG_INFO(Service_SET, "called, panel_crc_mode={}", m_system_settings.panel_crc_mode);
 
@@ -1400,7 +1400,7 @@ Result ISystemSettingsServer::GetPanelCrcMode(Out<s32> out_panel_crc_mode)
     R_SUCCEED();
 }
 
-Result ISystemSettingsServer::SetPanelCrcMode(s32 panel_crc_mode)
+Result ISystemSettingsServer::SetPanelCrcMode(int32_t panel_crc_mode)
 {
     LOG_INFO(Service_SET, "called, panel_crc_mode={}", panel_crc_mode);
 
@@ -1410,7 +1410,7 @@ Result ISystemSettingsServer::SetPanelCrcMode(s32 panel_crc_mode)
 }
 
 Result ISystemSettingsServer::GetHttpAuthConfigs(
-    Out<s32> out_count, OutBuffer<BufferAttr_HipcMapAlias> out_configs)
+    Out<int32_t> out_count, OutBuffer<BufferAttr_HipcMapAlias> out_configs)
 {
     LOG_WARNING(Service_SET, "(STUBBED) called, buffer_size={}", out_configs.size());
 
@@ -1419,7 +1419,7 @@ Result ISystemSettingsServer::GetHttpAuthConfigs(
 }
 
 Result ISystemSettingsServer::GetAccountUserSettings(
-    Out<u32> out_count,
+    Out<uint32_t> out_count,
     OutLargeData<AccountUserSettings, BufferAttr_HipcMapAlias> out_settings)
 {
     LOG_WARNING(Service_SET, "(STUBBED) called");
@@ -1524,13 +1524,13 @@ void ISystemSettingsServer::SetSaveNeeded()
     m_save_needed = true;
 }
 
-Result ISystemSettingsServer::GetSettingsItemValueImpl(std::span<u8> out_value, u64 & out_size, const std::string & category, const std::string & name)
+Result ISystemSettingsServer::GetSettingsItemValueImpl(std::span<uint8_t> out_value, uint64_t & out_size, const std::string & category, const std::string & name)
 {
     auto settings{GetSettings()};
     R_UNLESS(settings.contains(category) && settings[category].contains(name), ResultUnknown);
 
     ASSERT_MSG(out_value.size() >= settings[category][name].size(), "Stored type is bigger than requested type");
-    out_size = std::min<u64>(settings[category][name].size(), out_value.size());
+    out_size = std::min<uint64_t>(settings[category][name].size(), out_value.size());
     std::memcpy(out_value.data(), settings[category][name].data(), out_size);
     R_SUCCEED();
 }

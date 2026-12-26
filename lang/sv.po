@@ -480,6 +480,24 @@ msgid "What decodes the videos of games."
 msgstr "Det som avkodar spelens videor."
 
 #: src/nxemu/ui/assets/advanced_dialog.rml
+msgid "Graphics library"
+msgstr "Grafikbibliotek"
+
+#: src/nxemu/ui/assets/advanced_dialog.rml
+#: src/android/app/src/main/jni/ui/ui_settings_pages.cpp
+msgid "Find NVN functions"
+msgstr "Hitta NVN-funktioner"
+
+#: src/nxemu/ui/assets/advanced_dialog.rml
+#: src/android/app/src/main/jni/ui/ui_settings_pages.cpp
+msgid "Looks for the functions of the game's graphics library when a game starts."
+msgstr "Letar efter funktionerna i spelets grafikbibliotek när ett spel startas."
+
+#: src/nxemu/ui/assets/advanced_dialog.rml
+msgid "Should stay on. The log lists the functions when its filter has Loader:Debug."
+msgstr "Bör vara på. Loggen listar funktionerna när dess filter innehåller Loader:Debug."
+
+#: src/nxemu/ui/assets/advanced_dialog.rml
 msgid "Threads and input"
 msgstr "Trådar och inmatning"
 
@@ -5242,3 +5260,26 @@ msgstr "Om det är avstängt kan spel och miniprogram använda internet."
 #: src/nxemu/ui/emulation/emulator_session.cpp
 msgid "The GPU stopped responding, so the game was stopped. Start the game again."
 msgstr "Grafikprocessorn slutade svara och spelet stoppades. Starta spelet igen."
+
+#: src/nxemu/ui/views/main_window.cpp
+msgid "&Crash Reports"
+msgstr "&Kraschrapporter"
+
+#: src/nxemu/ui/ui_application.cpp
+msgid "Crash Report"
+msgstr "Kraschrapport"
+
+#. %1 is a file name.
+#: src/nxemu/ui/ui_application.cpp
+msgid ""
+"NXEmu crashed last time and saved the report %1.\n"
+"\n"
+"The report stays on this computer. It can help to fix the problem if you send it with the log, but may contain personal data such as your user name.\n"
+"\n"
+"Open its folder?"
+msgstr ""
+"NXEmu kraschade förra gången och sparade rapporten %1.\n"
+"\n"
+"Rapporten stannar på den här datorn. Den kan hjälpa till att lösa problemet om du skickar den med loggen, men kan innehålla personuppgifter som ditt användarnamn.\n"
+"\n"
+"Öppna dess mapp?"

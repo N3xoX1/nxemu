@@ -15,8 +15,8 @@
 #include "nxemu-os/core/nce_direct_map.h"
 
 using Common::NceDirectMap;
-constexpr u64 KiB = 1024, MiB = 1024 * KiB, GiB = 1024 * MiB;
-constexpr u32 R = NceDirectMap::PermRead, W = NceDirectMap::PermWrite, X = NceDirectMap::PermExecute;
+constexpr uint64_t KiB = 1024, MiB = 1024 * KiB, GiB = 1024 * MiB;
+constexpr uint32_t R = NceDirectMap::PermRead, W = NceDirectMap::PermWrite, X = NceDirectMap::PermExecute;
 
 static int g_failures = 0;
 static void Check(bool ok, const std::string & what) {
@@ -24,7 +24,7 @@ static void Check(bool ok, const std::string & what) {
     g_failures += ok ? 0 : 1;
 }
 
-static int HostProt(u64 address) {
+static int HostProt(uint64_t address) {
     mach_vm_address_t a = address;
     mach_vm_size_t size = 0;
     vm_region_basic_info_data_64_t info{};
@@ -41,18 +41,18 @@ static sigjmp_buf g_jump;
 static void OnFault(int, siginfo_t *, void *) { siglongjmp(g_jump, 1); }
 
 // 0 = ok, 1 = faulted.
-static int TryRead(u64 address, u32 * out) {
+static int TryRead(uint64_t address, uint32_t * out) {
     if (sigsetjmp(g_jump, 1) != 0) {
         return 1;
     }
-    *out = *reinterpret_cast<volatile u32 *>(address);
+    *out = *reinterpret_cast<volatile uint32_t *>(address);
     return 0;
 }
-static int TryWrite(u64 address, u32 value) {
+static int TryWrite(uint64_t address, uint32_t value) {
     if (sigsetjmp(g_jump, 1) != 0) {
         return 1;
     }
-    *reinterpret_cast<volatile u32 *>(address) = value;
+    *reinterpret_cast<volatile uint32_t *>(address) = value;
     return 0;
 }
 
@@ -64,7 +64,7 @@ int main() {
     sigaction(SIGSEGV, &sa, nullptr);
 
     // Backing: Mach named memory entry, as HostMemory creates it.
-    const u64 backing_size = 256 * MiB;
+    const uint64_t backing_size = 256 * MiB;
     memory_object_size_t entry_size = backing_size;
     mach_port_t entry = MACH_PORT_NULL;
     if (mach_make_memory_entry_64(mach_task_self(), &entry_size, 0, MAP_MEM_NAMED_CREATE | VM_PROT_ALL, &entry,
@@ -75,9 +75,9 @@ int main() {
     mach_vm_address_t backing_addr = 0;
     mach_vm_map(mach_task_self(), &backing_addr, backing_size, 0, VM_FLAGS_ANYWHERE, entry, 0, FALSE,
                 VM_PROT_READ | VM_PROT_WRITE, VM_PROT_ALL, VM_INHERIT_NONE);
-    auto * backing = reinterpret_cast<u32 *>(backing_addr);
-    for (u64 i = 0; i < backing_size / 4; i += 1024) {
-        backing[i] = static_cast<u32>(i * 4); // each 4 KiB page starts with its offset
+    uint32_t * backing = reinterpret_cast<uint32_t *>(backing_addr);
+    for (uint64_t i = 0; i < backing_size / 4; i += 1024) {
+        backing[i] = static_cast<uint32_t>(i * 4); // each 4 KiB page starts with its offset
     }
 
     NceDirectMap map(entry);
@@ -92,15 +92,15 @@ int main() {
               ") GiB, high [448, 512) GiB");
     Check(map.Contains(w[0].start, w[0].end - w[0].start) &&
           !map.Contains(w[0].end - 0x1000, 0x2000) &&
-          !map.Contains(w[0].start, ~u64{0}) && !map.Contains(0x8000000, 0x1000),
+          !map.Contains(w[0].start, ~uint64_t{0}) && !map.Contains(0x8000000, 0x1000),
           "D0 exact bounds, integer overflow rejected, 32-bit addresses excluded");
-    const u64 base = w[0].start + 64 * MiB;
+    const uint64_t base = w[0].start + 64 * MiB;
 
     // D1: aligned contiguous backing -> direct, same contents, guest perm.
     map.Map(base, 0x100000, 64 * KiB, R | W);
-    u32 v = 0;
+    uint32_t v = 0;
     bool same = true;
-    for (u64 o = 0; o < 64 * KiB; o += 4 * KiB) {
+    for (uint64_t o = 0; o < 64 * KiB; o += 4 * KiB) {
         same &= TryRead(base + o, &v) == 0 && v == 0x100000 + o;
     }
     Check(same && HostProt(base) == (VM_PROT_READ | VM_PROT_WRITE), "D1 aligned backing: direct RW, exact contents");
@@ -183,17 +183,17 @@ int main() {
     // D8: exhaustive check of the rule on random host pages against a reference model.
     std::mt19937_64 rng(42);
     int mismatches = 0;
-    const u64 area = base + 16 * MiB;
+    const uint64_t area = base + 16 * MiB;
     for (int iteration = 0; iteration < 4000; iteration++) {
-        const u64 hp = area + (rng() % 256) * 16 * KiB;
-        u64 offs[4];
-        u32 perms[4];
+        const uint64_t hp = area + (rng() % 256) * 16 * KiB;
+        uint64_t offs[4];
+        uint32_t perms[4];
         bool mapped[4];
         const bool aligned = (rng() & 1) != 0;
-        const u64 block = (rng() % 1000) * 16 * KiB;
+        const uint64_t block = (rng() % 1000) * 16 * KiB;
         for (int i = 0; i < 4; i++) {
             mapped[i] = (rng() % 4) != 0;
-            perms[i] = static_cast<u32>(rng() % 8);
+            perms[i] = static_cast<uint32_t>(rng() % 8);
             offs[i] = aligned ? block + i * 4 * KiB : (rng() % 4000) * 4 * KiB;
             if (mapped[i]) {
                 map.Map(hp + i * 4 * KiB, offs[i], 4 * KiB, perms[i]);
@@ -203,11 +203,11 @@ int main() {
         }
         // Reference.
         bool any = false, direct = true;
-        u64 b = 0;
-        u32 u = 0;
+        uint64_t b = 0;
+        uint32_t u = 0;
         for (int i = 0; i < 4; i++) {
             if (!mapped[i]) continue;
-            const u64 pb = offs[i] - i * 4 * KiB;
+            const uint64_t pb = offs[i] - i * 4 * KiB;
             if (!any) b = pb;
             any = true;
             direct &= pb == b && pb % (16 * KiB) == 0;
@@ -234,11 +234,11 @@ int main() {
 
     // P1: cost of mapping 1 GiB of heap in 64 KiB calls and of 4 KiB calls (MapPhysicalMemory).
     using clk = std::chrono::steady_clock;
-    const u64 big = w[0].start + 2 * GiB;
+    const uint64_t big = w[0].start + 2 * GiB;
     auto t0 = clk::now();
-    for (u64 o = 0; o < 128 * MiB; o += 64 * KiB) map.Map(big + o, o, 64 * KiB, R | W);
+    for (uint64_t o = 0; o < 128 * MiB; o += 64 * KiB) map.Map(big + o, o, 64 * KiB, R | W);
     auto t1 = clk::now();
-    for (u64 o = 0; o < 128 * MiB; o += 4 * KiB) map.Map(big + 1 * GiB + o, o, 4 * KiB, R | W);
+    for (uint64_t o = 0; o < 128 * MiB; o += 4 * KiB) map.Map(big + 1 * GiB + o, o, 4 * KiB, R | W);
     auto t2 = clk::now();
     const double us64 = std::chrono::duration<double, std::micro>(t1 - t0).count() / (128 * MiB / (64 * KiB));
     const double us4 = std::chrono::duration<double, std::micro>(t2 - t1).count() / (128 * MiB / (4 * KiB));
@@ -255,12 +255,12 @@ int main() {
                 std::chrono::duration<double, std::micro>(t2 - t1).count() / 2000);
 
     // P3: native access speed on a direct mapped page vs the backing view.
-    volatile u64 * p = reinterpret_cast<volatile u64 *>(big);
-    volatile u64 * q = reinterpret_cast<volatile u64 *>(backing_addr);
+    volatile uint64_t * p = reinterpret_cast<volatile uint64_t *>(big);
+    volatile uint64_t * q = reinterpret_cast<volatile uint64_t *>(backing_addr);
     t0 = clk::now();
-    for (int r = 0; r < 20; r++) for (u64 i = 0; i < 16 * MiB / 8; i++) p[i] = p[i] + 1;
+    for (int r = 0; r < 20; r++) for (uint64_t i = 0; i < 16 * MiB / 8; i++) p[i] = p[i] + 1;
     t1 = clk::now();
-    for (int r = 0; r < 20; r++) for (u64 i = 0; i < 16 * MiB / 8; i++) q[i] = q[i] + 1;
+    for (int r = 0; r < 20; r++) for (uint64_t i = 0; i < 16 * MiB / 8; i++) q[i] = q[i] + 1;
     t2 = clk::now();
     std::printf("INFO P3 16 MiB sweep x20: window %.1f ms, backing view %.1f ms\n",
                 std::chrono::duration<double, std::milli>(t1 - t0).count(),

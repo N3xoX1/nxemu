@@ -30,7 +30,7 @@ class BufferQueueCore final {
     friend class BufferQueueConsumer;
 
 public:
-    static constexpr s32 INVALID_BUFFER_SLOT = BufferItem::INVALID_BUFFER_SLOT;
+    static constexpr int32_t INVALID_BUFFER_SLOT = BufferItem::INVALID_BUFFER_SLOT;
 
     BufferQueueCore();
     ~BufferQueueCore();
@@ -39,11 +39,11 @@ private:
     void SignalDequeueCondition();
     bool WaitForDequeueCondition(std::unique_lock<std::mutex>& lk);
 
-    s32 GetMinUndequeuedBufferCountLocked(bool async) const;
-    s32 GetMinMaxBufferCountLocked(bool async) const;
-    s32 GetMaxBufferCountLocked(bool async) const;
-    s32 GetPreallocatedBufferCountLocked() const;
-    void FreeBufferLocked(s32 slot);
+    int32_t GetMinUndequeuedBufferCountLocked(bool async) const;
+    int32_t GetMinMaxBufferCountLocked(bool async) const;
+    int32_t GetMaxBufferCountLocked(bool async) const;
+    int32_t GetPreallocatedBufferCountLocked() const;
+    void FreeBufferLocked(int32_t slot);
     void FreeAllBuffersLocked();
     bool StillTracking(const BufferItem& item) const;
     void WaitWhileAllocatingLocked() const;
@@ -53,26 +53,26 @@ private:
     bool is_abandoned{};
     bool consumer_controlled_by_app{};
     std::shared_ptr<IConsumerListener> consumer_listener;
-    u32 consumer_usage_bit{};
+    uint32_t consumer_usage_bit{};
     NativeWindowApi connected_api{NativeWindowApi::NoConnectedApi};
     std::shared_ptr<IProducerListener> connected_producer_listener;
     BufferQueueDefs::SlotsType slots{};
     std::vector<BufferItem> queue;
     std::atomic_bool has_queued_buffer{};
-    std::atomic<u32> producers_waiting_for_slot{};
-    s32 override_max_buffer_count{};
+    std::atomic<uint32_t> producers_waiting_for_slot{};
+    int32_t override_max_buffer_count{};
     std::condition_variable dequeue_condition;
     std::atomic<bool> dequeue_possible{};
     const bool use_async_buffer{}; // This is always disabled on HOS
     bool dequeue_buffer_cannot_block{};
     PixelFormat default_buffer_format{PixelFormat::Rgba8888};
-    u32 default_width{1};
-    u32 default_height{1};
-    s32 default_max_buffer_count{2};
-    const s32 max_acquired_buffer_count{}; // This is always zero on HOS
+    uint32_t default_width{1};
+    uint32_t default_height{1};
+    int32_t default_max_buffer_count{2};
+    const int32_t max_acquired_buffer_count{}; // This is always zero on HOS
     bool buffer_has_been_queued{};
-    u64 frame_counter{};
-    u32 transform_hint{};
+    uint64_t frame_counter{};
+    uint32_t transform_hint{};
     bool is_allocating{};
     mutable std::condition_variable_any is_allocating_condition;
 };

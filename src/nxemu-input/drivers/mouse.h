@@ -5,9 +5,9 @@
 
 #include <thread>
 
-#include "input_engine.h"
 #include "common/polyfill_thread.h"
 #include "common/vector_math.h"
+#include "input_engine.h"
 
 enum class HostMouseButton
 {

@@ -4,11 +4,11 @@
 #include "drivers/android.h"
 #include "yuzu_common/android/java_bridge.h"
 #include <chrono>
+#include <common/thread.h>
 #include <mutex>
 #include <set>
 #include <thread>
 #include <vector>
-#include <common/thread.h>
 #include <yuzu_common/common_types.h>
 
 #ifdef ANDROID

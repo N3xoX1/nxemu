@@ -34,6 +34,7 @@
     <ClInclude Include="shader_profile_validation.h"><Filter>Header Files</Filter></ClInclude>
     <ClInclude Include="renderer_vulkan\startup_pipeline_variants.h"><Filter>Header Files\renderer_vulkan</Filter></ClInclude>
     <ClInclude Include="shader_profile.h"><Filter>Header Files</Filter></ClInclude>
+    <ClInclude Include="address_types.h"><Filter>Header Files</Filter></ClInclude>
     <ClInclude Include="area_sampling.h"><Filter>Header Files</Filter></ClInclude>
     <ClInclude Include="command_header.h"><Filter>Header Files</Filter></ClInclude>
     <ClInclude Include="command_stream.h"><Filter>Header Files</Filter></ClInclude>
@@ -557,6 +558,9 @@
       <Filter>Header Files\renderer_vulkan</Filter>
     </ClInclude>
     <ClInclude Include="renderer_vulkan\descriptor_lookup.h">
+      <Filter>Header Files\renderer_vulkan</Filter>
+    </ClInclude>
+    <ClInclude Include="renderer_vulkan\numeric_type_variants.h">
       <Filter>Header Files\renderer_vulkan</Filter>
     </ClInclude>
     <ClInclude Include="renderer_vulkan\cbuf_size_dependencies.h">

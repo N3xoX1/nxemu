@@ -12,7 +12,7 @@
 #include <thread>
 
 #include "common/thread.h"
-#include "yuzu_common/common_types.h"
+#include <cstdint>
 
 namespace Tegra::Texture {
 
@@ -50,12 +50,12 @@ public:
 
     /// Calls func(index) once for each index below count, on this thread and the helpers
     template <typename Func>
-    void Run(u32 count, const Func& func) {
+    void Run(uint32_t count, const Func& func) {
         Start();
         {
             std::scoped_lock lock{mutex};
             next.store(0, std::memory_order_relaxed);
-            job = {[](const void* context, u32 index) { (*static_cast<const Func*>(context))(index); },
+            job = {[](const void* context, uint32_t index) { (*static_cast<const Func*>(context))(index); },
                    &func, count};
             ++generation;
         }
@@ -68,12 +68,12 @@ public:
     }
 
 private:
-    static constexpr u32 MAX_HELPERS = 3;
+    static constexpr uint32_t MAX_HELPERS = 3;
 
     struct Job {
-        void (*invoke)(const void*, u32){};
+        void (*invoke)(const void*, uint32_t){};
         const void* context{};
-        u32 count{};
+        uint32_t count{};
     };
 
     void Start() {
@@ -82,10 +82,10 @@ private:
         }
         started = true;
         // Same rule as the readback copies: small CPUs keep their threads for the emulated cores
-        const u32 cpus = std::thread::hardware_concurrency();
-        const u32 helpers = cpus >= 8 ? MAX_HELPERS : cpus >= 4 ? 1 : 0;
+        const uint32_t cpus = std::thread::hardware_concurrency();
+        const uint32_t helpers = cpus >= 8 ? MAX_HELPERS : cpus >= 4 ? 1 : 0;
         try {
-            for (u32 index = 0; index < helpers; ++index) {
+            for (uint32_t index = 0; index < helpers; ++index) {
                 workers[index] = std::thread{[this] { RunWorker(); }};
             }
         } catch (const std::system_error&) {
@@ -94,7 +94,7 @@ private:
     }
 
     void Work(const Job& work) {
-        for (u32 index = next.fetch_add(1, std::memory_order_relaxed); index < work.count;
+        for (uint32_t index = next.fetch_add(1, std::memory_order_relaxed); index < work.count;
              index = next.fetch_add(1, std::memory_order_relaxed)) {
             work.invoke(work.context, index);
         }
@@ -104,7 +104,7 @@ private:
         Common::SetCurrentThreadName("GPUUnswizzle");
         // The GPU thread waits for them
         Common::SetCurrentThreadPriority(Common::ThreadPriority::High);
-        u64 seen = 0;
+        uint64_t seen = 0;
         std::unique_lock lock{mutex};
         while (true) {
             wake.wait(lock, [&] { return stopping || generation != seen; });
@@ -131,13 +131,13 @@ private:
     UnswizzleWorkers* const previous;
     bool started{};
     std::array<std::thread, MAX_HELPERS> workers;
-    std::atomic<u32> next{};
+    std::atomic<uint32_t> next{};
     std::mutex mutex;
     std::condition_variable wake;
     std::condition_variable done;
     Job job;
-    u64 generation{};
-    u32 active{};
+    uint64_t generation{};
+    uint32_t active{};
     bool stopping{};
 };
 

@@ -39,24 +39,24 @@ private:
     Result ActivateMouse(ClientAppletResourceUserId aruid);
     Result ActivateDebugMouse(ClientAppletResourceUserId aruid);
     Result ActivateKeyboard(ClientAppletResourceUserId aruid);
-    Result SendKeyboardLockKeyEvent(u32 flags);
+    Result SendKeyboardLockKeyEvent(uint32_t flags);
     Result AcquireXpadIdEventHandle(OutCopyHandle<Kernel::KReadableEvent> out_event,
                                     ClientAppletResourceUserId aruid);
     Result ReleaseXpadIdEventHandle(ClientAppletResourceUserId aruid);
-    Result ActivateXpad(u32 basic_xpad_id, ClientAppletResourceUserId aruid);
-    Result GetXpadIds(Out<u64> out_count, OutArray<u32, BufferAttr_HipcPointer> out_basic_pad_ids);
-    Result ActivateJoyXpad(u32 joy_xpad_id);
+    Result ActivateXpad(uint32_t basic_xpad_id, ClientAppletResourceUserId aruid);
+    Result GetXpadIds(Out<uint64_t> out_count, OutArray<uint32_t, BufferAttr_HipcPointer> out_basic_pad_ids);
+    Result ActivateJoyXpad(uint32_t joy_xpad_id);
     Result GetJoyXpadLifoHandle(OutCopyHandle<Kernel::KSharedMemory> out_shared_memory_handle,
-                                u32 joy_xpad_id);
-    Result GetJoyXpadIds(Out<s64> out_basic_xpad_id_count);
-    Result ActivateSixAxisSensor(u32 joy_xpad_id);
-    Result DeactivateSixAxisSensor(u32 joy_xpad_id);
+                                uint32_t joy_xpad_id);
+    Result GetJoyXpadIds(Out<int64_t> out_basic_xpad_id_count);
+    Result ActivateSixAxisSensor(uint32_t joy_xpad_id);
+    Result DeactivateSixAxisSensor(uint32_t joy_xpad_id);
     Result GetSixAxisSensorLifoHandle(OutCopyHandle<Kernel::KSharedMemory> out_shared_memory_handle,
-                                      u32 joy_xpad_id);
-    Result ActivateJoySixAxisSensor(u32 joy_xpad_id);
-    Result DeactivateJoySixAxisSensor(u32 joy_xpad_id);
+                                      uint32_t joy_xpad_id);
+    Result ActivateJoySixAxisSensor(uint32_t joy_xpad_id);
+    Result DeactivateJoySixAxisSensor(uint32_t joy_xpad_id);
     Result GetJoySixAxisSensorLifoHandle(
-        OutCopyHandle<Kernel::KSharedMemory> out_shared_memory_handle, u32 joy_xpad_id);
+        OutCopyHandle<Kernel::KSharedMemory> out_shared_memory_handle, uint32_t joy_xpad_id);
     Result StartSixAxisSensor(Core::HID::SixAxisSensorHandle sixaxis_handle,
                               ClientAppletResourceUserId aruid);
     Result StopSixAxisSensor(Core::HID::SixAxisSensorHandle sixaxis_handle,
@@ -104,8 +104,8 @@ private:
         Core::HID::SixAxisSensorHandle sixaxis_handle, ClientAppletResourceUserId aruid);
     Result ResetIsSixAxisSensorDeviceNewlyAssigned(Core::HID::SixAxisSensorHandle sixaxis_handle,
                                                    ClientAppletResourceUserId aruid);
-    Result ActivateGesture(u32 basic_gesture_id, ClientAppletResourceUserId aruid);
-    Result SetGestureOutputRanges(u32 param1, u32 param2, u32 param3, u32 param4);
+    Result ActivateGesture(uint32_t basic_gesture_id, ClientAppletResourceUserId aruid);
+    Result SetGestureOutputRanges(uint32_t param1, uint32_t param2, uint32_t param3, uint32_t param4);
     Result SetSupportedNpadStyleSet(NpadStyleSet supported_style_set,
                                     ClientAppletResourceUserId aruid);
     Result GetSupportedNpadStyleSet(Out<NpadStyleSet> out_supported_style_set,
@@ -117,7 +117,7 @@ private:
     Result DeactivateNpad(ClientAppletResourceUserId aruid);
     Result AcquireNpadStyleSetUpdateEventHandle(OutCopyHandle<Kernel::KReadableEvent> out_event,
                                                 NpadIdType npad_id,
-                                                ClientAppletResourceUserId aruid, u64 unknown);
+                                                ClientAppletResourceUserId aruid, uint64_t unknown);
     Result DisconnectNpad(NpadIdType npad_id, ClientAppletResourceUserId aruid);
     Result GetPlayerLedPattern(Out<Core::HID::LedPattern> out_led_pattern,
                                NpadIdType npad_id);
@@ -194,8 +194,8 @@ private:
     Result ActivateSevenSixAxisSensor(ClientAppletResourceUserId aruid);
     Result StartSevenSixAxisSensor(ClientAppletResourceUserId aruid);
     Result StopSevenSixAxisSensor(ClientAppletResourceUserId aruid);
-    Result InitializeSevenSixAxisSensor(ClientAppletResourceUserId aruid, u64 t_mem_1_size,
-                                        u64 t_mem_2_size,
+    Result InitializeSevenSixAxisSensor(ClientAppletResourceUserId aruid, uint64_t t_mem_1_size,
+                                        uint64_t t_mem_2_size,
                                         InCopyHandle<Kernel::KTransferMemory> t_mem_1,
                                         InCopyHandle<Kernel::KTransferMemory> t_mem_2);
     Result FinalizeSevenSixAxisSensor(ClientAppletResourceUserId aruid);
@@ -211,34 +211,34 @@ private:
     Result GetPalmaOperationInfo(Out<Palma::PalmaOperationType> out_operation_type,
                                  Palma::PalmaConnectionHandle connection_handle,
                                  OutBuffer<BufferAttr_HipcMapAlias> out_data);
-    Result PlayPalmaActivity(Palma::PalmaConnectionHandle connection_handle, u64 palma_activity);
+    Result PlayPalmaActivity(Palma::PalmaConnectionHandle connection_handle, uint64_t palma_activity);
     Result SetPalmaFrModeType(Palma::PalmaConnectionHandle connection_handle,
                               Palma::PalmaFrModeType fr_mode);
     Result ReadPalmaStep(Palma::PalmaConnectionHandle connection_handle);
     Result EnablePalmaStep(bool is_enabled, Palma::PalmaConnectionHandle connection_handle);
     Result ResetPalmaStep(Palma::PalmaConnectionHandle connection_handle);
-    Result ReadPalmaApplicationSection(Palma::PalmaConnectionHandle connection_handle, u64 offset,
-                                       u64 size);
+    Result ReadPalmaApplicationSection(Palma::PalmaConnectionHandle connection_handle, uint64_t offset,
+                                       uint64_t size);
     Result WritePalmaApplicationSection(
-        Palma::PalmaConnectionHandle connection_handle, u64 offset, u64 size,
+        Palma::PalmaConnectionHandle connection_handle, uint64_t offset, uint64_t size,
         InLargeData<Palma::PalmaApplicationSection, BufferAttr_HipcPointer> data);
     Result ReadPalmaUniqueCode(Palma::PalmaConnectionHandle connection_handle);
     Result SetPalmaUniqueCodeInvalid(Palma::PalmaConnectionHandle connection_handle);
     Result WritePalmaActivityEntry(Palma::PalmaConnectionHandle connection_handle,
                                    Palma::PalmaActivityEntry activity_entry);
-    Result WritePalmaRgbLedPatternEntry(Palma::PalmaConnectionHandle connection_handle, u64 unknown,
+    Result WritePalmaRgbLedPatternEntry(Palma::PalmaConnectionHandle connection_handle, uint64_t unknown,
                                         InBuffer<BufferAttr_HipcMapAlias> led_pattern);
     Result WritePalmaWaveEntry(Palma::PalmaConnectionHandle connection_handle,
-                               Palma::PalmaWaveSet wave_set, u64 unknown, u64 t_mem_size, u64 size,
+                               Palma::PalmaWaveSet wave_set, uint64_t unknown, uint64_t t_mem_size, uint64_t size,
                                InCopyHandle<Kernel::KTransferMemory> t_mem);
-    Result SetPalmaDataBaseIdentificationVersion(s32 database_id_version,
+    Result SetPalmaDataBaseIdentificationVersion(int32_t database_id_version,
                                                  Palma::PalmaConnectionHandle connection_handle);
     Result GetPalmaDataBaseIdentificationVersion(Palma::PalmaConnectionHandle connection_handle);
     Result SuspendPalmaFeature(Palma::PalmaFeature feature,
                                Palma::PalmaConnectionHandle connection_handle);
     Result GetPalmaOperationResult(Palma::PalmaConnectionHandle connection_handle);
-    Result ReadPalmaPlayLog(u16 unknown, Palma::PalmaConnectionHandle connection_handle);
-    Result ResetPalmaPlayLog(u16 unknown, Palma::PalmaConnectionHandle connection_handle);
+    Result ReadPalmaPlayLog(uint16_t unknown, Palma::PalmaConnectionHandle connection_handle);
+    Result ResetPalmaPlayLog(uint16_t unknown, Palma::PalmaConnectionHandle connection_handle);
     Result SetIsPalmaAllConnectable(bool is_palma_all_connectable, ClientAppletResourceUserId arui);
     Result SetIsPalmaPairedConnectable(bool is_palma_paired_connectable,
                                        ClientAppletResourceUserId aruid);
@@ -258,8 +258,8 @@ private:
     Result SetTouchScreenConfiguration(Core::HID::TouchScreenConfigurationForNx touchscreen_config,
                                        ClientAppletResourceUserId aruid);
     Result IsFirmwareUpdateNeededForNotification(Out<bool> out_is_firmware_update_needed,
-                                                 s32 unknown, ClientAppletResourceUserId aruid);
-    Result SetTouchScreenResolution(u32 width, u32 height, ClientAppletResourceUserId aruid);
+                                                 int32_t unknown, ClientAppletResourceUserId aruid);
+    Result SetTouchScreenResolution(uint32_t width, uint32_t height, ClientAppletResourceUserId aruid);
     Result SetMouseLibraryVersion(ClientAppletResourceUserId aruid);
 
     std::shared_ptr<ResourceManager> resource_manager;

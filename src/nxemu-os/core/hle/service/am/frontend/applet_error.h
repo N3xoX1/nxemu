@@ -12,7 +12,7 @@ class System;
 
 namespace Service::AM::Frontend {
 
-enum class ErrorAppletMode : u8 {
+enum class ErrorAppletMode : uint8_t {
     ShowError = 0,
     ShowSystemError = 1,
     ShowApplicationError = 2,
@@ -44,8 +44,8 @@ private:
     union ErrorArguments;
 
     IErrorApplet& frontend;
-    u32 error_category = 0;
-    u32 error_number = 0;
+    uint32_t error_category = 0;
+    uint32_t error_number = 0;
     ErrorAppletMode mode = ErrorAppletMode::ShowError;
     std::unique_ptr<ErrorArguments> args;
 

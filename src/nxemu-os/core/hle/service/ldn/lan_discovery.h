@@ -27,7 +27,7 @@ class LANDiscovery;
 
 class LanStation {
 public:
-    LanStation(s8 node_id_, LANDiscovery* discovery_);
+    LanStation(int8_t node_id_, LANDiscovery* discovery_);
     ~LanStation();
 
     void OnClose();
@@ -39,7 +39,7 @@ protected:
     friend class LANDiscovery;
     NodeInfo* node_info;
     NodeStatus status;
-    s8 node_id;
+    int8_t node_id;
     LANDiscovery* discovery;
 };
 
@@ -57,8 +57,8 @@ public:
     Result GetNetworkInfo(NetworkInfo& out_network, std::span<NodeLatestUpdate> out_updates);
 
     DisconnectReason GetDisconnectReason() const;
-    Result Scan(std::span<NetworkInfo> out_networks, s16& out_count, const ScanFilter& filter);
-    Result SetAdvertiseData(std::span<const u8> data);
+    Result Scan(std::span<NetworkInfo> out_networks, int16_t& out_count, const ScanFilter& filter);
+    Result SetAdvertiseData(std::span<const uint8_t> data);
 
     Result OpenAccessPoint();
     Result CloseAccessPoint();
@@ -71,7 +71,7 @@ public:
     Result DestroyNetwork();
 
     Result Connect(const NetworkInfo& network_info_, const UserConfig& user_config,
-                   u16 local_communication_version);
+                   uint16_t local_communication_version);
     Result Disconnect();
 
     Result Initialize(LanEventFunc lan_event_ = empty_func, bool listening = true);
@@ -97,7 +97,7 @@ protected:
     int GetStationCount() const;
     MacAddress GetFakeMac() const;
     Result GetNodeInfo(NodeInfo& node, const UserConfig& user_config,
-                       u16 local_communication_version);
+                       uint16_t local_communication_version);
 
     Network::IPv4Address GetLocalIp() const;
     template <typename Data>
@@ -115,7 +115,7 @@ protected:
     std::mutex packet_mutex;
     std::array<LanStation, StationCountMax> stations;
     std::array<NodeLatestUpdate, NodeCountMax> node_changes{};
-    std::array<u8, NodeCountMax> node_last_states{};
+    std::array<uint8_t, NodeCountMax> node_last_states{};
     std::unordered_map<MacAddress, NetworkInfo, MACAddressHash> scan_results{};
     NodeInfo node_info{};
     NetworkInfo network_info{};

@@ -26,7 +26,7 @@ DeviceManager::DeviceManager(Core::System& system_, KernelHelpers::ServiceContex
     availability_change_event =
         service_context.CreateEvent("Nfc:DeviceManager:AvailabilityChangeEvent");
 
-    for (u32 device_index = 0; device_index < devices.size(); device_index++) {
+    for (uint32_t device_index = 0; device_index < devices.size(); device_index++) {
         devices[device_index] =
             std::make_shared<NfcDevice>(HID::IndexToNpadIdType(device_index), system,
                                         service_context, availability_change_event);
@@ -61,7 +61,7 @@ Result DeviceManager::Finalize() {
     return ResultSuccess;
 }
 
-Result DeviceManager::ListDevices(std::vector<u64>& nfp_devices, std::size_t max_allowed_devices,
+Result DeviceManager::ListDevices(std::vector<uint64_t>& nfp_devices, std::size_t max_allowed_devices,
                                   bool skip_fatal_errors) const {
     std::scoped_lock lock{mutex};
     if (max_allowed_devices < 1) {
@@ -88,7 +88,7 @@ Result DeviceManager::ListDevices(std::vector<u64>& nfp_devices, std::size_t max
             continue;
         }
         if (skip_fatal_errors) {
-            constexpr s64 MinimumRecoveryTime = 60;
+            constexpr int64_t MinimumRecoveryTime = 60;
 
             auto static_service =
                 system.ServiceManager().GetService<Service::Glue::Time::StaticService>("time:u",
@@ -100,7 +100,7 @@ Result DeviceManager::ListDevices(std::vector<u64>& nfp_devices, std::size_t max
             Service::PSC::Time::SteadyClockTimePoint time_point{};
             R_ASSERT(steady_clock->GetCurrentTimePoint(&time_point));
 
-            const s64 elapsed_time = time_point.time_point - time_since_last_error;
+            const int64_t elapsed_time = time_point.time_point - time_since_last_error;
             if (time_since_last_error != 0 && elapsed_time < MinimumRecoveryTime) {
                 continue;
             }
@@ -118,7 +118,7 @@ Result DeviceManager::ListDevices(std::vector<u64>& nfp_devices, std::size_t max
     return result;
 }
 
-DeviceState DeviceManager::GetDeviceState(u64 device_handle) const {
+DeviceState DeviceManager::GetDeviceState(uint64_t device_handle) const {
     std::scoped_lock lock{mutex};
 
     std::shared_ptr<NfcDevice> device = nullptr;
@@ -131,7 +131,7 @@ DeviceState DeviceManager::GetDeviceState(u64 device_handle) const {
     return DeviceState::Finalized;
 }
 
-Result DeviceManager::GetNpadId(u64 device_handle, NpadIdType& npad_id) {
+Result DeviceManager::GetNpadId(uint64_t device_handle, NpadIdType& npad_id) {
     std::scoped_lock lock{mutex};
 
     std::shared_ptr<NfcDevice> device = nullptr;
@@ -149,7 +149,7 @@ Kernel::KReadableEvent& DeviceManager::AttachAvailabilityChangeEvent() const {
     return availability_change_event->GetReadableEvent();
 }
 
-Result DeviceManager::StartDetection(u64 device_handle, NfcProtocol tag_protocol) {
+Result DeviceManager::StartDetection(uint64_t device_handle, NfcProtocol tag_protocol) {
     std::scoped_lock lock{mutex};
 
     std::shared_ptr<NfcDevice> device = nullptr;
@@ -163,7 +163,7 @@ Result DeviceManager::StartDetection(u64 device_handle, NfcProtocol tag_protocol
     return result;
 }
 
-Result DeviceManager::StopDetection(u64 device_handle) {
+Result DeviceManager::StopDetection(uint64_t device_handle) {
     std::scoped_lock lock{mutex};
 
     std::shared_ptr<NfcDevice> device = nullptr;
@@ -177,7 +177,7 @@ Result DeviceManager::StopDetection(u64 device_handle) {
     return result;
 }
 
-Result DeviceManager::GetTagInfo(u64 device_handle, TagInfo& tag_info) {
+Result DeviceManager::GetTagInfo(uint64_t device_handle, TagInfo& tag_info) {
     std::scoped_lock lock{mutex};
 
     std::shared_ptr<NfcDevice> device = nullptr;
@@ -192,8 +192,8 @@ Result DeviceManager::GetTagInfo(u64 device_handle, TagInfo& tag_info) {
 }
 
 Result DeviceManager::AttachActivateEvent(Kernel::KReadableEvent** out_event,
-                                          u64 device_handle) const {
-    std::vector<u64> nfp_devices;
+                                          uint64_t device_handle) const {
+    std::vector<uint64_t> nfp_devices;
     std::shared_ptr<NfcDevice> device = nullptr;
     Result result = ListDevices(nfp_devices, 9, false);
 
@@ -213,8 +213,8 @@ Result DeviceManager::AttachActivateEvent(Kernel::KReadableEvent** out_event,
 }
 
 Result DeviceManager::AttachDeactivateEvent(Kernel::KReadableEvent** out_event,
-                                            u64 device_handle) const {
-    std::vector<u64> nfp_devices;
+                                            uint64_t device_handle) const {
+    std::vector<uint64_t> nfp_devices;
     std::shared_ptr<NfcDevice> device = nullptr;
     Result result = ListDevices(nfp_devices, 9, false);
 
@@ -233,7 +233,7 @@ Result DeviceManager::AttachDeactivateEvent(Kernel::KReadableEvent** out_event,
     return result;
 }
 
-Result DeviceManager::ReadMifare(u64 device_handle,
+Result DeviceManager::ReadMifare(uint64_t device_handle,
                                  std::span<const MifareReadBlockParameter> read_parameters,
                                  std::span<MifareReadBlockData> read_data) {
     std::scoped_lock lock{mutex};
@@ -249,7 +249,7 @@ Result DeviceManager::ReadMifare(u64 device_handle,
     return result;
 }
 
-Result DeviceManager::WriteMifare(u64 device_handle,
+Result DeviceManager::WriteMifare(uint64_t device_handle,
                                   std::span<const MifareWriteBlockParameter> write_parameters) {
     std::scoped_lock lock{mutex};
 
@@ -264,9 +264,9 @@ Result DeviceManager::WriteMifare(u64 device_handle,
     return result;
 }
 
-Result DeviceManager::SendCommandByPassThrough(u64 device_handle, const s64& timeout,
-                                               std::span<const u8> command_data,
-                                               std::span<u8> out_data) {
+Result DeviceManager::SendCommandByPassThrough(uint64_t device_handle, const int64_t& timeout,
+                                               std::span<const uint8_t> command_data,
+                                               std::span<uint8_t> out_data) {
     std::scoped_lock lock{mutex};
 
     std::shared_ptr<NfcDevice> device = nullptr;
@@ -280,7 +280,7 @@ Result DeviceManager::SendCommandByPassThrough(u64 device_handle, const s64& tim
     return result;
 }
 
-Result DeviceManager::Mount(u64 device_handle, NFP::ModelType model_type,
+Result DeviceManager::Mount(uint64_t device_handle, NFP::ModelType model_type,
                             NFP::MountTarget mount_target) {
     std::scoped_lock lock{mutex};
 
@@ -295,7 +295,7 @@ Result DeviceManager::Mount(u64 device_handle, NFP::ModelType model_type,
     return result;
 }
 
-Result DeviceManager::Unmount(u64 device_handle) {
+Result DeviceManager::Unmount(uint64_t device_handle) {
     std::scoped_lock lock{mutex};
 
     std::shared_ptr<NfcDevice> device = nullptr;
@@ -309,7 +309,7 @@ Result DeviceManager::Unmount(u64 device_handle) {
     return result;
 }
 
-Result DeviceManager::OpenApplicationArea(u64 device_handle, u32 access_id) {
+Result DeviceManager::OpenApplicationArea(uint64_t device_handle, uint32_t access_id) {
     std::scoped_lock lock{mutex};
 
     std::shared_ptr<NfcDevice> device = nullptr;
@@ -323,7 +323,7 @@ Result DeviceManager::OpenApplicationArea(u64 device_handle, u32 access_id) {
     return result;
 }
 
-Result DeviceManager::GetApplicationArea(u64 device_handle, std::span<u8> data) {
+Result DeviceManager::GetApplicationArea(uint64_t device_handle, std::span<uint8_t> data) {
     std::scoped_lock lock{mutex};
 
     std::shared_ptr<NfcDevice> device = nullptr;
@@ -337,7 +337,7 @@ Result DeviceManager::GetApplicationArea(u64 device_handle, std::span<u8> data) 
     return result;
 }
 
-Result DeviceManager::SetApplicationArea(u64 device_handle, std::span<const u8> data) {
+Result DeviceManager::SetApplicationArea(uint64_t device_handle, std::span<const uint8_t> data) {
     std::scoped_lock lock{mutex};
 
     std::shared_ptr<NfcDevice> device = nullptr;
@@ -351,7 +351,7 @@ Result DeviceManager::SetApplicationArea(u64 device_handle, std::span<const u8> 
     return result;
 }
 
-Result DeviceManager::Flush(u64 device_handle) {
+Result DeviceManager::Flush(uint64_t device_handle) {
     std::scoped_lock lock{mutex};
 
     std::shared_ptr<NfcDevice> device = nullptr;
@@ -365,7 +365,7 @@ Result DeviceManager::Flush(u64 device_handle) {
     return result;
 }
 
-Result DeviceManager::Restore(u64 device_handle) {
+Result DeviceManager::Restore(uint64_t device_handle) {
     std::scoped_lock lock{mutex};
 
     std::shared_ptr<NfcDevice> device = nullptr;
@@ -379,8 +379,8 @@ Result DeviceManager::Restore(u64 device_handle) {
     return result;
 }
 
-Result DeviceManager::CreateApplicationArea(u64 device_handle, u32 access_id,
-                                            std::span<const u8> data) {
+Result DeviceManager::CreateApplicationArea(uint64_t device_handle, uint32_t access_id,
+                                            std::span<const uint8_t> data) {
     std::scoped_lock lock{mutex};
 
     std::shared_ptr<NfcDevice> device = nullptr;
@@ -394,7 +394,7 @@ Result DeviceManager::CreateApplicationArea(u64 device_handle, u32 access_id,
     return result;
 }
 
-Result DeviceManager::GetRegisterInfo(u64 device_handle, NFP::RegisterInfo& register_info) {
+Result DeviceManager::GetRegisterInfo(uint64_t device_handle, NFP::RegisterInfo& register_info) {
     std::scoped_lock lock{mutex};
 
     std::shared_ptr<NfcDevice> device = nullptr;
@@ -408,7 +408,7 @@ Result DeviceManager::GetRegisterInfo(u64 device_handle, NFP::RegisterInfo& regi
     return result;
 }
 
-Result DeviceManager::GetCommonInfo(u64 device_handle, NFP::CommonInfo& common_info) {
+Result DeviceManager::GetCommonInfo(uint64_t device_handle, NFP::CommonInfo& common_info) {
     std::scoped_lock lock{mutex};
 
     std::shared_ptr<NfcDevice> device = nullptr;
@@ -422,7 +422,7 @@ Result DeviceManager::GetCommonInfo(u64 device_handle, NFP::CommonInfo& common_i
     return result;
 }
 
-Result DeviceManager::GetModelInfo(u64 device_handle, NFP::ModelInfo& model_info) {
+Result DeviceManager::GetModelInfo(uint64_t device_handle, NFP::ModelInfo& model_info) {
     std::scoped_lock lock{mutex};
 
     std::shared_ptr<NfcDevice> device = nullptr;
@@ -436,12 +436,12 @@ Result DeviceManager::GetModelInfo(u64 device_handle, NFP::ModelInfo& model_info
     return result;
 }
 
-u32 DeviceManager::GetApplicationAreaSize() const {
+uint32_t DeviceManager::GetApplicationAreaSize() const {
     return sizeof(NFP::ApplicationArea);
 }
 
-Result DeviceManager::RecreateApplicationArea(u64 device_handle, u32 access_id,
-                                              std::span<const u8> data) {
+Result DeviceManager::RecreateApplicationArea(uint64_t device_handle, uint32_t access_id,
+                                              std::span<const uint8_t> data) {
     std::scoped_lock lock{mutex};
 
     std::shared_ptr<NfcDevice> device = nullptr;
@@ -455,7 +455,7 @@ Result DeviceManager::RecreateApplicationArea(u64 device_handle, u32 access_id,
     return result;
 }
 
-Result DeviceManager::Format(u64 device_handle) {
+Result DeviceManager::Format(uint64_t device_handle) {
     std::scoped_lock lock{mutex};
 
     std::shared_ptr<NfcDevice> device = nullptr;
@@ -469,7 +469,7 @@ Result DeviceManager::Format(u64 device_handle) {
     return result;
 }
 
-Result DeviceManager::GetAdminInfo(u64 device_handle, NFP::AdminInfo& admin_info) {
+Result DeviceManager::GetAdminInfo(uint64_t device_handle, NFP::AdminInfo& admin_info) {
     std::scoped_lock lock{mutex};
 
     std::shared_ptr<NfcDevice> device = nullptr;
@@ -483,7 +483,7 @@ Result DeviceManager::GetAdminInfo(u64 device_handle, NFP::AdminInfo& admin_info
     return result;
 }
 
-Result DeviceManager::GetRegisterInfoPrivate(u64 device_handle,
+Result DeviceManager::GetRegisterInfoPrivate(uint64_t device_handle,
                                              NFP::RegisterInfoPrivate& register_info) {
     std::scoped_lock lock{mutex};
 
@@ -498,7 +498,7 @@ Result DeviceManager::GetRegisterInfoPrivate(u64 device_handle,
     return result;
 }
 
-Result DeviceManager::SetRegisterInfoPrivate(u64 device_handle,
+Result DeviceManager::SetRegisterInfoPrivate(uint64_t device_handle,
                                              const NFP::RegisterInfoPrivate& register_info) {
     std::scoped_lock lock{mutex};
 
@@ -513,7 +513,7 @@ Result DeviceManager::SetRegisterInfoPrivate(u64 device_handle,
     return result;
 }
 
-Result DeviceManager::DeleteRegisterInfo(u64 device_handle) {
+Result DeviceManager::DeleteRegisterInfo(uint64_t device_handle) {
     std::scoped_lock lock{mutex};
 
     std::shared_ptr<NfcDevice> device = nullptr;
@@ -527,7 +527,7 @@ Result DeviceManager::DeleteRegisterInfo(u64 device_handle) {
     return result;
 }
 
-Result DeviceManager::DeleteApplicationArea(u64 device_handle) {
+Result DeviceManager::DeleteApplicationArea(uint64_t device_handle) {
     std::scoped_lock lock{mutex};
 
     std::shared_ptr<NfcDevice> device = nullptr;
@@ -541,7 +541,7 @@ Result DeviceManager::DeleteApplicationArea(u64 device_handle) {
     return result;
 }
 
-Result DeviceManager::ExistsApplicationArea(u64 device_handle, bool& has_application_area) {
+Result DeviceManager::ExistsApplicationArea(uint64_t device_handle, bool& has_application_area) {
     std::scoped_lock lock{mutex};
 
     std::shared_ptr<NfcDevice> device = nullptr;
@@ -555,7 +555,7 @@ Result DeviceManager::ExistsApplicationArea(u64 device_handle, bool& has_applica
     return result;
 }
 
-Result DeviceManager::GetAll(u64 device_handle, NFP::NfpData& nfp_data) {
+Result DeviceManager::GetAll(uint64_t device_handle, NFP::NfpData& nfp_data) {
     std::scoped_lock lock{mutex};
 
     std::shared_ptr<NfcDevice> device = nullptr;
@@ -569,7 +569,7 @@ Result DeviceManager::GetAll(u64 device_handle, NFP::NfpData& nfp_data) {
     return result;
 }
 
-Result DeviceManager::SetAll(u64 device_handle, const NFP::NfpData& nfp_data) {
+Result DeviceManager::SetAll(uint64_t device_handle, const NFP::NfpData& nfp_data) {
     std::scoped_lock lock{mutex};
 
     std::shared_ptr<NfcDevice> device = nullptr;
@@ -583,7 +583,7 @@ Result DeviceManager::SetAll(u64 device_handle, const NFP::NfpData& nfp_data) {
     return result;
 }
 
-Result DeviceManager::FlushDebug(u64 device_handle) {
+Result DeviceManager::FlushDebug(uint64_t device_handle) {
     std::scoped_lock lock{mutex};
 
     std::shared_ptr<NfcDevice> device = nullptr;
@@ -597,7 +597,7 @@ Result DeviceManager::FlushDebug(u64 device_handle) {
     return result;
 }
 
-Result DeviceManager::BreakTag(u64 device_handle, NFP::BreakType break_type) {
+Result DeviceManager::BreakTag(uint64_t device_handle, NFP::BreakType break_type) {
     std::scoped_lock lock{mutex};
 
     std::shared_ptr<NfcDevice> device = nullptr;
@@ -611,7 +611,7 @@ Result DeviceManager::BreakTag(u64 device_handle, NFP::BreakType break_type) {
     return result;
 }
 
-Result DeviceManager::ReadBackupData(u64 device_handle, std::span<u8> data) {
+Result DeviceManager::ReadBackupData(uint64_t device_handle, std::span<uint8_t> data) {
     std::scoped_lock lock{mutex};
 
     std::shared_ptr<NfcDevice> device = nullptr;
@@ -630,7 +630,7 @@ Result DeviceManager::ReadBackupData(u64 device_handle, std::span<u8> data) {
     return result;
 }
 
-Result DeviceManager::WriteBackupData(u64 device_handle, std::span<const u8> data) {
+Result DeviceManager::WriteBackupData(uint64_t device_handle, std::span<const uint8_t> data) {
     std::scoped_lock lock{mutex};
 
     std::shared_ptr<NfcDevice> device = nullptr;
@@ -649,7 +649,7 @@ Result DeviceManager::WriteBackupData(u64 device_handle, std::span<const u8> dat
     return result;
 }
 
-Result DeviceManager::WriteNtf(u64 device_handle, NFP::WriteType, std::span<const u8> data) {
+Result DeviceManager::WriteNtf(uint64_t device_handle, NFP::WriteType, std::span<const uint8_t> data) {
     std::scoped_lock lock{mutex};
 
     std::shared_ptr<NfcDevice> device = nullptr;
@@ -663,8 +663,8 @@ Result DeviceManager::WriteNtf(u64 device_handle, NFP::WriteType, std::span<cons
     return result;
 }
 
-Result DeviceManager::CheckHandleOnList(u64 device_handle,
-                                        const std::span<const u64> device_list) const {
+Result DeviceManager::CheckHandleOnList(uint64_t device_handle,
+                                        const std::span<const uint64_t> device_list) const {
     if (device_list.size() < 1) {
         return ResultDeviceNotFound;
     }
@@ -676,7 +676,7 @@ Result DeviceManager::CheckHandleOnList(u64 device_handle,
     return ResultDeviceNotFound;
 }
 
-Result DeviceManager::GetDeviceFromHandle(u64 handle, std::shared_ptr<NfcDevice>& nfc_device,
+Result DeviceManager::GetDeviceFromHandle(uint64_t handle, std::shared_ptr<NfcDevice>& nfc_device,
                                           bool check_state) const {
     if (check_state) {
         const Result is_parameter_set = IsNfcParameterSet();
@@ -703,7 +703,7 @@ Result DeviceManager::GetDeviceFromHandle(u64 handle, std::shared_ptr<NfcDevice>
     return ResultDeviceNotFound;
 }
 
-std::optional<std::shared_ptr<NfcDevice>> DeviceManager::GetNfcDevice(u64 handle) {
+std::optional<std::shared_ptr<NfcDevice>> DeviceManager::GetNfcDevice(uint64_t handle) {
     for (auto& device : devices) {
         if (device->GetHandle() == handle) {
             return device;
@@ -712,7 +712,7 @@ std::optional<std::shared_ptr<NfcDevice>> DeviceManager::GetNfcDevice(u64 handle
     return std::nullopt;
 }
 
-const std::optional<std::shared_ptr<NfcDevice>> DeviceManager::GetNfcDevice(u64 handle) const {
+const std::optional<std::shared_ptr<NfcDevice>> DeviceManager::GetNfcDevice(uint64_t handle) const {
     for (auto& device : devices) {
         if (device->GetHandle() == handle) {
             return device;
@@ -721,7 +721,7 @@ const std::optional<std::shared_ptr<NfcDevice>> DeviceManager::GetNfcDevice(u64 
     return std::nullopt;
 }
 
-Result DeviceManager::GetDeviceHandle(u64 handle, std::shared_ptr<NfcDevice>& device) const {
+Result DeviceManager::GetDeviceHandle(uint64_t handle, std::shared_ptr<NfcDevice>& device) const {
     const auto result = GetDeviceFromHandle(handle, device, true);
     if (result.IsError()) {
         return result;

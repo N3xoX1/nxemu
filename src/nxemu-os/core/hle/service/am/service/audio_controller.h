@@ -14,11 +14,11 @@ public:
     ~IAudioController() override;
 
 private:
-    Result SetExpectedMasterVolume(f32 main_applet_volume, f32 library_applet_volume);
-    Result GetMainAppletExpectedMasterVolume(Out<f32> out_main_applet_volume);
-    Result GetLibraryAppletExpectedMasterVolume(Out<f32> out_library_applet_volume);
-    Result ChangeMainAppletMasterVolume(f32 volume, s64 fade_time_ns);
-    Result SetTransparentVolumeRate(f32 transparent_volume_rate);
+    Result SetExpectedMasterVolume(float main_applet_volume, float library_applet_volume);
+    Result GetMainAppletExpectedMasterVolume(Out<float> out_main_applet_volume);
+    Result GetLibraryAppletExpectedMasterVolume(Out<float> out_library_applet_volume);
+    Result ChangeMainAppletMasterVolume(float volume, int64_t fade_time_ns);
+    Result SetTransparentVolumeRate(float transparent_volume_rate);
 
     static constexpr float MinAllowedVolume = 0.0f;
     static constexpr float MaxAllowedVolume = 1.0f;

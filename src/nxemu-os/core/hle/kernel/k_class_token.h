@@ -4,7 +4,7 @@
 #pragma once
 
 #include "common/bit_util.h"
-#include "yuzu_common/common_types.h"
+#include <cstdint>
 
 namespace Kernel {
 
@@ -14,7 +14,7 @@ class KSystemResource;
 
 class KClassTokenGenerator {
 public:
-    using TokenBaseType = u16;
+    using TokenBaseType = uint16_t;
 
 public:
     static constexpr size_t BaseClassBits = 8;

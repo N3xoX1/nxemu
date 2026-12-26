@@ -28,7 +28,7 @@ IAudioOutManager::IAudioOutManager(Core::System& system_)
 IAudioOutManager::~IAudioOutManager() = default;
 
 Result IAudioOutManager::ListAudioOuts(
-    OutArray<AudioDeviceName, BufferAttr_HipcMapAlias> out_audio_outs, Out<u32> out_count) {
+    OutArray<AudioDeviceName, BufferAttr_HipcMapAlias> out_audio_outs, Out<uint32_t> out_count) {
     R_RETURN(this->ListAudioOutsAuto(out_audio_outs, out_count));
 }
 
@@ -44,7 +44,7 @@ Result IAudioOutManager::OpenAudioOut(Out<AudioOutParameterInternal> out_paramet
 }
 
 Result IAudioOutManager::ListAudioOutsAuto(
-    OutArray<AudioDeviceName, BufferAttr_HipcAutoSelect> out_audio_outs, Out<u32> out_count) {
+    OutArray<AudioDeviceName, BufferAttr_HipcAutoSelect> out_audio_outs, Out<uint32_t> out_count) {
     if (!out_audio_outs.empty()) {
         out_audio_outs[0] = AudioDeviceName("DeviceOut");
         *out_count = 1;
@@ -95,8 +95,8 @@ Result IAudioOutManager::OpenAudioOutAuto(
     *out_parameter_internal =
         AudioOutParameterInternal{.sample_rate = out_system.GetSampleRate(),
                                   .channel_count = out_system.GetChannelCount(),
-                                  .sample_format = static_cast<u32>(out_system.GetSampleFormat()),
-                                  .state = static_cast<u32>(out_system.GetState())};
+                                  .sample_format = static_cast<uint32_t>(out_system.GetSampleFormat()),
+                                  .state = static_cast<uint32_t>(out_system.GetState())};
 
     R_SUCCEED();
 }

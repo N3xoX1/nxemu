@@ -6,10 +6,10 @@
 #include <array>
 
 #include "yuzu_common/common_funcs.h"
-#include "yuzu_common/common_types.h"
+#include <cstdint>
 
 namespace Service::NFC {
-enum class BackendType : u32 {
+enum class BackendType : uint32_t {
     None,
     Nfc,
     Nfp,
@@ -17,7 +17,7 @@ enum class BackendType : u32 {
 };
 
 // This is nn::nfc::DeviceState
-enum class DeviceState : u32 {
+enum class DeviceState : uint32_t {
     Initialized,
     SearchingForTag,
     TagFound,
@@ -28,13 +28,13 @@ enum class DeviceState : u32 {
 };
 
 // This is nn::nfc::State
-enum class State : u32 {
+enum class State : uint32_t {
     NonInitialized,
     Initialized,
 };
 
 // This is nn::nfc::TagType
-enum class TagType : u32 {
+enum class TagType : uint32_t {
     None = 0,
     Type1 = 1U << 0,  // ISO14443A RW. Topaz
     Type2 = 1U << 1,  // ISO14443A RW. Ultralight, NTAGX, ST25TN
@@ -46,7 +46,7 @@ enum class TagType : u32 {
     All = 0xFFFFFFFF,
 };
 
-enum class PackedTagType : u8 {
+enum class PackedTagType : uint8_t {
     None = 0,
     Type1 = 1U << 0,  // ISO14443A RW. Topaz
     Type2 = 1U << 1,  // ISO14443A RW. Ultralight, NTAGX, ST25TN
@@ -59,7 +59,7 @@ enum class PackedTagType : u8 {
 };
 
 // This is nn::nfc::NfcProtocol
-enum class NfcProtocol : u32 {
+enum class NfcProtocol : uint32_t {
     None,
     TypeA = 1U << 0, // ISO14443A
     TypeB = 1U << 1, // ISO14443B
@@ -68,19 +68,19 @@ enum class NfcProtocol : u32 {
 };
 
 // this is nn::nfc::TestWaveType
-enum class TestWaveType : u32 {
+enum class TestWaveType : uint32_t {
     Unknown,
 };
 
-using UniqueSerialNumber = std::array<u8, 10>;
+using UniqueSerialNumber = std::array<uint8_t, 10>;
 
 // This is nn::nfc::DeviceHandle
-using DeviceHandle = u64;
+using DeviceHandle = uint64_t;
 
 // This is nn::nfc::TagInfo
 struct TagInfo {
     UniqueSerialNumber uuid;
-    u8 uuid_length;
+    uint8_t uuid_length;
     INSERT_PADDING_BYTES(0x15);
     NfcProtocol protocol;
     TagType tag_type;

@@ -6,37 +6,37 @@
 
 namespace Service::HID {
 
-constexpr f32 Square(s32 num) {
-    return static_cast<f32>(num * num);
+constexpr float Square(int32_t num) {
+    return static_cast<float>(num * num);
 }
 
 GestureHandler::GestureHandler() {}
 
 GestureHandler::~GestureHandler() {}
 
-void GestureHandler::SetTouchState(std::span<TouchState> touch_state, u32 count, s64 timestamp) {
+void GestureHandler::SetTouchState(std::span<TouchState> touch_state, uint32_t count, int64_t timestamp) {
     gesture = {};
     gesture.active_points = std::min(MaxPoints, static_cast<std::size_t>(count));
 
     for (size_t id = 0; id < gesture.active_points; ++id) {
         const auto& [active_x, active_y] = touch_state[id].position;
         gesture.points[id] = {
-            .x = static_cast<s32>(active_x),
-            .y = static_cast<s32>(active_y),
+            .x = static_cast<int32_t>(active_x),
+            .y = static_cast<int32_t>(active_y),
         };
 
-        gesture.mid_point.x += static_cast<s32>(gesture.points[id].x / gesture.active_points);
-        gesture.mid_point.y += static_cast<s32>(gesture.points[id].y / gesture.active_points);
+        gesture.mid_point.x += static_cast<int32_t>(gesture.points[id].x / gesture.active_points);
+        gesture.mid_point.y += static_cast<int32_t>(gesture.points[id].y / gesture.active_points);
     }
 
     for (size_t id = 0; id < gesture.active_points; ++id) {
-        const f32 distance = std::sqrt(Square(gesture.mid_point.x - gesture.points[id].x) +
+        const float distance = std::sqrt(Square(gesture.mid_point.x - gesture.points[id].x) +
                                        Square(gesture.mid_point.y - gesture.points[id].y));
-        gesture.average_distance += distance / static_cast<f32>(gesture.active_points);
+        gesture.average_distance += distance / static_cast<float>(gesture.active_points);
     }
 
-    gesture.angle = std::atan2(static_cast<f32>(gesture.mid_point.y - gesture.points[0].y),
-                               static_cast<f32>(gesture.mid_point.x - gesture.points[0].x));
+    gesture.angle = std::atan2(static_cast<float>(gesture.mid_point.y - gesture.points[0].y),
+                               static_cast<float>(gesture.mid_point.x - gesture.points[0].x));
 
     gesture.detection_count = last_gesture.detection_count;
 
@@ -44,7 +44,7 @@ void GestureHandler::SetTouchState(std::span<TouchState> touch_state, u32 count,
         timestamp = last_tap_timestamp;
     }
 
-    time_difference = static_cast<f32>(timestamp - last_update_timestamp) / (1000 * 1000 * 1000);
+    time_difference = static_cast<float>(timestamp - last_update_timestamp) / (1000 * 1000 * 1000);
 }
 
 bool GestureHandler::NeedsUpdate() {
@@ -69,7 +69,7 @@ bool GestureHandler::NeedsUpdate() {
     return false;
 }
 
-void GestureHandler::UpdateGestureState(GestureState& next_state, s64 timestamp) {
+void GestureHandler::UpdateGestureState(GestureState& next_state, int64_t timestamp) {
     last_update_timestamp = timestamp;
 
     GestureType type = GestureType::Idle;
@@ -99,7 +99,7 @@ void GestureHandler::UpdateGestureState(GestureState& next_state, s64 timestamp)
     next_state.type = type;
     next_state.attributes = attributes;
     next_state.pos = gesture.mid_point;
-    next_state.point_count = static_cast<s32>(gesture.active_points);
+    next_state.point_count = static_cast<int32_t>(gesture.active_points);
     next_state.points = gesture.points;
     last_gesture = gesture;
     last_gesture_state = next_state;
@@ -185,8 +185,8 @@ void GestureHandler::SetTapEvent(GestureType& type, GestureAttribute& attributes
     type = GestureType::Tap;
     gesture = last_gesture;
     force_update = true;
-    f32 tap_time_difference =
-        static_cast<f32>(last_update_timestamp - last_tap_timestamp) / (1000 * 1000 * 1000);
+    float tap_time_difference =
+        static_cast<float>(last_update_timestamp - last_tap_timestamp) / (1000 * 1000 * 1000);
     last_tap_timestamp = last_update_timestamp;
     if (tap_time_difference < DoubleTapDelay) {
         attributes.is_double_tap.Assign(1);
@@ -195,8 +195,8 @@ void GestureHandler::SetTapEvent(GestureType& type, GestureAttribute& attributes
 
 void GestureHandler::UpdatePanEvent(GestureState& next_state, GestureType& type) {
     next_state.delta = gesture.mid_point - last_gesture_state.pos;
-    next_state.vel_x = static_cast<f32>(next_state.delta.x) / time_difference;
-    next_state.vel_y = static_cast<f32>(next_state.delta.y) / time_difference;
+    next_state.vel_x = static_cast<float>(next_state.delta.x) / time_difference;
+    next_state.vel_y = static_cast<float>(next_state.delta.y) / time_difference;
     last_pan_time_difference = time_difference;
 
     // Promote to pinch type
@@ -205,7 +205,7 @@ void GestureHandler::UpdatePanEvent(GestureState& next_state, GestureType& type)
         next_state.scale = gesture.average_distance / last_gesture.average_distance;
     }
 
-    const f32 angle_between_two_lines = std::atan((gesture.angle - last_gesture.angle) /
+    const float angle_between_two_lines = std::atan((gesture.angle - last_gesture.angle) /
                                                   (1 + (gesture.angle * last_gesture.angle)));
     // Promote to rotate type
     if (std::abs(angle_between_two_lines) > AngleThreshold) {
@@ -217,10 +217,10 @@ void GestureHandler::UpdatePanEvent(GestureState& next_state, GestureType& type)
 
 void GestureHandler::EndPanEvent(GestureState& next_state, GestureType& type) {
     next_state.vel_x =
-        static_cast<f32>(last_gesture_state.delta.x) / (last_pan_time_difference + time_difference);
+        static_cast<float>(last_gesture_state.delta.x) / (last_pan_time_difference + time_difference);
     next_state.vel_y =
-        static_cast<f32>(last_gesture_state.delta.y) / (last_pan_time_difference + time_difference);
-    const f32 curr_vel =
+        static_cast<float>(last_gesture_state.delta.y) / (last_pan_time_difference + time_difference);
+    const float curr_vel =
         std::sqrt((next_state.vel_x * next_state.vel_x) + (next_state.vel_y * next_state.vel_y));
 
     // Set swipe event with parameters

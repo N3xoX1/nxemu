@@ -7,7 +7,7 @@
 #include <limits>
 #include <unordered_map>
 
-#include "yuzu_common/common_types.h"
+#include <cstdint>
 #include "yuzu_video_core/texture_cache/hash.h"
 
 namespace Vulkan {
@@ -37,10 +37,10 @@ bool PublishNormalizedPipelineAlias(const Key& source, const Key& normalized,
 // Updated by the GPU thread and disk-cache reader, never by pipeline worker jobs.
 class CbufSizeDependencies {
 public:
-    void Observe(u64 shader, u32 mask) {
+    void Observe(uint64_t shader, uint32_t mask) {
         if (shader != 0) {
             const auto [it, inserted] = masks.try_emplace(shader, mask);
-            const u32 combined = it->second | mask;
+            const uint32_t combined = it->second | mask;
             if (inserted || combined != it->second) {
                 it->second = combined;
                 ++revision;
@@ -48,25 +48,25 @@ public:
         }
     }
 
-    u32 Mask(u64 shader) const {
+    uint32_t Mask(uint64_t shader) const {
         if (shader == 0) {
             return 0;
         }
-        const std::unordered_map<u64, u32, Common::IdentityHash<u64>>::const_iterator it =
+        const std::unordered_map<uint64_t, uint32_t, Common::IdentityHash<uint64_t>>::const_iterator it =
             masks.find(shader);
         // Until translation has reported its dependencies, specialize conservatively.
-        return it != masks.end() ? it->second : std::numeric_limits<u32>::max();
+        return it != masks.end() ? it->second : std::numeric_limits<uint32_t>::max();
     }
 
     /// True once translation has reported the dependencies of the shader
-    bool IsKnown(u64 shader) const {
+    bool IsKnown(uint64_t shader) const {
         return shader == 0 || masks.contains(shader);
     }
 
-    u64 Revision() const noexcept { return revision; }
+    uint64_t Revision() const noexcept { return revision; }
 
     template <size_t NumBanks>
-    static void Normalize(std::array<u32, NumBanks>& sizes, u32 mask) {
+    static void Normalize(std::array<uint32_t, NumBanks>& sizes, uint32_t mask) {
         static_assert(NumBanks <= 32);
         for (size_t bank = 0; bank < NumBanks; ++bank) {
             if ((mask & (1U << bank)) == 0) {
@@ -76,8 +76,8 @@ public:
     }
 
 private:
-    std::unordered_map<u64, u32, Common::IdentityHash<u64>> masks;
-    u64 revision{};
+    std::unordered_map<uint64_t, uint32_t, Common::IdentityHash<uint64_t>> masks;
+    uint64_t revision{};
 };
 
 // Retain only dependency metadata, never bound sizes or guest addresses. Required banks
@@ -86,32 +86,32 @@ template <size_t NumStages, size_t NumBanks>
 class GraphicsCbufSizeState {
 public:
     GraphicsCbufSizeState() {
-        stage_masks.fill(std::numeric_limits<u32>::max());
+        stage_masks.fill(std::numeric_limits<uint32_t>::max());
         active_stages_mask = (1U << NumStages) - 1U;
     }
 
     template <typename ReadSize>
-    void Refresh(std::array<std::array<u32, NumBanks>, NumStages>& sizes,
-                 const std::array<u64, NumStages + 1>& hashes,
+    void Refresh(std::array<std::array<uint32_t, NumBanks>, NumStages>& sizes,
+                 const std::array<uint64_t, NumStages + 1>& hashes,
                  const CbufSizeDependencies& dependencies, ReadSize&& read_size) {
         static_assert(NumBanks < 32);
         const bool rev_changed = revision != dependencies.Revision();
         if (rev_changed || shader_hashes != hashes) {
-            const std::array<u64, NumStages + 1> prev_hashes = shader_hashes;
+            const std::array<uint64_t, NumStages + 1> prev_hashes = shader_hashes;
             shader_hashes = hashes;
             revision = dependencies.Revision();
-            u32 new_extra = 0;
-            u32 new_active = 0;
+            uint32_t new_extra = 0;
+            uint32_t new_active = 0;
             for (size_t stage = 0; stage < NumStages; ++stage) {
                 const bool stage_changed =
                     rev_changed || prev_hashes[stage + 1] != hashes[stage + 1] ||
                     (stage == 0 && prev_hashes[0] != hashes[0]);
                 if (stage_changed) {
-                    const u32 full_mask =
+                    const uint32_t full_mask =
                         dependencies.Mask(hashes[stage + 1]) |
                         (stage == 0 ? dependencies.Mask(hashes[0]) : 0);
                     stage_extra_masks[stage] = full_mask & ~((1U << NumBanks) - 1);
-                    const u32 mask = full_mask & ((1U << NumBanks) - 1);
+                    const uint32_t mask = full_mask & ((1U << NumBanks) - 1);
                     if (mask != stage_masks[stage]) {
                         sizes[stage].fill(0);
                         stage_masks[stage] = mask;
@@ -125,9 +125,9 @@ public:
             extra_mask = new_extra;
             active_stages_mask = new_active;
         }
-        for (u32 active = active_stages_mask; active != 0; active &= active - 1) {
+        for (uint32_t active = active_stages_mask; active != 0; active &= active - 1) {
             const size_t stage = static_cast<size_t>(std::countr_zero(active));
-            u32 mask = stage_masks[stage];
+            uint32_t mask = stage_masks[stage];
             while (mask != 0) {
                 const int bank = std::countr_zero(mask);
                 sizes[stage][bank] = read_size(stage, bank);
@@ -137,17 +137,17 @@ public:
     }
 
     // Dependency bits above the bank range, combined over the current stages.
-    u32 ExtraMask() const noexcept { return extra_mask; }
+    uint32_t ExtraMask() const noexcept { return extra_mask; }
 
     [[nodiscard]] bool HasActiveCbufSizes() const noexcept { return active_stages_mask != 0; }
 
 private:
-    std::array<u64, NumStages + 1> shader_hashes{};
-    std::array<u32, NumStages> stage_masks{};
-    std::array<u32, NumStages> stage_extra_masks{};
-    u32 active_stages_mask{};
-    u32 extra_mask{};
-    u64 revision{std::numeric_limits<u64>::max()};
+    std::array<uint64_t, NumStages + 1> shader_hashes{};
+    std::array<uint32_t, NumStages> stage_masks{};
+    std::array<uint32_t, NumStages> stage_extra_masks{};
+    uint32_t active_stages_mask{};
+    uint32_t extra_mask{};
+    uint64_t revision{std::numeric_limits<uint64_t>::max()};
 };
 
 } // namespace Vulkan

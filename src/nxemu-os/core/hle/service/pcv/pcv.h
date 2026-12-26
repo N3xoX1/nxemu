@@ -9,7 +9,7 @@ class System;
 
 namespace Service::PCV {
 
-enum class DeviceCode : u32 {
+enum class DeviceCode : uint32_t {
     Cpu = 0x40000001,
     Gpu = 0x40000002,
     I2s1 = 0x40000003,

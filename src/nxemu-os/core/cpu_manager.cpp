@@ -3,7 +3,7 @@
 
 #include "core/fiber.h"
 #include "common/scope_exit.h"
-#include "yuzu_common/common_types.h"
+#include <cstdint>
 #include "common/thread.h"
 #include "yuzu_common/hardware_properties.h"
 #include "core/core.h"
@@ -63,7 +63,7 @@ void CpuManager::HandleInterrupt() {
     auto& kernel = system.Kernel();
     auto core_index = kernel.CurrentPhysicalCoreIndex();
 
-    Kernel::KInterruptManager::HandleInterrupt(kernel, static_cast<s32>(core_index));
+    Kernel::KInterruptManager::HandleInterrupt(kernel, static_cast<int32_t>(core_index));
 }
 
 ///////////////////////////////////////////////////////////////////////////////

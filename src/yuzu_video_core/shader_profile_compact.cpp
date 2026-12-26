@@ -46,7 +46,7 @@ std::string Hash(std::string_view bytes, Timing::Metrics * timings)
 {
     return Timing::Measure(timings, Timing::Phase::ResourceVerification, [&] { return ResourceSha256(bytes); });
 }
-u64 Number(const JsonValue & n)
+uint64_t Number(const JsonValue & n)
 {
     if (n.isString())
     {
@@ -64,12 +64,12 @@ int HexDigit(char c)
 struct Writer
 {
     std::string bytes;
-    void Fixed(u64 n, size_t count)
+    void Fixed(uint64_t n, size_t count)
     {
         for (size_t i = 0; i < count; ++i)
             bytes += static_cast<char>(n >> (i * 8));
     }
-    void Var(u64 n)
+    void Var(uint64_t n)
     {
         while (n >= 128)
         {
@@ -78,9 +78,9 @@ struct Writer
         }
         bytes += static_cast<char>(n);
     }
-    void Words(std::span<const u32> words)
+    void Words(std::span<const uint32_t> words)
     {
-        for (u32 word : words)
+        for (uint32_t word : words)
             Fixed(word, 4);
     }
     void Text(std::string_view s)
@@ -106,20 +106,20 @@ struct Reader
         pos += n;
         return result;
     }
-    u64 Fixed(size_t n)
+    uint64_t Fixed(size_t n)
     {
         const std::string_view b = Take(n);
-        u64 v{};
+        uint64_t v{};
         for (size_t i = 0; i < n; ++i)
-            v |= u64{static_cast<unsigned char>(b[i])} << (i * 8);
+            v |= uint64_t{static_cast<unsigned char>(b[i])} << (i * 8);
         return v;
     }
-    u64 Var()
+    uint64_t Var()
     {
-        u64 value{};
+        uint64_t value{};
         for (unsigned i = 0; i < 10; ++i)
         {
-            const u64 b = Fixed(1);
+            const uint64_t b = Fixed(1);
             Check(i < 9 || b <= 1, "Compact varint overflow");
             value |= (b & 127) << (7 * i);
             if (b < 128)
@@ -130,15 +130,15 @@ struct Reader
         }
         throw std::runtime_error("Compact varint overflow");
     }
-    u32 Word()
+    uint32_t Word()
     {
-        const u64 n = Var();
+        const uint64_t n = Var();
         Check(n <= UINT32_MAX, "Compact word overflow");
-        return static_cast<u32>(n);
+        return static_cast<uint32_t>(n);
     }
     size_t Count(size_t maximum)
     {
-        const u64 n = Var();
+        const uint64_t n = Var();
         Check(n <= maximum && n <= data.size() - pos, "Compact table limit");
         return static_cast<size_t>(n);
     }
@@ -167,23 +167,23 @@ constexpr size_t StartAddress = 2, ReadLowest = 3, ReadHighest = 4;
 const std::array<const char *, 4> Maps{"texture_types", "texture_pixel_formats", "cbuf_values", "cbuf_replacements"};
 const std::array<const char *, 7> Encodings{"raw", "yaz0", "nso-lz4", "bktr-raw", "bktr-yaz0", "zstd", "bktr-zstd"};
 // Resources stored as BKTR spans of their bytes, rather than one range of one NCA.
-bool Spanned(u64 kind)
+bool Spanned(uint64_t kind)
 {
     return kind == 3 || kind == 4 || kind == 6;
 }
-bool Zstd(u64 kind)
+bool Zstd(uint64_t kind)
 {
     return kind == 5 || kind == 6;
 }
 // The zstd dictionaries games ship are small: TotK's three are 128 KiB each.
-constexpr u64 MaxZstdDictionary = 16 * 1024 * 1024;
+constexpr uint64_t MaxZstdDictionary = 16 * 1024 * 1024;
 // The resource a dictionary locator reads from: a zstd resource with no dictionary of its own.
 JsonValue DictionaryResource(const JsonValue & dictionary)
 {
     Allowed(dictionary, {"encoding", "file", "container_offset", "container_size", "decoded_size", "physical_spans", "resource_size", "resource_sha256", "offset", "size", "sha256"});
     const std::string encoding = dictionary["encoding"].asString();
     Check(encoding == "zstd" || encoding == "bktr-zstd", "Compact dictionary encoding");
-    const u64 size = Number(dictionary["size"]);
+    const uint64_t size = Number(dictionary["size"]);
     Check(size && size <= MaxZstdDictionary && dictionary["sha256"].isString(), "Compact dictionary bounds");
     JsonValue resource = dictionary;
     resource.removeMember("offset");
@@ -194,31 +194,31 @@ JsonValue DictionaryResource(const JsonValue & dictionary)
 struct Span
 {
     std::string file;
-    u64 offset{}, size{};
+    uint64_t offset{}, size{};
 };
 struct Resource
 {
     unsigned kind{};
     std::string file, hash, segment_hash;
-    u64 offset{}, size{}, decoded_size{};
+    uint64_t offset{}, size{}, decoded_size{};
     std::vector<Span> spans;
     // A zstd frame's dictionary: bytes [offset, offset + size) of another zstd
     // resource, decoded, with their SHA-256. dictionary is that resource's index + 1.
-    u64 dictionary{}, dictionary_offset{}, dictionary_size{};
+    uint64_t dictionary{}, dictionary_offset{}, dictionary_size{};
     std::string dictionary_hash;
 };
 struct Locator
 {
-    u32 resource{};
-    u64 offset{};
+    uint32_t resource{};
+    uint64_t offset{};
 };
 struct Program
 {
     // Named by the first 8 bytes of the SHA-256 of its bytes; hash is the
     // emulator's own, found once loaded.
     std::string sha;
-    u64 hash{};
-    u64 size{};
+    uint64_t hash{};
+    uint64_t size{};
     std::vector<Locator> locators;
 };
 bool Verify(std::string_view code, const Program & program, Timing::Metrics * timings)
@@ -229,20 +229,20 @@ bool Verify(std::string_view code, const Program & program, Timing::Metrics * ti
                                                          [](char a, unsigned char b) { return static_cast<unsigned char>(a) == b; });
     });
 }
-constexpr u64 NoSlot = ~u64{};
+constexpr uint64_t NoSlot = ~uint64_t{};
 // Recipe slot of a graphics environment stage: VertexA (6) first, then stages 0-4.
-u64 GraphicsSlot(u64 stage)
+uint64_t GraphicsSlot(uint64_t stage)
 {
     return stage == 6 ? 0 : stage < 5 ? stage + 1 : NoSlot;
 }
 struct Env
 {
-    u32 program{};
-    std::array<u32, 7> fields{};
-    std::array<std::vector<std::pair<u64, u32>>, 4> maps;
-    std::array<u32, 3> workgroup{};
-    u32 shared{};
-    std::array<u32, 8> passthrough{};
+    uint32_t program{};
+    std::array<uint32_t, 7> fields{};
+    std::array<std::vector<std::pair<uint64_t, uint32_t>>, 4> maps;
+    std::array<uint32_t, 3> workgroup{};
+    uint32_t shared{};
+    std::array<uint32_t, 8> passthrough{};
 };
 // Where one NCA named by a profile is, in the game containers beside the game.
 struct ContentLocation
@@ -250,9 +250,9 @@ struct ContentLocation
     // In an .nx the NCA is read through the archive: path is then the archive
     // path joined with the NCA name, a key only, and offset is 0.
     std::filesystem::path path;
-    u64 offset{}, size{};
+    uint64_t offset{}, size{};
     std::shared_ptr<NxGame> nx;
-    u32 file{};
+    uint32_t file{};
 };
 // Reads the file that holds one content: a container, or an NCA of an .nx.
 class ContentInput
@@ -268,7 +268,7 @@ public:
         input.open(content.path, std::ios::binary);
         Check(bool(input), "Cannot open compact resource");
     }
-    void Read(u64 offset, std::span<char> bytes)
+    void Read(uint64_t offset, std::span<char> bytes)
     {
         if (nx)
         {
@@ -284,7 +284,7 @@ public:
 private:
     std::ifstream input;
     std::shared_ptr<NxGame> nx;
-    u32 file{};
+    uint32_t file{};
 };
 using ContentMap = std::map<std::string, ContentLocation>;
 const ContentLocation & Locate(const ContentMap & contents, const std::string & name)
@@ -295,7 +295,7 @@ const ContentLocation & Locate(const ContentMap & contents, const std::string & 
                                                 std::make_error_code(std::errc::no_such_file_or_directory));
     return found->second;
 }
-std::string Bytes(const ContentMap & contents, const std::string & name, u64 off, u64 size, Timing::Metrics * timings)
+std::string Bytes(const ContentMap & contents, const std::string & name, uint64_t off, uint64_t size, Timing::Metrics * timings)
 {
     Timing::Timer timer(timings, Timing::Phase::ResourceIO);
     const ContentLocation & content = Locate(contents, name);
@@ -309,9 +309,9 @@ std::string Bytes(const ContentMap & contents, const std::string & name, u64 off
 }
 // Limit read amplification and temporary memory while avoiding a seek/read for
 // every small shader or patch span. These limits do not affect recipe ordering.
-constexpr u64 ReadBatchBytes = 4 * 1024 * 1024;
-constexpr u64 ReadBatchGap = 64 * 1024;
-void ReadInto(ContentInput& input, u64 offset, std::span<char> bytes, Timing::Metrics* timings)
+constexpr uint64_t ReadBatchBytes = 4 * 1024 * 1024;
+constexpr uint64_t ReadBatchGap = 64 * 1024;
+void ReadInto(ContentInput& input, uint64_t offset, std::span<char> bytes, Timing::Metrics* timings)
 {
     Timing::Timer io(timings, Timing::Phase::ResourceIO);
     input.Read(offset, bytes);
@@ -319,9 +319,9 @@ void ReadInto(ContentInput& input, u64 offset, std::span<char> bytes, Timing::Me
 }
 std::string SpanBytes(const ContentMap& contents, const Resource& resource, Timing::Metrics* timings)
 {
-    struct Read { const ContentLocation* content; u64 offset, size, destination; };
+    struct Read { const ContentLocation* content; uint64_t offset, size, destination; };
     std::vector<Read> reads;
-    u64 destination{};
+    uint64_t destination{};
     // Resolve every dependency before allocating or reading a partial resource.
     // In particular, an absent older update must not cause large base reads.
     for (const Span& span : resource.spans) {
@@ -344,10 +344,10 @@ std::string SpanBytes(const ContentMap& contents, const Resource& resource, Timi
             opened = read.content->path;
         }
         size_t last = first + 1;
-        u64 end = read.offset + read.size;
+        uint64_t end = read.offset + read.size;
         while (last < reads.size()) {
             const Read& next = reads[last];
-            const u64 next_end = std::max(end, next.offset + next.size);
+            const uint64_t next_end = std::max(end, next.offset + next.size);
             if (next.content->path != opened || (next.offset > end && next.offset - end > ReadBatchGap) ||
                 next_end - read.offset > ReadBatchBytes) break;
             end = next_end; ++last;
@@ -374,16 +374,16 @@ std::string SpanBytes(const ContentMap& contents, const Resource& resource, Timi
 std::string Yaz0Programs(const ContentMap& contents, const Resource& resource, size_t prefix,
                          Timing::Metrics* timings)
 {
-    struct InputSpan { const ContentLocation* content; u64 offset, size, logical; };
+    struct InputSpan { const ContentLocation* content; uint64_t offset, size, logical; };
     std::vector<InputSpan> spans;
     // Validate the complete locator/dependency set before trying a prefix.
-    const auto add = [&](const std::string& file, u64 offset, u64 size, u64 logical) {
+    const auto add = [&](const std::string& file, uint64_t offset, uint64_t size, uint64_t logical) {
         const ContentLocation& content = Locate(contents, file);
         Check(offset <= content.size && size <= content.size - offset, "Compact resource range");
         spans.push_back({&content, content.offset + offset, size, logical});
     };
     if (Spanned(resource.kind)) {
-        u64 logical{};
+        uint64_t logical{};
         for (const Span& span : resource.spans) {
             add(span.file, span.offset, span.size, logical); logical += span.size;
         }
@@ -391,13 +391,13 @@ std::string Yaz0Programs(const ContentMap& contents, const Resource& resource, s
     std::map<std::filesystem::path, ContentInput> inputs;
     std::string raw;
     raw.reserve(static_cast<size_t>(resource.size));
-    u64 count = std::min<u64>(resource.size, 64 * 1024);
+    uint64_t count = std::min<uint64_t>(resource.size, 64 * 1024);
     for (;;) {
         const size_t loaded = raw.size();
         raw.resize(static_cast<size_t>(count));
         for (const InputSpan& span : spans) {
-            const u64 begin = std::max<u64>(loaded, span.logical);
-            const u64 end = std::min(count, span.logical + span.size);
+            const uint64_t begin = std::max<uint64_t>(loaded, span.logical);
+            const uint64_t end = std::min(count, span.logical + span.size);
             if (begin >= end) continue;
             auto [it, fresh] = inputs.try_emplace(span.content->path);
             if (fresh) it->second.Open(*span.content);
@@ -433,12 +433,12 @@ std::string ZstdBytes(const ContentMap& contents, const Resource& resource, cons
 SharedShaderBytes Environment(const Env & env, std::shared_ptr<const std::string> program, Timing::Metrics * timings)
 {
     const std::string_view code=*program;
-    Check(env.fields[6] <= 6 && env.fields[2] == env.fields[3] && env.fields[4] >= env.fields[3] && u64{env.fields[4]} - env.fields[3] + 8 == code.size(), "Compact environment bounds");
+    Check(env.fields[6] <= 6 && env.fields[2] == env.fields[3] && env.fields[4] >= env.fields[3] && uint64_t{env.fields[4]} - env.fields[3] + 8 == code.size(), "Compact environment bounds");
     Writer out;
     out.Fixed(code.size(), 8);
-    for (const std::vector<std::pair<u64, u32>> & m : env.maps)
+    for (const std::vector<std::pair<uint64_t, uint32_t>> & m : env.maps)
         out.Fixed(m.size(), 8);
-    for (u32 n : env.fields)
+    for (uint32_t n : env.fields)
         out.Fixed(n, 4);
     for (size_t i = 0; i < 4; ++i)
         for (const auto & [key, value] : env.maps[i])
@@ -448,7 +448,7 @@ SharedShaderBytes Environment(const Env & env, std::shared_ptr<const std::string
         }
     if (env.fields[6] == 5)
     {
-        for (u32 n : env.workgroup)
+        for (uint32_t n : env.workgroup)
             out.Fixed(n, 4);
         out.Fixed(env.shared, 4);
     }
@@ -457,7 +457,7 @@ SharedShaderBytes Environment(const Env & env, std::shared_ptr<const std::string
         Check(code.size() >= 80, "Compact graphics header size");
         out.bytes += code.substr(0, 80);
         if (env.fields[6] == 3)
-            for (u32 n : env.passthrough)
+            for (uint32_t n : env.passthrough)
                 out.Fixed(n, 4);
     }
     return SharedShaderBytes::FromMetadata(std::move(out.bytes),std::move(program));
@@ -466,20 +466,20 @@ SharedShaderBytes Environment(const Env & env, std::shared_ptr<const std::string
 
 namespace
 {
-// Payload sections: four ASCII characters, read as a little-endian u32.
-constexpr u32 SectionTag(const char (&name)[5])
+// Payload sections: four ASCII characters, read as a little-endian uint32_t.
+constexpr uint32_t SectionTag(const char (&name)[5])
 {
-    return u32(u8(name[0])) | u32(u8(name[1])) << 8 | u32(u8(name[2])) << 16 | u32(u8(name[3])) << 24;
+    return uint32_t(uint8_t(name[0])) | uint32_t(uint8_t(name[1])) << 8 | uint32_t(uint8_t(name[2])) << 16 | uint32_t(uint8_t(name[3])) << 24;
 }
-constexpr u32 MetaSection = SectionTag("META"), ContextSection = SectionTag("CTXT"), SourceSection = SectionTag("SRCF"),
+constexpr uint32_t MetaSection = SectionTag("META"), ContextSection = SectionTag("CTXT"), SourceSection = SectionTag("SRCF"),
               ResourceSection = SectionTag("RSRC"), ProgramSection = SectionTag("PROG"), EnvironmentSection = SectionTag("ENVS"),
               StateSection = SectionTag("STAT"), BindingSection = SectionTag("BIND"), RecipeSection = SectionTag("RCPS");
 constexpr std::array RequiredSections{MetaSection, ContextSection, SourceSection, ResourceSection, ProgramSection,
                                       EnvironmentSection, StateSection, BindingSection, RecipeSection};
-constexpr u64 SectionRequired = 1;
+constexpr uint64_t SectionRequired = 1;
 // Compiler facts of an environment. Tags below OptionalFacts change compilation:
 // a reader that does not know one must refuse the file.
-enum Fact : u32
+enum Fact : uint32_t
 {
     StartAddressFact = 1,
     LocalMemoryFact = 2,
@@ -500,22 +500,26 @@ enum Fact : u32
     // key: texture handle; value: samples. Asked only of a texture a shader queries and never
     // reads. Optional: a reader that does not know it builds the one sample shader it always did.
     TextureSamplesFact = OptionalFacts,
+    // key: texture handle; value: Shader::TextureNumericType. Asked of a texture read as raw bits.
+    // Optional: a reader that does not know it builds the float shader it always did.
+    TextureNumericFact = OptionalFacts + 1,
 };
-constexpr u64 PoolTexturesKey = (u64{UINT32_MAX} << 32) | (UINT32_MAX - 1);
-constexpr u64 PoolSamplersKey = (u64{UINT32_MAX} << 32) | (UINT32_MAX - 2);
-constexpr u64 TextureTableKey = UINT64_MAX;
-constexpr u32 TextureSamplesBank = UINT32_MAX - 1; // ShaderProfile::TEXTURE_SAMPLES_BANK
+constexpr uint64_t PoolTexturesKey = (uint64_t{UINT32_MAX} << 32) | (UINT32_MAX - 1);
+constexpr uint64_t PoolSamplersKey = (uint64_t{UINT32_MAX} << 32) | (UINT32_MAX - 2);
+constexpr uint64_t TextureTableKey = UINT64_MAX;
+constexpr uint32_t TextureSamplesBank = UINT32_MAX - 1; // ShaderProfile::TEXTURE_SAMPLES_BANK
+constexpr uint32_t TextureNumericBank = UINT32_MAX - 2; // ShaderProfile::TEXTURE_NUMERIC_BANK
 // Portable stage numbers: pipeline order, then compute.
-constexpr std::array<u32, 7> PortableStage{1, 2, 3, 4, 5, 6, 0}; // indexed by Shader::Stage
-constexpr std::array<u32, 7> EmulatorStage{6, 0, 1, 2, 3, 4, 5}; // indexed by portable stage
-constexpr u32 PortableCompute = 6;
+constexpr std::array<uint32_t, 7> PortableStage{1, 2, 3, 4, 5, 6, 0}; // indexed by Shader::Stage
+constexpr std::array<uint32_t, 7> EmulatorStage{6, 0, 1, 2, 3, 4, 5}; // indexed by portable stage
+constexpr uint32_t PortableCompute = 6;
 struct FactEntry
 {
-    u32 tag{};
-    u64 key{}, value{};
+    uint32_t tag{};
+    uint64_t key{}, value{};
     std::strong_ordering operator<=>(const FactEntry &) const = default;
 };
-void AddFieldFact(std::vector<FactEntry> & facts, u32 tag, u64 value)
+void AddFieldFact(std::vector<FactEntry> & facts, uint32_t tag, uint64_t value)
 {
     if (value) facts.push_back({tag, 0, value});
 }
@@ -526,27 +530,27 @@ std::vector<FactEntry> Facts(const Env & env)
     AddFieldFact(facts, LocalMemoryFact, env.fields[0]);
     AddFieldFact(facts, TextureBoundFact, env.fields[1]);
     AddFieldFact(facts, ViewportTransformFact, env.fields[5]);
-    const u32 stage = env.fields[6];
+    const uint32_t stage = env.fields[6];
     if (stage == 5)
     {
         AddFieldFact(facts, SharedMemoryFact, env.shared);
-        for (u32 axis = 0; axis < 3; ++axis)
+        for (uint32_t axis = 0; axis < 3; ++axis)
             if (env.workgroup[axis]) facts.push_back({WorkgroupFact, axis, env.workgroup[axis]});
     }
     if (stage == 3)
-        for (u32 word = 0; word < 8; ++word)
+        for (uint32_t word = 0; word < 8; ++word)
             if (env.passthrough[word]) facts.push_back({PassthroughFact, word, env.passthrough[word]});
     for (const auto & [handle, type] : env.maps[0])
         facts.push_back({TextureTypeFact, handle, GuestState::TextureTypeCode(type)});
     for (const auto & [handle, format] : env.maps[1])
     {
-        const std::optional<u32> code = GuestState::TextureFormatCode(format);
+        const std::optional<uint32_t> code = GuestState::TextureFormatCode(format);
         Check(code.has_value(), "Texture format without a guest descriptor");
         facts.push_back({TextureFormatFact, handle, *code});
     }
     for (const auto & [key, value] : env.maps[2])
     {
-        const u64 bank = key >> 32;
+        const uint64_t bank = key >> 32;
         if (key == TextureTableKey)
             facts.push_back({TextureTableFact, 0, value});
         else if (key == PoolTexturesKey)
@@ -554,11 +558,13 @@ std::vector<FactEntry> Facts(const Env & env)
         else if (key == PoolSamplersKey)
             facts.push_back({SamplerPoolFact, 0, value});
         else if (bank == TextureSamplesBank)
-            facts.push_back({TextureSamplesFact, static_cast<u32>(key), value});
+            facts.push_back({TextureSamplesFact, static_cast<uint32_t>(key), value});
+        else if (bank == TextureNumericBank)
+            facts.push_back({TextureNumericFact, static_cast<uint32_t>(key), value});
         else
         {
-            Check(bank < TextureSamplesBank, "Unknown environment query");
-            if (static_cast<u32>(key) == UINT32_MAX)
+            Check(bank < TextureNumericBank, "Unknown environment query");
+            if (static_cast<uint32_t>(key) == UINT32_MAX)
                 facts.push_back({CbufSizeFact, bank, value});
             else
                 facts.push_back({CbufValueFact, key, value});
@@ -569,17 +575,17 @@ std::vector<FactEntry> Facts(const Env & env)
     std::sort(facts.begin(), facts.end());
     return facts;
 }
-void ApplyFieldFact(const FactEntry & fact, u32 & target)
+void ApplyFieldFact(const FactEntry & fact, uint32_t & target)
 {
     Check(fact.key == 0 && fact.value <= UINT32_MAX, "Invalid environment fact");
-    target = static_cast<u32>(fact.value);
+    target = static_cast<uint32_t>(fact.value);
 }
 // The inverse of Facts; false for a fact this version does not know.
 void Apply(Env & env, const FactEntry & fact)
 {
     Check(fact.value <= UINT32_MAX, "Invalid environment fact");
-    const u32 value = static_cast<u32>(fact.value);
-    const u32 stage = env.fields[6];
+    const uint32_t value = static_cast<uint32_t>(fact.value);
+    const uint32_t stage = env.fields[6];
     switch (fact.tag)
     {
     case StartAddressFact: ApplyFieldFact(fact, env.fields[StartAddress]); return;
@@ -591,20 +597,20 @@ void Apply(Env & env, const FactEntry & fact)
     case PassthroughFact: Check(stage == 3 && fact.key < 8, "Invalid environment fact"); env.passthrough[fact.key] = value; return;
     case TextureTypeFact:
     {
-        const std::optional<u32> type = GuestState::ShaderTextureType(value);
+        const std::optional<uint32_t> type = GuestState::ShaderTextureType(value);
         Check(fact.key <= UINT32_MAX && type.has_value(), "Invalid texture type fact");
         env.maps[0].emplace_back(fact.key, *type);
         return;
     }
     case TextureFormatFact:
     {
-        const std::optional<u32> format = GuestState::PixelFormat(value);
+        const std::optional<uint32_t> format = GuestState::PixelFormat(value);
         Check(fact.key <= UINT32_MAX && format.has_value(), "Invalid texture format fact");
         env.maps[1].emplace_back(fact.key, *format);
         return;
     }
     case CbufValueFact:
-        Check((fact.key >> 32) < UINT32_MAX && static_cast<u32>(fact.key) != UINT32_MAX, "Invalid constant buffer fact");
+        Check((fact.key >> 32) < UINT32_MAX && static_cast<uint32_t>(fact.key) != UINT32_MAX, "Invalid constant buffer fact");
         env.maps[2].emplace_back(fact.key, value);
         return;
     case CbufSizeFact:
@@ -620,13 +626,17 @@ void Apply(Env & env, const FactEntry & fact)
         return;
     case TextureSamplesFact:
         Check(fact.key <= UINT32_MAX && value >= 1 && value <= 16, "Invalid texture samples fact");
-        env.maps[2].emplace_back(u64{TextureSamplesBank} << 32 | fact.key, value);
+        env.maps[2].emplace_back(uint64_t{TextureSamplesBank} << 32 | fact.key, value);
+        return;
+    case TextureNumericFact:
+        Check(fact.key <= UINT32_MAX && value <= 2, "Invalid texture numeric type fact");
+        env.maps[2].emplace_back(uint64_t{TextureNumericBank} << 32 | fact.key, value);
         return;
     }
     Check(fact.tag >= OptionalFacts, "Shader file made by a newer version");
 }
 // Constant buffer values are mostly floats: 4 bytes as they are, not a varint.
-bool FixedValue(u32 tag)
+bool FixedValue(uint32_t tag)
 {
     return tag == CbufValueFact;
 }
@@ -653,14 +663,14 @@ std::vector<FactEntry> ReadFacts(Reader & in, size_t maximum)
     for (size_t i = 0; i < facts.size(); ++i)
     {
         FactEntry & fact = facts[i];
-        const u32 previous = i ? facts[i - 1].tag : 0;
-        const u64 delta = in.Var();
+        const uint32_t previous = i ? facts[i - 1].tag : 0;
+        const uint64_t delta = in.Var();
         Check(delta <= UINT32_MAX - previous, "Invalid environment fact");
-        fact.tag = previous + static_cast<u32>(delta);
-        const u64 gap = in.Var();
+        fact.tag = previous + static_cast<uint32_t>(delta);
+        const uint64_t gap = in.Var();
         if (i && facts[i - 1].tag == fact.tag)
         {
-            const u64 key = facts[i - 1].key;
+            const uint64_t key = facts[i - 1].key;
             Check(key < UINT64_MAX && gap <= UINT64_MAX - key - 1, "Invalid environment fact");
             fact.key = key + 1 + gap;
         }
@@ -679,12 +689,12 @@ std::string GraphicsBinding(const JsonValue & r)
     for (const JsonValue & stage : r["cbuf_sizes"])
     {
         Check(stage.isArray() && stage.size() == 18, "Invalid constant buffer array");
-        u64 mask{};
+        uint64_t mask{};
         for (unsigned bank = 0; bank < 18; ++bank)
-            if (Number(stage[bank])) mask |= u64{1} << bank;
+            if (Number(stage[bank])) mask |= uint64_t{1} << bank;
         out.Var(mask);
         for (unsigned bank = 0; bank < 18; ++bank)
-            if (const u64 size = Number(stage[bank])) out.Var(size);
+            if (const uint64_t size = Number(stage[bank])) out.Var(size);
     }
     for (const JsonValue & n : r["texture_pool"])
         out.Var(Number(n));
@@ -694,12 +704,12 @@ std::string ComputeBinding(const JsonValue & r)
 {
     Writer out;
     Check(r["cbuf_sizes"].isArray() && r["cbuf_sizes"].size() == 8, "Invalid compute recipe arrays");
-    u64 mask{};
+    uint64_t mask{};
     for (unsigned bank = 0; bank < 8; ++bank)
-        if (Number(r["cbuf_sizes"][bank])) mask |= u64{1} << bank;
+        if (Number(r["cbuf_sizes"][bank])) mask |= uint64_t{1} << bank;
     out.Var(mask);
     for (unsigned bank = 0; bank < 8; ++bank)
-        if (const u64 size = Number(r["cbuf_sizes"][bank])) out.Var(size);
+        if (const uint64_t size = Number(r["cbuf_sizes"][bank])) out.Var(size);
     out.Var(Number(r["texture_table_size"]));
     return out.bytes;
 }
@@ -714,9 +724,9 @@ std::string ProgramIdentityFromKey(const std::string & key)
 }
 // Offsets are stored relative to the end of the previous program read from the same
 // resource: programs that follow each other there store 0.
-u64 ZigZag(s64 n) { return (static_cast<u64>(n) << 1) ^ static_cast<u64>(n >> 63); }
-s64 UnZigZag(u64 n) { return static_cast<s64>(n >> 1) ^ -static_cast<s64>(n & 1); }
-Env EnvironmentFromJson(const JsonValue & env, u32 program, u64 program_size)
+uint64_t ZigZag(int64_t n) { return (static_cast<uint64_t>(n) << 1) ^ static_cast<uint64_t>(n >> 63); }
+int64_t UnZigZag(uint64_t n) { return static_cast<int64_t>(n >> 1) ^ -static_cast<int64_t>(n & 1); }
+Env EnvironmentFromJson(const JsonValue & env, uint32_t program, uint64_t program_size)
 {
     Allowed(env, {"shader", "local_memory_size", "texture_bound", "guest_start_address", "guest_read_lowest", "guest_read_highest",
                   "viewport_transform_state", "stage", "texture_types", "texture_pixel_formats", "cbuf_values", "cbuf_replacements",
@@ -725,13 +735,13 @@ Env EnvironmentFromJson(const JsonValue & env, u32 program, u64 program_size)
     result.program = program;
     for (size_t field = 0; field < Fields.size(); ++field)
     {
-        const u64 n = Number(env[Fields[field]]);
+        const uint64_t n = Number(env[Fields[field]]);
         Check(n <= UINT32_MAX, "Compact environment bounds");
-        result.fields[field] = static_cast<u32>(n);
+        result.fields[field] = static_cast<uint32_t>(n);
     }
-    const u64 start = result.fields[StartAddress];
+    const uint64_t start = result.fields[StartAddress];
     Check(result.fields[6] <= 6 && result.fields[ReadLowest] == start && program_size >= 8 &&
-              u64{result.fields[ReadHighest]} == start + program_size - 8,
+              uint64_t{result.fields[ReadHighest]} == start + program_size - 8,
           "Compact environment bounds");
     for (size_t m = 0; m < Maps.size(); ++m)
     {
@@ -739,28 +749,28 @@ Env EnvironmentFromJson(const JsonValue & env, u32 program, u64 program_size)
         for (const JsonValue & pair : env[Maps[m]])
         {
             Check(pair.isArray() && pair.size() == 2, "Invalid environment map entry");
-            const u64 key = Number(pair[0]), value = Number(pair[1]);
-            Check((m >= 2 || key <= UINT32_MAX) && value <= UINT32_MAX && ValidEnvironmentMapValue(m, static_cast<u32>(value)),
+            const uint64_t key = Number(pair[0]), value = Number(pair[1]);
+            Check((m >= 2 || key <= UINT32_MAX) && value <= UINT32_MAX && ValidEnvironmentMapValue(m, static_cast<uint32_t>(value)),
                   "Invalid environment map entry");
-            result.maps[m].emplace_back(key, static_cast<u32>(value));
+            result.maps[m].emplace_back(key, static_cast<uint32_t>(value));
         }
         std::sort(result.maps[m].begin(), result.maps[m].end());
         Check(std::adjacent_find(result.maps[m].begin(), result.maps[m].end(),
-                                 [](const std::pair<u64, u32> & a, const std::pair<u64, u32> & b) { return a.first == b.first; }) == result.maps[m].end(),
+                                 [](const std::pair<uint64_t, uint32_t> & a, const std::pair<uint64_t, uint32_t> & b) { return a.first == b.first; }) == result.maps[m].end(),
               "Duplicate environment map key");
     }
     if (result.fields[6] == 5)
     {
         Check(env["workgroup_size"].isArray() && env["workgroup_size"].size() == 3, "Invalid compute dimensions");
         for (unsigned i = 0; i < 3; ++i)
-            result.workgroup[i] = static_cast<u32>(Number(env["workgroup_size"][i]));
-        result.shared = static_cast<u32>(Number(env["shared_memory_size"]));
+            result.workgroup[i] = static_cast<uint32_t>(Number(env["workgroup_size"][i]));
+        result.shared = static_cast<uint32_t>(Number(env["shared_memory_size"]));
     }
     else if (result.fields[6] == 3)
     {
         Check(env["gp_passthrough_mask"].isArray() && env["gp_passthrough_mask"].size() == 8, "Invalid geometry mask");
         for (unsigned i = 0; i < 8; ++i)
-            result.passthrough[i] = static_cast<u32>(Number(env["gp_passthrough_mask"][i]));
+            result.passthrough[i] = static_cast<uint32_t>(Number(env["gp_passthrough_mask"][i]));
     }
     return result;
 }
@@ -787,7 +797,7 @@ std::vector<std::string> RecipeContexts(const JsonValue & profile, const JsonVal
 void WriteRegisters(Writer & table, const GuestState::Registers & registers)
 {
     table.Var(registers.size());
-    u32 previous{};
+    uint32_t previous{};
     for (size_t i = 0; i < registers.size(); ++i)
     {
         table.Var(i ? registers[i].first - previous - 1 : registers[i].first);
@@ -813,7 +823,7 @@ std::string PackCompact(const JsonValue & profile, int compression_level)
     Check(Number(profile["guest_state_version"]) == 1, "Compact guest state version");
     Check(profile["version"].asUInt64() == 2 && profile["format"].asString() == "nxshader", "Compact encoder requires v2 metadata");
     Check(profile["full_game"].isNull() || profile["full_game"].isBool(), "Invalid profile flags");
-    std::vector<std::pair<u32, std::string>> sections;
+    std::vector<std::pair<uint32_t, std::string>> sections;
     {
         Writer meta;
         meta.Fixed(std::stoull(title, nullptr, 16), 8);
@@ -898,8 +908,8 @@ std::string PackCompact(const JsonValue & profile, int compression_level)
     struct Ref
     {
         std::string identity;
-        u64 size{};
-        std::vector<std::pair<size_t, u64>> locators; // resource, offset
+        uint64_t size{};
+        std::vector<std::pair<size_t, uint64_t>> locators; // resource, offset
     };
     std::vector<Ref> programs;
     std::map<std::string, size_t> program_ids; // identity -> index
@@ -910,7 +920,7 @@ std::string PackCompact(const JsonValue & profile, int compression_level)
         Check(shader["references"].isArray() && shader["references"].size() >= 1 && shader["references"].size() <= MaxProgramLocators,
               "Compact program locator count");
         const std::string & identity = program_of_key.at(key);
-        const u64 size = Number(shader["size"]);
+        const uint64_t size = Number(shader["size"]);
         Check(size && size % 8 == 0 && size <= 1024 * 1024, "Compact program bounds");
         auto [found, inserted] = program_ids.emplace(identity, programs.size());
         if (inserted) programs.push_back({identity, size, {}});
@@ -921,7 +931,7 @@ std::string PackCompact(const JsonValue & profile, int compression_level)
             JsonValue descriptor = shader["references"][i];
             Allowed(descriptor, {"encoding", "file", "offset", "size", "container_offset", "container_size", "decoded_size", "container_sha256",
                                  "segment_sha256", "physical_spans", "resource_size", "resource_sha256", "dictionary"});
-            const u64 offset = Number(descriptor["offset"]);
+            const uint64_t offset = Number(descriptor["offset"]);
             Check(Number(descriptor["size"]) == size, "Compact locator size");
             descriptor.removeMember("offset");
             descriptor.removeMember("size");
@@ -949,7 +959,7 @@ std::string PackCompact(const JsonValue & profile, int compression_level)
             const std::string encoding = resource["encoding"].asString();
             const std::array<const char *, 7>::const_iterator it = std::find(Encodings.begin(), Encodings.end(), encoding);
             Check(it != Encodings.end(), "Unknown compact resource encoding");
-            const u64 kind = static_cast<u64>(it - Encodings.begin());
+            const uint64_t kind = static_cast<uint64_t>(it - Encodings.begin());
             table.Var(kind);
             Check(Spanned(kind) || source_names.contains(resource["file"].asString()), "Resource outside the game contents");
             for (const JsonValue & span : resource["physical_spans"])
@@ -1010,7 +1020,7 @@ std::string PackCompact(const JsonValue & profile, int compression_level)
     {
         Writer table;
         table.Var(programs.size());
-        std::map<size_t, u64> ends;
+        std::map<size_t, uint64_t> ends;
         for (const Ref & p : programs)
         {
             table.Var(p.size / 8);
@@ -1019,8 +1029,8 @@ std::string PackCompact(const JsonValue & profile, int compression_level)
             for (const auto & [resource, offset] : p.locators)
             {
                 table.Var(resource);
-                u64 & end = ends[resource];
-                table.Var(ZigZag(static_cast<s64>(offset - end)));
+                uint64_t & end = ends[resource];
+                table.Var(ZigZag(static_cast<int64_t>(offset - end)));
                 end = offset + p.size;
             }
         }
@@ -1032,7 +1042,7 @@ std::string PackCompact(const JsonValue & profile, int compression_level)
     {
         struct Encoded
         {
-            u32 program{}, stage{};
+            uint32_t program{}, stage{};
             std::vector<FactEntry> facts;
             std::strong_ordering operator<=>(const Encoded &) const = default;
         };
@@ -1041,9 +1051,9 @@ std::string PackCompact(const JsonValue & profile, int compression_level)
         {
             const JsonValue & json = profile["environments"][id];
             const size_t program = program_ids.at(program_of_key.at(json["shader"].asString()));
-            const Env env = EnvironmentFromJson(json, static_cast<u32>(program), programs[program].size);
+            const Env env = EnvironmentFromJson(json, static_cast<uint32_t>(program), programs[program].size);
             Check(env.fields[6] == 5 || programs[program].size >= 80, "Compact graphics header size");
-            encoded.emplace_back(Encoded{static_cast<u32>(program), PortableStage[env.fields[6]], Facts(env)}, id);
+            encoded.emplace_back(Encoded{static_cast<uint32_t>(program), PortableStage[env.fields[6]], Facts(env)}, id);
         }
         std::sort(encoded.begin(), encoded.end());
         std::vector<const Encoded *> unique;
@@ -1054,7 +1064,7 @@ std::string PackCompact(const JsonValue & profile, int compression_level)
         }
         Writer table;
         table.Var(unique.size());
-        u32 previous{};
+        uint32_t previous{};
         for (const Encoded * env : unique)
         {
             // Sorted by program: the gap after the previous environment's program.
@@ -1076,18 +1086,18 @@ std::string PackCompact(const JsonValue & profile, int compression_level)
             Check(r["guest_words"].isArray(), "Compact guest state ABI");
             const std::string key = Canonical(r["guest_words"]);
             if (state_ids.contains(key)) continue;
-            std::vector<u32> words;
+            std::vector<uint32_t> words;
             for (const JsonValue & n : r["guest_words"])
             {
                 Check(Number(n) <= UINT32_MAX, "State word overflow");
-                words.push_back(static_cast<u32>(Number(n)));
+                words.push_back(static_cast<uint32_t>(Number(n)));
             }
             std::optional<GuestState::Registers> registers = GuestState::FromWords(words);
             Check(registers.has_value(), "Guest state without Maxwell registers");
             state_ids[key] = states.size();
             states.push_back(std::move(*registers));
         }
-        std::map<u32, std::map<u32, size_t>> counts; // register -> value -> states
+        std::map<uint32_t, std::map<uint32_t, size_t>> counts; // register -> value -> states
         for (const GuestState::Registers & state : states)
             for (const auto & [key, value] : state)
                 ++counts[key][value];
@@ -1095,7 +1105,7 @@ std::string PackCompact(const JsonValue & profile, int compression_level)
         for (const auto & [key, values] : counts)
         {
             size_t present{}, best{};
-            u32 value{};
+            uint32_t value{};
             for (const auto & [v, n] : values)
             {
                 present += n;
@@ -1156,7 +1166,7 @@ std::string PackCompact(const JsonValue & profile, int compression_level)
         {
             bool compute{};
             size_t state{}, binding{};
-            std::vector<std::pair<u32, size_t>> envs; // portable stage, environment
+            std::vector<std::pair<uint32_t, size_t>> envs; // portable stage, environment
             std::vector<size_t> contexts;
             bool synthetic{}, played{};
         };
@@ -1173,11 +1183,11 @@ std::string PackCompact(const JsonValue & profile, int compression_level)
             Writer body;
             body.Var(compute ? 1 : 0);
             Entry recipe{compute};
-            u32 previous_stage{};
+            uint32_t previous_stage{};
             for (unsigned i = 0; i < r["environments"].size(); ++i)
             {
                 const std::string id = r["environments"][i].asString();
-                const u32 stage = PortableStage.at(static_cast<size_t>(Number(profile["environments"][id]["stage"])));
+                const uint32_t stage = PortableStage.at(static_cast<size_t>(Number(profile["environments"][id]["stage"])));
                 Check(compute ? (r["environments"].size() == 1 && stage == PortableCompute)
                               : (stage < PortableCompute && (i == 0 || stage > previous_stage)),
                       "Recipe stage order mismatch");
@@ -1238,9 +1248,9 @@ std::string PackCompact(const JsonValue & profile, int compression_level)
             {
                 out.Var(entry.state);
                 // Stages present: bit n for portable stage n.
-                u64 mask{};
+                uint64_t mask{};
                 for (const auto & [stage, id] : entry.envs)
-                    mask |= u64{1} << stage;
+                    mask |= uint64_t{1} << stage;
                 out.Var(mask);
             }
             out.Var(entry.binding);
@@ -1271,7 +1281,7 @@ namespace
 struct SourceFile
 {
     std::string name;
-    u64 size{};
+    uint64_t size{};
     std::string header; // SHA-256 of its first 4 KiB.
 };
 // A header is only a lookup hint. Decryption tools can rewrite it while keeping
@@ -1282,7 +1292,7 @@ struct ContentProbe
     std::vector<Span> spans;
     std::string hash;
     const Program * program{}; // Null for a resource fingerprint.
-    u64 size{};
+    uint64_t size{};
 };
 using ContentProbes = std::map<std::string, std::vector<ContentProbe>>;
 
@@ -1290,7 +1300,7 @@ ContentProbes MakeContentProbes(const std::vector<Resource>& resources,
                                const std::vector<Program>& programs,
                                const std::vector<size_t>& needed_programs)
 {
-    constexpr u64 MaxProbeBytes = 4 * 1024 * 1024;
+    constexpr uint64_t MaxProbeBytes = 4 * 1024 * 1024;
     ContentProbes probes;
     std::set<size_t> seen;
     for (const size_t id : needed_programs) {
@@ -1344,7 +1354,7 @@ bool NamedAfterTitle(const std::filesystem::path & path, std::string_view title)
 }
 // Finds the needed NCAs in any NSP or XCI directly inside root. Size and the hash
 // of the first 4 KiB identify an NCA; every program read from it is still verified.
-ContentMap LocateContents(const std::filesystem::path & root, u64 title_id, const std::vector<SourceFile> & sources,
+ContentMap LocateContents(const std::filesystem::path & root, uint64_t title_id, const std::vector<SourceFile> & sources,
                           const std::set<std::string> & needed, Timing::Metrics * timings, const ResourceProgress & progress,
                           const ContentProbes& probes)
 {
@@ -1393,7 +1403,7 @@ ContentMap LocateContents(const std::filesystem::path & root, u64 title_id, cons
                         if ((*it)->size != nca.size) { ++it; continue; }
                         if (header.empty())
                         {
-                            std::string bytes(static_cast<size_t>(std::min<u64>(nca.size, 4096)), '\0');
+                            std::string bytes(static_cast<size_t>(std::min<uint64_t>(nca.size, 4096)), '\0');
                             game->Read(nca.file, 0, std::span(bytes));
                             header = Hash(bytes, timings);
                         }
@@ -1406,7 +1416,7 @@ ContentMap LocateContents(const std::filesystem::path & root, u64 title_id, cons
             }
             const std::uintmax_t length = std::filesystem::file_size(path);
             std::ifstream in(path, std::ios::binary);
-            const auto read = [&](u64 off, u64 size) {
+            const auto read = [&](uint64_t off, uint64_t size) {
                 Check(off <= length && size <= length - off && size <= 64 * 1024 * 1024, "Game container range");
                 std::string bytes(static_cast<size_t>(size), '\0');
                 in.clear();
@@ -1421,7 +1431,7 @@ ContentMap LocateContents(const std::filesystem::path & root, u64 title_id, cons
                 for (std::vector<const SourceFile *>::iterator it = pending.begin(); it != pending.end();)
                 {
                     if ((*it)->size != entry.size) { ++it; continue; }
-                    if (header.empty()) header = Hash(read(entry.offset, std::min<u64>(entry.size, 4096)), timings);
+                    if (header.empty()) header = Hash(read(entry.offset, std::min<uint64_t>(entry.size, 4096)), timings);
                     if (header != (*it)->header) {
                         alternatives[(*it)->name].push_back({path, entry.offset, entry.size});
                         ++it;
@@ -1456,7 +1466,7 @@ ContentMap LocateContents(const std::filesystem::path & root, u64 title_id, cons
 struct Pending
 {
     Recipe recipe;
-    std::vector<u32> ids;
+    std::vector<uint32_t> ids;
     std::string content; // identity inputs after the context
 };
 // Same for a recipe whichever profile carries it, given the version it is used as.
@@ -1529,7 +1539,7 @@ std::vector<Resource> ReadResources(Reader & in, const std::set<std::string> & s
             Check(total_spans <= 1000000, "Compact span budget");
             for (size_t n = 0; n < count; ++n)
                 r.spans.push_back({in.Text(), in.Var(), in.Var()});
-            u64 span_bytes{};
+            uint64_t span_bytes{};
             for (const Span & span : r.spans)
             {
                 Check(source_names.contains(span.file) && span.size <= r.size - span_bytes && span.offset <= UINT64_MAX - span.size,
@@ -1573,7 +1583,7 @@ void CheckLocator(const std::vector<Resource> & resources, const Program & p, co
         Check(l.offset <= MaxDecodedResource && p.size <= MaxDecodedResource - l.offset, "Compact program resource bounds");
     if (resource.kind == 2 || resource.kind == 3 || Zstd(resource.kind))
     {
-        const u64 limit = resource.kind == 3 ? resource.size : resource.decoded_size;
+        const uint64_t limit = resource.kind == 3 ? resource.size : resource.decoded_size;
         Check(l.offset <= limit && p.size <= limit - l.offset, "Compact program resource range");
     }
 }
@@ -1581,31 +1591,31 @@ void CheckLocator(const std::vector<Resource> & resources, const Program & p, co
 void CheckEnvironment(Env & env, const std::vector<Program> & programs)
 {
     Check(env.program < programs.size(), "Compact environment program");
-    const u64 start = env.fields[StartAddress], size = programs[env.program].size;
+    const uint64_t start = env.fields[StartAddress], size = programs[env.program].size;
     Check(size >= 8 && start + size - 8 <= UINT32_MAX, "Compact environment bounds");
     env.fields[ReadLowest] = env.fields[StartAddress];
-    env.fields[ReadHighest] = static_cast<u32>(start + size - 8);
+    env.fields[ReadHighest] = static_cast<uint32_t>(start + size - 8);
     Check(env.fields[6] <= 6, "Compact stage");
     Check(env.fields[6] == 5 || size >= 80, "Compact graphics header size");
 }
 // Recipe sizes the environments also answer must agree with them.
-void CheckRecipeSizes(const Recipe & r, const std::vector<Env> & envs, const std::vector<u32> & ids)
+void CheckRecipeSizes(const Recipe & r, const std::vector<Env> & envs, const std::vector<uint32_t> & ids)
 {
     if (r.compute)
     {
         const Env & env = envs[ids.front()];
         Check(env.workgroup == r.workgroup_size && env.shared == r.shared_memory_size, "Compute recipe/environment dimensions mismatch");
     }
-    for (const u32 id : ids)
+    for (const uint32_t id : ids)
     {
         const Env & env = envs[id];
-        const u64 slot = r.compute ? 0 : GraphicsSlot(env.fields[6]);
+        const uint64_t slot = r.compute ? 0 : GraphicsSlot(env.fields[6]);
         for (const auto & [key, value] : env.maps[2])
         {
-            const u64 bank = key >> 32;
-            if (static_cast<u32>(key) == UINT32_MAX && bank < (r.compute ? 8U : 18U))
+            const uint64_t bank = key >> 32;
+            if (static_cast<uint32_t>(key) == UINT32_MAX && bank < (r.compute ? 8U : 18U))
             {
-                const u32 size = r.compute ? r.compute_cbuf_sizes[bank] : r.cbuf_sizes[slot <= 1 ? 0 : slot - 1][bank];
+                const uint32_t size = r.compute ? r.compute_cbuf_sizes[bank] : r.cbuf_sizes[slot <= 1 ? 0 : slot - 1][bank];
                 Check(value == size, "Recipe constant buffer size mismatch");
             }
             if (r.compute && key == TextureTableKey) Check(value == r.texture_table_size, "Recipe texture table size mismatch");
@@ -1627,7 +1637,7 @@ void Identify(Parsed & parsed)
         identity.bytes += program.sha;
         identity.Fixed(program.size, 8);
         identity.Words(env.fields);
-        for (std::vector<std::pair<u64, u32>> map : env.maps)
+        for (std::vector<std::pair<uint64_t, uint32_t>> map : env.maps)
         {
             std::sort(map.begin(), map.end());
             identity.Var(map.size());
@@ -1647,20 +1657,20 @@ void Identify(Parsed & parsed)
         Writer identity;
         identity.Var(p.recipe.compute);
         identity.Words(p.recipe.guest_words);
-        for (const std::array<u32, 18> & sizes : p.recipe.cbuf_sizes)
+        for (const std::array<uint32_t, 18> & sizes : p.recipe.cbuf_sizes)
             identity.Words(sizes);
         identity.Words(p.recipe.texture_pool);
         identity.Fixed(p.recipe.shared_memory_size, 4);
         identity.Words(p.recipe.workgroup_size);
         identity.Words(p.recipe.compute_cbuf_sizes);
         identity.Fixed(p.recipe.texture_table_size, 4);
-        for (u32 id : p.ids)
+        for (uint32_t id : p.ids)
             identity.bytes += environment_identities[id];
         p.content = std::move(identity.bytes);
         p.recipe.identity = RecipeIdentity(p.recipe.source_context, p.content);
     }
 }
-void ReadSection(const std::map<u32, std::string_view> & sections, u32 tag, const std::function<void(Reader &)> & read)
+void ReadSection(const std::map<uint32_t, std::string_view> & sections, uint32_t tag, const std::function<void(Reader &)> & read)
 {
     Reader body{sections.at(tag)};
     read(body);
@@ -1671,17 +1681,17 @@ GuestState::Registers ReadRegisters(Reader & in)
     GuestState::Registers registers(in.Count(GuestState::RegisterCount + 2));
     for (size_t i = 0; i < registers.size(); ++i)
     {
-        const u64 gap = in.Var();
-        const u64 key = i ? u64{registers[i - 1].first} + 1 + gap : gap;
+        const uint64_t gap = in.Var();
+        const uint64_t key = i ? uint64_t{registers[i - 1].first} + 1 + gap : gap;
         Check(key <= GuestState::EngineHintKey, "Invalid guest state register");
-        registers[i] = {static_cast<u32>(key), in.Word()};
+        registers[i] = {static_cast<uint32_t>(key), in.Word()};
     }
     return registers;
 }
-void ReadBankSizes(Reader & in, std::span<u32> banks)
+void ReadBankSizes(Reader & in, std::span<uint32_t> banks)
 {
-    const u64 mask = in.Var();
-    Check(mask < (u64{1} << banks.size()), "Invalid constant buffer sizes");
+    const uint64_t mask = in.Var();
+    Check(mask < (uint64_t{1} << banks.size()), "Invalid constant buffer sizes");
     for (size_t bank = 0; bank < banks.size(); ++bank)
         if (mask >> bank & 1)
         {
@@ -1690,20 +1700,20 @@ void ReadBankSizes(Reader & in, std::span<u32> banks)
         }
 }
 // A directory of tagged sections, then their bodies.
-Parsed Parse(std::string_view payload, u64 title_id, bool retain_guest_registers = false)
+Parsed Parse(std::string_view payload, uint64_t title_id, bool retain_guest_registers = false)
 {
     Parsed parsed;
     Reader in{payload};
-    std::map<u32, std::string_view> sections;
+    std::map<uint32_t, std::string_view> sections;
     {
         const size_t count = in.Count(64);
-        std::vector<std::tuple<u32, bool, u64>> directory;
-        std::set<u32> tags;
+        std::vector<std::tuple<uint32_t, bool, uint64_t>> directory;
+        std::set<uint32_t> tags;
         for (size_t i = 0; i < count; ++i)
         {
-            const u32 tag = static_cast<u32>(in.Fixed(4));
-            const u64 flags = in.Var();
-            const u64 size = in.Var();
+            const uint32_t tag = static_cast<uint32_t>(in.Fixed(4));
+            const uint64_t flags = in.Var();
+            const uint64_t size = in.Var();
             Check(flags <= SectionRequired && tags.insert(tag).second, "Invalid shader file section");
             directory.emplace_back(tag, flags & SectionRequired, size);
         }
@@ -1718,7 +1728,7 @@ Parsed Parse(std::string_view payload, u64 title_id, bool retain_guest_registers
                 Check(!required, "Shader file made by a newer version");
         }
         Check(in.pos == payload.size(), "Trailing compact bytes");
-        for (const u32 tag : RequiredSections)
+        for (const uint32_t tag : RequiredSections)
             Check(sections.contains(tag), "Missing shader file section");
     }
     ReadSection(sections, MetaSection, [&](Reader & in) {
@@ -1729,7 +1739,7 @@ Parsed Parse(std::string_view payload, u64 title_id, bool retain_guest_registers
         Check(ValidProfileText(parsed.label, 4096) && ValidProfileText(parsed.revision, MaxRevision) &&
                   ValidProfileText(parsed.note, MaxNote),
               "Invalid profile description");
-        const u64 flags = in.Var();
+        const uint64_t flags = in.Var();
         Check(flags <= 1, "Unknown profile flags");
         parsed.full_game = flags & 1;
     });
@@ -1747,7 +1757,7 @@ Parsed Parse(std::string_view payload, u64 title_id, bool retain_guest_registers
             contexts.push_back(version.context);
             parsed.versions.push_back(std::move(version));
         }
-        const u64 index = in.Var();
+        const uint64_t index = in.Var();
         Check(index <= contexts.size(), "Invalid profile context");
         parsed.source_context = index ? contexts[index - 1] : std::string{};
     });
@@ -1758,12 +1768,12 @@ Parsed Parse(std::string_view payload, u64 title_id, bool retain_guest_registers
         const size_t count = in.Count(ProfileLimits{}.programs);
         programs.reserve(count);
         std::set<std::string> identities;
-        std::map<u32, u64> ends;
+        std::map<uint32_t, uint64_t> ends;
         size_t code_budget{};
         for (size_t i = 0; i < count; ++i)
         {
             Program p;
-            const u64 words = in.Var();
+            const uint64_t words = in.Var();
             Check(words && words <= 1024 * 1024 / 8, "Compact program bounds");
             p.size = words * 8;
             p.sha = std::string(in.Take(ProgramIdentityBytes));
@@ -1774,11 +1784,11 @@ Parsed Parse(std::string_view payload, u64 title_id, bool retain_guest_registers
             {
                 Locator l;
                 l.resource = in.Word();
-                u64 & end = ends[l.resource];
-                const s64 delta = UnZigZag(in.Var());
-                Check(delta >= 0 ? static_cast<u64>(delta) <= UINT64_MAX - end : static_cast<u64>(-(delta + 1)) < end,
+                uint64_t & end = ends[l.resource];
+                const int64_t delta = UnZigZag(in.Var());
+                Check(delta >= 0 ? static_cast<uint64_t>(delta) <= UINT64_MAX - end : static_cast<uint64_t>(-(delta + 1)) < end,
                       "Compact program offset overflow");
-                l.offset = end + static_cast<u64>(delta);
+                l.offset = end + static_cast<uint64_t>(delta);
                 CheckLocator(resources, p, l);
                 end = l.offset + p.size;
                 p.locators.push_back(l);
@@ -1792,14 +1802,14 @@ Parsed Parse(std::string_view payload, u64 title_id, bool retain_guest_registers
     ReadSection(sections, EnvironmentSection, [&](Reader & in) {
         const size_t count = in.Count(ProfileLimits{}.environments);
         envs.resize(count);
-        u64 program{};
+        uint64_t program{};
         size_t map_budget{};
         for (Env & env : envs)
         {
             program += in.Var();
             Check(program < programs.size(), "Compact environment program");
-            env.program = static_cast<u32>(program);
-            const u64 stage = in.Var();
+            env.program = static_cast<uint32_t>(program);
+            const uint64_t stage = in.Var();
             Check(stage < EmulatorStage.size(), "Compact stage");
             env.fields[6] = EmulatorStage[stage];
             const std::vector<FactEntry> facts = ReadFacts(in, 65536);
@@ -1807,12 +1817,12 @@ Parsed Parse(std::string_view payload, u64 title_id, bool retain_guest_registers
             Check(map_budget <= ProfileLimits{}.map_entries, "Compact map budget");
             for (const FactEntry & fact : facts)
                 Apply(env, fact);
-            for (std::vector<std::pair<u64, u32>> & map : env.maps)
+            for (std::vector<std::pair<uint64_t, uint32_t>> & map : env.maps)
                 std::sort(map.begin(), map.end());
             CheckEnvironment(env, programs);
         }
     });
-    std::vector<std::vector<u32>> states;
+    std::vector<std::vector<uint32_t>> states;
     std::vector<std::shared_ptr<const GuestState::Registers>> register_states;
     size_t register_bytes{};
     ReadSection(sections, StateSection, [&](Reader & in) {
@@ -1836,7 +1846,7 @@ Parsed Parse(std::string_view payload, u64 title_id, bool retain_guest_registers
                 }
                 if (!state.back().second) state.pop_back();
             }
-            std::optional<std::vector<u32>> words = GuestState::ToWords(state);
+            std::optional<std::vector<uint32_t>> words = GuestState::ToWords(state);
             Check(words.has_value(), "Invalid guest state");
             states.push_back(std::move(*words));
             if (retain_guest_registers) {
@@ -1848,13 +1858,13 @@ Parsed Parse(std::string_view payload, u64 title_id, bool retain_guest_registers
     });
     struct GraphicsBindings
     {
-        std::array<std::array<u32, 18>, 5> cbuf_sizes{};
-        std::array<u32, 2> texture_pool{};
+        std::array<std::array<uint32_t, 18>, 5> cbuf_sizes{};
+        std::array<uint32_t, 2> texture_pool{};
     };
     struct ComputeBindings
     {
-        std::array<u32, 8> cbuf_sizes{};
-        u32 texture_table_size{};
+        std::array<uint32_t, 8> cbuf_sizes{};
+        uint32_t texture_table_size{};
     };
     std::vector<GraphicsBindings> graphics_bindings;
     std::vector<ComputeBindings> compute_bindings;
@@ -1862,9 +1872,9 @@ Parsed Parse(std::string_view payload, u64 title_id, bool retain_guest_registers
         graphics_bindings.resize(in.Count(ProfileLimits{}.recipes));
         for (GraphicsBindings & binding : graphics_bindings)
         {
-            for (std::array<u32, 18> & stage : binding.cbuf_sizes)
+            for (std::array<uint32_t, 18> & stage : binding.cbuf_sizes)
                 ReadBankSizes(in, stage);
-            for (u32 & n : binding.texture_pool)
+            for (uint32_t & n : binding.texture_pool)
                 n = in.Word();
         }
         compute_bindings.resize(in.Count(ProfileLimits{}.recipes));
@@ -1881,14 +1891,14 @@ Parsed Parse(std::string_view payload, u64 title_id, bool retain_guest_registers
         {
             Pending p;
             Recipe & r = p.recipe;
-            const u64 origin = in.Var();
+            const uint64_t origin = in.Var();
             Check(origin == 0 || origin == 1 || origin == 3, "Unknown recipe origin");
             r.synthetic = origin & 1;
             r.played = origin & 2;
             const size_t context_count = in.Count(contexts.size());
             for (size_t n = 0; n < context_count; ++n)
             {
-                const u64 index = in.Var();
+                const uint64_t index = in.Var();
                 Check(index != 0 && index <= contexts.size(), "Invalid profile context");
                 Check(std::find(r.source_contexts.begin(), r.source_contexts.end(), contexts[index - 1]) == r.source_contexts.end(),
                       "Duplicate recipe context");
@@ -1896,20 +1906,20 @@ Parsed Parse(std::string_view payload, u64 title_id, bool retain_guest_registers
             }
             // Until import chooses, the latest version recorded.
             if (!r.source_contexts.empty()) r.source_context = r.source_contexts.back();
-            const u64 kind = in.Var();
+            const uint64_t kind = in.Var();
             Check(kind <= 1, "Compact recipe kind");
             r.compute = kind == 1;
-            u64 mask = u64{1} << PortableCompute;
+            uint64_t mask = uint64_t{1} << PortableCompute;
             if (!r.compute)
             {
-                const u64 state = in.Var();
+                const uint64_t state = in.Var();
                 Check(state < states.size(), "Compact state reference");
                 r.guest_words = states[static_cast<size_t>(state)];
                 if (retain_guest_registers) r.guest_registers = register_states[static_cast<size_t>(state)];
                 mask = in.Var();
-                Check(mask && mask < (u64{1} << PortableCompute), "Compact recipe stages");
+                Check(mask && mask < (uint64_t{1} << PortableCompute), "Compact recipe stages");
             }
-            const u64 binding = in.Var();
+            const uint64_t binding = in.Var();
             if (r.compute)
             {
                 Check(binding < compute_bindings.size(), "Compact binding reference");
@@ -1922,12 +1932,12 @@ Parsed Parse(std::string_view payload, u64 title_id, bool retain_guest_registers
                 r.cbuf_sizes = graphics_bindings[binding].cbuf_sizes;
                 r.texture_pool = graphics_bindings[binding].texture_pool;
             }
-            for (u32 stage = 0; stage <= PortableCompute; ++stage)
+            for (uint32_t stage = 0; stage <= PortableCompute; ++stage)
             {
                 if (!(mask >> stage & 1)) continue;
-                const u64 id = in.Var();
+                const uint64_t id = in.Var();
                 Check(id < envs.size() && envs[id].fields[6] == EmulatorStage[stage], "Compact environment reference");
-                p.ids.push_back(static_cast<u32>(id));
+                p.ids.push_back(static_cast<uint32_t>(id));
             }
             if (r.compute)
             {
@@ -1944,15 +1954,15 @@ Parsed Parse(std::string_view payload, u64 title_id, bool retain_guest_registers
 // Runs independent jobs on a few threads with at most Budget bytes in flight,
 // unless one job alone needs more. Progress and cancellation stay on the
 // calling thread; the first exception of a job is rethrown after all stop.
-void RunBounded(size_t count, const std::vector<u64>& footprints, const ResourceProgress& progress,
+void RunBounded(size_t count, const std::vector<uint64_t>& footprints, const ResourceProgress& progress,
                 const std::function<void(size_t)>& job)
 {
-    constexpr u64 Budget = 768ULL << 20;
+    constexpr uint64_t Budget = 768ULL << 20;
     const size_t threads = std::min<size_t>({count, std::max<size_t>(1, std::thread::hardware_concurrency()), 4});
     std::mutex mutex;
     std::condition_variable changed;
     size_t next{}, done{}, running{};
-    u64 in_flight{};
+    uint64_t in_flight{};
     bool stop{}, cancelled{};
     std::exception_ptr failure;
     const auto worker = [&] {
@@ -1998,9 +2008,9 @@ void RunBounded(size_t count, const std::vector<u64>& footprints, const Resource
     Check(!cancelled, "Shader profile operation cancelled");
 }
 // The emulator hash of program bytes: what the shader cache names a program by.
-u64 EmulatorHash(std::string_view code)
+uint64_t EmulatorHash(std::string_view code)
 {
-    const std::array<u64, 2> candidates = ProgramHashCandidates(code);
+    const std::array<uint64_t, 2> candidates = ProgramHashCandidates(code);
     return candidates[1] ? candidates[1] : candidates[0];
 }
 void AddNeededFiles(std::set<std::string> & needed, const Resource & resource)
@@ -2009,7 +2019,7 @@ void AddNeededFiles(std::set<std::string> & needed, const Resource & resource)
     for (const Span & span : resource.spans)
         needed.insert(span.file);
 }
-using DictionaryKey = std::tuple<u64, u64, u64, std::string>; // resource + 1, offset, size, SHA-256
+using DictionaryKey = std::tuple<uint64_t, uint64_t, uint64_t, std::string>; // resource + 1, offset, size, SHA-256
 DictionaryKey DictionaryKeyOf(const Resource & r)
 {
     return DictionaryKey{r.dictionary, r.dictionary_offset, r.dictionary_size, r.dictionary_hash};
@@ -2021,7 +2031,7 @@ struct LoadedPrograms
 };
 // Reads and verifies the needed programs from the game, or from programs already
 // in memory. Every byte loaded is checked against the program's identity.
-LoadedPrograms LoadPrograms(Parsed & parsed, const std::set<size_t> & needed_programs, const std::filesystem::path & root, u64 title_id,
+LoadedPrograms LoadPrograms(Parsed & parsed, const std::set<size_t> & needed_programs, const std::filesystem::path & root, uint64_t title_id,
                             Timing::Metrics * timings, const ResourceProgress & progress, const ProgramMap * existing_programs)
 {
     const std::vector<SourceFile> & source_files = parsed.source_files;
@@ -2073,7 +2083,7 @@ LoadedPrograms LoadPrograms(Parsed & parsed, const std::set<size_t> & needed_pro
     for (const size_t rid : candidate_resources)
         if (resources[rid].dictionary) dictionaries.try_emplace(DictionaryKeyOf(resources[rid]));
     {
-        u64 source{};
+        uint64_t source{};
         std::string decoded;
         bool source_missing{};
         for (auto & [key, dictionary] : dictionaries)
@@ -2112,7 +2122,7 @@ LoadedPrograms LoadPrograms(Parsed & parsed, const std::set<size_t> & needed_pro
         Check(entry.value != nullptr, "Compact dictionary unavailable");
         return entry.value.get();
     };
-    using Request = std::pair<size_t, u64>; // program, offset
+    using Request = std::pair<size_t, uint64_t>; // program, offset
     struct Job
     {
         size_t resource;
@@ -2132,12 +2142,12 @@ LoadedPrograms LoadPrograms(Parsed & parsed, const std::set<size_t> & needed_pro
         // Groups are independent: each reads and decodes its own resource and fills
         // only its own programs. Largest first, so the longest decode starts first.
         std::vector<Job> jobs;
-        std::vector<u64> footprints;
+        std::vector<uint64_t> footprints;
         for (auto & [rid, requests] : groups)
         {
             const Resource & resource = resources[rid];
             // Raw bytes plus the decoded copy; Yaz0 decodes up to the last requested program.
-            u64 prefix{};
+            uint64_t prefix{};
             for (const auto & [id, offset] : requests)
                 prefix = std::max(prefix, offset + programs[id].size);
             footprints.push_back(resource.kind == 0 ? 0
@@ -2151,7 +2161,7 @@ LoadedPrograms LoadPrograms(Parsed & parsed, const std::set<size_t> & needed_pro
             std::iota(order.begin(), order.end(), size_t{});
             std::stable_sort(order.begin(), order.end(), [&](size_t a, size_t b) { return footprints[a] > footprints[b]; });
             std::vector<Job> sorted_jobs;
-            std::vector<u64> sorted_footprints;
+            std::vector<uint64_t> sorted_footprints;
             for (const size_t i : order)
             {
                 sorted_jobs.push_back(std::move(jobs[i]));
@@ -2180,7 +2190,7 @@ LoadedPrograms LoadPrograms(Parsed & parsed, const std::set<size_t> & needed_pro
                     // range independently so a truncated tail cannot discard
                     // otherwise useful programs from the same content.
                     const ContentLocation & content = Locate(contents, resource.file);
-                    const u64 length = content.size;
+                    const uint64_t length = content.size;
                     ContentInput input;
                     input.Open(content);
                     std::vector<Request> ordered;
@@ -2203,13 +2213,13 @@ LoadedPrograms LoadPrograms(Parsed & parsed, const std::set<size_t> & needed_pro
                     };
                     for (size_t first = 0; first < ordered.size();)
                     {
-                        const u64 begin = ordered[first].second;
-                        u64 end = begin + programs[ordered[first].first].size;
+                        const uint64_t begin = ordered[first].second;
+                        uint64_t end = begin + programs[ordered[first].first].size;
                         size_t last = first + 1;
                         while (last < ordered.size())
                         {
                             const auto [id, offset] = ordered[last];
-                            const u64 next_end = std::max(end, offset + programs[id].size);
+                            const uint64_t next_end = std::max(end, offset + programs[id].size);
                             if ((offset > end && offset - end > ReadBatchGap) || next_end - begin > ReadBatchBytes) break;
                             end = next_end;
                             ++last;
@@ -2323,7 +2333,7 @@ LoadedPrograms LoadPrograms(Parsed & parsed, const std::set<size_t> & needed_pro
     return loaded;
 }
 } // namespace
-static std::vector<Recipe> ReadCompactImpl(std::string_view payload, const std::filesystem::path & root, u64 title_id, size_t * unresolved_count,
+static std::vector<Recipe> ReadCompactImpl(std::string_view payload, const std::filesystem::path & root, uint64_t title_id, size_t * unresolved_count,
                                            Timing::Metrics * timings, const ResourceProgress & progress, ImportReport * report,
                                            std::string_view target_context, const std::set<std::string> * existing_recipes,
                                            const ProgramMap * existing_programs, bool allow_cross_version,
@@ -2382,7 +2392,7 @@ static std::vector<Recipe> ReadCompactImpl(std::string_view payload, const std::
             outcome.reused_ids.push_back(p.recipe.identity);
             continue;
         }
-        for (u32 id : p.ids)
+        for (uint32_t id : p.ids)
             needed_programs.insert(envs[id].program);
     }
     if (needed_programs.empty())
@@ -2432,14 +2442,14 @@ static std::vector<Recipe> ReadCompactImpl(std::string_view payload, const std::
         Pending & p = pending[i];
         if (!compatible[i] || (existing_recipes && existing_recipes->contains(p.recipe.identity))) continue;
         bool available = true;
-        for (u32 id : p.ids)
+        for (uint32_t id : p.ids)
             available = available && codes[envs[id].program];
         if (!available)
         {
             ++outcome.skipped;
             continue;
         }
-        for (u32 id : p.ids)
+        for (uint32_t id : p.ids)
         {
             total_environment_bytes += sizeof(SharedShaderBytes);
             Check(total_environment_bytes <= 512 * 1024 * 1024, "Compact recipe memory budget");
@@ -2465,7 +2475,7 @@ static std::vector<Recipe> ReadCompactImpl(std::string_view payload, const std::
     }
     return result;
 }
-std::vector<Recipe> ReadCompact(std::string_view payload, const std::filesystem::path & root, u64 title_id, size_t * unresolved_count,
+std::vector<Recipe> ReadCompact(std::string_view payload, const std::filesystem::path & root, uint64_t title_id, size_t * unresolved_count,
                                 Timing::Metrics * timings, const ResourceProgress & progress, ImportReport * report, std::string_view target_context,
                                 const std::set<std::string> * existing_recipes, const ProgramMap * existing_programs, bool allow_cross_version,
                                 const MissingProgramResolver& find_missing, bool retain_guest_registers)
@@ -2482,12 +2492,12 @@ std::string ProgramKey(std::string_view code)
 {
     return ResourceSha256(code).substr(0, 2 * ProgramIdentityBytes) + std::string(64 - 2 * ProgramIdentityBytes, '0');
 }
-u64 ProgramKeyHash(std::string_view key)
+uint64_t ProgramKeyHash(std::string_view key)
 {
     Check(key.size() >= 16 && key.substr(0, 16).find_first_not_of("0123456789abcdef") == std::string_view::npos, "Invalid program key");
     return std::stoull(std::string(key.substr(0, 16)), nullptr, 16) | 1;
 }
-ProfileInspection InspectCompact(std::string_view payload, u64 title_id)
+ProfileInspection InspectCompact(std::string_view payload, uint64_t title_id)
 {
     const Parsed parsed = Parse(payload, title_id);
     ProfileInspection result;
@@ -2525,21 +2535,21 @@ ProfileInspection InspectCompact(std::string_view payload, u64 title_id)
 }
 namespace
 {
-JsonValue JsonNumber(u64 n)
+JsonValue JsonNumber(uint64_t n)
 {
-    return n > UINT32_MAX ? JsonValue(std::to_string(n)) : JsonValue(static_cast<u32>(n));
+    return n > UINT32_MAX ? JsonValue(std::to_string(n)) : JsonValue(static_cast<uint32_t>(n));
 }
-JsonValue JsonNumbers(std::span<const u32> values)
+JsonValue JsonNumbers(std::span<const uint32_t> values)
 {
     JsonValue result(JsonValueType::Array);
-    for (u32 n : values)
+    for (uint32_t n : values)
         result.Append(JsonNumber(n));
     return result;
 }
-JsonValue JsonNumbers(std::span<const u64> values)
+JsonValue JsonNumbers(std::span<const uint64_t> values)
 {
     JsonValue result(JsonValueType::Array);
-    for (u64 n : values)
+    for (uint64_t n : values)
         result.Append(JsonNumber(n));
     return result;
 }
@@ -2577,7 +2587,7 @@ JsonValue DescribeResource(const Resource & resource)
 }
 // The profile model of parsed tables. keys[program] names each program; an empty
 // key is a program that could not be read, and the recipes using it are left out.
-JsonValue DecodeParsed(const Parsed & parsed, u64 title_id, const std::vector<std::string> & keys)
+JsonValue DecodeParsed(const Parsed & parsed, uint64_t title_id, const std::vector<std::string> & keys)
 {
     JsonValue profile(JsonValueType::Object);
     char title[17];
@@ -2670,10 +2680,10 @@ JsonValue DecodeParsed(const Parsed & parsed, u64 title_id, const std::vector<st
     for (const Pending & p : parsed.pending)
     {
         const Recipe & r = p.recipe;
-        if (std::any_of(p.ids.begin(), p.ids.end(), [&](u32 id) { return env_ids[id].empty(); })) continue;
+        if (std::any_of(p.ids.begin(), p.ids.end(), [&](uint32_t id) { return env_ids[id].empty(); })) continue;
         // Programs as the model names them: from their key, which recipes share.
-        std::array<u64, 6> hashes{};
-        for (const u32 id : p.ids)
+        std::array<uint64_t, 6> hashes{};
+        for (const uint32_t id : p.ids)
             hashes[r.compute ? 0 : GraphicsSlot(parsed.envs[id].fields[6])] = ProgramKeyHash(keys[parsed.envs[id].program]);
         JsonValue result(JsonValueType::Object);
         result["kind"] = r.compute ? "compute" : "graphics";
@@ -2693,12 +2703,12 @@ JsonValue DecodeParsed(const Parsed & parsed, u64 title_id, const std::vector<st
             result["guest_words"] = JsonNumbers(r.guest_words);
             result["shader_hashes"] = JsonNumbers(hashes);
             result["cbuf_sizes"] = JsonValue(JsonValueType::Array);
-            for (const std::array<u32, 18> & sizes : r.cbuf_sizes)
+            for (const std::array<uint32_t, 18> & sizes : r.cbuf_sizes)
                 result["cbuf_sizes"].Append(JsonNumbers(sizes));
             result["texture_pool"] = JsonNumbers(r.texture_pool);
         }
         result["environments"] = JsonValue(JsonValueType::Array);
-        for (const u32 id : p.ids)
+        for (const uint32_t id : p.ids)
             result["environments"].Append(env_ids[id]);
         if (r.synthetic) result["synthetic"] = true;
         if (r.played) result["played"] = true;
@@ -2719,7 +2729,7 @@ std::string Hex(std::string_view bytes)
     return result;
 }
 } // namespace
-JsonValue DecodeCompact(std::string_view payload, u64 title_id)
+JsonValue DecodeCompact(std::string_view payload, uint64_t title_id)
 {
     const Parsed parsed = Parse(payload, title_id);
     std::vector<std::string> keys;
@@ -2727,7 +2737,7 @@ JsonValue DecodeCompact(std::string_view payload, u64 title_id)
         keys.push_back(Hex(p.sha) + std::string(64 - 2 * ProgramIdentityBytes, '0'));
     return DecodeParsed(parsed, title_id, keys);
 }
-ProfileInspection Inspect(const std::filesystem::path & path, u64 title_id)
+ProfileInspection Inspect(const std::filesystem::path & path, uint64_t title_id)
 {
     const std::uintmax_t size = std::filesystem::file_size(path);
     Check(size <= MaxProfileFileBytes, "Profile size limit");

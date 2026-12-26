@@ -22,15 +22,15 @@ namespace {
 constexpr size_t MAX_HELD_WHILE_LOADING = 512_MiB;
 
 struct LiveBuffer {
-    u64 size;
+    uint64_t size;
     MemoryUsage usage;
-    std::unique_ptr<u8[]> memory;
+    std::unique_ptr<uint8_t[]> memory;
 };
 
 struct World {
     const Scheduler* scheduler = nullptr;
     std::map<VkBuffer, LiveBuffer> live;
-    std::map<VkBuffer, u64> last_use_tick;
+    std::map<VkBuffer, uint64_t> last_use_tick;
     std::set<VkBuffer> waiting_for_record;
     uintptr_t next_handle = 1;
     size_t staging_bytes = 0;
@@ -58,7 +58,7 @@ bool IsInUse(VkBuffer buffer) {
     if (world.waiting_for_record.contains(buffer)) {
         return true;
     }
-    const std::map<VkBuffer, u64>::const_iterator use = world.last_use_tick.find(buffer);
+    const std::map<VkBuffer, uint64_t>::const_iterator use = world.last_use_tick.find(buffer);
     return use != world.last_use_tick.end() && !world.scheduler->IsFree(use->second);
 }
 
@@ -263,11 +263,11 @@ void MissPathRefreshReusesCompletedStagingBuffer() {
         StagingBufferPool pool(device, allocator, scheduler);
         const StagingBufferRef first = Take(pool, 60_MiB, MemoryUsage::Upload);
         Record(scheduler, first);
-        const u64 submitted = scheduler.Flush();
+        const uint64_t submitted = scheduler.Flush();
         // GPU finished `submitted`, but KnownGpuTick() is still stale until Refresh() runs.
         scheduler.semaphore.pending_gpu_tick = submitted;
         const size_t bytes_before = world.staging_bytes;
-        const u64 refreshes_before = scheduler.semaphore.refreshes;
+        const uint64_t refreshes_before = scheduler.semaphore.refreshes;
 
         const StagingBufferRef second = Take(pool, 60_MiB, MemoryUsage::Upload);
         Check(second.buffer == first.buffer,
@@ -290,10 +290,10 @@ vk::Buffer MemoryAllocator::CreateBuffer(const VkBufferCreateInfo& ci, MemoryUsa
     LiveBuffer& buffer = world.live[handle];
     buffer.size = ci.size;
     buffer.usage = usage;
-    std::span<u8> mapped;
+    std::span<uint8_t> mapped;
     if (usage == MemoryUsage::Stream) {
-        buffer.memory.reset(new u8[ci.size]);
-        mapped = std::span<u8>(buffer.memory.get(), ci.size);
+        buffer.memory.reset(new uint8_t[ci.size]);
+        mapped = std::span<uint8_t>(buffer.memory.get(), ci.size);
     } else {
         world.staging_bytes += ci.size;
         world.peak_staging_bytes = std::max(world.peak_staging_bytes, world.staging_bytes);

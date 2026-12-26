@@ -7,7 +7,8 @@
 #include <span>
 #include <vector>
 
-#include "yuzu_common/common_types.h"
+#include <array>
+#include <cstdint>
 #include "common/polyfill_ranges.h"
 #include "yuzu_video_core/renderer_vulkan/vk_descriptor_pool.h"
 #include "yuzu_video_core/renderer_vulkan/vk_resource_pool.h"
@@ -19,7 +20,7 @@ namespace Vulkan {
 
 // Prefer small grow rates to avoid saturating the descriptor pool with barely used pipelines
 constexpr size_t SETS_GROW_RATE = 16;
-constexpr s32 SCORE_THRESHOLD = 3;
+constexpr int32_t SCORE_THRESHOLD = 3;
 
 struct DescriptorBank {
     DescriptorBankInfo info;
@@ -35,8 +36,8 @@ bool DescriptorBankInfo::IsSuperset(const DescriptorBankInfo& subset) const noex
 }
 
 template <typename Descriptors>
-static u32 Accumulate(const Descriptors& descriptors) {
-    u32 count = 0;
+static uint32_t Accumulate(const Descriptors& descriptors) {
+    uint32_t count = 0;
     for (const auto& descriptor : descriptors) {
         count += descriptor.count;
     }
@@ -44,7 +45,7 @@ static u32 Accumulate(const Descriptors& descriptors) {
 }
 
 static DescriptorBankInfo MakeBankInfo(std::span<const Shader::Info> infos,
-                                       u32 texel_buffer_views) {
+                                       uint32_t texel_buffer_views) {
     DescriptorBankInfo bank;
     for (const Shader::Info& info : infos) {
         bank.uniform_buffers += Accumulate(info.constant_buffer_descriptors);
@@ -58,7 +59,7 @@ static DescriptorBankInfo MakeBankInfo(std::span<const Shader::Info> infos,
             bank.textures += desc.is_direct || desc.in_table_set || desc.is_bindless ? 0U : desc.count;
         }
         bank.images += Accumulate(info.image_descriptors);
-        bank.input_attachments += static_cast<u32>(std::popcount(info.input_attachment_mask));
+        bank.input_attachments += static_cast<uint32_t>(std::popcount(info.input_attachment_mask));
     }
     bank.score = bank.uniform_buffers + bank.storage_buffers + bank.texture_buffers +
                  bank.image_buffers + bank.textures + bank.sampled_images + bank.samplers +
@@ -69,8 +70,8 @@ static DescriptorBankInfo MakeBankInfo(std::span<const Shader::Info> infos,
 static void AllocatePool(const Device& device, DescriptorBank& bank) {
     std::array<VkDescriptorPoolSize, 9> pool_sizes;
     size_t pool_cursor{};
-    const u32 sets_per_pool = device.GetSetsPerPool();
-    const auto add = [&](VkDescriptorType type, u32 count) {
+    const uint32_t sets_per_pool = device.GetSetsPerPool();
+    const auto add = [&](VkDescriptorType type, uint32_t count) {
         if (count > 0) {
             pool_sizes[pool_cursor++] = {
                 .type = type,
@@ -95,7 +96,7 @@ static void AllocatePool(const Device& device, DescriptorBank& bank) {
                      ? VK_DESCRIPTOR_POOL_CREATE_UPDATE_AFTER_BIND_BIT
                      : 0U,
         .maxSets = sets_per_pool,
-        .poolSizeCount = static_cast<u32>(pool_cursor),
+        .poolSizeCount = static_cast<uint32_t>(pool_cursor),
         .pPoolSizes = std::data(pool_sizes),
     }));
 }
@@ -125,7 +126,7 @@ vk::DescriptorSets DescriptorAllocator::AllocateDescriptors(size_t count) {
         .sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO,
         .pNext = nullptr,
         .descriptorPool = *bank->pools.back(),
-        .descriptorSetCount = static_cast<u32>(count),
+        .descriptorSetCount = static_cast<uint32_t>(count),
         .pSetLayouts = layouts.data(),
     };
     vk::DescriptorSets new_sets = bank->pools.back().Allocate(allocate_info);

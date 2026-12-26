@@ -19,40 +19,40 @@ public:
     Result Unknown4105();
 
     Result GetApplicationControlData(OutBuffer<BufferAttr_HipcMapAlias> out_buffer,
-                                     Out<u32> out_actual_size,
+                                     Out<uint32_t> out_actual_size,
                                      ApplicationControlSource application_control_source,
-                                     u64 application_id);
+                                     uint64_t application_id);
     Result GetApplicationDesiredLanguage(Out<ApplicationLanguage> out_desired_language,
-                                         u32 supported_languages);
-    Result ConvertApplicationLanguageToLanguageCode(Out<u64> out_language_code,
+                                         uint32_t supported_languages);
+    Result ConvertApplicationLanguageToLanguageCode(Out<uint64_t> out_language_code,
                                                     ApplicationLanguage application_language);
     Result ListApplicationRecord(OutArray<ApplicationRecord, BufferAttr_HipcMapAlias> out_records,
-                                 Out<s32> out_count, s32 offset);
+                                 Out<int32_t> out_count, int32_t offset);
     Result GetApplicationRecordUpdateSystemEvent(OutCopyHandle<Kernel::KReadableEvent> out_event);
     Result GetGameCardMountFailureEvent(OutCopyHandle<Kernel::KReadableEvent> out_event);
     Result IsAnyApplicationEntityInstalled(Out<bool> out_is_any_application_entity_installed);
     Result GetApplicationView(
         OutArray<ApplicationView, BufferAttr_HipcMapAlias> out_application_views,
-        InArray<u64, BufferAttr_HipcMapAlias> application_ids);
+        InArray<uint64_t, BufferAttr_HipcMapAlias> application_ids);
     Result GetApplicationViewWithPromotionInfo(
         OutArray<ApplicationViewWithPromotionInfo, BufferAttr_HipcMapAlias> out_application_views,
-        InArray<u64, BufferAttr_HipcMapAlias> application_ids);
+        InArray<uint64_t, BufferAttr_HipcMapAlias> application_ids);
     Result GetApplicationRightsOnClient(
-        OutArray<ApplicationRightsOnClient, BufferAttr_HipcMapAlias> out_rights, Out<u32> out_count,
-        u32 flags, u64 application_id, Uid account_id);
+        OutArray<ApplicationRightsOnClient, BufferAttr_HipcMapAlias> out_rights, Out<uint32_t> out_count,
+        uint32_t flags, uint64_t application_id, Uid account_id);
     Result CheckSdCardMountStatus();
-    Result GetTotalSpaceSize(Out<s64> out_total_space_size, u64 storage_id);
-    Result GetFreeSpaceSize(Out<s64> out_free_space_size, u64 storage_id);
+    Result GetTotalSpaceSize(Out<int64_t> out_total_space_size, uint64_t storage_id);
+    Result GetFreeSpaceSize(Out<int64_t> out_free_space_size, uint64_t storage_id);
     Result GetSdCardMountStatusChangedEvent(OutCopyHandle<Kernel::KReadableEvent> out_event);
     Result GetGameCardUpdateDetectionEvent(OutCopyHandle<Kernel::KReadableEvent> out_event);
     Result ResumeAll();
-    Result GetStorageSize(Out<s64> out_total_space_size, Out<s64> out_free_space_size,
-                          u8 storage_id);
-    Result TouchApplication(u64 application_id);
-    Result IsApplicationUpdateRequested(Out<bool> out_update_required, Out<u32> out_update_version,
-                                        u64 application_id);
-    Result CheckApplicationLaunchVersion(u64 application_id);
-    Result GetApplicationTerminateResult(Out<Result> out_result, u64 application_id);
+    Result GetStorageSize(Out<int64_t> out_total_space_size, Out<int64_t> out_free_space_size,
+                          uint8_t storage_id);
+    Result TouchApplication(uint64_t application_id);
+    Result IsApplicationUpdateRequested(Out<bool> out_update_required, Out<uint32_t> out_update_version,
+                                        uint64_t application_id);
+    Result CheckApplicationLaunchVersion(uint64_t application_id);
+    Result GetApplicationTerminateResult(Out<Result> out_result, uint64_t application_id);
 };
 
 } // namespace Service::NS

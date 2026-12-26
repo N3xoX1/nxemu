@@ -11,7 +11,8 @@
 
 #include "common/asserts.h"
 #include "common/scope_exit.h"
-#include "yuzu_common/common_types.h"
+#include "yuzu_video_core/address_types.h"
+#include <cstdint>
 #include "yuzu_common/logging/log.h"
 #include "common/thread.h"
 #include "yuzu_video_core/control/scheduler.h"
@@ -176,7 +177,7 @@ void BackQueue::WaitIdle() {
         return;
     }
     // Only the decode thread pushes, and the other callers hold the decode mutex
-    const u64 target = pushed_spin.load(std::memory_order_relaxed);
+    const uint64_t target = pushed_spin.load(std::memory_order_relaxed);
     auto idle = [this, target] { return done_spin.load(std::memory_order_acquire) >= target; };
     if (!idle()) {
 #if defined(__ANDROID__) && defined(NXEMU_ENABLE_ANDROID_GPU_THREAD_ADPF)
@@ -193,7 +194,7 @@ void BackQueue::AddWrites(const WriteRanges& ranges) {
         return;
     }
     // The ranges belong to the next push, which callers make right after adding them
-    const u64 push = pushed_spin.load(std::memory_order_relaxed) + 1;
+    const uint64_t push = pushed_spin.load(std::memory_order_relaxed) + 1;
     for (const auto& [begin, end] : ranges) {
         // Keep queued_writes disjoint and sorted by begin, so MayWrite is O(log K) without sorting.
         const std::vector<QueuedWrite>::iterator first = std::lower_bound(
@@ -237,7 +238,7 @@ void BackQueue::AddWrites(const WriteRanges& ranges) {
 }
 
 bool BackQueue::MayWrite(DAddr begin, DAddr end) {
-    const u64 finished = run_spin.load(std::memory_order_acquire);
+    const uint64_t finished = run_spin.load(std::memory_order_acquire);
     if (finished < anywhere_until_push) {
         return true;
     }
@@ -252,7 +253,7 @@ bool BackQueue::MayWrite(DAddr begin, DAddr end) {
 }
 
 bool BackQueue::MayWriteAny() {
-    const u64 finished = run_spin.load(std::memory_order_acquire);
+    const uint64_t finished = run_spin.load(std::memory_order_acquire);
     if (finished < anywhere_until_push) {
         return true;
     }
@@ -260,18 +261,18 @@ bool BackQueue::MayWriteAny() {
     return !queued_writes.empty();
 }
 
-void BackQueue::DropFinishedWrites(u64 finished) {
+void BackQueue::DropFinishedWrites(uint64_t finished) {
     if (queued_writes.empty() || finished < min_write_push) {
         return;
     }
     if (finished >= last_write_push) {
-        const u64 anywhere = anywhere_until_push;
+        const uint64_t anywhere = anywhere_until_push;
         ClearWrites();
         anywhere_until_push = anywhere;
         return;
     }
     size_t out = 0;
-    u64 new_min = ~u64{0};
+    uint64_t new_min = ~uint64_t{0};
     for (size_t i = 0; i < queued_writes.size(); ++i) {
         if (queued_writes[i].push > finished) {
             new_min = std::min(new_min, queued_writes[i].push);
@@ -280,7 +281,7 @@ void BackQueue::DropFinishedWrites(u64 finished) {
     }
     queued_writes.resize(out);
     if (out == 0) {
-        min_write_push = ~u64{0};
+        min_write_push = ~uint64_t{0};
         last_write_push = 0;
         writes_begin = ~DAddr{};
         writes_end = 0;
@@ -293,7 +294,7 @@ void BackQueue::DropFinishedWrites(u64 finished) {
 
 void BackQueue::ClearWrites() {
     queued_writes.clear();
-    min_write_push = ~u64{0};
+    min_write_push = ~uint64_t{0};
     last_write_push = 0;
     writes_begin = ~DAddr{};
     writes_end = 0;
@@ -323,7 +324,7 @@ void BackQueue::MarkRun() {
     run_spin.store(run_spin.load(std::memory_order_relaxed) + 1, std::memory_order_release);
 }
 
-void BackQueue::FinishMany(u64 count) {
+void BackQueue::FinishMany(uint64_t count) {
     bool idle;
     {
         std::scoped_lock lock{mutex};
@@ -353,7 +354,7 @@ void BackQueue::Stop() {
     idle_cv.notify_all();
 }
 
-static void SignalFence(SynchState& state, u64 fence, bool block) {
+static void SignalFence(SynchState& state, uint64_t fence, bool block) {
     state.signaled_fence.store(fence);
     if (block) {
         // We have to lock the write_lock to ensure that the condition_variable wait not get a
@@ -398,7 +399,7 @@ static void RunDrawThread(std::stop_token stop_token, Tegra::GPU& gpu,
         if (!state.back.PopWait(batch, stop_token, state.composite_ready, state.service_ready)) {
             continue;
         }
-        const u64 count = batch.size();
+        const uint64_t count = batch.size();
         {
             std::scoped_lock execution_lock{state.execution_mutex};
 #if defined(__ANDROID__) && defined(NXEMU_ENABLE_ANDROID_GPU_THREAD_ADPF)
@@ -636,12 +637,12 @@ void ThreadManager::StopThread()
     }
 }
 
-void ThreadManager::SubmitList(s32 channel, Tegra::CommandList && entries)
+void ThreadManager::SubmitList(int32_t channel, Tegra::CommandList && entries)
 {
     PushCommand(SubmitListCommand(channel, std::move(entries)));
 }
 
-void ThreadManager::FlushRegion(DAddr addr, u64 size)
+void ThreadManager::FlushRegion(DAddr addr, uint64_t size)
 {
     if (!is_async)
     {
@@ -653,7 +654,7 @@ void ThreadManager::FlushRegion(DAddr addr, u64 size)
     {
         return;
     }
-    u64 fence = gpu.RequestFlush(addr, size);
+    uint64_t fence = gpu.RequestFlush(addr, size);
     TickGPU();
     gpu.WaitForSyncOperation(fence);
 }
@@ -669,18 +670,18 @@ bool ThreadManager::IsIdle() const
     return state->signaled_fence.load(std::memory_order_acquire) == state->last_fence;
 }
 
-void ThreadManager::InvalidateRegion(DAddr addr, u64 size)
+void ThreadManager::InvalidateRegion(DAddr addr, uint64_t size)
 {
     rasterizer->OnCacheInvalidation(addr, size);
 }
 
-void ThreadManager::FlushAndInvalidateRegion(DAddr addr, u64 size)
+void ThreadManager::FlushAndInvalidateRegion(DAddr addr, uint64_t size)
 {
     // Skip flush on asynch mode, as FlushAndInvalidateRegion is not used for anything too important
     rasterizer->OnCacheInvalidation(addr, size);
 }
 
-u64 ThreadManager::PushCommand(CommandData && command_data, bool block)
+uint64_t ThreadManager::PushCommand(CommandData && command_data, bool block)
 {
     if (!is_async)
     {
@@ -693,7 +694,7 @@ u64 ThreadManager::PushCommand(CommandData && command_data, bool block)
     {
         return state->last_fence;
     }
-    const u64 fence{++state->last_fence};
+    const uint64_t fence{++state->last_fence};
     if (!state->queue.EmplaceWait(std::move(command_data), fence, block))
     {
         return fence;

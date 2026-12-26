@@ -82,31 +82,31 @@ public:
     std::shared_ptr<TouchScreen> GetTouchScreen() const;
     std::shared_ptr<UniquePad> GetUniquePad() const;
 
-    Result CreateAppletResource(u64 aruid);
+    Result CreateAppletResource(uint64_t aruid);
 
     Result RegisterCoreAppletResource();
     Result UnregisterCoreAppletResource();
-    Result RegisterAppletResourceUserId(u64 aruid, bool bool_value);
-    void UnregisterAppletResourceUserId(u64 aruid);
+    Result RegisterAppletResourceUserId(uint64_t aruid, bool bool_value);
+    void UnregisterAppletResourceUserId(uint64_t aruid);
 
-    Result GetSharedMemoryHandle(Kernel::KSharedMemory** out_handle, u64 aruid);
-    void FreeAppletResourceId(u64 aruid);
+    Result GetSharedMemoryHandle(Kernel::KSharedMemory** out_handle, uint64_t aruid);
+    void FreeAppletResourceId(uint64_t aruid);
 
-    void EnableInput(u64 aruid, bool is_enabled);
-    void EnableSixAxisSensor(u64 aruid, bool is_enabled);
-    void EnablePadInput(u64 aruid, bool is_enabled);
-    void EnableTouchScreen(u64 aruid, bool is_enabled);
+    void EnableInput(uint64_t aruid, bool is_enabled);
+    void EnableSixAxisSensor(uint64_t aruid, bool is_enabled);
+    void EnablePadInput(uint64_t aruid, bool is_enabled);
+    void EnableTouchScreen(uint64_t aruid, bool is_enabled);
 
     NpadVibrationBase* GetVibrationDevice(const Core::HID::VibrationDeviceHandle& handle);
     NpadN64VibrationDevice* GetN64VibrationDevice(const Core::HID::VibrationDeviceHandle& handle);
     NpadVibrationDevice* GetNSVibrationDevice(const Core::HID::VibrationDeviceHandle& handle);
     NpadGcVibrationDevice* GetGcVibrationDevice(const Core::HID::VibrationDeviceHandle& handle);
-    Result SetAruidValidForVibration(u64 aruid, bool is_enabled);
+    Result SetAruidValidForVibration(uint64_t aruid, bool is_enabled);
     void SetForceHandheldStyleVibration(bool is_forced);
-    Result IsVibrationAruidActive(u64 aruid, bool& is_active) const;
+    Result IsVibrationAruidActive(uint64_t aruid, bool& is_active) const;
     Result GetVibrationDeviceInfo(Core::HID::VibrationDeviceInfo& device_info,
                                   const Core::HID::VibrationDeviceHandle& handle);
-    Result SendVibrationValue(u64 aruid, const Core::HID::VibrationDeviceHandle& handle,
+    Result SendVibrationValue(uint64_t aruid, const Core::HID::VibrationDeviceHandle& handle,
                               const Core::HID::VibrationValue& value);
 
     Result GetTouchScreenFirmwareVersion(Core::HID::FirmwareVersion& firmware) const;
@@ -117,7 +117,7 @@ public:
     void UpdateMotion(std::chrono::nanoseconds ns_late);
 
 private:
-    Result CreateAppletResourceImpl(u64 aruid);
+    Result CreateAppletResourceImpl(uint64_t aruid);
     void InitializeHandheldConfig();
     void InitializeHidCommonSampler();
     void InitializeTouchScreenSampler();

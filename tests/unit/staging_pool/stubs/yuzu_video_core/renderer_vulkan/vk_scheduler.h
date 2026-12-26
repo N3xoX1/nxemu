@@ -5,13 +5,13 @@
 
 #include <vulkan/vulkan_core.h>
 
-#include "yuzu_common/common_types.h"
+#include <cstdint>
 
 namespace Vulkan {
 
 class MasterSemaphore {
 public:
-    u64 KnownGpuTick() const noexcept {
+    uint64_t KnownGpuTick() const noexcept {
         return gpu_tick;
     }
 
@@ -20,24 +20,24 @@ public:
         gpu_tick = std::max(gpu_tick, pending_gpu_tick);
     }
 
-    u64 gpu_tick = 0;
-    u64 pending_gpu_tick = 0;
-    u64 refreshes = 0;
+    uint64_t gpu_tick = 0;
+    uint64_t pending_gpu_tick = 0;
+    uint64_t refreshes = 0;
 };
 
 /// Submissions as in the real scheduler: the commands of tick N are submitted by the flush that
 /// moves the current tick past N. The GPU completes nothing until the test or a wait says so.
 class Scheduler {
 public:
-    u64 CurrentTick() const noexcept {
+    uint64_t CurrentTick() const noexcept {
         return current_tick;
     }
 
-    bool IsFree(u64 tick) const noexcept {
+    bool IsFree(uint64_t tick) const noexcept {
         return semaphore.gpu_tick >= tick;
     }
 
-    u64 Flush(VkSemaphore = nullptr, VkSemaphore = nullptr) {
+    uint64_t Flush(VkSemaphore = nullptr, VkSemaphore = nullptr) {
         ++submissions;
         return current_tick++;
     }
@@ -46,7 +46,7 @@ public:
         Wait(Flush());
     }
 
-    void Wait(u64 tick) {
+    void Wait(uint64_t tick) {
         if (tick >= current_tick) {
             Flush();
         }
@@ -54,7 +54,7 @@ public:
         CompleteUpTo(tick);
     }
 
-    void CompleteUpTo(u64 tick) {
+    void CompleteUpTo(uint64_t tick) {
         semaphore.gpu_tick = std::max(semaphore.gpu_tick, std::min(tick, current_tick - 1));
     }
 
@@ -62,9 +62,9 @@ public:
         return semaphore;
     }
 
-    u64 current_tick = 1;
-    u64 submissions = 0;
-    u64 waits = 0;
+    uint64_t current_tick = 1;
+    uint64_t submissions = 0;
+    uint64_t waits = 0;
     mutable MasterSemaphore semaphore;
 };
 

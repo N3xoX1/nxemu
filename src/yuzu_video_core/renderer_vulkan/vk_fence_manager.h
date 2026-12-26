@@ -36,7 +36,7 @@ public:
 
 private:
     Scheduler& scheduler;
-    u64 wait_tick = 0;
+    uint64_t wait_tick = 0;
 };
 using Fence = std::shared_ptr<InnerFence>;
 

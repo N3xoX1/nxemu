@@ -12,7 +12,7 @@
 
 #include <vulkan/vulkan_core.h>
 
-#include "yuzu_common/common_types.h"
+#include <cstdint>
 
 namespace Vulkan::vk {
 
@@ -28,7 +28,7 @@ public:
 class Buffer {
 public:
     Buffer() = default;
-    Buffer(VkBuffer handle_, std::span<u8> mapped_) : handle{handle_}, mapped{mapped_} {}
+    Buffer(VkBuffer handle_, std::span<uint8_t> mapped_) : handle{handle_}, mapped{mapped_} {}
 
     Buffer(Buffer&& other) noexcept
         : handle{std::exchange(other.handle, VK_NULL_HANDLE)}, mapped{other.mapped} {}
@@ -52,7 +52,7 @@ public:
         return handle != VK_NULL_HANDLE;
     }
 
-    std::span<u8> Mapped() const noexcept {
+    std::span<uint8_t> Mapped() const noexcept {
         return mapped;
     }
 
@@ -66,7 +66,7 @@ private:
     }
 
     VkBuffer handle = VK_NULL_HANDLE;
-    std::span<u8> mapped;
+    std::span<uint8_t> mapped;
 };
 
 } // namespace Vulkan::vk

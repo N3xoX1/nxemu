@@ -9,7 +9,7 @@
 namespace Service::Glue::Time {
 
 void FileTimestampWorker::SetFilesystemPosixTime() {
-    s64 time{};
+    int64_t time{};
     Service::PSC::Time::CalendarTime calendar_time{};
     Service::PSC::Time::CalendarAdditionalInfo additional_info{};
 

@@ -13,22 +13,22 @@ using namespace Core::Memory;
 namespace {
 class TestCallbacks final : public DmntCheatVm::Callbacks {
 public:
-    void MemoryReadUnsafe(VAddr, void* data, u64 size) override {
+    void MemoryReadUnsafe(uint64_t, void* data, uint64_t size) override {
         std::memset(data, 0, size);
     }
-    void MemoryWriteUnsafe(VAddr address, const void* data, u64 size) override {
-        u64 value{};
+    void MemoryWriteUnsafe(uint64_t address, const void* data, uint64_t size) override {
+        uint64_t value{};
         std::memcpy(&value, data, size);
         writes.emplace_back(address, value);
         write_owners.push_back(owner);
     }
-    u64 HidKeysDown() override {
+    uint64_t HidKeysDown() override {
         ++input_reads;
         return keys;
     }
     void PauseProcess() override {}
     void ResumeProcess() override {}
-    void DebugLog(u8 id, u64 value) override {
+    void DebugLog(uint8_t id, uint64_t value) override {
         debug_log.emplace_back(id, value);
     }
     bool CommandLoggingEnabled() const override {
@@ -38,14 +38,14 @@ public:
         assert(false);
     }
 
-    void BeginCheat(u32 id) override { owner = id; }
+    void BeginCheat(uint32_t id) override { owner = id; }
 
-    u32 owner{};
-    std::vector<u32> write_owners;
-    u64 keys{};
+    uint32_t owner{};
+    std::vector<uint32_t> write_owners;
+    uint64_t keys{};
     size_t input_reads{};
-    std::vector<std::pair<VAddr, u64>> writes;
-    std::vector<std::pair<u8, u64>> debug_log;
+    std::vector<std::pair<uint64_t, uint64_t>> writes;
+    std::vector<std::pair<uint8_t, uint64_t>> debug_log;
 };
 } // namespace
 

@@ -114,7 +114,7 @@ AppletProgramId GetGuestAppletProgramId(Core::System& system, AppletId applet_id
 
 std::shared_ptr<ILibraryAppletAccessor> CreateGuestApplet(Core::System & system, std::shared_ptr<Applet> caller_applet, AppletId applet_id, LibraryAppletMode mode)
 {
-    const auto program_id = static_cast<u64>(GetGuestAppletProgramId(system, applet_id));
+    const uint64_t program_id = static_cast<uint64_t>(GetGuestAppletProgramId(system, applet_id));
     if (program_id == 0) 
     {
         // Unknown applet
@@ -152,7 +152,7 @@ std::shared_ptr<ILibraryAppletAccessor> CreateGuestApplet(Core::System & system,
 
 std::shared_ptr<ILibraryAppletAccessor> CreateFrontendApplet(Core::System & system, std::shared_ptr<Applet> caller_applet, AppletId applet_id, LibraryAppletMode mode)
 {
-    const auto program_id = static_cast<u64>(AppletIdToProgramId(applet_id));
+    const uint64_t program_id = static_cast<uint64_t>(AppletIdToProgramId(applet_id));
 
     auto process = std::make_unique<Process>(system);
     auto applet = std::make_shared<Applet>(system, std::move(process), false);
@@ -226,7 +226,7 @@ Result ILibraryAppletCreator::CreateLibraryApplet(Out<SharedPointer<ILibraryAppl
 
 Result ILibraryAppletCreator::CreateLibraryAppletEx(
     Out<SharedPointer<ILibraryAppletAccessor>> out_library_applet_accessor, AppletId applet_id,
-    LibraryAppletMode library_applet_mode, u64 thread_id) {
+    LibraryAppletMode library_applet_mode, uint64_t thread_id) {
     LOG_DEBUG(Service_AM, "called with applet_id={} applet_mode={} thread_id={}", applet_id,
               library_applet_mode, thread_id);
 
@@ -234,7 +234,7 @@ Result ILibraryAppletCreator::CreateLibraryAppletEx(
     R_RETURN(CreateLibraryApplet(out_library_applet_accessor, applet_id, library_applet_mode));
 }
 
-Result ILibraryAppletCreator::CreateStorage(Out<SharedPointer<IStorage>> out_storage, s64 size)
+Result ILibraryAppletCreator::CreateStorage(Out<SharedPointer<IStorage>> out_storage, int64_t size)
 {
     LOG_DEBUG(Service_AM, "called, size={}", size);
 
@@ -244,11 +244,11 @@ Result ILibraryAppletCreator::CreateStorage(Out<SharedPointer<IStorage>> out_sto
         R_THROW(ResultUnknown);
     }
 
-    *out_storage = std::make_shared<IStorage>(system, AM::CreateStorage(std::vector<u8>(size)));
+    *out_storage = std::make_shared<IStorage>(system, AM::CreateStorage(std::vector<uint8_t>(size)));
     R_SUCCEED();
 }
 
-Result ILibraryAppletCreator::CreateTransferMemoryStorage(Out<SharedPointer<IStorage>> out_storage, bool is_writable, s64 size, InCopyHandle<Kernel::KTransferMemory> transfer_memory_handle)
+Result ILibraryAppletCreator::CreateTransferMemoryStorage(Out<SharedPointer<IStorage>> out_storage, bool is_writable, int64_t size, InCopyHandle<Kernel::KTransferMemory> transfer_memory_handle)
 {
     LOG_DEBUG(Service_AM, "called, is_writable={} size={}", is_writable, size);
 
@@ -268,7 +268,7 @@ Result ILibraryAppletCreator::CreateTransferMemoryStorage(Out<SharedPointer<ISto
     R_SUCCEED();
 }
 
-Result ILibraryAppletCreator::CreateHandleStorage(Out<SharedPointer<IStorage>> out_storage, s64 size, InCopyHandle<Kernel::KTransferMemory> transfer_memory_handle)
+Result ILibraryAppletCreator::CreateHandleStorage(Out<SharedPointer<IStorage>> out_storage, int64_t size, InCopyHandle<Kernel::KTransferMemory> transfer_memory_handle)
 {
     LOG_DEBUG(Service_AM, "called, size={}", size);
 

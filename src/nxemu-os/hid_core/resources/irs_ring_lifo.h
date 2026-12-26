@@ -5,14 +5,14 @@
 
 #include <array>
 
-#include "yuzu_common/common_types.h"
+#include <cstdint>
 
 namespace Service::IRS {
 
 template <typename State, std::size_t max_buffer_size>
 struct Lifo {
-    s64 sampling_number{};
-    s64 buffer_count{};
+    int64_t sampling_number{};
+    int64_t buffer_count{};
     std::array<State, max_buffer_size> entries{};
 
     const State& ReadCurrentEntry() const {
@@ -23,7 +23,7 @@ struct Lifo {
         return entries[GetPreviousEntryIndex()];
     }
 
-    s64 GetBufferTail() const {
+    int64_t GetBufferTail() const {
         return sampling_number % max_buffer_size;
     }
 
@@ -36,7 +36,7 @@ struct Lifo {
     }
 
     void WriteNextEntry(const State& new_state) {
-        if (buffer_count < static_cast<s64>(max_buffer_size)) {
+        if (buffer_count < static_cast<int64_t>(max_buffer_size)) {
             buffer_count++;
         }
         sampling_number++;

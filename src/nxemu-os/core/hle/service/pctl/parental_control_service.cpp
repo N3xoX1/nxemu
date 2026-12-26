@@ -220,14 +220,14 @@ Result IParentalControlService::CheckFreeCommunicationPermission() {
 }
 
 Result IParentalControlService::ConfirmLaunchApplicationPermission(
-    InBuffer<BufferAttr_HipcPointer> restriction_bitset, u64 nacp_flag, u64 application_id) {
+    InBuffer<BufferAttr_HipcPointer> restriction_bitset, uint64_t nacp_flag, uint64_t application_id) {
     LOG_WARNING(Service_PCTL, "(STUBBED) called, nacp_flag={:#x} application_id={:016X}", nacp_flag,
                 application_id);
     R_SUCCEED();
 }
 
 Result IParentalControlService::ConfirmResumeApplicationPermission(
-    InBuffer<BufferAttr_HipcPointer> restriction_bitset, u64 nacp_flag, u64 application_id) {
+    InBuffer<BufferAttr_HipcPointer> restriction_bitset, uint64_t nacp_flag, uint64_t application_id) {
     LOG_WARNING(Service_PCTL, "(STUBBED) called, nacp_flag={:#x} application_id={:016X}", nacp_flag,
                 application_id);
     R_SUCCEED();
@@ -288,7 +288,7 @@ Result IParentalControlService::IsRestrictionEnabled(Out<bool> out_restriction_e
     R_SUCCEED();
 }
 
-Result IParentalControlService::GetSafetyLevel(Out<u32> out_safety_level) {
+Result IParentalControlService::GetSafetyLevel(Out<uint32_t> out_safety_level) {
     *out_safety_level = 0;
     LOG_WARNING(Service_PCTL, "(STUBBED) called, safety_level={}", *out_safety_level);
     R_SUCCEED();
@@ -300,7 +300,7 @@ Result IParentalControlService::GetCurrentSettings(Out<RestrictionSettings> out_
     R_SUCCEED();
 }
 
-Result IParentalControlService::GetFreeCommunicationApplicationListCount(Out<s32> out_count) {
+Result IParentalControlService::GetFreeCommunicationApplicationListCount(Out<int32_t> out_count) {
     *out_count = 4;
     LOG_WARNING(Service_PCTL, "(STUBBED) called, count={}", *out_count);
     R_SUCCEED();
@@ -333,7 +333,7 @@ Result IParentalControlService::IsStereoVisionPermitted(Out<bool> out_is_permitt
     }
 }
 
-Result IParentalControlService::GetPinCodeLength(Out<s32> out_length) {
+Result IParentalControlService::GetPinCodeLength(Out<int32_t> out_length) {
     *out_length = 0;
     LOG_WARNING(Service_PCTL, "(STUBBED) called, length={}", *out_length);
     R_SUCCEED();
@@ -410,7 +410,7 @@ Result IParentalControlService::GetPlayTimerRemainingTimeDisplayInfo(
     R_SUCCEED();
 }
 
-Result IParentalControlService::Unknown1460(u8 mode,
+Result IParentalControlService::Unknown1460(uint8_t mode,
                                            Out<PlayTimerRemainingTimeDisplayInfo> out_info) {
     LOG_DEBUG(Service_PCTL, "(STUBBED) command 1460, mode={}", mode);
     *out_info = {};

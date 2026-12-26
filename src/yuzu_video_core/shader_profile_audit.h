@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #pragma once
-#include "yuzu_common/common_types.h"
+#include <array>
+#include <cstdint>
 #include "yuzu_shader_recompiler/shader_info.h"
 #include "yuzu_video_core/shader_environment.h"
 #include <utility>
@@ -21,26 +22,29 @@ public:
         sph=env.SPH();gp_passthrough_mask=env.GpPassthroughMask();
         stage=env.ShaderStage();start_address=env.StartAddress();
     }
-    u64 ReadInstruction(u32 address) override {return source.ReadInstruction(address);}
-    u32 ReadCbufValue(u32 bank,u32 offset) override {return source.ReadCbufValue(bank,offset);}
-    u32 ReadCbufSize(u32 bank) override {
-        const u32 size=source.ReadCbufSize(bank);
+    uint64_t ReadInstruction(uint32_t address) override {return source.ReadInstruction(address);}
+    uint32_t ReadCbufValue(uint32_t bank,uint32_t offset) override {return source.ReadCbufValue(bank,offset);}
+    uint32_t ReadCbufSize(uint32_t bank) override {
+        const uint32_t size=source.ReadCbufSize(bank);
         return size?size:source.HasCapturedCbufBank(bank)?UINT32_MAX:0;
     }
-    u32 ReadTextureTableSize() override {return source.ReadTextureTableSize();}
+    uint32_t ReadTextureTableSize() override {return source.ReadTextureTableSize();}
     std::optional<Shader::TexturePoolInfo> ReadTexturePoolInfo() override {return source.ReadTexturePoolInfo();}
-    Shader::TextureType ReadTextureType(u32 handle) override {return source.ReadTextureType(handle);}
-    Shader::TexturePixelFormat ReadTexturePixelFormat(u32 handle) override {return source.ReadTexturePixelFormat(handle);}
-    bool IsTexturePixelFormatInteger(u32 handle) override {return source.IsTexturePixelFormatInteger(handle);}
-    u32 ReadTextureSamples(u32 handle) override {return source.ReadTextureSamples(handle);}
-    u32 ReadViewportTransformState() override {return source.ReadViewportTransformState();}
-    u32 TextureBoundBuffer() const override {return source.TextureBoundBuffer();}
-    u32 LocalMemorySize() const override {return source.LocalMemorySize();}
-    u32 SharedMemorySize() const override {return source.SharedMemorySize();}
-    std::array<u32,3> WorkgroupSize() const override {return source.WorkgroupSize();}
+    Shader::TextureType ReadTextureType(uint32_t handle) override {return source.ReadTextureType(handle);}
+    Shader::TexturePixelFormat ReadTexturePixelFormat(uint32_t handle) override {return source.ReadTexturePixelFormat(handle);}
+    bool IsTexturePixelFormatInteger(uint32_t handle) override {return source.IsTexturePixelFormatInteger(handle);}
+    uint32_t ReadTextureSamples(uint32_t handle) override {return source.ReadTextureSamples(handle);}
+    Shader::TextureNumericType ReadTextureNumericType(uint32_t handle) override {return source.ReadTextureNumericType(handle);}
+    // The source answers for the numeric types and handles that an older cache does not hold
+    uint32_t ReadTextureQuery(const Shader::TextureHandleSource& handle,Shader::TextureQueryKind kind) override {return source.ReadTextureQuery(handle,kind);}
+    uint32_t ReadViewportTransformState() override {return source.ReadViewportTransformState();}
+    uint32_t TextureBoundBuffer() const override {return source.TextureBoundBuffer();}
+    uint32_t LocalMemorySize() const override {return source.LocalMemorySize();}
+    uint32_t SharedMemorySize() const override {return source.SharedMemorySize();}
+    std::array<uint32_t,3> WorkgroupSize() const override {return source.WorkgroupSize();}
     bool HasHLEMacroState() const override {return hle;}
-    std::optional<Shader::ReplaceConstant> GetReplaceConstBuffer(u32 bank,u32 offset) override {return source.GetReplaceConstBuffer(bank,offset);}
-    void Dump(u64,u64) override {}
+    std::optional<Shader::ReplaceConstant> GetReplaceConstBuffer(uint32_t bank,uint32_t offset) override {return source.GetReplaceConstBuffer(bank,offset);}
+    void Dump(uint64_t,uint64_t) override {}
 };
 // Enabled only by an explicit offline startup audit. Reports contain hashes,
 // never SPIR-V or guest instructions. Normal draw execution does not use this.
@@ -53,7 +57,7 @@ struct Capture {
     bool operator==(const Capture&) const = default;
 };
 inline thread_local Capture* current{};
-inline void Record(std::span<const u32> code)
+inline void Record(std::span<const uint32_t> code)
 {
     if (current) current->spirv.push_back(ResourceSha256(std::string_view(
         reinterpret_cast<const char *>(code.data()), code.size_bytes())));

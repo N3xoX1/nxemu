@@ -11,7 +11,7 @@
 namespace Service::Audio {
 
 using AudioDeviceName = AudioCore::Renderer::AudioDevice::AudioDeviceName;
-using Protocol = std::array<u32, 2>;
+using Protocol = std::array<uint32_t, 2>;
 
 class IAudioIn;
 
@@ -22,7 +22,7 @@ public:
 
 private:
     Result ListAudioIns(OutArray<AudioDeviceName, BufferAttr_HipcMapAlias> out_audio_ins,
-                        Out<u32> out_count);
+                        Out<uint32_t> out_count);
     Result OpenAudioIn(Out<AudioCore::AudioIn::AudioInParameterInternal> out_parameter_internal,
                        Out<SharedPointer<IAudioIn>> out_audio_in,
                        OutArray<AudioDeviceName, BufferAttr_HipcMapAlias> out_name,
@@ -32,7 +32,7 @@ private:
                        ClientAppletResourceUserId aruid);
 
     Result ListAudioInsAuto(OutArray<AudioDeviceName, BufferAttr_HipcAutoSelect> out_audio_ins,
-                            Out<u32> out_count);
+                            Out<uint32_t> out_count);
     Result OpenAudioInAuto(Out<AudioCore::AudioIn::AudioInParameterInternal> out_parameter_internal,
                            Out<SharedPointer<IAudioIn>> out_audio_in,
                            OutArray<AudioDeviceName, BufferAttr_HipcAutoSelect> out_name,
@@ -42,7 +42,7 @@ private:
                            ClientAppletResourceUserId aruid);
 
     Result ListAudioInsAutoFiltered(
-        OutArray<AudioDeviceName, BufferAttr_HipcAutoSelect> out_audio_ins, Out<u32> out_count);
+        OutArray<AudioDeviceName, BufferAttr_HipcAutoSelect> out_audio_ins, Out<uint32_t> out_count);
     Result OpenAudioInProtocolSpecified(
         Out<AudioCore::AudioIn::AudioInParameterInternal> out_parameter_internal,
         Out<SharedPointer<IAudioIn>> out_audio_in,

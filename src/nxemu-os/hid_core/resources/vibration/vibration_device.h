@@ -6,14 +6,14 @@
 #include <array>
 #include <mutex>
 
-#include "yuzu_common/common_types.h"
+#include <cstdint>
 #include "core/hle/result.h"
 #include "hid_core/hid_types.h"
 #include "hid_core/resources/npad/npad_types.h"
 #include "hid_core/resources/vibration/vibration_base.h"
 
 namespace Core::HID {
-enum class DeviceIndex : u8;
+enum class DeviceIndex : uint8_t;
 }
 
 namespace Service::HID {
@@ -32,7 +32,7 @@ public:
     Result Unmount();
 
     Result SendVibrationValue(const Core::HID::VibrationValue& value);
-    Result SendVibrationNotificationPattern(u32 pattern);
+    Result SendVibrationNotificationPattern(uint32_t pattern);
 
     Result GetActualVibrationValue(Core::HID::VibrationValue& out_value) const;
 

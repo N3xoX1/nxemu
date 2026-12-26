@@ -2,28 +2,29 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 
 #include "common/bit_field.h"
-#include "yuzu_common/common_types.h"
+#include <array>
+#include <cstdint>
 #include "yuzu_shader_recompiler/frontend/ir/modifiers.h"
 #include "yuzu_shader_recompiler/frontend/maxwell/translate/impl/impl.h"
 
 namespace Shader::Maxwell {
 namespace {
-enum class Precision : u64 {
+enum class Precision : uint64_t {
     F16,
     F32,
 };
 
 union Encoding {
-    u64 raw;
+    uint64_t raw;
     BitField<59, 1, Precision> precision;
-    BitField<53, 4, u64> encoding;
-    BitField<49, 1, u64> nodep;
+    BitField<53, 4, uint64_t> encoding;
+    BitField<49, 1, uint64_t> nodep;
     BitField<28, 8, IR::Reg> dest_reg_b;
     BitField<0, 8, IR::Reg> dest_reg_a;
     BitField<8, 8, IR::Reg> src_reg_a;
     BitField<20, 8, IR::Reg> src_reg_b;
-    BitField<36, 13, u64> cbuf_offset;
-    BitField<50, 3, u64> swizzle;
+    BitField<36, 13, uint64_t> cbuf_offset;
+    BitField<50, 3, uint64_t> swizzle;
 };
 
 constexpr unsigned R = 1;
@@ -65,9 +66,9 @@ IR::F32 ReadArray(TranslatorVisitor& v, const IR::U32& value) {
     return v.ir.ConvertUToF(32, 16, v.ir.BitFieldExtract(value, v.ir.Imm32(0), v.ir.Imm32(16)));
 }
 
-IR::Value Sample(TranslatorVisitor& v, u64 insn) {
+IR::Value Sample(TranslatorVisitor& v, uint64_t insn) {
     const Encoding texs{insn};
-    const IR::U32 handle{v.ir.Imm32(static_cast<u32>(texs.cbuf_offset * 4))};
+    const IR::U32 handle{v.ir.Imm32(static_cast<uint32_t>(texs.cbuf_offset * 4))};
     const IR::F32 zero{v.ir.Imm32(0.0f)};
     const IR::Reg reg_a{texs.src_reg_a};
     const IR::Reg reg_b{texs.src_reg_b};
@@ -155,7 +156,7 @@ IR::Value Sample(TranslatorVisitor& v, u64 insn) {
     }
 }
 
-unsigned Swizzle(u64 insn) {
+unsigned Swizzle(uint64_t insn) {
     const Encoding texs{insn};
     const size_t encoding{texs.swizzle};
     if (texs.dest_reg_b == IR::Reg::RZ) {
@@ -181,7 +182,7 @@ IR::F32 Extract(TranslatorVisitor& v, const IR::Value& sample, unsigned componen
     }
 }
 
-IR::Reg RegStoreComponent32(u64 insn, unsigned index) {
+IR::Reg RegStoreComponent32(uint64_t insn, unsigned index) {
     const Encoding texs{insn};
     switch (index) {
     case 0:
@@ -198,7 +199,7 @@ IR::Reg RegStoreComponent32(u64 insn, unsigned index) {
     throw LogicError("Invalid store index {}", index);
 }
 
-void Store32(TranslatorVisitor& v, u64 insn, const IR::Value& sample) {
+void Store32(TranslatorVisitor& v, uint64_t insn, const IR::Value& sample) {
     const unsigned swizzle{Swizzle(insn)};
     unsigned store_index{0};
     for (unsigned component = 0; component < 4; ++component) {
@@ -215,7 +216,7 @@ IR::U32 Pack(TranslatorVisitor& v, const IR::F32& lhs, const IR::F32& rhs) {
     return v.ir.PackHalf2x16(v.ir.CompositeConstruct(lhs, rhs));
 }
 
-void Store16(TranslatorVisitor& v, u64 insn, const IR::Value& sample) {
+void Store16(TranslatorVisitor& v, uint64_t insn, const IR::Value& sample) {
     const unsigned swizzle{Swizzle(insn)};
     unsigned store_index{0};
     std::array<IR::F32, 4> swizzled;
@@ -251,7 +252,7 @@ void Store16(TranslatorVisitor& v, u64 insn, const IR::Value& sample) {
 }
 } // Anonymous namespace
 
-void TranslatorVisitor::TEXS(u64 insn) {
+void TranslatorVisitor::TEXS(uint64_t insn) {
     const IR::Value sample{Sample(*this, insn)};
     if (Encoding{insn}.precision == Precision::F32) {
         Store32(*this, insn, sample);
