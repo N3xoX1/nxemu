@@ -25,8 +25,8 @@ public:
 private:
     // This is nn::irsensor::detail::AruidFormat
     struct AruidFormat {
-        u64 sensor_aruid;
-        u64 sensor_aruid_status;
+        uint64_t sensor_aruid;
+        uint64_t sensor_aruid_status;
     };
     static_assert(sizeof(AruidFormat) == 0x10, "AruidFormat is an invalid size");
 
@@ -57,7 +57,7 @@ private:
     Result RunImageTransferProcessor(
         Core::IrSensor::IrCameraHandle camera_handle, ClientAppletResourceUserId aruid,
         const Core::IrSensor::PackedImageTransferProcessorConfig& processor_config,
-        u64 transfer_memory_size, InCopyHandle<Kernel::KTransferMemory> t_mem);
+        uint64_t transfer_memory_size, InCopyHandle<Kernel::KTransferMemory> t_mem);
 
     Result GetImageTransferProcessorState(
         Out<Core::IrSensor::ImageTransferProcessorState> out_state,
@@ -90,7 +90,7 @@ private:
     Result RunImageTransferExProcessor(
         Core::IrSensor::IrCameraHandle camera_handle, ClientAppletResourceUserId aruid,
         const Core::IrSensor::PackedImageTransferProcessorExConfig& processor_config,
-        u64 transfer_memory_size, InCopyHandle<Kernel::KTransferMemory> t_mem);
+        uint64_t transfer_memory_size, InCopyHandle<Kernel::KTransferMemory> t_mem);
 
     Result RunIrLedProcessor(Core::IrSensor::IrCameraHandle camera_handle,
                              Core::IrSensor::PackedIrLedProcessorConfig processor_config,

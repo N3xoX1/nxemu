@@ -5,7 +5,7 @@
 
 #include "yuzu_common/fs/file.h"
 #include "common/hex_util.h"
-#include "yuzu_common/common_types.h"
+#include <cstdint>
 #include "yuzu_common/string_util.h"
 
 #include "core/hle/service/ssl/ssl_backend.h"
@@ -54,12 +54,12 @@ public:
         return ResultSuccess;
     }
 
-    Result Read(size_t* out_size, std::span<u8> data) override {
+    Result Read(size_t* out_size, std::span<uint8_t> data) override {
         UNIMPLEMENTED();
         return ResultSuccess;
     }
 
-    Result Write(size_t* out_size, std::span<const u8> data) override {
+    Result Write(size_t* out_size, std::span<const uint8_t> data) override {
         UNIMPLEMENTED();
         return ResultSuccess;
     }
@@ -69,7 +69,7 @@ public:
         return ResultSuccess;
     }
 
-    Result GetServerCerts(std::vector<std::vector<u8>>* out_certs) override {
+    Result GetServerCerts(std::vector<std::vector<uint8_t>>* out_certs) override {
         UNIMPLEMENTED();
         return ResultSuccess;
     }

@@ -13,20 +13,20 @@ PoolMapper::PoolMapper(Kernel::KProcess* process_handle_, bool force_map_)
     : process_handle{process_handle_}, force_map{force_map_} {}
 
 PoolMapper::PoolMapper(Kernel::KProcess* process_handle_, std::span<MemoryPoolInfo> pool_infos_,
-                       u32 pool_count_, bool force_map_)
+                       uint32_t pool_count_, bool force_map_)
     : process_handle{process_handle_}, pool_infos{pool_infos_.data()},
       pool_count{pool_count_}, force_map{force_map_} {}
 
-void PoolMapper::ClearUseState(std::span<MemoryPoolInfo> pools, const u32 count) {
-    for (u32 i = 0; i < count; i++) {
+void PoolMapper::ClearUseState(std::span<MemoryPoolInfo> pools, const uint32_t count) {
+    for (uint32_t i = 0; i < count; i++) {
         pools[i].SetUsed(false);
     }
 }
 
-MemoryPoolInfo* PoolMapper::FindMemoryPool(MemoryPoolInfo* pools, const u64 count,
-                                           const CpuAddr address, const u64 size) const {
+MemoryPoolInfo* PoolMapper::FindMemoryPool(MemoryPoolInfo* pools, const uint64_t count,
+                                           const uint64_t address, const uint64_t size) const {
     auto pool{pools};
-    for (u64 i = 0; i < count; i++, pool++) {
+    for (uint64_t i = 0; i < count; i++, pool++) {
         if (pool->Contains(address, size)) {
             return pool;
         }
@@ -34,9 +34,9 @@ MemoryPoolInfo* PoolMapper::FindMemoryPool(MemoryPoolInfo* pools, const u64 coun
     return nullptr;
 }
 
-MemoryPoolInfo* PoolMapper::FindMemoryPool(const CpuAddr address, const u64 size) const {
+MemoryPoolInfo* PoolMapper::FindMemoryPool(const uint64_t address, const uint64_t size) const {
     auto pool{pool_infos};
-    for (u64 i = 0; i < pool_count; i++, pool++) {
+    for (uint64_t i = 0; i < pool_count; i++, pool++) {
         if (pool->Contains(address, size)) {
             return pool;
         }
@@ -45,7 +45,7 @@ MemoryPoolInfo* PoolMapper::FindMemoryPool(const CpuAddr address, const u64 size
 }
 
 bool PoolMapper::FillDspAddr(AddressInfo& address_info, MemoryPoolInfo* pools,
-                             const u32 count) const {
+                             const uint32_t count) const {
     if (address_info.GetCpuAddr() == 0) {
         address_info.SetPool(nullptr);
         return false;
@@ -89,7 +89,7 @@ bool PoolMapper::FillDspAddr(AddressInfo& address_info) const {
 }
 
 bool PoolMapper::TryAttachBuffer(BehaviorInfo::ErrorInfo& error_info, AddressInfo& address_info,
-                                 const CpuAddr address, const u64 size) const {
+                                 const uint64_t address, const uint64_t size) const {
     address_info.Setup(address, size);
 
     if (!FillDspAddr(address_info)) {
@@ -99,7 +99,7 @@ bool PoolMapper::TryAttachBuffer(BehaviorInfo::ErrorInfo& error_info, AddressInf
     }
 
     error_info.error_code = ResultSuccess;
-    error_info.address = CpuAddr(0);
+    error_info.address = uint64_t(0);
     return true;
 }
 
@@ -120,8 +120,8 @@ Kernel::KProcess* PoolMapper::GetProcessHandle(const MemoryPoolInfo* pool) const
     return nullptr;
 }
 
-bool PoolMapper::Map([[maybe_unused]] const u32 handle, [[maybe_unused]] const CpuAddr cpu_addr,
-                     [[maybe_unused]] const u64 size) const {
+bool PoolMapper::Map([[maybe_unused]] const uint32_t handle, [[maybe_unused]] const uint64_t cpu_addr,
+                     [[maybe_unused]] const uint64_t size) const {
     // nn::audio::dsp::MapUserPointer(handle, cpu_addr, size);
     return true;
 }
@@ -138,13 +138,13 @@ bool PoolMapper::Map(MemoryPoolInfo& pool) const {
         return true;
     default:
         LOG_WARNING(Service_Audio, "Invalid MemoryPoolInfo location={}!",
-                    static_cast<u32>(pool.GetLocation()));
+                    static_cast<uint32_t>(pool.GetLocation()));
         return false;
     }
 }
 
-bool PoolMapper::Unmap([[maybe_unused]] const u32 handle, [[maybe_unused]] const CpuAddr cpu_addr,
-                       [[maybe_unused]] const u64 size) const {
+bool PoolMapper::Unmap([[maybe_unused]] const uint32_t handle, [[maybe_unused]] const uint64_t cpu_addr,
+                       [[maybe_unused]] const uint64_t size) const {
     // nn::audio::dsp::UnmapUserPointer(handle, cpu_addr, size);
     return true;
 }
@@ -224,21 +224,21 @@ MemoryPoolInfo::ResultState PoolMapper::Update(MemoryPoolInfo& pool,
     return MemoryPoolInfo::ResultState::Success;
 }
 
-bool PoolMapper::InitializeSystemPool(MemoryPoolInfo& pool, const u8* memory,
-                                      const u64 size_) const {
+bool PoolMapper::InitializeSystemPool(MemoryPoolInfo& pool, const uint8_t* memory,
+                                      const uint64_t size_) const {
     switch (pool.GetLocation()) {
     case MemoryPoolInfo::Location::CPU:
         return false;
     case MemoryPoolInfo::Location::DSP:
-        pool.SetCpuAddress(reinterpret_cast<u64>(memory), size_);
-        if (Map(Kernel::Svc::CurrentProcess, reinterpret_cast<u64>(memory), size_)) {
+        pool.SetCpuAddress(reinterpret_cast<uint64_t>(memory), size_);
+        if (Map(Kernel::Svc::CurrentProcess, reinterpret_cast<uint64_t>(memory), size_)) {
             pool.SetDspAddress(pool.GetCpuAddress());
             return true;
         }
         return false;
     default:
         LOG_WARNING(Service_Audio, "Invalid MemoryPoolInfo location={}!",
-                    static_cast<u32>(pool.GetLocation()));
+                    static_cast<uint32_t>(pool.GetLocation()));
         return false;
     }
 }

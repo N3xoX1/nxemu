@@ -3,13 +3,14 @@
 
 #pragma once
 
-#include "yuzu_common/common_types.h"
+#include "yuzu_video_core/address_types.h"
+#include <cstdint>
 
 namespace Tegra::Engines {
 
 struct ConstBufferInfo {
     GPUVAddr address;
-    u32 size;
+    uint32_t size;
     bool enabled;
 };
 

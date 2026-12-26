@@ -60,6 +60,9 @@
     <ClInclude Include="common_types.h">
       <Filter>Header Files</Filter>
     </ClInclude>
+    <ClInclude Include="crash_dump.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
     <ClInclude Include="string_util.h">
       <Filter>Header Files</Filter>
     </ClInclude>
@@ -145,6 +148,9 @@
     </ClCompile>
     <ClCompile Include="logging\text_formatter.cpp">
       <Filter>Source Files\logging</Filter>
+    </ClCompile>
+    <ClCompile Include="crash_dump.cpp">
+      <Filter>Source Files</Filter>
     </ClCompile>
     <ClCompile Include="string_util.cpp">
       <Filter>Source Files</Filter>

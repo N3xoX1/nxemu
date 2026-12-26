@@ -6,24 +6,24 @@
 #include <array>
 #include <fmt/format.h>
 #include "yuzu_common/common_funcs.h"
-#include "yuzu_common/common_types.h"
+#include <cstdint>
 #include <nxemu-module-spec/system_loader.h>
 
 namespace FileSys {
 
-using SaveDataId = u64;
-using SystemSaveDataId = u64;
+using SaveDataId = uint64_t;
+using SystemSaveDataId = uint64_t;
 using SystemBcatSaveDataId = SystemSaveDataId;
-using ProgramId = u64;
+using ProgramId = uint64_t;
 
-using UserId = u128;
+using UserId = std::array<uint64_t, 2>;
 static_assert(std::is_trivially_copyable_v<UserId>, "Data type must be trivially copyable.");
 static_assert(sizeof(UserId) == 0x10, "UserId has invalid size.");
 
 constexpr inline SystemSaveDataId InvalidSystemSaveDataId = 0;
 constexpr inline UserId InvalidUserId = {};
 
-enum class SaveDataFlags : u32 {
+enum class SaveDataFlags : uint32_t {
     None = (0 << 0),
     KeepAfterResettingSystemSaveData = (1 << 0),
     KeepAfterRefurbishment = (1 << 1),
@@ -31,14 +31,14 @@ enum class SaveDataFlags : u32 {
     NeedsSecureDelete = (1 << 3),
 };
 
-enum class SaveDataMetaType : u8 {
+enum class SaveDataMetaType : uint8_t {
     None = 0,
     Thumbnail = 1,
     ExtensionContext = 2,
 };
 
 struct SaveDataMetaInfo {
-    u32 size;
+    uint32_t size;
     SaveDataMetaType type;
     INSERT_PADDING_BYTES(0xB);
 };
@@ -47,11 +47,11 @@ static_assert(std::is_trivially_copyable_v<SaveDataMetaInfo>,
 static_assert(sizeof(SaveDataMetaInfo) == 0x10, "SaveDataMetaInfo has invalid size.");
 
 struct SaveDataCreationInfo {
-    s64 size;
-    s64 journal_size;
-    s64 block_size;
-    u64 owner_id;
-    u32 flags;
+    int64_t size;
+    int64_t journal_size;
+    int64_t block_size;
+    uint64_t owner_id;
+    uint32_t flags;
     SaveDataSpaceId space_id;
     bool pseudo;
     INSERT_PADDING_BYTES(0x1A);
@@ -61,13 +61,13 @@ static_assert(sizeof(SaveDataCreationInfo) == 0x40, "SaveDataCreationInfo has in
 
 struct SaveDataExtraData {
     SaveDataAttribute attr;
-    u64 owner_id;
-    s64 timestamp;
-    u32 flags;
+    uint64_t owner_id;
+    int64_t timestamp;
+    uint32_t flags;
     INSERT_PADDING_BYTES(4);
-    s64 available_size;
-    s64 journal_size;
-    s64 commit_id;
+    int64_t available_size;
+    int64_t journal_size;
+    int64_t commit_id;
     INSERT_PADDING_BYTES(0x190);
 };
 static_assert(sizeof(SaveDataExtraData) == 0x200, "SaveDataExtraData has invalid size.");
@@ -90,7 +90,7 @@ static_assert(std::is_trivially_copyable_v<SaveDataFilter>,
 struct HashSalt {
     static constexpr size_t Size = 32;
 
-    std::array<u8, Size> value;
+    std::array<uint8_t, Size> value;
 };
 static_assert(std::is_trivially_copyable_v<HashSalt>, "Data type must be trivially copyable.");
 static_assert(sizeof(HashSalt) == HashSalt::Size);

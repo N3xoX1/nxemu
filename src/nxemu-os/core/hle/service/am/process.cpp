@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 
 #include "common/scope_exit.h"
-#include "yuzu_common/common_types.h"
+#include <cstdint>
 
 #include "core/core.h"
 #include "core/hle/kernel/k_process.h"
@@ -28,7 +28,7 @@ Process::~Process()
     this->Finalize();
 }
 
-bool Process::Initialize(u64 program_id)
+bool Process::Initialize(uint64_t program_id)
 {
     this->Finalize();
 
@@ -148,7 +148,7 @@ void Process::Terminate()
     }
 }
 
-u64 Process::GetProcessId() const
+uint64_t Process::GetProcessId() const
 {
     if (m_process)
     {

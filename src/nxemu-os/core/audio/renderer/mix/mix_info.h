@@ -7,7 +7,7 @@
 #include <span>
 
 #include "nxemu-audio/common/common.h"
-#include "yuzu_common/common_types.h"
+#include <cstdint>
 
 namespace AudioCore::Renderer {
 class EdgeMatrix;
@@ -21,31 +21,31 @@ class BehaviorInfo;
 class MixInfo {
 public:
     struct InParameter {
-        /* 0x000 */ f32 volume;
-        /* 0x004 */ u32 sample_rate;
-        /* 0x008 */ u32 buffer_count;
+        /* 0x000 */ float volume;
+        /* 0x004 */ uint32_t sample_rate;
+        /* 0x008 */ uint32_t buffer_count;
         /* 0x00C */ bool in_use;
         /* 0x00D */ bool is_dirty;
-        /* 0x010 */ s32 mix_id;
-        /* 0x014 */ u32 effect_count;
-        /* 0x018 */ s32 node_id;
+        /* 0x010 */ int32_t mix_id;
+        /* 0x014 */ uint32_t effect_count;
+        /* 0x018 */ int32_t node_id;
         /* 0x01C */ char unk01C[0x8];
-        /* 0x024 */ std::array<std::array<f32, MaxMixBuffers>, MaxMixBuffers> mix_volumes;
-        /* 0x924 */ s32 dest_mix_id;
-        /* 0x928 */ s32 dest_splitter_id;
+        /* 0x024 */ std::array<std::array<float, MaxMixBuffers>, MaxMixBuffers> mix_volumes;
+        /* 0x924 */ int32_t dest_mix_id;
+        /* 0x928 */ int32_t dest_splitter_id;
         /* 0x92C */ char unk92C[0x4];
     };
     static_assert(sizeof(InParameter) == 0x930, "MixInfo::InParameter has the wrong size!");
 
     struct InDirtyParameter {
-        /* 0x00 */ u32 magic;
-        /* 0x04 */ s32 count;
+        /* 0x00 */ uint32_t magic;
+        /* 0x04 */ int32_t count;
         /* 0x08 */ char unk08[0x18];
     };
     static_assert(sizeof(InDirtyParameter) == 0x20,
                   "MixInfo::InDirtyParameter has the wrong size!");
 
-    MixInfo(std::span<s32> effect_order_buffer, s32 effect_count, BehaviorInfo& behavior);
+    MixInfo(std::span<int32_t> effect_order_buffer, int32_t effect_count, BehaviorInfo& behavior);
 
     /**
      * Clean up the mix, resetting it to a default state.
@@ -90,33 +90,33 @@ public:
     bool HasAnyConnection() const;
 
     /// Volume of this mix
-    f32 volume{};
+    float volume{};
     /// Sample rate of this mix
-    u32 sample_rate{};
+    uint32_t sample_rate{};
     /// Number of buffers in this mix
-    s16 buffer_count{};
+    int16_t buffer_count{};
     /// Is this mix in use?
     bool in_use{};
     /// Is this mix enabled?
     bool enabled{};
     /// Id of this mix
-    s32 mix_id{UnusedMixId};
+    int32_t mix_id{UnusedMixId};
     /// Node id of this mix
-    s32 node_id{};
+    int32_t node_id{};
     /// Buffer offset for this mix
-    s16 buffer_offset{};
+    int16_t buffer_offset{};
     /// Distance to the final mix
-    s32 distance_from_final_mix{InvalidDistanceFromFinalMix};
+    int32_t distance_from_final_mix{InvalidDistanceFromFinalMix};
     /// Array of effect orderings of all effects in this mix
-    std::span<s32> effect_order_buffer;
+    std::span<int32_t> effect_order_buffer;
     /// Number of effects in this mix
-    const s32 effect_count;
+    const int32_t effect_count;
     /// Id for next mix in the chain
-    s32 dst_mix_id{UnusedMixId};
+    int32_t dst_mix_id{UnusedMixId};
     /// Mixing volumes for this mix used when this mix is chained with another
-    std::array<std::array<f32, MaxMixBuffers>, MaxMixBuffers> mix_volumes{};
+    std::array<std::array<float, MaxMixBuffers>, MaxMixBuffers> mix_volumes{};
     /// Id for next mix in the graph when splitter is used
-    s32 dst_splitter_id{UnusedSplitterId};
+    int32_t dst_splitter_id{UnusedSplitterId};
     /// Is a longer pre-delay time supported for the reverb effect?
     const bool long_size_pre_delay_supported;
 };

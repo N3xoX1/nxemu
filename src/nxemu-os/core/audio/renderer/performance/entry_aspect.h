@@ -5,7 +5,7 @@
 
 #include "core/audio/renderer/performance/performance_entry_addresses.h"
 #include "core/audio/renderer/performance/performance_manager.h"
-#include "yuzu_common/common_types.h"
+#include <cstdint>
 
 namespace AudioCore::Renderer {
 class CommandGenerator;
@@ -16,7 +16,7 @@ class CommandGenerator;
  */
 class EntryAspect {
 public:
-    EntryAspect(CommandGenerator& command_generator, PerformanceEntryType type, s32 node_id);
+    EntryAspect(CommandGenerator& command_generator, PerformanceEntryType type, int32_t node_id);
 
     /// Command generator the command will be generated into
     CommandGenerator& command_generator;
@@ -25,7 +25,7 @@ public:
     /// Is this detail aspect initialized?
     bool initialized{};
     /// Node id of this aspect
-    s32 node_id;
+    int32_t node_id;
 };
 
 } // namespace AudioCore::Renderer

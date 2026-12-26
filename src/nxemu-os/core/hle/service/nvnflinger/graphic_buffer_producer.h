@@ -7,7 +7,7 @@
 #pragma once
 
 #include "yuzu_common/common_funcs.h"
-#include "yuzu_common/common_types.h"
+#include <cstdint>
 #include "yuzu_common/fence.h"
 #include "common/math_util.h"
 #include "core/hle/service/nvnflinger/window.h"
@@ -21,9 +21,9 @@ struct QueueBufferInput final {
     explicit QueueBufferInput(InputParcel& parcel);
     explicit QueueBufferInput() = default;
 
-    void Deflate(s64* timestamp_, bool* is_auto_timestamp_, Common::Rectangle<s32>* crop_,
+    void Deflate(int64_t* timestamp_, bool* is_auto_timestamp_, Common::Rectangle<int32_t>* crop_,
                  NativeWindowScalingMode* scaling_mode_, NativeWindowTransform* transform_,
-                 u32* sticky_transform_, bool* async_, s32* swap_interval_, Fence* fence_) const {
+                 uint32_t* sticky_transform_, bool* async_, int32_t* swap_interval_, Fence* fence_) const {
         *timestamp_ = timestamp;
         *is_auto_timestamp_ = static_cast<bool>(is_auto_timestamp);
         *crop_ = crop;
@@ -35,14 +35,14 @@ struct QueueBufferInput final {
         *fence_ = fence;
     }
 
-    s64 timestamp{};
-    s32 is_auto_timestamp{};
-    Common::Rectangle<s32> crop{};
+    int64_t timestamp{};
+    int32_t is_auto_timestamp{};
+    Common::Rectangle<int32_t> crop{};
     NativeWindowScalingMode scaling_mode{};
     NativeWindowTransform transform{};
-    u32 sticky_transform{};
-    s32 async{};
-    s32 swap_interval{};
+    uint32_t sticky_transform{};
+    int32_t async{};
+    int32_t swap_interval{};
     Fence fence{};
 };
 #pragma pack(pop)
@@ -51,14 +51,14 @@ static_assert(sizeof(QueueBufferInput) == 84, "QueueBufferInput has wrong size")
 struct QueueBufferOutput final {
     QueueBufferOutput();
 
-    void Deflate(u32* width_, u32* height_, u32* transform_hint_, u32* num_pending_buffers_) const {
+    void Deflate(uint32_t* width_, uint32_t* height_, uint32_t* transform_hint_, uint32_t* num_pending_buffers_) const {
         *width_ = width;
         *height_ = height;
         *transform_hint_ = transform_hint;
         *num_pending_buffers_ = num_pending_buffers;
     }
 
-    void Inflate(u32 width_, u32 height_, u32 transform_hint_, u32 num_pending_buffers_) {
+    void Inflate(uint32_t width_, uint32_t height_, uint32_t transform_hint_, uint32_t num_pending_buffers_) {
         width = width_;
         height = height_;
         transform_hint = transform_hint_;
@@ -66,10 +66,10 @@ struct QueueBufferOutput final {
     }
 
 private:
-    u32 width{};
-    u32 height{};
-    u32 transform_hint{};
-    u32 num_pending_buffers{};
+    uint32_t width{};
+    uint32_t height{};
+    uint32_t transform_hint{};
+    uint32_t num_pending_buffers{};
 };
 static_assert(sizeof(QueueBufferOutput) == 16, "QueueBufferOutput has wrong size");
 

@@ -17,7 +17,7 @@ public:
         : SystemClockCore{steady_clock} {}
     ~StandardLocalSystemClockCore() override = default;
 
-    void Initialize(const SystemClockContext& context, s64 time);
+    void Initialize(const SystemClockContext& context, int64_t time);
 };
 
 } // namespace Service::PSC::Time

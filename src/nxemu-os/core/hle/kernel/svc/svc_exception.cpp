@@ -14,15 +14,15 @@
 namespace Kernel::Svc {
 
 /// Break program execution
-void Break(Core::System& system, BreakReason reason, u64 info1, u64 info2) {
+void Break(Core::System& system, BreakReason reason, uint64_t info1, uint64_t info2) {
     BreakReason break_reason =
         reason & static_cast<BreakReason>(~BreakReason::NotificationOnlyFlag);
     bool notification_only = True(reason & BreakReason::NotificationOnlyFlag);
 
     bool has_dumped_buffer{};
-    std::vector<u8> debug_buffer;
+    std::vector<uint8_t> debug_buffer;
 
-    const auto handle_debug_buffer = [&](u64 addr, u64 sz) {
+    const auto handle_debug_buffer = [&](uint64_t addr, uint64_t sz) {
         if (sz == 0 || addr == 0 || has_dumped_buffer) {
             return;
         }
@@ -30,7 +30,7 @@ void Break(Core::System& system, BreakReason reason, u64 info1, u64 info2) {
         auto& memory = GetCurrentMemory(system.Kernel());
 
         // This typically is an error code so we're going to assume this is the case
-        if (sz == sizeof(u32)) {
+        if (sz == sizeof(uint32_t)) {
             LOG_CRITICAL(Debug_Emulated, "debug_buffer_err_code={:X}", memory.Read32(addr));
         } else {
             // We don't know what's in here so we'll hexdump it

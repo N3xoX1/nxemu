@@ -10,39 +10,39 @@
 namespace Service::Mii::RawData {
 
 struct RandomMiiValues {
-    std::array<u8, 188> values{};
+    std::array<uint8_t, 188> values{};
 };
 static_assert(sizeof(RandomMiiValues) == 0xbc, "RandomMiiValues has incorrect size.");
 
 struct RandomMiiData4 {
-    u32 gender{};
-    u32 age{};
-    u32 race{};
-    u32 values_count{};
-    std::array<u32, 47> values{};
+    uint32_t gender{};
+    uint32_t age{};
+    uint32_t race{};
+    uint32_t values_count{};
+    std::array<uint32_t, 47> values{};
 };
 static_assert(sizeof(RandomMiiData4) == 0xcc, "RandomMiiData4 has incorrect size.");
 
 struct RandomMiiData3 {
-    u32 arg_1;
-    u32 arg_2;
-    u32 values_count;
-    std::array<u32, 47> values{};
+    uint32_t arg_1;
+    uint32_t arg_2;
+    uint32_t values_count;
+    std::array<uint32_t, 47> values{};
 };
 static_assert(sizeof(RandomMiiData3) == 0xc8, "RandomMiiData3 has incorrect size.");
 
 struct RandomMiiData2 {
-    u32 arg_1;
-    u32 values_count;
-    std::array<u32, 47> values{};
+    uint32_t arg_1;
+    uint32_t values_count;
+    std::array<uint32_t, 47> values{};
 };
 static_assert(sizeof(RandomMiiData2) == 0xc4, "RandomMiiData2 has incorrect size.");
 
 extern const std::array<Service::Mii::DefaultMii, 2> BaseMii;
 extern const std::array<Service::Mii::DefaultMii, 6> DefaultMii;
 
-extern const std::array<u8, 62> EyeRotateLookup;
-extern const std::array<u8, 24> EyebrowRotateLookup;
+extern const std::array<uint8_t, 62> EyeRotateLookup;
+extern const std::array<uint8_t, 24> EyebrowRotateLookup;
 
 extern const std::array<RandomMiiData4, 18> RandomMiiFaceline;
 extern const std::array<RandomMiiData3, 6> RandomMiiFacelineColor;
@@ -57,17 +57,17 @@ extern const std::array<RandomMiiData4, 18> RandomMiiNoseType;
 extern const std::array<RandomMiiData4, 18> RandomMiiMouthType;
 extern const std::array<RandomMiiData2, 3> RandomMiiGlassType;
 
-u8 FromVer3GetFacelineColor(u8 color);
-u8 FromVer3GetHairColor(u8 color);
-u8 FromVer3GetEyeColor(u8 color);
-u8 FromVer3GetMouthlineColor(u8 color);
-u8 FromVer3GetGlassColor(u8 color);
-u8 FromVer3GetGlassType(u8 type);
+uint8_t FromVer3GetFacelineColor(uint8_t color);
+uint8_t FromVer3GetHairColor(uint8_t color);
+uint8_t FromVer3GetEyeColor(uint8_t color);
+uint8_t FromVer3GetMouthlineColor(uint8_t color);
+uint8_t FromVer3GetGlassColor(uint8_t color);
+uint8_t FromVer3GetGlassType(uint8_t type);
 
-FacelineColor GetFacelineColorFromVer3(u32 color);
-CommonColor GetHairColorFromVer3(u32 color);
-CommonColor GetEyeColorFromVer3(u32 color);
-CommonColor GetMouthColorFromVer3(u32 color);
-CommonColor GetGlassColorFromVer3(u32 color);
+FacelineColor GetFacelineColorFromVer3(uint32_t color);
+CommonColor GetHairColorFromVer3(uint32_t color);
+CommonColor GetEyeColorFromVer3(uint32_t color);
+CommonColor GetMouthColorFromVer3(uint32_t color);
+CommonColor GetGlassColorFromVer3(uint32_t color);
 
 } // namespace Service::Mii::RawData

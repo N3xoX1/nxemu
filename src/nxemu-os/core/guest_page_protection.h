@@ -8,7 +8,7 @@
 #include <utility>
 #include <vector>
 #include <nxemu-module-spec/cpu.h>
-#include "yuzu_common/common_types.h"
+#include <cstdint>
 #include "core/host_memory.h"
 
 namespace Core::Memory {
@@ -29,7 +29,7 @@ constexpr bool OpensOnWrite(GpuPageWatch watch) {
 
 class GpuPageWatchCounts {
 public:
-    GpuPageWatch Watch(u64 page) const {
+    GpuPageWatch Watch(uint64_t page) const {
         const Counts* const counts = Find(page);
         if (counts == nullptr) {
             return {};
@@ -41,7 +41,7 @@ public:
     }
 
     // A count stops at zero: a remapped page can be released by a cache that never watched it
-    void Add(u64 page, GuestPageWatch watch, s32 delta) {
+    void Add(uint64_t page, GuestPageWatch watch, int32_t delta) {
         Counts* counts = Find(page);
         if (counts == nullptr) {
             if (delta < 0) {
@@ -49,13 +49,13 @@ public:
             }
             counts = &Allocate(page);
         }
-        u32& count = watch == GuestPageWatch::Cached        ? counts->cached
+        uint32_t& count = watch == GuestPageWatch::Cached        ? counts->cached
                      : watch == GuestPageWatch::ReadCached ? counts->read_cached
                                                            : counts->write_protected;
         if (delta > 0) {
-            count += static_cast<u32>(delta);
+            count += static_cast<uint32_t>(delta);
         } else {
-            count -= std::min(count, static_cast<u32>(-static_cast<s64>(delta)));
+            count -= std::min(count, static_cast<uint32_t>(-static_cast<int64_t>(delta)));
         }
         // No cache holds the page any more: the next one to cache it reads guest memory after
         if (counts->cached == 0) {
@@ -64,7 +64,7 @@ public:
     }
 
     // Only a cached page can be written: false if it is not
-    bool MarkWritten(u64 page) {
+    bool MarkWritten(uint64_t page) {
         Counts* const counts = Find(page);
         if (counts == nullptr || counts->cached == 0) {
             return false;
@@ -73,32 +73,32 @@ public:
         return true;
     }
 
-    bool TakeWritten(u64 page) {
+    bool TakeWritten(uint64_t page) {
         Counts* const counts = Find(page);
         return counts != nullptr && std::exchange(counts->written, false);
     }
 
 private:
     struct Counts {
-        u32 cached;
-        u32 read_cached;
-        u32 write_protected;
+        uint32_t cached;
+        uint32_t read_cached;
+        uint32_t write_protected;
         bool written;
     };
-    static constexpr u64 ChunkBits = 12;
-    static constexpr u64 ChunkMask = (u64{1} << ChunkBits) - 1;
+    static constexpr uint64_t ChunkBits = 12;
+    static constexpr uint64_t ChunkMask = (uint64_t{1} << ChunkBits) - 1;
     using Chunk = std::array<Counts, ChunkMask + 1>;
 
-    Counts* Find(u64 page) const {
-        const u64 chunk = page >> ChunkBits;
+    Counts* Find(uint64_t page) const {
+        const uint64_t chunk = page >> ChunkBits;
         if (chunk >= chunks.size() || chunks[chunk] == nullptr) {
             return nullptr;
         }
         return &(*chunks[chunk])[page & ChunkMask];
     }
 
-    Counts& Allocate(u64 page) {
-        const u64 chunk = page >> ChunkBits;
+    Counts& Allocate(uint64_t page) {
+        const uint64_t chunk = page >> ChunkBits;
         if (chunk >= chunks.size()) {
             chunks.resize(chunk + 1);
         }
@@ -131,8 +131,8 @@ constexpr Common::MemoryPermission HostPagePermission(GpuPageWatch watch, HostPr
 }
 
 struct GuestPermissionRange {
-    u64 begin;
-    u64 end;
+    uint64_t begin;
+    uint64_t end;
     Common::MemoryPermission permission;
 };
 
@@ -142,7 +142,7 @@ public:
         : ranges{ranges_} {}
 
     // Ranges and pages ascend: the cursor never moves back
-    constexpr Common::MemoryPermission At(u64 page) {
+    constexpr Common::MemoryPermission At(uint64_t page) {
         while (next < ranges.size() && ranges[next].end <= page) {
             ++next;
         }
@@ -162,7 +162,7 @@ class ProtectRuns {
 public:
     explicit constexpr ProtectRuns(Protect protect_) : protect{protect_} {}
 
-    constexpr void Add(u64 page, u64 page_size, Common::MemoryPermission permission) {
+    constexpr void Add(uint64_t page, uint64_t page_size, Common::MemoryPermission permission) {
         if (begin != end && (end != page || run_permission != permission)) {
             Flush();
         }
@@ -182,8 +182,8 @@ public:
 
 private:
     Protect protect;
-    u64 begin{};
-    u64 end{};
+    uint64_t begin{};
+    uint64_t end{};
     Common::MemoryPermission run_permission{};
 };
 

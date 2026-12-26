@@ -4,11 +4,11 @@
 #pragma once
 
 #include "yuzu_common/common_funcs.h"
-#include "yuzu_common/common_types.h"
+#include <cstdint>
 
 namespace Service::android {
 
-enum class Status : s32 {
+enum class Status : int32_t {
     None = 0,
     NoError = 0,
     StaleBufferSlot = 1,

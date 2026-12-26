@@ -4,6 +4,7 @@
 #include <atomic>
 #include <chrono>
 #include <climits>
+#include <csignal>
 #include <iterator>
 #include <mutex>
 #include <thread>
@@ -27,6 +28,7 @@
 #include "yuzu_common/logging/log_entry.h"
 #include "yuzu_common/logging/text_formatter.h"
 #ifdef _WIN32
+#include "yuzu_common/crash_dump.h"
 #include "yuzu_common/string_util.h"
 #endif
 #include "common/bounded_threadsafe_queue.h"
@@ -357,6 +359,8 @@ public:
         {
             previous_exception_filter = SetUnhandledExceptionFilter(LogUnhandledException);
         }
+        // For every module: each one has its own C runtime, and so its own abort().
+        std::signal(SIGABRT, RaiseAbortException);
 #endif
         initialization_in_progress_suppress_logging = false;
     }
@@ -460,30 +464,126 @@ private:
     ~Impl() = default;
 
 #ifdef _WIN32
+    // abort() ends the process without calling the exception filter. This also covers std::terminate.
+    static void RaiseAbortException(int)
+    {
+        constexpr DWORD FatalAppExit = 0x40000015; // STATUS_FATAL_APP_EXIT
+        RaiseException(FatalAppExit, EXCEPTION_NONCONTINUABLE, 0, nullptr);
+    }
+
     // Without this, a crash loses every entry below Error still queued or unflushed.
     static LONG WINAPI LogUnhandledException(EXCEPTION_POINTERS * info)
     {
-        static std::atomic_flag logged = ATOMIC_FLAG_INIT;
-        if (instance && !logged.test_and_set())
+        static std::atomic<DWORD> reporter{0};
+        static std::atomic_bool reported{false};
+        static CrashedThread crashed;
+        const DWORD thread_id = GetCurrentThreadId();
+        DWORD owner = 0;
+        if (!instance)
         {
-            const EXCEPTION_RECORD & record = *info->ExceptionRecord;
-            std::string message = fmt::format("Unhandled exception {:#010x} at {} on thread {}", record.ExceptionCode, DescribeCodeAddress(reinterpret_cast<uint64_t>(record.ExceptionAddress)), GetCurrentThreadId());
-            if (record.ExceptionCode == EXCEPTION_ACCESS_VIOLATION && record.NumberParameters >= 2)
+            // Nowhere to log to.
+        }
+        else if (reporter.compare_exchange_strong(owner, thread_id))
+        {
+            crashed.info = info;
+            crashed.id = thread_id;
+            if (info->ExceptionRecord->ExceptionCode == EXCEPTION_STACK_OVERFLOW)
             {
-                const ULONG_PTR access = record.ExceptionInformation[0];
-                message += fmt::format(", {} {:#x}", access == 0 ? "reading" : access == 1 ? "writing" : "executing", record.ExceptionInformation[1]);
+                // Hardly any stack is left here: the dump has its own thread, and so does the log.
+                constexpr DWORD LogTimeoutMs = 10000;
+                crashed.dump = Common::WriteCrashDump(info);
+                if (const HANDLE thread = CreateThread(nullptr, 0, LogStackOverflow, &crashed, 0, nullptr))
+                {
+                    WaitForSingleObject(thread, LogTimeoutMs);
+                    CloseHandle(thread);
+                }
             }
-#ifdef _M_X64
-            DWORD64 addresses[32];
-            const int count = UnwindStack(*info->ContextRecord, addresses, static_cast<int>(std::size(addresses)));
-            for (int i = 0; i < count; i++)
+            else
             {
-                message += fmt::format("\n    #{} {}", i, DescribeCodeAddress(addresses[i]));
+                // After the log, which is then safe if writing the dump fails. Logging can crash too, on
+                // a damaged heap for example: the dump needs none, and is written with the stack intact.
+                __try
+                {
+                    LogException(crashed);
+                }
+                __except (Common::WriteCrashDump(info), EXCEPTION_EXECUTE_HANDLER)
+                {
+                }
+                crashed.dump = Common::WriteCrashDump(info);
+                __try
+                {
+                    LogDump(crashed);
+                }
+                __except (EXCEPTION_EXECUTE_HANDLER)
+                {
+                }
             }
-#endif
-            instance->WriteCrashEntry(std::move(message));
+            reported.store(true);
+        }
+        else if (owner != thread_id)
+        {
+            // Returning ends the process, which would cut the report of the other thread short.
+            constexpr int ReportWaits = 1000;
+            constexpr DWORD ReportWaitMs = 10;
+            for (int i = 0; i < ReportWaits && !reported.load(); i++)
+            {
+                Sleep(ReportWaitMs);
+            }
+            if (!reported.load())
+            {
+                // It may be stuck on a lock that this thread holds.
+                Common::WriteCrashDump(info);
+            }
         }
         return previous_exception_filter != nullptr ? previous_exception_filter(info) : EXCEPTION_CONTINUE_SEARCH;
+    }
+
+    struct CrashedThread
+    {
+        EXCEPTION_POINTERS * info = nullptr;
+        DWORD id = 0;
+        const wchar_t * dump = nullptr;
+    };
+
+    static DWORD WINAPI LogStackOverflow(void * parameter)
+    {
+        const CrashedThread & crashed = *static_cast<const CrashedThread *>(parameter);
+        __try
+        {
+            LogException(crashed);
+            LogDump(crashed);
+        }
+        __except (EXCEPTION_EXECUTE_HANDLER)
+        {
+            // The dump is written already, and the crashed thread waits for this one.
+        }
+        return 0;
+    }
+
+    // Not inlined: its buffers would take stack from the filter, even for a stack overflow.
+    __declspec(noinline) static void LogException(const CrashedThread & crashed)
+    {
+        const EXCEPTION_RECORD & record = *crashed.info->ExceptionRecord;
+        std::string message = fmt::format("Unhandled exception {:#010x} at {} on thread {}", record.ExceptionCode, DescribeCodeAddress(reinterpret_cast<uint64_t>(record.ExceptionAddress)), crashed.id);
+        if (record.ExceptionCode == EXCEPTION_ACCESS_VIOLATION && record.NumberParameters >= 2)
+        {
+            const ULONG_PTR access = record.ExceptionInformation[0];
+            message += fmt::format(", {} {:#x}", access == 0 ? "reading" : access == 1 ? "writing" : "executing", record.ExceptionInformation[1]);
+        }
+#ifdef _M_X64
+        DWORD64 addresses[32];
+        const int count = UnwindStack(*crashed.info->ContextRecord, addresses, static_cast<int>(std::size(addresses)));
+        for (int i = 0; i < count; i++)
+        {
+            message += fmt::format("\n    #{} {}", i, DescribeCodeAddress(addresses[i]));
+        }
+#endif
+        instance->WriteCrashEntry(std::move(message));
+    }
+
+    __declspec(noinline) static void LogDump(const CrashedThread & crashed)
+    {
+        instance->WriteCrashEntry(crashed.dump != nullptr ? fmt::format("Crash dump: {}", UTF16ToUTF8(std::wstring_view{crashed.dump})) : std::string("No crash dump was written"));
     }
 
     // The crashing thread may hold the queue or thread lock, or be the logger thread itself, so

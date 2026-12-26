@@ -463,7 +463,7 @@ public:
         return m_page_table.GetAliasCodeDataSize();
     }
 
-    u32 GetAllocateOption() const {
+    uint32_t GetAllocateOption() const {
         return m_page_table.GetAllocateOption();
     }
 
@@ -473,7 +473,7 @@ public:
         return m_page_table.GetNceWindows(starts, ends, max);
     }
 
-    u32 GetAddressSpaceWidth() const override {
+    uint32_t GetAddressSpaceWidth() const override {
         return m_page_table.GetAddressSpaceWidth();
     }
 
@@ -481,7 +481,7 @@ public:
         return m_page_table.GetHeapPhysicalAddress(address);
     }
 
-    u8* GetHeapVirtualPointer(KPhysicalAddress address) {
+    uint8_t* GetHeapVirtualPointer(KPhysicalAddress address) {
         return m_page_table.GetHeapVirtualPointer(address);
     }
 

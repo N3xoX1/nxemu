@@ -7,7 +7,7 @@
 
 namespace Service::LDN {
 
-LanStation::LanStation(s8 node_id_, LANDiscovery* discovery_)
+LanStation::LanStation(int8_t node_id_, LANDiscovery* discovery_)
     : node_info(nullptr), status(NodeStatus::Disconnected), node_id(node_id_),
       discovery(discovery_) {}
 
@@ -53,7 +53,7 @@ void LANDiscovery::InitNetworkInfo() {
 
     auto& nodes = network_info.ldn.nodes;
     for (std::size_t i = 0; i < NodeCountMax; i++) {
-        nodes[i].node_id = static_cast<s8>(i);
+        nodes[i].node_id = static_cast<int8_t>(i);
         nodes[i].is_connected = 0;
     }
 }
@@ -106,7 +106,7 @@ DisconnectReason LANDiscovery::GetDisconnectReason() const {
     return disconnect_reason;
 }
 
-Result LANDiscovery::Scan(std::span<NetworkInfo> out_networks, s16& out_count,
+Result LANDiscovery::Scan(std::span<NetworkInfo> out_networks, int16_t& out_count,
                           const ScanFilter& filter) {
     {
         std::scoped_lock lock{packet_mutex};
@@ -120,7 +120,7 @@ Result LANDiscovery::Scan(std::span<NetworkInfo> out_networks, s16& out_count,
 
     std::scoped_lock lock{packet_mutex};
     for (const auto& [key, info] : scan_results) {
-        if (out_count >= static_cast<s16>(out_networks.size())) {
+        if (out_count >= static_cast<int16_t>(out_networks.size())) {
             break;
         }
 
@@ -157,7 +157,7 @@ Result LANDiscovery::Scan(std::span<NetworkInfo> out_networks, s16& out_count,
     return ResultSuccess;
 }
 
-Result LANDiscovery::SetAdvertiseData(std::span<const u8> data) {
+Result LANDiscovery::SetAdvertiseData(std::span<const uint8_t> data) {
     std::scoped_lock lock{packet_mutex};
     const std::size_t size = data.size();
     if (size > AdvertiseDataSizeMax) {
@@ -165,7 +165,7 @@ Result LANDiscovery::SetAdvertiseData(std::span<const u8> data) {
     }
 
     std::memcpy(network_info.ldn.advertise_data.data(), data.data(), size);
-    network_info.ldn.advertise_data_size = static_cast<u16>(size);
+    network_info.ldn.advertise_data_size = static_cast<uint16_t>(size);
 
     UpdateNodes();
 
@@ -249,7 +249,7 @@ Result LANDiscovery::CreateNetwork(const SecurityConfig& security_config,
         network_info.common.channel = network_config.channel;
     }
 
-    std::independent_bits_engine<std::mt19937, 64, u64> bits_engine;
+    std::independent_bits_engine<std::mt19937, 64, uint64_t> bits_engine;
     network_info.network_id.session_id.high = bits_engine();
     network_info.network_id.session_id.low = bits_engine();
     network_info.network_id.intent_id = network_config.intent_id;
@@ -283,7 +283,7 @@ Result LANDiscovery::DestroyNetwork() {
 }
 
 Result LANDiscovery::Connect(const NetworkInfo& network_info_, const UserConfig& user_config,
-                             u16 local_communication_version) {
+                             uint16_t local_communication_version) {
     std::scoped_lock lock{packet_mutex};
     if (network_info_.ldn.node_count == 0) {
         return ResultInvalidNodeCount;
@@ -367,7 +367,7 @@ void LANDiscovery::ResetStations() {
 }
 
 void LANDiscovery::UpdateNodes() {
-    u8 count = 0;
+    uint8_t count = 0;
     for (auto& station : stations) {
         bool connected = station.GetStatus() == NodeStatus::Connected;
         if (connected) {
@@ -578,8 +578,8 @@ bool LANDiscovery::IsNodeStateChanged() {
 }
 
 bool LANDiscovery::IsFlagSet(ScanFilterFlag flag, ScanFilterFlag search_flag) const {
-    const auto flag_value = static_cast<u32>(flag);
-    const auto search_flag_value = static_cast<u32>(search_flag);
+    const uint32_t flag_value = static_cast<uint32_t>(flag);
+    const uint32_t search_flag_value = static_cast<uint32_t>(search_flag);
     return (flag_value & search_flag_value) == search_flag_value;
 }
 
@@ -602,7 +602,7 @@ MacAddress LANDiscovery::GetFakeMac() const {
 }
 
 Result LANDiscovery::GetNodeInfo(NodeInfo& node, const UserConfig& userConfig,
-                                 u16 localCommunicationVersion) {
+                                 uint16_t localCommunicationVersion) {
     const auto network_interface = Network::GetSelectedNetworkInterface();
 
     if (!network_interface) {

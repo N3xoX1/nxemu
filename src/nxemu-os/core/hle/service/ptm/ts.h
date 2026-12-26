@@ -3,7 +3,7 @@
 
 #pragma once
 
-#include "yuzu_common/common_types.h"
+#include <cstdint>
 #include "core/hle/service/service.h"
 
 namespace Service::PTM {

@@ -14,21 +14,21 @@
 
 #include "common/alignment.h"
 #include "common/asserts.h"
-#include "yuzu_common/common_types.h"
+#include <cstdint>
 
 namespace Service::android {
 
 struct ParcelHeader {
-    u32 data_size;
-    u32 data_offset;
-    u32 objects_size;
-    u32 objects_offset;
+    uint32_t data_size;
+    uint32_t data_offset;
+    uint32_t objects_size;
+    uint32_t objects_offset;
 };
 static_assert(sizeof(ParcelHeader) == 16, "ParcelHeader has wrong size");
 
 class InputParcel final {
 public:
-    explicit InputParcel(std::span<const u8> in_data) : read_buffer(std::move(in_data)) {
+    explicit InputParcel(std::span<const uint8_t> in_data) : read_buffer(std::move(in_data)) {
         DeserializeHeader();
         [[maybe_unused]] const std::u16string token = ReadInterfaceToken();
     }
@@ -52,7 +52,7 @@ public:
 
     template <typename T>
     void ReadFlattened(T& val) {
-        const auto flattened_size = Read<s64>();
+        const int64_t flattened_size = Read<int64_t>();
         ASSERT(sizeof(T) == flattened_size);
         Read(val);
     }
@@ -91,14 +91,14 @@ public:
     }
 
     std::u16string ReadInterfaceToken() {
-        [[maybe_unused]] const u32 unknown = Read<u32>();
-        const u32 length = Read<u32>();
+        [[maybe_unused]] const uint32_t unknown = Read<uint32_t>();
+        const uint32_t length = Read<uint32_t>();
 
         std::u16string token;
         token.reserve(length + 1);
 
-        for (u32 ch = 0; ch < length + 1; ++ch) {
-            token.push_back(ReadUnaligned<u16>());
+        for (uint32_t ch = 0; ch < length + 1; ++ch) {
+            token.push_back(ReadUnaligned<uint16_t>());
         }
 
         read_index = Common::AlignUp(read_index, 4);
@@ -116,7 +116,7 @@ public:
     }
 
 private:
-    std::span<const u8> read_buffer;
+    std::span<const uint8_t> read_buffer;
     std::size_t read_index = 0;
 };
 
@@ -132,12 +132,12 @@ public:
     template <typename T>
     void WriteFlattenedObject(const T* ptr) {
         if (!ptr) {
-            this->Write<u32>(0);
+            this->Write<uint32_t>(0);
             return;
         }
 
-        this->Write<u32>(1);
-        this->Write<s64>(sizeof(T));
+        this->Write<uint32_t>(1);
+        this->Write<int64_t>(sizeof(T));
         this->Write(*ptr);
     }
 
@@ -152,14 +152,14 @@ public:
         this->WriteImpl(0U, m_object_buffer);
     }
 
-    std::span<u8> Serialize() {
+    std::span<uint8_t> Serialize() {
         m_output_buffer.resize(sizeof(ParcelHeader) + m_data_buffer.size() +
                                m_object_buffer.size());
 
         ParcelHeader header{};
-        header.data_size = static_cast<u32>(m_data_buffer.size());
+        header.data_size = static_cast<uint32_t>(m_data_buffer.size());
         header.data_offset = sizeof(ParcelHeader);
-        header.objects_size = static_cast<u32>(m_object_buffer.size());
+        header.objects_size = static_cast<uint32_t>(m_object_buffer.size());
         header.objects_offset = header.data_offset + header.data_size;
 
         std::memcpy(m_output_buffer.data(), &header, sizeof(ParcelHeader));
@@ -172,7 +172,7 @@ public:
 private:
     template <typename T, size_t BufferSize>
         requires(std::is_trivially_copyable_v<T>)
-    void WriteImpl(const T& val, boost::container::small_vector<u8, BufferSize>& buffer) {
+    void WriteImpl(const T& val, boost::container::small_vector<uint8_t, BufferSize>& buffer) {
         const size_t aligned_size = Common::AlignUp(sizeof(T), 4);
         const size_t old_size = buffer.size();
         buffer.resize(old_size + aligned_size);
@@ -181,9 +181,9 @@ private:
     }
 
 private:
-    boost::container::small_vector<u8, 0x1B0> m_data_buffer;
-    boost::container::small_vector<u8, 0x40> m_object_buffer;
-    boost::container::small_vector<u8, 0x200> m_output_buffer;
+    boost::container::small_vector<uint8_t, 0x1B0> m_data_buffer;
+    boost::container::small_vector<uint8_t, 0x40> m_object_buffer;
+    boost::container::small_vector<uint8_t, 0x200> m_output_buffer;
 };
 
 } // namespace Service::android

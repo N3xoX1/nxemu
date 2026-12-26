@@ -2,24 +2,24 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 
 #include "common/bit_field.h"
-#include "yuzu_common/common_types.h"
+#include <cstdint>
 #include "yuzu_shader_recompiler/frontend/maxwell/translate/impl/impl.h"
 
 namespace Shader::Maxwell {
 namespace {
-void FMNMX(TranslatorVisitor& v, u64 insn, const IR::F32& src_b) {
+void FMNMX(TranslatorVisitor& v, uint64_t insn, const IR::F32& src_b) {
     union {
-        u64 insn;
+        uint64_t insn;
         BitField<0, 8, IR::Reg> dest_reg;
         BitField<8, 8, IR::Reg> src_a_reg;
         BitField<39, 3, IR::Pred> pred;
-        BitField<42, 1, u64> neg_pred;
-        BitField<44, 1, u64> ftz;
-        BitField<45, 1, u64> negate_b;
-        BitField<46, 1, u64> abs_a;
-        BitField<47, 1, u64> cc;
-        BitField<48, 1, u64> negate_a;
-        BitField<49, 1, u64> abs_b;
+        BitField<42, 1, uint64_t> neg_pred;
+        BitField<44, 1, uint64_t> ftz;
+        BitField<45, 1, uint64_t> negate_b;
+        BitField<46, 1, uint64_t> abs_a;
+        BitField<47, 1, uint64_t> cc;
+        BitField<48, 1, uint64_t> negate_a;
+        BitField<49, 1, uint64_t> abs_b;
     } const fmnmx{insn};
 
     if (fmnmx.cc) {
@@ -46,15 +46,15 @@ void FMNMX(TranslatorVisitor& v, u64 insn, const IR::F32& src_b) {
 }
 } // Anonymous namespace
 
-void TranslatorVisitor::FMNMX_reg(u64 insn) {
+void TranslatorVisitor::FMNMX_reg(uint64_t insn) {
     FMNMX(*this, insn, GetFloatReg20(insn));
 }
 
-void TranslatorVisitor::FMNMX_cbuf(u64 insn) {
+void TranslatorVisitor::FMNMX_cbuf(uint64_t insn) {
     FMNMX(*this, insn, GetFloatCbuf(insn));
 }
 
-void TranslatorVisitor::FMNMX_imm(u64 insn) {
+void TranslatorVisitor::FMNMX_imm(uint64_t insn) {
     FMNMX(*this, insn, GetFloatImm20(insn));
 }
 

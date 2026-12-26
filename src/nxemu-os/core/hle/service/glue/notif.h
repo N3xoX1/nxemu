@@ -7,7 +7,7 @@
 #include <vector>
 
 #include "common/uuid.h"
-#include "yuzu_common/common_types.h"
+#include <cstdint>
 #include "core/hle/service/cmif_types.h"
 #include "core/hle/service/service.h"
 
@@ -18,15 +18,15 @@ class System;
 namespace Service::Glue {
 
 // This is nn::notification::AlarmSettingId
-using AlarmSettingId = u16;
+using AlarmSettingId = uint16_t;
 static_assert(sizeof(AlarmSettingId) == 0x2, "AlarmSettingId is an invalid size");
 
-using ApplicationParameter = std::array<u8, 0x400>;
+using ApplicationParameter = std::array<uint8_t, 0x400>;
 static_assert(sizeof(ApplicationParameter) == 0x400, "ApplicationParameter is an invalid size");
 
 struct DailyAlarmSetting {
-    s8 hour;
-    s8 minute;
+    int8_t hour;
+    int8_t minute;
 };
 static_assert(sizeof(DailyAlarmSetting) == 0x2, "DailyAlarmSetting is an invalid size");
 
@@ -40,17 +40,17 @@ static_assert(sizeof(WeeklyScheduleAlarmSetting) == 0x18,
 // This is nn::notification::AlarmSetting
 struct AlarmSetting {
     AlarmSettingId alarm_setting_id;
-    u8 kind;
-    u8 muted;
+    uint8_t kind;
+    uint8_t muted;
     INSERT_PADDING_BYTES_NOINIT(0x4);
     Common::UUID account_id;
-    u64 application_id;
+    uint64_t application_id;
     INSERT_PADDING_BYTES_NOINIT(0x8);
     WeeklyScheduleAlarmSetting schedule;
 };
 static_assert(sizeof(AlarmSetting) == 0x40, "AlarmSetting is an invalid size");
 
-enum class NotificationChannel : u8 {
+enum class NotificationChannel : uint8_t {
     Unknown0 = 0,
 };
 
@@ -64,14 +64,14 @@ class NotificationServiceImpl {
 public:
     Result RegisterAlarmSetting(AlarmSettingId* out_alarm_setting_id,
                                 const AlarmSetting& alarm_setting,
-                                std::span<const u8> application_parameter);
+                                std::span<const uint8_t> application_parameter);
     Result UpdateAlarmSetting(const AlarmSetting& alarm_setting,
-                              std::span<const u8> application_parameter);
-    Result ListAlarmSettings(s32* out_count, std::span<AlarmSetting> out_alarms);
-    Result LoadApplicationParameter(u32* out_size, std::span<u8> out_application_parameter,
+                              std::span<const uint8_t> application_parameter);
+    Result ListAlarmSettings(int32_t* out_count, std::span<AlarmSetting> out_alarms);
+    Result LoadApplicationParameter(uint32_t* out_size, std::span<uint8_t> out_application_parameter,
                                     AlarmSettingId alarm_setting_id);
     Result DeleteAlarmSetting(AlarmSettingId alarm_setting_id);
-    Result Initialize(u64 aruid);
+    Result Initialize(uint64_t aruid);
 
 private:
     std::vector<AlarmSetting>::iterator GetAlarmFromId(AlarmSettingId alarm_setting_id);
@@ -91,9 +91,9 @@ private:
                                 InBuffer<BufferAttr_HipcMapAlias> application_parameter);
     Result UpdateAlarmSetting(InLargeData<AlarmSetting, BufferAttr_HipcMapAlias> alarm_setting,
                               InBuffer<BufferAttr_HipcMapAlias> application_parameter);
-    Result ListAlarmSettings(Out<s32> out_count,
+    Result ListAlarmSettings(Out<int32_t> out_count,
                              OutArray<AlarmSetting, BufferAttr_HipcMapAlias> out_alarms);
-    Result LoadApplicationParameter(Out<u32> out_size,
+    Result LoadApplicationParameter(Out<uint32_t> out_size,
                                     OutBuffer<BufferAttr_HipcMapAlias> out_application_parameter,
                                     AlarmSettingId alarm_setting_id);
     Result DeleteAlarmSetting(AlarmSettingId alarm_setting_id);
@@ -115,9 +115,9 @@ private:
                                 InBuffer<BufferAttr_HipcMapAlias> application_parameter);
     Result UpdateAlarmSetting(InLargeData<AlarmSetting, BufferAttr_HipcMapAlias> alarm_setting,
                               InBuffer<BufferAttr_HipcMapAlias> application_parameter);
-    Result ListAlarmSettings(Out<s32> out_count,
+    Result ListAlarmSettings(Out<int32_t> out_count,
                              OutArray<AlarmSetting, BufferAttr_HipcMapAlias> out_alarms);
-    Result LoadApplicationParameter(Out<u32> out_size,
+    Result LoadApplicationParameter(Out<uint32_t> out_size,
                                     OutBuffer<BufferAttr_HipcMapAlias> out_application_parameter,
                                     AlarmSettingId alarm_setting_id);
     Result DeleteAlarmSetting(AlarmSettingId alarm_setting_id);

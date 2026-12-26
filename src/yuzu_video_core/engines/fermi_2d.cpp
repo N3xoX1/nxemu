@@ -3,6 +3,7 @@
 
 #include "common/asserts.h"
 #include "yuzu_common/logging/log.h"
+#include "yuzu_video_core/address_types.h"
 #include "yuzu_video_core/engines/fast_copy.h"
 #include "yuzu_video_core/engines/fermi_2d.h"
 #include "yuzu_video_core/engines/sw_blitter/blitter.h"
@@ -34,7 +35,7 @@ void Fermi2D::BindRasterizer(VideoCore::RasterizerInterface* rasterizer_) {
     rasterizer = rasterizer_;
 }
 
-void Fermi2D::CallMethod(u32 method, u32 method_argument, bool is_last_call) {
+void Fermi2D::CallMethod(uint32_t method, uint32_t method_argument, bool is_last_call) {
     ASSERT_MSG(method < Regs::NUM_REGS,
                "Invalid Fermi2D register, increase the size of the Regs structure");
     regs.reg_array[method] = method_argument;
@@ -44,8 +45,8 @@ void Fermi2D::CallMethod(u32 method, u32 method_argument, bool is_last_call) {
     }
 }
 
-void Fermi2D::CallMultiMethod(u32 method, const u32* base_start, u32 amount, u32 methods_pending) {
-    for (u32 i = 0; i < amount; ++i) {
+void Fermi2D::CallMultiMethod(uint32_t method, const uint32_t* base_start, uint32_t amount, uint32_t methods_pending) {
+    for (uint32_t i = 0; i < amount; ++i) {
         CallMethod(method, base_start[i], methods_pending - i <= 1);
     }
 }
@@ -72,17 +73,17 @@ void Fermi2D::Blit() {
     UNIMPLEMENTED_IF_MSG(regs.clip_enable != 0, "Clipped blit enabled");
 
     const auto& args = regs.pixels_from_memory;
-    constexpr s64 null_derivative = 1ULL << 32;
+    constexpr int64_t null_derivative = 1ULL << 32;
     // The source has no layer register: a 3D source is read from its first slice,
     // which is what the texture cache and the software blitter do.
     Surface src = regs.src;
     // This slot of the source block is TWOD_INVALIDATE_TEXTURE_DATA_CACHE, not a layer.
     src.layer = 0;
-    const u32 bytes_per_pixel = BytesPerBlock(PixelFormatFromRenderTargetFormat(src.format));
+    const uint32_t bytes_per_pixel = BytesPerBlock(PixelFormatFromRenderTargetFormat(src.format));
     // An empty surface has nothing to copy, and the texture cache cannot make an image of it
     // (Vulkan refuses a 0x0 image). A pitch surface takes its width from the pitch.
     const Surface& dst_surface = regs.dst;
-    const u32 dst_bytes_per_pixel =
+    const uint32_t dst_bytes_per_pixel =
         BytesPerBlock(PixelFormatFromRenderTargetFormat(dst_surface.format));
     if (src.height == 0 || dst_surface.height == 0 ||
         (src.linear == MemoryLayout::Pitch ? src.pitch < bytes_per_pixel : src.width == 0) ||
@@ -94,8 +95,8 @@ void Fermi2D::Blit() {
     const bool delegate_to_gpu = src.width > 512 && src.height > 512 && bytes_per_pixel <= 8 &&
                                  src.format != regs.dst.format;
 
-    s64 srcX = args.src_x0;
-    s64 srcY = args.src_y0;
+    int64_t srcX = args.src_x0;
+    int64_t srcY = args.src_y0;
     if (args.sample_mode.origin == Origin::Corner) {
         srcX -= (args.du_dx >> 33) << 32;
         srcY -= (args.dv_dy >> 33) << 32;
@@ -110,20 +111,20 @@ void Fermi2D::Blit() {
         .dst_y0 = args.dst_y0,
         .dst_x1 = args.dst_x0 + args.dst_width,
         .dst_y1 = args.dst_y0 + args.dst_height,
-        .src_x0 = static_cast<s32>(srcX >> 32),
-        .src_y0 = static_cast<s32>(srcY >> 32),
-        .src_x1 = static_cast<s32>((srcX + args.du_dx * args.dst_width) >> 32),
-        .src_y1 = static_cast<s32>((srcY + args.dv_dy * args.dst_height) >> 32),
+        .src_x0 = static_cast<int32_t>(srcX >> 32),
+        .src_y0 = static_cast<int32_t>(srcY >> 32),
+        .src_x1 = static_cast<int32_t>((srcX + args.du_dx * args.dst_width) >> 32),
+        .src_y1 = static_cast<int32_t>((srcY + args.dv_dy * args.dst_height) >> 32),
     };
 
     const bool need_align_to_pitch =
         src.linear == Tegra::Engines::Fermi2D::MemoryLayout::Pitch &&
-        static_cast<s32>(src.width) == config.src_x1 &&
-        config.src_x1 > static_cast<s32>(src.pitch / bytes_per_pixel) && config.src_x0 > 0;
+        static_cast<int32_t>(src.width) == config.src_x1 &&
+        config.src_x1 > static_cast<int32_t>(src.pitch / bytes_per_pixel) && config.src_x0 > 0;
     if (need_align_to_pitch) {
         GPUVAddr address = src.Address() + config.src_x0 * bytes_per_pixel;
-        src.addr_upper = static_cast<u32>(address >> 32);
-        src.addr_lower = static_cast<u32>(address);
+        src.addr_upper = static_cast<uint32_t>(address >> 32);
+        src.addr_lower = static_cast<uint32_t>(address);
         src.width -= config.src_x0;
         config.src_x1 -= config.src_x0;
         config.src_x0 = 0;

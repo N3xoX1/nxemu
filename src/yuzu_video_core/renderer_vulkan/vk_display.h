@@ -10,7 +10,7 @@
 #include <vector>
 
 #include "frontend/emu_window.h"
-#include "yuzu_common/common_types.h"
+#include <cstdint>
 #include "common/dynamic_library.h"
 #include "yuzu_video_core/renderer_vulkan/present_recovery.h"
 #include "yuzu_video_core/renderer_vulkan/vk_swapchain.h"
@@ -28,10 +28,10 @@ struct Frame;
 
 /// Where the game goes in the window, in pixels from its top-left corner.
 struct DisplayArea {
-    s32 x{};
-    s32 y{};
-    u32 width{};
-    u32 height{};
+    int32_t x{};
+    int32_t y{};
+    uint32_t width{};
+    uint32_t height{};
 };
 
 /// The Vulkan device and the window it presents to.
@@ -45,8 +45,8 @@ public:
     using WindowSystemInfo = Core::Frontend::EmuWindow::WindowSystemInfo;
 
     /// @throw vk::Exception on failure
-    Display(const WindowSystemInfo& window, Core::Frontend::GraphicsContext* context, u32 width,
-            u32 height);
+    Display(const WindowSystemInfo& window, Core::Frontend::GraphicsContext* context, uint32_t width,
+            uint32_t height);
     ~Display();
 
     Display(const Display&) = delete;
@@ -95,7 +95,7 @@ public:
     /// `image` to where it has to end up, an R8G8B8A8_UNORM image with
     /// premultiplied alpha left in the SHADER_READ_ONLY_OPTIMAL layout. The
     /// image starts in TRANSFER_DST_OPTIMAL, safe to overwrite.
-    VkCommandBuffer BeginInterfaceFrame(u32 width, u32 height, VkImage& image);
+    VkCommandBuffer BeginInterfaceFrame(uint32_t width, uint32_t height, VkImage& image);
 
     /// Finishes the frame started by BeginInterfaceFrame and shows it. `area`
     /// is where the game shows through; null hides the game.
@@ -123,9 +123,9 @@ private:
     void ConsumeDroppedFrame(Frame* frame);
     void RecordGameOnly(vk::CommandBuffer cmdbuf, Frame* frame, VkImage image);
     bool RecordComposite(vk::CommandBuffer cmdbuf, Frame* frame, VkImage image);
-    void RecreateSwapchain(u32 width, u32 height, VkSurfaceKHR replacement_surface = VK_NULL_HANDLE);
+    void RecreateSwapchain(uint32_t width, uint32_t height, VkSurfaceKHR replacement_surface = VK_NULL_HANDLE);
     void CreateInterfaceObjects();
-    void CreateInterfaceTargets(u32 width, u32 height);
+    void CreateInterfaceTargets(uint32_t width, uint32_t height);
     void CreateCompositePipeline(VkFormat format);
     void WaitFrameReaders(const Frame* frame);
     bool GameIsPresenting() const;
@@ -182,8 +182,8 @@ private:
     bool interface_ready{};
     DisplayArea game_area{};
     bool game_visible{};
-    u64 interface_serial{};
-    u64 presented_serial{};
+    uint64_t interface_serial{};
+    uint64_t presented_serial{};
     std::condition_variable interface_presented;
 };
 

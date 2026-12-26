@@ -37,7 +37,7 @@ void MiiEdit::Initialize()
     const std::shared_ptr<IStorage> storage = PopInData();
     ASSERT(storage != nullptr);
 
-    const std::vector<u8> applet_input_data = storage->GetData();
+    const std::vector<uint8_t> applet_input_data = storage->GetData();
     ASSERT(applet_input_data.size() >= sizeof(MiiEditAppletInputCommon));
 
     std::memcpy(&applet_input_common, applet_input_data.data(), sizeof(MiiEditAppletInputCommon));
@@ -169,7 +169,7 @@ void MiiEdit::Finish()
             break;
         }
 
-        s32 index = manager->FindIndex(store_data.GetCreateId(), false);
+        int32_t index = manager->FindIndex(store_data.GetCreateId(), false);
 
         if (index == -1)
         {
@@ -218,7 +218,7 @@ void MiiEdit::Finish()
     }
 }
 
-void MiiEdit::MiiEditOutput(MiiEditResult result, s32 index)
+void MiiEdit::MiiEditOutput(MiiEditResult result, int32_t index)
 {
     const MiiEditAppletOutput applet_output{
         .result{result},
@@ -227,7 +227,7 @@ void MiiEdit::MiiEditOutput(MiiEditResult result, s32 index)
 
     LOG_INFO(Input, "called, result={}, index={}", result, index);
 
-    std::vector<u8> out_data(sizeof(MiiEditAppletOutput));
+    std::vector<uint8_t> out_data(sizeof(MiiEditAppletOutput));
     std::memcpy(out_data.data(), &applet_output, sizeof(MiiEditAppletOutput));
 
     is_complete = true;
@@ -243,7 +243,7 @@ void MiiEdit::MiiEditOutputForCharInfoEditing(MiiEditResult result, const MiiEdi
         .char_info{char_info},
     };
 
-    std::vector<u8> out_data(sizeof(MiiEditAppletOutputForCharInfoEditing));
+    std::vector<uint8_t> out_data(sizeof(MiiEditAppletOutputForCharInfoEditing));
     std::memcpy(out_data.data(), &applet_output, sizeof(MiiEditAppletOutputForCharInfoEditing));
 
     is_complete = true;

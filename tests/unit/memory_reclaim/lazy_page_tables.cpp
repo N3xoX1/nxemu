@@ -19,8 +19,8 @@ void Check(bool ok, const char* message) {
 }
 
 void CheckMultiLevelPageTableLifetime() {
-    Common::MultiLevelPageTable<u32> first{32, 8, 12};
-    Common::MultiLevelPageTable<u32> second{32, 8, 12};
+    Common::MultiLevelPageTable<uint32_t> first{32, 8, 12};
+    Common::MultiLevelPageTable<uint32_t> second{32, 8, 12};
     first.ReserveRange(0, 0x10000);
     second.ReserveRange(0x1000000, 0x10000);
     first[0] = 0x12345678u;
@@ -37,15 +37,15 @@ void CheckMultiLevelPageTableLifetime() {
     (void)first_raw;
 #endif
 
-    Common::MultiLevelPageTable<u32> moved{std::move(first)};
+    Common::MultiLevelPageTable<uint32_t> moved{std::move(first)};
     Check(moved[0x1000000 >> 12] == 0x87654321u, "move-constructed multi-level page table lost data");
 }
 
 #ifdef _WIN32
 void CheckGuardLifetime() {
     constexpr size_t Size = 64 << 20;
-    Common::VirtualBuffer<u8> destination(Size);
-    Common::VirtualBuffer<u8> source(Size);
+    Common::VirtualBuffer<uint8_t> destination(Size);
+    Common::VirtualBuffer<uint8_t> source(Size);
     auto* old = destination.data();
     Common::GuardUntouchedPages(old, Size);
     Common::GuardUntouchedPages(source.data(), Size);
@@ -59,7 +59,7 @@ void CheckGuardLifetime() {
 
 void CheckLazyCommitLifetime() {
     for (const size_t size : {size_t{4} << 20, size_t{64} << 20}) {
-        Common::VirtualBuffer<u8> buf;
+        Common::VirtualBuffer<uint8_t> buf;
         buf.resize_lazy(size);
         MEMORY_BASIC_INFORMATION info{};
         Check(VirtualQuery(buf.data(), &info, sizeof(info)) && info.State == MEM_RESERVE,
@@ -74,7 +74,7 @@ void CheckLazyCommitLifetime() {
                   info.State == MEM_RESERVE,
               "untouched middle chunk was committed");
         auto* raw = buf.data();
-        Common::VirtualBuffer<u8> moved = std::move(buf);
+        Common::VirtualBuffer<uint8_t> moved = std::move(buf);
         Check(moved[size - 1] == 73, "moved lazy buffer lost contents");
         moved.resize_lazy(0);
         Check(VirtualQuery(raw, &info, sizeof(info)) && info.State == MEM_FREE,

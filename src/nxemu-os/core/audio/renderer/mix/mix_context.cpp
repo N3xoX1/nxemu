@@ -10,10 +10,10 @@
 namespace AudioCore::Renderer {
 
 void MixContext::Initialize(std::span<MixInfo*> sorted_mix_infos_, std::span<MixInfo> mix_infos_,
-                            const u32 count_, std::span<s32> effect_process_order_buffer_,
-                            const u32 effect_count_, std::span<u8> node_states_workbuffer,
-                            const u64 node_buffer_size, std::span<u8> edge_matrix_workbuffer,
-                            const u64 edge_matrix_size) {
+                            const uint32_t count_, std::span<int32_t> effect_process_order_buffer_,
+                            const uint32_t effect_count_, std::span<uint8_t> node_states_workbuffer,
+                            const uint64_t node_buffer_size, std::span<uint8_t> edge_matrix_workbuffer,
+                            const uint64_t edge_matrix_size) {
     count = count_;
     sorted_mix_infos = sorted_mix_infos_;
     mix_infos = mix_infos_;
@@ -25,20 +25,20 @@ void MixContext::Initialize(std::span<MixInfo*> sorted_mix_infos_, std::span<Mix
         edge_matrix.Initialize(edge_matrix_workbuffer, edge_matrix_size, count);
     }
 
-    for (s32 i = 0; i < count; i++) {
+    for (int32_t i = 0; i < count; i++) {
         sorted_mix_infos[i] = &mix_infos[i];
     }
 }
 
-MixInfo* MixContext::GetSortedInfo(const s32 index) {
+MixInfo* MixContext::GetSortedInfo(const int32_t index) {
     return sorted_mix_infos[index];
 }
 
-void MixContext::SetSortedInfo(const s32 index, MixInfo& mix_info) {
+void MixContext::SetSortedInfo(const int32_t index, MixInfo& mix_info) {
     sorted_mix_infos[index] = &mix_info;
 }
 
-MixInfo* MixContext::GetInfo(const s32 index) {
+MixInfo* MixContext::GetInfo(const int32_t index) {
     return &mix_infos[index];
 }
 
@@ -46,16 +46,16 @@ MixInfo* MixContext::GetFinalMixInfo() {
     return &mix_infos[0];
 }
 
-s32 MixContext::GetCount() const {
+int32_t MixContext::GetCount() const {
     return count;
 }
 
 void MixContext::UpdateDistancesFromFinalMix() {
-    for (s32 i = 0; i < count; i++) {
+    for (int32_t i = 0; i < count; i++) {
         mix_infos[i].distance_from_final_mix = InvalidDistanceFromFinalMix;
     }
 
-    for (s32 i = 0; i < count; i++) {
+    for (int32_t i = 0; i < count; i++) {
         auto& mix_info{mix_infos[i]};
         sorted_mix_infos[i] = &mix_info;
 
@@ -104,8 +104,8 @@ void MixContext::SortInfo() {
 }
 
 void MixContext::CalcMixBufferOffset() {
-    s16 offset{0};
-    for (s32 i = 0; i < count; i++) {
+    int16_t offset{0};
+    for (int32_t i = 0; i < count; i++) {
         auto mix_info{sorted_mix_infos[i]};
         if (mix_info->in_use) {
             const auto buffer_count{mix_info->buffer_count};
@@ -126,8 +126,8 @@ bool MixContext::TSortInfo(const SplitterContext& splitter_context) {
     }
 
     auto sorted_results{node_states.GetSortedResuls()};
-    const auto result_size{std::min(count, static_cast<s32>(sorted_results.second))};
-    for (s32 i = 0; i < result_size; i++) {
+    const int32_t result_size{std::min(count, static_cast<int32_t>(sorted_results.second))};
+    for (int32_t i = 0; i < result_size; i++) {
         sorted_mix_infos[i] = &mix_infos[sorted_results.first[i]];
     }
 

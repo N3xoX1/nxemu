@@ -11,7 +11,7 @@
 #include "core/file_sys/fs_filesystem.h"
 #include "core/hle/result.h"
 #include <nxemu-module-spec/system_loader.h>
-#include <yuzu_common/common_types.h>
+#include <cstdint>
 #include <yuzu_common/fs/filesystem_interfaces.h>
 
 namespace FileSys::Fsa
@@ -40,7 +40,7 @@ public:
     {
     }
 
-    Result Read(s64 * out_count, DirectoryEntry * out_entries, s64 max_entries)
+    Result Read(int64_t * out_count, DirectoryEntry * out_entries, int64_t max_entries)
     {
         R_UNLESS(out_count != nullptr, ResultNullptrArgument);
         if (max_entries == 0)
@@ -53,18 +53,18 @@ public:
         R_RETURN(this->DoRead(out_count, out_entries, max_entries));
     }
 
-    Result GetEntryCount(s64 * out)
+    Result GetEntryCount(int64_t * out)
     {
         R_UNLESS(out != nullptr, ResultNullptrArgument);
         R_RETURN(this->DoGetEntryCount(out));
     }
 
 private:
-    Result DoRead(s64 * out_count, DirectoryEntry * out_entries, s64 max_entries)
+    Result DoRead(int64_t * out_count, DirectoryEntry * out_entries, int64_t max_entries)
     {
-        const u64 actual_entries = std::min(static_cast<u64>(max_entries), entries.size() - next_entry_index);
-        const auto * begin = reinterpret_cast<u8 *>(entries.data() + next_entry_index);
-        const auto * end = reinterpret_cast<u8 *>(entries.data() + next_entry_index + actual_entries);
+        const uint64_t actual_entries = std::min(static_cast<uint64_t>(max_entries), entries.size() - next_entry_index);
+        const uint8_t * begin = reinterpret_cast<uint8_t *>(entries.data() + next_entry_index);
+        const uint8_t * end = reinterpret_cast<uint8_t *>(entries.data() + next_entry_index + actual_entries);
         const auto range_size = static_cast<std::size_t>(std::distance(begin, end));
 
         next_entry_index += actual_entries;
@@ -75,7 +75,7 @@ private:
         R_SUCCEED();
     }
 
-    Result DoGetEntryCount(s64 * out)
+    Result DoGetEntryCount(int64_t * out)
     {
         *out = entries.size() - next_entry_index;
         R_SUCCEED();
@@ -93,7 +93,7 @@ private:
         for (uint32_t i = 0; i < new_data_size; i++)
         {
             IVirtualDirectoryPtr new_entry(new_data->GetItem(i));
-            entries.emplace_back(new_entry->GetName(), static_cast<s8>(DirectoryEntryType::Directory), 0);
+            entries.emplace_back(new_entry->GetName(), static_cast<int8_t>(DirectoryEntryType::Directory), 0);
         }
     }
 
@@ -109,13 +109,13 @@ private:
         for (uint32_t i = 0; i < new_data_size; i++)
         {
             IVirtualFilePtr new_entry(new_data->GetItem(i));
-            entries.emplace_back(new_entry->GetName(), static_cast<s8>(DirectoryEntryType::File), new_entry->GetSize());
+            entries.emplace_back(new_entry->GetName(), static_cast<int8_t>(DirectoryEntryType::File), new_entry->GetSize());
         }
     }
 
     IVirtualDirectoryPtr backend;
     std::vector<DirectoryEntry> entries;
-    u64 next_entry_index = 0;
+    uint64_t next_entry_index = 0;
 };
 
 } // namespace FileSys::Fsa

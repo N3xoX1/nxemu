@@ -14,7 +14,7 @@
 #include <queue>
 
 #include "yuzu_common/common_funcs.h"
-#include "yuzu_common/common_types.h"
+#include <cstdint>
 #include "yuzu_video_core/host1x/nvdec_common.h"
 
 extern "C" {
@@ -46,8 +46,8 @@ class DecoderContext;
 class DeinterlaceFilter;
 
 struct FrameInfo {
-    u32 width{};
-    u32 height{};
+    uint32_t width{};
+    uint32_t height{};
     bool key_frame{}; // VP9 reconstruction supplies this; H.264 uses the IDR NAL.
 };
 
@@ -57,7 +57,7 @@ public:
     YUZU_NON_COPYABLE(Packet);
     YUZU_NON_MOVEABLE(Packet);
 
-    explicit Packet(std::span<const u8> data);
+    explicit Packet(std::span<const uint8_t> data);
     ~Packet();
 
     bool IsValid() const { return m_packet && m_packet->size > 0; }
@@ -99,11 +99,11 @@ public:
         return m_frame->linesize;
     }
 
-    u8* GetData(int plane) const {
+    uint8_t* GetData(int plane) const {
         return m_frame->data[plane];
     }
 
-    u8** GetPlanes() const {
+    uint8_t** GetPlanes() const {
         return m_frame->data;
     }
 
@@ -180,7 +180,7 @@ public:
     ~DecoderContext();
 
     void InitializeHardwareDecoder(const HardwareContext & context, AVPixelFormat hw_pix_fmt);
-    bool OpenContext(const Decoder & decoder, std::span<const u8> extradata = {});
+    bool OpenContext(const Decoder & decoder, std::span<const uint8_t> extradata = {});
     int SendPacket(const Packet & packet);
     std::unique_ptr<Frame> ReceiveFrame(bool * out_is_interlaced, bool * out_decode_error = nullptr);
 
@@ -225,7 +225,7 @@ public:
     bool Initialize(Tegra::Host1x::NvdecCommon::VideoCodec codec);
     void Reset();
 
-    bool SendPacket(std::span<const u8> packet_data, size_t configuration_size,
+    bool SendPacket(std::span<const uint8_t> packet_data, size_t configuration_size,
                     FrameInfo info, std::queue<std::unique_ptr<Frame>>& frame_queue);
     // Drain all available output, not just one frame before retrying EAGAIN.
     bool ReceiveFrames(std::queue<std::unique_ptr<Frame>>& frame_queue);
@@ -247,8 +247,8 @@ private:
     FrameInfo m_frame_info{};
     FrameInfo m_filter_info{};
     AVPixelFormat m_filter_format{AV_PIX_FMT_NONE};
-    s64 m_next_packet_pts{};
-    std::vector<u8> m_h264_parameter_sets;
+    int64_t m_next_packet_pts{};
+    std::vector<uint8_t> m_h264_parameter_sets;
 };
 
 } // namespace FFmpeg

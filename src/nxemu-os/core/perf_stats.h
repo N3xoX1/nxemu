@@ -9,7 +9,7 @@
 #include <cstddef>
 #include <mutex>
 #include <nxemu-module-spec/operating_system.h>
-#include "yuzu_common/common_types.h"
+#include <cstdint>
 
 namespace Core {
 
@@ -26,7 +26,7 @@ public:
     void EndGameFrame();
     void MeasureGameFrames(bool measure);
     void RestartGameFrames();
-    u32 GameFrameTimes(float* times, u32 max_count);
+    uint32_t GameFrameTimes(float* times, uint32_t max_count);
 
     PerfStatsResults GetAndResetStats(std::chrono::microseconds current_system_time_us);
 
@@ -58,15 +58,15 @@ private:
     /// Cumulative duration (excluding v-sync/frame-limiting) of frames since last reset
     Clock::duration accumulated_frametime = Clock::duration::zero();
     /// Cumulative number of system frames (LCD VBlanks) presented since last reset
-    u32 system_frames = 0;
+    uint32_t system_frames = 0;
     /// Cumulative number of game frames (GSP frame submissions) since last reset
-    std::atomic<u32> game_frames = 0;
+    std::atomic<uint32_t> game_frames = 0;
     std::atomic<bool> measure_game_frames = false;
     std::atomic<Clock::rep> last_game_frame = 0;
     std::atomic<Clock::rep> longest_game_frame = 0;
     std::array<std::atomic<float>, 1024> game_frame_times{};
-    std::atomic<u32> game_frame_times_written = 0;
-    u32 game_frame_times_read = 0;
+    std::atomic<uint32_t> game_frame_times_written = 0;
+    uint32_t game_frame_times_read = 0;
 
     /// Point when the previous system frame ended
     Clock::time_point previous_frame_end = reset_point;

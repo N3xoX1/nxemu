@@ -13,7 +13,7 @@
 #include "common/asserts.h"
 #include "yuzu_common/logging/log.h"
 #include "common/scope_exit.h"
-#include "yuzu_common/common_types.h"
+#include <cstdint>
 #include "yuzu_common/common_funcs.h"
 #include "common/thread.h"
 #include "yuzu_common/thread_worker.h"
@@ -142,7 +142,7 @@ struct KernelCore::Impl {
         CleanupObject(hidbus_shared_mem);
         CleanupObject(system_resource_limit);
 
-        for (u32 core_id = 0; core_id < Hardware::NUM_CPU_CORES; core_id++) {
+        for (uint32_t core_id = 0; core_id < Hardware::NUM_CPU_CORES; core_id++) {
             if (shutdown_threads[core_id]) {
                 shutdown_threads[core_id]->Close();
                 shutdown_threads[core_id] = nullptr;
@@ -203,8 +203,8 @@ struct KernelCore::Impl {
     }
 
     void InitializePhysicalCores() {
-        for (u32 i = 0; i < Hardware::NUM_CPU_CORES; i++) {
-            const s32 core{static_cast<s32>(i)};
+        for (uint32_t i = 0; i < Hardware::NUM_CPU_CORES; i++) {
+            const int32_t core{static_cast<int32_t>(i)};
 
             schedulers[i] = std::make_unique<Kernel::KScheduler>(system.Kernel());
             cores[i] = std::make_unique<Kernel::PhysicalCore>(system.Kernel(), i);
@@ -249,7 +249,7 @@ struct KernelCore::Impl {
         system_resource_limit->Reserve(LimitableResource::PhysicalMemoryMax, kernel_size);
 
         // Reserve secure applet memory, introduced in firmware 5.0.0
-        constexpr u64 secure_applet_memory_size{4_MiB};
+        constexpr uint64_t secure_applet_memory_size{4_MiB};
         ASSERT(system_resource_limit->Reserve(LimitableResource::PhysicalMemoryMax,
                                               secure_applet_memory_size));
     }
@@ -257,7 +257,7 @@ struct KernelCore::Impl {
     void InitializePreemption(KernelCore& kernel) {
         preemption_event = Core::Timing::CreateEvent(
             "PreemptionCallback",
-            [this, &kernel](s64 time,
+            [this, &kernel](int64_t time,
                             std::chrono::nanoseconds) -> std::optional<std::chrono::nanoseconds> {
                 {
                     KScopedSchedulerLock lock(kernel);
@@ -351,7 +351,7 @@ struct KernelCore::Impl {
     }
 
     void InitializeShutdownThreads() {
-        for (u32 core_id = 0; core_id < Hardware::NUM_CPU_CORES; core_id++) {
+        for (uint32_t core_id = 0; core_id < Hardware::NUM_CPU_CORES; core_id++) {
             shutdown_threads[core_id] = KThread::Create(system.Kernel());
             ASSERT(KThread::InitializeHighPriorityThread(system, shutdown_threads[core_id], {}, {},
                                                          core_id)
@@ -369,21 +369,21 @@ struct KernelCore::Impl {
         application_process->Open();
     }
 
-    static inline thread_local u8 host_thread_id = UINT8_MAX;
+    static inline thread_local uint8_t host_thread_id = UINT8_MAX;
 
     /// Sets the host thread ID for the caller.
-    LTO_NOINLINE u32 SetHostThreadId(std::size_t core_id) {
+    LTO_NOINLINE uint32_t SetHostThreadId(std::size_t core_id) {
         // This should only be called during core init.
         ASSERT(host_thread_id == UINT8_MAX);
 
         // The first four slots are reserved for CPU core threads
         ASSERT(core_id < Hardware::NUM_CPU_CORES);
-        host_thread_id = static_cast<u8>(core_id);
+        host_thread_id = static_cast<uint8_t>(core_id);
         return host_thread_id;
     }
 
     /// Gets the host thread ID for the caller
-    LTO_NOINLINE u32 GetHostThreadId() const {
+    LTO_NOINLINE uint32_t GetHostThreadId() const {
         return host_thread_id;
     }
 
@@ -416,10 +416,10 @@ struct KernelCore::Impl {
         [[maybe_unused]] const auto dummy_thread = GetHostDummyThread(existing_thread);
     }
 
-    [[nodiscard]] u32 GetCurrentHostThreadID() {
+    [[nodiscard]] uint32_t GetCurrentHostThreadID() {
         const auto this_id = GetHostThreadId();
         if (!is_multicore && single_core_thread_id == this_id) {
-            return static_cast<u32>(system.GetCpuManager().CurrentCore());
+            return static_cast<uint32_t>(system.GetCpuManager().CurrentCore());
         }
         return this_id;
     }
@@ -678,13 +678,13 @@ struct KernelCore::Impl {
             memory_layout->GetVirtualMemoryRegionTree().GetRandomAlignedRegionWithGuard(
                 linear_region_size, LinearRegionAlign, KMemoryRegionType_None, LinearRegionAlign);
 
-        const u64 linear_region_phys_to_virt_diff =
+        const uint64_t linear_region_phys_to_virt_diff =
             linear_region_start.GetValue() - aligned_linear_phys_start.GetValue();
 
         // Map and create regions for all the linearly-mapped data.
         {
             KPhysicalAddress cur_phys_addr = 0;
-            u64 cur_size = 0;
+            uint64_t cur_size = 0;
             for (auto& region : memory_layout->GetPhysicalMemoryRegionTree()) {
                 if (!region.HasTypeAttribute(KMemoryRegionAttr_LinearMapped)) {
                     continue;
@@ -782,10 +782,10 @@ struct KernelCore::Impl {
     std::mutex registered_objects_lock;
     std::mutex registered_in_use_objects_lock;
 
-    std::atomic<u32> next_object_id{0};
-    std::atomic<u64> next_kernel_process_id{KProcess::InitialProcessIdMin};
-    std::atomic<u64> next_user_process_id{KProcess::ProcessIdMin};
-    std::atomic<u64> next_thread_id{1};
+    std::atomic<uint32_t> next_object_id{0};
+    std::atomic<uint64_t> next_kernel_process_id{KProcess::InitialProcessIdMin};
+    std::atomic<uint64_t> next_user_process_id{KProcess::ProcessIdMin};
+    std::atomic<uint64_t> next_thread_id{1};
 
     // Lists all processes that exist in the current session.
     std::mutex process_list_lock;
@@ -814,7 +814,7 @@ struct KernelCore::Impl {
     std::array<std::unique_ptr<Kernel::PhysicalCore>, Hardware::NUM_CPU_CORES> cores;
 
     // Next host thead ID to use, 0-3 IDs represent core threads, >3 represent others
-    std::atomic<u32> next_host_thread_id{Hardware::NUM_CPU_CORES};
+    std::atomic<uint32_t> next_host_thread_id{Hardware::NUM_CPU_CORES};
 
     // Kernel memory management
     std::unique_ptr<KMemoryManager> memory_manager;
@@ -850,7 +850,7 @@ struct KernelCore::Impl {
     bool is_multicore{};
     std::atomic_bool is_shutting_down{};
     bool services_closed{};
-    u32 single_core_thread_id{};
+    uint32_t single_core_thread_id{};
 
     KWorkerTaskManager worker_task_manager;
 
@@ -948,7 +948,7 @@ const Kernel::PhysicalCore& KernelCore::PhysicalCore(std::size_t id) const {
 }
 
 size_t KernelCore::CurrentPhysicalCoreIndex() const {
-    const u32 core_id = impl->GetCurrentHostThreadID();
+    const uint32_t core_id = impl->GetCurrentHostThreadID();
     if (core_id >= Hardware::NUM_CPU_CORES) {
         return Hardware::NUM_CPU_CORES - 1;
     }
@@ -964,7 +964,7 @@ const Kernel::PhysicalCore& KernelCore::CurrentPhysicalCore() const {
 }
 
 Kernel::KScheduler* KernelCore::CurrentScheduler() {
-    const u32 core_id = impl->GetCurrentHostThreadID();
+    const uint32_t core_id = impl->GetCurrentHostThreadID();
     if (core_id >= Hardware::NUM_CPU_CORES) {
         // This is expected when called from not a guest thread
         return {};
@@ -1024,19 +1024,19 @@ bool KernelCore::RunServer(std::unique_ptr<Service::ServerManager>&& server_mana
     return true;
 }
 
-u32 KernelCore::CreateNewObjectID() {
+uint32_t KernelCore::CreateNewObjectID() {
     return impl->next_object_id++;
 }
 
-u64 KernelCore::CreateNewThreadID() {
+uint64_t KernelCore::CreateNewThreadID() {
     return impl->next_thread_id++;
 }
 
-u64 KernelCore::CreateNewKernelProcessID() {
+uint64_t KernelCore::CreateNewKernelProcessID() {
     return impl->next_kernel_process_id++;
 }
 
-u64 KernelCore::CreateNewUserProcessID() {
+uint64_t KernelCore::CreateNewUserProcessID() {
     return impl->next_user_process_id++;
 }
 
@@ -1114,8 +1114,8 @@ std::jthread KernelCore::RunOnHostCoreThread(std::string&& thread_name,
 }
 
 void KernelCore::RunOnGuestCoreProcess(std::string&& process_name, std::function<void()> func) {
-    constexpr s32 ServiceThreadPriority = 16;
-    constexpr s32 ServiceThreadCore = 3;
+    constexpr int32_t ServiceThreadPriority = 16;
+    constexpr int32_t ServiceThreadCore = 3;
 
     // Make a new process.
     KProcess* process = KProcess::Create(*this);
@@ -1153,7 +1153,7 @@ void KernelCore::RunOnGuestCoreProcess(std::string&& process_name, std::function
     ASSERT(R_SUCCEEDED(thread->Run()));
 }
 
-u32 KernelCore::GetCurrentHostThreadID() const {
+uint32_t KernelCore::GetCurrentHostThreadID() const {
     return impl->GetCurrentHostThreadID();
 }
 
@@ -1255,7 +1255,7 @@ void KernelCore::SuspendEmulation(bool suspended) {
 
             for (auto & process : processes)
             {
-                for (auto i = 0; i < static_cast<s32>(Hardware::NUM_CPU_CORES); ++i)
+                for (int32_t i = 0; i < static_cast<int32_t>(Hardware::NUM_CPU_CORES); ++i)
                 {
                     if (Scheduler(i).GetSchedulerCurrentThread()->GetOwnerKProcess() == process.GetPointerUnsafe())
                     {

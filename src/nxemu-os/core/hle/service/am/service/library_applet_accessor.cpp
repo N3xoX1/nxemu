@@ -73,8 +73,8 @@ Result ILibraryAppletAccessor::PresetLibraryAppletGpuTimeSliceZero() {
     R_SUCCEED();
 }
 
-Result ILibraryAppletAccessor::Unknown90(u64 arg0, u64 arg1, u64 arg2, u64 arg3) {
-    // HOS 20.0.0+ call-site analysis shows a 0x20-byte input (4 x u64). The semantics of
+Result ILibraryAppletAccessor::Unknown90(uint64_t arg0, uint64_t arg1, uint64_t arg2, uint64_t arg3) {
+    // HOS 20.0.0+ call-site analysis shows a 0x20-byte input (4 x uint64_t). The semantics of
     // these values are still unknown, so preserve the ABI without inventing zero-only validation.
     LOG_WARNING(Service_AM,
                 "(STUBBED) called, arg0={:#x}, arg1={:#x}, arg2={:#x}, arg3={:#x}", arg0,
@@ -169,7 +169,7 @@ Result ILibraryAppletAccessor::GetPopInteractiveOutDataEvent(
     R_SUCCEED();
 }
 
-Result ILibraryAppletAccessor::GetIndirectLayerConsumerHandle(Out<u64> out_handle) {
+Result ILibraryAppletAccessor::GetIndirectLayerConsumerHandle(Out<uint64_t> out_handle) {
     LOG_WARNING(Service_AM, "(STUBBED) called");
 
     // We require a non-zero handle to be valid. Using 0xdeadbeef allows us to trace if this is

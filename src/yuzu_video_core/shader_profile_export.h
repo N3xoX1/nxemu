@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #pragma once
 #include "common/json.h"
-#include "yuzu_common/common_types.h"
+#include <cstdint>
 #include <filesystem>
 #include <functional>
 #include <map>
@@ -11,15 +11,15 @@
 namespace VideoCommon::ShaderProfile
 {
 // All callbacks execute on the caller's offline worker, never on a draw thread.
-using Progress = std::function<bool(const char * phase, u64 completed, u64 total)>;
+using Progress = std::function<bool(const char * phase, uint64_t completed, uint64_t total)>;
 struct ExportOptions
 {
     // previous: the installed profile, kept first in the export. Optional.
     std::filesystem::path cache, recording, game_root, output, index, previous;
     std::string base, update, label, context, revision, note;
-    u64 title_id{};
+    uint64_t title_id{};
     // The update kept inside an .nx container that the capture used; 0: the most recent one.
-    u32 nx_update_version{};
+    uint32_t nx_update_version{};
     bool allow_partial{}, compact{}, automatic_sources{};
     bool full_game{}; // The author recorded the whole game.
     // Leave out synthetic recipes no draw confirmed (origin 1): the file then holds only what was
@@ -30,14 +30,14 @@ struct ExportOptions
 };
 struct ExportReport
 {
-    u64 programs{}, environments{}, graphics{}, compute{}, unresolved{}, missing{};
-    u64 reused{}, searched_resources{}, decoded_bytes{}, bytes{};
-    u64 resolved_hle_aliases{}; // Observations recovered via a replacement-free HLE source.
-    u64 inherited{}, versions{}; // Recipes kept from the previous profile; game versions covered.
+    uint64_t programs{}, environments{}, graphics{}, compute{}, unresolved{}, missing{};
+    uint64_t reused{}, searched_resources{}, decoded_bytes{}, bytes{};
+    uint64_t resolved_hle_aliases{}; // Observations recovered via a replacement-free HLE source.
+    uint64_t inherited{}, versions{}; // Recipes kept from the previous profile; game versions covered.
     enum class Previous { None, Merged, Unreadable } previous{};
-    u64 dropped_recipes{}, dropped_versions{}; // Older game versions removed to fit the limits.
-    u64 dropped_unconfirmed{}; // Synthetic recipes no draw confirmed, left out by drop_unconfirmed.
-    u64 dropped_unrepresentable{}; // Recipes whose guest state has no Maxwell register form, left out.
+    uint64_t dropped_recipes{}, dropped_versions{}; // Older game versions removed to fit the limits.
+    uint64_t dropped_unconfirmed{}; // Synthetic recipes no draw confirmed, left out by drop_unconfirmed.
+    uint64_t dropped_unrepresentable{}; // Recipes whose guest state has no Maxwell register form, left out.
     double seconds{};
 };
 // Throws on cancellation/error; publication is atomic and never replaces an output.
@@ -49,11 +49,11 @@ void CanonicalizeEnvironments(JsonValue & profile, const std::map<std::string, s
                               const std::set<std::string> & dropped = {});
 // Puts `previous` (a DecodeCompact result) before `current` (canonical), each
 // recipe keeping its game version. Returns how many previous recipes were kept.
-u64 MergeProfiles(JsonValue previous, JsonValue & current);
+uint64_t MergeProfiles(JsonValue previous, JsonValue & current);
 struct ProfileLimits;
 struct TrimReport
 {
-    u64 recipes{}, versions{};
+    uint64_t recipes{}, versions{};
 };
 // Removes programs and environments no recipe uses, then, while the profile
 // exceeds `limits`, the oldest game version other than `keep` (the order in
@@ -61,10 +61,10 @@ struct TrimReport
 TrimReport TrimToLimits(JsonValue & profile, const std::string & keep, const ProfileLimits & limits);
 // Removes the synthetic recipes no draw confirmed (origin 1); returns how many. TrimToLimits then
 // removes the programs and environments only they used.
-u64 DropUnconfirmed(JsonValue & profile);
+uint64_t DropUnconfirmed(JsonValue & profile);
 // Removes the graphics recipes whose guest state NXShader cannot store as Maxwell registers;
 // returns how many. Without this, one such state would make the whole file fail to write.
-u64 DropUnrepresentable(JsonValue & profile);
+uint64_t DropUnrepresentable(JsonValue & profile);
 // Stable ASCII, sorted-key JSON for offline diagnostic and local metadata.
 std::string Canonical(const JsonValue & value);
 JsonValue ParseMetadata(std::string_view bytes, size_t limit = 32 * 1024 * 1024);

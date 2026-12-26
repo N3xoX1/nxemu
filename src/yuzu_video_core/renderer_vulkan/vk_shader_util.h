@@ -5,13 +5,13 @@
 
 #include <span>
 
-#include "yuzu_common/common_types.h"
+#include <cstdint>
 #include "yuzu_video_core/vulkan_common/vulkan_wrapper.h"
 
 namespace Vulkan {
 
 class Device;
 
-vk::ShaderModule BuildShader(const Device& device, std::span<const u32> code);
+vk::ShaderModule BuildShader(const Device& device, std::span<const uint32_t> code);
 
 } // namespace Vulkan

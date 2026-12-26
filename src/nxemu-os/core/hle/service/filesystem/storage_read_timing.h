@@ -20,7 +20,7 @@ void ReplyWithStorageReadTiming(Core::System & system, HLERequestContext & ctx, 
     auto & loader = system.GetSystemloader();
     StorageReadTraffic before{};
     loader.GetBackingReadTraffic(&before);
-    const auto start = static_cast<u64>(system.CoreTiming().GetGlobalTimeNs().count());
+    const uint64_t start = static_cast<uint64_t>(system.CoreTiming().GetGlobalTimeNs().count());
     // An open NVDEC session means a video is playing: its stream reads take game card time.
     const bool video_decoding = system.GetNVDECActive();
     std::forward<ReadHandler>(read)();

@@ -12,7 +12,7 @@ namespace Service::Sockets {
 constexpr Result ResultOverflow{ErrorModule::NSD, 6};
 
 // This is nn::oe::ServerEnvironmentType
-enum class ServerEnvironmentType : u8 {
+enum class ServerEnvironmentType : uint8_t {
     Dd,
     Lp,
     Sd,
@@ -22,7 +22,7 @@ enum class ServerEnvironmentType : u8 {
 
 // This is nn::nsd::EnvironmentIdentifier
 struct EnvironmentIdentifier {
-    std::array<u8, 8> identifier;
+    std::array<uint8_t, 8> identifier;
 };
 static_assert(sizeof(EnvironmentIdentifier) == 0x8);
 
@@ -141,7 +141,7 @@ void NSD::GetEnvironmentIdentifier(HLERequestContext& ctx) {
 void NSD::GetApplicationServerEnvironmentType(HLERequestContext& ctx) {
     IPC::ResponseBuilder rb{ctx, 3};
     rb.Push(ResultSuccess);
-    rb.Push(static_cast<u32>(ServerEnvironmentType::Lp));
+    rb.Push(static_cast<uint32_t>(ServerEnvironmentType::Lp));
 }
 
 NSD::~NSD() = default;

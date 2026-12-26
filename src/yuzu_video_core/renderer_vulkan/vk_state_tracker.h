@@ -6,7 +6,7 @@
 #include <cstddef>
 #include <limits>
 
-#include "yuzu_common/common_types.h"
+#include <cstdint>
 #include "yuzu_video_core/dirty_flags.h"
 #include "yuzu_video_core/engines/maxwell_3d.h"
 #include "yuzu_video_core/ir/state_changes.h"
@@ -21,7 +21,7 @@ namespace Vulkan {
 
 namespace Dirty {
 
-enum : u8 {
+enum : uint8_t {
     First = VideoCommon::Dirty::LastCommonEntry,
 
     VertexInput,
@@ -61,7 +61,7 @@ enum : u8 {
 
     Last,
 };
-static_assert(Last <= std::numeric_limits<u8>::max());
+static_assert(Last <= std::numeric_limits<uint8_t>::max());
 
 } // namespace Dirty
 
@@ -146,27 +146,27 @@ public:
         return result;
     }
 
-    bool CheckStencilReferenceFront(u32 new_value) {
+    bool CheckStencilReferenceFront(uint32_t new_value) {
         return ExchangeCheck(front.ref, new_value) || stencil_reset;
     }
 
-    bool CheckStencilReferenceBack(u32 new_value) {
+    bool CheckStencilReferenceBack(uint32_t new_value) {
         return ExchangeCheck(back.ref, new_value) || stencil_reset;
     }
 
-    bool CheckStencilWriteMaskFront(u32 new_value) {
+    bool CheckStencilWriteMaskFront(uint32_t new_value) {
         return ExchangeCheck(front.write_mask, new_value) || stencil_reset;
     }
 
-    bool CheckStencilWriteMaskBack(u32 new_value) {
+    bool CheckStencilWriteMaskBack(uint32_t new_value) {
         return ExchangeCheck(back.write_mask, new_value) || stencil_reset;
     }
 
-    bool CheckStencilCompareMaskFront(u32 new_value) {
+    bool CheckStencilCompareMaskFront(uint32_t new_value) {
         return ExchangeCheck(front.compare_mask, new_value) || stencil_reset;
     }
 
-    bool CheckStencilCompareMaskBack(u32 new_value) {
+    bool CheckStencilCompareMaskBack(uint32_t new_value) {
         return ExchangeCheck(back.compare_mask, new_value) || stencil_reset;
     }
 
@@ -261,7 +261,7 @@ public:
     }
 
     bool CheckDepthBiasEnable(bool enable) {
-        const u8 value = enable ? 1U : 0U;
+        const uint8_t value = enable ? 1U : 0U;
         if (last_depth_bias_enable == value) {
             return false;
         }
@@ -294,7 +294,7 @@ public:
 
 private:
     static constexpr Maxwell::PrimitiveTopology INVALID_TOPOLOGY = static_cast<Maxwell::PrimitiveTopology>(~0u);
-    static constexpr u8 UNKNOWN_BOOL = 2;
+    static constexpr uint8_t UNKNOWN_BOOL = 2;
 
     bool Exchange(std::size_t id, bool new_value) const noexcept {
         const bool is_dirty = (*flags)[id];
@@ -303,9 +303,9 @@ private:
     }
 
     struct StencilProperties {
-        u32 ref = 0;
-        u32 write_mask = 0;
-        u32 compare_mask = 0;
+        uint32_t ref = 0;
+        uint32_t write_mask = 0;
+        uint32_t compare_mask = 0;
     };
 
     Tegra::Engines::Maxwell3D::DirtyState::Flags* flags;
@@ -316,7 +316,7 @@ private:
     StencilProperties front{};
     StencilProperties back{};
     bool stencil_reset = false;
-    u8 last_depth_bias_enable = UNKNOWN_BOOL;
+    uint8_t last_depth_bias_enable = UNKNOWN_BOOL;
 };
 
 } // namespace Vulkan

@@ -9,7 +9,7 @@
 #include <mutex>
 #include <vector>
 
-#include "yuzu_common/common_types.h"
+#include <cstdint>
 
 namespace Core::Memory {
 class Memory;
@@ -32,7 +32,7 @@ class FrameStep
 {
 public:
     void Reset();
-    void AddAddress(Memory::Memory & memory, u64 address);
+    void AddAddress(Memory::Memory & memory, uint64_t address);
     [[nodiscard]] bool Active() const;
     // video_playing: the game has a video decoder open
     void OnPresent(Memory::Memory & memory, bool video_playing);
@@ -40,26 +40,26 @@ public:
     void OnGpuListCompleted();
 
 private:
-    static bool Write(Memory::Memory & memory, u64 address, f32 seconds, bool video_playing);
-    void Store(Memory::Memory & memory, f32 seconds);
-    void StoreGpuCount(u32 offset, u32 count);
+    static bool Write(Memory::Memory & memory, uint64_t address, float seconds, bool video_playing);
+    void Store(Memory::Memory & memory, float seconds);
+    void StoreGpuCount(uint32_t offset, uint32_t count);
 
     std::atomic<bool> m_active{false};
     std::mutex m_mutex;
-    std::vector<u64> m_addresses;
-    std::vector<u8 *> m_pages;
-    std::atomic<u32> m_gpu_submitted{};
-    std::atomic<u32> m_gpu_completed{};
+    std::vector<uint64_t> m_addresses;
+    std::vector<uint8_t *> m_pages;
+    std::atomic<uint32_t> m_gpu_submitted{};
+    std::atomic<uint32_t> m_gpu_completed{};
     bool m_has_last{};
     std::chrono::steady_clock::time_point m_last{};
-    std::array<f64, 5> m_samples{};
-    u32 m_count{};
-    u32 m_next{};
-    f32 m_step{1.0f / 60.0f};
+    std::array<double, 5> m_samples{};
+    uint32_t m_count{};
+    uint32_t m_next{};
+    float m_step{1.0f / 60.0f};
     bool m_video_playing{};
     std::chrono::steady_clock::time_point m_report_start{};
-    u32 m_report_frames{};
-    f64 m_report_stepped{};
+    uint32_t m_report_frames{};
+    double m_report_stepped{};
 };
 
 } // namespace Core

@@ -6,7 +6,7 @@
 #include "yuzu_common/logging/log.h"
 #include "yuzu_common/nvdata.h"
 #include "common/scope_exit.h"
-#include "yuzu_common/common_types.h"
+#include <cstdint>
 #include "yuzu_common/string_util.h"
 #include "core/core.h"
 #include "core/hle/kernel/k_event.h"
@@ -66,7 +66,7 @@ void NVDRV::ServiceError(HLERequestContext& ctx, NvResult result) {
     rb.PushEnum(result);
 }
 
-void NVDRV::PrepareOutputBuffer(HLERequestContext& ctx, Common::ScratchBuffer<u8>& buffer,
+void NVDRV::PrepareOutputBuffer(HLERequestContext& ctx, Common::ScratchBuffer<uint8_t>& buffer,
                                size_t index) {
     const auto size = ctx.GetWriteBufferSize(index);
     if (ctx.ResponseBuffersDeferred() && size && !output_pool)
@@ -104,7 +104,7 @@ void NVDRV::Ioctl1(HLERequestContext& ctx) {
     PrepareOutputBuffer(ctx, output_buffer, 0);
     const auto input_buffer = pending == deferred_ioctls.end()
                                   ? ctx.ReadBuffer(0)
-                                  : std::span<const u8>{pending->second.input};
+                                  : std::span<const uint8_t>{pending->second.input};
     const auto nv_result = nvdrv->Ioctl1(fd, command, input_buffer, output_buffer);
     if (pending != deferred_ioctls.end()) {
         // Also cancel the timer/callback on errors, such as a descriptor closed by another session.
@@ -113,7 +113,7 @@ void NVDRV::Ioctl1(HLERequestContext& ctx) {
         const auto wait = nvdrv->GetSyncpointWait(fd, command, input_buffer);
         if (wait && wait->timeout_ms != 0) {
             DeferredIoctl deferred{
-                std::vector<u8>{input_buffer.begin(), input_buffer.end()},
+                std::vector<uint8_t>{input_buffer.begin(), input_buffer.end()},
                 std::make_unique<NvCore::SyncpointWait>(system.GetVideo(), system.CoreTiming(),
                     nvdrv->GetDeferralEvent(), wait->id, wait->threshold, wait->timeout_ms)};
             deferred_ioctls.emplace(&ctx, std::move(deferred));
@@ -222,7 +222,7 @@ void NVDRV::Initialize(HLERequestContext& ctx) {
     // The transfer memory is lent to nvdrv as a work buffer since nvdrv is
     // unable to allocate as much memory on its own. For HLE it's unnecessary to handle it
     [[maybe_unused]] const auto transfer_memory_handle{ctx.GetCopyHandle(1)};
-    [[maybe_unused]] const auto transfer_memory_size = rp.Pop<u32>();
+    [[maybe_unused]] const uint32_t transfer_memory_size = rp.Pop<uint32_t>();
 
     auto& container = nvdrv->GetContainer();
     auto process = ctx.GetObjectFromHandle<Kernel::KProcess>(process_handle);
@@ -234,7 +234,7 @@ void NVDRV::Initialize(HLERequestContext& ctx) {
 void NVDRV::QueryEvent(HLERequestContext& ctx) {
     IPC::RequestParser rp{ctx};
     const auto fd = rp.Pop<DeviceFD>();
-    const auto event_id = rp.Pop<u32>();
+    const uint32_t event_id = rp.Pop<uint32_t>();
 
     if (!is_initialized) {
         ServiceError(ctx, NvResult::NotInitialized);
@@ -261,7 +261,7 @@ void NVDRV::QueryEvent(HLERequestContext& ctx) {
 
 void NVDRV::SetAruid(HLERequestContext& ctx) {
     IPC::RequestParser rp{ctx};
-    pid = rp.Pop<u64>();
+    pid = rp.Pop<uint64_t>();
     LOG_WARNING(Service_NVDRV, "(STUBBED) called, pid=0x{:X}", pid);
 
     IPC::ResponseBuilder rb{ctx, 3};

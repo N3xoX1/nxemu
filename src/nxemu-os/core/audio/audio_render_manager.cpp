@@ -26,7 +26,7 @@ SystemManager& Manager::GetSystemManager() {
 }
 
 Result Manager::GetWorkBufferSize(const AudioRendererParameterInternal& params,
-                                  u64& out_count) const {
+                                  uint64_t& out_count) const {
     if (!CheckValidRevision(params.revision)) {
         LOG_ERROR(Service_Audio, "Audio renderer revision {} is newer than {}",
                   GetRevisionNum(params.revision), MaxAcceptedRevision);
@@ -38,7 +38,7 @@ Result Manager::GetWorkBufferSize(const AudioRendererParameterInternal& params,
     return ResultSuccess;
 }
 
-s32 Manager::GetSessionId() {
+int32_t Manager::GetSessionId() {
     std::scoped_lock l{session_lock};
     auto session_id{session_ids[session_count]};
 
@@ -51,12 +51,12 @@ s32 Manager::GetSessionId() {
     return session_id;
 }
 
-void Manager::ReleaseSessionId(const s32 session_id) {
+void Manager::ReleaseSessionId(const int32_t session_id) {
     std::scoped_lock l{session_lock};
     session_ids[--session_count] = session_id;
 }
 
-u32 Manager::GetSessionCount() const {
+uint32_t Manager::GetSessionCount() const {
     std::scoped_lock l{session_lock};
     return session_count;
 }

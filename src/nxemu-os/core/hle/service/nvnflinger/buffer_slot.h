@@ -8,14 +8,14 @@
 
 #include <memory>
 
-#include "yuzu_common/common_types.h"
+#include <cstdint>
 #include "yuzu_common/fence.h"
 
 namespace Service::android {
 
 class GraphicBuffer;
 
-enum class BufferState : u32 {
+enum class BufferState : uint32_t {
     Free = 0,
     Dequeued = 1,
     Queued = 2,
@@ -28,7 +28,7 @@ struct BufferSlot final {
     std::shared_ptr<GraphicBuffer> graphic_buffer;
     BufferState buffer_state{BufferState::Free};
     bool request_buffer_called{};
-    u64 frame_number{};
+    uint64_t frame_number{};
     Fence fence;
     bool acquire_called{};
     bool needs_cleanup_on_release{};

@@ -456,6 +456,24 @@ msgid "What decodes the videos of games."
 msgstr "Que descodifica vídeos de jogos."
 
 #: src/nxemu/ui/assets/advanced_dialog.rml
+msgid "Graphics library"
+msgstr "Biblioteca gráfica"
+
+#: src/nxemu/ui/assets/advanced_dialog.rml
+#: src/android/app/src/main/jni/ui/ui_settings_pages.cpp
+msgid "Find NVN functions"
+msgstr "Procurar funções NVN"
+
+#: src/nxemu/ui/assets/advanced_dialog.rml
+#: src/android/app/src/main/jni/ui/ui_settings_pages.cpp
+msgid "Looks for the functions of the game's graphics library when a game starts."
+msgstr "Procura as funções da biblioteca gráfica do jogo quando este é iniciado."
+
+#: src/nxemu/ui/assets/advanced_dialog.rml
+msgid "Should stay on. The log lists the functions when its filter has Loader:Debug."
+msgstr "Deve permanecer ativado. O registo lista as funções quando o filtro contém Loader:Debug."
+
+#: src/nxemu/ui/assets/advanced_dialog.rml
 msgid "Threads and input"
 msgstr "Threads e entrada"
 
@@ -4863,3 +4881,26 @@ msgstr "Quando desativado, os jogos e applets podem usar a Internet."
 #: src/nxemu/ui/emulation/emulator_session.cpp
 msgid "The GPU stopped responding, so the game was stopped. Start the game again."
 msgstr "A GPU deixou de responder e o jogo foi interrompido. Inicie o jogo novamente."
+
+#: src/nxemu/ui/views/main_window.cpp
+msgid "&Crash Reports"
+msgstr "&Relatórios de falhas"
+
+#: src/nxemu/ui/ui_application.cpp
+msgid "Crash Report"
+msgstr "Relatório de falha"
+
+#. %1 is a file name.
+#: src/nxemu/ui/ui_application.cpp
+msgid ""
+"NXEmu crashed last time and saved the report %1.\n"
+"\n"
+"The report stays on this computer. It can help to fix the problem if you send it with the log, but may contain personal data such as your user name.\n"
+"\n"
+"Open its folder?"
+msgstr ""
+"O NXEmu falhou da última vez e guardou o relatório %1.\n"
+"\n"
+"O relatório permanece neste computador. Pode ajudar a corrigir o problema se o enviar com o registo, mas pode conter dados pessoais, como o seu nome de utilizador.\n"
+"\n"
+"Abrir a pasta?"

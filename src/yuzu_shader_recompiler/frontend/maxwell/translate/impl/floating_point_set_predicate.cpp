@@ -2,26 +2,26 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 
 #include "common/bit_field.h"
-#include "yuzu_common/common_types.h"
+#include <cstdint>
 #include "yuzu_shader_recompiler/frontend/maxwell/translate/impl/common_funcs.h"
 #include "yuzu_shader_recompiler/frontend/maxwell/translate/impl/impl.h"
 
 namespace Shader::Maxwell {
 namespace {
-void FSETP(TranslatorVisitor& v, u64 insn, const IR::F32& src_b) {
+void FSETP(TranslatorVisitor& v, uint64_t insn, const IR::F32& src_b) {
     union {
-        u64 insn;
+        uint64_t insn;
         BitField<0, 3, IR::Pred> dest_pred_b;
         BitField<3, 3, IR::Pred> dest_pred_a;
-        BitField<6, 1, u64> negate_b;
-        BitField<7, 1, u64> abs_a;
+        BitField<6, 1, uint64_t> negate_b;
+        BitField<7, 1, uint64_t> abs_a;
         BitField<8, 8, IR::Reg> src_a_reg;
         BitField<39, 3, IR::Pred> bop_pred;
-        BitField<42, 1, u64> neg_bop_pred;
-        BitField<43, 1, u64> negate_a;
-        BitField<44, 1, u64> abs_b;
+        BitField<42, 1, uint64_t> neg_bop_pred;
+        BitField<43, 1, uint64_t> negate_a;
+        BitField<44, 1, uint64_t> abs_b;
         BitField<45, 2, BooleanOp> bop;
-        BitField<47, 1, u64> ftz;
+        BitField<47, 1, uint64_t> ftz;
         BitField<48, 4, FPCompareOp> compare_op;
     } const fsetp{insn};
 
@@ -44,15 +44,15 @@ void FSETP(TranslatorVisitor& v, u64 insn, const IR::F32& src_b) {
 }
 } // Anonymous namespace
 
-void TranslatorVisitor::FSETP_reg(u64 insn) {
+void TranslatorVisitor::FSETP_reg(uint64_t insn) {
     FSETP(*this, insn, GetFloatReg20(insn));
 }
 
-void TranslatorVisitor::FSETP_cbuf(u64 insn) {
+void TranslatorVisitor::FSETP_cbuf(uint64_t insn) {
     FSETP(*this, insn, GetFloatCbuf(insn));
 }
 
-void TranslatorVisitor::FSETP_imm(u64 insn) {
+void TranslatorVisitor::FSETP_imm(uint64_t insn) {
     FSETP(*this, insn, GetFloatImm20(insn));
 }
 

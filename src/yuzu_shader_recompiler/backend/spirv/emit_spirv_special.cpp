@@ -26,7 +26,7 @@ void SetFixedPipelinePointSize(EmitContext& ctx) {
     }
 }
 
-Id DefaultVarying(EmitContext& ctx, u32 num_components, u32 element, Id zero, Id one,
+Id DefaultVarying(EmitContext& ctx, uint32_t num_components, uint32_t element, Id zero, Id one,
                   Id default_vector) {
     switch (num_components) {
     case 1:
@@ -105,23 +105,23 @@ void AlphaToCoverageDither(EmitContext& ctx) {
     if (output_type == AttributeType::SignedInt || output_type == AttributeType::UnsignedInt) {
         return;
     }
-    const Id f32{ctx.F32[1]};
+    const Id float_id{ctx.F32[1]};
     const Id rt0_color{ctx.OpLoad(ctx.F32[4], ctx.frag_color[0])};
-    const Id raw_alpha{ctx.OpCompositeExtract(f32, rt0_color, 3u)};
+    const Id raw_alpha{ctx.OpCompositeExtract(float_id, rt0_color, 3u)};
     // Raw host FragCoord stays at single-pixel granularity at every resolution scale.
     // Do not use the guest-scaled Position attributes or a temporal/jitter seed.
     const Id frag_coord{ctx.OpLoad(ctx.F32[4], ctx.input_position)};
-    const Id x{ctx.OpCompositeExtract(f32, frag_coord, 0u)};
-    const Id y{ctx.OpCompositeExtract(f32, frag_coord, 1u)};
-    const Id nx{ctx.OpFMul(f32, x, ctx.Const(IGN_X))};
-    const Id ny{ctx.OpFMul(f32, y, ctx.Const(IGN_Y))};
-    const Id gradient{ctx.OpFAdd(f32, nx, ny)};
-    const Id value{ctx.OpFMul(f32, ctx.OpFract(f32, gradient), ctx.Const(IGN_MULTIPLIER))};
+    const Id x{ctx.OpCompositeExtract(float_id, frag_coord, 0u)};
+    const Id y{ctx.OpCompositeExtract(float_id, frag_coord, 1u)};
+    const Id nx{ctx.OpFMul(float_id, x, ctx.Const(IGN_X))};
+    const Id ny{ctx.OpFMul(float_id, y, ctx.Const(IGN_Y))};
+    const Id gradient{ctx.OpFAdd(float_id, nx, ny)};
+    const Id value{ctx.OpFMul(float_id, ctx.OpFract(float_id, gradient), ctx.Const(IGN_MULTIPLIER))};
     // Keep the threshold deterministic across compiler contraction choices.
     for (const Id id : {nx, ny, gradient, value}) {
         ctx.Decorate(id, spv::Decoration::NoContraction);
     }
-    const Id noise{ctx.OpFract(f32, value)};
+    const Id noise{ctx.OpFract(float_id, value)};
     const Id keep{ctx.OpFOrdGreaterThan(ctx.U1, raw_alpha, noise)};
 
     const Id keep_label{ctx.OpLabel()};
@@ -172,10 +172,10 @@ void EmitPrologue(EmitContext& ctx) {
             if (info[0].num_components == 0) {
                 continue;
             }
-            u32 element{0};
+            uint32_t element{0};
             while (element < 4) {
                 const GenericElementInfo& element_info{info[element]};
-                const u32 num{element_info.num_components};
+                const uint32_t num{element_info.num_components};
                 const Id value{DefaultVarying(ctx, num, element, zero, one, default_vector)};
                 ctx.OpStore(element_info.id, value);
                 element += num;

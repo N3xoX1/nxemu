@@ -5,7 +5,7 @@
 
 #include <span>
 
-#include "yuzu_common/common_types.h"
+#include <cstdint>
 #include "core/hle/service/kernel_helpers.h"
 #include "core/hle/service/nfc/mifare_types.h"
 #include "core/hle/service/nfc/nfc_types.h"
@@ -46,8 +46,8 @@ public:
 
     Result WriteMifare(std::span<const MifareWriteBlockParameter> parameters);
 
-    Result SendCommandByPassThrough(const s64& timeout, std::span<const u8> command_data,
-                                    std::span<u8> out_data);
+    Result SendCommandByPassThrough(const int64_t& timeout, std::span<const uint8_t> command_data,
+                                    std::span<uint8_t> out_data);
 
     Result Mount(NFP::ModelType model_type, NFP::MountTarget mount_target);
     Result Unmount();
@@ -67,12 +67,12 @@ public:
     Result SetRegisterInfoPrivate(const NFP::RegisterInfoPrivate& register_info);
     Result Format();
 
-    Result OpenApplicationArea(u32 access_id);
-    Result GetApplicationAreaId(u32& application_area_id) const;
-    Result GetApplicationArea(std::span<u8> data) const;
-    Result SetApplicationArea(std::span<const u8> data);
-    Result CreateApplicationArea(u32 access_id, std::span<const u8> data);
-    Result RecreateApplicationArea(u32 access_id, std::span<const u8> data);
+    Result OpenApplicationArea(uint32_t access_id);
+    Result GetApplicationAreaId(uint32_t& application_area_id) const;
+    Result GetApplicationArea(std::span<uint8_t> data) const;
+    Result SetApplicationArea(std::span<const uint8_t> data);
+    Result CreateApplicationArea(uint32_t access_id, std::span<const uint8_t> data);
+    Result RecreateApplicationArea(uint32_t access_id, std::span<const uint8_t> data);
     Result DeleteApplicationArea();
     Result ExistsApplicationArea(bool& has_application_area) const;
 
@@ -82,14 +82,14 @@ public:
     Result HasBackup(const UniqueSerialNumber& uid, std::size_t uuid_size) const;
     Result HasBackup(const NFP::TagUuid& tag_uid) const;
     Result ReadBackupData(const UniqueSerialNumber& uid, std::size_t uuid_size,
-                          std::span<u8> data) const;
-    Result ReadBackupData(const NFP::TagUuid& tag_uid, std::span<u8> data) const;
+                          std::span<uint8_t> data) const;
+    Result ReadBackupData(const NFP::TagUuid& tag_uid, std::span<uint8_t> data) const;
     Result WriteBackupData(const UniqueSerialNumber& uid, std::size_t uuid_size,
-                           std::span<const u8> data);
-    Result WriteBackupData(const NFP::TagUuid& tag_uid, std::span<const u8> data);
-    Result WriteNtf(std::span<const u8> data);
+                           std::span<const uint8_t> data);
+    Result WriteBackupData(const NFP::TagUuid& tag_uid, std::span<const uint8_t> data);
+    Result WriteNtf(std::span<const uint8_t> data);
 
-    u64 GetHandle() const;
+    uint64_t GetHandle() const;
     DeviceState GetCurrentState() const;
     Result GetNpadId(NpadIdType& out_npad_id) const;
 
@@ -98,15 +98,15 @@ public:
 
 private:
     void NpadUpdate(ControllerTriggerType type);
-    bool LoadNfcTag(u8 protocol, u8 tag_type, u8 uuid_length, UniqueSerialNumber uuid);
+    bool LoadNfcTag(uint8_t protocol, uint8_t tag_type, uint8_t uuid_length, UniqueSerialNumber uuid);
     bool LoadAmiiboData();
     void CloseNfcTag();
 
     NFP::AmiiboName GetAmiiboName(const NFP::AmiiboSettings& settings) const;
     void SetAmiiboName(NFP::AmiiboSettings& settings, const NFP::AmiiboName& amiibo_name) const;
-    NFP::AmiiboDate GetAmiiboDate(s64 posix_time) const;
-    s64 GetCurrentPosixTime() const;
-    u64 RemoveVersionByte(u64 application_id) const;
+    NFP::AmiiboDate GetAmiiboDate(int64_t posix_time) const;
+    int64_t GetCurrentPosixTime() const;
+    uint64_t RemoveVersionByte(uint64_t application_id) const;
     void UpdateSettingsCrc();
     void UpdateRegisterInfoCrc();
 

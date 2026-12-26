@@ -11,6 +11,7 @@
 #include <nxemu-core/settings/identifiers.h>
 #include <nxemu-core/version.h>
 #include <nxemu-core/video/presentation_profile.h>
+#include <nxemu-loader/loader_settings_identifiers.h>
 #include <nxemu-module-spec/video.h>
 #include <nxemu-os/os_settings_identifiers.h>
 #include <nxemu-video/video_settings_identifiers.h>
@@ -925,6 +926,10 @@ void UiActivity::RenderSystemSettings()
     if (!GameIsRunning())
     {
         AppendBoolSetting(Tr("Native Zstd decompression"), NXOsSetting::SystemNativeZstd, Tr("Faster loading on JIT; skipped under NCE"));
+        if (coreSettings.debugSettingsEnabled && !UiGameSettings::Editing())
+        {
+            AppendBoolSetting(Tr("Find NVN functions"), NXLoaderSetting::FindNvnFunctions, Tr("Looks for the functions of the game's graphics library when a game starts."));
+        }
     }
     AppendSelectSetting(SelectFor(NXCoreSetting::SystemLanguageIndex));
     CommitBody();

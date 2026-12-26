@@ -21,7 +21,7 @@ constexpr inline std::size_t MaxAlarms = 8;
 
 Result NotificationServiceImpl::RegisterAlarmSetting(AlarmSettingId* out_alarm_setting_id,
                                                      const AlarmSetting& alarm_setting,
-                                                     std::span<const u8> application_parameter) {
+                                                     std::span<const uint8_t> application_parameter) {
     if (alarms.size() > MaxAlarms) {
         LOG_ERROR(Service_NOTIF, "Alarm limit reached");
         R_THROW(ResultUnknown);
@@ -46,7 +46,7 @@ Result NotificationServiceImpl::RegisterAlarmSetting(AlarmSettingId* out_alarm_s
 }
 
 Result NotificationServiceImpl::UpdateAlarmSetting(const AlarmSetting& alarm_setting,
-                                                   std::span<const u8> application_parameter) {
+                                                   std::span<const uint8_t> application_parameter) {
     ASSERT_MSG(application_parameter.size() <= sizeof(ApplicationParameter),
                "application_parameter_size is bigger than 0x400 bytes");
 
@@ -63,7 +63,7 @@ Result NotificationServiceImpl::UpdateAlarmSetting(const AlarmSetting& alarm_set
     R_SUCCEED();
 }
 
-Result NotificationServiceImpl::ListAlarmSettings(s32* out_count,
+Result NotificationServiceImpl::ListAlarmSettings(int32_t* out_count,
                                                   std::span<AlarmSetting> out_alarms) {
     LOG_INFO(Service_NOTIF, "called, alarm_count={}", alarms.size());
 
@@ -72,12 +72,12 @@ Result NotificationServiceImpl::ListAlarmSettings(s32* out_count,
         out_alarms[i] = alarms[i];
     }
 
-    *out_count = static_cast<s32>(count);
+    *out_count = static_cast<int32_t>(count);
     R_SUCCEED();
 }
 
-Result NotificationServiceImpl::LoadApplicationParameter(u32* out_size,
-                                                         std::span<u8> out_application_parameter,
+Result NotificationServiceImpl::LoadApplicationParameter(uint32_t* out_size,
+                                                         std::span<uint8_t> out_application_parameter,
                                                          AlarmSettingId alarm_setting_id) {
     const auto alarm_it = GetAlarmFromId(alarm_setting_id);
     if (alarm_it == alarms.end()) {
@@ -92,7 +92,7 @@ Result NotificationServiceImpl::LoadApplicationParameter(u32* out_size,
     std::memcpy(out_application_parameter.data(), application_parameter.data(),
                 std::min(sizeof(application_parameter), out_application_parameter.size()));
 
-    *out_size = static_cast<u32>(application_parameter.size());
+    *out_size = static_cast<uint32_t>(application_parameter.size());
     R_SUCCEED();
 }
 
@@ -106,7 +106,7 @@ Result NotificationServiceImpl::DeleteAlarmSetting(AlarmSettingId alarm_setting_
     R_SUCCEED();
 }
 
-Result NotificationServiceImpl::Initialize(u64 aruid) {
+Result NotificationServiceImpl::Initialize(uint64_t aruid) {
     // TODO: Load previous alarms from config
 
     LOG_WARNING(Service_NOTIF, "(STUBBED) called");
@@ -154,12 +154,12 @@ Result INotificationServicesForApplication::UpdateAlarmSetting(
 }
 
 Result INotificationServicesForApplication::ListAlarmSettings(
-    Out<s32> out_count, OutArray<AlarmSetting, BufferAttr_HipcMapAlias> out_alarms) {
+    Out<int32_t> out_count, OutArray<AlarmSetting, BufferAttr_HipcMapAlias> out_alarms) {
     R_RETURN(impl.ListAlarmSettings(out_count.Get(), out_alarms));
 }
 
 Result INotificationServicesForApplication::LoadApplicationParameter(
-    Out<u32> out_size, OutBuffer<BufferAttr_HipcMapAlias> out_application_parameter,
+    Out<uint32_t> out_size, OutBuffer<BufferAttr_HipcMapAlias> out_application_parameter,
     AlarmSettingId alarm_setting_id) {
     R_RETURN(
         impl.LoadApplicationParameter(out_size.Get(), out_application_parameter, alarm_setting_id));
@@ -254,12 +254,12 @@ Result INotificationServices::UpdateAlarmSetting(
 }
 
 Result INotificationServices::ListAlarmSettings(
-    Out<s32> out_count, OutArray<AlarmSetting, BufferAttr_HipcMapAlias> out_alarms) {
+    Out<int32_t> out_count, OutArray<AlarmSetting, BufferAttr_HipcMapAlias> out_alarms) {
     R_RETURN(impl.ListAlarmSettings(out_count.Get(), out_alarms));
 }
 
 Result INotificationServices::LoadApplicationParameter(
-    Out<u32> out_size, OutBuffer<BufferAttr_HipcMapAlias> out_application_parameter,
+    Out<uint32_t> out_size, OutBuffer<BufferAttr_HipcMapAlias> out_application_parameter,
     AlarmSettingId alarm_setting_id) {
     R_RETURN(
         impl.LoadApplicationParameter(out_size.Get(), out_application_parameter, alarm_setting_id));

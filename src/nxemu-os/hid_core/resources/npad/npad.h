@@ -9,7 +9,7 @@
 #include <mutex>
 #include <span>
 
-#include "yuzu_common/common_types.h"
+#include <cstdint>
 #include "hid_core/hid_types.h"
 #include "hid_core/resources/abstracted_pad/abstract_pad.h"
 #include "hid_core/resources/controller_base.h"
@@ -53,83 +53,83 @@ public:
     ~NPad();
 
     Result Activate();
-    Result Activate(u64 aruid);
+    Result Activate(uint64_t aruid);
 
     Result ActivateNpadResource();
-    Result ActivateNpadResource(u64 aruid);
+    Result ActivateNpadResource(uint64_t aruid);
 
-    void FreeAppletResourceId(u64 aruid);
+    void FreeAppletResourceId(uint64_t aruid);
 
     // When the controller is requesting an update for the shared memory
     void OnUpdate(const Core::Timing::CoreTiming& core_timing);
 
-    Result SetSupportedNpadStyleSet(u64 aruid, NpadStyleSet supported_style_set);
-    Result GetSupportedNpadStyleSet(u64 aruid,
+    Result SetSupportedNpadStyleSet(uint64_t aruid, NpadStyleSet supported_style_set);
+    Result GetSupportedNpadStyleSet(uint64_t aruid,
                                     NpadStyleSet& out_supported_style_set) const;
-    Result GetMaskedSupportedNpadStyleSet(u64 aruid,
+    Result GetMaskedSupportedNpadStyleSet(uint64_t aruid,
                                           NpadStyleSet& out_supported_style_set) const;
 
-    Result SetSupportedNpadIdType(u64 aruid,
+    Result SetSupportedNpadIdType(uint64_t aruid,
                                   std::span<const NpadIdType> supported_npad_list);
 
-    Result SetNpadJoyHoldType(u64 aruid, NpadJoyHoldType hold_type);
-    Result GetNpadJoyHoldType(u64 aruid, NpadJoyHoldType& out_hold_type) const;
+    Result SetNpadJoyHoldType(uint64_t aruid, NpadJoyHoldType hold_type);
+    Result GetNpadJoyHoldType(uint64_t aruid, NpadJoyHoldType& out_hold_type) const;
 
-    Result SetNpadHandheldActivationMode(u64 aruid, NpadHandheldActivationMode mode);
-    Result GetNpadHandheldActivationMode(u64 aruid, NpadHandheldActivationMode& out_mode) const;
+    Result SetNpadHandheldActivationMode(uint64_t aruid, NpadHandheldActivationMode mode);
+    Result GetNpadHandheldActivationMode(uint64_t aruid, NpadHandheldActivationMode& out_mode) const;
 
-    bool SetNpadMode(u64 aruid, NpadIdType& new_npad_id, NpadIdType npad_id,
+    bool SetNpadMode(uint64_t aruid, NpadIdType& new_npad_id, NpadIdType npad_id,
                      NpadJoyDeviceType npad_device_type, NpadJoyAssignmentMode assignment_mode);
 
-    Result AcquireNpadStyleSetUpdateEventHandle(u64 aruid, Kernel::KReadableEvent** out_event,
+    Result AcquireNpadStyleSetUpdateEventHandle(uint64_t aruid, Kernel::KReadableEvent** out_event,
                                                 NpadIdType npad_id);
 
     // Adds a new controller at an index.
-    void AddNewControllerAt(u64 aruid, NpadStyleIndex controller,
+    void AddNewControllerAt(uint64_t aruid, NpadStyleIndex controller,
                             NpadIdType npad_id);
     // Adds a new controller at an index with connection status.
-    void UpdateControllerAt(u64 aruid, NpadStyleIndex controller,
+    void UpdateControllerAt(uint64_t aruid, NpadStyleIndex controller,
                             NpadIdType npad_id, bool connected);
 
-    Result DisconnectNpad(u64 aruid, NpadIdType npad_id);
+    Result DisconnectNpad(uint64_t aruid, NpadIdType npad_id);
 
     Result IsFirmwareUpdateAvailableForSixAxisSensor(
-        u64 aruid, const Core::HID::SixAxisSensorHandle& sixaxis_handle,
+        uint64_t aruid, const Core::HID::SixAxisSensorHandle& sixaxis_handle,
         bool& is_firmware_available) const;
     Result ResetIsSixAxisSensorDeviceNewlyAssigned(
-        u64 aruid, const Core::HID::SixAxisSensorHandle& sixaxis_handle);
+        uint64_t aruid, const Core::HID::SixAxisSensorHandle& sixaxis_handle);
 
-    Result IsUnintendedHomeButtonInputProtectionEnabled(bool& out_is_enabled, u64 aruid,
+    Result IsUnintendedHomeButtonInputProtectionEnabled(bool& out_is_enabled, uint64_t aruid,
                                                         NpadIdType npad_id) const;
-    Result EnableUnintendedHomeButtonInputProtection(u64 aruid, NpadIdType npad_id,
+    Result EnableUnintendedHomeButtonInputProtection(uint64_t aruid, NpadIdType npad_id,
                                                      bool is_enabled);
 
-    void SetNpadAnalogStickUseCenterClamp(u64 aruid, bool is_enabled);
+    void SetNpadAnalogStickUseCenterClamp(uint64_t aruid, bool is_enabled);
     void ClearAllConnectedControllers();
     void DisconnectAllConnectedControllers();
     void ConnectAllDisconnectedControllers();
     void ClearAllControllers();
 
-    Result MergeSingleJoyAsDualJoy(u64 aruid, NpadIdType npad_id_1,
+    Result MergeSingleJoyAsDualJoy(uint64_t aruid, NpadIdType npad_id_1,
                                    NpadIdType npad_id_2);
-    Result StartLrAssignmentMode(u64 aruid);
-    Result StopLrAssignmentMode(u64 aruid);
-    Result SwapNpadAssignment(u64 aruid, NpadIdType npad_id_1,
+    Result StartLrAssignmentMode(uint64_t aruid);
+    Result StopLrAssignmentMode(uint64_t aruid);
+    Result SwapNpadAssignment(uint64_t aruid, NpadIdType npad_id_1,
                               NpadIdType npad_id_2);
 
     // Logical OR for all buttons presses on all controllers
     // Specifically for cheat engine and other features.
     Core::HID::NpadButton GetAndResetPressState();
 
-    Result ApplyNpadSystemCommonPolicy(u64 aruid);
-    Result ApplyNpadSystemCommonPolicyFull(u64 aruid);
-    Result ClearNpadSystemCommonPolicy(u64 aruid);
+    Result ApplyNpadSystemCommonPolicy(uint64_t aruid);
+    Result ApplyNpadSystemCommonPolicyFull(uint64_t aruid);
+    Result ClearNpadSystemCommonPolicy(uint64_t aruid);
 
-    void SetRevision(u64 aruid, NpadRevision revision);
-    NpadRevision GetRevision(u64 aruid);
+    void SetRevision(uint64_t aruid, NpadRevision revision);
+    NpadRevision GetRevision(uint64_t aruid);
 
-    Result RegisterAppletResourceUserId(u64 aruid);
-    void UnregisterAppletResourceUserId(u64 aruid);
+    Result RegisterAppletResourceUserId(uint64_t aruid);
+    void UnregisterAppletResourceUserId(uint64_t aruid);
     void SetNpadExternals(std::shared_ptr<AppletResource> resource,
                           std::recursive_mutex* shared_mutex,
                           std::shared_ptr<HandheldConfig> handheld_config,
@@ -138,15 +138,15 @@ public:
 
     AppletDetailedUiType GetAppletDetailedUiType(NpadIdType npad_id);
 
-    Result SetNpadCaptureButtonAssignment(u64 aruid, NpadStyleSet npad_style_set,
+    Result SetNpadCaptureButtonAssignment(uint64_t aruid, NpadStyleSet npad_style_set,
                                           Core::HID::NpadButton button_assignment);
-    Result ClearNpadCaptureButtonAssignment(u64 aruid);
+    Result ClearNpadCaptureButtonAssignment(uint64_t aruid);
     std::size_t GetNpadCaptureButtonAssignment(std::span<Core::HID::NpadButton> out_list,
-                                               u64 aruid) const;
+                                               uint64_t aruid) const;
 
-    Result SetNpadSystemExtStateEnabled(u64 aruid, bool is_enabled);
+    Result SetNpadSystemExtStateEnabled(uint64_t aruid, bool is_enabled);
 
-    Result AssigningSingleOnSlSrPress(u64 aruid, bool is_enabled);
+    Result AssigningSingleOnSlSrPress(uint64_t aruid, bool is_enabled);
 
     Result GetLastActiveNpad(NpadIdType& out_npad_id) const;
 
@@ -159,7 +159,7 @@ public:
 
     void UpdateHandheldAbstractState();
 
-    void EnableAppletToGetInput(u64 aruid);
+    void EnableAppletToGetInput(uint64_t aruid);
 
 private:
     struct NpadControllerData {
@@ -181,34 +181,34 @@ private:
     };
 
     void ControllerUpdate(ControllerTriggerType type, std::size_t controller_idx);
-    void InitNewlyAddedController(u64 aruid, NpadIdType npad_id);
-    void RequestPadStateUpdate(u64 aruid, NpadIdType npad_id);
+    void InitNewlyAddedController(uint64_t aruid, NpadIdType npad_id);
+    void RequestPadStateUpdate(uint64_t aruid, NpadIdType npad_id);
     void WriteEmptyEntry(NpadInternalState* npad);
 
     NpadControllerData& GetControllerFromHandle(
-        u64 aruid, const Core::HID::SixAxisSensorHandle& device_handle);
+        uint64_t aruid, const Core::HID::SixAxisSensorHandle& device_handle);
     const NpadControllerData& GetControllerFromHandle(
-        u64 aruid, const Core::HID::SixAxisSensorHandle& device_handle) const;
-    NpadControllerData& GetControllerFromNpadIdType(u64 aruid, NpadIdType npad_id);
-    const NpadControllerData& GetControllerFromNpadIdType(u64 aruid,
+        uint64_t aruid, const Core::HID::SixAxisSensorHandle& device_handle) const;
+    NpadControllerData& GetControllerFromNpadIdType(uint64_t aruid, NpadIdType npad_id);
+    const NpadControllerData& GetControllerFromNpadIdType(uint64_t aruid,
                                                           NpadIdType npad_id) const;
 
     Core::HID::SixAxisSensorProperties& GetSixaxisProperties(
-        u64 aruid, const Core::HID::SixAxisSensorHandle& device_handle);
+        uint64_t aruid, const Core::HID::SixAxisSensorHandle& device_handle);
     const Core::HID::SixAxisSensorProperties& GetSixaxisProperties(
-        u64 aruid, const Core::HID::SixAxisSensorHandle& device_handle) const;
+        uint64_t aruid, const Core::HID::SixAxisSensorHandle& device_handle) const;
 
     Core::HID::HIDCore& hid_core;
     KernelHelpers::ServiceContext& service_context;
 
-    s32 ref_counter{};
+    int32_t ref_counter{};
     mutable std::mutex mutex;
     NPadResource npad_resource;
     AppletResourceHolder applet_resource_holder{};
     std::array<AbstractPad, MaxSupportedNpadIdTypes> abstracted_pads;
     NpadVibration vibration_handler{};
 
-    std::atomic<u64> press_state{};
+    std::atomic<uint64_t> press_state{};
     bool callbacks_registered{};
     std::array<std::array<NpadControllerData, MaxSupportedNpadIdTypes>, AruidIndexMax>
         controller_data{};

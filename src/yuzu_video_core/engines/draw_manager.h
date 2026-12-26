@@ -2,7 +2,8 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 
 #pragma once
-#include "yuzu_common/common_types.h"
+#include "yuzu_video_core/address_types.h"
+#include <cstdint>
 #include "yuzu_video_core/engines/maxwell_3d.h"
 
 #include <memory>
@@ -25,17 +26,17 @@ using IndexBufferSmall = Maxwell3D::Regs::IndexBufferSmall;
 
 class DrawManager {
 public:
-    enum class DrawMode : u32 { General = 0, Instance, InlineIndex };
+    enum class DrawMode : uint32_t { General = 0, Instance, InlineIndex };
     struct State {
         PrimitiveTopology topology{};
         DrawMode draw_mode{};
         bool draw_indexed{};
-        u32 base_index{};
+        uint32_t base_index{};
         VertexBuffer vertex_buffer;
         IndexBuffer index_buffer;
-        u32 base_instance{};
-        u32 instance_count{};
-        std::vector<u8> inline_index_draw_indexes;
+        uint32_t base_instance{};
+        uint32_t instance_count{};
+        std::vector<uint8_t> inline_index_draw_indexes;
     };
 
     struct IndirectParams {
@@ -49,35 +50,35 @@ public:
         size_t stride;
         /// Mask the macro applies to the instance count it reads from memory. Only draws whose
         /// vertex and geometry stages run as compute apply it to arguments on the GPU.
-        u32 instance_mask{0xFFFFFFFF};
+        uint32_t instance_mask{0xFFFFFFFF};
     };
 
     explicit DrawManager(Maxwell3D* maxwell_3d);
     ~DrawManager();
 
-    void ProcessMethodCall(u32 method, u32 argument);
+    void ProcessMethodCall(uint32_t method, uint32_t argument);
 
     /// GPU thread side of the GPU IR
     VideoCommon::IR::MaxwellFrontend& IrFrontend() const {
         return *ir_frontend;
     }
 
-    void Clear(u32 layer_count);
+    void Clear(uint32_t layer_count);
 
     void DrawDeferred();
 
-    void DrawArray(PrimitiveTopology topology, u32 vertex_first, u32 vertex_count,
-                   u32 base_instance, u32 num_instances);
-    void DrawArrayInstanced(PrimitiveTopology topology, u32 vertex_first, u32 vertex_count,
+    void DrawArray(PrimitiveTopology topology, uint32_t vertex_first, uint32_t vertex_count,
+                   uint32_t base_instance, uint32_t num_instances);
+    void DrawArrayInstanced(PrimitiveTopology topology, uint32_t vertex_first, uint32_t vertex_count,
                             bool subsequent);
 
-    void DrawIndex(PrimitiveTopology topology, u32 index_first, u32 index_count, u32 base_index,
-                   u32 base_instance, u32 num_instances);
+    void DrawIndex(PrimitiveTopology topology, uint32_t index_first, uint32_t index_count, uint32_t base_index,
+                   uint32_t base_instance, uint32_t num_instances);
 
     /// Indirect draws return false when the host needs their parameters on the CPU
     bool DrawArrayIndirect(PrimitiveTopology topology);
 
-    bool DrawIndexedIndirect(PrimitiveTopology topology, u32 index_first, u32 index_count);
+    bool DrawIndexedIndirect(PrimitiveTopology topology, uint32_t index_first, uint32_t index_count);
 
     const State& GetDrawState() const {
         return draw_state;
@@ -92,13 +93,13 @@ public:
     }
 
 private:
-    void SetInlineIndexBuffer(u32 index);
+    void SetInlineIndexBuffer(uint32_t index);
 
     void DrawBegin();
 
-    void DrawEnd(u32 instance_count = 1, bool force_draw = false);
+    void DrawEnd(uint32_t instance_count = 1, bool force_draw = false);
 
-    void DrawIndexSmall(u32 argument);
+    void DrawIndexSmall(uint32_t argument);
 
     void DrawTexture();
 
@@ -106,7 +107,7 @@ private:
 
     void UpdateTopology();
 
-    void ProcessDraw(bool draw_indexed, u32 instance_count);
+    void ProcessDraw(bool draw_indexed, uint32_t instance_count);
 
     bool ProcessDrawIndirect();
 

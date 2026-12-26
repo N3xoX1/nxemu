@@ -17,7 +17,7 @@ Result ControllerBase::Activate() {
     return ResultSuccess;
 }
 
-Result ControllerBase::Activate(u64 aruid) {
+Result ControllerBase::Activate(uint64_t aruid) {
     return Activate();
 }
 

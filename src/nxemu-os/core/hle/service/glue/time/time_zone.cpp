@@ -4,7 +4,7 @@
 #include <chrono>
 
 #include "common/scope_exit.h"
-#include "yuzu_common/common_types.h"
+#include <cstdint>
 #include "yuzu_common/logging/log.h"
 #include "core/core.h"
 #include "core/hle/kernel/svc.h"
@@ -75,7 +75,7 @@ Result TimeZoneService::SetDeviceLocationName(
 
     std::scoped_lock l{m_mutex};
 
-    std::span<const u8> binary{};
+    std::span<const uint8_t> binary{};
     size_t binary_size{};
     R_TRY(GetTimeZoneRule(m_system, binary, binary_size, location_name))
 
@@ -97,7 +97,7 @@ Result TimeZoneService::SetDeviceLocationName(
     R_SUCCEED();
 }
 
-Result TimeZoneService::GetTotalLocationNameCount(Out<u32> out_count) {
+Result TimeZoneService::GetTotalLocationNameCount(Out<uint32_t> out_count) {
     SCOPE_EXIT {
         LOG_DEBUG(Service_Time, "called. out_count={}", *out_count);
     };
@@ -106,8 +106,8 @@ Result TimeZoneService::GetTotalLocationNameCount(Out<u32> out_count) {
 }
 
 Result TimeZoneService::LoadLocationNameList(
-    Out<u32> out_count,
-    OutArray<Service::PSC::Time::LocationName, BufferAttr_HipcMapAlias> out_names, u32 index) {
+    Out<uint32_t> out_count,
+    OutArray<Service::PSC::Time::LocationName, BufferAttr_HipcMapAlias> out_names, uint32_t index) {
     SCOPE_EXIT {
         LOG_DEBUG(Service_Time, "called. index={} out_count={} out_names[0]={} out_names[1]={}",
                   index, *out_count, out_names[0], out_names[1]);
@@ -122,7 +122,7 @@ Result TimeZoneService::LoadTimeZoneRule(OutRule out_rule,
     LOG_DEBUG(Service_Time, "called. name={}", name);
 
     std::scoped_lock l{m_mutex};
-    std::span<const u8> binary{};
+    std::span<const uint8_t> binary{};
     size_t binary_size{};
     R_TRY(GetTimeZoneRule(m_system, binary, binary_size, name))
     R_RETURN(m_wrapped_service->ParseTimeZoneBinary(out_rule, binary));
@@ -185,7 +185,7 @@ Result TimeZoneService::GetDeviceLocationNameOperationEventReadableHandle(
 
 Result TimeZoneService::ToCalendarTime(
     Out<Service::PSC::Time::CalendarTime> out_calendar_time,
-    Out<Service::PSC::Time::CalendarAdditionalInfo> out_additional_info, s64 time, InRule rule) {
+    Out<Service::PSC::Time::CalendarAdditionalInfo> out_additional_info, int64_t time, InRule rule) {
     SCOPE_EXIT {
         LOG_DEBUG(Service_Time, "called. time={} out_calendar_time={} out_additional_info={}", time,
                   *out_calendar_time, *out_additional_info);
@@ -196,7 +196,7 @@ Result TimeZoneService::ToCalendarTime(
 
 Result TimeZoneService::ToCalendarTimeWithMyRule(
     Out<Service::PSC::Time::CalendarTime> out_calendar_time,
-    Out<Service::PSC::Time::CalendarAdditionalInfo> out_additional_info, s64 time) {
+    Out<Service::PSC::Time::CalendarAdditionalInfo> out_additional_info, int64_t time) {
     SCOPE_EXIT {
         LOG_DEBUG(Service_Time, "called. time={} out_calendar_time={} out_additional_info={}", time,
                   *out_calendar_time, *out_additional_info);
@@ -206,8 +206,8 @@ Result TimeZoneService::ToCalendarTimeWithMyRule(
         m_wrapped_service->ToCalendarTimeWithMyRule(out_calendar_time, out_additional_info, time));
 }
 
-Result TimeZoneService::ToPosixTime(Out<u32> out_count,
-                                    OutArray<s64, BufferAttr_HipcPointer> out_times,
+Result TimeZoneService::ToPosixTime(Out<uint32_t> out_count,
+                                    OutArray<int64_t, BufferAttr_HipcPointer> out_times,
                                     const Service::PSC::Time::CalendarTime& calendar_time,
                                     InRule rule) {
     SCOPE_EXIT {
@@ -220,7 +220,7 @@ Result TimeZoneService::ToPosixTime(Out<u32> out_count,
 }
 
 Result TimeZoneService::ToPosixTimeWithMyRule(
-    Out<u32> out_count, OutArray<s64, BufferAttr_HipcPointer> out_times,
+    Out<uint32_t> out_count, OutArray<int64_t, BufferAttr_HipcPointer> out_times,
     const Service::PSC::Time::CalendarTime& calendar_time) {
     SCOPE_EXIT {
         LOG_DEBUG(Service_Time,

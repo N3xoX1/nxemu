@@ -3,6 +3,7 @@
 
 #pragma once
 
+#include <array>
 #include "core/hle/service/vi/layer.h"
 
 namespace Service::VI {
@@ -11,8 +12,8 @@ class LayerList {
 public:
     constexpr LayerList() = default;
 
-    Layer* CreateLayer(u64 owner_aruid, Display* display, s32 consumer_binder_id,
-                       s32 producer_binder_id) {
+    Layer* CreateLayer(uint64_t owner_aruid, Display* display, int32_t consumer_binder_id,
+                       int32_t producer_binder_id) {
         Layer* const layer = GetFreeLayer();
         if (!layer) {
             return nullptr;
@@ -23,7 +24,7 @@ public:
         return layer;
     }
 
-    bool DestroyLayer(u64 layer_id) {
+    bool DestroyLayer(uint64_t layer_id) {
         Layer* const layer = GetLayerById(layer_id);
         if (!layer) {
             return false;
@@ -33,7 +34,7 @@ public:
         return true;
     }
 
-    Layer* GetLayerById(u64 layer_id) {
+    Layer* GetLayerById(uint64_t layer_id) {
         for (auto& layer : m_layers) {
             if (layer.IsInitialized() && layer.GetId() == layer_id) {
                 return &layer;
@@ -65,7 +66,7 @@ private:
 
 private:
     std::array<Layer, 8> m_layers{};
-    u64 m_next_id{};
+    uint64_t m_next_id{};
 };
 
 } // namespace Service::VI

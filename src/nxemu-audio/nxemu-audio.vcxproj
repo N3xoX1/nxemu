@@ -177,6 +177,7 @@
     </ProjectReference>
   </ItemGroup>
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />
+  <Import Project="$(SolutionDir)property_sheets\clang_format.targets" />
   <ImportGroup Label="ExtensionTargets">
   </ImportGroup>
 </Project>

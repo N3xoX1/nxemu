@@ -6,7 +6,7 @@
 #include <memory>
 
 #include "nxemu-audio/common/common.h"
-#include "yuzu_common/common_types.h"
+#include <cstdint>
 
 namespace AudioCore::Renderer {
 /**
@@ -52,8 +52,8 @@ public:
      * (See InfoUpdater::Update)
      */
     struct InParameter {
-        /* 0x00 */ u64 address;
-        /* 0x08 */ u64 size;
+        /* 0x00 */ uint64_t address;
+        /* 0x08 */ uint64_t size;
         /* 0x10 */ State state;
         /* 0x14 */ bool in_use;
         /* 0x18 */ char unk18[0x8];
@@ -77,21 +77,21 @@ public:
      *
      * @return The CPU address of this pool.
      */
-    CpuAddr GetCpuAddress() const;
+    uint64_t GetCpuAddress() const;
 
     /**
      * Get the DSP address for this pool.
      *
      * @return The DSP address of this pool.
      */
-    CpuAddr GetDspAddress() const;
+    uint64_t GetDspAddress() const;
 
     /**
      * Get the size of this pool.
      *
      * @return The size of this pool.
      */
-    u64 GetSize() const;
+    uint64_t GetSize() const;
 
     /**
      * Get the location of this pool.
@@ -106,14 +106,14 @@ public:
      * @param address - The new CPU address for this pool.
      * @param size    - The new size for this pool.
      */
-    void SetCpuAddress(CpuAddr address, u64 size);
+    void SetCpuAddress(uint64_t address, uint64_t size);
 
     /**
      * Set the DSP address for this pool.
      *
      * @param address - The new DSP address for this pool.
      */
-    void SetDspAddress(CpuAddr address);
+    void SetDspAddress(uint64_t address);
 
     /**
      * Check whether the pool contains a given range.
@@ -122,7 +122,7 @@ public:
      * @param size    - The size of the given buffer.
      * @return True if the range is within this pool, otherwise false.
      */
-    bool Contains(CpuAddr address, u64 size) const;
+    bool Contains(uint64_t address, uint64_t size) const;
 
     /**
      * Check whether this pool is mapped, which is when the dsp address is set.
@@ -138,7 +138,7 @@ public:
      * @param size    - The size of the given buffer.
      * @return Pointer to the DSP-mapped memory.
      */
-    CpuAddr Translate(CpuAddr address, u64 size) const;
+    uint64_t Translate(uint64_t address, uint64_t size) const;
 
     /**
      * Set or unset whether this memory pool is in use.
@@ -156,11 +156,11 @@ public:
 
 private:
     /// Base address for the CPU-side memory
-    CpuAddr cpu_address{};
+    uint64_t cpu_address{};
     /// Base address for the DSP-side memory
-    CpuAddr dsp_address{};
+    uint64_t dsp_address{};
     /// Size of this pool
-    u64 size{};
+    uint64_t size{};
     /// Location of this pool, either CPU or DSP
     Location location{Location::DSP};
     /// If this pool is in use

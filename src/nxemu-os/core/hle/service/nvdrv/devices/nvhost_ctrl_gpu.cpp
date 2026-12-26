@@ -25,8 +25,8 @@ nvhost_ctrl_gpu::~nvhost_ctrl_gpu() {
     events_interface.FreeEvent(unknown_event);
 }
 
-NvResult nvhost_ctrl_gpu::Ioctl1(DeviceFD fd, Ioctl command, std::span<const u8> input,
-                                 std::span<u8> output) {
+NvResult nvhost_ctrl_gpu::Ioctl1(DeviceFD fd, Ioctl command, std::span<const uint8_t> input,
+                                 std::span<uint8_t> output) {
     switch (command.group) {
     case 'G':
         switch (command.cmd) {
@@ -61,14 +61,14 @@ NvResult nvhost_ctrl_gpu::Ioctl1(DeviceFD fd, Ioctl command, std::span<const u8>
     return NvResult::NotImplemented;
 }
 
-NvResult nvhost_ctrl_gpu::Ioctl2(DeviceFD fd, Ioctl command, std::span<const u8> input,
-                                 std::span<const u8> inline_input, std::span<u8> output) {
+NvResult nvhost_ctrl_gpu::Ioctl2(DeviceFD fd, Ioctl command, std::span<const uint8_t> input,
+                                 std::span<const uint8_t> inline_input, std::span<uint8_t> output) {
     UNIMPLEMENTED_MSG("Unimplemented ioctl={:08X}", command.raw);
     return NvResult::NotImplemented;
 }
 
-NvResult nvhost_ctrl_gpu::Ioctl3(DeviceFD fd, Ioctl command, std::span<const u8> input,
-                                 std::span<u8> output, std::span<u8> inline_output) {
+NvResult nvhost_ctrl_gpu::Ioctl3(DeviceFD fd, Ioctl command, std::span<const uint8_t> input,
+                                 std::span<uint8_t> output, std::span<uint8_t> inline_output) {
     switch (command.group) {
     case 'G':
         switch (command.cmd) {
@@ -193,7 +193,7 @@ NvResult nvhost_ctrl_gpu::GetTPCMasks1(IoctlGpuGetTpcMasksArgs& params) {
     return NvResult::Success;
 }
 
-NvResult nvhost_ctrl_gpu::GetTPCMasks3(IoctlGpuGetTpcMasksArgs& params, std::span<u32> tpc_mask) {
+NvResult nvhost_ctrl_gpu::GetTPCMasks3(IoctlGpuGetTpcMasksArgs& params, std::span<uint32_t> tpc_mask) {
     LOG_DEBUG(Service_NVDRV, "called, mask_buffer_size=0x{:X}", params.mask_buffer_size);
     if (params.mask_buffer_size != 0) {
         params.tcp_mask = 3;
@@ -256,9 +256,9 @@ NvResult nvhost_ctrl_gpu::ZBCSetTable(IoctlZbcSetTable& params) {
     auto& zbc = core.Zbc();
     std::scoped_lock lk{zbc.mutex};
 
-    switch (static_cast<u32>(params.type)) {
+    switch (static_cast<uint32_t>(params.type)) {
     case 1: {
-        for (u32 i = 0; i < zbc.max_used_color_index; ++i) {
+        for (uint32_t i = 0; i < zbc.max_used_color_index; ++i) {
             auto& entry = zbc.color_table[i];
             if (entry.ref_cnt == 0 || entry.format != params.format ||
                 !std::equal(entry.color_ds.begin(), entry.color_ds.end(), params.color_ds)) {
@@ -285,7 +285,7 @@ NvResult nvhost_ctrl_gpu::ZBCSetTable(IoctlZbcSetTable& params) {
         return NvResult::Success;
     }
     case 2: {
-        for (u32 i = 0; i < zbc.max_used_depth_index; ++i) {
+        for (uint32_t i = 0; i < zbc.max_used_depth_index; ++i) {
             auto& entry = zbc.depth_table[i];
             if (entry.ref_cnt != 0 && entry.depth == params.depth && entry.format == params.format) {
                 ++entry.ref_cnt;
@@ -313,8 +313,8 @@ NvResult nvhost_ctrl_gpu::ZBCQueryTable(IoctlZbcQueryTable& params) {
 
     auto& zbc = core.Zbc();
     std::scoped_lock lk{zbc.mutex};
-    const u32 type = params.type;
-    const u32 index = params.index_size;
+    const uint32_t type = params.type;
+    const uint32_t index = params.index_size;
 
     if (type == 0) {
         params.index_size = NvCore::Container::ZbcState::TableSize;
@@ -354,7 +354,7 @@ NvResult nvhost_ctrl_gpu::GetGpuTime(IoctlGetGpuTime& params) {
     return NvResult::Success;
 }
 
-Kernel::KEvent* nvhost_ctrl_gpu::QueryEvent(u32 event_id) {
+Kernel::KEvent* nvhost_ctrl_gpu::QueryEvent(uint32_t event_id) {
     switch (event_id) {
     case 1:
         return error_notifier_event;

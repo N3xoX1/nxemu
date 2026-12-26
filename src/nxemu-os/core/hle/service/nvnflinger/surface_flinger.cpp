@@ -32,11 +32,11 @@ SurfaceFlinger::~SurfaceFlinger() {
     nvdrv->Close(disp_fd);
 }
 
-void SurfaceFlinger::AddDisplay(u64 display_id) {
+void SurfaceFlinger::AddDisplay(uint64_t display_id) {
     m_displays.emplace_back(display_id);
 }
 
-void SurfaceFlinger::RemoveDisplay(u64 display_id) {
+void SurfaceFlinger::RemoveDisplay(uint64_t display_id) {
     if (const auto display = this->FindDisplay(display_id)) {
         auto& nvdisp = *m_nvdisp;
         for (const auto& layer : display->stack.layers) {
@@ -50,18 +50,18 @@ void SurfaceFlinger::WaitForComposite() {
     m_nvdisp->WaitForComposite();
 }
 
-bool SurfaceFlinger::NeedsFramebufferUpdate(u64 display_id) {
+bool SurfaceFlinger::NeedsFramebufferUpdate(uint64_t display_id) {
     const auto display = this->FindDisplay(display_id);
     return display && m_composer.NeedsFramebufferUpdate(*display);
 }
 
-bool SurfaceFlinger::DisplayHasLayers(u64 display_id) {
+bool SurfaceFlinger::DisplayHasLayers(uint64_t display_id) {
     const auto display = this->FindDisplay(display_id);
     return display && display->stack.HasLayers();
 }
 
-bool SurfaceFlinger::ComposeDisplay(s32* out_swap_interval, f32* out_compose_speed_scale,
-                                    u64 display_id, bool allow_framebuffer_update) {
+bool SurfaceFlinger::ComposeDisplay(int32_t* out_swap_interval, float* out_compose_speed_scale,
+                                    uint64_t display_id, bool allow_framebuffer_update) {
     auto* const display = this->FindDisplay(display_id);
     if (!display || !display->stack.HasLayers()) {
         return false;
@@ -72,7 +72,7 @@ bool SurfaceFlinger::ComposeDisplay(s32* out_swap_interval, f32* out_compose_spe
     return true;
 }
 
-void SurfaceFlinger::CreateLayer(s32 consumer_binder_id) {
+void SurfaceFlinger::CreateLayer(int32_t consumer_binder_id) {
     auto binder = std::static_pointer_cast<android::BufferQueueConsumer>(
         m_server.TryGetBinder(consumer_binder_id));
     if (!binder) {
@@ -86,7 +86,7 @@ void SurfaceFlinger::CreateLayer(s32 consumer_binder_id) {
         std::make_shared<Layer>(std::move(buffer_item_consumer), consumer_binder_id));
 }
 
-void SurfaceFlinger::DestroyLayer(s32 consumer_binder_id) {
+void SurfaceFlinger::DestroyLayer(int32_t consumer_binder_id) {
     for (const auto& display : m_displays) {
         this->RemoveLayerFromDisplayStack(display.id, consumer_binder_id);
     }
@@ -94,7 +94,7 @@ void SurfaceFlinger::DestroyLayer(s32 consumer_binder_id) {
                   [&](auto& layer) { return layer->consumer_id == consumer_binder_id; });
 }
 
-void SurfaceFlinger::AddLayerToDisplayStack(u64 display_id, s32 consumer_binder_id) {
+void SurfaceFlinger::AddLayerToDisplayStack(uint64_t display_id, int32_t consumer_binder_id) {
     auto* const display = this->FindDisplay(display_id);
     auto layer = this->FindLayer(consumer_binder_id);
 
@@ -105,7 +105,7 @@ void SurfaceFlinger::AddLayerToDisplayStack(u64 display_id, s32 consumer_binder_
     display->stack.layers.emplace_back(std::move(layer));
 }
 
-void SurfaceFlinger::RemoveLayerFromDisplayStack(u64 display_id, s32 consumer_binder_id) {
+void SurfaceFlinger::RemoveLayerFromDisplayStack(uint64_t display_id, int32_t consumer_binder_id) {
     auto* const display = this->FindDisplay(display_id);
     if (!display) {
         return;
@@ -117,21 +117,21 @@ void SurfaceFlinger::RemoveLayerFromDisplayStack(u64 display_id, s32 consumer_bi
                   [&](auto& layer) { return layer->consumer_id == consumer_binder_id; });
 }
 
-void SurfaceFlinger::SetLayerVisibility(s32 consumer_binder_id, bool visible) {
+void SurfaceFlinger::SetLayerVisibility(int32_t consumer_binder_id, bool visible) {
     if (const auto layer = this->FindLayer(consumer_binder_id); layer != nullptr) {
         layer->visible = visible;
         return;
     }
 }
 
-void SurfaceFlinger::SetLayerBlending(s32 consumer_binder_id, LayerBlending blending) {
+void SurfaceFlinger::SetLayerBlending(int32_t consumer_binder_id, LayerBlending blending) {
     if (const auto layer = this->FindLayer(consumer_binder_id); layer != nullptr) {
         layer->blending = blending;
         return;
     }
 }
 
-Display* SurfaceFlinger::FindDisplay(u64 display_id) {
+Display* SurfaceFlinger::FindDisplay(uint64_t display_id) {
     for (auto& display : m_displays) {
         if (display.id == display_id) {
             return &display;
@@ -141,7 +141,7 @@ Display* SurfaceFlinger::FindDisplay(u64 display_id) {
     return nullptr;
 }
 
-std::shared_ptr<Layer> SurfaceFlinger::FindLayer(s32 consumer_binder_id) {
+std::shared_ptr<Layer> SurfaceFlinger::FindLayer(int32_t consumer_binder_id) {
     for (auto& layer : m_layers.layers) {
         if (layer->consumer_id == consumer_binder_id) {
             return layer;
@@ -151,7 +151,7 @@ std::shared_ptr<Layer> SurfaceFlinger::FindLayer(s32 consumer_binder_id) {
     return nullptr;
 }
 
-void SurfaceFlinger::CreateBufferQueue(s32* out_consumer_binder_id, s32* out_producer_binder_id) {
+void SurfaceFlinger::CreateBufferQueue(int32_t* out_consumer_binder_id, int32_t* out_producer_binder_id) {
     auto& nvmap = nvdrv->GetContainer().GetNvMapFile();
     auto core = std::make_shared<android::BufferQueueCore>();
     auto producer = std::make_shared<android::BufferQueueProducer>(m_context, core, nvmap);
@@ -161,7 +161,7 @@ void SurfaceFlinger::CreateBufferQueue(s32* out_consumer_binder_id, s32* out_pro
     *out_producer_binder_id = m_server.RegisterBinder(std::move(producer));
 }
 
-void SurfaceFlinger::DestroyBufferQueue(s32 consumer_binder_id, s32 producer_binder_id) {
+void SurfaceFlinger::DestroyBufferQueue(int32_t consumer_binder_id, int32_t producer_binder_id) {
     m_server.UnregisterBinder(producer_binder_id);
     m_server.UnregisterBinder(consumer_binder_id);
 }

@@ -7,7 +7,7 @@
 #include "common/asserts.h"
 #include "yuzu_common/logging/log.h"
 #include "common/zstd_compression.h"
-#include "yuzu_common/common_types.h"
+#include <cstdint>
 #include "core/internal_network/network.h"
 #include "core/internal_network/network_interface.h"
 #include "core/internal_network/socket_proxy.h"
@@ -90,7 +90,7 @@ Errno ProxySocket::Bind(SockAddrIn addr) {
     return Errno::SUCCESS;
 }
 
-Errno ProxySocket::Listen(s32 backlog) {
+Errno ProxySocket::Listen(int32_t backlog) {
     LOG_WARNING(Network, "(STUBBED) called");
     return Errno::SUCCESS;
 }
@@ -100,15 +100,15 @@ Errno ProxySocket::Shutdown(ShutdownHow how) {
     return Errno::SUCCESS;
 }
 
-std::pair<s32, Errno> ProxySocket::Recv(int flags, std::span<u8> message) {
+std::pair<int32_t, Errno> ProxySocket::Recv(int flags, std::span<uint8_t> message) {
     LOG_WARNING(Network, "(STUBBED) called");
     ASSERT(flags == 0);
     ASSERT(message.size() < static_cast<size_t>(std::numeric_limits<int>::max()));
 
-    return {static_cast<s32>(0), Errno::SUCCESS};
+    return {static_cast<int32_t>(0), Errno::SUCCESS};
 }
 
-std::pair<s32, Errno> ProxySocket::RecvFrom(int flags, std::span<u8> message, SockAddrIn* addr) {
+std::pair<int32_t, Errno> ProxySocket::RecvFrom(int flags, std::span<uint8_t> message, SockAddrIn* addr) {
     ASSERT(flags == 0);
     ASSERT(message.size() < static_cast<size_t>(std::numeric_limits<int>::max()));
 
@@ -142,7 +142,7 @@ std::pair<s32, Errno> ProxySocket::RecvFrom(int flags, std::span<u8> message, So
     }
 }
 
-std::pair<s32, Errno> ProxySocket::ReceivePacket(int flags, std::span<u8> message, SockAddrIn* addr,
+std::pair<int32_t, Errno> ProxySocket::ReceivePacket(int flags, std::span<uint8_t> message, SockAddrIn* addr,
                                                  std::size_t max_length) {
     ProxyPacket& packet = received_packets.front();
     if (addr) {
@@ -163,7 +163,7 @@ std::pair<s32, Errno> ProxySocket::ReceivePacket(int flags, std::span<u8> messag
             }
             return {-1, Errno::MSGSIZE};
         } else if (protocol == Protocol::TCP) {
-            std::vector<u8> numArray(packet.data.size() - max_length);
+            std::vector<uint8_t> numArray(packet.data.size() - max_length);
             std::copy(packet.data.begin() + max_length, packet.data.end(),
                       std::back_inserter(numArray));
             packet.data = numArray;
@@ -176,15 +176,15 @@ std::pair<s32, Errno> ProxySocket::ReceivePacket(int flags, std::span<u8> messag
         }
     }
 
-    return {static_cast<u32>(read_bytes), Errno::SUCCESS};
+    return {static_cast<uint32_t>(read_bytes), Errno::SUCCESS};
 }
 
-std::pair<s32, Errno> ProxySocket::Send(std::span<const u8> message, int flags) {
+std::pair<int32_t, Errno> ProxySocket::Send(std::span<const uint8_t> message, int flags) {
     LOG_WARNING(Network, "(STUBBED) called");
     ASSERT(message.size() < static_cast<size_t>(std::numeric_limits<int>::max()));
     ASSERT(flags == 0);
 
-    return {static_cast<s32>(0), Errno::SUCCESS};
+    return {static_cast<int32_t>(0), Errno::SUCCESS};
 }
 
 void ProxySocket::SendPacket(ProxyPacket& packet) {
@@ -197,18 +197,18 @@ void ProxySocket::SendPacket(ProxyPacket& packet) {
     }
 }
 
-std::pair<s32, Errno> ProxySocket::SendTo(u32 flags, std::span<const u8> message,
+std::pair<int32_t, Errno> ProxySocket::SendTo(uint32_t flags, std::span<const uint8_t> message,
                                           const SockAddrIn* addr) {
     ASSERT(flags == 0);
 
     if (!is_bound) {
         LOG_ERROR(Network, "ProxySocket is not bound!");
-        return {static_cast<s32>(message.size()), Errno::SUCCESS};
+        return {static_cast<int32_t>(message.size()), Errno::SUCCESS};
     }
 
     if (auto room_member = room_network.GetRoomMember().lock()) {
         if (!room_member->IsConnected()) {
-            return {static_cast<s32>(message.size()), Errno::SUCCESS};
+            return {static_cast<int32_t>(message.size()), Errno::SUCCESS};
         }
     }
 
@@ -222,7 +222,7 @@ std::pair<s32, Errno> ProxySocket::SendTo(u32 flags, std::span<const u8> message
     auto ipv4 = Network::GetHostIPv4Address();
     // If the ip is all zeroes (INADDR_ANY) or if it matches the hosts ip address,
     // replace it with a "fake" routing address
-    if (std::all_of(ip.begin(), ip.end(), [](u8 i) { return i == 0; }) || (ipv4 && ipv4 == ip)) {
+    if (std::all_of(ip.begin(), ip.end(), [](uint8_t i) { return i == 0; }) || (ipv4 && ipv4 == ip)) {
         if (auto room_member = room_network.GetRoomMember().lock()) {
             packet.local_endpoint.ip = room_member->GetFakeIpAddress();
         }
@@ -233,7 +233,7 @@ std::pair<s32, Errno> ProxySocket::SendTo(u32 flags, std::span<const u8> message
 
     SendPacket(packet);
 
-    return {static_cast<s32>(message.size()), Errno::SUCCESS};
+    return {static_cast<int32_t>(message.size()), Errno::SUCCESS};
 }
 
 Errno ProxySocket::Close() {
@@ -243,27 +243,27 @@ Errno ProxySocket::Close() {
     return Errno::SUCCESS;
 }
 
-Errno ProxySocket::SetLinger(bool enable, u32 linger) {
+Errno ProxySocket::SetLinger(bool enable, uint32_t linger) {
     struct Linger {
-        u16 linger_enable;
-        u16 linger_time;
+        uint16_t linger_enable;
+        uint16_t linger_time;
     } values;
     values.linger_enable = enable ? 1 : 0;
-    values.linger_time = static_cast<u16>(linger);
+    values.linger_time = static_cast<uint16_t>(linger);
 
     return SetSockOpt(fd, SO_LINGER, values);
 }
 
 Errno ProxySocket::SetReuseAddr(bool enable) {
-    return SetSockOpt<u32>(fd, SO_REUSEADDR, enable ? 1 : 0);
+    return SetSockOpt<uint32_t>(fd, SO_REUSEADDR, enable ? 1 : 0);
 }
 
 Errno ProxySocket::SetBroadcast(bool enable) {
     broadcast = enable;
-    return SetSockOpt<u32>(fd, SO_BROADCAST, enable ? 1 : 0);
+    return SetSockOpt<uint32_t>(fd, SO_BROADCAST, enable ? 1 : 0);
 }
 
-Errno ProxySocket::SetSndBuf(u32 value) {
+Errno ProxySocket::SetSndBuf(uint32_t value) {
     return SetSockOpt(fd, SO_SNDBUF, value);
 }
 
@@ -271,16 +271,16 @@ Errno ProxySocket::SetKeepAlive(bool enable) {
     return Errno::SUCCESS;
 }
 
-Errno ProxySocket::SetRcvBuf(u32 value) {
+Errno ProxySocket::SetRcvBuf(uint32_t value) {
     return SetSockOpt(fd, SO_RCVBUF, value);
 }
 
-Errno ProxySocket::SetSndTimeo(u32 value) {
+Errno ProxySocket::SetSndTimeo(uint32_t value) {
     send_timeout = value;
     return SetSockOpt(fd, SO_SNDTIMEO, static_cast<int>(value));
 }
 
-Errno ProxySocket::SetRcvTimeo(u32 value) {
+Errno ProxySocket::SetRcvTimeo(uint32_t value) {
     receive_timeout = value;
     return SetSockOpt(fd, SO_RCVTIMEO, static_cast<int>(value));
 }

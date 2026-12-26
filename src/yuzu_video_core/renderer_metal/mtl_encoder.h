@@ -7,7 +7,7 @@
 #include <cstring>
 
 #include "common/alignment.h"
-#include "yuzu_common/common_types.h"
+#include <cstdint>
 #include "yuzu_common/logging/log.h"
 #include "yuzu_video_core/metal_common/metal_wrapper.h"
 
@@ -17,20 +17,20 @@ namespace Metal {
 /// allocator is; reset it per frame instead and you hand out memory the GPU is still reading.
 struct InlineConstantRing {
     MTL::Buffer* buffer{};
-    u64 gpu_address{};
-    u8* mapped{};
-    u64 capacity{};
-    u64 offset{};
+    uint64_t gpu_address{};
+    uint8_t* mapped{};
+    uint64_t capacity{};
+    uint64_t offset{};
 
     void Reset() noexcept {
         offset = 0;
     }
 
-    [[nodiscard]] void* Allocate(u64 size, u64 alignment, u64& out_offset) noexcept {
+    [[nodiscard]] void* Allocate(uint64_t size, uint64_t alignment, uint64_t& out_offset) noexcept {
         if (buffer == nullptr || mapped == nullptr) {
             return nullptr;
         }
-        const u64 aligned = Common::AlignUp(offset, alignment);
+        const uint64_t aligned = Common::AlignUp(offset, alignment);
         if (aligned + size > capacity) {
             return nullptr;
         }
@@ -41,7 +41,7 @@ struct InlineConstantRing {
 };
 
 /// Constant buffer offsets must be 256-byte aligned on macOS and 32 on Apple GPUs.
-constexpr u64 INLINE_CONSTANT_ALIGNMENT = 256;
+constexpr uint64_t INLINE_CONSTANT_ALIGNMENT = 256;
 
 /// What a binding call writes when the caller has no resource. An MTL4 argument table is
 /// persistent scheduler state, so skipping the call for a null resource leaves the old, possibly
@@ -313,7 +313,7 @@ private:
         if (inline_ring == nullptr || bytes == nullptr || length == 0) {
             return 0;
         }
-        u64 at = 0;
+        uint64_t at = 0;
         void* const dst = inline_ring->Allocate(length, INLINE_CONSTANT_ALIGNMENT, at);
         if (dst == nullptr) {
             static bool warned = false;
@@ -403,7 +403,7 @@ public:
     }
     void setBytes(const void* bytes, NS::UInteger length, NS::UInteger index) {
         if (mtl4 && argument_table && inline_ring && bytes != nullptr && length != 0) {
-            u64 at = 0;
+            uint64_t at = 0;
             void* const dst = inline_ring->Allocate(length, INLINE_CONSTANT_ALIGNMENT, at);
             if (dst == nullptr) {
                 static bool warned = false;

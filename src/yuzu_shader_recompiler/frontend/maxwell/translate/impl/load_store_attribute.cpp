@@ -2,34 +2,35 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 
 #include "common/bit_field.h"
-#include "yuzu_common/common_types.h"
+#include <array>
+#include <cstdint>
 #include "yuzu_shader_recompiler/exception.h"
 #include "yuzu_shader_recompiler/frontend/ir/ir_emitter.h"
 #include "yuzu_shader_recompiler/frontend/maxwell/translate/impl/impl.h"
 
 namespace Shader::Maxwell {
 namespace {
-enum class Size : u64 {
+enum class Size : uint64_t {
     B32,
     B64,
     B96,
     B128,
 };
 
-enum class InterpolationMode : u64 {
+enum class InterpolationMode : uint64_t {
     Pass,
     Multiply,
     Constant,
     Sc,
 };
 
-enum class SampleMode : u64 {
+enum class SampleMode : uint64_t {
     Default,
     Centroid,
     Offset,
 };
 
-u32 NumElements(Size size) {
+uint32_t NumElements(Size size) {
     switch (size) {
     case Size::B32:
         return 1;
@@ -44,9 +45,9 @@ u32 NumElements(Size size) {
 }
 
 template <typename F>
-void HandleIndexed(TranslatorVisitor& v, IR::Reg index_reg, u32 num_elements, F&& f) {
+void HandleIndexed(TranslatorVisitor& v, IR::Reg index_reg, uint32_t num_elements, F&& f) {
     const IR::U32 index_value{v.X(index_reg)};
-    for (u32 element = 0; element < num_elements; ++element) {
+    for (uint32_t element = 0; element < num_elements; ++element) {
         const IR::U32 final_offset{
             element == 0 ? index_value : IR::U32{v.ir.IAdd(index_value, v.ir.Imm32(element * 4U))}};
         f(element, final_offset);
@@ -55,27 +56,27 @@ void HandleIndexed(TranslatorVisitor& v, IR::Reg index_reg, u32 num_elements, F&
 
 } // Anonymous namespace
 
-void TranslatorVisitor::ALD(u64 insn) {
+void TranslatorVisitor::ALD(uint64_t insn) {
     union {
-        u64 raw;
+        uint64_t raw;
         BitField<0, 8, IR::Reg> dest_reg;
         BitField<8, 8, IR::Reg> index_reg;
-        BitField<20, 10, u64> absolute_offset;
-        BitField<20, 11, s64> relative_offset;
+        BitField<20, 10, uint64_t> absolute_offset;
+        BitField<20, 11, int64_t> relative_offset;
         BitField<39, 8, IR::Reg> vertex_reg;
-        BitField<32, 1, u64> o;
-        BitField<31, 1, u64> patch;
+        BitField<32, 1, uint64_t> o;
+        BitField<31, 1, uint64_t> patch;
         BitField<47, 2, Size> size;
     } const ald{insn};
 
-    const u64 offset{ald.absolute_offset.Value()};
+    const uint64_t offset{ald.absolute_offset.Value()};
     if (offset % 4 != 0) {
         throw NotImplementedException("Unaligned absolute offset {}", offset);
     }
     const IR::U32 vertex{X(ald.vertex_reg)};
-    const u32 num_elements{NumElements(ald.size)};
+    const uint32_t num_elements{NumElements(ald.size)};
     if (ald.index_reg == IR::Reg::RZ) {
-        for (u32 element = 0; element < num_elements; ++element) {
+        for (uint32_t element = 0; element < num_elements; ++element) {
             if (ald.patch != 0) {
                 const IR::Patch patch{offset / 4 + element};
                 F(ald.dest_reg + static_cast<int>(element), ir.GetPatch(patch));
@@ -89,24 +90,24 @@ void TranslatorVisitor::ALD(u64 insn) {
     if (ald.patch != 0) {
         throw NotImplementedException("Indirect patch read");
     }
-    HandleIndexed(*this, ald.index_reg, num_elements, [&](u32 element, IR::U32 final_offset) {
+    HandleIndexed(*this, ald.index_reg, num_elements, [&](uint32_t element, IR::U32 final_offset) {
         F(ald.dest_reg + static_cast<int>(element), ir.GetAttributeIndexed(final_offset, vertex));
     });
 }
 
-void TranslatorVisitor::AST(u64 insn) {
+void TranslatorVisitor::AST(uint64_t insn) {
     // Fragment and compute stages have no VTG attribute output buffer; fragment
     // outputs are emitted via EXIT. Ignore stray AST instructions in those stages.
     if (env.ShaderStage() == Stage::Fragment || env.ShaderStage() == Stage::Compute) {
         return;
     }
     union {
-        u64 raw;
+        uint64_t raw;
         BitField<0, 8, IR::Reg> src_reg;
         BitField<8, 8, IR::Reg> index_reg;
-        BitField<20, 10, u64> absolute_offset;
-        BitField<20, 11, s64> relative_offset;
-        BitField<31, 1, u64> patch;
+        BitField<20, 10, uint64_t> absolute_offset;
+        BitField<20, 11, int64_t> relative_offset;
+        BitField<31, 1, uint64_t> patch;
         BitField<39, 8, IR::Reg> vertex_reg;
         BitField<47, 2, Size> size;
     } const ast{insn};
@@ -114,14 +115,14 @@ void TranslatorVisitor::AST(u64 insn) {
     if (ast.index_reg != IR::Reg::RZ) {
         throw NotImplementedException("Indexed store");
     }
-    const u64 offset{ast.absolute_offset.Value()};
+    const uint64_t offset{ast.absolute_offset.Value()};
     if (offset % 4 != 0) {
         throw NotImplementedException("Unaligned absolute offset {}", offset);
     }
     const IR::U32 vertex{X(ast.vertex_reg)};
-    const u32 num_elements{NumElements(ast.size)};
+    const uint32_t num_elements{NumElements(ast.size)};
     if (ast.index_reg == IR::Reg::RZ) {
-        for (u32 element = 0; element < num_elements; ++element) {
+        for (uint32_t element = 0; element < num_elements; ++element) {
             if (ast.patch != 0) {
                 const IR::Patch patch{offset / 4 + element};
                 ir.SetPatch(patch, F(ast.src_reg + static_cast<int>(element)));
@@ -135,23 +136,23 @@ void TranslatorVisitor::AST(u64 insn) {
     if (ast.patch != 0) {
         throw NotImplementedException("Indexed tessellation patch store");
     }
-    HandleIndexed(*this, ast.index_reg, num_elements, [&](u32 element, IR::U32 final_offset) {
+    HandleIndexed(*this, ast.index_reg, num_elements, [&](uint32_t element, IR::U32 final_offset) {
         ir.SetAttributeIndexed(final_offset, F(ast.src_reg + static_cast<int>(element)), vertex);
     });
 }
 
-void TranslatorVisitor::IPA(u64 insn) {
+void TranslatorVisitor::IPA(uint64_t insn) {
     // IPA is the instruction used to read varyings from a fragment shader.
     // gl_FragCoord is mapped to the gl_Position attribute.
     // It yields unknown results when used outside of the fragment shader stage.
     union {
-        u64 raw;
+        uint64_t raw;
         BitField<0, 8, IR::Reg> dest_reg;
         BitField<8, 8, IR::Reg> index_reg;
         BitField<20, 8, IR::Reg> multiplier;
         BitField<30, 8, IR::Attribute> attribute;
-        BitField<38, 1, u64> idx;
-        BitField<51, 1, u64> sat;
+        BitField<38, 1, uint64_t> idx;
+        BitField<51, 1, uint64_t> sat;
         BitField<52, 2, SampleMode> sample_mode;
         BitField<54, 2, InterpolationMode> interpolation_mode;
     } const ipa{insn};
@@ -170,8 +171,8 @@ void TranslatorVisitor::IPA(u64 insn) {
                              : ir.GetAttribute(attribute)};
     if (IR::IsGeneric(attribute)) {
         const ProgramHeader& sph{env.SPH()};
-        const u32 attr_index{IR::GenericAttributeIndex(attribute)};
-        const u32 element{static_cast<u32>(attribute) % 4};
+        const uint32_t attr_index{IR::GenericAttributeIndex(attribute)};
+        const uint32_t element{static_cast<uint32_t>(attribute) % 4};
         const std::array input_map{sph.ps.GenericInputMap(attr_index)};
         const bool is_perspective{input_map[element] == Shader::PixelImap::Perspective};
         if (is_perspective) {

@@ -8,7 +8,9 @@
 
 #include "video_settings.h"
 #include "common/cityhash.h"
-#include "yuzu_common/common_types.h"
+#include "yuzu_video_core/address_types.h"
+#include <array>
+#include <cstdint>
 #include "yuzu_common/logging/log.h"
 #include "common/asserts.h"
 #include "common/alignment.h"
@@ -28,16 +30,16 @@
 
 namespace Tegra
 {
-constexpr u32 MacroRegistersStart = 0xE00;
-constexpr u32 ComputeInline = 0x6D;
+constexpr uint32_t MacroRegistersStart = 0xE00;
+constexpr uint32_t ComputeInline = 0x6D;
 // KeplerCompute and KeplerMemory share the inline to memory register layout
-constexpr u32 UploadRegisters = 0x60;
-constexpr u32 UploadExec = 0x6C;
-constexpr u32 UploadData = 0x6D;
-constexpr u32 ComputeLaunch = 0xAF;
-static_assert(sizeof(Engines::Upload::Registers) == (UploadExec - UploadRegisters) * sizeof(u32));
+constexpr uint32_t UploadRegisters = 0x60;
+constexpr uint32_t UploadExec = 0x6C;
+constexpr uint32_t UploadData = 0x6D;
+constexpr uint32_t ComputeLaunch = 0xAF;
+static_assert(sizeof(Engines::Upload::Registers) == (UploadExec - UploadRegisters) * sizeof(uint32_t));
 // A copy or blit declares its destination only below this size
-constexpr u64 MaxDeclaredWrite = u64{1} << 30;
+constexpr uint64_t MaxDeclaredWrite = uint64_t{1} << 30;
 
 DmaPusher::DmaPusher(GPU & gpu_, MemoryManager & memory_manager_, Control::ChannelState & channel_state_) :
     gpu{gpu_},
@@ -98,7 +100,7 @@ void DmaPusher::DispatchCalls()
 void DmaPusher::WaitForGpuThreadToCatchUp()
 {
     // With the fences passed at decode, only this bound keeps the guest from queuing more work
-    u64 done = lists_done.load(std::memory_order_acquire);
+    uint64_t done = lists_done.load(std::memory_order_acquire);
     while (lists_posted - done > MaxListsAheadOfGpuThread)
     {
         lists_done.wait(done, std::memory_order_acquire);
@@ -153,7 +155,7 @@ void DmaPusher::PostBack(std::function<void()> && work, BackWrites writes) const
     back_queue.Push(std::move(work), Writes::Anywhere);
 }
 
-std::vector<std::pair<u32, u32>> & DmaPusher::SinkFor(u32 subchannel_id) const
+std::vector<std::pair<uint32_t, uint32_t>> & DmaPusher::SinkFor(uint32_t subchannel_id) const
 {
     // With the decode thread the engines other than Maxwell3D run on the GPU thread, their
     // sink is handed to them with the next executable method
@@ -164,9 +166,9 @@ std::vector<std::pair<u32, u32>> & DmaPusher::SinkFor(u32 subchannel_id) const
     return subchannels[subchannel_id]->method_sink;
 }
 
-void DmaPusher::FlushFrontSink(u32 subchannel_id) const
+void DmaPusher::FlushFrontSink(uint32_t subchannel_id) const
 {
-    std::vector<std::pair<u32, u32>> & sink = front_sinks[subchannel_id];
+    std::vector<std::pair<uint32_t, uint32_t>> & sink = front_sinks[subchannel_id];
     if (sink.empty() || subchannels[subchannel_id] == nullptr)
     {
         return;
@@ -211,7 +213,7 @@ bool DmaPusher::Step()
 
     // Guest memory read below may be written by the queued Maxwell3D methods
     const bool payload_entry = IsPayloadEntry(header.size);
-    DrainMaxwell3DMemoryWrites(dma_state.dma_get, header.size * sizeof(u32), payload_entry);
+    DrainMaxwell3DMemoryWrites(dma_state.dma_get, header.size * sizeof(uint32_t), payload_entry);
 
     // SYNC_WAIT applies to the current GP entry, including zero-length entries.
     if (header.sync)
@@ -263,7 +265,7 @@ bool DmaPusher::Step()
                 DrainMaxwell3D();
                 subchannel->current_dirty =
                     macro_payload ||
-                    memory_manager.IsMemoryDirty(dma_state.dma_get, words * sizeof(u32));
+                    memory_manager.IsMemoryDirty(dma_state.dma_get, words * sizeof(uint32_t));
             }
             else if (compute_payload)
             {
@@ -295,7 +297,7 @@ bool DmaPusher::Step()
         {
             // Query results can overlap command headers even in fast DMA mode.
             const GPUVAddr address = dma_state.dma_get;
-            const size_t size = header.size * sizeof(u32);
+            const size_t size = header.size * sizeof(uint32_t);
             constexpr VideoCommon::CacheType query_cache = VideoCommon::CacheType::QueryCache;
             if (memory_manager.IsMemoryDirty(address, size, query_cache))
             {
@@ -309,7 +311,7 @@ bool DmaPusher::Step()
         {
             // The rasterizer runs on the GPU thread: flush there, then read here
             const GPUVAddr address = dma_state.dma_get;
-            const size_t size = header.size * sizeof(u32);
+            const size_t size = header.size * sizeof(uint32_t);
             // Queued draws mark their shader writes GPU modified only when they run. Waiting for them
             // at High, the desktop default, would undo the decode overlap, so only Safe does.
             if (videoSettings.dma_accuracy == DmaAccuracy::Safe)
@@ -346,8 +348,8 @@ bool DmaPusher::Step()
                         : 0;
                 if (header.size > reread_words)
                 {
-                    RecordUnwaitedEntry(dma_state.dma_get + reread_words * sizeof(u32),
-                                        (header.size - reread_words) * sizeof(u32));
+                    RecordUnwaitedEntry(dma_state.dma_get + reread_words * sizeof(uint32_t),
+                                        (header.size - reread_words) * sizeof(uint32_t));
                 }
             }
             ProcessCommands(headers);
@@ -428,7 +430,7 @@ bool DmaPusher::CanSkipCleanMemoryOperationSync(const CommandListHeader & header
         return false;
     }
 
-    return !memory_manager.IsMemoryDirty(header.Address(), header.size * sizeof(u32));
+    return !memory_manager.IsMemoryDirty(header.Address(), header.size * sizeof(uint32_t));
 }
 
 void DmaPusher::ProcessCommands(std::span<const CommandHeader> commands)
@@ -440,10 +442,10 @@ void DmaPusher::ProcessCommands(std::span<const CommandHeader> commands)
         if (dma_state.method_count)
         {
             // Data word of methods command
-            dma_state.dma_word_offset = static_cast<u32>(index * sizeof(u32));
+            dma_state.dma_word_offset = static_cast<uint32_t>(index * sizeof(uint32_t));
             if (dma_state.non_incrementing)
             {
-                const u32 max_write = static_cast<u32>(std::min<std::size_t>(index + dma_state.method_count, commands.size()) - index);
+                const uint32_t max_write = static_cast<uint32_t>(std::min<std::size_t>(index + dma_state.method_count, commands.size()) - index);
                 CallMultiMethod(&command_header.argument, max_write);
                 dma_state.method_count -= max_write;
                 dma_state.is_last_call = true;
@@ -457,7 +459,7 @@ void DmaPusher::ProcessCommands(std::span<const CommandHeader> commands)
                     !subchannel->execution_mask[dma_state.method])
                 {
                     const size_t begin = index;
-                    const u32 first_method = dma_state.method;
+                    const uint32_t first_method = dma_state.method;
                     const size_t available = dma_increment_once ? 1 :
                         std::min<size_t>(dma_state.method_count, commands.size() - index);
                     do
@@ -466,7 +468,7 @@ void DmaPusher::ProcessCommands(std::span<const CommandHeader> commands)
                         ++index;
                     } while (index - begin < available &&
                              !subchannel->execution_mask[dma_state.method]);
-                    const u32 count = static_cast<u32>(index - begin);
+                    const uint32_t count = static_cast<uint32_t>(index - begin);
                     subchannel->PushMethodRun(first_method, commands.subspan(begin, count));
                     dma_state.is_last_call = dma_state.method_count <= count;
                     dma_state.method_count -= count;
@@ -539,7 +541,7 @@ void DmaPusher::ProcessCommands(std::span<const CommandHeader> commands)
             case SubmissionMode::Inline:
                 dma_state.method = command_header.method;
                 dma_state.subchannel = command_header.subchannel;
-                dma_state.dma_word_offset = static_cast<u64>(-static_cast<s64>(dma_state.dma_get)); // negate to set address as 0
+                dma_state.dma_word_offset = static_cast<uint64_t>(-static_cast<int64_t>(dma_state.dma_get)); // negate to set address as 0
                 dma_state.is_last_call = true;
                 CallMethod(command_header.arg_count);
                 dma_state.non_incrementing = true;
@@ -573,9 +575,9 @@ void DmaPusher::DrainMaxwell3D() const
     }
 }
 
-bool DmaPusher::FetchesNewPages(DAddr address, u64 size) const
+bool DmaPusher::FetchesNewPages(DAddr address, uint64_t size) const
 {
-    constexpr u64 Limit = u64{1} << FetchedAddressBits;
+    constexpr uint64_t Limit = uint64_t{1} << FetchedAddressBits;
     if (size == 0)
     {
         return false;
@@ -585,11 +587,11 @@ bool DmaPusher::FetchesNewPages(DAddr address, u64 size) const
         return true;
     }
     bool new_pages = false;
-    const u64 last = (address + size - 1) >> FetchedPageBits;
-    for (u64 page = address >> FetchedPageBits; page <= last; ++page)
+    const uint64_t last = (address + size - 1) >> FetchedPageBits;
+    for (uint64_t page = address >> FetchedPageBits; page <= last; ++page)
     {
-        u64 & word = fetched_pages[page >> 6];
-        const u64 bit = u64{1} << (page & 63);
+        uint64_t & word = fetched_pages[page >> 6];
+        const uint64_t bit = uint64_t{1} << (page & 63);
         new_pages |= (word & bit) == 0;
         word |= bit;
     }
@@ -602,10 +604,10 @@ bool DmaPusher::IsKnownPushbuffer(GPUVAddr address, size_t size) const
     {
         return true;
     }
-    const u64 generation = memory_manager.MappingGeneration();
-    const u64 epoch = rasterizer != nullptr ? rasterizer->ComputeWriteEpoch() : 0;
-    const u64 last = (address + size - 1) >> FetchedPageBits;
-    for (u64 page = address >> FetchedPageBits; page <= last; ++page)
+    const uint64_t generation = memory_manager.MappingGeneration();
+    const uint64_t epoch = rasterizer != nullptr ? rasterizer->ComputeWriteEpoch() : 0;
+    const uint64_t last = (address + size - 1) >> FetchedPageBits;
+    for (uint64_t page = address >> FetchedPageBits; page <= last; ++page)
     {
         const KnownPage & known = known_pages[page % KnownPageCount];
         if (known.page != page || known.mapping_generation != generation ||
@@ -623,8 +625,8 @@ bool DmaPusher::DispatchMayWrite(GPUVAddr address, size_t size,
     // A queued dispatch marks its shader writes only when it runs. Pushbuffers it generates
     // are the ones an earlier dispatch wrote, or fetched for the first time. The epoch is read
     // before the history, so a page it misses is not kept as known.
-    const u64 generation = memory_manager.MappingGeneration();
-    const u64 epoch = rasterizer != nullptr ? rasterizer->ComputeWriteEpoch() : 0;
+    const uint64_t generation = memory_manager.MappingGeneration();
+    const uint64_t epoch = rasterizer != nullptr ? rasterizer->ComputeWriteEpoch() : 0;
     bool new_pages = false;
     bool written = rasterizer == nullptr;
     for (const auto & [device_address, device_size] : ranges)
@@ -635,8 +637,8 @@ bool DmaPusher::DispatchMayWrite(GPUVAddr address, size_t size,
     if (!written && size != 0 && generation == memory_manager.MappingGeneration())
     {
         // Both page sets are 4 KiB, like the GPU small pages
-        const u64 last = (address + size - 1) >> FetchedPageBits;
-        for (u64 page = address >> FetchedPageBits; page <= last; ++page)
+        const uint64_t last = (address + size - 1) >> FetchedPageBits;
+        for (uint64_t page = address >> FetchedPageBits; page <= last; ++page)
         {
             known_pages[page % KnownPageCount] = {page, generation, epoch};
         }
@@ -647,12 +649,12 @@ bool DmaPusher::DispatchMayWrite(GPUVAddr address, size_t size,
 void DmaPusher::RecordUnwaitedEntry(GPUVAddr address, size_t size) const
 {
     // Read after the entry: a dispatch that ran before the read is not counted
-    const u64 first = completed_dispatches.load(std::memory_order_acquire) + 1;
+    const uint64_t first = completed_dispatches.load(std::memory_order_acquire) + 1;
     if (first > launched_dispatches)
     {
         return;
     }
-    const u64 count = unwaited_count.load(std::memory_order_relaxed);
+    const uint64_t count = unwaited_count.load(std::memory_order_relaxed);
     UnwaitedEntry & entry = unwaited_entries[count % UnwaitedEntryCount];
     entry.address.store(address, std::memory_order_relaxed);
     entry.size.store(size, std::memory_order_relaxed);
@@ -661,13 +663,13 @@ void DmaPusher::RecordUnwaitedEntry(GPUVAddr address, size_t size) const
     unwaited_count.store(count + 1, std::memory_order_release);
 }
 
-bool DmaPusher::UnwaitedEntryWritten(u64 id) const
+bool DmaPusher::UnwaitedEntryWritten(uint64_t id) const
 {
     // Only the dispatches launched before an entry and still queued when it was read must have
     // written it first. A dispatch it launches itself comes after it.
-    const u64 count = unwaited_count.load(std::memory_order_acquire);
-    const u64 begin = count > UnwaitedEntryCount ? count - UnwaitedEntryCount : 0;
-    for (u64 i = begin; i < count; ++i)
+    const uint64_t count = unwaited_count.load(std::memory_order_acquire);
+    const uint64_t begin = count > UnwaitedEntryCount ? count - UnwaitedEntryCount : 0;
+    for (uint64_t i = begin; i < count; ++i)
     {
         const UnwaitedEntry & entry = unwaited_entries[i % UnwaitedEntryCount];
         if (id < entry.first.load(std::memory_order_relaxed) || id > entry.last.load(std::memory_order_relaxed))
@@ -687,14 +689,14 @@ bool DmaPusher::UnwaitedEntryWritten(u64 id) const
     return false;
 }
 
-void DmaPusher::DispatchRan(u64 id) const
+void DmaPusher::DispatchRan(uint64_t id) const
 {
     // Entries are read without waiting when no dispatch wrote their pages yet. A queued
     // dispatch writing one of them first marks a new page and changes the epoch: the entry was
     // read too early. Dispatches run in launch order, so this one and the earlier ones ran.
     if (rasterizer != nullptr && !strict_dispatch_wait.load(std::memory_order_relaxed))
     {
-        const u64 epoch = rasterizer->ComputeWriteEpoch();
+        const uint64_t epoch = rasterizer->ComputeWriteEpoch();
         if (epoch != checked_epoch)
         {
             checked_epoch = epoch;
@@ -793,7 +795,7 @@ void DmaPusher::DrainMaxwell3DMemoryWrites(GPUVAddr address, size_t size, bool p
 namespace
 {
 /// Puller methods with no effect beyond their register, the trigger methods read them
-bool IsPullerRegisterOnly(u32 method)
+bool IsPullerRegisterOnly(uint32_t method)
 {
     switch (static_cast<BufferMethods>(method))
     {
@@ -809,7 +811,7 @@ bool IsPullerRegisterOnly(u32 method)
     }
 }
 
-enum class SemaphoreOperation : u32
+enum class SemaphoreOperation : uint32_t
 {
     AcquireEqual = 0x1,
     WriteLong = 0x2,
@@ -817,7 +819,7 @@ enum class SemaphoreOperation : u32
     AcquireMask = 0x8,
 };
 
-bool IsPullerAcquire(u32 method, u32 argument)
+bool IsPullerAcquire(uint32_t method, uint32_t argument)
 {
     switch (static_cast<BufferMethods>(method))
     {
@@ -833,12 +835,12 @@ bool IsPullerAcquire(u32 method, u32 argument)
 }
 } // namespace
 
-bool DmaPusher::IsAcquireMet(u32 method, u32 argument) const
+bool DmaPusher::IsAcquireMet(uint32_t method, uint32_t argument) const
 {
     const auto reg = [this](BufferMethods register_method) {
-        return front_puller_regs[static_cast<u32>(register_method)];
+        return front_puller_regs[static_cast<uint32_t>(register_method)];
     };
-    const auto semaphore_word = [&](u32 & word) {
+    const auto semaphore_word = [&](uint32_t & word) {
         const GPUVAddr address = (static_cast<GPUVAddr>(reg(BufferMethods::SemaphoreAddressHigh) & 0xFF) << 32) |
                                  reg(BufferMethods::SemaphoreAddressLow);
         if (memory_manager.GetPointer(address) == nullptr)
@@ -849,8 +851,8 @@ bool DmaPusher::IsAcquireMet(u32 method, u32 argument) const
         return true;
     };
     using Operation = SemaphoreOperation;
-    const u32 sequence = reg(BufferMethods::SemaphoreSequencePayload);
-    u32 word{};
+    const uint32_t sequence = reg(BufferMethods::SemaphoreSequencePayload);
+    uint32_t word{};
     switch (static_cast<BufferMethods>(method))
     {
     case BufferMethods::SemaphoreOperation:
@@ -879,17 +881,17 @@ bool DmaPusher::IsAcquireMet(u32 method, u32 argument) const
     }
 }
 
-DmaPusher::BackWrites DmaPusher::PullerWrites(u32 method, std::span<const u32> arguments) const
+DmaPusher::BackWrites DmaPusher::PullerWrites(uint32_t method, std::span<const uint32_t> arguments) const
 {
     // The producer that releases an acquire may have written the entries after it: decode
     // fetches nothing more before the GPU thread ran the acquire
-    if (std::ranges::any_of(arguments, [method](u32 argument) { return IsPullerAcquire(method, argument); }))
+    if (std::ranges::any_of(arguments, [method](uint32_t argument) { return IsPullerAcquire(method, argument); }))
     {
         return {};
     }
     const GPUVAddr semaphore =
-        (GPUVAddr{front_puller_regs[static_cast<u32>(BufferMethods::SemaphoreAddressHigh)]} << 32) |
-        front_puller_regs[static_cast<u32>(BufferMethods::SemaphoreAddressLow)];
+        (GPUVAddr{front_puller_regs[static_cast<uint32_t>(BufferMethods::SemaphoreAddressHigh)]} << 32) |
+        front_puller_regs[static_cast<uint32_t>(BufferMethods::SemaphoreAddressLow)];
     switch (static_cast<BufferMethods>(method))
     {
     case BufferMethods::SemaphoreOperation:
@@ -898,7 +900,7 @@ DmaPusher::BackWrites DmaPusher::PullerWrites(u32 method, std::span<const u32> a
         return {BackWrites::Kind::Range, semaphore, 16};
     }
     case BufferMethods::SemaphoreRelease:
-        return {BackWrites::Kind::Range, semaphore, sizeof(u32)};
+        return {BackWrites::Kind::Range, semaphore, sizeof(uint32_t)};
     case BufferMethods::Nop:
     case BufferMethods::SemaphoreAddressHigh:
     case BufferMethods::SemaphoreAddressLow:
@@ -922,7 +924,7 @@ DmaPusher::BackWrites DmaPusher::PullerWrites(u32 method, std::span<const u32> a
     }
 }
 
-DmaPusher::BackWrites DmaPusher::EngineWrites(u32 subchannel_id, u32 method) const
+DmaPusher::BackWrites DmaPusher::EngineWrites(uint32_t subchannel_id, uint32_t method) const
 {
     if (!subchannels[subchannel_id]->execution_mask[method])
     {
@@ -974,10 +976,10 @@ DmaPusher::BackWrites DmaPusher::CopyWrites() const
     std::memcpy(&regs, front_copy.data(), sizeof(regs));
     const LaunchDMA & launch = regs.launch_dma;
     // A remap writes up to 4 components of up to 4 bytes per element
-    const u32 bytes_per_element = launch.remap_enable != 0
+    const uint32_t bytes_per_element = launch.remap_enable != 0
         ? (regs.remap_const.num_dst_components_minus_one + 1) * (regs.remap_const.component_size_minus_one + 1)
         : 1;
-    const u64 line_bytes = u64{regs.line_length_in} * bytes_per_element;
+    const uint64_t line_bytes = uint64_t{regs.line_length_in} * bytes_per_element;
     const GPUVAddr destination = regs.offset_out;
     BackWrites writes{BackWrites::Kind::Range, destination, 0};
     if (line_bytes == 0 || (launch.multi_line_enable && regs.line_count == 0))
@@ -987,7 +989,7 @@ DmaPusher::BackWrites DmaPusher::CopyWrites() const
     else if (!launch.multi_line_enable)
     {
         // A block linear destination moves the bytes inside their 512 byte GOB
-        constexpr u64 GobSize = 512;
+        constexpr uint64_t GobSize = 512;
         writes.address = destination & ~(GobSize - 1);
         writes.size = Common::AlignUp(destination + line_bytes, GobSize) - writes.address;
     }
@@ -998,8 +1000,8 @@ DmaPusher::BackWrites DmaPusher::CopyWrites() const
             return {};
         }
         // A block linear source writes whole lines back
-        const u64 pitch = static_cast<u32>(regs.pitch_out);
-        writes.size = std::max(u64{regs.line_count - 1} * pitch + line_bytes, u64{regs.line_count} * pitch);
+        const uint64_t pitch = static_cast<uint32_t>(regs.pitch_out);
+        writes.size = std::max(uint64_t{regs.line_count - 1} * pitch + line_bytes, uint64_t{regs.line_count} * pitch);
     }
     else
     {
@@ -1008,9 +1010,9 @@ DmaPusher::BackWrites DmaPusher::CopyWrites() const
         {
             return {};
         }
-        const u64 width_bytes = std::max<u64>(u64{dst.width} * bytes_per_element,
-                                              u64{dst.origin.x} * bytes_per_element + line_bytes);
-        const u32 height = std::max<u32>(dst.height, dst.origin.y + regs.line_count);
+        const uint64_t width_bytes = std::max<uint64_t>(uint64_t{dst.width} * bytes_per_element,
+                                              uint64_t{dst.origin.x} * bytes_per_element + line_bytes);
+        const uint32_t height = std::max<uint32_t>(dst.height, dst.origin.y + regs.line_count);
         writes.size = BlockLinearSize(width_bytes, height, dst.depth, dst.block_size.height,
                                       dst.block_size.depth);
     }
@@ -1043,12 +1045,12 @@ DmaPusher::BackWrites DmaPusher::BlitWrites() const
     }
     // Cover the rectangle too when it leaves the surface
     const auto & args = regs.pixels_from_memory;
-    const u64 width = std::max<s64>(s64{dst.width}, s64{args.dst_x0} + args.dst_width);
-    const u64 height = std::max<s64>(s64{dst.height}, s64{args.dst_y0} + args.dst_height);
-    u64 size;
+    const uint64_t width = std::max<int64_t>(int64_t{dst.width}, int64_t{args.dst_x0} + args.dst_width);
+    const uint64_t height = std::max<int64_t>(int64_t{dst.height}, int64_t{args.dst_y0} + args.dst_height);
+    uint64_t size;
     if (dst.linear == Engines::Fermi2D::MemoryLayout::Pitch)
     {
-        size = u64{dst.pitch} * height * std::max<u32>(dst.depth, 1) + width * 16;
+        size = uint64_t{dst.pitch} * height * std::max<uint32_t>(dst.depth, 1) + width * 16;
     }
     else if (height > 0xFFFFFFFF)
     {
@@ -1057,7 +1059,7 @@ DmaPusher::BackWrites DmaPusher::BlitWrites() const
     else
     {
         // Formats have at most 16 bytes per pixel
-        size = BlockLinearSize(width * 16, static_cast<u32>(height), dst.depth, dst.block_height,
+        size = BlockLinearSize(width * 16, static_cast<uint32_t>(height), dst.depth, dst.block_height,
                                dst.block_depth);
     }
     if (size > MaxDeclaredWrite)
@@ -1067,24 +1069,24 @@ DmaPusher::BackWrites DmaPusher::BlitWrites() const
     return {BackWrites::Kind::Range, dst.Address(), size};
 }
 
-u64 DmaPusher::BlockLinearSize(u64 line_bytes, u32 height, u32 depth, u32 block_height,
-                               u32 block_depth)
+uint64_t DmaPusher::BlockLinearSize(uint64_t line_bytes, uint32_t height, uint32_t depth, uint32_t block_height,
+                               uint32_t block_depth)
 {
     // GOBs are 64 bytes by 8 lines, blocks stack up to 32 GOBs in height and depth. Sizes past
     // MaxDeclaredWrite stop there, without overflow.
-    const u64 gob_lines = u64{8} << std::min<u32>(block_height, 5);
-    const u64 block_depth_size = u64{1} << std::min<u32>(block_depth, 5);
-    const u64 plane = Common::AlignUp(std::min(line_bytes, MaxDeclaredWrite + 1), u64{64}) *
-                      Common::AlignUp(u64{std::max<u32>(height, 1)}, gob_lines);
-    return std::min(plane, MaxDeclaredWrite + 1) * Common::AlignUp(u64{std::max<u32>(depth, 1)}, block_depth_size);
+    const uint64_t gob_lines = uint64_t{8} << std::min<uint32_t>(block_height, 5);
+    const uint64_t block_depth_size = uint64_t{1} << std::min<uint32_t>(block_depth, 5);
+    const uint64_t plane = Common::AlignUp(std::min(line_bytes, MaxDeclaredWrite + 1), uint64_t{64}) *
+                      Common::AlignUp(uint64_t{std::max<uint32_t>(height, 1)}, gob_lines);
+    return std::min(plane, MaxDeclaredWrite + 1) * Common::AlignUp(uint64_t{std::max<uint32_t>(depth, 1)}, block_depth_size);
 }
 
-DmaPusher::BackWrites DmaPusher::UploadWrites(u32 subchannel_id) const
+DmaPusher::BackWrites DmaPusher::UploadWrites(uint32_t subchannel_id) const
 {
     const bool compute = subchannel_type[subchannel_id] == Engines::EngineTypes::KeplerCompute;
-    const std::array<u32, 13> & regs = front_upload[compute ? 0 : 1];
-    const u32 line_length = regs[0];
-    const u32 line_count = regs[1];
+    const std::array<uint32_t, 13> & regs = front_upload[compute ? 0 : 1];
+    const uint32_t line_length = regs[0];
+    const uint32_t line_count = regs[1];
     if (line_length == 0 || line_count == 0)
     {
         return {BackWrites::Kind::Nothing};
@@ -1095,11 +1097,11 @@ DmaPusher::BackWrites DmaPusher::UploadWrites(u32 subchannel_id) const
         return {};
     }
     const GPUVAddr address = (GPUVAddr{regs[2]} << 32) | regs[3];
-    const u64 pitch = regs[4];
-    return {BackWrites::Kind::Range, address, u64{line_count - 1} * pitch + line_length};
+    const uint64_t pitch = regs[4];
+    return {BackWrites::Kind::Range, address, uint64_t{line_count - 1} * pitch + line_length};
 }
 
-void DmaPusher::TrackFrontRegister(u32 subchannel_id, u32 method, u32 argument) const
+void DmaPusher::TrackFrontRegister(uint32_t subchannel_id, uint32_t method, uint32_t argument) const
 {
     switch (subchannel_type[subchannel_id])
     {
@@ -1128,7 +1130,7 @@ void DmaPusher::TrackFrontRegister(u32 subchannel_id, u32 method, u32 argument) 
     }
 }
 
-void DmaPusher::ApplyFrontSink(u32 subchannel_id) const
+void DmaPusher::ApplyFrontSink(uint32_t subchannel_id) const
 {
     // Each subchannel keeps its register writes until its engine runs a method, which applies
     // them to the engine: two subchannels may share one engine
@@ -1138,14 +1140,14 @@ void DmaPusher::ApplyFrontSink(u32 subchannel_id) const
     }
 }
 
-void DmaPusher::UpdateUniformPrefetchAtAcquire(u32 method, u32 argument) const
+void DmaPusher::UpdateUniformPrefetchAtAcquire(uint32_t method, uint32_t argument) const
 {
     if (maxwell3d_engine == nullptr || !IsPullerAcquire(method, argument))
     {
         return;
     }
     const bool queued_work_can_rewrite =
-        method != static_cast<u32>(BufferMethods::SyncpointOperation);
+        method != static_cast<uint32_t>(BufferMethods::SyncpointOperation);
     if (queued_work_can_rewrite)
     {
         DrainMaxwell3D();
@@ -1179,11 +1181,11 @@ void DmaPusher::ResumeUniformPrefetch() const
     maxwell3d_engine->StartUniformPrefetch();
 }
 
-void DmaPusher::FrontSyncpointIncrement(u32 method, u32 argument) const
+void DmaPusher::FrontSyncpointIncrement(uint32_t method, uint32_t argument) const
 {
     Engines::Puller::FenceAction action{};
     action.raw = argument;
-    if (!signals_fences_at_decode || method != static_cast<u32>(BufferMethods::SyncpointOperation) ||
+    if (!signals_fences_at_decode || method != static_cast<uint32_t>(BufferMethods::SyncpointOperation) ||
         action.op != Engines::Puller::FenceOperation::Increment)
     {
         return;
@@ -1191,14 +1193,14 @@ void DmaPusher::FrontSyncpointIncrement(u32 method, u32 argument) const
     gpu.Host1x().GetSyncpointManager().IncrementHostAtDecode(action.syncpoint_id);
 }
 
-void DmaPusher::CallMethod(u32 argument) const
+void DmaPusher::CallMethod(uint32_t argument) const
 {
     if (dma_state.method < non_puller_methods)
     {
         const Engines::Puller::MethodCall method_call{dma_state.method, argument, dma_state.subchannel, dma_state.method_count};
         // Binding changes the subchannels of this decode side, the other puller methods use
         // the rasterizer
-        if (!IsThreaded() || dma_state.method == static_cast<u32>(BufferMethods::BindObject))
+        if (!IsThreaded() || dma_state.method == static_cast<uint32_t>(BufferMethods::BindObject))
         {
             DrainMaxwell3D();
             puller.CallPullerMethod(method_call);
@@ -1275,23 +1277,23 @@ void DmaPusher::CallMethod(u32 argument) const
     }
 }
 
-void DmaPusher::CallMultiMethod(const u32 * base_start, u32 num_methods) const
+void DmaPusher::CallMultiMethod(const uint32_t * base_start, uint32_t num_methods) const
 {
     if (dma_state.method < non_puller_methods)
     {
-        if (!IsThreaded() || dma_state.method == static_cast<u32>(BufferMethods::BindObject))
+        if (!IsThreaded() || dma_state.method == static_cast<uint32_t>(BufferMethods::BindObject))
         {
             DrainMaxwell3D();
             puller.CallMultiMethod(dma_state.method, dma_state.subchannel, base_start, num_methods, dma_state.method_count);
             return;
         }
-        for (u32 i = 0; i < num_methods; ++i)
+        for (uint32_t i = 0; i < num_methods; ++i)
         {
             front_puller_regs[dma_state.method] = base_start[i];
             UpdateUniformPrefetchAtAcquire(dma_state.method, base_start[i]);
             FrontSyncpointIncrement(dma_state.method, base_start[i]);
         }
-        PostBack([this, payload = std::vector<u32>(base_start, base_start + num_methods),
+        PostBack([this, payload = std::vector<uint32_t>(base_start, base_start + num_methods),
                   method = dma_state.method, subchannel_id = dma_state.subchannel,
                   pending = dma_state.method_count, held = std::move(pending_puller)]() {
             for (const Engines::Puller::MethodCall & call : held)
@@ -1299,7 +1301,7 @@ void DmaPusher::CallMultiMethod(const u32 * base_start, u32 num_methods) const
                 puller.CallPullerMethod(call);
             }
             puller.CallMultiMethod(method, subchannel_id, payload.data(),
-                                   static_cast<u32>(payload.size()), pending);
+                                   static_cast<uint32_t>(payload.size()), pending);
         }, PullerWrites(dma_state.method, std::span{base_start, num_methods}));
         pending_puller.clear();
     }
@@ -1323,8 +1325,8 @@ void DmaPusher::CallMultiMethod(const u32 * base_start, u32 num_methods) const
                                     dma_state.method == ComputeInline;
                 PostBack([this, subchannel, sink = std::move(front_sinks[dma_state.subchannel]),
                           segment = dma_state.dma_get + dma_state.dma_word_offset,
-                          payload = reread ? std::vector<u32>{}
-                                           : std::vector<u32>(base_start, base_start + num_methods),
+                          payload = reread ? std::vector<uint32_t>{}
+                                           : std::vector<uint32_t>(base_start, base_start + num_methods),
                           count = num_methods, method = dma_state.method,
                           pending = dma_state.method_count, dispatch = posted_dispatch,
                           reread]() mutable {
@@ -1333,10 +1335,10 @@ void DmaPusher::CallMultiMethod(const u32 * base_start, u32 num_methods) const
                         subchannel->method_sink = std::move(sink);
                         subchannel->ConsumeSink();
                     }
-                    const u32 * data = payload.data();
+                    const uint32_t * data = payload.data();
                     if (reread)
                     {
-                        const std::size_t bytes = std::size_t{count} * sizeof(u32);
+                        const std::size_t bytes = std::size_t{count} * sizeof(uint32_t);
                         subchannel->current_dirty = memory_manager.IsMemoryDirty(segment, bytes);
                         reread_payload.resize_destructive(count);
                         memory_manager.ReadBlockUnsafe(segment, reread_payload.data(), bytes);

@@ -7,7 +7,7 @@
 
 #include "common/bit_field.h"
 #include "yuzu_common/common_funcs.h"
-#include "yuzu_common/common_types.h"
+#include <cstdint>
 #include "common/swap.h"
 #include "common/uuid.h"
 
@@ -29,7 +29,7 @@ enum class SwkbdAppletVersion : u32_le {
     Version524301 = 0x8000D, // 8.0.0+
 };
 
-enum class SwkbdType : u32 {
+enum class SwkbdType : uint32_t {
     Normal,
     NumberPad,
     Qwerty,
@@ -40,35 +40,35 @@ enum class SwkbdType : u32 {
     Korean,
 };
 
-enum class SwkbdInitialCursorPosition : u32 {
+enum class SwkbdInitialCursorPosition : uint32_t {
     Start,
     End,
 };
 
-enum class SwkbdPasswordMode : u32 {
+enum class SwkbdPasswordMode : uint32_t {
     Disabled,
     Enabled,
 };
 
-enum class SwkbdTextDrawType : u32 {
+enum class SwkbdTextDrawType : uint32_t {
     Line,
     Box,
     DownloadCode,
 };
 
-enum class SwkbdResult : u32 {
+enum class SwkbdResult : uint32_t {
     Ok,
     Cancel,
 };
 
-enum class SwkbdTextCheckResult : u32 {
+enum class SwkbdTextCheckResult : uint32_t {
     Success,
     Failure,
     Confirm,
     Silent,
 };
 
-enum class SwkbdState : u32 {
+enum class SwkbdState : uint32_t {
     NotInitialized = 0x0,
     InitializedIsHidden = 0x1,
     InitializedIsAppearing = 0x2,
@@ -76,7 +76,7 @@ enum class SwkbdState : u32 {
     InitializedIsDisappearing = 0x4,
 };
 
-enum class SwkbdRequestCommand : u32 {
+enum class SwkbdRequestCommand : uint32_t {
     Finalize = 0x4,
     SetUserWordInfo = 0x6,
     SetCustomizeDic = 0x7,
@@ -87,7 +87,7 @@ enum class SwkbdRequestCommand : u32 {
     SetMovedCursorV2Flag = 0xE,
 };
 
-enum class SwkbdReplyType : u32 {
+enum class SwkbdReplyType : uint32_t {
     FinishedInitialize = 0x0,
     Default = 0x1,
     ChangedString = 0x2,
@@ -109,16 +109,16 @@ enum class SwkbdReplyType : u32 {
 
 struct SwkbdKeyDisableFlags {
     union {
-        u32 raw{};
+        uint32_t raw{};
 
-        BitField<1, 1, u32> space;
-        BitField<2, 1, u32> at;
-        BitField<3, 1, u32> percent;
-        BitField<4, 1, u32> slash;
-        BitField<5, 1, u32> backslash;
-        BitField<6, 1, u32> numbers;
-        BitField<7, 1, u32> download_code;
-        BitField<8, 1, u32> username;
+        BitField<1, 1, uint32_t> space;
+        BitField<2, 1, uint32_t> at;
+        BitField<3, 1, uint32_t> percent;
+        BitField<4, 1, uint32_t> slash;
+        BitField<5, 1, uint32_t> backslash;
+        BitField<6, 1, uint32_t> numbers;
+        BitField<7, 1, uint32_t> download_code;
+        BitField<8, 1, uint32_t> username;
     };
 };
 static_assert(sizeof(SwkbdKeyDisableFlags) == 0x4, "SwkbdKeyDisableFlags has incorrect size.");
@@ -135,18 +135,18 @@ struct SwkbdConfigCommon {
     std::array<char16_t, MAX_HEADER_TEXT_LENGTH + 1> header_text{};
     std::array<char16_t, MAX_SUB_TEXT_LENGTH + 1> sub_text{};
     std::array<char16_t, MAX_GUIDE_TEXT_LENGTH + 1> guide_text{};
-    u32 max_text_length{};
-    u32 min_text_length{};
+    uint32_t max_text_length{};
+    uint32_t min_text_length{};
     SwkbdPasswordMode password_mode{};
     SwkbdTextDrawType text_draw_type{};
     bool enable_return_button{};
     bool use_utf8{};
     bool use_blur_background{};
     INSERT_PADDING_BYTES(1);
-    u32 initial_string_offset{};
-    u32 initial_string_length{};
-    u32 user_dictionary_offset{};
-    u32 user_dictionary_entries{};
+    uint32_t initial_string_offset{};
+    uint32_t initial_string_length{};
+    uint32_t user_dictionary_offset{};
+    uint32_t user_dictionary_entries{};
     bool use_text_check{};
     INSERT_PADDING_BYTES(3);
 };
@@ -156,7 +156,7 @@ static_assert(sizeof(SwkbdConfigCommon) == 0x3D4, "SwkbdConfigCommon has incorre
 // SwkbdAppletVersion 0x5, 0x10006
 struct SwkbdConfigOld {
     INSERT_PADDING_WORDS(1);
-    VAddr text_check_callback{};
+    uint64_t text_check_callback{};
 };
 static_assert(sizeof(SwkbdConfigOld) == 0x3E0 - sizeof(SwkbdConfigCommon),
               "SwkbdConfigOld has incorrect size.");
@@ -164,17 +164,17 @@ static_assert(sizeof(SwkbdConfigOld) == 0x3E0 - sizeof(SwkbdConfigCommon),
 // SwkbdAppletVersion 0x30007, 0x40008, 0x50009
 struct SwkbdConfigOld2 {
     INSERT_PADDING_WORDS(1);
-    VAddr text_check_callback{};
-    std::array<u32, 8> text_grouping{};
+    uint64_t text_check_callback{};
+    std::array<uint32_t, 8> text_grouping{};
 };
 static_assert(sizeof(SwkbdConfigOld2) == 0x400 - sizeof(SwkbdConfigCommon),
               "SwkbdConfigOld2 has incorrect size.");
 
 // SwkbdAppletVersion 0x6000B, 0x8000D
 struct SwkbdConfigNew {
-    std::array<u32, 8> text_grouping{};
-    std::array<u64, 24> customized_dictionary_set_entries{};
-    u8 total_customized_dictionary_set_entries{};
+    std::array<uint32_t, 8> text_grouping{};
+    std::array<uint64_t, 24> customized_dictionary_set_entries{};
+    uint8_t total_customized_dictionary_set_entries{};
     bool disable_cancel_button{};
     INSERT_PADDING_BYTES(18);
 };
@@ -190,26 +190,26 @@ static_assert(sizeof(SwkbdTextCheck) == 0x7D8, "SwkbdTextCheck has incorrect siz
 
 struct SwkbdCalcArgFlags {
     union {
-        u64 raw{};
+        uint64_t raw{};
 
-        BitField<0, 1, u64> set_initialize_arg;
-        BitField<1, 1, u64> set_volume;
-        BitField<2, 1, u64> appear;
-        BitField<3, 1, u64> set_input_text;
-        BitField<4, 1, u64> set_cursor_position;
-        BitField<5, 1, u64> set_utf8_mode;
-        BitField<6, 1, u64> unset_customize_dic;
-        BitField<7, 1, u64> disappear;
-        BitField<8, 1, u64> unknown;
-        BitField<9, 1, u64> set_key_top_translate_scale;
-        BitField<10, 1, u64> unset_user_word_info;
-        BitField<11, 1, u64> set_disable_hardware_keyboard;
+        BitField<0, 1, uint64_t> set_initialize_arg;
+        BitField<1, 1, uint64_t> set_volume;
+        BitField<2, 1, uint64_t> appear;
+        BitField<3, 1, uint64_t> set_input_text;
+        BitField<4, 1, uint64_t> set_cursor_position;
+        BitField<5, 1, uint64_t> set_utf8_mode;
+        BitField<6, 1, uint64_t> unset_customize_dic;
+        BitField<7, 1, uint64_t> disappear;
+        BitField<8, 1, uint64_t> unknown;
+        BitField<9, 1, uint64_t> set_key_top_translate_scale;
+        BitField<10, 1, uint64_t> unset_user_word_info;
+        BitField<11, 1, uint64_t> set_disable_hardware_keyboard;
     };
 };
 static_assert(sizeof(SwkbdCalcArgFlags) == 0x8, "SwkbdCalcArgFlags has incorrect size.");
 
 struct SwkbdInitializeArg {
-    u32 unknown{};
+    uint32_t unknown{};
     bool library_applet_mode_flag{};
     bool is_above_hos_500{};
     INSERT_PADDING_BYTES(2);
@@ -224,11 +224,11 @@ struct SwkbdAppearArgOld {
     bool use_prediction{};
     bool disable_cancel_button{};
     SwkbdKeyDisableFlags key_disable_flags{};
-    u32 max_text_length{};
-    u32 min_text_length{};
+    uint32_t max_text_length{};
+    uint32_t min_text_length{};
     bool enable_return_button{};
     INSERT_PADDING_BYTES(3);
-    u32 flags{};
+    uint32_t flags{};
     bool is_use_save_data{};
     INSERT_PADDING_BYTES(7);
     Common::UUID user_id{};
@@ -243,22 +243,22 @@ struct SwkbdAppearArgNew {
     bool use_prediction{};
     bool disable_cancel_button{};
     SwkbdKeyDisableFlags key_disable_flags{};
-    u32 max_text_length{};
-    u32 min_text_length{};
+    uint32_t max_text_length{};
+    uint32_t min_text_length{};
     bool enable_return_button{};
     INSERT_PADDING_BYTES(3);
-    u32 flags{};
+    uint32_t flags{};
     bool is_use_save_data{};
     INSERT_PADDING_BYTES(7);
     Common::UUID user_id{};
-    u64 start_sampling_number{};
+    uint64_t start_sampling_number{};
     INSERT_PADDING_WORDS(8);
 };
 static_assert(sizeof(SwkbdAppearArgNew) == 0x70, "SwkbdAppearArg has incorrect size.");
 
 struct SwkbdCalcArgCommon {
-    u32 unknown{};
-    u16 calc_arg_size{};
+    uint32_t unknown{};
+    uint16_t calc_arg_size{};
     INSERT_PADDING_BYTES(2);
     SwkbdCalcArgFlags flags{};
     SwkbdInitializeArg initialize_arg{};
@@ -266,8 +266,8 @@ struct SwkbdCalcArgCommon {
 static_assert(sizeof(SwkbdCalcArgCommon) == 0x18, "SwkbdCalcArgCommon has incorrect size.");
 
 struct SwkbdCalcArgOld {
-    f32 volume{};
-    s32 cursor_position{};
+    float volume{};
+    int32_t cursor_position{};
     SwkbdAppearArgOld appear_arg{};
     std::array<char16_t, 0x1FA> input_text{};
     bool utf8_mode{};
@@ -277,19 +277,19 @@ struct SwkbdCalcArgOld {
     bool key_top_as_floating{};
     bool footer_scalable{};
     bool alpha_enabled_in_input_mode{};
-    u8 input_mode_fade_type{};
+    uint8_t input_mode_fade_type{};
     bool disable_touch{};
     bool disable_hardware_keyboard{};
     INSERT_PADDING_BYTES(8);
-    f32 key_top_scale_x{};
-    f32 key_top_scale_y{};
-    f32 key_top_translate_x{};
-    f32 key_top_translate_y{};
-    f32 key_top_bg_alpha{};
-    f32 footer_bg_alpha{};
-    f32 balloon_scale{};
+    float key_top_scale_x{};
+    float key_top_scale_y{};
+    float key_top_translate_x{};
+    float key_top_translate_y{};
+    float key_top_bg_alpha{};
+    float footer_bg_alpha{};
+    float balloon_scale{};
     INSERT_PADDING_WORDS(4);
-    u8 se_group{};
+    uint8_t se_group{};
     INSERT_PADDING_BYTES(3);
 };
 static_assert(sizeof(SwkbdCalcArgOld) == 0x4A0 - sizeof(SwkbdCalcArgCommon),
@@ -297,8 +297,8 @@ static_assert(sizeof(SwkbdCalcArgOld) == 0x4A0 - sizeof(SwkbdCalcArgCommon),
 
 struct SwkbdCalcArgNew {
     SwkbdAppearArgNew appear_arg{};
-    f32 volume{};
-    s32 cursor_position{};
+    float volume{};
+    int32_t cursor_position{};
     std::array<char16_t, 0x1FA> input_text{};
     bool utf8_mode{};
     INSERT_PADDING_BYTES(1);
@@ -307,19 +307,19 @@ struct SwkbdCalcArgNew {
     bool key_top_as_floating{};
     bool footer_scalable{};
     bool alpha_enabled_in_input_mode{};
-    u8 input_mode_fade_type{};
+    uint8_t input_mode_fade_type{};
     bool disable_touch{};
     bool disable_hardware_keyboard{};
     INSERT_PADDING_BYTES(8);
-    f32 key_top_scale_x{};
-    f32 key_top_scale_y{};
-    f32 key_top_translate_x{};
-    f32 key_top_translate_y{};
-    f32 key_top_bg_alpha{};
-    f32 footer_bg_alpha{};
-    f32 balloon_scale{};
+    float key_top_scale_x{};
+    float key_top_scale_y{};
+    float key_top_translate_x{};
+    float key_top_translate_y{};
+    float key_top_bg_alpha{};
+    float footer_bg_alpha{};
+    float balloon_scale{};
     INSERT_PADDING_WORDS(4);
-    u8 se_group{};
+    uint8_t se_group{};
     INSERT_PADDING_BYTES(3);
     INSERT_PADDING_WORDS(8);
 };
@@ -327,27 +327,27 @@ static_assert(sizeof(SwkbdCalcArgNew) == 0x4E8 - sizeof(SwkbdCalcArgCommon),
               "SwkbdCalcArgNew has incorrect size.");
 
 struct SwkbdChangedStringArg {
-    u32 text_length{};
-    s32 dictionary_start_cursor_position{};
-    s32 dictionary_end_cursor_position{};
-    s32 cursor_position{};
+    uint32_t text_length{};
+    int32_t dictionary_start_cursor_position{};
+    int32_t dictionary_end_cursor_position{};
+    int32_t cursor_position{};
 };
 static_assert(sizeof(SwkbdChangedStringArg) == 0x10, "SwkbdChangedStringArg has incorrect size.");
 
 struct SwkbdMovedCursorArg {
-    u32 text_length{};
-    s32 cursor_position{};
+    uint32_t text_length{};
+    int32_t cursor_position{};
 };
 static_assert(sizeof(SwkbdMovedCursorArg) == 0x8, "SwkbdMovedCursorArg has incorrect size.");
 
 struct SwkbdMovedTabArg {
-    u32 text_length{};
-    s32 cursor_position{};
+    uint32_t text_length{};
+    int32_t cursor_position{};
 };
 static_assert(sizeof(SwkbdMovedTabArg) == 0x8, "SwkbdMovedTabArg has incorrect size.");
 
 struct SwkbdDecidedEnterArg {
-    u32 text_length{};
+    uint32_t text_length{};
 };
 static_assert(sizeof(SwkbdDecidedEnterArg) == 0x4, "SwkbdDecidedEnterArg has incorrect size.");
 

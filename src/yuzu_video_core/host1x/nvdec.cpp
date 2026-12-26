@@ -8,15 +8,15 @@
 namespace Tegra::Host1x {
 
 #define NVDEC_REG_INDEX(field_name)                                                                \
-    (offsetof(NvdecCommon::NvdecRegisters, field_name) / sizeof(u64))
+    (offsetof(NvdecCommon::NvdecRegisters, field_name) / sizeof(uint64_t))
 
 Nvdec::Nvdec(Host1x& host1x_)
     : host1x(host1x_), state{}, codec(std::make_unique<Codec>(host1x, state)) {}
 
 Nvdec::~Nvdec() = default;
 
-void Nvdec::ProcessMethod(u32 method, u32 argument) {
-    state.reg_array[method] = static_cast<u64>(argument) << 8;
+void Nvdec::ProcessMethod(uint32_t method, uint32_t argument) {
+    state.reg_array[method] = static_cast<uint64_t>(argument) << 8;
 
     switch (method) {
     case NVDEC_REG_INDEX(set_codec_id):

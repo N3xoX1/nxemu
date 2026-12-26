@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #pragma once
-#include "yuzu_common/common_types.h"
+#include <cstdint>
 #include "common/cityhash.h"
 #include "yuzu_video_core/shader_profile_codec.h"
 #include "yuzu_video_core/shader_profile_hash.h"
@@ -21,7 +21,7 @@ namespace VideoCommon::ShaderProfile::Journal
 {
 // Local metadata only. Each independently checked frame is committed by its trailing
 // digest. A torn final frame can be discarded without losing preceding sessions.
-using Entry = std::array<u32, 383>; // source feature bits, 278 guest + 104 key words
+using Entry = std::array<uint32_t, 383>; // source feature bits, 278 guest + 104 key words
 struct EntryHash {
     size_t operator()(const Entry& entry) const noexcept {
         return Common::CityHash64(reinterpret_cast<const char*>(entry.data()), sizeof(entry));
@@ -31,21 +31,21 @@ struct EntryHash {
 // without keeping them: 16 bytes instead of 1532. Among the 262144 entries a
 // journal may hold, the odds of a collision are about 2^-93.
 struct Digest {
-    u64 low{}, high{};
+    uint64_t low{}, high{};
     bool operator==(const Digest&) const = default;
 };
 struct DigestHash {
     size_t operator()(const Digest& digest) const noexcept { return digest.low; }
 };
 inline Digest EntryDigest(const Entry& entry) noexcept {
-    const u128 hash = Common::CityHash128(reinterpret_cast<const char*>(entry.data()), sizeof(entry));
+    const std::array<uint64_t, 2> hash = Common::CityHash128(reinterpret_cast<const char*>(entry.data()), sizeof(entry));
     return {hash[0], hash[1]};
 }
-// Each frame holds one written batch: u32 entry count, u32 stored size, the
+// Each frame holds one written batch: uint32_t entry count, uint32_t stored size, the
 // entries (compressed when it saves space) and a SHA-256 of all of it.
 inline constexpr std::string_view Magic = "NXREC003";
 // A compute entry: this flag in word 0, then the 64-byte pipeline key, then zeros.
-inline constexpr u32 ComputeFlag = 0x80000000U;
+inline constexpr uint32_t ComputeFlag = 0x80000000U;
 inline constexpr size_t ComputeWords = 16;
 inline bool IsCompute(const Entry& entry) { return entry[0] == ComputeFlag; }
 inline constexpr size_t EntryBytes = 383 * 4;
@@ -92,7 +92,7 @@ private:
 } // namespace Detail
 inline void PutEntry(std::string& bytes, const Entry& entry)
 {
-    for (u32 word : entry)
+    for (uint32_t word : entry)
         for (unsigned shift = 0; shift != 32; shift += 8)
             bytes.push_back(static_cast<char>(word >> shift));
 }
@@ -105,7 +105,7 @@ inline std::string EncodeBatch(std::span<const Entry> entries)
     const std::string_view stored = packed.empty() ? std::string_view(raw) : std::string_view(packed);
     std::string frame;
     frame.reserve(BatchHeader + stored.size() + BatchDigest);
-    for (u32 value : {static_cast<u32>(entries.size()), static_cast<u32>(stored.size())})
+    for (uint32_t value : {static_cast<uint32_t>(entries.size()), static_cast<uint32_t>(stored.size())})
         for (unsigned shift = 0; shift != 32; shift += 8)
             frame.push_back(static_cast<char>(value >> shift));
     frame += stored;
@@ -144,9 +144,9 @@ ScanResult Scan(const std::filesystem::path & path, Visit && visit)
         Entry entry{};
         for (size_t i = 0; i < entry.size(); ++i)
             for (unsigned j = 0; j != 4; ++j)
-                entry[i] |= u32(static_cast<unsigned char>(bytes[i * 4 + j])) << (j * 8);
+                entry[i] |= uint32_t(static_cast<unsigned char>(bytes[i * 4 + j])) << (j * 8);
         const bool valid = IsCompute(entry)
-            ? std::all_of(entry.begin() + 1 + ComputeWords, entry.end(), [](u32 word) { return word == 0; })
+            ? std::all_of(entry.begin() + 1 + ComputeWords, entry.end(), [](uint32_t word) { return word == 0; })
             : entry[0] <= 127 && entry[1] == 1;
         if (!valid) throw std::runtime_error("Unsupported guest recipe journal ABI");
         visit(entry);
@@ -194,7 +194,7 @@ inline Contents Read(const std::filesystem::path & path)
 }
 struct WriteMetrics
 {
-    u64 frames{}, batches{}, bytes{}, encoding_ns{}, io_ns{}, cpu_ns{}, cpu_samples{}, cpu_cycles{}, cycle_samples{};
+    uint64_t frames{}, batches{}, bytes{}, encoding_ns{}, io_ns{}, cpu_ns{}, cpu_samples{}, cpu_cycles{}, cycle_samples{};
 };
 // Called only by the existing cache serialization worker, never on a draw.
 inline void AppendBatch(const std::filesystem::path& path, std::span<const Entry> entries,
@@ -208,7 +208,7 @@ inline void AppendBatch(const std::filesystem::path& path, std::span<const Entry
     const std::chrono::steady_clock::time_point encode_start = metrics ? std::chrono::steady_clock::now() : std::chrono::steady_clock::time_point{};
     std::string bytes = fresh ? std::string(Magic) : std::string{};
     bytes += EncodeBatch(entries);
-    const u64 encoding_ns = metrics ? std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now()-encode_start).count() : 0;
+    const uint64_t encoding_ns = metrics ? std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now()-encode_start).count() : 0;
     std::ofstream out(path, std::ios::binary | std::ios::app);
     out.write(bytes.data(), bytes.size());
     out.flush(); out.close();

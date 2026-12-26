@@ -6,7 +6,8 @@
 #include <span>
 #include <vector>
 
-#include "yuzu_common/common_types.h"
+#include "yuzu_video_core/address_types.h"
+#include <cstdint>
 #include "yuzu_shader_recompiler/backend/spirv/emit_spirv.h"
 #include "yuzu_shader_recompiler/shader_info.h"
 
@@ -24,7 +25,7 @@ namespace VideoCommon {
 struct PointerWindowRange {
     GPUVAddr gpu_addr{};
     /// Zero for an unused window: it is bound as a null buffer and searched with a zero size
-    u32 size{};
+    uint32_t size{};
 };
 
 struct PointerWindows {
@@ -41,17 +42,17 @@ public:
     /// Every window is aligned down to `alignment` and covers one device-contiguous range, so
     /// the backends bind exactly the range the words describe
     void Build(const Tegra::MemoryManager& gpu_memory, const Tegra::Engines::Maxwell3D& maxwell3d,
-               const StageTables& tables, u32 alignment, PointerWindows& out);
+               const StageTables& tables, uint32_t alignment, PointerWindows& out);
 
 private:
-    std::vector<u64> raw;
+    std::vector<uint64_t> raw;
     std::vector<GPUVAddr> pointers;
     /// What the last build read and made
-    std::vector<u64> last_raw;
+    std::vector<uint64_t> last_raw;
     PointerWindows last_out{};
     const Tegra::MemoryManager* last_memory{};
-    u64 last_generation{};
-    u32 last_alignment{};
+    uint64_t last_generation{};
+    uint32_t last_alignment{};
     bool last_valid{};
 };
 

@@ -12,7 +12,7 @@ KPort::KPort(KernelCore& kernel)
 
 KPort::~KPort() = default;
 
-void KPort::Initialize(s32 max_sessions, bool is_light, uintptr_t name) {
+void KPort::Initialize(int32_t max_sessions, bool is_light, uintptr_t name) {
     // Open a new reference count to the initialized port.
     this->Open();
 

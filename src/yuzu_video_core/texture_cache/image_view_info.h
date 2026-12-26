@@ -20,7 +20,7 @@ using VideoCore::Surface::PixelFormat;
 /// Properties used to determine a image view
 struct ImageViewInfo {
     explicit ImageViewInfo() noexcept = default;
-    explicit ImageViewInfo(const TICEntry& config, s32 base_layer) noexcept;
+    explicit ImageViewInfo(const TICEntry& config, int32_t base_layer) noexcept;
     explicit ImageViewInfo(ImageViewType type, PixelFormat format,
                            SubresourceRange range = {}) noexcept;
 
@@ -40,10 +40,10 @@ struct ImageViewInfo {
     ImageViewType type{};
     PixelFormat format{};
     SubresourceRange range;
-    u8 x_source = static_cast<u8>(SwizzleSource::R);
-    u8 y_source = static_cast<u8>(SwizzleSource::G);
-    u8 z_source = static_cast<u8>(SwizzleSource::B);
-    u8 w_source = static_cast<u8>(SwizzleSource::A);
+    uint8_t x_source = static_cast<uint8_t>(SwizzleSource::R);
+    uint8_t y_source = static_cast<uint8_t>(SwizzleSource::G);
+    uint8_t z_source = static_cast<uint8_t>(SwizzleSource::B);
+    uint8_t w_source = static_cast<uint8_t>(SwizzleSource::A);
 };
 static_assert(std::has_unique_object_representations_v<ImageViewInfo>);
 

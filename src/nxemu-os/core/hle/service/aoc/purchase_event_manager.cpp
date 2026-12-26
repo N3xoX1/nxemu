@@ -38,7 +38,7 @@ Result IPurchaseEventManager::SetDefaultDeliveryTarget(
     R_SUCCEED();
 }
 
-Result IPurchaseEventManager::SetDeliveryTarget(u64 unknown,
+Result IPurchaseEventManager::SetDeliveryTarget(uint64_t unknown,
                                                 InBuffer<BufferAttr_HipcMapAlias> in_buffer) {
     LOG_WARNING(Service_AOC, "(STUBBED) called, unknown={}", unknown);
 

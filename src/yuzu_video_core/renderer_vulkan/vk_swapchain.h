@@ -5,7 +5,7 @@
 
 #include <vector>
 
-#include "yuzu_common/common_types.h"
+#include <cstdint>
 #include "yuzu_video_core/vulkan_common/vulkan_wrapper.h"
 
 namespace Layout {
@@ -19,14 +19,14 @@ class Device;
 class Swapchain {
 public:
     enum class AcquireResult { Acquired, Outdated, RetryLater };
-    explicit Swapchain(VkSurfaceKHR surface, const Device& device, u32 width, u32 height);
+    explicit Swapchain(VkSurfaceKHR surface, const Device& device, uint32_t width, uint32_t height);
     ~Swapchain();
 
     /// Creates (or recreates) the swapchain with a given size.
-    void Create(VkSurfaceKHR surface, u32 width, u32 height);
+    void Create(VkSurfaceKHR surface, uint32_t width, uint32_t height);
 
     /// Acquires an image without blocking the present worker indefinitely.
-    AcquireResult AcquireNextImage(u64 timeout_ns);
+    AcquireResult AcquireNextImage(uint64_t timeout_ns);
 
     /// Presents the rendered image to the swapchain.
     bool Present(VkSemaphore render_semaphore);
@@ -52,7 +52,7 @@ public:
     }
 
     /// Changes each time a swapchain is made
-    u64 GetGeneration() const {
+    uint64_t GetGeneration() const {
         return generation;
     }
 
@@ -103,11 +103,11 @@ public:
         return *render_semaphores[image_index];
     }
 
-    u32 GetWidth() const {
+    uint32_t GetWidth() const {
         return width;
     }
 
-    u32 GetHeight() const {
+    uint32_t GetHeight() const {
         return height;
     }
 
@@ -134,12 +134,12 @@ private:
     std::vector<vk::Semaphore> present_semaphores;
     std::vector<vk::Semaphore> render_semaphores;
 
-    u32 width;
-    u32 height;
+    uint32_t width;
+    uint32_t height;
 
-    u32 image_index{};
-    u32 frame_index{};
-    u64 generation{};
+    uint32_t image_index{};
+    uint32_t frame_index{};
+    uint64_t generation{};
 
     // Known before any swapchain exists: frames can be rendered while the
     // surface cannot hold one yet (for example a window started minimized).

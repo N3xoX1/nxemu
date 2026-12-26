@@ -6,13 +6,15 @@
 #include <array>
 #include <atomic>
 #include <condition_variable>
+#include <functional>
 #include <memory>
 #include <mutex>
 #include <optional>
+#include <span>
 #include <unordered_map>
 
 #include "yuzu_common/common_funcs.h"
-#include "yuzu_common/common_types.h"
+#include <cstdint>
 #include "yuzu_common/thread_worker.h"
 #include "yuzu_shader_recompiler/runtime_info.h"
 #include "yuzu_shader_recompiler/shader_info.h"
@@ -23,6 +25,7 @@
 #include "yuzu_video_core/metal_common/metal_wrapper.h"
 #include "yuzu_video_core/renderer_metal/fixed_pipeline_state.h"
 #include "yuzu_video_core/renderer_metal/mtl_shader_util.h"
+#include "yuzu_video_core/renderer_vulkan/numeric_type_variants.h"
 
 namespace VideoCore {
 class ShaderNotify;
@@ -67,18 +70,18 @@ struct GeometryEmulation {
 
     /// float4s per captured vertex: one per stored generic location, then
     /// gl_Position. Must agree with EmitContext::gs_input_stride.
-    u32 input_stride{};
+    uint32_t input_stride{};
     /// Vertices one input primitive is assembled from.
-    u32 input_vertices{};
+    uint32_t input_vertices{};
     /// float4s per emitted vertex, i.e. GEOMETRY_AS_COMPUTE_OUTPUT_STRIDE.
-    u32 output_stride{};
+    uint32_t output_stride{};
     /// Vertices one thread may emit, i.e. GeometryAsComputeOutputCapacity().
-    u32 output_capacity{};
+    uint32_t output_capacity{};
 
     /// Argument-buffer slots the geometry kernel declares, for the same drift
     /// check the render stages get. (The vertex stage's count is the capture
     /// kernel's, since the passthrough consumes nothing.)
-    u32 geometry_argument_slots{};
+    uint32_t geometry_argument_slots{};
 
     /// Transform feedback capture riding the capture-kernel machinery. When set,
     /// `geometry` is empty and the guest vertex program still runs as the
@@ -88,11 +91,11 @@ struct GeometryEmulation {
     /// Capture-buffer float4 slot per generic location, -1 when the vertex
     /// program does not store it. SPIRV-Cross packs stored generics in
     /// ascending location order, then gl_Position last.
-    std::array<s8, 32> xfb_slot_of_generic{};
-    s8 xfb_position_slot{-1};
+    std::array<int8_t, 32> xfb_slot_of_generic{};
+    int8_t xfb_position_slot{-1};
     /// The guest's capture table, indexed by attribute word.
     std::array<Shader::TransformFeedbackVarying, 256> xfb_varyings{};
-    u32 xfb_varying_count{};
+    uint32_t xfb_varying_count{};
 };
 
 /// IR-level vertex+geometry compute emulation (shared with the Vulkan/MoltenVK
@@ -106,19 +109,19 @@ struct VtgEmulation {
     Shader::VtgVertexBindings vertex_bindings;
     Shader::VtgGeometryBindings geometry_bindings;
     Shader::VtgTopology topology{};
-    u32 vertex_stride{};
-    u32 geometry_stride{};
+    uint32_t vertex_stride{};
+    uint32_t geometry_stride{};
     bool uses_constant_attributes{};
-    u8 constant_binding{};
+    uint8_t constant_binding{};
 
     /// Transform feedback capture directly from the emulated geometry stage's output.
     bool xfb_enabled{};
     Shader::VtgVaryingLayout geometry_layout{};
 
     // Indirect draw capacity sizing & GPU feedback ({requested, truncated}).
-    mutable u64 largest_draw{};
+    mutable uint64_t largest_draw{};
     mutable bool has_largest_draw{};
-    mutable u32 indirect_capacity{};
+    mutable uint32_t indirect_capacity{};
     mutable Owned<MTL::Buffer> feedback_buffer;
 };
 
@@ -163,7 +166,7 @@ public:
         return required_for_draw;
     }
 
-    [[nodiscard]] u64* RecipePrefixPtr() noexcept {
+    [[nodiscard]] uint64_t* RecipePrefixPtr() noexcept {
         return &recipe_prefix;
     }
 
@@ -192,7 +195,7 @@ public:
     /// the shader does not write untouched, but the MSL output struct declares and
     /// zero-fills every output, so such an attachment has to be masked off.
     [[nodiscard]] static bool StoresColor(const FixedPipelineState& key,
-                                          const CompactStageInfo* fragment_info, u32 index);
+                                          const CompactStageInfo* fragment_info, uint32_t index);
 
     /// Whether any stage writes memory other than its attachments: storage buffers, storage
     /// images or global memory. Only such writes need a guest barrier to end the pass.
@@ -224,12 +227,12 @@ public:
 
     /// Precomputed colour attachment write mask (bit i set when write_mask != None and
     /// fragment shader stores output i).
-    [[nodiscard]] u32 WrittenColorAttachments() const noexcept {
+    [[nodiscard]] uint32_t WrittenColorAttachments() const noexcept {
         return written_color_attachments;
     }
 
     /// Precomputed bitmask of enabled vertex buffer binding slots.
-    [[nodiscard]] u32 EnabledVertexSlots() const noexcept {
+    [[nodiscard]] uint32_t EnabledVertexSlots() const noexcept {
         return enabled_vertex_slots;
     }
 
@@ -240,13 +243,64 @@ public:
 
     /// Constant-buffer enable masks, indexed by *Maxwell* stage, for
     /// BufferCache::SetUniformBuffersState.
-    [[nodiscard]] const std::array<u32, VideoCommon::NUM_STAGES>&
+    [[nodiscard]] const std::array<uint32_t, VideoCommon::NUM_STAGES>&
     EnabledUniformBufferMasks() const noexcept {
         return enabled_uniform_buffer_masks;
     }
 
     [[nodiscard]] const VideoCommon::UniformBufferSizes& UniformBufferSizes() const noexcept {
         return uniform_buffer_sizes;
+    }
+
+    using NumericVariantBuilder = std::function<std::unique_ptr<GraphicsPipeline>()>;
+
+    [[nodiscard]] bool HasNumericTypeBindings() const noexcept {
+        return numeric_variants != nullptr;
+    }
+
+    void SetNumericVariantBuilder(NumericVariantBuilder builder) {
+        if (numeric_variants) {
+            numeric_variants->builder = std::move(builder);
+        }
+    }
+
+    void MarkNumericVariant() noexcept {
+        if (numeric_variants) {
+            numeric_variants->is_variant = true;
+        }
+    }
+
+    [[nodiscard]] GraphicsPipeline* ActiveNumericVariant() const noexcept {
+        return numeric_variants ? numeric_variants->active : nullptr;
+    }
+
+    template <typename FormatAt>
+    [[nodiscard]] GraphicsPipeline* ResolveNumericVariant(
+        std::span<const VideoCommon::ImageViewInOut> views, FormatAt&& format_at) {
+        if (!numeric_variants) [[likely]] {
+            return this;
+        }
+        const auto type_at = [&](uint32_t idx, Shader::TextureNumericType expected) noexcept {
+            const VideoCommon::ImageViewId id = views[idx].id;
+            if (id == VideoCommon::NULL_IMAGE_VIEW_ID) {
+                return expected;
+            }
+            return Vulkan::PixelFormatNumericType(format_at(id));
+        };
+        if (numeric_variants->Matches(type_at)) {
+            numeric_variants->active = nullptr;
+            return this;
+        }
+        if (numeric_variants->is_variant || !numeric_variants->builder) {
+            return this;
+        }
+        GraphicsPipeline* const variant =
+            numeric_variants->FindOrBuild(type_at, [&] { return numeric_variants->builder(); });
+        if (!variant || !variant->IsValid()) {
+            return nullptr;
+        }
+        numeric_variants->active = variant;
+        return variant;
     }
 
     [[nodiscard]] const VideoCommon::Bindings::WatchedSlotTable& WatchedSlots() const noexcept {
@@ -269,7 +323,7 @@ public:
         std::vector<VideoCommon::ImageViewInOut> views;
         std::vector<VideoCommon::SamplerId> samplers;
         std::array<size_t, NUM_PIPELINE_STAGES> stage_view_end{};
-        u32 large_desc_count{};
+        uint32_t large_desc_count{};
         bool valid{};
     };
 
@@ -286,12 +340,12 @@ public:
 
     /// Argument-buffer slots SPIRV-Cross emitted for @p stage. Zero when the
     /// stage is absent or binds nothing.
-    [[nodiscard]] u32 ExpectedArgumentSlots(PipelineStage stage) const noexcept {
+    [[nodiscard]] uint32_t ExpectedArgumentSlots(PipelineStage stage) const noexcept {
         return expected_argument_slots[static_cast<size_t>(stage)];
     }
 
     /// DescriptorSet 1 table argument-buffer slots for @p stage. Zero when unused.
-    [[nodiscard]] u32 ExpectedTableArgumentSlots(PipelineStage stage) const noexcept {
+    [[nodiscard]] uint32_t ExpectedTableArgumentSlots(PipelineStage stage) const noexcept {
         return expected_table_argument_slots[static_cast<size_t>(stage)];
     }
 
@@ -320,11 +374,11 @@ public:
         if (!vtg->feedback_buffer) {
             return true;
         }
-        u32* const words = static_cast<u32*>(vtg->feedback_buffer->contents());
+        uint32_t* const words = static_cast<uint32_t*>(vtg->feedback_buffer->contents());
         if (words == nullptr) {
             return false;
         }
-        return std::atomic_ref<u32>(words[1]).load(std::memory_order_relaxed) == 0;
+        return std::atomic_ref<uint32_t>(words[1]).load(std::memory_order_relaxed) == 0;
     }
 
     /// Whether the guest declared a geometry stage this pipeline runs without,
@@ -377,9 +431,9 @@ private:
     // Held as CompactStageInfo rather than full Shader::Info to avoid retaining
     // multi-kilobyte static_vectors per stage on every cached pipeline.
     std::array<std::optional<CompactStageInfo>, NUM_PIPELINE_STAGES> stage_infos{};
-    std::array<u32, NUM_PIPELINE_STAGES> expected_argument_slots{};
-    std::array<u32, NUM_PIPELINE_STAGES> expected_table_argument_slots{};
-    std::array<u32, VideoCommon::NUM_STAGES> enabled_uniform_buffer_masks{};
+    std::array<uint32_t, NUM_PIPELINE_STAGES> expected_argument_slots{};
+    std::array<uint32_t, NUM_PIPELINE_STAGES> expected_table_argument_slots{};
+    std::array<uint32_t, VideoCommon::NUM_STAGES> enabled_uniform_buffer_masks{};
     VideoCommon::UniformBufferSizes uniform_buffer_sizes{};
     bool has_storage_writes{};
     bool has_vertex_storage_writes{};
@@ -388,10 +442,14 @@ private:
     bool vertex_reads_buffers{};
     bool binds_only_uniform_buffers{};
     bool has_stable_bindings{};
-    u32 written_color_attachments{};
-    u32 enabled_vertex_slots{};
+    uint32_t written_color_attachments{};
+    uint32_t enabled_vertex_slots{};
     VideoCommon::Bindings::WatchedSlotTable watched_slots;
     mutable std::unique_ptr<PublishedHandles> published_handles;
+    struct NumericVariants : Vulkan::NumericTypeVariantCache<GraphicsPipeline> {
+        NumericVariantBuilder builder;
+    };
+    std::unique_ptr<NumericVariants> numeric_variants;
 
     Owned<MTL::RenderPipelineState> pipeline_state;
 
@@ -400,7 +458,7 @@ private:
     std::unique_ptr<VtgEmulation> vtg;
     bool dropped_geometry{};
     bool required_for_draw{};
-    u64 recipe_prefix{};
+    uint64_t recipe_prefix{};
     std::shared_ptr<std::string> portable_record_id;
     Owned<MTL::ComputePipelineState> capture_pipeline;
     Owned<MTL::ComputePipelineState> vtg_vertex_pipeline;

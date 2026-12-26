@@ -2,13 +2,13 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 
 #include "common/bit_field.h"
-#include "yuzu_common/common_types.h"
+#include <cstdint>
 #include "yuzu_shader_recompiler/exception.h"
 #include "yuzu_shader_recompiler/frontend/maxwell/translate/impl/impl.h"
 
 namespace Shader::Maxwell {
 namespace {
-enum class Operation : u64 {
+enum class Operation : uint64_t {
     Cos = 0,
     Sin = 1,
     Ex2 = 2,    // Base 2 exponent
@@ -21,16 +21,16 @@ enum class Operation : u64 {
 };
 } // Anonymous namespace
 
-void TranslatorVisitor::MUFU(u64 insn) {
+void TranslatorVisitor::MUFU(uint64_t insn) {
     // MUFU is used to implement a bunch of special functions. See Operation.
     union {
-        u64 raw;
+        uint64_t raw;
         BitField<0, 8, IR::Reg> dest_reg;
         BitField<8, 8, IR::Reg> src_reg;
         BitField<20, 4, Operation> operation;
-        BitField<46, 1, u64> abs;
-        BitField<48, 1, u64> neg;
-        BitField<50, 1, u64> sat;
+        BitField<46, 1, uint64_t> abs;
+        BitField<48, 1, uint64_t> neg;
+        BitField<50, 1, uint64_t> sat;
     } const mufu{insn};
 
     const IR::F32 op_a{ir.FPAbsNeg(F(mufu.src_reg), mufu.abs != 0, mufu.neg != 0)};

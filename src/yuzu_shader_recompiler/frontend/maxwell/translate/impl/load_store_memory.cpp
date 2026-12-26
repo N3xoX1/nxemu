@@ -2,13 +2,13 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 
 #include "common/bit_field.h"
-#include "yuzu_common/common_types.h"
+#include <cstdint>
 #include "yuzu_shader_recompiler/exception.h"
 #include "yuzu_shader_recompiler/frontend/maxwell/translate/impl/impl.h"
 
 namespace Shader::Maxwell {
 namespace {
-enum class LoadSize : u64 {
+enum class LoadSize : uint64_t {
     U8,  // Zero-extend
     S8,  // Sign-extend
     U16, // Zero-extend
@@ -19,7 +19,7 @@ enum class LoadSize : u64 {
     U128, // ???
 };
 
-enum class StoreSize : u64 {
+enum class StoreSize : uint64_t {
     U8,  // Zero-extend
     S8,  // Sign-extend
     U16, // Zero-extend
@@ -30,7 +30,7 @@ enum class StoreSize : u64 {
 };
 
 // See Table 27 in https://docs.nvidia.com/cuda/parallel-thread-execution/index.html
-enum class LoadCache : u64 {
+enum class LoadCache : uint64_t {
     CA, // Cache at all levels, likely to be accessed again
     CG, // Cache at global level (cache in L2 and below, not L1)
     CI, // ???
@@ -38,20 +38,20 @@ enum class LoadCache : u64 {
 };
 
 // See Table 28 in https://docs.nvidia.com/cuda/parallel-thread-execution/index.html
-enum class StoreCache : u64 {
+enum class StoreCache : uint64_t {
     WB, // Cache write-back all coherent levels
     CG, // Cache at global level
     CS, // Cache streaming, likely to be accessed once
     WT, // Cache write-through (to system memory)
 };
 
-IR::U64 Address(TranslatorVisitor& v, u64 insn) {
+IR::U64 Address(TranslatorVisitor& v, uint64_t insn) {
     union {
-        u64 raw;
+        uint64_t raw;
         BitField<8, 8, IR::Reg> addr_reg;
-        BitField<20, 24, s64> addr_offset;
-        BitField<20, 24, u64> rz_addr_offset;
-        BitField<45, 1, u64> e;
+        BitField<20, 24, int64_t> addr_offset;
+        BitField<20, 24, uint64_t> rz_addr_offset;
+        BitField<45, 1, uint64_t> e;
     } const mem{insn};
 
     const IR::U64 address{[&]() -> IR::U64 {
@@ -65,12 +65,12 @@ IR::U64 Address(TranslatorVisitor& v, u64 insn) {
         // Pack two registers to build the 64-bit address
         return v.ir.PackUint2x32(v.ir.CompositeConstruct(v.X(mem.addr_reg), v.X(mem.addr_reg + 1)));
     }()};
-    const u64 addr_offset{[&]() -> u64 {
+    const uint64_t addr_offset{[&]() -> uint64_t {
         if (mem.addr_reg == IR::Reg::RZ) {
             // When RZ is used, the address is an absolute address
-            return static_cast<u64>(mem.rz_addr_offset.Value());
+            return static_cast<uint64_t>(mem.rz_addr_offset.Value());
         } else {
-            return static_cast<u64>(mem.addr_offset.Value());
+            return static_cast<uint64_t>(mem.addr_offset.Value());
         }
     }()};
     // Apply the offset
@@ -78,10 +78,10 @@ IR::U64 Address(TranslatorVisitor& v, u64 insn) {
 }
 } // Anonymous namespace
 
-void TranslatorVisitor::LDG(u64 insn) {
+void TranslatorVisitor::LDG(uint64_t insn) {
     // LDG loads global memory into registers
     union {
-        u64 raw;
+        uint64_t raw;
         BitField<0, 8, IR::Reg> dest_reg;
         BitField<46, 2, LoadCache> cache;
         BitField<48, 3, LoadSize> size;
@@ -132,10 +132,10 @@ void TranslatorVisitor::LDG(u64 insn) {
     }
 }
 
-void TranslatorVisitor::STG(u64 insn) {
+void TranslatorVisitor::STG(uint64_t insn) {
     // STG stores registers into global memory.
     union {
-        u64 raw;
+        uint64_t raw;
         BitField<0, 8, IR::Reg> data_reg;
         BitField<46, 2, StoreCache> cache;
         BitField<48, 3, StoreSize> size;

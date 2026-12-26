@@ -3,7 +3,7 @@
 
 #pragma once
 
-#include "yuzu_common/common_types.h"
+#include <cstdint>
 
 namespace Service::Glue::Time {
 class AlarmWorker;
@@ -13,6 +13,6 @@ public:
     explicit PmStateChangeHandler(AlarmWorker& alarm_worker);
 
     AlarmWorker& m_alarm_worker;
-    s32 m_priority{};
+    int32_t m_priority{};
 };
 } // namespace Service::Glue::Time

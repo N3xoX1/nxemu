@@ -49,9 +49,9 @@ void ChannelSetupCaches<P>::CreateChannel(struct Tegra::Control::ChannelState& c
 
 /// Bind a channel for execution.
 template <class P>
-void ChannelSetupCaches<P>::BindToChannel(s32 id) {
+void ChannelSetupCaches<P>::BindToChannel(int32_t id) {
     std::unique_lock<std::mutex> lk(config_mutex);
-    std::unordered_map<s32, size_t>::iterator it = channel_map.find(id);
+    std::unordered_map<int32_t, size_t>::iterator it = channel_map.find(id);
     ASSERT(it != channel_map.end() && id >= 0);
     current_channel_id = it->second;
     channel_state = &channel_storage[current_channel_id];
@@ -64,9 +64,9 @@ void ChannelSetupCaches<P>::BindToChannel(s32 id) {
 
 /// Erase channel's channel_state.
 template <class P>
-void ChannelSetupCaches<P>::EraseChannel(s32 id) {
+void ChannelSetupCaches<P>::EraseChannel(int32_t id) {
     std::unique_lock<std::mutex> lk(config_mutex);
-    const std::unordered_map<s32, size_t>::iterator it = channel_map.find(id);
+    const std::unordered_map<int32_t, size_t>::iterator it = channel_map.find(id);
     ASSERT(it != channel_map.end() && id >= 0);
     const size_t this_id = it->second;
     OnChannelErase(this_id);

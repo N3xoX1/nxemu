@@ -25,8 +25,8 @@ public:
 private:
     std::unique_ptr<FileSys::Fsa::IDirectory> backend;
 
-    Result Read(Out<s64> out_count, const OutArray<FileSys::DirectoryEntry, BufferAttr_HipcMapAlias> out_entries);
-    Result GetEntryCount(Out<s64> out_count);
+    Result Read(Out<int64_t> out_count, const OutArray<FileSys::DirectoryEntry, BufferAttr_HipcMapAlias> out_entries);
+    Result GetEntryCount(Out<int64_t> out_count);
 };
 
 } // namespace Service::FileSystem

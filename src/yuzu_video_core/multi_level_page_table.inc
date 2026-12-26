@@ -57,10 +57,10 @@ MultiLevelPageTable<BaseAddr>::~MultiLevelPageTable() noexcept {
 }
 
 template <typename BaseAddr>
-void MultiLevelPageTable<BaseAddr>::ReserveRange(u64 start, std::size_t size) {
-    const u64 new_start = start >> first_level_shift;
-    const u64 new_end = (start + size) >> first_level_shift;
-    for (u64 i = new_start; i <= new_end; i++) {
+void MultiLevelPageTable<BaseAddr>::ReserveRange(uint64_t start, std::size_t size) {
+    const uint64_t new_start = start >> first_level_shift;
+    const uint64_t new_end = (start + size) >> first_level_shift;
+    for (uint64_t i = new_start; i <= new_end; i++) {
         if (!first_level_map[i]) {
             AllocateLevel(i);
         }
@@ -68,7 +68,7 @@ void MultiLevelPageTable<BaseAddr>::ReserveRange(u64 start, std::size_t size) {
 }
 
 template <typename BaseAddr>
-void MultiLevelPageTable<BaseAddr>::AllocateLevel(u64 level) {
+void MultiLevelPageTable<BaseAddr>::AllocateLevel(uint64_t level) {
     void* ptr = reinterpret_cast<char *>(base_ptr) + level * first_level_chunk_size;
 #ifdef _WIN32
     void* base{VirtualAlloc(ptr, first_level_chunk_size, MEM_COMMIT, PAGE_READWRITE)};

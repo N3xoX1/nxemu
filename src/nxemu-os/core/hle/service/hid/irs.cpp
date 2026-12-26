@@ -51,7 +51,7 @@ IRS::IRS(Core::System& system_) : ServiceFramework{system_, "irs"} {
     };
     // clang-format on
 
-    u8* raw_shared_memory = system.Kernel().GetIrsSharedMem().GetPointer();
+    uint8_t* raw_shared_memory = system.Kernel().GetIrsSharedMem().GetPointer();
     RegisterHandlers(functions);
     shared_memory = std::construct_at(reinterpret_cast<StatusManager*>(raw_shared_memory));
 
@@ -132,7 +132,7 @@ Result IRS::RunClusteringProcessor(
 Result IRS::RunImageTransferProcessor(
     Core::IrSensor::IrCameraHandle camera_handle, ClientAppletResourceUserId aruid,
     const Core::IrSensor::PackedImageTransferProcessorConfig& processor_config,
-    u64 transfer_memory_size, InCopyHandle<Kernel::KTransferMemory> t_mem) {
+    uint64_t transfer_memory_size, InCopyHandle<Kernel::KTransferMemory> t_mem) {
 
     ASSERT_MSG(t_mem->GetSize() == transfer_memory_size, "t_mem has incorrect size");
 
@@ -202,7 +202,7 @@ Result IRS::GetNpadIrCameraHandle(Out<Core::IrSensor::IrCameraHandle> out_camera
     R_UNLESS(HID::IsNpadIdValid(npad_id), HID::ResultInvalidNpadId);
 
     *out_camera_handle = {
-        .npad_id = static_cast<u8>(HID::NpadIdTypeToIndex(npad_id)),
+        .npad_id = static_cast<uint8_t>(HID::NpadIdTypeToIndex(npad_id)),
         .npad_type = NpadStyleIndex::None,
     };
 
@@ -281,7 +281,7 @@ Result IRS::SetFunctionLevel(Core::IrSensor::IrCameraHandle camera_handle,
 Result IRS::RunImageTransferExProcessor(
     Core::IrSensor::IrCameraHandle camera_handle, ClientAppletResourceUserId aruid,
     const Core::IrSensor::PackedImageTransferProcessorExConfig& processor_config,
-    u64 transfer_memory_size, InCopyHandle<Kernel::KTransferMemory> t_mem) {
+    uint64_t transfer_memory_size, InCopyHandle<Kernel::KTransferMemory> t_mem) {
 
     ASSERT_MSG(t_mem->GetSize() == transfer_memory_size, "t_mem has incorrect size");
 
@@ -349,7 +349,7 @@ Result IRS::ActivateIrsensorWithFunctionLevel(Core::IrSensor::PackedFunctionLeve
 
 Result IRS::IsIrCameraHandleValid(const Core::IrSensor::IrCameraHandle& camera_handle) const {
     if (camera_handle.npad_id >
-        static_cast<u8>(HID::NpadIdTypeToIndex(NpadIdType::Handheld))) {
+        static_cast<uint8_t>(HID::NpadIdTypeToIndex(NpadIdType::Handheld))) {
         return InvalidIrCameraHandle;
     }
     if (camera_handle.npad_type != NpadStyleIndex::None) {
@@ -360,7 +360,7 @@ Result IRS::IsIrCameraHandleValid(const Core::IrSensor::IrCameraHandle& camera_h
 
 Core::IrSensor::DeviceFormat& IRS::GetIrCameraSharedMemoryDeviceEntry(
     const Core::IrSensor::IrCameraHandle& camera_handle) {
-    const auto npad_id_max_index = static_cast<u8>(sizeof(StatusManager::device));
+    const uint8_t npad_id_max_index = static_cast<uint8_t>(sizeof(StatusManager::device));
     ASSERT_MSG(camera_handle.npad_id < npad_id_max_index, "invalid npad_id");
     return shared_memory->device[camera_handle.npad_id];
 }

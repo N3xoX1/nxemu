@@ -12,14 +12,14 @@
 #include "core/hle/service/am/process_holder.h"
 #include "core/hle/service/am/window_system.h"
 #include "common/thread.h"
-#include "yuzu_common/common_types.h"
+#include <cstdint>
 #include "yuzu_common/logging/log.h"
 
 namespace Service::AM {
 
 namespace {
 
-enum class UserDataTag : u32 {
+enum class UserDataTag : uint32_t {
     WakeupEvent,
     AppletProcess,
 };

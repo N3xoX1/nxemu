@@ -17,9 +17,9 @@
 
 namespace Tegra::Control {
 
-ChannelState::ChannelState(s32 bind_id_) : bind_id{bind_id_}, initialized{} {}
+ChannelState::ChannelState(int32_t bind_id_) : bind_id{bind_id_}, initialized{} {}
 
-void ChannelState::Init(GPU& gpu, u64 program_id_, bool signal_fences_at_decode) {
+void ChannelState::Init(GPU& gpu, uint64_t program_id_, bool signal_fences_at_decode) {
     ASSERT(memory_manager);
     program_id = program_id_;
     dma_pusher = std::make_unique<Tegra::DmaPusher>(gpu, *memory_manager, *this);

@@ -9,7 +9,7 @@
 
 #include "common/bit_field.h"
 #include "yuzu_common/common_funcs.h"
-#include "yuzu_common/common_types.h"
+#include <cstdint>
 #include "yuzu_video_core/ir/ir_types.h"
 #include "yuzu_video_core/metal_common/metal_wrapper.h"
 #include "yuzu_video_core/surface.h"
@@ -42,16 +42,16 @@ struct PackedEnum {
 #pragma pack(push, 1)
 struct FixedPipelineState {
     struct VertexAttribute {
-        u32 buffer_index{};
-        u32 offset{};
-        PackedEnum<MTL::VertexFormat, u8> format{MTL::VertexFormatInvalid};
+        uint32_t buffer_index{};
+        uint32_t offset{};
+        PackedEnum<MTL::VertexFormat, uint8_t> format{MTL::VertexFormatInvalid};
 
         [[nodiscard]] bool operator==(const VertexAttribute&) const noexcept = default;
     };
 
     struct VertexBinding {
-        u32 stride{};
-        u32 divisor{};
+        uint32_t stride{};
+        uint32_t divisor{};
         bool instanced{};
         bool enabled{};
 
@@ -59,16 +59,16 @@ struct FixedPipelineState {
     };
 
     struct ColorAttachment {
-        PackedEnum<MTL::PixelFormat, u16> format{MTL::PixelFormatInvalid};
-        PackedEnum<MTL::ColorWriteMask, u8> write_mask{MTL::ColorWriteMaskAll};
+        PackedEnum<MTL::PixelFormat, uint16_t> format{MTL::PixelFormatInvalid};
+        PackedEnum<MTL::ColorWriteMask, uint8_t> write_mask{MTL::ColorWriteMaskAll};
 
         bool blend_enable{};
-        PackedEnum<MTL::BlendFactor, u8> src_rgb{MTL::BlendFactorOne};
-        PackedEnum<MTL::BlendFactor, u8> dst_rgb{MTL::BlendFactorZero};
-        PackedEnum<MTL::BlendOperation, u8> rgb_op{MTL::BlendOperationAdd};
-        PackedEnum<MTL::BlendFactor, u8> src_alpha{MTL::BlendFactorOne};
-        PackedEnum<MTL::BlendFactor, u8> dst_alpha{MTL::BlendFactorZero};
-        PackedEnum<MTL::BlendOperation, u8> alpha_op{MTL::BlendOperationAdd};
+        PackedEnum<MTL::BlendFactor, uint8_t> src_rgb{MTL::BlendFactorOne};
+        PackedEnum<MTL::BlendFactor, uint8_t> dst_rgb{MTL::BlendFactorZero};
+        PackedEnum<MTL::BlendOperation, uint8_t> rgb_op{MTL::BlendOperationAdd};
+        PackedEnum<MTL::BlendFactor, uint8_t> src_alpha{MTL::BlendFactorOne};
+        PackedEnum<MTL::BlendFactor, uint8_t> dst_alpha{MTL::BlendFactorZero};
+        PackedEnum<MTL::BlendOperation, uint8_t> alpha_op{MTL::BlendOperationAdd};
 
         [[nodiscard]] bool operator==(const ColorAttachment&) const noexcept = default;
     };
@@ -77,22 +77,22 @@ struct FixedPipelineState {
     std::array<VertexBinding, MAX_VERTEX_BUFFERS> bindings{};
     std::array<ColorAttachment, MAX_COLOR_ATTACHMENTS> color_attachments{};
 
-    u32 num_color_attachments{};
-    u32 sample_count{1};
-    u32 alpha_test_func{};
-    u32 alpha_test_ref{};
-    u8 dual_source_blend{};
+    uint32_t num_color_attachments{};
+    uint32_t sample_count{1};
+    uint32_t alpha_test_func{};
+    uint32_t alpha_test_ref{};
+    uint8_t dual_source_blend{};
     bool guest_depth_d24{};
     bool d24_frag_depth_equal{};
     bool depth_equal_readonly{};
-    u32 point_size{};
-    std::array<u8, MAX_VERTEX_ATTRIBUTES> attribute_types{};
-    std::array<u8, MAX_COLOR_ATTACHMENTS> color_output_types{};
+    uint32_t point_size{};
+    std::array<uint8_t, MAX_VERTEX_ATTRIBUTES> attribute_types{};
+    std::array<uint8_t, MAX_COLOR_ATTACHMENTS> color_output_types{};
 
-    PackedEnum<MTL::PrimitiveTopologyClass, u8> topology_class{MTL::PrimitiveTopologyClassTriangle};
-    u8 topology{};
+    PackedEnum<MTL::PrimitiveTopologyClass, uint8_t> topology_class{MTL::PrimitiveTopologyClassTriangle};
+    uint8_t topology{};
 
-    u8 constant_binding{};
+    uint8_t constant_binding{};
 
     bool alpha_to_coverage{};
     bool alpha_to_one{};
@@ -103,10 +103,10 @@ struct FixedPipelineState {
     bool force_early_z{};
     bool ndc_minus_one_to_one{};
     bool xfb_enabled{};
-    u8 tessellation_domain{};
-    u8 tessellation_spacing{};
-    u8 tessellation_clockwise{};
-    u8 patch_control_points{};
+    uint8_t tessellation_domain{};
+    uint8_t tessellation_spacing{};
+    uint8_t tessellation_clockwise{};
+    uint8_t patch_control_points{};
 
     /// Single-sample targets cannot represent the 2x2 alpha-to-coverage dither: the
     /// fragment shader emulates it with IGN dithering and host alpha-to-coverage is off.
@@ -127,8 +127,8 @@ static_assert(std::has_unique_object_representations_v<FixedPipelineState>,
 
 struct PipelineAttachments {
     std::array<MTL::PixelFormat, MAX_COLOR_ATTACHMENTS> formats{};
-    u32 num_color{};
-    u32 sample_count{1};
+    uint32_t num_color{};
+    uint32_t sample_count{1};
     MTL::Texture* depth_texture{};
     bool assume_readable_depth_2d{};
 };
@@ -158,8 +158,8 @@ struct DepthStencilState {
         MTL::StencilOperation fail{MTL::StencilOperationKeep};
         MTL::StencilOperation depth_fail{MTL::StencilOperationKeep};
         MTL::StencilOperation pass{MTL::StencilOperationKeep};
-        u32 read_mask{0xFFFFFFFF};
-        u32 write_mask{0xFFFFFFFF};
+        uint32_t read_mask{0xFFFFFFFF};
+        uint32_t write_mask{0xFFFFFFFF};
 
         [[nodiscard]] bool operator==(const StencilFace&) const noexcept = default;
     };

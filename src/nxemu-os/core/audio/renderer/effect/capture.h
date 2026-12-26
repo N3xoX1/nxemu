@@ -7,7 +7,7 @@
 
 #include "nxemu-audio/common/common.h"
 #include "core/audio/renderer/effect/effect_info_base.h"
-#include "yuzu_common/common_types.h"
+#include <cstdint>
 
 namespace AudioCore::Renderer {
 
@@ -59,7 +59,7 @@ public:
      * @param index - Workbuffer index.
      * @return Address of the buffer.
      */
-    CpuAddr GetWorkbuffer(s32 index) override;
+    uint64_t GetWorkbuffer(int32_t index) override;
 };
 
 } // namespace AudioCore::Renderer

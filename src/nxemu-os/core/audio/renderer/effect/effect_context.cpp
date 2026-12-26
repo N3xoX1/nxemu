@@ -5,7 +5,7 @@
 
 namespace AudioCore::Renderer {
 
-void EffectContext::Initialize(std::span<EffectInfoBase> effect_infos_, const u32 effect_count_,
+void EffectContext::Initialize(std::span<EffectInfoBase> effect_infos_, const uint32_t effect_count_,
                                std::span<EffectResultState> result_states_cpu_,
                                std::span<EffectResultState> result_states_dsp_,
                                const size_t dsp_state_count_) {
@@ -16,19 +16,19 @@ void EffectContext::Initialize(std::span<EffectInfoBase> effect_infos_, const u3
     dsp_state_count = dsp_state_count_;
 }
 
-EffectInfoBase& EffectContext::GetInfo(const u32 index) {
+EffectInfoBase& EffectContext::GetInfo(const uint32_t index) {
     return effect_infos[index];
 }
 
-EffectResultState& EffectContext::GetResultState(const u32 index) {
+EffectResultState& EffectContext::GetResultState(const uint32_t index) {
     return result_states_cpu[index];
 }
 
-EffectResultState& EffectContext::GetDspSharedResultState(const u32 index) {
+EffectResultState& EffectContext::GetDspSharedResultState(const uint32_t index) {
     return result_states_dsp[index];
 }
 
-u32 EffectContext::GetCount() const {
+uint32_t EffectContext::GetCount() const {
     return effect_count;
 }
 

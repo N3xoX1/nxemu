@@ -8,17 +8,17 @@
 
 #include "common/bit_field.h"
 #include "yuzu_common/common_funcs.h"
-#include "yuzu_common/common_types.h"
+#include <cstdint>
 
 namespace Shader {
 
-enum class OutputTopology : u32 {
+enum class OutputTopology : uint32_t {
     PointList = 1,
     LineStrip = 6,
     TriangleStrip = 7,
 };
 
-enum class PixelImap : u8 {
+enum class PixelImap : uint8_t {
     Unused = 0,
     Constant = 1,
     Perspective = 2,
@@ -29,42 +29,42 @@ enum class PixelImap : u8 {
 // http://download.nvidia.com/open-gpu-doc/Shader-Program-Header/1/Shader-Program-Header.html
 struct ProgramHeader {
     union {
-        BitField<0, 5, u32> sph_type;
-        BitField<5, 5, u32> version;
-        BitField<10, 4, u32> shader_type;
-        BitField<14, 1, u32> mrt_enable;
-        BitField<15, 1, u32> kills_pixels;
-        BitField<16, 1, u32> does_global_store;
-        BitField<17, 4, u32> sass_version;
-        BitField<21, 2, u32> reserved1;
-        BitField<24, 1, u32> geometry_passthrough;
-        BitField<25, 1, u32> reserved2;
-        BitField<26, 1, u32> does_load_or_store;
-        BitField<27, 1, u32> does_fp64;
-        BitField<28, 4, u32> stream_out_mask;
+        BitField<0, 5, uint32_t> sph_type;
+        BitField<5, 5, uint32_t> version;
+        BitField<10, 4, uint32_t> shader_type;
+        BitField<14, 1, uint32_t> mrt_enable;
+        BitField<15, 1, uint32_t> kills_pixels;
+        BitField<16, 1, uint32_t> does_global_store;
+        BitField<17, 4, uint32_t> sass_version;
+        BitField<21, 2, uint32_t> reserved1;
+        BitField<24, 1, uint32_t> geometry_passthrough;
+        BitField<25, 1, uint32_t> reserved2;
+        BitField<26, 1, uint32_t> does_load_or_store;
+        BitField<27, 1, uint32_t> does_fp64;
+        BitField<28, 4, uint32_t> stream_out_mask;
     } common0;
 
     union {
-        BitField<0, 24, u32> shader_local_memory_low_size;
-        BitField<24, 8, u32> per_patch_attribute_count;
+        BitField<0, 24, uint32_t> shader_local_memory_low_size;
+        BitField<24, 8, uint32_t> per_patch_attribute_count;
     } common1;
 
     union {
-        BitField<0, 24, u32> shader_local_memory_high_size;
-        BitField<24, 8, u32> threads_per_input_primitive;
+        BitField<0, 24, uint32_t> shader_local_memory_high_size;
+        BitField<24, 8, uint32_t> threads_per_input_primitive;
     } common2;
 
     union {
-        BitField<0, 24, u32> shader_local_memory_crs_size;
+        BitField<0, 24, uint32_t> shader_local_memory_crs_size;
         BitField<24, 4, OutputTopology> output_topology;
-        BitField<28, 4, u32> reserved;
+        BitField<28, 4, uint32_t> reserved;
     } common3;
 
     union {
-        BitField<0, 12, u32> max_output_vertices;
-        BitField<12, 8, u32> store_req_start; // NOTE: not used by geometry shaders.
-        BitField<20, 4, u32> reserved;
-        BitField<24, 8, u32> store_req_end; // NOTE: not used by geometry shaders.
+        BitField<0, 12, uint32_t> max_output_vertices;
+        BitField<12, 8, uint32_t> store_req_start; // NOTE: not used by geometry shaders.
+        BitField<20, 4, uint32_t> reserved;
+        BitField<24, 8, uint32_t> store_req_end; // NOTE: not used by geometry shaders.
     } common4;
 
     union {
@@ -72,59 +72,59 @@ struct ProgramHeader {
             INSERT_PADDING_BYTES_NOINIT(3); // ImapSystemValuesA
 
             union {
-                BitField<0, 1, u8> primitive_array_id;
-                BitField<1, 1, u8> rt_array_index;
-                BitField<2, 1, u8> viewport_index;
-                BitField<3, 1, u8> point_size;
-                BitField<4, 1, u8> position_x;
-                BitField<5, 1, u8> position_y;
-                BitField<6, 1, u8> position_z;
-                BitField<7, 1, u8> position_w;
-                u8 raw;
+                BitField<0, 1, uint8_t> primitive_array_id;
+                BitField<1, 1, uint8_t> rt_array_index;
+                BitField<2, 1, uint8_t> viewport_index;
+                BitField<3, 1, uint8_t> point_size;
+                BitField<4, 1, uint8_t> position_x;
+                BitField<5, 1, uint8_t> position_y;
+                BitField<6, 1, uint8_t> position_z;
+                BitField<7, 1, uint8_t> position_w;
+                uint8_t raw;
             } imap_systemb;
 
-            std::array<u8, 16> imap_generic_vector;
+            std::array<uint8_t, 16> imap_generic_vector;
 
             INSERT_PADDING_BYTES_NOINIT(2); // ImapColor
             union {
-                BitField<0, 8, u16> clip_distances;
-                BitField<8, 1, u16> point_sprite_s;
-                BitField<9, 1, u16> point_sprite_t;
-                BitField<10, 1, u16> fog_coordinate;
-                BitField<12, 1, u16> tessellation_eval_point_u;
-                BitField<13, 1, u16> tessellation_eval_point_v;
-                BitField<14, 1, u16> instance_id;
-                BitField<15, 1, u16> vertex_id;
+                BitField<0, 8, uint16_t> clip_distances;
+                BitField<8, 1, uint16_t> point_sprite_s;
+                BitField<9, 1, uint16_t> point_sprite_t;
+                BitField<10, 1, uint16_t> fog_coordinate;
+                BitField<12, 1, uint16_t> tessellation_eval_point_u;
+                BitField<13, 1, uint16_t> tessellation_eval_point_v;
+                BitField<14, 1, uint16_t> instance_id;
+                BitField<15, 1, uint16_t> vertex_id;
             };
             INSERT_PADDING_BYTES_NOINIT(5); // ImapFixedFncTexture[10]
             INSERT_PADDING_BYTES_NOINIT(1); // ImapReserved
             INSERT_PADDING_BYTES_NOINIT(3); // OmapSystemValuesA
 
             union {
-                BitField<0, 1, u8> primitive_array_id;
-                BitField<1, 1, u8> rt_array_index;
-                BitField<2, 1, u8> viewport_index;
-                BitField<3, 1, u8> point_size;
-                BitField<4, 1, u8> position_x;
-                BitField<5, 1, u8> position_y;
-                BitField<6, 1, u8> position_z;
-                BitField<7, 1, u8> position_w;
-                u8 raw;
+                BitField<0, 1, uint8_t> primitive_array_id;
+                BitField<1, 1, uint8_t> rt_array_index;
+                BitField<2, 1, uint8_t> viewport_index;
+                BitField<3, 1, uint8_t> point_size;
+                BitField<4, 1, uint8_t> position_x;
+                BitField<5, 1, uint8_t> position_y;
+                BitField<6, 1, uint8_t> position_z;
+                BitField<7, 1, uint8_t> position_w;
+                uint8_t raw;
             } omap_systemb;
 
-            std::array<u8, 16> omap_generic_vector;
+            std::array<uint8_t, 16> omap_generic_vector;
 
             INSERT_PADDING_BYTES_NOINIT(2); // OmapColor
 
             union {
-                BitField<0, 8, u16> clip_distances;
-                BitField<8, 1, u16> point_sprite_s;
-                BitField<9, 1, u16> point_sprite_t;
-                BitField<10, 1, u16> fog_coordinate;
-                BitField<12, 1, u16> tessellation_eval_point_u;
-                BitField<13, 1, u16> tessellation_eval_point_v;
-                BitField<14, 1, u16> instance_id;
-                BitField<15, 1, u16> vertex_id;
+                BitField<0, 8, uint16_t> clip_distances;
+                BitField<8, 1, uint16_t> point_sprite_s;
+                BitField<9, 1, uint16_t> point_sprite_t;
+                BitField<10, 1, uint16_t> fog_coordinate;
+                BitField<12, 1, uint16_t> tessellation_eval_point_u;
+                BitField<13, 1, uint16_t> tessellation_eval_point_v;
+                BitField<14, 1, uint16_t> instance_id;
+                BitField<15, 1, uint16_t> vertex_id;
             } omap_systemc;
 
             INSERT_PADDING_BYTES_NOINIT(5); // OmapFixedFncTexture[10]
@@ -155,17 +155,17 @@ struct ProgramHeader {
             INSERT_PADDING_BYTES_NOINIT(3); // ImapSystemValuesA
 
             union {
-                BitField<0, 1, u8> primitive_array_id;
-                BitField<1, 1, u8> rt_array_index;
-                BitField<2, 1, u8> viewport_index;
-                BitField<3, 1, u8> point_size;
-                BitField<4, 1, u8> position_x;
-                BitField<5, 1, u8> position_y;
-                BitField<6, 1, u8> position_z;
-                BitField<7, 1, u8> position_w;
-                BitField<0, 4, u8> first;
-                BitField<4, 4, u8> position;
-                u8 raw;
+                BitField<0, 1, uint8_t> primitive_array_id;
+                BitField<1, 1, uint8_t> rt_array_index;
+                BitField<2, 1, uint8_t> viewport_index;
+                BitField<3, 1, uint8_t> point_size;
+                BitField<4, 1, uint8_t> position_x;
+                BitField<5, 1, uint8_t> position_y;
+                BitField<6, 1, uint8_t> position_z;
+                BitField<7, 1, uint8_t> position_w;
+                BitField<0, 4, uint8_t> first;
+                BitField<4, 4, uint8_t> position;
+                uint8_t raw;
             } imap_systemb;
 
             union {
@@ -173,7 +173,7 @@ struct ProgramHeader {
                 BitField<2, 2, PixelImap> y;
                 BitField<4, 2, PixelImap> z;
                 BitField<6, 2, PixelImap> w;
-                u8 raw;
+                uint8_t raw;
             } imap_generic_vector[32];
 
             INSERT_PADDING_BYTES_NOINIT(2);  // ImapColor
@@ -182,25 +182,25 @@ struct ProgramHeader {
             INSERT_PADDING_BYTES_NOINIT(2);  // ImapReserved
 
             struct {
-                u32 target;
+                uint32_t target;
                 union {
-                    BitField<0, 1, u32> sample_mask;
-                    BitField<1, 1, u32> depth;
-                    BitField<2, 30, u32> reserved;
+                    BitField<0, 1, uint32_t> sample_mask;
+                    BitField<1, 1, uint32_t> depth;
+                    BitField<2, 30, uint32_t> reserved;
                 };
             } omap;
 
-            [[nodiscard]] std::array<bool, 4> EnabledOutputComponents(u32 rt) const noexcept {
-                const u32 bits{omap.target >> (rt * 4)};
+            [[nodiscard]] std::array<bool, 4> EnabledOutputComponents(uint32_t rt) const noexcept {
+                const uint32_t bits{omap.target >> (rt * 4)};
                 return {(bits & 1) != 0, (bits & 2) != 0, (bits & 4) != 0, (bits & 8) != 0};
             }
 
-            [[nodiscard]] bool HasOutputComponents(u32 rt) const noexcept {
-                const u32 bits{omap.target >> (rt * 4)};
+            [[nodiscard]] bool HasOutputComponents(uint32_t rt) const noexcept {
+                const uint32_t bits{omap.target >> (rt * 4)};
                 return (bits & 0xf) != 0;
             }
 
-            [[nodiscard]] std::array<PixelImap, 4> GenericInputMap(u32 attribute) const {
+            [[nodiscard]] std::array<PixelImap, 4> GenericInputMap(uint32_t attribute) const {
                 const auto& vector{imap_generic_vector[attribute]};
                 return {vector.x, vector.y, vector.z, vector.w};
             }
@@ -210,12 +210,12 @@ struct ProgramHeader {
             }
         } ps;
 
-        std::array<u32, 0xf> raw;
+        std::array<uint32_t, 0xf> raw;
     };
 
-    [[nodiscard]] u64 LocalMemorySize() const noexcept {
-        return static_cast<u64>(common1.shader_local_memory_low_size) |
-               (static_cast<u64>(common2.shader_local_memory_high_size) << 24);
+    [[nodiscard]] uint64_t LocalMemorySize() const noexcept {
+        return static_cast<uint64_t>(common1.shader_local_memory_low_size) |
+               (static_cast<uint64_t>(common2.shader_local_memory_high_size) << 24);
     }
 };
 static_assert(sizeof(ProgramHeader) == 0x50, "Incorrect structure size");

@@ -14,7 +14,7 @@
 
 #include <nxemu-module-spec/cpu.h>
 #include "common/intrusive_list.h"
-#include "yuzu_common/common_types.h"
+#include <cstdint>
 #include "yuzu_common/common_funcs.h"
 
 #include "common/intrusive_red_black_tree.h"
@@ -58,7 +58,7 @@ class KThreadQueue;
 
 using KThreadFunction = KProcessAddress;
 
-enum class ThreadType : u32
+enum class ThreadType : uint32_t
 {
     Main = 0,
     Kernel = 1,
@@ -68,7 +68,7 @@ enum class ThreadType : u32
 };
 DECLARE_ENUM_FLAG_OPERATORS(ThreadType);
 
-enum class SuspendType : u32
+enum class SuspendType : uint32_t
 {
     Process = 0,
     Thread = 1,
@@ -82,7 +82,7 @@ enum class SuspendType : u32
     Count,
 };
 
-enum class ThreadState : u16
+enum class ThreadState : uint16_t
 {
     Initialized = 0,
     Waiting = 1,
@@ -104,13 +104,13 @@ enum class ThreadState : u16
 };
 DECLARE_ENUM_FLAG_OPERATORS(ThreadState);
 
-enum class DpcFlag : u32
+enum class DpcFlag : uint32_t
 {
     Terminating = (1 << 0),
     Terminated = (1 << 1),
 };
 
-enum class ThreadWaitReasonForDebugging : u32
+enum class ThreadWaitReasonForDebugging : uint32_t
 {
     None,            ///< Thread is not waiting
     Sleep,           ///< Thread is waiting due to a SleepThread SVC
@@ -121,7 +121,7 @@ enum class ThreadWaitReasonForDebugging : u32
     Suspended,       ///< Thread is waiting due to process suspension
 };
 
-enum class StepState : u32
+enum class StepState : uint32_t
 {
     NotStepping,   ///< Thread is not currently stepping
     StepPending,   ///< Thread will step when next scheduled
@@ -133,7 +133,7 @@ KThread * GetCurrentThreadPointer(KernelCore & kernel);
 KThread & GetCurrentThread(KernelCore & kernel);
 KProcess * GetCurrentProcessPointer(KernelCore & kernel);
 KProcess & GetCurrentProcess(KernelCore & kernel);
-s32 GetCurrentCoreId(KernelCore & kernel);
+int32_t GetCurrentCoreId(KernelCore & kernel);
 Core::Memory::Memory & GetCurrentMemory(KernelCore & kernel);
 
 class KThread final :
@@ -149,12 +149,12 @@ private:
     friend class KProcess;
 
 public:
-    static constexpr s32 DefaultThreadPriority = 44;
+    static constexpr int32_t DefaultThreadPriority = 44;
     // Owned by this fiber, including suspension and migration between host threads.
     Core::Timing::HleExecutionTime hle_execution;
     // Serialized by the scheduler lock; dies with the actor instead of leaving
     // an entry indexed by a monotonically increasing thread id.
-    u64 hle_available_time{};
+    uint64_t hle_available_time{};
     void SuspendHleExecution() {
         if (hle_execution.IsCollecting())
             hle_execution.Suspend(Core::Timing::ReadNativeThreadTimeNs());
@@ -164,8 +164,8 @@ public:
             hle_execution.Resume(Core::Timing::ReadNativeThreadTimeNs());
     }
 
-    static constexpr s32 IdleThreadPriority = Svc::LowestThreadPriority + 1;
-    static constexpr s32 DummyThreadPriority = Svc::LowestThreadPriority + 2;
+    static constexpr int32_t IdleThreadPriority = Svc::LowestThreadPriority + 1;
+    static constexpr int32_t DummyThreadPriority = Svc::LowestThreadPriority + 2;
 
     explicit KThread(KernelCore & kernel);
     ~KThread() override;
@@ -177,7 +177,7 @@ public:
      * Gets the thread's current priority
      * @return The current thread's priority
      */
-    s32 GetPriority() const
+    int32_t GetPriority() const
     {
         return m_priority;
     }
@@ -186,7 +186,7 @@ public:
      * Sets the thread's current priority.
      * @param priority The new priority.
      */
-    void SetPriority(s32 value)
+    void SetPriority(int32_t value)
     {
         m_priority = value;
     }
@@ -195,7 +195,7 @@ public:
      * Gets the thread's nominal priority.
      * @return The current thread's nominal priority.
      */
-    s32 GetBasePriority() const
+    int32_t GetBasePriority() const
     {
         return m_base_priority;
     }
@@ -204,7 +204,7 @@ public:
      * Gets the thread's thread ID
      * @return The thread's ID
      */
-    u64 GetThreadId() const
+    uint64_t GetThreadId() const
     {
         return m_thread_id;
     }
@@ -217,7 +217,7 @@ public:
         }
     }
 
-    void SetBasePriority(s32 value);
+    void SetBasePriority(int32_t value);
 
     Result Run();
 
@@ -227,7 +227,7 @@ public:
 
     ThreadState RequestTerminate();
 
-    u32 GetSuspendFlags() const
+    uint32_t GetSuspendFlags() const
     {
         return m_suspend_allowed_flags & m_suspend_request_flags;
     }
@@ -240,7 +240,7 @@ public:
     bool IsSuspendRequested(SuspendType type) const
     {
         return (m_suspend_request_flags &
-                (1U << (static_cast<u32>(ThreadState::SuspendShift) + static_cast<u32>(type)))) !=
+                (1U << (static_cast<uint32_t>(ThreadState::SuspendShift) + static_cast<uint32_t>(type)))) !=
                0;
     }
 
@@ -259,12 +259,12 @@ public:
 
     void Continue();
 
-    constexpr void SetSyncedIndex(s32 index)
+    constexpr void SetSyncedIndex(int32_t index)
     {
         m_synced_index = index;
     }
 
-    constexpr s32 GetSyncedIndex() const
+    constexpr int32_t GetSyncedIndex() const
     {
         return m_synced_index;
     }
@@ -292,7 +292,7 @@ public:
      * Returns the value of the TPIDR_EL0 Read/Write system register for this thread.
      * @returns The value of the TPIDR_EL0 register.
      */
-    u64 GetTpidrEl0() const
+    uint64_t GetTpidrEl0() const
     {
         return m_thread_context.tpidr;
     }
@@ -339,43 +339,43 @@ public:
         m_step_state = state;
     }
 
-    s64 GetLastScheduledTick() const
+    int64_t GetLastScheduledTick() const
     {
         return m_last_scheduled_tick;
     }
 
-    void SetLastScheduledTick(s64 tick)
+    void SetLastScheduledTick(int64_t tick)
     {
         m_last_scheduled_tick = tick;
     }
 
-    void AddCpuTime(s32 core_id, s64 amount)
+    void AddCpuTime(int32_t core_id, int64_t amount)
     {
         m_cpu_time += amount;
         // TODO(bunnei): Debug kernels track per-core tick counts. Should we?
     }
 
-    s64 GetCpuTime() const
+    int64_t GetCpuTime() const
     {
         return m_cpu_time;
     }
 
-    s32 GetActiveCore() const
+    int32_t GetActiveCore() const
     {
         return m_core_id;
     }
 
-    void SetActiveCore(s32 core)
+    void SetActiveCore(int32_t core)
     {
         m_core_id = core;
     }
 
-    s32 GetCurrentCore() const
+    int32_t GetCurrentCore() const
     {
         return m_current_core_id;
     }
 
-    void SetCurrentCore(s32 core)
+    void SetCurrentCore(int32_t core)
     {
         m_current_core_id = core;
     }
@@ -403,7 +403,7 @@ public:
                 Svc::ArgumentHandleCountMax};
     }
 
-    u16 GetUserDisableCount() const;
+    uint16_t GetUserDisableCount() const;
     void SetInterruptFlag();
     void ClearInterruptFlag();
 
@@ -414,22 +414,22 @@ public:
         return m_physical_affinity_mask;
     }
 
-    Result GetCoreMask(s32 * out_ideal_core, u64 * out_affinity_mask);
+    Result GetCoreMask(int32_t * out_ideal_core, uint64_t * out_affinity_mask);
 
-    Result GetPhysicalCoreMask(s32 * out_ideal_core, u64 * out_affinity_mask);
+    Result GetPhysicalCoreMask(int32_t * out_ideal_core, uint64_t * out_affinity_mask);
 
-    Result SetCoreMask(s32 cpu_core_id, u64 v_affinity_mask);
+    Result SetCoreMask(int32_t cpu_core_id, uint64_t v_affinity_mask);
 
     Result SetActivity(Svc::ThreadActivity activity);
 
-    Result Sleep(s64 timeout);
+    Result Sleep(int64_t timeout);
 
-    s64 GetYieldScheduleCount() const
+    int64_t GetYieldScheduleCount() const
     {
         return m_schedule_count;
     }
 
-    void SetYieldScheduleCount(s64 count)
+    void SetYieldScheduleCount(int64_t count)
     {
         m_schedule_count = count;
     }
@@ -461,11 +461,11 @@ public:
         m_cancellable = false;
     }
 
-    u32 * GetLightSessionData() const
+    uint32_t * GetLightSessionData() const
     {
         return m_light_ipc_data;
     }
-    void SetLightSessionData(u32 * data)
+    void SetLightSessionData(uint32_t * data)
     {
         m_light_ipc_data = data;
     }
@@ -475,7 +475,7 @@ public:
         return m_termination_requested || GetRawState() == ThreadState::Terminated;
     }
 
-    u64 GetId() const override
+    uint64_t GetId() const override
     {
         return this->GetThreadId();
     }
@@ -502,31 +502,31 @@ public:
 
     static Result InitializeDummyThread(KThread * thread, KProcess * owner);
 
-    static Result InitializeMainThread(Core::System & system, KThread * thread, s32 virt_core);
+    static Result InitializeMainThread(Core::System & system, KThread * thread, int32_t virt_core);
 
-    static Result InitializeIdleThread(Core::System & system, KThread * thread, s32 virt_core);
+    static Result InitializeIdleThread(Core::System & system, KThread * thread, int32_t virt_core);
 
     static Result InitializeHighPriorityThread(Core::System & system, KThread * thread,
-                                               KThreadFunction func, uintptr_t arg, s32 virt_core);
+                                               KThreadFunction func, uintptr_t arg, int32_t virt_core);
 
     static Result InitializeUserThread(Core::System & system, KThread * thread, KThreadFunction func,
-                                       uintptr_t arg, KProcessAddress user_stack_top, s32 prio,
-                                       s32 virt_core, KProcess * owner);
+                                       uintptr_t arg, KProcessAddress user_stack_top, int32_t prio,
+                                       int32_t virt_core, KProcess * owner);
 
     static Result InitializeServiceThread(Core::System & system, KThread * thread,
-                                          std::function<void()> && thread_func, s32 prio,
-                                          s32 virt_core, KProcess * owner);
+                                          std::function<void()> && thread_func, int32_t prio,
+                                          int32_t virt_core, KProcess * owner);
 
 public:
     struct StackParameters
     {
-        u8 svc_permission[0x10];
-        std::atomic<u8> dpc_flags;
-        u8 current_svc_id;
+        uint8_t svc_permission[0x10];
+        std::atomic<uint8_t> dpc_flags;
+        uint8_t current_svc_id;
         bool is_calling_svc;
         bool is_in_exception_handler;
         bool is_pinned;
-        s32 disable_count;
+        int32_t disable_count;
         KThread * cur_thread;
     };
 
@@ -573,17 +573,17 @@ public:
         KThread * m_next{};
     };
 
-    QueueEntry & GetPriorityQueueEntry(s32 core)
+    QueueEntry & GetPriorityQueueEntry(int32_t core)
     {
         return m_per_core_priority_queue_entry[core];
     }
 
-    const QueueEntry & GetPriorityQueueEntry(s32 core) const
+    const QueueEntry & GetPriorityQueueEntry(int32_t core) const
     {
         return m_per_core_priority_queue_entry[core];
     }
 
-    s32 GetDisableDispatchCount() const
+    int32_t GetDisableDispatchCount() const
     {
         return this->GetStackParameters().disable_count;
     }
@@ -600,7 +600,7 @@ public:
         this->GetStackParameters().disable_count--;
     }
 
-    void Pin(s32 current_core);
+    void Pin(int32_t current_core);
 
     void Unpin();
 
@@ -634,23 +634,23 @@ public:
         return this->GetStackParameters().is_calling_svc;
     }
 
-    u8 GetSvcId() const
+    uint8_t GetSvcId() const
     {
         return this->GetStackParameters().current_svc_id;
     }
 
     void RegisterDpc(DpcFlag flag)
     {
-        this->GetStackParameters().dpc_flags |= static_cast<u8>(flag);
+        this->GetStackParameters().dpc_flags |= static_cast<uint8_t>(flag);
     }
 
     void ClearDpc(DpcFlag flag)
     {
-        this->GetStackParameters().dpc_flags = static_cast<u8>(
-            this->GetStackParameters().dpc_flags & ~static_cast<u8>(flag));
+        this->GetStackParameters().dpc_flags = static_cast<uint8_t>(
+            this->GetStackParameters().dpc_flags & ~static_cast<uint8_t>(flag));
     }
 
-    u8 GetDpc() const
+    uint8_t GetDpc() const
     {
         return this->GetStackParameters().dpc_flags;
     }
@@ -705,7 +705,7 @@ public:
         return m_address_key;
     }
 
-    u32 GetAddressKeyValue() const
+    uint32_t GetAddressKeyValue() const
     {
         return m_address_key_value;
     }
@@ -721,7 +721,7 @@ public:
     // to cope with arbitrary host pointers making their way
     // into things.
 
-    void SetUserAddressKey(KProcessAddress key, u32 val)
+    void SetUserAddressKey(KProcessAddress key, uint32_t val)
     {
         ASSERT(m_waiting_lock_info == nullptr);
         m_address_key = key;
@@ -742,22 +742,22 @@ public:
     }
 
     void BeginWait(KThreadQueue * queue);
-    u64 GetWaitGeneration() const { return m_wait_generation; }
+    uint64_t GetWaitGeneration() const { return m_wait_generation; }
     void NotifyAvailable(KSynchronizationObject * signaled_object, Result wait_result);
     void EndWait(Result wait_result);
     void CancelWait(Result wait_result, bool cancel_timer_task);
 
-    s32 GetNumKernelWaiters() const
+    int32_t GetNumKernelWaiters() const
     {
         return m_num_kernel_waiters;
     }
 
-    u64 GetConditionVariableKey() const
+    uint64_t GetConditionVariableKey() const
     {
         return m_condvar_key;
     }
 
-    u64 GetAddressArbiterKey() const
+    uint64_t GetAddressArbiterKey() const
     {
         return m_condvar_key;
     }
@@ -804,15 +804,15 @@ private:
     {
         struct RedBlackKeyType
         {
-            u64 cv_key{};
-            s32 priority{};
+            uint64_t cv_key{};
+            int32_t priority{};
 
-            constexpr u64 GetConditionVariableKey() const
+            constexpr uint64_t GetConditionVariableKey() const
             {
                 return cv_key;
             }
 
-            constexpr s32 GetPriority() const
+            constexpr int32_t GetPriority() const
             {
                 return priority;
             }
@@ -822,8 +822,8 @@ private:
             requires(std::same_as<T, KThread> || std::same_as<T, RedBlackKeyType>)
         static constexpr int Compare(const T & lhs, const KThread & rhs)
         {
-            const u64 l_key = lhs.GetConditionVariableKey();
-            const u64 r_key = rhs.GetConditionVariableKey();
+            const uint64_t l_key = lhs.GetConditionVariableKey();
+            const uint64_t r_key = rhs.GetConditionVariableKey();
 
             if (l_key < r_key)
             {
@@ -849,17 +849,17 @@ private:
     void StartTermination();
     void FinishTermination();
 
-    void IncreaseBasePriority(s32 priority);
+    void IncreaseBasePriority(int32_t priority);
 
-    Result Initialize(KThreadFunction func, uintptr_t arg, KProcessAddress user_stack_top, s32 prio, s32 virt_core, KProcess * owner, ThreadType type);
+    Result Initialize(KThreadFunction func, uintptr_t arg, KProcessAddress user_stack_top, int32_t prio, int32_t virt_core, KProcess * owner, ThreadType type);
 
-    static Result InitializeThread(KThread * thread, KThreadFunction func, uintptr_t arg, KProcessAddress user_stack_top, s32 prio, s32 core, KProcess * owner, ThreadType type, std::function<void()> && init_func);
+    static Result InitializeThread(KThread * thread, KThreadFunction func, uintptr_t arg, KProcessAddress user_stack_top, int32_t prio, int32_t core, KProcess * owner, ThreadType type, std::function<void()> && init_func);
 
     // For core KThread implementation
     CpuThreadContext m_thread_context{};
     Common::IntrusiveListNode m_process_list_node;
     Common::IntrusiveRedBlackTreeNode m_condvar_arbiter_tree_node{};
-    s32 m_priority{};
+    int32_t m_priority{};
     using ConditionVariableThreadTreeTraits = Common::IntrusiveRedBlackTreeMemberTraitsDeferredAssert<&KThread::m_condvar_arbiter_tree_node>;
     using ConditionVariableThreadTree = ConditionVariableThreadTreeTraits::TreeType<ConditionVariableComparator>;
 
@@ -868,9 +868,9 @@ private:
     {
         struct RedBlackKeyType
         {
-            s32 m_priority;
+            int32_t m_priority;
 
-            constexpr s32 GetPriority() const
+            constexpr int32_t GetPriority() const
             {
                 return m_priority;
             }
@@ -971,7 +971,7 @@ public:
         {
             return m_owner;
         }
-        u32 GetWaiterCount() const
+        uint32_t GetWaiterCount() const
         {
             return m_waiter_count;
         }
@@ -980,7 +980,7 @@ public:
         LockWithPriorityInheritanceThreadTree m_tree{};
         KProcessAddress m_address_key{};
         KThread * m_owner{};
-        u32 m_waiter_count{};
+        uint32_t m_waiter_count{};
         bool m_is_kernel_address_key{};
     };
 
@@ -1001,40 +1001,40 @@ private:
     using LockWithPriorityInheritanceInfoList = Common::IntrusiveListBaseTraits<LockWithPriorityInheritanceInfo>::ListType;
 
     ConditionVariableThreadTree * m_condvar_tree{};
-    u64 m_condvar_key{};
-    u64 m_virtual_affinity_mask{};
+    uint64_t m_condvar_key{};
+    uint64_t m_virtual_affinity_mask{};
     KAffinityMask m_physical_affinity_mask{};
-    u64 m_thread_id{};
-    std::atomic<s64> m_cpu_time{};
+    uint64_t m_thread_id{};
+    std::atomic<int64_t> m_cpu_time{};
     KProcessAddress m_address_key{};
     KProcess * m_parent{};
     KVirtualAddress m_kernel_stack_top{};
-    u32 * m_light_ipc_data{};
+    uint32_t * m_light_ipc_data{};
     KProcessAddress m_tls_address{};
     KLightLock m_activity_pause_lock;
     SyncObjectBuffer m_sync_object_buffer{};
-    s64 m_schedule_count{};
-    s64 m_last_scheduled_tick{};
+    int64_t m_schedule_count{};
+    int64_t m_last_scheduled_tick{};
     std::array<QueueEntry, Hardware::NUM_CPU_CORES> m_per_core_priority_queue_entry{};
-    u64 m_wait_generation{}; // Protected by the scheduler lock.
+    uint64_t m_wait_generation{}; // Protected by the scheduler lock.
     KThreadQueue * m_wait_queue{};
     LockWithPriorityInheritanceInfoList m_held_lock_info_list{};
     LockWithPriorityInheritanceInfo * m_waiting_lock_info{};
     WaiterList m_pinned_waiter_list{};
-    u32 m_address_key_value{};
-    u32 m_suspend_request_flags{};
-    u32 m_suspend_allowed_flags{};
-    s32 m_synced_index{};
+    uint32_t m_address_key_value{};
+    uint32_t m_suspend_request_flags{};
+    uint32_t m_suspend_allowed_flags{};
+    int32_t m_synced_index{};
     Result m_wait_result{ResultSuccess};
-    s32 m_base_priority{};
-    s32 m_physical_ideal_core_id{};
-    s32 m_virtual_ideal_core_id{};
-    s32 m_num_kernel_waiters{};
-    s32 m_current_core_id{};
-    s32 m_core_id{};
+    int32_t m_base_priority{};
+    int32_t m_physical_ideal_core_id{};
+    int32_t m_virtual_ideal_core_id{};
+    int32_t m_num_kernel_waiters{};
+    int32_t m_current_core_id{};
+    int32_t m_core_id{};
     KAffinityMask m_original_physical_affinity_mask{};
-    s32 m_original_physical_ideal_core_id{};
-    s32 m_num_core_migration_disables{};
+    int32_t m_original_physical_ideal_core_id{};
+    int32_t m_num_core_migration_disables{};
     std::atomic<ThreadState> m_thread_state{};
     std::atomic<bool> m_termination_requested{};
     bool m_wait_cancelled{};
@@ -1042,7 +1042,7 @@ private:
     bool m_signaled{};
     bool m_initialized{};
     bool m_debug_attached{};
-    s8 m_priority_inheritance_count{};
+    int8_t m_priority_inheritance_count{};
     bool m_resource_limit_release_hint{};
     bool m_is_kernel_address_key{};
     StackParameters m_stack_parameters{};
@@ -1068,7 +1068,7 @@ public:
     using ConditionVariableThreadTreeType = ConditionVariableThreadTree;
 
     void SetConditionVariable(ConditionVariableThreadTree * tree, KProcessAddress address,
-                              u64 cv_key, u32 value)
+                              uint64_t cv_key, uint32_t value)
     {
         ASSERT(m_waiting_lock_info == nullptr);
         m_condvar_tree = tree;
@@ -1088,7 +1088,7 @@ public:
         return m_condvar_tree != nullptr;
     }
 
-    void SetAddressArbiter(ConditionVariableThreadTree * tree, u64 address)
+    void SetAddressArbiter(ConditionVariableThreadTree * tree, uint64_t address)
     {
         ASSERT(m_waiting_lock_info == nullptr);
         m_condvar_tree = tree;

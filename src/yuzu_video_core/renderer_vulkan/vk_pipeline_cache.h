@@ -15,7 +15,7 @@
 #include <unordered_set>
 #include <vector>
 
-#include "yuzu_common/common_types.h"
+#include <cstdint>
 #include "yuzu_common/thread_worker.h"
 #include "yuzu_shader_recompiler/frontend/ir/basic_block.h"
 #include "yuzu_video_core/ir/compute_command.h"
@@ -56,12 +56,12 @@ namespace Vulkan {
 using Maxwell = Tegra::Engines::Maxwell3D::Regs;
 
 struct ComputePipelineCacheKey {
-    u64 unique_hash;
-    u32 shared_memory_size;
-    std::array<u32, 3> workgroup_size;
-    std::array<u32, 8> cbuf_sizes;
-    u32 texture_table_size;
-    u32 reserved;
+    uint64_t unique_hash;
+    uint32_t shared_memory_size;
+    std::array<uint32_t, 3> workgroup_size;
+    std::array<uint32_t, 8> cbuf_sizes;
+    uint32_t texture_table_size;
+    uint32_t reserved;
 
     size_t Hash() const noexcept;
 
@@ -157,7 +157,7 @@ public:
         return guest_recipe_probe != nullptr || guest_recipe_recorder != nullptr;
     }
 
-    void LoadDiskResources(u64 title_id, std::stop_token stop_loading,
+    void LoadDiskResources(uint64_t title_id, std::stop_token stop_loading,
                            const VideoCore::DiskResourceLoadCallback& callback, std::string_view content_identity = {}, std::string_view game_path = {}, std::string_view game_context = {}, VideoCore::ShaderImportRequest* import = nullptr);
 
 private:
@@ -192,7 +192,7 @@ private:
     bool CheckSyntheticCompute(const VideoCommon::IR::ComputeCommand& command,
                                const ComputePipelineCacheKey& key, const ShaderInfo* shader);
     void StoreObservedRecord(std::string key, std::vector<std::string> environments);
-    void CountSynthetic(const char* mismatch, u64 key_hash);
+    void CountSynthetic(const char* mismatch, uint64_t key_hash);
     void AssociateForeignRecord(std::string record_id);
     static ComputePipelineCacheKey WithoutSizes(ComputePipelineCacheKey key);
 
@@ -227,7 +227,11 @@ private:
     std::unique_ptr<GraphicsPipeline> CreateGraphicsPipeline(
         ShaderPools& pools, const GraphicsPipelineCacheKey& key,
         std::span<Shader::Environment* const> envs, PipelineStatistics* statistics,
-        bool build_in_parallel, const std::function<bool()>* skip_build = nullptr);
+        bool build_in_parallel, const std::function<bool()>* skip_build = nullptr,
+        bool is_numeric_variant = false);
+
+    std::unique_ptr<GraphicsPipeline> BuildGraphicsNumericVariant(
+        const GraphicsPipelineCacheKey& key);
 
     std::unique_ptr<ComputePipeline> CreateComputePipeline(
         const VideoCommon::IR::ComputeCommand& command, const ComputePipelineCacheKey& key,
@@ -237,13 +241,17 @@ private:
                                                            const ComputePipelineCacheKey& key,
                                                            Shader::Environment& env,
                                                            PipelineStatistics* statistics,
-                                                           bool build_in_parallel);
+                                                           bool build_in_parallel,
+                                                           bool is_numeric_variant = false);
+
+    std::unique_ptr<ComputePipeline> BuildComputeNumericVariant(
+        const ComputePipelineCacheKey& key, const VideoCommon::IR::ComputeCommand& command);
 
     void SerializeVulkanPipelineCache(const std::filesystem::path& filename,
-                                      const vk::PipelineCache& pipeline_cache, u32 cache_version);
+                                      const vk::PipelineCache& pipeline_cache, uint32_t cache_version);
 
     vk::PipelineCache LoadVulkanPipelineCache(const std::filesystem::path& filename,
-                                              u32 expected_cache_version);
+                                              uint32_t expected_cache_version);
 
     const Device& device;
     Scheduler& scheduler;
@@ -274,7 +282,7 @@ private:
     const Tegra::Engines::Maxwell3D* fast_lookup_engine{};
     VideoCommon::IR::Topology fast_lookup_topology{};
     bool fast_lookup_host_draw_parameters{};
-    u64 fast_lookup_revision{};
+    uint64_t fast_lookup_revision{};
     // Channel and draw inputs of the last FixedPipelineState refresh, to skip rebuilding it when
     // only shaders changed
     const Tegra::Engines::Maxwell3D* fixed_state_engine{};
@@ -300,7 +308,7 @@ private:
     ForeignGraphicsMap foreign_graphics;
     ForeignComputeMap foreign_compute;
     VideoCommon::ShaderProfile::ProgramEquivalence program_equivalence;
-    u64 cross_version_accepted{},cross_version_rejected{};
+    uint64_t cross_version_accepted{},cross_version_rejected{};
     // Pipelines built from synthetic records keep their stored environments, with the questions their
     // translation asked, until their first draw. Graphics pipelines are known by object: aliases of other keys
     // (HLE and topology twins, narrower sizes) share them.
@@ -322,8 +330,8 @@ private:
     // Replaced synthetic pipelines stay alive: transitions of other pipelines may still point to them.
     std::vector<std::shared_ptr<GraphicsPipeline>> retired_graphics;
     std::vector<std::unique_ptr<ComputePipeline>> retired_compute;
-    u64 synthetic_confirmed{}, synthetic_replaced{};
-    std::map<std::string, u64> synthetic_mismatches;
+    uint64_t synthetic_confirmed{}, synthetic_replaced{};
+    std::map<std::string, uint64_t> synthetic_mismatches;
 
     ShaderPools main_pools;
 

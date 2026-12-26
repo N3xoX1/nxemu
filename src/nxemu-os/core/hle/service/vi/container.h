@@ -42,40 +42,40 @@ public:
 
     Result GetBinderDriver(std::shared_ptr<Nvnflinger::IHOSBinderDriver>* out_binder_driver);
     Result GetLayerProducerHandle(std::shared_ptr<android::BufferQueueProducer>* out_producer,
-                                  u64 layer_id);
+                                  uint64_t layer_id);
 
-    Result OpenDisplay(u64* out_display_id, const DisplayName& display_name);
-    Result CloseDisplay(u64 display_id);
+    Result OpenDisplay(uint64_t* out_display_id, const DisplayName& display_name);
+    Result CloseDisplay(uint64_t display_id);
 
     // Managed layers are created by the interaction between am and ommdisp
     // on behalf of an applet. Their lifetime ends with the lifetime of the
     // applet's ISelfController.
-    Result CreateManagedLayer(u64* out_layer_id, u64 display_id, u64 owner_aruid);
-    Result DestroyManagedLayer(u64 layer_id);
-    Result OpenLayer(s32* out_producer_binder_id, u64 layer_id, u64 aruid);
-    Result CloseLayer(u64 layer_id);
+    Result CreateManagedLayer(uint64_t* out_layer_id, uint64_t display_id, uint64_t owner_aruid);
+    Result DestroyManagedLayer(uint64_t layer_id);
+    Result OpenLayer(int32_t* out_producer_binder_id, uint64_t layer_id, uint64_t aruid);
+    Result CloseLayer(uint64_t layer_id);
 
     // Stray layers are created by non-applet sysmodules. Their lifetime ends
     // with the lifetime of the IApplicationDisplayService which created them.
-    Result CreateStrayLayer(s32* out_producer_binder_id, u64* out_layer_id, u64 display_id);
-    Result DestroyStrayLayer(u64 layer_id);
+    Result CreateStrayLayer(int32_t* out_producer_binder_id, uint64_t* out_layer_id, uint64_t display_id);
+    Result DestroyStrayLayer(uint64_t layer_id);
 
-    Result SetLayerVisibility(u64 layer_id, bool visible);
-    Result SetLayerBlending(u64 layer_id, bool enabled);
-    Result SetLayerZIndex(u64 layer_id, s32 z_index);
-    Result GetLayerZIndex(u64 layer_id, s32* out_z_index);
+    Result SetLayerVisibility(uint64_t layer_id, bool visible);
+    Result SetLayerBlending(uint64_t layer_id, bool enabled);
+    Result SetLayerZIndex(uint64_t layer_id, int32_t z_index);
+    Result GetLayerZIndex(uint64_t layer_id, int32_t* out_z_index);
 
-    void LinkVsyncEvent(u64 display_id, Event* event);
-    void UnlinkVsyncEvent(u64 display_id, Event* event);
+    void LinkVsyncEvent(uint64_t display_id, Event* event);
+    void UnlinkVsyncEvent(uint64_t display_id, Event* event);
 
 private:
-    Result CreateLayerLocked(u64* out_layer_id, u64 display_id, u64 owner_aruid);
-    Result DestroyLayerLocked(u64 layer_id);
-    Result OpenLayerLocked(s32* out_producer_binder_id, u64 layer_id, u64 aruid);
-    Result CloseLayerLocked(u64 layer_id);
+    Result CreateLayerLocked(uint64_t* out_layer_id, uint64_t display_id, uint64_t owner_aruid);
+    Result DestroyLayerLocked(uint64_t layer_id);
+    Result OpenLayerLocked(int32_t* out_producer_binder_id, uint64_t layer_id, uint64_t aruid);
+    Result CloseLayerLocked(uint64_t layer_id);
 
 public:
-    bool ComposeOnDisplay(s32* out_swap_interval, f32* out_compose_speed_scale, u64 display_id);
+    bool ComposeOnDisplay(int32_t* out_swap_interval, float* out_compose_speed_scale, uint64_t display_id);
 
 private:
     std::mutex m_lock{};

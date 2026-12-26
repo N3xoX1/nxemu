@@ -15,7 +15,6 @@
 #include <vector>
 
 #include "common/bit_cast.h"
-#include "yuzu_common/common_types.h"
 #include "yuzu_shader_recompiler/frontend/ir/basic_block.h"
 #include "yuzu_shader_recompiler/frontend/ir/opcodes.h"
 #include "yuzu_shader_recompiler/frontend/ir/program.h"
@@ -286,8 +285,8 @@ bool IsCseEligible(const IR::Inst& inst, bool allow_input_attr) noexcept {
 }
 
 struct ValKey {
-    u64 bits;
-    u32 tag; // 0 = SSA inst ptr, else 1 + static_cast<u32>(IR::Type)
+    uint64_t bits;
+    uint32_t tag; // 0 = SSA inst ptr, else 1 + static_cast<uint32_t>(IR::Type)
 
     bool operator<(const ValKey& o) const noexcept {
         return tag != o.tag ? tag < o.tag : bits < o.bits;
@@ -309,7 +308,7 @@ bool EncodeValue(const IR::Value& raw, ValKey& out) noexcept {
         return true;
     }
     const IR::Type ty = v.Type();
-    out.tag = 1u + static_cast<u32>(ty);
+    out.tag = 1u + static_cast<uint32_t>(ty);
     switch (ty) {
     case IR::Type::U1:
         out.bits = v.U1() ? 1u : 0u;
@@ -324,25 +323,25 @@ bool EncodeValue(const IR::Value& raw, ValKey& out) noexcept {
         out.bits = v.U32();
         return true;
     case IR::Type::F32:
-        out.bits = Common::BitCast<u32>(v.F32());
+        out.bits = Common::BitCast<uint32_t>(v.F32());
         return true;
     case IR::Type::U64:
         out.bits = v.U64();
         return true;
     case IR::Type::F64:
-        out.bits = Common::BitCast<u64>(v.F64());
+        out.bits = Common::BitCast<uint64_t>(v.F64());
         return true;
     case IR::Type::Reg:
-        out.bits = static_cast<u64>(v.Reg());
+        out.bits = static_cast<uint64_t>(v.Reg());
         return true;
     case IR::Type::Pred:
-        out.bits = static_cast<u64>(v.Pred());
+        out.bits = static_cast<uint64_t>(v.Pred());
         return true;
     case IR::Type::Attribute:
-        out.bits = static_cast<u64>(v.Attribute());
+        out.bits = static_cast<uint64_t>(v.Attribute());
         return true;
     case IR::Type::Patch:
-        out.bits = static_cast<u64>(v.Patch());
+        out.bits = static_cast<uint64_t>(v.Patch());
         return true;
     default:
         return false;
@@ -350,7 +349,7 @@ bool EncodeValue(const IR::Value& raw, ValKey& out) noexcept {
 }
 
 // Returns false when an argument cannot be shared, such as an undefined value.
-bool HashExpression(const IR::Inst& inst, u32& hash) noexcept {
+bool HashExpression(const IR::Inst& inst, uint32_t& hash) noexcept {
     std::array<ValKey, 5> args;
     const std::size_t num_args = inst.NumArgs();
     if (num_args > args.size()) {
@@ -365,23 +364,23 @@ bool HashExpression(const IR::Inst& inst, u32& hash) noexcept {
     if (num_args == 2 && args[1] < args[0] && IsCommutativeCseOpcode(op)) {
         std::swap(args[0], args[1]);
     }
-    u64 h = static_cast<u64>(op) * 0x9e3779b97f4a7c15ULL;
-    h ^= (static_cast<u64>(inst.Flags<u32>()) << 16) ^ num_args;
+    uint64_t h = static_cast<uint64_t>(op) * 0x9e3779b97f4a7c15ULL;
+    h ^= (static_cast<uint64_t>(inst.Flags<uint32_t>()) << 16) ^ num_args;
     for (std::size_t i = 0; i < num_args; ++i) {
         h ^= args[i].bits + 0x9e3779b97f4a7c15ULL + (h << 6) + (h >> 2);
-        h ^= static_cast<u64>(args[i].tag) * 0xbf58476d1ce4e5b9ULL;
+        h ^= static_cast<uint64_t>(args[i].tag) * 0xbf58476d1ce4e5b9ULL;
     }
     h ^= h >> 30;
     h *= 0xbf58476d1ce4e5b9ULL;
     h ^= h >> 27;
-    hash = static_cast<u32>(h);
+    hash = static_cast<uint32_t>(h);
     return true;
 }
 
 // Both instructions passed HashExpression. Immediates compare by bits, so NaNs match themselves
 // and the two zeros stay distinct.
 bool SameExpression(const IR::Inst& a, const IR::Inst& b) {
-    if (a.GetOpcode() != b.GetOpcode() || a.Flags<u32>() != b.Flags<u32>()) {
+    if (a.GetOpcode() != b.GetOpcode() || a.Flags<uint32_t>() != b.Flags<uint32_t>()) {
         return false;
     }
     const auto same = [&](std::size_t i, std::size_t j) {
@@ -417,7 +416,7 @@ public:
             entries.clear();
         }
         if (heads.capacity() > kMaxRetained) {
-            std::vector<u32>{}.swap(heads);
+            std::vector<uint32_t>{}.swap(heads);
         }
     }
 
@@ -425,16 +424,16 @@ public:
         return entries.size();
     }
 
-    IR::Inst* FindOrInsert(u32 hash, IR::Inst* inst) {
-        u32& head = heads[hash & (heads.size() - 1)];
-        for (u32 index = head; index != 0; index = entries[index - 1].previous) {
+    IR::Inst* FindOrInsert(uint32_t hash, IR::Inst* inst) {
+        uint32_t& head = heads[hash & (heads.size() - 1)];
+        for (uint32_t index = head; index != 0; index = entries[index - 1].previous) {
             const Entry& entry = entries[index - 1];
             if (entry.hash == hash && SameExpression(*entry.inst, *inst)) {
                 return entry.inst;
             }
         }
         entries.push_back({inst, hash, head});
-        head = static_cast<u32>(entries.size());
+        head = static_cast<uint32_t>(entries.size());
         return nullptr;
     }
 
@@ -449,11 +448,11 @@ public:
 private:
     struct Entry {
         IR::Inst* inst;
-        u32 hash;
-        u32 previous;
+        uint32_t hash;
+        uint32_t previous;
     };
     std::vector<Entry> entries;
-    std::vector<u32> heads;
+    std::vector<uint32_t> heads;
 };
 
 bool ProcessBlock(IR::Block* block, ExpressionTable& table, bool allow_input_attr) {
@@ -463,7 +462,7 @@ bool ProcessBlock(IR::Block* block, ExpressionTable& table, bool allow_input_att
         if (!IsCseEligible(inst, allow_input_attr)) {
             continue;
         }
-        u32 hash;
+        uint32_t hash;
         if (!HashExpression(inst, hash)) {
             continue;
         }
@@ -512,22 +511,22 @@ void SsaCsePass(IR::Program& program) {
 
     // Deep linear shaders must not consume the compiler thread's call stack.
     struct Frame {
-        u32 block;
+        uint32_t block;
         std::size_t mark;
-        u32 next_child;
-        u32 end_child;
+        uint32_t next_child;
+        uint32_t end_child;
     };
     std::vector<Frame> stack;
     stack.reserve(dom.rpo_blocks.size());
     bool mutated{false};
-    const auto enter = [&](u32 index) {
+    const auto enter = [&](uint32_t index) {
         stack.push_back({index, table.Mark(), dom.dom_child_offsets[index],
                          dom.dom_child_offsets[index + 1u]});
         if (ProcessBlock(dom.rpo_blocks[index], table, allow_input_attr)) {
             mutated = true;
         }
     };
-    for (const u32 root : dom.roots) {
+    for (const uint32_t root : dom.roots) {
         enter(root);
         while (!stack.empty()) {
             Frame& frame = stack.back();

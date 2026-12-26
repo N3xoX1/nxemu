@@ -3,12 +3,13 @@
 
 #pragma once
 
-#include "yuzu_common/common_types.h"
+#include <cstddef>
+#include <cstdint>
 
 namespace Kernel {
 
 struct KAddressSpaceInfo final {
-    enum class Type : u32 {
+    enum class Type : uint32_t {
         MapSmall = 0,
         MapLarge = 1,
         Map39Bit = 2,

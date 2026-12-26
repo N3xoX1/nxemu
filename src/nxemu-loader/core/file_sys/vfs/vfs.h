@@ -17,6 +17,8 @@
 
 namespace FileSys {
 
+class SaveTransaction;
+
 // An enumeration representing what can be at the end of a path in a VfsFilesystem
 enum class VfsEntryType {
     None,
@@ -283,6 +285,9 @@ public:
 
     // Returns the full path of this directory as a string, recursively
     virtual std::string GetFullPath() const;
+
+    // The save data this directory belongs to, whose changes wait for a commit. Null for the others.
+    virtual std::shared_ptr<SaveTransaction> GetSaveTransaction() const;
 };
 
 // A convenience partial-implementation of VfsDirectory that stubs out methods that should only work

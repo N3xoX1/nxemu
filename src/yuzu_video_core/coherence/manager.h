@@ -30,6 +30,7 @@
 #include "common/alignment.h"
 #include "common/range_sets.h"
 #include "yuzu_video_core/buffer_cache/gpu_modified_ranges.h"
+#include "yuzu_video_core/coherence/guest_readbacks.h"
 #include "yuzu_video_core/coherence/physical_dependencies.h"
 #include "yuzu_video_core/gpu_write_history.h"
 
@@ -321,6 +322,11 @@ public:
     }
     [[nodiscard]] std::uint64_t ComputeWriteEpoch() const noexcept {
         return m_compute_writes->Epoch();
+    }
+
+    /// What the caches wrote back to guest memory, for the copies that others keep of it.
+    [[nodiscard]] GuestReadbacks& Readbacks() noexcept {
+        return m_guest_readbacks;
     }
 
     [[nodiscard]] bool AnyGpuModifiedDevicePages(std::uint64_t device_addr,
@@ -742,6 +748,8 @@ private:
     std::unique_ptr<GpuWriteHistory<>> m_gpu_write_history;
     std::unique_ptr<ComputeWriteHistory> m_compute_writes;
     std::unique_ptr<AtomicPageBits<>> m_gpu_modified_device_pages;
+
+    GuestReadbacks m_guest_readbacks;
 
     // Wave R2: Unified buffer GPU-modified and pending-download ranges.
     GpuModifiedRanges<std::uint64_t, kPageSize> m_buffer_gpu_modified_ranges;

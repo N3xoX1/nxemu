@@ -17,7 +17,7 @@ void SinkInfoBase::Update(BehaviorInfo::ErrorInfo& error_info, OutStatus& out_st
                           [[maybe_unused]] const PoolMapper& pool_mapper) {
     std::memset(&out_status, 0, sizeof(OutStatus));
     error_info.error_code = ResultSuccess;
-    error_info.address = CpuAddr(0);
+    error_info.address = uint64_t(0);
 }
 
 void SinkInfoBase::UpdateForCommandGeneration() {}
@@ -38,15 +38,15 @@ bool SinkInfoBase::ShouldSkip() const {
     return buffer_unmapped;
 }
 
-u32 SinkInfoBase::GetNodeId() const {
+uint32_t SinkInfoBase::GetNodeId() const {
     return node_id;
 }
 
-u8* SinkInfoBase::GetState() {
+uint8_t* SinkInfoBase::GetState() {
     return state.data();
 }
 
-u8* SinkInfoBase::GetParameter() {
+uint8_t* SinkInfoBase::GetParameter() {
     return parameter.data();
 }
 

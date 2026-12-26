@@ -5,12 +5,12 @@
 
 #include <fmt/format.h>
 
-#include "yuzu_common/common_types.h"
+#include <cstdint>
 #include "yuzu_shader_recompiler/exception.h"
 
 namespace Shader::IR {
 
-enum class Reg : u64 {
+enum class Reg : uint64_t {
     R0,
     R1,
     R2,

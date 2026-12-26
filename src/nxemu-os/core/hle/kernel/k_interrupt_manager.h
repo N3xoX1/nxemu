@@ -3,15 +3,15 @@
 
 #pragma once
 
-#include "yuzu_common/common_types.h"
+#include <cstdint>
 
 namespace Kernel {
 
 class KernelCore;
 
 namespace KInterruptManager {
-void HandleInterrupt(KernelCore& kernel, s32 core_id);
-void SendInterProcessorInterrupt(KernelCore& kernel, u64 core_mask);
+void HandleInterrupt(KernelCore& kernel, int32_t core_id);
+void SendInterProcessorInterrupt(KernelCore& kernel, uint64_t core_mask);
 
 } // namespace KInterruptManager
 

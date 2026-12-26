@@ -28,7 +28,7 @@ Result TouchScreen::Activate() {
     return result;
 }
 
-Result TouchScreen::Activate(u64 aruid) {
+Result TouchScreen::Activate(uint64_t aruid) {
     std::scoped_lock lock{mutex};
     return touch_resource->ActivateTouch(aruid);
 }
@@ -75,26 +75,26 @@ Result TouchScreen::ProcessTouchScreenAutoTune() {
     return touch_resource->ProcessTouchScreenAutoTune();
 }
 
-Result TouchScreen::SetTouchScreenMagnification(f32 point1_x, f32 point1_y, f32 point2_x,
-                                                f32 point2_y) {
+Result TouchScreen::SetTouchScreenMagnification(float point1_x, float point1_y, float point2_x,
+                                                float point2_y) {
     std::scoped_lock lock{mutex};
     touch_resource->SetTouchScreenMagnification(point1_x, point1_y, point2_x, point2_y);
     return ResultSuccess;
 }
 
-Result TouchScreen::SetTouchScreenResolution(u32 width, u32 height, u64 aruid) {
+Result TouchScreen::SetTouchScreenResolution(uint32_t width, uint32_t height, uint64_t aruid) {
     std::scoped_lock lock{mutex};
     return touch_resource->SetTouchScreenResolution(width, height, aruid);
 }
 
 Result TouchScreen::SetTouchScreenConfiguration(
-    const Core::HID::TouchScreenConfigurationForNx& mode, u64 aruid) {
+    const Core::HID::TouchScreenConfigurationForNx& mode, uint64_t aruid) {
     std::scoped_lock lock{mutex};
     return touch_resource->SetTouchScreenConfiguration(mode, aruid);
 }
 
 Result TouchScreen::GetTouchScreenConfiguration(Core::HID::TouchScreenConfigurationForNx& out_mode,
-                                                u64 aruid) const {
+                                                uint64_t aruid) const {
     std::scoped_lock lock{mutex};
     return touch_resource->GetTouchScreenConfiguration(out_mode, aruid);
 }
@@ -111,7 +111,7 @@ Result TouchScreen::GetTouchScreenDefaultConfiguration(
     return touch_resource->GetTouchScreenDefaultConfiguration(out_mode);
 }
 
-void TouchScreen::OnTouchUpdate(u64 timestamp) {
+void TouchScreen::OnTouchUpdate(uint64_t timestamp) {
     std::scoped_lock lock{mutex};
     touch_resource->OnTouchUpdate(timestamp);
 }

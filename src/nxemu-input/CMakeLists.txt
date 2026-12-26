@@ -149,3 +149,4 @@ endif()
 set_property(TARGET nxemu-input PROPERTY POSITION_INDEPENDENT_CODE ON)
 
 nxemu_set_module_output(nxemu-input input)
+nxemu_check_format(nxemu-input)

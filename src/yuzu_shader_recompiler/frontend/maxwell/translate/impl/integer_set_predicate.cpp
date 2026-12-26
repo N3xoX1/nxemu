@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 
 #include "common/bit_field.h"
-#include "yuzu_common/common_types.h"
+#include <cstdint>
 #include "yuzu_shader_recompiler/frontend/maxwell/translate/impl/common_funcs.h"
 #include "yuzu_shader_recompiler/frontend/maxwell/translate/impl/impl.h"
 
@@ -14,17 +14,17 @@ IR::U1 IsetpCompare(IR::IREmitter& ir, const IR::U32& operand_1, const IR::U32& 
              : IntegerCompare(ir, operand_1, operand_2, compare_op, is_signed);
 }
 
-void ISETP(TranslatorVisitor& v, u64 insn, const IR::U32& op_b) {
+void ISETP(TranslatorVisitor& v, uint64_t insn, const IR::U32& op_b) {
     union {
-        u64 raw;
+        uint64_t raw;
         BitField<0, 3, IR::Pred> dest_pred_b;
         BitField<3, 3, IR::Pred> dest_pred_a;
         BitField<8, 8, IR::Reg> src_reg_a;
         BitField<39, 3, IR::Pred> bop_pred;
-        BitField<42, 1, u64> neg_bop_pred;
-        BitField<43, 1, u64> x;
+        BitField<42, 1, uint64_t> neg_bop_pred;
+        BitField<43, 1, uint64_t> x;
         BitField<45, 2, BooleanOp> bop;
-        BitField<48, 1, u64> is_signed;
+        BitField<48, 1, uint64_t> is_signed;
         BitField<49, 3, CompareOp> compare_op;
     } const isetp{insn};
 
@@ -42,15 +42,15 @@ void ISETP(TranslatorVisitor& v, u64 insn, const IR::U32& op_b) {
 }
 } // Anonymous namespace
 
-void TranslatorVisitor::ISETP_reg(u64 insn) {
+void TranslatorVisitor::ISETP_reg(uint64_t insn) {
     ISETP(*this, insn, GetReg20(insn));
 }
 
-void TranslatorVisitor::ISETP_cbuf(u64 insn) {
+void TranslatorVisitor::ISETP_cbuf(uint64_t insn) {
     ISETP(*this, insn, GetCbuf(insn));
 }
 
-void TranslatorVisitor::ISETP_imm(u64 insn) {
+void TranslatorVisitor::ISETP_imm(uint64_t insn) {
     ISETP(*this, insn, GetImm20(insn));
 }
 

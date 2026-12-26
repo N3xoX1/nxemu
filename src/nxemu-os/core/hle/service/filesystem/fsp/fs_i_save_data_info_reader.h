@@ -4,7 +4,8 @@
 #pragma once
 
 #include <vector>
-#include "yuzu_common/common_types.h"
+#include <array>
+#include <cstdint>
 #include "core/hle/service/cmif_types.h"
 #include "core/hle/service/service.h"
 #include "core/file_sys/fs_save_data_types.h"
@@ -21,7 +22,7 @@ public:
         SaveDataSpaceId space;
         SaveDataType type;
         INSERT_PADDING_BYTES(0x6);
-        std::array<u8, 0x10> user_id;
+        std::array<uint8_t, 0x10> user_id;
         u64_le save_id;
         u64_le title_id;
         u64_le save_image_size;
@@ -31,12 +32,12 @@ public:
     };
     static_assert(sizeof(SaveDataInfo) == 0x60, "SaveDataInfo has incorrect size.");
 
-    Result ReadSaveDataInfo(Out<u64> out_count,
+    Result ReadSaveDataInfo(Out<uint64_t> out_count,
                             OutArray<SaveDataInfo, BufferAttr_HipcMapAlias> out_entries);
 
 private:
     std::vector<SaveDataInfo> info;
-    u64 next_entry_index = 0;
+    uint64_t next_entry_index = 0;
 };
 
 } // namespace Service::FileSystem

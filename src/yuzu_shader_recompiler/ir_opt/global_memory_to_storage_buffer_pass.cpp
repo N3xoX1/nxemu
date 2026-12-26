@@ -28,8 +28,8 @@ namespace {
 struct StorageBufferAddr {
     std::strong_ordering operator<=>(const StorageBufferAddr&) const noexcept = default;
 
-    u32 index;
-    u32 offset;
+    uint32_t index;
+    uint32_t offset;
 };
 
 /// Block iterator to a global memory instruction and the storage buffer it uses
@@ -41,10 +41,10 @@ struct StorageInst {
 
 /// Bias towards a certain range of constant buffers when looking for storage buffers
 struct Bias {
-    u32 index;
-    u32 offset_begin;
-    u32 offset_end;
-    u32 alignment;
+    uint32_t index;
+    uint32_t offset_begin;
+    uint32_t offset_end;
+    uint32_t alignment;
 };
 
 using boost::container::flat_set;
@@ -313,7 +313,7 @@ bool MeetsBias(const StorageBufferAddr& storage_buffer, const Bias& bias) noexce
 
 struct LowAddrInfo {
     IR::U32 value;
-    s32 imm_offset;
+    int32_t imm_offset;
 };
 
 /// Tries to track the first 32-bits of a global memory instruction
@@ -326,7 +326,7 @@ std::optional<LowAddrInfo> TrackLowAddress(IR::Inst* inst) {
     }
     // This address is expected to either be a PackUint2x32, a IAdd64, or a CompositeConstructU32x2
     IR::Inst* addr_inst{addr.InstRecursive()};
-    s32 imm_offset{0};
+    int32_t imm_offset{0};
     if (addr_inst->GetOpcode() == IR::Opcode::IAdd64) {
         // If it's an IAdd64, get the immediate offset it is applying and grab the address
         // instruction. This expects for the instruction to be canonicalized having the address on
@@ -337,12 +337,12 @@ std::optional<LowAddrInfo> TrackLowAddress(IR::Inst* inst) {
         }
         // An offset that does not fit 32 bits would be cut to another value and rebase the
         // access at the wrong place in its storage buffer: keep such an access global.
-        const s64 offset = static_cast<s64>(imm_offset_value.U64());
-        if (offset < s64{std::numeric_limits<s32>::min()} ||
-            offset > s64{std::numeric_limits<s32>::max()}) {
+        const int64_t offset = static_cast<int64_t>(imm_offset_value.U64());
+        if (offset < int64_t{std::numeric_limits<int32_t>::min()} ||
+            offset > int64_t{std::numeric_limits<int32_t>::max()}) {
             return std::nullopt;
         }
-        imm_offset = static_cast<s32>(offset);
+        imm_offset = static_cast<int32_t>(offset);
         const IR::U64 iadd_addr{addr_inst->Arg(0)};
         if (iadd_addr.IsImmediate()) {
             return std::nullopt;
@@ -433,7 +433,7 @@ std::optional<StorageBufferAddr> TrackImpl(const IR::Value& value, const Bias* b
             .index = index.U32(),
             .offset = offset.U32(),
         };
-        const u32 alignment{bias ? bias->alignment : 8U};
+        const uint32_t alignment{bias ? bias->alignment : 8U};
         if (!Common::IsAligned(storage_buffer.offset, alignment)) {
             // The SSBO pointer has to be aligned
             return std::nullopt;
@@ -638,7 +638,7 @@ void CollectStorageBuffers(IR::Block& block, IR::Inst& inst, StorageInfo& info) 
 }
 
 /// Returns the offset in indices (not bytes) for an equivalent storage instruction
-IR::U32 StorageOffset(IR::Block& block, IR::Inst& inst, StorageBufferAddr buffer, u32 alignment) {
+IR::U32 StorageOffset(IR::Block& block, IR::Inst& inst, StorageBufferAddr buffer, uint32_t alignment) {
     IR::IREmitter ir{block, IR::Block::InstructionList::s_iterator_to(inst)};
     IR::U32 offset;
     if (const std::optional<LowAddrInfo> low_addr{TrackLowAddress(&inst)}) {
@@ -794,7 +794,7 @@ void GlobalMemoryToStorageBufferPass(IR::Program& program, const HostTranslateIn
     for (const StorageInst& storage_inst : info.to_replace) {
         const StorageBufferAddr storage_buffer{storage_inst.storage_buffer};
         const StorageBufferSet::iterator it{info.set.find(storage_inst.storage_buffer)};
-        const IR::U32 index{IR::Value{static_cast<u32>(info.set.index_of(it))}};
+        const IR::U32 index{IR::Value{static_cast<uint32_t>(info.set.index_of(it))}};
         IR::Block* const block{storage_inst.block};
         IR::Inst* const inst{storage_inst.inst};
         const IR::U32 offset{
@@ -807,14 +807,14 @@ void GlobalMemoryToStorageBufferPass(IR::Program& program, const HostTranslateIn
 }
 
 template <typename Descriptors, typename Descriptor, typename Func>
-static u32 Add(Descriptors& descriptors, const Descriptor& desc, Func&& pred) {
+static uint32_t Add(Descriptors& descriptors, const Descriptor& desc, Func&& pred) {
     // TODO: Handle arrays
     const auto it{std::ranges::find_if(descriptors, pred)};
     if (it != descriptors.end()) {
-        return static_cast<u32>(std::distance(descriptors.begin(), it));
+        return static_cast<uint32_t>(std::distance(descriptors.begin(), it));
     }
     descriptors.push_back(desc);
-    return static_cast<u32>(descriptors.size()) - 1;
+    return static_cast<uint32_t>(descriptors.size()) - 1;
 }
 
 void JoinStorageInfo(Info& base, Info& source) {

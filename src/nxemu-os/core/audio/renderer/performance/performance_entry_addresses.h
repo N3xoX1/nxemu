@@ -8,10 +8,10 @@
 namespace AudioCore::Renderer {
 
 struct PerformanceEntryAddresses {
-    CpuAddr translated_address;
-    CpuAddr entry_start_time_offset;
-    CpuAddr header_entry_count_offset;
-    CpuAddr entry_processed_time_offset;
+    uint64_t translated_address;
+    uint64_t entry_start_time_offset;
+    uint64_t header_entry_count_offset;
+    uint64_t entry_processed_time_offset;
 };
 
 } // namespace AudioCore::Renderer

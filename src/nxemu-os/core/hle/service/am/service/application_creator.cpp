@@ -28,7 +28,7 @@ IApplicationCreator::IApplicationCreator(Core::System& system_)
 IApplicationCreator::~IApplicationCreator() = default;
 
 Result IApplicationCreator::CreateApplication(
-    Out<SharedPointer<IApplicationAccessor>> out_application_accessor, u64 application_id) {
+    Out<SharedPointer<IApplicationAccessor>> out_application_accessor, uint64_t application_id) {
     LOG_ERROR(Service_NS, "called, application_id={:x}", application_id);
     R_THROW(ResultUnknown);
 }

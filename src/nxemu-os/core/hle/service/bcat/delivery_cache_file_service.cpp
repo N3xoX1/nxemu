@@ -49,7 +49,7 @@ Result IDeliveryCacheFileService::Open(const DirectoryName& dir_name_raw,
     R_SUCCEED();
 }
 
-Result IDeliveryCacheFileService::Read(Out<u64> out_buffer_size, u64 offset,
+Result IDeliveryCacheFileService::Read(Out<uint64_t> out_buffer_size, uint64_t offset,
                                        OutBuffer<BufferAttr_HipcMapAlias> out_buffer) {
     LOG_DEBUG(Service_BCAT, "called, offset={:016X}, size={:016X}", offset, out_buffer.size());
 
@@ -60,13 +60,13 @@ Result IDeliveryCacheFileService::Read(Out<u64> out_buffer_size, u64 offset,
         R_SUCCEED();
     }
 
-    const u64 bytes_to_read =
-        std::min<u64>(current_file->GetSize() - offset, out_buffer.size());
+    const uint64_t bytes_to_read =
+        std::min<uint64_t>(current_file->GetSize() - offset, out_buffer.size());
     *out_buffer_size = current_file->ReadBytes(out_buffer.data(), bytes_to_read, offset);
     R_SUCCEED();
 }
 
-Result IDeliveryCacheFileService::GetSize(Out<u64> out_size) {
+Result IDeliveryCacheFileService::GetSize(Out<uint64_t> out_size) {
     LOG_DEBUG(Service_BCAT, "called");
 
     R_UNLESS(current_file, ResultNoOpenEntry);

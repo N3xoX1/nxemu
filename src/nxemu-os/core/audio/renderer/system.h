@@ -20,7 +20,7 @@
 #include "core/audio/renderer/upsampler/upsampler_manager.h"
 #include "core/audio/renderer/voice/voice_context.h"
 #include "common/thread.h"
-#include "yuzu_common/common_types.h"
+#include <cstdint>
 #include "core/hle/service/audio/errors.h"
 
 namespace Core {
@@ -60,7 +60,7 @@ public:
      * @param params - Input parameters with the numbers of voices/mixes/sinks/etc.
      * @return Size (in bytes) required for the audio renderer.
      */
-    static u64 GetWorkBufferSize(const AudioRendererParameterInternal& params);
+    static uint64_t GetWorkBufferSize(const AudioRendererParameterInternal& params);
 
     /**
      * Initialize the renderer system.
@@ -76,9 +76,9 @@ public:
      * @return Result code.
      */
     Result Initialize(const AudioRendererParameterInternal& params,
-                      Kernel::KTransferMemory* transfer_memory, u64 transfer_memory_size,
-                      Kernel::KProcess* process_handle, u64 applet_resource_user_id,
-                      s32 session_id);
+                      Kernel::KTransferMemory* transfer_memory, uint64_t transfer_memory_size,
+                      Kernel::KProcess* process_handle, uint64_t applet_resource_user_id,
+                      int32_t session_id);
 
     /**
      * Finalize the system.
@@ -103,49 +103,49 @@ public:
      * @param output      - Output information from rendering.
      * @return Result code.
      */
-    Result Update(std::span<const u8> input, std::span<u8> performance, std::span<u8> output);
+    Result Update(std::span<const uint8_t> input, std::span<uint8_t> performance, std::span<uint8_t> output);
 
     /**
      * Get the time limit (percent) for rendering
      *
      * @return Time limit as a percent.
      */
-    u32 GetRenderingTimeLimit() const;
+    uint32_t GetRenderingTimeLimit() const;
 
     /**
      * Set the time limit (percent) for rendering
      *
      * @param limit - New time limit.
      */
-    void SetRenderingTimeLimit(u32 limit);
+    void SetRenderingTimeLimit(uint32_t limit);
 
     /**
      * Get the session id for this system.
      *
      * @return Session id of this system.
      */
-    u32 GetSessionId() const;
+    uint32_t GetSessionId() const;
 
     /**
      * Get the sample rate of this system.
      *
      * @return Sample rate of this system.
      */
-    u32 GetSampleRate() const;
+    uint32_t GetSampleRate() const;
 
     /**
      * Get the sample count of this system.
      *
      * @return Sample count of this system.
      */
-    u32 GetSampleCount() const;
+    uint32_t GetSampleCount() const;
 
     /**
      * Get the number of mix buffers for this system.
      *
      * @return Number of mix buffers in the system.
      */
-    u32 GetMixBufferCount() const;
+    uint32_t GetMixBufferCount() const;
 
     /**
      * Get the execution mode of this system.
@@ -161,7 +161,7 @@ public:
      *
      * @return Rendering device for this system.
      */
-    u32 GetRenderingDevice() const;
+    uint32_t GetRenderingDevice() const;
 
     /**
      * Check if this system is currently active.
@@ -184,7 +184,7 @@ public:
      *
      * @return Number of bytes written.
      */
-    u64 GenerateCommand(std::span<u8> command_buffer, u64 command_buffer_size);
+    uint64_t GenerateCommand(std::span<uint8_t> command_buffer, uint64_t command_buffer_size);
 
     /**
      * Try to drop some voices if the AudioRenderer fell behind.
@@ -196,21 +196,21 @@ public:
      *
      * @return Number of voices dropped.
      */
-    u32 DropVoices(CommandBuffer& command_buffer, u32 estimated_process_time, u32 time_limit);
+    uint32_t DropVoices(CommandBuffer& command_buffer, uint32_t estimated_process_time, uint32_t time_limit);
 
     /**
      * Get the current voice drop parameter.
      *
      * @return The current voice drop.
      */
-    f32 GetVoiceDropParameter() const;
+    float GetVoiceDropParameter() const;
 
     /**
      * Set the voice drop parameter.
      *
      * @param The new voice drop.
      */
-    void SetVoiceDropParameter(f32 voice_drop);
+    void SetVoiceDropParameter(float voice_drop);
 
 private:
     /// Core system
@@ -223,33 +223,33 @@ private:
     /// State of the system
     State state{State::Stopped};
     /// Sample rate for the system
-    u32 sample_rate{};
+    uint32_t sample_rate{};
     /// Sample count of the system
-    u32 sample_count{};
+    uint32_t sample_count{};
     /// Number of mix buffers in use by the system
-    s16 mix_buffer_count{};
+    int16_t mix_buffer_count{};
     /// Workbuffer for mix buffers, used by the AudioRenderer
-    std::span<s32> samples_workbuffer{};
+    std::span<int32_t> samples_workbuffer{};
     /// Depop samples for depopping commands
-    std::span<s32> depop_buffer{};
+    std::span<int32_t> depop_buffer{};
     /// Number of memory pools in the buffer
-    u32 memory_pool_count{};
+    uint32_t memory_pool_count{};
     /// Workbuffer for memory pools
     std::span<MemoryPoolInfo> memory_pool_workbuffer{};
     /// System memory pool info
     MemoryPoolInfo memory_pool_info{};
     /// Workbuffer that commands will be generated into
-    std::span<u8> command_workbuffer{};
+    std::span<uint8_t> command_workbuffer{};
     /// Size of command workbuffer
-    u64 command_workbuffer_size{};
+    uint64_t command_workbuffer_size{};
     /// Number of commands in the workbuffer
-    u64 command_buffer_size{};
+    uint64_t command_buffer_size{};
     /// Manager for upsamplers
     UpsamplerManager* upsampler_manager{};
     /// Upsampler workbuffer
     std::span<UpsamplerInfo> upsampler_infos{};
     /// Number of upsamplers in the workbuffer
-    u32 upsampler_count{};
+    uint32_t upsampler_count{};
     /// Holds and controls all voices
     VoiceContext voice_context{};
     /// Holds and controls all mixes
@@ -263,9 +263,9 @@ private:
     /// Estimates the time taken for each command
     std::unique_ptr<ICommandProcessingTimeEstimator> command_processing_time_estimator{};
     /// Session id of this system
-    s32 session_id{};
+    int32_t session_id{};
     /// Number of channels in use by voices
-    s32 voice_channels{};
+    int32_t voice_channels{};
     /// Event to be called when the AudioRenderer processes a command list
     Kernel::KEvent* adsp_rendered_event{};
     /// Event signalled on system terminate
@@ -275,21 +275,21 @@ private:
     /// Process this audio render is operating within, used for memory reads/writes.
     Kernel::KProcess* process_handle{};
     /// Applet resource id for this system, unused
-    u64 applet_resource_user_id{};
+    uint64_t applet_resource_user_id{};
     /// Controls performance input and output
     PerformanceManager performance_manager{};
     /// Workbuffer for performance metrics
-    std::span<u8> performance_workbuffer{};
+    std::span<uint8_t> performance_workbuffer{};
     /// Main workbuffer, from which all other workbuffers here allocate into
-    std::unique_ptr<u8[]> workbuffer{};
+    std::unique_ptr<uint8_t[]> workbuffer{};
     /// Size of the main workbuffer
-    u64 workbuffer_size{};
+    uint64_t workbuffer_size{};
     /// Unknown buffer/marker
-    std::span<u8> unk_2A8{};
+    std::span<uint8_t> unk_2A8{};
     /// Size of the above unknown buffer/marker
-    u64 unk_2B0{};
+    uint64_t unk_2B0{};
     /// Rendering time limit (percent)
-    u32 render_time_limit_percent{};
+    uint32_t render_time_limit_percent{};
     /// Should any voices be dropped?
     bool drop_voice{};
     /// Should the backend stream have its buffers flushed?
@@ -297,27 +297,27 @@ private:
     /// Execution mode of this system, only Auto is supported
     ExecutionMode execution_mode{ExecutionMode::Auto};
     /// Render device, unused
-    u32 render_device{};
+    uint32_t render_device{};
     /// Behaviour to check which features are supported by the user revision
     BehaviorInfo behavior{};
     /// Total ticks the audio system has been running
-    u64 total_ticks_elapsed{};
+    uint64_t total_ticks_elapsed{};
     /// Ticks the system has spent in updates
-    u64 ticks_spent_updating{};
+    uint64_t ticks_spent_updating{};
     /// Number of times a command list was generated
-    u64 num_command_lists_generated{};
+    uint64_t num_command_lists_generated{};
     /// Number of times the system has updated
-    u64 num_times_updated{};
+    uint64_t num_times_updated{};
     /// Number of frames generated, written back to the game
-    std::atomic<u64> frames_elapsed{};
+    std::atomic<uint64_t> frames_elapsed{};
     /// Is the AudioRenderer running too slow?
     bool adsp_behind{};
     /// Number of voices dropped
-    u32 num_voices_dropped{};
+    uint32_t num_voices_dropped{};
     /// Tick that rendering started
-    u64 render_start_tick{};
+    uint64_t render_start_tick{};
     /// Parameter to control the threshold for dropping voices if the audio graph gets too large
-    f32 drop_voice_param{1.0f};
+    float drop_voice_param{1.0f};
 };
 
 } // namespace Renderer

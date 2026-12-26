@@ -7,7 +7,7 @@
 #include <unordered_map>
 #include <vector>
 #include "yuzu_common/common_funcs.h"
-#include "yuzu_common/common_types.h"
+#include <cstdint>
 #include "common/swap.h"
 #include "core/hle/service/nvdrv/core/nvmap.h"
 #include "core/hle/service/nvdrv/devices/nvdevice.h"
@@ -26,12 +26,12 @@ public:
     nvmap(const nvmap&) = delete;
     nvmap& operator=(const nvmap&) = delete;
 
-    NvResult Ioctl1(DeviceFD fd, Ioctl command, std::span<const u8> input,
-                    std::span<u8> output) override;
-    NvResult Ioctl2(DeviceFD fd, Ioctl command, std::span<const u8> input,
-                    std::span<const u8> inline_input, std::span<u8> output) override;
-    NvResult Ioctl3(DeviceFD fd, Ioctl command, std::span<const u8> input, std::span<u8> output,
-                    std::span<u8> inline_output) override;
+    NvResult Ioctl1(DeviceFD fd, Ioctl command, std::span<const uint8_t> input,
+                    std::span<uint8_t> output) override;
+    NvResult Ioctl2(DeviceFD fd, Ioctl command, std::span<const uint8_t> input,
+                    std::span<const uint8_t> inline_input, std::span<uint8_t> output) override;
+    NvResult Ioctl3(DeviceFD fd, Ioctl command, std::span<const uint8_t> input, std::span<uint8_t> output,
+                    std::span<uint8_t> inline_output) override;
 
     void OnOpen(NvCore::SessionId session_id, DeviceFD fd) override;
     void OnClose(DeviceFD fd) override;
@@ -67,7 +67,7 @@ public:
         u32_le heap_mask{};
         NvCore::NvMap::Handle::Flags flags{};
         u32_le align{};
-        u8 kind{};
+        uint8_t kind{};
         INSERT_PADDING_BYTES(7);
         u64_le address{};
     };
@@ -108,10 +108,10 @@ public:
 
 private:
     /// Id to use for the next handle that is created.
-    u32 next_handle = 0;
+    uint32_t next_handle = 0;
 
     /// Id to use for the next object that is created.
-    u32 next_id = 0;
+    uint32_t next_id = 0;
 
     NvCore::Container& container;
     NvCore::NvMap& file;

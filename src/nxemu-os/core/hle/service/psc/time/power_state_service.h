@@ -23,7 +23,7 @@ public:
     ~IPowerStateRequestHandler() override = default;
 
     Result GetPowerStateRequestEventReadableHandle(OutCopyHandle<Kernel::KReadableEvent> out_event);
-    Result GetAndClearPowerStateRequest(Out<bool> out_cleared, Out<u32> out_priority);
+    Result GetAndClearPowerStateRequest(Out<bool> out_cleared, Out<uint32_t> out_priority);
 
 private:
     Core::System& m_system;

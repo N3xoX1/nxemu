@@ -7,7 +7,7 @@
 #include <optional>
 #include <string_view>
 #include <queue>
-#include "yuzu_common/common_types.h"
+#include <cstdint>
 #include "yuzu_video_core/host1x/ffmpeg/ffmpeg.h"
 #include "yuzu_video_core/host1x/nvdec_common.h"
 

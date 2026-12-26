@@ -23,28 +23,28 @@ public:
 
 private:
     Result OpenHardwareOpusDecoder(Out<SharedPointer<IHardwareOpusDecoder>> out_decoder,
-                                   OpusParameters params, u32 tmem_size,
+                                   OpusParameters params, uint32_t tmem_size,
                                    InCopyHandle<Kernel::KTransferMemory> tmem_handle);
-    Result GetWorkBufferSize(Out<u32> out_size, OpusParameters params);
+    Result GetWorkBufferSize(Out<uint32_t> out_size, OpusParameters params);
     Result OpenHardwareOpusDecoderForMultiStream(
         Out<SharedPointer<IHardwareOpusDecoder>> out_decoder,
-        InLargeData<OpusMultiStreamParameters, BufferAttr_HipcPointer> params, u32 tmem_size,
+        InLargeData<OpusMultiStreamParameters, BufferAttr_HipcPointer> params, uint32_t tmem_size,
         InCopyHandle<Kernel::KTransferMemory> tmem_handle);
     Result GetWorkBufferSizeForMultiStream(
-        Out<u32> out_size, InLargeData<OpusMultiStreamParameters, BufferAttr_HipcPointer> params);
+        Out<uint32_t> out_size, InLargeData<OpusMultiStreamParameters, BufferAttr_HipcPointer> params);
     Result OpenHardwareOpusDecoderEx(Out<SharedPointer<IHardwareOpusDecoder>> out_decoder,
-                                     OpusParametersEx params, u32 tmem_size,
+                                     OpusParametersEx params, uint32_t tmem_size,
                                      InCopyHandle<Kernel::KTransferMemory> tmem_handle);
-    Result GetWorkBufferSizeEx(Out<u32> out_size, OpusParametersEx params);
+    Result GetWorkBufferSizeEx(Out<uint32_t> out_size, OpusParametersEx params);
     Result OpenHardwareOpusDecoderForMultiStreamEx(
         Out<SharedPointer<IHardwareOpusDecoder>> out_decoder,
-        InLargeData<OpusMultiStreamParametersEx, BufferAttr_HipcPointer> params, u32 tmem_size,
+        InLargeData<OpusMultiStreamParametersEx, BufferAttr_HipcPointer> params, uint32_t tmem_size,
         InCopyHandle<Kernel::KTransferMemory> tmem_handle);
     Result GetWorkBufferSizeForMultiStreamEx(
-        Out<u32> out_size, InLargeData<OpusMultiStreamParametersEx, BufferAttr_HipcPointer> params);
-    Result GetWorkBufferSizeExEx(Out<u32> out_size, OpusParametersEx params);
+        Out<uint32_t> out_size, InLargeData<OpusMultiStreamParametersEx, BufferAttr_HipcPointer> params);
+    Result GetWorkBufferSizeExEx(Out<uint32_t> out_size, OpusParametersEx params);
     Result GetWorkBufferSizeForMultiStreamExEx(
-        Out<u32> out_size, InLargeData<OpusMultiStreamParametersEx, BufferAttr_HipcPointer> params);
+        Out<uint32_t> out_size, InLargeData<OpusMultiStreamParametersEx, BufferAttr_HipcPointer> params);
 
     Core::System& system;
     AudioCore::OpusDecoder::OpusDecoderManager impl;

@@ -25,11 +25,11 @@ class NfcDevice;
 
 namespace Service::AM::Frontend {
 
-enum class CabinetAppletVersion : u32 {
+enum class CabinetAppletVersion : uint32_t {
     Version1 = 0x1,
 };
 
-enum class CabinetFlags : u8 {
+enum class CabinetFlags : uint8_t {
     None = 0,
     DeviceHandle = 1 << 0,
     TagInfo = 1 << 1,
@@ -38,7 +38,7 @@ enum class CabinetFlags : u8 {
 };
 DECLARE_ENUM_FLAG_OPERATORS(CabinetFlags)
 
-enum class CabinetResult : u8 {
+enum class CabinetResult : uint8_t {
     Cancel = 0,
     TagInfo = 1 << 1,
     RegisterInfo = 1 << 2,
@@ -48,9 +48,9 @@ DECLARE_ENUM_FLAG_OPERATORS(CabinetResult)
 
 // This is nn::nfp::AmiiboSettingsStartParam
 struct AmiiboSettingsStartParam {
-    u64 device_handle;
-    std::array<u8, 0x20> param_1;
-    u8 param_2;
+    uint64_t device_handle;
+    std::array<uint8_t, 0x20> param_1;
+    uint8_t param_2;
 };
 static_assert(sizeof(AmiiboSettingsStartParam) == 0x30,
               "AmiiboSettingsStartParam is an invalid size");

@@ -4,11 +4,11 @@
 #include <math.h>
 #include <thread>
 
+#include "common/thread.h"
 #include "drivers/mouse.h"
 #include "input_settings.h"
-#include "yuzu_common/param_package.h"
-#include "common/thread.h"
 #include "yuzu_common/common_types.h"
+#include "yuzu_common/param_package.h"
 
 constexpr int MOUSE_UPDATE_INTERVAL_MS = 10;
 constexpr float MOUSE_DEFAULT_PANNING_SENSITIVITY = 0.0010f;

@@ -3,7 +3,7 @@
 
 #pragma once
 
-#include "yuzu_common/common_types.h"
+#include <cstdint>
 
 namespace Service::VI {
 
@@ -13,8 +13,8 @@ class Layer {
 public:
     constexpr Layer() = default;
 
-    void Initialize(u64 id, u64 owner_aruid, Display* display, s32 consumer_binder_id,
-                    s32 producer_binder_id) {
+    void Initialize(uint64_t id, uint64_t owner_aruid, Display* display, int32_t consumer_binder_id,
+                    int32_t producer_binder_id) {
         m_id = id;
         m_owner_aruid = owner_aruid;
         m_display = display;
@@ -40,11 +40,11 @@ public:
         m_is_open = false;
     }
 
-    u64 GetId() const {
+    uint64_t GetId() const {
         return m_id;
     }
 
-    u64 GetOwnerAruid() const {
+    uint64_t GetOwnerAruid() const {
         return m_owner_aruid;
     }
 
@@ -52,11 +52,11 @@ public:
         return m_display;
     }
 
-    s32 GetConsumerBinderId() const {
+    int32_t GetConsumerBinderId() const {
         return m_consumer_binder_id;
     }
 
-    s32 GetProducerBinderId() const {
+    int32_t GetProducerBinderId() const {
         return m_producer_binder_id;
     }
 
@@ -69,11 +69,11 @@ public:
     }
 
 private:
-    u64 m_id{};
-    u64 m_owner_aruid{};
+    uint64_t m_id{};
+    uint64_t m_owner_aruid{};
     Display* m_display{};
-    s32 m_consumer_binder_id{};
-    s32 m_producer_binder_id{};
+    int32_t m_consumer_binder_id{};
+    int32_t m_producer_binder_id{};
     bool m_is_initialized{};
     bool m_is_open{};
 };

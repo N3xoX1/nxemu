@@ -41,7 +41,7 @@ public:
 
     void Composite(std::span<const Tegra::FramebufferConfig> framebuffers) override;
 
-    std::vector<u8> GetAppletCaptureBuffer() override;
+    std::vector<uint8_t> GetAppletCaptureBuffer() override;
 
     void RenderCaptureLayer(std::span<const Tegra::FramebufferConfig> framebuffers);
 
@@ -79,9 +79,9 @@ private:
 
     /// Reused across frames, only reallocated when the layout changes.
     /// Guest-side bytes, read out of device memory before unswizzling.
-    Common::ScratchBuffer<u8> m_framebuffer_source;
+    Common::ScratchBuffer<uint8_t> m_framebuffer_source;
     /// Linear bytes handed to Metal.
-    Common::ScratchBuffer<u8> m_framebuffer_staging;
+    Common::ScratchBuffer<uint8_t> m_framebuffer_staging;
 
     /// The composited frame at capture resolution, kept so the applet capture
     /// service has something to read once it has asked at least once. The frame
@@ -97,8 +97,8 @@ private:
 
     Owned<MTL::Texture> m_screenshot_texture;
     Owned<MTL::Buffer> m_screenshot_readback;
-    u32 m_screenshot_width{};
-    u32 m_screenshot_height{};
+    uint32_t m_screenshot_width{};
+    uint32_t m_screenshot_height{};
 
     /// Upload targets for the non-accelerated present path, used in rotation:
     /// replaceRegion writes from the CPU while the previous frame's present
@@ -106,8 +106,8 @@ private:
     static constexpr size_t FRAMEBUFFER_SLOTS = 3;
     std::array<Owned<MTL::Texture>, FRAMEBUFFER_SLOTS> m_framebuffer_textures;
     size_t m_framebuffer_slot{};
-    u32 m_framebuffer_width{};
-    u32 m_framebuffer_height{};
+    uint32_t m_framebuffer_width{};
+    uint32_t m_framebuffer_height{};
     MTL::PixelFormat m_framebuffer_format{MTL::PixelFormatInvalid};
 
     bool m_presented_once{};

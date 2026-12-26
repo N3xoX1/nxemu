@@ -28,11 +28,11 @@ private:
     Result RequestSyncDeliveryCacheWithDirectoryName(
         const DirectoryName& name, OutInterface<IDeliveryCacheProgressService> out_interface);
 
-    Result SetPassphrase(u64 application_id, InBuffer<BufferAttr_HipcPointer> passphrase_buffer);
+    Result SetPassphrase(uint64_t application_id, InBuffer<BufferAttr_HipcPointer> passphrase_buffer);
 
     Result RegisterSystemApplicationDeliveryTasks();
 
-    Result ClearDeliveryCacheStorage(u64 application_id);
+    Result ClearDeliveryCacheStorage(uint64_t application_id);
 
 private:
     ProgressServiceBackend& GetProgressBackend(SyncType type);

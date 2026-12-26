@@ -240,7 +240,7 @@ bool JsonValue::isDouble() const
 
 bool JsonValue::isInt() const
 {
-    switch (m_type) 
+    switch (m_type)
     {
     case JsonValueType::Int:
         return m_value.Int >= MinInt && m_value.Int <= MaxInt;
@@ -302,7 +302,7 @@ bool JsonValue::asBool() const
     default:
         break;
     }
-    //JSON_FAIL_MESSAGE("value is not convertible to bool.");
+    // JSON_FAIL_MESSAGE("value is not convertible to bool.");
     assert(false);
     return 0;
 }
@@ -347,7 +347,7 @@ double JsonValue::asDouble() const
     default:
         break;
     }
-    //JSON_FAIL_MESSAGE("value is not convertible to double.");
+    // JSON_FAIL_MESSAGE("value is not convertible to double.");
     assert(false);
     return 0;
 }
@@ -1201,7 +1201,8 @@ bool JsonReader::ReadToken(JsonToken & token)
 {
     SkipSpaces();
     token.start = m_current;
-    if (m_current == m_end) {
+    if (m_current == m_end)
+    {
         token.type = JsonToken_EndOfStream;
         token.end = m_current;
         return true;

@@ -17,7 +17,7 @@
 
 namespace Shader::Optimization {
 namespace {
-void AddConstantBufferDescriptor(Info& info, u32 index, u32 count) {
+void AddConstantBufferDescriptor(Info& info, uint32_t index, uint32_t count) {
     if (count != 1) {
         throw NotImplementedException("Constant buffer descriptor indexing");
     }
@@ -37,7 +37,7 @@ void AddConstantBufferDescriptor(Info& info, u32 index, u32 count) {
 void AddRegisterIndexedLdc(Info& info) {
     info.uses_cbuf_indirect = true;
 
-    for (u32 i = 0; i < Info::MAX_INDIRECT_CBUFS; i++) {
+    for (uint32_t i = 0; i < Info::MAX_INDIRECT_CBUFS; i++) {
         AddConstantBufferDescriptor(info, i, 1);
 
         // The shader can use any possible access size
@@ -45,7 +45,7 @@ void AddRegisterIndexedLdc(Info& info) {
     }
 }
 
-u32 GetElementSize(IR::Type& used_type, Shader::IR::Opcode opcode) {
+uint32_t GetElementSize(IR::Type& used_type, Shader::IR::Opcode opcode) {
     switch (opcode) {
     case IR::Opcode::GetCbufU8:
     case IR::Opcode::GetCbufS8:
@@ -103,7 +103,7 @@ void CheckCBufNVN(Info& info, IR::Inst& inst) {
         info.nvn_buffer_used.set();
         return;
     }
-    const u32 index{cbuf_index.U32()};
+    const uint32_t index{cbuf_index.U32()};
     if (index != 0) {
         return;
     }
@@ -112,10 +112,10 @@ void CheckCBufNVN(Info& info, IR::Inst& inst) {
         info.nvn_buffer_used.set();
         return;
     }
-    const u32 offset{cbuf_offset.U32()};
-    const u32 descriptor_size{Info::NVN_STORAGE_BUFFER_DESCRIPTOR_SIZE};
-    const u32 upper_limit{info.nvn_buffer_base +
-                          descriptor_size * static_cast<u32>(Info::NUM_NVN_STORAGE_BUFFERS)};
+    const uint32_t offset{cbuf_offset.U32()};
+    const uint32_t descriptor_size{Info::NVN_STORAGE_BUFFER_DESCRIPTOR_SIZE};
+    const uint32_t upper_limit{info.nvn_buffer_base +
+                          descriptor_size * static_cast<uint32_t>(Info::NUM_NVN_STORAGE_BUFFERS)};
     if (offset >= info.nvn_buffer_base && offset < upper_limit) {
         const std::size_t nvn_index{(offset - info.nvn_buffer_base) / descriptor_size};
         info.nvn_buffer_used.set(nvn_index, true);
@@ -521,8 +521,8 @@ void VisitUsages(Info& info, IR::Inst& inst) {
         const IR::Value offset{inst.Arg(1)};
         if (index.IsImmediate()) {
             AddConstantBufferDescriptor(info, index.U32(), 1);
-            u32 element_size = GetElementSize(info.used_constant_buffer_types, inst.GetOpcode());
-            u32& size{info.constant_buffer_used_sizes[index.U32()]};
+            uint32_t element_size = GetElementSize(info.used_constant_buffer_types, inst.GetOpcode());
+            uint32_t& size{info.constant_buffer_used_sizes[index.U32()]};
             if (offset.IsImmediate()) {
                 size = Common::AlignUp(std::max(size, offset.U32() + element_size), 16u);
             } else {
@@ -922,7 +922,7 @@ void GatherInfoFromHeader(Environment& env, Info& info, const VaryingState& dire
             }
         }
         for (size_t index = 0; index < 8; ++index) {
-            const u16 mask{header.vtg.clip_distances};
+            const uint16_t mask{header.vtg.clip_distances};
             info.loads.Set(IR::Attribute::ClipDistance0 + index, ((mask >> index) & 1) != 0);
         }
         set_system_input(IR::Attribute::PrimitiveId, header.vtg.imap_systemb.primitive_array_id != 0);
@@ -956,11 +956,11 @@ void GatherInfoFromHeader(Environment& env, Info& info, const VaryingState& dire
             }
         }
         for (size_t index = 0; index < 8; ++index) {
-            const u16 mask{header.vtg.omap_systemc.clip_distances};
+            const uint16_t mask{header.vtg.omap_systemc.clip_distances};
             const bool used{((mask >> index) & 1) != 0};
             info.stores.Set(IR::Attribute::ClipDistance0 + index, used);
             if (used) {
-                info.used_clip_distances = static_cast<u32>(index) + 1;
+                info.used_clip_distances = static_cast<uint32_t>(index) + 1;
             }
         }
         info.stores.Set(IR::Attribute::PrimitiveId,
@@ -1005,7 +1005,7 @@ void RejectPatchAccessOutsideTessellation(Stage stage, const IR::Inst& inst) {
     }
 }
 
-u32 StorageWriteByteSize(IR::Opcode opcode) noexcept {
+uint32_t StorageWriteByteSize(IR::Opcode opcode) noexcept {
     switch (opcode) {
     case IR::Opcode::WriteStorageS8:
     case IR::Opcode::WriteStorageU8:
@@ -1064,16 +1064,16 @@ u32 StorageWriteByteSize(IR::Opcode opcode) noexcept {
 }
 
 struct U32Range {
-    u32 lo;
-    u32 hi;
+    uint32_t lo;
+    uint32_t hi;
 };
 
-constexpr u32 kMaxRangeDepth = 32;
+constexpr uint32_t kMaxRangeDepth = 32;
 
 std::optional<U32Range> EvalU32Range(
     const IR::Program& program, const IR::Value& raw_value,
     std::unordered_map<const IR::Inst*, std::optional<U32Range>>& memo,
-    std::unordered_set<const IR::Inst*>& visiting, u32 depth);
+    std::unordered_set<const IR::Inst*>& visiting, uint32_t depth);
 
 /// Whether two values are the same one, or read the same constant
 bool IsSameValue(const IR::Value& a, const IR::Value& b) {
@@ -1103,7 +1103,7 @@ bool IsSameValue(const IR::Value& a, const IR::Value& b) {
 std::optional<U32Range> EvalRebasedOffset(
     const IR::Program& program, const IR::Inst& sub,
     std::unordered_map<const IR::Inst*, std::optional<U32Range>>& memo,
-    std::unordered_set<const IR::Inst*>& visiting, u32 depth) {
+    std::unordered_set<const IR::Inst*>& visiting, uint32_t depth) {
     const IR::Value aligned{sub.Arg(1).Resolve()};
     if (aligned.IsEmpty() || aligned.IsImmediate() ||
         aligned.Inst()->GetOpcode() != IR::Opcode::BitwiseAnd32) {
@@ -1115,15 +1115,15 @@ std::optional<U32Range> EvalRebasedOffset(
         mask.Type() != IR::Type::U32) {
         return std::nullopt;
     }
-    const u32 low_bits{~mask.U32()};
+    const uint32_t low_bits{~mask.U32()};
     if ((low_bits & (low_bits + 1u)) != 0u) {
         return std::nullopt;
     }
     constexpr size_t kMaxTerms = 16;
     boost::container::static_vector<IR::Value, kMaxTerms> terms{sub.Arg(0).Resolve()};
     bool has_base{false};
-    u64 lo{0};
-    u64 hi{low_bits};
+    uint64_t lo{0};
+    uint64_t hi{low_bits};
     for (size_t index = 0; index < terms.size(); ++index) {
         const IR::Value term{terms[index]};
         if (!has_base && IsSameValue(term, base)) {
@@ -1147,16 +1147,16 @@ std::optional<U32Range> EvalRebasedOffset(
         lo += range->lo;
         hi += range->hi;
     }
-    if (!has_base || hi > std::numeric_limits<u32>::max()) {
+    if (!has_base || hi > std::numeric_limits<uint32_t>::max()) {
         return std::nullopt;
     }
-    return U32Range{static_cast<u32>(lo), static_cast<u32>(hi)};
+    return U32Range{static_cast<uint32_t>(lo), static_cast<uint32_t>(hi)};
 }
 
 std::optional<U32Range> EvalU32Range(
     const IR::Program& program, const IR::Value& raw_value,
     std::unordered_map<const IR::Inst*, std::optional<U32Range>>& memo,
-    std::unordered_set<const IR::Inst*>& visiting, u32 depth) {
+    std::unordered_set<const IR::Inst*>& visiting, uint32_t depth) {
     if (depth > kMaxRangeDepth) {
         return std::nullopt;
     }
@@ -1168,7 +1168,7 @@ std::optional<U32Range> EvalU32Range(
         if (value.Type() != IR::Type::U32) {
             return std::nullopt;
         }
-        const u32 imm{value.U32()};
+        const uint32_t imm{value.U32()};
         return U32Range{imm, imm};
     }
     const IR::Inst* const inst{value.Inst()};
@@ -1229,7 +1229,7 @@ std::optional<U32Range> EvalU32Range(
         case IR::Opcode::BitFieldUExtract: {
             const IR::Value count_val{inst->Arg(2).Resolve()};
             if (count_val.IsImmediate() && count_val.Type() == IR::Type::U32) {
-                const u32 count{count_val.U32()};
+                const uint32_t count{count_val.U32()};
                 if (count == 0u) {
                     return U32Range{0u, 0u};
                 }
@@ -1244,7 +1244,7 @@ std::optional<U32Range> EvalU32Range(
             if (!shift_val.IsImmediate() || shift_val.Type() != IR::Type::U32) {
                 return std::nullopt;
             }
-            const u32 shift{shift_val.U32()};
+            const uint32_t shift{shift_val.U32()};
             if (shift >= 32u) {
                 // Undefined in SPIR-V: hosts may shift by the low five bits only
                 return std::nullopt;
@@ -1264,7 +1264,7 @@ std::optional<U32Range> EvalU32Range(
             if (!shift_val.IsImmediate() || shift_val.Type() != IR::Type::U32) {
                 return std::nullopt;
             }
-            const u32 shift{shift_val.U32()};
+            const uint32_t shift{shift_val.U32()};
             if (shift >= 32u) {
                 // Undefined in SPIR-V: hosts may shift by the low five bits only
                 return std::nullopt;
@@ -1274,11 +1274,11 @@ std::optional<U32Range> EvalU32Range(
             if (!lhs) {
                 return std::nullopt;
             }
-            const u64 hi{u64{lhs->hi} << shift};
-            if (hi > std::numeric_limits<u32>::max()) {
+            const uint64_t hi{uint64_t{lhs->hi} << shift};
+            if (hi > std::numeric_limits<uint32_t>::max()) {
                 return std::nullopt;
             }
-            return U32Range{lhs->lo << shift, static_cast<u32>(hi)};
+            return U32Range{lhs->lo << shift, static_cast<uint32_t>(hi)};
         }
         case IR::Opcode::IAdd32: {
             const std::optional<U32Range> lhs{
@@ -1288,11 +1288,11 @@ std::optional<U32Range> EvalU32Range(
             if (!lhs || !rhs) {
                 return std::nullopt;
             }
-            const u64 hi{u64{lhs->hi} + u64{rhs->hi}};
-            if (hi > std::numeric_limits<u32>::max()) {
+            const uint64_t hi{uint64_t{lhs->hi} + uint64_t{rhs->hi}};
+            if (hi > std::numeric_limits<uint32_t>::max()) {
                 return std::nullopt;
             }
-            return U32Range{lhs->lo + rhs->lo, static_cast<u32>(hi)};
+            return U32Range{lhs->lo + rhs->lo, static_cast<uint32_t>(hi)};
         }
         case IR::Opcode::ISub32: {
             if (const std::optional<U32Range> rebased{
@@ -1316,11 +1316,11 @@ std::optional<U32Range> EvalU32Range(
             if (!lhs || !rhs) {
                 return std::nullopt;
             }
-            const u64 hi{u64{lhs->hi} * u64{rhs->hi}};
-            if (hi > std::numeric_limits<u32>::max()) {
+            const uint64_t hi{uint64_t{lhs->hi} * uint64_t{rhs->hi}};
+            if (hi > std::numeric_limits<uint32_t>::max()) {
                 return std::nullopt;
             }
-            return U32Range{lhs->lo * rhs->lo, static_cast<u32>(hi)};
+            return U32Range{lhs->lo * rhs->lo, static_cast<uint32_t>(hi)};
         }
         case IR::Opcode::CompositeExtractU32x3: {
             if (program.stage != Stage::Compute) {
@@ -1332,7 +1332,7 @@ std::optional<U32Range> EvalU32Range(
                 elem.Type() != IR::Type::U32) {
                 return std::nullopt;
             }
-            const u32 axis{elem.U32()};
+            const uint32_t axis{elem.U32()};
             if (vec.Inst()->GetOpcode() == IR::Opcode::LocalInvocationId && axis < 3u &&
                 program.workgroup_size[axis] > 0u) {
                 return U32Range{0u, program.workgroup_size[axis] - 1u};
@@ -1354,8 +1354,8 @@ std::optional<U32Range> EvalU32Range(
             if (num_args == 0) {
                 return std::nullopt;
             }
-            u32 lo{std::numeric_limits<u32>::max()};
-            u32 hi{0u};
+            uint32_t lo{std::numeric_limits<uint32_t>::max()};
+            uint32_t hi{0u};
             for (size_t i = 0; i < num_args; ++i) {
                 const std::optional<U32Range> incoming{
                     EvalU32Range(program, inst->Arg(i), memo, visiting, depth + 1)};
@@ -1392,8 +1392,8 @@ void AnalyzeStorageWriteBounds(const IR::Program& program, Info& info) {
     struct BoundAccum {
         bool seen_write{};
         bool unbounded{};
-        u32 min_begin{std::numeric_limits<u32>::max()};
-        u32 max_end{};
+        uint32_t min_begin{std::numeric_limits<uint32_t>::max()};
+        uint32_t max_end{};
     };
     boost::container::static_vector<BoundAccum, Info::MAX_SSBOS> accum(descs.size());
     size_t num_candidates{0};
@@ -1419,7 +1419,7 @@ void AnalyzeStorageWriteBounds(const IR::Program& program, Info& info) {
     };
     for (const IR::Block* const block : program.post_order_blocks) {
         for (const IR::Inst& inst : block->Instructions()) {
-            const u32 width{StorageWriteByteSize(inst.GetOpcode())};
+            const uint32_t width{StorageWriteByteSize(inst.GetOpcode())};
             if (width == 0u) {
                 continue;
             }
@@ -1441,8 +1441,8 @@ void AnalyzeStorageWriteBounds(const IR::Program& program, Info& info) {
                 }
                 continue;
             }
-            const u64 end64{u64{offset_range->hi} + u64{width}};
-            if (end64 > std::numeric_limits<u32>::max()) {
+            const uint64_t end64{uint64_t{offset_range->hi} + uint64_t{width}};
+            if (end64 > std::numeric_limits<uint32_t>::max()) {
                 if (give_up(entry)) {
                     return;
                 }
@@ -1451,7 +1451,7 @@ void AnalyzeStorageWriteBounds(const IR::Program& program, Info& info) {
             // Backends index the buffer in elements, which rounds a misaligned offset down to the
             // access size. The rounded store never ends past the unrounded one.
             entry.min_begin = std::min(entry.min_begin, offset_range->lo & ~(width - 1u));
-            entry.max_end = std::max(entry.max_end, static_cast<u32>(end64));
+            entry.max_end = std::max(entry.max_end, static_cast<uint32_t>(end64));
         }
     }
 
@@ -1473,7 +1473,7 @@ void CollectShaderInfoPass(Environment& env, IR::Program& program) {
     Info& info{program.info};
     // Read-only and atomic storage texel buffers also require ImageBuffer in SPIR-V.
     info.uses_image_buffers |= !info.image_buffer_descriptors.empty();
-    const u32 base{[&] {
+    const uint32_t base{[&] {
         switch (program.stage) {
         case Stage::VertexA:
         case Stage::VertexB:

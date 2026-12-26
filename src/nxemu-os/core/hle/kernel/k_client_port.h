@@ -5,7 +5,7 @@
 
 #include <memory>
 
-#include "yuzu_common/common_types.h"
+#include <cstdint>
 #include "core/hle/kernel/k_synchronization_object.h"
 #include "core/hle/result.h"
 
@@ -23,7 +23,7 @@ public:
     explicit KClientPort(KernelCore& kernel);
     ~KClientPort() override;
 
-    void Initialize(KPort* parent, s32 max_sessions);
+    void Initialize(KPort* parent, int32_t max_sessions);
     void OnSessionFinalized();
     void OnServerClosed();
 
@@ -34,13 +34,13 @@ public:
         return m_parent;
     }
 
-    s32 GetNumSessions() const {
+    int32_t GetNumSessions() const {
         return m_num_sessions;
     }
-    s32 GetPeakSessions() const {
+    int32_t GetPeakSessions() const {
         return m_peak_sessions;
     }
-    s32 GetMaxSessions() const {
+    int32_t GetMaxSessions() const {
         return m_max_sessions;
     }
 
@@ -55,9 +55,9 @@ public:
     Result CreateLightSession(KLightClientSession** out);
 
 private:
-    std::atomic<s32> m_num_sessions{};
-    std::atomic<s32> m_peak_sessions{};
-    s32 m_max_sessions{};
+    std::atomic<int32_t> m_num_sessions{};
+    std::atomic<int32_t> m_peak_sessions{};
+    int32_t m_max_sessions{};
     KPort* m_parent{};
 };
 

@@ -20,14 +20,14 @@ IDirectory::IDirectory(Core::System & system_, IVirtualDirectoryPtr && directory
     RegisterHandlers(functions);
 }
 
-Result IDirectory::Read(Out<s64> out_count, const OutArray<FileSys::DirectoryEntry, BufferAttr_HipcMapAlias> out_entries)
+Result IDirectory::Read(Out<int64_t> out_count, const OutArray<FileSys::DirectoryEntry, BufferAttr_HipcMapAlias> out_entries)
 {
     LOG_DEBUG(Service_FS, "called.");
     R_RETURN(backend->Read(out_count, out_entries.data(), out_entries.size()));
     R_SUCCEED();
 }
 
-Result IDirectory::GetEntryCount(Out<s64> out_count)
+Result IDirectory::GetEntryCount(Out<int64_t> out_count)
 {
     LOG_DEBUG(Service_FS, "called");
     R_RETURN(backend->GetEntryCount(out_count));

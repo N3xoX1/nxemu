@@ -85,6 +85,7 @@ public:
     bool RenameDirectory(const char * old_path, const char * new_path) const override;
     bool GetFileTimeStamp(VirtualFileTimeStampRaw * out, const char * path) const override;
     const char * GetName() const override;
+    bool Commit(IVirtualDirectory * const * others, uint32_t other_count) override;
     void Release() override;
 
 private:

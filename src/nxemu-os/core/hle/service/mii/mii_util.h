@@ -6,7 +6,7 @@
 #include <random>
 #include <span>
 
-#include "yuzu_common/common_types.h"
+#include <cstdint>
 #include "common/swap.h"
 #include "common/uuid.h"
 #include "core/hle/service/mii/mii_types.h"
@@ -14,10 +14,10 @@
 namespace Service::Mii {
 class MiiUtil {
 public:
-    static u16 CalculateCrc16(const void* data, std::size_t size) {
-        s32 crc{};
+    static uint16_t CalculateCrc16(const void* data, std::size_t size) {
+        int32_t crc{};
         for (std::size_t i = 0; i < size; i++) {
-            crc ^= static_cast<const u8*>(data)[i] << 8;
+            crc ^= static_cast<const uint8_t*>(data)[i] << 8;
             for (std::size_t j = 0; j < 8; j++) {
                 crc <<= 1;
                 if ((crc & 0x10000) != 0) {
@@ -25,12 +25,12 @@ public:
                 }
             }
         }
-        return Common::swap16(static_cast<u16>(crc));
+        return Common::swap16(static_cast<uint16_t>(crc));
     }
 
-    static u16 CalculateDeviceCrc16(const Common::UUID& uuid, std::size_t data_size) {
-        constexpr u16 magic{0x1021};
-        s32 crc{};
+    static uint16_t CalculateDeviceCrc16(const Common::UUID& uuid, std::size_t data_size) {
+        constexpr uint16_t magic{0x1021};
+        int32_t crc{};
 
         for (std::size_t i = 0; i < uuid.uuid.size(); i++) {
             for (std::size_t j = 0; j < 8; j++) {
@@ -51,7 +51,7 @@ public:
             }
         }
 
-        return Common::swap16(static_cast<u16>(crc));
+        return Common::swap16(static_cast<uint16_t>(crc));
     }
 
     static Common::UUID MakeCreateId() {
@@ -67,8 +67,8 @@ public:
     static T GetRandomValue(T min, T max) {
         std::random_device device;
         std::mt19937 gen(device());
-        std::uniform_int_distribution<u64> distribution(static_cast<u64>(min),
-                                                        static_cast<u64>(max));
+        std::uniform_int_distribution<uint64_t> distribution(static_cast<uint64_t>(min),
+                                                        static_cast<uint64_t>(max));
         return static_cast<T>(distribution(gen));
     }
 

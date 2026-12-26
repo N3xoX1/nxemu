@@ -12,7 +12,7 @@
 #include "yuzu_common/assert_format.h"
 #include "yuzu_common/logging/log.h"
 #include "common/scope_exit.h"
-#include "yuzu_common/common_types.h"
+#include <cstdint>
 #include "core/core.h"
 #include "core/hle/kernel/k_event.h"
 #include "core/hle/service/nvdrv/core/container.h"
@@ -44,8 +44,8 @@ nvhost_ctrl::~nvhost_ctrl() {
     }
 }
 
-NvResult nvhost_ctrl::Ioctl1(DeviceFD fd, Ioctl command, std::span<const u8> input,
-                             std::span<u8> output) {
+NvResult nvhost_ctrl::Ioctl1(DeviceFD fd, Ioctl command, std::span<const uint8_t> input,
+                             std::span<uint8_t> output) {
     switch (command.group) {
     case 0x0:
         switch (command.cmd) {
@@ -83,20 +83,20 @@ NvResult nvhost_ctrl::Ioctl1(DeviceFD fd, Ioctl command, std::span<const u8> inp
     return NvResult::NotImplemented;
 }
 
-NvResult nvhost_ctrl::Ioctl2(DeviceFD fd, Ioctl command, std::span<const u8> input,
-                             std::span<const u8> inline_input, std::span<u8> output) {
+NvResult nvhost_ctrl::Ioctl2(DeviceFD fd, Ioctl command, std::span<const uint8_t> input,
+                             std::span<const uint8_t> inline_input, std::span<uint8_t> output) {
     UNIMPLEMENTED_MSG("Unimplemented ioctl={:08X}", command.raw);
     return NvResult::NotImplemented;
 }
 
-NvResult nvhost_ctrl::Ioctl3(DeviceFD fd, Ioctl command, std::span<const u8> input,
-                             std::span<u8> output, std::span<u8> inline_outpu) {
+NvResult nvhost_ctrl::Ioctl3(DeviceFD fd, Ioctl command, std::span<const uint8_t> input,
+                             std::span<uint8_t> output, std::span<uint8_t> inline_outpu) {
     UNIMPLEMENTED_MSG("Unimplemented ioctl={:08X}", command.raw);
     return NvResult::NotImplemented;
 }
 
 std::optional<SyncpointWaitParams> nvhost_ctrl::GetSyncpointWait(
-    Ioctl command, std::span<const u8> input) const {
+    Ioctl command, std::span<const uint8_t> input) const {
     if (command.group != 0 || (command.cmd != 0x16 && command.cmd != 0x19)) {
         return std::nullopt;
     }
@@ -109,7 +109,7 @@ std::optional<SyncpointWaitParams> nvhost_ctrl::GetSyncpointWait(
     if (params.id == 0 || params.id >= MaxSyncPoints) {
         return std::nullopt;
     }
-    return SyncpointWaitParams{params.id, params.thresh, static_cast<u32>(params.timeout)};
+    return SyncpointWaitParams{params.id, params.thresh, static_cast<uint32_t>(params.timeout)};
 }
 
 void nvhost_ctrl::OnOpen(NvCore::SessionId session_id, DeviceFD fd) {}
@@ -152,7 +152,7 @@ NvResult nvhost_ctrl::IocSyncptWaitEx(IocSyncptWaitexParams& params) {
         return NvResult::BadParameter;
     }
 
-    u32 value{};
+    uint32_t value{};
     const bool reached = syncpoint_manager.PollSyncpoint(params.id, params.thresh, &value);
     params.value = value;
     return reached ? NvResult::Success : NvResult::Timeout;
@@ -178,7 +178,7 @@ NvResult nvhost_ctrl::IocCtrlEventWait(IocCtrlEventWaitParams& params, bool is_a
     LOG_DEBUG(Service_NVDRV, "syncpt_id={}, threshold={}, timeout={}, is_allocation={}",
               params.fence.id, params.fence.value, params.timeout, is_allocation);
 
-    const u32 event_id = params.value.raw;
+    const uint32_t event_id = params.value.raw;
     if (!is_allocation && event_id >= MaxNvEvents) {
         return NvResult::BadParameter;
     }
@@ -190,7 +190,7 @@ NvResult nvhost_ctrl::IocCtrlEventWait(IocCtrlEventWaitParams& params, bool is_a
         }
     };
 
-    const u32 fence_id = static_cast<u32>(params.fence.id);
+    const uint32_t fence_id = static_cast<uint32_t>(params.fence.id);
 
     if (fence_id >= MaxSyncPoints) {
         return NvResult::BadParameter;
@@ -218,11 +218,11 @@ NvResult nvhost_ctrl::IocCtrlEventWait(IocCtrlEventWaitParams& params, bool is_a
         return NvResult::Success;
     }
 
-    const u32 target_value = params.fence.value;
+    const uint32_t target_value = params.fence.value;
 
     auto lock = NvEventsLock();
 
-    u32 slot = [&]() {
+    uint32_t slot = [&]() {
         if (is_allocation) {
             params.value.raw = 0;
             return FindFreeNvEvent(fence_id);
@@ -287,7 +287,7 @@ NvResult nvhost_ctrl::IocCtrlEventWait(IocCtrlEventWaitParams& params, bool is_a
     event.assigned_syncpt = fence_id;
     event.assigned_value = target_value;
     if (is_allocation) {
-        params.value.syncpoint_id_for_allocation.Assign(static_cast<u16>(fence_id));
+        params.value.syncpoint_id_for_allocation.Assign(static_cast<uint16_t>(fence_id));
         params.value.event_allocated.Assign(1);
     } else {
         params.value.syncpoint_id.Assign(fence_id);
@@ -297,7 +297,7 @@ NvResult nvhost_ctrl::IocCtrlEventWait(IocCtrlEventWaitParams& params, bool is_a
     return NvResult::Timeout;
 }
 
-NvResult nvhost_ctrl::FreeEvent(u32 slot) {
+NvResult nvhost_ctrl::FreeEvent(uint32_t slot) {
     if (slot >= MaxNvEvents) {
         return NvResult::BadParameter;
     }
@@ -317,7 +317,7 @@ NvResult nvhost_ctrl::FreeEvent(u32 slot) {
 }
 
 NvResult nvhost_ctrl::IocCtrlEventRegister(IocCtrlEventRegisterParams& params) {
-    const u32 event_id = params.user_event_id;
+    const uint32_t event_id = params.user_event_id;
     LOG_DEBUG(Service_NVDRV, " called, user_event_id: {:X}", event_id);
     if (event_id >= MaxNvEvents) {
         return NvResult::BadParameter;
@@ -336,7 +336,7 @@ NvResult nvhost_ctrl::IocCtrlEventRegister(IocCtrlEventRegisterParams& params) {
 }
 
 NvResult nvhost_ctrl::IocCtrlEventUnregister(IocCtrlEventUnregisterParams& params) {
-    const u32 event_id = params.user_event_id & 0x00FF;
+    const uint32_t event_id = params.user_event_id & 0x00FF;
     LOG_DEBUG(Service_NVDRV, " called, user_event_id: {:X}", event_id);
 
     auto lock = NvEventsLock();
@@ -344,14 +344,14 @@ NvResult nvhost_ctrl::IocCtrlEventUnregister(IocCtrlEventUnregisterParams& param
 }
 
 NvResult nvhost_ctrl::IocCtrlEventUnregisterBatch(IocCtrlEventUnregisterBatchParams& params) {
-    u64 event_mask = params.user_events;
+    uint64_t event_mask = params.user_events;
     LOG_DEBUG(Service_NVDRV, " called, event_mask: {:X}", event_mask);
 
     auto lock = NvEventsLock();
     while (event_mask != 0) {
-        const u64 event_id = std::countr_zero(event_mask);
+        const uint64_t event_id = std::countr_zero(event_mask);
         event_mask &= ~(1ULL << event_id);
-        const auto result = FreeEvent(static_cast<u32>(event_id));
+        const NvResult result = FreeEvent(static_cast<uint32_t>(event_id));
         if (result != NvResult::Success) {
             return result;
         }
@@ -360,7 +360,7 @@ NvResult nvhost_ctrl::IocCtrlEventUnregisterBatch(IocCtrlEventUnregisterBatchPar
 }
 
 NvResult nvhost_ctrl::IocCtrlClearEventWait(IocCtrlEventClearParams& params) {
-    u32 event_id = params.event_id.slot;
+    uint32_t event_id = params.event_id.slot;
     LOG_DEBUG(Service_NVDRV, "called, event_id: {:X}", event_id);
 
     if (event_id >= MaxNvEvents) {
@@ -389,18 +389,18 @@ NvResult nvhost_ctrl::IocCtrlClearEventWait(IocCtrlEventClearParams& params) {
     return NvResult::Success;
 }
 
-Kernel::KEvent* nvhost_ctrl::QueryEvent(u32 event_id) {
+Kernel::KEvent* nvhost_ctrl::QueryEvent(uint32_t event_id) {
     const auto desired_event = SyncpointEventValue{.raw = event_id};
 
     const bool allocated = desired_event.event_allocated.Value() != 0;
-    const u32 slot{allocated ? desired_event.partial_slot.Value()
-                             : static_cast<u32>(desired_event.slot)};
+    const uint32_t slot{allocated ? desired_event.partial_slot.Value()
+                             : static_cast<uint32_t>(desired_event.slot)};
     if (slot >= MaxNvEvents) {
         ASSERT(false);
         return nullptr;
     }
 
-    const u32 syncpoint_id{allocated ? desired_event.syncpoint_id_for_allocation.Value()
+    const uint32_t syncpoint_id{allocated ? desired_event.syncpoint_id_for_allocation.Value()
                                      : desired_event.syncpoint_id.Value()};
 
     auto lock = NvEventsLock();
@@ -419,7 +419,7 @@ std::unique_lock<std::mutex> nvhost_ctrl::NvEventsLock() {
     return std::unique_lock<std::mutex>(events_mutex);
 }
 
-void nvhost_ctrl::CreateNvEvent(u32 event_id) {
+void nvhost_ctrl::CreateNvEvent(uint32_t event_id) {
     auto& event = events[event_id];
     ASSERT(!event.kevent);
     ASSERT(!event.registered);
@@ -427,13 +427,13 @@ void nvhost_ctrl::CreateNvEvent(u32 event_id) {
     event.kevent = events_interface.CreateEvent(fmt::format("NVCTRL::NvEvent_{}", event_id));
     event.status = EventState::Available;
     event.registered = true;
-    const u64 mask = 1ULL << event_id;
+    const uint64_t mask = 1ULL << event_id;
     event.fails = 0;
     events_mask |= mask;
     event.assigned_syncpt = 0;
 }
 
-void nvhost_ctrl::FreeNvEvent(u32 event_id) {
+void nvhost_ctrl::FreeNvEvent(uint32_t event_id) {
     auto& event = events[event_id];
     ASSERT(event.kevent);
     ASSERT(event.registered);
@@ -442,14 +442,14 @@ void nvhost_ctrl::FreeNvEvent(u32 event_id) {
     event.kevent = nullptr;
     event.status = EventState::Available;
     event.registered = false;
-    const u64 mask = ~(1ULL << event_id);
+    const uint64_t mask = ~(1ULL << event_id);
     events_mask &= mask;
 }
 
-u32 nvhost_ctrl::FindFreeNvEvent(u32 syncpoint_id) {
-    u32 slot{MaxNvEvents};
-    u32 free_slot{MaxNvEvents};
-    for (u32 i = 0; i < MaxNvEvents; i++) {
+uint32_t nvhost_ctrl::FindFreeNvEvent(uint32_t syncpoint_id) {
+    uint32_t slot{MaxNvEvents};
+    uint32_t free_slot{MaxNvEvents};
+    for (uint32_t i = 0; i < MaxNvEvents; i++) {
         auto& event = events[i];
         if (event.registered) {
             if (!event.IsBeingUsed()) {

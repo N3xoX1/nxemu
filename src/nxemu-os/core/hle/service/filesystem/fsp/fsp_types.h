@@ -8,7 +8,7 @@
 
 namespace Service::FileSystem {
 
-enum class FileSystemProxyType : u8 {
+enum class FileSystemProxyType : uint8_t {
     Code = 0,
     Rom = 1,
     Logo = 2,
@@ -21,8 +21,8 @@ enum class FileSystemProxyType : u8 {
 };
 
 struct SizeGetter {
-    std::function<u64()> get_free_size;
-    std::function<u64()> get_total_size;
+    std::function<uint64_t()> get_free_size;
+    std::function<uint64_t()> get_total_size;
 
     static SizeGetter FromStorageId(const IFileSystemController & fsc, StorageId id) {
         return {

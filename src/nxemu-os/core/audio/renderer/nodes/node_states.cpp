@@ -6,10 +6,10 @@
 
 namespace AudioCore::Renderer {
 
-void NodeStates::Initialize(std::span<u8> buffer_, [[maybe_unused]] const u64 node_buffer_size,
-                            const u32 count) {
-    u64 num_blocks{Common::AlignUp(count, 0x40) / sizeof(u64)};
-    u64 offset{0};
+void NodeStates::Initialize(std::span<uint8_t> buffer_, [[maybe_unused]] const uint64_t node_buffer_size,
+                            const uint32_t count) {
+    uint64_t num_blocks{Common::AlignUp(count, 0x40) / sizeof(uint64_t)};
+    uint64_t offset{0};
 
     node_count = count;
 
@@ -25,15 +25,15 @@ void NodeStates::Initialize(std::span<u8> buffer_, [[maybe_unused]] const u64 no
 
     offset += num_blocks;
 
-    results = {reinterpret_cast<u32*>(&buffer_[offset]), count};
+    results = {reinterpret_cast<uint32_t*>(&buffer_[offset]), count};
 
-    offset += count * sizeof(u32);
+    offset += count * sizeof(uint32_t);
 
-    stack.stack = {reinterpret_cast<u32*>(&buffer_[offset]), count * count};
+    stack.stack = {reinterpret_cast<uint32_t*>(&buffer_[offset]), count * count};
     stack.size = count * count;
     stack.unk_10 = count * count;
 
-    offset += count * count * sizeof(u32);
+    offset += count * count * sizeof(uint32_t);
 }
 
 bool NodeStates::Tsort(const EdgeMatrix& edge_matrix) {
@@ -43,7 +43,7 @@ bool NodeStates::Tsort(const EdgeMatrix& edge_matrix) {
 bool NodeStates::DepthFirstSearch(const EdgeMatrix& edge_matrix, Stack& stack_) {
     ResetState();
 
-    for (u32 node_id = 0; node_id < node_count; node_id++) {
+    for (uint32_t node_id = 0; node_id < node_count; node_id++) {
         if (GetState(node_id) == SearchState::Unknown) {
             stack_.push(node_id);
         }
@@ -65,7 +65,7 @@ bool NodeStates::DepthFirstSearch(const EdgeMatrix& edge_matrix, Stack& stack_) 
             }
 
             const auto edge_count{edge_matrix.GetNodeCount()};
-            for (u32 edge_id = 0; edge_id < edge_count; edge_id++) {
+            for (uint32_t edge_id = 0; edge_id < edge_count; edge_id++) {
                 if (!edge_matrix.Connected(current_node, edge_id)) {
                     continue;
                 }
@@ -90,7 +90,7 @@ bool NodeStates::DepthFirstSearch(const EdgeMatrix& edge_matrix, Stack& stack_) 
     return true;
 }
 
-NodeStates::SearchState NodeStates::GetState(const u32 id) const {
+NodeStates::SearchState NodeStates::GetState(const uint32_t id) const {
     if (nodes_found.buffer[id]) {
         return SearchState::Found;
     } else if (nodes_complete.buffer[id]) {
@@ -99,11 +99,11 @@ NodeStates::SearchState NodeStates::GetState(const u32 id) const {
     return SearchState::Unknown;
 }
 
-void NodeStates::PushTsortResult(const u32 id) {
+void NodeStates::PushTsortResult(const uint32_t id) {
     results[result_pos++] = id;
 }
 
-void NodeStates::SetState(const u32 id, const SearchState state) {
+void NodeStates::SetState(const uint32_t id, const SearchState state) {
     switch (state) {
     case SearchState::Complete:
         nodes_found.buffer[id] = false;
@@ -118,7 +118,7 @@ void NodeStates::SetState(const u32 id, const SearchState state) {
         nodes_complete.buffer[id] = false;
         break;
     default:
-        LOG_ERROR(Service_Audio, "Unknown node SearchState {}", static_cast<u32>(state));
+        LOG_ERROR(Service_Audio, "Unknown node SearchState {}", static_cast<uint32_t>(state));
         break;
     }
 }
@@ -130,11 +130,11 @@ void NodeStates::ResetState() {
     result_pos = 0;
 }
 
-u32 NodeStates::GetNodeCount() const {
+uint32_t NodeStates::GetNodeCount() const {
     return node_count;
 }
 
-std::pair<std::span<u32>::reverse_iterator, size_t> NodeStates::GetSortedResuls() const {
+std::pair<std::span<uint32_t>::reverse_iterator, size_t> NodeStates::GetSortedResuls() const {
     return {results.rbegin(), result_pos};
 }
 

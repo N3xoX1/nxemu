@@ -133,6 +133,7 @@ jobs:
           sh src/script/build_linux.sh Release "${NXEMU_BUILD_DIRECTORY:-build/linux}"
           -DNXEMU_USE_CCACHE=ON -DNXEMU_USE_SCCACHE=OFF
           -DNXEMU_THINLTO_CACHE_DIR="$NXEMU_THINLTO_CACHE_DIR"
+          -DNXEMU_LINE_TABLES=ON
           -DNXEMU_BUILD_UI_SETTINGS_TESTS=ON
           -DNXEMU_BUILD_TESTS=ON -DNXEMU_BUILD_PLATFORM_TESTS=OFF
       - name: Test
@@ -169,6 +170,10 @@ jobs:
             ${{ env.CCACHE_DIR }}
             ${{ env.NXEMU_THINLTO_CACHE_DIR }}
           key: ${{ steps.build-cache.outputs.cache-primary-key }}
+      # Before the packages, which then ship without the line tables.
+      - name: Package symbols
+        working-directory: ${{ env.NXEMU_LOCAL_WORKSPACE || github.workspace }}
+        run: bash src/script/package_symbols.sh NxEmu-linux-x64
       - name: Package
         working-directory: ${{ env.NXEMU_LOCAL_WORKSPACE || github.workspace }}
         run: |
@@ -218,4 +223,9 @@ jobs:
           path: |
             ${{ env.NXEMU_LOCAL_WORKSPACE || github.workspace }}/package/NxEmu-linux-x64.tar.gz
             ${{ env.NXEMU_LOCAL_WORKSPACE || github.workspace }}/package/NxEmu-x86_64.AppImage
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        with:
+          name: NxEmu-linux-x64-symbols
+          path: ${{ env.NXEMU_LOCAL_WORKSPACE || github.workspace }}/package/NxEmu-linux-x64-symbols.tar.gz
           if-no-files-found: error

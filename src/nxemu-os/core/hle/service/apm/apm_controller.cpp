@@ -32,7 +32,7 @@ Controller::~Controller() = default;
 
 void Controller::SetPerformanceConfiguration(PerformanceMode mode, PerformanceConfiguration config)
 {
-    static constexpr std::array<std::pair<PerformanceConfiguration, u32>, 16> config_to_speed{{
+    static constexpr std::array<std::pair<PerformanceConfiguration, uint32_t>, 16> config_to_speed{{
         {PerformanceConfiguration::Config1, 1020},
         {PerformanceConfiguration::Config2, 1020},
         {PerformanceConfiguration::Config3, 1224},
@@ -72,7 +72,7 @@ void Controller::SetFromCpuBoostMode(CpuBoostMode mode)
         PerformanceConfiguration::Config15,
     }};
 
-    SetPerformanceConfiguration(PerformanceMode::Boost, BOOST_MODE_TO_CONFIG_MAP.at(static_cast<u32>(mode)));
+    SetPerformanceConfiguration(PerformanceMode::Boost, BOOST_MODE_TO_CONFIG_MAP.at(static_cast<uint32_t>(mode)));
 }
 
 PerformanceMode Controller::GetCurrentPerformanceMode() const
@@ -91,7 +91,7 @@ PerformanceConfiguration Controller::GetCurrentPerformanceConfiguration(Performa
     return configs[mode];
 }
 
-void Controller::SetClockSpeed(u32 mhz)
+void Controller::SetClockSpeed(uint32_t mhz)
 {
     LOG_DEBUG(Service_APM, "called, mhz={:08X}", mhz);
     // TODO(DarkLordZach): Actually signal core_timing to change clock speed.

@@ -456,6 +456,24 @@ msgid "What decodes the videos of games."
 msgstr "Cosa decodifica i video dei giochi."
 
 #: src/nxemu/ui/assets/advanced_dialog.rml
+msgid "Graphics library"
+msgstr "Libreria grafica"
+
+#: src/nxemu/ui/assets/advanced_dialog.rml
+#: src/android/app/src/main/jni/ui/ui_settings_pages.cpp
+msgid "Find NVN functions"
+msgstr "Cerca le funzioni NVN"
+
+#: src/nxemu/ui/assets/advanced_dialog.rml
+#: src/android/app/src/main/jni/ui/ui_settings_pages.cpp
+msgid "Looks for the functions of the game's graphics library when a game starts."
+msgstr "Cerca le funzioni della libreria grafica del gioco all'avvio."
+
+#: src/nxemu/ui/assets/advanced_dialog.rml
+msgid "Should stay on. The log lists the functions when its filter has Loader:Debug."
+msgstr "Dovrebbe restare attivo. Il registro elenca le funzioni se il suo filtro contiene Loader:Debug."
+
+#: src/nxemu/ui/assets/advanced_dialog.rml
 msgid "Threads and input"
 msgstr "Thread e input"
 
@@ -4863,3 +4881,26 @@ msgstr "Se disattivata, giochi e applet possono usare Internet."
 #: src/nxemu/ui/emulation/emulator_session.cpp
 msgid "The GPU stopped responding, so the game was stopped. Start the game again."
 msgstr "La GPU ha smesso di rispondere. Il gioco è stato interrotto. Riavvialo."
+
+#: src/nxemu/ui/views/main_window.cpp
+msgid "&Crash Reports"
+msgstr "&Rapporti di arresto anomalo"
+
+#: src/nxemu/ui/ui_application.cpp
+msgid "Crash Report"
+msgstr "Rapporto di arresto anomalo"
+
+#. %1 is a file name.
+#: src/nxemu/ui/ui_application.cpp
+msgid ""
+"NXEmu crashed last time and saved the report %1.\n"
+"\n"
+"The report stays on this computer. It can help to fix the problem if you send it with the log, but may contain personal data such as your user name.\n"
+"\n"
+"Open its folder?"
+msgstr ""
+"L'ultima volta NXEmu si è arrestato in modo anomalo e ha salvato il rapporto %1.\n"
+"\n"
+"Il rapporto resta su questo computer. Può aiutare a risolvere il problema se lo invii con il registro, ma può contenere dati personali come il tuo nome utente.\n"
+"\n"
+"Aprire la sua cartella?"

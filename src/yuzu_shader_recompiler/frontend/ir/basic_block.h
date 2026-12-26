@@ -11,7 +11,7 @@
 #include <boost/intrusive/list.hpp>
 
 #include "common/bit_cast.h"
-#include "yuzu_common/common_types.h"
+#include <cstdint>
 #include "yuzu_shader_recompiler/frontend/ir/condition.h"
 #include "yuzu_shader_recompiler/frontend/ir/value.h"
 #include "yuzu_shader_recompiler/object_pool.h"
@@ -44,7 +44,7 @@ public:
 
     /// Prepends a new instruction to this basic block before the insertion point.
     iterator PrependNewInst(iterator insertion_point, Opcode op,
-                            std::initializer_list<Value> args = {}, u32 flags = 0);
+                            std::initializer_list<Value> args = {}, uint32_t flags = 0);
 
     /// Adds a new branch to this basic block.
     void AddBranch(Block* block);
@@ -70,7 +70,7 @@ public:
     /// Intrusively store the host definition of this instruction.
     template <typename DefinitionType>
     void SetDefinition(DefinitionType def) {
-        definition = Common::BitCast<u32>(def);
+        definition = Common::BitCast<uint32_t>(def);
     }
 
     /// Return the intrusively stored host definition of this instruction.
@@ -79,10 +79,10 @@ public:
         return Common::BitCast<DefinitionType>(definition);
     }
 
-    void SetDenseIndex(u32 index) noexcept {
+    void SetDenseIndex(uint32_t index) noexcept {
         dense_index = index;
     }
-    [[nodiscard]] u32 DenseIndex() const noexcept {
+    [[nodiscard]] uint32_t DenseIndex() const noexcept {
         return dense_index;
     }
 
@@ -148,13 +148,13 @@ public:
     }
 
     // Set the order of the block, it can be set pre order, the user decides
-    void SetOrder(u32 new_order) {
+    void SetOrder(uint32_t new_order) {
         order = new_order;
     }
 
     // Get the order of the block.
     // The higher, the closer is the block to the end.
-    [[nodiscard]] u32 GetOrder() const {
+    [[nodiscard]] uint32_t GetOrder() const {
         return order;
     }
 
@@ -171,13 +171,13 @@ private:
     std::vector<Block*> imm_successors;
 
     /// Intrusively stored host definition of this block.
-    u32 definition{};
+    uint32_t definition{};
 
     /// Order of the block.
-    u32 order{};
+    uint32_t order{};
 
     /// Scratch dense block index used by analysis and optimization passes.
-    u32 dense_index{~0u};
+    uint32_t dense_index{~0u};
 };
 
 using BlockList = std::vector<Block*>;

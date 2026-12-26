@@ -2,12 +2,12 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 
 #include "common/bit_field.h"
-#include "yuzu_common/common_types.h"
+#include <cstdint>
 #include "yuzu_shader_recompiler/frontend/maxwell/translate/impl/impl.h"
 
 namespace Shader::Maxwell {
 namespace {
-enum class AtomOp : u64 {
+enum class AtomOp : uint64_t {
     ADD,
     MIN,
     MAX,
@@ -20,7 +20,7 @@ enum class AtomOp : u64 {
     SAFEADD,
 };
 
-enum class AtomSize : u64 {
+enum class AtomSize : uint64_t {
     U32,
     S32,
     U64,
@@ -80,13 +80,13 @@ IR::Value ApplyFpAtomOp(IR::IREmitter& ir, const IR::U64& offset, const IR::Valu
     }
 }
 
-IR::U64 AtomOffset(TranslatorVisitor& v, u64 insn) {
+IR::U64 AtomOffset(TranslatorVisitor& v, uint64_t insn) {
     union {
-        u64 raw;
+        uint64_t raw;
         BitField<8, 8, IR::Reg> addr_reg;
-        BitField<28, 20, s64> addr_offset;
-        BitField<28, 20, u64> rz_addr_offset;
-        BitField<48, 1, u64> e;
+        BitField<28, 20, int64_t> addr_offset;
+        BitField<28, 20, uint64_t> rz_addr_offset;
+        BitField<48, 1, uint64_t> e;
     } const mem{insn};
 
     const IR::U64 address{[&]() -> IR::U64 {
@@ -95,12 +95,12 @@ IR::U64 AtomOffset(TranslatorVisitor& v, u64 insn) {
         }
         return v.L(mem.addr_reg);
     }()};
-    const u64 addr_offset{[&]() -> u64 {
+    const uint64_t addr_offset{[&]() -> uint64_t {
         if (mem.addr_reg == IR::Reg::RZ) {
             // When RZ is used, the address is an absolute address
-            return static_cast<u64>(mem.rz_addr_offset.Value());
+            return static_cast<uint64_t>(mem.rz_addr_offset.Value());
         } else {
-            return static_cast<u64>(mem.addr_offset.Value());
+            return static_cast<uint64_t>(mem.addr_offset.Value());
         }
     }()};
     return v.ir.IAdd(address, v.ir.Imm64(addr_offset));
@@ -186,9 +186,9 @@ void GlobalAtomic(TranslatorVisitor& v, IR::Reg dest_reg, IR::Reg operand_reg,
     }
 }
 
-IR::Reg NextReg(IR::Reg reg, u32 delta) {
-    const u32 idx = static_cast<u32>(reg);
-    if (reg == IR::Reg::RZ || idx + delta >= static_cast<u32>(IR::Reg::RZ)) {
+IR::Reg NextReg(IR::Reg reg, uint32_t delta) {
+    const uint32_t idx = static_cast<uint32_t>(reg);
+    if (reg == IR::Reg::RZ || idx + delta >= static_cast<uint32_t>(IR::Reg::RZ)) {
         return IR::Reg::RZ;
     }
     return static_cast<IR::Reg>(idx + delta);
@@ -196,9 +196,9 @@ IR::Reg NextReg(IR::Reg reg, u32 delta) {
 
 } // Anonymous namespace
 
-void TranslatorVisitor::ATOM(u64 insn) {
+void TranslatorVisitor::ATOM(uint64_t insn) {
     union {
-        u64 raw;
+        uint64_t raw;
         BitField<0, 8, IR::Reg> dest_reg;
         BitField<20, 8, IR::Reg> operand_reg;
         BitField<49, 3, AtomSize> size;
@@ -208,13 +208,13 @@ void TranslatorVisitor::ATOM(u64 insn) {
     GlobalAtomic(*this, atom.dest_reg, atom.operand_reg, offset, atom.size, atom.op, true);
 }
 
-void TranslatorVisitor::ATOM_cas(u64 insn) {
+void TranslatorVisitor::ATOM_cas(uint64_t insn) {
     union {
-        u64 raw;
+        uint64_t raw;
         BitField<0, 8, IR::Reg> dest_reg;
         BitField<20, 8, IR::Reg> operand_reg;
-        BitField<49, 1, u64> is_64bit;
-        BitField<50, 2, u64> data_layout;
+        BitField<49, 1, uint64_t> is_64bit;
+        BitField<50, 2, uint64_t> data_layout;
     } const atom{insn};
     const IR::U64 offset{AtomOffset(*this, insn)};
     if (atom.is_64bit != 0) {
@@ -227,10 +227,10 @@ void TranslatorVisitor::ATOM_cas(u64 insn) {
             break;
         case 1: // Separate, value == 0
             compare = L(atom.operand_reg);
-            value = ir.Imm64(u64{0});
+            value = ir.Imm64(uint64_t{0});
             break;
         case 2: // Separate, compare == 0
-            compare = ir.Imm64(u64{0});
+            compare = ir.Imm64(uint64_t{0});
             value = L(atom.operand_reg);
             break;
         default:
@@ -262,9 +262,9 @@ void TranslatorVisitor::ATOM_cas(u64 insn) {
     }
 }
 
-void TranslatorVisitor::RED(u64 insn) {
+void TranslatorVisitor::RED(uint64_t insn) {
     union {
-        u64 raw;
+        uint64_t raw;
         BitField<0, 8, IR::Reg> operand_reg;
         BitField<20, 3, AtomSize> size;
         BitField<23, 3, AtomOp> op;

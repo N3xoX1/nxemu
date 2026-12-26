@@ -9,7 +9,7 @@
 #include <mutex>
 #include <queue>
 
-#include "yuzu_common/common_types.h"
+#include <cstdint>
 #include "common/polyfill_thread.h"
 #include "yuzu_video_core/vulkan_common/vulkan_memory_allocator.h"
 #include "yuzu_video_core/vulkan_common/vulkan_wrapper.h"
@@ -26,9 +26,9 @@ class Scheduler;
 class Swapchain;
 
 struct Frame {
-    u32 frame_interval_ns{};
-    u32 width{};
-    u32 height{};
+    uint32_t frame_interval_ns{};
+    uint32_t width{};
+    uint32_t height{};
     vk::Image image;
     vk::ImageView image_view;
     vk::Framebuffer framebuffer;
@@ -54,7 +54,7 @@ public:
     void Present(Frame* frame);
 
     /// Recreates the present frame to match the provided parameters
-    void RecreateFrame(Frame* frame, u32 width, u32 height, VkFormat image_view_format,
+    void RecreateFrame(Frame* frame, uint32_t width, uint32_t height, VkFormat image_view_format,
                        VkRenderPass rd);
 
     /// Waits for the present thread to finish presenting all queued frames.

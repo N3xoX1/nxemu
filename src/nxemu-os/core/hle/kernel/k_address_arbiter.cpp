@@ -27,13 +27,13 @@ KAddressArbiter::~KAddressArbiter() = default;
 namespace
 {
 
-bool ReadFromUser(KernelCore& kernel, s32* out, KProcessAddress address)
+bool ReadFromUser(KernelCore& kernel, int32_t* out, KProcessAddress address)
 {
     *out = GetCurrentMemory(kernel).Read32(address.GetValue());
     return true;
 }
 
-bool DecrementIfLessThan(KernelCore& kernel, s32* out, KProcessAddress address, s32 value)
+bool DecrementIfLessThan(KernelCore& kernel, int32_t* out, KProcessAddress address, int32_t value)
 {
     auto& monitor = GetCurrentProcess(kernel).GetExclusiveMonitor();
     const auto current_core = kernel.CurrentPhysicalCoreIndex();
@@ -43,22 +43,22 @@ bool DecrementIfLessThan(KernelCore& kernel, s32* out, KProcessAddress address, 
 
     // TODO(bunnei): We should call CanAccessAtomic(..) here.
 
-    s32 current_value{};
+    int32_t current_value{};
 
     while (true)
     {
         // Load the value from the address.
         current_value =
-            static_cast<s32>(monitor.ExclusiveRead32((uint32_t)current_core, address.GetValue()));
+            static_cast<int32_t>(monitor.ExclusiveRead32((uint32_t)current_core, address.GetValue()));
 
         // Compare it to the desired one.
         if (current_value < value)
         {
             // If less than, we want to try to decrement.
-            const s32 decrement_value = current_value - 1;
+            const int32_t decrement_value = current_value - 1;
 
             // Decrement and try to store.
-            if (monitor.ExclusiveWrite32((uint32_t)current_core, address.GetValue(), static_cast<u32>(decrement_value)))
+            if (monitor.ExclusiveWrite32((uint32_t)current_core, address.GetValue(), static_cast<uint32_t>(decrement_value)))
             {
                 break;
             }
@@ -78,8 +78,8 @@ bool DecrementIfLessThan(KernelCore& kernel, s32* out, KProcessAddress address, 
     return true;
 }
 
-bool UpdateIfEqual(KernelCore& kernel, s32* out, KProcessAddress address, s32 value,
-                   s32 new_value) {
+bool UpdateIfEqual(KernelCore& kernel, int32_t* out, KProcessAddress address, int32_t value,
+                   int32_t new_value) {
     auto& monitor = GetCurrentProcess(kernel).GetExclusiveMonitor();
     const auto current_core = kernel.CurrentPhysicalCoreIndex();
 
@@ -88,18 +88,18 @@ bool UpdateIfEqual(KernelCore& kernel, s32* out, KProcessAddress address, s32 va
 
     // TODO(bunnei): We should call CanAccessAtomic(..) here.
 
-    s32 current_value{};
+    int32_t current_value{};
 
     // Load the value from the address.
     while (true) {
-        current_value = static_cast<s32>(monitor.ExclusiveRead32((uint32_t)current_core, address.GetValue()));
+        current_value = static_cast<int32_t>(monitor.ExclusiveRead32((uint32_t)current_core, address.GetValue()));
 
         // Compare it to the desired one.
         if (current_value == value) {
             // If equal, we want to try to write the new value.
 
             // Try to store.
-            if (monitor.ExclusiveWrite32((uint32_t)current_core, address.GetValue(), static_cast<u32>(new_value)))
+            if (monitor.ExclusiveWrite32((uint32_t)current_core, address.GetValue(), static_cast<uint32_t>(new_value)))
             {
                 break;
             }
@@ -141,9 +141,9 @@ private:
 
 } // namespace
 
-Result KAddressArbiter::Signal(uint64_t addr, s32 count) {
+Result KAddressArbiter::Signal(uint64_t addr, int32_t count) {
     // Perform signaling.
-    s32 num_waiters{};
+    int32_t num_waiters{};
     {
         KScopedSchedulerLock sl(m_kernel);
 
@@ -164,14 +164,14 @@ Result KAddressArbiter::Signal(uint64_t addr, s32 count) {
     R_SUCCEED();
 }
 
-Result KAddressArbiter::SignalAndIncrementIfEqual(uint64_t addr, s32 value, s32 count) {
+Result KAddressArbiter::SignalAndIncrementIfEqual(uint64_t addr, int32_t value, int32_t count) {
     // Perform signaling.
-    s32 num_waiters{};
+    int32_t num_waiters{};
     {
         KScopedSchedulerLock sl(m_kernel);
 
         // Check the userspace value.
-        s32 user_value{};
+        int32_t user_value{};
         R_UNLESS(UpdateIfEqual(m_kernel, std::addressof(user_value), addr, value, value + 1),
                  ResultInvalidCurrentMemory);
         R_UNLESS(user_value == value, ResultInvalidState);
@@ -193,15 +193,15 @@ Result KAddressArbiter::SignalAndIncrementIfEqual(uint64_t addr, s32 value, s32 
     R_SUCCEED();
 }
 
-Result KAddressArbiter::SignalAndModifyByWaitingCountIfEqual(uint64_t addr, s32 value, s32 count) {
+Result KAddressArbiter::SignalAndModifyByWaitingCountIfEqual(uint64_t addr, int32_t value, int32_t count) {
     // Perform signaling.
-    s32 num_waiters{};
+    int32_t num_waiters{};
     {
         KScopedSchedulerLock sl(m_kernel);
 
         auto it = m_tree.nfind_key({addr, -1});
         // Determine the updated value.
-        s32 new_value{};
+        int32_t new_value{};
         if (count <= 0) {
             if (it != m_tree.end() && it->GetAddressArbiterKey() == addr) {
                 new_value = value - 2;
@@ -211,7 +211,7 @@ Result KAddressArbiter::SignalAndModifyByWaitingCountIfEqual(uint64_t addr, s32 
         } else {
             if (it != m_tree.end() && it->GetAddressArbiterKey() == addr) {
                 auto tmp_it = it;
-                s32 tmp_num_waiters{};
+                int32_t tmp_num_waiters{};
                 while (++tmp_it != m_tree.end() && tmp_it->GetAddressArbiterKey() == addr) {
                     if (tmp_num_waiters++ >= count) {
                         break;
@@ -229,7 +229,7 @@ Result KAddressArbiter::SignalAndModifyByWaitingCountIfEqual(uint64_t addr, s32 
         }
 
         // Check the userspace value.
-        s32 user_value{};
+        int32_t user_value{};
         bool succeeded{};
         if (value != new_value) {
             succeeded = UpdateIfEqual(m_kernel, std::addressof(user_value), addr, value, new_value);
@@ -256,7 +256,7 @@ Result KAddressArbiter::SignalAndModifyByWaitingCountIfEqual(uint64_t addr, s32 
     R_SUCCEED();
 }
 
-Result KAddressArbiter::WaitIfLessThan(uint64_t addr, s32 value, bool decrement, s64 timeout) {
+Result KAddressArbiter::WaitIfLessThan(uint64_t addr, int32_t value, bool decrement, int64_t timeout) {
     // Prepare to wait.
     KThread* cur_thread = GetCurrentThreadPointer(m_kernel);
     KHardwareTimer* timer{};
@@ -272,7 +272,7 @@ Result KAddressArbiter::WaitIfLessThan(uint64_t addr, s32 value, bool decrement,
         }
 
         // Read the value from userspace.
-        s32 user_value{};
+        int32_t user_value{};
         bool succeeded{};
         if (decrement) {
             succeeded = DecrementIfLessThan(m_kernel, std::addressof(user_value), addr, value);
@@ -311,7 +311,7 @@ Result KAddressArbiter::WaitIfLessThan(uint64_t addr, s32 value, bool decrement,
     return cur_thread->GetWaitResult();
 }
 
-Result KAddressArbiter::WaitIfEqual(uint64_t addr, s32 value, s64 timeout) {
+Result KAddressArbiter::WaitIfEqual(uint64_t addr, int32_t value, int64_t timeout) {
     // Prepare to wait.
     KThread* cur_thread = GetCurrentThreadPointer(m_kernel);
     KHardwareTimer* timer{};
@@ -327,7 +327,7 @@ Result KAddressArbiter::WaitIfEqual(uint64_t addr, s32 value, s64 timeout) {
         }
 
         // Read the value from userspace.
-        s32 user_value{};
+        int32_t user_value{};
         if (!ReadFromUser(m_kernel, std::addressof(user_value), addr)) {
             slp.CancelSleep();
             R_THROW(ResultInvalidCurrentMemory);

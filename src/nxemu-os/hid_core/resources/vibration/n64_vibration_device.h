@@ -6,7 +6,7 @@
 #include <array>
 #include <mutex>
 
-#include "yuzu_common/common_types.h"
+#include <cstdint>
 #include "core/hle/result.h"
 #include "hid_core/hid_types.h"
 #include "hid_core/resources/npad/npad_types.h"
@@ -28,6 +28,6 @@ public:
     Result Unmount();
 
     Result SendValueInBool(bool is_vibrating);
-    Result SendVibrationNotificationPattern(u32 pattern);
+    Result SendVibrationNotificationPattern(uint32_t pattern);
 };
 } // namespace Service::HID

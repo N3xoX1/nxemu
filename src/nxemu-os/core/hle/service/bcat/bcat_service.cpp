@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 
 #include "common/hex_util.h"
-#include "yuzu_common/common_types.h"
+#include <cstdint>
 #include "yuzu_common/string_util.h"
 #include "yuzu_common/logging/log.h"
 #include "core/core.h"
@@ -17,9 +17,9 @@
 
 namespace Service::BCAT {
 
-static u64 GetCurrentBuildID(const Core::System::CurrentBuildProcessID& id) {
-    u64 out{};
-    std::memcpy(&out, id.data(), sizeof(u64));
+static uint64_t GetCurrentBuildID(const Core::System::CurrentBuildProcessID& id) {
+    uint64_t out{};
+    std::memcpy(&out, id.data(), sizeof(uint64_t));
     return out;
 }
 
@@ -94,7 +94,7 @@ Result IBcatService::RequestSyncDeliveryCacheWithDirectoryName(
     R_SUCCEED();
 }
 
-Result IBcatService::SetPassphrase(u64 application_id,
+Result IBcatService::SetPassphrase(uint64_t application_id,
                                    InBuffer<BufferAttr_HipcPointer> passphrase_buffer) {
     LOG_DEBUG(Service_BCAT, "called, application_id={:016X}, passphrase={}", application_id,
               Common::HexToString(passphrase_buffer));
@@ -115,7 +115,7 @@ Result IBcatService::RegisterSystemApplicationDeliveryTasks() {
     R_SUCCEED();
 }
 
-Result IBcatService::ClearDeliveryCacheStorage(u64 application_id) {
+Result IBcatService::ClearDeliveryCacheStorage(uint64_t application_id) {
     LOG_DEBUG(Service_BCAT, "called, title_id={:016X}", application_id);
 
     R_UNLESS(application_id != 0, ResultInvalidArgument);

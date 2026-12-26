@@ -6,7 +6,8 @@
 #include <climits>
 #include <utility>
 #include "common/asserts.h"
-#include "yuzu_common/common_types.h"
+#include <array>
+#include <cstdint>
 #include "yuzu_common/logging/log.h"
 #include "yuzu_video_core/gpu.h"
 #include "yuzu_video_core/textures/texture.h"
@@ -154,7 +155,7 @@ enum class SurfaceTarget {
     TextureCubeArray,
 };
 
-constexpr std::array<u8, MaxPixelFormat> BLOCK_WIDTH_TABLE = {{
+constexpr std::array<uint8_t, MaxPixelFormat> BLOCK_WIDTH_TABLE = {{
     1,  // A8B8G8R8_UNORM
     1,  // A8B8G8R8_SNORM
     1,  // A8B8G8R8_SINT
@@ -259,12 +260,12 @@ constexpr std::array<u8, MaxPixelFormat> BLOCK_WIDTH_TABLE = {{
     1,  // D32_FLOAT_S8_UINT
 }};
 
-constexpr u32 DefaultBlockWidth(PixelFormat format) {
+constexpr uint32_t DefaultBlockWidth(PixelFormat format) {
     ASSERT(static_cast<std::size_t>(format) < BLOCK_WIDTH_TABLE.size());
     return BLOCK_WIDTH_TABLE[static_cast<std::size_t>(format)];
 }
 
-constexpr std::array<u8, MaxPixelFormat> BLOCK_HEIGHT_TABLE = {{
+constexpr std::array<uint8_t, MaxPixelFormat> BLOCK_HEIGHT_TABLE = {{
     1,  // A8B8G8R8_UNORM
     1,  // A8B8G8R8_SNORM
     1,  // A8B8G8R8_SINT
@@ -369,12 +370,12 @@ constexpr std::array<u8, MaxPixelFormat> BLOCK_HEIGHT_TABLE = {{
     1,  // D32_FLOAT_S8_UINT
 }};
 
-constexpr u32 DefaultBlockHeight(PixelFormat format) {
+constexpr uint32_t DefaultBlockHeight(PixelFormat format) {
     ASSERT(static_cast<std::size_t>(format) < BLOCK_HEIGHT_TABLE.size());
     return BLOCK_HEIGHT_TABLE[static_cast<std::size_t>(format)];
 }
 
-constexpr std::array<u8, MaxPixelFormat> BITS_PER_BLOCK_TABLE = {{
+constexpr std::array<uint8_t, MaxPixelFormat> BITS_PER_BLOCK_TABLE = {{
     32,  // A8B8G8R8_UNORM
     32,  // A8B8G8R8_SNORM
     32,  // A8B8G8R8_SINT
@@ -479,13 +480,13 @@ constexpr std::array<u8, MaxPixelFormat> BITS_PER_BLOCK_TABLE = {{
     64,  // D32_FLOAT_S8_UINT
 }};
 
-constexpr u32 BitsPerBlock(PixelFormat format) {
+constexpr uint32_t BitsPerBlock(PixelFormat format) {
     ASSERT(static_cast<std::size_t>(format) < BITS_PER_BLOCK_TABLE.size());
     return BITS_PER_BLOCK_TABLE[static_cast<std::size_t>(format)];
 }
 
 /// Returns the sizer in bytes of the specified pixel format
-constexpr u32 BytesPerBlock(PixelFormat pixel_format) {
+constexpr uint32_t BytesPerBlock(PixelFormat pixel_format) {
     return BitsPerBlock(pixel_format) / CHAR_BIT;
 }
 
@@ -513,10 +514,25 @@ bool IsPixelFormatInteger(PixelFormat format);
 
 bool IsPixelFormatSignedInteger(PixelFormat format);
 
+/// The unsigned format with the same bits, for shaders that declare every integer as unsigned.
+/// Smaller signed components are left alone: they are sign extended when read.
+constexpr PixelFormat UnsignedFormat32(PixelFormat format) {
+    switch (format) {
+    case PixelFormat::R32_SINT:
+        return PixelFormat::R32_UINT;
+    case PixelFormat::R32G32_SINT:
+        return PixelFormat::R32G32_UINT;
+    case PixelFormat::R32G32B32A32_SINT:
+        return PixelFormat::R32G32B32A32_UINT;
+    default:
+        return format;
+    }
+}
+
 size_t PixelComponentSizeBitsInteger(PixelFormat format);
 
-std::pair<u32, u32> GetASTCBlockSize(PixelFormat format);
+std::pair<uint32_t, uint32_t> GetASTCBlockSize(PixelFormat format);
 
-u64 TranscodedAstcSize(u64 base_size, PixelFormat format);
+uint64_t TranscodedAstcSize(uint64_t base_size, PixelFormat format);
 
 } // namespace VideoCore::Surface

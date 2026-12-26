@@ -19,7 +19,7 @@ Result TickBasedSteadyClockCore::GetCurrentTimePointImpl(SteadyClockTimePoint& o
     R_SUCCEED();
 }
 
-s64 TickBasedSteadyClockCore::GetCurrentRawTimePointImpl() {
+int64_t TickBasedSteadyClockCore::GetCurrentRawTimePointImpl() {
     SteadyClockTimePoint time_point{};
     if (GetCurrentTimePointImpl(time_point) != ResultSuccess) {
         LOG_ERROR(Service_Time, "Failed to GetCurrentTimePoint!");
@@ -29,16 +29,16 @@ s64 TickBasedSteadyClockCore::GetCurrentRawTimePointImpl() {
         .count();
 }
 
-s64 TickBasedSteadyClockCore::GetTestOffsetImpl() const {
+int64_t TickBasedSteadyClockCore::GetTestOffsetImpl() const {
     return 0;
 }
 
-void TickBasedSteadyClockCore::SetTestOffsetImpl(s64 offset) {}
+void TickBasedSteadyClockCore::SetTestOffsetImpl(int64_t offset) {}
 
-s64 TickBasedSteadyClockCore::GetInternalOffsetImpl() const {
+int64_t TickBasedSteadyClockCore::GetInternalOffsetImpl() const {
     return 0;
 }
 
-void TickBasedSteadyClockCore::SetInternalOffsetImpl(s64 offset) {}
+void TickBasedSteadyClockCore::SetInternalOffsetImpl(int64_t offset) {}
 
 } // namespace Service::PSC::Time

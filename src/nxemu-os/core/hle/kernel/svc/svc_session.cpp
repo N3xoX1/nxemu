@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 
 #include "common/scope_exit.h"
-#include "yuzu_common/common_types.h"
+#include <cstdint>
 #include "core/core.h"
 #include "core/hle/kernel/k_light_session.h"
 #include "core/hle/kernel/k_process.h"
@@ -93,7 +93,7 @@ Result CreateSession(Core::System& system, Handle* out_server, Handle* out_clien
 } // namespace
 
 Result CreateSession(Core::System& system, Handle* out_server, Handle* out_client, bool is_light,
-                     u64 name) {
+                     uint64_t name) {
     if (is_light) {
         R_RETURN(CreateSession<KLightSession>(system, out_server, out_client, name));
     } else {

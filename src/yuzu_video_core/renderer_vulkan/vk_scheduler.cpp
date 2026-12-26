@@ -14,7 +14,8 @@
 
 #include "common/spin_lock.h"
 #include "common/thread.h"
-#include "yuzu_common/common_types.h"
+#include <array>
+#include <cstdint>
 #include "yuzu_video_core/renderer_vulkan/vk_command_pool.h"
 #include "yuzu_video_core/renderer_vulkan/vk_gpu_timer.h"
 #include "yuzu_video_core/renderer_vulkan/vk_master_semaphore.h"
@@ -36,7 +37,7 @@ namespace {
 /// chunks came within it: then the spin costs less than the wake the GPU thread would pay.
 constexpr std::chrono::microseconds WorkerSpinWindow = std::chrono::microseconds{50};
 /// Chunks dispatched without urgency wake a sleeping worker once this many wait
-constexpr u32 LazyWakeChunks = 2;
+constexpr uint32_t LazyWakeChunks = 2;
 /// Once this many overlapping draws have run after a compute burst, fold the pending compute
 /// visibility barrier for free into the next natural EndRenderPass transition so subsequent
 /// passes pay zero per-draw conflict checks and zero extra barrier commands.
@@ -65,10 +66,10 @@ Scheduler::Scheduler(const Device& device_, StateTracker& state_tracker_)
 
 Scheduler::~Scheduler() = default;
 
-u64 Scheduler::Flush(VkSemaphore signal_semaphore, VkSemaphore wait_semaphore,
+uint64_t Scheduler::Flush(VkSemaphore signal_semaphore, VkSemaphore wait_semaphore,
                      std::optional<std::chrono::nanoseconds> frame_budget) {
     // When flushing, we only send data to the worker thread; no waiting is necessary.
-    const u64 signal_value = SubmitExecution(signal_semaphore, wait_semaphore, frame_budget);
+    const uint64_t signal_value = SubmitExecution(signal_semaphore, wait_semaphore, frame_budget);
     AllocateNewContext();
     return signal_value;
 }
@@ -76,7 +77,7 @@ u64 Scheduler::Flush(VkSemaphore signal_semaphore, VkSemaphore wait_semaphore,
 void Scheduler::Finish(VkSemaphore signal_semaphore, VkSemaphore wait_semaphore) {
     const StallProfile profile{"finish", CurrentTick()};
     // When finishing, we need to wait for the submission to have executed on the device.
-    const u64 presubmit_tick = CurrentTick();
+    const uint64_t presubmit_tick = CurrentTick();
     SubmitExecution(signal_semaphore, wait_semaphore);
     Wait(presubmit_tick);
     // All submitted GPU work has completed on the device before the new context begins.
@@ -104,7 +105,7 @@ void Scheduler::WaitWorker() {
 }
 
 void Scheduler::DispatchWork(bool urgent) {
-    u32 queued;
+    uint32_t queued;
     if (chunk->Empty()) {
         if (!urgent) {
             return;
@@ -133,7 +134,7 @@ void Scheduler::DispatchWorkIfChunkFilled(size_t min_bytes) {
     }
 }
 
-void Scheduler::RequestRenderpass(const Framebuffer* framebuffer, u32 color_scratch_mask) {
+void Scheduler::RequestRenderpass(const Framebuffer* framebuffer, uint32_t color_scratch_mask) {
     color_scratch_mask &= framebuffer->DuplicateColorAttachmentMask();
     const VkRenderPass renderpass = framebuffer->RenderPassVariant(color_scratch_mask);
     const VkFramebuffer framebuffer_handle = framebuffer->HandleVariant(color_scratch_mask);
@@ -159,7 +160,7 @@ void Scheduler::RequestRenderpass(const Framebuffer* framebuffer, u32 color_scra
     }
 }
 
-bool Scheduler::RequestClearingRenderpass(const Framebuffer* framebuffer, u32 clear_bits,
+bool Scheduler::RequestClearingRenderpass(const Framebuffer* framebuffer, uint32_t clear_bits,
                                           size_t slot, const VkClearValue& value) {
     RequestRenderpass(framebuffer);
     // A query or a render condition resumed in the pass has begun it
@@ -252,7 +253,7 @@ bool Scheduler::UpdateRescaling(bool is_rescaling) {
     return true;
 }
 
-bool Scheduler::UpdateGraphicsPushConstants(VkPipelineLayout layout, const void* data, u32 size) {
+bool Scheduler::UpdateGraphicsPushConstants(VkPipelineLayout layout, const void* data, uint32_t size) {
     ASSERT(size <= state.push_constants_data.size());
     if (state.push_constants_layout == layout && state.push_constants_size >= size &&
         std::memcmp(state.push_constants_data.data(), data, size) == 0) {
@@ -286,7 +287,7 @@ void Scheduler::WorkerThread(std::stop_token stop_token) {
         pending_chunks.fetch_add(1, std::memory_order_seq_cst);
         pending_chunks.notify_all();
     }};
-    u32 quick_idles = 0;
+    uint32_t quick_idles = 0;
 
     while (!stop_token.stop_requested()) {
         std::unique_ptr<CommandChunk> work;
@@ -358,13 +359,13 @@ void Scheduler::WorkerThread(std::stop_token stop_token) {
     }
 }
 
-void Scheduler::WaitForChunks(std::stop_token stop_token, u32& quick_idles) {
+void Scheduler::WaitForChunks(std::stop_token stop_token, uint32_t& quick_idles) {
     const std::chrono::steady_clock::time_point idle_start = std::chrono::steady_clock::now();
     bool found = false;
     // Spin when at least half of the last 8 idle periods were shorter than the window
     if (WorkerSpinWindow.count() != 0 && std::popcount(quick_idles & 0xFF) >= 4) {
         const std::chrono::steady_clock::time_point spin_end = idle_start + WorkerSpinWindow;
-        u32 iterations = 0;
+        uint32_t iterations = 0;
         while (!(found = pending_chunks.load(std::memory_order_acquire) != 0) &&
                !stop_token.stop_requested()) {
             // pause on x86, yield on ARM64: no system call, the worker keeps its priority
@@ -426,7 +427,7 @@ void Scheduler::OpenWorkerUploadBuffer() {
     upload_cmdbuf_open = true;
 }
 
-u64 Scheduler::SubmitExecution(VkSemaphore signal_semaphore, VkSemaphore wait_semaphore,
+uint64_t Scheduler::SubmitExecution(VkSemaphore signal_semaphore, VkSemaphore wait_semaphore,
                                std::optional<std::chrono::nanoseconds> frame_budget) {
     if (has_pending_compute) {
         FlushPendingComputeBarrier();
@@ -437,7 +438,7 @@ u64 Scheduler::SubmitExecution(VkSemaphore signal_semaphore, VkSemaphore wait_se
     EndPendingOperations();
     InvalidateState();
 
-    const u64 signal_value = master_semaphore->NextTick();
+    const uint64_t signal_value = master_semaphore->NextTick();
     // Does not open the upload command buffer: it is submitted only when a command used it
     auto submit = [signal_semaphore, wait_semaphore, signal_value,
                    this](vk::CommandBuffer cmdbuf, vk::CommandBuffer) {

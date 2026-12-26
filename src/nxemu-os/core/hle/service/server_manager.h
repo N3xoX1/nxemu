@@ -11,7 +11,7 @@
 
 #include "common/polyfill_thread.h"
 #include "common/thread.h"
-#include "yuzu_common/common_types.h"
+#include <cstdint>
 #include "core/hle/result.h"
 #include "core/hle/service/hle_ipc.h"
 #include "core/hle/service/os/multi_wait.h"
@@ -41,12 +41,12 @@ public:
                            std::shared_ptr<SessionRequestManager> manager);
     Result RegisterNamedService(const std::string& service_name,
                                 SessionRequestHandlerFactory&& handler_factory,
-                                u32 max_sessions = 64);
+                                uint32_t max_sessions = 64);
     Result RegisterNamedService(const std::string& service_name,
                                 std::shared_ptr<SessionRequestHandler>&& handler,
-                                u32 max_sessions = 64);
+                                uint32_t max_sessions = 64);
     Result ManageNamedPort(const std::string& service_name,
-                           SessionRequestHandlerFactory&& handler_factory, u32 max_sessions = 64);
+                           SessionRequestHandlerFactory&& handler_factory, uint32_t max_sessions = 64);
     Result ManageDeferral(Kernel::KEvent** out_event);
 
     Result LoopProcess();
@@ -90,7 +90,7 @@ private:
     Common::IntrusiveListBaseTraits<Port>::ListType m_servers{};
     Common::IntrusiveListBaseTraits<Session>::ListType m_sessions{};
     std::list<Session*> m_deferred_sessions{};
-    std::atomic<u64> m_deferral_generation{};
+    std::atomic<uint64_t> m_deferral_generation{};
     std::optional<MultiWaitHolder> m_wakeup_holder{};
     std::optional<MultiWaitHolder> m_deferral_holder{};
 

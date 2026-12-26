@@ -5,11 +5,11 @@
 
 namespace Shader::Maxwell {
 namespace {
-void HFMA2(TranslatorVisitor& v, u64 insn, Merge merge, Swizzle swizzle_a, bool neg_b, bool neg_c,
+void HFMA2(TranslatorVisitor& v, uint64_t insn, Merge merge, Swizzle swizzle_a, bool neg_b, bool neg_c,
            Swizzle swizzle_b, Swizzle swizzle_c, const IR::U32& src_b, const IR::U32& src_c,
            bool sat, HalfPrecision precision) {
     union {
-        u64 raw;
+        uint64_t raw;
         BitField<0, 8, IR::Reg> dest_reg;
         BitField<8, 8, IR::Reg> src_a;
     } const hfma2{insn};
@@ -71,11 +71,11 @@ void HFMA2(TranslatorVisitor& v, u64 insn, Merge merge, Swizzle swizzle_a, bool 
     v.X(hfma2.dest_reg, MergeResult(v.ir, hfma2.dest_reg, lhs, rhs, merge));
 }
 
-void HFMA2(TranslatorVisitor& v, u64 insn, bool neg_b, bool neg_c, Swizzle swizzle_b,
+void HFMA2(TranslatorVisitor& v, uint64_t insn, bool neg_b, bool neg_c, Swizzle swizzle_b,
            Swizzle swizzle_c, const IR::U32& src_b, const IR::U32& src_c, bool sat,
            HalfPrecision precision) {
     union {
-        u64 raw;
+        uint64_t raw;
         BitField<47, 2, Swizzle> swizzle_a;
         BitField<49, 2, Merge> merge;
     } const hfma2{insn};
@@ -85,13 +85,13 @@ void HFMA2(TranslatorVisitor& v, u64 insn, bool neg_b, bool neg_c, Swizzle swizz
 }
 } // Anonymous namespace
 
-void TranslatorVisitor::HFMA2_reg(u64 insn) {
+void TranslatorVisitor::HFMA2_reg(uint64_t insn) {
     union {
-        u64 raw;
+        uint64_t raw;
         BitField<28, 2, Swizzle> swizzle_b;
-        BitField<32, 1, u64> saturate;
-        BitField<31, 1, u64> neg_b;
-        BitField<30, 1, u64> neg_c;
+        BitField<32, 1, uint64_t> saturate;
+        BitField<31, 1, uint64_t> neg_b;
+        BitField<30, 1, uint64_t> neg_c;
         BitField<35, 2, Swizzle> swizzle_c;
         BitField<37, 2, HalfPrecision> precision;
     } const hfma2{insn};
@@ -100,13 +100,13 @@ void TranslatorVisitor::HFMA2_reg(u64 insn) {
           GetReg20(insn), GetReg39(insn), hfma2.saturate != 0, hfma2.precision);
 }
 
-void TranslatorVisitor::HFMA2_rc(u64 insn) {
+void TranslatorVisitor::HFMA2_rc(uint64_t insn) {
     union {
-        u64 raw;
-        BitField<51, 1, u64> neg_c;
-        BitField<52, 1, u64> saturate;
+        uint64_t raw;
+        BitField<51, 1, uint64_t> neg_c;
+        BitField<52, 1, uint64_t> saturate;
         BitField<53, 2, Swizzle> swizzle_b;
-        BitField<56, 1, u64> neg_b;
+        BitField<56, 1, uint64_t> neg_b;
         BitField<57, 2, HalfPrecision> precision;
     } const hfma2{insn};
 
@@ -114,13 +114,13 @@ void TranslatorVisitor::HFMA2_rc(u64 insn) {
           GetReg39(insn), GetCbuf(insn), hfma2.saturate != 0, hfma2.precision);
 }
 
-void TranslatorVisitor::HFMA2_cr(u64 insn) {
+void TranslatorVisitor::HFMA2_cr(uint64_t insn) {
     union {
-        u64 raw;
-        BitField<51, 1, u64> neg_c;
-        BitField<52, 1, u64> saturate;
+        uint64_t raw;
+        BitField<51, 1, uint64_t> neg_c;
+        BitField<52, 1, uint64_t> saturate;
         BitField<53, 2, Swizzle> swizzle_c;
-        BitField<56, 1, u64> neg_b;
+        BitField<56, 1, uint64_t> neg_b;
         BitField<57, 2, HalfPrecision> precision;
     } const hfma2{insn};
 
@@ -128,39 +128,39 @@ void TranslatorVisitor::HFMA2_cr(u64 insn) {
           GetCbuf(insn), GetReg39(insn), hfma2.saturate != 0, hfma2.precision);
 }
 
-void TranslatorVisitor::HFMA2_imm(u64 insn) {
+void TranslatorVisitor::HFMA2_imm(uint64_t insn) {
     union {
-        u64 raw;
-        BitField<51, 1, u64> neg_c;
-        BitField<52, 1, u64> saturate;
+        uint64_t raw;
+        BitField<51, 1, uint64_t> neg_c;
+        BitField<52, 1, uint64_t> saturate;
         BitField<53, 2, Swizzle> swizzle_c;
 
-        BitField<56, 1, u64> neg_high;
-        BitField<30, 9, u64> high;
-        BitField<29, 1, u64> neg_low;
-        BitField<20, 9, u64> low;
+        BitField<56, 1, uint64_t> neg_high;
+        BitField<30, 9, uint64_t> high;
+        BitField<29, 1, uint64_t> neg_low;
+        BitField<20, 9, uint64_t> low;
         BitField<57, 2, HalfPrecision> precision;
     } const hfma2{insn};
 
-    const u32 imm{
-        static_cast<u32>(hfma2.low << 6) | static_cast<u32>((hfma2.neg_low != 0 ? 1 : 0) << 15) |
-        static_cast<u32>(hfma2.high << 22) | static_cast<u32>((hfma2.neg_high != 0 ? 1 : 0) << 31)};
+    const uint32_t imm{
+        static_cast<uint32_t>(hfma2.low << 6) | static_cast<uint32_t>((hfma2.neg_low != 0 ? 1 : 0) << 15) |
+        static_cast<uint32_t>(hfma2.high << 22) | static_cast<uint32_t>((hfma2.neg_high != 0 ? 1 : 0) << 31)};
 
     HFMA2(*this, insn, false, hfma2.neg_c != 0, Swizzle::H1_H0, hfma2.swizzle_c, ir.Imm32(imm),
           GetReg39(insn), hfma2.saturate != 0, hfma2.precision);
 }
 
-void TranslatorVisitor::HFMA2_32I(u64 insn) {
+void TranslatorVisitor::HFMA2_32I(uint64_t insn) {
     union {
-        u64 raw;
+        uint64_t raw;
         BitField<0, 8, IR::Reg> src_c;
-        BitField<20, 32, u64> imm32;
-        BitField<52, 1, u64> neg_c;
+        BitField<20, 32, uint64_t> imm32;
+        BitField<52, 1, uint64_t> neg_c;
         BitField<53, 2, Swizzle> swizzle_a;
         BitField<55, 2, HalfPrecision> precision;
     } const hfma2{insn};
 
-    const u32 imm{static_cast<u32>(hfma2.imm32)};
+    const uint32_t imm{static_cast<uint32_t>(hfma2.imm32)};
     HFMA2(*this, insn, Merge::H1_H0, hfma2.swizzle_a, false, hfma2.neg_c != 0, Swizzle::H1_H0,
           Swizzle::H1_H0, ir.Imm32(imm), X(hfma2.src_c), false, hfma2.precision);
 }

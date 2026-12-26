@@ -4,19 +4,19 @@
 #pragma once
 
 #include "common/bit_field.h"
-#include "yuzu_common/common_types.h"
+#include <cstdint>
 #include "yuzu_shader_recompiler/frontend/ir/reg.h"
 
 namespace Shader::Maxwell::LDC {
 
-enum class Mode : u64 {
+enum class Mode : uint64_t {
     Default,
     IL,
     IS,
     ISL,
 };
 
-enum class Size : u64 {
+enum class Size : uint64_t {
     U8,
     S8,
     U16,
@@ -26,11 +26,11 @@ enum class Size : u64 {
 };
 
 union Encoding {
-    u64 raw;
+    uint64_t raw;
     BitField<0, 8, IR::Reg> dest_reg;
     BitField<8, 8, IR::Reg> src_reg;
-    BitField<20, 16, s64> offset;
-    BitField<36, 5, u64> index;
+    BitField<20, 16, int64_t> offset;
+    BitField<36, 5, uint64_t> index;
     BitField<44, 2, Mode> mode;
     BitField<48, 3, Size> size;
 };
