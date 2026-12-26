@@ -12,7 +12,8 @@
 #include "yuzu_common/assert_format.h"
 #include "common/bit_util.h"
 #include "yuzu_common/common_funcs.h"
-#include "yuzu_common/common_types.h"
+#include <array>
+#include <cstdint>
 #include "core/fiber.h"
 #include "yuzu_common/logging/log.h"
 #include "core/core.h"
@@ -38,9 +39,9 @@
 
 namespace {
 
-constexpr inline s32 TerminatingThreadPriority = Kernel::Svc::SystemThreadPriorityHighest - 1;
+constexpr inline int32_t TerminatingThreadPriority = Kernel::Svc::SystemThreadPriorityHighest - 1;
 
-static void ResetThreadContext32(CpuThreadContext & ctx, u64 stack_top, u64 entry_point, u64 arg)
+static void ResetThreadContext32(CpuThreadContext & ctx, uint64_t stack_top, uint64_t entry_point, uint64_t arg)
 {
     ctx = {};
     ctx.r[0] = arg;
@@ -50,7 +51,7 @@ static void ResetThreadContext32(CpuThreadContext & ctx, u64 stack_top, u64 entr
     ctx.fpsr = 0;
 }
 
-static void ResetThreadContext64(CpuThreadContext & ctx, u64 stack_top, u64 entry_point, u64 arg)
+static void ResetThreadContext64(CpuThreadContext & ctx, uint64_t stack_top, uint64_t entry_point, uint64_t arg)
 {
     ctx = {};
     ctx.r[0] = arg;
@@ -68,7 +69,7 @@ namespace {
 
 struct ThreadLocalRegion {
     static constexpr std::size_t MessageBufferSize = 0x100;
-    std::array<u32, MessageBufferSize / sizeof(u32)> message_buffer;
+    std::array<uint32_t, MessageBufferSize / sizeof(uint32_t)> message_buffer;
     std::atomic_uint16_t disable_count;
     std::atomic_uint16_t interrupt_flag;
 };
@@ -108,16 +109,16 @@ IKernelProcess * KThread::GetOwnerProcess() const
 }
 
 Result KThread::Initialize(KThreadFunction func, uintptr_t arg, KProcessAddress user_stack_top,
-                           s32 prio, s32 virt_core, KProcess* owner, ThreadType type) {
+                           int32_t prio, int32_t virt_core, KProcess* owner, ThreadType type) {
     // Assert parameters are valid.
     ASSERT((type == ThreadType::Main) || (type == ThreadType::Dummy) ||
            (Svc::HighestThreadPriority <= prio && prio <= Svc::LowestThreadPriority));
     ASSERT((owner != nullptr) || (type != ThreadType::User));
-    ASSERT(0 <= virt_core && virt_core < static_cast<s32>(Common::BitSize<u64>()));
+    ASSERT(0 <= virt_core && virt_core < static_cast<int32_t>(Common::BitSize<uint64_t>()));
 
     // Convert the virtual core to a physical core.
-    const s32 phys_core = Hardware::VirtualToPhysicalCoreMap[virt_core];
-    ASSERT(0 <= phys_core && phys_core < static_cast<s32>(Hardware::NUM_CPU_CORES));
+    const int32_t phys_core = Hardware::VirtualToPhysicalCoreMap[virt_core];
+    ASSERT(0 <= phys_core && phys_core < static_cast<int32_t>(Hardware::NUM_CPU_CORES));
 
     // First, clear the TLS address.
     m_tls_address = {};
@@ -140,7 +141,7 @@ Result KThread::Initialize(KThreadFunction func, uintptr_t arg, KProcessAddress 
         UNIMPLEMENTED();
         break;
     default:
-        ASSERT_MSG(false, "KThread::Initialize: Unknown ThreadType {}", static_cast<u32>(type));
+        ASSERT_MSG(false, "KThread::Initialize: Unknown ThreadType {}", static_cast<uint32_t>(type));
         break;
     }
     m_thread_type = type;
@@ -182,7 +183,7 @@ Result KThread::Initialize(KThreadFunction func, uintptr_t arg, KProcessAddress 
 
     // Set suspend flags.
     m_suspend_request_flags = 0;
-    m_suspend_allowed_flags = static_cast<u32>(ThreadState::SuspendFlagMask);
+    m_suspend_allowed_flags = static_cast<uint32_t>(ThreadState::SuspendFlagMask);
 
     // We're neither debug attached, nor are we nesting our priority inheritance.
     m_debug_attached = false;
@@ -258,7 +259,7 @@ Result KThread::Initialize(KThreadFunction func, uintptr_t arg, KProcessAddress 
 }
 
 Result KThread::InitializeThread(KThread* thread, KThreadFunction func, uintptr_t arg,
-                                 KProcessAddress user_stack_top, s32 prio, s32 core,
+                                 KProcessAddress user_stack_top, int32_t prio, int32_t core,
                                  KProcess* owner, ThreadType type,
                                  std::function<void()>&& init_func) {
     // Initialize the thread.
@@ -280,33 +281,33 @@ Result KThread::InitializeDummyThread(KThread* thread, KProcess* owner) {
     R_SUCCEED();
 }
 
-Result KThread::InitializeMainThread(Core::System& system, KThread* thread, s32 virt_core) {
+Result KThread::InitializeMainThread(Core::System& system, KThread* thread, int32_t virt_core) {
     R_RETURN(InitializeThread(thread, {}, {}, {}, IdleThreadPriority, virt_core, {},
                               ThreadType::Main, system.GetCpuManager().GetGuestActivateFunc()));
 }
 
-Result KThread::InitializeIdleThread(Core::System& system, KThread* thread, s32 virt_core) {
+Result KThread::InitializeIdleThread(Core::System& system, KThread* thread, int32_t virt_core) {
     R_RETURN(InitializeThread(thread, {}, {}, {}, IdleThreadPriority, virt_core, {},
                               ThreadType::Main, system.GetCpuManager().GetIdleThreadStartFunc()));
 }
 
 Result KThread::InitializeHighPriorityThread(Core::System& system, KThread* thread,
-                                             KThreadFunction func, uintptr_t arg, s32 virt_core) {
+                                             KThreadFunction func, uintptr_t arg, int32_t virt_core) {
     R_RETURN(InitializeThread(thread, func, arg, {}, {}, virt_core, nullptr,
                               ThreadType::HighPriority,
                               system.GetCpuManager().GetShutdownThreadStartFunc()));
 }
 
 Result KThread::InitializeUserThread(Core::System& system, KThread* thread, KThreadFunction func,
-                                     uintptr_t arg, KProcessAddress user_stack_top, s32 prio,
-                                     s32 virt_core, KProcess* owner) {
+                                     uintptr_t arg, KProcessAddress user_stack_top, int32_t prio,
+                                     int32_t virt_core, KProcess* owner) {
     system.Kernel().GlobalSchedulerContext().AddThread(thread);
     R_RETURN(InitializeThread(thread, func, arg, user_stack_top, prio, virt_core, owner,
                               ThreadType::User, system.GetCpuManager().GetGuestThreadFunc()));
 }
 
 Result KThread::InitializeServiceThread(Core::System& system, KThread* thread,
-                                        std::function<void()>&& func, s32 prio, s32 virt_core,
+                                        std::function<void()>&& func, int32_t prio, int32_t virt_core,
                                         KProcess* owner) {
     system.Kernel().GlobalSchedulerContext().AddThread(thread);
     std::function<void()> func2{[&system, func_{std::move(func)}] {
@@ -327,7 +328,7 @@ Result KThread::InitializeServiceThread(Core::System& system, KThread* thread,
 void KThread::PostDestroy(uintptr_t arg) {
     KProcess* owner = reinterpret_cast<KProcess*>(arg & ~1ULL);
     const bool resource_limit_release_hint = (arg & 1);
-    const s64 hint_value = (resource_limit_release_hint ? 0 : 1);
+    const int64_t hint_value = (resource_limit_release_hint ? 0 : 1);
     if (owner != nullptr) {
         owner->GetResourceLimit()->Release(LimitableResource::ThreadCountMax, 1, hint_value);
         owner->Close();
@@ -460,7 +461,7 @@ void KThread::DoWorkerTaskImpl() {
     this->FinishTermination();
 }
 
-void KThread::Pin(s32 current_core) {
+void KThread::Pin(int32_t current_core) {
     ASSERT(KScheduler::IsSchedulerLockedByCurrentThread(m_kernel));
 
     // Set ourselves as pinned.
@@ -476,7 +477,7 @@ void KThread::Pin(s32 current_core) {
         m_original_physical_affinity_mask = m_physical_affinity_mask;
 
         // Bind ourselves to this core.
-        const s32 active_core = this->GetActiveCore();
+        const int32_t active_core = this->GetActiveCore();
 
         this->SetActiveCore(current_core);
         m_physical_ideal_core_id = current_core;
@@ -493,8 +494,8 @@ void KThread::Pin(s32 current_core) {
     // Disallow performing thread suspension.
     {
         // Update our allow flags.
-        m_suspend_allowed_flags &= ~(1 << (static_cast<u32>(SuspendType::Thread) +
-                                           static_cast<u32>(ThreadState::SuspendShift)));
+        m_suspend_allowed_flags &= ~(1 << (static_cast<uint32_t>(SuspendType::Thread) +
+                                           static_cast<uint32_t>(ThreadState::SuspendShift)));
 
         // Update our state.
         this->UpdateState();
@@ -522,14 +523,14 @@ void KThread::Unpin() {
         m_physical_affinity_mask = m_original_physical_affinity_mask;
 
         if (m_physical_affinity_mask.GetAffinityMask() != old_mask.GetAffinityMask()) {
-            const s32 active_core = this->GetActiveCore();
+            const int32_t active_core = this->GetActiveCore();
 
             if (!m_physical_affinity_mask.GetAffinity(active_core)) {
                 if (m_physical_ideal_core_id >= 0) {
                     this->SetActiveCore(m_physical_ideal_core_id);
                 } else {
-                    this->SetActiveCore(static_cast<s32>(
-                        Common::BitSize<u64>() - 1 -
+                    this->SetActiveCore(static_cast<int32_t>(
+                        Common::BitSize<uint64_t>() - 1 -
                         std::countl_zero(m_physical_affinity_mask.GetAffinityMask())));
                 }
             }
@@ -540,8 +541,8 @@ void KThread::Unpin() {
     // Allow performing thread suspension (if termination hasn't been requested).
     if (!this->IsTerminationRequested()) {
         // Update our allow flags.
-        m_suspend_allowed_flags |= (1 << (static_cast<u32>(SuspendType::Thread) +
-                                          static_cast<u32>(ThreadState::SuspendShift)));
+        m_suspend_allowed_flags |= (1 << (static_cast<uint32_t>(SuspendType::Thread) +
+                                          static_cast<uint32_t>(ThreadState::SuspendShift)));
 
         // Update our state.
         this->UpdateState();
@@ -557,7 +558,7 @@ void KThread::Unpin() {
     }
 }
 
-u16 KThread::GetUserDisableCount() const {
+uint16_t KThread::GetUserDisableCount() const {
     if (!this->IsUserThread()) {
         // We only emulate TLS for user threads
         return {};
@@ -587,7 +588,7 @@ void KThread::ClearInterruptFlag() {
     memory.Write16(m_tls_address.GetValue() + offsetof(ThreadLocalRegion, interrupt_flag), 0);
 }
 
-Result KThread::GetCoreMask(s32* out_ideal_core, u64* out_affinity_mask) {
+Result KThread::GetCoreMask(int32_t* out_ideal_core, uint64_t* out_affinity_mask) {
     KScopedSchedulerLock sl{m_kernel};
 
     // Get the virtual mask.
@@ -597,7 +598,7 @@ Result KThread::GetCoreMask(s32* out_ideal_core, u64* out_affinity_mask) {
     R_SUCCEED();
 }
 
-Result KThread::GetPhysicalCoreMask(s32* out_ideal_core, u64* out_affinity_mask) {
+Result KThread::GetPhysicalCoreMask(int32_t* out_ideal_core, uint64_t* out_affinity_mask) {
     KScopedSchedulerLock sl{m_kernel};
     ASSERT(m_num_core_migration_disables >= 0);
 
@@ -613,13 +614,13 @@ Result KThread::GetPhysicalCoreMask(s32* out_ideal_core, u64* out_affinity_mask)
     R_SUCCEED();
 }
 
-Result KThread::SetCoreMask(s32 core_id, u64 v_affinity_mask) {
+Result KThread::SetCoreMask(int32_t core_id, uint64_t v_affinity_mask) {
     ASSERT(m_parent != nullptr);
     ASSERT(v_affinity_mask != 0);
     KScopedLightLock lk(m_activity_pause_lock);
 
     // Set the core mask.
-    u64 p_affinity_mask = 0;
+    uint64_t p_affinity_mask = 0;
     {
         KScopedSchedulerLock sl(m_kernel);
         ASSERT(m_num_core_migration_disables >= 0);
@@ -643,7 +644,7 @@ Result KThread::SetCoreMask(s32 core_id, u64 v_affinity_mask) {
 
         // Translate the virtual affinity mask to a physical one.
         while (v_affinity_mask != 0) {
-            const u64 next = std::countr_zero(v_affinity_mask);
+            const uint64_t next = std::countr_zero(v_affinity_mask);
             v_affinity_mask &= ~(1ULL << next);
             p_affinity_mask |= (1ULL << Hardware::VirtualToPhysicalCoreMap[next]);
         }
@@ -657,13 +658,13 @@ Result KThread::SetCoreMask(s32 core_id, u64 v_affinity_mask) {
             m_physical_affinity_mask.SetAffinityMask(p_affinity_mask);
 
             if (m_physical_affinity_mask.GetAffinityMask() != old_mask.GetAffinityMask()) {
-                const s32 active_core = GetActiveCore();
+                const int32_t active_core = GetActiveCore();
 
                 if (active_core >= 0 && !m_physical_affinity_mask.GetAffinity(active_core)) {
-                    const s32 new_core = static_cast<s32>(
+                    const int32_t new_core = static_cast<int32_t>(
                         m_physical_ideal_core_id >= 0
                             ? m_physical_ideal_core_id
-                            : Common::BitSize<u64>() - 1 -
+                            : Common::BitSize<uint64_t>() - 1 -
                                   std::countl_zero(m_physical_affinity_mask.GetAffinityMask()));
                     SetActiveCore(new_core);
                 }
@@ -692,15 +693,15 @@ Result KThread::SetCoreMask(s32 core_id, u64 v_affinity_mask) {
 
             // Check if the thread is currently running.
             bool thread_is_current{};
-            s32 thread_core;
+            int32_t thread_core;
             if (!m_kernel.IsMulticore() && m_kernel.CurrentScheduler() != nullptr &&
                 this == GetCurrentThreadPointer(m_kernel)) {
                 // In SC, inactive schedulers may still reference the caller after preemption.
                 // Only its executing core matters; it already owns its context lock there.
-                thread_core = static_cast<s32>(m_kernel.CurrentPhysicalCoreIndex());
+                thread_core = static_cast<int32_t>(m_kernel.CurrentPhysicalCoreIndex());
                 thread_is_current = true;
             } else {
-                for (thread_core = 0; thread_core < static_cast<s32>(Hardware::NUM_CPU_CORES);
+                for (thread_core = 0; thread_core < static_cast<int32_t>(Hardware::NUM_CPU_CORES);
                      ++thread_core) {
                     if (m_kernel.Scheduler(thread_core).GetSchedulerCurrentThread() == this) {
                         thread_is_current = true;
@@ -722,7 +723,7 @@ Result KThread::SetCoreMask(s32 core_id, u64 v_affinity_mask) {
                     m_pinned_waiter_list.push_back(GetCurrentThread(m_kernel));
                     GetCurrentThread(m_kernel).BeginWait(std::addressof(wait_queue));
                 } else if (!m_kernel.IsMulticore() && m_kernel.CurrentScheduler() != nullptr &&
-                           thread_core != static_cast<s32>(m_kernel.CurrentPhysicalCoreIndex())) {
+                           thread_core != static_cast<int32_t>(m_kernel.CurrentPhysicalCoreIndex())) {
                     // SC preemption saves/unlocks a thread's context but leaves the virtual
                     // scheduler's current pointer in place. The inactive virtual core is already
                     // quiescent; waiting for its scheduler to run would block the sole CPU thread.
@@ -740,7 +741,7 @@ Result KThread::SetCoreMask(s32 core_id, u64 v_affinity_mask) {
     R_SUCCEED();
 }
 
-void KThread::SetBasePriority(s32 value) {
+void KThread::SetBasePriority(int32_t value) {
     ASSERT(Svc::HighestThreadPriority <= value && value <= Svc::LowestThreadPriority);
 
     KScopedSchedulerLock sl{m_kernel};
@@ -756,7 +757,7 @@ KThread* KThread::GetLockOwner() const {
     return m_waiting_lock_info != nullptr ? m_waiting_lock_info->GetOwner() : nullptr;
 }
 
-void KThread::IncreaseBasePriority(s32 priority) {
+void KThread::IncreaseBasePriority(int32_t priority) {
     ASSERT(Svc::HighestThreadPriority <= priority && priority <= Svc::LowestThreadPriority);
     ASSERT(KScheduler::IsSchedulerLockedByCurrentThread(m_kernel));
     ASSERT(!this->GetStackParameters().is_pinned);
@@ -775,7 +776,7 @@ void KThread::RequestSuspend(SuspendType type) {
 
     // Note the request in our flags.
     m_suspend_request_flags |=
-        (1U << (static_cast<u32>(ThreadState::SuspendShift) + static_cast<u32>(type)));
+        (1U << (static_cast<uint32_t>(ThreadState::SuspendShift) + static_cast<uint32_t>(type)));
 
     // Try to perform the suspend.
     this->TrySuspend();
@@ -786,7 +787,7 @@ void KThread::Resume(SuspendType type) {
 
     // Clear the request in our flags.
     m_suspend_request_flags &=
-        ~(1U << (static_cast<u32>(ThreadState::SuspendShift) + static_cast<u32>(type)));
+        ~(1U << (static_cast<uint32_t>(ThreadState::SuspendShift) + static_cast<uint32_t>(type)));
 
     // Update our state.
     this->UpdateState();
@@ -913,7 +914,7 @@ Result KThread::SetActivity(Svc::ThreadActivity activity) {
             } else {
                 // Check if the thread is currently running.
                 // If it is, we'll need to retry.
-                for (auto i = 0; i < static_cast<s32>(Hardware::NUM_CPU_CORES); ++i) {
+                for (int32_t i = 0; i < static_cast<int32_t>(Hardware::NUM_CPU_CORES); ++i) {
                     if (m_kernel.Scheduler(i).GetSchedulerCurrentThread() == this) {
                         thread_is_current = true;
                         break;
@@ -944,8 +945,8 @@ Result KThread::GetThreadContext3(CpuThreadContext * out)
             *out = m_thread_context;
 
             // Mask away mode bits, interrupt bits, IL bit, and other reserved bits.
-            constexpr u32 El0Aarch64PsrMask = 0xF0000000;
-            constexpr u32 El0Aarch32PsrMask = 0xFE0FFE20;
+            constexpr uint32_t El0Aarch64PsrMask = 0xF0000000;
+            constexpr uint32_t El0Aarch32PsrMask = 0xFE0FFE20;
 
             if (m_parent->Is64Bit()) {
                 out->pstate &= El0Aarch64PsrMask;
@@ -1043,7 +1044,7 @@ void KThread::RestorePriority(KernelCore& kernel, KThread* thread) {
 
     while (thread != nullptr) {
         // We want to inherit priority where possible.
-        s32 new_priority = thread->GetBasePriority();
+        int32_t new_priority = thread->GetBasePriority();
         for (const auto& held_lock : thread->m_held_lock_info_list) {
             new_priority =
                 std::min(new_priority, held_lock.GetHighestPriorityWaiter()->GetPriority());
@@ -1069,7 +1070,7 @@ void KThread::RestorePriority(KernelCore& kernel, KThread* thread) {
         }
 
         // Change the priority.
-        const s32 old_priority = thread->GetPriority();
+        const int32_t old_priority = thread->GetPriority();
         thread->SetPriority(new_priority);
 
         // Restore the condition variable, if relevant.
@@ -1257,7 +1258,7 @@ Result KThread::Terminate() {
     // Request the thread terminate if it hasn't already.
     if (const auto new_state = this->RequestTerminate(); new_state != ThreadState::Terminated) {
         // If the thread isn't terminated, wait for it to terminate.
-        s32 index;
+        int32_t index;
         KSynchronizationObject* objects[] = {this};
         R_TRY(KSynchronizationObject::Wait(m_kernel, std::addressof(index), objects, 1,
                                            Svc::WaitInfinite));
@@ -1307,7 +1308,7 @@ ThreadState KThread::RequestTerminate() {
         if (this->GetState() == ThreadState::Runnable) {
             // NOTE: We do not mask the "current core", because this code may not actually be
             //       executing from the thread representing the "current core".
-            if (const u64 core_mask = m_physical_affinity_mask.GetAffinityMask(); core_mask != 0) {
+            if (const uint64_t core_mask = m_physical_affinity_mask.GetAffinityMask(); core_mask != 0) {
                 Kernel::KInterruptManager::SendInterProcessorInterrupt(m_kernel, core_mask);
             }
         }
@@ -1321,7 +1322,7 @@ ThreadState KThread::RequestTerminate() {
     return this->GetState();
 }
 
-Result KThread::Sleep(s64 timeout) {
+Result KThread::Sleep(int64_t timeout) {
     ASSERT(!KScheduler::IsSchedulerLockedByCurrentThread(m_kernel));
     ASSERT(this == GetCurrentThreadPointer(m_kernel));
     ASSERT(timeout > 0);
@@ -1464,7 +1465,7 @@ KProcess& GetCurrentProcess(KernelCore& kernel)
     return *GetCurrentProcessPointer(kernel);
 }
 
-s32 GetCurrentCoreId(KernelCore& kernel)
+int32_t GetCurrentCoreId(KernelCore& kernel)
 {
     return GetCurrentThread(kernel).GetCurrentCore();
 }

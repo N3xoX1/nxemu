@@ -3,7 +3,7 @@
 
 #include "yuzu_common/logging/log.h"
 #include "common/uuid.h"
-#include "yuzu_common/common_types.h"
+#include <cstdint>
 #include "core/hle/service/cmif_serialization.h"
 #include "core/hle/service/ns/query_service.h"
 #include "core/hle/service/service.h"
@@ -42,7 +42,7 @@ IQueryService::IQueryService(Core::System& system_) : ServiceFramework{system_, 
 IQueryService::~IQueryService() = default;
 
 Result IQueryService::QueryPlayStatisticsByApplicationIdAndUserAccountId(
-    Out<PlayStatistics> out_play_statistics, bool unknown, u64 application_id, Uid account_id) {
+    Out<PlayStatistics> out_play_statistics, bool unknown, uint64_t application_id, Uid account_id) {
     // TODO(German77): Read statistics of the game
     *out_play_statistics = {
         .application_id = application_id,

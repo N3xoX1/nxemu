@@ -24,7 +24,7 @@ using Timing::Measure;
 namespace {
 constexpr size_t MaxResource = 512*1024*1024;
 void Check(bool value, const char* reason) { if (!value) throw std::runtime_error(reason); }
-std::string Bytes(const std::filesystem::path& path, u64 offset, u64 size, size_t limit=MaxResource,
+std::string Bytes(const std::filesystem::path& path, uint64_t offset, uint64_t size, size_t limit=MaxResource,
                   Timing::Metrics* timings=nullptr) {
     Timing::Timer timer(timings,Phase::ResourceIO);
     Check(size <= limit,"Profile resource too large");
@@ -39,7 +39,7 @@ std::string Bytes(const std::filesystem::path& path, u64 offset, u64 size, size_
 } // namespace
 
 std::filesystem::path FindProfileForContext(const std::vector<std::filesystem::path>& directories,
-                                          u64 title_id,std::string_view context) {
+                                          uint64_t title_id,std::string_view context) {
     const std::string legacy=ProfileFilename(title_id);
     const std::string id=legacy.substr(0,16);
     std::filesystem::path fallback;
@@ -73,7 +73,7 @@ std::filesystem::path FindProfileForContext(const std::vector<std::filesystem::p
     return verified_version.empty()?fallback:verified_version;
 }
 
-std::vector<Recipe> Read(const std::filesystem::path& path,const std::filesystem::path& root,u64 title_id,
+std::vector<Recipe> Read(const std::filesystem::path& path,const std::filesystem::path& root,uint64_t title_id,
                          size_t* unresolved_count, Timing::Metrics* timings,const ResourceProgress& progress, ImportReport* report, std::string_view target_context, const std::set<std::string>* existing_recipes, const ProgramMap* existing_programs, bool allow_cross_version, const MissingProgramResolver& find_missing, bool retain_guest_registers) {
     Timing::Timer total(timings,Phase::ReaderTotal);
     const std::string packed=Measure(timings,Phase::ProfileIO,[&] {

@@ -5,7 +5,7 @@
 
 #include <memory>
 
-#include "yuzu_common/common_types.h"
+#include <cstdint>
 
 namespace Core {
 class System;
@@ -23,7 +23,7 @@ public:
     ~HidRegistration();
 
     // After publication, the owning applet's lock serializes registration and input updates.
-    void SetAppletResourceUserId(u64 aruid);
+    void SetAppletResourceUserId(uint64_t aruid);
     bool EnsureRegistered();
     void EnableAppletToGetInput(bool enable_pad, bool enable_touch);
 
@@ -32,7 +32,7 @@ private:
     void Unregister();
 
     Core::System& m_system;
-    u64 m_aruid{};
+    uint64_t m_aruid{};
     bool m_registered{};
     bool m_input_state_set{};
     bool m_input_state_applied{};

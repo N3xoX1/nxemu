@@ -5,7 +5,7 @@
 
 #include <array>
 
-#include "yuzu_common/common_types.h"
+#include <cstdint>
 #include "core/hle/kernel/memory_types.h"
 #include "core/hle/kernel/slab_helpers.h"
 
@@ -29,7 +29,7 @@ public:
     static KPageBuffer* FromPhysicalAddress(Core::System& system, KPhysicalAddress phys_addr);
 
 private:
-    alignas(PageSize) std::array<u8, PageSize> m_buffer{};
+    alignas(PageSize) std::array<uint8_t, PageSize> m_buffer{};
 };
 static_assert(sizeof(KPageBuffer) == KPageBufferSlabHeap::BufferSize);
 

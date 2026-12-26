@@ -10,7 +10,7 @@
 #include "common/error.h"
 #include "yuzu_common/fs/file.h"
 #include "common/hex_util.h"
-#include "yuzu_common/common_types.h"
+#include <cstdint>
 #include "yuzu_common/string_util.h"
 #include "yuzu_common/logging/log.h"
 
@@ -84,7 +84,7 @@ public:
         return ResultSuccess;
     }
 
-    void SetVerifyOption(u32 option) override {
+    void SetVerifyOption(uint32_t option) override {
         verify_option = option;
     }
 
@@ -257,14 +257,14 @@ public:
             &output_desc, &attr, nullptr);
 
         if (output_buffers[0].pvBuffer) {
-            const std::span span(static_cast<u8*>(output_buffers[0].pvBuffer),
+            const std::span span(static_cast<uint8_t*>(output_buffers[0].pvBuffer),
                                  output_buffers[0].cbBuffer);
             ciphertext_write_buf.insert(ciphertext_write_buf.end(), span.begin(), span.end());
             FreeContextBuffer(output_buffers[0].pvBuffer);
         }
 
         if (output_buffers[1].pvBuffer) {
-            const std::span span(static_cast<u8*>(output_buffers[1].pvBuffer),
+            const std::span span(static_cast<uint8_t*>(output_buffers[1].pvBuffer),
                                  output_buffers[1].cbBuffer);
             LOG_DEBUG(Service_SSL, "Got a {}-byte alert buffer: {}", span.size(),
                       Common::HexToString(span));
@@ -330,7 +330,7 @@ public:
         return ResultSuccess;
     }
 
-    Result Read(size_t* out_size, std::span<u8> data) override {
+    Result Read(size_t* out_size, std::span<uint8_t> data) override {
         *out_size = 0;
         if (handshake_state != HandshakeState::Connected) {
             LOG_ERROR(Service_SSL, "Called Read but we did not successfully handshake");
@@ -383,8 +383,8 @@ public:
                                       { return ResultInternalError; });
                     ASSERT_OR_EXECUTE(buffers[2].BufferType == SECBUFFER_STREAM_TRAILER,
                                       { return ResultInternalError; });
-                    cleartext_read_buf.assign(static_cast<u8*>(buffers[1].pvBuffer),
-                                              static_cast<u8*>(buffers[1].pvBuffer) +
+                    cleartext_read_buf.assign(static_cast<uint8_t*>(buffers[1].pvBuffer),
+                                              static_cast<uint8_t*>(buffers[1].pvBuffer) +
                                                   buffers[1].cbBuffer);
                     if (buffers[3].BufferType == SECBUFFER_EXTRA) {
                         ASSERT(buffers[3].cbBuffer <= ciphertext_read_buf.size());
@@ -419,7 +419,7 @@ public:
         }
     }
 
-    Result Write(size_t* out_size, std::span<const u8> data) override {
+    Result Write(size_t* out_size, std::span<const uint8_t> data) override {
         *out_size = 0;
         if (handshake_state != HandshakeState::Connected) {
             LOG_ERROR(Service_SSL, "Called Write but we did not successfully handshake");
@@ -440,9 +440,9 @@ public:
         }
         cleartext_write_buf.assign(data.begin(), data.end());
 
-        std::vector<u8> header_buf(stream_sizes.cbHeader, 0);
-        std::vector<u8> tmp_data_buf = cleartext_write_buf;
-        std::vector<u8> trailer_buf(stream_sizes.cbTrailer, 0);
+        std::vector<uint8_t> header_buf(stream_sizes.cbHeader, 0);
+        std::vector<uint8_t> tmp_data_buf = cleartext_write_buf;
+        std::vector<uint8_t> trailer_buf(stream_sizes.cbTrailer, 0);
 
         std::array<SecBuffer, 4> buffers{{
             {
@@ -506,7 +506,7 @@ public:
                                            static_cast<size_t>(std::numeric_limits<int>::max())));
     }
 
-    Result GetServerCerts(std::vector<std::vector<u8>>* out_certs) override {
+    Result GetServerCerts(std::vector<std::vector<uint8_t>>* out_certs) override {
         PCCERT_CONTEXT returned_cert = nullptr;
         const SECURITY_STATUS ret =
             QueryContextAttributes(&ctxt, SECPKG_ATTR_REMOTE_CERT_CONTEXT, &returned_cert);
@@ -526,16 +526,16 @@ public:
                             returned_cert->cbCertEncoded) == 0) {
                 leaf_index = out_certs->size();
             }
-            out_certs->emplace_back(static_cast<u8*>(some_cert->pbCertEncoded),
-                                    static_cast<u8*>(some_cert->pbCertEncoded) +
+            out_certs->emplace_back(static_cast<uint8_t*>(some_cert->pbCertEncoded),
+                                    static_cast<uint8_t*>(some_cert->pbCertEncoded) +
                                         some_cert->cbCertEncoded);
         }
 
         if (leaf_index == std::numeric_limits<size_t>::max()) {
             // Use the server certificate when the store omits the leaf.
             out_certs->insert(out_certs->begin(),
-                              std::vector<u8>{static_cast<u8*>(returned_cert->pbCertEncoded),
-                                              static_cast<u8*>(returned_cert->pbCertEncoded) +
+                              std::vector<uint8_t>{static_cast<uint8_t*>(returned_cert->pbCertEncoded),
+                                              static_cast<uint8_t*>(returned_cert->pbCertEncoded) +
                                                   returned_cert->cbCertEncoded});
         } else if (leaf_index == out_certs->size() - 1) {
             // Reverse a root-first chain to put the leaf first.
@@ -573,13 +573,13 @@ private:
     std::shared_ptr<Network::SocketBase> socket;
     std::optional<std::string> hostname;
 
-    std::vector<u8> ciphertext_read_buf;
-    std::vector<u8> ciphertext_write_buf;
-    std::vector<u8> cleartext_read_buf;
-    std::vector<u8> cleartext_write_buf;
+    std::vector<uint8_t> ciphertext_read_buf;
+    std::vector<uint8_t> ciphertext_write_buf;
+    std::vector<uint8_t> cleartext_read_buf;
+    std::vector<uint8_t> cleartext_write_buf;
 
     bool got_read_eof = false;
-    u32 verify_option = VerifyOptionPeerCa | VerifyOptionHostName;
+    uint32_t verify_option = VerifyOptionPeerCa | VerifyOptionHostName;
     size_t read_buf_fill_size = 0;
 };
 

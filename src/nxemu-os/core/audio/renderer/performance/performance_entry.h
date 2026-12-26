@@ -3,11 +3,11 @@
 
 #pragma once
 
-#include "yuzu_common/common_types.h"
+#include <cstdint>
 
 namespace AudioCore::Renderer {
 
-enum class PerformanceEntryType : u8 {
+enum class PerformanceEntryType : uint8_t {
     Invalid,
     Voice,
     SubMix,
@@ -16,18 +16,18 @@ enum class PerformanceEntryType : u8 {
 };
 
 struct PerformanceEntryVersion1 {
-    /* 0x00 */ u32 node_id;
-    /* 0x04 */ u32 start_time;
-    /* 0x08 */ u32 processed_time;
+    /* 0x00 */ uint32_t node_id;
+    /* 0x04 */ uint32_t start_time;
+    /* 0x08 */ uint32_t processed_time;
     /* 0x0C */ PerformanceEntryType entry_type;
 };
 static_assert(sizeof(PerformanceEntryVersion1) == 0x10,
               "PerformanceEntryVersion1 has the wrong size!");
 
 struct PerformanceEntryVersion2 {
-    /* 0x00 */ u32 node_id;
-    /* 0x04 */ u32 start_time;
-    /* 0x08 */ u32 processed_time;
+    /* 0x00 */ uint32_t node_id;
+    /* 0x04 */ uint32_t start_time;
+    /* 0x08 */ uint32_t processed_time;
     /* 0x0C */ PerformanceEntryType entry_type;
     /* 0x0D */ char unk0D[0xB];
 };

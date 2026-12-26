@@ -2,41 +2,41 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 
 #include "common/bit_field.h"
-#include "yuzu_common/common_types.h"
+#include <cstdint>
 #include "yuzu_shader_recompiler/exception.h"
 #include "yuzu_shader_recompiler/frontend/maxwell/translate/impl/impl.h"
 
 namespace Shader::Maxwell {
 namespace {
-enum class Mode : u64 {
+enum class Mode : uint64_t {
     PR,
     CC,
 };
 } // Anonymous namespace
 
-void TranslatorVisitor::P2R_reg(u64) {
+void TranslatorVisitor::P2R_reg(uint64_t) {
     throw NotImplementedException("P2R (reg)");
 }
 
-void TranslatorVisitor::P2R_cbuf(u64) {
+void TranslatorVisitor::P2R_cbuf(uint64_t) {
     throw NotImplementedException("P2R (cbuf)");
 }
 
-void TranslatorVisitor::P2R_imm(u64 insn) {
+void TranslatorVisitor::P2R_imm(uint64_t insn) {
     union {
-        u64 raw;
+        uint64_t raw;
         BitField<0, 8, IR::Reg> dest_reg;
         BitField<8, 8, IR::Reg> src;
         BitField<40, 1, Mode> mode;
-        BitField<41, 2, u64> byte_selector;
+        BitField<41, 2, uint64_t> byte_selector;
     } const p2r{insn};
 
-    const u32 mask{GetImm20(insn).U32()};
+    const uint32_t mask{GetImm20(insn).U32()};
     const bool pr_mode{p2r.mode == Mode::PR};
-    const u32 num_items{pr_mode ? 7U : 4U};
-    const u32 offset{static_cast<u32>(p2r.byte_selector) * 8};
+    const uint32_t num_items{pr_mode ? 7U : 4U};
+    const uint32_t offset{static_cast<uint32_t>(p2r.byte_selector) * 8};
     IR::U32 insert{ir.Imm32(0)};
-    for (u32 index = 0; index < num_items; ++index) {
+    for (uint32_t index = 0; index < num_items; ++index) {
         if (((mask >> index) & 1) == 0) {
             continue;
         }

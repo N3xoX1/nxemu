@@ -8,7 +8,7 @@
 
 #include "core/hle/service/am/applet.h"
 #include "common/swap.h"
-#include "yuzu_common/common_types.h"
+#include <cstdint>
 #include <nxemu-module-spec/operating_system.h>
 
 union Result;
@@ -27,7 +27,7 @@ class KReadableEvent;
 
 namespace Service::NFP
 {
-enum class CabinetMode : u8;
+enum class CabinetMode : uint8_t;
 } // namespace Service::NFP
 
 namespace Service::AM

@@ -8,7 +8,7 @@
 #include "common/alignment.h"
 #include "common/asserts.h"
 #include "common/intrusive_red_black_tree.h"
-#include "yuzu_common/common_types.h"
+#include <cstdint>
 #include "yuzu_common/common_funcs.h"
 #include "core/hle/kernel/k_typed_address.h"
 #include "core/hle/kernel/memory_types.h"
@@ -16,7 +16,7 @@
 
 namespace Kernel {
 
-enum class KMemoryState : u32 {
+enum class KMemoryState : uint32_t {
     None = 0,
     Mask = 0xFF,
     All = ~None,
@@ -54,121 +54,121 @@ enum class KMemoryState : u32 {
     FlagsMisc = FlagMapped | FlagReferenceCounted | FlagCanQueryPhysical | FlagCanDeviceMap |
                 FlagLinearMapped,
 
-    Free = static_cast<u32>(Svc::MemoryState::Free),
+    Free = static_cast<uint32_t>(Svc::MemoryState::Free),
 
-    IoMemory = static_cast<u32>(Svc::MemoryState::Io) | FlagMapped | FlagCanDeviceMap |
+    IoMemory = static_cast<uint32_t>(Svc::MemoryState::Io) | FlagMapped | FlagCanDeviceMap |
                FlagCanAlignedDeviceMap,
     IoRegister =
-        static_cast<u32>(Svc::MemoryState::Io) | FlagCanDeviceMap | FlagCanAlignedDeviceMap,
+        static_cast<uint32_t>(Svc::MemoryState::Io) | FlagCanDeviceMap | FlagCanAlignedDeviceMap,
 
-    Static = static_cast<u32>(Svc::MemoryState::Static) | FlagMapped | FlagCanQueryPhysical,
-    Code = static_cast<u32>(Svc::MemoryState::Code) | FlagsCode | FlagCanMapProcess,
-    CodeData = static_cast<u32>(Svc::MemoryState::CodeData) | FlagsData | FlagCanMapProcess |
+    Static = static_cast<uint32_t>(Svc::MemoryState::Static) | FlagMapped | FlagCanQueryPhysical,
+    Code = static_cast<uint32_t>(Svc::MemoryState::Code) | FlagsCode | FlagCanMapProcess,
+    CodeData = static_cast<uint32_t>(Svc::MemoryState::CodeData) | FlagsData | FlagCanMapProcess |
                FlagCanCodeMemory | FlagCanPermissionLock,
-    Normal = static_cast<u32>(Svc::MemoryState::Normal) | FlagsData | FlagCanCodeMemory,
-    Shared = static_cast<u32>(Svc::MemoryState::Shared) | FlagMapped | FlagReferenceCounted |
+    Normal = static_cast<uint32_t>(Svc::MemoryState::Normal) | FlagsData | FlagCanCodeMemory,
+    Shared = static_cast<uint32_t>(Svc::MemoryState::Shared) | FlagMapped | FlagReferenceCounted |
              FlagLinearMapped,
 
     // Alias was removed after 1.0.0.
 
-    AliasCode = static_cast<u32>(Svc::MemoryState::AliasCode) | FlagsCode | FlagCanMapProcess |
+    AliasCode = static_cast<uint32_t>(Svc::MemoryState::AliasCode) | FlagsCode | FlagCanMapProcess |
                 FlagCanCodeAlias,
-    AliasCodeData = static_cast<u32>(Svc::MemoryState::AliasCodeData) | FlagsData |
+    AliasCodeData = static_cast<uint32_t>(Svc::MemoryState::AliasCodeData) | FlagsData |
                     FlagCanMapProcess | FlagCanCodeAlias | FlagCanCodeMemory |
                     FlagCanPermissionLock,
 
-    Ipc = static_cast<u32>(Svc::MemoryState::Ipc) | FlagsMisc | FlagCanAlignedDeviceMap |
+    Ipc = static_cast<uint32_t>(Svc::MemoryState::Ipc) | FlagsMisc | FlagCanAlignedDeviceMap |
           FlagCanUseIpc | FlagCanUseNonSecureIpc | FlagCanUseNonDeviceIpc,
 
-    Stack = static_cast<u32>(Svc::MemoryState::Stack) | FlagsMisc | FlagCanAlignedDeviceMap |
+    Stack = static_cast<uint32_t>(Svc::MemoryState::Stack) | FlagsMisc | FlagCanAlignedDeviceMap |
             FlagCanUseIpc | FlagCanUseNonSecureIpc | FlagCanUseNonDeviceIpc,
 
-    ThreadLocal = static_cast<u32>(Svc::MemoryState::ThreadLocal) | FlagLinearMapped,
+    ThreadLocal = static_cast<uint32_t>(Svc::MemoryState::ThreadLocal) | FlagLinearMapped,
 
-    Transferred = static_cast<u32>(Svc::MemoryState::Transferred) | FlagsMisc |
+    Transferred = static_cast<uint32_t>(Svc::MemoryState::Transferred) | FlagsMisc |
                   FlagCanAlignedDeviceMap | FlagCanChangeAttribute | FlagCanUseIpc |
                   FlagCanUseNonSecureIpc | FlagCanUseNonDeviceIpc,
 
-    SharedTransferred = static_cast<u32>(Svc::MemoryState::SharedTransferred) | FlagsMisc |
+    SharedTransferred = static_cast<uint32_t>(Svc::MemoryState::SharedTransferred) | FlagsMisc |
                         FlagCanAlignedDeviceMap | FlagCanUseNonSecureIpc | FlagCanUseNonDeviceIpc,
 
-    SharedCode = static_cast<u32>(Svc::MemoryState::SharedCode) | FlagMapped |
+    SharedCode = static_cast<uint32_t>(Svc::MemoryState::SharedCode) | FlagMapped |
                  FlagReferenceCounted | FlagLinearMapped | FlagCanUseNonSecureIpc |
                  FlagCanUseNonDeviceIpc,
 
-    Inaccessible = static_cast<u32>(Svc::MemoryState::Inaccessible),
+    Inaccessible = static_cast<uint32_t>(Svc::MemoryState::Inaccessible),
 
-    NonSecureIpc = static_cast<u32>(Svc::MemoryState::NonSecureIpc) | FlagsMisc |
+    NonSecureIpc = static_cast<uint32_t>(Svc::MemoryState::NonSecureIpc) | FlagsMisc |
                    FlagCanAlignedDeviceMap | FlagCanUseNonSecureIpc | FlagCanUseNonDeviceIpc,
 
     NonDeviceIpc =
-        static_cast<u32>(Svc::MemoryState::NonDeviceIpc) | FlagsMisc | FlagCanUseNonDeviceIpc,
+        static_cast<uint32_t>(Svc::MemoryState::NonDeviceIpc) | FlagsMisc | FlagCanUseNonDeviceIpc,
 
-    Kernel = static_cast<u32>(Svc::MemoryState::Kernel),
+    Kernel = static_cast<uint32_t>(Svc::MemoryState::Kernel),
 
-    GeneratedCode = static_cast<u32>(Svc::MemoryState::GeneratedCode) | FlagMapped |
+    GeneratedCode = static_cast<uint32_t>(Svc::MemoryState::GeneratedCode) | FlagMapped |
                     FlagReferenceCounted | FlagCanDebug | FlagLinearMapped,
-    CodeOut = static_cast<u32>(Svc::MemoryState::CodeOut) | FlagMapped | FlagReferenceCounted |
+    CodeOut = static_cast<uint32_t>(Svc::MemoryState::CodeOut) | FlagMapped | FlagReferenceCounted |
               FlagLinearMapped,
 
-    Coverage = static_cast<u32>(Svc::MemoryState::Coverage) | FlagMapped,
+    Coverage = static_cast<uint32_t>(Svc::MemoryState::Coverage) | FlagMapped,
 
-    Insecure = static_cast<u32>(Svc::MemoryState::Insecure) | FlagMapped | FlagReferenceCounted |
+    Insecure = static_cast<uint32_t>(Svc::MemoryState::Insecure) | FlagMapped | FlagReferenceCounted |
                FlagLinearMapped | FlagCanChangeAttribute | FlagCanDeviceMap |
                FlagCanAlignedDeviceMap | FlagCanQueryPhysical | FlagCanUseNonSecureIpc |
                FlagCanUseNonDeviceIpc,
 };
 DECLARE_ENUM_FLAG_OPERATORS(KMemoryState);
 
-static_assert(static_cast<u32>(KMemoryState::Free) == 0x00000000);
-static_assert(static_cast<u32>(KMemoryState::IoMemory) == 0x00182001);
-static_assert(static_cast<u32>(KMemoryState::IoRegister) == 0x00180001);
-static_assert(static_cast<u32>(KMemoryState::Static) == 0x00042002);
-static_assert(static_cast<u32>(KMemoryState::Code) == 0x04DC7E03);
-static_assert(static_cast<u32>(KMemoryState::CodeData) == 0x0FFEBD04);
-static_assert(static_cast<u32>(KMemoryState::Normal) == 0x077EBD05);
-static_assert(static_cast<u32>(KMemoryState::Shared) == 0x04402006);
+static_assert(static_cast<uint32_t>(KMemoryState::Free) == 0x00000000);
+static_assert(static_cast<uint32_t>(KMemoryState::IoMemory) == 0x00182001);
+static_assert(static_cast<uint32_t>(KMemoryState::IoRegister) == 0x00180001);
+static_assert(static_cast<uint32_t>(KMemoryState::Static) == 0x00042002);
+static_assert(static_cast<uint32_t>(KMemoryState::Code) == 0x04DC7E03);
+static_assert(static_cast<uint32_t>(KMemoryState::CodeData) == 0x0FFEBD04);
+static_assert(static_cast<uint32_t>(KMemoryState::Normal) == 0x077EBD05);
+static_assert(static_cast<uint32_t>(KMemoryState::Shared) == 0x04402006);
 
-static_assert(static_cast<u32>(KMemoryState::AliasCode) == 0x04DD7E08);
-static_assert(static_cast<u32>(KMemoryState::AliasCodeData) == 0x0FFFBD09);
-static_assert(static_cast<u32>(KMemoryState::Ipc) == 0x045C3C0A);
-static_assert(static_cast<u32>(KMemoryState::Stack) == 0x045C3C0B);
-static_assert(static_cast<u32>(KMemoryState::ThreadLocal) == 0x0400000C);
-static_assert(static_cast<u32>(KMemoryState::Transferred) == 0x055C3C0D);
-static_assert(static_cast<u32>(KMemoryState::SharedTransferred) == 0x045C380E);
-static_assert(static_cast<u32>(KMemoryState::SharedCode) == 0x0440380F);
-static_assert(static_cast<u32>(KMemoryState::Inaccessible) == 0x00000010);
-static_assert(static_cast<u32>(KMemoryState::NonSecureIpc) == 0x045C3811);
-static_assert(static_cast<u32>(KMemoryState::NonDeviceIpc) == 0x044C2812);
-static_assert(static_cast<u32>(KMemoryState::Kernel) == 0x00000013);
-static_assert(static_cast<u32>(KMemoryState::GeneratedCode) == 0x04402214);
-static_assert(static_cast<u32>(KMemoryState::CodeOut) == 0x04402015);
-static_assert(static_cast<u32>(KMemoryState::Coverage) == 0x00002016);
-static_assert(static_cast<u32>(KMemoryState::Insecure) == 0x055C3817);
+static_assert(static_cast<uint32_t>(KMemoryState::AliasCode) == 0x04DD7E08);
+static_assert(static_cast<uint32_t>(KMemoryState::AliasCodeData) == 0x0FFFBD09);
+static_assert(static_cast<uint32_t>(KMemoryState::Ipc) == 0x045C3C0A);
+static_assert(static_cast<uint32_t>(KMemoryState::Stack) == 0x045C3C0B);
+static_assert(static_cast<uint32_t>(KMemoryState::ThreadLocal) == 0x0400000C);
+static_assert(static_cast<uint32_t>(KMemoryState::Transferred) == 0x055C3C0D);
+static_assert(static_cast<uint32_t>(KMemoryState::SharedTransferred) == 0x045C380E);
+static_assert(static_cast<uint32_t>(KMemoryState::SharedCode) == 0x0440380F);
+static_assert(static_cast<uint32_t>(KMemoryState::Inaccessible) == 0x00000010);
+static_assert(static_cast<uint32_t>(KMemoryState::NonSecureIpc) == 0x045C3811);
+static_assert(static_cast<uint32_t>(KMemoryState::NonDeviceIpc) == 0x044C2812);
+static_assert(static_cast<uint32_t>(KMemoryState::Kernel) == 0x00000013);
+static_assert(static_cast<uint32_t>(KMemoryState::GeneratedCode) == 0x04402214);
+static_assert(static_cast<uint32_t>(KMemoryState::CodeOut) == 0x04402015);
+static_assert(static_cast<uint32_t>(KMemoryState::Coverage) == 0x00002016);
+static_assert(static_cast<uint32_t>(KMemoryState::Insecure) == 0x055C3817);
 
-enum class KMemoryPermission : u8 {
+enum class KMemoryPermission : uint8_t {
     None = 0,
-    All = static_cast<u8>(~None),
+    All = static_cast<uint8_t>(~None),
 
     KernelShift = 3,
 
-    KernelRead = static_cast<u8>(Svc::MemoryPermission::Read) << KernelShift,
-    KernelWrite = static_cast<u8>(Svc::MemoryPermission::Write) << KernelShift,
-    KernelExecute = static_cast<u8>(Svc::MemoryPermission::Execute) << KernelShift,
+    KernelRead = static_cast<uint8_t>(Svc::MemoryPermission::Read) << KernelShift,
+    KernelWrite = static_cast<uint8_t>(Svc::MemoryPermission::Write) << KernelShift,
+    KernelExecute = static_cast<uint8_t>(Svc::MemoryPermission::Execute) << KernelShift,
 
     NotMapped = (1 << (2 * KernelShift)),
 
     KernelReadWrite = KernelRead | KernelWrite,
     KernelReadExecute = KernelRead | KernelExecute,
 
-    UserRead = static_cast<u8>(Svc::MemoryPermission::Read) | KernelRead,
-    UserWrite = static_cast<u8>(Svc::MemoryPermission::Write) | KernelWrite,
-    UserExecute = static_cast<u8>(Svc::MemoryPermission::Execute),
+    UserRead = static_cast<uint8_t>(Svc::MemoryPermission::Read) | KernelRead,
+    UserWrite = static_cast<uint8_t>(Svc::MemoryPermission::Write) | KernelWrite,
+    UserExecute = static_cast<uint8_t>(Svc::MemoryPermission::Execute),
 
     UserReadWrite = UserRead | UserWrite,
     UserReadExecute = UserRead | UserExecute,
 
-    UserMask = static_cast<u8>(Svc::MemoryPermission::Read | Svc::MemoryPermission::Write |
+    UserMask = static_cast<uint8_t>(Svc::MemoryPermission::Read | Svc::MemoryPermission::Write |
                                Svc::MemoryPermission::Execute),
 
     IpcLockChangeMask = NotMapped | UserReadWrite,
@@ -185,22 +185,22 @@ constexpr KMemoryPermission ConvertToKMemoryPermission(Svc::MemoryPermission per
                                              : KMemoryPermission::None));
 }
 
-enum class KMemoryAttribute : u8 {
+enum class KMemoryAttribute : uint8_t {
     None = 0x00,
     All = 0xFF,
     UserMask = All,
 
-    Locked = static_cast<u8>(Svc::MemoryAttribute::Locked),
-    IpcLocked = static_cast<u8>(Svc::MemoryAttribute::IpcLocked),
-    DeviceShared = static_cast<u8>(Svc::MemoryAttribute::DeviceShared),
-    Uncached = static_cast<u8>(Svc::MemoryAttribute::Uncached),
-    PermissionLocked = static_cast<u8>(Svc::MemoryAttribute::PermissionLocked),
+    Locked = static_cast<uint8_t>(Svc::MemoryAttribute::Locked),
+    IpcLocked = static_cast<uint8_t>(Svc::MemoryAttribute::IpcLocked),
+    DeviceShared = static_cast<uint8_t>(Svc::MemoryAttribute::DeviceShared),
+    Uncached = static_cast<uint8_t>(Svc::MemoryAttribute::Uncached),
+    PermissionLocked = static_cast<uint8_t>(Svc::MemoryAttribute::PermissionLocked),
 
     SetMask = Uncached | PermissionLocked,
 };
 DECLARE_ENUM_FLAG_OPERATORS(KMemoryAttribute);
 
-enum class KMemoryBlockDisableMergeAttribute : u8 {
+enum class KMemoryBlockDisableMergeAttribute : uint8_t {
     None = 0,
     Normal = (1u << 0),
     DeviceLeft = (1u << 1),
@@ -217,11 +217,11 @@ struct KMemoryInfo {
     uintptr_t m_address;
     size_t m_size;
     KMemoryState m_state;
-    u16 m_device_disable_merge_left_count;
-    u16 m_device_disable_merge_right_count;
-    u16 m_ipc_lock_count;
-    u16 m_device_use_count;
-    u16 m_ipc_disable_merge_count;
+    uint16_t m_device_disable_merge_left_count;
+    uint16_t m_device_disable_merge_right_count;
+    uint16_t m_ipc_lock_count;
+    uint16_t m_device_use_count;
+    uint16_t m_ipc_disable_merge_count;
     KMemoryPermission m_permission;
     KMemoryAttribute m_attribute;
     KMemoryPermission m_original_permission;
@@ -262,11 +262,11 @@ struct KMemoryInfo {
         return this->GetEndAddress() - 1;
     }
 
-    constexpr u16 GetIpcLockCount() const {
+    constexpr uint16_t GetIpcLockCount() const {
         return m_ipc_lock_count;
     }
 
-    constexpr u16 GetIpcDisableMergeCount() const {
+    constexpr uint16_t GetIpcDisableMergeCount() const {
         return m_ipc_disable_merge_count;
     }
 
@@ -297,14 +297,14 @@ struct KMemoryInfo {
 
 class KMemoryBlock : public Common::IntrusiveRedBlackTreeBaseNode<KMemoryBlock> {
 private:
-    u16 m_device_disable_merge_left_count{};
-    u16 m_device_disable_merge_right_count{};
+    uint16_t m_device_disable_merge_left_count{};
+    uint16_t m_device_disable_merge_right_count{};
     KProcessAddress m_address{};
     size_t m_num_pages{};
     KMemoryState m_memory_state{KMemoryState::None};
-    u16 m_ipc_lock_count{};
-    u16 m_device_use_count{};
-    u16 m_ipc_disable_merge_count{};
+    uint16_t m_ipc_lock_count{};
+    uint16_t m_device_use_count{};
+    uint16_t m_ipc_disable_merge_count{};
     KMemoryPermission m_permission{KMemoryPermission::None};
     KMemoryPermission m_original_permission{KMemoryPermission::None};
     KMemoryAttribute m_attribute{KMemoryAttribute::None};
@@ -347,11 +347,11 @@ public:
         return m_memory_state;
     }
 
-    constexpr u16 GetIpcLockCount() const {
+    constexpr uint16_t GetIpcLockCount() const {
         return m_ipc_lock_count;
     }
 
-    constexpr u16 GetIpcDisableMergeCount() const {
+    constexpr uint16_t GetIpcDisableMergeCount() const {
         return m_ipc_disable_merge_count;
     }
 
@@ -445,7 +445,7 @@ public:
     }
 
     constexpr void Update(KMemoryState s, KMemoryPermission p, KMemoryAttribute a,
-                          bool set_disable_merge_attr, u8 set_mask, u8 clear_mask) {
+                          bool set_disable_merge_attr, uint8_t set_mask, uint8_t clear_mask) {
         ASSERT(m_original_permission == KMemoryPermission::None);
         ASSERT((m_attribute & KMemoryAttribute::IpcLocked) == KMemoryAttribute::None);
 
@@ -505,7 +505,7 @@ public:
         if (left) {
             m_disable_merge_attribute = static_cast<KMemoryBlockDisableMergeAttribute>(
                 m_disable_merge_attribute | KMemoryBlockDisableMergeAttribute::DeviceLeft);
-            const u16 new_device_disable_merge_left_count = ++m_device_disable_merge_left_count;
+            const uint16_t new_device_disable_merge_left_count = ++m_device_disable_merge_left_count;
             ASSERT(new_device_disable_merge_left_count > 0);
         }
     }
@@ -516,7 +516,7 @@ public:
         if (right) {
             m_disable_merge_attribute = static_cast<KMemoryBlockDisableMergeAttribute>(
                 m_disable_merge_attribute | KMemoryBlockDisableMergeAttribute::DeviceRight);
-            const u16 new_device_disable_merge_right_count = ++m_device_disable_merge_right_count;
+            const uint16_t new_device_disable_merge_right_count = ++m_device_disable_merge_right_count;
             ASSERT(new_device_disable_merge_right_count > 0);
         }
     }
@@ -535,7 +535,7 @@ public:
                m_device_use_count == 0);
 
         // Share.
-        const u16 new_count = ++m_device_use_count;
+        const uint16_t new_count = ++m_device_use_count;
         ASSERT(new_count > 0);
 
         m_attribute = static_cast<KMemoryAttribute>(m_attribute | KMemoryAttribute::DeviceShared);
@@ -568,7 +568,7 @@ public:
         // New permission/left aren't used.
 
         if (right) {
-            const u16 old_device_disable_merge_right_count = m_device_disable_merge_right_count--;
+            const uint16_t old_device_disable_merge_right_count = m_device_disable_merge_right_count--;
             ASSERT(old_device_disable_merge_right_count > 0);
             if (old_device_disable_merge_right_count == 1) {
                 m_disable_merge_attribute = static_cast<KMemoryBlockDisableMergeAttribute>(
@@ -590,7 +590,7 @@ public:
         ASSERT((m_attribute & KMemoryAttribute::DeviceShared) == KMemoryAttribute::DeviceShared);
 
         // Unhare.
-        const u16 old_count = m_device_use_count--;
+        const uint16_t old_count = m_device_use_count--;
         ASSERT(old_count > 0);
 
         if (old_count == 1) {
@@ -608,7 +608,7 @@ public:
         ASSERT((m_attribute & KMemoryAttribute::DeviceShared) == KMemoryAttribute::DeviceShared);
 
         // Unhare.
-        const u16 old_count = m_device_use_count--;
+        const uint16_t old_count = m_device_use_count--;
         ASSERT(old_count > 0);
 
         if (old_count == 1) {
@@ -625,7 +625,7 @@ public:
                m_ipc_lock_count == 0);
 
         // Lock.
-        const u16 new_lock_count = ++m_ipc_lock_count;
+        const uint16_t new_lock_count = ++m_ipc_lock_count;
         ASSERT(new_lock_count > 0);
 
         // If this is our first lock, update our permissions.
@@ -646,7 +646,7 @@ public:
         if (left) {
             m_disable_merge_attribute = static_cast<KMemoryBlockDisableMergeAttribute>(
                 m_disable_merge_attribute | KMemoryBlockDisableMergeAttribute::IpcLeft);
-            const u16 new_ipc_disable_merge_count = ++m_ipc_disable_merge_count;
+            const uint16_t new_ipc_disable_merge_count = ++m_ipc_disable_merge_count;
             ASSERT(new_ipc_disable_merge_count > 0);
         }
     }
@@ -658,7 +658,7 @@ public:
         ASSERT((m_attribute & KMemoryAttribute::IpcLocked) == KMemoryAttribute::IpcLocked);
 
         // Unlock.
-        const u16 old_lock_count = m_ipc_lock_count--;
+        const uint16_t old_lock_count = m_ipc_lock_count--;
         ASSERT(old_lock_count > 0);
 
         // If this is our last unlock, update our permissions.
@@ -670,7 +670,7 @@ public:
         }
 
         if (left) {
-            const u16 old_ipc_disable_merge_count = m_ipc_disable_merge_count--;
+            const uint16_t old_ipc_disable_merge_count = m_ipc_disable_merge_count--;
             ASSERT(old_ipc_disable_merge_count > 0);
             if (old_ipc_disable_merge_count == 1) {
                 m_disable_merge_attribute = static_cast<KMemoryBlockDisableMergeAttribute>(

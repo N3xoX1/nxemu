@@ -11,7 +11,7 @@
 namespace Service::Nvnflinger {
 
 // hwc_layer_t::blending values
-enum class LayerBlending : u32 {
+enum class LayerBlending : uint32_t {
     // No blending
     None = 0x100,
 
@@ -23,13 +23,13 @@ enum class LayerBlending : u32 {
 };
 
 struct HwcLayer {
-    u32 buffer_handle;
-    u32 offset;
+    uint32_t buffer_handle;
+    uint32_t offset;
     android::PixelFormat format;
-    u32 width;
-    u32 height;
-    u32 stride;
-    s32 z_index;
+    uint32_t width;
+    uint32_t height;
+    uint32_t stride;
+    int32_t z_index;
     LayerBlending blending;
     android::BufferTransformFlags transform;
     Common::Rectangle<int> crop_rect;

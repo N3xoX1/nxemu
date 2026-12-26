@@ -79,14 +79,14 @@ void MomentProcessor::OnControllerUpdate(ControllerTriggerType type) {
     }
 }
 
-u8 MomentProcessor::GetPixel(const std::vector<u8>& data, std::size_t x, std::size_t y) const {
+uint8_t MomentProcessor::GetPixel(const std::vector<uint8_t>& data, std::size_t x, std::size_t y) const {
     if ((y * ImageWidth) + x >= data.size()) {
         return 0;
     }
     return data[(y * ImageWidth) + x];
 }
 
-MomentProcessor::MomentStatistic MomentProcessor::GetStatistic(const std::vector<u8>& data,
+MomentProcessor::MomentStatistic MomentProcessor::GetStatistic(const std::vector<uint8_t>& data,
                                                                std::size_t start_x,
                                                                std::size_t start_y,
                                                                std::size_t width,
@@ -127,7 +127,7 @@ MomentProcessor::MomentStatistic MomentProcessor::GetStatistic(const std::vector
     // Finally calculate the actual centroid and average intensity
     statistic.centroid.x /= static_cast<float>(active_points);
     statistic.centroid.y /= static_cast<float>(active_points);
-    statistic.average_intensity /= static_cast<f32>(width * height);
+    statistic.average_intensity /= static_cast<float>(width * height);
 
     return statistic;
 }

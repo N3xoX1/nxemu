@@ -35,23 +35,23 @@ class Container;
 
 struct SharedMemorySlot
 {
-    u64 buffer_offset;
-    u64 size;
-    s32 width;
-    s32 height;
+    uint64_t buffer_offset;
+    uint64_t size;
+    int32_t width;
+    int32_t height;
 };
 static_assert(sizeof(SharedMemorySlot) == 0x18, "SharedMemorySlot has wrong size");
 
 struct SharedMemoryPoolLayout
 {
-    s32 num_slots;
+    int32_t num_slots;
     std::array<SharedMemorySlot, 0x10> slots;
 };
 static_assert(sizeof(SharedMemoryPoolLayout) == 0x188, "SharedMemoryPoolLayout has wrong size");
 
 struct SharedBufferSession;
 
-enum class CaptureKind : u32
+enum class CaptureKind : uint32_t
 {
     LastApplication,
     LastForeground,
@@ -64,24 +64,24 @@ public:
     explicit SharedBufferManager(Core::System & system, Container & container, std::shared_ptr<Nvidia::Module> nvdrv);
     ~SharedBufferManager();
 
-    Result CreateSession(Kernel::KProcess * owner_process, u64 * out_buffer_id, u64 * out_layer_handle, u64 display_id, bool enable_blending);
+    Result CreateSession(Kernel::KProcess * owner_process, uint64_t * out_buffer_id, uint64_t * out_layer_handle, uint64_t display_id, bool enable_blending);
     void DestroySession(Kernel::KProcess * owner_process);
 
-    Result GetSharedBufferMemoryHandleId(u64 * out_buffer_size, s32 * out_nvmap_handle, SharedMemoryPoolLayout * out_pool_layout, u64 buffer_id, u64 applet_resource_user_id);
-    Result AcquireSharedFrameBuffer(android::Fence * out_fence, std::array<s32, 4> & out_slots, s64 * out_target_slot, u64 layer_id);
-    Result PresentSharedFrameBuffer(android::Fence fence, Common::Rectangle<s32> crop_region, u32 transform, s32 swap_interval, u64 layer_id, s64 slot);
-    Result CancelSharedFrameBuffer(u64 layer_id, s64 slot);
-    Result GetSharedFrameBufferAcquirableEvent(Kernel::KReadableEvent ** out_event, u64 layer_id);
+    Result GetSharedBufferMemoryHandleId(uint64_t * out_buffer_size, int32_t * out_nvmap_handle, SharedMemoryPoolLayout * out_pool_layout, uint64_t buffer_id, uint64_t applet_resource_user_id);
+    Result AcquireSharedFrameBuffer(android::Fence * out_fence, std::array<int32_t, 4> & out_slots, int64_t * out_target_slot, uint64_t layer_id);
+    Result PresentSharedFrameBuffer(android::Fence fence, Common::Rectangle<int32_t> crop_region, uint32_t transform, int32_t swap_interval, uint64_t layer_id, int64_t slot);
+    Result CancelSharedFrameBuffer(uint64_t layer_id, int64_t slot);
+    Result GetSharedFrameBufferAcquirableEvent(Kernel::KReadableEvent ** out_event, uint64_t layer_id);
 
-    Result WriteAppletCaptureBuffer(bool * out_was_written, s32 * out_layer_index, CaptureKind kind);
-    Result ClearAppletCaptureBuffer(s32 layer_index, u32 color);
+    Result WriteAppletCaptureBuffer(bool * out_was_written, int32_t * out_layer_index, CaptureKind kind);
+    Result ClearAppletCaptureBuffer(int32_t layer_index, uint32_t color);
 
 private:
-    u64 m_next_buffer_id = 1;
-    u64 m_display_id = 0;
-    u64 m_buffer_id = 0;
+    uint64_t m_next_buffer_id = 1;
+    uint64_t m_display_id = 0;
+    uint64_t m_buffer_id = 0;
     SharedMemoryPoolLayout m_pool_layout = {};
-    std::map<u64, SharedBufferSession> m_sessions;
+    std::map<uint64_t, SharedBufferSession> m_sessions;
     std::unique_ptr<Kernel::KPageGroup> m_buffer_page_group;
 
     std::mutex m_guard;
@@ -94,8 +94,8 @@ struct SharedBufferSession
 {
     Nvidia::DeviceFD nvmap_fd = {};
     Nvidia::NvCore::SessionId session_id = {};
-    u64 layer_id = {};
-    u32 buffer_nvmap_handle = 0;
+    uint64_t layer_id = {};
+    uint32_t buffer_nvmap_handle = 0;
 };
 
 } // namespace Service::VI

@@ -7,7 +7,7 @@
 
 #include "common/alignment.h"
 #include "common/asserts.h"
-#include "yuzu_common/common_types.h"
+#include <cstdint>
 #include "core/hle/kernel/memory_types.h"
 #include "core/hle/result.h"
 
@@ -23,10 +23,10 @@ public:
 
     constexpr void Initialize(KPhysicalAddress addr, size_t np) {
         ASSERT(Common::IsAligned(addr.GetValue(), PageSize));
-        ASSERT(static_cast<u32>(np) == np);
+        ASSERT(static_cast<uint32_t>(np) == np);
 
-        m_page_index = static_cast<u32>(addr / PageSize);
-        m_num_pages = static_cast<u32>(np);
+        m_page_index = static_cast<uint32_t>(addr / PageSize);
+        m_num_pages = static_cast<uint32_t>(np);
     }
 
     constexpr KPhysicalAddress GetAddress() const {
@@ -77,7 +77,7 @@ public:
 
     constexpr bool TryConcatenate(KPhysicalAddress addr, size_t np) {
         if (addr != 0 && addr == this->GetEndAddress()) {
-            m_num_pages += static_cast<u32>(np);
+            m_num_pages += static_cast<uint32_t>(np);
             return true;
         }
         return false;
@@ -92,8 +92,8 @@ private:
     friend class KPageGroup;
 
     KBlockInfo* m_next{};
-    u32 m_page_index{};
-    u32 m_num_pages{};
+    uint32_t m_page_index{};
+    uint32_t m_num_pages{};
 };
 static_assert(sizeof(KBlockInfo) <= 0x10);
 

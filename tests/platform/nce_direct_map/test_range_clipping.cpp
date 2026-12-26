@@ -17,7 +17,7 @@ void Check(bool condition, const char* message) {
     std::printf("%s: %s\n", condition ? "PASS" : "FAIL", message);
     failures += !condition;
 }
-vm_prot_t Protection(u64 address) {
+vm_prot_t Protection(uint64_t address) {
     mach_vm_address_t start = address;
     mach_vm_size_t size{};
     vm_region_basic_info_data_64_t info{};
@@ -46,8 +46,8 @@ void assert_fail_impl(const char *, uint32_t, const char *, const char *) { std:
 int main(int argc, char**) {
     std::setvbuf(stdout, nullptr, _IOLBF, 0);
     using Map = Common::NceDirectMap;
-    constexpr u64 G = Map::GuestPageSize, H = Map::HostPageSize;
-    constexpr u32 R = Map::PermRead, W = Map::PermWrite;
+    constexpr uint64_t G = Map::GuestPageSize, H = Map::HostPageSize;
+    constexpr uint32_t R = Map::PermRead, W = Map::PermWrite;
     memory_object_size_t backing_size = 0x20000;
     mach_port_t entry{};
     if (mach_make_memory_entry_64(mach_task_self(), &backing_size, 0,
@@ -56,25 +56,25 @@ int main(int argc, char**) {
     if (mach_vm_map(mach_task_self(), &backing, backing_size, 0, VM_FLAGS_ANYWHERE, entry, 0,
             FALSE, VM_PROT_READ | VM_PROT_WRITE, VM_PROT_ALL, VM_INHERIT_NONE) != KERN_SUCCESS) return 1;
     {
-        Map map(entry, reinterpret_cast<u8*>(backing));
+        Map map(entry, reinterpret_cast<uint8_t*>(backing));
         if (!map.Reserve(0x200000)) return 1;
         const auto low = map.Windows().at(0), high = map.Windows().at(1);
-        const auto* table = static_cast<const std::atomic<u64>*>(map.AtomicTable());
-        const auto rw = [&](u64 address) {
+        const std::atomic<uint64_t>* table = static_cast<const std::atomic<uint64_t>*>(map.AtomicTable());
+        const auto rw = [&](uint64_t address) {
             return map.AccessAllowed(address, true) && map.TrackedAccessAllowed(address, true) &&
                    map.HostAccessAllowed(address, true) && (table[address / G].load() & W) &&
                    Protection(address) == (VM_PROT_READ | VM_PROT_WRITE);
         };
-        const auto none = [&](u64 address) {
+        const auto none = [&](uint64_t address) {
             return !map.AccessAllowed(address, false) && !map.HostAccessAllowed(address, false) &&
                    table[address / G].load() == 0 && Protection(address) == VM_PROT_NONE;
         };
         // Leading clipping must preserve the original relative backing offset.
-        *reinterpret_cast<u32*>(backing + H) = 0x1badcafe;
+        *reinterpret_cast<uint32_t*>(backing + H) = 0x1badcafe;
         map.Map(low.start - G, H - G, H + G, R | W);
         const bool mapped = rw(low.start);
         Check(mapped, "leading-hole Map updates host permissions and canonical entries");
-        if (mapped) Check(*reinterpret_cast<u32*>(low.start) == 0x1badcafe,
+        if (mapped) Check(*reinterpret_cast<uint32_t*>(low.start) == 0x1badcafe,
                           "clipped Map preserves its relative backing offset");
         // Start from a valid direct mapping independently of leading Map.
         map.Map(low.start, H, H, R | W);
@@ -90,7 +90,7 @@ int main(int argc, char**) {
         Check(rw(low.start), "leading-hole GPU mask can be lifted");
         map.Unmap(low.start, H);
 
-        const u64 a = low.end - H, b = high.start;
+        const uint64_t a = low.end - H, b = high.start;
         map.Map(a, 0, H, R | W);
         map.Map(b, H, H, R | W);
         const auto start = std::chrono::steady_clock::now();
@@ -120,7 +120,7 @@ int main(int argc, char**) {
         // Skip this deliberately unbounded old path when reproducing the baseline.
         if (argc == 1) {
             const auto before_errors = errors;
-            map.Unmap(b, std::numeric_limits<u64>::max() - b + 1);
+            map.Unmap(b, std::numeric_limits<uint64_t>::max() - b + 1);
             Check(errors == before_errors + 1 && rw(b),
                   "overflowing range is rejected before changing guest/host/atomic state");
         }

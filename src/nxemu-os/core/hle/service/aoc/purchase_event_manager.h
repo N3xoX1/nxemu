@@ -17,7 +17,7 @@ public:
 
     Result SetDefaultDeliveryTarget(ClientProcessId process_id,
                                     InBuffer<BufferAttr_HipcMapAlias> in_buffer);
-    Result SetDeliveryTarget(u64 unknown, InBuffer<BufferAttr_HipcMapAlias> in_buffer);
+    Result SetDeliveryTarget(uint64_t unknown, InBuffer<BufferAttr_HipcMapAlias> in_buffer);
     Result GetPurchasedEvent(OutCopyHandle<Kernel::KReadableEvent> out_event);
     Result PopPurchasedProductInfo();
     Result PopPurchasedProductInfoWithUid();

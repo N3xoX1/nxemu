@@ -12,7 +12,8 @@
 #include "core/hle/kernel/k_thread_queue.h"
 #include "core/hle/kernel/k_worker_task_manager.h"
 #include "common/scope_exit.h"
-#include "yuzu_common/common_types.h"
+#include <array>
+#include <cstdint>
 #include "yuzu_common/logging/log.h"
 #include <nxemu-cpu/cpu_settings_identifiers.h>
 #include "os_settings.h"
@@ -135,10 +136,10 @@ public:
     }
 };
 
-void GenerateRandom(std::span<u64> out_random)
+void GenerateRandom(std::span<uint64_t> out_random)
 {
-    std::mt19937 rng(osSettings.rng_seed_enabled ? osSettings.rng_seed : static_cast<u32>(std::time(nullptr)));
-    std::uniform_int_distribution<u64> distribution;
+    std::mt19937 rng(osSettings.rng_seed_enabled ? osSettings.rng_seed : static_cast<uint32_t>(std::time(nullptr)));
+    std::uniform_int_distribution<uint64_t> distribution;
     std::generate(out_random.begin(), out_random.end(), [&] { return distribution(rng); });
 }
 
@@ -292,7 +293,7 @@ Result KProcess::Initialize(const Svc::CreateProcessParameter & params, KResourc
 }
 
 Result KProcess::Initialize(const Svc::CreateProcessParameter & params, const KPageGroup & pg,
-                            std::span<const u32> caps, KResourceLimit * res_limit,
+                            std::span<const uint32_t> caps, KResourceLimit * res_limit,
                             KMemoryManager::Pool pool, bool immortal)
 {
     ASSERT(res_limit != nullptr);
@@ -388,7 +389,7 @@ Result KProcess::Initialize(const Svc::CreateProcessParameter & params, const KP
 }
 
 Result KProcess::Initialize(const Svc::CreateProcessParameter & params,
-                            std::span<const u32> user_caps, KResourceLimit * res_limit,
+                            std::span<const uint32_t> user_caps, KResourceLimit * res_limit,
                             KMemoryManager::Pool pool, KProcessAddress aslr_space_start)
 {
     ASSERT(res_limit != nullptr);
@@ -804,7 +805,7 @@ Result KProcess::DeleteThreadLocalRegion(KProcessAddress addr)
     R_SUCCEED();
 }
 
-bool KProcess::ReserveResource(Svc::LimitableResource which, s64 value)
+bool KProcess::ReserveResource(Svc::LimitableResource which, int64_t value)
 {
     if (KResourceLimit * rl = this->GetResourceLimit(); rl != nullptr)
     {
@@ -816,7 +817,7 @@ bool KProcess::ReserveResource(Svc::LimitableResource which, s64 value)
     }
 }
 
-bool KProcess::ReserveResource(Svc::LimitableResource which, s64 value, s64 timeout)
+bool KProcess::ReserveResource(Svc::LimitableResource which, int64_t value, int64_t timeout)
 {
     if (KResourceLimit * rl = this->GetResourceLimit(); rl != nullptr)
     {
@@ -828,7 +829,7 @@ bool KProcess::ReserveResource(Svc::LimitableResource which, s64 value, s64 time
     }
 }
 
-void KProcess::ReleaseResource(Svc::LimitableResource which, s64 value)
+void KProcess::ReleaseResource(Svc::LimitableResource which, int64_t value)
 {
     if (KResourceLimit * rl = this->GetResourceLimit(); rl != nullptr)
     {
@@ -836,7 +837,7 @@ void KProcess::ReleaseResource(Svc::LimitableResource which, s64 value)
     }
 }
 
-void KProcess::ReleaseResource(Svc::LimitableResource which, s64 value, s64 hint)
+void KProcess::ReleaseResource(Svc::LimitableResource which, int64_t value, int64_t hint)
 {
     if (KResourceLimit * rl = this->GetResourceLimit(); rl != nullptr)
     {
@@ -1052,7 +1053,7 @@ size_t KProcess::GetTotalNonSystemUserPhysicalMemorySize() const
     }
 }
 
-Result KProcess::Run(s32 priority, size_t stack_size)
+Result KProcess::Run(int32_t priority, size_t stack_size)
 {
     // Lock ourselves, to prevent concurrent access.
     KScopedLightLock lk(m_state_lock);
@@ -1239,7 +1240,7 @@ void KProcess::PinCurrentThread()
     ASSERT(KScheduler::IsSchedulerLockedByCurrentThread(m_kernel));
 
     // Get the current thread.
-    const s32 core_id = GetCurrentCoreId(m_kernel);
+    const int32_t core_id = GetCurrentCoreId(m_kernel);
     KThread * cur_thread = GetCurrentThreadPointer(m_kernel);
 
     // If the thread isn't terminated, pin it.
@@ -1259,7 +1260,7 @@ void KProcess::UnpinCurrentThread()
     ASSERT(KScheduler::IsSchedulerLockedByCurrentThread(m_kernel));
 
     // Get the current thread.
-    const s32 core_id = GetCurrentCoreId(m_kernel);
+    const int32_t core_id = GetCurrentCoreId(m_kernel);
     KThread * cur_thread = GetCurrentThreadPointer(m_kernel);
 
     // Unpin it.
@@ -1285,7 +1286,7 @@ void KProcess::UnpinThread(KThread * thread)
     KScheduler::SetSchedulerUpdateNeeded(m_kernel);
 }
 
-Result KProcess::GetThreadList(s32 * out_num_threads, KProcessAddress out_thread_ids, s32 max_out_count)
+Result KProcess::GetThreadList(int32_t * out_num_threads, KProcessAddress out_thread_ids, int32_t max_out_count)
 {
     auto & memory = this->GetCoreMemory();
 
@@ -1293,7 +1294,7 @@ Result KProcess::GetThreadList(s32 * out_num_threads, KProcessAddress out_thread
     KScopedLightLock lk(m_list_lock);
 
     // Iterate over the list.
-    s32 count = 0;
+    int32_t count = 0;
     auto end = this->GetThreadList().end();
     for (auto it = this->GetThreadList().begin(); it != end; ++it)
     {
@@ -1302,10 +1303,10 @@ Result KProcess::GetThreadList(s32 * out_num_threads, KProcessAddress out_thread
         {
             // Get the thread id.
             KThread * thread = std::addressof(*it);
-            const u64 id = thread->GetId();
+            const uint64_t id = thread->GetId();
 
             // Copy the id to userland.
-            memory.Write64(out_thread_ids.GetValue() + count * sizeof(u64), id);
+            memory.Write64(out_thread_ids.GetValue() + count * sizeof(uint64_t), id);
         }
 
         // Increment the count.
@@ -1355,7 +1356,7 @@ Result KProcess::LoadFromMetadata(const IProgramMetadata & metadata, std::size_t
 
     // Declare flags and code address.
     Svc::CreateProcessFlag flag{};
-    u64 code_address{};
+    uint64_t code_address{};
 
     // Determine if we are an application.
     if (pool == KMemoryManager::Pool::Application)
@@ -1400,10 +1401,10 @@ Result KProcess::LoadFromMetadata(const IProgramMetadata & metadata, std::size_t
         .version = {},
         .program_id = metadata.GetTitleID(),
         .code_address = code_address + aslr_space_start.GetValue(),
-        .code_num_pages = static_cast<s32>(code_size / PageSize),
+        .code_num_pages = static_cast<int32_t>(code_size / PageSize),
         .flags = flag,
         .reslimit = Svc::InvalidHandle,
-        .system_resource_num_pages = static_cast<s32>(metadata.GetSystemResourceSize() / PageSize),
+        .system_resource_num_pages = static_cast<int32_t>(metadata.GetSystemResourceSize() / PageSize),
     };
 
     // Set the process name.
@@ -1412,7 +1413,7 @@ Result KProcess::LoadFromMetadata(const IProgramMetadata & metadata, std::size_t
     std::memcpy(params.name.data(), name, std::min(name_len, sizeof(params.name)));
 
     // Initialize for application process.
-    R_TRY(this->Initialize(params, std::span<const u32>(metadata.GetKernelCapabilities(), metadata.GetKernelCapabilitiesSize()), res_limit, pool, aslr_space_start));
+    R_TRY(this->Initialize(params, std::span<const uint32_t>(metadata.GetKernelCapabilities(), metadata.GetKernelCapabilitiesSize()), res_limit, pool, aslr_space_start));
 
     // Assign remaining properties.
     m_is_hbl = is_hbl;
@@ -1518,7 +1519,7 @@ void KProcess::LogBacktrace(ICpuCore & cpuCore)
     }
 }
 
-bool KProcess::InsertWatchpoint(KProcessAddress addr, u64 size, CpuDebugWatchpointType type)
+bool KProcess::InsertWatchpoint(KProcessAddress addr, uint64_t size, CpuDebugWatchpointType type)
 {
     const auto watch{std::find_if(m_watchpoints.begin(), m_watchpoints.end(), [&](const auto & wp) {
         return wp.type == CpuDebugWatchpointType::None;
@@ -1542,7 +1543,7 @@ bool KProcess::InsertWatchpoint(KProcessAddress addr, u64 size, CpuDebugWatchpoi
     return true;
 }
 
-bool KProcess::RemoveWatchpoint(KProcessAddress addr, u64 size, CpuDebugWatchpointType type)
+bool KProcess::RemoveWatchpoint(KProcessAddress addr, uint64_t size, CpuDebugWatchpointType type)
 {
     const auto watch{std::find_if(m_watchpoints.begin(), m_watchpoints.end(), [&](const auto & wp) {
         return wp.startAddress == addr && wp.endAddress == addr + size && wp.type == type;
@@ -1577,27 +1578,27 @@ bool KProcess::RemoveWatchpoint(KProcessAddress addr, u64 size, CpuDebugWatchpoi
 namespace Kernel {
 namespace {
 #if defined(__APPLE__)
-void SynchronizeNceInstruction(u32* backing_word, VAddr pc) {
-    sys_dcache_flush(backing_word, sizeof(u32));
-    sys_icache_invalidate(reinterpret_cast<void*>(pc), sizeof(u32));
+void SynchronizeNceInstruction(uint32_t* backing_word, uint64_t pc) {
+    sys_dcache_flush(backing_word, sizeof(uint32_t));
+    sys_icache_invalidate(reinterpret_cast<void*>(pc), sizeof(uint32_t));
 }
 #endif
 
 bool InstallAtomicBranch(Core::Memory::Memory& memory, uint64_t pc, uint64_t target) {
 #if defined(__APPLE__)
-    const auto distance = static_cast<s64>(target) - static_cast<s64>(pc);
+    const int64_t distance = static_cast<int64_t>(target) - static_cast<int64_t>(pc);
     if (distance < -(1LL << 27) || distance >= (1LL << 27) || (distance & 3) != 0) {
         return false;
     }
-    auto* word = reinterpret_cast<u32*>(memory.GetPointerSilent(pc));
+    uint32_t* word = reinterpret_cast<uint32_t*>(memory.GetPointerSilent(pc));
     if (word == nullptr) {
-        static std::atomic<u32> logged{0};
+        static std::atomic<uint32_t> logged{0};
         if (logged.fetch_add(1, std::memory_order_relaxed) < 8) {
             LOG_WARNING(Kernel, "InstallAtomicBranch: unmapped pc={:#x} target={:#x}", pc, target);
         }
         return false;
     }
-    std::atomic_ref<u32>(*word).store(0x14000000u | ((distance >> 2) & 0x03ffffffu),
+    std::atomic_ref<uint32_t>(*word).store(0x14000000u | ((distance >> 2) & 0x03ffffffu),
                                      std::memory_order_release);
     SynchronizeNceInstruction(word, pc);
     return true;
@@ -1608,14 +1609,14 @@ bool InstallAtomicBranch(Core::Memory::Memory& memory, uint64_t pc, uint64_t tar
 }
 }
 #if defined(__APPLE__) && (defined(ARCHITECTURE_arm64) || defined(__aarch64__))
-bool KProcess::ExchangeNceCheatInstruction(VAddr pc, u32 expected, u32 replacement) {
+bool KProcess::ExchangeNceCheatInstruction(uint64_t pc, uint32_t expected, uint32_t replacement) {
     // Fault-driven handler installation can change .text while a cheat is being evaluated.
     std::scoped_lock lock{m_nce_thunk_mutex};
     if (m_nce_read_handlers.contains(pc) || FindNceAtomicHandler(pc) != 0 ||
         m_runtime_code_metadata.FindHandler(pc) != 0 || m_runtime_code_metadata.FindRestart(pc) != 0) {
         return false;
     }
-    u32* word = reinterpret_cast<u32*>(m_memory.TryGetPlainContiguousSpan(pc, sizeof(u32)));
+    uint32_t* word = reinterpret_cast<uint32_t*>(m_memory.TryGetPlainContiguousSpan(pc, sizeof(uint32_t)));
     if (word == nullptr ||
         !std::atomic_ref(*word).compare_exchange_strong(expected, replacement, std::memory_order_release)) {
         return false;
@@ -1626,7 +1627,7 @@ bool KProcess::ExchangeNceCheatInstruction(VAddr pc, u32 expected, u32 replaceme
 #endif
 
 uint64_t KProcess::InstallNceReadHandler(uint64_t pc) {
-    u64 target = 0;
+    uint64_t target = 0;
     {
         std::scoped_lock lk{m_nce_thunk_mutex};
         const auto it = m_nce_read_handlers.find(pc);
@@ -1638,8 +1639,8 @@ uint64_t KProcess::InstallNceReadHandler(uint64_t pc) {
     }
     static const bool profile = std::getenv("NXEMU_NCE_READBACK_PROFILE") != nullptr;
     if (profile) {
-        static std::atomic<u64> attempts{};
-        const u64 n = attempts.fetch_add(1, std::memory_order_relaxed) + 1;
+        static std::atomic<uint64_t> attempts{};
+        const uint64_t n = attempts.fetch_add(1, std::memory_order_relaxed) + 1;
         if ((n & (n - 1)) == 0)
             std::fprintf(stderr, "[NCE-READ-THUNKS] install_attempts=%llu pc=%llx\n",
                          (unsigned long long)n, (unsigned long long)pc);
@@ -1650,8 +1651,8 @@ uint64_t KProcess::InstallNceDynamicThunk(uint64_t pc, size_t max_bytes,
                                           EmitNceThunkFn emit_fn, void* ctx) {
 #if defined(__APPLE__)
     if (emit_fn == nullptr || max_bytes == 0 || (pc & 3) != 0) return 0;
-    const auto branch_fits = [](u64 src, u64 dst) {
-        const s64 d = static_cast<s64>(dst) - static_cast<s64>(src);
+    const auto branch_fits = [](uint64_t src, uint64_t dst) {
+        const int64_t d = static_cast<int64_t>(dst) - static_cast<int64_t>(src);
         return d >= -(1LL << 27) && d < (1LL << 27) && (d & 3) == 0;
     };
     std::scoped_lock lk{m_nce_thunk_mutex};
@@ -1669,23 +1670,23 @@ uint64_t KProcess::InstallNceDynamicThunk(uint64_t pc, size_t max_bytes,
         }
     }
     if (arena == nullptr) return 0;
-    const u64 thunk_va = arena->cursor;
-    std::array<u32, 96> words{};
+    const uint64_t thunk_va = arena->cursor;
+    std::array<uint32_t, 96> words{};
     std::array<NativeCodeEntry, 64> restarts{};
     size_t word_count = 0;
     size_t restart_count = 0;
     if (!emit_fn(ctx, thunk_va, words.data(), words.size(), &word_count,
                  restarts.data(), restarts.size(), &restart_count) ||
-        word_count == 0 || word_count * sizeof(u32) > max_bytes) {
+        word_count == 0 || word_count * sizeof(uint32_t) > max_bytes) {
         return 0;
     }
-    const size_t byte_len = word_count * sizeof(u32);
+    const size_t byte_len = word_count * sizeof(uint32_t);
     // Write thunk bytes into the canonical RW host backing page-by-page without triggering
     // rasterizer/watchpoint hooks, then flush dcache & icache before publishing the branch.
-    const auto* src_bytes = reinterpret_cast<const u8*>(words.data());
+    const uint8_t* src_bytes = reinterpret_cast<const uint8_t*>(words.data());
     size_t written = 0;
     while (written < byte_len) {
-        const u64 dst_va = thunk_va + written;
+        const uint64_t dst_va = thunk_va + written;
         const size_t page_rem = Core::Memory::YUZU_PAGESIZE - (dst_va & Core::Memory::YUZU_PAGEMASK);
         const size_t chunk = std::min(byte_len - written, page_rem);
         auto* dst_ptr = m_memory.GetPointerSilent(dst_va);
@@ -1705,8 +1706,8 @@ uint64_t KProcess::InstallNceDynamicThunk(uint64_t pc, size_t max_bytes,
     }
     static const bool profile = std::getenv("NXEMU_NCE_READBACK_PROFILE") != nullptr;
     if (profile) {
-        static std::atomic<u64> dynamic_count{};
-        const u64 n = dynamic_count.fetch_add(1, std::memory_order_relaxed) + 1;
+        static std::atomic<uint64_t> dynamic_count{};
+        const uint64_t n = dynamic_count.fetch_add(1, std::memory_order_relaxed) + 1;
         if ((n & (n - 1)) == 0) {
             std::fprintf(stderr, "[NCE-DYNAMIC-THUNKS] installed=%llu pc=%llx arena_used_KiB=%.2f\n",
                          (unsigned long long)n, (unsigned long long)pc,
@@ -1724,10 +1725,10 @@ void KProcess::EnableNceAtomicHandlers() {
     // Every LL/SC pair must use the same VA alias for its hardware reservation. Specialize
     // both halves together: a store to another alias may fail without ever raising a fault.
     for (const auto& [pc, target] : m_nce_atomic_handlers) InstallAtomicBranch(m_memory, pc, target);
-    m_runtime_code_metadata.VisitAtomics([&](u64 pc, u64 target) { InstallAtomicBranch(m_memory, pc, target); });
+    m_runtime_code_metadata.VisitAtomics([&](uint64_t pc, uint64_t target) { InstallAtomicBranch(m_memory, pc, target); });
 }
 void KProcess::PatchRuntimeAtomics() {
     if (m_native_atomics_enabled.load())
-        m_runtime_code_metadata.VisitAtomics([&](u64 pc, u64 target) { InstallAtomicBranch(m_memory, pc, target); });
+        m_runtime_code_metadata.VisitAtomics([&](uint64_t pc, uint64_t target) { InstallAtomicBranch(m_memory, pc, target); });
 }
 } // namespace Kernel

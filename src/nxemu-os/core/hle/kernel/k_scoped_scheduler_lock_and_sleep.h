@@ -3,7 +3,7 @@
 
 #pragma once
 
-#include "yuzu_common/common_types.h"
+#include <cstdint>
 #include "core/hle/kernel/global_scheduler_context.h"
 #include "core/hle/kernel/k_hardware_timer.h"
 #include "core/hle/kernel/k_thread.h"
@@ -14,7 +14,7 @@ namespace Kernel {
 class KScopedSchedulerLockAndSleep {
 public:
     explicit KScopedSchedulerLockAndSleep(KernelCore& kernel, KHardwareTimer** out_timer,
-                                          KThread* thread, s64 timeout_tick)
+                                          KThread* thread, int64_t timeout_tick)
         : m_kernel(kernel), m_timeout_tick(timeout_tick), m_thread(thread), m_timer() {
         // Lock the scheduler.
         kernel.GlobalSchedulerContext().m_scheduler_lock.Lock();
@@ -41,7 +41,7 @@ public:
 
 private:
     KernelCore& m_kernel;
-    s64 m_timeout_tick{};
+    int64_t m_timeout_tick{};
     KThread* m_thread{};
     KHardwareTimer* m_timer{};
 };

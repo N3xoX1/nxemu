@@ -12,7 +12,8 @@
 
 #include "yuzu_common/logging/log.h"
 #include "host_time_zone.h"
-#include "yuzu_common/common_types.h"
+#include <array>
+#include <cstdint>
 
 namespace Common::TimeZone {
 
@@ -60,7 +61,7 @@ std::chrono::seconds GetCurrentOffsetSeconds() {
 }
 
 // Key is [Hours * 100 + Minutes], multiplied by 100 if DST
-const static std::map<s64, const char*> off_timezones = {
+const static std::map<int64_t, const char*> off_timezones = {
     {530, "Asia/Calcutta"},          {930, "Australia/Darwin"},     {845, "Australia/Eucla"},
     {103000, "Australia/Adelaide"},  {1030, "Australia/Lord_Howe"}, {630, "Indian/Cocos"},
     {1245, "Pacific/Chatham"},       {134500, "Pacific/Chatham"},   {-330, "Canada/Newfoundland"},
@@ -69,19 +70,19 @@ const static std::map<s64, const char*> off_timezones = {
 };
 
 std::string FindSystemTimeZone() {
-    const s64 seconds = static_cast<s64>(GetCurrentOffsetSeconds().count());
+    const int64_t seconds = static_cast<int64_t>(GetCurrentOffsetSeconds().count());
 
-    const s64 minutes = seconds / 60;
-    const s64 hours = minutes / 60;
+    const int64_t minutes = seconds / 60;
+    const int64_t hours = minutes / 60;
 
-    const s64 minutes_off = minutes - hours * 60;
+    const int64_t minutes_off = minutes - hours * 60;
 
     if (minutes_off != 0) {
         const auto the_time = std::time(nullptr);
         const struct std::tm& local = *std::localtime(&the_time);
         const bool is_dst = local.tm_isdst != 0;
 
-        const s64 tz_index = (hours * 100 + minutes_off) * (is_dst ? 100 : 1);
+        const int64_t tz_index = (hours * 100 + minutes_off) * (is_dst ? 100 : 1);
 
         try {
             return off_timezones.at(tz_index);

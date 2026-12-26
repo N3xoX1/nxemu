@@ -59,6 +59,17 @@ Run the configure command again to regenerate this solution after changing CMake
 The generated projects stay in the build directory; they do not replace the checked-in solution.
 Changes to sources, dependencies or build options must be reflected in both maintained build systems.
 
+### Code formatting
+
+Building a module that has been formatted checks the files changed since they last passed against `src/.clang-format`, and fails if one does not match.
+The Visual Studio solution uses the clang-format that ships with Visual Studio, and skips the check if it is older than version 19.
+CMake downloads version 19.1.5 on first use.
+Turn the check off with the MSBuild property `CheckFormat=false` or the CMake option `-DNXEMU_CHECK_FORMAT=OFF`.
+Pull requests check every file in these modules.
+
+To add a module, format it, then add it to `FORMATTED_MODULES` in `.github/workflows/format.yml`, import `property_sheets/clang_format.targets`
+in its `.vcxproj`, and call `nxemu_check_format` in its `CMakeLists.txt`.
+
 GitHub Actions builds Windows x64, Linux x64, macOS arm64 and Android arm64 on pull requests and pushes to master.
 Desktop jobs run the frontend-settings compatibility test; Android runs its Gradle unit tests and checks native libraries in the APK.
 The jobs publish desktop archives or an APK and cache compiler outputs (sccache on Windows, ccache elsewhere).

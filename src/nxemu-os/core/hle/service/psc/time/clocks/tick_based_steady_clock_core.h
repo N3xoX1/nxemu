@@ -6,7 +6,7 @@
 #include <mutex>
 
 #include "common/uuid.h"
-#include "yuzu_common/common_types.h"
+#include <cstdint>
 #include "core/hle/service/psc/time/clocks/steady_clock_core.h"
 
 namespace Core {
@@ -20,13 +20,13 @@ public:
     ~TickBasedSteadyClockCore() override = default;
 
     Result GetCurrentTimePointImpl(SteadyClockTimePoint& out_time_point) override;
-    s64 GetCurrentRawTimePointImpl() override;
-    s64 GetTestOffsetImpl() const override;
-    void SetTestOffsetImpl(s64 offset) override;
-    s64 GetInternalOffsetImpl() const override;
-    void SetInternalOffsetImpl(s64 offset) override;
+    int64_t GetCurrentRawTimePointImpl() override;
+    int64_t GetTestOffsetImpl() const override;
+    void SetTestOffsetImpl(int64_t offset) override;
+    int64_t GetInternalOffsetImpl() const override;
+    void SetInternalOffsetImpl(int64_t offset) override;
 
-    Result GetRtcValueImpl(s64& out_value) override {
+    Result GetRtcValueImpl(int64_t& out_value) override {
         R_RETURN(ResultNotImplemented);
     }
 

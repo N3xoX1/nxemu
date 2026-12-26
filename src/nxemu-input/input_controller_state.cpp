@@ -2,8 +2,8 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 
 #include <algorithm>
-#include <cstring>
 #include <common/scope_exit.h>
+#include <cstring>
 #include <yuzu_common/common_types.h>
 
 #include "input_controller.h"

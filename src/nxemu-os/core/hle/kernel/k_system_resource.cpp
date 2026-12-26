@@ -24,13 +24,13 @@ Result KSecureSystemResource::Initialize(size_t size, KResourceLimit* resource_l
 
     // Allocate secure memory.
     R_TRY(KSystemControl::AllocateSecureMemory(m_kernel, std::addressof(m_resource_address),
-                                               m_resource_size, static_cast<u32>(m_resource_pool)));
+                                               m_resource_size, static_cast<uint32_t>(m_resource_pool)));
     ASSERT(m_resource_address != 0);
 
     // Ensure we clean up the secure memory, if we fail past this point.
     ON_RESULT_FAILURE {
         KSystemControl::FreeSecureMemory(m_kernel, m_resource_address, m_resource_size,
-                                         static_cast<u32>(m_resource_pool));
+                                         static_cast<uint32_t>(m_resource_pool));
     };
 
     // Check that our allocation is bigger than the reference counts needed for it.
@@ -82,7 +82,7 @@ void KSecureSystemResource::Finalize() {
 
     // Free our secure memory.
     KSystemControl::FreeSecureMemory(m_kernel, m_resource_address, m_resource_size,
-                                     static_cast<u32>(m_resource_pool));
+                                     static_cast<uint32_t>(m_resource_pool));
 
     // Release the memory reservation.
     m_resource_limit->Release(Svc::LimitableResource::PhysicalMemoryMax,
@@ -94,7 +94,7 @@ void KSecureSystemResource::Finalize() {
 
 size_t KSecureSystemResource::CalculateRequiredSecureMemorySize(size_t size,
                                                                 KMemoryManager::Pool pool) {
-    return KSystemControl::CalculateRequiredSecureMemorySize(size, static_cast<u32>(pool));
+    return KSystemControl::CalculateRequiredSecureMemorySize(size, static_cast<uint32_t>(pool));
 }
 
 } // namespace Kernel

@@ -456,6 +456,24 @@ msgid "What decodes the videos of games."
 msgstr "ゲームビデオをデコードします。"
 
 #: src/nxemu/ui/assets/advanced_dialog.rml
+msgid "Graphics library"
+msgstr "グラフィックスライブラリ"
+
+#: src/nxemu/ui/assets/advanced_dialog.rml
+#: src/android/app/src/main/jni/ui/ui_settings_pages.cpp
+msgid "Find NVN functions"
+msgstr "NVN 関数を検索"
+
+#: src/nxemu/ui/assets/advanced_dialog.rml
+#: src/android/app/src/main/jni/ui/ui_settings_pages.cpp
+msgid "Looks for the functions of the game's graphics library when a game starts."
+msgstr "ゲームの起動時に、ゲームのグラフィックスライブラリの関数を探します。"
+
+#: src/nxemu/ui/assets/advanced_dialog.rml
+msgid "Should stay on. The log lists the functions when its filter has Loader:Debug."
+msgstr "オンのままにしてください。ログフィルターに Loader:Debug を含めると、関数の一覧がログに出力されます。"
+
+#: src/nxemu/ui/assets/advanced_dialog.rml
 msgid "Threads and input"
 msgstr "スレッドと入力"
 
@@ -4846,3 +4864,26 @@ msgstr "オフにするとゲームやアプレットがインターネットに
 #: src/nxemu/ui/emulation/emulator_session.cpp
 msgid "The GPU stopped responding, so the game was stopped. Start the game again."
 msgstr "GPU が応答しなくなったため、ゲームを停止しました。もう一度起動してください。"
+
+#: src/nxemu/ui/views/main_window.cpp
+msgid "&Crash Reports"
+msgstr "クラッシュレポート(&C)"
+
+#: src/nxemu/ui/ui_application.cpp
+msgid "Crash Report"
+msgstr "クラッシュレポート"
+
+#. %1 is a file name.
+#: src/nxemu/ui/ui_application.cpp
+msgid ""
+"NXEmu crashed last time and saved the report %1.\n"
+"\n"
+"The report stays on this computer. It can help to fix the problem if you send it with the log, but may contain personal data such as your user name.\n"
+"\n"
+"Open its folder?"
+msgstr ""
+"前回 NXEmu がクラッシュし、レポート %1 を保存しました。\n"
+"\n"
+"レポートはこのコンピューターにのみ保存されます。ログと一緒に送ると問題の修正に役立ちますが、ユーザー名などの個人情報が含まれている場合があります。\n"
+"\n"
+"フォルダーを開きますか？"

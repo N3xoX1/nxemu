@@ -12,7 +12,7 @@
 
 #include <fmt/format.h>
 
-#include "yuzu_common/common_types.h"
+#include <cstdint>
 #include "yuzu_common/fs/file.h"
 #include "yuzu_common/fs/fs.h"
 #include "yuzu_common/fs/path_util.h"
@@ -72,14 +72,14 @@ NsightAftermathTracker::~NsightAftermathTracker() {
     }
 }
 
-void NsightAftermathTracker::SaveShader(std::span<const u32> spirv) const {
+void NsightAftermathTracker::SaveShader(std::span<const uint32_t> spirv) const {
     if (!initialized) {
         return;
     }
-    std::vector<u32> spirv_copy(spirv.begin(), spirv.end());
+    std::vector<uint32_t> spirv_copy(spirv.begin(), spirv.end());
     GFSDK_Aftermath_SpirvCode shader;
     shader.pData = spirv_copy.data();
-    shader.size = static_cast<u32>(spirv_copy.size() * 4);
+    shader.size = static_cast<uint32_t>(spirv_copy.size() * 4);
 
     std::scoped_lock lock{mutex};
 
@@ -105,7 +105,7 @@ void NsightAftermathTracker::SaveShader(std::span<const u32> spirv) const {
 }
 
 void NsightAftermathTracker::OnGpuCrashDumpCallback(const void* gpu_crash_dump,
-                                                    u32 gpu_crash_dump_size) {
+                                                    uint32_t gpu_crash_dump_size) {
     std::scoped_lock lock{mutex};
 
     LOG_CRITICAL(Render_Vulkan, "called");
@@ -120,7 +120,7 @@ void NsightAftermathTracker::OnGpuCrashDumpCallback(const void* gpu_crash_dump,
         GFSDK_Aftermath_GpuCrashDump_DestroyDecoder(decoder);
     };
 
-    u32 json_size = 0;
+    uint32_t json_size = 0;
     if (!GFSDK_Aftermath_SUCCEED(GFSDK_Aftermath_GpuCrashDump_GenerateJSON(
             decoder, GFSDK_Aftermath_GpuCrashDumpDecoderFlags_ALL_INFO,
             GFSDK_Aftermath_GpuCrashDumpFormatterFlags_NONE, nullptr, nullptr, nullptr, this,
@@ -159,7 +159,7 @@ void NsightAftermathTracker::OnGpuCrashDumpCallback(const void* gpu_crash_dump,
 }
 
 void NsightAftermathTracker::OnShaderDebugInfoCallback(const void* shader_debug_info,
-                                                       u32 shader_debug_info_size) {
+                                                       uint32_t shader_debug_info_size) {
     std::scoped_lock lock{mutex};
 
     GFSDK_Aftermath_ShaderDebugInfoIdentifier identifier;
@@ -177,7 +177,7 @@ void NsightAftermathTracker::OnShaderDebugInfoCallback(const void* shader_debug_
         LOG_ERROR(Render_Vulkan, "Failed to create file {}", Common::FS::PathToUTF8String(path));
         return;
     }
-    if (file.WriteSpan(std::span(static_cast<const u8*>(shader_debug_info),
+    if (file.WriteSpan(std::span(static_cast<const uint8_t*>(shader_debug_info),
                                  shader_debug_info_size)) != shader_debug_info_size) {
         LOG_ERROR(Render_Vulkan, "Failed to write file {}", Common::FS::PathToUTF8String(path));
         return;
@@ -190,13 +190,13 @@ void NsightAftermathTracker::OnCrashDumpDescriptionCallback(
 }
 
 void NsightAftermathTracker::GpuCrashDumpCallback(const void* gpu_crash_dump,
-                                                  u32 gpu_crash_dump_size, void* user_data) {
+                                                  uint32_t gpu_crash_dump_size, void* user_data) {
     static_cast<NsightAftermathTracker*>(user_data)->OnGpuCrashDumpCallback(gpu_crash_dump,
                                                                             gpu_crash_dump_size);
 }
 
 void NsightAftermathTracker::ShaderDebugInfoCallback(const void* shader_debug_info,
-                                                     u32 shader_debug_info_size, void* user_data) {
+                                                     uint32_t shader_debug_info_size, void* user_data) {
     static_cast<NsightAftermathTracker*>(user_data)->OnShaderDebugInfoCallback(
         shader_debug_info, shader_debug_info_size);
 }

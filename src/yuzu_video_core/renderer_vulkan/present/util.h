@@ -18,7 +18,7 @@ void TransitionImageLayout(vk::CommandBuffer& cmdbuf, VkImage image, VkImageLayo
                            VkImageLayout source_layout = VK_IMAGE_LAYOUT_GENERAL);
 void UploadImage(const Device& device, MemoryAllocator& allocator, Scheduler& scheduler,
                  vk::Image& image, VkExtent2D dimensions, VkFormat format,
-                 std::span<const u8> initial_contents = {});
+                 std::span<const uint8_t> initial_contents = {});
 void DownloadColorImage(vk::CommandBuffer& cmdbuf, VkImage image, VkBuffer buffer,
                         VkExtent3D extent);
 void ClearColorImage(vk::CommandBuffer& cmdbuf, VkImage image);
@@ -29,7 +29,7 @@ vk::RenderPass CreateWrappedRenderPass(const Device& device, VkFormat format,
 vk::Framebuffer CreateWrappedFramebuffer(const Device& device, vk::RenderPass& render_pass,
                                          vk::ImageView& dest_image, VkExtent2D extent);
 vk::Sampler CreateWrappedSampler(const Device& device, VkFilter filter = VK_FILTER_LINEAR);
-vk::ShaderModule CreateWrappedShaderModule(const Device& device, std::span<const u32> code);
+vk::ShaderModule CreateWrappedShaderModule(const Device& device, std::span<const uint32_t> code);
 vk::DescriptorPool CreateWrappedDescriptorPool(const Device& device, size_t max_descriptors,
                                                size_t max_sets,
                                                std::initializer_list<VkDescriptorType> types = {
@@ -52,7 +52,7 @@ vk::Pipeline CreateWrappedCoverageBlendingPipeline(
     std::tuple<vk::ShaderModule&, vk::ShaderModule&> shaders);
 VkWriteDescriptorSet CreateWriteDescriptorSet(std::vector<VkDescriptorImageInfo>& images,
                                               VkSampler sampler, VkImageView view,
-                                              VkDescriptorSet set, u32 binding);
+                                              VkDescriptorSet set, uint32_t binding);
 vk::Sampler CreateBilinearSampler(const Device& device, VkSamplerAddressMode address_mode = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_BORDER);
 vk::Sampler CreateNearestNeighborSampler(const Device& device);
 

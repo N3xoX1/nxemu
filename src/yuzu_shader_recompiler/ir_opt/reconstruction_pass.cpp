@@ -15,7 +15,7 @@ namespace Shader::Optimization
 namespace
 {
 using Op = IR::Opcode;
-using Key = std::pair<u32, u32>;
+using Key = std::pair<uint32_t, uint32_t>;
 struct Pixel
 {
     unsigned axis{}; // 1=X, 2=Y
@@ -148,7 +148,7 @@ ReconstructionSteps FindReconstructionSteps(const IR::Program & program)
     std::map<Key, unsigned> coefficients;
     std::unordered_set<const IR::Inst *> slice;
     std::unordered_set<const IR::Inst *> parity;
-    std::set<u32> textures, outputs;
+    std::set<uint32_t> textures, outputs;
     bool half_x{}, y_step{};
     unsigned samples{};
     for (IR::Block * block : program.blocks)
@@ -294,7 +294,7 @@ IR::U1 ScaleReconstructionSteps(IR::Program & program, const ReconstructionSteps
     if (insertion != entry.end()) ++insertion;
     IR::IREmitter ir{entry, insertion};
     IR::U1 all_scaled = ir.Imm1(true);
-    for (u32 texture : steps.textures)
+    for (uint32_t texture : steps.textures)
     {
         all_scaled = ir.LogicalAnd(all_scaled, ir.IsTextureScaled(ir.Imm32(texture)));
     }

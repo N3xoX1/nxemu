@@ -5,7 +5,7 @@
 
 #include <utility>
 
-#include "yuzu_common/common_types.h"
+#include <cstdint>
 #include "core/hle/service/sockets/sockets.h"
 #include "core/internal_network/network.h"
 
@@ -15,7 +15,7 @@ namespace Service::Sockets {
 Errno Translate(Network::Errno value);
 
 /// Translate abstract return value errno pair to guest return value errno pair
-std::pair<s32, Errno> Translate(std::pair<s32, Network::Errno> value);
+std::pair<int32_t, Errno> Translate(std::pair<int32_t, Network::Errno> value);
 
 /// Translate abstract getaddrinfo error to guest getaddrinfo error
 GetAddrInfoError Translate(Network::GetAddrInfoError value);

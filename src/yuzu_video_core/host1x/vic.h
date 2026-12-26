@@ -5,7 +5,8 @@
 
 #include <memory>
 
-#include "yuzu_common/common_types.h"
+#include "yuzu_video_core/address_types.h"
+#include <cstdint>
 #include "common/scratch_buffer.h"
 
 struct SwsContext;
@@ -20,7 +21,7 @@ union VicConfig;
 
 class Vic {
 public:
-    enum class Method : u32 {
+    enum class Method : uint32_t {
         Execute = 0xc0,
         SetControlParams = 0x1c1,
         SetConfigStructOffset = 0x1c2,
@@ -34,7 +35,7 @@ public:
     ~Vic();
 
     /// Write to the device state.
-    void ProcessMethod(Method method, u32 argument);
+    void ProcessMethod(Method method, uint32_t argument);
 
 private:
     void Execute();
@@ -48,22 +49,22 @@ private:
 
     /// Avoid reallocation of the following buffers every frame, as their
     /// size does not change during a stream
-    using AVMallocPtr = std::unique_ptr<u8, decltype(&av_free)>;
+    using AVMallocPtr = std::unique_ptr<uint8_t, decltype(&av_free)>;
     AVMallocPtr converted_frame_buffer;
-    Common::ScratchBuffer<u8> luma_buffer;
-    Common::ScratchBuffer<u8> chroma_buffer;
+    Common::ScratchBuffer<uint8_t> luma_buffer;
+    Common::ScratchBuffer<uint8_t> chroma_buffer;
 
     GPUVAddr config_struct_address{};
     GPUVAddr output_surface_luma_address{};
     GPUVAddr output_surface_chroma_address{};
 
     SwsContext* scaler_ctx{};
-    s32 scaler_width{};
-    s32 scaler_height{};
-    u64 mismatch_frame_width{};
-    u64 mismatch_frame_height{};
-    u64 mismatch_surface_width{};
-    u64 mismatch_surface_height{};
+    int32_t scaler_width{};
+    int32_t scaler_height{};
+    uint64_t mismatch_frame_width{};
+    uint64_t mismatch_frame_height{};
+    uint64_t mismatch_surface_width{};
+    uint64_t mismatch_surface_height{};
 };
 
 } // namespace Host1x

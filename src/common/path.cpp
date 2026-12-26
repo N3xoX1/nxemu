@@ -377,7 +377,7 @@ bool Path::FileDelete(bool evenIfReadOnly) const
     }
 
     return unlink(m_path.c_str()) == 0;
-#endif 
+#endif
 }
 
 bool Path::FileExists() const
@@ -396,7 +396,7 @@ bool Path::FileExists() const
 #else
     struct stat st;
     return stat(m_path.c_str(), &st) == 0;
-#endif 
+#endif
 }
 
 bool Path::IsDirectory() const
@@ -479,7 +479,7 @@ bool Path::DirectoryExists() const
         return false;
     }
     return S_ISDIR(st.st_mode);
-#endif 
+#endif
 }
 
 Path & Path::DirectoryNormalize(Path BaseDir)
@@ -587,7 +587,7 @@ void Path::SetToCurrentDirectory()
         bufferSize *= 2;
         buf.resize(bufferSize);
     }
-#endif 
+#endif
 }
 
 void Path::SetToModuleDirectory()
@@ -663,7 +663,7 @@ void Path::SetToModuleDirectory()
         bufferSize *= 2;
         buffPath.resize(bufferSize);
     }
-#endif 
+#endif
 }
 
 void Path::CleanPath(std::string & path) const

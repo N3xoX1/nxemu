@@ -4,19 +4,19 @@
 #include <limits>
 #include <optional>
 
-#include "yuzu_common/common_types.h"
+#include <cstdint>
 
 namespace Core::Memory {
 
 // The AArch64 instructions that may replace one another while other cores run them: NOP and PC-relative
 // branches. Returns where the instruction goes. A caller must also check that the target stays in guest text.
 // Other words are written while the application is stopped (StandardVmCallbacks::StopGuest).
-inline std::optional<VAddr> NceCheatBranchTarget(VAddr pc, u32 instruction) {
+inline std::optional<uint64_t> NceCheatBranchTarget(uint64_t pc, uint32_t instruction) {
     if (instruction == 0xd503201f) { // NOP
         return pc;
     }
 
-    u32 immediate;
+    uint32_t immediate;
     unsigned bits;
     if ((instruction & 0x7c000000) == 0x14000000) { // B / BL
         immediate = instruction & 0x03ffffff;
@@ -32,14 +32,14 @@ inline std::optional<VAddr> NceCheatBranchTarget(VAddr pc, u32 instruction) {
         return std::nullopt;
     }
 
-    const u32 sign = 1u << (bits - 1);
-    const s64 offset = (static_cast<s64>(immediate ^ sign) - sign) * 4;
+    const uint32_t sign = 1u << (bits - 1);
+    const int64_t offset = (static_cast<int64_t>(immediate ^ sign) - sign) * 4;
     if (offset >= 0) {
-        const u64 distance = static_cast<u64>(offset);
-        if (distance <= std::numeric_limits<VAddr>::max() - pc) {
+        const uint64_t distance = static_cast<uint64_t>(offset);
+        if (distance <= std::numeric_limits<uint64_t>::max() - pc) {
             return pc + distance;
         }
-    } else if (const u64 distance = static_cast<u64>(-offset); distance <= pc) {
+    } else if (const uint64_t distance = static_cast<uint64_t>(-offset); distance <= pc) {
         return pc - distance;
     }
     return std::nullopt;
@@ -49,12 +49,12 @@ inline std::optional<VAddr> NceCheatBranchTarget(VAddr pc, u32 instruction) {
 // exceptions, system registers and exclusives of the text at load (nxemu-cpu nce/patcher.cpp), so a cheat must not
 // bring new ones; hints, barriers and the NZCV, FPCR and FPSR registers run as they are. Same rule as for the code
 // caves of patch sets (nxemu-loader core/file_sys/patch_sets.cpp NativeCodeProblem).
-inline bool NceCheatWordRunsNatively(u32 w) {
+inline bool NceCheatWordRunsNatively(uint32_t w) {
     if ((w & 0xFF000000) == 0xD4000000) { // svc, hvc, smc, brk, hlt, dcps
         return false;
     }
     if ((w & 0xFFC00000) == 0xD5000000) { // system instructions
-        const u32 reg = (w >> 5) & 0xFFFF;
+        const uint32_t reg = (w >> 5) & 0xFFFF;
         const bool move = (w & 0xFFD00000) == 0xD5100000; // mrs, msr (register)
         return (w & 0xFFFFF01F) == 0xD503201F || (w & 0xFFFFF01F) == 0xD503301F ||
                (move && (reg == 0xDA10 || reg == 0xDA20 || reg == 0xDA21));

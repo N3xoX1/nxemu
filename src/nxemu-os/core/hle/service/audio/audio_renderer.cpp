@@ -10,9 +10,9 @@ using namespace AudioCore::Renderer;
 
 IAudioRenderer::IAudioRenderer(Core::System& system_, std::shared_ptr<Manager> manager_,
                                AudioCore::AudioRendererParameterInternal& params,
-                               Kernel::KTransferMemory* transfer_memory, u64 transfer_memory_size,
-                               Kernel::KProcess* process_handle_, u64 applet_resource_user_id,
-                               s32 session_id)
+                               Kernel::KTransferMemory* transfer_memory, uint64_t transfer_memory_size,
+                               Kernel::KProcess* process_handle_, uint64_t applet_resource_user_id,
+                               int32_t session_id)
     : ServiceFramework{system_, "IAudioRenderer"}, service_context{system_, "IAudioRenderer"},
       rendered_event{service_context.CreateEvent("IAudioRendererEvent")}, manager{std::move(manager_)},
       impl{std::make_unique<Renderer>(system_, *manager, rendered_event)}, process_handle{
@@ -49,25 +49,25 @@ IAudioRenderer::~IAudioRenderer() {
     process_handle->Close();
 }
 
-Result IAudioRenderer::GetSampleRate(Out<u32> out_sample_rate) {
+Result IAudioRenderer::GetSampleRate(Out<uint32_t> out_sample_rate) {
     *out_sample_rate = impl->GetSystem().GetSampleRate();
     LOG_DEBUG(Service_Audio, "called. Sample rate {}", *out_sample_rate);
     R_SUCCEED();
 }
 
-Result IAudioRenderer::GetSampleCount(Out<u32> out_sample_count) {
+Result IAudioRenderer::GetSampleCount(Out<uint32_t> out_sample_count) {
     *out_sample_count = impl->GetSystem().GetSampleCount();
     LOG_DEBUG(Service_Audio, "called. Sample count {}", *out_sample_count);
     R_SUCCEED();
 }
 
-Result IAudioRenderer::GetState(Out<u32> out_state) {
+Result IAudioRenderer::GetState(Out<uint32_t> out_state) {
     *out_state = !impl->GetSystem().IsActive();
     LOG_DEBUG(Service_Audio, "called, state {}", *out_state);
     R_SUCCEED();
 }
 
-Result IAudioRenderer::GetMixBufferCount(Out<u32> out_mix_buffer_count) {
+Result IAudioRenderer::GetMixBufferCount(Out<uint32_t> out_mix_buffer_count) {
     LOG_DEBUG(Service_Audio, "called");
     *out_mix_buffer_count = impl->GetSystem().GetMixBufferCount();
     R_SUCCEED();
@@ -113,20 +113,20 @@ Result IAudioRenderer::QuerySystemEvent(OutCopyHandle<Kernel::KReadableEvent> ou
     R_SUCCEED();
 }
 
-Result IAudioRenderer::SetRenderingTimeLimit(u32 rendering_time_limit) {
+Result IAudioRenderer::SetRenderingTimeLimit(uint32_t rendering_time_limit) {
     LOG_DEBUG(Service_Audio, "called");
     impl->GetSystem().SetRenderingTimeLimit(rendering_time_limit);
     ;
     R_SUCCEED();
 }
 
-Result IAudioRenderer::GetRenderingTimeLimit(Out<u32> out_rendering_time_limit) {
+Result IAudioRenderer::GetRenderingTimeLimit(Out<uint32_t> out_rendering_time_limit) {
     LOG_DEBUG(Service_Audio, "called");
     *out_rendering_time_limit = impl->GetSystem().GetRenderingTimeLimit();
     R_SUCCEED();
 }
 
-Result IAudioRenderer::SetVoiceDropParameter(f32 voice_drop_parameter) {
+Result IAudioRenderer::SetVoiceDropParameter(float voice_drop_parameter) {
     LOG_DEBUG(Service_Audio, "called");
     impl->GetSystem().SetVoiceDropParameter(voice_drop_parameter);
     R_SUCCEED();
@@ -138,7 +138,7 @@ Result IAudioRenderer::SetAsyncMemoryPoolControlEnabled(bool enabled) {
     R_SUCCEED();
 }
 
-Result IAudioRenderer::GetVoiceDropParameter(Out<f32> out_voice_drop_parameter) {
+Result IAudioRenderer::GetVoiceDropParameter(Out<float> out_voice_drop_parameter) {
     LOG_DEBUG(Service_Audio, "called");
     *out_voice_drop_parameter = impl->GetSystem().GetVoiceDropParameter();
     R_SUCCEED();

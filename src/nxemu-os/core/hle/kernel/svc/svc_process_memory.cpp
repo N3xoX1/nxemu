@@ -9,7 +9,7 @@
 namespace Kernel::Svc {
 namespace {
 
-constexpr bool IsValidAddressRange(u64 address, u64 size) {
+constexpr bool IsValidAddressRange(uint64_t address, uint64_t size) {
     return address + size > address;
 }
 
@@ -27,8 +27,8 @@ constexpr bool IsValidProcessMemoryPermission(Svc::MemoryPermission perm) {
 
 } // namespace
 
-Result SetProcessMemoryPermission(Core::System& system, Handle process_handle, u64 address,
-                                  u64 size, Svc::MemoryPermission perm) {
+Result SetProcessMemoryPermission(Core::System& system, Handle process_handle, uint64_t address,
+                                  uint64_t size, Svc::MemoryPermission perm) {
     LOG_TRACE(Kernel_SVC,
               "called, process_handle=0x{:X}, addr=0x{:X}, size=0x{:X}, permissions=0x{:08X}",
               process_handle, address, size, perm);
@@ -57,8 +57,8 @@ Result SetProcessMemoryPermission(Core::System& system, Handle process_handle, u
     R_RETURN(page_table.SetProcessMemoryPermission(address, size, perm));
 }
 
-Result MapProcessMemory(Core::System& system, u64 dst_address, Handle process_handle,
-                        u64 src_address, u64 size) {
+Result MapProcessMemory(Core::System& system, uint64_t dst_address, Handle process_handle,
+                        uint64_t src_address, uint64_t size) {
     LOG_TRACE(Kernel_SVC,
               "called, dst_address=0x{:X}, process_handle=0x{:X}, src_address=0x{:X}, size=0x{:X}",
               dst_address, process_handle, src_address, size);
@@ -98,8 +98,8 @@ Result MapProcessMemory(Core::System& system, u64 dst_address, Handle process_ha
                                  KMemoryPermission::UserReadWrite));
 }
 
-Result UnmapProcessMemory(Core::System& system, u64 dst_address, Handle process_handle,
-                          u64 src_address, u64 size) {
+Result UnmapProcessMemory(Core::System& system, uint64_t dst_address, Handle process_handle,
+                          uint64_t src_address, uint64_t size) {
     LOG_TRACE(Kernel_SVC,
               "called, dst_address=0x{:X}, process_handle=0x{:X}, src_address=0x{:X}, size=0x{:X}",
               dst_address, process_handle, src_address, size);
@@ -131,8 +131,8 @@ Result UnmapProcessMemory(Core::System& system, u64 dst_address, Handle process_
     R_RETURN(dst_pt.UnmapProcessMemory(dst_address, size, src_pt, src_address));
 }
 
-Result MapProcessCodeMemory(Core::System& system, Handle process_handle, u64 dst_address,
-                            u64 src_address, u64 size) {
+Result MapProcessCodeMemory(Core::System& system, Handle process_handle, uint64_t dst_address,
+                            uint64_t src_address, uint64_t size) {
     LOG_DEBUG(Kernel_SVC,
               "called. process_handle=0x{:08X}, dst_address=0x{:016X}, "
               "src_address=0x{:016X}, size=0x{:016X}",
@@ -191,8 +191,8 @@ Result MapProcessCodeMemory(Core::System& system, Handle process_handle, u64 dst
     R_RETURN(page_table.MapCodeMemory(dst_address, src_address, size));
 }
 
-Result UnmapProcessCodeMemory(Core::System& system, Handle process_handle, u64 dst_address,
-                              u64 src_address, u64 size) {
+Result UnmapProcessCodeMemory(Core::System& system, Handle process_handle, uint64_t dst_address,
+                              uint64_t src_address, uint64_t size) {
     LOG_DEBUG(Kernel_SVC,
               "called. process_handle=0x{:08X}, dst_address=0x{:016X}, src_address=0x{:016X}, "
               "size=0x{:016X}",

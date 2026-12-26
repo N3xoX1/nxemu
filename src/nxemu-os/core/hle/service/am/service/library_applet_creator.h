@@ -24,12 +24,12 @@ private:
         LibraryAppletMode library_applet_mode);
     Result CreateLibraryAppletEx(
         Out<SharedPointer<ILibraryAppletAccessor>> out_library_applet_accessor, AppletId applet_id,
-        LibraryAppletMode library_applet_mode, u64 thread_id);
-    Result CreateStorage(Out<SharedPointer<IStorage>> out_storage, s64 size);
+        LibraryAppletMode library_applet_mode, uint64_t thread_id);
+    Result CreateStorage(Out<SharedPointer<IStorage>> out_storage, int64_t size);
     Result CreateTransferMemoryStorage(
-        Out<SharedPointer<IStorage>> out_storage, bool is_writable, s64 size,
+        Out<SharedPointer<IStorage>> out_storage, bool is_writable, int64_t size,
         InCopyHandle<Kernel::KTransferMemory> transfer_memory_handle);
-    Result CreateHandleStorage(Out<SharedPointer<IStorage>> out_storage, s64 size,
+    Result CreateHandleStorage(Out<SharedPointer<IStorage>> out_storage, int64_t size,
                                InCopyHandle<Kernel::KTransferMemory> transfer_memory_handle);
 
     const std::shared_ptr<Applet> m_applet;

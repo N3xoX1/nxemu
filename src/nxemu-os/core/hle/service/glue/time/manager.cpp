@@ -24,26 +24,26 @@ namespace Service::Glue::Time
 {
 namespace
 {
-s64 CalendarTimeToEpoch(Service::PSC::Time::CalendarTime calendar)
+int64_t CalendarTimeToEpoch(Service::PSC::Time::CalendarTime calendar)
 {
-    constexpr auto is_leap = [](s32 year) -> bool {
+    constexpr auto is_leap = [](int32_t year) -> bool {
         return (((year) % 4) == 0 && (((year) % 100) != 0 || ((year) % 400) == 0));
     };
-    constexpr std::array<s32, 12> MonthStartDayOfYear{
+    constexpr std::array<int32_t, 12> MonthStartDayOfYear{
         0, 31, 59, 90, 120, 151, 181, 212, 243, 273, 304, 334,
     };
 
-    s16 month_s16{calendar.month};
-    s8 month{static_cast<s8>(((month_s16 * 43) & ~std::numeric_limits<s16>::max()) + ((month_s16 * 43) >> 9))};
-    s8 month_index{static_cast<s8>(calendar.month - 12 * month)};
+    int16_t month_s16{calendar.month};
+    int8_t month{static_cast<int8_t>(((month_s16 * 43) & ~std::numeric_limits<int16_t>::max()) + ((month_s16 * 43) >> 9))};
+    int8_t month_index{static_cast<int8_t>(calendar.month - 12 * month)};
     if (month_index == 0)
     {
         month_index = 12;
     }
-    s32 year{(month + calendar.year) - !month_index};
-    s32 v8{year >= 0 ? year : year + 3};
+    int32_t year{(month + calendar.year) - !month_index};
+    int32_t v8{year >= 0 ? year : year + 3};
 
-    s64 days_since_epoch = calendar.day + MonthStartDayOfYear[month_index - 1];
+    int64_t days_since_epoch = calendar.day + MonthStartDayOfYear[month_index - 1];
     days_since_epoch += (year * 365) + (v8 / 4) - (year / 100) + (year / 400) - 365;
 
     if (month_index <= 2 && is_leap(year))
@@ -54,13 +54,13 @@ s64 CalendarTimeToEpoch(Service::PSC::Time::CalendarTime calendar)
     return epoch_s - 62135683200ll;
 }
 
-s64 GetEpochTimeFromInitialYear(std::shared_ptr<Service::Set::ISystemSettingsServer> & set_sys)
+int64_t GetEpochTimeFromInitialYear(std::shared_ptr<Service::Set::ISystemSettingsServer> & set_sys)
 {
-    s32 year{2000};
+    int32_t year{2000};
     set_sys->GetSettingsItemValueImpl(year, "time", "standard_user_clock_initial_year");
 
     Service::PSC::Time::CalendarTime calendar{
-        .year = static_cast<s16>(year),
+        .year = static_cast<int16_t>(year),
         .month = 1,
         .day = 1,
         .hour = 0,
@@ -138,10 +138,10 @@ TimeManager::TimeManager(Core::System & system) :
     res = m_set_sys->GetNetworkSystemClockContext(&network_clock_context);
     ASSERT(res == ResultSuccess);
 
-    s32 network_accuracy_m{};
-    m_set_sys->GetSettingsItemValueImpl<s32>(network_accuracy_m, "time", "standard_network_clock_sufficient_accuracy_minutes");
+    int32_t network_accuracy_m{};
+    m_set_sys->GetSettingsItemValueImpl<int32_t>(network_accuracy_m, "time", "standard_network_clock_sufficient_accuracy_minutes");
     auto one_minute_ns{ std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::minutes(1)).count()};
-    s64 network_accuracy_ns{network_accuracy_m * one_minute_ns};
+    int64_t network_accuracy_ns{network_accuracy_m * one_minute_ns};
 
     res = m_time_m->SetupStandardNetworkSystemClockCore(network_clock_context, network_accuracy_ns);
     ASSERT(res == ResultSuccess);
@@ -163,7 +163,7 @@ TimeManager::TimeManager(Core::System & system) :
     res = SetupTimeZoneServiceCore();
     ASSERT(res == ResultSuccess);
 
-    s64 rtc_time_s{};
+    int64_t rtc_time_s{};
     res = m_steady_clock_resource.GetRtcTimeInSeconds(rtc_time_s);
     ASSERT(res == ResultSuccess);
 
@@ -175,7 +175,7 @@ TimeManager::TimeManager(Core::System & system) :
 
     m_file_timestamp_worker.m_initialized = true;
 
-    s64 system_clock_time{};
+    int64_t system_clock_time{};
     if (m_file_timestamp_worker.m_system_clock->GetCurrentTime(&system_clock_time) == ResultSuccess)
     {
         Service::PSC::Time::CalendarTime calendar_time{};
@@ -199,18 +199,18 @@ Result TimeManager::SetupStandardSteadyClockCore()
     auto res = m_set_sys->GetExternalSteadyClockSourceId(&external_clock_source_id);
     ASSERT(res == ResultSuccess);
 
-    s64 external_steady_clock_internal_offset_s{};
+    int64_t external_steady_clock_internal_offset_s{};
     res = m_set_sys->GetExternalSteadyClockInternalOffset(&external_steady_clock_internal_offset_s);
     ASSERT(res == ResultSuccess);
 
     auto one_second_ns{
         std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::seconds(1)).count()};
-    s64 external_steady_clock_internal_offset_ns{external_steady_clock_internal_offset_s * one_second_ns};
+    int64_t external_steady_clock_internal_offset_ns{external_steady_clock_internal_offset_s * one_second_ns};
 
-    s32 standard_steady_clock_test_offset_m{};
-    m_set_sys->GetSettingsItemValueImpl<s32>(standard_steady_clock_test_offset_m, "time", "standard_steady_clock_test_offset_minutes");
+    int32_t standard_steady_clock_test_offset_m{};
+    m_set_sys->GetSettingsItemValueImpl<int32_t>(standard_steady_clock_test_offset_m, "time", "standard_steady_clock_test_offset_minutes");
     auto one_minute_ns{ std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::minutes(1)).count()};
-    s64 standard_steady_clock_test_offset_ns{standard_steady_clock_test_offset_m * one_minute_ns};
+    int64_t standard_steady_clock_test_offset_ns{standard_steady_clock_test_offset_m * one_minute_ns};
 
     auto reset_detected = m_steady_clock_resource.GetResetDetected();
     if (reset_detected)
@@ -260,7 +260,7 @@ Result TimeManager::SetupTimeZoneServiceCore()
     Service::PSC::Time::RuleVersion rule_version{};
     GetTimeZoneVersion(m_system, rule_version);
 
-    std::span<const u8> rule_buffer{};
+    std::span<const uint8_t> rule_buffer{};
     size_t rule_size{};
     res = GetTimeZoneRule(m_system, rule_buffer, rule_size, name);
     ASSERT(res == ResultSuccess);

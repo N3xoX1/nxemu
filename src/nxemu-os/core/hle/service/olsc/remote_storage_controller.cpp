@@ -45,16 +45,16 @@ IRemoteStorageController::IRemoteStorageController(Core::System& system_)
 IRemoteStorageController::~IRemoteStorageController() = default;
 
 Result IRemoteStorageController::GetSecondarySave(Out<bool> out_has_secondary_save,
-                                                  Out<std::array<u64, 3>> out_unknown,
-                                                  u64 application_id) {
+                                                  Out<std::array<uint64_t, 3>> out_unknown,
+                                                  uint64_t application_id) {
     LOG_ERROR(Service_OLSC, "(STUBBED) called, application_id={:016X}", application_id);
     *out_has_secondary_save = false;
     *out_unknown = {};
     R_SUCCEED();
 }
 
-Result IRemoteStorageController::GetDataInfo(Out<std::array<u8, 0x38>> out_data,
-                                             u64 application_id) {
+Result IRemoteStorageController::GetDataInfo(Out<std::array<uint8_t, 0x38>> out_data,
+                                             uint64_t application_id) {
     LOG_WARNING(Service_OLSC, "(STUBBED) called, application_id={:016X}", application_id);
     out_data->fill(0);
     R_SUCCEED();

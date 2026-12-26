@@ -12,7 +12,8 @@
 
 #include "video_settings.h"
 #include "common/literals.h"
-#include "yuzu_common/common_types.h"
+#include <array>
+#include <cstdint>
 #include "common/polyfill_ranges.h"
 #include "yuzu_common/assert_format.h"
 #include "yuzu_common/logging/log.h"
@@ -590,9 +591,9 @@ Device::Device(VkInstance instance_, vk::PhysicalDevice physical_, VkSurfaceKHR 
 
 #if defined(ANDROID) && (defined(_M_ARM64) || defined(ARCHITECTURE_arm64))
         // Patch the driver to enable BCn textures.
-        const u32 major = (properties.properties.driverVersion >> 24) << 2;
-        const u32 minor = (properties.properties.driverVersion >> 12) & 0xFFFU;
-        const u32 vendor = properties.properties.vendorID;
+        const uint32_t major = (properties.properties.driverVersion >> 24) << 2;
+        const uint32_t minor = (properties.properties.driverVersion >> 12) & 0xFFFU;
+        const uint32_t vendor = properties.properties.vendorID;
         const adrenotools_bcn_type patch_status = adrenotools_get_bcn_type(major, minor, vendor);
 
         if (patch_status == ADRENOTOOLS_BCN_PATCH)
@@ -628,7 +629,7 @@ Device::Device(VkInstance instance_, vk::PhysicalDevice physical_, VkSurfaceKHR 
 
     if (is_nvidia)
     {
-        const u32 nv_major_version = (properties.properties.driverVersion >> 22) & 0x3ff;
+        const uint32_t nv_major_version = (properties.properties.driverVersion >> 22) & 0x3ff;
         const NvidiaArchitecture arch = GetNvidiaArch();
         if (HasBrokenFloat16Math(driver_id, arch))
         {
@@ -652,7 +653,7 @@ Device::Device(VkInstance instance_, vk::PhysicalDevice physical_, VkSurfaceKHR 
     if (extensions.extended_dynamic_state && is_radv)
     {
         // Mask driver version variant
-        const u32 version = (properties.properties.driverVersion << 3) >> 3;
+        const uint32_t version = (properties.properties.driverVersion << 3) >> 3;
         if (version < VK_MAKE_API_VERSION(0, 21, 2, 0))
         {
             LOG_WARNING(Render_Vulkan, "RADV versions older than 21.2 have broken VK_EXT_extended_dynamic_state");
@@ -661,7 +662,7 @@ Device::Device(VkInstance instance_, vk::PhysicalDevice physical_, VkSurfaceKHR 
     }
     if (extensions.extended_dynamic_state2 && is_radv)
     {
-        const u32 version = (properties.properties.driverVersion << 3) >> 3;
+        const uint32_t version = (properties.properties.driverVersion << 3) >> 3;
         if (version < VK_MAKE_API_VERSION(0, 22, 3, 1))
         {
             LOG_WARNING(Render_Vulkan, "RADV versions older than 22.3.1 have broken VK_EXT_extended_dynamic_state2");
@@ -670,7 +671,7 @@ Device::Device(VkInstance instance_, vk::PhysicalDevice physical_, VkSurfaceKHR 
     }
     if (extensions.extended_dynamic_state2 && is_qualcomm)
     {
-        const u32 version = (properties.properties.driverVersion << 3) >> 3;
+        const uint32_t version = (properties.properties.driverVersion << 3) >> 3;
         if (version >= VK_MAKE_API_VERSION(0, 0, 676, 0) &&
             version < VK_MAKE_API_VERSION(0, 0, 680, 0))
         {
@@ -686,7 +687,7 @@ Device::Device(VkInstance instance_, vk::PhysicalDevice physical_, VkSurfaceKHR 
         features.extended_dynamic_state3.extendedDynamicState3ColorBlendEquation = false;
         dynamic_state3_blending = false;
 
-        const u32 version = (properties.properties.driverVersion << 3) >> 3;
+        const uint32_t version = (properties.properties.driverVersion << 3) >> 3;
         if (version < VK_MAKE_API_VERSION(0, 23, 1, 0))
         {
             LOG_WARNING(Render_Vulkan, "RADV versions older than 23.1.0 have broken depth clamp dynamic state");
@@ -733,7 +734,7 @@ Device::Device(VkInstance instance_, vk::PhysicalDevice physical_, VkSurfaceKHR 
     }
     if (is_qualcomm)
     {
-        const u32 version = (properties.properties.driverVersion << 3) >> 3;
+        const uint32_t version = (properties.properties.driverVersion << 3) >> 3;
         // The mask above drops the major version (512), so compare the rest only
         if (version < VK_MAKE_API_VERSION(0, 0, 615, 512))
         {
@@ -758,7 +759,7 @@ Device::Device(VkInstance instance_, vk::PhysicalDevice physical_, VkSurfaceKHR 
 
     if (extensions.vertex_input_dynamic_state && is_intel_windows)
     {
-        const u32 version = (properties.properties.driverVersion << 3) >> 3;
+        const uint32_t version = (properties.properties.driverVersion << 3) >> 3;
         if (version < VK_MAKE_API_VERSION(27, 20, 100, 0))
         {
             LOG_WARNING(Render_Vulkan, "Intel has broken VK_EXT_vertex_input_dynamic_state");
@@ -783,7 +784,7 @@ Device::Device(VkInstance instance_, vk::PhysicalDevice physical_, VkSurfaceKHR 
     }
     if (extensions.push_descriptor && is_intel_anv)
     {
-        const u32 version = (properties.properties.driverVersion << 3) >> 3;
+        const uint32_t version = (properties.properties.driverVersion << 3) >> 3;
         if (version >= VK_MAKE_API_VERSION(0, 22, 3, 0) && version < VK_MAKE_API_VERSION(0, 23, 2, 0))
         {
             // Disable VK_KHR_push_descriptor due to
@@ -971,7 +972,7 @@ void Device::ReportLoss() const
     }
 }
 
-void Device::SaveShader(std::span<const u32> spirv) const
+void Device::SaveShader(std::span<const uint32_t> spirv) const
 {
     if (nsight_aftermath_tracker)
     {
@@ -1355,8 +1356,8 @@ bool Device::GetSuitability(bool requires_swapchain)
     // Check limits.
     struct Limit
     {
-        u32 minimum;
-        u32 value;
+        uint32_t minimum;
+        uint32_t value;
         const char * name;
     };
 
@@ -1470,9 +1471,9 @@ void Device::RemoveUnsuitableExtensions()
 void Device::SetupFamilies(VkSurfaceKHR surface)
 {
     const std::vector queue_family_properties = physical.GetQueueFamilyProperties();
-    std::optional<u32> graphics;
-    std::optional<u32> present;
-    for (u32 index = 0; index < static_cast<u32>(queue_family_properties.size()); ++index)
+    std::optional<uint32_t> graphics;
+    std::optional<uint32_t> present;
+    for (uint32_t index = 0; index < static_cast<uint32_t>(queue_family_properties.size()); ++index)
     {
         if (graphics && (present || !surface))
         {
@@ -1513,14 +1514,14 @@ void Device::SetupFamilies(VkSurfaceKHR surface)
     }
 }
 
-u64 Device::GetDeviceMemoryUsage() const
+uint64_t Device::GetDeviceMemoryUsage() const
 {
     VkPhysicalDeviceMemoryBudgetPropertiesEXT budget;
     budget.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_MEMORY_BUDGET_PROPERTIES_EXT;
     budget.pNext = nullptr;
     physical.GetMemoryProperties(&budget);
-    u64 usage{};
-    u64 heap_budget{};
+    uint64_t usage{};
+    uint64_t heap_budget{};
     for (const size_t heap : valid_heap_memory)
     {
         usage += budget.heapUsage[heap];
@@ -1532,7 +1533,7 @@ u64 Device::GetDeviceMemoryUsage() const
     }
     // An integrated GPU's budget falls as anything in the system takes memory, which the usage
     // does not count.
-    const u64 limit_outside_budget = device_access_memory - heap_budget;
+    const uint64_t limit_outside_budget = device_access_memory - heap_budget;
     return usage + limit_outside_budget;
 }
 
@@ -1545,8 +1546,8 @@ void Device::CollectPhysicalMemoryInfo()
     const VkPhysicalDeviceMemoryProperties & mem_properties = mem_info.memoryProperties;
     const size_t num_properties = mem_properties.memoryHeapCount;
     device_access_memory = 0;
-    u64 device_initial_usage = 0;
-    u64 local_memory = 0;
+    uint64_t device_initial_usage = 0;
+    uint64_t local_memory = 0;
     for (size_t element = 0; element < num_properties; ++element)
     {
         const bool is_heap_local = (mem_properties.memoryHeaps[element].flags & VK_MEMORY_HEAP_DEVICE_LOCAL_BIT) != 0;
@@ -1569,7 +1570,7 @@ void Device::CollectPhysicalMemoryInfo()
     }
     if (!is_integrated)
     {
-        const u64 reserve_memory = std::min<u64>(device_access_memory / 8, 1_GiB);
+        const uint64_t reserve_memory = std::min<uint64_t>(device_access_memory / 8, 1_GiB);
         device_access_memory -= reserve_memory;
 
         if (videoSettings.vram_usage_mode != VramUsageMode::Aggressive)
@@ -1577,25 +1578,25 @@ void Device::CollectPhysicalMemoryInfo()
             // Account for resolution scaling in memory limits
             const size_t normal_memory = 6_GiB;
             const size_t scaler_memory = 1_GiB * videoSettings.resolution_info.ScaleUp(1);
-            device_access_memory = std::min<u64>(device_access_memory, normal_memory + scaler_memory);
+            device_access_memory = std::min<uint64_t>(device_access_memory, normal_memory + scaler_memory);
         }
 
         return;
     }
-    const u64 heap_budget = device_access_memory;
-    const s64 available_memory = static_cast<s64>(device_access_memory - device_initial_usage);
-    device_access_memory = static_cast<u64>(std::max<s64>(std::min<s64>(available_memory - 8_GiB, 4_GiB), std::min<s64>(local_memory, 4_GiB)));
+    const uint64_t heap_budget = device_access_memory;
+    const int64_t available_memory = static_cast<int64_t>(device_access_memory - device_initial_usage);
+    device_access_memory = static_cast<uint64_t>(std::max<int64_t>(std::min<int64_t>(available_memory - 8_GiB, 4_GiB), std::min<int64_t>(local_memory, 4_GiB)));
     if (GetDriverID() == VK_DRIVER_ID_MOLTENVK && extensions.memory_budget)
     {
         // Apple GPUs share system memory: use the Metal working set rather than the 4 GiB
         // above, keeping headroom for the system and capping to avoid runaway VRAM growth
         // in dynamic-resolution titles before TextureCache GC activates.
-        const u64 scale = std::max<u64>(1, videoSettings.resolution_info.ScaleUp(1));
-        const u64 mode_cap = videoSettings.vram_usage_mode == VramUsageMode::Aggressive
+        const uint64_t scale = std::max<uint64_t>(1, videoSettings.resolution_info.ScaleUp(1));
+        const uint64_t mode_cap = videoSettings.vram_usage_mode == VramUsageMode::Aggressive
                                  ? (8_GiB + 1_GiB * scale)
                                  : (6_GiB + 1_GiB * scale);
-        const u64 reserve = std::clamp<u64>(heap_budget / 8, 2_GiB, 4_GiB);
-        const u64 free_budget = available_memory > static_cast<s64>(reserve) ? static_cast<u64>(available_memory) - reserve : 0;
+        const uint64_t reserve = std::clamp<uint64_t>(heap_budget / 8, 2_GiB, 4_GiB);
+        const uint64_t free_budget = available_memory > static_cast<int64_t>(reserve) ? static_cast<uint64_t>(available_memory) - reserve : 0;
         device_access_memory = std::min(mode_cap, std::max(device_access_memory, std::min(free_budget, heap_budget / 2)));
     }
 }
@@ -1620,11 +1621,11 @@ std::vector<VkDeviceQueueCreateInfo> Device::GetDeviceQueueCreateInfos() const
 {
     static constexpr float QUEUE_PRIORITY = 1.0f;
 
-    std::unordered_set<u32> unique_queue_families{graphics_family, present_family};
+    std::unordered_set<uint32_t> unique_queue_families{graphics_family, present_family};
     std::vector<VkDeviceQueueCreateInfo> queue_cis;
     queue_cis.reserve(unique_queue_families.size());
 
-    for (const u32 queue_family : unique_queue_families)
+    for (const uint32_t queue_family : unique_queue_families)
     {
         VkDeviceQueueCreateInfo & ci = queue_cis.emplace_back(VkDeviceQueueCreateInfo{
             .sType = VK_STRUCTURE_TYPE_DEVICE_QUEUE_CREATE_INFO,

@@ -13,7 +13,7 @@ NpadN64VibrationDevice::NpadN64VibrationDevice() {}
 
 Result NpadN64VibrationDevice::Activate() {
     if (ref_counter == 0 && is_mounted) {
-        f32 volume = 1.0f;
+        float volume = 1.0f;
         const auto result = vibration_handler->GetVibrationVolume(volume);
         if (result.IsSuccess()) {
             xcd_handle->SetVibration(false);
@@ -26,7 +26,7 @@ Result NpadN64VibrationDevice::Activate() {
 
 Result NpadN64VibrationDevice::Deactivate() {
     if (ref_counter == 1 && is_mounted) {
-        f32 volume = 1.0f;
+        float volume = 1.0f;
         const auto result = vibration_handler->GetVibrationVolume(volume);
         if (result.IsSuccess()) {
             xcd_handle->SetVibration(false);
@@ -52,7 +52,7 @@ Result NpadN64VibrationDevice::Mount(IAbstractedPad& abstracted_pad, NpadVibrati
         return ResultSuccess;
     }
 
-    f32 volume{1.0f};
+    float volume{1.0f};
     const auto result = vibration_handler->GetVibrationVolume(volume);
     if (result.IsSuccess()) {
         xcd_handle->SetVibration(false);
@@ -67,7 +67,7 @@ Result NpadN64VibrationDevice::Unmount() {
         return ResultSuccess;
     }
 
-    f32 volume{1.0f};
+    float volume{1.0f};
     const auto result = vibration_handler->GetVibrationVolume(volume);
     if (result.IsSuccess()) {
         xcd_handle->SetVibration(false);
@@ -82,7 +82,7 @@ Result NpadN64VibrationDevice::SendValueInBool(bool is_vibrating) {
         return ResultVibrationNotInitialized;
     }
     if (is_mounted) {
-        f32 volume = 1.0f;
+        float volume = 1.0f;
         const auto result = vibration_handler->GetVibrationVolume(volume);
         if (result.IsError()) {
             return result;
@@ -92,11 +92,11 @@ Result NpadN64VibrationDevice::SendValueInBool(bool is_vibrating) {
     return ResultSuccess;
 }
 
-Result NpadN64VibrationDevice::SendVibrationNotificationPattern([[maybe_unused]] u32 pattern) {
+Result NpadN64VibrationDevice::SendVibrationNotificationPattern([[maybe_unused]] uint32_t pattern) {
     if (!is_mounted) {
         return ResultSuccess;
     }
-    f32 volume = 1.0f;
+    float volume = 1.0f;
     const auto result = vibration_handler->GetVibrationVolume(volume);
     if (result.IsError()) {
         return result;

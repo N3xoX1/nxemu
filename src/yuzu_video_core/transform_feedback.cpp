@@ -28,7 +28,7 @@ void RefreshTransformFeedbackState(TransformFeedbackState& state,
     std::memcpy(&state.varyings, &block.outputs, sizeof(state.varyings));
 }
 
-std::pair<std::array<Shader::TransformFeedbackVarying, 256>, u32> MakeTransformFeedbackVaryings(
+std::pair<std::array<Shader::TransformFeedbackVarying, 256>, uint32_t> MakeTransformFeedbackVaryings(
     const TransformFeedbackState& state) {
     static constexpr std::array VECTORS{
         28U,  // gl_Position
@@ -78,14 +78,14 @@ std::pair<std::array<Shader::TransformFeedbackVarying, 256>, u32> MakeTransformF
         220U, // gl_TexCoord[7]
     };
     std::array<Shader::TransformFeedbackVarying, 256> xfb{};
-    u32 count{0};
+    uint32_t count{0};
     for (size_t buffer = 0; buffer < state.layouts.size(); ++buffer) {
         const std::array<Tegra::Engines::Maxwell3D::Regs::StreamOutLayout, 32>& locations = state.varyings[buffer];
         const TransformFeedbackState::Layout& layout = state.layouts[buffer];
-        const u32 varying_count = layout.varying_count;
-        u32 highest = 0;
-        for (u32 offset = 0; offset < varying_count; ++offset) {
-            const auto get_attribute = [&locations](u32 index) -> u32 {
+        const uint32_t varying_count = layout.varying_count;
+        uint32_t highest = 0;
+        for (uint32_t offset = 0; offset < varying_count; ++offset) {
+            const auto get_attribute = [&locations](uint32_t index) -> uint32_t {
                 switch (index % 4) {
                 case 0:
                     return locations[index / 4].attribute0.Value();
@@ -102,17 +102,17 @@ std::pair<std::array<Shader::TransformFeedbackVarying, 256>, u32> MakeTransformF
 
             UNIMPLEMENTED_IF_MSG(layout.stream != 0, "Stream is not zero: {}", layout.stream);
             Shader::TransformFeedbackVarying varying{
-                .buffer = static_cast<u32>(buffer),
+                .buffer = static_cast<uint32_t>(buffer),
                 .stride = layout.stride,
                 .offset = offset * 4,
                 .components = 1,
             };
-            const u32 base_offset = offset;
-            const u32 attribute{get_attribute(offset)};
+            const uint32_t base_offset = offset;
+            const uint32_t attribute{get_attribute(offset)};
             if (std::ranges::find(VECTORS, Common::AlignDown(attribute, 4)) != VECTORS.end()) {
                 UNIMPLEMENTED_IF_MSG(attribute % 4 != 0, "Unaligned TFB {}", attribute);
 
-                const u32 base_index = attribute / 4;
+                const uint32_t base_index = attribute / 4;
                 while (offset + 1 < varying_count && base_index == get_attribute(offset + 1) / 4) {
                     ++offset;
                     ++varying.components;

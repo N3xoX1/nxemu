@@ -11,7 +11,7 @@
 #include <memory>
 #include <mutex>
 
-#include "yuzu_common/common_types.h"
+#include <cstdint>
 #include "core/hle/service/nvnflinger/buffer_queue_defs.h"
 #include "core/hle/service/nvnflinger/consumer_listener.h"
 #include "core/hle/service/nvnflinger/status.h"
@@ -36,18 +36,18 @@ protected:
     void OnSidebandStreamChanged() override;
 
     void AbandonLocked();
-    void FreeBufferLocked(s32 slot_index);
+    void FreeBufferLocked(int32_t slot_index);
     Status AcquireBufferLocked(BufferItem* item, std::chrono::nanoseconds present_when);
-    Status ReleaseBufferLocked(s32 slot, const std::shared_ptr<GraphicBuffer>& graphic_buffer,
+    Status ReleaseBufferLocked(int32_t slot, const std::shared_ptr<GraphicBuffer>& graphic_buffer,
                                bool* has_pending_buffer = nullptr);
-    bool StillTracking(s32 slot, const std::shared_ptr<GraphicBuffer>& graphic_buffer) const;
-    Status AddReleaseFenceLocked(s32 slot, const std::shared_ptr<GraphicBuffer>& graphic_buffer,
+    bool StillTracking(int32_t slot, const std::shared_ptr<GraphicBuffer>& graphic_buffer) const;
+    Status AddReleaseFenceLocked(int32_t slot, const std::shared_ptr<GraphicBuffer>& graphic_buffer,
                                  const Fence& fence);
 
     struct Slot final {
         std::shared_ptr<GraphicBuffer> graphic_buffer;
         Fence fence;
-        u64 frame_number{};
+        uint64_t frame_number{};
     };
 
 protected:

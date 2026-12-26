@@ -16,7 +16,7 @@
 #include "hle/kernel/board/nintendo/nx/k_system_control.h"
 #include "yuzu_common/logging/log.h"
 #include "common/thread.h"
-#include "yuzu_common/common_types.h"
+#include <cstdint>
 
 namespace Core {
 
@@ -67,13 +67,13 @@ DeviceMemory::~DeviceMemory() {
     }
 }
 
-static s64 SteadyMilliseconds() {
+static int64_t SteadyMilliseconds() {
     return std::chrono::duration_cast<std::chrono::milliseconds>(
                std::chrono::steady_clock::now().time_since_epoch())
         .count();
 }
 
-u64 DeviceMemory::DuplicateResidentBytes() {
+uint64_t DeviceMemory::DuplicateResidentBytes() {
     duplicate_asked_ms.store(SteadyMilliseconds(), std::memory_order_relaxed);
     std::call_once(duplicate_start, [this] {
         duplicate_thread = std::jthread([this](std::stop_token stop) { MeasureDuplicates(stop); });
@@ -149,13 +149,13 @@ void DeviceMemory::MaintainGuestMemory(std::stop_token stop) {
             return;
         }
         // Lichii #1580: avoid competing with bulk guest map/unmap/protect.
-        u64 previously_mapped = buffer.MappedBytes();
+        uint64_t previously_mapped = buffer.MappedBytes();
         for (int attempt = 0; attempt < 10; ++attempt) {
             if (wait_or_stop(500ms)) {
                 return;
             }
-            const u64 mapped = buffer.MappedBytes();
-            if (mapped - previously_mapped <= (u64{32} << 20)) {
+            const uint64_t mapped = buffer.MappedBytes();
+            if (mapped - previously_mapped <= (uint64_t{32} << 20)) {
                 break;
             }
             previously_mapped = mapped;

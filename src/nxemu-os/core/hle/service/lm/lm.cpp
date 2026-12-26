@@ -14,7 +14,7 @@
 #include "core/hle/service/service.h"
 
 namespace Service::LM {
-enum class LogSeverity : u8 {
+enum class LogSeverity : uint8_t {
     Trace = 0,
     Info = 1,
     Warning = 2,
@@ -27,7 +27,7 @@ struct LogPacketHeaderEntry {
     u64_le pid{};
     u64_le tid{};
     LogSeverity severity{};
-    u8 verbosity{};
+    uint8_t verbosity{};
 
     auto operator<=>(const LogPacketHeaderEntry&) const = default;
 };
@@ -67,7 +67,7 @@ std::string_view NameOf(LogSeverity severity) {
 }
 } // Anonymous namespace
 
-enum class LogDestination : u32 {
+enum class LogDestination : uint32_t {
     TargetManager = 1 << 0,
     Uart = 1 << 1,
     UartSleep = 1 << 2,
@@ -75,7 +75,7 @@ enum class LogDestination : u32 {
 };
 DECLARE_ENUM_FLAG_OPERATORS(LogDestination);
 
-enum class LogPacketFlags : u8 {
+enum class LogPacketFlags : uint8_t {
     Head = 1 << 0,
     Tail = 1 << 1,
     LittleEndian = 1 << 2,
@@ -118,7 +118,7 @@ private:
         };
 
         if (True(header.flags & LogPacketFlags::Head)) {
-            std::vector<u8> tmp(data.size() - sizeof(LogPacketHeader));
+            std::vector<uint8_t> tmp(data.size() - sizeof(LogPacketHeader));
             std::memcpy(tmp.data(), data.data() + offset, tmp.size());
             entries.insert_or_assign(entry, std::move(tmp));
         } else {
@@ -159,13 +159,13 @@ private:
         rb.Push(ResultSuccess);
     }
 
-    u64 ReadLeb128(const std::vector<u8>& data, std::size_t& offset) {
-        u64 result{};
-        u32 shift{};
+    uint64_t ReadLeb128(const std::vector<uint8_t>& data, std::size_t& offset) {
+        uint64_t result{};
+        uint32_t shift{};
 
-        for (std::size_t i = 0; i < sizeof(u64); i++) {
+        for (std::size_t i = 0; i < sizeof(uint64_t); i++) {
             const auto v = data[offset];
-            result |= (static_cast<u64>(v & 0x7f) << shift);
+            result |= (static_cast<uint64_t>(v & 0x7f) << shift);
             shift += 7;
             offset++;
             if (offset >= data.size() || ((v & 0x80) == 0)) {
@@ -175,7 +175,7 @@ private:
         return result;
     }
 
-    std::optional<std::string> ReadString(const std::vector<u8>& data, std::size_t& offset,
+    std::optional<std::string> ReadString(const std::vector<uint8_t>& data, std::size_t& offset,
                                           std::size_t length) {
         if (length == 0) {
             return std::nullopt;
@@ -188,32 +188,32 @@ private:
         return output;
     }
 
-    u32_le ReadAsU32(const std::vector<u8>& data, std::size_t& offset, std::size_t length) {
-        ASSERT(length == sizeof(u32));
+    u32_le ReadAsU32(const std::vector<uint8_t>& data, std::size_t& offset, std::size_t length) {
+        ASSERT(length == sizeof(uint32_t));
         u32_le output{};
-        std::memcpy(&output, data.data() + offset, sizeof(u32));
+        std::memcpy(&output, data.data() + offset, sizeof(uint32_t));
         offset += length;
         return output;
     }
 
-    u64_le ReadAsU64(const std::vector<u8>& data, std::size_t& offset, std::size_t length) {
-        ASSERT(length == sizeof(u64));
+    u64_le ReadAsU64(const std::vector<uint8_t>& data, std::size_t& offset, std::size_t length) {
+        ASSERT(length == sizeof(uint64_t));
         u64_le output{};
-        std::memcpy(&output, data.data() + offset, sizeof(u64));
+        std::memcpy(&output, data.data() + offset, sizeof(uint64_t));
         offset += length;
         return output;
     }
 
-    void ParseLog(const LogPacketHeaderEntry entry, const std::vector<u8>& log_data) {
+    void ParseLog(const LogPacketHeaderEntry entry, const std::vector<uint8_t>& log_data) {
         // Possible entries
         std::optional<std::string> text_log;
-        std::optional<u32> line_number;
+        std::optional<uint32_t> line_number;
         std::optional<std::string> file_name;
         std::optional<std::string> function_name;
         std::optional<std::string> module_name;
         std::optional<std::string> thread_name;
-        std::optional<u64> log_pack_drop_count;
-        std::optional<s64> user_system_clock;
+        std::optional<uint64_t> log_pack_drop_count;
+        std::optional<int64_t> user_system_clock;
         std::optional<std::string> process_name;
 
         std::size_t offset{};
@@ -301,7 +301,7 @@ private:
         return "No Destination";
     }
 
-    enum class LogDataChunkKey : u32 {
+    enum class LogDataChunkKey : uint32_t {
         LogSessionBegin = 0,
         LogSessionEnd = 1,
         TextLog = 2,
@@ -321,12 +321,12 @@ private:
         LogPacketFlags flags{};
         INSERT_PADDING_BYTES(1);
         LogSeverity severity{};
-        u8 verbosity{};
+        uint8_t verbosity{};
         u32_le payload_size{};
     };
     static_assert(sizeof(LogPacketHeader) == 0x18, "LogPacketHeader is an invalid size");
 
-    std::unordered_map<LogPacketHeaderEntry, std::vector<u8>> entries{};
+    std::unordered_map<LogPacketHeaderEntry, std::vector<uint8_t>> entries{};
     LogDestination destination{LogDestination::All};
 };
 

@@ -3,29 +3,29 @@
 
 #pragma once
 
-#include "yuzu_common/common_types.h"
+#include <cstdint>
 
 namespace Shader::Backend {
 
 struct Bindings {
-    u32 unified{};
-    u32 texture_table{};
-    u32 texture_scaling_index{};
-    u32 image_scaling_index{};
+    uint32_t unified{};
+    uint32_t texture_table{};
+    uint32_t texture_scaling_index{};
+    uint32_t image_scaling_index{};
     /// Graphics pipelines reserve set zero whenever the device has a global heap.
-    u32 descriptor_set{};
+    uint32_t descriptor_set{};
     bool bindless_textures{};
     /// Next packed slot in push constants: the stages take theirs in order
-    u32 bindless_index{};
+    uint32_t bindless_index{};
 };
 
 /// Binding of the sampler array in the global set, after one sampled image array per kind
-constexpr u32 BINDLESS_SAMPLER_BINDING = 9;
+constexpr uint32_t BINDLESS_SAMPLER_BINDING = 9;
 
 /// Binding of the global image array a sampled texture of type reads (Shader::TextureType, without
 /// the include). VideoCommon::Bindless::KindOf gives the same order.
 template <typename TextureType>
-[[nodiscard]] constexpr u32 BindlessImageBinding(TextureType type, bool multisample) noexcept {
+[[nodiscard]] constexpr uint32_t BindlessImageBinding(TextureType type, bool multisample) noexcept {
     switch (type) {
     case TextureType::Color1D:
         return 0;

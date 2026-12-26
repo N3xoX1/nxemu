@@ -30,7 +30,7 @@ Result StoreProcessDataCache(Core::System& system, Handle process_handle, uint64
     R_THROW(ResultNotImplemented);
 }
 
-Result FlushProcessDataCache(Core::System& system, Handle process_handle, u64 address, u64 size) {
+Result FlushProcessDataCache(Core::System& system, Handle process_handle, uint64_t address, uint64_t size) {
     // Validate address/size.
     R_UNLESS(size > 0, ResultInvalidSize);
     R_UNLESS(address == static_cast<uint64_t>(address), ResultInvalidCurrentMemory);

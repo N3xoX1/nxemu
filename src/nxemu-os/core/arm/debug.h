@@ -11,9 +11,9 @@ namespace Core {
 
 struct BacktraceEntry {
     std::string module;
-    u64 address;
-    u64 original_address;
-    u64 offset;
+    uint64_t address;
+    uint64_t original_address;
+    uint64_t offset;
     std::string name;
 };
 

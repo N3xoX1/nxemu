@@ -27,11 +27,11 @@ using Tegra::Macro::BranchCondition;
 using Tegra::Macro::Opcode;
 using Tegra::Macro::Operation;
 using Tegra::Macro::ResultOperation;
-using Calls = std::vector<std::pair<u32, u32>>;
+using Calls = std::vector<std::pair<uint32_t, uint32_t>>;
 
-constexpr u32 EPILOGUE_METHOD = 0x200;
+constexpr uint32_t EPILOGUE_METHOD = 0x200;
 
-Opcode AddImmediate(ResultOperation result, u32 dst, u32 src, s32 immediate, bool exit = false) {
+Opcode AddImmediate(ResultOperation result, uint32_t dst, uint32_t src, int32_t immediate, bool exit = false) {
     Opcode op{};
     op.operation.Assign(Operation::AddImmediate);
     op.result_operation.Assign(result);
@@ -42,7 +42,7 @@ Opcode AddImmediate(ResultOperation result, u32 dst, u32 src, s32 immediate, boo
     return op;
 }
 
-Opcode Alu(ALUOperation alu, ResultOperation result, u32 dst, u32 src_a, u32 src_b) {
+Opcode Alu(ALUOperation alu, ResultOperation result, uint32_t dst, uint32_t src_a, uint32_t src_b) {
     Opcode op{};
     op.operation.Assign(Operation::ALU);
     op.result_operation.Assign(result);
@@ -53,7 +53,7 @@ Opcode Alu(ALUOperation alu, ResultOperation result, u32 dst, u32 src_a, u32 src
     return op;
 }
 
-Opcode Branch(BranchCondition condition, bool annul, u32 src, s32 offset) {
+Opcode Branch(BranchCondition condition, bool annul, uint32_t src, int32_t offset) {
     Opcode op{};
     op.operation.Assign(Operation::Branch);
     op.branch_condition.Assign(condition);
@@ -63,7 +63,7 @@ Opcode Branch(BranchCondition condition, bool annul, u32 src, s32 offset) {
     return op;
 }
 
-Opcode Read(ResultOperation result, u32 dst, u32 src, s32 immediate) {
+Opcode Read(ResultOperation result, uint32_t dst, uint32_t src, int32_t immediate) {
     Opcode op = AddImmediate(result, dst, src, immediate);
     op.operation.Assign(Operation::Read);
     return op;
@@ -71,18 +71,18 @@ Opcode Read(ResultOperation result, u32 dst, u32 src, s32 immediate) {
 
 class Generator {
 public:
-    explicit Generator(u64 seed) : rng{seed} {}
+    explicit Generator(uint64_t seed) : rng{seed} {}
 
-    std::vector<u32> Program() {
-        const u32 body_size = Uniform(1, 32);
+    std::vector<uint32_t> Program() {
+        const uint32_t body_size = Uniform(1, 32);
         std::vector<Opcode> body;
-        std::set<u32> not_targets;
+        std::set<uint32_t> not_targets;
         while (body.size() < body_size) {
             const bool after_delay = !body.empty() &&
                                      ((body.back().operation == Operation::Branch &&
                                        !body.back().branch_annul) ||
                                       body.back().is_exit);
-            const u32 kind = Uniform(0, 99);
+            const uint32_t kind = Uniform(0, 99);
             if (kind < 14 && !after_delay) {
                 // Target patched below, once the body size is known.
                 body.push_back(Branch(static_cast<BranchCondition>(Uniform(0, 1)),
@@ -99,51 +99,51 @@ public:
             } else if (kind < 66) {
                 op = AddImmediate(Result(), Register(), Register(), Immediate());
             } else if (kind < 76) {
-                op.raw = static_cast<u32>(rng());
+                op.raw = static_cast<uint32_t>(rng());
                 op.operation.Assign(Operation::ExtractInsert);
             } else if (kind < 83) {
-                op.raw = static_cast<u32>(rng());
+                op.raw = static_cast<uint32_t>(rng());
                 op.operation.Assign(Operation::ExtractShiftLeftImmediate);
             } else if (kind < 90) {
-                op.raw = static_cast<u32>(rng());
+                op.raw = static_cast<uint32_t>(rng());
                 op.operation.Assign(Operation::ExtractShiftLeftRegister);
             } else if (Uniform(0, 1) == 0) {
-                op = Read(Result(), Register(), 0, static_cast<s32>(Uniform(0, 0xDFF)));
+                op = Read(Result(), Register(), 0, static_cast<int32_t>(Uniform(0, 0xDFF)));
             } else {
                 // Keep register-relative reads in bounds: set the base right before the read,
                 // and never branch to the read itself.
-                const u32 base = Uniform(1, 7);
+                const uint32_t base = Uniform(1, 7);
                 body.push_back(AddImmediate(ResultOperation::Move, base, 0,
-                                            static_cast<s32>(Uniform(0x400, 0x800))));
-                not_targets.insert(static_cast<u32>(body.size()));
-                op = Read(Result(), Register(), base, static_cast<s32>(Uniform(0, 0x800)) - 0x400);
+                                            static_cast<int32_t>(Uniform(0x400, 0x800))));
+                not_targets.insert(static_cast<uint32_t>(body.size()));
+                op = Read(Result(), Register(), base, static_cast<int32_t>(Uniform(0, 0x800)) - 0x400);
                 body.push_back(op);
                 continue;
             }
             op.is_exit.Assign(Uniform(0, 24) == 0 ? 1 : 0);
             body.push_back(op);
         }
-        const u32 end = static_cast<u32>(body.size());
-        for (u32 pc = 0; pc < end; ++pc) {
+        const uint32_t end = static_cast<uint32_t>(body.size());
+        for (uint32_t pc = 0; pc < end; ++pc) {
             if (body[pc].operation != Operation::Branch) {
                 continue;
             }
-            u32 target;
+            uint32_t target;
             do {
                 target = Uniform(pc + 1, end);
             } while (not_targets.contains(target));
-            body[pc].immediate.Assign(static_cast<s32>(target - pc));
+            body[pc].immediate.Assign(static_cast<int32_t>(target - pc));
         }
 
-        std::vector<u32> code;
+        std::vector<uint32_t> code;
         for (const Opcode& op : body) {
             code.push_back(op.raw);
         }
         // Epilogue: send r1-r7 to consecutive methods, optionally the carry flag, then exit.
         code.push_back(AddImmediate(ResultOperation::MoveAndSetMethod, 0, 0,
-                                    static_cast<s32>(EPILOGUE_METHOD | (1U << 12)))
+                                    static_cast<int32_t>(EPILOGUE_METHOD | (1U << 12)))
                            .raw);
-        for (u32 reg = 1; reg < 8; ++reg) {
+        for (uint32_t reg = 1; reg < 8; ++reg) {
             code.push_back(AddImmediate(ResultOperation::MoveAndSend, 0, reg, 0).raw);
         }
         if (Uniform(0, 1) == 0) {
@@ -154,56 +154,56 @@ public:
         return code;
     }
 
-    std::vector<u32> Parameters() {
-        std::vector<u32> params(96);
-        for (u32& value : params) {
+    std::vector<uint32_t> Parameters() {
+        std::vector<uint32_t> params(96);
+        for (uint32_t& value : params) {
             value = Value();
         }
         return params;
     }
 
     void FillRegisters(Tegra::Engines::Maxwell3D& maxwell3d) {
-        for (u32& value : maxwell3d.front_regs.reg_array) {
+        for (uint32_t& value : maxwell3d.front_regs.reg_array) {
             value = Value();
         }
     }
 
 private:
-    u32 Uniform(u32 low, u32 high) {
-        return std::uniform_int_distribution<u32>{low, high}(rng);
+    uint32_t Uniform(uint32_t low, uint32_t high) {
+        return std::uniform_int_distribution<uint32_t>{low, high}(rng);
     }
-    u32 Register() {
+    uint32_t Register() {
         // Register 0 is the zero register: favour it, the JIT special-cases it.
         return Uniform(0, 3) == 0 ? 0 : Uniform(1, 7);
     }
     ResultOperation Result() {
         return static_cast<ResultOperation>(Uniform(0, 7));
     }
-    s32 Immediate() {
+    int32_t Immediate() {
         switch (Uniform(0, 3)) {
         case 0:
-            return static_cast<s32>(Uniform(0, 4)) - 2;
+            return static_cast<int32_t>(Uniform(0, 4)) - 2;
         case 1:
-            return static_cast<s32>(Uniform(0, 0x1FFF));
+            return static_cast<int32_t>(Uniform(0, 0x1FFF));
         default:
-            return static_cast<s32>(Uniform(0, 0x3FFFF)) - 0x20000;
+            return static_cast<int32_t>(Uniform(0, 0x3FFFF)) - 0x20000;
         }
     }
-    u32 Value() {
+    uint32_t Value() {
         switch (Uniform(0, 3)) {
         case 0:
             return Uniform(0, 3);
         case 1:
             return 0xFFFFFFFFU - Uniform(0, 3);
         default:
-            return static_cast<u32>(rng());
+            return static_cast<uint32_t>(rng());
         }
     }
 
     std::mt19937_64 rng;
 };
 
-Calls Run(bool jit, const std::vector<u32>& code, const std::vector<u32>& params,
+Calls Run(bool jit, const std::vector<uint32_t>& code, const std::vector<uint32_t>& params,
           const Tegra::Engines::Maxwell3D& registers) {
     Tegra::Engines::Maxwell3D maxwell3d = registers;
     const auto program = jit ? MakeTestJit(maxwell3d, code) : MakeTestInterpreter(maxwell3d, code);
@@ -231,11 +231,11 @@ void Check(bool condition, const char* what) {
 // Cases the random programs cannot reach because the interpreter rejects them.
 void DirectedCases() {
     Tegra::Engines::Maxwell3D maxwell3d;
-    const std::vector<u32> params{1, 2, 3};
-    for (const s32 offset : {1000, 0x1FFFF, -100, -0x20000}) {
+    const std::vector<uint32_t> params{1, 2, 3};
+    for (const int32_t offset : {1000, 0x1FFFF, -100, -0x20000}) {
         // A branch outside the macro ends it, also when the target is negative or past the
         // old fixed label table.
-        const std::vector<u32> code{
+        const std::vector<uint32_t> code{
             AddImmediate(ResultOperation::MoveAndSetMethod, 0, 0, 0x300).raw,
             AddImmediate(ResultOperation::MoveAndSend, 0, 1, 0).raw,
             Branch(BranchCondition::Zero, true, 0, offset).raw,
@@ -248,7 +248,7 @@ void DirectedCases() {
     }
     {
         // A branch to the end of the macro with a delay slot runs the slot, then ends.
-        const std::vector<u32> code{
+        const std::vector<uint32_t> code{
             AddImmediate(ResultOperation::MoveAndSetMethod, 0, 0, 0x300).raw,
             Branch(BranchCondition::Zero, false, 0, 2).raw,
             AddImmediate(ResultOperation::MoveAndSend, 0, 0, 0x11).raw,
@@ -258,12 +258,12 @@ void DirectedCases() {
     }
 }
 
-bool Fuzz(u64 programs, u64 seed) {
+bool Fuzz(uint64_t programs, uint64_t seed) {
     Generator generator{seed};
-    u64 mismatches = 0;
-    for (u64 index = 0; index < programs; ++index) {
-        const std::vector<u32> code = generator.Program();
-        const std::vector<u32> params = generator.Parameters();
+    uint64_t mismatches = 0;
+    for (uint64_t index = 0; index < programs; ++index) {
+        const std::vector<uint32_t> code = generator.Program();
+        const std::vector<uint32_t> params = generator.Parameters();
         Tegra::Engines::Maxwell3D registers;
         generator.FillRegisters(registers);
         const Calls expected = Run(false, code, params, registers);
@@ -275,7 +275,7 @@ bool Fuzz(u64 programs, u64 seed) {
             std::fprintf(stderr, "Mismatch in program %llu (seed %llu):\n  code:",
                          static_cast<unsigned long long>(index),
                          static_cast<unsigned long long>(seed));
-            for (const u32 word : code) {
+            for (const uint32_t word : code) {
                 std::fprintf(stderr, " %08x", word);
             }
             std::fprintf(stderr, "\n");
@@ -292,11 +292,11 @@ bool Fuzz(u64 programs, u64 seed) {
 void Benchmark() {
     using Clock = std::chrono::steady_clock;
     Generator generator{12345};
-    std::vector<std::vector<u32>> programs;
+    std::vector<std::vector<uint32_t>> programs;
     for (int i = 0; i < 2000; ++i) {
         programs.push_back(generator.Program());
     }
-    const std::vector<u32> params = generator.Parameters();
+    const std::vector<uint32_t> params = generator.Parameters();
     Tegra::Engines::Maxwell3D maxwell3d;
     generator.FillRegisters(maxwell3d);
 
@@ -330,8 +330,8 @@ int main(int argc, char** argv) {
         Benchmark();
         return 0;
     }
-    const u64 programs = argc > 1 ? std::strtoull(argv[1], nullptr, 10) : 20000;
-    const u64 seed = argc > 2 ? std::strtoull(argv[2], nullptr, 10) : 1;
+    const uint64_t programs = argc > 1 ? std::strtoull(argv[1], nullptr, 10) : 20000;
+    const uint64_t seed = argc > 2 ? std::strtoull(argv[2], nullptr, 10) : 1;
     if (argc <= 3 || std::strcmp(argv[3], "--fuzz-only") != 0) {
         DirectedCases();
     }

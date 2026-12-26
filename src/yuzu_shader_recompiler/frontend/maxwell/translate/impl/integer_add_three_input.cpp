@@ -2,17 +2,17 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 
 #include "common/bit_field.h"
-#include "yuzu_common/common_types.h"
+#include <cstdint>
 #include "yuzu_shader_recompiler/frontend/maxwell/translate/impl/impl.h"
 
 namespace Shader::Maxwell {
 namespace {
-enum class Shift : u64 {
+enum class Shift : uint64_t {
     None,
     Right,
     Left,
 };
-enum class Half : u64 {
+enum class Half : uint64_t {
     All,
     Lower,
     Upper,
@@ -47,16 +47,16 @@ enum class Half : u64 {
     throw NotImplementedException("Invalid shift");
 }
 
-void IADD3(TranslatorVisitor& v, u64 insn, IR::U32 op_a, IR::U32 op_b, IR::U32 op_c,
+void IADD3(TranslatorVisitor& v, uint64_t insn, IR::U32 op_a, IR::U32 op_b, IR::U32 op_c,
            Shift shift = Shift::None) {
     union {
-        u64 insn;
+        uint64_t insn;
         BitField<0, 8, IR::Reg> dest_reg;
-        BitField<47, 1, u64> cc;
-        BitField<48, 1, u64> x;
-        BitField<49, 1, u64> neg_c;
-        BitField<50, 1, u64> neg_b;
-        BitField<51, 1, u64> neg_a;
+        BitField<47, 1, uint64_t> cc;
+        BitField<48, 1, uint64_t> x;
+        BitField<49, 1, uint64_t> neg_c;
+        BitField<50, 1, uint64_t> neg_b;
+        BitField<51, 1, uint64_t> neg_a;
     } iadd3{insn};
 
     if (iadd3.neg_a != 0) {
@@ -95,9 +95,9 @@ void IADD3(TranslatorVisitor& v, u64 insn, IR::U32 op_a, IR::U32 op_b, IR::U32 o
 }
 } // Anonymous namespace
 
-void TranslatorVisitor::IADD3_reg(u64 insn) {
+void TranslatorVisitor::IADD3_reg(uint64_t insn) {
     union {
-        u64 insn;
+        uint64_t insn;
         BitField<37, 2, Shift> shift;
         BitField<35, 2, Half> half_a;
         BitField<33, 2, Half> half_b;
@@ -110,11 +110,11 @@ void TranslatorVisitor::IADD3_reg(u64 insn) {
     IADD3(*this, insn, op_a, op_b, op_c, iadd3.shift);
 }
 
-void TranslatorVisitor::IADD3_cbuf(u64 insn) {
+void TranslatorVisitor::IADD3_cbuf(uint64_t insn) {
     IADD3(*this, insn, GetReg8(insn), GetCbuf(insn), GetReg39(insn));
 }
 
-void TranslatorVisitor::IADD3_imm(u64 insn) {
+void TranslatorVisitor::IADD3_imm(uint64_t insn) {
     IADD3(*this, insn, GetReg8(insn), GetImm20(insn), GetReg39(insn));
 }
 

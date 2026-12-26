@@ -92,19 +92,19 @@ bool DatabaseManager::IsModified() const {
     return is_moddified;
 }
 
-u64 DatabaseManager::GetUpdateCounter() const {
+uint64_t DatabaseManager::GetUpdateCounter() const {
     return update_counter;
 }
 
-u32 DatabaseManager::GetCount(const DatabaseSessionMetadata& metadata) const {
-    const u32 database_size = database.GetDatabaseLength();
+uint32_t DatabaseManager::GetCount(const DatabaseSessionMetadata& metadata) const {
+    const uint32_t database_size = database.GetDatabaseLength();
     if (metadata.magic == MiiMagic) {
         return database_size;
     }
 
     // Special mii can't be used. Skip those.
 
-    u32 mii_count{};
+    uint32_t mii_count{};
     for (std::size_t index = 0; index < database_size; ++index) {
         const auto& store_data = database.Get(index);
         if (store_data.IsSpecial()) {
@@ -126,8 +126,8 @@ void DatabaseManager::Get(StoreData& out_store_data, std::size_t index,
     // The index refeers to the mii index without special mii.
     // Search on the database until we find it
 
-    u32 virtual_index = 0;
-    const u32 database_size = database.GetDatabaseLength();
+    uint32_t virtual_index = 0;
+    const uint32_t database_size = database.GetDatabaseLength();
     for (std::size_t i = 0; i < database_size; ++i) {
         const auto& store_data = database.Get(i);
         if (store_data.IsSpecial()) {
@@ -144,9 +144,9 @@ void DatabaseManager::Get(StoreData& out_store_data, std::size_t index,
     out_store_data = database.Get(0);
 }
 
-Result DatabaseManager::FindIndex(s32& out_index, const Common::UUID& create_id,
+Result DatabaseManager::FindIndex(int32_t& out_index, const Common::UUID& create_id,
                                   bool is_special) const {
-    u32 index{};
+    uint32_t index{};
     const bool is_found = database.GetIndexByCreatorId(index, create_id);
 
     if (!is_found) {
@@ -177,9 +177,9 @@ Result DatabaseManager::FindIndex(s32& out_index, const Common::UUID& create_id,
     return ResultSuccess;
 }
 
-Result DatabaseManager::FindIndex(const DatabaseSessionMetadata& metadata, u32& out_index,
+Result DatabaseManager::FindIndex(const DatabaseSessionMetadata& metadata, uint32_t& out_index,
                                   const Common::UUID& create_id) const {
-    u32 index{};
+    uint32_t index{};
     const bool is_found = database.GetIndexByCreatorId(index, create_id);
 
     if (!is_found) {
@@ -214,12 +214,12 @@ Result DatabaseManager::FindIndex(const DatabaseSessionMetadata& metadata, u32& 
     return ResultSuccess;
 }
 
-Result DatabaseManager::FindMoveIndex(u32& out_index, u32 new_index,
+Result DatabaseManager::FindMoveIndex(uint32_t& out_index, uint32_t new_index,
                                       const Common::UUID& create_id) const {
     const auto database_size = database.GetDatabaseLength();
 
     if (database_size >= 1) {
-        u32 virtual_index{};
+        uint32_t virtual_index{};
         for (std::size_t i = 0; i < database_size; ++i) {
             const StoreData& store_data = database.Get(i);
             if (store_data.IsSpecial()) {
@@ -250,9 +250,9 @@ Result DatabaseManager::FindMoveIndex(u32& out_index, u32 new_index,
     return ResultSuccess;
 }
 
-Result DatabaseManager::Move(DatabaseSessionMetadata& metadata, u32 new_index,
+Result DatabaseManager::Move(DatabaseSessionMetadata& metadata, uint32_t new_index,
                              const Common::UUID& create_id) {
-    u32 current_index{};
+    uint32_t current_index{};
     if (metadata.magic == MiiMagic) {
         const bool is_found = database.GetIndexByCreatorId(current_index, create_id);
         if (!is_found) {
@@ -285,7 +285,7 @@ Result DatabaseManager::AddOrReplace(DatabaseSessionMetadata& metadata,
         return ResultInvalidOperation;
     }
 
-    u32 index{};
+    uint32_t index{};
     const bool is_found = database.GetIndexByCreatorId(index, store_data.GetCreateId());
     if (is_found) {
         const StoreData& old_store_data = database.Get(index);
@@ -310,7 +310,7 @@ Result DatabaseManager::AddOrReplace(DatabaseSessionMetadata& metadata,
 }
 
 Result DatabaseManager::Delete(DatabaseSessionMetadata& metadata, const Common::UUID& create_id) {
-    u32 index{};
+    uint32_t index{};
     const bool is_found = database.GetIndexByCreatorId(index, create_id);
     if (!is_found) {
         return ResultNotFound;
@@ -339,7 +339,7 @@ Result DatabaseManager::Append(DatabaseSessionMetadata& metadata, const CharInfo
         return ResultInvalidCharInfoType;
     }
 
-    u32 index{};
+    uint32_t index{};
     StoreData store_data{};
 
     // Loop until the mii we created is not on the database

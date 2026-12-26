@@ -9,7 +9,8 @@
 #include "core/hle/service/server_manager.h"
 #include "core/hle/service/service.h"
 #include "common/hex_util.h"
-#include "yuzu_common/common_types.h"
+#include <array>
+#include <cstdint>
 #include "yuzu_common/logging/log.h"
 
 namespace Service::PlayReport
@@ -70,15 +71,15 @@ public:
     }
 
 private:
-    static u64 GetClientProcessId(HLERequestContext& ctx, u64 raw_process_id) {
-        const u64 client_process_id = ctx.GetPID();
+    static uint64_t GetClientProcessId(HLERequestContext& ctx, uint64_t raw_process_id) {
+        const uint64_t client_process_id = ctx.GetPID();
         return client_process_id != 0 ? client_process_id : raw_process_id;
     }
 
     template <PlayReportType Type>
     void SaveReport(HLERequestContext& ctx) {
         IPC::RequestParser rp{ctx};
-        const auto raw_process_id = rp.PopRaw<u64>();
+        const uint64_t raw_process_id = rp.PopRaw<uint64_t>();
         const auto process_id = GetClientProcessId(ctx, raw_process_id);
 
         const auto game_room = ctx.ReadBufferX(0);
@@ -96,8 +97,8 @@ private:
     template <PlayReportType Type>
     void SaveReportWithUser(HLERequestContext& ctx) {
         IPC::RequestParser rp{ctx};
-        const auto user_id = rp.PopRaw<u128>();
-        const auto raw_process_id = rp.PopRaw<u64>();
+        const std::array<uint64_t, 2> user_id = rp.PopRaw<std::array<uint64_t, 2>>();
+        const uint64_t raw_process_id = rp.PopRaw<uint64_t>();
         const auto process_id = GetClientProcessId(ctx, raw_process_id);
 
         const auto game_room = ctx.ReadBufferX(0);
@@ -123,7 +124,7 @@ private:
     void GetTransmissionStatus(HLERequestContext& ctx) {
         LOG_DEBUG(Service_PREPO, "called");
 
-        const s32 status = immediate_transmission_enabled && user_agreement_check_enabled ? 1 : 0;
+        const int32_t status = immediate_transmission_enabled && user_agreement_check_enabled ? 1 : 0;
 
         IPC::ResponseBuilder rb{ctx, 3};
         rb.Push(ResultSuccess);
@@ -145,7 +146,7 @@ private:
 
     void SaveSystemReportOld(HLERequestContext& ctx) {
         IPC::RequestParser rp{ctx};
-        const auto title_id = rp.PopRaw<u64>();
+        const uint64_t title_id = rp.PopRaw<uint64_t>();
 
         const auto game_room = ctx.ReadBufferX(0);
         const auto report = ctx.ReadBufferA(0);
@@ -160,8 +161,8 @@ private:
 
     void SaveSystemReportWithUserOld(HLERequestContext& ctx) {
         IPC::RequestParser rp{ctx};
-        const auto user_id = rp.PopRaw<u128>();
-        const auto title_id = rp.PopRaw<u64>();
+        const std::array<uint64_t, 2> user_id = rp.PopRaw<std::array<uint64_t, 2>>();
+        const uint64_t title_id = rp.PopRaw<uint64_t>();
 
         const auto game_room = ctx.ReadBufferX(0);
         const auto report = ctx.ReadBufferA(0);
@@ -178,8 +179,8 @@ private:
     // (21.0.0+) buffers: [0x9 (X), 0x5 (A)], inbytes: 0x10
     void SaveSystemReport(HLERequestContext& ctx) {
         IPC::RequestParser rp{ctx};
-        const auto field0 = rp.PopRaw<u64>();
-        const auto title_id = rp.PopRaw<u64>();
+        const uint64_t field0 = rp.PopRaw<uint64_t>();
+        const uint64_t title_id = rp.PopRaw<uint64_t>();
 
         const auto game_room = ctx.ReadBufferX(0);
         const auto report = ctx.ReadBufferA(0);
@@ -196,10 +197,10 @@ private:
     // (21.0.0+) buffers: [0x9 (X), 0x5 (A)], inbytes: 0x20
     void SaveSystemReportWithUser(HLERequestContext& ctx) {
         IPC::RequestParser rp{ctx};
-        // 21.0.0+: field0 (u64), user_id (u128), title_id (u64)
-        const auto field0 = rp.PopRaw<u64>();
-        const auto user_id = rp.PopRaw<u128>();
-        const auto title_id = rp.PopRaw<u64>();
+        // 21.0.0+: field0 (uint64_t), user_id (128 bits), title_id (uint64_t)
+        const uint64_t field0 = rp.PopRaw<uint64_t>();
+        const std::array<uint64_t, 2> user_id = rp.PopRaw<std::array<uint64_t, 2>>();
+        const uint64_t title_id = rp.PopRaw<uint64_t>();
 
         const auto game_room = ctx.ReadBufferX(0);
         const auto report = ctx.ReadBufferA(0);
@@ -223,7 +224,7 @@ private:
 
     void SetUserAgreementCheckEnabled(HLERequestContext& ctx) {
         IPC::RequestParser rp{ctx};
-        user_agreement_check_enabled = rp.PopRaw<u8>() != 0;
+        user_agreement_check_enabled = rp.PopRaw<uint8_t>() != 0;
 
         LOG_DEBUG(Service_PREPO, "called, enabled={}", user_agreement_check_enabled);
 
@@ -233,7 +234,7 @@ private:
 
     bool immediate_transmission_enabled{};
     bool user_agreement_check_enabled{true};
-    u64 system_session_id{};
+    uint64_t system_session_id{};
 
 };
 

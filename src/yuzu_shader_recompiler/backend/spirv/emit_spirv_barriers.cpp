@@ -11,7 +11,7 @@ void MemoryBarrier(EmitContext& ctx, spv::Scope scope) {
         spv::MemorySemanticsMask::AcquireRelease | spv::MemorySemanticsMask::UniformMemory |
         spv::MemorySemanticsMask::WorkgroupMemory | spv::MemorySemanticsMask::AtomicCounterMemory |
         spv::MemorySemanticsMask::ImageMemory};
-    ctx.OpMemoryBarrier(ctx.Const(static_cast<u32>(scope)), ctx.Const(static_cast<u32>(semantics)));
+    ctx.OpMemoryBarrier(ctx.Const(static_cast<uint32_t>(scope)), ctx.Const(static_cast<uint32_t>(semantics)));
 }
 
 /// The memory scope of a workgroup memory barrier. Vulkan allows the Workgroup memory scope in
@@ -28,8 +28,8 @@ void EmitBarrier(EmitContext& ctx) {
         // A tessellation control barrier orders the patch's outputs by itself, and the Workgroup
         // memory scope is not allowed in this stage without the Vulkan memory model. glslang emits
         // barrier() here with the Invocation memory scope and no semantics.
-        ctx.OpControlBarrier(ctx.Const(static_cast<u32>(spv::Scope::Workgroup)),
-                             ctx.Const(static_cast<u32>(spv::Scope::Invocation)),
+        ctx.OpControlBarrier(ctx.Const(static_cast<uint32_t>(spv::Scope::Workgroup)),
+                             ctx.Const(static_cast<uint32_t>(spv::Scope::Invocation)),
                              ctx.u32_zero_value);
         return;
     }
@@ -37,9 +37,9 @@ void EmitBarrier(EmitContext& ctx) {
     const spv::Scope memory{spv::Scope::Workgroup};
     const spv::MemorySemanticsMask memory_semantics{spv::MemorySemanticsMask::AcquireRelease |
                                 spv::MemorySemanticsMask::WorkgroupMemory};
-    ctx.OpControlBarrier(ctx.Const(static_cast<u32>(execution)),
-                         ctx.Const(static_cast<u32>(memory)),
-                         ctx.Const(static_cast<u32>(memory_semantics)));
+    ctx.OpControlBarrier(ctx.Const(static_cast<uint32_t>(execution)),
+                         ctx.Const(static_cast<uint32_t>(memory)),
+                         ctx.Const(static_cast<uint32_t>(memory_semantics)));
 }
 
 void EmitWorkgroupMemoryBarrier(EmitContext& ctx) {

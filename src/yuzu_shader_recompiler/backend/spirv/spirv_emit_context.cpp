@@ -12,7 +12,7 @@
 
 #include <fmt/format.h>
 
-#include "yuzu_common/common_types.h"
+#include <cstdint>
 #include "common/div_ceil.h"
 #include "yuzu_common/logging/log.h"
 #include "yuzu_shader_recompiler/backend/spirv/emit_spirv.h"
@@ -29,9 +29,21 @@ enum class Operation {
     FPMax,
 };
 
+Id TexelComponentType(EmitContext& ctx, TextureNumericType type) {
+    switch (type) {
+    case TextureNumericType::Float:
+        return ctx.F32[1];
+    case TextureNumericType::SignedInt:
+        return ctx.S32[1];
+    case TextureNumericType::UnsignedInt:
+        return ctx.U32[1];
+    }
+    throw InvalidArgument("Invalid texture numeric type {}", static_cast<uint32_t>(type));
+}
+
 Id ImageType(EmitContext& ctx, const TextureDescriptor& desc) {
     const spv::ImageFormat format{spv::ImageFormat::Unknown};
-    const Id type{ctx.F32[1]};
+    const Id type{TexelComponentType(ctx, desc.numeric_type)};
     const bool depth{desc.is_depth};
     const bool ms{desc.is_multisample};
     // Capabilities go with the declared type: dead code elimination can remove every sample of
@@ -144,7 +156,7 @@ Id DefineVariable(EmitContext& ctx, Id type, std::optional<spv::BuiltIn> builtin
     return id;
 }
 
-u32 NumVertices(InputTopology input_topology) {
+uint32_t NumVertices(InputTopology input_topology) {
     switch (input_topology) {
     case InputTopology::Points:
         return 1;
@@ -171,7 +183,7 @@ Id DefineInput(EmitContext& ctx, Id type, bool per_invocation,
         break;
     case Stage::Geometry:
         if (per_invocation) {
-            const u32 num_vertices{NumVertices(ctx.runtime_info.input_topology)};
+            const uint32_t num_vertices{NumVertices(ctx.runtime_info.input_topology)};
             type = ctx.TypeArray(type, ctx.Const(num_vertices));
         }
         break;
@@ -191,7 +203,7 @@ Id DefineIntegerInput(EmitContext& ctx, Id type, spv::BuiltIn builtin) {
     return id;
 }
 
-Id DefineOutput(EmitContext& ctx, Id type, std::optional<u32> invocations,
+Id DefineOutput(EmitContext& ctx, Id type, std::optional<uint32_t> invocations,
                 std::optional<spv::BuiltIn> builtin = std::nullopt,
                 std::optional<Id> initializer = std::nullopt) {
     if (invocations && ctx.stage == Stage::TessellationControl) {
@@ -200,22 +212,22 @@ Id DefineOutput(EmitContext& ctx, Id type, std::optional<u32> invocations,
     return DefineVariable(ctx, type, builtin, spv::StorageClass::Output, initializer);
 }
 
-void DefineGenericOutput(EmitContext& ctx, size_t index, std::optional<u32> invocations) {
+void DefineGenericOutput(EmitContext& ctx, size_t index, std::optional<uint32_t> invocations) {
     static constexpr std::string_view swizzle{"xyzw"};
     const size_t base_attr_index{static_cast<size_t>(IR::Attribute::Generic0X) + index * 4};
-    u32 element{0};
+    uint32_t element{0};
     while (element < 4) {
-        const u32 remainder{4 - element};
+        const uint32_t remainder{4 - element};
         const TransformFeedbackVarying* xfb_varying{};
         const size_t xfb_varying_index{base_attr_index + element};
         if (xfb_varying_index < ctx.runtime_info.xfb_count) {
             xfb_varying = &ctx.runtime_info.xfb_varyings[xfb_varying_index];
             xfb_varying = xfb_varying->components > 0 ? xfb_varying : nullptr;
         }
-        const u32 num_components{xfb_varying ? xfb_varying->components : remainder};
+        const uint32_t num_components{xfb_varying ? xfb_varying->components : remainder};
 
         const Id id{DefineOutput(ctx, ctx.F32[num_components], invocations)};
-        ctx.Decorate(id, spv::Decoration::Location, static_cast<u32>(index));
+        ctx.Decorate(id, spv::Decoration::Location, static_cast<uint32_t>(index));
         if (element > 0) {
             ctx.Decorate(id, spv::Decoration::Component, element);
         }
@@ -311,24 +323,24 @@ void Name(EmitContext& ctx, Id object, std::string_view format_str, Args&&... ar
 }
 
 void DefineConstBuffers(EmitContext& ctx, const Info& info, Id UniformDefinitions::*member_type,
-                        u32 binding, Id type, char type_char, u32 element_size) {
+                        uint32_t binding, Id type, char type_char, uint32_t element_size) {
     const Id uniform_type{ctx.TypePointer(spv::StorageClass::Uniform, type)};
     ctx.uniform_types.*member_type = uniform_type;
-    std::unordered_map<u32, Id> buffer_pointer_types;
+    std::unordered_map<uint32_t, Id> buffer_pointer_types;
 
     for (const ConstantBufferDescriptor& desc : info.constant_buffer_descriptors) {
         // Metal validates the entire declared array against the backing buffer,
         // even when a draw only reads a small constant range near its end.
         // Indirect accesses already report 64 KiB; global-memory helpers also
         // need the full range because they add accesses after info collection.
-        u32 size = 65536U;
+        uint32_t size = 65536U;
         if (ctx.profile.disable_uniform_buffer_descriptor_aliasing && !info.uses_global_memory) {
             size = 16U;
-            for (u32 i = 0; i < desc.count; ++i) {
+            for (uint32_t i = 0; i < desc.count; ++i) {
                 size = std::max(size, info.constant_buffer_used_sizes[desc.index + i]);
             }
         }
-        const u32 element_count = Common::DivCeil(size, element_size);
+        const uint32_t element_count = Common::DivCeil(size, element_size);
         auto [pointer, inserted] = buffer_pointer_types.try_emplace(element_count);
         if (inserted) {
             // Several buffers can have the same declared size: name the shared type once
@@ -406,8 +418,8 @@ bool IsStorageWrite(IR::Opcode opcode) {
 }
 
 void DefineSsbos(EmitContext& ctx, StorageTypeDefinition& type_def,
-                 Id StorageDefinitions::*member_type, const Info& info, u32 binding, Id type,
-                 u32 stride) {
+                 Id StorageDefinitions::*member_type, const Info& info, uint32_t binding, Id type,
+                 uint32_t stride) {
     const Id array_type{ctx.TypeStridedRuntimeArray(type, stride)};
     const Id struct_type{ctx.TypeBlock(array_type)};
 
@@ -415,7 +427,7 @@ void DefineSsbos(EmitContext& ctx, StorageTypeDefinition& type_def,
     type_def.array = struct_pointer;
     type_def.element = ctx.TypePointer(spv::StorageClass::StorageBuffer, type);
 
-    u32 index{};
+    uint32_t index{};
     for (const StorageBufferDescriptor& desc : info.storage_buffers_descriptors) {
         const Id id{ctx.AddGlobalVariable(struct_pointer, spv::StorageClass::StorageBuffer)};
         ctx.Decorate(id, spv::Decoration::Binding, binding);
@@ -478,7 +490,7 @@ Id CasLoop(EmitContext& ctx, Operation operation, Id array_pointer, Id element_p
     const bool is_struct{!is_shared || ctx.profile.SupportsExplicitWorkgroupLayout()};
     const Id cas_func{CasFunction(ctx, operation, value_type)};
     const Id zero{ctx.u32_zero_value};
-    const Id scope_id{ctx.Const(static_cast<u32>(scope))};
+    const Id scope_id{ctx.Const(static_cast<uint32_t>(scope))};
 
     const Id loop_header{ctx.OpLabel()};
     const Id continue_block{ctx.OpLabel()};
@@ -542,7 +554,7 @@ std::string NameOf(Stage stage, const Desc& desc, std::string_view prefix) {
     }
 }
 
-Id DescType(EmitContext& ctx, Id sampled_type, Id pointer_type, u32 count) {
+Id DescType(EmitContext& ctx, Id sampled_type, Id pointer_type, uint32_t count) {
     if (count > 1) {
         const Id array_type{ctx.TypeArray(sampled_type, ctx.Const(count))};
         return ctx.TypePointer(spv::StorageClass::UniformConstant, array_type);
@@ -605,7 +617,7 @@ EmitContext::EmitContext(const Profile& profile_, const RuntimeInfo& runtime_inf
         (!profile.support_subgroup_in_vertex_stages && stage != Stage::Fragment &&
          stage != Stage::Compute);
     // Buffers, textures and images share one binding range
-    u32& binding{bindings.unified};
+    uint32_t& binding{bindings.unified};
     AddCapability(spv::Capability::Shader);
     DefineCommonTypes(program.info);
     DefineCommonConstants();
@@ -687,22 +699,22 @@ Id EmitContext::AddGlobalVariable(Id result_type, spv::StorageClass storage_clas
     return id;
 }
 
-Id EmitContext::TypeStridedArray(Id element_type, u32 length, u32 stride) {
+Id EmitContext::TypeStridedArray(Id element_type, uint32_t length, uint32_t stride) {
     return DecorateArrayStride(TypeArray(element_type, Const(length)), stride);
 }
 
-Id EmitContext::TypePlainArray(Id element_type, u32 length) {
-    if (length > static_cast<u32>(std::numeric_limits<s32>::max())) {
+Id EmitContext::TypePlainArray(Id element_type, uint32_t length) {
+    if (length > static_cast<uint32_t>(std::numeric_limits<int32_t>::max())) {
         throw LogicError("Array of {} elements has no signed length", length);
     }
-    return TypeArray(element_type, SConst(static_cast<s32>(length)));
+    return TypeArray(element_type, SConst(static_cast<int32_t>(length)));
 }
 
-Id EmitContext::TypeStridedRuntimeArray(Id element_type, u32 stride) {
+Id EmitContext::TypeStridedRuntimeArray(Id element_type, uint32_t stride) {
     return DecorateArrayStride(TypeRuntimeArray(element_type), stride);
 }
 
-Id EmitContext::DecorateArrayStride(Id array_type, u32 stride) {
+Id EmitContext::DecorateArrayStride(Id array_type, uint32_t stride) {
     const auto [it, inserted]{array_strides.try_emplace(array_type.value, stride)};
     if (inserted) {
         Decorate(array_type, spv::Decoration::ArrayStride, stride);
@@ -834,7 +846,7 @@ void EmitContext::DefineLocalMemory(const IR::Program& program) {
         return;
     }
     // An access with a declared size of zero still needs a valid array to index
-    const u32 num_elements{std::max(Common::DivCeil(program.local_memory_size, 4U), 1U)};
+    const uint32_t num_elements{std::max(Common::DivCeil(program.local_memory_size, 4U), 1U)};
     const Id type{TypePlainArray(U32[1], num_elements)};
     const Id pointer{TypePointer(spv::StorageClass::Private, type)};
     local_memory = AddGlobalVariable(pointer, spv::StorageClass::Private);
@@ -844,15 +856,15 @@ void EmitContext::DefineSharedMemory(const IR::Program& program) {
     if (program.shared_memory_size == 0) {
         return;
     }
-    u32 shared_memory_size{program.shared_memory_size};
-    const u32 max_size{profile.max_compute_shared_memory_size};
+    uint32_t shared_memory_size{program.shared_memory_size};
+    const uint32_t max_size{profile.max_compute_shared_memory_size};
     if (max_size != 0 && shared_memory_size > max_size) {
         LOG_WARNING(Shader_SPIRV, "Requested shared memory size ({}) exceeds device limit ({})",
                     shared_memory_size, max_size);
         shared_memory_size = max_size;
     }
-    const auto make{[&](Id element_type, u32 element_size) {
-        const u32 num_elements{Common::DivCeil(shared_memory_size, element_size)};
+    const auto make{[&](Id element_type, uint32_t element_size) {
+        const uint32_t num_elements{Common::DivCeil(shared_memory_size, element_size)};
         const Id array_type{TypeStridedArray(element_type, num_elements, element_size)};
         const Id struct_type{TypeBlock(array_type)};
 
@@ -882,7 +894,7 @@ void EmitContext::DefineSharedMemory(const IR::Program& program) {
         std::tie(shared_memory_u32x4, shared_u32x4, std::ignore) = make(U32[4], 16);
         return;
     }
-    const u32 num_elements{Common::DivCeil(shared_memory_size, 4U)};
+    const uint32_t num_elements{Common::DivCeil(shared_memory_size, 4U)};
     const Id type{TypePlainArray(U32[1], num_elements)};
     shared_memory_u32_type = TypePointer(spv::StorageClass::Workgroup, type);
 
@@ -890,7 +902,7 @@ void EmitContext::DefineSharedMemory(const IR::Program& program) {
     shared_memory_u32 = AddGlobalVariable(shared_memory_u32_type, spv::StorageClass::Workgroup);
 
     const Id func_type{TypeFunction(void_id, U32[1], U32[1])};
-    const auto make_function{[&](u32 mask, u32 size) {
+    const auto make_function{[&](uint32_t mask, uint32_t size) {
         const Id loop_header{OpLabel()};
         const Id continue_block{OpLabel()};
         const Id merge_block{OpLabel()};
@@ -961,11 +973,11 @@ void EmitContext::DefineAttributeMemAccess(const Info& info) {
         std::vector<Sirit::Literal> literals;
         std::vector<Id> labels;
         if (info.loads.AnyComponent(IR::Attribute::PositionX)) {
-            literals.push_back(static_cast<u32>(IR::Attribute::PositionX) >> 2);
+            literals.push_back(static_cast<uint32_t>(IR::Attribute::PositionX) >> 2);
             labels.push_back(OpLabel());
         }
-        const u32 base_attribute_value = static_cast<u32>(IR::Attribute::Generic0X) >> 2;
-        for (u32 index = 0; index < static_cast<u32>(IR::NUM_GENERICS); ++index) {
+        const uint32_t base_attribute_value = static_cast<uint32_t>(IR::Attribute::Generic0X) >> 2;
+        for (uint32_t index = 0; index < static_cast<uint32_t>(IR::NUM_GENERICS); ++index) {
             if (!info.loads.Generic(index)) {
                 continue;
             }
@@ -1058,24 +1070,24 @@ void EmitContext::DefineAttributeMemAccess(const Info& info) {
         std::vector<Sirit::Literal> literals;
         std::vector<Id> labels;
         if (indexed_position) {
-            literals.push_back(static_cast<u32>(IR::Attribute::PositionX) >> 2);
+            literals.push_back(static_cast<uint32_t>(IR::Attribute::PositionX) >> 2);
             labels.push_back(OpLabel());
         }
-        const u32 base_attribute_value = static_cast<u32>(IR::Attribute::Generic0X) >> 2;
+        const uint32_t base_attribute_value = static_cast<uint32_t>(IR::Attribute::Generic0X) >> 2;
         for (size_t index = 0; index < IR::NUM_GENERICS; ++index) {
             if (!indexed_generic(index)) {
                 continue;
             }
-            literals.push_back(base_attribute_value + static_cast<u32>(index));
+            literals.push_back(base_attribute_value + static_cast<uint32_t>(index));
             labels.push_back(OpLabel());
         }
         if (indexed_clip_distances) {
             if (profile.max_user_clip_distances >= 4) {
-                literals.push_back(static_cast<u32>(IR::Attribute::ClipDistance0) >> 2);
+                literals.push_back(static_cast<uint32_t>(IR::Attribute::ClipDistance0) >> 2);
                 labels.push_back(OpLabel());
             }
             if (profile.max_user_clip_distances >= 8) {
-                literals.push_back(static_cast<u32>(IR::Attribute::ClipDistance4) >> 2);
+                literals.push_back(static_cast<uint32_t>(IR::Attribute::ClipDistance4) >> 2);
                 labels.push_back(OpLabel());
             }
         }
@@ -1254,8 +1266,8 @@ void EmitContext::DefineGlobalMemoryFunctions(const IR::Program& program) {
                            OpLogicalAnd(U1, high_equal,
                                         OpUGreaterThanEqual(U1, low_word(lhs), low_word(rhs))));
     }};
-    const auto define_body{[&](DefPtr ssbo_member, Id addr, Id element_pointer, u32 shift,
-                               u32 scalar_components, bool is_write, auto&& callback) {
+    const auto define_body{[&](DefPtr ssbo_member, Id addr, Id element_pointer, uint32_t shift,
+                               uint32_t scalar_components, bool is_write, auto&& callback) {
         AddLabel();
         const size_t num_buffers{info.storage_buffers_descriptors.size()};
         for (size_t index = 0; index < num_buffers; ++index) {
@@ -1294,7 +1306,7 @@ void EmitContext::DefineGlobalMemoryFunctions(const IR::Program& program) {
                 unaligned_pair = OpLoad(U32[2], ssbo_addr_pointer);
                 ssbo_size_word = OpLoad(U32[1], ssbo_size_pointer);
             }
-            const u64 ssbo_align_mask{~(profile.min_ssbo_alignment - 1U)};
+            const uint64_t ssbo_align_mask{~(profile.min_ssbo_alignment - 1U)};
             Id cond{};
             Id ssbo_offset{};
             if (profile.support_int64) {
@@ -1308,10 +1320,10 @@ void EmitContext::DefineGlobalMemoryFunctions(const IR::Program& program) {
                 const Id offset_in_range{
                     OpLogicalAnd(U1, OpUGreaterThanEqual(U1, addr, unaligned_addr),
                                  OpULessThanEqual(U1, guest_offset, ssbo_size))};
-                const Id access_size{Constant(U64, u64{1} << shift)};
+                const Id access_size{Constant(U64, uint64_t{1} << shift)};
                 const Id host_offset{OpISub(U64, addr, ssbo_addr)};
                 // Storage buffer byte offsets are 32-bit; do not truncate a large offset.
-                const Id max_host_offset{Constant(U64, u64{0x1'0000'0000} - (u64{1} << shift))};
+                const Id max_host_offset{Constant(U64, uint64_t{0x1'0000'0000} - (uint64_t{1} << shift))};
                 cond = OpLogicalAnd(
                     U1, offset_in_range,
                     OpLogicalAnd(U1, OpULessThanEqual(U1, host_offset, max_host_offset),
@@ -1323,7 +1335,7 @@ void EmitContext::DefineGlobalMemoryFunctions(const IR::Program& program) {
                 const Id ssbo_addr{OpCompositeConstruct(
                     U32[2],
                     OpBitwiseAnd(U32[1], low_word(unaligned_pair),
-                                 Const(static_cast<u32>(ssbo_align_mask))),
+                                 Const(static_cast<uint32_t>(ssbo_align_mask))),
                     high_word(unaligned_pair))};
                 const Id guest_offset{subtract_pairs(addr, unaligned_pair)};
                 const Id offset_in_range{OpLogicalAnd(
@@ -1354,15 +1366,15 @@ void EmitContext::DefineGlobalMemoryFunctions(const IR::Program& program) {
                 // Keep the vector view's alignment when indexing the canonical U32 view.
                 ssbo_index = OpShiftLeftLogical(
                     U32[1], ssbo_index,
-                    Const(static_cast<u32>(std::countr_zero(scalar_components))));
+                    Const(static_cast<uint32_t>(std::countr_zero(scalar_components))));
             }
             const Id ssbo_pointer{OpAccessChain(element_pointer, ssbo_id, zero, ssbo_index)};
             callback(ssbo_pointer, ssbo_id, ssbo_index);
             AddLabel(else_label);
         }
     }};
-    const auto define_load{[&](DefPtr ssbo_member, Id element_pointer, Id type, u32 shift,
-                               u32 scalar_components) {
+    const auto define_load{[&](DefPtr ssbo_member, Id element_pointer, Id type, uint32_t shift,
+                               uint32_t scalar_components) {
         const Id function_type{TypeFunction(type, address_type)};
         const Id func_id{OpFunction(type, function_control, function_type)};
         const Id addr{OpFunctionParameter(address_type)};
@@ -1374,7 +1386,7 @@ void EmitContext::DefineGlobalMemoryFunctions(const IR::Program& program) {
                         }
                         std::array<Id, 4> components;
                         components[0] = OpLoad(U32[1], ssbo_pointer);
-                        for (u32 i = 1; i < scalar_components; ++i) {
+                        for (uint32_t i = 1; i < scalar_components; ++i) {
                             const Id index{OpIAdd(U32[1], ssbo_index, Const(i))};
                             const Id pointer{OpAccessChain(element_pointer, ssbo_id, zero, index)};
                             components[i] = OpLoad(U32[1], pointer);
@@ -1386,8 +1398,8 @@ void EmitContext::DefineGlobalMemoryFunctions(const IR::Program& program) {
         OpFunctionEnd();
         return func_id;
     }};
-    const auto define_write{[&](DefPtr ssbo_member, Id element_pointer, Id type, u32 shift,
-                                u32 scalar_components) {
+    const auto define_write{[&](DefPtr ssbo_member, Id element_pointer, Id type, uint32_t shift,
+                                uint32_t scalar_components) {
         const Id function_type{TypeFunction(void_id, address_type, type)};
         const Id func_id{OpFunction(void_id, function_control, function_type)};
         const Id addr{OpFunctionParameter(address_type)};
@@ -1398,7 +1410,7 @@ void EmitContext::DefineGlobalMemoryFunctions(const IR::Program& program) {
                             OpStore(ssbo_pointer, data);
                         } else {
                             OpStore(ssbo_pointer, OpCompositeExtract(U32[1], data, 0U));
-                            for (u32 i = 1; i < scalar_components; ++i) {
+                            for (uint32_t i = 1; i < scalar_components; ++i) {
                                 const Id index{OpIAdd(U32[1], ssbo_index, Const(i))};
                                 const Id pointer{
                                     OpAccessChain(element_pointer, ssbo_id, zero, index)};
@@ -1414,12 +1426,12 @@ void EmitContext::DefineGlobalMemoryFunctions(const IR::Program& program) {
     const auto define{[&](DefPtr ssbo_member, const StorageTypeDefinition& type_def, Id type,
                           size_t size) {
         Id element_type{type_def.element};
-        const u32 shift{static_cast<u32>(std::countr_zero(size))};
-        u32 scalar_components{1};
-        if (!profile.support_descriptor_aliasing && size > sizeof(u32)) {
+        const uint32_t shift{static_cast<uint32_t>(std::countr_zero(size))};
+        uint32_t scalar_components{1};
+        if (!profile.support_descriptor_aliasing && size > sizeof(uint32_t)) {
             ssbo_member = &StorageDefinitions::U32;
             element_type = storage_types.U32.element;
-            scalar_components = static_cast<u32>(size / sizeof(u32));
+            scalar_components = static_cast<uint32_t>(size / sizeof(uint32_t));
         }
         const Id load_func{define_load(ssbo_member, element_type, type, shift, scalar_components)};
         const Id write_func{
@@ -1427,11 +1439,11 @@ void EmitContext::DefineGlobalMemoryFunctions(const IR::Program& program) {
         return std::make_pair(load_func, write_func);
     }};
     std::tie(load_global_func_u32, write_global_func_u32) =
-        define(&StorageDefinitions::U32, storage_types.U32, U32[1], sizeof(u32));
+        define(&StorageDefinitions::U32, storage_types.U32, U32[1], sizeof(uint32_t));
     std::tie(load_global_func_u32x2, write_global_func_u32x2) =
-        define(&StorageDefinitions::U32x2, storage_types.U32x2, U32[2], sizeof(u32[2]));
+        define(&StorageDefinitions::U32x2, storage_types.U32x2, U32[2], sizeof(uint32_t[2]));
     std::tie(load_global_func_u32x4, write_global_func_u32x4) =
-        define(&StorageDefinitions::U32x4, storage_types.U32x4, U32[4], sizeof(u32[4]));
+        define(&StorageDefinitions::U32x4, storage_types.U32x4, U32[4], sizeof(uint32_t[4]));
 
     // Atomics left on global memory had a pointer the optimizer could not track. Find their
     // buffer at runtime like loads and writes. Only define the helpers this shader uses.
@@ -1471,7 +1483,7 @@ void EmitContext::DefineGlobalMemoryFunctions(const IR::Program& program) {
             }
         }
     }
-    const Id scope{Const(static_cast<u32>(spv::Scope::Device))};
+    const Id scope{Const(static_cast<uint32_t>(spv::Scope::Device))};
     for (size_t i = 0; i < global_atomics.size(); ++i) {
         if (!used_atomics[i]) {
             continue;
@@ -1530,7 +1542,7 @@ void EmitContext::DefineRescalingInput(const Info& info) {
 
 void EmitContext::DefineRescalingInputPushConstant(const Info& info) {
     boost::container::static_vector<Id, 7> members{};
-    u32 member_index{0};
+    uint32_t member_index{0};
 
     rescaling_textures_type = TypeStridedArray(U32[1], NUM_TEXTURE_SCALING_WORDS, 4u);
     members.push_back(rescaling_textures_type);
@@ -1555,14 +1567,14 @@ void EmitContext::DefineRescalingInputPushConstant(const Info& info) {
     }
     if (Sirit::ValidId(bindless_index_pointer)) {
         const Id slots_type{
-            TypeStridedArray(U32[1], static_cast<u32>(PointerWindowWords{}.size()), 4u)};
+            TypeStridedArray(U32[1], static_cast<uint32_t>(PointerWindowWords{}.size()), 4u)};
         bindless_member_index = member_index++;
         members.push_back(slots_type);
     }
     if (info.uses_pointer_windows) {
-        const u32 window_stride{NUM_POINTER_WINDOW_WORDS * static_cast<u32>(sizeof(u32))};
+        const uint32_t window_stride{NUM_POINTER_WINDOW_WORDS * static_cast<uint32_t>(sizeof(uint32_t))};
         const Id windows_type{TypeStridedArray(U32[NUM_POINTER_WINDOW_WORDS],
-                                               static_cast<u32>(NUM_POINTER_WINDOWS),
+                                               static_cast<uint32_t>(NUM_POINTER_WINDOWS),
                                                window_stride)};
         pointer_windows_member_index = member_index++;
         members.push_back(windows_type);
@@ -1578,23 +1590,23 @@ void EmitContext::DefineRescalingInputPushConstant(const Info& info) {
     Name(push_constant_struct, "ResolutionInfo");
 
     MemberDecorate(push_constant_struct, rescaling_textures_member_index, spv::Decoration::Offset,
-                   static_cast<u32>(offsetof(RescalingLayout, rescaling_textures)));
+                   static_cast<uint32_t>(offsetof(RescalingLayout, rescaling_textures)));
     MemberName(push_constant_struct, rescaling_textures_member_index, "rescaling_textures");
 
     MemberDecorate(push_constant_struct, rescaling_images_member_index, spv::Decoration::Offset,
-                   static_cast<u32>(offsetof(RescalingLayout, rescaling_images)));
+                   static_cast<uint32_t>(offsetof(RescalingLayout, rescaling_images)));
     MemberName(push_constant_struct, rescaling_images_member_index, "rescaling_images");
 
     if (stage != Stage::Compute) {
         MemberDecorate(push_constant_struct, rescaling_downfactor_member_index,
                        spv::Decoration::Offset,
-                       static_cast<u32>(offsetof(RescalingLayout, down_factor)));
+                       static_cast<uint32_t>(offsetof(RescalingLayout, down_factor)));
         MemberName(push_constant_struct, rescaling_downfactor_member_index, "down_factor");
     }
     if (reads_attachments) {
         MemberDecorate(push_constant_struct, rescaling_attachment_reads_member_index,
                        spv::Decoration::Offset,
-                       static_cast<u32>(offsetof(RescalingLayout, attachment_reads)));
+                       static_cast<uint32_t>(offsetof(RescalingLayout, attachment_reads)));
         MemberName(push_constant_struct, rescaling_attachment_reads_member_index,
                    "attachment_reads");
     }
@@ -1626,12 +1638,12 @@ void EmitContext::DefineRescalingInputPushConstant(const Info& info) {
     Name(rescaling_push_constants, "rescaling_push_constants");
 }
 
-void EmitContext::DefineWriteTrackingBitmap(const Info& info, u32& binding) {
+void EmitContext::DefineWriteTrackingBitmap(const Info& info, uint32_t& binding) {
     if (info.write_tracking_slots == 0) {
         return;
     }
     // Slots follow the descriptor order of written buffers, as the host fills them
-    u32 slot{};
+    uint32_t slot{};
     for (size_t index = 0; index < info.storage_buffers_descriptors.size(); ++index) {
         if (info.storage_buffers_descriptors[index].is_written) {
             ssbo_write_slots[index] = slot++;
@@ -1704,7 +1716,7 @@ void EmitContext::DefineWriteTrackingFunction(const Info& info) {
             OpIEqual(U1,
                      OpBitwiseAnd(U32[1],
                                   OpAtomicLoad(U32[1], pointer,
-                                               Const(static_cast<u32>(spv::Scope::Device)),
+                                               Const(static_cast<uint32_t>(spv::Scope::Device)),
                                                u32_zero_value),
                                   bit),
                      u32_zero_value)};
@@ -1713,7 +1725,7 @@ void EmitContext::DefineWriteTrackingFunction(const Info& info) {
         OpSelectionMerge(merge_label, spv::SelectionControlMask::MaskNone);
         OpBranchConditional(is_clear, set_label, merge_label);
         AddLabel(set_label);
-        OpAtomicOr(U32[1], pointer, Const(static_cast<u32>(spv::Scope::Device)), u32_zero_value,
+        OpAtomicOr(U32[1], pointer, Const(static_cast<uint32_t>(spv::Scope::Device)), u32_zero_value,
                    bit);
         OpBranch(merge_label);
         AddLabel(merge_label);
@@ -1739,7 +1751,7 @@ void EmitContext::DefineWriteTrackingFunction(const Info& info) {
     track_write_func = func;
 }
 
-void EmitContext::DefineInputAttachments(const Info& info, u32& binding) {
+void EmitContext::DefineInputAttachments(const Info& info, uint32_t& binding) {
     if (stage != Stage::Fragment || info.input_attachment_mask == 0) {
         return;
     }
@@ -1747,7 +1759,7 @@ void EmitContext::DefineInputAttachments(const Info& info, u32& binding) {
     input_attachment_type =
         TypeImage(F32[1], spv::Dim::SubpassData, 0, false, false, 2, spv::ImageFormat::Unknown);
     const Id pointer_type{TypePointer(spv::StorageClass::UniformConstant, input_attachment_type)};
-    for (u32 index = 0; index < input_attachments.size(); ++index) {
+    for (uint32_t index = 0; index < input_attachments.size(); ++index) {
         if (((info.input_attachment_mask >> index) & 1) == 0) {
             continue;
         }
@@ -1758,7 +1770,7 @@ void EmitContext::DefineInputAttachments(const Info& info, u32& binding) {
         Name(id, fmt::format("attachment{}", index));
         input_attachments[index] = id;
     }
-    u32 slot{};
+    uint32_t slot{};
     for (size_t index = 0; index < info.texture_descriptors.size(); ++index) {
         if (info.texture_descriptors[index].pixel_local_read != PixelLocalRead::None) {
             textures[index].attachment_read_slot = slot++;
@@ -1772,7 +1784,7 @@ void EmitContext::DefineRenderArea(const Info& info) {
     }
 
     boost::container::static_vector<Id, 1> members{};
-    u32 member_index{0};
+    uint32_t member_index{0};
 
     members.push_back(F32[4]);
     render_are_member_index = member_index++;
@@ -1790,13 +1802,13 @@ void EmitContext::DefineRenderArea(const Info& info) {
     Name(render_area_push_constant, "render_area_push_constants");
 }
 
-void EmitContext::DefineConstantBuffers(const Info& info, u32& binding) {
+void EmitContext::DefineConstantBuffers(const Info& info, uint32_t& binding) {
     if (info.constant_buffer_descriptors.empty()) {
         return;
     }
     if (!profile.SupportsUniformBufferDescriptorAliasing()) {
         DefineConstBuffers(*this, info, &UniformDefinitions::U32x4, binding, U32[4], 'u',
-                           sizeof(u32[4]));
+                           sizeof(uint32_t[4]));
         for (const ConstantBufferDescriptor& desc : info.constant_buffer_descriptors) {
             binding += desc.count;
         }
@@ -1805,8 +1817,8 @@ void EmitContext::DefineConstantBuffers(const Info& info, u32& binding) {
     IR::Type types{info.used_constant_buffer_types | info.used_indirect_cbuf_types};
     if (True(types & IR::Type::U8)) {
         if (profile.support_int8) {
-            DefineConstBuffers(*this, info, &UniformDefinitions::U8, binding, U8, 'u', sizeof(u8));
-            DefineConstBuffers(*this, info, &UniformDefinitions::S8, binding, S8, 's', sizeof(s8));
+            DefineConstBuffers(*this, info, &UniformDefinitions::U8, binding, U8, 'u', sizeof(uint8_t));
+            DefineConstBuffers(*this, info, &UniformDefinitions::S8, binding, S8, 's', sizeof(int8_t));
         } else {
             types |= IR::Type::U32;
         }
@@ -1814,26 +1826,26 @@ void EmitContext::DefineConstantBuffers(const Info& info, u32& binding) {
     if (True(types & IR::Type::U16)) {
         if (profile.support_int16) {
             DefineConstBuffers(*this, info, &UniformDefinitions::U16, binding, U16, 'u',
-                               sizeof(u16));
+                               sizeof(uint16_t));
             DefineConstBuffers(*this, info, &UniformDefinitions::S16, binding, S16, 's',
-                               sizeof(s16));
+                               sizeof(int16_t));
         } else {
             types |= IR::Type::U32;
         }
     }
     if (True(types & IR::Type::U32)) {
         DefineConstBuffers(*this, info, &UniformDefinitions::U32, binding, U32[1], 'u',
-                           sizeof(u32));
+                           sizeof(uint32_t));
     }
     if (True(types & IR::Type::F32)) {
         DefineConstBuffers(*this, info, &UniformDefinitions::F32, binding, F32[1], 'f',
-                           sizeof(f32));
+                           sizeof(float));
     }
     if (True(types & IR::Type::U32x2)) {
         DefineConstBuffers(*this, info, &UniformDefinitions::U32x2, binding, U32[2], 'u',
-                           sizeof(u32[2]));
+                           sizeof(uint32_t[2]));
     }
-    binding += static_cast<u32>(info.constant_buffer_descriptors.size());
+    binding += static_cast<uint32_t>(info.constant_buffer_descriptors.size());
 }
 
 void EmitContext::DefineConstantBufferIndirectFunctions(const Info& info) {
@@ -1853,13 +1865,13 @@ void EmitContext::DefineConstantBufferIndirectFunctions(const Info& info) {
 
         std::array<Id, Info::MAX_INDIRECT_CBUFS> buf_labels;
         std::array<Sirit::Literal, Info::MAX_INDIRECT_CBUFS> buf_literals;
-        for (u32 i = 0; i < Info::MAX_INDIRECT_CBUFS; i++) {
+        for (uint32_t i = 0; i < Info::MAX_INDIRECT_CBUFS; i++) {
             buf_labels[i] = OpLabel();
             buf_literals[i] = Sirit::Literal{i};
         }
         OpSelectionMerge(merge_label, spv::SelectionControlMask::MaskNone);
         OpSwitch(binding, buf_labels[0], buf_literals, buf_labels);
-        for (u32 i = 0; i < Info::MAX_INDIRECT_CBUFS; i++) {
+        for (uint32_t i = 0; i < Info::MAX_INDIRECT_CBUFS; i++) {
             AddLabel(buf_labels[i]);
             const Id cbuf{cbufs[i].*member_ptr};
             const Id access_chain{OpAccessChain(uniform_type, cbuf, u32_zero_value, offset)};
@@ -1896,10 +1908,10 @@ void EmitContext::DefineConstantBufferIndirectFunctions(const Info& info) {
 void EmitContext::FindReadOnlyStorageBuffers(const IR::Program& program) {
     ssbo_read_only.fill(false);
     // Flat SSBO index (as storage instructions name it) to its descriptor's first index
-    std::array<u32, Info::MAX_SSBOS> first_of{};
-    u32 flat{};
+    std::array<uint32_t, Info::MAX_SSBOS> first_of{};
+    uint32_t flat{};
     for (const StorageBufferDescriptor& desc : program.info.storage_buffers_descriptors) {
-        for (u32 i = 0; i < desc.count && flat + i < Info::MAX_SSBOS; ++i) {
+        for (uint32_t i = 0; i < desc.count && flat + i < Info::MAX_SSBOS; ++i) {
             first_of[flat + i] = flat;
         }
         if (!desc.is_written && flat < Info::MAX_SSBOS) {
@@ -1919,7 +1931,7 @@ void EmitContext::FindReadOnlyStorageBuffers(const IR::Program& program) {
                 ssbo_read_only.fill(false);
                 return;
             }
-            const u32 index{binding.U32()};
+            const uint32_t index{binding.U32()};
             if (index < flat && index < Info::MAX_SSBOS) {
                 ssbo_read_only[first_of[index]] = false;
             }
@@ -1927,7 +1939,7 @@ void EmitContext::FindReadOnlyStorageBuffers(const IR::Program& program) {
     }
 }
 
-void EmitContext::DefineStorageBuffers(const Info& info, u32& binding) {
+void EmitContext::DefineStorageBuffers(const Info& info, uint32_t& binding) {
     if (info.storage_buffers_descriptors.empty()) {
         return;
     }
@@ -1945,35 +1957,35 @@ void EmitContext::DefineStorageBuffers(const Info& info, u32& binding) {
     }
     if (profile.SupportsNativeStorage8Bit() && True(used_types & IR::Type::U8)) {
         DefineSsbos(*this, storage_types.U8, &StorageDefinitions::U8, info, binding, U8,
-                    sizeof(u8));
+                    sizeof(uint8_t));
         DefineSsbos(*this, storage_types.S8, &StorageDefinitions::S8, info, binding, S8,
-                    sizeof(u8));
+                    sizeof(uint8_t));
     }
     if (profile.SupportsNativeStorage16Bit() && True(used_types & IR::Type::U16)) {
         DefineSsbos(*this, storage_types.U16, &StorageDefinitions::U16, info, binding, U16,
-                    sizeof(u16));
+                    sizeof(uint16_t));
         DefineSsbos(*this, storage_types.S16, &StorageDefinitions::S16, info, binding, S16,
-                    sizeof(u16));
+                    sizeof(uint16_t));
     }
     if (True(used_types & IR::Type::U32)) {
         DefineSsbos(*this, storage_types.U32, &StorageDefinitions::U32, info, binding, U32[1],
-                    sizeof(u32));
+                    sizeof(uint32_t));
     }
     if (True(used_types & IR::Type::F32)) {
         DefineSsbos(*this, storage_types.F32, &StorageDefinitions::F32, info, binding, F32[1],
-                    sizeof(f32));
+                    sizeof(float));
     }
     if (True(used_types & IR::Type::U64)) {
         DefineSsbos(*this, storage_types.U64, &StorageDefinitions::U64, info, binding, U64,
-                    sizeof(u64));
+                    sizeof(uint64_t));
     }
     if (True(used_types & IR::Type::U32x2)) {
         DefineSsbos(*this, storage_types.U32x2, &StorageDefinitions::U32x2, info, binding, U32[2],
-                    sizeof(u32[2]));
+                    sizeof(uint32_t[2]));
     }
     if (True(used_types & IR::Type::U32x4)) {
         DefineSsbos(*this, storage_types.U32x4, &StorageDefinitions::U32x4, info, binding, U32[4],
-                    sizeof(u32[4]));
+                    sizeof(uint32_t[4]));
     }
     for (const StorageBufferDescriptor& desc : info.storage_buffers_descriptors) {
         binding += desc.count;
@@ -2023,25 +2035,27 @@ void EmitContext::DefineStorageBuffers(const Info& info, u32& binding) {
     }
 }
 
-void EmitContext::DefineTextureBuffers(const Info& info, u32& binding) {
+void EmitContext::DefineTextureBuffers(const Info& info, uint32_t& binding) {
     if (info.texture_buffer_descriptors.empty()) {
         return;
     }
     const spv::ImageFormat format{spv::ImageFormat::Unknown};
-    image_buffer_type = TypeImage(F32[1], spv::Dim::Buffer, 0U, false, false, 1, format);
-
-    const Id type{TypePointer(spv::StorageClass::UniformConstant, image_buffer_type)};
     texture_buffers.reserve(info.texture_buffer_descriptors.size());
     for (const TextureBufferDescriptor& desc : info.texture_buffer_descriptors) {
-        const u32 views{profile.texel_buffer_size_view ? desc.count * 2 : desc.count};
-        const Id array_type{DescType(*this, image_buffer_type, type, views)};
+        const uint32_t views{profile.texel_buffer_size_view ? desc.count * 2 : desc.count};
+        const Id image_type{TypeImage(TexelComponentType(*this, desc.numeric_type),
+                                      spv::Dim::Buffer, 0U, false, false, 1, format)};
+        const Id type{TypePointer(spv::StorageClass::UniformConstant, image_type)};
+        const Id array_type{DescType(*this, image_type, type, views)};
         const Id id{AddGlobalVariable(array_type, spv::StorageClass::UniformConstant)};
         Decorate(id, spv::Decoration::Binding, binding);
         Decorate(id, spv::Decoration::DescriptorSet, descriptor_set);
         Name(id, NameOf(stage, desc, "texbuf"));
         texture_buffers.push_back({
             .id = id,
+            .image_type = image_type,
             .count = desc.count,
+            .numeric_type = desc.numeric_type,
         });
         ++binding;
     }
@@ -2063,7 +2077,7 @@ Id EmitContext::TexelBufferCoord(Id coords, Id image, Id size_image) {
     return OpSelect(U32[1], OpULessThan(U1, coords, guest_size), shifted, size);
 }
 
-void EmitContext::DefineImageBuffers(const Info& info, u32& binding) {
+void EmitContext::DefineImageBuffers(const Info& info, uint32_t& binding) {
     image_buffers.reserve(info.image_buffer_descriptors.size());
     for (const ImageBufferDescriptor& desc : info.image_buffer_descriptors) {
         if (desc.count != 1) {
@@ -2097,8 +2111,8 @@ void EmitContext::DefineImageBuffers(const Info& info, u32& binding) {
     }
 }
 
-void EmitContext::DefineTextures(const Info& info, u32& binding, u32& scaling_index,
-                                 u32& table_binding) {
+void EmitContext::DefineTextures(const Info& info, uint32_t& binding, uint32_t& scaling_index,
+                                 uint32_t& table_binding) {
     textures.reserve(info.texture_descriptors.size());
     for (const TextureDescriptor& desc : info.texture_descriptors) {
         const Id image_type{ImageType(*this, desc)};
@@ -2111,7 +2125,7 @@ void EmitContext::DefineTextures(const Info& info, u32& binding, u32& scaling_in
         // Texture tables are kept in their own set, the host reuses it between draws.
         const bool in_table_set{desc.is_direct || desc.in_table_set};
         Decorate(id, spv::Decoration::Binding, in_table_set ? table_binding++ : binding++);
-        Decorate(id, spv::Decoration::DescriptorSet, descriptor_set + u32(in_table_set));
+        Decorate(id, spv::Decoration::DescriptorSet, descriptor_set + uint32_t(in_table_set));
         Name(id, NameOf(stage, desc, "tex"));
         textures.push_back({
             .id = id,
@@ -2121,6 +2135,7 @@ void EmitContext::DefineTextures(const Info& info, u32& binding, u32& scaling_in
             .count = desc.count,
             .is_multisample = desc.is_multisample,
             .is_direct = desc.is_direct,
+            .numeric_type = desc.numeric_type,
         });
         ++scaling_index;
     }
@@ -2129,7 +2144,7 @@ void EmitContext::DefineTextures(const Info& info, u32& binding, u32& scaling_in
     }
 }
 
-void EmitContext::DefineBindlessTextures(const Info& info, u32& scaling_index, u32& index) {
+void EmitContext::DefineBindlessTextures(const Info& info, uint32_t& scaling_index, uint32_t& index) {
     if (info.texture_descriptors.empty()) {
         return;
     }
@@ -2144,13 +2159,13 @@ void EmitContext::DefineBindlessTextures(const Info& info, u32& scaling_index, u
     Decorate(bindless_samplers, spv::Decoration::Binding, BINDLESS_SAMPLER_BINDING);
     Name(bindless_samplers, "bindless_samplers");
     // One variable per image type: a depth and a color type can view the same array
-    std::vector<std::pair<u32, Id>> arrays;
+    std::vector<std::pair<uint32_t, Id>> arrays;
     for (const TextureDescriptor& desc : info.texture_descriptors) {
         const Id image_type{ImageType(*this, desc)};
         const Id sampled_type{TypeSampledImage(image_type)};
         const Id pointer_type{TypePointer(spv::StorageClass::UniformConstant, image_type)};
         Id images{};
-        for (const std::pair<u32, Id>& array : arrays) {
+        for (const std::pair<uint32_t, Id>& array : arrays) {
             if (array.first == image_type.value) {
                 images = array.second;
             }
@@ -2176,6 +2191,7 @@ void EmitContext::DefineBindlessTextures(const Info& info, u32& scaling_index, u
             .is_bindless = true,
             .bindless_index = index,
             .bindless_images = images,
+            .numeric_type = desc.numeric_type,
         });
         index += desc.count;
         ++scaling_index;
@@ -2186,7 +2202,7 @@ void EmitContext::DefineBindlessTextures(const Info& info, u32& scaling_index, u
     }
 }
 
-void EmitContext::DefineRuntimeSamplers(const Info& info, u32& table_binding) {
+void EmitContext::DefineRuntimeSamplers(const Info& info, uint32_t& table_binding) {
     if (info.runtime_sampler_count == 0) {
         return;
     }
@@ -2202,7 +2218,7 @@ void EmitContext::DefineRuntimeSamplers(const Info& info, u32& table_binding) {
     Name(runtime_samplers, "runtime_samplers");
 }
 
-void EmitContext::DefineImages(const Info& info, u32& binding, u32& scaling_index) {
+void EmitContext::DefineImages(const Info& info, uint32_t& binding, uint32_t& scaling_index) {
     images.reserve(info.image_descriptors.size());
     for (const ImageDescriptor& desc : info.image_descriptors) {
         const StorageSampledType type{SampledTypeOf(desc.format, desc.is_integer, desc.is_signed)};
@@ -2368,9 +2384,9 @@ void EmitContext::DefineInputs(const IR::Program& program) {
         }
         const Id type{GetAttributeType(*this, input_type)};
         const Id id{DefineInput(*this, type, true)};
-        const u32 location = stage == Stage::VertexB && runtime_info.vertex_input_locations
+        const uint32_t location = stage == Stage::VertexB && runtime_info.vertex_input_locations
                                  ? runtime_info.vertex_input_locations->at(index)
-                                 : static_cast<u32>(index);
+                                 : static_cast<uint32_t>(index);
         Decorate(id, spv::Decoration::Location, location);
         Name(id, fmt::format("in_attr{}", index));
         input_generics[index] = GetAttributeInfo(*this, input_type, id);
@@ -2401,7 +2417,7 @@ void EmitContext::DefineInputs(const IR::Program& program) {
             }
             const Id id{DefineInput(*this, F32[4], false)};
             Decorate(id, spv::Decoration::Patch);
-            Decorate(id, spv::Decoration::Location, static_cast<u32>(index));
+            Decorate(id, spv::Decoration::Location, static_cast<uint32_t>(index));
             patches[index] = id;
         }
     }
@@ -2409,7 +2425,7 @@ void EmitContext::DefineInputs(const IR::Program& program) {
 
 void EmitContext::DefineOutputs(const IR::Program& program) {
     const Info& info{program.info};
-    const std::optional<u32> invocations{program.invocations};
+    const std::optional<uint32_t> invocations{program.invocations};
     if (stage != Stage::Fragment && stage != Stage::Compute &&
         (runtime_info.convert_depth_mode || info.stores.AnyComponent(IR::Attribute::PositionX) ||
          stage == Stage::VertexB)) {
@@ -2426,7 +2442,7 @@ void EmitContext::DefineOutputs(const IR::Program& program) {
             throw NotImplementedException("Storing ClipDistance in fragment stage");
         }
         if (profile.max_user_clip_distances > 0) {
-            const u32 used{std::min(profile.max_user_clip_distances, 8u)};
+            const uint32_t used{std::min(profile.max_user_clip_distances, 8u)};
             const std::array<Id, 8> zero{f32_zero_value, f32_zero_value, f32_zero_value,
                                          f32_zero_value, f32_zero_value, f32_zero_value,
                                          f32_zero_value, f32_zero_value};
@@ -2479,12 +2495,12 @@ void EmitContext::DefineOutputs(const IR::Program& program) {
             }
             const Id id{DefineOutput(*this, F32[4], std::nullopt)};
             Decorate(id, spv::Decoration::Patch);
-            Decorate(id, spv::Decoration::Location, static_cast<u32>(index));
+            Decorate(id, spv::Decoration::Location, static_cast<uint32_t>(index));
             patches[index] = id;
         }
         break;
     case Stage::Fragment:
-        for (u32 index = 0; index < 8; ++index) {
+        for (uint32_t index = 0; index < 8; ++index) {
             // In dual-source mode guest color output 1 is not render target 1: it is the
             // secondary source of attachment 0.
             const bool dual_source_output = runtime_info.dual_source_blend && index <= 1;
@@ -2493,7 +2509,7 @@ void EmitContext::DefineOutputs(const IR::Program& program) {
                 continue;
             }
             // Both outputs of a dual-source pair use the type of attachment 0.
-            const u32 type_index = dual_source_output ? 0 : index;
+            const uint32_t type_index = dual_source_output ? 0 : index;
             const Id type{GetAttributeType(*this, runtime_info.color_output_types[type_index])};
             frag_color[index] = DefineOutput(*this, type, std::nullopt);
             if (profile.has_unorm8_round_half_up && type.value == F32[4].value &&

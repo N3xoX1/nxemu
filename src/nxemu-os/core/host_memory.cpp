@@ -36,7 +36,7 @@
 #include <sys/syscall.h>
 #endif
 #include "common/scope_exit.h"
-#include "yuzu_common/common_types.h"
+#include <cstdint>
 
 #ifndef MAP_NORESERVE
 #define MAP_NORESERVE 0
@@ -145,7 +145,7 @@ public:
         if (lazy_commit) {
             const size_t granule_count = (backing_size + CommitGranule - 1) / CommitGranule;
             const size_t word_count = (granule_count + 63) / 64;
-            committed_granules = std::make_unique<std::atomic<u64>[]>(word_count);
+            committed_granules = std::make_unique<std::atomic<uint64_t>[]>(word_count);
         }
         // SEC_COMMIT reserves system commit for the *entire* guest memory at startup.
         // SEC_RESERVE only charges pages explicitly committed through the backing view.
@@ -160,7 +160,7 @@ public:
             throw std::bad_alloc{};
         }
         // Allocate a virtual memory for the backing file map as placeholder
-        backing_base = static_cast<u8*>(pfn_VirtualAlloc2(process, nullptr, backing_size,
+        backing_base = static_cast<uint8_t*>(pfn_VirtualAlloc2(process, nullptr, backing_size,
                                                           MEM_RESERVE | MEM_RESERVE_PLACEHOLDER,
                                                           PAGE_NOACCESS, nullptr, 0));
         if (!backing_base) {
@@ -182,7 +182,7 @@ public:
                      backing_size >> 20);
         }
         // Allocate virtual address placeholder
-        virtual_base = static_cast<u8*>(pfn_VirtualAlloc2(process, nullptr, virtual_size,
+        virtual_base = static_cast<uint8_t*>(pfn_VirtualAlloc2(process, nullptr, virtual_size,
                                                           MEM_RESERVE | MEM_RESERVE_PLACEHOLDER,
                                                           PAGE_NOACCESS, nullptr, 0));
         if (!virtual_base) {
@@ -265,7 +265,7 @@ public:
         bool already_committed = true;
         for (size_t i = first; i < last; ++i) {
             if ((committed_granules[i / 64].load(std::memory_order_acquire) &
-                 (u64{1} << (i % 64))) == 0) {
+                 (uint64_t{1} << (i % 64))) == 0) {
                 already_committed = false;
                 break;
             }
@@ -279,7 +279,7 @@ public:
         size_t index = first;
         while (index < last) {
             if (committed_granules[index / 64].load(std::memory_order_relaxed) &
-                (u64{1} << (index % 64))) {
+                (uint64_t{1} << (index % 64))) {
                 ++index;
                 continue;
             }
@@ -288,7 +288,7 @@ public:
                 ++index;
             } while (index < last &&
                      !(committed_granules[index / 64].load(std::memory_order_relaxed) &
-                       (u64{1} << (index % 64))));
+                       (uint64_t{1} << (index % 64))));
 
             const size_t offset = begin * CommitGranule;
             const size_t commit_length = std::min(backing_size, index * CommitGranule) - offset;
@@ -301,7 +301,7 @@ public:
                 return false;
             }
             for (size_t committed = begin; committed < index; ++committed) {
-                committed_granules[committed / 64].fetch_or(u64{1} << (committed % 64),
+                committed_granules[committed / 64].fetch_or(uint64_t{1} << (committed % 64),
                                                              std::memory_order_release);
             }
         }
@@ -334,10 +334,10 @@ public:
         }
         const size_t index = physical_offset / CommitGranule;
         return (committed_granules[index / 64].load(std::memory_order_acquire) &
-                (u64{1} << (index % 64))) != 0;
+                (uint64_t{1} << (index % 64))) != 0;
     }
 
-    [[nodiscard]] u64 MappedBytes() const noexcept {
+    [[nodiscard]] uint64_t MappedBytes() const noexcept {
         return mapped_bytes.load(std::memory_order_relaxed);
     }
 
@@ -354,7 +354,7 @@ public:
             return;
         }
         mapped_bytes.fetch_add(length, std::memory_order_relaxed);
-        constexpr u64 NotifyThreshold = u64{64} << 20;
+        constexpr uint64_t NotifyThreshold = uint64_t{64} << 20;
         if (trim_pending_bytes.fetch_add(length, std::memory_order_relaxed) + length >=
             NotifyThreshold) {
             if (trim_pending_bytes.exchange(0, std::memory_order_relaxed) >= NotifyThreshold) {
@@ -399,10 +399,10 @@ public:
                 }
             }
         }
-        const u64 seed = (u64{duplicate_sample_phase++} + 1) * 0xD1B54A32D192ED03ULL;
+        const uint64_t seed = (uint64_t{duplicate_sample_phase++} + 1) * 0xD1B54A32D192ED03ULL;
 
         constexpr size_t Batch = 16 * 1024;
-        std::vector<u64> seen((backing_size / SampleBytes + 63) / 64);
+        std::vector<uint64_t> seen((backing_size / SampleBytes + 63) / 64);
         std::vector<PSAPI_WORKING_SET_EX_INFORMATION> info(Batch);
         std::vector<size_t> samples(Batch);
         size_t count = 0;
@@ -417,8 +417,8 @@ public:
                         continue;
                     }
                     ++resident;
-                    u64& word = seen[samples[i] / 64];
-                    const u64 bit = u64{1} << (samples[i] % 64);
+                    uint64_t& word = seen[samples[i] / 64];
+                    const uint64_t bit = uint64_t{1} << (samples[i] % 64);
                     if ((word & bit) == 0) {
                         word |= bit;
                         ++unique;
@@ -427,7 +427,7 @@ public:
             }
             count = 0;
         };
-        const auto add = [&](u8* address, size_t host_offset) {
+        const auto add = [&](uint8_t* address, size_t host_offset) {
             info[count].VirtualAddress = address;
             samples[count] = host_offset / SampleBytes;
             if (++count == Batch) {
@@ -438,7 +438,7 @@ public:
         // that repeats every block (only its first page, say) can't make one pass see all of
         // it and the next none of it.
         const auto block_sample = [seed](size_t block) {
-            u64 x = (u64{block} ^ seed) * 0x9E3779B97F4A7C15ULL;
+            uint64_t x = (uint64_t{block} ^ seed) * 0x9E3779B97F4A7C15ULL;
             x ^= x >> 32;
             return block * SampleBytes + (x % SampleStride) * PageSize;
         };
@@ -453,17 +453,17 @@ public:
         };
         // A sampled page no view maps is resident at one address at most, so its backing
         // address is only queried when a view covers it.
-        std::vector<u64> covered(seen.size());
+        std::vector<uint64_t> covered(seen.size());
         for (const View& view : views) {
             const size_t host_end = std::min(view.host_offset + view.length, backing_size);
             for_samples(view.host_offset, host_end, [&](size_t host) {
                 add(virtual_base + view.virtual_offset + (host - view.host_offset), host);
                 const size_t block = host / SampleBytes;
-                covered[block / 64] |= u64{1} << (block % 64);
+                covered[block / 64] |= uint64_t{1} << (block % 64);
             });
         }
         for (size_t block = 0; block * SampleBytes < backing_size; ++block) {
-            if ((covered[block / 64] & (u64{1} << (block % 64))) == 0) {
+            if ((covered[block / 64] & (uint64_t{1} << (block % 64))) == 0) {
                 continue;
             }
             const size_t host = block_sample(block);
@@ -478,8 +478,8 @@ public:
     const size_t backing_size; ///< Size of the backing memory in bytes
     const size_t virtual_size; ///< Size of the virtual address placeholder in bytes
 
-    u8* backing_base{};
-    u8* virtual_base{};
+    uint8_t* backing_base{};
+    uint8_t* virtual_base{};
     mutable std::atomic<size_t> pinned_granule_count{0};
 
 private:
@@ -640,12 +640,12 @@ private:
 
     const bool lazy_commit{LazyCommitEnabled()};
     std::atomic<bool> track_trim_activity{false};
-    std::atomic<u64> mapped_bytes{0};
-    std::atomic<u64> trim_pending_bytes{0};
+    std::atomic<uint64_t> mapped_bytes{0};
+    std::atomic<uint64_t> trim_pending_bytes{0};
     std::mutex trim_callback_mutex;
     std::function<void()> trim_activity_callback;
     std::mutex commit_mutex;
-    std::unique_ptr<std::atomic<u64>[]> committed_granules;
+    std::unique_ptr<std::atomic<uint64_t>[]> committed_granules;
 
     DynamicLibrary kernelbase_dll;
     PFN_CreateFileMapping2 pfn_CreateFileMapping2{};
@@ -773,7 +773,7 @@ public:
             LOG_CRITICAL(HW_Memory, "mach_vm_map of the backing failed: {}", kr);
             throw std::bad_alloc{};
         }
-        backing_base = reinterpret_cast<u8*>(backing_address);
+        backing_base = reinterpret_cast<uint8_t*>(backing_address);
 #else
         fd = memfd_create("HostMemory", 0);
 #endif
@@ -792,7 +792,7 @@ public:
             throw std::bad_alloc{};
         }
 
-        backing_base = static_cast<u8*>(
+        backing_base = static_cast<uint8_t*>(
             mmap(nullptr, backing_size, PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0));
         if (backing_base == MAP_FAILED) {
             LOG_CRITICAL(HW_Memory, "mmap failed: {}", strerror(errno));
@@ -814,7 +814,7 @@ public:
 
         // Virtual memory initialization. This path is only used when the host can represent
         // the guest's 4 KiB mappings directly.
-        virtual_base = virtual_map_base = static_cast<u8*>(ChooseVirtualBase(virtual_size));
+        virtual_base = virtual_map_base = static_cast<uint8_t*>(ChooseVirtualBase(virtual_size));
         if (virtual_base == MAP_FAILED) {
             LOG_CRITICAL(HW_Memory, "mmap failed: {}", strerror(errno));
             throw std::bad_alloc{};
@@ -834,7 +834,7 @@ public:
     void Map(size_t virtual_offset, size_t host_offset, size_t length, MemoryPermission perms) {
 #if defined(__APPLE__)
         if (nce_map) {
-            nce_map->Map(virtual_offset, host_offset, length, static_cast<u32>(perms));
+            nce_map->Map(virtual_offset, host_offset, length, static_cast<uint32_t>(perms));
             return;
         }
 #endif
@@ -941,8 +941,8 @@ public:
         const size_t aligned_len = aligned_end - aligned_begin;
         // Set MADV_REMOVE on backing map to destroy it instantly.
         // This also deletes the area from the backing file.
-        enum class HolePunchMode : u8 { MadviseRemove, FallocatePunch, Unsupported };
-        static std::atomic<u8> hole_punch_mode{static_cast<u8>(HolePunchMode::MadviseRemove)};
+        enum class HolePunchMode : uint8_t { MadviseRemove, FallocatePunch, Unsupported };
+        static std::atomic<uint8_t> hole_punch_mode{static_cast<uint8_t>(HolePunchMode::MadviseRemove)};
         const auto is_permanent_unsupported = [](int err) {
             return err == EOPNOTSUPP || err == EINVAL || err == ENOSYS || err == EPERM ||
                    err == EACCES;
@@ -973,9 +973,9 @@ public:
                                 static_cast<off_t>(aligned_begin), static_cast<off_t>(aligned_len));
             } while (ret != 0 && errno == EINTR);
             if (ret == 0) {
-                if (hole_punch_mode.exchange(static_cast<u8>(HolePunchMode::FallocatePunch),
+                if (hole_punch_mode.exchange(static_cast<uint8_t>(HolePunchMode::FallocatePunch),
                                              std::memory_order_relaxed) ==
-                    static_cast<u8>(HolePunchMode::MadviseRemove)) {
+                    static_cast<uint8_t>(HolePunchMode::MadviseRemove)) {
                     LOG_WARNING(HW_Memory,
                                 "MADV_REMOVE unsupported; punching holes in the backing instead");
                 }
@@ -986,7 +986,7 @@ public:
         // Let HostMemory zero the region instead of terminating the emulator.
         const int error = errno;
         if (fd < 0 || is_permanent_unsupported(error)) {
-            hole_punch_mode.store(static_cast<u8>(HolePunchMode::Unsupported),
+            hole_punch_mode.store(static_cast<uint8_t>(HolePunchMode::Unsupported),
                                   std::memory_order_relaxed);
         }
         static std::once_flag warning_once;
@@ -1018,7 +1018,7 @@ public:
             return true;
         }
 #endif
-        u8* const data = backing_base + physical_offset;
+        uint8_t* const data = backing_base + physical_offset;
         std::memset(data, 0, length);
         MarkReusable(data, length);
         return true;
@@ -1030,7 +1030,7 @@ public:
 #if defined(__APPLE__)
     /// Hands the whole host pages inside [data, data + length) back to the kernel as reusable.
     /// Their bytes stay valid until the kernel takes them, after which they read as zero.
-    void MarkReusable(u8* data, size_t length) const {
+    void MarkReusable(uint8_t* data, size_t length) const {
         const uintptr_t begin = Common::AlignUp(reinterpret_cast<uintptr_t>(data), host_page_size);
         const uintptr_t end = Common::AlignDown(reinterpret_cast<uintptr_t>(data) + length,
                                                 host_page_size);
@@ -1051,17 +1051,17 @@ public:
 #if defined(__APPLE__)
     /// Native code execution on 16 KiB pages: guest memory is mapped at the guest addresses by
     /// an NceDirectMap instead of the 4 KiB fastmem arena. Returns the lowest guest address.
-    u8* EnableNceDirectMap() {
+    uint8_t* EnableNceDirectMap() {
         // Room for the code, heap (8 GiB), stack (2 GiB) and kernel map regions, plus free
         // address space for the guest ASLR allocations.
-        constexpr u64 MinLowWindowSize = 24ULL << 30;
+        constexpr uint64_t MinLowWindowSize = 24ULL << 30;
         auto map = std::make_unique<NceDirectMap>(backing_entry, backing_base);
         if (!map->Reserve(MinLowWindowSize)) {
             LOG_CRITICAL(HW_Memory, "NCE: unable to reserve the guest address windows");
             return nullptr;
         }
         nce_map = std::move(map);
-        return reinterpret_cast<u8*>(nce_map->Windows().front().start);
+        return reinterpret_cast<uint8_t*>(nce_map->Windows().front().start);
     }
 
     std::unique_ptr<NceDirectMap> nce_map;
@@ -1072,9 +1072,9 @@ public:
     const size_t virtual_size; ///< Size of the virtual address placeholder in bytes
     const size_t host_page_size{GetHostPageSize()};
 
-    u8* backing_base{reinterpret_cast<u8*>(MAP_FAILED)};
-    u8* virtual_base{reinterpret_cast<u8*>(MAP_FAILED)};
-    u8* virtual_map_base{reinterpret_cast<u8*>(MAP_FAILED)};
+    uint8_t* backing_base{reinterpret_cast<uint8_t*>(MAP_FAILED)};
+    uint8_t* virtual_base{reinterpret_cast<uint8_t*>(MAP_FAILED)};
+    uint8_t* virtual_map_base{reinterpret_cast<uint8_t*>(MAP_FAILED)};
     mutable std::atomic<size_t> pinned_granule_count{0};
 #ifdef __linux__
     [[nodiscard]] std::shared_lock<std::shared_mutex> LockHolePunchShared() const {
@@ -1164,8 +1164,8 @@ public:
 
     void EnableDirectMappedAddress() {}
 
-    u8* backing_base{nullptr};
-    u8* virtual_base{nullptr};
+    uint8_t* backing_base{nullptr};
+    uint8_t* virtual_base{nullptr};
     mutable std::atomic<size_t> pinned_granule_count{0};
 };
 
@@ -1185,7 +1185,7 @@ HostMemory::HostMemory(size_t backing_size_, size_t virtual_size_)
 
         if (virtual_base) {
             // Ensure the virtual base is aligned to the L2 block size.
-            virtual_base = reinterpret_cast<u8*>(
+            virtual_base = reinterpret_cast<uint8_t*>(
                 Common::AlignUp(reinterpret_cast<uintptr_t>(virtual_base), HugePageSize));
             virtual_base_offset = virtual_base - impl->virtual_base;
         }
@@ -1193,12 +1193,12 @@ HostMemory::HostMemory(size_t backing_size_, size_t virtual_size_)
     } catch (const std::bad_alloc&) {
         LOG_CRITICAL(HW_Memory,
                      "Fastmem unavailable, falling back to VirtualBuffer for memory allocation");
-        fallback_buffer = std::make_unique<Common::VirtualBuffer<u8>>(backing_size);
+        fallback_buffer = std::make_unique<Common::VirtualBuffer<uint8_t>>(backing_size);
         backing_base = fallback_buffer->data();
         virtual_base = nullptr;
     }
     num_granules = (backing_size + (size_t{1} << GranuleShift) - 1) >> GranuleShift;
-    granules = std::make_unique<std::atomic<u8>[]>(num_granules);
+    granules = std::make_unique<std::atomic<uint8_t>[]>(num_granules);
 }
 
 HostMemory::~HostMemory() = default;
@@ -1243,15 +1243,15 @@ public:
 
 /// Reads guest bytes that the game may write at the same time. Relaxed atomic loads keep the
 /// read well defined; a stale answer only costs one soft fault later, never guest data.
-bool IsZeroGuestPage(const u8* data) {
-    u64* const words = reinterpret_cast<u64*>(const_cast<u8*>(data));
+bool IsZeroGuestPage(const uint8_t* data) {
+    uint64_t* const words = reinterpret_cast<uint64_t*>(const_cast<uint8_t*>(data));
     // Lichii #1580: exit after the first non-zero cache line, which avoids
     // reading the remaining 4 KiB for almost every non-zero guest page.
-    constexpr size_t WordsPerCacheLine = 64 / sizeof(u64);
-    for (size_t i = 0; i < GuestPageSize / sizeof(u64); i += WordsPerCacheLine) {
-        u64 nonzero = 0;
+    constexpr size_t WordsPerCacheLine = 64 / sizeof(uint64_t);
+    for (size_t i = 0; i < GuestPageSize / sizeof(uint64_t); i += WordsPerCacheLine) {
+        uint64_t nonzero = 0;
         for (size_t j = 0; j < WordsPerCacheLine; ++j) {
-            nonzero |= std::atomic_ref<u64>(words[i + j]).load(std::memory_order_relaxed);
+            nonzero |= std::atomic_ref<uint64_t>(words[i + j]).load(std::memory_order_relaxed);
         }
         if (nonzero != 0) {
             return false;
@@ -1265,7 +1265,7 @@ bool IsZeroGuestPage(const u8* data) {
 /// backing address instead would fault it in and need one more working-set eviction.
 /// Unreadable pages count as non-zero.
 bool IsZeroAliasPage(const void* page) {
-    alignas(64) u64 words[GuestPageSize / sizeof(u64)];
+    alignas(64) uint64_t words[GuestPageSize / sizeof(uint64_t)];
     SIZE_T read = 0;
     // First cache line alone: almost every non-zero page ends here.
     constexpr size_t FirstLine = 64;
@@ -1273,8 +1273,8 @@ bool IsZeroAliasPage(const void* page) {
         read != FirstLine) {
         return false;
     }
-    u64 nonzero = 0;
-    for (size_t i = 0; i < FirstLine / sizeof(u64); ++i) {
+    uint64_t nonzero = 0;
+    for (size_t i = 0; i < FirstLine / sizeof(uint64_t); ++i) {
         nonzero |= words[i];
     }
     if (nonzero != 0) {
@@ -1284,7 +1284,7 @@ bool IsZeroAliasPage(const void* page) {
         read != GuestPageSize) {
         return false;
     }
-    for (size_t i = 0; i < GuestPageSize / sizeof(u64); ++i) {
+    for (size_t i = 0; i < GuestPageSize / sizeof(uint64_t); ++i) {
         nonzero |= words[i];
     }
     return nonzero == 0;
@@ -1327,7 +1327,7 @@ std::optional<std::pair<size_t, size_t>> HostMemory::TrimZeroPages() const {
     TrimScratch<uintptr_t> pages(std::max<size_t>(count, 1));
     const size_t total_backing_pages = backing_size / page_size;
     // Physical page checks, so a page resident at several addresses is read once per pass.
-    TrimScratch<u8> page_state(total_backing_pages);
+    TrimScratch<uint8_t> page_state(total_backing_pages);
     if (pages.data == nullptr || page_state.data == nullptr) {
         return std::nullopt;
     }
@@ -1377,13 +1377,13 @@ std::optional<std::pair<size_t, size_t>> HostMemory::TrimZeroPages() const {
     };
     // Evict in 16 MiB batches, so the working set never holds a long list of pending pages.
     constexpr size_t FlushBatchPages = 4096;
-    constexpr u8 PageChecked = 1;
-    constexpr u8 PageZero = 2;
+    constexpr uint8_t PageChecked = 1;
+    constexpr uint8_t PageZero = 2;
     size_t zero_bytes = 0;
     for (size_t i = 0; i < backing_count; ++i) {
         const uintptr_t page = pages.data[i];
         const size_t pfn = (page - backing_begin) / page_size;
-        if (IsZeroGuestPage(reinterpret_cast<const u8*>(page))) {
+        if (IsZeroGuestPage(reinterpret_cast<const uint8_t*>(page))) {
             page_state.data[pfn] = PageChecked | PageZero;
             trim[trim_count++] = page;
             zero_bytes += page_size;
@@ -1418,9 +1418,9 @@ std::optional<std::pair<size_t, size_t>> HostMemory::TrimZeroPages() const {
             continue;
         }
         const size_t pfn = physical / page_size;
-        u8 state = page_state.data[pfn];
+        uint8_t state = page_state.data[pfn];
         if ((state & PageChecked) == 0) {
-            state = static_cast<u8>(
+            state = static_cast<uint8_t>(
                 PageChecked | (IsZeroAliasPage(reinterpret_cast<const void*>(page)) ? PageZero : 0));
             page_state.data[pfn] = state;
         }
@@ -1440,7 +1440,7 @@ std::optional<std::pair<size_t, size_t>> HostMemory::TrimZeroPages() const {
 #endif
 }
 
-u64 HostMemory::MappedBytes() const noexcept {
+uint64_t HostMemory::MappedBytes() const noexcept {
 #ifdef _WIN32
     return impl ? impl->MappedBytes() : 0;
 #else
@@ -1497,7 +1497,7 @@ void HostMemory::Protect(size_t virtual_offset, size_t length, MemoryPermission 
     impl->Protect(virtual_offset + virtual_base_offset, length, read, write, execute);
 }
 
-void HostMemory::ClearBackingRegion(size_t physical_offset, size_t length, u32 fill_value) {
+void HostMemory::ClearBackingRegion(size_t physical_offset, size_t length, uint32_t fill_value) {
 #ifdef _WIN32
     CommitBackingRegion(physical_offset, length);
 #endif
@@ -1541,7 +1541,7 @@ void HostMemory::ClearBackingRegion(size_t physical_offset, size_t length, u32 f
         const size_t index = offset >> GranuleShift;
         const size_t granule_end = (index + 1) << GranuleShift;
         const size_t clear_end = std::min(granule_end, end);
-        const u8 state = granules[index].load(std::memory_order_acquire);
+        const uint8_t state = granules[index].load(std::memory_order_acquire);
         const bool dirty = (state & GranuleDirty) != 0;
         const bool pinned = (state & GranulePinned) != 0;
         if (dirty) {
@@ -1555,7 +1555,7 @@ void HostMemory::ClearBackingRegion(size_t physical_offset, size_t length, u32 f
             }
             if (offset == granule_end - GranuleSize && clear_end == granule_end) {
                 // Cleared below, before anyone can see this granule allocated.
-                granules[index].fetch_and(static_cast<u8>(~GranuleDirty),
+                granules[index].fetch_and(static_cast<uint8_t>(~GranuleDirty),
                                           std::memory_order_release);
             }
         } else if (span_begin != end) {
@@ -1640,7 +1640,7 @@ void HostMemory::UnmarkBackingPinned(size_t physical_offset, size_t length) cons
                                  num_granules - 1);
     size_t removed = 0;
     for (size_t index = first; index <= last; ++index) {
-        if ((granules[index].fetch_and(static_cast<u8>(~GranulePinned),
+        if ((granules[index].fetch_and(static_cast<uint8_t>(~GranulePinned),
                                        std::memory_order_release) &
              GranulePinned) != 0) {
             ++removed;
@@ -1729,7 +1729,7 @@ bool HostMemory::ReleaseFreeBackingRange(size_t physical_offset, size_t length) 
     const size_t first = physical_offset >> GranuleShift;
     const size_t count = length >> GranuleShift;
     for (size_t i = 0; i < count; ++i) {
-        granules[first + i].fetch_and(static_cast<u8>(~GranuleDirty),
+        granules[first + i].fetch_and(static_cast<uint8_t>(~GranuleDirty),
                                       std::memory_order_release);
     }
     return true;
@@ -1755,7 +1755,7 @@ void HostMemory::EnableDirectMappedAddress() {
 #if defined(__APPLE__)
     // Guest addresses are host addresses: the offsets passed to Map are guest addresses.
     if (impl && GetHostPageSize() != GuestPageSize) {
-        if (u8* nce_base = impl->EnableNceDirectMap()) {
+        if (uint8_t* nce_base = impl->EnableNceDirectMap()) {
             virtual_base = nce_base;
             virtual_base_offset = 0;
             virtual_size = 1ULL << 39;
@@ -1772,7 +1772,7 @@ void HostMemory::EnableDirectMappedAddress() {
 void HostMemory::ProtectAccess(size_t virtual_offset, size_t length, MemoryPermission allowed) {
 #if defined(__APPLE__)
     if (impl && impl->nce_map) {
-        impl->nce_map->SetAccessMask(virtual_offset, length, static_cast<u32>(allowed));
+        impl->nce_map->SetAccessMask(virtual_offset, length, static_cast<uint32_t>(allowed));
         return;
     }
 #endif
@@ -1790,8 +1790,8 @@ void HostMemory::ProtectAccessBatch(std::span<const ProtectAccessRange> ranges) 
         batch.reserve(ranges.size());
         for (const ProtectAccessRange& r : ranges) {
             batch.push_back(
-                {static_cast<u64>(r.virtual_offset), static_cast<u64>(r.length),
-                 static_cast<u32>(r.allowed)});
+                {static_cast<uint64_t>(r.virtual_offset), static_cast<uint64_t>(r.length),
+                 static_cast<uint32_t>(r.allowed)});
         }
         impl->nce_map->SetAccessMaskBatch(batch);
         return;
@@ -1810,7 +1810,7 @@ bool HostMemory::UsesNce() const {
 #endif
 }
 
-bool HostMemory::NceAccessAllowed(u64 address, bool write) const {
+bool HostMemory::NceAccessAllowed(uint64_t address, bool write) const {
 #if defined(__APPLE__)
     return impl && impl->nce_map && impl->nce_map->AccessAllowed(address, write);
 #else
@@ -1818,7 +1818,7 @@ bool HostMemory::NceAccessAllowed(u64 address, bool write) const {
 #endif
 }
 
-bool HostMemory::NceHostAccessAllowed(u64 address, bool write) const {
+bool HostMemory::NceHostAccessAllowed(uint64_t address, bool write) const {
 #if defined(__APPLE__)
     return impl && impl->nce_map && impl->nce_map->HostAccessAllowed(address, write);
 #else
@@ -1826,7 +1826,7 @@ bool HostMemory::NceHostAccessAllowed(u64 address, bool write) const {
 #endif
 }
 
-bool HostMemory::NceTrackedAccessAllowed(u64 address, bool write) const {
+bool HostMemory::NceTrackedAccessAllowed(uint64_t address, bool write) const {
 #if defined(__APPLE__)
     return impl && impl->nce_map && impl->nce_map->TrackedAccessAllowed(address, write);
 #else
@@ -1842,7 +1842,7 @@ const void* HostMemory::GetNceAtomicTable() const {
 #endif
 }
 
-size_t HostMemory::GetNceWindows(u64* starts, u64* ends, size_t max) const {
+size_t HostMemory::GetNceWindows(uint64_t* starts, uint64_t* ends, size_t max) const {
 #if defined(__APPLE__)
     if (!impl || !impl->nce_map) {
         return 0;

@@ -20,7 +20,7 @@ private:
         Out<SharedPointer<ITransferTaskListController>> out_interface);
     Result OpenRemoteStorageController(Out<SharedPointer<IRemoteStorageController>> out_interface);
     Result OpenDaemonController(Out<SharedPointer<IDaemonController>> out_interface);
-    Result GetDataTransferPolicyInfo(Out<u16> out_policy_info, u64 application_id);
+    Result GetDataTransferPolicyInfo(Out<uint16_t> out_policy_info, uint64_t application_id);
     Result CloneService(Out<SharedPointer<IOlscServiceForSystemService>> out_interface);
 };
 

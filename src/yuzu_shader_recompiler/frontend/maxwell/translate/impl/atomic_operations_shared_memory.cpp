@@ -2,12 +2,12 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 
 #include "common/bit_field.h"
-#include "yuzu_common/common_types.h"
+#include <cstdint>
 #include "yuzu_shader_recompiler/frontend/maxwell/translate/impl/impl.h"
 
 namespace Shader::Maxwell {
 namespace {
-enum class AtomOp : u64 {
+enum class AtomOp : uint64_t {
     ADD,
     MIN,
     MAX,
@@ -19,7 +19,7 @@ enum class AtomOp : u64 {
     EXCH,
 };
 
-enum class AtomsSize : u64 {
+enum class AtomsSize : uint64_t {
     U32,
     S32,
     U64,
@@ -51,18 +51,18 @@ IR::U32U64 ApplyAtomsOp(IR::IREmitter& ir, const IR::U32& offset, const IR::U32U
     }
 }
 
-IR::U32 AtomsOffset(TranslatorVisitor& v, u64 insn) {
+IR::U32 AtomsOffset(TranslatorVisitor& v, uint64_t insn) {
     union {
-        u64 raw;
+        uint64_t raw;
         BitField<8, 8, IR::Reg> offset_reg;
-        BitField<30, 22, u64> absolute_offset;
-        BitField<30, 22, s64> relative_offset;
+        BitField<30, 22, uint64_t> absolute_offset;
+        BitField<30, 22, int64_t> relative_offset;
     } const encoding{insn};
 
     if (encoding.offset_reg == IR::Reg::RZ) {
-        return v.ir.Imm32(static_cast<u32>(encoding.absolute_offset << 2));
+        return v.ir.Imm32(static_cast<uint32_t>(encoding.absolute_offset << 2));
     } else {
-        const s32 relative{static_cast<s32>(encoding.relative_offset << 2)};
+        const int32_t relative{static_cast<int32_t>(encoding.relative_offset << 2)};
         return v.ir.IAdd(v.X(encoding.offset_reg), v.ir.Imm32(relative));
     }
 }
@@ -80,9 +80,9 @@ void StoreResult(TranslatorVisitor& v, IR::Reg dest_reg, const IR::Value& result
 }
 } // Anonymous namespace
 
-void TranslatorVisitor::ATOMS(u64 insn) {
+void TranslatorVisitor::ATOMS(uint64_t insn) {
     union {
-        u64 raw;
+        uint64_t raw;
         BitField<0, 8, IR::Reg> dest_reg;
         BitField<8, 8, IR::Reg> addr_reg;
         BitField<20, 8, IR::Reg> src_reg_b;

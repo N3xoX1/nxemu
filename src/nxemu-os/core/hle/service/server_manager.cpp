@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 
 #include "common/scope_exit.h"
-#include "yuzu_common/common_types.h"
+#include <cstdint>
 #include "yuzu_common/logging/formatter.h"
 
 #include "core/core.h"
@@ -157,7 +157,7 @@ Result ServerManager::RegisterSession(Kernel::KServerSession* server_session,
 
 Result ServerManager::RegisterNamedService(const std::string& service_name,
                                            SessionRequestHandlerFactory&& handler_factory,
-                                           u32 max_sessions) {
+                                           uint32_t max_sessions) {
     // Add the new server to sm: and get the moved server port.
     Kernel::KServerPort* server_port{};
     R_ASSERT(m_system.ServiceManager().RegisterService(std::addressof(server_port), service_name,
@@ -180,7 +180,7 @@ Result ServerManager::RegisterNamedService(const std::string& service_name,
 
 Result ServerManager::RegisterNamedService(const std::string& service_name,
                                            std::shared_ptr<SessionRequestHandler>&& handler,
-                                           u32 max_sessions) {
+                                           uint32_t max_sessions) {
     // Make the factory.
     const auto HandlerFactory = [handler]() { return handler; };
 
@@ -190,7 +190,7 @@ Result ServerManager::RegisterNamedService(const std::string& service_name,
 
 Result ServerManager::ManageNamedPort(const std::string& service_name,
                                       SessionRequestHandlerFactory&& handler_factory,
-                                      u32 max_sessions) {
+                                      uint32_t max_sessions) {
     // Create a new port.
     auto* port = Kernel::KPort::Create(m_system.Kernel());
     port->Initialize(max_sessions, false, 0);
@@ -387,7 +387,7 @@ Result ServerManager::CompleteSyncRequest(Session* session) {
 
     // Remember whether a deferral wake is consumed while the service decides to defer. A wake
     // consumed before this session reaches m_deferred_sessions must be replayed afterwards.
-    const u64 deferral_generation =
+    const uint64_t deferral_generation =
         m_deferral_event ? m_deferral_generation.load(std::memory_order_relaxed) : 0;
 
     // Mark the request as not deferred.
@@ -426,12 +426,12 @@ Result ServerManager::CompleteSyncRequest(Session* session) {
         const auto deadline = session->GetContext()->GetCompletionTime();
         while (!m_stop_source.stop_requested() &&
                deadline >
-                   static_cast<u64>(m_system.CoreTiming().GetGlobalTimeNs().count()))
+                   static_cast<uint64_t>(m_system.CoreTiming().GetGlobalTimeNs().count()))
         {
-            s32 index{};
+            int32_t index{};
             Kernel::KSynchronizationObject * objects[]{std::addressof(m_shutdown_event->GetReadableEvent())};
             const auto wait = Kernel::KSynchronizationObject::Wait(m_system.Kernel(),
-                                                                   std::addressof(index), objects, 1, static_cast<s64>(deadline));
+                                                                   std::addressof(index), objects, 1, static_cast<int64_t>(deadline));
             if (wait == Kernel::ResultTerminationRequested) R_SUCCEED();
             ASSERT(wait == ResultSuccess || wait == Kernel::ResultTimedOut || wait == Kernel::ResultCancelled);
         }

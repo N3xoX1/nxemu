@@ -8,7 +8,7 @@
 #include "nxemu-audio/common/common.h"
 #include "nxemu-audio/renderer/command/effect/i3dl2_reverb.h"
 #include "core/audio/renderer/effect/effect_info_base.h"
-#include "yuzu_common/common_types.h"
+#include <cstdint>
 
 namespace AudioCore::Renderer {
 
@@ -19,24 +19,24 @@ public:
                   "I3dl2ReverbInfo::ParameterVersion1 has the wrong size!");
 
     struct ParameterVersion2 {
-        /* 0x00 */ std::array<s8, MaxChannels> inputs;
-        /* 0x06 */ std::array<s8, MaxChannels> outputs;
-        /* 0x0C */ u16 channel_count_max;
-        /* 0x0E */ u16 channel_count;
+        /* 0x00 */ std::array<int8_t, MaxChannels> inputs;
+        /* 0x06 */ std::array<int8_t, MaxChannels> outputs;
+        /* 0x0C */ uint16_t channel_count_max;
+        /* 0x0E */ uint16_t channel_count;
         /* 0x10 */ char unk10[0x4];
-        /* 0x14 */ u32 sample_rate;
-        /* 0x18 */ f32 room_HF_gain;
-        /* 0x1C */ f32 reference_HF;
-        /* 0x20 */ f32 late_reverb_decay_time;
-        /* 0x24 */ f32 late_reverb_HF_decay_ratio;
-        /* 0x28 */ f32 room_gain;
-        /* 0x2C */ f32 reflection_gain;
-        /* 0x30 */ f32 reverb_gain;
-        /* 0x34 */ f32 late_reverb_diffusion;
-        /* 0x38 */ f32 reflection_delay;
-        /* 0x3C */ f32 late_reverb_delay_time;
-        /* 0x40 */ f32 late_reverb_density;
-        /* 0x44 */ f32 dry_gain;
+        /* 0x14 */ uint32_t sample_rate;
+        /* 0x18 */ float room_HF_gain;
+        /* 0x1C */ float reference_HF;
+        /* 0x20 */ float late_reverb_decay_time;
+        /* 0x24 */ float late_reverb_HF_decay_ratio;
+        /* 0x28 */ float room_gain;
+        /* 0x2C */ float reflection_gain;
+        /* 0x30 */ float reverb_gain;
+        /* 0x34 */ float late_reverb_diffusion;
+        /* 0x38 */ float reflection_delay;
+        /* 0x3C */ float late_reverb_delay_time;
+        /* 0x40 */ float late_reverb_density;
+        /* 0x44 */ float dry_gain;
         /* 0x48 */ ParameterState state;
         /* 0x49 */ char unk49[0x3];
     };
@@ -93,7 +93,7 @@ public:
      * @param index - Workbuffer index.
      * @return Address of the buffer.
      */
-    CpuAddr GetWorkbuffer(s32 index) override;
+    uint64_t GetWorkbuffer(int32_t index) override;
 };
 
 } // namespace AudioCore::Renderer

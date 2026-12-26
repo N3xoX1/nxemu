@@ -3,27 +3,27 @@
 
 #pragma once
 
-#include "yuzu_common/common_types.h"
+#include <cstdint>
 #include "yuzu_shader_recompiler/exception.h"
 #include "yuzu_shader_recompiler/frontend/maxwell/translate/impl/impl.h"
 
 namespace Shader::Maxwell {
 
-enum class Merge : u64 {
+enum class Merge : uint64_t {
     H1_H0,
     F32,
     MRG_H0,
     MRG_H1,
 };
 
-enum class Swizzle : u64 {
+enum class Swizzle : uint64_t {
     H1_H0,
     F32,
     H0_H0,
     H1_H1,
 };
 
-enum class HalfPrecision : u64 {
+enum class HalfPrecision : uint64_t {
     None = 0,
     FTZ = 1,
     FMZ = 2,

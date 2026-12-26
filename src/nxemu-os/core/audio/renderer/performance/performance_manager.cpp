@@ -25,7 +25,7 @@ void PerformanceManager::CreateImpl(const size_t version) {
         break;
     default:
         LOG_WARNING(Service_Audio, "Invalid PerformanceMetricsDataFormat {}, creating version 1",
-                    static_cast<u32>(version));
+                    static_cast<uint32_t>(version));
         impl = std::make_unique<
             PerformanceManagerImpl<PerformanceVersion::Version1, PerformanceFrameHeaderVersion1,
                                    PerformanceEntryVersion1, PerformanceDetailVersion1>>();
@@ -33,7 +33,7 @@ void PerformanceManager::CreateImpl(const size_t version) {
     }
 }
 
-void PerformanceManager::Initialize(std::span<u8> workbuffer, const u64 workbuffer_size,
+void PerformanceManager::Initialize(std::span<uint8_t> workbuffer, const uint64_t workbuffer_size,
                                     const AudioRendererParameterInternal& params,
                                     const BehaviorInfo& behavior,
                                     const MemoryPoolInfo& memory_pool) {
@@ -48,16 +48,16 @@ bool PerformanceManager::IsInitialized() const {
     return false;
 }
 
-u32 PerformanceManager::CopyHistories(u8* out_buffer, u64 out_size) {
+uint32_t PerformanceManager::CopyHistories(uint8_t* out_buffer, uint64_t out_size) {
     if (impl) {
         return impl->CopyHistories(out_buffer, out_size);
     }
     return 0;
 }
 
-bool PerformanceManager::GetNextEntry(PerformanceEntryAddresses& addresses, u32** unk,
+bool PerformanceManager::GetNextEntry(PerformanceEntryAddresses& addresses, uint32_t** unk,
                                       const PerformanceSysDetailType sys_detail_type,
-                                      const s32 node_id) {
+                                      const int32_t node_id) {
     if (impl) {
         return impl->GetNextEntry(addresses, unk, sys_detail_type, node_id);
     }
@@ -65,7 +65,7 @@ bool PerformanceManager::GetNextEntry(PerformanceEntryAddresses& addresses, u32*
 }
 
 bool PerformanceManager::GetNextEntry(PerformanceEntryAddresses& addresses,
-                                      const PerformanceEntryType entry_type, const s32 node_id) {
+                                      const PerformanceEntryType entry_type, const int32_t node_id) {
     if (impl) {
         return impl->GetNextEntry(addresses, entry_type, node_id);
     }
@@ -74,28 +74,28 @@ bool PerformanceManager::GetNextEntry(PerformanceEntryAddresses& addresses,
 
 bool PerformanceManager::GetNextEntry(PerformanceEntryAddresses& addresses,
                                       const PerformanceDetailType detail_type,
-                                      const PerformanceEntryType entry_type, const s32 node_id) {
+                                      const PerformanceEntryType entry_type, const int32_t node_id) {
     if (impl) {
         return impl->GetNextEntry(addresses, detail_type, entry_type, node_id);
     }
     return false;
 }
 
-void PerformanceManager::TapFrame(const bool dsp_behind, const u32 voices_dropped,
-                                  const u64 rendering_start_tick) {
+void PerformanceManager::TapFrame(const bool dsp_behind, const uint32_t voices_dropped,
+                                  const uint64_t rendering_start_tick) {
     if (impl) {
         impl->TapFrame(dsp_behind, voices_dropped, rendering_start_tick);
     }
 }
 
-bool PerformanceManager::IsDetailTarget(const u32 target_node_id) const {
+bool PerformanceManager::IsDetailTarget(const uint32_t target_node_id) const {
     if (impl) {
         return impl->IsDetailTarget(target_node_id);
     }
     return false;
 }
 
-void PerformanceManager::SetDetailTarget(const u32 target_node_id) {
+void PerformanceManager::SetDetailTarget(const uint32_t target_node_id) {
     if (impl) {
         impl->SetDetailTarget(target_node_id);
     }
@@ -104,7 +104,7 @@ void PerformanceManager::SetDetailTarget(const u32 target_node_id) {
 template <>
 void PerformanceManagerImpl<
     PerformanceVersion::Version1, PerformanceFrameHeaderVersion1, PerformanceEntryVersion1,
-    PerformanceDetailVersion1>::Initialize(std::span<u8> workbuffer_, const u64 workbuffer_size,
+    PerformanceDetailVersion1>::Initialize(std::span<uint8_t> workbuffer_, const uint64_t workbuffer_size,
                                            const AudioRendererParameterInternal& params,
                                            const BehaviorInfo& behavior,
                                            const MemoryPoolInfo& memory_pool) {
@@ -112,9 +112,9 @@ void PerformanceManagerImpl<
     entries_per_frame = params.voices + params.effects + params.sinks + params.sub_mixes + 1;
     max_detail_count = MaxDetailEntries;
     frame_size = GetRequiredBufferSizeForPerformanceMetricsPerFrame(behavior, params);
-    const auto frame_count{static_cast<u32>(workbuffer_size / frame_size)};
+    const uint32_t frame_count{static_cast<uint32_t>(workbuffer_size / frame_size)};
     max_frames = frame_count - 1;
-    translated_buffer = memory_pool.Translate(CpuAddr(workbuffer.data()), workbuffer_size);
+    translated_buffer = memory_pool.Translate(uint64_t(workbuffer.data()), workbuffer_size);
 
     // The first frame is the "current" frame we're writing to.
     auto buffer_offset{workbuffer.data()};
@@ -126,7 +126,7 @@ void PerformanceManagerImpl<
 
     // After the current, is a ringbuffer of history frames, the current frame will be copied here
     // before a new frame is written.
-    frame_history = std::span<u8>(workbuffer.data() + frame_size, workbuffer_size - frame_size);
+    frame_history = std::span<uint8_t>(workbuffer.data() + frame_size, workbuffer_size - frame_size);
 
     // If there's room for any history frames.
     if (frame_count >= 2) {
@@ -163,9 +163,9 @@ bool PerformanceManagerImpl<PerformanceVersion::Version1, PerformanceFrameHeader
 }
 
 template <>
-u32 PerformanceManagerImpl<PerformanceVersion::Version1, PerformanceFrameHeaderVersion1,
+uint32_t PerformanceManagerImpl<PerformanceVersion::Version1, PerformanceFrameHeaderVersion1,
                            PerformanceEntryVersion1,
-                           PerformanceDetailVersion1>::CopyHistories(u8* out_buffer, u64 out_size) {
+                           PerformanceDetailVersion1>::CopyHistories(uint8_t* out_buffer, uint64_t out_size) {
     if (out_buffer == nullptr || out_size == 0 || !is_initialized) {
         return 0;
     }
@@ -176,7 +176,7 @@ u32 PerformanceManagerImpl<PerformanceVersion::Version1, PerformanceFrameHeaderV
     }
 
     PerformanceFrameHeaderVersion1* out_header{nullptr};
-    u32 out_history_size{0};
+    uint32_t out_history_size{0};
 
     while (last_output_frame_index != output_frame_index) {
         PerformanceFrameHeaderVersion1* history_header{nullptr};
@@ -208,12 +208,12 @@ u32 PerformanceManagerImpl<PerformanceVersion::Version1, PerformanceFrameHeaderV
             break;
         }
 
-        u32 out_offset{sizeof(PerformanceFrameHeaderVersion1)};
+        uint32_t out_offset{sizeof(PerformanceFrameHeaderVersion1)};
         auto out_entries{std::span<PerformanceEntryVersion1>(
             reinterpret_cast<PerformanceEntryVersion1*>(out_buffer + out_offset),
             history_header->entry_count)};
-        u32 out_entry_count{0};
-        u32 total_processing_time{0};
+        uint32_t out_entry_count{0};
+        uint32_t total_processing_time{0};
         for (auto& history_entry : history_entries) {
             if (history_entry.processed_time > 0 || history_entry.start_time > 0) {
                 out_entries[out_entry_count++] = history_entry;
@@ -221,18 +221,18 @@ u32 PerformanceManagerImpl<PerformanceVersion::Version1, PerformanceFrameHeaderV
             }
         }
 
-        out_offset += static_cast<u32>(out_entry_count * sizeof(PerformanceEntryVersion1));
+        out_offset += static_cast<uint32_t>(out_entry_count * sizeof(PerformanceEntryVersion1));
         auto out_details{std::span<PerformanceDetailVersion1>(
             reinterpret_cast<PerformanceDetailVersion1*>(out_buffer + out_offset),
             history_header->detail_count)};
-        u32 out_detail_count{0};
+        uint32_t out_detail_count{0};
         for (auto& history_detail : history_details) {
             if (history_detail.processed_time > 0 || history_detail.start_time > 0) {
                 out_details[out_detail_count++] = history_detail;
             }
         }
 
-        out_offset += static_cast<u32>(out_detail_count * sizeof(PerformanceDetailVersion1));
+        out_offset += static_cast<uint32_t>(out_detail_count * sizeof(PerformanceDetailVersion1));
         out_header = reinterpret_cast<PerformanceFrameHeaderVersion1*>(out_buffer);
         out_header->magic = Common::MakeMagic('P', 'E', 'R', 'F');
         out_header->entry_count = out_entry_count;
@@ -260,9 +260,9 @@ u32 PerformanceManagerImpl<PerformanceVersion::Version1, PerformanceFrameHeaderV
 template <>
 bool PerformanceManagerImpl<PerformanceVersion::Version1, PerformanceFrameHeaderVersion1,
                             PerformanceEntryVersion1, PerformanceDetailVersion1>::
-    GetNextEntry([[maybe_unused]] PerformanceEntryAddresses& addresses, [[maybe_unused]] u32** unk,
+    GetNextEntry([[maybe_unused]] PerformanceEntryAddresses& addresses, [[maybe_unused]] uint32_t** unk,
                  [[maybe_unused]] PerformanceSysDetailType sys_detail_type,
-                 [[maybe_unused]] s32 node_id) {
+                 [[maybe_unused]] int32_t node_id) {
     return false;
 }
 
@@ -271,19 +271,19 @@ bool PerformanceManagerImpl<
     PerformanceVersion::Version1, PerformanceFrameHeaderVersion1, PerformanceEntryVersion1,
     PerformanceDetailVersion1>::GetNextEntry(PerformanceEntryAddresses& addresses,
                                              const PerformanceEntryType entry_type,
-                                             const s32 node_id) {
+                                             const int32_t node_id) {
     if (!is_initialized || entry_count >= entry_buffer.size()) {
         return false;
     }
 
     addresses.translated_address = translated_buffer;
-    addresses.header_entry_count_offset = CpuAddr(frame_header) - CpuAddr(workbuffer.data()) +
+    addresses.header_entry_count_offset = uint64_t(frame_header) - uint64_t(workbuffer.data()) +
                                           offsetof(PerformanceFrameHeaderVersion1, entry_count);
 
     auto entry{&entry_buffer[entry_count++]};
-    addresses.entry_start_time_offset = CpuAddr(entry) - CpuAddr(workbuffer.data()) +
+    addresses.entry_start_time_offset = uint64_t(entry) - uint64_t(workbuffer.data()) +
                                         offsetof(PerformanceEntryVersion1, start_time);
-    addresses.entry_processed_time_offset = CpuAddr(entry) - CpuAddr(workbuffer.data()) +
+    addresses.entry_processed_time_offset = uint64_t(entry) - uint64_t(workbuffer.data()) +
                                             offsetof(PerformanceEntryVersion1, processed_time);
 
     std::memset(entry, 0, sizeof(PerformanceEntryVersion1));
@@ -298,7 +298,7 @@ bool PerformanceManagerImpl<
     PerformanceDetailVersion1>::GetNextEntry(PerformanceEntryAddresses& addresses,
                                              const PerformanceDetailType detail_type,
                                              const PerformanceEntryType entry_type,
-                                             const s32 node_id) {
+                                             const int32_t node_id) {
     if (!is_initialized || detail_count >= max_detail_count) {
         return false;
     }
@@ -306,11 +306,11 @@ bool PerformanceManagerImpl<
     auto detail{&detail_buffer[detail_count++]};
 
     addresses.translated_address = translated_buffer;
-    addresses.header_entry_count_offset = CpuAddr(frame_header) - CpuAddr(workbuffer.data()) +
+    addresses.header_entry_count_offset = uint64_t(frame_header) - uint64_t(workbuffer.data()) +
                                           offsetof(PerformanceFrameHeaderVersion1, detail_count);
-    addresses.entry_start_time_offset = CpuAddr(detail) - CpuAddr(workbuffer.data()) +
+    addresses.entry_start_time_offset = uint64_t(detail) - uint64_t(workbuffer.data()) +
                                         offsetof(PerformanceDetailVersion1, start_time);
-    addresses.entry_processed_time_offset = CpuAddr(detail) - CpuAddr(workbuffer.data()) +
+    addresses.entry_processed_time_offset = uint64_t(detail) - uint64_t(workbuffer.data()) +
                                             offsetof(PerformanceDetailVersion1, processed_time);
 
     std::memset(detail, 0, sizeof(PerformanceDetailVersion1));
@@ -324,8 +324,8 @@ template <>
 void PerformanceManagerImpl<
     PerformanceVersion::Version1, PerformanceFrameHeaderVersion1, PerformanceEntryVersion1,
     PerformanceDetailVersion1>::TapFrame([[maybe_unused]] bool dsp_behind,
-                                         [[maybe_unused]] u32 voices_dropped,
-                                         [[maybe_unused]] u64 rendering_start_tick) {
+                                         [[maybe_unused]] uint32_t voices_dropped,
+                                         [[maybe_unused]] uint64_t rendering_start_tick) {
     if (!is_initialized) {
         return;
     }
@@ -349,21 +349,21 @@ void PerformanceManagerImpl<
 template <>
 bool PerformanceManagerImpl<
     PerformanceVersion::Version1, PerformanceFrameHeaderVersion1, PerformanceEntryVersion1,
-    PerformanceDetailVersion1>::IsDetailTarget(const u32 target_node_id_) const {
+    PerformanceDetailVersion1>::IsDetailTarget(const uint32_t target_node_id_) const {
     return target_node_id == target_node_id_;
 }
 
 template <>
 void PerformanceManagerImpl<PerformanceVersion::Version1, PerformanceFrameHeaderVersion1,
                             PerformanceEntryVersion1,
-                            PerformanceDetailVersion1>::SetDetailTarget(const u32 target_node_id_) {
+                            PerformanceDetailVersion1>::SetDetailTarget(const uint32_t target_node_id_) {
     target_node_id = target_node_id_;
 }
 
 template <>
 void PerformanceManagerImpl<
     PerformanceVersion::Version2, PerformanceFrameHeaderVersion2, PerformanceEntryVersion2,
-    PerformanceDetailVersion2>::Initialize(std::span<u8> workbuffer_, const u64 workbuffer_size,
+    PerformanceDetailVersion2>::Initialize(std::span<uint8_t> workbuffer_, const uint64_t workbuffer_size,
                                            const AudioRendererParameterInternal& params,
                                            const BehaviorInfo& behavior,
                                            const MemoryPoolInfo& memory_pool) {
@@ -371,9 +371,9 @@ void PerformanceManagerImpl<
     entries_per_frame = params.voices + params.effects + params.sinks + params.sub_mixes + 1;
     max_detail_count = MaxDetailEntries;
     frame_size = GetRequiredBufferSizeForPerformanceMetricsPerFrame(behavior, params);
-    const auto frame_count{static_cast<u32>(workbuffer_size / frame_size)};
+    const uint32_t frame_count{static_cast<uint32_t>(workbuffer_size / frame_size)};
     max_frames = frame_count - 1;
-    translated_buffer = memory_pool.Translate(CpuAddr(workbuffer.data()), workbuffer_size);
+    translated_buffer = memory_pool.Translate(uint64_t(workbuffer.data()), workbuffer_size);
 
     // The first frame is the "current" frame we're writing to.
     auto buffer_offset{workbuffer.data()};
@@ -385,7 +385,7 @@ void PerformanceManagerImpl<
 
     // After the current, is a ringbuffer of history frames, the current frame will be copied here
     // before a new frame is written.
-    frame_history = std::span<u8>(workbuffer.data() + frame_size, workbuffer_size - frame_size);
+    frame_history = std::span<uint8_t>(workbuffer.data() + frame_size, workbuffer_size - frame_size);
 
     // If there's room for any history frames.
     if (frame_count >= 2) {
@@ -422,9 +422,9 @@ bool PerformanceManagerImpl<PerformanceVersion::Version2, PerformanceFrameHeader
 }
 
 template <>
-u32 PerformanceManagerImpl<PerformanceVersion::Version2, PerformanceFrameHeaderVersion2,
+uint32_t PerformanceManagerImpl<PerformanceVersion::Version2, PerformanceFrameHeaderVersion2,
                            PerformanceEntryVersion2,
-                           PerformanceDetailVersion2>::CopyHistories(u8* out_buffer, u64 out_size) {
+                           PerformanceDetailVersion2>::CopyHistories(uint8_t* out_buffer, uint64_t out_size) {
     if (out_buffer == nullptr || out_size == 0 || !is_initialized) {
         return 0;
     }
@@ -435,7 +435,7 @@ u32 PerformanceManagerImpl<PerformanceVersion::Version2, PerformanceFrameHeaderV
     }
 
     PerformanceFrameHeaderVersion2* out_header{nullptr};
-    u32 out_history_size{0};
+    uint32_t out_history_size{0};
 
     while (last_output_frame_index != output_frame_index) {
         PerformanceFrameHeaderVersion2* history_header{nullptr};
@@ -467,12 +467,12 @@ u32 PerformanceManagerImpl<PerformanceVersion::Version2, PerformanceFrameHeaderV
             break;
         }
 
-        u32 out_offset{sizeof(PerformanceFrameHeaderVersion2)};
+        uint32_t out_offset{sizeof(PerformanceFrameHeaderVersion2)};
         auto out_entries{std::span<PerformanceEntryVersion2>(
             reinterpret_cast<PerformanceEntryVersion2*>(out_buffer + out_offset),
             history_header->entry_count)};
-        u32 out_entry_count{0};
-        u32 total_processing_time{0};
+        uint32_t out_entry_count{0};
+        uint32_t total_processing_time{0};
         for (auto& history_entry : history_entries) {
             if (history_entry.processed_time > 0 || history_entry.start_time > 0) {
                 out_entries[out_entry_count++] = history_entry;
@@ -480,18 +480,18 @@ u32 PerformanceManagerImpl<PerformanceVersion::Version2, PerformanceFrameHeaderV
             }
         }
 
-        out_offset += static_cast<u32>(out_entry_count * sizeof(PerformanceEntryVersion2));
+        out_offset += static_cast<uint32_t>(out_entry_count * sizeof(PerformanceEntryVersion2));
         auto out_details{std::span<PerformanceDetailVersion2>(
             reinterpret_cast<PerformanceDetailVersion2*>(out_buffer + out_offset),
             history_header->detail_count)};
-        u32 out_detail_count{0};
+        uint32_t out_detail_count{0};
         for (auto& history_detail : history_details) {
             if (history_detail.processed_time > 0 || history_detail.start_time > 0) {
                 out_details[out_detail_count++] = history_detail;
             }
         }
 
-        out_offset += static_cast<u32>(out_detail_count * sizeof(PerformanceDetailVersion2));
+        out_offset += static_cast<uint32_t>(out_detail_count * sizeof(PerformanceDetailVersion2));
         out_header = reinterpret_cast<PerformanceFrameHeaderVersion2*>(out_buffer);
         out_header->magic = Common::MakeMagic('P', 'E', 'R', 'F');
         out_header->entry_count = out_entry_count;
@@ -522,9 +522,9 @@ u32 PerformanceManagerImpl<PerformanceVersion::Version2, PerformanceFrameHeaderV
 template <>
 bool PerformanceManagerImpl<
     PerformanceVersion::Version2, PerformanceFrameHeaderVersion2, PerformanceEntryVersion2,
-    PerformanceDetailVersion2>::GetNextEntry(PerformanceEntryAddresses& addresses, u32** unk,
+    PerformanceDetailVersion2>::GetNextEntry(PerformanceEntryAddresses& addresses, uint32_t** unk,
                                              const PerformanceSysDetailType sys_detail_type,
-                                             const s32 node_id) {
+                                             const int32_t node_id) {
     if (!is_initialized || detail_count >= max_detail_count) {
         return false;
     }
@@ -532,11 +532,11 @@ bool PerformanceManagerImpl<
     auto detail{&detail_buffer[detail_count++]};
 
     addresses.translated_address = translated_buffer;
-    addresses.header_entry_count_offset = CpuAddr(frame_header) - CpuAddr(workbuffer.data()) +
+    addresses.header_entry_count_offset = uint64_t(frame_header) - uint64_t(workbuffer.data()) +
                                           offsetof(PerformanceFrameHeaderVersion2, detail_count);
-    addresses.entry_start_time_offset = CpuAddr(detail) - CpuAddr(workbuffer.data()) +
+    addresses.entry_start_time_offset = uint64_t(detail) - uint64_t(workbuffer.data()) +
                                         offsetof(PerformanceDetailVersion2, start_time);
-    addresses.entry_processed_time_offset = CpuAddr(detail) - CpuAddr(workbuffer.data()) +
+    addresses.entry_processed_time_offset = uint64_t(detail) - uint64_t(workbuffer.data()) +
                                             offsetof(PerformanceDetailVersion2, processed_time);
 
     std::memset(detail, 0, sizeof(PerformanceDetailVersion2));
@@ -554,7 +554,7 @@ bool PerformanceManagerImpl<
     PerformanceVersion::Version2, PerformanceFrameHeaderVersion2, PerformanceEntryVersion2,
     PerformanceDetailVersion2>::GetNextEntry(PerformanceEntryAddresses& addresses,
                                              const PerformanceEntryType entry_type,
-                                             const s32 node_id) {
+                                             const int32_t node_id) {
     if (!is_initialized || entry_count >= entry_buffer.size()) {
         return false;
     }
@@ -562,11 +562,11 @@ bool PerformanceManagerImpl<
     auto entry{&entry_buffer[entry_count++]};
 
     addresses.translated_address = translated_buffer;
-    addresses.header_entry_count_offset = CpuAddr(frame_header) - CpuAddr(workbuffer.data()) +
+    addresses.header_entry_count_offset = uint64_t(frame_header) - uint64_t(workbuffer.data()) +
                                           offsetof(PerformanceFrameHeaderVersion2, entry_count);
-    addresses.entry_start_time_offset = CpuAddr(entry) - CpuAddr(workbuffer.data()) +
+    addresses.entry_start_time_offset = uint64_t(entry) - uint64_t(workbuffer.data()) +
                                         offsetof(PerformanceEntryVersion2, start_time);
-    addresses.entry_processed_time_offset = CpuAddr(entry) - CpuAddr(workbuffer.data()) +
+    addresses.entry_processed_time_offset = uint64_t(entry) - uint64_t(workbuffer.data()) +
                                             offsetof(PerformanceEntryVersion2, processed_time);
 
     std::memset(entry, 0, sizeof(PerformanceEntryVersion2));
@@ -581,7 +581,7 @@ bool PerformanceManagerImpl<
     PerformanceDetailVersion2>::GetNextEntry(PerformanceEntryAddresses& addresses,
                                              const PerformanceDetailType detail_type,
                                              const PerformanceEntryType entry_type,
-                                             const s32 node_id) {
+                                             const int32_t node_id) {
     if (!is_initialized || detail_count >= max_detail_count) {
         return false;
     }
@@ -589,11 +589,11 @@ bool PerformanceManagerImpl<
     auto detail{&detail_buffer[detail_count++]};
 
     addresses.translated_address = translated_buffer;
-    addresses.header_entry_count_offset = CpuAddr(frame_header) - CpuAddr(workbuffer.data()) +
+    addresses.header_entry_count_offset = uint64_t(frame_header) - uint64_t(workbuffer.data()) +
                                           offsetof(PerformanceFrameHeaderVersion2, detail_count);
-    addresses.entry_start_time_offset = CpuAddr(detail) - CpuAddr(workbuffer.data()) +
+    addresses.entry_start_time_offset = uint64_t(detail) - uint64_t(workbuffer.data()) +
                                         offsetof(PerformanceDetailVersion2, start_time);
-    addresses.entry_processed_time_offset = CpuAddr(detail) - CpuAddr(workbuffer.data()) +
+    addresses.entry_processed_time_offset = uint64_t(detail) - uint64_t(workbuffer.data()) +
                                             offsetof(PerformanceDetailVersion2, processed_time);
 
     std::memset(detail, 0, sizeof(PerformanceDetailVersion2));
@@ -607,8 +607,8 @@ template <>
 void PerformanceManagerImpl<PerformanceVersion::Version2, PerformanceFrameHeaderVersion2,
                             PerformanceEntryVersion2,
                             PerformanceDetailVersion2>::TapFrame(const bool dsp_behind,
-                                                                 const u32 voices_dropped,
-                                                                 const u64 rendering_start_tick) {
+                                                                 const uint32_t voices_dropped,
+                                                                 const uint64_t rendering_start_tick) {
     if (!is_initialized) {
         return;
     }
@@ -635,14 +635,14 @@ void PerformanceManagerImpl<PerformanceVersion::Version2, PerformanceFrameHeader
 template <>
 bool PerformanceManagerImpl<
     PerformanceVersion::Version2, PerformanceFrameHeaderVersion2, PerformanceEntryVersion2,
-    PerformanceDetailVersion2>::IsDetailTarget(const u32 target_node_id_) const {
+    PerformanceDetailVersion2>::IsDetailTarget(const uint32_t target_node_id_) const {
     return target_node_id == target_node_id_;
 }
 
 template <>
 void PerformanceManagerImpl<PerformanceVersion::Version2, PerformanceFrameHeaderVersion2,
                             PerformanceEntryVersion2,
-                            PerformanceDetailVersion2>::SetDetailTarget(const u32 target_node_id_) {
+                            PerformanceDetailVersion2>::SetDetailTarget(const uint32_t target_node_id_) {
     target_node_id = target_node_id_;
 }
 

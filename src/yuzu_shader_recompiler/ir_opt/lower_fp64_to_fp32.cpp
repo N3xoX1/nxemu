@@ -10,7 +10,7 @@ namespace Shader::Optimization {
 namespace {
 
 // A double's exponent bias less a float's
-constexpr u32 ExponentBiasDifference = 1023 - 127;
+constexpr uint32_t ExponentBiasDifference = 1023 - 127;
 
 // Truncates the mantissa. A value beyond the largest float becomes an infinity, and one below the
 // smallest normal float (a double denormal included) a zero, keeping the sign; a NaN stays a NaN.
@@ -200,7 +200,7 @@ void Lower(IR::Block& block, IR::Inst& inst) {
         for (size_t arg = 0; arg < inst.NumArgs(); ++arg) {
             const IR::Value value{inst.Arg(arg)};
             if (value.IsImmediate() && value.Type() == IR::Type::F64) {
-                inst.SetArg(arg, IR::Value{static_cast<f32>(value.F64())});
+                inst.SetArg(arg, IR::Value{static_cast<float>(value.F64())});
             }
         }
         break;

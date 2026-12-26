@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 
 #include "common/alignment.h"
+#include "yuzu_video_core/address_types.h"
 #include "yuzu_video_core/control/channel_state.h"
 #include "yuzu_video_core/host1x/host1x.h"
 #include "yuzu_video_core/memory_manager.h"
@@ -23,7 +24,7 @@ bool AccelerateDMA::BufferClear(const VideoCommon::IR::BufferClearCommand& comma
 RasterizerNull::RasterizerNull(Tegra::GPU& gpu) : m_gpu{gpu} {}
 RasterizerNull::~RasterizerNull() = default;
 
-void RasterizerNull::Draw(bool is_indexed, u32 instance_count) {}
+void RasterizerNull::Draw(bool is_indexed, uint32_t instance_count) {}
 void RasterizerNull::DrawTexture(const VideoCommon::IR::DrawTextureCommand&) {}
 void RasterizerNull::Clear(const VideoCommon::IR::ClearCommand&) {}
 void RasterizerNull::DispatchCompute(const VideoCommon::IR::ComputeCommand&) {}
@@ -34,27 +35,27 @@ void RasterizerNull::Query(const VideoCommon::IR::QueryCommand& command) {
         return;
     }
     if (True(flags & VideoCommon::QueryPropertiesFlags::HasTimeout)) {
-        u64 ticks = m_gpu.GetTicks();
-        gpu_memory->Write<u64>(gpu_addr + 8, ticks);
-        gpu_memory->Write<u64>(gpu_addr, static_cast<u64>(payload));
+        uint64_t ticks = m_gpu.GetTicks();
+        gpu_memory->Write<uint64_t>(gpu_addr + 8, ticks);
+        gpu_memory->Write<uint64_t>(gpu_addr, static_cast<uint64_t>(payload));
     } else {
-        gpu_memory->Write<u32>(gpu_addr, payload);
+        gpu_memory->Write<uint32_t>(gpu_addr, payload);
     }
 }
-void RasterizerNull::BindGraphicsUniformBuffer(size_t stage, u32 index, GPUVAddr gpu_addr,
-                                               u32 size) {}
-void RasterizerNull::DisableGraphicsUniformBuffer(size_t stage, u32 index) {}
+void RasterizerNull::BindGraphicsUniformBuffer(size_t stage, uint32_t index, GPUVAddr gpu_addr,
+                                               uint32_t size) {}
+void RasterizerNull::DisableGraphicsUniformBuffer(size_t stage, uint32_t index) {}
 void RasterizerNull::FlushAll() {}
-void RasterizerNull::FlushRegion(DAddr addr, u64 size, VideoCommon::CacheType) {}
-bool RasterizerNull::MustFlushRegion(DAddr addr, u64 size, VideoCommon::CacheType) {
+void RasterizerNull::FlushRegion(DAddr addr, uint64_t size, VideoCommon::CacheType) {}
+bool RasterizerNull::MustFlushRegion(DAddr addr, uint64_t size, VideoCommon::CacheType) {
     return false;
 }
-void RasterizerNull::InvalidateRegion(DAddr addr, u64 size, VideoCommon::CacheType) {}
-bool RasterizerNull::OnCPUWrite(PAddr addr, u64 size) {
+void RasterizerNull::InvalidateRegion(DAddr addr, uint64_t size, VideoCommon::CacheType) {}
+bool RasterizerNull::OnCPUWrite(DAddr addr, uint64_t size) {
     return false;
 }
-void RasterizerNull::OnCacheInvalidation(PAddr addr, u64 size) {}
-RasterizerDownloadArea RasterizerNull::GetFlushArea(PAddr addr, u64 size) {
+void RasterizerNull::OnCacheInvalidation(DAddr addr, uint64_t size) {}
+RasterizerDownloadArea RasterizerNull::GetFlushArea(DAddr addr, uint64_t size) {
     RasterizerDownloadArea new_area{
         .startAddress = Common::AlignDown(addr, Core::DEVICE_PAGESIZE),
         .endAddress = Common::AlignUp(addr + size, Core::DEVICE_PAGESIZE),
@@ -63,8 +64,8 @@ RasterizerDownloadArea RasterizerNull::GetFlushArea(PAddr addr, u64 size) {
     return new_area;
 }
 void RasterizerNull::InvalidateGPUCache() {}
-void RasterizerNull::UnmapMemory(DAddr addr, u64 size) {}
-void RasterizerNull::ModifyGPUMemory(size_t as_id, GPUVAddr addr, u64 size, bool preserve_contents) {}
+void RasterizerNull::UnmapMemory(DAddr addr, uint64_t size) {}
+void RasterizerNull::ModifyGPUMemory(size_t as_id, GPUVAddr addr, uint64_t size, bool preserve_contents) {}
 void RasterizerNull::SignalFence(std::function<void()>&& func) {
     func();
 }
@@ -75,12 +76,12 @@ void RasterizerNull::WaitForFence() {}
 void RasterizerNull::SyncOperation(std::function<void()>&& func) {
     func();
 }
-void RasterizerNull::SignalSyncPoint(u32 value) {
+void RasterizerNull::SignalSyncPoint(uint32_t value) {
     Tegra::Host1x::SyncpointManager& syncpoint_manager = m_gpu.Host1x().GetSyncpointManager();
     syncpoint_manager.IncrementGuest(value);
     syncpoint_manager.IncrementHost(value);
 }
-void RasterizerNull::SignalSyncPointPassedAtDecode(u32 value) {
+void RasterizerNull::SignalSyncPointPassedAtDecode(uint32_t value) {
     Tegra::Host1x::SyncpointManager& syncpoint_manager = m_gpu.Host1x().GetSyncpointManager();
     syncpoint_manager.IncrementGuest(value);
     syncpoint_manager.IncrementCompleted(value);
@@ -101,8 +102,8 @@ bool RasterizerNull::AccelerateSurfaceCopy(const VideoCommon::IR::BlitSurface& s
     return true;
 }
 void RasterizerNull::AccelerateInlineToMemory(GPUVAddr address, size_t copy_size,
-                                              std::span<const u8> memory) {}
-void RasterizerNull::LoadDiskResources(u64 title_id, std::stop_token stop_loading,
+                                              std::span<const uint8_t> memory) {}
+void RasterizerNull::LoadDiskResources(uint64_t title_id, std::stop_token stop_loading,
                                        const VideoCore::DiskResourceLoadCallback& callback, [[maybe_unused]] std::string_view content_identity, [[maybe_unused]] std::string_view game_path, [[maybe_unused]] std::string_view game_context, [[maybe_unused]] VideoCore::ShaderImportRequest* import) {}
 void RasterizerNull::InitializeChannel(Tegra::Control::ChannelState& channel) {
     CreateChannel(channel);
@@ -110,7 +111,7 @@ void RasterizerNull::InitializeChannel(Tegra::Control::ChannelState& channel) {
 void RasterizerNull::BindChannel(Tegra::Control::ChannelState& channel) {
     BindToChannel(channel.bind_id);
 }
-void RasterizerNull::ReleaseChannel(s32 channel_id) {
+void RasterizerNull::ReleaseChannel(int32_t channel_id) {
     EraseChannel(channel_id);
 }
 

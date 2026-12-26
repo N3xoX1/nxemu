@@ -6,7 +6,7 @@
 #include <memory>
 #include <mutex>
 
-#include "yuzu_common/common_types.h"
+#include <cstdint>
 #include "core/hle/result.h"
 
 namespace Service::HID {
@@ -19,7 +19,7 @@ public:
     ~Gesture();
 
     Result Activate();
-    Result Activate(u64 aruid, u32 basic_gesture_id);
+    Result Activate(uint64_t aruid, uint32_t basic_gesture_id);
 
     Result Deactivate();
 

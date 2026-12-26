@@ -4,7 +4,7 @@
 #include <mutex>
 
 #include "common/range_sets.h"
-#include "yuzu_common/common_types.h"
+#include <cstdint>
 #include "common/range_sets.inc"
 #include "core/hle/service/nvdrv/core/heap_mapper.h"
 #include <nxemu-module-spec/video.h>
@@ -15,13 +15,13 @@ struct HeapMapper::HeapMapperInternal {
     HeapMapperInternal(IVideo & video_) : video{video_} {}
     ~HeapMapperInternal() = default;
 
-    Common::RangeSet<VAddr> m_temporary_set;
-    Common::OverlapRangeSet<VAddr> m_mapped_ranges;
+    Common::RangeSet<uint64_t> m_temporary_set;
+    Common::OverlapRangeSet<uint64_t> m_mapped_ranges;
     IVideo & video;
     std::mutex m_guard;
 };
 
-HeapMapper::HeapMapper(VAddr start_vaddress, DAddr start_daddress, size_t size, Core::Asid asid, IVideo & video) : 
+HeapMapper::HeapMapper(uint64_t start_vaddress, uint64_t start_daddress, size_t size, Core::Asid asid, IVideo & video) : 
     m_vaddress{start_vaddress}, 
     m_daddress{start_daddress}, 
     m_size{size}, 
@@ -32,14 +32,14 @@ HeapMapper::HeapMapper(VAddr start_vaddress, DAddr start_daddress, size_t size, 
 
 HeapMapper::~HeapMapper() {
     // Unmap whatever has been mapped.
-    m_internal->m_mapped_ranges.ForEach([this](VAddr start_addr, VAddr end_addr, s32 count) {
+    m_internal->m_mapped_ranges.ForEach([this](uint64_t start_addr, uint64_t end_addr, int32_t count) {
         const size_t sub_size = end_addr - start_addr;
         const size_t offset = start_addr - m_vaddress;
         m_internal->video.Host1xMemoryUnmap(m_daddress + offset, sub_size);
     });
 }
 
-DAddr HeapMapper::Map(VAddr start, size_t size) {
+uint64_t HeapMapper::Map(uint64_t start, size_t size) {
     std::scoped_lock lk(m_internal->m_guard);
     // Add the mapping range to a temporary range set.
     m_internal->m_temporary_set.Clear();
@@ -47,12 +47,12 @@ DAddr HeapMapper::Map(VAddr start, size_t size) {
 
     // Remove anything that's already mapped from the temporary range set.
     m_internal->m_mapped_ranges.ForEachInRange(
-        start, size, [this](VAddr start_addr, VAddr end_addr, s32) {
+        start, size, [this](uint64_t start_addr, uint64_t end_addr, int32_t) {
             m_internal->m_temporary_set.Subtract(start_addr, end_addr - start_addr);
         });
 
     // Map anything that has not been mapped yet.
-    m_internal->m_temporary_set.ForEach([this](VAddr start_addr, VAddr end_addr) {
+    m_internal->m_temporary_set.ForEach([this](uint64_t start_addr, uint64_t end_addr) {
         const size_t sub_size = end_addr - start_addr;
         const size_t offset = start_addr - m_vaddress;
         m_internal->video.Host1xMemoryMap(m_daddress + offset, m_vaddress + offset, sub_size, m_asid.id, false);
@@ -61,14 +61,14 @@ DAddr HeapMapper::Map(VAddr start, size_t size) {
     // Add the mapping range to the split map, to register the map and overlaps.
     m_internal->m_mapped_ranges.Add(start, size);
     m_internal->m_temporary_set.Clear();
-    return m_daddress + static_cast<DAddr>(start - m_vaddress);
+    return m_daddress + static_cast<uint64_t>(start - m_vaddress);
 }
 
-void HeapMapper::Unmap(VAddr start, size_t size) {
+void HeapMapper::Unmap(uint64_t start, size_t size) {
     std::scoped_lock lk(m_internal->m_guard);
 
     // Just subtract the range and whatever is deleted, unmap it.
-    m_internal->m_mapped_ranges.Subtract(start, size, [this](VAddr start_addr, VAddr end_addr) {
+    m_internal->m_mapped_ranges.Subtract(start, size, [this](uint64_t start_addr, uint64_t end_addr) {
         const size_t sub_size = end_addr - start_addr;
         const size_t offset = start_addr - m_vaddress;
         m_internal->video.Host1xMemoryUnmap(m_daddress + offset, sub_size);

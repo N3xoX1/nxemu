@@ -14,7 +14,8 @@
 
 #include <nxemu-module-spec/operating_system.h>
 #include <nxemu-module-spec/cpu.h>
-#include "yuzu_common/common_types.h"
+#include <array>
+#include <cstdint>
 
 enum class StorageId : uint8_t;
 
@@ -123,7 +124,7 @@ class SpeedLimiter;
 class TelemetrySession;
 
 /// Enumeration representing the return values of the System Initialize and Load process.
-enum class SystemResultStatus : u32 {
+enum class SystemResultStatus : uint32_t {
     Success,             ///< Succeeded
     ErrorNotInitialized, ///< Error trying to use core prior to initialization
     ErrorGetLoader,      ///< Error finding the correct application loader
@@ -138,7 +139,7 @@ class System :
     public ICoreSystem
 {
 public:
-    using CurrentBuildProcessID = std::array<u8, 0x20>;
+    using CurrentBuildProcessID = std::array<uint8_t, 0x20>;
 
     explicit System(ISystemModules & modules);
 
@@ -215,7 +216,7 @@ public:
     [[nodiscard]] bool IsPoweredOn() const;
 
     /// Prepare the core emulation for a reschedule
-    void PrepareReschedule(u32 core_index);
+    void PrepareReschedule(uint32_t core_index);
 
     std::span<GPUDirtyMemoryManager> GetGPUDirtyMemoryManager();
 
@@ -310,7 +311,7 @@ public:
     /// The frame step patch sets read (core/frame_step.h)
     [[nodiscard]] Core::FrameStep & FrameStep();
 
-    [[nodiscard]] u64 GetApplicationProcessProgramID() const;
+    [[nodiscard]] uint64_t GetApplicationProcessProgramID() const;
 
     /// Gets the name of the current game
     [[nodiscard]] LoaderResultStatus GetGameName(std::string& out) const;
@@ -327,11 +328,11 @@ public:
 
     void AddGlueRegistrationForProcess(Kernel::KProcess & process, uint32_t version, StorageId baseGameStorageId, StorageId updateStorageId, uint8_t * nacpData, uint32_t nacpDataLen);
 
-    bool RegisterCheatList(u64 process_id, std::vector<Memory::CheatEntry> list,
-                           const std::array<u8, 0x20> & build_id, u64 main_address, u64 main_size);
+    bool RegisterCheatList(uint64_t process_id, std::vector<Memory::CheatEntry> list,
+                           const std::array<uint8_t, 0x20> & build_id, uint64_t main_address, uint64_t main_size);
     void StartCheats();
     void VisitCheats(CheatEntryVisitor visitor, void * context);
-    bool SetCheatEnabled(u32 id, bool enabled);
+    bool SetCheatEnabled(uint32_t id, bool enabled);
 
     void SetFrontendAppletSet(Service::AM::Frontend::FrontendAppletSet && set);
 
@@ -403,9 +404,9 @@ public:
      * Gets a reference to the user channel stack.
      * It is used to transfer data between programs.
      */
-    [[nodiscard]] std::deque<std::vector<u8>> & GetUserChannel();
-    void PushGeneralChannelData(std::vector<u8>&& data);
-    bool TryPopGeneralChannel(std::vector<u8>& out_data);
+    [[nodiscard]] std::deque<std::vector<uint8_t>> & GetUserChannel();
+    void PushGeneralChannelData(std::vector<uint8_t>&& data);
+    bool TryPopGeneralChannel(std::vector<uint8_t>& out_data);
     [[nodiscard]] Service::Event& GetGeneralChannelEvent();
 
     /**

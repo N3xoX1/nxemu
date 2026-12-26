@@ -4,7 +4,7 @@
 #include "hid_core/resources/six_axis/six_axis.h"
 #include "core/core_timing.h"
 #include "nxemu-os/os_settings.h"
-#include "yuzu_common/common_types.h"
+#include <cstdint>
 #include "yuzu_common/logging/log.h"
 #include "hid_core/frontend/emulated_controller.h"
 #include "hid_core/hid_core.h"

@@ -8,7 +8,7 @@
 #include <atomic>
 #include <mutex>
 
-#include "yuzu_common/common_types.h"
+#include <cstdint>
 #include "yuzu_common/fence.h"
 #include "yuzu_common/nvdata.h"
 #include <nxemu-module-spec/base.h>
@@ -21,7 +21,7 @@ class Host1x;
 
 namespace Service::Nvidia::NvCore {
 
-enum class ChannelType : u32 {
+enum class ChannelType : uint32_t {
     MsEnc = 0,
     VIC = 1,
     GPU = 2,
@@ -48,19 +48,19 @@ public:
     /**
      * @brief Checks if the given syncpoint is both allocated and below the number of HW syncpoints
      */
-    bool IsSyncpointAllocated(u32 id) const;
+    bool IsSyncpointAllocated(uint32_t id) const;
 
     /**
      * @brief Finds a free syncpoint and reserves it
      * @return The ID of the reserved syncpoint
      */
-    u32 AllocateSyncpoint(bool client_managed);
+    uint32_t AllocateSyncpoint(bool client_managed);
 
     /**
      * @url
      * https://github.com/Jetson-TX1-AndroidTV/android_kernel_jetson_tx1_hdmi_primary/blob/8f74a72394efb871cb3f886a3de2998cd7ff2990/drivers/gpu/host1x/syncpt.c#L259
      */
-    bool HasSyncpointExpired(u32 id, u32 threshold) const;
+    bool HasSyncpointExpired(uint32_t id, uint32_t threshold) const;
 
     bool IsFenceSignalled(NvFence fence) const {
         return HasSyncpointExpired(fence.id, fence.value);
@@ -70,37 +70,37 @@ public:
      * @brief Atomically increments the maximum value of a syncpoint by the given amount
      * @return The new max value of the syncpoint
      */
-    u32 IncrementSyncpointMaxExt(u32 id, u32 amount);
+    uint32_t IncrementSyncpointMaxExt(uint32_t id, uint32_t amount);
 
-    void IncrementSyncpoint(u32 id);
-    u32 ReadSyncpointValue(u32 id);
-    u32 ReadSyncpointMaxValue(u32 id) const;
+    void IncrementSyncpoint(uint32_t id);
+    uint32_t ReadSyncpointValue(uint32_t id);
+    uint32_t ReadSyncpointMaxValue(uint32_t id) const;
 
     /**
      * @return The minimum value of the syncpoint
      */
-    u32 ReadSyncpointMinValue(u32 id);
+    uint32_t ReadSyncpointMinValue(uint32_t id);
 
     // Nonblocking check. NVDRV defers the IPC reply when a wait is required.
-    bool PollSyncpoint(u32 id, u32 threshold, u32* value = nullptr);
+    bool PollSyncpoint(uint32_t id, uint32_t threshold, uint32_t* value = nullptr);
 
     /**
      * @brief Synchronises the minimum value of the syncpoint to with the GPU
      * @return The new minimum value of the syncpoint
      */
-    u32 UpdateMin(u32 id);
+    uint32_t UpdateMin(uint32_t id);
 
     /**
      * @brief Frees the usage of a syncpoint.
      */
-    void FreeSyncpoint(u32 id);
+    void FreeSyncpoint(uint32_t id);
 
     /**
      * @return A fence that will be signalled once this syncpoint hits its maximum value
      */
-    NvFence GetSyncpointFence(u32 id);
+    NvFence GetSyncpointFence(uint32_t id);
 
-    static constexpr std::array<u32, static_cast<u32>(ChannelType::Max)> channel_syncpoints{
+    static constexpr std::array<uint32_t, static_cast<uint32_t>(ChannelType::Max)> channel_syncpoints{
         0x0,  // `MsEnc` is unimplemented
         0xC,  // `VIC`
         0x0,  // `GPU` syncpoints are allocated per-channel instead
@@ -114,17 +114,17 @@ private:
     /**
      * @note reservation_lock should be locked when calling this
      */
-    u32 ReserveSyncpoint(u32 id, bool client_managed);
+    uint32_t ReserveSyncpoint(uint32_t id, bool client_managed);
 
     /**
      * @return The ID of the first free syncpoint
      */
-    u32 FindFreeSyncpoint();
+    uint32_t FindFreeSyncpoint();
 
     struct SyncpointInfo {
-        std::atomic<u32> counter_min; //!< The least value the syncpoint can be (The value it was
+        std::atomic<uint32_t> counter_min; //!< The least value the syncpoint can be (The value it was
                                       //!< when it was last synchronized with host1x)
-        std::atomic<u32> counter_max; //!< The maximum value the syncpoint can reach according to
+        std::atomic<uint32_t> counter_max; //!< The maximum value the syncpoint can reach according to
                                       //!< the current usage
         bool interface_managed; //!< If the syncpoint is managed by a host1x client interface, a
                                 //!< client interface is a HW block that can handle host1x

@@ -5,7 +5,7 @@
 
 #include <list>
 
-#include "yuzu_common/common_types.h"
+#include <cstdint>
 #include "core/hle/kernel/k_event.h"
 #include "core/hle/service/psc/time/clocks/system_clock_core.h"
 #include "core/hle/service/psc/time/common.h"

@@ -54,28 +54,28 @@ ResourceManager::ResourceManager(Core::System& system_,
 
     // Register update callbacks
     npad_update_event = Core::Timing::CreateEvent("HID::UpdatePadCallback",
-                                                  [this](s64 time, std::chrono::nanoseconds ns_late)
+                                                  [this](int64_t time, std::chrono::nanoseconds ns_late)
                                                       -> std::optional<std::chrono::nanoseconds> {
                                                       UpdateNpad(ns_late);
                                                       return std::nullopt;
                                                   });
     default_update_event = Core::Timing::CreateEvent(
         "HID::UpdateDefaultCallback",
-        [this](s64 time,
+        [this](int64_t time,
                std::chrono::nanoseconds ns_late) -> std::optional<std::chrono::nanoseconds> {
             UpdateControllers(ns_late);
             return std::nullopt;
         });
     mouse_keyboard_update_event = Core::Timing::CreateEvent(
         "HID::UpdateMouseKeyboardCallback",
-        [this](s64 time,
+        [this](int64_t time,
                std::chrono::nanoseconds ns_late) -> std::optional<std::chrono::nanoseconds> {
             UpdateMouseKeyboard(ns_late);
             return std::nullopt;
         });
     motion_update_event = Core::Timing::CreateEvent(
         "HID::UpdateMotionCallback",
-        [this](s64 time,
+        [this](int64_t time,
                std::chrono::nanoseconds ns_late) -> std::optional<std::chrono::nanoseconds> {
             UpdateMotion(ns_late);
             return std::nullopt;
@@ -177,7 +177,7 @@ std::shared_ptr<UniquePad> ResourceManager::GetUniquePad() const {
     return unique_pad;
 }
 
-Result ResourceManager::CreateAppletResource(u64 aruid) {
+Result ResourceManager::CreateAppletResource(uint64_t aruid) {
     if (aruid == SystemAruid) {
         const auto result = RegisterCoreAppletResource();
         if (result.IsError()) {
@@ -200,7 +200,7 @@ Result ResourceManager::CreateAppletResource(u64 aruid) {
     return GetNpad()->ActivateNpadResource(aruid);
 }
 
-Result ResourceManager::CreateAppletResourceImpl(u64 aruid) {
+Result ResourceManager::CreateAppletResourceImpl(uint64_t aruid) {
     std::scoped_lock lock{shared_mutex};
     return applet_resource->CreateAppletResource(aruid);
 }
@@ -266,7 +266,7 @@ void ResourceManager::InitializeTouchScreenSampler() {
 
     touch_update_event = Core::Timing::CreateEvent(
         "HID::TouchUpdateCallback",
-        [this](s64 time,
+        [this](int64_t time,
                std::chrono::nanoseconds ns_late) -> std::optional<std::chrono::nanoseconds> {
             touch_resource->OnTouchUpdate(time);
             return std::nullopt;
@@ -300,7 +300,7 @@ Result ResourceManager::UnregisterCoreAppletResource() {
     return applet_resource->UnregisterCoreAppletResource();
 }
 
-Result ResourceManager::RegisterAppletResourceUserId(u64 aruid, bool bool_value) {
+Result ResourceManager::RegisterAppletResourceUserId(uint64_t aruid, bool bool_value) {
     std::scoped_lock lock{shared_mutex};
     auto result = applet_resource->RegisterAppletResourceUserId(aruid, bool_value);
     if (result.IsSuccess()) {
@@ -309,40 +309,40 @@ Result ResourceManager::RegisterAppletResourceUserId(u64 aruid, bool bool_value)
     return result;
 }
 
-void ResourceManager::UnregisterAppletResourceUserId(u64 aruid) {
+void ResourceManager::UnregisterAppletResourceUserId(uint64_t aruid) {
     std::scoped_lock lock{shared_mutex};
     applet_resource->UnregisterAppletResourceUserId(aruid);
     npad->UnregisterAppletResourceUserId(aruid);
     // palma->UnregisterAppletResourceUserId(aruid);
 }
 
-Result ResourceManager::GetSharedMemoryHandle(Kernel::KSharedMemory** out_handle, u64 aruid) {
+Result ResourceManager::GetSharedMemoryHandle(Kernel::KSharedMemory** out_handle, uint64_t aruid) {
     std::scoped_lock lock{shared_mutex};
     return applet_resource->GetSharedMemoryHandle(out_handle, aruid);
 }
 
-void ResourceManager::FreeAppletResourceId(u64 aruid) {
+void ResourceManager::FreeAppletResourceId(uint64_t aruid) {
     std::scoped_lock lock{shared_mutex};
     applet_resource->FreeAppletResourceId(aruid);
     npad->FreeAppletResourceId(aruid);
 }
 
-void ResourceManager::EnableInput(u64 aruid, bool is_enabled) {
+void ResourceManager::EnableInput(uint64_t aruid, bool is_enabled) {
     std::scoped_lock lock{shared_mutex};
     applet_resource->EnableInput(aruid, is_enabled);
 }
 
-void ResourceManager::EnableSixAxisSensor(u64 aruid, bool is_enabled) {
+void ResourceManager::EnableSixAxisSensor(uint64_t aruid, bool is_enabled) {
     std::scoped_lock lock{shared_mutex};
     applet_resource->EnableSixAxisSensor(aruid, is_enabled);
 }
 
-void ResourceManager::EnablePadInput(u64 aruid, bool is_enabled) {
+void ResourceManager::EnablePadInput(uint64_t aruid, bool is_enabled) {
     std::scoped_lock lock{shared_mutex};
     applet_resource->EnablePadInput(aruid, is_enabled);
 }
 
-void ResourceManager::EnableTouchScreen(u64 aruid, bool is_enabled) {
+void ResourceManager::EnableTouchScreen(uint64_t aruid, bool is_enabled) {
     std::scoped_lock lock{shared_mutex};
     applet_resource->EnableTouchScreen(aruid, is_enabled);
 }
@@ -367,7 +367,7 @@ NpadGcVibrationDevice* ResourceManager::GetGcVibrationDevice(
     return npad->GetGcVibrationDevice(handle);
 }
 
-Result ResourceManager::SetAruidValidForVibration(u64 aruid, bool is_enabled) {
+Result ResourceManager::SetAruidValidForVibration(uint64_t aruid, bool is_enabled) {
     std::scoped_lock lock{shared_mutex};
     const bool has_changed = applet_resource->SetAruidValidForVibration(aruid, is_enabled);
 
@@ -390,7 +390,7 @@ void ResourceManager::SetForceHandheldStyleVibration(bool is_forced) {
     handheld_config->is_force_handheld_style_vibration = is_forced;
 }
 
-Result ResourceManager::IsVibrationAruidActive(u64 aruid, bool& is_active) const {
+Result ResourceManager::IsVibrationAruidActive(uint64_t aruid, bool& is_active) const {
     std::scoped_lock lock{shared_mutex};
     is_active = applet_resource->IsVibrationAruidActive(aruid);
     return ResultSuccess;
@@ -443,7 +443,7 @@ Result ResourceManager::GetVibrationDeviceInfo(Core::HID::VibrationDeviceInfo& d
     return ResultSuccess;
 }
 
-Result ResourceManager::SendVibrationValue(u64 aruid,
+Result ResourceManager::SendVibrationValue(uint64_t aruid,
                                            const Core::HID::VibrationDeviceHandle& handle,
                                            const Core::HID::VibrationValue& value) {
     bool has_active_aruid{};

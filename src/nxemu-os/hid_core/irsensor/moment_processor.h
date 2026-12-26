@@ -4,7 +4,8 @@
 #pragma once
 
 #include "common/bit_field.h"
-#include "yuzu_common/common_types.h"
+#include <array>
+#include <cstdint>
 #include "hid_core/irsensor/irs_types.h"
 #include "hid_core/irsensor/processor_base.h"
 #include "hid_core/resources/irs_ring_lifo.h"
@@ -45,22 +46,22 @@ private:
         Core::IrSensor::CameraConfig camera_config;
         Core::IrSensor::IrsRect window_of_interest;
         Core::IrSensor::MomentProcessorPreprocess preprocess;
-        u32 preprocess_intensity_threshold;
+        uint32_t preprocess_intensity_threshold;
     };
     static_assert(sizeof(MomentProcessorConfig) == 0x28,
                   "MomentProcessorConfig is an invalid size");
 
     // This is nn::irsensor::MomentStatistic
     struct MomentStatistic {
-        f32 average_intensity;
+        float average_intensity;
         Core::IrSensor::IrsCentroid centroid;
     };
     static_assert(sizeof(MomentStatistic) == 0xC, "MomentStatistic is an invalid size");
 
     // This is nn::irsensor::MomentProcessorState
     struct MomentProcessorState {
-        s64 sampling_number;
-        u64 timestamp;
+        int64_t sampling_number;
+        uint64_t timestamp;
         Core::IrSensor::CameraAmbientNoiseLevel ambient_noise_level;
         INSERT_PADDING_BYTES(4);
         std::array<MomentStatistic, Columns * Rows> statistic;
@@ -73,8 +74,8 @@ private:
     static_assert(sizeof(MomentSharedMemory) == 0xE20, "MomentSharedMemory is an invalid size");
 
     void OnControllerUpdate(ControllerTriggerType type);
-    u8 GetPixel(const std::vector<u8>& data, std::size_t x, std::size_t y) const;
-    MomentStatistic GetStatistic(const std::vector<u8>& data, std::size_t start_x,
+    uint8_t GetPixel(const std::vector<uint8_t>& data, std::size_t x, std::size_t y) const;
+    MomentStatistic GetStatistic(const std::vector<uint8_t>& data, std::size_t start_x,
                                  std::size_t start_y, std::size_t width, std::size_t height) const;
 
     MomentSharedMemory* shared_memory = nullptr;

@@ -7,7 +7,7 @@
 
 #include "core/audio/renderer/effect/effect_info_base.h"
 #include "core/audio/renderer/effect/effect_result_state.h"
-#include "yuzu_common/common_types.h"
+#include <cstdint>
 
 namespace AudioCore::Renderer {
 
@@ -21,7 +21,7 @@ public:
      * @param result_states_dsp_ - The workbuffer of result states for the DSP for this context
      * @param dsp_state_count    - The number of result states
      */
-    void Initialize(std::span<EffectInfoBase> effect_infos_, u32 effect_count_,
+    void Initialize(std::span<EffectInfoBase> effect_infos_, uint32_t effect_count_,
                     std::span<EffectResultState> result_states_cpu_,
                     std::span<EffectResultState> result_states_dsp_, size_t dsp_state_count);
 
@@ -30,27 +30,27 @@ public:
      * @param index Which effect to return
      * @return Pointer to the effect
      */
-    EffectInfoBase& GetInfo(const u32 index);
+    EffectInfoBase& GetInfo(const uint32_t index);
 
     /**
      * Get the CPU result state for a given index
      * @param index Which result to return
      * @return Pointer to the effect result state
      */
-    EffectResultState& GetResultState(const u32 index);
+    EffectResultState& GetResultState(const uint32_t index);
 
     /**
      * Get the DSP result state for a given index
      * @param index Which result to return
      * @return Pointer to the effect result state
      */
-    EffectResultState& GetDspSharedResultState(const u32 index);
+    EffectResultState& GetDspSharedResultState(const uint32_t index);
 
     /**
      * Get the number of effects in this context
      * @return The number of effects
      */
-    u32 GetCount() const;
+    uint32_t GetCount() const;
 
     /**
      * Update the CPU and DSP result states for all effects
@@ -61,7 +61,7 @@ private:
     /// Workbuffer for all of the effects
     std::span<EffectInfoBase> effect_infos{};
     /// Number of effects in the workbuffer
-    u32 effect_count{};
+    uint32_t effect_count{};
     /// Workbuffer of states for all effects, kept host-side and not directly modified, dsp states
     /// are copied here on the next render frame
     std::span<EffectResultState> result_states_cpu{};

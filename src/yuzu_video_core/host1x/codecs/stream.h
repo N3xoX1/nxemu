@@ -4,7 +4,7 @@
 #pragma once
 
 #include <vector>
-#include "yuzu_common/common_types.h"
+#include <cstdint>
 
 namespace Common {
 
@@ -27,28 +27,28 @@ public:
     Stream& operator=(Stream&&) = default;
 
     /// Reposition bitstream "cursor" to the specified offset from origin
-    void Seek(s32 offset, SeekOrigin origin);
+    void Seek(int32_t offset, SeekOrigin origin);
 
     /// Reads next byte in the stream buffer and increments position
-    u8 ReadByte();
+    uint8_t ReadByte();
 
     /// Writes byte at current position
-    void WriteByte(u8 byte);
+    void WriteByte(uint8_t byte);
 
     [[nodiscard]] std::size_t GetPosition() const {
         return position;
     }
 
-    [[nodiscard]] std::vector<u8>& GetBuffer() {
+    [[nodiscard]] std::vector<uint8_t>& GetBuffer() {
         return buffer;
     }
 
-    [[nodiscard]] const std::vector<u8>& GetBuffer() const {
+    [[nodiscard]] const std::vector<uint8_t>& GetBuffer() const {
         return buffer;
     }
 
 private:
-    std::vector<u8> buffer;
+    std::vector<uint8_t> buffer;
     std::size_t position{0};
 };
 

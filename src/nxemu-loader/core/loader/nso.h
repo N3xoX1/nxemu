@@ -14,6 +14,7 @@
 #include "core/file_sys/patch_manager.h"
 #include "core/loader/hle_zstd_patcher.h"
 #include "core/loader/loader.h"
+#include "core/loader/nvn_function_scanner.h"
 #include <nxemu-module-spec/cpu.h>
 
 namespace Loader {
@@ -86,7 +87,7 @@ public:
         return IdentifyType(file);
     }
 
-    static std::optional<VAddr> LoadModule(Systemloader & loader, ISystemModules& systemModules, const FileSys::VfsFile& nso_file, VAddr load_base, bool should_pass_arguments, bool load_into_process, std::optional<FileSys::PatchManager> pm = {}, IPatchCollection * patch_collection = nullptr, int32_t patch_index = -1, bool is_application = false, bool is_64bit = true, std::optional<HleZstdPatcher::Plan> * cached_zstd_plan = nullptr);
+    static std::optional<VAddr> LoadModule(Systemloader & loader, ISystemModules& systemModules, const FileSys::VfsFile& nso_file, VAddr load_base, bool should_pass_arguments, bool load_into_process, std::optional<FileSys::PatchManager> pm = {}, IPatchCollection * patch_collection = nullptr, int32_t patch_index = -1, bool is_application = false, bool is_64bit = true, std::optional<HleZstdPatcher::Plan> * cached_zstd_plan = nullptr, std::optional<NvnFunctionScanner::Result> * cached_nvn_functions = nullptr);
     LoadResult Load(Systemloader & loader, ISystemModules & systemModules) override;
     LoaderResultStatus ReadNSOModules(Modules& out_modules) override;
 

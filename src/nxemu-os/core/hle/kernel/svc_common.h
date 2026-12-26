@@ -3,22 +3,23 @@
 
 #pragma once
 
-#include "yuzu_common/common_types.h"
+#include <cstddef>
+#include <cstdint>
 #include "common/literals.h"
 
 namespace Kernel {
-using Handle = u32;
+using Handle = uint32_t;
 }
 
 namespace Kernel::Svc {
 
 using namespace Common::Literals;
 
-constexpr inline s32 ArgumentHandleCountMax = 0x40;
+constexpr inline int32_t ArgumentHandleCountMax = 0x40;
 
-constexpr inline u32 HandleWaitMask = 1u << 30;
+constexpr inline uint32_t HandleWaitMask = 1u << 30;
 
-constexpr inline s64 WaitInfinite = -1;
+constexpr inline int64_t WaitInfinite = -1;
 
 constexpr inline std::size_t HeapSizeAlignment = 2_MiB;
 

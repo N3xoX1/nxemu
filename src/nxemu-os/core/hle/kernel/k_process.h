@@ -59,14 +59,14 @@ class KProcess final :
 public:
     enum class State
     {
-        Created = static_cast<u32>(Svc::ProcessState::Created),
-        CreatedAttached = static_cast<u32>(Svc::ProcessState::CreatedAttached),
-        Running = static_cast<u32>(Svc::ProcessState::Running),
-        Crashed = static_cast<u32>(Svc::ProcessState::Crashed),
-        RunningAttached = static_cast<u32>(Svc::ProcessState::RunningAttached),
-        Terminating = static_cast<u32>(Svc::ProcessState::Terminating),
-        Terminated = static_cast<u32>(Svc::ProcessState::Terminated),
-        DebugBreak = static_cast<u32>(Svc::ProcessState::DebugBreak),
+        Created = static_cast<uint32_t>(Svc::ProcessState::Created),
+        CreatedAttached = static_cast<uint32_t>(Svc::ProcessState::CreatedAttached),
+        Running = static_cast<uint32_t>(Svc::ProcessState::Running),
+        Crashed = static_cast<uint32_t>(Svc::ProcessState::Crashed),
+        RunningAttached = static_cast<uint32_t>(Svc::ProcessState::RunningAttached),
+        Terminating = static_cast<uint32_t>(Svc::ProcessState::Terminating),
+        Terminated = static_cast<uint32_t>(Svc::ProcessState::Terminated),
+        DebugBreak = static_cast<uint32_t>(Svc::ProcessState::DebugBreak),
     };
 
     using ThreadList = Common::IntrusiveListMemberTraits<&KThread::m_process_list_node>::ListType;
@@ -74,11 +74,11 @@ public:
     static constexpr size_t AslrAlignment = 2_MiB;
 
 public:
-    static constexpr u64 InitialProcessIdMin = 1;
-    static constexpr u64 InitialProcessIdMax = 0x50;
+    static constexpr uint64_t InitialProcessIdMin = 1;
+    static constexpr uint64_t InitialProcessIdMax = 0x50;
 
-    static constexpr u64 ProcessIdMin = InitialProcessIdMax + 1;
-    static constexpr u64 ProcessIdMax = std::numeric_limits<u64>::max();
+    static constexpr uint64_t ProcessIdMin = InitialProcessIdMax + 1;
+    static constexpr uint64_t ProcessIdMax = std::numeric_limits<uint64_t>::max();
 
 private:
     using SharedMemoryInfoList = Common::IntrusiveListBaseTraits<KSharedMemoryInfo>::ListType;
@@ -91,7 +91,7 @@ private:
     std::atomic<size_t> m_used_kernel_memory_size{};
     TLPTree m_fully_used_tlp_tree{};
     TLPTree m_partially_used_tlp_tree{};
-    s32 m_ideal_core_id{};
+    int32_t m_ideal_core_id{};
     KResourceLimit * m_resource_limit{};
     KSystemResource * m_system_resource{};
     size_t m_memory_release_hint{};
@@ -102,25 +102,25 @@ private:
     bool m_cheat_code_stopped{};
     KConditionVariable m_cond_var;
     KAddressArbiter m_address_arbiter;
-    std::array<u64, 4> m_entropy{};
+    std::array<uint64_t, 4> m_entropy{};
     bool m_is_signaled{};
     bool m_is_initialized{};
     bool m_is_application{};
     bool m_is_default_application_system_resource{};
     bool m_is_hbl{};
     std::array<char, 13> m_name{};
-    std::atomic<u16> m_num_running_threads{};
+    std::atomic<uint16_t> m_num_running_threads{};
     Svc::CreateProcessFlag m_flags{};
     KMemoryManager::Pool m_memory_pool{};
-    std::atomic<s64> m_schedule_count{};
+    std::atomic<int64_t> m_schedule_count{};
     KCapabilities m_capabilities{};
-    u64 m_program_id{};
-    u64 m_process_id{};
+    uint64_t m_program_id{};
+    uint64_t m_process_id{};
     KProcessAddress m_code_address{};
     size_t m_code_size{};
     size_t m_main_thread_stack_size{};
     size_t m_max_process_memory{};
-    u32 m_version{};
+    uint32_t m_version{};
     KHandleTable m_handle_table;
     KProcessAddress m_plr_address{};
     KThread * m_exception_thread{};
@@ -131,43 +131,43 @@ private:
     bool m_is_handle_table_initialized{};
     std::array<std::unique_ptr<ICpuCore, CpuCoreReleaser>, Hardware::NUM_CPU_CORES> m_cpucore{};
     std::array<KThread *, Hardware::NUM_CPU_CORES> m_running_threads{};
-    std::array<u64, Hardware::NUM_CPU_CORES> m_running_thread_idle_counts{};
-    std::array<u64, Hardware::NUM_CPU_CORES> m_running_thread_switch_counts{};
+    std::array<uint64_t, Hardware::NUM_CPU_CORES> m_running_thread_idle_counts{};
+    std::array<uint64_t, Hardware::NUM_CPU_CORES> m_running_thread_switch_counts{};
     std::array<KThread *, Hardware::NUM_CPU_CORES> m_pinned_threads{};
     std::array<CpuDebugWatchpoint, Hardware::NUM_WATCHPOINTS> m_watchpoints{};
-    std::map<KProcessAddress, u64> m_debug_page_refcounts{};
-    std::atomic<s64> m_cpu_time{};
-    std::atomic<s64> m_num_process_switches{};
-    std::atomic<s64> m_num_thread_switches{};
-    std::atomic<s64> m_num_fpu_switches{};
-    std::atomic<s64> m_num_supervisor_calls{};
-    std::atomic<s64> m_num_ipc_messages{};
-    std::atomic<s64> m_num_ipc_replies{};
-    std::atomic<s64> m_num_ipc_receives{};
+    std::map<KProcessAddress, uint64_t> m_debug_page_refcounts{};
+    std::atomic<int64_t> m_cpu_time{};
+    std::atomic<int64_t> m_num_process_switches{};
+    std::atomic<int64_t> m_num_thread_switches{};
+    std::atomic<int64_t> m_num_fpu_switches{};
+    std::atomic<int64_t> m_num_supervisor_calls{};
+    std::atomic<int64_t> m_num_ipc_messages{};
+    std::atomic<int64_t> m_num_ipc_replies{};
+    std::atomic<int64_t> m_num_ipc_receives{};
     struct NceRestartRange
     {
-        u64 begin;
-        u32 span;
-        s32 target_delta;
+        uint64_t begin;
+        uint32_t span;
+        int32_t target_delta;
     };
     struct NceRestartChunk
     {
-        u64 min_pc;
-        u64 max_pc;
+        uint64_t min_pc;
+        uint64_t max_pc;
         std::vector<NceRestartRange> ranges;
     };
-    std::unordered_map<u64, u64> m_post_handlers{};
+    std::unordered_map<uint64_t, uint64_t> m_post_handlers{};
     std::vector<NceRestartChunk> m_nce_restart_chunks{};
-    std::unordered_map<u64, u64> m_nce_restart_overflow{};
+    std::unordered_map<uint64_t, uint64_t> m_nce_restart_overflow{};
     Common::NativeCodeMetadata m_runtime_code_metadata;
     struct NceThunkArena
     {
-        u64 base{};
-        u64 end{};
-        u64 cursor{};
+        uint64_t base{};
+        uint64_t end{};
+        uint64_t cursor{};
     };
-    std::unordered_map<u64, u64> m_nce_atomic_handlers;
-    std::unordered_map<u64, u64> m_nce_read_handlers;
+    std::unordered_map<uint64_t, uint64_t> m_nce_atomic_handlers;
+    std::unordered_map<uint64_t, uint64_t> m_nce_read_handlers;
     std::vector<NceThunkArena> m_nce_thunk_arenas;
     std::mutex m_nce_thunk_mutex;
     std::atomic<bool> m_native_atomics_enabled{};
@@ -178,17 +178,17 @@ private:
     Result StartTermination();
     void FinishTermination();
 
-    void PinThread(s32 core_id, KThread * thread)
+    void PinThread(int32_t core_id, KThread * thread)
     {
-        ASSERT(0 <= core_id && core_id < static_cast<s32>(Hardware::NUM_CPU_CORES));
+        ASSERT(0 <= core_id && core_id < static_cast<int32_t>(Hardware::NUM_CPU_CORES));
         ASSERT(thread != nullptr);
         ASSERT(m_pinned_threads[core_id] == nullptr);
         m_pinned_threads[core_id] = thread;
     }
 
-    void UnpinThread(s32 core_id, KThread * thread)
+    void UnpinThread(int32_t core_id, KThread * thread)
     {
-        ASSERT(0 <= core_id && core_id < static_cast<s32>(Hardware::NUM_CPU_CORES));
+        ASSERT(0 <= core_id && core_id < static_cast<int32_t>(Hardware::NUM_CPU_CORES));
         ASSERT(thread != nullptr);
         ASSERT(m_pinned_threads[core_id] == thread);
         m_pinned_threads[core_id] = nullptr;
@@ -199,8 +199,8 @@ public:
     ~KProcess() override;
 
     Result Initialize(const Svc::CreateProcessParameter & params, KResourceLimit * res_limit, bool is_real);
-    Result Initialize(const Svc::CreateProcessParameter & params, const KPageGroup & pg, std::span<const u32> caps, KResourceLimit * res_limit, KMemoryManager::Pool pool, bool immortal);
-    Result Initialize(const Svc::CreateProcessParameter & params, std::span<const u32> user_caps, KResourceLimit * res_limit, KMemoryManager::Pool pool, KProcessAddress aslr_space_start);
+    Result Initialize(const Svc::CreateProcessParameter & params, const KPageGroup & pg, std::span<const uint32_t> caps, KResourceLimit * res_limit, KMemoryManager::Pool pool, bool immortal);
+    Result Initialize(const Svc::CreateProcessParameter & params, std::span<const uint32_t> user_caps, KResourceLimit * res_limit, KMemoryManager::Pool pool, KProcessAddress aslr_space_start);
     void Exit();
 
     const char * GetName() const
@@ -208,12 +208,12 @@ public:
         return m_name.data();
     }
 
-    u64 GetProgramId() const
+    uint64_t GetProgramId() const
     {
         return m_program_id;
     }
 
-    u64 GetProcessId() const
+    uint64_t GetProcessId() const
     {
         return m_process_id;
     }
@@ -223,36 +223,36 @@ public:
         return m_state;
     }
 
-    u64 GetCoreMask() const
+    uint64_t GetCoreMask() const
     {
         return m_capabilities.GetCoreMask();
     }
-    u64 GetPhysicalCoreMask() const
+    uint64_t GetPhysicalCoreMask() const
     {
         return m_capabilities.GetPhysicalCoreMask();
     }
-    u64 GetPriorityMask() const
+    uint64_t GetPriorityMask() const
     {
         return m_capabilities.GetPriorityMask();
     }
 
-    s32 GetIdealCoreId() const
+    int32_t GetIdealCoreId() const
     {
         return m_ideal_core_id;
     }
-    void SetIdealCoreId(s32 core_id)
+    void SetIdealCoreId(int32_t core_id)
     {
         m_ideal_core_id = core_id;
     }
 
-    bool CheckThreadPriority(s32 prio) const
+    bool CheckThreadPriority(int32_t prio) const
     {
         return ((1ULL << prio) & this->GetPriorityMask()) != 0;
     }
 
-    u32 GetCreateProcessFlags() const
+    uint32_t GetCreateProcessFlags() const
     {
-        return static_cast<u32>(m_flags);
+        return static_cast<uint32_t>(m_flags);
     }
 
     bool Is64Bit() const override
@@ -275,7 +275,7 @@ public:
         return m_memory_pool;
     }
 
-    u64 GetRandomEntropy(size_t i) const
+    uint64_t GetRandomEntropy(size_t i) const
     {
         return m_entropy[i];
     }
@@ -308,12 +308,12 @@ public:
         return m_state == State::Terminated;
     }
 
-    bool IsPermittedSvc(u32 svc_id) const
+    bool IsPermittedSvc(uint32_t svc_id) const
     {
         return m_capabilities.IsPermittedSvc(svc_id);
     }
 
-    bool IsPermittedInterrupt(s32 interrupt_id) const
+    bool IsPermittedInterrupt(int32_t interrupt_id) const
     {
         return m_capabilities.IsPermittedInterrupt(interrupt_id);
     }
@@ -333,7 +333,7 @@ public:
         return m_is_hbl;
     }
 
-    u32 GetAllocateOption() const
+    uint32_t GetAllocateOption() const
     {
         return m_page_table.GetAllocateOption();
     }
@@ -351,9 +351,9 @@ public:
     bool LeaveUserException();
     bool ReleaseUserException(KThread * thread);
 
-    KThread * GetPinnedThread(s32 core_id) const
+    KThread * GetPinnedThread(int32_t core_id) const
     {
-        ASSERT(0 <= core_id && core_id < static_cast<s32>(Hardware::NUM_CPU_CORES));
+        ASSERT(0 <= core_id && core_id < static_cast<int32_t>(Hardware::NUM_CPU_CORES));
         return m_pinned_threads[core_id];
     }
 
@@ -367,10 +367,10 @@ public:
         return m_resource_limit;
     }
 
-    bool ReserveResource(Svc::LimitableResource which, s64 value);
-    bool ReserveResource(Svc::LimitableResource which, s64 value, s64 timeout);
-    void ReleaseResource(Svc::LimitableResource which, s64 value);
-    void ReleaseResource(Svc::LimitableResource which, s64 value, s64 hint);
+    bool ReserveResource(Svc::LimitableResource which, int64_t value);
+    bool ReserveResource(Svc::LimitableResource which, int64_t value, int64_t timeout);
+    void ReleaseResource(Svc::LimitableResource which, int64_t value);
+    void ReleaseResource(Svc::LimitableResource which, int64_t value, int64_t hint);
 
     KLightLock & GetStateLock()
     {
@@ -425,16 +425,16 @@ public:
         return m_exception_thread;
     }
 
-    void AddCpuTime(s64 diff)
+    void AddCpuTime(int64_t diff)
     {
         m_cpu_time += diff;
     }
-    s64 GetCpuTime()
+    int64_t GetCpuTime()
     {
         return m_cpu_time.load();
     }
 
-    s64 GetScheduledCount() const
+    int64_t GetScheduledCount() const
     {
         return m_schedule_count.load(std::memory_order_acquire);
     }
@@ -492,7 +492,7 @@ public:
         return 0;
     }
 
-    void SetRunningThread(s32 core, KThread * thread, u64 idle_count, u64 switch_count)
+    void SetRunningThread(int32_t core, KThread * thread, uint64_t idle_count, uint64_t switch_count)
     {
         m_running_threads[core] = thread;
         m_running_thread_idle_counts[core] = idle_count;
@@ -528,15 +528,15 @@ public:
         return m_system_resource->GetPageTableManager();
     }
 
-    KThread * GetRunningThread(s32 core) const
+    KThread * GetRunningThread(int32_t core) const
     {
         return m_running_threads[core];
     }
-    u64 GetRunningThreadIdleCount(s32 core) const
+    uint64_t GetRunningThreadIdleCount(int32_t core) const
     {
         return m_running_thread_idle_counts[core];
     }
-    u64 GetRunningThreadSwitchCount(s32 core) const
+    uint64_t GetRunningThreadSwitchCount(int32_t core) const
     {
         return m_running_thread_switch_counts[core];
     }
@@ -546,7 +546,7 @@ public:
     void SetCheatCodeStopped(bool stopped);
     void UnregisterThread(KThread* thread);
 
-    Result Run(s32 priority, size_t stack_size);
+    Result Run(int32_t priority, size_t stack_size);
 
     Result Reset();
 
@@ -586,22 +586,22 @@ public:
         return m_cond_var.Signal(cv_key, count);
     }
 
-    Result WaitConditionVariable(KProcessAddress address, uintptr_t cv_key, u32 tag, s64 ns)
+    Result WaitConditionVariable(KProcessAddress address, uintptr_t cv_key, uint32_t tag, int64_t ns)
     {
         R_RETURN(m_cond_var.Wait(address, cv_key, tag, ns));
     }
 
-    Result SignalAddressArbiter(uintptr_t address, Svc::SignalType signal_type, s32 value, s32 count)
+    Result SignalAddressArbiter(uintptr_t address, Svc::SignalType signal_type, int32_t value, int32_t count)
     {
         R_RETURN(m_address_arbiter.SignalToAddress(address, signal_type, value, count));
     }
 
-    Result WaitAddressArbiter(uintptr_t address, Svc::ArbitrationType arb_type, s32 value, s64 timeout)
+    Result WaitAddressArbiter(uintptr_t address, Svc::ArbitrationType arb_type, int32_t value, int64_t timeout)
     {
         R_RETURN(m_address_arbiter.WaitForAddress(address, arb_type, value, timeout));
     }
 
-    Result GetThreadList(s32* out_num_threads, KProcessAddress out_thread_ids, s32 max_out_count);
+    Result GetThreadList(int32_t* out_num_threads, KProcessAddress out_thread_ids, int32_t max_out_count);
 
     static void Switch(KProcess* cur_process, KProcess* next_process);
 
@@ -631,13 +631,13 @@ public:
             const auto & ranges = chunk_it->ranges;
             const auto it = std::upper_bound(
                 ranges.begin(), ranges.end(), pc,
-                [](u64 addr, const NceRestartRange & r) { return addr < r.begin; });
+                [](uint64_t addr, const NceRestartRange & r) { return addr < r.begin; });
             if (it != ranges.begin())
             {
                 const auto & r = *std::prev(it);
                 if (pc < r.begin + r.span && ((pc - r.begin) & 3ULL) == 0)
                 {
-                    return static_cast<u64>(static_cast<s64>(r.begin) + r.target_delta);
+                    return static_cast<uint64_t>(static_cast<int64_t>(r.begin) + r.target_delta);
                 }
             }
         }
@@ -652,8 +652,8 @@ public:
 
     void RegisterNceRestartPc(uint64_t interrupted_pc, uint64_t restart_pc) override
     {
-        const s64 delta = static_cast<s64>(restart_pc) - static_cast<s64>(interrupted_pc);
-        if (delta < std::numeric_limits<s32>::min() || delta > std::numeric_limits<s32>::max())
+        const int64_t delta = static_cast<int64_t>(restart_pc) - static_cast<int64_t>(interrupted_pc);
+        if (delta < std::numeric_limits<int32_t>::min() || delta > std::numeric_limits<int32_t>::max())
         {
             m_nce_restart_overflow.insert_or_assign(interrupted_pc, restart_pc);
             return;
@@ -667,15 +667,15 @@ public:
                 {
                     auto & last = chunk.ranges.back();
                     if (last.begin + last.span == interrupted_pc &&
-                        static_cast<u64>(static_cast<s64>(last.begin) + last.target_delta) == restart_pc &&
-                        last.span <= std::numeric_limits<u32>::max() - 4U)
+                        static_cast<uint64_t>(static_cast<int64_t>(last.begin) + last.target_delta) == restart_pc &&
+                        last.span <= std::numeric_limits<uint32_t>::max() - 4U)
                     {
                         last.span += 4U;
                         chunk.max_pc = interrupted_pc + 4U;
                         return;
                     }
                 }
-                chunk.ranges.push_back({interrupted_pc, 4U, static_cast<s32>(delta)});
+                chunk.ranges.push_back({interrupted_pc, 4U, static_cast<int32_t>(delta)});
                 chunk.max_pc = interrupted_pc + 4U;
                 return;
             }
@@ -683,7 +683,7 @@ public:
         NceRestartChunk chunk{};
         chunk.min_pc = interrupted_pc;
         chunk.max_pc = interrupted_pc + 4U;
-        chunk.ranges.push_back({interrupted_pc, 4U, static_cast<s32>(delta)});
+        chunk.ranges.push_back({interrupted_pc, 4U, static_cast<int32_t>(delta)});
         m_nce_restart_chunks.push_back(std::move(chunk));
     }
 
@@ -701,7 +701,7 @@ public:
     uint64_t InstallNceReadHandler(uint64_t pc) override;
 #if defined(__APPLE__) && (defined(ARCHITECTURE_arm64) || defined(__aarch64__))
     // The caller holds the page-table lock and has validated the source and both instructions.
-    bool ExchangeNceCheatInstruction(VAddr pc, u32 expected, u32 replacement);
+    bool ExchangeNceCheatInstruction(uint64_t pc, uint32_t expected, uint32_t replacement);
 #endif
     void RegisterNceThunkArena(uint64_t base, uint64_t size) override {
         if (size == 0) return;
@@ -722,10 +722,10 @@ public:
 
 public:
     // Attempts to insert a watchpoint into a free slot. Returns false if none are available.
-    bool InsertWatchpoint(KProcessAddress addr, u64 size, CpuDebugWatchpointType type);
+    bool InsertWatchpoint(KProcessAddress addr, uint64_t size, CpuDebugWatchpointType type);
 
     // Attempts to remove the watchpoint specified by the given parameters.
-    bool RemoveWatchpoint(KProcessAddress addr, u64 size, CpuDebugWatchpointType type);
+    bool RemoveWatchpoint(KProcessAddress addr, uint64_t size, CpuDebugWatchpointType type);
 
     const std::array<CpuDebugWatchpoint, Hardware::NUM_WATCHPOINTS> & GetWatchpoints() const
     {
@@ -769,11 +769,11 @@ public:
 
     void Finalize() override;
 
-    u64 GetIdImpl() const
+    uint64_t GetIdImpl() const
     {
         return this->GetProcessId();
     }
-    u64 GetId() const override
+    uint64_t GetId() const override
     {
         return this->GetIdImpl();
     }
@@ -797,7 +797,7 @@ private:
         }
     }
 
-    Result InitializeHandleTable(s32 size)
+    Result InitializeHandleTable(int32_t size)
     {
         // Try to initialize the handle table.
         R_TRY(m_handle_table.Initialize(size));

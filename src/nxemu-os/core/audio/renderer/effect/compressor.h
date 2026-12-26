@@ -8,26 +8,26 @@
 #include "nxemu-audio/common/common.h"
 #include "nxemu-audio/renderer/command/effect/compressor.h"
 #include "core/audio/renderer/effect/effect_info_base.h"
-#include "yuzu_common/common_types.h"
+#include <cstdint>
 
 namespace AudioCore::Renderer {
 
 class CompressorInfo : public EffectInfoBase {
 public:
     struct ParameterVersion1 {
-        /* 0x00 */ std::array<s8, MaxChannels> inputs;
-        /* 0x06 */ std::array<s8, MaxChannels> outputs;
-        /* 0x0C */ s16 channel_count_max;
-        /* 0x0E */ s16 channel_count;
-        /* 0x10 */ s32 sample_rate;
-        /* 0x14 */ f32 threshold;
-        /* 0x18 */ f32 compressor_ratio;
-        /* 0x1C */ s32 attack_time;
-        /* 0x20 */ s32 release_time;
-        /* 0x24 */ f32 unk_24;
-        /* 0x28 */ f32 unk_28;
-        /* 0x2C */ f32 unk_2C;
-        /* 0x30 */ f32 out_gain;
+        /* 0x00 */ std::array<int8_t, MaxChannels> inputs;
+        /* 0x06 */ std::array<int8_t, MaxChannels> outputs;
+        /* 0x0C */ int16_t channel_count_max;
+        /* 0x0E */ int16_t channel_count;
+        /* 0x10 */ int32_t sample_rate;
+        /* 0x14 */ float threshold;
+        /* 0x18 */ float compressor_ratio;
+        /* 0x1C */ int32_t attack_time;
+        /* 0x20 */ int32_t release_time;
+        /* 0x24 */ float unk_24;
+        /* 0x28 */ float unk_28;
+        /* 0x2C */ float unk_2C;
+        /* 0x30 */ float out_gain;
         /* 0x34 */ ParameterState state;
         /* 0x35 */ bool makeup_gain_enabled;
     };
@@ -73,7 +73,7 @@ public:
      * @param index - Workbuffer index.
      * @return Address of the buffer.
      */
-    CpuAddr GetWorkbuffer(s32 index) override;
+    uint64_t GetWorkbuffer(int32_t index) override;
 };
 
 } // namespace AudioCore::Renderer

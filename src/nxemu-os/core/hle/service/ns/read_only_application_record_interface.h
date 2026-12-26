@@ -15,7 +15,7 @@ public:
     ~IReadOnlyApplicationRecordInterface() override;
 
 private:
-    Result HasApplicationRecord(Out<bool> out_has_application_record, u64 program_id);
+    Result HasApplicationRecord(Out<bool> out_has_application_record, uint64_t program_id);
     Result IsDataCorruptedResult(Out<bool> out_is_data_corrupted_result, Result result);
 };
 

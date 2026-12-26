@@ -8,7 +8,7 @@
 #include "nxemu-audio/renderer/command/commands.h"
 #include "core/audio/renderer/effect/light_limiter.h"
 #include "core/audio/renderer/performance/performance_manager.h"
-#include "yuzu_common/common_types.h"
+#include <cstdint>
 
 struct UpsamplerInfo;
 struct VoiceState;
@@ -27,7 +27,7 @@ class VoiceInfo;
 class CommandBuffer {
 public:
     /**
-     * Generate a PCM s16 version 1 command, adding it to the command list.
+     * Generate a PCM int16 version 1 command, adding it to the command list.
      *
      * @param node_id      - Node id of the voice this command is generated for.
      * @param memory_pool  - Memory pool for translating buffer addresses to the DSP.
@@ -37,12 +37,12 @@ public:
      *                       data will be read into this index + channel.
      * @param channel      - Channel index for this command.
      */
-    void GeneratePcmInt16Version1Command(s32 node_id, const MemoryPoolInfo& memory_pool,
+    void GeneratePcmInt16Version1Command(int32_t node_id, const MemoryPoolInfo& memory_pool,
                                          VoiceInfo& voice_info, const VoiceState& voice_state,
-                                         s16 buffer_count, s8 channel);
+                                         int16_t buffer_count, int8_t channel);
 
     /**
-     * Generate a PCM s16 version 2 command, adding it to the command list.
+     * Generate a PCM int16 version 2 command, adding it to the command list.
      *
      * @param node_id      - Node id of the voice this command is generated for.
      * @param voice_info   - The voice info this command is generated from.
@@ -51,12 +51,12 @@ public:
      *                       data will be read into this index + channel.
      * @param channel      - Channel index for this command.
      */
-    void GeneratePcmInt16Version2Command(s32 node_id, VoiceInfo& voice_info,
-                                         const VoiceState& voice_state, s16 buffer_count,
-                                         s8 channel);
+    void GeneratePcmInt16Version2Command(int32_t node_id, VoiceInfo& voice_info,
+                                         const VoiceState& voice_state, int16_t buffer_count,
+                                         int8_t channel);
 
     /**
-     * Generate a PCM f32 version 1 command, adding it to the command list.
+     * Generate a PCM float version 1 command, adding it to the command list.
      *
      * @param node_id      - Node id of the voice this command is generated for.
      * @param memory_pool  - Memory pool for translating buffer addresses to the DSP.
@@ -66,12 +66,12 @@ public:
      *                       data will be read into this index + channel.
      * @param channel      - Channel index for this command.
      */
-    void GeneratePcmFloatVersion1Command(s32 node_id, const MemoryPoolInfo& memory_pool,
+    void GeneratePcmFloatVersion1Command(int32_t node_id, const MemoryPoolInfo& memory_pool,
                                          VoiceInfo& voice_info, const VoiceState& voice_state,
-                                         s16 buffer_count, s8 channel);
+                                         int16_t buffer_count, int8_t channel);
 
     /**
-     * Generate a PCM f32 version 2 command, adding it to the command list.
+     * Generate a PCM float version 2 command, adding it to the command list.
      *
      * @param node_id      - Node id of the voice this command is generated for.
      * @param voice_info   - The voice info this command is generated from.
@@ -80,9 +80,9 @@ public:
      *                       data will be read into this index + channel.
      * @param channel      - Channel index for this command.
      */
-    void GeneratePcmFloatVersion2Command(s32 node_id, VoiceInfo& voice_info,
-                                         const VoiceState& voice_state, s16 buffer_count,
-                                         s8 channel);
+    void GeneratePcmFloatVersion2Command(int32_t node_id, VoiceInfo& voice_info,
+                                         const VoiceState& voice_state, int16_t buffer_count,
+                                         int8_t channel);
 
     /**
      * Generate an ADPCM version 1 command, adding it to the command list.
@@ -95,9 +95,9 @@ public:
      *                       data will be read into this index + channel.
      * @param channel      - Channel index for this command.
      */
-    void GenerateAdpcmVersion1Command(s32 node_id, const MemoryPoolInfo& memory_pool,
+    void GenerateAdpcmVersion1Command(int32_t node_id, const MemoryPoolInfo& memory_pool,
                                       VoiceInfo& voice_info, const VoiceState& voice_state,
-                                      s16 buffer_count, s8 channel);
+                                      int16_t buffer_count, int8_t channel);
 
     /**
      * Generate an ADPCM version 2 command, adding it to the command list.
@@ -109,8 +109,8 @@ public:
      *                       data will be read into this index + channel.
      * @param channel      - Channel index for this command.
      */
-    void GenerateAdpcmVersion2Command(s32 node_id, VoiceInfo& voice_info,
-                                      const VoiceState& voice_state, s16 buffer_count, s8 channel);
+    void GenerateAdpcmVersion2Command(int32_t node_id, VoiceInfo& voice_info,
+                                      const VoiceState& voice_state, int16_t buffer_count, int8_t channel);
 
     /**
      * Generate a volume command, adding it to the command list.
@@ -121,8 +121,8 @@ public:
      * @param volume        - Mix volume added to the input samples.
      * @param precision     - Number of decimal bits for fixed point operations.
      */
-    void GenerateVolumeCommand(s32 node_id, s16 buffer_offset, s16 input_index, f32 volume,
-                               u8 precision);
+    void GenerateVolumeCommand(int32_t node_id, int16_t buffer_offset, int16_t input_index, float volume,
+                               uint8_t precision);
 
     /**
      * Generate a volume ramp command, adding it to the command list.
@@ -132,8 +132,8 @@ public:
      * @param buffer_count - Number of active mix buffers, command will generate at this index.
      * @param precision    - Number of decimal bits for fixed point operations.
      */
-    void GenerateVolumeRampCommand(s32 node_id, VoiceInfo& voice_info, s16 buffer_count,
-                                   u8 precision);
+    void GenerateVolumeRampCommand(int32_t node_id, VoiceInfo& voice_info, int16_t buffer_count,
+                                   uint8_t precision);
 
     /**
      * Generate a biquad filter command from a voice, adding it to the command list.
@@ -147,9 +147,9 @@ public:
      * @param biquad_index         - Which biquad filter to use for this command (0-1).
      * @param use_float_processing - Should int or float processing be used?
      */
-    void GenerateBiquadFilterCommand(s32 node_id, VoiceInfo& voice_info,
-                                     const VoiceState& voice_state, s16 buffer_count, s8 channel,
-                                     u32 biquad_index, bool use_float_processing);
+    void GenerateBiquadFilterCommand(int32_t node_id, VoiceInfo& voice_info,
+                                     const VoiceState& voice_state, int16_t buffer_count, int8_t channel,
+                                     uint32_t biquad_index, bool use_float_processing);
 
     /**
      * Generate a biquad filter effect command, adding it to the command list.
@@ -162,8 +162,8 @@ public:
      * @param needs_init           - True if the biquad state needs initialisation.
      * @param use_float_processing - Should int or float processing be used?
      */
-    void GenerateBiquadFilterCommand(s32 node_id, EffectInfoBase& effect_info, s16 buffer_offset,
-                                     s8 channel, bool needs_init, bool use_float_processing);
+    void GenerateBiquadFilterCommand(int32_t node_id, EffectInfoBase& effect_info, int16_t buffer_offset,
+                                     int8_t channel, bool needs_init, bool use_float_processing);
 
     /**
      * Generate a mix command, adding it to the command list.
@@ -177,8 +177,8 @@ public:
      * @param volume        - Volume to be applied to the input.
      * @param precision     - Number of decimal bits for fixed point operations.
      */
-    void GenerateMixCommand(s32 node_id, s16 input_index, s16 output_index, s16 buffer_offset,
-                            f32 volume, u8 precision);
+    void GenerateMixCommand(int32_t node_id, int16_t input_index, int16_t output_index, int16_t buffer_offset,
+                            float volume, uint8_t precision);
 
     /**
      * Generate a mix ramp command, adding it to the command list.
@@ -195,8 +195,8 @@ public:
      * @param prev_samples - Previous sample buffer. Used for depopping.
      * @param precision    - Number of decimal bits for fixed point operations.
      */
-    void GenerateMixRampCommand(s32 node_id, s16 buffer_count, s16 input_index, s16 output_index,
-                                f32 volume, f32 prev_volume, CpuAddr prev_samples, u8 precision);
+    void GenerateMixRampCommand(int32_t node_id, int16_t buffer_count, int16_t input_index, int16_t output_index,
+                                float volume, float prev_volume, uint64_t prev_samples, uint8_t precision);
 
     /**
      * Generate a mix ramp grouped command, adding it to the command list.
@@ -213,10 +213,10 @@ public:
      * @param prev_samples - Previous sample buffer. Used for depopping.
      * @param precision    - Number of decimal bits for fixed point operations.
      */
-    void GenerateMixRampGroupedCommand(s32 node_id, s16 buffer_count, s16 input_index,
-                                       s16 output_index, std::span<const f32> volumes,
-                                       std::span<const f32> prev_volumes, CpuAddr prev_samples,
-                                       u8 precision);
+    void GenerateMixRampGroupedCommand(int32_t node_id, int16_t buffer_count, int16_t input_index,
+                                       int16_t output_index, std::span<const float> volumes,
+                                       std::span<const float> prev_volumes, uint64_t prev_samples,
+                                       uint8_t precision);
 
     /**
      * Generate a depop prepare command, adding it to the command list.
@@ -228,9 +228,9 @@ public:
      * @param buffer_offset - Base mix buffer index to generate the channel depops at.
      * @param was_playing   - Command only needs to work if the voice was previously playing.
      */
-    void GenerateDepopPrepareCommand(s32 node_id, const VoiceState& voice_state,
-                                     std::span<const s32> buffer, s16 buffer_count,
-                                     s16 buffer_offset, bool was_playing);
+    void GenerateDepopPrepareCommand(int32_t node_id, const VoiceState& voice_state,
+                                     std::span<const int32_t> buffer, int16_t buffer_count,
+                                     int16_t buffer_offset, bool was_playing);
 
     /**
      * Generate a depop command, adding it to the command list.
@@ -240,8 +240,8 @@ public:
      * @param depop_buffer - Buffer of current depop sample values to be added to the input
      *                       channels.
      */
-    void GenerateDepopForMixBuffersCommand(s32 node_id, const MixInfo& mix_info,
-                                           std::span<const s32> depop_buffer);
+    void GenerateDepopForMixBuffersCommand(int32_t node_id, const MixInfo& mix_info,
+                                           std::span<const int32_t> depop_buffer);
 
     /**
      * Generate a delay command, adding it to the command list.
@@ -250,7 +250,7 @@ public:
      * @param effect_info   - Delay effect info to generate this command from.
      * @param buffer_offset - Base mix buffer offset to apply the apply the delay.
      */
-    void GenerateDelayCommand(s32 node_id, EffectInfoBase& effect_info, s16 buffer_offset);
+    void GenerateDelayCommand(int32_t node_id, EffectInfoBase& effect_info, int16_t buffer_offset);
 
     /**
      * Generate an upsample command, adding it to the command list.
@@ -264,9 +264,9 @@ public:
      * @param sample_count   - Source sample count of the input.
      * @param sample_rate    - Source sample rate of the input.
      */
-    void GenerateUpsampleCommand(s32 node_id, s16 buffer_offset, UpsamplerInfo& upsampler_info,
-                                 u32 input_count, std::span<const s8> inputs, s16 buffer_count,
-                                 u32 sample_count, u32 sample_rate);
+    void GenerateUpsampleCommand(int32_t node_id, int16_t buffer_offset, UpsamplerInfo& upsampler_info,
+                                 uint32_t input_count, std::span<const int8_t> inputs, int16_t buffer_count,
+                                 uint32_t sample_count, uint32_t sample_rate);
 
     /**
      * Generate a downmix 6 -> 2 command, adding it to the command list.
@@ -276,8 +276,8 @@ public:
      * @param buffer_offset - Base mix buffer offset of the channels to downmix.
      * @param downmix_coeff - Downmixing coefficients.
      */
-    void GenerateDownMix6chTo2chCommand(s32 node_id, std::span<const s8> inputs, s16 buffer_offset,
-                                        std::span<const f32> downmix_coeff);
+    void GenerateDownMix6chTo2chCommand(int32_t node_id, std::span<const int8_t> inputs, int16_t buffer_offset,
+                                        std::span<const float> downmix_coeff);
 
     /**
      * Generate an aux buffer command, adding it to the command list.
@@ -293,9 +293,9 @@ public:
      * @param count_max     - Maximum number of samples to read or write.
      * @param write_offset  - Current read or write offset within the buffer.
      */
-    void GenerateAuxCommand(s32 node_id, EffectInfoBase& effect_info, s16 input_index,
-                            s16 output_index, s16 buffer_offset, u32 update_count, u32 count_max,
-                            u32 write_offset);
+    void GenerateAuxCommand(int32_t node_id, EffectInfoBase& effect_info, int16_t input_index,
+                            int16_t output_index, int16_t buffer_offset, uint32_t update_count, uint32_t count_max,
+                            uint32_t write_offset);
 
     /**
      * Generate a device sink command, adding it to the command list.
@@ -305,11 +305,11 @@ public:
      * @param sink_info      - The sink_info to generate this command from.
      * @param session_id     - System session id this command is generated from.
      * @param samples_buffer - The mix buffers, sent to the sink if upsampling is not used.
-     * @param samples_buffer_count - Number of s32 samples in samples_buffer.
+     * @param samples_buffer_count - Number of int32_t samples in samples_buffer.
      */
-    void GenerateDeviceSinkCommand(s32 node_id, s16 buffer_offset, SinkInfoBase& sink_info,
-                                   u32 session_id, WorkbufferOffset samples_buffer,
-                                   u64 samples_buffer_count);
+    void GenerateDeviceSinkCommand(int32_t node_id, int16_t buffer_offset, SinkInfoBase& sink_info,
+                                   uint32_t session_id, WorkbufferOffset samples_buffer,
+                                   uint64_t samples_buffer_count);
 
     /**
      * Generate a circular buffer sink command, adding it to the command list.
@@ -318,7 +318,7 @@ public:
      * @param sink_info     - The sink_info to generate this command from.
      * @param buffer_offset - Base mix buffer offset to use.
      */
-    void GenerateCircularBufferSinkCommand(s32 node_id, SinkInfoBase& sink_info, s16 buffer_offset);
+    void GenerateCircularBufferSinkCommand(int32_t node_id, SinkInfoBase& sink_info, int16_t buffer_offset);
 
     /**
      * Generate a reverb command, adding it to the command list.
@@ -329,7 +329,7 @@ public:
      * @param long_size_pre_delay_supported - Should a longer pre-delay time be used before reverb
      *                                        begins?
      */
-    void GenerateReverbCommand(s32 node_id, EffectInfoBase& effect_info, s16 buffer_offset,
+    void GenerateReverbCommand(int32_t node_id, EffectInfoBase& effect_info, int16_t buffer_offset,
                                bool long_size_pre_delay_supported);
 
     /**
@@ -339,7 +339,7 @@ public:
      * @param effect_info                   - I3DL2Reverb effect info to generate this command from.
      * @param buffer_offset                 - Base mix buffer offset to use.
      */
-    void GenerateI3dl2ReverbCommand(s32 node_id, EffectInfoBase& effect_info, s16 buffer_offset);
+    void GenerateI3dl2ReverbCommand(int32_t node_id, EffectInfoBase& effect_info, int16_t buffer_offset);
 
     /**
      * Generate a performance command, adding it to the command list.
@@ -348,7 +348,7 @@ public:
      * @param state           - State of the performance.
      * @param entry_addresses - The addresses to be filled in by the AudioRenderer.
      */
-    void GeneratePerformanceCommand(s32 node_id, PerformanceState state,
+    void GeneratePerformanceCommand(int32_t node_id, PerformanceState state,
                                     const PerformanceEntryAddresses& entry_addresses);
 
     /**
@@ -356,7 +356,7 @@ public:
      *
      * @param node_id         - Node id of the voice this command is generated for.
      */
-    void GenerateClearMixCommand(s32 node_id);
+    void GenerateClearMixCommand(int32_t node_id);
 
     /**
      * Generate a copy mix command, adding it to the command list.
@@ -366,8 +366,8 @@ public:
      * @param buffer_offset - Base mix buffer offset to use.
      * @param channel       - Index to the effect's parameters input indexes for this command.
      */
-    void GenerateCopyMixBufferCommand(s32 node_id, EffectInfoBase& effect_info, s16 buffer_offset,
-                                      s8 channel);
+    void GenerateCopyMixBufferCommand(int32_t node_id, EffectInfoBase& effect_info, int16_t buffer_offset,
+                                      int8_t channel);
 
     /**
      * Generate a light limiter version 1 command, adding it to the command list.
@@ -379,10 +379,10 @@ public:
      * @param enabled       - Is this command enabled?
      * @param workbuffer    - Game-supplied memory for the state.
      */
-    void GenerateLightLimiterCommand(s32 node_id, s16 buffer_offset,
+    void GenerateLightLimiterCommand(int32_t node_id, int16_t buffer_offset,
                                      const LightLimiterInfo::ParameterVersion1& parameter,
                                      const LightLimiterInfo::State& state, bool enabled,
-                                     CpuAddr workbuffer);
+                                     uint64_t workbuffer);
 
     /**
      * Generate a light limiter version 2 command, adding it to the command list.
@@ -395,11 +395,11 @@ public:
      * @param enabled       - Is this command enabled?
      * @param workbuffer    - Game-supplied memory for the state.
      */
-    void GenerateLightLimiterCommand(s32 node_id, s16 buffer_offset,
+    void GenerateLightLimiterCommand(int32_t node_id, int16_t buffer_offset,
                                      const LightLimiterInfo::ParameterVersion2& parameter,
                                      const LightLimiterInfo::StatisticsInternal& statistics,
                                      const LightLimiterInfo::State& state, bool enabled,
-                                     CpuAddr workbuffer);
+                                     uint64_t workbuffer);
 
     /**
      * Generate a multitap biquad filter command, adding it to the command list.
@@ -411,9 +411,9 @@ public:
      *                       command will generate at this index + channel.
      * @param channel      - Channel index for this filter to work on.
      */
-    void GenerateMultitapBiquadFilterCommand(s32 node_id, VoiceInfo& voice_info,
-                                             const VoiceState& voice_state, s16 buffer_count,
-                                             s8 channel);
+    void GenerateMultitapBiquadFilterCommand(int32_t node_id, VoiceInfo& voice_info,
+                                             const VoiceState& voice_state, int16_t buffer_count,
+                                             int8_t channel);
 
     /**
      * Generate a capture command, adding it to the command list.
@@ -429,9 +429,9 @@ public:
      * @param count_max     - Maximum number of samples to read or write.
      * @param write_offset  - Current read or write offset within the buffer.
      */
-    void GenerateCaptureCommand(s32 node_id, EffectInfoBase& effect_info, s16 input_index,
-                                s16 output_index, s16 buffer_offset, u32 update_count,
-                                u32 count_max, u32 write_offset);
+    void GenerateCaptureCommand(int32_t node_id, EffectInfoBase& effect_info, int16_t input_index,
+                                int16_t output_index, int16_t buffer_offset, uint32_t update_count,
+                                uint32_t count_max, uint32_t write_offset);
 
     /**
      * Generate a compressor command, adding it to the command list.
@@ -440,22 +440,22 @@ public:
      * @param effect_info   - Capture effect info to generate this command from.
      * @param node_id       - Node id of the voice this command is generated for.
      */
-    void GenerateCompressorCommand(s16 buffer_offset, EffectInfoBase& effect_info, s32 node_id);
+    void GenerateCompressorCommand(int16_t buffer_offset, EffectInfoBase& effect_info, int32_t node_id);
 
     /// Command list buffer generated commands will be added to
-    std::span<u8> command_list{};
+    std::span<uint8_t> command_list{};
     /// The session's work buffer, which the commands' work buffer offsets are relative to
-    const u8* workbuffer{};
+    const uint8_t* workbuffer{};
     /// Input sample count, unused
-    u32 sample_count{};
+    uint32_t sample_count{};
     /// Input sample rate, unused
-    u32 sample_rate{};
+    uint32_t sample_rate{};
     /// Current size of the command buffer
-    u64 size{};
+    uint64_t size{};
     /// Current number of commands added
-    u32 count{};
+    uint32_t count{};
     /// Current estimated processing time for all commands
-    u32 estimated_process_time{};
+    uint32_t estimated_process_time{};
     /// Used for mapping buffers for the AudioRenderer
     MemoryPoolInfo* memory_pool{};
     /// Used for estimating command process times
@@ -464,10 +464,10 @@ public:
     BehaviorInfo* behavior{};
 
 private:
-    WorkbufferOffset WorkbufferOffsetOf(CpuAddr address) const;
+    WorkbufferOffset WorkbufferOffsetOf(uint64_t address) const;
 
     template <typename T, CommandId Id>
-    T& GenerateStart(const s32 node_id);
+    T& GenerateStart(const int32_t node_id);
     template <typename T>
     void GenerateEnd(T& cmd);
 };

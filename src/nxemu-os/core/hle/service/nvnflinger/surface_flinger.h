@@ -5,7 +5,7 @@
 
 #include <vector>
 
-#include "yuzu_common/common_types.h"
+#include <cstdint>
 #include "core/hle/service/kernel_helpers.h"
 #include "core/hle/service/nvnflinger/hardware_composer.h"
 
@@ -27,7 +27,7 @@ namespace Service::Nvnflinger {
 
 struct Display;
 class HosBinderDriverServer;
-enum class LayerBlending : u32;
+enum class LayerBlending : uint32_t;
 struct Layer;
 
 class SurfaceFlinger {
@@ -35,32 +35,32 @@ public:
     explicit SurfaceFlinger(Core::System& system, HosBinderDriverServer& server);
     ~SurfaceFlinger();
 
-    void AddDisplay(u64 display_id);
-    void RemoveDisplay(u64 display_id);
-    bool ComposeDisplay(s32* out_swap_interval, f32* out_compose_speed_scale, u64 display_id,
+    void AddDisplay(uint64_t display_id);
+    void RemoveDisplay(uint64_t display_id);
+    bool ComposeDisplay(int32_t* out_swap_interval, float* out_compose_speed_scale, uint64_t display_id,
                         bool allow_framebuffer_update);
-    bool NeedsFramebufferUpdate(u64 display_id);
-    bool DisplayHasLayers(u64 display_id);
+    bool NeedsFramebufferUpdate(uint64_t display_id);
+    bool DisplayHasLayers(uint64_t display_id);
     void WaitForComposite();
 
-    void CreateLayer(s32 consumer_binder_id);
-    void DestroyLayer(s32 consumer_binder_id);
+    void CreateLayer(int32_t consumer_binder_id);
+    void DestroyLayer(int32_t consumer_binder_id);
 
-    void AddLayerToDisplayStack(u64 display_id, s32 consumer_binder_id);
-    void RemoveLayerFromDisplayStack(u64 display_id, s32 consumer_binder_id);
+    void AddLayerToDisplayStack(uint64_t display_id, int32_t consumer_binder_id);
+    void RemoveLayerFromDisplayStack(uint64_t display_id, int32_t consumer_binder_id);
 
-    void SetLayerVisibility(s32 consumer_binder_id, bool visible);
-    void SetLayerBlending(s32 consumer_binder_id, LayerBlending blending);
+    void SetLayerVisibility(int32_t consumer_binder_id, bool visible);
+    void SetLayerBlending(int32_t consumer_binder_id, LayerBlending blending);
 
-    std::shared_ptr<Layer> FindLayer(s32 consumer_binder_id);
+    std::shared_ptr<Layer> FindLayer(int32_t consumer_binder_id);
 
 private:
-    Display* FindDisplay(u64 display_id);
+    Display* FindDisplay(uint64_t display_id);
 
 public:
     // TODO: these don't belong here
-    void CreateBufferQueue(s32* out_consumer_binder_id, s32* out_producer_binder_id);
-    void DestroyBufferQueue(s32 consumer_binder_id, s32 producer_binder_id);
+    void CreateBufferQueue(int32_t* out_consumer_binder_id, int32_t* out_producer_binder_id);
+    void DestroyBufferQueue(int32_t consumer_binder_id, int32_t producer_binder_id);
 
 private:
     Core::System& m_system;
@@ -71,7 +71,7 @@ private:
     LayerStack m_layers;
     std::shared_ptr<Nvidia::Module> nvdrv;
     std::shared_ptr<Nvidia::Devices::nvdisp_disp0> m_nvdisp;
-    s32 disp_fd;
+    int32_t disp_fd;
     HardwareComposer m_composer;
 };
 

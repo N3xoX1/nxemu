@@ -8,20 +8,20 @@
 #include "core/core.h"
 #include "core/core_timing.h"
 #include "nxemu-os/os_settings.h"
-#include "yuzu_common/common_types.h"
+#include <cstdint>
 #include "yuzu_common/logging/log.h"
 
 namespace AudioCore
 {
 
-u64 OutputListeners::Add(std::function<void()> listener)
+uint64_t OutputListeners::Add(std::function<void()> listener)
 {
     std::scoped_lock lock{mutex};
     listeners.emplace_back(++next_id, std::move(listener));
     return next_id;
 }
 
-void OutputListeners::Remove(u64 id)
+void OutputListeners::Remove(uint64_t id)
 {
     std::scoped_lock lock{mutex};
     std::erase_if(listeners, [id](const auto & entry) { return entry.first == id; });

@@ -47,7 +47,7 @@ Result IOlscServiceForApplication::Initialize(ClientProcessId process_id) {
     R_SUCCEED();
 }
 
-Result IOlscServiceForApplication::GetSaveDataBackupSetting(Out<u8> out_save_data_backup_setting) {
+Result IOlscServiceForApplication::GetSaveDataBackupSetting(Out<uint8_t> out_save_data_backup_setting) {
     LOG_WARNING(Service_OLSC, "(STUBBED) called");
     // backup_setting is set to 0 since real value is unknown
     *out_save_data_backup_setting = 0;

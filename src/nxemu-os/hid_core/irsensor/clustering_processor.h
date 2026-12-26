@@ -3,7 +3,8 @@
 
 #pragma once
 
-#include "yuzu_common/common_types.h"
+#include <array>
+#include <cstdint>
 #include "hid_core/irsensor/irs_types.h"
 #include "hid_core/irsensor/processor_base.h"
 #include "hid_core/resources/irs_ring_lifo.h"
@@ -44,9 +45,9 @@ private:
     struct ClusteringProcessorConfig {
         Core::IrSensor::CameraConfig camera_config;
         Core::IrSensor::IrsRect window_of_interest;
-        u32 pixel_count_min;
-        u32 pixel_count_max;
-        u32 object_intensity_min;
+        uint32_t pixel_count_min;
+        uint32_t pixel_count_max;
+        uint32_t object_intensity_min;
         bool is_external_light_filter_enabled;
         INSERT_PADDING_BYTES(3);
     };
@@ -63,18 +64,18 @@ private:
 
     // This is nn::irsensor::ClusteringData
     struct ClusteringData {
-        f32 average_intensity;
+        float average_intensity;
         Core::IrSensor::IrsCentroid centroid;
-        u32 pixel_count;
+        uint32_t pixel_count;
         Core::IrSensor::IrsRect bound;
     };
     static_assert(sizeof(ClusteringData) == 0x18, "ClusteringData is an invalid size");
 
     // This is nn::irsensor::ClusteringProcessorState
     struct ClusteringProcessorState {
-        s64 sampling_number;
-        u64 timestamp;
-        u8 object_count;
+        int64_t sampling_number;
+        uint64_t timestamp;
+        uint8_t object_count;
         INSERT_PADDING_BYTES(3);
         Core::IrSensor::CameraAmbientNoiseLevel ambient_noise_level;
         std::array<ClusteringData, 0x10> data;
@@ -91,13 +92,13 @@ private:
                   "ClusteringSharedMemory is an invalid size");
 
     void OnControllerUpdate(ControllerTriggerType type);
-    void RemoveLowIntensityData(std::vector<u8>& data);
-    ClusteringData GetClusterProperties(std::vector<u8>& data, std::size_t x, std::size_t y);
-    ClusteringData GetPixelProperties(const std::vector<u8>& data, std::size_t x,
+    void RemoveLowIntensityData(std::vector<uint8_t>& data);
+    ClusteringData GetClusterProperties(std::vector<uint8_t>& data, std::size_t x, std::size_t y);
+    ClusteringData GetPixelProperties(const std::vector<uint8_t>& data, std::size_t x,
                                       std::size_t y) const;
     ClusteringData MergeCluster(const ClusteringData a, const ClusteringData b) const;
-    u8 GetPixel(const std::vector<u8>& data, std::size_t x, std::size_t y) const;
-    void SetPixel(std::vector<u8>& data, std::size_t x, std::size_t y, u8 value);
+    uint8_t GetPixel(const std::vector<uint8_t>& data, std::size_t x, std::size_t y) const;
+    void SetPixel(std::vector<uint8_t>& data, std::size_t x, std::size_t y, uint8_t value);
 
     // Sets config parameters of the camera
     void SetDefaultConfig();

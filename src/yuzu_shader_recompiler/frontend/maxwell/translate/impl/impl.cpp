@@ -2,14 +2,14 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 
 #include "common/bit_field.h"
-#include "yuzu_common/common_types.h"
+#include <cstdint>
 #include "yuzu_shader_recompiler/frontend/ir/ir_emitter.h"
 #include "yuzu_shader_recompiler/frontend/maxwell/translate/impl/impl.h"
 
 namespace Shader::Maxwell {
 namespace {
 [[nodiscard]] IR::U32 CbufLowerBits(IR::IREmitter& ir, bool unaligned, const IR::U32& binding,
-                                    u32 offset) {
+                                    uint32_t offset) {
     if (unaligned) {
         return ir.Imm32(0);
     }
@@ -67,63 +67,63 @@ void TranslatorVisitor::D(IR::Reg dest_reg, const IR::F64& value) {
     }
 }
 
-IR::U32 TranslatorVisitor::GetReg8(u64 insn) {
+IR::U32 TranslatorVisitor::GetReg8(uint64_t insn) {
     union {
-        u64 raw;
+        uint64_t raw;
         BitField<8, 8, IR::Reg> index;
     } const reg{insn};
     return X(reg.index);
 }
 
-IR::U32 TranslatorVisitor::GetReg20(u64 insn) {
+IR::U32 TranslatorVisitor::GetReg20(uint64_t insn) {
     union {
-        u64 raw;
+        uint64_t raw;
         BitField<20, 8, IR::Reg> index;
     } const reg{insn};
     return X(reg.index);
 }
 
-IR::U32 TranslatorVisitor::GetReg39(u64 insn) {
+IR::U32 TranslatorVisitor::GetReg39(uint64_t insn) {
     union {
-        u64 raw;
+        uint64_t raw;
         BitField<39, 8, IR::Reg> index;
     } const reg{insn};
     return X(reg.index);
 }
 
-IR::F32 TranslatorVisitor::GetFloatReg8(u64 insn) {
+IR::F32 TranslatorVisitor::GetFloatReg8(uint64_t insn) {
     return ir.BitCast<IR::F32>(GetReg8(insn));
 }
 
-IR::F32 TranslatorVisitor::GetFloatReg20(u64 insn) {
+IR::F32 TranslatorVisitor::GetFloatReg20(uint64_t insn) {
     return ir.BitCast<IR::F32>(GetReg20(insn));
 }
 
-IR::F32 TranslatorVisitor::GetFloatReg39(u64 insn) {
+IR::F32 TranslatorVisitor::GetFloatReg39(uint64_t insn) {
     return ir.BitCast<IR::F32>(GetReg39(insn));
 }
 
-IR::F64 TranslatorVisitor::GetDoubleReg20(u64 insn) {
+IR::F64 TranslatorVisitor::GetDoubleReg20(uint64_t insn) {
     union {
-        u64 raw;
+        uint64_t raw;
         BitField<20, 8, IR::Reg> index;
     } const reg{insn};
     return D(reg.index);
 }
 
-IR::F64 TranslatorVisitor::GetDoubleReg39(u64 insn) {
+IR::F64 TranslatorVisitor::GetDoubleReg39(uint64_t insn) {
     union {
-        u64 raw;
+        uint64_t raw;
         BitField<39, 8, IR::Reg> index;
     } const reg{insn};
     return D(reg.index);
 }
 
-static std::pair<IR::U32, IR::U32> CbufAddr(u64 insn) {
+static std::pair<IR::U32, IR::U32> CbufAddr(uint64_t insn) {
     union {
-        u64 raw;
-        BitField<20, 14, u64> offset;
-        BitField<34, 5, u64> binding;
+        uint64_t raw;
+        BitField<20, 14, uint64_t> offset;
+        BitField<34, 5, uint64_t> binding;
     } const cbuf{insn};
 
     if (cbuf.binding >= 18) {
@@ -132,30 +132,30 @@ static std::pair<IR::U32, IR::U32> CbufAddr(u64 insn) {
     if (cbuf.offset >= 0x10'000) {
         throw NotImplementedException("Out of bounds constant buffer offset {}", cbuf.offset);
     }
-    const IR::Value binding{static_cast<u32>(cbuf.binding)};
-    const IR::Value byte_offset{static_cast<u32>(cbuf.offset) * 4};
+    const IR::Value binding{static_cast<uint32_t>(cbuf.binding)};
+    const IR::Value byte_offset{static_cast<uint32_t>(cbuf.offset) * 4};
     return {IR::U32{binding}, IR::U32{byte_offset}};
 }
 
-IR::U32 TranslatorVisitor::GetCbuf(u64 insn) {
+IR::U32 TranslatorVisitor::GetCbuf(uint64_t insn) {
     const auto [binding, byte_offset]{CbufAddr(insn)};
     return ir.GetCbuf(binding, byte_offset);
 }
 
-IR::F32 TranslatorVisitor::GetFloatCbuf(u64 insn) {
+IR::F32 TranslatorVisitor::GetFloatCbuf(uint64_t insn) {
     const auto [binding, byte_offset]{CbufAddr(insn)};
     return ir.GetFloatCbuf(binding, byte_offset);
 }
 
-IR::F64 TranslatorVisitor::GetDoubleCbuf(u64 insn) {
+IR::F64 TranslatorVisitor::GetDoubleCbuf(uint64_t insn) {
     union {
-        u64 raw;
-        BitField<20, 1, u64> unaligned;
+        uint64_t raw;
+        BitField<20, 1, uint64_t> unaligned;
     } const cbuf{insn};
 
     const auto [binding, offset_value]{CbufAddr(insn)};
     const bool unaligned{cbuf.unaligned != 0};
-    const u32 offset{offset_value.U32()};
+    const uint32_t offset{offset_value.U32()};
     const IR::Value addr{unaligned ? offset | 4u : (offset & ~7u) | 4u};
 
     const IR::U32 value{ir.GetCbuf(binding, IR::U32{addr})};
@@ -163,10 +163,10 @@ IR::F64 TranslatorVisitor::GetDoubleCbuf(u64 insn) {
     return ir.PackDouble2x32(ir.CompositeConstruct(lower_bits, value));
 }
 
-IR::U64 TranslatorVisitor::GetPackedCbuf(u64 insn) {
+IR::U64 TranslatorVisitor::GetPackedCbuf(uint64_t insn) {
     union {
-        u64 raw;
-        BitField<20, 1, u64> unaligned;
+        uint64_t raw;
+        BitField<20, 1, uint64_t> unaligned;
     } const cbuf{insn};
 
     if (cbuf.unaligned != 0) {
@@ -179,62 +179,62 @@ IR::U64 TranslatorVisitor::GetPackedCbuf(u64 insn) {
     return ir.PackUint2x32(ir.CompositeConstruct(lower_value, upper_value));
 }
 
-IR::U32 TranslatorVisitor::GetImm20(u64 insn) {
+IR::U32 TranslatorVisitor::GetImm20(uint64_t insn) {
     union {
-        u64 raw;
-        BitField<20, 19, u64> value;
-        BitField<56, 1, u64> is_negative;
+        uint64_t raw;
+        BitField<20, 19, uint64_t> value;
+        BitField<56, 1, uint64_t> is_negative;
     } const imm{insn};
 
     if (imm.is_negative != 0) {
-        const s64 raw{static_cast<s64>(imm.value)};
-        return ir.Imm32(static_cast<s32>(-(1LL << 19) + raw));
+        const int64_t raw{static_cast<int64_t>(imm.value)};
+        return ir.Imm32(static_cast<int32_t>(-(1LL << 19) + raw));
     } else {
-        return ir.Imm32(static_cast<u32>(imm.value));
+        return ir.Imm32(static_cast<uint32_t>(imm.value));
     }
 }
 
-IR::F32 TranslatorVisitor::GetFloatImm20(u64 insn) {
+IR::F32 TranslatorVisitor::GetFloatImm20(uint64_t insn) {
     union {
-        u64 raw;
-        BitField<20, 19, u64> value;
-        BitField<56, 1, u64> is_negative;
+        uint64_t raw;
+        BitField<20, 19, uint64_t> value;
+        BitField<56, 1, uint64_t> is_negative;
     } const imm{insn};
-    const u32 sign_bit{static_cast<u32>(imm.is_negative != 0 ? (1ULL << 31) : 0)};
-    const u32 value{static_cast<u32>(imm.value) << 12};
-    return ir.Imm32(Common::BitCast<f32>(value | sign_bit));
+    const uint32_t sign_bit{static_cast<uint32_t>(imm.is_negative != 0 ? (1ULL << 31) : 0)};
+    const uint32_t value{static_cast<uint32_t>(imm.value) << 12};
+    return ir.Imm32(Common::BitCast<float>(value | sign_bit));
 }
 
-IR::F64 TranslatorVisitor::GetDoubleImm20(u64 insn) {
+IR::F64 TranslatorVisitor::GetDoubleImm20(uint64_t insn) {
     union {
-        u64 raw;
-        BitField<20, 19, u64> value;
-        BitField<56, 1, u64> is_negative;
+        uint64_t raw;
+        BitField<20, 19, uint64_t> value;
+        BitField<56, 1, uint64_t> is_negative;
     } const imm{insn};
-    const u64 sign_bit{imm.is_negative != 0 ? (1ULL << 63) : 0};
-    const u64 value{imm.value << 44};
-    return ir.Imm64(Common::BitCast<f64>(value | sign_bit));
+    const uint64_t sign_bit{imm.is_negative != 0 ? (1ULL << 63) : 0};
+    const uint64_t value{imm.value << 44};
+    return ir.Imm64(Common::BitCast<double>(value | sign_bit));
 }
 
-IR::U64 TranslatorVisitor::GetPackedImm20(u64 insn) {
-    const s64 value{GetImm20(insn).U32()};
-    return ir.Imm64(static_cast<u64>(static_cast<s64>(value) << 32));
+IR::U64 TranslatorVisitor::GetPackedImm20(uint64_t insn) {
+    const int64_t value{GetImm20(insn).U32()};
+    return ir.Imm64(static_cast<uint64_t>(static_cast<int64_t>(value) << 32));
 }
 
-IR::U32 TranslatorVisitor::GetImm32(u64 insn) {
+IR::U32 TranslatorVisitor::GetImm32(uint64_t insn) {
     union {
-        u64 raw;
-        BitField<20, 32, u64> value;
+        uint64_t raw;
+        BitField<20, 32, uint64_t> value;
     } const imm{insn};
-    return ir.Imm32(static_cast<u32>(imm.value));
+    return ir.Imm32(static_cast<uint32_t>(imm.value));
 }
 
-IR::F32 TranslatorVisitor::GetFloatImm32(u64 insn) {
+IR::F32 TranslatorVisitor::GetFloatImm32(uint64_t insn) {
     union {
-        u64 raw;
-        BitField<20, 32, u64> value;
+        uint64_t raw;
+        BitField<20, 32, uint64_t> value;
     } const imm{insn};
-    return ir.Imm32(Common::BitCast<f32>(static_cast<u32>(imm.value)));
+    return ir.Imm32(Common::BitCast<float>(static_cast<uint32_t>(imm.value)));
 }
 
 void TranslatorVisitor::SetZFlag(const IR::U1& value) {

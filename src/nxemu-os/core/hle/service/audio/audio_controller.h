@@ -33,8 +33,8 @@ private:
         HighPower,
     };
 
-    Result GetTargetVolumeMin(Out<s32> out_target_min_volume);
-    Result GetTargetVolumeMax(Out<s32> out_target_max_volume);
+    Result GetTargetVolumeMin(Out<int32_t> out_target_min_volume);
+    Result GetTargetVolumeMax(Out<int32_t> out_target_max_volume);
     Result GetAudioOutputMode(Out<Set::AudioOutputMode> out_output_mode,
                               Set::AudioOutputModeTarget target);
     Result SetAudioOutputMode(Set::AudioOutputModeTarget target, Set::AudioOutputMode output_mode);

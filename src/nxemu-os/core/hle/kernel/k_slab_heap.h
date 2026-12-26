@@ -9,7 +9,7 @@
 #include "common/asserts.h"
 #include "core/atomic_ops.h"
 #include "yuzu_common/common_funcs.h"
-#include "yuzu_common/common_types.h"
+#include <cstdint>
 #include "common/spin_lock.h"
 
 namespace Kernel {
@@ -118,7 +118,7 @@ public:
         m_peak = m_start;
 
         // Free the objects.
-        u8* cur = reinterpret_cast<u8*>(m_end);
+        uint8_t* cur = reinterpret_cast<uint8_t*>(m_end);
 
         for (size_t i = 0; i < num_obj; i++) {
             cur -= obj_size;

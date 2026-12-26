@@ -44,7 +44,7 @@ void Interface::FinalizeDebug(HLERequestContext& ctx) {
 
 void Interface::Mount(HLERequestContext& ctx) {
     IPC::RequestParser rp{ctx};
-    const auto device_handle{rp.Pop<u64>()};
+    const uint64_t device_handle{rp.Pop<uint64_t>()};
     const auto model_type{rp.PopEnum<ModelType>()};
     const auto mount_target{rp.PopEnum<MountTarget>()};
     LOG_INFO(Service_NFP, "called, device_handle={}, model_type={}, mount_target={}", device_handle,
@@ -59,7 +59,7 @@ void Interface::Mount(HLERequestContext& ctx) {
 
 void Interface::Unmount(HLERequestContext& ctx) {
     IPC::RequestParser rp{ctx};
-    const auto device_handle{rp.Pop<u64>()};
+    const uint64_t device_handle{rp.Pop<uint64_t>()};
     LOG_INFO(Service_NFP, "called, device_handle={}", device_handle);
 
     auto result = GetManager()->Unmount(device_handle);
@@ -71,8 +71,8 @@ void Interface::Unmount(HLERequestContext& ctx) {
 
 void Interface::OpenApplicationArea(HLERequestContext& ctx) {
     IPC::RequestParser rp{ctx};
-    const auto device_handle{rp.Pop<u64>()};
-    const auto access_id{rp.Pop<u32>()};
+    const uint64_t device_handle{rp.Pop<uint64_t>()};
+    const uint32_t access_id{rp.Pop<uint32_t>()};
     LOG_INFO(Service_NFP, "called, device_handle={}, access_id={}", device_handle, access_id);
 
     auto result = GetManager()->OpenApplicationArea(device_handle, access_id);
@@ -84,13 +84,13 @@ void Interface::OpenApplicationArea(HLERequestContext& ctx) {
 
 void Interface::GetApplicationArea(HLERequestContext& ctx) {
     IPC::RequestParser rp{ctx};
-    const auto device_handle{rp.Pop<u64>()};
+    const uint64_t device_handle{rp.Pop<uint64_t>()};
     const auto requested_size = ctx.GetWriteBufferSize();
     const auto data_size = std::min<std::size_t>(requested_size, GetManager()->GetApplicationAreaSize());
     LOG_INFO(Service_NFP, "called, device_handle={}, buffer_size={}", device_handle,
              requested_size);
 
-    std::vector<u8> data(data_size);
+    std::vector<uint8_t> data(data_size);
     auto result = GetManager()->GetApplicationArea(device_handle, data);
     result = TranslateResultToServiceError(result);
 
@@ -103,12 +103,12 @@ void Interface::GetApplicationArea(HLERequestContext& ctx) {
     ctx.WriteBuffer(data);
     IPC::ResponseBuilder rb{ctx, 3};
     rb.Push(result);
-    rb.Push(static_cast<u32>(data_size));
+    rb.Push(static_cast<uint32_t>(data_size));
 }
 
 void Interface::SetApplicationArea(HLERequestContext& ctx) {
     IPC::RequestParser rp{ctx};
-    const auto device_handle{rp.Pop<u64>()};
+    const uint64_t device_handle{rp.Pop<uint64_t>()};
     const auto data{ctx.ReadBuffer()};
     LOG_INFO(Service_NFP, "called, device_handle={}, data_size={}", device_handle, data.size());
 
@@ -121,7 +121,7 @@ void Interface::SetApplicationArea(HLERequestContext& ctx) {
 
 void Interface::Flush(HLERequestContext& ctx) {
     IPC::RequestParser rp{ctx};
-    const auto device_handle{rp.Pop<u64>()};
+    const uint64_t device_handle{rp.Pop<uint64_t>()};
     LOG_INFO(Service_NFP, "called, device_handle={}", device_handle);
 
     auto result = GetManager()->Flush(device_handle);
@@ -133,7 +133,7 @@ void Interface::Flush(HLERequestContext& ctx) {
 
 void Interface::Restore(HLERequestContext& ctx) {
     IPC::RequestParser rp{ctx};
-    const auto device_handle{rp.Pop<u64>()};
+    const uint64_t device_handle{rp.Pop<uint64_t>()};
     LOG_INFO(Service_NFP, "called, device_handle={}", device_handle);
 
     auto result = GetManager()->Restore(device_handle);
@@ -145,8 +145,8 @@ void Interface::Restore(HLERequestContext& ctx) {
 
 void Interface::CreateApplicationArea(HLERequestContext& ctx) {
     IPC::RequestParser rp{ctx};
-    const auto device_handle{rp.Pop<u64>()};
-    const auto access_id{rp.Pop<u32>()};
+    const uint64_t device_handle{rp.Pop<uint64_t>()};
+    const uint32_t access_id{rp.Pop<uint32_t>()};
     const auto data{ctx.ReadBuffer()};
     LOG_INFO(Service_NFP, "called, device_handle={}, data_size={}, access_id={}", device_handle,
              access_id, data.size());
@@ -160,7 +160,7 @@ void Interface::CreateApplicationArea(HLERequestContext& ctx) {
 
 void Interface::GetRegisterInfo(HLERequestContext& ctx) {
     IPC::RequestParser rp{ctx};
-    const auto device_handle{rp.Pop<u64>()};
+    const uint64_t device_handle{rp.Pop<uint64_t>()};
     LOG_INFO(Service_NFP, "called, device_handle={}", device_handle);
 
     RegisterInfo register_info{};
@@ -177,7 +177,7 @@ void Interface::GetRegisterInfo(HLERequestContext& ctx) {
 
 void Interface::GetCommonInfo(HLERequestContext& ctx) {
     IPC::RequestParser rp{ctx};
-    const auto device_handle{rp.Pop<u64>()};
+    const uint64_t device_handle{rp.Pop<uint64_t>()};
     LOG_INFO(Service_NFP, "called, device_handle={}", device_handle);
 
     CommonInfo common_info{};
@@ -194,7 +194,7 @@ void Interface::GetCommonInfo(HLERequestContext& ctx) {
 
 void Interface::GetModelInfo(HLERequestContext& ctx) {
     IPC::RequestParser rp{ctx};
-    const auto device_handle{rp.Pop<u64>()};
+    const uint64_t device_handle{rp.Pop<uint64_t>()};
     LOG_INFO(Service_NFP, "called, device_handle={}", device_handle);
 
     ModelInfo model_info{};
@@ -211,7 +211,7 @@ void Interface::GetModelInfo(HLERequestContext& ctx) {
 
 void Interface::GetApplicationAreaSize(HLERequestContext& ctx) {
     IPC::RequestParser rp{ctx};
-    const auto device_handle{rp.Pop<u64>()};
+    const uint64_t device_handle{rp.Pop<uint64_t>()};
     LOG_DEBUG(Service_NFP, "called, device_handle={}", device_handle);
 
     IPC::ResponseBuilder rb{ctx, 3};
@@ -221,8 +221,8 @@ void Interface::GetApplicationAreaSize(HLERequestContext& ctx) {
 
 void Interface::RecreateApplicationArea(HLERequestContext& ctx) {
     IPC::RequestParser rp{ctx};
-    const auto device_handle{rp.Pop<u64>()};
-    const auto access_id{rp.Pop<u32>()};
+    const uint64_t device_handle{rp.Pop<uint64_t>()};
+    const uint32_t access_id{rp.Pop<uint32_t>()};
     const auto data{ctx.ReadBuffer()};
     LOG_INFO(Service_NFP, "called, device_handle={}, data_size={}, access_id={}", device_handle,
              access_id, data.size());
@@ -236,7 +236,7 @@ void Interface::RecreateApplicationArea(HLERequestContext& ctx) {
 
 void Interface::Format(HLERequestContext& ctx) {
     IPC::RequestParser rp{ctx};
-    const auto device_handle{rp.Pop<u64>()};
+    const uint64_t device_handle{rp.Pop<uint64_t>()};
     LOG_INFO(Service_NFP, "called, device_handle={}", device_handle);
 
     auto result = GetManager()->Format(device_handle);
@@ -248,7 +248,7 @@ void Interface::Format(HLERequestContext& ctx) {
 
 void Interface::GetAdminInfo(HLERequestContext& ctx) {
     IPC::RequestParser rp{ctx};
-    const auto device_handle{rp.Pop<u64>()};
+    const uint64_t device_handle{rp.Pop<uint64_t>()};
     LOG_INFO(Service_NFP, "called, device_handle={}", device_handle);
 
     AdminInfo admin_info{};
@@ -265,7 +265,7 @@ void Interface::GetAdminInfo(HLERequestContext& ctx) {
 
 void Interface::GetRegisterInfoPrivate(HLERequestContext& ctx) {
     IPC::RequestParser rp{ctx};
-    const auto device_handle{rp.Pop<u64>()};
+    const uint64_t device_handle{rp.Pop<uint64_t>()};
     LOG_INFO(Service_NFP, "called, device_handle={}", device_handle);
 
     RegisterInfoPrivate register_info{};
@@ -282,7 +282,7 @@ void Interface::GetRegisterInfoPrivate(HLERequestContext& ctx) {
 
 void Interface::SetRegisterInfoPrivate(HLERequestContext& ctx) {
     IPC::RequestParser rp{ctx};
-    const auto device_handle{rp.Pop<u64>()};
+    const uint64_t device_handle{rp.Pop<uint64_t>()};
     const auto register_info_buffer{ctx.ReadBuffer()};
     LOG_INFO(Service_NFP, "called, device_handle={}, buffer_size={}", device_handle,
              register_info_buffer.size());
@@ -304,7 +304,7 @@ void Interface::SetRegisterInfoPrivate(HLERequestContext& ctx) {
 
 void Interface::DeleteRegisterInfo(HLERequestContext& ctx) {
     IPC::RequestParser rp{ctx};
-    const auto device_handle{rp.Pop<u64>()};
+    const uint64_t device_handle{rp.Pop<uint64_t>()};
     LOG_INFO(Service_NFP, "called, device_handle={}", device_handle);
 
     auto result = GetManager()->DeleteRegisterInfo(device_handle);
@@ -316,7 +316,7 @@ void Interface::DeleteRegisterInfo(HLERequestContext& ctx) {
 
 void Interface::DeleteApplicationArea(HLERequestContext& ctx) {
     IPC::RequestParser rp{ctx};
-    const auto device_handle{rp.Pop<u64>()};
+    const uint64_t device_handle{rp.Pop<uint64_t>()};
     LOG_INFO(Service_NFP, "called, device_handle={}", device_handle);
 
     auto result = GetManager()->DeleteApplicationArea(device_handle);
@@ -328,7 +328,7 @@ void Interface::DeleteApplicationArea(HLERequestContext& ctx) {
 
 void Interface::ExistsApplicationArea(HLERequestContext& ctx) {
     IPC::RequestParser rp{ctx};
-    const auto device_handle{rp.Pop<u64>()};
+    const uint64_t device_handle{rp.Pop<uint64_t>()};
     LOG_INFO(Service_NFP, "called, device_handle={}", device_handle);
 
     bool has_application_area = false;

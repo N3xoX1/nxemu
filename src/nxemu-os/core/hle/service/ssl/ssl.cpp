@@ -24,25 +24,25 @@
 namespace Service::SSL {
 
 // This is nn::ssl::sf::CertificateFormat
-enum class CertificateFormat : u32 {
+enum class CertificateFormat : uint32_t {
     Pem = 1,
     Der = 2,
 };
 
 // This is nn::ssl::sf::ContextOption
-enum class ContextOption : u32 {
+enum class ContextOption : uint32_t {
     None = 0,
     CrlImportDateCheckEnable = 1,
 };
 
 // This is nn::ssl::Connection::IoMode
-enum class IoMode : u32 {
+enum class IoMode : uint32_t {
     Blocking = 1,
     NonBlocking = 2,
 };
 
 // This is nn::ssl::sf::OptionType
-enum class OptionType : u32 {
+enum class OptionType : uint32_t {
     DoNotCloseSocket = 0,
     GetServerCertChain = 1,
     SkipDefaultVerify = 2,
@@ -52,19 +52,19 @@ enum class OptionType : u32 {
 // This is nn::ssl::sf::SslVersion
 struct SslVersion {
     union {
-        u32 raw{};
+        uint32_t raw{};
 
-        BitField<0, 1, u32> tls_auto;
-        BitField<3, 1, u32> tls_v10;
-        BitField<4, 1, u32> tls_v11;
-        BitField<5, 1, u32> tls_v12;
-        BitField<6, 1, u32> tls_v13;
-        BitField<24, 7, u32> api_version;
+        BitField<0, 1, uint32_t> tls_auto;
+        BitField<3, 1, uint32_t> tls_v10;
+        BitField<4, 1, uint32_t> tls_v11;
+        BitField<5, 1, uint32_t> tls_v12;
+        BitField<6, 1, uint32_t> tls_v13;
+        BitField<24, 7, uint32_t> api_version;
     };
 };
 
 struct SslContextSharedData {
-    u32 connection_count = 0;
+    uint32_t connection_count = 0;
 };
 
 std::optional<std::vector<CaCertificateId>> ReadCertificateIds(HLERequestContext& ctx) {
@@ -151,12 +151,12 @@ private:
     SslVersion ssl_version;
     std::shared_ptr<SslContextSharedData> shared_data;
     std::unique_ptr<SSLConnectionBackend> backend;
-    std::optional<s32> fd_to_close;
-    std::optional<s32> input_fd;
+    std::optional<int32_t> fd_to_close;
+    std::optional<int32_t> input_fd;
     std::string host_name;
-    u32 verify_option = 3;
+    uint32_t verify_option = 3;
     IoMode io_mode = IoMode::Blocking;
-    u32 session_cache_mode = 0;
+    uint32_t session_cache_mode = 0;
     bool do_not_close_socket = false;
     bool get_server_cert_chain = false;
     bool skip_default_verify = false;
@@ -164,7 +164,7 @@ private:
     std::shared_ptr<Network::SocketBase> socket;
     bool did_handshake = false;
 
-    Result SetSocketDescriptorImpl(s32* out_fd, s32 fd) {
+    Result SetSocketDescriptorImpl(int32_t* out_fd, int32_t fd) {
         LOG_DEBUG(Service_SSL, "called, fd={}", fd);
         if (input_fd.has_value()) {
             return ResultAlreadyInUse;
@@ -183,7 +183,7 @@ private:
             return ResultInvalidSocket;
         }
 
-        const s32 internal_fd = *duplicate;
+        const int32_t internal_fd = *duplicate;
         const auto sock = bsd->GetSocket(internal_fd);
         if (!sock.has_value()) {
             (void)bsd->CloseImpl(internal_fd);
@@ -211,11 +211,11 @@ private:
         return res;
     }
 
-    Result SetVerifyOptionImpl(u32 option) {
+    Result SetVerifyOptionImpl(uint32_t option) {
         if (did_handshake) {
             return ResultAlreadyInUse;
         }
-        constexpr u32 default_verify = VerifyOptionPeerCa | VerifyOptionHostName;
+        constexpr uint32_t default_verify = VerifyOptionPeerCa | VerifyOptionHostName;
         // Horizon 5+ requires both checks unless the guest explicitly opts out.
         if ((option & default_verify) != default_verify && !skip_default_verify) {
             return ResultInvalidOption;
@@ -230,7 +230,7 @@ private:
         return ResultSuccess;
     }
 
-    Result SetIoModeImpl(u32 input_mode) {
+    Result SetIoModeImpl(uint32_t input_mode) {
         const auto mode = static_cast<IoMode>(input_mode);
         if (mode != IoMode::Blocking && mode != IoMode::NonBlocking) {
             return ResultInvalidOption;
@@ -247,7 +247,7 @@ private:
         return ResultSuccess;
     }
 
-    Result SetSessionCacheModeImpl(u32 mode) {
+    Result SetSessionCacheModeImpl(uint32_t mode) {
         ASSERT_OR_EXECUTE(socket, { return ResultNoSocket; });
         if (did_handshake) {
             return ResultAlreadyInUse;
@@ -276,15 +276,15 @@ private:
         return res;
     }
 
-    std::vector<u8> SerializeServerCerts(const std::vector<std::vector<u8>>& certs) {
+    std::vector<uint8_t> SerializeServerCerts(const std::vector<std::vector<uint8_t>>& certs) {
         struct Header {
-            u64 magic;
-            u32 count;
-            u32 pad;
+            uint64_t magic;
+            uint32_t count;
+            uint32_t pad;
         };
         struct EntryHeader {
-            u32 size;
-            u32 offset;
+            uint32_t size;
+            uint32_t offset;
         };
         if (!get_server_cert_chain) {
             // Just return the first one, unencoded.
@@ -292,15 +292,15 @@ private:
                 !certs.empty(), { return {}; }, "Should be at least one server cert");
             return certs[0];
         }
-        std::vector<u8> ret;
-        Header header{0x4E4D684374726543, static_cast<u32>(certs.size()), 0};
-        ret.insert(ret.end(), reinterpret_cast<u8*>(&header), reinterpret_cast<u8*>(&header + 1));
+        std::vector<uint8_t> ret;
+        Header header{0x4E4D684374726543, static_cast<uint32_t>(certs.size()), 0};
+        ret.insert(ret.end(), reinterpret_cast<uint8_t*>(&header), reinterpret_cast<uint8_t*>(&header + 1));
         size_t data_offset = sizeof(Header) + certs.size() * sizeof(EntryHeader);
         for (auto& cert : certs) {
-            EntryHeader entry_header{static_cast<u32>(cert.size()), static_cast<u32>(data_offset)};
+            EntryHeader entry_header{static_cast<uint32_t>(cert.size()), static_cast<uint32_t>(data_offset)};
             data_offset += cert.size();
-            ret.insert(ret.end(), reinterpret_cast<u8*>(&entry_header),
-                       reinterpret_cast<u8*>(&entry_header + 1));
+            ret.insert(ret.end(), reinterpret_cast<uint8_t*>(&entry_header),
+                       reinterpret_cast<uint8_t*>(&entry_header + 1));
         }
         for (auto& cert : certs) {
             ret.insert(ret.end(), cert.begin(), cert.end());
@@ -308,7 +308,7 @@ private:
         return ret;
     }
 
-    Result ReadImpl(std::vector<u8>* out_data) {
+    Result ReadImpl(std::vector<uint8_t>* out_data) {
         ASSERT_OR_EXECUTE(did_handshake, { return ResultInternalError; });
         size_t actual_size{};
         Result res = backend->Read(&actual_size, *out_data);
@@ -319,12 +319,12 @@ private:
         return res;
     }
 
-    Result WriteImpl(size_t* out_size, std::span<const u8> data) {
+    Result WriteImpl(size_t* out_size, std::span<const uint8_t> data) {
         ASSERT_OR_EXECUTE(did_handshake, { return ResultInternalError; });
         return backend->Write(out_size, data);
     }
 
-    Result PendingImpl(s32* out_pending) {
+    Result PendingImpl(int32_t* out_pending) {
         ASSERT_OR_EXECUTE(socket, { return ResultNoSocket; });
         *out_pending = backend->Pending();
         return ResultSuccess;
@@ -332,12 +332,12 @@ private:
 
     void SetSocketDescriptor(HLERequestContext& ctx) {
         IPC::RequestParser rp{ctx};
-        const s32 in_fd = rp.Pop<s32>();
-        s32 out_fd{-1};
+        const int32_t in_fd = rp.Pop<int32_t>();
+        int32_t out_fd{-1};
         const Result res = SetSocketDescriptorImpl(&out_fd, in_fd);
         IPC::ResponseBuilder rb{ctx, 3};
         rb.Push(res);
-        rb.Push<s32>(out_fd);
+        rb.Push<int32_t>(out_fd);
     }
 
     void SetHostName(HLERequestContext& ctx) {
@@ -349,7 +349,7 @@ private:
 
     void SetVerifyOption(HLERequestContext& ctx) {
         IPC::RequestParser rp{ctx};
-        const u32 option = rp.Pop<u32>();
+        const uint32_t option = rp.Pop<uint32_t>();
         const Result res = SetVerifyOptionImpl(option);
         IPC::ResponseBuilder rb{ctx, 2};
         rb.Push(res);
@@ -357,7 +357,7 @@ private:
 
     void SetIoMode(HLERequestContext& ctx) {
         IPC::RequestParser rp{ctx};
-        const u32 mode = rp.Pop<u32>();
+        const uint32_t mode = rp.Pop<uint32_t>();
         const Result res = SetIoModeImpl(mode);
         IPC::ResponseBuilder rb{ctx, 2};
         rb.Push(res);
@@ -367,22 +367,22 @@ private:
         IPC::ResponseBuilder rb{ctx, 3};
         if (!input_fd.has_value()) {
             rb.Push(ResultNoSocket);
-            rb.Push<s32>(-1);
+            rb.Push<int32_t>(-1);
             return;
         }
         rb.Push(ResultSuccess);
-        rb.Push<s32>(*input_fd);
+        rb.Push<int32_t>(*input_fd);
     }
 
     void GetHostName(HLERequestContext& ctx) {
         const size_t write_size = (std::min)(host_name.size(), ctx.GetWriteBufferSize());
         if (write_size != 0) {
-            ctx.WriteBuffer(std::span<const u8>{reinterpret_cast<const u8*>(host_name.data()),
+            ctx.WriteBuffer(std::span<const uint8_t>{reinterpret_cast<const uint8_t*>(host_name.data()),
                                                 write_size});
         }
         IPC::ResponseBuilder rb{ctx, 3};
         rb.Push(ResultSuccess);
-        rb.Push(static_cast<u32>(host_name.size()));
+        rb.Push(static_cast<uint32_t>(host_name.size()));
     }
 
     void GetVerifyOption(HLERequestContext& ctx) {
@@ -405,21 +405,21 @@ private:
 
     void DoHandshakeGetServerCert(HLERequestContext& ctx) {
         struct OutputParameters {
-            u32 certs_size;
-            u32 certs_count;
+            uint32_t certs_size;
+            uint32_t certs_count;
         };
         static_assert(sizeof(OutputParameters) == 0x8);
 
         Result res = DoHandshakeImpl();
         OutputParameters out{};
         if (res == ResultSuccess && (verify_option & VerifyOptionPeerCa) != 0) {
-            std::vector<std::vector<u8>> certs;
+            std::vector<std::vector<uint8_t>> certs;
             res = backend->GetServerCerts(&certs);
             if (res == ResultSuccess) {
-                const std::vector<u8> certs_buf = SerializeServerCerts(certs);
-                out.certs_count = get_server_cert_chain ? static_cast<u32>(certs.size())
-                                                        : static_cast<u32>(!certs.empty());
-                out.certs_size = static_cast<u32>(certs_buf.size());
+                const std::vector<uint8_t> certs_buf = SerializeServerCerts(certs);
+                out.certs_count = get_server_cert_chain ? static_cast<uint32_t>(certs.size())
+                                                        : static_cast<uint32_t>(!certs.empty());
+                out.certs_size = static_cast<uint32_t>(certs_buf.size());
                 if (certs_buf.size() > ctx.GetWriteBufferSize()) {
                     res = ResultCertBufferTooSmall;
                 } else if (!certs_buf.empty()) {
@@ -433,15 +433,15 @@ private:
     }
 
     void Read(HLERequestContext& ctx) {
-        std::vector<u8> output_bytes(ctx.GetWriteBufferSize());
+        std::vector<uint8_t> output_bytes(ctx.GetWriteBufferSize());
         const Result res = ReadImpl(&output_bytes);
         IPC::ResponseBuilder rb{ctx, 3};
         rb.Push(res);
         if (res == ResultSuccess) {
-            rb.Push(static_cast<u32>(output_bytes.size()));
+            rb.Push(static_cast<uint32_t>(output_bytes.size()));
             ctx.WriteBuffer(output_bytes);
         } else {
-            rb.Push(static_cast<u32>(0));
+            rb.Push(static_cast<uint32_t>(0));
         }
     }
 
@@ -450,20 +450,20 @@ private:
         const Result res = WriteImpl(&write_size, ctx.ReadBuffer());
         IPC::ResponseBuilder rb{ctx, 3};
         rb.Push(res);
-        rb.Push(static_cast<u32>(write_size));
+        rb.Push(static_cast<uint32_t>(write_size));
     }
 
     void Pending(HLERequestContext& ctx) {
-        s32 pending_size{0};
+        int32_t pending_size{0};
         const Result res = PendingImpl(&pending_size);
         IPC::ResponseBuilder rb{ctx, 3};
         rb.Push(res);
-        rb.Push<s32>(pending_size);
+        rb.Push<int32_t>(pending_size);
     }
 
     void SetSessionCacheMode(HLERequestContext& ctx) {
         IPC::RequestParser rp{ctx};
-        const u32 mode = rp.Pop<u32>();
+        const uint32_t mode = rp.Pop<uint32_t>();
         const Result res = SetSessionCacheModeImpl(mode);
         IPC::ResponseBuilder rb{ctx, 2};
         rb.Push(res);
@@ -473,7 +473,7 @@ private:
         IPC::ResponseBuilder rb{ctx, 3};
         if (!socket) {
             rb.Push(ResultNoSocket);
-            rb.Push<u32>(0);
+            rb.Push<uint32_t>(0);
             return;
         }
         rb.Push(ResultSuccess);
@@ -527,7 +527,7 @@ private:
 
     void SetOption(HLERequestContext& ctx) {
         struct Parameters {
-            u8 value;
+            uint8_t value;
             INSERT_PADDING_BYTES(3);
             OptionType option;
         };
@@ -549,7 +549,7 @@ private:
 
         IPC::ResponseBuilder rb{ctx, 3};
         rb.Push(res);
-        rb.Push<u8>(value ? 1 : 0);
+        rb.Push<uint8_t>(value ? 1 : 0);
     }
 };
 
@@ -584,7 +584,7 @@ private:
     void SetOption(HLERequestContext& ctx) {
         struct Parameters {
             ContextOption option;
-            s32 value;
+            int32_t value;
         };
         static_assert(sizeof(Parameters) == 0x8, "Parameters is an invalid size");
 
@@ -625,7 +625,7 @@ private:
         const auto certificate_format = rp.PopEnum<CertificateFormat>();
         [[maybe_unused]] const auto pkcs_12_certificates = ctx.ReadBuffer(0);
 
-        constexpr u64 server_id = 0;
+        constexpr uint64_t server_id = 0;
 
         LOG_WARNING(Service_SSL, "(STUBBED) called, certificate_format={}", certificate_format);
 
@@ -641,10 +641,10 @@ private:
                 return ctx.ReadBuffer(1);
             }
 
-            return std::span<const u8>{};
+            return std::span<const uint8_t>{};
         }();
 
-        constexpr u64 client_id = 0;
+        constexpr uint64_t client_id = 0;
 
         LOG_WARNING(Service_SSL, "(STUBBED) called");
 
@@ -682,26 +682,26 @@ private:
     std::shared_ptr<CertStore> cert_store;
     // Value from SetInterfaceVersion for this session. It decides which certificates an "all"
     // request returns. Only the session's own server thread touches it.
-    u32 interface_version{};
+    uint32_t interface_version{};
 
     void GetCertificates(HLERequestContext& ctx) {
         const auto ids = ReadCertificateIds(ctx);
         if (!ids.has_value()) {
             IPC::ResponseBuilder rb{ctx, 3};
             rb.Push(ResultInvalidOption);
-            rb.Push<u32>(0);
+            rb.Push<uint32_t>(0);
             return;
         }
 
-        u32 required_size{};
-        u32 num_entries{};
+        uint32_t required_size{};
+        uint32_t num_entries{};
         Result res = cert_store->GetCertificateBufSize(&required_size, &num_entries, *ids, interface_version);
         if (res == ResultSuccess && required_size > ctx.GetWriteBufferSize()) {
             res = ResultInvalidCertBufSize;
         }
 
         if (res == ResultSuccess) {
-            std::vector<u8> output(required_size);
+            std::vector<uint8_t> output(required_size);
             res = cert_store->GetCertificates(&num_entries, output, *ids, interface_version);
             if (res == ResultSuccess && !output.empty()) {
                 ctx.WriteBuffer(output);
@@ -715,8 +715,8 @@ private:
 
     void GetCertificateBufSize(HLERequestContext& ctx) {
         const auto ids = ReadCertificateIds(ctx);
-        u32 required_size{};
-        u32 num_entries{};
+        uint32_t required_size{};
+        uint32_t num_entries{};
         const Result res = ids.has_value()
                                ? cert_store->GetCertificateBufSize(&required_size, &num_entries, *ids, interface_version)
                                : ResultInvalidOption;
@@ -730,7 +730,7 @@ private:
         struct Parameters {
             SslVersion ssl_version;
             INSERT_PADDING_BYTES(0x4);
-            u64 pid_placeholder;
+            uint64_t pid_placeholder;
         };
         static_assert(sizeof(Parameters) == 0x10, "Parameters is an invalid size");
 
@@ -747,7 +747,7 @@ private:
 
     void SetInterfaceVersion(HLERequestContext& ctx) {
         IPC::RequestParser rp{ctx};
-        interface_version = rp.Pop<u32>();
+        interface_version = rp.Pop<uint32_t>();
 
         LOG_DEBUG(Service_SSL, "called, ssl_version={}", interface_version);
 
@@ -787,25 +787,25 @@ private:
     std::shared_ptr<CertStore> cert_store;
     // Value from SetInterfaceVersion for this session. It decides which certificates an "all"
     // request returns. Only the session's own server thread touches it.
-    u32 interface_version{};
+    uint32_t interface_version{};
 
     void GetCertificates(HLERequestContext& ctx) {
         const auto ids = ReadCertificateIds(ctx);
         if (!ids.has_value()) {
             IPC::ResponseBuilder rb{ctx, 3};
             rb.Push(ResultInvalidOption);
-            rb.Push<u32>(0);
+            rb.Push<uint32_t>(0);
             return;
         }
 
-        u32 required_size{};
-        u32 num_entries{};
+        uint32_t required_size{};
+        uint32_t num_entries{};
         Result res = cert_store->GetCertificateBufSize(&required_size, &num_entries, *ids, interface_version);
         if (res == ResultSuccess && required_size > ctx.GetWriteBufferSize()) {
             res = ResultInvalidCertBufSize;
         }
         if (res == ResultSuccess) {
-            std::vector<u8> output(required_size);
+            std::vector<uint8_t> output(required_size);
             res = cert_store->GetCertificates(&num_entries, output, *ids, interface_version);
             if (res == ResultSuccess && !output.empty()) {
                 ctx.WriteBuffer(output);
@@ -819,8 +819,8 @@ private:
 
     void GetCertificateBufSize(HLERequestContext& ctx) {
         const auto ids = ReadCertificateIds(ctx);
-        u32 required_size{};
-        u32 num_entries{};
+        uint32_t required_size{};
+        uint32_t num_entries{};
         const Result res = ids.has_value()
                                ? cert_store->GetCertificateBufSize(&required_size, &num_entries, *ids, interface_version)
                                : ResultInvalidOption;
@@ -833,7 +833,7 @@ private:
         struct Parameters {
             SslVersion ssl_version;
             INSERT_PADDING_BYTES(0x4);
-            u64 pid_placeholder;
+            uint64_t pid_placeholder;
         };
         static_assert(sizeof(Parameters) == 0x10, "Parameters is an invalid size");
 
@@ -847,7 +847,7 @@ private:
 
     void SetInterfaceVersion(HLERequestContext& ctx) {
         IPC::RequestParser rp{ctx};
-        interface_version = rp.Pop<u32>();
+        interface_version = rp.Pop<uint32_t>();
         IPC::ResponseBuilder{ctx, 2}.Push(ResultSuccess);
     }
 
@@ -855,7 +855,7 @@ private:
         struct Parameters {
             SslVersion ssl_version;
             INSERT_PADDING_BYTES(0x4);
-            u64 pid_placeholder;
+            uint64_t pid_placeholder;
         };
         static_assert(sizeof(Parameters) == 0x10, "Parameters is an invalid size");
 

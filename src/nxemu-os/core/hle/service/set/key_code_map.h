@@ -5,13 +5,13 @@
 
 #include <array>
 
-#include "yuzu_common/common_types.h"
+#include <cstdint>
 
 namespace Service::Set {
 
 // Raw key codes map extracted from the settings sysmodule FW 16.2.0
 // This is nn::kpr::KeyCodeMap
-using KeyCodeMap = std::array<u8, 0x1000>;
+using KeyCodeMap = std::array<uint8_t, 0x1000>;
 
 constexpr KeyCodeMap KeyCodeMapChineseTraditional = {
     0x61, 0x00, 0x00, 0x00, 0x07, 0x00, 0x00, 0x00, 0x64, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,

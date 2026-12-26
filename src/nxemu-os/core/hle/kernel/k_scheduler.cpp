@@ -5,7 +5,7 @@
 
 #include "common/asserts.h"
 #include "common/bit_util.h"
-#include "yuzu_common/common_types.h"
+#include <cstdint>
 #include "core/fiber.h"
 #include "yuzu_common/logging/log.h"
 #include "core/core.h"
@@ -66,7 +66,7 @@ void KScheduler::DisableScheduling(KernelCore & kernel)
     GetCurrentThread(kernel).DisableDispatch();
 }
 
-void KScheduler::EnableScheduling(KernelCore & kernel, u64 cores_needing_scheduling)
+void KScheduler::EnableScheduling(KernelCore & kernel, uint64_t cores_needing_scheduling)
 {
     ASSERT(GetCurrentThread(kernel).GetDisableDispatchCount() >= 1);
 
@@ -103,7 +103,7 @@ void KScheduler::RescheduleCurrentHLEThread(KernelCore & kernel)
     GetCurrentThread(kernel).EnableDispatch();
 }
 
-u64 KScheduler::UpdateHighestPriorityThreads(KernelCore & kernel)
+uint64_t KScheduler::UpdateHighestPriorityThreads(KernelCore & kernel)
 {
     if (IsSchedulerUpdateNeeded(kernel))
     {
@@ -171,7 +171,7 @@ void KScheduler::RescheduleCurrentCoreImpl()
     }
 }
 
-void KScheduler::Initialize(KThread * main_thread, KThread * idle_thread, s32 core_id)
+void KScheduler::Initialize(KThread * main_thread, KThread * idle_thread, int32_t core_id)
 {
     // Set core ID/idle thread/interrupt task manager.
     m_core_id = core_id;
@@ -209,7 +209,7 @@ void KScheduler::OnThreadStart()
     GetCurrentThread(m_kernel).EnableDispatch();
 }
 
-u64 KScheduler::UpdateHighestPriorityThread(KThread * highest_thread)
+uint64_t KScheduler::UpdateHighestPriorityThread(KThread * highest_thread)
 {
     if (KThread * prev_highest_thread = m_state.highest_priority_thread.load(std::memory_order_acquire);
         prev_highest_thread != highest_thread) [[likely]]
@@ -245,14 +245,14 @@ u64 KScheduler::UpdateHighestPriorityThread(KThread * highest_thread)
     }
 }
 
-u64 KScheduler::UpdateHighestPriorityThreadsImpl(KernelCore & kernel)
+uint64_t KScheduler::UpdateHighestPriorityThreadsImpl(KernelCore & kernel)
 {
     ASSERT(IsSchedulerLockedByCurrentThread(kernel));
 
     // Clear that we need to update.
     ClearSchedulerUpdateNeeded(kernel);
 
-    u64 cores_needing_scheduling = 0, idle_cores = 0;
+    uint64_t cores_needing_scheduling = 0, idle_cores = 0;
     KThread * top_threads[Hardware::NUM_CPU_CORES];
     auto & priority_queue = GetPriorityQueue(kernel);
 
@@ -260,14 +260,14 @@ u64 KScheduler::UpdateHighestPriorityThreadsImpl(KernelCore & kernel)
     // scheduling is needed for that core.
     for (size_t core_id = 0; core_id < Hardware::NUM_CPU_CORES; core_id++)
     {
-        KThread * top_thread = priority_queue.GetScheduledFront(static_cast<s32>(core_id));
+        KThread * top_thread = priority_queue.GetScheduledFront(static_cast<int32_t>(core_id));
         if (top_thread != nullptr)
         {
             // We need to check if the thread's process has a pinned thread.
             if (KProcess * parent = top_thread->GetOwnerKProcess())
             {
                 // Check that there's a pinned thread other than the current top thread.
-                if (KThread * pinned = parent->GetPinnedThread(static_cast<s32>(core_id));
+                if (KThread * pinned = parent->GetPinnedThread(static_cast<int32_t>(core_id));
                     pinned != nullptr && pinned != top_thread)
                 {
                     // We need to prefer threads with kernel waiters to the pinned thread.
@@ -300,18 +300,18 @@ u64 KScheduler::UpdateHighestPriorityThreadsImpl(KernelCore & kernel)
     // Idle cores are bad. We're going to try to migrate threads to each idle core in turn.
     while (idle_cores != 0)
     {
-        const s32 core_id = static_cast<s32>(std::countr_zero(idle_cores));
+        const int32_t core_id = static_cast<int32_t>(std::countr_zero(idle_cores));
 
         if (KThread * suggested = priority_queue.GetSuggestedFront(core_id); suggested != nullptr)
         {
-            s32 migration_candidates[Hardware::NUM_CPU_CORES];
+            int32_t migration_candidates[Hardware::NUM_CPU_CORES];
             size_t num_candidates = 0;
 
             // While we have a suggested thread, try to migrate it!
             while (suggested != nullptr)
             {
                 // Check if the suggested thread is the top thread on its core.
-                const s32 suggested_core = suggested->GetActiveCore();
+                const int32_t suggested_core = suggested->GetActiveCore();
                 if (KThread * top_thread =
                         (suggested_core >= 0) ? top_threads[suggested_core] : nullptr;
                     top_thread != suggested)
@@ -345,7 +345,7 @@ u64 KScheduler::UpdateHighestPriorityThreadsImpl(KernelCore & kernel)
                 for (size_t i = 0; i < num_candidates; i++)
                 {
                     // Check if there's some other thread that can run on the candidate core.
-                    const s32 candidate_core = migration_candidates[i];
+                    const int32_t candidate_core = migration_candidates[i];
                     suggested = top_threads[candidate_core];
                     if (KThread * next_on_candidate_core =
                             priority_queue.GetScheduledNext(candidate_core, suggested);
@@ -375,8 +375,8 @@ u64 KScheduler::UpdateHighestPriorityThreadsImpl(KernelCore & kernel)
     }
 
     if (kernel.System().CoreTiming().CpuHleSynchronizationEnabled()) {
-        u32 runnable_mask{};
-        for (u32 core = 0; core < Hardware::NUM_CPU_CORES; ++core) {
+        uint32_t runnable_mask{};
+        for (uint32_t core = 0; core < Hardware::NUM_CPU_CORES; ++core) {
             const auto* thread = top_threads[core];
             if (thread && thread->GetOwnerKProcess() && thread->GetOwnerKProcess()->Is64Bit())
                 runnable_mask |= 1U << core;
@@ -425,9 +425,9 @@ void KScheduler::SwitchThread(KThread * next_thread)
     ASSERT(!next_thread->IsDummyThread());
 
     // Update the CPU time tracking variables.
-    const s64 prev_tick = m_last_context_switch_time;
-    const s64 cur_tick = m_kernel.System().CoreTiming().GetClockTicks();
-    const s64 tick_diff = cur_tick - prev_tick;
+    const int64_t prev_tick = m_last_context_switch_time;
+    const int64_t cur_tick = m_kernel.System().CoreTiming().GetClockTicks();
+    const int64_t tick_diff = cur_tick - prev_tick;
     cur_thread->AddCpuTime(m_core_id, tick_diff);
     if (cur_process != nullptr)
     {
@@ -591,7 +591,7 @@ void KScheduler::Unload(KThread * thread)
     m_kernel.PhysicalCore(m_core_id).SaveContext(thread);
 
     // Check if the thread is terminated by checking the DPC flags.
-    if ((thread->GetStackParameters().dpc_flags & static_cast<u32>(DpcFlag::Terminated)) == 0)
+    if ((thread->GetStackParameters().dpc_flags & static_cast<uint32_t>(DpcFlag::Terminated)) == 0)
     {
         // The thread isn't terminated, so we want to unlock it.
         thread->m_context_guard.unlock();
@@ -659,7 +659,7 @@ void KScheduler::OnThreadStateChanged(KernelCore & kernel, KThread * thread, Thr
     }
 }
 
-void KScheduler::OnThreadPriorityChanged(KernelCore & kernel, KThread * thread, s32 old_priority)
+void KScheduler::OnThreadPriorityChanged(KernelCore & kernel, KThread * thread, int32_t old_priority)
 {
     ASSERT(IsSchedulerLockedByCurrentThread(kernel));
 
@@ -674,7 +674,7 @@ void KScheduler::OnThreadPriorityChanged(KernelCore & kernel, KThread * thread, 
 }
 
 void KScheduler::OnThreadAffinityMaskChanged(KernelCore & kernel, KThread * thread,
-                                             const KAffinityMask & old_affinity, s32 old_core)
+                                             const KAffinityMask & old_affinity, int32_t old_core)
 {
     ASSERT(IsSchedulerLockedByCurrentThread(kernel));
 
@@ -687,7 +687,7 @@ void KScheduler::OnThreadAffinityMaskChanged(KernelCore & kernel, KThread * thre
     }
 }
 
-void KScheduler::RotateScheduledQueue(KernelCore & kernel, s32 core_id, s32 priority)
+void KScheduler::RotateScheduledQueue(KernelCore & kernel, int32_t core_id, int32_t priority)
 {
     ASSERT(IsSchedulerLockedByCurrentThread(kernel));
 
@@ -713,7 +713,7 @@ void KScheduler::RotateScheduledQueue(KernelCore & kernel, s32 core_id, s32 prio
         while (suggested != nullptr)
         {
             // Check if the suggested thread is the top thread on its core.
-            const s32 suggested_core = suggested->GetActiveCore();
+            const int32_t suggested_core = suggested->GetActiveCore();
             if (KThread * top_on_suggested_core =
                     (suggested_core >= 0) ? priority_queue.GetScheduledFront(suggested_core)
                                           : nullptr;
@@ -768,7 +768,7 @@ void KScheduler::RotateScheduledQueue(KernelCore & kernel, s32 core_id, s32 prio
                 }
 
                 // Check if the suggested thread is the top thread on its core.
-                const s32 suggested_core = suggested->GetActiveCore();
+                const int32_t suggested_core = suggested->GetActiveCore();
                 if (KThread * top_on_suggested_core =
                         (suggested_core >= 0) ? priority_queue.GetScheduledFront(suggested_core)
                                               : nullptr;
@@ -884,7 +884,7 @@ void KScheduler::YieldWithCoreMigration(KernelCore & kernel)
         if (cur_state == ThreadState::Runnable)
         {
             // Get the current active core.
-            const s32 core_id = cur_thread.GetActiveCore();
+            const int32_t core_id = cur_thread.GetActiveCore();
 
             // Put the current thread at the back of the queue.
             KThread * next_thread = priority_queue.MoveToScheduledBack(std::addressof(cur_thread));
@@ -895,7 +895,7 @@ void KScheduler::YieldWithCoreMigration(KernelCore & kernel)
             while (suggested != nullptr)
             {
                 // Check if the suggested thread is the thread running on its core.
-                const s32 suggested_core = suggested->GetActiveCore();
+                const int32_t suggested_core = suggested->GetActiveCore();
 
                 if (KThread * running_on_suggested_core =
                         (suggested_core >= 0)
@@ -991,7 +991,7 @@ void KScheduler::YieldToAnyThread(KernelCore & kernel)
         if (cur_state == ThreadState::Runnable)
         {
             // Get the current active core.
-            const s32 core_id = cur_thread.GetActiveCore();
+            const int32_t core_id = cur_thread.GetActiveCore();
 
             // Migrate the current thread to core -1.
             cur_thread.SetActiveCore(-1);
@@ -1005,7 +1005,7 @@ void KScheduler::YieldToAnyThread(KernelCore & kernel)
                 while (suggested != nullptr)
                 {
                     // Check if the suggested thread is the top thread on its core.
-                    const s32 suggested_core = suggested->GetActiveCore();
+                    const int32_t suggested_core = suggested->GetActiveCore();
                     if (KThread * top_on_suggested_core =
                             (suggested_core >= 0) ? priority_queue.GetScheduledFront(suggested_core)
                                                   : nullptr;
@@ -1056,15 +1056,15 @@ void KScheduler::YieldToAnyThread(KernelCore & kernel)
     }
 }
 
-void KScheduler::RescheduleOtherCores(u64 cores_needing_scheduling)
+void KScheduler::RescheduleOtherCores(uint64_t cores_needing_scheduling)
 {
-    if (const u64 core_mask = cores_needing_scheduling & ~(1ULL << m_core_id); core_mask != 0)
+    if (const uint64_t core_mask = cores_needing_scheduling & ~(1ULL << m_core_id); core_mask != 0)
     {
         RescheduleCores(m_kernel, core_mask);
     }
 }
 
-void KScheduler::RescheduleCores(KernelCore & kernel, u64 core_mask)
+void KScheduler::RescheduleCores(KernelCore & kernel, uint64_t core_mask)
 {
     // Send IPI
     for (size_t i = 0; i < Hardware::NUM_CPU_CORES; i++)

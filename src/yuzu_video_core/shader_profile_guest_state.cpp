@@ -16,14 +16,14 @@ using Vulkan::FixedPipelineState;
 using Vulkan::GuestPipelineState;
 using Maxwell = Tegra::Engines::Maxwell3D::Regs;
 using EngineHint = Tegra::Engines::Maxwell3D::EngineHint;
-static_assert(sizeof(Maxwell) == RegisterCount * sizeof(u32));
+static_assert(sizeof(Maxwell) == RegisterCount * sizeof(uint32_t));
 
 struct ZeroedRegisters
 {
     std::unique_ptr<Maxwell> regs = std::make_unique<Maxwell>();
     ZeroedRegisters() { std::memset(static_cast<void *>(regs.get()), 0, sizeof(Maxwell)); }
 };
-u32 & Word(Maxwell & regs, size_t index) { return regs.reg_array[index]; }
+uint32_t & Word(Maxwell & regs, size_t index) { return regs.reg_array[index]; }
 
 // The capture keeps a color format only for a slot within the target count that has an address.
 // Give every formatted slot the simplest such pair when no count is set: the registers Write
@@ -31,8 +31,8 @@ u32 & Word(Maxwell & regs, size_t index) { return regs.reg_array[index]; }
 void CoverFormattedTargets(Maxwell & regs)
 {
     if (regs.rt_control.count != 0) return;
-    u32 count = 0;
-    for (u32 i = 0; i < Maxwell::NumRenderTargets; ++i)
+    uint32_t count = 0;
+    for (uint32_t i = 0; i < Maxwell::NumRenderTargets; ++i)
     {
         if (regs.rt[i].format == Tegra::RenderTargetFormat::NONE) continue;
         if (regs.rt[i].Address() == 0) regs.rt[i].address_low = 1;
@@ -44,7 +44,7 @@ void CoverFormattedTargets(Maxwell & regs)
 // The registers RefreshFromRegisters reads, written so that they give `state` back.
 // Each packed field takes one register value that packs to it; fields the
 // packing derives from several registers take the simplest such combination.
-bool Write(const GuestPipelineState & state, Maxwell & regs, u32 & topology, u32 & hint)
+bool Write(const GuestPipelineState & state, Maxwell & regs, uint32_t & topology, uint32_t & hint)
 {
     const FixedPipelineState & s = state.complete;
     using Fixed = FixedPipelineState;
@@ -56,7 +56,7 @@ bool Write(const GuestPipelineState & state, Maxwell & regs, u32 & topology, u32
     regs.tessellation.params.output_primitives.Assign(s.tessellation_clockwise ? Maxwell::Tessellation::OutputPrimitives::Triangles_CW
                                                                                : Maxwell::Tessellation::OutputPrimitives::Points);
     regs.patch_vertices = s.patch_control_points_minus_one + 1;
-    topology = static_cast<u32>(s.topology.Value());
+    topology = static_cast<uint32_t>(s.topology.Value());
     const Tegra::Texture::MsaaMode msaa = s.msaa_mode.Value();
     if (s.tir_resolve_color)
     {
@@ -67,13 +67,13 @@ bool Write(const GuestPipelineState & state, Maxwell & regs, u32 & topology, u32
     }
     else
         regs.anti_alias_samples_mode = msaa;
-    const u32 func = s.alpha_test_func.Value();
+    const uint32_t func = s.alpha_test_func.Value();
     if (func != Fixed::PackComparisonOp(Maxwell::ComparisonOp::Always_GL))
     {
         regs.alpha_test_enabled = 1;
         regs.alpha_test_func = Fixed::UnpackComparisonOp(func);
     }
-    regs.alpha_test_ref = Common::BitCast<f32>(s.alpha_test_ref);
+    regs.alpha_test_ref = Common::BitCast<float>(s.alpha_test_ref);
     regs.mandated_early_z = s.early_z;
     regs.zeta_enable = s.depth_enabled;
     regs.zeta.format = static_cast<Tegra::DepthFormat>(s.depth_format.Value());
@@ -84,11 +84,11 @@ bool Write(const GuestPipelineState & state, Maxwell & regs, u32 & topology, u32
     regs.anti_alias_alpha_control.alpha_to_coverage.Assign(s.alpha_to_coverage_enabled);
     regs.anti_alias_alpha_control.alpha_to_one.Assign(s.alpha_to_one_enabled);
     if (s.alpha_to_coverage_dither) regs.alpha_to_coverage_dither = Maxwell::AlphaToCoverageDither::Footprint_2x2;
-    hint = static_cast<u32>(s.app_stage.Value());
+    hint = static_cast<uint32_t>(s.app_stage.Value());
     for (size_t i = 0; i < regs.rt.size(); ++i)
         regs.rt[i].format = static_cast<Tegra::RenderTargetFormat>(s.color_formats[i]);
     CoverFormattedTargets(regs);
-    regs.point_size = Common::BitCast<f32>(s.point_size);
+    regs.point_size = Common::BitCast<float>(s.point_size);
     // Vertex input: attributes not read are constant ones.
     for (size_t i = 0; i < Maxwell::NumVertexAttributes; ++i)
     {
@@ -127,7 +127,7 @@ bool Write(const GuestPipelineState & state, Maxwell & regs, u32 & topology, u32
     regs.stencil_front_op.zfail = Fixed::UnpackStencilOp(d.front.action_depth_fail);
     regs.stencil_front_op.zpass = Fixed::UnpackStencilOp(d.front.action_depth_pass);
     regs.stencil_front_op.func = Fixed::UnpackComparisonOp(d.front.test_func);
-    const u32 front = d.raw2 & 0xFFF, back = (d.raw2 >> 12) & 0xFFF;
+    const uint32_t front = d.raw2 & 0xFFF, back = (d.raw2 >> 12) & 0xFFF;
     if (front != back)
     {
         regs.stencil_two_side_enable = 1;
@@ -190,38 +190,38 @@ bool Write(const GuestPipelineState & state, Maxwell & regs, u32 & topology, u32
     }
     return true;
 }
-std::vector<u32> Capture(const Maxwell & regs, u32 topology, u32 hint)
+std::vector<uint32_t> Capture(const Maxwell & regs, uint32_t topology, uint32_t hint)
 {
     return GuestPipelineState::Capture(regs, static_cast<Maxwell::PrimitiveTopology>(topology), static_cast<EngineHint>(hint))
         .Words();
 }
-u32 TicCode(Tegra::Texture::TextureType tic, bool normalized = true)
+uint32_t TicCode(Tegra::Texture::TextureType tic, bool normalized = true)
 {
-    return static_cast<u32>(tic) | (normalized ? 16U : 0U);
+    return static_cast<uint32_t>(tic) | (normalized ? 16U : 0U);
 }
 } // namespace
 
-std::optional<Registers> FromWords(std::span<const u32> words)
+std::optional<Registers> FromWords(std::span<const uint32_t> words)
 {
     const std::optional<GuestPipelineState> state = GuestPipelineState::FromWords(words);
     if (!state || state->complete.topology.Value() > Maxwell::PrimitiveTopology::Patches) return std::nullopt;
-    const std::vector<u32> canonical = state->Words();
+    const std::vector<uint32_t> canonical = state->Words();
     ZeroedRegisters zeroed;
-    u32 topology{}, hint{};
+    uint32_t topology{}, hint{};
     if (!Write(*state, *zeroed.regs, topology, hint) || Capture(*zeroed.regs, topology, hint) != canonical) return std::nullopt;
     Registers result;
-    for (u32 i = 0; i < RegisterCount; ++i)
-        if (const u32 value = Word(*zeroed.regs, i)) result.emplace_back(i, value);
+    for (uint32_t i = 0; i < RegisterCount; ++i)
+        if (const uint32_t value = Word(*zeroed.regs, i)) result.emplace_back(i, value);
     if (topology) result.emplace_back(TopologyKey, topology);
     if (hint) result.emplace_back(EngineHintKey, hint);
     return result;
 }
 
-std::optional<std::vector<u32>> ToWords(const Registers & registers)
+std::optional<std::vector<uint32_t>> ToWords(const Registers & registers)
 {
     ZeroedRegisters zeroed;
-    u32 topology{}, hint{};
-    u32 previous{};
+    uint32_t topology{}, hint{};
+    uint32_t previous{};
     for (size_t i = 0; i < registers.size(); ++i)
     {
         const auto [key, value] = registers[i];
@@ -229,9 +229,9 @@ std::optional<std::vector<u32>> ToWords(const Registers & registers)
         previous = key;
         if (key < RegisterCount)
             Word(*zeroed.regs, key) = value;
-        else if (key == TopologyKey && value <= static_cast<u32>(Maxwell::PrimitiveTopology::Patches))
+        else if (key == TopologyKey && value <= static_cast<uint32_t>(Maxwell::PrimitiveTopology::Patches))
             topology = value;
-        else if (key == EngineHintKey && value <= static_cast<u32>(EngineHint::OnHLEMacro))
+        else if (key == EngineHintKey && value <= static_cast<uint32_t>(EngineHint::OnHLEMacro))
             hint = value;
         else
             return std::nullopt;
@@ -239,13 +239,13 @@ std::optional<std::vector<u32>> ToWords(const Registers & registers)
     // Registers outside the capture are ignored. Field values the capture
     // cannot represent leave words that FromWords refuses.
     CoverFormattedTargets(*zeroed.regs);
-    std::vector<u32> words = Capture(*zeroed.regs, topology, hint);
+    std::vector<uint32_t> words = Capture(*zeroed.regs, topology, hint);
     const std::optional<GuestPipelineState> state = GuestPipelineState::FromWords(words);
     if (!state) return std::nullopt;
     return state->Words();
 }
 
-u32 TextureTypeCode(u32 type)
+uint32_t TextureTypeCode(uint32_t type)
 {
     using T = Shader::TextureType;
     using Tic = Tegra::Texture::TextureType;
@@ -264,7 +264,7 @@ u32 TextureTypeCode(u32 type)
     return TicCode(Tic::Texture2D);
 }
 
-std::optional<u32> ShaderTextureType(u32 code)
+std::optional<uint32_t> ShaderTextureType(uint32_t code)
 {
     using T = Shader::TextureType;
     using Tic = Tegra::Texture::TextureType;
@@ -272,28 +272,28 @@ std::optional<u32> ShaderTextureType(u32 code)
     const bool normalized = (code & 16) != 0;
     switch (static_cast<Tic>(code & 15))
     {
-    case Tic::Texture1D: return static_cast<u32>(T::Color1D);
+    case Tic::Texture1D: return static_cast<uint32_t>(T::Color1D);
     case Tic::Texture2D:
-    case Tic::Texture2DNoMipmap: return static_cast<u32>(normalized ? T::Color2D : T::Color2DRect);
-    case Tic::Texture3D: return static_cast<u32>(T::Color3D);
-    case Tic::TextureCubemap: return static_cast<u32>(T::ColorCube);
-    case Tic::Texture1DArray: return static_cast<u32>(T::ColorArray1D);
-    case Tic::Texture2DArray: return static_cast<u32>(T::ColorArray2D);
-    case Tic::Texture1DBuffer: return static_cast<u32>(T::Buffer);
-    case Tic::TextureCubeArray: return static_cast<u32>(T::ColorArrayCube);
+    case Tic::Texture2DNoMipmap: return static_cast<uint32_t>(normalized ? T::Color2D : T::Color2DRect);
+    case Tic::Texture3D: return static_cast<uint32_t>(T::Color3D);
+    case Tic::TextureCubemap: return static_cast<uint32_t>(T::ColorCube);
+    case Tic::Texture1DArray: return static_cast<uint32_t>(T::ColorArray1D);
+    case Tic::Texture2DArray: return static_cast<uint32_t>(T::ColorArray2D);
+    case Tic::Texture1DBuffer: return static_cast<uint32_t>(T::Buffer);
+    case Tic::TextureCubeArray: return static_cast<uint32_t>(T::ColorArrayCube);
     }
     return std::nullopt;
 }
 
-std::optional<u32> TextureFormatCode(u32 pixel_format)
+std::optional<uint32_t> TextureFormatCode(uint32_t pixel_format)
 {
     const std::optional<TextureDescriptorFormat> entry = TextureDescriptorFromPixelFormat(static_cast<VideoCore::Surface::PixelFormat>(pixel_format));
     if (!entry) return std::nullopt;
-    return static_cast<u32>(entry->format) | static_cast<u32>(entry->red) << 7 | static_cast<u32>(entry->green) << 10 |
-           static_cast<u32>(entry->blue) << 13 | static_cast<u32>(entry->alpha) << 16 | (entry->srgb ? 1U << 19 : 0U);
+    return static_cast<uint32_t>(entry->format) | static_cast<uint32_t>(entry->red) << 7 | static_cast<uint32_t>(entry->green) << 10 |
+           static_cast<uint32_t>(entry->blue) << 13 | static_cast<uint32_t>(entry->alpha) << 16 | (entry->srgb ? 1U << 19 : 0U);
 }
 
-std::optional<u32> PixelFormat(u32 code)
+std::optional<uint32_t> PixelFormat(uint32_t code)
 {
     if (code >> 20) return std::nullopt;
     using Tegra::Texture::ComponentType;
@@ -301,6 +301,6 @@ std::optional<u32> PixelFormat(u32 code)
     const std::optional<VideoCore::Surface::PixelFormat> format = FindPixelFormat(static_cast<Tegra::Texture::TextureFormat>(code & 127), component(7), component(10),
                                         component(13), component(16), (code >> 19) & 1);
     if (!format) return std::nullopt;
-    return static_cast<u32>(*format);
+    return static_cast<uint32_t>(*format);
 }
 } // namespace VideoCommon::ShaderProfile::GuestState

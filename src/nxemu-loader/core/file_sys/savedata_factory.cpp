@@ -8,6 +8,8 @@
 #include "yuzu_common/common_types.h"
 #include "yuzu_common/logging/log.h"
 #include "common/uuid.h"
+#include "yuzu_common/fs/fs_util.h"
+#include "core/file_sys/save_transaction.h"
 #include "core/file_sys/savedata_factory.h"
 #include "core/file_sys/vfs/vfs.h"
 
@@ -62,6 +64,9 @@ SaveDataFactory::SaveDataFactory(ProgramId program_id_, VirtualDir save_director
     // Delete all temporary storages
     // On hardware, it is expected that temporary storage be empty at first use.
     dir->DeleteSubdirectoryRecursive("temp");
+
+    store = SaveStore::Get(Common::FS::ToU8String(dir->GetFullPath()));
+    store->Recover();
 }
 
 SaveDataFactory::~SaveDataFactory() = default;
@@ -79,9 +84,14 @@ VirtualDir SaveDataFactory::Open(SaveDataSpaceId space, const SaveDataAttribute&
 
     if (out == nullptr && (ShouldSaveDataBeAutomaticallyCreated(space, meta) && auto_create))
     {
-        return Create(space, meta);
+        out = Create(space, meta);
     }
-    return out;
+    // The console drops temporary storage at each start and has no commits for it.
+    if (out == nullptr || meta.type == SaveDataType::Temporary)
+    {
+        return out;
+    }
+    return store->Open(std::string_view(save_directory).substr(save_directory.find_first_not_of('/')), out);
 }
 
 VirtualDir SaveDataFactory::GetSaveDataSpaceDirectory(SaveDataSpaceId space) const

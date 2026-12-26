@@ -62,7 +62,7 @@ std::string Unpack(std::string_view bytes,ContainerInfo* info) {
         if(header.schema!=ProfileSchema || header.features) throw std::runtime_error("Shader file made by a newer version");
         Check(extension_bytes<=MaxProfileExtensionBytes && extension_bytes<=bytes.size()-ProfileHeaderSize);
         const std::string_view extensions=bytes.substr(ProfileHeaderSize,static_cast<size_t>(extension_bytes));
-        // Extensions: tag (u16, nonzero, ascending), size (u16), bytes. A tag with
+        // Extensions: tag (uint16_t, nonzero, ascending), size (uint16_t), bytes. A tag with
         // bit 15 set changes how the file is read and must be known.
         for(size_t pos=0,previous=0;pos<extensions.size();) {
             const uint64_t tag=Get(extensions,pos,2),size=Get(extensions,pos+2,2);

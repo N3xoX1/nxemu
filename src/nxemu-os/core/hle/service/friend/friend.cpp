@@ -4,7 +4,7 @@
 #include <queue>
 #include "yuzu_common/logging/log.h"
 #include "common/uuid.h"
-#include "yuzu_common/common_types.h"
+#include <cstdint>
 #include "core/core.h"
 #include "core/hle/kernel/k_event.h"
 #include "core/hle/service/acc/errors.h"
@@ -122,7 +122,7 @@ public:
     }
 
 private:
-    enum class PresenceFilter : u32 {
+    enum class PresenceFilter : uint32_t {
         None = 0,
         Online = 1,
         OnlinePlay = 2,
@@ -131,11 +131,11 @@ private:
 
     struct SizedFriendFilter {
         PresenceFilter presence;
-        u8 is_favorite;
-        u8 same_app;
-        u8 same_app_played;
-        u8 arbitrary_app_played;
-        u64 group_id;
+        uint8_t is_favorite;
+        uint8_t same_app;
+        uint8_t same_app_played;
+        uint8_t arbitrary_app_played;
+        uint64_t group_id;
     };
     static_assert(sizeof(SizedFriendFilter) == 0x10, "SizedFriendFilter is an invalid size");
 
@@ -151,17 +151,17 @@ private:
 
     void GetFriendList(HLERequestContext& ctx) {
         IPC::RequestParser rp{ctx};
-        const auto friend_offset = rp.Pop<u32>();
+        const uint32_t friend_offset = rp.Pop<uint32_t>();
         const auto uuid = rp.PopRaw<Common::UUID>();
         [[maybe_unused]] const auto filter = rp.PopRaw<SizedFriendFilter>();
-        const auto pid = rp.Pop<u64>();
+        const uint64_t pid = rp.Pop<uint64_t>();
         LOG_WARNING(Service_Friend, "(STUBBED) called, offset={}, uuid=0x{}, pid={}", friend_offset,
                     uuid.RawString(), pid);
 
         IPC::ResponseBuilder rb{ctx, 3};
         rb.Push(ResultSuccess);
 
-        rb.Push<u32>(0); // Friend count
+        rb.Push<uint32_t>(0); // Friend count
         // TODO(ogniK): Return a buffer of u64s which are the "NetworkServiceAccountId"
     }
 
@@ -170,7 +170,7 @@ private:
 
         IPC::ResponseBuilder rb{ctx, 3};
         rb.Push(ResultSuccess);
-        rb.Push<u32>(0);
+        rb.Push<uint32_t>(0);
     }
 
     void CheckFriendListAvailability(HLERequestContext& ctx) {
@@ -190,7 +190,7 @@ private:
         LOG_WARNING(Service_Friend, "(STUBBED) called");
         IPC::ResponseBuilder rb{ctx, 3};
         rb.Push(ResultSuccess);
-        rb.Push<u32>(0); // Indicates there are no blocked users
+        rb.Push<uint32_t>(0); // Indicates there are no blocked users
     }
 
     void CheckBlockedUserListAvailability(HLERequestContext& ctx) {
@@ -360,7 +360,7 @@ private:
         rb.PushRaw<SizedNotificationInfo>(notification);
     }
 
-    enum class NotificationTypes : u32 {
+    enum class NotificationTypes : uint32_t {
         HasUpdatedFriendsList = 0x65,
         HasReceivedFriendRequest = 0x1
     };

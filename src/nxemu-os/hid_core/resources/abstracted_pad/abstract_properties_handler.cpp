@@ -38,7 +38,7 @@ NpadIdType NpadAbstractPropertiesHandler::GetNpadId() const {
 }
 
 Result NpadAbstractPropertiesHandler::IncrementRefCounter() {
-    if (ref_counter == std::numeric_limits<s32>::max() - 1) {
+    if (ref_counter == std::numeric_limits<int32_t>::max() - 1) {
         return ResultNpadHandlerOverflow;
     }
 
@@ -108,7 +108,7 @@ Result NpadAbstractPropertiesHandler::DecrementRefCounter() {
     return ResultSuccess;
 }
 
-Result NpadAbstractPropertiesHandler::ActivateNpadUnknown0x88(u64 aruid) {
+Result NpadAbstractPropertiesHandler::ActivateNpadUnknown0x88(uint64_t aruid) {
     const auto npad_index = NpadIdTypeToIndex(npad_id_type);
     for (std::size_t aruid_index = 0; aruid_index < AruidIndexMax; aruid_index++) {
         auto* data = applet_resource_holder->applet_resource->GetAruidData(aruid_index);
@@ -188,7 +188,7 @@ Core::HID::NpadInterfaceType NpadAbstractPropertiesHandler::GetInterfaceType() {
     return Core::HID::NpadInterfaceType::None;
 }
 
-NpadStyleSet NpadAbstractPropertiesHandler::GetStyleSet(u64 aruid) {
+NpadStyleSet NpadAbstractPropertiesHandler::GetStyleSet(uint64_t aruid) {
     // TODO
     return NpadStyleSet::None;
 }
@@ -240,7 +240,7 @@ AppletDetailedUiType NpadAbstractPropertiesHandler::GetAppletDetailedUiType() {
     return applet_ui_type;
 }
 
-void NpadAbstractPropertiesHandler::UpdateDeviceProperties(u64 aruid,
+void NpadAbstractPropertiesHandler::UpdateDeviceProperties(uint64_t aruid,
                                                            NpadSharedMemoryEntry& internal_state) {
     // TODO
 }

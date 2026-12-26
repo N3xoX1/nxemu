@@ -23,18 +23,18 @@ public:
 
 public:
     Result GetApplicationControlData(OutBuffer<BufferAttr_HipcMapAlias> out_buffer,
-                                     Out<u32> out_actual_size,
+                                     Out<uint32_t> out_actual_size,
                                      ApplicationControlSource application_control_source,
-                                     u64 application_id);
+                                     uint64_t application_id);
     Result GetApplicationDesiredLanguage(Out<ApplicationLanguage> out_desired_language,
-                                         u32 supported_languages);
-    Result ConvertApplicationLanguageToLanguageCode(Out<u64> out_language_code,
+                                         uint32_t supported_languages);
+    Result ConvertApplicationLanguageToLanguageCode(Out<uint64_t> out_language_code,
                                                     ApplicationLanguage application_language);
     Result GetApplicationControlData3(OutBuffer<BufferAttr_HipcMapAlias> out_buffer,
-                                     Out<u32> out_flags_a, Out<u32> out_flags_b,
-                                     Out<u32> out_actual_size,
+                                     Out<uint32_t> out_flags_a, Out<uint32_t> out_flags_b,
+                                     Out<uint32_t> out_actual_size,
                                      ApplicationControlSource application_control_source,
-                                     u8 resize_icon, u8 control_data_index, u64 application_id);
+                                     uint8_t resize_icon, uint8_t control_data_index, uint64_t application_id);
 private:
     void ReplyApplicationControlData(HLERequestContext& ctx, bool modern);
 };

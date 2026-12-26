@@ -4,6 +4,6 @@
 #include "multi_level_page_table.inc"
 
 namespace Common {
-template class Common::MultiLevelPageTable<u64>;
-template class Common::MultiLevelPageTable<u32>;
+template class Common::MultiLevelPageTable<uint64_t>;
+template class Common::MultiLevelPageTable<uint32_t>;
 } // namespace Common

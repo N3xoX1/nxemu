@@ -6,7 +6,7 @@
 
 #include "common/alignment.h"
 #include "common/cityhash.h"
-#include "yuzu_common/common_types.h"
+#include <cstdint>
 #include "yuzu_common/logging/log.h"
 #include "yuzu_video_core/metal_common/metal_device.h"
 #include "yuzu_video_core/renderer_metal/mtl_argument_buffer.h"
@@ -29,31 +29,31 @@ void ArgumentBufferBuilder::Reset() {
     used_prehashed = false;
 }
 
-void ArgumentBufferBuilder::AddRawSlots(std::span<const u64> raw, u64 precomputed_hash) {
+void ArgumentBufferBuilder::AddRawSlots(std::span<const uint64_t> raw, uint64_t precomputed_hash) {
     if (raw.empty()) {
         return;
     }
     if (slots.size() > hashed_upto) {
         const size_t pending_count = slots.size() - hashed_upto;
-        const u64 chunk_hash = Common::CityHash64(
-            reinterpret_cast<const char*>(slots.data() + hashed_upto), pending_count * sizeof(u64));
+        const uint64_t chunk_hash = Common::CityHash64(
+            reinterpret_cast<const char*>(slots.data() + hashed_upto), pending_count * sizeof(uint64_t));
         incremental_hash = (incremental_hash ^ chunk_hash) * 0xBF58476D1CE4E5B9ull;
         incremental_hash ^= pending_count;
     }
     const size_t old_size = slots.size();
     slots.resize(old_size + raw.size());
-    std::memcpy(slots.data() + old_size, raw.data(), raw.size() * sizeof(u64));
+    std::memcpy(slots.data() + old_size, raw.data(), raw.size() * sizeof(uint64_t));
     incremental_hash = (incremental_hash ^ precomputed_hash) * 0xBF58476D1CE4E5B9ull;
     incremental_hash ^= raw.size();
     hashed_upto = slots.size();
     used_prehashed = true;
 }
 
-void ArgumentBufferBuilder::PushHandle(u64 value) {
+void ArgumentBufferBuilder::PushHandle(uint64_t value) {
     slots.push_back(value);
 }
 
-void ArgumentBufferBuilder::AddUniformBuffer(MTL::Buffer* buffer, u32 offset, u32 size) {
+void ArgumentBufferBuilder::AddUniformBuffer(MTL::Buffer* buffer, uint32_t offset, uint32_t size) {
     if (buffer == nullptr) {
         // A null slot must still occupy its index, or every later binding
         // shifts and the shader reads the wrong resource.
@@ -63,7 +63,7 @@ void ArgumentBufferBuilder::AddUniformBuffer(MTL::Buffer* buffer, u32 offset, u3
     PushHandle(buffer->gpuAddress() + offset);
 }
 
-void ArgumentBufferBuilder::AddStorageBuffer(MTL::Buffer* buffer, u32 offset, u32 size,
+void ArgumentBufferBuilder::AddStorageBuffer(MTL::Buffer* buffer, uint32_t offset, uint32_t size,
                                              bool is_written) {
     if (buffer == nullptr) {
         PushHandle(0);
@@ -100,20 +100,20 @@ StagingBufferRef ArgumentBufferBuilder::Build() {
     }
 
     const size_t count = slots.size();
-    const size_t size_bytes = count * sizeof(u64);
-    const u64 current_tick = scheduler.CurrentTick();
+    const size_t size_bytes = count * sizeof(uint64_t);
+    const uint64_t current_tick = scheduler.CurrentTick();
 
-    u64 hash = 0;
+    uint64_t hash = 0;
     CacheEntry* cache_entry = nullptr;
     LargeCacheEntry* large_cache_entry = nullptr;
     if (count <= MAX_LARGE_CACHED_SLOTS) {
         if (used_prehashed) {
-            u64 h = incremental_hash;
+            uint64_t h = incremental_hash;
             if (count > hashed_upto) {
                 const size_t tail_count = count - hashed_upto;
-                const u64 tail_hash = Common::CityHash64(
+                const uint64_t tail_hash = Common::CityHash64(
                     reinterpret_cast<const char*>(slots.data() + hashed_upto),
-                    tail_count * sizeof(u64));
+                    tail_count * sizeof(uint64_t));
                 h = (h ^ tail_hash) * 0xBF58476D1CE4E5B9ull;
                 h ^= tail_count;
             }
@@ -139,7 +139,7 @@ StagingBufferRef ArgumentBufferBuilder::Build() {
     }
 
     const size_t align = device.HasUnifiedMemory() ? ARENA_ALIGNMENT : 256;
-    const u32 aligned = static_cast<u32>(Common::AlignUp(size_bytes, align));
+    const uint32_t aligned = static_cast<uint32_t>(Common::AlignUp(size_bytes, align));
 
     StagingBufferRef result{};
     if (aligned <= ARENA_SIZE) {
@@ -158,7 +158,7 @@ StagingBufferRef ArgumentBufferBuilder::Build() {
             }
         }
         if (arena.buffer != nullptr && arena.used + aligned <= arena.span.size()) {
-            const u32 at = arena.used;
+            const uint32_t at = arena.used;
             arena.used += aligned;
             std::memcpy(arena.span.data() + at, slots.data(), size_bytes);
             MemoryAllocator::FlushRange(arena.buffer, arena.base + at, size_bytes);
@@ -186,13 +186,13 @@ StagingBufferRef ArgumentBufferBuilder::Build() {
     if (cache_entry != nullptr) {
         cache_entry->tick = current_tick;
         cache_entry->hash = hash;
-        cache_entry->count = static_cast<u32>(count);
+        cache_entry->count = static_cast<uint32_t>(count);
         cache_entry->ref = result;
         std::memcpy(cache_entry->data.data(), slots.data(), size_bytes);
     } else if (large_cache_entry != nullptr) {
         large_cache_entry->tick = current_tick;
         large_cache_entry->hash = hash;
-        large_cache_entry->count = static_cast<u32>(count);
+        large_cache_entry->count = static_cast<uint32_t>(count);
         large_cache_entry->ref = result;
         if (large_cache_entry->data.size() < count) {
             large_cache_entry->data.resize(count);

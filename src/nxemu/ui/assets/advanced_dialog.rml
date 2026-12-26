@@ -416,6 +416,20 @@
                     <select id="cpu-backend" />
                   </div>
                 </div>
+                <div class="card global-only">
+                  <div class="card-title" data-upper=""><img src="images/docked.png" />
+                    <div>Graphics library</div>
+                  </div>
+                  <div class="row">
+                    <div class="row-texts">
+                      <div class="row-label">Find NVN functions</div>
+                      <div class="row-text">Looks for the functions of the game's graphics library when a game starts.</div>
+                    </div>
+                    <div id="find-nvn" class="switch" data-command="toggle:find-nvn" title="Should stay on. The log lists the functions when its filter has Loader:Debug.">
+                      <div class="switch-knob" />
+                    </div>
+                  </div>
+                </div>
               </div>
               <div class="cards-column">
                 <div class="card">

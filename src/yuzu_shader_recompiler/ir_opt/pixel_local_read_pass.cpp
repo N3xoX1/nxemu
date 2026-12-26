@@ -119,14 +119,14 @@ IR::Value CoordinateAtUse(ConditionalValueResolver& conditions, IR::Value value)
 
 /// Screen coordinate of the fragment's own pixel, as (Gk.xy / Gk.w)
 bool IsScreenPositionCoordinate(const IR::Program& program, const IR::Value& coords,
-                                u32 screen_position_generics, ConditionalValueResolver& conditions) {
+                                uint32_t screen_position_generics, ConditionalValueResolver& conditions) {
     const IR::Inst* const vector{InstOf(coords, Opcode::CompositeConstructF32x2)};
     if (!vector || screen_position_generics == 0) {
         return false;
     }
     const IR::Value x = CoordinateAtUse(conditions, vector->Arg(0));
     const IR::Value y = CoordinateAtUse(conditions, vector->Arg(1));
-    for (u32 index = 0; index < 32; ++index) {
+    for (uint32_t index = 0; index < 32; ++index) {
         if (((screen_position_generics >> index) & 1) == 0 ||
             program.info.interpolation[index] != Interpolation::Smooth) {
             continue;
@@ -180,7 +180,7 @@ bool IsZeroOrEmpty(const IR::Value& value) {
 }
 
 PixelLocalRead ClassifyRead(const IR::Program& program, IR::Inst& inst,
-                            u32 screen_position_generics, ConditionalValueResolver& conditions) {
+                            uint32_t screen_position_generics, ConditionalValueResolver& conditions) {
     if (inst.GetAssociatedPseudoOperation(Opcode::GetSparseFromOp)) {
         return PixelLocalRead::None;
     }
@@ -225,14 +225,14 @@ bool IsTextureInst(Opcode opcode) {
 }
 } // Anonymous namespace
 
-u32 FindScreenPositionGenerics(const IR::Program& program) {
+uint32_t FindScreenPositionGenerics(const IR::Program& program) {
     if (program.stage != Stage::VertexB && program.stage != Stage::TessellationEval) {
         return 0;
     }
     const std::vector<const IR::Block*> unconditional{UnconditionalBlocks(program)};
     constexpr size_t NUM_OUTPUTS{(IR::NUM_GENERICS + 1) * 4};
     std::array<IR::Value, NUM_OUTPUTS> values{};
-    std::array<u32, NUM_OUTPUTS> num_stores{};
+    std::array<uint32_t, NUM_OUTPUTS> num_stores{};
     std::array<bool, NUM_OUTPUTS> is_unconditional{};
     const auto output_index{[](IR::Attribute attribute) -> size_t {
         if (attribute >= IR::Attribute::PositionX && attribute <= IR::Attribute::PositionW) {
@@ -288,8 +288,8 @@ u32 FindScreenPositionGenerics(const IR::Program& program) {
             return neg && Same(neg->Arg(0), expected);
         };
     }};
-    u32 generics{};
-    for (u32 generic = 0; generic < IR::NUM_GENERICS; ++generic) {
+    uint32_t generics{};
+    for (uint32_t generic = 0; generic < IR::NUM_GENERICS; ++generic) {
         const size_t base{4 + generic * 4};
         if (!is_stored(base) || !is_stored(base + 1) || !is_stored(base + 3)) {
             continue;
@@ -308,7 +308,7 @@ u32 FindScreenPositionGenerics(const IR::Program& program) {
     return generics;
 }
 
-bool FindPixelLocalTextureReads(IR::Program& program, u32 screen_position_generics) {
+bool FindPixelLocalTextureReads(IR::Program& program, uint32_t screen_position_generics) {
     if (program.stage != Stage::Fragment) {
         return false;
     }
@@ -337,7 +337,7 @@ bool FindPixelLocalTextureReads(IR::Program& program, u32 screen_position_generi
         }
     }
     bool found{};
-    u32 num_reads{};
+    uint32_t num_reads{};
     for (size_t index = 0; index < descriptors.size(); ++index) {
         TextureDescriptor& desc{descriptors[index]};
         desc.pixel_local_read = PixelLocalRead::None;

@@ -21,13 +21,13 @@ ISaveDataInfoReader::~ISaveDataInfoReader() = default;
 // Returns an empty iterator. nxemu does not currently enumerate save data;
 // callers receive out_count = 0, which is a legal end-of-iteration response.
 Result ISaveDataInfoReader::ReadSaveDataInfo(
-    Out<u64> out_count, OutArray<SaveDataInfo, BufferAttr_HipcMapAlias> out_entries) {
+    Out<uint64_t> out_count, OutArray<SaveDataInfo, BufferAttr_HipcMapAlias> out_entries) {
     LOG_DEBUG(Service_FS, "called");
 
-    const u64 remaining = info.size() > next_entry_index ? info.size() - next_entry_index : 0;
-    const u64 to_copy = std::min<u64>(remaining, out_entries.size());
+    const uint64_t remaining = info.size() > next_entry_index ? info.size() - next_entry_index : 0;
+    const uint64_t to_copy = std::min<uint64_t>(remaining, out_entries.size());
 
-    for (u64 i = 0; i < to_copy; ++i) {
+    for (uint64_t i = 0; i < to_copy; ++i) {
         out_entries[i] = info[next_entry_index + i];
     }
     next_entry_index += to_copy;

@@ -46,32 +46,32 @@ public:
                                  Service::Nvidia::NvCore::NvMap& nvmap_);
     ~BufferQueueProducer() override;
 
-    void Transact(u32 code, std::span<const u8> parcel_data, std::span<u8> parcel_reply,
-                  u32 flags) override;
+    void Transact(uint32_t code, std::span<const uint8_t> parcel_data, std::span<uint8_t> parcel_reply,
+                  uint32_t flags) override;
 
-    Kernel::KReadableEvent* GetNativeHandle(u32 type_id) override;
+    Kernel::KReadableEvent* GetNativeHandle(uint32_t type_id) override;
 
 public:
-    Status RequestBuffer(s32 slot, std::shared_ptr<GraphicBuffer>* buf);
-    Status SetBufferCount(s32 buffer_count);
-    Status DequeueBuffer(s32* out_slot, android::Fence* out_fence, bool async, u32 width,
-                         u32 height, PixelFormat format, u32 usage);
-    Status DetachBuffer(s32 slot);
+    Status RequestBuffer(int32_t slot, std::shared_ptr<GraphicBuffer>* buf);
+    Status SetBufferCount(int32_t buffer_count);
+    Status DequeueBuffer(int32_t* out_slot, android::Fence* out_fence, bool async, uint32_t width,
+                         uint32_t height, PixelFormat format, uint32_t usage);
+    Status DetachBuffer(int32_t slot);
     Status DetachNextBuffer(std::shared_ptr<GraphicBuffer>* out_buffer, Fence* out_fence);
-    Status AttachBuffer(s32* outSlot, const std::shared_ptr<GraphicBuffer>& buffer);
-    Status QueueBuffer(s32 slot, const QueueBufferInput& input, QueueBufferOutput* output);
-    void CancelBuffer(s32 slot, const Fence& fence);
-    Status Query(NativeWindow what, s32* out_value);
+    Status AttachBuffer(int32_t* outSlot, const std::shared_ptr<GraphicBuffer>& buffer);
+    Status QueueBuffer(int32_t slot, const QueueBufferInput& input, QueueBufferOutput* output);
+    void CancelBuffer(int32_t slot, const Fence& fence);
+    Status Query(NativeWindow what, int32_t* out_value);
     Status Connect(const std::shared_ptr<IProducerListener>& listener, NativeWindowApi api,
                    bool producer_controlled_by_app, QueueBufferOutput* output);
 
     Status Disconnect(NativeWindowApi api);
-    Status SetPreallocatedBuffer(s32 slot, const std::shared_ptr<NvGraphicBuffer>& buffer);
+    Status SetPreallocatedBuffer(int32_t slot, const std::shared_ptr<NvGraphicBuffer>& buffer);
 
 private:
     BufferQueueProducer(const BufferQueueProducer&) = delete;
 
-    Status WaitForFreeSlotThenRelock(bool async, s32* found, Status* return_flags,
+    Status WaitForFreeSlotThenRelock(bool async, int32_t* found, Status* return_flags,
                                      std::unique_lock<std::mutex>& lk) const;
 
     Kernel::KEvent* buffer_wait_event{};
@@ -79,10 +79,10 @@ private:
 
     std::shared_ptr<BufferQueueCore> core;
     BufferQueueDefs::SlotsType& slots;
-    u32 sticky_transform{};
+    uint32_t sticky_transform{};
     std::mutex callback_mutex;
-    s32 next_callback_ticket{};
-    s32 current_callback_ticket{};
+    int32_t next_callback_ticket{};
+    int32_t current_callback_ticket{};
     std::condition_variable_any callback_condition;
 
     Service::Nvidia::NvCore::NvMap& nvmap;

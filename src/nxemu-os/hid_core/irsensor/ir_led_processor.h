@@ -4,7 +4,8 @@
 #pragma once
 
 #include "common/bit_field.h"
-#include "yuzu_common/common_types.h"
+#include <array>
+#include <cstdint>
 #include "hid_core/irsensor/irs_types.h"
 #include "hid_core/irsensor/processor_base.h"
 
@@ -34,9 +35,9 @@ private:
     static_assert(sizeof(IrLedProcessorConfig) == 0x4, "IrLedProcessorConfig is an invalid size");
 
     struct IrLedProcessorState {
-        s64 sampling_number;
-        u64 timestamp;
-        std::array<u8, 0x8> data;
+        int64_t sampling_number;
+        uint64_t timestamp;
+        std::array<uint8_t, 0x8> data;
     };
     static_assert(sizeof(IrLedProcessorState) == 0x18, "IrLedProcessorState is an invalid size");
 

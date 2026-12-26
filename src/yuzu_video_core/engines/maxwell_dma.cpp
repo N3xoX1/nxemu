@@ -6,6 +6,7 @@
 #include <optional>
 #include <span>
 
+#include "yuzu_video_core/address_types.h"
 #include "yuzu_video_core/engines/algorithm.h"
 #include "yuzu_common/assert_format.h"
 #include "yuzu_common/logging/log.h"
@@ -30,11 +31,11 @@ public:
     explicit IdentityRemapAsBytes(MaxwellDMA::Regs& regs_)
         : regs{regs_}, line_length_in{regs.line_length_in}, src_params{regs.src_params},
           dst_params{regs.dst_params} {
-        const u32 bpp = IdentityRemapBytesPerPixel(regs.remap_const);
+        const uint32_t bpp = IdentityRemapBytesPerPixel(regs.remap_const);
         if (bpp == 0) {
             return;
         }
-        u32 length = 0;
+        uint32_t length = 0;
         DMA::Parameters src = src_params;
         DMA::Parameters dst = dst_params;
         if (!Scale(line_length_in, bpp, length) || !Scale(src, bpp) || !Scale(dst, bpp)) {
@@ -64,25 +65,25 @@ public:
     }
 
 private:
-    static bool Scale(u32 value, u32 bpp, u32& out) {
-        const u64 scaled = u64{value} * bpp;
-        out = static_cast<u32>(scaled);
-        return scaled <= std::numeric_limits<u32>::max();
+    static bool Scale(uint32_t value, uint32_t bpp, uint32_t& out) {
+        const uint64_t scaled = uint64_t{value} * bpp;
+        out = static_cast<uint32_t>(scaled);
+        return scaled <= std::numeric_limits<uint32_t>::max();
     }
 
-    static bool Scale(DMA::Parameters& params, u32 bpp) {
-        u32 width = 0;
-        const u64 origin_x = u64{params.origin.x} * bpp;
+    static bool Scale(DMA::Parameters& params, uint32_t bpp) {
+        uint32_t width = 0;
+        const uint64_t origin_x = uint64_t{params.origin.x} * bpp;
         if (!Scale(params.width, bpp, width) || origin_x > 0xFFFF) {
             return false;
         }
         params.width = width;
-        params.origin.x.Assign(static_cast<u32>(origin_x));
+        params.origin.x.Assign(static_cast<uint32_t>(origin_x));
         return true;
     }
 
     MaxwellDMA::Regs& regs;
-    const u32 line_length_in;
+    const uint32_t line_length_in;
     const DMA::Parameters src_params;
     const DMA::Parameters dst_params;
     bool active = false;
@@ -90,11 +91,11 @@ private:
 
 namespace {
 
-GPUVAddr LineAddress(GPUVAddr base, s32 pitch, u32 line) {
-    return base + static_cast<u64>(static_cast<s64>(pitch) * line);
+GPUVAddr LineAddress(GPUVAddr base, int32_t pitch, uint32_t line) {
+    return base + static_cast<uint64_t>(static_cast<int64_t>(pitch) * line);
 }
 
-u64 LinearToBlockLinearAddress(u64 address) {
+uint64_t LinearToBlockLinearAddress(uint64_t address) {
     return (address & ~0x1f0ULL) | ((address & 0x40) >> 2) | ((address & 0x10) << 1) |
            ((address & 0x180) >> 1) | ((address & 0x20) << 3);
 }
@@ -104,7 +105,7 @@ u64 LinearToBlockLinearAddress(u64 address) {
 MaxwellDMA::MaxwellDMA(MemoryManager& memory_manager_)
     : memory_manager{memory_manager_} {
     execution_mask.reset();
-    execution_mask[offsetof(Regs, launch_dma) / sizeof(u32)] = true;
+    execution_mask[offsetof(Regs, launch_dma) / sizeof(uint32_t)] = true;
 }
 
 MaxwellDMA::~MaxwellDMA() = default;
@@ -120,19 +121,19 @@ void MaxwellDMA::ConsumeSinkImpl() {
     method_sink.clear();
 }
 
-void MaxwellDMA::CallMethod(u32 method, u32 method_argument, bool is_last_call) {
+void MaxwellDMA::CallMethod(uint32_t method, uint32_t method_argument, bool is_last_call) {
     ASSERT_MSG(method < NUM_REGS, "Invalid MaxwellDMA register");
 
     regs.reg_array[method] = method_argument;
 
-    if (method == offsetof(Regs, launch_dma) / sizeof(u32)) {
+    if (method == offsetof(Regs, launch_dma) / sizeof(uint32_t)) {
         Launch();
     }
 }
 
-void MaxwellDMA::CallMultiMethod(u32 method, const u32* base_start, u32 amount,
-                                 u32 methods_pending) {
-    for (u32 i = 0; i < amount; ++i) {
+void MaxwellDMA::CallMultiMethod(uint32_t method, const uint32_t* base_start, uint32_t amount,
+                                 uint32_t methods_pending) {
+    for (uint32_t i = 0; i < amount; ++i) {
         CallMethod(method, base_start[i], methods_pending - i <= 1);
     }
 }
@@ -182,7 +183,7 @@ void MaxwellDMA::Launch() {
         }
 
         if (is_src_pitch && is_dst_pitch) {
-            for (u32 line = 0; line < regs.line_count; ++line) {
+            for (uint32_t line = 0; line < regs.line_count; ++line) {
                 const GPUVAddr source_line =
                     regs.offset_in + static_cast<size_t>(line) * regs.pitch_in;
                 const GPUVAddr dest_line =
@@ -209,19 +210,19 @@ void MaxwellDMA::Launch() {
         // contiguous. Peel the two partial segments and keep an uncomplicated 16-byte
         // loop for the interior, including the fully aligned common case.
         const auto copy_gob_chunks = [&](GPUVAddr gob_address, auto&& copy_chunk) {
-            const u32 length = regs.line_length_in;
+            const uint32_t length = regs.line_length_in;
             if (length == 0) {
                 return;
             }
             read_buffer.resize_destructive(16);
-            u32 offset{};
-            const u32 misalignment = static_cast<u32>(gob_address & 15U);
+            uint32_t offset{};
+            const uint32_t misalignment = static_cast<uint32_t>(gob_address & 15U);
             if (misalignment != 0) {
-                const u32 head = std::min<u32>(16 - misalignment, length);
+                const uint32_t head = std::min<uint32_t>(16 - misalignment, length);
                 copy_chunk(offset, head);
                 offset = head;
             }
-            const u32 aligned_end = offset + ((length - offset) & ~15U);
+            const uint32_t aligned_end = offset + ((length - offset) & ~15U);
             for (; offset < aligned_end; offset += 16) {
                 copy_chunk(offset, 16);
             }
@@ -230,15 +231,15 @@ void MaxwellDMA::Launch() {
             }
         };
         if (!is_src_pitch && is_dst_pitch) {
-            copy_gob_chunks(src_address, [&](u32 offset, u32 size) {
-                Tegra::Memory::GpuGuestMemory<u8, GuestMemoryFlags::SafeRead> chunk(
+            copy_gob_chunks(src_address, [&](uint32_t offset, uint32_t size) {
+                Tegra::Memory::GpuGuestMemory<uint8_t, GuestMemoryFlags::SafeRead> chunk(
                     memory_manager, LinearToBlockLinearAddress(src_address + offset), size,
                     &read_buffer);
                 memory_manager.WriteBlockCached(dst_address + offset, chunk.data(), size);
             });
         } else if (is_src_pitch && !is_dst_pitch) {
-            copy_gob_chunks(dst_address, [&](u32 offset, u32 size) {
-                Tegra::Memory::GpuGuestMemory<u8, GuestMemoryFlags::SafeRead> chunk(
+            copy_gob_chunks(dst_address, [&](uint32_t offset, uint32_t size) {
+                Tegra::Memory::GpuGuestMemory<uint8_t, GuestMemoryFlags::SafeRead> chunk(
                     memory_manager, src_address + offset, size, &read_buffer);
                 memory_manager.WriteBlockCached(
                     LinearToBlockLinearAddress(dst_address + offset), chunk.data(), size);
@@ -261,14 +262,14 @@ void MaxwellDMA::Launch() {
 void MaxwellDMA::CopyBlockLinearToPitch() {
     UNIMPLEMENTED_IF(regs.launch_dma.remap_enable != 0);
 
-    u32 bytes_per_pixel = 1;
+    uint32_t bytes_per_pixel = 1;
     DMA::ImageOperand src_operand;
     src_operand.bytes_per_pixel = bytes_per_pixel;
     src_operand.params = DMA::DecodeLayout(regs.src_params);
     src_operand.address = regs.offset_in;
 
     DMA::BufferOperand dst_operand;
-    dst_operand.pitch = static_cast<u32>(std::abs(regs.pitch_out));
+    dst_operand.pitch = static_cast<uint32_t>(std::abs(regs.pitch_out));
     dst_operand.width = regs.line_length_in;
     dst_operand.height = regs.line_count;
     dst_operand.address = regs.offset_out;
@@ -291,43 +292,43 @@ void MaxwellDMA::CopyBlockLinearToPitch() {
 
     const bool is_remapping = regs.launch_dma.remap_enable != 0;
 
-    const u32 num_remap_components = regs.remap_const.num_dst_components_minus_one + 1;
-    const u32 remap_components_size = regs.remap_const.component_size_minus_one + 1;
+    const uint32_t num_remap_components = regs.remap_const.num_dst_components_minus_one + 1;
+    const uint32_t remap_components_size = regs.remap_const.component_size_minus_one + 1;
 
-    const u32 base_bpp = !is_remapping ? 1U : num_remap_components * remap_components_size;
+    const uint32_t base_bpp = !is_remapping ? 1U : num_remap_components * remap_components_size;
 
-    u32 width = src_params.width;
-    u32 x_elements = regs.line_length_in;
-    u32 x_offset = src_params.origin.x;
-    u32 bpp_shift = 0U;
+    uint32_t width = src_params.width;
+    uint32_t x_elements = regs.line_length_in;
+    uint32_t x_offset = src_params.origin.x;
+    uint32_t bpp_shift = 0U;
     if (!is_remapping) {
         bpp_shift = Common::FoldRight(
-            4U, [](u32 x, u32 y) { return std::min(x, static_cast<u32>(std::countr_zero(y))); },
-            width, x_elements, x_offset, static_cast<u32>(regs.offset_in));
+            4U, [](uint32_t x, uint32_t y) { return std::min(x, static_cast<uint32_t>(std::countr_zero(y))); },
+            width, x_elements, x_offset, static_cast<uint32_t>(regs.offset_in));
         width >>= bpp_shift;
         x_elements >>= bpp_shift;
         x_offset >>= bpp_shift;
     }
 
     bytes_per_pixel = base_bpp << bpp_shift;
-    const u32 height = src_params.height;
-    const u32 depth = src_params.depth;
-    const u32 block_height = src_params.block_size.height;
-    const u32 block_depth = src_params.block_size.depth;
+    const uint32_t height = src_params.height;
+    const uint32_t depth = src_params.depth;
+    const uint32_t block_height = src_params.block_size.height;
+    const uint32_t block_depth = src_params.block_size.depth;
     const size_t src_size =
         CalculateSize(true, bytes_per_pixel, width, height, depth, block_height, block_depth);
 
     // The swizzle below computes row offsets in 32 bits: a destination past 4 GiB cannot be
     // written, and its size must not wrap.
-    const u64 dst_size = u64{dst_operand.pitch} * regs.line_count;
-    if (dst_size > (std::numeric_limits<u32>::max)()) [[unlikely]] {
+    const uint64_t dst_size = uint64_t{dst_operand.pitch} * regs.line_count;
+    if (dst_size > (std::numeric_limits<uint32_t>::max)()) [[unlikely]] {
         LOG_ERROR(HW_GPU, "DMA image to pitch copy of {} bytes is too large", dst_size);
         return;
     }
 
-    Tegra::Memory::GpuGuestMemory<u8, GuestMemoryFlags::SafeRead> tmp_read_buffer(
+    Tegra::Memory::GpuGuestMemory<uint8_t, GuestMemoryFlags::SafeRead> tmp_read_buffer(
         memory_manager, src_operand.address, src_size, &read_buffer);
-    Tegra::Memory::GpuGuestMemoryScoped<u8, GuestMemoryFlags::UnsafeReadCachedWrite>
+    Tegra::Memory::GpuGuestMemoryScoped<uint8_t, GuestMemoryFlags::UnsafeReadCachedWrite>
         tmp_write_buffer(memory_manager, dst_operand.address, dst_size, &write_buffer);
 
     UnswizzleSubrect(tmp_write_buffer, tmp_read_buffer, bytes_per_pixel, width, height, depth,
@@ -340,10 +341,10 @@ void MaxwellDMA::CopyPitchToBlockLinear() {
     UNIMPLEMENTED_IF(regs.dst_params.layer != 0);
 
     const bool is_remapping = regs.launch_dma.remap_enable != 0;
-    const u32 num_remap_components = regs.remap_const.num_dst_components_minus_one + 1;
-    const u32 remap_components_size = regs.remap_const.component_size_minus_one + 1;
+    const uint32_t num_remap_components = regs.remap_const.num_dst_components_minus_one + 1;
+    const uint32_t remap_components_size = regs.remap_const.component_size_minus_one + 1;
 
-    u32 bytes_per_pixel = 1;
+    uint32_t bytes_per_pixel = 1;
     DMA::ImageOperand dst_operand;
     dst_operand.bytes_per_pixel = bytes_per_pixel;
     dst_operand.params = DMA::DecodeLayout(regs.dst_params);
@@ -363,35 +364,35 @@ void MaxwellDMA::CopyPitchToBlockLinear() {
 
     const DMA::Parameters& dst_params = regs.dst_params;
 
-    const u32 base_bpp = !is_remapping ? 1U : num_remap_components * remap_components_size;
+    const uint32_t base_bpp = !is_remapping ? 1U : num_remap_components * remap_components_size;
 
-    u32 width = dst_params.width;
-    u32 x_elements = regs.line_length_in;
-    u32 x_offset = dst_params.origin.x;
-    u32 bpp_shift = 0U;
+    uint32_t width = dst_params.width;
+    uint32_t x_elements = regs.line_length_in;
+    uint32_t x_offset = dst_params.origin.x;
+    uint32_t bpp_shift = 0U;
     if (!is_remapping) {
         bpp_shift = Common::FoldRight(
-            4U, [](u32 x, u32 y) { return std::min(x, static_cast<u32>(std::countr_zero(y))); },
-            width, x_elements, x_offset, static_cast<u32>(regs.offset_out));
+            4U, [](uint32_t x, uint32_t y) { return std::min(x, static_cast<uint32_t>(std::countr_zero(y))); },
+            width, x_elements, x_offset, static_cast<uint32_t>(regs.offset_out));
         width >>= bpp_shift;
         x_elements >>= bpp_shift;
         x_offset >>= bpp_shift;
     }
 
     bytes_per_pixel = base_bpp << bpp_shift;
-    const u32 height = dst_params.height;
-    const u32 depth = dst_params.depth;
-    const u32 block_height = dst_params.block_size.height;
-    const u32 block_depth = dst_params.block_size.depth;
+    const uint32_t height = dst_params.height;
+    const uint32_t depth = dst_params.depth;
+    const uint32_t block_height = dst_params.block_size.height;
+    const uint32_t block_depth = dst_params.block_size.depth;
     const size_t dst_size =
         CalculateSize(true, bytes_per_pixel, width, height, depth, block_height, block_depth);
     const size_t src_size = static_cast<size_t>(regs.pitch_in) * regs.line_count;
 
     GPUVAddr src_addr = regs.offset_in;
     GPUVAddr dst_addr = regs.offset_out;
-    Tegra::Memory::GpuGuestMemory<u8, GuestMemoryFlags::SafeRead> tmp_read_buffer(
+    Tegra::Memory::GpuGuestMemory<uint8_t, GuestMemoryFlags::SafeRead> tmp_read_buffer(
         memory_manager, src_addr, src_size, &read_buffer);
-    Tegra::Memory::GpuGuestMemoryScoped<u8, GuestMemoryFlags::UnsafeReadCachedWrite>
+    Tegra::Memory::GpuGuestMemoryScoped<uint8_t, GuestMemoryFlags::UnsafeReadCachedWrite>
         tmp_write_buffer(memory_manager, dst_addr, dst_size, &write_buffer);
 
     //  If the input is linear and the output is tiled, swizzle the input and copy it over.
@@ -419,7 +420,7 @@ void MaxwellDMA::CopyBlockLinearToBlockLinear() {
         // copy allocation bytes when there is no GOB padding to preserve.
         const size_t size = DmaImageCopySize(copy, src_operand, dst_operand);
         if (size != 0 && regs.src_params.width % 64 == 0 &&
-            regs.src_params.height % (8U << static_cast<u32>(regs.src_params.block_size.height)) ==
+            regs.src_params.height % (8U << static_cast<uint32_t>(regs.src_params.block_size.height)) ==
                 0 &&
             TryFastGuestCopy(memory_manager, regs.offset_out, regs.offset_in, size)) {
             return;
@@ -430,22 +431,22 @@ void MaxwellDMA::CopyBlockLinearToBlockLinear() {
     const DMA::Parameters& src = regs.src_params;
     const DMA::Parameters& dst = regs.dst_params;
 
-    const u32 num_remap_components = regs.remap_const.num_dst_components_minus_one + 1;
-    const u32 remap_components_size = regs.remap_const.component_size_minus_one + 1;
+    const uint32_t num_remap_components = regs.remap_const.num_dst_components_minus_one + 1;
+    const uint32_t remap_components_size = regs.remap_const.component_size_minus_one + 1;
 
-    const u32 base_bpp = !is_remapping ? 1U : num_remap_components * remap_components_size;
+    const uint32_t base_bpp = !is_remapping ? 1U : num_remap_components * remap_components_size;
 
-    u32 src_width = src.width;
-    u32 dst_width = dst.width;
-    u32 x_elements = regs.line_length_in;
-    u32 src_x_offset = src.origin.x;
-    u32 dst_x_offset = dst.origin.x;
-    u32 bpp_shift = 0U;
+    uint32_t src_width = src.width;
+    uint32_t dst_width = dst.width;
+    uint32_t x_elements = regs.line_length_in;
+    uint32_t src_x_offset = src.origin.x;
+    uint32_t dst_x_offset = dst.origin.x;
+    uint32_t bpp_shift = 0U;
     if (!is_remapping) {
         bpp_shift = Common::FoldRight(
-            4U, [](u32 x, u32 y) { return std::min(x, static_cast<u32>(std::countr_zero(y))); },
+            4U, [](uint32_t x, uint32_t y) { return std::min(x, static_cast<uint32_t>(std::countr_zero(y))); },
             src_width, dst_width, x_elements, src_x_offset, dst_x_offset,
-            static_cast<u32>(regs.offset_in), static_cast<u32>(regs.offset_out));
+            static_cast<uint32_t>(regs.offset_in), static_cast<uint32_t>(regs.offset_out));
         src_width >>= bpp_shift;
         dst_width >>= bpp_shift;
         x_elements >>= bpp_shift;
@@ -453,20 +454,20 @@ void MaxwellDMA::CopyBlockLinearToBlockLinear() {
         dst_x_offset >>= bpp_shift;
     }
 
-    const u32 bytes_per_pixel = base_bpp << bpp_shift;
+    const uint32_t bytes_per_pixel = base_bpp << bpp_shift;
     const size_t src_size = CalculateSize(true, bytes_per_pixel, src_width, src.height, src.depth,
                                           src.block_size.height, src.block_size.depth);
     const size_t dst_size = CalculateSize(true, bytes_per_pixel, dst_width, dst.height, dst.depth,
                                           dst.block_size.height, dst.block_size.depth);
 
-    const u32 pitch = x_elements * bytes_per_pixel;
+    const uint32_t pitch = x_elements * bytes_per_pixel;
     const size_t mid_buffer_size = pitch * regs.line_count;
 
     intermediate_buffer.resize_destructive(mid_buffer_size);
 
-    Tegra::Memory::GpuGuestMemory<u8, GuestMemoryFlags::SafeRead> tmp_read_buffer(
+    Tegra::Memory::GpuGuestMemory<uint8_t, GuestMemoryFlags::SafeRead> tmp_read_buffer(
         memory_manager, regs.offset_in, src_size, &read_buffer);
-    Tegra::Memory::GpuGuestMemoryScoped<u8, GuestMemoryFlags::SafeReadCachedWrite>
+    Tegra::Memory::GpuGuestMemoryScoped<uint8_t, GuestMemoryFlags::SafeReadCachedWrite>
         tmp_write_buffer(memory_manager, regs.offset_out, dst_size, &write_buffer);
 
     UnswizzleSubrect(intermediate_buffer, tmp_read_buffer, bytes_per_pixel, src_width, src.height,
@@ -480,7 +481,7 @@ void MaxwellDMA::CopyBlockLinearToBlockLinear() {
 
 void MaxwellDMA::CopyRemappedLinear() {
     const RemapConst& remap = regs.remap_const;
-    const u32 dst_components = remap.num_dst_components_minus_one + 1;
+    const uint32_t dst_components = remap.num_dst_components_minus_one + 1;
     const size_t elements = regs.line_length_in;
     const size_t src_bytes = elements * RemapSrcBytesPerPixel(remap);
     const size_t dst_bytes = elements * RemapDstBytesPerPixel(remap);
@@ -490,17 +491,17 @@ void MaxwellDMA::CopyRemappedLinear() {
     bool uniform = remap.component_size_minus_one == 3 &&
                    (swizzle[0] == RemapConst::Swizzle::CONST_A ||
                     swizzle[0] == RemapConst::Swizzle::CONST_B);
-    for (u32 i = 1; i < dst_components; ++i) {
+    for (uint32_t i = 1; i < dst_components; ++i) {
         uniform &= swizzle[i] == swizzle[0];
     }
     if (uniform) {
-        const u32 value = swizzle[0] == RemapConst::Swizzle::CONST_A ? remap.remap_consta_value
+        const uint32_t value = swizzle[0] == RemapConst::Swizzle::CONST_A ? remap.remap_consta_value
                                                                      : remap.remap_constb_value;
         const size_t words = elements * dst_components;
         const bool accelerated =
             rasterizer->AccessAccelerateDMA().BufferClear({regs.offset_out, words, value});
         write_buffer.resize_destructive(dst_bytes);
-        std::ranges::fill(std::span<u32>(reinterpret_cast<u32*>(write_buffer.data()), words),
+        std::ranges::fill(std::span<uint32_t>(reinterpret_cast<uint32_t*>(write_buffer.data()), words),
                           value);
         if (accelerated) {
             memory_manager.WriteBlockUnsafe(regs.offset_out, write_buffer.data(), dst_bytes);
@@ -527,13 +528,13 @@ void MaxwellDMA::CopyRemapped() {
     const LaunchDMA& launch = regs.launch_dma;
     const bool is_src_pitch = launch.src_memory_layout == LaunchDMA::MemoryLayout::PITCH;
     const bool is_dst_pitch = launch.dst_memory_layout == LaunchDMA::MemoryLayout::PITCH;
-    const u32 src_bpp = RemapSrcBytesPerPixel(remap);
-    const u32 dst_bpp = RemapDstBytesPerPixel(remap);
-    const u32 width = regs.line_length_in;
-    const u32 height = regs.line_count;
+    const uint32_t src_bpp = RemapSrcBytesPerPixel(remap);
+    const uint32_t dst_bpp = RemapDstBytesPerPixel(remap);
+    const uint32_t width = regs.line_length_in;
+    const uint32_t height = regs.line_count;
     const size_t elements = size_t{width} * height;
-    const u32 src_pitch = width * src_bpp;
-    const u32 dst_pitch = width * dst_bpp;
+    const uint32_t src_pitch = width * src_bpp;
+    const uint32_t dst_pitch = width * dst_bpp;
 
     // Equal full block-linear layouts: swizzling only moves whole elements, so the
     // byte permutation can run on the guest allocations directly.
@@ -545,7 +546,7 @@ void MaxwellDMA::CopyRemapped() {
     intermediate_buffer.resize_destructive(elements * src_bpp);
     if (RemapReadsSource(remap)) {
         if (is_src_pitch) {
-            for (u32 line = 0; line < height; ++line) {
+            for (uint32_t line = 0; line < height; ++line) {
                 memory_manager.ReadBlock(LineAddress(regs.offset_in, regs.pitch_in, line),
                                          intermediate_buffer.data() + size_t{line} * src_pitch,
                                          src_pitch);
@@ -555,27 +556,27 @@ void MaxwellDMA::CopyRemapped() {
             const size_t src_size =
                 CalculateSize(true, src_bpp, src.width, src.height, src.depth,
                               src.block_size.height, src.block_size.depth);
-            Tegra::Memory::GpuGuestMemory<u8, GuestMemoryFlags::SafeRead> tmp_read_buffer(
+            Tegra::Memory::GpuGuestMemory<uint8_t, GuestMemoryFlags::SafeRead> tmp_read_buffer(
                 memory_manager, regs.offset_in, src_size, &read_buffer);
             UnswizzleSubrect(intermediate_buffer, tmp_read_buffer, src_bpp, src.width, src.height,
                              src.depth, src.origin.x, src.origin.y, width, height,
                              src.block_size.height, src.block_size.depth, src_pitch);
         }
     }
-    const std::span<const u8> src_elements{intermediate_buffer.data(), elements * src_bpp};
+    const std::span<const uint8_t> src_elements{intermediate_buffer.data(), elements * src_bpp};
     const bool keeps_destination = RemapKeepsDestination(remap);
 
     if (is_dst_pitch) {
         write_buffer.resize_destructive(elements * dst_bpp);
         if (keeps_destination) {
-            for (u32 line = 0; line < height; ++line) {
+            for (uint32_t line = 0; line < height; ++line) {
                 memory_manager.ReadBlock(LineAddress(regs.offset_out, regs.pitch_out, line),
                                          write_buffer.data() + size_t{line} * dst_pitch,
                                          dst_pitch);
             }
         }
         ApplyRemap(remap, src_elements, {write_buffer.data(), elements * dst_bpp}, elements);
-        for (u32 line = 0; line < height; ++line) {
+        for (uint32_t line = 0; line < height; ++line) {
             memory_manager.WriteBlock(LineAddress(regs.offset_out, regs.pitch_out, line),
                                       write_buffer.data() + size_t{line} * dst_pitch, dst_pitch);
         }
@@ -586,7 +587,7 @@ void MaxwellDMA::CopyRemapped() {
     const size_t dst_size = CalculateSize(true, dst_bpp, dst.width, dst.height, dst.depth,
                                           dst.block_size.height, dst.block_size.depth);
     remap_buffer.resize_destructive(elements * dst_bpp);
-    Tegra::Memory::GpuGuestMemoryScoped<u8, GuestMemoryFlags::SafeReadCachedWrite>
+    Tegra::Memory::GpuGuestMemoryScoped<uint8_t, GuestMemoryFlags::SafeReadCachedWrite>
         tmp_write_buffer(memory_manager, regs.offset_out, dst_size, &write_buffer);
     if (keeps_destination) {
         UnswizzleSubrect(remap_buffer, tmp_write_buffer, dst_bpp, dst.width, dst.height, dst.depth,
@@ -611,38 +612,38 @@ bool MaxwellDMA::TryRemapInPlace() {
     }
     // Same element size on both sides: the byte layout of the copy is that of a
     // non-remapped transfer of width * bpp bytes.
-    const u32 bpp = shuffle->dst_bytes_per_pixel;
+    const uint32_t bpp = shuffle->dst_bytes_per_pixel;
     DMA::ImageOperand src_operand{.bytes_per_pixel = 1, .params = DMA::DecodeLayout(src), .address = regs.offset_in};
     DMA::ImageOperand dst_operand{.bytes_per_pixel = 1, .params = DMA::DecodeLayout(dst), .address = regs.offset_out};
-    const u64 width_bytes = u64{src.width} * bpp;
-    if (width_bytes > std::numeric_limits<u32>::max() || src.width != dst.width ||
+    const uint64_t width_bytes = uint64_t{src.width} * bpp;
+    if (width_bytes > std::numeric_limits<uint32_t>::max() || src.width != dst.width ||
         regs.line_length_in != src.width) {
         return false;
     }
-    src_operand.params.width = static_cast<u32>(width_bytes);
-    dst_operand.params.width = static_cast<u32>(width_bytes);
-    const DMA::ImageCopy copy{.length_x = static_cast<u32>(width_bytes),
+    src_operand.params.width = static_cast<uint32_t>(width_bytes);
+    dst_operand.params.width = static_cast<uint32_t>(width_bytes);
+    const DMA::ImageCopy copy{.length_x = static_cast<uint32_t>(width_bytes),
                               .length_y = regs.line_count};
     const size_t size = DmaImageCopySize(copy, src_operand, dst_operand);
     // GOB padding must stay untouched in the destination.
     if (size == 0 || width_bytes % 64 != 0 ||
-        src.height % (8U << static_cast<u32>(src.block_size.height)) != 0) {
+        src.height % (8U << static_cast<uint32_t>(src.block_size.height)) != 0) {
         return false;
     }
-    const u64 distance = regs.offset_in < regs.offset_out ? regs.offset_out - regs.offset_in
+    const uint64_t distance = regs.offset_in < regs.offset_out ? regs.offset_out - regs.offset_in
                                                           : regs.offset_in - regs.offset_out;
     if (distance != 0 && distance < size) {
         return false;
     }
-    Tegra::Memory::GpuGuestMemory<u8, GuestMemoryFlags::SafeRead> tmp_read_buffer(
+    Tegra::Memory::GpuGuestMemory<uint8_t, GuestMemoryFlags::SafeRead> tmp_read_buffer(
         memory_manager, regs.offset_in, size, &read_buffer);
-    Tegra::Memory::GpuGuestMemoryScoped<u8, GuestMemoryFlags::SafeReadCachedWrite>
+    Tegra::Memory::GpuGuestMemoryScoped<uint8_t, GuestMemoryFlags::SafeReadCachedWrite>
         tmp_write_buffer(memory_manager, regs.offset_out, size, &write_buffer);
     // Different GPU addresses can still share host memory.
     const uintptr_t src_host = reinterpret_cast<uintptr_t>(tmp_read_buffer.data());
     const uintptr_t dst_host = reinterpret_cast<uintptr_t>(tmp_write_buffer.data());
     const uintptr_t host_distance = src_host < dst_host ? dst_host - src_host : src_host - dst_host;
-    const u8* source = tmp_read_buffer.data();
+    const uint8_t* source = tmp_read_buffer.data();
     if (host_distance != 0 && host_distance < size) {
         remap_buffer.resize_destructive(size);
         std::memcpy(remap_buffer.data(), source, size);
@@ -655,7 +656,7 @@ bool MaxwellDMA::TryRemapInPlace() {
 void MaxwellDMA::ReleaseSemaphore() {
     const LaunchDMA::SemaphoreType type = regs.launch_dma.semaphore_type;
     const GPUVAddr address = regs.semaphore.address;
-    const u32 payload = regs.semaphore.payload;
+    const uint32_t payload = regs.semaphore.payload;
     VideoCommon::QueryPropertiesFlags flags{VideoCommon::QueryPropertiesFlags::IsAFence};
     switch (type) {
     case LaunchDMA::SemaphoreType::NONE:
@@ -670,7 +671,7 @@ void MaxwellDMA::ReleaseSemaphore() {
         break;
     }
     default:
-        ASSERT_MSG(false, "Unknown semaphore type: {}", static_cast<u32>(type));
+        ASSERT_MSG(false, "Unknown semaphore type: {}", static_cast<uint32_t>(type));
         break;
     }
 }

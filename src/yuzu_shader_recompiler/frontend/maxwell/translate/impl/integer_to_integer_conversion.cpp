@@ -2,12 +2,12 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 
 #include "common/bit_field.h"
-#include "yuzu_common/common_types.h"
+#include <cstdint>
 #include "yuzu_shader_recompiler/frontend/maxwell/translate/impl/impl.h"
 
 namespace Shader::Maxwell {
 namespace {
-enum class IntegerWidth : u64 {
+enum class IntegerWidth : uint64_t {
     Byte,
     Short,
     Word,
@@ -58,19 +58,19 @@ enum class IntegerWidth : u64 {
     return dst_signed && src_signed ? ir.SClamp(value, min, max) : ir.UClamp(value, min, max);
 }
 
-void I2I(TranslatorVisitor& v, u64 insn, const IR::U32& src_a) {
+void I2I(TranslatorVisitor& v, uint64_t insn, const IR::U32& src_a) {
     union {
-        u64 insn;
+        uint64_t insn;
         BitField<0, 8, IR::Reg> dest_reg;
         BitField<8, 2, IntegerWidth> dst_fmt;
-        BitField<12, 1, u64> dst_fmt_sign;
+        BitField<12, 1, uint64_t> dst_fmt_sign;
         BitField<10, 2, IntegerWidth> src_fmt;
-        BitField<13, 1, u64> src_fmt_sign;
-        BitField<41, 3, u64> selector;
-        BitField<45, 1, u64> neg;
-        BitField<47, 1, u64> cc;
-        BitField<49, 1, u64> abs;
-        BitField<50, 1, u64> sat;
+        BitField<13, 1, uint64_t> src_fmt_sign;
+        BitField<41, 3, uint64_t> selector;
+        BitField<45, 1, uint64_t> neg;
+        BitField<47, 1, uint64_t> cc;
+        BitField<49, 1, uint64_t> abs;
+        BitField<50, 1, uint64_t> sat;
     } const i2i{insn};
 
     if (i2i.src_fmt == IntegerWidth::Short && (i2i.selector == 1 || i2i.selector == 3)) {
@@ -82,7 +82,7 @@ void I2I(TranslatorVisitor& v, u64 insn, const IR::U32& src_a) {
                                       i2i.selector);
     }
 
-    const s32 selector{static_cast<s32>(i2i.selector)};
+    const int32_t selector{static_cast<int32_t>(i2i.selector)};
     const IR::U32 offset{v.ir.Imm32(selector * 8)};
     const IR::U32 count{WidthSize(v.ir, i2i.src_fmt)};
     const bool src_signed{i2i.src_fmt_sign != 0};
@@ -110,15 +110,15 @@ void I2I(TranslatorVisitor& v, u64 insn, const IR::U32& src_a) {
 }
 } // Anonymous namespace
 
-void TranslatorVisitor::I2I_reg(u64 insn) {
+void TranslatorVisitor::I2I_reg(uint64_t insn) {
     I2I(*this, insn, GetReg20(insn));
 }
 
-void TranslatorVisitor::I2I_cbuf(u64 insn) {
+void TranslatorVisitor::I2I_cbuf(uint64_t insn) {
     I2I(*this, insn, GetCbuf(insn));
 }
 
-void TranslatorVisitor::I2I_imm(u64 insn) {
+void TranslatorVisitor::I2I_imm(uint64_t insn) {
     I2I(*this, insn, GetImm20(insn));
 }
 

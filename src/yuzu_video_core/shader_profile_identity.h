@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #pragma once
 #include "nxemu-module-spec/system_loader.h"
-#include "yuzu_common/common_types.h"
+#include <cstdint>
 #include "yuzu_video_core/shader_profile_hash.h"
 #include "yuzu_video_core/shader_profile_context.h"
 #include "yuzu_video_core/shader_profile_provenance.h"
@@ -29,7 +29,7 @@ struct LoadedContentDescription {
 };
 // Startup only. The loader supplies the selected version, including an older
 // installed update. Enabled RomFS (LayeredFS) mods remain deliberately unidentified.
-inline LoadedContentDescription DescribeLoadedContent(ISystemloader & loader, u64 title)
+inline LoadedContentDescription DescribeLoadedContent(ISystemloader & loader, uint64_t title)
 {
     try
     {
@@ -61,12 +61,12 @@ inline LoadedContentDescription DescribeLoadedContent(ISystemloader & loader, u6
         return {};
     }
 }
-inline std::string LoadedContentIdentity(ISystemloader & loader, u64 title, const std::filesystem::path &) {
+inline std::string LoadedContentIdentity(ISystemloader & loader, uint64_t title, const std::filesystem::path &) {
     return DescribeLoadedContent(loader, title).context;
 }
 // Local native code depends on the effective descriptor layout and driver. Guest recipes
 // remain portable, including when a driver update changes descriptor indexing support.
-inline std::string VulkanLayoutKey(bool bindless, u32 driver_id, u32 driver_version,
+inline std::string VulkanLayoutKey(bool bindless, uint32_t driver_id, uint32_t driver_version,
                                    std::string_view uuid, bool color_inputs = false)
 {
     return ResourceSha256(std::string(bindless ? "global-1:" : "draw-1:") +
@@ -75,7 +75,7 @@ inline std::string VulkanLayoutKey(bool bindless, u32 driver_id, u32 driver_vers
 }
 
 inline std::string ImportIdentity(std::string_view profile_hash, std::string_view content,
-                                  u64 title, u32 features, u32 cache_abi)
+                                  uint64_t title, uint32_t features, uint32_t cache_abi)
 {
     if (content.empty()) return {};
     return ResourceSha256("nxshader-import-2:" + std::string(profile_hash) + ":" + std::string(content) + ":" +

@@ -92,7 +92,7 @@ bool VerifySkippedConstantPropagation(Environment& env, IR::Program& program) {
     struct Snapshot {
         const IR::Inst* inst;
         IR::Opcode opcode;
-        u32 flags;
+        uint32_t flags;
         std::vector<IR::Value> args;
 
         bool operator==(const Snapshot&) const = default;
@@ -102,7 +102,7 @@ bool VerifySkippedConstantPropagation(Environment& env, IR::Program& program) {
         for (const IR::Block* const block : program.post_order_blocks) {
             for (const IR::Inst& inst : *block) {
                 Snapshot& entry{snapshot.emplace_back(
-                    Snapshot{&inst, inst.GetOpcode(), inst.Flags<u32>(), {}})};
+                    Snapshot{&inst, inst.GetOpcode(), inst.Flags<uint32_t>(), {}})};
                 for (size_t index = 0; index < inst.NumArgs(); ++index) {
                     entry.args.push_back(inst.Arg(index));
                 }

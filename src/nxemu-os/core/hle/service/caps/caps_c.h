@@ -12,7 +12,7 @@ class System;
 
 namespace Service::Capture {
 class AlbumManager;
-enum class ShimLibraryVersion : u64;
+enum class ShimLibraryVersion : uint64_t;
 
 class IAlbumControlService final : public ServiceFramework<IAlbumControlService> {
 public:

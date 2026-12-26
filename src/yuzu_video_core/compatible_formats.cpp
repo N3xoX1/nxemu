@@ -4,13 +4,13 @@
 #include <array>
 #include <cstddef>
 
-#include "yuzu_common/common_types.h"
+#include <cstdint>
 #include "yuzu_video_core/compatible_formats.h"
 #include "yuzu_video_core/surface.h"
 
 namespace VideoCore::Surface {
 namespace {
-using Table = std::array<std::array<u64, 2>, MaxPixelFormat>;
+using Table = std::array<std::array<uint64_t, 2>, MaxPixelFormat>;
 
 // Compatibility table taken from Table 3.X.2 in:
 // https://www.khronos.org/registry/OpenGL/extensions/ARB/ARB_texture_view.txt
@@ -184,8 +184,8 @@ constexpr std::array COPY_CLASS_64_BITS{
 // COMPRESSED_SIGNED_RED_RGTC1
 
 constexpr void Enable(Table& table, size_t format_a, size_t format_b) {
-    table[format_a][format_b / 64] |= u64(1) << (format_b % 64);
-    table[format_b][format_a / 64] |= u64(1) << (format_a % 64);
+    table[format_a][format_b / 64] |= uint64_t(1) << (format_b % 64);
+    table[format_b][format_a / 64] |= uint64_t(1) << (format_a % 64);
 }
 
 constexpr void Enable(Table& table, PixelFormat format_a, PixelFormat format_b) {

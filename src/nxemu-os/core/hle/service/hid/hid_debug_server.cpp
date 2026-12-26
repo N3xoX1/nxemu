@@ -177,7 +177,7 @@ Result IHidDebugServer::SetTouchScreenAutoPilotState(
     AutoPilotState auto_pilot{};
 
     auto_pilot.count =
-        static_cast<u64>(std::min(auto_pilot_buffer.size(), auto_pilot.state.size()));
+        static_cast<uint64_t>(std::min(auto_pilot_buffer.size(), auto_pilot.state.size()));
     memcpy(auto_pilot.state.data(), auto_pilot_buffer.data(),
            auto_pilot.count * sizeof(TouchState));
 
@@ -239,7 +239,7 @@ Result IHidDebugServer::ForceStopTouchScreenManagement() {
     R_SUCCEED();
 }
 
-Result IHidDebugServer::ForceRestartTouchScreenManagement(u32 basic_gesture_id,
+Result IHidDebugServer::ForceRestartTouchScreenManagement(uint32_t basic_gesture_id,
                                                           ClientAppletResourceUserId aruid) {
     LOG_INFO(Service_HID, "called, basic_gesture_id={}, applet_resource_user_id={}",
              basic_gesture_id, aruid.pid);

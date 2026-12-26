@@ -53,8 +53,8 @@ struct Applet {
     AppletType type{};
     ProgramId program_id{};
     LibraryAppletMode library_applet_mode{};
-    s32 program_index{};
-    s32 previous_program_index{-1};
+    int32_t program_index{};
+    int32_t previous_program_index{-1};
     ScreenshotPermission previous_screenshot_permission{ScreenshotPermission::Enable};
 
     // TODO: some fields above can be AppletIdentityInfo
@@ -70,10 +70,10 @@ struct Applet {
     Result terminate_result{};
     // Common and web arguments pushed to a guest web applet, kept to answer the caller if
     // the applet ends without returning a result.
-    std::vector<std::vector<u8>> web_in_data{};
-    s32 display_logical_width{};
-    s32 display_logical_height{};
-    Common::Rectangle<f32> display_magnification{0, 0, 1, 1};
+    std::vector<std::vector<uint8_t>> web_in_data{};
+    int32_t display_logical_width{};
+    int32_t display_logical_height{};
+    Common::Rectangle<float> display_magnification{0, 0, 1, 1};
     bool home_button_double_click_enabled{};
     bool home_button_short_pressed_blocked{};
     bool overlay_watching_short_home_button{};
@@ -82,10 +82,10 @@ struct Applet {
     bool vr_mode_curtain_required{};
     bool sleep_required_by_high_temperature{};
     bool sleep_required_by_low_battery{};
-    s32 cpu_boost_request_priority{-1};
+    int32_t cpu_boost_request_priority{-1};
     bool handling_capture_button_short_pressed_message_enabled_for_applet{};
     bool handling_capture_button_long_pressed_message_enabled_for_applet{};
-    u32 application_core_usage_mode{};
+    uint32_t application_core_usage_mode{};
 
     // Application functions
     bool game_play_recording_supported{};
@@ -94,7 +94,7 @@ struct Applet {
     bool jit_service_launched{};
     bool is_running{};
     bool application_crash_report_enabled{};
-    s32 hdcp_authentication_state{};
+    int32_t hdcp_authentication_state{};
 
     // Common state
     bool sleep_lock_enabled{};
@@ -104,8 +104,8 @@ struct Applet {
     bool request_exit_to_library_applet_at_execute_next_program_enabled{};
 
     // Channels
-    std::deque<std::vector<u8>> user_channel_launch_parameter{};
-    std::deque<std::vector<u8>> preselected_user_launch_parameter{};
+    std::deque<std::vector<uint8_t>> user_channel_launch_parameter{};
+    std::deque<std::vector<uint8_t>> preselected_user_launch_parameter{};
     std::stack<std::shared_ptr<IStorage>> context_stack{};
 
     // Caller applet
@@ -115,13 +115,13 @@ struct Applet {
 
     // Self state
     bool exit_locked{};
-    s32 fatal_section_count{};
+    int32_t fatal_section_count{};
     Capture::AlbumImageOrientation album_image_orientation{};
     bool handles_request_to_display{};
     ScreenshotPermission screenshot_permission{};
     IdleTimeDetectionExtension idle_time_detection_extension{};
     bool auto_sleep_disabled{};
-    u64 suspended_ticks{};
+    uint64_t suspended_ticks{};
     bool album_image_taken_notification_enabled{};
     bool record_volume_muted{};
 

@@ -7,7 +7,7 @@
 #include <mutex>
 #include <span>
 
-#include "yuzu_common/common_types.h"
+#include <cstdint>
 #include "core/hle/result.h"
 #include "hid_core/hid_types.h"
 #include "hid_core/resources/npad/npad_types.h"
@@ -20,7 +20,7 @@ struct AbstractAssignmentHolder {
     NpadStyleIndex device_type;
     Core::HID::NpadInterfaceType interface_type;
     INSERT_PADDING_BYTES(0x6);
-    u64 controller_id;
+    uint64_t controller_id;
 };
 static_assert(sizeof(AbstractAssignmentHolder) == 0x18,
               "AbstractAssignmentHolder  is an invalid size");
@@ -29,10 +29,10 @@ static_assert(sizeof(AbstractAssignmentHolder) == 0x18,
 class NpadAbstractedPadHolder final {
 public:
     Result RegisterAbstractPad(IAbstractedPad* abstracted_pad);
-    void RemoveAbstractPadByControllerId(u64 controller_id);
+    void RemoveAbstractPadByControllerId(uint64_t controller_id);
     void DetachAbstractedPad();
-    u64 RemoveAbstractPadByAssignmentStyle(Service::HID::AssignmentStyle assignment_style);
-    u32 GetAbstractedPads(std::span<IAbstractedPad*> list) const;
+    uint64_t RemoveAbstractPadByAssignmentStyle(Service::HID::AssignmentStyle assignment_style);
+    uint32_t GetAbstractedPads(std::span<IAbstractedPad*> list) const;
 
     void SetAssignmentMode(const NpadJoyAssignmentMode& mode);
     NpadJoyAssignmentMode GetAssignmentMode() const;
@@ -41,7 +41,7 @@ public:
 
 private:
     std::array<AbstractAssignmentHolder, 5> assignment_list{};
-    u32 list_size{};
+    uint32_t list_size{};
     NpadJoyAssignmentMode assignment_mode{NpadJoyAssignmentMode::Dual};
 };
 } // namespace Service::HID

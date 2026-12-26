@@ -3,7 +3,8 @@
 
 #pragma once
 
-#include "yuzu_common/common_types.h"
+#include "yuzu_video_core/address_types.h"
+#include <cstdint>
 #include "yuzu_common/fence.h"
 #include "common/math_util.h"
 #include "yuzu_common/nvdata.h"
@@ -15,18 +16,18 @@ namespace Tegra {
  */
 struct FramebufferConfig {
     DAddr address{};
-    u32 offset{};
-    u32 width{};
-    u32 height{};
-    u32 stride{};
+    uint32_t offset{};
+    uint32_t width{};
+    uint32_t height{};
+    uint32_t stride{};
     Service::android::PixelFormat pixel_format{};
     Service::android::BufferTransformFlags transform_flags{};
     Common::Rectangle<int> crop_rect{};
     BlendMode blending{};
-    u32 frame_interval_ns{};
+    uint32_t frame_interval_ns{};
 };
 
-Common::Rectangle<f32> NormalizeCrop(const FramebufferConfig& framebuffer, u32 texture_width,
-                                     u32 texture_height);
+Common::Rectangle<float> NormalizeCrop(const FramebufferConfig& framebuffer, uint32_t texture_width,
+                                     uint32_t texture_height);
 
 } // namespace Tegra

@@ -13,8 +13,8 @@ namespace Service::RO {
 namespace {
 
 struct ProcessMemoryRegion {
-    u64 address;
-    u64 size;
+    uint64_t address;
+    uint64_t size;
 };
 
 size_t GetTotalProcessMemoryRegionSize(const ProcessMemoryRegion* regions, size_t num_regions) {
@@ -27,8 +27,8 @@ size_t GetTotalProcessMemoryRegionSize(const ProcessMemoryRegion* regions, size_
     return total;
 }
 
-size_t SetupNroProcessMemoryRegions(ProcessMemoryRegion* regions, u64 nro_heap_address,
-                                    u64 nro_heap_size, u64 bss_heap_address, u64 bss_heap_size) {
+size_t SetupNroProcessMemoryRegions(ProcessMemoryRegion* regions, uint64_t nro_heap_address,
+                                    uint64_t nro_heap_size, uint64_t bss_heap_address, uint64_t bss_heap_size) {
     // Reset region count.
     size_t num_regions = 0;
 
@@ -43,7 +43,7 @@ size_t SetupNroProcessMemoryRegions(ProcessMemoryRegion* regions, u64 nro_heap_a
     return num_regions;
 }
 
-Result SetProcessMemoryPermission(Kernel::KProcess* process, u64 address, u64 size,
+Result SetProcessMemoryPermission(Kernel::KProcess* process, uint64_t address, uint64_t size,
                                   Kernel::Svc::MemoryPermission permission) {
     auto& page_table = process->GetKPageTable();
 
@@ -51,7 +51,7 @@ Result SetProcessMemoryPermission(Kernel::KProcess* process, u64 address, u64 si
     R_RETURN(page_table.SetProcessMemoryPermission(address, size, permission));
 }
 
-Result UnmapProcessCodeMemory(Kernel::KProcess* process, u64 process_code_address,
+Result UnmapProcessCodeMemory(Kernel::KProcess* process, uint64_t process_code_address,
                               const ProcessMemoryRegion* regions, size_t num_regions) {
     // Get the total process memory region size.
     const size_t total_size = GetTotalProcessMemoryRegionSize(regions, num_regions);
@@ -75,7 +75,7 @@ Result UnmapProcessCodeMemory(Kernel::KProcess* process, u64 process_code_addres
     R_SUCCEED();
 }
 
-Result EnsureGuardPages(Kernel::KProcessPageTable& page_table, u64 map_address, u64 map_size) {
+Result EnsureGuardPages(Kernel::KProcessPageTable& page_table, uint64_t map_address, uint64_t map_size) {
     Kernel::KMemoryInfo memory_info;
     Kernel::Svc::PageInfo page_info;
 
@@ -95,17 +95,17 @@ Result EnsureGuardPages(Kernel::KProcessPageTable& page_table, u64 map_address, 
     R_SUCCEED();
 }
 
-Result MapProcessCodeMemory(u64* out, Kernel::KProcess* process, const ProcessMemoryRegion* regions,
+Result MapProcessCodeMemory(uint64_t* out, Kernel::KProcess* process, const ProcessMemoryRegion* regions,
                             size_t num_regions, std::mt19937_64& generate_random) {
     auto& page_table = process->GetKPageTable();
-    const u64 alias_code_start =
+    const uint64_t alias_code_start =
         page_table.GetAliasCodeRegionStart().GetValue() / Kernel::PageSize;
-    const u64 alias_code_size = page_table.GetAliasCodeRegionSize() / Kernel::PageSize;
+    const uint64_t alias_code_size = page_table.GetAliasCodeRegionSize() / Kernel::PageSize;
 
-    u64 native_offset = 0;
+    uint64_t native_offset = 0;
     bool native = false;
 #if defined(__APPLE__) && (defined(_M_ARM64) || defined(ARCHITECTURE_arm64))
-    u64 starts[2], ends[2];
+    uint64_t starts[2], ends[2];
     native = g_settings->GetBool(NXCpuSetting::NceEnabled) && process->IsApplication() &&
              page_table.GetNceWindows(starts, ends, 2) != 0;
     if (native) {
@@ -117,14 +117,14 @@ Result MapProcessCodeMemory(u64* out, Kernel::KProcess* process, const ProcessMe
 
     for (size_t trial = 0; trial < 64; trial++) {
         // Generate a new trial address.
-        const u64 random_address =
+        const uint64_t random_address =
             (alias_code_start + (generate_random() % alias_code_size)) * Kernel::PageSize;
-        const u64 mapped_address = native ? (random_address & ~0x3fffULL) + native_offset
+        const uint64_t mapped_address = native ? (random_address & ~0x3fffULL) + native_offset
                                          : random_address;
 
         const auto MapRegions = [&] {
             // Map the regions in order.
-            u64 mapped_size = 0;
+            uint64_t mapped_size = 0;
             for (size_t i = 0; i < num_regions; ++i) {
                 // If we fail, unmap up to where we've mapped.
                 ON_RESULT_FAILURE {
@@ -160,8 +160,8 @@ Result MapProcessCodeMemory(u64* out, Kernel::KProcess* process, const ProcessMe
 
 } // namespace
 
-Result MapNro(u64* out_base_address, Kernel::KProcess* process, u64 nro_heap_address,
-              u64 nro_heap_size, u64 bss_heap_address, u64 bss_heap_size,
+Result MapNro(uint64_t* out_base_address, Kernel::KProcess* process, uint64_t nro_heap_address,
+              uint64_t nro_heap_size, uint64_t bss_heap_address, uint64_t bss_heap_size,
               std::mt19937_64& generate_random) {
     // Set up the process memory regions.
     std::array<ProcessMemoryRegion, 2> regions{};
@@ -173,11 +173,11 @@ Result MapNro(u64* out_base_address, Kernel::KProcess* process, u64 nro_heap_add
                                   generate_random));
 }
 
-Result SetNroPerms(Kernel::KProcess* process, u64 base_address, u64 rx_size, u64 ro_size,
-                   u64 rw_size) {
-    const u64 rx_offset = 0;
-    const u64 ro_offset = rx_offset + rx_size;
-    const u64 rw_offset = ro_offset + ro_size;
+Result SetNroPerms(Kernel::KProcess* process, uint64_t base_address, uint64_t rx_size, uint64_t ro_size,
+                   uint64_t rw_size) {
+    const uint64_t rx_offset = 0;
+    const uint64_t ro_offset = rx_offset + rx_size;
+    const uint64_t rw_offset = ro_offset + ro_size;
 
     R_TRY(SetProcessMemoryPermission(process, base_address + rx_offset, rx_size,
                                      Kernel::Svc::MemoryPermission::ReadExecute));
@@ -189,8 +189,8 @@ Result SetNroPerms(Kernel::KProcess* process, u64 base_address, u64 rx_size, u64
     R_SUCCEED();
 }
 
-Result UnmapNro(Kernel::KProcess* process, u64 base_address, u64 nro_heap_address,
-                u64 nro_heap_size, u64 bss_heap_address, u64 bss_heap_size) {
+Result UnmapNro(Kernel::KProcess* process, uint64_t base_address, uint64_t nro_heap_address,
+                uint64_t nro_heap_size, uint64_t bss_heap_address, uint64_t bss_heap_size) {
     // Set up the process memory regions.
     std::array<ProcessMemoryRegion, 2> regions{};
     const size_t num_regions = SetupNroProcessMemoryRegions(

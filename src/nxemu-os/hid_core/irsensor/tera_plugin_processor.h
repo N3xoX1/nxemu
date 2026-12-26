@@ -4,7 +4,8 @@
 #pragma once
 
 #include "common/bit_field.h"
-#include "yuzu_common/common_types.h"
+#include <array>
+#include <cstdint>
 #include "hid_core/irsensor/irs_types.h"
 #include "hid_core/irsensor/processor_base.h"
 
@@ -29,19 +30,19 @@ public:
 private:
     // This is nn::irsensor::TeraPluginProcessorConfig
     struct TeraPluginProcessorConfig {
-        u8 mode;
-        u8 unknown_1;
-        u8 unknown_2;
-        u8 unknown_3;
+        uint8_t mode;
+        uint8_t unknown_1;
+        uint8_t unknown_2;
+        uint8_t unknown_3;
     };
     static_assert(sizeof(TeraPluginProcessorConfig) == 0x4,
                   "TeraPluginProcessorConfig is an invalid size");
 
     struct TeraPluginProcessorState {
-        s64 sampling_number;
-        u64 timestamp;
+        int64_t sampling_number;
+        uint64_t timestamp;
         Core::IrSensor::CameraAmbientNoiseLevel ambient_noise_level;
-        std::array<u8, 0x12c> data;
+        std::array<uint8_t, 0x12c> data;
     };
     static_assert(sizeof(TeraPluginProcessorState) == 0x140,
                   "TeraPluginProcessorState is an invalid size");

@@ -12,7 +12,7 @@
 #include <span>
 #include <vector>
 
-#include "yuzu_common/common_types.h"
+#include <cstdint>
 #include "common/expected.h"
 #include "yuzu_common/socket_types.h"
 #include "core/hle/service/service.h"
@@ -38,9 +38,9 @@ public:
     // These methods are called from SSL; the first two are also called from
     // this class for the corresponding IPC methods.
     // On the real device, the SSL service makes IPC calls to this service.
-    Common::Expected<s32, Errno> DuplicateSocketImpl(s32 fd);
-    Errno CloseImpl(s32 fd);
-    std::optional<std::shared_ptr<Network::SocketBase>> GetSocket(s32 fd);
+    Common::Expected<int32_t, Errno> DuplicateSocketImpl(int32_t fd);
+    Errno CloseImpl(int32_t fd);
+    std::optional<std::shared_ptr<Network::SocketBase>> GetSocket(int32_t fd);
 
 private:
     class EventFdEntry;
@@ -51,7 +51,7 @@ private:
     struct FileDescriptor {
         std::shared_ptr<Network::SocketBase> socket;
         std::shared_ptr<EventFdEntry> event_fd;
-        s32 flags = 0;
+        int32_t flags = 0;
         bool is_connection_based = false;
         /// Socket of a multiplayer room (LAN emulation), not a host socket.
         bool is_room_proxy = false;
@@ -61,11 +61,11 @@ private:
         void Execute(BSD* bsd);
         void Response(HLERequestContext& ctx);
 
-        s32 nfds;
-        s32 timeout;
-        std::span<const u8> read_buffer;
-        std::vector<u8> write_buffer;
-        s32 ret{};
+        int32_t nfds;
+        int32_t timeout;
+        std::span<const uint8_t> read_buffer;
+        std::vector<uint8_t> write_buffer;
+        int32_t ret{};
         Errno bsd_errno{};
     };
 
@@ -73,9 +73,9 @@ private:
         void Execute(BSD* bsd);
         void Response(HLERequestContext& ctx);
 
-        s32 fd;
-        std::vector<u8> write_buffer;
-        s32 ret{};
+        int32_t fd;
+        std::vector<uint8_t> write_buffer;
+        int32_t ret{};
         Errno bsd_errno{};
     };
 
@@ -83,8 +83,8 @@ private:
         void Execute(BSD* bsd);
         void Response(HLERequestContext& ctx);
 
-        s32 fd;
-        std::span<const u8> addr;
+        int32_t fd;
+        std::span<const uint8_t> addr;
         Errno bsd_errno{};
     };
 
@@ -92,10 +92,10 @@ private:
         void Execute(BSD* bsd);
         void Response(HLERequestContext& ctx);
 
-        s32 fd;
-        u32 flags;
-        std::vector<u8> message;
-        s32 ret{};
+        int32_t fd;
+        uint32_t flags;
+        std::vector<uint8_t> message;
+        int32_t ret{};
         Errno bsd_errno{};
     };
 
@@ -103,11 +103,11 @@ private:
         void Execute(BSD* bsd);
         void Response(HLERequestContext& ctx);
 
-        s32 fd;
-        u32 flags;
-        std::vector<u8> message;
-        std::vector<u8> addr;
-        s32 ret{};
+        int32_t fd;
+        uint32_t flags;
+        std::vector<uint8_t> message;
+        std::vector<uint8_t> addr;
+        int32_t ret{};
         Errno bsd_errno{};
     };
 
@@ -115,10 +115,10 @@ private:
         void Execute(BSD* bsd);
         void Response(HLERequestContext& ctx);
 
-        s32 fd;
-        u32 flags;
-        std::span<const u8> message;
-        s32 ret{};
+        int32_t fd;
+        uint32_t flags;
+        std::span<const uint8_t> message;
+        int32_t ret{};
         Errno bsd_errno{};
     };
 
@@ -126,11 +126,11 @@ private:
         void Execute(BSD* bsd);
         void Response(HLERequestContext& ctx);
 
-        s32 fd;
-        u32 flags;
-        std::span<const u8> message;
-        std::span<const u8> addr;
-        s32 ret{};
+        int32_t fd;
+        uint32_t flags;
+        std::span<const uint8_t> message;
+        std::span<const uint8_t> addr;
+        int32_t ret{};
         Errno bsd_errno{};
     };
 
@@ -162,19 +162,19 @@ private:
     template <typename Work>
     void ExecuteWork(HLERequestContext& ctx, Work work);
 
-    std::pair<s32, Errno> SocketImpl(Domain domain, Type type, Protocol protocol);
-    std::pair<s32, Errno> PollImpl(std::vector<u8>& write_buffer, std::span<const u8> read_buffer,
-                                   s32 nfds, s32 timeout);
-    std::pair<s32, Errno> PollEventFdImpl(std::vector<u8>& write_buffer,
-                                          std::span<const u8> read_buffer, s32 nfds);
+    std::pair<int32_t, Errno> SocketImpl(Domain domain, Type type, Protocol protocol);
+    std::pair<int32_t, Errno> PollImpl(std::vector<uint8_t>& write_buffer, std::span<const uint8_t> read_buffer,
+                                   int32_t nfds, int32_t timeout);
+    std::pair<int32_t, Errno> PollEventFdImpl(std::vector<uint8_t>& write_buffer,
+                                          std::span<const uint8_t> read_buffer, int32_t nfds);
     static bool IsBlockedByAirplaneMode(const FileDescriptor& descriptor, const SockAddrIn& addr);
-    bool PollSetContainsEventFd(std::span<const u8> read_buffer, s32 nfds) const;
-    bool PollSetContainsHostSocket(std::span<const u8> read_buffer, s32 nfds) const;
-    std::pair<s32, Errno> SelectImpl(std::array<std::vector<u8>, 3>& sets, s32 nfds, s32 timeout,
+    bool PollSetContainsEventFd(std::span<const uint8_t> read_buffer, int32_t nfds) const;
+    bool PollSetContainsHostSocket(std::span<const uint8_t> read_buffer, int32_t nfds) const;
+    std::pair<int32_t, Errno> SelectImpl(std::array<std::vector<uint8_t>, 3>& sets, int32_t nfds, int32_t timeout,
                                      bool& wait_for_event_fd);
 
     struct DeferredPollState {
-        std::vector<u8> read_buffer;
+        std::vector<uint8_t> read_buffer;
         std::optional<std::chrono::steady_clock::time_point> deadline;
     };
 
@@ -182,30 +182,30 @@ private:
     std::map<const HLERequestContext*, DeferredPollState> deferred_polls;
 
     struct DeferredSelectState {
-        std::array<std::vector<u8>, 3> sets;
+        std::array<std::vector<uint8_t>, 3> sets;
         std::optional<std::chrono::steady_clock::time_point> deadline;
     };
     std::map<const HLERequestContext*, DeferredSelectState> deferred_selects;
-    std::pair<s32, Errno> AcceptImpl(s32 fd, std::vector<u8>& write_buffer);
-    Errno BindImpl(s32 fd, std::span<const u8> addr);
-    Errno ConnectImpl(s32 fd, std::span<const u8> addr);
-    Errno GetPeerNameImpl(s32 fd, std::vector<u8>& write_buffer);
-    Errno GetSockNameImpl(s32 fd, std::vector<u8>& write_buffer);
-    Errno ListenImpl(s32 fd, s32 backlog);
-    std::pair<s32, Errno> FcntlImpl(s32 fd, FcntlCmd cmd, s32 arg);
-    Errno GetSockOptImpl(s32 fd, u32 level, OptName optname, std::vector<u8>& optval);
-    Errno SetSockOptImpl(s32 fd, u32 level, OptName optname, std::span<const u8> optval);
-    Errno ShutdownImpl(s32 fd, s32 how);
-    std::pair<s32, Errno> RecvImpl(s32 fd, u32 flags, std::vector<u8>& message);
-    std::pair<s32, Errno> RecvFromImpl(s32 fd, u32 flags, std::vector<u8>& message,
-                                       std::vector<u8>& addr);
-    std::pair<s32, Errno> SendImpl(s32 fd, u32 flags, std::span<const u8> message);
-    std::pair<s32, Errno> SendToImpl(s32 fd, u32 flags, std::span<const u8> message,
-                                     std::span<const u8> addr);
+    std::pair<int32_t, Errno> AcceptImpl(int32_t fd, std::vector<uint8_t>& write_buffer);
+    Errno BindImpl(int32_t fd, std::span<const uint8_t> addr);
+    Errno ConnectImpl(int32_t fd, std::span<const uint8_t> addr);
+    Errno GetPeerNameImpl(int32_t fd, std::vector<uint8_t>& write_buffer);
+    Errno GetSockNameImpl(int32_t fd, std::vector<uint8_t>& write_buffer);
+    Errno ListenImpl(int32_t fd, int32_t backlog);
+    std::pair<int32_t, Errno> FcntlImpl(int32_t fd, FcntlCmd cmd, int32_t arg);
+    Errno GetSockOptImpl(int32_t fd, uint32_t level, OptName optname, std::vector<uint8_t>& optval);
+    Errno SetSockOptImpl(int32_t fd, uint32_t level, OptName optname, std::span<const uint8_t> optval);
+    Errno ShutdownImpl(int32_t fd, int32_t how);
+    std::pair<int32_t, Errno> RecvImpl(int32_t fd, uint32_t flags, std::vector<uint8_t>& message);
+    std::pair<int32_t, Errno> RecvFromImpl(int32_t fd, uint32_t flags, std::vector<uint8_t>& message,
+                                       std::vector<uint8_t>& addr);
+    std::pair<int32_t, Errno> SendImpl(int32_t fd, uint32_t flags, std::span<const uint8_t> message);
+    std::pair<int32_t, Errno> SendToImpl(int32_t fd, uint32_t flags, std::span<const uint8_t> message,
+                                     std::span<const uint8_t> addr);
 
-    s32 FindFreeFileDescriptorHandle() noexcept;
-    bool IsFileDescriptorValid(s32 fd) const noexcept;
-    bool IsSocketDescriptorValid(s32 fd) const noexcept;
+    int32_t FindFreeFileDescriptorHandle() noexcept;
+    bool IsFileDescriptorValid(int32_t fd) const noexcept;
+    bool IsSocketDescriptorValid(int32_t fd) const noexcept;
 
     void BuildErrnoResponse(HLERequestContext& ctx, Errno bsd_errno) const noexcept;
 

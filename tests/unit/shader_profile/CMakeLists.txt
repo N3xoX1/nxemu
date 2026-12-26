@@ -71,8 +71,13 @@ nxemu_shader_profile_test(synthetic_robustness)
 target_link_libraries(test_shader_profile_synthetic_robustness PRIVATE zstd::zstd)
 
 nxemu_shader_profile_test(alpha_legacy_export "${CMAKE_CURRENT_BINARY_DIR}/alpha-legacy.json")
+# A directory of its own: it removes the version indexes next to its store.
+nxemu_shader_profile_test(lot8_resilience "${CMAKE_CURRENT_BINARY_DIR}/lot8-resilience/store.nxc")
+target_link_libraries(test_shader_profile_lot8_resilience PRIVATE shader_recompiler)
 
-foreach(target test_shader_profile_guest_pipeline_state test_shader_profile_alpha_legacy_export)
+foreach(target test_shader_profile_guest_pipeline_state test_shader_profile_alpha_legacy_export
+        test_shader_profile_cache_store test_shader_profile_progressive_warmup_policy
+        test_shader_profile_lot8_resilience)
     add_dependencies(nxemu_linux_unit_tests ${target})
     set_property(TEST ${target} APPEND PROPERTY LABELS linux_ci)
 endforeach()

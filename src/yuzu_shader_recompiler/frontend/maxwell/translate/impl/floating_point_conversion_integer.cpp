@@ -4,26 +4,26 @@
 #include <limits>
 #include <optional>
 
-#include "yuzu_common/common_types.h"
+#include <cstdint>
 #include "yuzu_shader_recompiler/exception.h"
 #include "yuzu_shader_recompiler/frontend/maxwell/opcodes.h"
 #include "yuzu_shader_recompiler/frontend/maxwell/translate/impl/impl.h"
 
 namespace Shader::Maxwell {
 namespace {
-enum class DestFormat : u64 {
+enum class DestFormat : uint64_t {
     Invalid,
     I16,
     I32,
     I64,
 };
-enum class SrcFormat : u64 {
+enum class SrcFormat : uint64_t {
     Invalid,
     F16,
     F32,
     F64,
 };
-enum class Rounding : u64 {
+enum class Rounding : uint64_t {
     Round,
     Floor,
     Ceil,
@@ -31,17 +31,17 @@ enum class Rounding : u64 {
 };
 
 union F2I {
-    u64 raw;
+    uint64_t raw;
     BitField<0, 8, IR::Reg> dest_reg;
     BitField<8, 2, DestFormat> dest_format;
     BitField<10, 2, SrcFormat> src_format;
-    BitField<12, 1, u64> is_signed;
+    BitField<12, 1, uint64_t> is_signed;
     BitField<39, 2, Rounding> rounding;
-    BitField<41, 1, u64> half;
-    BitField<44, 1, u64> ftz;
-    BitField<45, 1, u64> neg;
-    BitField<47, 1, u64> cc;
-    BitField<49, 1, u64> abs;
+    BitField<41, 1, uint64_t> half;
+    BitField<44, 1, uint64_t> ftz;
+    BitField<45, 1, uint64_t> neg;
+    BitField<47, 1, uint64_t> cc;
+    BitField<49, 1, uint64_t> abs;
 };
 
 size_t BitSize(DestFormat dest_format) {
@@ -57,32 +57,32 @@ size_t BitSize(DestFormat dest_format) {
     }
 }
 
-std::pair<f64, f64> ClampBounds(DestFormat format, bool is_signed) {
+std::pair<double, double> ClampBounds(DestFormat format, bool is_signed) {
     if (is_signed) {
         switch (format) {
         case DestFormat::I16:
-            return {static_cast<f64>(std::numeric_limits<s16>::max()),
-                    static_cast<f64>(std::numeric_limits<s16>::min())};
+            return {static_cast<double>(std::numeric_limits<int16_t>::max()),
+                    static_cast<double>(std::numeric_limits<int16_t>::min())};
         case DestFormat::I32:
-            return {static_cast<f64>(std::numeric_limits<s32>::max()),
-                    static_cast<f64>(std::numeric_limits<s32>::min())};
+            return {static_cast<double>(std::numeric_limits<int32_t>::max()),
+                    static_cast<double>(std::numeric_limits<int32_t>::min())};
         case DestFormat::I64:
-            return {static_cast<f64>(std::numeric_limits<s64>::max()),
-                    static_cast<f64>(std::numeric_limits<s64>::min())};
+            return {static_cast<double>(std::numeric_limits<int64_t>::max()),
+                    static_cast<double>(std::numeric_limits<int64_t>::min())};
         default:
             break;
         }
     } else {
         switch (format) {
         case DestFormat::I16:
-            return {static_cast<f64>(std::numeric_limits<u16>::max()),
-                    static_cast<f64>(std::numeric_limits<u16>::min())};
+            return {static_cast<double>(std::numeric_limits<uint16_t>::max()),
+                    static_cast<double>(std::numeric_limits<uint16_t>::min())};
         case DestFormat::I32:
-            return {static_cast<f64>(std::numeric_limits<u32>::max()),
-                    static_cast<f64>(std::numeric_limits<u32>::min())};
+            return {static_cast<double>(std::numeric_limits<uint32_t>::max()),
+                    static_cast<double>(std::numeric_limits<uint32_t>::min())};
         case DestFormat::I64:
-            return {static_cast<f64>(std::numeric_limits<u64>::max()),
-                    static_cast<f64>(std::numeric_limits<u64>::min())};
+            return {static_cast<double>(std::numeric_limits<uint64_t>::max()),
+                    static_cast<double>(std::numeric_limits<uint64_t>::min())};
         default:
             break;
         }
@@ -90,7 +90,7 @@ std::pair<f64, f64> ClampBounds(DestFormat format, bool is_signed) {
     throw NotImplementedException("Invalid destination format {}", format);
 }
 
-void TranslateF2I(TranslatorVisitor& v, u64 insn, const IR::F16F32F64& src_a) {
+void TranslateF2I(TranslatorVisitor& v, uint64_t insn, const IR::F16F32F64& src_a) {
     // F2I is used to convert from a floating point value to an integer
     const F2I f2i{insn};
 
@@ -130,14 +130,14 @@ void TranslateF2I(TranslatorVisitor& v, u64 insn, const IR::F16F32F64& src_a) {
     // is replaced by 0, the clamp's upper bound is the largest float32 below the limit, and the
     // limit's saturated result is selected after the conversion.
     const auto clamp_f32 = [&](IR::F32 value) -> IR::F32 {
-        const IR::F32 min_val{v.ir.Imm32(static_cast<f32>(min_bound))};
+        const IR::F32 min_val{v.ir.Imm32(static_cast<float>(min_bound))};
         if (f2i.dest_format == DestFormat::I16) {
             const IR::F32 safe_value{v.ir.Select(v.ir.FPIsNan(value), min_val, value)};
-            return v.ir.FPClamp(safe_value, min_val, v.ir.Imm32(static_cast<f32>(max_bound)));
+            return v.ir.FPClamp(safe_value, min_val, v.ir.Imm32(static_cast<float>(max_bound)));
         }
         const bool is_64{f2i.dest_format == DestFormat::I64};
-        const f32 limit{is_64 ? (is_signed ? 0x1p63f : 0x1p64f) : (is_signed ? 0x1p31f : 0x1p32f)};
-        const f32 below_limit{is_64 ? (is_signed ? 0x1.fffffep62f : 0x1.fffffep63f)
+        const float limit{is_64 ? (is_signed ? 0x1p63f : 0x1p64f) : (is_signed ? 0x1p31f : 0x1p32f)};
+        const float below_limit{is_64 ? (is_signed ? 0x1.fffffep62f : 0x1.fffffep63f)
                                     : (is_signed ? 0x1.fffffep30f : 0x1.fffffep31f)};
         at_limit = v.ir.FPGreaterThanEqual(value, v.ir.Imm32(limit));
         const IR::U1 replaced{v.ir.LogicalOr(v.ir.FPIsNan(value), *at_limit)};
@@ -149,7 +149,7 @@ void TranslateF2I(TranslatorVisitor& v, u64 insn, const IR::F16F32F64& src_a) {
     switch (f2i.src_format) {
     case SrcFormat::F16:
         // Clamped as float32, which holds every float16 exactly: as float16, the 32-bit and
-        // 64-bit bounds and u16 max are infinity, and s16 max rounds up to 32768.
+        // 64-bit bounds and uint16_t max are infinity, and int16_t max rounds up to 32768.
         intermediate = clamp_f32(v.ir.FPConvert(32, IR::F16{rounded_value}));
         break;
     case SrcFormat::F32:
@@ -164,10 +164,10 @@ void TranslateF2I(TranslatorVisitor& v, u64 insn, const IR::F16F32F64& src_a) {
         // conversion.
         const IR::F64 rounded{rounded_value};
         IR::U1 replaced{v.ir.FPIsNan(rounded)};
-        f64 max_value{max_bound};
+        double max_value{max_bound};
         if (f2i.dest_format != DestFormat::I16) {
             const bool is_64{f2i.dest_format == DestFormat::I64};
-            const f64 limit{is_64 ? (is_signed ? 0x1p63 : 0x1p64)
+            const double limit{is_64 ? (is_signed ? 0x1p63 : 0x1p64)
                                   : (is_signed ? 0x1p31 : 0x1p32)};
             at_limit = v.ir.FPGreaterThanEqual(rounded, v.ir.Imm64(limit));
             replaced = v.ir.LogicalOr(replaced, *at_limit);
@@ -187,12 +187,12 @@ void TranslateF2I(TranslatorVisitor& v, u64 insn, const IR::F16F32F64& src_a) {
     IR::U16U32U64 result{v.ir.ConvertFToI(bitsize, is_signed, intermediate)};
     if (at_limit) {
         if (bitsize == 64) {
-            const u64 saturated{is_signed ? static_cast<u64>(std::numeric_limits<s64>::max())
-                                          : std::numeric_limits<u64>::max()};
+            const uint64_t saturated{is_signed ? static_cast<uint64_t>(std::numeric_limits<int64_t>::max())
+                                          : std::numeric_limits<uint64_t>::max()};
             result = IR::U64{v.ir.Select(*at_limit, v.ir.Imm64(saturated), result)};
         } else {
-            const u32 saturated{is_signed ? static_cast<u32>(std::numeric_limits<s32>::max())
-                                          : std::numeric_limits<u32>::max()};
+            const uint32_t saturated{is_signed ? static_cast<uint32_t>(std::numeric_limits<int32_t>::max())
+                                          : std::numeric_limits<uint32_t>::max()};
             result = IR::U32{v.ir.Select(*at_limit, v.ir.Imm32(saturated), result)};
         }
     }
@@ -202,11 +202,11 @@ void TranslateF2I(TranslatorVisitor& v, u64 insn, const IR::F16F32F64& src_a) {
         (f2i.src_format == SrcFormat::F64) != (f2i.dest_format == DestFormat::I64);
     if (special_nan_cases) {
         if (f2i.dest_format == DestFormat::I32) {
-            constexpr u32 nan_value = 0x8000'0000U;
+            constexpr uint32_t nan_value = 0x8000'0000U;
             handled_special_case = true;
             result = IR::U32{v.ir.Select(v.ir.FPIsNan(op_a), v.ir.Imm32(nan_value), result)};
         } else if (f2i.dest_format == DestFormat::I64) {
-            constexpr u64 nan_value = 0x8000'0000'0000'0000ULL;
+            constexpr uint64_t nan_value = 0x8000'0000'0000'0000ULL;
             handled_special_case = true;
             result = IR::U64{v.ir.Select(v.ir.FPIsNan(op_a), v.ir.Imm64(nan_value), result)};
         }
@@ -215,7 +215,7 @@ void TranslateF2I(TranslatorVisitor& v, u64 insn, const IR::F16F32F64& src_a) {
         if (bitsize != 64) {
             result = IR::U32{v.ir.Select(v.ir.FPIsNan(op_a), v.ir.Imm32(0U), result)};
         } else {
-            result = IR::U64{v.ir.Select(v.ir.FPIsNan(op_a), v.ir.Imm64(u64{0}), result)};
+            result = IR::U64{v.ir.Select(v.ir.FPIsNan(op_a), v.ir.Imm64(uint64_t{0}), result)};
         }
     }
 
@@ -231,9 +231,9 @@ void TranslateF2I(TranslatorVisitor& v, u64 insn, const IR::F16F32F64& src_a) {
 }
 } // Anonymous namespace
 
-void TranslatorVisitor::F2I_reg(u64 insn) {
+void TranslatorVisitor::F2I_reg(uint64_t insn) {
     union {
-        u64 raw;
+        uint64_t raw;
         F2I base;
         BitField<20, 8, IR::Reg> src_reg;
     } const f2i{insn};
@@ -254,7 +254,7 @@ void TranslatorVisitor::F2I_reg(u64 insn) {
     TranslateF2I(*this, insn, op_a);
 }
 
-void TranslatorVisitor::F2I_cbuf(u64 insn) {
+void TranslatorVisitor::F2I_cbuf(uint64_t insn) {
     const F2I f2i{insn};
     const IR::F16F32F64 op_a{[&]() -> IR::F16F32F64 {
         switch (f2i.src_format) {
@@ -271,7 +271,7 @@ void TranslatorVisitor::F2I_cbuf(u64 insn) {
     TranslateF2I(*this, insn, op_a);
 }
 
-void TranslatorVisitor::F2I_imm(u64) {
+void TranslatorVisitor::F2I_imm(uint64_t) {
     throw NotImplementedException("{}", Opcode::F2I_imm);
 }
 

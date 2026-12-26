@@ -14,7 +14,7 @@
 #include "core/audio/renderer/behavior/behavior_info.h"
 #include "nxemu-audio/renderer/command/effect/biquad_filter.h"
 #include "core/audio/renderer/memory/address_info.h"
-#include "yuzu_common/common_types.h"
+#include <cstdint>
 
 struct VoiceState;
 
@@ -36,8 +36,8 @@ public:
     };
 
     struct Flags {
-        u8 IsVoicePlayedSampleCountResetAtLoopPointSupported : 1;
-        u8 IsVoicePitchAndSrcSkippedSupported : 1;
+        uint8_t IsVoicePlayedSampleCountResetAtLoopPointSupported : 1;
+        uint8_t IsVoicePitchAndSrcSkippedSupported : 1;
     };
 
     /**
@@ -56,7 +56,7 @@ public:
                 other.context = context_address.GetReference(true);
                 other.context_size = context_address.GetSize();
             } else {
-                other.context = CpuAddr(0);
+                other.context = uint64_t(0);
                 other.context_size = 0;
             }
         }
@@ -76,7 +76,7 @@ public:
                 other.context = context_address.GetReference(true);
                 other.context_size = context_address.GetSize();
             } else {
-                other.context = CpuAddr(0);
+                other.context = uint64_t(0);
                 other.context_size = 0;
             }
         }
@@ -98,9 +98,9 @@ public:
         /// Context for decoding, used for ADPCM
         AddressInfo context_address{0, 0};
         /// Starting offset for the wavebuffer
-        u32 start_offset{};
+        uint32_t start_offset{};
         /// Ending offset the wavebuffer
-        u32 end_offset{};
+        uint32_t end_offset{};
         /// Should this wavebuffer loop?
         bool loop{};
         /// Has this wavebuffer ended?
@@ -108,55 +108,55 @@ public:
         /// Has this wavebuffer been sent to the AudioRenderer?
         bool sent_to_DSP{true};
         /// Starting offset when looping, can differ from start_offset
-        u32 loop_start_offset{};
+        uint32_t loop_start_offset{};
         /// Ending offset when looping, can differ from end_offset
-        u32 loop_end_offset{};
+        uint32_t loop_end_offset{};
         /// Number of times to loop this wavebuffer
-        s32 loop_count{};
+        int32_t loop_count{};
     };
 
     struct WaveBufferInternal {
-        /* 0x00 */ CpuAddr address;
-        /* 0x08 */ u64 size;
-        /* 0x10 */ s32 start_offset;
-        /* 0x14 */ s32 end_offset;
+        /* 0x00 */ uint64_t address;
+        /* 0x08 */ uint64_t size;
+        /* 0x10 */ int32_t start_offset;
+        /* 0x14 */ int32_t end_offset;
         /* 0x18 */ bool loop;
         /* 0x19 */ bool stream_ended;
         /* 0x1A */ bool sent_to_DSP;
-        /* 0x1C */ s32 loop_count;
-        /* 0x20 */ CpuAddr context_address;
-        /* 0x28 */ u64 context_size;
-        /* 0x30 */ u32 loop_start;
-        /* 0x34 */ u32 loop_end;
+        /* 0x1C */ int32_t loop_count;
+        /* 0x20 */ uint64_t context_address;
+        /* 0x28 */ uint64_t context_size;
+        /* 0x30 */ uint32_t loop_start;
+        /* 0x34 */ uint32_t loop_end;
     };
     static_assert(sizeof(WaveBufferInternal) == 0x38,
                   "VoiceInfo::WaveBufferInternal has the wrong size!");
 
     struct InParameter {
-        /* 0x000 */ u32 id;
-        /* 0x004 */ u32 node_id;
+        /* 0x000 */ uint32_t id;
+        /* 0x004 */ uint32_t node_id;
         /* 0x008 */ bool is_new;
         /* 0x009 */ bool in_use;
         /* 0x00A */ PlayState play_state;
         /* 0x00B */ SampleFormat sample_format;
-        /* 0x00C */ u32 sample_rate;
-        /* 0x010 */ s32 priority;
-        /* 0x014 */ s32 sort_order;
-        /* 0x018 */ u32 channel_count;
-        /* 0x01C */ f32 pitch;
-        /* 0x020 */ f32 volume;
+        /* 0x00C */ uint32_t sample_rate;
+        /* 0x010 */ int32_t priority;
+        /* 0x014 */ int32_t sort_order;
+        /* 0x018 */ uint32_t channel_count;
+        /* 0x01C */ float pitch;
+        /* 0x020 */ float volume;
         /* 0x024 */ std::array<BiquadFilterParameter, MaxBiquadFilters> biquads;
-        /* 0x03C */ u32 wave_buffer_count;
-        /* 0x040 */ u16 wave_buffer_index;
+        /* 0x03C */ uint32_t wave_buffer_count;
+        /* 0x040 */ uint16_t wave_buffer_index;
         /* 0x042 */ char unk042[0x6];
-        /* 0x048 */ CpuAddr src_data_address;
-        /* 0x050 */ u64 src_data_size;
-        /* 0x058 */ u32 mix_id;
-        /* 0x05C */ u32 splitter_id;
+        /* 0x048 */ uint64_t src_data_address;
+        /* 0x050 */ uint64_t src_data_size;
+        /* 0x058 */ uint32_t mix_id;
+        /* 0x05C */ uint32_t splitter_id;
         /* 0x060 */ std::array<WaveBufferInternal, MaxWaveBuffers> wave_buffer_internal;
-        /* 0x140 */ std::array<u32, MaxChannels> channel_resource_ids;
+        /* 0x140 */ std::array<uint32_t, MaxChannels> channel_resource_ids;
         /* 0x158 */ bool clear_voice_drop;
-        /* 0x159 */ u8 flush_buffer_count;
+        /* 0x159 */ uint8_t flush_buffer_count;
         /* 0x15A */ char unk15A[0x2];
         /* 0x15C */ Flags flags;
         /* 0x15D */ char unk15D[0x1];
@@ -166,45 +166,45 @@ public:
     static_assert(sizeof(InParameter) == 0x170, "VoiceInfo::InParameter has the wrong size!");
 
     struct InParameter2 {
-        /* 0x000 */ u32 id;
-        /* 0x004 */ u32 node_id;
+        /* 0x000 */ uint32_t id;
+        /* 0x004 */ uint32_t node_id;
         /* 0x008 */ bool is_new;
         /* 0x009 */ bool in_use;
         /* 0x00A */ PlayState play_state;
         /* 0x00B */ SampleFormat sample_format;
-        /* 0x00C */ u32 sample_rate;
-        /* 0x010 */ s32 priority;
-        /* 0x014 */ s32 sort_order;
-        /* 0x018 */ u32 channel_count;
-        /* 0x01C */ f32 pitch;
-        /* 0x020 */ f32 volume;
+        /* 0x00C */ uint32_t sample_rate;
+        /* 0x010 */ int32_t priority;
+        /* 0x014 */ int32_t sort_order;
+        /* 0x018 */ uint32_t channel_count;
+        /* 0x01C */ float pitch;
+        /* 0x020 */ float volume;
         /* 0x024 */ std::array<BiquadFilterParameter2, MaxBiquadFilters> biquads;
-        /* 0x054 */ u32 wave_buffer_count;
-        /* 0x058 */ u32 wave_buffer_index;
-        /* 0x05C */ u32 reserved1;
-        /* 0x060 */ CpuAddr src_data_address;
-        /* 0x068 */ u64 src_data_size;
-        /* 0x070 */ u32 mix_id;
-        /* 0x074 */ u32 splitter_id;
+        /* 0x054 */ uint32_t wave_buffer_count;
+        /* 0x058 */ uint32_t wave_buffer_index;
+        /* 0x05C */ uint32_t reserved1;
+        /* 0x060 */ uint64_t src_data_address;
+        /* 0x068 */ uint64_t src_data_size;
+        /* 0x070 */ uint32_t mix_id;
+        /* 0x074 */ uint32_t splitter_id;
         /* 0x078 */ std::array<WaveBufferInternal, MaxWaveBuffers> wave_buffer_internal;
-        /* 0x158 */ std::array<s32, MaxChannels> channel_resource_ids;
+        /* 0x158 */ std::array<int32_t, MaxChannels> channel_resource_ids;
         /* 0x170 */ bool clear_voice_drop;
-        /* 0x171 */ u8 flush_buffer_count;
-        /* 0x172 */ u16 reserved2;
+        /* 0x171 */ uint8_t flush_buffer_count;
+        /* 0x172 */ uint16_t reserved2;
         /* 0x174 */ Flags flags;
-        /* 0x175 */ u8 reserved3;
+        /* 0x175 */ uint8_t reserved3;
         /* 0x176 */ SrcQuality src_quality;
-        /* 0x177 */ u8 reserved4;
-        /* 0x178 */ u32 external_context;
-        /* 0x17C */ u32 external_context_size;
-        /* 0x180 */ u32 reserved5;
-        /* 0x184 */ u32 reserved6;
+        /* 0x177 */ uint8_t reserved4;
+        /* 0x178 */ uint32_t external_context;
+        /* 0x17C */ uint32_t external_context_size;
+        /* 0x180 */ uint32_t reserved5;
+        /* 0x184 */ uint32_t reserved6;
     };
     static_assert(sizeof(InParameter2) == 0x188, "VoiceInfo::InParameter2 has the wrong size!");
 
     struct OutStatus {
-        /* 0x00 */ u64 played_sample_count;
-        /* 0x08 */ u32 wave_buffers_consumed;
+        /* 0x00 */ uint64_t played_sample_count;
+        /* 0x08 */ uint32_t wave_buffers_consumed;
         /* 0x0C */ bool voice_dropped;
     };
     static_assert(sizeof(OutStatus) == 0x10, "OutStatus::InParameter has the wrong size!");
@@ -261,7 +261,7 @@ public:
      * @param behavior     - Used to check for supported features.
      */
     void UpdateWaveBuffers(std::span<std::array<BehaviorInfo::ErrorInfo, 2>> error_infos,
-                           u32 error_count, const InParameter& params,
+                           uint32_t error_count, const InParameter& params,
                            std::span<VoiceState*> voice_states, const PoolMapper& pool_mapper,
                            const BehaviorInfo& behavior);
 
@@ -322,7 +322,7 @@ public:
      * @param voice_states  - Voice states for these wavebuffers.
      * @param channel_count - Number of active channels.
      */
-    void FlushWaveBuffers(u32 flush_count, std::span<VoiceState*> voice_states, s8 channel_count);
+    void FlushWaveBuffers(uint32_t flush_count, std::span<VoiceState*> voice_states, int8_t channel_count);
 
     /**
      * Update this voice's parameters on command generation,
@@ -358,29 +358,29 @@ public:
     /// Sample format of the wavebuffers in this voice
     SampleFormat sample_format{};
     /// Sample rate of the wavebuffers in this voice
-    u32 sample_rate{};
+    uint32_t sample_rate{};
     /// Number of channels in this voice
-    s8 channel_count{};
+    int8_t channel_count{};
     /// Id of this voice
-    u32 id{};
+    uint32_t id{};
     /// Node id of this voice
-    u32 node_id{};
+    uint32_t node_id{};
     /// Mix id this voice is mixed to
-    u32 mix_id{};
+    uint32_t mix_id{};
     /// Play state of this voice
     ServerPlayState current_play_state{ServerPlayState::Stopped};
     /// Last play state of this voice
     ServerPlayState last_play_state{ServerPlayState::Started};
     /// Priority of this voice, lower is higher
-    s32 priority{};
+    int32_t priority{};
     /// Sort order of this voice, used when same priority
-    s32 sort_order{};
+    int32_t sort_order{};
     /// Pitch of this voice (for sample rate conversion)
-    f32 pitch{};
+    float pitch{};
     /// Current volume of this voice
-    f32 volume{};
+    float volume{};
     /// Previous volume of this voice
-    f32 prev_volume{};
+    float prev_volume{};
     /// Biquad filters for generating filter commands on this voice
     std::array<BiquadFilterParameter, MaxBiquadFilters> biquads{};
     /// Float biquad filters for REV15+ (native float coefficients)
@@ -388,19 +388,19 @@ public:
     /// Use float biquad coefficients (REV15+)
     bool use_float_biquads{};
     /// Number of active wavebuffers
-    u32 wave_buffer_count{};
+    uint32_t wave_buffer_count{};
     /// Current playing wavebuffer index
-    u16 wave_buffer_index{};
+    uint16_t wave_buffer_index{};
     /// Flags controlling decode behavior
-    u16 flags{};
+    uint16_t flags{};
     /// Game memory for ADPCM coefficients
     AddressInfo data_address{0, 0};
     /// Wavebuffers
     std::array<WaveBuffer, MaxWaveBuffers> wavebuffers{};
     /// Channel resources for this voice
-    std::array<u32, MaxChannels> channel_resource_ids{};
+    std::array<uint32_t, MaxChannels> channel_resource_ids{};
     /// Splitter id this voice is connected with
-    s32 splitter_id{UnusedSplitterId};
+    int32_t splitter_id{UnusedSplitterId};
     /// Sample rate conversion quality
     SrcQuality src_quality{SrcQuality::Medium};
     /// Was this voice dropped due to limited time?
@@ -412,7 +412,7 @@ public:
     /// Initialisation state of the biquads
     std::array<bool, MaxBiquadFilters> biquad_initialized{};
     /// Number of wavebuffers to flush
-    u8 flush_buffer_count{};
+    uint8_t flush_buffer_count{};
 };
 
 } // namespace AudioCore::Renderer

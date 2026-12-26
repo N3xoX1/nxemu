@@ -19,11 +19,11 @@ public:
         : SystemClockCore{steady_clock} {}
     ~StandardNetworkSystemClockCore() override = default;
 
-    void Initialize(const SystemClockContext& context, s64 accuracy);
+    void Initialize(const SystemClockContext& context, int64_t accuracy);
     bool IsAccuracySufficient();
 
 private:
-    s64 m_sufficient_accuracy{
+    int64_t m_sufficient_accuracy{
         std::chrono ::duration_cast<std::chrono::nanoseconds>(std::chrono::days(10)).count()};
 };
 

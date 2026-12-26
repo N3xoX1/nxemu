@@ -8,7 +8,7 @@
 #include <span>
 #include <utility>
 
-#include "yuzu_common/common_types.h"
+#include <cstdint>
 
 namespace Tegra::Engines {
 
@@ -16,7 +16,7 @@ namespace Tegra::Engines {
 /// pointer, so a word costs a store and not a check of the capacity.
 class WordStream {
 public:
-    const u32* Data() const {
+    const uint32_t* Data() const {
         return words.get();
     }
     std::size_t Size() const {
@@ -34,28 +34,28 @@ public:
 
     /// Returns where to write the next words, with room for `count` of them. Commit() tells where
     /// the writes ended.
-    u32* Reserve(std::size_t count) {
+    uint32_t* Reserve(std::size_t count) {
         if (count > capacity - size) [[unlikely]] {
             Grow(size + count);
         }
         return words.get() + size;
     }
-    void Commit(const u32* end) {
+    void Commit(const uint32_t* end) {
         size = static_cast<std::size_t>(end - words.get());
     }
 
     /// A word already written
-    u32& operator[](std::size_t index) {
+    uint32_t& operator[](std::size_t index) {
         return words[index];
     }
 
     template <typename... Words>
     void Push(Words... values) {
-        u32* out = Reserve(sizeof...(Words));
+        uint32_t* out = Reserve(sizeof...(Words));
         ((*out++ = values), ...);
         size += sizeof...(Words);
     }
-    void Append(std::span<const u32> values) {
+    void Append(std::span<const uint32_t> values) {
         std::memcpy(Reserve(values.size()), values.data(), values.size_bytes());
         size += values.size();
     }
@@ -66,16 +66,16 @@ public:
             return;
         }
         const std::size_t new_capacity = std::max(wanted, capacity * 2);
-        std::unique_ptr<u32[]> grown = std::make_unique_for_overwrite<u32[]>(new_capacity);
+        std::unique_ptr<uint32_t[]> grown = std::make_unique_for_overwrite<uint32_t[]>(new_capacity);
         if (size != 0) {
-            std::memcpy(grown.get(), words.get(), size * sizeof(u32));
+            std::memcpy(grown.get(), words.get(), size * sizeof(uint32_t));
         }
         words = std::move(grown);
         capacity = new_capacity;
     }
 
 private:
-    std::unique_ptr<u32[]> words;
+    std::unique_ptr<uint32_t[]> words;
     std::size_t size{};
     std::size_t capacity{};
 };

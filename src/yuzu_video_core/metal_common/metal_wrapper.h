@@ -18,7 +18,7 @@
 #include <MetalFX/MetalFX.hpp>
 #include <QuartzCore/QuartzCore.hpp>
 
-#include "yuzu_common/common_types.h"
+#include <cstdint>
 
 namespace Metal {
 

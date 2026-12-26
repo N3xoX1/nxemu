@@ -47,7 +47,7 @@ void ConsumerBase::AbandonLocked() {
     consumer = nullptr;
 }
 
-void ConsumerBase::FreeBufferLocked(s32 slot_index) {
+void ConsumerBase::FreeBufferLocked(int32_t slot_index) {
     LOG_DEBUG(Service_Nvnflinger, "slot_index={}", slot_index);
 
     slots[slot_index].graphic_buffer = nullptr;
@@ -73,7 +73,7 @@ void ConsumerBase::OnBuffersReleased() {
         return;
     }
 
-    u64 mask = 0;
+    uint64_t mask = 0;
     consumer->GetReleasedBuffers(&mask);
     for (int i = 0; i < BufferQueueDefs::NUM_BUFFER_SLOTS; i++) {
         if (mask & (1ULL << i)) {
@@ -102,7 +102,7 @@ Status ConsumerBase::AcquireBufferLocked(BufferItem* item, std::chrono::nanoseco
     return Status::NoError;
 }
 
-Status ConsumerBase::AddReleaseFenceLocked(s32 slot,
+Status ConsumerBase::AddReleaseFenceLocked(int32_t slot,
                                            const std::shared_ptr<GraphicBuffer>& graphic_buffer,
                                            const Fence& fence) {
     LOG_DEBUG(Service_Nvnflinger, "slot={}", slot);
@@ -119,7 +119,7 @@ Status ConsumerBase::AddReleaseFenceLocked(s32 slot,
     return Status::NoError;
 }
 
-Status ConsumerBase::ReleaseBufferLocked(s32 slot,
+Status ConsumerBase::ReleaseBufferLocked(int32_t slot,
                                          const std::shared_ptr<GraphicBuffer>& graphic_buffer,
                                          bool* has_pending_buffer) {
     // If consumer no longer tracks this graphic_buffer (we received a new
@@ -148,7 +148,7 @@ Status ConsumerBase::ReleaseBufferLocked(s32 slot,
     return err;
 }
 
-bool ConsumerBase::StillTracking(s32 slot,
+bool ConsumerBase::StillTracking(int32_t slot,
                                  const std::shared_ptr<GraphicBuffer>& graphic_buffer) const {
     if (slot < 0 || slot >= BufferQueueDefs::NUM_BUFFER_SLOTS) {
         return false;

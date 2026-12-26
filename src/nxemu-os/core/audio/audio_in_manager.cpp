@@ -105,7 +105,7 @@ void Manager::BufferReleaseAndRegister()
     }
 }
 
-u32 Manager::GetDeviceNames(std::span<Renderer::AudioDevice::AudioDeviceName> names,
+uint32_t Manager::GetDeviceNames(std::span<Renderer::AudioDevice::AudioDeviceName> names,
                             [[maybe_unused]] const bool filter)
 {
     std::scoped_lock l{mutex};

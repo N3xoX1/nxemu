@@ -51,8 +51,8 @@ static VkPresentModeKHR ChooseSwapPresentMode(bool has_imm, bool has_mailbox,
                              has_fifo_relaxed);
 }
 
-VkExtent2D ChooseSwapExtent(const VkSurfaceCapabilitiesKHR& capabilities, u32 width, u32 height) {
-    constexpr u32 undefined_size{std::numeric_limits<u32>::max()};
+VkExtent2D ChooseSwapExtent(const VkSurfaceCapabilitiesKHR& capabilities, uint32_t width, uint32_t height) {
+    constexpr uint32_t undefined_size{std::numeric_limits<uint32_t>::max()};
     if (capabilities.currentExtent.width != undefined_size) {
         return capabilities.currentExtent;
     }
@@ -78,14 +78,14 @@ VkCompositeAlphaFlagBitsKHR ChooseAlphaFlags(const VkSurfaceCapabilitiesKHR& cap
 
 } // Anonymous namespace
 
-Swapchain::Swapchain(VkSurfaceKHR surface_, const Device& device_, u32 width_, u32 height_)
+Swapchain::Swapchain(VkSurfaceKHR surface_, const Device& device_, uint32_t width_, uint32_t height_)
     : surface{surface_}, device{device_} {
     Create(surface_, width_, height_);
 }
 
 Swapchain::~Swapchain() = default;
 
-void Swapchain::Create(VkSurfaceKHR surface_, u32 width_, u32 height_) {
+void Swapchain::Create(VkSurfaceKHR surface_, uint32_t width_, uint32_t height_) {
     is_outdated = false;
     is_suboptimal = false;
     width = width_;
@@ -109,7 +109,7 @@ void Swapchain::Create(VkSurfaceKHR surface_, u32 width_, u32 height_) {
     ++generation;
 }
 
-Swapchain::AcquireResult Swapchain::AcquireNextImage(u64 timeout_ns) {
+Swapchain::AcquireResult Swapchain::AcquireNextImage(uint64_t timeout_ns) {
 #if defined(__ANDROID__) && defined(NXEMU_ENABLE_ANDROID_GPU_THREAD_ADPF)
     const Common::Android::PerformanceHintWait hint_wait;
 #endif
@@ -218,7 +218,7 @@ void Swapchain::CreateSwapchain(const VkSurfaceCapabilitiesKHR& capabilities) {
     surface_format = ChooseSwapSurfaceFormat(formats);
     present_mode = ChooseSwapPresentMode(has_imm, has_mailbox, has_fifo_relaxed);
 
-    u32 requested_image_count{capabilities.minImageCount + 1};
+    uint32_t requested_image_count{capabilities.minImageCount + 1};
     // Ensure Triple buffering if possible.
     if (capabilities.maxImageCount > 0) {
         if (requested_image_count > capabilities.maxImageCount) {
@@ -255,12 +255,12 @@ void Swapchain::CreateSwapchain(const VkSurfaceCapabilitiesKHR& capabilities) {
         .clipped = VK_FALSE,
         .oldSwapchain = nullptr,
     };
-    const u32 graphics_family{device.GetGraphicsFamily()};
-    const u32 present_family{device.GetPresentFamily()};
-    const std::array<u32, 2> queue_indices{graphics_family, present_family};
+    const uint32_t graphics_family{device.GetGraphicsFamily()};
+    const uint32_t present_family{device.GetPresentFamily()};
+    const std::array<uint32_t, 2> queue_indices{graphics_family, present_family};
     if (graphics_family != present_family) {
         swapchain_ci.imageSharingMode = VK_SHARING_MODE_CONCURRENT;
-        swapchain_ci.queueFamilyIndexCount = static_cast<u32>(queue_indices.size());
+        swapchain_ci.queueFamilyIndexCount = static_cast<uint32_t>(queue_indices.size());
         swapchain_ci.pQueueFamilyIndices = queue_indices.data();
     }
     // The base format must be in the list, and an sRGB view must keep the image's channel order
@@ -269,7 +269,7 @@ void Swapchain::CreateSwapchain(const VkSurfaceCapabilitiesKHR& capabilities) {
     VkImageFormatListCreateInfo format_list{
         .sType = VK_STRUCTURE_TYPE_IMAGE_FORMAT_LIST_CREATE_INFO_KHR,
         .pNext = nullptr,
-        .viewFormatCount = static_cast<u32>(view_formats.size()),
+        .viewFormatCount = static_cast<uint32_t>(view_formats.size()),
         .pViewFormats = view_formats.data(),
     };
     if (view_formats[1] != VK_FORMAT_UNDEFINED && device.IsKhrSwapchainMutableFormatEnabled()) {
@@ -285,7 +285,7 @@ void Swapchain::CreateSwapchain(const VkSurfaceCapabilitiesKHR& capabilities) {
     extent = swapchain_ci.imageExtent;
 
     images = swapchain.GetImages();
-    image_count = static_cast<u32>(images.size());
+    image_count = static_cast<uint32_t>(images.size());
     LOG_INFO(Render_Vulkan, "Swapchain {}x{}, {} images (requested {}), {}, mailbox={}, immediate={}",
              extent.width, extent.height, image_count, requested_image_count,
              string_VkPresentModeKHR(present_mode), has_mailbox, has_imm);

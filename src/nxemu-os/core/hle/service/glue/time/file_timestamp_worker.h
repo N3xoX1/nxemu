@@ -5,7 +5,7 @@
 
 #include <memory>
 
-#include "yuzu_common/common_types.h"
+#include <cstdint>
 
 namespace Service::PSC::Time {
 class SystemClock;

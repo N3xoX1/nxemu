@@ -24,7 +24,7 @@ void LightLimiterInfo::Update(BehaviorInfo::ErrorInfo& error_info,
             error_info, workbuffers[0], in_params.workbuffer, in_params.workbuffer_size);
     } else {
         error_info.error_code = ResultSuccess;
-        error_info.address = CpuAddr(0);
+        error_info.address = uint64_t(0);
     }
 }
 
@@ -45,7 +45,7 @@ void LightLimiterInfo::Update(BehaviorInfo::ErrorInfo& error_info,
             error_info, workbuffers[0], in_params.workbuffer, in_params.workbuffer_size);
     } else {
         error_info.error_code = ResultSuccess;
-        error_info.address = CpuAddr(0);
+        error_info.address = uint64_t(0);
     }
 }
 
@@ -76,7 +76,7 @@ void LightLimiterInfo::UpdateResultState(EffectResultState& cpu_state,
     *cpu_statistics = *dsp_statistics;
 }
 
-CpuAddr LightLimiterInfo::GetWorkbuffer(s32 index) {
+uint64_t LightLimiterInfo::GetWorkbuffer(int32_t index) {
     return GetSingleBuffer(index);
 }
 

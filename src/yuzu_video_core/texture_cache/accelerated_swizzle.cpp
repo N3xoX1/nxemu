@@ -5,7 +5,7 @@
 #include <bit>
 
 #include "common/alignment.h"
-#include "yuzu_common/common_types.h"
+#include <cstdint>
 #include "common/div_ceil.h"
 #include "yuzu_video_core/surface.h"
 #include "yuzu_video_core/texture_cache/accelerated_swizzle.h"
@@ -24,14 +24,14 @@ BlockLinearSwizzle2DParams MakeBlockLinearSwizzle2DParams(const SwizzleParameter
                                                           const ImageInfo& info) {
     const Extent3D block = swizzle.block;
     const Extent3D num_tiles = swizzle.num_tiles;
-    const u32 bytes_per_block = BytesPerBlock(info.format);
-    const u32 stride_alignment = CalculateLevelStrideAlignment(info, swizzle.level);
-    const u32 stride = Common::AlignUpLog2(num_tiles.width, stride_alignment) * bytes_per_block;
-    const u32 gobs_in_x = Common::DivCeilLog2(stride, GOB_SIZE_X_SHIFT);
+    const uint32_t bytes_per_block = BytesPerBlock(info.format);
+    const uint32_t stride_alignment = CalculateLevelStrideAlignment(info, swizzle.level);
+    const uint32_t stride = Common::AlignUpLog2(num_tiles.width, stride_alignment) * bytes_per_block;
+    const uint32_t gobs_in_x = Common::DivCeilLog2(stride, GOB_SIZE_X_SHIFT);
     return BlockLinearSwizzle2DParams{
         .origin{0, 0, 0},
         .destination{0, 0, 0},
-        .bytes_per_block_log2 = static_cast<u32>(std::countr_zero(bytes_per_block)),
+        .bytes_per_block_log2 = static_cast<uint32_t>(std::countr_zero(bytes_per_block)),
         .layer_stride = info.layer_stride,
         .block_size = gobs_in_x << (GOB_SIZE_SHIFT + block.height + block.depth),
         .x_shift = GOB_SIZE_SHIFT + block.height + block.depth,
@@ -44,18 +44,18 @@ BlockLinearSwizzle3DParams MakeBlockLinearSwizzle3DParams(const SwizzleParameter
                                                           const ImageInfo& info) {
     const Extent3D block = swizzle.block;
     const Extent3D num_tiles = swizzle.num_tiles;
-    const u32 bytes_per_block = BytesPerBlock(info.format);
-    const u32 stride_alignment = CalculateLevelStrideAlignment(info, swizzle.level);
-    const u32 stride = Common::AlignUpLog2(num_tiles.width, stride_alignment) * bytes_per_block;
+    const uint32_t bytes_per_block = BytesPerBlock(info.format);
+    const uint32_t stride_alignment = CalculateLevelStrideAlignment(info, swizzle.level);
+    const uint32_t stride = Common::AlignUpLog2(num_tiles.width, stride_alignment) * bytes_per_block;
 
-    const u32 gobs_in_x = (stride + GOB_SIZE_X - 1) >> GOB_SIZE_X_SHIFT;
-    const u32 block_size = gobs_in_x << (GOB_SIZE_SHIFT + block.height + block.depth);
-    const u32 slice_size =
+    const uint32_t gobs_in_x = (stride + GOB_SIZE_X - 1) >> GOB_SIZE_X_SHIFT;
+    const uint32_t block_size = gobs_in_x << (GOB_SIZE_SHIFT + block.height + block.depth);
+    const uint32_t slice_size =
         Common::DivCeilLog2(num_tiles.height, block.height + GOB_SIZE_Y_SHIFT) * block_size;
     return BlockLinearSwizzle3DParams{
         .origin{0, 0, 0},
         .destination{0, 0, 0},
-        .bytes_per_block_log2 = static_cast<u32>(std::countr_zero(bytes_per_block)),
+        .bytes_per_block_log2 = static_cast<uint32_t>(std::countr_zero(bytes_per_block)),
         .slice_size = slice_size,
         .block_size = block_size,
         .x_shift = GOB_SIZE_SHIFT + block.height + block.depth,

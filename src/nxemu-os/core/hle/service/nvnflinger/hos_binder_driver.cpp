@@ -25,10 +25,10 @@ IHOSBinderDriver::IHOSBinderDriver(Core::System& system_,
 
 IHOSBinderDriver::~IHOSBinderDriver() = default;
 
-Result IHOSBinderDriver::TransactParcel(s32 binder_id, u32 transaction_id,
+Result IHOSBinderDriver::TransactParcel(int32_t binder_id, uint32_t transaction_id,
                                         InBuffer<BufferAttr_HipcMapAlias> parcel_data,
                                         OutBuffer<BufferAttr_HipcMapAlias> parcel_reply,
-                                        u32 flags) {
+                                        uint32_t flags) {
     LOG_DEBUG(Service_VI, "called. id={} transaction={}, flags={}", binder_id, transaction_id,
               flags);
 
@@ -40,7 +40,7 @@ Result IHOSBinderDriver::TransactParcel(s32 binder_id, u32 transaction_id,
     R_SUCCEED();
 }
 
-Result IHOSBinderDriver::AdjustRefcount(s32 binder_id, s32 addval, s32 type) {
+Result IHOSBinderDriver::AdjustRefcount(int32_t binder_id, int32_t addval, int32_t type) {
     LOG_DEBUG(Service_VI, "called id={}, addval={}, type={}", binder_id, addval, type);
     R_UNLESS(type == 0 || type == 1, ResultUnknown);
 
@@ -49,7 +49,7 @@ Result IHOSBinderDriver::AdjustRefcount(s32 binder_id, s32 addval, s32 type) {
     R_SUCCEED();
 }
 
-Result IHOSBinderDriver::GetNativeHandle(s32 binder_id, u32 type_id,
+Result IHOSBinderDriver::GetNativeHandle(int32_t binder_id, uint32_t type_id,
                                          OutCopyHandle<Kernel::KReadableEvent> out_handle) {
     LOG_DEBUG(Service_VI, "called id={}, type_id={}", binder_id, type_id);
 
@@ -64,10 +64,10 @@ Result IHOSBinderDriver::GetNativeHandle(s32 binder_id, u32 type_id,
     R_SUCCEED();
 }
 
-Result IHOSBinderDriver::TransactParcelAuto(s32 binder_id, u32 transaction_id,
+Result IHOSBinderDriver::TransactParcelAuto(int32_t binder_id, uint32_t transaction_id,
                                             InBuffer<BufferAttr_HipcAutoSelect> parcel_data,
                                             OutBuffer<BufferAttr_HipcAutoSelect> parcel_reply,
-                                            u32 flags) {
+                                            uint32_t flags) {
     R_RETURN(this->TransactParcel(binder_id, transaction_id, parcel_data, parcel_reply, flags));
 }
 

@@ -6,7 +6,8 @@
 #include <fmt/format.h>
 
 #include "yuzu_common/common_funcs.h"
-#include "yuzu_common/common_types.h"
+#include <array>
+#include <cstdint>
 #include "network/network.h"
 
 namespace Service::LDN {
@@ -18,13 +19,13 @@ constexpr int NodeCountMax = 8;
 constexpr int StationCountMax = NodeCountMax - 1;
 constexpr size_t PassphraseLengthMax = 64;
 
-enum class SecurityMode : u16 {
+enum class SecurityMode : uint16_t {
     All,
     Retail,
     Debug,
 };
 
-enum class NodeStateChange : u8 {
+enum class NodeStateChange : uint8_t {
     None,
     Connect,
     Disconnect,
@@ -33,7 +34,7 @@ enum class NodeStateChange : u8 {
 
 DECLARE_ENUM_FLAG_OPERATORS(NodeStateChange)
 
-enum class ScanFilterFlag : u32 {
+enum class ScanFilterFlag : uint32_t {
     None = 0,
     LocalCommunicationId = 1 << 0,
     SessionId = 1 << 1,
@@ -44,21 +45,21 @@ enum class ScanFilterFlag : u32 {
     NetworkId = IntentId | SessionId,
 };
 
-enum class NetworkType : u32 {
+enum class NetworkType : uint32_t {
     None,
     General,
     Ldn,
     All,
 };
 
-enum class PackedNetworkType : u8 {
+enum class PackedNetworkType : uint8_t {
     None,
     General,
     Ldn,
     All,
 };
 
-enum class State : u32 {
+enum class State : uint32_t {
     None,
     Initialized,
     AccessPointOpened,
@@ -68,7 +69,7 @@ enum class State : u32 {
     Error,
 };
 
-enum class DisconnectReason : s16 {
+enum class DisconnectReason : int16_t {
     Unknown = -1,
     None,
     DisconnectedByUser,
@@ -93,14 +94,14 @@ enum class NetworkError {
     RejectFailed,
 };
 
-enum class AcceptPolicy : u8 {
+enum class AcceptPolicy : uint8_t {
     AcceptAll,
     RejectAll,
     BlackList,
     WhiteList,
 };
 
-enum class WifiChannel : s16 {
+enum class WifiChannel : int16_t {
     Default = 0,
     Wifi24_1 = 1,
     Wifi24_6 = 6,
@@ -111,26 +112,26 @@ enum class WifiChannel : s16 {
     Wifi50_48 = 48,
 };
 
-enum class LinkLevel : s8 {
+enum class LinkLevel : int8_t {
     Bad,
     Low,
     Good,
     Excellent,
 };
 
-enum class NodeStatus : u8 {
+enum class NodeStatus : uint8_t {
     Disconnected,
     Connected,
 };
 
-enum class WirelessControllerRestriction : u32 {
+enum class WirelessControllerRestriction : uint32_t {
     None,
     Default,
 };
 
 struct ConnectOption {
     union {
-        u32 raw;
+        uint32_t raw;
     };
 };
 static_assert(sizeof(ConnectOption) == 0x4, "ConnectOption is an invalid size");
@@ -142,17 +143,17 @@ struct NodeLatestUpdate {
 static_assert(sizeof(NodeLatestUpdate) == 0x8, "NodeLatestUpdate is an invalid size");
 
 struct SessionId {
-    u64 high;
-    u64 low;
+    uint64_t high;
+    uint64_t low;
 
     bool operator==(const SessionId&) const = default;
 };
 static_assert(sizeof(SessionId) == 0x10, "SessionId is an invalid size");
 
 struct IntentId {
-    u64 local_communication_id;
+    uint64_t local_communication_id;
     INSERT_PADDING_BYTES_NOINIT(0x2); // Reserved
-    u16 scene_id;
+    uint16_t scene_id;
     INSERT_PADDING_BYTES_NOINIT(0x4); // Reserved
 };
 static_assert(sizeof(IntentId) == 0x10, "IntentId is an invalid size");
@@ -164,13 +165,13 @@ struct NetworkId {
 static_assert(sizeof(NetworkId) == 0x20, "NetworkId is an invalid size");
 
 struct Ssid {
-    u8 length;
+    uint8_t length;
     std::array<char, SsidLengthMax + 1> raw;
 
     Ssid() = default;
 
     constexpr explicit Ssid(std::string_view data) {
-        length = static_cast<u8>(std::min(data.size(), SsidLengthMax));
+        length = static_cast<uint8_t>(std::min(data.size(), SsidLengthMax));
         raw = {};
         data.copy(raw.data(), length);
         raw[length] = 0;
@@ -190,11 +191,11 @@ struct Ssid {
 };
 static_assert(sizeof(Ssid) == 0x22, "Ssid is an invalid size");
 
-using Ipv4Address = std::array<u8, 4>;
+using Ipv4Address = std::array<uint8_t, 4>;
 static_assert(sizeof(Ipv4Address) == 0x4, "Ipv4Address is an invalid size");
 
 struct MacAddress {
-    std::array<u8, 6> raw;
+    std::array<uint8_t, 6> raw;
 
     friend bool operator==(const MacAddress& lhs, const MacAddress& rhs) = default;
 };
@@ -202,7 +203,7 @@ static_assert(sizeof(MacAddress) == 0x6, "MacAddress is an invalid size");
 
 struct MACAddressHash {
     size_t operator()(const MacAddress& address) const {
-        u64 value{};
+        uint64_t value{};
         std::memcpy(&value, address.raw.data(), sizeof(address.raw));
         return value;
     }
@@ -231,29 +232,29 @@ static_assert(sizeof(CommonNetworkInfo) == 0x30, "CommonNetworkInfo is an invali
 struct NodeInfo {
     Ipv4Address ipv4_address;
     MacAddress mac_address;
-    s8 node_id;
-    u8 is_connected;
-    std::array<u8, UserNameBytesMax + 1> user_name;
+    int8_t node_id;
+    uint8_t is_connected;
+    std::array<uint8_t, UserNameBytesMax + 1> user_name;
     INSERT_PADDING_BYTES_NOINIT(0x1); // Reserved
-    s16 local_communication_version;
+    int16_t local_communication_version;
     INSERT_PADDING_BYTES_NOINIT(0x10); // Reserved
 };
 static_assert(sizeof(NodeInfo) == 0x40, "NodeInfo is an invalid size");
 
 struct LdnNetworkInfo {
-    std::array<u8, 0x10> security_parameter;
+    std::array<uint8_t, 0x10> security_parameter;
     SecurityMode security_mode;
     AcceptPolicy station_accept_policy;
-    u8 has_action_frame;
+    uint8_t has_action_frame;
     INSERT_PADDING_BYTES_NOINIT(0x2); // Padding
-    u8 node_count_max;
-    u8 node_count;
+    uint8_t node_count_max;
+    uint8_t node_count;
     std::array<NodeInfo, NodeCountMax> nodes;
     INSERT_PADDING_BYTES_NOINIT(0x2); // Reserved
-    u16 advertise_data_size;
-    std::array<u8, AdvertiseDataSizeMax> advertise_data;
+    uint16_t advertise_data_size;
+    std::array<uint8_t, AdvertiseDataSizeMax> advertise_data;
     INSERT_PADDING_BYTES_NOINIT(0x8C); // Reserved
-    u64 random_authentication_id;
+    uint64_t random_authentication_id;
 };
 static_assert(sizeof(LdnNetworkInfo) == 0x430, "LdnNetworkInfo is an invalid size");
 
@@ -267,13 +268,13 @@ static_assert(std::is_trivial_v<NetworkInfo>, "NetworkInfo type must be triviall
 
 struct SecurityConfig {
     SecurityMode security_mode;
-    u16 passphrase_size;
-    std::array<u8, PassphraseLengthMax> passphrase;
+    uint16_t passphrase_size;
+    std::array<uint8_t, PassphraseLengthMax> passphrase;
 };
 static_assert(sizeof(SecurityConfig) == 0x44, "SecurityConfig is an invalid size");
 
 struct UserConfig {
-    std::array<u8, UserNameBytesMax + 1> user_name;
+    std::array<uint8_t, UserNameBytesMax + 1> user_name;
     INSERT_PADDING_BYTES(0xF); // Reserved
 };
 static_assert(sizeof(UserConfig) == 0x30, "UserConfig is an invalid size");
@@ -282,15 +283,15 @@ static_assert(sizeof(UserConfig) == 0x30, "UserConfig is an invalid size");
 struct ConnectRequest {
     SecurityConfig security_config;
     UserConfig user_config;
-    u32 local_communication_version;
-    u32 option_unknown;
+    uint32_t local_communication_version;
+    uint32_t option_unknown;
     NetworkInfo network_info;
 };
 static_assert(sizeof(ConnectRequest) == 0x4FC, "ConnectRequest is an invalid size");
 #pragma pack(pop)
 
 struct SecurityParameter {
-    std::array<u8, 0x10> data; // Data, used with the same key derivation as SecurityConfig
+    std::array<uint8_t, 0x10> data; // Data, used with the same key derivation as SecurityConfig
     SessionId session_id;
 };
 static_assert(sizeof(SecurityParameter) == 0x20, "SecurityParameter is an invalid size");
@@ -298,9 +299,9 @@ static_assert(sizeof(SecurityParameter) == 0x20, "SecurityParameter is an invali
 struct NetworkConfig {
     IntentId intent_id;
     WifiChannel channel;
-    u8 node_count_max;
+    uint8_t node_count_max;
     INSERT_PADDING_BYTES(0x1); // Reserved
-    u16 local_communication_version;
+    uint16_t local_communication_version;
     INSERT_PADDING_BYTES(0xA); // Reserved
 };
 static_assert(sizeof(NetworkConfig) == 0x20, "NetworkConfig is an invalid size");
@@ -318,7 +319,7 @@ struct AddressList {
 static_assert(sizeof(AddressList) == 0x60, "AddressList is an invalid size");
 
 struct GroupInfo {
-    std::array<u8, 0x200> info;
+    std::array<uint8_t, 0x200> info;
 };
 
 struct CreateNetworkConfig {
@@ -344,7 +345,7 @@ static_assert(sizeof(CreateNetworkConfigPrivate) == 0xB8,
 struct ConnectNetworkData {
     SecurityConfig security_config;
     UserConfig user_config;
-    s32 local_communication_version;
+    int32_t local_communication_version;
     ConnectOption option;
 };
 static_assert(sizeof(ConnectNetworkData) == 0x7c, "ConnectNetworkData is an invalid size");

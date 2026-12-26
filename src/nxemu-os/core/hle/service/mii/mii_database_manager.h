@@ -19,18 +19,18 @@ public:
 
     bool IsFullDatabase() const;
     bool IsModified() const;
-    u64 GetUpdateCounter() const;
+    uint64_t GetUpdateCounter() const;
 
     void Get(StoreData& out_store_data, std::size_t index,
              const DatabaseSessionMetadata& metadata) const;
-    u32 GetCount(const DatabaseSessionMetadata& metadata) const;
+    uint32_t GetCount(const DatabaseSessionMetadata& metadata) const;
 
-    Result FindIndex(s32& out_index, const Common::UUID& create_id, bool is_special) const;
-    Result FindIndex(const DatabaseSessionMetadata& metadata, u32& out_index,
+    Result FindIndex(int32_t& out_index, const Common::UUID& create_id, bool is_special) const;
+    Result FindIndex(const DatabaseSessionMetadata& metadata, uint32_t& out_index,
                      const Common::UUID& create_id) const;
-    Result FindMoveIndex(u32& out_index, u32 new_index, const Common::UUID& create_id) const;
+    Result FindMoveIndex(uint32_t& out_index, uint32_t new_index, const Common::UUID& create_id) const;
 
-    Result Move(DatabaseSessionMetadata& metadata, u32 current_index,
+    Result Move(DatabaseSessionMetadata& metadata, uint32_t current_index,
                 const Common::UUID& create_id);
     Result AddOrReplace(DatabaseSessionMetadata& metadata, const StoreData& out_store_data);
     Result Delete(DatabaseSessionMetadata& metadata, const Common::UUID& create_id);
@@ -49,7 +49,7 @@ private:
 
     bool is_moddified{};
     bool is_save_data_mounted{};
-    u64 update_counter{};
+    uint64_t update_counter{};
     NintendoFigurineDatabase database{};
 
     std::filesystem::path system_save_dir{};

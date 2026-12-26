@@ -37,7 +37,7 @@ void DelayInfo::Update(BehaviorInfo::ErrorInfo& error_info, const InParameterVer
         }
     }
     error_info.error_code = ResultSuccess;
-    error_info.address = CpuAddr(0);
+    error_info.address = uint64_t(0);
 }
 
 void DelayInfo::Update(BehaviorInfo::ErrorInfo& error_info, const InParameterVersion2& in_params,
@@ -70,7 +70,7 @@ void DelayInfo::Update(BehaviorInfo::ErrorInfo& error_info, const InParameterVer
         }
     }
     error_info.error_code = ResultSuccess;
-    error_info.address = CpuAddr(0);
+    error_info.address = uint64_t(0);
 }
 
 void DelayInfo::UpdateForCommandGeneration() {
@@ -88,7 +88,7 @@ void DelayInfo::InitializeResultState(EffectResultState& result_state) {}
 
 void DelayInfo::UpdateResultState(EffectResultState& cpu_state, EffectResultState& dsp_state) {}
 
-CpuAddr DelayInfo::GetWorkbuffer(s32 index) {
+uint64_t DelayInfo::GetWorkbuffer(int32_t index) {
     return GetSingleBuffer(index);
 }
 

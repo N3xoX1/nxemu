@@ -113,8 +113,8 @@ NpadStyleTag HIDCore::GetSupportedStyleTag() const {
     return supported_style_tag;
 }
 
-s8 HIDCore::GetPlayerCount() const {
-    s8 active_players = 0;
+int8_t HIDCore::GetPlayerCount() const {
+    int8_t active_players = 0;
     for (std::size_t player_index = 0; player_index < available_controllers - 2; ++player_index) {
         const auto* const controller = GetEmulatedControllerByIndex(player_index);
         if (controller->IsConnected()) {

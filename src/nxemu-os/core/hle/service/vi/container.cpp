@@ -61,7 +61,7 @@ Result Container::GetBinderDriver(
 }
 
 Result Container::GetLayerProducerHandle(
-    std::shared_ptr<android::BufferQueueProducer>* out_producer, u64 layer_id) {
+    std::shared_ptr<android::BufferQueueProducer>* out_producer, uint64_t layer_id) {
     std::scoped_lock lk{m_lock};
 
     auto* const layer = m_layers.GetLayerById(layer_id);
@@ -74,7 +74,7 @@ Result Container::GetLayerProducerHandle(
     R_SUCCEED();
 }
 
-Result Container::OpenDisplay(u64* out_display_id, const DisplayName& display_name) {
+Result Container::OpenDisplay(uint64_t* out_display_id, const DisplayName& display_name) {
     auto* const display = m_displays.GetDisplayByName(display_name);
     R_UNLESS(display != nullptr, VI::ResultNotFound);
 
@@ -82,16 +82,16 @@ Result Container::OpenDisplay(u64* out_display_id, const DisplayName& display_na
     R_SUCCEED();
 }
 
-Result Container::CloseDisplay(u64 display_id) {
+Result Container::CloseDisplay(uint64_t display_id) {
     R_SUCCEED();
 }
 
-Result Container::CreateManagedLayer(u64* out_layer_id, u64 display_id, u64 owner_aruid) {
+Result Container::CreateManagedLayer(uint64_t* out_layer_id, uint64_t display_id, uint64_t owner_aruid) {
     std::scoped_lock lk{m_lock};
     R_RETURN(this->CreateLayerLocked(out_layer_id, display_id, owner_aruid));
 }
 
-Result Container::DestroyManagedLayer(u64 layer_id) {
+Result Container::DestroyManagedLayer(uint64_t layer_id) {
     std::scoped_lock lk{m_lock};
 
     // Try to close, if open, but don't fail if not.
@@ -100,17 +100,17 @@ Result Container::DestroyManagedLayer(u64 layer_id) {
     R_RETURN(this->DestroyLayerLocked(layer_id));
 }
 
-Result Container::OpenLayer(s32* out_producer_binder_id, u64 layer_id, u64 aruid) {
+Result Container::OpenLayer(int32_t* out_producer_binder_id, uint64_t layer_id, uint64_t aruid) {
     std::scoped_lock lk{m_lock};
     R_RETURN(this->OpenLayerLocked(out_producer_binder_id, layer_id, aruid));
 }
 
-Result Container::CloseLayer(u64 layer_id) {
+Result Container::CloseLayer(uint64_t layer_id) {
     std::scoped_lock lk{m_lock};
     R_RETURN(this->CloseLayerLocked(layer_id));
 }
 
-Result Container::SetLayerVisibility(u64 layer_id, bool visible) {
+Result Container::SetLayerVisibility(uint64_t layer_id, bool visible) {
     std::scoped_lock lk{m_lock};
 
     auto* const layer = m_layers.GetLayerById(layer_id);
@@ -120,7 +120,7 @@ Result Container::SetLayerVisibility(u64 layer_id, bool visible) {
     R_SUCCEED();
 }
 
-Result Container::SetLayerBlending(u64 layer_id, bool enabled) {
+Result Container::SetLayerBlending(uint64_t layer_id, bool enabled) {
     std::scoped_lock lk{m_lock};
 
     auto* const layer = m_layers.GetLayerById(layer_id);
@@ -132,7 +132,7 @@ Result Container::SetLayerBlending(u64 layer_id, bool enabled) {
     R_SUCCEED();
 }
 
-Result Container::SetLayerZIndex(u64 layer_id, s32 z_index) {
+Result Container::SetLayerZIndex(uint64_t layer_id, int32_t z_index) {
     std::scoped_lock lk{m_lock};
 
     auto* const layer = m_layers.GetLayerById(layer_id);
@@ -149,7 +149,7 @@ Result Container::SetLayerZIndex(u64 layer_id, s32 z_index) {
     R_SUCCEED();
 }
 
-Result Container::GetLayerZIndex(u64 layer_id, s32* out_z_index) {
+Result Container::GetLayerZIndex(uint64_t layer_id, int32_t* out_z_index) {
     std::scoped_lock lk{m_lock};
 
     auto* const layer = m_layers.GetLayerById(layer_id);
@@ -162,33 +162,33 @@ Result Container::GetLayerZIndex(u64 layer_id, s32* out_z_index) {
     R_SUCCEED();
 }
 
-void Container::LinkVsyncEvent(u64 display_id, Event* event) {
+void Container::LinkVsyncEvent(uint64_t display_id, Event* event) {
     std::scoped_lock lk{m_lock};
     m_conductor->LinkVsyncEvent(display_id, event);
 }
 
-void Container::UnlinkVsyncEvent(u64 display_id, Event* event) {
+void Container::UnlinkVsyncEvent(uint64_t display_id, Event* event) {
     std::scoped_lock lk{m_lock};
     m_conductor->UnlinkVsyncEvent(display_id, event);
 }
 
-Result Container::CreateStrayLayer(s32* out_producer_binder_id, u64* out_layer_id, u64 display_id) {
+Result Container::CreateStrayLayer(int32_t* out_producer_binder_id, uint64_t* out_layer_id, uint64_t display_id) {
     std::scoped_lock lk{m_lock};
     R_TRY(this->CreateLayerLocked(out_layer_id, display_id, {}));
     R_RETURN(this->OpenLayerLocked(out_producer_binder_id, *out_layer_id, {}));
 }
 
-Result Container::DestroyStrayLayer(u64 layer_id) {
+Result Container::DestroyStrayLayer(uint64_t layer_id) {
     std::scoped_lock lk{m_lock};
     R_TRY(this->CloseLayerLocked(layer_id));
     R_RETURN(this->DestroyLayerLocked(layer_id));
 }
 
-Result Container::CreateLayerLocked(u64* out_layer_id, u64 display_id, u64 owner_aruid) {
+Result Container::CreateLayerLocked(uint64_t* out_layer_id, uint64_t display_id, uint64_t owner_aruid) {
     auto* const display = m_displays.GetDisplayById(display_id);
     R_UNLESS(display != nullptr, VI::ResultNotFound);
 
-    s32 consumer_binder_id, producer_binder_id;
+    int32_t consumer_binder_id, producer_binder_id;
     m_surface_flinger->CreateBufferQueue(&consumer_binder_id, &producer_binder_id);
 
     auto* const layer =
@@ -201,7 +201,7 @@ Result Container::CreateLayerLocked(u64* out_layer_id, u64 display_id, u64 owner
     R_SUCCEED();
 }
 
-Result Container::DestroyLayerLocked(u64 layer_id) {
+Result Container::DestroyLayerLocked(uint64_t layer_id) {
     auto* const layer = m_layers.GetLayerById(layer_id);
     R_UNLESS(layer != nullptr, VI::ResultNotFound);
 
@@ -213,7 +213,7 @@ Result Container::DestroyLayerLocked(u64 layer_id) {
     R_SUCCEED();
 }
 
-Result Container::OpenLayerLocked(s32* out_producer_binder_id, u64 layer_id, u64 aruid) {
+Result Container::OpenLayerLocked(int32_t* out_producer_binder_id, uint64_t layer_id, uint64_t aruid) {
     R_UNLESS(!m_is_shut_down, VI::ResultOperationFailed);
 
     auto* const layer = m_layers.GetLayerById(layer_id);
@@ -232,7 +232,7 @@ Result Container::OpenLayerLocked(s32* out_producer_binder_id, u64 layer_id, u64
     R_SUCCEED();
 }
 
-Result Container::CloseLayerLocked(u64 layer_id) {
+Result Container::CloseLayerLocked(uint64_t layer_id) {
     auto* const layer = m_layers.GetLayerById(layer_id);
     R_UNLESS(layer != nullptr, VI::ResultNotFound);
     R_UNLESS(layer->IsOpen(), VI::ResultOperationFailed);
@@ -247,8 +247,8 @@ Result Container::CloseLayerLocked(u64 layer_id) {
     R_SUCCEED();
 }
 
-bool Container::ComposeOnDisplay(s32* out_swap_interval, f32* out_compose_speed_scale,
-                                 u64 display_id) {
+bool Container::ComposeOnDisplay(int32_t* out_swap_interval, float* out_compose_speed_scale,
+                                 uint64_t display_id) {
     {
         std::scoped_lock lk{m_lock};
         if (m_is_shut_down || !m_surface_flinger->DisplayHasLayers(display_id)) {

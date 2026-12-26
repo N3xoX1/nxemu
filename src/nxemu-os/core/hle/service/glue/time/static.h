@@ -3,7 +3,7 @@
 
 #pragma once
 
-#include "yuzu_common/common_types.h"
+#include <cstdint>
 #include "core/hle/service/cmif_types.h"
 #include "core/hle/service/glue/time/manager.h"
 #include "core/hle/service/glue/time/time_zone.h"
@@ -49,24 +49,24 @@ public:
     Result GetEphemeralNetworkSystemClock(
         OutInterface<Service::PSC::Time::SystemClock> out_service);
     Result GetSharedMemoryNativeHandle(OutCopyHandle<Kernel::KSharedMemory> out_shared_memory);
-    Result SetStandardSteadyClockInternalOffset(s64 offset_ns);
-    Result GetStandardSteadyClockRtcValue(Out<s64> out_rtc_value);
+    Result SetStandardSteadyClockInternalOffset(int64_t offset_ns);
+    Result GetStandardSteadyClockRtcValue(Out<int64_t> out_rtc_value);
     Result IsStandardUserSystemClockAutomaticCorrectionEnabled(Out<bool> out_is_enabled);
     Result SetStandardUserSystemClockAutomaticCorrectionEnabled(bool automatic_correction);
-    Result GetStandardUserSystemClockInitialYear(Out<s32> out_year);
+    Result GetStandardUserSystemClockInitialYear(Out<int32_t> out_year);
     Result IsStandardNetworkSystemClockAccuracySufficient(Out<bool> out_is_sufficient);
     Result GetStandardUserSystemClockAutomaticCorrectionUpdatedTime(
         Out<Service::PSC::Time::SteadyClockTimePoint> out_time_point);
     Result CalculateMonotonicSystemClockBaseTimePoint(
-        Out<s64> out_time, const Service::PSC::Time::SystemClockContext& context);
+        Out<int64_t> out_time, const Service::PSC::Time::SystemClockContext& context);
     Result GetClockSnapshot(OutClockSnapshot out_snapshot, Service::PSC::Time::TimeType type);
     Result GetClockSnapshotFromSystemClockContext(
         Service::PSC::Time::TimeType type, OutClockSnapshot out_snapshot,
         const Service::PSC::Time::SystemClockContext& user_context,
         const Service::PSC::Time::SystemClockContext& network_context);
-    Result CalculateStandardUserSystemClockDifferenceByUser(Out<s64> out_difference,
+    Result CalculateStandardUserSystemClockDifferenceByUser(Out<int64_t> out_difference,
                                                             InClockSnapshot a, InClockSnapshot b);
-    Result CalculateSpanBetween(Out<s64> out_time, InClockSnapshot a, InClockSnapshot b);
+    Result CalculateSpanBetween(Out<int64_t> out_time, InClockSnapshot a, InClockSnapshot b);
 
 private:
     Core::System& m_system;

@@ -15,7 +15,7 @@
 
 namespace Shader::Optimization {
 namespace {
-constexpr u32 WORD_SIZE = sizeof(u32);
+constexpr uint32_t WORD_SIZE = sizeof(uint32_t);
 constexpr size_t MAX_INPUT_VERTICES = 6;
 
 class Emitter : public IR::IREmitter {
@@ -31,7 +31,7 @@ public:
         return IR::U32{ISub(a, b)};
     }
 
-    IR::U32 Mul(const IR::U32& a, u32 b) {
+    IR::U32 Mul(const IR::U32& a, uint32_t b) {
         return b == 1 ? a : IMul(a, Imm32(b));
     }
 
@@ -39,23 +39,23 @@ public:
         return Sub(a, IMul(IDiv(a, b), b));
     }
 
-    IR::U32 LoadStorage(u32 binding, const IR::U32& byte_offset) {
+    IR::U32 LoadStorage(uint32_t binding, const IR::U32& byte_offset) {
         const IR::Block::iterator it{block->PrependNewInst(point, IR::Opcode::LoadStorage32,
                                             {IR::Value{binding}, IR::Value{byte_offset}})};
         return IR::U32{IR::Value{&*it}};
     }
 
-    void WriteStorage(u32 binding, const IR::U32& byte_offset, const IR::U32& value) {
+    void WriteStorage(uint32_t binding, const IR::U32& byte_offset, const IR::U32& value) {
         block->PrependNewInst(point, IR::Opcode::WriteStorage32,
                               {IR::Value{binding}, IR::Value{byte_offset}, IR::Value{value}});
     }
 
-    IR::U32 LoadWord(u32 binding, u32 word) {
+    IR::U32 LoadWord(uint32_t binding, uint32_t word) {
         return LoadStorage(binding, Imm32(word * WORD_SIZE));
     }
 
     /// Reads up to four bytes from any byte offset of a storage buffer
-    IR::U32 LoadUnaligned(u32 binding, const IR::U32& byte_offset, const IR::U32& num_bytes) {
+    IR::U32 LoadUnaligned(uint32_t binding, const IR::U32& byte_offset, const IR::U32& num_bytes) {
         const IR::U32 misalign{BitwiseAnd(byte_offset, Imm32(3U))};
         const IR::U32 base{Sub(byte_offset, misalign)};
         const IR::U32 shift{ShiftLeftLogical(misalign, Imm32(3U))};
@@ -76,10 +76,10 @@ IR::Block::iterator IteratorTo(IR::Inst& inst) {
     return IR::Block::InstructionList::s_iterator_to(inst);
 }
 
-u32 ReserveStorageBuffer(Info& info, bool is_written) {
-    const u32 index{static_cast<u32>(info.storage_buffers_descriptors.size())};
+uint32_t ReserveStorageBuffer(Info& info, bool is_written) {
+    const uint32_t index{static_cast<uint32_t>(info.storage_buffers_descriptors.size())};
     info.storage_buffers_descriptors.push_back({
-        .cbuf_index = static_cast<u32>(Info::MAX_CBUFS),
+        .cbuf_index = static_cast<uint32_t>(Info::MAX_CBUFS),
         .cbuf_offset = index,
         .count = 1,
         .is_written = is_written,
@@ -93,7 +93,7 @@ bool IsFloatLike(VtgComponentType type) {
 
 /// Converts a component as read from a vertex buffer into the value the shader receives
 IR::F32 DecodeComponent(Emitter& ir, const VtgVertexAttribute& attribute, const IR::U32& raw,
-                        u32 bits) {
+                        uint32_t bits) {
     const auto unsigned_value{[&] {
         return bits >= 32 ? raw : ir.BitFieldExtract(raw, ir.Imm32(0U), ir.Imm32(bits), false);
     }};
@@ -114,14 +114,14 @@ IR::F32 DecodeComponent(Emitter& ir, const VtgVertexAttribute& attribute, const 
         }
         }
     case VtgComponentType::UNorm: {
-        const f64 max_value{static_cast<f64>((u64{1} << bits) - 1)};
+        const double max_value{static_cast<double>((uint64_t{1} << bits) - 1)};
         return IR::F32{ir.FPMul(IR::F32{ir.ConvertUToF(32, 32, unsigned_value())},
-                                ir.Imm32(static_cast<f32>(1.0 / max_value)))};
+                                ir.Imm32(static_cast<float>(1.0 / max_value)))};
     }
     case VtgComponentType::SNorm: {
-        const f64 max_value{bits > 1 ? static_cast<f64>((u64{1} << (bits - 1)) - 1) : 1.0};
+        const double max_value{bits > 1 ? static_cast<double>((uint64_t{1} << (bits - 1)) - 1) : 1.0};
         const IR::F32 value{ir.FPMul(IR::F32{ir.ConvertSToF(32, 32, signed_value())},
-                                     ir.Imm32(static_cast<f32>(1.0 / max_value)))};
+                                     ir.Imm32(static_cast<float>(1.0 / max_value)))};
         return IR::F32{ir.FPMax(value, ir.Imm32(-1.0f))};
     }
     case VtgComponentType::UScaled:
@@ -138,7 +138,7 @@ IR::F32 DecodeComponent(Emitter& ir, const VtgVertexAttribute& attribute, const 
     return ir.Imm32(0.0f);
 }
 
-IR::F32 DefaultComponent(Emitter& ir, const VtgVertexAttribute& attribute, u32 component) {
+IR::F32 DefaultComponent(Emitter& ir, const VtgVertexAttribute& attribute, uint32_t component) {
     if (component != 3) {
         return ir.Imm32(0.0f);
     }
@@ -188,9 +188,9 @@ IR::U32 GlobalInvocation(Emitter& ir) {
     return ir.Add(ir.IMul(ir.WorkgroupIdX(), ir.Imm32(VTG_LOCAL_SIZE)), ir.LocalInvocationIdX());
 }
 
-IR::U32 PrimitiveVertex(Emitter& ir, VtgTopology topology, const IR::U32& primitive, u32 vertex,
+IR::U32 PrimitiveVertex(Emitter& ir, VtgTopology topology, const IR::U32& primitive, uint32_t vertex,
                         const IR::U32& vertex_count) {
-    const auto offset{[&](const IR::U32& base, u32 value) {
+    const auto offset{[&](const IR::U32& base, uint32_t value) {
         return value == 0 ? base : ir.Add(base, ir.Imm32(value));
     }};
     const IR::U32 odd{ir.BitwiseAnd(primitive, ir.Imm32(1U))};
@@ -252,7 +252,7 @@ bool VertexToCompute(IR::Program& program, const VtgVertexInputs& inputs,
     if (program.stage != Stage::VertexB || IsIndexedOrUnsupported(program)) {
         return false;
     }
-    const u32 captured_vertices{xfb ? VtgCapturedVertices(xfb->topology) : 0};
+    const uint32_t captured_vertices{xfb ? VtgCapturedVertices(xfb->topology) : 0};
     if (xfb && captured_vertices == 0) {
         return false;
     }
@@ -274,17 +274,17 @@ bool VertexToCompute(IR::Program& program, const VtgVertexInputs& inputs,
         Info::MAX_SSBOS) {
         return false;
     }
-    bindings.base = static_cast<u32>(info.storage_buffers_descriptors.size());
+    bindings.base = static_cast<uint32_t>(info.storage_buffers_descriptors.size());
     bindings.draw_info = ReserveStorageBuffer(info, false);
     bindings.output = ReserveStorageBuffer(info, true);
     bindings.index_buffer = ReserveStorageBuffer(info, false);
-    std::array<u32, VtgDrawInfo::NUM_ATTRIBUTES> buffer_bindings{};
+    std::array<uint32_t, VtgDrawInfo::NUM_ATTRIBUTES> buffer_bindings{};
     for (size_t buffer = 0; buffer < uses_buffer.size(); ++buffer) {
         if (!uses_buffer[buffer]) {
             continue;
         }
         buffer_bindings[buffer] = ReserveStorageBuffer(info, false);
-        bindings.vertex_buffers.emplace_back(static_cast<u8>(buffer), buffer_bindings[buffer]);
+        bindings.vertex_buffers.emplace_back(static_cast<uint8_t>(buffer), buffer_bindings[buffer]);
     }
     for (size_t buffer = 0; buffer < num_xfb_buffers; ++buffer) {
         bindings.xfb_buffers[buffer] = ReserveStorageBuffer(info, true);
@@ -292,7 +292,7 @@ bool VertexToCompute(IR::Program& program, const VtgVertexInputs& inputs,
 
     IR::Block& entry{*program.blocks.front()};
     Emitter ir{entry, entry.begin()};
-    const auto draw_info{[&](u32 word) { return ir.LoadWord(bindings.draw_info, word); }};
+    const auto draw_info{[&](uint32_t word) { return ir.LoadWord(bindings.draw_info, word); }};
 
     const IR::U32 vertex_count{ir.UMax(draw_info(VtgDrawInfo::VERTEX_COUNT), ir.Imm32(1U))};
     const IR::U32 last_instance{ir.Sub(draw_info(VtgDrawInfo::INSTANCE_COUNT), ir.Imm32(1U))};
@@ -312,7 +312,7 @@ bool VertexToCompute(IR::Program& program, const VtgVertexInputs& inputs,
         const IR::U32 primitive{ir.IDiv(captured, ir.Imm32(captured_vertices))};
         const IR::U32 corner{ir.Mod(captured, ir.Imm32(captured_vertices))};
         element = PrimitiveVertex(ir, xfb->topology, primitive, 0, vertex_count);
-        for (u32 vertex = 1; vertex < captured_vertices; ++vertex) {
+        for (uint32_t vertex = 1; vertex < captured_vertices; ++vertex) {
             element = IR::U32{
                 ir.Select(ir.IEqual(corner, ir.Imm32(vertex)),
                           PrimitiveVertex(ir, xfb->topology, primitive, vertex, vertex_count),
@@ -320,7 +320,7 @@ bool VertexToCompute(IR::Program& program, const VtgVertexInputs& inputs,
         }
         for (size_t buffer = 0; buffer < num_xfb_buffers; ++buffer) {
             xfb_bases[buffer] =
-                ir.Add(draw_info(VtgDrawInfo::XFB_OFFSETS + static_cast<u32>(buffer)),
+                ir.Add(draw_info(VtgDrawInfo::XFB_OFFSETS + static_cast<uint32_t>(buffer)),
                        ir.Mul(invocation, xfb->strides[buffer]));
         }
     } else {
@@ -347,8 +347,8 @@ bool VertexToCompute(IR::Program& program, const VtgVertexInputs& inputs,
                            attribute.type != VtgComponentType::Disabled};
         IR::U32 address;
         if (is_read) {
-            const u32 words{VtgDrawInfo::ATTRIBUTES +
-                            static_cast<u32>(location) * VtgDrawInfo::ATTRIBUTE_WORDS};
+            const uint32_t words{VtgDrawInfo::ATTRIBUTES +
+                            static_cast<uint32_t>(location) * VtgDrawInfo::ATTRIBUTE_WORDS};
             const IR::U32 divisor{
                 ir.UMax(draw_info(words + VtgDrawInfo::ATTRIBUTE_DIVISOR), ir.Imm32(1U))};
             const IR::U32 instanced{ir.Add(base_instance, ir.IDiv(instance, divisor))};
@@ -358,9 +358,9 @@ bool VertexToCompute(IR::Program& program, const VtgVertexInputs& inputs,
             address = ir.Add(draw_info(words + VtgDrawInfo::ATTRIBUTE_OFFSET),
                              ir.IMul(source, draw_info(words + VtgDrawInfo::ATTRIBUTE_STRIDE)));
         }
-        const u32 binding{buffer_bindings[attribute.buffer % buffer_bindings.size()]};
+        const uint32_t binding{buffer_bindings[attribute.buffer % buffer_bindings.size()]};
         const bool is_packed{attribute.bits == 0};
-        const u32 total_bits{static_cast<u32>(attribute.bits) * attribute.components};
+        const uint32_t total_bits{static_cast<uint32_t>(attribute.bits) * attribute.components};
         // Attributes fitting in a word are read once
         const bool single_read{is_read && (is_packed || total_bits <= 32)};
         IR::U32 packed;
@@ -368,7 +368,7 @@ bool VertexToCompute(IR::Program& program, const VtgVertexInputs& inputs,
             packed = ir.LoadUnaligned(binding, address,
                                       ir.Imm32(is_packed ? WORD_SIZE : total_bits / 8));
         }
-        for (u32 component = 0; component < 4; ++component) {
+        for (uint32_t component = 0; component < 4; ++component) {
             if (!is_read || !info.loads.Generic(location, component)) {
                 generics[location][component] = DefaultComponent(ir, attribute, component);
                 continue;
@@ -377,8 +377,8 @@ bool VertexToCompute(IR::Program& program, const VtgVertexInputs& inputs,
                 generics[location][component] = DefaultComponent(ir, attribute, component);
                 continue;
             }
-            const u32 bits{is_packed ? attribute.packed_bits[component] : attribute.bits};
-            const u32 bit_offset{is_packed ? attribute.packed_offsets[component]
+            const uint32_t bits{is_packed ? attribute.packed_bits[component] : attribute.bits};
+            const uint32_t bit_offset{is_packed ? attribute.packed_offsets[component]
                                            : component * attribute.bits};
             IR::U32 raw;
             if (single_read) {
@@ -442,9 +442,9 @@ bool VertexToCompute(IR::Program& program, const VtgVertexInputs& inputs,
                     if (target.buffer >= 0) {
                         const size_t buffer{static_cast<size_t>(target.buffer)};
                         at.WriteStorage(bindings.xfb_buffers[buffer],
-                                        at.Add(xfb_bases[buffer], at.Imm32(static_cast<u32>(target.offset))), value);
+                                        at.Add(xfb_bases[buffer], at.Imm32(static_cast<uint32_t>(target.offset))), value);
                     }
-                } else if (const std::optional<u32> word{layout->Offset(attribute)}) {
+                } else if (const std::optional<uint32_t> word{layout->Offset(attribute)}) {
                     at.WriteStorage(bindings.output,
                                     at.Add(output_base, at.Imm32(*word * WORD_SIZE)), value);
                 }
@@ -471,7 +471,7 @@ bool VtgVertexToTransformFeedback(IR::Program& program, const VtgVertexInputs& i
     return VertexToCompute(program, inputs, nullptr, &xfb, bindings);
 }
 
-bool VtgGeometryToCompute(IR::Program& program, VtgTopology topology, u32 input_vertices,
+bool VtgGeometryToCompute(IR::Program& program, VtgTopology topology, uint32_t input_vertices,
                           const VtgVaryingLayout& input_layout,
                           const VtgVaryingLayout& output_layout, VtgGeometryBindings& bindings) {
     Info& info{program.info};
@@ -485,7 +485,7 @@ bool VtgGeometryToCompute(IR::Program& program, VtgTopology topology, u32 input_
     if (info.storage_buffers_descriptors.size() + 4 > Info::MAX_SSBOS) {
         return false;
     }
-    bindings.base = static_cast<u32>(info.storage_buffers_descriptors.size());
+    bindings.base = static_cast<uint32_t>(info.storage_buffers_descriptors.size());
     bindings.draw_info = ReserveStorageBuffer(info, false);
     bindings.input = ReserveStorageBuffer(info, false);
     bindings.output = ReserveStorageBuffer(info, true);
@@ -496,20 +496,20 @@ bool VtgGeometryToCompute(IR::Program& program, VtgTopology topology, u32 input_
     bindings.output_topology = program.output_topology;
 
     // Emitted vertices are staged in local memory after the memory of the guest
-    const u32 local_base{Common::DivCeil(program.local_memory_size, WORD_SIZE)};
-    const u32 vertex_counter{local_base};
-    const u32 index_counter{local_base + 1};
-    const u32 staging{local_base + 2};
+    const uint32_t local_base{Common::DivCeil(program.local_memory_size, WORD_SIZE)};
+    const uint32_t vertex_counter{local_base};
+    const uint32_t index_counter{local_base + 1};
+    const uint32_t staging{local_base + 2};
     program.local_memory_size = (staging + output_layout.stride) * WORD_SIZE;
     info.uses_local_memory = true;
 
-    const u32 max_vertex{bindings.vertices_per_primitive - 1};
-    const u32 max_index{bindings.indices_per_primitive - 2};
+    const uint32_t max_vertex{bindings.vertices_per_primitive - 1};
+    const uint32_t max_index{bindings.indices_per_primitive - 2};
     const bool emits_points{program.output_topology == OutputTopology::PointList};
 
     IR::Block& entry{*program.blocks.front()};
     Emitter ir{entry, entry.begin()};
-    const auto draw_info{[&](u32 word) { return ir.LoadWord(bindings.draw_info, word); }};
+    const auto draw_info{[&](uint32_t word) { return ir.LoadWord(bindings.draw_info, word); }};
 
     const IR::U32 invocation{GlobalInvocation(ir)};
     const IR::U32 primitive_count{
@@ -521,7 +521,7 @@ bool VtgGeometryToCompute(IR::Program& program, VtgTopology topology, u32 input_
     const IR::U32 vertex_count{draw_info(VtgDrawInfo::VERTEX_COUNT)};
     const IR::U32 instance_base{ir.IMul(instance, vertex_count)};
     std::array<IR::U32, MAX_INPUT_VERTICES> input_bases;
-    for (u32 vertex = 0; vertex < input_vertices; ++vertex) {
+    for (uint32_t vertex = 0; vertex < input_vertices; ++vertex) {
         const IR::U32 source{PrimitiveVertex(ir, topology, primitive, vertex, vertex_count)};
         input_bases[vertex] =
             ir.Mul(ir.Add(instance_base, source), input_layout.stride * WORD_SIZE);
@@ -536,7 +536,7 @@ bool VtgGeometryToCompute(IR::Program& program, VtgTopology topology, u32 input_
             return input_bases[std::min(vertex.U32(), input_vertices - 1)];
         }
         IR::U32 base{input_bases[0]};
-        for (u32 index = 1; index < input_vertices; ++index) {
+        for (uint32_t index = 1; index < input_vertices; ++index) {
             base = IR::U32{at.Select(at.IEqual(IR::U32{vertex}, at.Imm32(index)),
                                      input_bases[index], base)};
         }
@@ -567,7 +567,7 @@ bool VtgGeometryToCompute(IR::Program& program, VtgTopology topology, u32 input_
                 IR::U32 value;
                 if (attribute == IR::Attribute::PrimitiveId) {
                     value = primitive;
-                } else if (const std::optional<u32> word{input_layout.Offset(attribute)}) {
+                } else if (const std::optional<uint32_t> word{input_layout.Offset(attribute)}) {
                     const IR::U32 base{input_base(at, inst.Arg(1))};
                     value = at.LoadStorage(bindings.input,
                                            at.Add(base, at.Imm32(*word * WORD_SIZE)));
@@ -580,7 +580,7 @@ bool VtgGeometryToCompute(IR::Program& program, VtgTopology topology, u32 input_
             }
             case IR::Opcode::SetAttribute: {
                 const IR::Attribute attribute{inst.Arg(0).Attribute()};
-                if (const std::optional<u32> word{output_layout.Offset(attribute)}) {
+                if (const std::optional<uint32_t> word{output_layout.Offset(attribute)}) {
                     at.WriteLocal(at.Imm32(staging + *word),
                                   at.BitCast<IR::U32>(IR::F32{inst.Arg(1)}));
                 }
@@ -593,7 +593,7 @@ bool VtgGeometryToCompute(IR::Program& program, VtgTopology topology, u32 input_
                 const IR::U32 vertex{
                     at.Add(vertex_base, at.UMin(vertices, at.Imm32(max_vertex)))};
                 const IR::U32 address{at.Mul(vertex, output_layout.stride * WORD_SIZE)};
-                for (u32 word = 0; word < output_layout.stride; ++word) {
+                for (uint32_t word = 0; word < output_layout.stride; ++word) {
                     at.WriteStorage(bindings.output, at.Add(address, at.Imm32(word * WORD_SIZE)),
                                     at.LoadLocal(at.Imm32(staging + word)));
                 }

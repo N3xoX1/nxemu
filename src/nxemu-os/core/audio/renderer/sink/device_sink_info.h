@@ -4,7 +4,7 @@
 #pragma once
 
 #include "core/audio/renderer/sink/sink_info_base.h"
-#include "yuzu_common/common_types.h"
+#include <cstdint>
 
 namespace AudioCore::Renderer {
 /**

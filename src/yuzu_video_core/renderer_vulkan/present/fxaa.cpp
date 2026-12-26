@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: Copyright 2024 yuzu Emulator Project
 // SPDX-License-Identifier: GPL-2.0-or-later
 
-#include "yuzu_common/common_types.h"
+#include <cstdint>
 
 #include "yuzu_video_core/host_shaders/fxaa_frag_spv.h"
 #include "yuzu_video_core/host_shaders/fxaa_vert_spv.h"
@@ -15,7 +15,7 @@ namespace Vulkan {
 
 FXAA::FXAA(const Device& device, MemoryAllocator& allocator, size_t image_count, VkExtent2D extent)
     : m_device(device), m_allocator(allocator), m_extent(extent),
-      m_image_count(static_cast<u32>(image_count)) {
+      m_image_count(static_cast<uint32_t>(image_count)) {
     CreateImages();
     CreateRenderPasses();
     CreateSampler();
@@ -30,7 +30,7 @@ FXAA::FXAA(const Device& device, MemoryAllocator& allocator, size_t image_count,
 FXAA::~FXAA() = default;
 
 void FXAA::CreateImages() {
-    for (u32 i = 0; i < m_image_count; i++) {
+    for (uint32_t i = 0; i < m_image_count; i++) {
         Image& image = m_dynamic_images.emplace_back();
 
         image.image = CreateWrappedImage(m_allocator, m_extent, VK_FORMAT_R16G16B16A16_SFLOAT);

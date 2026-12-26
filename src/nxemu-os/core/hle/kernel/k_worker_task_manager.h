@@ -3,7 +3,7 @@
 
 #pragma once
 
-#include "yuzu_common/common_types.h"
+#include <cstdint>
 #include "yuzu_common/thread_worker.h"
 
 namespace Kernel {
@@ -13,7 +13,7 @@ class KWorkerTask;
 
 class KWorkerTaskManager final {
 public:
-    enum class WorkerType : u32 {
+    enum class WorkerType : uint32_t {
         Exit,
         Count,
     };

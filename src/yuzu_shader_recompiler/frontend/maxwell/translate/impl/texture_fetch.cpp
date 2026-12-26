@@ -4,13 +4,13 @@
 #include <optional>
 
 #include "common/bit_field.h"
-#include "yuzu_common/common_types.h"
+#include <cstdint>
 #include "yuzu_shader_recompiler/frontend/ir/modifiers.h"
 #include "yuzu_shader_recompiler/frontend/maxwell/translate/impl/impl.h"
 
 namespace Shader::Maxwell {
 namespace {
-enum class Blod : u64 {
+enum class Blod : uint64_t {
     None,
     LZ,
     LB,
@@ -21,7 +21,7 @@ enum class Blod : u64 {
     LLA,
 };
 
-enum class TextureType : u64 {
+enum class TextureType : uint64_t {
     _1D,
     ARRAY_1D,
     _2D,
@@ -130,19 +130,19 @@ bool HasExplicitLod(Blod blod) {
     }
 }
 
-void Impl(TranslatorVisitor& v, u64 insn, bool aoffi, Blod blod, bool lc,
-          std::optional<u32> cbuf_offset) {
+void Impl(TranslatorVisitor& v, uint64_t insn, bool aoffi, Blod blod, bool lc,
+          std::optional<uint32_t> cbuf_offset) {
     union {
-        u64 raw;
-        BitField<35, 1, u64> ndv;
-        BitField<49, 1, u64> nodep;
-        BitField<50, 1, u64> dc;
+        uint64_t raw;
+        BitField<35, 1, uint64_t> ndv;
+        BitField<49, 1, uint64_t> nodep;
+        BitField<50, 1, uint64_t> dc;
         BitField<51, 3, IR::Pred> sparse_pred;
         BitField<0, 8, IR::Reg> dest_reg;
         BitField<8, 8, IR::Reg> coord_reg;
         BitField<20, 8, IR::Reg> meta_reg;
         BitField<28, 3, TextureType> type;
-        BitField<31, 4, u64> mask;
+        BitField<31, 4, uint64_t> mask;
     } const tex{insn};
 
     if (lc) {
@@ -210,24 +210,24 @@ void Impl(TranslatorVisitor& v, u64 insn, bool aoffi, Blod blod, bool lc,
 }
 } // Anonymous namespace
 
-void TranslatorVisitor::TEX(u64 insn) {
+void TranslatorVisitor::TEX(uint64_t insn) {
     union {
-        u64 raw;
-        BitField<54, 1, u64> aoffi;
+        uint64_t raw;
+        BitField<54, 1, uint64_t> aoffi;
         BitField<55, 3, Blod> blod;
-        BitField<58, 1, u64> lc;
-        BitField<36, 13, u64> cbuf_offset;
+        BitField<58, 1, uint64_t> lc;
+        BitField<36, 13, uint64_t> cbuf_offset;
     } const tex{insn};
 
-    Impl(*this, insn, tex.aoffi != 0, tex.blod, tex.lc != 0, static_cast<u32>(tex.cbuf_offset * 4));
+    Impl(*this, insn, tex.aoffi != 0, tex.blod, tex.lc != 0, static_cast<uint32_t>(tex.cbuf_offset * 4));
 }
 
-void TranslatorVisitor::TEX_b(u64 insn) {
+void TranslatorVisitor::TEX_b(uint64_t insn) {
     union {
-        u64 raw;
-        BitField<36, 1, u64> aoffi;
+        uint64_t raw;
+        BitField<36, 1, uint64_t> aoffi;
         BitField<37, 3, Blod> blod;
-        BitField<40, 1, u64> lc;
+        BitField<40, 1, uint64_t> lc;
     } const tex{insn};
 
     Impl(*this, insn, tex.aoffi != 0, tex.blod, tex.lc != 0, std::nullopt);

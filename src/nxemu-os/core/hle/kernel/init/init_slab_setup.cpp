@@ -64,7 +64,7 @@ namespace {
 
 #define DEFINE_SLAB_TYPE_ENUM_MEMBER(NAME, COUNT, ...) KSlabType_##NAME,
 
-enum KSlabType : u32 {
+enum KSlabType : uint32_t {
     FOREACH_SLAB_TYPE(DEFINE_SLAB_TYPE_ENUM_MEMBER) KSlabType_Count,
 };
 

@@ -30,14 +30,14 @@ Conductor::Conductor(Core::System & system, Container & container, DisplayList &
     if (system.IsMulticore()) {
         m_event = Core::Timing::CreateEvent(
             "ScreenComposition",
-            [this](s64, std::chrono::nanoseconds) -> std::optional<std::chrono::nanoseconds> {
+            [this](int64_t, std::chrono::nanoseconds) -> std::optional<std::chrono::nanoseconds> {
                 m_signal.Set();
                 return std::chrono::nanoseconds(this->GetNextTicks());
             });
     } else {
         m_event = Core::Timing::CreateEvent(
             "ScreenComposition",
-            [this](s64, std::chrono::nanoseconds) -> std::optional<std::chrono::nanoseconds> {
+            [this](int64_t, std::chrono::nanoseconds) -> std::optional<std::chrono::nanoseconds> {
                 m_signal.Set();
                 m_system.SpeedLimiter().DoSpeedLimiting(m_system.CoreTiming().GetGlobalTimeUs());
                 return std::chrono::nanoseconds(this->GetNextTicks());
@@ -57,7 +57,7 @@ Conductor::~Conductor()
     m_thread.join();
 }
 
-void Conductor::LinkVsyncEvent(u64 display_id, Event * event)
+void Conductor::LinkVsyncEvent(uint64_t display_id, Event * event)
 {
     std::scoped_lock lk{m_vsync_mutex};
     if (auto it = m_vsync_managers.find(display_id); it != m_vsync_managers.end())
@@ -66,7 +66,7 @@ void Conductor::LinkVsyncEvent(u64 display_id, Event * event)
     }
 }
 
-void Conductor::UnlinkVsyncEvent(u64 display_id, Event * event)
+void Conductor::UnlinkVsyncEvent(uint64_t display_id, Event * event)
 {
     std::scoped_lock lk{m_vsync_mutex};
     if (auto it = m_vsync_managers.find(display_id); it != m_vsync_managers.end())
@@ -111,7 +111,7 @@ void Conductor::VsyncThread(std::stop_token token)
     }
 }
 
-s64 Conductor::GetNextTicks() const
+int64_t Conductor::GetNextTicks() const
 {
     auto speed_scale = 1.f;
     if (osSettings.use_multi_core)
@@ -138,9 +138,9 @@ s64 Conductor::GetNextTicks() const
         speed_scale = 1.f;
     }
 
-    const f32 effective_fps =
-        60.f / static_cast<f32>(m_swap_interval.load(std::memory_order_relaxed));
-    return static_cast<s64>(speed_scale * (1000000000.f / effective_fps));
+    const float effective_fps =
+        60.f / static_cast<float>(m_swap_interval.load(std::memory_order_relaxed));
+    return static_cast<int64_t>(speed_scale * (1000000000.f / effective_fps));
 }
 
 } // namespace Service::VI

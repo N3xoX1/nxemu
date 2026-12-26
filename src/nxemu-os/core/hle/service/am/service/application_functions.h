@@ -4,7 +4,7 @@
 #pragma once
 
 #include "common/uuid.h"
-#include "yuzu_common/common_types.h"
+#include <cstdint>
 #include "core/hle/service/am/am_types.h"
 #include "core/hle/service/cmif_types.h"
 #include "core/hle/service/service.h"
@@ -33,36 +33,36 @@ private:
     static_assert(sizeof(SaveDataSizeRequest) == 0x18);
 
     Result PopLaunchParameter(Out<SharedPointer<IStorage>> out_storage, LaunchParameterKind launch_parameter_kind);
-    Result CreateApplicationAndRequestToStart(u64 application_id);
-    Result EnsureSaveData(Out<u64> out_size, Common::UUID user_id);
-    Result GetDesiredLanguage(Out<u64> out_language_code);
+    Result CreateApplicationAndRequestToStart(uint64_t application_id);
+    Result EnsureSaveData(Out<uint64_t> out_size, Common::UUID user_id);
+    Result GetDesiredLanguage(Out<uint64_t> out_language_code);
     Result SetTerminateResult(Result terminate_result);
     Result GetDisplayVersion(Out<DisplayVersion> out_display_version);
-    Result ExtendSaveData(Out<u64> out_required_size, SaveDataSizeRequest request, u64 normal_size, u64 journal_size);
-    Result GetSaveDataSize(Out<u64> out_normal_size, Out<u64> out_journal_size, SaveDataSizeRequest request);
-    Result CreateCacheStorage(Out<u32> out_target_media, Out<u64> out_required_size, u16 index, u64 normal_size, u64 journal_size);
-    Result GetSaveDataSizeMax(Out<u64> out_max_normal_size, Out<u64> out_max_journal_size);
-    Result GetCacheStorageMax(Out<u32> out_cache_storage_index_max, Out<u64> out_max_journal_size);
-    Result BeginBlockingHomeButtonShortAndLongPressed(s64 unused);
+    Result ExtendSaveData(Out<uint64_t> out_required_size, SaveDataSizeRequest request, uint64_t normal_size, uint64_t journal_size);
+    Result GetSaveDataSize(Out<uint64_t> out_normal_size, Out<uint64_t> out_journal_size, SaveDataSizeRequest request);
+    Result CreateCacheStorage(Out<uint32_t> out_target_media, Out<uint64_t> out_required_size, uint16_t index, uint64_t normal_size, uint64_t journal_size);
+    Result GetSaveDataSizeMax(Out<uint64_t> out_max_normal_size, Out<uint64_t> out_max_journal_size);
+    Result GetCacheStorageMax(Out<uint32_t> out_cache_storage_index_max, Out<uint64_t> out_max_journal_size);
+    Result BeginBlockingHomeButtonShortAndLongPressed(int64_t unused);
     Result EndBlockingHomeButtonShortAndLongPressed();
-    Result BeginBlockingHomeButton(s64 timeout_ns);
+    Result BeginBlockingHomeButton(int64_t timeout_ns);
     Result EndBlockingHomeButton();
     Result NotifyRunning(Out<bool> out_became_running);
     Result GetPseudoDeviceId(Out<Common::UUID> out_pseudo_device_id);
     Result IsGamePlayRecordingSupported(Out<bool> out_is_game_play_recording_supported);
-    Result InitializeGamePlayRecording(u64 transfer_memory_size, InCopyHandle<Kernel::KTransferMemory> transfer_memory_handle);
+    Result InitializeGamePlayRecording(uint64_t transfer_memory_size, InCopyHandle<Kernel::KTransferMemory> transfer_memory_handle);
     Result SetMediaPlaybackStateForApplication(bool enabled);
     Result SetGamePlayRecordingState(GamePlayRecordingState game_play_recording_state);
     Result EnableApplicationCrashReport(bool enabled);
-    Result InitializeApplicationCopyrightFrameBuffer(s32 width, s32 height, u64 transfer_memory_size, InCopyHandle<Kernel::KTransferMemory> transfer_memory_handle);
-    Result SetApplicationCopyrightImage(s32 x, s32 y, s32 width, s32 height, WindowOriginMode window_origin_mode, InBuffer<BufferAttr_HipcMapTransferAllowsNonSecure | BufferAttr_HipcMapAlias> image_data);
+    Result InitializeApplicationCopyrightFrameBuffer(int32_t width, int32_t height, uint64_t transfer_memory_size, InCopyHandle<Kernel::KTransferMemory> transfer_memory_handle);
+    Result SetApplicationCopyrightImage(int32_t x, int32_t y, int32_t width, int32_t height, WindowOriginMode window_origin_mode, InBuffer<BufferAttr_HipcMapTransferAllowsNonSecure | BufferAttr_HipcMapAlias> image_data);
     Result SetApplicationCopyrightVisibility(bool visible);
-    Result QueryApplicationPlayStatistics(Out<s32> out_entries, OutArray<ApplicationPlayStatistics, BufferAttr_HipcMapAlias> out_play_statistics, InArray<u64, BufferAttr_HipcMapAlias> application_ids);
-    Result QueryApplicationPlayStatisticsByUid(Out<s32> out_entries, OutArray<ApplicationPlayStatistics, BufferAttr_HipcMapAlias> out_play_statistics, Common::UUID user_id, InArray<u64, BufferAttr_HipcMapAlias> application_ids);
-    Result ExecuteProgram(ProgramSpecifyKind kind, u64 value);
+    Result QueryApplicationPlayStatistics(Out<int32_t> out_entries, OutArray<ApplicationPlayStatistics, BufferAttr_HipcMapAlias> out_play_statistics, InArray<uint64_t, BufferAttr_HipcMapAlias> application_ids);
+    Result QueryApplicationPlayStatisticsByUid(Out<int32_t> out_entries, OutArray<ApplicationPlayStatistics, BufferAttr_HipcMapAlias> out_play_statistics, Common::UUID user_id, InArray<uint64_t, BufferAttr_HipcMapAlias> application_ids);
+    Result ExecuteProgram(ProgramSpecifyKind kind, uint64_t value);
     Result ClearUserChannel();
     Result UnpopToUserChannel(SharedPointer<IStorage> storage);
-    Result GetPreviousProgramIndex(Out<s32> out_previous_program_index);
+    Result GetPreviousProgramIndex(Out<int32_t> out_previous_program_index);
     Result GetGpuErrorDetectedSystemEvent(OutCopyHandle<Kernel::KReadableEvent> out_event);
     Result GetFriendInvitationStorageChannelEvent(OutCopyHandle<Kernel::KReadableEvent> out_event);
     Result TryPopFromFriendInvitationStorageChannel(Out<SharedPointer<IStorage>> out_storage);
@@ -70,7 +70,7 @@ private:
     Result GetHealthWarningDisappearedSystemEvent(OutCopyHandle<Kernel::KReadableEvent> out_event);
     Result SetHdcpAuthenticationActivated(bool activated);
     Result GetUnknownEvent210(OutCopyHandle<Kernel::KReadableEvent> out_event);
-    Result Unknown330(Out<u8> out);
+    Result Unknown330(Out<uint8_t> out);
     Result PrepareForJit();
 
     const std::shared_ptr<Applet> m_applet;

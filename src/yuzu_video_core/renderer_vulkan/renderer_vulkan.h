@@ -69,7 +69,7 @@ public:
 
     void Composite(std::span<const Tegra::FramebufferConfig> framebuffers) override;
 
-    std::vector<u8> GetAppletCaptureBuffer() override;
+    std::vector<uint8_t> GetAppletCaptureBuffer() override;
 
     VideoCore::RasterizerInterface* ReadRasterizer() override {
         return &rasterizer;

@@ -18,11 +18,11 @@ public:
     ~INewsService() override;
 
 private:
-    Result GetSubscriptionStatus(Out<u32> out_status, InBuffer<BufferAttr_HipcPointer> buffer_data);
+    Result GetSubscriptionStatus(Out<uint32_t> out_status, InBuffer<BufferAttr_HipcPointer> buffer_data);
 
     Result IsSystemUpdateRequired(Out<bool> out_is_system_update_required);
 
-    Result RequestAutoSubscription(u64 value);
+    Result RequestAutoSubscription(uint64_t value);
 };
 
 } // namespace Service::News

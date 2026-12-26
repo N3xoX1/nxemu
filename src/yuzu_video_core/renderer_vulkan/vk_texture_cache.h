@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 #pragma once
+#include "yuzu_video_core/address_types.h"
 #include "yuzu_video_core/ir/transfer_command.h"
 
 #include <compare>
@@ -67,12 +68,12 @@ public:
             bindless_heap->ReleaseImageView(id.index, immediate);
         }
     }
-    u64 GetReadbackTick() const;
+    uint64_t GetReadbackTick() const;
 
     /// What GetReadbackTick() reads, for a caller checking it on every draw
-    const std::atomic<u64>* ReadbackTickSource() const;
-    bool IsReadbackReady(u64 tick) const;
-    void WaitReadback(u64 tick);
+    const std::atomic<uint64_t>* ReadbackTickSource() const;
+    bool IsReadbackReady(uint64_t tick) const;
+    void WaitReadback(uint64_t tick);
     void SubmitReadbacks();
 
     StagingBufferRef UploadStagingBuffer(size_t size);
@@ -83,9 +84,9 @@ public:
 
     void TickFrame();
 
-    u64 GetDeviceLocalMemory() const;
+    uint64_t GetDeviceLocalMemory() const;
 
-    u64 GetDeviceMemoryUsage() const;
+    uint64_t GetDeviceMemoryUsage() const;
 
     bool CanReportMemoryUsage() const;
 
@@ -129,7 +130,7 @@ public:
     /// Multisampled stand-in for a 1x color target drawn with a TIR depth buffer. It is kept
     /// per target so pixels a pass does not draw keep their earlier contents.
     [[nodiscard]] VkImageView GetOrCreateTirColorScratch(VkImage color_image, VkFormat format,
-                                                         VkExtent2D extent, u32 layers,
+                                                         VkExtent2D extent, uint32_t layers,
                                                          VkSampleCountFlagBits samples);
 
     void ReleaseTirColorScratch(VkImage color_image);
@@ -160,7 +161,7 @@ public:
     void BarrierFeedbackLoop();
 
     /// Changes each time render target writes become visible to sampled reads.
-    u64 AttachmentBarrierTick() const noexcept;
+    uint64_t AttachmentBarrierTick() const noexcept;
 
     const Device& device;
     Scheduler& scheduler;
@@ -179,11 +180,11 @@ public:
     struct MsaaScratchKey {
         VkFormat format{};
         VkImageType type{};
-        u32 width{};
-        u32 height{};
-        u32 depth{};
-        u32 levels{};
-        u32 layers{};
+        uint32_t width{};
+        uint32_t height{};
+        uint32_t depth{};
+        uint32_t levels{};
+        uint32_t layers{};
         VkImageUsageFlags usage{};
         VkImageCreateFlags flags{};
 
@@ -193,8 +194,8 @@ public:
     struct MsaaScratchImage {
         MsaaScratchKey key;
         vk::Image image;
-        u64 tick{};
-        u32 unused_frames{};
+        uint64_t tick{};
+        uint32_t unused_frames{};
     };
 
     std::vector<MsaaScratchImage> msaa_scratch_images;
@@ -202,13 +203,13 @@ public:
     struct DimensionsStorage {
         vk::Image image;
         vk::ImageView view;
-        u64 bytes{};
+        uint64_t bytes{};
     };
     // Only the owning views retain storage, including views awaiting GPU retirement.
-    std::unordered_map<u64, std::weak_ptr<DimensionsStorage>> dimensions_by_extent;
+    std::unordered_map<uint64_t, std::weak_ptr<DimensionsStorage>> dimensions_by_extent;
 
-    [[nodiscard]] u64 DimensionsMemoryUsage() const {
-        u64 bytes{};
+    [[nodiscard]] uint64_t DimensionsMemoryUsage() const {
+        uint64_t bytes{};
         for (const auto& [extent, weak] : dimensions_by_extent) {
             if (const std::shared_ptr<DimensionsStorage> storage = weak.lock()) {
                 bytes += storage->bytes;
@@ -222,7 +223,7 @@ public:
         vk::ImageView view;
         VkFormat format{};
         VkExtent2D extent{};
-        u32 layers{};
+        uint32_t layers{};
         VkSampleCountFlagBits samples{};
     };
     std::unordered_map<VkImage, TirColorScratch> tir_color_scratch;
@@ -230,15 +231,15 @@ public:
 
     static constexpr size_t indexing_slots = 8 * sizeof(size_t);
     std::array<vk::Buffer, indexing_slots> buffers{};
-    std::array<u64, indexing_slots> buffer_ticks{};
-    std::array<u64, indexing_slots> buffer_frames{};
-    u64 frame_counter{};
+    std::array<uint64_t, indexing_slots> buffer_ticks{};
+    std::array<uint64_t, indexing_slots> buffer_frames{};
+    uint64_t frame_counter{};
 };
 
 class Image : public VideoCommon::ImageBase {
 public:
     explicit Image(TextureCacheRuntime&, const VideoCommon::ImageInfo& info, GPUVAddr gpu_addr,
-                   VAddr cpu_addr);
+                   DAddr cpu_addr);
     explicit Image(const VideoCommon::NullImageParams&);
 
     ~Image();
@@ -284,11 +285,11 @@ public:
         return std::exchange(initialized, true);
     }
 
-    VkImageView StorageImageView(s32 level) noexcept;
+    VkImageView StorageImageView(int32_t level) noexcept;
 
     bool IsRescaled() const noexcept;
 
-    [[nodiscard]] s32 CurrentLevels() const;
+    [[nodiscard]] int32_t CurrentLevels() const;
 
     bool ScaleUp(bool ignore = false);
 
@@ -305,7 +306,7 @@ private:
     bool BlitScaleHelper(bool scale_up);
 
     ScaleHelperTarget& HelperTarget(std::vector<ScaleHelperTarget>& targets, VkImage image,
-                                    s32 layer, s32 level);
+                                    int32_t layer, int32_t level);
 
     bool NeedsScaleHelper() const;
 
@@ -336,8 +337,8 @@ public:
 
     ~ImageView();
 
-    u32 bindless_slot{};
-    u16 bindless_written_mask{};
+    uint32_t bindless_slot{};
+    uint16_t bindless_written_mask{};
 
     ImageView(const ImageView&) = delete;
     ImageView& operator=(const ImageView&) = delete;
@@ -387,14 +388,14 @@ public:
         return gpu_addr;
     }
 
-    [[nodiscard]] u32 BufferSize() const noexcept {
+    [[nodiscard]] uint32_t BufferSize() const noexcept {
         return buffer_size;
     }
 
 private:
     struct StorageViews {
         std::shared_ptr<TextureCacheRuntime::DimensionsStorage> dimensions;
-        std::unordered_map<u64, vk::ImageView> by_format;
+        std::unordered_map<uint64_t, vk::ImageView> by_format;
     };
 
     [[nodiscard]] vk::ImageView MakeView(
@@ -411,7 +412,7 @@ private:
     // One allocation per image dimension: 1D, 2D (including cube/array) and 3D.
     std::array<vk::Image, 3> null_images;
     struct NullStorageImage { vk::Image image; vk::ImageView view; };
-    std::unordered_map<u64, NullStorageImage> null_storage_images;
+    std::unordered_map<uint64_t, NullStorageImage> null_storage_images;
     TextureCacheRuntime* null_runtime = nullptr;
     std::array<vk::ImageView, Shader::NUM_TEXTURE_TYPES> image_views;
     std::unique_ptr<StorageViews> storage_views;
@@ -421,7 +422,7 @@ private:
     VkImage image_handle = VK_NULL_HANDLE;
     VkImageView render_target = VK_NULL_HANDLE;
     VkSampleCountFlagBits samples = VK_SAMPLE_COUNT_1_BIT;
-    u32 buffer_size = 0;
+    uint32_t buffer_size = 0;
 };
 
 class ImageAlloc : public VideoCommon::ImageAllocBase {};
@@ -430,7 +431,7 @@ class Sampler {
 public:
     explicit Sampler(TextureCacheRuntime&, const Tegra::Texture::TSCEntry&);
 
-    std::array<u32, 2> bindless_slots{};
+    std::array<uint32_t, VideoCommon::Bindless::NUM_SAMPLER_VARIANTS> bindless_slots{};
 
     [[nodiscard]] VkSampler Handle() const noexcept {
         return *sampler;
@@ -444,9 +445,40 @@ public:
         return static_cast<bool>(sampler_default_anisotropy);
     }
 
+    [[nodiscard]] VideoCommon::Bindless::SamplerVariant VariantFor(
+        const ImageView& image_view) const noexcept {
+        if (has_integer_variant && image_view.is_integer) [[unlikely]] {
+            return VideoCommon::Bindless::SamplerVariant::Integer;
+        }
+        return HasAddedAnisotropy() && !image_view.SupportsAnisotropy()
+                   ? VideoCommon::Bindless::SamplerVariant::DefaultAnisotropy
+                   : VideoCommon::Bindless::SamplerVariant::Guest;
+    }
+
+    [[nodiscard]] VkSampler Handle(VideoCommon::Bindless::SamplerVariant variant) {
+        switch (variant) {
+        case VideoCommon::Bindless::SamplerVariant::Integer:
+            return IntegerHandle();
+        case VideoCommon::Bindless::SamplerVariant::DefaultAnisotropy:
+            return *sampler_default_anisotropy;
+        default:
+            return *sampler;
+        }
+    }
+
 private:
+    [[nodiscard]] vk::Sampler Create(float max_anisotropy, bool integer) const;
+
+    /// Few samplers read integer textures: this one is created on first use
+    [[nodiscard]] VkSampler IntegerHandle();
+
+    const Device* device;
+    Tegra::Texture::TSCEntry tsc;
     vk::Sampler sampler;
     vk::Sampler sampler_default_anisotropy;
+    vk::Sampler sampler_integer;
+    /// Integer views cannot be filtered, and their borders are integers
+    bool has_integer_variant;
 };
 
 class Framebuffer {
@@ -477,29 +509,29 @@ public:
         return renderpass;
     }
 
-    [[nodiscard]] VkFramebuffer HandleVariant(u32 color_scratch_mask) const;
-    [[nodiscard]] VkRenderPass RenderPassVariant(u32 color_scratch_mask) const;
+    [[nodiscard]] VkFramebuffer HandleVariant(uint32_t color_scratch_mask) const;
+    [[nodiscard]] VkRenderPass RenderPassVariant(uint32_t color_scratch_mask) const;
 
     /// Render pass clearing the attachments of a RenderPassKey::clear_mask as it begins, or null
     /// when this framebuffer draws them through other images.
-    [[nodiscard]] VkRenderPass ClearRenderPass(u32 clear_mask) const;
+    [[nodiscard]] VkRenderPass ClearRenderPass(uint32_t clear_mask) const;
 
     /// Index of a color slot among the attachments, or of depth for NUM_RT.
-    [[nodiscard]] u32 AttachmentIndex(size_t slot) const noexcept {
-        return slot == NUM_RT ? num_color_buffers : static_cast<u32>(rt_map[slot]);
+    [[nodiscard]] uint32_t AttachmentIndex(size_t slot) const noexcept {
+        return slot == NUM_RT ? num_color_buffers : static_cast<uint32_t>(rt_map[slot]);
     }
 
-    [[nodiscard]] u32 Layers() const noexcept {
+    [[nodiscard]] uint32_t Layers() const noexcept {
         return framebuffer_layers;
     }
 
-    [[nodiscard]] u32 DuplicateColorAttachmentMask() const noexcept {
+    [[nodiscard]] uint32_t DuplicateColorAttachmentMask() const noexcept {
         return duplicate_color_attachment_mask;
     }
 
-    [[nodiscard]] u32 ColorScratchMask(u32 color_write_mask) const;
+    [[nodiscard]] uint32_t ColorScratchMask(uint32_t color_write_mask) const;
 
-    [[nodiscard]] u32 ColorAttachmentAliasMask(size_t slot) const noexcept {
+    [[nodiscard]] uint32_t ColorAttachmentAliasMask(size_t slot) const noexcept {
         return color_attachment_alias_masks[slot];
     }
 
@@ -511,22 +543,22 @@ public:
         return samples;
     }
 
-    [[nodiscard]] u32 NumColorBuffers() const noexcept {
+    [[nodiscard]] uint32_t NumColorBuffers() const noexcept {
         return num_color_buffers;
     }
 
     // Number of subpass color slots, including gaps before the last valid attachment.
-    [[nodiscard]] u32 NumColorAttachments() const noexcept {
+    [[nodiscard]] uint32_t NumColorAttachments() const noexcept {
         return num_color_attachments;
     }
 
-    [[nodiscard]] u32 NumImages() const noexcept {
+    [[nodiscard]] uint32_t NumImages() const noexcept {
         return num_images;
     }
 
-    [[nodiscard]] std::array<VkImage, 9> Images(u32 color_scratch_mask = 0) const noexcept;
+    [[nodiscard]] std::array<VkImage, 9> Images(uint32_t color_scratch_mask = 0) const noexcept;
     [[nodiscard]] std::array<VkImageSubresourceRange, 9> ImageRanges(
-        u32 color_scratch_mask = 0) const noexcept;
+        uint32_t color_scratch_mask = 0) const noexcept;
 
     [[nodiscard]] bool HasAspectColorBit(size_t index) const noexcept {
         return render_pass_key.color_formats.at(index) != PixelFormat::Invalid &&
@@ -555,24 +587,24 @@ private:
 
     // Framebuffers must be destroyed before the scratch views and images they reference.
     mutable std::array<ScratchColorAttachment, NUM_RT> scratch_color_attachments{};
-    mutable std::vector<std::pair<u32, vk::Framebuffer>> scratch_framebuffers;
-    mutable std::vector<std::pair<u32, VkRenderPass>> scratch_renderpasses;
-    mutable std::vector<std::pair<u32, VkRenderPass>> clear_renderpasses;
+    mutable std::vector<std::pair<uint32_t, vk::Framebuffer>> scratch_framebuffers;
+    mutable std::vector<std::pair<uint32_t, VkRenderPass>> scratch_renderpasses;
+    mutable std::vector<std::pair<uint32_t, VkRenderPass>> clear_renderpasses;
     TextureCacheRuntime* runtime_ptr{};
     std::array<VkImageView, NUM_RT * 2 + 1> framebuffer_attachments{};
-    u32 framebuffer_layers{1};
-    u32 duplicate_color_attachment_mask{};
-    std::array<u32, NUM_RT> color_attachment_alias_masks{};
-    mutable std::array<u32, NUM_RT> warned_color_attachment_aliases{};
-    mutable u32 last_checked_color_write_mask{~u32{0}};
+    uint32_t framebuffer_layers{1};
+    uint32_t duplicate_color_attachment_mask{};
+    std::array<uint32_t, NUM_RT> color_attachment_alias_masks{};
+    mutable std::array<uint32_t, NUM_RT> warned_color_attachment_aliases{};
+    mutable uint32_t last_checked_color_write_mask{~uint32_t{0}};
     RenderPassKey render_pass_key{};
     vk::Framebuffer framebuffer;
     VkRenderPass renderpass{};
     VkExtent2D render_area{};
     VkSampleCountFlagBits samples = VK_SAMPLE_COUNT_1_BIT;
-    u32 num_color_buffers = 0;
-    u32 num_color_attachments = 0;
-    u32 num_images = 0;
+    uint32_t num_color_buffers = 0;
+    uint32_t num_color_attachments = 0;
+    uint32_t num_images = 0;
     std::array<VkImage, 9> images{};
     std::array<VkImageSubresourceRange, 9> image_ranges{};
     std::array<size_t, NUM_RT> rt_map{};

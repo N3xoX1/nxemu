@@ -12,7 +12,6 @@
 #include <optional>
 #include <utility>
 #include <vector>
-#include "yuzu_common/common_types.h"
 
 namespace Core::Memory {
 
@@ -24,8 +23,8 @@ public:
     static constexpr std::size_t MaxLayers = MaxWords * 4;
     struct Word {
         std::uintptr_t mapping{};
-        u32 value{};
-        u64 generation{};
+        uint32_t value{};
+        uint64_t generation{};
     };
     struct RestoreResult {
         std::size_t restored{};
@@ -36,16 +35,16 @@ public:
     // Record complete aligned instructions, even for byte/halfword writes. Preflight
     // all affected words before changing memory and keep the first original value.
     template <typename Read, typename Write>
-    bool Apply(VAddr address, const void* data, u64 size, Read&& read, Write&& write, u32 owner = 0) {
-        if (size == 0 || size > 8 || size - 1 > std::numeric_limits<u64>::max() - address) {
+    bool Apply(uint64_t address, const void* data, uint64_t size, Read&& read, Write&& write, uint32_t owner = 0) {
+        if (size == 0 || size > 8 || size - 1 > std::numeric_limits<uint64_t>::max() - address) {
             return false;
         }
         struct Pending {
-            VAddr address{};
+            uint64_t address{};
             Word before{};
-            u32 after{};
-            u8 offset{};
-            u8 size{};
+            uint32_t after{};
+            uint8_t offset{};
+            uint8_t size{};
             bool fresh{};
             bool new_layer{};
         };
@@ -53,15 +52,15 @@ public:
         std::size_t count = 0;
         std::size_t fresh = 0;
         std::size_t new_layers = 0;
-        const u8* bytes = static_cast<const u8*>(data);
-        for (u64 consumed = 0; consumed < size;) {
-            const VAddr current = address + consumed;
-            const VAddr aligned = current & ~u64{3};
+        const uint8_t* bytes = static_cast<const uint8_t*>(data);
+        for (uint64_t consumed = 0; consumed < size;) {
+            const uint64_t current = address + consumed;
+            const uint64_t aligned = current & ~uint64_t{3};
             const std::optional<Word> before = read(aligned);
             if (!before) {
                 return false;
             }
-            const std::map<VAddr, Entry>::iterator it = words.find(aligned);
+            const std::map<uint64_t, Entry>::iterator it = words.find(aligned);
             if (it != words.end() && (it->second.tainted || it->second.mapping != before->mapping ||
                                       it->second.generation != before->generation ||
                                       it->second.expected != before->value)) {
@@ -70,19 +69,19 @@ public:
                 it->second.tainted = true;
                 return false;
             }
-            u32 after = before->value;
+            uint32_t after = before->value;
             const std::size_t offset = static_cast<std::size_t>(current - aligned);
-            const u64 available = u64{4} - offset;
-            const u64 remaining = size - consumed;
-            const u64 step = available < remaining ? available : remaining;
-            std::memcpy(reinterpret_cast<u8*>(&after) + offset, bytes + consumed, step);
+            const uint64_t available = uint64_t{4} - offset;
+            const uint64_t remaining = size - consumed;
+            const uint64_t step = available < remaining ? available : remaining;
+            std::memcpy(reinterpret_cast<uint8_t*>(&after) + offset, bytes + consumed, step);
             const bool is_fresh = it == words.end();
             if (!is_fresh || after != before->value) {
                 const bool new_layer = is_fresh || FindLayer(it->second, owner) == it->second.layers.end();
                 fresh += is_fresh;
                 new_layers += new_layer;
-                pending[count++] = {aligned, *before, after, static_cast<u8>(offset),
-                                    static_cast<u8>(step), is_fresh, new_layer};
+                pending[count++] = {aligned, *before, after, static_cast<uint8_t>(offset),
+                                    static_cast<uint8_t>(step), is_fresh, new_layer};
             }
             consumed += step;
         }
@@ -126,8 +125,8 @@ public:
             Entry& entry = words.at(p.address);
             entry.expected = p.after;
             Layer& layer = *FindLayer(entry, owner);
-            const u64 stamp = ++write_order;
-            std::array<u8, 4> bytes_after{};
+            const uint64_t stamp = ++write_order;
+            std::array<uint8_t, 4> bytes_after{};
             std::memcpy(bytes_after.data(), &p.after, sizeof(p.after));
             for (size_t byte = p.offset; byte < p.offset + p.size; ++byte) {
                 layer.bytes[byte] = bytes_after[byte];
@@ -139,7 +138,7 @@ public:
 
     template <typename Read, typename Write>
     RestoreResult Restore(Read&& read, Write&& write) {
-        return RestoreOwners([](u32) { return true; }, std::forward<Read>(read),
+        return RestoreOwners([](uint32_t) { return true; }, std::forward<Read>(read),
                              std::forward<Write>(write));
     }
 
@@ -148,8 +147,8 @@ public:
     template <typename Remove, typename Read, typename Write>
     RestoreResult RestoreOwners(Remove&& remove, Read&& read, Write&& write) {
         RestoreResult result{};
-        for (std::map<VAddr, Entry>::iterator it = words.begin(); it != words.end();) {
-            const VAddr address = it->first;
+        for (std::map<uint64_t, Entry>::iterator it = words.begin(); it != words.end();) {
+            const uint64_t address = it->first;
             Entry& entry = it->second;
             if (std::none_of(entry.layers.begin(), entry.layers.end(),
                              [&](const Layer& layer) { return remove(layer.owner); })) {
@@ -157,8 +156,8 @@ public:
                 continue;
             }
 
-            std::array<u8, 4> bytes{};
-            std::array<u64, 4> latest{};
+            std::array<uint8_t, 4> bytes{};
+            std::array<uint64_t, 4> latest{};
             std::memcpy(bytes.data(), &entry.original, sizeof(entry.original));
             const size_t old_count = entry.layers.size();
             std::erase_if(entry.layers, [&](const Layer& layer) { return remove(layer.owner); });
@@ -171,7 +170,7 @@ public:
                     }
                 }
             }
-            u32 replacement{};
+            uint32_t replacement{};
             std::memcpy(&replacement, bytes.data(), sizeof(replacement));
             const std::optional<Word> current = read(address);
             if (entry.tainted || !current || current->mapping != entry.mapping ||
@@ -198,26 +197,26 @@ public:
 
 private:
     struct Layer {
-        u32 owner;
-        std::array<u8, 4> bytes;
-        std::array<u64, 4> order;
+        uint32_t owner;
+        std::array<uint8_t, 4> bytes;
+        std::array<uint64_t, 4> order;
     };
     struct Entry {
         std::uintptr_t mapping;
-        u32 original;
-        u32 expected;
-        u64 generation;
+        uint32_t original;
+        uint32_t expected;
+        uint64_t generation;
         bool tainted;
         std::vector<Layer> layers;
     };
-    static std::vector<Layer>::iterator FindLayer(Entry& entry, u32 owner) {
+    static std::vector<Layer>::iterator FindLayer(Entry& entry, uint32_t owner) {
         return std::find_if(entry.layers.begin(), entry.layers.end(),
                             [owner](const Layer& layer) { return layer.owner == owner; });
     }
 
-    std::map<VAddr, Entry> words;
+    std::map<uint64_t, Entry> words;
     size_t layer_count{};
-    u64 write_order{};
+    uint64_t write_order{};
 };
 
 } // namespace Core::Memory

@@ -29,7 +29,7 @@ Kernel::KEvent* g_bsd_deferral_event{};
 std::mutex g_bsd_deferral_mutex;
 std::condition_variable g_bsd_deferral_cv;
 std::map<const void*, DeferralClock::time_point> g_bsd_poll_deadlines;
-u64 g_bsd_deadline_generation{};
+uint64_t g_bsd_deadline_generation{};
 } // namespace
 
 void SetGuestWirelessEnabled(bool enabled) {
@@ -116,7 +116,7 @@ void LoopProcess(Core::System& system) {
                     g_bsd_poll_deadlines.begin(), g_bsd_poll_deadlines.end(),
                     [](const auto& lhs, const auto& rhs) { return lhs.second < rhs.second; })
                                            ->second;
-                const u64 generation = g_bsd_deadline_generation;
+                const uint64_t generation = g_bsd_deadline_generation;
                 if (g_bsd_deferral_cv.wait_until(lock, next_wake, [&] {
                         return stop_token.stop_requested() ||
                                generation != g_bsd_deadline_generation;

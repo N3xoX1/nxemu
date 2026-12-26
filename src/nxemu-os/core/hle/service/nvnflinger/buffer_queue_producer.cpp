@@ -31,7 +31,7 @@ BufferQueueProducer::~BufferQueueProducer() {
     service_context.CloseEvent(buffer_wait_event);
 }
 
-Status BufferQueueProducer::RequestBuffer(s32 slot, std::shared_ptr<GraphicBuffer>* buf) {
+Status BufferQueueProducer::RequestBuffer(int32_t slot, std::shared_ptr<GraphicBuffer>* buf) {
     LOG_DEBUG(Service_Nvnflinger, "slot {}", slot);
 
     std::scoped_lock lock{core->mutex};
@@ -56,7 +56,7 @@ Status BufferQueueProducer::RequestBuffer(s32 slot, std::shared_ptr<GraphicBuffe
     return Status::NoError;
 }
 
-Status BufferQueueProducer::SetBufferCount(s32 buffer_count) {
+Status BufferQueueProducer::SetBufferCount(int32_t buffer_count) {
     LOG_DEBUG(Service_Nvnflinger, "count = {}", buffer_count);
 
     std::shared_ptr<IConsumerListener> listener;
@@ -76,7 +76,7 @@ Status BufferQueueProducer::SetBufferCount(s32 buffer_count) {
         }
 
         // There must be no dequeued buffers when changing the buffer count.
-        for (s32 s{}; s < BufferQueueDefs::NUM_BUFFER_SLOTS; ++s) {
+        for (int32_t s{}; s < BufferQueueDefs::NUM_BUFFER_SLOTS; ++s) {
             if (slots[s].buffer_state == BufferState::Dequeued) {
                 LOG_ERROR(Service_Nvnflinger, "buffer owned by producer");
                 return Status::BadValue;
@@ -89,7 +89,7 @@ Status BufferQueueProducer::SetBufferCount(s32 buffer_count) {
             return Status::NoError;
         }
 
-        const s32 min_buffer_slots = core->GetMinMaxBufferCountLocked(false);
+        const int32_t min_buffer_slots = core->GetMinMaxBufferCountLocked(false);
         if (buffer_count < min_buffer_slots) {
             LOG_ERROR(Service_Nvnflinger, "requested buffer count {} is less than minimum {}",
                       buffer_count, min_buffer_slots);
@@ -116,7 +116,7 @@ Status BufferQueueProducer::SetBufferCount(s32 buffer_count) {
     return Status::NoError;
 }
 
-Status BufferQueueProducer::WaitForFreeSlotThenRelock(bool async, s32* found, Status* return_flags,
+Status BufferQueueProducer::WaitForFreeSlotThenRelock(bool async, int32_t* found, Status* return_flags,
                                                       std::unique_lock<std::mutex>& lk) const {
     bool try_again = true;
 
@@ -126,7 +126,7 @@ Status BufferQueueProducer::WaitForFreeSlotThenRelock(bool async, s32* found, St
             return Status::NoInit;
         }
 
-        const s32 max_buffer_count = core->GetMaxBufferCountLocked(async);
+        const int32_t max_buffer_count = core->GetMaxBufferCountLocked(async);
         if (async && core->override_max_buffer_count) {
             if (core->override_max_buffer_count < max_buffer_count) {
                 *found = BufferQueueCore::INVALID_BUFFER_SLOT;
@@ -135,7 +135,7 @@ Status BufferQueueProducer::WaitForFreeSlotThenRelock(bool async, s32* found, St
         }
 
         // Free up any buffers that are in slots beyond the max buffer count
-        for (s32 s = max_buffer_count; s < BufferQueueDefs::NUM_BUFFER_SLOTS; ++s) {
+        for (int32_t s = max_buffer_count; s < BufferQueueDefs::NUM_BUFFER_SLOTS; ++s) {
             ASSERT(slots[s].buffer_state == BufferState::Free);
             if (slots[s].graphic_buffer != nullptr && slots[s].buffer_state == BufferState::Free &&
                 !slots[s].is_preallocated) {
@@ -146,9 +146,9 @@ Status BufferQueueProducer::WaitForFreeSlotThenRelock(bool async, s32* found, St
 
         // Look for a free buffer to give to the client
         *found = BufferQueueCore::INVALID_BUFFER_SLOT;
-        s32 dequeued_count{};
-        s32 acquired_count{};
-        for (s32 s{}; s < max_buffer_count; ++s) {
+        int32_t dequeued_count{};
+        int32_t acquired_count{};
+        for (int32_t s{}; s < max_buffer_count; ++s) {
             switch (slots[s].buffer_state) {
             case BufferState::Dequeued:
                 ++dequeued_count;
@@ -181,8 +181,8 @@ Status BufferQueueProducer::WaitForFreeSlotThenRelock(bool async, s32* found, St
         // perform the min undequeued buffers check below
         if (core->buffer_has_been_queued) {
             // Make sure the producer is not trying to dequeue more buffers than allowed
-            const s32 new_undequeued_count = max_buffer_count - (dequeued_count + 1);
-            const s32 min_undequeued_count = core->GetMinUndequeuedBufferCountLocked(async);
+            const int32_t new_undequeued_count = max_buffer_count - (dequeued_count + 1);
+            const int32_t min_undequeued_count = core->GetMinUndequeuedBufferCountLocked(async);
             if (new_undequeued_count < min_undequeued_count) {
                 LOG_ERROR(Service_Nvnflinger,
                           "min undequeued buffer count({}) exceeded (dequeued={} undequeued={})",
@@ -223,8 +223,8 @@ Status BufferQueueProducer::WaitForFreeSlotThenRelock(bool async, s32* found, St
     return Status::NoError;
 }
 
-Status BufferQueueProducer::DequeueBuffer(s32* out_slot, Fence* out_fence, bool async, u32 width,
-                                          u32 height, PixelFormat format, u32 usage) {
+Status BufferQueueProducer::DequeueBuffer(int32_t* out_slot, Fence* out_fence, bool async, uint32_t width,
+                                          uint32_t height, PixelFormat format, uint32_t usage) {
     LOG_DEBUG(Service_Nvnflinger, "async={} w={} h={} format={}, usage={}",
               async ? "true" : "false", width, height, format, usage);
 
@@ -246,7 +246,7 @@ Status BufferQueueProducer::DequeueBuffer(s32* out_slot, Fence* out_fence, bool 
         // Enable the usage bits the consumer requested
         usage |= core->consumer_usage_bit;
 
-        s32 found{};
+        int32_t found{};
         Status status = WaitForFreeSlotThenRelock(async, &found, &return_flags, lock);
         if (status != Status::NoError) {
             return status;
@@ -317,7 +317,7 @@ Status BufferQueueProducer::DequeueBuffer(s32* out_slot, Fence* out_fence, bool 
     return return_flags;
 }
 
-Status BufferQueueProducer::DetachBuffer(s32 slot) {
+Status BufferQueueProducer::DetachBuffer(int32_t slot) {
     LOG_DEBUG(Service_Nvnflinger, "slot {}", slot);
 
     std::scoped_lock lock{core->mutex};
@@ -389,7 +389,7 @@ Status BufferQueueProducer::DetachNextBuffer(std::shared_ptr<GraphicBuffer>* out
     return Status::NoError;
 }
 
-Status BufferQueueProducer::AttachBuffer(s32* out_slot,
+Status BufferQueueProducer::AttachBuffer(int32_t* out_slot,
                                          const std::shared_ptr<GraphicBuffer>& buffer) {
     if (out_slot == nullptr) {
         LOG_ERROR(Service_Nvnflinger, "out_slot must not be nullptr");
@@ -403,7 +403,7 @@ Status BufferQueueProducer::AttachBuffer(s32* out_slot,
     core->WaitWhileAllocatingLocked();
 
     Status return_flags = Status::NoError;
-    s32 found{};
+    int32_t found{};
 
     const auto status = WaitForFreeSlotThenRelock(false, &found, &return_flags, lock);
     if (status != Status::NoError) {
@@ -428,16 +428,16 @@ Status BufferQueueProducer::AttachBuffer(s32* out_slot,
     return return_flags;
 }
 
-Status BufferQueueProducer::QueueBuffer(s32 slot, const QueueBufferInput& input,
+Status BufferQueueProducer::QueueBuffer(int32_t slot, const QueueBufferInput& input,
                                         QueueBufferOutput* output) {
-    s64 timestamp{};
+    int64_t timestamp{};
     bool is_auto_timestamp{};
-    Common::Rectangle<s32> crop;
+    Common::Rectangle<int32_t> crop;
     NativeWindowScalingMode scaling_mode{};
     NativeWindowTransform transform;
-    u32 sticky_transform_{};
+    uint32_t sticky_transform_{};
     bool async{};
-    s32 swap_interval{};
+    int32_t swap_interval{};
     Fence fence{};
 
     input.Deflate(&timestamp, &is_auto_timestamp, &crop, &scaling_mode, &transform,
@@ -457,7 +457,7 @@ Status BufferQueueProducer::QueueBuffer(s32 slot, const QueueBufferInput& input,
 
     std::shared_ptr<IConsumerListener> frame_available_listener;
     std::shared_ptr<IConsumerListener> frame_replaced_listener;
-    s32 callback_ticket{};
+    int32_t callback_ticket{};
     BufferItem item;
 
     {
@@ -468,7 +468,7 @@ Status BufferQueueProducer::QueueBuffer(s32 slot, const QueueBufferInput& input,
             return Status::NoInit;
         }
 
-        const s32 max_buffer_count = core->GetMaxBufferCountLocked(async);
+        const int32_t max_buffer_count = core->GetMaxBufferCountLocked(async);
         if (async && core->override_max_buffer_count) {
             if (core->override_max_buffer_count < max_buffer_count) {
                 LOG_ERROR(Service_Nvnflinger, "async mode is invalid with "
@@ -501,8 +501,8 @@ Status BufferQueueProducer::QueueBuffer(s32 slot, const QueueBufferInput& input,
                   crop.Bottom(), transform, scaling_mode);
 
         const std::shared_ptr<GraphicBuffer>& graphic_buffer(slots[slot].graphic_buffer);
-        Common::Rectangle<s32> buffer_rect(graphic_buffer->Width(), graphic_buffer->Height());
-        Common::Rectangle<s32> cropped_rect;
+        Common::Rectangle<int32_t> buffer_rect(graphic_buffer->Width(), graphic_buffer->Height());
+        Common::Rectangle<int32_t> cropped_rect;
         [[maybe_unused]] const bool unused = crop.Intersect(buffer_rect, &cropped_rect);
 
         if (cropped_rect != crop) {
@@ -522,7 +522,7 @@ Status BufferQueueProducer::QueueBuffer(s32 slot, const QueueBufferInput& input,
         item.transform = transform & ~NativeWindowTransform::InverseDisplay;
         item.transform_to_display_inverse =
             (transform & NativeWindowTransform::InverseDisplay) != NativeWindowTransform::None;
-        item.scaling_mode = static_cast<u32>(scaling_mode);
+        item.scaling_mode = static_cast<uint32_t>(scaling_mode);
         item.timestamp = timestamp;
         item.is_auto_timestamp = is_auto_timestamp;
         item.frame_number = core->frame_counter;
@@ -564,7 +564,7 @@ Status BufferQueueProducer::QueueBuffer(s32 slot, const QueueBufferInput& input,
         core->buffer_has_been_queued = true;
         core->SignalDequeueCondition();
         output->Inflate(core->default_width, core->default_height, core->transform_hint,
-                        static_cast<u32>(core->queue.size()));
+                        static_cast<uint32_t>(core->queue.size()));
 
         // Take a ticket for the callback functions
         callback_ticket = next_callback_ticket++;
@@ -596,7 +596,7 @@ Status BufferQueueProducer::QueueBuffer(s32 slot, const QueueBufferInput& input,
     return Status::NoError;
 }
 
-void BufferQueueProducer::CancelBuffer(s32 slot, const Fence& fence) {
+void BufferQueueProducer::CancelBuffer(int32_t slot, const Fence& fence) {
     LOG_DEBUG(Service_Nvnflinger, "slot {}", slot);
 
     std::scoped_lock lock{core->mutex};
@@ -624,7 +624,7 @@ void BufferQueueProducer::CancelBuffer(s32 slot, const Fence& fence) {
     buffer_wait_event->Signal();
 }
 
-Status BufferQueueProducer::Query(NativeWindow what, s32* out_value) {
+Status BufferQueueProducer::Query(NativeWindow what, int32_t* out_value) {
     std::scoped_lock lock{core->mutex};
 
     if (out_value == nullptr) {
@@ -637,7 +637,7 @@ Status BufferQueueProducer::Query(NativeWindow what, s32* out_value) {
         return Status::NoInit;
     }
 
-    u32 value{};
+    uint32_t value{};
     switch (what) {
     case NativeWindow::Width:
         value = core->default_width;
@@ -646,7 +646,7 @@ Status BufferQueueProducer::Query(NativeWindow what, s32* out_value) {
         value = core->default_height;
         break;
     case NativeWindow::Format:
-        value = static_cast<u32>(core->default_buffer_format);
+        value = static_cast<uint32_t>(core->default_buffer_format);
         break;
     case NativeWindow::MinUndequeedBuffers:
         value = core->GetMinUndequeuedBufferCountLocked(false);
@@ -667,7 +667,7 @@ Status BufferQueueProducer::Query(NativeWindow what, s32* out_value) {
 
     LOG_DEBUG(Service_Nvnflinger, "what = {}, value = {}", what, value);
 
-    *out_value = static_cast<s32>(value);
+    *out_value = static_cast<int32_t>(value);
 
     return Status::NoError;
 }
@@ -709,7 +709,7 @@ Status BufferQueueProducer::Connect(const std::shared_ptr<IProducerListener>& li
     case NativeWindowApi::Camera:
         core->connected_api = api;
         output->Inflate(core->default_width, core->default_height, core->transform_hint,
-                        static_cast<u32>(core->queue.size()));
+                        static_cast<uint32_t>(core->queue.size()));
         core->connected_producer_listener = listener;
         break;
     default:
@@ -776,7 +776,7 @@ Status BufferQueueProducer::Disconnect(NativeWindowApi api) {
     return status;
 }
 
-Status BufferQueueProducer::SetPreallocatedBuffer(s32 slot,
+Status BufferQueueProducer::SetPreallocatedBuffer(int32_t slot,
                                                   const std::shared_ptr<NvGraphicBuffer>& buffer) {
     LOG_DEBUG(Service_Nvnflinger, "slot {}", slot);
 
@@ -808,8 +808,8 @@ Status BufferQueueProducer::SetPreallocatedBuffer(s32 slot,
     return Status::NoError;
 }
 
-void BufferQueueProducer::Transact(u32 code, std::span<const u8> parcel_data,
-                                   std::span<u8> parcel_reply, u32 flags) {
+void BufferQueueProducer::Transact(uint32_t code, std::span<const uint8_t> parcel_data,
+                                   std::span<uint8_t> parcel_reply, uint32_t flags) {
     // Values used by BnGraphicBufferProducer onTransact
     enum class TransactionId {
         RequestBuffer = 1,
@@ -849,7 +849,7 @@ void BufferQueueProducer::Transact(u32 code, std::span<const u8> parcel_data,
         break;
     }
     case TransactionId::SetPreallocatedBuffer: {
-        const auto slot = parcel_in.Read<s32>();
+        const int32_t slot = parcel_in.Read<int32_t>();
         const auto buffer = parcel_in.ReadObject<NvGraphicBuffer>();
 
         status = SetPreallocatedBuffer(slot, buffer);
@@ -857,12 +857,12 @@ void BufferQueueProducer::Transact(u32 code, std::span<const u8> parcel_data,
     }
     case TransactionId::DequeueBuffer: {
         const auto is_async = parcel_in.Read<bool>();
-        const auto width = parcel_in.Read<u32>();
-        const auto height = parcel_in.Read<u32>();
+        const uint32_t width = parcel_in.Read<uint32_t>();
+        const uint32_t height = parcel_in.Read<uint32_t>();
         const auto pixel_format = parcel_in.Read<PixelFormat>();
-        const auto usage = parcel_in.Read<u32>();
+        const uint32_t usage = parcel_in.Read<uint32_t>();
 
-        s32 slot{};
+        int32_t slot{};
         Fence fence{};
 
         status = DequeueBuffer(&slot, &fence, is_async, width, height, pixel_format, usage);
@@ -872,7 +872,7 @@ void BufferQueueProducer::Transact(u32 code, std::span<const u8> parcel_data,
         break;
     }
     case TransactionId::RequestBuffer: {
-        const auto slot = parcel_in.Read<s32>();
+        const int32_t slot = parcel_in.Read<int32_t>();
 
         std::shared_ptr<GraphicBuffer> buf;
 
@@ -882,7 +882,7 @@ void BufferQueueProducer::Transact(u32 code, std::span<const u8> parcel_data,
         break;
     }
     case TransactionId::QueueBuffer: {
-        const auto slot = parcel_in.Read<s32>();
+        const int32_t slot = parcel_in.Read<int32_t>();
 
         QueueBufferInput input{parcel_in};
         QueueBufferOutput output;
@@ -895,7 +895,7 @@ void BufferQueueProducer::Transact(u32 code, std::span<const u8> parcel_data,
     case TransactionId::Query: {
         const auto what = parcel_in.Read<NativeWindow>();
 
-        s32 value{};
+        int32_t value{};
 
         status = Query(what, &value);
 
@@ -903,7 +903,7 @@ void BufferQueueProducer::Transact(u32 code, std::span<const u8> parcel_data,
         break;
     }
     case TransactionId::CancelBuffer: {
-        const auto slot = parcel_in.Read<s32>();
+        const int32_t slot = parcel_in.Read<int32_t>();
         const auto fence = parcel_in.ReadFlattened<Fence>();
 
         CancelBuffer(slot, fence);
@@ -916,13 +916,13 @@ void BufferQueueProducer::Transact(u32 code, std::span<const u8> parcel_data,
         break;
     }
     case TransactionId::DetachBuffer: {
-        const auto slot = parcel_in.Read<s32>();
+        const int32_t slot = parcel_in.Read<int32_t>();
 
         status = DetachBuffer(slot);
         break;
     }
     case TransactionId::SetBufferCount: {
-        const auto buffer_count = parcel_in.Read<s32>();
+        const int32_t buffer_count = parcel_in.Read<int32_t>();
 
         status = SetBufferCount(buffer_count);
         break;
@@ -942,7 +942,7 @@ void BufferQueueProducer::Transact(u32 code, std::span<const u8> parcel_data,
                 std::min(parcel_reply.size(), serialized.size()));
 }
 
-Kernel::KReadableEvent* BufferQueueProducer::GetNativeHandle(u32 type_id) {
+Kernel::KReadableEvent* BufferQueueProducer::GetNativeHandle(uint32_t type_id) {
     return &buffer_wait_event->GetReadableEvent();
 }
 

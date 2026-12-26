@@ -23,6 +23,7 @@
 #include "yuzu_common/nvdata.h"
 #include "common/polyfill_thread.h"
 #include "common/asserts.h"
+#include "yuzu_video_core/address_types.h"
 #include "yuzu_video_core/cdma_pusher.h"
 #include "yuzu_video_core/composite_request.h"
 #include "yuzu_video_core/control/channel_state.h"
@@ -127,7 +128,7 @@ struct GPU::Impl :
     {
         std::scoped_lock shutdown_lock{shutdown_mutex};
         NotifyShutdown();
-        std::map<u32, std::shared_ptr<AsyncCdma>> pushers;
+        std::map<uint32_t, std::shared_ptr<AsyncCdma>> pushers;
         {
             std::scoped_lock lock{cdma_mutex};
             pushers.swap(cdma_pushers);
@@ -145,7 +146,7 @@ struct GPU::Impl :
         sync_request_cv.notify_all();
     }
 
-    std::shared_ptr<Control::ChannelState> CreateChannel(s32 channel_id)
+    std::shared_ptr<Control::ChannelState> CreateChannel(int32_t channel_id)
     {
         std::shared_ptr<Tegra::Control::ChannelState> channel_state = std::make_shared<Tegra::Control::ChannelState>(channel_id);
         channels.emplace(channel_id, channel_state);
@@ -153,13 +154,13 @@ struct GPU::Impl :
         return channel_state;
     }
 
-    void BindChannel(s32 channel_id)
+    void BindChannel(int32_t channel_id)
     {
         if (bound_channel == channel_id)
         {
             return;
         }
-        std::unordered_map<s32, std::shared_ptr<Tegra::Control::ChannelState>>::iterator it = channels.find(channel_id);
+        std::unordered_map<int32_t, std::shared_ptr<Tegra::Control::ChannelState>>::iterator it = channels.find(channel_id);
         ASSERT(it != channels.end());
         bound_channel = channel_id;
         current_channel = it->second.get();
@@ -256,7 +257,7 @@ struct GPU::Impl :
     void FlushAllToGuest()
     {
         host1x.MemoryManager().ForEachMappedDeviceRange(
-            [this](DAddr addr, u64 size) { rasterizer->FlushRegion(addr, size); });
+            [this](DAddr addr, uint64_t size) { rasterizer->FlushRegion(addr, size); });
     }
 
     std::vector<std::shared_ptr<Control::ChannelState>> ChannelStates()
@@ -439,13 +440,13 @@ struct GPU::Impl :
     }
 
     /// Push GPU command entries to be processed
-    void PushGPUEntries(s32 channel, Tegra::CommandList && entries)
+    void PushGPUEntries(int32_t channel, Tegra::CommandList && entries)
     {
         gpu_thread.SubmitList(channel, std::move(entries));
     }
 
     /// Push GPU command buffer entries to be processed
-    void PushCommandBuffer(u32 id, Tegra::ChCommandHeaderList & entries, std::shared_ptr<void> resources)
+    void PushCommandBuffer(uint32_t id, Tegra::ChCommandHeaderList & entries, std::shared_ptr<void> resources)
     {
         if (!use_nvdec)
         {
@@ -464,12 +465,12 @@ struct GPU::Impl :
     }
 
     /// Frees the CDMAPusher instance to free up resources
-    void ClearCdmaInstance(u32 id)
+    void ClearCdmaInstance(uint32_t id)
     {
         std::shared_ptr<AsyncCdma> worker;
         {
             std::scoped_lock lock{cdma_mutex};
-            std::map<u32, std::shared_ptr<AsyncCdma>>::iterator found = cdma_pushers.find(id);
+            std::map<uint32_t, std::shared_ptr<AsyncCdma>>::iterator found = cdma_pushers.find(id);
             if (found == cdma_pushers.end()) return;
             worker = std::move(found->second);
             cdma_pushers.erase(found);
@@ -506,7 +507,7 @@ struct GPU::Impl :
     // reports every write the guest can have synchronized with. The cache state is only
     // current in GPU thread order: inspect it there, or here once the GPU thread has
     // executed every submitted command.
-    bool SynchronizeSharedPage(DAddr addr, u64 size)
+    bool SynchronizeSharedPage(DAddr addr, uint64_t size)
     {
         // Keeping the host page closed is always safe: a later access to this guest memory
         // itself still downloads it.
@@ -542,7 +543,7 @@ struct GPU::Impl :
         return deferred;
     }
 
-    bool AwaitPendingResult(DAddr addr, u64 size, bool kick)
+    bool AwaitPendingResult(DAddr addr, uint64_t size, bool kick)
     {
         if (!rasterizer->HasPendingResult(addr, size))
         {
@@ -559,7 +560,7 @@ struct GPU::Impl :
         return true;
     }
 
-    void OnNativeCPURead(DAddr addr, u64 size)
+    void OnNativeCPURead(DAddr addr, uint64_t size)
     {
         static const bool profile = std::getenv("NXEMU_NCE_READBACK_PROFILE") != nullptr;
         using Clock = std::chrono::steady_clock;
@@ -577,7 +578,7 @@ struct GPU::Impl :
         gpu_thread.TickGPU();
         WaitForSyncOperation(fence);
         if (profile) {
-            static thread_local u64 calls{}, bytes{};
+            static thread_local uint64_t calls{}, bytes{};
             static thread_local double wait_ms{};
             static thread_local Clock::time_point reported = Clock::now();
             const Clock::time_point now = Clock::now();
@@ -712,9 +713,9 @@ struct GPU::Impl :
     }
 #endif
 
-    std::vector<u8> GetAppletCaptureBuffer()
+    std::vector<uint8_t> GetAppletCaptureBuffer()
     {
-        std::vector<u8> out;
+        std::vector<uint8_t> out;
 
         const uint64_t wait_fence = RequestSyncOperation([&] { out = renderer->GetAppletCaptureBuffer(); });
         gpu_thread.TickGPU();
@@ -744,18 +745,18 @@ struct GPU::Impl :
 
     std::mutex shutdown_mutex;
     std::mutex cdma_mutex;
-    std::map<u32, std::shared_ptr<AsyncCdma>> cdma_pushers;
+    std::map<uint32_t, std::shared_ptr<AsyncCdma>> cdma_pushers;
     const bool use_nvdec;
 
-    s32 new_channel_id{1};
+    int32_t new_channel_id{1};
     /// Shader build notifier
     std::unique_ptr<VideoCore::ShaderNotify> shader_notify;
     /// When true, we are about to shut down emulation session, so terminate outstanding tasks
     std::atomic_bool shutting_down{};
 
-    std::array<std::atomic<u32>, Service::Nvidia::MaxSyncPoints> syncpoints{};
+    std::array<std::atomic<uint32_t>, Service::Nvidia::MaxSyncPoints> syncpoints{};
 
-    std::array<std::list<u32>, Service::Nvidia::MaxSyncPoints> syncpt_interrupts;
+    std::array<std::list<uint32_t>, Service::Nvidia::MaxSyncPoints> syncpt_interrupts;
 
     std::mutex sync_mutex;
     std::mutex device_mutex;
@@ -773,9 +774,9 @@ struct GPU::Impl :
     std::optional<bool> signal_fences_at_decode;
 
     std::unique_ptr<Tegra::Control::Scheduler> scheduler;
-    std::unordered_map<s32, std::shared_ptr<Tegra::Control::ChannelState>> channels;
+    std::unordered_map<int32_t, std::shared_ptr<Tegra::Control::ChannelState>> channels;
     Tegra::Control::ChannelState * current_channel;
-    s32 bound_channel{-1};
+    int32_t bound_channel{-1};
 
     // Destroy the renderer before channels and scheduler: its shutdown flushes and cache
     // destructors still use their engines.
@@ -818,7 +819,7 @@ void GPU::InitChannel(Control::ChannelState & to_init, uint64_t program_id)
     impl->InitChannel(to_init, program_id);
 }
 
-void GPU::BindChannel(s32 channel_id)
+void GPU::BindChannel(int32_t channel_id)
 {
     impl->BindChannel(channel_id);
 }
@@ -972,7 +973,7 @@ void GPU::SetFrameCompleteHook(std::function<void(std::chrono::nanoseconds)> hoo
 }
 #endif
 
-std::vector<u8> GPU::GetAppletCaptureBuffer()
+std::vector<uint8_t> GPU::GetAppletCaptureBuffer()
 {
     return impl->GetAppletCaptureBuffer();
 }
@@ -1040,32 +1041,32 @@ VideoCommon::GPUThread::BackQueue& GPU::BackQueue() {
     return impl->gpu_thread.Back();
 }
 
-void GPU::PushGPUEntries(s32 channel, Tegra::CommandList && entries)
+void GPU::PushGPUEntries(int32_t channel, Tegra::CommandList && entries)
 {
     impl->PushGPUEntries(channel, std::move(entries));
 }
 
-void GPU::PushCommandBuffer(u32 id, Tegra::ChCommandHeaderList & entries, std::shared_ptr<void> resources)
+void GPU::PushCommandBuffer(uint32_t id, Tegra::ChCommandHeaderList & entries, std::shared_ptr<void> resources)
 {
     impl->PushCommandBuffer(id, entries, std::move(resources));
 }
 
-void GPU::ClearCdmaInstance(u32 id)
+void GPU::ClearCdmaInstance(uint32_t id)
 {
     impl->ClearCdmaInstance(id);
 }
 
-RasterizerDownloadArea GPU::OnCPURead(PAddr addr, uint64_t size)
+RasterizerDownloadArea GPU::OnCPURead(DAddr addr, uint64_t size)
 {
     return impl->OnCPURead(addr, size);
 }
 
-bool GPU::AwaitPendingResult(DAddr addr, u64 size, bool kick)
+bool GPU::AwaitPendingResult(DAddr addr, uint64_t size, bool kick)
 {
     return impl->AwaitPendingResult(addr, size, kick);
 }
 
-void GPU::WaitPendingResults(DAddr addr, u64 size)
+void GPU::WaitPendingResults(DAddr addr, uint64_t size)
 {
     // Bounded: the GPU thread can be blocked on a semaphore this CPU core releases,
     // or a backend's inline wait may hit its timeout if the host GPU stalls.
@@ -1095,14 +1096,14 @@ bool GPU::HasReadCachedProtectedDownloads() const
     return impl->rasterizer->HasReadCachedProtectedDownloads();
 }
 
-void GPU::WaitProtectedBufferDownloads(DAddr addr, u64 size)
+void GPU::WaitProtectedBufferDownloads(DAddr addr, uint64_t size)
 {
     // Unbounded: the fencing thread publishes a committed download once the host GPU reaches its
     // fence, which was submitted with it, so the wait never depends on this core
     impl->rasterizer->WaitProtectedBufferDownloads(addr, size);
 }
 
-bool GPU::OnNativeCPURead(DAddr addr, u64 size, bool shared_page)
+bool GPU::OnNativeCPURead(DAddr addr, uint64_t size, bool shared_page)
 {
     if (shared_page)
     {
