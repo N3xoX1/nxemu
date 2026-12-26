@@ -281,6 +281,48 @@ void Benchmark(bool track) {
         }
     }
 }
+// A range freed and mapped again every frame keeps its device addresses.
+void RecycleTests() {
+    NullableMemory memory;
+    Tegra::MaxwellDeviceMemoryManager device{memory};
+    constexpr size_t Size = 0x180000;
+    DAddr previous = device.Allocate(Size);
+    const DAddr lowest = previous;
+    DAddr highest = previous;
+    for (int frame = 0; frame < 1000; ++frame) {
+        // The next frame's range can come before the free
+        const DAddr next = device.Allocate(Size);
+        Check(next != 0 && next != previous, "a range in use was allocated again");
+        device.Free(previous, Size);
+        previous = next;
+        highest = std::max(highest, next);
+    }
+    Check(highest - lowest <= 2 * Size, "ranges mapped again every frame climb");
+    const DAddr other = device.Allocate(0x20000);
+    Check(other + 0x20000 <= lowest || other >= highest + Size, "ranges overlap");
+    device.Free(previous, Size);
+    Check(device.Allocate(Size) == previous, "a freed range was not reused");
+
+    // Fixed ranges and a full space get the freed blocks back
+    device.Free(previous, Size);
+    device.AllocateFixed(previous, Size);
+    Check(device.Allocate(Size) != previous, "a fixed range was allocated again");
+    constexpr size_t Block = size_t{256} << 20;
+    std::vector<DAddr> blocks;
+    while (const DAddr block = device.Allocate(Block)) {
+        blocks.push_back(block);
+    }
+    std::ranges::sort(blocks);
+    Check(std::ranges::adjacent_find(blocks, [](DAddr a, DAddr b) { return b - a < Block; }) ==
+              blocks.end(),
+          "blocks overlap");
+    const auto next_to = std::ranges::adjacent_find(
+        blocks, [](DAddr a, DAddr b) { return b - a == Block; });
+    Check(next_to != blocks.end(), "no blocks side by side");
+    device.Free(next_to[0], Block);
+    device.Free(next_to[1], Block);
+    Check(device.Allocate(2 * Block) == next_to[0], "freed blocks were kept in a full space");
+}
 int main(int argc, char **argv) {
     try {
         if (argc > 1 && std::string_view(argv[1]) == "--benchmark")
@@ -292,6 +334,7 @@ int main(int argc, char **argv) {
         else {
             Tests();
             LargeTests();
+            RecycleTests();
         }
         return 0;
     } catch (const std::exception &e) {

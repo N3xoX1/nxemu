@@ -939,6 +939,15 @@ target_link_libraries(test_mapping_continuity PRIVATE nxemu_test_support
     fmt bc_decoder stb_dxt)
 nxemu_unit_test(test_mapping_continuity)
 
+add_executable(test_range_containers range_containers/ranges.cpp)
+target_include_directories(test_range_containers PRIVATE "${CMAKE_SOURCE_DIR}/src"
+    "${CMAKE_SOURCE_DIR}/external/boost")
+if(NOT MSVC)
+    target_compile_options(test_range_containers PRIVATE -O1 -fsanitize=address,undefined -fno-omit-frame-pointer)
+    target_link_options(test_range_containers PRIVATE -fsanitize=address,undefined)
+endif()
+nxemu_unit_test(test_range_containers)
+
 add_executable(test_lot5_buffer_transfers lot5_buffer_transfers/lot5_buffer_transfers.cpp)
 target_include_directories(test_lot5_buffer_transfers PRIVATE "${CMAKE_SOURCE_DIR}/src"
     "${CMAKE_SOURCE_DIR}/src/yuzu_video_core" "${CMAKE_SOURCE_DIR}/external/fmt/include"
