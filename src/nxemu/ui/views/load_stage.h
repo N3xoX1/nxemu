@@ -9,4 +9,6 @@ enum class LoadStage
     ReadProfile = 3,
     ImportProfile = 4,
     BuildProfile = 5,
+    SearchGame = 6,
+    BuildGame = 7,
 };

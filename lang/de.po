@@ -2457,6 +2457,14 @@ msgid "Compiling imported shaders"
 msgstr "Importierte Shader werden kompiliert"
 
 #: src/nxemu/ui/views/loading_screen.cpp
+msgid "Looking for shaders in the game"
+msgstr "Shader im Spiel werden gesucht"
+
+#: src/nxemu/ui/views/loading_screen.cpp
+msgid "Compiling the game's shaders"
+msgstr "Shader des Spiels werden kompiliert"
+
+#: src/nxemu/ui/views/loading_screen.cpp
 #: src/nxemu/ui/views/main_window.cpp
 msgid "Preparing shaders"
 msgstr "Shader werden vorbereitet"

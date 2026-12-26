@@ -33,6 +33,10 @@ std::string ProgramIdentity(std::string_view code);
 std::string ProgramKey(std::string_view code);
 // The shader hash a decoded model gives a program key.
 uint64_t ProgramKeyHash(std::string_view key);
+// The hash the shader cache names a program by.
+uint64_t ProgramHash(std::string_view code);
+// An environment of a profile model with its program, as the shader cache stores it.
+SharedShaderBytes EnvironmentBytes(const JsonValue & environment, std::shared_ptr<const std::string> program);
 std::vector<Recipe> ReadCompact(std::string_view payload, const std::filesystem::path & root,
                                 uint64_t title_id, size_t * unresolved_count, Timing::Metrics * timings,
                                 const ResourceProgress & progress = {}, ImportReport* report = nullptr, std::string_view target_context = {}, const std::set<std::string>* existing_recipes = nullptr,

@@ -1807,7 +1807,7 @@ void PipelineCache::LoadDiskResources(uint64_t title_id, std::stop_token stop_lo
     const bool modded = content_identity != game_context;
     recording_enabled = !capture_context.empty() && !modded && videoSettings.record_shader_recipes;
     const std::filesystem::path imported_store = base_dir / "metal-imported.nxc";
-    if (import) {
+    if (import && !import->file.empty()) {
         ImportProfile(imported_store, base_dir, title_id, content_identity, game_path, game_context,
                       stop_loading, callback, *import);
         if (import->import_only) {

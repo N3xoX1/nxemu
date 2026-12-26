@@ -2,11 +2,11 @@
 #pragma once
 #include "nxemu-module-spec/base.h"
 #include "yuzu_video_core/shader_profile_export.h"
+#include "yuzu_video_core/shader_profile_identity.h"
 #include "yuzu_video_core/shader_profile.h"
 #include <map>
 #include <functional>
 #include <set>
-nxinterface ISystemloader;
 
 namespace VideoCommon::ShaderProfile
 {
@@ -19,6 +19,7 @@ ProgramMap FindActiveRomfsPrograms(ISystemloader& loader, uint64_t title_id,
                                    const ResourceProgress& progress);
 // Offline plaintext-container backend. Virtual BKTR ranges are resolved to
 // verified physical spans; GPU addresses are never used as file offsets.
+// Programs whose "references" the caller filled are not searched for.
 void Discover(const ExportOptions & options, JsonValue & profile,
               const std::map<std::string, std::string> & codes, ExportReport & report);
 // After an import: where the imported file found each program (code digest -> locator, as the
@@ -31,16 +32,53 @@ void SeedDiscoveryIndex(const std::filesystem::path & index, const std::map<std:
 struct HarvestedProgram
 {
     std::string code, control, origin, constants;
+    std::string reference; // Harvest::ReferenceKey
     uint8_t platform{}, stage{};
+    uint64_t copies{}; // in the files, or materials of a library that use it
+    // Where the code is, as a profile names it; null when only Discover may find it (bytes under
+    // more than one compression, or one no locator knows).
+    JsonValue locator;
 };
 struct HarvestReport
 {
     std::map<std::string, HarvestedProgram> programs;
     std::set<std::vector<std::string>> groups; // program keys drawn together, in stage order
+    std::set<std::string> alone; // Harvest::Scan::alone
+    // For a fragment program of these, the vertex programs it is likely drawn with, with how many
+    // are likelier (PairPrograms).
+    std::map<std::string, std::map<std::string, size_t>> neighbours;
+    // Every Harvest::ReferenceKey seen, to its program: one program can have several.
+    std::map<std::string, std::string> references;
+    std::map<std::string, uint64_t> formats; // containers read, by kind
     uint64_t files{}, read_bytes{}, decoded_bytes{}, containers{}, occurrences{}, by_content{};
+    uint64_t debug_groups{}; // left out of groups: Harvest::Scan::debug_groups
     std::vector<std::string> errors;
 };
-// leaf, when set, also sees every searched resource (decoded, out of its archives) with its origin.
+// leaf, when set, also sees every searched resource (decoded, out of its archives) with its origin,
+// one at a time.
 HarvestReport HarvestPrograms(const ExportOptions & options,
                               const std::function<void(std::string_view, const std::string &)> & leaf = {});
+// The files of the game being started, as the loader has them open: the update the player chose,
+// whatever holds it. base is null when the game is not identified (RomFS mods, unknown dumps).
+struct ActiveGameFiles
+{
+    InterfacePtr<IFileSysNCA> base, update;
+};
+ActiveGameFiles OpenActiveGameFiles(ISystemloader & loader, uint64_t title_id);
+// The same search in them. The programs have no locator. progress(bytes searched, bytes) is called
+// from several threads, one at a time; returning false stops the search, which then throws. While
+// `playing`, the reads leave the loader to the game.
+HarvestReport HarvestPrograms(const ActiveGameFiles & files, uint64_t title_id, const ResourceProgress & progress, const std::atomic<bool> * playing = nullptr);
+// The same search in files given one by one, such as those of an extracted game.
+struct LooseFile
+{
+    std::string name;
+    uint64_t size{};
+    std::function<std::string(uint64_t offset, uint64_t size)> read; // from any thread
+};
+struct LooseFiles
+{
+    std::vector<LooseFile> executables, romfs;
+};
+HarvestReport HarvestPrograms(const LooseFiles & files, const ResourceProgress & progress = {});
 } // namespace VideoCommon::ShaderProfile

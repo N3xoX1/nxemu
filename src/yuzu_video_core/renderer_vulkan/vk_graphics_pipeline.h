@@ -164,7 +164,8 @@ public:
         PipelineStatistics* pipeline_statistics, RenderPassCache& render_pass_cache,
         const GraphicsPipelineCacheKey& key, std::array<vk::ShaderModule, NUM_STAGES> stages,
         const std::array<const Shader::Info*, NUM_STAGES>& infos, bool rasterizes_lines,
-        std::unique_ptr<VtgPipelineInfo> vtg_info = nullptr, bool urgent_build = false);
+        std::unique_ptr<VtgPipelineInfo> vtg_info = nullptr, bool urgent_build = false,
+        NativePipelineBuildQueue* inline_limit = nullptr);
     ~GraphicsPipeline();
 
     GraphicsPipeline& operator=(GraphicsPipeline&&) noexcept = delete;

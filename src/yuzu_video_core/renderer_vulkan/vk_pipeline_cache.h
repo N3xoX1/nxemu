@@ -37,6 +37,7 @@
 #include "yuzu_video_core/renderer_vulkan/vk_graphics_pipeline.h"
 #include "yuzu_video_core/renderer_vulkan/vk_texture_cache.h"
 #include "yuzu_video_core/shader_cache.h"
+#include "yuzu_video_core/shader_profile_prebuild.h"
 #include "yuzu_video_core/pipeline_cache_store.h"
 
 namespace Core {
@@ -228,7 +229,7 @@ private:
         ShaderPools& pools, const GraphicsPipelineCacheKey& key,
         std::span<Shader::Environment* const> envs, PipelineStatistics* statistics,
         bool build_in_parallel, const std::function<bool()>* skip_build = nullptr,
-        bool is_numeric_variant = false);
+        vk::PipelineCache* driver_cache = nullptr, bool is_numeric_variant = false);
 
     std::unique_ptr<GraphicsPipeline> BuildGraphicsNumericVariant(
         const GraphicsPipelineCacheKey& key);
@@ -242,12 +243,13 @@ private:
                                                            Shader::Environment& env,
                                                            PipelineStatistics* statistics,
                                                            bool build_in_parallel,
-                                                           bool is_numeric_variant = false);
+                                                           vk::PipelineCache* driver_cache = nullptr, bool is_numeric_variant = false);
 
     std::unique_ptr<ComputePipeline> BuildComputeNumericVariant(
         const ComputePipelineCacheKey& key, const VideoCommon::IR::ComputeCommand& command);
 
-    void SerializeVulkanPipelineCache(const std::filesystem::path& filename,
+    /// Returns whether the file now holds what the cache does
+    bool SerializeVulkanPipelineCache(const std::filesystem::path& filename,
                                       const vk::PipelineCache& pipeline_cache, uint32_t cache_version);
 
     vk::PipelineCache LoadVulkanPipelineCache(const std::filesystem::path& filename,
@@ -272,6 +274,9 @@ private:
     bool wait_for_current_draw{};
     bool current_draw_indirect{};
     bool use_vulkan_pipeline_cache{};
+    /// The driver has a disk cache of its own. The pipelines built ahead are left to it: in ours,
+    /// they would take 500 MB of memory and 2 s of each start in Tears of the Kingdom.
+    bool driver_keeps_pipelines{};
 
     GraphicsPipelineCacheKey graphics_key{};
     /// graphics_key.state before MaskUnusedState
@@ -347,6 +352,7 @@ private:
 
     std::filesystem::path vulkan_pipeline_cache_filename;
     vk::PipelineCache vulkan_pipeline_cache;
+    vk::PipelineCache no_pipeline_cache; // always empty
 
     // Disk-cache loading only; runtime translation and native builds use runtime_builds.
     Common::ThreadWorker workers;
@@ -368,6 +374,13 @@ private:
     NativePipelineBuildQueue runtime_builds;
     struct ProgressiveWarmup;
     std::unique_ptr<ProgressiveWarmup> progressive_warmup;
+
+    /// The limit pipelines built ahead must keep to; null when the driver takes several at a time
+    NativePipelineBuildQueue* SerialBuildLimit();
+
+    /// Compiles a recipe for what the driver keeps of it, and drops the pipeline.
+    VideoCommon::ShaderProfile::Built BuildAndDrop(const VideoCommon::ShaderProfile::Recipe& recipe);
+    std::unique_ptr<VideoCommon::ShaderProfile::StaticPrebuild> game_shaders;
 };
 
 } // namespace Vulkan

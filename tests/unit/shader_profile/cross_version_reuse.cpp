@@ -184,6 +184,8 @@ int main()try {
         auto absolute=std::make_shared<std::vector<u64>>(16,918);(*absolute)[1]=opcode;
         Check(!programs.CanRebase(absolute,Shader::Stage::Compute,0,256));
     }
+    std::shared_ptr<std::vector<u64>> vote=std::make_shared<std::vector<u64>>(16,918);(*vote)[1]=0x50d8e38000070001ULL;
+    Check(programs.CanRebase(vote,Shader::Stage::Compute,0,256));
     auto relocated=Live{};relocated.Start(256);
     Check(!proof.Matches(relocated));Check(proof.Matches(relocated,true));++cases;
     auto identical=std::make_shared<const std::vector<u64>>(*original);

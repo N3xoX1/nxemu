@@ -1,12 +1,16 @@
 #include "video_manager.h"
 #include "video_settings.h"
 #include <memory>
+#include <nxemu-video/version.h>
 #include <stdio.h>
 #include <yuzu_common/module_setup.h>
 
 std::unique_ptr<VideoManager> g_videoManager;
 IModuleNotification * g_notify = nullptr;
 IModuleSettings * g_settings = nullptr;
+extern const char * const g_videoVersion = VER_FILE_VERSION_STR;
+// Changes only with the code that makes the shaders; with every version where it is not known.
+extern const char * const g_shaderRevision = SHADER_REVISION[0] != 0 && GIT_DIRTY[0] == 0 ? SHADER_REVISION : VER_FILE_VERSION_STR;
 
 /*
 Function: GetModuleInfo

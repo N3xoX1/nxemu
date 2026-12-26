@@ -20,16 +20,15 @@
 #include <vector>
 #include "bfres_layouts.h"
 #include "common/json.h"
-#include "yuzu_shader_recompiler/environment.h"
 #include "yuzu_shader_recompiler/frontend/maxwell/control_flow.h"
 #include "yuzu_shader_recompiler/frontend/maxwell/translate_program.h"
-#include "yuzu_shader_recompiler/host_translate_info.h"
 #include "yuzu_shader_recompiler/object_pool.h"
 #include "yuzu_video_core/shader_profile_codec.h"
 #include "yuzu_video_core/shader_profile_compact.h"
 #include "yuzu_video_core/shader_profile_discovery.h"
 #include "yuzu_video_core/shader_profile_export.h"
 #include "yuzu_video_core/shader_profile_harvest.h"
+#include "yuzu_video_core/shader_profile_program.h"
 #include "yuzu_video_core/renderer_vulkan/fixed_pipeline_state.h"
 
 using namespace VideoCommon;
@@ -53,127 +52,6 @@ T Mode(const std::map<T, size_t>& counts, T fallback) {
     return best;
 }
 
-// Runs unchanged at another start address of the same alignment mod 32: no absolute jump or PC
-// read outside scheduling words (the check the first draw makes, CanRebase, is stricter).
-bool Relocatable(std::string_view code, uint32_t start) {
-    for (size_t i = 10; i * 8 + 8 <= code.size(); ++i) {
-        if ((start + i * 8) % 32 == 0) continue;
-        uint64_t word;
-        std::memcpy(&word, code.data() + i * 8, 8);
-        const auto opcode = word >> 52;
-        if (opcode == 0xe20 || opcode == 0xe21 || opcode == 0xe22 || opcode == 0x50d) return false;
-    }
-    return true;
-}
-
-// Answers a translation from the game files and records what it asked.
-class StaticEnvironment final : public Shader::Environment {
-public:
-    StaticEnvironment(std::string_view code_, Shader::Stage stage_, uint32_t start, std::string_view constants_, uint32_t bank_,
-                      uint32_t viewport_, Shader::TextureType type_)
-        : code{code_}, constants{constants_}, bank{bank_}, viewport{viewport_}, type{type_} {
-        stage = stage_;
-        start_address = start;
-        is_proprietary_driver = bank == 2;
-        if (stage != Shader::Stage::Compute) {
-            if (code.size() < sizeof(sph)) throw std::runtime_error("program shorter than its header");
-            std::memcpy(&sph, code.data(), sizeof(sph));
-        }
-        const uint64_t local = sph.LocalMemorySize() + sph.common3.shader_local_memory_crs_size;
-        if (local > UINT32_MAX) throw std::runtime_error("local memory");
-        local_memory = static_cast<uint32_t>(local);
-    }
-    uint64_t ReadInstruction(uint32_t address) override {
-        if (address < start_address || address - start_address + 8 > code.size())
-            throw std::runtime_error("read outside the program");
-        uint64_t word;
-        std::memcpy(&word, code.data() + (address - start_address), 8);
-        return word;
-    }
-    uint32_t ReadCbufValue(uint32_t index, uint32_t offset) override {
-        const uint64_t key = (uint64_t{index} << 32) | offset;
-        uint32_t value{};
-        if (index == bank) {
-            // A texture handle: made up from its slot, so that each slot names its own texture.
-            if (!in_query) throw std::runtime_error("texture bank read outside a texture query");
-            value = (offset / 4 + 1) & 0xfffff;
-        } else if (index == 1) {
-            if (offset % 4 || offset + 4 > constants.size()) throw std::runtime_error("constant outside the program's own");
-            std::memcpy(&value, constants.data() + offset, 4);
-        } else {
-            throw std::runtime_error("constant bank " + std::to_string(index));
-        }
-        cbuf_values[key] = value;
-        return value;
-    }
-    uint32_t ReadTextureQuery(const Shader::TextureHandleSource& source, Shader::TextureQueryKind kind) override {
-        in_query = true;
-        try {
-            const auto answer = Shader::Environment::ReadTextureQuery(source, kind);
-            in_query = false;
-            return answer;
-        } catch (...) {
-            in_query = false;
-            throw;
-        }
-    }
-    Shader::TextureType ReadTextureType(uint32_t handle) override {
-        texture_types[handle] = type;
-        return type;
-    }
-    Shader::TexturePixelFormat ReadTexturePixelFormat(uint32_t) override {
-        throw std::runtime_error("image format");
-    }
-    bool IsTexturePixelFormatInteger(uint32_t handle) override {
-        return static_cast<uint32_t>(ReadTexturePixelFormat(handle)) != 0;
-    }
-    uint32_t ReadViewportTransformState() override { return viewport; }
-    uint32_t TextureBoundBuffer() const override { return bank; }
-    uint32_t LocalMemorySize() const override { return local_memory; }
-    uint32_t SharedMemorySize() const override { return 0; }
-    std::array<uint32_t, 3> WorkgroupSize() const override { return {}; }
-    bool HasHLEMacroState() const override { return false; }
-    std::optional<Shader::ReplaceConstant> GetReplaceConstBuffer(uint32_t, uint32_t) override { return std::nullopt; }
-    void Dump(uint64_t, uint64_t) override {}
-
-    // The environment as a profile model holds it.
-    JsonValue Model(const std::string& key) const {
-        JsonValue env;
-        env["cbuf_replacements"] = JsonValue(JsonValueType::Array);
-        env["cbuf_values"] = JsonValue(JsonValueType::Array);
-        for (const auto& [k, v] : cbuf_values) {
-            JsonValue pair(JsonValueType::Array);
-            pair.Append(JsonValue(std::to_string(k)));
-            pair.Append(JsonValue(v));
-            env["cbuf_values"].Append(std::move(pair));
-        }
-        env["guest_read_highest"] = static_cast<uint32_t>(start_address + code.size() - 8);
-        env["guest_read_lowest"] = start_address;
-        env["guest_start_address"] = start_address;
-        env["local_memory_size"] = local_memory;
-        env["shader"] = key;
-        env["stage"] = static_cast<uint32_t>(stage);
-        env["texture_bound"] = bank;
-        env["texture_pixel_formats"] = JsonValue(JsonValueType::Array);
-        env["texture_types"] = JsonValue(JsonValueType::Array);
-        for (const auto& [h, t] : texture_types) {
-            JsonValue pair(JsonValueType::Array);
-            pair.Append(JsonValue(h));
-            pair.Append(JsonValue(static_cast<uint32_t>(t)));
-            env["texture_types"].Append(std::move(pair));
-        }
-        env["viewport_transform_state"] = viewport;
-        return env;
-    }
-
-private:
-    std::string_view code, constants;
-    uint32_t bank, viewport, local_memory{};
-    Shader::TextureType type;
-    bool in_query{};
-    std::map<uint64_t, uint32_t> cbuf_values;
-    std::map<uint32_t, Shader::TextureType> texture_types;
-};
 } // namespace
 
 // basepack <game folder> <base> <update|-> <title> <session.nxshader> <output.nxshader>
@@ -236,13 +114,7 @@ int BasePack(int argc, char** argv) {
               << ", texture type " << static_cast<uint32_t>(type) << '\n';
     std::cout << "harvest: " << harvest.programs.size() << " programs, " << harvest.groups.size() << " program sets\n";
 
-    Shader::HostTranslateInfo host{};
-    host.support_float64 = host.support_float16 = host.support_int64 = true;
-    host.support_snorm_render_buffer = host.support_viewport_index_layer = true;
-    host.min_ssbo_alignment = 16;
-    host.support_geometry_shader_passthrough = host.support_conditional_barrier = true;
-    host.max_storage_images_per_stage = 8;
-    host.support_null_descriptor = host.support_separate_sampler = true;
+    const Shader::HostTranslateInfo host = StaticProgram::Host();
 
     std::map<std::string, size_t> outcome;
     std::map<std::string, std::optional<std::string>> made;  // program -> environment id, or none
@@ -259,12 +131,12 @@ int BasePack(int argc, char** argv) {
         auto& result = made[key];
         const auto stage = static_cast<Shader::Stage>(program.stage - 1);
         const uint32_t start = 0x100000 + start32;
-        if (!Relocatable(program.code, start)) {
+        if (!StaticProgram::Relocatable(program.code, start)) {
             ++outcome["program not relocatable"];
             return result;
         }
         try {
-            StaticEnvironment env(program.code, stage, start, program.constants, bank, viewport, type);
+            StaticProgram::Environment env(program.code, stage, start, program.constants, bank, viewport, type);
             Shader::ObjectPool<Shader::Maxwell::Flow::Block> flow_blocks;
             Shader::ObjectPool<Shader::IR::Inst> insts;
             Shader::ObjectPool<Shader::IR::Block> blocks;
@@ -275,6 +147,7 @@ int BasePack(int argc, char** argv) {
             profile["environments"][id] = std::move(model);
             profile["shaders"][key]["size"] = static_cast<uint32_t>(program.code.size());
             profile["shaders"][key]["references"] = JsonValue(JsonValueType::Array);
+            if (const JsonValue& locator = program.locator; !locator.isNull()) profile["shaders"][key]["references"].Append(locator);
             codes.emplace(key, program.code);
             ++outcome["environment made from the files"];
             result = id;
