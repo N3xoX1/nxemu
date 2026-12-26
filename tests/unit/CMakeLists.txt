@@ -329,6 +329,23 @@ target_include_directories(test_parallel_unswizzle PRIVATE "${CMAKE_SOURCE_DIR}/
 target_link_libraries(test_parallel_unswizzle PRIVATE nxemu_test_support common fmt::fmt Threads::Threads)
 nxemu_unit_test(test_parallel_unswizzle)
 
+add_executable(test_block_linear_swizzle block_linear_swizzle/swizzle.cpp
+    "${CMAKE_SOURCE_DIR}/src/yuzu_video_core/textures/decoders.cpp")
+target_include_directories(test_block_linear_swizzle PRIVATE "${CMAKE_SOURCE_DIR}/src"
+    "${CMAKE_SOURCE_DIR}/src/nxemu-video" "${CMAKE_SOURCE_DIR}/external/boost"
+    "${CMAKE_SOURCE_DIR}/external/fmt/include")
+target_link_libraries(test_block_linear_swizzle PRIVATE nxemu_test_support common fmt::fmt Threads::Threads)
+nxemu_unit_test(test_block_linear_swizzle)
+
+add_executable(test_texture_fast_blocks texture_fast_blocks/blocks.cpp
+    "${CMAKE_SOURCE_DIR}/src/yuzu_video_core/textures/workers.cpp")
+target_include_directories(test_texture_fast_blocks PRIVATE "${CMAKE_SOURCE_DIR}/src"
+    "${CMAKE_SOURCE_DIR}/src/nxemu-video" "${CMAKE_SOURCE_DIR}/external/boost"
+    "${CMAKE_SOURCE_DIR}/external/fmt/include")
+target_link_libraries(test_texture_fast_blocks PRIVATE nxemu_test_support common yuzu_common stb::headers
+    stb_dxt fmt::fmt Threads::Threads)
+nxemu_unit_test(test_texture_fast_blocks)
+
 add_executable(test_lock_both lock_both/lock_both.cpp)
 target_include_directories(test_lock_both PRIVATE "${CMAKE_SOURCE_DIR}/src")
 target_link_libraries(test_lock_both PRIVATE common Threads::Threads)

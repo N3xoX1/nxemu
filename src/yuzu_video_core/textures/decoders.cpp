@@ -3,9 +3,11 @@
 
 #include <algorithm>
 #include <array>
+#include <bit>
 #include <cmath>
 #include <cstring>
 #include <span>
+#include <type_traits>
 
 #include "common/alignment.h"
 #include "yuzu_common/assert_format.h"
@@ -40,96 +42,177 @@ void incrpdep(uint32_t& value) {
     value = ((value | ~mask) + swizzled_incr) & mask;
 }
 
-template <bool TO_LINEAR, uint32_t BYTES_PER_PIXEL>
-void SwizzleImpl(std::span<uint8_t> output, std::span<const uint8_t> input, uint32_t width, uint32_t height, uint32_t depth,
-                 uint32_t block_height, uint32_t block_depth, uint32_t stride) {
-    // The origin of the transformation can be configured here, leave it as zero as the current API
-    // doesn't expose it.
-    static constexpr uint32_t origin_x = 0;
-    static constexpr uint32_t origin_y = 0;
-    static constexpr uint32_t origin_z = 0;
+// A row of a GOB is four sectors of 16 contiguous bytes, at these offsets from its first one.
+constexpr uint32_t SECTOR_SIZE = 16;
+constexpr std::array<uint32_t, GOB_SIZE_X / SECTOR_SIZE> SECTOR_OFFSETS{
+    pdep<SWIZZLE_X_BITS>(0), pdep<SWIZZLE_X_BITS>(16), pdep<SWIZZLE_X_BITS>(32),
+    pdep<SWIZZLE_X_BITS>(48)};
 
-    // We can configure here a custom pitch
-    // As it's not exposed 'width * BYTES_PER_PIXEL' will be the expected pitch.
-    const uint32_t pitch = width * BYTES_PER_PIXEL;
+constexpr std::array<uint32_t, GOB_SIZE_Y> ROW_OFFSETS{
+    pdep<SWIZZLE_Y_BITS>(0), pdep<SWIZZLE_Y_BITS>(1), pdep<SWIZZLE_Y_BITS>(2),
+    pdep<SWIZZLE_Y_BITS>(3), pdep<SWIZZLE_Y_BITS>(4), pdep<SWIZZLE_Y_BITS>(5),
+    pdep<SWIZZLE_Y_BITS>(6), pdep<SWIZZLE_Y_BITS>(7)};
 
-    const uint32_t gobs_in_x = Common::DivCeilLog2(stride, GOB_SIZE_X_SHIFT);
-    const uint32_t block_size = gobs_in_x << (GOB_SIZE_SHIFT + block_height + block_depth);
-    const uint32_t slice_size =
-        Common::DivCeilLog2(height, block_height + GOB_SIZE_Y_SHIFT) * block_size;
+template <bool TO_LINEAR, uint32_t SIZE>
+void CopySector(std::conditional_t<TO_LINEAR, uint8_t, const uint8_t>* tiled,
+                std::conditional_t<TO_LINEAR, const uint8_t, uint8_t>* linear) {
+    if constexpr (TO_LINEAR) {
+        std::memcpy(tiled, linear, SIZE);
+    } else {
+        std::memcpy(linear, tiled, SIZE);
+    }
+}
 
-    const uint32_t block_height_mask = (1U << block_height) - 1;
-    const uint32_t block_depth_mask = (1U << block_depth) - 1;
-    const uint32_t x_shift = GOB_SIZE_SHIFT + block_height + block_depth;
+/// Copies between a whole row of a GOB and 64 bytes of linear memory.
+template <bool TO_LINEAR, typename Tiled, typename Linear>
+void CopyGobRow(Tiled* tiled, Linear* linear) {
+    CopySector<TO_LINEAR, SECTOR_SIZE>(tiled + SECTOR_OFFSETS[0], linear);
+    CopySector<TO_LINEAR, SECTOR_SIZE>(tiled + SECTOR_OFFSETS[1], linear + SECTOR_SIZE);
+    CopySector<TO_LINEAR, SECTOR_SIZE>(tiled + SECTOR_OFFSETS[2], linear + 2 * SECTOR_SIZE);
+    CopySector<TO_LINEAR, SECTOR_SIZE>(tiled + SECTOR_OFFSETS[3], linear + 3 * SECTOR_SIZE);
+}
 
-    if constexpr (BYTES_PER_PIXEL == 16) {
-        if (width % 4 == 0) {
-            // Four 16-byte sectors cover a GOB row. Adjacent rows share its
-            // cache lines, so process each pair before advancing to the next GOB.
-            for (uint32_t slice = 0; slice < depth; ++slice) {
-                const uint32_t offset_z =
-                    (slice >> block_depth) * slice_size +
-                    ((slice & block_depth_mask) << (GOB_SIZE_SHIFT + block_height));
-                for (uint32_t line = 0; line < height; line += 2) {
-                    const uint32_t block_y = line >> GOB_SIZE_Y_SHIFT;
-                    const uint32_t offset_y = (block_y >> block_height) * block_size +
-                                         ((block_y & block_height_mask) << GOB_SIZE_SHIFT) +
-                                         pdep<SWIZZLE_Y_BITS>(line);
-                    for (uint32_t gob_x = 0; gob_x < width / 4; ++gob_x) {
-                        const uint32_t base = offset_z + offset_y + (gob_x << x_shift);
-                        const uint32_t linear = (slice * height + line) * pitch + gob_x * GOB_SIZE_X;
-                        const uint32_t rows = line + 1 < height ? 2 : 1;
-                        for (uint32_t row = 0; row < rows; ++row) {
-                            const uint32_t swizzled = base + row * 16;
-                            const uint32_t unswizzled = linear + row * pitch;
-                            const auto copy_sector = [&](uint32_t tiled_offset, uint32_t linear_offset) {
-                                uint8_t* const dst = &output[TO_LINEAR ? swizzled + tiled_offset
-                                                                  : unswizzled + linear_offset];
-                                const uint8_t* const src = &input[TO_LINEAR ? unswizzled + linear_offset
-                                                                       : swizzled + tiled_offset];
-                                std::memcpy(dst, src, 16);
-                            };
-                            copy_sector(0, 0);
-                            copy_sector(32, 16);
-                            copy_sector(256, 32);
-                            copy_sector(288, 48);
-                        }
+/// Copies between the bytes [begin, end) of a row of a GOB and linear memory.
+template <bool TO_LINEAR, typename Tiled, typename Linear>
+void CopyGobRowPart(Tiled* tiled, Linear* linear, uint32_t begin, uint32_t end) {
+    while (begin < end) {
+        const uint32_t in_sector = begin % SECTOR_SIZE;
+        Tiled* const src = tiled + SECTOR_OFFSETS[begin / SECTOR_SIZE] + in_sector;
+        // The largest power of two that stays in the sector and in the range
+        const uint32_t size = std::min(std::bit_floor(end - begin),
+                                       in_sector == 0 ? SECTOR_SIZE : in_sector & (0U - in_sector));
+        switch (size) {
+        case 1:
+            CopySector<TO_LINEAR, 1>(src, linear);
+            break;
+        case 2:
+            CopySector<TO_LINEAR, 2>(src, linear);
+            break;
+        case 4:
+            CopySector<TO_LINEAR, 4>(src, linear);
+            break;
+        case 8:
+            CopySector<TO_LINEAR, 8>(src, linear);
+            break;
+        default:
+            CopySector<TO_LINEAR, SECTOR_SIZE>(src, linear);
+            break;
+        }
+        begin += size;
+        linear += size;
+    }
+}
+
+/// Splits the bytes [begin, end) of a row between GOBs. Calls part(gob, begin, end) for the GOBs
+/// it covers in part and whole(gob) for the others.
+template <typename Whole, typename Part>
+void ForEachGob(uint32_t begin, uint32_t end, Whole&& whole, Part&& part) {
+    uint32_t gob = begin / GOB_SIZE_X;
+    const uint32_t last_gob = end / GOB_SIZE_X;
+    if (begin % GOB_SIZE_X != 0) {
+        part(gob, begin % GOB_SIZE_X, std::min(end - gob * GOB_SIZE_X, GOB_SIZE_X));
+        ++gob;
+    }
+    for (; gob < last_gob; ++gob) {
+        whole(gob);
+    }
+    if (gob == last_gob && end % GOB_SIZE_X != 0) {
+        part(gob, 0, end % GOB_SIZE_X);
+    }
+}
+
+/// Copies the bytes [x_begin, x_end) of the rows [y_begin, y_end) of a slice.
+template <bool TO_LINEAR, typename Tiled, typename Linear>
+void CopySlice(Tiled* tiled, Linear* linear, uint32_t pitch, uint32_t x_begin, uint32_t x_end,
+               uint32_t y_begin, uint32_t y_end, uint32_t block_height, uint32_t block_size, uint32_t x_shift) {
+    if (x_begin >= x_end) {
+        return;
+    }
+    const uint32_t block_lines = GOB_SIZE_Y << block_height;
+    const auto line_offset = [&](uint32_t y) {
+        return (y / block_lines) * block_size +
+               ((y % block_lines) >> GOB_SIZE_Y_SHIFT << GOB_SIZE_SHIFT) + ROW_OFFSETS[y % GOB_SIZE_Y];
+    };
+    if constexpr (TO_LINEAR) {
+        // The writes go to the GOBs: fill each column of GOBs before the next one.
+        for (uint32_t y = y_begin; y < y_end;) {
+            const uint32_t next = std::min(y_end, (y / block_lines + 1) * block_lines);
+            Linear* const lines = linear + (y - y_begin) * pitch;
+            ForEachGob(
+                x_begin, x_end,
+                [&](uint32_t gob) {
+                    Tiled* const dst = tiled + (gob << x_shift);
+                    Linear* src = lines + (gob * GOB_SIZE_X - x_begin);
+                    for (uint32_t line = y; line < next; ++line, src += pitch) {
+                        CopyGobRow<TO_LINEAR>(dst + line_offset(line), src);
                     }
-                }
+                },
+                [&](uint32_t gob, uint32_t begin, uint32_t end) {
+                    Tiled* const dst = tiled + (gob << x_shift);
+                    Linear* src = lines + (gob * GOB_SIZE_X + begin - x_begin);
+                    for (uint32_t line = y; line < next; ++line, src += pitch) {
+                        CopyGobRowPart<TO_LINEAR>(dst + line_offset(line), src, begin, end);
+                    }
+                });
+            y = next;
+        }
+    } else {
+        for (uint32_t y = y_begin; y < y_end;) {
+            Tiled* const src = tiled + line_offset(y);
+            Linear* const dst = linear + (y - y_begin) * pitch;
+            if (y % 2 == 0 && y + 1 < y_end) {
+                // These two rows share the cache lines of the GOBs.
+                ForEachGob(
+                    x_begin, x_end,
+                    [&](uint32_t gob) {
+                        Linear* const row = dst + (gob * GOB_SIZE_X - x_begin);
+                        CopyGobRow<TO_LINEAR>(src + (gob << x_shift), row);
+                        CopyGobRow<TO_LINEAR>(src + (gob << x_shift) + ROW_OFFSETS[1], row + pitch);
+                    },
+                    [&](uint32_t gob, uint32_t begin, uint32_t end) {
+                        Linear* const row = dst + (gob * GOB_SIZE_X + begin - x_begin);
+                        CopyGobRowPart<TO_LINEAR>(src + (gob << x_shift), row, begin, end);
+                        CopyGobRowPart<TO_LINEAR>(src + (gob << x_shift) + ROW_OFFSETS[1], row + pitch,
+                                                  begin, end);
+                    });
+                y += 2;
+                continue;
             }
-            return;
+            ForEachGob(
+                x_begin, x_end,
+                [&](uint32_t gob) {
+                    CopyGobRow<TO_LINEAR>(src + (gob << x_shift), dst + (gob * GOB_SIZE_X - x_begin));
+                },
+                [&](uint32_t gob, uint32_t begin, uint32_t end) {
+                    CopyGobRowPart<TO_LINEAR>(src + (gob << x_shift),
+                                              dst + (gob * GOB_SIZE_X + begin - x_begin), begin, end);
+                });
+            ++y;
         }
     }
+}
+
+/// `pitch` is the size in bytes of a row of the image, without padding.
+template <bool TO_LINEAR>
+void SwizzleImpl(std::span<uint8_t> output, std::span<const uint8_t> input, uint32_t pitch, uint32_t height, uint32_t depth,
+                 uint32_t block_height, uint32_t block_depth, uint32_t stride) {
+    const uint32_t gobs_in_x = Common::DivCeilLog2(stride, GOB_SIZE_X_SHIFT);
+    const uint32_t x_shift = GOB_SIZE_SHIFT + block_height + block_depth;
+    const uint32_t block_size = gobs_in_x << x_shift;
+    const uint32_t slice_size =
+        Common::DivCeilLog2(height, block_height + GOB_SIZE_Y_SHIFT) * block_size;
+    const uint32_t block_depth_mask = (1U << block_depth) - 1;
 
     for (uint32_t slice = 0; slice < depth; ++slice) {
-        const uint32_t z = slice + origin_z;
-        const uint32_t offset_z = (z >> block_depth) * slice_size +
-                             ((z & block_depth_mask) << (GOB_SIZE_SHIFT + block_height));
-        for (uint32_t line = 0; line < height; ++line) {
-            const uint32_t y = line + origin_y;
-            const uint32_t swizzled_y = pdep<SWIZZLE_Y_BITS>(y);
-
-            const uint32_t block_y = y >> GOB_SIZE_Y_SHIFT;
-            const uint32_t offset_y = (block_y >> block_height) * block_size +
-                                 ((block_y & block_height_mask) << GOB_SIZE_SHIFT);
-
-            uint32_t swizzled_x = pdep<SWIZZLE_X_BITS>(origin_x * BYTES_PER_PIXEL);
-            for (uint32_t column = 0; column < width;
-                 ++column, incrpdep<SWIZZLE_X_BITS, BYTES_PER_PIXEL>(swizzled_x)) {
-                const uint32_t x = (column + origin_x) * BYTES_PER_PIXEL;
-                const uint32_t offset_x = (x >> GOB_SIZE_X_SHIFT) << x_shift;
-
-                const uint32_t base_swizzled_offset = offset_z + offset_y + offset_x;
-                const uint32_t swizzled_offset = base_swizzled_offset + (swizzled_x | swizzled_y);
-
-                const uint32_t unswizzled_offset =
-                    slice * pitch * height + line * pitch + column * BYTES_PER_PIXEL;
-
-                uint8_t* const dst = &output[TO_LINEAR ? swizzled_offset : unswizzled_offset];
-                const uint8_t* const src = &input[TO_LINEAR ? unswizzled_offset : swizzled_offset];
-
-                std::memcpy(dst, src, BYTES_PER_PIXEL);
-            }
+        const uint32_t tiled = (slice >> block_depth) * slice_size +
+                          ((slice & block_depth_mask) << (GOB_SIZE_SHIFT + block_height));
+        const uint32_t linear = slice * pitch * height;
+        if constexpr (TO_LINEAR) {
+            CopySlice<true>(output.data() + tiled, input.data() + linear, pitch, 0, pitch, 0, height,
+                            block_height, block_size, x_shift);
+        } else {
+            CopySlice<false>(input.data() + tiled, output.data() + linear, pitch, 0, pitch, 0, height,
+                             block_height, block_size, x_shift);
         }
     }
 }
@@ -164,6 +247,24 @@ void SwizzleSubrectImpl(std::span<uint8_t> output, std::span<const uint8_t> inpu
         const uint32_t offset_z = (z >> block_depth) * slice_size +
                              ((z & block_depth_mask) << (GOB_SIZE_SHIFT + block_height));
         const uint32_t lines_in_y = std::min(unprocessed_lines, extent_y);
+        if constexpr (std::has_single_bit(BYTES_PER_PIXEL)) {
+            const uint32_t x_begin = origin_x * BYTES_PER_PIXEL;
+            const uint32_t x_end = x_begin + extent_x * BYTES_PER_PIXEL;
+            const uint32_t linear = slice * pitch * height;
+            if constexpr (TO_LINEAR) {
+                CopySlice<true>(output.data() + offset_z, input.data() + linear, pitch, x_begin, x_end,
+                                origin_y, origin_y + lines_in_y, block_height, block_size, x_shift);
+            } else {
+                CopySlice<false>(input.data() + offset_z, output.data() + linear, pitch, x_begin, x_end,
+                                 origin_y, origin_y + lines_in_y, block_height, block_size, x_shift);
+            }
+            unprocessed_lines -= lines_in_y;
+            if (unprocessed_lines == 0) {
+                return;
+            }
+            continue;
+        }
+        // Pixels of 3, 6 or 12 bytes
         for (uint32_t line = 0; line < lines_in_y; ++line) {
             const uint32_t y = line + origin_y;
             const uint32_t swizzled_y = pdep<SWIZZLE_Y_BITS>(y);
@@ -197,43 +298,17 @@ void SwizzleSubrectImpl(std::span<uint8_t> output, std::span<const uint8_t> inpu
     }
 }
 
-template <bool TO_LINEAR>
-void Swizzle(std::span<uint8_t> output, std::span<const uint8_t> input, uint32_t bytes_per_pixel, uint32_t width,
-             uint32_t height, uint32_t depth, uint32_t block_height, uint32_t block_depth, uint32_t stride_alignment) {
-    switch (bytes_per_pixel) {
-#define BPP_CASE(x)                                                                                \
-    case x:                                                                                        \
-        return SwizzleImpl<TO_LINEAR, x>(output, input, width, height, depth, block_height,        \
-                                         block_depth, stride_alignment);
-        BPP_CASE(1)
-        BPP_CASE(2)
-        BPP_CASE(3)
-        BPP_CASE(4)
-        BPP_CASE(6)
-        BPP_CASE(8)
-        BPP_CASE(12)
-        BPP_CASE(16)
-#undef BPP_CASE
-    default:
-        ASSERT_MSG(false, "Invalid bytes_per_pixel={}", bytes_per_pixel);
-        break;
-    }
-}
-
 } // Anonymous namespace
 
 void UnswizzleTexture(std::span<uint8_t> output, std::span<const uint8_t> input, uint32_t bytes_per_pixel,
                       uint32_t width, uint32_t height, uint32_t depth, uint32_t block_height, uint32_t block_depth,
                       uint32_t stride_alignment) {
     const uint32_t stride = Common::AlignUpLog2(width, stride_alignment) * bytes_per_pixel;
-    const uint32_t new_bpp = std::min(4U, static_cast<uint32_t>(std::countr_zero(width * bytes_per_pixel)));
-    width = (width * bytes_per_pixel) >> new_bpp;
-    bytes_per_pixel = 1U << new_bpp;
+    const uint32_t pitch = width * bytes_per_pixel;
     if (UnswizzleWorkers* const workers = UnswizzleWorkers::Current();
         workers != nullptr && depth == 1 &&
-        uint64_t{width} * bytes_per_pixel * height >= MIN_PARALLEL_UNSWIZZLE_SIZE) {
+        uint64_t{pitch} * height >= MIN_PARALLEL_UNSWIZZLE_SIZE) {
         // Split between rows of blocks, which are contiguous in both layouts
-        const uint32_t pitch = width * bytes_per_pixel;
         const uint32_t block_lines_log2 = GOB_SIZE_Y_SHIFT + block_height;
         const uint64_t block_row_size = uint64_t{Common::DivCeilLog2(stride, GOB_SIZE_X_SHIFT)}
                                    << (GOB_SIZE_SHIFT + block_height + block_depth);
@@ -244,26 +319,22 @@ void UnswizzleTexture(std::span<uint8_t> output, std::span<const uint8_t> input,
             const uint32_t first_row = part * rows_per_part;
             const uint32_t first_line = first_row << block_lines_log2;
             const uint32_t num_lines = std::min(rows_per_part << block_lines_log2, height - first_line);
-            Swizzle<false>(output.subspan(uint64_t{first_line} * pitch),
-                           input.subspan(first_row * block_row_size), bytes_per_pixel, width,
-                           num_lines, 1, block_height, block_depth, stride);
+            SwizzleImpl<false>(output.subspan(uint64_t{first_line} * pitch),
+                               input.subspan(first_row * block_row_size), pitch, num_lines, 1,
+                               block_height, block_depth, stride);
         };
         workers->Run(Common::DivCeil(block_rows, rows_per_part), unswizzle_part);
         return;
     }
-    Swizzle<false>(output, input, bytes_per_pixel, width, height, depth, block_height, block_depth,
-                   stride);
+    SwizzleImpl<false>(output, input, pitch, height, depth, block_height, block_depth, stride);
 }
 
 void SwizzleTexture(std::span<uint8_t> output, std::span<const uint8_t> input, uint32_t bytes_per_pixel, uint32_t width,
                     uint32_t height, uint32_t depth, uint32_t block_height, uint32_t block_depth,
                     uint32_t stride_alignment) {
     const uint32_t stride = Common::AlignUpLog2(width, stride_alignment) * bytes_per_pixel;
-    const uint32_t new_bpp = std::min(4U, static_cast<uint32_t>(std::countr_zero(width * bytes_per_pixel)));
-    width = (width * bytes_per_pixel) >> new_bpp;
-    bytes_per_pixel = 1U << new_bpp;
-    Swizzle<true>(output, input, bytes_per_pixel, width, height, depth, block_height, block_depth,
-                  stride);
+    const uint32_t pitch = width * bytes_per_pixel;
+    SwizzleImpl<true>(output, input, pitch, height, depth, block_height, block_depth, stride);
 }
 
 void SwizzleSubrect(std::span<uint8_t> output, std::span<const uint8_t> input, uint32_t bytes_per_pixel, uint32_t width,
