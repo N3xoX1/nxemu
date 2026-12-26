@@ -2033,7 +2033,7 @@ void PipelineCache::LoadDiskResources(uint64_t title_id, std::stop_token stop_lo
 }
 
 bool PipelineCache::CanSkipCurrentDraw() const noexcept {
-    if (wait_for_current_draw || !use_asynchronous_shaders || ir_draw == nullptr) {
+    if (!use_asynchronous_shaders || ir_draw == nullptr) {
         return false;
     }
     // A transform feedback draw fills a buffer the next draws read as vertices. Skipping it
@@ -2041,9 +2041,8 @@ bool PipelineCache::CanSkipCurrentDraw() const noexcept {
     if (ir_draw->transform_feedback->enable != 0) {
         return false;
     }
-    // All other draws are queued asynchronously first; RasterizerMetal::DrawImpl decides
-    // whether to skip the draw or call WaitForCurrentGraphicsPipeline() based on whether
-    // the bound render targets are continuous/scene targets vs one-shot bakes.
+    // RasterizerMetal::SelectDrawPipeline decides for the other draws, from the targets they draw
+    // into, before their pipeline is queued.
     return true;
 }
 
@@ -2249,18 +2248,6 @@ bool PipelineCache::QueueGraphicsPipeline(const GraphicsPipelineCacheKey& key,
         shader_notify.MarkShaderComplete();
     });
     return true;
-}
-
-GraphicsPipeline* PipelineCache::WaitForCurrentGraphicsPipeline() {
-    if (!skipped_unfinished) {
-        return nullptr;
-    }
-    skipped_unfinished = false;
-    wait_for_current_draw = true;
-    SCOPE_EXIT {
-        wait_for_current_draw = false;
-    };
-    return CurrentGraphicsPipeline();
 }
 
 bool PipelineCache::CanReuseLastLookup(

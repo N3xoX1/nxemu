@@ -142,10 +142,6 @@ public:
     [[nodiscard]] GraphicsPipeline* CurrentGraphicsPipeline(CanSkipDrawFn can_skip_fn = nullptr,
                                                             void* can_skip_ctx = nullptr);
 
-    /// Waits for the pipeline of the current draw when CurrentGraphicsPipeline skipped it
-    /// only because its build had not finished. Returns null otherwise.
-    [[nodiscard]] GraphicsPipeline* WaitForCurrentGraphicsPipeline();
-
     /// True when the last CurrentGraphicsPipeline skipped a pipeline whose build had not
     /// finished yet.
     [[nodiscard]] bool SkippedUnfinished() const noexcept {
@@ -282,7 +278,6 @@ private:
     /// check it per draw and the setting must not change mid-session.
     const bool use_asynchronous_shaders;
     mutable bool skipped_unfinished{false};
-    bool wait_for_current_draw{false};
     size_t live_background_workers{1};
 
     // Version stamped into the shader cache file. MUST be bumped whenever the
