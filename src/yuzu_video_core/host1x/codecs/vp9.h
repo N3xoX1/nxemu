@@ -57,7 +57,6 @@ public:
     }
 
 private:
-    uint8_t PeekByte();
     Common::Stream base_stream{};
     uint32_t low_value{};
     uint32_t range{0xff};

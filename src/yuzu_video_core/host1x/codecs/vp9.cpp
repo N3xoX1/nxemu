@@ -915,15 +915,13 @@ void VpxRangeEncoder::Write(bool bit, int32_t probability) {
         const int32_t offset = shift - count;
 
         if (((low_value << (offset - 1)) >> 31) != 0) {
-            const int32_t current_pos = static_cast<int32_t>(base_stream.GetPosition());
-            base_stream.Seek(-1, Common::SeekOrigin::FromCurrentPos);
-            while (PeekByte() == 0xff) {
-                base_stream.WriteByte(0);
-
-                base_stream.Seek(-2, Common::SeekOrigin::FromCurrentPos);
+            // Carry into the bytes already written
+            std::vector<uint8_t>& written = base_stream.GetBuffer();
+            std::size_t index = written.size() - 1;
+            while (written[index] == 0xff) {
+                written[index--] = 0;
             }
-            base_stream.WriteByte(static_cast<uint8_t>((PeekByte() + 1)));
-            base_stream.Seek(current_pos, Common::SeekOrigin::SetOrigin);
+            ++written[index];
         }
         base_stream.WriteByte(static_cast<uint8_t>((low_value >> (24 - offset))));
 
@@ -941,13 +939,6 @@ void VpxRangeEncoder::End() {
     for (std::size_t index = 0; index < 32; ++index) {
         Write(false);
     }
-}
-
-uint8_t VpxRangeEncoder::PeekByte() {
-    const uint8_t value = base_stream.ReadByte();
-    base_stream.Seek(-1, Common::SeekOrigin::FromCurrentPos);
-
-    return value;
 }
 
 VpxBitStreamWriter::VpxBitStreamWriter() = default;

@@ -281,6 +281,22 @@ if(NOT MSVC)
     nxemu_unit_test(test_fast_copy_sanitized)
 endif()
 
+# Inline indices, Host1x method bounds, VP9 carries, software blitter formats and quad tables.
+add_executable(test_engine_commands engine_commands/engines.cpp
+    "${CMAKE_SOURCE_DIR}/src/yuzu_video_core/cdma_pusher.cpp"
+    "${CMAKE_SOURCE_DIR}/src/yuzu_video_core/engines/sw_blitter/converter.cpp")
+target_include_directories(test_engine_commands PRIVATE "${CMAKE_SOURCE_DIR}/src"
+    "${CMAKE_SOURCE_DIR}/src/yuzu_video_core" "${CMAKE_SOURCE_DIR}/src/nxemu-video"
+    "${CMAKE_SOURCE_DIR}/external/fmt/include" "${CMAKE_SOURCE_DIR}/external/boost"
+    $<TARGET_PROPERTY:video_core,INCLUDE_DIRECTORIES>)
+target_link_libraries(test_engine_commands PRIVATE nxemu_test_support video_core)
+if(NOT MSVC)
+    target_compile_options(test_engine_commands PRIVATE
+        -O1 -fsanitize=address,undefined -fno-sanitize-recover=all -fno-omit-frame-pointer)
+    target_link_options(test_engine_commands PRIVATE -fsanitize=address,undefined)
+endif()
+nxemu_unit_test(test_engine_commands)
+
 # Compile the production integer folding pass and IR with sanitizers as well as the test.
 add_library(shader_test_ir STATIC)
 foreach(source attribute basic_block condition flow_test ir_emitter microinstruction opcodes patch program type value)
