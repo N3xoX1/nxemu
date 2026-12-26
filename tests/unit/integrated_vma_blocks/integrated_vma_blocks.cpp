@@ -15,7 +15,7 @@
 #include <vk_mem_alloc.h>
 
 #include "common/literals.h"
-#include "yuzu_common/common_types.h"
+#include <cstdint>
 
 using namespace Common::Literals;
 
@@ -35,8 +35,8 @@ void Require(bool condition, const char * what)
 
 struct MemoryObject
 {
-    u64 size;
-    u32 type;
+    uint64_t size;
+    uint32_t type;
 };
 
 // A driver that hands out handles and keeps no memory. The integrated GPU has the Intel UHD's
@@ -45,15 +45,15 @@ struct FakeDriver
 {
     bool integrated{};
     VkPhysicalDeviceMemoryProperties properties{};
-    u64 next_handle{1};
-    std::map<u64, u64> resource_sizes;
-    std::map<u64, bool> prefers_dedicated;
-    std::map<u64, MemoryObject> memory;
+    uint64_t next_handle{1};
+    std::map<uint64_t, uint64_t> resource_sizes;
+    std::map<uint64_t, bool> prefers_dedicated;
+    std::map<uint64_t, MemoryObject> memory;
 
-    u64 HeldBytes() const
+    uint64_t HeldBytes() const
     {
-        u64 bytes{};
-        for (const std::pair<const u64, MemoryObject> & object : memory)
+        uint64_t bytes{};
+        for (const std::pair<const uint64_t, MemoryObject> & object : memory)
         {
             bytes += object.second.size;
         }
@@ -62,9 +62,9 @@ struct FakeDriver
 };
 
 FakeDriver driver;
-u8 dispatchable_handle;
+uint8_t dispatchable_handle;
 
-void AddMemoryType(VkMemoryPropertyFlags flags, u32 heap)
+void AddMemoryType(VkMemoryPropertyFlags flags, uint32_t heap)
 {
     VkPhysicalDeviceMemoryProperties & properties = driver.properties;
     properties.memoryTypes[properties.memoryTypeCount++] = {flags, heap};
@@ -108,35 +108,35 @@ Handle NewHandle()
 }
 
 template <typename Handle>
-u64 Key(Handle handle)
+uint64_t Key(Handle handle)
 {
-    return static_cast<u64>(reinterpret_cast<uintptr_t>(handle));
+    return static_cast<uint64_t>(reinterpret_cast<uintptr_t>(handle));
 }
 
-u64 ImageSize(const VkImageCreateInfo & ci)
+uint64_t ImageSize(const VkImageCreateInfo & ci)
 {
-    const u64 bytes_per_texel = ci.format == VK_FORMAT_R8G8B8A8_UNORM ? 4 : 8;
-    u64 size{};
-    for (u32 level = 0; level < ci.mipLevels; ++level)
+    const uint64_t bytes_per_texel = ci.format == VK_FORMAT_R8G8B8A8_UNORM ? 4 : 8;
+    uint64_t size{};
+    for (uint32_t level = 0; level < ci.mipLevels; ++level)
     {
-        const u64 width = std::max<u64>(1, ci.extent.width >> level);
-        const u64 height = std::max<u64>(1, ci.extent.height >> level);
+        const uint64_t width = std::max<uint64_t>(1, ci.extent.width >> level);
+        const uint64_t height = std::max<uint64_t>(1, ci.extent.height >> level);
         size += width * height * bytes_per_texel;
     }
     return size;
 }
 
-u32 AllTypes()
+uint32_t AllTypes()
 {
     return (1U << driver.properties.memoryTypeCount) - 1;
 }
 
-VkMemoryRequirements Requirements(u64 key, VkDeviceSize alignment)
+VkMemoryRequirements Requirements(uint64_t key, VkDeviceSize alignment)
 {
     return VkMemoryRequirements{driver.resource_sizes.at(key), alignment, AllTypes()};
 }
 
-void FillDedicated(void * next, u64 key)
+void FillDedicated(void * next, uint64_t key)
 {
     VkBaseOutStructure * structure = static_cast<VkBaseOutStructure *>(next);
     for (; structure != nullptr; structure = structure->pNext)
@@ -395,7 +395,7 @@ class Buffer
 public:
     Buffer() = default;
     Buffer(VkBuffer handle_, VkDevice, VmaAllocator allocator_, VmaAllocation allocation_,
-           std::span<u8>, bool, const DeviceDispatch &) :
+           std::span<uint8_t>, bool, const DeviceDispatch &) :
         handle{handle_},
         allocator{allocator_},
         allocation{allocation_}
@@ -525,7 +525,7 @@ private:
 
     const Device & device;
     VmaAllocator allocator;
-    u32 valid_memory_types{~0u};
+    uint32_t valid_memory_types{~0u};
 };
 
 #include "memory_allocator.inc"
@@ -538,7 +538,7 @@ namespace
 using Vulkan::MemoryAllocator;
 using Vulkan::MemoryUsage;
 
-VkImageCreateInfo Texture(u32 size)
+VkImageCreateInfo Texture(uint32_t size)
 {
     VkImageCreateInfo ci{};
     ci.sType = VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO;
@@ -558,7 +558,7 @@ VkImageCreateInfo Texture(u32 size)
     return ci;
 }
 
-VkImageCreateInfo RenderTarget(u32 width, u32 height)
+VkImageCreateInfo RenderTarget(uint32_t width, uint32_t height)
 {
     VkImageCreateInfo ci = Texture(1);
     ci.extent = {width, height, 1};
@@ -566,7 +566,7 @@ VkImageCreateInfo RenderTarget(u32 width, u32 height)
     return ci;
 }
 
-VkBufferCreateInfo BufferInfo(u64 size)
+VkBufferCreateInfo BufferInfo(uint64_t size)
 {
     VkBufferCreateInfo ci{};
     ci.sType = VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO;
@@ -584,7 +584,7 @@ VmaAllocationInfo2 AllocationInfo(const Vulkan::Device & device, VmaAllocation a
     return info;
 }
 
-u64 LiveBytes(const Vulkan::Device & device)
+uint64_t LiveBytes(const Vulkan::Device & device)
 {
     VmaTotalStatistics statistics{};
     vmaCalculateStatistics(device.GetAllocator(), &statistics);
@@ -595,11 +595,11 @@ u64 LiveBytes(const Vulkan::Device & device)
 // scene, as shared assets do.
 void LoadAndDropScenes(const MemoryAllocator & allocator, std::vector<Vulkan::vk::Image> & kept)
 {
-    for (u32 scene = 0; scene < 3; ++scene)
+    for (uint32_t scene = 0; scene < 3; ++scene)
     {
         std::vector<Vulkan::vk::Image> scene_images;
         std::vector<Vulkan::vk::Buffer> staging;
-        for (u32 index = 0; index < 48; ++index)
+        for (uint32_t index = 0; index < 48; ++index)
         {
             staging.push_back(allocator.CreateBuffer(BufferInfo(2_MiB), MemoryUsage::Upload));
             Vulkan::vk::Image image = allocator.CreateImage(Texture(index % 2 == 0 ? 512 : 1024));
@@ -624,8 +624,8 @@ void GivesFreedSceneMemoryBack()
     std::vector<Vulkan::vk::Image> kept;
     LoadAndDropScenes(allocator, kept);
 
-    const u64 live = LiveBytes(device);
-    const u64 held = driver.HeldBytes();
+    const uint64_t live = LiveBytes(device);
+    const uint64_t held = driver.HeldBytes();
     std::printf("integrated GPU after the scenes: %llu MiB held, %llu MiB live\n",
                 static_cast<unsigned long long>(held / 1_MiB),
                 static_cast<unsigned long long>(live / 1_MiB));
@@ -640,7 +640,7 @@ void KeepsImagesOutOfStagingMemory()
     const Vulkan::vk::Buffer staging = allocator.CreateBuffer(BufferInfo(1_MiB),
                                                               MemoryUsage::Upload);
     const Vulkan::vk::Image image = allocator.CreateImage(Texture(256));
-    const u32 type = AllocationInfo(device, image.allocation).allocationInfo.memoryType;
+    const uint32_t type = AllocationInfo(device, image.allocation).allocationInfo.memoryType;
     Require((driver.properties.memoryTypes[type].propertyFlags &
              VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT) == 0,
             "an image on an integrated GPU does not share a block with staging buffers");
@@ -651,7 +651,7 @@ void DiscreteGpusKeepLargeBlocks()
     Vulkan::Device device{false};
     const MemoryAllocator allocator{device};
     std::vector<Vulkan::vk::Image> images;
-    for (u32 index = 0; index < 40; ++index)
+    for (uint32_t index = 0; index < 40; ++index)
     {
         images.push_back(allocator.CreateImage(Texture(512)));
     }

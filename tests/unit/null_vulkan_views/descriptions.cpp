@@ -13,7 +13,7 @@ int main() {
         Check((image.usage & VK_IMAGE_USAGE_SAMPLED_BIT) != 0);
         Check(((image.flags & VK_IMAGE_CREATE_CUBE_COMPATIBLE_BIT) != 0) == (i == 1));
     }
-    for (u32 i = 0; i < Shader::NUM_TEXTURE_TYPES; ++i) {
+    for (uint32_t i = 0; i < Shader::NUM_TEXTURE_TYPES; ++i) {
         const auto type = static_cast<Shader::TextureType>(i);
         if (type == Shader::TextureType::Buffer) continue;
         const auto image = ImageInfo(Index(type));

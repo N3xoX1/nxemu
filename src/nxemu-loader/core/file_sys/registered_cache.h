@@ -4,7 +4,7 @@
 #pragma once
 
 #include "core/file_sys/vfs/vfs.h"
-#include "yuzu_common/common_types.h"
+#include <cstdint>
 #include <array>
 #include <boost/container/flat_map.hpp>
 #include <functional>
@@ -21,14 +21,14 @@ class NCA;
 class NSP;
 class XCI;
 
-enum class NCAContentType : u8;
+enum class NCAContentType : uint8_t;
 
 struct ContentRecord;
 struct CNMTHeader;
 struct MetaRecord;
 class RegisteredCache;
 
-using NcaID = std::array<u8, 0x10>;
+using NcaID = std::array<uint8_t, 0x10>;
 using ContentProviderParsingFunction = std::function<VirtualFile(const VirtualFile &, const NcaID &)>;
 using VfsCopyFunction = std::function<bool(const VirtualFile &, const VirtualFile &, size_t)>;
 
@@ -72,7 +72,7 @@ public:
     virtual bool HasEntry(uint64_t title_id, LoaderContentRecordType type) const = 0;
     bool HasEntry(ContentProviderEntry entry) const;
 
-    virtual std::optional<u32> GetEntryVersion(uint64_t title_id) const = 0;
+    virtual std::optional<uint32_t> GetEntryVersion(uint64_t title_id) const = 0;
 
     virtual VirtualFile GetEntryUnparsed(uint64_t title_id, LoaderContentRecordType type) const = 0;
     VirtualFile GetEntryUnparsed(ContentProviderEntry entry) const;
@@ -104,10 +104,10 @@ public:
     bool Create(const NcaID & id, uint64_t size) const;
     bool Delete(const NcaID & id) const;
     bool Exists(const NcaID & id) const;
-    bool Write(const NcaID & id, uint64_t offset, const std::vector<u8> & data) const;
+    bool Write(const NcaID & id, uint64_t offset, const std::vector<uint8_t> & data) const;
     bool Register(RegisteredCache * cache, const NcaID & placeholder, const NcaID & install) const;
     bool CleanAll() const;
-    std::optional<std::array<u8, 0x10>> GetRightsID(const NcaID & id) const;
+    std::optional<std::array<uint8_t, 0x10>> GetRightsID(const NcaID & id) const;
     uint64_t Size(const NcaID & id) const;
     bool SetSize(const NcaID & id, uint64_t new_size) const;
     std::vector<NcaID> List() const;
@@ -151,7 +151,7 @@ public:
 
     bool HasEntry(uint64_t title_id, LoaderContentRecordType type) const override;
 
-    std::optional<u32> GetEntryVersion(uint64_t title_id) const override;
+    std::optional<uint32_t> GetEntryVersion(uint64_t title_id) const override;
 
     VirtualFile GetEntryUnparsed(uint64_t title_id, LoaderContentRecordType type) const override;
 
@@ -213,7 +213,7 @@ struct ManualUpdateEntry
     static constexpr size_t FileSlotCount = (size_t)LoaderContentRecordType::DeltaFragment + 1;
 
     uint64_t title_id{};
-    u32 version{};
+    uint32_t version{};
     std::array<VirtualFile, FileSlotCount> files;
 };
 
@@ -228,7 +228,7 @@ public:
 
     void Refresh() override;
     bool HasEntry(uint64_t title_id, LoaderContentRecordType type) const override;
-    std::optional<u32> GetEntryVersion(uint64_t title_id) const override;
+    std::optional<uint32_t> GetEntryVersion(uint64_t title_id) const override;
     VirtualFile GetEntryUnparsed(uint64_t title_id, LoaderContentRecordType type) const override;
     VirtualFile GetEntryRaw(uint64_t title_id, LoaderContentRecordType type) const override;
     std::unique_ptr<NCA> GetEntryNCA(uint64_t title_id, LoaderContentRecordType type) const override;
@@ -252,13 +252,13 @@ public:
 
     void Refresh() override;
     bool HasEntry(uint64_t title_id, LoaderContentRecordType type) const override;
-    std::optional<u32> GetEntryVersion(uint64_t title_id) const override;
+    std::optional<uint32_t> GetEntryVersion(uint64_t title_id) const override;
     VirtualFile GetEntryUnparsed(uint64_t title_id, LoaderContentRecordType type) const override;
     VirtualFile GetEntryRaw(uint64_t title_id, LoaderContentRecordType type) const override;
     std::unique_ptr<NCA> GetEntryNCA(uint64_t title_id, LoaderContentRecordType type) const override;
     std::vector<ContentProviderEntry> ListEntriesFilter(std::optional<LoaderTitleType> title_type, std::optional<LoaderContentRecordType> record_type, std::optional<uint64_t> title_id) const override;
     std::vector<ManualUpdateEntry> ListUpdateVersions(uint64_t title_id) const;
-    VirtualFile GetEntryForVersion(uint64_t title_id, LoaderContentRecordType type, u32 version) const;
+    VirtualFile GetEntryForVersion(uint64_t title_id, LoaderContentRecordType type, uint32_t version) const;
 
 private:
     using ContentMap = std::map<std::tuple<LoaderTitleType, LoaderContentRecordType, uint64_t>, VirtualFile>;

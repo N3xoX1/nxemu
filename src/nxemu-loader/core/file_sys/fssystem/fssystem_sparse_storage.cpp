@@ -7,7 +7,7 @@
 
 namespace FileSys {
 
-size_t SparseStorage::Read(u8* buffer, size_t size, size_t offset) const {
+size_t SparseStorage::Read(uint8_t* buffer, size_t size, size_t offset) const {
     // Validate preconditions.
     ASSERT(this->IsInitialized());
     ASSERT(buffer != nullptr);
@@ -28,8 +28,8 @@ size_t SparseStorage::Read(u8* buffer, size_t size, size_t offset) const {
     } else {
         self->OperatePerEntry<false, true>(
             offset, size,
-            [=](VirtualFile storage, s64 data_offset, s64 cur_offset, s64 cur_size) -> Result {
-                storage->Read(reinterpret_cast<u8*>(buffer) + (cur_offset - offset),
+            [=](VirtualFile storage, int64_t data_offset, int64_t cur_offset, int64_t cur_size) -> Result {
+                storage->Read(reinterpret_cast<uint8_t*>(buffer) + (cur_offset - offset),
                               static_cast<size_t>(cur_size), data_offset);
                 R_SUCCEED();
             });

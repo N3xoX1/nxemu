@@ -8,19 +8,20 @@
 #include "common/vector_math.h"
 #include "drivers/sdl_driver.h"
 #include "input_settings.h"
-#include "yuzu_common/common_types.h"
 #include "yuzu_common/logging/log.h"
 #include "yuzu_common/param_package.h"
+#include <array>
+#include <cstdint>
 
 namespace
 {
 Common::UUID GetGUID(SDL_Joystick * joystick)
 {
     const SDL_GUID guid = SDL_GetJoystickGUID(joystick);
-    std::array<u8, 16> data{};
+    std::array<uint8_t, 16> data{};
     std::memcpy(data.data(), guid.data, sizeof(data));
     // Bytes 2-3 are a CRC of the controller name
-    std::memset(data.data() + 2, 0, sizeof(u16));
+    std::memset(data.data() + 2, 0, sizeof(uint16_t));
     return Common::UUID{data};
 }
 
@@ -61,7 +62,7 @@ SDL_GamepadBinding GetBindForAxis(SDL_Gamepad * controller, SDL_GamepadAxis axis
     return GetBinding(controller, SDL_GAMEPAD_BINDTYPE_AXIS, axis);
 }
 
-f32 ApplyAmplitudeExponent(f32 amplitude, f32 exponent)
+float ApplyAmplitudeExponent(float amplitude, float exponent)
 {
     return (amplitude + std::pow(amplitude, exponent)) * 0.5f * 0xFFFF;
 }
@@ -121,7 +122,7 @@ public:
     {
         std::scoped_lock lock{m_mutex};
         // Event timestamps are in nanoseconds
-        const u64 time_difference = event.timestamp - m_lastMotionUpdate;
+        const uint64_t time_difference = event.timestamp - m_lastMotionUpdate;
         m_lastMotionUpdate = event.timestamp;
         switch (event.sensor)
         {
@@ -171,33 +172,33 @@ public:
 
     bool RumblePlay(const VibrationStatus vibration)
     {
-        constexpr u32 RUMBLE_MAX_DURATION_MS = 2000;
-        constexpr f32 LOW_START_SENSITIVITY_LIMIT = 140.0;
-        constexpr f32 LOW_WIDTH_SENSITIVITY_LIMIT = 400.0;
-        constexpr f32 HIGH_START_SENSITIVITY_LIMIT = 200.0;
-        constexpr f32 HIGH_WIDTH_SENSITIVITY_LIMIT = 700.0;
+        constexpr uint32_t RUMBLE_MAX_DURATION_MS = 2000;
+        constexpr float LOW_START_SENSITIVITY_LIMIT = 140.0;
+        constexpr float LOW_WIDTH_SENSITIVITY_LIMIT = 400.0;
+        constexpr float HIGH_START_SENSITIVITY_LIMIT = 200.0;
+        constexpr float HIGH_WIDTH_SENSITIVITY_LIMIT = 700.0;
         // Without HD rumble, lowering the amplitude at higher frequencies is the only way to convey frequency
-        f32 low_frequency_scale = 1.0;
+        float low_frequency_scale = 1.0;
         if (vibration.low_frequency > LOW_START_SENSITIVITY_LIMIT)
         {
             low_frequency_scale = std::max(1.0f - (vibration.low_frequency - LOW_START_SENSITIVITY_LIMIT) / LOW_WIDTH_SENSITIVITY_LIMIT, 0.3f);
         }
-        f32 low_amplitude = vibration.low_amplitude * low_frequency_scale;
+        float low_amplitude = vibration.low_amplitude * low_frequency_scale;
 
-        f32 high_frequency_scale = 1.0;
+        float high_frequency_scale = 1.0;
         if (vibration.high_frequency > HIGH_START_SENSITIVITY_LIMIT)
         {
             high_frequency_scale = std::max(1.0f - (vibration.high_frequency - HIGH_START_SENSITIVITY_LIMIT) / HIGH_WIDTH_SENSITIVITY_LIMIT, 0.3f);
         }
-        f32 high_amplitude = vibration.high_amplitude * high_frequency_scale;
+        float high_amplitude = vibration.high_amplitude * high_frequency_scale;
 
         if (m_sdlController)
         {
-            return SDL_RumbleGamepad(m_sdlController.get(), static_cast<u16>(low_amplitude), static_cast<u16>(high_amplitude), RUMBLE_MAX_DURATION_MS);
+            return SDL_RumbleGamepad(m_sdlController.get(), static_cast<uint16_t>(low_amplitude), static_cast<uint16_t>(high_amplitude), RUMBLE_MAX_DURATION_MS);
         }
         else if (m_sdlJoystick)
         {
-            return SDL_RumbleJoystick(m_sdlJoystick.get(), static_cast<u16>(low_amplitude), static_cast<u16>(high_amplitude), RUMBLE_MAX_DURATION_MS);
+            return SDL_RumbleJoystick(m_sdlJoystick.get(), static_cast<uint16_t>(low_amplitude), static_cast<uint16_t>(high_amplitude), RUMBLE_MAX_DURATION_MS);
         }
 
         return false;
@@ -372,7 +373,7 @@ private:
     std::unique_ptr<SDL_Gamepad, decltype(&SDL_CloseGamepad)> m_sdlController;
     mutable std::mutex m_mutex;
 
-    u64 m_lastMotionUpdate{};
+    uint64_t m_lastMotionUpdate{};
     std::size_t m_motionErrorCount{};
     bool m_hasGyro{false};
     bool m_hasAccel{false};
@@ -774,7 +775,7 @@ InputDriverResult SDLDriver::SetVibration(const PadIdentifier & identifier, cons
 {
     const std::shared_ptr<SDLJoystick> joystick = GetSDLJoystickByGUID(identifier.guid.RawString(), static_cast<int>(identifier.port));
 
-    f32 amplitude_exponent = 0.35f;
+    float amplitude_exponent = 0.35f;
     if (vibration.type == VibrationAmplificationType::Linear)
     {
         amplitude_exponent = 0.5f;
@@ -867,7 +868,7 @@ void SDLDriver::SendVibrations()
     }
 }
 
-Common::ParamPackage SDLDriver::BuildAnalogParamPackageForButton(int port, const Common::UUID & guid, s32 axis, float value) const
+Common::ParamPackage SDLDriver::BuildAnalogParamPackageForButton(int port, const Common::UUID & guid, int32_t axis, float value) const
 {
     Common::ParamPackage params{};
     params.Set("engine", GetEngineName());
@@ -879,7 +880,7 @@ Common::ParamPackage SDLDriver::BuildAnalogParamPackageForButton(int port, const
     return params;
 }
 
-Common::ParamPackage SDLDriver::BuildButtonParamPackageForButton(int port, const Common::UUID & guid, s32 button) const
+Common::ParamPackage SDLDriver::BuildButtonParamPackageForButton(int port, const Common::UUID & guid, int32_t button) const
 {
     Common::ParamPackage params{};
     params.Set("engine", GetEngineName());
@@ -889,7 +890,7 @@ Common::ParamPackage SDLDriver::BuildButtonParamPackageForButton(int port, const
     return params;
 }
 
-Common::ParamPackage SDLDriver::BuildHatParamPackageForButton(int port, const Common::UUID & guid, s32 hat, u8 value) const
+Common::ParamPackage SDLDriver::BuildHatParamPackageForButton(int port, const Common::UUID & guid, int32_t hat, uint8_t value) const
 {
     Common::ParamPackage params{};
     params.Set("engine", GetEngineName());
@@ -921,7 +922,7 @@ Common::ParamPackage SDLDriver::BuildParamPackageForBinding(int port, const Comm
     case SDL_GAMEPAD_BINDTYPE_BUTTON:
         return BuildButtonParamPackageForButton(port, guid, binding.input.button);
     case SDL_GAMEPAD_BINDTYPE_HAT:
-        return BuildHatParamPackageForButton(port, guid, binding.input.hat.hat, static_cast<u8>(binding.input.hat.hat_mask));
+        return BuildHatParamPackageForButton(port, guid, binding.input.hat.hat, static_cast<uint8_t>(binding.input.hat.hat_mask));
     }
     return {};
 }
@@ -1115,8 +1116,8 @@ AnalogMapping SDLDriver::GetAnalogMappingForDevice(const IParamPackage & params)
         PreSetController(identifier);
         PreSetAxis(identifier, binding_left_x.input.axis.axis);
         PreSetAxis(identifier, binding_left_y.input.axis.axis);
-        const f32 left_offset_x = -GetAxis(identifier, binding_left_x.input.axis.axis);
-        const f32 left_offset_y = GetAxis(identifier, binding_left_y.input.axis.axis);
+        const float left_offset_x = -GetAxis(identifier, binding_left_x.input.axis.axis);
+        const float left_offset_y = GetAxis(identifier, binding_left_y.input.axis.axis);
         mapping.insert_or_assign(NativeAnalogValues::LStick, BuildParamPackageForAnalog(identifier, binding_left_x.input.axis.axis, binding_left_y.input.axis.axis, left_offset_x, left_offset_y));
     }
     else
@@ -1125,8 +1126,8 @@ AnalogMapping SDLDriver::GetAnalogMappingForDevice(const IParamPackage & params)
         PreSetController(identifier);
         PreSetAxis(identifier, binding_left_x.input.axis.axis);
         PreSetAxis(identifier, binding_left_y.input.axis.axis);
-        const f32 left_offset_x = -GetAxis(identifier, binding_left_x.input.axis.axis);
-        const f32 left_offset_y = GetAxis(identifier, binding_left_y.input.axis.axis);
+        const float left_offset_x = -GetAxis(identifier, binding_left_x.input.axis.axis);
+        const float left_offset_y = GetAxis(identifier, binding_left_y.input.axis.axis);
         mapping.insert_or_assign(NativeAnalogValues::LStick, BuildParamPackageForAnalog(identifier, binding_left_x.input.axis.axis, binding_left_y.input.axis.axis, left_offset_x, left_offset_y));
     }
     const SDL_GamepadBinding binding_right_x = GetBindForAxis(controller, SDL_GAMEPAD_AXIS_RIGHTX);
@@ -1135,8 +1136,8 @@ AnalogMapping SDLDriver::GetAnalogMappingForDevice(const IParamPackage & params)
     PreSetController(identifier);
     PreSetAxis(identifier, binding_right_x.input.axis.axis);
     PreSetAxis(identifier, binding_right_y.input.axis.axis);
-    const f32 right_offset_x = -GetAxis(identifier, binding_right_x.input.axis.axis);
-    const f32 right_offset_y = GetAxis(identifier, binding_right_y.input.axis.axis);
+    const float right_offset_x = -GetAxis(identifier, binding_right_x.input.axis.axis);
+    const float right_offset_y = GetAxis(identifier, binding_right_y.input.axis.axis);
     mapping.insert_or_assign(NativeAnalogValues::RStick, BuildParamPackageForAnalog(identifier, binding_right_x.input.axis.axis, binding_right_y.input.axis.axis, right_offset_x, right_offset_y));
     return mapping;
 }
@@ -1208,7 +1209,7 @@ ButtonNames SDLDriver::GetUIName(const IParamPackage & params) const
     return ButtonNames::Invalid;
 }
 
-std::string SDLDriver::GetHatButtonName(u8 direction_value) const
+std::string SDLDriver::GetHatButtonName(uint8_t direction_value) const
 {
     switch (direction_value)
     {
@@ -1225,7 +1226,7 @@ std::string SDLDriver::GetHatButtonName(u8 direction_value) const
     }
 }
 
-u8 SDLDriver::GetHatButtonId(const std::string & direction_name) const
+uint8_t SDLDriver::GetHatButtonId(const std::string & direction_name) const
 {
     Uint8 direction;
     if (direction_name == "up")

@@ -9,7 +9,7 @@
 #include "core/file_sys/vfs/vfs_vector.h"
 
 namespace FileSys {
-VectorVfsFile::VectorVfsFile(std::vector<u8> initial_data, std::string name_, VirtualDir parent_)
+VectorVfsFile::VectorVfsFile(std::vector<uint8_t> initial_data, std::string name_, VirtualDir parent_)
     : data(std::move(initial_data)), parent(std::move(parent_)), name(std::move(name_)) {}
 
 VectorVfsFile::~VectorVfsFile() = default;
@@ -39,7 +39,7 @@ bool VectorVfsFile::IsReadable() const {
     return true;
 }
 
-std::size_t VectorVfsFile::Read(u8* data_, std::size_t length, std::size_t offset) const {
+std::size_t VectorVfsFile::Read(uint8_t* data_, std::size_t length, std::size_t offset) const {
     // Past the end, data.size() - offset would wrap and the copy would read past the vector.
     if (offset >= data.size()) {
         return 0;
@@ -51,7 +51,7 @@ std::size_t VectorVfsFile::Read(u8* data_, std::size_t length, std::size_t offse
     return read;
 }
 
-std::size_t VectorVfsFile::Write(const u8* data_, std::size_t length, std::size_t offset) {
+std::size_t VectorVfsFile::Write(const uint8_t* data_, std::size_t length, std::size_t offset) {
     // offset + length must not wrap, or the resize is skipped and the copy lands outside.
     if (length > std::numeric_limits<std::size_t>::max() - offset) {
         return 0;
@@ -71,7 +71,7 @@ bool VectorVfsFile::Rename(std::string_view name_) {
     return true;
 }
 
-void VectorVfsFile::Assign(std::vector<u8> new_data) {
+void VectorVfsFile::Assign(std::vector<uint8_t> new_data) {
     data = std::move(new_data);
 }
 

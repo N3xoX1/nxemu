@@ -4,7 +4,7 @@
 #include <cstring>
 #include <vector>
 
-#include "yuzu_common/common_types.h"
+#include <cstdint>
 #include "common/asserts.h"
 #include "core/core.h"
 #include "core/file_sys/card_image.h"
@@ -79,7 +79,7 @@ AppLoader_XCI::LoadResult AppLoader_XCI::Load(Systemloader & loader, ISystemModu
         return {xci->GetProgramNCAStatus(), {}};
     }
 
-    const u32 update_version = xci->GetSecurePartitionNSP()->GetTitleVersion(FileSys::GetUpdateTitleID(xci->GetProgramTitleID()));
+    const uint32_t update_version = xci->GetSecurePartitionNSP()->GetTitleVersion(FileSys::GetUpdateTitleID(xci->GetProgramTitleID()));
     FileSys::VirtualFile update_raw;
     if (ReadUpdateRaw(update_raw) == LoaderResultStatus::Success)
     {
@@ -179,7 +179,7 @@ LoaderResultStatus AppLoader_XCI::ReadIcon(uint8_t * buffer, uint32_t * bufferSi
     {
         return LoaderResultStatus::ErrorNotImplemented;
     }
-    std::vector<u8> icon = icon_file->ReadAllBytes();
+    std::vector<uint8_t> icon = icon_file->ReadAllBytes();
     if (buffer != nullptr && *bufferSize < (uint32_t)icon.size())
     {
         return LoaderResultStatus::ErrorBufferTooSmall;
@@ -234,12 +234,12 @@ LoaderResultStatus AppLoader_XCI::ReadManualRomFS(FileSys::VirtualFile& out_file
     return LoaderResultStatus::ErrorNoRomFS;
 }
 
-LoaderResultStatus AppLoader_XCI::ReadBanner(std::vector<u8>& buffer)
+LoaderResultStatus AppLoader_XCI::ReadBanner(std::vector<uint8_t>& buffer)
 {
     return nca_loader->ReadBanner(buffer);
 }
 
-LoaderResultStatus AppLoader_XCI::ReadLogo(std::vector<u8>& buffer)
+LoaderResultStatus AppLoader_XCI::ReadLogo(std::vector<uint8_t>& buffer)
 {
     return nca_loader->ReadLogo(buffer);
 }

@@ -5,7 +5,7 @@
 
 #include "system_loader.h"
 #include "common/hex_util.h"
-#include "yuzu_common/common_types.h"
+#include <cstdint>
 #include "common/scope_exit.h"
 #include "common/literals.h"
 #include "yuzu_common/logging/log.h"
@@ -26,7 +26,7 @@ AppLoader_NCA::AppLoader_NCA(FileSys::VirtualFile file_)
 
 AppLoader_NCA::~AppLoader_NCA() = default;
 
-void AppLoader_NCA::SetPackedUpdate(FileSys::VirtualFile update, u32 version)
+void AppLoader_NCA::SetPackedUpdate(FileSys::VirtualFile update, uint32_t version)
 {
     packed_update = std::move(update);
     packed_update_version = version;
@@ -125,10 +125,10 @@ LoaderResultStatus AppLoader_NCA::VerifyIntegrity(std::function<bool(size_t, siz
     }
 
     // Get the expected truncated hash of the NCA.
-    const std::vector<u8> input_hash = Common::HexStringToVector(file->GetName().substr(0, NcaFileNameHashLength), false);
+    const std::vector<uint8_t> input_hash = Common::HexStringToVector(file->GetName().substr(0, NcaFileNameHashLength), false);
 
     // Declare buffer to read into.
-    std::vector<u8> buffer(4_MiB);
+    std::vector<uint8_t> buffer(4_MiB);
 
     UNIMPLEMENTED();
 
@@ -164,7 +164,7 @@ LoaderResultStatus AppLoader_NCA::ReadProgramId(uint64_t& out_program_id)
     return LoaderResultStatus::Success;
 }
 
-LoaderResultStatus AppLoader_NCA::ReadBanner(std::vector<u8>& buffer)
+LoaderResultStatus AppLoader_NCA::ReadBanner(std::vector<uint8_t>& buffer)
 {
     if (nca == nullptr || nca->GetStatus() != LoaderResultStatus::Success)
     {
@@ -181,7 +181,7 @@ LoaderResultStatus AppLoader_NCA::ReadBanner(std::vector<u8>& buffer)
     return LoaderResultStatus::Success;
 }
 
-LoaderResultStatus AppLoader_NCA::ReadLogo(std::vector<u8>& buffer)
+LoaderResultStatus AppLoader_NCA::ReadLogo(std::vector<uint8_t>& buffer)
 {
     if (nca == nullptr || nca->GetStatus() != LoaderResultStatus::Success)
     {

@@ -9,7 +9,7 @@
 #include <unordered_set>
 
 #include "common/hex_util.h"
-#include "yuzu_common/common_types.h"
+#include <cstdint>
 #include "yuzu_common/logging/log.h"
 #include <nxemu-module-spec/base.h>
 #include "nxemu-os/os_settings_identifiers.h"
@@ -46,7 +46,7 @@ namespace FileSys
 namespace
 {
 
-constexpr u32 SINGLE_BYTE_MODULUS = 0x100;
+constexpr uint32_t SINGLE_BYTE_MODULUS = 0x100;
 
 constexpr std::array<const char *, 14> EXEFS_FILE_NAMES{
     "main",
@@ -65,20 +65,20 @@ constexpr std::array<const char *, 14> EXEFS_FILE_NAMES{
     "subsdk9",
 };
 
-enum class TitleVersionFormat : u8
+enum class TitleVersionFormat : uint8_t
 {
     ThreeElements, ///< vX.Y.Z
     FourElements,  ///< vX.Y.Z.W
 };
 
-std::string FormatTitleVersion(u32 version, TitleVersionFormat format = TitleVersionFormat::ThreeElements)
+std::string FormatTitleVersion(uint32_t version, TitleVersionFormat format = TitleVersionFormat::ThreeElements)
 {
-    std::array<u8, sizeof(u32)> bytes{};
-    bytes[0] = static_cast<u8>(version % SINGLE_BYTE_MODULUS);
+    std::array<uint8_t, sizeof(uint32_t)> bytes{};
+    bytes[0] = static_cast<uint8_t>(version % SINGLE_BYTE_MODULUS);
     for (std::size_t i = 1; i < bytes.size(); ++i)
     {
         version /= SINGLE_BYTE_MODULUS;
-        bytes[i] = static_cast<u8>(version % SINGLE_BYTE_MODULUS);
+        bytes[i] = static_cast<uint8_t>(version % SINGLE_BYTE_MODULUS);
     }
 
     if (format == TitleVersionFormat::FourElements)
@@ -265,7 +265,7 @@ bool IsOffByDefault(const VirtualDir & mod)
     {
         return false;
     }
-    const std::vector<u8> json = file->ReadAllBytes();
+    const std::vector<uint8_t> json = file->ReadAllBytes();
     JsonValue root;
     JsonReader reader;
     if (!reader.Parse(reinterpret_cast<const char *>(json.data()), reinterpret_cast<const char *>(json.data() + json.size()), root) || !root.isObject())
@@ -392,7 +392,7 @@ uint64_t PatchManager::GetTitleID() const
 }
 
 PatchManager::UpdateSelection PatchManager::SelectUpdate(
-    LoaderContentRecordType type, bool apply_update, VirtualFile packed_update, u32 packed_version,
+    LoaderContentRecordType type, bool apply_update, VirtualFile packed_update, uint32_t packed_version,
     const std::vector<std::string>& disabled) const
 {
     if (!apply_update)
@@ -417,7 +417,7 @@ PatchManager::UpdateSelection PatchManager::SelectUpdate(
     }
     if (VirtualFile file = content_provider.GetEntryRaw(update_tid, type))
     {
-        const u32 version = content_provider.GetEntryVersion(update_tid).value_or(0);
+        const uint32_t version = content_provider.GetEntryVersion(update_tid).value_or(0);
         return IsVersionedUpdateDisabled(disabled, version) ? UpdateSelection{} :
             UpdateSelection{std::move(file), version, true};
     }
@@ -430,7 +430,7 @@ PatchManager::UpdateSelection PatchManager::SelectUpdate(
 }
 
 VirtualDir PatchManager::PatchExeFS(VirtualDir exefs, bool apply_update,
-                                   VirtualFile packed_update_raw, u32 packed_update_version) const
+                                   VirtualFile packed_update_raw, uint32_t packed_update_version) const
 {
     LOG_INFO(Loader, "Patching ExeFS for title_id={:016X}", title_id);
 
@@ -564,7 +564,7 @@ std::vector<VirtualFile> PatchManager::CollectPatches(const std::vector<VirtualD
     return out;
 }
 
-std::vector<u8> PatchManager::PatchNSO(const std::vector<u8> & nso, const std::string & name) const
+std::vector<uint8_t> PatchManager::PatchNSO(const std::vector<uint8_t> & nso, const std::string & name) const
 {
     if (nso.size() < sizeof(Loader::NSOHeader))
     {
@@ -587,7 +587,7 @@ std::vector<u8> PatchManager::PatchNSO(const std::vector<u8> & nso, const std::s
     const std::vector<VirtualDir> patch_dirs = CollectModPatchDirs(title_id, fs_controller, false);
     const std::vector<VirtualFile> patches = CollectPatches(patch_dirs, build_id);
 
-    std::vector<u8> out = nso;
+    std::vector<uint8_t> out = nso;
     for (const VirtualFile & patch_file : patches)
     {
         if (patch_file->GetExtension() == "ips")
@@ -661,7 +661,7 @@ std::vector<VirtualFile> PatchManager::CollectPatchSetFiles() const
 
 std::vector<VirtualFile> PatchManager::CollectCheatFiles(const BuildID & build_id) const
 {
-    if (std::all_of(build_id.begin(), build_id.end(), [](u8 byte) { return byte == 0; }))
+    if (std::all_of(build_id.begin(), build_id.end(), [](uint8_t byte) { return byte == 0; }))
     {
         return {};
     }
@@ -813,9 +813,9 @@ static void ApplyLayeredFS(VirtualFile & romfs, uint64_t title_id, LoaderContent
     romfs = std::move(packed);
 }
 
-VirtualFile PatchManager::PatchRomFS(const NCA * base_nca, VirtualFile base_romfs, LoaderContentRecordType type, VirtualFile packed_update_raw, bool apply_layeredfs, bool apply_update, u32 packed_update_version) const
+VirtualFile PatchManager::PatchRomFS(const NCA * base_nca, VirtualFile base_romfs, LoaderContentRecordType type, VirtualFile packed_update_raw, bool apply_layeredfs, bool apply_update, uint32_t packed_update_version) const
 {
-    const std::string log_string = fmt::format("Patching RomFS for title_id={:016X}, type={:02X}", title_id, static_cast<u8>(type));
+    const std::string log_string = fmt::format("Patching RomFS for title_id={:016X}, type={:02X}", title_id, static_cast<uint8_t>(type));
     if (type == LoaderContentRecordType::Program || type == LoaderContentRecordType::Data)
     {
         LOG_INFO(Loader, "{}", log_string);
@@ -934,7 +934,7 @@ std::vector<Patch> PatchManager::GetPatches(VirtualFile update_raw) const
         }
         else if (content_provider.HasEntry(update_tid, LoaderContentRecordType::Program))
         {
-            const std::optional<u32> meta_ver = content_provider.GetEntryVersion(update_tid);
+            const std::optional<uint32_t> meta_ver = content_provider.GetEntryVersion(update_tid);
             if (meta_ver.value_or(0) == 0)
             {
                 out.push_back(update_patch);
@@ -1107,7 +1107,7 @@ std::vector<Patch> PatchManager::GetPatches(VirtualFile update_raw) const
     return out;
 }
 
-std::optional<u32> PatchManager::GetGameVersion() const
+std::optional<uint32_t> PatchManager::GetGameVersion() const
 {
     const uint64_t update_tid = GetUpdateTitleID(title_id);
     if (content_provider.HasEntry(update_tid, LoaderContentRecordType::Program))
@@ -1168,7 +1168,7 @@ std::array<const char *, 16> GetApplicationLanguagePriorityNames()
         {
             // Relies on FileSys::LANGUAGE_NAMES being in the same order as
             // Service::NS::ApplicationLanguage
-            const u8 language_index = static_cast<u8>(language_priority_list->at(i));
+            const uint8_t language_index = static_cast<uint8_t>(language_priority_list->at(i));
 
             if (language_index < FileSys::LANGUAGE_NAMES.size())
             {

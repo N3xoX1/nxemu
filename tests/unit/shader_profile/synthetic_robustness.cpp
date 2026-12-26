@@ -34,7 +34,7 @@ template<class F> void Reject(F fn, std::source_location where = std::source_loc
     bool rejected{};try { fn(); } catch (const std::exception&) { rejected=true; }
     if (!rejected) throw std::runtime_error("Malformed synthetic input accepted at line "+std::to_string(where.line()));
 }
-void Put(std::string& bytes, size_t offset, u64 value, size_t length) {
+void Put(std::string& bytes, size_t offset, uint64_t value, size_t length) {
     for (size_t i=0;i<length;++i) bytes.at(offset+i)=static_cast<char>(value>>(8*i));
 }
 void Write(const std::filesystem::path& path, std::string_view bytes) {
@@ -73,7 +73,7 @@ int main() try {
     auto recipe=Profile::ParseMetadata(R"({"kind":"compute","shared_memory_size":0,"workgroup_size":[1,1,1],"cbuf_sizes":[0,0,0,0,0,0,0,0],"texture_table_size":0,"environments":["env"]})");
     recipe["shader_hash"]=std::to_string(hash);profile["recipes"].Append(recipe);
     const auto packed=Profile::PackCompact(profile),payload=Profile::Unpack(packed);
-    constexpr u64 title=0x0100152000022000;
+    constexpr uint64_t title=0x0100152000022000;
     Write(scratch.root/"game.dnsp",Game(code));
     auto recipes=Profile::ReadCompact(payload,scratch.root,title,nullptr,nullptr);
     Require(recipes.size()==1 && recipes[0].environments[0].ProgramBytes()==code,"Exact program coverage lost");

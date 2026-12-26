@@ -12,7 +12,7 @@ struct Fixture {
     IR::IREmitter ir{block};
     IR::Program program;
     Fixture() { program.post_order_blocks.push_back(&block); }
-    IR::U32 Base(u32 offset = 0x650) {
+    IR::U32 Base(uint32_t offset = 0x650) {
         return ir.GetCbuf(ir.Imm32(0), ir.Imm32(offset));
     }
     IR::Inst& Phi() {
@@ -29,7 +29,7 @@ struct Fixture {
     void Incoming(IR::Inst& phi, const IR::U32& value) {
         phi.AddPhiOperand(&block, value);
     }
-    bool Run(const IR::U32& low, unsigned accesses = 1, u32 expected_offset = 0x650) {
+    bool Run(const IR::U32& low, unsigned accesses = 1, uint32_t expected_offset = 0x650) {
         const auto address = ir.PackUint2x32(ir.CompositeConstruct(low, Base(0x654)));
         for (unsigned i = 0; i < accesses; ++i)
             (void)ir.GlobalAtomicIAdd(address, ir.Imm32(1));
@@ -106,7 +106,7 @@ int main() {
         f.Incoming(phi, base); f.Incoming(phi, loaded); f.Incoming(phi, f.Value(phi));
         check(!f.Run(f.Value(phi)), "pointer loaded from memory is not its source descriptor");
     }
-    for (u32 offset : {0x310U, 0x650U}) {
+    for (uint32_t offset : {0x310U, 0x650U}) {
         Fixture f;
         auto low = f.Base(offset);
         for (unsigned i = 0; i < 512; ++i) low = f.ir.IAdd(low, f.ir.Imm32(4));

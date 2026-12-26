@@ -64,12 +64,12 @@ bool VfsVirtualFile::IsReadable() const
     return m_file != nullptr;
 }
 
-std::size_t VfsVirtualFile::Read(u8 * data, std::size_t length, std::size_t offset) const
+std::size_t VfsVirtualFile::Read(uint8_t * data, std::size_t length, std::size_t offset) const
 {
     return m_file->ReadBytes(data, length, offset);
 }
 
-std::size_t VfsVirtualFile::Write(const u8 * data, std::size_t length, std::size_t offset)
+std::size_t VfsVirtualFile::Write(const uint8_t * data, std::size_t length, std::size_t offset)
 {
     UNIMPLEMENTED();
     return 0;

@@ -32,8 +32,8 @@ public:
     bool IsReadable() const override {return source_!=nullptr;}
     bool Resize(size_t) override {return false;}
     bool Rename(std::string_view) override {return false;}
-    size_t Write(const u8*,size_t,size_t) override {return 0;}
-    size_t Read(u8* output,size_t length,size_t offset) const override {
+    size_t Write(const uint8_t*,size_t,size_t) override {return 0;}
+    size_t Read(uint8_t* output,size_t length,size_t offset) const override {
         if (!source_ || offset>source_->size()) return 0;
         length=static_cast<size_t>(std::min<uint64_t>(length,source_->size()-offset));
         return source_->read_at(offset,output,length) ? length : 0;
@@ -85,7 +85,7 @@ int main(int argc,char** argv) {
         const auto path=std::filesystem::u8path(argv[2]);
         auto input=std::make_shared<Input>(path);
         if (input->GetSize()>1024*1024) return 2; // Small artificial runtime_cases fixture only.
-        std::vector<u8> bytes(input->GetSize());
+        std::vector<uint8_t> bytes(input->GetSize());
         if (input->Read(bytes.data(),bytes.size(),0)!=bytes.size()) return 1;
         auto u64=[&](size_t at) {
             uint64_t value=0;
@@ -95,20 +95,20 @@ int main(int argc,char** argv) {
         const auto table=static_cast<size_t>(u64(88));
         const auto payload=static_cast<size_t>(u64(table));
         // Fixed redistributable fixture: a 26-byte frame for 256 KiB of 0x01.
-        const std::array<u8,26> frame{0x28,0xb5,0x2f,0xfd,0xa0,0,0,4,0,0x54,0,0,
+        const std::array<uint8_t,26> frame{0x28,0xb5,0x2f,0xfd,0xa0,0,0,4,0,0x54,0,0,
             0x10,1,1,1,0,0xfb,0xff,0x39,0xc0,2,3,0,0x10,1};
         if (payload>bytes.size() || frame.size()>bytes.size()-payload ||
             !std::equal(frame.begin(),frame.end(),bytes.begin()+payload)) return 2;
         class ReadOnlyBytes final : public FileSys::VectorVfsFile {
         public:
-            explicit ReadOnlyBytes(std::vector<u8> value):VectorVfsFile(std::move(value)) {}
+            explicit ReadOnlyBytes(std::vector<uint8_t> value):VectorVfsFile(std::move(value)) {}
             bool IsWritable() const override { return false; }
         };
         nx::SessionOptions options;
         options.sequential_prefetch=false;
         options.reader.max_cached_block_bytes=0;
         options.reader.max_cached_blocks=0; // Every valid read must use the thread's decoder.
-        auto mount=[&](std::vector<u8> value) {
+        auto mount=[&](std::vector<uint8_t> value) {
             return FileSys::OpenNxSession(std::make_shared<ReadOnlyBytes>(std::move(value)),{},options);
         };
         auto broken=bytes;
@@ -127,12 +127,12 @@ int main(int argc,char** argv) {
         auto exercise=[&] {
             for (unsigned i=0;i<64;++i) {
                 for (auto bad:{*malformed.value,*truncated.value}) {
-                    std::array<u8,4096> output; output.fill(0xee);
+                    std::array<uint8_t,4096> output; output.fill(0xee);
                     auto result=bad->read(file.value->id,0,output.size(),output.data(),output.size());
                     if (result || result.error.code!=nx::ErrorCode::decompression ||
-                        !std::all_of(output.begin(),output.end(),[](u8 v){return v==0xee;})) ++errors;
+                        !std::all_of(output.begin(),output.end(),[](uint8_t v){return v==0xee;})) ++errors;
                     result=(*good.value)->read(file.value->id,0,output.size(),output.data(),output.size());
-                    if (!result || !std::all_of(output.begin(),output.end(),[](u8 v){return v==1;})) ++errors;
+                    if (!result || !std::all_of(output.begin(),output.end(),[](uint8_t v){return v==1;})) ++errors;
                 }
             }
         };
@@ -363,7 +363,7 @@ int main(int argc,char** argv) {
         // Walk the RomFS as the game sees it and read every file once.
         auto root=FileSys::ExtractRomFS(romfs);
         if (!root) { std::cerr<<"RomFS does not parse\n"; return 1; }
-        uint64_t files=0,bytes_read=0; std::vector<u8> buffer;
+        uint64_t files=0,bytes_read=0; std::vector<uint8_t> buffer;
         std::function<bool(const FileSys::VirtualDir&)> walk=[&](const FileSys::VirtualDir& dir) {
             for (const auto& f:dir->GetFiles()) {
                 buffer.resize(f->GetSize());

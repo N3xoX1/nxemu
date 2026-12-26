@@ -17,23 +17,23 @@ namespace Opt = Shader::Optimization;
 // Constant integer folding must not inspect runtime shader state.
 class Environment final : public Shader::Environment {
 public:
-    u64 ReadInstruction(u32) override { throw std::runtime_error("ReadInstruction"); }
-    u32 ReadCbufValue(u32, u32) override { throw std::runtime_error("ReadCbufValue"); }
-    Shader::TextureType ReadTextureType(u32) override { throw std::runtime_error("ReadTextureType"); }
-    Shader::TexturePixelFormat ReadTexturePixelFormat(u32) override {
+    uint64_t ReadInstruction(uint32_t) override { throw std::runtime_error("ReadInstruction"); }
+    uint32_t ReadCbufValue(uint32_t, uint32_t) override { throw std::runtime_error("ReadCbufValue"); }
+    Shader::TextureType ReadTextureType(uint32_t) override { throw std::runtime_error("ReadTextureType"); }
+    Shader::TexturePixelFormat ReadTexturePixelFormat(uint32_t) override {
         throw std::runtime_error("ReadTexturePixelFormat");
     }
-    bool IsTexturePixelFormatInteger(u32) override { throw std::runtime_error("TextureInteger"); }
-    u32 ReadViewportTransformState() override { throw std::runtime_error("ViewportTransform"); }
-    u32 TextureBoundBuffer() const override { throw std::runtime_error("TextureBoundBuffer"); }
-    u32 LocalMemorySize() const override { throw std::runtime_error("LocalMemorySize"); }
-    u32 SharedMemorySize() const override { throw std::runtime_error("SharedMemorySize"); }
-    std::array<u32, 3> WorkgroupSize() const override { throw std::runtime_error("WorkgroupSize"); }
+    bool IsTexturePixelFormatInteger(uint32_t) override { throw std::runtime_error("TextureInteger"); }
+    uint32_t ReadViewportTransformState() override { throw std::runtime_error("ViewportTransform"); }
+    uint32_t TextureBoundBuffer() const override { throw std::runtime_error("TextureBoundBuffer"); }
+    uint32_t LocalMemorySize() const override { throw std::runtime_error("LocalMemorySize"); }
+    uint32_t SharedMemorySize() const override { throw std::runtime_error("SharedMemorySize"); }
+    std::array<uint32_t, 3> WorkgroupSize() const override { throw std::runtime_error("WorkgroupSize"); }
     bool HasHLEMacroState() const override { return false; }
-    std::optional<Shader::ReplaceConstant> GetReplaceConstBuffer(u32, u32) override {
+    std::optional<Shader::ReplaceConstant> GetReplaceConstBuffer(uint32_t, uint32_t) override {
         throw std::runtime_error("GetReplaceConstBuffer");
     }
-    void Dump(u64, u64) override { throw std::runtime_error("Dump"); }
+    void Dump(uint64_t, uint64_t) override { throw std::runtime_error("Dump"); }
 };
 
 void Check(bool condition, const char* message) {
@@ -69,7 +69,7 @@ constexpr std::array opcodes{IR::Opcode::BitwiseAnd32, IR::Opcode::BitwiseOr32,
 constexpr std::array unsupported{IR::Opcode::GetCarryFromOp, IR::Opcode::GetOverflowFromOp};
 size_t folded_cases{};
 
-void CheckFoldResult(Fixture& f, IR::Inst& inst, u32 expected, unsigned flags) {
+void CheckFoldResult(Fixture& f, IR::Inst& inst, uint32_t expected, unsigned flags) {
     IR::Inst* zero = nullptr;
     IR::Inst* sign = nullptr;
     if (flags & 1) {
@@ -104,20 +104,20 @@ void CheckFoldResult(Fixture& f, IR::Inst& inst, u32 expected, unsigned flags) {
     ++folded_cases;
 }
 
-void CheckFold(IR::Opcode opcode, std::initializer_list<IR::Value> args, u32 expected,
+void CheckFold(IR::Opcode opcode, std::initializer_list<IR::Value> args, uint32_t expected,
                unsigned flags) {
     Fixture f;
     auto& inst = f.Add(opcode, args);
     CheckFoldResult(f, inst, expected, flags);
 }
 
-std::vector<u32> Inputs() {
-    std::vector<u32> values{0, 1, 0x7fffffffU, 0x80000000U, 0xffffffffU,
+std::vector<uint32_t> Inputs() {
+    std::vector<uint32_t> values{0, 1, 0x7fffffffU, 0x80000000U, 0xffffffffU,
                             0x55555555U, 0xaaaaaaaaU};
-    for (u32 bit = 0; bit < 32; ++bit) {
+    for (uint32_t bit = 0; bit < 32; ++bit) {
         values.push_back(1U << bit);
     }
-    u32 state = 0x12345678U;
+    uint32_t state = 0x12345678U;
     for (unsigned i = 0; i < 32; ++i) {
         state = state * 1664525U + 1013904223U;
         values.push_back(state);
@@ -126,18 +126,18 @@ std::vector<u32> Inputs() {
 }
 
 void BitFields(bool is_signed) {
-    for (const u32 base : Inputs()) {
-        for (u32 shift = 0; shift <= 32; ++shift) {
-            for (u32 count = 0; count <= 32 - shift; ++count) {
+    for (const uint32_t base : Inputs()) {
+        for (uint32_t shift = 0; shift <= 32; ++shift) {
+            for (uint32_t count = 0; count <= 32 - shift; ++count) {
                 // Independent, bit-by-bit reference to avoid repeating the folding formula.
-                u32 expected = 0;
-                for (u32 bit = 0; bit < count; ++bit) {
-                    if ((static_cast<u64>(base) >> (shift + bit)) & 1) {
+                uint32_t expected = 0;
+                for (uint32_t bit = 0; bit < count; ++bit) {
+                    if ((static_cast<uint64_t>(base) >> (shift + bit)) & 1) {
                         expected |= 1U << bit;
                     }
                 }
                 if (is_signed && count > 0 && ((expected >> (count - 1)) & 1)) {
-                    for (u32 bit = count; bit < 32; ++bit) {
+                    for (uint32_t bit = count; bit < 32; ++bit) {
                         expected |= 1U << bit;
                     }
                 }
@@ -151,8 +151,8 @@ void BitFields(bool is_signed) {
 }
 
 void Logical() {
-    for (const u32 a : Inputs()) {
-        for (const u32 b : Inputs()) {
+    for (const uint32_t a : Inputs()) {
+        for (const uint32_t b : Inputs()) {
             for (unsigned flags = 0; flags < 4; ++flags) {
                 CheckFold(IR::Opcode::BitwiseAnd32, {IR::Value{a}, IR::Value{b}}, a & b, flags);
                 CheckFold(IR::Opcode::BitwiseOr32, {IR::Value{a}, IR::Value{b}}, a | b, flags);

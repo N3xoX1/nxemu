@@ -9,7 +9,7 @@
 #include <vector>
 
 #include "input_engine.h"
-#include "yuzu_common/common_types.h"
+#include <cstdint>
 
 namespace Common::FS
 {
@@ -44,15 +44,15 @@ public:
     InputNfcState SupportsNfc(const PadIdentifier & identifier_) const override;
     InputNfcState StartNfcPolling(const PadIdentifier & identifier_) override;
     InputNfcState StopNfcPolling(const PadIdentifier & identifier_) override;
-    InputNfcState ReadAmiiboData(const PadIdentifier & identifier_, std::vector<u8> & out_data) override;
-    InputNfcState WriteNfcData(const PadIdentifier & identifier_, const std::vector<u8> & data) override;
+    InputNfcState ReadAmiiboData(const PadIdentifier & identifier_, std::vector<uint8_t> & out_data) override;
+    InputNfcState WriteNfcData(const PadIdentifier & identifier_, const std::vector<uint8_t> & data) override;
     InputNfcState ReadMifareData(const PadIdentifier & identifier_, const InputMifareRequest & data, InputMifareRequest & out_data) override;
     InputNfcState WriteMifareData(const PadIdentifier & identifier_, const InputMifareRequest & data) override;
 
     State GetCurrentState() const;
 
     Info LoadAmiibo(const std::string & amiibo_file);
-    Info LoadAmiibo(std::span<u8> data);
+    Info LoadAmiibo(std::span<uint8_t> data);
     Info ReloadAmiibo();
     Info CloseAmiibo();
 
@@ -66,7 +66,7 @@ private:
 
     std::string m_filePath{};
     State m_state{State::Disabled};
-    std::vector<u8> m_nfcData;
+    std::vector<uint8_t> m_nfcData;
     InputNfcStatus m_status{.state = InputNfcState::Unknown};
     InputPollingMode m_pollingMode{InputPollingMode::Passive};
 };

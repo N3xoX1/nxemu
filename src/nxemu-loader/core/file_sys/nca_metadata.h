@@ -6,7 +6,7 @@
 #include <array>
 #include <vector>
 #include "yuzu_common/common_funcs.h"
-#include "yuzu_common/common_types.h"
+#include <cstdint>
 #include "common/swap.h"
 #include "core/file_sys/vfs/vfs_types.h"
 
@@ -17,11 +17,11 @@ struct CNMTHeader;
 struct OptionalHeader;
 
 struct ContentRecord {
-    std::array<u8, 0x20> hash;
-    std::array<u8, 0x10> nca_id;
-    std::array<u8, 0x6> size;
+    std::array<uint8_t, 0x20> hash;
+    std::array<uint8_t, 0x10> nca_id;
+    std::array<uint8_t, 0x6> size;
     LoaderContentRecordType type;
-    u8 id_offset;
+    uint8_t id_offset;
 };
 static_assert(sizeof(ContentRecord) == 0x38, "ContentRecord has incorrect size.");
 
@@ -31,7 +31,7 @@ struct MetaRecord {
     u64_le title_id;
     u32_le title_version;
     LoaderTitleType type;
-    u8 install_byte;
+    uint8_t install_byte;
     INSERT_PADDING_BYTES(2);
 };
 static_assert(sizeof(MetaRecord) == 0x10, "MetaRecord has incorrect size.");
@@ -46,15 +46,15 @@ struct CNMTHeader {
     u64_le title_id;
     u32_le title_version;
     LoaderTitleType type;
-    u8 reserved;
+    uint8_t reserved;
     u16_le table_offset;
     u16_le number_content_entries;
     u16_le number_meta_entries;
-    u8 attributes;
-    std::array<u8, 2> reserved2;
-    u8 is_committed;
+    uint8_t attributes;
+    std::array<uint8_t, 2> reserved2;
+    uint8_t is_committed;
     u32_le required_download_system_version;
-    std::array<u8, 4> reserved3;
+    std::array<uint8_t, 4> reserved3;
 };
 static_assert(sizeof(CNMTHeader) == 0x20, "CNMTHeader has incorrect size.");
 
@@ -69,14 +69,14 @@ public:
 
     const CNMTHeader& GetHeader() const;
     uint64_t GetTitleID() const;
-    u32 GetTitleVersion() const;
+    uint32_t GetTitleVersion() const;
     LoaderTitleType GetType() const;
 
     const std::vector<ContentRecord>& GetContentRecords() const;
     const std::vector<MetaRecord>& GetMetaRecords() const;
 
     bool UnionRecords(const CNMT& other);
-    std::vector<u8> Serialize() const;
+    std::vector<uint8_t> Serialize() const;
 
 private:
     CNMTHeader header;

@@ -27,21 +27,21 @@ struct Options {
     bool writes_secondary{true};
     bool writes_alpha{true};
     bool declare_unused{};
-    std::optional<u32> component_mask;
+    std::optional<uint32_t> component_mask;
     Shader::AttributeType type{Shader::AttributeType::Float};
     std::optional<Shader::CompareFunction> comparison;
     float alpha{};
 };
 
-std::vector<u32> Compile(const Options& options) {
+std::vector<uint32_t> Compile(const Options& options) {
     Shader::ObjectPool<IR::Inst> inst_pool{64};
     Shader::ObjectPool<IR::Block> block_pool{4};
     auto* block = block_pool.Create(inst_pool);
     IR::IREmitter ir{*block};
-    const u32 mask = options.component_mask.value_or(options.writes_alpha ? 15U : 7U);
+    const uint32_t mask = options.component_mask.value_or(options.writes_alpha ? 15U : 7U);
     ir.Prologue();
-    for (u32 target = 0; target < (options.writes_secondary ? 2U : 1U); ++target) {
-        for (u32 component = 0; component < 4; ++component) {
+    for (uint32_t target = 0; target < (options.writes_secondary ? 2U : 1U); ++target) {
+        for (uint32_t component = 0; component < 4; ++component) {
             if ((mask & (1U << component)) == 0) continue;
             ir.SetFragColor(target, component,
                             ir.Imm32(component == 3 ? options.alpha : 0.5f));
@@ -52,7 +52,7 @@ std::vector<u32> Compile(const Options& options) {
     program.stage = Shader::Stage::Fragment;
     program.blocks.push_back(block);
     program.post_order_blocks.push_back(block);
-    for (u32 target = 0; target < (options.writes_secondary ? 2U : 1U); ++target) {
+    for (uint32_t target = 0; target < (options.writes_secondary ? 2U : 1U); ++target) {
         program.info.stores_frag_color[target] = true;
         program.info.stores_frag_alpha[target] = (mask & 8U) != 0;
     }
@@ -87,14 +87,14 @@ struct Observations {
 
 // Follow constants, output memory and arithmetic in the emitted shader. Observe comparison
 // operands before control flow: alpha testing and coverage must see the guest's original value.
-Observations Observe(const std::vector<u32>& words, bool execute_branches = false) {
+Observations Observe(const std::vector<uint32_t>& words, bool execute_branches = false) {
     struct Value {
         std::array<std::optional<float>, 4> components;
     };
-    struct Pointer { u32 base{}; std::optional<u32> component; };
+    struct Pointer { uint32_t base{}; std::optional<uint32_t> component; };
     std::vector<Value> values(words[3]);
     std::vector<Pointer> pointers(words[3]);
-    std::vector<u32> literals(words[3]);
+    std::vector<uint32_t> literals(words[3]);
     std::vector<bool> corrected(words[3]);
     std::vector<bool> conditions(words[3]);
     std::vector<size_t> labels(words[3]);
@@ -105,7 +105,7 @@ Observations Observe(const std::vector<u32>& words, bool execute_branches = fals
     }
     Observations result;
     for (size_t i = 5; i < words.size();) {
-        const u32 count = words[i] >> 16;
+        const uint32_t count = words[i] >> 16;
         const auto op = static_cast<spv::Op>(words[i] & 0xffff);
         const auto* w = words.data() + i;
         switch (op) {
@@ -116,7 +116,7 @@ Observations Observe(const std::vector<u32>& words, bool execute_branches = fals
             }
             break;
         case spv::Op::OpConstantComposite:
-            for (u32 component = 0; component < count - 3 && component < 4; ++component) {
+            for (uint32_t component = 0; component < count - 3 && component < 4; ++component) {
                 values[w[2]].components[component] = values[w[3 + component]].components[0];
             }
             break;
@@ -255,14 +255,14 @@ int main(int argc, char** argv) {
           "unused declared attachments are not read or corrected");
     check(Observe(Compile({.dither = true, .writes_alpha = false})).compared_alpha.empty(),
           "RGB-only writes do not enable alpha-to-coverage");
-    for (u32 mask : {1U, 2U, 4U, 7U, 8U, 9U, 15U}) {
+    for (uint32_t mask : {1U, 2U, 4U, 7U, 8U, 9U, 15U}) {
         const auto partial = Observe(Compile({.component_mask = mask}));
         check(partial.vector_loads == 0, "partial writes add no full RGBA reads");
         check(partial.scalar_loads == ((mask & 8U) ? 1U : 0U),
               "only a written RT0 alpha is loaded for deferred correction");
         check(partial.corrections == 2U * std::popcount(mask),
               "only written components receive a rounding correction");
-        for (u32 component = 0; component < 4; ++component) {
+        for (uint32_t component = 0; component < 4; ++component) {
             const unsigned expected = (mask & (1U << component))
                 ? (component == 3 ? 3U : 2U) : 0U;
             check(partial.component_stores[component] == expected,
@@ -282,7 +282,7 @@ int main(int argc, char** argv) {
         const auto words = Compile({.dither = true, .dual_source = true,
             .comparison = Shader::CompareFunction::NotEqual});
         if (FILE* file = std::fopen(argv[1], "wb")) {
-            std::fwrite(words.data(), sizeof(u32), words.size(), file);
+            std::fwrite(words.data(), sizeof(uint32_t), words.size(), file);
             std::fclose(file);
         }
     }

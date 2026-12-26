@@ -35,17 +35,17 @@ void Check(bool ok, const char* label) {
 
 std::mt19937 random_bits{901};
 
-u32 Below(u32 count) {
-    return std::uniform_int_distribution<u32>{0, count - 1}(random_bits);
+uint32_t Below(uint32_t count) {
+    return std::uniform_int_distribution<uint32_t>{0, count - 1}(random_bits);
 }
 
-f32 Float(f32 limit) {
-    return std::uniform_real_distribution<f32>{-limit, limit}(random_bits);
+float Float(float limit) {
+    return std::uniform_real_distribution<float>{-limit, limit}(random_bits);
 }
 
 template <typename T, size_t N>
 T Pick(const std::array<T, N>& values) {
-    return values[Below(static_cast<u32>(N))];
+    return values[Below(static_cast<uint32_t>(N))];
 }
 
 Regs::ComparisonOp RandomCompare() {
@@ -117,7 +117,7 @@ void RandomStencil(Regs::StencilOp& op) {
 
 void RandomTargets(Regs& regs) {
     regs.rt_control.count.Assign(Below(9));
-    for (u32 index = 0; index < Regs::NumRenderTargets; ++index) {
+    for (uint32_t index = 0; index < Regs::NumRenderTargets; ++index) {
         regs.rt[index].format = Pick(
             std::array{Tegra::RenderTargetFormat::NONE, Tegra::RenderTargetFormat::A8B8G8R8_UNORM,
                        Tegra::RenderTargetFormat::R16G16B16A16_FLOAT,
@@ -137,7 +137,7 @@ void RandomTargets(Regs& regs) {
 }
 
 void RandomBlocksOfOutput(Regs& regs) {
-    for (u32 index = 0; index < Regs::NumRenderTargets; ++index) {
+    for (uint32_t index = 0; index < Regs::NumRenderTargets; ++index) {
         regs.blend.enable[index] = Below(2);
         RandomBlend(regs.blend_per_target[index]);
     }
@@ -243,7 +243,7 @@ void RandomVertexInput(Regs& regs) {
                        Attribute::Size::Size_R32, Attribute::Size::Size_A2_B10_G10_R10}));
         attribute.type.Assign(static_cast<Attribute::Type>(1 + Below(7)));
     }
-    for (u32 index = 0; index < Regs::NumVertexArrays; ++index) {
+    for (uint32_t index = 0; index < Regs::NumVertexArrays; ++index) {
         regs.vertex_streams[index].stride.Assign(Below(256));
         regs.vertex_streams[index].enable.Assign(1);
         regs.vertex_streams[index].frequency = Below(4);
@@ -344,16 +344,16 @@ IR::KindMask Differences(bool supports_d24s8, const Regs& lowered, const Regs& r
 void TestRandomDraws(bool supports_d24s8) {
     const std::unique_ptr<Regs> regs = std::make_unique<Regs>();
     std::memset(static_cast<void*>(regs.get()), 0, sizeof(Regs));
-    std::array<u32, 32> wrong{};
+    std::array<uint32_t, 32> wrong{};
     for (int round = 0; round < 20000; ++round) {
         Randomize(*regs);
         const IR::KindMask kinds =
             Differences(supports_d24s8, *regs, *regs, RandomDraw(supports_d24s8));
-        for (u32 kind = 0; kind < wrong.size(); ++kind) {
+        for (uint32_t kind = 0; kind < wrong.size(); ++kind) {
             wrong[kind] += kinds >> kind & 1;
         }
     }
-    for (u32 kind = 0; kind < wrong.size(); ++kind) {
+    for (uint32_t kind = 0; kind < wrong.size(); ++kind) {
         if (wrong[kind] != 0) {
             std::fprintf(stderr, "block kind %u: %u draws differ\n", kind, wrong[kind]);
         }

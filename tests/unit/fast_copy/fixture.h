@@ -1,13 +1,15 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #pragma once
 #include "common/virtual_buffer.h"
+#include "yuzu_video_core/address_types.h"
 #include "yuzu_video_core/engines/fast_copy.h"
 #include "yuzu_video_core/memory_manager.h"
 #include "yuzu_video_core/rasterizer_interface.h"
+#include <cstdint>
 #include <cstring>
 
 struct TestDMA : Tegra::Engines::AccelerateDMAInterface {
-    u64 image_attempts{};
+    uint64_t image_attempts{};
     bool ImageToImage(Tegra::MemoryManager&, const Tegra::DMA::ImageCopy&,
                       const Tegra::DMA::ImageOperand&, const Tegra::DMA::ImageOperand&) override {
         ++image_attempts;
@@ -33,88 +35,88 @@ struct TestDMA : Tegra::Engines::AccelerateDMAInterface {
 struct TestRasterizer : VideoCore::RasterizerInterface {
     TestDMA dma;
     bool dirty{};
-    u64 flushes{}, invalidations{}, dirty_checks{};
-    void FlushRegion(DAddr, u64, VideoCommon::CacheType) override {
+    uint64_t flushes{}, invalidations{}, dirty_checks{};
+    void FlushRegion(DAddr, uint64_t, VideoCommon::CacheType) override {
         ++flushes;
     }
-    bool MustFlushRegion(DAddr, u64, VideoCommon::CacheType) override {
+    bool MustFlushRegion(DAddr, uint64_t, VideoCommon::CacheType) override {
         ++dirty_checks;
         return dirty;
     }
-    void InvalidateRegion(DAddr, u64, VideoCommon::CacheType) override {
+    void InvalidateRegion(DAddr, uint64_t, VideoCommon::CacheType) override {
         ++invalidations;
     }
     Tegra::Engines::AccelerateDMAInterface& AccessAccelerateDMA() override {
         return dma;
     }
-    void Draw(bool is_indexed, u32 instance_count) override {}
+    void Draw(bool is_indexed, uint32_t instance_count) override {}
     void DrawTexture(const VideoCommon::IR::DrawTextureCommand&) override {}
     void Clear(const VideoCommon::IR::ClearCommand&) override {}
     void DispatchCompute(const VideoCommon::IR::ComputeCommand&) override {}
     void ResetCounter(VideoCommon::QueryType type) override {}
     void Query(const VideoCommon::IR::QueryCommand&) override {}
-    void BindGraphicsUniformBuffer(size_t stage, u32 index, GPUVAddr gpu_addr, u32 size) override {}
-    void DisableGraphicsUniformBuffer(size_t stage, u32 index) override {}
+    void BindGraphicsUniformBuffer(size_t stage, uint32_t index, GPUVAddr gpu_addr, uint32_t size) override {}
+    void DisableGraphicsUniformBuffer(size_t stage, uint32_t index) override {}
     void SignalFence(std::function<void()>&& func) override {}
     void SignalMemoryOperationFence(std::function<void()>&& func) override {}
     void WaitForFence() override {}
     void SyncOperation(std::function<void()>&& func) override {}
-    void SignalSyncPoint(u32 value) override {}
-    void SignalSyncPointPassedAtDecode(u32 value) override {}
+    void SignalSyncPoint(uint32_t value) override {}
+    void SignalSyncPointPassedAtDecode(uint32_t value) override {}
     void SignalReference() override {}
     void ReleaseFences(bool force) override {}
     void FlushAll() override {}
-    RasterizerDownloadArea GetFlushArea(DAddr addr, u64 size) override {
+    RasterizerDownloadArea GetFlushArea(DAddr addr, uint64_t size) override {
         return {};
     }
-    void OnCacheInvalidation(PAddr addr, u64 size) override {}
-    bool OnCPUWrite(PAddr addr, u64 size) override {
+    void OnCacheInvalidation(DAddr addr, uint64_t size) override {}
+    bool OnCPUWrite(DAddr addr, uint64_t size) override {
         return {};
     }
     void InvalidateGPUCache() override {}
-    void UnmapMemory(DAddr addr, u64 size) override {}
-    void ModifyGPUMemory(size_t as_id, GPUVAddr addr, u64 size, bool preserve_contents) override {}
+    void UnmapMemory(DAddr addr, uint64_t size) override {}
+    void ModifyGPUMemory(size_t as_id, GPUVAddr addr, uint64_t size, bool preserve_contents) override {}
     void WaitForIdle() override {}
     void FragmentBarrier() override {}
     void TiledCacheBarrier() override {}
     void FlushCommands() override {}
     void TickFrame() override {}
     void AccelerateInlineToMemory(GPUVAddr address, size_t copy_size,
-                                  std::span<const u8> memory) override {}
+                                  std::span<const uint8_t> memory) override {}
 };
 
 struct TestMemory : IDeviceMemory, IMemory {
-    Common::VirtualBuffer<u8> bytes{64 * 1024 * 1024};
-    const u8* BackingBasePointer() const override {
+    Common::VirtualBuffer<uint8_t> bytes{64 * 1024 * 1024};
+    const uint8_t* BackingBasePointer() const override {
         return bytes.data();
     }
-    u64 BackingSize() const override {
+    uint64_t BackingSize() const override {
         return bytes.size();
     }
-    u8* VirtualBasePointer() override {
+    uint8_t* VirtualBasePointer() override {
         return bytes.data();
     }
     void EnableDirectMappedAddress() override {}
     void MarkBackingPinned(uint64_t, uint64_t) const override {}
     void UnmarkBackingPinned(uint64_t, uint64_t) const override {}
-    u8* GetPointerSilent(u64 addr) override {
+    uint8_t* GetPointerSilent(uint64_t addr) override {
         return bytes.data() + addr;
     }
-    bool ReadBlock(u64 addr, void* dst, u64 size) override {
+    bool ReadBlock(uint64_t addr, void* dst, uint64_t size) override {
         std::memcpy(dst, bytes.data() + addr, size);
         return true;
     }
-    bool WriteBlock(u64 addr, const void* src, u64 size) override {
+    bool WriteBlock(uint64_t addr, const void* src, uint64_t size) override {
         std::memcpy(bytes.data() + addr, src, size);
         return true;
     }
-    bool ReadBlockUnsafe(u64 addr, void* dst, u64 size) override {
+    bool ReadBlockUnsafe(uint64_t addr, void* dst, uint64_t size) override {
         return ReadBlock(addr, dst, size);
     }
-    bool WriteBlockUnsafe(u64 addr, const void* src, u64 size) override {
+    bool WriteBlockUnsafe(uint64_t addr, const void* src, uint64_t size) override {
         return WriteBlock(addr, src, size);
     }
-    u8* GetSpan(u64 addr, u64) override {
+    uint8_t* GetSpan(uint64_t addr, uint64_t) override {
         return bytes.data() + addr;
     }
     bool IsValidVirtualAddressRange(uint64_t base, uint64_t size) const override {

@@ -15,8 +15,8 @@ static_assert(HeapBlockSize == 4_KiB);
 
 // A heap block is 4KiB. An order is a power of two.
 // This gives blocks of the order 32KiB, 512KiB, 4MiB.
-constexpr s32 HeapOrderMax = 7;
-constexpr s32 HeapOrderMaxForLarge = HeapOrderMax + 3;
+constexpr int32_t HeapOrderMax = 7;
+constexpr int32_t HeapOrderMaxForLarge = HeapOrderMax + 3;
 
 constexpr size_t HeapAllocatableSizeMax = HeapBlockSize * (static_cast<size_t>(1) << HeapOrderMax);
 constexpr size_t HeapAllocatableSizeMaxForLarge =

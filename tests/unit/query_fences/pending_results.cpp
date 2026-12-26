@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include <cstdio>
 #include <cstdlib>
+#include "yuzu_video_core/address_types.h"
 #include "yuzu_video_core/query_cache/pending_results.h"
 #include "yuzu_video_core/query_cache/query_base.h"
 
@@ -20,7 +21,7 @@ void Check(bool value, const char* what) {
     }
 }
 
-constexpr VAddr A = 0x10000;
+constexpr DAddr A = 0x10000;
 
 void CheckExtent() {
     PendingResults results;

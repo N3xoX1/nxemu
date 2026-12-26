@@ -8,7 +8,7 @@ int main(int argc,char** argv)try {
     for(bool memo:{false,true})
     for(unsigned bits:{0U,63U}){
         auto path=std::filesystem::path(argv[1]);path+=std::to_string(bits)+(memo?"-memo":"")+".nxr";
-        std::array<u64,3> memos{};
+        std::array<uint64_t,3> memos{};
         Check(!std::filesystem::exists(path));
         auto regs=RecorderRegisters();
         auto dirty=std::make_unique<Tegra::Engines::Maxwell3D::DirtyState>();
@@ -28,7 +28,7 @@ int main(int argc,char** argv)try {
                 const auto hint=i%5?Tegra::Engines::Maxwell3D::EngineHint::None:Tegra::Engines::Maxwell3D::EngineHint::OnHLEMacro;
                 const auto topology=Maxwell::PrimitiveTopology::Triangles;
                 const auto guest=GuestPipelineState::Capture(*regs,topology,hint);
-                GraphicsPipelineCacheKey key;key.prefix[0]=u32((i/11)%3);key.state=guest.Project(features);
+                GraphicsPipelineCacheKey key;key.prefix[0]=uint32_t((i/11)%3);key.state=guest.Project(features);
                 Journal::Entry entry{};entry[0]=bits;const auto words=LegacyWords(guest);
                 std::copy(words.begin(),words.end(),entry.begin()+1);std::copy(key.prefix.begin(),key.prefix.end(),entry.begin()+279);
                 if(seen.insert(entry).second)expected.push_back(entry);
@@ -39,7 +39,7 @@ int main(int argc,char** argv)try {
                     dirty->MarkShaderProfileRegister(offsetof(Maxwell,vertex_attrib_format)/4);
                 const void* channel=i%13?static_cast<void*>(regs.get()):static_cast<void*>(dirty.get());
                 if(i%500==0)memos[(i/500)%3]=0;
-                u64* const prefix_memo=memo && i%7?&memos[(i/11)%3]:nullptr;
+                uint64_t* const prefix_memo=memo && i%7?&memos[(i/11)%3]:nullptr;
                 recorder.ObserveState(*dirty,*regs,topology,hint,channel,key,features,prefix_memo);
                 if(i%60==0)recorder.Flush();
             }
@@ -60,7 +60,7 @@ int main(int argc,char** argv)try {
         auto path=std::filesystem::path(argv[1]);path+="compute.nxr";
         Check(!std::filesystem::exists(path));
         Common::ThreadWorker writer(1,"compute test");
-        std::array<u32,Journal::ComputeWords> first{},second{};
+        std::array<uint32_t,Journal::ComputeWords> first{},second{};
         first[0]=11;second[0]=22;second[15]=7;
         {
             GuestPipelineRecorder recorder(path,writer);
@@ -80,9 +80,9 @@ int main(int argc,char** argv)try {
         auto regs=RecorderRegisters();
         auto dirty=std::make_unique<Tegra::Engines::Maxwell3D::DirtyState>();
         const DynamicFeatures metal_features{true,true,true,false,true,false,true};
-        std::array<u32,104> prefix{};
+        std::array<uint32_t,104> prefix{};
         prefix[0]=0x12345678U;prefix[2]=0x9abcdef0U;
-        u64 memo{};
+        uint64_t memo{};
         Common::ThreadWorker writer(1,"prefix test");
         {
             GuestPipelineRecorder recorder(path,writer);

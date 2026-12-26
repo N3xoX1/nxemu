@@ -97,14 +97,14 @@ void ChainedCopies(Vulkan::TextureCacheRuntime &runtime,
   Vulkan::Image c{runtime, info, 0x30000, 0x30000};
   runtime.TransitionImageLayout(b);
   runtime.TransitionImageLayout(c);
-  std::vector<u8> bytes(1024);
+  std::vector<uint8_t> bytes(1024);
   const BufferImageCopy region{.buffer_size = bytes.size(),
                                .image_extent = a.info.size};
   const ImageCopy ab{.extent = b.info.size}, bc{.extent = c.info.size},
       ca{.extent = a.info.size};
   for (unsigned iteration = 0; iteration < 64; ++iteration) {
     for (size_t i = 0; i < bytes.size(); ++i)
-      bytes[i] = u8(i * 37 + iteration * 13);
+      bytes[i] = uint8_t(i * 37 + iteration * 13);
     const auto upload =
         staging.Request(bytes.size(), Vulkan::MemoryUsage::Upload);
     std::copy(bytes.begin(), bytes.end(), upload.mapped_span.begin());
@@ -143,14 +143,14 @@ void ReinterpretRegions(Vulkan::TextureCacheRuntime &runtime,
         depth_source ? PixelFormat::R32_FLOAT : PixelFormat::D32_FLOAT;
     Vulkan::Image src{runtime, src_info, 0x10000, 0x10000};
     Vulkan::Image dst{runtime, dst_info, 0x20000, 0x20000};
-    std::vector<u32> values(32 * 64),
-        blank(values.size(), std::bit_cast<u32>(0.25f));
+    std::vector<uint32_t> values(32 * 64),
+        blank(values.size(), std::bit_cast<uint32_t>(0.25f));
     auto expected = blank;
     for (size_t i = 0; i < values.size(); ++i)
-      values[i] = std::bit_cast<u32>(float(i % 17) / 16);
+      values[i] = std::bit_cast<uint32_t>(float(i % 17) / 16);
     const BufferImageCopy full{.buffer_size = values.size() * 4,
                                .image_extent = src_info.size};
-    const auto upload = [&](Vulkan::Image &img, const std::vector<u32> &data) {
+    const auto upload = [&](Vulkan::Image &img, const std::vector<uint32_t> &data) {
       const auto map =
           staging.Request(data.size() * 4, Vulkan::MemoryUsage::Upload);
       std::memcpy(map.mapped_span.data(), data.data(), data.size() * 4);
@@ -159,7 +159,7 @@ void ReinterpretRegions(Vulkan::TextureCacheRuntime &runtime,
     upload(src, values);
     upload(dst, blank);
     std::vector<ImageCopy> copies;
-    for (s32 row = 0; row < 17; ++row) {
+    for (int32_t row = 0; row < 17; ++row) {
       copies.push_back({.src_offset = {0, row, 0},
                         .dst_offset = {0, 63 - row, 0},
                         .extent = {32, 1, 1}});
@@ -197,11 +197,11 @@ void Benchmark(Vulkan::TextureCacheRuntime &runtime,
   Require(write_timestamp && reset_queries, "timestamp commands available");
   const auto properties = device.GetPhysical().GetProperties();
   const auto families = device.GetPhysical().GetQueueFamilyProperties();
-  const u32 valid_bits =
+  const uint32_t valid_bits =
       families[device.GetGraphicsFamily()].timestampValidBits;
   Require(valid_bits != 0, "graphics queue supports timestamps");
-  const u64 timestamp_mask =
-      valid_bits == 64 ? ~u64{} : (u64{1} << valid_bits) - 1;
+  const uint64_t timestamp_mask =
+      valid_bits == 64 ? ~uint64_t{} : (uint64_t{1} << valid_bits) - 1;
   std::printf("device=%s\nrow_bytes,height,src_bpp,dst_bpp,cpu_record_us,"
               "completed_us,gpu_timestamp_us\n",
               properties.deviceName);
@@ -223,9 +223,9 @@ void Benchmark(Vulkan::TextureCacheRuntime &runtime,
       Vulkan::Image src{runtime, src_info, 0x10000, 0x10000};
       Vulkan::Image dst{runtime, dst_info, 0x20000, 0x20000};
       const size_t size = size_t{row_bytes} * height;
-      std::vector<u8> input(size);
+      std::vector<uint8_t> input(size);
       for (size_t i = 0; i < size; ++i)
-        input[i] = u8(i * 37 + i / 97);
+        input[i] = uint8_t(i * 37 + i / 97);
       const auto upload = staging.Request(size, Vulkan::MemoryUsage::Upload);
       std::copy(input.begin(), input.end(), upload.mapped_span.begin());
       const BufferImageCopy in{.buffer_size = size,
@@ -258,9 +258,9 @@ void Benchmark(Vulkan::TextureCacheRuntime &runtime,
         });
         scheduler.Finish();
         const auto finished = std::chrono::steady_clock::now();
-        std::array<u64, 2> times{};
+        std::array<uint64_t, 2> times{};
         Require(logical.GetQueryResults(
-                    pool, 0, 2, sizeof(times), times.data(), sizeof(u64),
+                    pool, 0, 2, sizeof(times), times.data(), sizeof(uint64_t),
                     VK_QUERY_RESULT_64_BIT | VK_QUERY_RESULT_WAIT_BIT) ==
                     VK_SUCCESS,
                 "timestamp results");
@@ -372,11 +372,11 @@ int main(int argc, char **argv) {
       for (bool linear : {false, true}) {
         if (scaled && linear)
           continue;
-        for (u32 src_bpp : {1U, 2U, 4U, 8U})
-          for (u32 dst_bpp : {1U, 2U, 4U, 8U}) {
+        for (uint32_t src_bpp : {1U, 2U, 4U, 8U})
+          for (uint32_t dst_bpp : {1U, 2U, 4U, 8U}) {
             if (clipped && src_bpp == dst_bpp)
               continue;
-            for (s32 mip : {0, 1}) {
+            for (int32_t mip : {0, 1}) {
               ImageInfo src_info;
               src_info.format = formats[std::countr_zero(src_bpp)];
               src_info.type = linear ? ImageType::Linear : ImageType::e2D;
@@ -392,14 +392,14 @@ int main(int argc, char **argv) {
               Vulkan::Image dst{runtime, dst_info, 0x20000, 0x20000};
               runtime.TransitionImageLayout(src);
               runtime.TransitionImageLayout(dst);
-              const u32 row_bytes = 128 >> mip;
-              const u32 height = 16 >> mip;
+              const uint32_t row_bytes = 128 >> mip;
+              const uint32_t height = 16 >> mip;
               const size_t size = size_t(row_bytes) * height * 3;
-              std::vector<u8> input(size), expected(size, 0xA5);
+              std::vector<uint8_t> input(size), expected(size, 0xA5);
               for (size_t i = 0; i < size; ++i)
-                input[i] = u8(i * 37 + i / 97);
+                input[i] = uint8_t(i * 37 + i / 97);
               const auto upload = [&](Vulkan::Image &img,
-                                      const std::vector<u8> &bytes, u32 bpp) {
+                                      const std::vector<uint8_t> &bytes, uint32_t bpp) {
                 const auto map =
                     staging.Request(size, Vulkan::MemoryUsage::Upload);
                 std::copy(bytes.begin(), bytes.end(), map.mapped_span.begin());
@@ -425,21 +425,21 @@ int main(int argc, char **argv) {
               }
               // Two disjoint regions, different source/destination layers and
               // offsets.
-              const u32 byte_x = 16;
-              const u32 byte_width =
+              const uint32_t byte_x = 16;
+              const uint32_t byte_width =
                   clipped ? row_bytes - byte_x : row_bytes - 32;
               std::vector<ImageCopy> regions(2);
               for (unsigned r = 0; r < 2; ++r) {
-                const u32 rows = clipped ? height - r - 1 : 2;
+                const uint32_t rows = clipped ? height - r - 1 : 2;
                 regions[r] = {
-                    .src_subresource = {mip, s32(r), 1},
-                    .dst_subresource = {mip, s32(2 - r), 1},
-                    .src_offset = {s32(byte_x / src_bpp), s32(r), 0},
-                    .dst_offset = {s32(byte_x / dst_bpp), s32(r + 1), 0},
+                    .src_subresource = {mip, int32_t(r), 1},
+                    .dst_subresource = {mip, int32_t(2 - r), 1},
+                    .src_offset = {int32_t(byte_x / src_bpp), int32_t(r), 0},
+                    .dst_offset = {int32_t(byte_x / dst_bpp), int32_t(r + 1), 0},
                     .extent = {clipped ? row_bytes / dst_bpp
                                        : byte_width / dst_bpp,
                                clipped ? height : 2, 1}};
-                for (u32 y = 0; y < rows; ++y)
+                for (uint32_t y = 0; y < rows; ++y)
                   std::copy_n(
                       input.begin() + (r * height + y + r) * row_bytes + byte_x,
                       byte_width,

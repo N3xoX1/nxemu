@@ -99,12 +99,12 @@ int main(int argc, char** argv) {
                                         blitter, render_passes, descriptors, descriptor_queue};
     {
         Vulkan::ImageView view{runtime, VideoCommon::NullImageViewParams{}};
-        for (u32 i = 0; i < Shader::NUM_TEXTURE_TYPES; ++i) {
+        for (uint32_t i = 0; i < Shader::NUM_TEXTURE_TYPES; ++i) {
             const auto type = static_cast<Shader::TextureType>(i);
             if (type == Shader::TextureType::Buffer) continue;
             Require(view.Handle(type) != VK_NULL_HANDLE, "fallback view exists");
         }
-        for (u32 i = 0; i < Shader::NUM_TEXTURE_TYPES; ++i) {
+        for (uint32_t i = 0; i < Shader::NUM_TEXTURE_TYPES; ++i) {
             const auto type = static_cast<Shader::TextureType>(i);
             if (type == Shader::TextureType::Buffer) continue;
             for (auto format : {Shader::ImageFormat::Typeless, Shader::ImageFormat::R8_UINT,
@@ -144,7 +144,7 @@ int main(int argc, char** argv) {
         });
         scheduler.Finish();
         Require(std::all_of(download.mapped_span.begin(), download.mapped_span.begin() + byte_count,
-                            [](u8 value) { return value == 0; }), "all null image layers are zero");
+                            [](uint8_t value) { return value == 0; }), "all null image layers are zero");
     }
     }
     dispatch.vkDestroyDebugUtilsMessengerEXT(*instance, messenger, nullptr);

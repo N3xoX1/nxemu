@@ -8,6 +8,7 @@
 
 #pragma once
 
+#include <cstdint>
 #include <vector>
 
 #include "joycon/common_protocol.h"
@@ -24,9 +25,9 @@ public:
 
     InputDriverResult SetIrsConfig(Joycon_IrsMode mode, Joycon_IrsResolution format);
 
-    InputDriverResult RequestImage(std::span<u8> buffer);
+    InputDriverResult RequestImage(std::span<uint8_t> buffer);
 
-    std::vector<u8> GetImage() const;
+    std::vector<uint8_t> GetImage() const;
 
     Joycon_IrsResolution GetIrsFormat() const;
 
@@ -38,8 +39,8 @@ private:
     InputDriverResult WriteRegistersStep1();
     InputDriverResult WriteRegistersStep2();
 
-    InputDriverResult RequestFrame(u8 frame);
-    InputDriverResult ResendFrame(u8 frame);
+    InputDriverResult RequestFrame(uint8_t frame);
+    InputDriverResult ResendFrame(uint8_t frame);
 
     Joycon_IrsMode m_irsMode{Joycon_IrsMode::ImageTransfer};
     Joycon_IrsResolution m_resolution{Joycon_IrsResolution::Size40x30};
@@ -48,13 +49,13 @@ private:
     Joycon_IrLeds m_leds{Joycon_IrLeds::BrightAndDim};
     Joycon_IrExLedFilter m_ledFilter{Joycon_IrExLedFilter::Enabled};
     Joycon_IrImageFlip m_imageFlip{Joycon_IrImageFlip::Normal};
-    u8 m_digitalGain{0x01};
-    u16 m_exposure{0x2490};
-    u16 m_ledIntensity{0x0f10};
-    u32 m_denoise{0x012344};
+    uint8_t m_digitalGain{0x01};
+    uint16_t m_exposure{0x2490};
+    uint16_t m_ledIntensity{0x0f10};
+    uint32_t m_denoise{0x012344};
 
-    u8 m_packetFragment{};
-    std::vector<u8> m_bufImage; // 8bpp greyscale
+    uint8_t m_packetFragment{};
+    std::vector<uint8_t> m_bufImage; // 8bpp greyscale
 
     bool m_isEnabled{};
 };

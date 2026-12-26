@@ -46,14 +46,14 @@ namespace IR = Shader::IR;
 using Shader::Stage;
 
 namespace {
-constexpr u32 SPIRV_1_3 = 0x00010300;
-constexpr u32 SPIRV_1_4 = 0x00010400;
-constexpr u32 SPIRV_1_5 = 0x00010500;
-constexpr u32 SPIRV_1_6 = 0x00010600;
+constexpr uint32_t SPIRV_1_3 = 0x00010300;
+constexpr uint32_t SPIRV_1_4 = 0x00010400;
+constexpr uint32_t SPIRV_1_5 = 0x00010500;
+constexpr uint32_t SPIRV_1_6 = 0x00010600;
 
-constexpr u32 VULKAN_1_1 = Vulkan::MakeApiVersion(1, 1);
-constexpr u32 VULKAN_1_2 = Vulkan::MakeApiVersion(1, 2);
-constexpr u32 VULKAN_1_3 = Vulkan::MakeApiVersion(1, 3);
+constexpr uint32_t VULKAN_1_1 = Vulkan::MakeApiVersion(1, 1);
+constexpr uint32_t VULKAN_1_2 = Vulkan::MakeApiVersion(1, 2);
+constexpr uint32_t VULKAN_1_3 = Vulkan::MakeApiVersion(1, 3);
 
 // The version the Vulkan renderer gives the shader profile of each kind of device
 static_assert(Vulkan::SupportedSpirvVersion(VULKAN_1_1, false) == SPIRV_1_3);
@@ -71,43 +71,43 @@ public:
     Environment() {
         stage = Stage::Compute;
     }
-    u64 ReadInstruction(u32) override {
+    uint64_t ReadInstruction(uint32_t) override {
         return 0;
     }
-    u32 ReadCbufValue(u32, u32) override {
+    uint32_t ReadCbufValue(uint32_t, uint32_t) override {
         return 0;
     }
-    Shader::TextureType ReadTextureType(u32) override {
+    Shader::TextureType ReadTextureType(uint32_t) override {
         return Shader::TextureType::Color2D;
     }
-    Shader::TexturePixelFormat ReadTexturePixelFormat(u32) override {
+    Shader::TexturePixelFormat ReadTexturePixelFormat(uint32_t) override {
         return {};
     }
-    bool IsTexturePixelFormatInteger(u32) override {
+    bool IsTexturePixelFormatInteger(uint32_t) override {
         return false;
     }
-    u32 ReadViewportTransformState() override {
+    uint32_t ReadViewportTransformState() override {
         return 0;
     }
-    u32 TextureBoundBuffer() const override {
+    uint32_t TextureBoundBuffer() const override {
         return 2;
     }
-    u32 LocalMemorySize() const override {
+    uint32_t LocalMemorySize() const override {
         return 0;
     }
-    u32 SharedMemorySize() const override {
+    uint32_t SharedMemorySize() const override {
         return 256;
     }
-    std::array<u32, 3> WorkgroupSize() const override {
+    std::array<uint32_t, 3> WorkgroupSize() const override {
         return {1, 1, 1};
     }
     bool HasHLEMacroState() const override {
         return false;
     }
-    std::optional<Shader::ReplaceConstant> GetReplaceConstBuffer(u32, u32) override {
+    std::optional<Shader::ReplaceConstant> GetReplaceConstBuffer(uint32_t, uint32_t) override {
         return std::nullopt;
     }
-    void Dump(u64, u64) override {}
+    void Dump(uint64_t, uint64_t) override {}
 };
 
 using Build = void (*)(IR::IREmitter&);
@@ -136,14 +136,14 @@ struct Case {
     std::string name;
     Build build;
     /// Vulkan version of the device
-    u32 api;
+    uint32_t api;
     /// SPIR-V version the renderer picks for the device
-    u32 spirv;
+    uint32_t spirv;
     /// The device reports VK_KHR_workgroup_memory_explicit_layout
     bool explicit_layout;
 };
 
-std::vector<u32> Compile(const Case& test) {
+std::vector<uint32_t> Compile(const Case& test) {
     Shader::ObjectPool<IR::Inst> inst_pool{64};
     Shader::ObjectPool<IR::Block> block_pool{4};
     IR::Block* const block = block_pool.Create(inst_pool);
@@ -180,28 +180,28 @@ bool IsLayoutCapability(spv::Capability capability) {
            capability == spv::Capability::WorkgroupMemoryExplicitLayout16BitAccessKHR;
 }
 
-std::string VersionName(u32 version) {
+std::string VersionName(uint32_t version) {
     return std::to_string(version >> 16) + "." + std::to_string((version >> 8) & 0xff);
 }
 
 // Checks the module directly; returns every violation
-std::vector<std::string> Inspect(const std::vector<u32>& words, const Case& test) {
+std::vector<std::string> Inspect(const std::vector<uint32_t>& words, const Case& test) {
     if (words.size() < 5) {
         return {"no module header"};
     }
     bool extension{};
     bool layout_capability{};
     bool any_layout_capability{};
-    std::map<u32, std::set<spv::Decoration>> decorations;
-    std::map<u32, u32> pointees;
-    std::vector<std::pair<u32, u32>> workgroup_variables; // (pointer type, variable)
+    std::map<uint32_t, std::set<spv::Decoration>> decorations;
+    std::map<uint32_t, uint32_t> pointees;
+    std::vector<std::pair<uint32_t, uint32_t>> workgroup_variables; // (pointer type, variable)
     for (size_t i = 5; i < words.size();) {
-        const u32 count = words[i] >> 16;
+        const uint32_t count = words[i] >> 16;
         if (count == 0 || i + count > words.size()) {
             return {"malformed instruction stream"};
         }
         const spv::Op op = static_cast<spv::Op>(words[i] & 0xffff);
-        const u32* const w = words.data() + i;
+        const uint32_t* const w = words.data() + i;
         switch (op) {
         case spv::Op::OpCapability: {
             const spv::Capability capability = static_cast<spv::Capability>(w[1]);
@@ -237,7 +237,7 @@ std::vector<std::string> Inspect(const std::vector<u32>& words, const Case& test
     }
     size_t blocks{};
     size_t aliased{};
-    for (const std::pair<u32, u32>& variable : workgroup_variables) {
+    for (const std::pair<uint32_t, uint32_t>& variable : workgroup_variables) {
         blocks += decorations[pointees[variable.first]].contains(spv::Decoration::Block) ? 1 : 0;
         aliased += decorations[variable.second].contains(spv::Decoration::Aliased) ? 1 : 0;
     }
@@ -306,7 +306,7 @@ bool ValidatorKnowsSpirv16(const char* validator) {
 }
 
 /// Validates the module with spirv-val when NXEMU_SPIRV_VAL names it and it knows the version
-bool Validate(const std::vector<u32>& words, u32 api, const std::string& name,
+bool Validate(const std::vector<uint32_t>& words, uint32_t api, const std::string& name,
               bool knows_spirv_1_6) {
     const char* const validator = Validator();
     if (validator == nullptr || (words[1] >= SPIRV_1_6 && !knows_spirv_1_6)) {
@@ -316,7 +316,7 @@ bool Validate(const std::vector<u32>& words, u32 api, const std::string& name,
     {
         std::ofstream file{path, std::ios::binary};
         file.write(reinterpret_cast<const char*>(words.data()),
-                   static_cast<std::streamsize>(words.size() * sizeof(u32)));
+                   static_cast<std::streamsize>(words.size() * sizeof(uint32_t)));
     }
     // The Vulkan environment of the device
     const char* const target = api >= VULKAN_1_3       ? "vulkan1.3"
@@ -346,7 +346,7 @@ int main() {
     };
     std::vector<Case> cases;
     for (const ShaderBuild& shader : shaders) {
-        for (const u32 api : {VULKAN_1_1, VULKAN_1_2, VULKAN_1_3}) {
+        for (const uint32_t api : {VULKAN_1_1, VULKAN_1_2, VULKAN_1_3}) {
             for (const bool spirv_1_4 : {false, true}) {
                 for (const bool explicit_layout : {false, true}) {
                     const std::string name =
@@ -371,7 +371,7 @@ int main() {
         const std::string name = test.name + " (SPIR-V " + VersionName(test.spirv) + ")";
         std::vector<std::string> errors;
         try {
-            const std::vector<u32> words = Compile(test);
+            const std::vector<uint32_t> words = Compile(test);
             errors = Inspect(words, test);
             // Validated even after a failed check, to show what spirv-val catches itself
             if (!Validate(words, test.api, "spirv_explicit_workgroup_layout_" + test.name,

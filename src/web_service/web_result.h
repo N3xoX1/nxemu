@@ -4,11 +4,11 @@
 #pragma once
 
 #include <string>
-#include "yuzu_common/common_types.h"
+#include <cstdint>
 
 namespace WebService {
 struct WebResult {
-    enum class Code : u32 {
+    enum class Code : uint32_t {
         Success,
         InvalidURL,
         CredentialsMissing,

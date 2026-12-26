@@ -6,7 +6,7 @@
 #include <memory>
 
 #include "common/asserts.h"
-#include "yuzu_common/common_types.h"
+#include <cstdint>
 #include "yuzu_common/string_util.h"
 #include "common/swap.h"
 #include "core/file_sys/fsmitm_romfsbuild.h"
@@ -19,7 +19,7 @@
 
 namespace FileSys {
 namespace {
-constexpr u32 ROMFS_ENTRY_EMPTY = 0xFFFFFFFF;
+constexpr uint32_t ROMFS_ENTRY_EMPTY = 0xFFFFFFFF;
 
 struct TableLocation {
     u64_le offset;
@@ -60,16 +60,16 @@ static_assert(sizeof(FileEntry) == 0x20, "FileEntry has incorrect size.");
 struct RomFSTraversalContext {
     RomFSHeader header;
     VirtualFile file;
-    std::vector<u8> directory_meta;
-    std::vector<u8> file_meta;
+    std::vector<uint8_t> directory_meta;
+    std::vector<uint8_t> file_meta;
 };
 
 template <typename EntryType, auto Member>
 std::pair<EntryType, std::string> GetEntry(const RomFSTraversalContext& ctx, size_t offset) {
     const size_t entry_end = offset + sizeof(EntryType);
-    const std::vector<u8>& vec = ctx.*Member;
+    const std::vector<uint8_t>& vec = ctx.*Member;
     const size_t size = vec.size();
-    const u8* data = vec.data();
+    const uint8_t* data = vec.data();
     EntryType entry{};
 
     if (entry_end > size) {
@@ -93,7 +93,7 @@ std::pair<FileEntry, std::string> GetFileEntry(const RomFSTraversalContext& ctx,
     return GetEntry<FileEntry, &RomFSTraversalContext::file_meta>(ctx, file_offset);
 }
 
-void ProcessFile(const RomFSTraversalContext& ctx, u32 this_file_offset,
+void ProcessFile(const RomFSTraversalContext& ctx, uint32_t this_file_offset,
                  std::shared_ptr<VectorVfsDirectory>& parent) {
     while (this_file_offset != ROMFS_ENTRY_EMPTY) {
         std::pair<FileEntry, std::string> entry = GetFileEntry(ctx, this_file_offset);
@@ -106,7 +106,7 @@ void ProcessFile(const RomFSTraversalContext& ctx, u32 this_file_offset,
     }
 }
 
-void ProcessDirectory(const RomFSTraversalContext& ctx, u32 this_dir_offset,
+void ProcessDirectory(const RomFSTraversalContext& ctx, uint32_t this_dir_offset,
                       std::shared_ptr<VectorVfsDirectory>& parent) {
     while (this_dir_offset != ROMFS_ENTRY_EMPTY) {
         std::pair<DirectoryEntry, std::string> entry = GetDirectoryEntry(ctx, this_dir_offset);

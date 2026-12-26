@@ -10,7 +10,7 @@ int main() {
     videoSettings.nvdec_emulation = NvdecEmulation::Cpu;
     FFmpeg::DecodeApi api;
     std::queue<std::unique_ptr<FFmpeg::Frame>> frames;
-    struct Input { Codec codec; std::span<const u8> packet; size_t configuration; };
+    struct Input { Codec codec; std::span<const uint8_t> packet; size_t configuration; };
     const Input inputs[] = {
         {Codec::H264,MediaCodecTest::H264,MediaCodecTest::H264ConfigurationSize},
         {Codec::VP8,MediaCodecTest::VP8,0},

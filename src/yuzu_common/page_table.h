@@ -5,13 +5,13 @@
 
 #include <atomic>
 
-#include "yuzu_common/common_types.h"
+#include <cstdint>
 #include "yuzu_common/typed_address.h"
 #include "common/virtual_buffer.h"
 
 namespace Common {
 
-enum class PageType : u8 {
+enum class PageType : uint8_t {
     /// Page is unmapped and should cause an access error.
     Unmapped,
     /// Page is mapped to regular memory. This is the only type you can get pointers to.
@@ -30,13 +30,13 @@ enum class PageType : u8 {
  */
 struct PageTable {
     struct TraversalEntry {
-        u64 phys_addr{};
+        uint64_t phys_addr{};
         std::size_t block_size{};
     };
 
     struct TraversalContext {
-        u64 next_page{};
-        u64 next_offset{};
+        uint64_t next_page{};
+        uint64_t next_offset{};
     };
 
     /// Number of bits reserved for attribute tagging.
@@ -135,19 +135,19 @@ struct PageTable {
      * corresponding attribute element is of type `Memory`.
      */
     VirtualBuffer<PageInfo> pointers;
-    VirtualBuffer<u64> blocks;
+    VirtualBuffer<uint64_t> blocks;
 
-    VirtualBuffer<u64> backing_addr;
+    VirtualBuffer<uint64_t> backing_addr;
 
     std::size_t current_address_space_width_in_bits{};
 
-    u8* fastmem_arena{};
+    uint8_t* fastmem_arena{};
 
     // One byte per page set by the JIT on fastmem writes, then two summary levels
-    u8* write_track_map{};
-    u32 write_track_l2_offset{};
-    u32 write_track_l1_offset{};
-    VirtualBuffer<u8> write_track_storage;
+    uint8_t* write_track_map{};
+    uint32_t write_track_l2_offset{};
+    uint32_t write_track_l1_offset{};
+    VirtualBuffer<uint8_t> write_track_storage;
 
     std::size_t page_size{};
 };

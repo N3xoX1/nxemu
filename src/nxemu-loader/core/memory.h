@@ -3,7 +3,9 @@
 
 #pragma once
 
+#include <array>
 #include <cstddef>
+#include <cstdint>
 #include <memory>
 #include <optional>
 #include <span>
@@ -14,7 +16,7 @@
 #include "yuzu_common/typed_address.h"
 
 namespace Common {
-enum class MemoryPermission : u32;
+enum class MemoryPermission : uint32_t;
 struct PageTable;
 } // namespace Common
 
@@ -38,11 +40,11 @@ namespace Core::Memory {
  * be mapped.
  */
 constexpr std::size_t YUZU_PAGEBITS = 12;
-constexpr u64 YUZU_PAGESIZE = 1ULL << YUZU_PAGEBITS;
-constexpr u64 YUZU_PAGEMASK = YUZU_PAGESIZE - 1;
+constexpr uint64_t YUZU_PAGESIZE = 1ULL << YUZU_PAGEBITS;
+constexpr uint64_t YUZU_PAGEMASK = YUZU_PAGESIZE - 1;
 
 /// Virtual user-space memory regions
-enum : u64 {
+enum : uint64_t {
     /// TLS (Thread-Local Storage) related.
     TLS_ENTRY_SIZE = 0x200,
 
@@ -84,7 +86,7 @@ public:
      *                   `size`.
      * @param perms      The permissions to map the memory with.
      */
-    void MapMemoryRegion(Common::PageTable& page_table, Common::ProcessAddress base, u64 size,
+    void MapMemoryRegion(Common::PageTable& page_table, Common::ProcessAddress base, uint64_t size,
                          Common::PhysicalAddress target, Common::MemoryPermission perms,
                          bool separate_heap);
 
@@ -95,7 +97,7 @@ public:
      * @param base       The address to begin unmapping at.
      * @param size       The amount of bytes to unmap.
      */
-    void UnmapRegion(Common::PageTable& page_table, Common::ProcessAddress base, u64 size,
+    void UnmapRegion(Common::PageTable& page_table, Common::ProcessAddress base, uint64_t size,
                      bool separate_heap);
 
     /**
@@ -106,7 +108,7 @@ public:
      * @param size       The amount of bytes to protect. Must be page-aligned.
      * @param perms      The permissions the address range is mapped.
      */
-    void ProtectRegion(Common::PageTable& page_table, Common::ProcessAddress base, u64 size,
+    void ProtectRegion(Common::PageTable& page_table, Common::ProcessAddress base, uint64_t size,
                        Common::MemoryPermission perms);
 
     /**
@@ -128,7 +130,7 @@ public:
      *
      * @returns True if all bytes in the given range are valid, false otherwise.
      */
-    [[nodiscard]] bool IsValidVirtualAddressRange(Common::ProcessAddress base, u64 size) const;
+    [[nodiscard]] bool IsValidVirtualAddressRange(Common::ProcessAddress base, uint64_t size) const;
 
     /**
      * Gets a pointer to the given address.
@@ -138,8 +140,8 @@ public:
      * @returns The pointer to the given address, if the address is valid.
      *          If the address is not valid, nullptr will be returned.
      */
-    u8* GetPointer(Common::ProcessAddress vaddr);
-    u8* GetPointerSilent(Common::ProcessAddress vaddr);
+    uint8_t* GetPointer(Common::ProcessAddress vaddr);
+    uint8_t* GetPointerSilent(Common::ProcessAddress vaddr);
 
     template <typename T>
     T* GetPointer(Common::ProcessAddress vaddr) {
@@ -154,7 +156,7 @@ public:
      * @returns The pointer to the given address, if the address is valid.
      *          If the address is not valid, nullptr will be returned.
      */
-    [[nodiscard]] const u8* GetPointer(Common::ProcessAddress vaddr) const;
+    [[nodiscard]] const uint8_t* GetPointer(Common::ProcessAddress vaddr) const;
 
     template <typename T>
     const T* GetPointer(Common::ProcessAddress vaddr) const {
@@ -169,7 +171,7 @@ public:
      *
      * @returns the read 8-bit unsigned value.
      */
-    u8 Read8(Common::ProcessAddress addr);
+    uint8_t Read8(Common::ProcessAddress addr);
 
     /**
      * Reads a 16-bit unsigned value from the current process' address space
@@ -179,7 +181,7 @@ public:
      *
      * @returns the read 16-bit unsigned value.
      */
-    u16 Read16(Common::ProcessAddress addr);
+    uint16_t Read16(Common::ProcessAddress addr);
 
     /**
      * Reads a 32-bit unsigned value from the current process' address space
@@ -189,7 +191,7 @@ public:
      *
      * @returns the read 32-bit unsigned value.
      */
-    u32 Read32(Common::ProcessAddress addr);
+    uint32_t Read32(Common::ProcessAddress addr);
 
     /**
      * Reads a 64-bit unsigned value from the current process' address space
@@ -199,7 +201,7 @@ public:
      *
      * @returns the read 64-bit value.
      */
-    u64 Read64(Common::ProcessAddress addr);
+    uint64_t Read64(Common::ProcessAddress addr);
 
     /**
      * Writes an 8-bit unsigned integer to the given virtual address in
@@ -210,7 +212,7 @@ public:
      *
      * @post The memory at the given virtual address contains the specified data value.
      */
-    void Write8(Common::ProcessAddress addr, u8 data);
+    void Write8(Common::ProcessAddress addr, uint8_t data);
 
     /**
      * Writes a 16-bit unsigned integer to the given virtual address in
@@ -221,7 +223,7 @@ public:
      *
      * @post The memory range [addr, sizeof(data)) contains the given data value.
      */
-    void Write16(Common::ProcessAddress addr, u16 data);
+    void Write16(Common::ProcessAddress addr, uint16_t data);
 
     /**
      * Writes a 32-bit unsigned integer to the given virtual address in
@@ -232,7 +234,7 @@ public:
      *
      * @post The memory range [addr, sizeof(data)) contains the given data value.
      */
-    void Write32(Common::ProcessAddress addr, u32 data);
+    void Write32(Common::ProcessAddress addr, uint32_t data);
 
     /**
      * Writes a 64-bit unsigned integer to the given virtual address in
@@ -243,7 +245,7 @@ public:
      *
      * @post The memory range [addr, sizeof(data)) contains the given data value.
      */
-    void Write64(Common::ProcessAddress addr, u64 data);
+    void Write64(Common::ProcessAddress addr, uint64_t data);
 
     /**
      * Writes a 8-bit unsigned integer to the given virtual address in
@@ -256,7 +258,7 @@ public:
      *
      * @post The memory range [addr, sizeof(data)) contains the given data value.
      */
-    bool WriteExclusive8(Common::ProcessAddress addr, u8 data, u8 expected);
+    bool WriteExclusive8(Common::ProcessAddress addr, uint8_t data, uint8_t expected);
 
     /**
      * Writes a 16-bit unsigned integer to the given virtual address in
@@ -269,7 +271,7 @@ public:
      *
      * @post The memory range [addr, sizeof(data)) contains the given data value.
      */
-    bool WriteExclusive16(Common::ProcessAddress addr, u16 data, u16 expected);
+    bool WriteExclusive16(Common::ProcessAddress addr, uint16_t data, uint16_t expected);
 
     /**
      * Writes a 32-bit unsigned integer to the given virtual address in
@@ -282,7 +284,7 @@ public:
      *
      * @post The memory range [addr, sizeof(data)) contains the given data value.
      */
-    bool WriteExclusive32(Common::ProcessAddress addr, u32 data, u32 expected);
+    bool WriteExclusive32(Common::ProcessAddress addr, uint32_t data, uint32_t expected);
 
     /**
      * Writes a 64-bit unsigned integer to the given virtual address in
@@ -295,7 +297,7 @@ public:
      *
      * @post The memory range [addr, sizeof(data)) contains the given data value.
      */
-    bool WriteExclusive64(Common::ProcessAddress addr, u64 data, u64 expected);
+    bool WriteExclusive64(Common::ProcessAddress addr, uint64_t data, uint64_t expected);
 
     /**
      * Writes a 128-bit unsigned integer to the given virtual address in
@@ -308,7 +310,7 @@ public:
      *
      * @post The memory range [addr, sizeof(data)) contains the given data value.
      */
-    bool WriteExclusive128(Common::ProcessAddress addr, u128 data, u128 expected);
+    bool WriteExclusive128(Common::ProcessAddress addr, std::array<uint64_t, 2> data, std::array<uint64_t, 2> expected);
 
     /**
      * Reads a null-terminated string from the given virtual address.
@@ -364,8 +366,8 @@ public:
      */
     bool ReadBlockUnsafe(Common::ProcessAddress src_addr, void* dest_buffer, std::size_t size);
 
-    const u8* GetSpan(const VAddr src_addr, const std::size_t size) const;
-    u8* GetSpan(const VAddr src_addr, const std::size_t size);
+    const uint8_t* GetSpan(const uint64_t src_addr, const std::size_t size) const;
+    uint8_t* GetSpan(const uint64_t src_addr, const std::size_t size);
 
     /**
      * Writes a range of bytes into the current process' address space at the specified
@@ -442,7 +444,7 @@ public:
      * @param cached Whether or not any pages within the address range should be
      *               marked as cached or uncached.
      */
-    void RasterizerMarkRegionCached(Common::ProcessAddress vaddr, u64 size, bool cached);
+    void RasterizerMarkRegionCached(Common::ProcessAddress vaddr, uint64_t size, bool cached);
 
     /**
      * Marks each page within the specified address range as debug or non-debug.
@@ -453,7 +455,7 @@ public:
      * @param debug Whether or not any pages within the address range should be
      *              marked as debug or non-debug.
      */
-    void MarkRegionDebug(Common::ProcessAddress vaddr, u64 size, bool debug);
+    void MarkRegionDebug(Common::ProcessAddress vaddr, uint64_t size, bool debug);
 
     void SetGPUDirtyManagers(std::span<Core::GPUDirtyMemoryManager> managers);
 

@@ -34,23 +34,23 @@ void Check(bool ok, const std::string& label) {
     }
 }
 
-std::vector<u8> Pattern(size_t size) {
-    std::vector<u8> data(size);
+std::vector<uint8_t> Pattern(size_t size) {
+    std::vector<uint8_t> data(size);
     for (size_t i = 0; i < size; ++i) {
-        data[i] = static_cast<u8>(i * 7 + 1);
+        data[i] = static_cast<uint8_t>(i * 7 + 1);
     }
     return data;
 }
 
 void Vfs() {
-    std::vector<u8> out(64, 0xEE);
+    std::vector<uint8_t> out(64, 0xEE);
     {
         FileSys::VectorVfsFile file{Pattern(16)};
         Check(file.Read(out.data(), 8, 12) == 4, "vector: read across the end counts what is left");
         Check(file.Read(out.data(), 8, 16) == 0, "vector: read at the end reads nothing");
         Check(file.Read(out.data(), 8, 1000) == 0, "vector: read past the end reads nothing");
         Check(file.ReadBytes(8, 1000).empty(), "vector: ReadBytes past the end is empty");
-        const u8 byte{0x42};
+        const uint8_t byte{0x42};
         Check(file.Write(&byte, 1, std::numeric_limits<size_t>::max()) == 0,
               "vector: a write whose end wraps is refused");
         Check(file.GetSize() == 16, "vector: a refused write leaves the size");
@@ -58,7 +58,7 @@ void Vfs() {
               "vector: a zero-length write at 32 grows the file to 32");
     }
     {
-        const std::array<u8, 16> bytes{1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16};
+        const std::array<uint8_t, 16> bytes{1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16};
         FileSys::ArrayVfsFile<16> file{bytes};
         Check(file.Read(out.data(), 8, 12) == 4, "array: read across the end counts what is left");
         Check(file.Read(out.data(), 8, 1000) == 0, "array: read past the end reads nothing");
@@ -73,10 +73,10 @@ void Vfs() {
         // A 16-byte window at 16 of a 64-byte file, as a RomFS file is in its RomFS.
         const auto backing{std::make_shared<FileSys::VectorVfsFile>(Pattern(64))};
         FileSys::OffsetVfsFile window{backing, 16, 16};
-        std::fill(out.begin(), out.end(), u8{0xEE});
-        Check(window.Read(out.data(), 8, 12) == 4 && out[0] == static_cast<u8>(28 * 7 + 1),
+        std::fill(out.begin(), out.end(), uint8_t{0xEE});
+        Check(window.Read(out.data(), 8, 12) == 4 && out[0] == static_cast<uint8_t>(28 * 7 + 1),
               "window: read across its end counts what is left");
-        std::fill(out.begin(), out.end(), u8{0xEE});
+        std::fill(out.begin(), out.end(), uint8_t{0xEE});
         Check(window.Read(out.data(), 8, 20) == 0 && out[0] == 0xEE,
               "window: read past its end reads nothing (not the file after it)");
         Check(window.ReadBytes(8, 20).empty(), "window: ReadBytes past its end is empty");
@@ -88,7 +88,7 @@ using FileSys::CompressedStorage;
 using FileSys::CompressionType;
 
 Result FillWithFirstByte(void* dst, size_t dst_size, const void* src, size_t src_size) {
-    std::memset(dst, src_size != 0 ? *static_cast<const u8*>(src) : 0, dst_size);
+    std::memset(dst, src_size != 0 ? *static_cast<const uint8_t*>(src) : 0, dst_size);
     return ResultSuccess;
 }
 
@@ -98,12 +98,12 @@ FileSys::DecompressorFunction GetDecompressor(CompressionType type) {
 
 // A compressed section over `data`, `end` bytes once decompressed, with one bucket tree node.
 std::shared_ptr<CompressedStorage> MakeSection(const std::vector<CompressedStorage::Entry>& entries,
-                                               std::vector<u8> data, s64 end) {
-    const s32 count{static_cast<s32>(entries.size())};
-    std::vector<u8> node(static_cast<size_t>(CompressedStorage::QueryNodeStorageSize(count)));
-    std::vector<u8> table(static_cast<size_t>(CompressedStorage::QueryEntryStorageSize(count)));
+                                               std::vector<uint8_t> data, int64_t end) {
+    const int32_t count{static_cast<int32_t>(entries.size())};
+    std::vector<uint8_t> node(static_cast<size_t>(CompressedStorage::QueryNodeStorageSize(count)));
+    std::vector<uint8_t> table(static_cast<size_t>(CompressedStorage::QueryEntryStorageSize(count)));
     const BucketTree::NodeHeader offset_header{0, 1, end};
-    const s64 first_entry_set{0};
+    const int64_t first_entry_set{0};
     std::memcpy(node.data(), &offset_header, sizeof(offset_header));
     std::memcpy(node.data() + sizeof(offset_header), &first_entry_set, sizeof(first_entry_set));
     const BucketTree::NodeHeader entry_header{0, count, end};
@@ -125,11 +125,11 @@ std::shared_ptr<CompressedStorage> MakeSection(const std::vector<CompressedStora
 void Compressed() {
     // One uncompressed entry over 0x1000 bytes of data, in a section whose table claims 1 MiB.
     {
-        const std::vector<u8> data{Pattern(0x1000)};
+        const std::vector<uint8_t> data{Pattern(0x1000)};
         const auto section{MakeSection({{0, 0, CompressionType::None, 0x1000}}, data, 0x100000)};
         Check(section != nullptr, "uncompressed section opens");
         if (section) {
-            std::vector<u8> out(0x10000, 0xEE);
+            std::vector<uint8_t> out(0x10000, 0xEE);
             Check(section->Read(out.data(), 0x800, 0x400) == 0x800 &&
                       std::memcmp(out.data(), data.data() + 0x400, 0x800) == 0,
                   "read inside the data");
@@ -141,14 +141,14 @@ void Compressed() {
     }
     // An LZ4 block, then an uncompressed entry whose range runs past the data: the pooled path.
     {
-        std::vector<u8> data{Pattern(0x800)};
+        std::vector<uint8_t> data{Pattern(0x800)};
         data[0] = 0x31;
         const auto section{MakeSection(
             {{0, 0, CompressionType::Lz4, 0x100}, {0x10000, 0x100, CompressionType::None, 0x10000}},
             data, 0x20000)};
         Check(section != nullptr, "mixed section opens");
         if (section) {
-            std::vector<u8> out(0x20000, 0xEE);
+            std::vector<uint8_t> out(0x20000, 0xEE);
             Check(section->Read(out.data(), 0x10000, 0) == 0x10000 && out[0xFFFF] == 0x31,
                   "LZ4 block reads");
             Check(section->Read(out.data(), 0x10400, 0) == 0x10400 &&
@@ -160,11 +160,11 @@ void Compressed() {
     }
     // A read longer than what is left of a valid section.
     {
-        const std::vector<u8> data{Pattern(0x1000)};
+        const std::vector<uint8_t> data{Pattern(0x1000)};
         const auto section{MakeSection({{0, 0, CompressionType::None, 0x1000}}, data, 0x1000)};
         Check(section != nullptr, "exact section opens");
         if (section) {
-            std::vector<u8> out(0x2000, 0xEE);
+            std::vector<uint8_t> out(0x2000, 0xEE);
             Check(section->Read(out.data(), out.size(), 0x800) == 0x800 && out[0x800] == 0xEE,
                   "read past the section's end counts what is left");
             Check(section->Read(out.data(), out.size(), 0x1000) == 0,

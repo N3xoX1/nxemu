@@ -1,5 +1,6 @@
 #pragma once
 #include "state.h"
+#include <cstdint>
 namespace Tegra::Decoder {
 class VP9 {
 public:
@@ -10,7 +11,7 @@ public:
     void ComposeFrame(const auto&) { ++MediaCodecTest::vp9_compositions; }
     bool IsKeyFrame() const { return true; }
     bool WasFrameHidden() const { return true; }
-    std::pair<u32,u32> GetFrameDimensions() const { return {64,32}; }
-    std::span<const u8> GetFrameBytes() const { return MediaCodecTest::VP9; }
+    std::pair<uint32_t,uint32_t> GetFrameDimensions() const { return {64,32}; }
+    std::span<const uint8_t> GetFrameBytes() const { return MediaCodecTest::VP9; }
 };
 }

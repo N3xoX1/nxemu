@@ -136,8 +136,8 @@ int main(int argc, char** argv) {
             Vulkan::TextureCacheRuntime runtime{device,  scheduler,     allocator,
                                                 staging, blitter,       render_passes,
                                                 descriptors, descriptor_queue};
-            u32 missing = 0;
-            for (u32 index = 1; index < VideoCore::Surface::MaxPixelFormat; ++index) {
+            uint32_t missing = 0;
+            for (uint32_t index = 1; index < VideoCore::Surface::MaxPixelFormat; ++index) {
                 const auto format = static_cast<PixelFormat>(index);
                 const VkFormat image_format =
                     Vulkan::MaxwellToVK::SurfaceFormat(device, Vulkan::FormatType::Optimal, false,
@@ -146,12 +146,12 @@ int main(int argc, char** argv) {
                 const auto list = runtime.ViewFormats(format);
                 if (std::ranges::find(list, image_format) == list.end()) {
                     std::fprintf(stderr, "  mode %u: pixel format %u (VkFormat %d) not in its list\n",
-                                 static_cast<u32>(mode), index, image_format);
+                                 static_cast<uint32_t>(mode), index, image_format);
                     ++missing;
                 }
             }
             Check(missing == 0, "every image format is in its own view format list");
-            u32 views = 0;
+            uint32_t views = 0;
             for (const PixelFormat format :
                  {PixelFormat::ASTC_2D_8X6_SRGB, PixelFormat::ASTC_2D_8X6_UNORM,
                   PixelFormat::ASTC_2D_4X4_SRGB, PixelFormat::ASTC_2D_12X12_SRGB,
@@ -172,7 +172,7 @@ int main(int argc, char** argv) {
             scheduler.Finish();
             const unsigned errors = validation_errors - errors_before;
             std::printf("mode %u: %u views, %u formats missing from their list, %u validation errors\n",
-                        static_cast<u32>(mode), views, missing, errors);
+                        static_cast<uint32_t>(mode), views, missing, errors);
             Check(errors == 0, "no validation errors");
         }
         scheduler.Finish();

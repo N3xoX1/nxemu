@@ -81,7 +81,7 @@ void Instance::Release() noexcept {
     }
 }
 
-Instance Instance::Create(u32 version, Span<const char*> layers, Span<const char*> extensions,
+Instance Instance::Create(uint32_t version, Span<const char*> layers, Span<const char*> extensions,
                           InstanceDispatch& dispatch) {
     (void)version;
 #ifdef __APPLE__
@@ -117,12 +117,12 @@ Instance Instance::Create(u32 version, Span<const char*> layers, Span<const char
     return Instance(instance, dispatch);
 }
 
-u32 AvailableVersion(const InstanceDispatch& dld) noexcept {
+uint32_t AvailableVersion(const InstanceDispatch& dld) noexcept {
     PFN_vkEnumerateInstanceVersion vkEnumerateInstanceVersion;
     if (!Proc(vkEnumerateInstanceVersion, dld, "vkEnumerateInstanceVersion")) {
         return VK_API_VERSION_1_0;
     }
-    u32 version;
+    uint32_t version;
     if (const VkResult result = vkEnumerateInstanceVersion(&version); result != VK_SUCCESS) {
         LOG_ERROR(Render_Vulkan, "vkEnumerateInstanceVersion returned {}, assuming Vulkan 1.1",
                   string_VkResult(result));
@@ -134,7 +134,7 @@ u32 AvailableVersion(const InstanceDispatch& dld) noexcept {
 std::optional<std::vector<VkExtensionProperties>> EnumerateInstanceExtensionProperties(
     const InstanceDispatch& dld) {
     std::vector<VkExtensionProperties> properties;
-    const VkResult result = EnumerateVulkan(properties, [&dld](u32* num, VkExtensionProperties* data) {
+    const VkResult result = EnumerateVulkan(properties, [&dld](uint32_t* num, VkExtensionProperties* data) {
         return dld.vkEnumerateInstanceExtensionProperties(nullptr, num, data);
     });
     if (result != VK_SUCCESS) {
@@ -148,7 +148,7 @@ std::optional<std::vector<VkExtensionProperties>> EnumerateInstanceExtensionProp
 std::optional<std::vector<VkLayerProperties>> EnumerateInstanceLayerProperties(
     const InstanceDispatch& dld) {
     std::vector<VkLayerProperties> properties;
-    const VkResult result = EnumerateVulkan(properties, [&dld](u32* num, VkLayerProperties* data) {
+    const VkResult result = EnumerateVulkan(properties, [&dld](uint32_t* num, VkLayerProperties* data) {
         return dld.vkEnumerateInstanceLayerProperties(num, data);
     });
     if (result != VK_SUCCESS) {
@@ -265,7 +265,7 @@ std::shared_ptr<DynamicLibrary> OpenLibrary() {
 }
 
 vk::Instance CreateInstance(const DynamicLibrary& library, vk::InstanceDispatch& dld,
-                            u32 required_version, WindowSystemType window_type,
+                            uint32_t required_version, WindowSystemType window_type,
                             bool enable_validation) {
     if (!library.IsOpen()) {
         LOG_ERROR(Render_Vulkan, "Vulkan library not available");
@@ -287,7 +287,7 @@ vk::Instance CreateInstance(const DynamicLibrary& library, vk::InstanceDispatch&
     std::vector<const char*> layers = Layers(enable_validation);
     RemoveUnavailableLayers(dld, layers);
 
-    const u32 available_version = vk::AvailableVersion(dld);
+    const uint32_t available_version = vk::AvailableVersion(dld);
     if (available_version < required_version) {
         LOG_ERROR(Render_Vulkan, "Vulkan {}.{} is not supported, {}.{} is required",
                   VK_VERSION_MAJOR(available_version), VK_VERSION_MINOR(available_version),

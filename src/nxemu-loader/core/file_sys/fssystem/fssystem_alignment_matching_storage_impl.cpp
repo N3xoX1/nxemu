@@ -29,7 +29,7 @@ size_t GetRoundUpDifference(T* x, size_t align) {
 
 size_t AlignmentMatchingStorageImpl::Read(VirtualFile base_storage, char* work_buf,
                                           size_t work_buf_size, size_t data_alignment,
-                                          size_t buffer_alignment, s64 offset, u8* buffer,
+                                          size_t buffer_alignment, int64_t offset, uint8_t* buffer,
                                           size_t size) {
     // Check preconditions.
     ASSERT(work_buf_size >= data_alignment);
@@ -43,12 +43,12 @@ size_t AlignmentMatchingStorageImpl::Read(VirtualFile base_storage, char* work_b
     ASSERT(buffer != nullptr);
 
     // Determine extents.
-    u8* aligned_core_buffer;
-    s64 core_offset;
+    uint8_t* aligned_core_buffer;
+    int64_t core_offset;
     size_t core_size;
     size_t buffer_gap;
     size_t offset_gap;
-    s64 covered_offset;
+    int64_t covered_offset;
 
     const size_t offset_round_up_difference = GetRoundUpDifference(offset, data_alignment);
     if (Common::IsAligned(reinterpret_cast<uintptr_t>(buffer) + offset_round_up_difference,
@@ -91,24 +91,24 @@ size_t AlignmentMatchingStorageImpl::Read(VirtualFile base_storage, char* work_b
 
     // Handle the head portion.
     if (offset < covered_offset) {
-        const s64 head_offset = Common::AlignDown(offset, data_alignment);
+        const int64_t head_offset = Common::AlignDown(offset, data_alignment);
         const size_t head_size = static_cast<size_t>(covered_offset - offset);
 
         ASSERT(GetRoundDownDifference(offset, data_alignment) + head_size <= work_buf_size);
 
-        base_storage->Read(reinterpret_cast<u8*>(work_buf), data_alignment, head_offset);
+        base_storage->Read(reinterpret_cast<uint8_t*>(work_buf), data_alignment, head_offset);
         std::memcpy(buffer, work_buf + GetRoundDownDifference(offset, data_alignment), head_size);
     }
 
     // Handle the tail portion.
-    s64 tail_offset = covered_offset + core_size;
+    int64_t tail_offset = covered_offset + core_size;
     size_t remaining_tail_size = static_cast<size_t>((offset + size) - tail_offset);
     while (remaining_tail_size > 0) {
-        const s64 aligned_tail_offset = Common::AlignDown(tail_offset, data_alignment);
+        const int64_t aligned_tail_offset = Common::AlignDown(tail_offset, data_alignment);
         const size_t cur_size =
             std::min(static_cast<size_t>(aligned_tail_offset + data_alignment - tail_offset),
                      remaining_tail_size);
-        base_storage->Read(reinterpret_cast<u8*>(work_buf), data_alignment, aligned_tail_offset);
+        base_storage->Read(reinterpret_cast<uint8_t*>(work_buf), data_alignment, aligned_tail_offset);
 
         ASSERT((tail_offset - offset) + cur_size <= size);
         ASSERT((tail_offset - aligned_tail_offset) + cur_size <= data_alignment);
@@ -124,7 +124,7 @@ size_t AlignmentMatchingStorageImpl::Read(VirtualFile base_storage, char* work_b
 
 size_t AlignmentMatchingStorageImpl::Write(VirtualFile base_storage, char* work_buf,
                                            size_t work_buf_size, size_t data_alignment,
-                                           size_t buffer_alignment, s64 offset, const u8* buffer,
+                                           size_t buffer_alignment, int64_t offset, const uint8_t* buffer,
                                            size_t size) {
     // Check preconditions.
     ASSERT(work_buf_size >= data_alignment);
@@ -138,10 +138,10 @@ size_t AlignmentMatchingStorageImpl::Write(VirtualFile base_storage, char* work_
     ASSERT(buffer != nullptr);
 
     // Determine extents.
-    const u8* aligned_core_buffer;
-    s64 core_offset;
+    const uint8_t* aligned_core_buffer;
+    int64_t core_offset;
     size_t core_size;
-    s64 covered_offset;
+    int64_t covered_offset;
 
     const size_t offset_round_up_difference = GetRoundUpDifference(offset, data_alignment);
     if (Common::IsAligned(reinterpret_cast<uintptr_t>(buffer) + offset_round_up_difference,
@@ -170,31 +170,31 @@ size_t AlignmentMatchingStorageImpl::Write(VirtualFile base_storage, char* work_
 
     // Handle the head portion.
     if (offset < covered_offset) {
-        const s64 head_offset = Common::AlignDown(offset, data_alignment);
+        const int64_t head_offset = Common::AlignDown(offset, data_alignment);
         const size_t head_size = static_cast<size_t>(covered_offset - offset);
 
         ASSERT((offset - head_offset) + head_size <= data_alignment);
 
-        base_storage->Read(reinterpret_cast<u8*>(work_buf), data_alignment, head_offset);
+        base_storage->Read(reinterpret_cast<uint8_t*>(work_buf), data_alignment, head_offset);
         std::memcpy(work_buf + (offset - head_offset), buffer, head_size);
-        base_storage->Write(reinterpret_cast<u8*>(work_buf), data_alignment, head_offset);
+        base_storage->Write(reinterpret_cast<uint8_t*>(work_buf), data_alignment, head_offset);
     }
 
     // Handle the tail portion.
-    s64 tail_offset = covered_offset + core_size;
+    int64_t tail_offset = covered_offset + core_size;
     size_t remaining_tail_size = static_cast<size_t>((offset + size) - tail_offset);
     while (remaining_tail_size > 0) {
         ASSERT(static_cast<size_t>(tail_offset - offset) < size);
 
-        const s64 aligned_tail_offset = Common::AlignDown(tail_offset, data_alignment);
+        const int64_t aligned_tail_offset = Common::AlignDown(tail_offset, data_alignment);
         const size_t cur_size =
             std::min(static_cast<size_t>(aligned_tail_offset + data_alignment - tail_offset),
                      remaining_tail_size);
 
-        base_storage->Read(reinterpret_cast<u8*>(work_buf), data_alignment, aligned_tail_offset);
+        base_storage->Read(reinterpret_cast<uint8_t*>(work_buf), data_alignment, aligned_tail_offset);
         std::memcpy(work_buf + GetRoundDownDifference(tail_offset, data_alignment),
                     buffer + (tail_offset - offset), cur_size);
-        base_storage->Write(reinterpret_cast<u8*>(work_buf), data_alignment, aligned_tail_offset);
+        base_storage->Write(reinterpret_cast<uint8_t*>(work_buf), data_alignment, aligned_tail_offset);
 
         remaining_tail_size -= cur_size;
         tail_offset += cur_size;

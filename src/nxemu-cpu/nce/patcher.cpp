@@ -15,7 +15,7 @@
 #include "yuzu_common/arm64/native_clock.h"
 #include "common/bit_cast.h"
 #include "common/literals.h"
-#include "yuzu_common/common_types.h"
+#include <cstdint>
 #include "yuzu_common/logging/log.h"
 #include "common/asserts.h"
 
@@ -27,17 +27,17 @@ using namespace oaknut::util;
 
 constexpr size_t MaxRelativeBranch = 128_MiB;
 constexpr size_t MaxReadHandlerBytes = 160;
-constexpr u32 ModuleCodeIndex = 0x24 / sizeof(u32);
-constexpr u32 PstateNzcvMask = 0xF0000000;
-constexpr u64 GuestCntfrq = 19'200'000;
-constexpr u64 GuestCtrEl0 = 0x8444C004;
-constexpr size_t DataWindowWords = 4_KiB / sizeof(u32);
+constexpr uint32_t ModuleCodeIndex = 0x24 / sizeof(uint32_t);
+constexpr uint32_t PstateNzcvMask = 0xF0000000;
+constexpr uint64_t GuestCntfrq = 19'200'000;
+constexpr uint64_t GuestCtrEl0 = 0x8444C004;
+constexpr size_t DataWindowWords = 4_KiB / sizeof(uint32_t);
 
 // Some modules keep data in .text (.NET NativeAOT stores 1.7 MiB of it there). About one word
 // in 250 of such data matches the exclusive encoding, and rewriting it corrupts the data. A
 // 4 KiB window in which more than a quarter of the words do not decode is data. Zero words are
 // left out: they also pad the end of a small text, after its code.
-static bool IsDataWindow(std::span<const u32> words, size_t window)
+static bool IsDataWindow(std::span<const uint32_t> words, size_t window)
 {
     const size_t begin = window * DataWindowWords;
     const size_t end = std::min(begin + DataWindowWords, words.size());
@@ -51,7 +51,7 @@ static bool IsDataWindow(std::span<const u32> words, size_t window)
     return undecodable * 4 > nonzero;
 }
 
-Patcher::Patcher(u32 max_svc_id) : m_max_svc_id(max_svc_id), c(m_patch_instructions)
+Patcher::Patcher(uint32_t max_svc_id) : m_max_svc_id(max_svc_id), c(m_patch_instructions)
 {
     // The first word of the patch section is always a branch to the first instruction of the
     // module.
@@ -94,13 +94,13 @@ bool Patcher::PatchText(const uint8_t * program_image, uint64_t image_size, uint
     // Retrieve text segment data.
     const auto text = std::span{program_image + code_offset, code_size};
     const auto text_words =
-        std::span<const u32>{reinterpret_cast<const u32 *>(text.data()), text.size() / sizeof(u32)};
+        std::span<const uint32_t>{reinterpret_cast<const uint32_t *>(text.data()), text.size() / sizeof(uint32_t)};
 
     // Early Horizon rtld scans only [128 MiB, 2 GiB) for modules. A 36-bit
     // identity map on Darwin has to move that region above hard page zero.
     // Recognize the complete scanner sequence, including its range check, before
     // replacing its two constants. Other modules and unknown code are untouched.
-    static constexpr std::array<u32, 12> LegacyModuleScan{
+    static constexpr std::array<uint32_t, 12> LegacyModuleScan{
         0x320503F4,
         0xB26593F8,
         0x7289E9BB,
@@ -123,13 +123,13 @@ bool Patcher::PatchText(const uint8_t * program_image, uint64_t image_size, uint
         {
             legacy_scan = static_cast<size_t>(scan - text_words.begin());
             LOG_INFO(Core_ARM, "NCE: relocating verified legacy module scanner at text offset {:#x}",
-                     legacy_scan * sizeof(u32));
+                     legacy_scan * sizeof(uint32_t));
         }
     }
 
     // Early nnSdk initializes its general and thread-stack allocators from fixed
     // bounds instead of querying GetInfo. Match both complete initializers together.
-    static constexpr std::array<u32, 11> LegacyAllocators{
+    static constexpr std::array<uint32_t, 11> LegacyAllocators{
         0x91006260,
         0x320503E1,
         0xB25C03E2,
@@ -151,14 +151,14 @@ bool Patcher::PatchText(const uint8_t * program_image, uint64_t image_size, uint
         {
             legacy_alloc = static_cast<size_t>(alloc - text_words.begin());
             LOG_INFO(Core_ARM, "NCE: relocating verified legacy SDK allocators at text offset {:#x}",
-                     legacy_alloc * sizeof(u32));
+                     legacy_alloc * sizeof(uint32_t));
         }
     }
 
     // Windows are classified on first use: only those holding an exclusive pay for decoding.
-    std::vector<s8> data_windows((text_words.size() + DataWindowWords - 1) / DataWindowWords, -1);
+    std::vector<int8_t> data_windows((text_words.size() + DataWindowWords - 1) / DataWindowWords, -1);
     const auto in_data = [&](size_t i) {
-        s8 & data = data_windows[i / DataWindowWords];
+        int8_t & data = data_windows[i / DataWindowWords];
         if (data < 0) data = IsDataWindow(text_words, i / DataWindowWords);
         return data != 0;
     };
@@ -172,15 +172,15 @@ bool Patcher::PatchText(const uint8_t * program_image, uint64_t image_size, uint
     const auto write_thunks = [&] {
         if (store_thunks && atomic_table)
         {
-            for (u32 i = ModuleCodeIndex; i < static_cast<u32>(text_words.size()); i++)
+            for (uint32_t i = ModuleCodeIndex; i < static_cast<uint32_t>(text_words.size()); i++)
             {
-                const u32 inst = text_words[i];
+                const uint32_t inst = text_words[i];
                 if (StoreThunk::Cache(inst) && StoreThunk::Eligible(inst) &&
                     c.offset() + 256 <= patch_limit)
                 {
-                    curr_patch->m_read_handlers.push_back({c.offset(), i * sizeof(u32)});
+                    curr_patch->m_read_handlers.push_back({c.offset(), i * sizeof(uint32_t)});
                     const size_t before = c.offset();
-                    WriteStoreHandler((i + 1) * sizeof(u32), inst);
+                    WriteStoreHandler((i + 1) * sizeof(uint32_t), inst);
                     ASSERT(c.offset() - before <= 256);
                 }
             }
@@ -206,13 +206,13 @@ bool Patcher::PatchText(const uint8_t * program_image, uint64_t image_size, uint
 #endif
 
     // Loop through instructions, patching as needed.
-    for (u32 i = ModuleCodeIndex; i < static_cast<u32>(text_words.size()); i++)
+    for (uint32_t i = ModuleCodeIndex; i < static_cast<uint32_t>(text_words.size()); i++)
     {
-        const u32 inst = text_words[i];
+        const uint32_t inst = text_words[i];
 
         const auto AddRelocations = [&] {
-            const uintptr_t this_offset = i * sizeof(u32);
-            const uintptr_t next_offset = this_offset + sizeof(u32);
+            const uintptr_t this_offset = i * sizeof(uint32_t);
+            const uintptr_t next_offset = this_offset + sizeof(uint32_t);
 
             // Relocate from here to patch.
             this->BranchToPatch(this_offset);
@@ -321,8 +321,8 @@ bool Patcher::PatchText(const uint8_t * program_image, uint64_t image_size, uint
 #if defined(__APPLE__)
             if (atomic_table)
             {
-                curr_patch->m_atomic_handlers.push_back({c.offset(), i * sizeof(u32)});
-                WriteExclusiveHandler((i + 1) * sizeof(u32), inst, atomic_table);
+                curr_patch->m_atomic_handlers.push_back({c.offset(), i * sizeof(uint32_t)});
+                WriteExclusiveHandler((i + 1) * sizeof(uint32_t), inst, atomic_table);
             }
 #else
             (void)atomic_table;
@@ -349,14 +349,14 @@ bool Patcher::PatchText(const uint8_t * program_image, uint64_t image_size, uint
 
 void Patcher::PatchCaves(const uint8_t * program_image, uint64_t code_offset, uint64_t cave_offset,
                          uint64_t cave_size) {
-    const auto cave_words = std::span{reinterpret_cast<const u32*>(program_image + cave_offset),
-                                      cave_size / sizeof(u32)};
+    const std::span<const uint32_t> cave_words{reinterpret_cast<const uint32_t*>(program_image + cave_offset),
+                                      cave_size / sizeof(uint32_t)};
     const uint64_t caves_from_text = cave_offset - code_offset;
     for (size_t i = 0; i < cave_words.size(); i++) {
         if (SVC svc{cave_words[i]}; svc.Verify() && svc.GetValue() <= m_max_svc_id) {
-            const uintptr_t this_offset = caves_from_text + i * sizeof(u32);
+            const uintptr_t this_offset = caves_from_text + i * sizeof(uint32_t);
             this->BranchToPatch(this_offset);
-            WriteSvcTrampoline(this_offset + sizeof(u32), svc.GetValue());
+            WriteSvcTrampoline(this_offset + sizeof(uint32_t), svc.GetValue());
         }
     }
     curr_patch->m_patched_size = caves_from_text + cave_size;
@@ -378,12 +378,12 @@ bool Patcher::RelocateAndCopy(uint64_t load_base, uint64_t code_offset, uint64_t
     // Retrieve text segment data.
     const auto text = std::span{program_image + code_offset, code_size};
     const auto text_words =
-        std::span<u32>{reinterpret_cast<u32 *>(text.data()), text.size() / sizeof(u32)};
+        std::span<uint32_t>{reinterpret_cast<uint32_t *>(text.data()), text.size() / sizeof(uint32_t)};
 
-    const u64 text_base = load_base + (mode == PatchMode::PreText ? patch_size : 0);
-    const u64 patch_base = mode == PatchMode::PreText ? load_base : load_base + total_program_size;
+    const uint64_t text_base = load_base + (mode == PatchMode::PreText ? patch_size : 0);
+    const uint64_t patch_base = mode == PatchMode::PreText ? load_base : load_base + total_program_size;
     RestartPcs unused_restarts;
-    if (!RelocateModule(text_base, patch_base, reinterpret_cast<u8 *>(text_words.data()),
+    if (!RelocateModule(text_base, patch_base, reinterpret_cast<uint8_t *>(text_words.data()),
                         code_size, *out_trampolines,
                         out_restart_pcs ? *out_restart_pcs : unused_restarts, out_atomics, out_reads))
     {
@@ -403,12 +403,12 @@ bool Patcher::RelocateAndCopy(uint64_t load_base, uint64_t code_offset, uint64_t
             // for any module that does not fit in the branch range of the previous ones.
             ASSERT(modules.size() == 1);
             std::memcpy(program_image, m_patch_instructions.data(),
-                        m_patch_instructions.size() * sizeof(u32));
+                        m_patch_instructions.size() * sizeof(uint32_t));
         }
         else
         {
             std::memcpy(program_image + current_image_size, m_patch_instructions.data(),
-                        m_patch_instructions.size() * sizeof(u32));
+                        m_patch_instructions.size() * sizeof(uint32_t));
             *image_size = current_image_size + patch_size;
         }
         return true;
@@ -427,14 +427,14 @@ bool Patcher::RelocateModule(uint64_t text_base, uint64_t patch_base, uint8_t * 
         (m_legacy_region_start < (1ULL << 32) ||
          m_legacy_region_start + 0x78000000ULL > m_legacy_region_end ||
          m_legacy_region_end > (1ULL << 36))) return false;
-    const auto branch_fits = [](u64 source, u64 target) {
-        const auto distance = static_cast<s64>(target) - static_cast<s64>(source);
+    const auto branch_fits = [](uint64_t source, uint64_t target) {
+        const int64_t distance = static_cast<int64_t>(target) - static_cast<int64_t>(source);
         return distance >= -(1LL << 27) && distance < (1LL << 27) && (distance & 3) == 0;
     };
     const uint64_t patched_size = std::max<uint64_t>(code_size, patch.m_patched_size);
     for (const auto & rel : patch.m_branch_to_patch_relocations)
     {
-        if (rel.module_offset + sizeof(u32) > patched_size ||
+        if (rel.module_offset + sizeof(uint32_t) > patched_size ||
             !branch_fits(text_base + rel.module_offset, patch_base + rel.patch_offset)) return false;
     }
     for (const auto & rel : patch.m_branch_to_module_relocations)
@@ -449,27 +449,27 @@ bool Patcher::RelocateModule(uint64_t text_base, uint64_t patch_base, uint8_t * 
     {
         if (!branch_fits(text_base + rel.module_offset, patch_base + rel.patch_offset)) return false;
     }
-    auto * words = reinterpret_cast<u32 *>(text);
+    uint32_t * words = reinterpret_cast<uint32_t *>(text);
     for (const auto & rel : patch.m_branch_to_patch_relocations)
     {
-        oaknut::CodeGenerator rc{words + rel.module_offset / sizeof(u32)};
-        rc.B(static_cast<s64>(patch_base + rel.patch_offset) -
-             static_cast<s64>(text_base + rel.module_offset));
+        oaknut::CodeGenerator rc{words + rel.module_offset / sizeof(uint32_t)};
+        rc.B(static_cast<int64_t>(patch_base + rel.patch_offset) -
+             static_cast<int64_t>(text_base + rel.module_offset));
     }
     for (const auto & rel : patch.m_branch_to_module_relocations)
     {
-        oaknut::CodeGenerator rc{m_patch_instructions.data() + rel.patch_offset / sizeof(u32)};
-        rc.B(static_cast<s64>(text_base + rel.module_offset) -
-             static_cast<s64>(patch_base + rel.patch_offset));
+        oaknut::CodeGenerator rc{m_patch_instructions.data() + rel.patch_offset / sizeof(uint32_t)};
+        rc.B(static_cast<int64_t>(text_base + rel.module_offset) -
+             static_cast<int64_t>(patch_base + rel.patch_offset));
     }
     for (const auto & rel : patch.m_write_module_pc_relocations)
     {
-        oaknut::CodeGenerator rc{m_patch_instructions.data() + rel.patch_offset / sizeof(u32)};
+        oaknut::CodeGenerator rc{m_patch_instructions.data() + rel.patch_offset / sizeof(uint32_t)};
         rc.dx(text_base + rel.module_offset);
     }
     for (const auto & rel : patch.m_write_legacy_region_relocations)
     {
-        oaknut::CodeGenerator rc{m_patch_instructions.data() + rel.patch_offset / sizeof(u32)};
+        oaknut::CodeGenerator rc{m_patch_instructions.data() + rel.patch_offset / sizeof(uint32_t)};
         rc.dx(rel.module_offset == 0 ? m_legacy_region_start : rel.module_offset == 1 ? m_legacy_region_end
                                                                                       : m_legacy_region_start + 0x78000000ULL);
     }
@@ -493,7 +493,7 @@ bool Patcher::RelocateModule(uint64_t text_base, uint64_t patch_base, uint8_t * 
         restart_pcs.reserve(base_index + m_thread_parameters_loads.size() + m_fault_restarts.size());
         for (const auto offset : m_thread_parameters_loads)
         {
-            restart_pcs.emplace_back(patch_base + offset, patch_base + offset - sizeof(u32));
+            restart_pcs.emplace_back(patch_base + offset, patch_base + offset - sizeof(uint32_t));
         }
         for (const auto & [fault, restart] : m_fault_restarts)
         {
@@ -511,7 +511,7 @@ bool Patcher::RelocateModule(uint64_t text_base, uint64_t patch_base, uint8_t * 
 
 size_t Patcher::GetDynamicArenaOffset() const noexcept
 {
-    return Common::AlignUp(m_patch_instructions.size() * sizeof(u32), 16);
+    return Common::AlignUp(m_patch_instructions.size() * sizeof(uint32_t), 16);
 }
 
 size_t Patcher::GetSectionSize() const noexcept
@@ -526,7 +526,7 @@ void EmitStoreThunkBody(oaknut::VectorCodeGenerator & c,
                         std::vector<ptrdiff_t> & atomic_table_relocations,
                         std::vector<std::pair<ptrdiff_t, ptrdiff_t>> & fault_restarts,
                         BranchFn && emit_branch_to_next, WritePcFn && emit_write_original_pc,
-                        u32 instruction)
+                        uint32_t instruction)
 {
     const unsigned scratch = StoreThunk::Scratch(instruction);
     const auto reg = oaknut::XReg{static_cast<int>(scratch)};
@@ -541,13 +541,13 @@ void EmitStoreThunkBody(oaknut::VectorCodeGenerator & c,
                  (shift << 10) | (StoreThunk::Base(instruction) << 5) | scratch);
         }
         else if (offset < 0)
-            c.SUB(reg, base, static_cast<u32>(-offset));
+            c.SUB(reg, base, static_cast<uint32_t>(-offset));
         else if (offset == 0)
             c.MOV(reg, base);
         else
         {
-            c.ADD(reg, base, static_cast<u32>(offset) & 0xfff);
-            if (offset >> 12) c.ADD(reg, reg, static_cast<u32>(offset >> 12) << 12);
+            c.ADD(reg, base, static_cast<uint32_t>(offset) & 0xfff);
+            if (offset >> 12) c.ADD(reg, reg, static_cast<uint32_t>(offset >> 12) << 12);
         }
     };
     const bool is_cache = StoreThunk::Cache(instruction);
@@ -591,11 +591,11 @@ void EmitStoreThunkBody(oaknut::VectorCodeGenerator & c,
     {
         c.ADD(reg, reg, base);
         if (offset < 0)
-            c.SUB(reg, reg, static_cast<u32>(-offset));
+            c.SUB(reg, reg, static_cast<uint32_t>(-offset));
         else if (offset > 0)
         {
-            if (offset & 0xfff) c.ADD(reg, reg, static_cast<u32>(offset) & 0xfff);
-            if (offset >> 12) c.ADD(reg, reg, static_cast<u32>(offset >> 12) << 12);
+            if (offset & 0xfff) c.ADD(reg, reg, static_cast<uint32_t>(offset) & 0xfff);
+            if (offset >> 12) c.ADD(reg, reg, static_cast<uint32_t>(offset >> 12) << 12);
         }
     }
     const ptrdiff_t store = c.offset();
@@ -616,7 +616,7 @@ void EmitStoreThunkBody(oaknut::VectorCodeGenerator & c,
         c.l(prepare);
         prepare_restore = c.offset();
         c.LDR(reg, SP, POST_INDEXED, 16);
-        c.BRK(static_cast<u32>(StoreThunk::Trap::Prepare));
+        c.BRK(static_cast<uint32_t>(StoreThunk::Trap::Prepare));
         emit_write_original_pc();
         c.dw(instruction);
     }
@@ -624,21 +624,21 @@ void EmitStoreThunkBody(oaknut::VectorCodeGenerator & c,
     const ptrdiff_t fallback_restore = c.offset();
     c.LDR(reg, SP, POST_INDEXED, 16);
     const ptrdiff_t plain = c.offset();
-    c.BRK(static_cast<u32>(StoreThunk::Trap::Plain));
+    c.BRK(static_cast<uint32_t>(StoreThunk::Trap::Plain));
     emit_write_original_pc();
     c.dw(instruction);
     const ptrdiff_t spilled = c.offset();
-    c.BRK(static_cast<u32>(StoreThunk::Trap::Spilled));
+    c.BRK(static_cast<uint32_t>(StoreThunk::Trap::Spilled));
     emit_write_original_pc();
     c.dw(instruction);
     const ptrdiff_t done = c.offset();
-    c.BRK(static_cast<u32>(StoreThunk::Trap::Completed));
+    c.BRK(static_cast<uint32_t>(StoreThunk::Trap::Completed));
     emit_write_original_pc();
     c.dw(instruction);
     fault_restarts.emplace_back(spill, plain);
     // Cover every instruction from LDAR through the store so a preemption signal
     // cannot resume later with a stale canonical pointer after FlushNceWrites/MergeNceReadback.
-    for (ptrdiff_t pc = post_ldar; pc <= store; pc += sizeof(u32))
+    for (ptrdiff_t pc = post_ldar; pc <= store; pc += sizeof(uint32_t))
     {
         fault_restarts.emplace_back(pc, spilled);
     }
@@ -652,7 +652,7 @@ void EmitReadThunkBody(oaknut::VectorCodeGenerator & c,
                        std::vector<ptrdiff_t> & atomic_table_relocations,
                        std::vector<std::pair<ptrdiff_t, ptrdiff_t>> & fault_restarts,
                        BranchFn && emit_branch_to_next, WritePcFn && emit_write_original_pc,
-                       u32 instruction)
+                       uint32_t instruction)
 {
     const unsigned rt = instruction & 31;
     const unsigned rn = (instruction >> 5) & 31;
@@ -669,13 +669,13 @@ void EmitReadThunkBody(oaknut::VectorCodeGenerator & c,
                  (shift << 10) | (rn << 5) | scratch);
         }
         else if (offset < 0)
-            c.SUB(reg, base, static_cast<u32>(-offset));
+            c.SUB(reg, base, static_cast<uint32_t>(-offset));
         else if (offset == 0)
             c.MOV(reg, base);
         else
         {
-            c.ADD(reg, base, static_cast<u32>(offset) & 0xfff);
-            if (offset >> 12) c.ADD(reg, reg, static_cast<u32>(offset >> 12) << 12);
+            c.ADD(reg, base, static_cast<uint32_t>(offset) & 0xfff);
+            if (offset >> 12) c.ADD(reg, reg, static_cast<uint32_t>(offset >> 12) << 12);
         }
     };
     const ptrdiff_t spill_pc = c.offset();
@@ -706,11 +706,11 @@ void EmitReadThunkBody(oaknut::VectorCodeGenerator & c,
     if (!ReadThunk::Indexed(instruction))
     {
         if (offset < 0)
-            c.SUB(reg, reg, static_cast<u32>(-offset));
+            c.SUB(reg, reg, static_cast<uint32_t>(-offset));
         else if (offset > 0)
         {
-            if (offset & 0xfff) c.ADD(reg, reg, static_cast<u32>(offset) & 0xfff);
-            if (offset >> 12) c.ADD(reg, reg, static_cast<u32>(offset >> 12) << 12);
+            if (offset & 0xfff) c.ADD(reg, reg, static_cast<uint32_t>(offset) & 0xfff);
+            if (offset >> 12) c.ADD(reg, reg, static_cast<uint32_t>(offset >> 12) << 12);
         }
     }
     const ptrdiff_t load_pc = c.offset();
@@ -752,7 +752,7 @@ void EmitReadThunkBody(oaknut::VectorCodeGenerator & c,
     // A spill can itself hit a protected neighbour or a stack guard. Do not
     // treat its address as the guest load, nor leave a temporary SP/register behind.
     fault_restarts.emplace_back(spill_pc, plain_pc);
-    for (ptrdiff_t pc = post_ldar_pc; pc <= load_pc; pc += sizeof(u32))
+    for (ptrdiff_t pc = post_ldar_pc; pc <= load_pc; pc += sizeof(uint32_t))
     {
         fault_restarts.emplace_back(pc, spilled_pc);
     }
@@ -760,7 +760,7 @@ void EmitReadThunkBody(oaknut::VectorCodeGenerator & c,
 }
 } // namespace
 
-void Patcher::WriteStoreHandler(ModuleDestLabel module_dest, u32 instruction)
+void Patcher::WriteStoreHandler(ModuleDestLabel module_dest, uint32_t instruction)
 {
     EmitStoreThunkBody(
         c, m_atomic_table_relocations, m_fault_restarts,
@@ -768,7 +768,7 @@ void Patcher::WriteStoreHandler(ModuleDestLabel module_dest, u32 instruction)
         [&] { WriteModulePc(module_dest - 4); }, instruction);
 }
 
-void Patcher::WriteReadHandler(ModuleDestLabel module_dest, u32 instruction)
+void Patcher::WriteReadHandler(ModuleDestLabel module_dest, uint32_t instruction)
 {
     EmitReadThunkBody(
         c, m_atomic_table_relocations, m_fault_restarts,
@@ -776,10 +776,10 @@ void Patcher::WriteReadHandler(ModuleDestLabel module_dest, u32 instruction)
         [&] { WriteModulePc(module_dest - 4); }, instruction);
 }
 
-bool Patcher::EmitDynamicThunk(u64 original_pc, u32 instruction, bool is_write,
-                               u64 thunk_va, u64 atomic_table,
-                               u32 * out_words, size_t max_words, size_t & out_word_count,
-                               std::pair<u64, u64> * out_restarts, size_t max_restarts,
+bool Patcher::EmitDynamicThunk(uint64_t original_pc, uint32_t instruction, bool is_write,
+                               uint64_t thunk_va, uint64_t atomic_table,
+                               uint32_t * out_words, size_t max_words, size_t & out_word_count,
+                               std::pair<uint64_t, uint64_t> * out_restarts, size_t max_restarts,
                                size_t & out_restart_count)
 {
     if (atomic_table == 0 || (atomic_table & ((1ULL << 30) - 1)) != 0 ||
@@ -791,7 +791,7 @@ bool Patcher::EmitDynamicThunk(u64 original_pc, u32 instruction, bool is_write,
     {
         return false;
     }
-    std::vector<u32> words;
+    std::vector<uint32_t> words;
     words.reserve(64);
     oaknut::VectorCodeGenerator gen{words};
     std::vector<ptrdiff_t> atomic_relocs;
@@ -815,48 +815,48 @@ bool Patcher::EmitDynamicThunk(u64 original_pc, u32 instruction, bool is_write,
     {
         return false;
     }
-    const auto branch_fits = [](u64 src, u64 dst) {
-        const s64 d = static_cast<s64>(dst) - static_cast<s64>(src);
+    const auto branch_fits = [](uint64_t src, uint64_t dst) {
+        const int64_t d = static_cast<int64_t>(dst) - static_cast<int64_t>(src);
         return d >= -(1LL << 27) && d < (1LL << 27) && (d & 3) == 0;
     };
     if (!branch_fits(original_pc, thunk_va) ||
-        !branch_fits(thunk_va + static_cast<u64>(branch_offset), original_pc + 4))
+        !branch_fits(thunk_va + static_cast<uint64_t>(branch_offset), original_pc + 4))
     {
         return false;
     }
     {
-        oaknut::CodeGenerator rc{words.data() + branch_offset / sizeof(u32)};
-        rc.B(static_cast<s64>(original_pc + 4) - static_cast<s64>(thunk_va + branch_offset));
+        oaknut::CodeGenerator rc{words.data() + branch_offset / sizeof(uint32_t)};
+        rc.B(static_cast<int64_t>(original_pc + 4) - static_cast<int64_t>(thunk_va + branch_offset));
     }
     for (const ptrdiff_t off : pc_offsets)
     {
-        oaknut::CodeGenerator rc{words.data() + off / sizeof(u32)};
+        oaknut::CodeGenerator rc{words.data() + off / sizeof(uint32_t)};
         rc.dx(original_pc);
     }
     for (const ptrdiff_t off : atomic_relocs)
     {
-        u32 * slot = words.data() + off / sizeof(u32);
+        uint32_t * slot = words.data() + off / sizeof(uint32_t);
         const auto reg = oaknut::XReg{static_cast<int>(slot[1] & 31)};
         oaknut::CodeGenerator rc{slot};
         if (atomic_table & 0xc0000000ULL)
             rc.ORR(reg, reg, atomic_table & 0xc0000000ULL);
         else
             rc.NOP();
-        rc.MOVK(reg, {static_cast<u16>(atomic_table >> 32), oaknut::MovImm16Shift::SHL_32});
-        rc.MOVK(reg, {static_cast<u16>(atomic_table >> 48), oaknut::MovImm16Shift::SHL_48});
+        rc.MOVK(reg, {static_cast<uint16_t>(atomic_table >> 32), oaknut::MovImm16Shift::SHL_32});
+        rc.MOVK(reg, {static_cast<uint16_t>(atomic_table >> 48), oaknut::MovImm16Shift::SHL_48});
     }
-    std::memcpy(out_words, words.data(), words.size() * sizeof(u32));
+    std::memcpy(out_words, words.data(), words.size() * sizeof(uint32_t));
     out_word_count = words.size();
     for (size_t i = 0; i < restarts.size(); ++i)
     {
-        out_restarts[i] = {thunk_va + static_cast<u64>(restarts[i].first),
-                           thunk_va + static_cast<u64>(restarts[i].second)};
+        out_restarts[i] = {thunk_va + static_cast<uint64_t>(restarts[i].first),
+                           thunk_va + static_cast<uint64_t>(restarts[i].second)};
     }
     out_restart_count = restarts.size();
     return true;
 }
 
-void Patcher::WriteExclusiveHandler(ModuleDestLabel module_dest, u32 instruction, u64 table)
+void Patcher::WriteExclusiveHandler(ModuleDestLabel module_dest, uint32_t instruction, uint64_t table)
 {
     using namespace oaknut::util;
     const unsigned rn = (instruction >> 5) & 31;
@@ -920,9 +920,9 @@ void Patcher::WriteExclusiveHandler(ModuleDestLabel module_dest, u32 instruction
         c.ADD(reg, reg, source);
     // Preserve hardware exclusive semantics using the same physical backing for every alias.
     const ptrdiff_t excl_pc = c.offset();
-    const u32 translated = (instruction | (1u << 15)) & ~(31u << 5);
+    const uint32_t translated = (instruction | (1u << 15)) & ~(31u << 5);
     c.dw(translated | (scratch << 5));
-    for (ptrdiff_t pc = post_ldar; pc <= excl_pc; pc += sizeof(u32))
+    for (ptrdiff_t pc = post_ldar; pc <= excl_pc; pc += sizeof(uint32_t))
     {
         m_fault_restarts.emplace_back(pc, restart);
     }
@@ -940,20 +940,20 @@ void Patcher::WriteExclusiveHandler(ModuleDestLabel module_dest, u32 instruction
     BranchToModule(module_dest);
 }
 
-void Patcher::SetAtomicTable(u64 table)
+void Patcher::SetAtomicTable(uint64_t table)
 {
     ASSERT(table != 0 && (table & ((1ULL << 30) - 1)) == 0);
     for (const auto offset : m_atomic_table_relocations)
     {
-        auto * words = m_patch_instructions.data() + offset / sizeof(u32);
+        uint32_t * words = m_patch_instructions.data() + offset / sizeof(uint32_t);
         const auto reg = oaknut::XReg{static_cast<int>(words[1] & 31)};
         oaknut::CodeGenerator rc{words};
         if (table & 0xc0000000ULL)
             rc.ORR(reg, reg, table & 0xc0000000ULL);
         else
             rc.NOP();
-        rc.MOVK(reg, {static_cast<u16>(table >> 32), oaknut::MovImm16Shift::SHL_32});
-        rc.MOVK(reg, {static_cast<u16>(table >> 48), oaknut::MovImm16Shift::SHL_48});
+        rc.MOVK(reg, {static_cast<uint16_t>(table >> 32), oaknut::MovImm16Shift::SHL_32});
+        rc.MOVK(reg, {static_cast<uint16_t>(table >> 48), oaknut::MovImm16Shift::SHL_48});
     }
 }
 
@@ -970,7 +970,7 @@ void Patcher::LoadThreadParameters(oaknut::XReg reg)
 }
 
 void Patcher::WriteConstantMrsHandler(ModuleDestLabel module_dest, oaknut::XReg dest_reg,
-                                      u64 value)
+                                      uint64_t value)
 {
     c.MOV(dest_reg, value);
 
@@ -1060,7 +1060,7 @@ void Patcher::WriteSaveContext()
     c.RET();
 }
 
-void Patcher::WriteSvcTrampoline(ModuleDestLabel module_dest, u32 svc_id)
+void Patcher::WriteSvcTrampoline(ModuleDestLabel module_dest, uint32_t svc_id)
 {
     // We are about to start saving state, so we need to lock the context.
     this->LockContext();
@@ -1084,7 +1084,7 @@ void Patcher::WriteSvcTrampoline(ModuleDestLabel module_dest, u32 svc_id)
     c.STR(W2, X1, offsetof(GuestContext, svc));
 
     // We are calling a SVC. Clear esr_el1 and return it.
-    static_assert(sizeof(std::underlying_type_t<CpuHaltReason>) <= sizeof(u64));
+    static_assert(sizeof(std::underlying_type_t<CpuHaltReason>) <= sizeof(uint64_t));
     oaknut::Label retry;
     c.ADD(X2, X1, offsetof(GuestContext, esr_el1));
     c.l(retry);
@@ -1093,7 +1093,7 @@ void Patcher::WriteSvcTrampoline(ModuleDestLabel module_dest, u32 svc_id)
     c.CBNZ(W3, retry);
 
     // Add "calling SVC" flag. Since this is X0, this is now our return value.
-    c.ORR(X0, X0, static_cast<u64>(CpuHaltReason::SupervisorCall));
+    c.ORR(X0, X0, static_cast<uint64_t>(CpuHaltReason::SupervisorCall));
 
     // Offset the GuestContext pointer to the HostContext member.
     // STP has limited range of [-512, 504] which we can't reach otherwise
@@ -1118,15 +1118,15 @@ void Patcher::WriteSvcTrampoline(ModuleDestLabel module_dest, u32 svc_id)
     static constexpr size_t HOST_REGS_OFF = offsetof(HostContext, host_saved_regs);
     static constexpr size_t HOST_VREGS_OFF = offsetof(HostContext, host_saved_vregs);
     c.LDP(X19, X20, X1, HOST_REGS_OFF);
-    c.LDP(X21, X22, X1, HOST_REGS_OFF + 2 * sizeof(u64));
-    c.LDP(X23, X24, X1, HOST_REGS_OFF + 4 * sizeof(u64));
-    c.LDP(X25, X26, X1, HOST_REGS_OFF + 6 * sizeof(u64));
-    c.LDP(X27, X28, X1, HOST_REGS_OFF + 8 * sizeof(u64));
-    c.LDP(X29, X30, X1, HOST_REGS_OFF + 10 * sizeof(u64));
+    c.LDP(X21, X22, X1, HOST_REGS_OFF + 2 * sizeof(uint64_t));
+    c.LDP(X23, X24, X1, HOST_REGS_OFF + 4 * sizeof(uint64_t));
+    c.LDP(X25, X26, X1, HOST_REGS_OFF + 6 * sizeof(uint64_t));
+    c.LDP(X27, X28, X1, HOST_REGS_OFF + 8 * sizeof(uint64_t));
+    c.LDP(X29, X30, X1, HOST_REGS_OFF + 10 * sizeof(uint64_t));
     c.LDP(Q8, Q9, X1, HOST_VREGS_OFF);
-    c.LDP(Q10, Q11, X1, HOST_VREGS_OFF + 2 * sizeof(u128));
-    c.LDP(Q12, Q13, X1, HOST_VREGS_OFF + 4 * sizeof(u128));
-    c.LDP(Q14, Q15, X1, HOST_VREGS_OFF + 6 * sizeof(u128));
+    c.LDP(Q10, Q11, X1, HOST_VREGS_OFF + 2 * sizeof(VectorRegister));
+    c.LDP(Q12, Q13, X1, HOST_VREGS_OFF + 4 * sizeof(VectorRegister));
+    c.LDP(Q14, Q15, X1, HOST_VREGS_OFF + 6 * sizeof(VectorRegister));
     c.RET();
 
     // Write the post-SVC trampoline address, which will jump back to the guest after restoring its
@@ -1138,7 +1138,7 @@ void Patcher::WriteSvcTrampoline(ModuleDestLabel module_dest, u32 svc_id)
     this->LoadThreadParameters(X2);
     c.LDR(X2, X2, offsetof(NativeExecutionParameters, native_context));
     c.ADD(X0, X2, offsetof(GuestContext, host_ctx));
-    c.STR(X30, X0, offsetof(HostContext, host_saved_regs) + 11 * sizeof(u64));
+    c.STR(X30, X0, offsetof(HostContext, host_saved_regs) + 11 * sizeof(uint64_t));
 
     // Reload all guest registers except X30 and PC.
     // The function also expects 16 bytes of stack already allocated.
@@ -1150,7 +1150,7 @@ void Patcher::WriteSvcTrampoline(ModuleDestLabel module_dest, u32 svc_id)
     c.STR(X1, SP, PRE_INDEXED, -16);
     this->LoadThreadParameters(X1);
     c.LDR(X1, X1, offsetof(NativeExecutionParameters, native_context));
-    c.LDR(X30, X1, offsetof(GuestContext, cpu_registers) + sizeof(u64) * 30);
+    c.LDR(X30, X1, offsetof(GuestContext, cpu_registers) + sizeof(uint64_t) * 30);
     c.LDR(X1, SP, POST_INDEXED, 16);
 
     // Unlock the context.
@@ -1202,7 +1202,7 @@ void Patcher::WriteCntpctHandler(ModuleDestLabel module_dest, oaknut::XReg dest_
 {
     static Common::Arm64::NativeClock clock{};
     const auto factor = clock.GetGuestCNTFRQFactor();
-    const auto raw_factor = Common::BitCast<std::array<u64, 2>>(factor);
+    const std::array<uint64_t, 2> raw_factor = Common::BitCast<std::array<uint64_t, 2>>(factor);
 
     const auto use_x2_x3 = dest_reg.index() == 0 || dest_reg.index() == 1;
     oaknut::XReg scratch0 = use_x2_x3 ? X2 : X0;

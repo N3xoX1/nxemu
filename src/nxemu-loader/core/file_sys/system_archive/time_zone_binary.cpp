@@ -4,7 +4,7 @@
 #include <vector>
 
 #include "common/swap.h"
-#include "yuzu_common/common_types.h"
+#include <cstdint>
 #include "core/file_sys/system_archive/time_zone_binary.h"
 #include "core/file_sys/vfs/vfs_vector.h"
 
@@ -12,7 +12,7 @@
 
 namespace FileSys::SystemArchive {
 
-const static std::map<std::string, const std::map<const char*, const std::vector<u8>>&>
+const static std::map<std::string, const std::map<const char*, const std::vector<uint8_t>>&>
     tzdb_zoneinfo_dirs = {{"Africa", NxTzdb::africa},
                           {"America", NxTzdb::america},
                           {"Antarctica", NxTzdb::antarctica},
@@ -30,16 +30,16 @@ const static std::map<std::string, const std::map<const char*, const std::vector
                           {"Pacific", NxTzdb::pacific},
                           {"US", NxTzdb::us}};
 
-const static std::map<std::string, const std::map<const char*, const std::vector<u8>>&>
+const static std::map<std::string, const std::map<const char*, const std::vector<uint8_t>>&>
     tzdb_america_dirs = {{"Argentina", NxTzdb::america_argentina},
                          {"Indiana", NxTzdb::america_indiana},
                          {"Kentucky", NxTzdb::america_kentucky},
                          {"North_Dakota", NxTzdb::america_north_dakota}};
 
 static void GenerateFiles(std::vector<VirtualFile>& directory,
-                          const std::map<const char*, const std::vector<u8>>& files) {
+                          const std::map<const char*, const std::vector<uint8_t>>& files) {
     for (const auto& [filename, data] : files) {
-        const std::vector<u8> data_copy{data};
+        const std::vector<uint8_t> data_copy{data};
         const std::string filename_copy{filename};
         VirtualFile file{
             std::make_shared<VectorVfsFile>(std::move(data_copy), std::move(filename_copy))};

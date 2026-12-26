@@ -6,7 +6,7 @@ int main(int argc,char** argv)try {
     // The same value change on two registers of a group must change the group hash.
     // A weak mix let vertex attributes 1 and 4 going from RGBA8 SNORM to UNORM cancel out.
     constexpr size_t attributes=offsetof(Maxwell,vertex_attrib_format)/4;
-    for(const auto [before,after]:{std::pair<u32,u32>{0x09400000,0x11400000},{1,2},{0x100,0x200},{0,0x80000000},{0x1234,0x4321}})
+    for(const auto [before,after]:{std::pair<uint32_t,uint32_t>{0x09400000,0x11400000},{1,2},{0x100,0x200},{0,0x80000000},{0x1234,0x4321}})
         for(size_t a=0;a<Maxwell::NumVertexAttributes;++a)
             for(size_t b=a+1;b<Maxwell::NumVertexAttributes;++b)
                 Check((Dirty::ShaderProfileMix(attributes+a,before)^Dirty::ShaderProfileMix(attributes+b,before))!=
@@ -20,8 +20,8 @@ int main(int argc,char** argv)try {
     const DynamicFeatures features{};
     const auto topology=Maxwell::PrimitiveTopology::Triangles;
     const auto hint=Tegra::Engines::Maxwell3D::EngineHint::None;
-    const auto write=[&](size_t method,u32 value){
-        const u32 old=regs->reg_array[method];
+    const auto write=[&](size_t method,uint32_t value){
+        const uint32_t old=regs->reg_array[method];
         if(old==value)return;
         regs->reg_array[method]=value;
         dirty->MarkShaderProfileRegister(method,old,value);
@@ -30,7 +30,7 @@ int main(int argc,char** argv)try {
     Common::ThreadWorker writer(1,"hash identity test");
     {
         GuestPipelineRecorder recorder(path,writer);
-        for(const u32 format:{0x09400000U,0x11400000U,0x09400000U,0x11400000U}){
+        for(const uint32_t format:{0x09400000U,0x11400000U,0x09400000U,0x11400000U}){
             write(attributes+1,format);
             write(attributes+4,format);
             const auto guest=GuestPipelineState::Capture(*regs,topology,hint);

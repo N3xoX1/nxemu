@@ -48,43 +48,43 @@ public:
     ComputeEnvironment() {
         stage = Shader::Stage::Compute;
     }
-    u64 ReadInstruction(u32) override {
+    uint64_t ReadInstruction(uint32_t) override {
         return 0;
     }
-    u32 ReadCbufValue(u32, u32) override {
+    uint32_t ReadCbufValue(uint32_t, uint32_t) override {
         return 0;
     }
-    TextureType ReadTextureType(u32) override {
+    TextureType ReadTextureType(uint32_t) override {
         return TextureType::Color2D;
     }
-    Shader::TexturePixelFormat ReadTexturePixelFormat(u32) override {
+    Shader::TexturePixelFormat ReadTexturePixelFormat(uint32_t) override {
         return {};
     }
-    bool IsTexturePixelFormatInteger(u32) override {
+    bool IsTexturePixelFormatInteger(uint32_t) override {
         return false;
     }
-    u32 ReadViewportTransformState() override {
+    uint32_t ReadViewportTransformState() override {
         return 0;
     }
-    u32 TextureBoundBuffer() const override {
+    uint32_t TextureBoundBuffer() const override {
         return 0;
     }
-    u32 LocalMemorySize() const override {
+    uint32_t LocalMemorySize() const override {
         return 0;
     }
-    u32 SharedMemorySize() const override {
+    uint32_t SharedMemorySize() const override {
         return 0;
     }
-    std::array<u32, 3> WorkgroupSize() const override {
+    std::array<uint32_t, 3> WorkgroupSize() const override {
         return {1, 1, 1};
     }
     bool HasHLEMacroState() const override {
         return false;
     }
-    std::optional<Shader::ReplaceConstant> GetReplaceConstBuffer(u32, u32) override {
+    std::optional<Shader::ReplaceConstant> GetReplaceConstBuffer(uint32_t, uint32_t) override {
         return std::nullopt;
     }
-    void Dump(u64, u64) override {}
+    void Dump(uint64_t, uint64_t) override {}
 };
 
 struct Program {
@@ -112,23 +112,23 @@ struct Program {
 };
 
 struct ImageType {
-    u32 sampled_type;
+    uint32_t sampled_type;
     spv::Dim dim;
     spv::ImageFormat format;
 };
 
 struct Module {
-    std::vector<u32> words;
+    std::vector<uint32_t> words;
     std::set<spv::Capability> capabilities;
-    std::map<u32, std::pair<u32, u32>> ints; // id -> width, signedness
-    std::set<u32> floats;
-    std::map<u32, ImageType> images;
-    std::map<u32, u32> vectors;             // id -> component type
-    std::vector<std::pair<u32, u32>> reads; // result type, image
-    std::map<u32, u32> loads;               // result id -> result type
+    std::map<uint32_t, std::pair<uint32_t, uint32_t>> ints; // id -> width, signedness
+    std::set<uint32_t> floats;
+    std::map<uint32_t, ImageType> images;
+    std::map<uint32_t, uint32_t> vectors;             // id -> component type
+    std::vector<std::pair<uint32_t, uint32_t>> reads; // result type, image
+    std::map<uint32_t, uint32_t> loads;               // result id -> result type
 };
 
-void Validate(const std::vector<u32>& words, const std::string& name) {
+void Validate(const std::vector<uint32_t>& words, const std::string& name) {
     const char* const validator{std::getenv("NXEMU_SPIRV_VAL")};
     if (!validator) {
         return;
@@ -137,7 +137,7 @@ void Validate(const std::vector<u32>& words, const std::string& name) {
     {
         std::ofstream file{path, std::ios::binary};
         file.write(reinterpret_cast<const char*>(words.data()),
-                   static_cast<std::streamsize>(words.size() * sizeof(u32)));
+                   static_cast<std::streamsize>(words.size() * sizeof(uint32_t)));
     }
     const std::string command{std::string{"\""} + validator + "\" --target-env vulkan1.1 " + path};
     Check(std::system(command.c_str()) == 0, name + " passes spirv-val");
@@ -152,8 +152,8 @@ Module Emit(IR::Program& program, const std::string& name) {
     Module module;
     module.words = Shader::Backend::SPIRV::EmitSPIRV(profile, runtime, program, bindings);
     for (size_t i = 5; i < module.words.size();) {
-        const u32* const w{module.words.data() + i};
-        const u32 count{w[0] >> 16};
+        const uint32_t* const w{module.words.data() + i};
+        const uint32_t count{w[0] >> 16};
         if (count == 0 || i + count > module.words.size()) {
             throw std::runtime_error("malformed module");
         }
@@ -276,8 +276,8 @@ void TypedAccesses() {
                     }
                 }
                 for (const auto& [result_type, image] : module.reads) {
-                    const u32 component{module.vectors.at(result_type)};
-                    const u32 image_type{module.loads.at(image)};
+                    const uint32_t component{module.vectors.at(result_type)};
+                    const uint32_t image_type{module.loads.at(image)};
                     Check(component == module.images.at(image_type).sampled_type,
                           name + ": read result has the sampled type");
                 }

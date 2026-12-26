@@ -13,13 +13,13 @@
 namespace Network {
 
 #ifndef htonll
-static u64 htonll(u64 x) {
+static uint64_t htonll(uint64_t x) {
     return ((1 == htonl(1)) ? (x) : ((uint64_t)htonl((x)&0xFFFFFFFF) << 32) | htonl((x) >> 32));
 }
 #endif
 
 #ifndef ntohll
-static u64 ntohll(u64 x) {
+static uint64_t ntohll(uint64_t x) {
     return ((1 == ntohl(1)) ? (x) : ((uint64_t)ntohl((x)&0xFFFFFFFF) << 32) | ntohl((x) >> 32));
 }
 #endif
@@ -49,7 +49,7 @@ const void* Packet::GetData() const {
     return !data.empty() ? &data[0] : nullptr;
 }
 
-void Packet::IgnoreBytes(u32 length) {
+void Packet::IgnoreBytes(uint32_t length) {
     read_pos += length;
 }
 
@@ -66,60 +66,60 @@ Packet::operator bool() const {
 }
 
 Packet& Packet::Read(bool& out_data) {
-    u8 value{};
+    uint8_t value{};
     if (Read(value)) {
         out_data = (value != 0);
     }
     return *this;
 }
 
-Packet& Packet::Read(s8& out_data) {
+Packet& Packet::Read(int8_t& out_data) {
     Read(&out_data, sizeof(out_data));
     return *this;
 }
 
-Packet& Packet::Read(u8& out_data) {
+Packet& Packet::Read(uint8_t& out_data) {
     Read(&out_data, sizeof(out_data));
     return *this;
 }
 
-Packet& Packet::Read(s16& out_data) {
-    s16 value{};
+Packet& Packet::Read(int16_t& out_data) {
+    int16_t value{};
     Read(&value, sizeof(value));
     out_data = ntohs(value);
     return *this;
 }
 
-Packet& Packet::Read(u16& out_data) {
-    u16 value{};
+Packet& Packet::Read(uint16_t& out_data) {
+    uint16_t value{};
     Read(&value, sizeof(value));
     out_data = ntohs(value);
     return *this;
 }
 
-Packet& Packet::Read(s32& out_data) {
-    s32 value{};
+Packet& Packet::Read(int32_t& out_data) {
+    int32_t value{};
     Read(&value, sizeof(value));
     out_data = ntohl(value);
     return *this;
 }
 
-Packet& Packet::Read(u32& out_data) {
-    u32 value{};
+Packet& Packet::Read(uint32_t& out_data) {
+    uint32_t value{};
     Read(&value, sizeof(value));
     out_data = ntohl(value);
     return *this;
 }
 
-Packet& Packet::Read(s64& out_data) {
-    s64 value{};
+Packet& Packet::Read(int64_t& out_data) {
+    int64_t value{};
     Read(&value, sizeof(value));
     out_data = ntohll(value);
     return *this;
 }
 
-Packet& Packet::Read(u64& out_data) {
-    u64 value{};
+Packet& Packet::Read(uint64_t& out_data) {
+    uint64_t value{};
     Read(&value, sizeof(value));
     out_data = ntohll(value);
     return *this;
@@ -137,7 +137,7 @@ Packet& Packet::Read(double& out_data) {
 
 Packet& Packet::Read(char* out_data) {
     // First extract string length
-    u32 length = 0;
+    uint32_t length = 0;
     Read(length);
 
     if ((length > 0) && CheckSize(length)) {
@@ -154,7 +154,7 @@ Packet& Packet::Read(char* out_data) {
 
 Packet& Packet::Read(std::string& out_data) {
     // First extract string length
-    u32 length = 0;
+    uint32_t length = 0;
     Read(length);
 
     out_data.clear();
@@ -170,52 +170,52 @@ Packet& Packet::Read(std::string& out_data) {
 }
 
 Packet& Packet::Write(bool in_data) {
-    Write(static_cast<u8>(in_data));
+    Write(static_cast<uint8_t>(in_data));
     return *this;
 }
 
-Packet& Packet::Write(s8 in_data) {
+Packet& Packet::Write(int8_t in_data) {
     Append(&in_data, sizeof(in_data));
     return *this;
 }
 
-Packet& Packet::Write(u8 in_data) {
+Packet& Packet::Write(uint8_t in_data) {
     Append(&in_data, sizeof(in_data));
     return *this;
 }
 
-Packet& Packet::Write(s16 in_data) {
-    s16 toWrite = htons(in_data);
+Packet& Packet::Write(int16_t in_data) {
+    int16_t toWrite = htons(in_data);
     Append(&toWrite, sizeof(toWrite));
     return *this;
 }
 
-Packet& Packet::Write(u16 in_data) {
-    u16 toWrite = htons(in_data);
+Packet& Packet::Write(uint16_t in_data) {
+    uint16_t toWrite = htons(in_data);
     Append(&toWrite, sizeof(toWrite));
     return *this;
 }
 
-Packet& Packet::Write(s32 in_data) {
-    s32 toWrite = htonl(in_data);
+Packet& Packet::Write(int32_t in_data) {
+    int32_t toWrite = htonl(in_data);
     Append(&toWrite, sizeof(toWrite));
     return *this;
 }
 
-Packet& Packet::Write(u32 in_data) {
-    u32 toWrite = htonl(in_data);
+Packet& Packet::Write(uint32_t in_data) {
+    uint32_t toWrite = htonl(in_data);
     Append(&toWrite, sizeof(toWrite));
     return *this;
 }
 
-Packet& Packet::Write(s64 in_data) {
-    s64 toWrite = htonll(in_data);
+Packet& Packet::Write(int64_t in_data) {
+    int64_t toWrite = htonll(in_data);
     Append(&toWrite, sizeof(toWrite));
     return *this;
 }
 
-Packet& Packet::Write(u64 in_data) {
-    u64 toWrite = htonll(in_data);
+Packet& Packet::Write(uint64_t in_data) {
+    uint64_t toWrite = htonll(in_data);
     Append(&toWrite, sizeof(toWrite));
     return *this;
 }
@@ -232,7 +232,7 @@ Packet& Packet::Write(double in_data) {
 
 Packet& Packet::Write(const char* in_data) {
     // First insert string length
-    u32 length = static_cast<u32>(std::strlen(in_data));
+    uint32_t length = static_cast<uint32_t>(std::strlen(in_data));
     Write(length);
 
     // Then insert characters
@@ -243,7 +243,7 @@ Packet& Packet::Write(const char* in_data) {
 
 Packet& Packet::Write(const std::string& in_data) {
     // First insert string length
-    u32 length = static_cast<u32>(in_data.size());
+    uint32_t length = static_cast<uint32_t>(in_data.size());
     Write(length);
 
     // Then insert characters

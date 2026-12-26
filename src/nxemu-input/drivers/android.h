@@ -6,6 +6,7 @@
 #include "input_engine.h"
 #include "threadsafe_queue.h"
 #include <array>
+#include <cstdint>
 #include <mutex>
 #include <set>
 #include <span>
@@ -30,7 +31,7 @@ public:
 
     void SetAxisPosition(std::string guid, size_t port, int axis_id, float value);
 
-    void SetMotionState(std::string guid, size_t port, u64 delta_timestamp, float gyro_x, float gyro_y, float gyro_z, float accel_x, float accel_y, float accel_z);
+    void SetMotionState(std::string guid, size_t port, uint64_t delta_timestamp, float gyro_x, float gyro_y, float gyro_z, float accel_x, float accel_y, float accel_z);
 
     InputDriverResult SetVibration(const PadIdentifier & identifier, const VibrationStatus & vibration) override;
 
@@ -39,12 +40,12 @@ public:
     std::vector<Common::ParamPackage> GetInputDevices() const override;
 
 #ifdef ANDROID
-    std::set<s32> GetDeviceAxes(JNIEnv * env, jobject & j_device) const;
+    std::set<int32_t> GetDeviceAxes(JNIEnv * env, jobject & j_device) const;
 #endif
 
     Common::ParamPackage BuildParamPackageForAnalog(PadIdentifier identifier, int axis_x, int axis_y) const;
-    Common::ParamPackage BuildAnalogParamPackageForButton(PadIdentifier identifier, s32 axis, bool invert) const;
-    Common::ParamPackage BuildButtonParamPackageForButton(PadIdentifier identifier, s32 button) const;
+    Common::ParamPackage BuildAnalogParamPackageForButton(PadIdentifier identifier, int32_t axis, bool invert) const;
+    Common::ParamPackage BuildButtonParamPackageForButton(PadIdentifier identifier, int32_t button) const;
     bool MatchVID(Common::UUID device, std::span<const std::string_view> vids) const;
     AnalogMapping GetAnalogMappingForDevice(const IParamPackage & params) override;
     ButtonMapping GetButtonMappingForDevice(const IParamPackage & params) override;
@@ -62,34 +63,34 @@ private:
     void SendVibrations(JNIEnv * env, std::stop_token token);
 #endif
 
-    static constexpr s32 ANDROID_AXIS_X = 0;
-    static constexpr s32 ANDROID_AXIS_Y = 1;
-    static constexpr s32 ANDROID_AXIS_Z = 11;
-    static constexpr s32 ANDROID_AXIS_RX = 12;
-    static constexpr s32 ANDROID_AXIS_RY = 13;
-    static constexpr s32 ANDROID_AXIS_RZ = 14;
-    static constexpr s32 ANDROID_AXIS_HAT_X = 15;
-    static constexpr s32 ANDROID_AXIS_HAT_Y = 16;
-    static constexpr s32 ANDROID_AXIS_LTRIGGER = 17;
-    static constexpr s32 ANDROID_AXIS_RTRIGGER = 18;
+    static constexpr int32_t ANDROID_AXIS_X = 0;
+    static constexpr int32_t ANDROID_AXIS_Y = 1;
+    static constexpr int32_t ANDROID_AXIS_Z = 11;
+    static constexpr int32_t ANDROID_AXIS_RX = 12;
+    static constexpr int32_t ANDROID_AXIS_RY = 13;
+    static constexpr int32_t ANDROID_AXIS_RZ = 14;
+    static constexpr int32_t ANDROID_AXIS_HAT_X = 15;
+    static constexpr int32_t ANDROID_AXIS_HAT_Y = 16;
+    static constexpr int32_t ANDROID_AXIS_LTRIGGER = 17;
+    static constexpr int32_t ANDROID_AXIS_RTRIGGER = 18;
 
-    static constexpr s32 ANDROID_KEYCODE_DPAD_UP = 19;
-    static constexpr s32 ANDROID_KEYCODE_DPAD_DOWN = 20;
-    static constexpr s32 ANDROID_KEYCODE_DPAD_LEFT = 21;
-    static constexpr s32 ANDROID_KEYCODE_DPAD_RIGHT = 22;
-    static constexpr s32 ANDROID_KEYCODE_BUTTON_A = 96;
-    static constexpr s32 ANDROID_KEYCODE_BUTTON_B = 97;
-    static constexpr s32 ANDROID_KEYCODE_BUTTON_X = 99;
-    static constexpr s32 ANDROID_KEYCODE_BUTTON_Y = 100;
-    static constexpr s32 ANDROID_KEYCODE_BUTTON_L1 = 102;
-    static constexpr s32 ANDROID_KEYCODE_BUTTON_R1 = 103;
-    static constexpr s32 ANDROID_KEYCODE_BUTTON_L2 = 104;
-    static constexpr s32 ANDROID_KEYCODE_BUTTON_R2 = 105;
-    static constexpr s32 ANDROID_KEYCODE_BUTTON_THUMBL = 106;
-    static constexpr s32 ANDROID_KEYCODE_BUTTON_THUMBR = 107;
-    static constexpr s32 ANDROID_KEYCODE_BUTTON_START = 108;
-    static constexpr s32 ANDROID_KEYCODE_BUTTON_SELECT = 109;
-    static constexpr std::array<s32, 16> ANDROID_KEYCODE_IDS{
+    static constexpr int32_t ANDROID_KEYCODE_DPAD_UP = 19;
+    static constexpr int32_t ANDROID_KEYCODE_DPAD_DOWN = 20;
+    static constexpr int32_t ANDROID_KEYCODE_DPAD_LEFT = 21;
+    static constexpr int32_t ANDROID_KEYCODE_DPAD_RIGHT = 22;
+    static constexpr int32_t ANDROID_KEYCODE_BUTTON_A = 96;
+    static constexpr int32_t ANDROID_KEYCODE_BUTTON_B = 97;
+    static constexpr int32_t ANDROID_KEYCODE_BUTTON_X = 99;
+    static constexpr int32_t ANDROID_KEYCODE_BUTTON_Y = 100;
+    static constexpr int32_t ANDROID_KEYCODE_BUTTON_L1 = 102;
+    static constexpr int32_t ANDROID_KEYCODE_BUTTON_R1 = 103;
+    static constexpr int32_t ANDROID_KEYCODE_BUTTON_L2 = 104;
+    static constexpr int32_t ANDROID_KEYCODE_BUTTON_R2 = 105;
+    static constexpr int32_t ANDROID_KEYCODE_BUTTON_THUMBL = 106;
+    static constexpr int32_t ANDROID_KEYCODE_BUTTON_THUMBR = 107;
+    static constexpr int32_t ANDROID_KEYCODE_BUTTON_START = 108;
+    static constexpr int32_t ANDROID_KEYCODE_BUTTON_SELECT = 109;
+    static constexpr std::array<int32_t, 16> ANDROID_KEYCODE_IDS{
         ANDROID_KEYCODE_DPAD_UP,
         ANDROID_KEYCODE_DPAD_DOWN,
         ANDROID_KEYCODE_DPAD_LEFT,

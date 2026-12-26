@@ -6,17 +6,17 @@
 #include <array>
 #include <memory>
 #include <vector>
-#include "yuzu_common/common_types.h"
+#include <cstdint>
 #include "common/swap.h"
 #include "core/file_sys/vfs/vfs.h"
 
 namespace FileSys {
 
 class NCA;
-enum class NCAContentType : u8;
+enum class NCAContentType : uint8_t;
 class NSP;
 
-enum class GamecardSize : u8 {
+enum class GamecardSize : uint8_t {
     S_1GB = 0xFA,
     S_2GB = 0xF8,
     S_4GB = 0xF0,
@@ -34,29 +34,29 @@ struct GamecardInfo {
     u32_le write_wait_time2;
     u32_le firmware_mode;
     u32_le cup_version;
-    std::array<u8, 4> reserved1;
+    std::array<uint8_t, 4> reserved1;
     u64_le update_partition_hash;
     u64_le cup_id;
-    std::array<u8, 0x38> reserved2;
+    std::array<uint8_t, 0x38> reserved2;
 };
 static_assert(sizeof(GamecardInfo) == 0x70, "GamecardInfo has incorrect size.");
 
 struct GamecardHeader {
-    std::array<u8, 0x100> signature;
+    std::array<uint8_t, 0x100> signature;
     u32_le magic;
     u32_le secure_area_start;
     u32_le backup_area_start;
-    u8 kek_index;
+    uint8_t kek_index;
     GamecardSize size;
-    u8 header_version;
-    u8 flags;
+    uint8_t header_version;
+    uint8_t flags;
     u64_le package_id;
     u64_le valid_data_end;
-    u128 info_iv;
+    std::array<uint64_t, 2> info_iv;
     u64_le hfs_offset;
     u64_le hfs_size;
-    std::array<u8, 0x20> hfs_header_hash;
-    std::array<u8, 0x20> initial_data_hash;
+    std::array<uint8_t, 0x20> hfs_header_hash;
+    std::array<uint8_t, 0x20> initial_data_hash;
     u32_le secure_mode_flag;
     u32_le title_key_flag;
     u32_le key_flag;
@@ -65,7 +65,7 @@ struct GamecardHeader {
 };
 static_assert(sizeof(GamecardHeader) == 0x200, "GamecardHeader has incorrect size.");
 
-enum class XCIPartition : u8 { Update, Normal, Secure, Logo };
+enum class XCIPartition : uint8_t { Update, Normal, Secure, Logo };
 
 class XCI : public ReadOnlyVfsDirectory {
 public:
@@ -76,7 +76,7 @@ public:
     LoaderResultStatus GetStatus() const;
     LoaderResultStatus GetProgramNCAStatus() const;
 
-    u8 GetFormatVersion();
+    uint8_t GetFormatVersion();
 
     VirtualDir GetPartition(XCIPartition partition);
     std::vector<VirtualDir> GetPartitions();
@@ -97,7 +97,7 @@ public:
 
     uint64_t GetProgramTitleID() const;
     std::vector<uint64_t> GetProgramTitleIDs() const;
-    u32 GetSystemUpdateVersion();
+    uint32_t GetSystemUpdateVersion();
     uint64_t GetSystemUpdateTitleID() const;
 
     bool HasProgramNCA() const;

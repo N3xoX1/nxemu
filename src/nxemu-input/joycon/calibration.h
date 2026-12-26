@@ -8,6 +8,7 @@
 
 #pragma once
 
+#include <cstdint>
 #include <vector>
 
 #include "joycon/common_protocol.h"
@@ -23,24 +24,24 @@ public:
 
     InputDriverResult GetImuCalibration(Joycon_MotionCalibration & calibration);
 
-    InputDriverResult GetRingCalibration(Joycon_RingCalibration & calibration, s16 current_value);
+    InputDriverResult GetRingCalibration(Joycon_RingCalibration & calibration, int16_t current_value);
 
 private:
     InputDriverResult HasUserCalibration(Joycon_SpiAddress address, bool & has_user_calibration);
 
-    u16 GetXAxisCalibrationValue(std::span<u8> block) const;
+    uint16_t GetXAxisCalibrationValue(std::span<uint8_t> block) const;
 
-    u16 GetYAxisCalibrationValue(std::span<u8> block) const;
+    uint16_t GetYAxisCalibrationValue(std::span<uint8_t> block) const;
 
     void ValidateCalibration(Joycon_StickCalibration & calibration);
 
     void ValidateCalibration(Joycon_MotionCalibration & calibration);
 
-    u16 ValidateValue(u16 value, u16 default_value) const;
+    uint16_t ValidateValue(uint16_t value, uint16_t default_value) const;
 
-    s16 ValidateValue(s16 value, s16 default_value) const;
+    int16_t ValidateValue(int16_t value, int16_t default_value) const;
 
-    s16 m_ringDataMax = 0;
-    s16 m_ringDataDefault = 0;
-    s16 m_ringDataMin = 0;
+    int16_t m_ringDataMax = 0;
+    int16_t m_ringDataDefault = 0;
+    int16_t m_ringDataMin = 0;
 };

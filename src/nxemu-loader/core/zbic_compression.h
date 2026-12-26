@@ -4,13 +4,13 @@
 #pragma once
 
 #include <span>
-#include "yuzu_common/common_types.h"
+#include <cstdint>
 
 namespace Common::Compression {
 
-[[nodiscard]] bool IsZBIC(std::span<const u8> src);
+[[nodiscard]] bool IsZBIC(std::span<const uint8_t> src);
 
 // Succeeds only if the frame produces exactly the caller's expected segment size.
-[[nodiscard]] bool DecompressDataZBIC(std::span<u8> dst, std::span<const u8> src);
+[[nodiscard]] bool DecompressDataZBIC(std::span<uint8_t> dst, std::span<const uint8_t> src);
 
 } // namespace Common::Compression

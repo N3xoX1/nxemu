@@ -10,8 +10,9 @@
 #include "joycon/joycon.h"
 #include "joycon/joycon_driver.h"
 #include "joycon/joycon_types.h"
-#include "yuzu_common/common_types.h"
 #include "yuzu_common/param_package.h"
+#include <array>
+#include <cstdint>
 
 Joycons::Joycons(const std::string & input_engine_) :
     InputEngine(input_engine_)
@@ -70,7 +71,7 @@ void Joycons::Reset()
 
 void Joycons::Setup()
 {
-    u32 port = 0;
+    uint32_t port = 0;
     PreSetController(GetIdentifier(0, Joycon_ControllerType::None));
     for (std::shared_ptr<JoyconDriver> & device : m_leftJoycons)
     {
@@ -95,7 +96,7 @@ void Joycons::Setup()
 
 void Joycons::ScanThread(std::stop_token stop_token)
 {
-    constexpr u16 NINTENDO_VENDOR_ID = 0x057e;
+    constexpr uint16_t NINTENDO_VENDOR_ID = 0x057e;
     Common::SetCurrentThreadName("JoyconScanThread");
 
     do
@@ -227,19 +228,19 @@ void Joycons::RegisterNewDevice(SDL_hid_device_info * device_info)
             .on_button_data = {[this, port, type](int id, bool value) {
                 OnButtonUpdate(port, type, id, value);
             }},
-            .on_stick_data = {[this, port, type](int id, f32 value) {
+            .on_stick_data = {[this, port, type](int id, float value) {
                 OnStickUpdate(port, type, id, value);
             }},
             .on_motion_data = {[this, port, type](int id, const Joycon_MotionData & value) {
                 OnMotionUpdate(port, type, id, value);
             }},
-            .on_ring_data = {[this](f32 ring_data) {
+            .on_ring_data = {[this](float ring_data) {
                 OnRingConUpdate(ring_data);
             }},
             .on_amiibo_data = {[this, port, type](const Joycon_TagInfo & tag_info) {
                 OnAmiiboUpdate(port, type, tag_info);
             }},
-            .on_camera_data = {[this, port](const std::vector<u8> & camera_data, Joycon_IrsResolution format) {
+            .on_camera_data = {[this, port](const std::vector<uint8_t> & camera_data, Joycon_IrsResolution format) {
                 OnCameraUpdate(port, camera_data, format);
             }},
         };
@@ -320,7 +321,7 @@ InputDriverResult Joycons::SetLeds(const PadIdentifier & identifier, const LedSt
     led_config += led_status.led_3 ? 4 : 0;
     led_config += led_status.led_4 ? 8 : 0;
 
-    return handle->SetLedConfig(static_cast<u8>(led_config));
+    return handle->SetLedConfig(static_cast<uint8_t>(led_config));
 }
 
 InputDriverResult Joycons::SetCameraFormat(const PadIdentifier & identifier, InputCameraFormat camera_format)
@@ -358,7 +359,7 @@ InputNfcState Joycons::StopNfcPolling(const PadIdentifier & identifier)
     return TranslateDriverResult(handle->StopNfcPolling());
 };
 
-InputNfcState Joycons::ReadAmiiboData(const PadIdentifier & identifier, std::vector<u8> & out_data)
+InputNfcState Joycons::ReadAmiiboData(const PadIdentifier & identifier, std::vector<uint8_t> & out_data)
 {
     std::shared_ptr<JoyconDriver> handle = GetHandle(identifier);
     if (handle == nullptr)
@@ -368,7 +369,7 @@ InputNfcState Joycons::ReadAmiiboData(const PadIdentifier & identifier, std::vec
     return TranslateDriverResult(handle->ReadAmiiboData(out_data));
 }
 
-InputNfcState Joycons::WriteNfcData(const PadIdentifier & identifier, const std::vector<u8> & data)
+InputNfcState Joycons::WriteNfcData(const PadIdentifier & identifier, const std::vector<uint8_t> & data)
 {
     std::shared_ptr<JoyconDriver> handle = GetHandle(identifier);
     if (handle == nullptr)
@@ -411,7 +412,7 @@ InputNfcState Joycons::ReadMifareData(const PadIdentifier & identifier, const In
         {
             InputMifareData & block = data.data[i];
             block = {
-                .command = static_cast<u8>(command),
+                .command = static_cast<uint8_t>(command),
                 .sector = read_data[i].sector,
                 .key = {},
                 .data = {},
@@ -528,7 +529,7 @@ void Joycons::OnButtonUpdate(std::size_t port, Joycon_ControllerType type, int i
     SetButton(identifier, id, value);
 }
 
-void Joycons::OnStickUpdate(std::size_t port, Joycon_ControllerType type, int id, f32 value)
+void Joycons::OnStickUpdate(std::size_t port, Joycon_ControllerType type, int id, float value)
 {
     const PadIdentifier identifier = GetIdentifier(port, type);
     SetAxis(identifier, id, value);
@@ -549,7 +550,7 @@ void Joycons::OnMotionUpdate(std::size_t port, Joycon_ControllerType type, int i
     SetMotion(identifier, id, motion_data);
 }
 
-void Joycons::OnRingConUpdate(f32 ring_data)
+void Joycons::OnRingConUpdate(float ring_data)
 {
     // The Ring-Con maps to one empty identifier on every controller, to simplify detecting it
     static constexpr PadIdentifier JOYCON_RING_CON_IDENTIFIER = {
@@ -577,7 +578,7 @@ void Joycons::OnAmiiboUpdate(std::size_t port, Joycon_ControllerType type, const
     SetNfc(identifier, nfc_status);
 }
 
-void Joycons::OnCameraUpdate(std::size_t port, const std::vector<u8> & camera_data, Joycon_IrsResolution format)
+void Joycons::OnCameraUpdate(std::size_t port, const std::vector<uint8_t> & camera_data, Joycon_IrsResolution format)
 {
     const PadIdentifier identifier = GetIdentifier(port, Joycon_ControllerType::Right);
     SetCamera(identifier, {static_cast<InputCameraFormat>(format), camera_data});
@@ -637,8 +638,8 @@ std::shared_ptr<JoyconDriver> Joycons::GetHandle(PadIdentifier identifier) const
 
 PadIdentifier Joycons::GetIdentifier(std::size_t port, Joycon_ControllerType type) const
 {
-    const std::array<u8, 16> guid{0, 0, 0, 0, 0, 0, 0, 0,
-                                  0, 0, 0, 0, 0, 0, 0, static_cast<u8>(type)};
+    const std::array<uint8_t, 16> guid{0, 0, 0, 0, 0, 0, 0, 0,
+                                       0, 0, 0, 0, 0, 0, 0, static_cast<uint8_t>(type)};
     return {
         .guid = Common::UUID{guid},
         .port = port,

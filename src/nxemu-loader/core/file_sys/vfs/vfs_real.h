@@ -9,7 +9,7 @@
 #include <optional>
 #include <string_view>
 #include "common/intrusive_list.h"
-#include "yuzu_common/common_types.h"
+#include <cstdint>
 #include "core/file_sys/vfs/vfs.h"
 
 namespace Common::FS {
@@ -85,8 +85,8 @@ public:
     VirtualDir GetContainingDirectory() const override;
     bool IsWritable() const override;
     bool IsReadable() const override;
-    std::size_t Read(u8* data, std::size_t length, std::size_t offset) const override;
-    std::size_t Write(const u8* data, std::size_t length, std::size_t offset) override;
+    std::size_t Read(uint8_t* data, std::size_t length, std::size_t offset) const override;
+    std::size_t Write(const uint8_t* data, std::size_t length, std::size_t offset) override;
     bool Rename(std::string_view name) override;
 
 private:

@@ -6,7 +6,7 @@
 #include <mutex>
 #include <optional>
 #include <string>
-#include "yuzu_common/common_types.h"
+#include <cstdint>
 #include "core/file_sys/program_metadata.h"
 #include "core/loader/loader.h"
 
@@ -67,7 +67,7 @@ private:
     std::once_flag romfs_once;
     FileSys::VirtualDir dir;
 
-    std::vector<u8> icon_data;
+    std::vector<uint8_t> icon_data;
     std::optional<FileSys::NACP> control;
     std::string name;
     uint64_t title_id{};

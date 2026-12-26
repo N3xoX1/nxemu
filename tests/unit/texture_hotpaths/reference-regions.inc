@@ -5,7 +5,7 @@ void Reference::ForEachImageInRegion(DAddr cpu_addr, size_t size, Func&& func) {
     static constexpr bool BOOL_BREAK = std::is_same_v<FuncReturn, bool>;
     boost::container::small_vector<ImageId, 32> images;
     boost::container::small_vector<ImageMapId, 32> maps;
-    ForEachCPUPage(cpu_addr, size, [this, &images, &maps, cpu_addr, size, func](u64 page) {
+    ForEachCPUPage(cpu_addr, size, [this, &images, &maps, cpu_addr, size, func](uint64_t page) {
         const auto it = page_table.find(page);
         if (it == page_table.end()) {
             if constexpr (BOOL_BREAK) {
@@ -62,7 +62,7 @@ void Reference::ForEachImageInRegionGPU(size_t as_id, GPUVAddr gpu_addr, size_t 
     }
     auto& gpu_page_table = gpu_page_table_storage[*storage_id * 2];
     ForEachGPUPage(gpu_addr, size,
-                   [this, &gpu_page_table, &images, gpu_addr, size, func](u64 page) {
+                   [this, &gpu_page_table, &images, gpu_addr, size, func](uint64_t page) {
                        const auto it = gpu_page_table.find(page);
                        if (it == gpu_page_table.end()) {
                            if constexpr (BOOL_BREAK) {

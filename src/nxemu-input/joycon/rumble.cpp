@@ -17,13 +17,13 @@ InputDriverResult Joycon_RumbleProtocol::EnableRumble(bool is_enabled)
 {
     LOG_DEBUG(Input, "Enable Rumble");
     Joycon_ScopedSetBlocking sb(this);
-    const std::array<u8, 1> buffer{static_cast<u8>(is_enabled ? 1 : 0)};
+    const std::array<uint8_t, 1> buffer{static_cast<uint8_t>(is_enabled ? 1 : 0)};
     return SendSubCommand(Joycon_SubCommand::ENABLE_VIBRATION, buffer);
 }
 
 InputDriverResult Joycon_RumbleProtocol::SendVibration(const Joycon_VibrationValue & vibration)
 {
-    std::array<u8, sizeof(JOYCON_DEFAULT_VIBRATION_BUFFER)> buffer{};
+    std::array<uint8_t, sizeof(JOYCON_DEFAULT_VIBRATION_BUFFER)> buffer{};
 
     if (vibration.high_amplitude <= 0.0f && vibration.low_amplitude <= 0.0f)
     {
@@ -31,17 +31,17 @@ InputDriverResult Joycon_RumbleProtocol::SendVibration(const Joycon_VibrationVal
     }
 
     // Strong vibrations can damage the Joy-Con
-    const f32 clamp_amplitude = 1.0f / std::max(1.0f, vibration.high_amplitude + vibration.low_amplitude);
+    const float clamp_amplitude = 1.0f / std::max(1.0f, vibration.high_amplitude + vibration.low_amplitude);
 
-    const u16 encoded_high_frequency = EncodeHighFrequency(vibration.high_frequency);
-    const u8 encoded_high_amplitude = EncodeHighAmplitude(vibration.high_amplitude * clamp_amplitude);
-    const u8 encoded_low_frequency = EncodeLowFrequency(vibration.low_frequency);
-    const u16 encoded_low_amplitude = EncodeLowAmplitude(vibration.low_amplitude * clamp_amplitude);
+    const uint16_t encoded_high_frequency = EncodeHighFrequency(vibration.high_frequency);
+    const uint8_t encoded_high_amplitude = EncodeHighAmplitude(vibration.high_amplitude * clamp_amplitude);
+    const uint8_t encoded_low_frequency = EncodeLowFrequency(vibration.low_frequency);
+    const uint16_t encoded_low_amplitude = EncodeLowAmplitude(vibration.low_amplitude * clamp_amplitude);
 
-    buffer[0] = static_cast<u8>(encoded_high_frequency & 0xFF);
-    buffer[1] = static_cast<u8>(encoded_high_amplitude | ((encoded_high_frequency >> 8) & 0x01));
-    buffer[2] = static_cast<u8>(encoded_low_frequency | ((encoded_low_amplitude >> 8) & 0x80));
-    buffer[3] = static_cast<u8>(encoded_low_amplitude & 0xFF);
+    buffer[0] = static_cast<uint8_t>(encoded_high_frequency & 0xFF);
+    buffer[1] = static_cast<uint8_t>(encoded_high_amplitude | ((encoded_high_frequency >> 8) & 0x01));
+    buffer[2] = static_cast<uint8_t>(encoded_low_frequency | ((encoded_low_amplitude >> 8) & 0x80));
+    buffer[3] = static_cast<uint8_t>(encoded_low_amplitude & 0xFF);
 
     // Duplicate rumble for now
     buffer[4] = buffer[0];
@@ -52,23 +52,23 @@ InputDriverResult Joycon_RumbleProtocol::SendVibration(const Joycon_VibrationVal
     return SendVibrationReport(buffer);
 }
 
-u16 Joycon_RumbleProtocol::EncodeHighFrequency(f32 frequency) const
+uint16_t Joycon_RumbleProtocol::EncodeHighFrequency(float frequency) const
 {
-    const u8 new_frequency = static_cast<u8>(std::clamp(std::log2(frequency / 10.0f) * 32.0f, 0.0f, 255.0f));
-    return static_cast<u16>((new_frequency - 0x60) * 4);
+    const uint8_t new_frequency = static_cast<uint8_t>(std::clamp(std::log2(frequency / 10.0f) * 32.0f, 0.0f, 255.0f));
+    return static_cast<uint16_t>((new_frequency - 0x60) * 4);
 }
 
-u8 Joycon_RumbleProtocol::EncodeLowFrequency(f32 frequency) const
+uint8_t Joycon_RumbleProtocol::EncodeLowFrequency(float frequency) const
 {
-    const u8 new_frequency = static_cast<u8>(std::clamp(std::log2(frequency / 10.0f) * 32.0f, 0.0f, 255.0f));
-    return static_cast<u8>(new_frequency - 0x40);
+    const uint8_t new_frequency = static_cast<uint8_t>(std::clamp(std::log2(frequency / 10.0f) * 32.0f, 0.0f, 255.0f));
+    return static_cast<uint8_t>(new_frequency - 0x40);
 }
 
-u8 Joycon_RumbleProtocol::EncodeHighAmplitude(f32 amplitude) const
+uint8_t Joycon_RumbleProtocol::EncodeHighAmplitude(float amplitude) const
 {
     // Values from https://github.com/dekuNukem/Nintendo_Switch_Reverse_Engineering/blob/master/rumble_data_table.md
-    static constexpr std::array<std::pair<f32, int>, 101> JOYCON_HIGH_AMPLITUDE_CODES{
-        std::pair<f32, int>{0.0f, 0x0},
+    static constexpr std::array<std::pair<float, int>, 101> JOYCON_HIGH_AMPLITUDE_CODES{
+        std::pair<float, int>{0.0f, 0x0},
         {0.01f, 0x2},
         {0.012f, 0x4},
         {0.014f, 0x6},
@@ -175,18 +175,18 @@ u8 Joycon_RumbleProtocol::EncodeHighAmplitude(f32 amplitude) const
     {
         if (amplitude <= amplitude_value)
         {
-            return static_cast<u8>(code);
+            return static_cast<uint8_t>(code);
         }
     }
 
-    return static_cast<u8>(JOYCON_HIGH_AMPLITUDE_CODES[JOYCON_HIGH_AMPLITUDE_CODES.size() - 1].second);
+    return static_cast<uint8_t>(JOYCON_HIGH_AMPLITUDE_CODES[JOYCON_HIGH_AMPLITUDE_CODES.size() - 1].second);
 }
 
-u16 Joycon_RumbleProtocol::EncodeLowAmplitude(f32 amplitude) const
+uint16_t Joycon_RumbleProtocol::EncodeLowAmplitude(float amplitude) const
 {
     // Values from https://github.com/dekuNukem/Nintendo_Switch_Reverse_Engineering/blob/master/rumble_data_table.md
-    static constexpr std::array<std::pair<f32, int>, 101> JOYCON_LOW_AMPLITUDE_CODES{
-        std::pair<f32, int>{0.0f, 0x0040},
+    static constexpr std::array<std::pair<float, int>, 101> JOYCON_LOW_AMPLITUDE_CODES{
+        std::pair<float, int>{0.0f, 0x0040},
         {0.01f, 0x8040},
         {0.012f, 0x0041},
         {0.014f, 0x8041},
@@ -293,9 +293,9 @@ u16 Joycon_RumbleProtocol::EncodeLowAmplitude(f32 amplitude) const
     {
         if (amplitude <= amplitude_value)
         {
-            return static_cast<u16>(code);
+            return static_cast<uint16_t>(code);
         }
     }
 
-    return static_cast<u16>(JOYCON_LOW_AMPLITUDE_CODES[JOYCON_LOW_AMPLITUDE_CODES.size() - 1].second);
+    return static_cast<uint16_t>(JOYCON_LOW_AMPLITUDE_CODES[JOYCON_LOW_AMPLITUDE_CODES.size() - 1].second);
 }

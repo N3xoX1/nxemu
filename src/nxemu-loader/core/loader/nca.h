@@ -3,7 +3,7 @@
 
 #pragma once
 
-#include "yuzu_common/common_types.h"
+#include <cstdint>
 #include "core/loader/loader.h"
 
 namespace Core {
@@ -40,15 +40,15 @@ public:
 
     LoadResult Load(Systemloader & loader, ISystemModules & systemModules) override;
 
-    void SetPackedUpdate(FileSys::VirtualFile file, u32 version = 0);
+    void SetPackedUpdate(FileSys::VirtualFile file, uint32_t version = 0);
 
     LoaderResultStatus VerifyIntegrity(std::function<bool(size_t, size_t)> progress_callback) override;
 
     LoaderResultStatus ReadRomFS(FileSys::VirtualFile& dir) override;
     LoaderResultStatus ReadProgramId(uint64_t& out_program_id) override;
 
-    LoaderResultStatus ReadBanner(std::vector<u8>& buffer) override;
-    LoaderResultStatus ReadLogo(std::vector<u8>& buffer) override;
+    LoaderResultStatus ReadBanner(std::vector<uint8_t>& buffer) override;
+    LoaderResultStatus ReadLogo(std::vector<uint8_t>& buffer) override;
 
     LoaderResultStatus ReadNSOModules(Modules& modules) override;
 
@@ -57,7 +57,7 @@ private:
     // the loader has returned.
     std::shared_ptr<FileSys::NCA> nca;
     FileSys::VirtualFile packed_update;
-    u32 packed_update_version{};
+    uint32_t packed_update_version{};
     std::unique_ptr<AppLoader_DeconstructedRomDirectory> directory_loader;
 };
 

@@ -14,7 +14,8 @@
 
 #include "device_interface.h"
 #include "joycon/joycon_types.h"
-#include "yuzu_common/common_types.h"
+#include <array>
+#include <cstdint>
 
 class JoyconCommonProtocol
 {
@@ -31,34 +32,34 @@ public:
 
     InputDriverResult SetReportMode(Joycon_ReportMode report_mode);
 
-    InputDriverResult SendRawData(std::span<const u8> buffer);
+    InputDriverResult SendRawData(std::span<const uint8_t> buffer);
 
     template <typename Output>
         requires std::is_trivially_copyable_v<Output>
     InputDriverResult SendData(const Output & output)
     {
-        std::array<u8, sizeof(Output)> buffer;
+        std::array<uint8_t, sizeof(Output)> buffer;
         std::memcpy(buffer.data(), &output, sizeof(Output));
         return SendRawData(buffer);
     }
 
     InputDriverResult GetSubCommandResponse(Joycon_SubCommand sub_command, Joycon_SubCommandResponse & output);
 
-    InputDriverResult SendSubCommand(Joycon_SubCommand sc, std::span<const u8> buffer, Joycon_SubCommandResponse & output);
+    InputDriverResult SendSubCommand(Joycon_SubCommand sc, std::span<const uint8_t> buffer, Joycon_SubCommandResponse & output);
 
-    InputDriverResult SendSubCommand(Joycon_SubCommand sc, std::span<const u8> buffer);
+    InputDriverResult SendSubCommand(Joycon_SubCommand sc, std::span<const uint8_t> buffer);
 
-    InputDriverResult SendMCUCommand(Joycon_SubCommand sc, std::span<const u8> buffer);
+    InputDriverResult SendMCUCommand(Joycon_SubCommand sc, std::span<const uint8_t> buffer);
 
-    InputDriverResult SendVibrationReport(std::span<const u8> buffer);
+    InputDriverResult SendVibrationReport(std::span<const uint8_t> buffer);
 
-    InputDriverResult ReadRawSPI(Joycon_SpiAddress addr, std::span<u8> output);
+    InputDriverResult ReadRawSPI(Joycon_SpiAddress addr, std::span<uint8_t> output);
 
     template <typename Output>
         requires std::is_trivially_copyable_v<Output>
     InputDriverResult ReadSPI(Joycon_SpiAddress addr, Output & output)
     {
-        std::array<u8, sizeof(Output)> buffer;
+        std::array<uint8_t, sizeof(Output)> buffer;
         output = {};
 
         const InputDriverResult result = ReadRawSPI(addr, buffer);
@@ -77,14 +78,14 @@ public:
 
     InputDriverResult GetMCUDataResponse(Joycon_ReportMode report_mode_, Joycon_MCUCommandResponse & output);
 
-    InputDriverResult SendMCUData(Joycon_ReportMode report_mode, Joycon_MCUSubCommand sc, std::span<const u8> buffer, Joycon_MCUCommandResponse & output);
+    InputDriverResult SendMCUData(Joycon_ReportMode report_mode, Joycon_MCUSubCommand sc, std::span<const uint8_t> buffer, Joycon_MCUCommandResponse & output);
 
     InputDriverResult WaitSetMCUMode(Joycon_ReportMode report_mode, Joycon_MCUMode mode);
 
-    u8 CalculateMCU_CRC8(u8 * buffer, u8 size) const;
+    uint8_t CalculateMCU_CRC8(uint8_t * buffer, uint8_t size) const;
 
 private:
-    u8 GetCounter();
+    uint8_t GetCounter();
 
     std::shared_ptr<JoyconHandle> m_hidapiHandle;
 };

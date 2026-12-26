@@ -75,7 +75,7 @@ bool IsContentUri(const std::string & path)
     return path.find(prefix) == 0;
 }
 
-s32 OpenContentUri(const std::string & filepath, OpenMode openmode)
+int32_t OpenContentUri(const std::string & filepath, OpenMode openmode)
 {
     if (s_open_content_uri == nullptr)
         return -1;
@@ -96,14 +96,14 @@ s32 OpenContentUri(const std::string & filepath, OpenMode openmode)
     return env->CallStaticIntMethod(native_library, s_open_content_uri, j_filepath, j_mode);
 }
 
-u64 GetSize(const std::string & filepath)
+uint64_t GetSize(const std::string & filepath)
 {
     if (s_get_size == nullptr)
     {
         return 0;
     }
     JNIEnv * const env = GetEnvForThread();
-    return static_cast<u64>(env->CallStaticLongMethod(native_library, s_get_size, ToJString(GetEnvForThread(), filepath)));
+    return static_cast<uint64_t>(env->CallStaticLongMethod(native_library, s_get_size, ToJString(GetEnvForThread(), filepath)));
 }
 
 bool IsDirectory(const std::string & filepath)

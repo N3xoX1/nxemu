@@ -15,8 +15,8 @@
 using namespace EdgeCases;
 
 namespace {
-enum class Src : u64 { F16 = 1, F32 = 2, F64 = 3 };
-enum class Dest : u64 { I16 = 1, I32 = 2, I64 = 3 };
+enum class Src : uint64_t { F16 = 1, F32 = 2, F64 = 3 };
+enum class Dest : uint64_t { I16 = 1, I32 = 2, I64 = 3 };
 
 const char* Name(Src src) {
     return src == Src::F16 ? "F16" : src == Src::F32 ? "F32" : "F64";
@@ -26,19 +26,19 @@ const char* Name(Dest dest) {
 }
 
 // F2I.<dest>.<src>.TRUNC R0, R2
-u64 F2IReg(Src src, Dest dest, bool is_signed) {
-    return 0x5CB0000000000000ULL | (u64{2} << 20) | (static_cast<u64>(dest) << 8) |
-           (static_cast<u64>(src) << 10) | (u64{is_signed} << 12) | (u64{3} << 39);
+uint64_t F2IReg(Src src, Dest dest, bool is_signed) {
+    return 0x5CB0000000000000ULL | (uint64_t{2} << 20) | (static_cast<uint64_t>(dest) << 8) |
+           (static_cast<uint64_t>(src) << 10) | (uint64_t{is_signed} << 12) | (uint64_t{3} << 39);
 }
 
 // The value the lowering hands to float instructions: the mantissa truncated, beyond the largest
 // float an infinity, below the smallest normal float a zero.
-f64 LoweredDouble(f64 value) {
+double LoweredDouble(double value) {
     if (std::isnan(value) || std::isinf(value)) {
         return value;
     }
-    const u64 bits{std::bit_cast<u64>(value)};
-    const s32 exp{static_cast<s32>((bits >> 52) & 0x7ff)};
+    const uint64_t bits{std::bit_cast<uint64_t>(value)};
+    const int32_t exp{static_cast<int32_t>((bits >> 52) & 0x7ff)};
     const bool negative{(bits >> 63) != 0};
     if (exp <= 1023 - 127) {
         return negative ? -0.0 : 0.0;
@@ -46,11 +46,11 @@ f64 LoweredDouble(f64 value) {
     if (exp >= 1023 - 127 + 0xff) {
         return negative ? -INFINITY : INFINITY;
     }
-    return std::bit_cast<f64>(bits & ~((u64{1} << 29) - 1));
+    return std::bit_cast<double>(bits & ~((uint64_t{1} << 29) - 1));
 }
 
 void F2ISaturates() {
-    const f64 inputs[]{0.0,
+    const double inputs[]{0.0,
                        -0.0,
                        1.75,
                        -1.75,
@@ -102,26 +102,26 @@ void F2ISaturates() {
                     }
                     Evaluator evaluator{translation->block};
                     const int width{dest == Dest::I16 ? 16 : dest == Dest::I32 ? 32 : 64};
-                    for (const f64 input : inputs) {
+                    for (const double input : inputs) {
                         Inputs in;
-                        f64 source{input};
+                        double source{input};
                         if (src == Src::F16) {
-                            const u16 half{HalfFromFloat(static_cast<f32>(input))};
+                            const uint16_t half{HalfFromFloat(static_cast<float>(input))};
                             in.regs[2] = half;
                             source = FloatFromHalf(half);
                         } else if (src == Src::F32) {
-                            const f32 single{static_cast<f32>(input)};
-                            in.regs[2] = std::bit_cast<u32>(single);
+                            const float single{static_cast<float>(input)};
+                            in.regs[2] = std::bit_cast<uint32_t>(single);
                             source = single;
                         } else {
-                            const u64 bits{std::bit_cast<u64>(input)};
-                            in.regs[2] = static_cast<u32>(bits);
-                            in.regs[3] = static_cast<u32>(bits >> 32);
+                            const uint64_t bits{std::bit_cast<uint64_t>(input)};
+                            in.regs[2] = static_cast<uint32_t>(bits);
+                            in.regs[3] = static_cast<uint32_t>(bits >> 32);
                             if (lowered) {
                                 source = LoweredDouble(input);
                             }
                         }
-                        u64 expected{};
+                        uint64_t expected{};
                         if (std::isnan(source)) {
                             // NaN: the special cases of TranslateF2I, else zero
                             const bool special{(src == Src::F64) != (dest == Dest::I64)};
@@ -131,18 +131,18 @@ void F2ISaturates() {
                                 expected = 0x8000'0000'0000'0000ULL;
                             }
                         } else {
-                            const f64 value{std::trunc(source)};
-                            const f64 min{is_signed ? -std::ldexp(1.0, width - 1) : 0.0};
-                            const f64 limit{std::ldexp(1.0, is_signed ? width - 1 : width)};
+                            const double value{std::trunc(source)};
+                            const double min{is_signed ? -std::ldexp(1.0, width - 1) : 0.0};
+                            const double limit{std::ldexp(1.0, is_signed ? width - 1 : width)};
                             if (value >= limit) {
-                                expected = is_signed ? (u64{1} << (width - 1)) - 1
-                                                     : (width == 64 ? ~u64{0}
-                                                                    : (u64{1} << width) - 1);
+                                expected = is_signed ? (uint64_t{1} << (width - 1)) - 1
+                                                     : (width == 64 ? ~uint64_t{0}
+                                                                    : (uint64_t{1} << width) - 1);
                             } else if (value <= min) {
-                                expected = is_signed ? static_cast<u64>(static_cast<s64>(min)) : 0;
+                                expected = is_signed ? static_cast<uint64_t>(static_cast<int64_t>(min)) : 0;
                             } else {
-                                expected = is_signed ? static_cast<u64>(static_cast<s64>(value))
-                                                     : static_cast<u64>(value);
+                                expected = is_signed ? static_cast<uint64_t>(static_cast<int64_t>(value))
+                                                     : static_cast<uint64_t>(value);
                             }
                         }
                         Outputs out;
@@ -152,19 +152,19 @@ void F2ISaturates() {
                             Check(false, form + " threw: " + e.what());
                             break;
                         }
-                        u64 result{out.dest.bits};
+                        uint64_t result{out.dest.bits};
                         bool poison{out.dest.poison};
                         if (width == 64) {
-                            result = static_cast<u32>(result) | (out.dest_hi.bits << 32);
+                            result = static_cast<uint32_t>(result) | (out.dest_hi.bits << 32);
                             poison |= out.dest_hi.poison;
                         } else {
                             // A 16-bit result is written as its 32-bit conversion
-                            expected = static_cast<u32>(expected);
+                            expected = static_cast<uint32_t>(expected);
                             if (width == 16 && is_signed) {
-                                expected = static_cast<u32>(
-                                    static_cast<s32>(static_cast<s16>(static_cast<u16>(expected))));
+                                expected = static_cast<uint32_t>(
+                                    static_cast<int32_t>(static_cast<int16_t>(static_cast<uint16_t>(expected))));
                             }
-                            result = static_cast<u32>(result);
+                            result = static_cast<uint32_t>(result);
                         }
                         char text[160];
                         std::snprintf(text, sizeof(text), " of %a: %s%llx, expected %llx", input,
@@ -181,44 +181,44 @@ void F2ISaturates() {
 
 // F2I.S64.F64 R0, c[0][0x10]
 void F2IDoubleCbuf() {
-    const u64 word{0x4CB0000000000000ULL | (u64{0x10 / 4} << 20) | (u64{3} << 8) |
-                   (u64{3} << 10) | (u64{1} << 12) | (u64{3} << 39)};
+    const uint64_t word{0x4CB0000000000000ULL | (uint64_t{0x10 / 4} << 20) | (uint64_t{3} << 8) |
+                   (uint64_t{3} << 10) | (uint64_t{1} << 12) | (uint64_t{3} << 39)};
     auto translation{Translate(&TranslatorVisitor::F2I_cbuf, word, false, "F2I.S64.F64 cbuf")};
     if (!translation) {
         return;
     }
     Evaluator evaluator{translation->block};
-    for (const f64 value : {0x1p21 + 1, 0x1p52 + 1, -12345678901.0}) {
-        const u64 bits{std::bit_cast<u64>(value)};
+    for (const double value : {0x1p21 + 1, 0x1p52 + 1, -12345678901.0}) {
+        const uint64_t bits{std::bit_cast<uint64_t>(value)};
         Inputs in;
-        in.cbuf_words = std::unordered_map<u32, u32>{{0x10, static_cast<u32>(bits)},
-                                                     {0x14, static_cast<u32>(bits >> 32)}};
+        in.cbuf_words = std::unordered_map<uint32_t, uint32_t>{{0x10, static_cast<uint32_t>(bits)},
+                                                     {0x14, static_cast<uint32_t>(bits >> 32)}};
         const Outputs out{evaluator.Run(in)};
-        const u64 result{static_cast<u32>(out.dest.bits) | (out.dest_hi.bits << 32)};
+        const uint64_t result{static_cast<uint32_t>(out.dest.bits) | (out.dest_hi.bits << 32)};
         char text[96];
         std::snprintf(text, sizeof(text), "F2I.S64.F64 c[0][0x10] of %a: %lld", value,
                       static_cast<long long>(result));
-        Check(static_cast<s64>(result) == static_cast<s64>(value), text);
+        Check(static_cast<int64_t>(result) == static_cast<int64_t>(value), text);
     }
 }
 
 // F2F.F32.F64 R0, R2 with float64 lowered: the double's bits become a float's
 void LoweringRebias() {
-    const u64 word{0x5CA8000000000000ULL | (u64{2} << 20) | (u64{3} << 10) | (u64{2} << 8)};
+    const uint64_t word{0x5CA8000000000000ULL | (uint64_t{2} << 20) | (uint64_t{3} << 10) | (uint64_t{2} << 8)};
     auto translation{Translate(&TranslatorVisitor::F2F_reg, word, false, "F2F.F32.F64")};
     if (!translation) {
         return;
     }
     Shader::Optimization::LowerFp64ToFp32(translation->program);
     Evaluator evaluator{translation->block};
-    const f64 inputs[]{1.0,     -1.0,     0.5,     3.0,          1e-30,        -1e30,
+    const double inputs[]{1.0,     -1.0,     0.5,     3.0,          1e-30,        -1e30,
                        0x1p127, 0x1p128,  0x1p-126, 0x1p-127,    1.0 / 3.0,    65504.0,
                        0.0,     -0.0,     INFINITY, -INFINITY,   NAN,          0x1.fffffep127};
-    for (const f64 input : inputs) {
-        const u64 bits{std::bit_cast<u64>(input)};
+    for (const double input : inputs) {
+        const uint64_t bits{std::bit_cast<uint64_t>(input)};
         Inputs in;
-        in.regs[2] = static_cast<u32>(bits);
-        in.regs[3] = static_cast<u32>(bits >> 32);
+        in.regs[2] = static_cast<uint32_t>(bits);
+        in.regs[3] = static_cast<uint32_t>(bits >> 32);
         Outputs out;
         try {
             out = evaluator.Run(in);
@@ -226,22 +226,22 @@ void LoweringRebias() {
             Check(false, std::string{"F2F.F32.F64 lowered threw: "} + e.what());
             return;
         }
-        const f32 result{std::bit_cast<f32>(static_cast<u32>(out.dest.bits))};
-        const f64 expected{LoweredDouble(input)};
+        const float result{std::bit_cast<float>(static_cast<uint32_t>(out.dest.bits))};
+        const double expected{LoweredDouble(input)};
         const bool same{std::isnan(expected) ? std::isnan(result)
-                                             : std::bit_cast<u32>(result) ==
-                                                   std::bit_cast<u32>(static_cast<f32>(expected))};
+                                             : std::bit_cast<uint32_t>(result) ==
+                                                   std::bit_cast<uint32_t>(static_cast<float>(expected))};
         char text[96];
         std::snprintf(text, sizeof(text), "F2F.F32.F64 lowered of %a: %a, expected %a", input,
-                      static_cast<f64>(result), expected);
+                      static_cast<double>(result), expected);
         Check(!out.dest.poison && same, text);
     }
 }
 
 // The 20-bit immediate of a double instruction: the top 19 bits of the value after its sign, and
 // the sign in bit 56
-u64 DoubleImm20(f64 value) {
-    const u64 bits{std::bit_cast<u64>(value)};
+uint64_t DoubleImm20(double value) {
+    const uint64_t bits{std::bit_cast<uint64_t>(value)};
     return (((bits >> 44) & 0x7ffff) << 20) | ((bits >> 63) << 56);
 }
 
@@ -249,24 +249,24 @@ void LoweringLeavesNoDoubles() {
     struct Form {
         const char* name;
         Handler handler;
-        u64 word;
+        uint64_t word;
     };
     const Form forms[]{
         {"DADD R0, R2, 0.5", &TranslatorVisitor::DADD_imm,
-         0x3870000000000000ULL | DoubleImm20(0.5) | (u64{2} << 8)},
+         0x3870000000000000ULL | DoubleImm20(0.5) | (uint64_t{2} << 8)},
         {"DMUL R0, R2, -2.0", &TranslatorVisitor::DMUL_imm,
-         0x3880000000000000ULL | DoubleImm20(-2.0) | (u64{2} << 8)},
+         0x3880000000000000ULL | DoubleImm20(-2.0) | (uint64_t{2} << 8)},
         {"DFMA R0, R2, 0.5, R4", &TranslatorVisitor::DFMA_imm,
-         0x3670000000000000ULL | DoubleImm20(0.5) | (u64{4} << 39) | (u64{2} << 8)},
+         0x3670000000000000ULL | DoubleImm20(0.5) | (uint64_t{4} << 39) | (uint64_t{2} << 8)},
         {"DMNMX R0, R2, R4, P0", &TranslatorVisitor::DMNMX_reg,
-         0x5c50000000000000ULL | (u64{2} << 8) | (u64{4} << 20)},
+         0x5c50000000000000ULL | (uint64_t{2} << 8) | (uint64_t{4} << 20)},
         {"DMNMX R0, R2, 0.5, PT", &TranslatorVisitor::DMNMX_imm,
-         0x3850000000000000ULL | DoubleImm20(0.5) | (u64{7} << 39) | (u64{2} << 8)},
+         0x3850000000000000ULL | DoubleImm20(0.5) | (uint64_t{7} << 39) | (uint64_t{2} << 8)},
         {"DSETP.LT.AND P0, PT, R2, 0.5, PT", &TranslatorVisitor::DSETP_imm,
-         0x3680000000000000ULL | DoubleImm20(0.5) | (u64{1} << 48) | (u64{7} << 39) |
-             (u64{2} << 8) | 7},
+         0x3680000000000000ULL | DoubleImm20(0.5) | (uint64_t{1} << 48) | (uint64_t{7} << 39) |
+             (uint64_t{2} << 8) | 7},
         {"F2F.F64.F64 R0, R2", &TranslatorVisitor::F2F_reg,
-         0x5CA8000000000000ULL | (u64{2} << 20) | (u64{3} << 10) | (u64{3} << 8)},
+         0x5CA8000000000000ULL | (uint64_t{2} << 20) | (uint64_t{3} << 10) | (uint64_t{3} << 8)},
         {"F2I.S32.F64 R0, R2", &TranslatorVisitor::F2I_reg, F2IReg(Src::F64, Dest::I32, true)},
         {"F2I.U64.F64 R0, R2", &TranslatorVisitor::F2I_reg, F2IReg(Src::F64, Dest::I64, false)},
     };

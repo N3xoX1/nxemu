@@ -8,7 +8,7 @@
 #include <string>
 #include <vector>
 #include "network/announce_multiplayer_room.h"
-#include "yuzu_common/common_types.h"
+#include <cstdint>
 #include "yuzu_common/socket_types.h"
 #include "network/room.h"
 
@@ -17,7 +17,7 @@ namespace Network {
 using AnnounceMultiplayerRoom::GameInfo;
 using AnnounceMultiplayerRoom::RoomInformation;
 
-enum class LDNPacketType : u8 {
+enum class LDNPacketType : uint8_t {
     Scan,
     ScanResp,
     Connect,
@@ -31,7 +31,7 @@ struct LDNPacket {
     IPv4Address local_ip;
     IPv4Address remote_ip;
     bool broadcast;
-    std::vector<u8> data;
+    std::vector<uint8_t> data;
 };
 
 /// Information about the received proxy packets.
@@ -40,7 +40,7 @@ struct ProxyPacket {
     SockAddrIn remote_endpoint;
     Protocol protocol;
     bool broadcast;
-    std::vector<u8> data;
+    std::vector<uint8_t> data;
 };
 
 /// Represents a chat message.
@@ -66,7 +66,7 @@ struct StatusMessageEntry {
  */
 class RoomMember final {
 public:
-    enum class State : u8 {
+    enum class State : uint8_t {
         Uninitialized, ///< Not initialized
         Idle,          ///< Default state (i.e. not connected)
         Joining,       ///< The client is attempting to join a room.
@@ -74,7 +74,7 @@ public:
         Moderator, ///< The client is connected to the room and is granted mod permissions.
     };
 
-    enum class Error : u8 {
+    enum class Error : uint8_t {
         // Reasons why connection was closed
         LostConnection, ///< Connection closed
         HostKicked,     ///< Kicked by the host
@@ -158,7 +158,7 @@ public:
      * Attempts to join a room at the specified address and port, using the specified nickname.
      */
     void Join(const std::string& nickname, const char* server_addr = "127.0.0.1",
-              u16 server_port = DefaultRoomPort, u16 client_port = 0,
+              uint16_t server_port = DefaultRoomPort, uint16_t client_port = 0,
               const IPv4Address& preferred_fake_ip = NoPreferredIP,
               const std::string& password = "", const std::string& token = "");
 

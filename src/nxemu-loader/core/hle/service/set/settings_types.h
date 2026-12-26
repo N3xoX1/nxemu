@@ -7,14 +7,14 @@
 
 #include "common/bit_field.h"
 #include "yuzu_common/common_funcs.h"
-#include "yuzu_common/common_types.h"
+#include <cstdint>
 #include "common/uuid.h"
 
 namespace Service::Set {
-using SettingItemName = std::array<u8, 0x48>;
+using SettingItemName = std::array<uint8_t, 0x48>;
 
 /// This is nn::settings::system::AudioOutputMode
-enum class AudioOutputMode : u32 {
+enum class AudioOutputMode : uint32_t {
     ch_1,
     ch_2,
     ch_5_1,
@@ -22,7 +22,7 @@ enum class AudioOutputMode : u32 {
 };
 
 /// This is nn::settings::system::AudioOutputModeTarget
-enum class AudioOutputModeTarget : u32 {
+enum class AudioOutputModeTarget : uint32_t {
     None,
     Hdmi,
     Speaker,
@@ -32,19 +32,19 @@ enum class AudioOutputModeTarget : u32 {
 };
 
 /// This is nn::settings::system::AudioVolumeTarget
-enum class AudioVolumeTarget : u32 {
+enum class AudioVolumeTarget : uint32_t {
     Speaker,
     Headphone,
 };
 
 /// This is nn::settings::system::ClockSourceId
-enum class ClockSourceId : u32 {
+enum class ClockSourceId : uint32_t {
     NetworkSystemClock,
     SteadyClock,
 };
 
 /// This is nn::settings::system::CmuMode
-enum class CmuMode : u32 {
+enum class CmuMode : uint32_t {
     None,
     ColorInvert,
     HighContrast,
@@ -52,20 +52,20 @@ enum class CmuMode : u32 {
 };
 
 /// This is nn::settings::system::ChineseTraditionalInputMethod
-enum class ChineseTraditionalInputMethod : u32 {
+enum class ChineseTraditionalInputMethod : uint32_t {
     Unknown0 = 0,
     Unknown1 = 1,
     Unknown2 = 2,
 };
 
 /// Indicates the current theme set by the system settings
-enum class ColorSet : u32 {
+enum class ColorSet : uint32_t {
     BasicWhite = 0,
     BasicBlack = 1,
 };
 
 /// This is nn::settings::system::ConsoleSleepPlan
-enum class ConsoleSleepPlan : u32 {
+enum class ConsoleSleepPlan : uint32_t {
     Sleep1Hour,
     Sleep2Hour,
     Sleep3Hour,
@@ -75,20 +75,20 @@ enum class ConsoleSleepPlan : u32 {
 };
 
 /// This is nn::settings::system::ErrorReportSharePermission
-enum class ErrorReportSharePermission : u32 {
+enum class ErrorReportSharePermission : uint32_t {
     NotConfirmed,
     Granted,
     Denied,
 };
 
 /// This is nn::settings::system::EulaVersionClockType
-enum class EulaVersionClockType : u32 {
+enum class EulaVersionClockType : uint32_t {
     NetworkSystemClock,
     SteadyClock,
 };
 
 /// This is nn::settings::factory::RegionCode
-enum class FactoryRegionCode : u32 {
+enum class FactoryRegionCode : uint32_t {
     Japan,
     Usa,
     Europe,
@@ -99,7 +99,7 @@ enum class FactoryRegionCode : u32 {
 };
 
 /// This is nn::settings::system::FriendPresenceOverlayPermission
-enum class FriendPresenceOverlayPermission : u8 {
+enum class FriendPresenceOverlayPermission : uint8_t {
     NotConfirmed,
     NoDisplay,
     FavoriteFriends,
@@ -112,7 +112,7 @@ enum class GetFirmwareVersionType {
 };
 
 /// This is nn::settings::system::HandheldSleepPlan
-enum class HandheldSleepPlan : u32 {
+enum class HandheldSleepPlan : uint32_t {
     Sleep1Min,
     Sleep3Min,
     Sleep5Min,
@@ -122,7 +122,7 @@ enum class HandheldSleepPlan : u32 {
 };
 
 /// This is nn::settings::system::HdmiContentType
-enum class HdmiContentType : u32 {
+enum class HdmiContentType : uint32_t {
     None,
     Graphics,
     Cinema,
@@ -130,7 +130,7 @@ enum class HdmiContentType : u32 {
     Game,
 };
 
-enum class KeyboardLayout : u32 {
+enum class KeyboardLayout : uint32_t {
     Japanese = 0,
     EnglishUs = 1,
     EnglishUsInternational = 2,
@@ -149,7 +149,7 @@ enum class KeyboardLayout : u32 {
 };
 
 // This is nn::settings::Language
-enum class Language : u32 {
+enum class Language : uint32_t {
     Japanese,
     AmericanEnglish,
     French,
@@ -193,33 +193,33 @@ enum class LanguageCode : uint64_t {
 };
 
 /// This is nn::settings::system::NotificationVolume
-enum class NotificationVolume : u32 {
+enum class NotificationVolume : uint32_t {
     Mute,
     Low,
     High,
 };
 
 /// This is nn::settings::system::PrimaryAlbumStorage
-enum class PrimaryAlbumStorage : u32 {
+enum class PrimaryAlbumStorage : uint32_t {
     Nand,
     SdCard,
 };
 
 /// Indicates the current console is a retail or kiosk unit
-enum class QuestFlag : u8 {
+enum class QuestFlag : uint8_t {
     Retail = 0,
     Kiosk = 1,
 };
 
 /// This is nn::settings::system::RgbRange
-enum class RgbRange : u32 {
+enum class RgbRange : uint32_t {
     Auto,
     Full,
     Limited,
 };
 
 /// This is nn::settings::system::RegionCode
-enum class SystemRegionCode : u32 {
+enum class SystemRegionCode : uint32_t {
     Japan,
     Usa,
     Europe,
@@ -229,20 +229,20 @@ enum class SystemRegionCode : u32 {
 };
 
 /// This is nn::settings::system::TouchScreenMode
-enum class TouchScreenMode : u32 {
+enum class TouchScreenMode : uint32_t {
     Stylus,
     Standard,
 };
 
 /// This is nn::settings::system::TvResolution
-enum class TvResolution : u32 {
+enum class TvResolution : uint32_t {
     Auto,
     Resolution1080p,
     Resolution720p,
     Resolution480p,
 };
 
-enum class PlatformRegion : s32 {
+enum class PlatformRegion : int32_t {
     Global = 1,
     Terra = 2,
 };
@@ -292,27 +292,27 @@ static constexpr std::array<std::pair<LanguageCode, KeyboardLayout>, 18> languag
 /// This is nn::settings::system::AccountNotificationFlag
 struct AccountNotificationFlag {
     union {
-        u32 raw{};
+        uint32_t raw{};
 
-        BitField<0, 1, u32> FriendOnlineFlag;
-        BitField<1, 1, u32> FriendRequestFlag;
-        BitField<8, 1, u32> CoralInvitationFlag;
+        BitField<0, 1, uint32_t> FriendOnlineFlag;
+        BitField<1, 1, uint32_t> FriendRequestFlag;
+        BitField<8, 1, uint32_t> CoralInvitationFlag;
     };
 };
 static_assert(sizeof(AccountNotificationFlag) == 4, "AccountNotificationFlag is an invalid size");
 
 /// This is nn::settings::system::AccountSettings
 struct AccountSettings {
-    u32 flags;
+    uint32_t flags;
 };
 static_assert(sizeof(AccountSettings) == 4, "AccountSettings is an invalid size");
 
 /// This is nn::settings::system::DataDeletionFlag
 struct DataDeletionFlag {
     union {
-        u32 raw{};
+        uint32_t raw{};
 
-        BitField<0, 1, u32> AutomaticDeletionFlag;
+        BitField<0, 1, uint32_t> AutomaticDeletionFlag;
     };
 };
 static_assert(sizeof(DataDeletionFlag) == 4, "DataDeletionFlag is an invalid size");
@@ -320,11 +320,11 @@ static_assert(sizeof(DataDeletionFlag) == 4, "DataDeletionFlag is an invalid siz
 /// This is nn::settings::system::InitialLaunchFlag
 struct InitialLaunchFlag {
     union {
-        u32 raw{};
+        uint32_t raw{};
 
-        BitField<0, 1, u32> InitialLaunchCompletionFlag;
-        BitField<8, 1, u32> InitialLaunchUserAdditionFlag;
-        BitField<16, 1, u32> InitialLaunchTimestampFlag;
+        BitField<0, 1, uint32_t> InitialLaunchCompletionFlag;
+        BitField<8, 1, uint32_t> InitialLaunchUserAdditionFlag;
+        BitField<16, 1, uint32_t> InitialLaunchTimestampFlag;
     };
 };
 static_assert(sizeof(InitialLaunchFlag) == 4, "InitialLaunchFlag is an invalid size");
@@ -332,10 +332,10 @@ static_assert(sizeof(InitialLaunchFlag) == 4, "InitialLaunchFlag is an invalid s
 /// This is nn::settings::system::SleepFlag
 struct SleepFlag {
     union {
-        u32 raw{};
+        uint32_t raw{};
 
-        BitField<0, 1, u32> SleepsWhilePlayingMedia;
-        BitField<1, 1, u32> WakesAtPowerStateChange;
+        BitField<0, 1, uint32_t> SleepsWhilePlayingMedia;
+        BitField<1, 1, uint32_t> WakesAtPowerStateChange;
     };
 };
 static_assert(sizeof(SleepFlag) == 4, "TvFlag is an invalid size");
@@ -343,21 +343,21 @@ static_assert(sizeof(SleepFlag) == 4, "TvFlag is an invalid size");
 /// This is nn::settings::system::NotificationFlag
 struct NotificationFlag {
     union {
-        u32 raw{};
+        uint32_t raw{};
 
-        BitField<0, 1, u32> RingtoneFlag;
-        BitField<1, 1, u32> DownloadCompletionFlag;
-        BitField<8, 1, u32> EnablesNews;
-        BitField<9, 1, u32> IncomingLampFlag;
+        BitField<0, 1, uint32_t> RingtoneFlag;
+        BitField<1, 1, uint32_t> DownloadCompletionFlag;
+        BitField<8, 1, uint32_t> EnablesNews;
+        BitField<9, 1, uint32_t> IncomingLampFlag;
     };
 };
 static_assert(sizeof(NotificationFlag) == 4, "NotificationFlag is an invalid size");
 
 struct PlatformConfig {
     union {
-        u32 raw{};
-        BitField<0, 1, u32> has_rail_interface;
-        BitField<1, 1, u32> has_sio_mcu;
+        uint32_t raw{};
+        BitField<0, 1, uint32_t> has_rail_interface;
+        BitField<1, 1, uint32_t> has_sio_mcu;
     };
 };
 static_assert(sizeof(PlatformConfig) == 0x4, "PlatformConfig is an invalid size");
@@ -365,12 +365,12 @@ static_assert(sizeof(PlatformConfig) == 0x4, "PlatformConfig is an invalid size"
 /// This is nn::settings::system::TvFlag
 struct TvFlag {
     union {
-        u32 raw{};
+        uint32_t raw{};
 
-        BitField<0, 1, u32> Allows4k;
-        BitField<1, 1, u32> Allows3d;
-        BitField<2, 1, u32> AllowsCec;
-        BitField<3, 1, u32> PreventsScreenBurnIn;
+        BitField<0, 1, uint32_t> Allows4k;
+        BitField<1, 1, uint32_t> Allows3d;
+        BitField<2, 1, uint32_t> AllowsCec;
+        BitField<3, 1, uint32_t> PreventsScreenBurnIn;
     };
 };
 static_assert(sizeof(TvFlag) == 4, "TvFlag is an invalid size");
@@ -378,10 +378,10 @@ static_assert(sizeof(TvFlag) == 4, "TvFlag is an invalid size");
 /// This is nn::settings::system::UserSelectorFlag
 struct UserSelectorFlag {
     union {
-        u32 raw{};
+        uint32_t raw{};
 
-        BitField<0, 1, u32> SkipIfSingleUser;
-        BitField<31, 1, u32> Unknown;
+        BitField<0, 1, uint32_t> SkipIfSingleUser;
+        BitField<31, 1, uint32_t> Unknown;
     };
 };
 static_assert(sizeof(UserSelectorFlag) == 4, "UserSelectorFlag is an invalid size");
@@ -404,15 +404,15 @@ struct BatteryLot {
 static_assert(sizeof(BatteryLot) == 0x18, "BatteryLot is an invalid size");
 
 struct FirmwareVersionFormat {
-    u8 major;
-    u8 minor;
-    u8 micro;
+    uint8_t major;
+    uint8_t minor;
+    uint8_t micro;
     INSERT_PADDING_BYTES_NOINIT(1);
-    u8 revision_major;
-    u8 revision_minor;
+    uint8_t revision_major;
+    uint8_t revision_minor;
     INSERT_PADDING_BYTES_NOINIT(2);
     std::array<char, 0x20> platform;
-    std::array<u8, 0x40> version_hash;
+    std::array<uint8_t, 0x40> version_hash;
     std::array<char, 0x18> display_version;
     std::array<char, 0x80> display_title;
 };
@@ -422,18 +422,18 @@ static_assert(std::is_trivial_v<FirmwareVersionFormat>,
 
 /// This is nn::settings::system::HomeMenuScheme
 struct HomeMenuScheme {
-    u32 main;
-    u32 back;
-    u32 sub;
-    u32 bezel;
-    u32 extra;
+    uint32_t main;
+    uint32_t back;
+    uint32_t sub;
+    uint32_t bezel;
+    uint32_t extra;
 };
 static_assert(sizeof(HomeMenuScheme) == 0x14, "HomeMenuScheme is incorrect size");
 
 /// This is nn::settings::system::NotificationTime
 struct NotificationTime {
-    u32 hour;
-    u32 minute;
+    uint32_t hour;
+    uint32_t minute;
 };
 static_assert(sizeof(NotificationTime) == 0x8, "NotificationTime is an invalid size");
 
@@ -467,9 +467,9 @@ struct TvSettings {
     HdmiContentType hdmi_content_type;
     RgbRange rgb_range;
     CmuMode cmu_mode;
-    u32 tv_underscan;
-    f32 tv_gama;
-    f32 contrast_ratio;
+    uint32_t tv_underscan;
+    float tv_gama;
+    float contrast_ratio;
 };
 static_assert(sizeof(TvSettings) == 0x20, "TvSettings is an invalid size");
 

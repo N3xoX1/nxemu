@@ -11,14 +11,14 @@
 
 namespace Core {
 
-template <u32 BitSize>
-u64 SignExtendToLong(u64 value) {
-    u64 mask = 1ULL << (BitSize - 1);
+template <uint32_t BitSize>
+uint64_t SignExtendToLong(uint64_t value) {
+    uint64_t mask = 1ULL << (BitSize - 1);
     value &= (1ULL << BitSize) - 1;
     return (value ^ mask) - mask;
 }
 
-static u64 SignExtendToLong(u64 value, u64 bitsize) {
+static uint64_t SignExtendToLong(uint64_t value, uint64_t bitsize) {
     switch (bitsize) {
     case 8:
         return SignExtendToLong<8>(value);
@@ -31,14 +31,14 @@ static u64 SignExtendToLong(u64 value, u64 bitsize) {
     }
 }
 
-template <u64 BitSize>
-u32 SignExtendToWord(u32 value) {
-    u32 mask = 1ULL << (BitSize - 1);
+template <uint64_t BitSize>
+uint32_t SignExtendToWord(uint32_t value) {
+    uint32_t mask = 1ULL << (BitSize - 1);
     value &= (1ULL << BitSize) - 1;
     return (value ^ mask) - mask;
 }
 
-static u32 SignExtendToWord(u32 value, u64 bitsize) {
+static uint32_t SignExtendToWord(uint32_t value, uint64_t bitsize) {
     switch (bitsize) {
     case 8:
         return SignExtendToWord<8>(value);
@@ -49,15 +49,15 @@ static u32 SignExtendToWord(u32 value, u64 bitsize) {
     }
 }
 
-static u64 SignExtend(u64 value, u64 bitsize, u64 regsize) {
+static uint64_t SignExtend(uint64_t value, uint64_t bitsize, uint64_t regsize) {
     if (regsize == 64) {
         return SignExtendToLong(value, bitsize);
     } else {
-        return SignExtendToWord(static_cast<u32>(value), bitsize);
+        return SignExtendToWord(static_cast<uint32_t>(value), bitsize);
     }
 }
 
-static u128 VectorGetElement(u128 value, u64 bitsize) {
+static VectorRegister VectorGetElement(VectorRegister value, uint64_t bitsize) {
     switch (bitsize) {
     case 8:
         return {value[0] & ((1ULL << 8) - 1), 0};
@@ -72,12 +72,12 @@ static u128 VectorGetElement(u128 value, u64 bitsize) {
     }
 }
 
-u64 InterpreterVisitor::ExtendReg(size_t bitsize, Reg reg, Imm<3> option, u8 shift) {
+uint64_t InterpreterVisitor::ExtendReg(size_t bitsize, Reg reg, Imm<3> option, uint8_t shift) {
     ASSERT(shift <= 4);
     ASSERT(bitsize == 32 || bitsize == 64);
-    u64 val = this->GetReg(reg);
+    uint64_t val = this->GetReg(reg);
     size_t len;
-    u64 extended;
+    uint64_t extended;
     bool signed_extend;
 
     switch (option.ZeroExtend()) {
@@ -140,34 +140,34 @@ u64 InterpreterVisitor::ExtendReg(size_t bitsize, Reg reg, Imm<3> option, u8 shi
     return extended << shift;
 }
 
-u128 InterpreterVisitor::GetVec(Vec v) {
-    return m_fpsimd_regs[static_cast<u32>(v)];
+VectorRegister InterpreterVisitor::GetVec(Vec v) {
+    return m_fpsimd_regs[static_cast<uint32_t>(v)];
 }
 
-u64 InterpreterVisitor::GetReg(Reg r) {
+uint64_t InterpreterVisitor::GetReg(Reg r) {
     // Register 31 is the zero register here: the stack pointer is only read through GetSp.
-    return r == Reg::R31 ? 0 : m_regs[static_cast<u32>(r)];
+    return r == Reg::R31 ? 0 : m_regs[static_cast<uint32_t>(r)];
 }
 
-u64 InterpreterVisitor::GetSp() {
+uint64_t InterpreterVisitor::GetSp() {
     return m_sp;
 }
 
-u64 InterpreterVisitor::GetPc() {
+uint64_t InterpreterVisitor::GetPc() {
     return m_pc;
 }
 
-void InterpreterVisitor::SetVec(Vec v, u128 value) {
-    m_fpsimd_regs[static_cast<u32>(v)] = value;
+void InterpreterVisitor::SetVec(Vec v, VectorRegister value) {
+    m_fpsimd_regs[static_cast<uint32_t>(v)] = value;
 }
 
-void InterpreterVisitor::SetReg(Reg r, u64 value) {
+void InterpreterVisitor::SetReg(Reg r, uint64_t value) {
     if (r != Reg::R31) {
-        m_regs[static_cast<u32>(r)] = value;
+        m_regs[static_cast<uint32_t>(r)] = value;
     }
 }
 
-void InterpreterVisitor::SetSp(u64 value) {
+void InterpreterVisitor::SetSp(uint64_t value) {
     m_sp = value;
 }
 
@@ -211,19 +211,19 @@ bool InterpreterVisitor::StructureMultiple(bool load, bool Q, bool wback, Reg Rm
     }
     const unsigned bytes = Q ? 16 : 8;
     const unsigned element = 1U << size.ZeroExtend();
-    const u64 address = Rn == Reg::SP ? GetSp() : GetReg(Rn);
-    std::array<u128, 4> values{};
+    const uint64_t address = Rn == Reg::SP ? GetSp() : GetReg(Rn);
+    std::array<VectorRegister, 4> values{};
     const unsigned registers = repeats * count;
     for (unsigned r = 0; r < registers; ++r) {
         if (!load) {
             values[r] = GetVec(static_cast<Vec>((static_cast<unsigned>(Vt) + r) % 32));
         }
     }
-    u64 offset{};
+    uint64_t offset{};
     for (unsigned r = 0; r < repeats; ++r) {
         for (unsigned e = 0; e < bytes / element; ++e) {
             for (unsigned n = 0; n < count; ++n) {
-                auto* lane = reinterpret_cast<u8*>(&values[r + n]) + e * element;
+                uint8_t* lane = reinterpret_cast<uint8_t*>(&values[r + n]) + e * element;
                 const bool ok = load ? m_memory.ReadBlock(address + offset, lane, element)
                                      : m_memory.WriteBlock(address + offset, lane, element);
                 if (!ok) {
@@ -239,7 +239,7 @@ bool InterpreterVisitor::StructureMultiple(bool load, bool Q, bool wback, Reg Rm
         }
     }
     if (wback) {
-        const u64 next = address + (Rm == Reg::R31 ? offset : GetReg(Rm));
+        const uint64_t next = address + (Rm == Reg::R31 ? offset : GetReg(Rm));
         if (Rn == Reg::SP) {
             SetSp(next);
         } else {
@@ -289,12 +289,12 @@ bool InterpreterVisitor::StructureSingle(bool load, bool Q, bool wback, Reg Rm, 
         }
     }
     const unsigned element = 1U << scale;
-    const u64 address = Rn == Reg::SP ? GetSp() : GetReg(Rn);
-    std::array<u128, 4> values{};
+    const uint64_t address = Rn == Reg::SP ? GetSp() : GetReg(Rn);
+    std::array<VectorRegister, 4> values{};
     for (unsigned n = 0; n < count; ++n) {
         const auto reg = static_cast<Vec>((static_cast<unsigned>(Vt) + n) % 32);
-        values[n] = replicate ? u128{} : GetVec(reg);
-        auto* lane = reinterpret_cast<u8*>(&values[n]) + index * element;
+        values[n] = replicate ? VectorRegister{} : GetVec(reg);
+        uint8_t* lane = reinterpret_cast<uint8_t*>(&values[n]) + index * element;
         const bool ok = load ? m_memory.ReadBlock(address + n * element, lane, element)
                              : m_memory.WriteBlock(address + n * element, lane, element);
         if (!ok) {
@@ -302,7 +302,7 @@ bool InterpreterVisitor::StructureSingle(bool load, bool Q, bool wback, Reg Rm, 
         }
         if (replicate) {
             for (unsigned byte = element; byte < (Q ? 16U : 8U); byte += element) {
-                std::memcpy(reinterpret_cast<u8*>(&values[n]) + byte, lane, element);
+                std::memcpy(reinterpret_cast<uint8_t*>(&values[n]) + byte, lane, element);
             }
         }
     }
@@ -312,7 +312,7 @@ bool InterpreterVisitor::StructureSingle(bool load, bool Q, bool wback, Reg Rm, 
         }
     }
     if (wback) {
-        const u64 next = address + (Rm == Reg::R31 ? count * element : GetReg(Rm));
+        const uint64_t next = address + (Rm == Reg::R31 ? count * element : GetReg(Rm));
         if (Rn == Reg::SP) {
             SetSp(next);
         } else {
@@ -442,7 +442,7 @@ bool InterpreterVisitor::Ordered(size_t size, bool L, bool o0, Reg Rn, Reg Rt) {
     // Operation
     const size_t dbytes = datasize / 8;
 
-    u64 address;
+    uint64_t address;
     if (Rn == Reg::SP) {
         address = this->GetSp();
     } else {
@@ -452,13 +452,13 @@ bool InterpreterVisitor::Ordered(size_t size, bool L, bool o0, Reg Rn, Reg Rt) {
     switch (memop) {
     case MemOp::Store: {
         std::atomic_thread_fence(std::memory_order_seq_cst);
-        u64 value = this->GetReg(Rt);
+        uint64_t value = this->GetReg(Rt);
         m_memory.WriteBlock(address, &value, dbytes);
         std::atomic_thread_fence(std::memory_order_seq_cst);
         break;
     }
     case MemOp::Load: {
-        u64 value = 0;
+        uint64_t value = 0;
         m_memory.ReadBlock(address, &value, dbytes);
         this->SetReg(Rt, value);
         std::atomic_thread_fence(std::memory_order_seq_cst);
@@ -505,7 +505,7 @@ namespace
 // The typed reads ignore the top 16 address bits, as WriteExclusive does. ReadBlock refuses a
 // tagged address, which would leave the compare-and-swap loops retrying forever.
 template <typename T>
-T ReadValue(IMemory & memory, u64 address)
+T ReadValue(IMemory & memory, uint64_t address)
 {
     if constexpr (sizeof(T) == 1)
     {
@@ -530,7 +530,7 @@ T ReadValue(IMemory & memory, u64 address)
 }
 
 template <typename T>
-bool CompareAndWrite(IMemory & memory, u64 address, T value, T expected)
+bool CompareAndWrite(IMemory & memory, uint64_t address, T value, T expected)
 {
     if constexpr (sizeof(T) == 1)
     {
@@ -550,25 +550,25 @@ bool CompareAndWrite(IMemory & memory, u64 address, T value, T expected)
     }
 }
 
-constexpr u64 single_copy_atomic_block = 16;
+constexpr uint64_t single_copy_atomic_block = 16;
 
 template <typename T>
-T ReadFromBlock(const u128 & block, size_t offset)
+T ReadFromBlock(const std::array<uint64_t, 2> & block, size_t offset)
 {
     T value{};
-    std::memcpy(&value, reinterpret_cast<const u8 *>(block.data()) + offset, sizeof(T));
+    std::memcpy(&value, reinterpret_cast<const uint8_t *>(block.data()) + offset, sizeof(T));
     return value;
 }
 
 template <typename T>
-u128 WriteToBlock(u128 block, size_t offset, T value)
+std::array<uint64_t, 2> WriteToBlock(std::array<uint64_t, 2> block, size_t offset, T value)
 {
-    std::memcpy(reinterpret_cast<u8 *>(block.data()) + offset, &value, sizeof(T));
+    std::memcpy(reinterpret_cast<uint8_t *>(block.data()) + offset, &value, sizeof(T));
     return block;
 }
 
-bool CompareAndWriteBlock(IMemory & memory, u64 block_address, const u128 & value,
-                          const u128 & expected)
+bool CompareAndWriteBlock(IMemory & memory, uint64_t block_address, const std::array<uint64_t, 2> & value,
+                          const std::array<uint64_t, 2> & expected)
 {
     return memory.WriteExclusive128(block_address, value[1], value[0], expected[1], expected[0]);
 }
@@ -576,14 +576,14 @@ bool CompareAndWriteBlock(IMemory & memory, u64 block_address, const u128 & valu
 // Host atomics need aligned addresses. An unaligned access that FEAT_LSE2 allows stays inside one
 // aligned 16-byte block, so a compare-and-swap of the whole block keeps it atomic.
 template <typename T>
-u64 AtomicMemoryOperationInBlock(IMemory & memory, u64 address, u64 operand,
+uint64_t AtomicMemoryOperationInBlock(IMemory & memory, uint64_t address, uint64_t operand,
                                  Dynarmic::IR::AtomicOp op)
 {
-    const u64 block_address = address - address % single_copy_atomic_block;
+    const uint64_t block_address = address - address % single_copy_atomic_block;
     const size_t offset = static_cast<size_t>(address - block_address);
     while (true)
     {
-        const u128 old_block = ReadValue<u128>(memory, block_address);
+        const std::array<uint64_t, 2> old_block = ReadValue<std::array<uint64_t, 2>>(memory, block_address);
         const T old_value = ReadFromBlock<T>(old_block, offset);
         const T new_value = Dynarmic::IR::ApplyAtomicOp(op, old_value, static_cast<T>(operand));
         if (CompareAndWriteBlock(memory, block_address, WriteToBlock(old_block, offset, new_value),
@@ -595,16 +595,16 @@ u64 AtomicMemoryOperationInBlock(IMemory & memory, u64 address, u64 operand,
 }
 
 template <typename T>
-u64 CompareAndSwapInBlock(IMemory & memory, u64 address, u64 expected, u64 desired)
+uint64_t CompareAndSwapInBlock(IMemory & memory, uint64_t address, uint64_t expected, uint64_t desired)
 {
-    const u64 block_address = address - address % single_copy_atomic_block;
+    const uint64_t block_address = address - address % single_copy_atomic_block;
     const size_t offset = static_cast<size_t>(address - block_address);
     while (true)
     {
-        const u128 old_block = ReadValue<u128>(memory, block_address);
+        const std::array<uint64_t, 2> old_block = ReadValue<std::array<uint64_t, 2>>(memory, block_address);
         const T current = ReadFromBlock<T>(old_block, offset);
         // On a failed compare the block is written over itself, which proves memory held current
-        const u128 new_block = current == static_cast<T>(expected)
+        const std::array<uint64_t, 2> new_block = current == static_cast<T>(expected)
                                    ? WriteToBlock(old_block, offset, static_cast<T>(desired))
                                    : old_block;
         if (CompareAndWriteBlock(memory, block_address, new_block, old_block))
@@ -615,7 +615,7 @@ u64 CompareAndSwapInBlock(IMemory & memory, u64 address, u64 expected, u64 desir
 }
 
 template <typename T>
-u64 AtomicMemoryOperationOfSize(IMemory & memory, u64 address, u64 operand,
+uint64_t AtomicMemoryOperationOfSize(IMemory & memory, uint64_t address, uint64_t operand,
                                 Dynarmic::IR::AtomicOp op)
 {
     if (address % sizeof(T) != 0)
@@ -635,7 +635,7 @@ u64 AtomicMemoryOperationOfSize(IMemory & memory, u64 address, u64 operand,
 }
 
 template <typename T>
-u64 CompareAndSwapOfSize(IMemory & memory, u64 address, u64 expected, u64 desired)
+uint64_t CompareAndSwapOfSize(IMemory & memory, uint64_t address, uint64_t expected, uint64_t desired)
 {
     if (address % sizeof(T) != 0)
     {
@@ -658,11 +658,11 @@ u64 CompareAndSwapOfSize(IMemory & memory, u64 address, u64 expected, u64 desire
 }
 
 // A 16-byte read can tear: writing the value over itself proves memory held it.
-u128 CompareAndSwap128(IMemory & memory, u64 address, u128 expected, u128 desired)
+std::array<uint64_t, 2> CompareAndSwap128(IMemory & memory, uint64_t address, std::array<uint64_t, 2> expected, std::array<uint64_t, 2> desired)
 {
     while (true)
     {
-        const u128 current = ReadValue<u128>(memory, address);
+        const std::array<uint64_t, 2> current = ReadValue<std::array<uint64_t, 2>>(memory, address);
         if (current != expected)
         {
             if (CompareAndWriteBlock(memory, address, current, current))
@@ -680,9 +680,9 @@ u128 CompareAndSwap128(IMemory & memory, u64 address, u128 expected, u128 desire
 
 #if defined(__aarch64__)
 // The native instruction authenticated with the host's data keys, so the retry does as well.
-u64 AuthenticateDataAddressWithZeroModifier(u64 address, bool key_b)
+uint64_t AuthenticateDataAddressWithZeroModifier(uint64_t address, bool key_b)
 {
-    register u64 x16 asm("x16") = address;
+    register uint64_t x16 asm("x16") = address;
     if (key_b)
     {
         asm volatile(".inst 0xDAC13FF0" : "+r"(x16)); // AUTDZB X16
@@ -697,7 +697,7 @@ u64 AuthenticateDataAddressWithZeroModifier(u64 address, bool key_b)
 
 // FEAT_LSE2 allows an atomic unaligned inside an aligned 16-byte block. A refused instruction is
 // skipped, not faulted, so only an access that faults on hardware may be refused.
-bool AtomicAccessFitsBlock(u64 address, size_t bytes)
+bool AtomicAccessFitsBlock(uint64_t address, size_t bytes)
 {
     return address % single_copy_atomic_block + bytes <= single_copy_atomic_block;
 }
@@ -707,28 +707,28 @@ bool AtomicAccessFitsBlock(u64 address, size_t bytes)
 bool InterpreterVisitor::AtomicMemoryOperation(size_t size, Dynarmic::IR::AtomicOp op, Reg Rs,
                                                Reg Rn, Reg Rt)
 {
-    const u64 address = Rn == Reg::SP ? this->GetSp() : this->GetReg(Rn);
-    const u64 operand = this->GetReg(Rs);
+    const uint64_t address = Rn == Reg::SP ? this->GetSp() : this->GetReg(Rn);
+    const uint64_t operand = this->GetReg(Rs);
     if (!AtomicAccessFitsBlock(address, size_t{1} << size))
     {
         return false;
     }
 
     std::atomic_thread_fence(std::memory_order_seq_cst);
-    u64 data = 0;
+    uint64_t data = 0;
     switch (size)
     {
     case 0:
-        data = AtomicMemoryOperationOfSize<u8>(m_memory, address, operand, op);
+        data = AtomicMemoryOperationOfSize<uint8_t>(m_memory, address, operand, op);
         break;
     case 1:
-        data = AtomicMemoryOperationOfSize<u16>(m_memory, address, operand, op);
+        data = AtomicMemoryOperationOfSize<uint16_t>(m_memory, address, operand, op);
         break;
     case 2:
-        data = AtomicMemoryOperationOfSize<u32>(m_memory, address, operand, op);
+        data = AtomicMemoryOperationOfSize<uint32_t>(m_memory, address, operand, op);
         break;
     default:
-        data = AtomicMemoryOperationOfSize<u64>(m_memory, address, operand, op);
+        data = AtomicMemoryOperationOfSize<uint64_t>(m_memory, address, operand, op);
         break;
     }
     std::atomic_thread_fence(std::memory_order_seq_cst);
@@ -739,29 +739,29 @@ bool InterpreterVisitor::AtomicMemoryOperation(size_t size, Dynarmic::IR::Atomic
 
 bool InterpreterVisitor::CompareAndSwap(size_t size, Reg Rs, Reg Rn, Reg Rt)
 {
-    const u64 address = Rn == Reg::SP ? this->GetSp() : this->GetReg(Rn);
-    const u64 expected = this->GetReg(Rs);
-    const u64 desired = this->GetReg(Rt);
+    const uint64_t address = Rn == Reg::SP ? this->GetSp() : this->GetReg(Rn);
+    const uint64_t expected = this->GetReg(Rs);
+    const uint64_t desired = this->GetReg(Rt);
     if (!AtomicAccessFitsBlock(address, size_t{1} << size))
     {
         return false;
     }
 
     std::atomic_thread_fence(std::memory_order_seq_cst);
-    u64 data = 0;
+    uint64_t data = 0;
     switch (size)
     {
     case 0:
-        data = CompareAndSwapOfSize<u8>(m_memory, address, expected, desired);
+        data = CompareAndSwapOfSize<uint8_t>(m_memory, address, expected, desired);
         break;
     case 1:
-        data = CompareAndSwapOfSize<u16>(m_memory, address, expected, desired);
+        data = CompareAndSwapOfSize<uint16_t>(m_memory, address, expected, desired);
         break;
     case 2:
-        data = CompareAndSwapOfSize<u32>(m_memory, address, expected, desired);
+        data = CompareAndSwapOfSize<uint32_t>(m_memory, address, expected, desired);
         break;
     default:
-        data = CompareAndSwapOfSize<u64>(m_memory, address, expected, desired);
+        data = CompareAndSwapOfSize<uint64_t>(m_memory, address, expected, desired);
         break;
     }
     std::atomic_thread_fence(std::memory_order_seq_cst);
@@ -772,21 +772,21 @@ bool InterpreterVisitor::CompareAndSwap(size_t size, Reg Rs, Reg Rn, Reg Rt)
 
 bool InterpreterVisitor::LoadAcquireRCpc(size_t size, Reg Rn, Reg Rt)
 {
-    const u64 address = Rn == Reg::SP ? this->GetSp() : this->GetReg(Rn);
-    u64 value = 0;
+    const uint64_t address = Rn == Reg::SP ? this->GetSp() : this->GetReg(Rn);
+    uint64_t value = 0;
     switch (size)
     {
     case 0:
-        value = ReadValue<u8>(m_memory, address);
+        value = ReadValue<uint8_t>(m_memory, address);
         break;
     case 1:
-        value = ReadValue<u16>(m_memory, address);
+        value = ReadValue<uint16_t>(m_memory, address);
         break;
     case 2:
-        value = ReadValue<u32>(m_memory, address);
+        value = ReadValue<uint32_t>(m_memory, address);
         break;
     default:
-        value = ReadValue<u64>(m_memory, address);
+        value = ReadValue<uint64_t>(m_memory, address);
         break;
     }
     std::atomic_thread_fence(std::memory_order_seq_cst);
@@ -796,13 +796,13 @@ bool InterpreterVisitor::LoadAcquireRCpc(size_t size, Reg Rn, Reg Rt)
 
 bool InterpreterVisitor::CASP(bool sz, bool, Reg Rs, bool, Reg Rn, Reg Rt)
 {
-    if (static_cast<u32>(Rs) % 2 != 0 || static_cast<u32>(Rt) % 2 != 0)
+    if (static_cast<uint32_t>(Rs) % 2 != 0 || static_cast<uint32_t>(Rt) % 2 != 0)
     {
         return false;
     }
     const Reg Rs2 = Rs + 1;
     const Reg Rt2 = Rt + 1;
-    const u64 address = Rn == Reg::SP ? this->GetSp() : this->GetReg(Rn);
+    const uint64_t address = Rn == Reg::SP ? this->GetSp() : this->GetReg(Rn);
     if (!AtomicAccessFitsBlock(address, sz ? 16 : 8))
     {
         return false;
@@ -811,18 +811,18 @@ bool InterpreterVisitor::CASP(bool sz, bool, Reg Rs, bool, Reg Rn, Reg Rt)
     std::atomic_thread_fence(std::memory_order_seq_cst);
     if (sz)
     {
-        const u128 expected{this->GetReg(Rs), this->GetReg(Rs2)};
-        const u128 desired{this->GetReg(Rt), this->GetReg(Rt2)};
-        const u128 data = CompareAndSwap128(m_memory, address, expected, desired);
+        const std::array<uint64_t, 2> expected{this->GetReg(Rs), this->GetReg(Rs2)};
+        const std::array<uint64_t, 2> desired{this->GetReg(Rt), this->GetReg(Rt2)};
+        const std::array<uint64_t, 2> data = CompareAndSwap128(m_memory, address, expected, desired);
         this->SetReg(Rs, data[0]);
         this->SetReg(Rs2, data[1]);
     }
     else
     {
-        const u64 expected = (this->GetReg(Rs2) << 32) | static_cast<u32>(this->GetReg(Rs));
-        const u64 desired = (this->GetReg(Rt2) << 32) | static_cast<u32>(this->GetReg(Rt));
-        const u64 data = CompareAndSwapOfSize<u64>(m_memory, address, expected, desired);
-        this->SetReg(Rs, static_cast<u32>(data));
+        const uint64_t expected = (this->GetReg(Rs2) << 32) | static_cast<uint32_t>(this->GetReg(Rs));
+        const uint64_t desired = (this->GetReg(Rt2) << 32) | static_cast<uint32_t>(this->GetReg(Rt));
+        const uint64_t data = CompareAndSwapOfSize<uint64_t>(m_memory, address, expected, desired);
+        this->SetReg(Rs, static_cast<uint32_t>(data));
         this->SetReg(Rs2, data >> 32);
     }
     std::atomic_thread_fence(std::memory_order_seq_cst);
@@ -1004,11 +1004,11 @@ bool InterpreterVisitor::LDRA(bool M, bool S, Imm<9> imm9, bool W, Reg Rn, Reg R
     }
 
     constexpr size_t scale = 3;
-    const u64 offset = Dynarmic::concatenate(Imm<1>{S}, imm9).SignExtend<u64>() << scale;
-    const u64 base = Rn == Reg::SP ? this->GetSp() : this->GetReg(Rn);
-    const u64 address = AuthenticateDataAddressWithZeroModifier(base, M) + offset;
+    const uint64_t offset = Dynarmic::concatenate(Imm<1>{S}, imm9).SignExtend<uint64_t>() << scale;
+    const uint64_t base = Rn == Reg::SP ? this->GetSp() : this->GetReg(Rn);
+    const uint64_t address = AuthenticateDataAddressWithZeroModifier(base, M) + offset;
 
-    u64 data = 0;
+    uint64_t data = 0;
     m_memory.ReadBlock(address, &data, sizeof(data));
     this->SetReg(Rt, data);
 
@@ -1031,10 +1031,10 @@ bool InterpreterVisitor::LDRA(bool M, bool S, Imm<9> imm9, bool W, Reg Rn, Reg R
 
 bool InterpreterVisitor::LDR_lit_gen(bool opc_0, Imm<19> imm19, Reg Rt) {
     const size_t size = opc_0 == 0 ? 4 : 8;
-    const s64 offset = Dynarmic::concatenate(imm19, Imm<2>{0}).SignExtend<s64>();
-    const u64 address = this->GetPc() + offset;
+    const int64_t offset = Dynarmic::concatenate(imm19, Imm<2>{0}).SignExtend<int64_t>();
+    const uint64_t address = this->GetPc() + offset;
 
-    u64 data = 0;
+    uint64_t data = 0;
     m_memory.ReadBlock(address, &data, size);
 
     this->SetReg(Rt, data);
@@ -1048,11 +1048,11 @@ bool InterpreterVisitor::LDR_lit_fpsimd(Imm<2> opc, Imm<19> imm19, Vec Vt) {
     }
 
     // Size in bytes
-    const u64 size = 4 << opc.ZeroExtend();
-    const u64 offset = imm19.SignExtend<u64>() << 2;
-    const u64 address = this->GetPc() + offset;
+    const uint64_t size = 4 << opc.ZeroExtend();
+    const uint64_t offset = imm19.SignExtend<uint64_t>() << 2;
+    const uint64_t address = this->GetPc() + offset;
 
-    u128 data{};
+    VectorRegister data{};
     m_memory.ReadBlock(address, &data, size);
     this->SetVec(Vt, data);
     return true;
@@ -1063,14 +1063,14 @@ bool InterpreterVisitor::DC_ZVA(Reg Rt) {
     // on AArch64 when available so block size always matches what the guest observed.
     size_t block_size = 64;
 #if defined(__aarch64__)
-    u64 dczid = 0;
+    uint64_t dczid = 0;
     asm volatile("mrs %0, dczid_el0" : "=r"(dczid));
     if ((dczid & 0x10) == 0) {
         block_size = size_t{4} << (dczid & 0xf);
     }
 #endif
-    const u64 addr = this->GetReg(Rt) & ~(static_cast<u64>(block_size) - 1);
-    std::array<u8, 256> zeros{};
+    const uint64_t addr = this->GetReg(Rt) & ~(static_cast<uint64_t>(block_size) - 1);
+    std::array<uint8_t, 256> zeros{};
     for (size_t done = 0; done < block_size;) {
         const size_t chunk = std::min(block_size - done, zeros.size());
         m_memory.WriteBlock(addr + done, zeros.data(), chunk);
@@ -1111,7 +1111,7 @@ bool InterpreterVisitor::STP_LDP_gen(Imm<2> opc, bool not_postindex, bool wback,
         return false;
     }
 
-    u64 address;
+    uint64_t address;
     if (Rn == Reg::SP) {
         address = this->GetSp();
     } else {
@@ -1122,7 +1122,7 @@ bool InterpreterVisitor::STP_LDP_gen(Imm<2> opc, bool not_postindex, bool wback,
     const bool signed_ = opc.Bit<0>() != 0;
     const size_t scale = 2 + opc.Bit<1>();
     const size_t datasize = 8 << scale;
-    const u64 offset = imm7.SignExtend<u64>() << scale;
+    const uint64_t offset = imm7.SignExtend<uint64_t>() << scale;
 
     if (!postindex) {
         address += offset;
@@ -1131,14 +1131,14 @@ bool InterpreterVisitor::STP_LDP_gen(Imm<2> opc, bool not_postindex, bool wback,
     const size_t dbytes = datasize / 8;
     switch (memop) {
     case MemOp::Store: {
-        u64 data1 = this->GetReg(Rt);
-        u64 data2 = this->GetReg(Rt2);
+        uint64_t data1 = this->GetReg(Rt);
+        uint64_t data2 = this->GetReg(Rt2);
         m_memory.WriteBlock(address, &data1, dbytes);
         m_memory.WriteBlock(address + dbytes, &data2, dbytes);
         break;
     }
     case MemOp::Load: {
-        u64 data1 = 0, data2 = 0;
+        uint64_t data1 = 0, data2 = 0;
         m_memory.ReadBlock(address, &data1, dbytes);
         m_memory.ReadBlock(address + dbytes, &data2, dbytes);
         if (signed_) {
@@ -1182,7 +1182,7 @@ bool InterpreterVisitor::STP_LDP_fpsimd(Imm<2> opc, bool not_postindex, bool wba
         return false;
     }
 
-    u64 address;
+    uint64_t address;
     if (Rn == Reg::SP) {
         address = this->GetSp();
     } else {
@@ -1192,7 +1192,7 @@ bool InterpreterVisitor::STP_LDP_fpsimd(Imm<2> opc, bool not_postindex, bool wba
     const bool postindex = !not_postindex;
     const size_t scale = 2 + opc.ZeroExtend<size_t>();
     const size_t datasize = 8 << scale;
-    const u64 offset = imm7.SignExtend<u64>() << scale;
+    const uint64_t offset = imm7.SignExtend<uint64_t>() << scale;
     const size_t dbytes = datasize / 8;
 
     if (!postindex) {
@@ -1201,14 +1201,14 @@ bool InterpreterVisitor::STP_LDP_fpsimd(Imm<2> opc, bool not_postindex, bool wba
 
     switch (memop) {
     case MemOp::Store: {
-        u128 data1 = VectorGetElement(this->GetVec(Vt), datasize);
-        u128 data2 = VectorGetElement(this->GetVec(Vt2), datasize);
+        VectorRegister data1 = VectorGetElement(this->GetVec(Vt), datasize);
+        VectorRegister data2 = VectorGetElement(this->GetVec(Vt2), datasize);
         m_memory.WriteBlock(address, &data1, dbytes);
         m_memory.WriteBlock(address + dbytes, &data2, dbytes);
         break;
     }
     case MemOp::Load: {
-        u128 data1{}, data2{};
+        VectorRegister data1{}, data2{};
         m_memory.ReadBlock(address, &data1, dbytes);
         m_memory.ReadBlock(address + dbytes, &data2, dbytes);
         this->SetVec(Vt, data1);
@@ -1234,7 +1234,7 @@ bool InterpreterVisitor::STP_LDP_fpsimd(Imm<2> opc, bool not_postindex, bool wba
     return true;
 }
 
-bool InterpreterVisitor::RegisterImmediate(bool wback, bool postindex, size_t scale, u64 offset,
+bool InterpreterVisitor::RegisterImmediate(bool wback, bool postindex, size_t scale, uint64_t offset,
                                            Imm<2> size, Imm<2> opc, Reg Rn, Reg Rt) {
     MemOp memop;
     bool signed_ = false;
@@ -1263,7 +1263,7 @@ bool InterpreterVisitor::RegisterImmediate(bool wback, bool postindex, size_t sc
         return false;
     }
 
-    u64 address;
+    uint64_t address;
     if (Rn == Reg::SP) {
         address = this->GetSp();
     } else {
@@ -1276,12 +1276,12 @@ bool InterpreterVisitor::RegisterImmediate(bool wback, bool postindex, size_t sc
     const size_t datasize = 8 << scale;
     switch (memop) {
     case MemOp::Store: {
-        u64 data = this->GetReg(Rt);
+        uint64_t data = this->GetReg(Rt);
         m_memory.WriteBlock(address, &data, datasize / 8);
         break;
     }
     case MemOp::Load: {
-        u64 data = 0;
+        uint64_t data = 0;
         m_memory.ReadBlock(address, &data, datasize / 8);
         if (signed_) {
             this->SetReg(Rt, SignExtend(data, datasize, regsize));
@@ -1315,7 +1315,7 @@ bool InterpreterVisitor::STRx_LDRx_imm_1(Imm<2> size, Imm<2> opc, Imm<9> imm9, b
     const bool wback = true;
     const bool postindex = !not_postindex;
     const size_t scale = size.ZeroExtend<size_t>();
-    const u64 offset = imm9.SignExtend<u64>();
+    const uint64_t offset = imm9.SignExtend<uint64_t>();
 
     return this->RegisterImmediate(wback, postindex, scale, offset, size, opc, Rn, Rt);
 }
@@ -1324,7 +1324,7 @@ bool InterpreterVisitor::STRx_LDRx_imm_2(Imm<2> size, Imm<2> opc, Imm<12> imm12,
     const bool wback = false;
     const bool postindex = false;
     const size_t scale = size.ZeroExtend<size_t>();
-    const u64 offset = imm12.ZeroExtend<u64>() << scale;
+    const uint64_t offset = imm12.ZeroExtend<uint64_t>() << scale;
 
     return this->RegisterImmediate(wback, postindex, scale, offset, size, opc, Rn, Rt);
 }
@@ -1333,16 +1333,16 @@ bool InterpreterVisitor::STURx_LDURx(Imm<2> size, Imm<2> opc, Imm<9> imm9, Reg R
     const bool wback = false;
     const bool postindex = false;
     const size_t scale = size.ZeroExtend<size_t>();
-    const u64 offset = imm9.SignExtend<u64>();
+    const uint64_t offset = imm9.SignExtend<uint64_t>();
 
     return this->RegisterImmediate(wback, postindex, scale, offset, size, opc, Rn, Rt);
 }
 
-bool InterpreterVisitor::SIMDImmediate(bool wback, bool postindex, size_t scale, u64 offset,
+bool InterpreterVisitor::SIMDImmediate(bool wback, bool postindex, size_t scale, uint64_t offset,
                                        MemOp memop, Reg Rn, Vec Vt) {
     const size_t datasize = 8 << scale;
 
-    u64 address;
+    uint64_t address;
     if (Rn == Reg::SP) {
         address = this->GetSp();
     } else {
@@ -1355,12 +1355,12 @@ bool InterpreterVisitor::SIMDImmediate(bool wback, bool postindex, size_t scale,
 
     switch (memop) {
     case MemOp::Store: {
-        u128 data = VectorGetElement(this->GetVec(Vt), datasize);
+        VectorRegister data = VectorGetElement(this->GetVec(Vt), datasize);
         m_memory.WriteBlock(address, &data, datasize / 8);
         break;
     }
     case MemOp::Load: {
-        u128 data{};
+        VectorRegister data{};
         m_memory.ReadBlock(address, &data, datasize / 8);
         this->SetVec(Vt, data);
         break;
@@ -1394,7 +1394,7 @@ bool InterpreterVisitor::STR_imm_fpsimd_1(Imm<2> size, Imm<1> opc_1, Imm<9> imm9
 
     const bool wback = true;
     const bool postindex = !not_postindex;
-    const u64 offset = imm9.SignExtend<u64>();
+    const uint64_t offset = imm9.SignExtend<uint64_t>();
 
     return this->SIMDImmediate(wback, postindex, scale, offset, MemOp::Store, Rn, Vt);
 }
@@ -1409,7 +1409,7 @@ bool InterpreterVisitor::STR_imm_fpsimd_2(Imm<2> size, Imm<1> opc_1, Imm<12> imm
 
     const bool wback = false;
     const bool postindex = false;
-    const u64 offset = imm12.ZeroExtend<u64>() << scale;
+    const uint64_t offset = imm12.ZeroExtend<uint64_t>() << scale;
 
     return this->SIMDImmediate(wback, postindex, scale, offset, MemOp::Store, Rn, Vt);
 }
@@ -1424,7 +1424,7 @@ bool InterpreterVisitor::LDR_imm_fpsimd_1(Imm<2> size, Imm<1> opc_1, Imm<9> imm9
 
     const bool wback = true;
     const bool postindex = !not_postindex;
-    const u64 offset = imm9.SignExtend<u64>();
+    const uint64_t offset = imm9.SignExtend<uint64_t>();
 
     return this->SIMDImmediate(wback, postindex, scale, offset, MemOp::Load, Rn, Vt);
 }
@@ -1439,7 +1439,7 @@ bool InterpreterVisitor::LDR_imm_fpsimd_2(Imm<2> size, Imm<1> opc_1, Imm<12> imm
 
     const bool wback = false;
     const bool postindex = false;
-    const u64 offset = imm12.ZeroExtend<u64>() << scale;
+    const uint64_t offset = imm12.ZeroExtend<uint64_t>() << scale;
 
     return this->SIMDImmediate(wback, postindex, scale, offset, MemOp::Load, Rn, Vt);
 }
@@ -1453,7 +1453,7 @@ bool InterpreterVisitor::STUR_fpsimd(Imm<2> size, Imm<1> opc_1, Imm<9> imm9, Reg
 
     const bool wback = false;
     const bool postindex = false;
-    const u64 offset = imm9.SignExtend<u64>();
+    const uint64_t offset = imm9.SignExtend<uint64_t>();
 
     return this->SIMDImmediate(wback, postindex, scale, offset, MemOp::Store, Rn, Vt);
 }
@@ -1467,12 +1467,12 @@ bool InterpreterVisitor::LDUR_fpsimd(Imm<2> size, Imm<1> opc_1, Imm<9> imm9, Reg
 
     const bool wback = false;
     const bool postindex = false;
-    const u64 offset = imm9.SignExtend<u64>();
+    const uint64_t offset = imm9.SignExtend<uint64_t>();
 
     return this->SIMDImmediate(wback, postindex, scale, offset, MemOp::Load, Rn, Vt);
 }
 
-bool InterpreterVisitor::RegisterOffset(size_t scale, u8 shift, Imm<2> size, Imm<1> opc_1,
+bool InterpreterVisitor::RegisterOffset(size_t scale, uint8_t shift, Imm<2> size, Imm<1> opc_1,
                                         Imm<1> opc_0, Reg Rm, Imm<3> option, Reg Rn, Reg Rt) {
     MemOp memop;
     size_t regsize = 64;
@@ -1501,9 +1501,9 @@ bool InterpreterVisitor::RegisterOffset(size_t scale, u8 shift, Imm<2> size, Imm
     const size_t datasize = 8 << scale;
 
     // Operation
-    const u64 offset = this->ExtendReg(64, Rm, option, shift);
+    const uint64_t offset = this->ExtendReg(64, Rm, option, shift);
 
-    u64 address;
+    uint64_t address;
     if (Rn == Reg::SP) {
         address = this->GetSp();
     } else {
@@ -1513,12 +1513,12 @@ bool InterpreterVisitor::RegisterOffset(size_t scale, u8 shift, Imm<2> size, Imm
 
     switch (memop) {
     case MemOp::Store: {
-        u64 data = this->GetReg(Rt);
+        uint64_t data = this->GetReg(Rt);
         m_memory.WriteBlock(address, &data, datasize / 8);
         break;
     }
     case MemOp::Load: {
-        u64 data = 0;
+        uint64_t data = 0;
         m_memory.ReadBlock(address, &data, datasize / 8);
         if (signed_) {
             this->SetReg(Rt, SignExtend(data, datasize, regsize));
@@ -1538,7 +1538,7 @@ bool InterpreterVisitor::STRx_reg(Imm<2> size, Imm<1> opc_1, Reg Rm, Imm<3> opti
                                   Reg Rt) {
     const Imm<1> opc_0{0};
     const size_t scale = size.ZeroExtend<size_t>();
-    const u8 shift = S ? static_cast<u8>(scale) : 0;
+    const uint8_t shift = S ? static_cast<uint8_t>(scale) : 0;
     if (!option.Bit<1>()) {
         // Unallocated encoding
         return false;
@@ -1550,7 +1550,7 @@ bool InterpreterVisitor::LDRx_reg(Imm<2> size, Imm<1> opc_1, Reg Rm, Imm<3> opti
                                   Reg Rt) {
     const Imm<1> opc_0{1};
     const size_t scale = size.ZeroExtend<size_t>();
-    const u8 shift = S ? static_cast<u8>(scale) : 0;
+    const uint8_t shift = S ? static_cast<uint8_t>(scale) : 0;
     if (!option.Bit<1>()) {
         // Unallocated encoding
         return false;
@@ -1558,15 +1558,15 @@ bool InterpreterVisitor::LDRx_reg(Imm<2> size, Imm<1> opc_1, Reg Rm, Imm<3> opti
     return this->RegisterOffset(scale, shift, size, opc_1, opc_0, Rm, option, Rn, Rt);
 }
 
-bool InterpreterVisitor::SIMDOffset(size_t scale, u8 shift, Imm<1> opc_0, Reg Rm, Imm<3> option,
+bool InterpreterVisitor::SIMDOffset(size_t scale, uint8_t shift, Imm<1> opc_0, Reg Rm, Imm<3> option,
                                     Reg Rn, Vec Vt) {
     const auto memop = opc_0 == 1 ? MemOp::Load : MemOp::Store;
     const size_t datasize = 8 << scale;
 
     // Operation
-    const u64 offset = this->ExtendReg(64, Rm, option, shift);
+    const uint64_t offset = this->ExtendReg(64, Rm, option, shift);
 
-    u64 address;
+    uint64_t address;
     if (Rn == Reg::SP) {
         address = this->GetSp();
     } else {
@@ -1576,12 +1576,12 @@ bool InterpreterVisitor::SIMDOffset(size_t scale, u8 shift, Imm<1> opc_0, Reg Rm
 
     switch (memop) {
     case MemOp::Store: {
-        u128 data = VectorGetElement(this->GetVec(Vt), datasize);
+        VectorRegister data = VectorGetElement(this->GetVec(Vt), datasize);
         m_memory.WriteBlock(address, &data, datasize / 8);
         break;
     }
     case MemOp::Load: {
-        u128 data{};
+        VectorRegister data{};
         m_memory.ReadBlock(address, &data, datasize / 8);
         this->SetVec(Vt, data);
         break;
@@ -1601,7 +1601,7 @@ bool InterpreterVisitor::STR_reg_fpsimd(Imm<2> size, Imm<1> opc_1, Reg Rm, Imm<3
         // Unallocated encoding
         return false;
     }
-    const u8 shift = S ? static_cast<u8>(scale) : 0;
+    const uint8_t shift = S ? static_cast<uint8_t>(scale) : 0;
     if (!option.Bit<1>()) {
         // Unallocated encoding
         return false;
@@ -1617,7 +1617,7 @@ bool InterpreterVisitor::LDR_reg_fpsimd(Imm<2> size, Imm<1> opc_1, Reg Rm, Imm<3
         // Unallocated encoding
         return false;
     }
-    const u8 shift = S ? static_cast<u8>(scale) : 0;
+    const uint8_t shift = S ? static_cast<uint8_t>(scale) : 0;
     if (!option.Bit<1>()) {
         // Unallocated encoding
         return false;
@@ -1626,30 +1626,30 @@ bool InterpreterVisitor::LDR_reg_fpsimd(Imm<2> size, Imm<1> opc_1, Reg Rm, Imm<3
 }
 
 #if defined(__APPLE__)
-std::optional<u64> MatchAndExecuteOneInstruction(IMemory& memory, __darwin_mcontext64* context) {
+std::optional<uint64_t> MatchAndExecuteOneInstruction(IMemory& memory, __darwin_mcontext64* context) {
     // Construct the interpreter. x0-x28, fp and lr are contiguous in the Darwin thread state.
     static_assert(offsetof(__darwin_arm_thread_state64, __fp) ==
-                  offsetof(__darwin_arm_thread_state64, __x) + 29 * sizeof(u64));
+                  offsetof(__darwin_arm_thread_state64, __x) + 29 * sizeof(uint64_t));
     static_assert(offsetof(__darwin_arm_thread_state64, __lr) ==
-                  offsetof(__darwin_arm_thread_state64, __x) + 30 * sizeof(u64));
-    std::span<u64, 31> regs(reinterpret_cast<u64*>(context->__ss.__x), 31);
-    std::span<u128, 32> vregs(reinterpret_cast<u128*>(context->__ns.__v), 32);
-    u64& sp = *reinterpret_cast<u64*>(&context->__ss.__sp);
-    const u64& pc = *reinterpret_cast<u64*>(&context->__ss.__pc);
+                  offsetof(__darwin_arm_thread_state64, __x) + 30 * sizeof(uint64_t));
+    std::span<uint64_t, 31> regs(reinterpret_cast<uint64_t*>(context->__ss.__x), 31);
+    std::span<VectorRegister, 32> vregs(reinterpret_cast<VectorRegister*>(context->__ns.__v), 32);
+    uint64_t& sp = *reinterpret_cast<uint64_t*>(&context->__ss.__sp);
+    const uint64_t& pc = *reinterpret_cast<uint64_t*>(&context->__ss.__pc);
 #else
-std::optional<u64> MatchAndExecuteOneInstruction(IMemory& memory, mcontext_t* context,
+std::optional<uint64_t> MatchAndExecuteOneInstruction(IMemory& memory, mcontext_t* context,
                                                  fpsimd_context* fpsimd_context) {
     // Construct the interpreter.
-    std::span<u64, 31> regs(reinterpret_cast<u64*>(context->regs), 31);
-    std::span<u128, 32> vregs(reinterpret_cast<u128*>(fpsimd_context->vregs), 32);
-    u64& sp = *reinterpret_cast<u64*>(&context->sp);
-    const u64& pc = *reinterpret_cast<u64*>(&context->pc);
+    std::span<uint64_t, 31> regs(reinterpret_cast<uint64_t*>(context->regs), 31);
+    std::span<VectorRegister, 32> vregs(reinterpret_cast<VectorRegister*>(fpsimd_context->vregs), 32);
+    uint64_t& sp = *reinterpret_cast<uint64_t*>(&context->sp);
+    const uint64_t& pc = *reinterpret_cast<uint64_t*>(&context->pc);
 #endif
 
     InterpreterVisitor visitor(memory, regs, vregs, sp, pc);
 
     // Read the instruction at the program counter.
-    u32 instruction = memory.Read32(pc);
+    uint32_t instruction = memory.Read32(pc);
     bool was_executed = false;
 
     // Interpret the instruction.

@@ -5,7 +5,7 @@
 
 #include <memory>
 
-#include "yuzu_common/common_types.h"
+#include <cstdint>
 #include "core/file_sys/vfs/vfs_types.h"
 #include "core/hle/result.h"
 
@@ -31,20 +31,20 @@ public:
                           std::shared_ptr<NCA> source_base_nca = {});
     ~RomFSFactory();
 
-    void SetPackedUpdate(VirtualFile packed_update_raw, u32 version = 0);
+    void SetPackedUpdate(VirtualFile packed_update_raw, uint32_t version = 0);
     // A RomFS that is not updatable still takes the user's LayeredFS mods (an NX archive
     // has applied its own update already).
     void SetApplyMods(bool apply) { apply_mods = apply; }
     [[nodiscard]] VirtualFile OpenCurrentProcess(uint64_t current_process_title_id) const;
     [[nodiscard]] VirtualFile OpenPatchedRomFS(uint64_t title_id, LoaderContentRecordType type) const;
-    [[nodiscard]] VirtualFile OpenPatchedRomFSWithProgramIndex(uint64_t title_id, u8 program_index, LoaderContentRecordType type) const;
+    [[nodiscard]] VirtualFile OpenPatchedRomFSWithProgramIndex(uint64_t title_id, uint8_t program_index, LoaderContentRecordType type) const;
     [[nodiscard]] VirtualFile Open(uint64_t title_id, StorageId storage, LoaderContentRecordType type) const;
     [[nodiscard]] std::shared_ptr<NCA> GetEntry(uint64_t title_id, StorageId storage, LoaderContentRecordType type) const;
 
 private:
     VirtualFile file;
     VirtualFile packed_update_raw;
-    u32 packed_update_version{};
+    uint32_t packed_update_version{};
 
     VirtualFile base;
 

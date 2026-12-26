@@ -371,7 +371,7 @@ bool IOFile::Commit() const {
     return commit_result;
 }
 
-bool IOFile::SetSize(u64 size) const {
+bool IOFile::SetSize(uint64_t size) const {
     if (!IsOpen()) {
         return false;
     }
@@ -379,9 +379,9 @@ bool IOFile::SetSize(u64 size) const {
     errno = 0;
 
 #ifdef _WIN32
-    const auto set_size_result = _chsize_s(fileno(file), static_cast<s64>(size)) == 0;
+    const bool set_size_result = _chsize_s(fileno(file), static_cast<int64_t>(size)) == 0;
 #else
-    const auto set_size_result = ftruncate(fileno(file), static_cast<s64>(size)) == 0;
+    const bool set_size_result = ftruncate(fileno(file), static_cast<int64_t>(size)) == 0;
 #endif
 
     if (!set_size_result) {
@@ -393,7 +393,7 @@ bool IOFile::SetSize(u64 size) const {
     return set_size_result;
 }
 
-u64 IOFile::GetSize() const {
+uint64_t IOFile::GetSize() const {
     if (!IsOpen()) {
         return 0;
     }
@@ -402,7 +402,7 @@ u64 IOFile::GetSize() const {
     std::fflush(file);
 
 #if ANDROID
-    u64 file_size = 0;
+    uint64_t file_size = 0;
     if (Android::IsContentUri(file_path)) {
         file_size = Android::GetSize(file_path);
     } else {
@@ -432,7 +432,7 @@ u64 IOFile::GetSize() const {
     return file_size;
 }
 
-bool IOFile::Seek(s64 offset, SeekOrigin origin) const {
+bool IOFile::Seek(int64_t offset, SeekOrigin origin) const {
     if (!IsOpen()) {
         return false;
     }
@@ -451,7 +451,7 @@ bool IOFile::Seek(s64 offset, SeekOrigin origin) const {
     return seek_result;
 }
 
-s64 IOFile::Tell() const {
+int64_t IOFile::Tell() const {
     if (!IsOpen()) {
         return 0;
     }

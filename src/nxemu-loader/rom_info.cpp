@@ -295,7 +295,7 @@ LoaderResultStatus RomInfo::ReadBanner(uint8_t * buffer, uint32_t * bufferSize)
     {
         return LoaderResultStatus::ErrorNotInitialized;
     }
-    std::vector<u8> tmp;
+    std::vector<uint8_t> tmp;
     const LoaderResultStatus st = m_loader->ReadBanner(tmp);
     if (st != LoaderResultStatus::Success)
     {
@@ -324,7 +324,7 @@ LoaderResultStatus RomInfo::ReadLogo(uint8_t * buffer, uint32_t * bufferSize)
     {
         return LoaderResultStatus::ErrorNotInitialized;
     }
-    std::vector<u8> tmp;
+    std::vector<uint8_t> tmp;
     const LoaderResultStatus st = m_loader->ReadLogo(tmp);
     if (st != LoaderResultStatus::Success)
     {
@@ -381,7 +381,7 @@ void RomInfo::AddToManualContentProvider(IManualContentProvider & provider)
     }
     if (file_type == LoaderFileType::NCA)
     {
-        u64 program_id = 0;
+        uint64_t program_id = 0;
         ReadProgramId(program_id);
         provider.AddEntry(LoaderTitleType::Application, FileSys::GetCRTypeFromNCAType(FileSys::NCA{m_file}.GetType()), program_id, 0, std::make_unique<VirtualFileImpl>(m_file).release());
     }

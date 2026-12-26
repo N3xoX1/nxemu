@@ -9,8 +9,8 @@
 
 #include "common/uuid.h"
 #include "device_interface.h"
-#include "yuzu_common/common_types.h"
 #include "yuzu_common/param_package.h"
+#include <cstdint>
 #include <nxemu-module-spec/input.h>
 
 struct PadIdentifier
@@ -31,7 +31,7 @@ struct BasicMotion
     float accel_y{};
     float accel_z{};
     // Microseconds since the last sample
-    u64 delta_timestamp{};
+    uint64_t delta_timestamp{};
 };
 
 enum class EngineInputType
@@ -60,9 +60,9 @@ struct hash<PadIdentifier>
 {
     size_t operator()(const PadIdentifier & pad_id) const noexcept
     {
-        u64 hash_value = pad_id.guid.Hash();
-        hash_value ^= (static_cast<u64>(pad_id.port) << 32);
-        hash_value ^= static_cast<u64>(pad_id.pad);
+        uint64_t hash_value = pad_id.guid.Hash();
+        hash_value ^= (static_cast<uint64_t>(pad_id.port) << 32);
+        hash_value ^= static_cast<uint64_t>(pad_id.pad);
         return static_cast<size_t>(hash_value);
     }
 };
@@ -81,7 +81,7 @@ struct MappingData
     int index{};
     bool button_value{};
     std::string hat_name{};
-    f32 axis_value{};
+    float axis_value{};
     BasicMotion motion_value{};
 };
 
@@ -157,12 +157,12 @@ public:
         return InputNfcState::NotSupported;
     }
 
-    virtual InputNfcState ReadAmiiboData([[maybe_unused]] const PadIdentifier & identifier_, [[maybe_unused]] std::vector<u8> & out_data)
+    virtual InputNfcState ReadAmiiboData([[maybe_unused]] const PadIdentifier & identifier_, [[maybe_unused]] std::vector<uint8_t> & out_data)
     {
         return InputNfcState::NotSupported;
     }
 
-    virtual InputNfcState WriteNfcData([[maybe_unused]] const PadIdentifier & identifier, [[maybe_unused]] const std::vector<u8> & data)
+    virtual InputNfcState WriteNfcData([[maybe_unused]] const PadIdentifier & identifier, [[maybe_unused]] const std::vector<uint8_t> & data)
     {
         return InputNfcState::NotSupported;
     }
@@ -204,7 +204,7 @@ public:
         return ButtonNames::Engine;
     }
 
-    virtual u8 GetHatButtonId([[maybe_unused]] const std::string & direction_name) const
+    virtual uint8_t GetHatButtonId([[maybe_unused]] const std::string & direction_name) const
     {
         return 0;
     }
@@ -218,8 +218,8 @@ public:
     void ResetAnalogState();
 
     bool GetButton(const PadIdentifier & identifier, int button) const;
-    bool GetHatButton(const PadIdentifier & identifier, int button, u8 direction) const;
-    f32 GetAxis(const PadIdentifier & identifier, int axis) const;
+    bool GetHatButton(const PadIdentifier & identifier, int button, uint8_t direction) const;
+    float GetAxis(const PadIdentifier & identifier, int axis) const;
     BatteryLevel GetBattery(const PadIdentifier & identifier) const;
     InputBodyColor GetColor(const PadIdentifier & identifier) const;
     BasicMotion GetMotion(const PadIdentifier & identifier, int motion) const;
@@ -232,15 +232,15 @@ public:
 
 protected:
     void SetButton(const PadIdentifier & identifier, int button, bool value);
-    void SetHatButton(const PadIdentifier & identifier, int button, u8 value);
-    void SetAxis(const PadIdentifier & identifier, int axis, f32 value);
+    void SetHatButton(const PadIdentifier & identifier, int button, uint8_t value);
+    void SetAxis(const PadIdentifier & identifier, int axis, float value);
     void SetBattery(const PadIdentifier & identifier, BatteryLevel value);
     void SetColor(const PadIdentifier & identifier, InputBodyColor value);
     void SetMotion(const PadIdentifier & identifier, int motion, const BasicMotion & value);
     void SetCamera(const PadIdentifier & identifier, const CameraStatus & value);
     void SetNfc(const PadIdentifier & identifier, const InputNfcStatus & value);
 
-    virtual std::string GetHatButtonName([[maybe_unused]] u8 direction_value) const
+    virtual std::string GetHatButtonName([[maybe_unused]] uint8_t direction_value) const
     {
         return "Unknown";
     }
@@ -249,7 +249,7 @@ private:
     struct ControllerData
     {
         std::unordered_map<int, bool> buttons;
-        std::unordered_map<int, u8> hat_buttons;
+        std::unordered_map<int, uint8_t> hat_buttons;
         std::unordered_map<int, float> axes;
         std::unordered_map<int, BasicMotion> motions;
         BatteryLevel battery{};
@@ -262,8 +262,8 @@ private:
     using CallbackMap = std::unordered_map<int, InputIdentifier>;
 
     void TriggerOnButtonChange(const PadIdentifier & identifier, int button, bool value);
-    void TriggerOnHatButtonChange(const PadIdentifier & identifier, int button, u8 value);
-    void TriggerOnAxisChange(const PadIdentifier & identifier, int axis, f32 value);
+    void TriggerOnHatButtonChange(const PadIdentifier & identifier, int button, uint8_t value);
+    void TriggerOnAxisChange(const PadIdentifier & identifier, int axis, float value);
     void TriggerOnBatteryChange(const PadIdentifier & identifier, BatteryLevel value);
     void TriggerOnColorChange(const PadIdentifier & identifier, InputBodyColor value);
     void TriggerOnMotionChange(const PadIdentifier & identifier, int motion, const BasicMotion & value);

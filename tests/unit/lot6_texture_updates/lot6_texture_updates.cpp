@@ -6,6 +6,7 @@
 #include "common/alignment.h"
 #include "common/div_ceil.h"
 #include "common/scratch_buffer.h"
+#include "yuzu_video_core/address_types.h"
 #include "yuzu_video_core/coherence/guest_readbacks.h"
 #include "yuzu_video_core/memory_manager.h"
 #include "yuzu_video_core/surface.h"
@@ -86,15 +87,15 @@ void TestDirtySpanTracker() {
     Check(tracker.IsFull() && tracker.Spans().empty(), "MarkFull");
 
     // Random writes: never less than what was written, sorted, disjoint and bounded
-    constexpr u32 Units = 512;
+    constexpr uint32_t Units = 512;
     std::mt19937 random{6};
-    for (u32 round = 0; round < 2000; ++round) {
+    for (uint32_t round = 0; round < 2000; ++round) {
         std::array<bool, Units> written{};
         tracker.Clear();
-        const u32 writes = random() % 24;
-        for (u32 i = 0; i < writes; ++i) {
-            const u32 begin = random() % Units;
-            const u32 end = std::min<u32>(Units, begin + random() % 24);
+        const uint32_t writes = random() % 24;
+        for (uint32_t i = 0; i < writes; ++i) {
+            const uint32_t begin = random() % Units;
+            const uint32_t end = std::min<uint32_t>(Units, begin + random() % 24);
             tracker.Add(begin, end);
             std::fill(written.begin() + begin, written.begin() + std::max(begin, end), true);
         }
@@ -106,7 +107,7 @@ void TestDirtySpanTracker() {
             Check(i == 0 || spans[i - 1].end < spans[i].begin, "ranges must be sorted and apart");
             std::fill(covered.begin() + spans[i].begin, covered.begin() + spans[i].end, true);
         }
-        for (u32 i = 0; i < Units; ++i) {
+        for (uint32_t i = 0; i < Units; ++i) {
             Check(!written[i] || covered[i], "a written byte was lost");
         }
         Check(writes > DirtySpanTracker::MaxSpans || covered == written,
@@ -120,42 +121,42 @@ struct HostImage {
         tile_width = VideoCore::Surface::DefaultBlockWidth(info.format);
         tile_height = VideoCore::Surface::DefaultBlockHeight(info.format);
         bytes_per_block = VideoCore::Surface::BytesPerBlock(info.format);
-        for (s32 level = 0; level < info.resources.levels; ++level) {
+        for (int32_t level = 0; level < info.resources.levels; ++level) {
             const VideoCommon::Extent3D size =
-                VideoCommon::MipSize(info.size, static_cast<u32>(level));
+                VideoCommon::MipSize(info.size, static_cast<uint32_t>(level));
             const size_t bytes = size_t{Common::DivCeil(size.width, tile_width)} *
                                  Common::DivCeil(size.height, tile_height) * bytes_per_block;
-            for (s32 layer = 0; layer < info.resources.layers; ++layer) {
-                planes.emplace_back(bytes, u8{0});
-                writes.emplace_back(bytes, u8{0});
+            for (int32_t layer = 0; layer < info.resources.layers; ++layer) {
+                planes.emplace_back(bytes, uint8_t{0});
+                writes.emplace_back(bytes, uint8_t{0});
             }
         }
     }
 
-    void Copy(std::span<const u8> buffer, std::span<const BufferImageCopy> copies) {
+    void Copy(std::span<const uint8_t> buffer, std::span<const BufferImageCopy> copies) {
         for (const BufferImageCopy& copy : copies) {
             const VideoCommon::Extent3D size = VideoCommon::MipSize(
-                info.size, static_cast<u32>(copy.image_subresource.base_level));
-            const u32 plane_tiles = Common::DivCeil(size.width, tile_width);
-            const u32 x = static_cast<u32>(copy.image_offset.x);
-            const u32 y = static_cast<u32>(copy.image_offset.y);
+                info.size, static_cast<uint32_t>(copy.image_subresource.base_level));
+            const uint32_t plane_tiles = Common::DivCeil(size.width, tile_width);
+            const uint32_t x = static_cast<uint32_t>(copy.image_offset.x);
+            const uint32_t y = static_cast<uint32_t>(copy.image_offset.y);
             Check(copy.buffer_offset % bytes_per_block == 0, "buffer offset alignment");
             Check(x % tile_width == 0 && y % tile_height == 0, "image offset alignment");
             Check(x + copy.image_extent.width <= size.width &&
                       y + copy.image_extent.height <= size.height,
                   "copy out of the image");
-            const u32 tiles = Common::DivCeil(copy.image_extent.width, tile_width);
-            const u32 rows = Common::DivCeil(copy.image_extent.height, tile_height);
+            const uint32_t tiles = Common::DivCeil(copy.image_extent.width, tile_width);
+            const uint32_t rows = Common::DivCeil(copy.image_extent.height, tile_height);
             const size_t row_bytes = size_t{tiles} * bytes_per_block;
             const size_t buffer_pitch =
                 size_t{copy.buffer_row_length / tile_width} * bytes_per_block;
             const size_t layer_bytes =
                 buffer_pitch * (copy.buffer_image_height / tile_height);
-            for (s32 i = 0; i < copy.image_subresource.num_layers; ++i) {
+            for (int32_t i = 0; i < copy.image_subresource.num_layers; ++i) {
                 const size_t plane = static_cast<size_t>(
                     copy.image_subresource.base_level * info.resources.layers +
                     copy.image_subresource.base_layer + i);
-                for (u32 row = 0; row < rows; ++row) {
+                for (uint32_t row = 0; row < rows; ++row) {
                     const size_t src =
                         copy.buffer_offset + static_cast<size_t>(i) * layer_bytes + row * buffer_pitch;
                     const size_t dst = (size_t{y / tile_height + row} * plane_tiles +
@@ -171,23 +172,23 @@ struct HostImage {
     }
 
     void ForgetWrites() {
-        for (std::vector<u8>& plane : writes) {
-            std::ranges::fill(plane, u8{0});
+        for (std::vector<uint8_t>& plane : writes) {
+            std::ranges::fill(plane, uint8_t{0});
         }
     }
 
     ImageInfo info;
-    u32 tile_width{};
-    u32 tile_height{};
-    u32 bytes_per_block{};
-    std::vector<std::vector<u8>> planes;
-    std::vector<std::vector<u8>> writes;
+    uint32_t tile_width{};
+    uint32_t tile_height{};
+    uint32_t bytes_per_block{};
+    std::vector<std::vector<uint8_t>> planes;
+    std::vector<std::vector<uint8_t>> writes;
 };
 
 void UploadWhole(Tegra::MemoryManager& gpu, const ImageInfo& info, HostImage& host) {
-    std::vector<u8> guest(VideoCommon::CalculateGuestSizeInBytes(info));
+    std::vector<uint8_t> guest(VideoCommon::CalculateGuestSizeInBytes(info));
     gpu.ReadBlockUnsafe(GpuBase, guest.data(), guest.size());
-    std::vector<u8> staging(VideoCommon::CalculateUnswizzledSizeBytes(info));
+    std::vector<uint8_t> staging(VideoCommon::CalculateUnswizzledSizeBytes(info));
     const boost::container::small_vector<BufferImageCopy, 16> copies =
         VideoCommon::UnswizzleImage(gpu, GpuBase, info, guest, staging);
     host.ForgetWrites();
@@ -197,24 +198,24 @@ void UploadWhole(Tegra::MemoryManager& gpu, const ImageInfo& info, HostImage& ho
 /// Changes random ranges of guest memory and uploads only what the tracker recorded: the image must
 /// match a whole upload.
 void CheckPartialUploads(GuestFixture& fixture, const ImageInfo& info, std::mt19937& random,
-                         u32 rounds) {
-    const u32 guest_bytes = VideoCommon::CalculateGuestSizeInBytes(info);
-    std::vector<u8> bytes(guest_bytes);
-    std::ranges::generate(bytes, [&] { return static_cast<u8>(random()); });
+                         uint32_t rounds) {
+    const uint32_t guest_bytes = VideoCommon::CalculateGuestSizeInBytes(info);
+    std::vector<uint8_t> bytes(guest_bytes);
+    std::ranges::generate(bytes, [&] { return static_cast<uint8_t>(random()); });
     fixture.gpu.WriteBlockUnsafe(GpuBase, bytes.data(), bytes.size());
     HostImage partial{info};
     UploadWhole(fixture.gpu, info, partial);
 
-    Common::ScratchBuffer<u8> scratch;
-    for (u32 round = 0; round < rounds; ++round) {
+    Common::ScratchBuffer<uint8_t> scratch;
+    for (uint32_t round = 0; round < rounds; ++round) {
         DirtySpanTracker tracker;
         tracker.Clear();
-        const u32 writes = 1 + random() % 12;
-        for (u32 i = 0; i < writes; ++i) {
-            const u32 begin = random() % guest_bytes;
-            const u32 max_size = random() % 4 == 0 ? guest_bytes : 2048;
-            const u32 size = std::min(guest_bytes - begin, 1 + static_cast<u32>(random() % max_size));
-            std::generate_n(bytes.begin(), size, [&] { return static_cast<u8>(random()); });
+        const uint32_t writes = 1 + random() % 12;
+        for (uint32_t i = 0; i < writes; ++i) {
+            const uint32_t begin = random() % guest_bytes;
+            const uint32_t max_size = random() % 4 == 0 ? guest_bytes : 2048;
+            const uint32_t size = std::min(guest_bytes - begin, 1 + static_cast<uint32_t>(random() % max_size));
+            std::generate_n(bytes.begin(), size, [&] { return static_cast<uint8_t>(random()); });
             fixture.gpu.WriteBlockUnsafe(GpuBase + begin, bytes.data(), size);
             tracker.Add(begin, begin + size);
         }
@@ -223,10 +224,10 @@ void CheckPartialUploads(GuestFixture& fixture, const ImageInfo& info, std::mt19
             const boost::container::small_vector<BufferImageCopy, 16> copies =
                 VideoCommon::PitchLinearRowCopies(info, tracker.Spans());
             Check(!copies.empty(), "rows must be found");
-            std::vector<u8> staging(copies.back().buffer_offset + copies.back().buffer_size);
+            std::vector<uint8_t> staging(copies.back().buffer_offset + copies.back().buffer_size);
             for (const BufferImageCopy& copy : copies) {
                 fixture.gpu.ReadBlockUnsafe(
-                    GpuBase + static_cast<u64>(copy.image_offset.y) * info.pitch,
+                    GpuBase + static_cast<uint64_t>(copy.image_offset.y) * info.pitch,
                     staging.data() + copy.buffer_offset, copy.buffer_size);
             }
             partial.Copy(staging, copies);
@@ -237,7 +238,7 @@ void CheckPartialUploads(GuestFixture& fixture, const ImageInfo& info, std::mt19
             Check(std::ranges::all_of(plan.copies, [](const BufferImageCopy& copy) {
                       return copy.buffer_offset % 4 == 0;
                   }), "depth and stencil copies need offsets that are multiples of 4");
-            std::vector<u8> staging(plan.total_host_bytes);
+            std::vector<uint8_t> staging(plan.total_host_bytes);
             VideoCommon::ExecuteUnswizzlePlan(fixture.gpu, plan, staging, scratch);
             partial.Copy(staging, plan.copies);
         }
@@ -252,12 +253,12 @@ void TestPartialUploadsMatchWholeUploads() {
     std::mt19937 random{606};
     struct Layout {
         PixelFormat format;
-        u32 width;
-        u32 height;
-        u32 block_height;
-        s32 levels;
-        s32 layers;
-        u32 tile_width_spacing;
+        uint32_t width;
+        uint32_t height;
+        uint32_t block_height;
+        int32_t levels;
+        int32_t layers;
+        uint32_t tile_width_spacing;
     };
     const std::array layouts{
         Layout{PixelFormat::A8B8G8R8_UNORM, 128, 128, 4, 2, 1, 0},
@@ -284,7 +285,7 @@ void TestPartialUploadsMatchWholeUploads() {
         info.layer_stride = VideoCommon::CalculateLayerStride(info);
         CheckPartialUploads(fixture, info, random, 24);
     }
-    for (const u32 pitch : {1280U, 1344U}) {
+    for (const uint32_t pitch : {1280U, 1344U}) {
         ImageInfo info{};
         info.type = ImageType::Linear;
         info.format = PixelFormat::A8B8G8R8_UNORM;
@@ -305,7 +306,7 @@ void TestWholeRowsJoin() {
     info.block = {0, 4, 0};
     info.resources = {.levels = 1, .layers = 1};
     info.num_samples = 1;
-    const u32 guest_bytes = VideoCommon::CalculateGuestSizeInBytes(info);
+    const uint32_t guest_bytes = VideoCommon::CalculateGuestSizeInBytes(info);
     const VideoCommon::UnswizzlePlan whole =
         VideoCommon::PlanUnswizzleImageRows(GpuBase, info, 0, guest_bytes);
     Check(whole.layout_valid && whole.copies.size() == 1, "whole image in one copy");
@@ -345,11 +346,11 @@ void TestSwizzlePitchLinearFastPathsAndFallback() {
     info.resources.levels = 1;
     info.resources.layers = 1;
 
-    std::vector<u8> src(info.pitch * info.size.height);
+    std::vector<uint8_t> src(info.pitch * info.size.height);
     for (size_t i = 0; i < src.size(); ++i) {
-        src[i] = static_cast<u8>((i * 19 + 7) & 0xFF);
+        src[i] = static_cast<uint8_t>((i * 19 + 7) & 0xFF);
     }
-    Common::ScratchBuffer<u8> tmp;
+    Common::ScratchBuffer<uint8_t> tmp;
 
     // 1. Contiguous full-width readback.
     {
@@ -365,17 +366,17 @@ void TestSwizzlePitchLinearFastPathsAndFallback() {
             },
         }};
         VideoCommon::SwizzleImage(gpu, ContigGpu, info, copies, src, tmp);
-        std::vector<u8> readback(src.size(), 0);
+        std::vector<uint8_t> readback(src.size(), 0);
         gpu.ReadBlockUnsafe(ContigGpu, readback.data(), readback.size());
         Check(readback == src, "contiguous full-width pitch-linear readback mismatch");
     }
 
     // 2. Contiguous partial-width readback must preserve untouched padding bytes.
     {
-        std::vector<u8> sentinel(src.size(), 0xAA);
+        std::vector<uint8_t> sentinel(src.size(), 0xAA);
         gpu.WriteBlockUnsafe(ContigGpu, sentinel.data(), sentinel.size());
-        const u32 partial_w = 16; // 64 bytes out of 256-byte pitch
-        const u32 partial_h = 8;
+        const uint32_t partial_w = 16; // 64 bytes out of 256-byte pitch
+        const uint32_t partial_h = 8;
         const std::array<VideoCommon::BufferImageCopy, 1> copies{{
             VideoCommon::BufferImageCopy{
                 .buffer_offset = 0,
@@ -388,12 +389,12 @@ void TestSwizzlePitchLinearFastPathsAndFallback() {
             },
         }};
         VideoCommon::SwizzleImage(gpu, ContigGpu, info, copies, src, tmp);
-        std::vector<u8> readback(src.size(), 0);
+        std::vector<uint8_t> readback(src.size(), 0);
         gpu.ReadBlockUnsafe(ContigGpu, readback.data(), readback.size());
-        for (u32 y = 0; y < info.size.height; ++y) {
-            for (u32 x = 0; x < info.pitch; ++x) {
+        for (uint32_t y = 0; y < info.size.height; ++y) {
+            for (uint32_t x = 0; x < info.pitch; ++x) {
                 const bool inside = y >= 2 && y < 2 + partial_h && x >= 16 && x < 16 + partial_w * 4;
-                const u8 expected = inside ? src[(y - 2) * info.pitch + (x - 16)] : u8{0xAA};
+                const uint8_t expected = inside ? src[(y - 2) * info.pitch + (x - 16)] : uint8_t{0xAA};
                 Check(readback[y * info.pitch + x] == expected,
                       "partial-width pitch-linear readback corrupted padding or pixels");
             }
@@ -414,7 +415,7 @@ void TestSwizzlePitchLinearFastPathsAndFallback() {
             },
         }};
         VideoCommon::SwizzleImage(gpu, DiscontigGpu, info, copies, src, tmp);
-        std::vector<u8> readback(src.size(), 0);
+        std::vector<uint8_t> readback(src.size(), 0);
         gpu.ReadBlockUnsafe(DiscontigGpu, readback.data(), readback.size());
         Check(readback == src, "discontiguous pitch-linear readback mismatch");
     }
@@ -426,22 +427,22 @@ void TestGuestReadbacks() {
     struct Write {
         DAddr begin;
         DAddr end;
-        u64 owner;
-        u64 serial;
+        uint64_t owner;
+        uint64_t serial;
     };
     constexpr DAddr Bytes = 4096;
     std::mt19937 rng{995};
-    const auto random = [&rng](u32 limit) { return static_cast<u32>(rng() % limit); };
+    const auto random = [&rng](uint32_t limit) { return static_cast<uint32_t>(rng() % limit); };
     unsigned forgotten = 0;
     for (int round = 0; round < 200; ++round) {
         GuestReadbacks readbacks;
         std::vector<Write> writes;
-        const u32 count = random(2 * GuestReadbacks::Capacity) + 1;
-        std::vector<u64> serials{readbacks.Serial()};
-        for (u32 i = 0; i < count; ++i) {
+        const uint32_t count = random(2 * GuestReadbacks::Capacity) + 1;
+        std::vector<uint64_t> serials{readbacks.Serial()};
+        for (uint32_t i = 0; i < count; ++i) {
             const DAddr begin = DevBase + random(Bytes - 64);
-            const u64 size = random(64);
-            const u64 owner = random(3);
+            const uint64_t size = random(64);
+            const uint64_t owner = random(3);
             readbacks.Record(begin, size, owner);
             if (size != 0) {
                 writes.push_back({begin, begin + size, owner, readbacks.Serial()});
@@ -449,10 +450,10 @@ void TestGuestReadbacks() {
             serials.push_back(readbacks.Serial());
         }
         for (int query = 0; query < 32; ++query) {
-            const u64 since = serials[random(static_cast<u32>(serials.size()))];
+            const uint64_t since = serials[random(static_cast<uint32_t>(serials.size()))];
             const DAddr begin = DevBase + random(Bytes / 2);
             const DAddr end = begin + random(Bytes / 2) + 1;
-            const u64 owner = random(3) + 1;
+            const uint64_t owner = random(3) + 1;
             std::array<bool, Bytes> seen{};
             const bool complete = readbacks.ForEachSince(since, begin, end, owner, [&](DAddr lo, DAddr hi) {
                 Check(lo >= begin && hi <= end && lo < hi, "readback outside the asked range");
@@ -476,7 +477,7 @@ void TestGuestReadbacks() {
     Check(forgotten != 0, "no readback was forgotten");
 
     GuestReadbacks readbacks;
-    const auto parts = [&readbacks](u64 since, u64 owner) {
+    const auto parts = [&readbacks](uint64_t since, uint64_t owner) {
         std::vector<std::pair<DAddr, DAddr>> result;
         Check(readbacks.ForEachSince(since, 0, 0x10000, owner,
                                      [&](DAddr lo, DAddr hi) { result.emplace_back(lo, hi); }),
@@ -484,11 +485,11 @@ void TestGuestReadbacks() {
         return result;
     };
     readbacks.Record(0x1000, 0x100, 7);
-    const u64 before = readbacks.Serial();
+    const uint64_t before = readbacks.Serial();
     Check(parts(before, 0).empty(), "nothing was read back since");
     Check(parts(0, 7).empty(), "an image is not stale from its own contents");
     // A run of buffer pages takes one entry.
-    for (u32 page = 0; page < 4 * GuestReadbacks::Capacity; ++page) {
+    for (uint32_t page = 0; page < 4 * GuestReadbacks::Capacity; ++page) {
         readbacks.Record(0x4000 + page, 1);
     }
     Check(parts(before, 0).empty() && parts(before, 7).size() == 1 && parts(0, 1).size() == 2,

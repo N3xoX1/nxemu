@@ -4,6 +4,7 @@
 #pragma once
 
 #include <atomic>
+#include <cstdint>
 #include <functional>
 #include <mutex>
 #include <span>
@@ -44,7 +45,7 @@ public:
     Joycon_SerialNumber GetHandleSerialNumber() const;
 
     InputDriverResult SetVibration(const Joycon_VibrationValue & vibration);
-    InputDriverResult SetLedConfig(u8 led_pattern);
+    InputDriverResult SetLedConfig(uint8_t led_pattern);
     InputDriverResult SetIrsConfig(Joycon_IrsMode mode_, Joycon_IrsResolution format_);
     InputDriverResult SetPassiveMode();
     InputDriverResult SetActiveMode();
@@ -53,8 +54,8 @@ public:
     InputDriverResult SetRingConMode();
     InputDriverResult StartNfcPolling();
     InputDriverResult StopNfcPolling();
-    InputDriverResult ReadAmiiboData(std::vector<u8> & out_data);
-    InputDriverResult WriteNfcData(std::span<const u8> data);
+    InputDriverResult ReadAmiiboData(std::vector<uint8_t> & out_data);
+    InputDriverResult WriteNfcData(std::span<const uint8_t> data);
     InputDriverResult ReadMifareData(std::span<const Joycon_MifareReadChunk> request, std::span<Joycon_MifareReadData> out_data);
     InputDriverResult WriteMifareData(std::span<const Joycon_MifareWriteChunk> request);
 
@@ -77,13 +78,13 @@ private:
 
     void InputThread(std::stop_token stop_token);
 
-    void OnNewData(std::span<u8> buffer);
+    void OnNewData(std::span<uint8_t> buffer);
 
     InputDriverResult SetPollingMode();
 
     bool IsInputThreadValid() const;
 
-    bool IsPayloadCorrect(int status, std::span<const u8> buffer);
+    bool IsPayloadCorrect(int status, std::span<const uint8_t> buffer);
 
     SupportedFeatures GetSupportedFeatures();
 
@@ -96,7 +97,7 @@ private:
     std::unique_ptr<Joycon_RumbleProtocol> m_rumbleProtocol;
 
     std::atomic<bool> m_isConnected{};
-    u64 m_deltaTime;
+    uint64_t m_deltaTime;
     std::size_t m_errorCounter{};
     std::shared_ptr<JoyconHandle> m_hidapiHandle;
     std::chrono::time_point<std::chrono::steady_clock> m_lastUpdate;
@@ -106,7 +107,7 @@ private:
     bool m_amiiboDetected{};
     bool m_isRingDisabledByIrs{};
 
-    u8 m_leds{};
+    uint8_t m_leds{};
     Joycon_ReportMode m_mode{};
     bool m_inputOnlyDevice{};
     bool m_passiveEnabled{};

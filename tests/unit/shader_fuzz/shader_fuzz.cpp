@@ -34,23 +34,23 @@ namespace Opt = Shader::Optimization;
 
 class DummyEnv final : public Shader::Environment {
 public:
-    u64 ReadInstruction(u32) override { throw std::runtime_error("ReadInstruction"); }
-    u32 ReadCbufValue(u32, u32) override { throw std::runtime_error("ReadCbufValue"); }
-    Shader::TextureType ReadTextureType(u32) override { throw std::runtime_error("ReadTextureType"); }
-    Shader::TexturePixelFormat ReadTexturePixelFormat(u32) override {
+    uint64_t ReadInstruction(uint32_t) override { throw std::runtime_error("ReadInstruction"); }
+    uint32_t ReadCbufValue(uint32_t, uint32_t) override { throw std::runtime_error("ReadCbufValue"); }
+    Shader::TextureType ReadTextureType(uint32_t) override { throw std::runtime_error("ReadTextureType"); }
+    Shader::TexturePixelFormat ReadTexturePixelFormat(uint32_t) override {
         throw std::runtime_error("ReadTexturePixelFormat");
     }
-    bool IsTexturePixelFormatInteger(u32) override { throw std::runtime_error("TextureInteger"); }
-    u32 ReadViewportTransformState() override { throw std::runtime_error("ViewportTransform"); }
-    u32 TextureBoundBuffer() const override { throw std::runtime_error("TextureBoundBuffer"); }
-    u32 LocalMemorySize() const override { throw std::runtime_error("LocalMemorySize"); }
-    u32 SharedMemorySize() const override { throw std::runtime_error("SharedMemorySize"); }
-    std::array<u32, 3> WorkgroupSize() const override { throw std::runtime_error("WorkgroupSize"); }
+    bool IsTexturePixelFormatInteger(uint32_t) override { throw std::runtime_error("TextureInteger"); }
+    uint32_t ReadViewportTransformState() override { throw std::runtime_error("ViewportTransform"); }
+    uint32_t TextureBoundBuffer() const override { throw std::runtime_error("TextureBoundBuffer"); }
+    uint32_t LocalMemorySize() const override { throw std::runtime_error("LocalMemorySize"); }
+    uint32_t SharedMemorySize() const override { throw std::runtime_error("SharedMemorySize"); }
+    std::array<uint32_t, 3> WorkgroupSize() const override { throw std::runtime_error("WorkgroupSize"); }
     bool HasHLEMacroState() const override { return false; }
-    std::optional<Shader::ReplaceConstant> GetReplaceConstBuffer(u32, u32) override {
+    std::optional<Shader::ReplaceConstant> GetReplaceConstBuffer(uint32_t, uint32_t) override {
         return std::nullopt;
     }
-    void Dump(u64, u64) override {}
+    void Dump(uint64_t, uint64_t) override {}
 };
 
 void Require(bool cond, const char* msg) {
@@ -60,28 +60,28 @@ void Require(bool cond, const char* msg) {
 }
 
 struct Rng {
-    u64 s;
-    explicit Rng(u64 seed) : s(seed ? seed : 0x9e3779b97f4a7c15ULL) {}
-    u64 Next64() {
-        u64 x = s;
+    uint64_t s;
+    explicit Rng(uint64_t seed) : s(seed ? seed : 0x9e3779b97f4a7c15ULL) {}
+    uint64_t Next64() {
+        uint64_t x = s;
         x ^= x >> 12;
         x ^= x << 25;
         x ^= x >> 27;
         s = x;
         return x * 0x2545f4914f6cdd1dULL;
     }
-    u32 Next32() { return static_cast<u32>(Next64() >> 32); }
-    u32 Range(u32 n) { return n == 0 ? 0 : (Next32() % n); }
-    bool Coin(u32 pct = 50) { return Range(100) < pct; }
+    uint32_t Next32() { return static_cast<uint32_t>(Next64() >> 32); }
+    uint32_t Range(uint32_t n) { return n == 0 ? 0 : (Next32() % n); }
+    bool Coin(uint32_t pct = 50) { return Range(100) < pct; }
 };
 
 struct EvalValue {
-    enum class Kind : u8 { Void, U1, U32, F32, U32x2, F32x2 };
+    enum class Kind : uint8_t { Void, U1, U32, F32, U32x2, F32x2 };
     Kind kind = Kind::Void;
-    u32 u = 0;
-    u32 u2 = 0;
-    f32 f = 0.0f;
-    f32 f2 = 0.0f;
+    uint32_t u = 0;
+    uint32_t u2 = 0;
+    float f = 0.0f;
+    float f2 = 0.0f;
     bool b = false;
 
     static EvalValue MakeU1(bool v) {
@@ -90,26 +90,26 @@ struct EvalValue {
         e.b = v;
         return e;
     }
-    static EvalValue MakeU32(u32 v) {
+    static EvalValue MakeU32(uint32_t v) {
         EvalValue e;
         e.kind = Kind::U32;
         e.u = v;
         return e;
     }
-    static EvalValue MakeF32(f32 v) {
+    static EvalValue MakeF32(float v) {
         EvalValue e;
         e.kind = Kind::F32;
         e.f = v;
         return e;
     }
-    static EvalValue MakeU32x2(u32 a, u32 b) {
+    static EvalValue MakeU32x2(uint32_t a, uint32_t b) {
         EvalValue e;
         e.kind = Kind::U32x2;
         e.u = a;
         e.u2 = b;
         return e;
     }
-    static EvalValue MakeF32x2(f32 a, f32 b) {
+    static EvalValue MakeF32x2(float a, float b) {
         EvalValue e;
         e.kind = Kind::F32x2;
         e.f = a;
@@ -126,17 +126,17 @@ struct FlagsState {
 };
 
 struct EvalInputs {
-    std::array<u32, 8> cbuf{};
-    std::array<f32, 8> attr_f{};
-    std::array<u32, 8> attr_u{};
-    u32 path_choice = 0; // selects predecessor for multi-block Phi evaluation
+    std::array<uint32_t, 8> cbuf{};
+    std::array<float, 8> attr_f{};
+    std::array<uint32_t, 8> attr_u{};
+    uint32_t path_choice = 0; // selects predecessor for multi-block Phi evaluation
 };
 
-bool FloatBitsEquivalent(f32 a, f32 b) {
+bool FloatBitsEquivalent(float a, float b) {
     if (std::isnan(a) && std::isnan(b)) {
         return true;
     }
-    return Common::BitCast<u32>(a) == Common::BitCast<u32>(b);
+    return Common::BitCast<uint32_t>(a) == Common::BitCast<uint32_t>(b);
 }
 
 bool ValuesEqual(const EvalValue& a, const EvalValue& b) {
@@ -216,26 +216,26 @@ std::vector<EvalValue> EvaluateProgram(const IR::Program& program,
                 break;
             }
             case IR::Opcode::GetCbufU32: {
-                const u32 bank = resolve(inst.Arg(0)).u;
-                const u32 off = resolve(inst.Arg(1)).u;
-                const u32 idx = ((bank * 3u) + (off / 4u)) & 7u;
+                const uint32_t bank = resolve(inst.Arg(0)).u;
+                const uint32_t off = resolve(inst.Arg(1)).u;
+                const uint32_t idx = ((bank * 3u) + (off / 4u)) & 7u;
                 vals[&inst] = EvalValue::MakeU32(in.cbuf[idx]);
                 break;
             }
             case IR::Opcode::GetCbufF32: {
-                const u32 bank = resolve(inst.Arg(0)).u;
-                const u32 off = resolve(inst.Arg(1)).u;
-                const u32 idx = ((bank * 3u) + (off / 4u)) & 7u;
-                vals[&inst] = EvalValue::MakeF32(Common::BitCast<f32>(in.cbuf[idx]));
+                const uint32_t bank = resolve(inst.Arg(0)).u;
+                const uint32_t off = resolve(inst.Arg(1)).u;
+                const uint32_t idx = ((bank * 3u) + (off / 4u)) & 7u;
+                vals[&inst] = EvalValue::MakeF32(Common::BitCast<float>(in.cbuf[idx]));
                 break;
             }
             case IR::Opcode::GetAttribute: {
-                const u32 idx = static_cast<u32>(inst.Arg(0).Attribute()) & 7u;
+                const uint32_t idx = static_cast<uint32_t>(inst.Arg(0).Attribute()) & 7u;
                 vals[&inst] = EvalValue::MakeF32(in.attr_f[idx]);
                 break;
             }
             case IR::Opcode::GetAttributeU32: {
-                const u32 idx = static_cast<u32>(inst.Arg(0).Attribute()) & 7u;
+                const uint32_t idx = static_cast<uint32_t>(inst.Arg(0).Attribute()) & 7u;
                 vals[&inst] = EvalValue::MakeU32(in.attr_u[idx]);
                 break;
             }
@@ -252,58 +252,58 @@ std::vector<EvalValue> EvaluateProgram(const IR::Program& program,
                 vals[&inst] = EvalValue::MakeU1(flags_map.at(inst.Arg(0).Inst()).overflow);
                 break;
             case IR::Opcode::IAdd32: {
-                const u32 a = resolve(inst.Arg(0)).u;
-                const u32 b = resolve(inst.Arg(1)).u;
-                const u64 wide = static_cast<u64>(a) + static_cast<u64>(b);
-                const u32 r = static_cast<u32>(wide);
-                const s32 sa = static_cast<s32>(a);
-                const s32 sb = static_cast<s32>(b);
-                const s32 sr = static_cast<s32>(r);
+                const uint32_t a = resolve(inst.Arg(0)).u;
+                const uint32_t b = resolve(inst.Arg(1)).u;
+                const uint64_t wide = static_cast<uint64_t>(a) + static_cast<uint64_t>(b);
+                const uint32_t r = static_cast<uint32_t>(wide);
+                const int32_t sa = static_cast<int32_t>(a);
+                const int32_t sb = static_cast<int32_t>(b);
+                const int32_t sr = static_cast<int32_t>(r);
                 const bool ovf = ((sa >= 0 && sb >= 0 && sr < 0) || (sa < 0 && sb < 0 && sr >= 0));
                 flags_map[&inst] = {r == 0, (r & 0x80000000U) != 0, (wide >> 32) != 0, ovf};
                 vals[&inst] = EvalValue::MakeU32(r);
                 break;
             }
             case IR::Opcode::ISub32: {
-                const u32 a = resolve(inst.Arg(0)).u;
-                const u32 b = resolve(inst.Arg(1)).u;
-                const u32 r = a - b;
+                const uint32_t a = resolve(inst.Arg(0)).u;
+                const uint32_t b = resolve(inst.Arg(1)).u;
+                const uint32_t r = a - b;
                 flags_map[&inst] = {r == 0, (r & 0x80000000U) != 0, false, false};
                 vals[&inst] = EvalValue::MakeU32(r);
                 break;
             }
             case IR::Opcode::IMul32: {
-                const u32 r = resolve(inst.Arg(0)).u * resolve(inst.Arg(1)).u;
+                const uint32_t r = resolve(inst.Arg(0)).u * resolve(inst.Arg(1)).u;
                 flags_map[&inst] = {r == 0, (r & 0x80000000U) != 0, false, false};
                 vals[&inst] = EvalValue::MakeU32(r);
                 break;
             }
             case IR::Opcode::INeg32: {
-                const u32 a = resolve(inst.Arg(0)).u;
-                const u32 r = 0U - a;
+                const uint32_t a = resolve(inst.Arg(0)).u;
+                const uint32_t r = 0U - a;
                 vals[&inst] = EvalValue::MakeU32(r);
                 break;
             }
             case IR::Opcode::IAbs32: {
-                const u32 a = resolve(inst.Arg(0)).u;
-                const u32 r = (a & 0x80000000U) ? (0U - a) : a;
+                const uint32_t a = resolve(inst.Arg(0)).u;
+                const uint32_t r = (a & 0x80000000U) ? (0U - a) : a;
                 vals[&inst] = EvalValue::MakeU32(r);
                 break;
             }
             case IR::Opcode::BitwiseAnd32: {
-                const u32 r = resolve(inst.Arg(0)).u & resolve(inst.Arg(1)).u;
+                const uint32_t r = resolve(inst.Arg(0)).u & resolve(inst.Arg(1)).u;
                 flags_map[&inst] = {r == 0, (r & 0x80000000U) != 0, false, false};
                 vals[&inst] = EvalValue::MakeU32(r);
                 break;
             }
             case IR::Opcode::BitwiseOr32: {
-                const u32 r = resolve(inst.Arg(0)).u | resolve(inst.Arg(1)).u;
+                const uint32_t r = resolve(inst.Arg(0)).u | resolve(inst.Arg(1)).u;
                 flags_map[&inst] = {r == 0, (r & 0x80000000U) != 0, false, false};
                 vals[&inst] = EvalValue::MakeU32(r);
                 break;
             }
             case IR::Opcode::BitwiseXor32: {
-                const u32 r = resolve(inst.Arg(0)).u ^ resolve(inst.Arg(1)).u;
+                const uint32_t r = resolve(inst.Arg(0)).u ^ resolve(inst.Arg(1)).u;
                 flags_map[&inst] = {r == 0, (r & 0x80000000U) != 0, false, false};
                 vals[&inst] = EvalValue::MakeU32(r);
                 break;
@@ -312,33 +312,33 @@ std::vector<EvalValue> EvaluateProgram(const IR::Program& program,
                 vals[&inst] = EvalValue::MakeU32(~resolve(inst.Arg(0)).u);
                 break;
             case IR::Opcode::ShiftLeftLogical32: {
-                const u32 a = resolve(inst.Arg(0)).u;
-                const u32 s = resolve(inst.Arg(1)).u;
-                const u32 r = s >= 32 ? 0U : (a << s);
+                const uint32_t a = resolve(inst.Arg(0)).u;
+                const uint32_t s = resolve(inst.Arg(1)).u;
+                const uint32_t r = s >= 32 ? 0U : (a << s);
                 vals[&inst] = EvalValue::MakeU32(r);
                 break;
             }
             case IR::Opcode::ShiftRightLogical32: {
-                const u32 a = resolve(inst.Arg(0)).u;
-                const u32 s = resolve(inst.Arg(1)).u;
-                const u32 r = s >= 32 ? 0U : (a >> s);
+                const uint32_t a = resolve(inst.Arg(0)).u;
+                const uint32_t s = resolve(inst.Arg(1)).u;
+                const uint32_t r = s >= 32 ? 0U : (a >> s);
                 vals[&inst] = EvalValue::MakeU32(r);
                 break;
             }
             case IR::Opcode::ShiftRightArithmetic32: {
-                const s32 a = static_cast<s32>(resolve(inst.Arg(0)).u);
-                const u32 s = resolve(inst.Arg(1)).u;
-                const u32 r = static_cast<u32>(a >> std::min(s, 31U));
+                const int32_t a = static_cast<int32_t>(resolve(inst.Arg(0)).u);
+                const uint32_t s = resolve(inst.Arg(1)).u;
+                const uint32_t r = static_cast<uint32_t>(a >> std::min(s, 31U));
                 vals[&inst] = EvalValue::MakeU32(r);
                 break;
             }
             case IR::Opcode::BitFieldUExtract: {
-                const u32 base = resolve(inst.Arg(0)).u;
-                const u32 shift = resolve(inst.Arg(1)).u;
-                const u32 count = resolve(inst.Arg(2)).u;
-                u32 r = 0;
+                const uint32_t base = resolve(inst.Arg(0)).u;
+                const uint32_t shift = resolve(inst.Arg(1)).u;
+                const uint32_t count = resolve(inst.Arg(2)).u;
+                uint32_t r = 0;
                 if (count > 0 && shift < 32) {
-                    const u32 w = std::min(count, 32 - shift);
+                    const uint32_t w = std::min(count, 32 - shift);
                     r = (base >> shift) & (~0U >> (32 - w));
                 }
                 flags_map[&inst] = {r == 0, (r & 0x80000000U) != 0, false, false};
@@ -346,17 +346,17 @@ std::vector<EvalValue> EvaluateProgram(const IR::Program& program,
                 break;
             }
             case IR::Opcode::BitFieldSExtract: {
-                const u32 base = resolve(inst.Arg(0)).u;
-                const u32 shift = resolve(inst.Arg(1)).u;
-                const u32 count = resolve(inst.Arg(2)).u;
-                u32 r = 0;
+                const uint32_t base = resolve(inst.Arg(0)).u;
+                const uint32_t shift = resolve(inst.Arg(1)).u;
+                const uint32_t count = resolve(inst.Arg(2)).u;
+                uint32_t r = 0;
                 if (count > 0) {
                     if (shift >= 32) {
-                        r = static_cast<u32>(static_cast<s32>(base) >> 31);
+                        r = static_cast<uint32_t>(static_cast<int32_t>(base) >> 31);
                     } else {
-                        const u32 w = std::min(count, 32 - shift);
-                        const u32 uval = (base >> shift) & (~0U >> (32 - w));
-                        const u32 sign_bit = 1U << (w - 1);
+                        const uint32_t w = std::min(count, 32 - shift);
+                        const uint32_t uval = (base >> shift) & (~0U >> (32 - w));
+                        const uint32_t sign_bit = 1U << (w - 1);
                         r = (uval ^ sign_bit) - sign_bit;
                     }
                 }
@@ -365,14 +365,14 @@ std::vector<EvalValue> EvaluateProgram(const IR::Program& program,
                 break;
             }
             case IR::Opcode::BitFieldInsert: {
-                const u32 base = resolve(inst.Arg(0)).u;
-                const u32 ins = resolve(inst.Arg(1)).u;
-                const u32 offset = resolve(inst.Arg(2)).u;
-                const u32 bits = resolve(inst.Arg(3)).u;
-                u32 r = base;
+                const uint32_t base = resolve(inst.Arg(0)).u;
+                const uint32_t ins = resolve(inst.Arg(1)).u;
+                const uint32_t offset = resolve(inst.Arg(2)).u;
+                const uint32_t bits = resolve(inst.Arg(3)).u;
+                uint32_t r = base;
                 if (bits > 0 && offset < 32) {
-                    const u32 w = std::min(bits, 32 - offset);
-                    const u32 field = w == 32 ? ~0U : (1U << w) - 1U;
+                    const uint32_t w = std::min(bits, 32 - offset);
+                    const uint32_t field = w == 32 ? ~0U : (1U << w) - 1U;
                     r = (base & ~(field << offset)) | ((ins & field) << offset);
                 }
                 vals[&inst] = EvalValue::MakeU32(r);
@@ -385,29 +385,29 @@ std::vector<EvalValue> EvaluateProgram(const IR::Program& program,
                 vals[&inst] = EvalValue::MakeU1(resolve(inst.Arg(0)).u != resolve(inst.Arg(1)).u);
                 break;
             case IR::Opcode::SLessThan:
-                vals[&inst] = EvalValue::MakeU1(static_cast<s32>(resolve(inst.Arg(0)).u) <
-                                                static_cast<s32>(resolve(inst.Arg(1)).u));
+                vals[&inst] = EvalValue::MakeU1(static_cast<int32_t>(resolve(inst.Arg(0)).u) <
+                                                static_cast<int32_t>(resolve(inst.Arg(1)).u));
                 break;
             case IR::Opcode::ULessThan:
                 vals[&inst] = EvalValue::MakeU1(resolve(inst.Arg(0)).u < resolve(inst.Arg(1)).u);
                 break;
             case IR::Opcode::SLessThanEqual:
-                vals[&inst] = EvalValue::MakeU1(static_cast<s32>(resolve(inst.Arg(0)).u) <=
-                                                static_cast<s32>(resolve(inst.Arg(1)).u));
+                vals[&inst] = EvalValue::MakeU1(static_cast<int32_t>(resolve(inst.Arg(0)).u) <=
+                                                static_cast<int32_t>(resolve(inst.Arg(1)).u));
                 break;
             case IR::Opcode::ULessThanEqual:
                 vals[&inst] = EvalValue::MakeU1(resolve(inst.Arg(0)).u <= resolve(inst.Arg(1)).u);
                 break;
             case IR::Opcode::SGreaterThan:
-                vals[&inst] = EvalValue::MakeU1(static_cast<s32>(resolve(inst.Arg(0)).u) >
-                                                static_cast<s32>(resolve(inst.Arg(1)).u));
+                vals[&inst] = EvalValue::MakeU1(static_cast<int32_t>(resolve(inst.Arg(0)).u) >
+                                                static_cast<int32_t>(resolve(inst.Arg(1)).u));
                 break;
             case IR::Opcode::UGreaterThan:
                 vals[&inst] = EvalValue::MakeU1(resolve(inst.Arg(0)).u > resolve(inst.Arg(1)).u);
                 break;
             case IR::Opcode::SGreaterThanEqual:
-                vals[&inst] = EvalValue::MakeU1(static_cast<s32>(resolve(inst.Arg(0)).u) >=
-                                                static_cast<s32>(resolve(inst.Arg(1)).u));
+                vals[&inst] = EvalValue::MakeU1(static_cast<int32_t>(resolve(inst.Arg(0)).u) >=
+                                                static_cast<int32_t>(resolve(inst.Arg(1)).u));
                 break;
             case IR::Opcode::UGreaterThanEqual:
                 vals[&inst] = EvalValue::MakeU1(resolve(inst.Arg(0)).u >= resolve(inst.Arg(1)).u);
@@ -453,23 +453,23 @@ std::vector<EvalValue> EvaluateProgram(const IR::Program& program,
                     std::fmaf(resolve(inst.Arg(0)).f, resolve(inst.Arg(1)).f, resolve(inst.Arg(2)).f));
                 break;
             case IR::Opcode::FPSaturate32: {
-                const f32 x = resolve(inst.Arg(0)).f;
-                const f32 r = std::isnan(x) ? 0.0f : std::clamp(x, 0.0f, 1.0f);
+                const float x = resolve(inst.Arg(0)).f;
+                const float r = std::isnan(x) ? 0.0f : std::clamp(x, 0.0f, 1.0f);
                 vals[&inst] = EvalValue::MakeF32(r);
                 break;
             }
             case IR::Opcode::BitCastF32U32:
-                vals[&inst] = EvalValue::MakeF32(Common::BitCast<f32>(resolve(inst.Arg(0)).u));
+                vals[&inst] = EvalValue::MakeF32(Common::BitCast<float>(resolve(inst.Arg(0)).u));
                 break;
             case IR::Opcode::BitCastU32F32:
-                vals[&inst] = EvalValue::MakeU32(Common::BitCast<u32>(resolve(inst.Arg(0)).f));
+                vals[&inst] = EvalValue::MakeU32(Common::BitCast<uint32_t>(resolve(inst.Arg(0)).f));
                 break;
             case IR::Opcode::CompositeConstructU32x2:
                 vals[&inst] = EvalValue::MakeU32x2(resolve(inst.Arg(0)).u, resolve(inst.Arg(1)).u);
                 break;
             case IR::Opcode::CompositeExtractU32x2: {
                 const EvalValue v = resolve(inst.Arg(0));
-                const u32 idx = resolve(inst.Arg(1)).u;
+                const uint32_t idx = resolve(inst.Arg(1)).u;
                 vals[&inst] = EvalValue::MakeU32(idx == 0 ? v.u : v.u2);
                 break;
             }
@@ -478,7 +478,7 @@ std::vector<EvalValue> EvaluateProgram(const IR::Program& program,
                 break;
             case IR::Opcode::CompositeExtractF32x2: {
                 const EvalValue v = resolve(inst.Arg(0));
-                const u32 idx = resolve(inst.Arg(1)).u;
+                const uint32_t idx = resolve(inst.Arg(1)).u;
                 vals[&inst] = EvalValue::MakeF32(idx == 0 ? v.f : v.f2);
                 break;
             }
@@ -502,11 +502,11 @@ void RunOptPipeline(DummyEnv& env, IR::Program& program) {
 }
 
 std::vector<EvalInputs> BuildTestInputs(Rng& rng) {
-    static constexpr std::array<u32, 8> kEdgeU = {
+    static constexpr std::array<uint32_t, 8> kEdgeU = {
         0U, 1U, 2U, 0x7fffffffU, 0x80000000U, 0xffffffffU, 0x12345678U, 0xdeadbeefU};
-    static constexpr std::array<f32, 8> kEdgeF = {
+    static constexpr std::array<float, 8> kEdgeF = {
         0.0f, -0.0f, 1.0f, -1.0f, 0.5f, -2.5f,
-        std::numeric_limits<f32>::infinity(), -std::numeric_limits<f32>::infinity()};
+        std::numeric_limits<float>::infinity(), -std::numeric_limits<float>::infinity()};
     std::vector<EvalInputs> set;
     {
         EvalInputs e;
@@ -518,7 +518,7 @@ std::vector<EvalInputs> BuildTestInputs(Rng& rng) {
     {
         EvalInputs e;
         e.cbuf = {0xffffffffU, 0U, 0x80000000U, 1U, 0x55555555U, 0xaaaaaaaaU, 16U, 31U};
-        e.attr_f = {std::numeric_limits<f32>::quiet_NaN(), 0.0f, -1.0f, 1.0f, 1e-30f, 1e30f, -0.0f, 0.25f};
+        e.attr_f = {std::numeric_limits<float>::quiet_NaN(), 0.0f, -1.0f, 1.0f, 1e-30f, 1e30f, -0.0f, 0.25f};
         e.attr_u = {0U, 0xffffffffU, 31U, 32U, 7U, 15U, 0x7fffffffU, 0x80000000U};
         set.push_back(e);
     }
@@ -527,17 +527,17 @@ std::vector<EvalInputs> BuildTestInputs(Rng& rng) {
         for (int i = 0; i < 8; ++i) {
             e.cbuf[i] = rng.Next32();
             e.attr_u[i] = rng.Next32();
-            e.attr_f[i] = static_cast<f32>(static_cast<s32>(rng.Next32() & 0xffffU) - 32768) * 0.125f;
+            e.attr_f[i] = static_cast<float>(static_cast<int32_t>(rng.Next32() & 0xffffU) - 32768) * 0.125f;
         }
         set.push_back(e);
     }
     return set;
 }
 
-void FuzzSingleBlockPrograms(u64 seed, int count) {
+void FuzzSingleBlockPrograms(uint64_t seed, int count) {
     Rng rng(seed);
-    static constexpr std::array<u32, 10> kImmsU = {0U, 1U, 2U, 4U, 8U, 16U, 31U, 32U, 0xffffU, 0xffffffffU};
-    static constexpr std::array<f32, 6> kImmsF = {0.0f, -0.0f, 1.0f, -1.0f, 0.5f, 2.0f};
+    static constexpr std::array<uint32_t, 10> kImmsU = {0U, 1U, 2U, 4U, 8U, 16U, 31U, 32U, 0xffffU, 0xffffffffU};
+    static constexpr std::array<float, 6> kImmsF = {0.0f, -0.0f, 1.0f, -1.0f, 0.5f, 2.0f};
     const std::vector<EvalInputs> inputs = BuildTestInputs(rng);
 
     for (int iter = 0; iter < count; ++iter) {
@@ -558,11 +558,11 @@ void FuzzSingleBlockPrograms(u64 seed, int count) {
         };
 
         // Seed base inputs (including intentional duplicate GetCbuf for CSE testing).
-        for (u32 i = 0; i < 4; ++i) {
+        for (uint32_t i = 0; i < 4; ++i) {
             u32s.push_back(IR::Value{&append(IR::Opcode::GetCbufU32, {IR::Value{0U}, IR::Value{i * 4U}})});
             f32s.push_back(IR::Value{&append(IR::Opcode::GetAttribute,
                                              {IR::Value{static_cast<IR::Attribute>(
-                                                 static_cast<u32>(IR::Attribute::Generic0X) + i)},
+                                                 static_cast<uint32_t>(IR::Attribute::Generic0X) + i)},
                                               IR::Value{0U}})});
         }
         // Duplicate cbuf load for CSE coverage.
@@ -571,26 +571,26 @@ void FuzzSingleBlockPrograms(u64 seed, int count) {
 
         auto pick_u32 = [&]() -> IR::Value {
             if (rng.Coin(30)) {
-                return IR::Value{kImmsU[rng.Range(static_cast<u32>(kImmsU.size()))]};
+                return IR::Value{kImmsU[rng.Range(static_cast<uint32_t>(kImmsU.size()))]};
             }
-            return u32s[rng.Range(static_cast<u32>(u32s.size()))];
+            return u32s[rng.Range(static_cast<uint32_t>(u32s.size()))];
         };
         auto pick_f32 = [&]() -> IR::Value {
             if (rng.Coin(30)) {
-                return IR::Value{kImmsF[rng.Range(static_cast<u32>(kImmsF.size()))]};
+                return IR::Value{kImmsF[rng.Range(static_cast<uint32_t>(kImmsF.size()))]};
             }
-            return f32s[rng.Range(static_cast<u32>(f32s.size()))];
+            return f32s[rng.Range(static_cast<uint32_t>(f32s.size()))];
         };
         auto pick_u1 = [&]() -> IR::Value {
             if (rng.Coin(25)) {
                 return IR::Value{rng.Coin(50)};
             }
-            return u1s[rng.Range(static_cast<u32>(u1s.size()))];
+            return u1s[rng.Range(static_cast<uint32_t>(u1s.size()))];
         };
 
         const int num_ops = 10 + static_cast<int>(rng.Range(18));
         for (int n = 0; n < num_ops; ++n) {
-            const u32 kind = rng.Range(26);
+            const uint32_t kind = rng.Range(26);
             IR::FpControl fpc{};
             fpc.no_contraction = rng.Coin(50);
 
@@ -664,8 +664,8 @@ void FuzzSingleBlockPrograms(u64 seed, int count) {
                                                  {pick_u32(), IR::Value{rng.Range(32)}})});
                 break;
             case 12: {
-                const u32 off = rng.Range(33);
-                const u32 cnt = rng.Range(33 - std::min(off, 32U));
+                const uint32_t off = rng.Range(33);
+                const uint32_t cnt = rng.Range(33 - std::min(off, 32U));
                 const IR::Opcode op =
                     rng.Coin(50) ? IR::Opcode::BitFieldUExtract : IR::Opcode::BitFieldSExtract;
                 u32s.push_back(
@@ -673,8 +673,8 @@ void FuzzSingleBlockPrograms(u64 seed, int count) {
                 break;
             }
             case 13: {
-                const u32 off = rng.Range(33);
-                const u32 cnt = rng.Range(33 - std::min(off, 32U));
+                const uint32_t off = rng.Range(33);
+                const uint32_t cnt = rng.Range(33 - std::min(off, 32U));
                 u32s.push_back(IR::Value{&append(IR::Opcode::BitFieldInsert,
                                                  {pick_u32(), pick_u32(), IR::Value{off},
                                                   IR::Value{cnt}})});
@@ -772,7 +772,7 @@ void FuzzSingleBlockPrograms(u64 seed, int count) {
     }
 }
 
-void FuzzDiamondPhiPrograms(u64 seed, int count) {
+void FuzzDiamondPhiPrograms(uint64_t seed, int count) {
     Rng rng(seed);
     const std::vector<EvalInputs> inputs = BuildTestInputs(rng);
     for (int iter = 0; iter < count; ++iter) {

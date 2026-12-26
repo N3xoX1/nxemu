@@ -36,7 +36,6 @@
     <ClInclude Include="assert_format.h" />
     <ClInclude Include="android\java_bridge.h" />
     <ClInclude Include="common_funcs.h" />
-    <ClInclude Include="common_types.h" />
     <ClInclude Include="fence.h" />
     <ClInclude Include="format.h" />
     <ClInclude Include="fs\filesystem_interfaces.h" />

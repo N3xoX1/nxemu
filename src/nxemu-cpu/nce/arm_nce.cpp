@@ -15,7 +15,7 @@
 #include "nce/interpreter_visitor.h"
 #include "nce/patcher.h"
 #include "common/literals.h"
-#include "yuzu_common/common_types.h"
+#include <cstdint>
 #include "nce/signal_chain.h"
 #include "common/asserts.h"
 
@@ -78,9 +78,9 @@ fpsimd_context * GetFloatingPointState(mcontext_t & host_ctx)
 }
 
 using namespace Common::Literals;
-constexpr u32 StackSize = 128_KiB;
-constexpr u64 NcePageSize = 0x1000;
-constexpr u64 NcePageMask = NcePageSize - 1;
+constexpr uint32_t StackSize = 128_KiB;
+constexpr uint64_t NcePageSize = 0x1000;
+constexpr uint64_t NcePageMask = NcePageSize - 1;
 
 } // namespace
 
@@ -119,7 +119,7 @@ void ArmNce::SaveGuestContext(GuestContext * guest_ctx, void * raw_context)
     std::memcpy(guest_ctx->vector_registers.data(), fpctx->vregs, sizeof(fpctx->vregs));
     guest_ctx->fpsr = fpctx->fpsr;
     guest_ctx->fpcr = fpctx->fpcr;
-    guest_ctx->pstate = static_cast<u32>(host_ctx.pstate);
+    guest_ctx->pstate = static_cast<uint32_t>(host_ctx.pstate);
     guest_ctx->pc = host_ctx.pc;
     guest_ctx->sp = host_ctx.sp;
 
@@ -139,7 +139,7 @@ bool ArmNce::HandleFailedGuestFault(GuestContext * guest_ctx, void * raw_info, v
     mcontext_t & host_ctx = static_cast<ucontext_t *>(raw_context)->uc_mcontext;
     siginfo_t * info = static_cast<siginfo_t *>(raw_info);
 
-    const bool is_prefetch_abort = host_ctx.pc == reinterpret_cast<u64>(info->si_addr);
+    const bool is_prefetch_abort = host_ctx.pc == reinterpret_cast<uint64_t>(info->si_addr);
 
     if (!is_prefetch_abort)
     {
@@ -160,7 +160,7 @@ bool ArmNce::HandleGuestAlignmentFault(GuestContext * guest_ctx, void * raw_info
 {
     mcontext_t & host_ctx = static_cast<ucontext_t *>(raw_context)->uc_mcontext;
     fpsimd_context * fpctx = GetFloatingPointState(host_ctx);
-    std::optional<u64> next_pc = MatchAndExecuteOneInstruction(*guest_ctx->memory, &host_ctx, fpctx);
+    std::optional<uint64_t> next_pc = MatchAndExecuteOneInstruction(*guest_ctx->memory, &host_ctx, fpctx);
     if (next_pc)
     {
         host_ctx.pc = *next_pc;
@@ -173,7 +173,7 @@ bool ArmNce::HandleGuestAccessFault(GuestContext * guest_ctx, void * raw_info, v
 {
     siginfo_t * info = static_cast<siginfo_t *>(raw_info);
 
-    const uint64_t addr = (reinterpret_cast<u64>(info->si_addr) & ~NcePageMask);
+    const uint64_t addr = (reinterpret_cast<uint64_t>(info->si_addr) & ~NcePageMask);
     if (guest_ctx->memory->InvalidateNCE(addr, NcePageSize))
     {
         // We handled the access successfully and are returning to guest code.
@@ -306,7 +306,7 @@ void ArmNce::Initialize()
     // Configure signal stack.
     if (!m_stack)
     {
-        m_stack = std::make_unique<u8[]>(StackSize);
+        m_stack = std::make_unique<uint8_t[]>(StackSize);
 
         stack_t ss{};
         ss.ss_sp = m_stack.get();
@@ -356,7 +356,7 @@ void ArmNce::Initialize()
 
 #endif
 
-void ArmNce::SetTpidrroEl0(u64 value)
+void ArmNce::SetTpidrroEl0(uint64_t value)
 {
     m_guest_ctx.tpidrro_el0 = value;
 }

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 // Manual headless integration test. Uses the real Vulkan runtime and texture cache.
 #include "fixture.h"
+#include "yuzu_video_core/address_types.h"
 #include "yuzu_video_core/coherence/manager.h"
 #include "nxemu-video/video_settings.h"
 #include "common/dynamic_library.h"
@@ -43,28 +44,28 @@ void Require(bool ok, const char* message) {
         std::exit(1);
     }
 }
-Fermi::Surface Surface(GPUVAddr addr, u32 width, u32 height, Tegra::RenderTargetFormat format) {
+Fermi::Surface Surface(GPUVAddr addr, uint32_t width, uint32_t height, Tegra::RenderTargetFormat format) {
     Fermi::Surface surface{};
     surface.format = format;
     surface.width = width;
     surface.height = height;
     surface.depth = 1;
-    surface.addr_lower = static_cast<u32>(addr);
-    surface.addr_upper = static_cast<u32>(addr >> 32);
+    surface.addr_lower = static_cast<uint32_t>(addr);
+    surface.addr_upper = static_cast<uint32_t>(addr >> 32);
     return surface;
 }
-Fermi::Config Config(u32 width, u32 height) {
+Fermi::Config Config(uint32_t width, uint32_t height) {
     return {.operation = Fermi::Operation::SrcCopy,
             .filter = Fermi::Filter::Point,
             .must_accelerate = true,
             .dst_x0 = 0,
             .dst_y0 = 0,
-            .dst_x1 = static_cast<s32>(width),
-            .dst_y1 = static_cast<s32>(height),
+            .dst_x1 = static_cast<int32_t>(width),
+            .dst_y1 = static_cast<int32_t>(height),
             .src_x0 = 0,
             .src_y0 = 0,
-            .src_x1 = static_cast<s32>(width),
-            .src_y1 = static_cast<s32>(height)};
+            .src_x1 = static_cast<int32_t>(width),
+            .src_y1 = static_cast<int32_t>(height)};
 }
 int main(int argc, char** argv) {
     if (argc < 2 || argc > 3) {
@@ -110,9 +111,9 @@ int main(int argc, char** argv) {
                                  RenderTargetFormat::A8B8G8R8_UNORM,
                                  RenderTargetFormat::R16G16B16A16_FLOAT};
     unsigned checks{};
-    for (u32 bpp : {1U, 2U, 4U, 8U}) {
-        for (u32 width : {64U, 257U}) {
-            constexpr u32 height = 67;
+    for (uint32_t bpp : {1U, 2U, 4U, 8U}) {
+        for (uint32_t width : {64U, 257U}) {
+            constexpr uint32_t height = 67;
             const auto format = formats[std::countr_zero(bpp)];
             auto source = Surface(CopyFixture::Source, width, height, format);
             auto destination = Surface(CopyFixture::Destination, width, height, format);
@@ -120,22 +121,22 @@ int main(int argc, char** argv) {
             auto rendered = Surface(CopyFixture::Source + 0x200000, width, height, format);
             auto config = Config(width, height);
             const size_t size = Tegra::Texture::CalculateSize(true, bpp, width, height, 1, 0, 0);
-            std::vector<u8> texels(size_t{width} * height * bpp);
-            std::vector<u8> expected(size, 0xA5);
+            std::vector<uint8_t> texels(size_t{width} * height * bpp);
+            std::vector<uint8_t> expected(size, 0xA5);
             for (size_t i = 0; i < texels.size(); ++i)
-                texels[i] = static_cast<u8>(i * 37 + i / 97);
+                texels[i] = static_cast<uint8_t>(i * 37 + i / 97);
             if (bpp == 8) {
                 // The setup blit uses floating-point attachments. Keep half-float
                 // values finite and exactly representable so setup is bit exact.
-                constexpr std::array<u16, 4> values{0, 0x3800, 0x3C00, 0xBC00};
+                constexpr std::array<uint16_t, 4> values{0, 0x3800, 0x3C00, 0xBC00};
                 for (size_t i = 0; i < texels.size() / 2; ++i) {
-                    const u16 value = values[i % values.size()];
+                    const uint16_t value = values[i % values.size()];
                     std::memcpy(texels.data() + i * 2, &value, sizeof(value));
                 }
             }
             Tegra::Texture::SwizzleTexture(expected, texels, bpp, width, height, 1, 0, 0);
             memory.gpu.WriteBlockUnsafe(source.Address(), expected.data(), size);
-            std::vector<u8> blank(size, 0xA5);
+            std::vector<uint8_t> blank(size, 0xA5);
             memory.gpu.WriteBlockUnsafe(destination.Address(), blank.data(), size);
             memory.gpu.WriteBlockUnsafe(consumer.Address(), blank.data(), size);
             // Seed the source through a real GPU blit. Guest RAM at rendered stays stale.
@@ -159,7 +160,7 @@ int main(int argc, char** argv) {
                     "observe GPU-written destination");
             Require(cache.BlitImage(Fermi::DecodeSurface(consumer), Fermi::DecodeSurface(destination), config), "immediate GPU consumer");
             cache.DownloadMemory(consumer.Address(), size);
-            std::vector<u8> actual(size);
+            std::vector<uint8_t> actual(size);
             memory.gpu.ReadBlockUnsafe(consumer.Address(), actual.data(), size);
             Require(actual == expected, "GPU consumer and CPU readback, padding included");
             ++checks;
@@ -184,7 +185,7 @@ int main(int argc, char** argv) {
                         "a committed image download protects its pages");
                 // The fence signalled early: a guest store waits, as the CPU write path does,
                 // until the download is published, and the publication doesn't overwrite it
-                constexpr u32 marker = 0x5A17C0DE;
+                constexpr uint32_t marker = 0x5A17C0DE;
                 std::atomic<bool> stored{};
                 std::thread store{[&] {
                     while (cache.AwaitsProtectedDownload(stored_at, 4)) {
@@ -237,7 +238,7 @@ int main(int argc, char** argv) {
         std::puts("width,height,repeat,software_median_us,gpu_median_us,software_p95_us,gpu_p95_us,"
                   "cpu_speedup,software_completed_batch_us_per_copy,gpu_completed_batch_us_per_"
                   "copy,completed_batch_speedup");
-        for (auto dims : {std::array<u32, 2>{256, 256}, {1280, 720}, {1920, 1080}}) {
+        for (std::array<uint32_t, 2> dims : {std::array<uint32_t, 2>{256, 256}, {1280, 720}, {1920, 1080}}) {
             const auto width = dims[0], height = dims[1];
             auto source =
                 Surface(CopyFixture::Source, width, height, RenderTargetFormat::A8B8G8R8_UNORM);
@@ -249,9 +250,9 @@ int main(int argc, char** argv) {
             consumer.addr_lower += 8 * 1024 * 1024;
             auto config = Config(width, height);
             const size_t size = Tegra::Texture::CalculateSize(true, 4, width, height, 1, 0, 0);
-            std::vector<u8> input(size);
+            std::vector<uint8_t> input(size);
             for (size_t i = 0; i < size; ++i)
-                input[i] = static_cast<u8>(i * 37 + i / 97);
+                input[i] = static_cast<uint8_t>(i * 37 + i / 97);
             memory.gpu.WriteBlockUnsafe(source.Address(), input.data(), size);
             Require(cache.BlitImage(Fermi::DecodeSurface(rendered), Fermi::DecodeSurface(source), config), "benchmark seed source");
             Require(cache.BlitImage(Fermi::DecodeSurface(destination), Fermi::DecodeSurface(source), config), "benchmark seed destination");

@@ -13,7 +13,7 @@ int main() {
     const auto check = [&](bool ok, const char* label) {
         if (!ok) { ++failures; std::fprintf(stderr, "FAIL: %s\n", label); }
     };
-    for (u32 height : {230U, 288U, 289U, 720U}) {
+    for (uint32_t height : {230U, 288U, 289U, 720U}) {
         Regs::RenderTargetConfig color{};
         color.format = Tegra::RenderTargetFormat::A8B8G8R8_UNORM;
         color.width = 240;

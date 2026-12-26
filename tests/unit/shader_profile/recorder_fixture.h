@@ -5,11 +5,12 @@
 #include "video_settings.h"
 namespace Vulkan {
 struct GraphicsPipelineCacheKey {
-    std::array<u32,104> prefix{};
+    std::array<uint32_t,104> prefix{};
     FixedPipelineState state{};
 };
 }
 #include "yuzu_video_core/renderer_vulkan/guest_pipeline_recorder.h"
+#include <cstdint>
 #include <iostream>
 VideoSettings videoSettings{};
 namespace Common {

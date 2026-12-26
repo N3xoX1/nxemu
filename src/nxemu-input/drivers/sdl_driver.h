@@ -12,7 +12,8 @@
 
 #include "input_engine.h"
 #include "threadsafe_queue.h"
-#include "yuzu_common/common_types.h"
+#include <array>
+#include <cstdint>
 
 class SDLJoystick;
 
@@ -44,8 +45,8 @@ public:
     MotionMapping GetMotionMappingForDevice(const IParamPackage & params) override;
     ButtonNames GetUIName(const IParamPackage & params) const override;
 
-    std::string GetHatButtonName(u8 direction_value) const override;
-    u8 GetHatButtonId(const std::string & direction_name) const override;
+    std::string GetHatButtonName(uint8_t direction_value) const override;
+    uint8_t GetHatButtonId(const std::string & direction_name) const override;
 
     InputDriverResult SetVibration(const PadIdentifier & identifier, const VibrationStatus & vibration) override;
 
@@ -59,10 +60,10 @@ private:
 
     void SendVibrations();
 
-    Common::ParamPackage BuildAnalogParamPackageForButton(int port, const Common::UUID & guid, s32 axis, float value = 0.1f) const;
-    Common::ParamPackage BuildButtonParamPackageForButton(int port, const Common::UUID & guid, s32 button) const;
+    Common::ParamPackage BuildAnalogParamPackageForButton(int port, const Common::UUID & guid, int32_t axis, float value = 0.1f) const;
+    Common::ParamPackage BuildButtonParamPackageForButton(int port, const Common::UUID & guid, int32_t button) const;
 
-    Common::ParamPackage BuildHatParamPackageForButton(int port, const Common::UUID & guid, s32 hat, u8 value) const;
+    Common::ParamPackage BuildHatParamPackageForButton(int port, const Common::UUID & guid, int32_t hat, uint8_t value) const;
 
     Common::ParamPackage BuildMotionParam(int port, const Common::UUID & guid) const;
 

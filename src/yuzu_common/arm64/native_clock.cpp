@@ -11,18 +11,18 @@ namespace Common::Arm64 {
 
 namespace {
 
-NativeClock::FactorType GetFixedPointFactor(u64 num, u64 den) {
+NativeClock::FactorType GetFixedPointFactor(uint64_t num, uint64_t den) {
     return (static_cast<NativeClock::FactorType>(num) << 64) / den;
 }
 
-u64 MultiplyHigh(u64 m, NativeClock::FactorType factor) {
-    return static_cast<u64>((m * factor) >> 64);
+uint64_t MultiplyHigh(uint64_t m, NativeClock::FactorType factor) {
+    return static_cast<uint64_t>((m * factor) >> 64);
 }
 
 } // namespace
 
 NativeClock::NativeClock() {
-    const u64 host_cntfrq = GetHostCNTFRQ();
+    const uint64_t host_cntfrq = GetHostCNTFRQ();
     ns_cntfrq_factor = GetFixedPointFactor(NsRatio::den, host_cntfrq);
     us_cntfrq_factor = GetFixedPointFactor(UsRatio::den, host_cntfrq);
     ms_cntfrq_factor = GetFixedPointFactor(MsRatio::den, host_cntfrq);
@@ -42,16 +42,16 @@ std::chrono::milliseconds NativeClock::GetTimeMS() const {
     return std::chrono::milliseconds{MultiplyHigh(GetUptime(), ms_cntfrq_factor)};
 }
 
-s64 NativeClock::GetCNTPCT() const {
+int64_t NativeClock::GetCNTPCT() const {
     return MultiplyHigh(GetUptime(), guest_cntfrq_factor);
 }
 
-s64 NativeClock::GetGPUTick() const {
+int64_t NativeClock::GetGPUTick() const {
     return MultiplyHigh(GetUptime(), gputick_cntfrq_factor);
 }
 
-s64 NativeClock::GetUptime() const {
-    s64 cntvct_el0 = 0;
+int64_t NativeClock::GetUptime() const {
+    int64_t cntvct_el0 = 0;
     asm volatile("dsb ish\n\t"
                  "mrs %[cntvct_el0], cntvct_el0\n\t"
                  "dsb ish\n\t"
@@ -63,8 +63,8 @@ bool NativeClock::IsNative() const {
     return true;
 }
 
-s64 NativeClock::GetHostCNTFRQ() {
-    u64 cntfrq_el0 = 0;
+int64_t NativeClock::GetHostCNTFRQ() {
+    uint64_t cntfrq_el0 = 0;
     std::string_view board{""};
 #ifdef ANDROID
     char buffer[PROP_VALUE_MAX];

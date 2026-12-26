@@ -10,8 +10,8 @@
 #include "device_interface.h"
 #include "switch_hid_types.h"
 #include "yuzu_common/common_funcs.h"
-#include "yuzu_common/common_types.h"
 #include "yuzu_common/param_package.h"
+#include <cstdint>
 #include <nxemu-module-spec/input.h>
 
 using KeyboardDevices = std::array<std::unique_ptr<InputDevice>, (size_t)KeyboardKey::NumKeyboardKeys>;
@@ -28,8 +28,8 @@ using MouseStickValue = TouchStatus;
 
 struct MousePosition
 {
-    f32 x;
-    f32 y;
+    float x;
+    float y;
 };
 
 struct DeviceStatus

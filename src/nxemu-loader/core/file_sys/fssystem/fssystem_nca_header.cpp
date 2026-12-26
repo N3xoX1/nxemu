@@ -7,7 +7,7 @@
 
 namespace FileSys {
 
-u8 NcaHeader::GetProperKeyGeneration() const {
+uint8_t NcaHeader::GetProperKeyGeneration() const {
     return std::max(this->key_generation, this->key_generation_2);
 }
 

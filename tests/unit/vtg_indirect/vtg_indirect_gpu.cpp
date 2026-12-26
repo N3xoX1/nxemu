@@ -34,34 +34,34 @@ using Shader::VtgTopology;
 namespace Info = Shader::VtgDrawInfo;
 
 unsigned failures{}, cases{};
-void Check(bool ok, const char* message, VtgTopology topology, u32 count, u32 instances,
-           u32 capacity, u32 mask) {
+void Check(bool ok, const char* message, VtgTopology topology, uint32_t count, uint32_t instances,
+           uint32_t capacity, uint32_t mask) {
     ++cases;
     if (!ok) {
         ++failures;
         std::fprintf(stderr,
                      "FAIL: %s (topology=%u count=%u instances=%u capacity=%u mask=%08x)\n",
-                     message, static_cast<u32>(topology), count, instances, capacity, mask);
+                     message, static_cast<uint32_t>(topology), count, instances, capacity, mask);
     }
 }
 
-constexpr u32 SENTINEL = 0xDEADBEEF;
-constexpr u32 ARGS_WORD = 3; // the arguments do not start the bound range
-constexpr u32 COMMAND_WORDS = 11;
+constexpr uint32_t SENTINEL = 0xDEADBEEF;
+constexpr uint32_t ARGS_WORD = 3; // the arguments do not start the bound range
+constexpr uint32_t COMMAND_WORDS = 11;
 
 struct Mapped {
     Vulkan::vk::Buffer buffer;
-    u32 size;
+    uint32_t size;
 
-    u32* Words() {
-        return reinterpret_cast<u32*>(buffer.Mapped().data());
+    uint32_t* Words() {
+        return reinterpret_cast<uint32_t*>(buffer.Mapped().data());
     }
     VkDescriptorBufferInfo Descriptor() const {
         return {*buffer, 0, size};
     }
 };
 
-Mapped CreateBuffer(Vulkan::MemoryAllocator& allocator, u32 size) {
+Mapped CreateBuffer(Vulkan::MemoryAllocator& allocator, uint32_t size) {
     const VkBufferCreateInfo ci{
         .sType = VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO,
         .pNext = nullptr,
@@ -111,10 +111,10 @@ int main(int argc, char** argv) {
     Vulkan::DescriptorPool descriptors{device, scheduler};
     Vulkan::VtgIndirectPass pass{device, descriptors};
 
-    auto args = CreateBuffer(allocator, (ARGS_WORD + 4) * sizeof(u32));
-    auto info = CreateBuffer(allocator, Info::NUM_WORDS * sizeof(u32));
-    auto commands = CreateBuffer(allocator, COMMAND_WORDS * sizeof(u32));
-    auto feedback = CreateBuffer(allocator, 2 * sizeof(u32));
+    Mapped args = CreateBuffer(allocator, (ARGS_WORD + 4) * sizeof(uint32_t));
+    Mapped info = CreateBuffer(allocator, Info::NUM_WORDS * sizeof(uint32_t));
+    Mapped commands = CreateBuffer(allocator, COMMAND_WORDS * sizeof(uint32_t));
+    Mapped feedback = CreateBuffer(allocator, 2 * sizeof(uint32_t));
 
     constexpr std::array topologies{
         VtgTopology::Points,        VtgTopology::Lines,
@@ -131,14 +131,14 @@ int main(int argc, char** argv) {
     // The guest macro masks the instance count it reads
     constexpr std::array masks{0xFFFFFFFFU, 0U, 0x2U};
     for (const VtgTopology topology : topologies) {
-        for (const u32 count : counts) {
-            for (const u32 instances : instance_counts) {
-                for (const u32 capacity : capacities) {
-                    for (const u32 mask : masks) {
-                        const u32 indices_per_primitive = topology == VtgTopology::Points ? 1 : 3;
-                        const u32 first = 17;
-                        const u32 base_instance = 5;
-                        u32* const a = args.Words();
+        for (const uint32_t count : counts) {
+            for (const uint32_t instances : instance_counts) {
+                for (const uint32_t capacity : capacities) {
+                    for (const uint32_t mask : masks) {
+                        const uint32_t indices_per_primitive = topology == VtgTopology::Points ? 1 : 3;
+                        const uint32_t first = 17;
+                        const uint32_t base_instance = 5;
+                        uint32_t* const a = args.Words();
                         std::fill_n(a, ARGS_WORD, SENTINEL);
                         a[ARGS_WORD] = count;
                         a[ARGS_WORD + 1] = instances;
@@ -156,7 +156,7 @@ int main(int argc, char** argv) {
 
                         const std::array buffers{args.Descriptor(), info.Descriptor(),
                                                  commands.Descriptor(), feedback.Descriptor()};
-                        const std::array parameters{ARGS_WORD, static_cast<u32>(topology), capacity,
+                        const std::array parameters{ARGS_WORD, static_cast<uint32_t>(topology), capacity,
                                                     indices_per_primitive, mask};
                         scheduler.Record(
                             [&pass, buffers, parameters](Vulkan::vk::CommandBuffer cmdbuf) {
@@ -167,13 +167,13 @@ int main(int argc, char** argv) {
                         commands.buffer.Invalidate();
                         feedback.buffer.Invalidate();
 
-                        const u32 per_instance = Shader::VtgPrimitiveCount(topology, count);
-                        const u32 masked = instances & mask;
-                        const u32 drawn = count == 0 ? 0 : std::min(masked, capacity / count);
-                        const u32 vertices = count * drawn;
-                        const u32 primitives = per_instance * drawn;
-                        const u32* const i = info.Words();
-                        const u32* const c = commands.Words();
+                        const uint32_t per_instance = Shader::VtgPrimitiveCount(topology, count);
+                        const uint32_t masked = instances & mask;
+                        const uint32_t drawn = count == 0 ? 0 : std::min(masked, capacity / count);
+                        const uint32_t vertices = count * drawn;
+                        const uint32_t primitives = per_instance * drawn;
+                        const uint32_t* const i = info.Words();
+                        const uint32_t* const c = commands.Words();
                         const auto check = [&](bool ok, const char* message) {
                             Check(ok, message, topology, count, instances, capacity, mask);
                         };
@@ -183,7 +183,7 @@ int main(int argc, char** argv) {
                         check(i[Info::BASE_INSTANCE] == base_instance, "base instance");
                         check(i[Info::PRIMITIVE_COUNT] == per_instance, "primitives per instance");
                         bool untouched = true;
-                        for (u32 word = 0; word < Info::NUM_WORDS; ++word) {
+                        for (uint32_t word = 0; word < Info::NUM_WORDS; ++word) {
                             if (word != Info::VERTEX_COUNT && word != Info::INSTANCE_COUNT &&
                                 word != Info::BASE_VERTEX && word != Info::BASE_INSTANCE &&
                                 word != Info::PRIMITIVE_COUNT) {
@@ -193,7 +193,7 @@ int main(int argc, char** argv) {
                         check(untouched, "other draw information is kept");
                         check(vertices <= capacity && primitives <= capacity,
                               "the draw fits the capacity");
-                        const u32 vertex_groups =
+                        const uint32_t vertex_groups =
                             primitives == 0 ? 0 : (vertices + VTG_LOCAL_SIZE - 1) / VTG_LOCAL_SIZE;
                         check(c[0] == vertex_groups && c[1] == 1 && c[2] == 1, "vertex dispatch");
                         check(c[3] == (primitives + VTG_LOCAL_SIZE - 1) / VTG_LOCAL_SIZE &&
@@ -213,7 +213,7 @@ int main(int argc, char** argv) {
     }
     // A request whose vertex total overflows reports the largest value
     {
-        u32* const a = args.Words();
+        uint32_t* const a = args.Words();
         a[ARGS_WORD] = 0x10000;
         a[ARGS_WORD + 1] = 0x10000;
         a[ARGS_WORD + 2] = 0;
@@ -224,7 +224,7 @@ int main(int argc, char** argv) {
         feedback.buffer.Flush();
         const std::array buffers{args.Descriptor(), info.Descriptor(), commands.Descriptor(),
                                  feedback.Descriptor()};
-        const std::array parameters{ARGS_WORD, static_cast<u32>(VtgTopology::Points), 1024U, 1U,
+        const std::array parameters{ARGS_WORD, static_cast<uint32_t>(VtgTopology::Points), 1024U, 1U,
                                     0xFFFFFFFFU};
         scheduler.Record([&pass, buffers, parameters](Vulkan::vk::CommandBuffer cmdbuf) {
             pass.Record(cmdbuf, buffers, parameters);

@@ -5,7 +5,8 @@
 #include <memory>
 
 #include "yuzu_common/assert_format.h"
-#include "yuzu_common/common_types.h"
+#include <array>
+#include <cstdint>
 #include "yuzu_common/logging/log.h"
 #include "common/uuid.h"
 #include "yuzu_common/fs/fs_util.h"
@@ -25,7 +26,7 @@ bool ShouldSaveDataBeAutomaticallyCreated(SaveDataSpaceId space, const SaveDataA
 }
 
 std::string GetFutureSaveDataPath(SaveDataSpaceId space_id, SaveDataType type, uint64_t title_id,
-                                  u128 user_id) {
+                                  UserId user_id) {
     // Only detect nand user saves.
     const auto space_id_path = [space_id]() -> std::string_view {
         switch (space_id) {
@@ -73,13 +74,13 @@ SaveDataFactory::~SaveDataFactory() = default;
 
 VirtualDir SaveDataFactory::Create(SaveDataSpaceId space, const SaveDataAttribute& meta) const
 {
-    const std::string save_directory = GetFullPath(program_id, dir, space, meta.type, meta.program_id, u128{meta.user_id[0], meta.user_id[1]}, meta.system_save_data_id);
+    const std::string save_directory = GetFullPath(program_id, dir, space, meta.type, meta.program_id, UserId{meta.user_id[0], meta.user_id[1]}, meta.system_save_data_id);
     return dir->CreateDirectoryRelative(save_directory);
 }
 
 VirtualDir SaveDataFactory::Open(SaveDataSpaceId space, const SaveDataAttribute& meta) const
 {
-    const std::string save_directory = GetFullPath(program_id, dir, space, meta.type, meta.program_id, u128{meta.user_id[0], meta.user_id[1]}, meta.system_save_data_id);
+    const std::string save_directory = GetFullPath(program_id, dir, space, meta.type, meta.program_id, UserId{meta.user_id[0], meta.user_id[1]}, meta.system_save_data_id);
     VirtualDir out = dir->GetDirectoryRelative(save_directory);
 
     if (out == nullptr && (ShouldSaveDataBeAutomaticallyCreated(space, meta) && auto_create))
@@ -111,12 +112,12 @@ std::string SaveDataFactory::GetSaveDataSpaceIdPath(SaveDataSpaceId space)
     case SaveDataSpaceId::Temporary:
         return "/temp/";
     default:
-        ASSERT_MSG(false, "Unrecognized SaveDataSpaceId: {:02X}", static_cast<u8>(space));
+        ASSERT_MSG(false, "Unrecognized SaveDataSpaceId: {:02X}", static_cast<uint8_t>(space));
         return "/unrecognized/"; ///< To prevent corruption when ignoring asserts.
     }
 }
 
-std::string SaveDataFactory::GetFullPath(ProgramId program_id, VirtualDir dir, SaveDataSpaceId space, SaveDataType type, uint64_t title_id, u128 user_id, uint64_t save_id)
+std::string SaveDataFactory::GetFullPath(ProgramId program_id, VirtualDir dir, SaveDataSpaceId space, SaveDataType type, uint64_t title_id, UserId user_id, uint64_t save_id)
 {
     // According to switchbrew, if a save is of type SaveData and the title id field is 0, it should
     // be interpreted as the title id of the current process. Games open their cache storage the
@@ -154,12 +155,12 @@ std::string SaveDataFactory::GetFullPath(ProgramId program_id, VirtualDir dir, S
     case SaveDataType::Cache:
         return fmt::format("{}save/cache/{:016X}", out, title_id);
     default:
-        ASSERT_MSG(false, "Unrecognized SaveDataType: {:02X}", static_cast<u8>(type));
-        return fmt::format("{}save/unknown_{:X}/{:016X}", out, static_cast<u8>(type), title_id);
+        ASSERT_MSG(false, "Unrecognized SaveDataType: {:02X}", static_cast<uint8_t>(type));
+        return fmt::format("{}save/unknown_{:X}/{:016X}", out, static_cast<uint8_t>(type), title_id);
     }
 }
 
-std::string SaveDataFactory::GetUserGameSaveDataRoot(u128 user_id, bool future)
+std::string SaveDataFactory::GetUserGameSaveDataRoot(UserId user_id, bool future)
 {
     if (future)
     {
@@ -170,7 +171,7 @@ std::string SaveDataFactory::GetUserGameSaveDataRoot(u128 user_id, bool future)
     return fmt::format("/user/save/{:016X}/{:016X}{:016X}", 0, user_id[1], user_id[0]);
 }
 
-SaveDataSize SaveDataFactory::ReadSaveDataSize(SaveDataType type, uint64_t title_id, u128 user_id) const
+SaveDataSize SaveDataFactory::ReadSaveDataSize(SaveDataType type, uint64_t title_id, UserId user_id) const
 {
     const std::string path = GetFullPath(program_id, dir, SaveDataSpaceId::User, type, title_id, user_id, 0);
     const VirtualDir relative_dir = GetOrCreateDirectoryRelative(dir, path);
@@ -189,7 +190,7 @@ SaveDataSize SaveDataFactory::ReadSaveDataSize(SaveDataType type, uint64_t title
     return out;
 }
 
-void SaveDataFactory::WriteSaveDataSize(SaveDataType type, uint64_t title_id, u128 user_id, SaveDataSize new_value) const
+void SaveDataFactory::WriteSaveDataSize(SaveDataType type, uint64_t title_id, UserId user_id, SaveDataSize new_value) const
 {
     const std::string path = GetFullPath(program_id, dir, SaveDataSpaceId::User, type, title_id, user_id, 0);
     const VirtualDir relative_dir = GetOrCreateDirectoryRelative(dir, path);

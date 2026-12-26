@@ -56,43 +56,43 @@ public:
         stage = stage_;
         start_address = 0;
     }
-    u64 ReadInstruction(u32) override {
+    uint64_t ReadInstruction(uint32_t) override {
         return 0;
     }
-    u32 ReadCbufValue(u32, u32) override {
+    uint32_t ReadCbufValue(uint32_t, uint32_t) override {
         return 0;
     }
-    Shader::TextureType ReadTextureType(u32) override {
+    Shader::TextureType ReadTextureType(uint32_t) override {
         return Shader::TextureType::Color2D;
     }
-    Shader::TexturePixelFormat ReadTexturePixelFormat(u32) override {
+    Shader::TexturePixelFormat ReadTexturePixelFormat(uint32_t) override {
         return {};
     }
-    bool IsTexturePixelFormatInteger(u32) override {
+    bool IsTexturePixelFormatInteger(uint32_t) override {
         return false;
     }
-    u32 ReadViewportTransformState() override {
+    uint32_t ReadViewportTransformState() override {
         return 0;
     }
-    u32 TextureBoundBuffer() const override {
+    uint32_t TextureBoundBuffer() const override {
         return 0;
     }
-    u32 LocalMemorySize() const override {
+    uint32_t LocalMemorySize() const override {
         return 0;
     }
-    u32 SharedMemorySize() const override {
+    uint32_t SharedMemorySize() const override {
         return 0;
     }
-    std::array<u32, 3> WorkgroupSize() const override {
+    std::array<uint32_t, 3> WorkgroupSize() const override {
         return {64, 1, 1};
     }
     bool HasHLEMacroState() const override {
         return false;
     }
-    std::optional<Shader::ReplaceConstant> GetReplaceConstBuffer(u32, u32) override {
+    std::optional<Shader::ReplaceConstant> GetReplaceConstBuffer(uint32_t, uint32_t) override {
         return std::nullopt;
     }
-    void Dump(u64, u64) override {}
+    void Dump(uint64_t, uint64_t) override {}
 };
 
 size_t CountOpcode(const Shader::IR::Program& program, Shader::IR::Opcode op) {
@@ -186,17 +186,17 @@ void TestDominatorTreeGeneration() {
 // Random control flow shared by the dominator tree and SSA tests
 // -----------------------------------------------------------------------------
 struct Random {
-    u32 state;
+    uint32_t state;
 
-    explicit Random(u32 seed) : state{seed * 2654435761u + 1u} {}
+    explicit Random(uint32_t seed) : state{seed * 2654435761u + 1u} {}
 
-    u32 Next() {
+    uint32_t Next() {
         state ^= state << 13;
         state ^= state >> 17;
         state ^= state << 5;
         return state;
     }
-    u32 Below(u32 limit) {
+    uint32_t Below(uint32_t limit) {
         return (Next() >> 8) % limit;
     }
 };
@@ -205,28 +205,28 @@ struct RandomFlow {
     Shader::ObjectPool<Shader::IR::Inst> inst_pool;
     Shader::ObjectPool<Shader::IR::Block> block_pool;
     Shader::IR::Program program;
-    std::vector<std::vector<u32>> successors;
+    std::vector<std::vector<uint32_t>> successors;
 
     // Any block may branch to any other one but the entry: loops, irreducible flow and blocks
     // nothing reaches (which still are predecessors of the ones they branch to).
     explicit RandomFlow(Random& random) {
         program.stage = Shader::Stage::Compute;
-        const u32 count{3u + random.Below(12u)};
-        for (u32 i = 0; i < count; ++i) {
+        const uint32_t count{3u + random.Below(12u)};
+        for (uint32_t i = 0; i < count; ++i) {
             program.blocks.push_back(block_pool.Create(inst_pool));
             program.blocks.back()->SetOrder(i);
         }
         successors.resize(count);
-        for (u32 i = 0; i + 1u < count; ++i) {
-            const u32 first{random.Below(3u) == 0u ? 1u + random.Below(count - 1u) : i + 1u};
+        for (uint32_t i = 0; i + 1u < count; ++i) {
+            const uint32_t first{random.Below(3u) == 0u ? 1u + random.Below(count - 1u) : i + 1u};
             successors[i].push_back(first);
-            const u32 second{1u + random.Below(count - 1u)};
+            const uint32_t second{1u + random.Below(count - 1u)};
             if (random.Below(3u) != 0u && second != first) {
                 successors[i].push_back(second);
             }
         }
-        for (u32 i = 0; i < count; ++i) {
-            for (const u32 next : successors[i]) {
+        for (uint32_t i = 0; i < count; ++i) {
+            for (const uint32_t next : successors[i]) {
                 program.blocks[i]->AddBranch(program.blocks[next]);
             }
         }
@@ -258,17 +258,17 @@ struct RandomFlow {
     }
 
     // Blocks the entry reaches without going through `removed`
-    std::vector<bool> Reachable(u32 removed) const {
+    std::vector<bool> Reachable(uint32_t removed) const {
         std::vector<bool> seen(successors.size());
-        std::vector<u32> work;
+        std::vector<uint32_t> work;
         if (removed != 0u) {
             work.push_back(0u);
             seen[0] = true;
         }
         while (!work.empty()) {
-            const u32 block{work.back()};
+            const uint32_t block{work.back()};
             work.pop_back();
-            for (const u32 next : successors[block]) {
+            for (const uint32_t next : successors[block]) {
                 if (next != removed && !seen[next]) {
                     seen[next] = true;
                     work.push_back(next);
@@ -280,7 +280,7 @@ struct RandomFlow {
 };
 
 void TestDominatorTreeAgainstBruteForce() {
-    for (u32 seed = 0; seed < 400; ++seed) {
+    for (uint32_t seed = 0; seed < 400; ++seed) {
         for (const bool use_syntax_list : {false, true}) {
             Random random{seed};
             RandomFlow flow{random};
@@ -288,7 +288,7 @@ void TestDominatorTreeAgainstBruteForce() {
                 flow.AddSyntaxList();
             }
             const Shader::IR::DominatorTree& tree{Shader::IR::GetDominatorTree(flow.program)};
-            const u32 count{static_cast<u32>(flow.successors.size())};
+            const uint32_t count{static_cast<uint32_t>(flow.successors.size())};
             const std::vector<bool> reachable{flow.Reachable(~0u)};
             const std::string label{"random flow " + std::to_string(seed) +
                                     (use_syntax_list ? " (syntax list): " : " (post order): ")};
@@ -301,10 +301,10 @@ void TestDominatorTreeAgainstBruteForce() {
             }
             // GetOrder() is the block's index in program.blocks
             bool same{true};
-            for (u32 dominator = 0; dominator < count; ++dominator) {
+            for (uint32_t dominator = 0; dominator < count; ++dominator) {
                 const std::vector<bool> without{flow.Reachable(dominator)};
-                for (u32 i = 0; i < tree.rpo_blocks.size(); ++i) {
-                    u32 walk{i};
+                for (uint32_t i = 0; i < tree.rpo_blocks.size(); ++i) {
+                    uint32_t walk{i};
                     bool in_chain{tree.rpo_blocks[walk]->GetOrder() == dominator};
                     while (walk != 0u && !in_chain) {
                         walk = tree.idom[walk];
@@ -316,9 +316,9 @@ void TestDominatorTreeAgainstBruteForce() {
             Check(same, (label + "dominators match the brute force ones").c_str());
 
             size_t num_children{};
-            bool children_match{tree.roots == std::vector<u32>{0u}};
-            for (u32 i = 0; i < tree.rpo_blocks.size(); ++i) {
-                for (u32 c = tree.dom_child_offsets[i]; c < tree.dom_child_offsets[i + 1u]; ++c) {
+            bool children_match{tree.roots == std::vector<uint32_t>{0u}};
+            for (uint32_t i = 0; i < tree.rpo_blocks.size(); ++i) {
+                for (uint32_t c = tree.dom_child_offsets[i]; c < tree.dom_child_offsets[i + 1u]; ++c) {
                     children_match &= tree.idom[tree.dom_child_indices[c]] == i;
                     ++num_children;
                 }
@@ -331,12 +331,12 @@ void TestDominatorTreeAgainstBruteForce() {
 
 // Past the size the arrays shared between programs are kept at
 void TestDominatorTreeOfLongProgram() {
-    for (const u32 count : {20000u, 3u, 20000u}) {
+    for (const uint32_t count : {20000u, 3u, 20000u}) {
         Shader::ObjectPool<Shader::IR::Inst> inst_pool;
         Shader::ObjectPool<Shader::IR::Block> block_pool;
         Shader::IR::Program program;
         program.stage = Shader::Stage::Compute;
-        for (u32 i = 0; i < count; ++i) {
+        for (uint32_t i = 0; i < count; ++i) {
             program.blocks.push_back(block_pool.Create(inst_pool));
             Shader::IR::AbstractSyntaxNode& node{program.syntax_list.emplace_back()};
             node.type = Shader::IR::AbstractSyntaxNode::Type::Block;
@@ -344,7 +344,7 @@ void TestDominatorTreeOfLongProgram() {
         }
         const Shader::IR::DominatorTree& tree{Shader::IR::GetDominatorTree(program)};
         bool is_chain{tree.idom.size() == count};
-        for (u32 i = 1; is_chain && i < count; ++i) {
+        for (uint32_t i = 1; is_chain && i < count; ++i) {
             is_chain = tree.idom[i] == i - 1u && tree.rpo_blocks[i] == program.blocks[i];
         }
         Check(is_chain, "each block of a long program is dominated by the previous one");
@@ -356,20 +356,20 @@ void TestDominatorTreeOfLongProgram() {
 // rewrite (register state) as well as after it (phis), and records its storage writes.
 // -----------------------------------------------------------------------------
 struct StorageWrite {
-    u32 offset;
-    u32 width;
-    u32 value;
+    uint32_t offset;
+    uint32_t width;
+    uint32_t value;
 
     bool operator==(const StorageWrite&) const = default;
 };
 
 class Interpreter {
 public:
-    explicit Interpreter(std::function<u32(u32)> read_cbuf_) : read_cbuf{std::move(read_cbuf_)} {}
+    explicit Interpreter(std::function<uint32_t(uint32_t)> read_cbuf_) : read_cbuf{std::move(read_cbuf_)} {}
 
     void Run(const Shader::IR::Block* block) {
         // Phis read their operands together, before any of them changes
-        std::vector<std::pair<const Shader::IR::Inst*, u32>> phis;
+        std::vector<std::pair<const Shader::IR::Inst*, uint32_t>> phis;
         for (const Shader::IR::Inst& inst : block->Instructions()) {
             if (inst.GetOpcode() != Shader::IR::Opcode::Phi) {
                 continue;
@@ -385,7 +385,7 @@ public:
                 throw std::logic_error("phi without an operand for the edge taken");
             }
         }
-        for (const std::pair<const Shader::IR::Inst*, u32>& phi : phis) {
+        for (const std::pair<const Shader::IR::Inst*, uint32_t>& phi : phis) {
             values[phi.first] = phi.second;
         }
         for (const Shader::IR::Inst& inst : block->Instructions()) {
@@ -397,10 +397,10 @@ public:
     std::vector<StorageWrite> writes;
 
 private:
-    u32 Read(const Shader::IR::Value& raw) const {
+    uint32_t Read(const Shader::IR::Value& raw) const {
         const Shader::IR::Value value{raw.Resolve()};
         if (value.IsImmediate()) {
-            return value.Type() == Shader::IR::Type::U1 ? static_cast<u32>(value.U1())
+            return value.Type() == Shader::IR::Type::U1 ? static_cast<uint32_t>(value.U1())
                                                         : value.U32();
         }
         return values.at(value.Inst());
@@ -423,16 +423,16 @@ private:
             values[&inst] = 0xDEADu;
             break;
         case Opcode::SetRegister:
-            state[{op, static_cast<u32>(inst.Arg(0).Reg())}] = arg(1);
+            state[{op, static_cast<uint32_t>(inst.Arg(0).Reg())}] = arg(1);
             break;
         case Opcode::GetRegister:
-            values[&inst] = state.at({Opcode::SetRegister, static_cast<u32>(inst.Arg(0).Reg())});
+            values[&inst] = state.at({Opcode::SetRegister, static_cast<uint32_t>(inst.Arg(0).Reg())});
             break;
         case Opcode::SetPred:
-            state[{op, static_cast<u32>(inst.Arg(0).Pred())}] = arg(1);
+            state[{op, static_cast<uint32_t>(inst.Arg(0).Pred())}] = arg(1);
             break;
         case Opcode::GetPred:
-            values[&inst] = state.at({Opcode::SetPred, static_cast<u32>(inst.Arg(0).Pred())});
+            values[&inst] = state.at({Opcode::SetPred, static_cast<uint32_t>(inst.Arg(0).Pred())});
             break;
         case Opcode::SetGotoVariable:
             state[{op, arg(0)}] = arg(1);
@@ -469,7 +469,7 @@ private:
             values[&inst] = arg(0) != 0u ? arg(1) : arg(2);
             break;
         case Opcode::ULessThan:
-            values[&inst] = static_cast<u32>(arg(0) < arg(1));
+            values[&inst] = static_cast<uint32_t>(arg(0) < arg(1));
             break;
         case Opcode::IAdd32:
             values[&inst] = arg(0) + arg(1);
@@ -498,7 +498,7 @@ private:
             values[&inst] = std::max(std::min(arg(0), arg(2)), arg(1));
             break;
         case Opcode::BitFieldUExtract:
-            values[&inst] = static_cast<u32>((u64{arg(0)} >> arg(1)) & ((u64{1} << arg(2)) - 1u));
+            values[&inst] = static_cast<uint32_t>((uint64_t{arg(0)} >> arg(1)) & ((uint64_t{1} << arg(2)) - 1u));
             break;
         case Opcode::WriteStorageU8:
             writes.push_back({arg(1), 1u, arg(2)});
@@ -520,9 +520,9 @@ private:
         }
     }
 
-    std::function<u32(u32)> read_cbuf;
-    std::map<const Shader::IR::Inst*, u32> values;
-    std::map<std::pair<Shader::IR::Opcode, u32>, u32> state;
+    std::function<uint32_t(uint32_t)> read_cbuf;
+    std::map<const Shader::IR::Inst*, uint32_t> values;
+    std::map<std::pair<Shader::IR::Opcode, uint32_t>, uint32_t> state;
     const Shader::IR::Block* previous{};
 };
 
@@ -598,9 +598,9 @@ void TestSsaRewriteParity() {
 
 // One variable of each kind the pass keeps in its tables, then as many goto variables as asked for.
 // Goto ids are neither dense nor met in increasing order.
-constexpr u32 kNumVariableKinds{12};
+constexpr uint32_t kNumVariableKinds{12};
 
-void SetVariable(Shader::IR::IREmitter& ir, u32 variable, u32 value) {
+void SetVariable(Shader::IR::IREmitter& ir, uint32_t variable, uint32_t value) {
     const Shader::IR::U1 bit{ir.Imm1((value & 1u) != 0u)};
     switch (variable) {
     case 0:
@@ -632,7 +632,7 @@ void SetVariable(Shader::IR::IREmitter& ir, u32 variable, u32 value) {
     }
 }
 
-Shader::IR::U32 GetVariable(Shader::IR::IREmitter& ir, u32 variable) {
+Shader::IR::U32 GetVariable(Shader::IR::IREmitter& ir, uint32_t variable) {
     const auto word = [&](const Shader::IR::U1& bit) {
         return Shader::IR::U32{ir.Select(bit, ir.Imm32(1u), ir.Imm32(0u))};
     };
@@ -666,17 +666,17 @@ Shader::IR::U32 GetVariable(Shader::IR::IREmitter& ir, u32 variable) {
     }
 }
 
-std::vector<StorageWrite> RunRandomPath(const RandomFlow& flow, u32 path_seed) {
+std::vector<StorageWrite> RunRandomPath(const RandomFlow& flow, uint32_t path_seed) {
     Random random{path_seed};
-    Interpreter interpreter{[](u32) { return 0u; }};
-    u32 block{0u};
-    for (u32 step = 0; step < 64u; ++step) {
+    Interpreter interpreter{[](uint32_t) { return 0u; }};
+    uint32_t block{0u};
+    for (uint32_t step = 0; step < 64u; ++step) {
         interpreter.Run(flow.program.blocks[block]);
-        const std::vector<u32>& next{flow.successors[block]};
+        const std::vector<uint32_t>& next{flow.successors[block]};
         if (next.empty()) {
             break;
         }
-        block = next[random.Below(static_cast<u32>(next.size()))];
+        block = next[random.Below(static_cast<uint32_t>(next.size()))];
     }
     return interpreter.writes;
 }
@@ -692,33 +692,33 @@ std::vector<bool> LoopBackBlocks(const RandomFlow& flow) {
     }
     std::vector<bool> loops_back(count);
     for (size_t i = 0; i < count; ++i) {
-        for (const u32 next : flow.successors[i]) {
+        for (const uint32_t next : flow.successors[i]) {
             loops_back[i] = loops_back[i] || visit_order[next] < visit_order[i];
         }
     }
     return loops_back;
 }
 
-void TestSsaRewriteAgainstRegisters(u32 num_seeds, u32 num_variables, u32 max_operations) {
-    constexpr u32 num_paths{8};
+void TestSsaRewriteAgainstRegisters(uint32_t num_seeds, uint32_t num_variables, uint32_t max_operations) {
+    constexpr uint32_t num_paths{8};
     size_t num_phis{};
     size_t num_loops{};
     size_t num_unreachable_predecessors{};
-    for (u32 seed = 0; seed < num_seeds; ++seed) {
+    for (uint32_t seed = 0; seed < num_seeds; ++seed) {
         Random random{seed};
         RandomFlow flow{random};
         const std::vector<bool> loops_back{LoopBackBlocks(flow)};
-        for (u32 i = 0; i < flow.program.blocks.size(); ++i) {
+        for (uint32_t i = 0; i < flow.program.blocks.size(); ++i) {
             Shader::IR::Block& block{*flow.program.blocks[i]};
             Shader::IR::IREmitter ir{block};
             if (i == 0u) {
-                for (u32 variable = 0; variable < num_variables; ++variable) {
+                for (uint32_t variable = 0; variable < num_variables; ++variable) {
                     SetVariable(ir, variable, random.Next());
                 }
             }
-            const u32 num_operations{random.Below(max_operations)};
-            for (u32 operation = 0; operation < num_operations; ++operation) {
-                const u32 variable{random.Below(num_variables)};
+            const uint32_t num_operations{random.Below(max_operations)};
+            for (uint32_t operation = 0; operation < num_operations; ++operation) {
+                const uint32_t variable{random.Below(num_variables)};
                 if (random.Below(2u) == 0u) {
                     SetVariable(ir, variable, random.Next());
                 } else {
@@ -728,14 +728,14 @@ void TestSsaRewriteAgainstRegisters(u32 num_seeds, u32 num_variables, u32 max_op
             }
         }
         const std::vector<bool> reachable{flow.Reachable(~0u)};
-        for (u32 i = 0; i < flow.successors.size(); ++i) {
+        for (uint32_t i = 0; i < flow.successors.size(); ++i) {
             num_loops += reachable[i] && loops_back[i];
-            for (const u32 next : flow.successors[i]) {
+            for (const uint32_t next : flow.successors[i]) {
                 num_unreachable_predecessors += !reachable[i] && reachable[next];
             }
         }
         std::vector<std::vector<StorageWrite>> expected;
-        for (u32 path = 0; path < num_paths; ++path) {
+        for (uint32_t path = 0; path < num_paths; ++path) {
             expected.push_back(RunRandomPath(flow, path));
         }
         // Leaves another numbering in the blocks, as an earlier analysis would
@@ -746,7 +746,7 @@ void TestSsaRewriteAgainstRegisters(u32 num_seeds, u32 num_variables, u32 max_op
             Shader::Optimization::SsaRewritePass(flow.program);
             Shader::Optimization::DeadCodeEliminationPass(flow.program);
             num_phis += CountOpcode(flow.program, Shader::IR::Opcode::Phi);
-            for (u32 path = 0; path < num_paths; ++path) {
+            for (uint32_t path = 0; path < num_paths; ++path) {
                 Check(RunRandomPath(flow, path) == expected[path],
                       (label + ": SSA form stores the values of the registers").c_str());
             }
@@ -766,7 +766,7 @@ void TestSsaRewriteLoopEndWrites() {
     Shader::ObjectPool<Shader::IR::Block> block_pool;
     Shader::IR::Program program;
     program.stage = Shader::Stage::Compute;
-    for (u32 i = 0; i < 4u; ++i) {
+    for (uint32_t i = 0; i < 4u; ++i) {
         program.blocks.push_back(block_pool.Create(inst_pool));
         program.blocks.back()->SetOrder(i);
     }
@@ -797,8 +797,8 @@ void TestSsaRewriteLoopEndWrites() {
     }
     Shader::Optimization::SsaRewritePass(program);
     Shader::Optimization::DeadCodeEliminationPass(program);
-    Interpreter interpreter{[](u32) { return 77u; }};
-    for (const u32 block : {0u, 1u, 2u, 1u, 2u, 1u, 2u, 3u}) {
+    Interpreter interpreter{[](uint32_t) { return 77u; }};
+    for (const uint32_t block : {0u, 1u, 2u, 1u, 2u, 1u, 2u, 3u}) {
         interpreter.Run(program.blocks[block]);
     }
     const std::vector<StorageWrite> expected{{0u, 4u, 0u},  {4u, 4u, 77u}, {0u, 4u, 1u},
@@ -814,7 +814,7 @@ void TestSsaRewriteNestedLoops() {
     Shader::ObjectPool<Shader::IR::Block> block_pool;
     Shader::IR::Program program;
     program.stage = Shader::Stage::Compute;
-    for (u32 i = 0; i < 4u; ++i) {
+    for (uint32_t i = 0; i < 4u; ++i) {
         program.blocks.push_back(block_pool.Create(inst_pool));
     }
     Shader::IR::Block* const entry{program.blocks[0]};
@@ -846,7 +846,7 @@ void TestSsaRewriteGotoOrder() {
         Shader::ObjectPool<Shader::IR::Block> block_pool;
         Shader::IR::Program program;
         program.stage = Shader::Stage::Compute;
-        for (u32 i = 0; i < 5u; ++i) {
+        for (uint32_t i = 0; i < 5u; ++i) {
             program.blocks.push_back(block_pool.Create(inst_pool));
         }
         Shader::IR::Block* const entry{program.blocks[0]};
@@ -867,7 +867,7 @@ void TestSsaRewriteGotoOrder() {
             ir.SetGotoVariable(reversed ? 2u : 9u, ir.Imm1(!reversed));
         }
         Shader::IR::IREmitter inner_ir{*inner};
-        for (const u32 id : {9u, 2u}) {
+        for (const uint32_t id : {9u, 2u}) {
             EmitWriteStorage32(
                 *inner, inner_ir.Imm32(0u), inner_ir.Imm32(id * 4u),
                 Shader::IR::U32{inner_ir.Select(inner_ir.GetGotoVariable(id), inner_ir.Imm32(1u),
@@ -901,7 +901,7 @@ void TestSsaRewriteGotoOrder() {
 struct InstSnapshot {
     const Shader::IR::Inst* inst;
     Shader::IR::Opcode opcode;
-    u32 flags;
+    uint32_t flags;
     std::vector<Shader::IR::Value> args;
 
     bool operator==(const InstSnapshot&) const = default;
@@ -912,7 +912,7 @@ std::vector<InstSnapshot> Snapshot(const Shader::IR::Program& program) {
     for (const Shader::IR::Block* const block : program.post_order_blocks) {
         for (const Shader::IR::Inst& inst : block->Instructions()) {
             InstSnapshot& entry{snapshot.emplace_back(
-                InstSnapshot{&inst, inst.GetOpcode(), inst.Flags<u32>(), {}})};
+                InstSnapshot{&inst, inst.GetOpcode(), inst.Flags<uint32_t>(), {}})};
             for (size_t i = 0; i < inst.NumArgs(); ++i) {
                 entry.args.push_back(inst.Arg(i));
             }
@@ -924,7 +924,7 @@ std::vector<InstSnapshot> Snapshot(const Shader::IR::Program& program) {
 void CheckGeneration(Shader::IR::Program& program, bool expect_mutation, const char* label,
                      const std::function<void()>& pass) {
     const std::vector<InstSnapshot> before{Snapshot(program)};
-    const u64 generation{program.ir_generation};
+    const uint64_t generation{program.ir_generation};
     pass();
     const bool mutated{Snapshot(program) != before};
     Check(mutated == expect_mutation, (std::string{label} + ": pass changes the program").c_str());
@@ -944,7 +944,7 @@ void TestPassesReportMutations() {
         Shader::ObjectPool<Shader::IR::Block> block_pool;
         Shader::IR::Program program;
         program.stage = Shader::Stage::Fragment;
-        for (u32 i = 0; i < 5u; ++i) {
+        for (uint32_t i = 0; i < 5u; ++i) {
             program.blocks.push_back(block_pool.Create(inst_pool));
         }
         Shader::IR::Block* const entry{program.blocks[0]};
@@ -1015,7 +1015,7 @@ void TestPassesReportMutations() {
                                           ? Shader::IR::U64{ir.PackUint2x32(ir.CompositeConstruct(
                                                 ir.GetCbuf(ir.Imm32(0u), ir.Imm32(0x650u)),
                                                 ir.GetCbuf(ir.Imm32(0u), ir.Imm32(0x654u))))}
-                                          : ir.Imm64(u64{0x1000})};
+                                          : ir.Imm64(uint64_t{0x1000})};
         ir.WriteGlobal32(address, ir.Imm32(1u));
         program.blocks = {b};
         program.post_order_blocks = {b};
@@ -1253,7 +1253,7 @@ struct BoundsFixture {
     }
 };
 
-void CheckRange(const Shader::StorageBufferWriteRange& range, u32 begin, u32 end,
+void CheckRange(const Shader::StorageBufferWriteRange& range, uint32_t begin, uint32_t end,
                 const char* label) {
     Check(range.bounded && range.begin == begin && range.end == end, label);
 }
@@ -1267,7 +1267,7 @@ void TestStorageWriteBoundsPerOpcode() {
         fixture.Write(opcode, make_offset(fixture));
         return fixture.Collect();
     };
-    const auto constant = [&](Opcode opcode, u32 offset) {
+    const auto constant = [&](Opcode opcode, uint32_t offset) {
         return range(opcode, [offset](BoundsFixture& f) { return f.ir.Imm32(offset); });
     };
 
@@ -1312,7 +1312,7 @@ void TestStorageWriteBoundsPerOpcode() {
                32u, 84u, "a select covers both of its values");
 
     // Guest address minus the aligned address of its buffer, both only known when the shader runs
-    const auto rebase = [](u32 mask, u32 base_offset, auto make_index) {
+    const auto rebase = [](uint32_t mask, uint32_t base_offset, auto make_index) {
         return [=](BoundsFixture& f) {
             const U32 address{f.ir.IAdd(f.Unknown(), make_index(f))};
             const U32 base{f.ir.GetCbuf(f.ir.Imm32(0u), f.ir.Imm32(base_offset))};
@@ -1396,11 +1396,11 @@ void TestStorageWriteBoundsPerOpcode() {
     Check(!constant(Opcode::WriteStorage32, 0xFFFFFFFCu).bounded, "an end past 4 GiB is unbounded");
 
     // Long chains stop at the depth limit instead of recursing on
-    for (const u32 length : {8u, 5000u}) {
+    for (const uint32_t length : {8u, 5000u}) {
         const Shader::StorageBufferWriteRange chain{
             range(Opcode::WriteStorage32, [length](BoundsFixture& f) {
                 U32 offset{f.ir.BitwiseAnd(f.Unknown(), f.ir.Imm32(4u))};
-                for (u32 i = 0; i < length; ++i) {
+                for (uint32_t i = 0; i < length; ++i) {
                     offset = U32{f.ir.IAdd(offset, f.ir.Imm32(4u))};
                 }
                 return offset;
@@ -1487,7 +1487,7 @@ void TestStorageWriteBoundsDescriptors() {
         CheckRange(f.Collect(), 12u, 16u, "a buffer is bounded whatever the others are");
     }
     // Descriptors the analysis has to leave alone
-    for (u32 variant = 0; variant < 4u; ++variant) {
+    for (uint32_t variant = 0; variant < 4u; ++variant) {
         BoundsFixture f;
         Shader::StorageBufferDescriptor& desc{f.program.info.storage_buffers_descriptors[0]};
         desc.write_range = {.begin = 0u, .end = 4u, .bounded = true};
@@ -1546,7 +1546,7 @@ void TestStorageWriteBoundsDescriptors() {
 }
 
 // Random offset, `depth` operations deep. Constants are small often enough for bounds to exist.
-Shader::IR::U32 RandomOffset(BoundsFixture& f, Random& random, u32 depth) {
+Shader::IR::U32 RandomOffset(BoundsFixture& f, Random& random, uint32_t depth) {
     using Shader::IR::U32;
     Shader::IR::IREmitter& ir{f.ir};
     if (depth == 0u) {
@@ -1560,7 +1560,7 @@ Shader::IR::U32 RandomOffset(BoundsFixture& f, Random& random, u32 depth) {
     case 10:
     case 11: {
         const U32 base{ir.GetCbuf(ir.Imm32(0u), ir.Imm32(random.Below(4u) * 4u))};
-        const u32 low_bits{random.Below(8u) == 0u ? random.Next() : (1u << random.Below(9u)) - 1u};
+        const uint32_t low_bits{random.Below(8u) == 0u ? random.Next() : (1u << random.Below(9u)) - 1u};
         const U32 index{U32{ir.BitwiseAnd(a, ir.Imm32(random.Below(1024u)))}};
         return U32{
             ir.ISub(U32{ir.IAdd(index, base)}, U32{ir.BitwiseAnd(base, ir.Imm32(~low_bits))})};
@@ -1583,7 +1583,7 @@ Shader::IR::U32 RandomOffset(BoundsFixture& f, Random& random, u32 depth) {
     case 7:
         return ir.UClamp(a, ir.Imm32(random.Below(128u)), ir.Imm32(random.Below(256u)));
     case 8: {
-        const u32 count{random.Below(17u)};
+        const uint32_t count{random.Below(17u)};
         return ir.BitFieldExtract(a, ir.Imm32(random.Below(16u)), ir.Imm32(count), false);
     }
     default:
@@ -1596,29 +1596,29 @@ void TestStorageWriteBoundsAreSound() {
         Shader::IR::Opcode::WriteStorageU8, Shader::IR::Opcode::WriteStorageU16,
         Shader::IR::Opcode::WriteStorage32, Shader::IR::Opcode::WriteStorage64,
         Shader::IR::Opcode::WriteStorage128};
-    u32 num_bounded{};
-    for (u32 seed = 0; seed < 4000; ++seed) {
+    uint32_t num_bounded{};
+    for (uint32_t seed = 0; seed < 4000; ++seed) {
         Random random{seed};
         BoundsFixture fixture;
-        fixture.Write(opcodes[random.Below(static_cast<u32>(opcodes.size()))],
+        fixture.Write(opcodes[random.Below(static_cast<uint32_t>(opcodes.size()))],
                       RandomOffset(fixture, random, 1u + random.Below(4u)));
         const Shader::StorageBufferWriteRange range{fixture.Collect()};
         if (!range.bounded) {
             continue;
         }
         ++num_bounded;
-        for (u32 sample = 0; sample < 64u; ++sample) {
-            std::array<u32, 4> cbuf{};
-            for (u32& word : cbuf) {
-                constexpr std::array<u32, 6> edges{0u,          1u,          31u,
+        for (uint32_t sample = 0; sample < 64u; ++sample) {
+            std::array<uint32_t, 4> cbuf{};
+            for (uint32_t& word : cbuf) {
+                constexpr std::array<uint32_t, 6> edges{0u,          1u,          31u,
                                                    0x7FFFFFFFu, 0x80000000u, 0xFFFFFFFFu};
-                const u32 choice{random.Below(8u)};
+                const uint32_t choice{random.Below(8u)};
                 word = choice < edges.size() ? edges[choice] : random.Next();
             }
-            Interpreter interpreter{[&cbuf](u32 offset) { return cbuf[offset / 4u]; }};
+            Interpreter interpreter{[&cbuf](uint32_t offset) { return cbuf[offset / 4u]; }};
             interpreter.Run(fixture.block);
             const StorageWrite& write{interpreter.writes.at(0)};
-            const u64 begin{write.offset & ~(write.width - 1u)};
+            const uint64_t begin{write.offset & ~(write.width - 1u)};
             if (begin < range.begin || begin + write.width > range.end) {
                 Check(false, ("random offset " + std::to_string(seed) + ": " +
                               std::to_string(write.width) + " bytes at " + std::to_string(begin) +
@@ -1697,10 +1697,10 @@ void TestDifferentialFpSubgroupMemory() {
         Shader::IR::IREmitter ir{*b};
         const Shader::IR::F32 x{
             ir.BitCast<Shader::IR::F32>(ir.GetCbuf(ir.Imm32(0u), ir.Imm32(0u)))};
-        const f32 pos_zero{0.0f};
-        const f32 neg_zero{-0.0f};
-        const f32 qnan1{Common::BitCast<f32>(0x7fc00001u)};
-        const f32 qnan2{Common::BitCast<f32>(0x7fc00002u)};
+        const float pos_zero{0.0f};
+        const float neg_zero{-0.0f};
+        const float qnan1{Common::BitCast<float>(0x7fc00001u)};
+        const float qnan2{Common::BitCast<float>(0x7fc00002u)};
 
         const Shader::IR::F32 z_pos{ir.FPAdd(x, ir.Imm32(pos_zero))};
         const Shader::IR::F32 z_neg{ir.FPAdd(x, ir.Imm32(neg_zero))};
@@ -1799,7 +1799,7 @@ void TestFloatConstantFolding() {
     using Shader::IR::FmzMode;
     using Shader::IR::FpRounding;
     NullEnvironment env{Shader::Stage::Compute};
-    constexpr std::array<u32, 12> operands{
+    constexpr std::array<uint32_t, 12> operands{
         0x00000000u, 0x80000000u, // zeros
         0x00000001u, 0x80000001u, // smallest denormals
         0x007FFFFFu, 0x00800000u, // largest denormal, smallest normal
@@ -1819,11 +1819,11 @@ void TestFloatConstantFolding() {
             control.fmz_mode = fmz_mode;
             const bool foldable{(rounding == FpRounding::DontCare || rounding == FpRounding::RN) &&
                                 (fmz_mode == FmzMode::DontCare || fmz_mode == FmzMode::None)};
-            for (const u32 a : operands) {
-                for (const u32 b : operands) {
+            for (const uint32_t a : operands) {
+                for (const uint32_t b : operands) {
                     for (const bool is_add : {false, true}) {
-                        const f32 lhs{Common::BitCast<f32>(a)};
-                        const f32 rhs{Common::BitCast<f32>(b)};
+                        const float lhs{Common::BitCast<float>(a)};
+                        const float rhs{Common::BitCast<float>(b)};
                         BoundsFixture f;
                         const Shader::IR::F32 result{
                             is_add ? f.ir.FPAdd(f.ir.Imm32(lhs), f.ir.Imm32(rhs), control)
@@ -1832,16 +1832,16 @@ void TestFloatConstantFolding() {
                         Shader::Optimization::ConstantPropagationPass(env, f.program);
                         const Shader::IR::Value value{result.Resolve()};
                         if (foldable) {
-                            const f32 expected{is_add ? lhs + rhs : lhs * rhs};
+                            const float expected{is_add ? lhs + rhs : lhs * rhs};
                             folds_match &=
                                 value.IsImmediate() &&
                                 (std::isnan(expected) ? std::isnan(value.F32())
-                                                      : Common::BitCast<u32>(value.F32()) ==
-                                                            Common::BitCast<u32>(expected));
+                                                      : Common::BitCast<uint32_t>(value.F32()) ==
+                                                            Common::BitCast<uint32_t>(expected));
                         } else {
                             others_kept &= !value.IsImmediate() && value.Inst() == inst &&
-                                           Common::BitCast<u32>(inst->Arg(0).F32()) == a &&
-                                           Common::BitCast<u32>(inst->Arg(1).F32()) == b;
+                                           Common::BitCast<uint32_t>(inst->Arg(0).F32()) == a &&
+                                           Common::BitCast<uint32_t>(inst->Arg(1).F32()) == b;
                         }
                     }
                 }

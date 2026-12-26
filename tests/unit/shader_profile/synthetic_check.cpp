@@ -17,56 +17,56 @@ using namespace VideoCommon::ShaderProfile;
 void Check(bool value){if(!value)throw std::runtime_error("Synthetic first-draw check regression");}
 // A live draw: the constant buffers, texture descriptors and state a synthetic environment's questions read.
 struct Live final : Shader::Environment {
-    u32 local{},bound{2},viewport{1};bool hle{};
-    std::unordered_map<u64,u32> constants;
-    std::unordered_map<u32,Shader::TextureType> types;
-    std::unordered_map<u32,Shader::TexturePixelFormat> formats;
-    std::unordered_map<u64,Shader::ReplaceConstant> replacements;
-    explicit Live(Shader::Stage value,u32 start=0x30){stage=value;start_address=start;}
-    u64 ReadInstruction(u32) override {throw std::runtime_error("Check read instructions");}
-    u32 ReadCbufValue(u32 b,u32 o) override {return constants.at((u64{b}<<32)|o);}
-    u32 ReadCbufSize(u32 b) override {const auto it=constants.find((u64{b}<<32)|UINT32_MAX);return it==constants.end()?256:it->second;}
-    Shader::TextureType ReadTextureType(u32 h) override {return types.at(h);}
-    Shader::TexturePixelFormat ReadTexturePixelFormat(u32 h) override {return formats.at(h);}
-    bool IsTexturePixelFormatInteger(u32 h) override {
+    uint32_t local{},bound{2},viewport{1};bool hle{};
+    std::unordered_map<uint64_t,uint32_t> constants;
+    std::unordered_map<uint32_t,Shader::TextureType> types;
+    std::unordered_map<uint32_t,Shader::TexturePixelFormat> formats;
+    std::unordered_map<uint64_t,Shader::ReplaceConstant> replacements;
+    explicit Live(Shader::Stage value,uint32_t start=0x30){stage=value;start_address=start;}
+    uint64_t ReadInstruction(uint32_t) override {throw std::runtime_error("Check read instructions");}
+    uint32_t ReadCbufValue(uint32_t b,uint32_t o) override {return constants.at((uint64_t{b}<<32)|o);}
+    uint32_t ReadCbufSize(uint32_t b) override {std::unordered_map<uint64_t,uint32_t>::const_iterator it=constants.find((uint64_t{b}<<32)|UINT32_MAX);return it==constants.end()?256:it->second;}
+    Shader::TextureType ReadTextureType(uint32_t h) override {return types.at(h);}
+    Shader::TexturePixelFormat ReadTexturePixelFormat(uint32_t h) override {return formats.at(h);}
+    bool IsTexturePixelFormatInteger(uint32_t h) override {
         return VideoCore::Surface::IsPixelFormatInteger(static_cast<VideoCore::Surface::PixelFormat>(formats.at(h)));
     }
-    u32 ReadViewportTransformState() override {return viewport;}
-    u32 TextureBoundBuffer() const override {return bound;}
-    u32 LocalMemorySize() const override {return local;}
-    u32 SharedMemorySize() const override {return 0;}
-    std::array<u32,3> WorkgroupSize() const override {return {1,1,1};}
+    uint32_t ReadViewportTransformState() override {return viewport;}
+    uint32_t TextureBoundBuffer() const override {return bound;}
+    uint32_t LocalMemorySize() const override {return local;}
+    uint32_t SharedMemorySize() const override {return 0;}
+    std::array<uint32_t,3> WorkgroupSize() const override {return {1,1,1};}
     bool HasHLEMacroState() const override {return hle;}
-    std::optional<Shader::ReplaceConstant> GetReplaceConstBuffer(u32 bank,u32 offset) override {
-        const auto it=replacements.find((u64{bank}<<32)|offset);
+    std::optional<Shader::ReplaceConstant> GetReplaceConstBuffer(uint32_t bank,uint32_t offset) override {
+        std::unordered_map<uint64_t,Shader::ReplaceConstant>::const_iterator it=replacements.find((uint64_t{bank}<<32)|offset);
         return it==replacements.end()?std::nullopt:std::optional{it->second};
     }
-    void Dump(u64,u64) override {}
+    void Dump(uint64_t,uint64_t) override {}
 };
 int main() try {
     using T=Shader::TextureType;using F=Shader::TexturePixelFormat;using K=Shader::TextureQueryKind;
-    constexpr u64 Slot0=(u64{2}<<32)|0x20, Slot1=(u64{2}<<32)|0x28, Constant=(u64{3}<<32)|0x10, Size=(u64{3}<<32)|UINT32_MAX;
+    constexpr uint64_t Slot0=(uint64_t{2}<<32)|0x20, Slot1=(uint64_t{2}<<32)|0x28, Constant=(uint64_t{3}<<32)|0x10, Size=(uint64_t{3}<<32)|UINT32_MAX;
     // As the shader list tool writes them: handles of its own, read from the texture bank's slots.
-    constexpr u32 Generated0=0x00100001, Generated1=0x00200002, Real0=0x00500017, Real1=0x00600021;
-    const std::unordered_map<u64,u32> constants{{Slot0,Generated0},{Slot1,Generated1},{Constant,7},{Size,256},{(u64{2}<<32)|0x30,99}};
-    const std::unordered_map<u32,T> types{{Generated0,T::Color2D},{Generated1,T::ColorArray2D},{0x00300003,T::Color3D}};
-    const std::unordered_map<u32,F> formats{{Generated1,F::D32_FLOAT}};
-    const std::unordered_map<u64,Shader::ReplaceConstant> no_replacements;
+    constexpr uint32_t Generated0=0x00100001, Generated1=0x00200002, Real0=0x00500017, Real1=0x00600021;
+    const std::unordered_map<uint64_t,uint32_t> constants{{Slot0,Generated0},{Slot1,Generated1},{Constant,7},{Size,256},{(uint64_t{2}<<32)|0x30,99}};
+    const std::unordered_map<uint32_t,T> types{{Generated0,T::Color2D},{Generated1,T::ColorArray2D},{0x00300003,T::Color3D}};
+    const std::unordered_map<uint32_t,F> formats{{Generated1,F::D32_FLOAT}};
+    const std::unordered_map<uint64_t,Shader::ReplaceConstant> no_replacements;
     const Live header(Shader::Stage::Fragment);
     const DependencyProof fragment{Shader::Stage::Fragment,0x30,0,0,2,1,{1,1,1},header.SPH(),header.GpPassthroughMask(),types,formats,constants,no_replacements};
-    const auto source=[](u64 key) {
+    const auto source=[](uint64_t key) {
         Shader::TextureHandleSource result{};
-        result.cbuf_index=static_cast<u32>(key>>32);result.cbuf_offset=static_cast<u32>(key);result.count=1;
+        result.cbuf_index=static_cast<uint32_t>(key>>32);result.cbuf_offset=static_cast<uint32_t>(key);result.count=1;
         return result;
     };
     // What the translation asked: the code read one constant and a size; two textures were queried. The third
     // texture slot the environment answers, as the tool answers every slot, was never asked.
     AskedQuestions asked;
     asked.constants={Constant,Size};
-    asked.Texture({source(Slot0),K::Type,Generated0,static_cast<u32>(T::Color2D)});
-    asked.Texture({source(Slot1),K::Type,Generated1,static_cast<u32>(T::ColorArray2D)});
-    asked.Texture({source(Slot1),K::Format,Generated1,static_cast<u32>(F::D32_FLOAT)});
-    asked.Texture({source(Slot1),K::Type,Generated1,static_cast<u32>(T::ColorArray2D)});
+    asked.Texture({source(Slot0),K::Type,Generated0,static_cast<uint32_t>(T::Color2D)});
+    asked.Texture({source(Slot1),K::Type,Generated1,static_cast<uint32_t>(T::ColorArray2D)});
+    asked.Texture({source(Slot1),K::Format,Generated1,static_cast<uint32_t>(F::D32_FLOAT)});
+    asked.Texture({source(Slot1),K::Type,Generated1,static_cast<uint32_t>(T::ColorArray2D)});
     Check(asked.textures.size()==3);
     const auto live=[&](Shader::Stage stage=Shader::Stage::Fragment) {
         Live result(stage);
@@ -86,8 +86,8 @@ int main() try {
     {
         // Matching meaning: the generated handles become the live ones, and only asked questions are answered.
         const auto [answers,why]=answer(fragment,asked,live());
-        Check(answers && answers->constants==std::unordered_map<u64,u32>{{Slot0,Real0},{Slot1,Real1},{Constant,7},{Size,256}} &&
-              answers->texture_types==std::unordered_map<u32,T>{{Real0,T::Color2D},{Real1,T::ColorArray2D}} &&
+        Check(answers && answers->constants==std::unordered_map<uint64_t,uint32_t>{{Slot0,Real0},{Slot1,Real1},{Constant,7},{Size,256}} &&
+              answers->texture_types==std::unordered_map<uint32_t,T>{{Real0,T::Color2D},{Real1,T::ColorArray2D}} &&
               answers->pixel_formats.size()==1 && answers->pixel_formats.at(Real1)==F::D32_FLOAT);
     }
     const auto differs=[&](const DependencyProof& q,const AskedQuestions& questions,Live l,const std::string& expected,bool relocatable=false) {
@@ -120,10 +120,10 @@ int main() try {
     // formats of one texel size and class translate differently.
     changed=live();changed.formats[Real1]=F::A8B8G8R8_UNORM;differs(fragment,asked,changed,"texture format");
     {
-        const std::unordered_map<u32,F> wide{{Generated1,F::R32G32_FLOAT}};
+        const std::unordered_map<uint32_t,F> wide{{Generated1,F::R32G32_FLOAT}};
         const DependencyProof q{Shader::Stage::Fragment,0x30,0,0,2,1,{1,1,1},header.SPH(),header.GpPassthroughMask(),types,wide,constants,no_replacements};
         AskedQuestions format;
-        format.Texture({source(Slot1),K::Format,Generated1,static_cast<u32>(F::R32G32_FLOAT)});
+        format.Texture({source(Slot1),K::Format,Generated1,static_cast<uint32_t>(F::R32G32_FLOAT)});
         changed=live();changed.formats[Real1]=F::R16G16B16A16_FLOAT;differs(q,format,changed,"texture format");
         changed=live();changed.formats[Real1]=F::R32G32_FLOAT;{const auto [a,w]=answer(q,format,changed);Check(a.has_value());}
     }
@@ -150,7 +150,7 @@ int main() try {
     // HLE replacements: a translation for an HLE draw asked about every constant buffer load, ordinary runtime
     // loads included, and was told none is replaced. The live draw must replace none of them.
     {
-        constexpr u64 Load=(u64{1}<<32)|0x40; // A runtime load: neither a constant the code read nor a texture source.
+        constexpr uint64_t Load=(uint64_t{1}<<32)|0x40; // A runtime load: neither a constant the code read nor a texture source.
         AskedQuestions hle=asked;
         hle.hle=true;
         hle.replacements={{Load,std::nullopt},{Slot0,std::nullopt}};

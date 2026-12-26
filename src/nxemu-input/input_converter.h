@@ -4,7 +4,7 @@
 #pragma once
 
 #include "device_interface.h"
-#include "yuzu_common/common_types.h"
+#include <cstdint>
 #include <nxemu-module-spec/input.h>
 
 BatteryStatus TransformToBattery(const CallbackStatus & callback);

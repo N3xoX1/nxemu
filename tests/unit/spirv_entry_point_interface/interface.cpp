@@ -41,58 +41,58 @@ using Shader::Stage;
 using Shader::TextureType;
 
 namespace {
-constexpr u32 SPIRV_1_3 = 0x00010300;
-constexpr u32 SPIRV_1_4 = 0x00010400;
-constexpr u32 SPIRV_1_6 = 0x00010600;
+constexpr uint32_t SPIRV_1_3 = 0x00010300;
+constexpr uint32_t SPIRV_1_4 = 0x00010400;
+constexpr uint32_t SPIRV_1_6 = 0x00010600;
 
 // Texture handles the shaders read, all in the bound constant buffer
-constexpr u32 TEXTURE_HANDLE = 0x10;
-constexpr u32 IMAGE_HANDLE = 0x20;
-constexpr u32 TEXTURE_BUFFER_HANDLE = 0x30;
-constexpr u32 IMAGE_BUFFER_HANDLE = 0x40;
+constexpr uint32_t TEXTURE_HANDLE = 0x10;
+constexpr uint32_t IMAGE_HANDLE = 0x20;
+constexpr uint32_t TEXTURE_BUFFER_HANDLE = 0x30;
+constexpr uint32_t IMAGE_BUFFER_HANDLE = 0x40;
 
 class Environment final : public Shader::Environment {
 public:
     explicit Environment(Stage stage_) {
         stage = stage_;
     }
-    u64 ReadInstruction(u32) override {
+    uint64_t ReadInstruction(uint32_t) override {
         return 0;
     }
-    u32 ReadCbufValue(u32, u32) override {
+    uint32_t ReadCbufValue(uint32_t, uint32_t) override {
         return 0;
     }
-    TextureType ReadTextureType(u32 handle) override {
+    TextureType ReadTextureType(uint32_t handle) override {
         return handle == TEXTURE_BUFFER_HANDLE ? TextureType::Buffer : TextureType::Color2D;
     }
-    Shader::TexturePixelFormat ReadTexturePixelFormat(u32) override {
+    Shader::TexturePixelFormat ReadTexturePixelFormat(uint32_t) override {
         return {};
     }
-    bool IsTexturePixelFormatInteger(u32) override {
+    bool IsTexturePixelFormatInteger(uint32_t) override {
         return false;
     }
-    u32 ReadViewportTransformState() override {
+    uint32_t ReadViewportTransformState() override {
         return 0;
     }
-    u32 TextureBoundBuffer() const override {
+    uint32_t TextureBoundBuffer() const override {
         return 2;
     }
-    u32 LocalMemorySize() const override {
+    uint32_t LocalMemorySize() const override {
         return 0;
     }
-    u32 SharedMemorySize() const override {
+    uint32_t SharedMemorySize() const override {
         return 0;
     }
-    std::array<u32, 3> WorkgroupSize() const override {
+    std::array<uint32_t, 3> WorkgroupSize() const override {
         return {1, 1, 1};
     }
     bool HasHLEMacroState() const override {
         return false;
     }
-    std::optional<Shader::ReplaceConstant> GetReplaceConstBuffer(u32, u32) override {
+    std::optional<Shader::ReplaceConstant> GetReplaceConstBuffer(uint32_t, uint32_t) override {
         return std::nullopt;
     }
-    void Dump(u64, u64) override {}
+    void Dump(uint64_t, uint64_t) override {}
 };
 
 struct Builder {
@@ -128,7 +128,7 @@ struct Case {
     const char* name;
     Build build;
     /// Lowest SPIR-V version the shader can be emitted for
-    u32 min_spirv{SPIRV_1_3};
+    uint32_t min_spirv{SPIRV_1_3};
 };
 
 // Compute shader with shared memory, declared as a plain array
@@ -255,7 +255,7 @@ void VertexIo(Builder& s) {
     IR::Block* const block = s.Begin(Stage::VertexB);
     IR::IREmitter ir{*block};
     ir.Prologue();
-    for (u32 component = 0; component < 4; ++component) {
+    for (uint32_t component = 0; component < 4; ++component) {
         const IR::Attribute position{IR::Attribute::PositionX + component};
         const IR::Attribute generic{IR::Attribute::Generic0X + component};
         ir.SetAttribute(position, ir.Imm32(0.0f), ir.Imm32(0));
@@ -278,7 +278,7 @@ void FragmentIo(Builder& s) {
     IR::Block* const block = s.Begin(Stage::Fragment);
     IR::IREmitter ir{*block};
     ir.Prologue();
-    for (u32 component = 0; component < 4; ++component) {
+    for (uint32_t component = 0; component < 4; ++component) {
         const IR::Attribute generic{IR::Attribute::Generic0X + component};
         ir.SetFragColor(0, component, ir.GetAttribute(generic));
     }
@@ -289,7 +289,7 @@ void FragmentIo(Builder& s) {
     s.program.info.input_attachment_mask = 1;
 }
 
-std::vector<u32> Compile(const Case& test, u32 spirv) {
+std::vector<uint32_t> Compile(const Case& test, uint32_t spirv) {
     Builder s;
     test.build(s);
     // The rescaling words, the render area and input attachments are found by passes the shaders
@@ -311,7 +311,7 @@ std::vector<u32> Compile(const Case& test, u32 spirv) {
     return Shader::Backend::SPIRV::EmitSPIRV(s.profile, s.runtime, s.program, bindings);
 }
 
-std::string StorageClassName(u32 storage_class) {
+std::string StorageClassName(uint32_t storage_class) {
     switch (static_cast<spv::StorageClass>(storage_class)) {
     case spv::StorageClass::UniformConstant:
         return "UniformConstant";
@@ -334,30 +334,30 @@ std::string StorageClassName(u32 storage_class) {
     }
 }
 
-bool IsInputOutput(u32 storage_class) {
-    return storage_class == static_cast<u32>(spv::StorageClass::Input) ||
-           storage_class == static_cast<u32>(spv::StorageClass::Output);
+bool IsInputOutput(uint32_t storage_class) {
+    return storage_class == static_cast<uint32_t>(spv::StorageClass::Input) ||
+           storage_class == static_cast<uint32_t>(spv::StorageClass::Output);
 }
 
 // Checks the interface list of the module's only entry point; returns every violation
-std::vector<std::string> Inspect(const std::vector<u32>& words) {
+std::vector<std::string> Inspect(const std::vector<uint32_t>& words) {
     if (words.size() < 5) {
         return {"no module header"};
     }
-    const u32 version = words[1];
+    const uint32_t version = words[1];
     const bool lists_all = version >= SPIRV_1_4;
     std::vector<std::string> errors;
-    std::map<u32, u32> globals; // variable -> storage class
-    std::vector<u32> interface;
-    u32 entry_points{};
+    std::map<uint32_t, uint32_t> globals; // variable -> storage class
+    std::vector<uint32_t> interface;
+    uint32_t entry_points{};
     bool in_function{};
     for (size_t i = 5; i < words.size();) {
-        const u32 count = words[i] >> 16;
+        const uint32_t count = words[i] >> 16;
         if (count == 0 || i + count > words.size()) {
             return {"malformed instruction stream"};
         }
         const spv::Op op = static_cast<spv::Op>(words[i] & 0xffff);
-        const u32* const w = words.data() + i;
+        const uint32_t* const w = words.data() + i;
         switch (op) {
         case spv::Op::OpEntryPoint: {
             ++entry_points;
@@ -388,12 +388,12 @@ std::vector<std::string> Inspect(const std::vector<u32>& words) {
     if (entry_points != 1) {
         return {std::to_string(entry_points) + " entry points instead of one"};
     }
-    std::set<u32> listed;
-    for (const u32 id : interface) {
+    std::set<uint32_t> listed;
+    for (const uint32_t id : interface) {
         if (!listed.insert(id).second) {
             errors.push_back("%" + std::to_string(id) + " is listed more than once");
         }
-        const std::map<u32, u32>::const_iterator global = globals.find(id);
+        const std::map<uint32_t, uint32_t>::const_iterator global = globals.find(id);
         if (global == globals.end()) {
             errors.push_back("%" + std::to_string(id) + " is listed but is no global variable");
         } else if (!lists_all && !IsInputOutput(global->second)) {
@@ -401,7 +401,7 @@ std::vector<std::string> Inspect(const std::vector<u32>& words) {
                              ") is listed, but before SPIR-V 1.4 only Input and Output are");
         }
     }
-    for (const std::pair<const u32, u32>& global : globals) {
+    for (const std::pair<const uint32_t, uint32_t>& global : globals) {
         if ((lists_all || IsInputOutput(global.second)) && !listed.contains(global.first)) {
             errors.push_back("%" + std::to_string(global.first) + " (" +
                              StorageClassName(global.second) + ") is not listed");
@@ -443,7 +443,7 @@ bool ValidatorKnowsSpirv16(const char* validator) {
 }
 
 /// Validates the module with spirv-val when NXEMU_SPIRV_VAL names it and it knows the version
-bool Validate(const std::vector<u32>& words, const std::string& name, bool knows_spirv_1_6) {
+bool Validate(const std::vector<uint32_t>& words, const std::string& name, bool knows_spirv_1_6) {
     const char* const validator = Validator();
     if (validator == nullptr || (words[1] >= SPIRV_1_6 && !knows_spirv_1_6)) {
         return true;
@@ -452,7 +452,7 @@ bool Validate(const std::vector<u32>& words, const std::string& name, bool knows
     {
         std::ofstream file{path, std::ios::binary};
         file.write(reinterpret_cast<const char*>(words.data()),
-                   static_cast<std::streamsize>(words.size() * sizeof(u32)));
+                   static_cast<std::streamsize>(words.size() * sizeof(uint32_t)));
     }
     // The oldest Vulkan environment that takes the version of the header
     const char* const target = words[1] >= SPIRV_1_6   ? "vulkan1.3"
@@ -469,7 +469,7 @@ bool Validate(const std::vector<u32>& words, const std::string& name, bool knows
     return result == 0;
 }
 
-std::string VersionName(u32 version) {
+std::string VersionName(uint32_t version) {
     return std::to_string(version >> 16) + "." + std::to_string((version >> 8) & 0xff);
 }
 } // namespace
@@ -499,7 +499,7 @@ int main() {
     int failures = 0;
     int modules = 0;
     for (const Case& test : cases) {
-        for (const u32 version : {SPIRV_1_3, SPIRV_1_4, SPIRV_1_6}) {
+        for (const uint32_t version : {SPIRV_1_3, SPIRV_1_4, SPIRV_1_6}) {
             if (version < test.min_spirv) {
                 continue;
             }
@@ -508,7 +508,7 @@ int main() {
                 std::string{test.name} + " (SPIR-V " + VersionName(version) + ")";
             std::vector<std::string> errors;
             try {
-                const std::vector<u32> words = Compile(test, version);
+                const std::vector<uint32_t> words = Compile(test, version);
                 errors = Inspect(words);
                 // Validated even after a failed check, to show what spirv-val catches itself
                 const std::string file = "spirv_entry_point_interface_" + std::string{test.name} +

@@ -3,6 +3,7 @@
 
 #pragma once
 
+#include <cstdint>
 #include <string_view>
 
 #include "common/overflow.h"
@@ -37,7 +38,7 @@ public:
         return false;
     }
 
-    static inline Result CheckAccessRange(s64 offset, s64 size, s64 total_size) {
+    static inline Result CheckAccessRange(int64_t offset, int64_t size, int64_t total_size) {
         R_UNLESS(offset >= 0, ResultInvalidOffset);
         R_UNLESS(size >= 0, ResultInvalidSize);
         R_UNLESS(Common::WrappingAdd(offset, size) >= offset, ResultOutOfRange);
@@ -52,7 +53,7 @@ public:
         return false;
     }
 
-    virtual size_t Write(const u8* buffer, size_t size, size_t offset) override {
+    virtual size_t Write(const uint8_t* buffer, size_t size, size_t offset) override {
         return 0;
     }
 };

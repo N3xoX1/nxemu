@@ -3,7 +3,9 @@
 
 #pragma once
 
+#include <array>
 #include <cstddef>
+#include <cstdint>
 
 #include "core/hle/kernel/k_typed_address.h"
 #include "core/hle/kernel/physical_memory.h"
@@ -42,7 +44,7 @@ struct CodeSet :
         KProcessAddress addr = 0;
 
         /// The size of this segment in bytes.
-        u32 size = 0;
+        uint32_t size = 0;
     };
 
     explicit CodeSet();

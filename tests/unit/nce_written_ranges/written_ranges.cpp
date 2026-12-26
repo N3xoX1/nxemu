@@ -12,29 +12,29 @@
 #include <thread>
 #include <utility>
 #include <vector>
-#include "yuzu_common/common_types.h"
+#include <cstdint>
 #include "nxemu-module-spec/operating_system.h"
 #include "nxemu-os/core/gpu_dirty_memory_manager.h"
 #include "nxemu-os/core/nce_written_ranges.h"
 
 namespace {
-constexpr u64 PageSize = 0x1000;
-using Page = std::array<u8, PageSize>;
-using Ranges = std::vector<std::pair<u64, u64>>;
+constexpr uint64_t PageSize = 0x1000;
+using Page = std::array<uint8_t, PageSize>;
+using Ranges = std::vector<std::pair<uint64_t, uint64_t>>;
 
 Ranges Written(const Page& current, const Page& snapshot) {
     Ranges ranges;
     Core::ForEachNceWrittenRange(current.data(), snapshot.data(), PageSize,
-                                 [&](u64 offset, u64 size) { ranges.emplace_back(offset, size); });
+                                 [&](uint64_t offset, uint64_t size) { ranges.emplace_back(offset, size); });
     return ranges;
 }
 
-void Store(Page& page, u64 offset, u32 value) {
+void Store(Page& page, uint64_t offset, uint32_t value) {
     std::memcpy(page.data() + offset, &value, sizeof(value));
 }
 
-u32 Load(const Page& page, u64 offset) {
-    u32 value;
+uint32_t Load(const Page& page, uint64_t offset) {
+    uint32_t value;
     std::memcpy(&value, page.data() + offset, sizeof(value));
     return value;
 }
@@ -42,7 +42,7 @@ u32 Load(const Page& page, u64 offset) {
 // The buffer cache drops the GPU writes a CPU write overlaps and uploads guest memory there.
 void Invalidate(Page& host, std::vector<bool>& gpu_modified, const Page& guest, const Ranges& ranges) {
     for (const auto& [offset, size] : ranges) {
-        for (u64 i = offset; i < offset + size; ++i) {
+        for (uint64_t i = offset; i < offset + size; ++i) {
             gpu_modified[i] = false;
             host[i] = guest[i];
         }
@@ -50,10 +50,10 @@ void Invalidate(Page& host, std::vector<bool>& gpu_modified, const Page& guest, 
 }
 // Invalidations the GPU thread applies when it gathers the CPU writes, relative to a page.
 struct Recorder final : ICacheInvalidator {
-    u64 base;
+    uint64_t base;
     Ranges ranges;
     Ranges coarse;
-    explicit Recorder(u64 base_) : base{base_} {}
+    explicit Recorder(uint64_t base_) : base{base_} {}
     void OnCacheInvalidation(uint64_t address, uint32_t size) override {
         ranges.emplace_back(address - base, size);
     }
@@ -82,7 +82,7 @@ struct BlockingRecorder final : ICacheInvalidator {
 };
 
 template <typename Collect>
-Ranges Gathered(u64 base, const Ranges& written, Collect&& collect) {
+Ranges Gathered(uint64_t base, const Ranges& written, Collect&& collect) {
     Core::GPUDirtyMemoryManager manager;
     for (const auto& [offset, size] : written) collect(manager, base + offset, size);
     Recorder recorder{base};
@@ -103,7 +103,7 @@ int main() {
     Page current = snapshot;
     Store(current, 0x104, 1);
     Ranges ranges = Written(current, snapshot);
-    check(ranges.size() == 1 && ranges[0] == std::pair<u64, u64>{0x104, 4}, "one word is reported as itself");
+    check(ranges.size() == 1 && ranges[0] == std::pair<uint64_t, uint64_t>{0x104, 4}, "one word is reported as itself");
 
     current = snapshot;
     Store(current, 0x3c, 1);
@@ -116,25 +116,25 @@ int main() {
     Store(current, 0x0, 1);
     Store(current, 0x200, 2);
     ranges = Written(current, snapshot);
-    check(ranges.size() == 2 && ranges[0] == std::pair<u64, u64>{0, 4} && ranges[1] == std::pair<u64, u64>{0x200, 4},
+    check(ranges.size() == 2 && ranges[0] == std::pair<uint64_t, uint64_t>{0, 4} && ranges[1] == std::pair<uint64_t, uint64_t>{0x200, 4},
           "separate writes are reported separately");
 
     current.fill(0xff);
     ranges = Written(current, snapshot);
-    check(ranges.size() == 1 && ranges[0] == std::pair<u64, u64>{0, PageSize}, "a rewritten page is one range");
+    check(ranges.size() == 1 && ranges[0] == std::pair<uint64_t, uint64_t>{0, PageSize}, "a rewritten page is one range");
 
     // Pokemon Legends Z-A: the GPU writes counters at the end of one storage buffer, in a page
     // that the CPU also fills from 0xaa0 with the next buffer. The counters are not downloaded.
     Page guest{};
     Page host = guest;
     std::vector<bool> gpu_modified(PageSize);
-    for (u64 offset = 0x6c; offset < 0xa80; offset += 0x100) {
+    for (uint64_t offset = 0x6c; offset < 0xa80; offset += 0x100) {
         Store(host, offset, 0xf9);
-        for (u64 i = offset; i < offset + 4; ++i) gpu_modified[i] = true;
+        for (uint64_t i = offset; i < offset + 4; ++i) gpu_modified[i] = true;
     }
     const Page fault_snapshot = guest;
-    for (u64 offset = 0xaa0; offset < PageSize; offset += 4) Store(guest, offset, 0x1234);
-    for (u64 offset = 0xaa0; offset < PageSize; offset += 4) Store(host, offset, 0x1234);
+    for (uint64_t offset = 0xaa0; offset < PageSize; offset += 4) Store(guest, offset, 0x1234);
+    for (uint64_t offset = 0xaa0; offset < PageSize; offset += 4) Store(host, offset, 0x1234);
 
     Page old_host = host;
     std::vector<bool> old_modified = gpu_modified;
@@ -143,32 +143,32 @@ int main() {
 
     Invalidate(host, gpu_modified, guest, Written(guest, fault_snapshot));
     bool kept = true;
-    for (u64 offset = 0x6c; offset < 0xa80; offset += 0x100) kept &= Load(host, offset) == 0xf9 && gpu_modified[offset];
+    for (uint64_t offset = 0x6c; offset < 0xa80; offset += 0x100) kept &= Load(host, offset) == 0xf9 && gpu_modified[offset];
     check(kept, "the GPU counters next to a CPU write are kept");
     check(Load(host, 0xaa0) == 0x1234 && Load(host, PageSize - 4) == 0x1234, "the CPU write reaches the host buffer");
 
     // The GPU writes a counter at 0xaa8 and the CPU writes 4 bytes at 0xaa0, in the same 64-byte
     // block. The ranges reach the buffer cache through the GPU dirty memory manager.
     {
-        constexpr u64 base = 0x19838000;
+        constexpr uint64_t base = 0x19838000;
         Page guest{};
         Page host = guest;
         std::vector<bool> gpu_modified(PageSize);
         Store(host, 0xaa8, 0xf9);
-        for (u64 i = 0xaa8; i < 0xaac; ++i) gpu_modified[i] = true;
+        for (uint64_t i = 0xaa8; i < 0xaac; ++i) gpu_modified[i] = true;
         const Page before = guest;
         Store(guest, 0xaa0, 0x1234);
         Store(host, 0xaa0, 0x1234);
         const Ranges cpu = Written(guest, before);
-        check(cpu.size() == 1 && cpu[0] == std::pair<u64, u64>{0xaa0, 4}, "the CPU write is one word");
+        check(cpu.size() == 1 && cpu[0] == std::pair<uint64_t, uint64_t>{0xaa0, 4}, "the CPU write is one word");
 
         Page block_host = host;
         std::vector<bool> block_modified = gpu_modified;
         Invalidate(block_host, block_modified, guest,
-                   Gathered(base, cpu, [](auto& m, u64 a, u64 n) { m.Collect(a, n); }));
+                   Gathered(base, cpu, [](auto& m, uint64_t a, uint64_t n) { m.Collect(a, n); }));
         check(Load(block_host, 0xaa8) == 0, "64-byte collection loses the GPU counter (the bug)");
 
-        const Ranges exact = Gathered(base, cpu, [](auto& m, u64 a, u64 n) { m.CollectExact(a, n); });
+        const Ranges exact = Gathered(base, cpu, [](auto& m, uint64_t a, uint64_t n) { m.CollectExact(a, n); });
         check(exact == cpu, "exact collection invalidates only the CPU write");
         Invalidate(host, gpu_modified, guest, exact);
         check(Load(host, 0xaa8) == 0xf9 && gpu_modified[0xaa8], "the GPU counter in the same block is kept");
@@ -177,22 +177,22 @@ int main() {
 
     // CPU writes on both sides of an undownloaded GPU counter must not erase it.
     // Exercise holes inside one scan block and across adjacent scan blocks.
-    for (const auto& offsets : {std::array<u64, 3>{0x100, 0x104, 0x108},
-                               std::array<u64, 3>{0x13c, 0x140, 0x144}}) {
-        constexpr u64 base = 0x19838000;
+    for (const std::array<uint64_t, 3>& offsets : {std::array<uint64_t, 3>{0x100, 0x104, 0x108},
+                               std::array<uint64_t, 3>{0x13c, 0x140, 0x144}}) {
+        constexpr uint64_t base = 0x19838000;
         Page guest{};
         Page host{};
         std::vector<bool> gpu_modified(PageSize);
         const Page before = guest;
         Store(host, offsets[1], 0xf9);
-        for (u64 i = offsets[1]; i < offsets[1] + 4; ++i) gpu_modified[i] = true;
+        for (uint64_t i = offsets[1]; i < offsets[1] + 4; ++i) gpu_modified[i] = true;
         Store(guest, offsets[0], 1);
         Store(guest, offsets[2], 2);
         const Ranges cpu = Written(guest, before);
         check(cpu == Ranges{{offsets[0], 4}, {offsets[2], 4}},
               "unchanged words between CPU stores are not invalidated");
         Invalidate(host, gpu_modified, guest,
-                   Gathered(base, cpu, [](auto& m, u64 a, u64 n) { m.CollectExact(a, n); }));
+                   Gathered(base, cpu, [](auto& m, uint64_t a, uint64_t n) { m.CollectExact(a, n); }));
         check(Load(host, offsets[1]) == 0xf9 && gpu_modified[offsets[1]],
               "the GPU counter between CPU stores is kept");
         check(Load(host, offsets[0]) == 1 && Load(host, offsets[2]) == 2,
@@ -202,9 +202,9 @@ int main() {
     // Two collectors retiring different 2-KiB windows concurrently must not
     // replace each other's current window or discard a pending invalidation.
     {
-        constexpr u64 base = 0x1a000000;
+        constexpr uint64_t base = 0x1a000000;
         auto split = Gathered(base, {{0x7fc, 8}},
-                              [](auto& m, u64 address, u64 size) { m.Collect(address, size); });
+                              [](auto& m, uint64_t address, uint64_t size) { m.Collect(address, size); });
         std::sort(split.begin(), split.end());
         check(split == Ranges{{0x7c0, 64}, {0x800, 64}},
               "collection crossing a 2-KiB window preserves both halves");
@@ -212,8 +212,8 @@ int main() {
 
     // Concurrent collectors must retire the exact observed window atomically.
     {
-        constexpr u64 base = 0x1a000000;
-        constexpr u64 window_size = 0x800;
+        constexpr uint64_t base = 0x1a000000;
+        constexpr uint64_t window_size = 0x800;
         constexpr size_t rounds = 512;
         {
             Core::GPUDirtyMemoryManager serial;
@@ -226,7 +226,7 @@ int main() {
         }
         Core::GPUDirtyMemoryManager manager;
         std::barrier ready{2};
-        const auto collect = [&](u64 parity) {
+        const auto collect = [&](uint64_t parity) {
             for (size_t i = 0; i < rounds; ++i) {
                 ready.arrive_and_wait();
                 manager.Collect(base + (2 * i + parity) * window_size, 4);
@@ -244,7 +244,7 @@ int main() {
         if (all_ranges) {
             for (size_t i = 0; i < recorder.ranges.size(); ++i) {
                 all_ranges &= recorder.ranges[i] ==
-                              std::pair<u64, u64>{i * window_size, 64};
+                              std::pair<uint64_t, uint64_t>{i * window_size, 64};
             }
         }
         check(all_ranges, "concurrent collectors preserve every changed window");
@@ -328,7 +328,7 @@ int main() {
         manager.Collect(1ULL << 39, 4);
         manager.Gather(&recorder);
         check(recorder.ranges.empty(), "out-of-range window is not interpreted as valid");
-        manager.Collect(static_cast<u64>(~0U) << 11, 4);
+        manager.Collect(static_cast<uint64_t>(~0U) << 11, 4);
         manager.Gather(&recorder);
         check(recorder.ranges.empty(), "all-ones window sentinel is invalid");
     }
@@ -355,8 +355,8 @@ int main() {
         std::sort(a.ranges.begin(), a.ranges.end());
         bool complete = a.ranges.size() == count * 2;
         if (complete) for (size_t i = 0; i < count; ++i) {
-            complete &= a.ranges[i] == std::pair<u64,u64>{0x20000000 + i * 0x800, 64};
-            complete &= a.ranges[count+i] == std::pair<u64,u64>{0x30000000 + i * 0x800, 4};
+            complete &= a.ranges[i] == std::pair<uint64_t,uint64_t>{0x20000000 + i * 0x800, 64};
+            complete &= a.ranges[count+i] == std::pair<uint64_t,uint64_t>{0x30000000 + i * 0x800, 4};
         }
         check(complete, "collectors and gatherers preserve all coarse and exact writes");
         Recorder empty{0}; manager.Gather(&empty); manager.Gather(&empty);
@@ -373,11 +373,11 @@ int main() {
         // CPU stores 0xFFFFFF00 (bytes: 00 FF FF FF) into word 0 while words 1..7 stay untouched.
         guest[0] = 0x00;
 
-        std::array<u8, 32> gpu_download{};
+        std::array<uint8_t, 32> gpu_download{};
         gpu_download.fill(0xaa);
         // Distinct pattern in word 1..7 so we can verify untouched words receive GPU bytes.
         for (size_t i = 4; i < gpu_download.size(); ++i) {
-            gpu_download[i] = static_cast<u8>(0xb0 + i);
+            gpu_download[i] = static_cast<uint8_t>(0xb0 + i);
         }
 
         Core::MergeNceReadbackWords(snapshot.data(), guest.data(), 0, gpu_download.data(),
@@ -408,7 +408,7 @@ int main() {
         guest[0] = 0x11;
         guest[11] = 0x22;
 
-        std::array<u8, 8> gpu_download{};
+        std::array<uint8_t, 8> gpu_download{};
         gpu_download.fill(0xaa);
         // Readback covers [2..10): leading bytes [2..3] of word 0, full word 1 [4..7],
         // and trailing bytes [8..9] of word 2.
@@ -426,7 +426,7 @@ int main() {
         // Sub-word readback completely inside a single word [12..15]:
         // word 3 untouched -> [13..15) updated; word 4 modified at byte 16 -> [17..19) preserved.
         guest[16] = 0x33;
-        const std::array<u8, 2> tiny{0x55, 0x66};
+        const std::array<uint8_t, 2> tiny{0x55, 0x66};
         Core::MergeNceReadbackWords(snapshot.data(), guest.data(), 13, tiny.data(), tiny.size());
         Core::MergeNceReadbackWords(snapshot.data(), guest.data(), 17, tiny.data(), tiny.size());
         check(guest[12] == 0xff && guest[13] == 0x55 && guest[14] == 0x66 && guest[15] == 0xff,
@@ -447,9 +447,9 @@ int main() {
         guest[0] = 0x10;
         snap_b[7] = 0x20;
 
-        std::array<u8, 32> gpu_download{};
+        std::array<uint8_t, 32> gpu_download{};
         gpu_download.fill(0x77);
-        u8* refs[2] = {snap_a.data(), snap_b.data()};
+        uint8_t* refs[2] = {snap_a.data(), snap_b.data()};
         Core::MergeNceReadbackWordsMulti(refs, 2, guest.data(), 0, gpu_download.data(),
                                          gpu_download.size());
 

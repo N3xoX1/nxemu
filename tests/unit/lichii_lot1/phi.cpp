@@ -64,7 +64,7 @@ void Test(const TypeCase & test, bool available, const std::filesystem::path & o
     Shader::ObjectPool<IR::Inst> instructions{1};
     IR::Block predecessor{instructions};
     predecessor.SetDefinition(entry);
-    IR::Inst phi{IR::Opcode::Phi, static_cast<u32>(test.type)};
+    IR::Inst phi{IR::Opcode::Phi, static_cast<uint32_t>(test.type)};
     phi.AddPhiOperand(&predecessor, IR::Value{0U});
     const bool conditional = test.width != 32 && test.type != IR::Type::U1;
     bool rejected{};
@@ -102,11 +102,11 @@ void Test(const TypeCase & test, bool available, const std::filesystem::path & o
     if (!output.empty())
     {
         std::filesystem::create_directories(output);
-        const auto filename = std::to_string(static_cast<u32>(test.type)) +
+        const std::string filename = std::to_string(static_cast<uint32_t>(test.type)) +
                               (available ? "-enabled.spv" : "-base.spv");
         std::ofstream stream{output / filename, std::ios::binary};
         stream.write(reinterpret_cast<const char *>(words.data()),
-                     static_cast<std::streamsize>(words.size() * sizeof(u32)));
+                     static_cast<std::streamsize>(words.size() * sizeof(uint32_t)));
         Require(stream.good());
     }
 }
@@ -120,7 +120,7 @@ void TestUnsupportedTypes()
     for (const auto type : {IR::Type::Void, IR::Type::Opaque, IR::Type::Reg,
                             IR::Type::U32 | IR::Type::F32})
     {
-        IR::Inst phi{IR::Opcode::Phi, static_cast<u32>(type)};
+        IR::Inst phi{IR::Opcode::Phi, static_cast<uint32_t>(type)};
         bool rejected{};
         try
         {

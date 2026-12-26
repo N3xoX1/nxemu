@@ -9,7 +9,8 @@
 #include <utility>
 
 #include "common/hex_util.h"
-#include "yuzu_common/common_types.h"
+#include <array>
+#include <cstdint>
 #include "yuzu_common/logging/log.h"
 #include "common/swap.h"
 #include "core/file_sys/ips_layer.h"
@@ -37,17 +38,17 @@ constexpr std::array<std::pair<const char*, const char*>, 11> ESCAPE_CHARACTER_M
     {"\\\?", "\?"},
 }};
 
-static IPSFileType IdentifyMagic(const std::vector<u8>& magic) {
+static IPSFileType IdentifyMagic(const std::vector<uint8_t>& magic) {
     if (magic.size() != 5) {
         return IPSFileType::Error;
     }
 
-    static constexpr std::array<u8, 5> patch_magic{{'P', 'A', 'T', 'C', 'H'}};
+    static constexpr std::array<uint8_t, 5> patch_magic{{'P', 'A', 'T', 'C', 'H'}};
     if (std::equal(magic.begin(), magic.end(), patch_magic.begin())) {
         return IPSFileType::IPS;
     }
 
-    static constexpr std::array<u8, 5> ips32_magic{{'I', 'P', 'S', '3', '2'}};
+    static constexpr std::array<uint8_t, 5> ips32_magic{{'I', 'P', 'S', '3', '2'}};
     if (std::equal(magic.begin(), magic.end(), ips32_magic.begin())) {
         return IPSFileType::IPS32;
     }
@@ -55,13 +56,13 @@ static IPSFileType IdentifyMagic(const std::vector<u8>& magic) {
     return IPSFileType::Error;
 }
 
-static bool IsEOF(IPSFileType type, const std::vector<u8>& data) {
-    static constexpr std::array<u8, 3> eof{{'E', 'O', 'F'}};
+static bool IsEOF(IPSFileType type, const std::vector<uint8_t>& data) {
+    static constexpr std::array<uint8_t, 3> eof{{'E', 'O', 'F'}};
     if (type == IPSFileType::IPS && std::equal(data.begin(), data.end(), eof.begin())) {
         return true;
     }
 
-    static constexpr std::array<u8, 4> eeof{{'E', 'E', 'O', 'F'}};
+    static constexpr std::array<uint8_t, 4> eeof{{'E', 'E', 'O', 'F'}};
     return type == IPSFileType::IPS32 && std::equal(data.begin(), data.end(), eeof.begin());
 }
 
@@ -73,12 +74,12 @@ VirtualFile PatchIPS(const VirtualFile& in, const VirtualFile& ips) {
     if (type == IPSFileType::Error)
         return nullptr;
 
-    std::vector<u8> in_data = in->ReadAllBytes();
+    std::vector<uint8_t> in_data = in->ReadAllBytes();
     if (in_data.size() == 0) {
         return nullptr;
     }
 
-    std::vector<u8> temp(type == IPSFileType::IPS ? 3 : 4);
+    std::vector<uint8_t> temp(type == IPSFileType::IPS ? 3 : 4);
     uint64_t offset = 5; // After header
     while (ips->Read(temp.data(), temp.size(), offset) == temp.size()) {
         offset += temp.size();
@@ -86,7 +87,7 @@ VirtualFile PatchIPS(const VirtualFile& in, const VirtualFile& ips) {
             break;
         }
 
-        u32 real_offset{};
+        uint32_t real_offset{};
         if (type == IPSFileType::IPS32)
             real_offset = (temp[0] << 24) | (temp[1] << 16) | (temp[2] << 8) | temp[3];
         else
@@ -96,30 +97,30 @@ VirtualFile PatchIPS(const VirtualFile& in, const VirtualFile& ips) {
             return nullptr;
         }
 
-        u16 data_size{};
-        if (ips->ReadObject(&data_size, offset) != sizeof(u16))
+        uint16_t data_size{};
+        if (ips->ReadObject(&data_size, offset) != sizeof(uint16_t))
             return nullptr;
         data_size = Common::swap16(data_size);
-        offset += sizeof(u16);
+        offset += sizeof(uint16_t);
 
         if (data_size == 0) { // RLE
-            u16 rle_size{};
-            if (ips->ReadObject(&rle_size, offset) != sizeof(u16))
+            uint16_t rle_size{};
+            if (ips->ReadObject(&rle_size, offset) != sizeof(uint16_t))
                 return nullptr;
             rle_size = Common::swap16(rle_size);
-            offset += sizeof(u16);
+            offset += sizeof(uint16_t);
 
-            const std::optional<u8> data = ips->ReadByte(offset++);
+            const std::optional<uint8_t> data = ips->ReadByte(offset++);
             if (!data)
                 return nullptr;
 
             if (real_offset + rle_size > in_data.size())
-                rle_size = static_cast<u16>(in_data.size() - real_offset);
+                rle_size = static_cast<uint16_t>(in_data.size() - real_offset);
             std::memset(in_data.data() + real_offset, *data, rle_size);
         } else { // Standard Patch
-            u16 read = data_size;
+            uint16_t read = data_size;
             if (real_offset + read > in_data.size())
-                read = static_cast<u16>(in_data.size() - real_offset);
+                read = static_cast<uint16_t>(in_data.size() - real_offset);
             if (ips->Read(in_data.data() + real_offset, read, offset) != data_size)
                 return nullptr;
             offset += data_size;
@@ -137,7 +138,7 @@ VirtualFile PatchIPS(const VirtualFile& in, const VirtualFile& ips) {
 struct IPSwitchCompiler::IPSwitchPatch {
     std::string name;
     bool enabled;
-    std::map<u32, std::vector<u8>> records;
+    std::map<uint32_t, std::vector<uint8_t>> records;
 };
 
 IPSwitchCompiler::IPSwitchCompiler(VirtualFile patch_text_) : patch_text(std::move(patch_text_)) {
@@ -146,7 +147,7 @@ IPSwitchCompiler::IPSwitchCompiler(VirtualFile patch_text_) : patch_text(std::mo
 
 IPSwitchCompiler::~IPSwitchCompiler() = default;
 
-std::array<u8, 32> IPSwitchCompiler::GetBuildID() const {
+std::array<uint8_t, 32> IPSwitchCompiler::GetBuildID() const {
     return nso_build_id;
 }
 
@@ -187,7 +188,7 @@ void IPSwitchCompiler::ParseFlag(const std::string& line) {
 }
 
 void IPSwitchCompiler::Parse() {
-    const std::vector<u8> bytes = patch_text->ReadAllBytes();
+    const std::vector<uint8_t> bytes = patch_text->ReadAllBytes();
     std::stringstream s;
     s.write(reinterpret_cast<const char*>(bytes.data()), bytes.size());
 
@@ -279,7 +280,7 @@ void IPSwitchCompiler::Parse() {
                 unsigned long offset = std::strtoul(patch_line.substr(0, 8).c_str(), nullptr, 16);
                 offset += static_cast<unsigned long>(offset_shift);
 
-                std::vector<u8> replace;
+                std::vector<uint8_t> replace;
                 // 9 - first char of replacement val
                 if (patch_line[9] == '\"') {
                     // string replacement
@@ -310,7 +311,7 @@ void IPSwitchCompiler::Parse() {
                              patch_text->GetName(), offset, Common::HexToString(replace));
                 }
 
-                patch.records.insert_or_assign(static_cast<u32>(offset), std::move(replace));
+                patch.records.insert_or_assign(static_cast<uint32_t>(offset), std::move(replace));
             }
 
             patches.push_back(std::move(patch));
@@ -326,13 +327,13 @@ VirtualFile IPSwitchCompiler::Apply(const VirtualFile& in) const {
     if (in == nullptr || !valid)
         return nullptr;
 
-    std::vector<u8> in_data = in->ReadAllBytes();
+    std::vector<uint8_t> in_data = in->ReadAllBytes();
 
     for (const IPSwitchCompiler::IPSwitchPatch& patch : patches) {
         if (!patch.enabled)
             continue;
 
-        for (const std::pair<const u32, std::vector<u8>>& record : patch.records) {
+        for (const std::pair<const uint32_t, std::vector<uint8_t>>& record : patch.records) {
             if (record.first >= in_data.size())
                 continue;
             size_t replace_size = record.second.size();
