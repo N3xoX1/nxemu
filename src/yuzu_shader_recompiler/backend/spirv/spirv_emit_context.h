@@ -4,11 +4,14 @@
 #pragma once
 
 #include <array>
+#include <bit>
 #include <bitset>
 #include <optional>
 #include <span>
 #include <unordered_map>
 #include <unordered_set>
+
+#include <boost/unordered/unordered_flat_map.hpp>
 
 #include <sirit/sirit.h>
 
@@ -211,7 +214,7 @@ public:
     [[nodiscard]] Id RemapSharedMemoryOffset(Id offset);
 
     Id Const(uint32_t value) {
-        return Constant(U32[1], value);
+        return CachedConstant(u32_constants, U32[1], value);
     }
 
     Id Const(uint32_t element_1, uint32_t element_2) {
@@ -228,7 +231,7 @@ public:
     }
 
     Id SConst(int32_t value) {
-        return Constant(S32[1], value);
+        return CachedConstant(s32_constants, S32[1], value);
     }
 
     Id SConst(int32_t element_1, int32_t element_2) {
@@ -245,7 +248,7 @@ public:
     }
 
     Id Const(float value) {
-        return Constant(F32[1], value);
+        return CachedConstant(f32_constants, F32[1], value);
     }
 
     // Sirit interns types: arrays of one element type and length share an id, and so do structs
@@ -470,6 +473,21 @@ public:
     Id load_const_func_u32x4{};
 
 private:
+    /// Sirit looks a constant up by hashing a new copy of its words each time. Scalars come back
+    /// over and over, so their ids are kept here by bit pattern (0.0f and -0.0f stay distinct).
+    template <typename T>
+    Id CachedConstant(boost::unordered_flat_map<uint32_t, Id>& cache, Id type, T value) {
+        const auto [it, is_new] = cache.try_emplace(std::bit_cast<uint32_t>(value));
+        if (is_new) {
+            it->second = Constant(type, value);
+        }
+        return it->second;
+    }
+
+    boost::unordered_flat_map<uint32_t, Id> u32_constants;
+    boost::unordered_flat_map<uint32_t, Id> s32_constants;
+    boost::unordered_flat_map<uint32_t, Id> f32_constants;
+
     Id DecorateArrayStride(Id array_type, uint32_t stride);
 
     /// Only filled by AddGlobalVariable
