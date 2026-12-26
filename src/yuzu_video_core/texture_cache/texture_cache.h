@@ -2472,6 +2472,18 @@ void TextureCache<P>::FillImageViews(DescriptorTable<TICEntry> & table,
                 {
                     const ImageViewBase & image_view{slot_image_views[view.id]};
                     Image & image = slot_images[image_view.image_id];
+                    if (True(image.flags & ImageFlagBits::MergedRows)) [[unlikely]]
+                    {
+                        // Stores count guest rows, which the host image no longer has, and nothing
+                        // could write them back: the null view drops them
+                        if (!std::exchange(reported_merged_store, true))
+                        {
+                            LOG_ERROR(HW_GPU, "Dropping the stores to an image of {}x{}, taller than the host allows",
+                                      image.info.size.width, image.info.size.height);
+                        }
+                        view.id = NULL_IMAGE_VIEW_ID;
+                        continue;
+                    }
                     has_blacklisted |= ScaleDown(image);
                     image.scale_rating = 0;
                 }
@@ -3824,9 +3836,9 @@ ImageId TextureCache<P>::DmaImageId(const VideoCommon::IR::ImageOperand & operan
         // No need to waste time on an image that's synced with guest
         return NULL_IMAGE_ID;
     }
-    if (image.info.type == ImageType::e3D)
+    if (image.info.type == ImageType::e3D || True(image.flags & ImageFlagBits::MergedRows))
     {
-        // Don't accelerate 3D images.
+        // Don't accelerate 3D images, nor images whose rows are not those of the guest.
         return NULL_IMAGE_ID;
     }
     if (!is_upload && !image.info.dma_downloaded)
@@ -4158,7 +4170,7 @@ bool TextureCache<P>::UploadPartialImageContents(Image& image, DirtySpanTracker 
     constexpr uint64_t max_size = 32_MiB;
     constexpr ImageFlagBits excluded = ImageFlagBits::Sparse | ImageFlagBits::Converted |
                                        ImageFlagBits::AcceleratedUpload | ImageFlagBits::Rescaled |
-                                       ImageFlagBits::AsynchronousDecode;
+                                       ImageFlagBits::AsynchronousDecode | ImageFlagBits::MergedRows;
     if (dirty_spans.IsFull() || dirty_spans.Empty() || True(image.flags & excluded) ||
         image.info.num_samples > 1 || !coherence_manager) {
         return false;
@@ -4275,7 +4287,29 @@ void TextureCache<P>::UploadImageContents(Image & image, StagingBuffer & staging
 
     Tegra::Memory::GpuGuestMemory<uint8_t, GuestMemoryFlags::UnsafeRead> swizzle_data(*gpu_memory, gpu_addr, image.guest_size_bytes, &swizzle_data_buffer);
 
-    if (True(image.flags & ImageFlagBits::Converted))
+    const bool converted = True(image.flags & ImageFlagBits::Converted);
+    if (True(image.flags & ImageFlagBits::MergedRows) ||
+        (converted && image.info.type == ImageType::Linear &&
+         VideoCore::Surface::DefaultBlockHeight(image.info.format) == 1)) [[unlikely]]
+    {
+        unswizzle_data_buffer.resize_destructive(image.unswizzled_size_bytes);
+        const std::span<uint8_t> guest_rows{unswizzle_data_buffer};
+        boost::container::small_vector<BufferImageCopy, 16> copies =
+            UnswizzleImage(*gpu_memory, gpu_addr, image.info, swizzle_data, guest_rows);
+        // Rows only move down when they merge or lose their padding, so a conversion can start
+        // from the same buffer
+        ReduceImageRows(guest_rows, image.info,
+                        HostRowScale(image.info, runtime.MaxImageDimension()),
+                        converted ? guest_rows : mapped_span, copies);
+        if (converted)
+        {
+            ImageInfo host_info = image.info;
+            host_info.size = copies.front().image_extent;
+            ConvertImage(guest_rows, host_info, mapped_span, copies);
+        }
+        image.UploadMemory(staging, copies);
+    }
+    else if (converted)
     {
         unswizzle_data_buffer.resize_destructive(image.unswizzled_size_bytes);
         boost::container::small_vector<BufferImageCopy, 16> copies =
@@ -4319,6 +4353,12 @@ ImageViewId TextureCache<P>::CreateImageView(const TICEntry & config)
     {
         const ImageViewInfo view_info(config, 0);
         return slot_image_views.insert(runtime, info, view_info, config.Address());
+    }
+    if (!FitsHostImage(info, runtime.MaxImageDimension())) [[unlikely]]
+    {
+        LOG_ERROR(HW_GPU, "Image of {}x{} is larger than the host allows", info.size.width,
+                  info.size.height);
+        return NULL_IMAGE_VIEW_ID;
     }
     const uint32_t layer_offset = config.BaseLayer() * info.layer_stride;
     const GPUVAddr image_gpu_addr = config.Address() - layer_offset;
@@ -4730,6 +4770,7 @@ ImageId TextureCache<P>::JoinImages(const ImageInfo & info, GPUVAddr gpu_addr, D
     join_copies_to_do.clear();
     join_alias_indices.clear();
     const bool this_is_linear = info.type == ImageType::Linear;
+    const bool merges_rows = HostRowScale(info, runtime.MaxImageDimension()) > 1;
     const auto region_check = [&](ImageId overlap_id, ImageBase & overlap) {
         if (True(overlap.flags & ImageFlagBits::Remapped))
         {
@@ -4745,7 +4786,9 @@ ImageId TextureCache<P>::JoinImages(const ImageInfo & info, GPUVAddr gpu_addr, D
         }
         if (this_is_linear && overlap_is_linear)
         {
-            if (info.pitch == overlap.info.pitch && gpu_addr == overlap.gpu_addr)
+            // The rows of an image that merges them match those of no other
+            if (info.pitch == overlap.info.pitch && gpu_addr == overlap.gpu_addr && !merges_rows &&
+                False(overlap.flags & ImageFlagBits::MergedRows))
             {
                 // Alias linear images with the same pitch
                 join_left_aliased_ids.push_back(overlap_id);
@@ -4850,6 +4893,10 @@ ImageId TextureCache<P>::JoinImages(const ImageInfo & info, GPUVAddr gpu_addr, D
 
     const ImageId new_image_id = slot_images.insert(runtime, new_info, gpu_addr, cpu_addr);
     Image & new_image = slot_images[new_image_id];
+    if (merges_rows)
+    {
+        new_image.flags |= ImageFlagBits::MergedRows;
+    }
 
     // Buffers of the game mapped side by side are not next to each other in device memory: without
     // the flag, the image would be registered and tracked over memory that is not its own.
@@ -5051,6 +5098,13 @@ std::optional<typename TextureCache<P>::BlitImages> TextureCache<P>::GetBlitImag
     const GPUVAddr src_addr = src.address;
     ImageInfo dst_info(dst);
     ImageInfo src_info(src);
+    const uint32_t max_dimension = runtime.MaxImageDimension();
+    if (!KeepsGuestRows(dst_info, max_dimension) || !KeepsGuestRows(src_info, max_dimension))
+        [[unlikely]]
+    {
+        // The blit is done in guest memory instead
+        return std::nullopt;
+    }
     const bool can_be_depth_blit =
         dst_info.format == src_info.format && copy.filter == IR::BlitFilter::Point;
     ImageId dst_id;
@@ -5473,6 +5527,12 @@ ImageViewId TextureCache<P>::FindRenderTargetView(const ImageInfo & info, GPUVAd
     {
         // A render target of no size (a pitch smaller than one pixel, or a game that sets 0x0
         // while it changes resolution) has nothing to draw to, and Vulkan cannot create it.
+        return ImageViewId{};
+    }
+    if (!KeepsGuestRows(info, runtime.MaxImageDimension())) [[unlikely]]
+    {
+        LOG_ERROR(HW_GPU, "Render target of {}x{} is larger than the host allows", info.size.width,
+                  info.size.height);
         return ImageViewId{};
     }
     ImageId image_id{};
@@ -6425,7 +6485,8 @@ template <class P>
 void TextureCache<P>::QueuePreemptiveDownload(ImageBase & image, ImageId image_id)
 {
     if (!image.info.forced_flushed ||
-        True(image.flags & (ImageFlagBits::DownloadQueued | ImageFlagBits::Remapped)) ||
+        True(image.flags & (ImageFlagBits::DownloadQueued | ImageFlagBits::Remapped |
+                            ImageFlagBits::MergedRows)) ||
         image.unswizzled_size_bytes == 0)
     {
         return;
@@ -6857,6 +6918,11 @@ void TextureCache<P>::CopyImage(ImageId dst_id, ImageId src_id, std::vector<Imag
 {
     Image & dst = slot_images[dst_id];
     Image & src = slot_images[src_id];
+    if (True((dst.flags | src.flags) & ImageFlagBits::MergedRows)) [[unlikely]]
+    {
+        // Their rows do not match: such an image only gets its contents from guest memory
+        return;
+    }
     const bool is_rescaled = True(src.flags & ImageFlagBits::Rescaled);
     ScaleImageCopies(dst, src, copies);
     if (copies.empty()) {

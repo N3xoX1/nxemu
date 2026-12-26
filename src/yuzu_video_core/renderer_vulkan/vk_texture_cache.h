@@ -142,6 +142,10 @@ public:
 
     void TransitionImageLayout(Image& image);
 
+    uint32_t MaxImageDimension() const noexcept {
+        return device.GetMaxImageDimension2D();
+    }
+
     bool HasBrokenTextureViewFormats() const noexcept {
         // No known Vulkan driver has broken image views
         return false;

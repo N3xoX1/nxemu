@@ -2206,6 +2206,10 @@ bool PipelineCache::CanSkipCurrentDraw() const noexcept {
     if (ir_draw->transform_feedback->enable != 0) {
         return false;
     }
+    // The same goes for a draw writing buffers from its vertex or geometry shader.
+    if (geometry_stages_write_memory) {
+        return false;
+    }
     // All other draws are queued asynchronously first; RasterizerMetal::DrawImpl decides
     // whether to skip the draw or call WaitForCurrentGraphicsPipeline() based on whether
     // the bound render targets are continuous/scene targets vs one-shot bakes.
@@ -3376,11 +3380,12 @@ std::unique_ptr<GraphicsPipeline> PipelineCache::CreateGraphicsPipeline(
         const Shader::OutputTopology geometry_topology = geometry.output_topology;
 
         std::unique_ptr<VtgEmulation> vtg = std::make_unique<VtgEmulation>();
-        if (Shader::Optimization::VtgVertexToCompute(vertex, MakeVtgVertexInputs(key.state),
-                                                     vertex_layout, vtg->vertex_bindings)) {
-            if (Shader::Optimization::VtgGeometryToCompute(geometry, *vtg_topology, input_vertices,
-                                                           vertex_layout, geometry_layout,
-                                                           vtg->geometry_bindings)) {
+        if (Shader::Optimization::VtgVertexToCompute(
+                pools.inst, pools.block, vertex, MakeVtgVertexInputs(key.state), vertex_layout,
+                vtg->vertex_bindings)) {
+            if (Shader::Optimization::VtgGeometryToCompute(
+                    pools.inst, pools.block, geometry, *vtg_topology, input_vertices, vertex_layout,
+                    geometry_layout, vtg->geometry_bindings)) {
                 Shader::Backend::Bindings vertex_compute_binding{};
                 const std::vector<uint32_t> vertex_spv = Shader::Backend::SPIRV::EmitSPIRV(
                     graphics_profile, vertex_runtime, vertex, vertex_compute_binding);

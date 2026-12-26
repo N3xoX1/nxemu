@@ -366,6 +366,11 @@ public:
         return properties.properties.limits.maxStorageBufferRange;
     }
 
+    /// Returns the widest and tallest 2D image.
+    uint32_t GetMaxImageDimension2D() const {
+        return properties.properties.limits.maxImageDimension2D;
+    }
+
     /// Returns the maximum number of storage-buffer descriptors visible to one shader stage.
     uint32_t GetMaxPerStageStorageBuffers() const {
         return properties.properties.limits.maxPerStageDescriptorStorageBuffers;

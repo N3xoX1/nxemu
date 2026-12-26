@@ -17,6 +17,7 @@
 #include <boost/container/small_vector.hpp>
 
 #include "common/alignment.h"
+#include "common/div_ceil.h"
 #include "yuzu_common/logging/log.h"
 #include "common/scope_exit.h"
 #include "yuzu_video_core/address_types.h"
@@ -2065,7 +2066,9 @@ Image::Image(TextureCacheRuntime& runtime_, const ImageInfo& info_, GPUVAddr gpu
     descriptor->setTextureType(ToTextureType(info));
     descriptor->setPixelFormat(pixel_format);
     descriptor->setWidth(info.size.width >> samples_x);
-    descriptor->setHeight(info.size.height >> samples_y);
+    descriptor->setHeight(Common::DivCeil(
+        info.size.height >> samples_y,
+        VideoCommon::HostRowScale(info, runtime->MaxImageDimension())));
     descriptor->setDepth(info.type == VideoCommon::ImageType::e3D ? info.size.depth : 1);
     // Metal requires a multisampled texture to have exactly one mip level.
     descriptor->setMipmapLevelCount(samples > 1 ? 1 : info.resources.levels);

@@ -44,6 +44,8 @@ struct ShaderInfo {
     /// Vertex B programs: the attribute types the draw key keeps (DeclaredInputTypeMask), made once
     /// here so each draw masks with one AND; all bits for other stages, which masks nothing
     uint64_t vertex_input_type_mask{~0ULL};
+    /// The program writes a guest buffer or image
+    bool writes_memory{};
 };
 
 class ShaderCache : public VideoCommon::ChannelSetupCaches<VideoCommon::ChannelInfo> {
@@ -111,6 +113,10 @@ protected:
                                  const std::array<uint64_t, NUM_PROGRAMS>& unique_hashes);
 
     std::array<const ShaderInfo*, NUM_PROGRAMS> shader_infos{};
+    /// A stage before the fragment one writes guest memory. Such a draw makes data the next draws
+    /// read, like the arguments of an indirect draw, so it must not be skipped while its pipeline
+    /// compiles. Fragment writes belong to the image the skipped draw leaves out.
+    bool geometry_stages_write_memory{};
     /// Where the code of each stage RefreshStages looked up is
     std::array<IR::ProgramSource, NUM_PROGRAMS> stage_sources{};
     /// Channel the stages were looked up for: its Shaders flag knows nothing of the others

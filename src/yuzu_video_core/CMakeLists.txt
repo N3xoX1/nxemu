@@ -387,6 +387,7 @@ add_library(video_core STATIC
     renderer_vulkan/vk_update_descriptor.h
     shader_cache.cpp
     shader_cache.h
+    shader_memory_writes.h
     shader_environment.cpp
     shader_environment.h
     snapshot_memory_budget.h
