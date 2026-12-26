@@ -205,6 +205,12 @@ public:
     }
 
     /**
+     * Destroy the typed state of this effect. It is kept as raw bytes, so an effect whose state
+     * owns host memory (delay lines, look-ahead buffers) must free it here.
+     */
+    virtual void ReleaseState() {}
+
+    /**
      * Set this effect's usage state.
      *
      * @param usage - new usage state of this effect.

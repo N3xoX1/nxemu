@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: Copyright 2023 yuzu Emulator Project
 // SPDX-License-Identifier: GPL-2.0-or-later
 
+#include "core/file_sys/errors.h"
 #include "yuzu_common/string_util.h"
 #include "yuzu_common/logging/log.h"
 #include "core/file_sys/fssrv/fssrv_sf_path.h"
@@ -40,6 +41,7 @@ IFileSystem::IFileSystem(Core::System & system_, IVirtualDirectoryPtr && dir_, S
 
 Result IFileSystem::CreateFile(const InLargeData<FileSys::Sf::Path, BufferAttr_HipcPointer> path, int32_t option, int64_t size)
 {
+    R_UNLESS(FileSys::Sf::Path::IsTerminated(*path), FileSys::ResultTooLongPath);
     LOG_DEBUG(Service_FS, "called. file={}, option=0x{:X}, size=0x{:08X}", path->str, option, size);
     NoteFileSystemWrite();
 
@@ -48,6 +50,7 @@ Result IFileSystem::CreateFile(const InLargeData<FileSys::Sf::Path, BufferAttr_H
 
 Result IFileSystem::DeleteFile(const InLargeData<FileSys::Sf::Path, BufferAttr_HipcPointer> path)
 {
+    R_UNLESS(FileSys::Sf::Path::IsTerminated(*path), FileSys::ResultTooLongPath);
     LOG_DEBUG(Service_FS, "called. file={}", path->str);
     NoteFileSystemWrite();
 
@@ -56,6 +59,7 @@ Result IFileSystem::DeleteFile(const InLargeData<FileSys::Sf::Path, BufferAttr_H
 
 Result IFileSystem::CreateDirectory(const InLargeData<FileSys::Sf::Path, BufferAttr_HipcPointer> path)
 {
+    R_UNLESS(FileSys::Sf::Path::IsTerminated(*path), FileSys::ResultTooLongPath);
     LOG_DEBUG(Service_FS, "called. directory={}", path->str);
     NoteFileSystemWrite();
 
@@ -64,6 +68,7 @@ Result IFileSystem::CreateDirectory(const InLargeData<FileSys::Sf::Path, BufferA
 
 Result IFileSystem::DeleteDirectory(const InLargeData<FileSys::Sf::Path, BufferAttr_HipcPointer> path)
 {
+    R_UNLESS(FileSys::Sf::Path::IsTerminated(*path), FileSys::ResultTooLongPath);
     LOG_DEBUG(Service_FS, "called. directory={}", path->str);
     NoteFileSystemWrite();
 
@@ -72,6 +77,7 @@ Result IFileSystem::DeleteDirectory(const InLargeData<FileSys::Sf::Path, BufferA
 
 Result IFileSystem::DeleteDirectoryRecursively(const InLargeData<FileSys::Sf::Path, BufferAttr_HipcPointer> path)
 {
+    R_UNLESS(FileSys::Sf::Path::IsTerminated(*path), FileSys::ResultTooLongPath);
     LOG_DEBUG(Service_FS, "called. directory={}", path->str);
     NoteFileSystemWrite();
 
@@ -80,6 +86,7 @@ Result IFileSystem::DeleteDirectoryRecursively(const InLargeData<FileSys::Sf::Pa
 
 Result IFileSystem::CleanDirectoryRecursively(const InLargeData<FileSys::Sf::Path, BufferAttr_HipcPointer> path)
 {
+    R_UNLESS(FileSys::Sf::Path::IsTerminated(*path), FileSys::ResultTooLongPath);
     LOG_DEBUG(Service_FS, "called. Directory: {}", path->str);
     NoteFileSystemWrite();
 
@@ -88,6 +95,8 @@ Result IFileSystem::CleanDirectoryRecursively(const InLargeData<FileSys::Sf::Pat
 
 Result IFileSystem::RenameFile(const InLargeData<FileSys::Sf::Path, BufferAttr_HipcPointer> old_path, const InLargeData<FileSys::Sf::Path, BufferAttr_HipcPointer> new_path)
 {
+    R_UNLESS(FileSys::Sf::Path::IsTerminated(*old_path), FileSys::ResultTooLongPath);
+    R_UNLESS(FileSys::Sf::Path::IsTerminated(*new_path), FileSys::ResultTooLongPath);
     LOG_DEBUG(Service_FS, "called. file '{}' to file '{}'", old_path->str, new_path->str);
     NoteFileSystemWrite();
 
@@ -96,6 +105,8 @@ Result IFileSystem::RenameFile(const InLargeData<FileSys::Sf::Path, BufferAttr_H
 
 Result IFileSystem::RenameDirectory(const InLargeData<FileSys::Sf::Path, BufferAttr_HipcPointer> old_path, const InLargeData<FileSys::Sf::Path, BufferAttr_HipcPointer> new_path)
 {
+    R_UNLESS(FileSys::Sf::Path::IsTerminated(*old_path), FileSys::ResultTooLongPath);
+    R_UNLESS(FileSys::Sf::Path::IsTerminated(*new_path), FileSys::ResultTooLongPath);
     LOG_DEBUG(Service_FS, "called. directory '{}' to directory '{}'", old_path->str, new_path->str);
     NoteFileSystemWrite();
 
@@ -104,6 +115,7 @@ Result IFileSystem::RenameDirectory(const InLargeData<FileSys::Sf::Path, BufferA
 
 Result IFileSystem::OpenFile(OutInterface<IFile> out_interface, const InLargeData<FileSys::Sf::Path, BufferAttr_HipcPointer> path, uint32_t mode)
 {
+    R_UNLESS(FileSys::Sf::Path::IsTerminated(*path), FileSys::ResultTooLongPath);
     LOG_DEBUG(Service_FS, "called. file={}, mode={}", path->str, mode);
 
     IVirtualFilePtr vfs_file;
@@ -115,6 +127,7 @@ Result IFileSystem::OpenFile(OutInterface<IFile> out_interface, const InLargeDat
 
 Result IFileSystem::OpenDirectory(OutInterface<IDirectory> out_interface, const InLargeData<FileSys::Sf::Path, BufferAttr_HipcPointer> path, uint32_t mode)
 {
+    R_UNLESS(FileSys::Sf::Path::IsTerminated(*path), FileSys::ResultTooLongPath);
     LOG_DEBUG(Service_FS, "called. directory={}, mode={}", path->str, mode);
 
     IVirtualDirectoryPtr vfs_dir;
@@ -126,6 +139,7 @@ Result IFileSystem::OpenDirectory(OutInterface<IDirectory> out_interface, const 
 
 Result IFileSystem::GetEntryType(Out<uint32_t> out_type, const InLargeData<FileSys::Sf::Path, BufferAttr_HipcPointer> path)
 {
+    R_UNLESS(FileSys::Sf::Path::IsTerminated(*path), FileSys::ResultTooLongPath);
     LOG_DEBUG(Service_FS, "called. file={}", path->str);
 
     FileSys::DirectoryEntryType vfs_entry_type{};
@@ -157,6 +171,7 @@ Result IFileSystem::CommitWith(std::span<const std::shared_ptr<IFileSystem>> oth
 
 Result IFileSystem::GetFreeSpaceSize(Out<int64_t> out_size, const InLargeData<FileSys::Sf::Path, BufferAttr_HipcPointer> path)
 {
+    R_UNLESS(FileSys::Sf::Path::IsTerminated(*path), FileSys::ResultTooLongPath);
     LOG_DEBUG(Service_FS, "called");
 
     *out_size = static_cast<int64_t>(size_getter.get_free_size());
@@ -165,6 +180,7 @@ Result IFileSystem::GetFreeSpaceSize(Out<int64_t> out_size, const InLargeData<Fi
 
 Result IFileSystem::GetTotalSpaceSize(Out<int64_t> out_size, const InLargeData<FileSys::Sf::Path, BufferAttr_HipcPointer> path)
 {
+    R_UNLESS(FileSys::Sf::Path::IsTerminated(*path), FileSys::ResultTooLongPath);
     LOG_DEBUG(Service_FS, "called");
 
     *out_size = static_cast<int64_t>(size_getter.get_total_size());
@@ -173,6 +189,7 @@ Result IFileSystem::GetTotalSpaceSize(Out<int64_t> out_size, const InLargeData<F
 
 Result IFileSystem::GetFileTimeStampRaw(Out<VirtualFileTimeStampRaw> out_timestamp, const InLargeData<FileSys::Sf::Path, BufferAttr_HipcPointer> path)
 {
+    R_UNLESS(FileSys::Sf::Path::IsTerminated(*path), FileSys::ResultTooLongPath);
     LOG_DEBUG(Service_FS, "called. file={}", path->str);
 
     R_RETURN(backend->GetFileTimeStampRaw(out_timestamp.Get(), FileSys::Path(path->str)));

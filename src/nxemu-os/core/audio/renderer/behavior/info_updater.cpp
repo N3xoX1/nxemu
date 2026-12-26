@@ -200,9 +200,21 @@ Result InfoUpdater::UpdateVoices(VoiceContext& voice_context,
             continue;
         }
 
+        // The game gives these, and each one indexes an array.
+        if (in_param.id >= voice_count || in_param.channel_count > MaxChannels) {
+            LOG_ERROR(Service_Audio, "Invalid voice update, id={}, channel count={}", in_param.id,
+                      in_param.channel_count);
+            return Service::Audio::ResultInvalidUpdateInfo;
+        }
+
         auto& voice_info{voice_context.GetInfo(in_param.id)};
 
         for (uint32_t channel = 0; channel < in_param.channel_count; channel++) {
+            if (in_param.channel_resource_ids[channel] >= voice_context.GetStateCount()) {
+                LOG_ERROR(Service_Audio, "Invalid voice update, channel resource id={}",
+                          in_param.channel_resource_ids[channel]);
+                return Service::Audio::ResultInvalidUpdateInfo;
+            }
             voice_states[channel] = &voice_context.GetState(in_param.channel_resource_ids[channel]);
         }
 
@@ -414,6 +426,12 @@ Result InfoUpdater::UpdateMixes(MixContext& mix_context, const uint32_t mix_buff
     std::span<const MixInfo::InParameter> in_params{
         reinterpret_cast<const MixInfo::InParameter*>(input), static_cast<size_t>(mix_count)};
 
+    const auto mix_count_max{mix_context.GetCount()};
+    const auto splitter_count{static_cast<int32_t>(splitter_context.GetInfoCount())};
+    const auto is_valid_destination{[&](int32_t mix_id) {
+        return mix_id == UnusedMixId || (mix_id >= 0 && mix_id < mix_count_max);
+    }};
+
     uint32_t total_buffer_count{0};
     for (const auto& params : in_params) {
         if (dirty_only && (params.mix_id < 0 || params.mix_id >= mix_context.GetCount())) {
@@ -421,8 +439,14 @@ Result InfoUpdater::UpdateMixes(MixContext& mix_context, const uint32_t mix_buff
         }
         if (params.in_use) {
             total_buffer_count += params.buffer_count;
-            if (params.dest_mix_id > static_cast<int32_t>(mix_context.GetCount()) &&
-                params.dest_mix_id != UnusedMixId && params.mix_id != FinalMixId) {
+            // The mix keeps these, and they index the mixes, the edges and the splitters.
+            if (params.mix_id < 0 || params.mix_id >= mix_count_max ||
+                (!is_valid_destination(params.dest_mix_id) && params.mix_id != FinalMixId) ||
+                (behaviour.IsSplitterSupported() && params.dest_splitter_id != UnusedSplitterId &&
+                 (params.dest_splitter_id < 0 || params.dest_splitter_id >= splitter_count))) {
+                LOG_ERROR(Service_Audio,
+                          "Invalid mix update, id={}, destination mix={}, destination splitter={}",
+                          params.mix_id, params.dest_mix_id, params.dest_splitter_id);
                 return Service::Audio::ResultInvalidUpdateInfo;
             }
         }
@@ -451,7 +475,12 @@ Result InfoUpdater::UpdateMixes(MixContext& mix_context, const uint32_t mix_buff
         }
 
         if (params.in_use) {
-            mix_dirty |= mix_info->Update(mix_context.GetEdgeMatrix(), params, effect_context,
+            // The final mix goes nowhere: what the game leaves there is not an error.
+            auto mix_params{params};
+            if (!is_valid_destination(mix_params.dest_mix_id)) {
+                mix_params.dest_mix_id = UnusedMixId;
+            }
+            mix_dirty |= mix_info->Update(mix_context.GetEdgeMatrix(), mix_params, effect_context,
                                           splitter_context, behaviour);
         }
     }

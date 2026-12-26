@@ -115,7 +115,7 @@ Result System::Initialize(const AudioRendererParameterInternal& params,
         return Service::Audio::ResultInsufficientBuffer;
     }
 
-    if (process_handle_ == 0) {
+    if (process_handle_ == nullptr || transfer_memory == nullptr) {
         return Service::Audio::ResultInvalidHandle;
     }
 
@@ -425,11 +425,18 @@ void System::Finalize() {
         // dsp::ProcessCleanup
         // close handle
     }
+
+    for (uint32_t i = 0; i < effect_context.GetCount(); i++) {
+        effect_context.GetInfo(i).ReleaseState();
+    }
     initialized = false;
 }
 
 void System::Start() {
     std::scoped_lock l{lock};
+    if (!initialized) {
+        return;
+    }
     frames_elapsed = 0;
     state = State::Started;
     active = true;
@@ -449,6 +456,11 @@ void System::Stop() {
 
 Result System::Update(std::span<const uint8_t> input, std::span<uint8_t> performance, std::span<uint8_t> output) {
     std::scoped_lock l{lock};
+
+    // The session stays open for the game after a refused Initialize (bad revision, small buffer).
+    if (!initialized) {
+        return Service::Audio::ResultOperationFailed;
+    }
 
     const auto start_time{core.CoreTiming().GetGlobalTimeNs().count()};
     std::memset(output.data(), 0, output.size());
@@ -779,6 +791,16 @@ uint32_t System::DropVoices(CommandBuffer& command_buffer, uint32_t estimated_pr
 
         if (node_id_type != 1) {
             break;
+        }
+
+        // The index comes from the node id the game gave: skip the commands of an unknown voice.
+        if (node_id_base >= voice_context.GetCount()) {
+            while (i < command_buffer.count && cmd->node_id == node_id) {
+                command_list += cmd->size;
+                cmd = reinterpret_cast<CommandHeader*>(command_list);
+                i++;
+            }
+            continue;
         }
 
         // Don't drop voices marked with the highest priority.

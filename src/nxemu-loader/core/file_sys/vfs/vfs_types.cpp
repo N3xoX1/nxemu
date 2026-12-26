@@ -334,6 +334,11 @@ uint64_t VirtualFileImpl::WriteBytes(const uint8_t * data, uint64_t datalen, uin
     return 0;
 }
 
+bool VirtualFileImpl::Flush()
+{
+    return m_file && m_file->Flush();
+}
+
 IVirtualDirectory * VirtualFileImpl::ExtractRomFS()
 {
     FileSys::VirtualDir dir = FileSys::ExtractRomFS(m_file);

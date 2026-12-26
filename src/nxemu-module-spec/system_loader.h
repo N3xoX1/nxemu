@@ -241,6 +241,8 @@ nxinterface IVirtualFile
     virtual bool Resize(uint64_t size) = 0;
     virtual uint64_t ReadBytes(uint8_t * data, uint64_t datalen, uint64_t offset) = 0;
     virtual uint64_t WriteBytes(const uint8_t * data, uint64_t datalen, uint64_t offset) = 0;
+    // Returns whether the host accepted every write made so far
+    virtual bool Flush() = 0;
     virtual IVirtualDirectory * ExtractRomFS() = 0;
     virtual IVirtualDirectory * GetContainingDirectory() const = 0;
     virtual IVirtualFile * Duplicate() = 0;
