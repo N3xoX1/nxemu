@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Project xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
+  <PropertyGroup>
+    <CheckFormat Condition="'$(CheckFormat)'=='' and '$(CI)'==''">true</CheckFormat>
+    <ClangFormatExe>$(VCInstallDir)Tools\Llvm\x64\bin\clang-format.exe</ClangFormatExe>
+    <MinimumClangFormatMajor>19</MinimumClangFormatMajor>
+    <FormatStampDir>$(IntDir)format\</FormatStampDir>
+    <ChangedSourceList>$(FormatStampDir)changed_sources.txt</ChangedSourceList>
+  </PropertyGroup>
+  <Target Name="FindModuleSources">
+    <ItemGroup>
+      <ModuleSource Include="$(MSBuildProjectDirectory)\**\*.cpp;$(MSBuildProjectDirectory)\**\*.h" Exclude="$(MSBuildProjectDirectory)\version.h" />
+    </ItemGroup>
+  </Target>
+  <Target Name="ReadClangFormatVersion" BeforeTargets="ClCompile" Condition="'$(CheckFormat)'=='true' and Exists('$(ClangFormatExe)')">
+    <Exec Command="&quot;$(ClangFormatExe)&quot; --version" ConsoleToMSBuild="true" StandardOutputImportance="low">
+      <Output TaskParameter="ConsoleOutput" PropertyName="ClangFormatVersion" />
+    </Exec>
+    <PropertyGroup>
+      <ClangFormatMajor>$([System.Text.RegularExpressions.Regex]::Match($(ClangFormatVersion), `\d+`))</ClangFormatMajor>
+      <ClangFormatSupported Condition="$(ClangFormatMajor) &gt;= $(MinimumClangFormatMajor)">true</ClangFormatSupported>
+    </PropertyGroup>
+    <Message Condition="'$(ClangFormatSupported)'!='true'" Importance="high"
+             Text="Not checking formatting: Visual Studio has clang-format $(ClangFormatMajor), and $(MinimumClangFormatMajor) or newer is needed" />
+  </Target>
+  <!-- MSBuild narrows ModuleSource to the files newer than their stamp. -->
+  <Target Name="CheckChangedFilesFormat" BeforeTargets="ClCompile" DependsOnTargets="FindModuleSources"
+          Condition="'$(ClangFormatSupported)'=='true'"
+          Inputs="@(ModuleSource);$(SolutionDir)src\.clang-format"
+          Outputs="@(ModuleSource->'$(FormatStampDir)%(RecursiveDir)%(Filename)%(Extension).stamp')">
+    <WriteLinesToFile File="$(ChangedSourceList)" Lines="@(ModuleSource)" Overwrite="true" />
+    <Exec Command="&quot;$(ClangFormatExe)&quot; --dry-run -Werror &quot;--files=$(ChangedSourceList)&quot;" />
+    <MakeDir Directories="@(ModuleSource->'$(FormatStampDir)%(RecursiveDir)')" />
+    <Touch Files="@(ModuleSource->'$(FormatStampDir)%(RecursiveDir)%(Filename)%(Extension).stamp')" AlwaysCreate="true" />
+  </Target>
+</Project>

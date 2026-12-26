@@ -90,6 +90,7 @@ include("${CMAKE_SOURCE_DIR}/src/cmake/modules/create_target_directory_groups.cm
 include(nxemu_msvc)
 include(nxemu_output_directories)
 include(nxemu_ccache)
+include(nxemu_check_format)
 include(nxemu_lto)
 include(nxemu_pgo)
 include(nxemu_line_tables)
