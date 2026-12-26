@@ -3,8 +3,13 @@
 
 #pragma once
 
+#include <initializer_list>
+#include <map>
+#include <memory>
+#include <mutex>
 #include <shared_mutex>
 #include <span>
+#include <utility>
 #include <vector>
 
 #include "yuzu_shader_recompiler/shader_info.h"
@@ -69,6 +74,52 @@ private:
     std::vector<vk::DescriptorSets> sets;
 };
 
+/// Layouts shared by the pipelines with the same bindings: most pipelines of a game use a few
+/// hundred different ones, and a driver can keep tens of KiB for each layout. They live as long
+/// as the descriptor pool; pipelines only hold the handles.
+class PipelineLayoutCache {
+public:
+    struct Entry {
+        vk::DescriptorSetLayout set;
+        vk::DescriptorSetLayout texture_table_set;
+        vk::PipelineLayout pipeline;
+    };
+
+    /// What layouts depend on besides the device. Bindings have no immutable samplers.
+    static std::vector<uint64_t> MakeKey(bool use_push_descriptor, bool is_compute,
+                                         VkDescriptorSetLayout bindless_set_layout,
+                                         std::span<const VkDescriptorSetLayoutBinding> bindings,
+                                         std::span<const VkDescriptorSetLayoutBinding> table_bindings) {
+        std::vector<uint64_t> key;
+        key.reserve(3 + (bindings.size() + table_bindings.size()) * 2);
+        key.push_back(uint64_t{use_push_descriptor} | uint64_t{is_compute} << 1);
+        key.push_back((uint64_t)bindless_set_layout);
+        key.push_back(bindings.size());
+        for (const std::span<const VkDescriptorSetLayoutBinding> set : {bindings, table_bindings}) {
+            for (const VkDescriptorSetLayoutBinding& binding : set) {
+                key.push_back(uint64_t{binding.binding} << 32 |
+                              static_cast<uint32_t>(binding.descriptorType));
+                key.push_back(uint64_t{binding.descriptorCount} << 32 | binding.stageFlags);
+            }
+        }
+        return key;
+    }
+
+    template <typename Make>
+    const Entry& Get(std::vector<uint64_t> key, Make&& make) {
+        std::scoped_lock lock{mutex};
+        const auto it = entries.lower_bound(key);
+        if (it != entries.end() && it->first == key) {
+            return it->second;
+        }
+        return entries.emplace_hint(it, std::move(key), make())->second;
+    }
+
+private:
+    std::mutex mutex;
+    std::map<std::vector<uint64_t>, Entry> entries;
+};
+
 class DescriptorPool {
 public:
     explicit DescriptorPool(const Device& device, Scheduler& scheduler);
@@ -82,11 +133,17 @@ public:
     DescriptorAllocator Allocator(VkDescriptorSetLayout layout, const Shader::Info& info);
     DescriptorAllocator Allocator(VkDescriptorSetLayout layout, const DescriptorBankInfo& info);
 
+    PipelineLayoutCache& Layouts() noexcept {
+        return layouts;
+    }
+
 private:
     DescriptorBank& Bank(const DescriptorBankInfo& reqs);
 
     const Device& device;
     MasterSemaphore& master_semaphore;
+
+    PipelineLayoutCache layouts;
 
     std::shared_mutex banks_mutex;
     std::vector<DescriptorBankInfo> bank_infos;

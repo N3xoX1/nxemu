@@ -128,6 +128,7 @@ Buffer::Buffer(BufferCacheRuntime& runtime, VideoCommon::NullBufferParams null_p
 
 Buffer::Buffer(BufferCacheRuntime& runtime, DAddr cpu_addr_, uint64_t size_bytes_)
     : VideoCommon::BufferBase(cpu_addr_, size_bytes_), device{&runtime.device},
+      master_semaphore{&runtime.scheduler.GetMasterSemaphore()},
       buffer{CreateBuffer(*device, runtime.memory_allocator, runtime.staging_pool, SizeBytes())}, tracker{SizeBytes()} {
     if (runtime.device.HasDebuggingToolAttached()) {
         buffer.SetObjectNameEXT(fmt::format("Buffer 0x{:x}", CpuAddr()).c_str());
@@ -982,14 +983,24 @@ void BufferCacheRuntime::Finish() {
     scheduler.Finish();
 }
 
+void BufferCacheRuntime::NotifyRecorded(uint64_t start_tick) noexcept {
+    if (const uint64_t tick = scheduler.CurrentTick(); tick != start_tick) [[unlikely]] {
+        usage_tick_floor = tick;
+    }
+}
+
 bool BufferCacheRuntime::CanReorderUpload(const Buffer& buffer,
                                           std::span<const VideoCommon::BufferCopy> copies) {
     if (videoSettings.disable_buffer_reorder) {
         return false;
     }
-    return std::ranges::all_of(copies, [&buffer](const VideoCommon::BufferCopy& copy) {
+    // Regions stay marked for the whole frame. Once the GPU has finished with the buffer, an
+    // upload can still go first instead of ending the render pass.
+    const bool is_idle = scheduler.IsFree(std::max(buffer.LastUsageTick(), usage_tick_floor));
+    return std::ranges::all_of(copies, [&](const VideoCommon::BufferCopy& copy) {
         const VideoCommon::IR::BufferAccess dst = copy.Destination();
-        return dst.Fits(buffer.SizeBytes()) && !buffer.IsRegionUsed(dst.offset, dst.size);
+        return dst.Fits(buffer.SizeBytes()) &&
+               (is_idle || !buffer.IsRegionUsed(dst.offset, dst.size));
     });
 }
 

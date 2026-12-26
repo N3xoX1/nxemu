@@ -262,6 +262,10 @@ void RasterizerVulkan::PrepareDraw(DrawArguments arguments, Func&& draw_func) {
                           .gpu_mapping_gen = gpu_memory ? gpu_memory->MappingGeneration() : 0,
                       });
     }
+    const uint64_t start_tick = scheduler.CurrentTick();
+    SCOPE_EXIT {
+        buffer_cache_runtime.NotifyRecorded(start_tick);
+    };
     pipeline = pipeline->Configure(is_indexed, is_indirect_draw);
     if (!pipeline) {
         return;
@@ -859,6 +863,10 @@ void RasterizerVulkan::DispatchCompute(const VideoCommon::IR::ComputeCommand& co
                       });
     }
     ComputeDispatchAccesses& dispatch_accesses = compute_accesses;
+    const uint64_t start_tick = scheduler.CurrentTick();
+    SCOPE_EXIT {
+        buffer_cache_runtime.NotifyRecorded(start_tick);
+    };
     pipeline = pipeline->Configure(command, *gpu_memory, scheduler, buffer_cache, texture_cache,
                                    dispatch_accesses);
     if (!pipeline) {
