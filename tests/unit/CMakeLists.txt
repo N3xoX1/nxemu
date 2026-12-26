@@ -602,6 +602,12 @@ target_include_directories(test_shader_bitfield_insert PRIVATE "${CMAKE_SOURCE_D
 target_link_libraries(test_shader_bitfield_insert PRIVATE nxemu_test_support shader_recompiler yuzu_common)
 nxemu_unit_test(test_shader_bitfield_insert)
 
+# Normalized vertex attributes of vertex stages running as compute, against the host's vertex fetch.
+add_executable(test_vtg_vertex_formats vtg_vertex_formats/vertex_formats.cpp)
+target_include_directories(test_vtg_vertex_formats PRIVATE "${CMAKE_SOURCE_DIR}/src")
+target_link_libraries(test_vtg_vertex_formats PRIVATE nxemu_test_support shader_recompiler yuzu_common)
+nxemu_unit_test(test_vtg_vertex_formats)
+
 add_executable(test_alpha_to_coverage_dither alpha_to_coverage_dither/dither.cpp)
 target_include_directories(test_alpha_to_coverage_dither PRIVATE "${CMAKE_SOURCE_DIR}/src"
     "${CMAKE_SOURCE_DIR}/external/boost" "${CMAKE_SOURCE_DIR}/external/fmt/include"
