@@ -456,6 +456,24 @@ msgid "What decodes the videos of games."
 msgstr "게임 비디오를 디코딩합니다."
 
 #: src/nxemu/ui/assets/advanced_dialog.rml
+msgid "Graphics library"
+msgstr "그래픽 라이브러리"
+
+#: src/nxemu/ui/assets/advanced_dialog.rml
+#: src/android/app/src/main/jni/ui/ui_settings_pages.cpp
+msgid "Find NVN functions"
+msgstr "NVN 함수 찾기"
+
+#: src/nxemu/ui/assets/advanced_dialog.rml
+#: src/android/app/src/main/jni/ui/ui_settings_pages.cpp
+msgid "Looks for the functions of the game's graphics library when a game starts."
+msgstr "게임을 시작할 때 게임의 그래픽 라이브러리 함수를 찾습니다."
+
+#: src/nxemu/ui/assets/advanced_dialog.rml
+msgid "Should stay on. The log lists the functions when its filter has Loader:Debug."
+msgstr "켜 두는 것이 좋습니다. 로그 필터에 Loader:Debug가 있으면 로그에 함수 목록이 기록됩니다."
+
+#: src/nxemu/ui/assets/advanced_dialog.rml
 msgid "Threads and input"
 msgstr "스레드 및 입력"
 
