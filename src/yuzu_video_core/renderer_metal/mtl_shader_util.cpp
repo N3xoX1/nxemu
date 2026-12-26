@@ -1021,6 +1021,13 @@ std::unordered_map<LibraryKey, std::shared_ptr<PendingLibrary>, LibraryKeyHash> 
 std::shared_mutex library_constants_mutex;
 std::unordered_map<const MTL::Library*, bool> library_has_constants;
 
+/// A new library can get the address of a freed one, whose answer must not apply to it:
+/// Metal aborts on a function with constants that is not specialized.
+void ForgetLibraryConstants(const MTL::Library* library) {
+    std::unique_lock lock{library_constants_mutex};
+    library_has_constants.erase(library);
+}
+
 } // Anonymous namespace
 
 void ClearLibraryCache(uint64_t device_registry_id) {
@@ -1154,6 +1161,7 @@ Owned<MTL::Library> BuildLibrary(const Device& device, const MslShader& shader) 
         LOG_ERROR(Shader_MSL, "Failed to compile MSL: {}", DescribeError(error));
         return {};
     }
+    ForgetLibraryConstants(library.get());
 
     Owned<MTL::Library> result;
     std::vector<Owned<MTL::Library>> evicted;
@@ -1355,7 +1363,9 @@ Owned<MTL::Library> BuildHostLibrary(const Device& device, std::span<const uint3
         if (!library) {
             LOG_ERROR(Render_Metal, "Failed to compile the host shader '{}': {}", name,
                       DescribeError(error));
+            return library;
         }
+        ForgetLibraryConstants(library.get());
         return library;
     } catch (const std::exception& e) {
         LOG_ERROR(Render_Metal, "Failed to translate the host shader '{}': {}", name, e.what());
