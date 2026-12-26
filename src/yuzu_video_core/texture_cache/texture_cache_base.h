@@ -672,7 +672,8 @@ public:
     /// Pop asynchronous downloads
     void PopAsyncFlushes();
 
-    [[nodiscard]] ImageId DmaImageId(const VideoCommon::IR::ImageOperand& operand, bool is_upload);
+    [[nodiscard]] ImageId DmaImageId(const VideoCommon::IR::ImageCopy& copy_info,
+                                     const VideoCommon::IR::ImageOperand& operand, bool is_upload);
 
     [[nodiscard]] bool DmaImageToImage(const VideoCommon::IR::ImageCopy& copy_info,
                                        const VideoCommon::IR::ImageOperand& src,

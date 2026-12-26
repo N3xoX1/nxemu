@@ -1949,7 +1949,8 @@ bool AccelerateDMA::DmaBufferImageCopy(const VideoCommon::IR::ImageCopy& copy_in
                                        const VideoCommon::IR::BufferOperand& buffer_operand,
                                        const VideoCommon::IR::ImageOperand& image_operand) {
     Common::ScopedLockBoth lock{buffer_cache.mutex, texture_cache.mutex};
-    const VideoCommon::ImageId image_id = texture_cache.DmaImageId(image_operand, IS_IMAGE_UPLOAD);
+    const VideoCommon::ImageId image_id =
+        texture_cache.DmaImageId(copy_info, image_operand, IS_IMAGE_UPLOAD);
     if (image_id == VideoCommon::NULL_IMAGE_ID) {
         return false;
     }
