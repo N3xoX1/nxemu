@@ -5,6 +5,7 @@
 
 #include <atomic>
 #include <limits>
+#include <memory>
 
 #include "common/asserts.h"
 #include "core/atomic_ops.h"
@@ -202,6 +203,8 @@ public:
     }
 
     void Free(T* obj) {
+        // Allocate constructs the object: what it owns on the host is released here.
+        std::destroy_at(obj);
         BaseHeap::Free(obj);
     }
 
