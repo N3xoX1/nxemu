@@ -544,7 +544,7 @@ bool RasterizerMetal::ConfigureComputeResources(
             continue;
         }
         ForEachTextureHandle(desc, bind, via_header_index, [&](auto handle) {
-            views.push_back({handle.first});
+            views.push_back({.index = handle.first, .depth_compare = desc.is_depth});
             samplers.push_back(m_texture_cache.GetComputeSamplerId(handle.second));
         });
     }
