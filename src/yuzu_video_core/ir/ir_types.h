@@ -322,6 +322,8 @@ struct TargetsBlock {
         std::uint8_t block_slices_log2;
         std::uint8_t offset_clip; ///< A shifted render area cannot describe the whole mip.
         std::uint8_t pad[2];
+        std::uint32_t base_layer; ///< first layer, or slice of a volume, that draws go to
+        std::uint32_t pad2;
 
         /// The framebuffer leaves out a slot with no address or no size: the texture cache
         /// creates no image for it. The pipeline must count the same attachments.
@@ -354,7 +356,7 @@ struct TargetsBlock {
     /// The cache must still check the tiled footprint before sharing a physical image.
     [[nodiscard]] constexpr bool HasPaddedRow(const Surface& target,
                                               std::uint32_t texel_bytes) const noexcept {
-        if (target.offset_clip || target.tiling != SurfaceTiling::Block ||
+        if (target.offset_clip || target.base_layer != 0 || target.tiling != SurfaceTiling::Block ||
             target.kind != SurfaceKind::Layered ||
             target.layers != 1 || color_samples != 1 || target.block_slices_log2 != 0 ||
             target.block_bytes_log2 != 6 || render_width == 0 || render_width >= target.width ||
@@ -525,7 +527,8 @@ struct VertexInputBlock {
         std::uint8_t enable;
         VertexLayout layout;
         VertexNumeric numeric;
-        std::uint8_t pad[2];
+        std::uint8_t bgra; ///< 1: the first and third components are swapped in memory
+        std::uint8_t pad;
     };
     std::array<Attribute, Count> attributes;
     /// Instances per step of each buffer, 0 when it steps per vertex

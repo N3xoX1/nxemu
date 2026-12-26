@@ -348,6 +348,7 @@ void Lower(const MaxwellRegs& regs, TargetsBlock& block) {
         surface.height = rt.height;
         surface.layers = rt.depth;
         surface.layer_stride = rt.array_pitch << 2;
+        surface.base_layer = surface.tiling == SurfaceTiling::Linear ? 0 : rt.base_layer;
     }
     for (std::uint32_t i = 0; i < TargetsBlock::MaxColors; ++i) {
         block.output_slots[i] = static_cast<std::uint8_t>(regs.rt_control.Map(i));
@@ -615,6 +616,7 @@ std::uint32_t LowerParts(const MaxwellRegs& regs, std::uint32_t parts,
                 static_cast<VertexLayout>(static_cast<std::uint32_t>(src.size.Value()));
             attribute.numeric =
                 static_cast<VertexNumeric>(static_cast<std::uint32_t>(src.type.Value()));
+            attribute.bgra = static_cast<std::uint8_t>(src.bgra.Value());
         }
         const bool instanced = regs.vertex_stream_instances.IsInstancingEnabled(i);
         const std::uint32_t divisor = instanced ? regs.vertex_streams[i].frequency : 0;

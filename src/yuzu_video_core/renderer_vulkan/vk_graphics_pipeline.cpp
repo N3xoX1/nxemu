@@ -3803,8 +3803,10 @@ void GraphicsPipeline::MakePipeline(VkRenderPass render_pass) {
                     ? MaxwellToVK::VertexFormat(device, attribute.Type(), attribute.Size(),
                                                 attribute.offset,
                                                 key.state.vertex_strides[attribute.buffer],
-                                                vertex_attribute_components[index])
-                    : MaxwellToVK::VertexFormat(device, attribute.Type(), attribute.Size());
+                                                vertex_attribute_components[index],
+                                                attribute.bgra != 0)
+                    : MaxwellToVK::VertexFormat(device, attribute.Type(), attribute.Size(),
+                                                attribute.bgra != 0);
             vertex_attributes.push_back({
                 .location = vertex_input_mapping.locations[index],
                 .binding = vertex_input_mapping.bindings[attribute.buffer],

@@ -488,7 +488,7 @@ constexpr Maxwell::VertexAttribute::Size DropLastVertexComponent(
 } // Anonymous namespace
 
 VkFormat VertexFormat(const Device& device, Maxwell::VertexAttribute::Type type,
-                      Maxwell::VertexAttribute::Size size) {
+                      Maxwell::VertexAttribute::Size size, bool bgra) {
     if (device.MustEmulateScaledFormats()) {
         if (type == Maxwell::VertexAttribute::Type::SScaled) {
             type = Maxwell::VertexAttribute::Type::SInt;
@@ -514,7 +514,7 @@ VkFormat VertexFormat(const Device& device, Maxwell::VertexAttribute::Type type,
                 return VK_FORMAT_R8G8B8_UNORM;
             case Maxwell::VertexAttribute::Size::Size_R8_G8_B8_A8:
             case Maxwell::VertexAttribute::Size::Size_X8_B8_G8_R8:
-                return VK_FORMAT_R8G8B8A8_UNORM;
+                return bgra ? VK_FORMAT_B8G8R8A8_UNORM : VK_FORMAT_R8G8B8A8_UNORM;
             case Maxwell::VertexAttribute::Size::Size_R16:
                 return VK_FORMAT_R16_UNORM;
             case Maxwell::VertexAttribute::Size::Size_R16_G16:
@@ -718,12 +718,13 @@ VkFormat VertexFormat(const Device& device, Maxwell::VertexAttribute::Type type,
 
 VkFormat VertexFormat(const Device& device, Maxwell::VertexAttribute::Type type,
                       Maxwell::VertexAttribute::Size size, uint32_t offset, uint32_t stride,
-                      uint32_t used_components) {
+                      uint32_t used_components, bool bgra) {
     // Attributes reading past their binding stride are invalid on portability hosts and are
     // fetched incorrectly by Metal. Drop trailing components the shader never reads until the
     // format fits; keep the original format when that is impossible.
-    const VkFormat original = VertexFormat(device, type, size);
-    if (stride == 0 || offset >= stride) {
+    const VkFormat original = VertexFormat(device, type, size, bgra);
+    // A swapped format starts with the third component: dropping the last ones is not possible
+    if (stride == 0 || offset >= stride || bgra) {
         return original;
     }
     const uint32_t original_size = VertexFormatSize(original);
@@ -746,7 +747,7 @@ VkFormat VertexFormat(const Device& device, Maxwell::VertexAttribute::Type type,
         }
         reduced_size = next_size;
 
-        const VkFormat reduced = VertexFormat(device, type, reduced_size);
+        const VkFormat reduced = VertexFormat(device, type, reduced_size, false);
         const uint32_t host_size = VertexFormatSize(reduced);
         if (host_size != 0 && host_size <= stride - offset &&
             device.IsFormatSupported(reduced, VK_FORMAT_FEATURE_VERTEX_BUFFER_BIT,

@@ -60,6 +60,11 @@ nxemu_unit_test(test_bindless_slots LINUX)
 add_executable(test_lazy_page_tables memory_reclaim/lazy_page_tables.cpp
     "${CMAKE_SOURCE_DIR}/src/yuzu_video_core/multi_level_page_table.cpp")
 target_link_libraries(test_lazy_page_tables PRIVATE nxemu_test_support yuzu_common common)
+if(NOT MSVC)
+    target_compile_options(test_lazy_page_tables PRIVATE
+        -O1 -fsanitize=address -fno-sanitize-recover=all -fno-omit-frame-pointer)
+    target_link_options(test_lazy_page_tables PRIVATE -fsanitize=address)
+endif()
 nxemu_unit_test(test_lazy_page_tables LINUX)
 
 add_executable(test_memory_reclaim memory_reclaim/reclaim.cpp

@@ -3278,6 +3278,11 @@ std::unique_ptr<GraphicsPipeline> PipelineCache::CreateGraphicsPipeline(
                                                               env, cfg, graphics_host_info)};
             programs[index] = Shader::Maxwell::MergeDualVertexPrograms(program_va, program_vb, env);
         }
+        if (!VideoCommon::FitsTextureBufferLimit(programs[index].info)) {
+            LOG_WARNING(Render_Metal, "Skipping pipeline {:016x}: stage {} has more than {} buffers",
+                        key.Hash(), index, VideoCommon::NUM_TEXTURE_BUFFERS);
+            return nullptr;
+        }
     }
 
     // The xfb capture kernel binds no push constants, so its stages do without the pointer
