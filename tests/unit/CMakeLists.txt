@@ -965,6 +965,16 @@ target_link_libraries(test_lot6_texture_updates PRIVATE nxemu_test_support
     fmt bc_decoder stb_dxt)
 nxemu_unit_test(test_lot6_texture_updates)
 
+add_executable(test_array_mip_footprint array_mip_footprint/footprint.cpp)
+target_include_directories(test_array_mip_footprint PRIVATE "${CMAKE_SOURCE_DIR}/src"
+    "${CMAKE_SOURCE_DIR}/src/yuzu_video_core" "${CMAKE_SOURCE_DIR}/external/fmt/include"
+    "${CMAKE_SOURCE_DIR}/external/boost")
+add_dependencies(test_array_mip_footprint video_core yuzu_common common)
+target_link_libraries(test_array_mip_footprint PRIVATE nxemu_test_support
+    $<TARGET_FILE:video_core> $<TARGET_FILE:yuzu_common> $<TARGET_FILE:common>
+    fmt bc_decoder stb_dxt)
+nxemu_unit_test(test_array_mip_footprint)
+
 # BufferCache::CreateBuffer and its helpers, copied unchanged, over a fake runtime that fails.
 set(_buffer_replacement_inc "${CMAKE_CURRENT_BINARY_DIR}/buffer_replacement/buffer_replacement.inc")
 add_custom_command(OUTPUT "${_buffer_replacement_inc}"
