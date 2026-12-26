@@ -79,7 +79,10 @@ ComputePipeline::ComputePipeline(const Device& device_, vk::PipelineCache& pipel
             DescriptorLayoutBuilder builder{device};
             builder.Add(stage_info, VK_SHADER_STAGE_COMPUTE_BIT);
 
-            descriptor_set_layout = builder.CreateDescriptorSetLayout(false);
+            const PipelineLayoutCache::Entry& layouts{
+                builder.GetLayouts(descriptor_pool.Layouts(), false)};
+            descriptor_set_layout = *layouts.set;
+            pipeline_layout = *layouts.pipeline;
             if (builder.HasTextureTable()) {
                 const std::span<const VkDescriptorSetLayoutBinding> table_bindings{builder.TextureTableBindings()};
                 texture_table_bindings.assign(table_bindings.begin(), table_bindings.end());
@@ -98,15 +101,12 @@ ComputePipeline::ComputePipeline(const Device& device_, vk::PipelineCache& pipel
                     }
                 }
                 bank.score = static_cast<int32_t>(bank.textures + bank.sampled_images + bank.samplers);
-                texture_table_set_layout = builder.CreateTextureTableSetLayout();
                 texture_table_allocator =
-                    descriptor_pool.Allocator(*texture_table_set_layout, bank);
+                    descriptor_pool.Allocator(*layouts.texture_table_set, bank);
             }
-            pipeline_layout =
-                builder.CreatePipelineLayout(*descriptor_set_layout, *texture_table_set_layout);
             descriptor_update_template =
-                builder.CreateTemplate(*descriptor_set_layout, *pipeline_layout, false);
-            descriptor_allocator = descriptor_pool.Allocator(*descriptor_set_layout, stage_info);
+                builder.CreateTemplate(descriptor_set_layout, pipeline_layout, false);
+            descriptor_allocator = descriptor_pool.Allocator(descriptor_set_layout, stage_info);
             const VkPipelineShaderStageRequiredSubgroupSizeCreateInfoEXT subgroup_size_ci{
                 .sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_REQUIRED_SUBGROUP_SIZE_CREATE_INFO_EXT,
                 .pNext = nullptr,
@@ -131,7 +131,7 @@ ComputePipeline::ComputePipeline(const Device& device_, vk::PipelineCache& pipel
                         .pName = "main",
                         .pSpecializationInfo = nullptr,
                     },
-                    .layout = *pipeline_layout,
+                    .layout = pipeline_layout,
                     .basePipelineHandle = 0,
                     .basePipelineIndex = 0,
                 },
@@ -529,19 +529,19 @@ ComputePipeline* ComputePipeline::ConfigureSelf(const VideoCommon::IR::ComputeCo
             return;
         }
         if (is_rescaling) {
-            cmdbuf.PushConstants(*pipeline_layout, VK_SHADER_STAGE_COMPUTE_BIT,
+            cmdbuf.PushConstants(pipeline_layout, VK_SHADER_STAGE_COMPUTE_BIT,
                                  RESCALING_LAYOUT_WORDS_OFFSET, sizeof(rescaling_data),
                                  rescaling_data.data());
         }
         if (tracking_bytes != 0) {
-            cmdbuf.PushConstants(*pipeline_layout, VK_SHADER_STAGE_COMPUTE_BIT,
+            cmdbuf.PushConstants(pipeline_layout, VK_SHADER_STAGE_COMPUTE_BIT,
                                  Shader::Backend::SPIRV::WRITE_TRACK_OFFSET, tracking_bytes,
                                  write_tracking.data());
         }
         const VkDescriptorSet descriptor_set{descriptor_allocator.Commit()};
         const vk::Device& dev{device.GetLogical()};
         dev.UpdateDescriptorSet(descriptor_set, *descriptor_update_template, descriptor_data);
-        cmdbuf.BindDescriptorSets(VK_PIPELINE_BIND_POINT_COMPUTE, *pipeline_layout, 0,
+        cmdbuf.BindDescriptorSets(VK_PIPELINE_BIND_POINT_COMPUTE, pipeline_layout, 0,
                                   descriptor_set, nullptr);
         if (table_data) {
             if (texture_table_set_version != table_version) {
@@ -568,7 +568,7 @@ ComputePipeline* ComputePipeline::ConfigureSelf(const VideoCommon::IR::ComputeCo
             }
             // The set is reused while its entries stay the same
             texture_table_allocator.MarkUsed(texture_table_set_index, descriptor_tick);
-            cmdbuf.BindDescriptorSets(VK_PIPELINE_BIND_POINT_COMPUTE, *pipeline_layout, 1,
+            cmdbuf.BindDescriptorSets(VK_PIPELINE_BIND_POINT_COMPUTE, pipeline_layout, 1,
                                       texture_table_set, nullptr);
         }
     });

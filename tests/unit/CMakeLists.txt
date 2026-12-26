@@ -510,6 +510,13 @@ target_include_directories(test_swapchain_present_mode PRIVATE "${CMAKE_SOURCE_D
 target_link_libraries(test_swapchain_present_mode PRIVATE Vulkan::Headers)
 nxemu_unit_test(test_swapchain_present_mode)
 
+add_executable(test_pipeline_layouts pipeline_layouts/layouts.cpp)
+target_include_directories(test_pipeline_layouts PRIVATE "${CMAKE_SOURCE_DIR}/src"
+    "${CMAKE_SOURCE_DIR}/src/nxemu-video" "${CMAKE_SOURCE_DIR}/external/boost"
+    "${CMAKE_SOURCE_DIR}/external/fmt/include")
+target_link_libraries(test_pipeline_layouts PRIVATE Vulkan::Headers)
+nxemu_unit_test(test_pipeline_layouts)
+
 add_test(NAME test_image_slice_copies COMMAND test_image_views_and_slices --copies)
 set_tests_properties(test_image_slice_copies PROPERTIES LABELS unit TIMEOUT 120)
 

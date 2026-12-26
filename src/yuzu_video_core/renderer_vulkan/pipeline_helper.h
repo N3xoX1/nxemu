@@ -18,6 +18,7 @@
 #include "yuzu_shader_recompiler/backend/spirv/emit_spirv.h"
 #include "yuzu_shader_recompiler/exception.h"
 #include "yuzu_shader_recompiler/shader_info.h"
+#include "yuzu_video_core/renderer_vulkan/vk_descriptor_pool.h"
 #include "yuzu_video_core/renderer_vulkan/descriptor_limits.h"
 #include "yuzu_video_core/renderer_vulkan/vk_texture_cache.h"
 #include "yuzu_video_core/renderer_vulkan/vk_update_descriptor.h"
@@ -151,7 +152,8 @@ public:
         });
     }
 
-    vk::DescriptorSetLayout CreateDescriptorSetLayout(bool use_push_descriptor) const {
+    /// Throws when the bindings exceed the limits of the device.
+    void CheckDescriptorLimits(bool use_push_descriptor) const {
         boost::container::small_vector<VkDescriptorSetLayoutBinding, 36> all_bindings{
             bindings.begin(), bindings.end()};
         all_bindings.insert(all_bindings.end(), table_bindings.begin(), table_bindings.end());
@@ -170,6 +172,10 @@ public:
                 std::span{all_bindings.data(), all_bindings.size()}, color_attachments)) {
             throw Shader::NotImplementedException("{}", violation);
         }
+    }
+
+    vk::DescriptorSetLayout CreateDescriptorSetLayout(bool use_push_descriptor) const {
+        CheckDescriptorLimits(use_push_descriptor);
         // Set 1 needs a set 0 layout, even when it is empty.
         if (bindings.empty() && table_bindings.empty()) {
             return nullptr;
@@ -269,6 +275,27 @@ public:
             .pushConstantRangeCount = 1,
             .pPushConstantRanges = &range,
         });
+    }
+
+    /// The layouts of the pipelines with these bindings, made for the first one.
+    const PipelineLayoutCache::Entry& GetLayouts(
+        PipelineLayoutCache& cache, bool use_push_descriptor,
+        VkDescriptorSetLayout bindless_set_layout = VK_NULL_HANDLE) const {
+        // The limits also depend on the color attachments, which layouts do not hold
+        CheckDescriptorLimits(use_push_descriptor);
+        return cache.Get(PipelineLayoutCache::MakeKey(
+                             use_push_descriptor, is_compute, bindless_set_layout,
+                             std::span{bindings.data(), bindings.size()}, TextureTableBindings()),
+                         [&] {
+                             PipelineLayoutCache::Entry entry;
+                             entry.set = CreateDescriptorSetLayout(use_push_descriptor);
+                             if (HasTextureTable()) {
+                                 entry.texture_table_set = CreateTextureTableSetLayout();
+                             }
+                             entry.pipeline = CreatePipelineLayout(
+                                 *entry.set, *entry.texture_table_set, bindless_set_layout);
+                             return entry;
+                         });
     }
 
     void Add(const Shader::Info& info, VkShaderStageFlags stage) {
