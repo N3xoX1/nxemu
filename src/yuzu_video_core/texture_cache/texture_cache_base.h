@@ -611,6 +611,10 @@ public:
 
     std::optional<RasterizerDownloadArea> GetFlushArea(DAddr cpu_addr, uint64_t size);
 
+    /// Stop protecting the images of a region that an asynchronous download wrote to guest
+    /// memory since the last GPU write. Returns false when a download is still needed.
+    [[nodiscard]] bool ReleasePublishedImages(DAddr cpu_addr, uint64_t size);
+
     /// Remove images in a region
     void UnmapMemory(DAddr cpu_addr, size_t size);
 

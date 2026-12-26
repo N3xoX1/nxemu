@@ -879,7 +879,7 @@ RasterizerDownloadArea VideoManager::HandleRasterizerDownload(const uint8_t * po
             impl->m_gpuCore->IsReadCachedOnlyForQueryResults(address, size)) {
             return;
         }
-        area = impl->m_gpuCore->OnCPURead(address, size);
+        area = impl->m_gpuCore->OnCPURead(address, size, current_area.release);
     });
     return area;
 }

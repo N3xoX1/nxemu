@@ -2837,6 +2837,27 @@ std::optional<RasterizerDownloadArea> TextureCache<P>::GetFlushArea(DAddr cpu_ad
 }
 
 template <class P>
+bool TextureCache<P>::ReleasePublishedImages(DAddr cpu_addr, uint64_t size)
+{
+    bool all_published = true;
+    ForEachImageInRegion(cpu_addr, size, [&](ImageId image_id, ImageBase & image) {
+        if (!image.IsSafeDownload())
+        {
+            return;
+        }
+        if (image.published_tick < image.modification_tick || image.published_observed_pages)
+        {
+            all_published = false;
+            return;
+        }
+        image.flags &= ~ImageFlagBits::GpuModified;
+        ++gpu_modified_clears;
+        UpdateNativeReadTracking(image, image_id);
+    });
+    return all_published;
+}
+
+template <class P>
 void TextureCache<P>::UnmapMemory(DAddr cpu_addr, size_t size)
 {
     if (OverlapsDescriptorTables(cpu_addr, size))
