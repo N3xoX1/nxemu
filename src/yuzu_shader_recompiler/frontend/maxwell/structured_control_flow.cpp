@@ -963,12 +963,21 @@ private:
         std::vector<IR::U1> demote_conds;
         uint32_t num_epilogues{};
         uint32_t branch_depth{};
+        // A demote in a loop stays: its condition is the one of an iteration, and a break before
+        // it can leave the loop without computing it.
+        uint32_t loop_depth{};
         for (const IR::AbstractSyntaxNode& node : syntax_list) {
             if (node.type == Type::If) {
                 ++branch_depth;
             }
             if (node.type == Type::EndIf) {
                 --branch_depth;
+            }
+            if (node.type == Type::Loop) {
+                ++loop_depth;
+            }
+            if (node.type == Type::Repeat) {
+                --loop_depth;
             }
             if (node.type != Type::Block) {
                 continue;
@@ -977,7 +986,7 @@ private:
             for (const IR::Inst& inst : node.data.block->Instructions()) {
                 const IR::Opcode op{inst.GetOpcode()};
                 if (op == IR::Opcode::DemoteToHelperInvocation && branch_depth <= 1 &&
-                    !collected_demote) {
+                    loop_depth == 0 && !collected_demote) {
                     // Only move demotes at the supported branch depth.
                     demote_blocks.push_back(node.data.block);
                     collected_demote = true;
@@ -997,8 +1006,63 @@ private:
             LOG_DEBUG(Shader, "Combining demotes requires exactly one return.");
             return;
         }
-        int64_t last_iterator_offset{};
         IR::AbstractSyntaxList& asl{syntax_list};
+        const auto find_if_of{[&asl](const IR::Block* demote_block) {
+            return std::ranges::find_if(asl, [&](const IR::AbstractSyntaxNode& asn) {
+                return asn.type == Type::If && asn.data.if_node.body == demote_block;
+            });
+        }};
+        // Check every demote before moving any: stopping halfway loses the ones taken out.
+        // Without a conditional branch, all fragment invocations are demoted regardless.
+        if (std::ranges::any_of(demote_blocks, [&](const IR::Block* demote_block) {
+                return find_if_of(demote_block) == asl.end();
+            })) {
+            return;
+        }
+        // A demote moves only when it is alone in its branch: the body with the demote, empty
+        // blocks, then the end. With code beside it, moving the body would run that
+        // code on every invocation, and after the code that uses its values.
+        const auto alone_in_branch{[&](const IR::Block* demote_block) {
+            const IR::Block::InstructionList& insts{demote_block->Instructions()};
+            const auto demote_it{std::ranges::find_if_not(insts, [](const IR::Inst& inst) {
+                return inst.GetOpcode() == IR::Opcode::SetGotoVariable;
+            })};
+            if (demote_it == insts.end() ||
+                demote_it->GetOpcode() != IR::Opcode::DemoteToHelperInvocation ||
+                std::next(demote_it) != insts.end()) {
+                return false;
+            }
+            const auto if_it{find_if_of(demote_block)};
+            const auto end_it{std::find_if(std::next(if_it), asl.end(), [&](const auto& asn) {
+                return asn.type != Type::Block || (asn.data.block != demote_block &&
+                                                   !asn.data.block->Instructions().empty());
+            })};
+            return end_it != asl.end() && end_it->type == Type::EndIf &&
+                   end_it->data.end_if.merge == if_it->data.if_node.merge;
+        }};
+        std::erase_if(demote_blocks,
+                      [&](const IR::Block* demote_block) { return !alone_in_branch(demote_block); });
+        if (demote_blocks.empty()) {
+            return;
+        }
+        const auto epilogue_func{[](const IR::AbstractSyntaxNode& asn) {
+            if (asn.type != Type::Block) {
+                return false;
+            }
+            return std::ranges::any_of(asn.data.block->Instructions(), [](const IR::Inst& inst) {
+                return inst.GetOpcode() == IR::Opcode::Epilogue;
+            });
+        }};
+        // The combined demote goes before the block with the epilogue: a branch after that block
+        // would have its condition used before it is computed.
+        const auto epilogue_it{std::ranges::find_if(asl, epilogue_func)};
+        if (std::ranges::any_of(demote_blocks, [&](const IR::Block* demote_block) {
+                return std::distance(asl.begin(), find_if_of(demote_block)) >
+                       std::distance(asl.begin(), epilogue_it);
+            })) {
+            return;
+        }
+        int64_t last_iterator_offset{};
         for (const IR::Block* demote_block : demote_blocks) {
             const IR::AbstractSyntaxList::iterator start_it{asl.begin() + last_iterator_offset};
             IR::AbstractSyntaxList::iterator asl_it{std::find_if(start_it, asl.end(), [&](const IR::AbstractSyntaxNode& asn) {
@@ -1024,17 +1088,6 @@ private:
             });
             asl_it = asl.erase(asl_it);
         }
-        const auto epilogue_func{[](const IR::AbstractSyntaxNode& asn) {
-            if (asn.type != Type::Block) {
-                return false;
-            }
-            for (const IR::Inst& inst : asn.data.block->Instructions()) {
-                if (inst.GetOpcode() == IR::Opcode::Epilogue) {
-                    return true;
-                }
-            }
-            return false;
-        }};
         const IR::AbstractSyntaxList::reverse_iterator reverse_it{std::find_if(asl.rbegin(), asl.rend(), epilogue_func)};
         const IR::AbstractSyntaxList::iterator return_block_it{(reverse_it + 1).base()};
 

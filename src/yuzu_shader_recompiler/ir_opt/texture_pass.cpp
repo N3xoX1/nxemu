@@ -1489,6 +1489,11 @@ TextureInst MakeInst(Environment& env, IR::Block* block, IR::Inst& inst,
         }
         addr = *track_addr;
     } else {
+        // The guest register has more bits than there are constant buffers
+        if (env.TextureBoundBuffer() >= Info::MAX_CBUFS) {
+            throw NotImplementedException("Texture handles in constant buffer {}",
+                                          env.TextureBoundBuffer());
+        }
         addr = ConstBufferAddr{
             .index = env.TextureBoundBuffer(),
             .offset = inst.Arg(0).U32(),

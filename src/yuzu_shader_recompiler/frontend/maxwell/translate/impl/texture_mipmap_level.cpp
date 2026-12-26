@@ -82,6 +82,18 @@ void Impl(TranslatorVisitor& v, uint64_t insn, bool is_bindless) {
     if ((tmml.mask & 0b1100) != 0) {
         throw NotImplementedException("TMML BA results are not implemented");
     }
+    if (v.env.ShaderStage() != Stage::Fragment) {
+        // The level of detail comes from derivatives, which only fragment shaders have, and the
+        // host refuses the query elsewhere. The level is zero there, as in implicit sampling.
+        IR::Reg zero_reg{tmml.dest_reg};
+        for (size_t element = 0; element < 4; ++element) {
+            if (((tmml.mask >> element) & 1) != 0) {
+                v.X(zero_reg, v.ir.Imm32(0));
+                ++zero_reg;
+            }
+        }
+        return;
+    }
     const IR::Value coords{MakeCoords(v, tmml.coord_reg, tmml.type)};
 
     IR::U32 handle;
