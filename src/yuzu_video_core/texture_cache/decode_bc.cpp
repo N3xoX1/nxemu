@@ -8,6 +8,7 @@
 
 #include <cstdint>
 #include "yuzu_video_core/texture_cache/decode_bc.h"
+#include "yuzu_video_core/texture_cache/expand_format.h"
 
 namespace VideoCommon {
 
@@ -55,7 +56,7 @@ uint32_t ConvertedBytesPerBlock(VideoCore::Surface::PixelFormat pixel_format) {
     case PixelFormat::BC6H_UFLOAT:
         return 8;
     default:
-        return 4;
+        return IsPixelFormatExpanded(pixel_format) ? ExpandedBytesPerTexel(pixel_format) : 4;
     }
 }
 

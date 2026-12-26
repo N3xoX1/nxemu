@@ -120,6 +120,9 @@ void ConvertImage(std::span<const uint8_t> input, const ImageInfo& info, std::sp
 /// True when the host can hold the image, with the rows merged by HostRowScale
 [[nodiscard]] bool FitsHostImage(const ImageInfo& info, uint32_t max_dimension) noexcept;
 
+/// True when the host can hold the image row for row, as drawing and blitting need
+[[nodiscard]] bool KeepsGuestRows(const ImageInfo& info, uint32_t max_dimension) noexcept;
+
 /// Merges `scale` guest rows into each host row and updates the copy accordingly
 void ReduceImageRows(std::span<const uint8_t> input, const ImageInfo& info, uint32_t scale,
                      std::span<uint8_t> output, std::span<BufferImageCopy> copies);

@@ -185,6 +185,24 @@ void LoopSafetyCounter(Builder& s) {
     };
 }
 
+// A loop whose header has a phi node, reached from a block without instructions
+void PhiAfterEmptyBlock(Builder& s) {
+    LoopSafetyCounter(s);
+    IR::Block* const empty = s.block_pool.Create(s.inst_pool);
+    IR::Block* const entry = s.program.blocks[0];
+    IR::Block* const header = s.program.blocks[1];
+    IR::Block* const latch = s.program.blocks[3];
+    s.program.blocks.insert(s.program.blocks.begin(), empty);
+    s.program.post_order_blocks.push_back(empty);
+    s.program.syntax_list.insert(s.program.syntax_list.begin(),
+                                 {.data{.block = empty}, .type = Node::Type::Block});
+    IR::Inst& phi = *header->PrependNewInst(header->begin(), IR::Opcode::Phi);
+    phi.SetFlags(IR::Type::U32);
+    IR::IREmitter ir{*latch};
+    phi.AddPhiOperand(entry, ir.Imm32(0));
+    phi.AddPhiOperand(latch, ir.IAdd(IR::U32{IR::Value{&phi}}, ir.Imm32(1)));
+}
+
 void StoreToStorageBuffer(Builder& s, IR::Block* block, const IR::U32& value) {
     IR::IREmitter ir{*block};
     block->PrependNewInst(block->end(), IR::Opcode::WriteStorage32,
@@ -265,6 +283,24 @@ void VertexIo(Builder& s) {
     s.End(block);
     s.runtime.generic_input_types[0] = Shader::AttributeType::Float;
     s.runtime.previous_stage_stores.Set(IR::Attribute::Generic0X);
+}
+
+// A captured vertex shader that also writes a guest buffer: the invocations past the last captured
+// vertex return before the write
+void CapturedVertexStore(Builder& s) {
+    VertexIo(s);
+    StoreToStorageBuffer(s, s.program.blocks.front(), IR::U32{IR::Value{1U}});
+    Shader::VtgTransformFeedback xfb{};
+    Shader::VtgVertexBindings bindings{};
+    if (!Shader::Optimization::VtgVertexToTransformFeedback(s.inst_pool, s.block_pool, s.program,
+                                                            {}, xfb, bindings)) {
+        throw std::runtime_error("the vertex shader was not converted");
+    }
+    const IR::AbstractSyntaxList& nodes = s.program.syntax_list;
+    if (nodes.size() < 5 || nodes[1].type != Node::Type::If ||
+        nodes[3].type != Node::Type::Return) {
+        throw std::runtime_error("invocations past the draw write the guest buffer");
+    }
 }
 
 // A vertex shader reading the render area, which has push constants of its own
@@ -481,12 +517,14 @@ int main() {
         {"shared_memory_explicit_layout", SharedMemoryExplicitLayout, SPIRV_1_4},
         {"local_memory", LocalMemory},
         {"loop_safety_counter", LoopSafetyCounter},
+        {"phi_after_empty_block", PhiAfterEmptyBlock},
         {"buffers", Buffers},
         {"write_tracking", WriteTracking},
         {"textures", Textures},
         {"rescaling_push_constants", RescalingPushConstants},
         {"runtime_descriptors", RuntimeDescriptors},
         {"vertex_io", VertexIo},
+        {"captured_vertex_store", CapturedVertexStore},
         {"render_area", RenderArea},
         {"fragment_io", FragmentIo},
     };

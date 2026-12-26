@@ -693,13 +693,14 @@ void PatchPhiNodes(IR::Program& program, EmitContext& ctx) {
     size_t block_index{0};
     ctx.PatchDeferredPhi([&](size_t phi_arg) {
         if (phi_arg == 0) {
-            ++inst;
-            if (inst == program.blocks[block_index]->end() ||
-                inst->GetOpcode() != IR::Opcode::Phi) {
-                do {
-                    ++block_index;
-                    inst = program.blocks[block_index]->begin();
-                } while (inst->GetOpcode() != IR::Opcode::Phi);
+            if (inst != program.blocks[block_index]->end()) {
+                ++inst;
+            }
+            // Phi nodes come first in their block, and a block can be empty
+            while (inst == program.blocks[block_index]->end() ||
+                   inst->GetOpcode() != IR::Opcode::Phi) {
+                ++block_index;
+                inst = program.blocks[block_index]->begin();
             }
         }
         const Id value{ctx.Def(inst->Arg(phi_arg))};

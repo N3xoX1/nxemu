@@ -524,12 +524,98 @@ void PartialUpload() {
     }
 }
 
+/// A pitch linear texture of `width` texels
+TICEntry MakeLinearTexture(u32 width, u32 height, u32 pitch) {
+    TICEntry texture = MakeTexture(SHARED_ADDRESS, height);
+    texture.header_version.Assign(Tegra::Texture::TICHeaderVersion::Pitch);
+    texture.block_height.Assign(0);
+    texture.pitch_high.Assign(pitch >> 5);
+    texture.texture_type.Assign(Tegra::Texture::TextureType::Texture2DNoMipmap);
+    texture.width_minus_one.Assign(width - 1);
+    return texture;
+}
+
+/// Texels of 12 bytes do not fill a pitch of 128 bytes: the rows are uploaded without padding
+void UnevenPitch() {
+    constexpr u32 width = 10;
+    constexpr u32 height = 6;
+    for (const u32 pitch : {128U, 192U}) {
+        Fixture f;
+        videoSettings.resolution_info = {};
+        TICEntry texture = MakeLinearTexture(width, height, pitch);
+        texture.format.Assign(Tegra::Texture::TextureFormat::R32G32B32);
+        texture.r_type.Assign(Tegra::Texture::ComponentType::FLOAT);
+        texture.g_type.Assign(Tegra::Texture::ComponentType::FLOAT);
+        texture.b_type.Assign(Tegra::Texture::ComponentType::FLOAT);
+        texture.a_type.Assign(Tegra::Texture::ComponentType::FLOAT);
+        f.WriteTexture(0, texture);
+        u8* const guest = f.memory.physical.bytes.data() + SHARED_ADDRESS;
+        for (u32 byte = 0; byte < pitch * height; ++byte) {
+            guest[byte] = static_cast<u8>(byte * 7 + byte / pitch);
+        }
+        f.LookUpTexture(0);
+        const u32 row_length = TestBackend::Image::uploaded_row_length;
+        Check(row_length == (pitch == 128 ? width : pitch / 12), "the row length is in texels");
+        bool same = f.runtime.staging.size() >= size_t{row_length} * 12 * height;
+        for (u32 row = 0; same && row < height; ++row) {
+            same = std::memcmp(f.runtime.staging.data() + size_t{row} * row_length * 12,
+                               guest + row * pitch, width * 12) == 0;
+        }
+        Check(same, "every row is uploaded from its own guest bytes");
+    }
+}
+
+/// An image with merged rows shares nothing with the others, whichever comes first
+void MergedRows() {
+    constexpr u32 pitch = 1024;
+    constexpr u32 tall = 128;
+    constexpr u32 low = 40;
+    for (const bool tall_first : {true, false}) {
+        Fixture f;
+        videoSettings.resolution_info = {};
+        f.runtime.max_image_dimension = 50;
+        f.WriteTexture(tall_first ? 0 : 1, MakeLinearTexture(32, tall, pitch));
+        f.WriteTexture(tall_first ? 1 : 0, MakeLinearTexture(32, low, pitch));
+        f.cache->SynchronizeGraphicsDescriptors();
+        std::array<ImageViewInOut, 2> views{{{.index = 0}, {.index = 1}}};
+        f.cache->FillGraphicsImageViews<false>(views);
+        for (const ImageViewInOut& in_out : views) {
+            const TestBackend::ImageView& view = f.cache->GetImageView(in_out.id);
+            const VideoCommon::ImageBase& image = (*view.images)[view.image_id];
+            Check(image.aliased_images.empty(), "merged rows are not copied to or from an alias");
+            Check(True(image.flags & VideoCommon::ImageFlagBits::MergedRows) ==
+                      (view.size.height == tall),
+                  "only the tall image has merged rows");
+            VideoCommon::ImageBase written = image;
+            written.flags |= VideoCommon::ImageFlagBits::GpuModified;
+            written.flags &= ~VideoCommon::ImageFlagBits::CpuModified;
+            Check(written.IsSafeDownload() == (view.size.height == low),
+                  "merged rows are never written back to guest memory");
+        }
+    }
+}
+
+/// A target the host cannot hold is left unbound
+void OversizedTarget() {
+    Fixture f;
+    videoSettings.resolution_info = {};
+    f.runtime.max_image_dimension = 256;
+    f.targets.colors[0] =
+        Fixture::MakeSurface(SHARED_ADDRESS, VideoCore::Surface::PixelFormat::A8B8G8R8_UNORM);
+    f.BindTargets();
+    Check(!f.cache->CurrentRenderTargets().color_buffer_ids[0], "an oversized target is unbound");
+    f.runtime.max_image_dimension = WIDTH;
+    f.BindTargets();
+    Check(static_cast<bool>(f.cache->CurrentRenderTargets().color_buffer_ids[0]),
+          "a target of the largest size is bound");
+}
+
 struct Scenario {
     const char* name;
     void (*run)();
 };
 
-constexpr std::array<Scenario, 13> SCENARIOS{{
+constexpr std::array<Scenario, 16> SCENARIOS{{
     {"graphics_table", GraphicsTable},
     {"compute_table", ComputeTable},
     {"image_view_by_index", ImageViewByIndex},
@@ -543,6 +629,9 @@ constexpr std::array<Scenario, 13> SCENARIOS{{
     {"split_linear_alias", SplitLinearAlias},
     {"split_readback", SplitReadback},
     {"partial_upload", PartialUpload},
+    {"uneven_pitch", UnevenPitch},
+    {"merged_rows", MergedRows},
+    {"oversized_target", OversizedTarget},
 }};
 
 } // namespace

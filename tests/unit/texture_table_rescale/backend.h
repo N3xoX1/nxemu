@@ -98,6 +98,8 @@ struct Image : VideoCommon::ImageBase {
     /// Rows of the last upload, and the end of the lowest one
     static inline u32 uploaded_rows{};
     static inline u32 last_uploaded_row{};
+    /// Texels between the rows of the last upload
+    static inline u32 uploaded_row_length{};
 
     bool IsRescaled() const {
         return True(flags & ImageFlagBits::Rescaled);
@@ -123,6 +125,7 @@ struct Image : VideoCommon::ImageBase {
         for (const VideoCommon::BufferImageCopy& copy : copies) {
             const u32 end = static_cast<u32>(copy.image_offset.y) + copy.image_extent.height;
             uploaded_rows += copy.image_extent.height;
+            uploaded_row_length = copy.buffer_row_length;
             last_uploaded_row = std::max(last_uploaded_row, end);
         }
     }

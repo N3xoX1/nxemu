@@ -33,6 +33,7 @@
 #include "yuzu_video_core/memory_manager.h"
 #include "yuzu_video_core/surface.h"
 #include "yuzu_video_core/texture_cache/decode_bc.h"
+#include "yuzu_video_core/texture_cache/expand_format.h"
 #include "yuzu_video_core/texture_cache/format_lookup_table.h"
 #include "yuzu_video_core/texture_cache/formatter.h"
 #include "yuzu_video_core/texture_cache/samples_helper.h"
@@ -1056,7 +1057,8 @@ uint32_t HostRowScale(const ImageInfo & info, uint32_t max_dimension) noexcept
 {
     if (info.type != ImageType::Linear || info.size.height <= max_dimension ||
         info.resources.levels != 1 || info.resources.layers != 1 || info.num_samples != 1 ||
-        DefaultBlockHeight(info.format) != 1)
+        DefaultBlockHeight(info.format) != 1 ||
+        info.pitch < uint64_t{info.size.width} * BytesPerBlock(info.format))
     {
         return 1;
     }
@@ -1075,28 +1077,36 @@ bool FitsHostImage(const ImageInfo & info, uint32_t max_dimension) noexcept
                max_dimension;
 }
 
+bool KeepsGuestRows(const ImageInfo & info, uint32_t max_dimension) noexcept
+{
+    return FitsHostImage(info, max_dimension) && HostRowScale(info, max_dimension) == 1;
+}
+
 void ReduceImageRows(std::span<const uint8_t> input, const ImageInfo & info, uint32_t scale,
                      std::span<uint8_t> output, std::span<BufferImageCopy> copies)
 {
     ASSERT(copies.size() == 1);
     BufferImageCopy & copy = copies.front();
-    const size_t row_bytes = size_t{copy.buffer_row_length} * BytesPerBlock(info.format);
+    const size_t bytes_per_texel = BytesPerBlock(info.format);
+    const size_t stride = copy.buffer_row_length * bytes_per_texel;
+    const size_t row_bytes = info.size.width * bytes_per_texel;
     const uint32_t host_rows = Common::DivCeil(info.size.height, scale);
     // Only formats made of normalized bytes can be averaged byte by byte
     const bool average = info.format == PixelFormat::R8_UNORM ||
                          info.format == PixelFormat::R8G8_UNORM ||
                          info.format == PixelFormat::A8B8G8R8_UNORM ||
                          info.format == PixelFormat::B8G8R8A8_UNORM;
-    ASSERT(row_bytes * host_rows <= output.size());
+    ASSERT(row_bytes <= stride && stride * info.size.height <= input.size() &&
+           row_bytes * host_rows <= output.size());
     for (uint32_t row = 0; row < host_rows; ++row)
     {
         const uint32_t first = row * scale;
         const uint32_t count = average ? std::min(scale, info.size.height - first) : 1;
-        const uint8_t * const src = input.data() + first * row_bytes;
+        const uint8_t * const src = input.data() + first * stride;
         uint8_t * const dst = output.data() + row * row_bytes;
         if (count == 1)
         {
-            std::memcpy(dst, src, row_bytes);
+            std::memmove(dst, src, row_bytes);
             continue;
         }
         for (size_t byte = 0; byte < row_bytes; ++byte)
@@ -1104,12 +1114,13 @@ void ReduceImageRows(std::span<const uint8_t> input, const ImageInfo & info, uin
             uint32_t sum = count / 2;
             for (uint32_t index = 0; index < count; ++index)
             {
-                sum += src[index * row_bytes + byte];
+                sum += src[index * stride + byte];
             }
             dst[byte] = static_cast<uint8_t>(sum / count);
         }
     }
     copy.buffer_size = row_bytes * host_rows;
+    copy.buffer_row_length = info.size.width;
     copy.buffer_image_height = host_rows;
     copy.image_extent.height = host_rows;
 }
@@ -1130,11 +1141,25 @@ boost::container::small_vector<BufferImageCopy, 16> UnswizzleImage(Tegra::Memory
         ASSERT(output.size_bytes() >= guest_size_bytes);
         gpu_memory.ReadBlockUnsafe(gpu_addr, output.data(), guest_size_bytes);
 
-        ASSERT((info.pitch >> bpp_log2) << bpp_log2 == info.pitch);
+        const uint32_t bytes_per_block = BytesPerBlock(info.format);
+        uint32_t row_blocks = info.pitch / bytes_per_block;
+        if (info.pitch % bytes_per_block != 0) [[unlikely]]
+        {
+            // A copy counts its row length in texels: 12 byte ones rarely fill the pitch exactly
+            const uint32_t rows = Common::DivCeil(size.height, tile_size.height);
+            row_blocks = std::min(row_blocks, Common::DivCeil(size.width, tile_size.width));
+            const size_t row_bytes = size_t{row_blocks} * bytes_per_block;
+            ASSERT(size_t{info.pitch} * rows <= output.size_bytes());
+            for (uint32_t row = 1; row < rows; ++row)
+            {
+                std::memmove(output.data() + row * row_bytes,
+                             output.data() + size_t{row} * info.pitch, row_bytes);
+            }
+        }
         return {{
             .buffer_offset = 0,
             .buffer_size = guest_size_bytes,
-            .buffer_row_length = info.pitch * tile_size.width >> bpp_log2,
+            .buffer_row_length = row_blocks * tile_size.width,
             .buffer_image_height = size.height,
             .image_subresource =
                 {
@@ -1463,6 +1488,14 @@ void ConvertImage(std::span<const uint8_t> input, const ImageInfo & info, std::s
             copy.buffer_size =
                 (aligned_plane_dim * copy.image_extent.depth * copy.image_subresource.num_layers) /
                 bpp_div;
+            output_offset += static_cast<uint32_t>(copy.buffer_size);
+        }
+        else if (IsPixelFormatExpanded(info.format))
+        {
+            ExpandPixelFormat(input_offset, output.subspan(output_offset), copy, info.format);
+            copy.buffer_size = size_t{copy.image_extent.width} * copy.image_extent.height *
+                               copy.image_extent.depth * copy.image_subresource.num_layers *
+                               ConvertedBytesPerBlock(info.format);
             output_offset += static_cast<uint32_t>(copy.buffer_size);
         }
         else

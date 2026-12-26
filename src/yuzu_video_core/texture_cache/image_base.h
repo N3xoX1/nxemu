@@ -50,6 +50,8 @@ enum class ImageFlagBits : uint32_t {
     NativeReadTracked = 1 << 19, ///< Native reads require GPU-written image data downloaded.
     EagerAliasSync = 1 << 20, ///< Synced from an alias while sampled; synced when that alias
                               ///< stops being a render target instead.
+    MergedRows = 1 << 21, ///< The host image has fewer rows than the guest one (HostRowScale): its
+                          ///< contents only ever come from guest memory.
 };
 DECLARE_ENUM_FLAG_OPERATORS(ImageFlagBits)
 

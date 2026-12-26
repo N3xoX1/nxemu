@@ -203,13 +203,16 @@ bool WritesGuestMemory(const Info& info) {
 /// geometry shader appending the indices it keeps would run past their end, over the arguments of
 /// the next indirect draw.
 void SkipInvocationsPastDraw(ObjectPool<IR::Inst>& inst_pool, ObjectPool<IR::Block>& block_pool,
-                             IR::Program& program, uint32_t draw_info, uint32_t count_word) {
+                             IR::Program& program, uint32_t draw_info, uint32_t count_word,
+                             bool per_instance = true) {
     IR::Block* const entry{program.blocks.front()};
     IR::Block* const guard{block_pool.Create(inst_pool)};
     IR::Block* const skip{block_pool.Create(inst_pool)};
     Emitter ir{*guard, guard->end()};
-    const IR::U32 count{ir.IMul(ir.LoadWord(draw_info, count_word),
-                                ir.LoadWord(draw_info, VtgDrawInfo::INSTANCE_COUNT))};
+    IR::U32 count{ir.LoadWord(draw_info, count_word)};
+    if (per_instance) {
+        count = ir.IMul(count, ir.LoadWord(draw_info, VtgDrawInfo::INSTANCE_COUNT));
+    }
     const IR::U1 past_draw{
         ir.ConditionRef(ir.IGreaterThanEqual(GlobalInvocation(ir), count, false))};
     guard->AddBranch(skip);
@@ -503,9 +506,10 @@ bool VertexToCompute(ObjectPool<IR::Inst>& inst_pool, ObjectPool<IR::Block>& blo
             }
         }
     }
-    if (writes_guest_memory && !xfb) {
+    if (writes_guest_memory) {
+        // The total of a capture already counts every instance
         SkipInvocationsPastDraw(inst_pool, block_pool, program, bindings.draw_info,
-                                VtgDrawInfo::VERTEX_COUNT);
+                                xfb ? VtgDrawInfo::XFB_TOTAL : VtgDrawInfo::VERTEX_COUNT, !xfb);
     }
     FinishComputeProgram(program);
     return true;
