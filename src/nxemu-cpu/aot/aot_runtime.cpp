@@ -3,6 +3,8 @@
 
 #include "aot_runtime.h"
 #include "aot_recipe.h"
+#include "aot_compiler.h"
+#include "aot_float_trap.h"
 
 #include <algorithm>
 #include <bit>
@@ -12,6 +14,7 @@
 #include <cstring>
 #include <limits>
 #include <map>
+#include <utility>
 
 #ifdef _WIN32
 #ifndef WIN32_LEAN_AND_MEAN
@@ -77,7 +80,7 @@ ExecutableArena::~ExecutableArena() {
 const uint8_t* ExecutableArena::Place(const uint8_t* code, size_t size, std::span<const SlotFixup> fixups) {
     if (!m_base || !code || size == 0) return nullptr;
     std::lock_guard lock(m_mutex);
-    const size_t aligned = (m_used + 15u) & ~size_t{15};
+    const size_t aligned = (m_used + 63u) & ~size_t{63};  // a cache line, for the loops aligned inside
     if (aligned > m_capacity || size > m_capacity - aligned) return nullptr;
 #ifdef _WIN32
     // Keep host addresses stable while charging commit only for code in use.
@@ -115,17 +118,34 @@ size_t ExecutableArena::UsedBytes() const {
 
 // ---- AotDispatchTable ------------------------------------------------------------------------
 
+const AotDispatchTable::Target* AotDispatchTable::EmptyBucket(size_t bucket) noexcept {
+    static const Target unmatchable[2]{{0, nullptr}, {4, nullptr}};  // PCs of buckets 0 and 1
+    return &unmatchable[bucket == 0];
+}
+
+const AotDispatchTable::Target* AotDispatchTable::NoTarget() noexcept {
+    static const Target none{0, nullptr};
+    return &none;
+}
+
+void AotDispatchTable::Reset() {
+    for (size_t i = 0; i < kFastCount; ++i) {
+        m_fast[i].store(EmptyBucket(i), std::memory_order_release);
+    }
+}
+
 const AotDispatchTable::Target* AotDispatchTable::Find(uint64_t pc) const noexcept {
     const Target* node = Bucket(pc).load(std::memory_order_acquire);
     while (node && node->pc != pc) node = node->next.load(std::memory_order_acquire);
-    return node;
+    return node && node->host ? node : nullptr;
 }
 
 void AotDispatchTable::Publish(const Target& target) {
-    if (target.pc == kEmptyKey || target.pc == kTombstoneKey || !target.host) return;
+    if (target.pc < 8 || target.pc == kTombstoneKey || !target.host || !target.fast_host) return;
     std::lock_guard lock(m_write_mutex);
     Link* link = &Bucket(target.pc);
     const Target* node = link->load(std::memory_order_relaxed);
+    if (!node->host) node = nullptr;  // empty bucket
     while (node && node->pc != target.pc) {
         link = &node->next;
         node = link->load(std::memory_order_relaxed);
@@ -137,15 +157,20 @@ void AotDispatchTable::Publish(const Target& target) {
     // Keep the first published address hot. Replace an existing PC in place
     // so readers see either complete descriptor with no transient gap.
     target.next.store(node ? node->next.load(std::memory_order_relaxed) : nullptr, std::memory_order_relaxed);
+    target.live_pc.store(target.pc, std::memory_order_relaxed);
     link->store(&target, std::memory_order_release);
+    if (node) node->live_pc.store(kNoPc, std::memory_order_release);
 }
 
 void AotDispatchTable::Revoke(uint64_t pc) {
     std::lock_guard lock(m_write_mutex);
     Link* link = &Bucket(pc);
     while (const Target* node = link->load(std::memory_order_relaxed)) {
-        if (node->pc == pc) {
-            link->store(node->next.load(std::memory_order_relaxed), std::memory_order_release);
+        if (node->pc == pc && node->host) {
+            const Target* next = node->next.load(std::memory_order_relaxed);
+            const bool first = link == &Bucket(pc);
+            link->store(!next && first ? EmptyBucket(link - m_fast.get()) : next, std::memory_order_release);
+            node->live_pc.store(kNoPc, std::memory_order_release);
             --m_count;
             return;
         }
@@ -160,8 +185,11 @@ size_t AotDispatchTable::RevokeRange(uint64_t guest_addr, uint64_t size) {
     for (size_t i = 0; i < kFastCount; ++i) {
         Link* link = &m_fast[i];
         while (const Target* node = link->load(std::memory_order_relaxed)) {
+            if (node == EmptyBucket(i)) break;
             if (node->pc >= guest_addr && node->pc - guest_addr < size) {
-                link->store(node->next.load(std::memory_order_relaxed), std::memory_order_release);
+                const Target* next = node->next.load(std::memory_order_relaxed);
+                link->store(!next && link == &m_fast[i] ? EmptyBucket(i) : next, std::memory_order_release);
+                node->live_pc.store(kNoPc, std::memory_order_release);
                 ++removed;
             } else {
                 link = &node->next;
@@ -176,8 +204,11 @@ void AotDispatchTable::Clear() {
     std::lock_guard lock(m_write_mutex);
     if (!m_count) return;
     for (size_t i = 0; i < kFastCount; ++i) {
-        m_fast[i].store(nullptr, std::memory_order_release);
+        for (const Target* t = m_fast[i].load(std::memory_order_relaxed); t && t->host; t = t->next.load(std::memory_order_relaxed)) {
+            t->live_pc.store(kNoPc, std::memory_order_release);
+        }
     }
+    Reset();
     m_count = 0;
 }
 
@@ -211,12 +242,39 @@ void EmitMissingTargetStubBytes(uint64_t target_pc, uint8_t out[31]) {
 
 thread_local AotBackgroundTier* g_active_tier = nullptr;
 
+#if (defined(_WIN32) || defined(__linux__) || defined(__APPLE__)) && (defined(_M_X64) || defined(__x86_64__))
+thread_local bool g_trying_float_trap = false;  // FloatTrapsWork
+
+// An invalid float operation, with the exception unmasked
+template <class Ctx>
+bool HandleFloatTrap(Ctx& ctx, uint32_t& mxcsr) {
+    if (std::exchange(g_trying_float_trap, false)) return Fault::EmulateFloat(ctx, mxcsr);
+    AotBackgroundTier* const tier = g_active_tier;
+    if (!tier || !tier->FloatTraps() || (mxcsr & Fault::kMxcsrInvalidMask)) return false;
+    const uintptr_t rip = static_cast<uintptr_t>(ctx.Rip);
+    if (tier->ContainsCodeAddress(reinterpret_cast<const void*>(rip)) && Fault::EmulateFloat(ctx, mxcsr)) {
+        tier->NoteFloatTrap(rip);
+        return true;
+    }
+    mxcsr |= Fault::kMxcsrInvalidMask;  // not compiled code: it expects the exception masked
+    return true;
+}
+#endif
+
 #if defined(_WIN32) && (defined(_M_X64) || defined(__x86_64__))
 LONG CALLBACK AotVectoredExceptionHandler(EXCEPTION_POINTERS* ep) {
     if (!ep || !ep->ExceptionRecord || !ep->ContextRecord) {
         return EXCEPTION_CONTINUE_SEARCH;
     }
-    if (ep->ExceptionRecord->ExceptionCode != EXCEPTION_ACCESS_VIOLATION) {
+    const DWORD code = ep->ExceptionRecord->ExceptionCode;
+    constexpr DWORD kMultipleFaults = 0xC00002B4, kMultipleTraps = 0xC00002B5;  // for a vector
+    if (code == EXCEPTION_FLT_INVALID_OPERATION || code == kMultipleFaults || code == kMultipleTraps) {
+        uint32_t mxcsr = ep->ContextRecord->MxCsr;
+        if (!HandleFloatTrap(*ep->ContextRecord, mxcsr)) return EXCEPTION_CONTINUE_SEARCH;
+        ep->ContextRecord->MxCsr = ep->ContextRecord->FltSave.MxCsr = mxcsr;
+        return EXCEPTION_CONTINUE_EXECUTION;
+    }
+    if (code != EXCEPTION_ACCESS_VIOLATION) {
         return EXCEPTION_CONTINUE_SEARCH;
     }
     AotBackgroundTier* tier = g_active_tier;
@@ -244,12 +302,23 @@ LONG CALLBACK AotVectoredExceptionHandler(EXCEPTION_POINTERS* ep) {
 std::mutex g_posix_sig_mutex;
 size_t g_posix_sig_refs = 0;
 struct sigaction g_prev_sa_segv{};
+struct sigaction g_prev_sa_fpe{};
 #ifdef __APPLE__
 struct sigaction g_prev_sa_bus{};
 #endif
 
 void AotPosixSigAction(int sig, siginfo_t* info, void* raw_ctx) {
-    if (raw_ctx != nullptr) {
+    if (raw_ctx != nullptr && sig == SIGFPE) {
+        ucontext_t* uc = static_cast<ucontext_t*>(raw_ctx);
+        Fault::PortableContext ctx{};
+        if (uint32_t* const mxcsr = info->si_code == FPE_FLTINV ? Fault::PosixMxcsr(*uc) : nullptr) {
+            Fault::ReadPosix(*uc, ctx);
+            if (HandleFloatTrap(ctx, *mxcsr)) {
+                Fault::WritePosix(*uc, ctx);
+                return;
+            }
+        }
+    } else if (raw_ctx != nullptr) {
         if (AotBackgroundTier* tier = g_active_tier) {
             ucontext_t* uc = static_cast<ucontext_t*>(raw_ctx);
 #if defined(__APPLE__)
@@ -270,9 +339,9 @@ void AotPosixSigAction(int sig, siginfo_t* info, void* raw_ctx) {
     }
 
 #ifdef __APPLE__
-    const struct sigaction& prev = (sig == SIGBUS) ? g_prev_sa_bus : g_prev_sa_segv;
+    const struct sigaction& prev = sig == SIGFPE ? g_prev_sa_fpe : (sig == SIGBUS) ? g_prev_sa_bus : g_prev_sa_segv;
 #else
-    const struct sigaction& prev = g_prev_sa_segv;
+    const struct sigaction& prev = sig == SIGFPE ? g_prev_sa_fpe : g_prev_sa_segv;
 #endif
     if ((prev.sa_flags & SA_SIGINFO) && prev.sa_sigaction != nullptr) {
         prev.sa_sigaction(sig, info, raw_ctx);
@@ -302,9 +371,14 @@ bool InstallPosixFaultHandler() {
     if (sigaction(SIGSEGV, &sa, &g_prev_sa_segv) != 0) {
         return false;
     }
+    if (sigaction(SIGFPE, &sa, &g_prev_sa_fpe) != 0) {
+        sigaction(SIGSEGV, &g_prev_sa_segv, nullptr);
+        return false;
+    }
 #ifdef __APPLE__
     if (sigaction(SIGBUS, &sa, &g_prev_sa_bus) != 0) {
         sigaction(SIGSEGV, &g_prev_sa_segv, nullptr);
+        sigaction(SIGFPE, &g_prev_sa_fpe, nullptr);
         return false;
     }
 #endif
@@ -318,6 +392,7 @@ void UninstallPosixFaultHandler() {
         return;
     }
     sigaction(SIGSEGV, &g_prev_sa_segv, nullptr);
+    sigaction(SIGFPE, &g_prev_sa_fpe, nullptr);
 #ifdef __APPLE__
     sigaction(SIGBUS, &g_prev_sa_bus, nullptr);
 #endif
@@ -326,45 +401,84 @@ void UninstallPosixFaultHandler() {
 
 }  // namespace
 
-uint32_t AotSlotTable::GetOrAllocDirectSlot(uint64_t target_pc, ExecutableArena& arena,
-                                            const AotDispatchTable& dispatch) {
+bool FloatTrapsWork() {
+#if (defined(_WIN32) || defined(__linux__)) && (defined(_M_X64) || defined(__x86_64__))
+    static const bool works = [] {
+        ExecutableArena arena(4096, 0);
+        // vdivss xmm0, xmm0, xmm1; ret. An emulated processor may not raise the exception.
+        static constexpr uint8_t kDivide[] = {0xC5, 0xFA, 0x5E, 0xC1, 0xC3};
+        const uint8_t* const code = arena.Place(kDivide, sizeof(kDivide));
+        if (!code) return false;
+#ifdef _WIN32
+        void* const handler = AddVectoredExceptionHandler(0, &AotVectoredExceptionHandler);
+        if (!handler) return false;
+#else
+        if (!InstallPosixFaultHandler()) return false;
+#endif
+        const uint32_t host = _mm_getcsr();
+        _mm_setcsr(Fault::kMxcsrAllMasks & ~Fault::kMxcsrInvalidMask);
+        g_trying_float_trap = true;
+        const float nan = reinterpret_cast<float (*)(float, float)>(const_cast<uint8_t*>(code))(0.0f, 0.0f);
+        _mm_setcsr(host);
+#ifdef _WIN32
+        RemoveVectoredExceptionHandler(handler);
+#else
+        UninstallPosixFaultHandler();
+#endif
+        return !std::exchange(g_trying_float_trap, false) && std::bit_cast<uint32_t>(nan) == 0x7FC00000u;
+    }();
+    return works;
+#else
+    return false;
+#endif
+}
+
+void AotSlotTable::Store(uint32_t slot, const uint8_t* host) noexcept {
+    std::atomic_ref<uint64_t>(m_slots[slot]).store(reinterpret_cast<uint64_t>(host), std::memory_order_release);
+}
+
+uint32_t AotSlotTable::GetOrAllocDirectSlot(uint64_t target_pc, ExecutableArena& arena, const AotDispatchTable& dispatch,
+                                            const AotCalleeSummary& assumed, const AotCalleeSummary& published) {
     std::lock_guard lock(m_mutex);
-    if (std::unordered_map<uint64_t, DirectEntry>::iterator it = m_direct_by_pc.find(target_pc); it != m_direct_by_pc.end()) {
-        return it->second.slot;
+    std::unordered_map<uint64_t, DirectEntry>::iterator it = m_direct_by_pc.find(target_pc);
+    if (it != m_direct_by_pc.end()) {
+        for (const DirectSlot& s : it->second.slots) {
+            if (s.assumed == assumed) return s.slot;
+        }
     }
     if (!m_slots || m_next_slot >= kMaxSlots) {
         return ~uint32_t{0};
     }
-    uint8_t stub_bytes[31]{};
-    EmitMissingTargetStubBytes(target_pc, stub_bytes);
-    const uint8_t* stub = arena.Place(stub_bytes, sizeof(stub_bytes));
-    if (!stub) {
-        return ~uint32_t{0};
+    if (it == m_direct_by_pc.end()) {
+        uint8_t stub_bytes[31]{};
+        EmitMissingTargetStubBytes(target_pc, stub_bytes);
+        const uint8_t* stub = arena.Place(stub_bytes, sizeof(stub_bytes));
+        if (!stub) {
+            return ~uint32_t{0};
+        }
+        it = m_direct_by_pc.emplace(target_pc, DirectEntry{stub, {}}).first;
     }
     const uint32_t slot = static_cast<uint32_t>(m_next_slot++);
     const AotDispatchTable::Target* existing = dispatch.Find(target_pc);
-    const uint8_t* bound = existing ? (existing->fast_host ? existing->fast_host : existing->host) : stub;
-    const uint64_t initial = reinterpret_cast<uint64_t>(bound);
-    std::atomic_ref<uint64_t>(m_slots[slot]).store(initial, std::memory_order_release);
-    m_direct_by_pc.emplace(target_pc, DirectEntry{slot, stub});
+    Store(slot, existing && published.Preserves(assumed) ? existing->fast_host : it->second.fallback_stub);
+    it->second.slots.push_back({slot, assumed});
     return slot;
 }
 
-void AotSlotTable::BindTarget(uint64_t guest_pc, const uint8_t* host_ptr) {
+void AotSlotTable::BindTarget(uint64_t guest_pc, const uint8_t* host_ptr, const AotCalleeSummary& published) {
     if (!host_ptr) return;
     std::lock_guard lock(m_mutex);
     if (std::unordered_map<uint64_t, DirectEntry>::iterator it = m_direct_by_pc.find(guest_pc); it != m_direct_by_pc.end()) {
-        std::atomic_ref<uint64_t>(m_slots[it->second.slot])
-            .store(reinterpret_cast<uint64_t>(host_ptr), std::memory_order_release);
+        for (const DirectSlot& s : it->second.slots) {
+            Store(s.slot, published.Preserves(s.assumed) ? host_ptr : it->second.fallback_stub);
+        }
     }
 }
 
 void AotSlotTable::UnbindTarget(uint64_t pc) {
     std::lock_guard lock(m_mutex);
     if (std::unordered_map<uint64_t, DirectEntry>::iterator it = m_direct_by_pc.find(pc); it != m_direct_by_pc.end()) {
-        const DirectEntry& entry = it->second;
-        std::atomic_ref<uint64_t>(m_slots[entry.slot])
-            .store(reinterpret_cast<uint64_t>(entry.fallback_stub), std::memory_order_release);
+        for (const DirectSlot& s : it->second.slots) Store(s.slot, it->second.fallback_stub);
     }
 }
 
@@ -372,8 +486,90 @@ void AotSlotTable::UnbindAll() {
     std::lock_guard lock(m_mutex);
     for (const auto& [pc, entry] : m_direct_by_pc) {
         (void)pc;
-        std::atomic_ref<uint64_t>(m_slots[entry.slot])
-            .store(reinterpret_cast<uint64_t>(entry.fallback_stub), std::memory_order_release);
+        for (const DirectSlot& s : entry.slots) Store(s.slot, entry.fallback_stub);
+    }
+    const uint64_t none = reinterpret_cast<uint64_t>(AotDispatchTable::NoTarget());
+    for (const TargetCell& cell : m_cells) std::atomic_ref<uint64_t>(m_slots[cell.slot]).store(none, std::memory_order_release);
+    if (m_shared_cell != ~uint32_t{0}) std::atomic_ref<uint64_t>(m_slots[m_shared_cell]).store(none, std::memory_order_release);
+}
+
+uint32_t AotSlotTable::NewTargetSlot() {
+    if (!m_slots || m_next_slot >= kMaxSlots) return ~uint32_t{0};
+    const uint32_t slot = static_cast<uint32_t>(m_next_slot++);
+    std::atomic_ref<uint64_t>(m_slots[slot]).store(reinterpret_cast<uint64_t>(AotDispatchTable::NoTarget()), std::memory_order_release);
+    return slot;
+}
+
+uint32_t AotSlotTable::GetOrAllocTargetCell(uint64_t site, uint64_t owner) {
+    std::lock_guard lock(m_mutex);
+    if (const auto it = m_cell_by_site.find(site); it != m_cell_by_site.end()) {
+        TargetCell& cell = m_cells[it->second];
+        if (std::find(cell.owners.begin(), cell.owners.end(), owner) == cell.owners.end()) cell.owners.push_back(owner);
+        return cell.slot;
+    }
+    if (m_shared_cell == ~uint32_t{0}) m_shared_cell = NewTargetSlot();
+    if (m_cells.size() >= kMaxCells) return m_shared_cell;
+    const uint32_t slot = NewTargetSlot();
+    if (slot == ~uint32_t{0}) return m_shared_cell;
+    m_cell_by_site.emplace(site, static_cast<uint32_t>(m_cells.size()));
+    m_cells.push_back({.site = site, .slot = slot, .owners = {owner}});
+    return slot;
+}
+
+void AotSlotTable::SampleTargets(CallProfile& settled, std::vector<uint64_t>& several) {
+    std::lock_guard lock(m_mutex);
+    const uint64_t none = reinterpret_cast<uint64_t>(AotDispatchTable::NoTarget());
+    for (TargetCell& cell : m_cells) {
+        std::atomic_ref<uint64_t> slot(m_slots[cell.slot]);
+        if (cell.Rounds() >= kMaxRounds || slot.load(std::memory_order_relaxed) == none) continue;
+        const uint64_t target = reinterpret_cast<const AotDispatchTable::Target*>(slot.exchange(none, std::memory_order_acq_rel))->pc;
+        if (target == cell.target) {
+            ++cell.same;
+        } else if (cell.target == 0) {
+            cell.target = target;
+            cell.same = 1;
+        } else if (target == cell.target2) {
+            ++cell.same2;
+            if (cell.same2 > cell.same) {
+                std::swap(cell.target, cell.target2);
+                std::swap(cell.same, cell.same2);
+            }
+        } else if (cell.target2 == 0) {
+            cell.target2 = target;
+            cell.same2 = 1;
+        } else {
+            if (++cell.others > cell.same2) {
+                cell.others += cell.same2 - 1;
+                cell.same2 = 1;
+                cell.target2 = target;
+            }
+        }
+        if (cell.Rounds() < kMaxRounds) continue;
+        const CallProfileTargets v = cell.Verdict();
+        settled.emplace(cell.site, v);
+        // Recompile owners immediately for bimorphic (unlocks 2-target inline) or megamorphic (drops target cell overhead).
+        if (!v.IsMonomorphic()) several.insert(several.end(), cell.owners.begin(), cell.owners.end());
+    }
+}
+
+CallProfile AotSlotTable::TakeTargets() {
+    std::lock_guard lock(m_mutex);
+    CallProfile out;
+    for (TargetCell& cell : m_cells) {
+        if (cell.taken || cell.Rounds() < kMinRounds) continue;
+        cell.taken = true;
+        out.emplace(cell.site, cell.Verdict());
+    }
+    return out;
+}
+
+void AotSlotTable::ForgetTargets(uint64_t guest_addr, uint64_t size) {
+    std::lock_guard lock(m_mutex);
+    for (TargetCell& cell : m_cells) {
+        if (cell.site - guest_addr >= size) continue;
+        cell.target = cell.target2 = 0;
+        cell.same = cell.same2 = cell.others = 0;
+        cell.taken = false;
     }
 }
 
@@ -525,7 +721,7 @@ bool AotBackgroundTier::BindResume(uint64_t guest_pc) {
     if (!host) return false;
     AotDispatchTable::Target& target = m_adapters.emplace_back();
     target.pc = guest_pc;
-    target.host = host;
+    target.host = target.fast_host = host;
     target.resume = true;
     candidate.bound = &target;
     m_dispatch.Publish(target);
@@ -555,9 +751,95 @@ void AotBackgroundTier::DropResumes(const PlacedCode& owner) {
     }
 }
 
+AotCalleeSummary AotBackgroundTier::LookupSummary(uint64_t guest_pc) const {
+    std::lock_guard lock(m_summary_mutex);
+    const auto it = m_summaries.find(guest_pc);
+    return it != m_summaries.end() ? it->second : AotCalleeSummary{};
+}
+
+bool AotBackgroundTier::IsHotPgo(uint64_t guest_pc) const {
+    std::lock_guard lock(m_placed_mutex);
+    const auto it = m_live.find(guest_pc);
+    return it != m_live.end() && it->second->hot_pgo;
+}
+
+bool AotBackgroundTier::SummariesHoldLocked(const AotEntry& entry) const {
+    std::lock_guard slock(m_summary_mutex);
+    return std::all_of(entry.summary_deps.begin(), entry.summary_deps.end(), [&](const auto& dep) {
+        const auto it = m_summaries.find(dep.first);
+        // Nothing published there: the slot waits for code that keeps to it
+        return it == m_summaries.end() || it->second.Preserves(dep.second);
+    });
+}
+
+void AotBackgroundTier::QueueForSummaryLocked(uint64_t guest_pc) {
+    const std::optional<HotFunctionJob> at = m_profiler.ResolveAddress(guest_pc);
+    if (!at) return;
+    uint8_t& count = m_summary_recompiles[guest_pc];
+    count = static_cast<uint8_t>(std::min<uint32_t>(count + 1u, kMaxSummaryRecompiles + 1u));
+    std::lock_guard lock(m_queue_mutex);
+    if (m_stop) return;
+    RecipeWork work{guest_pc, at->module_key};
+    work.from_summary = true;
+    work.no_summaries = count > kMaxSummaryRecompiles;
+    m_recipe_queue.push_back(std::move(work));
+    m_queue_cv.notify_all();
+}
+
+// Notes the summary of the code just published at `guest_pc`, then queues the callers it concerns: those
+// that wait for one, and those whose calls no longer reach it because it does not keep to the former one.
+void AotBackgroundTier::RecordSummaryLocked(uint64_t guest_pc, const AotEntry& entry) {
+    const bool valid = entry.summary.Valid();
+    bool callee_ready = false;
+    {
+        std::lock_guard slock(m_summary_mutex);
+        if (valid) m_summaries[guest_pc] = entry.summary;
+        else m_summaries.erase(guest_pc);
+        callee_ready = std::any_of(entry.missing_summary_callees.begin(), entry.missing_summary_callees.end(),
+                                   [&](uint64_t callee) { return m_summaries.contains(callee); });
+    }
+    for (const auto& [callee, assumed] : entry.summary_deps) {
+        (void)assumed;
+        std::vector<uint64_t>& callers = m_summary_dependents[callee];
+        if (std::find(callers.begin(), callers.end(), guest_pc) == callers.end()) callers.push_back(guest_pc);
+    }
+    if (const auto it = m_summary_dependents.find(guest_pc); it != m_summary_dependents.end()) {
+        std::vector<uint64_t> broken;
+        std::erase_if(it->second, [&](uint64_t caller) {
+            const auto live = m_live.find(caller);
+            if (live == m_live.end()) return true;
+            const auto& deps = live->second->entry->summary_deps;
+            const auto dep = std::find_if(deps.begin(), deps.end(), [&](const auto& d) { return d.first == guest_pc; });
+            if (dep == deps.end()) return true;
+            if (!entry.summary.Preserves(dep->second)) broken.push_back(caller);
+            return false;
+        });
+        for (const uint64_t caller : broken) QueueForSummaryLocked(caller);
+    }
+    static constexpr uint8_t kMaxWaits = 2;
+    if (valid) {
+        if (auto waiting = m_summary_waiters.extract(guest_pc)) {
+            for (const uint64_t caller : waiting.mapped()) {
+                if (m_live.contains(caller) && m_summary_recompiles[caller] < kMaxWaits) QueueForSummaryLocked(caller);
+            }
+        }
+    }
+    if (entry.missing_summary_callees.empty() || m_summary_recompiles[guest_pc] >= kMaxWaits) return;
+    if (callee_ready) {
+        QueueForSummaryLocked(guest_pc);
+        return;
+    }
+    for (const uint64_t callee : entry.missing_summary_callees) {
+        std::vector<uint64_t>& waiters = m_summary_waiters[callee];
+        if (std::find(waiters.begin(), waiters.end(), guest_pc) == waiters.end()) waiters.push_back(guest_pc);
+    }
+}
+
 bool AotBackgroundTier::PublishEntry(uint64_t guest_pc, uint64_t module_base, std::shared_ptr<AotEntry>& shared) {
     AotEntry& entry = *shared;
+    entry.summary_base = module_base;
     if (entry.entry_offset >= entry.code.size() || entry.fast_entry_offset >= entry.code.size()) return false;
+    if (!SummariesHoldLocked(entry)) return false;
     // Validate relocations and normalize their 4-byte placeholders before hashing/placement so
     // code reloaded from disk and code reconstructed from ExecutableArena are identical.
     for (const AotRelocation& r : entry.relocations) {
@@ -565,7 +847,7 @@ bool AotBackgroundTier::PublishEntry(uint64_t guest_pc, uint64_t module_base, st
             size_t(r.code_offset) + 4 > entry.code.size()) return false;
         const AotSlot& slot = entry.slots[r.target_index];
         if (slot.slot_index != r.target_index || slot.reserved > 1 ||
-            (slot.kind != SlotKind::DirectCall && slot.kind != SlotKind::TailCall)) return false;
+            (slot.kind != SlotKind::DirectCall && slot.kind != SlotKind::TailCall && slot.kind != SlotKind::TargetCell)) return false;
         static constexpr uint32_t kZeroDisp = 0;
         std::memcpy(entry.code.data() + r.code_offset, &kZeroDisp, sizeof(kZeroDisp));
     }
@@ -580,13 +862,14 @@ bool AotBackgroundTier::PublishEntry(uint64_t guest_pc, uint64_t module_base, st
     // The arena is never freed (other cores may still run its code), so the same compiled
     // function published again (after ClearAll) reuses its placed copy and its slots.
     std::deque<PlacedCode>& placed_list = m_placed[guest_pc];
-    for (const PlacedCode& pc : placed_list) {
+    for (PlacedCode& pc : placed_list) {
         if (pc.module_base == module_base && pc.entry->SameCompiledBody(entry)) {
             entry.placed_code = pc.entry->placed_code;
             entry.placed_code_size = pc.entry->placed_code_size;
             std::vector<uint8_t>{}.swap(entry.code);
+            pc.hot_pgo |= entry.summary.HotPgo();
             m_dispatch.Publish(pc.target);
-            m_slot_table.BindTarget(guest_pc, pc.target.fast_host ? pc.target.fast_host : pc.target.host);
+            m_slot_table.BindTarget(guest_pc, pc.target.fast_host, entry.summary);
             m_profiler.MarkCompiled(guest_pc);
             const std::unordered_map<uint64_t, const PlacedCode*>::iterator prev = m_live.find(guest_pc);
             if (prev != m_live.end()) {
@@ -596,6 +879,7 @@ bool AotBackgroundTier::PublishEntry(uint64_t guest_pc, uint64_t module_base, st
             m_live[guest_pc] = &pc;
             IndexLivePages(guest_pc, pc);
             IndexResumes(pc);
+            RecordSummaryLocked(guest_pc, entry);
             return true;
         }
     }
@@ -606,7 +890,16 @@ bool AotBackgroundTier::PublishEntry(uint64_t guest_pc, uint64_t module_base, st
     for (const AotRelocation& r : entry.relocations) {
         const AotSlot& slot = entry.slots[r.target_index];
         const uint64_t target_pc = (slot.reserved ? module_base : 0) + slot.target_module_offset;
-        const uint32_t global = m_slot_table.GetOrAllocDirectSlot(target_pc, m_arena, m_dispatch);
+        uint32_t global;
+        if (slot.kind == SlotKind::TargetCell) {
+            global = m_slot_table.GetOrAllocTargetCell(target_pc, guest_pc);
+        } else {
+            const auto dep = std::find_if(entry.summary_deps.begin(), entry.summary_deps.end(),
+                                          [&](const auto& d) { return d.first == target_pc; });
+            const AotCalleeSummary assumed = dep != entry.summary_deps.end() ? dep->second : AotCalleeSummary{};
+            global = m_slot_table.GetOrAllocDirectSlot(target_pc, m_arena, m_dispatch, assumed,
+                                                       assumed.Valid() ? LookupSummary(target_pc) : AotCalleeSummary{});
+        }
         if (global == ~uint32_t{0}) return false;
         fixups.push_back({r.code_offset, global});
     }
@@ -629,6 +922,7 @@ bool AotBackgroundTier::PublishEntry(uint64_t guest_pc, uint64_t module_base, st
     PlacedCode& placed_code = placed_list.emplace_back();
     placed_code.module_base = module_base;
     placed_code.entry = shared;
+    placed_code.hot_pgo = entry.summary.HotPgo();
     placed_code.target.pc = guest_pc;
     placed_code.target.host = host_entry;
     placed_code.target.fast_host = host_fast_entry;
@@ -655,12 +949,14 @@ bool AotBackgroundTier::PublishEntry(uint64_t guest_pc, uint64_t module_base, st
     IndexLivePages(guest_pc, placed_list.back());
     m_dispatch.Publish(placed_list.back().target);
     IndexResumes(placed_code);
-    m_slot_table.BindTarget(guest_pc, host_fast_entry);
+    m_slot_table.BindTarget(guest_pc, host_fast_entry, entry.summary);
+    RecordSummaryLocked(guest_pc, entry);
     m_profiler.MarkCompiled(guest_pc);
     return true;
 }
 
-size_t AotBackgroundTier::RegisterModule(uint64_t base_addr, uint64_t size, const AotModuleKey& key, CallTargets targets) {
+size_t AotBackgroundTier::RegisterModule(uint64_t base_addr, uint64_t size, const AotModuleKey& key, CallTargets targets,
+                                         bool more) {
     // Revoke any previously published functions if a module is reloaded over an overlapping VA range.
     {
         std::lock_guard app_lock(m_app_mutex);
@@ -671,41 +967,101 @@ size_t AotBackgroundTier::RegisterModule(uint64_t base_addr, uint64_t size, cons
     std::lock_guard lock(m_placed_mutex);
     (void)InvalidateLocked(base_addr, size);
     m_profiler.RegisterModule(base_addr, size, key, std::move(targets));
-    // Per-function hashes cannot validate callers outside the compiled ranges.
-    if (m_opts.cache_config.ir_options & IrOptVerifiedAbi) return 0;
-    std::vector<uint8_t> text;
-    const auto valid_range = [&](const AotCodeRange& r) {
-        if (!r.size || r.size > size || r.module_offset > size - r.size) return false;
-        if (!m_opts.read_code_block) return true;
-        if (r.size > 65536 * 4) return false;
-        text.resize(r.size);
-        return m_opts.read_code_block(base_addr + r.module_offset, text.data(), r.size) &&
-               HashBytes64(text.data(), text.size()) == r.content_hash;
-    };
+    std::erase_if(m_deferred, [&](const DeferredEntry& d) { return d.module.base_addr == base_addr; });
+    const RegisteredModule module{base_addr, size, key, {}};
     size_t published = 0;
-    m_store.ReadModule(key, [&](AotEntry&& e) {
-        if (m_opts.read_code_block && e.guest_ranges.empty()) return;
-        if (std::any_of(e.resume_sites.begin(), e.resume_sites.end(), [&](const AotResumeSite& site) {
-                return site.guest_pc_offset >= size || (site.guest_pc_offset & 3) ||
-                       site.block_offset >= e.code.size() || site.prologue_offset >= e.code.size();
-            })) return;
-        if (e.module_offset < size && std::all_of(e.guest_ranges.begin(), e.guest_ranges.end(), valid_range)) {
-            const uint64_t guest_pc = base_addr + e.module_offset;
-            std::shared_ptr<AotEntry> shared = std::make_shared<AotEntry>(std::move(e));
-            if (!PublishEntry(guest_pc, base_addr, shared)) return;
-            m_store.PutShared(key, std::move(shared));
-            ++published;
-        }
-    });
+    m_store.ReadModule(key, [&](AotEntry&& e) { published += LoadEntry(module, std::move(e)); });
+    // Entries of the other modules that waited for the code of this one
+    std::vector<DeferredEntry> deferred;
+    deferred.swap(m_deferred);
+    for (DeferredEntry& d : deferred) published += LoadEntry(d.module, std::move(d.entry));
     m_loaded_from_disk.fetch_add(published, std::memory_order_relaxed);
-    QueueRecipe(base_addr, size, key);
+    m_recipe_modules.push_back(module);
+    if (!more) {
+        for (const RegisteredModule& m : m_recipe_modules) QueueRecipe(m.base_addr, m.size, m.key);
+        for (const RegisteredModule& m : m_recipe_modules) QueueProfiled(m.base_addr, m.size, m.key);
+        m_recipe_modules.clear();
+    }
     return published;
+}
+
+// Publishes an entry of the disk cache if the guest code it was made from is the same
+bool AotBackgroundTier::LoadEntry(const RegisteredModule& module, AotEntry&& e) {
+    const uint64_t base = module.base_addr, size = module.size;
+    if (e.module_offset >= size || (m_opts.read_code_block && e.guest_ranges.empty())) return false;
+    if (std::any_of(e.resume_sites.begin(), e.resume_sites.end(), [&](const AotResumeSite& site) {
+            return site.guest_pc_offset >= size || (site.guest_pc_offset & 3) ||
+                   site.block_offset >= e.code.size() || site.prologue_offset >= e.code.size();
+        })) return false;
+    std::vector<uint8_t> text;
+    for (const AotCodeRange& r : e.guest_ranges) {
+        if (!r.size || r.size > 65536 * 4) return false;
+        if (r.module_offset >= size) {  // a function copied from another module
+            const std::optional<HotFunctionJob> other = m_profiler.ResolveAddress(base + r.module_offset);
+            if (!other) {
+                m_deferred.push_back({module, std::move(e)});
+                return false;
+            }
+            if (r.size > other->module_size - other->module_offset) return false;
+        } else if (r.size > size - r.module_offset) {
+            return false;
+        }
+        if (!m_opts.read_code_block) continue;
+        text.resize(r.size);
+        if (!m_opts.read_code_block(base + r.module_offset, text.data(), r.size) ||
+            HashBytes64(text.data(), text.size()) != r.content_hash) return false;
+    }
+    const uint64_t guest_pc = base + e.module_offset;
+    if (m_dispatch.Lookup(guest_pc)) return false;  // compiled while it waited
+    // Relocate persisted intra-module summary_deps offsets to live guest PCs.
+    for (auto& [dep_pc, _] : e.summary_deps) {
+        if (dep_pc >= size) return false;
+        dep_pc += base;
+    }
+    std::shared_ptr<AotEntry> shared = std::make_shared<AotEntry>(std::move(e));
+    if (!PublishEntry(guest_pc, base, shared)) return false;
+    m_store.PutShared(module.key, std::move(shared));
+    return true;
+}
+
+void AotBackgroundTier::RecordHotOffset(const AotModuleKey& key, uint64_t offset) {
+    if (offset & 3) return;
+    std::lock_guard lock(m_hot_mutex);
+    std::vector<uint64_t>& vec = m_hot_offsets[key];
+    if (vec.size() >= kMaxHotOffsetsPerModule) return;
+    const auto it = std::lower_bound(vec.begin(), vec.end(), offset);
+    if (it == vec.end() || *it != offset) vec.insert(it, offset);
+}
+
+bool AotBackgroundTier::IsHotOffset(const AotModuleKey& key, uint64_t offset) const {
+    std::lock_guard lock(m_hot_mutex);
+    const auto it = m_hot_offsets.find(key);
+    if (it == m_hot_offsets.end()) return false;
+    return std::binary_search(it->second.begin(), it->second.end(), offset);
+}
+
+void AotBackgroundTier::MarkHot(uint64_t guest_pc) {
+    if (const std::optional<HotFunctionJob> at = m_profiler.ResolveAddress(guest_pc)) {
+        RecordHotOffset(at->module_key, at->module_offset);
+    }
 }
 
 void AotBackgroundTier::QueueRecipe(uint64_t base_addr, uint64_t size, const AotModuleKey& key) {
     if (!m_opts.use_recipes) return;
     AotRecipe recipe;
-    if (!ReadRecipeFile(m_store.RecipePath(key), recipe) || recipe.key != key) return;
+    const bool found = ReadRecipeFile(m_store.RecipePath(key), recipe) && recipe.key == key;
+    LoadProfile(base_addr, size, found ? recipe.targets : std::vector<AotRecipeTarget>{});
+    if (!found) return;
+    if (!recipe.hot_offsets.empty()) {
+        std::lock_guard hlock(m_hot_mutex);
+        std::vector<uint64_t>& vec = m_hot_offsets[key];
+        for (uint64_t off : recipe.hot_offsets) {
+            if (off < size && !(off & 3) && vec.size() < kMaxHotOffsetsPerModule) {
+                const auto it = std::lower_bound(vec.begin(), vec.end(), off);
+                if (it == vec.end() || *it != off) vec.insert(it, off);
+            }
+        }
+    }
     // Checks name accesses of one code generator's translation
     const bool same_codegen = recipe.codegen_id == m_opts.cache_config.codegen_id &&
                               recipe.codegen_version == m_opts.cache_config.codegen_version;
@@ -713,16 +1069,86 @@ void AotBackgroundTier::QueueRecipe(uint64_t base_addr, uint64_t size, const Aot
     if (m_stop) return;
     for (AotRecipeEntry& e : recipe.entries) {
         if (e.module_offset >= size || m_dispatch.Lookup(base_addr + e.module_offset)) continue;
-        RecipeWork work{base_addr + e.module_offset, key, {}};
+        RecipeWork work{base_addr + e.module_offset, key, {}, false, false, IsHotOffset(key, e.module_offset), false};
         if (same_codegen) work.checked_sites = std::move(e.checked_sites);
         m_recipe_queue.push_back(std::move(work));
     }
     m_queue_cv.notify_all();
 }
 
+void AotBackgroundTier::LoadProfile(uint64_t base_addr, uint64_t size, const std::vector<AotRecipeTarget>& targets) {
+    m_slot_table.ForgetTargets(base_addr, size);
+    std::lock_guard writer(m_profile_mutex);
+    if (m_profile->empty() && targets.empty()) return;
+    const std::shared_ptr<CallProfile> profile = std::make_shared<CallProfile>(*m_profile);
+    std::erase_if(*profile, [&](const auto& call) { return call.first - base_addr < size; });
+    for (const AotRecipeTarget& t : targets) {
+        const uint64_t primary = t.target_offset == kSeveralTargets ? kSeveralTargets : base_addr + t.target_offset;
+        const uint64_t secondary = (primary != kSeveralTargets && t.secondary_offset != 0) ? (base_addr + t.secondary_offset) : 0;
+        if (t.site_offset < size && (primary == kSeveralTargets || !(primary & 3)) && !(secondary & 3)) {
+            (*profile)[base_addr + t.site_offset] = {primary, secondary};
+        }
+    }
+    std::lock_guard lock(m_queue_mutex);
+    m_profile = profile;
+}
+
+void AotBackgroundTier::SampleTargets() {
+    CallProfile settled;
+    std::vector<uint64_t> several;
+    m_slot_table.SampleTargets(settled, several);
+    if (settled.empty()) return;
+    std::lock_guard writer(m_profile_mutex);
+    const std::shared_ptr<CallProfile> profile = std::make_shared<CallProfile>(*m_profile);
+    profile->merge(settled);
+    std::sort(several.begin(), several.end());
+    several.erase(std::unique(several.begin(), several.end()), several.end());
+    std::lock_guard lock(m_queue_mutex);
+    m_profile = profile;
+    if (m_stop) return;
+    for (const uint64_t pc : several) {
+        if (const std::optional<HotFunctionJob> at = m_profiler.ResolveAddress(pc)) m_recipe_queue.push_back({pc, at->module_key, {}, true});
+    }
+    m_queue_cv.notify_all();
+}
+
+void AotBackgroundTier::QueueProfiled(uint64_t base_addr, uint64_t size, const AotModuleKey& key) {
+    std::lock_guard lock(m_queue_mutex);
+    if (m_stop) return;
+    bool queued = false;
+    for (const auto& [pc, placed] : m_live) {
+        if (pc - base_addr >= size) continue;
+        const std::vector<AotSlot>& slots = placed->entry->slots;
+        const bool known = !m_profile->empty() && std::any_of(slots.begin(), slots.end(), [&](const AotSlot& s) {
+            return s.kind == SlotKind::TargetCell && m_profile->contains((s.reserved ? base_addr : 0) + s.target_module_offset);
+        });
+        const bool hot = IsHotOffset(key, pc - base_addr);
+        const bool upgrade_hot = hot && !placed->hot_pgo;
+        if (known || upgrade_hot) {
+            m_recipe_queue.push_back({pc, key, {}, known, false, hot, !known && upgrade_hot});
+            queued = true;
+        }
+    }
+    if (queued) m_queue_cv.notify_all();
+}
+
+void AotBackgroundTier::CollectTargets() {
+    const CallProfile targets = m_slot_table.TakeTargets();
+    std::lock_guard lock(m_learned_mutex);
+    for (const auto& [site, target] : targets) {
+        const std::optional<HotFunctionJob> at = m_profiler.ResolveAddress(site);
+        if (!at) continue;
+        const int64_t offset = target.IsMegamorphic() ? static_cast<int64_t>(kSeveralTargets) : static_cast<int64_t>(target.primary - at->module_base);
+        const int64_t sec_offset = target.IsBimorphic() ? static_cast<int64_t>(target.secondary - at->module_base) : 0;
+        m_learned[at->module_key].push_back({at->module_offset, offset, sec_offset});
+    }
+}
+
 bool AotBackgroundTier::PopJobLocked(HotFunctionJob& job) {
     if (!m_queue.empty()) {
         job = std::move(m_queue.front());
+        job.profile = m_profile;
+        job.summary_of = [this](uint64_t pc) { return LookupSummary(pc); };
         m_queue.pop_front();
         return true;
     }
@@ -730,11 +1156,18 @@ bool AotBackgroundTier::PopJobLocked(HotFunctionJob& job) {
         RecipeWork work = std::move(m_recipe_queue.front());
         m_recipe_queue.pop_front();
         // Already compiled because it became hot, or its module left
-        if (m_dispatch.Lookup(work.guest_pc)) continue;
+        if (!work.from_profile && !work.from_summary && !work.from_hot_pgo && m_dispatch.Lookup(work.guest_pc)) continue;
         std::optional<HotFunctionJob> resolved = m_profiler.ResolveAddress(work.guest_pc);
         if (!resolved || resolved->module_key != work.key) continue;
         job = std::move(*resolved);
-        job.from_recipe = true;
+        job.from_recipe = !work.from_profile && !work.from_summary && !work.from_hot_pgo;
+        job.from_profile = work.from_profile;
+        job.from_summary = work.from_summary;
+        if (!work.no_summaries) job.summary_of = [this](uint64_t pc) { return LookupSummary(pc); };
+        job.hot_pgo = work.hot_pgo || IsHotOffset(work.key, job.module_offset);
+        job.from_hot_pgo = work.from_hot_pgo;
+        job.fpcr_zero_only = job.hot_pgo && !m_seen_fpcr_fz.load(std::memory_order_relaxed);
+        job.profile = m_profile;
         job.checked_sites = std::move(work.checked_sites);
         return true;
     }
@@ -757,26 +1190,45 @@ bool AotBackgroundTier::SaveRecipe(const AotModuleKey& key) {
     });
     std::sort(recipe.entries.begin(), recipe.entries.end(),
               [](const AotRecipeEntry& a, const AotRecipeEntry& b) { return a.module_offset < b.module_offset; });
+    {
+        std::lock_guard lock(m_learned_mutex);
+        if (const auto learned = m_learned.find(key); learned != m_learned.end()) recipe.targets = learned->second;
+    }
+    std::sort(recipe.targets.begin(), recipe.targets.end(),
+              [](const AotRecipeTarget& a, const AotRecipeTarget& b) { return a.site_offset < b.site_offset; });
+    recipe.targets.erase(std::unique(recipe.targets.begin(), recipe.targets.end(),
+                                     [](const AotRecipeTarget& a, const AotRecipeTarget& b) { return a.site_offset == b.site_offset; }),
+                         recipe.targets.end());
+    {
+        std::lock_guard lock(m_hot_mutex);
+        if (const auto hot = m_hot_offsets.find(key); hot != m_hot_offsets.end()) recipe.hot_offsets = hot->second;
+    }
+    std::sort(recipe.hot_offsets.begin(), recipe.hot_offsets.end());
+    recipe.hot_offsets.erase(std::unique(recipe.hot_offsets.begin(), recipe.hot_offsets.end()), recipe.hot_offsets.end());
     const std::filesystem::path path = m_store.RecipePath(key);
     // Functions evicted from RAM, or compiled by an older build, stay in the recipe
     AotRecipe on_disk;
     if (ReadRecipeFile(path, on_disk) && on_disk.key == key) {
         MergeRecipe(recipe, on_disk);
-        if (recipe.entries == on_disk.entries && recipe.codegen_id == on_disk.codegen_id &&
+        if (recipe.entries == on_disk.entries && recipe.targets == on_disk.targets &&
+            recipe.hot_offsets == on_disk.hot_offsets && recipe.codegen_id == on_disk.codegen_id &&
             recipe.codegen_version == on_disk.codegen_version) {
             return true;
         }
     }
-    return !recipe.entries.empty() && WriteRecipeFile(path, recipe);
+    return (!recipe.entries.empty() || !recipe.targets.empty() || !recipe.hot_offsets.empty()) && WriteRecipeFile(path, recipe);
 }
 
 void AotBackgroundTier::UnregisterModule(uint64_t base_addr, uint64_t size) {
     std::lock_guard lock(m_placed_mutex);
+    CollectTargets();
+    LoadProfile(base_addr, size, {});
     // Leave the profiler first: the invalidation then finds no module to erase from the cache.
     m_profiler.UnregisterModule(base_addr);
     (void)InvalidateLocked(base_addr, size);
     std::lock_guard qlock(m_queue_mutex);
     std::erase_if(m_recipe_queue, [&](const RecipeWork& w) { return w.guest_pc - base_addr < size; });
+    if (m_queue.empty() && m_recipe_queue.empty() && !m_active_workers) m_idle_cv.notify_all();
 }
 
 const uint8_t* AotBackgroundTier::LookupOrProfile(uint64_t guest_pc, bool from_compiled) {
@@ -791,6 +1243,11 @@ const uint8_t* AotBackgroundTier::LookupOrProfile(uint64_t guest_pc, bool from_c
     }
     const uint64_t generation = m_generation.load();
     if (std::optional<HotFunctionJob> job = m_profiler.RecordCall(guest_pc, from_compiled)) {
+        if (!from_compiled && m_opts.hot_threshold >= 64) {
+            RecordHotOffset(job->module_key, job->module_offset);
+        }
+        job->hot_pgo = IsHotOffset(job->module_key, job->module_offset);
+        job->fpcr_zero_only = job->hot_pgo && !m_seen_fpcr_fz.load(std::memory_order_relaxed);
         std::lock_guard lock(m_queue_mutex);
         if (!m_stop && generation == m_generation.load() && m_queue.size() < m_opts.max_pending_jobs) {
             m_queue.push_back(std::move(*job));
@@ -862,14 +1319,6 @@ void AotBackgroundTier::UnindexLivePages(uint64_t guest_pc, const PlacedCode& pl
 
 size_t AotBackgroundTier::InvalidateLocked(uint64_t guest_addr, uint64_t size) {
     if (!size) return 0;
-    if ((m_opts.cache_config.ir_options & IrOptVerifiedAbi) && !m_abi_revoked &&
-        m_profiler.OverlapsModule(guest_addr, size)) {
-        // A patch may add a new caller anywhere. Discard in-flight results too,
-        // and use strict register preservation for the rest of this tier.
-        const size_t count = m_live.size();
-        ClearLocked();
-        return count;
-    }
     const Change change{guest_addr, size};
     size_t revoked = 0;
     const auto revoke_pc = [&](uint64_t pc, const PlacedCode& placed) {
@@ -878,6 +1327,12 @@ size_t AotBackgroundTier::InvalidateLocked(uint64_t guest_addr, uint64_t size) {
         m_dispatch.Revoke(pc);
         m_slot_table.UnbindTarget(pc);
         m_profiler.Forget(pc);
+        {
+            std::lock_guard slock(m_summary_mutex);
+            m_summaries.erase(pc);
+        }
+        m_summary_recompiles.erase(pc);
+        m_summary_waiters.erase(pc);
         if (std::optional<HotFunctionJob> mod = m_profiler.ResolveAddress(pc)) {
             m_store.Erase(mod->module_key, mod->module_offset);
             std::lock_guard lock(m_dirty_mutex);
@@ -944,7 +1399,6 @@ void AotBackgroundTier::ClearAll() {
 void AotBackgroundTier::ClearLocked() {
     {
         std::lock_guard qlock(m_queue_mutex);
-        m_abi_revoked = true;
         m_changes[m_generation.load() % m_changes.size()] = {};
         ++m_generation;
         m_queue.clear();
@@ -956,6 +1410,13 @@ void AotBackgroundTier::ClearLocked() {
     m_live.clear();
     m_page_live.clear();
     m_resumes.clear();
+    m_summary_dependents.clear();
+    m_summary_waiters.clear();
+    m_summary_recompiles.clear();
+    {
+        std::lock_guard slock(m_summary_mutex);
+        m_summaries.clear();
+    }
     m_profiler.ResetTracking();
 }
 
@@ -981,7 +1442,7 @@ bool AotBackgroundTier::InstallTrampoline(const uint8_t* code, size_t size, std:
 }
 
 uint64_t AotBackgroundTier::ExecuteRaw(void* guest_state, uint8_t* membase, const uint8_t* host_entry) {
-    if (!m_trampoline || !guest_state || !membase || !host_entry) return 0;
+    if (!m_trampoline || !guest_state || !host_entry) return 0;
 #if defined(_WIN32) && (defined(_M_X64) || defined(__x86_64__))
     if (m_sampler) m_sampler->RegisterThread();
 #endif
@@ -992,22 +1453,45 @@ uint64_t AotBackgroundTier::ExecuteRaw(void* guest_state, uint8_t* membase, cons
     return next_pc;
 }
 
-bool AotBackgroundTier::FindTrapSite(uintptr_t faulting_rip, uintptr_t& code_base, Fault::Site& site,
-                                     uint64_t* owner_pc) const {
-    const uintptr_t relative = faulting_rip - reinterpret_cast<uintptr_t>(m_arena.Base());
-    if (!m_arena.Base() || relative >= m_arena.CapacityBytes()) return false;
+void AotBackgroundTier::NoteFpcrFz(uint64_t fallback_pc) {
+    // Called at each entry by every core: the line stays shared once the flag is set
+    if (!m_seen_fpcr_fz.load(std::memory_order_relaxed)) m_seen_fpcr_fz.store(true, std::memory_order_relaxed);
+    if (fallback_pc != 0) RequestFzFallback(fallback_pc);
+}
+
+void AotBackgroundTier::RequestFzFallback(uint64_t guest_pc) {
+    const std::optional<HotFunctionJob> at = m_profiler.ResolveAddress(guest_pc);
+    if (!at) return;
+    std::lock_guard lock(m_queue_mutex);
+    if (m_stop || m_recipe_queue.size() >= m_opts.max_pending_jobs) return;
+    for (const RecipeWork& w : m_recipe_queue) {
+        if (w.guest_pc == guest_pc && w.from_hot_pgo) return;
+    }
+    m_recipe_queue.push_back({guest_pc, at->module_key, {}, false, false, true, true});
+    m_queue_cv.notify_one();
+}
+
+const AotBackgroundTier::PlacedCode* AotBackgroundTier::FindTrappedCode(uintptr_t rip, uintptr_t& code_base) const {
+    const uintptr_t relative = rip - reinterpret_cast<uintptr_t>(m_arena.Base());
+    if (!m_arena.Base() || relative >= m_arena.CapacityBytes()) return nullptr;
     const PlacedCode* blob = m_trap_heads[relative / kTrapBucketBytes].load(std::memory_order_acquire);
     while (blob) {
         code_base = reinterpret_cast<uintptr_t>(blob->target.host) - blob->entry->entry_offset;
-        if (code_base <= faulting_rip) break;
+        if (code_base <= rip) break;
         blob = blob->previous_trapped;
     }
+    return blob;
+}
+
+bool AotBackgroundTier::FindTrapSite(uintptr_t faulting_rip, uintptr_t& code_base, Fault::Site& site,
+                                     uint64_t* owner_pc) const {
+    const PlacedCode* const blob = FindTrappedCode(faulting_rip, code_base);
     if (!blob) return false;
     const uintptr_t offset = faulting_rip - code_base;
     const std::vector<AotTrapSite>& sites = blob->entry->trap_sites;
     const std::vector<AotTrapSite>::const_iterator ts = std::lower_bound(sites.begin(), sites.end(), offset,
                                      [](const AotTrapSite& t, uintptr_t off) { return t.host_offset < off; });
-    if (ts == sites.end() || ts->host_offset != offset) return false;
+    if (ts == sites.end() || ts->host_offset != offset || ts->kind == Fault::Float) return false;
     site = {ts->host_offset, ts->resume_offset, ts->kind, ts->bytes, ts->va_reg, ts->data_reg, ts->disp, ts->imm,
             ts->id};
     if (owner_pc) *owner_pc = blob->target.pc;
@@ -1030,10 +1514,25 @@ void AotBackgroundTier::NoteFault(uintptr_t rip, uint64_t owner_pc, const Fault:
     }
 }
 
+// An operation at `rip` was invalid: found by the code that holds it
+void AotBackgroundTier::NoteFloatTrap(uintptr_t rip) {
+    uintptr_t code_base = 0;
+    const PlacedCode* const blob = FindTrappedCode(rip, code_base);
+    if (!blob) return;
+    const std::vector<AotTrapSite>& sites = blob->entry->trap_sites;
+    std::vector<AotTrapSite>::const_iterator ts = std::upper_bound(sites.begin(), sites.end(), rip - code_base,
+                                     [](uintptr_t off, const AotTrapSite& t) { return off < t.host_offset; });
+    // These ranges hold no other site
+    if (ts == sites.begin() || (--ts)->kind != Fault::Float || rip - code_base >= ts->resume_offset) return;
+    NoteFault(rip, blob->target.pc, {.id = ts->id});
+}
+
 // Runs on the faulting guest thread. Compiled code holds no lock of this tier.
 void AotBackgroundTier::RequestCheck(uint64_t owner_pc, uint32_t id) {
     std::optional<HotFunctionJob> job = m_profiler.ResolveAddress(owner_pc);
     if (!job) return;
+    RecordHotOffset(job->module_key, job->module_offset);
+    job->hot_pgo = true;
     std::lock_guard lock(m_queue_mutex);
     if (m_stop) return;
     for (HotFunctionJob& queued : m_queue) {
@@ -1077,11 +1576,27 @@ void AotBackgroundTier::CheckedAccess(Fault::PortableContext* ctx) noexcept {
 
 void AotBackgroundTier::WaitIdle() {
     std::unique_lock lock(m_queue_mutex);
+    ++m_waiting;
+    if (!m_stop) RaiseWorkersLocked();
     m_idle_cv.wait(lock, [&] { return m_queue.empty() && m_recipe_queue.empty() && m_active_workers == 0; });
+    --m_waiting;
+}
+
+void AotBackgroundTier::RaiseWorkersLocked() {
+#ifdef _WIN32
+    for (std::thread& t : m_workers) SetThreadPriority(t.native_handle(), THREAD_PRIORITY_NORMAL);
+#endif
+}
+
+void AotBackgroundTier::LowerWorker() {
+#ifdef _WIN32
+    std::lock_guard lock(m_queue_mutex);
+    if (!m_waiting && !m_stop) SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_BELOW_NORMAL);
+#endif
 }
 
 size_t AotBackgroundTier::FlushToDisk() {
-    if (m_opts.cache_config.ir_options & IrOptVerifiedAbi) return 0;
+    CollectTargets();
     std::vector<AotModuleKey> to_save;
     {
         std::lock_guard lock(m_dirty_mutex);
@@ -1114,6 +1629,23 @@ size_t AotBackgroundTier::FlushToDisk() {
             }
         }
     }
+    std::vector<AotModuleKey> learned;
+    {
+        std::lock_guard lock(m_learned_mutex);
+        for (const auto& [key, targets] : m_learned) {
+            if (std::find(to_save.begin(), to_save.end(), key) == to_save.end()) learned.push_back(key);
+        }
+    }
+    {
+        std::lock_guard lock(m_hot_mutex);
+        for (const auto& [key, offsets] : m_hot_offsets) {
+            if (!offsets.empty() && std::find(to_save.begin(), to_save.end(), key) == to_save.end() &&
+                std::find(learned.begin(), learned.end(), key) == learned.end()) {
+                learned.push_back(key);
+            }
+        }
+    }
+    for (const AotModuleKey& key : learned) (void)SaveRecipe(key);
     return saved;
 }
 
@@ -1126,6 +1658,7 @@ void AotBackgroundTier::Shutdown() {
         m_is_shutdown.store(true, std::memory_order_release);
         m_queue.clear();
         m_recipe_queue.clear();
+        RaiseWorkersLocked();
     }
     m_idle_cv.notify_all();
     m_queue_cv.notify_all();
@@ -1175,38 +1708,48 @@ void AotBackgroundTier::SaveTitleManifest() {
 }
 
 void AotBackgroundTier::WorkerLoop() {
-#ifdef _WIN32
-    // Keep background compilation below normal priority so guest CPU/GPU threads never stutter.
-    SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_BELOW_NORMAL);
-#endif
     while (true) {
         HotFunctionJob job;
         uint64_t generation;
         {
             std::unique_lock lock(m_queue_mutex);
-            m_queue_cv.wait(lock, [&] { return m_stop || !m_queue.empty() || !m_recipe_queue.empty(); });
+            const auto ready = [&] { return m_stop || !m_queue.empty() || !m_recipe_queue.empty(); };
+            while (!m_queue_cv.wait_for(lock, kSamplePeriod, ready)) {
+                const int64_t now = std::chrono::steady_clock::now().time_since_epoch() / kSamplePeriod;
+                if (m_last_sample.exchange(now, std::memory_order_relaxed) == now) continue;
+                lock.unlock();
+                SampleTargets();
+                lock.lock();
+            }
             if (m_stop) return;
             generation = m_generation.load();
             if (!PopJobLocked(job)) {
                 if (m_active_workers == 0) m_idle_cv.notify_all();
                 continue;
             }
-            job.allow_abi = !m_abi_revoked;
             ++m_active_workers;
         }
 
         AotEntry entry;
         if (m_opts.cache_config.ir_options & IrOptShareRegions) job.linked = &m_dispatch;
+        if (m_opts.cache_config.ir_options & IrOptGroupImports) job.modules = m_profiler.Modules();
         entry.module_offset = job.module_offset;
         const std::chrono::steady_clock::time_point start = std::chrono::steady_clock::now();
         const bool recheck = !job.from_recipe && !job.checked_sites.empty();
-        const bool wanted = !recheck || MergeChecks(job);
+        const bool replace = recheck || job.from_profile || job.from_summary || job.from_hot_pgo;
+        const bool wanted = !replace || MergeChecks(job) || job.from_profile || job.from_summary || job.from_hot_pgo;
         bool resumed = false;
-        if (!recheck && (m_opts.cache_config.ir_options & IrOptResumeEntries)) {
+        if (!replace && (m_opts.cache_config.ir_options & IrOptResumeEntries)) {
             std::lock_guard lock(m_placed_mutex);
             resumed = m_generation.load() == generation && BindResume(job.guest_pc);
         }
+        // Only the compilation runs below the guest threads. They wait for the locks taken before
+        // and after it: a starved worker holding one would stop the game.
+        LowerWorker();
         const bool ok = wanted && !resumed && m_compile_fn && m_compile_fn(job, entry) && !entry.code.empty();
+#ifdef _WIN32
+        SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_NORMAL);
+#endif
         m_compile_us.fetch_add(std::chrono::duration_cast<std::chrono::microseconds>(
             std::chrono::steady_clock::now() - start).count(), std::memory_order_relaxed);
         std::lock_guard publish(m_placed_mutex);
@@ -1216,26 +1759,39 @@ void AotBackgroundTier::WorkerLoop() {
             // A failed job has no reliable list of guest ranges.
             stale = !ok || m_changes[generation % m_changes.size()].Affects(job.guest_pc, job.module_base, entry);
         }
-        std::shared_ptr<AotEntry> shared = ok && !stale ? std::make_shared<AotEntry>(std::move(entry)) : nullptr;
-        if (recheck) {
+        const auto can_cache_entry = [&](const AotEntry& ent) {
+            for (const auto& [dep_pc, _] : ent.summary_deps) {
+                if (dep_pc < job.module_base || dep_pc >= job.module_base + job.module_size) return false;
+            }
+            return true;
+        };
+        // A callee was republished in the meantime
+        const bool outdated = ok && !stale && !SummariesHoldLocked(entry);
+        std::shared_ptr<AotEntry> shared = ok && !stale && !outdated ? std::make_shared<AotEntry>(std::move(entry)) : nullptr;
+        if (replace) {
             const std::unordered_map<uint64_t, const PlacedCode*>::iterator live = m_live.find(job.guest_pc);
             // Keep the published copy if anything went wrong: it is correct, only slower
+            if (outdated && live != m_live.end()) QueueForSummaryLocked(job.guest_pc);
             if (shared && live != m_live.end()) {
                 if (PublishEntry(job.guest_pc, job.module_base, shared)) {
-                    m_store.PutShared(job.module_key, std::move(shared));
-                    std::lock_guard dlock(m_dirty_mutex);
-                    m_dirty_modules[job.module_key] = true;
-                    m_checked_functions.fetch_add(1, std::memory_order_relaxed);
+                    if (can_cache_entry(*shared)) {
+                        m_store.PutShared(job.module_key, std::move(shared));
+                        std::lock_guard dlock(m_dirty_mutex);
+                        m_dirty_modules[job.module_key] = true;
+                    }
+                    if (!job.from_hot_pgo) {
+                        (recheck ? m_checked_functions : m_compiled_from_profile).fetch_add(1, std::memory_order_relaxed);
+                    }
                 }
             }
         } else if (resumed) {
             // Already published under the placement lock. Any intervening
             // invalidation revoked it together with its owner.
-        } else if (stale) {
+        } else if (stale || outdated) {
             m_profiler.Retry(job.guest_pc);
         } else if (shared && PublishEntry(job.guest_pc, job.module_base, shared)) {
-            m_store.PutShared(job.module_key, std::move(shared));
-            {
+            if (can_cache_entry(*shared)) {
+                m_store.PutShared(job.module_key, std::move(shared));
                 std::lock_guard dlock(m_dirty_mutex);
                 m_dirty_modules[job.module_key] = true;
             }
@@ -1277,6 +1833,7 @@ BackgroundTierStats AotBackgroundTier::GetStats() const {
         m_checked_functions.load(std::memory_order_relaxed),
         recipe_pending,
         m_compiled_from_recipe.load(std::memory_order_relaxed),
+        m_compiled_from_profile.load(std::memory_order_relaxed),
     };
 }
 

@@ -1,14 +1,17 @@
 // C2.0 spike: function-wide CFG + SSA optimization pipeline for the own x64 backend.
 #include "aot_ir_types.h"
-
 #include "aot_cfg.h"
+#include "aot_flag_chain.h"
 #include <algorithm>
 #include <array>
 #include <bit>
 #include <cstdint>
+#include <initializer_list>
 #include <map>
+#include <optional>
 #include <vector>
 
+#include "dynarmic/ir/acc_type.h"
 #include "dynarmic/ir/opcodes.h"
 
 namespace NxCpu::Aot::Internal {
@@ -17,7 +20,7 @@ namespace {
 using Op = Dynarmic::IR::Opcode;
 constexpr u16 O(Op o) { return static_cast<u16>(o); }
 
-constexpr u16 kU32 = 1 << 8, kU64 = 1 << 9;
+constexpr u16 kU32 = 1 << 8, kU64 = 1 << 9, kU128 = 1 << 10;
 
 bool IsPseudo(u16 o) {
     return o == O(Op::GetNZCVFromOp) || o == O(Op::GetCarryFromOp) || o == O(Op::GetOverflowFromOp);
@@ -219,7 +222,6 @@ void MergeSinglePredBlocks(FunctionIR& fn) {
             fn.blocks[a].succ[1] = fn.blocks[b].succ[1];
             fn.blocks[a].call_target = fn.blocks[b].call_target;
             fn.blocks[a].call_slot = fn.blocks[b].call_slot;
-            fn.blocks[a].import_call = fn.blocks[b].import_call;
             fn.blocks[a].end_pc = fn.blocks[b].end_pc;
             fn.blocks[a].term_value = fn.blocks[b].term_value;
             fn.blocks[a].guest_insts += fn.blocks[b].guest_insts;
@@ -659,23 +661,27 @@ void InterBlockConstProp(FunctionIR& fn) {
         return st;
     };
 
+    // Only what already-evaluated blocks hand over counts, so a block never sees a register nobody
+    // computed yet, and a state only ever goes from constant to varying. Both are needed to finish:
+    // two loops feeding each other otherwise change their minds for ever.
     std::vector<bool> evaluated(nb, false);
     for (bool changed = true; changed;) {
         changed = false;
         for (size_t bi = 0; bi < nb; ++bi) {
             if (!reachable[bi]) continue;
-            State st_in;
-            if (bi == 0) {
-                st_in = entry_in;
-            } else {
+            State st_in = in_st[bi];
+            bool entered = bi == 0;
+            if (bi != 0) {
                 for (size_t p : preds[bi]) {
-                    if (!reachable[p]) continue;
+                    if (!reachable[p] || !evaluated[p]) continue;
+                    entered = true;
                     for (int g = 0; g < 32; ++g) {
                         meet_reg(st_in.tag[g], st_in.val[g], out_st[p].tag[g], out_st[p].val[g]);
                     }
                 }
             }
-            if (evaluated[bi] && !(st_in != in_st[bi])) continue;
+            if (!entered || (evaluated[bi] && !(st_in != in_st[bi]))) continue;
+            changed |= !evaluated[bi];
             evaluated[bi] = true;
             in_st[bi] = st_in;
             const State st_out = eval_block(bi, st_in, nullptr, nullptr);
@@ -867,10 +873,26 @@ bool IsPureCseOp(u16 o) {
     case Op::MaxSigned32: case Op::MaxSigned64: case Op::MinSigned32: case Op::MinSigned64:
     case Op::MaxUnsigned32: case Op::MaxUnsigned64: case Op::MinUnsigned32: case Op::MinUnsigned64:
     case Op::IsZero32: case Op::IsZero64: case Op::TestBit:
+    case Op::VectorGetElement8: case Op::VectorGetElement16:
     case Op::VectorGetElement32: case Op::VectorGetElement64:
+    case Op::VectorBroadcast8: case Op::VectorBroadcast16:
     case Op::VectorBroadcast32: case Op::VectorBroadcast64:
-    case Op::VectorZeroUpper: case Op::VectorAnd: case Op::VectorOr:
-    case Op::VectorEor: case Op::VectorAndNot:
+    case Op::VectorBroadcastLower8: case Op::VectorBroadcastLower16: case Op::VectorBroadcastLower32:
+    case Op::VectorBroadcastElement8: case Op::VectorBroadcastElement16:
+    case Op::VectorBroadcastElement32: case Op::VectorBroadcastElement64:
+    case Op::VectorBroadcastElementLower8: case Op::VectorBroadcastElementLower16: case Op::VectorBroadcastElementLower32:
+    case Op::VectorZeroUpper: case Op::VectorNot:
+    case Op::VectorAnd: case Op::VectorOr: case Op::VectorEor: case Op::VectorAndNot:
+    case Op::VectorReverseElementsInLongGroups32:
+    case Op::VectorInterleaveLower8: case Op::VectorInterleaveLower16:
+    case Op::VectorInterleaveLower32: case Op::VectorInterleaveLower64:
+    case Op::VectorInterleaveUpper8: case Op::VectorInterleaveUpper16:
+    case Op::VectorInterleaveUpper32: case Op::VectorInterleaveUpper64:
+    case Op::VectorDeinterleaveEven32: case Op::VectorDeinterleaveOdd32:
+    case Op::VectorTranspose32: case Op::VectorTranspose64:
+    case Op::VectorExtract: case Op::VectorExtractLower: case Op::VectorRotateWholeVectorRight:
+    case Op::FPVectorAbs32: case Op::FPVectorAbs64: case Op::FPVectorNeg32: case Op::FPVectorNeg64:
+    case Op::FPAbs32: case Op::FPAbs64: case Op::FPNeg32: case Op::FPNeg64:
         return true;
     default:
         return false;
@@ -899,6 +921,20 @@ struct CseKey {
     }
 };
 
+// The operand of which an operation reads only the bits that this truncation keeps, -1 if none
+std::pair<int, Op> NarrowOperand(u16 o) {
+    switch (static_cast<Op>(o)) {
+    case Op::A64WriteMemory8: return {2, Op::LeastSignificantByte};
+    case Op::A64WriteMemory16: return {2, Op::LeastSignificantHalf};
+    case Op::ZeroExtendByteToWord: case Op::ZeroExtendByteToLong:
+    case Op::SignExtendByteToWord: case Op::SignExtendByteToLong: return {0, Op::LeastSignificantByte};
+    case Op::ZeroExtendHalfToWord: case Op::ZeroExtendHalfToLong:
+    case Op::SignExtendHalfToWord: case Op::SignExtendHalfToLong: return {0, Op::LeastSignificantHalf};
+    case Op::ZeroExtendWordToLong: case Op::SignExtendWordToLong: return {0, Op::LeastSignificantWord};
+    default: return {-1, Op::Void};
+    }
+}
+
 void SimplifyAlgebraic(FunctionIR& fn) {
     std::vector<bool> has_pseudo(fn.insts.size(), false);
     for (const InstRec& i : fn.insts) {
@@ -915,11 +951,13 @@ void SimplifyAlgebraic(FunctionIR& fn) {
     };
     std::vector<Slot> slots;
     std::vector<u32> fwd_ref;
+    std::map<u32, u64> fwd_imm;  // values that turned out to be constants
     for (const BlockRec& b : fn.blocks) {
         const u32 base = b.first_inst;
         const u32 n = b.num_insts;
         if (!n) continue;
         fwd_ref.assign(n, ~0u);
+        fwd_imm.clear();
         slots.assign(std::bit_ceil(size_t{2} * n), Slot{});
         constexpr u32 kCseMaxDist = 64u;
 
@@ -930,6 +968,11 @@ void SimplifyAlgebraic(FunctionIR& fn) {
                 r = fwd_ref[r - base];
             }
             arg.ref = r;
+            if (const auto it = fwd_imm.find(r); it != fwd_imm.end()) {
+                arg = ArgRec{};
+                arg.kind = 2;
+                arg.imm = it->second;
+            }
         };
 
         const auto make_cse_key = [&](const InstRec& inst) -> CseKey {
@@ -1005,6 +1048,12 @@ void SimplifyAlgebraic(FunctionIR& fn) {
                 i.args[1].kind == 2 && i.args[0].ref >= base && i.args[0].ref < base + k) {
                 const InstRec& q = fn.insts[i.args[0].ref];
                 const auto in_block = [&](const ArgRec& a) { return a.kind == 1 && a.ref >= base && a.ref < base + k; };
+                if (q.opcode == O(Op::ZeroExtendLongToQuad) && q.args[0].kind == 2) {
+                    const u64 v = q.args[0].imm, lane = i.args[1].imm;
+                    if (o == O(Op::VectorGetElement64)) fwd_imm[base + k] = lane == 0 ? v : 0;
+                    else fwd_imm[base + k] = lane < 2 ? static_cast<u32>(v >> 32 * lane) : 0;
+                    continue;
+                }
                 if (i.args[1].imm == 0 && q.opcode == O(Op::ZeroExtendLongToQuad) && in_block(q.args[0])) {
                     if (o == O(Op::VectorGetElement64)) {
                         fwd_ref[k] = q.args[0].ref;
@@ -1054,6 +1103,12 @@ void SimplifyAlgebraic(FunctionIR& fn) {
                 i.args[0].kind == 1 && i.args[1].kind == 2 && (i.args[1].imm & 0xFFu) == 0) {
                 fwd_ref[k] = i.args[0].ref;
                 continue;
+            }
+            // What reads only the low bits of a value needs no truncated copy of it
+            if (const auto [arg, truncate] = NarrowOperand(o); arg >= 0 && i.args[arg].kind == 1 && i.args[arg].ref >= base &&
+                                                               i.args[arg].ref < base + k) {
+                const InstRec& prev = fn.insts[i.args[arg].ref];
+                if (prev.opcode == O(truncate) && prev.args[0].kind == 1) i.args[arg].ref = prev.args[0].ref;
             }
             // Redundant zero-extend and truncate-of-zero-extend
             if (i.args[0].kind == 1 && i.args[0].ref >= base && i.args[0].ref < base + k) {
@@ -1154,6 +1209,23 @@ void SimplifyAlgebraic(FunctionIR& fn) {
                     }
                 }
             }
+            // LSL and LSR arrive as a rotation and the mask of the bits that stay
+            if ((o == O(Op::And32) || o == O(Op::And64)) && i.args[0].kind == 1 && i.args[1].kind == 2 &&
+                i.args[0].ref >= base && i.args[0].ref < base + k) {
+                const InstRec& prev = fn.insts[i.args[0].ref];
+                const u64 bits = is_w ? 64 : 32, m = i.args[1].imm & full_mask;
+                const u64 right = prev.args[1].imm & 0xFFu;
+                if (prev.opcode == (is_w ? O(Op::RotateRight64) : O(Op::RotateRight32)) && prev.args[0].kind == 1 &&
+                    prev.args[1].kind == 2 && right > 0 && right < bits) {
+                    const bool to_right = m == full_mask >> right, to_left = m == (full_mask & ~(full_mask >> right));
+                    if (to_right || to_left) {
+                        i.opcode = to_right ? (is_w ? O(Op::LogicalShiftRight64) : O(Op::LogicalShiftRight32))
+                                            : (is_w ? O(Op::LogicalShiftLeft64) : O(Op::LogicalShiftLeft32));
+                        i.args[0] = prev.args[0];
+                        i.args[1].imm = to_right ? right : bits - right;
+                    }
+                }
+            }
             if ((o == O(Op::Or32) || o == O(Op::Or64)) && i.args[0].kind == 1 && i.args[1].kind == 2 &&
                 i.args[0].ref >= base && i.args[0].ref < base + k) {
                 const InstRec& prev = fn.insts[i.args[0].ref];
@@ -1167,6 +1239,32 @@ void SimplifyAlgebraic(FunctionIR& fn) {
                     i.args[0] = prev.args[0];
                     i.args[1].imm = c1 | c2;
                 }
+            }
+
+            // Vector bitwise simplifications: x & ~m -> VectorAndNot(x, m), ~(~m) -> m
+            if (o == O(Op::VectorNot) && i.args[0].kind == 1 && i.args[0].ref >= base && i.args[0].ref < base + k) {
+                const InstRec& prev = fn.insts[i.args[0].ref];
+                if (prev.opcode == O(Op::VectorNot) && prev.args[0].kind == 1) {
+                    fwd_ref[k] = prev.args[0].ref;
+                    continue;
+                }
+            }
+            if (o == O(Op::VectorAnd)) {
+                if (i.args[1].kind == 1 && i.args[1].ref >= base && i.args[1].ref < base + k &&
+                    fn.insts[i.args[1].ref].opcode == O(Op::VectorNot) && fn.insts[i.args[1].ref].args[0].kind == 1) {
+                    i.opcode = O(Op::VectorAndNot);
+                    i.args[1] = fn.insts[i.args[1].ref].args[0];
+                } else if (i.args[0].kind == 1 && i.args[0].ref >= base && i.args[0].ref < base + k &&
+                           fn.insts[i.args[0].ref].opcode == O(Op::VectorNot) && fn.insts[i.args[0].ref].args[0].kind == 1) {
+                    const ArgRec x = i.args[1];
+                    i.opcode = O(Op::VectorAndNot);
+                    i.args[1] = fn.insts[i.args[0].ref].args[0];
+                    i.args[0] = x;
+                }
+            } else if (o == O(Op::VectorAndNot) && i.args[1].kind == 1 && i.args[1].ref >= base && i.args[1].ref < base + k &&
+                       fn.insts[i.args[1].ref].opcode == O(Op::VectorNot) && fn.insts[i.args[1].ref].args[0].kind == 1) {
+                i.opcode = O(Op::VectorAnd);
+                i.args[1] = fn.insts[i.args[1].ref].args[0];
             }
 
             // Bounded intra-block CSE for pure expressions (always reuse VectorGetElement across the block;
@@ -1184,9 +1282,533 @@ void SimplifyAlgebraic(FunctionIR& fn) {
     }
 }
 
-// Pass 5: Inter-block GuestState Dead Store Elimination (all 32 GPRs + 32 Q vectors) + Intra-block DCE.
-using AbiRegs = NxCpu::Aot::AbiScan::Regs;
+int ExclusiveLoadBytes(u16 o) {
+    switch (static_cast<Op>(o)) {
+    case Op::A64ExclusiveReadMemory8: return 1;
+    case Op::A64ExclusiveReadMemory16: return 2;
+    case Op::A64ExclusiveReadMemory32: return 4;
+    case Op::A64ExclusiveReadMemory64: return 8;
+    default: return 0;
+    }
+}
 
+int ExclusiveStoreBytes(u16 o) {
+    switch (static_cast<Op>(o)) {
+    case Op::A64ExclusiveWriteMemory8: return 1;
+    case Op::A64ExclusiveWriteMemory16: return 2;
+    case Op::A64ExclusiveWriteMemory32: return 4;
+    case Op::A64ExclusiveWriteMemory64: return 8;
+    default: return 0;
+    }
+}
+
+// Does something read guest memory between an exclusive load and its store, other than the frame of the function?
+// The store may then depend on more than the word it replaces (the next entry of a lock-free list), so comparing
+// that word does not tell whether another core stored there in the meantime.
+bool ReadsWhileReserved(const FunctionIR& fn) {
+    constexpr u64 kOtherRegisters = u64{1} << 31;  // the vector registers, as one
+    struct State {
+        bool open = false, read = false;
+        u64 from_load = 0;  // registers whose value comes from the exclusive load
+        bool operator==(const State&) const = default;
+    };
+    if (std::none_of(fn.insts.begin(), fn.insts.end(), [](const InstRec& i) { return ExclusiveLoadBytes(i.opcode) != 0; })) return false;
+    const size_t nb = fn.blocks.size();
+    std::vector<std::vector<size_t>> succs, preds;
+    std::vector<bool> reachable;
+    BuildCFG(fn, succs, preds, reachable);
+    std::vector<State> in(nb);
+    std::vector<bool> from_load(fn.insts.size()), frame(fn.insts.size());
+    std::vector<size_t> work;
+    for (size_t bi = nb; bi-- > 0;) {
+        if (reachable[bi]) work.push_back(bi);
+    }
+    while (!work.empty()) {
+        const size_t bi = work.back();
+        work.pop_back();
+        State s = in[bi];
+        const BlockRec& b = fn.blocks[bi];
+        for (u32 g = b.first_inst; g < b.first_inst + b.num_insts; ++g) {
+            const InstRec& i = fn.insts[g];
+            const u16 o = i.opcode;
+            const auto any = [&](const std::vector<bool>& set) {
+                for (int a = 0; a < i.nargs; ++a) {
+                    if (i.args[a].kind == 1 && set[i.args[a].ref]) return true;
+                }
+                return false;
+            };
+            const auto address = [&](const std::vector<bool>& set) { return i.args[1].kind == 1 && set[i.args[1].ref]; };
+            const int reg = GuestGprOf(i), vec = GuestQOf(i);
+            bool loaded = any(from_load);
+            frame[g] = false;
+            if (reg >= 0 || vec >= 0) {
+                const u64 bit = reg == 31 ? 0 : reg >= 0 ? u64{1} << reg : kOtherRegisters;
+                if (IsGuestGprWrite(o)) {
+                    s.from_load = loaded ? s.from_load | bit : s.from_load & ~bit;
+                } else if (IsGuestQWrite(o)) {
+                    s.from_load |= loaded ? bit : 0;
+                } else {
+                    loaded = (s.from_load & bit) != 0;
+                    frame[g] = (reg == 29 || reg == 31) && !loaded;
+                }
+            } else if (ExclusiveLoadBytes(o) || o == O(Op::A64ExclusiveReadMemory128)) {
+                s = {.open = true};
+                loaded = true;
+            } else if (ExclusiveStoreBytes(o) || o == O(Op::A64ExclusiveWriteMemory128)) {
+                if (s.open && s.read) return true;
+                s = {};
+                loaded = false;
+            } else if (o == O(Op::A64ClearExclusive)) {
+                s = {};
+            } else if (o == O(Op::A64ReadMemory8) || o == O(Op::A64ReadMemory16) || o == O(Op::A64ReadMemory32) ||
+                       o == O(Op::A64ReadMemory64) || o == O(Op::A64ReadMemory128)) {
+                if (address(from_load) || !address(frame)) s.read = s.open;
+            } else if (MayBarrier(o) && o != O(Op::A64DataMemoryBarrier) && o != O(Op::A64DataSynchronizationBarrier) &&
+                       o != O(Op::A64InstructionSynchronizationBarrier)) {
+                s.read = s.open;
+            } else if (o == O(Op::Add64) || o == O(Op::Sub64)) {
+                frame[g] = address(frame) || (i.args[0].kind == 1 && frame[i.args[0].ref]);
+            }
+            from_load[g] = loaded;
+        }
+        const BlockKind kind = static_cast<BlockKind>(b.kind);
+        if (kind == BlockKind::Call || kind == BlockKind::CallIndirect) s.read = s.open;
+        if (!s.open) s = {};
+        for (size_t next : succs[bi]) {
+            const State merged{in[next].open || s.open, in[next].read || s.read, in[next].from_load | s.from_load};
+            if (merged == in[next]) continue;
+            in[next] = merged;
+            work.push_back(next);
+        }
+    }
+    return false;
+}
+
+// Pairs each exclusive store with the loads that reach it, when all of them reserve its address: it then
+// takes the expected value from a register (argument 0) and does not compare the address. A reservation is
+// written to the guest state only where something else reads it: another exclusive store, a call, an exit.
+void PairExclusives(FunctionIR& fn) {
+    if (std::none_of(fn.insts.begin(), fn.insts.end(), [](const InstRec& i) { return ExclusiveLoadBytes(i.opcode) != 0; })) return;
+    const size_t nb = fn.blocks.size();
+    std::vector<std::vector<size_t>> succs, preds;
+    std::vector<bool> reachable;
+    BuildCFG(fn, succs, preds, reachable);
+
+    // What is known of the open reservation: the registers with its address, those with its value
+    struct Monitor {
+        u32 address = 0, value = 0;
+        int bytes = 0;  // 0: nothing known
+        bool operator==(const Monitor&) const = default;
+    };
+    static constexpr u32 kNone = ~0u;
+    static constexpr Monitor kAny{~0u, ~0u, -1};
+    struct Pair {
+        u32 store, value;  // value: kNone if it is in a register on entry
+    };
+    struct Block {
+        Monitor out;
+        std::vector<Pair> pairs;
+        std::vector<u32> hidden;      // loads whose reservation the state does not need
+        bool entry_used = false;      // the state needs the reservation open on entry...
+        bool entry_passes = false;    // ... or it is still open at the end
+        u32 last = kNone;             // the load whose reservation is open at the end
+        bool last_used = false;
+    };
+    const auto walk = [&](size_t bi, const Monitor& in) {
+        const BlockRec& b = fn.blocks[bi];
+        Block r;
+        Monitor m = in;
+        std::array<u32, 31> holds;  // the value in each register
+        holds.fill(kNone);
+        std::vector<u32> addresses, values;
+        const auto has = [](const std::vector<u32>& refs, const ArgRec& a) {
+            return a.kind == 1 && std::find(refs.begin(), refs.end(), a.ref) != refs.end();
+        };
+        bool from_entry = true;
+        const auto close = [&](bool used) {
+            if (from_entry) r.entry_used |= used;
+            else if (r.last != kNone && !used && !r.last_used) r.hidden.push_back(r.last);
+            from_entry = false;
+            r.last = kNone;
+            r.last_used = false;
+            m = {};
+        };
+        for (u32 g = b.first_inst; g < b.first_inst + b.num_insts; ++g) {
+            const InstRec& i = fn.insts[g];
+            const u16 o = i.opcode;
+            const int reg = GuestGprOf(i);
+            if (reg >= 0 && reg < 31) {
+                const u32 bit = 1u << reg;
+                if (!IsGuestGprWrite(o)) {
+                    if (holds[reg] == kNone) holds[reg] = g;
+                    if ((m.address & bit) && o == O(Op::A64GetX)) addresses.push_back(g);
+                    if ((m.value & bit) && (o == O(Op::A64GetX) || m.bytes <= 4)) values.push_back(g);
+                } else {
+                    holds[reg] = i.args[1].kind == 1 ? i.args[1].ref : kNone;
+                    m.address = (m.address & ~bit) | (o == O(Op::A64SetX) && has(addresses, i.args[1]) ? bit : 0);
+                    m.value = (m.value & ~bit) | (has(values, i.args[1]) ? bit : 0);
+                }
+            } else if ((o == O(Op::ZeroExtendByteToWord) || o == O(Op::ZeroExtendHalfToWord) || o == O(Op::ZeroExtendWordToLong) ||
+                        o == O(Op::ZeroExtendByteToLong) || o == O(Op::ZeroExtendHalfToLong)) && has(values, i.args[0]) &&
+                       m.bytes <= (o == O(Op::ZeroExtendWordToLong) ? 4 : o == O(Op::ZeroExtendHalfToWord) || o == O(Op::ZeroExtendHalfToLong) ? 2 : 1)) {
+                values.push_back(g);
+            } else if (const int load = ExclusiveLoadBytes(o)) {
+                close(false);
+                addresses.clear(), values.assign(1, g);
+                r.last = g;
+                m.bytes = load;
+                if (i.args[1].kind == 1) {
+                    addresses.push_back(i.args[1].ref);
+                    for (int x = 0; x < 31; ++x) m.address |= holds[x] == i.args[1].ref ? 1u << x : 0;
+                }
+            } else if (const int store = ExclusiveStoreBytes(o)) {
+                const bool pair = m.bytes > 0 && store <= m.bytes && has(addresses, i.args[1]) && (!values.empty() || from_entry);
+                if (pair) r.pairs.push_back({g, values.empty() ? kNone : values.front()});
+                close(!pair);
+            } else if (o == O(Op::A64ClearExclusive) || o == O(Op::A64ExclusiveReadMemory128)) {
+                close(false);
+            } else if (o == O(Op::A64ExclusiveWriteMemory128) || MayBarrier(o)) {
+                close(true);
+            }
+        }
+        r.entry_passes = from_entry;
+        const BlockKind kind = static_cast<BlockKind>(b.kind);
+        if (kind != BlockKind::Jump && kind != BlockKind::Cond && kind != BlockKind::CheckBit) {
+            (from_entry ? r.entry_used : r.last_used) = true;
+            m = {};
+        }
+        r.out = m.bytes > 0 && m.address && m.value ? m : Monitor{};
+        return r;
+    };
+
+    std::vector<Monitor> in(nb, kAny);
+    std::vector<Block> blocks(nb);
+    for (size_t bi = 0; bi < nb; ++bi) blocks[bi].out = kAny;
+    for (bool changed = true; changed;) {
+        changed = false;
+        for (size_t bi = 0; bi < nb; ++bi) {
+            if (!reachable[bi]) continue;
+            Monitor meet = bi ? kAny : Monitor{};
+            for (size_t p : preds[bi]) {
+                const Monitor& out = blocks[p].out;
+                if (!bi || !reachable[p] || out == kAny) continue;
+                if (meet == kAny) meet = out;
+                else meet = {meet.address & out.address, meet.value & out.value, meet.bytes == out.bytes ? out.bytes : 0};
+            }
+            if (meet == kAny) continue;  // no predecessor yet
+            if (!meet.address || !meet.value || !meet.bytes) meet = {};
+            if (meet == in[bi]) continue;
+            in[bi] = meet;
+            blocks[bi] = walk(bi, meet);
+            changed = true;
+        }
+    }
+
+    // Where the state is read: live on entry, for the blocks whose registers do not describe the reservation
+    std::vector<bool> live(nb, false);
+    const auto needed_after = [&](size_t bi) {
+        return std::any_of(succs[bi].begin(), succs[bi].end(), [&](size_t s) { return in[s].bytes <= 0 && live[s]; });
+    };
+    for (bool changed = true; changed;) {
+        changed = false;
+        for (size_t bi = nb; bi-- > 0;) {
+            if (!reachable[bi] || live[bi] || !(blocks[bi].entry_used || (blocks[bi].entry_passes && needed_after(bi)))) continue;
+            live[bi] = changed = true;
+        }
+    }
+
+    // The registers are read on entry, before the instructions of the block
+    std::vector<InstRec> insts;
+    insts.reserve(fn.insts.size() + 8);
+    std::vector<u32> remap(fn.insts.size(), 0);
+    for (size_t bi = 0; bi < nb; ++bi) {
+        BlockRec& b = fn.blocks[bi];
+        const Block& r = blocks[bi];
+        const u32 first = static_cast<u32>(insts.size());
+        const auto get = [&](u32 mask) {
+            InstRec i;
+            i.opcode = O(Op::A64GetX);
+            i.type = kU64;
+            i.nargs = 1;
+            i.args[0].kind = 2;
+            i.args[0].imm = static_cast<u64>(std::countr_zero(mask));
+            insts.push_back(i);
+            return static_cast<u32>(insts.size() - 1);
+        };
+        const auto ref = [](u32 at) {
+            ArgRec a;
+            a.kind = 1;
+            a.type = kU64;
+            a.ref = at;
+            return a;
+        };
+        u32 value = kNone;
+        const bool known = reachable[bi] && in[bi].bytes > 0;
+        if (known) {
+            const bool from_register = std::any_of(r.pairs.begin(), r.pairs.end(), [](const Pair& p) { return p.value == kNone; });
+            if (live[bi] || from_register) value = get(in[bi].value);
+            if (live[bi]) {
+                const u32 address = get(in[bi].address);
+                InstRec i;
+                i.opcode = O(Op::A64ClearExclusive);
+                i.nargs = 3;
+                i.args[0] = ref(address);
+                i.args[1] = ref(value);
+                i.args[2].kind = 2;
+                i.args[2].imm = static_cast<u64>(in[bi].bytes);
+                insts.push_back(i);
+            }
+            b.monitor = {static_cast<u8>(std::countr_zero(in[bi].address)), static_cast<u8>(std::countr_zero(in[bi].value)), static_cast<u8>(in[bi].bytes)};
+            b.independent_inputs = false;
+        }
+        for (u32 g = b.first_inst; g < b.first_inst + b.num_insts; ++g) {
+            remap[g] = static_cast<u32>(insts.size());
+            insts.push_back(fn.insts[g]);
+            for (int a = 0; a < insts.back().nargs; ++a) {
+                if (ArgRec& arg = insts.back().args[a]; arg.kind == 1) arg.ref = remap[arg.ref];
+            }
+        }
+        if (reachable[bi]) {
+            for (const Pair& p : r.pairs) insts[remap[p.store]].args[0] = ref(p.value == kNone ? value : remap[p.value]);
+            for (u32 load : r.hidden) insts[remap[load]].flags |= InstMonitorHidden;
+            if (r.last != kNone && !r.last_used && !needed_after(bi)) insts[remap[r.last]].flags |= InstMonitorHidden;
+        }
+        if (b.term_value != ~0u) b.term_value = remap[b.term_value];
+        b.first_inst = first;
+        b.num_insts = static_cast<u32>(insts.size()) - first;
+    }
+    fn.insts = std::move(insts);
+}
+
+// A block that uses the flags of its only predecessor gets a copy of the comparison, when registers still hold
+// what it compared, and the predecessor no longer has to save the flags for it. A condition becomes a compare
+// and a branch: `cmp` and two branches. Flags on their way to one successor of the block are saved there only:
+// the exit of a loop that compares two strings.
+class CompareCopies {
+public:
+    explicit CompareCopies(FunctionIR& f) : fn(f) {}
+
+    void Run() {
+        std::vector<std::vector<size_t>> succs, preds;
+        std::vector<bool> reachable;
+        BuildCFG(fn, succs, preds, reachable);
+        std::vector<bool> header, member;
+        NxCpu::Aot::Cfg::MarkLoops(succs, preds, header, member);
+        for (int round = 0; round < 8; ++round) {  // a copy can be copied again further down
+            std::vector<std::vector<InstRec>> added(fn.blocks.size());
+            bool any = false;
+            const std::vector<bool> live = FlagsLiveIn(succs);
+            for (size_t bi = 1; bi < fn.blocks.size(); ++bi) {
+                const BlockRec& b = fn.blocks[bi];
+                if (!reachable[bi] || preds[bi].size() != 1 || preds[bi][0] == bi) continue;
+                const FlagUse use = Use(b);
+                bool split = false;  // one way out does not need the flags, but for the poll of a loop
+                if (use == FlagUse::None && (b.kind == static_cast<u32>(BlockKind::CheckBit) || b.kind == static_cast<u32>(BlockKind::Jump))) {
+                    for (size_t next : succs[bi]) split |= !live[next] && (b.kind == static_cast<u32>(BlockKind::CheckBit) || header[next]);
+                }
+                if (use != FlagUse::Read && !split) continue;
+                added[bi] = Copy(fn.blocks[preds[bi][0]]);
+                if (use != FlagUse::Read && Overwrites(b, added[bi])) added[bi].clear();
+                any |= !added[bi].empty();
+            }
+            if (!any) return;
+            Insert(added);
+        }
+    }
+
+private:
+    static constexpr u32 kNone = ~0u;
+
+    static bool IsCompare(const InstRec& i) {
+        switch (static_cast<Op>(i.opcode)) {
+        case Op::Sub32: case Op::Sub64: return i.args[2].kind == 2 && i.args[2].imm == 1;
+        case Op::Add32: case Op::Add64: return i.args[2].kind == 2 && i.args[2].imm == 0;
+        case Op::And32: case Op::And64: return true;
+        case Op::FPCompare32: case Op::FPCompare64: return true;
+        default: return false;
+        }
+    }
+
+    enum class FlagUse : u8 { None, Read, Write, Other };
+
+    // What b does first with the flags it is entered with
+    FlagUse Use(const BlockRec& b) const {
+        for (u32 g = b.first_inst; g < b.first_inst + b.num_insts; ++g) {
+            const InstRec& i = fn.insts[g];
+            switch (static_cast<Op>(i.opcode)) {
+            case Op::ConditionalSelect32: case Op::ConditionalSelect64: case Op::ConditionalSelectNZCV:
+                if (i.args[0].imm < 14) return FlagUse::Read;
+                break;
+            case Op::A64SetNZCV: case Op::A64SetNZCVRaw:
+                return FlagUse::Write;
+            case Op::A64GetNZCVRaw: case Op::A64GetCFlag:
+                return FlagUse::Other;
+            default:
+                if (MayBarrier(i.opcode)) return FlagUse::Other;
+                break;
+            }
+        }
+        return b.kind == static_cast<u32>(BlockKind::Cond) && b.cond < 14 ? FlagUse::Read : FlagUse::None;
+    }
+
+    // Without the polls of the loops
+    std::vector<bool> FlagsLiveIn(const std::vector<std::vector<size_t>>& succs) const {
+        std::vector<bool> live(fn.blocks.size());
+        std::vector<FlagUse> use;
+        for (const BlockRec& b : fn.blocks) use.push_back(Use(b));
+        for (bool changed = true; changed;) {
+            changed = false;
+            for (size_t bi = live.size(); bi-- > 0;) {
+                if (live[bi] || use[bi] == FlagUse::Write) continue;
+                const BlockKind kind = static_cast<BlockKind>(fn.blocks[bi].kind);
+                bool in = use[bi] != FlagUse::None || (kind != BlockKind::Jump && kind != BlockKind::Cond && kind != BlockKind::CheckBit);
+                for (size_t next : succs[bi]) in = in || live[next];
+                if (in) live[bi] = changed = true;
+            }
+        }
+        return live;
+    }
+
+    // b writes a register that the copy of the comparison reads: the old value would need a register of its own
+    bool Overwrites(const BlockRec& b, const std::vector<InstRec>& copy) const {
+        u32 gpr = 0, vec = 0;
+        for (const InstRec& i : copy) {
+            if (const int r = GuestGprOf(i); r >= 0) gpr |= 1u << r;
+            if (const int q = GuestQOf(i); q >= 0) vec |= 1u << q;
+        }
+        for (u32 g = b.first_inst; g < b.first_inst + b.num_insts; ++g) {
+            const InstRec& i = fn.insts[g];
+            if (IsGuestGprWrite(i.opcode) && (gpr >> GuestGprOf(i) & 1)) return true;
+            if (IsGuestQWrite(i.opcode) && (vec >> GuestQOf(i) & 1)) return true;
+        }
+        return false;
+    }
+
+    // The comparison that sets the flags at the end of b, with its operands read from the registers again
+    std::vector<InstRec> Copy(const BlockRec& b) const {
+        const BlockKind kind = static_cast<BlockKind>(b.kind);
+        if (kind != BlockKind::Jump && kind != BlockKind::Cond && kind != BlockKind::CheckBit) return {};  // not after a call
+        std::array<u32, 32> gpr, vec;  // the value in each register, and by which instruction
+        std::array<u16, 32> gpr_by{}, vec_by{};
+        gpr.fill(kNone), vec.fill(kNone);
+        u32 set = kNone;
+        for (u32 g = b.first_inst; g < b.first_inst + b.num_insts; ++g) {
+            const InstRec& i = fn.insts[g];
+            if (MayBarrier(i.opcode)) return {};
+            if (i.opcode == O(Op::A64SetNZCV) || i.opcode == O(Op::A64SetNZCVRaw)) set = g;
+            const int r = GuestGprOf(i), q = GuestQOf(i);
+            if (r < 0 && q < 0) continue;
+            std::array<u32, 32>& holds = r >= 0 ? gpr : vec;
+            std::array<u16, 32>& by = r >= 0 ? gpr_by : vec_by;
+            const int at = r >= 0 ? r : q;
+            if (IsGuestGprWrite(i.opcode) || IsGuestQWrite(i.opcode)) {
+                const ArgRec& v = i.args[i.opcode == O(Op::A64SetSP) ? 0 : 1];
+                holds[at] = v.kind == 1 ? v.ref : kNone;
+                by[at] = i.opcode;
+            } else if (holds[at] == kNone && by[at] == 0) {
+                holds[at] = g;
+                by[at] = i.opcode;
+            }
+        }
+        if (set == kNone || fn.insts[set].opcode != O(Op::A64SetNZCV) || fn.insts[set].args[0].kind != 1) return {};
+        const InstRec& flags = fn.insts[fn.insts[set].args[0].ref];
+        const bool pseudo = flags.opcode == O(Op::GetNZCVFromOp);
+        if (pseudo && flags.args[0].kind != 1) return {};
+        const InstRec& compare = pseudo ? fn.insts[flags.args[0].ref] : flags;
+        if (!IsCompare(compare) || (compare.opcode == O(Op::FPCompare32) || compare.opcode == O(Op::FPCompare64)) == pseudo) return {};
+
+        std::vector<InstRec> out;  // references: positions in it
+        const auto add = [&out](Op o, u16 type, std::initializer_list<ArgRec> args) {
+            InstRec& i = out.emplace_back();
+            i.opcode = O(o);
+            i.type = type;
+            i.nargs = static_cast<u8>(args.size());
+            std::copy(args.begin(), args.end(), i.args);
+            ArgRec a;
+            a.kind = 1;
+            a.type = type;
+            a.ref = static_cast<u32>(out.size() - 1);
+            return a;
+        };
+        const auto imm = [](u64 v) {
+            ArgRec a;
+            a.kind = 2;
+            a.imm = v;
+            return a;
+        };
+        const bool wide = (compare.type & kU64) || compare.opcode == O(Op::FPCompare64);
+        const auto read = [&](const ArgRec& from) -> std::optional<ArgRec> {
+            if (from.kind != 1) return from;
+            for (int r = 0; r < 32; ++r) {
+                if (gpr[r] != from.ref || (r == 31 && !wide)) continue;
+                if (wide && (gpr_by[r] == O(Op::A64SetW) || gpr_by[r] == O(Op::A64GetW))) continue;
+                if (r == 31) return add(Op::A64GetSP, kU64, {});
+                return add(wide ? Op::A64GetX : Op::A64GetW, wide ? kU64 : kU32, {imm(static_cast<u64>(r))});
+            }
+            // A scalar: the low element of a vector register, or the value written to it as one
+            const InstRec& v = fn.insts[from.ref];
+            const bool element = (v.opcode == O(Op::VectorGetElement32) || v.opcode == O(Op::VectorGetElement64)) &&
+                                 v.args[0].kind == 1 && v.args[1].imm == 0;
+            for (int q = 0; q < 32; ++q) {
+                const bool scalar = vec_by[q] == O(Op::A64SetS) || vec_by[q] == O(Op::A64SetD);
+                if (vec[q] == kNone || !((vec[q] == from.ref && scalar) || (element && vec[q] == v.args[0].ref))) continue;
+                const ArgRec whole = add(wide ? Op::A64GetD : Op::A64GetS, kU128, {imm(static_cast<u64>(q))});
+                return add(wide ? Op::VectorGetElement64 : Op::VectorGetElement32, wide ? kU64 : kU32, {whole, imm(0)});
+            }
+            return std::nullopt;
+        };
+        const std::optional<ArgRec> x = read(compare.args[0]);
+        if (!x) return {};
+        const std::optional<ArgRec> y = read(compare.args[1]);
+        if (!y) return {};
+        ArgRec self;
+        self.kind = 1;
+        out.push_back(compare);
+        out.back().args[0] = *x;
+        out.back().args[1] = *y;
+        self.ref = static_cast<u32>(out.size() - 1);
+        if (pseudo) {
+            out.push_back(flags);
+            out.back().args[0].ref = self.ref;
+            self.ref = static_cast<u32>(out.size() - 1);
+        }
+        out.push_back(fn.insts[set]);
+        out.back().args[0].ref = self.ref;
+        return out;
+    }
+
+    void Insert(const std::vector<std::vector<InstRec>>& added) {
+        std::vector<InstRec> insts;
+        insts.reserve(fn.insts.size() + 16);
+        std::vector<u32> remap(fn.insts.size(), 0);
+        for (size_t bi = 0; bi < fn.blocks.size(); ++bi) {
+            BlockRec& b = fn.blocks[bi];
+            const u32 first = static_cast<u32>(insts.size());
+            for (InstRec i : added[bi]) {
+                for (int a = 0; a < i.nargs; ++a) {
+                    if (i.args[a].kind == 1) i.args[a].ref += first;
+                }
+                insts.push_back(i);
+            }
+            for (u32 g = b.first_inst; g < b.first_inst + b.num_insts; ++g) {
+                remap[g] = static_cast<u32>(insts.size());
+                insts.push_back(fn.insts[g]);
+                for (int a = 0; a < insts.back().nargs; ++a) {
+                    if (ArgRec& arg = insts.back().args[a]; arg.kind == 1) arg.ref = remap[arg.ref];
+                }
+            }
+            if (b.term_value != ~0u) b.term_value = remap[b.term_value];
+            b.first_inst = first;
+            b.num_insts = static_cast<u32>(insts.size()) - first;
+            if (!added[bi].empty()) b.independent_inputs = false;
+        }
+        fn.insts = std::move(insts);
+    }
+
+    FunctionIR& fn;
+};
+
+// Pass 5: Inter-block GuestState Dead Store Elimination (all 32 GPRs + 32 Q vectors) + Intra-block DCE.
 void DeadStoreAndCodeElim(FunctionIR& fn, bool aapcs_abi, bool preempt) {
     const size_t nb = fn.blocks.size();
     if (nb == 0) return;
@@ -1198,11 +1820,12 @@ void DeadStoreAndCodeElim(FunctionIR& fn, bool aapcs_abi, bool preempt) {
     std::vector<u32> gpr_use(nb, 0), gpr_def(nb, 0);
     std::vector<u32> q_use(nb, 0), q_def(nb, 0);
     // Preemption can expose every guest register before a loop iteration.
+    std::vector<bool> polled(nb, false);
     if (preempt) {
-        std::vector<bool> headers, members;
-        NxCpu::Aot::Cfg::MarkLoops(succs, preds, headers, members);
+        std::vector<bool> headers, members, entered;
+        NxCpu::Aot::Cfg::MarkLoops(succs, preds, headers, members, nullptr, &entered);
         for (size_t i = 0; i < nb; ++i) {
-            if (headers[i]) gpr_use[i] = q_use[i] = ~0u;
+            polled[i] = headers[i] || entered[i];
         }
     }
     std::vector<bool> blk_barrier(nb, false);
@@ -1241,41 +1864,28 @@ void DeadStoreAndCodeElim(FunctionIR& fn, bool aapcs_abi, bool preempt) {
         }
     }
 
+    const std::vector<u32> gpr_read = gpr_use, q_read = q_use;  // without the polls
+    for (size_t i = 0; i < nb; ++i) {
+        if (polled[i]) gpr_use[i] = q_use[i] = ~0u;
+    }
+
     std::vector<u32> gpr_live_in(nb, 0), q_live_in(nb, 0);
-    // Registers read at a block's exit beyond its successors. aapcs_abi: assumed AAPCS. Verified
-    // ABI facts (fn.abi_known): the AAPCS sets plus what AbiScan found readers for.
-    const bool verified = !aapcs_abi && fn.abi_known;
-    const auto call_keep = [&](size_t bi) -> AbiRegs {
-        const std::map<u64, NxCpu::Aot::AbiScan::Regs>::iterator it = fn.call_keep.find(fn.blocks[bi].end_pc);
-        return it == fn.call_keep.end() ? AbiRegs::All() : it->second;
-    };
-    const auto term_live_gpr = [&](size_t bi) -> u32 {
+    // Registers read at a block's exit beyond its successors. aapcs_abi: assumed AAPCS.
+    const auto term_live = [&](size_t bi, u32 at_return, u32 at_call) -> u32 {
         const BlockKind bk = static_cast<BlockKind>(fn.blocks[bi].kind);
         if (bk == BlockKind::Jump || bk == BlockKind::Cond || bk == BlockKind::CheckBit) return 0u;
-        if (aapcs_abi || verified) {
-            if (bk == BlockKind::Return) return 0xFFF8010Fu | (verified ? fn.ret_keep.x : 0u);  // X0..X3, X8, X19..X31
-            // No verified callee facts exist for an indirect target.
-            if (bk == BlockKind::CallIndirect) return verified ? ~0u : 0xFFFC01FFu;
-            if (bk == BlockKind::Call) return 0xFFFC01FFu | (verified ? call_keep(bi).x : 0u);
-        }
+        if (aapcs_abi && bk == BlockKind::Return) return at_return;
+        if (aapcs_abi && (bk == BlockKind::Call || bk == BlockKind::CallIndirect)) return at_call;
         return ~0u;
     };
-    const auto term_live_q = [&](size_t bi) -> u32 {
-        const BlockKind bk = static_cast<BlockKind>(fn.blocks[bi].kind);
-        if (bk == BlockKind::Jump || bk == BlockKind::Cond || bk == BlockKind::CheckBit) return 0u;
-        if (aapcs_abi || verified) {
-            if (bk == BlockKind::Return) return 0x0000FF0Fu | (verified ? fn.ret_keep.q : 0u);  // Q0..Q3, Q8..Q15
-            if (bk == BlockKind::CallIndirect) return verified ? ~0u : 0x0000FFFFu;
-            if (bk == BlockKind::Call) return 0x0000FFFFu | (verified ? call_keep(bi).q : 0u);
-        }
-        return ~0u;
-    };
+    const auto live_out_gpr = [&](size_t bi) { return term_live(bi, ~kReturnDeadGprs, ~kCallDeadGprs); };
+    const auto live_out_q = [&](size_t bi) { return term_live(bi, ~kReturnDeadQs, ~kCallDeadQs); };
 
     for (bool changed = true; changed;) {
         changed = false;
         for (size_t bi = nb; bi-- > 0;) {
-            u32 go = term_live_gpr(bi);
-            u32 qo = term_live_q(bi);
+            u32 go = live_out_gpr(bi);
+            u32 qo = live_out_q(bi);
             for (size_t s : succs[bi]) {
                 go |= gpr_live_in[s];
                 qo |= q_live_in[s];
@@ -1295,12 +1905,35 @@ void DeadStoreAndCodeElim(FunctionIR& fn, bool aapcs_abi, bool preempt) {
         const BlockRec& b = fn.blocks[bi];
         const u32 base = b.first_inst;
         const u32 n = b.num_insts;
-        u32 gl = term_live_gpr(bi);
-        u32 ql = term_live_q(bi);
+        u32 gl = live_out_gpr(bi);
+        u32 ql = live_out_q(bi);
         for (size_t s : succs[bi]) {
             gl |= gpr_live_in[s];
             ql |= q_live_in[s];
         }
+        // What each successor reads, and the same if a poll does not count
+        std::array<u32, 2> gpr_past{~0u, ~0u}, gpr_past_poll{~0u, ~0u}, q_past{~0u, ~0u}, q_past_poll{~0u, ~0u};
+        const BlockKind kind = static_cast<BlockKind>(b.kind);
+        for (int s = 0; s < (kind == BlockKind::Jump ? 1 : kind == BlockKind::Cond || kind == BlockKind::CheckBit ? 2 : 0); ++s) {
+            const int t = NxCpu::Aot::Cfg::Find(fn.blocks, b.succ[s]);
+            if (t < 0) continue;
+            gpr_past[s] = gpr_live_in[t];
+            q_past[s] = q_live_in[t];
+            u32 go = live_out_gpr(t), qo = live_out_q(t);
+            for (size_t next : succs[t]) {
+                go |= gpr_live_in[next];
+                qo |= q_live_in[next];
+            }
+            gpr_past_poll[s] = gpr_read[t] | (go & ~gpr_def[t]);
+            q_past_poll[s] = q_read[t] | (qo & ~q_def[t]);
+        }
+        const auto mark = [](InstRec& i, u32 bit, const std::array<u32, 2>& past, const std::array<u32, 2>& past_poll) {
+            for (int s = 0; s < 2; ++s) {
+                if (!(past[s] & bit)) i.flags |= InstUnreadPast << s;
+                if (!(past_poll[s] & bit)) i.flags |= InstUnreadPastPoll << s;
+            }
+        };
+        u32 gpr_seen = 0, q_seen = 0;  // read or written later in the block
         for (u32 k = n; k-- > 0;) {
             InstRec& i = fn.insts[base + k];
             const u16 o = i.opcode;
@@ -1308,6 +1941,7 @@ void DeadStoreAndCodeElim(FunctionIR& fn, bool aapcs_abi, bool preempt) {
             if (MayBarrier(o)) {
                 gl = ~0u;
                 ql = ~0u;
+                gpr_seen = q_seen = ~0u;
                 continue;
             }
             const int gg = GuestGprOf(i);
@@ -1318,10 +1952,12 @@ void DeadStoreAndCodeElim(FunctionIR& fn, bool aapcs_abi, bool preempt) {
                         i.nargs = 0;
                     } else {
                         gl &= ~(1u << gg);
+                        if (!((gpr_seen >> gg) & 1u)) mark(i, 1u << gg, gpr_past, gpr_past_poll);
                     }
                 } else {
                     gl |= 1u << gg;
                 }
+                gpr_seen |= 1u << gg;
             }
             const int qq = GuestQOf(i);
             if (qq >= 0) {
@@ -1331,10 +1967,12 @@ void DeadStoreAndCodeElim(FunctionIR& fn, bool aapcs_abi, bool preempt) {
                         i.nargs = 0;
                     } else {
                         ql &= ~(1u << qq);
+                        if (!((q_seen >> qq) & 1u)) mark(i, 1u << qq, q_past, q_past_poll);
                     }
                 } else {
                     ql |= 1u << qq;
                 }
+                q_seen |= 1u << qq;
             }
         }
 
@@ -1463,7 +2101,233 @@ void ReplanWriteTrackingAndUses(FunctionIR& fn) {
     }
 }
 
+// FCCMP compares zeros when its condition fails, to raise no exception. Other constants do as well: those whose
+// comparison tells its readers what the flags of the failed condition would (see aot_flag_chain.h).
+void ChooseFailedOperands(FunctionIR& fn) {
+    std::vector<u32> uses(fn.insts.size());
+    for (const InstRec& i : fn.insts) {
+        for (int a = 0; a < i.nargs; ++a) {
+            if (i.args[a].kind == 1) ++uses[i.args[a].ref];
+        }
+    }
+    for (const BlockRec& b : fn.blocks) {
+        const u32 end = b.first_inst + b.num_insts;
+        for (u32 set = b.first_inst; set < end; ++set) {
+            if (fn.insts[set].opcode != O(Op::A64SetNZCV)) continue;
+            const std::optional<FlagChain> chain = ReadFlagChain(fn, b.first_inst, set);
+            if (!chain) continue;
+            InstRec& compare = fn.insts[chain->compare];
+            const bool wide = compare.opcode == O(Op::FPCompare64);
+            if (!wide && compare.opcode != O(Op::FPCompare32)) continue;
+            std::array<ArgRec*, 2> failed{};
+            for (int a = 0; a < 2; ++a) {
+                if (compare.args[a].kind != 1 || uses[compare.args[a].ref] != 1) continue;
+                InstRec& v = fn.insts[compare.args[a].ref];
+                const bool select = v.opcode == O(Op::ConditionalSelect32) || v.opcode == O(Op::ConditionalSelect64);
+                if (select && v.args[0].imm == chain->cond && v.args[2].kind == 2 && v.args[2].imm == 0) failed[a] = &v.args[2];
+            }
+            if (!failed[0] || !failed[1]) continue;
+            std::array<int, 14> readers{};
+            u32 g = set + 1;
+            for (; g < end && fn.insts[g].opcode != O(Op::A64SetNZCV) && fn.insts[g].opcode != O(Op::A64SetNZCVRaw); ++g) {
+                const InstRec& i = fn.insts[g];
+                const bool select = i.opcode == O(Op::ConditionalSelect32) || i.opcode == O(Op::ConditionalSelect64) ||
+                                    i.opcode == O(Op::ConditionalSelectNZCV);
+                if (select && i.args[0].imm < 14) ++readers[i.args[0].imm];
+            }
+            if (g == end && b.kind == static_cast<u32>(BlockKind::Cond) && b.cond < 14) ++readers[b.cond];
+            const u64 one = wide ? 0x3FF0000000000000u : 0x3F800000u;
+            const std::array<std::pair<u64, u64>, 3> pairs{{{0, 0}, {0, one}, {one, 0}}};
+            const auto served = [&](const std::pair<u64, u64>& pair) {
+                failed[0]->imm = pair.first;
+                failed[1]->imm = pair.second;
+                const std::optional<FlagChain> with = ReadFlagChain(fn, b.first_inst, set);
+                int count = 0;
+                for (u32 cond = 0; cond < readers.size(); ++cond) count += with->SameResult(cond) ? readers[cond] : 0;
+                return count;
+            };
+            served(*std::ranges::max_element(pairs, {}, served));  // leaves the best pair
+        }
+    }
+}
+
 }  // namespace
+
+// Pass 2b: Intra-block stack [sp + off] store-to-load forwarding (plain non-ordered accesses only).
+// Eliminates redundant stack reloads (e.g. stp/ldp x29,x30 after multi-level PGO inlining) and exposes
+// constant X30 values so `X30 == resume` CheckBit guards fold away cleanly. Any non-SP store, barrier,
+// ordered access, or exclusive op invalidates all tracked stack slots (100% sound against aliasing).
+bool ForwardStackSlots(FunctionIR& fn) {
+    struct StackSlot {
+        u32 root = 0;
+        s64 off = 0;
+        u8 bytes = 0;
+        u8 kind = 0;  // 1 = ref, 2 = imm
+        u32 ref = 0;
+        u64 imm = 0;
+        u16 val_type = 0;
+    };
+    // LDAR, STLR, LDAPR and the rarer kinds after them
+    constexpr u64 kOrdered = static_cast<u64>(Dynarmic::IR::AccType::ORDERED);
+    bool any_change = false;
+    for (const BlockRec& b : fn.blocks) {
+        const u32 base = b.first_inst;
+        const u32 n = b.num_insts;
+        if (n < 3) continue;
+        std::vector<u32> sp_root(n, 0);
+        std::vector<s64> sp_off(n, 0);
+        std::vector<u32> fwd_ref(n, ~0u);
+        std::vector<bool> has_imm(n, false);
+        std::vector<u64> imm_val(n, 0);
+        std::vector<u32> imm_reads;
+        std::vector<StackSlot> slots;
+        u32 next_root = 0;
+
+        const auto resolve_arg = [&](ArgRec& arg, const InstRec& inst, int a) {
+            if (arg.kind != 1 || arg.ref < base || arg.ref >= base + n) return;
+            u32 r = arg.ref;
+            while (r >= base && r < base + n && fwd_ref[r - base] != ~0u) {
+                r = fwd_ref[r - base];
+            }
+            arg.ref = r;
+            if (r >= base && r < base + n && has_imm[r - base] && CanUseImm(inst, a)) {
+                arg.kind = 2;
+                arg.imm = imm_val[r - base];
+                arg.ref = 0;
+            }
+        };
+
+        const auto get_sp_addr = [&](const ArgRec& a, u32& root, s64& off) -> bool {
+            if (a.kind != 1 || a.ref < base || a.ref >= base + n) return false;
+            const u32 rk = a.ref - base;
+            if (sp_root[rk] == 0) return false;
+            root = sp_root[rk];
+            off = sp_off[rk];
+            return true;
+        };
+
+        for (u32 k = 0; k < n; ++k) {
+            InstRec& i = fn.insts[base + k];
+            const u16 o = i.opcode;
+            if (o == O(Op::Void) || o == O(Op::Identity)) continue;
+            if (!IsPseudo(o)) {
+                for (int a = 0; a < i.nargs; ++a) resolve_arg(i.args[a], i, a);
+                u64 folded = 0;
+                if (!HasSideEffect(o) && EvalConstOp(i, has_imm, imm_val, base, folded)) {
+                    has_imm[k] = true;
+                    imm_val[k] = folded;
+                }
+            }
+            if (o == O(Op::A64GetSP)) {
+                sp_root[k] = ++next_root;
+                sp_off[k] = 0;
+                continue;
+            }
+            if ((o == O(Op::Add64) || o == O(Op::Sub64)) && i.args[1].kind == 2 && i.args[2].kind == 2) {
+                const bool is_sub = (o == O(Op::Sub64));
+                const bool neutral = is_sub ? (i.args[2].imm == 1) : (i.args[2].imm == 0);
+                u32 r = 0;
+                s64 boff = 0;
+                if (neutral && get_sp_addr(i.args[0], r, boff)) {
+                    const s64 imm = static_cast<s64>(i.args[1].imm);
+                    if (!(is_sub && imm == INT64_MIN) && imm >= -(s64{1} << 20) && imm <= (s64{1} << 20)) {
+                        const s64 delta = is_sub ? -imm : imm;
+                        if (boff >= -(s64{1} << 24) && boff <= (s64{1} << 24)) {
+                            sp_root[k] = r;
+                            sp_off[k] = boff + delta;
+                        }
+                    }
+                }
+                continue;
+            }
+            if (MayBarrier(o) ||
+                o == O(Op::A64ExclusiveReadMemory8) || o == O(Op::A64ExclusiveReadMemory16) ||
+                o == O(Op::A64ExclusiveReadMemory32) || o == O(Op::A64ExclusiveReadMemory64) ||
+                o == O(Op::A64ExclusiveReadMemory128) || o == O(Op::A64ExclusiveWriteMemory8) ||
+                o == O(Op::A64ExclusiveWriteMemory16) || o == O(Op::A64ExclusiveWriteMemory32) ||
+                o == O(Op::A64ExclusiveWriteMemory64) || o == O(Op::A64ExclusiveWriteMemory128)) {
+                slots.clear();
+                continue;
+            }
+            if (const s64 wb = PlainWriteBytes(o); wb != 0) {
+                const bool ordered = i.args[3].kind != 2 || i.args[3].imm >= kOrdered;
+                u32 r = 0;
+                s64 off = 0;
+                if (ordered || !get_sp_addr(i.args[1], r, off)) {
+                    slots.clear();
+                    continue;
+                }
+                std::erase_if(slots, [&](const StackSlot& s) {
+                    return s.root != r || (s.off < off + wb && off < s.off + s.bytes);
+                });
+                if ((wb == 4 || wb == 8 || wb == 16) && slots.size() < 32) {
+                    const u16 need_t = wb == 16 ? kU128 : (wb == 8 ? kU64 : kU32);
+                    if (i.args[2].kind == 1 && i.args[2].ref >= base && i.args[2].ref < base + k &&
+                        (fn.insts[i.args[2].ref].type & need_t) != 0) {
+                        slots.push_back({r, off, static_cast<u8>(wb), 1, i.args[2].ref, 0, need_t});
+                    } else if (i.args[2].kind == 2 && (wb == 4 || wb == 8)) {
+                        const u64 val = wb == 4 ? (i.args[2].imm & 0xFFFFFFFFull) : i.args[2].imm;
+                        slots.push_back({r, off, static_cast<u8>(wb), 2, 0, val, need_t});
+                    }
+                }
+                continue;
+            }
+            const bool narrow_read = o == O(Op::A64ReadMemory8) || o == O(Op::A64ReadMemory16);
+            if (narrow_read || o == O(Op::A64ReadMemory32) || o == O(Op::A64ReadMemory64) || o == O(Op::A64ReadMemory128)) {
+                if (i.args[2].kind != 2 || i.args[2].imm >= kOrdered) {
+                    // Load-acquire: another thread may have written to this stack before its release
+                    slots.clear();
+                    continue;
+                }
+                if (narrow_read) continue;
+                const u8 rb = o == O(Op::A64ReadMemory128) ? 16 : (o == O(Op::A64ReadMemory64) ? 8 : 4);
+                const u16 need_t = rb == 16 ? kU128 : (rb == 8 ? kU64 : kU32);
+                u32 r = 0;
+                s64 off = 0;
+                if (!get_sp_addr(i.args[1], r, off) || (i.type & need_t) == 0) continue;
+                for (const StackSlot& s : slots) {
+                    if (s.root == r && s.off == off && s.bytes == rb && s.val_type == need_t) {
+                        if (s.kind == 1) {
+                            fwd_ref[k] = s.ref;
+                            i.opcode = O(Op::Void);
+                            i.nargs = 0;
+                            any_change = true;
+                        } else if (s.kind == 2) {
+                            has_imm[k] = true;
+                            imm_val[k] = s.imm;
+                            imm_reads.push_back(k);
+                            any_change = true;
+                        }
+                        break;
+                    }
+                }
+            }
+        }
+        // Drop immediate-forwarded stack reads that have zero remaining SSA users in this block.
+        if (!imm_reads.empty()) {
+            std::vector<u8> used(n, 0);
+            if (b.term_value != ~0u && b.term_value >= base && b.term_value < base + n) {
+                used[b.term_value - base] = 1;
+            }
+            for (u32 k = 0; k < n; ++k) {
+                const InstRec& inst = fn.insts[base + k];
+                if (inst.opcode == O(Op::Void) || inst.opcode == O(Op::Identity)) continue;
+                for (int a = 0; a < inst.nargs; ++a) {
+                    if (inst.args[a].kind == 1 && inst.args[a].ref >= base && inst.args[a].ref < base + n) {
+                        used[inst.args[a].ref - base] = 1;
+                    }
+                }
+            }
+            for (u32 k : imm_reads) {
+                if (!used[k]) {
+                    fn.insts[base + k].opcode = O(Op::Void);
+                    fn.insts[base + k].nargs = 0;
+                }
+            }
+        }
+    }
+    return any_change;
+}
 
 FunctionIR OptimizeFunctionIR(FunctionIR fn, bool aapcs_abi, bool preempt) {
     if (fn.blocks.empty() || !fn.error.empty()) {
@@ -1471,8 +2335,23 @@ FunctionIR OptimizeFunctionIR(FunctionIR fn, bool aapcs_abi, bool preempt) {
     }
     MergeSinglePredBlocks(fn);
     ForwardBlockGuestState(fn);
+    const bool stack_fwd = ForwardStackSlots(fn);
+    if (stack_fwd) ForwardBlockGuestState(fn);
     InterBlockConstProp(fn);
+    // If constant propagation (e.g. folded X30 == resume guard) collapsed a branch into Jump,
+    // prune the unreachable cold block and merge the resulting single-predecessor chain.
+    const size_t before_blocks = fn.blocks.size();
+    MergeSinglePredBlocks(fn);
+    if (fn.blocks.size() < before_blocks) {
+        ForwardBlockGuestState(fn);
+        if (ForwardStackSlots(fn)) ForwardBlockGuestState(fn);
+        InterBlockConstProp(fn);
+    }
     SimplifyAlgebraic(fn);
+    fn.publish_exclusives = ReadsWhileReserved(fn);
+    PairExclusives(fn);
+    CompareCopies(fn).Run();
+    ChooseFailedOperands(fn);
     DeadStoreAndCodeElim(fn, aapcs_abi, preempt);
     ReplanWriteTrackingAndUses(fn);
     return fn;

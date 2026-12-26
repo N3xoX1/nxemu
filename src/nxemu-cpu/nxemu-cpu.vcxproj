@@ -194,8 +194,8 @@
     <ClInclude Include="aot\aot_recipe.h" />
     <ClInclude Include="aot\aot_profiler.h" />
     <ClInclude Include="aot\aot_runtime.h" />
-    <ClInclude Include="aot\aot_abi_scan.h" />
     <ClInclude Include="aot\aot_fault_site.h" />
+    <ClInclude Include="aot\aot_float_trap.h" />
     <ClInclude Include="aot\aot_fp_helpers.h" />
     <ClInclude Include="aot\aot_ir_interp.h" />
     <ClInclude Include="aot\aot_ir_types.h" />
@@ -415,8 +415,11 @@
     <ClCompile Include="aot\aot_func_ir.cpp" />
     <ClCompile Include="aot\aot_ssa_opt.cpp" />
     <ClCompile Include="aot\aot_x64_pins.cpp" />
+    <ClCompile Include="aot\aot_x64_edges.cpp" />
+    <ClCompile Include="aot\aot_x64_nan.cpp" />
     <ClCompile Include="aot\aot_x64_prepare.cpp" />
     <ClCompile Include="aot\aot_x64_lower.cpp" />
+    <ClCompile Include="aot\aot_x64_vector.cpp" />
     <ClCompile Include="aot\aot_op_helpers.cpp" />
     <ClCompile Include="aot\aot_x64_backend.cpp" />
   </ItemGroup>

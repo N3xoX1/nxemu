@@ -91,6 +91,7 @@ struct RawFileHeader {
     uint16_t abi_id;
     uint32_t host_isa_flags;
     uint32_t ir_options;
+    uint32_t guest_cpu;
     uint8_t build_id[32];
     uint64_t nso_hash;
     uint32_t entry_count;
@@ -99,7 +100,7 @@ struct RawFileHeader {
 };
 #pragma pack(pop)
 
-static_assert(sizeof(RawFileHeader) == 88);
+static_assert(sizeof(RawFileHeader) == 92);
 
 bool WriteEntryPayload(const AotEntry& e, std::vector<uint8_t>& out) {
     const uint32_t code_size = e.CodeSize();
@@ -192,6 +193,28 @@ bool WriteEntryPayload(const AotEntry& e, std::vector<uint8_t>& out) {
         prev = x.host_offset;
     }
     w.WriteTable(e.unwind.platform_data);
+    // Format v5: callee summary and intra-module summary dependencies (module-relative offsets).
+    w.WritePod(e.summary.flags);
+    if (e.summary.Valid()) {
+        w.WritePod(e.summary.gpr_read);
+        w.WritePod(e.summary.gpr_written);
+        w.WritePod(e.summary.q_read);
+        w.WritePod(e.summary.q_written);
+        w.WritePod(e.summary.host_gpr_clobbered);
+        w.WritePod(e.summary.host_xmm_clobbered);
+    }
+    w.WriteVar(e.summary_deps.size());
+    for (const auto& [dep_pc, dep_sum] : e.summary_deps) {
+        if (dep_pc < e.summary_base) return false;
+        w.WriteVar(dep_pc - e.summary_base);
+        w.WritePod(dep_sum.flags);
+        w.WritePod(dep_sum.gpr_read);
+        w.WritePod(dep_sum.gpr_written);
+        w.WritePod(dep_sum.q_read);
+        w.WritePod(dep_sum.q_written);
+        w.WritePod(dep_sum.host_gpr_clobbered);
+        w.WritePod(dep_sum.host_xmm_clobbered);
+    }
     return out.size() <= kMaxEntryPayloadBytes;
 }
 
@@ -279,7 +302,31 @@ bool ReadEntryPayload(const uint8_t* data, size_t size, AotEntry& e) {
         }
         prev = x.host_offset;
     }
-    return r.ReadTable(e.unwind.platform_data, nunwind) && r.Remaining() == 0;
+    if (!r.ReadTable(e.unwind.platform_data, nunwind)) return false;
+    // Format v5: callee summary and module-relative summary dependencies.
+    e.summary = AotCalleeSummary{};
+    e.summary_deps.clear();
+    e.summary_base = 0;
+    if (!r.ReadPod(e.summary.flags)) return false;
+    if (e.summary.Valid()) {
+        if (!r.ReadPod(e.summary.gpr_read) || !r.ReadPod(e.summary.gpr_written) ||
+            !r.ReadPod(e.summary.q_read) || !r.ReadPod(e.summary.q_written) ||
+            !r.ReadPod(e.summary.host_gpr_clobbered) || !r.ReadPod(e.summary.host_xmm_clobbered)) {
+            return false;
+        }
+    }
+    uint64_t ndeps = 0;
+    if (!r.ReadVar(ndeps) || ndeps > kMaxTableCount) return false;
+    e.summary_deps.resize(static_cast<size_t>(ndeps));
+    for (auto& [dep_off, dep_sum] : e.summary_deps) {
+        if (!r.ReadVar(dep_off) || !r.ReadPod(dep_sum.flags) ||
+            !r.ReadPod(dep_sum.gpr_read) || !r.ReadPod(dep_sum.gpr_written) ||
+            !r.ReadPod(dep_sum.q_read) || !r.ReadPod(dep_sum.q_written) ||
+            !r.ReadPod(dep_sum.host_gpr_clobbered) || !r.ReadPod(dep_sum.host_xmm_clobbered)) {
+            return false;
+        }
+    }
+    return r.Remaining() == 0;
 }
 
 
@@ -434,6 +481,7 @@ static bool EncodeModule(const AotCacheConfig& cfg, const AotModuleKey& key, siz
     hdr.abi_id = static_cast<uint16_t>(cfg.abi_id);
     hdr.host_isa_flags = cfg.host_isa_flags;
     hdr.ir_options = cfg.ir_options;
+    hdr.guest_cpu = cfg.guest_cpu;
     std::memcpy(hdr.build_id, key.build_id.data(), sizeof(hdr.build_id));
     hdr.nso_hash = key.nso_hash;
     hdr.entry_count = static_cast<uint32_t>(count);
@@ -526,7 +574,8 @@ static bool DecodeModule(Source& r, const AotCacheConfig& expected_cfg, const Ao
                         hdr.codegen_id == static_cast<uint16_t>(expected_cfg.codegen_id) &&
                         hdr.codegen_version == expected_cfg.codegen_version &&
                         hdr.abi_id == static_cast<uint16_t>(expected_cfg.abi_id) &&
-                        hdr.ir_options == expected_cfg.ir_options && hdr.build_hash == expected_cfg.build_hash &&
+                        hdr.ir_options == expected_cfg.ir_options &&
+                        hdr.guest_cpu == expected_cfg.guest_cpu && hdr.build_hash == expected_cfg.build_hash &&
                         std::memcmp(hdr.build_id, expected_key.build_id.data(), sizeof(hdr.build_id)) == 0 &&
                         hdr.nso_hash == expected_key.nso_hash;
     if (!cfg_ok) {

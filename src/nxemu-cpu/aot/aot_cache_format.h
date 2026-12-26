@@ -13,7 +13,7 @@
 namespace NxCpu::Aot {
 
 inline constexpr std::array<char, 8> kAotMagic = {'N', 'X', 'A', 'O', 'T', '0', '1', '\0'};
-inline constexpr uint32_t kAotFormatVersion = 4;  // 4: entries in compressed chunks, compact tables
+inline constexpr uint32_t kAotFormatVersion = 6;  // 6: the guest CPU in the header
 
 enum class HostArch : uint16_t {
     Unknown = 0,
@@ -55,7 +55,6 @@ enum IrOptionFlags : uint32_t {
     IrOptHwWriteTrack = 1u << 2,
     IrOptAapcsAbi = 1u << 3,
     IrOptHleMem = 1u << 4,
-    IrOptVerifiedAbi = 1u << 5,
     IrOptPreemptCheck = 1u << 6,
     IrOptFastmemTrap = 1u << 7,
     IrOptIntegerRegions = 1u << 8,
@@ -70,11 +69,9 @@ enum IrOptionFlags : uint32_t {
     IrOptGroupLeaves = 1u << 17,
     IrOptGroupImports = 1u << 18,
     IrOptLocalBranch = 1u << 19,
+    IrOptFloatTraps = 1u << 21,
+    IrOptLearnTargets = 1u << 20,
 };
-
-// The guest CPU's architecture features and virtual address width change the translated IR
-constexpr uint32_t IrOptArchFeaturesShift = 20;
-constexpr uint32_t IrOptVirtualAddressBitsShift = 25;
 
 struct AotCacheConfig {
     HostArch host_arch = HostArch::Unknown;
@@ -83,6 +80,7 @@ struct AotCacheConfig {
     uint16_t codegen_version = 1;
     AbiId abi_id = AbiId::OwnStrict;
     uint32_t ir_options = IrOptFmaFusion;
+    uint32_t guest_cpu = 0;  // GuestCpuFeatures::ToCacheId: they change the translated IR
     // Hash of the emulator build that generated the code. Native code depends on guest state offsets
     // and helper ABIs that codegen_version, bumped by hand, can miss: another build never loads it.
     uint64_t build_hash = 0;
@@ -90,7 +88,7 @@ struct AotCacheConfig {
     bool operator==(const AotCacheConfig& o) const {
         return host_arch == o.host_arch && host_isa_flags == o.host_isa_flags && codegen_id == o.codegen_id &&
                codegen_version == o.codegen_version && abi_id == o.abi_id && ir_options == o.ir_options &&
-               build_hash == o.build_hash;
+               guest_cpu == o.guest_cpu && build_hash == o.build_hash;
     }
     bool operator!=(const AotCacheConfig& o) const { return !(*this == o); }
 };
@@ -119,6 +117,7 @@ struct AotCodeRange {
 enum class SlotKind : uint16_t {
     DirectCall = 0,
     TailCall = 1,
+    TargetCell = 2,  // what an indirect call or jump reached last: target_module_offset is its own address
 };
 
 struct AotSlot {
@@ -206,6 +205,35 @@ struct AotUnwindInfo {
     }
 };
 
+struct AotCalleeSummary {
+    uint32_t gpr_read = ~0u;
+    uint32_t gpr_written = ~0u;
+    uint32_t q_read = ~0u;
+    uint32_t q_written = ~0u;
+    uint16_t host_gpr_clobbered = 0xFFFFu;
+    uint16_t host_xmm_clobbered = 0xFFFFu;
+    uint8_t flags = 0;  // bit 0: valid, bit 1: no_fault_no_halt
+
+    static constexpr uint8_t kValid = 1u << 0;
+    static constexpr uint8_t kNoFault = 1u << 1;
+    static constexpr uint8_t kHotPgo = 1u << 2;
+
+    bool Valid() const noexcept { return (flags & kValid) != 0; }
+    bool NoFault() const noexcept { return (flags & kNoFault) != 0; }
+    bool HotPgo() const noexcept { return (flags & kHotPgo) != 0; }
+    // True if a callee with `*this` summary satisfies all assumptions made under `assumed`.
+    bool Preserves(const AotCalleeSummary& assumed) const noexcept {
+        if (!assumed.Valid()) return true;
+        if (!Valid()) return false;
+        if (assumed.NoFault() && !NoFault()) return false;
+        return (gpr_read & ~assumed.gpr_read) == 0 && (gpr_written & ~assumed.gpr_written) == 0 &&
+               (q_read & ~assumed.q_read) == 0 && (q_written & ~assumed.q_written) == 0 &&
+               (host_gpr_clobbered & ~assumed.host_gpr_clobbered) == 0 &&
+               (host_xmm_clobbered & ~assumed.host_xmm_clobbered) == 0;
+    }
+    bool operator==(const AotCalleeSummary& o) const = default;
+};
+
 struct AotEntry {
     uint64_t module_offset = 0;  // entry PC relative to module base
     uint32_t entry_offset = 0;   // standard entry point inside `code`
@@ -226,6 +254,11 @@ struct AotEntry {
     const uint8_t* placed_code = nullptr;
     uint32_t placed_code_size = 0;
     uint64_t code_hash = 0;
+    // Inter-procedural callee summary & intra-module dependencies (persisted in format v5).
+    AotCalleeSummary summary;
+    std::vector<std::pair<uint64_t, AotCalleeSummary>> summary_deps;
+    std::vector<uint64_t> missing_summary_callees;
+    uint64_t summary_base = 0;  // runtime module base used to encode summary_deps as module-relative offsets
 
     uint32_t CodeSize() const noexcept {
         return !code.empty() ? static_cast<uint32_t>(code.size()) : placed_code_size;
@@ -244,7 +277,7 @@ struct AotEntry {
                CodeSize() == o.CodeSize() && code_hash == o.code_hash &&
                guest_ranges == o.guest_ranges && slots == o.slots && relocations == o.relocations &&
                trap_sites == o.trap_sites && resume_sites == o.resume_sites && exit_sites == o.exit_sites &&
-               unwind == o.unwind;
+               unwind == o.unwind && summary == o.summary && summary_deps == o.summary_deps;
     }
 
     bool operator==(const AotEntry& o) const {

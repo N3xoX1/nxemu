@@ -49,6 +49,10 @@ struct TranslationOptions {
     /// becomes an A64SideExit instruction, so the backend must support it.
     bool side_exits = false;
 
+    /// The atomics of FEAT_LSE become an exclusive load and store that starts again when the store fails,
+    /// for a backend without the A64AtomicMemory and A64CompareAndSwapMemory instructions.
+    bool atomics_as_exclusives = false;
+
     ArchFeature arch_features = no_arch_features;
 
     u8 virtual_address_bits = 48;

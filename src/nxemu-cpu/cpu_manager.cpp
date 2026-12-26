@@ -171,18 +171,7 @@ ICpuCore * CpuInterface::CreateCpuCore(ICoreSystem & system, bool is64Bit, bool 
             std::lock_guard lock(m_aot_mutex);
             if (!m_aot_tier || m_aot_tier->IsShutdown())
             {
-                NxCpu::Aot::AotCompilerOptions comp_opts = IsAotRecompEnabled()
-                                                               ? NxCpu::Aot::AotCompilerOptions::Recomp()
-                                                               : NxCpu::Aot::AotCompilerOptions::Strict();
-                comp_opts.inline_leaves = true;
-                comp_opts.group_leaves = true;
-                comp_opts.call_liveness = true;
-                comp_opts.preempt_check = true;
-                comp_opts.local_branch = true;
-                comp_opts.join_suffixes = true;
-                comp_opts.resume_entries = true;
-                comp_opts.run_until_exit = true;
-                comp_opts.fastmem_traps = true;
+                NxCpu::Aot::AotCompilerOptions comp_opts = NxCpu::Aot::AotCompilerOptions::Production(IsAotRecompEnabled());
                 comp_opts.fast_nan = !cpuSettings.cpu_debug_mode &&
                                      cpuSettings.cpu_accuracy == CpuAccuracy::Unsafe &&
                                      cpuSettings.cpuopt_unsafe_inaccurate_nan;
@@ -207,9 +196,7 @@ ICpuCore * CpuInterface::CreateCpuCore(ICoreSystem & system, bool is64Bit, bool 
                 tier_opts.max_tracked = threshold("NXEMU_AOT_MAX_TRACKED", 262144);
                 tier_opts.chain_threshold = threshold("NXEMU_AOT_CHAIN_THRESHOLD", 2);
                 tier_opts.cache_dir = AotCacheDir();
-                tier_opts.cache_config = NxCpu::Aot::MakeDefaultHostConfig(
-                    NxCpu::Aot::CodegenId::OwnSsaV1, 50, comp_opts.ToAbiId(), comp_opts.ToIrOptionFlags());
-                tier_opts.cache_config.ir_options |= NxCpu::Aot::IrOptShareRegions;
+                tier_opts.cache_config = comp_opts.ToCacheConfig();
                 tier_opts.cache_config.build_hash = AotBuildHash();
                 IMemory & mem = process.GetMemory();
                 NxCpu::Aot::AotCompiler compiler(comp_opts);
@@ -235,7 +222,8 @@ ICpuCore * CpuInterface::CreateCpuCore(ICoreSystem & system, bool is64Bit, bool 
                     NxCpu::Aot::AotModuleKey key;
                     key.build_id = mod.build_id;
                     key.nso_hash = mod.nso_hash;
-                    (void)m_aot_tier->RegisterModule(mod.code_base, mod.code_size, key, mod.targets);
+                    (void)m_aot_tier->RegisterModule(mod.code_base, mod.code_size, key, mod.targets,
+                                                     &mod != &m_pending_aot_modules.back());
                 }
                 m_pending_aot_modules.clear();
                 if (m_title_id != 0)

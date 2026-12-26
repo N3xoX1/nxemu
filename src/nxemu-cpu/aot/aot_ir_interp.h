@@ -12,8 +12,13 @@
 #include <cstring>
 #include <limits>
 #include <type_traits>
+#include <utility>
 #include <vector>
+#ifdef _MSC_VER
+#include <intrin.h>
+#endif
 
+#include "aot_flag_chain.h"
 #include "dynarmic/ir/opcodes.h"
 
 namespace NxCpu::Aot::IrInterp {
@@ -32,14 +37,43 @@ struct Window {
 };
 
 struct State {
+    struct MemTrace {
+        u64 addr = 0;
+        u8 size = 0;
+        bool is_excl = false;
+    };
+    struct RoAccess {
+        u64 addr = 0;
+        u64 val = 0;
+        u8 size = 0;
+    };
     u64 x[31]{};
     u64 sp = 0;
     u32 nzcv = 0;  // ARM layout: N 31, Z 30, C 29, V 28
     u64 v[32][2]{};
+    u64 tpidr = 0;
+    u64 tpidrro = 0;
+    u64 excl_addr = ~0ull;
+    u64 excl_val = 0;
+    bool excl_valid = false;
     std::vector<Window> mem;
     bool enforce_memcpy_bounds = true;
     bool (*ro_read)(void*, u64, void*, size_t) = nullptr;
     void* ro_ctx = nullptr;
+    bool stop_on_call_or_svc = false;
+    bool hit_call = false;
+    bool hit_svc = false;
+    bool trace_mem = false;
+    bool read_tpidr = false;
+    bool read_tpidrro = false;
+    u32 x_written = 0;    // general registers the run has set
+    u32 x_arguments = 0;  // and those it read before setting them
+    std::vector<MemTrace> mem_reads;
+    std::vector<MemTrace> mem_writes;
+    bool trace_ro = false;
+    u64 unknown_ro64_sentinel = 0;
+    std::vector<RoAccess> ro_accesses;
+    std::vector<std::pair<u64, u64>> ro_overrides;
     u64 return_target = 0;
     // Accumulate both outcomes of each conditional across all samples. Keep
     // scratch capacity between runs, including the hundreds of short tails.
@@ -134,21 +168,7 @@ namespace Detail {
 using Op = Dynarmic::IR::Opcode;
 constexpr u16 O(Op o) { return static_cast<u16>(o); }
 
-inline bool CondHolds(u32 cond, u32 nzcv) {
-    const bool n = (nzcv >> 31) & 1, z = (nzcv >> 30) & 1, c = (nzcv >> 29) & 1, v = (nzcv >> 28) & 1;
-    bool r = false;
-    switch (cond >> 1) {
-    case 0: r = z; break;
-    case 1: r = c; break;
-    case 2: r = n; break;
-    case 3: r = v; break;
-    case 4: r = c && !z; break;
-    case 5: r = n == v; break;
-    case 6: r = !z && n == v; break;
-    default: return true;  // AL, NV
-    }
-    return (cond & 1) ? !r : r;
-}
+inline bool CondHolds(u32 cond, u32 nzcv) { return Internal::ConditionHolds(cond, nzcv); }
 
 inline u32 ArithFlags(u64 a, u64 b, u64 carry, bool is64) {
     if (is64) {
@@ -186,6 +206,22 @@ bool Run(const FunctionIR& fn, State& st, u64 max_steps) {
     hi.assign(fn.insts.size(), 0);
     flags.assign(fn.insts.size(), 0);
     st.coverage.resize(fn.blocks.size(), 0);
+    st.excl_addr = ~0ull;
+    st.excl_val = 0;
+    st.excl_valid = false;
+    st.hit_call = false;
+    st.hit_svc = false;
+    st.read_tpidr = false;
+    st.read_tpidrro = false;
+    st.x_written = 0;
+    st.x_arguments = 0;
+    if (st.trace_mem) {
+        st.mem_reads.clear();
+        st.mem_writes.clear();
+    }
+    if (st.trace_ro) {
+        st.ro_accesses.clear();
+    }
     const u64 dst = st.x[0], src = st.x[1], len = st.x[2];
     const auto arg = [&](const auto& i, int k) -> u64 { return i.args[k].kind == 1 ? val[i.args[k].ref] : i.args[k].imm; };
     st.successors.resize(2 * fn.blocks.size(), -1);
@@ -223,12 +259,23 @@ bool Run(const FunctionIR& fn, State& st, u64 max_steps) {
             const typename decltype(fn.insts)::value_type& i = fn.insts[k];
             u64 r = 0;
             switch (static_cast<Op>(i.opcode)) {
-            case Op::Void: case Op::A64SetPC: case Op::PushRSB: case Op::A64SetCheckBit: break;
+            case Op::Void: case Op::A64SetPC: case Op::PushRSB: case Op::A64SetCheckBit:
+            case Op::A64DataMemoryBarrier: case Op::A64DataSynchronizationBarrier: break;
+            case Op::A64CallSupervisor:
+                if (st.stop_on_call_or_svc) st.hit_svc = true;
+                return false;
+            case Op::A64GetTPIDR: st.read_tpidr = true; r = st.tpidr; break;
+            case Op::A64GetTPIDRRO: st.read_tpidrro = true; r = st.tpidrro; break;
+            case Op::A64ClearExclusive: st.excl_valid = false; st.excl_addr = ~0ull; break;
             case Op::Identity: r = arg(i, 0); hi[k] = i.args[0].kind == 1 ? hi[i.args[0].ref] : 0; flags[k] = i.args[0].kind == 1 ? flags[i.args[0].ref] : 0; break;
-            case Op::A64GetX: r = st.x[i.args[0].imm]; break;
-            case Op::A64GetW: r = u32(st.x[i.args[0].imm]); break;
-            case Op::A64SetX: st.x[i.args[0].imm] = arg(i, 1); break;
-            case Op::A64SetW: st.x[i.args[0].imm] = u32(arg(i, 1)); break;
+            case Op::A64GetX: case Op::A64GetW:
+                st.x_arguments |= (u32{1} << i.args[0].imm) & ~st.x_written;
+                r = static_cast<Op>(i.opcode) == Op::A64GetX ? st.x[i.args[0].imm] : u64{u32(st.x[i.args[0].imm])};
+                break;
+            case Op::A64SetX: case Op::A64SetW:
+                st.x_written |= u32{1} << i.args[0].imm;
+                st.x[i.args[0].imm] = static_cast<Op>(i.opcode) == Op::A64SetX ? arg(i, 1) : u64{u32(arg(i, 1))};
+                break;
             case Op::A64GetSP: r = st.sp; break;
             case Op::A64SetSP: st.sp = arg(i, 0); break;
             case Op::A64GetQ: {
@@ -321,6 +368,58 @@ bool Run(const FunctionIR& fn, State& st, u64 max_steps) {
             case Op::AndNot64: r = arg(i, 0) & ~arg(i, 1); flags[k] = LogicFlags(r, true); break;
             case Op::Mul32: r = u32(arg(i, 0) * arg(i, 1)); break;
             case Op::Mul64: r = arg(i, 0) * arg(i, 1); break;
+            case Op::SignedMultiplyHigh64: {
+                const std::int64_t a = static_cast<std::int64_t>(arg(i, 0));
+                const std::int64_t b = static_cast<std::int64_t>(arg(i, 1));
+#ifdef _MSC_VER
+                std::int64_t high = 0;
+                (void)_mul128(a, b, &high);
+                r = static_cast<u64>(high);
+#else
+                r = static_cast<u64>((static_cast<__int128>(a) * static_cast<__int128>(b)) >> 64);
+#endif
+                break;
+            }
+            case Op::UnsignedMultiplyHigh64: {
+                const u64 a = arg(i, 0);
+                const u64 b = arg(i, 1);
+#ifdef _MSC_VER
+                u64 high = 0;
+                (void)_umul128(a, b, &high);
+                r = high;
+#else
+                r = static_cast<u64>((static_cast<unsigned __int128>(a) * static_cast<unsigned __int128>(b)) >> 64);
+#endif
+                break;
+            }
+            case Op::SignedDiv32: {
+                const std::int32_t a = static_cast<std::int32_t>(u32(arg(i, 0)));
+                const std::int32_t b = static_cast<std::int32_t>(u32(arg(i, 1)));
+                if (b == 0) r = 0;
+                else if (a == std::numeric_limits<std::int32_t>::min() && b == -1) r = u32(a);
+                else r = u32(a / b);
+                break;
+            }
+            case Op::UnsignedDiv32: {
+                const u32 a = u32(arg(i, 0));
+                const u32 b = u32(arg(i, 1));
+                r = b == 0 ? 0 : (a / b);
+                break;
+            }
+            case Op::SignedDiv64: {
+                const std::int64_t a = static_cast<std::int64_t>(arg(i, 0));
+                const std::int64_t b = static_cast<std::int64_t>(arg(i, 1));
+                if (b == 0) r = 0;
+                else if (a == std::numeric_limits<std::int64_t>::min() && b == -1) r = static_cast<u64>(a);
+                else r = static_cast<u64>(a / b);
+                break;
+            }
+            case Op::UnsignedDiv64: {
+                const u64 a = arg(i, 0);
+                const u64 b = arg(i, 1);
+                r = b == 0 ? 0 : (a / b);
+                break;
+            }
             case Op::Or32: r = u32(arg(i, 0) | arg(i, 1)); break;
             case Op::Or64: r = arg(i, 0) | arg(i, 1); break;
             case Op::Eor32: r = u32(arg(i, 0) ^ arg(i, 1)); break;
@@ -339,6 +438,10 @@ bool Run(const FunctionIR& fn, State& st, u64 max_steps) {
             case Op::LogicalShiftLeftMasked64: r = arg(i, 0) << (arg(i, 1) & 63); break;
             case Op::LogicalShiftRightMasked32: r = u32(arg(i, 0)) >> (arg(i, 1) & 31); break;
             case Op::LogicalShiftRightMasked64: r = arg(i, 0) >> (arg(i, 1) & 63); break;
+            case Op::ArithmeticShiftRightMasked32: r = u32(static_cast<std::int32_t>(u32(arg(i, 0))) >> (arg(i, 1) & 31)); break;
+            case Op::ArithmeticShiftRightMasked64: r = u64(static_cast<std::int64_t>(arg(i, 0)) >> (arg(i, 1) & 63)); break;
+            case Op::RotateRightMasked32: { const u32 s = u32(arg(i, 1)) & 31; const u32 a = u32(arg(i, 0)); r = s ? u32((a >> s) | (a << (32 - s))) : a; break; }
+            case Op::RotateRightMasked64: { const u32 s = u32(arg(i, 1)) & 63; const u64 a = arg(i, 0); r = s ? (a >> s) | (a << (64 - s)) : a; break; }
             case Op::LeastSignificantWord: r = u32(arg(i, 0)); break;
             case Op::LeastSignificantHalf: r = u16(arg(i, 0)); break;
             case Op::LeastSignificantByte: r = u8(arg(i, 0)); break;
@@ -364,16 +467,85 @@ bool Run(const FunctionIR& fn, State& st, u64 max_steps) {
                 const u64 addr = arg(i, 1);
                 const u8* p = win(addr, n, false);
                 if (p) {
+                    if (st.trace_mem) st.mem_reads.push_back({addr, static_cast<u8>(n), false});
                     std::memcpy(&r, p, n > 8 ? 8 : n);
                     if (n == 16) std::memcpy(&hi[k], p + 8, 8);
-                } else if (st.ro_read) {
-                    u8 tmp[16]{};
-                    if (!st.ro_read(st.ro_ctx, addr, tmp, static_cast<size_t>(n))) return false;
-                    std::memcpy(&r, tmp, n > 8 ? 8 : n);
-                    if (n == 16) std::memcpy(&hi[k], tmp + 8, 8);
                 } else {
-                    return false;
+                    bool resolved = false;
+                    if (n <= 8 && !st.ro_overrides.empty()) {
+                        for (const auto& [oa, ov] : st.ro_overrides) {
+                            if (oa == addr) {
+                                r = (n == 8) ? ov : (ov & ((u64{1} << (n * 8)) - 1u));
+                                resolved = true;
+                                break;
+                            }
+                        }
+                    }
+                    if (!resolved && st.ro_read) {
+                        u8 tmp[16]{};
+                        if (st.ro_read(st.ro_ctx, addr, tmp, static_cast<size_t>(n))) {
+                            std::memcpy(&r, tmp, n > 8 ? 8 : n);
+                            if (n == 16) std::memcpy(&hi[k], tmp + 8, 8);
+                            resolved = true;
+                        }
+                    }
+                    if (!resolved && n == 8 && st.unknown_ro64_sentinel != 0) {
+                        r = st.unknown_ro64_sentinel;
+                        resolved = true;
+                    }
+                    if (!resolved) {
+                        return false;
+                    }
+                    if (st.trace_ro && st.ro_accesses.size() < 16) {
+                        bool seen_ro = false;
+                        for (const auto& ra : st.ro_accesses) {
+                            if (ra.addr == addr && ra.size == static_cast<u8>(n)) {
+                                seen_ro = true;
+                                break;
+                            }
+                        }
+                        if (!seen_ro) st.ro_accesses.push_back({addr, r, static_cast<u8>(n)});
+                    }
                 }
+                break;
+            }
+            case Op::A64ExclusiveReadMemory8: case Op::A64ExclusiveReadMemory16:
+            case Op::A64ExclusiveReadMemory32: case Op::A64ExclusiveReadMemory64: {
+                const u64 n = i.opcode == O(Op::A64ExclusiveReadMemory8) ? 1 : i.opcode == O(Op::A64ExclusiveReadMemory16) ? 2 : i.opcode == O(Op::A64ExclusiveReadMemory32) ? 4 : 8;
+                const u64 addr = arg(i, 1);
+                if (n > 1 && (addr & (n - 1)) != 0) return false;
+                const u8* p = win(addr, n, false);
+                if (!p) return false;
+                if (st.trace_mem) st.mem_reads.push_back({addr, static_cast<u8>(n), true});
+                std::memcpy(&r, p, static_cast<size_t>(n));
+                st.excl_addr = addr;
+                st.excl_val = r;
+                st.excl_valid = true;
+                break;
+            }
+            case Op::A64ExclusiveWriteMemory8: case Op::A64ExclusiveWriteMemory16:
+            case Op::A64ExclusiveWriteMemory32: case Op::A64ExclusiveWriteMemory64: {
+                const u64 n = i.opcode == O(Op::A64ExclusiveWriteMemory8) ? 1 : i.opcode == O(Op::A64ExclusiveWriteMemory16) ? 2 : i.opcode == O(Op::A64ExclusiveWriteMemory32) ? 4 : 8;
+                const u64 addr = arg(i, 1);
+                if (n > 1 && (addr & (n - 1)) != 0) return false;
+                u8* p = win(addr, n, true);
+                if (!p) return false;
+                const u64 v = arg(i, 2);
+                u64 cur = 0;
+                std::memcpy(&cur, p, static_cast<size_t>(n));
+                const u64 mask = (n == 8) ? ~u64{0} : ((u64{1} << (n * 8)) - 1u);
+                const bool paired = (i.args[0].kind == 1);
+                const bool ok_excl = paired ? (cur == (arg(i, 0) & mask))
+                                            : (st.excl_valid && st.excl_addr == addr && cur == (st.excl_val & mask));
+                if (ok_excl) {
+                    if (st.trace_mem) st.mem_writes.push_back({addr, static_cast<u8>(n), true});
+                    std::memcpy(p, &v, static_cast<size_t>(n));
+                    r = 0;  // STLXR success
+                } else {
+                    r = 1;  // STLXR failure
+                }
+                st.excl_valid = false;
+                st.excl_addr = ~0ull;
                 break;
             }
             case Op::ByteReverseHalf: {
@@ -588,8 +760,10 @@ bool Run(const FunctionIR& fn, State& st, u64 max_steps) {
             }
             case Op::A64WriteMemory8: case Op::A64WriteMemory16: case Op::A64WriteMemory32: case Op::A64WriteMemory64: case Op::A64WriteMemory128: {
                 const u64 n = i.opcode == O(Op::A64WriteMemory8) ? 1 : i.opcode == O(Op::A64WriteMemory16) ? 2 : i.opcode == O(Op::A64WriteMemory32) ? 4 : i.opcode == O(Op::A64WriteMemory64) ? 8 : 16;
-                u8* p = win(arg(i, 1), n, true);
+                const u64 addr = arg(i, 1);
+                u8* p = win(addr, n, true);
                 if (!p) return false;
+                if (st.trace_mem) st.mem_writes.push_back({addr, static_cast<u8>(n), false});
                 const u64 v = arg(i, 2);
                 std::memcpy(p, &v, n > 8 ? 8 : n);
                 if (n == 16) {
@@ -633,6 +807,11 @@ bool Run(const FunctionIR& fn, State& st, u64 max_steps) {
             st.return_target = t.args[0].kind == 1 ? val[t.args[0].ref] : t.args[0].imm;
             return true;
         }
+        case BlockKindT::Call:
+        case BlockKindT::CallIndirect:
+        case BlockKindT::TailCall:
+            if (st.stop_on_call_or_svc) st.hit_call = true;
+            return false;
         default:
             return false;
         }
@@ -752,7 +931,7 @@ bool BehavesAsMemcpy(const FunctionIR& fn, bool* out_is_memmove = nullptr) {
 template <typename FunctionIR, typename BlockKindT>
 bool BehavesAsMemset(const FunctionIR& fn) {
     static const u64 lens[] = {0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 12, 15, 16, 17, 23, 24, 31, 32, 33, 47, 48, 49, 63, 64, 65,
-                               96, 127, 128, 129, 255, 256, 257, 513, 1025};
+                               96, 127, 128, 129, 160, 255, 256, 257, 513, 1025};
     static const u64 dst_offs[] = {0, 1, 3, 7, 15};
     static const u64 vals[] = {0x00, 0x5A, 0xFF, 0x123456A5ull};
     constexpr u64 kDst = 0x20000000, kGuard = 64, kMax = 1025 + 64;
@@ -1569,6 +1748,397 @@ bool BehavesAsLz4Decompress(const FunctionIR& fn, RoReader ro = {}) {
         if (!tested) return false;
     }
     return true;
+}
+
+struct OsMutexInfo {
+    bool use_tpidrro = true;
+    std::int32_t tls_off = 0;
+    std::int32_t handle_off = 0;
+    std::int32_t mutex_off = 0;
+};
+
+struct OsClockInfo {
+    bool ticks_in_x1 = false;
+    u8 num_got_checks = 0;
+    struct GotCheck {
+        u64 addr = 0;
+        u64 expected = 0;
+    };
+    GotCheck got_checks[4]{};
+};
+
+namespace Detail {
+
+inline std::int64_t RefTicksToNs(std::int64_t ticks) {
+    constexpr std::int64_t kMaxTicks = 0x0275254609ABE000LL;
+    if (ticks > kMaxTicks) return std::numeric_limits<std::int64_t>::max();
+    if (ticks < -kMaxTicks) return std::numeric_limits<std::int64_t>::min();
+    const std::int64_t sec = ticks / 19200000LL;
+    const std::int64_t rem = ticks % 19200000LL;
+    return sec * 1000000000LL + (rem * 1000000000LL) / 19200000LL;
+}
+
+template <typename FunctionIR, typename BlockKindT>
+bool ProbeOsMutex(const FunctionIR& fn, bool is_unlock, OsMutexInfo& out) {
+    constexpr u64 kTls = 0x10000000ull, kTlsSize = 0x2000ull;
+    constexpr u64 kThread = 0x18000000ull, kThreadSize = 0x2000ull;
+    constexpr u64 kMutex = 0x20000000ull, kMutexSize = 0x200ull, kMutexBias = 0x40ull;
+    constexpr u64 kStack = 0x2FFFF000ull, kStackSize = 0x1000ull;
+    constexpr u32 kTid1 = 0x00012345u;
+    constexpr u32 kTid2 = 0x0009ABCDu;
+    constexpr u32 kTidHi = 0x80004321u;
+
+    State st;
+    st.enforce_memcpy_bounds = false;
+    st.stop_on_call_or_svc = true;
+    st.mem.push_back(Window{kTls, std::vector<u8>(kTlsSize), false});
+    st.mem.push_back(Window{kThread, std::vector<u8>(kThreadSize), false});
+    st.mem.push_back(Window{kMutex, std::vector<u8>(kMutexSize), true});
+    st.mem.push_back(Window{kStack, std::vector<u8>(kStackSize), true});
+
+    // Step 1: Discovery probe to extract (use_tpidrro, tls_off, handle_off, mutex_off).
+    for (size_t off = 0; off < kTlsSize; off += 8) {
+        std::memcpy(st.mem[0].bytes.data() + off, &kThread, 8);
+    }
+    for (size_t off = 0; off < kThreadSize; off += 4) {
+        std::memcpy(st.mem[1].bytes.data() + off, &kTid1, 4);
+    }
+    if (is_unlock) {
+        for (size_t off = 0; off < kMutexSize; off += 4) {
+            std::memcpy(st.mem[2].bytes.data() + off, &kTid1, 4);
+        }
+    } else {
+        std::fill(st.mem[2].bytes.begin(), st.mem[2].bytes.end(), u8{0});
+    }
+    Detail::InitCalleeSaved(st);
+    st.tpidrro = kTls;
+    st.tpidr = kTls;
+    st.x[0] = kMutex + kMutexBias;
+    st.trace_mem = true;
+    if (!Run<FunctionIR, BlockKindT>(fn, st, 2000) || !Detail::CheckCalleeSaved(st)) {
+        return false;
+    }
+    if (st.read_tpidrro == st.read_tpidr) return false;  // must use exactly one of TPIDRRO/TPIDR
+    const bool use_tpidrro = st.read_tpidrro;
+
+    std::int32_t tls_off = -1, handle_off = -1;
+    u64 mutex_addr = ~0ull;
+    bool saw_excl_read = false;
+    for (const auto& r : st.mem_reads) {
+        if (r.addr >= kStack && r.addr < kStack + kStackSize) continue;
+        if (r.addr >= kTls && r.addr + r.size <= kTls + kTlsSize) {
+            if (r.size != 8 || tls_off >= 0) return false;
+            tls_off = static_cast<std::int32_t>(r.addr - kTls);
+        } else if (r.addr >= kThread && r.addr + r.size <= kThread + kThreadSize) {
+            if (r.size != 4 || handle_off >= 0) return false;
+            handle_off = static_cast<std::int32_t>(r.addr - kThread);
+        } else if (r.addr >= kMutex && r.addr + r.size <= kMutex + kMutexSize) {
+            if (r.size != 4) return false;
+            if (mutex_addr != ~0ull && mutex_addr != r.addr) return false;
+            mutex_addr = r.addr;
+            if (r.is_excl) saw_excl_read = true;
+        } else {
+            return false;
+        }
+    }
+    if (tls_off < 0 || handle_off < 0 || mutex_addr == ~0ull || !saw_excl_read) return false;
+
+    int mutex_writes = 0;
+    for (const auto& w : st.mem_writes) {
+        if (w.addr >= kStack && w.addr < kStack + kStackSize) continue;
+        if (w.addr != mutex_addr || w.size != 4 || !w.is_excl) return false;
+        ++mutex_writes;
+    }
+    if (mutex_writes != 1) return false;
+    const std::int64_t moff = static_cast<std::int64_t>(mutex_addr) - static_cast<std::int64_t>(kMutex + kMutexBias);
+    if (moff < -64 || moff > 256 || (moff & 3) != 0) return false;
+
+    // Step 2: Semantic verification with poisoned surrounding memory and opposite TPIDR.
+    st.trace_mem = false;
+    const auto run_case = [&](u32 tid, u32 initial_word, u64 seed_var, u32& final_word, bool& ok_ret) -> bool {
+        std::fill(st.mem[0].bytes.begin(), st.mem[0].bytes.end(), u8{0xDD});
+        std::fill(st.mem[1].bytes.begin(), st.mem[1].bytes.end(), u8{0xCC});
+        std::fill(st.mem[2].bytes.begin(), st.mem[2].bytes.end(), u8{0xA5});
+        std::memcpy(st.mem[0].bytes.data() + tls_off, &kThread, 8);
+        std::memcpy(st.mem[1].bytes.data() + handle_off, &tid, 4);
+        const size_t mpos = static_cast<size_t>(kMutexBias + moff);
+        std::memcpy(st.mem[2].bytes.data() + mpos, &initial_word, 4);
+        const std::vector<u8> snap = st.mem[2].bytes;
+
+        Detail::InitCalleeSaved(st);
+        st.tpidrro = use_tpidrro ? kTls : 0xBAD00000ull;
+        st.tpidr = use_tpidrro ? 0xBAD00000ull : kTls;
+        st.x[0] = kMutex + kMutexBias;
+        for (int r = 1; r < 19; ++r) st.x[r] ^= seed_var * static_cast<u64>(r + 3);
+        ok_ret = Run<FunctionIR, BlockKindT>(fn, st, 2000);
+        // The replacement returns no value and knows only x0: a function which returns one (a lock
+        // reporting success) or looks at another argument (a flag, a timeout) is not this one.
+        if (ok_ret && (st.x[0] != kMutex + kMutexBias || (st.x_arguments & 0x7FFFEu) != 0)) return false;
+        std::memcpy(&final_word, st.mem[2].bytes.data() + mpos, 4);
+        // Verify no byte outside the 4-byte mutex word was touched.
+        for (size_t k = 0; k < kMutexSize; ++k) {
+            if (k >= mpos && k < mpos + 4) continue;
+            if (st.mem[2].bytes[k] != snap[k]) return false;
+        }
+        return true;
+    };
+
+    u32 out_w = 0;
+    bool ok_ret = false;
+    if (!is_unlock) {
+        // Fast path: 0 -> tid
+        if (!run_case(kTid1, 0u, 1u, out_w, ok_ret) || !ok_ret || !Detail::CheckCalleeSaved(st) || out_w != kTid1) return false;
+        if (!run_case(kTid2, 0u, 2u, out_w, ok_ret) || !ok_ret || !Detail::CheckCalleeSaved(st) || out_w != kTid2) return false;
+        if (!run_case(kTidHi, 0u, 3u, out_w, ok_ret) || !ok_ret || !Detail::CheckCalleeSaved(st) || out_w != kTidHi) return false;
+        // Contended cases must take the slow path (call/SVC), never silently overwrite or return.
+        if (!run_case(kTid1, 0x00055555u, 4u, out_w, ok_ret) || ok_ret || (!st.hit_call && !st.hit_svc)) return false;
+        if (!run_case(kTid1, 0x40055555u, 5u, out_w, ok_ret) || ok_ret || (!st.hit_call && !st.hit_svc)) return false;
+        // Self-owned mutex must also take the slow path (rejects recursive mutexes).
+        if (!run_case(kTid1, kTid1, 6u, out_w, ok_ret) || ok_ret || (!st.hit_call && !st.hit_svc)) return false;
+    } else {
+        // Fast path: tid -> 0
+        if (!run_case(kTid1, kTid1, 1u, out_w, ok_ret) || !ok_ret || !Detail::CheckCalleeSaved(st) || out_w != 0u) return false;
+        if (!run_case(kTid2, kTid2, 2u, out_w, ok_ret) || !ok_ret || !Detail::CheckCalleeSaved(st) || out_w != 0u) return false;
+        if (!run_case(kTidHi, kTidHi, 3u, out_w, ok_ret) || !ok_ret || !Detail::CheckCalleeSaved(st) || out_w != 0u) return false;
+        // Waiters bit (0x40000000) must take the slow path and not clear to 0.
+        if (!run_case(kTid1, kTid1 | 0x40000000u, 4u, out_w, ok_ret) || ok_ret || (!st.hit_call && !st.hit_svc) || out_w == 0u) return false;
+        // Foreign owner (bit 30 clear) or unlocked (0) must never overwrite the mutex word.
+        if (!run_case(kTid1, 0x00055555u, 5u, out_w, ok_ret) || out_w != 0x00055555u) return false;
+        if (ok_ret && !Detail::CheckCalleeSaved(st)) return false;
+        if (!run_case(kTid1, 0u, 6u, out_w, ok_ret) || out_w != 0u) return false;
+        if (ok_ret && !Detail::CheckCalleeSaved(st)) return false;
+    }
+
+    out.use_tpidrro = use_tpidrro;
+    out.tls_off = tls_off;
+    out.handle_off = handle_off;
+    out.mutex_off = static_cast<std::int32_t>(moff);
+    return true;
+}
+
+template <typename FunctionIR>
+void ExtractGotGuardHints(const FunctionIR& fn, std::vector<std::pair<u64, u64>>& out_hints) {
+    out_hints.clear();
+    const size_t ni = fn.insts.size();
+    std::vector<u64> cval(ni, 0);
+    std::vector<u8> is_const(ni, 0);
+    std::vector<u64> raddr(ni, 0);
+    for (const auto& b : fn.blocks) {
+        u64 x_cval[31]{};
+        u8 x_is_const[31]{};
+        u64 x_raddr[31]{};
+        const u32 end = b.first_inst + b.num_insts;
+        for (u32 k = b.first_inst; k < end; ++k) {
+            const auto& i = fn.insts[k];
+            const auto arg_const = [&](int idx, u64& v) -> bool {
+                if (i.args[idx].kind == 2) { v = i.args[idx].imm; return true; }
+                if (i.args[idx].kind == 1 && is_const[i.args[idx].ref]) { v = cval[i.args[idx].ref]; return true; }
+                return false;
+            };
+            const auto arg_raddr = [&](int idx) -> u64 {
+                return (i.args[idx].kind == 1) ? raddr[i.args[idx].ref] : 0ull;
+            };
+            const Op op = static_cast<Op>(i.opcode);
+            if (op == Op::Identity) {
+                u64 v = 0;
+                if (arg_const(0, v)) { cval[k] = v; is_const[k] = 1; }
+                raddr[k] = arg_raddr(0);
+            } else if (op == Op::A64GetX) {
+                const u64 r = i.args[0].imm;
+                if (r < 31) {
+                    if (x_is_const[r]) { cval[k] = x_cval[r]; is_const[k] = 1; }
+                    raddr[k] = x_raddr[r];
+                }
+            } else if (op == Op::A64SetX) {
+                const u64 r = i.args[0].imm;
+                if (r < 31) {
+                    u64 v = 0;
+                    if (arg_const(1, v)) { x_cval[r] = v; x_is_const[r] = 1; }
+                    else { x_is_const[r] = 0; }
+                    x_raddr[r] = arg_raddr(1);
+                }
+            } else if (op == Op::Add64 || op == Op::Or64) {
+                u64 a = 0, b_val = 0;
+                if (arg_const(0, a) && arg_const(1, b_val)) {
+                    cval[k] = (op == Op::Add64) ? (a + b_val) : (a | b_val);
+                    is_const[k] = 1;
+                }
+            } else if (op == Op::A64ReadMemory64) {
+                u64 addr = 0;
+                if (arg_const(1, addr) && addr != 0) {
+                    raddr[k] = addr;
+                }
+            } else if (op == Op::Sub64) {
+                const u64 ra0 = arg_raddr(0), ra1 = arg_raddr(1);
+                u64 exp = 0;
+                u64 gaddr = 0;
+                if (ra0 != 0 && arg_const(1, exp) && exp != 0) gaddr = ra0;
+                else if (ra1 != 0 && arg_const(0, exp) && exp != 0) gaddr = ra1;
+                if (gaddr != 0 && out_hints.size() < 8) {
+                    bool dup = false;
+                    for (const auto& h : out_hints) {
+                        if (h.first == gaddr) { dup = true; break; }
+                    }
+                    if (!dup) out_hints.push_back({gaddr, exp});
+                }
+            }
+        }
+    }
+}
+
+template <typename FunctionIR, typename BlockKindT>
+bool ProbeOsClock(const FunctionIR& fn, RoReader ro, bool is_seconds, OsClockInfo& out) {
+    constexpr u64 kArg = 0x20000000ull, kArgSize = 0x100ull, kArgBias = 0x40ull;
+    constexpr u64 kStack = 0x2FFFF000ull, kStackSize = 0x1000ull;
+
+    std::vector<std::pair<u64, u64>> got_hints;
+    ExtractGotGuardHints(fn, got_hints);
+
+    State st;
+    st.enforce_memcpy_bounds = false;
+    st.stop_on_call_or_svc = true;
+    st.ro_read = ro.read;
+    st.ro_ctx = ro.ctx;
+    st.ro_overrides = got_hints;
+    if (is_seconds) {
+        st.mem.push_back(Window{kArg, std::vector<u8>(kArgSize, u8{0xA5}), false});
+    }
+    st.mem.push_back(Window{kStack, std::vector<u8>(kStackSize), true});
+
+    const auto eval = [&](bool ticks_in_x1, std::int64_t ticks, u64 seed_var) -> bool {
+        st.unknown_ro64_sentinel = 0x60000000ull ^ (seed_var << 16);
+        Detail::InitCalleeSaved(st);
+        for (int r = 0; r < 19; ++r) st.x[r] ^= seed_var * static_cast<u64>(r + 5);
+        for (int q = 0; q < 8; ++q) {
+            st.v[q][0] ^= seed_var * static_cast<u64>(q + 7);
+            st.v[q][1] ^= seed_var * static_cast<u64>(q + 11);
+        }
+        if (is_seconds) {
+            std::fill(st.mem[0].bytes.begin(), st.mem[0].bytes.end(), u8{0xA5});
+            std::memcpy(st.mem[0].bytes.data() + kArgBias, &ticks, 8);
+            st.x[ticks_in_x1 ? 1 : 0] = kArg + kArgBias;
+        } else {
+            st.x[ticks_in_x1 ? 1 : 0] = static_cast<u64>(ticks);
+        }
+        if (!Run<FunctionIR, BlockKindT>(fn, st, 2000) || !Detail::CheckCalleeSaved(st)) return false;
+        const std::int64_t ns = RefTicksToNs(ticks);
+        if (is_seconds) {
+            const float expected = static_cast<float>(ns) / 1e9f;
+            const u32 bits = std::bit_cast<u32>(expected);
+            return st.v[0][0] == u64(bits) && st.v[0][1] == 0;
+        }
+        return st.x[0] == static_cast<u64>(ns);
+    };
+
+    // Fast single-sample screen for X1 vs X0 argument slot.
+    constexpr std::int64_t kProbe0 = 19200007LL;
+    bool ticks_in_x1 = true;
+    st.trace_ro = true;
+    if (!eval(true, kProbe0, 1u)) {
+        ticks_in_x1 = false;
+        st.ro_accesses.clear();
+        if (!eval(false, kProbe0, 1u)) {
+            return false;
+        }
+    }
+    st.trace_ro = false;
+    const std::vector<State::RoAccess> accesses = st.ro_accesses;
+
+    // Determine which RO/GOT reads are semantically decisive and must be guarded at runtime.
+    OsClockInfo info{};
+    info.ticks_in_x1 = ticks_in_x1;
+    for (const auto& ra : accesses) {
+        st.ro_overrides = got_hints;
+        bool replaced = false;
+        for (auto& ov : st.ro_overrides) {
+            if (ov.first == ra.addr) { ov.second = ra.val ^ 0x10000ull; replaced = true; break; }
+        }
+        if (!replaced) st.ro_overrides.push_back({ra.addr, ra.val ^ 0x10000ull});
+        const bool same1 = eval(ticks_in_x1, kProbe0, 2u);
+        for (auto& ov : st.ro_overrides) {
+            if (ov.first == ra.addr) { ov.second = 0ull; break; }
+        }
+        const bool same2 = eval(ticks_in_x1, kProbe0, 3u);
+        st.ro_overrides = got_hints;
+        if (same1 && same2) continue;  // dead on fast path (e.g. unused `this` pointer)
+        if (ra.size != 8 || info.num_got_checks >= 4) return false;
+        info.got_checks[info.num_got_checks++] = {ra.addr, ra.val};
+    }
+
+    // Verify exact arithmetic across signs, zero, remainders mod 12/19200000, and large values.
+    static const std::int64_t kSamples[] = {
+        0LL, 1LL, -1LL, 5LL, -5LL, 11LL, -11LL, 12LL, -12LL,
+        19199999LL, -19199999LL, 19200000LL, -19200000LL, 19200001LL, -19200001LL,
+        1234567890123LL, -9876543210987LL,
+        0x000F123456789ABCLL, -0x000F123456789ABCLL,
+        (std::int64_t{1} << 52) - 1, -(std::int64_t{1} << 52),
+    };
+    u64 seed_var = 10u;
+    for (std::int64_t ticks : kSamples) {
+        if (!eval(ticks_in_x1, ticks, seed_var++)) return false;
+    }
+
+    // Reject functions with an untested conditional branch on the fast path (other than
+    // GOT mismatch guards or out-of-range saturation branches).
+    st.coverage.clear();
+    for (std::int64_t ticks : kSamples) {
+        if (!eval(ticks_in_x1, ticks, seed_var++)) return false;
+    }
+    // Also exercise saturation bounds so standard ConvertToTimeSpan range checks cover both sides.
+    (void)eval(ticks_in_x1, 0x0275254609ABE001LL, seed_var++);
+    (void)eval(ticks_in_x1, -0x0275254609ABE001LL, seed_var++);
+    for (size_t bi = 0; bi < st.coverage.size(); ++bi) {
+        const u8 m = st.coverage[bi];
+        if (m == 0 || m == 3) continue;
+        const typename std::remove_cvref_t<decltype(fn.blocks)>::value_type& b = fn.blocks[bi];
+        const unsigned untaken = (m == 1) ? 1u : 0u;
+        // Find untaken successor and ensure it leads to a Call/CallIndirect/TailCall/Exit (e.g. GOT fallback).
+        int dst = -1;
+        for (size_t j = 0; j < fn.blocks.size(); ++j) {
+            if (fn.blocks[j].pc == b.succ[untaken]) { dst = static_cast<int>(j); break; }
+        }
+        bool is_call_fallback = false;
+        for (int hops = 0; hops < 3 && dst >= 0; ++hops) {
+            const BlockKindT bk = static_cast<BlockKindT>(fn.blocks[static_cast<size_t>(dst)].kind);
+            if (bk == BlockKindT::Call || bk == BlockKindT::CallIndirect ||
+                bk == BlockKindT::TailCall || bk == BlockKindT::Exit) {
+                is_call_fallback = true;
+                break;
+            }
+            if (bk != BlockKindT::Jump) break;
+            const u64 nxt_pc = fn.blocks[static_cast<size_t>(dst)].succ[0];
+            dst = -1;
+            for (size_t j = 0; j < fn.blocks.size(); ++j) {
+                if (fn.blocks[j].pc == nxt_pc) { dst = static_cast<int>(j); break; }
+            }
+        }
+        if (!is_call_fallback) return false;
+    }
+
+    out = info;
+    return true;
+}
+
+}  // namespace Detail
+
+template <typename FunctionIR, typename BlockKindT>
+bool BehavesAsOsMutexLock(const FunctionIR& fn, OsMutexInfo& out) {
+    return Detail::ProbeOsMutex<FunctionIR, BlockKindT>(fn, false, out);
+}
+
+template <typename FunctionIR, typename BlockKindT>
+bool BehavesAsOsMutexUnlock(const FunctionIR& fn, OsMutexInfo& out) {
+    return Detail::ProbeOsMutex<FunctionIR, BlockKindT>(fn, true, out);
+}
+
+template <typename FunctionIR, typename BlockKindT>
+bool BehavesAsOsTicksToNs(const FunctionIR& fn, RoReader ro, OsClockInfo& out) {
+    return Detail::ProbeOsClock<FunctionIR, BlockKindT>(fn, ro, false, out);
+}
+
+template <typename FunctionIR, typename BlockKindT>
+bool BehavesAsOsTickSeconds(const FunctionIR& fn, RoReader ro, OsClockInfo& out) {
+    return Detail::ProbeOsClock<FunctionIR, BlockKindT>(fn, ro, true, out);
 }
 
 }  // namespace NxCpu::Aot::IrInterp

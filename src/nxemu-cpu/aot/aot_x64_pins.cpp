@@ -4,21 +4,68 @@
 // Function-wide register pin selection (global/local GPR & XMM pins) and inter-block flag liveness.
 #if defined(_M_X64) || defined(__x86_64__)
 #include "aot_x64_internal.h"
+#include "aot_flag_chain.h"
 
 #include <bit>
 
 namespace NxCpu::Aot::Internal::X64 {
 
+// A branch on the flags that the SetNZCV `set` writes, when a conditional comparison gives them
+bool OwnCompiler::ReadBranchSteps(const BlockRec& b, u32 set, Fusion& f) const {
+    std::vector<FlagChain> chains;  // the last one first
+    u32 source = 0, cond = b.cond;
+    for (;;) {
+        const std::optional<FlagChain> chain = ReadFlagChain(fn, b.first_inst, set);
+        if (!chain) break;
+        if (chain->compare < b.first_inst || FusedCC(SrcOf(fn.insts[chain->compare]), cond) == kNone || chains.size() == 4) return false;
+        cond = chain->cond;
+        chains.push_back(*chain);
+        for (set = chain->select;; --set) {  // the flags before it
+            if (set == b.first_inst) return false;
+            const u16 o = fn.insts[set - 1].opcode;
+            if (o == O(Op::A64SetNZCVRaw) || o == O(Op::A64CallSupervisor) || o == O(Op::A64ExceptionRaised)) return false;
+            if (o == O(Op::A64SetNZCV)) break;
+        }
+        --set;
+    }
+    if (chains.empty() || fn.insts[set].args[0].kind != 1) return false;
+    source = fn.insts[set].args[0].ref;
+    if (fn.insts[source].opcode == O(Op::GetNZCVFromOp) && fn.insts[source].args[0].kind == 1) source = fn.insts[source].args[0].ref;
+    if (source < b.first_inst || FusedCC(SrcOf(fn.insts[source]), cond) == kNone) return false;
+    for (size_t k = chains.size(); k-- > 0;) {
+        BranchStep step;
+        step.at = k + 1 == chains.size() ? source : chains[k + 1].compare;
+        step.op = fn.insts[step.at];
+        if (k + 1 < chains.size()) std::copy_n(chains[k + 1].held, 2, step.op.args);
+        step.cond = chains[k].cond;
+        step.failed = chains[k].other;
+        for (size_t next = k; next-- > 0;) {
+            if (ConditionHolds(chains[next].cond, step.failed)) return false;  // back to a comparison
+            step.failed = chains[next].other;
+        }
+        f.steps.push_back(step);
+    }
+    f.term_src = static_cast<s32>(chains[0].compare);
+    f.term_op = fn.insts[chains[0].compare];
+    std::copy_n(chains[0].held, 2, f.term_op.args);
+    return true;
+}
+
 OwnCompiler::Fusion OwnCompiler::ScanFusion(const BlockRec& b) const {
     Fusion f;
     f.fused.assign(b.num_insts, 0);
     f.src.assign(b.num_insts, -1);
+    s64 set = -1;  // what wrote the current flags in this block
     s32 cur = -1;  // op instruction of the current flags, when re-emittable
+    std::optional<FlagChain> chain;  // it gives the flags under a condition only
+    const auto reads = [&](u32 cond) {
+        return cur >= 0 && FusedCC(SrcOf(fn.insts[cur]), cond) != kNone && (!chain || chain->SameResult(cond));
+    };
     const auto consumer = [&](u32 k, u32 cond) {
         if (cond >= 14) {
             return;
         }
-        if (cur >= 0 && FusedCC(SrcOf(fn.insts[cur]), cond) != kNone) {
+        if (reads(cond)) {
             f.fused[k] = 1;
             f.src[k] = cur;
         } else if (!f.writes) {
@@ -31,19 +78,23 @@ OwnCompiler::Fusion OwnCompiler::ScanFusion(const BlockRec& b) const {
         case Op::A64SetNZCV: {
             f.writes = true;
             cur = -1;
+            set = b.first_inst + k;
+            chain.reset();
             if (i.args[0].kind == 1) {
                 const InstRec& p = fn.insts[i.args[0].ref];
                 if (p.opcode == O(Op::GetNZCVFromOp) && SrcOf(fn.insts[p.args[0].ref]) != Src::None) {
                     cur = static_cast<s32>(p.args[0].ref);
                 } else if (p.opcode == O(Op::FPCompare32) || p.opcode == O(Op::FPCompare64)) {
                     cur = static_cast<s32>(i.args[0].ref);
+                } else if ((chain = ReadFlagChain(fn, b.first_inst, b.first_inst + k))) {
+                    cur = static_cast<s32>(chain->compare);
                 }
             }
             break;
         }
         case Op::A64SetNZCVRaw:
             f.writes = true;
-            cur = -1;
+            cur = set = -1;
             break;
         case Op::ConditionalSelect32: case Op::ConditionalSelect64: case Op::ConditionalSelectNZCV:
             consumer(k, static_cast<u32>(i.args[0].imm));
@@ -58,14 +109,122 @@ OwnCompiler::Fusion OwnCompiler::ScanFusion(const BlockRec& b) const {
         }
     }
     if (b.kind == static_cast<u32>(BlockKind::Cond) && b.cond < 14) {
-        if (cur >= 0 && FusedCC(SrcOf(fn.insts[cur]), b.cond) != kNone) {
+        if (set >= 0 && ReadBranchSteps(b, static_cast<u32>(set), f)) {
+            f.term_fused = true;
+        } else if (f.steps.clear(); reads(b.cond)) {
             f.term_fused = true;
             f.term_src = cur;
+            f.term_op = fn.insts[cur];
         } else if (!f.writes) {
             f.reads_before_write = true;
         }
     }
     return f;
+}
+
+// Registers a block needs besides the pinned ones: enough for each of its instructions, and for the
+// values alive at the same time when there is room
+// Number of registers to leave free, among three: each one more costs the guest register that would have
+// had it. `others` more hold guest registers used at least `worth` times.
+static int SpareRegisters(int least, int most, const std::array<int, 4>& spills, std::vector<int> scores, int others, int worth) {
+    std::sort(scores.begin(), scores.end(), std::greater<>());
+    int best = least, best_cost = INT32_MAX;
+    for (int spare = least; spare <= most; ++spare) {
+        int cost = spills[3 - (most - spare)], own = most - spare, more = others;
+        for (const int score : scores) {
+            if (own > 0) --own;
+            else if (more > 0 && score >= worth) --more;
+            else cost += score;
+        }
+        if (cost < best_cost) best = spare, best_cost = cost;
+    }
+    return best;
+}
+
+OwnCompiler::ScratchNeed OwnCompiler::NeedOf(const BlockRec& b) const {
+    ScratchNeed need;
+    const u32 base = b.first_inst, n = b.num_insts;
+    for (u32 k = 0; k < n; ++k) {
+        const InstRec& i = fn.insts[base + k];
+        const u16 o = i.opcode;
+        if (o == O(Op::CRC32ISO8) || o == O(Op::CRC32ISO16) || o == O(Op::CRC32ISO32) || o == O(Op::CRC32ISO64) ||
+            o == O(Op::A64ExclusiveWriteMemory8) || o == O(Op::A64ExclusiveWriteMemory16) ||
+            o == O(Op::A64ExclusiveWriteMemory32) || o == O(Op::A64ExclusiveWriteMemory64) ||
+            o == O(Op::A64ExclusiveWriteMemory128) || o == O(Op::A64ExclusiveReadMemory128) ||
+            ((o == O(Op::Add32) || o == O(Op::Add64) || o == O(Op::Sub32) || o == O(Op::Sub64)) &&
+             i.args[2].kind == 1)) {
+            need.gpr = 4;
+        }
+        if (o == O(Op::VectorTableLookup128) || o == O(Op::VectorTableLookup64) || o == O(Op::VectorReverseBits)) {
+            need.xmm = 7;
+        } else if (need.xmm < 6 &&
+                   (o == O(Op::FPVectorFromSignedFixed32) || o == O(Op::FPVectorFromUnsignedFixed32) ||
+                    o == O(Op::VectorArithmeticVShift32) || o == O(Op::VectorLogicalVShift32) ||
+                    o == O(Op::SHA256Hash) || o == O(Op::SHA256MessageSchedule0) ||
+                    o == O(Op::SHA256MessageSchedule1) ||
+                    (!opts.fast_nan &&
+                     (o == O(Op::FPMulAdd32) || o == O(Op::FPMulAdd64) ||
+                      o == O(Op::FPMulSub32) || o == O(Op::FPMulSub64) ||
+                      o == O(Op::FPVectorMulAdd32) || o == O(Op::FPVectorMulAdd64))))) {
+            need.xmm = 6;
+        } else if (need.xmm < 5 &&
+                   (o == O(Op::FPMin32) || o == O(Op::FPMin64) || o == O(Op::FPMax32) || o == O(Op::FPMax64) ||
+                    o == O(Op::FPMinNumeric32) || o == O(Op::FPMinNumeric64) ||
+                    o == O(Op::FPMaxNumeric32) || o == O(Op::FPMaxNumeric64) ||
+                    o == O(Op::FPVectorMin32) || o == O(Op::FPVectorMin64) ||
+                    o == O(Op::FPVectorMax32) || o == O(Op::FPVectorMax64) ||
+                    o == O(Op::FPVectorMinNumeric32) || o == O(Op::FPVectorMinNumeric64) ||
+                    o == O(Op::FPVectorMaxNumeric32) || o == O(Op::FPVectorMaxNumeric64) ||
+                    o == O(Op::FPVectorPairedAdd32) || o == O(Op::FPVectorPairedAdd64) ||
+                    o == O(Op::FPVectorPairedAddLower32) ||
+                    o == O(Op::FPVectorToSignedFixed32) || o == O(Op::FPVectorToUnsignedFixed32) ||
+                    o == O(Op::FPVectorRecipStepFused32) || o == O(Op::FPVectorRecipStepFused64) ||
+                    o == O(Op::FPVectorRSqrtStepFused32) || o == O(Op::FPVectorRSqrtStepFused64) ||
+                    o == O(Op::FPRecipStepFused32) || o == O(Op::FPRecipStepFused64) ||
+                    o == O(Op::FPRSqrtStepFused32) || o == O(Op::FPRSqrtStepFused64) ||
+                    o == O(Op::VectorPopulationCount))) {
+            need.xmm = 5;
+        }
+        need.xmm = std::max(need.xmm, VectorOpNeed(o));
+    }
+    std::vector<s32> last(n, -1);
+    std::vector<bool> vec(n);
+    const auto in_vec = [](u16 o) {
+        return IsFpScalar(o) || o == O(Op::A64SetD) || o == O(Op::A64SetS) || o == O(Op::ZeroExtendLongToQuad);
+    };
+    for (u32 k = 0; k < n; ++k) {
+        const InstRec& i = fn.insts[base + k];
+        if ((i.type & kU128) || IsFpScalar(i.opcode)) vec[k] = true;
+        for (int a = 0; a < i.nargs; ++a) {
+            if (i.args[a].kind != 1 || i.args[a].ref < base || i.args[a].ref >= base + k) continue;
+            const u32 r = i.args[a].ref - base;
+            last[r] = static_cast<s32>(k);
+            if (in_vec(i.opcode)) vec[r] = true;
+        }
+    }
+    // Spills with each number of registers: the values that do not fit are stored, and loaded again
+    const auto spills = [&](const auto& own, const auto& extra, int least, std::array<int, 4>& out) {
+        std::array<int, 4> away{};
+        std::vector<int> ends(n);
+        int live = 0;
+        for (u32 k = 0; k < n; ++k) {
+            const bool takes = last[k] >= 0 && own(k);
+            const int now = live + takes + extra(k);
+            if (takes) ++live, ++ends[last[k]];
+            live -= ends[k];
+            for (int c = 0; c < 4; ++c) {
+                const int more = now - away[c] - (least + c);
+                if (more > 0) away[c] += more, out[c] += 2 * more;
+                away[c] = std::min(away[c], live);
+            }
+        }
+    };
+    const auto inst = [&](u32 k) -> const InstRec& { return fn.insts[base + k]; };
+    spills([&](u32 k) { return vec[k] && GuestQOf(inst(k)) < 0; },
+           [&](u32 k) { return vec[k] && GuestQOf(inst(k)) < 0 && (inst(k).type & kU128) ? 1 : 0; }, 4, need.xmm_spills);
+    spills([&](u32 k) { return !vec[k] && GuestGprOf(inst(k)) < 0 && (inst(k).type & (kU1 | kU8 | kU16 | kU32 | kU64)); },
+           [](u32) { return 0; }, 3, need.gpr_spills);
+    return need;
 }
 
 void OwnCompiler::ChoosePins() {
@@ -76,13 +235,13 @@ void OwnCompiler::ChoosePins() {
     std::fill(std::begin(q_pin), std::end(q_pin), -1);
     local_gpr_pins.clear();
     local_q_pins.clear();
+    borrowed_scratch_xmms.clear();
     xmm_gpr_pins.clear();
     regions.clear();
     block_region.assign(fn.blocks.size(), 0);
     q_live_in.clear();
     q_zext32_in.assign(fn.blocks.size(), 0u);
     q_zext64_in.assign(fn.blocks.size(), 0u);
-    excl_interblock_ok.assign(fn.insts.size(), 0u);
     q_may_def_in.clear();
     q_may_def_out.clear();
     q_must_def_out.clear();
@@ -146,96 +305,36 @@ void OwnCompiler::ChoosePins() {
         }
     }
     std::vector<bool> in_loop;
-    const bool any_loop = NxCpu::Aot::Cfg::MarkLoops(succs, preds, is_loop_header, in_loop);
+    std::vector<std::pair<size_t, size_t>> back_edges;
+    std::vector<bool> entered;
+    const bool any_loop = NxCpu::Aot::Cfg::MarkLoops(succs, preds, is_loop_header, in_loop, &back_edges, &entered);
+    if (opts.preempt_check) {
+        for (size_t bi = 0; bi < nb; ++bi) {
+            for (int s = 0; s < 2; ++s) {
+                const int t = block_of_pc_index[bi * 2 + s];
+                back_edge[bi * 2 + s] = t >= 0 && is_loop_header[t] &&
+                    (!reachable[bi] || std::ranges::find(back_edges, std::pair{bi, static_cast<size_t>(t)}) != back_edges.end());
+            }
+        }
+        // A latch that does not set the flags would have to save them for its poll. When it alone leads to a
+        // block that ends with a compare, that block polls instead: no loop avoids it.
+        for (const auto& [latch, next] : back_edges) {
+            const BlockRec& b = fn.blocks[next];
+            if (next == latch || preds[next].size() != 1 || b.kind != static_cast<u32>(BlockKind::Cond) ||
+                !ScanFusion(b).term_fused || ScanFusion(fn.blocks[latch]).writes) continue;
+            const auto polled = [&](size_t s) { return in_loop[succs[next][s]]; };
+            if (succs[next].size() != 2 || (polled(0) && !entered[succs[next][0]]) || (polled(1) && !entered[succs[next][1]])) continue;
+            for (int s = 0; s < 2; ++s) {
+                if (block_of_pc_index[latch * 2 + s] == static_cast<int>(next)) back_edge[latch * 2 + s] = false;
+                if (polled(s)) back_edge[next * 2 + s] = is_loop_header[succs[next][s]] = true;
+            }
+            is_loop_header[next] = false;
+        }
+    }
     blk_reachable = reachable;
     blk_in_loop = in_loop;
 
-    // 1a. Inter-block LL/SC matching: when a non-header block B1 has a single direct predecessor B0
-    // ending with LDXR(g_va, bytes) and B1's first exclusive op is STXR(g_va, <= bytes), skip the
-    // redundant kStExclAddr check in B1.
-    {
-        const auto excl_width = [](u16 o) -> int {
-            switch (static_cast<Op>(o)) {
-            case Op::A64ExclusiveReadMemory8: case Op::A64ExclusiveWriteMemory8: return 1;
-            case Op::A64ExclusiveReadMemory16: case Op::A64ExclusiveWriteMemory16: return 2;
-            case Op::A64ExclusiveReadMemory32: case Op::A64ExclusiveWriteMemory32: return 4;
-            case Op::A64ExclusiveReadMemory64: case Op::A64ExclusiveWriteMemory64: return 8;
-            default: return 0;
-            }
-        };
-        const auto va_gpr_of = [&](const BlockRec& b, const InstRec& i) -> int {
-            if (i.args[1].kind != 1 || i.args[1].ref < b.first_inst || i.args[1].ref >= b.first_inst + b.num_insts) {
-                return -1;
-            }
-            const InstRec& vi = fn.insts[i.args[1].ref];
-            if (vi.opcode == O(Op::A64GetX) || vi.opcode == O(Op::A64GetSP)) {
-                return GuestGprOf(vi);
-            }
-            return -1;
-        };
-        std::vector<int> blk_tail_excl_bytes(nb, 0);
-        std::vector<int> blk_tail_excl_gpr(nb, -1);
-        for (size_t bi = 0; bi < nb; ++bi) {
-            if (!reachable[bi]) continue;
-            const BlockRec& b = fn.blocks[bi];
-            const BlockKind bk = static_cast<BlockKind>(b.kind);
-            if (bk != BlockKind::Jump && bk != BlockKind::Cond && bk != BlockKind::CheckBit) continue;
-            int ebytes = 0;
-            int egpr = -1;
-            for (u32 k = 0; k < b.num_insts; ++k) {
-                const InstRec& i = fn.insts[b.first_inst + k];
-                const u16 o = i.opcode;
-                if (o == O(Op::A64ExclusiveReadMemory8) || o == O(Op::A64ExclusiveReadMemory16) ||
-                    o == O(Op::A64ExclusiveReadMemory32) || o == O(Op::A64ExclusiveReadMemory64)) {
-                    ebytes = excl_width(o);
-                    egpr = va_gpr_of(b, i);
-                } else if (o == O(Op::A64ExclusiveWriteMemory8) || o == O(Op::A64ExclusiveWriteMemory16) ||
-                           o == O(Op::A64ExclusiveWriteMemory32) || o == O(Op::A64ExclusiveWriteMemory64) ||
-                           o == O(Op::A64ExclusiveReadMemory128) || o == O(Op::A64ExclusiveWriteMemory128) ||
-                           o == O(Op::A64ClearExclusive) || o == O(Op::A64CallSupervisor) ||
-                           o == O(Op::A64ExceptionRaised)) {
-                    ebytes = 0;
-                    egpr = -1;
-                } else if (egpr >= 0 && IsGuestWrite(i) && GuestGprOf(i) == egpr) {
-                    ebytes = 0;
-                    egpr = -1;
-                }
-            }
-            blk_tail_excl_bytes[bi] = ebytes;
-            blk_tail_excl_gpr[bi] = egpr;
-        }
-        for (size_t bi = 1; bi < nb; ++bi) {
-            if (!reachable[bi] || is_loop_header[bi] || preds[bi].size() != 1) continue;
-            const size_t p = preds[bi][0];
-            if (p == bi || blk_tail_excl_bytes[p] == 0 || blk_tail_excl_gpr[p] < 0) continue;
-            const int want_bytes = blk_tail_excl_bytes[p];
-            const int want_gpr = blk_tail_excl_gpr[p];
-            const BlockRec& b = fn.blocks[bi];
-            for (u32 k = 0; k < b.num_insts; ++k) {
-                const InstRec& i = fn.insts[b.first_inst + k];
-                const u16 o = i.opcode;
-                if (o == O(Op::A64ExclusiveWriteMemory8) || o == O(Op::A64ExclusiveWriteMemory16) ||
-                    o == O(Op::A64ExclusiveWriteMemory32) || o == O(Op::A64ExclusiveWriteMemory64)) {
-                    if (excl_width(o) <= want_bytes && va_gpr_of(b, i) == want_gpr) {
-                        excl_interblock_ok[b.first_inst + k] = 1;
-                    }
-                    break;
-                }
-                if (o == O(Op::A64ExclusiveReadMemory8) || o == O(Op::A64ExclusiveReadMemory16) ||
-                    o == O(Op::A64ExclusiveReadMemory32) || o == O(Op::A64ExclusiveReadMemory64) ||
-                    o == O(Op::A64ExclusiveReadMemory128) || o == O(Op::A64ExclusiveWriteMemory128) ||
-                    o == O(Op::A64ClearExclusive) || o == O(Op::A64CallSupervisor) ||
-                    o == O(Op::A64ExceptionRaised)) {
-                    break;
-                }
-                if (IsGuestWrite(i) && GuestGprOf(i) == want_gpr) {
-                    break;
-                }
-            }
-        }
-    }
-
-    // 1b. Forward CFG dataflow for Q registers guaranteed to have upper 96 (z32) or 64 (z64) bits == 0.
+    // 1. Forward CFG dataflow for Q registers guaranteed to have upper 96 (z32) or 64 (z64) bits == 0.
     {
         std::vector<u32> gen32(nb, 0u), kill32(nb, 0u);
         std::vector<u32> gen64(nb, 0u), kill64(nb, 0u);
@@ -278,7 +377,8 @@ void OwnCompiler::ChoosePins() {
                                             so == O(Op::VectorPairedAddLower32) ||
                                             so == O(Op::VectorDeinterleaveEvenLower16) ||
                                             so == O(Op::VectorDeinterleaveOddLower16) ||
-                                            so == O(Op::VectorNarrow32));
+                                            so == O(Op::VectorNarrow16) || so == O(Op::VectorNarrow32) ||
+                                            so == O(Op::VectorNarrow64) || IsLowerVectorOp(so));
                     }
                     if (is_z32) { g32 |= bit; k32 &= ~bit; } else { g32 &= ~bit; k32 |= bit; }
                     if (is_z64) { g64 |= bit; k64 &= ~bit; } else { g64 &= ~bit; k64 |= bit; }
@@ -340,6 +440,7 @@ void OwnCompiler::ChoosePins() {
     bool fn_has_xmm = false;
     int min_free_gpr_needed = spare_scratch ? 4 : 3;
     int min_free_xmm_needed = spare_scratch ? 7 : 4;
+    std::array<int, 4> gpr_spills{}, xmm_spills{};
     std::vector<u32> blk_use(nb, 0), blk_def(nb, 0);
     std::vector<u32> blk_q_use(nb, 0), blk_q_def(nb, 0);
     std::vector<bool> blk_has_early_exit(nb, false);
@@ -393,50 +494,18 @@ void OwnCompiler::ChoosePins() {
             }
         }
 
+        const ScratchNeed need = NeedOf(b);
+        min_free_gpr_needed = std::max(min_free_gpr_needed, need.gpr);
+        min_free_xmm_needed = std::max(min_free_xmm_needed, need.xmm);
+        for (int c = 0; c < 4; ++c) {
+            gpr_spills[c] += wt * need.gpr_spills[c];
+            xmm_spills[c] += wt * need.xmm_spills[c];
+        }
         u32 def_so_far = 0;
         u32 q_def_so_far = 0;
         for (u32 k = 0; k < bn; ++k) {
             const InstRec& i = fn.insts[bfirst + k];
             const u16 o = i.opcode;
-            // Track peak simultaneous free-register pressure so extra local pins never starve lowering.
-            if (o == O(Op::CRC32ISO8) || o == O(Op::CRC32ISO16) || o == O(Op::CRC32ISO32) || o == O(Op::CRC32ISO64) ||
-                o == O(Op::A64ExclusiveWriteMemory8) || o == O(Op::A64ExclusiveWriteMemory16) ||
-                o == O(Op::A64ExclusiveWriteMemory32) || o == O(Op::A64ExclusiveWriteMemory64) ||
-                o == O(Op::A64ExclusiveWriteMemory128) || o == O(Op::A64ExclusiveReadMemory128) ||
-                ((o == O(Op::Add32) || o == O(Op::Add64) || o == O(Op::Sub32) || o == O(Op::Sub64)) &&
-                 i.args[2].kind == 1)) {
-                min_free_gpr_needed = 4;
-            }
-            if (o == O(Op::VectorTableLookup128) || o == O(Op::VectorTableLookup64) || o == O(Op::VectorReverseBits)) {
-                min_free_xmm_needed = 7;
-            } else if (min_free_xmm_needed < 6 &&
-                       (o == O(Op::FPVectorFromSignedFixed32) || o == O(Op::FPVectorFromUnsignedFixed32) ||
-                        o == O(Op::VectorArithmeticVShift32) || o == O(Op::VectorLogicalVShift32) ||
-                        o == O(Op::SHA256Hash) || o == O(Op::SHA256MessageSchedule0) ||
-                        o == O(Op::SHA256MessageSchedule1) ||
-                        (!opts.fast_nan &&
-                         (o == O(Op::FPMulAdd32) || o == O(Op::FPMulAdd64) ||
-                          o == O(Op::FPMulSub32) || o == O(Op::FPMulSub64) ||
-                          o == O(Op::FPVectorMulAdd32) || o == O(Op::FPVectorMulAdd64))))) {
-                min_free_xmm_needed = 6;
-            } else if (min_free_xmm_needed < 5 &&
-                       (o == O(Op::FPMin32) || o == O(Op::FPMin64) || o == O(Op::FPMax32) || o == O(Op::FPMax64) ||
-                        o == O(Op::FPMinNumeric32) || o == O(Op::FPMinNumeric64) ||
-                        o == O(Op::FPMaxNumeric32) || o == O(Op::FPMaxNumeric64) ||
-                        o == O(Op::FPVectorMin32) || o == O(Op::FPVectorMin64) ||
-                        o == O(Op::FPVectorMax32) || o == O(Op::FPVectorMax64) ||
-                        o == O(Op::FPVectorMinNumeric32) || o == O(Op::FPVectorMinNumeric64) ||
-                        o == O(Op::FPVectorMaxNumeric32) || o == O(Op::FPVectorMaxNumeric64) ||
-                        o == O(Op::FPVectorPairedAdd32) || o == O(Op::FPVectorPairedAdd64) ||
-                        o == O(Op::FPVectorPairedAddLower32) ||
-                        o == O(Op::FPVectorToSignedFixed32) || o == O(Op::FPVectorToUnsignedFixed32) ||
-                        o == O(Op::FPVectorRecipStepFused32) || o == O(Op::FPVectorRecipStepFused64) ||
-                        o == O(Op::FPVectorRSqrtStepFused32) || o == O(Op::FPVectorRSqrtStepFused64) ||
-                        o == O(Op::FPRecipStepFused32) || o == O(Op::FPRecipStepFused64) ||
-                        o == O(Op::FPRSqrtStepFused32) || o == O(Op::FPRSqrtStepFused64) ||
-                        o == O(Op::VectorPopulationCount))) {
-                min_free_xmm_needed = 5;
-            }
             const int qq = GuestQOf(i);
             if (qq >= 0 && qq < 32) {
                 if (q_pin[qq] >= 0) {
@@ -565,6 +634,25 @@ void OwnCompiler::ChoosePins() {
         const BlockKind kind = static_cast<BlockKind>(fn.blocks[bi].kind);
         return kind == BlockKind::Call || kind == BlockKind::CallIndirect;
     };
+    // Query known callee summaries for direct calls before dataflow so liveness, dirty-tracking,
+    // scoring and host-reg selection are 100% consistent with skipped flushes/reloads.
+    std::vector<const AotCalleeSummary*> blk_callee_sum(nb, nullptr);
+    int host_gpr_clobber_wt[16]{};
+    int host_xmm_clobber_wt[16]{};
+    if (summaries && !host_entry) {
+        for (size_t bi = 0; bi < nb; ++bi) {
+            if (!reachable[bi] || fn.blocks[bi].kind != static_cast<u32>(BlockKind::Call)) continue;
+            const AotCalleeSummary* s = QueryCalleeSummary(fn.blocks[bi].call_target);
+            blk_callee_sum[bi] = s;
+            if (s) {
+                const int w = in_loop[bi] ? 8 : 1;
+                for (int h = 0; h < 16; ++h) {
+                    if (s->host_gpr_clobbered & (1u << h)) host_gpr_clobber_wt[h] += w;
+                    if (s->host_xmm_clobbered & (1u << h)) host_xmm_clobber_wt[h] += w;
+                }
+            }
+        }
+    }
     // 3. Function-wide live_in, may_def_out, and must_def_out dataflow for guest GPRs 0..30
     std::vector<u32> live_in(nb, 0);
     for (bool changed = !prune; changed;) {
@@ -598,9 +686,12 @@ void OwnCompiler::ChoosePins() {
             u32 must_in = (bi == 0) ? 0u : ~0u;
             for (size_t p : preds[bi]) {
                 if (!reachable[p]) continue;
-                // Both direct and indirect calls publish all dirty local pins.
-                // A normal return starts with a fresh guest state.
+                // Direct calls with a summary may elide flushing registers the callee neither reads
+                // nor writes; keep those registers marked dirty across the call.
                 if (prune && is_call(p)) {
+                    if (const AotCalleeSummary* cs = blk_callee_sum[p]) {
+                        may_in |= may_def_out[p] & ~(cs->gpr_read | cs->gpr_written);
+                    }
                     must_in = 0;
                     continue;
                 }
@@ -636,6 +727,9 @@ void OwnCompiler::ChoosePins() {
                 }
                 if (!is_call(bi)) {
                     for (size_t next : succs[bi]) out |= gpr_live_in[next];
+                } else if (const AotCalleeSummary* cs = blk_callee_sum[bi]) {
+                    const u32 passthrough = ~cs->gpr_written;
+                    for (size_t next : succs[bi]) out |= gpr_live_in[next] & passthrough;
                 }
                 u32 in = blk_use[bi] | (out & ~blk_def[bi]);
                 if (is_loop_header[bi] || bi == 0 || blk_has_early_exit[bi]) in |= may_def_in[bi];
@@ -652,6 +746,8 @@ void OwnCompiler::ChoosePins() {
     // In large multi-branch functions with many scattered calls (e.g. switch arms
     // or cold error paths), discount per-call loop weight so hot callee-saved GPRs
     // are not over-penalized out of free volatile host registers (r10/r9).
+    // What a value loses at the calls that `charge` leaves out, when it is in a register that the callee overwrites
+    int lost_in[32][16]{};
     if (prune) {
         int n_reach_calls = 0;
         for (size_t bi = 0; bi < nb; ++bi) {
@@ -665,8 +761,21 @@ void OwnCompiler::ChoosePins() {
         for (size_t bi = 0; bi < nb; ++bi) {
             if (!reachable[bi] || !is_call(bi)) continue;
             const int weight = in_loop[bi] ? loop_call_wt : 1;
-            charge(may_def_out[bi], weight);
-            for (size_t next : succs[bi]) charge(gpr_live_in[next], weight);
+            const AotCalleeSummary* cs = blk_callee_sum[bi];
+            const bool keeps_any_gpr = cs && ((~cs->host_gpr_clobbered) & ((1u << 9) | (1u << 10) | (1u << 11) | (1u << 8) | (1u << 7) | (1u << 6)));
+            const u32 touched = keeps_any_gpr ? (cs->gpr_read | cs->gpr_written) : ~0u;
+            charge(may_def_out[bi] & touched, weight);
+            for (size_t next : succs[bi]) charge(gpr_live_in[next] & touched, weight);
+            if (!keeps_any_gpr) continue;
+            const auto lose = [&](u32 mask) {
+                for (mask &= ~touched; mask; mask &= mask - 1) {
+                    for (int h = 0; h < 16; ++h) {
+                        if (cs->host_gpr_clobbered >> h & 1) lost_in[std::countr_zero(mask)][h] += weight;
+                    }
+                }
+            };
+            lose(may_def_out[bi]);
+            for (size_t next : succs[bi]) lose(gpr_live_in[next]);
         }
     }
 
@@ -687,9 +796,10 @@ void OwnCompiler::ChoosePins() {
         if (has_calls || ((live_in[0] >> g) & 1u)) {
             return false;
         }
-        bool any_may = false, all_must = true;
+        bool written = false, all_must = true;
         for (size_t bi = 0; bi < nb; ++bi) {
             if (!reachable[bi]) continue;
+            written |= ((blk_def[bi] >> g) & 1u) != 0;
             const BlockKind kind = static_cast<BlockKind>(fn.blocks[bi].kind);
             const bool is_exit = kind == BlockKind::Return || kind == BlockKind::TailCall ||
                                  kind == BlockKind::IndirectJump || kind == BlockKind::Exit ||
@@ -700,12 +810,11 @@ void OwnCompiler::ChoosePins() {
             if (may && !must) {
                 return false;  // written on some paths to this exit, not all -> must load at entry
             }
-            any_may |= may;
             all_must &= must;
         }
         // The exits share one epilogue that stores every written pin: an exit reached without the
-        // write would store an unloaded register.
-        return !any_may || all_must;
+        // write, even one in a loop that never ends, would store an unloaded register.
+        return !written || all_must;
     };
 
     // 3b. Function-wide live_in, may_def_out, and must_def_out dataflow for unpinned guest Q9..Q31
@@ -742,6 +851,9 @@ void OwnCompiler::ChoosePins() {
             for (size_t p : preds[bi]) {
                 if (!reachable[p]) continue;
                 if (prune && is_call(p)) {
+                    if (const AotCalleeSummary* cs = blk_callee_sum[p]) {
+                        may_in |= q_may_def_out[p] & ~(cs->q_read | cs->q_written);
+                    }
                     must_in = 0;
                     continue;
                 }
@@ -770,6 +882,9 @@ void OwnCompiler::ChoosePins() {
                 }
                 if (!is_call(bi)) {
                     for (size_t next : succs[bi]) out |= q_live_in[next];
+                } else if (const AotCalleeSummary* cs = blk_callee_sum[bi]) {
+                    const u32 passthrough = ~cs->q_written;
+                    for (size_t next : succs[bi]) out |= q_live_in[next] & passthrough;
                 }
                 u32 in = blk_q_use[bi] | (out & ~blk_q_def[bi]);
                 if (is_loop_header[bi] || bi == 0 || blk_has_early_exit[bi]) in |= q_may_def_in[bi];
@@ -791,8 +906,11 @@ void OwnCompiler::ChoosePins() {
         for (size_t bi = 0; bi < nb; ++bi) {
             if (!reachable[bi] || !is_call(bi)) continue;
             const int weight = in_loop[bi] ? q_loop_call_wt : 1;
-            charge_q(q_may_def_out[bi], weight);
-            for (size_t next : succs[bi]) charge_q(q_live_in[next], weight);
+            const AotCalleeSummary* cs = blk_callee_sum[bi];
+            const bool keeps_any_xmm = cs && ((~cs->host_xmm_clobbered) & 0x0FF0u);
+            const u32 touched = keeps_any_xmm ? (cs->q_read | cs->q_written) : ~0u;
+            charge_q(q_may_def_out[bi] & touched, weight);
+            for (size_t next : succs[bi]) charge_q(q_live_in[next] & touched, weight);
         }
     }
     u32 q_partial_at_poll = 0;
@@ -808,9 +926,10 @@ void OwnCompiler::ChoosePins() {
         if (prune) return !(q_live_in[0] & (1u << q));
         if ((q_partial_at_poll >> q) & 1u) return false;
         if (has_calls || ((q_plain_live_in[0] >> q) & 1u)) return false;
-        bool any_may = false, all_must = true;
+        bool written = false, all_must = true;
         for (size_t bi = 0; bi < nb; ++bi) {
             if (!reachable[bi]) continue;
+            written |= ((blk_q_def[bi] >> q) & 1u) != 0;
             const BlockKind kind = static_cast<BlockKind>(fn.blocks[bi].kind);
             const bool is_exit = kind == BlockKind::Return || kind == BlockKind::TailCall ||
                                  kind == BlockKind::IndirectJump || kind == BlockKind::Exit ||
@@ -819,10 +938,9 @@ void OwnCompiler::ChoosePins() {
             const bool must = ((q_must_def_out[bi] >> q) & 1u) != 0;
             const bool may = ((q_may_def_out[bi] >> q) & 1u) != 0;
             if (may && !must) return false;
-            any_may |= may;
             all_must &= must;
         }
-        return !any_may || all_must;
+        return !written || all_must;
     };
 
     if (fn.byte_loop != ByteLoop::None) return; // the vector probe needs the global pin layout
@@ -964,6 +1082,63 @@ void OwnCompiler::ChoosePins() {
         }
     }
 
+    if (!spare_scratch) {
+        const int worth = has_calls ? 6 + 2 * call_weight_sum : 5;
+        const int least_score = has_calls && !prune ? std::max(4, 2 * (1 + call_weight_sum)) : any_loop ? 3 : 4;
+        const auto choose = [&](int least, int most, const std::array<int, 4>& spills, const int* score, const auto& taken,
+                                const auto& pins, const int* used) {
+            std::vector<int> scores;
+            for (int g = 0; g < 32; ++g) {
+                if (!taken(g) && score[g] >= least_score) scores.push_back(score[g]);
+            }
+            const auto idle = std::count_if(std::begin(pins), std::end(pins), [&](const auto& pin) { return !used[pin.first]; });
+            return SpareRegisters(least, most, spills, std::move(scores), static_cast<int>(idle), worth);
+        };
+        min_free_gpr_needed = choose(min_free_gpr_needed, 6, gpr_spills, gpr_score,
+                                     [&](int g) { return gpr_pin[g] >= 0 || gpr_xmm_pin[g] >= 0; }, kGlobalGprPins, global_used);
+        min_free_xmm_needed = choose(min_free_xmm_needed, 7, xmm_spills, q_score, [&](int q) { return q_pin[q] >= 0; },
+                                     kGlobalXmmPins, global_q_used);
+    }
+
+    // Effective call-traffic weight for pinning guest reg `g` into `(host, bglob)`:
+    // calls whose summary preserves both `host`, `g`, and `bglob` incur zero swap/flush cost.
+    const auto eff_gpr_call_wt = [&](int g, int host, int bglob) -> int {
+        if (!has_calls) return 0;
+        int w = 0;
+        for (size_t bi = 0; bi < nb; ++bi) {
+            if (!reachable[bi] || !is_call(bi)) continue;
+            const int cw = in_loop[bi] ? 8 : 1;
+            const AotCalleeSummary* cs = blk_callee_sum[bi];
+            if (!cs) {
+                w += cw;
+                continue;
+            }
+            const bool clob_host = (cs->host_gpr_clobbered & (1u << host)) != 0;
+            const bool touch_g = ((cs->gpr_read | cs->gpr_written) & (1u << g)) != 0;
+            const bool touch_b = bglob >= 0 && (((cs->gpr_read | cs->gpr_written) & (1u << bglob)) != 0);
+            if (clob_host || touch_g || touch_b) w += cw;
+        }
+        return w;
+    };
+    const auto eff_q_call_wt = [&](int q, int host, int bglob) -> int {
+        if (!has_calls) return 0;
+        int w = 0;
+        for (size_t bi = 0; bi < nb; ++bi) {
+            if (!reachable[bi] || !is_call(bi)) continue;
+            const int cw = in_loop[bi] ? 8 : 1;
+            const AotCalleeSummary* cs = blk_callee_sum[bi];
+            if (!cs) {
+                w += cw;
+                continue;
+            }
+            const bool clob_host = (cs->host_xmm_clobbered & (1u << host)) != 0;
+            const bool touch_q = ((cs->q_read | cs->q_written) & (1u << q)) != 0;
+            const bool touch_b = bglob >= 0 && (((cs->q_read | cs->q_written) & (1u << bglob)) != 0);
+            if (clob_host || touch_q || touch_b) w += cw;
+        }
+        return w;
+    };
+
     // 4b. Assign function-local Q9..Q31 pins (unused global Q0..Q8 borrows first, then free xmm6..4,
     // then low-use global Q0..Q8 borrows in hot loops).
     if (fn_has_xmm) {
@@ -986,15 +1161,18 @@ void OwnCompiler::ChoosePins() {
             for (int fi = 0; fi < max_free_q; ++fi) {
                 xmm_pool.push_back({kFreeQPool[fi], -1});
             }
+            std::stable_sort(xmm_pool.begin(), xmm_pool.end(), [&](const auto& a, const auto& b) {
+                return host_xmm_clobber_wt[a.first] < host_xmm_clobber_wt[b.first];
+            });
             // Global Q0..Q8 sorted by lowest usage (unused globals work even without loops)
             std::vector<std::pair<int, int>> glob_q_cands;
             for (const auto& [gq, hx] : kGlobalXmmPins) {
                 glob_q_cands.push_back({hx, gq});
             }
             std::sort(glob_q_cands.begin(), glob_q_cands.end(), [&](const auto& a, const auto& b) {
-                return global_q_used[a.second] != global_q_used[b.second]
-                           ? global_q_used[a.second] < global_q_used[b.second]
-                           : a.second > b.second;  // prefer borrowing Q8..Q4 before Q0..Q3
+                const int ca = global_q_used[a.second] + host_xmm_clobber_wt[a.first];
+                const int cb = global_q_used[b.second] + host_xmm_clobber_wt[b.first];
+                return ca != cb ? ca < cb : a.second > b.second;  // prefer un-clobbered & Q8..Q4 before Q0..Q3
             });
             for (const std::pair<int, int>& gc : glob_q_cands) {
                 if (global_q_used[gc.second] == 0 || any_loop) {
@@ -1006,19 +1184,21 @@ void OwnCompiler::ChoosePins() {
                 while (qpi < xmm_pool.size()) {
                     const auto [host, bglob] = xmm_pool[qpi];
                     if (bglob >= 0) {
+                        const int ecw = eff_q_call_wt(q, host, bglob);
+                        const int cw = ecw == 0 ? 0 : call_weight_sum;
                         if (global_q_used[bglob] == 0) {
-                            const int min_unused = has_calls ? (6 + 2 * call_weight_sum) : 5;
+                            const int min_unused = cw > 0 ? (6 + 2 * cw) : 5;
                             if (!any_loop && q_score[q] < min_unused) {
                                 ++qpi;
                                 continue;
                             }
-                            if (any_loop && q_score[q] < 4 + 2 * call_weight_sum) {
+                            if (any_loop && q_score[q] < 4 + 2 * cw) {
                                 ++qpi;
                                 continue;
                             }
                         } else {
                             const int min_loop = opts.aggressive_alloc ? 8 : 16;
-                            const int borrow_margin = (opts.aggressive_alloc ? 4 : 16) + 4 * call_weight_sum;
+                            const int borrow_margin = (opts.aggressive_alloc ? 4 : 16) + 4 * cw;
                             if (q_loop_score[q] < min_loop || q_score[q] <= global_q_used[bglob] + borrow_margin) {
                                 ++qpi;
                                 continue;
@@ -1043,6 +1223,34 @@ void OwnCompiler::ChoosePins() {
         }
     }
 
+    // 4c. A2e: borrow completely unused global XMM pins (xmm7..15, Win64 callee-saved across C++ helpers)
+    // as extra scratch registers for AllocXmm when the function has XMM spill pressure.
+    if (fn_has_xmm && !host_entry) {
+        const int cur_free_xmm = 7 - static_cast<int>(std::popcount(xmm_local_pin_mask & 0x7Fu));
+        const int spill_idx = std::clamp(cur_free_xmm - 4, 0, 3);
+        const int est_spills = xmm_spills[spill_idx];
+        if (est_spills > 0 || spare_scratch) {
+            std::vector<std::pair<int, int>> scratch_glob;
+            for (const auto& [gq, hx] : kGlobalXmmPins) {
+                if (q_pin[gq] != hx) continue;  // already borrowed by local_q_pins
+                if (global_q_used[gq] != 0) continue;
+                if (has_calls && eff_q_call_wt(gq, hx, gq) > 0) continue;
+                scratch_glob.push_back({hx, gq});
+            }
+            std::sort(scratch_glob.begin(), scratch_glob.end(), [](const auto& a, const auto& b) {
+                return a.second > b.second;  // prefer Q8..Q4 before Q3..Q0
+            });
+            const size_t max_borrow = spare_scratch ? scratch_glob.size()
+                                                    : static_cast<size_t>(std::min<int>(static_cast<int>(scratch_glob.size()),
+                                                                                        std::max(2, (est_spills + 1) / 2)));
+            for (size_t i = 0; i < max_borrow; ++i) {
+                const auto [hx, gq] = scratch_glob[i];
+                q_pin[gq] = -1;
+                borrowed_scratch_xmms.push_back(BorrowedScratchXmm{hx, gq});
+            }
+        }
+    }
+
     // 5. Assign function-local GPR pins (r11, r10, optionally r9, plus unused/low-use global pins)
     bool has_abnormal_exit = false;
     for (size_t bi = 0; bi < nb; ++bi) {
@@ -1055,9 +1263,6 @@ void OwnCompiler::ChoosePins() {
     }
     const auto is_aapcs_caller_scratch = [&](int g) {
         const bool scratch = (g >= 4 && g <= 7) || (g >= 9 && g <= 17);
-        if (VerifiedAbi()) {  // dead at every exit: returns only, and no caller reads it
-            return scratch && !has_abnormal_exit && !has_calls && !((fn.ret_keep.x >> g) & 1u);
-        }
         return opts.aapcs_abi && !has_abnormal_exit && scratch;
     };
 
@@ -1079,11 +1284,14 @@ void OwnCompiler::ChoosePins() {
     // Pool: free volatile regs r11, r10 (and r9 for hot candidates when scratch pressure <= 3),
     // then unused global pins (any function) and low-use global pins (hot loops).
     std::vector<std::pair<int, int>> host_pool;  // (host_reg, borrowed_global or -1)
-    if (!PinX8()) host_pool.push_back({11, -1});
-    host_pool.push_back({10, -1});
+    if (!PinX8() && min_free_gpr_needed <= 5) host_pool.push_back({11, -1});
+    if (min_free_gpr_needed <= 4) host_pool.push_back({10, -1});
     if (min_free_gpr_needed <= 3) {
         host_pool.push_back({9, -1});
     }
+    std::stable_sort(host_pool.begin(), host_pool.end(), [&](const auto& a, const auto& b) {
+        return host_gpr_clobber_wt[a.first] < host_gpr_clobber_wt[b.first];
+    });
     {
         std::vector<std::pair<int, int>> glob_cands;
         for (const auto& [gg, hh] : kGlobalGprPins) {
@@ -1094,8 +1302,9 @@ void OwnCompiler::ChoosePins() {
             }
         }
         std::sort(glob_cands.begin(), glob_cands.end(), [&](const auto& a, const auto& b) {
-            return global_used[a.second] != global_used[b.second] ? global_used[a.second] < global_used[b.second]
-                                                                  : a.second > b.second;
+            const int ca = global_used[a.second] + host_gpr_clobber_wt[a.first];
+            const int cb = global_used[b.second] + host_gpr_clobber_wt[b.first];
+            return ca != cb ? ca < cb : a.second > b.second;
         });
         for (const std::pair<int, int>& gc : glob_cands) {
             host_pool.push_back(gc);
@@ -1103,6 +1312,14 @@ void OwnCompiler::ChoosePins() {
     }
     size_t pi = 0;
     for (int g : gpr_cands) {
+        if (pi < host_pool.size()) {
+            // The register that costs least at the calls. A borrowed one is saved and restored: four accesses
+            const auto cost = [&](const std::pair<int, int>& at) { return lost_in[g][at.first] + (at.second >= 0 ? 4 : 0); };
+            const auto first = host_pool.begin() + static_cast<std::ptrdiff_t>(pi);
+            const auto best = std::min_element(first, host_pool.end(), [&](const auto& a, const auto& b) { return cost(a) < cost(b); });
+            if (gpr_score[g] - cost(*best) < min_score) continue;
+            std::rotate(first, best, best + 1);
+        }
         while (pi < host_pool.size()) {
             const auto [host, bglob] = host_pool[pi];
             if (bglob < 0 && host == 9) {
@@ -1113,20 +1330,22 @@ void OwnCompiler::ChoosePins() {
                 }
             }
             if (bglob >= 0) {
+                const int ecw = eff_gpr_call_wt(g, host, bglob);
+                const int cw = ecw == 0 ? 0 : call_weight_sum;
                 if (global_used[bglob] == 0) {
-                    const int min_unused = has_calls ? (6 + 2 * call_weight_sum) : 5;
+                    const int min_unused = cw > 0 ? (6 + 2 * cw) : 5;
                     if (!any_loop && gpr_score[g] < min_unused) {
                         ++pi;
                         continue;
                     }
-                    if (any_loop && gpr_score[g] < 4 + 2 * call_weight_sum) {
+                    if (any_loop && gpr_score[g] < 4 + 2 * cw) {
                         ++pi;
                         continue;
                     }
                 } else {
                     // Only borrow a used global pin if candidate is genuinely hot in a loop and beats global pin usage
                     const int min_loop = opts.aggressive_alloc ? 8 : 16;
-                    const int borrow_margin = (opts.aggressive_alloc ? 4 : 16) + 4 * call_weight_sum;
+                    const int borrow_margin = (opts.aggressive_alloc ? 4 : 16) + 4 * cw;
                     if (gpr_loop_score[g] < min_loop || gpr_score[g] <= global_used[bglob] + borrow_margin) {
                         ++pi;
                         continue;
@@ -1158,6 +1377,7 @@ void OwnCompiler::ChoosePins() {
         for (const LocalQPin& p : local_q_pins) {
             if (p.borrowed_global >= 0 || !p.skip_entry_load) all_skip = false;
         }
+        if (!borrowed_scratch_xmms.empty()) all_skip = false;
         for (const XmmGprPin& p : xmm_gpr_pins) {
             if (!p.skip_entry_lo || (p.g_hi >= 0 && !p.skip_entry_hi)) all_skip = false;
         }
@@ -1172,6 +1392,7 @@ void OwnCompiler::ChoosePins() {
         int free_wt_host = -1;
         for (int cand : {11, 10}) {
             if (cand == 11 && PinX8()) continue;
+            if (min_free_gpr_needed > (cand == 11 ? 5 : 4)) continue;
             if (!(gpr_local_pin_mask & (1u << cand))) {
                 free_wt_host = cand;
                 break;
@@ -1216,6 +1437,7 @@ void OwnCompiler::ChoosePins() {
         for (const LocalQPin& p : local_q_pins) {
             if (p.borrowed_global >= 0) any_borrow = true;
         }
+        if (!borrowed_scratch_xmms.empty()) any_borrow = true;
         use_self_entry = !any_borrow && !opts.preempt_check;
     }
 
@@ -1283,8 +1505,7 @@ void OwnCompiler::ChoosePins() {
 
     const PinRegion base_reg = regions[0];
     // Per-block scratch pressure and per-guest-reg counts (precomputed once for all blocks in any natural loop).
-    std::vector<u8> blk_min_gpr(nb, 3);
-    std::vector<u8> blk_min_xmm(nb, 4);
+    std::vector<ScratchNeed> blk_need(nb);
     std::vector<u8> blk_uses_xmm(nb, 0);
     std::vector<u8> blk_has_call_or_bar(nb, 0);
     for (size_t bi = 0; bi < nb; ++bi) {
@@ -1294,63 +1515,22 @@ void OwnCompiler::ChoosePins() {
         if (bk == BlockKind::Call || bk == BlockKind::CallIndirect) {
             blk_has_call_or_bar[bi] = 1;
         }
-        u8 mg = 3;
-        u8 mx = 4;
+        const ScratchNeed need = NeedOf(b);
         bool ux = false;
         for (u32 k = 0; k < b.num_insts; ++k) {
             const InstRec& i = fn.insts[b.first_inst + k];
-            const u16 o = i.opcode;
-            if (o == O(Op::CRC32ISO8) || o == O(Op::CRC32ISO16) || o == O(Op::CRC32ISO32) || o == O(Op::CRC32ISO64) ||
-                o == O(Op::A64ExclusiveWriteMemory8) || o == O(Op::A64ExclusiveWriteMemory16) ||
-                o == O(Op::A64ExclusiveWriteMemory32) || o == O(Op::A64ExclusiveWriteMemory64) ||
-                o == O(Op::A64ExclusiveWriteMemory128) || o == O(Op::A64ExclusiveReadMemory128) ||
-                ((o == O(Op::Add32) || o == O(Op::Add64) || o == O(Op::Sub32) || o == O(Op::Sub64)) &&
-                 i.args[2].kind == 1)) {
-                mg = 4;
-            }
-            if (o == O(Op::VectorTableLookup128) || o == O(Op::VectorTableLookup64) || o == O(Op::VectorReverseBits)) {
-                mx = 7;
-            } else if (mx < 6 &&
-                       (o == O(Op::FPVectorFromSignedFixed32) || o == O(Op::FPVectorFromUnsignedFixed32) ||
-                        o == O(Op::VectorArithmeticVShift32) || o == O(Op::VectorLogicalVShift32) ||
-                        o == O(Op::SHA256Hash) || o == O(Op::SHA256MessageSchedule0) ||
-                        o == O(Op::SHA256MessageSchedule1) ||
-                        (!opts.fast_nan &&
-                         (o == O(Op::FPMulAdd32) || o == O(Op::FPMulAdd64) ||
-                          o == O(Op::FPMulSub32) || o == O(Op::FPMulSub64) ||
-                          o == O(Op::FPVectorMulAdd32) || o == O(Op::FPVectorMulAdd64))))) {
-                mx = 6;
-            } else if (mx < 5 &&
-                       (o == O(Op::FPMin32) || o == O(Op::FPMin64) || o == O(Op::FPMax32) || o == O(Op::FPMax64) ||
-                        o == O(Op::FPMinNumeric32) || o == O(Op::FPMinNumeric64) ||
-                        o == O(Op::FPMaxNumeric32) || o == O(Op::FPMaxNumeric64) ||
-                        o == O(Op::FPVectorMin32) || o == O(Op::FPVectorMin64) ||
-                        o == O(Op::FPVectorMax32) || o == O(Op::FPVectorMax64) ||
-                        o == O(Op::FPVectorMinNumeric32) || o == O(Op::FPVectorMinNumeric64) ||
-                        o == O(Op::FPVectorMaxNumeric32) || o == O(Op::FPVectorMaxNumeric64) ||
-                        o == O(Op::FPVectorPairedAdd32) || o == O(Op::FPVectorPairedAdd64) ||
-                        o == O(Op::FPVectorPairedAddLower32) ||
-                        o == O(Op::FPVectorToSignedFixed32) || o == O(Op::FPVectorToUnsignedFixed32) ||
-                        o == O(Op::FPVectorRecipStepFused32) || o == O(Op::FPVectorRecipStepFused64) ||
-                        o == O(Op::FPVectorRSqrtStepFused32) || o == O(Op::FPVectorRSqrtStepFused64) ||
-                        o == O(Op::FPRecipStepFused32) || o == O(Op::FPRecipStepFused64) ||
-                        o == O(Op::FPRSqrtStepFused32) || o == O(Op::FPRSqrtStepFused64) ||
-                        o == O(Op::VectorPopulationCount))) {
-                mx = 5;
-            }
             if (!ux && (GuestQOf(i) >= 0 || (i.type & kU128))) {
                 ux = true;
             }
         }
-        blk_min_gpr[bi] = mg;
-        blk_min_xmm[bi] = mx;
+        blk_need[bi] = need;
         blk_uses_xmm[bi] = ux ? 1 : 0;
     }
 
     const auto eval_region_score = [&](const std::vector<size_t>& lblocks, const PinRegion& reg) -> int {
         int saved = 0;
         for (size_t bi : lblocks) {
-            const int w = 1 << std::min(3, std::max(0, blk_depth[bi] - 1));
+            const int w = 1 << 2 * std::min(3, std::max(0, blk_depth[bi] - 1));
             const BlockRec& b = fn.blocks[bi];
             for (u32 k = 0; k < b.num_insts; ++k) {
                 const InstRec& i = fn.insts[b.first_inst + k];
@@ -1371,8 +1551,9 @@ void OwnCompiler::ChoosePins() {
                                        int& out_calls) -> bool {
         if (lblocks.empty() || lblocks.size() > 768) return false;
         int n_calls = 0;
-        u8 lmin_gpr = spare_scratch ? 4 : 3;
-        u8 lmin_xmm = spare_scratch ? 7 : 4;
+        int lmin_gpr = spare_scratch ? 4 : 3;
+        int lmin_xmm = spare_scratch ? 7 : 4;
+        std::array<int, 4> gpr_spills{}, xmm_spills{};
         bool lhas_xmm = false;
         int lg_score[32] = {};
         int lq_score[32] = {};
@@ -1380,10 +1561,14 @@ void OwnCompiler::ChoosePins() {
         bool lq_wr[32] = {};
         for (size_t bi : lblocks) {
             if (blk_has_call_or_bar[bi]) ++n_calls;
-            if (blk_min_gpr[bi] > lmin_gpr) lmin_gpr = blk_min_gpr[bi];
-            if (blk_min_xmm[bi] > lmin_xmm) lmin_xmm = blk_min_xmm[bi];
+            lmin_gpr = std::max(lmin_gpr, blk_need[bi].gpr);
+            lmin_xmm = std::max(lmin_xmm, blk_need[bi].xmm);
             if (blk_uses_xmm[bi]) lhas_xmm = true;
-            const int w = 1 << std::min(3, std::max(0, blk_depth[bi] - 1));
+            const int w = 1 << 2 * std::min(3, std::max(0, blk_depth[bi] - 1));
+            for (int c = 0; c < 4; ++c) {
+                gpr_spills[c] += w * blk_need[bi].gpr_spills[c];
+                xmm_spills[c] += w * blk_need[bi].xmm_spills[c];
+            }
             const BlockRec& b = fn.blocks[bi];
             for (u32 k = 0; k < b.num_insts; ++k) {
                 const InstRec& i = fn.insts[b.first_inst + k];
@@ -1408,10 +1593,14 @@ void OwnCompiler::ChoosePins() {
 
         // GPR assignment: keep base inhabitants where optimal, prefer free volatile regs, then unused/cold globals.
         static constexpr int kAllGprHosts[10] = {10, 11, 9, 13, 8, 3, 5, 6, 7, 12};
+        if (!spare_scratch) {
+            lmin_gpr = SpareRegisters(lmin_gpr, 6, gpr_spills, {std::begin(lg_score), std::end(lg_score)}, 7 - (wt_map_reg >= 0), min_borrow_sc);
+            lmin_xmm = SpareRegisters(lmin_xmm, 7, xmm_spills, {std::begin(lq_score), std::end(lq_score)}, 9, min_borrow_sc);
+        }
         std::vector<int> avail_h;
         avail_h.reserve(10);
         for (int h : kAllGprHosts) {
-            if (h == 9 && lmin_gpr > 3) continue;
+            if ((h == 9 && lmin_gpr > 3) || (h == 10 && lmin_gpr > 4) || (h == 11 && lmin_gpr > 5)) continue;
             if (h == wt_map_reg) continue;
             avail_h.push_back(h);
         }
@@ -1744,6 +1933,7 @@ void OwnCompiler::ChoosePins() {
         for (const LocalQPin& p : local_q_pins) {
             if (p.borrowed_global >= 0 || !p.skip_entry_load) all_skip = false;
         }
+        if (!borrowed_scratch_xmms.empty()) all_skip = false;
         for (const XmmGprPin& p : xmm_gpr_pins) {
             if (!p.skip_entry_lo || (p.g_hi >= 0 && !p.skip_entry_hi)) all_skip = false;
         }
@@ -1765,8 +1955,6 @@ void OwnCompiler::FlowFlags() {
         }
     }
     flags_live_in.assign(nb, false);
-    poll_only.assign(nb, false);
-    if (opts.preempt_check) after_poll.resize(nb);
     for (bool changed = true; changed;) {
         changed = false;
         for (size_t k = nb; k-- > 0;) {
@@ -1780,16 +1968,56 @@ void OwnCompiler::FlowFlags() {
                                                                                                                                 : 0;
             for (int s = 0; s < n; ++s) {
                 const int t = block_of_pc_index[k * 2 + s];
-                if (t >= 0 && flags_live_in[t]) {
+                if (t >= 0 && (flags_live_in[t] || back_edge[k * 2 + s])) {
                     out = true;
                 }
             }
-            const bool poll = opts.preempt_check && k < is_loop_header.size() && is_loop_header[k];
-            const bool needs = fus[k].reads_before_write || (!fus[k].writes && (out || barrier[k]));
-            poll_only[k] = poll && !needs;
-            const bool in = poll || needs;
+            const bool in = fus[k].reads_before_write || (!fus[k].writes && (out || barrier[k]));
             if (in && !flags_live_in[k]) {
                 flags_live_in[k] = true;
+                changed = true;
+            }
+        }
+    }
+    // Who reads NZCV here, apart from what a call, an exit or a poll exposes; and who wrote it
+    const auto successors = [&](size_t k) {
+        const BlockKind kind = static_cast<BlockKind>(fn.blocks[k].kind);
+        return kind == BlockKind::Jump ? 1 : kind == BlockKind::Cond || kind == BlockKind::CheckBit ? 2 : 0;
+    };
+    flags_read_in.assign(nb, false);
+    flags_arm_in.assign(nb, true);
+    if (nb) flags_arm_in[0] = false;
+    for (size_t k = 0; k < nb; ++k) {
+        // A callee, a jump table, or whatever enters at a resume entry (Run) may bring the host flags
+        const BlockKind kind = static_cast<BlockKind>(fn.blocks[k].kind);
+        if (k < is_loop_header.size() && is_loop_header[k]) flags_arm_in[k] = false;
+        if (kind == BlockKind::Call || kind == BlockKind::CallIndirect || barrier[k]) {
+            const int t = block_of_pc_index[k * 2];
+            if (t >= 0) flags_arm_in[t] = false;
+        } else if (kind == BlockKind::IndirectJump) {
+            const std::map<u64, std::vector<u64>>::const_iterator it = fn.indirect_targets.find(fn.blocks[k].end_pc);
+            if (it == fn.indirect_targets.end()) continue;
+            for (u64 pc : it->second) {
+                const int t = BlockIndex(pc);
+                if (t >= 0) flags_arm_in[t] = false;
+            }
+        }
+    }
+    for (bool changed = true; changed;) {
+        changed = false;
+        for (size_t k = nb; k-- > 0;) {
+            bool read = fus[k].reads_before_write;
+            for (int s = 0; s < successors(k); ++s) {
+                const int t = block_of_pc_index[k * 2 + s];
+                if (t < 0) continue;
+                if (!fus[k].writes && flags_read_in[t]) read = true;
+                if (!fus[k].writes && !flags_arm_in[k] && flags_arm_in[t]) {
+                    flags_arm_in[t] = false;
+                    changed = true;
+                }
+            }
+            if (read && !flags_read_in[k]) {
+                flags_read_in[k] = true;
                 changed = true;
             }
         }

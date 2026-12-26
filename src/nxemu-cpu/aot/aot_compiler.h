@@ -71,6 +71,10 @@ enum class AotHleMathIndex : uint32_t {
     Count = 22,
 };
 
+// Request to stop, in AotGuestState::halt, which is 0 otherwise. Compiled code compares it with the low half of
+// the address of the guest memory, never that high: against a register, the compare and its branch are one operation.
+constexpr uint32_t kAotHalt = ~uint32_t{0};
+
 struct AotGuestState;
 struct AotHleLz4Args {
     uint64_t src_va = 0;
@@ -85,11 +89,13 @@ int64_t NXEMU_AOT_CALLBACK AotHleLz4DecompressSafe(AotGuestState* st, uint8_t* m
                                                    const AotHleLz4Args* args) noexcept;
 
 // Guest state ABI shared with compiled x86-64 functions (r15 = AotGuestState*, r14 = fastmem base).
+constexpr uint32_t kExclusiveSlots = 4;
+constexpr uint32_t kExclusivePublished = 0x100;  // in excl_size: the reservation is in the slot of the core too
 struct alignas(16) AotGuestState {
     uint64_t x[31]{};           // 0
     uint64_t sp = 0;            // 248
     uint64_t pc = 0;            // 256
-    uint32_t nzcv = 0;          // 264 (ARM layout: N=31, Z=30, C=29, V=28)
+    uint32_t nzcv = 0;          // 264 (ARM layout: N=31, Z=30, C=29, V=28; see kHostFlags for compiled code)
     uint32_t exit = 0;          // 268 (AotExitReason)
     const void* fast_table = nullptr; // 272 (indirect dispatch buckets)
     uint64_t (NXEMU_AOT_CALLBACK *fast_svc)(AotGuestState*, uint32_t) noexcept = nullptr; // 280
@@ -105,12 +111,12 @@ struct alignas(16) AotGuestState {
     alignas(16) uint64_t v[32][2]{};  // 352
     uint32_t fpcr = 0;
     uint32_t fpsr = 0;
-    uint32_t halt = 0;          // 872 (set by another thread: non-zero stops at the next preempt check)
+    uint32_t halt = 0;          // 872 (set by another thread: kAotHalt stops at the next preempt check)
     uint32_t svc_number = 0;
     uint64_t mem_fallback = 0;  // 880 (Fault::MemFallbackFn, called by the fault handler)
     uint64_t mem_ctx = 0;       // 888 (IMemory* or host context for mem_fallback)
     uint32_t chain_left = 0;
-    uint32_t excl_size = 0;     // 900 (bytes of active LDXR reservation: 1/2/4/8)
+    uint32_t excl_size = 0;     // 900 (bytes of active LDXR reservation: 1/2/4/8/16, plus kExclusivePublished)
     uint64_t svc_ctx = 0;
     uint32_t core_index = 0;
     uint32_t pad_tail = 0;
@@ -130,11 +136,34 @@ struct alignas(16) AotGuestState {
     uint32_t cache_op = 0;                                   // 1008 (IC operation + 1 for the host, 0 = none)
     uint32_t host_mxcsr = 0;                                 // 1012 (host MXCSR, saved by the entry trampoline)
     uint64_t cache_op_value = 0;                             // 1016
+    // The addresses reserved by each core, shared with Dynarmic: a store by another core ends a reservation
+    uint64_t* excl_slots = nullptr;                          // 1024 (kExclusiveSlots of them)
+    uint64_t* excl_own = nullptr;                            // 1032 (the one of this core)
+    volatile int* excl_lock = nullptr;                       // 1040 (1 = held)
 };
+// Compiled code may leave NZCV as the host flags, which cost one cycle to save instead of five:
+// AL = SETO, plus kHostCarry when the host carry is the ARM one (add, logic) and not a borrow; AH = LAHF,
+// whose bit 1 is always set and tells this form from the ARM one. Execute() returns the ARM layout.
+// After a float compare AL is kHostFloat: ZF, PF and CF say equal, unordered (all three) and less.
+constexpr uint32_t kHostFlags = 0x200, kHostCarry = 2, kHostFloat = 4;
+constexpr uint32_t ArmFlags(uint32_t nzcv) {
+    if (!(nzcv & kHostFlags)) return nzcv;
+    if (nzcv & kHostFloat) return nzcv & 0x400 ? 0x30000000 : nzcv & 0x4000 ? 0x60000000 : nzcv & 0x100 ? 0x80000000 : 0x20000000;
+    const uint32_t c = ((nzcv >> 8) ^ (nzcv & kHostCarry ? 0 : 1)) & 1;
+    return (nzcv & 0xC000) << 16 | c << 29 | (nzcv & 1) << 28;
+}
+// RET, RETAA or RETAB. Pointers are never signed (see RETA in the translator).
+constexpr bool IsReturn(uint32_t word) {
+    return word == 0xD65F03C0u || (word | 0x400u) == 0xD65F0FFFu;
+}
 static_assert(offsetof(AotGuestState, svc_number) == 876);
 static_assert(offsetof(AotGuestState, fpsr) == 868);
 static_assert(offsetof(AotGuestState, excl_value_hi) == 1000);
 static_assert(offsetof(AotGuestState, host_mxcsr) == 1012);
+static_assert(offsetof(AotGuestState, excl_slots) == 1024);
+
+// The reservations of a thread that runs without other cores
+void UsePrivateReservations(AotGuestState& st);
 static_assert(offsetof(AotGuestState, fast_table) == 272);
 static_assert(offsetof(AotGuestState, chain_left) == 896);
 static_assert(offsetof(AotGuestState, excl_size) == 900);
@@ -153,12 +182,16 @@ static_assert(offsetof(AotGuestState, halt) == 872);
 static_assert(offsetof(AotGuestState, mem_fallback) == 880);
 static_assert(offsetof(AotGuestState, mem_ctx) == 888);
 
+// Does an unmasked invalid operation reach our handler, which gives the ARM result? Tried once per process
+bool FloatTrapsWork();
+
 struct GuestCpuFeatures
 {
     Dynarmic::A64::ArchFeature arch_features = Dynarmic::A64::all_arch_features;
     uint8_t virtual_address_bits = 48;
+
+    uint32_t ToCacheId() const { return static_cast<uint32_t>(arch_features) << 8 | virtual_address_bits; }
 };
-static_assert(static_cast<uint32_t>(Dynarmic::A64::all_arch_features) < (1u << (IrOptVirtualAddressBitsShift - IrOptArchFeaturesShift)));
 
 struct AotCompilerOptions {
     bool hw_write_track = false;
@@ -177,9 +210,10 @@ struct AotCompilerOptions {
     bool group_leaves = false;
     bool inline_leaves = false;
     bool compact_regions = false;
-    bool verified_abi = false;  // AbiScan facts: skip writing registers no reader can see (exact)
     bool preempt_check = false; // Cooperative `halt` check at entry & loop headers
+    bool learn_targets = false; // Indirect calls remember what they reach, for the next start
     bool fastmem_traps = false; // Fault table per load/store (no code), used by the fault handler
+    bool float_traps = false;   // The processor reports invalid operations (aot_float_trap.h): no test in the code
     GuestCpuFeatures guest;
 
     static AotCompilerOptions Strict() { return AotCompilerOptions{}; }
@@ -199,49 +233,76 @@ struct AotCompilerOptions {
         return o;
     }
 
+    // What the emulator runs, and so what the tests must run. The caller sets hw_write_track and
+    // fast_nan, which depend on the page table and the user's settings.
+    static AotCompilerOptions Production(bool recomp = false) {
+        AotCompilerOptions o = recomp ? Recomp() : Strict();
+        o.inline_leaves = true;
+        o.group_leaves = true;
+        o.group_imports = true;
+        o.call_liveness = true;
+        o.preempt_check = true;
+        o.local_branch = true;
+        o.join_suffixes = true;
+        o.resume_entries = true;
+        o.run_until_exit = true;
+        o.fastmem_traps = true;
+        o.learn_targets = true;
+        o.float_traps = FloatTrapsWork();
+        return o;
+    }
+
     uint32_t ToIrOptionFlags() const {
         uint32_t f = IrOptFmaFusion;
         if (fast_nan) f |= IrOptFastNan;
         if (hw_write_track) f |= IrOptHwWriteTrack;
         if (aapcs_abi) f |= IrOptAapcsAbi;
         if (hle_mem) f |= IrOptHleMem;
-        if (verified_abi) f |= IrOptVerifiedAbi;
         if (compact_regions) f |= IrOptCompactRegions;
         if (inline_leaves) f |= IrOptInlineLeaves;
         if (integer_regions) f |= IrOptIntegerRegions;
-        if (preempt_check && resume_entries && !aapcs_abi && !verified_abi) f |= IrOptResumeEntries;
-        if (join_suffixes && !aapcs_abi && !verified_abi) f |= IrOptJoinSuffixes;
-        if (preempt_check && !aapcs_abi && !verified_abi) {
+        if (preempt_check && resume_entries && !aapcs_abi) f |= IrOptResumeEntries;
+        if (join_suffixes && !aapcs_abi) f |= IrOptJoinSuffixes;
+        if (preempt_check && !aapcs_abi) {
             if (local_branch) f |= IrOptLocalBranch;
             if (group_imports && fastmem_traps && run_until_exit) f |= IrOptGroupImports;
             if (group_leaves && fastmem_traps) f |= IrOptGroupLeaves;
             if (pin_x8) f |= IrOptPinX8;
             if (call_liveness) f |= IrOptCallLiveness;
+            if (learn_targets && group_leaves && fastmem_traps) f |= IrOptLearnTargets;
         }
         if (preempt_check) f |= IrOptPreemptCheck;
         if (preempt_check && run_until_exit) f |= IrOptRunUntilExit;
         if (fastmem_traps) f |= IrOptFastmemTrap;
-        f |= static_cast<uint32_t>(guest.arch_features) << IrOptArchFeaturesShift;
-        f |= uint32_t{guest.virtual_address_bits} << IrOptVirtualAddressBitsShift;
+        if (FloatTraps()) f |= IrOptFloatTraps;
         return f;
     }
 
+    bool FloatTraps() const { return float_traps && fastmem_traps && !fast_nan; }
+
     AbiId ToAbiId() const { return aapcs_abi ? AbiId::OwnRecompAapcs : AbiId::OwnStrict; }
+
+    // Bump when the generated code, AotGuestState or a callback changes: older caches are dropped.
+    static constexpr uint32_t kCodegenVersion = 103;  // vector operations without a C++ call
+
+    AotCacheConfig ToCacheConfig() const {
+        AotCacheConfig config = MakeDefaultHostConfig(CodegenId::OwnSsaV1, kCodegenVersion, ToAbiId(), ToIrOptionFlags());
+        config.ir_options |= IrOptShareRegions;
+        config.guest_cpu = guest.ToCacheId();
+        return config;
+    }
 };
 
 class AotCompiler {
 public:
     explicit AotCompiler(AotCompilerOptions opts = AotCompilerOptions::Strict());
 
-    // Verified ABI facts per module (AbiScan), shared by the compile workers
-    struct AbiFactsCache;
 
     // Compiles a single guest function starting at `job.guest_pc` into an `AotEntry`.
-    // Thread-safe: each call uses its own scratch buffer and compiler state. `abi`: needed for
-    // the verified_abi option (without it the function keeps every register at its exits).
+    // Thread-safe: each call uses its own scratch buffer and compiler state.
     bool CompileFunction(const HotFunctionJob& job, const CodeReader& read, const StartPredicate& is_start,
                          uint32_t fpcr, AotEntry& out_entry, std::string* out_error = nullptr,
-                         AbiFactsCache* abi = nullptr, const CodeBlockReader& read_block = {}) const;
+                         const CodeBlockReader& read_block = {}) const;
 
     // Convenience adapter returning a CompileCallback ready for AotBackgroundTier.
     CompileCallback MakeCompileCallback(CodeReader read, StartPredicate is_start, uint32_t fpcr = 0,

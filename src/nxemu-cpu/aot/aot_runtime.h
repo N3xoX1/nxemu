@@ -11,6 +11,7 @@
 
 #include <array>
 #include <atomic>
+#include <chrono>
 #include <condition_variable>
 #include <cstddef>
 #include <cstdint>
@@ -65,7 +66,7 @@ private:
 // Native and C++ readers walk the same buckets. Only writers take a lock.
 class AotDispatchTable {
 public:
-    AotDispatchTable() = default;
+    AotDispatchTable() { Reset(); }
 
     AotDispatchTable(const AotDispatchTable&) = delete;
     AotDispatchTable& operator=(const AotDispatchTable&) = delete;
@@ -73,12 +74,14 @@ public:
     // The trampoline and BLR sites read one pointer, then check the full PC.
     // Each target belongs to one table and outlives all its readers. Only
     // the collision link changes after publication, under the writer lock.
+    static constexpr uint64_t kNoPc = 0xFFFFFFFFA5B7C3D5ull;  // no guest code there: a kernel address, and odd. An imm32
     struct Target {
         uint64_t pc;
         const uint8_t* host;
         uint32_t guest_insts = 0;
         mutable std::atomic<const Target*> next{nullptr};
-        const uint8_t* fast_host = nullptr;
+        const uint8_t* fast_host = nullptr;  // entry for compiled callers, without the stop check of a finite leaf
+        mutable std::atomic<uint64_t> live_pc{kNoPc};  // pc while the table holds this target, for the slots that remember it
         // A resume adapter: an entry inside another function, not a function of its own
         bool resume = false;
     };
@@ -92,6 +95,8 @@ public:
         const Target* found = Find(guest_pc);
         return found ? found->host : nullptr;
     }
+    // What an indirect call that has not run yet remembers
+    static const Target* NoTarget() noexcept;
     // Compiled functions only. The compiler links to these: a resume adapter is no function
     // boundary, and code that jumps to one as if it were would leave the function's frame.
     const uint8_t* LookupFunction(uint64_t guest_pc) const noexcept {
@@ -111,11 +116,14 @@ public:
     size_t Size() const;
 
 private:
-    static constexpr uint64_t kEmptyKey = 0;
     static constexpr uint64_t kTombstoneKey = ~uint64_t{0};
 
     using Link = std::atomic<const Target*>;
     Link& Bucket(uint64_t pc) const { return m_fast[(pc >> 2) & (kFastCount - 1)]; }
+    // An empty bucket points to one of these. Their PC belongs to another bucket, so code that reads
+    // one never takes it for its target.
+    static const Target* EmptyBucket(size_t bucket) noexcept;
+    void Reset();
     std::unique_ptr<Link[]> m_fast = std::make_unique<Link[]>(kFastCount);
     mutable std::mutex m_write_mutex;
     size_t m_count = 0;
@@ -135,24 +143,70 @@ public:
     AotSlotTable& operator=(const AotSlotTable&) = delete;
 
     // Returns the global slot index for a direct/tail call to `target_pc` (or ~0u if table is full).
-    uint32_t GetOrAllocDirectSlot(uint64_t target_pc, ExecutableArena& arena, const AotDispatchTable& dispatch);
+    // `assumed`: what the caller was compiled to rely on, if anything. Such a slot only ever reaches code
+    // that keeps to it, whatever is published later and even while the caller runs: the others get the
+    // stub, and the caller leaves the way it does for a function not compiled yet.
+    // `published`: the summary of the code `dispatch` has for this target now.
+    uint32_t GetOrAllocDirectSlot(uint64_t target_pc, ExecutableArena& arena, const AotDispatchTable& dispatch,
+                                  const AotCalleeSummary& assumed = {}, const AotCalleeSummary& published = {});
 
-    // Atomically patches the direct-call slot for `guest_pc` (if allocated) to `host_ptr`.
-    void BindTarget(uint64_t guest_pc, const uint8_t* host_ptr);
+    // Atomically patches the direct-call slots for `guest_pc` (if allocated) to `host_ptr`.
+    void BindTarget(uint64_t guest_pc, const uint8_t* host_ptr, const AotCalleeSummary& published = {});
 
     void UnbindTarget(uint64_t pc);
     void UnbindAll();
 
+    // The slot of the indirect call or jump at guest address `site`: the AotDispatchTable::Target it reached
+    // last, written by the compiled code when the slot is empty or its target left the table. `owner`: the
+    // function compiled with it. Once kMaxCells are taken, the others share one that is never sampled.
+    uint32_t GetOrAllocTargetCell(uint64_t site, uint64_t owner);
+    // Notes what each of these slots holds and empties it. After enough rounds the slot is left alone, and
+    // where the call goes is added to `settled`. Then the slot only costs time in the functions of
+    // `several`, whose calls change target.
+    void SampleTargets(CallProfile& settled, std::vector<uint64_t>& several);
+    // Moves out where the calls sampled often enough since the last time go
+    CallProfile TakeTargets();
+    // Another module may be loaded there: what was seen of its calls no longer counts
+    void ForgetTargets(uint64_t guest_addr, uint64_t size);
+
 private:
-    struct DirectEntry {
+    struct DirectSlot {
         uint32_t slot = 0;
-        const uint8_t* fallback_stub = nullptr;
+        AotCalleeSummary assumed;
     };
+    struct DirectEntry {
+        const uint8_t* fallback_stub = nullptr;
+        std::vector<DirectSlot> slots;  // one per different assumption, nearly always one
+    };
+    void Store(uint32_t slot, const uint8_t* host) noexcept;
 
     mutable std::mutex m_mutex;
     uint64_t* m_slots;
     size_t m_next_slot = 0;
     std::unordered_map<uint64_t, DirectEntry> m_direct_by_pc;
+
+    struct TargetCell {
+        uint64_t site = 0;
+        uint64_t target = 0;   // most frequent target
+        uint64_t target2 = 0;  // second most frequent target (for bimorphic devirtualization)
+        uint32_t slot = 0;
+        uint16_t same = 0, same2 = 0, others = 0;
+        bool taken = false;
+        std::vector<uint64_t> owners;
+        uint32_t Rounds() const noexcept { return uint32_t{same} + same2 + others; }
+        CallProfileTargets Verdict() const noexcept {
+            if (same == 0) return {kSeveralTargets, 0};
+            if ((uint32_t{same2} + others) * 8 <= same) return {target, 0};
+            if (target2 != 0 && uint32_t{others} * 8 <= (uint32_t{same} + same2)) return {target, target2};
+            return {kSeveralTargets, 0};
+        }
+    };
+    static constexpr uint32_t kMinRounds = 8, kMaxRounds = 32;
+    static constexpr size_t kMaxCells = kMaxSlots / 4;  // the direct calls need slots too
+    uint32_t NewTargetSlot();
+    uint32_t m_shared_cell = ~uint32_t{0};
+    std::vector<TargetCell> m_cells;
+    std::unordered_map<uint64_t, uint32_t> m_cell_by_site;
 };
 
 // Pluggable compiler callback invoked on background worker threads.
@@ -177,6 +231,8 @@ struct BackgroundTierOptions {
     bool use_recipes = true;
 };
 
+struct AotRecipeTarget;
+
 struct BackgroundTierStats {
     AotStoreStats store;
     ProfilerStats profiler;
@@ -191,6 +247,7 @@ struct BackgroundTierStats {
     uint64_t checked_functions = 0;  // recompiled for accesses that kept faulting
     size_t recipe_pending = 0;        // recipe functions not compiled yet
     uint64_t compiled_from_recipe = 0;
+    uint64_t compiled_from_profile = 0;  // recompiled to follow the profile
 };
 
 // Orchestrates T7.1 disk cache + C2.1 hot-function profiler + C2.2 background workers
@@ -205,7 +262,9 @@ public:
 
     // Registers a loaded NSO module and immediately publishes any cached AOT functions from disk.
     // Returns number of functions restored from the persistent disk cache.
-    size_t RegisterModule(uint64_t base_addr, uint64_t size, const AotModuleKey& key, CallTargets targets = {});
+    // `more`: other modules follow at once. The recipes wait for them, to copy their functions too.
+    size_t RegisterModule(uint64_t base_addr, uint64_t size, const AotModuleKey& key, CallTargets targets = {},
+                          bool more = false);
 
     // Removes an unloaded module (NRO): its functions leave the dispatch table but stay in the
     // cache, ready for the next load of the same code at the same address.
@@ -225,9 +284,15 @@ public:
     // Lock-free lookup only (no profiling).
     const uint8_t* Lookup(uint64_t guest_pc) const noexcept { return m_dispatch.Lookup(guest_pc); }
 
+    // Returns the live callee register/clobber summary for a compiled function (or invalid if absent).
+    AotCalleeSummary LookupSummary(uint64_t guest_pc) const;
+    // Returns true if the currently live compilation of `guest_pc` was built with PGO hot-function optimizations.
+    bool IsHotPgo(uint64_t guest_pc) const;
+
     const void* FastTable() const noexcept { return m_dispatch.FastTable(); }
 
     bool PinX8() const noexcept { return (m_opts.cache_config.ir_options & IrOptPinX8) != 0; }
+    bool FloatTraps() const noexcept { return (m_opts.cache_config.ir_options & IrOptFloatTraps) != 0; }
     bool RunUntilExit() const noexcept {
         constexpr uint32_t required = IrOptRunUntilExit | IrOptPreemptCheck;
         return (m_opts.cache_config.ir_options & required) == required;
@@ -252,11 +317,23 @@ public:
     // An access that faults on and on sits on pages the GPU keeps writing. Each fault costs an
     // exception round trip, so its function is compiled again with a test before that access.
     void NoteFault(uintptr_t rip, uint64_t owner_pc, const Fault::Site& site);
+    // The same for an invalid float operation, found by any address of its code
+    void NoteFloatTrap(uintptr_t rip);
     static void CheckedAccess(Fault::PortableContext* ctx) noexcept;
     bool ContainsCodeAddress(const void* p) const noexcept { return m_arena.Contains(p); }
 
     // Waits until all currently queued background jobs finish (useful for tests/shutdown).
     void WaitIdle();
+
+    // Replaces what the next compilations know of the indirect calls of a module. Its recipe does it at load.
+    void LoadProfile(uint64_t base_addr, uint64_t size, const std::vector<AotRecipeTarget>& targets);
+    // Looks at where indirect calls went. The workers do it every kSamplePeriod.
+    void SampleTargets();
+    // Marks a guest function as hot so its module offset is persisted in the v3 recipe and
+    // receives PGO multi-level inlining / Tier-3 optimization on subsequent launches.
+    void MarkHot(uint64_t guest_pc);
+    // Records that guest execution uses FPCR.FZ=1 (and optionally requests FZ-safe recompile of `fallback_pc`).
+    void NoteFpcrFz(uint64_t fallback_pc = 0);
 
     // Atomically saves all modules that gained newly compiled functions since last flush.
     size_t FlushToDisk();
@@ -277,6 +354,8 @@ private:
     };
 
     void WorkerLoop();
+    void RaiseWorkersLocked();
+    void LowerWorker();  // for the compilation, unless a thread waits for the workers
     void ClearLocked();
     // Queues the recipe functions of a module that are not published yet
     void QueueRecipe(uint64_t base_addr, uint64_t size, const AotModuleKey& key);
@@ -284,9 +363,9 @@ private:
     bool SaveRecipe(const AotModuleKey& key);
     // Takes the next job, hot ones first. Called with m_queue_mutex held.
     bool PopJobLocked(HotFunctionJob& job);
-    bool m_abi_revoked = false; // written with both placement and queue locks held
     size_t InvalidateLocked(uint64_t guest_addr, uint64_t size);
     bool PublishEntry(uint64_t guest_pc, uint64_t module_base, std::shared_ptr<AotEntry>& shared);
+    bool LoadEntry(const RegisteredModule& module, AotEntry&& e);
 
     using HostTrampolineFn = uint64_t (*)(void* guest_state, uint8_t* membase, const void* target_fn);
 
@@ -305,6 +384,7 @@ private:
         std::shared_ptr<const AotEntry> entry;  // include slots, relocations and fault sites in the identity
         AotDispatchTable::Target target;
         const PlacedCode* previous_trapped = nullptr;
+        bool hot_pgo = false;
     };
     struct ResumeCandidate {
         const PlacedCode* owner;
@@ -316,10 +396,27 @@ private:
     void DropResumes(const PlacedCode& owner);
     void IndexLivePages(uint64_t guest_pc, const PlacedCode& placed);
     void UnindexLivePages(uint64_t guest_pc, const PlacedCode& placed);
+    void RecordSummaryLocked(uint64_t guest_pc, const AotEntry& entry);
+    // False when a function `entry` calls was republished since and no longer keeps to what it relies on
+    bool SummariesHoldLocked(const AotEntry& entry) const;
+    void QueueForSummaryLocked(uint64_t guest_pc);
+    // Then the caller is compiled without relying on anything: functions calling each other could go on
+    static constexpr uint8_t kMaxSummaryRecompiles = 4;
     std::unordered_map<uint64_t, ResumeCandidate> m_resumes;
+    mutable std::mutex m_summary_mutex;
+    std::unordered_map<uint64_t, AotCalleeSummary> m_summaries;
+    std::unordered_map<uint64_t, std::vector<uint64_t>> m_summary_dependents;
+    std::unordered_map<uint64_t, std::vector<uint64_t>> m_summary_waiters;
+    std::unordered_map<uint64_t, uint8_t> m_summary_recompiles;
+    struct DeferredEntry {
+        RegisteredModule module;
+        AotEntry entry;
+    };
+    std::vector<RegisteredModule> m_recipe_modules;  // whose recipes are not queued yet
+    std::vector<DeferredEntry> m_deferred;  // from the disk cache, waiting for the code of another module
     std::deque<AotDispatchTable::Target> m_adapters;
     // Serialize publication with revocation, never hold this lock while compiling.
-    std::mutex m_placed_mutex;
+    mutable std::mutex m_placed_mutex;
     struct Change {
         uint64_t address = 0;
         uint64_t size = 0; // zero denotes a full clear
@@ -343,6 +440,7 @@ private:
     const PlacedCode* m_last_trapped = nullptr;
 
     // Fault counts by host address, filled from the fault handler: fixed size, no lock
+    const PlacedCode* FindTrappedCode(uintptr_t rip, uintptr_t& code_base) const;
     struct FaultCount {
         std::atomic<uintptr_t> rip{0};
         std::atomic<uint32_t> count{0};
@@ -369,8 +467,33 @@ private:
         uint64_t guest_pc = 0;
         AotModuleKey key;
         std::vector<uint32_t> checked_sites;
+        bool from_profile = false;
+        bool from_summary = false;
+        bool hot_pgo = false;
+        bool from_hot_pgo = false;
+        bool no_summaries = false;
     };
     std::deque<RecipeWork> m_recipe_queue;  // compiled only while m_queue is empty
+    void RecordHotOffset(const AotModuleKey& key, uint64_t offset);
+    bool IsHotOffset(const AotModuleKey& key, uint64_t offset) const;
+    void RequestFzFallback(uint64_t guest_pc);
+    mutable std::mutex m_hot_mutex;
+    std::unordered_map<AotModuleKey, std::vector<uint64_t>, DirtyModuleKeyHash> m_hot_offsets;
+    std::atomic<bool> m_seen_fpcr_fz{false};
+    static constexpr size_t kMaxHotOffsetsPerModule = 4096;
+
+    // Where the indirect calls of the loaded modules go, read from their recipes. Replaced as a whole, under
+    // m_queue_mutex: a compilation keeps the one it started with. m_profile_mutex, taken first: its writers.
+    std::mutex m_profile_mutex;
+    std::shared_ptr<const CallProfile> m_profile = std::make_shared<CallProfile>();
+    // Queues the published functions of a module that still have a slot for a call the profile knows
+    void QueueProfiled(uint64_t base_addr, uint64_t size, const AotModuleKey& key);
+    // What this session learned and no recipe has yet, by module
+    void CollectTargets();
+    std::mutex m_learned_mutex;
+    std::unordered_map<AotModuleKey, std::vector<AotRecipeTarget>, DirtyModuleKeyHash> m_learned;
+    static constexpr std::chrono::milliseconds kSamplePeriod{1000};
+    std::atomic<int64_t> m_last_sample{0};
 
     std::mutex m_app_mutex;
     uint64_t m_title_id = 0;
@@ -378,6 +501,7 @@ private:
     std::vector<AotModuleKey> m_session_modules;
     void SaveTitleManifest();
     size_t m_active_workers = 0;
+    size_t m_waiting = 0;  // threads in WaitIdle
     std::mutex m_shutdown_mutex;
     bool m_stop = false;
     std::atomic<bool> m_is_shutdown{false};
@@ -392,6 +516,7 @@ private:
     std::atomic<uint64_t> m_compile_us{0};
     std::atomic<uint64_t> m_checked_functions{0};
     std::atomic<uint64_t> m_compiled_from_recipe{0};
+    std::atomic<uint64_t> m_compiled_from_profile{0};
 };
 
 }  // namespace NxCpu::Aot
