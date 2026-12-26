@@ -248,7 +248,7 @@
     <ClInclude Include="renderer_vulkan\present\scale_capture.h" />
     <ClInclude Include="renderer_vulkan\present\scale_trace.h" />
     <ClInclude Include="renderer_vulkan\present\layer.h" />
-    <ClInclude Include="renderer_vulkan\present\present_push_constants.h" />
+    <ClInclude Include="present_push_constants.h" />
     <ClInclude Include="renderer_vulkan\present\smaa.h" />
     <ClInclude Include="renderer_vulkan\present\util.h" />
     <ClInclude Include="renderer_vulkan\present\window_adapt_pass.h" />

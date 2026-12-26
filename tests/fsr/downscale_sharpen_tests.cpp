@@ -108,10 +108,10 @@ try
         {"native-half-texel", 256, 128, 128, 64, 1.f / 512, 1.f / 256, .5f + 1.f / 512, .5f + 1.f / 256},
         {"mixed", 128, 64, 64, 128, 0, 0, 1, 1}};
     auto constants = [](int w, int h, float l, float t, float r, float b) {
-        Vulkan::PresentPushConstants pc{};
-        pc.transform = Vulkan::MakeOrthographicTransform(float(w), float(h));
-        pc.vertices = {Vulkan::ScreenRectVertex(0, 0, l, t), Vulkan::ScreenRectVertex(float(w), 0, r, t),
-                       Vulkan::ScreenRectVertex(0, float(h), l, b), Vulkan::ScreenRectVertex(float(w), float(h), r, b)};
+        VideoCore::PresentPushConstants pc{};
+        pc.transform = VideoCore::MakeOrthographicTransform(float(w), float(h));
+        pc.vertices = {VideoCore::ScreenRectVertex(0, 0, l, t), VideoCore::ScreenRectVertex(float(w), 0, r, t),
+                       VideoCore::ScreenRectVertex(0, float(h), l, b), VideoCore::ScreenRectVertex(float(w), float(h), r, b)};
         return pc;
     };
     for (const auto & c : cases)

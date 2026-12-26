@@ -4,7 +4,7 @@
 #include "frontend/framebuffer_layout.h"
 #include "yuzu_video_core/host_shaders/vulkan_present_capture_frag_spv.h"
 #include "yuzu_video_core/host_shaders/vulkan_present_vert_spv.h"
-#include "yuzu_video_core/renderer_vulkan/present/present_push_constants.h"
+#include "yuzu_video_core/present_push_constants.h"
 #include "yuzu_video_core/renderer_vulkan/present/util.h"
 #include "yuzu_video_core/renderer_vulkan/vk_shader_util.h"
 #include <algorithm>
@@ -15,6 +15,10 @@
 
 namespace Vulkan::ScaleCapture
 {
+using VideoCore::MakeOrthographicTransform;
+using VideoCore::PresentPushConstants;
+using VideoCore::ScreenRectVertex;
+
 // Explicit, opt-in diagnostic capture. Normal rendering never polls the disk,
 // allocates readback memory, or waits for capture. Captures are not benchmarks.
 inline std::filesystem::path directory;

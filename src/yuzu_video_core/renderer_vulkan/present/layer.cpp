@@ -4,12 +4,11 @@
 #include <algorithm>
 #include <bit>
 #include "yuzu_video_core/address_types.h"
-#include "yuzu_video_core/area_sampling.h"
 #include "yuzu_video_core/renderer_vulkan/present/scale_capture.h"
 
 #include "yuzu_video_core/present.h"
+#include "yuzu_video_core/present_push_constants.h"
 #include "yuzu_video_core/present_sharpening.h"
-#include "yuzu_video_core/fsr.h"
 #include "yuzu_video_core/renderer_vulkan/vk_rasterizer.h"
 
 #include "video_settings.h"
@@ -21,7 +20,6 @@
 #include "yuzu_video_core/renderer_vulkan/present/intel_cmaa2.h"
 #endif
 #include "yuzu_video_core/renderer_vulkan/present/layer.h"
-#include "yuzu_video_core/renderer_vulkan/present/present_push_constants.h"
 #include "yuzu_video_core/renderer_vulkan/present/smaa.h"
 #include "yuzu_video_core/renderer_vulkan/present/util.h"
 #include "yuzu_video_core/renderer_vulkan/vk_blit_screen.h"
@@ -81,7 +79,7 @@ Layer::~Layer() {
     ReleaseRawImages();
 }
 
-PresentScaleSelection Layer::ConfigureDraw(PresentPushConstants* out_push_constants,
+PresentScaleSelection Layer::ConfigureDraw(VideoCore::PresentPushConstants* out_push_constants,
                           VkDescriptorSet* out_descriptor_set, RasterizerVulkan& rasterizer,
                           VkSampler sampler, VkSampler bilinear_sampler, VkSampler area_sampler, ScalingFilter requested_filter, PresentSharpening sharpening, size_t image_index,
                           const Tegra::FramebufferConfig& framebuffer,
@@ -139,15 +137,8 @@ PresentScaleSelection Layer::ConfigureDraw(PresentPushConstants* out_push_consta
         sampler = scaling_filter == ScalingFilter::Area ? area_sampler : bilinear_sampler;
     }
     if (scaling_filter == ScalingFilter::Area) {
-        const std::array<float, 4> area{
-            std::abs(crop_rect.right - crop_rect.left) * scaled_width / layout.screen.GetWidth(),
-            std::abs(crop_rect.bottom - crop_rect.top) * scaled_height / layout.screen.GetHeight(),
-            1.0f / scaled_width, 1.0f / scaled_height};
-        for (size_t i = 0; i < area.size(); ++i)
-            out_push_constants->filter_constants[i] = std::bit_cast<uint32_t>(area[i]);
-        out_push_constants->filter_constants[4] = VideoCore::AreaSamplingGrid(scaled_width, scaled_height,
-            crop_rect.left, crop_rect.top, crop_rect.right, crop_rect.bottom,
-            layout.screen.GetWidth(), layout.screen.GetHeight());
+        VideoCore::SetAreaConstants(*out_push_constants, scaled_width, scaled_height, crop_rect,
+                                    layout.screen.GetWidth(), layout.screen.GetHeight());
     }
     // Sharpen the reduced image, never the original high-resolution texels.
     // Bilinear+CAS already reconstructs its output-pixel cross in one pass.
@@ -209,31 +200,20 @@ PresentScaleSelection Layer::ConfigureDraw(PresentPushConstants* out_push_consta
         crop_rect = {0, 0, 1, 1};
     }
 
-    SetMatrixData(*out_push_constants, layout);
-    SetVertexData(*out_push_constants, layout, crop_rect);
+    VideoCore::SetPresentRect(*out_push_constants, layout.width, layout.height, layout.screen,
+                              crop_rect);
     if (scaling_filter == ScalingFilter::CatmullRom || scaling_filter == ScalingFilter::CasCatmullRom ||
         scaling_filter == ScalingFilter::CatmullRomFast || scaling_filter == ScalingFilter::CasCatmullRomFast) {
-        out_push_constants->filter_constants[1] = CanUseNativeRcas(scaled_width, scaled_height,
-            crop_rect, layout.screen.GetWidth(), layout.screen.GetHeight()) ? 1U : 0U;
-        if (scaling_filter == ScalingFilter::CatmullRomFast || scaling_filter == ScalingFilter::CasCatmullRomFast)
-            out_push_constants->filter_constants[1] |= 2U;
+        VideoCore::SetCatmullRomConstants(*out_push_constants, scaling_filter, scaled_width,
+                                          scaled_height, crop_rect, layout.screen.GetWidth(),
+                                          layout.screen.GetHeight());
     }
 
     if (precompute_catmull) out_push_constants->filter_constants[1] |= 4U;
 
     if (scaling_filter == ScalingFilter::FsrEasu && !skip_easu) {
-        std::array<uint32_t, 16> easu_constants{};
-        const float input_width = static_cast<float>(scaled_width);
-        const float input_height = static_cast<float>(scaled_height);
-        const float viewport_width = (crop_rect.right - crop_rect.left) * input_width;
-        const float viewport_height = (crop_rect.bottom - crop_rect.top) * input_height;
-        ::FSR::FsrEasuConOffset(easu_constants.data(), easu_constants.data() + 4,
-                                easu_constants.data() + 8, easu_constants.data() + 12,
-                                viewport_width, viewport_height, input_width, input_height,
-                                static_cast<float>(layout.screen.GetWidth()),
-                                static_cast<float>(layout.screen.GetHeight()),
-                                crop_rect.left * input_width, crop_rect.top * input_height);
-        std::copy_n(easu_constants.begin(), 12, out_push_constants->filter_constants.begin());
+        VideoCore::SetEasuConstants(*out_push_constants, scaled_width, scaled_height, crop_rect,
+                                    layout.screen.GetWidth(), layout.screen.GetHeight());
     }
 
     UpdateDescriptorSet(source_image_view, sampler, image_index);
@@ -358,26 +338,6 @@ uint64_t Layer::CalculateBufferSize(const Tegra::FramebufferConfig& framebuffer)
 uint64_t Layer::GetRawImageOffset(const Tegra::FramebufferConfig& framebuffer,
                              size_t image_index) const {
     return GetSizeInBytes(framebuffer) * image_index;
-}
-
-void Layer::SetMatrixData(PresentPushConstants& data,
-                          const Layout::FramebufferLayout& layout) const {
-    data.transform =
-        MakeOrthographicTransform(static_cast<float>(layout.width), static_cast<float>(layout.height));
-}
-
-void Layer::SetVertexData(PresentPushConstants& data, const Layout::FramebufferLayout& layout,
-                          const Common::Rectangle<float>& crop) const {
-    const Common::Rectangle<uint32_t>& screen = layout.screen;
-    const float x = static_cast<float>(screen.left);
-    const float y = static_cast<float>(screen.top);
-    const float w = static_cast<float>(screen.GetWidth());
-    const float h = static_cast<float>(screen.GetHeight());
-
-    data.vertices[0] = ScreenRectVertex(x, y, crop.left, crop.top);
-    data.vertices[1] = ScreenRectVertex(x + w, y, crop.right, crop.top);
-    data.vertices[2] = ScreenRectVertex(x, y + h, crop.left, crop.bottom);
-    data.vertices[3] = ScreenRectVertex(x + w, y + h, crop.right, crop.bottom);
 }
 
 void Layer::UpdateDescriptorSet(VkImageView image_view, VkSampler sampler, size_t image_index) {

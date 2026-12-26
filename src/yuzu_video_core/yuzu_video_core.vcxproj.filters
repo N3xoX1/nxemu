@@ -741,8 +741,8 @@
     <ClInclude Include="renderer_vulkan\present\layer.h">
       <Filter>Header Files\renderer_vulkan\present</Filter>
     </ClInclude>
-    <ClInclude Include="renderer_vulkan\present\present_push_constants.h">
-      <Filter>Header Files\renderer_vulkan\present</Filter>
+    <ClInclude Include="present_push_constants.h">
+      <Filter>Header Files</Filter>
     </ClInclude>
     <ClInclude Include="renderer_vulkan\present\smaa.h">
       <Filter>Header Files\renderer_vulkan\present</Filter>

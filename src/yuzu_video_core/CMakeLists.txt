@@ -271,6 +271,7 @@ add_library(video_core STATIC
     default_presentation_profile.cpp
     default_presentation_profile.h
     present.h
+    present_push_constants.h
     present_sharpening.h
     area_sampling.h
     program_match.h
@@ -313,7 +314,6 @@ add_library(video_core STATIC
     renderer_vulkan/present/layer.h
     renderer_vulkan/present/scale_capture.h
     renderer_vulkan/present/scale_trace.h
-    renderer_vulkan/present/present_push_constants.h
     renderer_vulkan/present/smaa.cpp
     renderer_vulkan/present/smaa.h
     renderer_vulkan/present/util.cpp
