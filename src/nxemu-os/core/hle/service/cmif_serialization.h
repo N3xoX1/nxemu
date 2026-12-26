@@ -342,6 +342,8 @@ void ReadInArgument(bool is_domain, CallArguments& args, const uint8_t* raw_data
             auto& buffer = temp[OutBufferIndex];
             if (ctx.CanWriteBuffer(OutBufferIndex)) {
                 buffer.resize_destructive(ctx.GetWriteBufferSize(OutBufferIndex));
+                // The whole buffer goes back to the guest: what the service leaves out must keep its value.
+                ctx.LoadWriteBuffer(buffer.data(), buffer.size(), OutBufferIndex);
             } else {
                 buffer.resize_destructive(0);
             }
