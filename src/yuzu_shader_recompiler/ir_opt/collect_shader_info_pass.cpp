@@ -911,8 +911,34 @@ void GatherInfoFromHeader(Environment& env, Info& info, const VaryingState& dire
         // These system inputs have no fallback in the SPIR-V backend: an instruction that reads
         // one directly needs it declared. The header lists what an indexed load can reach; it
         // must not clear a direct read it leaves out. Generics are left to the header.
-        const auto set_system_input{[&info](IR::Attribute attribute, bool listed) {
-            info.loads.Set(attribute, listed || info.loads[attribute]);
+        // An input the header lists is only declared, so it is taken only in a stage that can have
+        // it: Vulkan doesn't allow the declaration elsewhere.
+        const auto stage_has_input{[stage](IR::Attribute attribute) {
+            const bool vertex{stage == Stage::VertexA || stage == Stage::VertexB};
+            switch (attribute) {
+            case IR::Attribute::PrimitiveId:
+            case IR::Attribute::PositionX:
+            case IR::Attribute::PositionY:
+            case IR::Attribute::PositionZ:
+            case IR::Attribute::PositionW:
+                return !vertex;
+            case IR::Attribute::Layer:
+            case IR::Attribute::PointSpriteS:
+            case IR::Attribute::PointSpriteT:
+                return false; // fragment inputs, and fragment programs returned above
+            case IR::Attribute::TessellationEvaluationPointU:
+            case IR::Attribute::TessellationEvaluationPointV:
+                return stage == Stage::TessellationEval;
+            case IR::Attribute::InstanceId:
+            case IR::Attribute::VertexId:
+                return vertex;
+            default:
+                return true;
+            }
+        }};
+        const auto set_system_input{[&info, &stage_has_input](IR::Attribute attribute, bool listed) {
+            info.loads.Set(attribute,
+                           (listed && stage_has_input(attribute)) || info.loads[attribute]);
         }};
         for (size_t index = 0; index < IR::NUM_GENERICS; ++index) {
             const IR::Attribute attribute{IR::Attribute::Generic0X + index * 4};

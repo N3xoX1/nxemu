@@ -305,6 +305,32 @@ bool IsSharedMemoryAccess(IR::Opcode opcode) {
     }
 }
 
+// A tessellation control program's outputs go to tessellation evaluation, never to the
+// rasterizer, so its layer, viewport index and viewport mask stores have no effect. Vulkan has no
+// such outputs there, and the backend would write them to per-vertex arrays without an index:
+// remove the stores.
+void RemoveTessellationControlRasterOutputs(IR::Program& program) {
+    if (program.stage != Stage::TessellationControl) {
+        return;
+    }
+    for (IR::Block* const block : program.blocks) {
+        for (IR::Inst& inst : block->Instructions()) {
+            if (inst.GetOpcode() != IR::Opcode::SetAttribute) {
+                continue;
+            }
+            switch (inst.Arg(0).Attribute()) {
+            case IR::Attribute::Layer:
+            case IR::Attribute::ViewportIndex:
+            case IR::Attribute::ViewportMask:
+                inst.Invalidate();
+                break;
+            default:
+                break;
+            }
+        }
+    }
+}
+
 // Shared memory is sized only for compute programs. A program without it that still accesses it
 // makes the backends use storage they never declare (invalid SPIR-V, GLSL that does not compile).
 // Refuse it here as a program the recompiler cannot handle. Checked after dead code elimination,
@@ -402,6 +428,8 @@ IR::Program TranslateProgram(ObjectPool<IR::Inst>& inst_pool, ObjectPool<IR::Blo
                Optimization::VerifySkippedConstantPropagation(env, program)) {
         LOG_ERROR(Shader, "A pass changed the program without invalidating its analyses");
     }
+    // Before dead code elimination, so the values only those stores used go too
+    RemoveTessellationControlRasterOutputs(program);
     Optimization::SsaCsePass(program);
     Optimization::DeadCodeEliminationPass(program);
     if (videoSettings.renderer_debug) {
