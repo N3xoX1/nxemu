@@ -35,14 +35,14 @@ void StoreAddress(VAddr& address, VAddr value) {
 }  // namespace
 
 ExclusiveMonitor::ExclusiveMonitor(size_t processor_count)
-        : exclusive_addresses(processor_count, INVALID_EXCLUSIVE_ADDRESS), exclusive_values(processor_count) {}
+        : reservations(processor_count) {}
 
 ExclusiveMonitor::~ExclusiveMonitor()
 {
 }
 
 size_t ExclusiveMonitor::GetProcessorCount() const {
-    return exclusive_addresses.size();
+    return reservations.size();
 }
 
 void ExclusiveMonitor::Lock() {
@@ -58,7 +58,7 @@ std::uint32_t ExclusiveMonitor::BeginMark(size_t processor_id, VAddr masked_addr
     while ((sequence & 1) != 0) {
         sequence = operation_sequence.load(std::memory_order_acquire);
     }
-    StoreAddress(exclusive_addresses[processor_id], masked_address);
+    StoreAddress(reservations[processor_id].address, masked_address);
     std::atomic_thread_fence(std::memory_order_seq_cst);
     return sequence;
 }
@@ -73,15 +73,15 @@ bool ExclusiveMonitor::CheckAndClear(size_t processor_id, VAddr address) {
     const VAddr masked_address = address & RESERVATION_GRANULE_MASK;
 
     Lock();
-    if (LoadAddress(exclusive_addresses[processor_id]) != masked_address) {
+    if (LoadAddress(reservations[processor_id].address) != masked_address) {
         Unlock();
         return false;
     }
 
     operation_sequence.fetch_add(1);
-    for (VAddr& other_address : exclusive_addresses) {
-        if (LoadAddress(other_address) == masked_address) {
-            StoreAddress(other_address, INVALID_EXCLUSIVE_ADDRESS);
+    for (Reservation& other : reservations) {
+        if (LoadAddress(other.address) == masked_address) {
+            StoreAddress(other.address, INVALID_EXCLUSIVE_ADDRESS);
         }
     }
     return true;
@@ -94,15 +94,15 @@ void ExclusiveMonitor::EndExclusiveOperation() {
 
 void ExclusiveMonitor::Clear() {
     Lock();
-    for (VAddr& address : exclusive_addresses) {
-        StoreAddress(address, INVALID_EXCLUSIVE_ADDRESS);
+    for (Reservation& reservation : reservations) {
+        StoreAddress(reservation.address, INVALID_EXCLUSIVE_ADDRESS);
     }
     Unlock();
 }
 
 void ExclusiveMonitor::ClearProcessor(size_t processor_id) {
     Lock();
-    StoreAddress(exclusive_addresses[processor_id], INVALID_EXCLUSIVE_ADDRESS);
+    StoreAddress(reservations[processor_id].address, INVALID_EXCLUSIVE_ADDRESS);
     Unlock();
 }
 

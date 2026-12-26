@@ -221,6 +221,12 @@ inline bool GprZeroExtended32(const IR::Value& value) {
     }
 }
 
+/// True when a DMB with this option needs a fence. x64 already keeps loads before later accesses
+/// (LD) and stores before later stores (ST).
+inline bool BarrierNeedsFence(u8 option) {
+    return (option & 3) != 1 && (option & 3) != 2;
+}
+
 class EmitX64 {
 public:
     struct BlockDescriptor {

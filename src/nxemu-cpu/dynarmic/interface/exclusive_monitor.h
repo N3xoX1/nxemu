@@ -44,7 +44,7 @@ public:
                 break;
             }
         }
-        std::memcpy(exclusive_values[processor_id].data(), &value, sizeof(T));
+        std::memcpy(reservations[processor_id].value.data(), &value, sizeof(T));
         return value;
     }
 
@@ -60,11 +60,38 @@ public:
         }
 
         T saved_value;
-        std::memcpy(&saved_value, exclusive_values[processor_id].data(), sizeof(T));
+        std::memcpy(&saved_value, reservations[processor_id].value.data(), sizeof(T));
         const bool result = op(saved_value);
 
         EndExclusiveOperation();
         return result;
+    }
+
+    /// ReadAndMark and DoExclusiveOperation for Unsafe_IgnoreGlobalMonitor: only this
+    /// processor's reservation is used, without the lock. op has to write with an atomic
+    /// compare-and-swap against the value it gets.
+    template<typename T, typename Function>
+    T ReadAndMarkLocal(size_t processor_id, VAddr address, Function op) {
+        static_assert(std::is_trivially_copyable_v<T>);
+        const T value = op();
+        Reservation& reservation = reservations[processor_id];
+        reservation.address = address & RESERVATION_GRANULE_MASK;
+        std::memcpy(reservation.value.data(), &value, sizeof(T));
+        return value;
+    }
+
+    template<typename T, typename Function>
+    bool DoExclusiveOperationLocal(size_t processor_id, VAddr address, Function op) {
+        static_assert(std::is_trivially_copyable_v<T>);
+        Reservation& reservation = reservations[processor_id];
+        if (reservation.address != (address & RESERVATION_GRANULE_MASK)) {
+            return false;
+        }
+        reservation.address = INVALID_EXCLUSIVE_ADDRESS;
+
+        T saved_value;
+        std::memcpy(&saved_value, reservation.value.data(), sizeof(T));
+        return op(saved_value);
     }
 
     /// Unmark everything.
@@ -91,11 +118,18 @@ private:
 
     static constexpr VAddr RESERVATION_GRANULE_MASK = 0xFFFF'FFFF'FFFF'FFFFull;
     static constexpr VAddr INVALID_EXCLUSIVE_ADDRESS = 0xDEAD'DEAD'DEAD'DEADull;
-    SpinLock lock;
+    /// What a processor writes on every exclusive read, away from what the others write. x64
+    /// processors fetch lines in pairs, and some ARM ones have lines of 128 bytes.
+    static constexpr std::size_t CACHE_LINES = 128;
+    struct alignas(CACHE_LINES) Reservation {
+        VAddr address = INVALID_EXCLUSIVE_ADDRESS;
+        Vector value{};
+    };
+
+    alignas(CACHE_LINES) SpinLock lock;
     /// Odd while an exclusive operation is in progress.
     std::atomic<std::uint32_t> operation_sequence{0};
-    std::vector<VAddr> exclusive_addresses;
-    std::vector<Vector> exclusive_values;
+    alignas(CACHE_LINES) std::vector<Reservation> reservations;
 };
 
 }  // namespace Dynarmic

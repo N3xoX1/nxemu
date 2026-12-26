@@ -198,8 +198,8 @@ void IREmitter::DataSynchronizationBarrier() {
     Inst(Opcode::A32DataSynchronizationBarrier);
 }
 
-void IREmitter::DataMemoryBarrier() {
-    Inst(Opcode::A32DataMemoryBarrier);
+void IREmitter::DataMemoryBarrier(Imm<4> option) {
+    Inst(Opcode::A32DataMemoryBarrier, Imm8(option.ZeroExtend<u8>()));
 }
 
 void IREmitter::InstructionSynchronizationBarrier() {

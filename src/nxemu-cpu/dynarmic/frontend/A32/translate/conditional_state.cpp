@@ -5,8 +5,6 @@
 
 #include "dynarmic/frontend/A32/translate/conditional_state.h"
 
-#include <algorithm>
-
 #include <mcl/assert.hpp>
 #include <mcl/stdint.hpp>
 
@@ -17,14 +15,23 @@
 
 namespace Dynarmic::A32 {
 
-bool CondCanContinue(ConditionalState cond_state, const A32::IREmitter& ir) {
-    ASSERT_MSG(cond_state != ConditionalState::Break, "Should never happen.");
+bool CondCanContinue(TranslatorVisitor& v) {
+    ASSERT_MSG(v.cond_state != ConditionalState::Break, "Should never happen.");
 
-    if (cond_state == ConditionalState::None)
+    if (v.cond_state == ConditionalState::None)
         return true;
 
+    // Translation only appends, so the instructions before the last one checked don't write to
+    // the CPSR either.
     // TODO: This is more conservative than necessary.
-    return std::all_of(ir.block.begin(), ir.block.end(), [](const IR::Inst& inst) { return !inst.WritesToCPSR(); });
+    const IR::Inst* const last_checked = v.last_checked_inst;
+    for (auto it = v.ir.block.rbegin(); it != v.ir.block.rend() && &*it != last_checked; ++it) {
+        if (it->WritesToCPSR())
+            return false;
+    }
+    if (!v.ir.block.empty())
+        v.last_checked_inst = &v.ir.block.back();
+    return true;
 }
 
 bool IsConditionPassed(TranslatorVisitor& v, IR::Cond cond) {

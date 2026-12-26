@@ -10,6 +10,7 @@
 #include <mcl/stdint.hpp>
 
 #include "dynarmic/frontend/A32/a32_location_descriptor.h"
+#include "dynarmic/frontend/imm.h"
 #include "dynarmic/ir/ir_emitter.h"
 #include "dynarmic/ir/value.h"
 
@@ -72,7 +73,8 @@ public:
     void SetCpsrNZC(const IR::NZCV& nz, const IR::U1& c);
 
     void DataSynchronizationBarrier();
-    void DataMemoryBarrier();
+    /// `option` is the CRm field of the instruction: which accesses the barrier orders
+    void DataMemoryBarrier(Imm<4> option);
     void InstructionSynchronizationBarrier();
 
     IR::U32 GetFpscr();

@@ -192,6 +192,17 @@ if(ARCHITECTURE_x86_64 OR ARCHITECTURE_arm64)
     endif()
     nxemu_unit_test(test_dynarmic_side_exits LINUX)
 
+    # Returns, vector pairs, barriers, masks, linked blocks and exclusives through the emitted code.
+    add_executable(test_dynarmic_codegen dynarmic_codegen/jit.cpp
+        $<TARGET_OBJECTS:nxemu-cpu>)
+    target_include_directories(test_dynarmic_codegen PRIVATE "${CMAKE_SOURCE_DIR}/src/nxemu-cpu")
+    target_link_libraries(test_dynarmic_codegen PRIVATE common yuzu_common yuzu_module_setup fmt merry::mcl
+        Threads::Threads)
+    if(ARCHITECTURE_x86_64)
+        target_link_libraries(test_dynarmic_codegen PRIVATE ${_cpu_x64_libs})
+    endif()
+    nxemu_unit_test(test_dynarmic_codegen LINUX)
+
     # LSE atomics, LDAPR and pointer authentication against the Arm ARM.
     add_executable(test_dynarmic_armv8_instructions dynarmic_armv8_instructions/jit.cpp
         $<TARGET_OBJECTS:nxemu-cpu>)
