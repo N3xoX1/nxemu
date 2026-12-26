@@ -41,6 +41,8 @@ struct sigaction g_orig_segv_action;
 struct sigaction g_orig_return_to_run_code_action;
 struct sigaction g_orig_break_from_run_code_action;
 struct sigaction g_orig_alignment_fault_action;
+struct sigaction g_orig_illegal_instruction_action;
+struct sigaction g_orig_breakpoint_action;
 
 // The handlers below live in the CPU module. Restore the previous ones when the
 // module is unloaded, so a later signal does not jump into unmapped code.
@@ -58,6 +60,8 @@ struct SignalHandlerRestorer
         Common::SigAction(BreakFromRunCodeSignal, &g_orig_break_from_run_code_action, nullptr);
         Common::SigAction(GuestAlignmentFaultSignal, &g_orig_alignment_fault_action, nullptr);
         Common::SigAction(GuestAccessFaultSignal, &g_orig_segv_action, nullptr);
+        Common::SigAction(GuestIllegalInstructionSignal, &g_orig_illegal_instruction_action, nullptr);
+        Common::SigAction(GuestBreakpointSignal, &g_orig_breakpoint_action, nullptr);
     }
 } g_signal_handler_restorer;
 
@@ -183,6 +187,12 @@ bool ArmNce::HandleGuestAccessFault(GuestContext * guest_ctx, void * raw_info, v
     return HandleFailedGuestFault(guest_ctx, raw_info, raw_context);
 }
 
+bool ArmNce::HandleGuestIllegalInstruction(GuestContext * guest_ctx, void * raw_info, void * raw_context)
+{
+    // The fault address is the instruction itself: this halts the guest thread as a prefetch abort.
+    return HandleFailedGuestFault(guest_ctx, raw_info, raw_context);
+}
+
 void ArmNce::HandleHostAlignmentFault(int sig, void * raw_info, void * raw_context)
 {
     return g_orig_bus_action.sa_sigaction(sig, static_cast<siginfo_t *>(raw_info), raw_context);
@@ -191,6 +201,34 @@ void ArmNce::HandleHostAlignmentFault(int sig, void * raw_info, void * raw_conte
 void ArmNce::HandleHostAccessFault(int sig, void * raw_info, void * raw_context)
 {
     return g_orig_segv_action.sa_sigaction(sig, static_cast<siginfo_t *>(raw_info), raw_context);
+}
+
+void ArmNce::HandleHostIllegalInstruction(int sig, void * raw_info, void * raw_context)
+{
+    const struct sigaction & previous = sig == GuestBreakpointSignal ? g_orig_breakpoint_action : g_orig_illegal_instruction_action;
+    siginfo_t * info = static_cast<siginfo_t *>(raw_info);
+    if ((previous.sa_flags & SA_SIGINFO) != 0)
+    {
+        previous.sa_sigaction(sig, info, raw_context);
+        return;
+    }
+    if (previous.sa_handler != SIG_DFL && previous.sa_handler != SIG_IGN)
+    {
+        previous.sa_handler(sig);
+        return;
+    }
+
+    // A signal that was sent, not raised by an instruction, does not come again on return.
+    const bool sent = info->si_code <= 0;
+    if (sent && previous.sa_handler == SIG_IGN)
+    {
+        return;
+    }
+    Common::SigAction(sig, &previous, nullptr);
+    if (sent)
+    {
+        raise(sig);
+    }
 }
 
 #endif
@@ -325,6 +363,8 @@ void ArmNce::Initialize()
         sigaddset(&signal_mask, BreakFromRunCodeSignal);
         sigaddset(&signal_mask, GuestAlignmentFaultSignal);
         sigaddset(&signal_mask, GuestAccessFaultSignal);
+        sigaddset(&signal_mask, GuestIllegalInstructionSignal);
+        sigaddset(&signal_mask, GuestBreakpointSignal);
 
         struct sigaction return_to_run_code_action{};
         return_to_run_code_action.sa_flags = SA_SIGINFO | SA_ONSTACK;
@@ -350,6 +390,13 @@ void ArmNce::Initialize()
         access_fault_action.sa_sigaction = reinterpret_cast<HandlerType>(&ArmNce::GuestAccessFaultSignalHandler);
         access_fault_action.sa_mask = signal_mask;
         Common::SigAction(GuestAccessFaultSignal, &access_fault_action, &g_orig_segv_action);
+
+        struct sigaction illegal_instruction_action{};
+        illegal_instruction_action.sa_flags = SA_SIGINFO | SA_ONSTACK;
+        illegal_instruction_action.sa_sigaction = reinterpret_cast<HandlerType>(&ArmNce::GuestIllegalInstructionSignalHandler);
+        illegal_instruction_action.sa_mask = signal_mask;
+        Common::SigAction(GuestIllegalInstructionSignal, &illegal_instruction_action, &g_orig_illegal_instruction_action);
+        Common::SigAction(GuestBreakpointSignal, &illegal_instruction_action, &g_orig_breakpoint_action);
         g_signal_handler_restorer.installed = true;
     });
 }

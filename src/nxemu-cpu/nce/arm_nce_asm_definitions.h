@@ -19,6 +19,8 @@
 #define BreakFromRunCodeSignal SIGURG
 #define GuestAccessFaultSignal SIGSEGV
 #define GuestAlignmentFaultSignal SIGBUS
+#define GuestIllegalInstructionSignal SIGILL
+#define GuestBreakpointSignal SIGTRAP
 #endif
 
 #define GuestContextSp 0xF8
