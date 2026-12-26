@@ -4,12 +4,12 @@
 #pragma once
 
 #include "input_engine.h"
+#include "threadsafe_queue.h"
 #include <array>
 #include <mutex>
 #include <set>
 #include <span>
 #include <string_view>
-#include "threadsafe_queue.h"
 
 #ifdef ANDROID
 #include <jni.h>

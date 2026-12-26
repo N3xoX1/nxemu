@@ -7,10 +7,10 @@
 #include <mutex>
 #include <unordered_map>
 
+#include "common/uuid.h"
 #include "device_interface.h"
 #include "yuzu_common/common_types.h"
 #include "yuzu_common/param_package.h"
-#include "common/uuid.h"
 #include <nxemu-module-spec/input.h>
 
 struct PadIdentifier

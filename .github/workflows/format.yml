@@ -16,7 +16,7 @@ jobs:
     env:
       # The version Visual Studio 2022 ships, so formatting there matches this check.
       CLANG_FORMAT_VERSION: '19.1.5'
-      FORMATTED_MODULES: nxemu-audio
+      FORMATTED_MODULES: common nxemu-audio nxemu-input
     steps:
       - uses: actions/checkout@v4
       - name: Install clang-format
