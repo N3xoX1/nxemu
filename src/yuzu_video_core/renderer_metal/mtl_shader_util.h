@@ -10,6 +10,7 @@
 #include <deque>
 #include <functional>
 #include <mutex>
+#include <optional>
 #include <span>
 #include <stop_token>
 #include <string>
@@ -159,6 +160,17 @@ constexpr uint32_t CAPTURE_DRAW_BASE_SLOT = BindingMap::MAX_BUFFER_SLOTS;
 
 /// Compiles MSL source into a Metal library. Returns null and logs on failure.
 [[nodiscard]] Owned<MTL::Library> BuildLibrary(const Device& device, const MslShader& shader);
+
+/// Compiles a shader of host_shaders for Metal, so both renderers run the same one. Resources
+/// keep their Vulkan binding as Metal index, push constants take the buffer at
+/// @p push_constant_index, and the sizes of unsized arrays are read from the buffer at
+/// HOST_SHADER_SIZES_INDEX, one per buffer index. @p specialization replaces the default of
+/// every specialization constant. The entry point is "main0". Returns null and logs on failure.
+[[nodiscard]] Owned<MTL::Library> BuildHostLibrary(const Device& device,
+                                                   std::span<const uint32_t> spirv,
+                                                   const char* name, uint32_t push_constant_index,
+                                                   std::optional<uint32_t> specialization = {});
+constexpr uint32_t HOST_SHADER_SIZES_INDEX = 8;
 
 /// Clears cached Metal libraries (for a specific device registry ID, or all when 0)
 /// so compiled libraries do not retain MTL::Device across game sessions.

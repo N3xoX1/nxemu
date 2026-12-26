@@ -21,6 +21,8 @@
 #include "video_settings.h"
 #include "yuzu_video_core/buffer_cache/index_expansion.h"
 #include "yuzu_video_core/buffer_cache/readback_shadow.h"
+#include "yuzu_video_core/host_shaders/vulkan_readback_delta_comp_spv.h"
+#include "yuzu_video_core/host_shaders/vulkan_tracked_readback_comp_spv.h"
 #include "yuzu_video_core/ir/buffer_transfer_batch.h"
 #include "yuzu_video_core/metal_common/metal_device.h"
 #include "yuzu_video_core/renderer_metal/maxwell_to_mtl.h"
@@ -38,102 +40,8 @@ ReadbackShadow::~ReadbackShadow() {
 }
 
 namespace {
-constexpr const char* READBACK_KERNELS_MSL = R"MSL(
-#include <metal_stdlib>
-using namespace metal;
-
-struct DeltaParams {
-    uint words;
-    uint source_offset;
-    uint destination_offset;
-    uint flag_offset;
-    uint valid_mask[4];
-};
-
-kernel void readback_delta(device const uint* source_data [[buffer(0)]],
-                           device uint* reference_data [[buffer(1)]],
-                           device uint* destination_data [[buffer(2)]],
-                           device uint* changed_blocks [[buffer(3)]],
-                           constant DeltaParams& params [[buffer(4)]],
-                           uint group_id [[threadgroup_position_in_grid]],
-                           uint local_id [[thread_index_in_threadgroup]]) {
-    threadgroup atomic_uint changed;
-    const uint block = group_id;
-    const uint begin = block * 16384u;
-    const bool valid = (params.valid_mask[block / 32u] & (1u << (block % 32u))) != 0u;
-    if (local_id == 0u) {
-        atomic_store_explicit(&changed, valid ? 0u : 1u, memory_order_relaxed);
-    }
-    threadgroup_barrier(mem_flags::mem_threadgroup);
-    if (valid) {
-        for (uint i = local_id; i < 16384u && begin + i < params.words; i += 128u) {
-            const uint at = params.source_offset + begin + i;
-            if (source_data[at] != reference_data[at]) {
-                atomic_store_explicit(&changed, 1u, memory_order_relaxed);
-                break;
-            }
-        }
-    }
-    // Finish every reference read in this chunk before updating it in place.
-    threadgroup_barrier(mem_flags::mem_threadgroup);
-    const uint is_changed = atomic_load_explicit(&changed, memory_order_relaxed);
-    if (is_changed != 0u) {
-        for (uint i = local_id; i < 16384u && begin + i < params.words; i += 128u) {
-            const uint value = source_data[params.source_offset + begin + i];
-            destination_data[params.destination_offset + begin + i] = value;
-            reference_data[params.source_offset + begin + i] = value;
-        }
-    }
-    if (local_id == 0u) {
-        changed_blocks[params.flag_offset + block] = is_changed;
-    }
-}
-
-struct TrackedParams {
-    uint words;
-    uint source_offset;
-    uint destination_offset;
-    uint flag_offset;
-    uint first_page;
-    uint head_words;
-    uint page_base;
-};
-
-kernel void tracked_readback(device const uint* source_data [[buffer(0)]],
-                             device uint* destination_data [[buffer(1)]],
-                             device uint* written_pages [[buffer(2)]],
-                             device atomic_uint* written_bits [[buffer(3)]],
-                             constant TrackedParams& params [[buffer(4)]],
-                             uint group_id [[threadgroup_position_in_grid]],
-                             uint local_id [[thread_index_in_threadgroup]]) {
-    threadgroup uint written;
-    const uint page = params.page_base + group_id;
-    const uint device_page = params.first_page + page;
-    const uint word = device_page >> 5u;
-    const uint bit = 1u << (device_page & 31u);
-    if (local_id == 0u) {
-        written = atomic_load_explicit(&written_bits[word], memory_order_relaxed) & bit;
-    }
-    threadgroup_barrier(mem_flags::mem_threadgroup);
-    const int begin = int(page * 1024u) - int(params.head_words);
-    if (written != 0u) {
-        for (uint i = local_id; i < 1024u; i += 256u) {
-            const int at = begin + int(i);
-            if (at >= 0 && uint(at) < params.words) {
-                destination_data[params.destination_offset + uint(at)] =
-                    source_data[params.source_offset + uint(at)];
-            }
-        }
-    }
-    if (local_id == 0u) {
-        written_pages[params.flag_offset + page] = written != 0u ? 1u : 0u;
-        // A page partly outside keeps its bit for the download of its other bytes.
-        if (written != 0u && begin >= 0 && uint(begin) + 1024u <= params.words) {
-            atomic_fetch_and_explicit(&written_bits[word], ~bit, memory_order_relaxed);
-        }
-    }
-}
-)MSL";
+/// Buffer index of the push constants of the readback shaders, after their four buffers.
+constexpr uint32_t READBACK_PARAMS_INDEX = 4;
 
 struct ReadbackDeltaParams {
     uint32_t words;
@@ -420,21 +328,14 @@ bool BufferCacheRuntime::EnsureReadbackPipelines() {
         return false;
     }
     readback_pipelines_attempted = true;
-    MslShader shader{
-        .source = READBACK_KERNELS_MSL,
-        .entry_point = "readback_delta",
-        .stage = Shader::Stage::Compute,
-    };
-    Owned<MTL::Library> library = BuildLibrary(device, shader);
-    if (!library) {
-        LOG_WARNING(Render_Metal, "Failed to compile GPU readback compute kernels");
-        readback_shadows.Disable();
-        return false;
-    }
+    const Owned<MTL::Library> delta = BuildHostLibrary(
+        device, VULKAN_READBACK_DELTA_COMP_SPV, "readback delta", READBACK_PARAMS_INDEX);
+    const Owned<MTL::Library> tracked = BuildHostLibrary(
+        device, VULKAN_TRACKED_READBACK_COMP_SPV, "tracked readback", READBACK_PARAMS_INDEX);
     readback_delta_pipeline =
-        BuildComputePipeline(device, library.get(), "readback_delta", "nxemu readback delta");
+        BuildComputePipeline(device, delta.get(), "main0", "nxemu readback delta");
     tracked_readback_pipeline =
-        BuildComputePipeline(device, library.get(), "tracked_readback", "nxemu tracked readback");
+        BuildComputePipeline(device, tracked.get(), "main0", "nxemu tracked readback");
     if (!readback_delta_pipeline) {
         readback_shadows.Disable();
     }
@@ -502,7 +403,7 @@ bool BufferCacheRuntime::DifferentialReadback(Buffer& buffer, const StagingBuffe
             encoder->setBuffer(shadow->buffer.get(), src_aligned, 1);
             encoder->setBuffer(dst_buf, dst_aligned, 2);
             encoder->setBuffer(flags_buf, 0, 3);
-            encoder->setBytes(&params, sizeof(params), 4);
+            encoder->setBytes(&params, sizeof(params), READBACK_PARAMS_INDEX);
             encoder->dispatchThreadgroups(MTL::Size::Make(num_groups, 1, 1),
                                           MTL::Size::Make(128, 1, 1));
         });
@@ -592,7 +493,7 @@ void BufferCacheRuntime::TrackedReadback(Buffer& buffer, const StagingBufferRef&
         for (uint32_t base = 0; base < pages; base += MAX_GROUPS) {
             TrackedReadbackParams chunk = params;
             chunk.page_base = base;
-            encoder->setBytes(&chunk, sizeof(chunk), 4);
+            encoder->setBytes(&chunk, sizeof(chunk), READBACK_PARAMS_INDEX);
             encoder->dispatchThreadgroups(MTL::Size::Make(std::min(pages - base, MAX_GROUPS), 1, 1),
                                           MTL::Size::Make(256, 1, 1));
         }
