@@ -74,7 +74,12 @@ uint64_t NSP::GetProgramTitleID() const
     uint64_t program_id = expected_program_id;
     if (program_id == 0)
     {
-        if (!program_status.empty())
+        // A cartridge can hold several applications: the console lists its first one first
+        if (program_status.contains(first_application_id))
+        {
+            program_id = first_application_id;
+        }
+        else if (!program_status.empty())
         {
             program_id = program_status.begin()->first;
         }
@@ -281,6 +286,10 @@ void NSP::ReadNCAs(const std::vector<VirtualFile> & files)
                 continue;
             }
 
+            if (first_application_id == 0 && cnmt.GetType() == LoaderTitleType::Application)
+            {
+                first_application_id = cnmt.GetTitleID();
+            }
             title_versions[cnmt.GetTitleID()] = cnmt.GetTitleVersion();
             ncas[cnmt.GetTitleID()][{cnmt.GetType(), LoaderContentRecordType::Meta}] = nca;
 

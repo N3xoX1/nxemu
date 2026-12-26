@@ -75,10 +75,10 @@ LoaderResultStatus ProgramMetadata::Load(VirtualFile file) {
         aci_header.fah_offset<sizeof(AciHeader) || aci_header.fah_size<0x1c ||
         !IsWithin(aci_header.fah_offset,aci_header.fah_size,aci_size) ||
         !IsWithin(aci_header.sac_offset,aci_header.sac_size,aci_size) ||
-        !IsWithin(aci_header.kac_offset,aci_header.kac_size,aci_size) || aci_header.kac_size%4 ||
-        aci_header.title_id<acid_header.title_id_min || aci_header.title_id>acid_header.title_id_max) {
+        !IsWithin(aci_header.kac_offset,aci_header.kac_size,aci_size) || aci_header.kac_size%4) {
         return LoaderResultStatus::ErrorBadACIHeader;
     }
+    // Homebrew packages keep the ACID of a template: their program id can be outside its range
 
     // Load acid_file_access per-component instead of the entire struct, since this struct does not
     // reflect the layout of the real data.
