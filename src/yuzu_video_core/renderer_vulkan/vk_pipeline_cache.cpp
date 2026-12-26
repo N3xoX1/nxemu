@@ -865,6 +865,9 @@ PipelineCache::PipelineCache(Tegra::MaxwellDeviceMemoryManager& device_memory_,
       texture_cache{texture_cache_}, shader_notify{shader_notify_},
       use_asynchronous_shaders{videoSettings.use_asynchronous_shaders},
       use_vulkan_pipeline_cache{videoSettings.use_vulkan_driver_pipeline_cache},
+#ifndef __ANDROID__
+      driver_keeps_pipelines{device.GetDriverID() == VK_DRIVER_ID_NVIDIA_PROPRIETARY},
+#endif
       workers(GetTotalPipelineWorkers(device),
               "VkPipelineBuilder", {}, Common::ThreadPriority::Normal, Common::CompilerStackSize),
       serialization_thread(1, "VkPipelineSerialization", {}, Common::ThreadPriority::Low),
@@ -1060,7 +1063,59 @@ PipelineCache::PipelineCache(Tegra::MaxwellDeviceMemoryManager& device_memory_,
     guest_recipe_probe = GuestPipelineRecipeProbe::FromEnvironment();
 }
 
+NativePipelineBuildQueue* PipelineCache::SerialBuildLimit() {
+    // Elsewhere the few low priority threads that build ahead do not take the turn of a draw.
+    return device.HasBrokenParallelShaderCompiling() ? &runtime_builds : nullptr;
+}
+
+VideoCommon::ShaderProfile::Built PipelineCache::BuildAndDrop(const VideoCommon::ShaderProfile::Recipe& recipe) {
+    using VideoCommon::ShaderProfile::Built;
+    std::vector<FileEnvironment> envs;
+    for (const VideoCommon::SharedShaderBytes& bytes : recipe.environments) {
+        envs.push_back(StoredEnvironment::Decode(bytes).Expand());
+    }
+    ShaderPools pools;
+    vk::PipelineCache& driver_cache = driver_keeps_pipelines ? no_pipeline_cache : vulkan_pipeline_cache;
+    if (recipe.compute) {
+        ComputePipelineCacheKey key{};
+        key.unique_hash = recipe.shader_hashes[0];
+        key.shared_memory_size = recipe.shared_memory_size;
+        key.workgroup_size = recipe.workgroup_size;
+        key.cbuf_sizes = recipe.compute_cbuf_sizes;
+        key.texture_table_size = recipe.texture_table_size;
+        const std::unique_ptr<ComputePipeline> pipeline =
+            CreateComputePipeline(pools, key, envs.at(0), nullptr, false, &driver_cache);
+        if (!pipeline) {
+            return Built::Unsupported;
+        }
+        return pipeline->HasBuildFailed() ? Built::Failed : Built::Ready;
+    }
+    const std::optional<GuestPipelineState> guest = GuestPipelineState::FromWords(recipe.guest_words);
+    if (!guest) {
+        return Built::Unsupported;
+    }
+    GraphicsPipelineCacheKey key{};
+    key.unique_hashes = recipe.shader_hashes;
+    key.cbuf_sizes = recipe.cbuf_sizes;
+    key.texture_pool = recipe.texture_pool;
+    key.state = guest->Project(dynamic_features);
+    key.state.MaskUnusedState(key.unique_hashes[0] == 0 && key.unique_hashes[1] != 0
+                                  ? VideoCommon::DeclaredInputTypeMask(envs.front().SPH())
+                                  : ~0ULL);
+    boost::container::static_vector<Shader::Environment*, Maxwell::MaxShaderProgram> pointers;
+    for (FileEnvironment& env : envs) {
+        pointers.push_back(&env);
+    }
+    const std::unique_ptr<GraphicsPipeline> pipeline =
+        CreateGraphicsPipeline(pools, key, MakeSpan(pointers), nullptr, false, nullptr, &driver_cache);
+    if (!pipeline) {
+        return Built::Unsupported;
+    }
+    return pipeline->IsBuilt() ? Built::Ready : Built::Failed;
+}
+
 void PipelineCache::WaitForBuilds() {
+    game_shaders.reset();
     // Stop admission first, then drain callbacks while their session still lives.
     if (progressive_warmup) progressive_warmup->Stop();
     runtime_builds.WaitForRequests();
@@ -2488,6 +2543,37 @@ void PipelineCache::LoadDiskResources(uint64_t title_id, std::stop_token stop_lo
         try { PublishMetadata(VideoCommon::ShaderProfile::ImportStatusPath(base_dir),status); }
         catch(const std::exception& e) { LOG_WARNING(Render_Vulkan,"Cannot publish community warmup completion: {}",e.what()); }
     }
+    // The first time this game starts with this driver, its other shaders come from its files. They
+    // are of use only where the driver or our cache keeps them.
+    if (import && import->loader && (driver_keeps_pipelines || use_vulkan_pipeline_cache) && !stop_loading.stop_requested()) {
+        VideoCommon::ShaderProfile::StaticOrderOptions priority;
+        lock.lock();
+        for (const auto& [key, pipeline] : graphics_cache) {
+            priority.skip_graphics.insert(key.unique_hashes);
+            for (const uint64_t h : key.unique_hashes)
+                if (h != 0) priority.preferred_shaders.insert(h);
+        }
+        for (const auto& [key, pipeline] : compute_cache) {
+            priority.skip_compute.insert(key.unique_hash);
+            if (key.unique_hash != 0) priority.preferred_shaders.insert(key.unique_hash);
+        }
+        lock.unlock();
+        game_shaders = VideoCommon::ShaderProfile::StaticPrebuild::Start([&] { return VideoCommon::ShaderProfile::OpenActiveGameFiles(*import->loader, title_id); }, shader_notify, {
+            .title_id = title_id,
+            .game = std::string(game_context),
+            .driver = fmt::format("{}:{}:{}:{}", device.GetModelName(), device.GetDriverVersion(), layout_key, CACHE_VERSION),
+            .build = import->build,
+            .receipt = base_dir / "game-shaders.json",
+            .threads = GetTotalPipelineWorkers(device),
+            .priority = std::move(priority),
+            .compile = [this](const VideoCommon::ShaderProfile::Recipe& recipe) { return BuildAndDrop(recipe); },
+            .save = [this] {
+                return driver_keeps_pipelines ||
+                       SerializeVulkanPipelineCache(vulkan_pipeline_cache_filename, vulkan_pipeline_cache, CACHE_VERSION);
+            },
+        });
+        if (game_shaders) game_shaders->WaitWhileLoading(stop_loading, callback);
+    }
     if (use_vulkan_pipeline_cache && !vulkan_pipeline_cache_filename.empty()) {
         SerializeVulkanPipelineCache(vulkan_pipeline_cache_filename, vulkan_pipeline_cache,
                                      CACHE_VERSION);
@@ -2516,10 +2602,11 @@ void PipelineCache::LoadDiskResources(uint64_t title_id, std::stop_token stop_lo
     if (continued_in_background && !stop_loading.stop_requested() && !progressive_jobs.empty()) {
         LOG_INFO(Render_Vulkan, "NXShader: game started from the loading screen, {} native builds left to the background",
                  progressive_jobs.size());
-        shader_notify.StartBackgroundWarmup(static_cast<uint32_t>(progressive_jobs.size()));
+        shader_notify.AddBackgroundWarmup(static_cast<uint32_t>(progressive_jobs.size()));
         progressive_warmup = std::make_unique<ProgressiveWarmup>(
             *this, std::move(progressive_jobs), std::move(hle_shared_keys));
     }
+    if (game_shaders) game_shaders->ContinueInBackground();
 }
 
 GraphicsPipeline* PipelineCache::WaitForCurrentGraphicsPipeline() {
@@ -3080,7 +3167,7 @@ std::unique_ptr<GraphicsPipeline> PipelineCache::CreateGraphicsPipeline(
     ShaderPools& pools, const GraphicsPipelineCacheKey& key,
     std::span<Shader::Environment* const> envs, PipelineStatistics* statistics,
     bool build_in_parallel, const std::function<bool()>* skip_build,
-    bool is_numeric_variant) try {
+    vk::PipelineCache* driver_cache, bool is_numeric_variant) try {
     namespace Runtime = VideoCommon::ShaderProfile::Runtime;
     Runtime::Context runtime_context(runtime_report && runtime_report->active ? runtime_report->Begin(key.Hash(),false,quarantined_graphics.Contains(key)) : nullptr);
     Runtime::Span runtime_timer(Runtime::current,Runtime::Work::Compiler);
@@ -3478,10 +3565,10 @@ std::unique_ptr<GraphicsPipeline> PipelineCache::CreateGraphicsPipeline(
     NativePipelineBuildQueue* const thread_worker{build_in_parallel ? &runtime_builds : nullptr};
     LOG_DEBUG(Render_Vulkan, "Queued graphics pipeline {:016x}", key.Hash());
     std::unique_ptr<GraphicsPipeline> pipeline{std::make_unique<GraphicsPipeline>(
-        scheduler, buffer_cache, texture_cache, vulkan_pipeline_cache, &shader_notify, device,
+        scheduler, buffer_cache, texture_cache, driver_cache ? *driver_cache : vulkan_pipeline_cache, &shader_notify, device,
         descriptor_pool, guest_descriptor_queue, thread_worker, statistics, render_pass_cache, key,
         std::move(modules), infos, rasterizes_lines, std::move(vtg_info),
-        build_in_parallel && urgent_graphics_build)};
+        build_in_parallel && urgent_graphics_build, driver_cache ? SerialBuildLimit() : nullptr)};
     if (pipeline && pipeline->HasNumericTypeBindings()) {
         if (is_numeric_variant) {
             pipeline->MarkNumericVariant();
@@ -3609,7 +3696,7 @@ std::unique_ptr<GraphicsPipeline> PipelineCache::BuildGraphicsNumericVariant(
     GetGraphicsEnvironments(environments, key.unique_hashes);
     main_pools.ReleaseContents();
     return CreateGraphicsPipeline(main_pools, key, environments.Span(), nullptr, false, nullptr,
-                                  true);
+                                  nullptr, true);
 }
 
 std::unique_ptr<ComputePipeline> PipelineCache::BuildComputeNumericVariant(
@@ -3620,12 +3707,12 @@ std::unique_ptr<ComputePipeline> PipelineCache::BuildComputeNumericVariant(
         env.SetCachedSize(shader->size_bytes);
     }
     main_pools.ReleaseContents();
-    return CreateComputePipeline(main_pools, key, env, nullptr, false, true);
+    return CreateComputePipeline(main_pools, key, env, nullptr, false, nullptr, true);
 }
 
 std::unique_ptr<ComputePipeline> PipelineCache::CreateComputePipeline(
     ShaderPools& pools, const ComputePipelineCacheKey& key, Shader::Environment& env,
-    PipelineStatistics* statistics, bool build_in_parallel, bool is_numeric_variant) try {
+    PipelineStatistics* statistics, bool build_in_parallel, vk::PipelineCache* driver_cache, bool is_numeric_variant) try {
     namespace Runtime = VideoCommon::ShaderProfile::Runtime;
     Runtime::Context runtime_context(runtime_report && runtime_report->active ? runtime_report->Begin(key.Hash(),true,quarantined_compute.Contains(key)) : nullptr);
     Runtime::Span runtime_timer(Runtime::current,Runtime::Work::Compiler);
@@ -3673,8 +3760,8 @@ std::unique_ptr<ComputePipeline> PipelineCache::CreateComputePipeline(
     NativePipelineBuildQueue* const thread_worker{build_in_parallel ? &runtime_builds : nullptr};
     LOG_DEBUG(Render_Vulkan, "Queued compute pipeline {:016x}", key.Hash());
     std::unique_ptr<ComputePipeline> pipeline{std::make_unique<ComputePipeline>(
-        device, vulkan_pipeline_cache, descriptor_pool, guest_descriptor_queue, thread_worker,
-        statistics, &shader_notify, program.info, std::move(spv_module), staging_pool)};
+        device, driver_cache ? *driver_cache : vulkan_pipeline_cache, descriptor_pool, guest_descriptor_queue, thread_worker,
+        statistics, &shader_notify, program.info, std::move(spv_module), staging_pool, driver_cache ? SerialBuildLimit() : nullptr)};
     if (pipeline && pipeline->HasNumericTypeBindings()) {
         if (is_numeric_variant) {
             pipeline->MarkNumericVariant();
@@ -3693,21 +3780,21 @@ std::unique_ptr<ComputePipeline> PipelineCache::CreateComputePipeline(
     return nullptr;
 }
 
-void PipelineCache::SerializeVulkanPipelineCache(const std::filesystem::path& filename,
+bool PipelineCache::SerializeVulkanPipelineCache(const std::filesystem::path& filename,
                                                  const vk::PipelineCache& pipeline_cache,
                                                  uint32_t cache_version) try {
     const bool probe = MslCacheProbeEnabled();
     const std::chrono::steady_clock::time_point started = probe ? std::chrono::steady_clock::now() : std::chrono::steady_clock::time_point{};
     if (!pipeline_cache) {
         if (probe) LOG_INFO(Render_Vulkan, "MSL-cache probe: save skipped (no VkPipelineCache)");
-        return;
+        return false;
     }
     // Snapshot the driver first. A read failure or empty blob must leave the
     // previous disk cache intact; ReadData tolerates concurrent driver growth.
     const std::vector<char> cache_data = pipeline_cache.ReadData();
     if (cache_data.empty()) {
         if (probe) LOG_INFO(Render_Vulkan, "MSL-cache probe: save skipped (empty driver blob)");
-        return;
+        return false;
     }
     const double read_ms = probe ? ProbeMilliseconds(started) : 0.0;
     DriverPipelineCacheIO::SaveAtomically(filename, VULKAN_CACHE_MAGIC_NUMBER, cache_version,
@@ -3721,13 +3808,16 @@ void PipelineCache::SerializeVulkanPipelineCache(const std::filesystem::path& fi
 
     LOG_INFO(Render_Vulkan, "Vulkan driver pipelines cached at: {}",
              Common::FS::PathToUTF8String(filename));
+    return true;
 } catch (const vk::Exception& e) {
     if (MslCacheProbeEnabled()) LOG_WARNING(Render_Vulkan, "MSL-cache probe: save=driver-failure");
     LOG_ERROR(Render_Vulkan, "Failed to read Vulkan driver pipeline cache: {}", e.what());
+    return false;
 } catch (const std::exception& e) {
     if (MslCacheProbeEnabled()) LOG_WARNING(Render_Vulkan, "MSL-cache probe: save=io-failure");
     LOG_ERROR(Common_Filesystem, "Failed to save Vulkan driver pipeline cache {}: {}",
               Common::FS::PathToUTF8String(filename), e.what());
+    return false;
 }
 
 vk::PipelineCache PipelineCache::LoadVulkanPipelineCache(const std::filesystem::path& filename,

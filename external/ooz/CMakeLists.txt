@@ -1,0 +1,11 @@
+# Oodle decoder from https://github.com/powzix/ooz (GPL-3.0, see COPYING). Its code relies on wrapping integers and on type punning.
+add_library(ooz STATIC kraken.cpp ooz_decode.cpp include/ooz_decode.h ooz_neon.h stdafx.h)
+target_include_directories(ooz PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/include")
+target_compile_features(ooz PRIVATE cxx_std_20)
+set_target_properties(ooz PROPERTIES POSITION_INDEPENDENT_CODE ON)
+if(NOT MSVC)
+    target_compile_options(ooz PRIVATE -fno-strict-aliasing -fwrapv -fno-strict-overflow -w)
+    if(CMAKE_SYSTEM_PROCESSOR MATCHES "x86_64|AMD64|amd64" AND NOT CMAKE_OSX_ARCHITECTURES MATCHES "arm64")
+        target_compile_options(ooz PRIVATE -msse4.1)
+    endif()
+endif()

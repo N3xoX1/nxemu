@@ -141,6 +141,26 @@ foreach(_version_module IN LISTS VERSION_MODULES)
         "#define GIT_VERSION                 \"${GIT_VERSION}\""
         VERSION_CONTENT "${VERSION_CONTENT}")
 
+    # What the files of SHADER_SOURCES hold
+    string(REGEX MATCH "#define SHADER_SOURCES[ \t]+\"([^\"]*)\"" _match "${VERSION_CONTENT}")
+    if(_match AND GIT_EXECUTABLE)
+        separate_arguments(_shader_sources UNIX_COMMAND "${CMAKE_MATCH_1}")
+        execute_process(
+            COMMAND ${GIT_EXECUTABLE} ls-files -s --full-name -- ${_shader_sources}
+            WORKING_DIRECTORY ${VERSION_SOURCE_DIR}
+            OUTPUT_VARIABLE _shader_files
+            ERROR_QUIET
+            RESULT_VARIABLE _git_result
+        )
+        if(_git_result EQUAL 0 AND _shader_files)
+            string(SHA256 _shader_revision "${_shader_files}")
+            string(REGEX REPLACE
+                "#define SHADER_REVISION[ \t]+\"[^\"]*\""
+                "#define SHADER_REVISION             \"${_shader_revision}\""
+                VERSION_CONTENT "${VERSION_CONTENT}")
+        endif()
+    endif()
+
     # Strip Windows-only stuff that's meaningless on Android
     if(ANDROID)
         string(REGEX REPLACE

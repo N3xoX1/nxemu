@@ -196,7 +196,7 @@ if(MSVC)
             common network yuzu_common shader_recompiler video_core
             ui_packer bc_decoder discord-rpc lz4 stb_dxt
             fmt nxemu_libusb SDL3-shared rmlui_core freetype enet mcl opus sirit
-            libzstd_static zlibstatic minizip Zydis Zycore cubeb speex)
+            libzstd_static zlibstatic minizip Zydis Zycore cubeb speex ooz)
         nxemu_apply_legacy_stack_settings(${_target})
     endforeach()
     unset(_target)

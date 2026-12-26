@@ -33,7 +33,8 @@ ComputePipeline::ComputePipeline(const Device& device_, vk::PipelineCache& pipel
                                  NativePipelineBuildQueue* thread_worker,
                                  PipelineStatistics* pipeline_statistics,
                                  VideoCore::ShaderNotify* shader_notify, const Shader::Info& info_,
-                                 vk::ShaderModule spv_module_, StagingBufferPool& staging_pool_)
+                                 vk::ShaderModule spv_module_, StagingBufferPool& staging_pool_,
+                                 NativePipelineBuildQueue* inline_limit)
     : device{device_},
       pipeline_cache(pipeline_cache_), guest_descriptor_queue{guest_descriptor_queue_}, info{info_},
       build_info{std::make_unique<Shader::Info>(info_)}, staging_pool{staging_pool_},
@@ -158,6 +159,8 @@ ComputePipeline::ComputePipeline(const Device& device_, vk::PipelineCache& pipel
     if (thread_worker) {
         build_queue = thread_worker;
         queued_build = thread_worker->QueueWork(std::move(func));
+    } else if (inline_limit) {
+        inline_limit->RunInTurn(func);
     } else {
         func();
     }

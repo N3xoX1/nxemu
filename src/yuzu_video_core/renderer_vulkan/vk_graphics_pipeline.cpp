@@ -641,7 +641,8 @@ GraphicsPipeline::GraphicsPipeline(
     PipelineStatistics* pipeline_statistics, RenderPassCache& render_pass_cache,
     const GraphicsPipelineCacheKey& key_, std::array<vk::ShaderModule, NUM_STAGES> stages,
     const std::array<const Shader::Info*, NUM_STAGES>& infos, bool rasterizes_lines_,
-    std::unique_ptr<VtgPipelineInfo> vtg_info, bool urgent_build)
+    std::unique_ptr<VtgPipelineInfo> vtg_info, bool urgent_build,
+    NativePipelineBuildQueue* inline_limit)
     : key_sig{ShaderSig(key_)}, device{device_}, texture_cache{texture_cache_},
       buffer_cache{buffer_cache_}, scheduler{scheduler_},
       guest_descriptor_queue{guest_descriptor_queue_},
@@ -1017,6 +1018,8 @@ GraphicsPipeline::GraphicsPipeline(
     if (worker_thread) {
         build_queue = worker_thread;
         queued_build = worker_thread->QueueWork(std::move(func), urgent_build);
+    } else if (inline_limit) {
+        inline_limit->RunInTurn(func);
     } else {
         func();
     }

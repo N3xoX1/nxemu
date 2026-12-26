@@ -19,9 +19,9 @@ constexpr const char * kOpening = TrMark("Opening the game...");
 // comes once that many are ready (a quarter of a smaller cache), so the start does not stutter.
 constexpr int kContinueAfter = 512;
 // Shaders compiled before reload in a second or two: the button only comes for a build that takes longer.
-// After a short look at its pace, the build's whole time is projected; a long one shows the button at once,
-// grey until the first shaders are ready.
-constexpr auto kPaceLook = std::chrono::milliseconds(500);
+// After a look at its pace, the build's whole time is projected; a long one shows the button then, grey
+// until the first shaders are ready. The first shaders alone are slow: a shorter look takes a reload for a build.
+constexpr std::chrono::seconds kPaceLook = std::chrono::seconds(2);
 constexpr auto kOfferFrom = std::chrono::seconds(5);
 } // namespace
 
@@ -117,7 +117,7 @@ void LoadingScreen::Update()
     const LoadStage stage = reported ? static_cast<LoadStage>(settings.GetInt(NXCoreSetting::DiskCacheLoadStage)) : LoadStage::Game;
     const int current = settings.GetInt(NXCoreSetting::DiskCacheLoadCurrent);
     const int total = settings.GetInt(NXCoreSetting::DiskCacheLoadTotal);
-    const bool compiling = (stage == LoadStage::Shaders || stage == LoadStage::BuildProfile) && total > 0 && current < total;
+    const bool compiling = (stage == LoadStage::Shaders || stage == LoadStage::BuildProfile || stage == LoadStage::BuildGame) && total > 0 && current < total;
     SetText("loading-hint", settings.GetBool(NXCoreSetting::ShaderRecordingOff) ? Tr("Shaders are not recorded while mods or cheats are active.") : "");
     std::string remaining;
     std::optional<long long> secondsLeft;
@@ -140,7 +140,7 @@ void LoadingScreen::Update()
     SetText("loading-eta", remaining.empty() ? remaining : "·  " + remaining);
     // The button sends the rest of a long shader build to the background. Shaders already compiled reload
     // in a second or two: then it never shows. Once offered it stays until the build ends.
-    const bool building = stage == LoadStage::Shaders && total > 0 && current < total;
+    const bool building = compiling;
     if (!building)
     {
         m_buildStart.reset();
@@ -192,14 +192,19 @@ void LoadingScreen::Update()
             action = Tr("Preparing the first shaders...");
     }
     SetText("loading-continue", action);
-    if (stage == LoadStage::Shaders || stage == LoadStage::ReadProfile ||
-        stage == LoadStage::ImportProfile || stage == LoadStage::BuildProfile)
+    if (stage == LoadStage::Shaders || stage == LoadStage::ReadProfile || stage == LoadStage::ImportProfile ||
+        stage == LoadStage::BuildProfile || stage == LoadStage::SearchGame || stage == LoadStage::BuildGame)
     {
         const char* label = stage == LoadStage::ReadProfile ? TrMark("Reading and verifying shaders") :
                             stage == LoadStage::ImportProfile ? TrMark("Importing shaders") :
-                            stage == LoadStage::BuildProfile ? TrMark("Compiling imported shaders") : TrMark("Preparing shaders");
-        SetStatus(Tr(label), total > 0 ? std::to_string(std::clamp(current, 0, total)) + " / " + std::to_string(total) : "");
-        SetProgress(total > 0 ? static_cast<int>(100.0 * std::clamp(current, 0, total) / total) : kIndeterminate);
+                            stage == LoadStage::BuildProfile ? TrMark("Compiling imported shaders") :
+                            stage == LoadStage::SearchGame ? TrMark("Looking for shaders in the game") :
+                            stage == LoadStage::BuildGame ? TrMark("Compiling the game's shaders") : TrMark("Preparing shaders");
+        const int shown = std::clamp(current, 0, std::max(total, 0));
+        const int percent = total > 0 ? static_cast<int>(100.0 * shown / total) : kIndeterminate;
+        // The search counts the bytes of the game, not shaders
+        SetStatus(Tr(label), total <= 0 ? "" : stage == LoadStage::SearchGame ? std::to_string(percent) + " %" : std::to_string(shown) + " / " + std::to_string(total));
+        SetProgress(percent);
     }
     else if (stage == LoadStage::Launch)
     {

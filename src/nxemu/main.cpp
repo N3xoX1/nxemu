@@ -3,6 +3,7 @@
 #include "settings/ui_settings.h"
 #include <common/path.h>
 #include <cstdio>
+#include <cstdlib>
 #include <filesystem>
 #include <iostream>
 #include <nxemu-core/app_init.h>
@@ -102,8 +103,33 @@ static void ShowWindowsErrorBox(const std::string & message)
 }
 #endif
 
+#ifndef __APPLE__
+// NVIDIA's driver keeps 1 GiB of compiled shaders and drops the rest. A large game
+// prepared in full goes past that, and what was dropped compiles again at every start.
+// The driver reads this when it loads, and no other driver does. It is only a ceiling:
+// the disk space is used as games need it. A value set by the player is left alone.
+static void RaiseDriverShaderCacheLimit()
+{
+    constexpr char name[] = "__GL_SHADER_DISK_CACHE_SIZE";
+    constexpr char tenGiB[] = "10737418240";
+    if (std::getenv(name) != nullptr)
+    {
+        return;
+    }
+#ifdef _WIN32
+    _putenv_s(name, tenGiB);
+#else
+    setenv(name, tenGiB, 0);
+#endif
+}
+#endif
+
 static int RunApplication(int argc, char ** argv)
 {
+#ifndef __APPLE__
+    // Before anything loads Vulkan, the probing child included.
+    RaiseDriverShaderCacheLimit();
+#endif
 #ifdef _WIN32
     PinSdlWindowAtom();
 #endif

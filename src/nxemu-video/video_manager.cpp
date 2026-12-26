@@ -38,6 +38,7 @@
 #include <vector>
 
 extern IModuleSettings * g_settings;
+extern const char * const g_shaderRevision;
 
 namespace
 {
@@ -77,6 +78,12 @@ void NotifyDiskCacheProgress(VideoCore::LoadCallbackStage stage, std::size_t val
         break;
     case VideoCore::LoadCallbackStage::BuildProfile:
         stage_int = 5;
+        break;
+    case VideoCore::LoadCallbackStage::SearchGame:
+        stage_int = 6;
+        break;
+    case VideoCore::LoadCallbackStage::BuildGame:
+        stage_int = 7;
         break;
     }
     g_settings->SetInt(NXCoreSetting::DiskCacheLoadStage, stage_int);
@@ -277,6 +284,7 @@ struct VideoManager::Impl
                 .file = import_file,
                 .loader = &m_modules.Systemloader(),
                 .import_only = importing,
+                .build = g_shaderRevision,
             };
             if (!importing && (videoSettings.renderer_backend == RendererBackend::Metal ||
                                videoSettings.renderer_backend == RendererBackend::Vulkan))
@@ -313,7 +321,7 @@ struct VideoManager::Impl
                         content.context,
                         g_settings->GetString(NXCoreSetting::GameFile),
                         content.game_context,
-                        import_request.file.empty() ? nullptr : &import_request);
+                        &import_request);
                 } catch (const std::exception& exception) {
                     // std::async stores exceptions in its future. If one escapes here,
                     // Start is never called and guest GPU requests wait indefinitely.

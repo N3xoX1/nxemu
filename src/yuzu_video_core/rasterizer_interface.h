@@ -44,16 +44,20 @@ enum class LoadCallbackStage {
     ReadProfile,
     ImportProfile,
     BuildProfile,
+    SearchGame, ///< Looks for shaders in the game's files.
+    BuildGame,  ///< Compiles the shaders found there.
 };
 using DiskResourceLoadCallback = std::function<void(LoadCallbackStage, std::size_t, std::size_t)>;
-// A shader file imported into the local cache while the game loads. The renderer
-// sets imported, or explains in error why nothing was imported.
+// What a renderer needs of the loading game besides its shader cache, and the shader file to import
+// into the local cache, if any. The renderer sets imported, or explains in error why nothing was
+// imported.
 struct ShaderImportRequest {
-    std::string file;
+    std::string file; // empty: nothing to import
     bool imported{};
     std::string error;
     ISystemloader* loader{};
     bool import_only{true};
+    std::string build; // version of NXEmu
 };
 
 /// How guest memory sharing a host page with a CPU access can be exposed.
