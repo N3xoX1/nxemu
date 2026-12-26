@@ -11,6 +11,7 @@
 #include <vector>
 
 #include "yuzu_video_core/address_types.h"
+#include "yuzu_video_core/renderer_vulkan/quad_index_table.h"
 #include "yuzu_video_core/renderer_vulkan/vk_buffer_cache.h"
 #include "yuzu_video_core/ir/buffer_transfer_batch.h"
 #include "common/alignment.h"
@@ -260,7 +261,7 @@ public:
         num_indices = (std::max)(num_indices_, num_indices + num_indices / 2);
         index_type = IndexTypeFromNumElements(device, num_indices);
 
-        const uint32_t num_quads = GetQuadsNum(num_indices);
+        const uint32_t num_quads = QuadCount(num_indices, IsStrip());
         const uint32_t num_triangle_indices = num_quads * 6;
         const uint32_t num_first_offset_copies = 4;
         const size_t bytes_per_index = BytesPerIndex(index_type);
@@ -329,9 +330,8 @@ public:
 
     void BindBuffer(uint32_t first) {
         const VkIndexType index_type_ = index_type;
-        const size_t sub_first_offset = static_cast<size_t>(first % 4) * GetQuadsNum(num_indices);
         const size_t offset =
-            (sub_first_offset + GetQuadsNum(first)) * 6ULL * BytesPerIndex(index_type);
+            QuadTableStart(num_indices, first, IsStrip()) * 6ULL * BytesPerIndex(index_type);
         scheduler.InvalidateIndexBinding();
         scheduler.Record([buffer_ = *buffer, index_type_, offset](vk::CommandBuffer cmdbuf) {
             cmdbuf.BindIndexBuffer(buffer_, offset, index_type_);
@@ -339,7 +339,7 @@ public:
     }
 
 protected:
-    virtual uint32_t GetQuadsNum(uint32_t num_indices) const = 0;
+    virtual bool IsStrip() const = 0;
 
     virtual void MakeAndUpdateIndices(uint8_t* staging_data, size_t quad_size, uint32_t quad, uint32_t first) = 0;
 
@@ -364,8 +364,8 @@ public:
     ~QuadArrayIndexBuffer() = default;
 
 private:
-    uint32_t GetQuadsNum(uint32_t num_indices_) const override {
-        return num_indices_ / 4;
+    bool IsStrip() const override {
+        return false;
     }
 
     template <typename T>
@@ -404,8 +404,8 @@ public:
     ~QuadStripIndexBuffer() = default;
 
 private:
-    uint32_t GetQuadsNum(uint32_t num_indices_) const override {
-        return num_indices_ >= 4 ? (num_indices_ - 2) / 2 : 0;
+    bool IsStrip() const override {
+        return true;
     }
 
     template <typename T>
@@ -1349,7 +1349,8 @@ void BufferCacheRuntime::BindQuadIndexBuffer(PrimitiveTopology topology, uint32_
     // overflow) before growing the quad LUT buffer (which stores 4 offset copies).
     static constexpr uint64_t MAX_QUAD_LUT_VERTICES = 4ULL * 1024 * 1024;
     const uint64_t required_vertices = uint64_t{first} + uint64_t{count};
-    if (count == 0 || required_vertices > MAX_QUAD_LUT_VERTICES) {
+    const bool is_strip = topology == PrimitiveTopology::QuadStrip;
+    if (QuadCount(count, is_strip) == 0 || required_vertices > MAX_QUAD_LUT_VERTICES) {
         if (required_vertices > MAX_QUAD_LUT_VERTICES) {
             static std::atomic<uint32_t> logged{0};
             if (logged.fetch_add(1, std::memory_order_relaxed) < 16) {

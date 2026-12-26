@@ -77,6 +77,13 @@ void CDmaPusher::ProcessEntries(ChCommandHeaderList&& entries)
 
 void CDmaPusher::ExecuteCommand(uint32_t state_offset, uint32_t data)
 {
+    // The guest chooses the 12-bit offset, and masks and incrementing writes go past it
+    const bool is_thi_class = current_class == ChClassId::NvDec || current_class == ChClassId::GraphicsVic;
+    if (is_thi_class && state_offset >= sizeof(ThiRegisters) / sizeof(uint32_t))
+    {
+        LOG_ERROR(HW_GPU, "Class {:#x} has no method {:#x}, dropping {:#x}", static_cast<uint32_t>(current_class), state_offset, data);
+        return;
+    }
     switch (current_class)
     {
     case ChClassId::NvDec:

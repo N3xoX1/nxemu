@@ -7,6 +7,7 @@
 #include <optional>
 #include <utility>
 
+#include "yuzu_video_core/renderer_vulkan/quad_index_table.h"
 #include "yuzu_video_core/renderer_vulkan/vk_texture_cache.h"
 
 #include "common/alignment.h"
@@ -616,7 +617,10 @@ std::pair<VkBuffer, VkDeviceSize> QuadIndexedPass::Assemble(
         return 2;
     }();
     const uint32_t input_size = num_vertices << index_shift;
-    const uint32_t num_tri_vertices = (is_strip ? (num_vertices - 2) / 2 : num_vertices / 4) * 6;
+    const uint32_t num_tri_vertices = QuadCount(num_vertices, is_strip) * 6;
+    if (num_tri_vertices == 0) {
+        return {VK_NULL_HANDLE, 0};
+    }
 
     const std::size_t staging_size = num_tri_vertices * sizeof(uint32_t);
     const StagingBufferRef staging = staging_buffer_pool.Request(staging_size, MemoryUsage::DeviceLocal);

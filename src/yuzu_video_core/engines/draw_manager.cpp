@@ -192,12 +192,17 @@ void DrawManager::DrawEnd(uint32_t instance_count, bool force_draw) {
         draw_state.base_instance = regs.global_base_instance_index;
         draw_state.base_index = regs.global_base_vertex_index;
         draw_state.index_buffer = regs.index_buffer;
+        // The first index of the registers is one of the buffer in memory, not of the inline indices
+        draw_state.index_buffer.first = 0;
         draw_state.index_buffer.count =
             static_cast<uint32_t>(draw_state.inline_index_draw_indexes.size() / 4);
         draw_state.index_buffer.format = Maxwell3D::Regs::IndexFormat::UnsignedInt;
         maxwell3d->dirty.flags[VideoCommon::Dirty::IndexBuffer] = true;
         ProcessDraw(true, instance_count);
         draw_state.inline_index_draw_indexes.clear();
+        // The next draw may keep the instance id, which leaves the mode as it is
+        draw_state.draw_mode = DrawMode::General;
+        draw_state.draw_indexed = false;
         break;
     }
 }
