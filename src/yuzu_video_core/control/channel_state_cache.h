@@ -10,7 +10,7 @@
 #include <unordered_map>
 #include <vector>
 
-#include "yuzu_common/common_types.h"
+#include <cstdint>
 
 namespace Tegra {
 
@@ -39,7 +39,7 @@ public:
     Tegra::Engines::Maxwell3D& maxwell3d;
     Tegra::Engines::KeplerCompute& kepler_compute;
     Tegra::MemoryManager& gpu_memory;
-    u64 program_id;
+    uint64_t program_id;
 };
 
 template <class P>
@@ -52,10 +52,10 @@ public:
     virtual void CreateChannel(Tegra::Control::ChannelState& channel);
 
     /// Bind a channel for execution.
-    virtual void BindToChannel(s32 id);
+    virtual void BindToChannel(int32_t id);
 
     /// Erase channel's state.
-    virtual void EraseChannel(s32 id);
+    virtual void EraseChannel(int32_t id);
 
     Tegra::MemoryManager* GetFromID(size_t id) const {
         std::unique_lock<std::mutex> lk(config_mutex);
@@ -81,11 +81,11 @@ protected:
     Tegra::Engines::Maxwell3D* maxwell3d{};
     Tegra::Engines::KeplerCompute* kepler_compute{};
     Tegra::MemoryManager* gpu_memory{};
-    u64 program_id{};
+    uint64_t program_id{};
 
     std::deque<P> channel_storage;
     std::deque<size_t> free_channel_ids;
-    std::unordered_map<s32, size_t> channel_map;
+    std::unordered_map<int32_t, size_t> channel_map;
     std::vector<size_t> active_channel_ids;
     struct AddressSpaceRef {
         size_t ref_count;

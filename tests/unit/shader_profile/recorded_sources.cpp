@@ -23,10 +23,10 @@ void assert_fail_impl(const char *, uint32_t, const char *, const char *) { thro
 [[noreturn]] void unreachable_impl(const char *, uint32_t, const char *, const char *) { throw std::runtime_error("renderer unreachable"); }
 namespace {
 void Check(bool ok) { if (!ok) throw std::runtime_error("Recorded content selection regression"); }
-void Put(std::string & bytes, size_t at, u64 value, size_t size) {
+void Put(std::string & bytes, size_t at, uint64_t value, size_t size) {
     for (size_t i=0;i<size;++i) bytes.at(at+i)=static_cast<char>(value>>(i*8));
 }
-std::string Nca(u64 title, char tag) {
+std::string Nca(uint64_t title, char tag) {
     std::string bytes(0xc00, '\0');
     bytes.replace(0x200,4,"DNCA"); Put(bytes,0x210,title,8); bytes[0x300]=tag;
     return bytes;
@@ -58,7 +58,7 @@ void CheckDiscoveryIndexLimit(const std::filesystem::path & root) {
     options.game_root = root;
     options.base = "discovery.dnsp";
     options.index = root / "export-index.json";
-    const auto discover = [&](u64 reused) {
+    const auto discover = [&](uint64_t reused) {
         JsonValue profile;
         profile["shaders"][digest]["references"] = JsonValue(JsonValueType::Array);
         ExportReport report;
@@ -134,7 +134,7 @@ int main(int argc,char** argv) try {
     options.context=ContentContext(options.title_id,base_part,"missing");
     Reject([&]{ResolveRecordedSources(options);});
     options.context=ContentContext(options.title_id,base_part,update_part);
-    options.progress=[](const char*,u64,u64){return false;};
+    options.progress=[](const char*,uint64_t,uint64_t){return false;};
     Reject([&]{ResolveRecordedSources(options);}); options.progress={};
     std::string card(0xf000,'\0'); card.replace(0x100,4,"DXCI"); Put(card,0x130,card.size(),8);
     card+=Partition({{"secure",Partition({{"base.nca",base},{"update.nca",update}},true)}},true);

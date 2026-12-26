@@ -9,7 +9,7 @@
 #include <unordered_map>
 
 #include "yuzu_common/common_funcs.h"
-#include "yuzu_common/common_types.h"
+#include <cstdint>
 #include "yuzu_video_core/ir/transfer_command.h"
 
 #include "yuzu_video_core/metal_common/metal_wrapper.h"
@@ -63,12 +63,12 @@ public:
     /// One rectangle to expand, in texels. Source and destination extents match,
     /// an expand changes the sample count and never the size.
     struct ExpandRegion {
-        u32 src_x;
-        u32 src_y;
-        u32 dst_x;
-        u32 dst_y;
-        u32 width;
-        u32 height;
+        uint32_t src_x;
+        uint32_t src_y;
+        uint32_t dst_x;
+        uint32_t dst_y;
+        uint32_t width;
+        uint32_t height;
     };
 
     /// The same expand, restricted to @p regions. The attachment is loaded
@@ -80,11 +80,11 @@ public:
                              std::span<const ExpandRegion> regions);
 
     /// Guest bit layout produced by PackDepthStencil.
-    enum class DepthPackLayout : u32 {
+    enum class DepthPackLayout : uint32_t {
         S8D24 = 0, ///< Maxwell Z24_UNORM_S8_UINT: depth in bits 8..31, stencil in 0..7
         D24S8 = 1, ///< Maxwell S8Z24_UNORM: depth in bits 0..23, stencil in 24..31
         X8D24 = 2, ///< Maxwell X8Z24_UNORM: depth in bits 0..23, upper byte 0
-        D32S8 = 3, ///< Maxwell Z32_FLOAT_X24S8_UINT: 64-bit [float32, u8 stencil + 3B pad]
+        D32S8 = 3, ///< Maxwell Z32_FLOAT_X24S8_UINT: 64-bit [float32, uint8_t stencil + 3B pad]
     };
 
     /// Packs a separate depth plane and stencil plane into the guest's depth/stencil layout.
@@ -92,25 +92,25 @@ public:
     /// separate planes. Runs as a kernel because the planes do not exist until the blits
     /// producing them have executed.
     /// @p dst_row_texels and @p plane_row_texels are texel counts and not bytes.
-    void PackDepthStencil(MTL::Buffer* dst, u64 dst_offset, u32 dst_row_texels,
-                          MTL::Buffer* planes, u64 depth_offset, u64 stencil_offset,
-                          u32 plane_row_texels, u32 width, u32 height,
+    void PackDepthStencil(MTL::Buffer* dst, uint64_t dst_offset, uint32_t dst_row_texels,
+                          MTL::Buffer* planes, uint64_t depth_offset, uint64_t stencil_offset,
+                          uint32_t plane_row_texels, uint32_t width, uint32_t height,
                           DepthPackLayout layout = DepthPackLayout::S8D24);
 
     /// Clears part of the already-open pass's attachments, as a draw. Metal has
     /// no clear-rect, so a clear restricted to the scissor rectangle has to be
     /// drawn. The rectangle is in attachment texels.
-    /// @p raw_color holds the four raw 32-bit register words (f32, u32, or s32
+    /// @p raw_color holds the four raw 32-bit register words (float, uint32_t, or int32_t
     /// depending on the attachment pixel format).
     /// @p color_mask is an MTL::ColorWriteMask and @p stencil_mask the guest's
     /// stencil write mask, so a partial clear leaves unnamed channels and bit
     /// planes untouched.
-    void ClearAttachments(const RenderPassState& pass, u32 color_target, bool clear_color,
+    void ClearAttachments(const RenderPassState& pass, uint32_t color_target, bool clear_color,
                           bool clear_depth, bool clear_stencil,
-                          const std::array<u32, 4>& raw_color, f32 depth, u32 stencil,
-                          s32 left, s32 top, s32 right, s32 bottom,
-                          u32 color_mask = 0xf, u32 stencil_mask = 0xff,
-                          MTL::Buffer* indirect_buffer = nullptr, u32 indirect_offset = 0);
+                          const std::array<uint32_t, 4>& raw_color, float depth, uint32_t stencil,
+                          int32_t left, int32_t top, int32_t right, int32_t bottom,
+                          uint32_t color_mask = 0xf, uint32_t stencil_mask = 0xff,
+                          MTL::Buffer* indirect_buffer = nullptr, uint32_t indirect_offset = 0);
 
     /// Records a blit from @p src into @p dst. Regions are in texel coordinates
     /// of their own images. A source or destination region whose start exceeds its
@@ -133,7 +133,7 @@ private:
     [[nodiscard]] MTL::RenderPipelineState* GetPipeline(MTL::PixelFormat format);
 
     /// Pipeline for an expand draw into a @p samples-sample @p format target.
-    [[nodiscard]] MTL::RenderPipelineState* GetExpandPipeline(MTL::PixelFormat format, u32 samples,
+    [[nodiscard]] MTL::RenderPipelineState* GetExpandPipeline(MTL::PixelFormat format, uint32_t samples,
                                                               bool copy_stencil = false);
 
     /// Pipeline for an unpack draw from an MSAA texture into a 1x @p format target.
@@ -142,8 +142,8 @@ private:
     /// Pipeline for a drawn clear, matching the pass's attachment formats and
     /// writing only @p color_target, masked by @p color_mask.
     [[nodiscard]] MTL::RenderPipelineState* GetClearPipeline(const RenderPassState& pass,
-                                                             u32 color_target, bool clear_color,
-                                                             u32 color_mask);
+                                                             uint32_t color_target, bool clear_color,
+                                                             uint32_t color_mask);
 
     [[nodiscard]] MTL::RenderPipelineState* GetConvertPipeline(const RenderPassState& pass,
                                                                ConvertKind kind);
@@ -154,12 +154,12 @@ private:
 
     Owned<MTL::ComputePipelineState> pack_depth_stencil_pipeline;
 
-    std::unordered_map<u32, Owned<MTL::RenderPipelineState>> expand_pipelines;
-    std::unordered_map<u32, Owned<MTL::RenderPipelineState>> unpack_pipelines;
-    std::unordered_map<u64, Owned<MTL::RenderPipelineState>> convert_pipelines;
-    std::unordered_map<u32, Owned<MTL::DepthStencilState>> convert_depth_states;
-    std::unordered_map<u64, Owned<MTL::RenderPipelineState>> clear_pipelines;
-    std::unordered_map<u32, Owned<MTL::DepthStencilState>> clear_depth_states;
+    std::unordered_map<uint32_t, Owned<MTL::RenderPipelineState>> expand_pipelines;
+    std::unordered_map<uint32_t, Owned<MTL::RenderPipelineState>> unpack_pipelines;
+    std::unordered_map<uint64_t, Owned<MTL::RenderPipelineState>> convert_pipelines;
+    std::unordered_map<uint32_t, Owned<MTL::DepthStencilState>> convert_depth_states;
+    std::unordered_map<uint64_t, Owned<MTL::RenderPipelineState>> clear_pipelines;
+    std::unordered_map<uint32_t, Owned<MTL::DepthStencilState>> clear_depth_states;
 
     const Device& device;
     Scheduler& scheduler;
@@ -168,7 +168,7 @@ private:
     Owned<MTL::SamplerState> sampler_linear;
     Owned<MTL::SamplerState> sampler_nearest;
 
-    std::unordered_map<u32, Owned<MTL::RenderPipelineState>> pipelines;
+    std::unordered_map<uint32_t, Owned<MTL::RenderPipelineState>> pipelines;
 };
 
 } // namespace Metal

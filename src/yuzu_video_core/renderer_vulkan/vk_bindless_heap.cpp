@@ -77,7 +77,7 @@ BindlessHeap::BindlessHeap(const Device& device_, Scheduler& scheduler_,
       per_draw_room{VideoCommon::Bindless::PerDrawRoom(Support(device_), capacity)} {
     std::array<VkDescriptorSetLayoutBinding, NUM_IMAGE_KINDS + 1> bindings{};
     std::array<VkDescriptorBindingFlags, NUM_IMAGE_KINDS + 1> flags{};
-    for (u32 binding = 0; binding < NUM_IMAGE_KINDS + 1; ++binding) {
+    for (uint32_t binding = 0; binding < NUM_IMAGE_KINDS + 1; ++binding) {
         const bool is_sampler = binding == SAMPLER_BINDING;
         bindings[binding] = VkDescriptorSetLayoutBinding{
             .binding = binding,
@@ -92,14 +92,14 @@ BindlessHeap::BindlessHeap(const Device& device_, Scheduler& scheduler_,
     const VkDescriptorSetLayoutBindingFlagsCreateInfo flags_ci{
         .sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_BINDING_FLAGS_CREATE_INFO,
         .pNext = nullptr,
-        .bindingCount = static_cast<u32>(flags.size()),
+        .bindingCount = static_cast<uint32_t>(flags.size()),
         .pBindingFlags = flags.data(),
     };
     set_layout = device.GetLogical().CreateDescriptorSetLayout({
         .sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO,
         .pNext = &flags_ci,
         .flags = VK_DESCRIPTOR_SET_LAYOUT_CREATE_UPDATE_AFTER_BIND_POOL_BIT,
-        .bindingCount = static_cast<u32>(bindings.size()),
+        .bindingCount = static_cast<uint32_t>(bindings.size()),
         .pBindings = bindings.data(),
     });
     // The push constant range of the graphics pipelines: layouts compatible for set 0 share it
@@ -133,7 +133,7 @@ BindlessHeap::BindlessHeap(const Device& device_, Scheduler& scheduler_,
         .pNext = nullptr,
         .flags = VK_DESCRIPTOR_POOL_CREATE_UPDATE_AFTER_BIND_BIT,
         .maxSets = 1,
-        .poolSizeCount = static_cast<u32>(pool_sizes.size()),
+        .poolSizeCount = static_cast<uint32_t>(pool_sizes.size()),
         .pPoolSizes = pool_sizes.data(),
     });
     const VkDescriptorSetLayout layout = *set_layout;
@@ -154,7 +154,7 @@ void BindlessHeap::Bind(vk::CommandBuffer cmdbuf) const {
 }
 
 void BindlessHeap::Reclaim() {
-    const u64 completed = scheduler.GetMasterSemaphore().KnownGpuTick();
+    const uint64_t completed = scheduler.GetMasterSemaphore().KnownGpuTick();
     images.Reclaim(completed);
     samplers.Reclaim(completed);
 }
@@ -168,7 +168,7 @@ void BindlessHeap::ReportMiss() {
                 images.Allocator().Capacity(), samplers.Allocator().Capacity());
 }
 
-void BindlessHeap::ReleaseImageView(u32 view_index, bool immediate) {
+void BindlessHeap::ReleaseImageView(uint32_t view_index, bool immediate) {
     // A render-target lookup can retire a view after the current draw resolved it.
     // Deferred views stay alive and that draw still needs its queued write.
     if (immediate) {
@@ -179,7 +179,7 @@ void BindlessHeap::ReleaseImageView(u32 view_index, bool immediate) {
 
 void BindlessHeap::SetNullDescriptors(const std::array<VkImageView, NUM_IMAGE_KINDS>& views,
                                       VkSampler sampler) {
-    for (u32 kind = 0; kind < NUM_IMAGE_KINDS; ++kind) {
+    for (uint32_t kind = 0; kind < NUM_IMAGE_KINDS; ++kind) {
         if (views[kind] == VK_NULL_HANDLE && !device.HasNullDescriptor()) {
             continue;
         }

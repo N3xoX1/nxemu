@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: Copyright 2019 yuzu Emulator Project
 // SPDX-License-Identifier: GPL-2.0-or-later
 
+#include "yuzu_video_core/address_types.h"
 #include "yuzu_video_core/shader_profile_runtime.h"
 #include <algorithm>
 #include "yuzu_video_core/shader_profile_metrics.h"
@@ -54,6 +55,16 @@ ComputePipeline::ComputePipeline(const Device& device_, vk::PipelineCache& pipel
                          Shader::NumDescriptors(info.texture_buffer_descriptors) +
                          Shader::NumDescriptors(info.image_buffer_descriptors) +
                          Shader::NumDescriptors(info.image_descriptors);
+    {
+        boost::container::small_vector<NumericTypeBinding, 4> bindings;
+        uint32_t view_index{};
+        CollectNumericTypeBindings(info, true, view_index, bindings);
+        ASSERT(view_index == num_image_elements);
+        if (!bindings.empty()) {
+            numeric_variants = std::make_unique<NumericVariants>();
+            numeric_variants->bindings = std::move(bindings);
+        }
+    }
     if (shader_notify) {
         shader_notify->MarkShaderBuilding();
     }
@@ -85,7 +96,7 @@ ComputePipeline::ComputePipeline(const Device& device_, vk::PipelineCache& pipel
                         break;
                     }
                 }
-                bank.score = static_cast<s32>(bank.textures + bank.sampled_images + bank.samplers);
+                bank.score = static_cast<int32_t>(bank.textures + bank.sampled_images + bank.samplers);
                 texture_table_set_layout = builder.CreateTextureTableSetLayout();
                 texture_table_allocator =
                     descriptor_pool.Allocator(*texture_table_set_layout, bank);
@@ -156,12 +167,29 @@ static_assert(Shader::Backend::SPIRV::MAX_WRITE_TRACK_SLOTS ==
               BufferCache::MAX_WRITE_TRACK_SLOTS);
 static_assert(Shader::Backend::SPIRV::WRITE_TRACK_PAGE_BITS == BufferCache::WRITE_TRACK_PAGE_BITS);
 
-void ComputePipeline::Configure(const VideoCommon::IR::ComputeCommand& qmd,
-                                Tegra::MemoryManager& gpu_memory, Scheduler& scheduler,
-                                BufferCache& buffer_cache, TextureCache& texture_cache,
-                                ComputeDispatchAccesses& out_accesses) {
+ComputePipeline* ComputePipeline::Configure(const VideoCommon::IR::ComputeCommand& qmd,
+                                            Tegra::MemoryManager& gpu_memory, Scheduler& scheduler,
+                                            BufferCache& buffer_cache, TextureCache& texture_cache,
+                                            ComputeDispatchAccesses& out_accesses) {
+    if (numeric_variants && numeric_variants->active) [[unlikely]] {
+        ComputePipeline* const active = numeric_variants->active;
+        if (ComputePipeline* const result = active->ConfigureSelf(
+                qmd, gpu_memory, scheduler, buffer_cache, texture_cache, out_accesses, true)) {
+            return result;
+        }
+        numeric_variants->active = nullptr;
+    }
+    return ConfigureSelf(qmd, gpu_memory, scheduler, buffer_cache, texture_cache, out_accesses,
+                         false);
+}
+
+ComputePipeline* ComputePipeline::ConfigureSelf(const VideoCommon::IR::ComputeCommand& qmd,
+                                                Tegra::MemoryManager& gpu_memory,
+                                                Scheduler& scheduler, BufferCache& buffer_cache,
+                                                TextureCache& texture_cache,
+                                                ComputeDispatchAccesses& out_accesses,
+                                                bool reject_on_mismatch) {
     out_accesses.Reset();
-    guest_descriptor_queue.Acquire(num_descriptor_entries);
 
     buffer_cache.SetComputeUniformBufferState(info.constant_buffer_mask, &uniform_buffer_sizes);
     buffer_cache.UnbindComputeStorageBuffers();
@@ -190,12 +218,12 @@ void ComputePipeline::Configure(const VideoCommon::IR::ComputeCommand& qmd,
         sampler_lookup->Reset();
     }
     const bool memoize_samplers = sampler_lookup && sampler_lookup->Enabled();
-    const auto lookup_sampler = [&](u32 index) {
+    const auto lookup_sampler = [&](uint32_t index) {
         return texture_cache.GetComputeSamplerId(index);
     };
 
     DescriptorCbufReader<8> cbuf_reader;
-    const auto bind_cbuf = [&](u32 bank, u32 count) {
+    const auto bind_cbuf = [&](uint32_t bank, uint32_t count) {
         if (!qmd.Enabled(bank)) [[unlikely]] {
             return cbuf_reader.Bind(gpu_memory, 0, 0, 0, 0);
         }
@@ -206,14 +234,14 @@ void ComputePipeline::Configure(const VideoCommon::IR::ComputeCommand& qmd,
     const auto prepare_handle{[&](const auto& desc) {
         ASSERT(qmd.Enabled(desc.cbuf_index));
         const DescriptorCbufReader<8>::BoundBuffer<Tegra::MemoryManager> primary = bind_cbuf(desc.cbuf_index, desc.count);
-        u32 uniform_offset{};
+        uint32_t uniform_offset{};
         bool invalid_uniform_index{};
         if constexpr (requires { desc.has_index_cbuf; }) {
             if (desc.has_index_cbuf) {
                 ASSERT(qmd.Enabled(desc.index_cbuf_index));
                 const DescriptorCbufReader<8>::BoundBuffer<Tegra::MemoryManager> index_buffer = bind_cbuf(desc.index_cbuf_index, 1);
-                invalid_uniform_index = index_buffer.size < sizeof(u32) ||
-                    desc.index_cbuf_offset > index_buffer.size - sizeof(u32);
+                invalid_uniform_index = index_buffer.size < sizeof(uint32_t) ||
+                    desc.index_cbuf_offset > index_buffer.size - sizeof(uint32_t);
                 if (!invalid_uniform_index) {
                     uniform_offset = index_buffer.Read(desc.index_cbuf_offset) << desc.index_shift;
                 }
@@ -221,7 +249,7 @@ void ComputePipeline::Configure(const VideoCommon::IR::ComputeCommand& qmd,
         }
         DescriptorCbufReader<8>::BoundBuffer<Tegra::MemoryManager> secondary = primary;
         bool has_secondary{};
-        u32 secondary_offset{};
+        uint32_t secondary_offset{};
         if constexpr (requires { desc.has_secondary; }) {
             if (desc.has_secondary) {
                 ASSERT(qmd.Enabled(desc.secondary_cbuf_index));
@@ -230,27 +258,27 @@ void ComputePipeline::Configure(const VideoCommon::IR::ComputeCommand& qmd,
                 secondary_offset = desc.secondary_cbuf_offset;
             }
         }
-        u32 extra_or{};
+        uint32_t extra_or{};
         if constexpr (requires { desc.extra_terms; }) {
             if (!desc.extra_terms.empty()) [[unlikely]] {
                 for (const Shader::TextureHandleTerm& term : desc.extra_terms) {
                     ASSERT(qmd.Enabled(term.cbuf_index));
-                    const u32 word = bind_cbuf(term.cbuf_index, 1).Read(term.cbuf_offset);
+                    const uint32_t word = bind_cbuf(term.cbuf_index, 1).Read(term.cbuf_offset);
                     extra_or |= (word << term.shift_left) & term.mask;
                 }
             }
         }
-        return [=](u32 index) {
-            const u32 delta = index * desc.stride;
-            const u32 offset = desc.cbuf_offset + delta + uniform_offset;
+        return [=](uint32_t index) {
+            const uint32_t delta = index * desc.stride;
+            const uint32_t offset = desc.cbuf_offset + delta + uniform_offset;
             if constexpr (requires { desc.has_index_cbuf; }) {
                 if (desc.has_index_cbuf &&
-                    (invalid_uniform_index || primary.size < sizeof(u32) ||
-                     offset > primary.size - sizeof(u32))) {
+                    (invalid_uniform_index || primary.size < sizeof(uint32_t) ||
+                     offset > primary.size - sizeof(uint32_t))) {
                     return TexturePair(0, via_header_index);
                 }
             }
-            const u32 raw = primary.Read(offset);
+            const uint32_t raw = primary.Read(offset);
             return TexturePair(Tegra::Texture::ComposeTextureHandle(
                                    desc, raw, has_secondary ? secondary.Read(secondary_offset) : 0,
                                    extra_or),
@@ -260,7 +288,7 @@ void ComputePipeline::Configure(const VideoCommon::IR::ComputeCommand& qmd,
     const auto add_image{[&](const auto& desc, bool blacklist) {
         if constexpr (requires { desc.is_direct; }) {
             if (desc.is_direct) {
-                for (u32 index = 0; index < desc.count; ++index) {
+                for (uint32_t index = 0; index < desc.count; ++index) {
                     views[view_index++] = {
                         .index = texture_cache.IsCompute3DImage(index, desc.is_integer, desc.is_signed)
                                      ? index : UINT32_MAX,
@@ -272,8 +300,8 @@ void ComputePipeline::Configure(const VideoCommon::IR::ComputeCommand& qmd,
             }
         }
         const auto read_handle = prepare_handle(desc);
-        for (u32 index = 0; index < desc.count; ++index) {
-            const std::pair<u32, u32> handle{read_handle(index)};
+        for (uint32_t index = 0; index < desc.count; ++index) {
+            const std::pair<uint32_t, uint32_t> handle{read_handle(index)};
             views[view_index++] = {
                 .index = handle.first,
                 .blacklist = blacklist,
@@ -298,9 +326,9 @@ void ComputePipeline::Configure(const VideoCommon::IR::ComputeCommand& qmd,
         }
         const auto add_texture = [&](const auto & source) {
             const auto read_handle = prepare_handle(source);
-            for (u32 index = 0; index < source.count; ++index)
+            for (uint32_t index = 0; index < source.count; ++index)
             {
-                const std::pair<u32, u32> handle{read_handle(index)};
+                const std::pair<uint32_t, uint32_t> handle{read_handle(index)};
                 views[view_index++] = {.index = handle.first, .depth_compare = desc.is_depth};
 
                 const VideoCommon::SamplerId sampler = memoize_samplers
@@ -324,7 +352,7 @@ void ComputePipeline::Configure(const VideoCommon::IR::ComputeCommand& qmd,
     texture_cache.FillComputeImageViews(std::span(views.data(), views.size()));
     if (num_direct_textures != 0) {
         for (;;) {
-            const u64 view_epoch = texture_cache.ImageViewEpoch();
+            const uint64_t view_epoch = texture_cache.ImageViewEpoch();
             const VideoCommon::RuntimeTextureTable& table = texture_cache.PrepareComputeTextureTable(
                 qmd, max_direct_textures, info.runtime_sampler_count);
             if (views.empty() || view_epoch == texture_cache.ImageViewEpoch()) {
@@ -335,20 +363,51 @@ void ComputePipeline::Configure(const VideoCommon::IR::ComputeCommand& qmd,
             texture_cache.FillComputeImageViews(std::span(views.data(), views.size()));
         }
     }
+    if (numeric_variants) [[unlikely]] {
+        const auto type_at = [&](uint32_t idx, Shader::TextureNumericType expected) noexcept {
+            const VideoCommon::ImageViewId id = views[idx].id;
+            if (id == VideoCommon::NULL_IMAGE_VIEW_ID) {
+                return expected;
+            }
+            return PixelFormatNumericType(texture_cache.GetImageView(id).format);
+        };
+        if (!numeric_variants->Matches(type_at)) {
+            if (reject_on_mismatch) {
+                return nullptr;
+            }
+            if (!numeric_variants->is_variant && numeric_variants->builder) {
+                ComputePipeline* const variant = numeric_variants->FindOrBuild(
+                    type_at, [&] { return numeric_variants->builder(qmd); });
+                if (!variant || variant->HasBuildFailed()) {
+                    return nullptr;
+                }
+                // A variant built from newer handles is not the one to try first
+                const bool matches =
+                    !variant->numeric_variants || variant->numeric_variants->Matches(type_at);
+                numeric_variants->active = matches ? variant : nullptr;
+                return variant->ConfigureSelf(qmd, gpu_memory, scheduler, buffer_cache,
+                                              texture_cache, out_accesses, false);
+            }
+        }
+    }
 
+    guest_descriptor_queue.Acquire(num_descriptor_entries);
     buffer_cache.UnbindComputeTextureBuffers();
     size_t index{};
     const auto add_buffer{[&](const auto& desc) {
         constexpr bool is_image = std::is_same_v<decltype(desc), const ImageBufferDescriptor&>;
-        for (u32 i = 0; i < desc.count; ++i) {
+        for (uint32_t i = 0; i < desc.count; ++i) {
+            ImageView& image_view = texture_cache.GetImageView(views[index].id);
+            VideoCore::Surface::PixelFormat format{image_view.format};
             bool is_written{false};
             if constexpr (is_image) {
                 is_written = desc.is_written;
+                if (desc.is_integer) {
+                    format = VideoCore::Surface::UnsignedFormat32(format);
+                }
             }
-            ImageView& image_view = texture_cache.GetImageView(views[index].id);
             buffer_cache.BindComputeTextureBuffer(index, image_view.GpuAddr(),
-                                                  image_view.BufferSize(), image_view.format,
-                                                  is_written);
+                                                  image_view.BufferSize(), format, is_written);
             ++index;
         }
     }};
@@ -367,7 +426,7 @@ void ComputePipeline::Configure(const VideoCommon::IR::ComputeCommand& qmd,
     out_accesses.untracked = info.runtime_image_write_mask_words != 0;
     buffer_cache.ForEachBoundComputeBuffer(
         out_accesses.untracked,
-        [&out_accesses](VkBuffer buf, u64 off, u64 sz, DAddr da, u32 dsz, bool is_w) {
+        [&out_accesses](VkBuffer buf, uint64_t off, uint64_t sz, DAddr da, uint32_t dsz, bool is_w) {
             out_accesses.PushBuffer(buf, off, sz, da, dsz, is_w);
         });
     // The write tracking bitmap is left out: shaders only set its bits with atomics, in any order,
@@ -378,22 +437,22 @@ void ComputePipeline::Configure(const VideoCommon::IR::ComputeCommand& qmd,
             out_accesses.PushImage(iv.ImageHandle(), iv.image_id.index, vw.blacklist);
         }
     }
-    std::array<u32, Shader::Backend::SPIRV::MAX_WRITE_TRACK_SLOTS * 2> write_tracking{};
-    const std::span<const u32> tracking_words = buffer_cache.ComputeWriteTracking();
+    std::array<uint32_t, Shader::Backend::SPIRV::MAX_WRITE_TRACK_SLOTS * 2> write_tracking{};
+    const std::span<const uint32_t> tracking_words = buffer_cache.ComputeWriteTracking();
     std::ranges::copy(tracking_words, write_tracking.begin());
 
     RescalingPushConstant rescaling;
     const VideoCommon::SamplerId* samplers_it{samplers.data()};
     const VideoCommon::ImageViewInOut* views_it{views.data()};
     // Set 1 was already built from the texture cache table
-    std::span<const u8> cached_table_scales{runtime_table_scales};
+    std::span<const uint8_t> cached_table_scales{runtime_table_scales};
     texture_cache.SetComputeBinding(true);
     PushImageDescriptors(texture_cache, guest_descriptor_queue, info, rescaling, samplers_it,
                          views_it, nullptr,
                          num_direct_textures != 0 ? &cached_table_scales : nullptr);
     texture_cache.SetComputeBinding(false);
     if (info.runtime_image_write_mask_words != 0) {
-        const u32 mask_bytes = info.runtime_image_write_mask_words * sizeof(u32);
+        const uint32_t mask_bytes = info.runtime_image_write_mask_words * sizeof(uint32_t);
         runtime_image_write_mask = staging_pool.Request(mask_bytes, MemoryUsage::Download);
         guest_descriptor_queue.AddBuffer(runtime_image_write_mask.buffer,
                                          runtime_image_write_mask.offset, mask_bytes);
@@ -405,7 +464,7 @@ void ComputePipeline::Configure(const VideoCommon::IR::ComputeCommand& qmd,
                              Shader::NumDescriptors(info.texture_buffer_descriptors) +
                              Shader::NumDescriptors(info.image_buffer_descriptors);
         for (const Shader::ImageDescriptor& desc : info.image_descriptors) {
-            for (u32 handle = 0; handle < desc.count; ++handle) {
+            for (uint32_t handle = 0; handle < desc.count; ++handle) {
                 const VideoCommon::ImageViewId id = views[image_index++].id;
                 if (desc.is_direct && id != VideoCommon::NULL_IMAGE_VIEW_ID) {
                     runtime_image_views[handle] = id;
@@ -418,13 +477,13 @@ void ComputePipeline::Configure(const VideoCommon::IR::ComputeCommand& qmd,
     }
     if (info.write_tracking_slots != 0) {
         guest_descriptor_queue.AddBuffer(buffer_cache.WriteTrackBitmap(), 0,
-                                         Shader::Backend::SPIRV::WRITE_TRACK_WORDS * sizeof(u32));
+                                         Shader::Backend::SPIRV::WRITE_TRACK_WORDS * sizeof(uint32_t));
     }
     // Without a bound image the stores are discarded by null descriptors, and the mask
     // cannot mark anything. Only clear and read back the mask when at least one candidate
     // image shares its guest memory or is always read back, which needs the exact images written.
     if (needs_exact_image_writes) {
-        const u32 mask_bytes = info.runtime_image_write_mask_words * sizeof(u32);
+        const uint32_t mask_bytes = info.runtime_image_write_mask_words * sizeof(uint32_t);
         scheduler.RequestOutsideRenderPassOperationContext();
         scheduler.Record([mask = runtime_image_write_mask, mask_bytes](vk::CommandBuffer cmdbuf) {
             cmdbuf.FillBuffer(mask.buffer, mask.offset, mask_bytes, 0U);
@@ -453,8 +512,8 @@ void ComputePipeline::Configure(const VideoCommon::IR::ComputeCommand& qmd,
     }
     const void* const descriptor_data{guest_descriptor_queue.UpdateData()};
     const bool is_rescaling = !info.texture_descriptors.empty() || !info.image_descriptors.empty();
-    const u32 tracking_bytes = static_cast<u32>(tracking_words.size_bytes());
-    const u64 descriptor_tick{scheduler.CurrentTick()};
+    const uint32_t tracking_bytes = static_cast<uint32_t>(tracking_words.size_bytes());
+    const uint64_t descriptor_tick{scheduler.CurrentTick()};
     scheduler.RecordNonExecuting([this, descriptor_data, is_rescaling, rescaling_data = rescaling.Data(),
                       write_tracking, tracking_bytes, descriptor_tick,
                       table_data = texture_table_data,
@@ -510,6 +569,7 @@ void ComputePipeline::Configure(const VideoCommon::IR::ComputeCommand& qmd,
                                       texture_table_set, nullptr);
         }
     });
+    return this;
 }
 
 void ComputePipeline::UpdateRuntimeTextureTable(TextureCache& texture_cache,
@@ -547,7 +607,7 @@ void ComputePipeline::UpdateRuntimeTextureTable(TextureCache& texture_cache,
         }
         runtime_table_scales.push_back(is_rescaled);
     }
-    for (u32 index = 0; index < info.runtime_sampler_count; ++index) {
+    for (uint32_t index = 0; index < info.runtime_sampler_count; ++index) {
         const VideoCommon::SamplerId id = index < table.samplers.size() ? table.samplers[index]
                                                       : VideoCommon::NULL_SAMPLER_ID;
         const Sampler& sampler = texture_cache.GetSampler(id);
@@ -579,7 +639,7 @@ void ComputePipeline::FinishRuntimeImageWrites(Scheduler& scheduler, TextureCach
         return;
     }
     scheduler.Record([mask = runtime_image_write_mask,
-                      bytes = info.runtime_image_write_mask_words * sizeof(u32)](vk::CommandBuffer cmdbuf) {
+                      bytes = info.runtime_image_write_mask_words * sizeof(uint32_t)](vk::CommandBuffer cmdbuf) {
         const VkBufferMemoryBarrier barrier{
             .sType = VK_STRUCTURE_TYPE_BUFFER_MEMORY_BARRIER,
             .srcAccessMask = VK_ACCESS_SHADER_WRITE_BIT, .dstAccessMask = VK_ACCESS_HOST_READ_BIT,
@@ -593,10 +653,10 @@ void ComputePipeline::FinishRuntimeImageWrites(Scheduler& scheduler, TextureCach
     // Images that share guest memory must see precisely the images written before their next use.
     // This bounded readback is only needed by shaders with untrackable runtime handles.
     scheduler.Finish();
-    for (u32 word = 0; word < info.runtime_image_write_mask_words; ++word) {
-        u32 bits;
-        std::memcpy(&bits, runtime_image_write_mask.mapped_span.data() + word * sizeof(u32), sizeof(bits));
-        for (u32 bit = 0; bit < 32; ++bit) {
+    for (uint32_t word = 0; word < info.runtime_image_write_mask_words; ++word) {
+        uint32_t bits;
+        std::memcpy(&bits, runtime_image_write_mask.mapped_span.data() + word * sizeof(uint32_t), sizeof(bits));
+        for (uint32_t bit = 0; bit < 32; ++bit) {
             if ((bits & (1U << bit)) == 0) continue;
             const VideoCommon::ImageViewId id = runtime_image_views[word * 32U + bit];
             if (id == VideoCommon::NULL_IMAGE_VIEW_ID) continue;

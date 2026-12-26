@@ -13,7 +13,7 @@
 #include <vector>
 
 #include "yuzu_common/common_funcs.h"
-#include "yuzu_common/common_types.h"
+#include <cstdint>
 #include "yuzu_video_core/metal_common/metal_wrapper.h"
 
 namespace Metal {
@@ -32,7 +32,7 @@ enum class DeviceClass {
 /// without creating a renderer so the configuration dialog can enumerate GPUs.
 struct DeviceRecord {
     std::string name;
-    u64 registry_id{};
+    uint64_t registry_id{};
     bool low_power{};
     bool headless{};
 };
@@ -44,7 +44,7 @@ struct DeviceRecord {
 /// Returns true if the selected Metal device supports everything the Metal 4
 /// renderer requires (Tier 2 argument buffers, Metal 3, and Metal 4). Safe to
 /// call on older macOS releases without throwing.
-[[nodiscard]] bool IsMetal4Supported(u32 device_index = 0) noexcept;
+[[nodiscard]] bool IsMetal4Supported(uint32_t device_index = 0) noexcept;
 
 /// Owns the MTL::Device and the queue everything is submitted through, and
 /// answers the capability questions the rest of the backend asks.
@@ -52,7 +52,7 @@ class Device : Common::NonCopyable, Common::NonMoveable {
 public:
     /// @param device_index Index into EnumerateDevices(). Out of range values
     ///                     fall back to the system default device.
-    explicit Device(u32 device_index);
+    explicit Device(uint32_t device_index);
     ~Device();
 
     [[nodiscard]] MTL::Device* GetDevice() const noexcept {
@@ -176,7 +176,7 @@ public:
 
     /// Loads any archive previously written for @p title_id and points the
     /// serializer at where this run's archive will be flushed.
-    void LoadMetal4Archive(u64 title_id) const;
+    void LoadMetal4Archive(uint64_t title_id) const;
 
     /// Writes this run's compiled pipelines out. Called periodically when idle and
     /// unconditionally at shutdown.
@@ -239,31 +239,31 @@ public:
     }
 
     /// Largest MSAA sample count the device accepts, clamped to 8.
-    [[nodiscard]] u32 GetMaxSampleCount() const noexcept {
+    [[nodiscard]] uint32_t GetMaxSampleCount() const noexcept {
         return max_sample_count;
     }
 
-    [[nodiscard]] u64 GetMaxBufferLength() const noexcept {
+    [[nodiscard]] uint64_t GetMaxBufferLength() const noexcept {
         return max_buffer_length;
     }
 
-    [[nodiscard]] u64 GetMaxThreadgroupMemoryLength() const noexcept {
+    [[nodiscard]] uint64_t GetMaxThreadgroupMemoryLength() const noexcept {
         return max_threadgroup_memory;
     }
 
     /// Budget hint in bytes, the texture cache uses this to size itself.
-    [[nodiscard]] u64 GetRecommendedWorkingSetSize() const noexcept {
+    [[nodiscard]] uint64_t GetRecommendedWorkingSetSize() const noexcept {
         return recommended_working_set;
     }
 
     /// SIMD group width. Inferred from the device class rather than queried,
     /// 32 on Apple GPUs and 64 on discrete Mac parts.
-    [[nodiscard]] u32 GetSubgroupSize() const noexcept {
+    [[nodiscard]] uint32_t GetSubgroupSize() const noexcept {
         return subgroup_size;
     }
 
     /// MSL version to ask SPIRV-Cross for, encoded as major * 10000 + minor * 100.
-    [[nodiscard]] u32 GetMslVersion() const noexcept {
+    [[nodiscard]] uint32_t GetMslVersion() const noexcept {
         return msl_version;
     }
 
@@ -336,12 +336,12 @@ private:
     bool shader_stencil_export{};
     bool sampler_reduction{};
 
-    u32 max_sample_count{1};
-    u32 subgroup_size{32};
-    u32 msl_version{};
-    u64 max_buffer_length{};
-    u64 max_threadgroup_memory{};
-    u64 recommended_working_set{};
+    uint32_t max_sample_count{1};
+    uint32_t subgroup_size{32};
+    uint32_t msl_version{};
+    uint64_t max_buffer_length{};
+    uint64_t max_threadgroup_memory{};
+    uint64_t recommended_working_set{};
 };
 
 } // namespace Metal

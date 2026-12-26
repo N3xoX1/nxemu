@@ -3,21 +3,21 @@
 
 #pragma once
 
-#include "yuzu_common/common_types.h"
+#include <cstdint>
 #include "yuzu_shader_recompiler/exception.h"
 #include "yuzu_shader_recompiler/frontend/ir/modifiers.h"
 #include "yuzu_shader_recompiler/frontend/maxwell/translate/impl/common_encoding.h"
 
 namespace Shader::Maxwell {
 
-enum class FpRounding : u64 {
+enum class FpRounding : uint64_t {
     RN,
     RM,
     RP,
     RZ,
 };
 
-enum class FmzMode : u64 {
+enum class FmzMode : uint64_t {
     None,
     FTZ,
     FMZ,

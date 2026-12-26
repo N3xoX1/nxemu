@@ -12,18 +12,18 @@ bool IsGeneric(Attribute attribute) noexcept {
     return attribute >= Attribute::Generic0X && attribute <= Attribute::Generic31W;
 }
 
-u32 GenericAttributeIndex(Attribute attribute) {
+uint32_t GenericAttributeIndex(Attribute attribute) {
     if (!IsGeneric(attribute)) {
         throw InvalidArgument("Attribute is not generic {}", attribute);
     }
-    return (static_cast<u32>(attribute) - static_cast<u32>(Attribute::Generic0X)) / 4u;
+    return (static_cast<uint32_t>(attribute) - static_cast<uint32_t>(Attribute::Generic0X)) / 4u;
 }
 
-u32 GenericAttributeElement(Attribute attribute) {
+uint32_t GenericAttributeElement(Attribute attribute) {
     if (!IsGeneric(attribute)) {
         throw InvalidArgument("Attribute is not generic {}", attribute);
     }
-    return static_cast<u32>(attribute) % 4;
+    return static_cast<uint32_t>(attribute) % 4;
 }
 
 std::string NameOf(Attribute attribute) {

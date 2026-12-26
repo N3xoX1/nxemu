@@ -2,9 +2,9 @@
 
 #pragma once
 
+#include <cstdint>
 #include <span>
 
-#include "yuzu_common/common_types.h"
 #include "yuzu_shader_recompiler/exception.h"
 #include "yuzu_shader_recompiler/frontend/maxwell/decode.h"
 
@@ -14,10 +14,10 @@ namespace VideoCommon {
 /// Reads the code only, so it is known before the program is compiled.
 /// @param code Program without its header
 /// @param address Address of the first word, relative to the program region
-[[nodiscard]] inline bool WritesGuestMemory(std::span<const u64> code, u32 address) {
-    for (const u64 instruction : code) {
+[[nodiscard]] inline bool WritesGuestMemory(std::span<const uint64_t> code, uint32_t address) {
+    for (const uint64_t instruction : code) {
         const bool is_schedule{address % 32 == 0};
-        address += sizeof(u64);
+        address += sizeof(uint64_t);
         if (is_schedule) {
             continue;
         }

@@ -38,6 +38,7 @@ struct Image;
 
 struct Runtime {
     std::vector<u8> staging;
+    uint32_t max_image_dimension{16384};
 
     u64 GetDeviceLocalMemory() const {
         return 0;
@@ -63,8 +64,8 @@ struct Runtime {
     void TransitionImageLayout(Image&) {}
     void AccelerateImageUpload(Image&, const AsyncBuffer&,
                                std::span<const VideoCommon::SwizzleParameters>) {}
-    u32 MaxImageDimension() const {
-        return 16384;
+    uint32_t MaxImageDimension() const {
+        return max_image_dimension;
     }
     bool HasBrokenTextureViewFormats() const {
         return false;
@@ -94,6 +95,10 @@ struct Image : VideoCommon::ImageBase {
         : ImageBase(info_, gpu_addr_, cpu_addr_) {}
     explicit Image(const VideoCommon::NullImageParams& params) : ImageBase(params) {}
 
+    /// Rows of the last upload, and the end of the lowest one
+    static inline u32 uploaded_rows{};
+    static inline u32 last_uploaded_row{};
+
     bool IsRescaled() const {
         return True(flags & ImageFlagBits::Rescaled);
     }
@@ -112,7 +117,15 @@ struct Image : VideoCommon::ImageBase {
         flags &= ~ImageFlagBits::Rescaled;
         return true;
     }
-    void UploadMemory(const AsyncBuffer&, std::span<const VideoCommon::BufferImageCopy>) {}
+    void UploadMemory(const AsyncBuffer&, std::span<const VideoCommon::BufferImageCopy> copies) {
+        uploaded_rows = 0;
+        last_uploaded_row = 0;
+        for (const VideoCommon::BufferImageCopy& copy : copies) {
+            const u32 end = static_cast<u32>(copy.image_offset.y) + copy.image_extent.height;
+            uploaded_rows += copy.image_extent.height;
+            last_uploaded_row = std::max(last_uploaded_row, end);
+        }
+    }
     void DownloadMemory(const AsyncBuffer&, std::span<const VideoCommon::BufferImageCopy>) {}
 };
 

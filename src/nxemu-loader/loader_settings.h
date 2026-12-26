@@ -22,6 +22,7 @@ struct LoaderSettings
     // Where the mods that ship with NXEmu are, relative to the executable; empty for where the package puts them
     std::string bundledModsDirectory;
     std::string programArguments;
+    bool findNvnFunctions;
 };
 
 extern LoaderSettings loaderSettings;

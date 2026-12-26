@@ -11,7 +11,8 @@
 #include <unordered_map>
 
 #include "yuzu_common/common_funcs.h"
-#include "yuzu_common/common_types.h"
+#include "yuzu_video_core/address_types.h"
+#include <cstdint>
 #include "yuzu_shader_recompiler/shader_info.h"
 #include <vector>
 
@@ -58,9 +59,9 @@ public:
     void FlushDeferredClear() {}
     void TickFrame();
     void ReleaseBindlessView(VideoCommon::ImageViewId id, bool);
-    [[nodiscard]] u64 SampledImageId(VideoCommon::ImageViewId id, const ImageView& view,
+    [[nodiscard]] uint64_t SampledImageId(VideoCommon::ImageViewId id, const ImageView& view,
                                      const Shader::TextureDescriptor& desc);
-    [[nodiscard]] u64 SampledSamplerId(VideoCommon::SamplerId id, const Sampler& sampler,
+    [[nodiscard]] uint64_t SampledSamplerId(VideoCommon::SamplerId id, const Sampler& sampler,
                                        MTL::SamplerState* state);
 
     /// Throwaway render target for a colour slot whose real surface can't be
@@ -68,15 +69,15 @@ public:
     /// a colour slot with nothing behind it is undefined and can corrupt the
     /// other outputs in the tile. Keyed by format, size and sample count so the
     /// pass state stays identical and encoder reuse keeps working.
-    [[nodiscard]] MTL::Texture* GetScratchAttachment(MTL::PixelFormat format, u32 width,
-                                                     u32 height, u32 samples);
+    [[nodiscard]] MTL::Texture* GetScratchAttachment(MTL::PixelFormat format, uint32_t width,
+                                                     uint32_t height, uint32_t samples);
 
     [[nodiscard]] StagingBufferRef UploadStagingBuffer(size_t size, bool deferred = false);
     [[nodiscard]] StagingBufferRef DownloadStagingBuffer(size_t size, bool deferred = false);
     void FreeDeferredStagingBuffer(StagingBufferRef& ref);
 
-    [[nodiscard]] u64 GetDeviceLocalMemory() const;
-    [[nodiscard]] u64 GetDeviceMemoryUsage() const;
+    [[nodiscard]] uint64_t GetDeviceLocalMemory() const;
+    [[nodiscard]] uint64_t GetDeviceMemoryUsage() const;
     [[nodiscard]] bool CanReportMemoryUsage() const;
     [[nodiscard]] std::optional<size_t> GetSamplerHeapBudget() const;
 
@@ -126,15 +127,15 @@ public:
     void BarrierFeedbackLoop();
 
     /// Render passes ended so far; see Scheduler::RenderPassEndTick.
-    [[nodiscard]] u64 AttachmentBarrierTick() const noexcept;
+    [[nodiscard]] uint64_t AttachmentBarrierTick() const noexcept;
 
-    [[nodiscard]] u64 GetReadbackTick() const;
-    [[nodiscard]] bool IsReadbackReady(u64 tick) const;
-    void WaitReadback(u64 tick);
+    [[nodiscard]] uint64_t GetReadbackTick() const;
+    [[nodiscard]] bool IsReadbackReady(uint64_t tick) const;
+    void WaitReadback(uint64_t tick);
     void SubmitReadbacks();
 
     /// Widest and tallest 2D texture of every Apple silicon GPU
-    [[nodiscard]] u32 MaxImageDimension() const noexcept {
+    [[nodiscard]] uint32_t MaxImageDimension() const noexcept {
         return 16384;
     }
 
@@ -152,14 +153,14 @@ public:
 
     /// Frames composited so far. Only used to tell when a cached copy of a live
     /// resource went stale, see ImageView::MakeArrayFromVolume.
-    [[nodiscard]] u64 FrameIndex() const noexcept {
+    [[nodiscard]] uint64_t FrameIndex() const noexcept {
         return frame_index;
     }
 
     /// Monotonic counter bumped whenever any ImageView, Sampler, or rescaled
     /// image backing changes, so cached bindless descriptor tables can reuse
     /// their built Metal argument buffer across draws in the same submission.
-    [[nodiscard]] u64 ViewGeneration() const noexcept {
+    [[nodiscard]] uint64_t ViewGeneration() const noexcept {
         return view_generation;
     }
     void BumpViewGeneration() noexcept {
@@ -172,8 +173,8 @@ public:
     /// Multisampled stand-in for a 1x color target drawn with a TIR multisampled depth buffer.
     /// Kept per target so pixels a subsequent TIR pass does not draw retain earlier contents.
     [[nodiscard]] MTL::Texture* GetOrCreateTirColorScratch(MTL::Texture* color_image,
-                                                           MTL::PixelFormat format, u32 width,
-                                                           u32 height, u32 layers, u32 samples);
+                                                           MTL::PixelFormat format, uint32_t width,
+                                                           uint32_t height, uint32_t layers, uint32_t samples);
     void ReleaseTirColorScratch(MTL::Texture* color_image);
 
     const Device& device;
@@ -187,27 +188,27 @@ private:
     // The encoder copies resource IDs out of these tables into immutable argument buffers.
     VideoCommon::Bindless::ImageSlots image_slots{VideoCommon::Bindless::MAX_SLOTS};
     VideoCommon::Bindless::SamplerSlots sampler_slots{VideoCommon::Bindless::MAX_SLOTS};
-    std::array<std::vector<u64>, VideoCommon::Bindless::NUM_IMAGE_KINDS> sampled_ids;
-    std::vector<u64> sampler_ids;
+    std::array<std::vector<uint64_t>, VideoCommon::Bindless::NUM_IMAGE_KINDS> sampled_ids;
+    std::vector<uint64_t> sampler_ids;
     static constexpr size_t INDEXING_SLOTS = 8 * sizeof(size_t);
     std::array<Owned<MTL::Buffer>, INDEXING_SLOTS> temporary_buffers{};
-    std::array<u64, INDEXING_SLOTS> temporary_buffer_frames{};
-    std::array<u64, INDEXING_SLOTS> temporary_buffer_ticks{};
+    std::array<uint64_t, INDEXING_SLOTS> temporary_buffer_frames{};
+    std::array<uint64_t, INDEXING_SLOTS> temporary_buffer_ticks{};
 
     struct ScratchAttachmentKey {
         MTL::PixelFormat format;
-        u32 width;
-        u32 height;
-        u32 samples;
+        uint32_t width;
+        uint32_t height;
+        uint32_t samples;
 
         bool operator==(const ScratchAttachmentKey&) const noexcept = default;
     };
 
     struct ScratchAttachmentKeyHash {
         size_t operator()(const ScratchAttachmentKey& key) const noexcept {
-            u64 h = static_cast<u64>(key.format) * 0x9E3779B97F4A7C15ull;
-            h ^= (static_cast<u64>(key.width) << 32) | key.height;
-            h ^= static_cast<u64>(key.samples) * 0xBF58476D1CE4E5B9ull;
+            uint64_t h = static_cast<uint64_t>(key.format) * 0x9E3779B97F4A7C15ull;
+            h ^= (static_cast<uint64_t>(key.width) << 32) | key.height;
+            h ^= static_cast<uint64_t>(key.samples) * 0xBF58476D1CE4E5B9ull;
             return static_cast<size_t>(h);
         }
     };
@@ -220,21 +221,21 @@ private:
     struct TirColorScratch {
         Owned<MTL::Texture> texture;
         MTL::PixelFormat format{MTL::PixelFormatInvalid};
-        u32 width{};
-        u32 height{};
-        u32 layers{};
-        u32 samples{};
+        uint32_t width{};
+        uint32_t height{};
+        uint32_t layers{};
+        uint32_t samples{};
     };
     std::unordered_map<MTL::Texture*, TirColorScratch> tir_color_scratch;
 
-    u64 frame_index{};
-    u64 view_generation{1};
+    uint64_t frame_index{};
+    uint64_t view_generation{1};
 };
 
 class Image : public VideoCommon::ImageBase {
 public:
     explicit Image(TextureCacheRuntime&, const VideoCommon::ImageInfo& info, GPUVAddr gpu_addr,
-                   VAddr cpu_addr);
+                   DAddr cpu_addr);
     explicit Image(const VideoCommon::NullImageParams&);
     ~Image();
 
@@ -243,7 +244,7 @@ public:
     Image(Image&&) noexcept = default;
     Image& operator=(Image&&) noexcept = default;
 
-    void UploadMemory(MTL::Buffer* buffer, u64 offset,
+    void UploadMemory(MTL::Buffer* buffer, uint64_t offset,
                       std::span<const VideoCommon::BufferImageCopy> copies);
     void UploadMemory(const StagingBufferRef& map,
                       std::span<const VideoCommon::BufferImageCopy> copies);
@@ -265,7 +266,7 @@ public:
         return pixel_format;
     }
 
-    [[nodiscard]] u32 Samples() const noexcept {
+    [[nodiscard]] uint32_t Samples() const noexcept {
         return samples;
     }
 
@@ -288,7 +289,7 @@ public:
     bool ScaleDown(bool ignore = false);
 
     /// Tick the image was allocated on, the shared cache evicts by it.
-    u64 allocation_tick{};
+    uint64_t allocation_tick{};
 
     void MarkGpuHistory() noexcept {
         has_gpu_history = true;
@@ -299,7 +300,7 @@ public:
     [[nodiscard]] MTL::Texture* StencilReadView();
 
 private:
-    void UploadMemoryImpl(MTL::Buffer* buffer, u64 offset,
+    void UploadMemoryImpl(MTL::Buffer* buffer, uint64_t offset,
                           std::span<const VideoCommon::BufferImageCopy> copies,
                           bool from_cpu_staging);
 
@@ -315,7 +316,7 @@ private:
     Owned<MTL::Texture> scaled_stencil_read_view;
     MTL::TextureUsage texture_usage{};
     MTL::PixelFormat pixel_format{MTL::PixelFormatInvalid};
-    u32 samples{1};
+    uint32_t samples{1};
     bool has_gpu_history{false};
 };
 
@@ -339,11 +340,11 @@ public:
                                        bool is_multisample = false) const noexcept;
 
     /// Resource ID of Handle(texture_type, is_multisample), 0 for none. Cached, see Sampler::ResourceId.
-    [[nodiscard]] u64 ResourceId(Shader::TextureType texture_type,
+    [[nodiscard]] uint64_t ResourceId(Shader::TextureType texture_type,
                                  bool is_multisample = false) const noexcept {
         if (is_multisample) {
             const size_t ms_idx = texture_type == Shader::TextureType::ColorArray2D ? 1u : 0u;
-            const u64 cached = msaa_view_ids[ms_idx];
+            const uint64_t cached = msaa_view_ids[ms_idx];
             if (cached != 0) {
                 return cached;
             }
@@ -351,7 +352,7 @@ public:
             if (texture == nullptr) {
                 return 0;
             }
-            u64& id = msaa_view_ids[ms_idx];
+            uint64_t& id = msaa_view_ids[ms_idx];
             if (id == 0) {
                 id = texture->gpuResourceID()._impl;
             }
@@ -359,7 +360,7 @@ public:
         }
         const size_t index = static_cast<size_t>(texture_type);
         if (index < view_ids.size()) {
-            const u64 cached = view_ids[index];
+            const uint64_t cached = view_ids[index];
             if (cached != 0 && volume_copy_num_levels == 0 && !msaa_copy) {
                 return cached;
             }
@@ -368,7 +369,7 @@ public:
         if (texture == nullptr) {
             return 0;
         }
-        u64& id = view_ids[index];
+        uint64_t& id = view_ids[index];
         if (id == 0) {
             id = texture->gpuResourceID()._impl;
         }
@@ -389,10 +390,10 @@ public:
     /// Non-zero only when RenderTarget() is a whole 3D texture, Metal can't view
     /// a volume's depth slice as a 2D attachment so the pass descriptor picks it
     /// with level + depthPlane.
-    [[nodiscard]] u32 RenderTargetLevel() const noexcept {
+    [[nodiscard]] uint32_t RenderTargetLevel() const noexcept {
         return rt_level;
     }
-    [[nodiscard]] u32 RenderTargetSlice() const noexcept {
+    [[nodiscard]] uint32_t RenderTargetSlice() const noexcept {
         return rt_slice;
     }
 
@@ -400,7 +401,7 @@ public:
     /// depth at rt_level minus the base plane, 1 for non-volume views. The shared
     /// cache reports one layer for a volume, so without this a layered pass
     /// collapses every plane's write into plane 0.
-    [[nodiscard]] u32 RenderTargetLayers() const noexcept {
+    [[nodiscard]] uint32_t RenderTargetLayers() const noexcept {
         return rt_layers;
     }
 
@@ -420,7 +421,7 @@ public:
 
     /// Size in bytes of the guest range a texel-buffer view covers. Only means
     /// anything for a view built by the buffer constructor.
-    [[nodiscard]] u32 BufferSize() const noexcept {
+    [[nodiscard]] uint32_t BufferSize() const noexcept {
         return buffer_size;
     }
 
@@ -432,7 +433,7 @@ public:
         return pixel_format;
     }
 
-    [[nodiscard]] u32 Samples() const noexcept {
+    [[nodiscard]] uint32_t Samples() const noexcept {
         return samples;
     }
 
@@ -457,16 +458,16 @@ private:
     /// for an attachment view. Metal can't render into a swizzled view, and the
     /// guest swizzle only says how the shader reads the texture anyway.
     [[nodiscard]] MTL::Texture* MakeView(MTL::PixelFormat format, MTL::TextureType texture_type,
-                                         u32 first_level, u32 num_levels, u32 first_layer,
-                                         u32 num_layers,
+                                         uint32_t first_level, uint32_t num_levels, uint32_t first_layer,
+                                         uint32_t num_layers,
                                          const MTL::TextureSwizzleChannels* swizzle);
 
     /// Copies a 3D image's depth slice(s) into a real 2D or 2D array texture. Metal's
     /// view classes won't let a volume be viewed as 2D/2D-array, so a guest that
     /// samples one that way needs a copy. Returns a +1 texture like MakeView.
     [[nodiscard]] MTL::Texture* MakeArrayFromVolume(MTL::PixelFormat format,
-                                                    MTL::TextureType target_type, u32 first_level,
-                                                    u32 num_levels, u32 first_layer);
+                                                    MTL::TextureType target_type, uint32_t first_level,
+                                                    uint32_t num_levels, uint32_t first_layer);
     /// Resolves a 2DMultisample image into a cached 1x 2D texture so shaders sampling
     /// it as a regular 2D texture (which Vulkan allows via VK_IMAGE_VIEW_TYPE_2D) read
     /// sample 0 instead of binding null/zero. Returns a +1 texture like MakeView.
@@ -479,38 +480,38 @@ private:
     /// rescaled right now. Only the render-target constructor gets these, it's
     /// null everywhere else where nobody asks.
     const Common::SlotVector<Image>* slot_images{};
-    u32 buffer_size{};
+    uint32_t buffer_size{};
     MTL::Texture* image_handle{};
     Owned<MTL::Texture> render_target;
-    u32 rt_level{};
-    u32 rt_slice{};
-    u32 rt_layers{1};
+    uint32_t rt_level{};
+    uint32_t rt_slice{};
+    uint32_t rt_layers{1};
     /// Set for a view served by a 2D-array copy of a volume, so we can re-record
     /// the copy if the guest wrote the volume since. See MakeArrayFromVolume.
     Owned<MTL::Texture> volume_copy;
     MTL::PixelFormat volume_copy_format{MTL::PixelFormatInvalid};
-    u32 volume_copy_first_level{};
-    u32 volume_copy_num_levels{};
-    u32 volume_copy_first_layer{};
-    mutable u64 volume_copy_mod_tick{~0ull};
-    mutable u64 volume_copy_write_tick{~0ull};
+    uint32_t volume_copy_first_level{};
+    uint32_t volume_copy_num_levels{};
+    uint32_t volume_copy_first_layer{};
+    mutable uint64_t volume_copy_mod_tick{~0ull};
+    mutable uint64_t volume_copy_write_tick{~0ull};
     /// Single-sample 2D stand-in for a 2DMultisample image sampled as Color2D.
     Owned<MTL::Texture> msaa_copy;
-    mutable u64 msaa_copy_mod_tick{~0ull};
-    mutable u64 msaa_copy_write_tick{~0ull};
+    mutable uint64_t msaa_copy_mod_tick{~0ull};
+    mutable uint64_t msaa_copy_write_tick{~0ull};
     /// One view per shader texture type, made on demand. The shader decides how
     /// it samples and doesn't have to agree with the guest's declared view type.
     mutable std::array<Owned<MTL::Texture>, Shader::NUM_TEXTURE_TYPES> views;
-    mutable std::array<u64, Shader::NUM_TEXTURE_TYPES> view_ids{};
+    mutable std::array<uint64_t, Shader::NUM_TEXTURE_TYPES> view_ids{};
     /// Multisample shader views (index 0 = 2DMultisample, index 1 = 2DMultisampleArray),
     /// built on demand when a shader descriptor has `is_multisample == true`.
     mutable std::array<Owned<MTL::Texture>, 2> msaa_views;
-    mutable std::array<u64, 2> msaa_view_ids{};
-    mutable u32 msaa_view_attempted{};
+    mutable std::array<uint64_t, 2> msaa_view_ids{};
+    mutable uint32_t msaa_view_attempted{};
     /// Types Handle() already tried to build, successfully or not. A view that
     /// can't be made never will be, the image doesn't change shape, so without
     /// this every draw retries it and re-logs the failure.
-    mutable u32 view_attempted{};
+    mutable uint32_t view_attempted{};
     /// What a lazily created view has to be built with, see Handle().
     MTL::PixelFormat sampled_format{MTL::PixelFormatInvalid};
     MTL::TextureSwizzleChannels view_swizzle{};
@@ -519,13 +520,13 @@ private:
     bool is_integer_format{false};
     Owned<MTL::Texture> depth_view;
     /// Storage views keyed by declared image format, see StorageView.
-    std::unordered_map<u32, Owned<MTL::Texture>> storage_views;
+    std::unordered_map<uint32_t, Owned<MTL::Texture>> storage_views;
     Owned<MTL::Texture> stencil_view;
     /// Backing 1x1 zero-filled textures for NULL_IMAGE_VIEW_ID (2DArray[6] + 3D + 2DMS).
     std::array<Owned<MTL::Texture>, 3> null_backing_textures;
     MTL::PixelFormat pixel_format{MTL::PixelFormatInvalid};
     PixelFormat typeless_storage_format{PixelFormat::Invalid};
-    u32 samples{1};
+    uint32_t samples{1};
 };
 
 class Sampler {
@@ -565,7 +566,7 @@ public:
 
     /// The resource ID of `state`, one of this sampler's variants. Cached: asking Metal
     /// is an Objective-C call per bound texture.
-    [[nodiscard]] u64 ResourceId(MTL::SamplerState* state) const noexcept {
+    [[nodiscard]] uint64_t ResourceId(MTL::SamplerState* state) const noexcept {
         if (state == nullptr) {
             return 0;
         }
@@ -601,7 +602,7 @@ private:
     Owned<MTL::SamplerState> sampler_default_anisotropy;
     Owned<MTL::SamplerState> sampler_nearest;
     Owned<MTL::SamplerState> sampler_no_compare;
-    mutable std::array<u64, 4> resource_ids{};
+    mutable std::array<uint64_t, 4> resource_ids{};
     bool has_linear_filtering{};
     bool has_depth_comparison{};
 };
@@ -615,7 +616,7 @@ public:
                          std::span<ImageView*, NUM_RT> color_buffers, ImageView* depth_buffer,
                          const RenderTargets& key);
     explicit Framebuffer(TextureCacheRuntime& runtime, ImageView* color_buffer,
-                         ImageView* depth_buffer, u32 width, u32 height, bool is_rescaled);
+                         ImageView* depth_buffer, uint32_t width, uint32_t height, bool is_rescaled);
     ~Framebuffer();
 
     Framebuffer(const Framebuffer&) = delete;
@@ -625,13 +626,13 @@ public:
 
     /// Bounds the render area to the smallest attachment. See the definition for
     /// why we can't hand Metal a larger one.
-    void ClampRenderArea(u32 width, u32 height);
+    void ClampRenderArea(uint32_t width, uint32_t height);
 
     /// Smallest attachment extent, filled in by CreateFramebuffer. Stays at the
     /// maximum with no attachments, so an attachmentless pass keeps the size it
     /// asked for.
-    u32 attachment_width{std::numeric_limits<u32>::max()};
-    u32 attachment_height{std::numeric_limits<u32>::max()};
+    uint32_t attachment_width{std::numeric_limits<uint32_t>::max()};
+    uint32_t attachment_height{std::numeric_limits<uint32_t>::max()};
 
     void CreateFramebuffer(TextureCacheRuntime& runtime,
                            std::span<ImageView*, NUM_RT> color_buffers, ImageView* depth_buffer,
@@ -649,19 +650,19 @@ public:
         return color_formats;
     }
 
-    [[nodiscard]] u32 RenderAreaWidth() const noexcept {
+    [[nodiscard]] uint32_t RenderAreaWidth() const noexcept {
         return pass_state.render_area_width;
     }
 
-    [[nodiscard]] u32 RenderAreaHeight() const noexcept {
+    [[nodiscard]] uint32_t RenderAreaHeight() const noexcept {
         return pass_state.render_area_height;
     }
 
-    [[nodiscard]] u32 Samples() const noexcept {
+    [[nodiscard]] uint32_t Samples() const noexcept {
         return pass_state.sample_count;
     }
 
-    [[nodiscard]] u32 NumColorBuffers() const noexcept {
+    [[nodiscard]] uint32_t NumColorBuffers() const noexcept {
         return pass_state.num_color;
     }
 
@@ -689,33 +690,33 @@ public:
 
     /// Scheduler attachment bit of each entry, parallel to AttachmentImages(). See
     /// Scheduler::MarkPassDrawn.
-    [[nodiscard]] std::span<const u32> AttachmentBits() const noexcept {
-        return std::span<const u32>(attachment_bits.data(), num_attachment_images);
+    [[nodiscard]] std::span<const uint32_t> AttachmentBits() const noexcept {
+        return std::span<const uint32_t>(attachment_bits.data(), num_attachment_images);
     }
 
     /// Colour slots that render into the same image subresource as another
     /// slot of this pass. On a tiler each slot has its own tile memory and the
     /// store order between them differs per tile, so at most one of them may be
     /// bound to the real image for a given draw.
-    [[nodiscard]] u32 ColorAliasMask() const noexcept {
+    [[nodiscard]] uint32_t ColorAliasMask() const noexcept {
         return color_alias_mask;
     }
 
     /// For each aliased colour slot, the mask of every slot on the same image.
-    [[nodiscard]] const std::array<u32, NUM_RT>& ColorAliasGroups() const noexcept {
+    [[nodiscard]] const std::array<uint32_t, NUM_RT>& ColorAliasGroups() const noexcept {
         return color_alias_groups;
     }
 
 private:
     RenderPassState pass_state{};
     std::array<MTL::PixelFormat, NUM_RT> color_formats{};
-    u32 color_alias_mask{};
-    std::array<u32, NUM_RT> color_alias_groups{};
+    uint32_t color_alias_mask{};
+    std::array<uint32_t, NUM_RT> color_alias_groups{};
     bool is_rescaled{};
     std::array<MTL::Texture*, NUM_RT + 1> attachment_images{};
     std::array<VideoCommon::SubresourceRange, NUM_RT + 1> attachment_ranges{};
-    std::array<u32, NUM_RT + 1> attachment_bits{};
-    u32 num_attachment_images{};
+    std::array<uint32_t, NUM_RT + 1> attachment_bits{};
+    uint32_t num_attachment_images{};
 };
 
 struct TextureCacheParams {

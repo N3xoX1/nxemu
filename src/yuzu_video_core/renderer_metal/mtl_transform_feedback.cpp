@@ -19,53 +19,53 @@ namespace Metal {
 
 namespace {
 
-constexpr u32 SOURCE_INDEX = 0;
-constexpr u32 DESTINATION_INDEX = 1;
-constexpr u32 PARAMS_INDEX = 2;
-constexpr u32 THREADGROUP_SIZE = 64;
-constexpr u32 VTG_SCAN_WG_SIZE = 256;
+constexpr uint32_t SOURCE_INDEX = 0;
+constexpr uint32_t DESTINATION_INDEX = 1;
+constexpr uint32_t PARAMS_INDEX = 2;
+constexpr uint32_t THREADGROUP_SIZE = 64;
+constexpr uint32_t VTG_SCAN_WG_SIZE = 256;
 
 /// One varying to move, resolved to plain byte arithmetic.
 struct GatherEntry {
-    u32 src_offset;  ///< Byte offset within a captured vertex.
-    u32 dst_offset;
-    u32 dst_stride;
-    u32 components;
+    uint32_t src_offset;  ///< Byte offset within a captured vertex.
+    uint32_t dst_offset;
+    uint32_t dst_stride;
+    uint32_t components;
 };
 
 struct Params {
-    u32 capture_stride;
-    u32 num_vertices;
-    u32 num_entries;
+    uint32_t capture_stride;
+    uint32_t num_vertices;
+    uint32_t num_entries;
     /// Bytes addressable in the destination and the capture, from guest state.
-    u32 dst_limit;
-    u32 src_limit;
-    u32 padding;
+    uint32_t dst_limit;
+    uint32_t src_limit;
+    uint32_t padding;
 };
 
 struct VtgXfbScanParams {
-    u32 num_primitives;
-    u32 indices_per_prim;
-    u32 sentinel;
-    u32 output_topology; // 0 = PointList, 1 = LineStrip, 2 = TriangleStrip
+    uint32_t num_primitives;
+    uint32_t indices_per_prim;
+    uint32_t sentinel;
+    uint32_t output_topology; // 0 = PointList, 1 = LineStrip, 2 = TriangleStrip
 };
 
 struct VtgXfbScatterParams {
-    u32 num_primitives;
-    u32 indices_per_prim;
-    u32 sentinel;
-    u32 output_topology;
-    u32 capture_stride;
-    u32 num_entries;
-    u32 dst_limit;
-    u32 src_limit;
+    uint32_t num_primitives;
+    uint32_t indices_per_prim;
+    uint32_t sentinel;
+    uint32_t output_topology;
+    uint32_t capture_stride;
+    uint32_t num_entries;
+    uint32_t dst_limit;
+    uint32_t src_limit;
 };
 
 struct VtgXfbAdvanceParams {
-    u32 active_mask;
-    u32 verts_per_prim;
-    u32 strides[4];
-    u32 pad[2];
+    uint32_t active_mask;
+    uint32_t verts_per_prim;
+    uint32_t strides[4];
+    uint32_t pad[2];
 };
 
 /// Gathers one varying per thread-y, one vertex per thread-x, plus 3-pass GPU
@@ -341,8 +341,8 @@ kernel void vtg_xfb_advance_counters(device const uint* total_emitted [[buffer(0
 )MSL";
 
 /// Attribute word of gl_Position, and of the first generic output.
-constexpr u32 POSITION_WORD = 28;
-constexpr u32 GENERIC_BASE_WORD = 32;
+constexpr uint32_t POSITION_WORD = 28;
+constexpr uint32_t GENERIC_BASE_WORD = 32;
 
 } // Anonymous namespace
 
@@ -376,7 +376,7 @@ TransformFeedback::TransformFeedback(const Device& device_, Scheduler& scheduler
 
 TransformFeedback::~TransformFeedback() = default;
 
-Owned<MTL::Buffer> TransformFeedback::CreateCaptureSegment(u32 bytes) {
+Owned<MTL::Buffer> TransformFeedback::CreateCaptureSegment(uint32_t bytes) {
     if (bytes == 0) {
         return {};
     }
@@ -389,12 +389,12 @@ Owned<MTL::Buffer> TransformFeedback::CreateCaptureSegment(u32 bytes) {
     return buffer;
 }
 
-MTL::Buffer* TransformFeedback::AcquireCaptureSegment(u32 bytes) {
+MTL::Buffer* TransformFeedback::AcquireCaptureSegment(uint32_t bytes) {
     if (bytes == 0) {
         return nullptr;
     }
     // Bucketed, so captures that vary by a few vertices reuse one segment.
-    u32 capacity = 4096;
+    uint32_t capacity = 4096;
     while (capacity < bytes) {
         capacity *= 2;
     }
@@ -458,7 +458,7 @@ void TransformFeedback::ReleaseCaptureSegment(MTL::Buffer* segment) {
 void TransformFeedback::StampReleasedSegments() {
     // Nothing more will be recorded against these, so the next tick bounds them.
     const MasterSemaphore& semaphore = scheduler.GetMasterSemaphore();
-    const u64 tick = semaphore.CurrentTick();
+    const uint64_t tick = semaphore.CurrentTick();
     for (PooledSegment& pooled : segment_pool) {
         if (!pooled.held && pooled.free_after == UNSTAMPED) {
             pooled.free_after = tick;
@@ -483,7 +483,7 @@ void TransformFeedback::StampReleasedSegments() {
     }
 }
 
-MTL::Buffer* TransformFeedback::CaptureBuffer(u32 bytes) {
+MTL::Buffer* TransformFeedback::CaptureBuffer(uint32_t bytes) {
     if (bytes == 0) {
         return nullptr;
     }
@@ -493,7 +493,7 @@ MTL::Buffer* TransformFeedback::CaptureBuffer(u32 bytes) {
     if (capture_buffer) {
         scheduler.KeepAlive(capture_buffer.get(), capture_buffer.get());
     }
-    const u32 capacity = std::max(bytes, capture_capacity * 2);
+    const uint32_t capacity = std::max(bytes, capture_capacity * 2);
     capture_buffer = memory_allocator.CreateBuffer(capacity, MemoryUsage::DeviceLocal);
     if (!capture_buffer) {
         LOG_WARNING(Render_Metal, "Could not allocate a {} byte transform feedback capture",
@@ -506,54 +506,54 @@ MTL::Buffer* TransformFeedback::CaptureBuffer(u32 bytes) {
     return capture_buffer.get();
 }
 
-void TransformFeedback::Gather(MTL::Buffer* capture, u32 capture_stride, u32 num_vertices,
+void TransformFeedback::Gather(MTL::Buffer* capture, uint32_t capture_stride, uint32_t num_vertices,
                                std::span<const Shader::TransformFeedbackVarying> varyings,
                                std::span<const TransformFeedbackBinding> bindings,
-                               std::span<const s8> slot_of_generic, s32 position_slot) {
+                               std::span<const int8_t> slot_of_generic, int32_t position_slot) {
     if (!gather_pipeline || capture == nullptr || num_vertices == 0 || capture_stride == 0) {
         return;
     }
 
     // Byte offset of attribute word @p word inside a captured vertex, or -1.
     // SPIRV-Cross compacts stored generics and puts position last.
-    const auto capture_offset_of = [&](u32 word) -> s32 {
+    const auto capture_offset_of = [&](uint32_t word) -> int32_t {
         if (word >= POSITION_WORD && word < POSITION_WORD + 4) {
             return position_slot < 0
                        ? -1
-                       : static_cast<s32>(position_slot * 16 + (word - POSITION_WORD) * 4);
+                       : static_cast<int32_t>(position_slot * 16 + (word - POSITION_WORD) * 4);
         }
         if (word < GENERIC_BASE_WORD) {
             return -1;
         }
-        const u32 generic = (word - GENERIC_BASE_WORD) / 4;
-        const u32 component = (word - GENERIC_BASE_WORD) % 4;
+        const uint32_t generic = (word - GENERIC_BASE_WORD) / 4;
+        const uint32_t component = (word - GENERIC_BASE_WORD) % 4;
         if (generic >= slot_of_generic.size() || slot_of_generic[generic] < 0) {
             return -1;
         }
-        return static_cast<s32>(slot_of_generic[generic] * 16 + component * 4);
+        return static_cast<int32_t>(slot_of_generic[generic] * 16 + component * 4);
     };
 
     // The guest describes its capture as a sparse table indexed by attribute
     // word. One dispatch per destination buffer, of which there can be several.
     MTL::ComputePipelineState* const state = gather_pipeline.get();
-    const u32 groups = Common::DivCeil(num_vertices, THREADGROUP_SIZE);
+    const uint32_t groups = Common::DivCeil(num_vertices, THREADGROUP_SIZE);
 
     for (size_t buffer_index = 0; buffer_index < bindings.size(); ++buffer_index) {
         if (bindings[buffer_index].buffer == nullptr) {
             continue;
         }
         boost::container::small_vector<GatherEntry, 32> entries;
-        for (u32 word = 0; word < varyings.size(); ++word) {
+        for (uint32_t word = 0; word < varyings.size(); ++word) {
             const Shader::TransformFeedbackVarying& varying = varyings[word];
             if (varying.components == 0 || varying.buffer != buffer_index) {
                 continue;
             }
-            const s32 src = capture_offset_of(word);
+            const int32_t src = capture_offset_of(word);
             if (src < 0) {
                 continue;
             }
             entries.push_back(GatherEntry{
-                .src_offset = static_cast<u32>(src),
+                .src_offset = static_cast<uint32_t>(src),
                 .dst_offset = varying.offset,
                 .dst_stride = varying.stride,
                 .components = varying.components,
@@ -566,13 +566,13 @@ void TransformFeedback::Gather(MTL::Buffer* capture, u32 capture_stride, u32 num
         const Params params{
             .capture_stride = capture_stride,
             .num_vertices = num_vertices,
-            .num_entries = static_cast<u32>(entries.size()),
+            .num_entries = static_cast<uint32_t>(entries.size()),
             .dst_limit = bindings[buffer_index].size,
             .src_limit = capture_stride * num_vertices,
             .padding = 0,
         };
         MTL::Buffer* const destination = bindings[buffer_index].buffer;
-        const u32 destination_offset = bindings[buffer_index].offset;
+        const uint32_t destination_offset = bindings[buffer_index].offset;
 
         // Keep both buffers alive until the GPU finishes executing this tick.
         // On Metal 4, command buffers do not retain referenced resources, so a
@@ -597,14 +597,14 @@ void TransformFeedback::Gather(MTL::Buffer* capture, u32 capture_stride, u32 num
 }
 
 bool TransformFeedback::GatherVtg(StagingBufferPool& staging_pool,
-                                  const StagingBufferRef& geometry_out, u32 geometry_stride_bytes,
-                                  u32 max_output_vertices, const StagingBufferRef& index_out,
-                                  u32 num_primitives, u32 indices_per_primitive, u32 sentinel,
+                                  const StagingBufferRef& geometry_out, uint32_t geometry_stride_bytes,
+                                  uint32_t max_output_vertices, const StagingBufferRef& index_out,
+                                  uint32_t num_primitives, uint32_t indices_per_primitive, uint32_t sentinel,
                                   Shader::OutputTopology output_topology,
                                   const Shader::VtgVaryingLayout& geometry_layout,
                                   const VideoCommon::TransformFeedbackState& xfb_state,
                                   std::span<const TransformFeedbackBinding> bindings,
-                                  MTL::Buffer* counter_buffer, u32 active_counter_mask) {
+                                  MTL::Buffer* counter_buffer, uint32_t active_counter_mask) {
     if (!vtg_count_scan_pipeline || !vtg_scan_groups_pipeline || !vtg_scatter_pipeline ||
         !vtg_advance_counters_pipeline || geometry_out.buffer == nullptr ||
         index_out.buffer == nullptr || num_primitives == 0 || indices_per_primitive == 0 ||
@@ -626,12 +626,12 @@ bool TransformFeedback::GatherVtg(StagingBufferPool& staging_pool,
             continue;
         }
         const std::array<Tegra::Engines::Maxwell3D::Regs::StreamOutLayout, 32>& locations = xfb_state.varyings[buffer_index];
-        const u32 word_count = std::min<u32>({layout.varying_count, layout.stride / 4u,
-                                              static_cast<u32>(locations.size() * 4u)});
+        const uint32_t word_count = std::min<uint32_t>({layout.varying_count, layout.stride / 4u,
+                                              static_cast<uint32_t>(locations.size() * 4u)});
         boost::container::small_vector<GatherEntry, 32>& entries = per_buffer_entries[buffer_index];
-        for (u32 word = 0; word < word_count; ++word) {
+        for (uint32_t word = 0; word < word_count; ++word) {
             const Tegra::Engines::Maxwell3D::Regs::StreamOutLayout& loc = locations[word / 4u];
-            u32 attribute = 0;
+            uint32_t attribute = 0;
             switch (word % 4u) {
             case 0:
                 attribute = loc.attribute0.Value();
@@ -646,13 +646,13 @@ bool TransformFeedback::GatherVtg(StagingBufferPool& staging_pool,
                 attribute = loc.attribute3.Value();
                 break;
             }
-            const std::optional<u32> src_word =
+            const std::optional<uint32_t> src_word =
                 geometry_layout.Offset(static_cast<Shader::IR::Attribute>(attribute));
             if (!src_word) {
                 continue;
             }
-            const u32 src_offset = *src_word * 4u;
-            const u32 dst_offset = word * 4u;
+            const uint32_t src_offset = *src_word * 4u;
+            const uint32_t dst_offset = word * 4u;
             if (!entries.empty() && entries.back().dst_stride == layout.stride &&
                 entries.back().src_offset + entries.back().components * 4u == src_offset &&
                 entries.back().dst_offset + entries.back().components * 4u == dst_offset) {
@@ -674,18 +674,18 @@ bool TransformFeedback::GatherVtg(StagingBufferPool& staging_pool,
         return false;
     }
 
-    const u32 num_groups = Common::DivCeil(num_primitives, VTG_SCAN_WG_SIZE);
+    const uint32_t num_groups = Common::DivCeil(num_primitives, VTG_SCAN_WG_SIZE);
     const StagingBufferRef prim_offsets =
-        staging_pool.Request(u64{num_primitives} * sizeof(u32), MemoryUsage::DeviceLocal);
+        staging_pool.Request(uint64_t{num_primitives} * sizeof(uint32_t), MemoryUsage::DeviceLocal);
     const StagingBufferRef group_offsets =
-        staging_pool.Request(u64{num_groups} * sizeof(u32), MemoryUsage::DeviceLocal);
+        staging_pool.Request(uint64_t{num_groups} * sizeof(uint32_t), MemoryUsage::DeviceLocal);
     if (prim_offsets.buffer == nullptr || group_offsets.buffer == nullptr) {
         LOG_WARNING(Render_Metal, "VTG XFB scratch allocation failed ({} primitives)",
                     num_primitives);
         return false;
     }
 
-    const u32 topology_code = [&]() -> u32 {
+    const uint32_t topology_code = [&]() -> uint32_t {
         switch (output_topology) {
         case Shader::OutputTopology::PointList:
             return 0u;
@@ -728,17 +728,17 @@ bool TransformFeedback::GatherVtg(StagingBufferPool& staging_pool,
     });
 
     const StagingBufferRef total_emitted =
-        staging_pool.Request(sizeof(u32), MemoryUsage::DeviceLocal);
+        staging_pool.Request(sizeof(uint32_t), MemoryUsage::DeviceLocal);
     if (total_emitted.buffer == nullptr) {
         return false;
     }
     MTL::Buffer* const total_buf = total_emitted.buffer;
-    const u32 total_off = static_cast<u32>(total_emitted.offset);
+    const uint32_t total_off = static_cast<uint32_t>(total_emitted.offset);
     scheduler.KeepAlive(total_buf);
 
     StagingBufferRef fallback_counter{};
     MTL::Buffer* active_counter_buf = counter_buffer;
-    u32 counter_base_off = 0;
+    uint32_t counter_base_off = 0;
     bool counter_has_per_stream_slots = counter_buffer != nullptr;
     if (active_counter_buf == nullptr) {
         fallback_counter = staging_pool.Request(sizeof(XfbGpuCounter), MemoryUsage::Upload);
@@ -747,7 +747,7 @@ bool TransformFeedback::GatherVtg(StagingBufferPool& staging_pool,
         }
         std::memset(fallback_counter.mapped_span.data(), 0, sizeof(XfbGpuCounter));
         active_counter_buf = fallback_counter.buffer;
-        counter_base_off = static_cast<u32>(fallback_counter.offset);
+        counter_base_off = static_cast<uint32_t>(fallback_counter.offset);
     }
     scheduler.KeepAlive(active_counter_buf);
 
@@ -768,10 +768,10 @@ bool TransformFeedback::GatherVtg(StagingBufferPool& staging_pool,
     });
 
     MTL::ComputePipelineState* const scatter_state = vtg_scatter_pipeline.get();
-    const u32 scatter_groups = Common::DivCeil(num_primitives, THREADGROUP_SIZE);
-    const u64 src_limit_u64 = u64{max_output_vertices} * geometry_stride_bytes;
-    const u32 src_limit =
-        static_cast<u32>(std::min<u64>(src_limit_u64, std::numeric_limits<u32>::max()));
+    const uint32_t scatter_groups = Common::DivCeil(num_primitives, THREADGROUP_SIZE);
+    const uint64_t src_limit_u64 = uint64_t{max_output_vertices} * geometry_stride_bytes;
+    const uint32_t src_limit =
+        static_cast<uint32_t>(std::min<uint64_t>(src_limit_u64, std::numeric_limits<uint32_t>::max()));
 
     for (size_t buffer_index = 0; buffer_index < num_buffers; ++buffer_index) {
         boost::container::small_vector<GatherEntry, 32>& entries = per_buffer_entries[buffer_index];
@@ -784,15 +784,15 @@ bool TransformFeedback::GatherVtg(StagingBufferPool& staging_pool,
             .sentinel = sentinel,
             .output_topology = topology_code,
             .capture_stride = geometry_stride_bytes,
-            .num_entries = static_cast<u32>(entries.size()),
+            .num_entries = static_cast<uint32_t>(entries.size()),
             .dst_limit = bindings[buffer_index].size,
             .src_limit = src_limit,
         };
         MTL::Buffer* const destination = bindings[buffer_index].buffer;
-        const u32 destination_offset = bindings[buffer_index].offset;
-        const u32 slot_counter_off =
+        const uint32_t destination_offset = bindings[buffer_index].offset;
+        const uint32_t slot_counter_off =
             counter_has_per_stream_slots
-                ? static_cast<u32>(buffer_index * sizeof(XfbGpuCounter))
+                ? static_cast<uint32_t>(buffer_index * sizeof(XfbGpuCounter))
                 : counter_base_off;
         scheduler.KeepAlive(destination);
         scheduler.Record([scatter_state, geom_buf = geometry_out.buffer,
@@ -821,7 +821,7 @@ bool TransformFeedback::GatherVtg(StagingBufferPool& staging_pool,
     }
 
     if (counter_buffer != nullptr && active_counter_mask != 0) {
-        const u32 verts_per_prim =
+        const uint32_t verts_per_prim =
             output_topology == Shader::OutputTopology::PointList
                 ? 1u
                 : (output_topology == Shader::OutputTopology::LineStrip ? 2u : 3u);

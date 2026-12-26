@@ -3,6 +3,7 @@
 
 #pragma once
 
+#include "yuzu_video_core/address_types.h"
 #include "yuzu_video_core/texture_cache/image_info.h"
 
 namespace VideoCommon {
@@ -10,15 +11,15 @@ namespace VideoCommon {
 struct FullClearCoverage {
     bool all_aspects{};
     bool viewport_clip{};
-    u32 first_layer{};
-    u32 layer_count{};
-    u32 area_width{};
-    u32 area_height{};
+    uint32_t first_layer{};
+    uint32_t layer_count{};
+    uint32_t area_width{};
+    uint32_t area_height{};
     bool scissor_enabled{};
-    s32 min_x{};
-    s32 min_y{};
-    s32 max_x{};
-    s32 max_y{};
+    int32_t min_x{};
+    int32_t min_y{};
+    int32_t max_x{};
+    int32_t max_y{};
 };
 
 [[nodiscard]] inline bool IsWholeImageClear(const ImageInfo& image,
@@ -29,8 +30,8 @@ struct FullClearCoverage {
            clear.first_layer == 0 && clear.layer_count == 1 &&
            clear.area_width >= image.size.width && clear.area_height >= image.size.height &&
            (!clear.scissor_enabled ||
-            (clear.min_x == 0 && clear.min_y == 0 && clear.max_x >= s64(image.size.width) &&
-             clear.max_y >= s64(image.size.height)));
+            (clear.min_x == 0 && clear.min_y == 0 && clear.max_x >= int64_t(image.size.width) &&
+             clear.max_y >= int64_t(image.size.height)));
 }
 
 // Joining can expand an image around the requested render target. Discard only

@@ -6,15 +6,24 @@
 #include <array>
 #include <atomic>
 #include <condition_variable>
+#include <functional>
+#include <memory>
 #include <mutex>
+#include <span>
 #include <vector>
 
 #include "yuzu_common/common_funcs.h"
-#include "yuzu_common/common_types.h"
+#include <cstdint>
 #include "yuzu_shader_recompiler/shader_info.h"
 #include "yuzu_video_core/buffer_cache/buffer_cache_base.h"
+#include "yuzu_video_core/texture_cache/texture_cache_base.h"
 #include "yuzu_video_core/metal_common/metal_wrapper.h"
 #include "yuzu_video_core/renderer_metal/mtl_shader_util.h"
+#include "yuzu_video_core/renderer_vulkan/numeric_type_variants.h"
+
+namespace VideoCommon::IR {
+struct ComputeCommand;
+}
 
 namespace VideoCore {
 class ShaderNotify;
@@ -36,7 +45,7 @@ public:
     ///                       Shader::IR::Program (Shader::Info lacks it).
     explicit ComputePipeline(const Device& device, Scheduler& scheduler,
                              ShaderWorkerPool* worker_thread, const Shader::Info& info,
-                             const std::array<u32, 3>& workgroup_size, std::vector<u32> spirv,
+                             const std::array<uint32_t, 3>& workgroup_size, std::vector<uint32_t> spirv,
                              VideoCore::ShaderNotify* shader_notify = nullptr);
     ~ComputePipeline();
 
@@ -75,20 +84,67 @@ public:
 
     /// Largest total threadgroup this kernel can run at. Depends on register
     /// pressure, so it may be below the declared size. Valid after WaitBuilt().
-    [[nodiscard]] u32 GetMaxTotalThreadsPerThreadgroup() const noexcept {
+    [[nodiscard]] uint32_t GetMaxTotalThreadsPerThreadgroup() const noexcept {
         return max_total_threads;
     }
 
-    [[nodiscard]] u32 ExpectedArgumentSlots() const noexcept {
+    [[nodiscard]] uint32_t ExpectedArgumentSlots() const noexcept {
         return expected_argument_slots.load(std::memory_order::acquire);
     }
 
-    [[nodiscard]] u32 ExpectedTableArgumentSlots() const noexcept {
+    [[nodiscard]] uint32_t ExpectedTableArgumentSlots() const noexcept {
         return expected_table_argument_slots.load(std::memory_order::acquire);
     }
 
+    using NumericVariantBuilder =
+        std::function<std::unique_ptr<ComputePipeline>(const VideoCommon::IR::ComputeCommand&)>;
+
+    [[nodiscard]] bool HasNumericTypeBindings() const noexcept {
+        return numeric_variants != nullptr;
+    }
+
+    void SetNumericVariantBuilder(NumericVariantBuilder builder) {
+        if (numeric_variants) {
+            numeric_variants->builder = std::move(builder);
+        }
+    }
+
+    void MarkNumericVariant() noexcept {
+        if (numeric_variants) {
+            numeric_variants->is_variant = true;
+        }
+    }
+
+    template <typename FormatAt>
+    [[nodiscard]] ComputePipeline* ResolveNumericVariant(
+        const VideoCommon::IR::ComputeCommand& command,
+        std::span<const VideoCommon::ImageViewInOut> views, FormatAt&& format_at) {
+        if (!numeric_variants) [[likely]] {
+            return this;
+        }
+        const auto type_at = [&](uint32_t idx, Shader::TextureNumericType expected) noexcept {
+            const VideoCommon::ImageViewId id = views[idx].id;
+            if (id == VideoCommon::NULL_IMAGE_VIEW_ID) {
+                return expected;
+            }
+            return Vulkan::PixelFormatNumericType(format_at(id));
+        };
+        if (numeric_variants->Matches(type_at)) {
+            return this;
+        }
+        if (numeric_variants->is_variant || !numeric_variants->builder) {
+            return this;
+        }
+        ComputePipeline* const variant = numeric_variants->FindOrBuild(
+            type_at, [&] { return numeric_variants->builder(command); });
+        if (!variant || !variant->IsValid()) {
+            return nullptr;
+        }
+        return variant;
+    }
+
 private:
-    void Build(std::vector<u32> spirv, const Shader::Info& full_info);
+    void Build(std::vector<uint32_t> spirv, const Shader::Info& full_info);
     void SignalBuilt();
 
     const Device& device;
@@ -101,14 +157,19 @@ private:
     VideoCommon::ComputeUniformBufferSizes uniform_buffer_sizes{};
 
     MTL::Size threadgroup_size{1, 1, 1};
-    u32 max_total_threads{1};
-    std::atomic<u32> expected_argument_slots{0};
-    std::atomic<u32> expected_table_argument_slots{0};
+    uint32_t max_total_threads{1};
+    std::atomic<uint32_t> expected_argument_slots{0};
+    std::atomic<uint32_t> expected_table_argument_slots{0};
 
     mutable std::mutex build_mutex;
     mutable std::condition_variable build_condvar;
     std::atomic<bool> is_built{false};
     std::atomic<bool> build_failed{false};
+
+    struct NumericVariants : Vulkan::NumericTypeVariantCache<ComputePipeline> {
+        NumericVariantBuilder builder;
+    };
+    std::unique_ptr<NumericVariants> numeric_variants;
 };
 
 } // namespace Metal

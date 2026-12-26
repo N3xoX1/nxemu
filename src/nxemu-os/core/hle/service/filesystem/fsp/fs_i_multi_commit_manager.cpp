@@ -1,6 +1,9 @@
 // SPDX-FileCopyrightText: Copyright 2018 yuzu Emulator Project
 // SPDX-License-Identifier: GPL-2.0-or-later
 
+#include <span>
+
+#include "core/file_sys/errors.h"
 #include "core/hle/service/cmif_serialization.h"
 #include "core/hle/service/filesystem/fsp/fs_i_filesystem.h"
 #include "core/hle/service/filesystem/fsp/fs_i_multi_commit_manager.h"
@@ -20,15 +23,18 @@ IMultiCommitManager::IMultiCommitManager(Core::System& system_)
 IMultiCommitManager::~IMultiCommitManager() = default;
 
 Result IMultiCommitManager::Add(std::shared_ptr<IFileSystem> filesystem) {
-    LOG_WARNING(Service_FS, "(STUBBED) called");
+    LOG_DEBUG(Service_FS, "called");
+    R_UNLESS(filesystem != nullptr, FileSys::ResultNullptrArgument);
 
+    filesystems.push_back(std::move(filesystem));
     R_SUCCEED();
 }
 
 Result IMultiCommitManager::Commit() {
-    LOG_WARNING(Service_FS, "(STUBBED) called");
+    LOG_DEBUG(Service_FS, "called, filesystems={}", filesystems.size());
+    R_SUCCEED_IF(filesystems.empty());
 
-    R_SUCCEED();
+    R_RETURN(filesystems.front()->CommitWith(std::span{filesystems}.subspan(1)));
 }
 
 } // namespace Service::FileSystem

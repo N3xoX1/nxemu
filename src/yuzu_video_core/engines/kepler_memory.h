@@ -7,7 +7,7 @@
 #include <cstddef>
 #include "common/bit_field.h"
 #include "yuzu_common/common_funcs.h"
-#include "yuzu_common/common_types.h"
+#include <cstdint>
 #include "yuzu_video_core/engines/engine_interface.h"
 #include "yuzu_video_core/engines/engine_upload.h"
 
@@ -32,7 +32,7 @@ namespace Tegra::Engines {
  */
 
 #define KEPLERMEMORY_REG_INDEX(field_name)                                                         \
-    (offsetof(Tegra::Engines::KeplerMemory::Regs, field_name) / sizeof(u32))
+    (offsetof(Tegra::Engines::KeplerMemory::Regs, field_name) / sizeof(uint32_t))
 
 class KeplerMemory final : public EngineInterface {
 public:
@@ -43,11 +43,11 @@ public:
     void BindRasterizer(VideoCore::RasterizerInterface* rasterizer);
 
     /// Write the value to the register identified by method.
-    void CallMethod(u32 method, u32 method_argument, bool is_last_call) override;
+    void CallMethod(uint32_t method, uint32_t method_argument, bool is_last_call) override;
 
     /// Write multiple values to the register identified by method.
-    void CallMultiMethod(u32 method, const u32* base_start, u32 amount,
-                         u32 methods_pending) override;
+    void CallMultiMethod(uint32_t method, const uint32_t* base_start, uint32_t amount,
+                         uint32_t methods_pending) override;
 
     struct Regs {
         static constexpr size_t NUM_REGS = 0x7F;
@@ -60,15 +60,15 @@ public:
 
                 struct {
                     union {
-                        BitField<0, 1, u32> linear;
+                        BitField<0, 1, uint32_t> linear;
                     };
                 } exec;
 
-                u32 data;
+                uint32_t data;
 
                 INSERT_PADDING_WORDS_NOINIT(0x11);
             };
-            std::array<u32, NUM_REGS> reg_array;
+            std::array<uint32_t, NUM_REGS> reg_array;
         };
     } regs{};
 

@@ -8,7 +8,7 @@
 #include <utility>
 #include <vector>
 
-#include "yuzu_common/common_types.h"
+#include <cstdint>
 #include "common/scratch_buffer.h"
 #include "yuzu_video_core/host1x/codecs/stream.h"
 #include "yuzu_video_core/host1x/codecs/vp9_types.h"
@@ -37,32 +37,32 @@ public:
     VpxRangeEncoder& operator=(VpxRangeEncoder&&) = default;
 
     /// Writes the rightmost value_size bits from value into the stream
-    void Write(s32 value, s32 value_size);
+    void Write(int32_t value, int32_t value_size);
 
     /// Writes a single bit with half probability
     void Write(bool bit);
 
     /// Writes a bit to the base_stream encoded with probability
-    void Write(bool bit, s32 probability);
+    void Write(bool bit, int32_t probability);
 
     /// Signal the end of the bitstream
     void End();
 
-    [[nodiscard]] std::vector<u8>& GetBuffer() {
+    [[nodiscard]] std::vector<uint8_t>& GetBuffer() {
         return base_stream.GetBuffer();
     }
 
-    [[nodiscard]] const std::vector<u8>& GetBuffer() const {
+    [[nodiscard]] const std::vector<uint8_t>& GetBuffer() const {
         return base_stream.GetBuffer();
     }
 
 private:
-    u8 PeekByte();
+    uint8_t PeekByte();
     Common::Stream base_stream{};
-    u32 low_value{};
-    u32 range{0xff};
-    s32 count{-24};
-    s32 half_probability{128};
+    uint32_t low_value{};
+    uint32_t range{0xff};
+    int32_t count{-24};
+    int32_t half_probability{128};
 };
 
 class VpxBitStreamWriter {
@@ -77,13 +77,13 @@ public:
     VpxBitStreamWriter& operator=(VpxBitStreamWriter&&) = default;
 
     /// Write an unsigned integer value
-    void WriteU(u32 value, u32 value_size);
+    void WriteU(uint32_t value, uint32_t value_size);
 
     /// Write a signed integer value
-    void WriteS(s32 value, u32 value_size);
+    void WriteS(int32_t value, uint32_t value_size);
 
     /// Based on 6.2.10 of VP9 Spec, writes a delta coded value
-    void WriteDeltaQ(u32 value);
+    void WriteDeltaQ(uint32_t value);
 
     /// Write a single bit.
     void WriteBit(bool state);
@@ -92,23 +92,23 @@ public:
     void Flush();
 
     /// Returns byte_array
-    [[nodiscard]] std::vector<u8>& GetByteArray();
+    [[nodiscard]] std::vector<uint8_t>& GetByteArray();
 
     /// Returns const byte_array
-    [[nodiscard]] const std::vector<u8>& GetByteArray() const;
+    [[nodiscard]] const std::vector<uint8_t>& GetByteArray() const;
 
 private:
     /// Write bit_count bits from value into buffer
-    void WriteBits(u32 value, u32 bit_count);
+    void WriteBits(uint32_t value, uint32_t bit_count);
 
     /// Gets next available position in buffer, invokes Flush() if buffer is full
-    s32 GetFreeBufferBits();
+    int32_t GetFreeBufferBits();
 
-    s32 buffer_size{8};
+    int32_t buffer_size{8};
 
-    s32 buffer{};
-    s32 buffer_pos{};
-    std::vector<u8> byte_array;
+    int32_t buffer{};
+    int32_t buffer_pos{};
+    std::vector<uint8_t> byte_array;
 };
 
 class VP9 {
@@ -132,15 +132,15 @@ public:
     }
 
     /// Returns a const span to the composed frame data.
-    [[nodiscard]] std::span<const u8> GetFrameBytes() const {
+    [[nodiscard]] std::span<const uint8_t> GetFrameBytes() const {
         return frame;
     }
 
     [[nodiscard]] bool IsKeyFrame() const { return current_frame_info.is_key_frame; }
 
-    [[nodiscard]] std::pair<u32, u32> GetFrameDimensions() const {
-        return {static_cast<u32>(current_frame_info.frame_size.width),
-                static_cast<u32>(current_frame_info.frame_size.height)};
+    [[nodiscard]] std::pair<uint32_t, uint32_t> GetFrameDimensions() const {
+        return {static_cast<uint32_t>(current_frame_info.frame_size.width),
+                static_cast<uint32_t>(current_frame_info.frame_size.height)};
     }
 
 private:
@@ -151,21 +151,21 @@ private:
 
     /// Generates compressed header probability updates in the bitstream writer
     /// If probs are not equal, WriteProbabilityDelta is invoked
-    void WriteProbabilityUpdate(VpxRangeEncoder& writer, u8 new_prob, u8 old_prob);
+    void WriteProbabilityUpdate(VpxRangeEncoder& writer, uint8_t new_prob, uint8_t old_prob);
 
     /// Generates compressed header probability deltas in the bitstream writer
-    void WriteProbabilityDelta(VpxRangeEncoder& writer, u8 new_prob, u8 old_prob);
+    void WriteProbabilityDelta(VpxRangeEncoder& writer, uint8_t new_prob, uint8_t old_prob);
 
     /// Inverse of 6.3.4 Decode term subexp
-    void EncodeTermSubExp(VpxRangeEncoder& writer, s32 value);
+    void EncodeTermSubExp(VpxRangeEncoder& writer, int32_t value);
 
     /// Writes if the value is less than the test value
-    bool WriteLessThan(VpxRangeEncoder& writer, s32 value, s32 test);
+    bool WriteLessThan(VpxRangeEncoder& writer, int32_t value, int32_t test);
 
     /// Writes probability updates for the Coef probabilities
-    void WriteCoefProbabilityUpdate(VpxRangeEncoder& writer, s32 tx_mode,
-                                    const std::array<u8, 1728>& new_prob,
-                                    const std::array<u8, 1728>& old_prob);
+    void WriteCoefProbabilityUpdate(VpxRangeEncoder& writer, int32_t tx_mode,
+                                    const std::array<uint8_t, 1728>& new_prob,
+                                    const std::array<uint8_t, 1728>& old_prob);
 
     /// Write probabilities for 4-byte aligned structures
     template <typename T, std::size_t N>
@@ -173,14 +173,14 @@ private:
                                         const std::array<T, N>& old_prob);
 
     /// Write motion vector probability updates. 6.3.17 in the spec
-    void WriteMvProbabilityUpdate(VpxRangeEncoder& writer, u8 new_prob, u8 old_prob);
+    void WriteMvProbabilityUpdate(VpxRangeEncoder& writer, uint8_t new_prob, uint8_t old_prob);
 
     /// Returns VP9 information from NVDEC provided offset and size
     [[nodiscard]] Vp9PictureInfo GetVp9PictureInfo(
         const Host1x::NvdecCommon::NvdecRegisters& state);
 
     /// Read and convert NVDEC provided entropy probs to Vp9EntropyProbs struct
-    void InsertEntropy(u64 offset, Vp9PictureInfo& dst);
+    void InsertEntropy(uint64_t offset, Vp9PictureInfo& dst);
 
     /// Reconstruct segmentation parameters from the buffered NVDEC frame snapshot.
     void WriteSegmentation(VpxBitStreamWriter& writer);
@@ -190,14 +190,14 @@ private:
         const Host1x::NvdecCommon::NvdecRegisters& state);
 
     /// Use NVDEC providied information to compose the headers for the current frame
-    [[nodiscard]] std::vector<u8> ComposeCompressedHeader();
+    [[nodiscard]] std::vector<uint8_t> ComposeCompressedHeader();
     [[nodiscard]] VpxBitStreamWriter ComposeUncompressedHeader();
 
     Host1x::Host1x& host1x;
-    Common::ScratchBuffer<u8> frame;
+    Common::ScratchBuffer<uint8_t> frame;
 
-    std::array<s8, 4> loop_filter_ref_deltas{};
-    std::array<s8, 2> loop_filter_mode_deltas{};
+    std::array<int8_t, 4> loop_filter_ref_deltas{};
+    std::array<int8_t, 2> loop_filter_mode_deltas{};
 
     Vp9FrameContainer next_frame{};
     std::array<Vp9EntropyProbs, 4> frame_ctxs{};

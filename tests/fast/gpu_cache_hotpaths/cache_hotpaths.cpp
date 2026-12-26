@@ -24,7 +24,7 @@ void TestSlotVector() {
     assert(slots.begin() == slots.end());
 
     std::vector<Common::SlotId> ids;
-    std::map<u32, int> expected;
+    std::map<uint32_t, int> expected;
     for (int i = 0; i < 1536; ++i) {
         const auto id = slots.insert(i);
         ids.push_back(id);
@@ -82,7 +82,7 @@ void TestSlotVector() {
 }
 
 struct TestDescriptor {
-    u64 data{};
+    uint64_t data{};
     bool operator==(const TestDescriptor&) const = default;
 };
 
@@ -91,7 +91,7 @@ void TestDescriptorTable() {
     VideoCommon::DescriptorTable<TestDescriptor> table{memory};
     assert(table.Synchronize(0, 128));
 
-    for (u32 index : {0U, 63U, 64U, 127U, 128U}) {
+    for (uint32_t index : {0U, 63U, 64U, 127U, 128U}) {
         memory.Write(index * sizeof(TestDescriptor), TestDescriptor{index + 10});
         const auto [first, changed] = table.Read(index);
         assert(changed && first.data == index + 10);

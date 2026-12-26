@@ -4,11 +4,11 @@
 #pragma once
 
 #include "yuzu_common/common_funcs.h"
-#include "yuzu_common/common_types.h"
+#include <cstdint>
 
 namespace VideoCommon {
 
-enum class CacheType : u32 {
+enum class CacheType : uint32_t {
     None = 0,
     TextureCache = 1 << 0,
     QueryCache = 1 << 1,

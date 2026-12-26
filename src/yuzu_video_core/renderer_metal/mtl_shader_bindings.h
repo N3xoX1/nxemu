@@ -9,7 +9,7 @@
 #include <type_traits>
 #include <utility>
 
-#include "yuzu_common/common_types.h"
+#include <cstdint>
 #include "yuzu_shader_recompiler/backend/spirv/emit_spirv.h"
 #include "yuzu_shader_recompiler/shader_info.h"
 #include "yuzu_video_core/renderer_metal/mtl_texture_cache.h"
@@ -27,30 +27,30 @@ namespace Metal {
 template <typename Desc, typename Bind, typename Sink>
 void ForEachTextureHandle(const Desc& desc, Bind&& bind, bool via_header_index, Sink&& sink) {
     using Tegra::Texture::TexturePair;
-    using OptionalBound = std::invoke_result_t<Bind&, u32, u32>;
+    using OptionalBound = std::invoke_result_t<Bind&, uint32_t, uint32_t>;
     const auto emit = [&](const auto& d) {
         const OptionalBound primary = bind(d.cbuf_index, d.count);
         if (!primary) {
-            for (u32 index = 0; index < d.count; ++index) {
+            for (uint32_t index = 0; index < d.count; ++index) {
                 sink(TexturePair(0u, via_header_index));
             }
             return;
         }
-        u32 uniform_offset = 0;
+        uint32_t uniform_offset = 0;
         bool checked = false;
         bool invalid = false;
         if constexpr (requires { d.has_index_cbuf; }) {
             if (d.has_index_cbuf) {
                 checked = true;
                 const OptionalBound index_buffer = bind(d.index_cbuf_index, 1);
-                invalid = !index_buffer || index_buffer->size < sizeof(u32) ||
-                          d.index_cbuf_offset > index_buffer->size - sizeof(u32);
+                invalid = !index_buffer || index_buffer->size < sizeof(uint32_t) ||
+                          d.index_cbuf_offset > index_buffer->size - sizeof(uint32_t);
                 if (!invalid) {
                     uniform_offset = index_buffer->Read(d.index_cbuf_offset) << d.index_shift;
                 }
             }
         }
-        u32 secondary = 0;
+        uint32_t secondary = 0;
         if constexpr (requires { d.has_secondary; }) {
             if (d.has_secondary) {
                 if (const OptionalBound buffer = bind(d.secondary_cbuf_index, 1)) {
@@ -58,7 +58,7 @@ void ForEachTextureHandle(const Desc& desc, Bind&& bind, bool via_header_index, 
                 }
             }
         }
-        u32 extra_or = 0;
+        uint32_t extra_or = 0;
         if constexpr (requires { d.extra_terms; }) {
             if (!d.extra_terms.empty()) [[unlikely]] {
                 for (const Shader::TextureHandleTerm& term : d.extra_terms) {
@@ -71,10 +71,10 @@ void ForEachTextureHandle(const Desc& desc, Bind&& bind, bool via_header_index, 
                 }
             }
         }
-        for (u32 index = 0; index < d.count; ++index) {
-            const u32 offset = d.cbuf_offset + index * d.stride + uniform_offset;
+        for (uint32_t index = 0; index < d.count; ++index) {
+            const uint32_t offset = d.cbuf_offset + index * d.stride + uniform_offset;
             if (checked &&
-                (invalid || primary->size < sizeof(u32) || offset > primary->size - sizeof(u32))) {
+                (invalid || primary->size < sizeof(uint32_t) || offset > primary->size - sizeof(uint32_t))) {
                 sink(TexturePair(0u, via_header_index));
                 continue;
             }
@@ -176,16 +176,16 @@ public:
         }
     }
 
-    [[nodiscard]] const std::array<u32, 6>& Data() const noexcept {
+    [[nodiscard]] const std::array<uint32_t, 6>& Data() const noexcept {
         return words;
     }
 
 private:
-    std::array<u32, 6> words{};
-    u32 texture_word{0};
-    u32 image_word{0};
-    u32 texture_bit{1u};
-    u32 image_bit{1u};
+    std::array<uint32_t, 6> words{};
+    uint32_t texture_word{0};
+    uint32_t image_word{0};
+    uint32_t texture_bit{1u};
+    uint32_t image_bit{1u};
 };
 
 } // namespace Metal

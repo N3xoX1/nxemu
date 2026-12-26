@@ -18,7 +18,8 @@
 #include "common/asserts.h"
 #include "common/bit_field.h"
 #include "yuzu_common/common_funcs.h"
-#include "yuzu_common/common_types.h"
+#include "yuzu_video_core/address_types.h"
+#include <cstdint>
 #include "common/math_util.h"
 #include "yuzu_video_core/bindings/draw_bindings.h"
 #include "yuzu_video_core/engines/const_buffer_info.h"
@@ -67,7 +68,7 @@ class DrawManager;
  * currently incomplete, and the gaps are still worth exploring.
  */
 
-#define MAXWELL3D_REG_INDEX(field_name) (offsetof(Maxwell3D::Regs, field_name) / sizeof(u32))
+#define MAXWELL3D_REG_INDEX(field_name) (offsetof(Maxwell3D::Regs, field_name) / sizeof(uint32_t))
 
 class Maxwell3D final : public EngineInterface {
 public:
@@ -103,22 +104,22 @@ public:
 
         struct ID {
             union {
-                BitField<0, 16, u32> cls;
-                BitField<16, 5, u32> engine;
+                BitField<0, 16, uint32_t> cls;
+                BitField<16, 5, uint32_t> engine;
             };
         };
 
         struct LoadMME {
-            u32 instruction_ptr;
-            u32 instruction;
-            u32 start_address_ptr;
-            u32 start_address;
+            uint32_t instruction_ptr;
+            uint32_t instruction;
+            uint32_t start_address_ptr;
+            uint32_t start_address;
         };
 
         struct Notify {
-            u32 address_high;
-            u32 address_low;
-            u32 type;
+            uint32_t address_high;
+            uint32_t address_low;
+            uint32_t type;
 
             GPUVAddr Address() const {
                 return (GPUVAddr{address_high} << 32) | GPUVAddr{address_low};
@@ -126,8 +127,8 @@ public:
         };
 
         struct PeerSemaphore {
-            u32 address_high;
-            u32 address_low;
+            uint32_t address_high;
+            uint32_t address_low;
 
             GPUVAddr Address() const {
                 return (GPUVAddr{address_high} << 32) | GPUVAddr{address_low};
@@ -135,15 +136,15 @@ public:
         };
 
         struct GlobalRender {
-            enum class Mode : u32 {
+            enum class Mode : uint32_t {
                 False = 0,
                 True = 1,
                 Conditional = 2,
                 IfEqual = 3,
                 IfNotEqual = 4,
             };
-            u32 offset_high;
-            u32 offset_low;
+            uint32_t offset_high;
+            uint32_t offset_low;
             Mode mode;
 
             GPUVAddr Address() const {
@@ -151,7 +152,7 @@ public:
             }
         };
 
-        enum class ReductionOp : u32 {
+        enum class ReductionOp : uint32_t {
             RedAdd = 0,
             RedMin = 1,
             RedMax = 2,
@@ -163,12 +164,12 @@ public:
         };
 
         struct LaunchDMA {
-            enum class Layout : u32 {
+            enum class Layout : uint32_t {
                 Blocklinear = 0,
                 Pitch = 1,
             };
 
-            enum class CompletionType : u32 {
+            enum class CompletionType : uint32_t {
                 FlushDisable = 0,
                 FlushOnly = 1,
                 Release = 2,
@@ -177,30 +178,30 @@ public:
             union {
                 BitField<0, 1, Layout> memory_layout;
                 BitField<4, 2, CompletionType> completion_type;
-                BitField<8, 2, u32> interrupt_type;
-                BitField<12, 1, u32> sem_size;
-                BitField<1, 1, u32> reduction_enable;
+                BitField<8, 2, uint32_t> interrupt_type;
+                BitField<12, 1, uint32_t> sem_size;
+                BitField<1, 1, uint32_t> reduction_enable;
                 BitField<13, 3, ReductionOp> reduction_op;
-                BitField<2, 2, u32> reduction_format;
-                BitField<6, 1, u32> sysmembar_disable;
+                BitField<2, 2, uint32_t> reduction_format;
+                BitField<6, 1, uint32_t> sysmembar_disable;
             };
         };
 
         struct I2M {
-            u32 address_high;
-            u32 address_low;
-            u32 payload;
+            uint32_t address_high;
+            uint32_t address_low;
+            uint32_t payload;
             INSERT_PADDING_BYTES_NOINIT(0x8);
-            u32 nop0;
-            u32 nop1;
-            u32 nop2;
-            u32 nop3;
+            uint32_t nop0;
+            uint32_t nop1;
+            uint32_t nop2;
+            uint32_t nop3;
         };
 
         struct OpportunisticEarlyZ {
-            BitField<0, 5, u32> threshold;
+            BitField<0, 5, uint32_t> threshold;
 
-            u32 Threshold() const {
+            uint32_t Threshold() const {
                 switch (threshold) {
                 case 0x0:
                     return 0;
@@ -216,14 +217,14 @@ public:
 
         struct GeometryShaderDmFifo {
             union {
-                BitField<0, 13, u32> raster_on;
-                BitField<16, 13, u32> raster_off;
-                BitField<31, 1, u32> spill_enabled;
+                BitField<0, 13, uint32_t> raster_on;
+                BitField<16, 13, uint32_t> raster_off;
+                BitField<31, 1, uint32_t> spill_enabled;
             };
         };
 
         struct L2CacheControl {
-            enum class EvictPolicy : u32 {
+            enum class EvictPolicy : uint32_t {
                 First = 0,
                 Normal = 1,
                 Last = 2,
@@ -236,73 +237,73 @@ public:
 
         struct InvalidateShaderCache {
             union {
-                BitField<0, 1, u32> instruction;
-                BitField<4, 1, u32> data;
-                BitField<12, 1, u32> constant;
-                BitField<1, 1, u32> locks;
-                BitField<2, 1, u32> flush_data;
+                BitField<0, 1, uint32_t> instruction;
+                BitField<4, 1, uint32_t> data;
+                BitField<12, 1, uint32_t> constant;
+                BitField<1, 1, uint32_t> locks;
+                BitField<2, 1, uint32_t> flush_data;
             };
         };
 
         struct SyncInfo {
-            enum class Condition : u32 {
+            enum class Condition : uint32_t {
                 StreamOutWritesDone = 0,
                 RopWritesDone = 1,
             };
 
             union {
-                BitField<0, 16, u32> sync_point;
-                BitField<16, 1, u32> clean_l2;
+                BitField<0, 16, uint32_t> sync_point;
+                BitField<16, 1, uint32_t> clean_l2;
                 BitField<20, 1, Condition> condition;
             };
         };
 
         struct SurfaceClipBlockId {
             union {
-                BitField<0, 4, u32> block_width;
-                BitField<4, 4, u32> block_height;
-                BitField<8, 4, u32> block_depth;
+                BitField<0, 4, uint32_t> block_width;
+                BitField<4, 4, uint32_t> block_height;
+                BitField<8, 4, uint32_t> block_depth;
             };
         };
 
         struct DecompressSurface {
             union {
-                BitField<0, 3, u32> mrt_select;
-                BitField<4, 16, u32> rt_array_index;
+                BitField<0, 3, uint32_t> mrt_select;
+                BitField<4, 16, uint32_t> rt_array_index;
             };
         };
 
         struct ZCullRopBypass {
             union {
-                BitField<0, 1, u32> enable;
-                BitField<4, 1, u32> no_stall;
-                BitField<8, 1, u32> cull_everything;
-                BitField<12, 4, u32> threshold;
+                BitField<0, 1, uint32_t> enable;
+                BitField<4, 1, uint32_t> no_stall;
+                BitField<8, 1, uint32_t> cull_everything;
+                BitField<12, 4, uint32_t> threshold;
             };
         };
 
         struct ZCullSubregion {
             union {
-                BitField<0, 1, u32> enable;
-                BitField<4, 24, u32> normalized_aliquots;
+                BitField<0, 1, uint32_t> enable;
+                BitField<4, 24, uint32_t> normalized_aliquots;
             };
         };
 
         struct RasterBoundingBox {
-            enum class Mode : u32 {
+            enum class Mode : uint32_t {
                 BoundingBox = 0,
                 FullViewport = 1,
             };
 
             union {
-                u32 raw;
+                uint32_t raw;
                 BitField<0, 1, Mode> mode;
-                BitField<4, 8, u32> pad;
+                BitField<4, 8, uint32_t> pad;
             };
         };
 
         struct IteratedBlendOptimization {
-            enum class Noop : u32 {
+            enum class Noop : uint32_t {
                 Never = 0,
                 SourceRGBA0000 = 1,
                 SourceAlpha = 2,
@@ -315,7 +316,7 @@ public:
         };
 
         struct ZCullSubregionAllocation {
-            enum class Format : u32 {
+            enum class Format : uint32_t {
                 Z_16x16x2_4x4 = 0,
                 ZS_16x16_4x4 = 1,
                 Z_16x16_4x2 = 2,
@@ -333,26 +334,26 @@ public:
             };
 
             union {
-                BitField<0, 8, u32> id;
-                BitField<8, 16, u32> aliquots;
+                BitField<0, 8, uint32_t> id;
+                BitField<8, 16, uint32_t> aliquots;
                 BitField<24, 4, Format> format;
             };
         };
 
-        enum class ZCullSubregionAlgorithm : u32 {
+        enum class ZCullSubregionAlgorithm : uint32_t {
             Static = 0,
             Adaptive = 1,
         };
 
         struct PixelShaderOutputSampleMaskUsage {
             union {
-                BitField<0, 1, u32> enable;
-                BitField<1, 1, u32> qualify_by_aa;
+                BitField<0, 1, uint32_t> enable;
+                BitField<1, 1, uint32_t> qualify_by_aa;
             };
         };
 
         struct L1Configuration {
-            enum class AddressableMemory : u32 {
+            enum class AddressableMemory : uint32_t {
                 Size16Kb = 0,
                 Size48Kb = 3,
             };
@@ -363,13 +364,13 @@ public:
 
         struct SPAVersion {
             union {
-                BitField<0, 8, u32> minor;
-                BitField<8, 8, u32> major;
+                BitField<0, 8, uint32_t> minor;
+                BitField<8, 8, uint32_t> major;
             };
         };
 
         struct SnapGrid {
-            enum class Location : u32 {
+            enum class Location : uint32_t {
                 Pixel2x2 = 1,
                 Pixel4x4 = 2,
                 Pixel8x8 = 3,
@@ -380,7 +381,7 @@ public:
                 Pixel256x256 = 8,
             };
 
-            enum class Mode : u32 {
+            enum class Mode : uint32_t {
                 RTNE = 0,
                 Tesla = 1,
             };
@@ -401,19 +402,19 @@ public:
         };
 
         struct Tessellation {
-            enum class DomainType : u32 {
+            enum class DomainType : uint32_t {
                 Isolines = 0,
                 Triangles = 1,
                 Quads = 2,
             };
 
-            enum class Spacing : u32 {
+            enum class Spacing : uint32_t {
                 Integer = 0,
                 FractionalOdd = 1,
                 FractionalEven = 2,
             };
 
-            enum class OutputPrimitives : u32 {
+            enum class OutputPrimitives : uint32_t {
                 Points = 0,
                 Lines = 1,
                 Triangles_CW = 2,
@@ -429,34 +430,34 @@ public:
             } params;
 
             struct LOD {
-                std::array<f32, 4> outer;
-                std::array<f32, 2> inner;
+                std::array<float, 4> outer;
+                std::array<float, 2> inner;
             } lod;
 
-            std::array<u32, 9> reserved;
+            std::array<uint32_t, 9> reserved;
         };
 
         struct SubTilingPerf {
             struct {
                 union {
-                    BitField<0, 8, u32> spm_triangle_register_file_per;
-                    BitField<8, 8, u32> spm_pixel_output_buffer_per;
-                    BitField<16, 8, u32> spm_triangle_ram_per;
-                    BitField<24, 8, u32> max_quads_per;
+                    BitField<0, 8, uint32_t> spm_triangle_register_file_per;
+                    BitField<8, 8, uint32_t> spm_pixel_output_buffer_per;
+                    BitField<16, 8, uint32_t> spm_triangle_ram_per;
+                    BitField<24, 8, uint32_t> max_quads_per;
                 };
             } knob_a;
 
             struct {
                 union {
-                    BitField<0, 8, u32> max_primitives_per;
+                    BitField<0, 8, uint32_t> max_primitives_per;
                 };
             } knob_b;
 
-            u32 knob_c;
+            uint32_t knob_c;
         };
 
         struct ZCullSubregionReport {
-            enum class ReportType : u32 {
+            enum class ReportType : uint32_t {
                 DepthTest = 0,
                 DepthTestNoAccept = 1,
                 DepthTestLateZ = 2,
@@ -464,30 +465,30 @@ public:
             };
 
             union {
-                BitField<0, 1, u32> enabled;
-                BitField<4, 8, u32> subregion_id;
+                BitField<0, 1, uint32_t> enabled;
+                BitField<4, 8, uint32_t> subregion_id;
             } to_report;
 
             union {
-                BitField<0, 1, u32> enabled;
+                BitField<0, 1, uint32_t> enabled;
                 BitField<4, 3, ReportType> type;
             } report_type;
         };
 
         struct BalancedPrimitiveWorkload {
             union {
-                BitField<0, 1, u32> unpartitioned_mode;
-                BitField<4, 1, u32> timesliced_mode;
+                BitField<0, 1, uint32_t> unpartitioned_mode;
+                BitField<4, 1, uint32_t> timesliced_mode;
             };
         };
 
         struct TransformFeedback {
             struct Buffer {
-                u32 enable;
-                u32 address_high;
-                u32 address_low;
-                s32 size;
-                s32 start_offset;
+                uint32_t enable;
+                uint32_t address_high;
+                uint32_t address_low;
+                int32_t size;
+                int32_t start_offset;
                 INSERT_PADDING_BYTES_NOINIT(0xC);
 
                 GPUVAddr Address() const {
@@ -497,9 +498,9 @@ public:
             static_assert(sizeof(Buffer) == 0x20);
 
             struct Control {
-                u32 stream;
-                u32 varying_count;
-                u32 stride;
+                uint32_t stream;
+                uint32_t varying_count;
+                uint32_t stride;
                 INSERT_PADDING_BYTES_NOINIT(0x4);
             };
             static_assert(sizeof(Control) == 0x10);
@@ -512,51 +513,51 @@ public:
         };
 
         struct HybridAntiAliasControl {
-            enum class Centroid : u32 {
+            enum class Centroid : uint32_t {
                 PerFragment = 0,
                 PerPass = 1,
             };
             union {
-                BitField<0, 4, u32> passes;
+                BitField<0, 4, uint32_t> passes;
                 BitField<4, 1, Centroid> centroid;
-                BitField<5, 1, u32> passes_extended;
+                BitField<5, 1, uint32_t> passes_extended;
             };
         };
 
         struct ShaderLocalMemory {
-            u32 base_address;
+            uint32_t base_address;
             INSERT_PADDING_BYTES_NOINIT(0x10);
-            u32 address_high;
-            u32 address_low;
-            u32 size_high;
-            u32 size_low;
-            u32 default_size_per_warp;
+            uint32_t address_high;
+            uint32_t address_low;
+            uint32_t size_high;
+            uint32_t size_low;
+            uint32_t default_size_per_warp;
 
             GPUVAddr Address() const {
                 return (GPUVAddr{address_high} << 32) | GPUVAddr{address_low};
             }
 
-            u64 Size() const {
-                return (u64{size_high} << 32) | u64{size_low};
+            uint64_t Size() const {
+                return (uint64_t{size_high} << 32) | uint64_t{size_low};
             }
         };
 
         struct ZCullRegion {
-            u32 width;
-            u32 height;
-            u32 depth;
-            u32 offset;
+            uint32_t width;
+            uint32_t height;
+            uint32_t depth;
+            uint32_t offset;
             INSERT_PADDING_BYTES_NOINIT(0xC);
-            u32 fetch_streams_once;
+            uint32_t fetch_streams_once;
             union {
-                BitField<0, 16, u32> start_aliquot;
-                BitField<16, 16, u32> aliquot_count;
+                BitField<0, 16, uint32_t> start_aliquot;
+                BitField<16, 16, uint32_t> aliquot_count;
             } location;
-            u32 aliquots_per_layer;
-            u32 storage_address_high;
-            u32 storage_address_low;
-            u32 storage_limit_address_high;
-            u32 storage_limit_address_low;
+            uint32_t aliquots_per_layer;
+            uint32_t storage_address_high;
+            uint32_t storage_address_low;
+            uint32_t storage_limit_address_high;
+            uint32_t storage_limit_address_low;
 
             GPUVAddr StorageAddress() const {
                 return (GPUVAddr{storage_address_high} << 32) | GPUVAddr{storage_address_low};
@@ -569,13 +570,13 @@ public:
 
         struct ZetaReadOnly {
             union {
-                BitField<0, 1, u32> enable_z;
-                BitField<4, 1, u32> enable_stencil;
+                BitField<0, 1, uint32_t> enable_z;
+                BitField<4, 1, uint32_t> enable_stencil;
             };
         };
 
         struct VertexAttribute {
-            enum class Size : u32 {
+            enum class Size : uint32_t {
                 Invalid = 0x0,
                 Size_R32_G32_B32_A32 = 0x01,
                 Size_R32_G32_B32 = 0x02,
@@ -596,7 +597,7 @@ public:
                 Size_A8 = 0x34,
             };
 
-            enum class Type : u32 {
+            enum class Type : uint32_t {
                 UnusedEnumDoNotUseBecauseItWillGoAway = 0,
                 SNorm = 1,
                 UNorm = 2,
@@ -608,16 +609,16 @@ public:
             };
 
             union {
-                BitField<0, 5, u32> buffer;
-                BitField<6, 1, u32> constant;
-                BitField<7, 14, u32> offset;
+                BitField<0, 5, uint32_t> buffer;
+                BitField<6, 1, uint32_t> constant;
+                BitField<7, 14, uint32_t> offset;
                 BitField<21, 6, Size> size;
                 BitField<27, 3, Type> type;
-                BitField<31, 1, u32> bgra;
-                u32 hex;
+                BitField<31, 1, uint32_t> bgra;
+                uint32_t hex;
             };
 
-            u32 ComponentCount() const {
+            uint32_t ComponentCount() const {
                 switch (size) {
                 case Size::Size_R32_G32_B32_A32:
                     return 4;
@@ -656,7 +657,7 @@ public:
                 }
             }
 
-            u32 SizeInBytes() const {
+            uint32_t SizeInBytes() const {
                 switch (size) {
                 case Size::Size_R32_G32_B32_A32:
                     return 16;
@@ -772,17 +773,17 @@ public:
 
         struct MsaaSampleLocation {
             union {
-                BitField<0, 4, u32> x0;
-                BitField<4, 4, u32> y0;
-                BitField<8, 4, u32> x1;
-                BitField<12, 4, u32> y1;
-                BitField<16, 4, u32> x2;
-                BitField<20, 4, u32> y2;
-                BitField<24, 4, u32> x3;
-                BitField<28, 4, u32> y3;
+                BitField<0, 4, uint32_t> x0;
+                BitField<4, 4, uint32_t> y0;
+                BitField<8, 4, uint32_t> x1;
+                BitField<12, 4, uint32_t> y1;
+                BitField<16, 4, uint32_t> x2;
+                BitField<20, 4, uint32_t> y2;
+                BitField<24, 4, uint32_t> x3;
+                BitField<28, 4, uint32_t> y3;
             };
 
-            constexpr std::pair<u32, u32> Location(int index) const {
+            constexpr std::pair<uint32_t, uint32_t> Location(int index) const {
                 switch (index) {
                 case 0:
                     return {x0, y0};
@@ -801,44 +802,44 @@ public:
 
         struct MultisampleCoverageToColor {
             union {
-                BitField<0, 1, u32> enable;
-                BitField<4, 3, u32> target;
+                BitField<0, 1, uint32_t> enable;
+                BitField<4, 3, uint32_t> target;
             };
         };
 
         struct DecompressZetaSurface {
             union {
-                BitField<0, 1, u32> z_enable;
-                BitField<4, 1, u32> stencil_enable;
+                BitField<0, 1, uint32_t> z_enable;
+                BitField<4, 1, uint32_t> stencil_enable;
             };
         };
 
         struct ZetaSparse {
-            enum class UnmappedCompare : u32 {
+            enum class UnmappedCompare : uint32_t {
                 Unmapped = 0,
                 FailAlways = 1,
             };
             union {
-                BitField<0, 1, u32> enable;
+                BitField<0, 1, uint32_t> enable;
                 BitField<1, 1, UnmappedCompare> unmapped_compare;
             };
         };
 
         struct RtControl {
             union {
-                BitField<0, 4, u32> count;
-                BitField<4, 3, u32> target0;
-                BitField<7, 3, u32> target1;
-                BitField<10, 3, u32> target2;
-                BitField<13, 3, u32> target3;
-                BitField<16, 3, u32> target4;
-                BitField<19, 3, u32> target5;
-                BitField<22, 3, u32> target6;
-                BitField<25, 3, u32> target7;
+                BitField<0, 4, uint32_t> count;
+                BitField<4, 3, uint32_t> target0;
+                BitField<7, 3, uint32_t> target1;
+                BitField<10, 3, uint32_t> target2;
+                BitField<13, 3, uint32_t> target3;
+                BitField<16, 3, uint32_t> target4;
+                BitField<19, 3, uint32_t> target5;
+                BitField<22, 3, uint32_t> target6;
+                BitField<25, 3, uint32_t> target7;
             };
 
-            u32 Map(std::size_t index) const {
-                const std::array<u32, NumRenderTargets> maps{target0, target1, target2, target3,
+            uint32_t Map(std::size_t index) const {
+                const std::array<uint32_t, NumRenderTargets> maps{target0, target1, target2, target3,
                                                              target4, target5, target6, target7};
                 ASSERT(index < maps.size());
                 return maps[index];
@@ -846,9 +847,9 @@ public:
         };
 
         struct CompressionThresholdSamples {
-            u32 samples;
+            uint32_t samples;
 
-            u32 Samples() const {
+            uint32_t Samples() const {
                 if (samples == 0) {
                     return 0;
                 }
@@ -857,16 +858,16 @@ public:
         };
 
         struct PixelShaderInterlockControl {
-            enum class TileMode : u32 {
+            enum class TileMode : uint32_t {
                 NoConflictDetect = 0,
                 DetectSampleConflict = 1,
                 DetectPixelConflict = 2,
             };
-            enum class TileSize : u32 {
+            enum class TileSize : uint32_t {
                 Size_16x16 = 0,
                 Size_8x8 = 1,
             };
-            enum class FragmentOrder : u32 {
+            enum class FragmentOrder : uint32_t {
                 FragmentOrdered = 0,
                 FragmentUnordered = 1,
             };
@@ -878,20 +879,20 @@ public:
         };
 
         struct ZetaSize {
-            enum class DimensionControl : u32 {
+            enum class DimensionControl : uint32_t {
                 DefineArraySize = 0,
                 ArraySizeIsOne = 1,
             };
 
-            u32 width;
-            u32 height;
+            uint32_t width;
+            uint32_t height;
             union {
-                BitField<0, 16, u32> depth;
+                BitField<0, 16, uint32_t> depth;
                 BitField<16, 1, DimensionControl> dim_control;
             };
         };
 
-        enum class PrimitiveTopology : u32 {
+        enum class PrimitiveTopology : uint32_t {
             Points = 0x0,
             Lines = 0x1,
             LineLoop = 0x2,
@@ -911,13 +912,13 @@ public:
 
         struct VertexArray {
             union {
-                BitField<0, 16, u32> start;
-                BitField<16, 12, u32> count;
+                BitField<0, 16, uint32_t> start;
+                BitField<16, 12, uint32_t> count;
                 BitField<28, 3, PrimitiveTopology> topology;
             };
         };
 
-        enum class PrimitiveTopologyOverride : u32 {
+        enum class PrimitiveTopologyOverride : uint32_t {
             None = 0x0,
             Points = 0x1,
             Lines = 0x2,
@@ -947,18 +948,18 @@ public:
             LegacyIndexedLines2 = 0x101B,
         };
 
-        enum class DepthMode : u32 {
+        enum class DepthMode : uint32_t {
             MinusOneToOne = 0,
             ZeroToOne = 1,
         };
 
-        enum class IndexFormat : u32 {
+        enum class IndexFormat : uint32_t {
             UnsignedByte = 0x0,
             UnsignedShort = 0x1,
             UnsignedInt = 0x2,
         };
 
-        enum class ComparisonOp : u32 {
+        enum class ComparisonOp : uint32_t {
             Never_D3D = 1,
             Less_D3D = 2,
             Equal_D3D = 3,
@@ -978,7 +979,7 @@ public:
             Always_GL = 0x207,
         };
 
-        enum class ClearReport : u32 {
+        enum class ClearReport : uint32_t {
             ZPassPixelCount = 0x01,
             ZCullStats = 0x02,
             StreamingPrimitivesNeededMinusSucceeded = 0x03,
@@ -999,19 +1000,19 @@ public:
             VtgPrimitivesOut = 0x1F,
         };
 
-        enum class FrontFace : u32 {
+        enum class FrontFace : uint32_t {
             ClockWise = 0x900,
             CounterClockWise = 0x901,
         };
 
-        enum class CullFace : u32 {
+        enum class CullFace : uint32_t {
             Front = 0x404,
             Back = 0x405,
             FrontAndBack = 0x408,
         };
 
         struct Blend {
-            enum class Equation : u32 {
+            enum class Equation : uint32_t {
                 Add_D3D = 1,
                 Subtract_D3D = 2,
                 ReverseSubtract_D3D = 3,
@@ -1025,7 +1026,7 @@ public:
                 ReverseSubtract_GL = 0x800B
             };
 
-            enum class Factor : u32 {
+            enum class Factor : uint32_t {
                 Zero_D3D = 0x1,
                 One_D3D = 0x2,
                 SourceColor_D3D = 0x3,
@@ -1067,21 +1068,21 @@ public:
                 OneMinusSource1Alpha_GL = 0xC903,
             };
 
-            u32 separate_alpha;
+            uint32_t separate_alpha;
             Equation color_op;
             Factor color_source;
             Factor color_dest;
             Equation alpha_op;
             Factor alpha_source;
-            u32 enable_global_color_key;
+            uint32_t enable_global_color_key;
             Factor alpha_dest;
 
-            u32 single_rop_control_enable;
-            u32 enable[NumRenderTargets];
+            uint32_t single_rop_control_enable;
+            uint32_t enable[NumRenderTargets];
         };
 
         struct BlendPerTarget {
-            u32 separate_alpha;
+            uint32_t separate_alpha;
             Blend::Equation color_op;
             Blend::Factor color_source;
             Blend::Factor color_dest;
@@ -1092,13 +1093,13 @@ public:
         };
         static_assert(sizeof(BlendPerTarget) == 0x20);
 
-        enum class PolygonMode : u32 {
+        enum class PolygonMode : uint32_t {
             Point = 0x1B00,
             Line = 0x1B01,
             Fill = 0x1B02,
         };
 
-        enum class ShadowRamControl : u32 {
+        enum class ShadowRamControl : uint32_t {
             // write value to shadow ram
             Track = 0,
             // write value to shadow ram ( with validation ??? )
@@ -1109,7 +1110,7 @@ public:
             Replay = 3,
         };
 
-        enum class ViewportSwizzle : u32 {
+        enum class ViewportSwizzle : uint32_t {
             PositiveX = 0,
             NegativeX = 1,
             PositiveY = 2,
@@ -1120,40 +1121,40 @@ public:
             NegativeW = 7,
         };
 
-        enum class SamplerBinding : u32 {
+        enum class SamplerBinding : uint32_t {
             Independently = 0,
             ViaHeaderBinding = 1,
         };
 
         struct TileMode {
-            enum class DimensionControl : u32 {
+            enum class DimensionControl : uint32_t {
                 DefineArraySize = 0,
                 DefineDepthSize = 1,
             };
             union {
-                BitField<0, 4, u32> block_width;
-                BitField<4, 4, u32> block_height;
-                BitField<8, 4, u32> block_depth;
-                BitField<12, 1, u32> is_pitch_linear;
+                BitField<0, 4, uint32_t> block_width;
+                BitField<4, 4, uint32_t> block_height;
+                BitField<8, 4, uint32_t> block_depth;
+                BitField<12, 1, uint32_t> is_pitch_linear;
                 BitField<16, 1, DimensionControl> dim_control;
             };
         };
         static_assert(sizeof(TileMode) == 4);
 
         struct RenderTargetConfig {
-            u32 address_high;
-            u32 address_low;
-            u32 width;
-            u32 height;
+            uint32_t address_high;
+            uint32_t address_low;
+            uint32_t width;
+            uint32_t height;
             Tegra::RenderTargetFormat format;
             TileMode tile_mode;
             union {
-                BitField<0, 16, u32> depth;
-                BitField<16, 1, u32> volume;
+                BitField<0, 16, uint32_t> depth;
+                BitField<16, 1, uint32_t> volume;
             };
-            u32 array_pitch;
-            u32 base_layer;
-            u32 mark_ieee_clean;
+            uint32_t array_pitch;
+            uint32_t base_layer;
+            uint32_t mark_ieee_clean;
             INSERT_PADDING_BYTES_NOINIT(0x18);
 
             GPUVAddr Address() const {
@@ -1164,24 +1165,24 @@ public:
 
         struct ColorMask {
             union {
-                u32 raw;
-                BitField<0, 1, u32> R;
-                BitField<4, 1, u32> G;
-                BitField<8, 1, u32> B;
-                BitField<12, 1, u32> A;
+                uint32_t raw;
+                BitField<0, 1, uint32_t> R;
+                BitField<4, 1, uint32_t> G;
+                BitField<8, 1, uint32_t> B;
+                BitField<12, 1, uint32_t> A;
             };
         };
 
         struct ViewportTransform {
-            f32 scale_x;
-            f32 scale_y;
-            f32 scale_z;
-            f32 translate_x;
-            f32 translate_y;
-            f32 translate_z;
+            float scale_x;
+            float scale_y;
+            float scale_z;
+            float translate_x;
+            float translate_y;
+            float translate_z;
 
             union {
-                u32 raw;
+                uint32_t raw;
                 BitField<0, 3, ViewportSwizzle> x;
                 BitField<4, 3, ViewportSwizzle> y;
                 BitField<8, 3, ViewportSwizzle> z;
@@ -1189,11 +1190,11 @@ public:
             } swizzle;
 
             union {
-                BitField<0, 5, u32> x;
-                BitField<8, 5, u32> y;
+                BitField<0, 5, uint32_t> x;
+                BitField<8, 5, uint32_t> y;
             } snap_grid_precision;
 
-            Common::Rectangle<f32> GetRect() const {
+            Common::Rectangle<float> GetRect() const {
                 return {
                     GetX(),               // left
                     GetY() + GetHeight(), // top
@@ -1202,37 +1203,37 @@ public:
                 };
             }
 
-            f32 GetX() const {
+            float GetX() const {
                 return std::max(0.0f, translate_x - std::fabs(scale_x));
             }
 
-            f32 GetY() const {
+            float GetY() const {
                 return std::max(0.0f, translate_y - std::fabs(scale_y));
             }
 
-            f32 GetWidth() const {
+            float GetWidth() const {
                 return translate_x + std::fabs(scale_x) - GetX();
             }
 
-            f32 GetHeight() const {
+            float GetHeight() const {
                 return translate_y + std::fabs(scale_y) - GetY();
             }
         };
         static_assert(sizeof(ViewportTransform) == 0x20);
 
         struct Viewport {
-            enum class PixelCenter : u32 {
+            enum class PixelCenter : uint32_t {
                 HalfIntegers = 0,
                 Integers = 1,
             };
 
             union {
-                BitField<0, 16, u32> x;
-                BitField<16, 16, u32> width;
+                BitField<0, 16, uint32_t> x;
+                BitField<16, 16, uint32_t> width;
             };
             union {
-                BitField<0, 16, u32> y;
-                BitField<16, 16, u32> height;
+                BitField<0, 16, uint32_t> y;
+                BitField<16, 16, uint32_t> height;
             };
             float depth_range_near;
             float depth_range_far;
@@ -1241,31 +1242,31 @@ public:
 
         struct Window {
             union {
-                u32 raw_x;
-                BitField<0, 16, u32> x_min;
-                BitField<16, 16, u32> x_max;
+                uint32_t raw_x;
+                BitField<0, 16, uint32_t> x_min;
+                BitField<16, 16, uint32_t> x_max;
             };
             union {
-                u32 raw_y;
-                BitField<0, 16, u32> y_min;
-                BitField<16, 16, u32> y_max;
+                uint32_t raw_y;
+                BitField<0, 16, uint32_t> y_min;
+                BitField<16, 16, uint32_t> y_max;
             };
         };
         static_assert(sizeof(Window) == 0x8);
 
         struct ClipIdExtent {
             union {
-                BitField<0, 16, u32> x;
-                BitField<16, 16, u32> width;
+                BitField<0, 16, uint32_t> x;
+                BitField<16, 16, uint32_t> width;
             };
             union {
-                BitField<0, 16, u32> y;
-                BitField<16, 16, u32> height;
+                BitField<0, 16, uint32_t> y;
+                BitField<16, 16, uint32_t> height;
             };
         };
         static_assert(sizeof(ClipIdExtent) == 0x8);
 
-        enum class VisibleCallLimit : u32 {
+        enum class VisibleCallLimit : uint32_t {
             Limit0 = 0,
             Limit1 = 1,
             Limit2 = 2,
@@ -1280,68 +1281,68 @@ public:
 
         struct StatisticsCounter {
             union {
-                BitField<0, 1, u32> da_vertices;
-                BitField<1, 1, u32> da_primitives;
-                BitField<2, 1, u32> vs_invocations;
-                BitField<3, 1, u32> gs_invocations;
-                BitField<4, 1, u32> gs_primitives;
-                BitField<5, 1, u32> streaming_primitives_succeeded;
-                BitField<6, 1, u32> streaming_primitives_needed;
-                BitField<7, 1, u32> clipper_invocations;
-                BitField<8, 1, u32> clipper_primitives;
-                BitField<9, 1, u32> ps_invocations;
-                BitField<11, 1, u32> ti_invocations;
-                BitField<12, 1, u32> ts_invocations;
-                BitField<13, 1, u32> ts_primitives;
-                BitField<14, 1, u32> total_streaming_primitives_needed_succeeded;
-                BitField<10, 1, u32> vtg_primitives_out;
-                BitField<15, 1, u32> alpha_beta_clocks;
+                BitField<0, 1, uint32_t> da_vertices;
+                BitField<1, 1, uint32_t> da_primitives;
+                BitField<2, 1, uint32_t> vs_invocations;
+                BitField<3, 1, uint32_t> gs_invocations;
+                BitField<4, 1, uint32_t> gs_primitives;
+                BitField<5, 1, uint32_t> streaming_primitives_succeeded;
+                BitField<6, 1, uint32_t> streaming_primitives_needed;
+                BitField<7, 1, uint32_t> clipper_invocations;
+                BitField<8, 1, uint32_t> clipper_primitives;
+                BitField<9, 1, uint32_t> ps_invocations;
+                BitField<11, 1, uint32_t> ti_invocations;
+                BitField<12, 1, uint32_t> ts_invocations;
+                BitField<13, 1, uint32_t> ts_primitives;
+                BitField<14, 1, uint32_t> total_streaming_primitives_needed_succeeded;
+                BitField<10, 1, uint32_t> vtg_primitives_out;
+                BitField<15, 1, uint32_t> alpha_beta_clocks;
             };
         };
 
         struct ClearRect {
             union {
-                BitField<0, 16, u32> x_min;
-                BitField<16, 16, u32> x_max;
+                BitField<0, 16, uint32_t> x_min;
+                BitField<16, 16, uint32_t> x_max;
             };
             union {
-                BitField<0, 16, u32> y_min;
-                BitField<16, 16, u32> y_max;
+                BitField<0, 16, uint32_t> y_min;
+                BitField<16, 16, uint32_t> y_max;
             };
         };
 
         struct VertexBuffer {
-            u32 first;
-            u32 count;
+            uint32_t first;
+            uint32_t count;
         };
 
         struct InvalidateShaderCacheNoWFI {
             union {
-                BitField<0, 1, u32> instruction;
-                BitField<4, 1, u32> global_data;
-                BitField<12, 1, u32> constant;
+                BitField<0, 1, uint32_t> instruction;
+                BitField<4, 1, uint32_t> global_data;
+                BitField<12, 1, uint32_t> constant;
             };
         };
 
         struct ZCullSerialization {
-            enum class Applied : u32 {
+            enum class Applied : uint32_t {
                 Always = 0,
                 LateZ = 1,
                 OutOfGamutZ = 2,
                 LateZOrOutOfGamutZ = 3,
             };
             union {
-                BitField<0, 1, u32> enable;
+                BitField<0, 1, uint32_t> enable;
                 BitField<4, 2, Applied> applied;
             };
         };
 
         struct ZCullDirFormat {
-            enum class Zdir : u32 {
+            enum class Zdir : uint32_t {
                 Less = 0,
                 Greater = 1,
             };
-            enum class Zformat : u32 {
+            enum class Zformat : uint32_t {
                 MSB = 0,
                 FP = 1,
                 Ztrick = 2,
@@ -1356,14 +1357,14 @@ public:
 
         struct IteratedBlend {
             union {
-                BitField<0, 1, u32> enable;
-                BitField<1, 1, u32> enable_alpha;
+                BitField<0, 1, uint32_t> enable;
+                BitField<1, 1, uint32_t> enable_alpha;
             };
-            u32 pass_count;
+            uint32_t pass_count;
         };
 
         struct ZCullCriterion {
-            enum class Sfunc : u32 {
+            enum class Sfunc : uint32_t {
                 Never = 0,
                 Less = 1,
                 Equal = 2,
@@ -1376,15 +1377,15 @@ public:
 
             union {
                 BitField<0, 8, Sfunc> sfunc;
-                BitField<8, 1, u32> no_invalidate;
-                BitField<9, 1, u32> force_match;
-                BitField<16, 8, u32> sref;
-                BitField<24, 8, u32> smask;
+                BitField<8, 1, uint32_t> no_invalidate;
+                BitField<9, 1, uint32_t> force_match;
+                BitField<16, 8, uint32_t> sref;
+                BitField<24, 8, uint32_t> smask;
             };
         };
 
         struct LoadIteratedBlend {
-            enum class Test : u32 {
+            enum class Test : uint32_t {
                 False = 0,
                 True = 1,
                 Equal = 2,
@@ -1394,7 +1395,7 @@ public:
                 Greater = 6,
                 GreaterOrEqual = 7,
             };
-            enum class Operation : u32 {
+            enum class Operation : uint32_t {
                 AddProducts = 0,
                 SubProducts = 1,
                 Min = 2,
@@ -1403,7 +1404,7 @@ public:
                 Add = 5,
                 Sub = 6,
             };
-            enum class OperandA : u32 {
+            enum class OperandA : uint32_t {
                 SrcRGB = 0,
                 DstRGB = 1,
                 SrcAAA = 2,
@@ -1413,7 +1414,7 @@ public:
                 Temp2_RGB = 6,
                 PBR_RGB = 7,
             };
-            enum class OperandB : u32 {
+            enum class OperandB : uint32_t {
                 Zero = 0,
                 One = 1,
                 SrcRGB = 2,
@@ -1429,7 +1430,7 @@ public:
                 ConstRGB = 13,
                 ZeroATimesB = 14,
             };
-            enum class Swizzle : u32 {
+            enum class Swizzle : uint32_t {
                 RGB = 0,
                 GBR = 1,
                 RRR = 2,
@@ -1437,24 +1438,24 @@ public:
                 BBB = 4,
                 RToA = 5,
             };
-            enum class WriteMask : u32 {
+            enum class WriteMask : uint32_t {
                 RGB = 0,
                 ROnly = 1,
                 GOnly = 2,
                 BOnly = 3,
             };
-            enum class Pass : u32 {
+            enum class Pass : uint32_t {
                 Temp0 = 0,
                 Temp1 = 1,
                 Temp2 = 2,
                 None = 3,
             };
 
-            u32 instruction_ptr;
+            uint32_t instruction_ptr;
             union {
                 BitField<0, 3, Test> test;
                 BitField<3, 3, Operation> operation;
-                BitField<6, 3, u32> const_input;
+                BitField<6, 3, uint32_t> const_input;
                 BitField<9, 3, OperandA> operand_a;
                 BitField<12, 4, OperandB> operand_b;
                 BitField<16, 3, OperandA> operand_c;
@@ -1462,19 +1463,19 @@ public:
                 BitField<23, 3, Swizzle> output_swizzle;
                 BitField<26, 2, WriteMask> output_mask;
                 BitField<28, 2, Pass> output_pass;
-                BitField<31, 1, u32> test_enabled;
+                BitField<31, 1, uint32_t> test_enabled;
             };
         };
 
         struct ScissorTest {
-            u32 enable;
+            uint32_t enable;
             union {
-                BitField<0, 16, u32> min_x;
-                BitField<16, 16, u32> max_x;
+                BitField<0, 16, uint32_t> min_x;
+                BitField<16, 16, uint32_t> max_x;
             };
             union {
-                BitField<0, 16, u32> min_y;
-                BitField<16, 16, u32> max_y;
+                BitField<0, 16, uint32_t> min_y;
+                BitField<16, 16, uint32_t> max_y;
             };
             INSERT_PADDING_BYTES_NOINIT(0x4);
         };
@@ -1482,24 +1483,24 @@ public:
 
         struct VPCPerf {
             union {
-                BitField<0, 8, u32> culled_small_lines;
-                BitField<8, 8, u32> culled_small_triangles;
-                BitField<16, 8, u32> nonculled_lines_and_points;
-                BitField<24, 8, u32> nonculled_triangles;
+                BitField<0, 8, uint32_t> culled_small_lines;
+                BitField<8, 8, uint32_t> culled_small_triangles;
+                BitField<16, 8, uint32_t> nonculled_lines_and_points;
+                BitField<24, 8, uint32_t> nonculled_triangles;
             };
         };
 
         struct ConstantColorRendering {
-            u32 enabled;
-            u32 red;
-            u32 green;
-            u32 blue;
-            u32 alpha;
+            uint32_t enabled;
+            uint32_t red;
+            uint32_t green;
+            uint32_t blue;
+            uint32_t alpha;
         };
 
         struct VertexStreamSubstitute {
-            u32 address_high;
-            u32 address_low;
+            uint32_t address_high;
+            uint32_t address_low;
 
             GPUVAddr Address() const {
                 return (GPUVAddr{address_high} << 32) | GPUVAddr{address_low};
@@ -1508,38 +1509,38 @@ public:
 
         struct VTGWarpWatermarks {
             union {
-                BitField<0, 16, u32> low;
-                BitField<16, 16, u32> high;
+                BitField<0, 16, uint32_t> low;
+                BitField<16, 16, uint32_t> high;
             };
         };
 
         struct SampleMask {
             struct Target {
                 union {
-                    BitField<0, 1, u32> raster_out;
-                    BitField<4, 1, u32> color_target;
+                    BitField<0, 1, uint32_t> raster_out;
+                    BitField<4, 1, uint32_t> color_target;
                 };
-                u32 target;
+                uint32_t target;
             };
             struct Pos {
-                u32 x0_y0;
-                u32 x1_y0;
-                u32 x0_y1;
-                u32 x1_y1;
+                uint32_t x0_y0;
+                uint32_t x1_y0;
+                uint32_t x0_y1;
+                uint32_t x1_y1;
             };
         };
 
-        enum class NonMultisampledZ : u32 {
+        enum class NonMultisampledZ : uint32_t {
             PerSample = 0,
             PixelCenter = 1,
         };
 
-        enum class TIRMode : u32 {
+        enum class TIRMode : uint32_t {
             Disabled = 0,
             RasterNTargetM = 1,
         };
 
-        enum class AntiAliasRaster : u32 {
+        enum class AntiAliasRaster : uint32_t {
             Mode1x1 = 0,
             Mode2x2 = 2,
             Mode4x2_D3D = 4,
@@ -1548,8 +1549,8 @@ public:
         };
 
         struct SurfaceClipIDMemory {
-            u32 address_high;
-            u32 address_low;
+            uint32_t address_high;
+            uint32_t address_low;
 
             GPUVAddr Address() const {
                 return (GPUVAddr{address_high} << 32) | GPUVAddr{address_low};
@@ -1557,13 +1558,13 @@ public:
         };
 
         struct TIRModulation {
-            enum class Component : u32 {
+            enum class Component : uint32_t {
                 None = 0,
                 RGB = 1,
                 AlphaOnly = 2,
                 RGBA = 3,
             };
-            enum class Function : u32 {
+            enum class Function : uint32_t {
                 Linear = 0,
                 Table = 1,
             };
@@ -1572,11 +1573,11 @@ public:
         };
 
         struct Zeta {
-            u32 address_high;
-            u32 address_low;
+            uint32_t address_high;
+            uint32_t address_low;
             Tegra::DepthFormat format;
             TileMode tile_mode;
-            u32 array_pitch;
+            uint32_t array_pitch;
 
             GPUVAddr Address() const {
                 return (GPUVAddr{address_high} << 32) | GPUVAddr{address_low};
@@ -1585,16 +1586,16 @@ public:
 
         struct SurfaceClip {
             union {
-                BitField<0, 16, u32> x;
-                BitField<16, 16, u32> width;
+                BitField<0, 16, uint32_t> x;
+                BitField<16, 16, uint32_t> width;
             };
             union {
-                BitField<0, 16, u32> y;
-                BitField<16, 16, u32> height;
+                BitField<0, 16, uint32_t> y;
+                BitField<16, 16, uint32_t> height;
             };
         };
 
-        enum class L2CacheControlPolicy : u32 {
+        enum class L2CacheControlPolicy : uint32_t {
             First = 0,
             Normal = 1,
             Last = 2,
@@ -1602,53 +1603,53 @@ public:
 
         struct L2CacheVAFRequests {
             union {
-                BitField<0, 1, u32> system_memory_volatile;
+                BitField<0, 1, uint32_t> system_memory_volatile;
                 BitField<4, 2, L2CacheControlPolicy> policy;
             };
         };
 
-        enum class ViewportMulticast : u32 {
+        enum class ViewportMulticast : uint32_t {
             ViewportOrder = 0,
             PrimitiveOrder = 1,
         };
 
         struct TIRModulationCoeff {
             union {
-                BitField<0, 8, u32> table_v0;
-                BitField<8, 8, u32> table_v1;
-                BitField<16, 8, u32> table_v2;
-                BitField<24, 8, u32> table_v3;
+                BitField<0, 8, uint32_t> table_v0;
+                BitField<8, 8, uint32_t> table_v1;
+                BitField<16, 8, uint32_t> table_v2;
+                BitField<24, 8, uint32_t> table_v3;
             };
         };
         static_assert(sizeof(TIRModulationCoeff) == 0x4);
 
         struct DrawTexture {
-            s32 dst_x0;
-            s32 dst_y0;
-            s32 dst_width;
-            s32 dst_height;
-            s64 dx_du;
-            s64 dy_dv;
-            u32 src_sampler;
-            u32 src_texture;
-            s32 src_x0;
-            s32 src_y0;
+            int32_t dst_x0;
+            int32_t dst_y0;
+            int32_t dst_width;
+            int32_t dst_height;
+            int64_t dx_du;
+            int64_t dy_dv;
+            uint32_t src_sampler;
+            uint32_t src_texture;
+            int32_t src_x0;
+            int32_t src_y0;
         };
         static_assert(sizeof(DrawTexture) == 0x30);
 
         struct ReduceColorThreshold {
             union {
-                BitField<0, 8, u32> all_hit_once;
-                BitField<16, 8, u32> all_covered;
+                BitField<0, 8, uint32_t> all_hit_once;
+                BitField<16, 8, uint32_t> all_covered;
             };
         };
 
         struct ClearControl {
             union {
-                BitField<0, 1, u32> respect_stencil_mask;
-                BitField<4, 1, u32> use_clear_rect;
-                BitField<8, 1, u32> use_scissor;
-                BitField<12, 1, u32> use_viewport_clip0;
+                BitField<0, 1, uint32_t> respect_stencil_mask;
+                BitField<4, 1, uint32_t> use_clear_rect;
+                BitField<8, 1, uint32_t> use_scissor;
+                BitField<12, 1, uint32_t> use_viewport_clip0;
             };
         };
 
@@ -1661,38 +1662,38 @@ public:
         struct VertexOutputAttributeSkipMasks {
             struct Attributes {
                 union {
-                    BitField<0, 1, u32> attribute0_comp0;
-                    BitField<1, 1, u32> attribute0_comp1;
-                    BitField<2, 1, u32> attribute0_comp2;
-                    BitField<3, 1, u32> attribute0_comp3;
-                    BitField<4, 1, u32> attribute1_comp0;
-                    BitField<5, 1, u32> attribute1_comp1;
-                    BitField<6, 1, u32> attribute1_comp2;
-                    BitField<7, 1, u32> attribute1_comp3;
-                    BitField<8, 1, u32> attribute2_comp0;
-                    BitField<9, 1, u32> attribute2_comp1;
-                    BitField<10, 1, u32> attribute2_comp2;
-                    BitField<11, 1, u32> attribute2_comp3;
-                    BitField<12, 1, u32> attribute3_comp0;
-                    BitField<13, 1, u32> attribute3_comp1;
-                    BitField<14, 1, u32> attribute3_comp2;
-                    BitField<15, 1, u32> attribute3_comp3;
-                    BitField<16, 1, u32> attribute4_comp0;
-                    BitField<17, 1, u32> attribute4_comp1;
-                    BitField<18, 1, u32> attribute4_comp2;
-                    BitField<19, 1, u32> attribute4_comp3;
-                    BitField<20, 1, u32> attribute5_comp0;
-                    BitField<21, 1, u32> attribute5_comp1;
-                    BitField<22, 1, u32> attribute5_comp2;
-                    BitField<23, 1, u32> attribute5_comp3;
-                    BitField<24, 1, u32> attribute6_comp0;
-                    BitField<25, 1, u32> attribute6_comp1;
-                    BitField<26, 1, u32> attribute6_comp2;
-                    BitField<27, 1, u32> attribute6_comp3;
-                    BitField<28, 1, u32> attribute7_comp0;
-                    BitField<29, 1, u32> attribute7_comp1;
-                    BitField<30, 1, u32> attribute7_comp2;
-                    BitField<31, 1, u32> attribute7_comp3;
+                    BitField<0, 1, uint32_t> attribute0_comp0;
+                    BitField<1, 1, uint32_t> attribute0_comp1;
+                    BitField<2, 1, uint32_t> attribute0_comp2;
+                    BitField<3, 1, uint32_t> attribute0_comp3;
+                    BitField<4, 1, uint32_t> attribute1_comp0;
+                    BitField<5, 1, uint32_t> attribute1_comp1;
+                    BitField<6, 1, uint32_t> attribute1_comp2;
+                    BitField<7, 1, uint32_t> attribute1_comp3;
+                    BitField<8, 1, uint32_t> attribute2_comp0;
+                    BitField<9, 1, uint32_t> attribute2_comp1;
+                    BitField<10, 1, uint32_t> attribute2_comp2;
+                    BitField<11, 1, uint32_t> attribute2_comp3;
+                    BitField<12, 1, uint32_t> attribute3_comp0;
+                    BitField<13, 1, uint32_t> attribute3_comp1;
+                    BitField<14, 1, uint32_t> attribute3_comp2;
+                    BitField<15, 1, uint32_t> attribute3_comp3;
+                    BitField<16, 1, uint32_t> attribute4_comp0;
+                    BitField<17, 1, uint32_t> attribute4_comp1;
+                    BitField<18, 1, uint32_t> attribute4_comp2;
+                    BitField<19, 1, uint32_t> attribute4_comp3;
+                    BitField<20, 1, uint32_t> attribute5_comp0;
+                    BitField<21, 1, uint32_t> attribute5_comp1;
+                    BitField<22, 1, uint32_t> attribute5_comp2;
+                    BitField<23, 1, uint32_t> attribute5_comp3;
+                    BitField<24, 1, uint32_t> attribute6_comp0;
+                    BitField<25, 1, uint32_t> attribute6_comp1;
+                    BitField<26, 1, uint32_t> attribute6_comp2;
+                    BitField<27, 1, uint32_t> attribute6_comp3;
+                    BitField<28, 1, uint32_t> attribute7_comp0;
+                    BitField<29, 1, uint32_t> attribute7_comp1;
+                    BitField<30, 1, uint32_t> attribute7_comp2;
+                    BitField<31, 1, uint32_t> attribute7_comp3;
                 };
             };
 
@@ -1702,13 +1703,13 @@ public:
 
         struct TIRControl {
             union {
-                BitField<0, 1, u32> z_pass_pixel_count_use_raster_samples;
-                BitField<4, 1, u32> alpha_coverage_use_raster_samples;
-                BitField<1, 1, u32> reduce_coverage;
+                BitField<0, 1, uint32_t> z_pass_pixel_count_use_raster_samples;
+                BitField<4, 1, uint32_t> alpha_coverage_use_raster_samples;
+                BitField<1, 1, uint32_t> reduce_coverage;
             };
         };
 
-        enum class FillViaTriangleMode : u32 {
+        enum class FillViaTriangleMode : uint32_t {
             Disabled = 0,
             FillAll = 1,
             FillBoundingBox = 2,
@@ -1716,19 +1717,19 @@ public:
 
         struct PsTicketDispenserValue {
             union {
-                BitField<0, 8, u32> index;
-                BitField<8, 16, u32> value;
+                BitField<0, 8, uint32_t> index;
+                BitField<8, 16, uint32_t> value;
             };
         };
 
         struct RegisterWatermarks {
             union {
-                BitField<0, 16, u32> low;
-                BitField<16, 16, u32> high;
+                BitField<0, 16, uint32_t> low;
+                BitField<16, 16, uint32_t> high;
             };
         };
 
-        enum class InvalidateCacheLines : u32 {
+        enum class InvalidateCacheLines : uint32_t {
             All = 0,
             One = 1,
         };
@@ -1736,35 +1737,35 @@ public:
         struct InvalidateTextureDataCacheNoWfi {
             union {
                 BitField<0, 1, InvalidateCacheLines> lines;
-                BitField<4, 22, u32> tag;
+                BitField<4, 22, uint32_t> tag;
             };
         };
 
         struct ZCullRegionEnable {
             union {
-                BitField<0, 1, u32> enable_z;
-                BitField<4, 1, u32> enable_stencil;
-                BitField<1, 1, u32> rect_clear;
-                BitField<2, 1, u32> use_rt_array_index;
-                BitField<5, 16, u32> rt_array_index;
-                BitField<3, 1, u32> make_conservative;
+                BitField<0, 1, uint32_t> enable_z;
+                BitField<4, 1, uint32_t> enable_stencil;
+                BitField<1, 1, uint32_t> rect_clear;
+                BitField<2, 1, uint32_t> use_rt_array_index;
+                BitField<5, 16, uint32_t> rt_array_index;
+                BitField<3, 1, uint32_t> make_conservative;
             };
         };
 
-        enum class FillMode : u32 {
+        enum class FillMode : uint32_t {
             Point = 1,
             Wireframe = 2,
             Solid = 3,
         };
 
-        enum class ShadeMode : u32 {
+        enum class ShadeMode : uint32_t {
             Flat = 0x1,
             Gouraud = 0x2,
             GL_Flat = 0x1D00,
             GL_Smooth = 0x1D01,
         };
 
-        enum class AlphaToCoverageDither : u32 {
+        enum class AlphaToCoverageDither : uint32_t {
             Footprint_1x1 = 0,
             Footprint_2x2 = 1,
             Footprint_1x1_Virtual = 2,
@@ -1772,32 +1773,32 @@ public:
 
         struct InlineIndex4x8 {
             union {
-                BitField<0, 30, u32> count;
-                BitField<30, 2, u32> start;
+                BitField<0, 30, uint32_t> count;
+                BitField<30, 2, uint32_t> start;
             };
             union {
-                BitField<0, 8, u32> index0;
-                BitField<8, 8, u32> index1;
-                BitField<16, 8, u32> index2;
-                BitField<24, 8, u32> index3;
+                BitField<0, 8, uint32_t> index0;
+                BitField<8, 8, uint32_t> index1;
+                BitField<16, 8, uint32_t> index2;
+                BitField<24, 8, uint32_t> index3;
             };
         };
 
-        enum class D3DCullMode : u32 {
+        enum class D3DCullMode : uint32_t {
             None = 0,
             CW = 1,
             CCW = 2,
         };
 
         struct BlendColor {
-            f32 r;
-            f32 g;
-            f32 b;
-            f32 a;
+            float r;
+            float g;
+            float b;
+            float a;
         };
 
         struct StencilOp {
-            enum class Op : u32 {
+            enum class Op : uint32_t {
                 Keep_D3D = 1,
                 Zero_D3D = 2,
                 Replace_D3D = 3,
@@ -1825,27 +1826,27 @@ public:
 
         struct PsSaturate {
             // Opposite of DepthMode
-            enum class Depth : u32 {
+            enum class Depth : uint32_t {
                 ZeroToOne = 0,
                 MinusOneToOne = 1,
             };
 
             union {
-                BitField<0, 1, u32> output0_enable;
+                BitField<0, 1, uint32_t> output0_enable;
                 BitField<1, 1, Depth> output0_range;
-                BitField<4, 1, u32> output1_enable;
+                BitField<4, 1, uint32_t> output1_enable;
                 BitField<5, 1, Depth> output1_range;
-                BitField<8, 1, u32> output2_enable;
+                BitField<8, 1, uint32_t> output2_enable;
                 BitField<9, 1, Depth> output2_range;
-                BitField<12, 1, u32> output3_enable;
+                BitField<12, 1, uint32_t> output3_enable;
                 BitField<13, 1, Depth> output3_range;
-                BitField<16, 1, u32> output4_enable;
+                BitField<16, 1, uint32_t> output4_enable;
                 BitField<17, 1, Depth> output4_range;
-                BitField<20, 1, u32> output5_enable;
+                BitField<20, 1, uint32_t> output5_enable;
                 BitField<21, 1, Depth> output5_range;
-                BitField<24, 1, u32> output6_enable;
+                BitField<24, 1, uint32_t> output6_enable;
                 BitField<25, 1, Depth> output6_range;
-                BitField<28, 1, u32> output7_enable;
+                BitField<28, 1, uint32_t> output7_enable;
                 BitField<29, 1, Depth> output7_range;
             };
 
@@ -1856,20 +1857,20 @@ public:
         };
 
         struct WindowOrigin {
-            enum class Mode : u32 {
+            enum class Mode : uint32_t {
                 UpperLeft = 0,
                 LowerLeft = 1,
             };
             union {
                 BitField<0, 1, Mode> mode;
-                BitField<4, 1, u32> flip_y;
+                BitField<4, 1, uint32_t> flip_y;
             };
         };
 
         struct IteratedBlendConstants {
-            u32 r;
-            u32 g;
-            u32 b;
+            uint32_t r;
+            uint32_t g;
+            uint32_t b;
             INSERT_PADDING_BYTES_NOINIT(0x4);
         };
         static_assert(sizeof(IteratedBlendConstants) == 0x10);
@@ -1877,15 +1878,15 @@ public:
         struct UserClip {
             struct Enable {
                 union {
-                    u32 raw;
-                    BitField<0, 1, u32> plane0;
-                    BitField<1, 1, u32> plane1;
-                    BitField<2, 1, u32> plane2;
-                    BitField<3, 1, u32> plane3;
-                    BitField<4, 1, u32> plane4;
-                    BitField<5, 1, u32> plane5;
-                    BitField<6, 1, u32> plane6;
-                    BitField<7, 1, u32> plane7;
+                    uint32_t raw;
+                    BitField<0, 1, uint32_t> plane0;
+                    BitField<1, 1, uint32_t> plane1;
+                    BitField<2, 1, uint32_t> plane2;
+                    BitField<3, 1, uint32_t> plane3;
+                    BitField<4, 1, uint32_t> plane4;
+                    BitField<5, 1, uint32_t> plane5;
+                    BitField<6, 1, uint32_t> plane6;
+                    BitField<7, 1, uint32_t> plane7;
                 };
 
                 bool AnyEnabled() const {
@@ -1895,13 +1896,13 @@ public:
             };
 
             struct Op {
-                enum class ClipOrCull : u32 {
+                enum class ClipOrCull : uint32_t {
                     Clip = 0,
                     Cull = 1,
                 };
 
                 union {
-                    u32 raw;
+                    uint32_t raw;
                     BitField<0, 1, ClipOrCull> plane0;
                     BitField<4, 1, ClipOrCull> plane1;
                     BitField<8, 1, ClipOrCull> plane2;
@@ -1916,19 +1917,19 @@ public:
 
         struct AntiAliasAlphaControl {
             union {
-                BitField<0, 1, u32> alpha_to_coverage;
-                BitField<4, 1, u32> alpha_to_one;
+                BitField<0, 1, uint32_t> alpha_to_coverage;
+                BitField<4, 1, uint32_t> alpha_to_one;
             };
         };
 
         struct RenderEnable {
-            enum class Override : u32 {
+            enum class Override : uint32_t {
                 UseRenderEnable = 0,
                 AlwaysRender = 1,
                 NeverRender = 2,
             };
 
-            enum class Mode : u32 {
+            enum class Mode : uint32_t {
                 False = 0,
                 True = 1,
                 Conditional = 2,
@@ -1936,8 +1937,8 @@ public:
                 IfNotEqual = 4,
             };
 
-            u32 address_high;
-            u32 address_low;
+            uint32_t address_high;
+            uint32_t address_low;
             Mode mode;
 
             GPUVAddr Address() const {
@@ -1946,9 +1947,9 @@ public:
         };
 
         struct TexSampler {
-            u32 address_high;
-            u32 address_low;
-            u32 limit;
+            uint32_t address_high;
+            uint32_t address_low;
+            uint32_t limit;
 
             GPUVAddr Address() const {
                 return (GPUVAddr{address_high} << 32) | GPUVAddr{address_low};
@@ -1956,16 +1957,16 @@ public:
         };
 
         struct TexHeader {
-            u32 address_high;
-            u32 address_low;
-            u32 limit;
+            uint32_t address_high;
+            uint32_t address_low;
+            uint32_t limit;
 
             GPUVAddr Address() const {
                 return (GPUVAddr{address_high} << 32) | GPUVAddr{address_low};
             }
         };
 
-        enum class ZCullRegionFormat : u32 {
+        enum class ZCullRegionFormat : uint32_t {
             Z_4x4 = 0,
             ZS_4x4 = 1,
             Z_4x2 = 2,
@@ -1988,25 +1989,25 @@ public:
             };
 
             union {
-                BitField<0, 16, u32> layer;
-                BitField<16, 1, u32> control;
+                BitField<0, 16, uint32_t> layer;
+                BitField<16, 1, uint32_t> control;
             };
         };
 
         struct InlineIndex2x16 {
             union {
-                BitField<0, 31, u32> count;
-                BitField<31, 1, u32> start_odd;
+                BitField<0, 31, uint32_t> count;
+                BitField<31, 1, uint32_t> start_odd;
             };
             union {
-                BitField<0, 16, u32> even;
-                BitField<16, 16, u32> odd;
+                BitField<0, 16, uint32_t> even;
+                BitField<16, 16, uint32_t> odd;
             };
         };
 
         struct VertexGlobalBaseOffset {
-            u32 address_high;
-            u32 address_low;
+            uint32_t address_high;
+            uint32_t address_low;
 
             GPUVAddr Address() const {
                 return (GPUVAddr{address_high} << 32) | GPUVAddr{address_low};
@@ -2014,21 +2015,21 @@ public:
         };
 
         struct ZCullRegionPixelOffset {
-            u32 width;
-            u32 height;
+            uint32_t width;
+            uint32_t height;
         };
 
         struct PointSprite {
-            enum class RMode : u32 {
+            enum class RMode : uint32_t {
                 Zero = 0,
                 FromR = 1,
                 FromS = 2,
             };
-            enum class Origin : u32 {
+            enum class Origin : uint32_t {
                 Bottom = 0,
                 Top = 1,
             };
-            enum class Texture : u32 {
+            enum class Texture : uint32_t {
                 Passthrough = 0,
                 Generate = 1,
             };
@@ -2050,8 +2051,8 @@ public:
         };
 
         struct ProgramRegion {
-            u32 address_high;
-            u32 address_low;
+            uint32_t address_high;
+            uint32_t address_low;
 
             GPUVAddr Address() const {
                 return (GPUVAddr{address_high} << 32) | GPUVAddr{address_low};
@@ -2059,27 +2060,27 @@ public:
         };
 
         struct DefaultAttributes {
-            enum class Diffuse : u32 {
+            enum class Diffuse : uint32_t {
                 Vector_0001 = 0,
                 Vector_1111 = 1,
             };
-            enum class Specular : u32 {
+            enum class Specular : uint32_t {
                 Vector_0000 = 0,
                 Vector_0001 = 1,
             };
-            enum class Vector : u32 {
+            enum class Vector : uint32_t {
                 Vector_0000 = 0,
                 Vector_0001 = 1,
             };
-            enum class FixedFncTexture : u32 {
+            enum class FixedFncTexture : uint32_t {
                 Vector_0000 = 0,
                 Vector_0001 = 1,
             };
-            enum class DX9Color0 : u32 {
+            enum class DX9Color0 : uint32_t {
                 Vector_0000 = 0,
                 Vector_1111 = 1,
             };
-            enum class DX9Color1To15 : u32 {
+            enum class DX9Color1To15 : uint32_t {
                 Vector_0000 = 0,
                 Vector_0001 = 1,
             };
@@ -2095,25 +2096,25 @@ public:
         };
 
         struct Draw {
-            enum class PrimitiveId : u32 {
+            enum class PrimitiveId : uint32_t {
                 First = 0,
                 Unchanged = 1,
             };
-            enum class InstanceId : u32 {
+            enum class InstanceId : uint32_t {
                 First = 0,
                 Subsequent = 1,
                 Unchanged = 2,
             };
-            enum class SplitMode : u32 {
+            enum class SplitMode : uint32_t {
                 NormalBeginNormal = 0,
                 NormalBeginOpen = 1,
                 OpenBeginOpen = 2,
                 OpenBeginNormal = 3,
             };
 
-            u32 end;
+            uint32_t end;
             union {
-                u32 begin;
+                uint32_t begin;
                 BitField<0, 16, PrimitiveTopology> topology;
                 BitField<24, 1, PrimitiveId> primitive_id;
                 BitField<26, 2, InstanceId> instance_id;
@@ -2123,42 +2124,42 @@ public:
 
         struct VertexIdCopy {
             union {
-                BitField<0, 1, u32> enable;
-                BitField<4, 8, u32> attribute_slot;
+                BitField<0, 1, uint32_t> enable;
+                BitField<4, 8, uint32_t> attribute_slot;
             };
         };
 
         struct ShaderBasedCull {
             union {
-                BitField<1, 1, u32> batch_cull_enable;
-                BitField<0, 1, u32> before_fetch_enable;
+                BitField<1, 1, uint32_t> batch_cull_enable;
+                BitField<0, 1, uint32_t> before_fetch_enable;
             };
         };
 
         struct ClassVersion {
             union {
-                BitField<0, 16, u32> current;
-                BitField<16, 16, u32> oldest_supported;
+                BitField<0, 16, uint32_t> current;
+                BitField<16, 16, uint32_t> oldest_supported;
             };
         };
 
         struct PrimitiveRestart {
-            u32 enabled;
-            u32 index;
+            uint32_t enabled;
+            uint32_t index;
         };
 
         struct OutputVertexId {
             union {
-                BitField<12, 1, u32> uses_array_start;
+                BitField<12, 1, uint32_t> uses_array_start;
             };
         };
 
-        enum class PointCenterMode : u32 {
+        enum class PointCenterMode : uint32_t {
             GL = 0,
             D3D = 1,
         };
 
-        enum class LineSmoothParams : u32 {
+        enum class LineSmoothParams : uint32_t {
             Falloff_1_00 = 0,
             Falloff_1_33 = 1,
             Falloff_1_66 = 2,
@@ -2166,35 +2167,35 @@ public:
 
         struct LineSmoothEdgeTable {
             union {
-                BitField<0, 8, u32> v0;
-                BitField<8, 8, u32> v1;
-                BitField<16, 8, u32> v2;
-                BitField<24, 8, u32> v3;
+                BitField<0, 8, uint32_t> v0;
+                BitField<8, 8, uint32_t> v1;
+                BitField<16, 8, uint32_t> v2;
+                BitField<24, 8, uint32_t> v3;
             };
         };
 
         struct LineStippleParams {
             union {
-                BitField<0, 8, u32> factor;
-                BitField<8, 16, u32> pattern;
+                BitField<0, 8, uint32_t> factor;
+                BitField<8, 16, uint32_t> pattern;
             };
         };
 
-        enum class ProvokingVertex : u32 {
+        enum class ProvokingVertex : uint32_t {
             First = 0,
             Last = 1,
         };
 
         struct ShaderControl {
-            enum class Partial : u32 {
+            enum class Partial : uint32_t {
                 Zero = 0,
                 Infinity = 1,
             };
-            enum class FP32NanBehavior : u32 {
+            enum class FP32NanBehavior : uint32_t {
                 Legacy = 0,
                 FP64Compatible = 1,
             };
-            enum class FP32F2INanBehavior : u32 {
+            enum class FP32F2INanBehavior : uint32_t {
                 PassZero = 0,
                 PassIndefinite = 1,
             };
@@ -2208,33 +2209,33 @@ public:
 
         struct SphVersion {
             union {
-                BitField<0, 16, u32> current;
-                BitField<16, 16, u32> oldest_supported;
+                BitField<0, 16, uint32_t> current;
+                BitField<16, 16, uint32_t> oldest_supported;
             };
         };
 
         struct AlphaToCoverageOverride {
             union {
-                BitField<0, 1, u32> qualify_by_anti_alias_enable;
-                BitField<1, 1, u32> qualify_by_ps_sample_mask_enable;
+                BitField<0, 1, uint32_t> qualify_by_anti_alias_enable;
+                BitField<1, 1, uint32_t> qualify_by_ps_sample_mask_enable;
             };
         };
 
         struct AamVersion {
             union {
-                BitField<0, 16, u32> current;
-                BitField<16, 16, u32> oldest_supported;
+                BitField<0, 16, uint32_t> current;
+                BitField<16, 16, uint32_t> oldest_supported;
             };
         };
 
         struct IndexBuffer {
-            u32 start_addr_high;
-            u32 start_addr_low;
-            u32 limit_addr_high;
-            u32 limit_addr_low;
+            uint32_t start_addr_high;
+            uint32_t start_addr_low;
+            uint32_t limit_addr_high;
+            uint32_t limit_addr_low;
             IndexFormat format;
-            u32 first;
-            u32 count;
+            uint32_t first;
+            uint32_t count;
 
             unsigned FormatSizeInBytes() const {
                 switch (format) {
@@ -2265,15 +2266,15 @@ public:
 
         struct IndexBufferSmall {
             union {
-                u32 raw;
-                BitField<0, 16, u32> first;
-                BitField<16, 12, u32> count;
+                uint32_t raw;
+                BitField<0, 16, uint32_t> first;
+                BitField<16, 12, uint32_t> count;
                 BitField<28, 4, PrimitiveTopology> topology;
             };
         };
 
         struct VertexStreamInstances {
-            std::array<u32, NumVertexArrays> is_instanced;
+            std::array<uint32_t, NumVertexArrays> is_instanced;
 
             /// Returns whether the vertex array specified by index is supposed to be
             /// accessed per instance or not.
@@ -2284,17 +2285,17 @@ public:
 
         struct AttributePointSize {
             union {
-                BitField<0, 1, u32> enabled;
-                BitField<4, 8, u32> slot;
+                BitField<0, 1, uint32_t> enabled;
+                BitField<4, 8, uint32_t> slot;
             };
         };
 
         struct ViewportClipControl {
-            enum class GeometryGuardband : u32 {
+            enum class GeometryGuardband : uint32_t {
                 Scale256 = 0,
                 Scale1 = 1,
             };
-            enum class GeometryClip : u32 {
+            enum class GeometryClip : uint32_t {
                 WZero = 0,
                 Passthrough = 1,
                 FrustumXY = 2,
@@ -2303,55 +2304,55 @@ public:
                 FrustumZ = 5,
                 WZeroTriFillOrClip = 6,
             };
-            enum class GeometryGuardbandZ : u32 {
+            enum class GeometryGuardbandZ : uint32_t {
                 SameAsXY = 0,
                 Scale256 = 1,
                 Scale1 = 2,
             };
 
             union {
-                BitField<0, 1, u32> depth_0_to_1;
-                BitField<3, 1, u32> pixel_min_z;
-                BitField<4, 1, u32> pixel_max_z;
+                BitField<0, 1, uint32_t> depth_0_to_1;
+                BitField<3, 1, uint32_t> pixel_min_z;
+                BitField<4, 1, uint32_t> pixel_max_z;
                 BitField<7, 1, GeometryGuardband> geometry_guardband;
                 BitField<11, 3, GeometryClip> geometry_clip;
                 BitField<1, 2, GeometryGuardbandZ> geometry_guardband_z;
             };
         };
 
-        enum class PrimitiveTopologyControl : u32 {
+        enum class PrimitiveTopologyControl : uint32_t {
             UseInBeginMethods = 0,
             UseSeparateState = 1,
         };
 
         struct WindowClip {
-            enum class Type : u32 {
+            enum class Type : uint32_t {
                 Inclusive = 0,
                 Exclusive = 1,
                 ClipAll = 2,
             };
 
-            u32 enable;
+            uint32_t enable;
             Type type;
         };
 
-        enum class InvalidateZCull : u32 {
+        enum class InvalidateZCull : uint32_t {
             Invalidate = 0,
         };
 
         struct ZCull {
             union {
-                BitField<0, 1, u32> z_enable;
-                BitField<1, 1, u32> stencil_enable;
+                BitField<0, 1, uint32_t> z_enable;
+                BitField<1, 1, uint32_t> stencil_enable;
             };
             union {
-                BitField<0, 1, u32> z_min_enbounded;
-                BitField<1, 1, u32> z_max_unbounded;
+                BitField<0, 1, uint32_t> z_min_enbounded;
+                BitField<1, 1, uint32_t> z_max_unbounded;
             };
         };
 
         struct LogicOp {
-            enum class Op : u32 {
+            enum class Op : uint32_t {
                 Clear = 0x1500,
                 And = 0x1501,
                 AndReverse = 0x1502,
@@ -2370,52 +2371,52 @@ public:
                 Set = 0x150F,
             };
 
-            u32 enable;
+            uint32_t enable;
             Op op;
         };
 
         struct ClearSurface {
             union {
-                u32 raw;
-                BitField<0, 1, u32> Z;
-                BitField<1, 1, u32> S;
-                BitField<2, 1, u32> R;
-                BitField<3, 1, u32> G;
-                BitField<4, 1, u32> B;
-                BitField<5, 1, u32> A;
-                BitField<6, 4, u32> RT;
-                BitField<10, 16, u32> layer;
+                uint32_t raw;
+                BitField<0, 1, uint32_t> Z;
+                BitField<1, 1, uint32_t> S;
+                BitField<2, 1, uint32_t> R;
+                BitField<3, 1, uint32_t> G;
+                BitField<4, 1, uint32_t> B;
+                BitField<5, 1, uint32_t> A;
+                BitField<6, 4, uint32_t> RT;
+                BitField<10, 16, uint32_t> layer;
             };
         };
 
         struct ReportSemaphore {
             struct Compare {
-                u32 initial_sequence;
-                u32 initial_mode;
-                u32 unknown1;
-                u32 unknown2;
-                u32 current_sequence;
-                u32 current_mode;
+                uint32_t initial_sequence;
+                uint32_t initial_mode;
+                uint32_t unknown1;
+                uint32_t unknown2;
+                uint32_t current_sequence;
+                uint32_t current_mode;
             };
 
-            enum class Operation : u32 {
+            enum class Operation : uint32_t {
                 Release = 0,
                 Acquire = 1,
                 ReportOnly = 2,
                 Trap = 3,
             };
 
-            enum class Release : u32 {
+            enum class Release : uint32_t {
                 AfterAllPrecedingReads = 0,
                 AfterAllPrecedingWrites = 1,
             };
 
-            enum class Acquire : u32 {
+            enum class Acquire : uint32_t {
                 BeforeAnyFollowingWrites = 0,
                 BeforeAnyFollowingReads = 1,
             };
 
-            enum class Location : u32 {
+            enum class Location : uint32_t {
                 None = 0,
                 VertexFetch = 1,
                 VertexShader = 2,
@@ -2430,12 +2431,12 @@ public:
                 All = 15,
             };
 
-            enum class Comparison : u32 {
+            enum class Comparison : uint32_t {
                 NotEqual = 0,
                 GreaterOrEqual = 1,
             };
 
-            enum class Report : u32 {
+            enum class Report : uint32_t {
                 Payload = 0, // "None" in docs, but confirmed via hardware to return the payload
                 VerticesGenerated = 1,
                 ZPassPixelCount = 2,
@@ -2466,25 +2467,25 @@ public:
                 TessellationShaderPrimitivesGenerated = 31,
             };
 
-            u32 address_high;
-            u32 address_low;
-            u32 payload;
+            uint32_t address_high;
+            uint32_t address_low;
+            uint32_t payload;
             union {
-                u32 raw;
+                uint32_t raw;
                 BitField<0, 2, Operation> operation;
                 BitField<4, 1, Release> release;
                 BitField<8, 1, Acquire> acquire;
                 BitField<12, 4, Location> location;
                 BitField<16, 1, Comparison> comparison;
-                BitField<20, 1, u32> awaken_enable;
+                BitField<20, 1, uint32_t> awaken_enable;
                 BitField<23, 5, Report> report;
-                BitField<28, 1, u32> short_query;
-                BitField<5, 3, u32> sub_report;
-                BitField<21, 1, u32> dword_number;
-                BitField<2, 1, u32> disable_flush;
-                BitField<3, 1, u32> reduction_enable;
+                BitField<28, 1, uint32_t> short_query;
+                BitField<5, 3, uint32_t> sub_report;
+                BitField<21, 1, uint32_t> dword_number;
+                BitField<2, 1, uint32_t> disable_flush;
+                BitField<3, 1, uint32_t> reduction_enable;
                 BitField<9, 3, ReductionOp> reduction_op;
-                BitField<17, 2, u32> format_signed;
+                BitField<17, 2, uint32_t> format_signed;
             } query;
 
             GPUVAddr Address() const {
@@ -2494,12 +2495,12 @@ public:
 
         struct VertexStream {
             union {
-                BitField<0, 12, u32> stride;
-                BitField<12, 1, u32> enable;
+                BitField<0, 12, uint32_t> stride;
+                BitField<12, 1, uint32_t> enable;
             };
-            u32 address_high;
-            u32 address_low;
-            u32 frequency;
+            uint32_t address_high;
+            uint32_t address_low;
+            uint32_t frequency;
 
             GPUVAddr Address() const {
                 return (GPUVAddr{address_high} << 32) | GPUVAddr{address_low};
@@ -2512,8 +2513,8 @@ public:
         static_assert(sizeof(VertexStream) == 0x10);
 
         struct VertexStreamLimit {
-            u32 address_high;
-            u32 address_low;
+            uint32_t address_high;
+            uint32_t address_low;
 
             GPUVAddr Address() const {
                 return (GPUVAddr{address_high} << 32) | GPUVAddr{address_low};
@@ -2521,7 +2522,7 @@ public:
         };
         static_assert(sizeof(VertexStreamLimit) == 0x8);
 
-        enum class ShaderType : u32 {
+        enum class ShaderType : uint32_t {
             VertexA = 0,
             VertexB = 1,
             TessellationInit = 2,
@@ -2532,14 +2533,14 @@ public:
 
         struct Pipeline {
             union {
-                BitField<0, 1, u32> enable;
+                BitField<0, 1, uint32_t> enable;
                 BitField<4, 4, ShaderType> program;
             };
-            u32 offset;
-            u32 reservedA;
-            u32 register_count;
-            u32 binding_group;
-            std::array<u32, 4> reserved;
+            uint32_t offset;
+            uint32_t reservedA;
+            uint32_t register_count;
+            uint32_t binding_group;
+            std::array<uint32_t, 4> reserved;
             INSERT_PADDING_BYTES_NOINIT(0x1C);
         };
         static_assert(sizeof(Pipeline) == 0x40);
@@ -2557,11 +2558,11 @@ public:
         }
 
         struct ConstantBuffer {
-            u32 size;
-            u32 address_high;
-            u32 address_low;
-            u32 offset;
-            std::array<u32, NumCBData> buffer;
+            uint32_t size;
+            uint32_t address_high;
+            uint32_t address_low;
+            uint32_t offset;
+            std::array<uint32_t, NumCBData> buffer;
 
             GPUVAddr Address() const {
                 return (GPUVAddr{address_high} << 32) | GPUVAddr{address_low};
@@ -2569,11 +2570,11 @@ public:
         };
 
         struct BindGroup {
-            std::array<u32, 4> reserved;
+            std::array<uint32_t, 4> reserved;
             union {
-                u32 raw_config;
-                BitField<0, 1, u32> valid;
-                BitField<4, 5, u32> shader_slot;
+                uint32_t raw_config;
+                BitField<0, 1, uint32_t> valid;
+                BitField<4, 5, uint32_t> shader_slot;
             };
             INSERT_PADDING_BYTES_NOINIT(0xC);
         };
@@ -2581,49 +2582,49 @@ public:
 
         struct StreamOutLayout {
             union {
-                BitField<0, 8, u32> attribute0;
-                BitField<8, 8, u32> attribute1;
-                BitField<16, 8, u32> attribute2;
-                BitField<24, 8, u32> attribute3;
+                BitField<0, 8, uint32_t> attribute0;
+                BitField<8, 8, uint32_t> attribute1;
+                BitField<16, 8, uint32_t> attribute2;
+                BitField<24, 8, uint32_t> attribute3;
             };
         };
 
         struct ShaderPerformance {
             struct ControlA {
                 union {
-                    BitField<0, 2, u32> event0;
-                    BitField<2, 3, u32> bit0;
-                    BitField<5, 2, u32> event1;
-                    BitField<7, 3, u32> bit1;
-                    BitField<10, 2, u32> event2;
-                    BitField<12, 3, u32> bit2;
-                    BitField<15, 2, u32> event3;
-                    BitField<17, 3, u32> bit3;
-                    BitField<20, 2, u32> event4;
-                    BitField<22, 3, u32> bit4;
-                    BitField<25, 2, u32> event5;
-                    BitField<27, 3, u32> bit5;
-                    BitField<30, 2, u32> spare;
+                    BitField<0, 2, uint32_t> event0;
+                    BitField<2, 3, uint32_t> bit0;
+                    BitField<5, 2, uint32_t> event1;
+                    BitField<7, 3, uint32_t> bit1;
+                    BitField<10, 2, uint32_t> event2;
+                    BitField<12, 3, uint32_t> bit2;
+                    BitField<15, 2, uint32_t> event3;
+                    BitField<17, 3, uint32_t> bit3;
+                    BitField<20, 2, uint32_t> event4;
+                    BitField<22, 3, uint32_t> bit4;
+                    BitField<25, 2, uint32_t> event5;
+                    BitField<27, 3, uint32_t> bit5;
+                    BitField<30, 2, uint32_t> spare;
                 };
             };
 
             struct ControlB {
                 union {
-                    BitField<0, 1, u32> edge;
-                    BitField<1, 2, u32> mode;
-                    BitField<3, 1, u32> windowed;
-                    BitField<4, 16, u32> func;
+                    BitField<0, 1, uint32_t> edge;
+                    BitField<1, 2, uint32_t> mode;
+                    BitField<3, 1, uint32_t> windowed;
+                    BitField<4, 16, uint32_t> func;
                 };
             };
 
-            std::array<u32, 8> values_upper;
-            std::array<u32, 8> values;
-            std::array<u32, 8> events;
+            std::array<uint32_t, 8> values_upper;
+            std::array<uint32_t, 8> values;
+            std::array<uint32_t, 8> events;
             std::array<ControlA, 8> control_a;
             std::array<ControlB, 8> control_b;
-            u32 trap_control_mask;
-            u32 start_shader_mask;
-            u32 stop_shader_mask;
+            uint32_t trap_control_mask;
+            uint32_t start_shader_mask;
+            uint32_t stop_shader_mask;
         };
 
         // clang-format off
@@ -2631,73 +2632,73 @@ public:
             struct {
                 ID object_id;                                                          ///< 0x0000
                 INSERT_PADDING_BYTES_NOINIT(0xFC);
-                u32 nop;                                                               ///< 0x0100
+                uint32_t nop;                                                               ///< 0x0100
                 Notify notify;                                                         ///< 0x0104
-                u32 wait_for_idle;                                                     ///< 0x0110
+                uint32_t wait_for_idle;                                                     ///< 0x0110
                 LoadMME load_mme;                                                      ///< 0x0114
                 ShadowRamControl shadow_ram_control;                                   ///< 0x0124
                 PeerSemaphore peer;                                                    ///< 0x0128
                 GlobalRender global_render;                                            ///< 0x0130
-                u32 go_idle;                                                           ///< 0x013C
-                u32 trigger;                                                           ///< 0x0140
-                u32 trigger_wfi;                                                       ///< 0x0144
+                uint32_t go_idle;                                                           ///< 0x013C
+                uint32_t trigger;                                                           ///< 0x0140
+                uint32_t trigger_wfi;                                                       ///< 0x0144
                 INSERT_PADDING_BYTES_NOINIT(0x8);
-                u32 instrumentation_method_header;                                     ///< 0x0150
-                u32 instrumentation_method_data;                                       ///< 0x0154
+                uint32_t instrumentation_method_header;                                     ///< 0x0150
+                uint32_t instrumentation_method_data;                                       ///< 0x0154
                 INSERT_PADDING_BYTES_NOINIT(0x28);
                 Upload::Registers upload;                                              ///< 0x0180
                 LaunchDMA launch_dma;                                                  ///< 0x01B0
-                u32 inline_data;                                                       ///< 0x01B4
+                uint32_t inline_data;                                                       ///< 0x01B4
                 INSERT_PADDING_BYTES_NOINIT(0x24);
                 I2M i2m;                                                               ///< 0x01DC
-                u32 run_ds_now;                                                        ///< 0x0200
+                uint32_t run_ds_now;                                                        ///< 0x0200
                 OpportunisticEarlyZ opportunistic_early_z;                             ///< 0x0204
                 INSERT_PADDING_BYTES_NOINIT(0x4);
-                u32 aliased_line_width_enabled;                                        ///< 0x020C
-                u32 mandated_early_z;                                                  ///< 0x0210
+                uint32_t aliased_line_width_enabled;                                        ///< 0x020C
+                uint32_t mandated_early_z;                                                  ///< 0x0210
                 GeometryShaderDmFifo gs_dm_fifo;                                       ///< 0x0214
                 L2CacheControl l2_cache_control;                                       ///< 0x0218
                 InvalidateShaderCache invalidate_shader_cache;                         ///< 0x021C
                 INSERT_PADDING_BYTES_NOINIT(0xA8);
                 SyncInfo sync_info;                                                    ///< 0x02C8
                 INSERT_PADDING_BYTES_NOINIT(0x4);
-                u32 prim_circular_buffer_throttle;                                     ///< 0x02D0
-                u32 flush_invalidate_rop_mini_cache;                                   ///< 0x02D4
+                uint32_t prim_circular_buffer_throttle;                                     ///< 0x02D0
+                uint32_t flush_invalidate_rop_mini_cache;                                   ///< 0x02D4
                 SurfaceClipBlockId surface_clip_block_id;                              ///< 0x02D8
-                u32 alpha_circular_buffer_size;                                        ///< 0x02DC
+                uint32_t alpha_circular_buffer_size;                                        ///< 0x02DC
                 DecompressSurface decompress_surface;                                  ///< 0x02E0
                 ZCullRopBypass zcull_rop_bypass;                                       ///< 0x02E4
                 ZCullSubregion zcull_subregion;                                        ///< 0x02E8
                 RasterBoundingBox raster_bounding_box;                                 ///< 0x02EC
-                u32 peer_semaphore_release;                                            ///< 0x02F0
-                u32 iterated_blend_optimization;                                       ///< 0x02F4
+                uint32_t peer_semaphore_release;                                            ///< 0x02F0
+                uint32_t iterated_blend_optimization;                                       ///< 0x02F4
                 ZCullSubregionAllocation zcull_subregion_allocation;                   ///< 0x02F8
                 ZCullSubregionAlgorithm zcull_subregion_algorithm;                     ///< 0x02FC
                 PixelShaderOutputSampleMaskUsage ps_output_sample_mask_usage;          ///< 0x0300
-                u32 draw_zero_index;                                                   ///< 0x0304
+                uint32_t draw_zero_index;                                                   ///< 0x0304
                 L1Configuration l1_configuration;                                      ///< 0x0308
-                u32 render_enable_control_load_const_buffer;                           ///< 0x030C
+                uint32_t render_enable_control_load_const_buffer;                           ///< 0x030C
                 SPAVersion spa_version;                                                ///< 0x0310
-                u32 ieee_clean_update;                                                 ///< 0x0314
+                uint32_t ieee_clean_update;                                                 ///< 0x0314
                 SnapGrid snap_grid;                                                    ///< 0x0318
                 Tessellation tessellation;                                             ///< 0x0320
                 SubTilingPerf sub_tiling_perf;                                         ///< 0x0360
                 ZCullSubregionReport zcull_subregion_report;                           ///< 0x036C
                 BalancedPrimitiveWorkload balanced_primitive_workload;                 ///< 0x0374
-                u32 max_patches_per_batch;                                             ///< 0x0378
-                u32 rasterize_enable;                                                  ///< 0x037C
+                uint32_t max_patches_per_batch;                                             ///< 0x0378
+                uint32_t rasterize_enable;                                                  ///< 0x037C
                 TransformFeedback transform_feedback;                                  ///< 0x0380
-                u32 raster_input;                                                      ///< 0x0740
-                u32 transform_feedback_enabled;                                        ///< 0x0744
-                u32 primitive_restart_topology_change_enable;                          ///< 0x0748
-                u32 alpha_fraction;                                                    ///< 0x074C
+                uint32_t raster_input;                                                      ///< 0x0740
+                uint32_t transform_feedback_enabled;                                        ///< 0x0744
+                uint32_t primitive_restart_topology_change_enable;                          ///< 0x0748
+                uint32_t alpha_fraction;                                                    ///< 0x074C
                 INSERT_PADDING_BYTES_NOINIT(0x4);
                 HybridAntiAliasControl hybrid_aa_control;                              ///< 0x0754
                 INSERT_PADDING_BYTES_NOINIT(0x24);
                 ShaderLocalMemory shader_local_memory;                                 ///< 0x077C
-                u32 color_zero_bandwidth_clear;                                        ///< 0x07A4
-                u32 z_zero_bandwidth_clear;                                            ///< 0x07A8
-                u32 isbe_save_restore_program_offset;                                  ///< 0x07AC
+                uint32_t color_zero_bandwidth_clear;                                        ///< 0x07A4
+                uint32_t z_zero_bandwidth_clear;                                            ///< 0x07A8
+                uint32_t isbe_save_restore_program_offset;                                  ///< 0x07AC
                 INSERT_PADDING_BYTES_NOINIT(0x10);
                 ZCullRegion zcull_region;                                              ///< 0x07C0
                 ZetaReadOnly zeta_read_only;                                           ///< 0x07F8
@@ -2707,126 +2708,126 @@ public:
                 std::array<Viewport, NumViewports> viewports;                          ///< 0x0C00
                 std::array<Window, 8> windows;                                         ///< 0x0D00
                 std::array<ClipIdExtent, 4> clip_id_extent;                            ///< 0x0D40
-                u32 max_geometry_instances_per_task;                                   ///< 0x0D60
+                uint32_t max_geometry_instances_per_task;                                   ///< 0x0D60
                 VisibleCallLimit visible_call_limit;                                   ///< 0x0D64
                 StatisticsCounter statistics_count;                                    ///< 0x0D68
                 ClearRect clear_rect;                                                  ///< 0x0D6C
                 VertexBuffer vertex_buffer;                                            ///< 0x0D74
                 DepthMode depth_mode;                                                  ///< 0x0D7C
-                std::array<f32, 4> clear_color;                                        ///< 0x0D80
-                f32 clear_depth;                                                       ///< 0x0D90
-                u32 shader_cache_icache_prefetch;                                      ///< 0x0D94
-                u32 force_transition_to_beta;                                          ///< 0x0D98
-                u32 reduce_colour_thresholds;                                          ///< 0x0D9C
-                s32 clear_stencil;                                                     ///< 0x0DA0
+                std::array<float, 4> clear_color;                                        ///< 0x0D80
+                float clear_depth;                                                       ///< 0x0D90
+                uint32_t shader_cache_icache_prefetch;                                      ///< 0x0D94
+                uint32_t force_transition_to_beta;                                          ///< 0x0D98
+                uint32_t reduce_colour_thresholds;                                          ///< 0x0D9C
+                int32_t clear_stencil;                                                     ///< 0x0DA0
                 InvalidateShaderCacheNoWFI invalidate_shader_cache_no_wfi;             ///< 0x0DA4
                 ZCullSerialization zcull_serialization;                                ///< 0x0DA8
                 PolygonMode polygon_mode_front;                                        ///< 0x0DAC
                 PolygonMode polygon_mode_back;                                         ///< 0x0DB0
-                u32 polygon_smooth;                                                    ///< 0x0DB4
-                u32 zeta_mark_clean_ieee;                                              ///< 0x0DB8
+                uint32_t polygon_smooth;                                                    ///< 0x0DB4
+                uint32_t zeta_mark_clean_ieee;                                              ///< 0x0DB8
                 ZCullDirFormat zcull_dir_format;                                       ///< 0x0DBC
-                u32 polygon_offset_point_enable;                                       ///< 0x0DC0
-                u32 polygon_offset_line_enable;                                        ///< 0x0DC4
-                u32 polygon_offset_fill_enable;                                        ///< 0x0DC8
-                u32 patch_vertices;                                                    ///< 0x0DCC
+                uint32_t polygon_offset_point_enable;                                       ///< 0x0DC0
+                uint32_t polygon_offset_line_enable;                                        ///< 0x0DC4
+                uint32_t polygon_offset_fill_enable;                                        ///< 0x0DC8
+                uint32_t patch_vertices;                                                    ///< 0x0DCC
                 IteratedBlend iterated_blend;                                          ///< 0x0DD0
                 ZCullCriterion zcull_criteria;                                         ///< 0x0DD8
                 INSERT_PADDING_BYTES_NOINIT(0x4);
-                u32 fragment_barrier;                                                  ///< 0x0DE0
-                u32 sm_timeout;                                                        ///< 0x0DE4
-                u32 primitive_restart_array;                                           ///< 0x0DE8
+                uint32_t fragment_barrier;                                                  ///< 0x0DE0
+                uint32_t sm_timeout;                                                        ///< 0x0DE4
+                uint32_t primitive_restart_array;                                           ///< 0x0DE8
                 INSERT_PADDING_BYTES_NOINIT(0x4);
                 LoadIteratedBlend load_iterated_blend;                                 ///< 0x0DF0
-                u32 window_offset_x;                                                   ///< 0x0DF8
-                u32 window_offset_y;                                                   ///< 0x0DFC
+                uint32_t window_offset_x;                                                   ///< 0x0DF8
+                uint32_t window_offset_y;                                                   ///< 0x0DFC
                 std::array<ScissorTest, NumViewports> scissor_test;                    ///< 0x0E00
                 INSERT_PADDING_BYTES_NOINIT(0x10);
-                u32 select_texture_headers;                                            ///< 0x0F10
+                uint32_t select_texture_headers;                                            ///< 0x0F10
                 VPCPerf vpc_perf;                                                      ///< 0x0F14
-                u32 pm_local_trigger;                                                  ///< 0x0F18
-                u32 post_z_pixel_imask;                                                ///< 0x0F1C
+                uint32_t pm_local_trigger;                                                  ///< 0x0F18
+                uint32_t post_z_pixel_imask;                                                ///< 0x0F1C
                 INSERT_PADDING_BYTES_NOINIT(0x20);
                 ConstantColorRendering const_color_rendering;                          ///< 0x0F40
-                u32 stencil_back_ref;                                                  ///< 0x0F54
-                u32 stencil_back_mask;                                                 ///< 0x0F58
-                u32 stencil_back_func_mask;                                            ///< 0x0F5C
+                uint32_t stencil_back_ref;                                                  ///< 0x0F54
+                uint32_t stencil_back_mask;                                                 ///< 0x0F58
+                uint32_t stencil_back_func_mask;                                            ///< 0x0F5C
                 INSERT_PADDING_BYTES_NOINIT(0x14);
-                u32 invalidate_texture_data_cache;                                     ///< 0x0F74 Assumed - Not in official docs.
+                uint32_t invalidate_texture_data_cache;                                     ///< 0x0F74 Assumed - Not in official docs.
                 INSERT_PADDING_BYTES_NOINIT(0x4);
-                u32 tiled_cache_barrier;                                               ///< 0x0F7C Assumed - Not in official docs.
+                uint32_t tiled_cache_barrier;                                               ///< 0x0F7C Assumed - Not in official docs.
                 INSERT_PADDING_BYTES_NOINIT(0x4);
                 VertexStreamSubstitute vertex_stream_substitute;                       ///< 0x0F84
-                u32 line_mode_clip_generated_edge_do_not_draw;                         ///< 0x0F8C
-                u32 color_mask_common;                                                 ///< 0x0F90
+                uint32_t line_mode_clip_generated_edge_do_not_draw;                         ///< 0x0F8C
+                uint32_t color_mask_common;                                                 ///< 0x0F90
                 INSERT_PADDING_BYTES_NOINIT(0x4);
                 VTGWarpWatermarks vtg_warp_watermarks;                                 ///< 0x0F98
-                f32 depth_bounds[2];                                                   ///< 0x0F9C
+                float depth_bounds[2];                                                   ///< 0x0F9C
                 SampleMask::Target sample_mask_target;                                 ///< 0x0FA4
-                u32 color_target_mrt_enable;                                           ///< 0x0FAC
+                uint32_t color_target_mrt_enable;                                           ///< 0x0FAC
                 NonMultisampledZ non_multisampled_z;                                   ///< 0x0FB0
                 TIRMode tir_mode;                                                      ///< 0x0FB4
                 AntiAliasRaster anti_alias_raster;                                     ///< 0x0FB8
                 SampleMask::Pos sample_mask_pos;                                       ///< 0x0FBC
                 SurfaceClipIDMemory surface_clip_id_memory;                            ///< 0x0FCC
                 TIRModulation tir_modulation;                                          ///< 0x0FD4
-                u32 blend_control_allow_float_pixel_kills;                             ///< 0x0FDC
+                uint32_t blend_control_allow_float_pixel_kills;                             ///< 0x0FDC
                 Zeta zeta;                                                             ///< 0x0FE0
                 SurfaceClip surface_clip;                                              ///< 0x0FF4
-                u32 tiled_cache_treat_heavy_as_light;                                  ///< 0x0FFC
+                uint32_t tiled_cache_treat_heavy_as_light;                                  ///< 0x0FFC
                 L2CacheVAFRequests l2_cache_vaf;                                       ///< 0x1000
                 ViewportMulticast viewport_multicast;                                  ///< 0x1004
-                u32 tessellation_cut_height;                                           ///< 0x1008
-                u32 max_gs_instances_per_task;                                         ///< 0x100C
-                u32 max_gs_output_vertices_per_task;                                   ///< 0x1010
-                u32 reserved_sw_method0;                                               ///< 0x1014
-                u32 gs_output_cb_storage_multiplier;                                   ///< 0x1018
-                u32 beta_cb_storage_constant;                                          ///< 0x101C
-                u32 ti_output_cb_storage_multiplier;                                   ///< 0x1020
-                u32 alpha_cb_storage_constraint;                                       ///< 0x1024
-                u32 reserved_sw_method1;                                               ///< 0x1028
-                u32 reserved_sw_method2;                                               ///< 0x102C
+                uint32_t tessellation_cut_height;                                           ///< 0x1008
+                uint32_t max_gs_instances_per_task;                                         ///< 0x100C
+                uint32_t max_gs_output_vertices_per_task;                                   ///< 0x1010
+                uint32_t reserved_sw_method0;                                               ///< 0x1014
+                uint32_t gs_output_cb_storage_multiplier;                                   ///< 0x1018
+                uint32_t beta_cb_storage_constant;                                          ///< 0x101C
+                uint32_t ti_output_cb_storage_multiplier;                                   ///< 0x1020
+                uint32_t alpha_cb_storage_constraint;                                       ///< 0x1024
+                uint32_t reserved_sw_method1;                                               ///< 0x1028
+                uint32_t reserved_sw_method2;                                               ///< 0x102C
                 std::array<TIRModulationCoeff, 5> tir_modulation_coeff;                ///< 0x1030
-                std::array<u32, 15> spare_nop;                                         ///< 0x1044
+                std::array<uint32_t, 15> spare_nop;                                         ///< 0x1044
                 DrawTexture draw_texture;                                              ///< 0x1080
-                std::array<u32, 7> reserved_sw_method3_to_7;                           ///< 0x10B0
+                std::array<uint32_t, 7> reserved_sw_method3_to_7;                           ///< 0x10B0
                 ReduceColorThreshold reduce_color_thresholds_unorm8;                   ///< 0x10CC
-                std::array<u32, 4> reserved_sw_method10_to_13;                         ///< 0x10D0
+                std::array<uint32_t, 4> reserved_sw_method10_to_13;                         ///< 0x10D0
                 ReduceColorThreshold reduce_color_thresholds_unorm10;                  ///< 0x10E0
                 ReduceColorThreshold reduce_color_thresholds_unorm16;                  ///< 0x10E4
                 ReduceColorThreshold reduce_color_thresholds_fp11;                     ///< 0x10E8
                 ReduceColorThreshold reduce_color_thresholds_fp16;                     ///< 0x10EC
                 ReduceColorThreshold reduce_color_thresholds_srgb8;                    ///< 0x10F0
-                u32 unbind_all_constant_buffers;                                       ///< 0x10F4
+                uint32_t unbind_all_constant_buffers;                                       ///< 0x10F4
                 ClearControl clear_control;                                            ///< 0x10F8
                 L2CacheRopNonInterlockedReads l2_cache_rop_non_interlocked_reads;      ///< 0x10FC
-                u32 reserved_sw_method14;                                              ///< 0x1100
-                u32 reserved_sw_method15;                                              ///< 0x1104
+                uint32_t reserved_sw_method14;                                              ///< 0x1100
+                uint32_t reserved_sw_method15;                                              ///< 0x1104
                 INSERT_PADDING_BYTES_NOINIT(0x4);
-                u32 no_operation_data_high;                                            ///< 0x110C
-                u32 depth_bias_control;                                                ///< 0x1110
-                u32 pm_trigger_end;                                                    ///< 0x1114
-                u32 vertex_id_base;                                                    ///< 0x1118
-                u32 stencil_compression_enabled;                                       ///< 0x111C
+                uint32_t no_operation_data_high;                                            ///< 0x110C
+                uint32_t depth_bias_control;                                                ///< 0x1110
+                uint32_t pm_trigger_end;                                                    ///< 0x1114
+                uint32_t vertex_id_base;                                                    ///< 0x1118
+                uint32_t stencil_compression_enabled;                                       ///< 0x111C
                 VertexOutputAttributeSkipMasks vertex_output_attribute_skip_masks;     ///< 0x1120
                 TIRControl tir_control;                                                ///< 0x1130
-                u32 mutable_method_treat_mutable_as_heavy;                             ///< 0x1134
-                u32 post_ps_use_pre_ps_coverage;                                       ///< 0x1138
+                uint32_t mutable_method_treat_mutable_as_heavy;                             ///< 0x1134
+                uint32_t post_ps_use_pre_ps_coverage;                                       ///< 0x1138
                 FillViaTriangleMode fill_via_triangle_mode;                            ///< 0x113C
-                u32 blend_per_format_snorm8_unorm16_snorm16_enabled;                   ///< 0x1140
-                u32 flush_pending_writes_sm_gloal_store;                               ///< 0x1144
-                u32 conservative_raster_enable;                                        ///< 0x1148 Assumed - Not in official docs.
+                uint32_t blend_per_format_snorm8_unorm16_snorm16_enabled;                   ///< 0x1140
+                uint32_t flush_pending_writes_sm_gloal_store;                               ///< 0x1144
+                uint32_t conservative_raster_enable;                                        ///< 0x1148 Assumed - Not in official docs.
                 INSERT_PADDING_BYTES_NOINIT(0x14);
                 std::array<VertexAttribute, NumVertexAttributes> vertex_attrib_format; ///< 0x1160
                 std::array<MsaaSampleLocation, 4> multisample_sample_locations;        ///< 0x11E0
-                u32 offset_render_target_index_by_viewport_index;                      ///< 0x11F0
-                u32 force_heavy_method_sync;                                           ///< 0x11F4
+                uint32_t offset_render_target_index_by_viewport_index;                      ///< 0x11F0
+                uint32_t force_heavy_method_sync;                                           ///< 0x11F4
                 MultisampleCoverageToColor multisample_coverage_to_color;              ///< 0x11F8
                 DecompressZetaSurface decompress_zeta_surface;                         ///< 0x11FC
                 INSERT_PADDING_BYTES_NOINIT(0x8);
                 ZetaSparse zeta_sparse;                                                ///< 0x1208
-                u32 invalidate_sampler_cache;                                          ///< 0x120C
-                u32 invalidate_texture_header_cache;                                   ///< 0x1210
+                uint32_t invalidate_sampler_cache;                                          ///< 0x120C
+                uint32_t invalidate_texture_header_cache;                                   ///< 0x1210
                 VertexArray vertex_array_instance_first;                               ///< 0x1214
                 VertexArray vertex_array_instance_subsequent;                          ///< 0x1218
                 RtControl rt_control;                                                  ///< 0x121C
@@ -2835,105 +2836,105 @@ public:
                 ZetaSize zeta_size;                                                    ///< 0x1228
                 SamplerBinding sampler_binding;                                        ///< 0x1234
                 INSERT_PADDING_BYTES_NOINIT(0x4);
-                u32 draw_auto_byte_count;                                              ///< 0x123C
-                std::array<u32, 8> post_vtg_shader_attrib_skip_mask;                   ///< 0x1240
+                uint32_t draw_auto_byte_count;                                              ///< 0x123C
+                std::array<uint32_t, 8> post_vtg_shader_attrib_skip_mask;                   ///< 0x1240
                 PsTicketDispenserValue ps_ticket_dispenser_value;                      ///< 0x1260
                 INSERT_PADDING_BYTES_NOINIT(0x1C);
-                u32 circular_buffer_size;                                              ///< 0x1280
+                uint32_t circular_buffer_size;                                              ///< 0x1280
                 RegisterWatermarks vtg_register_watermarks;                            ///< 0x1284
                 InvalidateTextureDataCacheNoWfi invalidate_texture_cache_no_wfi;       ///< 0x1288
                 INSERT_PADDING_BYTES_NOINIT(0x4);
                 L2CacheRopNonInterlockedReads l2_cache_rop_interlocked_reads;          ///< 0x1290
                 INSERT_PADDING_BYTES_NOINIT(0x10);
-                u32 primitive_restart_topology_change_index;                           ///< 0x12A4
+                uint32_t primitive_restart_topology_change_index;                           ///< 0x12A4
                 INSERT_PADDING_BYTES_NOINIT(0x20);
                 ZCullRegionEnable zcull_region_enable;                                 ///< 0x12C8
-                u32 depth_test_enable;                                                 ///< 0x12CC
+                uint32_t depth_test_enable;                                                 ///< 0x12CC
                 FillMode fill_mode;                                                    ///< 0x12D0
                 ShadeMode shade_mode;                                                  ///< 0x12D4
                 L2CacheRopNonInterlockedReads l2_cache_rop_non_interlocked_writes;     ///< 0x12D8
                 L2CacheRopNonInterlockedReads l2_cache_rop_interlocked_writes;         ///< 0x12DC
                 AlphaToCoverageDither alpha_to_coverage_dither;                        ///< 0x12E0
-                u32 blend_per_target_enabled;                                          ///< 0x12E4
-                u32 depth_write_enabled;                                               ///< 0x12E8
-                u32 alpha_test_enabled;                                                ///< 0x12EC
+                uint32_t blend_per_target_enabled;                                          ///< 0x12E4
+                uint32_t depth_write_enabled;                                               ///< 0x12E8
+                uint32_t alpha_test_enabled;                                                ///< 0x12EC
                 INSERT_PADDING_BYTES_NOINIT(0x10);
                 InlineIndex4x8 inline_index_4x8;                                       ///< 0x1300
                 D3DCullMode d3d_cull_mode;                                             ///< 0x1308
                 ComparisonOp depth_test_func;                                          ///< 0x130C
-                f32 alpha_test_ref;                                                    ///< 0x1310
+                float alpha_test_ref;                                                    ///< 0x1310
                 ComparisonOp alpha_test_func;                                          ///< 0x1314
-                u32 draw_auto_stride;                                                  ///< 0x1318
+                uint32_t draw_auto_stride;                                                  ///< 0x1318
                 BlendColor blend_color;                                                ///< 0x131C
                 INSERT_PADDING_BYTES_NOINIT(0x4);
                 InvalidateCacheLines invalidate_sampler_cache_lines;                   ///< 0x1330
                 InvalidateCacheLines invalidate_texture_header_cache_lines;            ///< 0x1334
                 InvalidateCacheLines invalidate_texture_data_cache_lines;              ///< 0x1338
                 Blend blend;                                                           ///< 0x133C
-                u32 stencil_enable;                                                    ///< 0x1380
+                uint32_t stencil_enable;                                                    ///< 0x1380
                 StencilOp stencil_front_op;                                            ///< 0x1384
-                u32 stencil_front_ref;                                                 ///< 0x1394
-                u32 stencil_front_func_mask;                                           ///< 0x1398
-                u32 stencil_front_mask;                                                ///< 0x139C
+                uint32_t stencil_front_ref;                                                 ///< 0x1394
+                uint32_t stencil_front_func_mask;                                           ///< 0x1398
+                uint32_t stencil_front_mask;                                                ///< 0x139C
                 INSERT_PADDING_BYTES_NOINIT(0x4);
-                u32 draw_auto_start_byte_count;                                        ///< 0x13A4
+                uint32_t draw_auto_start_byte_count;                                        ///< 0x13A4
                 PsSaturate frag_color_clamp;                                           ///< 0x13A8
                 WindowOrigin window_origin;                                            ///< 0x13AC
-                f32 line_width_smooth;                                                 ///< 0x13B0
-                f32 line_width_aliased;                                                ///< 0x13B4
+                float line_width_smooth;                                                 ///< 0x13B0
+                float line_width_aliased;                                                ///< 0x13B4
                 INSERT_PADDING_BYTES_NOINIT(0x60);
-                u32 line_override_multisample;                                         ///< 0x1418
+                uint32_t line_override_multisample;                                         ///< 0x1418
                 INSERT_PADDING_BYTES_NOINIT(0x4);
-                u32 alpha_hysteresis_rounds;                                           ///< 0x1420
+                uint32_t alpha_hysteresis_rounds;                                           ///< 0x1420
                 InvalidateCacheLines invalidate_sampler_cache_no_wfi;                  ///< 0x1424
                 InvalidateCacheLines invalidate_texture_header_cache_no_wfi;           ///< 0x1428
                 INSERT_PADDING_BYTES_NOINIT(0x8);
-                u32 global_base_vertex_index;                                          ///< 0x1434
-                u32 global_base_instance_index;                                        ///< 0x1438
+                uint32_t global_base_vertex_index;                                          ///< 0x1434
+                uint32_t global_base_instance_index;                                        ///< 0x1438
                 INSERT_PADDING_BYTES_NOINIT(0x14);
                 RegisterWatermarks ps_warp_watermarks;                                 ///< 0x1450
                 RegisterWatermarks ps_register_watermarks;                              ///< 0x1454
                 INSERT_PADDING_BYTES_NOINIT(0xC);
-                u32 store_zcull;                                                       ///< 0x1464
+                uint32_t store_zcull;                                                       ///< 0x1464
                 INSERT_PADDING_BYTES_NOINIT(0x18);
                 std::array<IteratedBlendConstants, NumRenderTargets>
                     iterated_blend_constants;                                          ///< 0x1480
-                u32 load_zcull;                                                        ///< 0x1500
-                u32 surface_clip_id_height;                                            ///< 0x1504
+                uint32_t load_zcull;                                                        ///< 0x1500
+                uint32_t surface_clip_id_height;                                            ///< 0x1504
                 Window surface_clip_id_clear_rect;                                     ///< 0x1508
                 UserClip::Enable user_clip_enable;                                     ///< 0x1510
-                u32 zpass_pixel_count_enable;                                          ///< 0x1514
-                f32 point_size;                                                        ///< 0x1518
-                u32 zcull_stats_enable;                                                ///< 0x151C
-                u32 point_sprite_enable;                                               ///< 0x1520
+                uint32_t zpass_pixel_count_enable;                                          ///< 0x1514
+                float point_size;                                                        ///< 0x1518
+                uint32_t zcull_stats_enable;                                                ///< 0x151C
+                uint32_t point_sprite_enable;                                               ///< 0x1520
                 INSERT_PADDING_BYTES_NOINIT(0x4);
-                u32 shader_exceptions_enable;                                          ///< 0x1528
+                uint32_t shader_exceptions_enable;                                          ///< 0x1528
                 INSERT_PADDING_BYTES_NOINIT(0x4);
                 ClearReport clear_report_value;                                        ///< 0x1530
-                u32 anti_alias_enable;                                                 ///< 0x1534
-                u32 zeta_enable;                                                       ///< 0x1538
+                uint32_t anti_alias_enable;                                                 ///< 0x1534
+                uint32_t zeta_enable;                                                       ///< 0x1538
                 AntiAliasAlphaControl anti_alias_alpha_control;                        ///< 0x153C
                 INSERT_PADDING_BYTES_NOINIT(0x10);
                 RenderEnable render_enable;                                            ///< 0x1550
                 TexSampler tex_sampler;                                                ///< 0x155C
                 INSERT_PADDING_BYTES_NOINIT(0x4);
-                f32 slope_scale_depth_bias;                                            ///< 0x156C
-                u32 line_anti_alias_enable;                                            ///< 0x1570
+                float slope_scale_depth_bias;                                            ///< 0x156C
+                uint32_t line_anti_alias_enable;                                            ///< 0x1570
                 TexHeader tex_header;                                                  ///< 0x1574
                 INSERT_PADDING_BYTES_NOINIT(0x10);
-                u32 active_zcull_region_id;                                            ///< 0x1590
-                u32 stencil_two_side_enable;                                           ///< 0x1594
+                uint32_t active_zcull_region_id;                                            ///< 0x1590
+                uint32_t stencil_two_side_enable;                                           ///< 0x1594
                 StencilOp stencil_back_op;                                             ///< 0x1598
                 INSERT_PADDING_BYTES_NOINIT(0x10);
-                u32 framebuffer_srgb;                                                  ///< 0x15B8
-                f32 depth_bias;                                                        ///< 0x15BC
+                uint32_t framebuffer_srgb;                                                  ///< 0x15B8
+                float depth_bias;                                                        ///< 0x15BC
                 INSERT_PADDING_BYTES_NOINIT(0x8);
                 ZCullRegionFormat zcull_region_format;                                 ///< 0x15C8
                 RtLayer rt_layer;                                                      ///< 0x15CC
                 Tegra::Texture::MsaaMode anti_alias_samples_mode;                      ///< 0x15D0
                 INSERT_PADDING_BYTES_NOINIT(0x10);
-                u32 edge_flag;                                                         ///< 0x15E4
-                u32 draw_inline_index;                                                 ///< 0x15E8
+                uint32_t edge_flag;                                                         ///< 0x15E4
+                uint32_t draw_inline_index;                                                 ///< 0x15E8
                 InlineIndex2x16 inline_index_2x16;                                     ///< 0x15EC
                 VertexGlobalBaseOffset vertex_global_base_offset;                      ///< 0x15F4
                 ZCullRegionPixelOffset zcull_region_pixel_offset;                      ///< 0x15FC
@@ -2942,8 +2943,8 @@ public:
                 DefaultAttributes default_attributes;                                  ///< 0x1610
                 Draw draw;                                                             ///< 0x1614
                 VertexIdCopy vertex_id_copy;                                           ///< 0x161C
-                u32 add_to_primitive_id;                                               ///< 0x1620
-                u32 load_to_primitive_id;                                              ///< 0x1624
+                uint32_t add_to_primitive_id;                                               ///< 0x1620
+                uint32_t load_to_primitive_id;                                              ///< 0x1624
                 INSERT_PADDING_BYTES_NOINIT(0x4);
                 ShaderBasedCull shader_based_cull;                                     ///< 0x162C
                 INSERT_PADDING_BYTES_NOINIT(0x8);
@@ -2952,16 +2953,16 @@ public:
                 PrimitiveRestart primitive_restart;                                    ///< 0x1644
                 OutputVertexId output_vertex_id;                                       ///< 0x164C
                 INSERT_PADDING_BYTES_NOINIT(0x8);
-                u32 anti_alias_point_enable;                                           ///< 0x1658
+                uint32_t anti_alias_point_enable;                                           ///< 0x1658
                 PointCenterMode point_center_mode;                                     ///< 0x165C
                 INSERT_PADDING_BYTES_NOINIT(0x8);
                 LineSmoothParams line_smooth_params;                                   ///< 0x1668
-                u32 line_stipple_enable;                                               ///< 0x166C
+                uint32_t line_stipple_enable;                                               ///< 0x166C
                 std::array<LineSmoothEdgeTable, 4> line_smooth_edge_table;             ///< 0x1670
                 LineStippleParams line_stipple_params;                                 ///< 0x1680
                 ProvokingVertex provoking_vertex;                                      ///< 0x1684
-                u32 two_sided_light_enabled;                                           ///< 0x1688
-                u32 polygon_stipple_enabled;                                           ///< 0x168C
+                uint32_t two_sided_light_enabled;                                           ///< 0x1688
+                uint32_t polygon_stipple_enabled;                                           ///< 0x168C
                 ShaderControl shader_control;                                          ///< 0x1690
                 INSERT_PADDING_BYTES_NOINIT(0xC);
                 ClassVersion class_version_check;                                      ///< 0x16A0
@@ -2970,12 +2971,12 @@ public:
                 INSERT_PADDING_BYTES_NOINIT(0x8);
                 AlphaToCoverageOverride alpha_to_coverage_override;                    ///< 0x16B4
                 INSERT_PADDING_BYTES_NOINIT(0x48);
-                std::array<u32, 32> polygon_stipple_pattern;                           ///< 0x1700
+                std::array<uint32_t, 32> polygon_stipple_pattern;                           ///< 0x1700
                 INSERT_PADDING_BYTES_NOINIT(0x10);
                 AamVersion aam_version;                                                ///< 0x1790
                 AamVersion aam_version_check;                                          ///< 0x1794
                 INSERT_PADDING_BYTES_NOINIT(0x4);
-                u32 zeta_layer_offset;                                                 ///< 0x179C
+                uint32_t zeta_layer_offset;                                                 ///< 0x179C
                 INSERT_PADDING_BYTES_NOINIT(0x28);
                 IndexBuffer index_buffer;                                              ///< 0x17C8
                 IndexBufferSmall index_buffer32_first;                                 ///< 0x17E4
@@ -2985,17 +2986,17 @@ public:
                 IndexBufferSmall index_buffer16_subsequent;                            ///< 0x17F4
                 IndexBufferSmall index_buffer8_subsequent;                             ///< 0x17F8
                 INSERT_PADDING_BYTES_NOINIT(0x80);
-                f32 depth_bias_clamp;                                                  ///< 0x187C
+                float depth_bias_clamp;                                                  ///< 0x187C
                 VertexStreamInstances vertex_stream_instances;                         ///< 0x1880
                 INSERT_PADDING_BYTES_NOINIT(0x10);
                 AttributePointSize point_size_attribute;                               ///< 0x1910
                 INSERT_PADDING_BYTES_NOINIT(0x4);
-                u32 gl_cull_test_enabled;                                              ///< 0x1918
+                uint32_t gl_cull_test_enabled;                                              ///< 0x1918
                 FrontFace gl_front_face;                                               ///< 0x191C
                 CullFace gl_cull_face;                                                 ///< 0x1920
                 Viewport::PixelCenter viewport_pixel_center;                           ///< 0x1924
                 INSERT_PADDING_BYTES_NOINIT(0x4);
-                u32 viewport_scale_offset_enabled;                                     ///< 0x192C
+                uint32_t viewport_scale_offset_enabled;                                     ///< 0x192C
                 INSERT_PADDING_BYTES_NOINIT(0xC);
                 ViewportClipControl viewport_clip_control;                             ///< 0x193C
                 UserClip::Op user_clip_op;                                             ///< 0x1940
@@ -3008,23 +3009,23 @@ public:
                 ZCull zcull;                                                           ///< 0x1968
                 PrimitiveTopologyOverride topology_override;                           ///< 0x1970
                 INSERT_PADDING_BYTES_NOINIT(0x4);
-                u32 zcull_sync;                                                        ///< 0x1978
-                u32 clip_id_test_enable;                                               ///< 0x197C
-                u32 surface_clip_id_width;                                             ///< 0x1980
-                u32 clip_id;                                                           ///< 0x1984
+                uint32_t zcull_sync;                                                        ///< 0x1978
+                uint32_t clip_id_test_enable;                                               ///< 0x197C
+                uint32_t surface_clip_id_width;                                             ///< 0x1980
+                uint32_t clip_id;                                                           ///< 0x1984
                 INSERT_PADDING_BYTES_NOINIT(0x34);
-                u32 depth_bounds_enable;                                               ///< 0x19BC
-                u32 blend_float_zero_times_anything_is_zero;                           ///< 0x19C0
+                uint32_t depth_bounds_enable;                                               ///< 0x19BC
+                uint32_t blend_float_zero_times_anything_is_zero;                           ///< 0x19C0
                 LogicOp logic_op;                                                      ///< 0x19C4
-                u32 z_compression_enable;                                              ///< 0x19CC
+                uint32_t z_compression_enable;                                              ///< 0x19CC
                 ClearSurface clear_surface;                                            ///< 0x19D0
-                u32 clear_clip_id_surface;                                             ///< 0x19D4
+                uint32_t clear_clip_id_surface;                                             ///< 0x19D4
                 INSERT_PADDING_BYTES_NOINIT(0x8);
-                std::array<u32, NumRenderTargets> color_compression_enable;            ///< 0x19E0
+                std::array<uint32_t, NumRenderTargets> color_compression_enable;            ///< 0x19E0
                 std::array<ColorMask, NumRenderTargets> color_mask;                    ///< 0x1A00
                 INSERT_PADDING_BYTES_NOINIT(0xC);
-                u32 pipe_nop;                                                          ///< 0x1A2C
-                std::array<u32, 4> spare;                                              ///< 0x1A30
+                uint32_t pipe_nop;                                                          ///< 0x1A2C
+                std::array<uint32_t, 4> spare;                                              ///< 0x1A30
                 INSERT_PADDING_BYTES_NOINIT(0xC0);
                 ReportSemaphore report_semaphore;                                      ///< 0x1B00
                 INSERT_PADDING_BYTES_NOINIT(0xF0);
@@ -3033,24 +3034,24 @@ public:
                 std::array<VertexStreamLimit, NumVertexArrays> vertex_stream_limits;   ///< 0x1F00
                 std::array<Pipeline, MaxShaderProgram> pipelines;                      ///< 0x2000
                 INSERT_PADDING_BYTES_NOINIT(0x180);
-                u32 falcon[32];                                                        ///< 0x2300
+                uint32_t falcon[32];                                                        ///< 0x2300
                 ConstantBuffer const_buffer;                                           ///< 0x2380
                 INSERT_PADDING_BYTES_NOINIT(0x30);
                 BindGroup bind_groups[MaxShaderStage];                                 ///< 0x2400
                 INSERT_PADDING_BYTES_NOINIT(0x160);
-                u32 color_clamp_enable;                                                ///< 0x2600
+                uint32_t color_clamp_enable;                                                ///< 0x2600
                 INSERT_PADDING_BYTES_NOINIT(0x4);
-                u32 bindless_texture_const_buffer_slot;                                ///< 0x2608
-                u32 trap_handler;                                                      ///< 0x260C
+                uint32_t bindless_texture_const_buffer_slot;                                ///< 0x2608
+                uint32_t trap_handler;                                                      ///< 0x260C
                 INSERT_PADDING_BYTES_NOINIT(0x1F0);
                 std::array<std::array<StreamOutLayout, 32>, NumTransformFeedbackBuffers>
                     stream_out_layout;                                                 ///< 0x2800
                 INSERT_PADDING_BYTES_NOINIT(0x93C);
                 ShaderPerformance shader_performance;                                  ///< 0x333C
                 INSERT_PADDING_BYTES_NOINIT(0x18);
-                std::array<u32, 0x100> shadow_scratch;                                 ///< 0x3400
+                std::array<uint32_t, 0x100> shadow_scratch;                                 ///< 0x3400
             };
-            std::array<u32, NUM_REGS> reg_array;
+            std::array<uint32_t, NUM_REGS> reg_array;
         };
     };
     // clang-format on
@@ -3061,7 +3062,7 @@ public:
 
     /// Raised by the engine methods whose effects on memory and bindings this frontend does not
     /// declare yet: published bindings are resolved again after one
-    [[nodiscard]] u64 UndeclaredEffects() const noexcept {
+    [[nodiscard]] uint64_t UndeclaredEffects() const noexcept {
         return undeclared_effects.Value();
     }
 
@@ -3082,28 +3083,28 @@ public:
     Regs shadow_state;
 
     // None Engine
-    enum class EngineHint : u32 {
+    enum class EngineHint : uint32_t {
         None = 0x0,
         OnHLEMacro = 0x1,
     };
 
     EngineHint engine_state{EngineHint::None};
 
-    enum class HLEReplacementAttributeType : u32 {
+    enum class HLEReplacementAttributeType : uint32_t {
         BaseVertex = 0x0,
         BaseInstance = 0x1,
         DrawID = 0x2,
     };
 
-    void SetHLEReplacementAttributeType(u32 bank, u32 offset, HLEReplacementAttributeType name);
+    void SetHLEReplacementAttributeType(uint32_t bank, uint32_t offset, HLEReplacementAttributeType name);
 
     /// Small map of the constant buffer words that HLE macros replace. It holds at most a few
     /// entries and is set and cleared on every HLE draw, so a hash map costs too much.
     class ReplaceTable {
     public:
-        using value_type = std::pair<u64, HLEReplacementAttributeType>;
+        using value_type = std::pair<uint64_t, HLEReplacementAttributeType>;
 
-        void emplace(u64 key, HLEReplacementAttributeType value) {
+        void emplace(uint64_t key, HLEReplacementAttributeType value) {
             if (find(key) != end()) {
                 return;
             }
@@ -3123,7 +3124,7 @@ public:
         [[nodiscard]] const value_type* end() const noexcept {
             return entries.data() + count;
         }
-        [[nodiscard]] const value_type* find(u64 key) const noexcept {
+        [[nodiscard]] const value_type* find(uint64_t key) const noexcept {
             for (size_t i = 0; i < count; ++i) {
                 if (entries[i].first == key) {
                     return &entries[i];
@@ -3139,7 +3140,7 @@ public:
 
     ReplaceTable replace_table;
 
-    static_assert(sizeof(Regs) == Regs::NUM_REGS * sizeof(u32), "Maxwell3D Regs has wrong size");
+    static_assert(sizeof(Regs) == Regs::NUM_REGS * sizeof(uint32_t), "Maxwell3D Regs has wrong size");
     static_assert(std::is_trivially_copyable_v<Regs>, "Maxwell3D Regs must be trivially copyable");
 
     struct State {
@@ -3153,14 +3154,14 @@ public:
     State state{};
 
     /// Reads a register value located at the input method address
-    u32 GetRegisterValue(u32 method) const;
+    uint32_t GetRegisterValue(uint32_t method) const;
 
     /// Write the value to the register identified by method.
-    void CallMethod(u32 method, u32 method_argument, bool is_last_call) override;
+    void CallMethod(uint32_t method, uint32_t method_argument, bool is_last_call) override;
 
     /// Write multiple values to the register identified by method.
-    void CallMultiMethod(u32 method, const u32* base_start, u32 amount,
-                         u32 methods_pending) override;
+    void CallMultiMethod(uint32_t method, const uint32_t* base_start, uint32_t amount,
+                         uint32_t methods_pending) override;
 
     bool ShouldExecute() const {
         return execute_on;
@@ -3182,8 +3183,8 @@ public:
     }
 
     struct DirtyState {
-        using Flags = std::bitset<std::numeric_limits<u8>::max()>;
-        using Table = std::array<u8, Regs::NUM_REGS>;
+        using Flags = std::bitset<std::numeric_limits<uint8_t>::max()>;
+        using Table = std::array<uint8_t, Regs::NUM_REGS>;
         using Tables = std::array<Table, 2>;
 
         Flags flags;
@@ -3191,20 +3192,20 @@ public:
         // Set once by the portable recipe recorder. Address/data writes do not
         // invalidate a recipe; only changes to its canonical graphics inputs do.
         Table shader_profile_registers{};
-        u64 shader_profile_changes{};
+        uint64_t shader_profile_changes{};
         // One hash per tracked register group: the XOR of ShaderProfileMix(method, value)
         // over the group's registers, updated on each value change so the recorder can
         // identify a draw's inputs without reading the registers again. Groups marked
         // stale are recomputed from the registers by the recorder.
         static constexpr size_t ShaderProfileGroups = 7;
-        std::array<u64, ShaderProfileGroups> shader_profile_hashes{};
-        u64 shader_profile_stale{0xffU};
-        static u64 ShaderProfileMix(size_t method, u32 value) noexcept {
+        std::array<uint64_t, ShaderProfileGroups> shader_profile_hashes{};
+        uint64_t shader_profile_stale{0xffU};
+        static uint64_t ShaderProfileMix(size_t method, uint32_t value) noexcept {
             // Full avalanche (splitmix64 finalizer), so the XOR of several registers has no
             // structured collisions: two different states only collide by 64-bit chance.
             // A single multiply is not enough: the same value change on two registers
             // could cancel out (vertex attributes 1 and 4, RGBA8 SNORM -> UNORM).
-            u64 x = static_cast<u64>(value) << 32 | method;
+            uint64_t x = static_cast<uint64_t>(value) << 32 | method;
             x = (x ^ (x >> 30)) * 0xbf58476d1ce4e5b9ULL;
             x = (x ^ (x >> 27)) * 0x94d049bb133111ebULL;
             return x ^ (x >> 31);
@@ -3214,8 +3215,8 @@ public:
             shader_profile_changes |= shader_profile_registers[method];
             shader_profile_stale |= shader_profile_registers[method];
         }
-        void MarkShaderProfileRegister(size_t method, u32 old_value, u32 new_value) noexcept {
-            const u8 group = shader_profile_registers[method];
+        void MarkShaderProfileRegister(size_t method, uint32_t old_value, uint32_t new_value) noexcept {
+            const uint8_t group = shader_profile_registers[method];
             if (group == 0) {
                 return;
             }
@@ -3237,15 +3238,15 @@ public:
         /// Per-method side-effect flags for ProcessMethodCall:
         ///  - MethodUndeclared: mutates memory/bindings outside declared signals (raises UndeclaredEffects)
         ///  - MethodReleaseLocks: must call rasterizer->ReleaseDrawLocks()
-        static constexpr u8 MethodUndeclared = 1;
-        static constexpr u8 MethodReleaseLocks = 2;
+        static constexpr uint8_t MethodUndeclared = 1;
+        static constexpr uint8_t MethodReleaseLocks = 2;
         Table undeclared_methods{};
 
         /// What a new value of each register does, in one lookup: whether it is an undeclared
         /// method, and whether the shader profile or dirty flag tables have the register
-        static constexpr u8 UndeclaredEffect = 1;
-        static constexpr u8 InShaderProfile = 4;
-        static constexpr u8 InDirtyTables = 8;
+        static constexpr uint8_t UndeclaredEffect = 1;
+        static constexpr uint8_t InShaderProfile = 4;
+        static constexpr uint8_t InDirtyTables = 8;
         Table register_effects{};
         /// Set by Maxwell3D on construction so UpdateRegisterEffects can stay inline/header-only
         const VideoCommon::IR::RegisterUse* ir_uses_table{};
@@ -3278,11 +3279,11 @@ public:
             bool plain_effects = false;
             bool ir_only_effects = false;
             for (size_t i = 0; i < register_effects.size(); ++i) {
-                const u8 profile = shader_profile_registers[i] != 0 ? InShaderProfile : 0;
-                const u8 tables_bit = (tables[0][i] | tables[1][i]) != 0 ? InDirtyTables : 0;
-                const u8 plain = static_cast<u8>(profile | tables_bit);
+                const uint8_t profile = shader_profile_registers[i] != 0 ? InShaderProfile : 0;
+                const uint8_t tables_bit = (tables[0][i] | tables[1][i]) != 0 ? InDirtyTables : 0;
+                const uint8_t plain = static_cast<uint8_t>(profile | tables_bit);
                 register_effects[i] =
-                    static_cast<u8>(((undeclared_methods[i] & MethodUndeclared) != 0
+                    static_cast<uint8_t>(((undeclared_methods[i] & MethodUndeclared) != 0
                                          ? UndeclaredEffect
                                          : 0) |
                                     plain);
@@ -3307,8 +3308,8 @@ public:
     /// runs the macro with it.
     struct HLECall {
         CachedMacro* program{};
-        u32 method{};
-        std::vector<u32> params;
+        uint32_t method{};
+        std::vector<uint32_t> params;
         std::vector<std::pair<GPUVAddr, size_t>> segments;
         std::vector<GPUVAddr> addresses;
         bool dirty{};
@@ -3325,8 +3326,8 @@ public:
         /// Decode side registers at the end of the block, for the verify mode
         std::unique_ptr<Regs> front;
         /// Registers whose decode side value was unknown at the end of the block
-        std::array<u32, 8> front_stale{};
-        u32 front_stale_count{};
+        std::array<uint32_t, 8> front_stale{};
+        uint32_t front_stale_count{};
     };
 
     // The three functions below are for HLE macros, they run on the execute side.
@@ -3368,7 +3369,7 @@ public:
     void Publish(bool verify = true);
 
     /// Decode side: register value read by the macro engine.
-    u32 GetFrontRegisterValue(u32 method) {
+    uint32_t GetFrontRegisterValue(uint32_t method) {
         if (stale_count != 0) [[unlikely]] {
             FrontReadStale(method);
         }
@@ -3376,28 +3377,28 @@ public:
     }
 
     /// Decode side: a macro reads this register, copies the stale ones back if it is one.
-    void FrontReadStale(u32 method);
+    void FrontReadStale(uint32_t method);
     /// For the macro JIT: it calls FrontReadStale before a read while this count is not zero.
     static size_t StaleCountOffset();
 
     /// Decode side: queues a plain register write, for HLE macros lowered to writes.
-    void FrontWriteRegister(u32 method, u32 value) {
+    void FrontWriteRegister(uint32_t method, uint32_t value) {
         FrontWrite(method, value);
     }
 
     /// Decode side: queues an executable method of a lowered HLE macro, past the shadow RAM.
-    void FrontCallMethod(u32 method, u32 argument);
+    void FrontCallMethod(uint32_t method, uint32_t argument);
 
-    void FrontMemoryWrite(GPUVAddr address, u64 size);
+    void FrontMemoryWrite(GPUVAddr address, uint64_t size);
     void ConvertWriteRanges();
     void ClearWriteRanges();
 
     /// Decode side: queues an HLE macro call for the execute side.
-    void FrontHLEMacro(CachedMacro* program, const std::vector<u32>& parameters, u32 method);
+    void FrontHLEMacro(CachedMacro* program, const std::vector<uint32_t>& parameters, uint32_t method);
 
     /// Execute side: method calls made by HLE macros.
-    void BackCallMethod(u32 method, u32 argument, bool is_last_call);
-    void BackCallMultiMethod(u32 method, const u32* base_start, u32 amount);
+    void BackCallMethod(uint32_t method, uint32_t argument, bool is_last_call);
+    void BackCallMultiMethod(uint32_t method, const uint32_t* base_start, uint32_t amount);
 
     /// Runs the queued methods on the execute side. Call it before anything that needs the
     /// execute side to be up to date: other engines, the puller, memory the stream writes.
@@ -3411,7 +3412,7 @@ public:
     /// Decode side: the methods not handed to the GPU thread yet may write these device ranges
     bool UnpublishedMayWrite(std::span<const std::pair<DAddr, std::size_t>> ranges);
 
-    u32 GetMaxCurrentVertices();
+    uint32_t GetMaxCurrentVertices();
 
     size_t EstimateIndexBufferSize();
 
@@ -3419,38 +3420,38 @@ public:
     size_t IndexBufferLayoutSize();
 
     /// Handles a write to the CLEAR_BUFFERS register.
-    void ProcessClearBuffers(u32 layer_count);
+    void ProcessClearBuffers(uint32_t layer_count);
 
     /// Handles a write to the CB_BIND register.
     void ProcessCBBind(size_t stage_index);
 
     /// Handles a write to the CB_DATA[i] register.
-    void ProcessCBData(u32 value);
-    void ProcessCBMultiData(const u32* start_base, u32 amount);
+    void ProcessCBData(uint32_t value);
+    void ProcessCBMultiData(const uint32_t* start_base, uint32_t amount);
 
 private:
     void InitializeRegisterDefaults();
 
     void InitializeUndeclaredMethods();
 
-    void ProcessMacro(u32 method, const u32* base_start, u32 amount, bool is_last_call);
+    void ProcessMacro(uint32_t method, const uint32_t* base_start, uint32_t amount, bool is_last_call);
 
-    u32 ProcessShadowRam(u32 method, u32 argument);
+    uint32_t ProcessShadowRam(uint32_t method, uint32_t argument);
 
-    void PushMethod(u32 method, u32 argument) override;
-    void PushMethodRun(u32 method, std::span<const CommandHeader> arguments) override;
+    void PushMethod(uint32_t method, uint32_t argument) override;
+    void PushMethodRun(uint32_t method, std::span<const CommandHeader> arguments) override;
 
-    void ProcessDirtyRegisters(u32 method, u32 argument);
+    void ProcessDirtyRegisters(uint32_t method, uint32_t argument);
 
     void ConsumeSinkImpl() override;
 
-    void ProcessMethodCall(u32 method, u32 argument);
+    void ProcessMethodCall(uint32_t method, uint32_t argument);
 
     /// Retrieves information about a specific TIC entry from the TIC buffer.
-    Texture::TICEntry GetTICEntry(u32 tic_index) const;
+    Texture::TICEntry GetTICEntry(uint32_t tic_index) const;
 
     /// Retrieves information about a specific TSC entry from the TSC buffer.
-    Texture::TSCEntry GetTSCEntry(u32 tsc_index) const;
+    Texture::TSCEntry GetTSCEntry(uint32_t tsc_index) const;
 
     /**
      * Call a macro on this engine.
@@ -3458,13 +3459,13 @@ private:
      * @param method Method to call
      * @param parameters Arguments to the method call
      */
-    void CallMacroMethod(u32 method, const std::vector<u32>& parameters);
+    void CallMacroMethod(uint32_t method, const std::vector<uint32_t>& parameters);
 
     /// Handles writes to the macro uploading register.
-    void ProcessMacroUpload(u32 data);
+    void ProcessMacroUpload(uint32_t data);
 
     /// Handles writes to the macro bind register.
-    void ProcessMacroBind(u32 data);
+    void ProcessMacroBind(uint32_t data);
 
     /// Handles firmware blob 4
     void ProcessFirmwareCall4();
@@ -3486,14 +3487,14 @@ private:
 
     /// Reads the parameters again, flush false skips the host GPU flush of GPU written ones
     void RefreshParametersImpl(const std::vector<std::pair<GPUVAddr, size_t>>& segments,
-                               std::vector<u32>& params, bool flush = true);
+                               std::vector<uint32_t>& params, bool flush = true);
 
-    bool IsMethodExecutable(u32 method);
+    bool IsMethodExecutable(uint32_t method);
 
     /// Kinds of entries in the method stream. An entry is a header word followed by its words: the
     /// kind, then `count << 8`, or for registers and calls the method and a number of registers.
     /// The other thread reads every word from the cache of this one, so entries are small.
-    enum StreamKind : u32 {
+    enum StreamKind : uint32_t {
         StreamRegs = 0,     ///< values for consecutive registers from the method on
         StreamCall = 1,     ///< argument of the method
         StreamCBData = 2,   ///< `count` words of inline constant buffer data
@@ -3505,22 +3506,22 @@ private:
         StreamBlocks = 8,  ///< GPU IR blocks from the decode side, see ir/maxwell_frontend.h
     };
 
-    static constexpr u32 MethodHeader(StreamKind kind, u32 method) {
+    static constexpr uint32_t MethodHeader(StreamKind kind, uint32_t method) {
         return kind | method << 8;
     }
-    static constexpr u32 MethodOf(u32 header) {
+    static constexpr uint32_t MethodOf(uint32_t header) {
         return header >> 8 & 0xFFF;
     }
     /// Added to the header of a StreamRegs entry for each register
-    static constexpr u32 OneRegister = 1U << 20;
+    static constexpr uint32_t OneRegister = 1U << 20;
     static_assert(Regs::NUM_REGS <= 0xFFF);
 
     struct FrontUniform {
         GPUVAddr address;
-        u32 size;
+        uint32_t size;
     };
     void FrontBindUniform(size_t stage);
-    void FrontPrefetchUniform(size_t stage, u32 index);
+    void FrontPrefetchUniform(size_t stage, uint32_t index);
     void FrontPrefetchReset();
     std::array<std::array<FrontUniform, Regs::MaxConstBuffers>, Regs::MaxShaderStage>
         front_uniforms{};
@@ -3528,7 +3529,7 @@ private:
     bool prefetch_stopped{};
 
     /// Decode side: writes a plain register.
-    void FrontWrite(u32 method, u32 value) {
+    void FrontWrite(uint32_t method, uint32_t value) {
         // A stale register is known again once the guest sets it, even to the value decode has
         const bool was_stale = stale_count != 0 && method >= stale_min && method <= stale_max &&
                                ClearStale(method);
@@ -3553,7 +3554,7 @@ private:
         // Keep the final value for register readers (including macros and verification).
         if (stream_run_open && method < stream_run_next &&
             !dirty.has_plain_effects.load(std::memory_order_relaxed)) {
-            const u32 first = MethodOf(stream[stream_run_pos]);
+            const uint32_t first = MethodOf(stream[stream_run_pos]);
             if (method >= first) {
                 stream[stream_run_pos + 1 + method - first] = value;
                 return;
@@ -3567,41 +3568,41 @@ private:
 
     /// Decode side: writes consecutive plain registers, `values` gives the value of each.
     template <typename Values>
-    void FrontWriteRun(u32 method, size_t count, Values&& values);
+    void FrontWriteRun(uint32_t method, size_t count, Values&& values);
 
     /// Decode side: registers an HLE macro may have changed on the execute side, the fallback
     /// of an indirect draw for example. Their decode value is unknown until decode reads them
     /// back (SyncStaleRegisters) or the guest sets them again, so decode does not wait for the
     /// GPU thread at the macro call.
-    std::array<u32, 8> stale_regs{};
-    u32 stale_count{};
-    u32 stale_min{~u32{0}};
-    u32 stale_max{};
-    bool IsStale(u32 method) const;
+    std::array<uint32_t, 8> stale_regs{};
+    uint32_t stale_count{};
+    uint32_t stale_min{~uint32_t{0}};
+    uint32_t stale_max{};
+    bool IsStale(uint32_t method) const;
     /// Returns true when the register was stale
-    bool ClearStale(u32 method);
-    void MarkStale(std::span<const u32> registers);
+    bool ClearStale(uint32_t method);
+    void MarkStale(std::span<const uint32_t> registers);
     /// Decode side: waits for the GPU thread and copies the stale registers back.
     void SyncStaleRegisters();
     /// Decode side: an executable method is about to use or set front registers.
-    void FrontStaleMethod(u32 method);
+    void FrontStaleMethod(uint32_t method);
     /// Decode side: FrontEffects of an HLE macro, the stale registers it sets become known.
-    void FrontEffectsKnown(CachedMacro* program, const std::vector<u32>& parameters, bool dirty);
+    void FrontEffectsKnown(CachedMacro* program, const std::vector<uint32_t>& parameters, bool dirty);
 
-    void StreamHeader(StreamKind kind, u32 count) {
+    void StreamHeader(StreamKind kind, uint32_t count) {
         stream_run_open = false;
         stream.Push(kind | (count << 8));
     }
 
     /// Decode side: side effects of an executable method that belong to the decode side.
-    void FrontMethodCall(u32 method, u32 argument, u32 nonshadow_argument);
+    void FrontMethodCall(uint32_t method, uint32_t argument, uint32_t nonshadow_argument);
 
     void VerifyRegisters();
 
     /// Queued methods for the execute side
     WordStream stream;
     size_t stream_run_pos{};
-    u32 stream_run_next{};
+    uint32_t stream_run_next{};
     bool stream_run_open{};
     /// A method since the last StreamDeferred may have left an instanced draw to run
     bool stream_instance_queued{true};
@@ -3618,17 +3619,17 @@ private:
     size_t hle_count{};
     /// HLE macro call that the execute side is running
     HLECall* back_hle{};
-    u64 stream_drains{};
+    uint64_t stream_drains{};
 
     bool IsThreaded() const;
     bool AnySegmentDirty(const std::vector<std::pair<GPUVAddr, size_t>>& segments) const;
     /// Decode side: waits until the GPU thread has run every queued method
     void SyncBack();
     /// Execute side: runs stream words
-    void RunWords(const u32* words, size_t size, std::vector<HLECall>& calls);
+    void RunWords(const uint32_t* words, size_t size, std::vector<HLECall>& calls);
     void RunBlock(StreamBlock* block);
     /// stale: registers the decode side did not know, they are not compared
-    void VerifyAgainst(const Regs& front, std::span<const u32> stale = {});
+    void VerifyAgainst(const Regs& front, std::span<const uint32_t> stale = {});
 
     VideoCommon::GPUThread::BackQueue* back_queue{};
 
@@ -3643,7 +3644,7 @@ private:
     /// Decode side: queues the changed IR blocks before a method that may draw
     void EmitIrBlocks();
     /// Decode side: these registers became known again
-    void MarkIrKnown(std::span<const u32> registers);
+    void MarkIrKnown(std::span<const uint32_t> registers);
     Host1x::SyncpointManager* decode_syncpoints{};
     bool current_macro_payload{};
     std::vector<std::unique_ptr<StreamBlock>> block_storage;
@@ -3655,12 +3656,12 @@ private:
     VideoCore::RasterizerInterface* rasterizer = nullptr;
 
     /// Start offsets of each macro in macro_memory
-    std::array<u32, 0x80> macro_positions{};
+    std::array<uint32_t, 0x80> macro_positions{};
 
     /// Macro method that is currently being executed / being fed parameters.
-    u32 executing_macro = 0;
+    uint32_t executing_macro = 0;
     /// Parameters that have been submitted to the macro call so far.
-    std::vector<u32> macro_params;
+    std::vector<uint32_t> macro_params;
 
     /// Interpreter for the macro codes uploaded to the GPU.
     std::unique_ptr<MacroEngine> macro_engine;

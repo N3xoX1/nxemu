@@ -13,7 +13,8 @@
 #include <vector>
 
 #include "common/bit_field.h"
-#include "yuzu_common/common_types.h"
+#include "yuzu_video_core/address_types.h"
+#include <cstdint>
 #include "yuzu_common/nvdata.h"
 #include "yuzu_video_core/cdma_pusher.h"
 #include "yuzu_video_core/framebuffer_config.h"
@@ -38,7 +39,7 @@ class DmaPusher;
 struct CommandList;
 
 // TODO: Implement the commented ones
-enum class RenderTargetFormat : u32 {
+enum class RenderTargetFormat : uint32_t {
     NONE = 0x0,
     R32G32B32A32_FLOAT = 0xC0,
     R32G32B32A32_SINT = 0xC1,
@@ -113,7 +114,7 @@ enum class RenderTargetFormat : u32 {
     */
 };
 
-enum class DepthFormat : u32 {
+enum class DepthFormat : uint32_t {
     Z32_FLOAT = 0xA,
     Z16_UNORM = 0x13,
     Z24_UNORM_S8_UINT = 0x14,
@@ -167,21 +168,21 @@ public:
 
     std::shared_ptr<Control::ChannelState> AllocateChannel();
 
-    void InitChannel(Control::ChannelState& to_init, u64 program_id);
+    void InitChannel(Control::ChannelState& to_init, uint64_t program_id);
 
-    void BindChannel(s32 channel_id);
+    void BindChannel(int32_t channel_id);
 
     void ReleaseChannel(Control::ChannelState& to_release);
 
     void InitAddressSpace(Tegra::MemoryManager& memory_manager);
 
     /// Request a host GPU memory flush from the CPU.
-    [[nodiscard]] u64 RequestFlush(DAddr addr, std::size_t size);
+    [[nodiscard]] uint64_t RequestFlush(DAddr addr, std::size_t size);
 
     /// Obtains current flush request fence id.
-    [[nodiscard]] u64 CurrentSyncRequestFence() const;
+    [[nodiscard]] uint64_t CurrentSyncRequestFence() const;
 
-    void WaitForSyncOperation(u64 fence);
+    void WaitForSyncOperation(uint64_t fence);
 
     [[nodiscard]] bool HasTickWork() const;
 
@@ -224,7 +225,7 @@ public:
     /// Returns a const reference to the shader notifier.
     [[nodiscard]] const VideoCore::ShaderNotify& ShaderNotify() const;
 
-    [[nodiscard]] u64 GetTicks() const;
+    [[nodiscard]] uint64_t GetTicks() const;
 
     [[nodiscard]] bool IsAsync() const;
 
@@ -249,7 +250,7 @@ public:
     void SetFrameCompleteHook(std::function<void(std::chrono::nanoseconds)> hook);
 #endif
 
-    std::vector<u8> GetAppletCaptureBuffer();
+    std::vector<uint8_t> GetAppletCaptureBuffer();
 
     void Start();
 
@@ -276,55 +277,55 @@ public:
     [[nodiscard]] std::vector<std::shared_ptr<Control::ChannelState>> ChannelStates();
 
     /// Push GPU command entries to be processed
-    void PushGPUEntries(s32 channel, Tegra::CommandList&& entries);
+    void PushGPUEntries(int32_t channel, Tegra::CommandList&& entries);
 
     /// Push GPU command buffer entries to be processed
-    void PushCommandBuffer(u32 id, Tegra::ChCommandHeaderList& entries, std::shared_ptr<void> resources = {});
+    void PushCommandBuffer(uint32_t id, Tegra::ChCommandHeaderList& entries, std::shared_ptr<void> resources = {});
 
     /// Frees the CDMAPusher instance to free up resources
-    void ClearCdmaInstance(u32 id);
+    void ClearCdmaInstance(uint32_t id);
 
     /// Swap buffers (render frame)
     void SwapBuffers(const Tegra::FramebufferConfig* framebuffer);
 
     /// Notify rasterizer that any caches of the specified region should be flushed to Switch memory
-    [[nodiscard]] RasterizerDownloadArea OnCPURead(DAddr addr, u64 size);
+    [[nodiscard]] RasterizerDownloadArea OnCPURead(DAddr addr, uint64_t size);
     /// Returns true when a shared page is left inaccessible until an asynchronous copy is
     /// published, instead of waiting for the GPU.
-    bool OnNativeCPURead(DAddr addr, u64 size, bool shared_page = false);
+    bool OnNativeCPURead(DAddr addr, uint64_t size, bool shared_page = false);
 
     /// Return true when a query result in the region is not written yet. With kick, also
     /// submit the GPU work that writes it.
-    bool AwaitPendingResult(DAddr addr, u64 size, bool kick);
+    bool AwaitPendingResult(DAddr addr, uint64_t size, bool kick);
 
-    void WaitPendingResults(DAddr addr, u64 size);
+    void WaitPendingResults(DAddr addr, uint64_t size);
     bool HasReadCachedProtectedDownloads() const;
-    void WaitProtectedBufferDownloads(DAddr addr, u64 size);
+    void WaitProtectedBufferDownloads(DAddr addr, uint64_t size);
 
     /// Notify rasterizer that any caches of the specified region should be flushed to Switch memory
-    void FlushRegion(DAddr addr, u64 size);
+    void FlushRegion(DAddr addr, uint64_t size);
 
     /// Notify rasterizer that any caches of the specified region should be invalidated
-    void InvalidateRegion(DAddr addr, u64 size);
+    void InvalidateRegion(DAddr addr, uint64_t size);
     /// The CPU will likely write the region next: invalidates its buffer cache copy from the
     /// start up to the first page the GPU wrote. Returns the bytes invalidated
-    u64 InvalidateRegionAhead(DAddr addr, u64 size);
+    uint64_t InvalidateRegionAhead(DAddr addr, uint64_t size);
 
     /// Notify rasterizer that CPU is trying to write this area. It returns true if the area is
     /// sensible, false otherwise
-    bool OnCPUWrite(DAddr addr, u64 size);
+    bool OnCPUWrite(DAddr addr, uint64_t size);
 
     /// Lock-free: true when the region is cached only to keep pending query results
     /// unreadable
-    bool IsCachedOnlyForQueryResults(DAddr addr, u64 size);
-    bool IsReadCachedOnlyForQueryResults(DAddr addr, u64 size);
+    bool IsCachedOnlyForQueryResults(DAddr addr, uint64_t size);
+    bool IsReadCachedOnlyForQueryResults(DAddr addr, uint64_t size);
 
-    void WaitInPlaceReads(DAddr addr, u64 size);
+    void WaitInPlaceReads(DAddr addr, uint64_t size);
 
     void WakeGpuThread();
 
     /// Notify rasterizer that any caches of the specified region should be flushed and invalidated
-    void FlushAndInvalidateRegion(DAddr addr, u64 size);
+    void FlushAndInvalidateRegion(DAddr addr, uint64_t size);
 
     /// Excludes command recording/compositing while guest GPU mappings change.
     /// Never hold this lock while enqueueing and waiting for a GPU-thread request.

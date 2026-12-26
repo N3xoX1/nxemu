@@ -43,7 +43,7 @@ bool HasSideEffects(IR::Opcode opcode) {
 } // Anonymous namespace
 
 std::optional<IR::Attribute> FindForwardedLayerAttribute(const IR::Program& program,
-                                                         u32 input_vertices) {
+                                                         uint32_t input_vertices) {
     if (program.stage != Stage::Geometry || program.is_geometry_passthrough ||
         program.invocations > 1 || input_vertices != MAX_VERTICES ||
         program.output_vertices != input_vertices ||

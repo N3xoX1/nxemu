@@ -28,7 +28,7 @@ enum class Swizzle : size_t {
     None,
 };
 
-enum class ComponentType : u32 {
+enum class ComponentType : uint32_t {
     SNORM = 1,
     UNORM = 2,
     SINT = 3,
@@ -47,7 +47,7 @@ namespace {
  * generate_converters.py" and get the code from the output. modify the file to add new formats.
  */
 
-constexpr std::array<f32, 256> SRGB_TO_RGB_LUT = {
+constexpr std::array<float, 256> SRGB_TO_RGB_LUT = {
     0.000000e+00f, 3.035270e-04f, 6.070540e-04f, 9.105810e-04f, 1.214108e-03f, 1.517635e-03f,
     1.821162e-03f, 2.124689e-03f, 2.428216e-03f, 2.731743e-03f, 3.035270e-03f, 3.346536e-03f,
     3.676507e-03f, 4.024717e-03f, 4.391442e-03f, 4.776953e-03f, 5.181517e-03f, 5.605392e-03f,
@@ -92,7 +92,7 @@ constexpr std::array<f32, 256> SRGB_TO_RGB_LUT = {
     9.215819e-01f, 9.301109e-01f, 9.386857e-01f, 9.473065e-01f, 9.559733e-01f, 9.646863e-01f,
     9.734453e-01f, 9.822506e-01f, 9.911021e-01f, 1.000000e+00f};
 
-constexpr std::array<f32, 256> RGB_TO_SRGB_LUT = {
+constexpr std::array<float, 256> RGB_TO_SRGB_LUT = {
     0.000000e+00f, 4.984009e-02f, 8.494473e-02f, 1.107021e-01f, 1.318038e-01f, 1.500052e-01f,
     1.661857e-01f, 1.808585e-01f, 1.943532e-01f, 2.068957e-01f, 2.186491e-01f, 2.297351e-01f,
     2.402475e-01f, 2.502604e-01f, 2.598334e-01f, 2.690152e-01f, 2.778465e-01f, 2.863614e-01f,
@@ -637,14 +637,14 @@ private:
 
     static constexpr size_t total_bytes_per_pixel = CalculateByteSize();
     static constexpr size_t total_words_per_pixel =
-        (total_bytes_per_pixel + sizeof(u32) - 1U) / sizeof(u32);
+        (total_bytes_per_pixel + sizeof(uint32_t) - 1U) / sizeof(uint32_t);
     static constexpr size_t components_per_ir_rep = 4;
 
     template <bool get_offsets>
     static constexpr std::array<size_t, num_components> GetBoundWordsOffsets() {
         std::array<size_t, num_components> result;
         result.fill(0);
-        constexpr size_t total_bits_per_word = sizeof(u32) * 8;
+        constexpr size_t total_bits_per_word = sizeof(uint32_t) * 8;
         size_t accumulated_size = 0;
         size_t count = 0;
         for (size_t i = 0; i < num_components; i++) {
@@ -671,64 +671,64 @@ private:
     static constexpr std::array<size_t, num_components> bound_offsets =
         GetBoundWordsOffsets<true>();
 
-    static constexpr std::array<u32, num_components> GetComponentsMask() {
-        std::array<u32, num_components> result;
+    static constexpr std::array<uint32_t, num_components> GetComponentsMask() {
+        std::array<uint32_t, num_components> result;
         for (size_t i = 0; i < num_components; i++) {
-            result[i] = (((u32)~0) >> (8 * sizeof(u32) - component_sizes[i])) << bound_offsets[i];
+            result[i] = (((uint32_t)~0) >> (8 * sizeof(uint32_t) - component_sizes[i])) << bound_offsets[i];
         }
         return result;
     }
 
-    static constexpr std::array<u32, num_components> component_mask = GetComponentsMask();
+    static constexpr std::array<uint32_t, num_components> component_mask = GetComponentsMask();
 
     // We are forcing inline so the compiler can SIMD the conversations, since it may do 4 function
     // calls, it may fail to detect the benefit of inlining.
     template <size_t which_component>
-    FORCE_INLINE void ConvertToComponent(u32 which_word, f32& out_component) {
-        const u32 value = (which_word >> bound_offsets[which_component]) &
-                          static_cast<u32>((1ULL << component_sizes[which_component]) - 1ULL);
-        const auto sign_extend = [](u32 base_value, size_t bits) {
-            const size_t shift_amount = sizeof(u32) * 8 - bits;
-            s32 shifted_value = static_cast<s32>(base_value << shift_amount);
+    FORCE_INLINE void ConvertToComponent(uint32_t which_word, float& out_component) {
+        const uint32_t value = (which_word >> bound_offsets[which_component]) &
+                          static_cast<uint32_t>((1ULL << component_sizes[which_component]) - 1ULL);
+        const auto sign_extend = [](uint32_t base_value, size_t bits) {
+            const size_t shift_amount = sizeof(uint32_t) * 8 - bits;
+            int32_t shifted_value = static_cast<int32_t>(base_value << shift_amount);
             return shifted_value >> shift_amount;
         };
-        const auto force_to_fp16 = [](f32 base_value) {
-            u32 tmp = Common::BitCast<u32>(base_value);
+        const auto force_to_fp16 = [](float base_value) {
+            uint32_t tmp = Common::BitCast<uint32_t>(base_value);
             constexpr size_t fp32_mantissa_bits = 23;
             constexpr size_t fp16_mantissa_bits = 10;
             constexpr size_t mantissa_mask =
                 ~((1ULL << (fp32_mantissa_bits - fp16_mantissa_bits)) - 1ULL);
-            tmp = tmp & static_cast<u32>(mantissa_mask);
+            tmp = tmp & static_cast<uint32_t>(mantissa_mask);
             // TODO: force the exponent within the range of half float. Not needed in UNORM / SNORM
-            return Common::BitCast<f32>(tmp);
+            return Common::BitCast<float>(tmp);
         };
-        const auto from_fp_n = [&sign_extend](u32 base_value, size_t bits, size_t mantissa) {
+        const auto from_fp_n = [&sign_extend](uint32_t base_value, size_t bits, size_t mantissa) {
             constexpr size_t fp32_mantissa_bits = 23;
             size_t shift_towards = fp32_mantissa_bits - mantissa;
-            const u32 new_value =
-                static_cast<u32>(sign_extend(base_value, bits) << shift_towards) & (~(1U << 31));
-            return Common::BitCast<f32>(new_value);
+            const uint32_t new_value =
+                static_cast<uint32_t>(sign_extend(base_value, bits) << shift_towards) & (~(1U << 31));
+            return Common::BitCast<float>(new_value);
         };
         const auto calculate_snorm = [&]() {
-            return static_cast<f32>(
-                static_cast<f32>(sign_extend(value, component_sizes[which_component])) /
-                static_cast<f32>((1ULL << (component_sizes[which_component] - 1ULL)) - 1ULL));
+            return static_cast<float>(
+                static_cast<float>(sign_extend(value, component_sizes[which_component])) /
+                static_cast<float>((1ULL << (component_sizes[which_component] - 1ULL)) - 1ULL));
         };
         const auto calculate_unorm = [&]() {
-            return static_cast<f32>(
-                static_cast<f32>(value) /
-                static_cast<f32>((1ULL << (component_sizes[which_component])) - 1ULL));
+            return static_cast<float>(
+                static_cast<float>(value) /
+                static_cast<float>((1ULL << (component_sizes[which_component])) - 1ULL));
         };
         if constexpr (component_types[which_component] == ComponentType::SNORM) {
             out_component = calculate_snorm();
         } else if constexpr (component_types[which_component] == ComponentType::UNORM) {
             out_component = calculate_unorm();
         } else if constexpr (component_types[which_component] == ComponentType::SINT) {
-            out_component = static_cast<f32>(
-                static_cast<s32>(sign_extend(value, component_sizes[which_component])));
+            out_component = static_cast<float>(
+                static_cast<int32_t>(sign_extend(value, component_sizes[which_component])));
         } else if constexpr (component_types[which_component] == ComponentType::UINT) {
-            out_component = static_cast<f32>(
-                static_cast<s32>(sign_extend(value, component_sizes[which_component])));
+            out_component = static_cast<float>(
+                static_cast<int32_t>(sign_extend(value, component_sizes[which_component])));
         } else if constexpr (component_types[which_component] == ComponentType::SNORM_FORCE_FP16) {
             out_component = calculate_snorm();
             out_component = force_to_fp16(out_component);
@@ -737,11 +737,11 @@ private:
             out_component = force_to_fp16(out_component);
         } else if constexpr (component_types[which_component] == ComponentType::FLOAT) {
             if constexpr (component_sizes[which_component] == 32) {
-                out_component = Common::BitCast<f32>(value);
+                out_component = Common::BitCast<float>(value);
             } else if constexpr (component_sizes[which_component] == 16) {
-                static constexpr u32 sign_mask = 0x8000;
-                static constexpr u32 mantissa_mask = 0x8000;
-                out_component = Common::BitCast<f32>(((value & sign_mask) << 16) |
+                static constexpr uint32_t sign_mask = 0x8000;
+                static constexpr uint32_t mantissa_mask = 0x8000;
+                out_component = Common::BitCast<float>(((value & sign_mask) << 16) |
                                                      (((value & 0x7c00) + 0x1C000) << 13) |
                                                      ((value & mantissa_mask) << 13));
             } else {
@@ -764,49 +764,49 @@ private:
     // We are forcing inline so the compiler can SIMD the conversations, since it may do 4 function
     // calls, it may fail to detect the benefit of inlining.
     template <size_t which_component>
-    FORCE_INLINE void ConvertFromComponent(u32& which_word, f32 in_component) {
+    FORCE_INLINE void ConvertFromComponent(uint32_t& which_word, float in_component) {
         const auto insert_to_word = [&]<typename T>(T new_word) {
-            which_word |= (static_cast<u32>(new_word) << bound_offsets[which_component]) &
+            which_word |= (static_cast<uint32_t>(new_word) << bound_offsets[which_component]) &
                           component_mask[which_component];
         };
-        const auto to_fp_n = [](f32 base_value, size_t bits, size_t mantissa) {
+        const auto to_fp_n = [](float base_value, size_t bits, size_t mantissa) {
             constexpr size_t fp32_mantissa_bits = 23;
-            u32 tmp_value = Common::BitCast<u32>(std::max(base_value, 0.0f));
+            uint32_t tmp_value = Common::BitCast<uint32_t>(std::max(base_value, 0.0f));
             size_t shift_towards = fp32_mantissa_bits - mantissa;
             return tmp_value >> shift_towards;
         };
         const auto calculate_unorm = [&]() {
-            return static_cast<u32>(
-                static_cast<f32>(in_component) *
-                static_cast<f32>((1ULL << (component_sizes[which_component])) - 1ULL));
+            return static_cast<uint32_t>(
+                static_cast<float>(in_component) *
+                static_cast<float>((1ULL << (component_sizes[which_component])) - 1ULL));
         };
         if constexpr (component_types[which_component] == ComponentType::SNORM ||
                       component_types[which_component] == ComponentType::SNORM_FORCE_FP16) {
-            s32 tmp_word = static_cast<s32>(
-                static_cast<f32>(in_component) *
-                static_cast<f32>((1ULL << (component_sizes[which_component] - 1ULL)) - 1ULL));
+            int32_t tmp_word = static_cast<int32_t>(
+                static_cast<float>(in_component) *
+                static_cast<float>((1ULL << (component_sizes[which_component] - 1ULL)) - 1ULL));
             insert_to_word(tmp_word);
 
         } else if constexpr (component_types[which_component] == ComponentType::UNORM ||
                              component_types[which_component] == ComponentType::UNORM_FORCE_FP16) {
-            u32 tmp_word = calculate_unorm();
+            uint32_t tmp_word = calculate_unorm();
             insert_to_word(tmp_word);
         } else if constexpr (component_types[which_component] == ComponentType::SINT) {
-            s32 tmp_word = static_cast<s32>(in_component);
+            int32_t tmp_word = static_cast<int32_t>(in_component);
             insert_to_word(tmp_word);
         } else if constexpr (component_types[which_component] == ComponentType::UINT) {
-            u32 tmp_word = static_cast<u32>(in_component);
+            uint32_t tmp_word = static_cast<uint32_t>(in_component);
             insert_to_word(tmp_word);
         } else if constexpr (component_types[which_component] == ComponentType::FLOAT) {
             if constexpr (component_sizes[which_component] == 32) {
-                u32 tmp_word = Common::BitCast<u32>(in_component);
+                uint32_t tmp_word = Common::BitCast<uint32_t>(in_component);
                 insert_to_word(tmp_word);
             } else if constexpr (component_sizes[which_component] == 16) {
-                static constexpr u32 sign_mask = 0x8000;
-                static constexpr u32 mantissa_mask = 0x03ff;
-                static constexpr u32 exponent_mask = 0x7c00;
-                const u32 tmp_word = Common::BitCast<u32>(in_component);
-                const u32 half = ((tmp_word >> 16) & sign_mask) |
+                static constexpr uint32_t sign_mask = 0x8000;
+                static constexpr uint32_t mantissa_mask = 0x03ff;
+                static constexpr uint32_t exponent_mask = 0x7c00;
+                const uint32_t tmp_word = Common::BitCast<uint32_t>(in_component);
+                const uint32_t half = ((tmp_word >> 16) & sign_mask) |
                                  ((((tmp_word & 0x7f800000) - 0x38000000) >> 13) & exponent_mask) |
                                  ((tmp_word >> 13) & mantissa_mask);
                 insert_to_word(half);
@@ -817,26 +817,26 @@ private:
         } else if constexpr (component_types[which_component] == ComponentType::SRGB) {
             if constexpr (component_swizzle[which_component] != Swizzle::A) {
                 if constexpr (component_sizes[which_component] == 8) {
-                    const u32 index = calculate_unorm();
+                    const uint32_t index = calculate_unorm();
                     in_component = RGB_TO_SRGB_LUT[index];
                 } else {
                     UNIMPLEMENTED_MSG("SRGB Conversion with component sizes of {} is unimplemented",
                                       component_sizes[which_component]);
                 }
             }
-            const u32 tmp_word = calculate_unorm();
+            const uint32_t tmp_word = calculate_unorm();
             insert_to_word(tmp_word);
         }
     }
 
 public:
-    void ConvertTo(std::span<const u8> input, std::span<f32> output) override {
+    void ConvertTo(std::span<const uint8_t> input, std::span<float> output) override {
         const size_t num_pixels = output.size() / components_per_ir_rep;
         for (size_t pixel = 0; pixel < num_pixels; pixel++) {
-            std::array<u32, total_words_per_pixel> words{};
+            std::array<uint32_t, total_words_per_pixel> words{};
 
             std::memcpy(words.data(), &input[pixel * total_bytes_per_pixel], total_bytes_per_pixel);
-            std::span<f32> new_components(&output[pixel * components_per_ir_rep],
+            std::span<float> new_components(&output[pixel * components_per_ir_rep],
                                           components_per_ir_rep);
             if constexpr (component_swizzle[0] != Swizzle::None) {
                 ConvertToComponent<0>(words[bound_words[0]],
@@ -880,12 +880,12 @@ public:
         }
     }
 
-    void ConvertFrom(std::span<const f32> input, std::span<u8> output) override {
+    void ConvertFrom(std::span<const float> input, std::span<uint8_t> output) override {
         const size_t num_pixels = output.size() / total_bytes_per_pixel;
         for (size_t pixel = 0; pixel < num_pixels; pixel++) {
-            std::span<const f32> old_components(&input[pixel * components_per_ir_rep],
+            std::span<const float> old_components(&input[pixel * components_per_ir_rep],
                                                 components_per_ir_rep);
-            std::array<u32, total_words_per_pixel> words{};
+            std::array<uint32_t, total_words_per_pixel> words{};
             if constexpr (component_swizzle[0] != Swizzle::None) {
                 ConvertFromComponent<0>(words[bound_words[0]],
                                         old_components[static_cast<size_t>(component_swizzle[0])]);
@@ -940,11 +940,11 @@ Converter* ConverterFactory::GetFormatConverter(RenderTargetFormat format) {
 
 class NullConverter : public Converter {
 public:
-    void ConvertTo([[maybe_unused]] std::span<const u8> input, std::span<f32> output) override {
+    void ConvertTo([[maybe_unused]] std::span<const uint8_t> input, std::span<float> output) override {
         std::fill(output.begin(), output.end(), 0.0f);
     }
-    void ConvertFrom([[maybe_unused]] std::span<const f32> input, std::span<u8> output) override {
-        const u8 fill_value = 0U;
+    void ConvertFrom([[maybe_unused]] std::span<const float> input, std::span<uint8_t> output) override {
+        const uint8_t fill_value = 0U;
         std::fill(output.begin(), output.end(), fill_value);
     }
     NullConverter() = default;

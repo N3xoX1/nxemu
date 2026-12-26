@@ -85,7 +85,7 @@ LoaderFileType AppLoader_NSO::IdentifyType(const FileSys::VirtualFile & in_file)
     return LoaderFileType::NSO;
 }
 
-std::optional<VAddr> AppLoader_NSO::LoadModule(Systemloader & loader, ISystemModules & systemModules, const FileSys::VfsFile & nso_file, VAddr load_base, bool should_pass_arguments, bool load_into_process, std::optional<FileSys::PatchManager> pm, IPatchCollection * patch_collection, int32_t patch_index, bool is_application, bool is_64bit, std::optional<HleZstdPatcher::Plan> * cached_zstd_plan)
+std::optional<VAddr> AppLoader_NSO::LoadModule(Systemloader & loader, ISystemModules & systemModules, const FileSys::VfsFile & nso_file, VAddr load_base, bool should_pass_arguments, bool load_into_process, std::optional<FileSys::PatchManager> pm, IPatchCollection * patch_collection, int32_t patch_index, bool is_application, bool is_64bit, std::optional<HleZstdPatcher::Plan> * cached_zstd_plan, std::optional<NvnFunctionScanner::Result> * cached_nvn_functions)
 {
     if (nso_file.GetSize() < sizeof(NSOHeader))
     {
@@ -164,6 +164,24 @@ std::optional<VAddr> AppLoader_NSO::LoadModule(Systemloader & loader, ISystemMod
         codeset.segments[i].addr = module_start + nso_header.segments[i].location;
         codeset.segments[i].offset = module_start + nso_header.segments[i].location;
         codeset.segments[i].size = nso_header.segments[i].size;
+    }
+
+    // Only the log uses the functions so far, so without the debug settings no game pays for the scan.
+    const bool nvn_scan_enabled = g_settings->DebugSettingsEnabled() && loaderSettings.findNvnFunctions;
+    const bool can_contain_nvn = is_application && is_64bit && nso_file.GetName() != "rtld";
+    const bool nvn_scan_pending = cached_nvn_functions != nullptr && !cached_nvn_functions->has_value();
+    if (nvn_scan_enabled && can_contain_nvn && nvn_scan_pending)
+    {
+        // Must run before the image is patched below.
+        const NvnFunctionScanner::Module module{
+            .unrelocated_image = std::span<const u8>(program_image.data(), program_image.size()).subspan(module_start),
+            .text = {nso_header.segments[0].location, nso_header.segments[0].size},
+            .rodata = {nso_header.segments[1].location, nso_header.segments[1].size},
+            .api_info_in_rodata = {nso_header.api_info_extent.data_offset, nso_header.api_info_extent.size},
+            .dynstr_in_rodata = {nso_header.dynstr_extent.data_offset, nso_header.dynstr_extent.size},
+            .dynsym_in_rodata = {nso_header.dynsyn_extent.data_offset, nso_header.dynsyn_extent.size},
+        };
+        *cached_nvn_functions = NvnFunctionScanner::Scan(module);
     }
 
     const u64 argument_size = should_pass_arguments && !loaderSettings.programArguments.empty()

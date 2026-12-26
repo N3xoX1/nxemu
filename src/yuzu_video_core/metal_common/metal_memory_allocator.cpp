@@ -76,7 +76,7 @@ MTL::ResourceOptions MemoryAllocator::ResourceOptionsFor(MemoryUsage usage) cons
     return options;
 }
 
-Owned<MTL::Buffer> MemoryAllocator::CreateBuffer(u64 size, MemoryUsage usage) const {
+Owned<MTL::Buffer> MemoryAllocator::CreateBuffer(uint64_t size, MemoryUsage usage) const {
     if (size == 0) {
         return {};
     }
@@ -132,7 +132,7 @@ Owned<MTL::Texture> MemoryAllocator::CreateTexture(MTL::TextureDescriptor* descr
     return texture;
 }
 
-std::span<u8> MemoryAllocator::Map(MTL::Buffer* buffer) {
+std::span<uint8_t> MemoryAllocator::Map(MTL::Buffer* buffer) {
     if (buffer == nullptr) {
         return {};
     }
@@ -141,14 +141,14 @@ std::span<u8> MemoryAllocator::Map(MTL::Buffer* buffer) {
     if (contents == nullptr) {
         return {};
     }
-    return std::span<u8>{static_cast<u8*>(contents), static_cast<size_t>(buffer->length())};
+    return std::span<uint8_t>{static_cast<uint8_t*>(contents), static_cast<size_t>(buffer->length())};
 }
 
 bool MemoryAllocator::HasManagedBuffers() noexcept {
     return g_has_managed_buffers.load(std::memory_order_relaxed);
 }
 
-void MemoryAllocator::FlushRange(MTL::Buffer* buffer, u64 offset, u64 size) {
+void MemoryAllocator::FlushRange(MTL::Buffer* buffer, uint64_t offset, uint64_t size) {
     if (!g_has_managed_buffers.load(std::memory_order_relaxed) || buffer == nullptr || size == 0) {
         return;
     }

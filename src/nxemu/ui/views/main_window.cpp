@@ -1322,6 +1322,7 @@ void MainWindow::Run(Action action)
     }
     case Action::OpenAppDirectory: OpenDirectory(Common::FS::GetYuzuPathString(Common::FS::YuzuPath::YuzuDir)); break;
     case Action::OpenLogDirectory: OpenDirectory(Common::FS::GetYuzuPathString(Common::FS::YuzuPath::LogDir)); break;
+    case Action::OpenCrashDirectory: OpenDirectory(Common::FS::GetYuzuPathString(Common::FS::YuzuPath::CrashDumpsDir)); break;
     case Action::ToggleFullscreen:
         if (m_session.IsRunning() || m_window.IsFullscreen())
         {
@@ -1631,6 +1632,7 @@ void MainWindow::RebuildMenu()
     file.push_back(MenuItem::Submenu(Tr("Open &NXEmu Folders"), {
                                                                 action(Action::OpenAppDirectory, Tr("&App Directory")),
                                                                 action(Action::OpenLogDirectory, Tr("&Log Folder")),
+                                                                action(Action::OpenCrashDirectory, Tr("&Crash Reports")),
                                                             }));
     file.push_back(MenuItem::Separator());
     file.push_back(action(Action::OpenSettings, Tr("&Settings")));

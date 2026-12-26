@@ -9,7 +9,7 @@
 #include <span>
 #include <vector>
 
-#include "yuzu_common/common_types.h"
+#include <cstdint>
 #include "common/dynamic_library.h"
 #include "yuzu_common/logging/log.h"
 #include "common/polyfill_ranges.h"
@@ -42,7 +42,7 @@ namespace {
 struct MoltenVKSetting {
     const char* name;
     VkLayerSettingTypeEXT type;
-    u32 value;
+    uint32_t value;
 };
 
 // MoltenVK configuration nxemu runs best with. An environment variable of the same name wins.
@@ -153,7 +153,7 @@ void RemoveUnavailableLayers(const vk::InstanceDispatch& dld, std::vector<const 
 } // Anonymous namespace
 
 vk::Instance CreateInstance(const DynamicLibrary& library, vk::InstanceDispatch& dld,
-                            u32 required_version, Core::Frontend::WindowSystemType window_type,
+                            uint32_t required_version, Core::Frontend::WindowSystemType window_type,
                             bool enable_validation) {
     if (!library.IsOpen()) {
         LOG_ERROR(Render_Vulkan, "Vulkan library not available");
@@ -179,7 +179,7 @@ vk::Instance CreateInstance(const DynamicLibrary& library, vk::InstanceDispatch&
     std::vector<const char*> layers = Layers(enable_validation);
     RemoveUnavailableLayers(dld, layers);
 
-    const u32 available_version = vk::AvailableVersion(dld);
+    const uint32_t available_version = vk::AvailableVersion(dld);
     if (available_version < required_version) {
         LOG_ERROR(Render_Vulkan, "Vulkan {}.{} is not supported, {}.{} is required",
                   VK_VERSION_MAJOR(available_version), VK_VERSION_MINOR(available_version),
@@ -192,7 +192,7 @@ vk::Instance CreateInstance(const DynamicLibrary& library, vk::InstanceDispatch&
     const VkLayerSettingsCreateInfoEXT layer_settings_ci{
         .sType = VK_STRUCTURE_TYPE_LAYER_SETTINGS_CREATE_INFO_EXT,
         .pNext = nullptr,
-        .settingCount = static_cast<u32>(layer_settings.size()),
+        .settingCount = static_cast<uint32_t>(layer_settings.size()),
         .pSettings = layer_settings.data(),
     };
     if (std::ranges::find_if(extensions, [](const char* extension) {

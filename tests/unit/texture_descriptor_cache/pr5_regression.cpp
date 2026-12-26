@@ -22,23 +22,23 @@
 namespace {
 
 struct Memory {
-    std::array<u8, 8192> bytes{};
-    mutable u32 reads{};
+    std::array<uint8_t, 8192> bytes{};
+    mutable uint32_t reads{};
     bool contiguous{};
 
-    bool MatchesBlockUnsafe(u64 address, std::span<const u8> expected) const {
+    bool MatchesBlockUnsafe(uint64_t address, std::span<const uint8_t> expected) const {
         assert(address <= bytes.size() && expected.size() <= bytes.size() - address);
         return std::memcmp(bytes.data() + address, expected.data(), expected.size()) == 0;
     }
 
-    void ReadBlockUnsafe(u64 address, void* dst, size_t size) const {
+    void ReadBlockUnsafe(uint64_t address, void* dst, size_t size) const {
         assert(address <= bytes.size() && size <= bytes.size() - address);
         ++reads;
         std::memcpy(dst, bytes.data() + address, size);
     }
 
     // Keeps the reuse path on ReadBlockUnsafe, which counts reads
-    const u8* GetSpan(u64 address, size_t size) const {
+    const uint8_t* GetSpan(uint64_t address, size_t size) const {
         assert(address <= bytes.size() && size <= bytes.size() - address);
         return contiguous ? bytes.data() + address : nullptr;
     }
@@ -48,11 +48,11 @@ struct Runtime {
     struct StreamUniformRef {
         size_t allocation{};
     };
-    u64 tick{1};
-    std::vector<std::vector<u8>> allocations;
+    uint64_t tick{1};
+    std::vector<std::vector<uint8_t>> allocations;
     std::vector<StreamUniformRef> descriptors;
 
-    std::span<u8> BindMappedUniformBuffer(u32 size) {
+    std::span<uint8_t> BindMappedUniformBuffer(uint32_t size) {
         allocations.emplace_back(size);
         const StreamUniformRef ref{allocations.size() - 1};
         descriptors.push_back(ref);
@@ -60,12 +60,12 @@ struct Runtime {
     }
 
     StreamUniformRef LastStreamUniformRef() const { return descriptors.back(); }
-    void RebindStreamUniform(StreamUniformRef ref, u32 size) {
+    void RebindStreamUniform(StreamUniformRef ref, uint32_t size) {
         assert(ref.allocation < allocations.size());
         assert(allocations[ref.allocation].size() == size);
         descriptors.push_back(ref);
     }
-    u64 CurrentTick() const { return tick; }
+    uint64_t CurrentTick() const { return tick; }
 };
 
 struct UnsupportedRuntime {};
@@ -78,8 +78,8 @@ void TestDescriptorSnapshot() {
     for (const bool contiguous : {false, true}) {
         Memory memory;
         memory.contiguous = contiguous;
-        std::vector<u32> snapshot;
-        std::vector<u32> scratch;
+        std::vector<uint32_t> snapshot;
+        std::vector<uint32_t> scratch;
         assert(RefreshDescriptorSnapshot(memory, 0, 1024, snapshot, scratch));
         assert(!RefreshDescriptorSnapshot(memory, 0, 1024, snapshot, scratch));
 
@@ -122,7 +122,7 @@ void TestUniformReuse() {
     memory.bytes[0] = 3;
     assert(!reuse.Bind(runtime, memory, 0, 0, 0, 128));
     assert(runtime.allocations.size() == 3);
-    const std::span<u8> fallback = runtime.BindMappedUniformBuffer(128);
+    const std::span<uint8_t> fallback = runtime.BindMappedUniformBuffer(128);
     memory.ReadBlockUnsafe(0, fallback.data(), fallback.size());
     assert(runtime.allocations.size() == 4 && runtime.allocations.back()[0] == 3);
 
@@ -167,9 +167,9 @@ void TestUniformReuse() {
 }
 
 void TestDescriptorReverseIndex() {
-    VideoCommon::ImageViewDescriptorIndex<u32, u32> index;
-    std::array<std::unordered_map<u32, u32>, 3> channels;
-    const auto register_view = [&](size_t channel, u32 descriptor, u32 view) {
+    VideoCommon::ImageViewDescriptorIndex<uint32_t, uint32_t> index;
+    std::array<std::unordered_map<uint32_t, uint32_t>, 3> channels;
+    const auto register_view = [&](size_t channel, uint32_t descriptor, uint32_t view) {
         const auto [it, inserted] = channels[channel].emplace(descriptor, view);
         assert(inserted);
         index.Register(view, channel, it->first);
@@ -180,8 +180,8 @@ void TestDescriptorReverseIndex() {
     register_view(1, 13, 6);
     register_view(2, 14, 7);
 
-    const auto remove_view = [&](u32 view) {
-        index.Invalidate(std::span<const u32>{&view, 1}, [&](size_t channel, u32 descriptor, u32 removed) {
+    const auto remove_view = [&](uint32_t view) {
+        index.Invalidate(std::span<const uint32_t>{&view, 1}, [&](size_t channel, uint32_t descriptor, uint32_t removed) {
             auto& entries = channels[channel];
             auto it = entries.find(descriptor);
             if (it != entries.end() && it->second == removed) {
@@ -212,19 +212,19 @@ void TestDescriptorReverseIndex() {
     assert(channels[2].at(14) == 99);
 
     // Dense/sparse mixtures and a many-view GC batch must match a full scan.
-    for (u32 descriptor = 0; descriptor < 2000; ++descriptor) {
+    for (uint32_t descriptor = 0; descriptor < 2000; ++descriptor) {
         const size_t channel = descriptor % channels.size();
-        const u32 view = 100 + descriptor % 73;
+        const uint32_t view = 100 + descriptor % 73;
         const auto [it, inserted] = channels[channel].emplace(1000 + descriptor, view);
         assert(inserted);
         index.Register(view, channel, it->first);
     }
-    std::vector<u32> removed;
-    for (u32 id = 100; id < 173; id += 3) {
+    std::vector<uint32_t> removed;
+    for (uint32_t id = 100; id < 173; id += 3) {
         removed.push_back(id);
     }
     assert(index.CountReferences(removed) > 0);
-    index.Invalidate(removed, [&](size_t channel, u32 descriptor, u32 view) {
+    index.Invalidate(removed, [&](size_t channel, uint32_t descriptor, uint32_t view) {
         auto& entries = channels[channel];
         auto it = entries.find(descriptor);
         if (it != entries.end() && it->second == view) {
@@ -239,28 +239,28 @@ void TestDescriptorReverseIndex() {
     assert(index.CountReferences(removed) == 0);
 
     // The dense fallback deletes views with one forward scan, then only drops reverse keys.
-    std::array<std::unordered_map<u32, u32>, 2> dense;
-    VideoCommon::ImageViewDescriptorIndex<u32, u32> dense_index;
-    for (u32 descriptor = 0; descriptor < 1000; ++descriptor) {
+    std::array<std::unordered_map<uint32_t, uint32_t>, 2> dense;
+    VideoCommon::ImageViewDescriptorIndex<uint32_t, uint32_t> dense_index;
+    for (uint32_t descriptor = 0; descriptor < 1000; ++descriptor) {
         const size_t channel = descriptor % dense.size();
-        const u32 view = descriptor < 900 ? 200 : 201;
+        const uint32_t view = descriptor < 900 ? 200 : 201;
         const auto [it, inserted] = dense[channel].emplace(descriptor, view);
         assert(inserted);
         dense_index.Register(view, channel, it->first);
     }
-    const u32 deleted = 200;
-    assert(dense_index.HasDenseViews(std::span<const u32>{&deleted, 1}));
-    assert(dense_index.CountReferences(std::span<const u32>{&deleted, 1}) == 0);
+    const uint32_t deleted = 200;
+    assert(dense_index.HasDenseViews(std::span<const uint32_t>{&deleted, 1}));
+    assert(dense_index.CountReferences(std::span<const uint32_t>{&deleted, 1}) == 0);
     for (auto& entries : dense) {
         std::erase_if(entries, [](const auto& item) { return item.second == 200; });
         assert(entries.size() == 50);
     }
-    dense_index.ForgetViews(std::span<const u32>{&deleted, 1});
-    assert(dense_index.CountReferences(std::span<const u32>{&deleted, 1}) == 0);
+    dense_index.ForgetViews(std::span<const uint32_t>{&deleted, 1});
+    assert(dense_index.CountReferences(std::span<const uint32_t>{&deleted, 1}) == 0);
 }
 
 void TestAttachmentDependencies() {
-    VideoCommon::AttachmentDependencies<u32, 9> deps;
+    VideoCommon::AttachmentDependencies<uint32_t, 9> deps;
     assert(!deps.Reuse(0, 0));
     deps.Reset(1, 2, true);
     deps.targets[deps.count++] = 5;

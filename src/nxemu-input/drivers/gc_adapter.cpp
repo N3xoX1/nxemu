@@ -4,12 +4,12 @@
 #include "yuzu_common/format.h"
 #include <libusb.h>
 
-#include "drivers/gc_adapter.h"
-#include "yuzu_common/logging/log.h"
-#include "yuzu_common/param_package.h"
 #include "common/polyfill_thread.h"
 #include "common/thread.h"
+#include "drivers/gc_adapter.h"
 #include "yuzu_common/common_types.h"
+#include "yuzu_common/logging/log.h"
+#include "yuzu_common/param_package.h"
 #include <nxemu-module-spec/input.h>
 
 class LibUSBContext

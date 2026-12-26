@@ -8,13 +8,13 @@
 #include <optional>
 #include <vector>
 
-#include "yuzu_common/common_types.h"
+#include <cstdint>
 #include "yuzu_shader_recompiler/frontend/ir/attribute.h"
 #include "yuzu_shader_recompiler/varying_state.h"
 
 namespace Shader {
 
-enum class AttributeType : u8 {
+enum class AttributeType : uint8_t {
     Float,
     SignedInt,
     UnsignedInt,
@@ -32,7 +32,7 @@ enum class InputTopology {
 };
 
 struct InputTopologyVertices {
-    static u32 vertices(InputTopology input_topology) {
+    static uint32_t vertices(InputTopology input_topology) {
         switch (input_topology) {
         case InputTopology::Lines:
             return 2;
@@ -73,16 +73,16 @@ enum class TessSpacing {
 };
 
 struct TransformFeedbackVarying {
-    u32 buffer{};
-    u32 stride{};
-    u32 offset{};
-    u32 components{};
+    uint32_t buffer{};
+    uint32_t stride{};
+    uint32_t offset{};
+    uint32_t components{};
 };
 
 struct RuntimeInfo {
     std::array<AttributeType, 32> generic_input_types{};
     /// Dense host locations for sparse guest vertex inputs on devices with limited slots.
-    std::optional<std::array<u32, 32>> vertex_input_locations;
+    std::optional<std::array<uint32_t, 32>> vertex_input_locations;
     VaryingState previous_stage_stores;
     std::map<IR::Attribute, IR::Attribute> previous_stage_legacy_stores_mapping;
 
@@ -112,7 +112,7 @@ struct RuntimeInfo {
 
     /// Transform feedback state for each varying
     std::array<TransformFeedbackVarying, 256> xfb_varyings{};
-    u32 xfb_count{0};
+    uint32_t xfb_count{0};
 
     // Vulkan requires fragment outputs to match the attachment scalar type.
     // Float remains the default for other backends.

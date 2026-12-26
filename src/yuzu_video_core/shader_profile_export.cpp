@@ -42,11 +42,11 @@ JsonValue Array()
 {
     return JsonValue(JsonValueType::Array);
 }
-JsonValue Num(u64 n)
+JsonValue Num(uint64_t n)
 {
-    return n > UINT32_MAX ? JsonValue(std::to_string(n)) : JsonValue(static_cast<u32>(n));
+    return n > UINT32_MAX ? JsonValue(std::to_string(n)) : JsonValue(static_cast<uint32_t>(n));
 }
-u64 Number(const JsonValue & n)
+uint64_t Number(const JsonValue & n)
 {
     return n.isString() ? std::stoull(n.asString()) : n.asUInt64();
 }
@@ -61,12 +61,12 @@ struct Cursor
         pos += n;
         return s;
     }
-    u64 Get(size_t n)
+    uint64_t Get(size_t n)
     {
         const std::string s = Take(n);
-        u64 v{};
+        uint64_t v{};
         for (size_t i = 0; i < n; ++i)
-            v |= u64{static_cast<unsigned char>(s[i])} << (8 * i);
+            v |= uint64_t{static_cast<unsigned char>(s[i])} << (8 * i);
         return v;
     }
 };
@@ -99,9 +99,9 @@ const std::array<const char *, 4> MapNames{"texture_types", "texture_pixel_forma
 std::string ReadEnvironment(Cursor & input, Model & model)
 {
     const size_t begin = input.pos;
-    const u64 size = input.Get(8);
-    std::array<u64, 4> counts;
-    for (u64 & n : counts)
+    const uint64_t size = input.Get(8);
+    std::array<uint64_t, 4> counts;
+    for (uint64_t & n : counts)
     {
         n = input.Get(8);
         Require(n <= 65536, "Environment map limit");
@@ -110,7 +110,7 @@ std::string ReadEnvironment(Cursor & input, Model & model)
     JsonValue env(JsonValueType::Object);
     for (const char * name : MetaNames)
         env[name] = Num(input.Get(4));
-    const u64 stage = Number(env["stage"]);
+    const uint64_t stage = Number(env["stage"]);
     Require(stage <= 6, "Invalid environment stage");
     Require(Number(env["guest_read_highest"]) >= Number(env["guest_read_lowest"]) &&
                 Number(env["guest_read_highest"]) - Number(env["guest_read_lowest"]) + 8 == size,
@@ -120,10 +120,10 @@ std::string ReadEnvironment(Cursor & input, Model & model)
     for (size_t i = 0; i < 4; ++i)
     {
         env[MapNames[i]] = Array();
-        std::set<u64> keys;
-        for (u64 n = 0; n < counts[i]; ++n)
+        std::set<uint64_t> keys;
+        for (uint64_t n = 0; n < counts[i]; ++n)
         {
-            const u64 key = input.Get(i < 2 ? 4 : 8);
+            const uint64_t key = input.Get(i < 2 ? 4 : 8);
             Require(keys.insert(key).second, "Duplicate environment entry");
             JsonValue pair = Array();
             pair.Append(Num(key));
@@ -198,33 +198,33 @@ Model ReadCache(const ExportOptions & options)
     Require(model.pipelines.size() <= MaxVersionPipelines, "Pipeline table limit");
     return model;
 }
-u64 At(const std::string & bytes, size_t pos, size_t count)
+uint64_t At(const std::string & bytes, size_t pos, size_t count)
 {
     Cursor c{bytes, pos};
     return c.Get(count);
 }
-void Put(std::string & bytes, size_t pos, u64 value, size_t count)
+void Put(std::string & bytes, size_t pos, uint64_t value, size_t count)
 {
     Require(pos + count <= bytes.size(), "Pipeline key bounds");
     for (size_t i = 0; i < count; ++i)
         bytes[pos + i] = static_cast<char>(value >> (8 * i));
 }
-using Masks = std::map<u64, u32>;
+using Masks = std::map<uint64_t, uint32_t>;
 // DeclaredInputTypeMask of each vertex B program, by hash
-using VertexInputs = std::map<u64, u64>;
-u32 DependencyMask(const Masks & dependencies, u64 hash)
+using VertexInputs = std::map<uint64_t, uint64_t>;
+uint32_t DependencyMask(const Masks & dependencies, uint64_t hash)
 {
     const Masks::const_iterator found = dependencies.find(hash);
     return found == dependencies.end() ? 0 : found->second;
 }
 std::string Normalize(std::string key, const Masks & dependencies, const VertexInputs & vertex_inputs)
 {
-    u64 state2 = At(key, 420, 4);
-    if (!(state2 & (1 << 5))) Put(key, 420, state2 & ~u64(31 << 6), 4);
+    uint64_t state2 = At(key, 420, 4);
+    if (!(state2 & (1 << 5))) Put(key, 420, state2 & ~uint64_t(31 << 6), 4);
     bool pool = false;
     for (size_t stage = 0; stage < 5; ++stage)
     {
-        const u32 m = DependencyMask(dependencies, At(key, 8 * (stage + 1), 8)) | (stage == 0 ? DependencyMask(dependencies, At(key, 0, 8)) : 0);
+        const uint32_t m = DependencyMask(dependencies, At(key, 8 * (stage + 1), 8)) | (stage == 0 ? DependencyMask(dependencies, At(key, 0, 8)) : 0);
         for (size_t bank = 0; bank < 18; ++bank)
             if (!(m & (1U << bank))) Put(key, 48 + (stage * 18 + bank) * 4, 0, 4);
     }
@@ -238,7 +238,7 @@ std::string Normalize(std::string key, const Masks & dependencies, const VertexI
     state.NormalizeInactiveFields();
     // Runtime keys drop what cannot change the draw; journal projections and records stored
     // before that keep it. A vertex A program also reads attributes.
-    u64 declared_inputs = ~0ULL;
+    uint64_t declared_inputs = ~0ULL;
     if (At(key, 0, 8) == 0)
         if (const VertexInputs::const_iterator inputs = vertex_inputs.find(At(key, 8, 8)); inputs != vertex_inputs.end())
         {
@@ -252,7 +252,7 @@ std::string Normalize(std::string key, const Masks & dependencies, const VertexI
 std::string NormalizeCompute(std::string key, const Masks & dependencies)
 {
     Require(key.size() == 64, "Unsupported compute key");
-    const u32 mask = DependencyMask(dependencies, At(key, 0, 8));
+    const uint32_t mask = DependencyMask(dependencies, At(key, 0, 8));
     for (size_t bank = 0; bank < 8; ++bank)
         if (!(mask & (1U << bank))) Put(key, 24 + bank * 4, 0, 4);
     Put(key, 60, 0, 4);
@@ -301,7 +301,7 @@ JsonValue Assemble(Model & model, const ExportOptions & options, ExportReport & 
     const JsonValue recording = ReadRecording(options.recording);
     Require(!recording["failed"].asBool() && Number(recording["projection_mismatches"]) == 0 && Number(recording["dropped_observations"]) == 0, "Incomplete guest recipe recording");
     Require(recording.isMember("feature_bits") && Number(recording["feature_bits"]) <= 127 && Number(recording["guest_state_word_count"]) == 278, "Unsupported guest recording ABI");
-    const u64 bits = Number(recording["feature_bits"]);
+    const uint64_t bits = Number(recording["feature_bits"]);
     Masks dependencies;
     VertexInputs vertex_inputs;
     for (const Pipeline & p : model.pipelines)
@@ -309,7 +309,7 @@ JsonValue Assemble(Model & model, const ExportOptions & options, ExportReport & 
         {
             for (const JsonValue & entry : std::as_const(model.profile)["environments"][p.environments.front()]["cbuf_values"])
             {
-                const u64 key = Number(entry[0]), bank = key >> 32, offset = key & UINT32_MAX;
+                const uint64_t key = Number(entry[0]), bank = key >> 32, offset = key & UINT32_MAX;
                 if (offset == UINT32_MAX && bank < 8) dependencies[At(p.key, 0, 8)] |= 1U << bank;
             }
         }
@@ -317,13 +317,13 @@ JsonValue Assemble(Model & model, const ExportOptions & options, ExportReport & 
         {
             size_t stage = 0;
             for (size_t i = 0; i < 6; ++i)
-                if (const u64 hash = At(p.key, i * 8, 8))
+                if (const uint64_t hash = At(p.key, i * 8, 8))
                 {
                     Require(stage < p.environments.size(), "Pipeline environment/hash mismatch");
                     const JsonValue & env = model.profile["environments"][p.environments[stage++]];
                     for (const JsonValue & entry : env["cbuf_values"])
                     {
-                        const u64 key = Number(entry[0]), bank = key >> 32, offset = key & UINT32_MAX;
+                        const uint64_t key = Number(entry[0]), bank = key >> 32, offset = key & UINT32_MAX;
                         if (offset == UINT32_MAX && bank < 32) dependencies[hash] |= 1U << bank;
                         if (key == UINT64_MAX - 1) dependencies[hash] |= 1U << 31;
                     }
@@ -429,18 +429,18 @@ JsonValue Assemble(Model & model, const ExportOptions & options, ExportReport & 
             if (!emit_compute(NormalizeCompute(std::move(key), dependencies), played) && played) ++report.unresolved;
             continue;
         }
-        const u64 source_bits = observation.isMember("source_feature_bits") ? Number(observation["source_feature_bits"]) : bits;
+        const uint64_t source_bits = observation.isMember("source_feature_bits") ? Number(observation["source_feature_bits"]) : bits;
         Require(source_bits <= 127, "Unsupported source feature bits");
         const Vulkan::DynamicFeatures observation_features{bool(source_bits & 1), bool(source_bits & 2), bool(source_bits & 4), bool(source_bits & 8), bool(source_bits & 16), bool(source_bits & 32), bool(source_bits & 64)};
         const JsonValue & w = observation["words"];
         Require(w.isArray() && w.size() == 382, "Guest observation width");
-        std::vector<u32> words;
+        std::vector<uint32_t> words;
         words.reserve(382);
         for (const JsonValue & n : w)
         {
             Require(n.Type() == JsonValueType::UnsignedInt || (n.Type() == JsonValueType::Int && n.asInt64() >= 0), "Guest word type");
             Require(n.asUInt64() <= UINT32_MAX, "Guest word overflow");
-            words.push_back(static_cast<u32>(n.asUInt64()));
+            words.push_back(static_cast<uint32_t>(n.asUInt64()));
         }
         std::optional<Vulkan::GuestPipelineState> guest = Vulkan::GuestPipelineState::FromWords(std::span(words.data(), 278));
         Require(guest.has_value(), "Invalid guest state");
@@ -453,11 +453,11 @@ JsonValue Assemble(Model & model, const ExportOptions & options, ExportReport & 
         JsonValue r(JsonValueType::Object);
         r["kind"] = "graphics";
         r["guest_words"] = Array();
-        for (const u32 word : guest->Words())
+        for (const uint32_t word : guest->Words())
             r["guest_words"].Append(word);
         r["shader_hashes"] = Array();
         for (size_t i = 0; i < 6; ++i)
-            r["shader_hashes"].Append(Num(u64{words[278 + 2 * i]} | (u64{words[279 + 2 * i]} << 32)));
+            r["shader_hashes"].Append(Num(uint64_t{words[278 + 2 * i]} | (uint64_t{words[279 + 2 * i]} << 32)));
         r["cbuf_sizes"] = Array();
         for (size_t stage = 0; stage < 5; ++stage)
         {
@@ -477,7 +477,7 @@ JsonValue Assemble(Model & model, const ExportOptions & options, ExportReport & 
             // HLE pipeline. Recover the same directed alias at export, keeping
             // every other normalized byte (programs, sizes, pool and state).
             Vulkan::FixedPipelineState state{};
-            state.raw2 = static_cast<u32>(At(key, 420, 4));
+            state.raw2 = static_cast<uint32_t>(At(key, 420, 4));
             using Hint = Tegra::Engines::Maxwell3D::EngineHint;
             if (state.app_stage == Hint::None)
             {
@@ -561,16 +561,16 @@ JsonValue Assemble(Model & model, const ExportOptions & options, ExportReport & 
     return result;
 }
 // Programs take their emulator hash from the recipes that use them.
-std::map<std::string, u64> ProgramHashes(const JsonValue & profile)
+std::map<std::string, uint64_t> ProgramHashes(const JsonValue & profile)
 {
-    std::map<std::string, u64> hashes;
+    std::map<std::string, uint64_t> hashes;
     for (const JsonValue & r : profile["recipes"])
     {
         const bool compute = r["kind"].asString() == "compute";
         size_t index{};
         for (unsigned slot = 0; slot < (compute ? 1U : 6U); ++slot)
         {
-            const u64 hash = compute ? Number(r["shader_hash"]) : Number(r["shader_hashes"][slot]);
+            const uint64_t hash = compute ? Number(r["shader_hash"]) : Number(r["shader_hashes"][slot]);
             if (!hash) continue;
             Require(index < r["environments"].size(), "Recipe program count mismatch");
             const JsonValue & env = profile["environments"][r["environments"][static_cast<unsigned>(index++)].asString()];
@@ -647,12 +647,12 @@ void CanonicalizeEnvironments(JsonValue & profile, const std::map<std::string, s
         env.removeMember("program_header_sha256");
         for (const char * name : MapNames)
         {
-            std::vector<std::pair<u64, JsonValue>> entries;
+            std::vector<std::pair<uint64_t, JsonValue>> entries;
             for (const JsonValue & pair : std::as_const(env)[name])
                 entries.emplace_back(Number(pair[0]), pair);
             std::stable_sort(entries.begin(), entries.end(), [](const auto & a, const auto & b) { return a.first < b.first; });
             JsonValue sorted = Array();
-            for (std::pair<u64, JsonValue> & entry : entries)
+            for (std::pair<uint64_t, JsonValue> & entry : entries)
                 sorted.Append(std::move(entry.second));
             env[name] = std::move(sorted);
         }
@@ -680,9 +680,9 @@ void CanonicalizeEnvironments(JsonValue & profile, const std::map<std::string, s
 // The previous profile comes first, in its own order and with its own game
 // versions, then what this capture adds. Nothing it carries needs local files:
 // recipes of other versions keep their locators for the people who have them.
-u64 MergeProfiles(JsonValue previous, JsonValue & current)
+uint64_t MergeProfiles(JsonValue previous, JsonValue & current)
 {
-    u64 inherited{};
+    uint64_t inherited{};
     // A program is one key whichever profile names it: a decoded profile knows
     // only the start of its SHA-256, so both name shader hashes from that start.
     for (JsonValue * profile : {&previous, &current})
@@ -722,13 +722,13 @@ u64 MergeProfiles(JsonValue previous, JsonValue & current)
             }
     // One program, one key: a previous program this capture also located uses
     // the current entry and locator; a different program with its hash is dropped.
-    std::map<u64, std::string> current_programs;
+    std::map<uint64_t, std::string> current_programs;
     for (const auto & [digest, hash] : ProgramHashes(current))
         current_programs.emplace(hash, digest);
     std::map<std::string, std::string> shaders;
     std::set<std::string> dropped;
     for (const auto & [digest, hash] : ProgramHashes(previous))
-        if (const std::map<u64, std::string>::iterator found = current_programs.find(hash); found != current_programs.end())
+        if (const std::map<uint64_t, std::string>::iterator found = current_programs.find(hash); found != current_programs.end())
         {
             if (Number(std::as_const(current)["shaders"][found->second]["size"]) == Number(std::as_const(previous)["shaders"][digest]["size"]))
                 shaders.emplace(digest, found->second);
@@ -739,15 +739,15 @@ u64 MergeProfiles(JsonValue previous, JsonValue & current)
     // current files already use for other content is renamed.
     std::map<std::string, std::string> renamed;
     {
-        std::map<std::string, std::pair<u64, std::string>> files;
+        std::map<std::string, std::pair<uint64_t, std::string>> files;
         if (current["source_files"].isNull()) current["source_files"] = Array();
         for (const JsonValue & file : std::as_const(current)["source_files"])
             files.emplace(file["name"].asString(), std::pair{Number(file["size"]), file["header"].asString()});
         for (const JsonValue & file : std::as_const(previous)["source_files"])
         {
-            const std::pair<u64, std::string> identity = std::pair{Number(file["size"]), file["header"].asString()};
+            const std::pair<uint64_t, std::string> identity = std::pair{Number(file["size"]), file["header"].asString()};
             std::string name = file["name"].asString();
-            if (const std::map<std::string, std::pair<u64, std::string>>::iterator found = files.find(name); found != files.end())
+            if (const std::map<std::string, std::pair<uint64_t, std::string>>::iterator found = files.find(name); found != files.end())
             {
                 if (found->second == identity) continue;
                 for (unsigned n = 1; files.contains(name); ++n)
@@ -837,9 +837,9 @@ u64 MergeProfiles(JsonValue previous, JsonValue & current)
     return inherited;
 }
 
-u64 DropUnconfirmed(JsonValue & profile)
+uint64_t DropUnconfirmed(JsonValue & profile)
 {
-    u64 dropped{};
+    uint64_t dropped{};
     JsonValue kept(JsonValueType::Array);
     for (const JsonValue & r : std::as_const(profile)["recipes"])
     {
@@ -849,20 +849,20 @@ u64 DropUnconfirmed(JsonValue & profile)
     profile["recipes"] = std::move(kept);
     return dropped;
 }
-u64 DropUnrepresentable(JsonValue & profile)
+uint64_t DropUnrepresentable(JsonValue & profile)
 {
-    u64 dropped{};
+    uint64_t dropped{};
     JsonValue kept(JsonValueType::Array);
     for (const JsonValue & r : std::as_const(profile)["recipes"])
     {
         bool representable = true;
         if (r["kind"].asString() == "graphics")
         {
-            std::vector<u32> words;
+            std::vector<uint32_t> words;
             for (const JsonValue & n : r["guest_words"])
             {
                 if (Number(n) > UINT32_MAX) break;
-                words.push_back(static_cast<u32>(Number(n)));
+                words.push_back(static_cast<uint32_t>(Number(n)));
             }
             representable = words.size() == r["guest_words"].size() && GuestState::FromWords(words).has_value();
         }
@@ -897,7 +897,7 @@ TrimReport TrimToLimits(JsonValue & profile, const std::string & keep, const Pro
             for (const char * name : MapNames)
                 map_entries += env[name].size();
         }
-        u64 code_bytes{};
+        uint64_t code_bytes{};
         for (const std::string & digest : programs)
             code_bytes += Number(std::as_const(profile)["shaders"][digest]["size"]);
         for (const char * field : {"environments", "shaders"})
@@ -1042,7 +1042,7 @@ ExportReport Export(const ExportOptions & requested)
 {
     const std::chrono::steady_clock::time_point started = std::chrono::steady_clock::now();
     ExportOptions options = requested;
-    const auto progress = [&](const char * phase, u64 done, u64 total) {
+    const auto progress = [&](const char * phase, uint64_t done, uint64_t total) {
         Require(!options.progress || options.progress(phase, done, total), "Shader profile operation cancelled");
     };
     progress("identify-content", 0, 0);

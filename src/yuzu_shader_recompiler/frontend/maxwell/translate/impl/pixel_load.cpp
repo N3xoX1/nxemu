@@ -2,12 +2,12 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 
 #include "common/bit_field.h"
-#include "yuzu_common/common_types.h"
+#include <cstdint>
 #include "yuzu_shader_recompiler/frontend/maxwell/translate/impl/impl.h"
 
 namespace Shader::Maxwell {
 namespace {
-enum class Mode : u64 {
+enum class Mode : uint64_t {
     Default,
     CovMask,
     Covered,
@@ -17,13 +17,13 @@ enum class Mode : u64 {
 };
 } // Anonymous namespace
 
-void TranslatorVisitor::PIXLD(u64 insn) {
+void TranslatorVisitor::PIXLD(uint64_t insn) {
     union {
-        u64 raw;
+        uint64_t raw;
         BitField<31, 3, Mode> mode;
         BitField<0, 8, IR::Reg> dest_reg;
         BitField<8, 8, IR::Reg> addr_reg;
-        BitField<20, 8, s64> addr_offset;
+        BitField<20, 8, int64_t> addr_offset;
         BitField<45, 3, IR::Pred> dest_pred;
     } const pixld{insn};
 

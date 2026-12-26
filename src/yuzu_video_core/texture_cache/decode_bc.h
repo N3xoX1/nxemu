@@ -5,15 +5,15 @@
 
 #include <span>
 
-#include "yuzu_common/common_types.h"
+#include <cstdint>
 #include "yuzu_video_core/surface.h"
 #include "yuzu_video_core/texture_cache/types.h"
 
 namespace VideoCommon {
 
-[[nodiscard]] u32 ConvertedBytesPerBlock(VideoCore::Surface::PixelFormat pixel_format);
+[[nodiscard]] uint32_t ConvertedBytesPerBlock(VideoCore::Surface::PixelFormat pixel_format);
 
-void DecompressBCn(std::span<const u8> input, std::span<u8> output, BufferImageCopy& copy,
+void DecompressBCn(std::span<const uint8_t> input, std::span<uint8_t> output, BufferImageCopy& copy,
                    VideoCore::Surface::PixelFormat pixel_format);
 
 } // namespace VideoCommon

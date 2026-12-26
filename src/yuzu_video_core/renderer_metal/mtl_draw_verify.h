@@ -6,7 +6,7 @@
 // NXEMU_GPU_IR=verify: what the draws take from the blocks is compared with what the registers
 // give, and the differences are counted. The unit tests make the same comparison without a game.
 
-#include "yuzu_common/common_types.h"
+#include <cstdint>
 #include "yuzu_video_core/engines/maxwell_3d.h"
 #include "yuzu_video_core/ir/ir_types.h"
 #include "yuzu_video_core/renderer_metal/fixed_pipeline_state.h"
@@ -27,7 +27,7 @@ using Maxwell = Tegra::Engines::Maxwell3D::Regs;
 [[nodiscard]] Metal::DynamicState DynamicState(const Maxwell& regs, IR::Topology topology);
 [[nodiscard]] Metal::DepthStencilState DepthStencilState(const Maxwell& regs, bool has_depth,
                                                          bool has_stencil);
-[[nodiscard]] f32 D24CompareOffset(const Maxwell& regs);
+[[nodiscard]] float D24CompareOffset(const Maxwell& regs);
 /// All the viewports, with a count of ViewportList::MAX
 [[nodiscard]] ViewportList Viewports(const Maxwell& regs, const ViewportTarget& target);
 

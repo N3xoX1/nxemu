@@ -27,14 +27,14 @@ bool GpuTimer::Create() {
     }
     unsupported = true;
     const std::vector<VkQueueFamilyProperties> families = device.GetPhysical().GetQueueFamilyProperties();
-    const u32 bits = device.GetGraphicsFamily() < families.size()
+    const uint32_t bits = device.GetGraphicsFamily() < families.size()
                          ? families[device.GetGraphicsFamily()].timestampValidBits
                          : 0;
     period = device.GetTimestampPeriod();
     if (bits == 0 || period <= 0.0) {
         return false;
     }
-    mask = bits >= 64 ? ~u64{0} : (u64{1} << bits) - 1;
+    mask = bits >= 64 ? ~uint64_t{0} : (uint64_t{1} << bits) - 1;
     try {
         pool = device.GetLogical().CreateQueryPool({
             .sType = VK_STRUCTURE_TYPE_QUERY_POOL_CREATE_INFO,
@@ -54,20 +54,20 @@ bool GpuTimer::Create() {
 
 void GpuTimer::Collect() {
     while (head != tail && master_semaphore.IsFree(ticks[head % PAIRS])) {
-        const u32 query = (head % PAIRS) * 2;
-        std::array<u64, 2> values{};
+        const uint32_t query = (head % PAIRS) * 2;
+        std::array<uint64_t, 2> values{};
         if (device.GetLogical().GetQueryResults(*pool, query, 2, sizeof(values), values.data(),
-                                                sizeof(u64),
+                                                sizeof(uint64_t),
                                                 VK_QUERY_RESULT_64_BIT) == VK_SUCCESS) {
-            const u64 start = values[0] & mask;
-            const u64 end = values[1] & mask;
+            const uint64_t start = values[0] & mask;
+            const uint64_t end = values[1] & mask;
             if (start < last_end && last_end - start > mask / 2) {
                 last_end = 0;
             }
-            const u64 from = std::max(start, last_end);
+            const uint64_t from = std::max(start, last_end);
             if (end > from) {
                 VideoCore::gpu_time_status.Add(
-                    static_cast<u64>(static_cast<double>(end - from) * period));
+                    static_cast<uint64_t>(static_cast<double>(end - from) * period));
             }
             if (end >= start) {
                 last_end = std::max(last_end, end);
@@ -111,7 +111,7 @@ void GpuTimer::Begin(vk::CommandBuffer cmdbuf) {
     open = true;
 }
 
-void GpuTimer::End(vk::CommandBuffer cmdbuf, u64 tick) {
+void GpuTimer::End(vk::CommandBuffer cmdbuf, uint64_t tick) {
     if (!open) {
         return;
     }

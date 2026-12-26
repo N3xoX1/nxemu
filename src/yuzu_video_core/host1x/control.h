@@ -5,7 +5,7 @@
 #pragma once
 #include "common/polyfill_thread.h"
 
-#include "yuzu_common/common_types.h"
+#include <cstdint>
 
 namespace Tegra {
 
@@ -16,7 +16,7 @@ class Nvdec;
 
 class Control {
 public:
-    enum class Method : u32 {
+    enum class Method : uint32_t {
         WaitSyncpt = 0x8,
         LoadSyncptPayload32 = 0x4e,
         WaitSyncpt32 = 0x50,
@@ -26,14 +26,14 @@ public:
     ~Control();
 
     /// Writes the method into the state, Invoke Execute() if encountered
-    void ProcessMethod(Method method, u32 argument);
+    void ProcessMethod(Method method, uint32_t argument);
 
 private:
     /// For Host1x, execute is waiting on a syncpoint previously written into the state
-    void Execute(u32 data);
+    void Execute(uint32_t data);
 
     std::stop_token stop;
-    u32 syncpoint_value{};
+    uint32_t syncpoint_value{};
     Host1x& host1x;
 };
 

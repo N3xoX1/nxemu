@@ -8,13 +8,13 @@
 #include <cstddef>
 #include <initializer_list>
 
-#include "yuzu_common/common_types.h"
+#include <cstdint>
 #include "yuzu_video_core/engines/maxwell_3d.h"
 #include "yuzu_video_core/ir/state_changes.h"
 
 namespace VideoCommon::Dirty {
 
-enum : u8 {
+enum : uint8_t {
     NullEntry = 0,
 
     RenderTargets,

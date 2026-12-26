@@ -6,7 +6,7 @@
 #include <bit>
 #include <memory>
 
-#include "yuzu_common/common_types.h"
+#include <cstdint>
 #include "common/polyfill_ranges.h"
 #include "yuzu_shader_recompiler/exception.h"
 #include "yuzu_shader_recompiler/frontend/maxwell/decode.h"
@@ -15,14 +15,14 @@
 namespace Shader::Maxwell {
 namespace {
 struct MaskValue {
-    u64 mask;
-    u64 value;
+    uint64_t mask;
+    uint64_t value;
 };
 
 constexpr MaskValue MaskValueFromEncoding(const char* encoding) {
-    u64 mask{};
-    u64 value{};
-    u64 bit{u64(1) << 63};
+    uint64_t mask{};
+    uint64_t value{};
+    uint64_t bit{uint64_t(1) << 63};
     while (*encoding) {
         switch (*encoding) {
         case '0':
@@ -80,7 +80,7 @@ constexpr int WidestLeftBits() {
 constexpr int WIDEST_LEFT_BITS{WidestLeftBits()};
 constexpr int MASK_SHIFT{64 - WIDEST_LEFT_BITS};
 
-constexpr size_t ToFastLookupIndex(u64 value) {
+constexpr size_t ToFastLookupIndex(uint64_t value) {
     return static_cast<size_t>(value >> MASK_SHIFT);
 }
 
@@ -94,16 +94,16 @@ constexpr size_t FastLookupSize() {
 constexpr size_t FAST_LOOKUP_SIZE{FastLookupSize()};
 
 struct InstInfo {
-    [[nodiscard]] u64 Mask() const noexcept {
-        return static_cast<u64>(high_mask) << MASK_SHIFT;
+    [[nodiscard]] uint64_t Mask() const noexcept {
+        return static_cast<uint64_t>(high_mask) << MASK_SHIFT;
     }
 
-    [[nodiscard]] u64 Value() const noexcept {
-        return static_cast<u64>(high_value) << MASK_SHIFT;
+    [[nodiscard]] uint64_t Value() const noexcept {
+        return static_cast<uint64_t>(high_value) << MASK_SHIFT;
     }
 
-    u16 high_mask;
-    u16 high_value;
+    uint16_t high_mask;
+    uint16_t high_value;
     Opcode opcode;
 };
 
@@ -115,8 +115,8 @@ constexpr std::array<InstInfo, 2> MakeFastLookupTableIndex(size_t index) {
         const size_t value{ToFastLookupIndex(encoding.mask_value.value)};
         if ((index & mask) == value) {
             encodings.at(element) = InstInfo{
-                .high_mask = static_cast<u16>(encoding.mask_value.mask >> MASK_SHIFT),
-                .high_value = static_cast<u16>(encoding.mask_value.value >> MASK_SHIFT),
+                .high_mask = static_cast<uint16_t>(encoding.mask_value.mask >> MASK_SHIFT),
+                .high_value = static_cast<uint16_t>(encoding.mask_value.value >> MASK_SHIFT),
                 .opcode = encoding.opcode,
             };
             ++element;
@@ -135,7 +135,7 @@ constexpr std::array<InstInfo, 2> MakeFastLookupTableIndex(size_t index) {
 const std::unique_ptr<std::array<std::array<InstInfo, 2>, FAST_LOOKUP_SIZE>> FAST_LOOKUP_TABLE{MakeFastLookupTable()};
 } // Anonymous namespace
 
-Opcode Decode(u64 insn) {
+Opcode Decode(uint64_t insn) {
     const std::array<InstInfo, 2>& table{(*FAST_LOOKUP_TABLE)[ToFastLookupIndex(insn)]};
     const std::array<InstInfo, 2>::const_iterator it{std::ranges::find_if(
         table, [insn](const InstInfo& info) { return (insn & info.Mask()) == info.Value(); })};

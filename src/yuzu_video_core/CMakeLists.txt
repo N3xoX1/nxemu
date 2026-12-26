@@ -42,6 +42,7 @@ option(NXEMU_ENABLE_ANDROID_MEDIACODEC
        "Use Android MediaCodec for H.264/VP9 NVDEC GPU decoding" ${ANDROID})
 
 add_library(video_core STATIC
+    address_types.h
     command_header.h
     command_stream.h
     pipeline_cache_store.cpp
@@ -92,6 +93,7 @@ add_library(video_core STATIC
     android/performance_hint.cpp
     android/performance_hint.h
     buffer_cache/buffer_base.h
+    coherence/guest_readbacks.h
     coherence/manager.cpp
     coherence/manager.h
     coherence/physical_dependencies.cpp
@@ -285,6 +287,7 @@ add_library(video_core STATIC
     renderer_vulkan/blit_image.cpp
     renderer_vulkan/blit_image.h
     renderer_vulkan/descriptor_lookup.h
+    renderer_vulkan/numeric_type_variants.h
     renderer_vulkan/descriptor_limits.h
     renderer_vulkan/descriptor_copy_cache.h
     renderer_vulkan/descriptor_payload.h

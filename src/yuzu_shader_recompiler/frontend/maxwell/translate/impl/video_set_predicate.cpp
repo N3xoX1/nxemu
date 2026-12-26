@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: Copyright 2021 yuzu Emulator Project
 // SPDX-License-Identifier: GPL-2.0-or-later
 
-#include "yuzu_common/common_types.h"
+#include <cstdint>
 #include "yuzu_shader_recompiler/exception.h"
 #include "yuzu_shader_recompiler/frontend/maxwell/translate/impl/common_funcs.h"
 #include "yuzu_shader_recompiler/frontend/maxwell/translate/impl/impl.h"
@@ -9,7 +9,7 @@
 
 namespace Shader::Maxwell {
 namespace {
-enum class VsetpCompareOp : u64 {
+enum class VsetpCompareOp : uint64_t {
     False = 0,
     LessThan,
     Equal,
@@ -44,31 +44,31 @@ CompareOp VsetpToShaderCompareOp(VsetpCompareOp op) {
 }
 } // Anonymous namespace
 
-void TranslatorVisitor::VSETP(u64 insn) {
+void TranslatorVisitor::VSETP(uint64_t insn) {
     union {
-        u64 raw;
+        uint64_t raw;
         BitField<0, 3, IR::Pred> dest_pred_b;
         BitField<3, 3, IR::Pred> dest_pred_a;
-        BitField<20, 16, u64> src_b_imm;
-        BitField<28, 2, u64> src_b_selector;
+        BitField<20, 16, uint64_t> src_b_imm;
+        BitField<28, 2, uint64_t> src_b_selector;
         BitField<29, 2, VideoWidth> src_b_width;
-        BitField<36, 2, u64> src_a_selector;
+        BitField<36, 2, uint64_t> src_a_selector;
         BitField<37, 2, VideoWidth> src_a_width;
         BitField<39, 3, IR::Pred> bop_pred;
-        BitField<42, 1, u64> neg_bop_pred;
+        BitField<42, 1, uint64_t> neg_bop_pred;
         BitField<43, 5, VsetpCompareOp> compare_op;
         BitField<45, 2, BooleanOp> bop;
-        BitField<48, 1, u64> src_a_sign;
-        BitField<49, 1, u64> src_b_sign;
-        BitField<50, 1, u64> is_src_b_reg;
+        BitField<48, 1, uint64_t> src_a_sign;
+        BitField<49, 1, uint64_t> src_b_sign;
+        BitField<50, 1, uint64_t> is_src_b_reg;
     } const vsetp{insn};
 
     const bool is_b_imm{vsetp.is_src_b_reg == 0};
     const IR::U32 src_a{GetReg8(insn)};
-    const IR::U32 src_b{is_b_imm ? ir.Imm32(static_cast<u32>(vsetp.src_b_imm)) : GetReg20(insn)};
+    const IR::U32 src_b{is_b_imm ? ir.Imm32(static_cast<uint32_t>(vsetp.src_b_imm)) : GetReg20(insn)};
 
-    const u32 a_selector{static_cast<u32>(vsetp.src_a_selector)};
-    const u32 b_selector{static_cast<u32>(vsetp.src_b_selector)};
+    const uint32_t a_selector{static_cast<uint32_t>(vsetp.src_a_selector)};
+    const uint32_t b_selector{static_cast<uint32_t>(vsetp.src_b_selector)};
     const VideoWidth a_width{vsetp.src_a_width};
     const VideoWidth b_width{GetVideoSourceWidth(vsetp.src_b_width, is_b_imm)};
 

@@ -7,7 +7,7 @@
 #include <utility>
 #include <vector>
 
-#include "yuzu_common/common_types.h"
+#include <cstdint>
 
 namespace Common {
 
@@ -49,7 +49,7 @@ public:
         return *this;
     }
 
-    void ReserveRange(u64 start, std::size_t size);
+    void ReserveRange(uint64_t start, std::size_t size);
 
     [[nodiscard]] const BaseAddr& operator[](std::size_t index) const {
         return base_ptr[index];
@@ -68,7 +68,7 @@ public:
     }
 
 private:
-    void AllocateLevel(u64 level);
+    void AllocateLevel(uint64_t level);
 
     std::size_t address_space_bits{};
     std::size_t first_level_bits{};

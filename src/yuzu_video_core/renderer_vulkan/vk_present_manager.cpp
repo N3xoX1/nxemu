@@ -8,7 +8,7 @@
 #include "yuzu_common/logging/log.h"
 #include "video_settings.h"
 #include "common/thread.h"
-#include "yuzu_common/common_types.h"
+#include <cstdint>
 #include "frontend/emu_window.h"
 #include "yuzu_video_core/renderer_vulkan/vk_display.h"
 #include "yuzu_video_core/renderer_vulkan/vk_present_manager.h"
@@ -40,7 +40,7 @@ PresentManager::PresentManager(Core::Frontend::EmuWindow& render_window_, const 
     vk::CommandBuffers cmdbuffers = cmdpool.Allocate(image_count);
 
     frames.resize(image_count);
-    for (u32 i = 0; i < frames.size(); i++) {
+    for (uint32_t i = 0; i < frames.size(); i++) {
         Frame& frame = frames[i];
         frame.cmdbuf = vk::CommandBuffer{cmdbuffers[i], device.GetDispatchLoader()};
         frame.render_ready = dld.CreateSemaphore({
@@ -138,7 +138,7 @@ void PresentManager::Present(Frame* frame) {
     scheduler.DispatchWork();
 }
 
-void PresentManager::RecreateFrame(Frame* frame, u32 width, u32 height, VkFormat image_view_format,
+void PresentManager::RecreateFrame(Frame* frame, uint32_t width, uint32_t height, VkFormat image_view_format,
                                    VkRenderPass rd) {
     const vk::Device& dld = device.GetLogical();
 

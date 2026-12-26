@@ -17,11 +17,11 @@ struct RenderPassKey {
     std::array<VideoCore::Surface::PixelFormat, 8> color_formats;
     VideoCore::Surface::PixelFormat depth_format;
     VkSampleCountFlagBits samples;
-    u32 color_scratch_mask{};
+    uint32_t color_scratch_mask{};
     /// Attachments cleared as the pass begins: a bit per color slot, then depth and stencil
-    u32 clear_mask{};
-    static constexpr u32 CLEAR_DEPTH = 1U << 8;
-    static constexpr u32 CLEAR_STENCIL = 1U << 9;
+    uint32_t clear_mask{};
+    static constexpr uint32_t CLEAR_DEPTH = 1U << 8;
+    static constexpr uint32_t CLEAR_STENCIL = 1U << 9;
     // TIR: render to multisample colors, resolve into single-sample targets.
     bool resolve_color{};
 };

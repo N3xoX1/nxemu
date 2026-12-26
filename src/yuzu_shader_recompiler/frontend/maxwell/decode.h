@@ -3,11 +3,11 @@
 
 #pragma once
 
-#include "yuzu_common/common_types.h"
+#include <cstdint>
 #include "yuzu_shader_recompiler/frontend/maxwell/opcodes.h"
 
 namespace Shader::Maxwell {
 
-[[nodiscard]] Opcode Decode(u64 insn);
+[[nodiscard]] Opcode Decode(uint64_t insn);
 
 } // namespace Shader::Maxwell

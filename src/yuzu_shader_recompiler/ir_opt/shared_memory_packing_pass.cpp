@@ -18,21 +18,21 @@ namespace {
 using ResidueMask = std::uint16_t;
 
 constexpr ResidueMask ALL_RESIDUES = 0xffff;
-constexpr u32 SOURCE_STRIDE = 16;
-constexpr u32 PACKED_STRIDE = 12;
+constexpr uint32_t SOURCE_STRIDE = 16;
+constexpr uint32_t PACKED_STRIDE = 12;
 
-[[nodiscard]] constexpr ResidueMask Residue(u32 value) {
+[[nodiscard]] constexpr ResidueMask Residue(uint32_t value) {
     return static_cast<ResidueMask>(1U << (value & (SOURCE_STRIDE - 1)));
 }
 
 [[nodiscard]] ResidueMask BinaryResidues(ResidueMask lhs, ResidueMask rhs,
-                                         u32 (*operation)(u32, u32)) {
+                                         uint32_t (*operation)(uint32_t, uint32_t)) {
     ResidueMask result{};
-    for (u32 x = 0; x < SOURCE_STRIDE; ++x) {
+    for (uint32_t x = 0; x < SOURCE_STRIDE; ++x) {
         if ((lhs & Residue(x)) == 0) {
             continue;
         }
-        for (u32 y = 0; y < SOURCE_STRIDE; ++y) {
+        for (uint32_t y = 0; y < SOURCE_STRIDE; ++y) {
             if ((rhs & Residue(y)) == 0) {
                 continue;
             }
@@ -42,22 +42,22 @@ constexpr u32 PACKED_STRIDE = 12;
     return result;
 }
 
-[[nodiscard]] u32 Add(u32 lhs, u32 rhs) {
+[[nodiscard]] uint32_t Add(uint32_t lhs, uint32_t rhs) {
     return lhs + rhs;
 }
-[[nodiscard]] u32 Sub(u32 lhs, u32 rhs) {
+[[nodiscard]] uint32_t Sub(uint32_t lhs, uint32_t rhs) {
     return lhs - rhs;
 }
-[[nodiscard]] u32 Mul(u32 lhs, u32 rhs) {
+[[nodiscard]] uint32_t Mul(uint32_t lhs, uint32_t rhs) {
     return lhs * rhs;
 }
-[[nodiscard]] u32 And(u32 lhs, u32 rhs) {
+[[nodiscard]] uint32_t And(uint32_t lhs, uint32_t rhs) {
     return lhs & rhs;
 }
-[[nodiscard]] u32 Or(u32 lhs, u32 rhs) {
+[[nodiscard]] uint32_t Or(uint32_t lhs, uint32_t rhs) {
     return lhs | rhs;
 }
-[[nodiscard]] u32 Xor(u32 lhs, u32 rhs) {
+[[nodiscard]] uint32_t Xor(uint32_t lhs, uint32_t rhs) {
     return lhs ^ rhs;
 }
 
@@ -87,7 +87,7 @@ public:
 
 private:
     [[nodiscard]] ResidueMask Analyze(const IR::Inst& inst) {
-        const auto binary = [&](u32 (*operation)(u32, u32)) {
+        const auto binary = [&](uint32_t (*operation)(uint32_t, uint32_t)) {
             return BinaryResidues(Get(inst.Arg(0)), Get(inst.Arg(1)), operation);
         };
         switch (inst.GetOpcode()) {
@@ -122,7 +122,7 @@ private:
             if (!shift.IsImmediate()) {
                 return ALL_RESIDUES;
             }
-            const u32 amount{shift.U32()};
+            const uint32_t amount{shift.U32()};
             if (amount >= 32) {
                 return ALL_RESIDUES;
             }
@@ -131,7 +131,7 @@ private:
             }
             ResidueMask result{};
             const ResidueMask source{Get(inst.Arg(0))};
-            for (u32 value = 0; value < SOURCE_STRIDE; ++value) {
+            for (uint32_t value = 0; value < SOURCE_STRIDE; ++value) {
                 if ((source & Residue(value)) != 0) {
                     result |= Residue(value << amount);
                 }
@@ -209,11 +209,11 @@ private:
     std::unordered_map<const IR::Inst*, std::vector<Use>> uses;
 };
 
-[[nodiscard]] bool AccessFitsPackedLane(ResidueMask residues, u32 access_size) {
+[[nodiscard]] bool AccessFitsPackedLane(ResidueMask residues, uint32_t access_size) {
     if (residues == 0) {
         return false;
     }
-    for (u32 residue = 0; residue < SOURCE_STRIDE; ++residue) {
+    for (uint32_t residue = 0; residue < SOURCE_STRIDE; ++residue) {
         if ((residues & Residue(residue)) == 0) {
             continue;
         }
@@ -306,21 +306,21 @@ private:
     }
 }
 
-[[nodiscard]] u32 PackedSize(u32 source_size) {
-    const u32 full_lanes{source_size / SOURCE_STRIDE};
-    const u32 tail{source_size % SOURCE_STRIDE};
-    const u32 bytes{full_lanes * PACKED_STRIDE + std::min(tail, PACKED_STRIDE)};
-    // The SPIR-V backend allocates whole u32 words, including any partial tail.
+[[nodiscard]] uint32_t PackedSize(uint32_t source_size) {
+    const uint32_t full_lanes{source_size / SOURCE_STRIDE};
+    const uint32_t tail{source_size % SOURCE_STRIDE};
+    const uint32_t bytes{full_lanes * PACKED_STRIDE + std::min(tail, PACKED_STRIDE)};
+    // The SPIR-V backend allocates whole uint32_t words, including any partial tail.
     return (bytes + 3U) & ~3U;
 }
 } // Anonymous namespace
 
-bool TryPackSharedMemory16To12(IR::Program& program, u32 max_shared_memory) {
+bool TryPackSharedMemory16To12(IR::Program& program, uint32_t max_shared_memory) {
     if (program.stage != Stage::Compute || program.shared_memory_size <= max_shared_memory ||
         program.shared_memory_16_to_12_packing) {
         return false;
     }
-    const u32 packed_size{PackedSize(program.shared_memory_size)};
+    const uint32_t packed_size{PackedSize(program.shared_memory_size)};
     if (packed_size >= program.shared_memory_size || packed_size > max_shared_memory) {
         return false;
     }

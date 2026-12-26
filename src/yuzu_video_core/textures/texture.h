@@ -7,11 +7,12 @@
 #include <functional>
 #include "common/asserts.h"
 #include "common/bit_field.h"
-#include "yuzu_common/common_types.h"
+#include "yuzu_video_core/address_types.h"
+#include <cstdint>
 
 namespace Tegra::Texture {
 
-enum class TextureFormat : u32 {
+enum class TextureFormat : uint32_t {
     R32G32B32A32 = 0x01,
     R32G32B32 = 0x02,
     R16G16B16A16 = 0x03,
@@ -90,7 +91,7 @@ enum class TextureFormat : u32 {
     ASTC_2D_10X6 = 0x57,
 };
 
-enum class TextureType : u32 {
+enum class TextureType : uint32_t {
     Texture1D = 0,
     Texture2D = 1,
     Texture3D = 2,
@@ -102,7 +103,7 @@ enum class TextureType : u32 {
     TextureCubeArray = 8,
 };
 
-enum class TICHeaderVersion : u32 {
+enum class TICHeaderVersion : uint32_t {
     OneDBuffer = 0,
     PitchColorKey = 1,
     Pitch = 2,
@@ -110,7 +111,7 @@ enum class TICHeaderVersion : u32 {
     BlockLinearColorKey = 4,
 };
 
-enum class ComponentType : u32 {
+enum class ComponentType : uint32_t {
     SNORM = 1,
     UNORM = 2,
     SINT = 3,
@@ -120,7 +121,7 @@ enum class ComponentType : u32 {
     FLOAT = 7
 };
 
-enum class SwizzleSource : u32 {
+enum class SwizzleSource : uint32_t {
     Zero = 0,
 
     R = 2,
@@ -131,7 +132,7 @@ enum class SwizzleSource : u32 {
     OneFloat = 7,
 };
 
-enum class MsaaMode : u32 {
+enum class MsaaMode : uint32_t {
     Msaa1x1 = 0,
     Msaa2x1 = 1,
     Msaa2x2 = 2,
@@ -146,21 +147,21 @@ enum class MsaaMode : u32 {
 };
 
 union TextureHandle {
-    /* implicit */ constexpr TextureHandle(u32 raw_) : raw{raw_} {}
+    /* implicit */ constexpr TextureHandle(uint32_t raw_) : raw{raw_} {}
 
-    u32 raw;
-    BitField<0, 20, u32> tic_id;
-    BitField<20, 12, u32> tsc_id;
+    uint32_t raw;
+    BitField<0, 20, uint32_t> tic_id;
+    BitField<20, 12, uint32_t> tsc_id;
 };
 static_assert(sizeof(TextureHandle) == 4, "TextureHandle has wrong size");
 
 template <typename Descriptor>
-[[nodiscard]] constexpr u32 ComposeTextureHandle(const Descriptor& desc, u32 primary,
-                                                u32 secondary = 0, u32 extra_or = 0) {
+[[nodiscard]] constexpr uint32_t ComposeTextureHandle(const Descriptor& desc, uint32_t primary,
+                                                uint32_t secondary = 0, uint32_t extra_or = 0) {
     if constexpr (requires { desc.has_secondary; }) {
-        const u32 raw = [&] {
+        const uint32_t raw = [&] {
             if constexpr (requires { desc.mask; }) {
-                const u32 lhs = (primary << desc.shift_left) & desc.mask;
+                const uint32_t lhs = (primary << desc.shift_left) & desc.mask;
                 return desc.has_secondary
                            ? lhs | ((secondary << desc.secondary_shift_left) & desc.secondary_mask)
                            : lhs;
@@ -176,7 +177,7 @@ template <typename Descriptor>
     }
 }
 
-[[nodiscard]] inline std::pair<u32, u32> TexturePair(u32 raw, bool via_header_index) {
+[[nodiscard]] inline std::pair<uint32_t, uint32_t> TexturePair(uint32_t raw, bool via_header_index) {
     if (via_header_index) {
         return {raw, raw};
     } else {
@@ -200,57 +201,57 @@ struct TICEntry {
                 BitField<25, 3, SwizzleSource> z_source;
                 BitField<28, 3, SwizzleSource> w_source;
             };
-            u32 address_low;
+            uint32_t address_low;
             union {
-                BitField<0, 16, u32> address_high;
-                BitField<16, 5, u32> layer_base_3_7;
+                BitField<0, 16, uint32_t> address_high;
+                BitField<16, 5, uint32_t> layer_base_3_7;
                 BitField<21, 3, TICHeaderVersion> header_version;
-                BitField<24, 1, u32> load_store_hint;
-                BitField<25, 4, u32> view_coherency_hash;
-                BitField<29, 3, u32> layer_base_8_10;
+                BitField<24, 1, uint32_t> load_store_hint;
+                BitField<25, 4, uint32_t> view_coherency_hash;
+                BitField<29, 3, uint32_t> layer_base_8_10;
             };
             union {
-                BitField<0, 3, u32> block_width;
-                BitField<3, 3, u32> block_height;
-                BitField<6, 3, u32> block_depth;
+                BitField<0, 3, uint32_t> block_width;
+                BitField<3, 3, uint32_t> block_height;
+                BitField<6, 3, uint32_t> block_depth;
 
-                BitField<10, 3, u32> tile_width_spacing;
+                BitField<10, 3, uint32_t> tile_width_spacing;
 
                 // High 16 bits of the pitch value
-                BitField<0, 16, u32> pitch_high;
-                BitField<26, 1, u32> use_header_opt_control;
-                BitField<27, 1, u32> depth_texture;
-                BitField<28, 4, u32> max_mip_level;
+                BitField<0, 16, uint32_t> pitch_high;
+                BitField<26, 1, uint32_t> use_header_opt_control;
+                BitField<27, 1, uint32_t> depth_texture;
+                BitField<28, 4, uint32_t> max_mip_level;
 
-                BitField<0, 16, u32> buffer_high_width_minus_one;
+                BitField<0, 16, uint32_t> buffer_high_width_minus_one;
             };
             union {
-                BitField<0, 16, u32> width_minus_one;
-                BitField<16, 3, u32> layer_base_0_2;
-                BitField<22, 1, u32> srgb_conversion;
+                BitField<0, 16, uint32_t> width_minus_one;
+                BitField<16, 3, uint32_t> layer_base_0_2;
+                BitField<22, 1, uint32_t> srgb_conversion;
                 BitField<23, 4, TextureType> texture_type;
-                BitField<29, 3, u32> border_size;
+                BitField<29, 3, uint32_t> border_size;
 
-                BitField<0, 16, u32> buffer_low_width_minus_one;
+                BitField<0, 16, uint32_t> buffer_low_width_minus_one;
             };
             union {
-                BitField<0, 16, u32> height_minus_1;
-                BitField<16, 14, u32> depth_minus_1;
-                BitField<30, 1, u32> is_sparse;
-                BitField<31, 1, u32> normalized_coords;
+                BitField<0, 16, uint32_t> height_minus_1;
+                BitField<16, 14, uint32_t> depth_minus_1;
+                BitField<30, 1, uint32_t> is_sparse;
+                BitField<31, 1, uint32_t> normalized_coords;
             };
             union {
-                BitField<6, 13, u32> mip_lod_bias;
-                BitField<27, 3, u32> max_anisotropy;
+                BitField<6, 13, uint32_t> mip_lod_bias;
+                BitField<27, 3, uint32_t> max_anisotropy;
             };
             union {
-                BitField<0, 4, u32> res_min_mip_level;
-                BitField<4, 4, u32> res_max_mip_level;
+                BitField<0, 4, uint32_t> res_min_mip_level;
+                BitField<4, 4, uint32_t> res_max_mip_level;
                 BitField<8, 4, MsaaMode> msaa_mode;
-                BitField<12, 12, u32> min_lod_clamp;
+                BitField<12, 12, uint32_t> min_lod_clamp;
             };
         };
-        std::array<u64, 4> raw;
+        std::array<uint64_t, 4> raw;
     };
 
     constexpr bool operator==(const TICEntry& rhs) const noexcept {
@@ -265,29 +266,29 @@ struct TICEntry {
         return static_cast<GPUVAddr>((static_cast<GPUVAddr>(address_high) << 32) | address_low);
     }
 
-    constexpr u32 Pitch() const {
+    constexpr uint32_t Pitch() const {
         ASSERT(header_version == TICHeaderVersion::Pitch ||
                header_version == TICHeaderVersion::PitchColorKey);
         // The pitch value is 21 bits, and is 32B aligned.
         return pitch_high << 5;
     }
 
-    constexpr u32 Width() const {
+    constexpr uint32_t Width() const {
         if (header_version != TICHeaderVersion::OneDBuffer) {
             return width_minus_one + 1;
         }
         return (buffer_high_width_minus_one << 16 | buffer_low_width_minus_one) + 1;
     }
 
-    constexpr u32 Height() const {
+    constexpr uint32_t Height() const {
         return height_minus_1 + 1;
     }
 
-    constexpr u32 Depth() const {
+    constexpr uint32_t Depth() const {
         return depth_minus_1 + 1;
     }
 
-    constexpr u32 BaseLayer() const {
+    constexpr uint32_t BaseLayer() const {
         return layer_base_0_2 | layer_base_3_7 << 3 | layer_base_8_10 << 8;
     }
 
@@ -307,7 +308,7 @@ struct TICEntry {
 };
 static_assert(sizeof(TICEntry) == 0x20, "TICEntry has wrong size");
 
-enum class WrapMode : u32 {
+enum class WrapMode : uint32_t {
     Wrap = 0,
     Mirror = 1,
     ClampToEdge = 2,
@@ -318,7 +319,7 @@ enum class WrapMode : u32 {
     MirrorOnceClampOGL = 7,
 };
 
-enum class DepthCompareFunc : u32 {
+enum class DepthCompareFunc : uint32_t {
     Never = 0,
     Less = 1,
     Equal = 2,
@@ -329,18 +330,18 @@ enum class DepthCompareFunc : u32 {
     Always = 7,
 };
 
-enum class TextureFilter : u32 {
+enum class TextureFilter : uint32_t {
     Nearest = 1,
     Linear = 2,
 };
 
-enum class TextureMipmapFilter : u32 {
+enum class TextureMipmapFilter : uint32_t {
     None = 1,
     Nearest = 2,
     Linear = 3,
 };
 
-enum class SamplerReduction : u32 {
+enum class SamplerReduction : uint32_t {
     WeightedAverage = 0,
     Min = 1,
     Max = 2,
@@ -361,34 +362,34 @@ struct TSCEntry {
                 BitField<0, 3, WrapMode> wrap_u;
                 BitField<3, 3, WrapMode> wrap_v;
                 BitField<6, 3, WrapMode> wrap_p;
-                BitField<9, 1, u32> depth_compare_enabled;
+                BitField<9, 1, uint32_t> depth_compare_enabled;
                 BitField<10, 3, DepthCompareFunc> depth_compare_func;
-                BitField<13, 1, u32> srgb_conversion;
-                BitField<20, 3, u32> max_anisotropy;
+                BitField<13, 1, uint32_t> srgb_conversion;
+                BitField<20, 3, uint32_t> max_anisotropy;
             };
             union {
                 BitField<0, 2, TextureFilter> mag_filter;
                 BitField<4, 2, TextureFilter> min_filter;
                 BitField<6, 2, TextureMipmapFilter> mipmap_filter;
-                BitField<8, 1, u32> cubemap_anisotropy;
-                BitField<9, 1, u32> cubemap_interface_filtering;
+                BitField<8, 1, uint32_t> cubemap_anisotropy;
+                BitField<9, 1, uint32_t> cubemap_interface_filtering;
                 BitField<10, 2, SamplerReduction> reduction_filter;
-                BitField<12, 13, u32> mip_lod_bias;
-                BitField<25, 1, u32> float_coord_normalization;
-                BitField<26, 5, u32> trilin_opt;
+                BitField<12, 13, uint32_t> mip_lod_bias;
+                BitField<25, 1, uint32_t> float_coord_normalization;
+                BitField<26, 5, uint32_t> trilin_opt;
             };
             union {
-                BitField<0, 12, u32> min_lod_clamp;
-                BitField<12, 12, u32> max_lod_clamp;
-                BitField<24, 8, u32> srgb_border_color_r;
+                BitField<0, 12, uint32_t> min_lod_clamp;
+                BitField<12, 12, uint32_t> max_lod_clamp;
+                BitField<24, 8, uint32_t> srgb_border_color_r;
             };
             union {
-                BitField<12, 8, u32> srgb_border_color_g;
-                BitField<20, 8, u32> srgb_border_color_b;
+                BitField<12, 8, uint32_t> srgb_border_color_g;
+                BitField<20, 8, uint32_t> srgb_border_color_b;
             };
-            std::array<f32, 4> border_color;
+            std::array<float, 4> border_color;
         };
-        std::array<u64, 4> raw;
+        std::array<uint64_t, 4> raw;
     };
 
     constexpr bool operator==(const TSCEntry& rhs) const noexcept {
@@ -413,8 +414,8 @@ struct TSCEntry {
 
     float LodBias() const {
         // Sign extend the 13-bit value.
-        static constexpr u32 mask = 1U << (13 - 1);
-        return static_cast<float>(static_cast<s32>((mip_lod_bias ^ mask) - mask)) / 256.0f;
+        static constexpr uint32_t mask = 1U << (13 - 1);
+        return static_cast<float>(static_cast<int32_t>((mip_lod_bias ^ mask) - mask)) / 256.0f;
     }
 };
 static_assert(sizeof(TSCEntry) == 0x20, "TSCEntry has wrong size");

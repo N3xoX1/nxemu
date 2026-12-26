@@ -3,11 +3,11 @@
 
 #pragma once
 
-#include "yuzu_common/common_types.h"
+#include <cstdint>
 
 namespace Shader::IR {
 
-enum class Patch : u64 {
+enum class Patch : uint64_t {
     TessellationLodLeft,
     TessellationLodTop,
     TessellationLodRight,
@@ -135,12 +135,12 @@ enum class Patch : u64 {
     Component118,
     Component119,
 };
-static_assert(static_cast<u64>(Patch::Component119) == 125);
+static_assert(static_cast<uint64_t>(Patch::Component119) == 125);
 
 [[nodiscard]] bool IsGeneric(Patch patch) noexcept;
 
-[[nodiscard]] u32 GenericPatchIndex(Patch patch);
+[[nodiscard]] uint32_t GenericPatchIndex(Patch patch);
 
-[[nodiscard]] u32 GenericPatchElement(Patch patch);
+[[nodiscard]] uint32_t GenericPatchElement(Patch patch);
 
 } // namespace Shader::IR

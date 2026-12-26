@@ -29,7 +29,7 @@ namespace
     class LoaderSetting
     {
     public:
-        LoaderSetting(const char * id, const char * path, bool * val, bool defaultValue);
+        LoaderSetting(const char * id, const char * path, bool * val, bool defaultValue, bool debugSetting = false);
         LoaderSetting(const char * id, const char * path, int * val, int defaultValue);
         LoaderSetting(const char * id, const char * path, std::string * val, const char * defaultValue);
         LoaderSetting(const char * id, const char * path, StringList * val);
@@ -38,6 +38,7 @@ namespace
         const char * identifier;
         const char * json_path;
         SettingType settingType;
+        bool debugSetting = false;
         union
         {
             bool * boolValue;
@@ -60,6 +61,7 @@ namespace
         {NXLoaderSetting::FirmwareInstallTotal, nullptr, nullptr, 0},
         {NXLoaderSetting::BundledModsDirectory, "BundledModsDirectory", &loaderSettings.bundledModsDirectory, ""},
         {NXLoaderSetting::ProgramArguments, "ProgramArguments", &loaderSettings.programArguments, ""},
+        {NXLoaderSetting::FindNvnFunctions, "FindNvnFunctions", &loaderSettings.findNvnFunctions, true, true},
         {"DisabledAddOns", &loaderSettings.disabled_addons},
         {"EnabledAddOns", &loaderSettings.enabled_addons},
         {"DisabledCheats", &loaderSettings.disabled_cheats},
@@ -166,6 +168,11 @@ namespace
             jsonArray.Append(JsonValue(item));
         }
         return JsonStyledWriter().write(jsonArray);
+    }
+
+    bool IsLockedToDefault(const LoaderSetting & loaderSetting)
+    {
+        return loaderSetting.debugSetting && !g_settings->DebugSettingsEnabled();
     }
 
     void ParseStringListFromStore(StringList & out, const char * setting)
@@ -342,7 +349,12 @@ void SetupLoaderSetting(void)
         {
             continue;
         }
+        g_settings->SetDebugSetting(loaderSetting.identifier, loaderSetting.debugSetting);
         g_settings->RegisterCallback(loaderSetting.identifier, LoaderSettingChanged, nullptr);
+        if (IsLockedToDefault(loaderSetting))
+        {
+            LoaderSettingChanged(loaderSetting.identifier, nullptr);
+        }
     }
     LanguageChanged(nullptr, nullptr);
     g_settings->RegisterCallback(NXCoreSetting::SystemLanguageIndex, LanguageChanged, nullptr);
@@ -364,9 +376,22 @@ void CleanupLoaderSetting(void)
 void SaveLoaderSettings(void)
 {
     JsonValue root;
+    JsonValue saved;
+    JsonReader reader;
+    const std::string savedJson = g_settings->GetSectionSettings("nxemu-loader");
+    const bool hasSaved = !savedJson.empty() && reader.Parse(savedJson.data(), savedJson.data() + savedJson.size(), saved) && saved.isObject();
 
     for (const LoaderSetting & loaderSetting : settings)
     {
+        if (IsLockedToDefault(loaderSetting))
+        {
+            const JsonValue savedValue = hasSaved ? JsonGetNestedValue(saved, loaderSetting.json_path) : JsonValue();
+            if (!savedValue.isNull())
+            {
+                JsonSetNestedValue(root, loaderSetting.json_path, savedValue);
+            }
+            continue;
+        }
         switch (loaderSetting.settingType)
         {
         case SettingType::BooleanValue:
@@ -459,10 +484,11 @@ void SetLoaderCheatDisabled(uint64_t program_id, const std::string & key, bool d
     SaveLoaderSettings();
 }
 
-LoaderSetting::LoaderSetting(const char * id, const char * path, bool * val, bool defaultValue_) :
+LoaderSetting::LoaderSetting(const char * id, const char * path, bool * val, bool defaultValue_, bool debugSetting_) :
     identifier(id),
     json_path(path),
-    settingType(SettingType::BooleanValue)
+    settingType(SettingType::BooleanValue),
+    debugSetting(debugSetting_)
 {
     setting.boolValue = val;
     defaultValue.boolValue = defaultValue_;

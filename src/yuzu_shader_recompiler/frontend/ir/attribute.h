@@ -5,11 +5,11 @@
 
 #include <fmt/format.h>
 
-#include "yuzu_common/common_types.h"
+#include <cstdint>
 
 namespace Shader::IR {
 
-enum class Attribute : u64 {
+enum class Attribute : uint64_t {
     PrimitiveId = 24,
     Layer = 25,
     ViewportIndex = 26,
@@ -232,9 +232,9 @@ constexpr size_t NUM_FIXEDFNCTEXTURE = 10;
 
 [[nodiscard]] bool IsGeneric(Attribute attribute) noexcept;
 
-[[nodiscard]] u32 GenericAttributeIndex(Attribute attribute);
+[[nodiscard]] uint32_t GenericAttributeIndex(Attribute attribute);
 
-[[nodiscard]] u32 GenericAttributeElement(Attribute attribute);
+[[nodiscard]] uint32_t GenericAttributeElement(Attribute attribute);
 
 [[nodiscard]] std::string NameOf(Attribute attribute);
 

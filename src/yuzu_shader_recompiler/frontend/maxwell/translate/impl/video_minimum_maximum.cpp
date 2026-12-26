@@ -1,14 +1,14 @@
 // SPDX-FileCopyrightText: Copyright 2021 yuzu Emulator Project
 // SPDX-License-Identifier: GPL-2.0-or-later
 
-#include "yuzu_common/common_types.h"
+#include <cstdint>
 #include "yuzu_shader_recompiler/exception.h"
 #include "yuzu_shader_recompiler/frontend/maxwell/translate/impl/impl.h"
 #include "yuzu_shader_recompiler/frontend/maxwell/translate/impl/video_helper.h"
 
 namespace Shader::Maxwell {
 namespace {
-enum class VideoMinMaxOps : u64 {
+enum class VideoMinMaxOps : uint64_t {
     MRG_16H,
     MRG_16L,
     MRG_8B0,
@@ -31,23 +31,23 @@ enum class VideoMinMaxOps : u64 {
 }
 } // Anonymous namespace
 
-void TranslatorVisitor::VMNMX(u64 insn) {
+void TranslatorVisitor::VMNMX(uint64_t insn) {
     union {
-        u64 raw;
+        uint64_t raw;
         BitField<0, 8, IR::Reg> dest_reg;
-        BitField<20, 16, u64> src_b_imm;
-        BitField<28, 2, u64> src_b_selector;
+        BitField<20, 16, uint64_t> src_b_imm;
+        BitField<28, 2, uint64_t> src_b_selector;
         BitField<29, 2, VideoWidth> src_b_width;
-        BitField<36, 2, u64> src_a_selector;
+        BitField<36, 2, uint64_t> src_a_selector;
         BitField<37, 2, VideoWidth> src_a_width;
-        BitField<47, 1, u64> cc;
-        BitField<48, 1, u64> src_a_sign;
-        BitField<49, 1, u64> src_b_sign;
-        BitField<50, 1, u64> is_src_b_reg;
+        BitField<47, 1, uint64_t> cc;
+        BitField<48, 1, uint64_t> src_a_sign;
+        BitField<49, 1, uint64_t> src_b_sign;
+        BitField<50, 1, uint64_t> is_src_b_reg;
         BitField<51, 3, VideoMinMaxOps> op;
-        BitField<54, 1, u64> dest_sign;
-        BitField<55, 1, u64> sat;
-        BitField<56, 1, u64> mx;
+        BitField<54, 1, uint64_t> dest_sign;
+        BitField<55, 1, uint64_t> sat;
+        BitField<56, 1, uint64_t> mx;
     } const vmnmx{insn};
 
     if (vmnmx.cc != 0) {
@@ -59,15 +59,15 @@ void TranslatorVisitor::VMNMX(u64 insn) {
 
     const bool is_b_imm{vmnmx.is_src_b_reg == 0};
     const IR::U32 src_a{GetReg8(insn)};
-    const IR::U32 src_b{is_b_imm ? ir.Imm32(static_cast<u32>(vmnmx.src_b_imm)) : GetReg20(insn)};
+    const IR::U32 src_b{is_b_imm ? ir.Imm32(static_cast<uint32_t>(vmnmx.src_b_imm)) : GetReg20(insn)};
     const IR::U32 src_c{GetReg39(insn)};
 
     const VideoWidth a_width{vmnmx.src_a_width};
     const VideoWidth b_width{GetVideoSourceWidth(vmnmx.src_b_width, is_b_imm)};
 
-    const u32 a_selector{static_cast<u32>(vmnmx.src_a_selector)};
+    const uint32_t a_selector{static_cast<uint32_t>(vmnmx.src_a_selector)};
     // Immediate values can't have a selector
-    const u32 b_selector{is_b_imm ? 0U : static_cast<u32>(vmnmx.src_b_selector)};
+    const uint32_t b_selector{is_b_imm ? 0U : static_cast<uint32_t>(vmnmx.src_b_selector)};
 
     const bool src_a_signed{vmnmx.src_a_sign != 0};
     const bool src_b_signed{vmnmx.src_b_sign != 0};

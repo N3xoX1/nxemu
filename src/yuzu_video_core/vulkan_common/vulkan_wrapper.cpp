@@ -8,7 +8,7 @@
 #include <utility>
 #include <vector>
 
-#include "yuzu_common/common_types.h"
+#include <cstdint>
 #include "yuzu_common/logging/log.h"
 #include "yuzu_video_core/vulkan_common/vk_enum_string_helper.h"
 #include "yuzu_video_core/vulkan_common/vma.h"
@@ -214,7 +214,7 @@ void SetObjectName(const DeviceDispatch* dld, VkDevice device, T handle, VkObjec
         .sType = VK_STRUCTURE_TYPE_DEBUG_UTILS_OBJECT_NAME_INFO_EXT,
         .pNext = nullptr,
         .objectType = type,
-        .objectHandle = reinterpret_cast<u64>(handle),
+        .objectHandle = reinterpret_cast<uint64_t>(handle),
         .pObjectName = name,
     };
     if (dld->vkSetDebugUtilsObjectNameEXT) {
@@ -225,7 +225,7 @@ void SetObjectName(const DeviceDispatch* dld, VkDevice device, T handle, VkObjec
 #ifdef _MSC_VER
 // Intel's last Gen9 Windows driver (31.0.101.2115) dereferences null here on some shaders, and
 // no SPIR-V change avoids it; failing only that pipeline keeps the game running.
-constexpr u64 IntelGen9SchedulerCrashOffset = 0x3937d3;
+constexpr uint64_t IntelGen9SchedulerCrashOffset = 0x3937d3;
 
 bool IsKnownIntelShaderCompilerCrash(const EXCEPTION_RECORD & record)
 {
@@ -234,7 +234,7 @@ bool IsKnownIntelShaderCompilerCrash(const EXCEPTION_RECORD & record)
         return false;
     }
     const HMODULE compiler = GetModuleHandleW(L"igc64.dll");
-    return compiler != nullptr && reinterpret_cast<u64>(record.ExceptionAddress) == reinterpret_cast<u64>(compiler) + IntelGen9SchedulerCrashOffset;
+    return compiler != nullptr && reinterpret_cast<uint64_t>(record.ExceptionAddress) == reinterpret_cast<uint64_t>(compiler) + IntelGen9SchedulerCrashOffset;
 }
 
 template <typename CreateFunction, typename CreateInfo>
@@ -429,7 +429,7 @@ VkResult Free(VkDevice device, VkCommandPool handle, Span<VkCommandBuffer> buffe
     return VK_SUCCESS;
 }
 
-Instance Instance::Create(u32 version, Span<const char*> layers, Span<const char*> extensions,
+Instance Instance::Create(uint32_t version, Span<const char*> layers, Span<const char*> extensions,
                           InstanceDispatch& dispatch, const void* next) {
 #ifdef __APPLE__
     const bool enumerate_portability =
@@ -601,7 +601,7 @@ CommandBuffers CommandPool::Allocate(std::size_t num_buffers, VkCommandBufferLev
         .pNext = nullptr,
         .commandPool = handle,
         .level = level,
-        .commandBufferCount = static_cast<u32>(num_buffers),
+        .commandBufferCount = static_cast<uint32_t>(num_buffers),
     };
 
     std::unique_ptr buffers = std::make_unique<VkCommandBuffer[]>(num_buffers);
@@ -620,7 +620,7 @@ void CommandPool::SetObjectNameEXT(const char* name) const {
 }
 
 std::vector<VkImage> SwapchainKHR::GetImages() const {
-    u32 num;
+    uint32_t num;
     Check(dld->vkGetSwapchainImagesKHR(owner, handle, &num, nullptr));
     std::vector<VkImage> images(num);
     Check(dld->vkGetSwapchainImagesKHR(owner, handle, &num, images.data()));
@@ -700,7 +700,7 @@ Device Device::Create(VkPhysicalDevice physical_device, Span<VkDeviceQueueCreate
     return Device(device, dispatch);
 }
 
-Queue Device::GetQueue(u32 family_index) const noexcept {
+Queue Device::GetQueue(uint32_t family_index) const noexcept {
     VkQueue queue;
     dld->vkGetDeviceQueue(handle, family_index, 0, &queue);
     return Queue(queue, *dld);
@@ -887,7 +887,7 @@ std::vector<VkPipelineExecutablePropertiesKHR> Device::GetPipelineExecutableProp
         .pNext = nullptr,
         .pipeline = pipeline,
     };
-    u32 num{};
+    uint32_t num{};
     dld->vkGetPipelineExecutablePropertiesKHR(handle, &info, &num, nullptr);
     std::vector<VkPipelineExecutablePropertiesKHR> properties(num);
     for (VkPipelineExecutablePropertiesKHR& property : properties) {
@@ -898,14 +898,14 @@ std::vector<VkPipelineExecutablePropertiesKHR> Device::GetPipelineExecutableProp
 }
 
 std::vector<VkPipelineExecutableStatisticKHR> Device::GetPipelineExecutableStatisticsKHR(
-    VkPipeline pipeline, u32 executable_index) const {
+    VkPipeline pipeline, uint32_t executable_index) const {
     const VkPipelineExecutableInfoKHR executable_info{
         .sType = VK_STRUCTURE_TYPE_PIPELINE_EXECUTABLE_INFO_KHR,
         .pNext = nullptr,
         .pipeline = pipeline,
         .executableIndex = executable_index,
     };
-    u32 num{};
+    uint32_t num{};
     dld->vkGetPipelineExecutableStatisticsKHR(handle, &executable_info, &num, nullptr);
     std::vector<VkPipelineExecutableStatisticKHR> statistics(num);
     for (VkPipelineExecutableStatisticKHR& statistic : statistics) {
@@ -951,7 +951,7 @@ VkFormatProperties PhysicalDevice::GetFormatProperties(VkFormat format) const no
 
 std::vector<VkExtensionProperties> PhysicalDevice::EnumerateDeviceExtensionProperties() const {
     std::vector<VkExtensionProperties> properties;
-    const VkResult result = EnumerateVulkan(properties, [this](u32* num, VkExtensionProperties* data) {
+    const VkResult result = EnumerateVulkan(properties, [this](uint32_t* num, VkExtensionProperties* data) {
         return dld->vkEnumerateDeviceExtensionProperties(physical_device, nullptr, num, data);
     });
     if (result != VK_SUCCESS) {
@@ -962,7 +962,7 @@ std::vector<VkExtensionProperties> PhysicalDevice::EnumerateDeviceExtensionPrope
 }
 
 std::vector<VkQueueFamilyProperties> PhysicalDevice::GetQueueFamilyProperties() const {
-    u32 num;
+    uint32_t num;
     dld->vkGetPhysicalDeviceQueueFamilyProperties(physical_device, &num, nullptr);
     std::vector<VkQueueFamilyProperties> properties(num);
     dld->vkGetPhysicalDeviceQueueFamilyProperties(physical_device, &num, properties.data());
@@ -971,7 +971,7 @@ std::vector<VkQueueFamilyProperties> PhysicalDevice::GetQueueFamilyProperties() 
 
 std::vector<VkPhysicalDeviceToolProperties> PhysicalDevice::GetPhysicalDeviceToolProperties()
     const {
-    u32 num = 0;
+    uint32_t num = 0;
     if (!dld->vkGetPhysicalDeviceToolProperties) {
         return {};
     }
@@ -981,7 +981,7 @@ std::vector<VkPhysicalDeviceToolProperties> PhysicalDevice::GetPhysicalDeviceToo
     return properties;
 }
 
-bool PhysicalDevice::GetSurfaceSupportKHR(u32 queue_family_index, VkSurfaceKHR surface) const {
+bool PhysicalDevice::GetSurfaceSupportKHR(uint32_t queue_family_index, VkSurfaceKHR surface) const {
     VkBool32 supported;
     Check(dld->vkGetPhysicalDeviceSurfaceSupportKHR(physical_device, queue_family_index, surface,
                                                     &supported));
@@ -996,7 +996,7 @@ VkSurfaceCapabilitiesKHR PhysicalDevice::GetSurfaceCapabilitiesKHR(VkSurfaceKHR 
 
 std::vector<VkSurfaceFormatKHR> PhysicalDevice::GetSurfaceFormatsKHR(VkSurfaceKHR surface) const {
     std::vector<VkSurfaceFormatKHR> formats;
-    Check(EnumerateVulkan(formats, [&](u32* num, VkSurfaceFormatKHR* data) {
+    Check(EnumerateVulkan(formats, [&](uint32_t* num, VkSurfaceFormatKHR* data) {
         return dld->vkGetPhysicalDeviceSurfaceFormatsKHR(physical_device, surface, num, data);
     }));
     return formats;
@@ -1005,7 +1005,7 @@ std::vector<VkSurfaceFormatKHR> PhysicalDevice::GetSurfaceFormatsKHR(VkSurfaceKH
 std::vector<VkPresentModeKHR> PhysicalDevice::GetSurfacePresentModesKHR(
     VkSurfaceKHR surface) const {
     std::vector<VkPresentModeKHR> modes;
-    Check(EnumerateVulkan(modes, [&](u32* num, VkPresentModeKHR* data) {
+    Check(EnumerateVulkan(modes, [&](uint32_t* num, VkPresentModeKHR* data) {
         return dld->vkGetPhysicalDeviceSurfacePresentModesKHR(physical_device, surface, num, data);
     }));
     return modes;
@@ -1020,13 +1020,13 @@ VkPhysicalDeviceMemoryProperties2 PhysicalDevice::GetMemoryProperties(
     return properties;
 }
 
-u32 AvailableVersion(const InstanceDispatch& dld) noexcept {
+uint32_t AvailableVersion(const InstanceDispatch& dld) noexcept {
     PFN_vkEnumerateInstanceVersion vkEnumerateInstanceVersion;
     if (!Proc(vkEnumerateInstanceVersion, dld, "vkEnumerateInstanceVersion")) {
         // If the procedure is not found, Vulkan 1.0 is assumed
         return VK_API_VERSION_1_0;
     }
-    u32 version;
+    uint32_t version;
     if (const VkResult result = vkEnumerateInstanceVersion(&version); result != VK_SUCCESS) {
         LOG_ERROR(Render_Vulkan, "vkEnumerateInstanceVersion returned {}, assuming Vulkan 1.1",
                   string_VkResult(result));
@@ -1038,7 +1038,7 @@ u32 AvailableVersion(const InstanceDispatch& dld) noexcept {
 std::optional<std::vector<VkExtensionProperties>> EnumerateInstanceExtensionProperties(
     const InstanceDispatch& dld) {
     std::vector<VkExtensionProperties> properties;
-    const VkResult result = EnumerateVulkan(properties, [&dld](u32* num, VkExtensionProperties* data) {
+    const VkResult result = EnumerateVulkan(properties, [&dld](uint32_t* num, VkExtensionProperties* data) {
         return dld.vkEnumerateInstanceExtensionProperties(nullptr, num, data);
     });
     if (result != VK_SUCCESS) {
@@ -1052,7 +1052,7 @@ std::optional<std::vector<VkExtensionProperties>> EnumerateInstanceExtensionProp
 std::optional<std::vector<VkLayerProperties>> EnumerateInstanceLayerProperties(
     const InstanceDispatch& dld) {
     std::vector<VkLayerProperties> properties;
-    const VkResult result = EnumerateVulkan(properties, [&dld](u32* num, VkLayerProperties* data) {
+    const VkResult result = EnumerateVulkan(properties, [&dld](uint32_t* num, VkLayerProperties* data) {
         return dld.vkEnumerateInstanceLayerProperties(num, data);
     });
     if (result != VK_SUCCESS) {

@@ -26,7 +26,7 @@ size_t ResourcePool::CommitResource() {
     }
     // Refresh semaphore to query updated results
     master_semaphore->Refresh();
-    const u64 gpu_tick = master_semaphore->KnownGpuTick();
+    const uint64_t gpu_tick = master_semaphore->KnownGpuTick();
     const auto search = [this, gpu_tick](size_t begin, size_t end) -> std::optional<size_t> {
         for (size_t iterator = begin; iterator < end; ++iterator) {
             if (gpu_tick >= ticks[iterator]) {

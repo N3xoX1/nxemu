@@ -6,7 +6,7 @@
 #include <mutex>
 #include <vector>
 
-#include "yuzu_common/common_types.h"
+#include <cstdint>
 #include "yuzu_video_core/vulkan_common/vulkan_wrapper.h"
 
 namespace Vulkan {
@@ -23,12 +23,12 @@ public:
 
 private:
     struct Stats {
-        u64 code_size{};
-        u64 register_count{};
-        u64 sgpr_count{};
-        u64 vgpr_count{};
-        u64 branches_count{};
-        u64 basic_block_count{};
+        uint64_t code_size{};
+        uint64_t register_count{};
+        uint64_t sgpr_count{};
+        uint64_t vgpr_count{};
+        uint64_t branches_count{};
+        uint64_t basic_block_count{};
     };
 
     const Device& device;

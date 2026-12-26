@@ -3,7 +3,7 @@
 #pragma once
 
 #include <cmath>
-#include "yuzu_common/common_types.h"
+#include <cstdint>
 
 namespace Shader {
 
@@ -11,18 +11,18 @@ namespace Shader {
 // https://www.iryoku.com/next-generation-post-processing-in-call-of-duty-advanced-warfare/
 // Evaluate at host pixel centers, never guest-resolution coordinates or a frame-dependent seed.
 // Supersampling then averages fine coverage instead of enlarging guest-sized dither blocks.
-constexpr f32 IGN_X = 0.06711056f;
-constexpr f32 IGN_Y = 0.00583715f;
-constexpr f32 IGN_MULTIPLIER = 52.9829189f;
+constexpr float IGN_X = 0.06711056f;
+constexpr float IGN_Y = 0.00583715f;
+constexpr float IGN_MULTIPLIER = 52.9829189f;
 
-inline f32 InterleavedGradientNoise(u32 x, u32 y) {
-    const f32 gradient = (static_cast<f32>(x) + 0.5f) * IGN_X +
-                         (static_cast<f32>(y) + 0.5f) * IGN_Y;
-    const f32 value = IGN_MULTIPLIER * (gradient - std::floor(gradient));
+inline float InterleavedGradientNoise(uint32_t x, uint32_t y) {
+    const float gradient = (static_cast<float>(x) + 0.5f) * IGN_X +
+                         (static_cast<float>(y) + 0.5f) * IGN_Y;
+    const float value = IGN_MULTIPLIER * (gradient - std::floor(gradient));
     return value - std::floor(value);
 }
 
-inline bool AlphaToCoverageDitherKeeps(f32 alpha, u32 x, u32 y) {
+inline bool AlphaToCoverageDitherKeeps(float alpha, uint32_t x, uint32_t y) {
     // Ordered comparison also drops NaN/negative/zero alpha, and keeps alpha >= 1.
     return alpha > InterleavedGradientNoise(x, y);
 }

@@ -3,9 +3,7 @@
 #pragma once
 
 #include <algorithm>
-#include <atomic>
 #include <cerrno>
-#include <chrono>
 #include <cstdint>
 #include <cstdio>
 #include <filesystem>
@@ -14,100 +12,30 @@
 #include <memory>
 #include <span>
 #include <stdexcept>
-#include <string>
-#include <system_error>
 #include <utility>
 #include <vector>
 
-#ifdef _WIN32
-#ifndef NOMINMAX
-#define NOMINMAX
-#endif
-#ifndef WIN32_LEAN_AND_MEAN
-#define WIN32_LEAN_AND_MEAN
-#endif
-#include <windows.h>
-#include <fcntl.h>
-#include <io.h>
-#include <sys/stat.h>
-#else
-#include <fcntl.h>
-#include <unistd.h>
-#endif
+#include "common/durable_file.h"
 
 namespace Vulkan::DriverPipelineCacheIO {
 namespace Detail {
-[[noreturn]] inline void IOError(const char* operation) {
-    throw std::system_error(errno ? errno : EIO, std::generic_category(), operation);
-}
-
 struct FileOperations {
     static std::FILE* OpenExclusive(const std::filesystem::path& path) {
-#ifdef _WIN32
-        const int fd = _wopen(path.c_str(), _O_CREAT | _O_EXCL | _O_WRONLY | _O_BINARY,
-                             _S_IREAD | _S_IWRITE);
-#else
-        const int fd = ::open(path.c_str(), O_CREAT | O_EXCL | O_WRONLY | O_CLOEXEC, 0600);
-#endif
-        if (fd < 0) return nullptr;
-#ifdef _WIN32
-        std::FILE* file = _fdopen(fd, "wb");
-#else
-        std::FILE* file = ::fdopen(fd, "wb");
-#endif
-        if (!file) {
-            const int error = errno;
-#ifdef _WIN32
-            _close(fd);
-#else
-            ::close(fd);
-#endif
-            std::error_code ignored;
-            std::filesystem::remove(path, ignored);
-            errno = error;
-        }
-        return file;
+        return Common::DurableFile::OpenExclusive(path, Common::DurableFile::PrivateFile);
     }
-
     static void Write(std::FILE* file, std::span<const char> bytes) {
-        if (bytes.empty()) return;
-        errno = 0;
-        if (std::fwrite(bytes.data(), 1, bytes.size(), file) != bytes.size())
-            IOError("Write Vulkan driver cache");
+        Common::DurableFile::Write(file, bytes.data(), bytes.size());
     }
-
     static void Commit(std::FILE* file) {
-        errno = 0;
-        if (std::fflush(file) != 0) IOError("Flush Vulkan driver cache");
-        int result;
-        do {
-#ifdef _WIN32
-            result = _commit(_fileno(file));
-#else
-            result = ::fsync(::fileno(file));
-#endif
-        } while (result != 0 && errno == EINTR);
-        if (result != 0) IOError("Commit Vulkan driver cache");
+        Common::DurableFile::Commit(file);
     }
-
     // fclose disassociates the stream even when flushing/closing reports failure.
     static void Close(std::FILE* file) {
-        errno = 0;
-        if (std::fclose(file) != 0) IOError("Close Vulkan driver cache");
+        Common::DurableFile::Close(file);
     }
-
     static void Replace(const std::filesystem::path& temporary,
                         const std::filesystem::path& filename) {
-#ifdef _WIN32
-        if (!MoveFileExW(temporary.c_str(), filename.c_str(),
-                         MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH)) {
-            const std::error_code error{static_cast<int>(GetLastError()), std::system_category()};
-            throw std::filesystem::filesystem_error("Replace Vulkan driver cache", temporary,
-                                                     filename, error);
-        }
-#else
-        std::filesystem::rename(temporary, filename);
-#endif
+        Common::DurableFile::Replace(temporary, filename);
     }
 };
 } // namespace Detail
@@ -122,18 +50,16 @@ void SaveAtomically(const std::filesystem::path& filename, std::span<const char>
     if (payload.size() > static_cast<std::size_t>(std::numeric_limits<std::streamsize>::max()))
         throw std::length_error("Vulkan driver cache exceeds stream size limit");
 
-    static std::atomic<std::uint64_t> serial{};
+    Common::DurableFile::RemoveStaleStaging(filename);
     std::filesystem::path temporary;
     std::FILE* file{};
     for (unsigned attempt = 0; attempt < 64; ++attempt) {
-        temporary = filename;
-        temporary += ".tmp." + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()) +
-                     "." + std::to_string(serial.fetch_add(1, std::memory_order_relaxed));
+        temporary = Common::DurableFile::StagingName(filename);
         file = operations.OpenExclusive(temporary);
         if (file) break;
-        if (errno != EEXIST) Detail::IOError("Create temporary Vulkan driver cache");
+        if (errno != EEXIST) Common::DurableFile::ThrowErrno("Create temporary Vulkan driver cache");
     }
-    if (!file) Detail::IOError("Create unique temporary Vulkan driver cache");
+    if (!file) Common::DurableFile::ThrowErrno("Create unique temporary Vulkan driver cache");
 
     try {
         operations.Write(file, magic);
@@ -198,8 +124,18 @@ inline LoadResult Load(const std::filesystem::path& filename, std::span<const ch
 #ifdef _WIN32
     // A replacement may open the old file for deletion while a reader is opening it.
     // Share delete access so the reader can finish reading its original file handle.
-    HANDLE raw = CreateFileW(filename.c_str(), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE |
-                             FILE_SHARE_DELETE, nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+    // The replacement itself makes the name fail to open for a moment: try again before
+    // treating a cache another instance is saving as missing.
+    constexpr int MaxAttempts = 20;
+    HANDLE raw = INVALID_HANDLE_VALUE;
+    for (int attempt = 0; attempt < MaxAttempts; ++attempt) {
+        raw = CreateFileW(filename.c_str(), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE |
+                          FILE_SHARE_DELETE, nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+        if (raw != INVALID_HANDLE_VALUE) break;
+        const DWORD error = GetLastError();
+        if (error != ERROR_ACCESS_DENIED && error != ERROR_SHARING_VIOLATION) break;
+        Sleep(1);
+    }
     if (raw == INVALID_HANDLE_VALUE) return {LoadStatus::Unavailable, {}};
     std::unique_ptr<void, decltype(&CloseHandle)> file{raw, CloseHandle};
     LARGE_INTEGER size{};

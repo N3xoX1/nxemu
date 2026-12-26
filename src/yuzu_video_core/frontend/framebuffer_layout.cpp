@@ -22,7 +22,7 @@ static Common::Rectangle<T> MaxRectangle(Common::Rectangle<T> window_area, float
     return Common::Rectangle<T>{0, 0, static_cast<T>(std::round(scale)), static_cast<T>(std::round(scale * screen_aspect_ratio))};
 }
 
-FramebufferLayout DefaultFrameLayout(u32 width, u32 height)
+FramebufferLayout DefaultFrameLayout(uint32_t width, uint32_t height)
 {
     ASSERT(width > 0);
     ASSERT(height > 0);
@@ -38,8 +38,8 @@ FramebufferLayout DefaultFrameLayout(u32 width, u32 height)
     const float window_aspect_ratio = static_cast<float>(height) / static_cast<float>(width);
     const float emulation_aspect_ratio = EmulationAspectRatio(static_cast<AspectRatio>(videoSettings.aspect_ratio), window_aspect_ratio);
 
-    const Common::Rectangle<u32> screen_window_area{0, 0, width, height};
-    Common::Rectangle<u32> screen = MaxRectangle(screen_window_area, emulation_aspect_ratio);
+    const Common::Rectangle<uint32_t> screen_window_area{0, 0, width, height};
+    Common::Rectangle<uint32_t> screen = MaxRectangle(screen_window_area, emulation_aspect_ratio);
 
     if (window_aspect_ratio < emulation_aspect_ratio)
     {
@@ -54,14 +54,14 @@ FramebufferLayout DefaultFrameLayout(u32 width, u32 height)
     return res;
 }
 
-FramebufferLayout FrameLayoutFromResolutionScale(f32 res_scale)
+FramebufferLayout FrameLayoutFromResolutionScale(float res_scale)
 {
     const bool is_docked = g_settings->GetInt(NXOsSetting::GameDockedMode) == static_cast<int32_t>(DockedMode::Docked);
-    const u32 screen_width = is_docked ? ScreenDocked::Width : ScreenUndocked::Width;
-    const u32 screen_height = is_docked ? ScreenDocked::Height : ScreenUndocked::Height;
+    const uint32_t screen_width = is_docked ? ScreenDocked::Width : ScreenUndocked::Width;
+    const uint32_t screen_height = is_docked ? ScreenDocked::Height : ScreenUndocked::Height;
 
-    const u32 width = static_cast<u32>(static_cast<f32>(screen_width) * res_scale);
-    const u32 height = static_cast<u32>(static_cast<f32>(screen_height) * res_scale);
+    const uint32_t width = static_cast<uint32_t>(static_cast<float>(screen_width) * res_scale);
+    const uint32_t height = static_cast<uint32_t>(static_cast<float>(screen_height) * res_scale);
 
     return DefaultFrameLayout(width, height);
 }

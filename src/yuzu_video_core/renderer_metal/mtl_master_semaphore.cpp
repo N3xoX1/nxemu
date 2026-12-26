@@ -13,7 +13,7 @@
 
 #include "yuzu_common/logging/log.h"
 #include "common/scope_exit.h"
-#include "yuzu_common/common_types.h"
+#include <cstdint>
 #include "video_settings.h"
 #include "yuzu_video_core/metal_common/metal_device.h"
 #include "yuzu_video_core/renderer_metal/mtl_master_semaphore.h"
@@ -22,10 +22,10 @@
 
 namespace Metal {
 namespace {
-constexpr u64 WAIT_SLICE_MS = 1000;
+constexpr uint64_t WAIT_SLICE_MS = 1000;
 
 // Timed-out slices in a row before we complain. We keep waiting either way.
-constexpr u32 WAIT_SLICES_BEFORE_WARNING = 5;
+constexpr uint32_t WAIT_SLICES_BEFORE_WARNING = 5;
 
 // MTL4CommandQueueErrorDomain code for "Caused GPU Address Fault Error". Comes in
 // as the underlying error of a generic code 1, so the top-level code tells us nothing.
@@ -45,7 +45,7 @@ const NS::Error* FirstUnderlyingError(const NS::Error* error) {
         info->object(NS::String::string("NSUnderlyingError", NS::UTF8StringEncoding)));
 }
 
-std::string PixelFormatName(u32 format) {
+std::string PixelFormatName(uint32_t format) {
     switch (static_cast<MTL::PixelFormat>(format)) {
     case MTL::PixelFormatInvalid:
         return "none";
@@ -124,8 +124,8 @@ MasterSemaphore::~MasterSemaphore() {
     });
 }
 
-void MasterSemaphore::AdvanceGpuTick(u64 value) noexcept {
-    u64 known = gpu_tick.load(std::memory_order_acquire);
+void MasterSemaphore::AdvanceGpuTick(uint64_t value) noexcept {
+    uint64_t known = gpu_tick.load(std::memory_order_acquire);
     while (known < value &&
            !gpu_tick.compare_exchange_weak(known, value, std::memory_order_release,
                                            std::memory_order_acquire)) {
@@ -137,13 +137,13 @@ void MasterSemaphore::Refresh() {
     AdvanceGpuTick(event->signaledValue());
 }
 
-void MasterSemaphore::Wait(u64 tick) {
+void MasterSemaphore::Wait(uint64_t tick) {
     if (IsFree(tick)) {
         return;
     }
 
     // Sliced only so a hung GPU is diagnosable. The wait itself never times out.
-    for (u32 slice = 0;; ++slice) {
+    for (uint32_t slice = 0;; ++slice) {
         if (event->waitUntilSignaledValue(tick, WAIT_SLICE_MS)) {
             break;
         }
@@ -169,11 +169,11 @@ void MasterSemaphore::Wait(u64 tick) {
     AdvanceGpuTick(tick);
 }
 
-bool MasterSemaphore::WaitFor(u64 tick, std::chrono::milliseconds timeout) {
+bool MasterSemaphore::WaitFor(uint64_t tick, std::chrono::milliseconds timeout) {
     if (IsFree(tick)) {
         return true;
     }
-    const u64 timeout_ms = timeout.count() > 0 ? static_cast<u64>(timeout.count()) : 0ULL;
+    const uint64_t timeout_ms = timeout.count() > 0 ? static_cast<uint64_t>(timeout.count()) : 0ULL;
     if (timeout_ms == 0 || !event->waitUntilSignaledValue(tick, timeout_ms)) {
         Refresh();
         if (!IsFree(tick)) {
@@ -185,8 +185,8 @@ bool MasterSemaphore::WaitFor(u64 tick, std::chrono::milliseconds timeout) {
 }
 
 void MasterSemaphore::SignalAndCommitMTL4(MTL4::CommandQueue* queue,
-                                          MTL4::CommandBuffer* command_buffer, u64 host_tick,
-                                          u64 carried_tick, SubmissionContents contents,
+                                          MTL4::CommandBuffer* command_buffer, uint64_t host_tick,
+                                          uint64_t carried_tick, SubmissionContents contents,
                                           MTL4::CommandBuffer* upload_buffer) {
     host_tick = std::max(host_tick, carried_tick);
 
@@ -226,7 +226,7 @@ void MasterSemaphore::SignalAndCommitMTL4(MTL4::CommandQueue* queue,
                 }
                 if (const NS::Error* const cause = FirstUnderlyingError(error);
                     cause != nullptr && cause->code() == FAULT_ERROR_CODE) {
-                    const u32 n = faults.fetch_add(1, std::memory_order_relaxed) + 1;
+                    const uint32_t n = faults.fetch_add(1, std::memory_order_relaxed) + 1;
                     // Which encoders the submission opened says what to suspect.
                     LOG_ERROR(Render_Metal,
                               "GPU page fault ({} so far) in a submission holding {} render / {} "

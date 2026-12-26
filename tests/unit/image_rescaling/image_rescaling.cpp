@@ -93,13 +93,13 @@ int main() {
     check(VideoCommon::HostRowScale(tall, 5) == 1, "an image the host can hold keeps its rows");
     check(VideoCommon::HostRowScale(tall, 3) == 2, "a taller image merges as few rows as needed");
     check(VideoCommon::FitsHostImage(tall, 3), "a merged image fits");
-    const std::array<u8, 10> rows{10, 20, 30, 41, 50, 60, 70, 80, 90, 100};
-    std::array<u8, 6> merged{};
+    const std::array<uint8_t, 10> rows{10, 20, 30, 41, 50, 60, 70, 80, 90, 100};
+    std::array<uint8_t, 6> merged{};
     std::array<VideoCommon::BufferImageCopy, 1> copies{};
     copies[0].buffer_row_length = 2;
     copies[0].image_extent = tall.size;
     VideoCommon::ReduceImageRows(rows, tall, 2, merged, copies);
-    check(merged == std::array<u8, 6>{20, 31, 60, 70, 90, 100},
+    check(merged == std::array<uint8_t, 6>{20, 31, 60, 70, 90, 100},
           "merged rows are averaged and the last one is kept alone");
     check(copies[0].image_extent.height == 3 && copies[0].buffer_image_height == 3 &&
               copies[0].buffer_size == 6,
@@ -107,7 +107,7 @@ int main() {
     tall.format = VideoCore::Surface::PixelFormat::R16_FLOAT;
     copies[0].buffer_row_length = 1;
     VideoCommon::ReduceImageRows(rows, tall, 2, merged, copies);
-    check(merged == std::array<u8, 6>{10, 20, 50, 60, 90, 100},
+    check(merged == std::array<uint8_t, 6>{10, 20, 50, 60, 90, 100},
           "formats that are not normalized bytes keep one row out of each group");
     tall.type = VideoCommon::ImageType::e2D;
     check(VideoCommon::HostRowScale(tall, 3) == 1 && !VideoCommon::FitsHostImage(tall, 3),

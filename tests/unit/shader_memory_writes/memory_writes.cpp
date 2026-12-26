@@ -3,6 +3,7 @@
 // Which guest programs write memory, told from their code alone: a draw whose vertex or geometry
 // shader writes a buffer must not be skipped while its pipeline compiles.
 
+#include <cstdint>
 #include <cstdio>
 #include <vector>
 
@@ -12,18 +13,18 @@
 VideoSettings videoSettings{};
 
 namespace {
-constexpr u64 NOP{0x50B0000000070F00ULL};
-constexpr u64 EXIT{0xE30000000007000FULL};
-constexpr u64 STG{0xEED8000000000000ULL};
-constexpr u64 ATOM{0xED00000000000000ULL};
-constexpr u64 SUST{0xEB20000000000000ULL};
-constexpr u64 LDG{0xEED0000000000000ULL};
-constexpr u64 STL{0xEF50000000000000ULL};
-constexpr u64 AST{0xEFF0000000000000ULL};
-constexpr u64 UNKNOWN{0xFFFFFFFFFFFFFFFFULL};
+constexpr uint64_t NOP{0x50B0000000070F00ULL};
+constexpr uint64_t EXIT{0xE30000000007000FULL};
+constexpr uint64_t STG{0xEED8000000000000ULL};
+constexpr uint64_t ATOM{0xED00000000000000ULL};
+constexpr uint64_t SUST{0xEB20000000000000ULL};
+constexpr uint64_t LDG{0xEED0000000000000ULL};
+constexpr uint64_t STL{0xEF50000000000000ULL};
+constexpr uint64_t AST{0xEFF0000000000000ULL};
+constexpr uint64_t UNKNOWN{0xFFFFFFFFFFFFFFFFULL};
 
 unsigned failures{};
-void Check(const char* name, bool expected, const std::vector<u64>& code, u32 address) {
+void Check(const char* name, bool expected, const std::vector<uint64_t>& code, uint32_t address) {
     if (VideoCommon::WritesGuestMemory(code, address) != expected) {
         ++failures;
         std::printf("FAIL: %s\n", name);
