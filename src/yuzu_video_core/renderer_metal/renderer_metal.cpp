@@ -283,8 +283,8 @@ void RendererMetal::RenderScreenshot(std::span<const Tegra::FramebufferConfig> f
         }
         MTL::TextureDescriptor* descriptor = MTL::TextureDescriptor::alloc()->init();
         descriptor->setTextureType(MTL::TextureType2D);
-        // sRGB like the drawable, so the bytes read back are the ones that are displayed.
-        descriptor->setPixelFormat(MTL::PixelFormatBGRA8Unorm_sRGB);
+        // Like the display's frames, so the bytes read back are the ones that are displayed.
+        descriptor->setPixelFormat(MTL::PixelFormatBGRA8Unorm);
         descriptor->setWidth(width);
         descriptor->setHeight(height);
         descriptor->setMipmapLevelCount(1);
@@ -368,8 +368,8 @@ void RendererMetal::RenderCaptureLayerLocked(
         MTL::TextureDescriptor* descriptor = MTL::TextureDescriptor::alloc()->init();
         descriptor->setTextureType(MTL::TextureType2D);
         // VideoCore::Capture::Format is A8B8G8R8_UNORM (RGBA, sRGB-encoded bytes).
-        // Rendering into RGBA8Unorm_sRGB keeps the display transfer curve intact.
-        descriptor->setPixelFormat(MTL::PixelFormatRGBA8Unorm_sRGB);
+        // The filters keep the display transfer curve of the guest's bytes.
+        descriptor->setPixelFormat(MTL::PixelFormatRGBA8Unorm);
         descriptor->setWidth(LinearWidth);
         descriptor->setHeight(LinearHeight);
         descriptor->setMipmapLevelCount(1);

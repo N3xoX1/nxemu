@@ -204,6 +204,11 @@ public:
             }
         }
     }
+    void setVertexTexture(MTL::Texture* texture, NS::UInteger index) {
+        if (mtl4 && vertex_table) {
+            vertex_table->setTexture(TextureID(texture), index);
+        }
+    }
     void setFragmentTexture(MTL::Texture* texture, NS::UInteger index) {
         if (mtl4 && fragment_table) {
             fragment_table->setTexture(TextureID(texture), index);
