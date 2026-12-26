@@ -111,8 +111,8 @@ bool TranslatorVisitor::STP_LDP_fpsimd(Imm<2> opc, bool not_postindex, bool wbac
 
     switch (memop) {
     case IR::MemOp::STORE: {
-        IR::UAnyU128 data1 = V(datasize, Vt);
-        IR::UAnyU128 data2 = V(datasize, Vt2);
+        IR::UAnyU128 data1 = V(128, Vt);
+        IR::UAnyU128 data2 = V(128, Vt2);
         if (datasize != 128) {
             data1 = ir.VectorGetElement(datasize, data1, 0);
             data2 = ir.VectorGetElement(datasize, data2, 0);
@@ -123,13 +123,15 @@ bool TranslatorVisitor::STP_LDP_fpsimd(Imm<2> opc, bool not_postindex, bool wbac
     }
     case IR::MemOp::LOAD: {
         IR::UAnyU128 data1 = Mem(address, dbytes, IR::AccType::VEC);
-        IR::UAnyU128 data2 = Mem(ir.Add(address, ir.Imm64(dbytes)), dbytes, IR::AccType::VEC);
         if (datasize != 128) {
             data1 = ir.ZeroExtendToQuad(data1);
+        }
+        IR::UAnyU128 data2 = Mem(ir.Add(address, ir.Imm64(dbytes)), dbytes, IR::AccType::VEC);
+        if (datasize != 128) {
             data2 = ir.ZeroExtendToQuad(data2);
         }
-        V(datasize, Vt, data1);
-        V(datasize, Vt2, data2);
+        V(128, Vt, data1);
+        V(128, Vt2, data2);
         break;
     }
     case IR::MemOp::PREFETCH:

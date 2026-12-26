@@ -367,10 +367,21 @@ void RegisterPass(IR::Block& block) {
     }
 }
 
+/// FlagsPass goes from the last instruction to the first, so the identities it makes can point at
+/// instructions that become identities later. Points each one at the value its chain ends at.
+void FlattenIdentities(IR::Block& block) {
+    for (auto& inst : block) {
+        if (inst.GetOpcode() == IR::Opcode::Identity && inst.GetArg(0).IsIdentity()) {
+            inst.SetArg(0, inst.GetArg(0).ResolveIdentity());
+        }
+    }
+}
+
 }  // namespace
 
 void A32GetSetElimination(IR::Block& block, A32GetSetEliminationOptions) {
     FlagsPass(block);
+    FlattenIdentities(block);
     RegisterPass(block);
 }
 

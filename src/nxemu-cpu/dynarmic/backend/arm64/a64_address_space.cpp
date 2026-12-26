@@ -79,9 +79,13 @@ static void* EmitExclusiveReadCallTrampoline(oaknut::CodeGenerator& code, const 
     oaknut::Label l_addr, l_this;
 
     auto fn = [](const A64::UserConfig& sconf, A64::VAddr svaddr) -> T {
-        return sconf.global_monitor->ReadAndMark<T>(sconf.processor_id, svaddr, [&]() -> T {
+        const auto read = [&]() -> T {
             return (sconf.callbacks->*callback)(svaddr);
-        });
+        };
+        if (sconf.HasOptimization(OptimizationFlag::Unsafe_IgnoreGlobalMonitor)) {
+            return sconf.global_monitor->ReadAndMarkLocal<T>(sconf.processor_id, svaddr, read);
+        }
+        return sconf.global_monitor->ReadAndMark<T>(sconf.processor_id, svaddr, read);
     };
 
     void* target = code.xptr<void*>();
@@ -134,12 +138,13 @@ static void* EmitExclusiveWriteCallTrampoline(oaknut::CodeGenerator& code, const
     oaknut::Label l_addr, l_this;
 
     auto fn = [](const A64::UserConfig& sconf, A64::VAddr vaddr, T value) -> u32 {
-        return sconf.global_monitor->DoExclusiveOperation<T>(sconf.processor_id, vaddr,
-                                                            [&](T expected) -> bool {
-                                                                return (sconf.callbacks->*callback)(vaddr, value, expected);
-                                                            })
-                 ? 0
-                 : 1;
+        const auto write = [&](T expected) -> bool {
+            return (sconf.callbacks->*callback)(vaddr, value, expected);
+        };
+        const bool success = sconf.HasOptimization(OptimizationFlag::Unsafe_IgnoreGlobalMonitor)
+                               ? sconf.global_monitor->DoExclusiveOperationLocal<T>(sconf.processor_id, vaddr, write)
+                               : sconf.global_monitor->DoExclusiveOperation<T>(sconf.processor_id, vaddr, write);
+        return success ? 0 : 1;
     };
 
     void* target = code.xptr<void*>();
@@ -217,9 +222,13 @@ static void* EmitExclusiveRead128CallTrampoline(oaknut::CodeGenerator& code, con
     oaknut::Label l_addr, l_this;
 
     auto fn = [](const A64::UserConfig& sconf, A64::VAddr svaddr) -> Vector {
-        return sconf.global_monitor->ReadAndMark<Vector>(sconf.processor_id, svaddr, [&]() -> Vector {
+        const auto read = [&]() -> Vector {
             return sconf.callbacks->MemoryRead128(svaddr);
-        });
+        };
+        if (sconf.HasOptimization(OptimizationFlag::Unsafe_IgnoreGlobalMonitor)) {
+            return sconf.global_monitor->ReadAndMarkLocal<Vector>(sconf.processor_id, svaddr, read);
+        }
+        return sconf.global_monitor->ReadAndMark<Vector>(sconf.processor_id, svaddr, read);
     };
 
     void* target = code.xptr<void*>();
@@ -299,12 +308,13 @@ static void* EmitExclusiveWrite128CallTrampoline(oaknut::CodeGenerator& code, co
     oaknut::Label l_addr, l_this;
 
     auto fn = [](const A64::UserConfig& sconf, A64::VAddr vaddr, Vector value) -> u32 {
-        return sconf.global_monitor->DoExclusiveOperation<Vector>(sconf.processor_id, vaddr,
-                                                                 [&](Vector expected) -> bool {
-                                                                     return sconf.callbacks->MemoryWriteExclusive128(vaddr, value, expected);
-                                                                 })
-                 ? 0
-                 : 1;
+        const auto write = [&](Vector expected) -> bool {
+            return sconf.callbacks->MemoryWriteExclusive128(vaddr, value, expected);
+        };
+        const bool success = sconf.HasOptimization(OptimizationFlag::Unsafe_IgnoreGlobalMonitor)
+                               ? sconf.global_monitor->DoExclusiveOperationLocal<Vector>(sconf.processor_id, vaddr, write)
+                               : sconf.global_monitor->DoExclusiveOperation<Vector>(sconf.processor_id, vaddr, write);
+        return success ? 0 : 1;
     };
 
     void* target = code.xptr<void*>();

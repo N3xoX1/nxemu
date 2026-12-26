@@ -11,6 +11,7 @@
 
 #include "dynarmic/frontend/A64/a64_location_descriptor.h"
 #include "dynarmic/frontend/A64/a64_types.h"
+#include "dynarmic/frontend/imm.h"
 #include "dynarmic/interface/A64/config.h"
 #include "dynarmic/ir/atomic_op.h"
 #include "dynarmic/ir/ir_emitter.h"
@@ -50,7 +51,8 @@ public:
     void DataCacheOperationRaised(DataCacheOperation op, const IR::U64& value);
     void InstructionCacheOperationRaised(InstructionCacheOperation op, const IR::U64& value);
     void DataSynchronizationBarrier();
-    void DataMemoryBarrier();
+    /// `option` is the CRm field of the instruction: which accesses the barrier orders
+    void DataMemoryBarrier(Imm<4> option);
     void InstructionSynchronizationBarrier();
     IR::U32 GetCNTFRQ();
     IR::U64 GetCNTPCT();  // TODO: Ensure sub-basic-block cycle counts are updated before this.
