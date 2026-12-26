@@ -249,6 +249,9 @@
     <ClCompile Include="core\loader\hle_zstd_patcher.cpp">
       <Filter>Source Files\core\loader</Filter>
     </ClCompile>
+    <ClCompile Include="core\loader\nvn_function_scanner.cpp">
+      <Filter>Source Files\core\loader</Filter>
+    </ClCompile>
     <ClCompile Include="core\loader\nso.cpp">
       <Filter>Source Files\core\loader</Filter>
     </ClCompile>
@@ -492,6 +495,9 @@
       <Filter>Header Files\core\loader</Filter>
     </ClInclude>
     <ClInclude Include="core\loader\hle_zstd_patcher.h">
+      <Filter>Header Files\core\loader</Filter>
+    </ClInclude>
+    <ClInclude Include="core\loader\nvn_function_scanner.h">
       <Filter>Header Files\core\loader</Filter>
     </ClInclude>
     <ClInclude Include="core\loader\nso.h">

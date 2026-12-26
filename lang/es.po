@@ -456,6 +456,24 @@ msgid "What decodes the videos of games."
 msgstr "Qué decodifica los vídeos de los juegos."
 
 #: src/nxemu/ui/assets/advanced_dialog.rml
+msgid "Graphics library"
+msgstr "Biblioteca gráfica"
+
+#: src/nxemu/ui/assets/advanced_dialog.rml
+#: src/android/app/src/main/jni/ui/ui_settings_pages.cpp
+msgid "Find NVN functions"
+msgstr "Buscar funciones de NVN"
+
+#: src/nxemu/ui/assets/advanced_dialog.rml
+#: src/android/app/src/main/jni/ui/ui_settings_pages.cpp
+msgid "Looks for the functions of the game's graphics library when a game starts."
+msgstr "Busca las funciones de la biblioteca gráfica del juego al iniciarlo."
+
+#: src/nxemu/ui/assets/advanced_dialog.rml
+msgid "Should stay on. The log lists the functions when its filter has Loader:Debug."
+msgstr "Debería permanecer activado. El registro muestra las funciones si su filtro contiene Loader:Debug."
+
+#: src/nxemu/ui/assets/advanced_dialog.rml
 msgid "Threads and input"
 msgstr "Hilos y entrada"
 
