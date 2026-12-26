@@ -203,12 +203,15 @@ private:
     std::pair<int32_t, Errno> SendToImpl(int32_t fd, uint32_t flags, std::span<const uint8_t> message,
                                      std::span<const uint8_t> addr);
 
-    int32_t FindFreeFileDescriptorHandle() noexcept;
+    /// Takes a free descriptor. Several host threads serve the sockets: a descriptor that is only
+    /// looked up here could be given twice.
+    int32_t AllocateFileDescriptorHandle();
     bool IsFileDescriptorValid(int32_t fd) const noexcept;
     bool IsSocketDescriptorValid(int32_t fd) const noexcept;
 
     void BuildErrnoResponse(HLERequestContext& ctx, Errno bsd_errno) const noexcept;
 
+    std::mutex file_descriptors_mutex;
     std::array<std::optional<FileDescriptor>, MAX_FD> file_descriptors;
 
     Network::RoomNetwork& room_network;

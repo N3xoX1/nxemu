@@ -28,6 +28,9 @@ public:
     static Result NewFromName(KernelCore& kernel, KAutoObject* obj, const char* name);
     static Result Delete(KernelCore& kernel, KAutoObject* obj, const char* name);
 
+    /// Drops every name, and the reference each one holds on its object.
+    static void DeleteAll(KernelCore& kernel);
+
     static KScopedAutoObject<KAutoObject> Find(KernelCore& kernel, const char* name);
 
     template <typename Derived>

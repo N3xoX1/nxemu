@@ -430,14 +430,20 @@ InputDriverResult Joycon_NfcProtocol::GetAmiiboData(std::vector<u8> & ntag_data)
         if (output.mcu_report == Joycon_MCUReport::NFCReadData && output.mcu_data[1] == 0x07)
         {
             std::size_t payload_size = (output.mcu_data[4] << 8 | output.mcu_data[5]) & 0x7FF;
-            if (output.mcu_data[2] == 0x01)
+            const bool first_package = output.mcu_data[2] == 0x01;
+            const std::size_t header_size = first_package ? 60 : 0;
+            const std::size_t data_start = 6 + header_size;
+            // The size comes from the controller
+            if (payload_size < header_size || data_start + payload_size - header_size > output.mcu_data.size() ||
+                payload_size - header_size > ntag_data.size() - ntag_buffer_pos)
             {
-                memcpy(ntag_data.data() + ntag_buffer_pos, output.mcu_data.data() + 66, payload_size - 60);
-                ntag_buffer_pos += payload_size - 60;
+                LOG_ERROR(Input, "Amiibo package {} has an invalid size of {:#x} bytes", package_index, payload_size);
+                return InputDriverResult::ErrorReadingData;
             }
-            else
+            memcpy(ntag_data.data() + ntag_buffer_pos, output.mcu_data.data() + data_start, payload_size - header_size);
+            if (first_package)
             {
-                memcpy(ntag_data.data() + ntag_buffer_pos, output.mcu_data.data() + 6, payload_size);
+                ntag_buffer_pos += payload_size - header_size;
             }
             package_index++;
             continue;
@@ -596,7 +602,14 @@ InputDriverResult Joycon_NfcProtocol::GetMifareData(const Joycon_MifareUUID & ta
         {
             constexpr std::size_t JOYCON_MIFARE_READ_ENTRY_SIZE = 0x10 + 1;
             constexpr std::size_t JOYCON_MIFARE_READ_DATA_START = 11;
-            const u8 number_of_elements = output.mcu_data[10];
+            constexpr std::size_t JOYCON_MIFARE_READ_ENTRIES_MAX =
+                (sizeof(Joycon_MCUCommandResponse::mcu_data) - JOYCON_MIFARE_READ_DATA_START) / JOYCON_MIFARE_READ_ENTRY_SIZE;
+            const std::size_t number_of_elements = output.mcu_data[10];
+            if (number_of_elements > out_data.size() || number_of_elements > JOYCON_MIFARE_READ_ENTRIES_MAX)
+            {
+                LOG_ERROR(Input, "Mifare answer holds too many elements ({})", number_of_elements);
+                return InputDriverResult::ErrorReadingData;
+            }
             for (std::size_t i = 0; i < number_of_elements; i++)
             {
                 out_data[i].sector = output.mcu_data[JOYCON_MIFARE_READ_DATA_START + (i * JOYCON_MIFARE_READ_ENTRY_SIZE)];

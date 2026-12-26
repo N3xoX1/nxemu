@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: Copyright 2024 yuzu Emulator Project
 // SPDX-License-Identifier: GPL-2.0-or-later
 
+#include <limits>
 #include <cstring>
 
 #include "core/hle/service/cmif_serialization.h"
@@ -318,7 +319,9 @@ Result IApplicationDisplayService::GetIndirectLayerImageRequiredMemoryInfo(Out<i
     LOG_DEBUG(Service_VI, "called width={}, height={}", width, height);
 
     constexpr uint64_t base_size = 0x20000;
-    const auto texture_size = width * height * 4;
+    constexpr int64_t max_texels = ((std::numeric_limits<int64_t>::max)() - base_size) / 4;
+    R_UNLESS(width > 0 && height > 0 && width <= max_texels / height, ResultOperationFailed);
+    const uint64_t texture_size = static_cast<uint64_t>(width * height) * 4;
 
     *out_alignment = 0x1000;
     *out_size = (texture_size + base_size - 1) / base_size * base_size;

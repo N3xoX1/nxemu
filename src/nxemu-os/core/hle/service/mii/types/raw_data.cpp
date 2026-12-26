@@ -1731,48 +1731,58 @@ const std::array<RandomMiiData2, 3> RandomMiiGlassType{
     },
 };
 
+namespace {
+
+// The index can come from a game or an amiibo: one past the table reads its first entry.
+template <typename Table>
+constexpr auto Lookup(const Table& table, std::size_t index) {
+    return table[index < table.size() ? index : 0];
+}
+
+} // namespace
+
 uint8_t FromVer3GetFacelineColor(uint8_t color) {
-    return FromVer3FacelineColorTable[color];
+    return Lookup(FromVer3FacelineColorTable, color);
 }
 
 uint8_t FromVer3GetHairColor(uint8_t color) {
-    return FromVer3HairColorTable[color];
+    return Lookup(FromVer3HairColorTable, color);
 }
 
 uint8_t FromVer3GetEyeColor(uint8_t color) {
-    return FromVer3EyeColorTable[color];
+    return Lookup(FromVer3EyeColorTable, color);
 }
 
 uint8_t FromVer3GetMouthlineColor(uint8_t color) {
-    return FromVer3MouthlineColorTable[color];
+    return Lookup(FromVer3MouthlineColorTable, color);
 }
 
 uint8_t FromVer3GetGlassColor(uint8_t color) {
-    return FromVer3GlassColorTable[color];
+    return Lookup(FromVer3GlassColorTable, color);
 }
 
 uint8_t FromVer3GetGlassType(uint8_t type) {
-    return FromVer3GlassTypeTable[type];
+    return Lookup(FromVer3GlassTypeTable, type);
 }
 
 FacelineColor GetFacelineColorFromVer3(uint32_t color) {
-    return static_cast<FacelineColor>(Ver3FacelineColorTable[color]);
+    return static_cast<FacelineColor>(Lookup(Ver3FacelineColorTable, color));
 }
 
 CommonColor GetHairColorFromVer3(uint32_t color) {
-    return static_cast<CommonColor>(Ver3HairColorTable[color]);
+    return static_cast<CommonColor>(Lookup(Ver3HairColorTable, color));
 }
 
 CommonColor GetEyeColorFromVer3(uint32_t color) {
-    return static_cast<CommonColor>(Ver3EyeColorTable[color]);
+    return static_cast<CommonColor>(Lookup(Ver3EyeColorTable, color));
 }
 
 CommonColor GetMouthColorFromVer3(uint32_t color) {
-    return static_cast<CommonColor>(Ver3MouthColorTable[color]);
+    return static_cast<CommonColor>(Lookup(Ver3MouthColorTable, color));
 }
 
 CommonColor GetGlassColorFromVer3(uint32_t color) {
-    return static_cast<CommonColor>(Ver3GlassColorTable[color]);
+    return static_cast<CommonColor>(Lookup(Ver3GlassColorTable, color));
 }
 
 } // namespace Service::Mii::RawData

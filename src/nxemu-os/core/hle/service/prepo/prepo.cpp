@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: Copyright 2018 yuzu Emulator Project
 // SPDX-License-Identifier: GPL-2.0-or-later
 
+#include "core/hle/service/acc/async_context.h"
 #include "core/hle/service/prepo/prepo.h"
 #include "core/core.h"
 #include "core/hle/service/acc/profile_manager.h"
@@ -24,6 +25,32 @@ enum class PlayReportType
     New,
 };
 
+// Every report is dropped at once: the operation is complete from the start.
+class CompletedAsyncContext final : public Account::IAsyncContext
+{
+public:
+    explicit CompletedAsyncContext(Core::System & system_) :
+        IAsyncContext{system_}
+    {
+        MarkComplete();
+    }
+
+protected:
+    bool IsComplete() const override
+    {
+        return true;
+    }
+
+    void Cancel() override
+    {
+    }
+
+    Result GetResult() const override
+    {
+        return ResultSuccess;
+    }
+};
+
 class PlayReport final : public ServiceFramework<PlayReport>
 {
 public:
@@ -43,6 +70,7 @@ public:
             {10200, &PlayReport::RequestImmediateTransmission, "RequestImmediateTransmission"},
             {10300, &PlayReport::GetTransmissionStatus, "GetTransmissionStatus"},
             {10400, &PlayReport::GetSystemSessionId, "GetSystemSessionId"},
+            {10500, &PlayReport::Unknown10500, "Unknown10500"},
             {20100, &PlayReport::SaveSystemReportOld, "SaveSystemReport"},
             {20101, &PlayReport::SaveSystemReportWithUserOld, "SaveSystemReportWithUser"},
             {20102, &PlayReport::SaveSystemReport, "SaveSystemReport"},
@@ -142,6 +170,14 @@ private:
         IPC::ResponseBuilder rb{ctx, 4};
         rb.Push(ResultSuccess);
         rb.Push(system_session_id);
+    }
+
+    void Unknown10500(HLERequestContext& ctx) {
+        LOG_WARNING(Service_PREPO, "(STUBBED) called");
+
+        IPC::ResponseBuilder rb{ctx, 2, 0, 1};
+        rb.Push(ResultSuccess);
+        rb.PushIpcInterface<CompletedAsyncContext>(system);
     }
 
     void SaveSystemReportOld(HLERequestContext& ctx) {
