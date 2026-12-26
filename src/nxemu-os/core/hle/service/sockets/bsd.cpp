@@ -1561,7 +1561,7 @@ int32_t BSD::AllocateFileDescriptorHandle() {
     std::scoped_lock lock{file_descriptors_mutex};
     for (int32_t fd = 0; fd < static_cast<int32_t>(file_descriptors.size()); ++fd) {
         if (!file_descriptors[fd]) {
-            file_descriptors[fd].emplace();
+            file_descriptors[fd] = FileDescriptor{};
             return fd;
         }
     }
