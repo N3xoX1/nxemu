@@ -6,7 +6,7 @@
 #include <map>
 #include <memory>
 #include <string>
-#include "yuzu_common/common_types.h"
+#include <cstdint>
 #include "core/file_sys/vfs/vfs.h"
 
 namespace FileSys {

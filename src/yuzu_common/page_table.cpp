@@ -3,7 +3,7 @@
 
 #include "yuzu_common/page_table.h"
 #include "common/scope_exit.h"
-#include "yuzu_common/common_types.h"
+#include <cstdint>
 
 namespace Common {
 
@@ -68,8 +68,8 @@ void PageTable::EnableWriteTracking() {
     const uint64_t l1_entries = ((num_page_table_entries >> 18) + 64) & ~uint64_t{63};
     write_track_storage.resize_lazy(num_page_table_entries + l2_entries + l1_entries + 64);
     write_track_map = write_track_storage.data();
-    write_track_l2_offset = static_cast<u32>(num_page_table_entries);
-    write_track_l1_offset = static_cast<u32>(num_page_table_entries + l2_entries);
+    write_track_l2_offset = static_cast<uint32_t>(num_page_table_entries);
+    write_track_l1_offset = static_cast<uint32_t>(num_page_table_entries + l2_entries);
 }
 
 } // namespace Common

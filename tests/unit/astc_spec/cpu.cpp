@@ -11,7 +11,7 @@
 #include <vector>
 
 #include "astc_blocks.h"
-#include "yuzu_common/common_types.h"
+#include <cstdint>
 #include "yuzu_video_core/textures/astc.h"
 
 namespace {

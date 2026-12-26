@@ -7,7 +7,6 @@
 
 #include <vulkan/vulkan_core.h>
 
-#include "yuzu_common/common_types.h"
 
 namespace VideoCommon::IR {
 
@@ -30,7 +29,7 @@ namespace Vulkan {
 /// A GPU that keeps up: every submission before the current one is complete.
 class Scheduler {
 public:
-    u64 Flush() {
+    uint64_t Flush() {
         ++submissions;
         has_recorded_work = false;
         return current_tick++;
@@ -40,23 +39,23 @@ public:
         return has_recorded_work;
     }
 
-    u64 CurrentTick() const {
+    uint64_t CurrentTick() const {
         return current_tick;
     }
 
-    bool IsFree(u64 tick) const {
+    bool IsFree(uint64_t tick) const {
         return tick < current_tick;
     }
 
-    u64 RenderPassSplitCost() const {
+    uint64_t RenderPassSplitCost() const {
         return 0;
     }
 
     void DispatchWork(bool) {}
     void DispatchWorkIfChunkFilled(size_t) {}
 
-    u64 current_tick = 1;
-    u64 submissions = 0;
+    uint64_t current_tick = 1;
+    uint64_t submissions = 0;
     bool has_recorded_work = false;
 };
 
@@ -108,7 +107,7 @@ public:
     bool draw_locks_kept = false;
     StagingBufferPool staging_pool{scheduler, draw_locks_kept};
     VideoCommon::IR::BlockId previous_targets{};
-    u32 draw_counter = 0;
+    uint32_t draw_counter = 0;
 };
 
 #include "flush_work.inc"

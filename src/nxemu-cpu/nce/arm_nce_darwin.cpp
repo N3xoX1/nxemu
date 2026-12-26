@@ -29,7 +29,7 @@
 #include "nce/read_thunk.h"
 #include "nce/store_thunk.h"
 #include "common/literals.h"
-#include "yuzu_common/common_types.h"
+#include <cstdint>
 #include "common/asserts.h"
 #include <libkern/OSCacheControl.h>
 
@@ -42,22 +42,22 @@ namespace
 using namespace Common::Literals;
 using Mcontext = __darwin_mcontext64;
 
-constexpr u32 StackSize = 128_KiB;
-constexpr u32 PstateNzcvMask = 0xF0000000;
-constexpr u64 GuestPageSize = 0x1000;
+constexpr uint32_t StackSize = 128_KiB;
+constexpr uint32_t PstateNzcvMask = 0xF0000000;
+constexpr uint64_t GuestPageSize = 0x1000;
 
 // Sample the interpreter fallback, not every guest memory access. Fixed TLS
 // storage avoids allocating in the signal handler; bounded probing may drop samples.
-void ProfileReadFault(u64 pc, bool write = false)
+void ProfileReadFault(uint64_t pc, bool write = false)
 {
     static const bool enabled = std::getenv("NXEMU_NCE_FAULT_INSTRUCTIONS") != nullptr;
     if (!enabled) return;
-    static thread_local u64 sequence{};
+    static thread_local uint64_t sequence{};
     if ((++sequence & 255) != 0) return;
     struct Site
     {
-        u64 pc{};
-        u32 instruction{}, samples{};
+        uint64_t pc{};
+        uint32_t instruction{}, samples{};
         bool write{};
     };
     static thread_local std::array<Site, 512> sites{};
@@ -69,7 +69,7 @@ void ProfileReadFault(u64 pc, bool write = false)
         {
             site.pc = pc;
             site.write = write;
-            site.instruction = *reinterpret_cast<const u32 *>(pc);
+            site.instruction = *reinterpret_cast<const uint32_t *>(pc);
             ++site.samples;
             break;
         }
@@ -94,35 +94,35 @@ void ProfileReadFault(u64 pc, bool write = false)
     reported = now;
 }
 
-uint64_t InstallOrEmitNceThunk(ArmNce & nce, u64 pc, bool is_write)
+uint64_t InstallOrEmitNceThunk(ArmNce & nce, uint64_t pc, bool is_write)
 {
     IKernelProcess * process = nce.m_running_thread->GetOwnerProcess();
-    if (const u64 existing = process->InstallNceReadHandler(pc))
+    if (const uint64_t existing = process->InstallNceReadHandler(pc))
     {
         return existing;
     }
     static const bool enabled = std::getenv("NXEMU_NCE_NO_THUNKS") == nullptr;
     if (!enabled) return 0;
-    const u64 atomic_table = process->GetPageTable().GetNceAtomicTable();
+    const uint64_t atomic_table = process->GetPageTable().GetNceAtomicTable();
     if (atomic_table == 0) return 0;
     struct EmitCtx
     {
-        u64 pc;
+        uint64_t pc;
         bool is_write;
-        u64 atomic_table;
+        uint64_t atomic_table;
     } ctx{pc, is_write, atomic_table};
     const auto emit = [](void * raw, uint64_t thunk_va,
                          uint32_t * out_words, size_t max_words, size_t * out_word_count,
                          NativeCodeEntry * out_restarts, size_t max_restarts,
                          size_t * out_restart_count) -> bool {
         const auto & c = *static_cast<const EmitCtx *>(raw);
-        const u32 insn = *reinterpret_cast<const u32 *>(c.pc);
+        const uint32_t insn = *reinterpret_cast<const uint32_t *>(c.pc);
         const bool write = c.is_write || NCE::StoreThunk::Cache(insn);
         if (write ? !NCE::StoreThunk::Eligible(insn) : !NCE::ReadThunk::Eligible(insn))
         {
             return false;
         }
-        std::array<std::pair<u64, u64>, 64> pairs{};
+        std::array<std::pair<uint64_t, uint64_t>, 64> pairs{};
         size_t restart_count = 0;
         const size_t cap = std::min<size_t>(max_restarts, pairs.size());
         if (!NCE::Patcher::EmitDynamicThunk(c.pc, insn, write, thunk_va, c.atomic_table,
@@ -176,9 +176,9 @@ static_assert(offsetof(NativeExecutionParameters, lock) == TpidrEl0Lock);
 // ESR_EL1 syndrome, as the Darwin kernel copies it to __es.__esr.
 struct Esr
 {
-    u32 raw;
+    uint32_t raw;
 
-    u32 Ec() const
+    uint32_t Ec() const
     {
         return raw >> 26;
     }
@@ -209,7 +209,7 @@ Mcontext * GetMcontext(void * raw_context)
     return static_cast<ucontext_t *>(raw_context)->uc_mcontext;
 }
 
-u64 & Gpr(Mcontext * mc, size_t index)
+uint64_t & Gpr(Mcontext * mc, size_t index)
 {
     if (index < 29)
     {
@@ -223,7 +223,7 @@ u64 & Gpr(Mcontext * mc, size_t index)
 struct SignalRegisters
 {
     Mcontext * context;
-    u64 & operator[](size_t index)
+    uint64_t & operator[](size_t index)
     {
         return Gpr(context, index);
     }
@@ -346,11 +346,11 @@ bool ArmNce::HandleGuestFault(ArmNce & nce, int sig, siginfo_t * /*info*/, void 
     if (sig == SIGTRAP)
     {
         const auto pc = mc->__ss.__pc;
-        const auto instruction = *reinterpret_cast<const u32 *>(pc);
+        const uint32_t instruction = *reinterpret_cast<const uint32_t *>(pc);
         if (NCE::StoreThunk::IsTrap(instruction))
         {
-            u64 original_pc;
-            u32 original;
+            uint64_t original_pc;
+            uint32_t original;
             std::memcpy(&original_pc, reinterpret_cast<const void *>(pc + 4), 8);
             std::memcpy(&original, reinterpret_cast<const void *>(pc + 12), 4);
             if (!NCE::StoreThunk::Eligible(original)) return false;
@@ -362,8 +362,8 @@ bool ArmNce::HandleGuestFault(ArmNce & nce, int sig, siginfo_t * /*info*/, void 
         if (NCE::ReadThunk::IsTrap(instruction))
         {
             // Literals follow this private trap in our own immutable patch section.
-            u64 original_pc;
-            u32 original_instruction;
+            uint64_t original_pc;
+            uint32_t original_instruction;
             std::memcpy(&original_pc, reinterpret_cast<const void *>(pc + 4), sizeof(original_pc));
             std::memcpy(&original_instruction, reinterpret_cast<const void *>(pc + 12), sizeof(original_instruction));
             if (!NCE::ReadThunk::Eligible(original_instruction)) return false;
@@ -410,7 +410,7 @@ bool ArmNce::HandleGuestFault(ArmNce & nce, int sig, siginfo_t * /*info*/, void 
     {
         // macOS checks stack pointer alignment and Horizon does not: a function that reserves
         // stack with sub sp, sp, xN may leave sp unaligned. Emulate its stack accesses.
-        if (std::optional<u64> next_pc = MatchAndExecuteOneInstruction(*nce.m_guest_ctx.memory, mc))
+        if (std::optional<uint64_t> next_pc = MatchAndExecuteOneInstruction(*nce.m_guest_ctx.memory, mc))
         {
             mc->__ss.__pc = *next_pc;
             return true;
@@ -425,15 +425,15 @@ bool ArmNce::HandleGuestFault(ArmNce & nce, int sig, siginfo_t * /*info*/, void 
 
     IMemory & memory = *nce.m_guest_ctx.memory;
     if (esr.IsWrite()) ProfileReadFault(mc->__ss.__pc, true);
-    const u64 fault_address = mc->__es.__far;
-    const u64 fault_page = fault_address & ~(GuestPageSize - 1);
+    const uint64_t fault_address = mc->__es.__far;
+    const uint64_t fault_page = fault_address & ~(GuestPageSize - 1);
 
     const auto restart_pc = nce.m_running_thread->GetOwnerProcess()->GetNceRestartPc(mc->__ss.__pc);
     // A synthetic spill/restore fault must complete the original load. Its stack
     // address must never enter GPU tracking as if it were that load's address.
     if (restart_pc != mc->__ss.__pc &&
-        (NCE::ReadThunk::IsTrap(*reinterpret_cast<const u32 *>(restart_pc)) ||
-         NCE::StoreThunk::IsTrap(*reinterpret_cast<const u32 *>(restart_pc))))
+        (NCE::ReadThunk::IsTrap(*reinterpret_cast<const uint32_t *>(restart_pc)) ||
+         NCE::StoreThunk::IsTrap(*reinterpret_cast<const uint32_t *>(restart_pc))))
     {
         mc->__ss.__pc = restart_pc;
         return true;
@@ -447,7 +447,7 @@ bool ArmNce::HandleGuestFault(ArmNce & nce, int sig, siginfo_t * /*info*/, void 
     {
         if (!translated_atomic)
         {
-            const u32 fault_insn = *reinterpret_cast<const u32 *>(mc->__ss.__pc);
+            const uint32_t fault_insn = *reinterpret_cast<const uint32_t *>(mc->__ss.__pc);
             if (NCE::StoreThunk::Cache(fault_insn))
             {
                 // Data cache maintenance (DC CIVAC/CVAC/CVAU) does not modify memory.
@@ -526,7 +526,7 @@ bool ArmNce::HandleGuestFault(ArmNce & nce, int sig, siginfo_t * /*info*/, void 
 
     // The guest allows the access, which the host page refused: emulate it.
     if (!esr.IsWrite()) ProfileReadFault(mc->__ss.__pc);
-    if (std::optional<u64> next_pc = MatchAndExecuteOneInstruction(memory, mc))
+    if (std::optional<uint64_t> next_pc = MatchAndExecuteOneInstruction(memory, mc))
     {
         mc->__ss.__pc = *next_pc;
         return true;
@@ -549,7 +549,7 @@ void ArmNce::ExitGuestSignalHandler(int sig, siginfo_t * info, void * raw_contex
                                   (sig == SIGSEGV || sig == SIGBUS) &&
                                   // Darwin's SI_USER/SI_QUEUE codes are positive: keep only kernel fault codes.
                                   info != nullptr && info->si_code > 0 && info->si_code < SI_USER &&
-                                  reinterpret_cast<u64>(info->si_addr) == mc->__ss.__pc &&
+                                  reinterpret_cast<uint64_t>(info->si_addr) == mc->__ss.__pc &&
                                   Esr{mc->__es.__esr}.IsInstructionAbort() &&
                                   nce->IsGuestAddress(mc->__ss.__sp);
     if (!pc_in_guest && !guest_insn_abort)
@@ -582,7 +582,7 @@ void ArmNce::ExitGuestSignalHandler(int sig, siginfo_t * info, void * raw_contex
     {
         // The interrupter, which holds the lock, already set BreakLoop.
         guest_ctx->esr_el1.fetch_or((uint64_t)CpuHaltReason::PrefetchAbort);
-        std::atomic_ref<u32>(params->lock).store(SpinLockLocked, std::memory_order_release);
+        std::atomic_ref<uint32_t>(params->lock).store(SpinLockLocked, std::memory_order_release);
     }
     SaveGuestContext(guest_ctx, raw_context);
 }
@@ -640,8 +640,8 @@ void ArmNce::Initialize()
     // so destroying ArmNce never frees memory still installed in sigaltstack.
     struct ThreadAltStack
     {
-        std::unique_ptr<u8[]> buffer;
-        ThreadAltStack() : buffer(std::make_unique<u8[]>(StackSize))
+        std::unique_ptr<uint8_t[]> buffer;
+        ThreadAltStack() : buffer(std::make_unique<uint8_t[]>(StackSize))
         {
             stack_t ss{};
             ss.ss_sp = buffer.get();

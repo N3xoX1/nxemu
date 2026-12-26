@@ -6,7 +6,7 @@
 #include <memory>
 #include <string>
 #include <vector>
-#include "yuzu_common/common_types.h"
+#include <cstdint>
 #include "core/loader/loader.h"
 
 namespace Core {
@@ -57,7 +57,7 @@ public:
 private:
     bool LoadNro(Systemloader & loader, ISystemModules & systemModules, const FileSys::VfsFile & nro_file, uint64_t & baseAddress, uint64_t & processID);
 
-    std::vector<u8> icon_data;
+    std::vector<uint8_t> icon_data;
     std::unique_ptr<FileSys::NACP> nacp;
     FileSys::VirtualFile romfs;
 };

@@ -21,27 +21,27 @@ std::filesystem::path emit_directory;
 class Environment final : public Shader::Environment {
 public:
   Environment() { stage = Stage::Fragment; }
-  u32 size = 16384;
-  u64 ReadInstruction(u32) override { return 0; }
-  u32 ReadCbufValue(u32, u32 offset) override {
+  uint32_t size = 16384;
+  uint64_t ReadInstruction(uint32_t) override { return 0; }
+  uint32_t ReadCbufValue(uint32_t, uint32_t offset) override {
     if (offset > size || size - offset < 4)
       std::abort();
     return 0;
   }
-  u32 ReadCbufSize(u32) override { return size; }
-  TextureType ReadTextureType(u32) override { return TextureType::Color2D; }
-  TexturePixelFormat ReadTexturePixelFormat(u32) override { return {}; }
-  bool IsTexturePixelFormatInteger(u32) override { return false; }
-  u32 ReadViewportTransformState() override { return 0; }
-  u32 TextureBoundBuffer() const override { return 2; }
-  u32 LocalMemorySize() const override { return 0; }
-  u32 SharedMemorySize() const override { return 0; }
-  std::array<u32, 3> WorkgroupSize() const override { return {1, 1, 1}; }
+  uint32_t ReadCbufSize(uint32_t) override { return size; }
+  TextureType ReadTextureType(uint32_t) override { return TextureType::Color2D; }
+  TexturePixelFormat ReadTexturePixelFormat(uint32_t) override { return {}; }
+  bool IsTexturePixelFormatInteger(uint32_t) override { return false; }
+  uint32_t ReadViewportTransformState() override { return 0; }
+  uint32_t TextureBoundBuffer() const override { return 2; }
+  uint32_t LocalMemorySize() const override { return 0; }
+  uint32_t SharedMemorySize() const override { return 0; }
+  std::array<uint32_t, 3> WorkgroupSize() const override { return {1, 1, 1}; }
   bool HasHLEMacroState() const override { return false; }
-  std::optional<ReplaceConstant> GetReplaceConstBuffer(u32, u32) override {
+  std::optional<ReplaceConstant> GetReplaceConstBuffer(uint32_t, uint32_t) override {
     return {};
   }
-  void Dump(u64, u64) override {}
+  void Dump(uint64_t, uint64_t) override {}
 };
 
 unsigned failures{};
@@ -55,7 +55,7 @@ void Check(bool valid, const char *message) {
 
 // Evaluate the production-generated descriptor index with an independent guest
 // input.
-u32 Evaluate(IR::Value value, u32 input) {
+uint32_t Evaluate(IR::Value value, uint32_t input) {
   value = value.Resolve();
   if (value.IsImmediate())
     return value.U32();
@@ -85,7 +85,7 @@ u32 Evaluate(IR::Value value, u32 input) {
 
 enum class HandlePacking { None, Or, Add };
 
-void Case(u32 stride, u32 base, unsigned mode, bool shift = false,
+void Case(uint32_t stride, uint32_t base, unsigned mode, bool shift = false,
           HandlePacking packing = HandlePacking::None) {
   ObjectPool<IR::Inst> pool;
   IR::Block block{pool};
@@ -114,7 +114,7 @@ void Case(u32 stride, u32 base, unsigned mode, bool shift = false,
   const auto fetch =
       ir.ImageFetch(handle, ir.CompositeConstruct(ir.Imm32(0), ir.Imm32(0)), {},
                     ir.Imm32(0), {}, flags);
-  for (u32 component = 0; component < 4; ++component)
+  for (uint32_t component = 0; component < 4; ++component)
     ir.SetFragColor(0, component,
                     IR::F32{ir.CompositeExtract(fetch, component)});
   ir.Epilogue();
@@ -146,22 +146,22 @@ void Case(u32 stride, u32 base, unsigned mode, bool shift = false,
               desc.secondary_shift_left == 20,
           "unsigned extraction retains the dynamic TIC and fixed TSC");
   }
-  Check(u64(desc.cbuf_offset) + u64(desc.count - 1) * desc.stride + 4 <=
+  Check(uint64_t(desc.cbuf_offset) + uint64_t(desc.count - 1) * desc.stride + 4 <=
             env.size,
         "all uploaded handles fit the cbuf");
   // A wrapped (negative) base needs the whole buffer enumerated at the index alignment.
   if ((mode == 1 && base < env.size) || (mode == 2 && base == 0)) {
     Check(desc.stride == stride && desc.count == 32, "compact bounded array");
   }
-  const auto test = [&](u32 input) {
-    const u32 guest_offset = Evaluate(offset, input);
+  const auto test = [&](uint32_t input) {
+    const uint32_t guest_offset = Evaluate(offset, input);
     if (guest_offset > env.size - 4)
       return;
     // A draw-uniform index is read from its cbuf when the pipeline binds.
-    const u32 uniform = desc.has_index_cbuf ? input << desc.index_shift : 0;
-    const u32 selected =
+    const uint32_t uniform = desc.has_index_cbuf ? input << desc.index_shift : 0;
+    const uint32_t selected =
         desc.count == 1 ? 0 : Evaluate(fetch.Inst()->Arg(0), input);
-    const u32 host_offset = desc.cbuf_offset + uniform + selected * desc.stride;
+    const uint32_t host_offset = desc.cbuf_offset + uniform + selected * desc.stride;
     if (host_offset != guest_offset) {
       ++failures;
       std::fprintf(
@@ -170,9 +170,9 @@ void Case(u32 stride, u32 base, unsigned mode, bool shift = false,
           stride, base, mode, input, guest_offset, host_offset);
     }
   };
-  for (u32 i = 0; i < 64; ++i)
+  for (uint32_t i = 0; i < 64; ++i)
     test(i);
-  for (u32 i : {0xffffffffU, 0x80000000U, 0x40000001U, 0xfffffffeU})
+  for (uint32_t i : {0xffffffffU, 0x80000000U, 0x40000001U, 0xfffffffeU})
     test(i);
   if (!emit_directory.empty()) {
     try {
@@ -189,7 +189,7 @@ void Case(u32 stride, u32 base, unsigned mode, bool shift = false,
                         "-" + std::to_string(mode) + (shift ? "-shift" : "");
       std::ofstream binary(emit_directory / (name + ".spv"), std::ios::binary);
       binary.write(reinterpret_cast<const char *>(words.data()),
-                   words.size() * sizeof(u32));
+                   words.size() * sizeof(uint32_t));
     } catch (const std::exception &e) {
       std::fprintf(stderr, "Shader emission: %s\n", e.what());
       std::exit(1);
@@ -202,12 +202,12 @@ int main(int argc, char **argv) {
     emit_directory = argv[2];
     std::filesystem::create_directories(emit_directory);
   }
-  for (u32 stride : {4U, 8U, 16U, 192U, 304U}) {
-    for (u32 base : {0U, 512U})
+  for (uint32_t stride : {4U, 8U, 16U, 192U, 304U}) {
+    for (uint32_t base : {0U, 512U})
       for (unsigned mode = 0; mode < 3; ++mode)
         Case(stride, base, mode);
   }
-  for (u32 stride : {4U, 16U, 304U}) {
+  for (uint32_t stride : {4U, 16U, 304U}) {
     for (unsigned mode = 0; mode < 3; ++mode)
       Case(stride, ~0U - 15U, mode);
     Case(stride, ~0U - 511U, 0);

@@ -4,12 +4,13 @@
 #pragma once
 
 #include "yuzu_common/wall_clock.h"
+#include <cstdint>
 
 namespace Common::X64 {
 
 class NativeClock final : public WallClock {
 public:
-    explicit NativeClock(u64 rdtsc_frequency_);
+    explicit NativeClock(uint64_t rdtsc_frequency_);
 
     std::chrono::nanoseconds GetTimeNS() const override;
 
@@ -17,22 +18,22 @@ public:
 
     std::chrono::milliseconds GetTimeMS() const override;
 
-    s64 GetCNTPCT() const override;
+    int64_t GetCNTPCT() const override;
 
-    s64 GetGPUTick() const override;
+    int64_t GetGPUTick() const override;
 
-    s64 GetUptime() const override;
+    int64_t GetUptime() const override;
 
     bool IsNative() const override;
 
 private:
-    u64 rdtsc_frequency;
+    uint64_t rdtsc_frequency;
 
-    u64 ns_rdtsc_factor;
-    u64 us_rdtsc_factor;
-    u64 ms_rdtsc_factor;
-    u64 cntpct_rdtsc_factor;
-    u64 gputick_rdtsc_factor;
+    uint64_t ns_rdtsc_factor;
+    uint64_t us_rdtsc_factor;
+    uint64_t ms_rdtsc_factor;
+    uint64_t cntpct_rdtsc_factor;
+    uint64_t gputick_rdtsc_factor;
 };
 
 } // namespace Common::X64

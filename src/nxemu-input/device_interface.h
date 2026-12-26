@@ -4,9 +4,9 @@
 #pragma once
 
 #include "common/uuid.h"
-#include "yuzu_common/common_types.h"
 #include "yuzu_common/logging/log.h"
 #include "yuzu_common/param_package.h"
+#include <cstdint>
 #include <functional>
 #include <memory>
 #include <nxemu-module-spec/input.h>
@@ -31,7 +31,7 @@ enum class InputType
     IrSensor,
 };
 
-enum class BatteryLevel : u32
+enum class BatteryLevel : uint32_t
 {
     None,
     Empty,
@@ -77,7 +77,7 @@ struct MotionStatus
     // G
     MotionSensor accel{};
     // Microseconds since the last sample
-    u64 delta_timestamp{};
+    uint64_t delta_timestamp{};
     bool force_update{};
 };
 
@@ -91,10 +91,10 @@ struct TouchStatus
 
 struct VibrationStatus
 {
-    f32 low_amplitude{};
-    f32 low_frequency{};
-    f32 high_amplitude{};
-    f32 high_frequency{};
+    float low_amplitude{};
+    float low_frequency{};
+    float high_amplitude{};
+    float high_frequency{};
     VibrationAmplificationType type;
 };
 
@@ -109,7 +109,7 @@ struct LedStatus
 struct CameraStatus
 {
     InputCameraFormat format{InputCameraFormat::None};
-    std::vector<u8> data{};
+    std::vector<uint8_t> data{};
 };
 
 struct CallbackStatus
@@ -126,7 +126,7 @@ struct CallbackStatus
     VibrationStatus vibration_status{};
     InputCameraFormat camera_status{InputCameraFormat::None};
     InputNfcStatus nfc_status{.state = InputNfcState::Unknown};
-    std::vector<u8> raw_data{};
+    std::vector<uint8_t> raw_data{};
 };
 
 struct InputCallback
@@ -205,12 +205,12 @@ public:
         return InputNfcState::NotSupported;
     }
 
-    virtual InputNfcState ReadAmiiboData([[maybe_unused]] std::vector<u8> & out_data)
+    virtual InputNfcState ReadAmiiboData([[maybe_unused]] std::vector<uint8_t> & out_data)
     {
         return InputNfcState::NotSupported;
     }
 
-    virtual InputNfcState WriteNfcData([[maybe_unused]] const std::vector<u8> & data)
+    virtual InputNfcState WriteNfcData([[maybe_unused]] const std::vector<uint8_t> & data)
     {
         return InputNfcState::NotSupported;
     }

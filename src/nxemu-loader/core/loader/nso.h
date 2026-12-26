@@ -9,7 +9,7 @@
 #include <array>
 #include <optional>
 #include <type_traits>
-#include "yuzu_common/common_types.h"
+#include <cstdint>
 #include "common/swap.h"
 #include "core/file_sys/patch_manager.h"
 #include "core/loader/hle_zstd_patcher.h"
@@ -31,7 +31,7 @@ struct NSOSegmentHeader {
 static_assert(sizeof(NSOSegmentHeader) == 0x10, "NsoSegmentHeader has incorrect size.");
 
 struct NSOHeader {
-    using SHA256Hash = std::array<u8, 0x20>;
+    using SHA256Hash = std::array<uint8_t, 0x20>;
 
     struct RODataRelativeExtent {
         u32_le data_offset;
@@ -40,12 +40,12 @@ struct NSOHeader {
 
     u32_le magic;
     u32_le version;
-    u32 reserved;
+    uint32_t reserved;
     u32_le flags;
     std::array<NSOSegmentHeader, 3> segments; // Text, RoData, Data (in that order)
-    std::array<u8, 0x20> build_id;
+    std::array<uint8_t, 0x20> build_id;
     std::array<u32_le, 3> segments_compressed_size;
-    std::array<u8, 0x1C> padding;
+    std::array<uint8_t, 0x1C> padding;
     RODataRelativeExtent api_info_extent;
     RODataRelativeExtent dynstr_extent;
     RODataRelativeExtent dynsyn_extent;
@@ -59,7 +59,7 @@ struct NSOHeader {
 static_assert(sizeof(NSOHeader) == 0x100, "NSOHeader has incorrect size.");
 static_assert(std::is_trivially_copyable_v<NSOHeader>, "NSOHeader must be trivially copyable.");
 
-constexpr u32 NSO_ARGUMENT_DATA_ALLOCATION_SIZE = 0x9000;
+constexpr uint32_t NSO_ARGUMENT_DATA_ALLOCATION_SIZE = 0x9000;
 
 struct NSOArgumentHeader {
     u32_le allocated_size;
@@ -87,7 +87,7 @@ public:
         return IdentifyType(file);
     }
 
-    static std::optional<VAddr> LoadModule(Systemloader & loader, ISystemModules& systemModules, const FileSys::VfsFile& nso_file, VAddr load_base, bool should_pass_arguments, bool load_into_process, std::optional<FileSys::PatchManager> pm = {}, IPatchCollection * patch_collection = nullptr, int32_t patch_index = -1, bool is_application = false, bool is_64bit = true, std::optional<HleZstdPatcher::Plan> * cached_zstd_plan = nullptr, std::optional<NvnFunctionScanner::Result> * cached_nvn_functions = nullptr);
+    static std::optional<uint64_t> LoadModule(Systemloader & loader, ISystemModules& systemModules, const FileSys::VfsFile& nso_file, uint64_t load_base, bool should_pass_arguments, bool load_into_process, std::optional<FileSys::PatchManager> pm = {}, IPatchCollection * patch_collection = nullptr, int32_t patch_index = -1, bool is_application = false, bool is_64bit = true, std::optional<HleZstdPatcher::Plan> * cached_zstd_plan = nullptr, std::optional<NvnFunctionScanner::Result> * cached_nvn_functions = nullptr);
     LoadResult Load(Systemloader & loader, ISystemModules & systemModules) override;
     LoaderResultStatus ReadNSOModules(Modules& out_modules) override;
 

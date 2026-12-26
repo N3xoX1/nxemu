@@ -3,6 +3,7 @@
 
 #pragma once
 
+#include <cstdint>
 #include <cstring>
 
 #include "core/file_sys/fssystem/fssystem_bucket_tree.h"
@@ -11,29 +12,29 @@ namespace FileSys::impl {
 
 class SafeValue {
 public:
-    static s64 GetInt64(const void* ptr) {
-        s64 value;
-        std::memcpy(std::addressof(value), ptr, sizeof(s64));
+    static int64_t GetInt64(const void* ptr) {
+        int64_t value;
+        std::memcpy(std::addressof(value), ptr, sizeof(int64_t));
         return value;
     }
 
-    static s64 GetInt64(const s64* ptr) {
+    static int64_t GetInt64(const int64_t* ptr) {
         return GetInt64(static_cast<const void*>(ptr));
     }
 
-    static s64 GetInt64(const s64& v) {
+    static int64_t GetInt64(const int64_t& v) {
         return GetInt64(std::addressof(v));
     }
 
     static void SetInt64(void* dst, const void* src) {
-        std::memcpy(dst, src, sizeof(s64));
+        std::memcpy(dst, src, sizeof(int64_t));
     }
 
-    static void SetInt64(void* dst, const s64* src) {
+    static void SetInt64(void* dst, const int64_t* src) {
         return SetInt64(dst, static_cast<const void*>(src));
     }
 
-    static void SetInt64(void* dst, const s64& v) {
+    static void SetInt64(void* dst, const int64_t& v) {
         return SetInt64(dst, std::addressof(v));
     }
 };
@@ -44,7 +45,7 @@ struct BucketTreeNode {
 
     Header header;
 
-    s32 GetCount() const {
+    int32_t GetCount() const {
         return this->header.count;
     }
 
@@ -63,24 +64,24 @@ struct BucketTreeNode {
         return reinterpret_cast<const T*>(this->GetArray());
     }
 
-    s64 GetBeginOffset() const {
-        return *this->GetArray<s64>();
+    int64_t GetBeginOffset() const {
+        return *this->GetArray<int64_t>();
     }
-    s64 GetEndOffset() const {
+    int64_t GetEndOffset() const {
         return this->header.offset;
     }
 
     IteratorType GetBegin() {
-        return IteratorType(this->GetArray<s64>());
+        return IteratorType(this->GetArray<int64_t>());
     }
     IteratorType GetEnd() {
-        return IteratorType(this->GetArray<s64>()) + this->header.count;
+        return IteratorType(this->GetArray<int64_t>()) + this->header.count;
     }
     IteratorType GetBegin() const {
-        return IteratorType(this->GetArray<s64>());
+        return IteratorType(this->GetArray<int64_t>());
     }
     IteratorType GetEnd() const {
-        return IteratorType(this->GetArray<s64>()) + this->header.count;
+        return IteratorType(this->GetArray<int64_t>()) + this->header.count;
     }
 
     IteratorType GetBegin(size_t entry_size) {
@@ -97,15 +98,15 @@ struct BucketTreeNode {
     }
 };
 
-constexpr inline s64 GetBucketTreeEntryOffset(s64 entry_set_offset, size_t entry_size,
-                                              s32 entry_index) {
+constexpr inline int64_t GetBucketTreeEntryOffset(int64_t entry_set_offset, size_t entry_size,
+                                              int32_t entry_index) {
     return entry_set_offset + sizeof(BucketTree::NodeHeader) +
-           entry_index * static_cast<s64>(entry_size);
+           entry_index * static_cast<int64_t>(entry_size);
 }
 
-constexpr inline s64 GetBucketTreeEntryOffset(s32 entry_set_index, size_t node_size,
-                                              size_t entry_size, s32 entry_index) {
-    return GetBucketTreeEntryOffset(entry_set_index * static_cast<s64>(node_size), entry_size,
+constexpr inline int64_t GetBucketTreeEntryOffset(int32_t entry_set_index, size_t node_size,
+                                              size_t entry_size, int32_t entry_index) {
+    return GetBucketTreeEntryOffset(entry_set_index * static_cast<int64_t>(node_size), entry_size,
                                     entry_index);
 }
 

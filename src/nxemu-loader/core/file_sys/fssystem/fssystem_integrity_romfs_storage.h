@@ -6,6 +6,7 @@
 #include "core/file_sys/fssystem/fssystem_hierarchical_integrity_verification_storage.h"
 #include "core/file_sys/fssystem/fssystem_nca_header.h"
 #include "core/file_sys/vfs/vfs_vector.h"
+#include <cstdint>
 
 namespace FileSys {
 
@@ -22,10 +23,10 @@ public:
     Result Initialize(
         HierarchicalIntegrityVerificationInformation level_hash_info, Hash master_hash,
         HierarchicalIntegrityVerificationStorage::HierarchicalStorageInformation storage_info,
-        int max_data_cache_entries, int max_hash_cache_entries, s8 buffer_level);
+        int max_data_cache_entries, int max_hash_cache_entries, int8_t buffer_level);
     void Finalize();
 
-    virtual size_t Read(u8* buffer, size_t size, size_t offset) const override {
+    virtual size_t Read(uint8_t* buffer, size_t size, size_t offset) const override {
         return m_integrity_storage.Read(buffer, size, offset);
     }
 

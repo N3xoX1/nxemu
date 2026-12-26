@@ -1,5 +1,6 @@
 #pragma once
 #include "vfs.h"
+#include <cstdint>
 
 class VfsVirtualFile : 
     public FileSys::VfsFile
@@ -23,8 +24,8 @@ public:
     bool IsWritable() const override;
     bool IsReadable() const override;
 
-    std::size_t Read(u8 * data, std::size_t length, std::size_t offset = 0) const override;
-    std::size_t Write(const u8 * data, std::size_t length, std::size_t offset = 0) override;
+    std::size_t Read(uint8_t * data, std::size_t length, std::size_t offset = 0) const override;
+    std::size_t Write(const uint8_t * data, std::size_t length, std::size_t offset = 0) override;
     bool Rename(std::string_view name) override;
 
 protected:

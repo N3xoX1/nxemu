@@ -215,7 +215,7 @@ public:
         }
 
         const std::chrono::steady_clock::time_point now = std::chrono::steady_clock::now();
-        const u64 time_difference = static_cast<u64>(std::chrono::duration_cast<std::chrono::milliseconds>(now - m_lastUpdate).count());
+        const uint64_t time_difference = static_cast<uint64_t>(std::chrono::duration_cast<std::chrono::milliseconds>(now - m_lastUpdate).count());
 
         if (time_difference < 10)
         {

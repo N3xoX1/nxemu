@@ -22,7 +22,7 @@
 #include <memory>
 #include <vector>
 using namespace FileSys;
-constexpr u64 Title = 0x0100123400000000ULL;
+constexpr uint64_t Title = 0x0100123400000000ULL;
 void Check(bool value, const char *message)
 {
     if (!value)
@@ -31,14 +31,14 @@ void Check(bool value, const char *message)
         std::abort();
     }
 }
-template <class T> void Put(std::vector<u8> &out, size_t off, const T &value)
+template <class T> void Put(std::vector<uint8_t> &out, size_t off, const T &value)
 {
     if (out.size() < off + sizeof(T))
         out.resize(off + sizeof(T));
     std::memcpy(out.data() + off, &value, sizeof(T));
 }
-using Files = std::vector<std::pair<std::string, std::vector<u8>>>;
-std::vector<u8> Pfs(const Files &files, bool hfs = false)
+using Files = std::vector<std::pair<std::string, std::vector<uint8_t>>>;
+std::vector<uint8_t> Pfs(const Files &files, bool hfs = false)
 {
     size_t names = 0, data = 0;
     for (auto &f : files)
@@ -47,17 +47,17 @@ std::vector<u8> Pfs(const Files &files, bool hfs = false)
         data += f.second.size();
     }
     size_t stride = hfs ? 0x40 : 0x18, head = 0x10 + stride * files.size() + names;
-    std::vector<u8> out(head + data);
+    std::vector<uint8_t> out(head + data);
     std::memcpy(out.data(), hfs ? "HFS0" : "PFS0", 4);
-    Put(out, 4, u32(files.size()));
-    Put(out, 8, u32(names));
+    Put(out, 4, uint32_t(files.size()));
+    Put(out, 8, uint32_t(names));
     size_t name = 0, off = 0;
     for (size_t i = 0; i < files.size(); ++i)
     {
         auto &f = files[i];
-        Put(out, 0x10 + i * stride, u64(off));
-        Put(out, 0x18 + i * stride, u64(f.second.size()));
-        Put(out, 0x20 + i * stride, u32(name));
+        Put(out, 0x10 + i * stride, uint64_t(off));
+        Put(out, 0x18 + i * stride, uint64_t(f.second.size()));
+        Put(out, 0x20 + i * stride, uint32_t(name));
         std::memcpy(out.data() + 0x10 + stride * files.size() + name, f.first.c_str(),
                     f.first.size() + 1);
         std::memcpy(out.data() + head + off, f.second.data(), f.second.size());
@@ -66,14 +66,14 @@ std::vector<u8> Pfs(const Files &files, bool hfs = false)
     }
     return out;
 }
-std::vector<u8> Nca(NcaHeader::ContentType type, std::vector<u8> pfs = {}, bool bad_romfs = false)
+std::vector<uint8_t> Nca(NcaHeader::ContentType type, std::vector<uint8_t> pfs = {}, bool bad_romfs = false)
 {
     NcaHeader header{};
     header.magic = NcaHeader::MagicDecrypted;
     header.content_type = type;
     header.program_id = Title;
     header.sdk_addon_version = 0x000b0000;
-    std::vector<u8> out(0xc00);
+    std::vector<uint8_t> out(0xc00);
     if (!pfs.empty() || bad_romfs)
     {
         auto size = (pfs.size() + 511) / 512 * 512;
@@ -82,7 +82,7 @@ std::vector<u8> Nca(NcaHeader::ContentType type, std::vector<u8> pfs = {}, bool 
         if (bad_romfs)
             size = 0x10000;
         header.fs_info[0].start_sector = 6;
-        header.fs_info[0].end_sector = 6 + u32((512 + size) / 512);
+        header.fs_info[0].end_sector = 6 + uint32_t((512 + size) / 512);
         NcaFsHeader fs{};
         fs.fs_type = bad_romfs ? NcaFsHeader::FsType::RomFs : NcaFsHeader::FsType::PartitionFs;
         fs.encryption_type = NcaFsHeader::EncryptionType::None;
@@ -109,11 +109,11 @@ std::vector<u8> Nca(NcaHeader::ContentType type, std::vector<u8> pfs = {}, bool 
     Put(out, 0, header);
     return out;
 }
-VirtualFile File(std::vector<u8> data, std::string name = "fixture.nca")
+VirtualFile File(std::vector<uint8_t> data, std::string name = "fixture.nca")
 {
     return std::make_shared<VectorVfsFile>(std::move(data), std::move(name));
 }
-std::vector<u8> Nsp(bool damaged = false, bool malformed_meta = false)
+std::vector<uint8_t> Nsp(bool damaged = false, bool malformed_meta = false)
 {
     const std::string id(32, '0');
     CNMTHeader h{};
@@ -123,7 +123,7 @@ std::vector<u8> Nsp(bool damaged = false, bool malformed_meta = false)
     h.table_offset = sizeof(OptionalHeader);
     ContentRecord rec{};
     rec.type = LoaderContentRecordType::Program;
-    std::vector<u8> cnmt;
+    std::vector<uint8_t> cnmt;
     Put(cnmt, 0, h);
     Put(cnmt, sizeof(h), OptionalHeader{});
     Put(cnmt, sizeof(h) + sizeof(OptionalHeader), rec);
@@ -133,12 +133,12 @@ std::vector<u8> Nsp(bool damaged = false, bool malformed_meta = false)
     return Pfs({{id + ".cnmt.nca", meta},
                 {id + ".nca", Nca(NcaHeader::ContentType::Program, {}, damaged)}});
 }
-std::vector<u8> Xci(std::vector<u8> secure)
+std::vector<uint8_t> Xci(std::vector<uint8_t> secure)
 {
     GamecardHeader h{};
     std::memcpy(&h.magic, "DXCI", 4);
     h.hfs_offset = sizeof(h);
-    std::vector<u8> out(sizeof(h));
+    std::vector<uint8_t> out(sizeof(h));
     Put(out, 0, h);
     auto root = Pfs({{"normal", Pfs({}, true)}, {"secure", std::move(secure)}}, true);
     out.insert(out.end(), root.begin(), root.end());
@@ -187,7 +187,7 @@ int main(int argc, char **argv)
     Modules modules;
     ::Systemloader loader(modules);
     auto &fsc = loader.GetFileSystemController();
-    auto bad = File(std::vector<u8>(0x400));
+    VirtualFile bad = File(std::vector<uint8_t>(0x400));
     Check(!NCA(bad).HasRomFSSectionReadFailure(), "bad magic is not recoverable");
     Check(Loader::AppLoader_NCA::IdentifyType(bad) == LoaderFileType::Error,
           "invalid header rejected");
@@ -272,7 +272,7 @@ int main(int argc, char **argv)
     for (const auto &invalid_partition :
          {Pfs({{"main", {1}}}),
           Pfs({{"main", {1}}, {"NintendoLogo.png", {1}}, {"StartupMovie.gif", {1}}}),
-          std::vector<u8>{1, 2, 3}})
+          std::vector<uint8_t>{1, 2, 3}})
     {
         const auto broken_exefs = File(Nca(NcaHeader::ContentType::Program, invalid_partition));
         const NCA broken(broken_exefs);
@@ -316,7 +316,7 @@ int main(int argc, char **argv)
     ContentRecord update_record{};
     update_record.nca_id.fill(0x11);
     update_record.type = LoaderContentRecordType::Program;
-    std::vector<u8> update_cnmt;
+    std::vector<uint8_t> update_cnmt;
     Put(update_cnmt, 0, update_header);
     Put(update_cnmt, sizeof(update_header), OptionalHeader{});
     Put(update_cnmt, sizeof(update_header) + sizeof(OptionalHeader), update_record);

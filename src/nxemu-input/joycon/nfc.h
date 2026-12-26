@@ -8,6 +8,7 @@
 
 #pragma once
 
+#include <cstdint>
 #include <vector>
 
 #include "joycon/common_protocol.h"
@@ -28,9 +29,9 @@ public:
 
     InputDriverResult GetTagInfo(Joycon_TagInfo & tag_info);
 
-    InputDriverResult ReadAmiibo(std::vector<u8> & data);
+    InputDriverResult ReadAmiibo(std::vector<uint8_t> & data);
 
-    InputDriverResult WriteAmiibo(std::span<const u8> data);
+    InputDriverResult WriteAmiibo(std::span<const uint8_t> data);
 
     InputDriverResult ReadMifare(std::span<const Joycon_MifareReadChunk> read_request, std::span<Joycon_MifareReadData> out_data);
 
@@ -48,8 +49,8 @@ private:
 
     struct TagFoundData
     {
-        u8 type;
-        u8 uuid_size;
+        uint8_t type;
+        uint8_t uuid_size;
         Joycon_TagUUID uuid;
     };
 
@@ -57,9 +58,9 @@ private:
 
     InputDriverResult IsTagInRange(TagFoundData & data, std::size_t timeout_limit = 1);
 
-    InputDriverResult GetAmiiboData(std::vector<u8> & data);
+    InputDriverResult GetAmiiboData(std::vector<uint8_t> & data);
 
-    InputDriverResult WriteAmiiboData(const Joycon_TagUUID & tag_uuid, std::span<const u8> data);
+    InputDriverResult WriteAmiiboData(const Joycon_TagUUID & tag_uuid, std::span<const uint8_t> data);
 
     InputDriverResult GetMifareData(const Joycon_MifareUUID & tag_uuid, std::span<const Joycon_MifareReadChunk> read_request, std::span<Joycon_MifareReadData> out_data);
 
@@ -69,25 +70,25 @@ private:
 
     InputDriverResult SendStopPollingRequest(Joycon_MCUCommandResponse & output);
 
-    InputDriverResult SendNextPackageRequest(Joycon_MCUCommandResponse & output, u8 packet_id);
+    InputDriverResult SendNextPackageRequest(Joycon_MCUCommandResponse & output, uint8_t packet_id);
 
     InputDriverResult SendReadAmiiboRequest(Joycon_MCUCommandResponse & output, Joycon_NFCPages ntag_pages);
 
     InputDriverResult SendWriteAmiiboRequest(Joycon_MCUCommandResponse & output, const Joycon_TagUUID & tag_uuid);
 
-    InputDriverResult SendWriteDataAmiiboRequest(Joycon_MCUCommandResponse & output, u8 block_id, bool is_last_packet, std::span<const u8> data);
+    InputDriverResult SendWriteDataAmiiboRequest(Joycon_MCUCommandResponse & output, uint8_t block_id, bool is_last_packet, std::span<const uint8_t> data);
 
-    InputDriverResult SendReadDataMifareRequest(Joycon_MCUCommandResponse & output, u8 block_id, bool is_last_packet, std::span<const u8> data);
+    InputDriverResult SendReadDataMifareRequest(Joycon_MCUCommandResponse & output, uint8_t block_id, bool is_last_packet, std::span<const uint8_t> data);
 
-    std::vector<u8> SerializeWritePackage(const Joycon_NFCWritePackage & package) const;
+    std::vector<uint8_t> SerializeWritePackage(const Joycon_NFCWritePackage & package) const;
 
-    std::vector<u8> SerializeMifareReadPackage(const Joycon_MifareReadPackage & package) const;
+    std::vector<uint8_t> SerializeMifareReadPackage(const Joycon_MifareReadPackage & package) const;
 
-    std::vector<u8> SerializeMifareWritePackage(const Joycon_MifareWritePackage & package) const;
+    std::vector<uint8_t> SerializeMifareWritePackage(const Joycon_MifareWritePackage & package) const;
 
-    Joycon_NFCWritePackage MakeAmiiboWritePackage(const Joycon_TagUUID & tag_uuid, std::span<const u8> data) const;
+    Joycon_NFCWritePackage MakeAmiiboWritePackage(const Joycon_TagUUID & tag_uuid, std::span<const uint8_t> data) const;
 
-    Joycon_NFCDataChunk MakeAmiiboChunk(u8 page, u8 size, std::span<const u8> data) const;
+    Joycon_NFCDataChunk MakeAmiiboChunk(uint8_t page, uint8_t size, std::span<const uint8_t> data) const;
 
     Joycon_MifareReadPackage MakeMifareReadPackage(const Joycon_MifareUUID & tag_uuid, std::span<const Joycon_MifareReadChunk> read_request) const;
 
@@ -95,7 +96,7 @@ private:
 
     Joycon_NFCReadBlockCommand GetReadBlockCommand(Joycon_NFCPages pages) const;
 
-    Joycon_TagUUID GetTagUUID(std::span<const u8> data) const;
+    Joycon_TagUUID GetTagUUID(std::span<const uint8_t> data) const;
 
     bool m_isEnabled{};
     bool m_isPolling{};

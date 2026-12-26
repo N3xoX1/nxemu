@@ -48,28 +48,28 @@ namespace {
 struct Case {
     std::string name;
     /// Bytes of shared memory
-    u32 shared_bytes{};
+    uint32_t shared_bytes{};
     /// Declares shared memory with VK_KHR_workgroup_memory_explicit_layout
     bool explicit_layout{};
     /// Bytes of local memory, zero for none
-    u32 local_bytes{};
+    uint32_t local_bytes{};
     /// Reads the rescaling words: a push constant block with arrays of 4 and 2 words
     bool rescaling{};
     /// Written storage buffers with tracking, as on Metal and MoltenVK
-    u32 write_slots{};
+    uint32_t write_slots{};
     /// Words of the runtime image write mask
-    u32 image_mask_words{};
+    uint32_t image_mask_words{};
     /// A constant buffer read as words, through an aliased view of 65536 bytes
     bool cbuf_words{};
 };
 
-std::vector<u32> Compile(const Case& test) {
+std::vector<uint32_t> Compile(const Case& test) {
     Shader::ObjectPool<IR::Inst> inst_pool{64};
     Shader::ObjectPool<IR::Block> block_pool{4};
     IR::Block* const block = block_pool.Create(inst_pool);
     IR::IREmitter ir{*block};
     IR::Program program{};
-    for (u32 slot = 0; slot < test.write_slots; ++slot) {
+    for (uint32_t slot = 0; slot < test.write_slots; ++slot) {
         block->PrependNewInst(block->end(), IR::Opcode::WriteStorage32,
                               {ir.Imm32(slot), ir.Imm32(slot * 4), ir.Imm32(0x1234U + slot)});
         program.info.storage_buffers_descriptors.push_back({
@@ -107,7 +107,7 @@ std::vector<u32> Compile(const Case& test) {
     profile.track_storage_writes = test.write_slots != 0;
     Shader::RuntimeInfo runtime{};
     Shader::Backend::Bindings bindings{};
-    std::vector<u32> words = Shader::Backend::SPIRV::EmitSPIRV(profile, runtime, program, bindings);
+    std::vector<uint32_t> words = Shader::Backend::SPIRV::EmitSPIRV(profile, runtime, program, bindings);
     if (program.info.write_tracking_slots != test.write_slots) {
         throw std::runtime_error("tracks " + std::to_string(program.info.write_tracking_slots) +
                                  " slots instead of " + std::to_string(test.write_slots));
@@ -136,25 +136,25 @@ std::string StorageClassName(spv::StorageClass storage) {
     case spv::StorageClass::StorageBuffer:
         return "StorageBuffer";
     default:
-        return "storage class " + std::to_string(static_cast<u32>(storage));
+        return "storage class " + std::to_string(static_cast<uint32_t>(storage));
     }
 }
 
 // Checks the layout rules directly; returns every violation
-std::vector<std::string> Inspect(const std::vector<u32>& words) {
-    std::map<u32, std::set<spv::Decoration>> decorations;
-    std::map<u32, std::set<spv::Decoration>> member_decorations; // union over the members
-    std::map<u32, std::vector<u32>> children;                    // aggregate -> element types
-    std::map<u32, u32> pointees;
-    std::vector<std::pair<u32, spv::StorageClass>> variables;    // (pointer type, storage class)
+std::vector<std::string> Inspect(const std::vector<uint32_t>& words) {
+    std::map<uint32_t, std::set<spv::Decoration>> decorations;
+    std::map<uint32_t, std::set<spv::Decoration>> member_decorations; // union over the members
+    std::map<uint32_t, std::vector<uint32_t>> children;                    // aggregate -> element types
+    std::map<uint32_t, uint32_t> pointees;
+    std::vector<std::pair<uint32_t, spv::StorageClass>> variables;    // (pointer type, storage class)
     bool explicit_workgroup{};
     for (size_t i = 5; i < words.size();) {
-        const u32 count = words[i] >> 16;
+        const uint32_t count = words[i] >> 16;
         if (count == 0 || i + count > words.size()) {
             return {"malformed instruction stream"};
         }
         const spv::Op op = static_cast<spv::Op>(words[i] & 0xffff);
-        const u32* const w = words.data() + i;
+        const uint32_t* const w = words.data() + i;
         switch (op) {
         case spv::Op::OpCapability:
             if (static_cast<spv::Capability>(w[1]) ==
@@ -217,10 +217,10 @@ std::vector<std::string> Inspect(const std::vector<u32>& words) {
         if (laid_out) {
             continue;
         }
-        std::vector<u32> pending{pointees[pointer]};
-        std::set<u32> seen;
+        std::vector<uint32_t> pending{pointees[pointer]};
+        std::set<uint32_t> seen;
         while (!pending.empty()) {
-            const u32 type = pending.back();
+            const uint32_t type = pending.back();
             pending.pop_back();
             if (!seen.insert(type).second) {
                 continue;
@@ -238,7 +238,7 @@ std::vector<std::string> Inspect(const std::vector<u32>& words) {
                     errors.insert(where + " with a member decorated " + name);
                 }
             }
-            for (const u32 child : children[type]) {
+            for (const uint32_t child : children[type]) {
                 pending.push_back(child);
             }
         }
@@ -246,13 +246,13 @@ std::vector<std::string> Inspect(const std::vector<u32>& words) {
     return {errors.begin(), errors.end()};
 }
 
-void Dump(const std::vector<u32>& words, const std::string& path) {
+void Dump(const std::vector<uint32_t>& words, const std::string& path) {
     std::ofstream file{path, std::ios::binary};
     file.write(reinterpret_cast<const char*>(words.data()),
-               static_cast<std::streamsize>(words.size() * sizeof(u32)));
+               static_cast<std::streamsize>(words.size() * sizeof(uint32_t)));
 }
 
-bool Validate(const std::vector<u32>& words, const std::string& name) {
+bool Validate(const std::vector<uint32_t>& words, const std::string& name) {
     const char* const validator = std::getenv("NXEMU_SPIRV_VAL");
     if (validator == nullptr || *validator == '\0') {
         return true;
@@ -286,7 +286,7 @@ int main() {
     // The last bytes of a word still take a whole word
     cases.push_back({.name = "rescaling_partial_word", .shared_bytes = 13, .rescaling = true});
     // The write tracking words, two a slot
-    for (u32 slots = 1; slots <= MAX_WRITE_TRACK_SLOTS; ++slots) {
+    for (uint32_t slots = 1; slots <= MAX_WRITE_TRACK_SLOTS; ++slots) {
         cases.push_back({.name = "write_slots" + std::to_string(slots),
                          .shared_bytes = slots * 2 * 4,
                          .write_slots = slots});
@@ -316,7 +316,7 @@ int main() {
     for (const Case& test : cases) {
         std::vector<std::string> errors;
         try {
-            const std::vector<u32> words = Compile(test);
+            const std::vector<uint32_t> words = Compile(test);
             if (dump != nullptr && *dump != '\0') {
                 Dump(words, std::string{dump} + "/" + test.name + ".spv");
             }

@@ -12,7 +12,7 @@
 #include <vector>
 
 #include "yuzu_common/common_funcs.h"
-#include "yuzu_common/common_types.h"
+#include <cstdint>
 #include "core/file_sys/control_metadata.h"
 #include "core/file_sys/vfs/vfs.h"
 
@@ -62,7 +62,7 @@ public:
     YUZU_NON_MOVEABLE(AppLoader);
 
     struct LoadParameters {
-        s32 main_thread_priority;
+        int32_t main_thread_priority;
         uint64_t main_thread_stack_size;
         uint64_t base_address;
         uint64_t process_id;
@@ -108,7 +108,7 @@ public:
      *
      * @return LoaderResultStatus result of function
      */
-    virtual LoaderResultStatus ReadCode(std::vector<u8>& buffer) {
+    virtual LoaderResultStatus ReadCode(std::vector<uint8_t>& buffer) {
         return LoaderResultStatus::ErrorNotImplemented;
     }
 
@@ -133,7 +133,7 @@ public:
      *
      * @return LoaderResultStatus result of function
      */
-    virtual LoaderResultStatus ReadBanner(std::vector<u8>& buffer) {
+    virtual LoaderResultStatus ReadBanner(std::vector<uint8_t>& buffer) {
         return LoaderResultStatus::ErrorNotImplemented;
     }
 
@@ -146,7 +146,7 @@ public:
      *
      * @return LoaderResultStatus result of function
      */
-    virtual LoaderResultStatus ReadLogo(std::vector<u8>& buffer) {
+    virtual LoaderResultStatus ReadLogo(std::vector<uint8_t>& buffer) {
         return LoaderResultStatus::ErrorNotImplemented;
     }
 
@@ -241,7 +241,7 @@ public:
         return LoaderResultStatus::ErrorNotImplemented;
     }
 
-    using Modules = std::map<VAddr, std::string>;
+    using Modules = std::map<uint64_t, std::string>;
 
     virtual LoaderResultStatus ReadNSOModules(Modules& modules) {
         return LoaderResultStatus::ErrorNotImplemented;

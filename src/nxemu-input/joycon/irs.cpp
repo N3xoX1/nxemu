@@ -119,13 +119,13 @@ InputDriverResult Joycon_IrsProtocol::SetIrsConfig(Joycon_IrsMode mode, Joycon_I
     return InputDriverResult::Success;
 }
 
-InputDriverResult Joycon_IrsProtocol::RequestImage(std::span<u8> buffer)
+InputDriverResult Joycon_IrsProtocol::RequestImage(std::span<uint8_t> buffer)
 {
-    const u8 next_packet_fragment = static_cast<u8>((m_packetFragment + 1) % (static_cast<u8>(m_fragments) + 1));
+    const uint8_t next_packet_fragment = static_cast<uint8_t>((m_packetFragment + 1) % (static_cast<uint8_t>(m_fragments) + 1));
 
     if (buffer[0] == 0x31 && buffer[49] == 0x03)
     {
-        u8 new_packet_fragment = buffer[52];
+        uint8_t new_packet_fragment = buffer[52];
         if (new_packet_fragment == next_packet_fragment)
         {
             m_packetFragment = next_packet_fragment;
@@ -161,9 +161,9 @@ InputDriverResult Joycon_IrsProtocol::ConfigureIrs()
         .mcu_minor_version = 0x1800,
         .crc = {},
     };
-    m_bufImage.resize((static_cast<u8>(m_fragments) + 1) * 300);
+    m_bufImage.resize((static_cast<uint8_t>(m_fragments) + 1) * 300);
 
-    std::array<u8, sizeof(Joycon_IrsConfigure)> request_data{};
+    std::array<uint8_t, sizeof(Joycon_IrsConfigure)> request_data{};
     memcpy(request_data.data(), &irs_configuration, sizeof(Joycon_IrsConfigure));
     request_data[37] = CalculateMCU_CRC8(request_data.data() + 1, 36);
     do
@@ -197,24 +197,24 @@ InputDriverResult Joycon_IrsProtocol::WriteRegistersStep1()
         .number_of_registers = 0x9,
         .registers =
             {
-                Joycon_IrsRegister{Joycon_IrRegistersAddress::Resolution, static_cast<u8>(m_resolutionCode)},
-                {Joycon_IrRegistersAddress::ExposureLSB, static_cast<u8>(m_exposure & 0xff)},
-                {Joycon_IrRegistersAddress::ExposureMSB, static_cast<u8>(m_exposure >> 8)},
+                Joycon_IrsRegister{Joycon_IrRegistersAddress::Resolution, static_cast<uint8_t>(m_resolutionCode)},
+                {Joycon_IrRegistersAddress::ExposureLSB, static_cast<uint8_t>(m_exposure & 0xff)},
+                {Joycon_IrRegistersAddress::ExposureMSB, static_cast<uint8_t>(m_exposure >> 8)},
                 {Joycon_IrRegistersAddress::ExposureTime, 0x00},
-                {Joycon_IrRegistersAddress::Leds, static_cast<u8>(m_leds)},
-                {Joycon_IrRegistersAddress::DigitalGainLSB, static_cast<u8>((m_digitalGain & 0x0f) << 4)},
-                {Joycon_IrRegistersAddress::DigitalGainMSB, static_cast<u8>((m_digitalGain & 0xf0) >> 4)},
-                {Joycon_IrRegistersAddress::LedFilter, static_cast<u8>(m_ledFilter)},
+                {Joycon_IrRegistersAddress::Leds, static_cast<uint8_t>(m_leds)},
+                {Joycon_IrRegistersAddress::DigitalGainLSB, static_cast<uint8_t>((m_digitalGain & 0x0f) << 4)},
+                {Joycon_IrRegistersAddress::DigitalGainMSB, static_cast<uint8_t>((m_digitalGain & 0xf0) >> 4)},
+                {Joycon_IrRegistersAddress::LedFilter, static_cast<uint8_t>(m_ledFilter)},
                 {Joycon_IrRegistersAddress::WhitePixelThreshold, 0xc8},
             },
         .crc = {},
     };
 
-    std::array<u8, sizeof(Joycon_IrsWriteRegisters)> request_data{};
+    std::array<uint8_t, sizeof(Joycon_IrsWriteRegisters)> request_data{};
     memcpy(request_data.data(), &irs_registers, sizeof(Joycon_IrsWriteRegisters));
     request_data[37] = CalculateMCU_CRC8(request_data.data() + 1, 36);
 
-    std::array<u8, 38> mcu_request{0x02};
+    std::array<uint8_t, 38> mcu_request{0x02};
     mcu_request[36] = CalculateMCU_CRC8(mcu_request.data(), 36);
     mcu_request[37] = 0xFF;
 
@@ -264,19 +264,19 @@ InputDriverResult Joycon_IrsProtocol::WriteRegistersStep2()
         .registers =
             {
                 Joycon_IrsRegister{Joycon_IrRegistersAddress::LedIntensityMSB,
-                                   static_cast<u8>(m_ledIntensity >> 8)},
-                {Joycon_IrRegistersAddress::LedIntensityLSB, static_cast<u8>(m_ledIntensity & 0xff)},
-                {Joycon_IrRegistersAddress::ImageFlip, static_cast<u8>(m_imageFlip)},
-                {Joycon_IrRegistersAddress::DenoiseSmoothing, static_cast<u8>((m_denoise >> 16) & 0xff)},
-                {Joycon_IrRegistersAddress::DenoiseEdge, static_cast<u8>((m_denoise >> 8) & 0xff)},
-                {Joycon_IrRegistersAddress::DenoiseColor, static_cast<u8>(m_denoise & 0xff)},
+                                   static_cast<uint8_t>(m_ledIntensity >> 8)},
+                {Joycon_IrRegistersAddress::LedIntensityLSB, static_cast<uint8_t>(m_ledIntensity & 0xff)},
+                {Joycon_IrRegistersAddress::ImageFlip, static_cast<uint8_t>(m_imageFlip)},
+                {Joycon_IrRegistersAddress::DenoiseSmoothing, static_cast<uint8_t>((m_denoise >> 16) & 0xff)},
+                {Joycon_IrRegistersAddress::DenoiseEdge, static_cast<uint8_t>((m_denoise >> 8) & 0xff)},
+                {Joycon_IrRegistersAddress::DenoiseColor, static_cast<uint8_t>(m_denoise & 0xff)},
                 {Joycon_IrRegistersAddress::UpdateTime, 0x2d},
                 {Joycon_IrRegistersAddress::FinalizeConfig, 0x01},
             },
         .crc = {},
     };
 
-    std::array<u8, sizeof(Joycon_IrsWriteRegisters)> request_data{};
+    std::array<uint8_t, sizeof(Joycon_IrsWriteRegisters)> request_data{};
     memcpy(request_data.data(), &irs_registers, sizeof(Joycon_IrsWriteRegisters));
     request_data[37] = CalculateMCU_CRC8(request_data.data() + 1, 36);
     do
@@ -296,18 +296,18 @@ InputDriverResult Joycon_IrsProtocol::WriteRegistersStep2()
     return InputDriverResult::Success;
 }
 
-InputDriverResult Joycon_IrsProtocol::RequestFrame(u8 frame)
+InputDriverResult Joycon_IrsProtocol::RequestFrame(uint8_t frame)
 {
-    std::array<u8, 38> mcu_request{};
+    std::array<uint8_t, 38> mcu_request{};
     mcu_request[3] = frame;
     mcu_request[36] = CalculateMCU_CRC8(mcu_request.data(), 36);
     mcu_request[37] = 0xFF;
     return SendMCUCommand(Joycon_SubCommand::SET_REPORT_MODE, mcu_request);
 }
 
-InputDriverResult Joycon_IrsProtocol::ResendFrame(u8 frame)
+InputDriverResult Joycon_IrsProtocol::ResendFrame(uint8_t frame)
 {
-    std::array<u8, 38> mcu_request{};
+    std::array<uint8_t, 38> mcu_request{};
     mcu_request[1] = 0x1;
     mcu_request[2] = frame;
     mcu_request[3] = 0x0;
@@ -316,7 +316,7 @@ InputDriverResult Joycon_IrsProtocol::ResendFrame(u8 frame)
     return SendMCUCommand(Joycon_SubCommand::SET_REPORT_MODE, mcu_request);
 }
 
-std::vector<u8> Joycon_IrsProtocol::GetImage() const
+std::vector<uint8_t> Joycon_IrsProtocol::GetImage() const
 {
     return m_bufImage;
 }

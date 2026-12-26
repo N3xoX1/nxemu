@@ -15,7 +15,7 @@ namespace fs = std::filesystem;
 
 // File Operations
 
-bool NewFile(const fs::path& path, u64 size) {
+bool NewFile(const fs::path& path, uint64_t size) {
     if (!ValidatePath(path)) {
         LOG_ERROR(Common_Filesystem, "Input path is not valid, path={}", PathToUTF8String(path));
         return false;
@@ -607,7 +607,7 @@ fs::file_type GetEntryType(const fs::path& path) {
     return file_status.type();
 }
 
-u64 GetSize(const fs::path& path) {
+uint64_t GetSize(const fs::path& path) {
 #ifdef ANDROID
     if (Android::IsContentUri(path)) {
         return Android::GetSize(path);
@@ -627,7 +627,7 @@ u64 GetSize(const fs::path& path) {
     return file_size;
 }
 
-u64 GetFreeSpaceSize(const fs::path& path) {
+uint64_t GetFreeSpaceSize(const fs::path& path) {
     std::error_code ec;
 
     const auto space_info = fs::space(path, ec);
@@ -642,7 +642,7 @@ u64 GetFreeSpaceSize(const fs::path& path) {
     return space_info.free;
 }
 
-u64 GetTotalSpaceSize(const fs::path& path) {
+uint64_t GetTotalSpaceSize(const fs::path& path) {
     std::error_code ec;
 
     const auto space_info = fs::space(path, ec);

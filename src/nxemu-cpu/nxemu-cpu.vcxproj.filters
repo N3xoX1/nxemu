@@ -567,6 +567,9 @@
     <ClInclude Include="nce\patcher.h">
       <Filter>Header Files\nce</Filter>
     </ClInclude>
+    <ClInclude Include="nce\vector_register.h">
+      <Filter>Header Files\nce</Filter>
+    </ClInclude>
     <ClInclude Include="nce\visitor_base.h">
       <Filter>Header Files\nce</Filter>
     </ClInclude>

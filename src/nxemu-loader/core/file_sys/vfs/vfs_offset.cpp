@@ -48,7 +48,7 @@ bool OffsetVfsFile::IsReadable() const {
     return file->IsReadable();
 }
 
-std::size_t OffsetVfsFile::Read(u8* data, std::size_t length, std::size_t r_offset) const {
+std::size_t OffsetVfsFile::Read(uint8_t* data, std::size_t length, std::size_t r_offset) const {
     // At or past the window's end nothing is read: TrimToFit would wrap and read the file after
     // the window (for a RomFS file, the files stored after it).
     if (r_offset >= size) {
@@ -57,11 +57,11 @@ std::size_t OffsetVfsFile::Read(u8* data, std::size_t length, std::size_t r_offs
     return file->Read(data, TrimToFit(length, r_offset), offset + r_offset);
 }
 
-std::size_t OffsetVfsFile::Write(const u8* data, std::size_t length, std::size_t r_offset) {
+std::size_t OffsetVfsFile::Write(const uint8_t* data, std::size_t length, std::size_t r_offset) {
     return file->Write(data, TrimToFit(length, r_offset), offset + r_offset);
 }
 
-std::optional<u8> OffsetVfsFile::ReadByte(std::size_t r_offset) const {
+std::optional<uint8_t> OffsetVfsFile::ReadByte(std::size_t r_offset) const {
     if (r_offset >= size) {
         return std::nullopt;
     }
@@ -69,25 +69,25 @@ std::optional<u8> OffsetVfsFile::ReadByte(std::size_t r_offset) const {
     return file->ReadByte(offset + r_offset);
 }
 
-std::vector<u8> OffsetVfsFile::ReadBytes(std::size_t r_size, std::size_t r_offset) const {
+std::vector<uint8_t> OffsetVfsFile::ReadBytes(std::size_t r_size, std::size_t r_offset) const {
     if (r_offset >= size) {
         return {};
     }
     return file->ReadBytes(TrimToFit(r_size, r_offset), offset + r_offset);
 }
 
-std::vector<u8> OffsetVfsFile::ReadAllBytes() const {
+std::vector<uint8_t> OffsetVfsFile::ReadAllBytes() const {
     return file->ReadBytes(size, offset);
 }
 
-bool OffsetVfsFile::WriteByte(u8 data, std::size_t r_offset) {
+bool OffsetVfsFile::WriteByte(uint8_t data, std::size_t r_offset) {
     if (r_offset < size)
         return file->WriteByte(data, offset + r_offset);
 
     return false;
 }
 
-std::size_t OffsetVfsFile::WriteBytes(const std::vector<u8>& data, std::size_t r_offset) {
+std::size_t OffsetVfsFile::WriteBytes(const std::vector<uint8_t>& data, std::size_t r_offset) {
     return file->Write(data.data(), TrimToFit(data.size(), r_offset), offset + r_offset);
 }
 

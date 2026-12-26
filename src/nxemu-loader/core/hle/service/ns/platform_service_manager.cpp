@@ -6,7 +6,7 @@
 #include <vector>
 
 #include "common/asserts.h"
-#include "yuzu_common/common_types.h"
+#include <cstdint>
 #include "yuzu_common/logging/log.h"
 #include "common/swap.h"
 #include "core/core.h"
@@ -21,36 +21,36 @@
 namespace Service::NS {
 
 struct FontRegion {
-    u32 offset;
-    u32 size;
+    uint32_t offset;
+    uint32_t size;
 };
 
 // The below data is specific to shared font data dumped from Switch on f/w 2.2
 // Virtual address and offsets/sizes likely will vary by dump
-[[maybe_unused]] constexpr VAddr SHARED_FONT_MEM_VADDR{0x00000009d3016000ULL};
-constexpr u32 EXPECTED_RESULT{0x7f9a0218}; // What we expect the decrypted bfttf first 4 bytes to be
-constexpr u32 EXPECTED_MAGIC{0x36f81a1e};  // What we expect the encrypted bfttf first 4 bytes to be
+[[maybe_unused]] constexpr uint64_t SHARED_FONT_MEM_VADDR{0x00000009d3016000ULL};
+constexpr uint32_t EXPECTED_RESULT{0x7f9a0218}; // What we expect the decrypted bfttf first 4 bytes to be
+constexpr uint32_t EXPECTED_MAGIC{0x36f81a1e};  // What we expect the encrypted bfttf first 4 bytes to be
 constexpr uint64_t SHARED_FONT_MEM_SIZE{0x1100000};
 constexpr FontRegion EMPTY_REGION{0, 0};
 
-static void DecryptSharedFont(const std::vector<u32>& input, Kernel::PhysicalMemory& output,
+static void DecryptSharedFont(const std::vector<uint32_t>& input, Kernel::PhysicalMemory& output,
                               std::size_t& offset) {
-    ASSERT_MSG(offset + (input.size() * sizeof(u32)) < SHARED_FONT_MEM_SIZE,
+    ASSERT_MSG(offset + (input.size() * sizeof(uint32_t)) < SHARED_FONT_MEM_SIZE,
                "Shared fonts exceeds 17mb!");
     ASSERT_MSG(input[0] == EXPECTED_MAGIC, "Failed to derive key, unexpected magic number");
 
-    const u32 KEY = input[0] ^ EXPECTED_RESULT; // Derive key using an inverse xor
-    std::vector<u32> transformed_font(input.size());
+    const uint32_t KEY = input[0] ^ EXPECTED_RESULT; // Derive key using an inverse xor
+    std::vector<uint32_t> transformed_font(input.size());
     // TODO(ogniK): Figure out a better way to do this
     std::transform(input.begin(), input.end(), transformed_font.begin(),
-                   [&KEY](u32 font_data) { return Common::swap32(font_data ^ KEY); });
+                   [&KEY](uint32_t font_data) { return Common::swap32(font_data ^ KEY); });
     transformed_font[1] = Common::swap32(transformed_font[1]) ^ KEY; // "re-encrypt" the size
     std::memcpy(output.data() + offset, transformed_font.data(),
-                transformed_font.size() * sizeof(u32));
-    offset += transformed_font.size() * sizeof(u32);
+                transformed_font.size() * sizeof(uint32_t));
+    offset += transformed_font.size() * sizeof(uint32_t);
 }
 
-void DecryptSharedFontToTTF(const std::vector<u32>& input, std::vector<u8>& output) {
+void DecryptSharedFontToTTF(const std::vector<uint32_t>& input, std::vector<uint8_t>& output) {
     ASSERT_MSG(input[0] == EXPECTED_MAGIC, "Failed to derive key, unexpected magic number");
 
     if (input.size() < 2) {
@@ -58,34 +58,34 @@ void DecryptSharedFontToTTF(const std::vector<u32>& input, std::vector<u8>& outp
         return;
     }
 
-    const u32 KEY = input[0] ^ EXPECTED_RESULT; // Derive key using an inverse xor
-    std::vector<u32> transformed_font(input.size());
+    const uint32_t KEY = input[0] ^ EXPECTED_RESULT; // Derive key using an inverse xor
+    std::vector<uint32_t> transformed_font(input.size());
     // TODO(ogniK): Figure out a better way to do this
     std::transform(input.begin(), input.end(), transformed_font.begin(),
-                   [&KEY](u32 font_data) { return Common::swap32(font_data ^ KEY); });
+                   [&KEY](uint32_t font_data) { return Common::swap32(font_data ^ KEY); });
     std::memcpy(output.data(), transformed_font.data() + 2,
-                (transformed_font.size() - 2) * sizeof(u32));
+                (transformed_font.size() - 2) * sizeof(uint32_t));
 }
 
-void EncryptSharedFont(const std::vector<u32>& input, std::vector<u8>& output,
+void EncryptSharedFont(const std::vector<uint32_t>& input, std::vector<uint8_t>& output,
                        std::size_t& offset) {
-    ASSERT_MSG(offset + (input.size() * sizeof(u32)) < SHARED_FONT_MEM_SIZE,
+    ASSERT_MSG(offset + (input.size() * sizeof(uint32_t)) < SHARED_FONT_MEM_SIZE,
                "Shared fonts exceeds 17mb!");
 
-    const u32 key = Common::swap32(EXPECTED_RESULT ^ EXPECTED_MAGIC);
-    std::vector<u32> transformed_font(input.size() + 2);
+    const uint32_t key = Common::swap32(EXPECTED_RESULT ^ EXPECTED_MAGIC);
+    std::vector<uint32_t> transformed_font(input.size() + 2);
     transformed_font[0] = Common::swap32(EXPECTED_MAGIC);
-    transformed_font[1] = Common::swap32(static_cast<u32>(input.size() * sizeof(u32))) ^ key;
+    transformed_font[1] = Common::swap32(static_cast<uint32_t>(input.size() * sizeof(uint32_t))) ^ key;
     std::transform(input.begin(), input.end(), transformed_font.begin() + 2,
-                   [key](u32 in) { return in ^ key; });
+                   [key](uint32_t in) { return in ^ key; });
     std::memcpy(output.data() + offset, transformed_font.data(),
-                transformed_font.size() * sizeof(u32));
-    offset += transformed_font.size() * sizeof(u32);
+                transformed_font.size() * sizeof(uint32_t));
+    offset += transformed_font.size() * sizeof(uint32_t);
 }
 
 // Helper function to make BuildSharedFontsRawRegions a bit nicer
-static u32 GetU32Swapped(const u8* data) {
-    u32 value;
+static uint32_t GetU32Swapped(const uint8_t* data) {
+    uint32_t value;
     std::memcpy(&value, data, sizeof(value));
     return Common::swap32(value);
 }

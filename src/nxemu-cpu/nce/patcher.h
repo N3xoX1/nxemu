@@ -9,27 +9,27 @@
 #include <unordered_map>
 #include <vector>
 
-#include "yuzu_common/common_types.h"
+#include <cstdint>
 
 namespace Core::NCE
 {
 
-enum class PatchMode : u32
+enum class PatchMode : uint32_t
 {
     None,
     PreText,  ///< Patch section is inserted before .text
     PostData, ///< Patch section is inserted after .data
 };
 
-using ModuleTextAddress = u64;
-using PatchTextAddress = u64;
+using ModuleTextAddress = uint64_t;
+using PatchTextAddress = uint64_t;
 using EntryTrampolines = std::unordered_map<ModuleTextAddress, PatchTextAddress>;
 using RestartPcs = std::vector<std::pair<PatchTextAddress, PatchTextAddress>>;
 
 class Patcher
 {
 public:
-    explicit Patcher(u32 max_svc_id);
+    explicit Patcher(uint32_t max_svc_id);
     ~Patcher();
 
     bool PatchText(const uint8_t * program_image, uint64_t image_size, uint64_t code_offset, uint64_t code_size, uint64_t atomic_table = 0, bool legacy_36bit = false, bool legacy_36bit_sdk = false, bool read_thunks = false, bool all_read_bases = false, bool float_reads = false, bool store_thunks = false);
@@ -41,17 +41,17 @@ public:
     bool RelocateModule(uint64_t text_base, uint64_t patch_base, uint8_t* text,
                         uint64_t code_size, EntryTrampolines& trampolines,
                         RestartPcs& restart_pcs, EntryTrampolines* atomics = nullptr, EntryTrampolines* reads = nullptr);
-    void SetAtomicTable(u64 table);
-    void SetLegacy36BitRegion(u64 start, u64 end) { m_legacy_region_start = start; m_legacy_region_end = end; }
-    const std::vector<u32>& GetInstructions() const { return m_patch_instructions; }
+    void SetAtomicTable(uint64_t table);
+    void SetLegacy36BitRegion(uint64_t start, uint64_t end) { m_legacy_region_start = start; m_legacy_region_end = end; }
+    const std::vector<uint32_t>& GetInstructions() const { return m_patch_instructions; }
     size_t GetSectionSize() const noexcept;
     size_t GetDynamicArenaOffset() const noexcept;
     size_t GetDynamicArenaSize() const noexcept { return m_dynamic_arena_size; }
 
-    static bool EmitDynamicThunk(u64 original_pc, u32 instruction, bool is_write,
-                                 u64 thunk_va, u64 atomic_table,
-                                 u32* out_words, size_t max_words, size_t& out_word_count,
-                                 std::pair<u64, u64>* out_restarts, size_t max_restarts,
+    static bool EmitDynamicThunk(uint64_t original_pc, uint32_t instruction, bool is_write,
+                                 uint64_t thunk_va, uint64_t atomic_table,
+                                 uint32_t* out_words, size_t max_words, size_t& out_word_count,
+                                 std::pair<uint64_t, uint64_t>* out_restarts, size_t max_restarts,
                                  size_t& out_restart_count);
 
     [[nodiscard]] PatchMode GetPatchMode() const noexcept
@@ -72,15 +72,15 @@ private:
     void WriteSaveContext();
     void LockContext();
     void UnlockContext();
-    void WriteSvcTrampoline(ModuleDestLabel module_dest, u32 svc_id);
+    void WriteSvcTrampoline(ModuleDestLabel module_dest, uint32_t svc_id);
     void WriteMrsHandler(ModuleDestLabel module_dest, oaknut::XReg dest_reg, oaknut::SystemReg src_reg);
     void WriteMsrHandler(ModuleDestLabel module_dest, oaknut::XReg src_reg);
     void WriteCntpctHandler(ModuleDestLabel module_dest, oaknut::XReg dest_reg);
-    void WriteConstantMrsHandler(ModuleDestLabel module_dest, oaknut::XReg dest_reg, u64 value);
+    void WriteConstantMrsHandler(ModuleDestLabel module_dest, oaknut::XReg dest_reg, uint64_t value);
     void LoadThreadParameters(oaknut::XReg reg);
-    void WriteStoreHandler(ModuleDestLabel module_dest, u32 instruction);
-    void WriteReadHandler(ModuleDestLabel module_dest, u32 instruction);
-    void WriteExclusiveHandler(ModuleDestLabel module_dest, u32 instruction, u64 atomic_table);
+    void WriteStoreHandler(ModuleDestLabel module_dest, uint32_t instruction);
+    void WriteReadHandler(ModuleDestLabel module_dest, uint32_t instruction);
+    void WriteExclusiveHandler(ModuleDestLabel module_dest, uint32_t instruction, uint64_t atomic_table);
 
 private:
     void BranchToPatch(uintptr_t module_dest)
@@ -102,16 +102,16 @@ private:
 
 private:
     // List of patch instructions we have generated.
-    std::vector<u32> m_patch_instructions{};
+    std::vector<uint32_t> m_patch_instructions{};
     // PCs immediately after reading the host TSD base. That base cannot survive migration.
     std::vector<ptrdiff_t> m_thread_parameters_loads{};
     std::vector<std::pair<ptrdiff_t, ptrdiff_t>> m_fault_restarts;
     std::vector<ptrdiff_t> m_atomic_table_relocations;
     size_t m_basic_read_bytes{}, m_extra_read_bytes{}, m_store_bytes{};
     size_t m_dynamic_arena_size{};
-    u32 m_max_svc_id;
-    u64 m_legacy_region_start{};
-    u64 m_legacy_region_end{};
+    uint32_t m_max_svc_id;
+    uint64_t m_legacy_region_start{};
+    uint64_t m_legacy_region_end{};
 
     // Relocation type for relative branch from module to patch.
     struct Relocation

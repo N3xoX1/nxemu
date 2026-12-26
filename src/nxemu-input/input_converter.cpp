@@ -126,13 +126,13 @@ MotionStatus TransformToMotion(const CallbackStatus & callback)
         {
             std::random_device device;
             std::mt19937 gen(device());
-            std::uniform_int_distribution<s16> distribution(-5000, 5000);
-            status.accel.x.raw_value = static_cast<f32>(distribution(gen)) * 0.001f;
-            status.accel.y.raw_value = static_cast<f32>(distribution(gen)) * 0.001f;
-            status.accel.z.raw_value = static_cast<f32>(distribution(gen)) * 0.001f;
-            status.gyro.x.raw_value = static_cast<f32>(distribution(gen)) * 0.001f;
-            status.gyro.y.raw_value = static_cast<f32>(distribution(gen)) * 0.001f;
-            status.gyro.z.raw_value = static_cast<f32>(distribution(gen)) * 0.001f;
+            std::uniform_int_distribution<int16_t> distribution(-5000, 5000);
+            status.accel.x.raw_value = static_cast<float>(distribution(gen)) * 0.001f;
+            status.accel.y.raw_value = static_cast<float>(distribution(gen)) * 0.001f;
+            status.accel.z.raw_value = static_cast<float>(distribution(gen)) * 0.001f;
+            status.gyro.x.raw_value = static_cast<float>(distribution(gen)) * 0.001f;
+            status.gyro.y.raw_value = static_cast<float>(distribution(gen)) * 0.001f;
+            status.gyro.z.raw_value = static_cast<float>(distribution(gen)) * 0.001f;
         }
         break;
     }

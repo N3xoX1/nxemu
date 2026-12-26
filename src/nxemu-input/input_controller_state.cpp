@@ -2,17 +2,18 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 
 #include <algorithm>
+#include <array>
 #include <common/scope_exit.h>
+#include <cstdint>
 #include <cstring>
-#include <yuzu_common/common_types.h>
 
 #include "input_controller.h"
 #include "input_converter.h"
 
 namespace
 {
-constexpr s32 HID_JOYSTICK_MAX = 0x7fff;
-constexpr s32 HID_TRIGGER_MAX = 0x7fff;
+constexpr int32_t HID_JOYSTICK_MAX = 0x7fff;
+constexpr int32_t HID_TRIGGER_MAX = 0x7fff;
 
 // The Switch buttons each NativeButtonValues sets. Home and Screenshot aren't npad buttons, so SetButton handles them itself.
 struct InputController_ButtonFlags
@@ -136,8 +137,8 @@ void InputController::SetStick(const CallbackStatus & callback, std::size_t inde
     memcpy(m_controller.stick_values.status[index].uuid, uuid.uuid.data(), uuid.uuid.size());
 
     const InputStick stick{
-        .x = static_cast<s32>(m_controller.stick_values.status[index].x.value * HID_JOYSTICK_MAX),
-        .y = static_cast<s32>(m_controller.stick_values.status[index].y.value * HID_JOYSTICK_MAX),
+        .x = static_cast<int32_t>(m_controller.stick_values.status[index].x.value * HID_JOYSTICK_MAX),
+        .y = static_cast<int32_t>(m_controller.stick_values.status[index].y.value * HID_JOYSTICK_MAX),
     };
 
     switch ((NativeAnalogValues)index)
@@ -237,11 +238,11 @@ void InputController::SetTrigger(const CallbackStatus & callback, std::size_t in
     switch ((PadTrigger)index)
     {
     case PadTrigger::LTrigger:
-        m_controller.left_trigger = static_cast<s32>(trigger.analog.value * HID_TRIGGER_MAX);
+        m_controller.left_trigger = static_cast<int32_t>(trigger.analog.value * HID_TRIGGER_MAX);
         m_controller.left_trigger_pressed = trigger.pressed.value;
         break;
     case PadTrigger::RTrigger:
-        m_controller.right_trigger = static_cast<s32>(trigger.analog.value * HID_TRIGGER_MAX);
+        m_controller.right_trigger = static_cast<int32_t>(trigger.analog.value * HID_TRIGGER_MAX);
         m_controller.right_trigger_pressed = trigger.pressed.value;
         break;
     case PadTrigger::NumTriggers:
@@ -381,7 +382,7 @@ uint32_t InputController::GetCameraData(uint64_t & sample, InputCameraFormat & f
     std::scoped_lock lock{m_mutex};
     sample = m_controller.camera_sample;
     format = m_controller.camera_values.format;
-    const std::vector<u8> & camera_data = m_controller.camera_values.data;
+    const std::vector<uint8_t> & camera_data = m_controller.camera_values.data;
     if (data != nullptr)
     {
         std::memcpy(data, camera_data.data(), std::min<std::size_t>(dataSize, camera_data.size()));

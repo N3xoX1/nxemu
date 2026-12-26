@@ -8,7 +8,7 @@
 #include <string>
 #include <vector>
 #include "network/announce_multiplayer_room.h"
-#include "yuzu_common/common_types.h"
+#include <cstdint>
 #include "yuzu_common/socket_types.h"
 #include "network/verify_user.h"
 
@@ -18,14 +18,14 @@ using AnnounceMultiplayerRoom::GameInfo;
 using AnnounceMultiplayerRoom::Member;
 using AnnounceMultiplayerRoom::RoomInformation;
 
-constexpr u32 network_version = 1; ///< The version of this Room and RoomMember
+constexpr uint32_t network_version = 1; ///< The version of this Room and RoomMember
 
-constexpr u16 DefaultRoomPort = 24872;
+constexpr uint16_t DefaultRoomPort = 24872;
 
-constexpr u32 MaxMessageSize = 500;
+constexpr uint32_t MaxMessageSize = 500;
 
 /// Maximum number of concurrent connections allowed to this room.
-static constexpr u32 MaxConcurrentConnections = 254;
+static constexpr uint32_t MaxConcurrentConnections = 254;
 
 constexpr std::size_t NumChannels = 1; // Number of channels used for the connection
 
@@ -34,7 +34,7 @@ constexpr std::size_t NumChannels = 1; // Number of channels used for the connec
 constexpr IPv4Address NoPreferredIP = {0xFF, 0xFF, 0xFF, 0xFF};
 
 // The different types of messages that can be sent. The first byte of each packet defines the type
-enum RoomMessageTypes : u8 {
+enum RoomMessageTypes : uint8_t {
     IdJoinRequest = 1,
     IdJoinSuccess,
     IdRoomInformation,
@@ -64,7 +64,7 @@ enum RoomMessageTypes : u8 {
 };
 
 /// Types of system status messages
-enum StatusMessageTypes : u8 {
+enum StatusMessageTypes : uint8_t {
     IdMemberJoin = 1,  ///< Member joining
     IdMemberLeave,     ///< Member leaving
     IdMemberKicked,    ///< A member is kicked from the room
@@ -75,7 +75,7 @@ enum StatusMessageTypes : u8 {
 /// This is what a server [person creating a server] would use.
 class Room final {
 public:
-    enum class State : u8 {
+    enum class State : uint8_t {
         Open,   ///< The room is open and ready to accept connections.
         Closed, ///< The room is not opened and can not accept connections.
     };
@@ -118,9 +118,9 @@ public:
      * server is empty string.
      */
     bool Create(const std::string& name, const std::string& description = "",
-                const std::string& server = "", u16 server_port = DefaultRoomPort,
+                const std::string& server = "", uint16_t server_port = DefaultRoomPort,
                 const std::string& password = "",
-                const u32 max_connections = MaxConcurrentConnections,
+                const uint32_t max_connections = MaxConcurrentConnections,
                 const std::string& host_username = "", const GameInfo = {},
                 std::unique_ptr<VerifyUser::Backend> verify_backend = nullptr,
                 const BanList& ban_list = {}, bool enable_yuzu_mods = false);

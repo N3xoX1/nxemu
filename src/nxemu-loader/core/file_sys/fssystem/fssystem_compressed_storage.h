@@ -7,7 +7,8 @@
 #include <cstring>
 
 #include "common/literals.h"
-#include "yuzu_common/common_types.h"
+#include <array>
+#include <cstdint>
 
 #include "core/file_sys/errors.h"
 #include "core/file_sys/fssystem/fs_i_storage.h"
@@ -28,12 +29,12 @@ public:
     static constexpr size_t NodeSize = 16_KiB;
 
     struct Entry {
-        s64 virt_offset;
-        s64 phys_offset;
+        int64_t virt_offset;
+        int64_t phys_offset;
         CompressionType compression_type;
-        s32 phys_size;
+        int32_t phys_size;
 
-        s64 GetPhysicalSize() const {
+        int64_t GetPhysicalSize() const {
             return this->phys_size;
         }
     };
@@ -41,11 +42,11 @@ public:
     static_assert(sizeof(Entry) == 0x18);
 
 public:
-    static constexpr s64 QueryNodeStorageSize(s32 entry_count) {
+    static constexpr int64_t QueryNodeStorageSize(int32_t entry_count) {
         return BucketTree::QueryNodeStorageSize(NodeSize, sizeof(Entry), entry_count);
     }
 
-    static constexpr s64 QueryEntryStorageSize(s32 entry_count) {
+    static constexpr int64_t QueryEntryStorageSize(int32_t entry_count) {
         return BucketTree::QueryEntryStorageSize(NodeSize, sizeof(Entry), entry_count);
     }
 
@@ -63,7 +64,7 @@ private:
 
     public:
         Result Initialize(VirtualFile data_storage, VirtualFile node_storage,
-                          VirtualFile entry_storage, s32 bktr_entry_count, size_t block_size_max,
+                          VirtualFile entry_storage, int32_t bktr_entry_count, size_t block_size_max,
                           size_t continuous_reading_size_max,
                           GetDecompressorFunction get_decompressor) {
             // Check pre-conditions.
@@ -95,7 +96,7 @@ private:
             return m_data_storage;
         }
 
-        Result GetDataStorageSize(s64* out) {
+        Result GetDataStorageSize(int64_t* out) {
             // Check pre-conditions.
             ASSERT(out != nullptr);
 
@@ -109,8 +110,8 @@ private:
             return m_table;
         }
 
-        Result GetEntryList(Entry* out_entries, s32* out_read_count, s32 max_entry_count,
-                            s64 offset, s64 size) {
+        Result GetEntryList(Entry* out_entries, int32_t* out_read_count, int32_t max_entry_count,
+                            int64_t offset, int64_t size) {
             // Check pre-conditions.
             ASSERT(offset >= 0);
             ASSERT(size >= 0);
@@ -138,14 +139,14 @@ private:
             BucketTree::Visitor visitor;
             R_TRY(m_table.Find(std::addressof(visitor), offset));
             {
-                const s64 entry_offset = visitor.Get<Entry>()->virt_offset;
+                const int64_t entry_offset = visitor.Get<Entry>()->virt_offset;
                 R_UNLESS(0 <= entry_offset && table_offsets.IsInclude(entry_offset),
                          ResultUnexpectedInCompressedStorageA);
             }
 
             // Get the entries.
-            const s64 end_offset = offset + size;
-            s32 read_count = 0;
+            const int64_t end_offset = offset + size;
+            int32_t read_count = 0;
             while (visitor.Get<Entry>()->virt_offset < end_offset) {
                 // If we should be setting the output, do so.
                 if (max_entry_count != 0) {
@@ -175,7 +176,7 @@ private:
             R_SUCCEED();
         }
 
-        Result GetSize(s64* out) {
+        Result GetSize(int64_t* out) {
             // Check pre-conditions.
             ASSERT(out != nullptr);
 
@@ -188,7 +189,8 @@ private:
             R_SUCCEED();
         }
 
-        Result OperatePerEntry(s64 offset, s64 size, auto f) {
+        template <typename F>
+        Result OperatePerEntry(int64_t offset, int64_t size, F f) {
             // Check pre-conditions.
             ASSERT(offset >= 0);
             ASSERT(size >= 0);
@@ -208,24 +210,24 @@ private:
             BucketTree::Visitor visitor;
             R_TRY(m_table.Find(std::addressof(visitor), offset));
             {
-                const s64 entry_offset = visitor.Get<Entry>()->virt_offset;
+                const int64_t entry_offset = visitor.Get<Entry>()->virt_offset;
                 R_UNLESS(0 <= entry_offset && table_offsets.IsInclude(entry_offset),
                          ResultUnexpectedInCompressedStorageA);
             }
 
             // Prepare to operate in chunks.
-            s64 cur_offset = offset;
-            const s64 end_offset = offset + static_cast<s64>(size);
+            int64_t cur_offset = offset;
+            const int64_t end_offset = offset + static_cast<int64_t>(size);
 
             while (cur_offset < end_offset) {
                 const CompressedStorage::Entry cur_entry = *visitor.Get<Entry>();
 
                 // Get and validate the entry's offset.
-                const s64 cur_entry_offset = cur_entry.virt_offset;
+                const int64_t cur_entry_offset = cur_entry.virt_offset;
                 R_UNLESS(cur_entry_offset <= cur_offset, ResultUnexpectedInCompressedStorageA);
 
                 // Get and validate the next entry offset.
-                s64 next_entry_offset;
+                int64_t next_entry_offset;
                 if (visitor.CanMoveNext()) {
                     R_TRY(visitor.MoveNext());
                     next_entry_offset = visitor.Get<Entry>()->virt_offset;
@@ -237,17 +239,17 @@ private:
                 R_UNLESS(cur_offset < next_entry_offset, ResultUnexpectedInCompressedStorageA);
 
                 // Get the offset of the entry in the data we read.
-                const s64 data_offset = cur_offset - cur_entry_offset;
-                const s64 data_size = (next_entry_offset - cur_entry_offset);
+                const int64_t data_offset = cur_offset - cur_entry_offset;
+                const int64_t data_size = (next_entry_offset - cur_entry_offset);
                 ASSERT(data_size > 0);
 
                 // Determine how much is left.
-                const s64 remaining_size = end_offset - cur_offset;
-                const s64 cur_size = std::min<s64>(remaining_size, data_size - data_offset);
+                const int64_t remaining_size = end_offset - cur_offset;
+                const int64_t cur_size = std::min<int64_t>(remaining_size, data_size - data_offset);
                 ASSERT(cur_size <= size);
 
                 // Get the data storage size.
-                s64 storage_size = m_data_storage->GetSize();
+                int64_t storage_size = m_data_storage->GetSize();
 
                 // Check that our read remains naively physically in bounds.
                 R_UNLESS(0 <= cur_entry.phys_offset && cur_entry.phys_offset <= storage_size,
@@ -287,7 +289,7 @@ private:
         using ReadFunction = std::function<Result(size_t, const ReadImplFunction&)>;
 
     public:
-        Result Read(s64 offset, s64 size, const ReadFunction& read_func) {
+        Result Read(int64_t offset, int64_t size, const ReadFunction& read_func) {
             // Check pre-conditions.
             ASSERT(offset >= 0);
             ASSERT(this->IsInitialized());
@@ -299,12 +301,12 @@ private:
             constexpr int EntriesCountMax = 0x80;
             struct Entries {
                 CompressionType compression_type;
-                u32 gap_from_prev;
-                u32 physical_size;
-                u32 virtual_size;
+                uint32_t gap_from_prev;
+                uint32_t physical_size;
+                uint32_t virtual_size;
             };
             std::array<Entries, EntriesCountMax> entries;
-            s32 entry_count = 0;
+            int32_t entry_count = 0;
             Entry prev_entry = {
                 .virt_offset = -1,
                 .phys_offset{},
@@ -312,8 +314,8 @@ private:
                 .phys_size{},
             };
             bool will_allocate_pooled_buffer = false;
-            s64 required_access_physical_offset = 0;
-            s64 required_access_physical_size = 0;
+            int64_t required_access_physical_offset = 0;
+            int64_t required_access_physical_size = 0;
 
             auto PerformRequiredRead = [&]() -> Result {
                 // If there are no entries, we have nothing to do.
@@ -338,7 +340,7 @@ private:
                     }
 
                     // Read each of the entries.
-                    for (s32 entry_idx = 0; entry_idx < entry_count; ++entry_idx) {
+                    for (int32_t entry_idx = 0; entry_idx < entry_count; ++entry_idx) {
                         // Determine the current read size.
                         bool will_use_pooled_buffer = false;
                         const size_t cur_read_size = [&]() -> size_t {
@@ -354,7 +356,7 @@ private:
                                     required_access_physical_size, pooled_buffer.GetSize());
 
                                 size_t read_size = 0;
-                                for (s32 n = entry_idx; n < entry_count; ++n) {
+                                for (int32_t n = entry_idx; n < entry_count; ++n) {
                                     const size_t cur_entry_size =
                                         static_cast<size_t>(entries[n].physical_size) +
                                         static_cast<size_t>(entries[n].gap_from_prev);
@@ -510,10 +512,10 @@ private:
 
             R_TRY(this->OperatePerEntry(
                 offset, size,
-                [&](bool* out_continuous, const Entry& entry, s64 virtual_data_size,
-                    s64 data_offset, s64 read_size) -> Result {
+                [&](bool* out_continuous, const Entry& entry, int64_t virtual_data_size,
+                    int64_t data_offset, int64_t read_size) -> Result {
                     // Determine the physical extents.
-                    s64 physical_offset, physical_size;
+                    int64_t physical_offset, physical_size;
                     if (CompressionTypeUtility::IsRandomAccessible(entry.compression_type)) {
                         physical_offset = entry.phys_offset + data_offset;
                         physical_size = read_size;
@@ -523,7 +525,7 @@ private:
                     }
 
                     // If we have a pending data storage operation, perform it if we have to.
-                    const s64 required_access_physical_end =
+                    const int64_t required_access_physical_end =
                         required_access_physical_offset + required_access_physical_size;
                     if (required_access_physical_size > 0) {
                         const bool required_by_gap =
@@ -533,14 +535,14 @@ private:
                         const bool required_by_continuous_size =
                             ((physical_size + physical_offset) - required_access_physical_end) +
                                 required_access_physical_size >
-                            static_cast<s64>(m_continuous_reading_size_max);
+                            static_cast<int64_t>(m_continuous_reading_size_max);
                         const bool required_by_entry_count = entry_count == EntriesCountMax;
                         if (required_by_gap || required_by_continuous_size ||
                             required_by_entry_count) {
                             // Check that our planned access is sane.
                             ASSERT(!will_allocate_pooled_buffer ||
                                    required_access_physical_size <=
-                                       static_cast<s64>(m_continuous_reading_size_max));
+                                       static_cast<int64_t>(m_continuous_reading_size_max));
 
                             // Perform the required read.
                             const Result rc = PerformRequiredRead();
@@ -574,12 +576,12 @@ private:
                         if (entry.compression_type != CompressionType::None) {
                             R_UNLESS(data_offset == 0, ResultInvalidOffset);
                             R_UNLESS(virtual_data_size == read_size, ResultInvalidSize);
-                            R_UNLESS(entry.GetPhysicalSize() <= static_cast<s64>(m_block_size_max),
+                            R_UNLESS(entry.GetPhysicalSize() <= static_cast<int64_t>(m_block_size_max),
                                      ResultUnexpectedInCompressedStorageD);
                         }
 
                         // Update the required access parameters.
-                        s64 gap_from_prev;
+                        int64_t gap_from_prev;
                         if (required_access_physical_size > 0) {
                             gap_from_prev = physical_offset - required_access_physical_end;
                         } else {
@@ -591,9 +593,9 @@ private:
                         // Create an entry to access the data storage.
                         entries[entry_count++] = {
                             .compression_type = entry.compression_type,
-                            .gap_from_prev = static_cast<u32>(gap_from_prev),
-                            .physical_size = static_cast<u32>(physical_size),
-                            .virtual_size = static_cast<u32>(read_size),
+                            .gap_from_prev = static_cast<uint32_t>(gap_from_prev),
+                            .physical_size = static_cast<uint32_t>(physical_size),
+                            .virtual_size = static_cast<uint32_t>(read_size),
                         };
                     } else {
                         // Verify that we're allowed to be operating on the non-data-storage-access
@@ -612,7 +614,7 @@ private:
                                 .compression_type = CompressionType::Zeros,
                                 .gap_from_prev = 0,
                                 .physical_size = 0,
-                                .virtual_size = static_cast<u32>(read_size),
+                                .virtual_size = static_cast<uint32_t>(read_size),
                             };
                         } else {
                             // We have no entries, so we can just perform the read.
@@ -653,8 +655,8 @@ private:
         // checked against the data storage only where it starts, so a malformed entry table can
         // map one past the storage's end; the storage then returns fewer bytes, and the rest of
         // the destination would be left unwritten but counted as read.
-        Result ReadDataStorage(void* buffer, size_t size, s64 offset) {
-            R_UNLESS(m_data_storage->Read(static_cast<u8*>(buffer), size,
+        Result ReadDataStorage(void* buffer, size_t size, int64_t offset) {
+            R_UNLESS(m_data_storage->Read(static_cast<uint8_t*>(buffer), size,
                                           static_cast<size_t>(offset)) == size,
                      ResultOutOfRange);
             R_SUCCEED();
@@ -688,12 +690,12 @@ private:
 
     private:
         struct AccessRange {
-            s64 virtual_offset;
-            s64 virtual_size;
-            u32 physical_size;
+            int64_t virtual_offset;
+            int64_t virtual_size;
+            uint32_t physical_size;
             bool is_block_alignment_required;
 
-            s64 GetEndVirtualOffset() const {
+            int64_t GetEndVirtualOffset() const {
                 return this->virtual_offset + this->virtual_size;
             }
         };
@@ -703,7 +705,7 @@ private:
         CacheManager() = default;
 
     public:
-        Result Initialize(s64 storage_size, size_t cache_size_0, size_t cache_size_1,
+        Result Initialize(int64_t storage_size, size_t cache_size_0, size_t cache_size_1,
                           size_t max_cache_entries) {
             // Set our fields.
             m_storage_size = storage_size;
@@ -711,7 +713,7 @@ private:
             R_SUCCEED();
         }
 
-        Result Read(CompressedStorageCore& core, s64 offset, void* buffer, size_t size) {
+        Result Read(CompressedStorageCore& core, int64_t offset, void* buffer, size_t size) {
             // If we have nothing to read, succeed.
             R_SUCCEED_IF(size == 0);
 
@@ -732,25 +734,25 @@ private:
             // Operate to determine the head range.
             R_TRY(core.OperatePerEntry(
                 offset, 1,
-                [&](bool* out_continuous, const Entry& entry, s64 virtual_data_size,
-                    s64 data_offset, s64 data_read_size) -> Result {
+                [&](bool* out_continuous, const Entry& entry, int64_t virtual_data_size,
+                    int64_t data_offset, int64_t data_read_size) -> Result {
                     // Set the head range.
                     head_range = {
                         .virtual_offset = entry.virt_offset,
                         .virtual_size = virtual_data_size,
-                        .physical_size = static_cast<u32>(entry.phys_size),
+                        .physical_size = static_cast<uint32_t>(entry.phys_size),
                         .is_block_alignment_required =
                             CompressionTypeUtility::IsBlockAlignmentRequired(
                                 entry.compression_type),
                     };
 
                     // If required, set the tail range.
-                    if (static_cast<s64>(offset + read_size) <=
+                    if (static_cast<int64_t>(offset + read_size) <=
                         entry.virt_offset + virtual_data_size) {
                         tail_range = {
                             .virtual_offset = entry.virt_offset,
                             .virtual_size = virtual_data_size,
-                            .physical_size = static_cast<u32>(entry.phys_size),
+                            .physical_size = static_cast<uint32_t>(entry.phys_size),
                             .is_block_alignment_required =
                                 CompressionTypeUtility::IsBlockAlignmentRequired(
                                     entry.compression_type),
@@ -767,13 +769,13 @@ private:
             if (!is_tail_set) {
                 R_TRY(core.OperatePerEntry(
                     offset + read_size - 1, 1,
-                    [&](bool* out_continuous, const Entry& entry, s64 virtual_data_size,
-                        s64 data_offset, s64 data_read_size) -> Result {
+                    [&](bool* out_continuous, const Entry& entry, int64_t virtual_data_size,
+                        int64_t data_offset, int64_t data_read_size) -> Result {
                         // Set the tail range.
                         tail_range = {
                             .virtual_offset = entry.virt_offset,
                             .virtual_size = virtual_data_size,
-                            .physical_size = static_cast<u32>(entry.phys_size),
+                            .physical_size = static_cast<uint32_t>(entry.phys_size),
                             .is_block_alignment_required =
                                 CompressionTypeUtility::IsBlockAlignmentRequired(
                                     entry.compression_type),
@@ -786,24 +788,24 @@ private:
             }
 
             // Begin performing the accesses.
-            s64 cur_offset = offset;
+            int64_t cur_offset = offset;
             size_t cur_size = read_size;
             char* cur_dst = static_cast<char*>(buffer);
 
             // Determine our alignment.
             const bool head_unaligned = head_range.is_block_alignment_required &&
                                         (cur_offset != head_range.virtual_offset ||
-                                         static_cast<s64>(cur_size) < head_range.virtual_size);
+                                         static_cast<int64_t>(cur_size) < head_range.virtual_size);
             const bool tail_unaligned = [&]() -> bool {
                 if (tail_range.is_block_alignment_required) {
-                    if (static_cast<s64>(cur_size + cur_offset) ==
+                    if (static_cast<int64_t>(cur_size + cur_offset) ==
                         tail_range.GetEndVirtualOffset()) {
                         return false;
                     } else if (!head_unaligned) {
                         return true;
                     } else {
                         return head_range.GetEndVirtualOffset() <
-                               static_cast<s64>(cur_size + cur_offset);
+                               static_cast<int64_t>(cur_size + cur_offset);
                     }
                 } else {
                     return false;
@@ -811,9 +813,9 @@ private:
             }();
 
             // Determine start/end offsets.
-            const s64 start_offset =
+            const int64_t start_offset =
                 head_range.is_block_alignment_required ? head_range.virtual_offset : cur_offset;
-            const s64 end_offset = tail_range.is_block_alignment_required
+            const int64_t end_offset = tail_range.is_block_alignment_required
                                        ? tail_range.GetEndVirtualOffset()
                                        : cur_offset + cur_size;
 
@@ -856,7 +858,7 @@ private:
                         cur_size -= size_buffer_required;
 
                         // Determine whether we're going to continue burst reading.
-                        const s64 offset_aligned =
+                        const int64_t offset_aligned =
                             tail_unaligned ? tail_range.virtual_offset : end_offset;
                         ASSERT(cur_offset <= offset_aligned);
 
@@ -905,7 +907,7 @@ private:
         }
 
     private:
-        s64 m_storage_size = 0;
+        int64_t m_storage_size = 0;
     };
 
 public:
@@ -915,15 +917,15 @@ public:
     }
 
     Result Initialize(VirtualFile data_storage, VirtualFile node_storage, VirtualFile entry_storage,
-                      s32 bktr_entry_count, size_t block_size_max,
+                      int32_t bktr_entry_count, size_t block_size_max,
                       size_t continuous_reading_size_max, GetDecompressorFunction get_decompressor,
-                      size_t cache_size_0, size_t cache_size_1, s32 max_cache_entries) {
+                      size_t cache_size_0, size_t cache_size_1, int32_t max_cache_entries) {
         // Initialize our core.
         R_TRY(m_core.Initialize(data_storage, node_storage, entry_storage, bktr_entry_count,
                                 block_size_max, continuous_reading_size_max, get_decompressor));
 
         // Get our core size.
-        s64 core_size = 0;
+        int64_t core_size = 0;
         R_TRY(m_core.GetSize(std::addressof(core_size)));
 
         // Initialize our cache manager.
@@ -940,12 +942,12 @@ public:
         return m_core.GetDataStorage();
     }
 
-    Result GetDataStorageSize(s64* out) {
+    Result GetDataStorageSize(int64_t* out) {
         R_RETURN(m_core.GetDataStorageSize(out));
     }
 
-    Result GetEntryList(Entry* out_entries, s32* out_read_count, s32 max_entry_count, s64 offset,
-                        s64 size) {
+    Result GetEntryList(Entry* out_entries, int32_t* out_read_count, int32_t max_entry_count, int64_t offset,
+                        int64_t size) {
         R_RETURN(m_core.GetEntryList(out_entries, out_read_count, max_entry_count, offset, size));
     }
 
@@ -955,12 +957,12 @@ public:
 
 public:
     virtual size_t GetSize() const override {
-        s64 ret{};
+        int64_t ret{};
         m_core.GetSize(&ret);
         return ret;
     }
 
-    virtual size_t Read(u8* buffer, size_t size, size_t offset) const override {
+    virtual size_t Read(uint8_t* buffer, size_t size, size_t offset) const override {
         // The cache manager stops at the end of the storage and still succeeds, so a read past
         // the end must count only what was left.
         const size_t storage_size = this->GetSize();

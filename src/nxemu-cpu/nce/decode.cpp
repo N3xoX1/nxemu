@@ -7,7 +7,7 @@
 
 namespace Core::NCE {
 
-bool IsA64Instruction(u32 instruction) {
+bool IsA64Instruction(uint32_t instruction) {
     const auto matcher = Dynarmic::A64::Decode<VisitorBase>(instruction);
     if (!matcher) {
         return false;

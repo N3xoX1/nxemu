@@ -15,7 +15,7 @@ void Views() {
     using namespace VideoCommon;
     using Tegra::Texture::TextureType;
     // Production descriptors captured from MHR: six 2D face views, depth field 6.
-    for (u32 layer = 0; layer < 6; ++layer) {
+    for (uint32_t layer = 0; layer < 6; ++layer) {
         TICEntry tic{};
         tic.raw = {0x09f9000078d7ffa1ULL, 0x4007002000600015ULL,
                    0x800500ffe88000ffULL, 0x0000000003000001ULL};
@@ -24,7 +24,7 @@ void Views() {
         for (auto type : {TextureType::Texture2D, TextureType::Texture2DNoMipmap}) {
             tic.texture_type.Assign(type);
             const ImageInfo image{tic};
-            const ImageViewInfo view{tic, static_cast<s32>(layer)};
+            const ImageViewInfo view{tic, static_cast<int32_t>(layer)};
             Check(image.type == ImageType::e2D && image.size.depth == 1,
                   "2D view does not turn into a volume");
             Check(image.size.width == 256 && image.size.height == 256,
@@ -50,7 +50,7 @@ void Copies() {
     ImageInfo src = dst;
     src.type = ImageType::e2D;
     src.size.depth = 1;
-    for (s32 slice = 0; slice < 32; ++slice) {
+    for (int32_t slice = 0; slice < 32; ++slice) {
         const auto copies = MakeShrinkImageCopies(dst, src, {0, slice}, 1, 0);
         Check(copies.size() == 1, "one copy per 2D source slice");
         const auto& c = copies.at(0);

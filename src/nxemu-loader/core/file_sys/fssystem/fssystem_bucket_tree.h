@@ -8,7 +8,7 @@
 
 #include "common/alignment.h"
 #include "yuzu_common/common_funcs.h"
-#include "yuzu_common/common_types.h"
+#include <cstdint>
 #include "common/literals.h"
 
 #include "core/file_sys/vfs/vfs.h"
@@ -23,8 +23,8 @@ class BucketTree {
     YUZU_NON_MOVEABLE(BucketTree);
 
 public:
-    static constexpr u32 Magic = Common::MakeMagic('B', 'K', 'T', 'R');
-    static constexpr u32 Version = 1;
+    static constexpr uint32_t Magic = Common::MakeMagic('B', 'K', 'T', 'R');
+    static constexpr uint32_t Version = 1;
 
     static constexpr size_t NodeSizeMin = 1_KiB;
     static constexpr size_t NodeSizeMax = 512_KiB;
@@ -33,36 +33,36 @@ public:
     class Visitor;
 
     struct Header {
-        u32 magic;
-        u32 version;
-        s32 entry_count;
-        s32 reserved;
+        uint32_t magic;
+        uint32_t version;
+        int32_t entry_count;
+        int32_t reserved;
 
-        void Format(s32 entry_count);
+        void Format(int32_t entry_count);
         Result Verify() const;
     };
     static_assert(std::is_trivial_v<Header>);
     static_assert(sizeof(Header) == 0x10);
 
     struct NodeHeader {
-        s32 index;
-        s32 count;
-        s64 offset;
+        int32_t index;
+        int32_t count;
+        int64_t offset;
 
-        Result Verify(s32 node_index, size_t node_size, size_t entry_size) const;
+        Result Verify(int32_t node_index, size_t node_size, size_t entry_size) const;
     };
     static_assert(std::is_trivial_v<NodeHeader>);
     static_assert(sizeof(NodeHeader) == 0x10);
 
     struct Offsets {
-        s64 start_offset;
-        s64 end_offset;
+        int64_t start_offset;
+        int64_t end_offset;
 
-        constexpr bool IsInclude(s64 offset) const {
+        constexpr bool IsInclude(int64_t offset) const {
             return this->start_offset <= offset && offset < this->end_offset;
         }
 
-        constexpr bool IsInclude(s64 offset, s64 size) const {
+        constexpr bool IsInclude(int64_t offset, int64_t size) const {
             return size > 0 && this->start_offset <= offset && size <= (this->end_offset - offset);
         }
     };
@@ -87,11 +87,11 @@ public:
             m_done = false;
         }
 
-        constexpr void SetSkipCount(s32 count) {
+        constexpr void SetSkipCount(int32_t count) {
             ASSERT(count >= 0);
             m_skip_count = count;
         }
-        constexpr s32 GetSkipCount() const {
+        constexpr int32_t GetSkipCount() const {
             return m_skip_count;
         }
         constexpr bool CheckNeedScan() {
@@ -118,7 +118,7 @@ public:
 
     private:
         size_t m_read_size;
-        s32 m_skip_count;
+        int32_t m_skip_count;
         bool m_done;
     };
 
@@ -151,16 +151,16 @@ private:
         bool Allocate(size_t node_size) {
             ASSERT(m_header == nullptr);
 
-            m_header = ::operator new(node_size, std::align_val_t{sizeof(s64)});
+            m_header = ::operator new(node_size, std::align_val_t{sizeof(int64_t)});
 
-            // ASSERT(Common::IsAligned(m_header, sizeof(s64)));
+            // ASSERT(Common::IsAligned(m_header, sizeof(int64_t)));
 
             return m_header != nullptr;
         }
 
         void Free(size_t node_size) {
             if (m_header) {
-                ::operator delete(m_header, std::align_val_t{sizeof(s64)});
+                ::operator delete(m_header, std::align_val_t{sizeof(int64_t)});
                 m_header = nullptr;
             }
         }
@@ -191,28 +191,28 @@ private:
     };
 
 private:
-    static constexpr s32 GetEntryCount(size_t node_size, size_t entry_size) {
-        return static_cast<s32>((node_size - sizeof(NodeHeader)) / entry_size);
+    static constexpr int32_t GetEntryCount(size_t node_size, size_t entry_size) {
+        return static_cast<int32_t>((node_size - sizeof(NodeHeader)) / entry_size);
     }
 
-    static constexpr s32 GetOffsetCount(size_t node_size) {
-        return static_cast<s32>((node_size - sizeof(NodeHeader)) / sizeof(s64));
+    static constexpr int32_t GetOffsetCount(size_t node_size) {
+        return static_cast<int32_t>((node_size - sizeof(NodeHeader)) / sizeof(int64_t));
     }
 
-    static constexpr s32 GetEntrySetCount(size_t node_size, size_t entry_size, s32 entry_count) {
-        const s32 entry_count_per_node = GetEntryCount(node_size, entry_size);
+    static constexpr int32_t GetEntrySetCount(size_t node_size, size_t entry_size, int32_t entry_count) {
+        const int32_t entry_count_per_node = GetEntryCount(node_size, entry_size);
         return Common::DivideUp(entry_count, entry_count_per_node);
     }
 
-    static constexpr s32 GetNodeL2Count(size_t node_size, size_t entry_size, s32 entry_count) {
-        const s32 offset_count_per_node = GetOffsetCount(node_size);
-        const s32 entry_set_count = GetEntrySetCount(node_size, entry_size, entry_count);
+    static constexpr int32_t GetNodeL2Count(size_t node_size, size_t entry_size, int32_t entry_count) {
+        const int32_t offset_count_per_node = GetOffsetCount(node_size);
+        const int32_t entry_set_count = GetEntrySetCount(node_size, entry_size, entry_count);
 
         if (entry_set_count <= offset_count_per_node) {
             return 0;
         }
 
-        const s32 node_l2_count = Common::DivideUp(entry_set_count, offset_count_per_node);
+        const int32_t node_l2_count = Common::DivideUp(entry_set_count, offset_count_per_node);
         ASSERT(node_l2_count <= offset_count_per_node);
 
         return Common::DivideUp(entry_set_count - (offset_count_per_node - (node_l2_count - 1)),
@@ -228,8 +228,8 @@ public:
     }
 
     Result Initialize(VirtualFile node_storage, VirtualFile entry_storage, size_t node_size,
-                      size_t entry_size, s32 entry_count);
-    void Initialize(size_t node_size, s64 end_offset);
+                      size_t entry_size, int32_t entry_count);
+    void Initialize(size_t node_size, int64_t end_offset);
     void Finalize();
 
     bool IsInitialized() const {
@@ -239,10 +239,10 @@ public:
         return m_entry_size == 0;
     }
 
-    Result Find(Visitor* visitor, s64 virtual_address);
+    Result Find(Visitor* visitor, int64_t virtual_address);
     Result InvalidateCache();
 
-    s32 GetEntryCount() const {
+    int32_t GetEntryCount() const {
         return m_entry_count;
     }
 
@@ -256,13 +256,13 @@ public:
     }
 
 public:
-    static constexpr s64 QueryHeaderStorageSize() {
+    static constexpr int64_t QueryHeaderStorageSize() {
         return sizeof(Header);
     }
 
-    static constexpr s64 QueryNodeStorageSize(size_t node_size, size_t entry_size,
-                                              s32 entry_count) {
-        ASSERT(entry_size >= sizeof(s64));
+    static constexpr int64_t QueryNodeStorageSize(size_t node_size, size_t entry_size,
+                                              int32_t entry_count) {
+        ASSERT(entry_size >= sizeof(int64_t));
         ASSERT(node_size >= entry_size + sizeof(NodeHeader));
         ASSERT(NodeSizeMin <= node_size && node_size <= NodeSizeMax);
         ASSERT(Common::IsPowerOfTwo(node_size));
@@ -272,12 +272,12 @@ public:
             return 0;
         }
         return (1 + GetNodeL2Count(node_size, entry_size, entry_count)) *
-               static_cast<s64>(node_size);
+               static_cast<int64_t>(node_size);
     }
 
-    static constexpr s64 QueryEntryStorageSize(size_t node_size, size_t entry_size,
-                                               s32 entry_count) {
-        ASSERT(entry_size >= sizeof(s64));
+    static constexpr int64_t QueryEntryStorageSize(size_t node_size, size_t entry_size,
+                                               int32_t entry_count) {
+        ASSERT(entry_size >= sizeof(int64_t));
         ASSERT(node_size >= entry_size + sizeof(NodeHeader));
         ASSERT(NodeSizeMin <= node_size && node_size <= NodeSizeMax);
         ASSERT(Common::IsPowerOfTwo(node_size));
@@ -286,16 +286,16 @@ public:
         if (entry_count <= 0) {
             return 0;
         }
-        return GetEntrySetCount(node_size, entry_size, entry_count) * static_cast<s64>(node_size);
+        return GetEntrySetCount(node_size, entry_size, entry_count) * static_cast<int64_t>(node_size);
     }
 
 private:
     template <typename EntryType>
     struct ContinuousReadingParam {
-        s64 offset;
+        int64_t offset;
         size_t size;
         NodeHeader entry_set;
-        s32 entry_index;
+        int32_t entry_index;
         Offsets offsets;
         EntryType entry;
     };
@@ -312,7 +312,7 @@ private:
         return this->IsExistL2() && m_node_l1->count < m_offset_count;
     }
 
-    s64 GetEntrySetIndex(s32 node_index, s32 offset_index) const {
+    int64_t GetEntrySetIndex(int32_t node_index, int32_t offset_index) const {
         return (m_offset_count - m_node_l1->count) + (m_offset_count * node_index) + offset_index;
     }
 
@@ -324,9 +324,9 @@ private:
     NodeBuffer m_node_l1;
     size_t m_node_size;
     size_t m_entry_size;
-    s32 m_entry_count;
-    s32 m_offset_count;
-    s32 m_entry_set_count;
+    int32_t m_entry_count;
+    int32_t m_offset_count;
+    int32_t m_entry_set_count;
     OffsetCache m_offset_cache;
 };
 
@@ -360,7 +360,7 @@ public:
     Result MovePrevious();
 
     template <typename EntryType>
-    Result ScanContinuousReading(ContinuousReadingInfo* out_info, s64 offset, size_t size) const;
+    Result ScanContinuousReading(ContinuousReadingInfo* out_info, int64_t offset, size_t size) const;
 
     const void* Get() const {
         ASSERT(this->IsValid());
@@ -380,16 +380,16 @@ public:
 private:
     Result Initialize(const BucketTree* tree, const BucketTree::Offsets& offsets);
 
-    Result Find(s64 virtual_address);
+    Result Find(int64_t virtual_address);
 
-    Result FindEntrySet(s32* out_index, s64 virtual_address, s32 node_index);
-    Result FindEntrySetWithBuffer(s32* out_index, s64 virtual_address, s32 node_index,
+    Result FindEntrySet(int32_t* out_index, int64_t virtual_address, int32_t node_index);
+    Result FindEntrySetWithBuffer(int32_t* out_index, int64_t virtual_address, int32_t node_index,
                                   char* buffer);
-    Result FindEntrySetWithoutBuffer(s32* out_index, s64 virtual_address, s32 node_index);
+    Result FindEntrySetWithoutBuffer(int32_t* out_index, int64_t virtual_address, int32_t node_index);
 
-    Result FindEntry(s64 virtual_address, s32 entry_set_index);
-    Result FindEntryWithBuffer(s64 virtual_address, s32 entry_set_index, char* buffer);
-    Result FindEntryWithoutBuffer(s64 virtual_address, s32 entry_set_index);
+    Result FindEntry(int64_t virtual_address, int32_t entry_set_index);
+    Result FindEntryWithBuffer(int64_t virtual_address, int32_t entry_set_index, char* buffer);
+    Result FindEntryWithoutBuffer(int64_t virtual_address, int32_t entry_set_index);
 
 private:
     friend class BucketTree;
@@ -397,10 +397,10 @@ private:
     union EntrySetHeader {
         NodeHeader header;
         struct Info {
-            s32 index;
-            s32 count;
-            s64 end;
-            s64 start;
+            int32_t index;
+            int32_t count;
+            int64_t end;
+            int64_t start;
         } info;
         static_assert(std::is_trivial_v<Info>);
     };
@@ -409,8 +409,8 @@ private:
     const BucketTree* m_tree;
     BucketTree::Offsets m_offsets;
     void* m_entry;
-    s32 m_entry_index;
-    s32 m_entry_set_count;
+    int32_t m_entry_index;
+    int32_t m_entry_set_count;
     EntrySetHeader m_entry_set;
 };
 

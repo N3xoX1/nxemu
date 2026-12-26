@@ -37,17 +37,17 @@ struct Scratch {
     Scratch(){Require(std::filesystem::create_directory(root),"Fresh scratch required");}
     ~Scratch(){std::error_code error;std::filesystem::remove_all(root,error);}
 };
-constexpr u64 Title=0x0100152000022000;
+constexpr uint64_t Title=0x0100152000022000;
 // The exporter's representation: large values are strings.
-u64 Number(const JsonValue& n){return n.isString() ? std::stoull(n.asString()) : n.asUInt64();}
-JsonValue Num(u64 n){return n > UINT32_MAX ? JsonValue(std::to_string(n)) : JsonValue(static_cast<u32>(n));}
+uint64_t Number(const JsonValue& n){return n.isString() ? std::stoull(n.asString()) : n.asUInt64();}
+JsonValue Num(uint64_t n){return n > UINT32_MAX ? JsonValue(std::to_string(n)) : JsonValue(static_cast<uint32_t>(n));}
 // One game version: an NCA named "main" holding its programs at their offsets,
 // and one compute recipe per program, distinguished by its workgroup size.
 struct Version {
     std::string context, file;
-    std::vector<std::pair<std::string,u64>> programs; // code, offset
+    std::vector<std::pair<std::string,uint64_t>> programs; // code, offset
     JsonValue profile;
-    Version(std::string context_, std::vector<std::pair<std::string,u64>> programs_, size_t file_size)
+    Version(std::string context_, std::vector<std::pair<std::string,uint64_t>> programs_, size_t file_size)
         : context(std::move(context_)), file(file_size, '.'), programs(std::move(programs_)) {
         for (const auto& [code, offset] : programs) file.replace(offset, code.size(), code);
         profile=Profile::ParseMetadata(R"({"format":"nxshader","version":2,"title_id":"0100152000022000","guest_state_version":1,"content_label":"synthetic","shaders":{},"environments":{},"recipes":[],"unresolved_recipes":[],"source_files":[]})");
@@ -58,8 +58,8 @@ struct Version {
         profile["source_files"].Append(source);
         for (const auto& [code, offset] : programs) Add(code, offset, Workgroup(code));
     }
-    static u64 Workgroup(const std::string& code) { return 1 + static_cast<unsigned char>(code[0]) % 32; }
-    void Add(const std::string& code, u64 offset, u64 workgroup) {
+    static uint64_t Workgroup(const std::string& code) { return 1 + static_cast<unsigned char>(code[0]) % 32; }
+    void Add(const std::string& code, uint64_t offset, uint64_t workgroup) {
         const auto digest=Profile::ResourceSha256(code);
         JsonValue locator(JsonValueType::Object);
         locator["encoding"]="raw";locator["file"]="main";locator["offset"]=Num(offset);locator["size"]=Num(code.size());
@@ -161,7 +161,7 @@ int main() try {
         Require(Profile::Unpack(Profile::PackCompact(current))==base.Payload(), "Self merge changed the profile");
     }
     // The update also uses X with another pipeline the base never had.
-    constexpr u64 UpdateOnly=30;
+    constexpr uint64_t UpdateOnly=30;
     update.Add(x,48,UpdateOnly);
     // An update player exports after importing the base player's profile.
     auto merged=update.Current();
@@ -224,13 +224,13 @@ int main() try {
         // The base's recipes come first, in their order, then the update's. The
         // pipeline both versions use is one recipe listing both.
         const auto decoded=Profile::DecodeCompact(payload,Title);
-        std::vector<std::pair<Versions,u64>> order;
+        std::vector<std::pair<Versions,uint64_t>> order;
         for (const auto& r : decoded["recipes"]) {
             Versions versions;
             for (const auto& v : r["source_contexts"]) versions.push_back(v.asString());
             order.emplace_back(versions, Number(r["workgroup_size"][0u]));
         }
-        const std::vector<std::pair<Versions,u64>> expected{
+        const std::vector<std::pair<Versions,uint64_t>> expected{
             {{base.context,update.context},Version::Workgroup(x)},{{base.context},Version::Workgroup(y)},
             {{update.context},Version::Workgroup(z)},{{update.context},UpdateOnly}};
         Require(order==expected, "Merged recipe order");

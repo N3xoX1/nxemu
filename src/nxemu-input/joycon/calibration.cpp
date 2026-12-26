@@ -135,9 +135,9 @@ InputDriverResult Joycon_CalibrationProtocol::GetImuCalibration(Joycon_MotionCal
     return result;
 }
 
-InputDriverResult Joycon_CalibrationProtocol::GetRingCalibration(Joycon_RingCalibration & calibration, s16 current_value)
+InputDriverResult Joycon_CalibrationProtocol::GetRingCalibration(Joycon_RingCalibration & calibration, int16_t current_value)
 {
-    constexpr s16 JOYCON_DEFAULT_RING_RANGE{800};
+    constexpr int16_t JOYCON_DEFAULT_RING_RANGE{800};
 
     // TODO: Get default calibration from ring itself
     if (m_ringDataMax == 0 && m_ringDataMin == 0)
@@ -168,20 +168,20 @@ InputDriverResult Joycon_CalibrationProtocol::HasUserCalibration(Joycon_SpiAddre
     return result;
 }
 
-u16 Joycon_CalibrationProtocol::GetXAxisCalibrationValue(std::span<u8> block) const
+uint16_t Joycon_CalibrationProtocol::GetXAxisCalibrationValue(std::span<uint8_t> block) const
 {
-    return static_cast<u16>(((block[1] & 0x0F) << 8) | block[0]);
+    return static_cast<uint16_t>(((block[1] & 0x0F) << 8) | block[0]);
 }
 
-u16 Joycon_CalibrationProtocol::GetYAxisCalibrationValue(std::span<u8> block) const
+uint16_t Joycon_CalibrationProtocol::GetYAxisCalibrationValue(std::span<uint8_t> block) const
 {
-    return static_cast<u16>((block[2] << 4) | (block[1] >> 4));
+    return static_cast<uint16_t>((block[2] << 4) | (block[1] >> 4));
 }
 
 void Joycon_CalibrationProtocol::ValidateCalibration(Joycon_StickCalibration & calibration)
 {
-    constexpr u16 JOYCON_DEFAULT_STICK_CENTER{0x800};
-    constexpr u16 JOYCON_DEFAULT_STICK_RANGE{0x6cc};
+    constexpr uint16_t JOYCON_DEFAULT_STICK_CENTER{0x800};
+    constexpr uint16_t JOYCON_DEFAULT_STICK_RANGE{0x6cc};
 
     calibration.x.center = ValidateValue(calibration.x.center, JOYCON_DEFAULT_STICK_CENTER);
     calibration.x.max = ValidateValue(calibration.x.max, JOYCON_DEFAULT_STICK_RANGE);
@@ -194,9 +194,9 @@ void Joycon_CalibrationProtocol::ValidateCalibration(Joycon_StickCalibration & c
 
 void Joycon_CalibrationProtocol::ValidateCalibration(Joycon_MotionCalibration & calibration)
 {
-    constexpr s16 JOYCON_DEFAULT_ACCELEROMETER_SCALE{0x4000};
-    constexpr s16 JOYCON_DEFAULT_GYRO_SCALE{0x3be7};
-    constexpr s16 JOYCON_DEFAULT_MOTION_OFFSET{0};
+    constexpr int16_t JOYCON_DEFAULT_ACCELEROMETER_SCALE{0x4000};
+    constexpr int16_t JOYCON_DEFAULT_GYRO_SCALE{0x3be7};
+    constexpr int16_t JOYCON_DEFAULT_MOTION_OFFSET{0};
 
     for (Joycon_MotionSensorCalibration & sensor : calibration.accelerometer)
     {
@@ -210,7 +210,7 @@ void Joycon_CalibrationProtocol::ValidateCalibration(Joycon_MotionCalibration & 
     }
 }
 
-u16 Joycon_CalibrationProtocol::ValidateValue(u16 value, u16 default_value) const
+uint16_t Joycon_CalibrationProtocol::ValidateValue(uint16_t value, uint16_t default_value) const
 {
     if (value == 0)
     {
@@ -223,7 +223,7 @@ u16 Joycon_CalibrationProtocol::ValidateValue(u16 value, u16 default_value) cons
     return value;
 }
 
-s16 Joycon_CalibrationProtocol::ValidateValue(s16 value, s16 default_value) const
+int16_t Joycon_CalibrationProtocol::ValidateValue(int16_t value, int16_t default_value) const
 {
     if (value == 0)
     {

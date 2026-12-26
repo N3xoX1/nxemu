@@ -52,51 +52,51 @@ public:
     Shader::ProgramHeader& Header() {
         return sph;
     }
-    u64 ReadInstruction(u32) override {
+    uint64_t ReadInstruction(uint32_t) override {
         return 0;
     }
-    u32 ReadCbufValue(u32, u32) override {
+    uint32_t ReadCbufValue(uint32_t, uint32_t) override {
         return 0;
     }
-    Shader::TextureType ReadTextureType(u32) override {
+    Shader::TextureType ReadTextureType(uint32_t) override {
         return Shader::TextureType::Color2D;
     }
-    Shader::TexturePixelFormat ReadTexturePixelFormat(u32) override {
+    Shader::TexturePixelFormat ReadTexturePixelFormat(uint32_t) override {
         return {};
     }
-    bool IsTexturePixelFormatInteger(u32) override {
+    bool IsTexturePixelFormatInteger(uint32_t) override {
         return false;
     }
-    u32 ReadViewportTransformState() override {
+    uint32_t ReadViewportTransformState() override {
         return 0;
     }
-    u32 TextureBoundBuffer() const override {
+    uint32_t TextureBoundBuffer() const override {
         return 0;
     }
-    u32 LocalMemorySize() const override {
+    uint32_t LocalMemorySize() const override {
         return 0;
     }
-    u32 SharedMemorySize() const override {
+    uint32_t SharedMemorySize() const override {
         return 0;
     }
-    std::array<u32, 3> WorkgroupSize() const override {
+    std::array<uint32_t, 3> WorkgroupSize() const override {
         return {1, 1, 1};
     }
     bool HasHLEMacroState() const override {
         return false;
     }
-    std::optional<Shader::ReplaceConstant> GetReplaceConstBuffer(u32, u32) override {
+    std::optional<Shader::ReplaceConstant> GetReplaceConstBuffer(uint32_t, uint32_t) override {
         return std::nullopt;
     }
-    void Dump(u64, u64) override {}
+    void Dump(uint64_t, uint64_t) override {}
 };
 
 struct Module {
-    std::vector<u32> words;
-    std::map<u32, u32> constants; // id -> 32-bit value
+    std::vector<uint32_t> words;
+    std::map<uint32_t, uint32_t> constants; // id -> 32-bit value
 };
 
-void Validate(const std::vector<u32>& words, const std::string& name) {
+void Validate(const std::vector<uint32_t>& words, const std::string& name) {
     const char* const validator{std::getenv("NXEMU_SPIRV_VAL")};
     if (!validator) {
         return;
@@ -105,7 +105,7 @@ void Validate(const std::vector<u32>& words, const std::string& name) {
     {
         std::ofstream file{path, std::ios::binary};
         file.write(reinterpret_cast<const char*>(words.data()),
-                   static_cast<std::streamsize>(words.size() * sizeof(u32)));
+                   static_cast<std::streamsize>(words.size() * sizeof(uint32_t)));
     }
     const std::string command{std::string{"\""} + validator + "\" --target-env vulkan1.1 " + path};
     Check(std::system(command.c_str()) == 0, name + " passes spirv-val");
@@ -120,7 +120,7 @@ Module Emit(IR::Program& program, const std::string& name) {
     Module module;
     module.words = Shader::Backend::SPIRV::EmitSPIRV(profile, runtime, program, bindings);
     for (size_t i = 5; i < module.words.size();) {
-        const u32 count{module.words[i] >> 16};
+        const uint32_t count{module.words[i] >> 16};
         if (count == 0 || i + count > module.words.size()) {
             throw std::runtime_error("malformed module");
         }
@@ -137,7 +137,7 @@ Module Emit(IR::Program& program, const std::string& name) {
 template <typename Visit>
 void ForEach(const Module& module, Visit&& visit) {
     for (size_t i = 5; i < module.words.size();) {
-        const u32 count{module.words[i] >> 16};
+        const uint32_t count{module.words[i] >> 16};
         visit(static_cast<spv::Op>(module.words[i] & 0xffff), module.words.data() + i);
         i += count;
     }
@@ -188,22 +188,22 @@ void Barriers() {
         const Module module{Emit(source.program, stage == Shader::Stage::Compute ? "bar_compute"
                                                                                  : "bar_tess")};
         int barriers{};
-        ForEach(module, [&](spv::Op op, const u32* w) {
+        ForEach(module, [&](spv::Op op, const uint32_t* w) {
             if (op != spv::Op::OpControlBarrier) {
                 return;
             }
             ++barriers;
-            const u32 execution{module.constants.at(w[1])};
-            const u32 memory{module.constants.at(w[2])};
-            const u32 semantics{module.constants.at(w[3])};
-            Check(execution == static_cast<u32>(spv::Scope::Workgroup),
+            const uint32_t execution{module.constants.at(w[1])};
+            const uint32_t memory{module.constants.at(w[2])};
+            const uint32_t semantics{module.constants.at(w[3])};
+            Check(execution == static_cast<uint32_t>(spv::Scope::Workgroup),
                   name + ": Workgroup execution scope");
             if (stage == Shader::Stage::Compute) {
-                Check(memory == static_cast<u32>(spv::Scope::Workgroup),
+                Check(memory == static_cast<uint32_t>(spv::Scope::Workgroup),
                       name + ": Workgroup memory scope");
                 Check(semantics != 0, name + ": orders workgroup memory");
             } else {
-                Check(memory == static_cast<u32>(spv::Scope::Invocation),
+                Check(memory == static_cast<uint32_t>(spv::Scope::Invocation),
                       name + ": Invocation memory scope, got " + std::to_string(memory));
                 Check(semantics == 0, name + ": no semantics, got " + std::to_string(semantics));
             }
@@ -223,13 +223,13 @@ void Barriers() {
                                                           ? "fragment"
                                                           : "vertex"))};
         int barriers{};
-        ForEach(module, [&](spv::Op op, const u32* w) {
+        ForEach(module, [&](spv::Op op, const uint32_t* w) {
             if (op != spv::Op::OpMemoryBarrier) {
                 return;
             }
             ++barriers;
-            const u32 scope{module.constants.at(w[1])};
-            const u32 expected{static_cast<u32>(
+            const uint32_t scope{module.constants.at(w[1])};
+            const uint32_t expected{static_cast<uint32_t>(
                 stage == Shader::Stage::Compute ? spv::Scope::Workgroup : spv::Scope::Device)};
             Check(scope == expected, name + ": memory scope " + std::to_string(scope) +
                                          ", expected " + std::to_string(expected));
@@ -246,11 +246,11 @@ void IndexedStores() {
     Program source{Shader::Stage::TessellationEval};
     IR::IREmitter ir{*source.block};
     const IR::U32 vertex{ir.Imm32(0)};
-    for (u32 component = 0; component < 4; ++component) {
+    for (uint32_t component = 0; component < 4; ++component) {
         ir.SetAttribute(IR::Attribute::PositionX + component, ir.Imm32(1.0f), vertex);
     }
     ir.SetAttribute(IR::Attribute::Generic1X, ir.Imm32(0.5f), vertex);
-    ir.SetAttributeIndexed(ir.Imm32(static_cast<u32>(IR::Attribute::Generic0X) * 4),
+    ir.SetAttributeIndexed(ir.Imm32(static_cast<uint32_t>(IR::Attribute::Generic0X) * 4),
                            ir.Imm32(2.0f), vertex);
     source.Finish();
     Shader::Optimization::CollectShaderInfoPass(env, source.program);
@@ -268,7 +268,7 @@ void IndexedStores() {
     const Module module{Emit(source.program, "indexed_stores")};
     // The indexed store function switches over generic 0 only: one case
     int cases{-1};
-    ForEach(module, [&](spv::Op op, const u32* w) {
+    ForEach(module, [&](spv::Op op, const uint32_t* w) {
         if (op == spv::Op::OpSwitch) {
             cases = static_cast<int>(((w[0] >> 16) - 3) / 2);
         }

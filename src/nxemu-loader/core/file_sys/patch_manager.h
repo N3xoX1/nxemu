@@ -8,7 +8,7 @@
 #include <memory>
 #include <optional>
 #include <string>
-#include "yuzu_common/common_types.h"
+#include <cstdint>
 #include "core/file_sys/nca_metadata.h"
 #include "core/file_sys/vfs/vfs_types.h"
 
@@ -40,7 +40,7 @@ struct Patch {
 // A centralized class to manage patches to games.
 class PatchManager {
 public:
-    using BuildID = std::array<u8, 0x20>;
+    using BuildID = std::array<uint8_t, 0x20>;
     using Metadata = std::pair<std::unique_ptr<NACP>, VirtualFile>;
 
     explicit PatchManager(uint64_t title_id_, const FileSystemController& fs_controller_, const ContentProvider& content_provider_);
@@ -52,12 +52,12 @@ public:
     // - Game Updates (unless apply_update is false: an NX archive picks its own update)
     // - LayeredExeFS
     [[nodiscard]] VirtualDir PatchExeFS(VirtualDir exefs, bool apply_update = true,
-                                        VirtualFile packed_update_raw = nullptr, u32 packed_update_version = 0) const;
+                                        VirtualFile packed_update_raw = nullptr, uint32_t packed_update_version = 0) const;
 
     // Currently tracked NSO patches:
     // - IPS
     // - IPSwitch
-    [[nodiscard]] std::vector<u8> PatchNSO(const std::vector<u8>& nso,
+    [[nodiscard]] std::vector<uint8_t> PatchNSO(const std::vector<uint8_t>& nso,
                                            const std::string& name) const;
 
     // Checks to see if PatchNSO() will have any effect given the NSO's build ID.
@@ -79,15 +79,15 @@ public:
                                          LoaderContentRecordType type = LoaderContentRecordType::Program,
                                          VirtualFile packed_update_raw = nullptr,
                                          bool apply_layeredfs = true,
-                                         bool apply_update = true, u32 packed_update_version = 0) const;
+                                         bool apply_update = true, uint32_t packed_update_version = 0) const;
 
     // Returns a vector of patches
     [[nodiscard]] std::vector<Patch> GetPatches(VirtualFile update_raw = nullptr) const;
 
-    // If the game update exists, returns the u32 version field in its Meta-type NCA. If that fails,
+    // If the game update exists, returns the uint32_t version field in its Meta-type NCA. If that fails,
     // it will fallback to the Meta-type NCA of the base game. If that fails, the result will be
     // std::nullopt
-    [[nodiscard]] std::optional<u32> GetGameVersion() const;
+    [[nodiscard]] std::optional<uint32_t> GetGameVersion() const;
 
     // Given title_id of the program, attempts to get the control data of the update and parse
     // it, falling back to the base control data.
@@ -99,11 +99,11 @@ public:
 private:
     struct UpdateSelection {
         VirtualFile file;
-        u32 version{};
+        uint32_t version{};
         bool selected{};
     };
     UpdateSelection SelectUpdate(LoaderContentRecordType type, bool apply_update,
-                                 VirtualFile packed_update, u32 packed_version,
+                                 VirtualFile packed_update, uint32_t packed_version,
                                  const std::vector<std::string>& disabled) const;
 
     [[nodiscard]] std::vector<VirtualFile> CollectPatches(const std::vector<VirtualDir>& patch_dirs,

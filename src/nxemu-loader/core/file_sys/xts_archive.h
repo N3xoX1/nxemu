@@ -5,7 +5,7 @@
 
 #include <array>
 #include <vector>
-#include "yuzu_common/common_types.h"
+#include <cstdint>
 #include "common/swap.h"
 #include "core/file_sys/vfs/vfs.h"
 
@@ -13,7 +13,7 @@ namespace FileSys {
 
 class NCA;
 
-enum class NAXContentType : u8 {
+enum class NAXContentType : uint8_t {
     Save = 0,
     NCA = 1,
 };
@@ -21,7 +21,7 @@ enum class NAXContentType : u8 {
 class NAX : public ReadOnlyVfsDirectory {
 public:
     explicit NAX(VirtualFile file);
-    explicit NAX(VirtualFile file, std::array<u8, 0x10> nca_id);
+    explicit NAX(VirtualFile file, std::array<uint8_t, 0x10> nca_id);
     ~NAX() override;
 
     LoaderResultStatus GetStatus() const;

@@ -18,7 +18,7 @@
 
 #include "startup_checks.h"
 #include "vulkan_probe.h"
-#include "yuzu_common/common_types.h"
+#include <cstdint>
 #include "yuzu_common/format.h"
 #include "yuzu_common/logging/log.h"
 

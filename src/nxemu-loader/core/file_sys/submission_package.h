@@ -7,7 +7,7 @@
 #include <memory>
 #include <set>
 #include <vector>
-#include "yuzu_common/common_types.h"
+#include <cstdint>
 #include "core/file_sys/nca_metadata.h"
 #include "core/file_sys/vfs/vfs.h"
 
@@ -33,7 +33,7 @@ public:
     std::vector<uint64_t> GetProgramTitleIDs() const;
 
     bool IsExtractedType() const;
-    u32 GetTitleVersion(uint64_t title_id) const;
+    uint32_t GetTitleVersion(uint64_t title_id) const;
 
     // Common (Can be safely called on both types)
     VirtualFile GetRomFS() const;
@@ -74,7 +74,7 @@ private:
     // Map title id -> {map type -> NCA}
     NcaCollection ncas;
     std::set<uint64_t> program_ids;
-    std::map<uint64_t, u32> title_versions;
+    std::map<uint64_t, uint32_t> title_versions;
     std::vector<VirtualFile> ticket_files;
 
     VirtualFile romfs;

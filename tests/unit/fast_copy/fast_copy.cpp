@@ -14,6 +14,7 @@
 #include <vector>
 
 VideoSettings videoSettings{};
+#include "yuzu_video_core/address_types.h"
 #include "yuzu_video_core/coherence/physical_dependencies.h"
 #include "yuzu_video_core/engines/sw_blitter/blitter.h"
 #include "yuzu_video_core/engines/dma_remap.h"
@@ -32,20 +33,20 @@ void Check(bool ok, const char* message) {
         std::fprintf(stderr, "FAIL: %s\n", message);
     }
 }
-Fermi2D::Config Config(u32 width, u32 height) {
+Fermi2D::Config Config(uint32_t width, uint32_t height) {
     return {.operation = Fermi2D::Operation::SrcCopy,
             .filter = Fermi2D::Filter::Point,
             .must_accelerate = false,
             .dst_x0 = 0,
             .dst_y0 = 0,
-            .dst_x1 = static_cast<s32>(width),
-            .dst_y1 = static_cast<s32>(height),
+            .dst_x1 = static_cast<int32_t>(width),
+            .dst_y1 = static_cast<int32_t>(height),
             .src_x0 = 0,
             .src_y0 = 0,
-            .src_x1 = static_cast<s32>(width),
-            .src_y1 = static_cast<s32>(height)};
+            .src_x1 = static_cast<int32_t>(width),
+            .src_y1 = static_cast<int32_t>(height)};
 }
-Fermi2D::Surface Surface(u32 width, u32 height, u32 bpp, bool pitch, u32 bh) {
+Fermi2D::Surface Surface(uint32_t width, uint32_t height, uint32_t bpp, bool pitch, uint32_t bh) {
     const auto format = [bpp] {
         using Tegra::RenderTargetFormat;
         switch (bpp) {
@@ -75,8 +76,8 @@ void Launch(Fermi2D& engine, const Fermi2D::Surface& src, const Fermi2D::Surface
     engine.regs.dst = dst;
     engine.regs.operation = Fermi2D::Operation::SrcCopy;
     auto& args = engine.regs.pixels_from_memory;
-    args.dst_width = static_cast<s32>(dst.width);
-    args.dst_height = static_cast<s32>(dst.height);
+    args.dst_width = static_cast<int32_t>(dst.width);
+    args.dst_height = static_cast<int32_t>(dst.height);
     args.du_dx = 1LL << 32;
     args.dv_dy = 1LL << 32;
     engine.CallMethod(FERMI2D_REG_INDEX(pixels_from_memory.src_y0) + 1, 0, true);
@@ -85,11 +86,11 @@ void LayoutTests(CopyFixture& fixture) {
     Tegra::Engines::Blitter::SoftwareBlitEngine reference{fixture.gpu};
     Fermi2D engine{fixture.gpu};
     engine.BindRasterizer(&fixture.rasterizer);
-    for (u32 bpp : {1U, 2U, 4U, 8U}) {
+    for (uint32_t bpp : {1U, 2U, 4U, 8U}) {
         for (bool pitch : {false, true}) {
-            for (u32 bh : {0U, 1U, 3U, 5U}) {
-                for (u32 width : {17U, 64U, 128U}) {
-                    for (u32 height : {7U, 8U, 64U, 256U}) {
+            for (uint32_t bh : {0U, 1U, 3U, 5U}) {
+                for (uint32_t width : {17U, 64U, 128U}) {
+                    for (uint32_t height : {7U, 8U, 64U, 256U}) {
                         auto src = Surface(width, height, bpp, pitch, bh);
                         auto dst = src;
                         dst.addr_lower = CopyFixture::Destination;
@@ -100,11 +101,11 @@ void LayoutTests(CopyFixture& fixture) {
                         auto* input = fixture.physical.bytes.data() + CopyFixture::Source;
                         auto* output = fixture.physical.bytes.data() + CopyFixture::Destination;
                         for (size_t i = 0; i < size; ++i)
-                            input[i] = static_cast<u8>((i * 37 + i / 97) & 255);
+                            input[i] = static_cast<uint8_t>((i * 37 + i / 97) & 255);
                         std::fill_n(output, size, 0xA5);
                         reference.Blit(src, dst, config);
                         fixture.gpu.FlushCaching();
-                        const std::vector<u8> expected(output, output + size);
+                        const std::vector<uint8_t> expected(output, output + size);
                         std::fill_n(output, size, 0xA5);
                         Launch(engine, src, dst);
                         fixture.gpu.FlushCaching();
@@ -153,7 +154,7 @@ void MappingTests(CopyFixture& f) {
     auto* output = f.physical.bytes.data() + CopyFixture::Destination;
     constexpr size_t size = 64 * 64 * 4;
     for (size_t i = 0; i < size; ++i)
-        input[i] = static_cast<u8>(i * 7);
+        input[i] = static_cast<uint8_t>(i * 7);
     // Two GPU VAs sharing the same device address: fallback must retain snapshot semantics.
     f.gpu.Map(0x4000000, CopyFixture::Source, CopyFixture::RegionSize);
     dst.addr_lower = 0x4000000;
@@ -164,7 +165,7 @@ void MappingTests(CopyFixture& f) {
     const auto asid = f.device.RegisterProcess(&f.physical);
     f.device.Map(0x3000000, CopyFixture::Source + 4096, CopyFixture::RegionSize, asid, true);
     f.gpu.Map(0x5000000, 0x3000000, CopyFixture::RegionSize);
-    const std::vector<u8> snapshot(input, input + size);
+    const std::vector<uint8_t> snapshot(input, input + size);
     dst.addr_lower = 0x5000000;
     Launch(engine, src, dst);
     f.gpu.FlushCaching();
@@ -175,7 +176,7 @@ void MappingTests(CopyFixture& f) {
     f.gpu.Map(0x6002000, CopyFixture::Source + 16384, 8192, Tegra::PTEKind::INVALID, false);
     src.addr_lower = 0x6000000;
     dst.addr_lower = CopyFixture::Destination;
-    std::vector<u8> expected(size);
+    std::vector<uint8_t> expected(size);
     f.gpu.ReadBlock(src.Address(), expected.data(), size);
     Launch(engine, src, dst);
     f.gpu.FlushCaching();
@@ -191,18 +192,18 @@ void MappingTests(CopyFixture& f) {
     Check(std::equal(input, input + size, f.gpu.GetPointer(src.Address())), "identity copy");
 }
 void LaunchDMA(Tegra::Engines::MaxwellDMA& engine, const Fermi2D::Surface& src,
-               const Fermi2D::Surface& dst, u32 bpp, bool remap = false) {
+               const Fermi2D::Surface& dst, uint32_t bpp, bool remap = false) {
     using DMA = Tegra::Engines::MaxwellDMA;
     // Program the public method interface using the register offsets asserted
     // in maxwell_dma.h, exactly as a guest command stream does.
-    const auto params = [&](const Fermi2D::Surface& surface, u32 offset) {
+    const auto params = [&](const Fermi2D::Surface& surface, uint32_t offset) {
         Tegra::DMA::Parameters p{};
         p.width = surface.width * bpp;
         p.height = surface.height;
         p.depth = 1;
         p.block_size.height.Assign(surface.block_height);
-        const auto words = std::bit_cast<std::array<u32, 6>>(p);
-        for (u32 i = 0; i < words.size(); ++i)
+        const std::array<uint32_t, 6> words = std::bit_cast<std::array<uint32_t, 6>>(p);
+        for (uint32_t i = 0; i < words.size(); ++i)
             engine.CallMethod(offset / 4 + i, words[i], true);
     };
     params(src, 0x728);
@@ -217,16 +218,16 @@ void LaunchDMA(Tegra::Engines::MaxwellDMA& engine, const Fermi2D::Surface& src,
     launch.multi_line_enable.Assign(1);
     launch.remap_enable.Assign(remap ? 1 : 0);
     launch.data_transfer_type.Assign(DMA::LaunchDMA::DataTransferType::NON_PIPELINED);
-    engine.CallMethod(0x300 / 4, std::bit_cast<u32>(launch), true);
+    engine.CallMethod(0x300 / 4, std::bit_cast<uint32_t>(launch), true);
 }
 void DmaEngineTests(CopyFixture& f) {
     Tegra::Engines::MaxwellDMA engine{f.gpu};
     engine.BindRasterizer(&f.rasterizer);
     Tegra::Engines::Blitter::SoftwareBlitEngine reference{f.gpu};
-    for (u32 bpp : {1U, 2U, 4U, 8U}) {
-        for (u32 width : {17U, 64U, 128U}) {
-            for (u32 height : {7U, 64U, 256U}) {
-                for (u32 bh : {0U, 2U, 5U}) {
+    for (uint32_t bpp : {1U, 2U, 4U, 8U}) {
+        for (uint32_t width : {17U, 64U, 128U}) {
+            for (uint32_t height : {7U, 64U, 256U}) {
+                for (uint32_t bh : {0U, 2U, 5U}) {
                     auto src = Surface(width, height, bpp, false, bh), dst = src;
                     dst.addr_lower = CopyFixture::Destination;
                     auto config = Config(width, height);
@@ -235,11 +236,11 @@ void DmaEngineTests(CopyFixture& f) {
                     auto* input = f.physical.bytes.data() + CopyFixture::Source;
                     auto* output = f.physical.bytes.data() + CopyFixture::Destination;
                     for (size_t i = 0; i < size; ++i)
-                        input[i] = static_cast<u8>(i * 37 + i / 97);
+                        input[i] = static_cast<uint8_t>(i * 37 + i / 97);
                     std::fill_n(output, size, 0xA5);
                     reference.Blit(src, dst, config);
                     f.gpu.FlushCaching();
-                    const std::vector<u8> expected(output, output + size);
+                    const std::vector<uint8_t> expected(output, output + size);
                     std::fill_n(output, size, 0xA5);
                     LaunchDMA(engine, src, dst, bpp);
                     f.gpu.FlushCaching();
@@ -267,10 +268,10 @@ void DmaEngineTests(CopyFixture& f) {
     }
 }
 void DmaTests() {
-    for (u32 bpp : {1U, 2U, 4U, 8U}) {
-        for (u32 width : {17U, 64U, 1920U}) {
-            for (u32 height : {7U, 64U, 720U}) {
-                for (u32 bh = 0; bh <= 5; ++bh) {
+    for (uint32_t bpp : {1U, 2U, 4U, 8U}) {
+        for (uint32_t width : {17U, 64U, 1920U}) {
+            for (uint32_t height : {7U, 64U, 720U}) {
+                for (uint32_t bh = 0; bh <= 5; ++bh) {
                     Tegra::DMA::ImageOperand src{};
                     src.bytes_per_pixel = 1;
                     src.params.width = width * bpp;
@@ -317,7 +318,7 @@ void DmaTests() {
 // destination element of num_dst components is built from the source element
 // of num_src components, a constant, or the previous destination value.
 using Remap = Tegra::Engines::MaxwellDMA::RemapConst;
-Remap MakeRemap(u32 size, u32 nsrc, u32 ndst, std::array<u32, 4> swizzle) {
+Remap MakeRemap(uint32_t size, uint32_t nsrc, uint32_t ndst, std::array<uint32_t, 4> swizzle) {
     Remap r{};
     r.remap_consta_value = 0x11223344;
     r.remap_constb_value = 0x55667788;
@@ -331,15 +332,15 @@ Remap MakeRemap(u32 size, u32 nsrc, u32 ndst, std::array<u32, 4> swizzle) {
     return r;
 }
 // Applies the remap to linear element arrays.
-void ReferenceRemap(const Remap& r, std::span<const u8> src, std::span<u8> dst, u32 elements) {
-    const u32 size = r.component_size_minus_one + 1;
-    const u32 nsrc = r.num_src_components_minus_one + 1;
-    const u32 ndst = r.num_dst_components_minus_one + 1;
+void ReferenceRemap(const Remap& r, std::span<const uint8_t> src, std::span<uint8_t> dst, uint32_t elements) {
+    const uint32_t size = r.component_size_minus_one + 1;
+    const uint32_t nsrc = r.num_src_components_minus_one + 1;
+    const uint32_t ndst = r.num_dst_components_minus_one + 1;
     const std::array<Remap::Swizzle, 4> swizzle{r.dst_x, r.dst_y, r.dst_z, r.dst_w};
-    for (u32 e = 0; e < elements; ++e) {
-        for (u32 c = 0; c < ndst; ++c) {
-            u8* out = dst.data() + (size_t{e} * ndst + c) * size;
-            const u32 sw = static_cast<u32>(swizzle[c]);
+    for (uint32_t e = 0; e < elements; ++e) {
+        for (uint32_t c = 0; c < ndst; ++c) {
+            uint8_t* out = dst.data() + (size_t{e} * ndst + c) * size;
+            const uint32_t sw = static_cast<uint32_t>(swizzle[c]);
             if (sw <= 3) {
                 // A component outside the source element reads zero.
                 if (sw < nsrc)
@@ -347,7 +348,7 @@ void ReferenceRemap(const Remap& r, std::span<const u8> src, std::span<u8> dst, 
                 else
                     std::memset(out, 0, size);
             } else if (sw == 4 || sw == 5) {
-                const u32 value = sw == 4 ? r.remap_consta_value : r.remap_constb_value;
+                const uint32_t value = sw == 4 ? r.remap_consta_value : r.remap_constb_value;
                 std::memcpy(out, &value, size);
             }
         }
@@ -355,35 +356,35 @@ void ReferenceRemap(const Remap& r, std::span<const u8> src, std::span<u8> dst, 
 }
 void RemapIdentityTests() {
     using Tegra::Engines::IdentityRemapBytesPerPixel;
-    constexpr u32 elements = 13; // 13 * bpp exercises SIMD chunks and a scalar tail
-    std::vector<u8> src(elements * 16), dst(elements * 16), before(elements * 16);
+    constexpr uint32_t elements = 13; // 13 * bpp exercises SIMD chunks and a scalar tail
+    std::vector<uint8_t> src(elements * 16), dst(elements * 16), before(elements * 16);
     for (size_t i = 0; i < src.size(); ++i) {
-        src[i] = static_cast<u8>(i * 73 + 5);
-        before[i] = static_cast<u8>(i * 151 + 9);
+        src[i] = static_cast<uint8_t>(i * 73 + 5);
+        before[i] = static_cast<uint8_t>(i * 151 + 9);
     }
     unsigned accepted{}, rejected_equal{};
-    for (u32 size = 1; size <= 4; ++size) {
-        for (u32 nsrc = 1; nsrc <= 4; ++nsrc) {
-            for (u32 ndst = 1; ndst <= 4; ++ndst) {
-                for (u32 code = 0; code < 7 * 7 * 7 * 7; ++code) {
-                    std::array<u32, 4> sw{code % 7, code / 7 % 7, code / 49 % 7, code / 343};
+    for (uint32_t size = 1; size <= 4; ++size) {
+        for (uint32_t nsrc = 1; nsrc <= 4; ++nsrc) {
+            for (uint32_t ndst = 1; ndst <= 4; ++ndst) {
+                for (uint32_t code = 0; code < 7 * 7 * 7 * 7; ++code) {
+                    std::array<uint32_t, 4> sw{code % 7, code / 7 % 7, code / 49 % 7, code / 343};
                     // Inactive components do not affect the result: only enumerate them once.
                     bool redundant = false;
-                    for (u32 c = ndst; c < 4; ++c)
+                    for (uint32_t c = ndst; c < 4; ++c)
                         redundant |= sw[c] != 0;
                     if (redundant)
                         continue;
                     const Remap r = MakeRemap(size, nsrc, ndst, sw);
                     dst = before;
                     ReferenceRemap(r, src, dst, elements);
-                    const u32 bytes = elements * nsrc * size;
+                    const uint32_t bytes = elements * nsrc * size;
                     const bool plain_copy = nsrc == ndst &&
                                             std::equal(src.begin(), src.begin() + bytes,
                                                        dst.begin());
                     auto engine_dst = before;
                     Tegra::Engines::ApplyRemap(r, src, engine_dst, elements);
                     Check(engine_dst == dst, "ApplyRemap matches the reference remap");
-                    const u32 bpp = IdentityRemapBytesPerPixel(r);
+                    const uint32_t bpp = IdentityRemapBytesPerPixel(r);
                     if (bpp != 0) {
                         ++accepted;
                         Check(plain_copy && bpp == nsrc * size,
@@ -405,28 +406,28 @@ enum class Layout { Pitch, Block };
 // Programs a remapped multi-line (or 1D when lines == 0) transfer of `width` x `lines`
 // elements through the method interface.
 void LaunchRemapDMA(Tegra::Engines::MaxwellDMA& engine, const Remap& remap, Layout src_layout,
-                    Layout dst_layout, u32 width, u32 lines, u32 bh, u32 src_pitch,
-                    u32 dst_pitch) {
+                    Layout dst_layout, uint32_t width, uint32_t lines, uint32_t bh, uint32_t src_pitch,
+                    uint32_t dst_pitch) {
     using DMA = Tegra::Engines::MaxwellDMA;
-    const auto params = [&](u32 offset) {
+    const auto params = [&](uint32_t offset) {
         Tegra::DMA::Parameters p{};
         p.width = width;
         p.height = lines;
         p.depth = 1;
         p.block_size.height.Assign(bh);
-        const auto words = std::bit_cast<std::array<u32, 6>>(p);
-        for (u32 i = 0; i < words.size(); ++i)
+        const std::array<uint32_t, 6> words = std::bit_cast<std::array<uint32_t, 6>>(p);
+        for (uint32_t i = 0; i < words.size(); ++i)
             engine.CallMethod(offset / 4 + i, words[i], true);
     };
     params(0x728);
     params(0x70C);
-    const auto remap_words = std::bit_cast<std::array<u32, 3>>(remap);
-    for (u32 i = 0; i < 3; ++i)
+    const std::array<uint32_t, 3> remap_words = std::bit_cast<std::array<uint32_t, 3>>(remap);
+    for (uint32_t i = 0; i < 3; ++i)
         engine.CallMethod(0x700 / 4 + i, remap_words[i], true);
     engine.CallMethod(0x400 / 4, 0, true);
-    engine.CallMethod(0x404 / 4, static_cast<u32>(CopyFixture::Source), true);
+    engine.CallMethod(0x404 / 4, static_cast<uint32_t>(CopyFixture::Source), true);
     engine.CallMethod(0x408 / 4, 0, true);
-    engine.CallMethod(0x40C / 4, static_cast<u32>(CopyFixture::Destination), true);
+    engine.CallMethod(0x40C / 4, static_cast<uint32_t>(CopyFixture::Destination), true);
     engine.CallMethod(0x410 / 4, src_pitch, true);
     engine.CallMethod(0x414 / 4, dst_pitch, true);
     engine.CallMethod(0x418 / 4, width, true);
@@ -439,17 +440,17 @@ void LaunchRemapDMA(Tegra::Engines::MaxwellDMA& engine, const Remap& remap, Layo
     launch.dst_memory_layout.Assign(dst_layout == Layout::Pitch ? DMA::LaunchDMA::MemoryLayout::PITCH
                                                                 : DMA::LaunchDMA::MemoryLayout::BLOCKLINEAR);
     launch.data_transfer_type.Assign(DMA::LaunchDMA::DataTransferType::NON_PIPELINED);
-    engine.CallMethod(0x300 / 4, std::bit_cast<u32>(launch), true);
+    engine.CallMethod(0x300 / 4, std::bit_cast<uint32_t>(launch), true);
 }
 
 // Runs real remapped transfers and compares the whole destination allocation with
 // the reference remap applied to the deswizzled surfaces.
 void RemapEngineTests(CopyFixture& f) {
     using S = Remap::Swizzle;
-    constexpr u32 X = 0, Y = 1, Z = 2, W = 3, A = 4, B = 5, N = 6;
+    constexpr uint32_t X = 0, Y = 1, Z = 2, W = 3, A = 4, B = 5, N = 6;
     struct Case {
-        u32 size, nsrc, ndst;
-        std::array<u32, 4> sw;
+        uint32_t size, nsrc, ndst;
+        std::array<uint32_t, 4> sw;
     };
     const std::array cases{
         Case{1, 4, 4, {X, Y, Z, W}}, // identity RGBA8
@@ -465,22 +466,22 @@ void RemapEngineTests(CopyFixture& f) {
     };
     Tegra::Engines::MaxwellDMA engine{f.gpu};
     engine.BindRasterizer(&f.rasterizer);
-    u8* const input = f.physical.bytes.data() + CopyFixture::Source;
-    u8* const output = f.physical.bytes.data() + CopyFixture::Destination;
+    uint8_t* const input = f.physical.bytes.data() + CopyFixture::Source;
+    uint8_t* const output = f.physical.bytes.data() + CopyFixture::Destination;
     for (const Case& c : cases) {
         const Remap remap = MakeRemap(c.size, c.nsrc, c.ndst, c.sw);
-        const u32 src_bpp = c.nsrc * c.size, dst_bpp = c.ndst * c.size;
+        const uint32_t src_bpp = c.nsrc * c.size, dst_bpp = c.ndst * c.size;
         const bool identity = Tegra::Engines::IdentityRemapBytesPerPixel(remap) != 0;
         for (Layout src_layout : {Layout::Pitch, Layout::Block}) {
             for (Layout dst_layout : {Layout::Pitch, Layout::Block}) {
-                for (u32 width : {16U, 37U}) {
-                    for (u32 lines : {0U, 1U, 24U, 32U}) {
+                for (uint32_t width : {16U, 37U}) {
+                    for (uint32_t lines : {0U, 1U, 24U, 32U}) {
                         if (lines == 0 && (src_layout != Layout::Pitch || dst_layout != Layout::Pitch))
                             continue;
-                        constexpr u32 bh = 1;
-                        const u32 h = std::max(lines, 1U);
-                        const u32 src_pitch = width * src_bpp + 16, dst_pitch = width * dst_bpp + 8;
-                        const auto size = [&](Layout layout, u32 bpp, u32 pitch) {
+                        constexpr uint32_t bh = 1;
+                        const uint32_t h = std::max(lines, 1U);
+                        const uint32_t src_pitch = width * src_bpp + 16, dst_pitch = width * dst_bpp + 8;
+                        const auto size = [&](Layout layout, uint32_t bpp, uint32_t pitch) {
                             return layout == Layout::Pitch
                                        ? size_t{pitch} * h
                                        : Tegra::Texture::CalculateSize(true, bpp, width, h, 1, bh, 0);
@@ -488,16 +489,16 @@ void RemapEngineTests(CopyFixture& f) {
                         const size_t src_size = size(src_layout, src_bpp, src_pitch);
                         const size_t dst_size = size(dst_layout, dst_bpp, dst_pitch);
                         for (size_t i = 0; i < src_size; ++i)
-                            input[i] = static_cast<u8>(i * 29 + i / 251 + 3);
+                            input[i] = static_cast<uint8_t>(i * 29 + i / 251 + 3);
                         for (size_t i = 0; i < dst_size; ++i)
-                            output[i] = static_cast<u8>(i * 113 + 71);
+                            output[i] = static_cast<uint8_t>(i * 113 + 71);
                         // Reference: packed elements in, remap, packed elements out.
-                        const u32 elements = width * h;
-                        std::vector<u8> src_lin(size_t{elements} * src_bpp),
+                        const uint32_t elements = width * h;
+                        std::vector<uint8_t> src_lin(size_t{elements} * src_bpp),
                             dst_lin(size_t{elements} * dst_bpp);
-                        std::vector<u8> expected(output, output + dst_size);
+                        std::vector<uint8_t> expected(output, output + dst_size);
                         if (src_layout == Layout::Pitch) {
-                            for (u32 y = 0; y < h; ++y)
+                            for (uint32_t y = 0; y < h; ++y)
                                 std::memcpy(src_lin.data() + size_t{y} * width * src_bpp,
                                             input + size_t{y} * (lines ? src_pitch : 0),
                                             size_t{width} * src_bpp);
@@ -507,7 +508,7 @@ void RemapEngineTests(CopyFixture& f) {
                                                              width * src_bpp);
                         }
                         if (dst_layout == Layout::Pitch) {
-                            for (u32 y = 0; y < h; ++y)
+                            for (uint32_t y = 0; y < h; ++y)
                                 std::memcpy(dst_lin.data() + size_t{y} * width * dst_bpp,
                                             output + size_t{y} * dst_pitch, size_t{width} * dst_bpp);
                         } else {
@@ -517,7 +518,7 @@ void RemapEngineTests(CopyFixture& f) {
                         }
                         ReferenceRemap(remap, src_lin, dst_lin, elements);
                         if (dst_layout == Layout::Pitch) {
-                            for (u32 y = 0; y < h; ++y)
+                            for (uint32_t y = 0; y < h; ++y)
                                 std::memcpy(expected.data() + size_t{y} * dst_pitch,
                                             dst_lin.data() + size_t{y} * width * dst_bpp,
                                             size_t{width} * dst_bpp);
@@ -564,18 +565,18 @@ template <typename F> Timing Time(F&& run, unsigned iterations = 101) {
     return {samples[samples.size() / 2], samples[samples.size() * 95 / 100]};
 }
 void LaunchSingleLineDMA(Tegra::Engines::MaxwellDMA& engine, GPUVAddr source,
-                         GPUVAddr destination, u32 length, bool semaphore = false) {
+                         GPUVAddr destination, uint32_t length, bool semaphore = false) {
     using DMA = Tegra::Engines::MaxwellDMA;
-    engine.CallMethod(0x400 / 4, static_cast<u32>(source >> 32), true);
-    engine.CallMethod(0x404 / 4, static_cast<u32>(source), true);
-    engine.CallMethod(0x408 / 4, static_cast<u32>(destination >> 32), true);
-    engine.CallMethod(0x40C / 4, static_cast<u32>(destination), true);
+    engine.CallMethod(0x400 / 4, static_cast<uint32_t>(source >> 32), true);
+    engine.CallMethod(0x404 / 4, static_cast<uint32_t>(source), true);
+    engine.CallMethod(0x408 / 4, static_cast<uint32_t>(destination >> 32), true);
+    engine.CallMethod(0x40C / 4, static_cast<uint32_t>(destination), true);
     engine.CallMethod(0x418 / 4, length, true);
     DMA::LaunchDMA launch{};
     launch.data_transfer_type.Assign(DMA::LaunchDMA::DataTransferType::NON_PIPELINED);
     launch.semaphore_type.Assign(semaphore ? DMA::LaunchDMA::SemaphoreType::RELEASE_ONE_WORD_SEMAPHORE
                                           : DMA::LaunchDMA::SemaphoreType::NONE);
-    engine.CallMethod(0x300 / 4, std::bit_cast<u32>(launch), true);
+    engine.CallMethod(0x300 / 4, std::bit_cast<uint32_t>(launch), true);
 }
 
 // Coordinate-based GOB oracle, independent of the production address bit permutation.
@@ -588,8 +589,8 @@ size_t GobOffset(size_t offset) {
 
 void GobEngineTests(CopyFixture& f) {
     struct Observer : TestRasterizer {
-        u64 read_bytes{}, queries{};
-        void FlushRegion(DAddr addr, u64 size, VideoCommon::CacheType which) override {
+        uint64_t read_bytes{}, queries{};
+        void FlushRegion(DAddr addr, uint64_t size, VideoCommon::CacheType which) override {
             read_bytes += size;
             TestRasterizer::FlushRegion(addr, size, which);
         }
@@ -603,16 +604,16 @@ void GobEngineTests(CopyFixture& f) {
     Tegra::Engines::MaxwellDMA engine{f.gpu};
     engine.BindRasterizer(&observer);
     constexpr size_t size = 8192;
-    std::array<u8, size> input{}, initial{}, expected{}, actual{}, source_after{};
+    std::array<uint8_t, size> input{}, initial{}, expected{}, actual{}, source_after{};
     for (size_t i = 0; i < size; ++i) {
-        input[i] = static_cast<u8>(i * 37 + i / 97 + (i / 256) * 11);
+        input[i] = static_cast<uint8_t>(i * 37 + i / 97 + (i / 256) * 11);
     }
     initial.fill(0xCD);
-    std::vector<u32> gob_offsets;
-    for (u32 offset = 0; offset < 32; ++offset) {
+    std::vector<uint32_t> gob_offsets;
+    for (uint32_t offset = 0; offset < 32; ++offset) {
         gob_offsets.push_back(offset);
     }
-    for (u32 offset : {127U, 255U, 495U, 511U, 512U, 4093U, 4095U, 4096U}) {
+    for (uint32_t offset : {127U, 255U, 495U, 511U, 512U, 4093U, 4095U, 4096U}) {
         gob_offsets.push_back(offset);
     }
     constexpr std::array lengths{0U, 1U, 2U, 7U, 15U, 16U, 17U, 23U, 31U, 32U, 33U,
@@ -627,7 +628,7 @@ void GobEngineTests(CopyFixture& f) {
                 const auto dst_kind = src_pitch ? Tegra::PTEKind::GENERIC_16BX2 : pitch_kind;
                 if (fragmented) {
                     // Small GPU pages backed by nonadjacent device-memory pages.
-                    for (u32 page = 0; page < 2; ++page) {
+                    for (uint32_t page = 0; page < 2; ++page) {
                         f.gpu.Map(source + page * 4096, CopyFixture::Source + page * 8192,
                                   4096, src_kind, false);
                         f.gpu.Map(destination + page * 4096,
@@ -639,13 +640,13 @@ void GobEngineTests(CopyFixture& f) {
                               dst_kind);
                 }
                 f.gpu.WriteBlockUnsafe(source, input.data(), size);
-                for (u32 gob_offset : gob_offsets) {
-                    for (u32 pitch_offset : {0U, 1U, 7U, 15U, 31U, 4093U, 4095U}) {
-                        for (u32 length : lengths) {
-                            const u32 src_offset = src_pitch ? pitch_offset : gob_offset;
-                            const u32 dst_offset = src_pitch ? gob_offset : pitch_offset;
+                for (uint32_t gob_offset : gob_offsets) {
+                    for (uint32_t pitch_offset : {0U, 1U, 7U, 15U, 31U, 4093U, 4095U}) {
+                        for (uint32_t length : lengths) {
+                            const uint32_t src_offset = src_pitch ? pitch_offset : gob_offset;
+                            const uint32_t dst_offset = src_pitch ? gob_offset : pitch_offset;
                             expected = initial;
-                            for (u32 i = 0; i < length; ++i) {
+                            for (uint32_t i = 0; i < length; ++i) {
                                 const size_t src = src_pitch ? src_offset + i : GobOffset(src_offset + i);
                                 const size_t dst = src_pitch ? GobOffset(dst_offset + i) : dst_offset + i;
                                 expected[dst] = input[src];
@@ -683,7 +684,7 @@ void GobBenchmark(CopyFixture& f, bool aligned_only, bool same_kind = false) {
     Tegra::Engines::MaxwellDMA engine{f.gpu};
     engine.BindRasterizer(&f.rasterizer);
     for (size_t i = 0; i < 2 * 1024 * 1024; ++i) {
-        f.physical.bytes[CopyFixture::Source + i] = static_cast<u8>(i * 37 + i / 97);
+        f.physical.bytes[CopyFixture::Source + i] = static_cast<uint8_t>(i * 37 + i / 97);
     }
     std::puts("direction,gob_offset,pitch_offset,length,median_us,p95_us");
     for (bool src_pitch : {false, true}) {
@@ -691,11 +692,11 @@ void GobBenchmark(CopyFixture& f, bool aligned_only, bool same_kind = false) {
                   src_pitch ? Tegra::PTEKind::PITCH : Tegra::PTEKind::GENERIC_16BX2);
         f.gpu.Map(CopyFixture::Destination, CopyFixture::Destination, CopyFixture::RegionSize,
                   (src_pitch != same_kind) ? Tegra::PTEKind::GENERIC_16BX2 : Tegra::PTEKind::PITCH);
-        for (auto offsets : {std::array<u32, 2>{0, 0}, {1, 7}, {15, 1}, {4095, 4093}}) {
+        for (std::array<uint32_t, 2> offsets : {std::array<uint32_t, 2>{0, 0}, {1, 7}, {15, 1}, {4095, 4093}}) {
             if (aligned_only && offsets[0] != 0) {
                 continue;
             }
-            for (u32 length : {0U, 15U, 16U, 17U, 31U, 33U, 64U, 256U, 4095U, 4096U,
+            for (uint32_t length : {0U, 15U, 16U, 17U, 31U, 33U, 64U, 256U, 4095U, 4096U,
                                4097U, 65536U, 1048576U}) {
                 if (aligned_only && length % 16 != 0) {
                     continue;
@@ -721,9 +722,9 @@ void Benchmark(CopyFixture& f) {
     engine.BindRasterizer(&f.rasterizer);
     std::puts("mode,width,height,bpp,repeat,software_median_us,fast_median_us,software_p95_us,fast_"
               "p95_us,speedup");
-    for (auto dims : {std::array<u32, 2>{256, 256}, {1280, 768}, {1920, 1088}}) {
+    for (std::array<uint32_t, 2> dims : {std::array<uint32_t, 2>{256, 256}, {1280, 768}, {1920, 1088}}) {
         for (bool pitch : {false, true}) {
-            for (u32 bpp : {1U, 2U, 4U, 8U}) {
+            for (uint32_t bpp : {1U, 2U, 4U, 8U}) {
                 auto src = Surface(dims[0], dims[1], bpp, pitch, 3), dst = src;
                 dst.addr_lower = CopyFixture::Destination;
                 auto config = Config(src.width, src.height);
@@ -731,7 +732,7 @@ void Benchmark(CopyFixture& f) {
                 const auto size = Fast2DCopySize(src, dst, config);
                 auto* input = f.physical.bytes.data() + CopyFixture::Source;
                 for (size_t i = 0; i < size; ++i)
-                    input[i] = static_cast<u8>(i * 37 + i / 97);
+                    input[i] = static_cast<uint8_t>(i * 37 + i / 97);
                 for (unsigned repeat = 0; repeat < 3; ++repeat) {
                     const auto baseline = [&] {
                         reference.Blit(src, dst, config);
@@ -759,8 +760,8 @@ void Benchmark(CopyFixture& f) {
     }
     Tegra::Engines::MaxwellDMA dma{f.gpu};
     dma.BindRasterizer(&f.rasterizer);
-    for (auto dims : {std::array<u32, 2>{256, 256}, {1280, 768}, {1920, 1088}}) {
-        for (u32 bpp : {1U, 2U, 4U, 8U}) {
+    for (std::array<uint32_t, 2> dims : {std::array<uint32_t, 2>{256, 256}, {1280, 768}, {1920, 1088}}) {
+        for (uint32_t bpp : {1U, 2U, 4U, 8U}) {
             auto src = Surface(dims[0], dims[1], bpp, false, 3), dst = src;
             dst.addr_lower = CopyFixture::Destination;
             for (unsigned repeat = 0; repeat < 3; ++repeat) {
@@ -785,7 +786,7 @@ void Benchmark(CopyFixture& f) {
     // Remapped block copies. An identity remap previously took the software route
     // (reproduced with a dirty report); a real swizzle now pays the component-wise
     // route, compared with that same software identity cost.
-    for (auto dims : {std::array<u32, 2>{256, 256}, {1280, 768}, {1920, 1088}}) {
+    for (std::array<uint32_t, 2> dims : {std::array<uint32_t, 2>{256, 256}, {1280, 768}, {1920, 1088}}) {
         struct Kind {
             const char* name;
             Remap remap;
@@ -823,12 +824,12 @@ void Benchmark(CopyFixture& f) {
     }
     // The previous remap route deswizzled and reswizzled 4-byte elements and
     // ignored the swizzle. Time it, and the component shuffle alone.
-    for (auto dims : {std::array<u32, 2>{256, 256}, {1920, 1088}}) {
-        const u32 w = dims[0], h = dims[1];
+    for (std::array<uint32_t, 2> dims : {std::array<uint32_t, 2>{256, 256}, {1920, 1088}}) {
+        const uint32_t w = dims[0], h = dims[1];
         const size_t bytes = Tegra::Texture::CalculateSize(true, 4, w, h, 1, 3, 0);
-        std::vector<u8> lin(size_t{w} * h * 4), out(lin.size());
-        std::span<u8> in_mem{f.physical.bytes.data() + CopyFixture::Source, bytes};
-        std::span<u8> out_mem{f.physical.bytes.data() + CopyFixture::Destination, bytes};
+        std::vector<uint8_t> lin(size_t{w} * h * 4), out(lin.size());
+        std::span<uint8_t> in_mem{f.physical.bytes.data() + CopyFixture::Source, bytes};
+        std::span<uint8_t> out_mem{f.physical.bytes.data() + CopyFixture::Destination, bytes};
         const auto old_route = Time([&] {
             Tegra::Texture::UnswizzleSubrect(lin, in_mem, 4, w, h, 1, 0, 0, w, h, 3, 0, w * 4);
             Tegra::Texture::SwizzleSubrect(out_mem, lin, 4, w, h, 1, 0, 0, w, h, 3, 0, w * 4);
@@ -890,18 +891,18 @@ void InlineUploadTests(CopyFixture& fixture) {
         explicit InlineRasterizer(Tegra::MemoryManager& gpu_) : gpu{gpu_} {}
 
         void AccelerateInlineToMemory(GPUVAddr address, size_t size,
-                                      std::span<const u8> data) override {
+                                      std::span<const uint8_t> data) override {
             gpu.WriteBlock(address, data.data(), size);
         }
 
         Tegra::MemoryManager& gpu;
     } rasterizer{fixture.gpu};
-    constexpr u32 width = 4;
-    constexpr u32 height = 3;
-    constexpr u8 untouched = 0xA5;
-    const auto words = std::bit_cast<std::array<u32, height>>(
-        std::array<u8, width * height>{1, 2, 3, 0, 4, 5, 6, 0, 7, 8, 9, 0});
-    const std::array<u8, width * height> expected{
+    constexpr uint32_t width = 4;
+    constexpr uint32_t height = 3;
+    constexpr uint8_t untouched = 0xA5;
+    const std::array<uint32_t, height> words = std::bit_cast<std::array<uint32_t, height>>(
+        std::array<uint8_t, width * height>{1, 2, 3, 0, 4, 5, 6, 0, 7, 8, 9, 0});
+    const std::array<uint8_t, width * height> expected{
         1, 2, 3, untouched, 4, 5, 6, untouched, 7, 8, 9, untouched};
     Tegra::Engines::Upload::Registers regs{};
     regs.line_length_in = width - 1;
@@ -923,14 +924,14 @@ void InlineUploadTests(CopyFixture& fixture) {
         if (split) {
             upload.ProcessData(words[0]);
             fixture.gpu.FlushCaching();
-            Check(std::all_of(dest, dest + size, [](u8 byte) { return byte == untouched; }),
+            Check(std::all_of(dest, dest + size, [](uint8_t byte) { return byte == untouched; }),
                   "incomplete inline upload leaves destination intact");
             upload.ProcessData(words.data() + 1, words.size() - 1);
         } else {
             upload.ProcessData(words.data(), words.size());
         }
         fixture.gpu.FlushCaching();
-        std::array<u8, width * height> result{};
+        std::array<uint8_t, width * height> result{};
         if (linear) {
             std::copy_n(dest, result.size(), result.begin());
         } else {
@@ -957,7 +958,7 @@ void InlineUploadTests(CopyFixture& fixture) {
         constexpr DAddr kDevPageB2 = 0x1840000;
         constexpr DAddr kDevPageC = 0x1860000;
         constexpr size_t kPage = 4096;
-        constexpr u8 kSentinel = 0xCC;
+        constexpr uint8_t kSentinel = 0xCC;
 
         const Core::Asid split_asid = fixture.device.RegisterProcess(&fixture.physical);
         auto map_dev = [&](DAddr dev_addr) {
@@ -969,7 +970,7 @@ void InlineUploadTests(CopyFixture& fixture) {
         map_dev(kDevPageB2);
         map_dev(kDevPageC);
 
-        u8* const phys = fixture.physical.bytes.data();
+        uint8_t* const phys = fixture.physical.bytes.data();
         std::fill_n(phys + kDevPageA, kPage, kSentinel);
         std::fill_n(phys + kDevPageAdj, kPage, kSentinel);
         std::fill_n(phys + kDevPageB1, kPage, kSentinel);
@@ -983,17 +984,17 @@ void InlineUploadTests(CopyFixture& fixture) {
         PhysicalDependencyTracker tracker;
         tracker.SetEnabled(true);
         tracker.SetOracleEnabled(true);
-        u64 mapping_gen = 1;
-        u64 tick = 1;
+        uint64_t mapping_gen = 1;
+        uint64_t tick = 1;
 
         struct TrackingInlineRasterizer : TestRasterizer {
             TrackingInlineRasterizer(Tegra::MemoryManager& gpu_,
                                      Tegra::MaxwellDeviceMemoryManager& dev_,
-                                     PhysicalDependencyTracker& tracker_, u64& map_gen_, u64& tick_)
+                                     PhysicalDependencyTracker& tracker_, uint64_t& map_gen_, uint64_t& tick_)
                 : gpu{gpu_}, dev{dev_}, tracker{tracker_}, map_gen{map_gen_}, tick{tick_} {}
 
             void AccelerateInlineToMemory(GPUVAddr address, size_t size,
-                                          std::span<const u8> data) override {
+                                          std::span<const uint8_t> data) override {
                 ScopedDependencyCommand cmd(&tracker, CommandDescriptor{
                                                           .kind = CommandClass::InlineUpload,
                                                           .tick = tick,
@@ -1009,34 +1010,34 @@ void InlineUploadTests(CopyFixture& fixture) {
             Tegra::MemoryManager& gpu;
             Tegra::MaxwellDeviceMemoryManager& dev;
             PhysicalDependencyTracker& tracker;
-            u64& map_gen;
-            u64& tick;
-            u32 calls = 0;
+            uint64_t& map_gen;
+            uint64_t& tick;
+            uint32_t calls = 0;
         } split_rast{fixture.gpu, fixture.device, tracker, mapping_gen, tick};
 
         Tegra::Engines::Upload::Registers sregs{};
         Tegra::Engines::Upload::State supload{fixture.gpu, sregs};
         supload.BindRasterizer(&split_rast);
 
-        const auto do_linear_write = [&](GPUVAddr dst_va, std::span<const u8> payload) {
+        const auto do_linear_write = [&](GPUVAddr dst_va, std::span<const uint8_t> payload) {
             sregs = {};
-            sregs.line_length_in = static_cast<u32>(payload.size());
+            sregs.line_length_in = static_cast<uint32_t>(payload.size());
             sregs.line_count = 1;
-            sregs.dest.address_high = static_cast<u32>(dst_va >> 32);
-            sregs.dest.address_low = static_cast<u32>(dst_va & 0xFFFFFFFFu);
-            sregs.dest.pitch = static_cast<u32>(payload.size());
-            sregs.dest.width = static_cast<u32>(payload.size());
+            sregs.dest.address_high = static_cast<uint32_t>(dst_va >> 32);
+            sregs.dest.address_low = static_cast<uint32_t>(dst_va & 0xFFFFFFFFu);
+            sregs.dest.pitch = static_cast<uint32_t>(payload.size());
+            sregs.dest.width = static_cast<uint32_t>(payload.size());
             sregs.dest.height = 1;
             sregs.dest.depth = 1;
             supload.ProcessExec(true);
-            std::vector<u32> words((payload.size() + 3) / 4, 0);
+            std::vector<uint32_t> words((payload.size() + 3) / 4, 0);
             std::memcpy(words.data(), payload.data(), payload.size());
             supload.ProcessData(words.data(), words.size());
             fixture.gpu.FlushCaching();
         };
 
         // 1. Write 8 bytes starting 4 bytes before guest page boundary across non-adjacent pages.
-        const std::array<u8, 8> p1{0x11, 0x22, 0x33, 0x44, 0x55, 0x66, 0x77, 0x88};
+        const std::array<uint8_t, 8> p1{0x11, 0x22, 0x33, 0x44, 0x55, 0x66, 0x77, 0x88};
         do_linear_write(kGpuPageA + kPage - 4, p1);
         Check(split_rast.calls == 2, "split physical inline upload issues two contiguous slices");
         Check(std::memcmp(phys + kDevPageA + kPage - 4, p1.data(), 4) == 0,
@@ -1046,11 +1047,11 @@ void InlineUploadTests(CopyFixture& fixture) {
         Check(phys[kDevPageA + kPage - 5] == kSentinel && phys[kDevPageB1 + 4] == kSentinel,
               "surrounding sentinel bytes remain untouched");
         Check(std::all_of(phys + kDevPageAdj, phys + kDevPageAdj + 16,
-                          [](u8 b) { return b == kSentinel; }),
+                          [](uint8_t b) { return b == kSentinel; }),
               "adjacent untouched physical page stays intact");
 
         // Verify exact RAW on both non-adjacent physical slices and no RAW on adjacent page.
-        const auto check_raw = [&](DAddr daddr, u64 len) {
+        const auto check_raw = [&](DAddr daddr, uint64_t len) {
             ScopedDependencyCommand cmd(&tracker, CommandDescriptor{
                                                       .kind = CommandClass::Draw,
                                                       .tick = ++tick,
@@ -1071,7 +1072,7 @@ void InlineUploadTests(CopyFixture& fixture) {
         fixture.gpu.Map(kGpuPageB, kDevPageB2, kPage, Tegra::PTEKind::INVALID, false);
         ++mapping_gen;
         tracker.RecordMappingChange(mapping_gen);
-        const std::array<u8, 8> p2{0xA1, 0xA2, 0xA3, 0xA4, 0xA5, 0xA6, 0xA7, 0xA8};
+        const std::array<uint8_t, 8> p2{0xA1, 0xA2, 0xA3, 0xA4, 0xA5, 0xA6, 0xA7, 0xA8};
         do_linear_write(kGpuPageA + kPage - 4, p2);
         Check(std::memcmp(phys + kDevPageA + kPage - 4, p2.data(), 4) == 0 &&
                   std::memcmp(phys + kDevPageB2, p2.data() + 4, 4) == 0,
@@ -1087,22 +1088,22 @@ void InlineUploadTests(CopyFixture& fixture) {
         fixture.gpu.Unmap(kGpuPageB, kPage);
         ++mapping_gen;
         tracker.RecordMappingChange(mapping_gen);
-        const std::array<u8, 8> p3{0x31, 0x32, 0x33, 0x34, 0x35, 0x36, 0x37, 0x38};
+        const std::array<uint8_t, 8> p3{0x31, 0x32, 0x33, 0x34, 0x35, 0x36, 0x37, 0x38};
         do_linear_write(kGpuPageA + kPage - 4, p3);
         Check(std::memcmp(phys + kDevPageA + kPage - 4, p3.data(), 4) == 0,
               "mapped prefix before hole still writes");
         Check(std::memcmp(phys + kDevPageB2, p2.data() + 4, 4) == 0 &&
                   phys[kDevPageAdj] == kSentinel,
               "hole does not fabricate a contiguous write into adjacent or previous pages");
-        const std::array<u8, 4> p_after{0x71, 0x72, 0x73, 0x74};
+        const std::array<uint8_t, 4> p_after{0x71, 0x72, 0x73, 0x74};
         do_linear_write(kGpuPageC, p_after);
         Check(std::memcmp(phys + kDevPageC, p_after.data(), 4) == 0,
               "subsequent mapped run after a hole still writes");
 
         // 4. Read updated 4-byte handle at page A tail without rebinding vs forward byte model.
-        u32 handle = 0;
+        uint32_t handle = 0;
         fixture.gpu.ReadBlock(kGpuPageA + kPage - 4, &handle, sizeof(handle));
-        u32 expected_handle = 0;
+        uint32_t expected_handle = 0;
         std::memcpy(&expected_handle, p3.data(), sizeof(expected_handle));
         Check(handle == expected_handle,
               "texture handle readback without rebind matches independent forward byte model");

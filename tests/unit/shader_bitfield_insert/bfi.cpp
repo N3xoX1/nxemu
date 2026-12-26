@@ -22,21 +22,21 @@ namespace IR = Shader::IR;
 
 class Environment final : public Shader::Environment {
 public:
-    u64 ReadInstruction(u32) override { return 0; }
-    u32 ReadCbufValue(u32, u32) override { return 0; }
-    Shader::TextureType ReadTextureType(u32) override { return Shader::TextureType::Color2D; }
-    Shader::TexturePixelFormat ReadTexturePixelFormat(u32) override {
+    uint64_t ReadInstruction(uint32_t) override { return 0; }
+    uint32_t ReadCbufValue(uint32_t, uint32_t) override { return 0; }
+    Shader::TextureType ReadTextureType(uint32_t) override { return Shader::TextureType::Color2D; }
+    Shader::TexturePixelFormat ReadTexturePixelFormat(uint32_t) override {
         return Shader::TexturePixelFormat::R32_UINT;
     }
-    bool IsTexturePixelFormatInteger(u32) override { return true; }
-    u32 ReadViewportTransformState() override { return 1; }
-    u32 TextureBoundBuffer() const override { return 0; }
-    u32 LocalMemorySize() const override { return 0; }
-    u32 SharedMemorySize() const override { return 0; }
-    std::array<u32, 3> WorkgroupSize() const override { return {1, 1, 1}; }
+    bool IsTexturePixelFormatInteger(uint32_t) override { return true; }
+    uint32_t ReadViewportTransformState() override { return 1; }
+    uint32_t TextureBoundBuffer() const override { return 0; }
+    uint32_t LocalMemorySize() const override { return 0; }
+    uint32_t SharedMemorySize() const override { return 0; }
+    std::array<uint32_t, 3> WorkgroupSize() const override { return {1, 1, 1}; }
     bool HasHLEMacroState() const override { return false; }
-    std::optional<Shader::ReplaceConstant> GetReplaceConstBuffer(u32, u32) override { return {}; }
-    void Dump(u64, u64) override {}
+    std::optional<Shader::ReplaceConstant> GetReplaceConstBuffer(uint32_t, uint32_t) override { return {}; }
+    void Dump(uint64_t, uint64_t) override {}
 };
 
 unsigned failures{};
@@ -47,35 +47,35 @@ void Check(bool ok, const char* label) {
 }
 
 // Words from ptxas -arch=sm_50 for PTX bfi. The operands are insert, packed field, base.
-constexpr u64 BFI_R0_R0_R6_R5{0x5bf0028000670000ULL};       // BFI R0, R0, R6, R5
-constexpr u64 BFI_R0_R0_0xd05_R5{0x36f00280d0570000ULL};    // BFI R0, R0, 0xd05, R5
-constexpr u64 BFI_R0_R0_0x1414_R5{0x36f0028141470000ULL};   // BFI R0, R0, 0x1414, R5
-constexpr u64 BFI_R0_R0_R5_CBUF{0x53f0028800070000ULL};     // BFI R0, R0, R5, c[0x2][0x0]
-constexpr u64 BFI_R0_R0_CBUF_R5{0x4bf0028000070000ULL};     // BFI R0, R0, c[0x0][0x0], R5
-constexpr u64 CC{1ULL << 47};
+constexpr uint64_t BFI_R0_R0_R6_R5{0x5bf0028000670000ULL};       // BFI R0, R0, R6, R5
+constexpr uint64_t BFI_R0_R0_0xd05_R5{0x36f00280d0570000ULL};    // BFI R0, R0, 0xd05, R5
+constexpr uint64_t BFI_R0_R0_0x1414_R5{0x36f0028141470000ULL};   // BFI R0, R0, 0x1414, R5
+constexpr uint64_t BFI_R0_R0_R5_CBUF{0x53f0028800070000ULL};     // BFI R0, R0, R5, c[0x2][0x0]
+constexpr uint64_t BFI_R0_R0_CBUF_R5{0x4bf0028000070000ULL};     // BFI R0, R0, c[0x0][0x0], R5
+constexpr uint64_t CC{1ULL << 47};
 
 constexpr size_t INSERT_REG{0};
 constexpr size_t BASE_REG{5};
 constexpr size_t FIELD_REG{6};
 constexpr size_t RC_FIELD_REG{5};
 
-u64 Immediate(u64 word, u32 packed) {
-    return (word & ~(0x7ffffULL << 20)) | (u64{packed} << 20);
+uint64_t Immediate(uint64_t word, uint32_t packed) {
+    return (word & ~(0x7ffffULL << 20)) | (uint64_t{packed} << 20);
 }
 
 // The PTX ISA "Semantics" of bfi.b32, bit by bit. Bits 16-31 of the operand are unused.
-u32 Reference(u32 a, u32 b, u32 packed) {
-    const u32 pos{packed & 0xff};
-    const u32 len{(packed >> 8) & 0xff};
-    u32 f{b};
-    for (u32 i = 0; i < len && pos + i <= 31; ++i) {
+uint32_t Reference(uint32_t a, uint32_t b, uint32_t packed) {
+    const uint32_t pos{packed & 0xff};
+    const uint32_t len{(packed >> 8) & 0xff};
+    uint32_t f{b};
+    for (uint32_t i = 0; i < len && pos + i <= 31; ++i) {
         f = (f & ~(1U << (pos + i))) | (((a >> i) & 1) << (pos + i));
     }
     return f;
 }
 
 struct Golden {
-    u32 a, b, pos, len, f;
+    uint32_t a, b, pos, len, f;
 };
 // PTX bfi.b32 recorded on an RTX 3050 Ti (sm_86). The card matched Reference on every position
 // and length 0-255 for 32 pairs of a and b, and on 4M random operands.
@@ -113,7 +113,7 @@ constexpr std::array<Golden, 30> golden{{
 }};
 
 struct Value {
-    u32 bits;
+    uint32_t bits;
     bool poison;
 };
 
@@ -138,7 +138,7 @@ public:
                 if (arg.Type() == IR::Type::Reg) {
                     step.reg = arg.Reg();
                 } else if (arg.IsImmediate()) {
-                    step.args.push_back({arg.Type() == IR::Type::U1 ? u32{arg.U1()} : arg.U32()});
+                    step.args.push_back({arg.Type() == IR::Type::U1 ? uint32_t{arg.U1()} : arg.U32()});
                 } else {
                     step.args.push_back({0, index.at(arg.Inst())});
                 }
@@ -149,7 +149,7 @@ public:
         values.resize(steps.size());
     }
 
-    Outputs Run(const std::array<u32, 256>& regs, u32 cbuf) {
+    Outputs Run(const std::array<uint32_t, 256>& regs, uint32_t cbuf) {
         Outputs out;
         for (size_t s = 0; s < steps.size(); ++s) {
             const Step& step{steps[s]};
@@ -190,8 +190,8 @@ public:
                 out.overflow = arg(0);
                 break;
             case IR::Opcode::BitFieldUExtract: {
-                const u32 offset{arg(1).bits};
-                const u32 count{arg(2).bits};
+                const uint32_t offset{arg(1).bits};
+                const uint32_t count{arg(2).bits};
                 if (offset > 32 || count > 32 || offset + count > 32) {
                     result.poison = true;
                 } else if (count != 0) {
@@ -200,14 +200,14 @@ public:
                 break;
             }
             case IR::Opcode::BitFieldInsert: {
-                const u32 offset{arg(2).bits};
-                const u32 count{arg(3).bits};
+                const uint32_t offset{arg(2).bits};
+                const uint32_t count{arg(3).bits};
                 if (offset > 32 || count > 32 || offset + count > 32) {
                     result.poison = true;
                 } else if (count == 0) {
                     result.bits = arg(0).bits;
                 } else {
-                    const u32 mask{(~0U >> (32 - count)) << offset};
+                    const uint32_t mask{(~0U >> (32 - count)) << offset};
                     result.bits = (arg(0).bits & ~mask) | ((arg(1).bits << offset) & mask);
                 }
                 break;
@@ -225,7 +225,7 @@ public:
                 result.bits = arg(0).bits == arg(1).bits;
                 break;
             case IR::Opcode::SLessThan:
-                result.bits = static_cast<s32>(arg(0).bits) < static_cast<s32>(arg(1).bits);
+                result.bits = static_cast<int32_t>(arg(0).bits) < static_cast<int32_t>(arg(1).bits);
                 break;
             case IR::Opcode::UGreaterThan:
                 result.bits = arg(0).bits > arg(1).bits;
@@ -243,7 +243,7 @@ public:
 
 private:
     struct Operand {
-        u32 imm{};
+        uint32_t imm{};
         std::optional<size_t> inst;
     };
     struct Step {
@@ -261,7 +261,7 @@ struct Translation {
     IR::Program program;
     Environment env;
 
-    explicit Translation(u64 word, bool fold) {
+    explicit Translation(uint64_t word, bool fold) {
         Shader::Maxwell::TranslatorVisitor visitor{env, block};
         switch (word >> 52) {
         case 0x5bf:
@@ -286,7 +286,7 @@ struct Translation {
 };
 
 struct Operands {
-    u32 insert, base;
+    uint32_t insert, base;
 };
 
 const std::vector<Operands>& OperandPairs() {
@@ -294,10 +294,10 @@ const std::vector<Operands>& OperandPairs() {
         std::vector<Operands> values{{0xffffffffU, 0},          {0, 0xffffffffU},
                                      {0x55555555U, 0xaaaaaaaaU}, {0x12345678U, 0x87654321U},
                                      {0x80000001U, 0x7ffffffeU}};
-        u32 state{0xbf1};
+        uint32_t state{0xbf1};
         for (int i = 0; i < 4; ++i) {
             state = state * 1664525U + 1013904223U;
-            const u32 insert{state};
+            const uint32_t insert{state};
             state = state * 1664525U + 1013904223U;
             values.push_back({insert, state});
         }
@@ -306,8 +306,8 @@ const std::vector<Operands>& OperandPairs() {
     return pairs;
 }
 
-void CheckResult(const Outputs& out, u32 expected, bool cc, const char* form, u64 word,
-                 Operands operands, u32 packed) {
+void CheckResult(const Outputs& out, uint32_t expected, bool cc, const char* form, uint64_t word,
+                 Operands operands, uint32_t packed) {
     if (!out.wrote_dest || out.dest.poison || out.dest.bits != expected) {
         Check(false, form);
         if (failures <= 20) {
@@ -333,14 +333,14 @@ void CheckResult(const Outputs& out, u32 expected, bool cc, const char* form, u6
 
 // Register operand: every position and length, with and without bits 16-31 set.
 void RegisterForm() {
-    for (const u64 cc : {u64{0}, CC}) {
-        const u64 word{BFI_R0_R0_R6_R5 | cc};
+    for (const uint64_t cc : {uint64_t{0}, CC}) {
+        const uint64_t word{BFI_R0_R0_R6_R5 | cc};
         Translation t{word, false};
         Evaluator eval{t.block};
-        std::array<u32, 256> regs{};
-        u32 junk{0x1234};
+        std::array<uint32_t, 256> regs{};
+        uint32_t junk{0x1234};
         for (const Operands operands : OperandPairs()) {
-            for (u32 packed = 0; packed < 0x10000; ++packed) {
+            for (uint32_t packed = 0; packed < 0x10000; ++packed) {
                 junk = junk * 1664525U + 1013904223U;
                 regs[INSERT_REG] = operands.insert;
                 regs[BASE_REG] = operands.base;
@@ -354,9 +354,9 @@ void RegisterForm() {
 
 // Immediate operand: every position and length, as translated and after constant folding.
 void ImmediateForm() {
-    std::array<u32, 256> regs{};
-    for (u32 packed = 0; packed < 0x10000; ++packed) {
-        const u64 word{Immediate(BFI_R0_R0_0xd05_R5, packed)};
+    std::array<uint32_t, 256> regs{};
+    for (uint32_t packed = 0; packed < 0x10000; ++packed) {
+        const uint64_t word{Immediate(BFI_R0_R0_0xd05_R5, packed)};
         for (const bool fold : {false, true}) {
             Translation t{word, fold};
             Evaluator eval{t.block};
@@ -393,15 +393,15 @@ void ImmediateForm() {
 
 // Constant buffer as the base (rc) or as the field (cr).
 void ConstantBufferForms() {
-    std::array<u32, 256> regs{};
+    std::array<uint32_t, 256> regs{};
     Translation base_in_cbuf{BFI_R0_R0_R5_CBUF, false};
     Translation field_in_cbuf{BFI_R0_R0_CBUF_R5, false};
     Evaluator rc{base_in_cbuf.block};
     Evaluator cr{field_in_cbuf.block};
     for (const Operands operands : OperandPairs()) {
         regs[INSERT_REG] = operands.insert;
-        for (u32 packed = 0; packed < 0x10000; packed += 7) {
-            const u32 expected{Reference(operands.insert, operands.base, packed)};
+        for (uint32_t packed = 0; packed < 0x10000; packed += 7) {
+            const uint32_t expected{Reference(operands.insert, operands.base, packed)};
             regs[RC_FIELD_REG] = packed;
             CheckResult(rc.Run(regs, operands.base), expected, false,
                         "constant buffer base result", BFI_R0_R0_R5_CBUF, operands, packed);
@@ -414,7 +414,7 @@ void ConstantBufferForms() {
 
 // The exact words ptxas emitted for sm_50.
 void CompilerWords() {
-    std::array<u32, 256> regs{};
+    std::array<uint32_t, 256> regs{};
     for (const Operands operands : OperandPairs()) {
         regs[INSERT_REG] = operands.insert;
         regs[BASE_REG] = operands.base;
@@ -422,8 +422,8 @@ void CompilerWords() {
         Translation reg{BFI_R0_R0_R6_R5, false};
         Translation imm{BFI_R0_R0_0xd05_R5, false};
         Translation past{BFI_R0_R0_0x1414_R5, false};
-        const u32 field_5_13{0x1fffU << 5};
-        const u32 expected{(operands.base & ~field_5_13) | ((operands.insert << 5) & field_5_13)};
+        const uint32_t field_5_13{0x1fffU << 5};
+        const uint32_t expected{(operands.base & ~field_5_13) | ((operands.insert << 5) & field_5_13)};
         Check(Evaluator{reg.block}.Run(regs, 0).dest.bits == expected, "BFI");
         Check(Evaluator{imm.block}.Run(regs, 0).dest.bits == expected, "BFI with an immediate");
         // PTX bfi with position 20 and length 20 keeps the 12 bits that fit.

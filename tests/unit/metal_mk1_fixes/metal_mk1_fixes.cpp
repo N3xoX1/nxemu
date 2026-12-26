@@ -44,8 +44,8 @@ void Require(bool ok, const char* message) {
     }
 }
 
-VideoCommon::ImageInfo MakeImageInfo(VideoCore::Surface::PixelFormat format, u32 width, u32 height,
-                                     u32 samples = 1) {
+VideoCommon::ImageInfo MakeImageInfo(VideoCore::Surface::PixelFormat format, uint32_t width, uint32_t height,
+                                     uint32_t samples = 1) {
     VideoCommon::ImageInfo info{};
     info.format = format;
     info.type = VideoCommon::ImageType::e2D;
@@ -56,7 +56,7 @@ VideoCommon::ImageInfo MakeImageInfo(VideoCore::Surface::PixelFormat format, u32
     return info;
 }
 
-VideoCommon::BufferImageCopy Whole2DCopy(u32 width, u32 height) {
+VideoCommon::BufferImageCopy Whole2DCopy(uint32_t width, uint32_t height) {
     VideoCommon::BufferImageCopy copy{};
     copy.buffer_offset = 0;
     copy.buffer_row_length = width;
@@ -69,8 +69,8 @@ VideoCommon::BufferImageCopy Whole2DCopy(u32 width, u32 height) {
     return copy;
 }
 
-void TestCopyDepthOnlyToMSAA(Metal::TextureCacheRuntime& runtime, u32 samples, u32 width,
-                             u32 height) {
+void TestCopyDepthOnlyToMSAA(Metal::TextureCacheRuntime& runtime, uint32_t samples, uint32_t width,
+                             uint32_t height) {
     using VideoCore::Surface::PixelFormat;
 
     Metal::Image src(runtime, MakeImageInfo(PixelFormat::D32_FLOAT, width, height, 1), 0x100000,
@@ -82,10 +82,10 @@ void TestCopyDepthOnlyToMSAA(Metal::TextureCacheRuntime& runtime, u32 samples, u
     Require(src.IsValid() && dst.IsValid() && unpacked.IsValid(), "depth-only images created");
 
     const size_t texels = size_t{width} * height;
-    const size_t bytes = texels * sizeof(f32);
-    std::vector<f32> input(texels);
+    const size_t bytes = texels * sizeof(float);
+    std::vector<float> input(texels);
     for (size_t i = 0; i < texels; ++i) {
-        input[i] = static_cast<f32>(i + 1) / static_cast<f32>(texels + 2);
+        input[i] = static_cast<float>(i + 1) / static_cast<float>(texels + 2);
     }
 
     const auto upload = runtime.UploadStagingBuffer(bytes);
@@ -104,7 +104,7 @@ void TestCopyDepthOnlyToMSAA(Metal::TextureCacheRuntime& runtime, u32 samples, u
     unpacked.DownloadMemory(download, std::span(&copy, 1));
     runtime.Finish();
 
-    std::vector<f32> output(texels);
+    std::vector<float> output(texels);
     std::memcpy(output.data(), download.mapped_span.data(), bytes);
     for (size_t i = 0; i < texels; ++i) {
         if (output[i] != input[i]) {
@@ -115,7 +115,7 @@ void TestCopyDepthOnlyToMSAA(Metal::TextureCacheRuntime& runtime, u32 samples, u
     }
 }
 
-void TestCopyDepthStencilToMSAA(Metal::TextureCacheRuntime& runtime, u32 width, u32 height) {
+void TestCopyDepthStencilToMSAA(Metal::TextureCacheRuntime& runtime, uint32_t width, uint32_t height) {
     using VideoCore::Surface::PixelFormat;
 
     Metal::Image src(runtime, MakeImageInfo(PixelFormat::D32_FLOAT_S8_UINT, width, height, 1),
@@ -127,16 +127,16 @@ void TestCopyDepthStencilToMSAA(Metal::TextureCacheRuntime& runtime, u32 width, 
             "Metal 4 Apple Silicon device supports shader stencil export");
 
     const size_t texels = size_t{width} * height;
-    // Guest D32_FLOAT_S8_UINT layout: 8 bytes/texel ([f32 depth, u8 stencil + 3 pad bytes]).
+    // Guest D32_FLOAT_S8_UINT layout: 8 bytes/texel ([float depth, uint8_t stencil + 3 pad bytes]).
     const size_t guest_bytes = texels * 8;
-    std::vector<f32> expected_depth(texels);
-    std::vector<u8> expected_stencil(texels);
-    std::vector<u8> packed_upload(guest_bytes, 0);
+    std::vector<float> expected_depth(texels);
+    std::vector<uint8_t> expected_stencil(texels);
+    std::vector<uint8_t> packed_upload(guest_bytes, 0);
     for (size_t i = 0; i < texels; ++i) {
-        expected_depth[i] = static_cast<f32>((i * 5 + 3) % (texels + 7)) /
-                            static_cast<f32>(texels + 10);
-        expected_stencil[i] = static_cast<u8>((i * 13 + 7) & 0xFFu);
-        std::memcpy(packed_upload.data() + i * 8, &expected_depth[i], sizeof(f32));
+        expected_depth[i] = static_cast<float>((i * 5 + 3) % (texels + 7)) /
+                            static_cast<float>(texels + 10);
+        expected_stencil[i] = static_cast<uint8_t>((i * 13 + 7) & 0xFFu);
+        std::memcpy(packed_upload.data() + i * 8, &expected_depth[i], sizeof(float));
         packed_upload[i * 8 + 4] = expected_stencil[i];
     }
 
@@ -190,13 +190,13 @@ kernel void unpack_ds_msaa(depth2d_ms<float> d_ms [[texture(0)]],
     runtime.device.AddResidentAllocation(dst_stencil_view.get());
 
     const auto depth_out =
-        runtime.DownloadStagingBuffer(texels * sizeof(f32));
+        runtime.DownloadStagingBuffer(texels * sizeof(float));
     const auto stencil_out =
-        runtime.DownloadStagingBuffer(texels * sizeof(u32));
+        runtime.DownloadStagingBuffer(texels * sizeof(uint32_t));
     Require(depth_out.buffer != nullptr && stencil_out.buffer != nullptr,
             "depth+stencil readback buffers");
 
-    const std::array<u32, 2> dims{width, height};
+    const std::array<uint32_t, 2> dims{width, height};
     MTL::Texture* const dst_tex = dst.Handle();
     MTL::Texture* const dst_stex = dst_stencil_view.get();
     MTL::ComputePipelineState* const pso = pipeline.get();
@@ -216,17 +216,17 @@ kernel void unpack_ds_msaa(depth2d_ms<float> d_ms [[texture(0)]],
     runtime.Finish();
     runtime.scheduler.KeepAlive(dst_stencil_view.get(), dst_stencil_view.get());
 
-    std::vector<f32> got_depth(texels);
-    std::vector<u32> got_stencil(texels);
-    std::memcpy(got_depth.data(), depth_out.mapped_span.data(), texels * sizeof(f32));
-    std::memcpy(got_stencil.data(), stencil_out.mapped_span.data(), texels * sizeof(u32));
+    std::vector<float> got_depth(texels);
+    std::vector<uint32_t> got_stencil(texels);
+    std::memcpy(got_depth.data(), depth_out.mapped_span.data(), texels * sizeof(float));
+    std::memcpy(got_stencil.data(), stencil_out.mapped_span.data(), texels * sizeof(uint32_t));
 
     for (size_t i = 0; i < texels; ++i) {
         if (got_depth[i] != expected_depth[i] || got_stencil[i] != expected_stencil[i]) {
             std::fprintf(stderr,
                          "FAIL: depth+stencil mismatch at %zu: d=%.6f (exp %.6f) s=%u (exp %u)\n",
                          i, got_depth[i], expected_depth[i], got_stencil[i],
-                         static_cast<u32>(expected_stencil[i]));
+                         static_cast<uint32_t>(expected_stencil[i]));
             std::exit(EXIT_FAILURE);
         }
     }
@@ -250,8 +250,8 @@ void TestBgra8TypelessStorageView(Metal::TextureCacheRuntime& runtime) {
     using Tegra::Texture::SwizzleSource;
     using VideoCore::Surface::PixelFormat;
 
-    constexpr u32 W = 4;
-    constexpr u32 H = 4;
+    constexpr uint32_t W = 4;
+    constexpr uint32_t H = 4;
     Metal::Image backing(runtime, MakeImageInfo(PixelFormat::A8B8G8R8_UNORM, W, H, 1), 0xa00000,
                          0xa00000);
     Require(backing.IsValid() && backing.Format() == MTL::PixelFormatRGBA8Unorm,
@@ -264,10 +264,10 @@ void TestBgra8TypelessStorageView(Metal::TextureCacheRuntime& runtime) {
         info.format = PixelFormat::A8B8G8R8_UNORM;
         info.range.base = {0, 0};
         info.range.extent = {1, 1};
-        info.x_source = static_cast<u8>(r);
-        info.y_source = static_cast<u8>(g);
-        info.z_source = static_cast<u8>(b);
-        info.w_source = static_cast<u8>(a);
+        info.x_source = static_cast<uint8_t>(r);
+        info.y_source = static_cast<uint8_t>(g);
+        info.z_source = static_cast<uint8_t>(b);
+        info.w_source = static_cast<uint8_t>(a);
         return info;
     };
 
@@ -311,7 +311,7 @@ void TestBgra8TypelessStorageView(Metal::TextureCacheRuntime& runtime) {
     // Execute an actual read-modify-write storage kernel through the BGRA8Unorm view over the
     // RGBA8Unorm backing image and verify the backing bytes reflect the R/B swap.
     const size_t bytes = size_t{W} * H * 4;
-    std::vector<u8> init(bytes);
+    std::vector<uint8_t> init(bytes);
     for (size_t i = 0; i < W * H; ++i) {
         init[i * 4 + 0] = 0x20; // backing R (BGRA .b)
         init[i * 4 + 1] = 0x40; // backing G (BGRA .g)
@@ -367,7 +367,7 @@ kernel void bgra_rmw(texture2d<float, access::read_write> img [[texture(0)]],
     backing.DownloadMemory(download, std::span(&copy, 1));
     runtime.Finish();
 
-    std::vector<u8> out(bytes);
+    std::vector<uint8_t> out(bytes);
     std::memcpy(out.data(), download.mapped_span.data(), bytes);
     for (size_t i = 0; i < W * H; ++i) {
         // Expect backing[0] ~= 0x20 + 0x80 = 0x9F..0xA0, backing[1] = 0x40,
@@ -396,11 +396,11 @@ void TestMultiWordHandleMslPipeline(const Metal::Device& device, Metal::Schedule
     const auto cond = entry_ir.INotEqual(entry_ir.LocalInvocationIdX(), entry_ir.Imm32(0));
     body.PrependNewInst(body.end(), IR::Opcode::Void);
     auto phi_x =
-        header.PrependNewInst(header.end(), IR::Opcode::Phi, {}, static_cast<u32>(IR::Type::U32));
+        header.PrependNewInst(header.end(), IR::Opcode::Phi, {}, static_cast<uint32_t>(IR::Type::U32));
     const auto or_in_loop = branch_ir.BitwiseOr(
         IR::U32{IR::Value{&*phi_x}}, branch_ir.GetCbuf(branch_ir.Imm32(2), branch_ir.Imm32(416)));
     auto phi_next =
-        latch.PrependNewInst(latch.end(), IR::Opcode::Phi, {}, static_cast<u32>(IR::Type::U32));
+        latch.PrependNewInst(latch.end(), IR::Opcode::Phi, {}, static_cast<uint32_t>(IR::Type::U32));
     phi_next->AddPhiOperand(&body, IR::Value{&*phi_x});
     phi_next->AddPhiOperand(&branch, or_in_loop);
     phi_x->AddPhiOperand(&entry, base);
@@ -437,10 +437,10 @@ void TestMultiWordHandleMslPipeline(const Metal::Device& device, Metal::Schedule
         Mk1Env() {
             stage = Shader::Stage::Compute;
         }
-        u64 ReadInstruction(u32) override {
+        uint64_t ReadInstruction(uint32_t) override {
             return 0;
         }
-        u32 ReadCbufValue(u32 bank, u32 offset) override {
+        uint32_t ReadCbufValue(uint32_t bank, uint32_t offset) override {
             if (bank != 2) {
                 return 0;
             }
@@ -455,37 +455,37 @@ void TestMultiWordHandleMslPipeline(const Metal::Device& device, Metal::Schedule
             }
             return 0;
         }
-        Shader::TextureType ReadTextureType(u32) override {
+        Shader::TextureType ReadTextureType(uint32_t) override {
             return Shader::TextureType::Color2D;
         }
-        Shader::TexturePixelFormat ReadTexturePixelFormat(u32) override {
+        Shader::TexturePixelFormat ReadTexturePixelFormat(uint32_t) override {
             return {};
         }
-        bool IsTexturePixelFormatInteger(u32) override {
+        bool IsTexturePixelFormatInteger(uint32_t) override {
             return false;
         }
-        u32 ReadViewportTransformState() override {
+        uint32_t ReadViewportTransformState() override {
             return 0;
         }
-        u32 TextureBoundBuffer() const override {
+        uint32_t TextureBoundBuffer() const override {
             return 2;
         }
-        u32 LocalMemorySize() const override {
+        uint32_t LocalMemorySize() const override {
             return 0;
         }
-        u32 SharedMemorySize() const override {
+        uint32_t SharedMemorySize() const override {
             return 0;
         }
-        std::array<u32, 3> WorkgroupSize() const override {
+        std::array<uint32_t, 3> WorkgroupSize() const override {
             return {1, 1, 1};
         }
         bool HasHLEMacroState() const override {
             return false;
         }
-        std::optional<Shader::ReplaceConstant> GetReplaceConstBuffer(u32, u32) override {
+        std::optional<Shader::ReplaceConstant> GetReplaceConstBuffer(uint32_t, uint32_t) override {
             return std::nullopt;
         }
-        void Dump(u64, u64) override {}
+        void Dump(uint64_t, uint64_t) override {}
     } env;
 
     HostTranslateInfo host{};
@@ -499,17 +499,17 @@ void TestMultiWordHandleMslPipeline(const Metal::Device& device, Metal::Schedule
 
     // Verify ComposeTextureHandle with extra_terms reproduces both exact handles.
     for (const auto& src : desc.sources) {
-        const u32 primary = env.ReadCbufValue(src.cbuf_index, src.cbuf_offset);
-        const u32 secondary =
+        const uint32_t primary = env.ReadCbufValue(src.cbuf_index, src.cbuf_offset);
+        const uint32_t secondary =
             src.has_secondary ? env.ReadCbufValue(src.secondary_cbuf_index, src.secondary_cbuf_offset)
                               : 0u;
-        u32 extra_or = 0u;
+        uint32_t extra_or = 0u;
         for (const auto& term : src.extra_terms) {
             extra_or |=
                 (env.ReadCbufValue(term.cbuf_index, term.cbuf_offset) << term.shift_left) &
                 term.mask;
         }
-        const u32 composed = Tegra::Texture::ComposeTextureHandle(src, primary, secondary, extra_or);
+        const uint32_t composed = Tegra::Texture::ComposeTextureHandle(src, primary, secondary, extra_or);
         Require(composed == env.ResolveTextureHandle(src),
                 "ComposeTextureHandle matches ResolveTextureHandle with extra_terms");
     }
@@ -518,7 +518,7 @@ void TestMultiWordHandleMslPipeline(const Metal::Device& device, Metal::Schedule
     Profile profile{};
     profile.supported_spirv = 0x00010300;
     profile.support_sampled_image_array_nonuniform_indexing = true;
-    std::vector<u32> spirv = Backend::SPIRV::EmitSPIRV(profile, program);
+    std::vector<uint32_t> spirv = Backend::SPIRV::EmitSPIRV(profile, program);
     Require(!spirv.empty(), "SPIR-V emitted for 3-word handle shader");
 
     Metal::ComputePipeline compute_pipeline(device, scheduler, nullptr, program.info,

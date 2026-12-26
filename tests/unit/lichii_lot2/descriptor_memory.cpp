@@ -2,10 +2,11 @@
 #include <array>
 #include <stdexcept>
 #include "../fast_copy/fixture.h"
+#include "yuzu_video_core/address_types.h"
 #include "yuzu_video_core/texture_cache/descriptor_table.h"
 
 struct Descriptor {
-    std::array<u64, 4> words{};
+    std::array<uint64_t, 4> words{};
     bool operator==(const Descriptor&) const = default;
 };
 static_assert(sizeof(Descriptor) == 32);
@@ -26,15 +27,15 @@ void Compare(CopyFixture& fixture, GPUVAddr address) {
 int main() {
     CopyFixture fixture;
     for (size_t i = 0; i < fixture.physical.bytes.size(); ++i)
-        fixture.physical.bytes[i] = static_cast<u8>((i * 17 + i / 4096) & 255U);
+        fixture.physical.bytes[i] = static_cast<uint8_t>((i * 17 + i / 4096) & 255U);
     const auto source = CopyFixture::Source;
-    for (u64 offset : {0ULL, 1ULL, 4064ULL, 4080ULL, 4095ULL, 65520ULL})
+    for (uint64_t offset : {0ULL, 1ULL, 4064ULL, 4080ULL, 4095ULL, 65520ULL})
         Compare(fixture, source + offset);
     // Adjacent GPU pages may map to entirely separate physical pages.
     constexpr GPUVAddr fragmented = 0x6000000;
     fixture.gpu.Map(fragmented, source, 4096, Tegra::PTEKind::INVALID, false);
     fixture.gpu.Map(fragmented + 4096, source + 32768, 4096, Tegra::PTEKind::INVALID, false);
-    for (u64 offset : {0ULL, 4064ULL, 4080ULL, 4095ULL, 4096ULL})
+    for (uint64_t offset : {0ULL, 4064ULL, 4080ULL, 4095ULL, 4096ULL})
         Compare(fixture, fragmented + offset);
     fixture.gpu.MapSparse(0x8000000, 65536);
     Compare(fixture, 0x8000000); // Reserved sparse mapping: descriptors read as zero.
@@ -43,10 +44,10 @@ int main() {
     // A big GPU mapping can cover a fragmented device-memory mapping.
     constexpr DAddr scattered_device = 0x3000000;
     const auto asid = fixture.device.RegisterProcess(&fixture.physical);
-    for (u64 page = 0; page < 16; ++page)
+    for (uint64_t page = 0; page < 16; ++page)
         fixture.device.Map(scattered_device + page * 4096, source + page * 8192, 4096, asid, false);
     fixture.gpu.Map(0xa000000, scattered_device, 65536);
-    for (u64 offset : {0ULL, 4064ULL, 4080ULL, 4096ULL, 8192ULL})
+    for (uint64_t offset : {0ULL, 4064ULL, 4080ULL, 4096ULL, 8192ULL})
         Compare(fixture, 0xa000000 + offset);
     VideoCommon::DescriptorTable<Descriptor> table{fixture.gpu};
     Check(table.Synchronize(source, 0));

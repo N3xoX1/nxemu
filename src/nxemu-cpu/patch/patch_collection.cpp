@@ -97,7 +97,7 @@ void PatchCollection::Relocate(int32_t patch_index, uint64_t load_base, uint8_t 
 #if defined(__APPLE__)
     if (auto* process = m_modules.OperatingSystem().CurrentProcess()) {
         patch.SetAtomicTable(process->GetPageTable().GetNceAtomicTable());
-        u64 starts[2]{}, ends[2]{};
+        uint64_t starts[2]{}, ends[2]{};
         if (g_settings->GetBool(NXCoreSetting::Has36BitAddressSpace) &&
             process->GetPageTable().GetNceWindows(starts, ends, 2) == 2)
             patch.SetLegacy36BitRegion(starts[0] + 0x8000000ULL, ends[0]);

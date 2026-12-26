@@ -7,7 +7,8 @@
 
 #include "yuzu_common/logging/log.h"
 #include "common/scope_exit.h"
-#include "yuzu_common/common_types.h"
+#include <array>
+#include <cstdint>
 #include "core/file_sys/program_metadata.h"
 #include "core/file_sys/vfs/vfs.h"
 #include "core/loader/loader.h"
@@ -132,7 +133,7 @@ LoaderResultStatus ProgramMetadata::Load(VirtualFile file) {
         return LoaderResultStatus::ErrorBadFileAccessHeader;
     }
 
-    aci_kernel_capabilities.resize(aci_header.kac_size / sizeof(u32));
+    aci_kernel_capabilities.resize(aci_header.kac_size / sizeof(uint32_t));
     const uint64_t read_size = aci_header.kac_size;
     const uint64_t read_offset = npdm_header.aci_offset + aci_header.kac_offset;
     if (file->ReadBytes(aci_kernel_capabilities.data(), read_size, read_offset) != read_size) {
@@ -153,7 +154,7 @@ LoaderResultStatus ProgramMetadata::Reload(VirtualFile file) {
 
 /*static*/ ProgramMetadata ProgramMetadata::GetDefault() {
     // Allow use of cores 0~3 and thread priorities 16~63.
-    constexpr u32 default_thread_info_capability = 0x30043F7;
+    constexpr uint32_t default_thread_info_capability = 0x30043F7;
 
     ProgramMetadata result;
 
@@ -167,14 +168,14 @@ LoaderResultStatus ProgramMetadata::Reload(VirtualFile file) {
 }
 
 void ProgramMetadata::LoadManual(bool is_64_bit, ProgramAddressSpaceType address_space,
-                                 s32 main_thread_prio, u32 main_thread_core,
-                                 u32 main_thread_stack_size, uint64_t title_id,
-                                 uint64_t filesystem_permissions, u32 system_resource_size,
+                                 int32_t main_thread_prio, uint32_t main_thread_core,
+                                 uint32_t main_thread_stack_size, uint64_t title_id,
+                                 uint64_t filesystem_permissions, uint32_t system_resource_size,
                                  KernelCapabilityDescriptors capabilities) {
     npdm_header.has_64_bit_instructions.Assign(is_64_bit);
     npdm_header.address_space_type.Assign(address_space);
-    npdm_header.main_thread_priority = static_cast<u8>(main_thread_prio);
-    npdm_header.main_thread_cpu = static_cast<u8>(main_thread_core);
+    npdm_header.main_thread_priority = static_cast<uint8_t>(main_thread_prio);
+    npdm_header.main_thread_cpu = static_cast<uint8_t>(main_thread_core);
     npdm_header.main_stack_size = main_thread_stack_size;
     aci_header.title_id = title_id;
     aci_file_access.permissions = filesystem_permissions;
@@ -190,15 +191,15 @@ ProgramAddressSpaceType ProgramMetadata::GetAddressSpaceType() const {
     return npdm_header.address_space_type;
 }
 
-u8 ProgramMetadata::GetMainThreadPriority() const {
+uint8_t ProgramMetadata::GetMainThreadPriority() const {
     return npdm_header.main_thread_priority;
 }
 
-u8 ProgramMetadata::GetMainThreadCore() const {
+uint8_t ProgramMetadata::GetMainThreadCore() const {
     return npdm_header.main_thread_cpu;
 }
 
-u32 ProgramMetadata::GetMainThreadStackSize() const {
+uint32_t ProgramMetadata::GetMainThreadStackSize() const {
     return npdm_header.main_stack_size;
 }
 
@@ -210,7 +211,7 @@ uint64_t ProgramMetadata::GetFilesystemPermissions() const {
     return aci_file_access.permissions;
 }
 
-u32 ProgramMetadata::GetSystemResourceSize() const {
+uint32_t ProgramMetadata::GetSystemResourceSize() const {
     return npdm_header.system_resource_size;
 }
 
@@ -233,11 +234,11 @@ const char * ProgramMetadata::GetName() const
     return (const char *)npdm_header.application_name.data();
 }
 
-u32 ProgramMetadata::GetMaxSvcId() const
+uint32_t ProgramMetadata::GetMaxSvcId() const
 {
     // Switch 2 programs also call SVCs from 0x80. Kernel capabilities grant SVC ids up to 0xBF.
-    constexpr u32 Switch1MaxSvcId = 0x7F;
-    constexpr u32 Switch2MaxSvcId = 0xBF;
+    constexpr uint32_t Switch1MaxSvcId = 0x7F;
+    constexpr uint32_t Switch2MaxSvcId = 0xBF;
     return switch2_acid ? Switch2MaxSvcId : Switch1MaxSvcId;
 }
 

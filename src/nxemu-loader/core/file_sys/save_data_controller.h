@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 
 #pragma once
+#include <cstdint>
 #include <memory>
 #include "core/file_sys/nca_metadata.h"
 #include "core/file_sys/savedata_factory.h"
@@ -20,8 +21,8 @@ public:
     Result OpenSaveData(FileSys::VirtualDir* out_save_data, SaveDataSpaceId space, const SaveDataAttribute& attribute);
     Result OpenSaveDataSpace(FileSys::VirtualDir* out_save_data_space, SaveDataSpaceId space);
 
-    SaveDataSize ReadSaveDataSize(SaveDataType type, uint64_t title_id, u128 user_id);
-    void WriteSaveDataSize(SaveDataType type, uint64_t title_id, u128 user_id, SaveDataSize new_value);
+    SaveDataSize ReadSaveDataSize(SaveDataType type, uint64_t title_id, FileSys::UserId user_id);
+    void WriteSaveDataSize(SaveDataType type, uint64_t title_id, FileSys::UserId user_id, SaveDataSize new_value);
     void SetAutoCreate(bool state);
 
 private:

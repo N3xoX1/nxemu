@@ -5,7 +5,8 @@
 
 #include "common/quaternion.h"
 #include "common/vector_math.h"
-#include "yuzu_common/common_types.h"
+#include <array>
+#include <cstdint>
 #include <nxemu-module-spec/input.h>
 
 class MotionInput
@@ -33,22 +34,22 @@ public:
     MotionInput(MotionInput &&) = default;
     MotionInput & operator=(MotionInput &&) = default;
 
-    void SetPID(f32 new_kp, f32 new_ki, f32 new_kd);
+    void SetPID(float new_kp, float new_ki, float new_kd);
     void SetAcceleration(const vec3f_t & acceleration);
     void SetGyroscope(const vec3f_t & gyroscope);
-    void SetQuaternion(const Common::Quaternion<f32> & quaternion);
+    void SetQuaternion(const Common::Quaternion<float> & quaternion);
     void SetEulerAngles(const vec3f_t & euler_angles);
     void SetGyroBias(const vec3f_t & bias);
-    void SetGyroThreshold(f32 threshold);
+    void SetGyroThreshold(float threshold);
 
-    void SetUserGyroThreshold(f32 threshold);
+    void SetUserGyroThreshold(float threshold);
 
     void EnableReset(bool reset);
     void ResetRotations();
     void ResetQuaternion();
 
-    void UpdateRotation(u64 elapsed_time);
-    void UpdateOrientation(u64 elapsed_time);
+    void UpdateRotation(uint64_t elapsed_time);
+    void UpdateOrientation(uint64_t elapsed_time);
 
     void Calibrate();
 
@@ -57,11 +58,11 @@ public:
     [[nodiscard]] vec3f_t GetGyroscope() const;
     [[nodiscard]] vec3f_t GetGyroBias() const;
     [[nodiscard]] vec3f_t GetRotations() const;
-    [[nodiscard]] Common::Quaternion<f32> GetQuaternion() const;
+    [[nodiscard]] Common::Quaternion<float> GetQuaternion() const;
     [[nodiscard]] vec3f_t GetEulerAngles() const;
 
-    [[nodiscard]] bool IsMoving(f32 sensitivity) const;
-    [[nodiscard]] bool IsCalibrated(f32 sensitivity) const;
+    [[nodiscard]] bool IsMoving(float sensitivity) const;
+    [[nodiscard]] bool IsCalibrated(float sensitivity) const;
 
 private:
     void StopCalibration();
@@ -69,25 +70,25 @@ private:
     void SetOrientationFromAccelerometer();
 
     // PID constants
-    f32 m_kp;
-    f32 m_ki;
-    f32 m_kd;
+    float m_kp;
+    float m_ki;
+    float m_kd;
 
     // PID errors
     Common::Vec3f m_realError;
     Common::Vec3f m_integralError;
     Common::Vec3f m_derivativeError;
 
-    Common::Quaternion<f32> m_quat;
+    Common::Quaternion<float> m_quat;
     vec3f_t m_rotations;
     // G
     vec3f_t m_accel;
     // Full rotations per second
     vec3f_t m_gyro;
     vec3f_t m_gyroBias;
-    f32 m_gyroThreshold = 0.0f;
-    f32 m_userGyroThreshold = 0.0f;
-    u32 m_resetCounter = 0;
+    float m_gyroThreshold = 0.0f;
+    float m_userGyroThreshold = 0.0f;
+    uint32_t m_resetCounter = 0;
     bool m_resetEnabled = true;
     bool m_onlyAccelerometer = true;
     bool m_calibrationMode = false;

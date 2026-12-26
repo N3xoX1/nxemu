@@ -2,11 +2,11 @@
 
 #pragma once
 
-#include "yuzu_common/common_types.h"
+#include <cstdint>
 
 namespace Core::NCE {
 
 // True when the word is an allocated A64 instruction.
-bool IsA64Instruction(u32 instruction);
+bool IsA64Instruction(uint32_t instruction);
 
 } // namespace Core::NCE

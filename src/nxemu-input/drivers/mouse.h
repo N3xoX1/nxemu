@@ -28,15 +28,15 @@ public:
 
     void Move(int x, int y, int center_x, int center_y);
 
-    void MouseMove(f32 touch_x, f32 touch_y);
+    void MouseMove(float touch_x, float touch_y);
 
-    void TouchMove(f32 touch_x, f32 touch_y);
+    void TouchMove(float touch_x, float touch_y);
 
     void PressButton(int x, int y, HostMouseButton button);
 
     void PressMouseButton(HostMouseButton button);
 
-    void PressTouchButton(f32 touch_x, f32 touch_y, HostMouseButton button);
+    void PressTouchButton(float touch_x, float touch_y, HostMouseButton button);
 
     void ReleaseButton(HostMouseButton button);
 

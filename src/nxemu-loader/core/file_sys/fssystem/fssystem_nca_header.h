@@ -4,7 +4,8 @@
 #pragma once
 
 #include "yuzu_common/common_funcs.h"
-#include "yuzu_common/common_types.h"
+#include <array>
+#include <cstdint>
 #include "common/literals.h"
 
 #include "core/file_sys/errors.h"
@@ -16,7 +17,7 @@ using namespace Common::Literals;
 
 struct Hash {
     static constexpr std::size_t Size = 256 / 8;
-    std::array<u8, Size> value;
+    std::array<uint8_t, Size> value;
 };
 static_assert(sizeof(Hash) == Hash::Size);
 static_assert(std::is_trivial_v<Hash>);
@@ -24,7 +25,7 @@ static_assert(std::is_trivial_v<Hash>);
 using NcaDigest = Hash;
 
 struct NcaHeader {
-    enum class ContentType : u8 {
+    enum class ContentType : uint8_t {
         Program = 0,
         Meta = 1,
         Control = 2,
@@ -36,7 +37,7 @@ struct NcaHeader {
         End = PublicData,
     };
 
-    enum class DistributionType : u8 {
+    enum class DistributionType : uint8_t {
         Download = 0,
         GameCard = 1,
 
@@ -44,7 +45,7 @@ struct NcaHeader {
         End = GameCard,
     };
 
-    enum class EncryptionType : u8 {
+    enum class EncryptionType : uint8_t {
         Auto = 0,
         None = 1,
     };
@@ -60,24 +61,24 @@ struct NcaHeader {
     };
 
     struct FsInfo {
-        u32 start_sector;
-        u32 end_sector;
-        u32 hash_sectors;
-        u32 reserved;
+        uint32_t start_sector;
+        uint32_t end_sector;
+        uint32_t hash_sectors;
+        uint32_t reserved;
     };
     static_assert(sizeof(FsInfo) == 0x10);
     static_assert(std::is_trivial_v<FsInfo>);
 
-    static constexpr u32 Magic0 = Common::MakeMagic('N', 'C', 'A', '0');
-    static constexpr u32 Magic1 = Common::MakeMagic('N', 'C', 'A', '1');
-    static constexpr u32 Magic2 = Common::MakeMagic('N', 'C', 'A', '2');
-    static constexpr u32 Magic3 = Common::MakeMagic('N', 'C', 'A', '3');
-    static constexpr u32 MagicDecrypted = Common::MakeMagic('D', 'N', 'C', 'A');
+    static constexpr uint32_t Magic0 = Common::MakeMagic('N', 'C', 'A', '0');
+    static constexpr uint32_t Magic1 = Common::MakeMagic('N', 'C', 'A', '1');
+    static constexpr uint32_t Magic2 = Common::MakeMagic('N', 'C', 'A', '2');
+    static constexpr uint32_t Magic3 = Common::MakeMagic('N', 'C', 'A', '3');
+    static constexpr uint32_t MagicDecrypted = Common::MakeMagic('D', 'N', 'C', 'A');
 
-    static constexpr u32 Magic = Magic3;
+    static constexpr uint32_t Magic = Magic3;
 
     static constexpr std::size_t Size = 1_KiB;
-    static constexpr s32 FsCountMax = 4;
+    static constexpr int32_t FsCountMax = 4;
     static constexpr std::size_t HeaderSignCount = 2;
     static constexpr std::size_t HeaderSignSize = 0x100;
     static constexpr std::size_t EncryptedKeyAreaSize = 0x100;
@@ -90,35 +91,35 @@ struct NcaHeader {
     static_assert(SectorSize == (1 << SectorShift));
 
     // Data members.
-    std::array<u8, HeaderSignSize> header_sign_1;
-    std::array<u8, HeaderSignSize> header_sign_2;
-    u32 magic;
+    std::array<uint8_t, HeaderSignSize> header_sign_1;
+    std::array<uint8_t, HeaderSignSize> header_sign_2;
+    uint32_t magic;
     DistributionType distribution_type;
     ContentType content_type;
-    u8 key_generation;
-    u8 key_index;
+    uint8_t key_generation;
+    uint8_t key_index;
     uint64_t content_size;
     uint64_t program_id;
-    u32 content_index;
-    u32 sdk_addon_version;
-    u8 key_generation_2;
-    u8 header1_signature_key_generation;
-    std::array<u8, 2> reserved_222;
-    std::array<u32, 3> reserved_224;
-    std::array<u8, RightsIdSize> rights_id;
+    uint32_t content_index;
+    uint32_t sdk_addon_version;
+    uint8_t key_generation_2;
+    uint8_t header1_signature_key_generation;
+    std::array<uint8_t, 2> reserved_222;
+    std::array<uint32_t, 3> reserved_224;
+    std::array<uint8_t, RightsIdSize> rights_id;
     std::array<FsInfo, FsCountMax> fs_info;
     std::array<Hash, FsCountMax> fs_header_hash;
-    std::array<u8, EncryptedKeyAreaSize> encrypted_key_area;
+    std::array<uint8_t, EncryptedKeyAreaSize> encrypted_key_area;
 
-    static constexpr uint64_t SectorToByte(u32 sector) {
+    static constexpr uint64_t SectorToByte(uint32_t sector) {
         return static_cast<uint64_t>(sector) << SectorShift;
     }
 
-    static constexpr u32 ByteToSector(uint64_t byte) {
-        return static_cast<u32>(byte >> SectorShift);
+    static constexpr uint32_t ByteToSector(uint64_t byte) {
+        return static_cast<uint32_t>(byte >> SectorShift);
     }
 
-    u8 GetProperKeyGeneration() const;
+    uint8_t GetProperKeyGeneration() const;
 };
 static_assert(sizeof(NcaHeader) == NcaHeader::Size);
 static_assert(std::is_trivial_v<NcaHeader>);
@@ -127,7 +128,7 @@ struct NcaBucketInfo {
     static constexpr size_t HeaderSize = 0x10;
     Int64 offset;
     Int64 size;
-    std::array<u8, HeaderSize> header;
+    std::array<uint8_t, HeaderSize> header;
 };
 static_assert(std::is_trivial_v<NcaBucketInfo>);
 
@@ -137,10 +138,10 @@ struct NcaPatchInfo {
 
     Int64 indirect_offset;
     Int64 indirect_size;
-    std::array<u8, NcaBucketInfo::HeaderSize> indirect_header;
+    std::array<uint8_t, NcaBucketInfo::HeaderSize> indirect_header;
     Int64 aes_ctr_ex_offset;
     Int64 aes_ctr_ex_size;
-    std::array<u8, NcaBucketInfo::HeaderSize> aes_ctr_ex_header;
+    std::array<uint8_t, NcaBucketInfo::HeaderSize> aes_ctr_ex_header;
 
     bool HasIndirectTable() const;
     bool HasAesCtrExTable() const;
@@ -150,8 +151,8 @@ static_assert(std::is_trivial_v<NcaPatchInfo>);
 union NcaAesCtrUpperIv {
     uint64_t value;
     struct {
-        u32 generation;
-        u32 secure_value;
+        uint32_t generation;
+        uint32_t secure_value;
     } part;
 };
 static_assert(std::is_trivial_v<NcaAesCtrUpperIv>);
@@ -159,15 +160,15 @@ static_assert(std::is_trivial_v<NcaAesCtrUpperIv>);
 struct NcaSparseInfo {
     NcaBucketInfo bucket;
     Int64 physical_offset;
-    u16 generation;
-    std::array<u8, 6> reserved;
+    uint16_t generation;
+    std::array<uint8_t, 6> reserved;
 
-    s64 GetPhysicalSize() const {
+    int64_t GetPhysicalSize() const {
         return this->bucket.offset + this->bucket.size;
     }
 
-    u32 GetGeneration() const {
-        return static_cast<u32>(this->generation) << 16;
+    uint32_t GetGeneration() const {
+        return static_cast<uint32_t>(this->generation) << 16;
     }
 
     const NcaAesCtrUpperIv MakeAesCtrUpperIv(NcaAesCtrUpperIv upper_iv) const {
@@ -180,7 +181,7 @@ static_assert(std::is_trivial_v<NcaSparseInfo>);
 
 struct NcaCompressionInfo {
     NcaBucketInfo bucket;
-    std::array<u8, 8> resreved;
+    std::array<uint8_t, 8> resreved;
 };
 static_assert(std::is_trivial_v<NcaCompressionInfo>);
 
@@ -201,12 +202,12 @@ struct NcaFsHeader {
     };
     static_assert(std::is_trivial_v<Region>);
 
-    enum class FsType : u8 {
+    enum class FsType : uint8_t {
         RomFs = 0,
         PartitionFs = 1,
     };
 
-    enum class EncryptionType : u8 {
+    enum class EncryptionType : uint8_t {
         Auto = 0,
         None = 1,
         AesXts = 2,
@@ -216,7 +217,7 @@ struct NcaFsHeader {
         AesCtrExSkipLayerHash = 6,
     };
 
-    enum class HashType : u8 {
+    enum class HashType : uint8_t {
         Auto = 0,
         None = 1,
         HierarchicalSha256Hash = 2,
@@ -226,7 +227,7 @@ struct NcaFsHeader {
         HierarchicalIntegritySha3Hash = 6,
     };
 
-    enum class MetaDataHashType : u8 {
+    enum class MetaDataHashType : uint8_t {
         None = 0,
         HierarchicalIntegrity = 1,
     };
@@ -237,8 +238,8 @@ struct NcaFsHeader {
             static const size_t MasterHashOffset;
 
             Hash fs_data_master_hash;
-            s32 hash_block_size;
-            s32 hash_layer_count;
+            int32_t hash_block_size;
+            int32_t hash_layer_count;
             std::array<Region, HashLayerCountMax> hash_layer_region;
         } hierarchical_sha256_data;
         static_assert(std::is_trivial_v<HierarchicalSha256Data>);
@@ -246,19 +247,19 @@ struct NcaFsHeader {
         struct IntegrityMetaInfo {
             static const size_t MasterHashOffset;
 
-            u32 magic;
-            u32 version;
-            u32 master_hash_size;
+            uint32_t magic;
+            uint32_t version;
+            uint32_t master_hash_size;
 
             struct LevelHashInfo {
-                u32 max_layers;
+                uint32_t max_layers;
 
                 struct HierarchicalIntegrityVerificationLevelInformation {
                     static constexpr size_t IntegrityMaxLayerCount = 7;
                     Int64 offset;
                     Int64 size;
-                    s32 block_order;
-                    std::array<u8, 4> reserved;
+                    int32_t block_order;
+                    std::array<uint8_t, 4> reserved;
                 };
                 std::array<
                     HierarchicalIntegrityVerificationLevelInformation,
@@ -267,7 +268,7 @@ struct NcaFsHeader {
 
                 struct SignatureSalt {
                     static constexpr size_t Size = 0x20;
-                    std::array<u8, Size> value;
+                    std::array<uint8_t, Size> value;
                 };
                 SignatureSalt seed;
             } level_hash_info;
@@ -276,29 +277,29 @@ struct NcaFsHeader {
         } integrity_meta_info;
         static_assert(std::is_trivial_v<IntegrityMetaInfo>);
 
-        std::array<u8, NcaPatchInfo::Offset - HashDataOffset> padding;
+        std::array<uint8_t, NcaPatchInfo::Offset - HashDataOffset> padding;
     };
 
-    u16 version;
+    uint16_t version;
     FsType fs_type;
     HashType hash_type;
     EncryptionType encryption_type;
     MetaDataHashType meta_data_hash_type;
-    std::array<u8, 2> reserved;
+    std::array<uint8_t, 2> reserved;
     HashData hash_data;
     NcaPatchInfo patch_info;
     NcaAesCtrUpperIv aes_ctr_upper_iv;
     NcaSparseInfo sparse_info;
     NcaCompressionInfo compression_info;
     NcaMetaDataHashDataInfo meta_data_hash_data_info;
-    std::array<u8, 0x30> pad;
+    std::array<uint8_t, 0x30> pad;
 
     bool IsSkipLayerHashEncryption() const {
         return this->encryption_type == EncryptionType::AesCtrSkipLayerHash ||
                this->encryption_type == EncryptionType::AesCtrExSkipLayerHash;
     }
 
-    Result GetHashTargetOffset(s64* out) const {
+    Result GetHashTargetOffset(int64_t* out) const {
         switch (this->hash_type) {
         case HashType::HierarchicalIntegrityHash:
         case HashType::HierarchicalIntegritySha3Hash:
@@ -329,11 +330,11 @@ inline constexpr const size_t NcaFsHeader::HashData::IntegrityMetaInfo::MasterHa
     offsetof(NcaFsHeader, hash_data.integrity_meta_info.master_hash);
 
 struct NcaMetaDataHashData {
-    s64 layer_info_offset;
+    int64_t layer_info_offset;
     NcaFsHeader::HashData::IntegrityMetaInfo integrity_meta_info;
 };
 static_assert(sizeof(NcaMetaDataHashData) ==
-              sizeof(NcaFsHeader::HashData::IntegrityMetaInfo) + sizeof(s64));
+              sizeof(NcaFsHeader::HashData::IntegrityMetaInfo) + sizeof(int64_t));
 static_assert(std::is_trivial_v<NcaMetaDataHashData>);
 
 } // namespace FileSys

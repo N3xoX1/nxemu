@@ -37,14 +37,14 @@
 
 namespace Common::Compression {
 
-bool IsZBIC(std::span<const u8> src) {
-    if (src.size() < sizeof(u32)) {
+bool IsZBIC(std::span<const uint8_t> src) {
+    if (src.size() < sizeof(uint32_t)) {
         return false;
     }
     return src[0] == 'Z' && src[1] == 'B' && src[2] == 'I' && src[3] == 'C';
 }
 
-bool DecompressDataZBIC(std::span<u8> dst, std::span<const u8> src) {
+bool DecompressDataZBIC(std::span<uint8_t> dst, std::span<const uint8_t> src) {
     if (!IsZBIC(src)) {
         return false;
     }

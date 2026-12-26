@@ -11,15 +11,17 @@
 
 #include "dynarmic/ir/atomic_op.h"
 #include "nce/visitor_base.h"
-#include "yuzu_common/common_types.h"
+#include "nce/vector_register.h"
+#include <array>
+#include <cstdint>
 #include <nxemu-module-spec/cpu.h>
 
 namespace Core {
 
 class InterpreterVisitor final : public VisitorBase {
 public:
-    explicit InterpreterVisitor(IMemory& memory, std::span<u64, 31> regs,
-                                std::span<u128, 32> fpsimd_regs, u64& sp, const u64& pc)
+    explicit InterpreterVisitor(IMemory& memory, std::span<uint64_t, 31> regs,
+                                std::span<VectorRegister, 32> fpsimd_regs, uint64_t& sp, const uint64_t& pc)
         : m_memory(memory), m_regs(regs), m_fpsimd_regs(fpsimd_regs), m_sp(sp), m_pc(pc) {}
     ~InterpreterVisitor() override = default;
 
@@ -29,16 +31,16 @@ public:
         Prefetch,
     };
 
-    u128 GetVec(Vec v);
-    u64 GetReg(Reg r);
-    u64 GetSp();
-    u64 GetPc();
+    VectorRegister GetVec(Vec v);
+    uint64_t GetReg(Reg r);
+    uint64_t GetSp();
+    uint64_t GetPc();
 
-    void SetVec(Vec v, u128 value);
-    void SetReg(Reg r, u64 value);
-    void SetSp(u64 value);
+    void SetVec(Vec v, VectorRegister value);
+    void SetReg(Reg r, uint64_t value);
+    void SetSp(uint64_t value);
 
-    u64 ExtendReg(size_t bitsize, Reg reg, Imm<3> option, u8 shift);
+    uint64_t ExtendReg(size_t bitsize, Reg reg, Imm<3> option, uint8_t shift);
 
     // SIMD structure transfers can fault on host pages shared by guest pages.
     bool StructureMultiple(bool load, bool Q, bool wback, Reg Rm, Imm<4> opcode, Imm<2> size,
@@ -140,14 +142,14 @@ public:
                         Reg Rn, Vec Vt) override;
 
     // Loads and stores - Load/Store register (immediate)
-    bool RegisterImmediate(bool wback, bool postindex, size_t scale, u64 offset, Imm<2> size,
+    bool RegisterImmediate(bool wback, bool postindex, size_t scale, uint64_t offset, Imm<2> size,
                            Imm<2> opc, Reg Rn, Reg Rt);
     bool STRx_LDRx_imm_1(Imm<2> size, Imm<2> opc, Imm<9> imm9, bool not_postindex, Reg Rn,
                          Reg Rt) override;
     bool STRx_LDRx_imm_2(Imm<2> size, Imm<2> opc, Imm<12> imm12, Reg Rn, Reg Rt) override;
     bool STURx_LDURx(Imm<2> size, Imm<2> opc, Imm<9> imm9, Reg Rn, Reg Rt) override;
 
-    bool SIMDImmediate(bool wback, bool postindex, size_t scale, u64 offset, MemOp memop, Reg Rn,
+    bool SIMDImmediate(bool wback, bool postindex, size_t scale, uint64_t offset, MemOp memop, Reg Rn,
                        Vec Vt);
     bool STR_imm_fpsimd_1(Imm<2> size, Imm<1> opc_1, Imm<9> imm9, bool not_postindex, Reg Rn,
                           Vec Vt) override;
@@ -159,14 +161,14 @@ public:
     bool LDUR_fpsimd(Imm<2> size, Imm<1> opc_1, Imm<9> imm9, Reg Rn, Vec Vt) override;
 
     // Loads and stores - Load/Store register (register offset)
-    bool RegisterOffset(size_t scale, u8 shift, Imm<2> size, Imm<1> opc_1, Imm<1> opc_0, Reg Rm,
+    bool RegisterOffset(size_t scale, uint8_t shift, Imm<2> size, Imm<1> opc_1, Imm<1> opc_0, Reg Rm,
                         Imm<3> option, Reg Rn, Reg Rt);
     bool STRx_reg(Imm<2> size, Imm<1> opc_1, Reg Rm, Imm<3> option, bool S, Reg Rn,
                   Reg Rt) override;
     bool LDRx_reg(Imm<2> size, Imm<1> opc_1, Reg Rm, Imm<3> option, bool S, Reg Rn,
                   Reg Rt) override;
 
-    bool SIMDOffset(size_t scale, u8 shift, Imm<1> opc_0, Reg Rm, Imm<3> option, Reg Rn, Vec Vt);
+    bool SIMDOffset(size_t scale, uint8_t shift, Imm<1> opc_0, Reg Rm, Imm<3> option, Reg Rn, Vec Vt);
     bool STR_reg_fpsimd(Imm<2> size, Imm<1> opc_1, Reg Rm, Imm<3> option, bool S, Reg Rn,
                         Vec Vt) override;
     bool LDR_reg_fpsimd(Imm<2> size, Imm<1> opc_1, Reg Rm, Imm<3> option, bool S, Reg Rn,
@@ -174,16 +176,16 @@ public:
 
 private:
     IMemory& m_memory;
-    std::span<u64, 31> m_regs;
-    std::span<u128, 32> m_fpsimd_regs;
-    u64& m_sp;
-    const u64& m_pc;
+    std::span<uint64_t, 31> m_regs;
+    std::span<VectorRegister, 32> m_fpsimd_regs;
+    uint64_t& m_sp;
+    const uint64_t& m_pc;
 };
 
 #if defined(__APPLE__)
-std::optional<u64> MatchAndExecuteOneInstruction(IMemory& memory, __darwin_mcontext64* context);
+std::optional<uint64_t> MatchAndExecuteOneInstruction(IMemory& memory, __darwin_mcontext64* context);
 #else
-std::optional<u64> MatchAndExecuteOneInstruction(IMemory& memory, mcontext_t* context,
+std::optional<uint64_t> MatchAndExecuteOneInstruction(IMemory& memory, mcontext_t* context,
                                                  fpsimd_context* fpsimd_context);
 #endif
 

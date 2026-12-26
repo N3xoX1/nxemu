@@ -379,7 +379,7 @@ AppLoader_DeconstructedRomDirectory::LoadResult AppLoader_DeconstructedRomDirect
 
         const bool should_pass_arguments = std::strcmp(module, "rtld") == 0;
         const int32_t patch_index = patch_ctx ? patch_ctx->GetLastIndex() : -1;
-        const std::optional<VAddr> tentative_next_load_addr = AppLoader_NSO::LoadModule(loader, systemModules, *module_file, code_size, should_pass_arguments, false, pm, patch_ctx.Get(), patch_index, is_application, is_64bit_program, &zstd_plans[i], &nvn_functions[i]);
+        const std::optional<uint64_t> tentative_next_load_addr = AppLoader_NSO::LoadModule(loader, systemModules, *module_file, code_size, should_pass_arguments, false, pm, patch_ctx.Get(), patch_index, is_application, is_64bit_program, &zstd_plans[i], &nvn_functions[i]);
         if (!tentative_next_load_addr)
         {
             return {LoaderResultStatus::ErrorLoadingNSO, {}};
@@ -409,7 +409,7 @@ AppLoader_DeconstructedRomDirectory::LoadResult AppLoader_DeconstructedRomDirect
 
     // Load NSO modules
     modules.clear();
-    VAddr next_load_addr{base_address};
+    uint64_t next_load_addr{base_address};
     for (size_t i = 0; i < static_modules.size(); i++)
     {
         if (loader.PrepareRomCancelled())
@@ -423,10 +423,10 @@ AppLoader_DeconstructedRomDirectory::LoadResult AppLoader_DeconstructedRomDirect
             continue;
         }
 
-        const VAddr load_addr{next_load_addr};
+        const uint64_t load_addr{next_load_addr};
         const bool should_pass_arguments = std::strcmp(module, "rtld") == 0;
         const int32_t patch_index = patch_ctx ? patch_ctx->GetIndex((uint32_t)i) : -1;
-        const std::optional<VAddr> tentative_next_load_addr = AppLoader_NSO::LoadModule(loader, systemModules, *module_file, load_addr, should_pass_arguments, true, pm, patch_ctx.Get(), patch_index, is_application, is_64bit_program, &zstd_plans[i], &nvn_functions[i]);
+        const std::optional<uint64_t> tentative_next_load_addr = AppLoader_NSO::LoadModule(loader, systemModules, *module_file, load_addr, should_pass_arguments, true, pm, patch_ctx.Get(), patch_index, is_application, is_64bit_program, &zstd_plans[i], &nvn_functions[i]);
         if (!tentative_next_load_addr)
         {
             return {LoaderResultStatus::ErrorLoadingNSO, {}};
@@ -438,7 +438,7 @@ AppLoader_DeconstructedRomDirectory::LoadResult AppLoader_DeconstructedRomDirect
             NSOHeader main_header{};
             if (module_file->ReadObject(&main_header) == sizeof(main_header))
             {
-                const VAddr main_address = load_addr +
+                const uint64_t main_address = load_addr +
                     (patch_ctx && patch_index >= 0 ? patch_ctx->GetPreTextSize(patch_index) : 0);
                 loader.SetCheatTarget(metadata.GetTitleID(), processID, main_header.build_id,
                                       main_address, next_load_addr - main_address);

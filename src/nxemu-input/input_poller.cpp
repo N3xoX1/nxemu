@@ -6,7 +6,7 @@
 #include <vector>
 
 #include "device_interface.h"
-#include "yuzu_common/common_types.h"
+#include <cstdint>
 
 #include "input_engine.h"
 #include "input_poller.h"
@@ -115,7 +115,7 @@ struct InputFromButton
 struct InputFromHatButton
 {
     int hat;
-    u8 direction;
+    uint8_t direction;
     bool last_value{};
 
     std::vector<EngineInput> Inputs() const
@@ -144,7 +144,7 @@ struct InputFromStick
     AnalogProperties properties_x;
     AnalogProperties properties_y;
     bool invert_axis_y;
-    std::pair<f32, f32> last_axes{};
+    std::pair<float, float> last_axes{};
 
     std::vector<EngineInput> Inputs() const
     {
@@ -176,7 +176,7 @@ struct InputFromTouch
     int axis_y;
     AnalogProperties properties_x;
     AnalogProperties properties_y;
-    std::tuple<f32, f32, bool> last_touch{};
+    std::tuple<float, float, bool> last_touch{};
 
     std::vector<EngineInput> Inputs() const
     {
@@ -203,7 +203,7 @@ struct InputFromTrigger
     int button;
     int axis;
     AnalogProperties properties;
-    std::pair<f32, bool> last_trigger{};
+    std::pair<float, bool> last_trigger{};
 
     std::vector<EngineInput> Inputs() const
     {
@@ -228,7 +228,7 @@ struct InputFromAnalog
 {
     int axis;
     AnalogProperties properties;
-    f32 last_value{};
+    float last_value{};
 
     std::vector<EngineInput> Inputs() const
     {
@@ -274,7 +274,7 @@ struct InputFromBattery
 
 struct InputFromColor
 {
-    u32 last_body{};
+    uint32_t last_body{};
 
     std::vector<EngineInput> Inputs() const
     {
@@ -341,7 +341,7 @@ struct InputFromAxisMotion
     AnalogProperties properties_x;
     AnalogProperties properties_y;
     AnalogProperties properties_z;
-    std::tuple<f32, f32, f32> last_axes{};
+    std::tuple<float, float, float> last_axes{};
 
     std::vector<EngineInput> Inputs() const
     {
@@ -460,12 +460,12 @@ public:
         return m_inputEngine->StopNfcPolling(m_identifier);
     }
 
-    InputNfcState ReadAmiiboData(std::vector<u8> & out_data) override
+    InputNfcState ReadAmiiboData(std::vector<uint8_t> & out_data) override
     {
         return m_inputEngine->ReadAmiiboData(m_identifier, out_data);
     }
 
-    InputNfcState WriteNfcData(const std::vector<u8> & data) override
+    InputNfcState WriteNfcData(const std::vector<uint8_t> & data) override
     {
         return m_inputEngine->WriteNfcData(m_identifier, data);
     }
@@ -522,7 +522,7 @@ std::unique_ptr<InputDevice> InputFactory::CreateHatButtonDevice(const Common::P
     const PadIdentifier identifier = ParsePadIdentifier(params);
 
     const int button_id = params.Get("hat", 0);
-    const u8 direction = m_inputEngine->GetHatButtonId(params.Get("direction", ""));
+    const uint8_t direction = m_inputEngine->GetHatButtonId(params.Get("direction", ""));
 
     m_inputEngine->PreSetController(identifier);
     m_inputEngine->PreSetHatButton(identifier, button_id);

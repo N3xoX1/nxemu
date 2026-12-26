@@ -9,6 +9,7 @@
 #include <utility>
 #include <vector>
 
+#include "yuzu_video_core/address_types.h"
 #include "yuzu_video_core/rare_readbacks.h"
 
 namespace {
@@ -17,8 +18,8 @@ using VideoCommon::RareReadbacks::CollectRare;
 using VideoCommon::RareReadbacks::Ranges;
 using VideoCommon::RareReadbacks::TickFrame;
 
-constexpr u64 KiB = 1024;
-constexpr u64 MiB = 1024 * KiB;
+constexpr uint64_t KiB = 1024;
+constexpr uint64_t MiB = 1024 * KiB;
 
 unsigned checks{};
 
@@ -30,11 +31,11 @@ void Check(bool ok, const char* what) {
 }
 
 struct Result {
-    u64 bytes;
+    uint64_t bytes;
     Ranges rare;
 };
 
-Result Collect(std::vector<std::pair<DAddr, u64>> ranges) {
+Result Collect(std::vector<std::pair<DAddr, uint64_t>> ranges) {
     Result result{};
     result.bytes = CollectRare({ranges.data(), ranges.size()}, result.rare);
     return result;
@@ -76,7 +77,7 @@ void MixedBatch() {
     Frames(1);
     const Result mixed = Collect({{big, 16 * MiB}, {small, 4 * KiB}});
     Check(mixed.bytes == 4 * KiB, "only the new range counts");
-    Check(mixed.rare.size() == 1 && mixed.rare[0] == std::pair<DAddr, u64>{small, 4 * KiB},
+    Check(mixed.rare.size() == 1 && mixed.rare[0] == std::pair<DAddr, uint64_t>{small, 4 * KiB},
           "only the new range is returned");
 }
 

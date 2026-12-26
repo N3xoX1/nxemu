@@ -4,6 +4,7 @@
 #pragma once
 
 #include "yuzu_common/wall_clock.h"
+#include <cstdint>
 
 namespace Common::Arm64 {
 
@@ -17,15 +18,15 @@ public:
 
     std::chrono::milliseconds GetTimeMS() const override;
 
-    s64 GetCNTPCT() const override;
+    int64_t GetCNTPCT() const override;
 
-    s64 GetGPUTick() const override;
+    int64_t GetGPUTick() const override;
 
-    s64 GetUptime() const override;
+    int64_t GetUptime() const override;
 
     bool IsNative() const override;
 
-    static s64 GetHostCNTFRQ();
+    static int64_t GetHostCNTFRQ();
 
 public:
     using FactorType = unsigned __int128;

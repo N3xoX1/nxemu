@@ -8,6 +8,7 @@
 #include "core/file_sys/fssystem/fs_i_storage.h"
 #include "core/file_sys/fssystem/fssystem_alignment_matching_storage_impl.h"
 #include "core/file_sys/fssystem/fssystem_pooled_buffer.h"
+#include <cstdint>
 
 namespace FileSys {
 
@@ -27,12 +28,12 @@ public:
 
 private:
     VirtualFile m_base_storage;
-    s64 m_base_storage_size;
+    int64_t m_base_storage_size;
 
 public:
     explicit AlignmentMatchingStorage(VirtualFile bs) : m_base_storage(std::move(bs)) {}
 
-    virtual size_t Read(u8* buffer, size_t size, size_t offset) const override {
+    virtual size_t Read(uint8_t* buffer, size_t size, size_t offset) const override {
         // Allocate a work buffer on stack.
         alignas(DataAlignMax) std::array<char, DataAlign> work_buf;
 
@@ -44,14 +45,14 @@ public:
         // Validate arguments.
         ASSERT(buffer != nullptr);
 
-        s64 bs_size = this->GetSize();
+        int64_t bs_size = this->GetSize();
         ASSERT(R_SUCCEEDED(IStorage::CheckAccessRange(offset, size, bs_size)));
 
         return AlignmentMatchingStorageImpl::Read(m_base_storage, work_buf.data(), work_buf.size(),
                                                   DataAlign, BufferAlign, offset, buffer, size);
     }
 
-    virtual size_t Write(const u8* buffer, size_t size, size_t offset) override {
+    virtual size_t Write(const uint8_t* buffer, size_t size, size_t offset) override {
         // Allocate a work buffer on stack.
         alignas(DataAlignMax) std::array<char, DataAlign> work_buf;
 
@@ -63,7 +64,7 @@ public:
         // Validate arguments.
         ASSERT(buffer != nullptr);
 
-        s64 bs_size = this->GetSize();
+        int64_t bs_size = this->GetSize();
         ASSERT(R_SUCCEEDED(IStorage::CheckAccessRange(offset, size, bs_size)));
 
         return AlignmentMatchingStorageImpl::Write(m_base_storage, work_buf.data(), work_buf.size(),
@@ -87,7 +88,7 @@ public:
 
 private:
     VirtualFile m_base_storage;
-    s64 m_base_storage_size;
+    int64_t m_base_storage_size;
     size_t m_data_align;
 
 public:
@@ -96,7 +97,7 @@ public:
         ASSERT(Common::IsPowerOfTwo(da));
     }
 
-    virtual size_t Read(u8* buffer, size_t size, size_t offset) const override {
+    virtual size_t Read(uint8_t* buffer, size_t size, size_t offset) const override {
         // Succeed if zero size.
         if (size == 0) {
             return size;
@@ -105,7 +106,7 @@ public:
         // Validate arguments.
         ASSERT(buffer != nullptr);
 
-        s64 bs_size = this->GetSize();
+        int64_t bs_size = this->GetSize();
         ASSERT(R_SUCCEEDED(IStorage::CheckAccessRange(offset, size, bs_size)));
 
         // Allocate a pooled buffer.
@@ -117,7 +118,7 @@ public:
                                                   BufferAlign, offset, buffer, size);
     }
 
-    virtual size_t Write(const u8* buffer, size_t size, size_t offset) override {
+    virtual size_t Write(const uint8_t* buffer, size_t size, size_t offset) override {
         // Succeed if zero size.
         if (size == 0) {
             return size;
@@ -126,7 +127,7 @@ public:
         // Validate arguments.
         ASSERT(buffer != nullptr);
 
-        s64 bs_size = this->GetSize();
+        int64_t bs_size = this->GetSize();
         ASSERT(R_SUCCEEDED(IStorage::CheckAccessRange(offset, size, bs_size)));
 
         // Allocate a pooled buffer.

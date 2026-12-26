@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
+#include "yuzu_video_core/address_types.h"
 #include "yuzu_video_core/texture_cache/hash.h"
 #include "yuzu_video_core/slot_vector.h"
 #include "yuzu_video_core/texture_cache/image_base.h"
@@ -21,7 +22,7 @@ void Check(bool ok, const char *text) {
   if (!ok)
     throw std::runtime_error(text);
 }
-constexpr u64 YUZU_PAGEBITS = 20, PAGE = u64{1} << YUZU_PAGEBITS;
+constexpr uint64_t YUZU_PAGEBITS = 20, PAGE = uint64_t{1} << YUZU_PAGEBITS;
 struct Image {
   GPUVAddr gpu_addr{};
   size_t guest_size_bytes{};
@@ -44,9 +45,9 @@ struct Region {
   Common::SlotVector<Image> slot_images;
   Common::SlotVector<ImageMapView> slot_map_views;
   using TextureCacheCPUMap =
-      std::unordered_map<u64, std::vector<ImageMapId>, Common::IdentityHash<u64>>;
+      std::unordered_map<uint64_t, std::vector<ImageMapId>, Common::IdentityHash<uint64_t>>;
   using TextureCacheGPUMap =
-      std::unordered_map<u64, std::vector<ImageId>, Common::IdentityHash<u64>>;
+      std::unordered_map<uint64_t, std::vector<ImageId>, Common::IdentityHash<uint64_t>>;
   TextureCacheCPUMap page_table;
   std::array<TextureCacheGPUMap, 2> gpu_page_table_storage;
   std::vector<ImageId> images;
@@ -58,20 +59,20 @@ struct Region {
   template <class Func> void ForEachImageInRegion(DAddr, size_t, Func &&);
   template <class Func>
   void ForEachImageInRegionGPU(size_t, GPUVAddr, size_t, Func &&);
-  ImageId Add(u64 cpu, u64 gpu, size_t n, ImageId alias = {}) {
+  ImageId Add(uint64_t cpu, uint64_t gpu, size_t n, ImageId alias = {}) {
     ImageId image = alias;
     if (!image) {
       image = slot_images.insert();
       slot_images[image] = {gpu, n, {}};
       images.push_back(image);
-      ForEachGPUPage(gpu, n, [&](u64 page) {
+      ForEachGPUPage(gpu, n, [&](uint64_t page) {
         gpu_page_table_storage[0][page].push_back(image);
       });
     }
     auto map = slot_map_views.insert();
     slot_map_views[map] = {gpu, cpu, n, image, false};
     maps.push_back(map);
-    ForEachCPUPage(cpu, n, [&](u64 page) { page_table[page].push_back(map); });
+    ForEachCPUPage(cpu, n, [&](uint64_t page) { page_table[page].push_back(map); });
     return image;
   }
   void Clean() {
@@ -96,9 +97,9 @@ struct Eden : Region {
 #include "reference-regions.inc"
 #include "regions.inc"
 template <class Cache>
-std::vector<u32> Query(Cache &c, bool gpu, u64 address, u64 size,
+std::vector<uint32_t> Query(Cache &c, bool gpu, uint64_t address, uint64_t size,
                        int stop = -1) {
-  std::vector<u32> result;
+  std::vector<uint32_t> result;
   auto callback = [&](ImageId id, Image &) {
     result.push_back(id.index);
     return stop >= 0 && int(result.size()) >= stop;
@@ -167,12 +168,12 @@ void Tests() {
   auto replacement = single.Add(PAGE + 10, PAGE + 10, 50);
   Check(Query(single, false, 20, 1).empty() &&
             Query(single, false, PAGE + 20, 1) ==
-                std::vector<u32>{replacement.index},
+                std::vector<uint32_t>{replacement.index},
         "recreated resource used stale page/ID");
   std::mt19937 rng(0x4c4f5434);
   for (unsigned i = 0; i < 96; ++i) {
-    u64 address = rng() % (8 * PAGE);
-    u64 length = 1 + rng() % (2 * PAGE);
+    uint64_t address = rng() % (8 * PAGE);
+    uint64_t length = 1 + rng() % (2 * PAGE);
     auto x = current.Add(address, address, length);
     auto y = before.Add(address, address, length);
     if (i % 3 == 0) {
@@ -181,7 +182,7 @@ void Tests() {
     }
   }
   for (unsigned i = 0; i < 12000; ++i) {
-    u64 address = rng() % (10 * PAGE), size = 1 + rng() % (2 * PAGE);
+    uint64_t address = rng() % (10 * PAGE), size = 1 + rng() % (2 * PAGE);
     int stop = i % 3 == 0 ? 1 : -1;
     for (bool gpu : {false, true})
       Check(Query(current, gpu, address, size, stop) ==
@@ -194,7 +195,7 @@ void Tests() {
   Reference old;
   boundary.Add(PAGE - 10, PAGE - 10, 20);
   old.Add(PAGE - 10, PAGE - 10, 20);
-  for (u64 n : {1ULL, 10ULL, 11ULL, 20ULL})
+  for (uint64_t n : {1ULL, 10ULL, 11ULL, 20ULL})
     Check(Query(boundary, false, PAGE - 10, n) ==
               Query(old, false, PAGE - 10, n),
           "page boundary duplication");
@@ -214,8 +215,8 @@ void Tests() {
 #define NOINLINE __attribute__((noinline))
 #endif
 template <class Cache>
-NOINLINE u64 Scan(Cache &c, bool gpu, u64 address, u64 size) {
-  u64 count{};
+NOINLINE uint64_t Scan(Cache &c, bool gpu, uint64_t address, uint64_t size) {
+  uint64_t count{};
   auto callback = [&](ImageId id, Image &) { count += id.index + 1; };
   if (gpu)
     c.ForEachImageInRegionGPU(0, address, size, callback);
@@ -223,7 +224,7 @@ NOINLINE u64 Scan(Cache &c, bool gpu, u64 address, u64 size) {
     c.ForEachImageInRegion(address, size, callback);
   return count;
 }
-volatile u64 sink{};
+volatile uint64_t sink{};
 template <class Cache> double Bench(bool gpu, int scenario) {
   Cache c;
   if (scenario == 1)
@@ -233,16 +234,16 @@ template <class Cache> double Bench(bool gpu, int scenario) {
       c.Add(10 + i * 100, 10 + i * 100, 64);
   if (scenario == 3)
     c.Add(PAGE - 10, PAGE - 10, 2 * PAGE);
-  const u64 address = scenario == 3 ? PAGE - 1 : 10,
+  const uint64_t address = scenario == 3 ? PAGE - 1 : 10,
             size = scenario == 3 ? PAGE + 2 : 1024;
   constexpr unsigned iterations = 200000;
-  u64 total{};
+  uint64_t total{};
   auto start = std::chrono::steady_clock::now();
   for (unsigned i = 0; i < iterations; ++i)
     total += Scan(c, gpu, address, size);
   auto end = std::chrono::steady_clock::now();
   sink = total;
-  Check(total == u64(iterations) * (scenario == 0   ? 0
+  Check(total == uint64_t(iterations) * (scenario == 0   ? 0
                                     : scenario == 2 ? 36
                                                     : 1),
         "benchmark callback checksum");

@@ -4,7 +4,7 @@
 #pragma once
 
 #include <memory>
-#include "yuzu_common/common_types.h"
+#include <cstdint>
 #include "core/loader/loader.h"
 
 namespace FileSys {
@@ -55,8 +55,8 @@ public:
     LoaderResultStatus ReadControlData(FileSys::NACP& control) override;
     LoaderResultStatus ReadManualRomFS(FileSys::VirtualFile& out_file) override;
 
-    LoaderResultStatus ReadBanner(std::vector<u8>& buffer) override;
-    LoaderResultStatus ReadLogo(std::vector<u8>& buffer) override;
+    LoaderResultStatus ReadBanner(std::vector<uint8_t>& buffer) override;
+    LoaderResultStatus ReadLogo(std::vector<uint8_t>& buffer) override;
 
     LoaderResultStatus ReadNSOModules(Modules& modules) override;
 

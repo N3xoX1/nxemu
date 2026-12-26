@@ -8,6 +8,7 @@
 #include <array>
 #include <bit>
 #include <cmath>
+#include <cstdint>
 #include <cstdio>
 #include <memory>
 #include <optional>
@@ -26,43 +27,43 @@ using Shader::Maxwell::TranslatorVisitor;
 
 class Environment final : public Shader::Environment {
 public:
-    u64 ReadInstruction(u32) override {
+    uint64_t ReadInstruction(uint32_t) override {
         return 0;
     }
-    u32 ReadCbufValue(u32, u32) override {
+    uint32_t ReadCbufValue(uint32_t, uint32_t) override {
         return 0;
     }
-    Shader::TextureType ReadTextureType(u32) override {
+    Shader::TextureType ReadTextureType(uint32_t) override {
         return Shader::TextureType::Color2D;
     }
-    Shader::TexturePixelFormat ReadTexturePixelFormat(u32) override {
+    Shader::TexturePixelFormat ReadTexturePixelFormat(uint32_t) override {
         return Shader::TexturePixelFormat::R32_UINT;
     }
-    bool IsTexturePixelFormatInteger(u32) override {
+    bool IsTexturePixelFormatInteger(uint32_t) override {
         return true;
     }
-    u32 ReadViewportTransformState() override {
+    uint32_t ReadViewportTransformState() override {
         return 1;
     }
-    u32 TextureBoundBuffer() const override {
+    uint32_t TextureBoundBuffer() const override {
         return 0;
     }
-    u32 LocalMemorySize() const override {
+    uint32_t LocalMemorySize() const override {
         return 0;
     }
-    u32 SharedMemorySize() const override {
+    uint32_t SharedMemorySize() const override {
         return 0;
     }
-    std::array<u32, 3> WorkgroupSize() const override {
+    std::array<uint32_t, 3> WorkgroupSize() const override {
         return {1, 1, 1};
     }
     bool HasHLEMacroState() const override {
         return false;
     }
-    std::optional<Shader::ReplaceConstant> GetReplaceConstBuffer(u32, u32) override {
+    std::optional<Shader::ReplaceConstant> GetReplaceConstBuffer(uint32_t, uint32_t) override {
         return {};
     }
-    void Dump(u64, u64) override {}
+    void Dump(uint64_t, uint64_t) override {}
 };
 
 inline unsigned failures{};
@@ -82,7 +83,7 @@ inline int Finish(const char* summary) {
     return 0;
 }
 
-using Handler = void (TranslatorVisitor::*)(u64);
+using Handler = void (TranslatorVisitor::*)(uint64_t);
 
 struct Translation {
     Shader::ObjectPool<IR::Inst> pool{64};
@@ -90,7 +91,7 @@ struct Translation {
     IR::Program program;
     Environment env;
 
-    Translation(Handler handler, u64 word) {
+    Translation(Handler handler, uint64_t word) {
         TranslatorVisitor visitor{env, block};
         (visitor.*handler)(word);
         program.blocks.push_back(&block);
@@ -123,7 +124,7 @@ struct Translation {
 };
 
 // A translation that throws is a failure of the form being checked, not of the whole test.
-inline std::unique_ptr<Translation> Translate(Handler handler, u64 word, bool fold,
+inline std::unique_ptr<Translation> Translate(Handler handler, uint64_t word, bool fold,
                                               const std::string& form) {
     try {
         std::unique_ptr<Translation> translation{std::make_unique<Translation>(handler, word)};
@@ -140,7 +141,7 @@ inline std::unique_ptr<Translation> Translate(Handler handler, u64 word, bool fo
     }
 }
 
-inline double HalfToDouble(u16 h) {
+inline double HalfToDouble(uint16_t h) {
     const int exponent{(h >> 10) & 0x1f};
     const int mantissa{h & 0x3ff};
     const double sign{(h & 0x8000) != 0 ? -1.0 : 1.0};
@@ -155,11 +156,11 @@ inline double HalfToDouble(u16 h) {
 
 // Rounds value + tail to the nearest half, ties to even. The tail only breaks exact ties: it is
 // far below half a step of the half.
-inline u16 DoubleToHalf(double value, double tail = 0.0) {
+inline uint16_t DoubleToHalf(double value, double tail = 0.0) {
     if (std::isnan(value)) {
         return 0x7e00;
     }
-    const u16 sign{static_cast<u16>(std::signbit(value) ? 0x8000 : 0)};
+    const uint16_t sign{static_cast<uint16_t>(std::signbit(value) ? 0x8000 : 0)};
     const double magnitude{std::fabs(value)};
     const double magnitude_tail{std::signbit(value) ? -tail : tail};
     if (std::isinf(magnitude) || magnitude == 0) {
@@ -181,21 +182,21 @@ inline u16 DoubleToHalf(double value, double tail = 0.0) {
         return sign | 0x7c00;
     }
     if (rounded < std::ldexp(1.0, -14)) {
-        return sign | static_cast<u16>(std::ldexp(rounded, 24));
+        return sign | static_cast<uint16_t>(std::ldexp(rounded, 24));
     }
     int rounded_exponent;
     const double significand{std::frexp(rounded, &rounded_exponent)};
     const int mantissa{static_cast<int>((significand * 2 - 1) * 1024)};
-    return sign | static_cast<u16>(((rounded_exponent + 14) << 10) | mantissa);
+    return sign | static_cast<uint16_t>(((rounded_exponent + 14) << 10) | mantissa);
 }
 
 // PTX mul.rn.f16 and fma.rn.f16. A product of halves is exact in a double; TwoSum recovers what
 // the sum drops so the fma rounds once.
-inline u16 HalfMul(u16 a, u16 b) {
+inline uint16_t HalfMul(uint16_t a, uint16_t b) {
     return DoubleToHalf(HalfToDouble(a) * HalfToDouble(b));
 }
 
-inline u16 HalfFma(u16 a, u16 b, u16 c) {
+inline uint16_t HalfFma(uint16_t a, uint16_t b, uint16_t c) {
     const double product{HalfToDouble(a) * HalfToDouble(b)};
     const double addend{HalfToDouble(c)};
     const double sum{product + addend};
@@ -207,20 +208,20 @@ inline u16 HalfFma(u16 a, u16 b, u16 c) {
     return DoubleToHalf(sum, lost);
 }
 
-inline bool IsHalfNan(u16 h) {
+inline bool IsHalfNan(uint16_t h) {
     return (h & 0x7c00) == 0x7c00 && (h & 0x3ff) != 0;
 }
 
-inline u16 HalfFromFloat(f32 value) {
+inline uint16_t HalfFromFloat(float value) {
     return DoubleToHalf(value);
 }
 
-inline f32 FloatFromHalf(u16 h) {
-    return static_cast<f32>(HalfToDouble(h));
+inline float FloatFromHalf(uint16_t h) {
+    return static_cast<float>(HalfToDouble(h));
 }
 
 struct Value {
-    u64 bits;
+    uint64_t bits;
     bool poison;
 };
 
@@ -233,10 +234,10 @@ struct Outputs {
 };
 
 struct Inputs {
-    std::array<u32, 256> regs{};
-    u32 cbuf{};
+    std::array<uint32_t, 256> regs{};
+    uint32_t cbuf{};
     // When set, a constant buffer read takes the word at its byte offset from here instead
-    std::optional<std::unordered_map<u32, u32>> cbuf_words;
+    std::optional<std::unordered_map<uint32_t, uint32_t>> cbuf_words;
 };
 
 // The block flattened once, so many inputs evaluate quickly. Composites are packed into the bits
@@ -275,20 +276,20 @@ public:
                 return op.inst ? values[*op.inst] : Value{op.imm, false};
             }};
             const auto bits{[&](size_t i) { return arg(i).bits; }};
-            const auto u32_arg{[&](size_t i) { return static_cast<u32>(bits(i)); }};
-            const auto u16_arg{[&](size_t i) { return static_cast<u16>(bits(i)); }};
-            const auto f32_arg{[&](size_t i) { return std::bit_cast<f32>(u32_arg(i)); }};
-            const auto f32_bits{[](f32 value) { return u64{std::bit_cast<u32>(value)}; }};
-            const auto f64_arg{[&](size_t i) { return std::bit_cast<f64>(bits(i)); }};
-            const auto f64_bits{[](f64 value) { return std::bit_cast<u64>(value); }};
+            const auto u32_arg{[&](size_t i) { return static_cast<uint32_t>(bits(i)); }};
+            const auto u16_arg{[&](size_t i) { return static_cast<uint16_t>(bits(i)); }};
+            const auto f32_arg{[&](size_t i) { return std::bit_cast<float>(u32_arg(i)); }};
+            const auto f32_bits{[](float value) { return uint64_t{std::bit_cast<uint32_t>(value)}; }};
+            const auto f64_arg{[&](size_t i) { return std::bit_cast<double>(bits(i)); }};
+            const auto f64_bits{[](double value) { return std::bit_cast<uint64_t>(value); }};
             // The operand of a float instruction of the given width, as a double (exact)
-            const auto float_arg{[&](size_t i, int width) -> f64 {
+            const auto float_arg{[&](size_t i, int width) -> double {
                 return width == 16 ? FloatFromHalf(u16_arg(i))
                                    : width == 32 ? f32_arg(i) : f64_arg(i);
             }};
-            const auto float_bits{[&](f64 value, int width) -> u64 {
-                return width == 16 ? HalfFromFloat(static_cast<f32>(value))
-                                   : width == 32 ? f32_bits(static_cast<f32>(value))
+            const auto float_bits{[&](double value, int width) -> uint64_t {
+                return width == 16 ? HalfFromFloat(static_cast<float>(value))
+                                   : width == 32 ? f32_bits(static_cast<float>(value))
                                                  : f64_bits(value);
             }};
             const bool any_poison{std::ranges::any_of(
@@ -296,16 +297,16 @@ public:
             Value result{0, any_poison};
             // OpConvertFToS/U: undefined unless the value truncated toward zero fits
             const auto convert{[&](int src_width, bool is_signed, int dest_width) {
-                const f64 value{std::trunc(float_arg(0, src_width))};
-                const f64 min{is_signed ? -std::ldexp(1.0, dest_width - 1) : 0.0};
-                const f64 limit{std::ldexp(1.0, is_signed ? dest_width - 1 : dest_width)};
+                const double value{std::trunc(float_arg(0, src_width))};
+                const double min{is_signed ? -std::ldexp(1.0, dest_width - 1) : 0.0};
+                const double limit{std::ldexp(1.0, is_signed ? dest_width - 1 : dest_width)};
                 if (std::isnan(value) || value < min || value >= limit) {
                     result.poison = true;
                     return;
                 }
-                const u64 mask{dest_width == 64 ? ~u64{0} : (u64{1} << dest_width) - 1};
-                result.bits = (is_signed ? static_cast<u64>(static_cast<s64>(value))
-                                         : static_cast<u64>(value)) &
+                const uint64_t mask{dest_width == 64 ? ~uint64_t{0} : (uint64_t{1} << dest_width) - 1};
+                result.bits = (is_signed ? static_cast<uint64_t>(static_cast<int64_t>(value))
+                                         : static_cast<uint64_t>(value)) &
                               mask;
             }};
             switch (step.opcode) {
@@ -349,23 +350,23 @@ public:
                 result.bits = u32_arg(0) & u32_arg(1);
                 break;
             case IR::Opcode::IAdd32:
-                result.bits = static_cast<u32>(u32_arg(0) + u32_arg(1));
+                result.bits = static_cast<uint32_t>(u32_arg(0) + u32_arg(1));
                 break;
             case IR::Opcode::ISub32:
-                result.bits = static_cast<u32>(u32_arg(0) - u32_arg(1));
+                result.bits = static_cast<uint32_t>(u32_arg(0) - u32_arg(1));
                 break;
             case IR::Opcode::UMin32:
                 result.bits = std::min(u32_arg(0), u32_arg(1));
                 break;
             case IR::Opcode::SLessThan:
-                result.bits = static_cast<s32>(u32_arg(0)) < static_cast<s32>(u32_arg(1));
+                result.bits = static_cast<int32_t>(u32_arg(0)) < static_cast<int32_t>(u32_arg(1));
                 break;
             case IR::Opcode::ULessThan:
                 result.bits = u32_arg(0) < u32_arg(1);
                 break;
             case IR::Opcode::BitReverse32: {
-                u32 reversed{};
-                for (u32 bit = 0; bit < 32; ++bit) {
+                uint32_t reversed{};
+                for (uint32_t bit = 0; bit < 32; ++bit) {
                     reversed |= ((u32_arg(0) >> bit) & 1) << (31 - bit);
                 }
                 result.bits = reversed;
@@ -374,24 +375,24 @@ public:
             case IR::Opcode::ShiftLeftLogical32:
             case IR::Opcode::ShiftRightLogical32:
             case IR::Opcode::ShiftRightArithmetic32: {
-                const u32 base{u32_arg(0)};
-                const u32 shift{u32_arg(1)};
+                const uint32_t base{u32_arg(0)};
+                const uint32_t shift{u32_arg(1)};
                 if (shift >= 32) {
                     result.poison = true;
                 } else if (step.opcode == IR::Opcode::ShiftLeftLogical32) {
-                    result.bits = static_cast<u32>(base << shift);
+                    result.bits = static_cast<uint32_t>(base << shift);
                 } else if (step.opcode == IR::Opcode::ShiftRightLogical32) {
                     result.bits = base >> shift;
                 } else {
-                    result.bits = static_cast<u32>(static_cast<s32>(base) >> shift);
+                    result.bits = static_cast<uint32_t>(static_cast<int32_t>(base) >> shift);
                 }
                 break;
             }
             case IR::Opcode::ShiftLeftLogical64:
             case IR::Opcode::ShiftRightLogical64:
             case IR::Opcode::ShiftRightArithmetic64: {
-                const u64 base{bits(0)};
-                const u32 shift{u32_arg(1)};
+                const uint64_t base{bits(0)};
+                const uint32_t shift{u32_arg(1)};
                 if (shift >= 64) {
                     result.poison = true;
                 } else if (step.opcode == IR::Opcode::ShiftLeftLogical64) {
@@ -399,7 +400,7 @@ public:
                 } else if (step.opcode == IR::Opcode::ShiftRightLogical64) {
                     result.bits = base >> shift;
                 } else {
-                    result.bits = static_cast<u64>(static_cast<s64>(base) >> shift);
+                    result.bits = static_cast<uint64_t>(static_cast<int64_t>(base) >> shift);
                 }
                 break;
             }
@@ -407,7 +408,7 @@ public:
                 result.bits = bits(0) | (bits(1) << 32);
                 break;
             case IR::Opcode::CompositeExtractU32x2:
-                result.bits = static_cast<u32>(bits(0) >> (32 * bits(1)));
+                result.bits = static_cast<uint32_t>(bits(0) >> (32 * bits(1)));
                 break;
             case IR::Opcode::PackUint2x32:
             case IR::Opcode::UnpackUint2x32:
@@ -418,14 +419,14 @@ public:
                 result.bits = bits(0);
                 break;
             case IR::Opcode::CompositeConstructF16x2:
-                result.bits = u16_arg(0) | (u64{u16_arg(1)} << 16);
+                result.bits = u16_arg(0) | (uint64_t{u16_arg(1)} << 16);
                 break;
             case IR::Opcode::CompositeExtractF16x2:
-                result.bits = static_cast<u16>(bits(0) >> (16 * bits(1)));
+                result.bits = static_cast<uint16_t>(bits(0) >> (16 * bits(1)));
                 break;
             case IR::Opcode::CompositeInsertF16x2: {
-                const u64 shift{16 * bits(2)};
-                result.bits = (bits(0) & ~(u64{0xffff} << shift)) | (u64{u16_arg(1)} << shift);
+                const uint64_t shift{16 * bits(2)};
+                result.bits = (bits(0) & ~(uint64_t{0xffff} << shift)) | (uint64_t{u16_arg(1)} << shift);
                 break;
             }
             case IR::Opcode::ConvertF32F16:
@@ -481,8 +482,8 @@ public:
                 result.bits = u32_arg(0) | u32_arg(1);
                 break;
             case IR::Opcode::BitFieldUExtract: {
-                const u32 offset{u32_arg(1)};
-                const u32 count{u32_arg(2)};
+                const uint32_t offset{u32_arg(1)};
+                const uint32_t count{u32_arg(2)};
                 if (offset + count > 32) {
                     result.poison = true;
                 } else {
@@ -508,13 +509,13 @@ public:
                 result.bits = bits(0);
                 break;
             case IR::Opcode::FPAbs64:
-                result.bits = bits(0) & ~(u64{1} << 63);
+                result.bits = bits(0) & ~(uint64_t{1} << 63);
                 break;
             case IR::Opcode::FPNeg64:
-                result.bits = bits(0) ^ (u64{1} << 63);
+                result.bits = bits(0) ^ (uint64_t{1} << 63);
                 break;
             case IR::Opcode::ConvertF32F64:
-                result.bits = f32_bits(static_cast<f32>(f64_arg(0)));
+                result.bits = f32_bits(static_cast<float>(f64_arg(0)));
                 break;
             case IR::Opcode::ConvertF64F32:
                 result.bits = f64_bits(f32_arg(0));
@@ -549,9 +550,9 @@ public:
                 })
                 // OpFClamp: undefined for NaN, and when the bounds are out of order
                 EVAL_FLOAT_WIDTHS(FPClamp, [&](int w) {
-                    const f64 value{float_arg(0, w)};
-                    const f64 min{float_arg(1, w)};
-                    const f64 max{float_arg(2, w)};
+                    const double value{float_arg(0, w)};
+                    const double min{float_arg(1, w)};
+                    const double max{float_arg(2, w)};
                     if (std::isnan(value) || std::isnan(min) || std::isnan(max) || min > max) {
                         result.poison = true;
                     } else {
@@ -588,7 +589,7 @@ public:
 
 private:
     struct Operand {
-        u64 imm{};
+        uint64_t imm{};
         std::optional<size_t> inst;
     };
     struct Step {
@@ -597,7 +598,7 @@ private:
         IR::Reg reg{};
     };
 
-    static u64 Immediate(const IR::Value& value) {
+    static uint64_t Immediate(const IR::Value& value) {
         switch (value.Type()) {
         case IR::Type::U1:
             return value.U1() ? 1 : 0;
@@ -606,15 +607,15 @@ private:
         case IR::Type::U64:
             return value.U64();
         case IR::Type::F32:
-            return std::bit_cast<u32>(value.F32());
+            return std::bit_cast<uint32_t>(value.F32());
         case IR::Type::F64:
-            return std::bit_cast<u64>(value.F64());
+            return std::bit_cast<uint64_t>(value.F64());
         default:
             throw std::runtime_error("unexpected immediate type");
         }
     }
 
-    static f32 Saturate(f32 value) {
+    static float Saturate(float value) {
         return std::isnan(value) ? 0.0f : std::clamp(value, 0.0f, 1.0f);
     }
 
@@ -622,27 +623,27 @@ private:
     std::vector<Value> values;
 };
 
-inline u64 Field(u64 word, u32 offset, u32 width) {
-    return (word >> offset) & ((u64{1} << width) - 1);
+inline uint64_t Field(uint64_t word, uint32_t offset, uint32_t width) {
+    return (word >> offset) & ((uint64_t{1} << width) - 1);
 }
 
-inline u64 WithField(u64 word, u32 offset, u32 width, u64 value) {
-    const u64 mask{((u64{1} << width) - 1) << offset};
+inline uint64_t WithField(uint64_t word, uint32_t offset, uint32_t width, uint64_t value) {
+    const uint64_t mask{((uint64_t{1} << width) - 1) << offset};
     return (word & ~mask) | ((value << offset) & mask);
 }
 
 // The 20-bit signed immediate of SHR and SHL: bits 20-38 and the sign in bit 56. SHF keeps its
 // mode in bits 37-38 and its amount in bits 20-25.
-inline u64 WithImm20(u64 word, s32 value) {
-    return WithField(WithField(word, 20, 19, static_cast<u32>(value) & 0x7ffff), 56, 1,
+inline uint64_t WithImm20(uint64_t word, int32_t value) {
+    return WithField(WithField(word, 20, 19, static_cast<uint32_t>(value) & 0x7ffff), 56, 1,
                      value < 0 ? 1 : 0);
 }
 
-inline const std::vector<u32>& Bases() {
-    static const std::vector<u32> bases{[] {
-        std::vector<u32> values{0,           1,           0x7fffffffU, 0x80000000U, 0xffffffffU,
+inline const std::vector<uint32_t>& Bases() {
+    static const std::vector<uint32_t> bases{[] {
+        std::vector<uint32_t> values{0,           1,           0x7fffffffU, 0x80000000U, 0xffffffffU,
                                 0x55555555U, 0xaaaaaaaaU, 0x87654321U, 0x9abcdef0U};
-        u32 state{0x5ef};
+        uint32_t state{0x5ef};
         for (int i = 0; i < 3; ++i) {
             state = state * 1664525U + 1013904223U;
             values.push_back(state);
@@ -653,18 +654,18 @@ inline const std::vector<u32>& Bases() {
 }
 
 // Every amount up to 255, amounts with high bits set, and a few random ones.
-inline const std::vector<u32>& ShiftAmounts() {
-    static const std::vector<u32> amounts{[] {
-        std::vector<u32> values;
-        for (u32 amount = 0; amount < 256; ++amount) {
+inline const std::vector<uint32_t>& ShiftAmounts() {
+    static const std::vector<uint32_t> amounts{[] {
+        std::vector<uint32_t> values;
+        for (uint32_t amount = 0; amount < 256; ++amount) {
             values.push_back(amount);
         }
-        for (const u32 amount :
+        for (const uint32_t amount :
              {0x100U, 0x101U, 0x11fU, 0x120U, 0x13fU, 0x140U, 0x7fffffffU, 0x80000000U, 0x80000001U,
               0x8000001fU, 0xffffffe0U, 0xffffffc1U, 0xfffffffeU, 0xffffffffU}) {
             values.push_back(amount);
         }
-        u32 state{0x5af};
+        uint32_t state{0x5af};
         for (int i = 0; i < 16; ++i) {
             state = state * 1664525U + 1013904223U;
             values.push_back(state);
@@ -675,13 +676,13 @@ inline const std::vector<u32>& ShiftAmounts() {
 }
 
 // Immediate amounts: 0-127 and the ends of the 20-bit signed range.
-inline const std::vector<s32>& ImmediateAmounts() {
-    static const std::vector<s32> amounts{[] {
-        std::vector<s32> values;
-        for (s32 amount = 0; amount < 128; ++amount) {
+inline const std::vector<int32_t>& ImmediateAmounts() {
+    static const std::vector<int32_t> amounts{[] {
+        std::vector<int32_t> values;
+        for (int32_t amount = 0; amount < 128; ++amount) {
             values.push_back(amount);
         }
-        for (const s32 amount : {0x100, 0x13f, 0x7ffff, -1, -2, -32, -33, -64, -0x80000}) {
+        for (const int32_t amount : {0x100, 0x13f, 0x7ffff, -1, -2, -32, -33, -64, -0x80000}) {
             values.push_back(amount);
         }
         return values;

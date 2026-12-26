@@ -6,17 +6,18 @@
 #include <cstring>
 #include <optional>
 #include <stdexcept>
+#include "yuzu_video_core/address_types.h"
 
 VideoSettings videoSettings{};
 
 namespace {
 
-constexpr u64 BigPage = 0x10000;
-constexpr u64 DevicePage = 0x1000;
+constexpr uint64_t BigPage = 0x10000;
+constexpr uint64_t DevicePage = 0x1000;
 constexpr DAddr ContiguousDevice = 0x100000;
 constexpr DAddr OtherDevice = 0x400000;
-constexpr VAddr ContiguousCpu = 0x100000;
-constexpr VAddr OtherCpu = 0x800000;
+constexpr DAddr ContiguousCpu = 0x100000;
+constexpr DAddr OtherCpu = 0x800000;
 constexpr GPUVAddr BigPages = 0x10000000;
 constexpr GPUVAddr OtherBigPage = BigPages + 2 * BigPage;
 constexpr GPUVAddr SmallPage = 0x20000000;
@@ -49,12 +50,12 @@ struct Fixture {
         gpu.Map(SmallPage, SmallPageDevice, DevicePage, Tegra::PTEKind::INVALID, false);
     }
 
-    bool Holds(VAddr cpu_addr, const void* data, size_t size) {
+    bool Holds(DAddr cpu_addr, const void* data, size_t size) {
         return std::memcmp(physical.bytes.data() + cpu_addr, data, size) == 0;
     }
 };
 
-constexpr std::array<u32, 4> Data{0x11111111, 0x22222222, 0x33333333, 0x44444444};
+constexpr std::array<uint32_t, 4> Data{0x11111111, 0x22222222, 0x33333333, 0x44444444};
 constexpr size_t DataSize = sizeof(Data);
 
 void TestWithinOneDevicePage() {

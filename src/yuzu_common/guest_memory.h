@@ -9,11 +9,11 @@
 #include <span>
 #include <vector>
 
-#include "yuzu_common/common_types.h"
+#include <cstdint>
 #include "common/scratch_buffer.h"
 #include "common/asserts.h"
 
-enum GuestMemoryFlags : u32
+enum GuestMemoryFlags : uint32_t
 {
     Read = 1 << 0,
     Write = 1 << 1,
@@ -42,7 +42,7 @@ class GuestMemory
 
 public:
     GuestMemory() = delete;
-    explicit GuestMemory(M & memory, u64 addr, std::size_t size, Common::ScratchBuffer<T> * backup = nullptr) :
+    explicit GuestMemory(M & memory, uint64_t addr, std::size_t size, Common::ScratchBuffer<T> * backup = nullptr) :
         m_memory{memory},
         m_addr{addr},
         m_size{size}
@@ -106,14 +106,14 @@ public:
         return m_data_span[index];
     }
 
-    void SetAddressAndSize(u64 addr, std::size_t size) noexcept
+    void SetAddressAndSize(uint64_t addr, std::size_t size) noexcept
     {
         m_addr = addr;
         m_size = size;
         m_addr_changed = true;
     }
 
-    std::span<T> Read(u64 addr, std::size_t size, Common::ScratchBuffer<T> * backup = nullptr) noexcept
+    std::span<T> Read(uint64_t addr, std::size_t size, Common::ScratchBuffer<T> * backup = nullptr) noexcept
     {
         m_addr = addr;
         m_size = size;
@@ -174,7 +174,7 @@ public:
 
     bool TrySetSpan() noexcept
     {
-        if (u8 * ptr = m_memory.GetSpan(m_addr, this->size_bytes()); ptr)
+        if (uint8_t * ptr = m_memory.GetSpan(m_addr, this->size_bytes()); ptr)
         {
             m_data_span = {reinterpret_cast<T *>(ptr), this->size()};
             m_span_valid = true;
@@ -195,7 +195,7 @@ protected:
     }
 
     M & m_memory;
-    u64 m_addr{};
+    uint64_t m_addr{};
     size_t m_size{};
     std::span<T> m_data_span{};
     std::vector<T> m_data_copy{};
@@ -209,7 +209,7 @@ class GuestMemoryScoped : public GuestMemory<M, T, FLAGS>
 {
 public:
     GuestMemoryScoped() = delete;
-    explicit GuestMemoryScoped(M & memory, u64 addr, std::size_t size, Common::ScratchBuffer<T> * backup = nullptr) :
+    explicit GuestMemoryScoped(M & memory, uint64_t addr, std::size_t size, Common::ScratchBuffer<T> * backup = nullptr) :
         GuestMemory<M, T, FLAGS>(memory, addr, size, backup)
     {
         if constexpr (!(FLAGS & GuestMemoryFlags::Read))

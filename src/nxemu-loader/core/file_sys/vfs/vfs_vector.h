@@ -4,6 +4,7 @@
 #pragma once
 
 #include <array>
+#include <cstdint>
 #include <cstring>
 #include <memory>
 #include <string>
@@ -16,7 +17,7 @@ namespace FileSys {
 template <std::size_t size>
 class ArrayVfsFile : public VfsFile {
 public:
-    explicit ArrayVfsFile(const std::array<u8, size>& data_, std::string name_ = "",
+    explicit ArrayVfsFile(const std::array<uint8_t, size>& data_, std::string name_ = "",
                           VirtualDir parent_ = nullptr)
         : data(data_), name(std::move(name_)), parent(std::move(parent_)) {}
 
@@ -44,7 +45,7 @@ public:
         return true;
     }
 
-    std::size_t Read(u8* data_, std::size_t length, std::size_t offset) const override {
+    std::size_t Read(uint8_t* data_, std::size_t length, std::size_t offset) const override {
         // Past the end, size - offset would wrap and the copy would read past the array.
         if (offset >= size) {
             return 0;
@@ -54,7 +55,7 @@ public:
         return read;
     }
 
-    std::size_t Write(const u8* data_, std::size_t length, std::size_t offset) override {
+    std::size_t Write(const uint8_t* data_, std::size_t length, std::size_t offset) override {
         return 0;
     }
 
@@ -64,13 +65,13 @@ public:
     }
 
 private:
-    std::array<u8, size> data;
+    std::array<uint8_t, size> data;
     std::string name;
     VirtualDir parent;
 };
 
 template <std::size_t Size, typename... Args>
-std::shared_ptr<ArrayVfsFile<Size>> MakeArrayFile(const std::array<u8, Size>& data,
+std::shared_ptr<ArrayVfsFile<Size>> MakeArrayFile(const std::array<uint8_t, Size>& data,
                                                   Args&&... args) {
     return std::make_shared<ArrayVfsFile<Size>>(data, std::forward<Args>(args)...);
 }
@@ -78,7 +79,7 @@ std::shared_ptr<ArrayVfsFile<Size>> MakeArrayFile(const std::array<u8, Size>& da
 // An implementation of VfsFile that is backed by a vector optionally supplied upon construction
 class VectorVfsFile : public VfsFile {
 public:
-    explicit VectorVfsFile(std::vector<u8> initial_data = {}, std::string name_ = "",
+    explicit VectorVfsFile(std::vector<uint8_t> initial_data = {}, std::string name_ = "",
                            VirtualDir parent_ = nullptr);
     ~VectorVfsFile() override;
 
@@ -88,14 +89,14 @@ public:
     VirtualDir GetContainingDirectory() const override;
     bool IsWritable() const override;
     bool IsReadable() const override;
-    std::size_t Read(u8* data, std::size_t length, std::size_t offset) const override;
-    std::size_t Write(const u8* data, std::size_t length, std::size_t offset) override;
+    std::size_t Read(uint8_t* data, std::size_t length, std::size_t offset) const override;
+    std::size_t Write(const uint8_t* data, std::size_t length, std::size_t offset) override;
     bool Rename(std::string_view name) override;
 
-    virtual void Assign(std::vector<u8> new_data);
+    virtual void Assign(std::vector<uint8_t> new_data);
 
 private:
-    std::vector<u8> data;
+    std::vector<uint8_t> data;
     VirtualDir parent;
     std::string name;
 };

@@ -14,7 +14,7 @@ LogLevel g_classLevel[(uint8_t)LogClass::Count];
 namespace {
 template <typename It>
 LogLevel GetLevelByName(const It begin, const It end) {
-    for (u8 i = 0; i < static_cast<u8>(LogLevel::Count); ++i) {
+    for (uint8_t i = 0; i < static_cast<uint8_t>(LogLevel::Count); ++i) {
         const char* level_name = GetLevelName(static_cast<LogLevel>(i));
         if (Common::ComparePartialString(begin, end, level_name)) {
             return static_cast<LogLevel>(i);
@@ -25,7 +25,7 @@ LogLevel GetLevelByName(const It begin, const It end) {
 
 template <typename It>
 LogClass GetClassByName(const It begin, const It end) {
-    for (u8 i = 0; i < static_cast<u8>(LogClass::Count); ++i) {
+    for (uint8_t i = 0; i < static_cast<uint8_t>(LogClass::Count); ++i) {
         const char* level_name = GetLogClassName(static_cast<LogClass>(i));
         if (Common::ComparePartialString(begin, end, level_name)) {
             return static_cast<LogClass>(i);
@@ -234,13 +234,13 @@ void Filter::ParseFilterString(std::string_view filter_view) {
 }
 
 bool Filter::CheckMessage(LogClass log_class, LogLevel level) const {
-    return static_cast<u8>(level) >=
-           static_cast<u8>(GetClassLevel(log_class));
+    return static_cast<uint8_t>(level) >=
+           static_cast<uint8_t>(GetClassLevel(log_class));
 }
 
 bool Filter::IsDebug() const {
     for (size_t i = 0; i < static_cast<size_t>(LogClass::Count); ++i) {
-        if (static_cast<u8>(GetClassLevel(static_cast<LogClass>(i))) <= static_cast<u8>(LogLevel::Debug)) {
+        if (static_cast<uint8_t>(GetClassLevel(static_cast<LogClass>(i))) <= static_cast<uint8_t>(LogLevel::Debug)) {
             return true;
         }
     }

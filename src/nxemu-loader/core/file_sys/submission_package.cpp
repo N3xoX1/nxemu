@@ -14,7 +14,7 @@
 #include "core/file_sys/submission_package.h"
 #include "core/loader/loader.h"
 #include "common/hex_util.h"
-#include "yuzu_common/common_types.h"
+#include <cstdint>
 #include "yuzu_common/logging/log.h"
 
 namespace FileSys
@@ -120,9 +120,9 @@ std::vector<uint64_t> NSP::GetProgramTitleIDs() const
     return out;
 }
 
-u32 NSP::GetTitleVersion(uint64_t title_id) const
+uint32_t NSP::GetTitleVersion(uint64_t title_id) const
 {
-    const std::map<uint64_t, u32>::const_iterator it = title_versions.find(title_id);
+    const std::map<uint64_t, uint32_t>::const_iterator it = title_versions.find(title_id);
     return it == title_versions.end() ? 0 : it->second;
 }
 

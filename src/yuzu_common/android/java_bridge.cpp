@@ -217,7 +217,7 @@ std::string GetJString(JNIEnv * env, jstring jstr)
     const jchar * jchars = env->GetStringChars(jstr, nullptr);
     const jsize length = env->GetStringLength(jstr);
     const std::u16string_view string_view(reinterpret_cast<const char16_t *>(jchars),
-                                          static_cast<u32>(length));
+                                          static_cast<uint32_t>(length));
     const std::string converted_string = Common::UTF16ToUTF8(string_view);
     env->ReleaseStringChars(jstr, jchars);
 
@@ -254,7 +254,7 @@ jobject ToJDouble(JNIEnv * env, double value)
     return env->NewObject(g_double_class, g_double_ctor, value);
 }
 
-s32 GetJInteger(JNIEnv * env, jobject jinteger)
+int32_t GetJInteger(JNIEnv * env, jobject jinteger)
 {
     if (!g_integer_int_value)
     {
@@ -263,7 +263,7 @@ s32 GetJInteger(JNIEnv * env, jobject jinteger)
     return env->CallIntMethod(jinteger, g_integer_int_value);
 }
 
-jobject ToJInteger(JNIEnv * env, s32 value)
+jobject ToJInteger(JNIEnv * env, int32_t value)
 {
     if (!g_integer_class || !g_integer_ctor)
     {

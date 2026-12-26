@@ -8,6 +8,7 @@
 
 #pragma once
 
+#include <cstdint>
 #include <vector>
 
 #include "joycon/common_protocol.h"
@@ -23,8 +24,8 @@ public:
     InputDriverResult SendVibration(const Joycon_VibrationValue & vibration);
 
 private:
-    u16 EncodeHighFrequency(f32 frequency) const;
-    u8 EncodeLowFrequency(f32 frequency) const;
-    u8 EncodeHighAmplitude(f32 amplitude) const;
-    u16 EncodeLowAmplitude(f32 amplitude) const;
+    uint16_t EncodeHighFrequency(float frequency) const;
+    uint8_t EncodeLowFrequency(float frequency) const;
+    uint8_t EncodeHighAmplitude(float amplitude) const;
+    uint16_t EncodeLowAmplitude(float amplitude) const;
 };

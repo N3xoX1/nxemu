@@ -5,6 +5,6 @@
 
 namespace Common {
 
-template class Common::FlatAllocator<u32, 0, 32>;
+template class Common::FlatAllocator<uint32_t, 0, 32>;
 
 }

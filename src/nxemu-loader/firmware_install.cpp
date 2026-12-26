@@ -150,7 +150,7 @@ uint64_t ReadLE64(const uint8_t * p)
 FileSys::VirtualDir OpenSourcePartition(const FileSys::VirtualFile & source)
 {
     if (source == nullptr || source->GetSize() < 16) return nullptr;
-    const std::vector<u8> header = source->ReadBytes(16);
+    const std::vector<uint8_t> header = source->ReadBytes(16);
     if (header.size() != 16) return nullptr;
     const bool hfs = std::equal(header.begin(), header.begin() + 4, "HFS0");
     if (!hfs && !std::equal(header.begin(), header.begin() + 4, "PFS0")) return nullptr;
@@ -159,7 +159,7 @@ FileSys::VirtualDir OpenSourcePartition(const FileSys::VirtualFile & source)
     const uint64_t entry_size = hfs ? 64 : 24;
     const uint64_t names = 16 + uint64_t(count) * entry_size, data = names + strings;
     if (data > source->GetSize()) return nullptr;
-    const std::vector<u8> metadata = source->ReadBytes(static_cast<size_t>(data));
+    const std::vector<uint8_t> metadata = source->ReadBytes(static_cast<size_t>(data));
     if (metadata.size() != data) return nullptr;
     std::set<std::string> seen;
     std::vector<std::pair<uint64_t, uint64_t>> ranges;
@@ -169,9 +169,9 @@ FileSys::VirtualDir OpenSourcePartition(const FileSys::VirtualFile & source)
         const uint64_t offset = ReadLE64(entry), size = ReadLE64(entry + 8);
         const uint32_t name_offset = ReadLE32(entry + 16);
         if (name_offset >= strings || offset > source->GetSize() - data || size > source->GetSize() - data - offset || (hfs && ReadLE32(entry + 20) > size)) return nullptr;
-        const std::vector<u8>::const_iterator first = metadata.begin() + static_cast<size_t>(names + name_offset);
-        const std::vector<u8>::const_iterator limit = first + static_cast<std::ptrdiff_t>(std::min<uint64_t>(strings - name_offset, kMaxEntryNameSize));
-        const std::vector<u8>::const_iterator last = std::find(first, limit, uint8_t(0));
+        const std::vector<uint8_t>::const_iterator first = metadata.begin() + static_cast<size_t>(names + name_offset);
+        const std::vector<uint8_t>::const_iterator limit = first + static_cast<std::ptrdiff_t>(std::min<uint64_t>(strings - name_offset, kMaxEntryNameSize));
+        const std::vector<uint8_t>::const_iterator last = std::find(first, limit, uint8_t(0));
         if (last == limit) return nullptr;
         const std::string name(first, last);
         if (name.empty() || name == "." || name == ".." || name.find_first_of("/\\") != std::string::npos || !seen.insert(name).second) return nullptr;

@@ -3,6 +3,7 @@
 
 #pragma once
 
+#include <cstdint>
 #include <memory>
 
 #include "core/file_sys/vfs/vfs.h"
@@ -25,13 +26,13 @@ public:
     VirtualDir GetContainingDirectory() const override;
     bool IsWritable() const override;
     bool IsReadable() const override;
-    std::size_t Read(u8* data, std::size_t length, std::size_t offset) const override;
-    std::size_t Write(const u8* data, std::size_t length, std::size_t offset) override;
-    std::optional<u8> ReadByte(std::size_t offset) const override;
-    std::vector<u8> ReadBytes(std::size_t size, std::size_t offset) const override;
-    std::vector<u8> ReadAllBytes() const override;
-    bool WriteByte(u8 data, std::size_t offset) override;
-    std::size_t WriteBytes(const std::vector<u8>& data, std::size_t offset) override;
+    std::size_t Read(uint8_t* data, std::size_t length, std::size_t offset) const override;
+    std::size_t Write(const uint8_t* data, std::size_t length, std::size_t offset) override;
+    std::optional<uint8_t> ReadByte(std::size_t offset) const override;
+    std::vector<uint8_t> ReadBytes(std::size_t size, std::size_t offset) const override;
+    std::vector<uint8_t> ReadAllBytes() const override;
+    bool WriteByte(uint8_t data, std::size_t offset) override;
+    std::size_t WriteBytes(const std::vector<uint8_t>& data, std::size_t offset) override;
 
     bool Rename(std::string_view new_name) override;
 

@@ -15,10 +15,10 @@ Result IndirectStorage::Initialize(VirtualFile table_storage) {
     R_TRY(header.Verify());
 
     // Determine extents.
-    const s64 node_storage_size = QueryNodeStorageSize(header.entry_count);
-    const s64 entry_storage_size = QueryEntryStorageSize(header.entry_count);
-    const s64 node_storage_offset = QueryHeaderStorageSize();
-    const s64 entry_storage_offset = node_storage_offset + node_storage_size;
+    const int64_t node_storage_size = QueryNodeStorageSize(header.entry_count);
+    const int64_t entry_storage_size = QueryEntryStorageSize(header.entry_count);
+    const int64_t node_storage_offset = QueryHeaderStorageSize();
+    const int64_t entry_storage_offset = node_storage_offset + node_storage_size;
 
     // Initialize.
     R_RETURN(this->Initialize(
@@ -36,8 +36,8 @@ void IndirectStorage::Finalize() {
     }
 }
 
-Result IndirectStorage::GetEntryList(Entry* out_entries, s32* out_entry_count, s32 entry_count,
-                                     s64 offset, s64 size) {
+Result IndirectStorage::GetEntryList(Entry* out_entries, int32_t* out_entry_count, int32_t entry_count,
+                                     int64_t offset, int64_t size) {
     // Validate pre-conditions.
     ASSERT(offset >= 0);
     ASSERT(size >= 0);
@@ -63,14 +63,14 @@ Result IndirectStorage::GetEntryList(Entry* out_entries, s32* out_entry_count, s
     BucketTree::Visitor visitor;
     R_TRY(m_table.Find(std::addressof(visitor), offset));
     {
-        const s64 entry_offset = visitor.Get<Entry>()->GetVirtualOffset();
+        const int64_t entry_offset = visitor.Get<Entry>()->GetVirtualOffset();
         R_UNLESS(0 <= entry_offset && table_offsets.IsInclude(entry_offset),
                  ResultInvalidIndirectEntryOffset);
     }
 
     // Prepare to loop over entries.
-    const s64 end_offset = offset + static_cast<s64>(size);
-    s32 count = 0;
+    const int64_t end_offset = offset + static_cast<int64_t>(size);
+    int32_t count = 0;
 
     IndirectStorage::Entry cur_entry = *visitor.Get<Entry>();
     while (cur_entry.GetVirtualOffset() < end_offset) {
@@ -98,7 +98,7 @@ Result IndirectStorage::GetEntryList(Entry* out_entries, s32* out_entry_count, s
     R_SUCCEED();
 }
 
-size_t IndirectStorage::Read(u8* buffer, size_t size, size_t offset) const {
+size_t IndirectStorage::Read(uint8_t* buffer, size_t size, size_t offset) const {
     // Validate pre-conditions.
     ASSERT(this->IsInitialized());
     ASSERT(buffer != nullptr);
@@ -110,8 +110,8 @@ size_t IndirectStorage::Read(u8* buffer, size_t size, size_t offset) const {
 
     const_cast<IndirectStorage*>(this)->OperatePerEntry<true, true>(
         offset, size,
-        [=](VirtualFile storage, s64 data_offset, s64 cur_offset, s64 cur_size) -> Result {
-            storage->Read(reinterpret_cast<u8*>(buffer) + (cur_offset - offset),
+        [=](VirtualFile storage, int64_t data_offset, int64_t cur_offset, int64_t cur_size) -> Result {
+            storage->Read(reinterpret_cast<uint8_t*>(buffer) + (cur_offset - offset),
                           static_cast<size_t>(cur_size), data_offset);
             R_SUCCEED();
         });

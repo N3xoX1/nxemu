@@ -26,7 +26,7 @@ void Check(bool condition, const char* message) {
 }
 
 void TestPixelFormatNumericType() {
-    for (u32 i = 0; i < static_cast<u32>(PixelFormat::Max); ++i) {
+    for (uint32_t i = 0; i < static_cast<uint32_t>(PixelFormat::Max); ++i) {
         const PixelFormat format = static_cast<PixelFormat>(i);
         const TextureNumericType expected =
             !VideoCore::Surface::IsPixelFormatInteger(format)
@@ -71,7 +71,7 @@ void TestCollectNumericTypeBindings() {
 
     {
         boost::container::small_vector<Vulkan::NumericTypeBinding, 4> bindings;
-        u32 view_index{};
+        uint32_t view_index{};
         Vulkan::CollectNumericTypeBindings(info, true, view_index, bindings);
         Check(view_index == 6, "skip_direct advances view_index to 6");
         Check(bindings.size() == 2, "skip_direct collects 2 bindings");
@@ -84,7 +84,7 @@ void TestCollectNumericTypeBindings() {
     }
     {
         boost::container::small_vector<Vulkan::NumericTypeBinding, 4> bindings;
-        u32 view_index{};
+        uint32_t view_index{};
         Vulkan::CollectNumericTypeBindings(info, false, view_index, bindings);
         Check(view_index == 10, "keep_direct advances view_index to 10");
         Check(bindings.size() == 2, "keep_direct collects 2 bindings");
@@ -110,7 +110,7 @@ void TestVariantCacheSwitching() {
     std::vector<PixelFormat> bound{PixelFormat::R32_UINT, PixelFormat::A8B8G8R8_UNORM,
                                    PixelFormat::R32_FLOAT};
     std::vector<bool> is_null{false, false, false};
-    const auto type_at = [&](u32 idx, TextureNumericType expected) noexcept {
+    const auto type_at = [&](uint32_t idx, TextureNumericType expected) noexcept {
         return is_null[idx] ? expected : Vulkan::PixelFormatNumericType(bound[idx]);
     };
 

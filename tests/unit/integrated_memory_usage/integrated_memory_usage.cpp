@@ -6,7 +6,7 @@
 #include <vulkan/vulkan_core.h>
 
 #include "common/literals.h"
-#include "yuzu_common/common_types.h"
+#include <cstdint>
 
 using namespace Common::Literals;
 
@@ -24,8 +24,8 @@ void Require(bool condition, const char * what)
 
 struct Heap
 {
-    u64 usage;
-    u64 budget;
+    uint64_t usage;
+    uint64_t budget;
 };
 
 class FakePhysicalDevice
@@ -54,12 +54,12 @@ public:
 class Device
 {
 public:
-    u64 GetDeviceMemoryUsage() const;
+    uint64_t GetDeviceMemoryUsage() const;
 
     FakePhysicalDevice physical;
     std::vector<size_t> valid_heap_memory{0};
     bool is_integrated{};
-    u64 device_access_memory{};
+    uint64_t device_access_memory{};
 };
 
 #include "get_device_memory_usage.inc"
@@ -67,16 +67,16 @@ public:
 namespace
 {
 
-constexpr u64 OdinLimit = 4_GiB;
-constexpr u64 EmulatorUsage = 551_MiB;
+constexpr uint64_t OdinLimit = 4_GiB;
+constexpr uint64_t EmulatorUsage = 551_MiB;
 
 // Turnip's budget, measured on the Odin 2 (Adreno 740).
-u64 TurnipBudget(u64 usage, u64 mem_available)
+uint64_t TurnipBudget(uint64_t usage, uint64_t mem_available)
 {
     return usage + mem_available / 10 * 9;
 }
 
-Device OdinDevice(u64 mem_available)
+Device OdinDevice(uint64_t mem_available)
 {
     Device device;
     device.is_integrated = true;
@@ -94,17 +94,17 @@ void ReportsUsageWhileTheBudgetCoversTheLimit()
 
 void CountsTheLimitTheSystemNoLongerHas()
 {
-    const u64 mem_available = 3000_MiB;
+    const uint64_t mem_available = 3000_MiB;
     const Device device = OdinDevice(mem_available);
-    const u64 budget = TurnipBudget(EmulatorUsage, mem_available);
+    const uint64_t budget = TurnipBudget(EmulatorUsage, mem_available);
     Require(device.GetDeviceMemoryUsage() == EmulatorUsage + (OdinLimit - budget),
             "the part of the limit outside the budget counts as used");
 }
 
 void ReachesTheCachePressureLevels()
 {
-    const u64 texture_cache_expected_memory = OdinLimit - OdinLimit * 6 / 10;
-    const u64 texture_cache_critical_memory = OdinLimit - OdinLimit * 2 / 10;
+    const uint64_t texture_cache_expected_memory = OdinLimit - OdinLimit * 6 / 10;
+    const uint64_t texture_cache_critical_memory = OdinLimit - OdinLimit * 2 / 10;
     Require(OdinDevice(7000_MiB).GetDeviceMemoryUsage() < texture_cache_expected_memory,
             "no pressure while the system has memory to spare");
     Require(OdinDevice(2048_MiB).GetDeviceMemoryUsage() >= texture_cache_expected_memory,

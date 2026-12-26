@@ -7,7 +7,7 @@
 #include <string>
 #include <string_view>
 #include <vector>
-#include "yuzu_common/common_types.h"
+#include <cstdint>
 
 // What a game's model files (BFRES, Switch 1 layout, with their BFSHA shader archives) say about the
 // vertex input of the pipelines it draws: each shape's material picks programs through the archive's
@@ -17,11 +17,11 @@ namespace BfresLayouts {
 // Guest words of the vertex input (shader_profile_guest_state.h): attributes by location (words
 // 42 + location), strides by buffer (low half of words 106 + buffer), enabled streams (word 3).
 struct Layout {
-    std::map<u32, u32> attributes, strides;
-    u32 streams{};
+    std::map<uint32_t, uint32_t> attributes, strides;
+    uint32_t streams{};
     auto operator<=>(const Layout&) const = default;
 };
-std::vector<u32> Apply(std::vector<u32> words, const Layout& layout);
+std::vector<uint32_t> Apply(std::vector<uint32_t> words, const Layout& layout);
 
 class Collector {
 public:
@@ -33,19 +33,19 @@ public:
 
 private:
     struct Program {
-        std::vector<u32> static_key;
-        u32 attribute_mask{};
+        std::vector<uint32_t> static_key;
+        uint32_t attribute_mask{};
         std::string vertex, fragment;
     };
     struct Option {
         std::string name;
         std::vector<std::string> choices;
-        u32 default_choice{}, word{}, shift{}, mask{};
+        uint32_t default_choice{}, word{}, shift{}, mask{};
     };
     struct Model {
         std::vector<Option> options;
         size_t static_words{};
-        std::map<std::string, std::pair<u32, u32>> attributes; // name -> index, location
+        std::map<std::string, std::pair<uint32_t, uint32_t>> attributes; // name -> index, location
         std::vector<Program> programs;
     };
     struct Archive {
@@ -55,8 +55,8 @@ private:
         size_t file;
         std::string archive, model;
         std::map<std::string, std::string> assign, options;
-        std::map<std::string, std::array<u32, 3>> attributes; // name -> format, offset, buffer
-        std::vector<u32> strides;
+        std::map<std::string, std::array<uint32_t, 3>> attributes; // name -> format, offset, buffer
+        std::vector<uint32_t> strides;
     };
     void ReadArchive(std::string_view data, size_t file);
     std::vector<Archive> archives;

@@ -6,7 +6,7 @@
 #include <memory>
 #include <span>
 
-#include "yuzu_common/common_types.h"
+#include <cstdint>
 
 namespace Service {
 
@@ -218,13 +218,13 @@ struct Buffer : public std::span<T> {
 };
 
 template <int A>
-using InBuffer = Buffer<const u8, BufferAttr_In | A>;
+using InBuffer = Buffer<const uint8_t, BufferAttr_In | A>;
 
 template <typename T, int A>
 using InArray = Buffer<T, BufferAttr_In | A>;
 
 template <int A>
-using OutBuffer = Buffer<u8, BufferAttr_Out | A>;
+using OutBuffer = Buffer<uint8_t, BufferAttr_Out | A>;
 
 template <typename T, int A>
 using OutArray = Buffer<T, BufferAttr_Out | A>;

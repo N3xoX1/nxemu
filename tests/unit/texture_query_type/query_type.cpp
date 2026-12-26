@@ -20,51 +20,51 @@ public:
     stage = Stage::Fragment;
   }
   TextureType bound_type;
-  u32 cbuf_size{0x1000};
-  u32 bound_samples{1};
+  uint32_t cbuf_size{0x1000};
+  uint32_t bound_samples{1};
   std::optional<TexturePoolInfo> texture_pool;
   std::optional<TexturePoolInfo> ReadTexturePoolInfo() override {
     return texture_pool;
   }
   unsigned sample_reads{};
-  u32 ReadTextureSamples(u32) override {
+  uint32_t ReadTextureSamples(uint32_t) override {
     ++sample_reads;
     return bound_samples;
   }
   TextureNumericType bound_numeric{};
   unsigned numeric_reads{};
-  TextureNumericType ReadTextureNumericType(u32) override {
+  TextureNumericType ReadTextureNumericType(uint32_t) override {
     ++numeric_reads;
     return bound_numeric;
   }
-  u64 ReadInstruction(u32) override { return 0; }
-  u32 ReadCbufValue(u32, u32) override { return 0; }
-  u32 ReadCbufSize(u32) override { return cbuf_size; }
-  TextureType ReadTextureType(u32) override { return bound_type; }
-  TexturePixelFormat ReadTexturePixelFormat(u32) override { return {}; }
-  bool IsTexturePixelFormatInteger(u32) override { return false; }
-  u32 ReadViewportTransformState() override { return 0; }
-  u32 TextureBoundBuffer() const override { return 2; }
-  u32 LocalMemorySize() const override { return 0; }
-  u32 SharedMemorySize() const override { return 0; }
-  std::array<u32, 3> WorkgroupSize() const override { return {1, 1, 1}; }
+  uint64_t ReadInstruction(uint32_t) override { return 0; }
+  uint32_t ReadCbufValue(uint32_t, uint32_t) override { return 0; }
+  uint32_t ReadCbufSize(uint32_t) override { return cbuf_size; }
+  TextureType ReadTextureType(uint32_t) override { return bound_type; }
+  TexturePixelFormat ReadTexturePixelFormat(uint32_t) override { return {}; }
+  bool IsTexturePixelFormatInteger(uint32_t) override { return false; }
+  uint32_t ReadViewportTransformState() override { return 0; }
+  uint32_t TextureBoundBuffer() const override { return 2; }
+  uint32_t LocalMemorySize() const override { return 0; }
+  uint32_t SharedMemorySize() const override { return 0; }
+  std::array<uint32_t, 3> WorkgroupSize() const override { return {1, 1, 1}; }
   bool HasHLEMacroState() const override { return false; }
-  std::optional<ReplaceConstant> GetReplaceConstBuffer(u32, u32) override {
+  std::optional<ReplaceConstant> GetReplaceConstBuffer(uint32_t, uint32_t) override {
     return {};
   }
-  void Dump(u64, u64) override {}
+  void Dump(uint64_t, uint64_t) override {}
 };
 
 unsigned failures{};
 
-constexpr u32 QUERIED_HANDLE = 0x40;
-constexpr u32 OTHER_HANDLE = 0x48;
+constexpr uint32_t QUERIED_HANDLE = 0x40;
+constexpr uint32_t OTHER_HANDLE = 0x48;
 
 enum class Op { Query, Sample, Fetch, QueryLod };
 struct Use {
   Op op;
   TextureType type{};
-  u32 handle{QUERIED_HANDLE};
+  uint32_t handle{QUERIED_HANDLE};
 };
 
 TextureType FirstQueryType(const std::vector<Use> &uses, TextureType bound_type,
@@ -114,7 +114,7 @@ TextureType FirstQueryType(const std::vector<Use> &uses, TextureType bound_type,
   host.support_separate_sampler = true;
   Optimization::TexturePass(env, program, host);
   if (dimensions_only) {
-    const u32 index = query->Flags<IR::TextureInstInfo>().descriptor_index;
+    const uint32_t index = query->Flags<IR::TextureInstInfo>().descriptor_index;
     *dimensions_only = program.info.texture_descriptors.at(index).dimensions_only;
   }
   return query->Flags<IR::TextureInstInfo>().type;
@@ -133,7 +133,7 @@ void Check(const char *name, const std::vector<Use> &uses,
 enum class SamplesUse { QueryOnly, QueryAndSize, QueryAndFetch, Indexed };
 
 // Whether the texture of a sample count query gets a multisampled descriptor.
-bool QueryMultisampled(SamplesUse use, u32 bound_samples, unsigned &reads) {
+bool QueryMultisampled(SamplesUse use, uint32_t bound_samples, unsigned &reads) {
   ObjectPool<IR::Inst> pool;
   IR::Block block{pool};
   IR::IREmitter ir{block};
@@ -182,7 +182,7 @@ bool QueryMultisampled(SamplesUse use, u32 bound_samples, unsigned &reads) {
   return multisampled;
 }
 
-void CheckSamples(const char *name, SamplesUse use, u32 bound_samples,
+void CheckSamples(const char *name, SamplesUse use, uint32_t bound_samples,
                   bool expected, bool expect_read) {
   unsigned reads{};
   const bool multisampled{QueryMultisampled(use, bound_samples, reads)};
@@ -229,7 +229,7 @@ void CheckNumeric(const char *name, TexelUse use, TextureType type,
   }
   if (use == TexelUse::Copy || use == TexelUse::CopyAndFloat) {
     const IR::Value texel{fetch()};
-    for (u32 component = 0; component < 4; ++component) {
+    for (uint32_t component = 0; component < 4; ++component) {
       const IR::U32 reg{ir.BitCast<IR::U32>(IR::F32{ir.CompositeExtract(texel, component)})};
       const IR::F32 value{ir.BitCast<IR::F32>(reg)};
       ir.SetFragColor(0, component, value);
@@ -269,7 +269,7 @@ void CheckNumeric(const char *name, TexelUse use, TextureType type,
       from_binding != expected_from_binding) {
     ++failures;
     std::fprintf(stderr, "FAIL: %s: %zu textures, numeric type %u, from_binding %u, %u reads\n",
-                 name, count, static_cast<u32>(declared), static_cast<u32>(from_binding),
+                 name, count, static_cast<uint32_t>(declared), static_cast<uint32_t>(from_binding),
                  env.numeric_reads);
   }
 }
@@ -295,15 +295,15 @@ void CheckNumericTypes() {
                UnsignedInt, TextureNumericType::Float, 0);
 }
 
-u32 Evaluate(IR::Value value, u32 lane) {
+uint32_t Evaluate(IR::Value value, uint32_t lane) {
   value = value.Resolve();
   if (value.IsImmediate())
     return value.U32();
   const IR::Inst *const inst = value.Inst();
   if (inst->GetOpcode() == IR::Opcode::LaneId)
     return lane;
-  const u32 lhs = Evaluate(inst->Arg(0), lane);
-  const u32 rhs = Evaluate(inst->Arg(1), lane);
+  const uint32_t lhs = Evaluate(inst->Arg(0), lane);
+  const uint32_t rhs = Evaluate(inst->Arg(1), lane);
   switch (inst->GetOpcode()) {
   case IR::Opcode::IAdd32:
     return lhs + rhs;
@@ -351,7 +351,7 @@ void CheckNegativeDisplacement() {
   if (valid) {
     const TextureDescriptor &desc = program.info.texture_descriptors.front();
     valid = desc.cbuf_offset == 0 && desc.count == 32 && desc.stride == 16;
-    for (u32 lane = 0; valid && lane < 32; ++lane)
+    for (uint32_t lane = 0; valid && lane < 32; ++lane)
       valid = Evaluate(query.Inst()->Arg(0), lane) == lane;
   }
   if (!valid) {
@@ -360,7 +360,7 @@ void CheckNegativeDisplacement() {
   }
 }
 
-void CheckDirectSampling(u32 threshold, u32 budget, bool linked, bool expected) {
+void CheckDirectSampling(uint32_t threshold, uint32_t budget, bool linked, bool expected) {
   ObjectPool<IR::Inst> pool;
   IR::Block block{pool};
   IR::IREmitter ir{block};
@@ -424,7 +424,7 @@ void CheckScreenPhi(bool inverse, bool independent, bool expect_local, bool grad
   const IR::F32 x{ir.FPMul(ir.GetAttribute(IR::Attribute::Generic0X), reciprocal)};
   const IR::F32 y{ir.FPMul(ir.GetAttribute(IR::Attribute::Generic0Y), reciprocal)};
   IR::Inst& phi = *merge.PrependNewInst(merge.end(), IR::Opcode::Phi, {},
-                                        static_cast<u32>(IR::Type::U32));
+                                        static_cast<uint32_t>(IR::Type::U32));
   phi.AddPhiOperand(&entry, ir.BitCast<IR::U32>(x));
   phi.AddPhiOperand(&left, alternate.GetCbuf(alternate.Imm32(4), alternate.Imm32(16)));
   const IR::U1 guard = independent

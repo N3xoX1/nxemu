@@ -17,32 +17,32 @@ class FetchEnvironment final : public Shader::Environment {
 public:
     FetchEnvironment() { stage = Shader::Stage::Fragment; }
     bool has_pool = true;
-    u64 ReadInstruction(u32) override { return 0; }
-    u32 ReadCbufValue(u32, u32) override { return 0; }
+    uint64_t ReadInstruction(uint32_t) override { return 0; }
+    uint32_t ReadCbufValue(uint32_t, uint32_t) override { return 0; }
     std::optional<Shader::TexturePoolInfo> ReadTexturePoolInfo() override {
         if (!has_pool) return std::nullopt;
         return Shader::TexturePoolInfo{16, 4, false};
     }
-    Shader::TextureType ReadTextureType(u32) override { return Shader::TextureType::Color2D; }
-    Shader::TexturePixelFormat ReadTexturePixelFormat(u32) override { return {}; }
-    bool IsTexturePixelFormatInteger(u32) override { return false; }
-    u32 ReadViewportTransformState() override { return 0; }
-    u32 TextureBoundBuffer() const override { return 2; }
-    u32 LocalMemorySize() const override { return 0; }
-    u32 SharedMemorySize() const override { return 0; }
-    std::array<u32, 3> WorkgroupSize() const override { return {1, 1, 1}; }
+    Shader::TextureType ReadTextureType(uint32_t) override { return Shader::TextureType::Color2D; }
+    Shader::TexturePixelFormat ReadTexturePixelFormat(uint32_t) override { return {}; }
+    bool IsTexturePixelFormatInteger(uint32_t) override { return false; }
+    uint32_t ReadViewportTransformState() override { return 0; }
+    uint32_t TextureBoundBuffer() const override { return 2; }
+    uint32_t LocalMemorySize() const override { return 0; }
+    uint32_t SharedMemorySize() const override { return 0; }
+    std::array<uint32_t, 3> WorkgroupSize() const override { return {1, 1, 1}; }
     bool HasHLEMacroState() const override { return false; }
-    std::optional<Shader::ReplaceConstant> GetReplaceConstBuffer(u32, u32) override {
+    std::optional<Shader::ReplaceConstant> GetReplaceConstBuffer(uint32_t, uint32_t) override {
         return std::nullopt;
     }
-    void Dump(u64, u64) override {}
+    void Dump(uint64_t, uint64_t) override {}
 };
 
 void ConstantBitfieldFlags() {
     using namespace Shader;
-    for (const u32 base : {0U, 7U, 8U, 0x80000000U, 0xFFFFFFFFU}) {
-        for (u32 shift = 0; shift <= 32; ++shift) {
-            for (u32 count = 0; count <= 32 - shift; ++count) {
+    for (const uint32_t base : {0U, 7U, 8U, 0x80000000U, 0xFFFFFFFFU}) {
+        for (uint32_t shift = 0; shift <= 32; ++shift) {
+            for (uint32_t count = 0; count <= 32 - shift; ++count) {
                 ObjectPool<IR::Inst> pool;
                 IR::Block block{pool};
                 IR::IREmitter ir{block};
@@ -55,8 +55,8 @@ void ConstantBitfieldFlags() {
                 FetchEnvironment env;
                 Optimization::ConstantPropagationPass(env, program);
                 // Independent bit-by-bit reference, including zero/full-width cases.
-                u32 expected{};
-                for (u32 bit = 0; bit < count; ++bit)
+                uint32_t expected{};
+                for (uint32_t bit = 0; bit < count; ++bit)
                     expected |= ((base >> (shift + bit)) & 1U) << bit;
                 assert(value.Resolve().IsImmediate() && value.Resolve().U32() == expected);
                 assert(zero.Resolve().IsImmediate() && zero.Resolve().U1() == (expected == 0));
@@ -81,10 +81,10 @@ void FlaggedPredicateHandle(bool propagate, bool merged_predicate = false) {
     const IR::U1 selected{predicate_ir.Select(predicate_ir.GetZeroFromOp(extracted), predicate, ir.Imm1(false))};
     IR::U1 condition = selected;
     if (merged_predicate) {
-        auto first = merge.PrependNewInst(merge.end(), IR::Opcode::Phi, {}, static_cast<u32>(IR::Type::U1));
+        IR::Block::iterator first = merge.PrependNewInst(merge.end(), IR::Opcode::Phi, {}, static_cast<uint32_t>(IR::Type::U1));
         first->AddPhiOperand(&entry, predicate);
         first->AddPhiOperand(&left, selected);
-        auto second = merge_again.PrependNewInst(merge_again.end(), IR::Opcode::Phi, {}, static_cast<u32>(IR::Type::U1));
+        IR::Block::iterator second = merge_again.PrependNewInst(merge_again.end(), IR::Opcode::Phi, {}, static_cast<uint32_t>(IR::Type::U1));
         second->AddPhiOperand(&merge, IR::Value{&*first});
         second->AddPhiOperand(&left_again, IR::Value{&*first});
         condition = IR::U1{IR::Value{&*second}};
@@ -150,14 +150,14 @@ void PredicatePhiFacts() {
         IR::IREmitter ir{entry};
         const auto original = ir.INotEqual(ir.GetAttributeU32(IR::Attribute::Generic0X), ir.Imm32(0));
         const auto other = ir.INotEqual(ir.GetAttributeU32(IR::Attribute::Generic0Y), ir.Imm32(0));
-        auto phi = header.PrependNewInst(header.end(), IR::Opcode::Phi, {}, static_cast<u32>(IR::Type::U1));
+        IR::Block::iterator phi = header.PrependNewInst(header.end(), IR::Opcode::Phi, {}, static_cast<uint32_t>(IR::Type::U1));
         phi->AddPhiOperand(&entry, original);
         IR::Value incoming = original;
         if (mode == 1) incoming = other;
         if (mode == 2) incoming = IR::Value{&*phi};
         if (mode == 3) incoming = IR::Value{&*latch.PrependNewInst(latch.end(), IR::Opcode::UndefU1)};
         if (mode == 4) {
-            auto inner = latch.PrependNewInst(latch.end(), IR::Opcode::Phi, {}, static_cast<u32>(IR::Type::U1));
+            IR::Block::iterator inner = latch.PrependNewInst(latch.end(), IR::Opcode::Phi, {}, static_cast<uint32_t>(IR::Type::U1));
             inner->AddPhiOperand(&body, IR::Value{&*phi});
             inner->AddPhiOperand(&chosen, other);
             incoming = IR::Value{&*inner};
@@ -192,7 +192,7 @@ void PredicatePhiFacts() {
     }
 }
 
-void RuntimeFetch(bool has_pool, u32 budget, bool succeeds) {
+void RuntimeFetch(bool has_pool, uint32_t budget, bool succeeds) {
     Shader::ObjectPool<Shader::IR::Inst> pool;
     Shader::IR::Block block{pool};
     Shader::IR::IREmitter ir{block};
@@ -296,12 +296,12 @@ void ContradictoryOuterPredicateHandle() {
     // Re-emitted opposite comparison inside outer_body, matching Maxwell predicated loop peels.
     const auto inner_cond = body_ir.IGreaterThanEqual(a, b, false);
     const auto tex_handle = tex_ir.GetCbuf(tex_ir.Imm32(2), tex_ir.Imm32(360));
-    auto phi_tex = merge_tex.PrependNewInst(merge_tex.end(), IR::Opcode::Phi, {}, static_cast<u32>(IR::Type::U32));
+    IR::Block::iterator phi_tex = merge_tex.PrependNewInst(merge_tex.end(), IR::Opcode::Phi, {}, static_cast<uint32_t>(IR::Type::U32));
     phi_tex->AddPhiOperand(&outer_body, stale);
     phi_tex->AddPhiOperand(&load_tex, tex_handle);
     const auto combined = samp_ir.BitwiseOr(IR::U32{IR::Value{&*phi_tex}},
                                             samp_ir.GetCbuf(samp_ir.Imm32(2), samp_ir.Imm32(1392)));
-    auto phi_combined = merge_samp.PrependNewInst(merge_samp.end(), IR::Opcode::Phi, {}, static_cast<u32>(IR::Type::U32));
+    IR::Block::iterator phi_combined = merge_samp.PrependNewInst(merge_samp.end(), IR::Opcode::Phi, {}, static_cast<uint32_t>(IR::Type::U32));
     phi_combined->AddPhiOperand(&merge_tex, IR::Value{&*phi_tex});
     phi_combined->AddPhiOperand(&or_samp, combined);
     IR::TextureInstInfo flags{};
@@ -361,21 +361,21 @@ bool ComplementaryIfsHandle(SecondIf mode) {
     const IR::U1 condition = ssa
         ? entry_ir.INotEqual(entry_ir.GetAttributeU32(IR::Attribute::Generic0Y), entry_ir.Imm32(0))
         : entry_ir.INotEqual(entry_ir.GetCbuf(entry_ir.Imm32(7), entry_ir.Imm32(108)), entry_ir.Imm32(~0U));
-    const auto handle = [](IR::IREmitter& ir, u32 texture) {
+    const auto handle = [](IR::IREmitter& ir, uint32_t texture) {
         return ir.BitwiseOr(ir.GetCbuf(ir.Imm32(2), ir.Imm32(texture)), ir.GetCbuf(ir.Imm32(2), ir.Imm32(1384)));
     };
     const auto first_handle = handle(first_ir, 360);
-    auto first_phi = merge_first.PrependNewInst(merge_first.end(), IR::Opcode::Phi, {}, static_cast<u32>(IR::Type::U32));
+    IR::Block::iterator first_phi = merge_first.PrependNewInst(merge_first.end(), IR::Opcode::Phi, {}, static_cast<uint32_t>(IR::Type::U32));
     first_phi->AddPhiOperand(&entry, data);
     first_phi->AddPhiOperand(&first, first_handle);
     IR::IREmitter merge_ir{merge_first};
     // Maxwell re-emits the comparison, so the second predicate is a separate instruction.
-    const u32 word = mode == SecondIf::OtherWord ? 112 : 108;
+    const uint32_t word = mode == SecondIf::OtherWord ? 112 : 108;
     const IR::U1 again = ssa ? condition
         : merge_ir.INotEqual(merge_ir.GetCbuf(merge_ir.Imm32(7), merge_ir.Imm32(word)), merge_ir.Imm32(~0U));
     const IR::U1 second_condition = mode == SecondIf::SamePolarity ? again : merge_ir.LogicalNot(again);
     const auto second_handle = handle(second_ir, mode == SecondIf::OtherHandle ? 368 : 360);
-    auto second_phi = merge_second.PrependNewInst(merge_second.end(), IR::Opcode::Phi, {}, static_cast<u32>(IR::Type::U32));
+    IR::Block::iterator second_phi = merge_second.PrependNewInst(merge_second.end(), IR::Opcode::Phi, {}, static_cast<uint32_t>(IR::Type::U32));
     second_phi->AddPhiOperand(&merge_first, IR::Value{&*first_phi});
     second_phi->AddPhiOperand(&second, second_handle);
     IR::IREmitter fetch_ir{merge_second};
@@ -415,7 +415,7 @@ bool ComplementaryIfsHandle(SecondIf mode) {
     assert(!desc.is_direct);
     if (mode == SecondIf::OtherHandle) {
         assert(desc.count == 2 && desc.sources.size() == 2);
-        const auto has = [&](u32 primary_off, u32 secondary_off) {
+        const auto has = [&](uint32_t primary_off, uint32_t secondary_off) {
             return std::ranges::any_of(desc.sources, [&](const auto& s) {
                 return s.cbuf_index == 2 && s.cbuf_offset == primary_off && s.has_secondary &&
                        s.secondary_cbuf_index == 2 && s.secondary_cbuf_offset == secondary_off &&
@@ -434,7 +434,7 @@ bool ComplementaryIfsHandle(SecondIf mode) {
 // Mortal Kombat 1 compute pattern: `r = a; if (c) r = r | b; fetch(r | s)`. When `b == s`,
 // both paths collapse to one static descriptor `a | s`. When `b != s`, both exact handles
 // `a | s` and `a | b | s` are bound as a compact two-source descriptor array without guessing.
-bool RepeatedOrHandle(u32 branch_word) {
+bool RepeatedOrHandle(uint32_t branch_word) {
     using namespace Shader;
     ObjectPool<IR::Inst> pool;
     IR::Block entry{pool}, branch{pool}, merge{pool};
@@ -443,7 +443,7 @@ bool RepeatedOrHandle(u32 branch_word) {
     const IR::U1 condition =
         entry_ir.INotEqual(entry_ir.GetAttributeU32(IR::Attribute::Generic0X), entry_ir.Imm32(0));
     const auto merged = branch_ir.BitwiseOr(texture, branch_ir.GetCbuf(branch_ir.Imm32(2), branch_ir.Imm32(branch_word)));
-    auto phi = merge.PrependNewInst(merge.end(), IR::Opcode::Phi, {}, static_cast<u32>(IR::Type::U32));
+    IR::Block::iterator phi = merge.PrependNewInst(merge.end(), IR::Opcode::Phi, {}, static_cast<uint32_t>(IR::Type::U32));
     phi->AddPhiOperand(&entry, texture);
     phi->AddPhiOperand(&branch, merged);
     IR::IREmitter fetch_ir{merge};
@@ -512,12 +512,12 @@ void LoopCarriedThreeWordOrHandle(bool valid_branch, bool gather_op = false) {
     IR::IREmitter entry_ir{entry}, body_ir{body}, branch_ir{branch}, exit_ir{exit_block};
     const auto base = entry_ir.GetCbuf(entry_ir.Imm32(2), entry_ir.Imm32(1384));
     const auto cond = entry_ir.INotEqual(entry_ir.GetAttributeU32(IR::Attribute::Generic0X), entry_ir.Imm32(0));
-    auto phi_x = header.PrependNewInst(header.end(), IR::Opcode::Phi, {}, static_cast<u32>(IR::Type::U32));
+    IR::Block::iterator phi_x = header.PrependNewInst(header.end(), IR::Opcode::Phi, {}, static_cast<uint32_t>(IR::Type::U32));
     const auto branch_rhs = valid_branch
         ? branch_ir.GetCbuf(branch_ir.Imm32(2), branch_ir.Imm32(416))
         : branch_ir.GetAttributeU32(IR::Attribute::Generic0Y);
     const auto or_in_loop = branch_ir.BitwiseOr(IR::U32{IR::Value{&*phi_x}}, branch_rhs);
-    auto phi_next = latch.PrependNewInst(latch.end(), IR::Opcode::Phi, {}, static_cast<u32>(IR::Type::U32));
+    IR::Block::iterator phi_next = latch.PrependNewInst(latch.end(), IR::Opcode::Phi, {}, static_cast<uint32_t>(IR::Type::U32));
     phi_next->AddPhiOperand(&body, IR::Value{&*phi_x});
     phi_next->AddPhiOperand(&branch, or_in_loop);
     phi_x->AddPhiOperand(&entry, base);
@@ -552,27 +552,27 @@ void LoopCarriedThreeWordOrHandle(bool valid_branch, bool gather_op = false) {
     class CbufFetchEnvironment final : public Shader::Environment {
     public:
         CbufFetchEnvironment() { stage = Shader::Stage::Compute; }
-        u64 ReadInstruction(u32) override { return 0; }
-        u32 ReadCbufValue(u32 bank, u32 offset) override {
+        uint64_t ReadInstruction(uint32_t) override { return 0; }
+        uint32_t ReadCbufValue(uint32_t bank, uint32_t offset) override {
             if (bank != 2) return 0;
             if (offset == 400) return 0x00100000U;
             if (offset == 416) return 0x00200000U;
             if (offset == 1384) return 0x00000007U;
             return 0;
         }
-        Shader::TextureType ReadTextureType(u32) override { return Shader::TextureType::Color2D; }
-        Shader::TexturePixelFormat ReadTexturePixelFormat(u32) override { return {}; }
-        bool IsTexturePixelFormatInteger(u32) override { return false; }
-        u32 ReadViewportTransformState() override { return 0; }
-        u32 TextureBoundBuffer() const override { return 2; }
-        u32 LocalMemorySize() const override { return 0; }
-        u32 SharedMemorySize() const override { return 0; }
-        std::array<u32, 3> WorkgroupSize() const override { return {1, 1, 1}; }
+        Shader::TextureType ReadTextureType(uint32_t) override { return Shader::TextureType::Color2D; }
+        Shader::TexturePixelFormat ReadTexturePixelFormat(uint32_t) override { return {}; }
+        bool IsTexturePixelFormatInteger(uint32_t) override { return false; }
+        uint32_t ReadViewportTransformState() override { return 0; }
+        uint32_t TextureBoundBuffer() const override { return 2; }
+        uint32_t LocalMemorySize() const override { return 0; }
+        uint32_t SharedMemorySize() const override { return 0; }
+        std::array<uint32_t, 3> WorkgroupSize() const override { return {1, 1, 1}; }
         bool HasHLEMacroState() const override { return false; }
-        std::optional<Shader::ReplaceConstant> GetReplaceConstBuffer(u32, u32) override {
+        std::optional<Shader::ReplaceConstant> GetReplaceConstBuffer(uint32_t, uint32_t) override {
             return std::nullopt;
         }
-        void Dump(u64, u64) override {}
+        void Dump(uint64_t, uint64_t) override {}
     } env;
     HostTranslateInfo host{};
     host.support_separate_sampler = true;

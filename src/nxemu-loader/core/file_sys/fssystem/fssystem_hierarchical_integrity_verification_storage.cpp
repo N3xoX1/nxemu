@@ -16,7 +16,7 @@ HierarchicalIntegrityVerificationStorage::HierarchicalIntegrityVerificationStora
 Result HierarchicalIntegrityVerificationStorage::Initialize(
     const HierarchicalIntegrityVerificationInformation& info,
     HierarchicalStorageInformation storage, int max_data_cache_entries, int max_hash_cache_entries,
-    s8 buffer_level) {
+    int8_t buffer_level) {
     // Validate preconditions.
     ASSERT(IntegrityMinLayerCount <= info.max_layers && info.max_layers <= IntegrityMaxLayerCount);
 
@@ -26,7 +26,7 @@ Result HierarchicalIntegrityVerificationStorage::Initialize(
     // Initialize the top level verification storage.
     m_verify_storages[0]->Initialize(storage[HierarchicalStorageInformation::MasterStorage],
                                      storage[HierarchicalStorageInformation::Layer1Storage],
-                                     static_cast<s64>(1) << info.info[0].block_order, HashSize,
+                                     static_cast<int64_t>(1) << info.info[0].block_order, HashSize,
                                      false);
 
     // Ensure we don't leak state if further initialization goes wrong.
@@ -40,7 +40,7 @@ Result HierarchicalIntegrityVerificationStorage::Initialize(
     R_UNLESS(m_buffer_storages[0] != nullptr, ResultAllocationMemoryFailedAllocateShared);
 
     // Prepare to initialize the level storages.
-    s32 level = 0;
+    int32_t level = 0;
 
     // Ensure we don't leak state if further initialization goes wrong.
     ON_RESULT_FAILURE_2 {
@@ -58,8 +58,8 @@ Result HierarchicalIntegrityVerificationStorage::Initialize(
             std::make_shared<OffsetVfsFile>(m_buffer_storages[level], info.info[level].size, 0);
         m_verify_storages[level + 1]->Initialize(
             std::move(buffer_storage), storage[level + 2],
-            static_cast<s64>(1) << info.info[level + 1].block_order,
-            static_cast<s64>(1) << info.info[level].block_order, false);
+            static_cast<int64_t>(1) << info.info[level + 1].block_order,
+            static_cast<int64_t>(1) << info.info[level].block_order, false);
 
         // Initialize the buffer storage.
         m_buffer_storages[level + 1] = m_verify_storages[level + 1];
@@ -74,8 +74,8 @@ Result HierarchicalIntegrityVerificationStorage::Initialize(
             std::make_shared<OffsetVfsFile>(m_buffer_storages[level], info.info[level].size, 0);
         m_verify_storages[level + 1]->Initialize(
             std::move(buffer_storage), storage[level + 2],
-            static_cast<s64>(1) << info.info[level + 1].block_order,
-            static_cast<s64>(1) << info.info[level].block_order, true);
+            static_cast<int64_t>(1) << info.info[level + 1].block_order,
+            static_cast<int64_t>(1) << info.info[level].block_order, true);
 
         // Initialize the buffer storage.
         m_buffer_storages[level + 1] = m_verify_storages[level + 1];
@@ -94,7 +94,7 @@ void HierarchicalIntegrityVerificationStorage::Finalize() {
     if (m_data_size >= 0) {
         m_data_size = 0;
 
-        for (s32 level = m_max_layers - 2; level >= 0; --level) {
+        for (int32_t level = m_max_layers - 2; level >= 0; --level) {
             m_buffer_storages[level].reset();
             m_verify_storages[level]->Finalize();
         }
@@ -103,7 +103,7 @@ void HierarchicalIntegrityVerificationStorage::Finalize() {
     }
 }
 
-size_t HierarchicalIntegrityVerificationStorage::Read(u8* buffer, size_t size,
+size_t HierarchicalIntegrityVerificationStorage::Read(uint8_t* buffer, size_t size,
                                                       size_t offset) const {
     // Validate preconditions.
     ASSERT(m_data_size >= 0);

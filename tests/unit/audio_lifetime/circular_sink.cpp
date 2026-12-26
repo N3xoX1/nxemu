@@ -5,7 +5,7 @@
 #include "core/audio/renderer/sink/sink_info_base.cpp"
 
 namespace AudioCore::Renderer {
-bool PoolMapper::TryAttachBuffer(BehaviorInfo::ErrorInfo&, AddressInfo&, CpuAddr, u64) const {
+bool PoolMapper::TryAttachBuffer(BehaviorInfo::ErrorInfo&, AddressInfo&, CpuAddr, uint64_t) const {
     return true;
 }
 } // namespace AudioCore::Renderer

@@ -115,11 +115,11 @@ int main(int argc, char** argv) {
         std::filesystem::create_directories(directory);
         const auto store = directory / "vulkan.nxc";
         std::string env;
-        const auto put = [&](u64 value, size_t bytes) { for (size_t i = 0; i < bytes; ++i) env += static_cast<char>(value >> (8 * i)); };
-        constexpr u64 code_size = 88; // The 80-byte program header and one instruction.
+        const auto put = [&](uint64_t value, size_t bytes) { for (size_t i = 0; i < bytes; ++i) env += static_cast<char>(value >> (8 * i)); };
+        constexpr uint64_t code_size = 88; // The 80-byte program header and one instruction.
         put(code_size, 8);
         for (int map = 0; map < 4; ++map) put(0, 8);
-        for (const u64 field : {u64{0}, u64{2}, u64{0x30}, u64{0x30}, u64{0x30 + code_size - 8}, u64{1}, u64{4}}) put(field, 4);
+        for (const uint64_t field : {uint64_t{0}, uint64_t{2}, uint64_t{0x30}, uint64_t{0x30}, uint64_t{0x30 + code_size - 8}, uint64_t{1}, uint64_t{4}}) put(field, 4);
         const std::string code(code_size, '\x01');
         env += code;
         env += code.substr(0, 80);

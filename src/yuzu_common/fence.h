@@ -8,14 +8,14 @@
 
 #include <array>
 
-#include "yuzu_common/common_types.h"
+#include <cstdint>
 #include "yuzu_common/nvdata.h"
 
 namespace Service::Nvidia {
 
     struct NvFence {
-        s32 id;
-        u32 value;
+        int32_t id;
+        uint32_t value;
     };
     static_assert(sizeof(NvFence) == 8, "NvFence has wrong size");
 }
@@ -36,7 +36,7 @@ public:
     }
 
 public:
-    u32 num_fences{};
+    uint32_t num_fences{};
     std::array<Service::Nvidia::NvFence, 4> fences{};
 };
 static_assert(sizeof(Fence) == 36, "Fence has wrong size");

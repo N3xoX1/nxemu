@@ -7,7 +7,7 @@
 #include <functional>
 #include <string>
 #include <vector>
-#include "yuzu_common/common_types.h"
+#include <cstdint>
 #include "yuzu_common/socket_types.h"
 #include "web_service/web_result.h"
 
@@ -15,7 +15,7 @@ namespace AnnounceMultiplayerRoom {
 
 struct GameInfo {
     std::string name{""};
-    u64 id{0};
+    uint64_t id{0};
     std::string version{""};
 };
 
@@ -31,8 +31,8 @@ struct Member {
 struct RoomInformation {
     std::string name;          ///< Name of the server
     std::string description;   ///< Server description
-    u32 member_slots;          ///< Maximum number of members in this room
-    u16 port;                  ///< The port of this room
+    uint32_t member_slots;          ///< Maximum number of members in this room
+    uint16_t port;                  ///< The port of this room
     GameInfo preferred_game;   ///< Game to advertise that you want to play
     std::string host_username; ///< Forum username of the host
     bool enable_yuzu_mods;     ///< Allow yuzu Moderators to moderate on this room
@@ -44,7 +44,7 @@ struct Room {
     std::string id;
     std::string verify_uid; ///< UID used for verification
     std::string ip;
-    u32 net_version;
+    uint32_t net_version;
     bool has_password;
 
     std::vector<Member> members;
@@ -71,7 +71,7 @@ public:
      * @param preferred_game_id The title id of the preferred game
      */
     virtual void SetRoomInformation(const std::string& name, const std::string& description,
-                                    const u16 port, const u32 max_player, const u32 net_version,
+                                    const uint16_t port, const uint32_t max_player, const uint32_t net_version,
                                     const bool has_password, const GameInfo& preferred_game) = 0;
     /**
      * Adds a player information to the data that gets announced
@@ -117,7 +117,7 @@ class NullBackend : public Backend {
 public:
     ~NullBackend() = default;
     void SetRoomInformation(const std::string& /*name*/, const std::string& /*description*/,
-                            const u16 /*port*/, const u32 /*max_player*/, const u32 /*net_version*/,
+                            const uint16_t /*port*/, const uint32_t /*max_player*/, const uint32_t /*net_version*/,
                             const bool /*has_password*/,
                             const GameInfo& /*preferred_game*/) override {}
     void AddPlayer(const Member& /*member*/) override {}

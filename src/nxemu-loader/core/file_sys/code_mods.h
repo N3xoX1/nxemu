@@ -2,6 +2,7 @@
 #pragma once
 
 #include <algorithm>
+#include <cstdint>
 #include <string>
 #include <vector>
 
@@ -25,7 +26,7 @@ inline std::string HashCodeMods(const std::vector<VirtualDir> & code_dirs, bool 
         std::sort(files.begin(), files.end(), [](const VirtualFile & l, const VirtualFile & r) { return l->GetName() < r->GetName(); });
         for (const VirtualFile & file : files)
         {
-            const std::vector<u8> bytes = file->ReadAllBytes();
+            const std::vector<uint8_t> bytes = file->ReadAllBytes();
             description += dir->GetName() + "/" + file->GetName() + ":" + sha256(std::string(bytes.begin(), bytes.end())) + "\n";
             if (file->GetExtension() == "nxpatch")
             {

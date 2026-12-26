@@ -7,13 +7,13 @@
 
 #include "common/bit_field.h"
 #include "yuzu_common/common_funcs.h"
-#include "yuzu_common/common_types.h"
+#include <cstdint>
 
 // The nn::hid layouts the input module packs host input into. InputControllerState, InputKeyboardState and
 // InputMouseState carry them as raw values, and the operating system reads them back with its own definitions.
 
 // This is nn::hid::NpadButton
-enum class SwitchHid_NpadButton : u64
+enum class SwitchHid_NpadButton : uint64_t
 {
     None = 0,
     A = 1U << 0,
@@ -63,7 +63,7 @@ enum class SwitchHid_NpadButton : u64
 DECLARE_ENUM_FLAG_OPERATORS(SwitchHid_NpadButton);
 
 // This is nn::hid::system::NpadBatteryLevel
-enum class SwitchHid_NpadBatteryLevel : u32
+enum class SwitchHid_NpadBatteryLevel : uint32_t
 {
     Empty,
     Critical,
@@ -75,8 +75,8 @@ enum class SwitchHid_NpadBatteryLevel : u32
 // This is nn::hid::AnalogStickState
 struct SwitchHid_AnalogStickState
 {
-    s32 x{};
-    s32 y{};
+    int32_t x{};
+    int32_t y{};
 };
 static_assert(sizeof(SwitchHid_AnalogStickState) == 8, "SwitchHid_AnalogStickState is an invalid size");
 
@@ -86,53 +86,53 @@ struct SwitchHid_NpadButtonState
     {
         SwitchHid_NpadButton raw{};
 
-        BitField<0, 1, u64> a;
-        BitField<1, 1, u64> b;
-        BitField<2, 1, u64> x;
-        BitField<3, 1, u64> y;
-        BitField<4, 1, u64> stick_l;
-        BitField<5, 1, u64> stick_r;
-        BitField<6, 1, u64> l;
-        BitField<7, 1, u64> r;
-        BitField<8, 1, u64> zl;
-        BitField<9, 1, u64> zr;
-        BitField<10, 1, u64> plus;
-        BitField<11, 1, u64> minus;
+        BitField<0, 1, uint64_t> a;
+        BitField<1, 1, uint64_t> b;
+        BitField<2, 1, uint64_t> x;
+        BitField<3, 1, uint64_t> y;
+        BitField<4, 1, uint64_t> stick_l;
+        BitField<5, 1, uint64_t> stick_r;
+        BitField<6, 1, uint64_t> l;
+        BitField<7, 1, uint64_t> r;
+        BitField<8, 1, uint64_t> zl;
+        BitField<9, 1, uint64_t> zr;
+        BitField<10, 1, uint64_t> plus;
+        BitField<11, 1, uint64_t> minus;
 
-        BitField<12, 1, u64> left;
-        BitField<13, 1, u64> up;
-        BitField<14, 1, u64> right;
-        BitField<15, 1, u64> down;
+        BitField<12, 1, uint64_t> left;
+        BitField<13, 1, uint64_t> up;
+        BitField<14, 1, uint64_t> right;
+        BitField<15, 1, uint64_t> down;
 
-        BitField<16, 1, u64> stick_l_left;
-        BitField<17, 1, u64> stick_l_up;
-        BitField<18, 1, u64> stick_l_right;
-        BitField<19, 1, u64> stick_l_down;
+        BitField<16, 1, uint64_t> stick_l_left;
+        BitField<17, 1, uint64_t> stick_l_up;
+        BitField<18, 1, uint64_t> stick_l_right;
+        BitField<19, 1, uint64_t> stick_l_down;
 
-        BitField<20, 1, u64> stick_r_left;
-        BitField<21, 1, u64> stick_r_up;
-        BitField<22, 1, u64> stick_r_right;
-        BitField<23, 1, u64> stick_r_down;
+        BitField<20, 1, uint64_t> stick_r_left;
+        BitField<21, 1, uint64_t> stick_r_up;
+        BitField<22, 1, uint64_t> stick_r_right;
+        BitField<23, 1, uint64_t> stick_r_down;
 
-        BitField<24, 1, u64> left_sl;
-        BitField<25, 1, u64> left_sr;
+        BitField<24, 1, uint64_t> left_sl;
+        BitField<25, 1, uint64_t> left_sr;
 
-        BitField<26, 1, u64> right_sl;
-        BitField<27, 1, u64> right_sr;
+        BitField<26, 1, uint64_t> right_sl;
+        BitField<27, 1, uint64_t> right_sr;
 
-        BitField<28, 1, u64> palma;
-        BitField<29, 1, u64> verification;
-        BitField<30, 1, u64> handheld_left_b;
-        BitField<31, 1, u64> lagon_c_left;
-        BitField<32, 1, u64> lagon_c_up;
-        BitField<33, 1, u64> lagon_c_right;
-        BitField<34, 1, u64> lagon_c_down;
+        BitField<28, 1, uint64_t> palma;
+        BitField<29, 1, uint64_t> verification;
+        BitField<30, 1, uint64_t> handheld_left_b;
+        BitField<31, 1, uint64_t> lagon_c_left;
+        BitField<32, 1, uint64_t> lagon_c_up;
+        BitField<33, 1, uint64_t> lagon_c_right;
+        BitField<34, 1, uint64_t> lagon_c_down;
     };
 };
 static_assert(sizeof(SwitchHid_NpadButtonState) == 0x8, "SwitchHid_NpadButtonState has incorrect size.");
 
 // This is nn::hid::DebugPadButton
-enum class SwitchHid_DebugPadButton : u32
+enum class SwitchHid_DebugPadButton : uint32_t
 {
     None = 0,
     A = 1U << 0,
@@ -155,10 +155,10 @@ DECLARE_ENUM_FLAG_OPERATORS(SwitchHid_DebugPadButton);
 // This is nn::hid::VibrationValue
 struct SwitchHid_VibrationValue
 {
-    f32 low_amplitude{};
-    f32 low_frequency{};
-    f32 high_amplitude{};
-    f32 high_frequency{};
+    float low_amplitude{};
+    float low_frequency{};
+    float high_amplitude{};
+    float high_frequency{};
     bool operator==(const SwitchHid_VibrationValue & b)
     {
         if (low_amplitude != b.low_amplitude || high_amplitude != b.high_amplitude)
@@ -191,17 +191,17 @@ struct SwitchHid_KeyboardModifier
 {
     union
     {
-        u32 raw{};
-        BitField<0, 1, u32> control;
-        BitField<1, 1, u32> shift;
-        BitField<2, 1, u32> left_alt;
-        BitField<3, 1, u32> right_alt;
-        BitField<4, 1, u32> gui;
-        BitField<8, 1, u32> caps_lock;
-        BitField<9, 1, u32> scroll_lock;
-        BitField<10, 1, u32> num_lock;
-        BitField<11, 1, u32> katakana;
-        BitField<12, 1, u32> hiragana;
+        uint32_t raw{};
+        BitField<0, 1, uint32_t> control;
+        BitField<1, 1, uint32_t> shift;
+        BitField<2, 1, uint32_t> left_alt;
+        BitField<3, 1, uint32_t> right_alt;
+        BitField<4, 1, uint32_t> gui;
+        BitField<8, 1, uint32_t> caps_lock;
+        BitField<9, 1, uint32_t> scroll_lock;
+        BitField<10, 1, uint32_t> num_lock;
+        BitField<11, 1, uint32_t> katakana;
+        BitField<12, 1, uint32_t> hiragana;
     };
 };
 static_assert(sizeof(SwitchHid_KeyboardModifier) == 0x4, "SwitchHid_KeyboardModifier is an invalid size");
@@ -210,7 +210,7 @@ static_assert(sizeof(SwitchHid_KeyboardModifier) == 0x4, "SwitchHid_KeyboardModi
 struct SwitchHid_KeyboardKey
 {
     // This should be a 256 bit flag
-    std::array<u8, 32> key{};
+    std::array<uint8_t, 32> key{};
 };
 static_assert(sizeof(SwitchHid_KeyboardKey) == 0x20, "SwitchHid_KeyboardKey is an invalid size");
 
@@ -220,11 +220,11 @@ struct SwitchHid_MouseButton
     union
     {
         u32_le raw{};
-        BitField<0, 1, u32> left;
-        BitField<1, 1, u32> right;
-        BitField<2, 1, u32> middle;
-        BitField<3, 1, u32> forward;
-        BitField<4, 1, u32> back;
+        BitField<0, 1, uint32_t> left;
+        BitField<1, 1, uint32_t> right;
+        BitField<2, 1, uint32_t> middle;
+        BitField<3, 1, uint32_t> forward;
+        BitField<4, 1, uint32_t> back;
     };
 };
 static_assert(sizeof(SwitchHid_MouseButton) == 0x4, "SwitchHid_MouseButton is an invalid size");

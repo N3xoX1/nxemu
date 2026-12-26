@@ -14,7 +14,7 @@
 
 namespace Network {
 
-constexpr u32 ConnectionTimeoutMs = 5000;
+constexpr uint32_t ConnectionTimeoutMs = 5000;
 
 class RoomMember::RoomMemberImpl {
 public:
@@ -286,7 +286,7 @@ void RoomMember::RoomMemberImpl::SendJoinRequest(const std::string& nickname_,
                                                  const std::string& password,
                                                  const std::string& token) {
     Packet packet;
-    packet.Write(static_cast<u8>(IdJoinRequest));
+    packet.Write(static_cast<uint8_t>(IdJoinRequest));
     packet.Write(nickname_);
     packet.Write(preferred_fake_ip);
     packet.Write(network_version);
@@ -300,7 +300,7 @@ void RoomMember::RoomMemberImpl::HandleRoomInformationPacket(const ENetEvent* ev
     packet.Append(event->packet->data, event->packet->dataLength);
 
     // Ignore the first byte, which is the message id.
-    packet.IgnoreBytes(sizeof(u8)); // Ignore the message type
+    packet.IgnoreBytes(sizeof(uint8_t)); // Ignore the message type
 
     RoomInformation info{};
     packet.Read(info.name);
@@ -316,7 +316,7 @@ void RoomMember::RoomMemberImpl::HandleRoomInformationPacket(const ENetEvent* ev
     room_information.preferred_game = info.preferred_game;
     room_information.host_username = info.host_username;
 
-    u32 num_members;
+    uint32_t num_members;
     packet.Read(num_members);
     member_information.resize(num_members);
 
@@ -345,7 +345,7 @@ void RoomMember::RoomMemberImpl::HandleJoinPacket(const ENetEvent* event) {
     packet.Append(event->packet->data, event->packet->dataLength);
 
     // Ignore the first byte, which is the message id.
-    packet.IgnoreBytes(sizeof(u8)); // Ignore the message type
+    packet.IgnoreBytes(sizeof(uint8_t)); // Ignore the message type
 
     // Parse the MAC Address from the packet
     packet.Read(fake_ip);
@@ -357,22 +357,22 @@ void RoomMember::RoomMemberImpl::HandleProxyPackets(const ENetEvent* event) {
     packet.Append(event->packet->data, event->packet->dataLength);
 
     // Ignore the first byte, which is the message id.
-    packet.IgnoreBytes(sizeof(u8)); // Ignore the message type
+    packet.IgnoreBytes(sizeof(uint8_t)); // Ignore the message type
 
     // Parse the ProxyPacket from the packet
-    u8 local_family;
+    uint8_t local_family;
     packet.Read(local_family);
     proxy_packet.local_endpoint.family = static_cast<Domain>(local_family);
     packet.Read(proxy_packet.local_endpoint.ip);
     packet.Read(proxy_packet.local_endpoint.portno);
 
-    u8 remote_family;
+    uint8_t remote_family;
     packet.Read(remote_family);
     proxy_packet.remote_endpoint.family = static_cast<Domain>(remote_family);
     packet.Read(proxy_packet.remote_endpoint.ip);
     packet.Read(proxy_packet.remote_endpoint.portno);
 
-    u8 protocol_type;
+    uint8_t protocol_type;
     packet.Read(protocol_type);
     proxy_packet.protocol = static_cast<Protocol>(protocol_type);
 
@@ -388,9 +388,9 @@ void RoomMember::RoomMemberImpl::HandleLdnPackets(const ENetEvent* event) {
     packet.Append(event->packet->data, event->packet->dataLength);
 
     // Ignore the first byte, which is the message id.
-    packet.IgnoreBytes(sizeof(u8)); // Ignore the message type
+    packet.IgnoreBytes(sizeof(uint8_t)); // Ignore the message type
 
-    u8 packet_type;
+    uint8_t packet_type;
     packet.Read(packet_type);
     ldn_packet.type = static_cast<LDNPacketType>(packet_type);
 
@@ -408,7 +408,7 @@ void RoomMember::RoomMemberImpl::HandleChatPacket(const ENetEvent* event) {
     packet.Append(event->packet->data, event->packet->dataLength);
 
     // Ignore the first byte, which is the message id.
-    packet.IgnoreBytes(sizeof(u8));
+    packet.IgnoreBytes(sizeof(uint8_t));
 
     ChatEntry chat_entry{};
     packet.Read(chat_entry.nickname);
@@ -422,10 +422,10 @@ void RoomMember::RoomMemberImpl::HandleStatusMessagePacket(const ENetEvent* even
     packet.Append(event->packet->data, event->packet->dataLength);
 
     // Ignore the first byte, which is the message id.
-    packet.IgnoreBytes(sizeof(u8));
+    packet.IgnoreBytes(sizeof(uint8_t));
 
     StatusMessageEntry status_message_entry{};
-    u8 type{};
+    uint8_t type{};
     packet.Read(type);
     status_message_entry.type = static_cast<StatusMessageTypes>(type);
     packet.Read(status_message_entry.nickname);
@@ -438,7 +438,7 @@ void RoomMember::RoomMemberImpl::HandleModBanListResponsePacket(const ENetEvent*
     packet.Append(event->packet->data, event->packet->dataLength);
 
     // Ignore the first byte, which is the message id.
-    packet.IgnoreBytes(sizeof(u8));
+    packet.IgnoreBytes(sizeof(uint8_t));
 
     Room::BanList ban_list = {};
     packet.Read(ban_list.first);
@@ -575,8 +575,8 @@ RoomInformation RoomMember::GetRoomInformation() const {
     return room_member_impl->room_information;
 }
 
-void RoomMember::Join(const std::string& nick, const char* server_addr, u16 server_port,
-                      u16 client_port, const IPv4Address& preferred_fake_ip,
+void RoomMember::Join(const std::string& nick, const char* server_addr, uint16_t server_port,
+                      uint16_t client_port, const IPv4Address& preferred_fake_ip,
                       const std::string& password, const std::string& token) {
     // If the member is connected, kill the connection first
     if (room_member_impl->loop_thread && room_member_impl->loop_thread->joinable()) {
@@ -626,17 +626,17 @@ bool RoomMember::IsConnected() const {
 
 void RoomMember::SendProxyPacket(const ProxyPacket& proxy_packet) {
     Packet packet;
-    packet.Write(static_cast<u8>(IdProxyPacket));
+    packet.Write(static_cast<uint8_t>(IdProxyPacket));
 
-    packet.Write(static_cast<u8>(proxy_packet.local_endpoint.family));
+    packet.Write(static_cast<uint8_t>(proxy_packet.local_endpoint.family));
     packet.Write(proxy_packet.local_endpoint.ip);
     packet.Write(proxy_packet.local_endpoint.portno);
 
-    packet.Write(static_cast<u8>(proxy_packet.remote_endpoint.family));
+    packet.Write(static_cast<uint8_t>(proxy_packet.remote_endpoint.family));
     packet.Write(proxy_packet.remote_endpoint.ip);
     packet.Write(proxy_packet.remote_endpoint.portno);
 
-    packet.Write(static_cast<u8>(proxy_packet.protocol));
+    packet.Write(static_cast<uint8_t>(proxy_packet.protocol));
     packet.Write(proxy_packet.broadcast);
     packet.Write(proxy_packet.data);
 
@@ -645,9 +645,9 @@ void RoomMember::SendProxyPacket(const ProxyPacket& proxy_packet) {
 
 void RoomMember::SendLdnPacket(const LDNPacket& ldn_packet) {
     Packet packet;
-    packet.Write(static_cast<u8>(IdLdnPacket));
+    packet.Write(static_cast<uint8_t>(IdLdnPacket));
 
-    packet.Write(static_cast<u8>(ldn_packet.type));
+    packet.Write(static_cast<uint8_t>(ldn_packet.type));
 
     packet.Write(ldn_packet.local_ip);
     packet.Write(ldn_packet.remote_ip);
@@ -660,7 +660,7 @@ void RoomMember::SendLdnPacket(const LDNPacket& ldn_packet) {
 
 void RoomMember::SendChatMessage(const std::string& message) {
     Packet packet;
-    packet.Write(static_cast<u8>(IdChatMessage));
+    packet.Write(static_cast<uint8_t>(IdChatMessage));
     packet.Write(message);
     room_member_impl->Send(std::move(packet));
 }
@@ -671,7 +671,7 @@ void RoomMember::SendGameInfo(const GameInfo& game_info) {
         return;
 
     Packet packet;
-    packet.Write(static_cast<u8>(IdSetGameInfo));
+    packet.Write(static_cast<uint8_t>(IdSetGameInfo));
     packet.Write(game_info.name);
     packet.Write(game_info.id);
     packet.Write(game_info.version);
@@ -685,7 +685,7 @@ void RoomMember::SendModerationRequest(RoomMessageTypes type, const std::string&
         return;
 
     Packet packet;
-    packet.Write(static_cast<u8>(type));
+    packet.Write(static_cast<uint8_t>(type));
     packet.Write(nickname);
     room_member_impl->Send(std::move(packet));
 }
@@ -695,7 +695,7 @@ void RoomMember::RequestBanList() {
         return;
 
     Packet packet;
-    packet.Write(static_cast<u8>(IdModGetBanList));
+    packet.Write(static_cast<uint8_t>(IdModGetBanList));
     room_member_impl->Send(std::move(packet));
 }
 

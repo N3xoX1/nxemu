@@ -27,14 +27,14 @@ void Require(bool ok, const char* message) {
 }
 struct Device {
     bool dynamic{true};
-    u32 attributes{32}, bindings{32};
+    uint32_t attributes{32}, bindings{32};
     bool depth_bounds{true};
     bool IsExtVertexInputDynamicStateSupported() const { return dynamic; }
-    u32 GetMaxVertexInputAttributes() const { return attributes; }
-    u32 GetMaxVertexInputBindings() const { return bindings; }
+    uint32_t GetMaxVertexInputAttributes() const { return attributes; }
+    uint32_t GetMaxVertexInputBindings() const { return bindings; }
     bool MustEmulateScaledFormats() const { return false; }
     bool CanUseDepthBoundsDynamicState() const { return depth_bounds; }
-    VkFormat GetSupportedFormat(VkFormat format, u32, int) const { return format; }
+    VkFormat GetSupportedFormat(VkFormat format, uint32_t, int) const { return format; }
 };
 namespace MaxwellToVK {
 enum FormatType { Buffer };
@@ -47,16 +47,16 @@ enum FormatType { Buffer };
 }
 struct BufferCacheRuntime {
     bool track_vertex_input_strides{true};
-    u32 known_vertex_input_strides{};
-    std::array<u32, 32> vertex_input_strides{};
-    void NotifyVertexBufferStride(u32 index, u32 stride,
+    uint32_t known_vertex_input_strides{};
+    std::array<uint32_t, 32> vertex_input_strides{};
+    void NotifyVertexBufferStride(uint32_t index, uint32_t stride,
                                  Tegra::Engines::Maxwell3D::DirtyState::Flags& dirty) noexcept;
 };
 #include "notify.inc"
 struct Capture {
     Bindings bindings;
     Attributes attributes;
-    u64 commands{};
+    uint64_t commands{};
 };
 namespace vk {
 struct CommandBuffer {
@@ -91,16 +91,16 @@ struct RasterizerVulkan {
 };
 #include "update.inc"
 
-void Layout(RasterizerVulkan& f, u32 count, bool shared = false) {
-    for (u32 i = 0; i < 32; ++i) {
+void Layout(RasterizerVulkan& f, uint32_t count, bool shared = false) {
+    for (uint32_t i = 0; i < 32; ++i) {
         IR::VertexInputBlock::Attribute& a = f.input.attributes[i];
         a = {};
         if (i < count) {
             a.enable = 1;
-            a.buffer = static_cast<u8>(shared ? 31 : i);
+            a.buffer = static_cast<uint8_t>(shared ? 31 : i);
             a.numeric = IR::VertexNumeric::Float;
             a.layout = IR::VertexLayout::R32G32B32A32;
-            a.offset = static_cast<u16>(i * 16);
+            a.offset = static_cast<uint16_t>(i * 16);
         }
         f.buffers.buffers[i].stride = 64;
     }
@@ -176,8 +176,8 @@ void StridesAndPolicy() {
     runtime.NotifyVertexBufferStride(0, 32, dirty);
     Require(!dirty[Dirty::VertexInput], "extended dynamic state needs no tracking");
     for (bool extension : {false, true}) {
-        for (u32 attrs : {16U, 31U, 32U, 64U}) {
-            for (u32 bindings : {16U, 31U, 32U, 64U}) {
+        for (uint32_t attrs : {16U, 31U, 32U, 64U}) {
+            for (uint32_t bindings : {16U, 31U, 32U, 64U}) {
                 Device device{extension, attrs, bindings};
                 Require(Vulkan::SupportsDirectVertexInput(device) ==
                         (extension && attrs >= 32 && bindings >= 32), "capability matrix");

@@ -10,11 +10,11 @@ namespace FileSys {
 
 namespace {
 
-constexpr inline u32 SdkAddonVersionMin = 0x000B0000;
+constexpr inline uint32_t SdkAddonVersionMin = 0x000B0000;
 constexpr inline size_t Aes128KeySize = 0x10;
-constexpr const std::array<u8, Aes128KeySize> ZeroKey{};
+constexpr const std::array<uint8_t, Aes128KeySize> ZeroKey{};
 
-constexpr Result CheckNcaMagic(u32 magic) {
+constexpr Result CheckNcaMagic(uint32_t magic) {
     // Verify the magic is not a deprecated one.
     R_UNLESS(magic != NcaHeader::Magic0, ResultUnsupportedSdkVersion);
     R_UNLESS(magic != NcaHeader::Magic1, ResultUnsupportedSdkVersion);
@@ -74,7 +74,7 @@ VirtualFile NcaReader::GetSharedBodyStorage() {
     return m_body_storage;
 }
 
-u32 NcaReader::GetMagic() const {
+uint32_t NcaReader::GetMagic() const {
     ASSERT(m_body_storage != nullptr);
     return m_header.magic;
 }
@@ -89,17 +89,17 @@ NcaHeader::ContentType NcaReader::GetContentType() const {
     return m_header.content_type;
 }
 
-u8 NcaReader::GetHeaderSign1KeyGeneration() const {
+uint8_t NcaReader::GetHeaderSign1KeyGeneration() const {
     ASSERT(m_body_storage != nullptr);
     return m_header.header1_signature_key_generation;
 }
 
-u8 NcaReader::GetKeyGeneration() const {
+uint8_t NcaReader::GetKeyGeneration() const {
     ASSERT(m_body_storage != nullptr);
     return m_header.GetProperKeyGeneration();
 }
 
-u8 NcaReader::GetKeyIndex() const {
+uint8_t NcaReader::GetKeyIndex() const {
     ASSERT(m_body_storage != nullptr);
     return m_header.key_index;
 }
@@ -114,31 +114,31 @@ uint64_t NcaReader::GetProgramId() const {
     return m_header.program_id;
 }
 
-u32 NcaReader::GetContentIndex() const {
+uint32_t NcaReader::GetContentIndex() const {
     ASSERT(m_body_storage != nullptr);
     return m_header.content_index;
 }
 
-u32 NcaReader::GetSdkAddonVersion() const {
+uint32_t NcaReader::GetSdkAddonVersion() const {
     ASSERT(m_body_storage != nullptr);
     return m_header.sdk_addon_version;
 }
 
-void NcaReader::GetRightsId(u8* dst, size_t dst_size) const {
+void NcaReader::GetRightsId(uint8_t* dst, size_t dst_size) const {
     ASSERT(dst != nullptr);
     ASSERT(dst_size >= NcaHeader::RightsIdSize);
 
     std::memcpy(dst, m_header.rights_id.data(), NcaHeader::RightsIdSize);
 }
 
-bool NcaReader::HasFsInfo(s32 index) const {
+bool NcaReader::HasFsInfo(int32_t index) const {
     ASSERT(0 <= index && index < NcaHeader::FsCountMax);
     return m_header.fs_info[index].start_sector != 0 || m_header.fs_info[index].end_sector != 0;
 }
 
-s32 NcaReader::GetFsCount() const {
+int32_t NcaReader::GetFsCount() const {
     ASSERT(m_body_storage != nullptr);
-    for (s32 i = 0; i < NcaHeader::FsCountMax; i++) {
+    for (int32_t i = 0; i < NcaHeader::FsCountMax; i++) {
         if (!this->HasFsInfo(i)) {
             return i;
         }
@@ -146,39 +146,39 @@ s32 NcaReader::GetFsCount() const {
     return NcaHeader::FsCountMax;
 }
 
-const Hash& NcaReader::GetFsHeaderHash(s32 index) const {
+const Hash& NcaReader::GetFsHeaderHash(int32_t index) const {
     ASSERT(m_body_storage != nullptr);
     ASSERT(0 <= index && index < NcaHeader::FsCountMax);
     return m_header.fs_header_hash[index];
 }
 
-void NcaReader::GetFsHeaderHash(Hash* dst, s32 index) const {
+void NcaReader::GetFsHeaderHash(Hash* dst, int32_t index) const {
     ASSERT(m_body_storage != nullptr);
     ASSERT(0 <= index && index < NcaHeader::FsCountMax);
     ASSERT(dst != nullptr);
     std::memcpy(dst, std::addressof(m_header.fs_header_hash[index]), sizeof(*dst));
 }
 
-void NcaReader::GetFsInfo(NcaHeader::FsInfo* dst, s32 index) const {
+void NcaReader::GetFsInfo(NcaHeader::FsInfo* dst, int32_t index) const {
     ASSERT(m_body_storage != nullptr);
     ASSERT(0 <= index && index < NcaHeader::FsCountMax);
     ASSERT(dst != nullptr);
     std::memcpy(dst, std::addressof(m_header.fs_info[index]), sizeof(*dst));
 }
 
-uint64_t NcaReader::GetFsOffset(s32 index) const {
+uint64_t NcaReader::GetFsOffset(int32_t index) const {
     ASSERT(m_body_storage != nullptr);
     ASSERT(0 <= index && index < NcaHeader::FsCountMax);
     return NcaHeader::SectorToByte(m_header.fs_info[index].start_sector);
 }
 
-uint64_t NcaReader::GetFsEndOffset(s32 index) const {
+uint64_t NcaReader::GetFsEndOffset(int32_t index) const {
     ASSERT(m_body_storage != nullptr);
     ASSERT(0 <= index && index < NcaHeader::FsCountMax);
     return NcaHeader::SectorToByte(m_header.fs_info[index].end_sector);
 }
 
-uint64_t NcaReader::GetFsSize(s32 index) const {
+uint64_t NcaReader::GetFsSize(int32_t index) const {
     ASSERT(m_body_storage != nullptr);
     ASSERT(0 <= index && index < NcaHeader::FsCountMax);
     return NcaHeader::SectorToByte(m_header.fs_info[index].end_sector -
@@ -218,11 +218,11 @@ GetDecompressorFunction NcaReader::GetDecompressor() const {
     return m_get_decompressor;
 }
 
-Result NcaReader::ReadHeader(NcaFsHeader* dst, s32 index) const {
+Result NcaReader::ReadHeader(NcaFsHeader* dst, int32_t index) const {
     ASSERT(dst != nullptr);
     ASSERT(0 <= index && index < NcaHeader::FsCountMax);
 
-    const s64 offset = sizeof(NcaHeader) + sizeof(NcaFsHeader) * index;
+    const int64_t offset = sizeof(NcaHeader) + sizeof(NcaFsHeader) * index;
     R_UNLESS(m_header_storage->ReadObject(dst, offset) == sizeof(*dst),
              ResultInvalidNcaSignature);
 
@@ -240,7 +240,7 @@ void NcaReader::GetHeaderSign2(void* dst, size_t size) const {
     std::memcpy(dst, m_header.header_sign_2.data(), size);
 }
 
-Result NcaFsHeaderReader::Initialize(const NcaReader& reader, s32 index) {
+Result NcaFsHeaderReader::Initialize(const NcaReader& reader, int32_t index) {
     // Reset ourselves to uninitialized.
     m_fs_index = -1;
 
@@ -270,12 +270,12 @@ const NcaFsHeader::HashData& NcaFsHeaderReader::GetHashData() const {
     return m_data.hash_data;
 }
 
-u16 NcaFsHeaderReader::GetVersion() const {
+uint16_t NcaFsHeaderReader::GetVersion() const {
     ASSERT(this->IsInitialized());
     return m_data.version;
 }
 
-s32 NcaFsHeaderReader::GetFsIndex() const {
+int32_t NcaFsHeaderReader::GetFsIndex() const {
     ASSERT(this->IsInitialized());
     return m_fs_index;
 }
@@ -315,7 +315,7 @@ bool NcaFsHeaderReader::IsSkipLayerHashEncryption() const {
     return m_data.IsSkipLayerHashEncryption();
 }
 
-Result NcaFsHeaderReader::GetHashTargetOffset(s64* out) const {
+Result NcaFsHeaderReader::GetHashTargetOffset(int64_t* out) const {
     ASSERT(out != nullptr);
     ASSERT(this->IsInitialized());
 

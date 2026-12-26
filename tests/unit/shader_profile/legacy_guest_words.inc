@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 // Frozen pre-optimization writer for wire-equivalence regression/benchmark.
-std::vector<u32> LegacyWords(const GuestPipelineState& guest) {
-    std::vector<u32> words;
+std::vector<uint32_t> LegacyWords(const GuestPipelineState& guest) {
+    std::vector<uint32_t> words;
     words.reserve(300);
     const auto& s = guest.complete;
     words.insert(words.end(), {1U, s.raw1, s.raw2, guest.enabled_vertex_streams});
@@ -9,8 +9,8 @@ std::vector<u32> LegacyWords(const GuestPipelineState& guest) {
     words.push_back(s.alpha_test_ref);
     words.push_back(s.point_size);
     for (auto x : s.viewport_swizzles) words.push_back(x);
-    words.push_back(static_cast<u32>(s.enabled_divisors));
-    words.push_back(static_cast<u32>(s.enabled_divisors >> 32));
+    words.push_back(static_cast<uint32_t>(s.enabled_divisors));
+    words.push_back(static_cast<uint32_t>(s.enabled_divisors >> 32));
     words.push_back(s.dynamic_state.raw1);
     words.push_back(s.dynamic_state.raw2);
     for (auto x : s.attachments) words.push_back(x.raw);

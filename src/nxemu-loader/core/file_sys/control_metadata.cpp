@@ -13,7 +13,8 @@
 #include <nxemu-core/settings/identifiers.h>
 #include "yuzu_common/string_util.h"
 #include "common/swap.h"
-#include "yuzu_common/common_types.h"
+#include <array>
+#include <cstdint>
 
 extern IModuleSettings * g_settings;
 
@@ -72,14 +73,14 @@ constexpr std::array<Language, 18> language_to_codes = {{
 
 namespace
 {
-constexpr u8 TitleDataCompressed = 1;
+constexpr uint8_t TitleDataCompressed = 1;
 
 // Since firmware 17 a NACP may store the titles of up to 32 languages as a
-// u16 size followed by a raw deflate stream, in place of 16 plain entries.
+// uint16_t size followed by a raw deflate stream, in place of 16 plain entries.
 bool InflateTitles(const RawNACP & raw, std::vector<LanguageEntry> & titles)
 {
-    const u8 * data = reinterpret_cast<const u8 *>(raw.language_entries.data());
-    u16 size;
+    const uint8_t * data = reinterpret_cast<const uint8_t *>(raw.language_entries.data());
+    uint16_t size;
     std::memcpy(&size, data, sizeof(size));
     if (size == 0 || size > sizeof(raw.language_entries) - sizeof(size))
     {
@@ -218,7 +219,7 @@ bool NACP::GetUserAccountSwitchLock() const
     return raw.user_account_switch_lock != 0;
 }
 
-u32 NACP::GetSupportedLanguages() const
+uint32_t NACP::GetSupportedLanguages() const
 {
     return raw.supported_languages;
 }
@@ -228,7 +229,7 @@ uint64_t NACP::GetDeviceSaveDataSize() const
     return raw.device_save_data_size;
 }
 
-u32 NACP::GetParentalControlFlag() const
+uint32_t NACP::GetParentalControlFlag() const
 {
     return raw.parental_control;
 }
@@ -243,9 +244,9 @@ uint64_t NACP::GetCacheStorageDataAndJournalMaxSize() const
     return raw.cache_storage_data_and_journal_max_size;
 }
 
-std::vector<u8> NACP::GetRawBytes() const
+std::vector<uint8_t> NACP::GetRawBytes() const
 {
-    std::vector<u8> out(sizeof(RawNACP));
+    std::vector<uint8_t> out(sizeof(RawNACP));
     std::memcpy(out.data(), &raw, sizeof(RawNACP));
     return out;
 }

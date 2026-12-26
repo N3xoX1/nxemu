@@ -13,7 +13,7 @@
 #include <vector>
 
 #include "common/intrusive_list.h"
-#include "yuzu_common/common_types.h"
+#include <cstdint>
 #include "yuzu_common/common_funcs.h"
 
 #include "common/intrusive_red_black_tree.h"
@@ -41,7 +41,7 @@ class KThreadQueue;
 
 using KThreadFunction = KProcessAddress;
 
-enum class ThreadType : u32 {
+enum class ThreadType : uint32_t {
     Main = 0,
     Kernel = 1,
     HighPriority = 2,
@@ -50,7 +50,7 @@ enum class ThreadType : u32 {
 };
 DECLARE_ENUM_FLAG_OPERATORS(ThreadType);
 
-enum class SuspendType : u32 {
+enum class SuspendType : uint32_t {
     Process = 0,
     Thread = 1,
     Debug = 2,
@@ -61,7 +61,7 @@ enum class SuspendType : u32 {
     Count,
 };
 
-enum class ThreadState : u16 {
+enum class ThreadState : uint16_t {
     Initialized = 0,
     Waiting = 1,
     Runnable = 2,
@@ -81,12 +81,12 @@ enum class ThreadState : u16 {
 };
 DECLARE_ENUM_FLAG_OPERATORS(ThreadState);
 
-enum class DpcFlag : u32 {
+enum class DpcFlag : uint32_t {
     Terminating = (1 << 0),
     Terminated = (1 << 1),
 };
 
-enum class ThreadWaitReasonForDebugging : u32 {
+enum class ThreadWaitReasonForDebugging : uint32_t {
     None,            ///< Thread is not waiting
     Sleep,           ///< Thread is waiting due to a SleepThread SVC
     IPC,             ///< Thread is waiting for the reply from an IPC request
@@ -96,7 +96,7 @@ enum class ThreadWaitReasonForDebugging : u32 {
     Suspended,       ///< Thread is waiting due to process suspension
 };
 
-enum class StepState : u32 {
+enum class StepState : uint32_t {
     NotStepping,   ///< Thread is not currently stepping
     StepPending,   ///< Thread will step when next scheduled
     StepPerformed, ///< Thread has stepped, waiting to be scheduled again
@@ -104,6 +104,6 @@ enum class StepState : u32 {
 
 namespace KThread
 {
-static constexpr s32 DefaultThreadPriority = 44;
+static constexpr int32_t DefaultThreadPriority = 44;
 }
 } // namespace Kernel

@@ -241,7 +241,7 @@ void TestPhysicalDependencies() {
     tracker.SetEnabled(true);
     tracker.SetOracleEnabled(true);
 
-    const auto run_one = [&](CommandClass kind, u64 tick, u64 gen, u64 addr, u64 bytes,
+    const auto run_one = [&](CommandClass kind, uint64_t tick, uint64_t gen, uint64_t addr, uint64_t bytes,
                              AccessIntent intent, AccessStage stage) {
         tracker.BeginCommand({.kind = kind, .tick = tick, .mapping_gen = gen});
         tracker.AddPhysicalAccess({.range = PhysicalInterval::FromAddressSize(addr, bytes),
@@ -264,7 +264,7 @@ void TestPhysicalDependencies() {
     const CommandHazardSummary w2 = run_one(CommandClass::BufferCopy, 2, 1, 107, 1,
                                             AccessIntent::Write, AccessStage::Transfer);
     Check(w2.has_waw, "overlapping physical writes");
-    const CommandHazardSummary ovf = run_one(CommandClass::BufferCopy, 3, 2, ~u64{0}, 4,
+    const CommandHazardSummary ovf = run_one(CommandClass::BufferCopy, 3, 2, ~uint64_t{0}, 4,
                                              AccessIntent::Write, AccessStage::Transfer);
     Check(ovf.has_waw, "overflow cannot prove independence");
     stats = tracker.GetStats();
@@ -279,7 +279,7 @@ void TestClearCommand() {
     const std::unique_ptr<Regs> regs = EmptyRegs();
     regs->clear_surface.raw = 3 | (5 << 2) | (6 << 6) | (17 << 10);
     regs->clear_control.use_scissor.Assign(1);
-    const u32 bits = 0x7f800123;
+    const uint32_t bits = 0x7f800123;
     std::memcpy(regs->clear_color.data(), &bits, sizeof(bits));
     const ClearCommand clear = LowerClear(*regs, 9);
     regs->clear_surface.raw = 0;
@@ -319,8 +319,8 @@ void TestComputeLaunch() {
     Check(direct.workgroup == ComputeCommand::Dimensions{16, 4, 2} &&
               direct.shared_memory_size == 32768 && direct.texture_table_size == 128,
           "compute pipeline geometry");
-    Check(direct.PipelineSizes(0x83) == std::array<u32, 8>{16, 0, 0, 0, 0, 0, 0, 65537} &&
-              direct.PipelineSizes(1) == std::array<u32, 8>{16},
+    Check(direct.PipelineSizes(0x83) == std::array<uint32_t, 8>{16, 0, 0, 0, 0, 0, 0, 65537} &&
+              direct.PipelineSizes(1) == std::array<uint32_t, 8>{16},
           "ignore disabled and unobserved constant buffers");
 
     const ComputeCommand indirect = launch.LowerDispatch(0x100000040ULL, 1);
@@ -1082,7 +1082,7 @@ void TestFrontendFuzz() {
         const bool update_only = (random() % 7) == 0;
         const bool host_params = (random() % 3) == 0;
         draw_state.topology =
-            static_cast<Regs::PrimitiveTopology>(random() % (static_cast<u32>(Topology::Patches) + 1));
+            static_cast<Regs::PrimitiveTopology>(random() % (static_cast<uint32_t>(Topology::Patches) + 1));
         draw_state.base_instance = random() % 16;
         draw_state.base_index = random() % 32;
         draw_state.vertex_buffer.first = random() % 64;

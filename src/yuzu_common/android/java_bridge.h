@@ -12,7 +12,7 @@
 #include <type_traits>
 
 #include <jni.h>
-#include "yuzu_common/common_types.h"
+#include <cstdint>
 
 void SetJavaVM(JavaVM* vm);
 JavaVM* GetJavaVM();
@@ -61,8 +61,8 @@ jstring ToJString(JNIEnv* env, std::u16string_view str);
 double GetJDouble(JNIEnv* env, jobject jdouble);
 jobject ToJDouble(JNIEnv* env, double value);
 
-s32 GetJInteger(JNIEnv* env, jobject jinteger);
-jobject ToJInteger(JNIEnv* env, s32 value);
+int32_t GetJInteger(JNIEnv* env, jobject jinteger);
+jobject ToJInteger(JNIEnv* env, int32_t value);
 
 bool GetJBoolean(JNIEnv* env, jobject jboolean);
 jobject ToJBoolean(JNIEnv* env, bool value);

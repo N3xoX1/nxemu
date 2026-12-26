@@ -8,13 +8,13 @@
 
 namespace FileSys {
 
-constexpr inline u32 ILog2(u32 val) {
+constexpr inline uint32_t ILog2(uint32_t val) {
     ASSERT(val > 0);
-    return static_cast<u32>((sizeof(u32) * 8) - 1 - std::countl_zero<u32>(val));
+    return static_cast<uint32_t>((sizeof(uint32_t) * 8) - 1 - std::countl_zero<uint32_t>(val));
 }
 
-void IntegrityVerificationStorage::Initialize(VirtualFile hs, VirtualFile ds, s64 verif_block_size,
-                                              s64 upper_layer_verif_block_size, bool is_real_data) {
+void IntegrityVerificationStorage::Initialize(VirtualFile hs, VirtualFile ds, int64_t verif_block_size,
+                                              int64_t upper_layer_verif_block_size, bool is_real_data) {
     // Validate preconditions.
     ASSERT(verif_block_size >= HashSize);
 
@@ -24,19 +24,19 @@ void IntegrityVerificationStorage::Initialize(VirtualFile hs, VirtualFile ds, s6
 
     // Set verification block sizes.
     m_verification_block_size = verif_block_size;
-    m_verification_block_order = ILog2(static_cast<u32>(verif_block_size));
+    m_verification_block_order = ILog2(static_cast<uint32_t>(verif_block_size));
     ASSERT(m_verification_block_size == 1ll << m_verification_block_order);
 
     // Set upper layer block sizes.
     upper_layer_verif_block_size = std::max(upper_layer_verif_block_size, HashSize);
     m_upper_layer_verification_block_size = upper_layer_verif_block_size;
-    m_upper_layer_verification_block_order = ILog2(static_cast<u32>(upper_layer_verif_block_size));
+    m_upper_layer_verification_block_order = ILog2(static_cast<uint32_t>(upper_layer_verif_block_size));
     ASSERT(m_upper_layer_verification_block_size == 1ll << m_upper_layer_verification_block_order);
 
     // Validate sizes.
     {
-        s64 hash_size = m_hash_storage->GetSize();
-        s64 data_size = m_data_storage->GetSize();
+        int64_t hash_size = m_hash_storage->GetSize();
+        int64_t data_size = m_data_storage->GetSize();
         ASSERT(((hash_size / HashSize) * m_verification_block_size) >= data_size);
     }
 
@@ -49,7 +49,7 @@ void IntegrityVerificationStorage::Finalize() {
     m_data_storage = VirtualFile();
 }
 
-size_t IntegrityVerificationStorage::Read(u8* buffer, size_t size, size_t offset) const {
+size_t IntegrityVerificationStorage::Read(uint8_t* buffer, size_t size, size_t offset) const {
     // Succeed if zero size.
     if (size == 0) {
         return size;
@@ -59,7 +59,7 @@ size_t IntegrityVerificationStorage::Read(u8* buffer, size_t size, size_t offset
     ASSERT(buffer != nullptr);
 
     // Validate the offset.
-    s64 data_size = m_data_storage->GetSize();
+    int64_t data_size = m_data_storage->GetSize();
     ASSERT(offset <= static_cast<size_t>(data_size));
 
     // Validate the access range.
@@ -68,15 +68,15 @@ size_t IntegrityVerificationStorage::Read(u8* buffer, size_t size, size_t offset
 
     // Determine the read extents.
     size_t read_size = size;
-    if (static_cast<s64>(offset + read_size) > data_size) {
+    if (static_cast<int64_t>(offset + read_size) > data_size) {
         // Determine the padding sizes.
-        s64 padding_offset = data_size - offset;
+        int64_t padding_offset = data_size - offset;
         size_t padding_size = static_cast<size_t>(
             m_verification_block_size - (padding_offset & (m_verification_block_size - 1)));
-        ASSERT(static_cast<s64>(padding_size) < m_verification_block_size);
+        ASSERT(static_cast<int64_t>(padding_size) < m_verification_block_size);
 
         // Clear the padding.
-        std::memset(static_cast<u8*>(buffer) + padding_offset, 0, padding_size);
+        std::memset(static_cast<uint8_t*>(buffer) + padding_offset, 0, padding_size);
 
         // Set the new in-bounds size.
         read_size = static_cast<size_t>(data_size - offset);

@@ -5,11 +5,11 @@
 #include "yuzu_common/android/java_bridge.h"
 #include <chrono>
 #include <common/thread.h>
+#include <cstdint>
 #include <mutex>
 #include <set>
 #include <thread>
 #include <vector>
-#include <yuzu_common/common_types.h>
 
 #ifdef ANDROID
 #include <jni.h>
@@ -46,7 +46,7 @@ void AndroidDriver::RegisterController(jobject j_input_device)
         return;
     }
     const std::string guid = GetJString(env, static_cast<jstring>(env->CallObjectMethod(j_input_device, GetNxInputDeviceGetGUID())));
-    const s32 port = env->CallIntMethod(j_input_device, GetNxInputDeviceGetPort());
+    const int32_t port = env->CallIntMethod(j_input_device, GetNxInputDeviceGetPort());
     const PadIdentifier identifier = GetIdentifier(guid, static_cast<size_t>(port));
     PreSetController(identifier);
 
@@ -97,7 +97,7 @@ void AndroidDriver::SetAxisPosition(std::string guid, size_t port, int axis_id, 
     SetAxis(identifier, axis_id, value);
 }
 
-void AndroidDriver::SetMotionState(std::string guid, size_t port, u64 delta_timestamp, float gyro_x, float gyro_y, float gyro_z, float accel_x, float accel_y, float accel_z)
+void AndroidDriver::SetMotionState(std::string guid, size_t port, uint64_t delta_timestamp, float gyro_x, float gyro_y, float gyro_z, float accel_x, float accel_y, float accel_z)
 {
     const PadIdentifier identifier = GetIdentifier(guid, port);
     PreSetController(identifier);
@@ -166,7 +166,7 @@ Common::ParamPackage AndroidDriver::BuildParamPackageForAnalog(PadIdentifier ide
     return params;
 }
 
-Common::ParamPackage AndroidDriver::BuildAnalogParamPackageForButton(PadIdentifier identifier, s32 axis, bool invert) const
+Common::ParamPackage AndroidDriver::BuildAnalogParamPackageForButton(PadIdentifier identifier, int32_t axis, bool invert) const
 {
     Common::ParamPackage params{};
     params.Set("engine", GetEngineName());
@@ -178,7 +178,7 @@ Common::ParamPackage AndroidDriver::BuildAnalogParamPackageForButton(PadIdentifi
     return params;
 }
 
-Common::ParamPackage AndroidDriver::BuildButtonParamPackageForButton(PadIdentifier identifier, s32 button) const
+Common::ParamPackage AndroidDriver::BuildButtonParamPackageForButton(PadIdentifier identifier, int32_t button) const
 {
     Common::ParamPackage params{};
     params.Set("engine", GetEngineName());
@@ -217,7 +217,7 @@ AnalogMapping AndroidDriver::GetAnalogMappingForDevice(const IParamPackage & par
     }
 
     JNIEnv * env = GetEnvForThread();
-    std::set<s32> axes = GetDeviceAxes(env, j_device);
+    std::set<int32_t> axes = GetDeviceAxes(env, j_device);
     if (axes.size() == 0)
     {
         return {};
@@ -274,7 +274,7 @@ ButtonMapping AndroidDriver::GetButtonMappingForDevice(const IParamPackage & par
     jboolean isCopy = JNI_FALSE;
     jboolean * j_has_keys = env->GetBooleanArrayElements(j_has_keys_object, &isCopy);
 
-    std::set<s32> available_keys;
+    std::set<int32_t> available_keys;
     for (size_t i = 0; i < ANDROID_KEYCODE_IDS.size(); ++i)
     {
         if (j_has_keys[i])
@@ -285,7 +285,7 @@ ButtonMapping AndroidDriver::GetButtonMappingForDevice(const IParamPackage & par
     env->ReleaseBooleanArrayElements(j_has_keys_object, j_has_keys, JNI_ABORT);
     env->DeleteLocalRef(j_has_keys_object);
 
-    std::set<s32> axes = GetDeviceAxes(env, j_device);
+    std::set<int32_t> axes = GetDeviceAxes(env, j_device);
 
     ButtonMapping mapping = {};
     if (axes.find(ANDROID_AXIS_HAT_X) != axes.end() && axes.find(ANDROID_AXIS_HAT_Y) != axes.end())
@@ -377,9 +377,9 @@ ButtonNames AndroidDriver::GetUIName([[maybe_unused]] const IParamPackage & para
 }
 
 #ifdef ANDROID
-std::set<s32> AndroidDriver::GetDeviceAxes(JNIEnv * env, jobject & j_device) const
+std::set<int32_t> AndroidDriver::GetDeviceAxes(JNIEnv * env, jobject & j_device) const
 {
-    std::set<s32> axes;
+    std::set<int32_t> axes;
     if (env == nullptr || j_device == nullptr || GetNxInputDeviceGetAxes() == nullptr ||
         GetIntegerIntValue() == nullptr)
     {

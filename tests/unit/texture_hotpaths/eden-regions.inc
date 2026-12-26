@@ -7,8 +7,8 @@ void Eden::ForEachImageInRegion(DAddr cpu_addr, size_t size, Func&& func) {
     if (size == 0) [[unlikely]] {
         return;
     }
-    const u64 page_start = cpu_addr >> YUZU_PAGEBITS;
-    const u64 page_end = (cpu_addr + size - 1) >> YUZU_PAGEBITS;
+    const uint64_t page_start = cpu_addr >> YUZU_PAGEBITS;
+    const uint64_t page_end = (cpu_addr + size - 1) >> YUZU_PAGEBITS;
     if (page_start == page_end) {
         const auto it = page_table.find(page_start);
         if (it == page_table.end()) {
@@ -32,7 +32,7 @@ void Eden::ForEachImageInRegion(DAddr cpu_addr, size_t size, Func&& func) {
     }
     boost::container::small_vector<ImageId, 32> images;
     boost::container::small_vector<ImageMapId, 32> maps;
-    ForEachCPUPage(cpu_addr, size, [this, &images, &maps, cpu_addr, size, func](u64 page) {
+    ForEachCPUPage(cpu_addr, size, [this, &images, &maps, cpu_addr, size, func](uint64_t page) {
         const auto it = page_table.find(page);
         if (it == page_table.end()) {
             if constexpr (BOOL_BREAK) {
@@ -91,8 +91,8 @@ void Eden::ForEachImageInRegionGPU(size_t as_id, GPUVAddr gpu_addr, size_t size,
     if (size == 0) [[unlikely]] {
         return;
     }
-    const u64 page_start = gpu_addr >> YUZU_PAGEBITS;
-    const u64 page_end = (gpu_addr + size - 1) >> YUZU_PAGEBITS;
+    const uint64_t page_start = gpu_addr >> YUZU_PAGEBITS;
+    const uint64_t page_end = (gpu_addr + size - 1) >> YUZU_PAGEBITS;
     if (page_start == page_end) {
         const auto it = gpu_page_table.find(page_start);
         if (it == gpu_page_table.end()) {
@@ -114,7 +114,7 @@ void Eden::ForEachImageInRegionGPU(size_t as_id, GPUVAddr gpu_addr, size_t size,
         return;
     }
     ForEachGPUPage(gpu_addr, size,
-                   [this, &gpu_page_table, &images, gpu_addr, size, func](u64 page) {
+                   [this, &gpu_page_table, &images, gpu_addr, size, func](uint64_t page) {
                        const auto it = gpu_page_table.find(page);
                        if (it == gpu_page_table.end()) {
                            if constexpr (BOOL_BREAK) {

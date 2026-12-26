@@ -3,6 +3,7 @@
 
 #pragma once
 
+#include <cstdint>
 #include <memory>
 #include <vector>
 #include "core/hle/service/cmif_types.h"
@@ -24,7 +25,7 @@ enum class FontArchives : uint64_t {
     ChineseSimple = 0x0100000000000814,
 };
 
-enum class SharedFontType : u32 {
+enum class SharedFontType : uint32_t {
     JapanUSEuropeStandard = 0,
     ChineseSimplified = 1,
     ExtendedChineseSimplified = 2,
@@ -33,7 +34,7 @@ enum class SharedFontType : u32 {
     NintendoExtended = 5,
 };
 
-enum class LoadState : u32 {
+enum class LoadState : uint32_t {
     Loading = 0,
     Loaded = 1,
 };
@@ -48,8 +49,8 @@ constexpr std::array<std::pair<FontArchives, const char*>, 7> SHARED_FONTS{
     std::make_pair(FontArchives::Extension, "nintendo_ext2_003.bfttf"),
 };
 
-void DecryptSharedFontToTTF(const std::vector<u32>& input, std::vector<u8>& output);
-void EncryptSharedFont(const std::vector<u32>& input, std::vector<u8>& output, std::size_t& offset);
+void DecryptSharedFontToTTF(const std::vector<uint32_t>& input, std::vector<uint8_t>& output);
+void EncryptSharedFont(const std::vector<uint32_t>& input, std::vector<uint8_t>& output, std::size_t& offset);
 
 } // namespace NS
 

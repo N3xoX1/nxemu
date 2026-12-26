@@ -3,6 +3,7 @@
 
 #pragma once
 
+#include <cstdint>
 #include <optional>
 
 #include "core/file_sys/fssystem/fs_i_storage.h"
@@ -15,10 +16,10 @@ class IntegrityVerificationStorage : public IReadOnlyStorage {
     YUZU_NON_MOVEABLE(IntegrityVerificationStorage);
 
 public:
-    static constexpr s64 HashSize = 256 / 8;
+    static constexpr int64_t HashSize = 256 / 8;
 
     struct BlockHash {
-        std::array<u8, HashSize> hash;
+        std::array<uint8_t, HashSize> hash;
     };
     static_assert(std::is_trivial_v<BlockHash>);
 
@@ -30,14 +31,14 @@ public:
         this->Finalize();
     }
 
-    void Initialize(VirtualFile hs, VirtualFile ds, s64 verif_block_size,
-                    s64 upper_layer_verif_block_size, bool is_real_data);
+    void Initialize(VirtualFile hs, VirtualFile ds, int64_t verif_block_size,
+                    int64_t upper_layer_verif_block_size, bool is_real_data);
     void Finalize();
 
-    virtual size_t Read(u8* buffer, size_t size, size_t offset) const override;
+    virtual size_t Read(uint8_t* buffer, size_t size, size_t offset) const override;
     virtual size_t GetSize() const override;
 
-    s64 GetBlockSize() const {
+    int64_t GetBlockSize() const {
         return m_verification_block_size;
     }
 
@@ -55,10 +56,10 @@ private:
 private:
     VirtualFile m_hash_storage;
     VirtualFile m_data_storage;
-    s64 m_verification_block_size;
-    s64 m_verification_block_order;
-    s64 m_upper_layer_verification_block_size;
-    s64 m_upper_layer_verification_block_order;
+    int64_t m_verification_block_size;
+    int64_t m_verification_block_order;
+    int64_t m_upper_layer_verification_block_size;
+    int64_t m_upper_layer_verification_block_order;
     bool m_is_real_data;
 };
 

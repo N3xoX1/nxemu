@@ -21,10 +21,10 @@ VideoSettings videoSettings{};
 namespace IR = Shader::IR;
 
 namespace {
-unsigned Kept(float alpha, u32 size = 128, u32 x0 = 63, u32 y0 = 119) {
+unsigned Kept(float alpha, uint32_t size = 128, uint32_t x0 = 63, uint32_t y0 = 119) {
     unsigned kept{};
-    for (u32 y = y0; y < y0 + size; ++y) {
-        for (u32 x = x0; x < x0 + size; ++x) {
+    for (uint32_t y = y0; y < y0 + size; ++y) {
+        for (uint32_t x = x0; x < x0 + size; ++x) {
             kept += Shader::AlphaToCoverageDitherKeeps(alpha, x, y) ? 1 : 0;
         }
     }
@@ -32,7 +32,7 @@ unsigned Kept(float alpha, u32 size = 128, u32 x0 = 63, u32 y0 = 119) {
 }
 
 struct Module {
-    std::vector<u32> words;
+    std::vector<uint32_t> words;
     bool kill{};
     bool frag_coord{};
     bool ign{};
@@ -49,7 +49,7 @@ Module Compile(bool dither, bool writes_color, bool writes_alpha = true,
     IR::IREmitter ir{*block};
     ir.Prologue();
     if (writes_color) {
-        for (u32 component = 0; component < (writes_alpha ? 4U : 3U); ++component) {
+        for (uint32_t component = 0; component < (writes_alpha ? 4U : 3U); ++component) {
             ir.SetFragColor(0, component, ir.Imm32(0.5f));
         }
     }
@@ -72,26 +72,26 @@ Module Compile(bool dither, bool writes_color, bool writes_alpha = true,
     module.words = Shader::Backend::SPIRV::EmitSPIRV(profile, runtime, program, bindings);
     const auto& w = module.words;
     for (size_t i = 5; i < w.size();) {
-        const u32 count = w[i] >> 16;
+        const uint32_t count = w[i] >> 16;
         if (count == 0) {
             break;
         }
         const auto op = static_cast<spv::Op>(w[i] & 0xffff);
         module.kill |= op == spv::Op::OpKill;
         module.ign |= op == spv::Op::OpConstant && count == 4 &&
-                      w[i + 3] == std::bit_cast<u32>(Shader::IGN_MULTIPLIER);
+                      w[i + 3] == std::bit_cast<uint32_t>(Shader::IGN_MULTIPLIER);
         module.multiplies += op == spv::Op::OpFMul;
         module.adds += op == spv::Op::OpFAdd;
         // GLSL.std.450 Fract is instruction 10.
         module.fractions += op == spv::Op::OpExtInst && count >= 6 && w[i + 4] == 10;
         module.contractions += op == spv::Op::OpDecorate && count == 3 &&
-                               w[i + 2] == static_cast<u32>(spv::Decoration::NoContraction);
+                               w[i + 2] == static_cast<uint32_t>(spv::Decoration::NoContraction);
         module.loops += op == spv::Op::OpLoopMerge;
         module.texture_reads += op == spv::Op::OpImageSampleImplicitLod ||
                                 op == spv::Op::OpImageSampleExplicitLod || op == spv::Op::OpImageFetch;
         module.frag_coord |= op == spv::Op::OpDecorate && count == 4 &&
-                             w[i + 2] == static_cast<u32>(spv::Decoration::BuiltIn) &&
-                             w[i + 3] == static_cast<u32>(spv::BuiltIn::FragCoord);
+                             w[i + 2] == static_cast<uint32_t>(spv::Decoration::BuiltIn) &&
+                             w[i + 3] == static_cast<uint32_t>(spv::BuiltIn::FragCoord);
         i += count;
     }
     return module;
@@ -110,8 +110,8 @@ int main(int argc, char** argv) {
     check(Kept(-std::numeric_limits<float>::infinity()) == 0 &&
           Kept(std::numeric_limits<float>::infinity()) == 128 * 128, "infinite alpha endpoints");
 
-    for (u32 scale : {1U, 2U, 3U, 4U, 6U}) {
-        const u32 size = 128 * scale;
+    for (uint32_t scale : {1U, 2U, 3U, 4U, 6U}) {
+        const uint32_t size = 128 * scale;
         for (float alpha : {.01f, .1f, .125f, .3f, .4f, .5f, .6f, .75f, .9f, .99f}) {
             const float coverage = float(Kept(alpha, size)) / float(size * size);
             check(std::abs(coverage - alpha) < .005f,
@@ -123,8 +123,8 @@ int main(int argc, char** argv) {
 
     bool nested = true, repeated = true;
     unsigned changed_after_two{}, mixed_blocks{};
-    for (u32 y = 0; y < 128; ++y) {
-        for (u32 x = 0; x < 128; ++x) {
+    for (uint32_t y = 0; y < 128; ++y) {
+        for (uint32_t x = 0; x < 128; ++x) {
             const bool keep = Shader::AlphaToCoverageDitherKeeps(.4f, x, y);
             nested &= !keep || Shader::AlphaToCoverageDitherKeeps(.41f, x, y);
             repeated &= keep == Shader::AlphaToCoverageDitherKeeps(.4f, x, y);
@@ -152,7 +152,7 @@ int main(int argc, char** argv) {
     check(!Compile(true, true, true, Shader::AttributeType::UnsignedInt).kill &&
           !Compile(true, true, true, Shader::AttributeType::SignedInt).kill,
           "integer color attachments remain untouched");
-    for (u32 scale : {1U, 2U, 4U}) {
+    for (uint32_t scale : {1U, 2U, 4U}) {
         videoSettings.resolution_info.up_scale = scale;
         videoSettings.resolution_info.up_factor = float(scale);
         videoSettings.resolution_info.down_factor = 1.0f / float(scale);
@@ -164,7 +164,7 @@ int main(int argc, char** argv) {
     if (argc > 1) {
         // Write the module for spirv-val
         if (FILE* file = std::fopen(argv[1], "wb")) {
-            std::fwrite(on.words.data(), sizeof(u32), on.words.size(), file);
+            std::fwrite(on.words.data(), sizeof(uint32_t), on.words.size(), file);
             std::fclose(file);
         }
     }
