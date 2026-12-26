@@ -17,6 +17,8 @@
 #include <iterator>
 #include <vector>
 #include <yuzu_common/fs/path_util.h>
+#include <yuzu_common/guest_write_journal.h>
+#include <yuzu_common/logging/log.h>
 #if defined(_M_X64) || defined(__x86_64__)
 #ifdef _WIN32
 #ifndef WIN32_LEAN_AND_MEAN
@@ -45,6 +47,15 @@ extern IModuleSettings * g_settings;
 #if defined(_M_X64) || defined(__x86_64__)
 namespace
 {
+bool HasAotDisablingDiagFlag()
+{
+    namespace J = Common::GuestWriteJournal;
+    return J::EnvFlag("NXEMU_DIAG_JIT_FASTMEM_CHECK", false) ||
+           J::EnvFlag("NXEMU_DIAG_JIT_GLOBAL_MONITOR", false) ||
+           J::EnvFlag("NXEMU_DIAG_JIT_NO_FOLD", false) ||
+           J::EnvFlag("NXEMU_DIAG_JIT_BASELINE", false);
+}
+
 bool CanUseAot()
 {
     using namespace NxCpu::Aot;
@@ -53,6 +64,7 @@ bool CanUseAot()
     const bool config_compatible =
         !cpuSettings.cpu_debug_mode &&
         cpuSettings.cpuopt_ignore_memory_aborts &&
+        !HasAotDisablingDiagFlag() &&
         (cpuSettings.cpu_accuracy == CpuAccuracy::Auto ||
          (cpuSettings.cpu_accuracy == CpuAccuracy::Unsafe &&
           cpuSettings.cpuopt_unsafe_fastmem_check &&
@@ -166,6 +178,19 @@ ICpuCore * CpuInterface::CreateCpuCore(ICoreSystem & system, bool is64Bit, bool 
     {
         ArmDynarmic64 * core = new ArmDynarmic64(system, usesWallClock, process, m_monitor, coreIndex);
 #if defined(_M_X64) || defined(__x86_64__)
+        if (process.IsApplication() && coreIndex == 0)
+        {
+            const bool aot_can_use = CanUseAot();
+            if (!aot_can_use)
+            {
+                LOG_WARNING(Core_ARM,
+                            "[diag] AOT tier: off (accuracy={} debug={} ignore_aborts={} fastmem={} aot_tier={} "
+                            "aot_recomp={} diag_disabled={})",
+                            static_cast<int>(cpuSettings.cpu_accuracy), cpuSettings.cpu_debug_mode,
+                            cpuSettings.cpuopt_ignore_memory_aborts, IsFastmemEnabled(), IsAotTierEnabled(),
+                            IsAotRecompEnabled(), HasAotDisablingDiagFlag());
+            }
+        }
         if (process.IsApplication() && CanUseAot())
         {
             std::lock_guard lock(m_aot_mutex);
@@ -227,9 +252,13 @@ ICpuCore * CpuInterface::CreateCpuCore(ICoreSystem & system, bool is64Bit, bool 
                 m_aot_tier = std::make_shared<NxCpu::Aot::AotBackgroundTier>(std::move(tier_opts), std::move(compile));
                 if (!NxCpu::Aot::AotCompiler::InstallTrampoline(*m_aot_tier))
                 {
+                    LOG_WARNING(Core_ARM, "[diag] AOT tier: off (trampoline install failed)");
                     m_aot_tier.reset();
                     return core;
                 }
+                const uint64_t arena_base = reinterpret_cast<uint64_t>(m_aot_tier->ArenaBase());
+                LOG_WARNING(Core_ARM, "[diag] AOT tier: ON (recomp={} arena={:#x}..{:#x})",
+                            IsAotRecompEnabled(), arena_base, arena_base + m_aot_tier->ArenaCapacity());
                 for (const PendingAotModule & mod : m_pending_aot_modules)
                 {
                     NxCpu::Aot::AotModuleKey key;

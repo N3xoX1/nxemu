@@ -1336,6 +1336,7 @@ void MainWindow::Run(Action action)
     case Action::OpenLogDirectory: OpenDirectory(Common::FS::GetYuzuPathString(Common::FS::YuzuPath::LogDir)); break;
     case Action::OpenCrashDirectory: OpenDirectory(Common::FS::GetYuzuPathString(Common::FS::YuzuPath::CrashDumpsDir)); break;
     case Action::DiagOpenLogs: OpenDirectory(Common::FS::GetYuzuPathString(Common::FS::YuzuPath::LogDir)); break;
+    case Action::DiagOpenCrashDumps: OpenDirectory(Common::FS::GetYuzuPathString(Common::FS::YuzuPath::CrashDumpsDir)); break;
     case Action::ToggleFullscreen:
         if (m_session.IsRunning() || m_window.IsFullscreen())
         {
@@ -2710,6 +2711,7 @@ void MainWindow::ShowSelectMenu(Rml::Element * origin)
         }
         items.push_back(MenuItem::Separator());
         items.push_back(MenuItem::Action(static_cast<int>(Action::DiagOpenLogs), "Open log folder"));
+        items.push_back(MenuItem::Action(static_cast<int>(Action::DiagOpenCrashDumps), "Open crash dumps folder"));
     }
     else if (origin->GetId() == "speed-settings")
     {

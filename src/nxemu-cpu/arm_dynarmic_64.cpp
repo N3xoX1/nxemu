@@ -590,14 +590,16 @@ std::shared_ptr<Dynarmic::A64::Jit> ArmDynarmic64::MakeJit(IKernelProcess & proc
         LOG_WARNING(Core_ARM,
                     "[diag] A64 JIT config: accuracy={} unsafe_optimizations={} unfuse_fma={} ignore_global_monitor={} "
                     "fastmem={} fastmem_bits={} fastmem_exclusives={} recompile_exclusives={} test_variant={:#x} "
-                    "block_linking={} rsb={} fast_dispatch={} getset_elim={} const_prop={} misc_ir={} debug_mode={}",
+                    "block_linking={} rsb={} fast_dispatch={} getset_elim={} const_prop={} misc_ir={} debug_mode={} "
+                    "aot_tier={} aot_recomp={} fastmem_enabled={}",
                     static_cast<int>(cpuSettings.cpu_accuracy), config.unsafe_optimizations,
                     has(Dynarmic::OptimizationFlag::Unsafe_UnfuseFMA), has(Dynarmic::OptimizationFlag::Unsafe_IgnoreGlobalMonitor),
                     config.fastmem_pointer != nullptr, config.fastmem_address_space_bits, config.fastmem_exclusive_access,
                     config.recompile_on_exclusive_fastmem_failure, config.test_variant,
                     has(Dynarmic::OptimizationFlag::BlockLinking), has(Dynarmic::OptimizationFlag::ReturnStackBuffer),
                     has(Dynarmic::OptimizationFlag::FastDispatch), has(Dynarmic::OptimizationFlag::GetSetElimination),
-                    has(Dynarmic::OptimizationFlag::ConstProp), has(Dynarmic::OptimizationFlag::MiscIROpt), cpuSettings.cpu_debug_mode);
+                    has(Dynarmic::OptimizationFlag::ConstProp), has(Dynarmic::OptimizationFlag::MiscIROpt), cpuSettings.cpu_debug_mode,
+                    IsAotTierEnabled(), IsAotRecompEnabled(), IsFastmemEnabled());
     }
 #if defined(_M_X64) || defined(__x86_64__)
     // Only use the AOT tier when the active CPU configuration matches its fastmem
@@ -606,6 +608,7 @@ std::shared_ptr<Dynarmic::A64::Jit> ArmDynarmic64::MakeJit(IKernelProcess & proc
     // configurations remain on Dynarmic.
     m_aot_config_compatible = !cpuSettings.cpu_debug_mode &&
                               !m_cb->m_check_memory_access &&
+                              config.test_variant == 0 &&
                               config.fastmem_address_space_bits == 64 &&
                               config.HasOptimization(Dynarmic::OptimizationFlag::Unsafe_IgnoreGlobalMonitor);
 #endif

@@ -1586,7 +1586,8 @@ void KProcess::DiagnoseCrash(const CpuThreadContext & ctx)
         std::string flags;
         // Effective values, with the defaults of the Diag menu
         const std::pair<const char *, bool> envs[] = {{"NXEMU_DIAG_JOURNAL", true}, {"NXEMU_DIAG_SKIP_STALE", false},
-            {"NXEMU_FREE_RELEASE", true}, {"NXEMU_DIAG_JIT_GLOBAL_MONITOR", false}, {"NXEMU_DIAG_JIT_FASTMEM_CHECK", false},
+            {"NXEMU_FREE_RELEASE", true}, {"NXEMU_AOT_TIER", true}, {"NXEMU_AOT_RECOMP", true},
+            {"NXEMU_DIAG_JIT_GLOBAL_MONITOR", false}, {"NXEMU_DIAG_JIT_FASTMEM_CHECK", false},
             {"NXEMU_DIAG_JIT_FUSED_FMA", false}, {"NXEMU_DIAG_JIT_NO_FOLD", false}, {"NXEMU_DIAG_JIT_BASELINE", false}};
         for (const auto & [env, default_value] : envs)
         {

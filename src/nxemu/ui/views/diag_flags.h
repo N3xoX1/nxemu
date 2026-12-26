@@ -36,23 +36,29 @@ struct Flag {
 // The guest write journal (NXEMU_DIAG_JOURNAL) has no switch: it stays on in test builds
 // In the order of the test: one switch at a time (checking one clears the others), the first one
 // that stops the crash names the cause. The file keeps the variables' values.
-inline constexpr std::array<Flag, 7> kFlags{{
-    {"NXEMU_DIAG_JIT_FASTMEM_CHECK", "1. Check fast memory addresses",
+inline constexpr std::array<Flag, 9> kFlags{{
+    {"NXEMU_AOT_TIER", "1. Disable AOT tier (Dynarmic only)",
+     "Turns off the AOT tier so all guest code runs on Dynarmic (tests whether the crash comes "
+     "from AOT).", true},
+    {"NXEMU_AOT_RECOMP", "2. Disable AOT HLE/recomp shortcuts",
+     "Keeps the AOT tier on in strict mode (no HLE/recomp shortcuts).", true},
+    {"NXEMU_DIAG_JIT_FASTMEM_CHECK", "3. Check fast memory addresses",
      "Removes the 64-bit fast memory of Automatic: 36-bit addresses with a range check, as in "
-     "Accurate. Also turns off the folded addresses of the NXEmu JIT."},
-    {"NXEMU_DIAG_JIT_NO_FOLD", "2. No folded addresses",
-     "NXEmu JIT: memory accesses no longer fold base + offset into the fast memory address."},
-    {"NXEMU_DIAG_JIT_GLOBAL_MONITOR", "3. Keep the exclusive monitor",
+     "Accurate. Also turns off AOT and folded addresses of the NXEmu JIT."},
+    {"NXEMU_DIAG_JIT_NO_FOLD", "4. No folded addresses",
+     "NXEmu JIT: memory accesses no longer fold base + offset into the fast memory address. Also "
+     "turns off AOT."},
+    {"NXEMU_DIAG_JIT_GLOBAL_MONITOR", "5. Keep the exclusive monitor",
      "Removes Unsafe_IgnoreGlobalMonitor of Automatic: atomic operations are checked across all "
-     "cores, as in Accurate."},
-    {"NXEMU_DIAG_JIT_FUSED_FMA", "4. Keep fused multiply-add",
+     "cores, as in Accurate. Also turns off AOT."},
+    {"NXEMU_DIAG_JIT_FUSED_FMA", "6. Keep fused multiply-add",
      "Removes Unsafe_UnfuseFMA of Automatic: FMA instructions keep one rounding, as in Accurate."},
-    {"NXEMU_DIAG_JIT_BASELINE", "5. JIT without NXEmu optimizations",
+    {"NXEMU_DIAG_JIT_BASELINE", "7. JIT without NXEmu optimizations",
      "NXEmu JIT: the code generation before the NXEmu changes (flags, registers at exits, zero "
-     "extensions, loads, cold code, write tracking...). Slower."},
-    {"NXEMU_DIAG_SKIP_STALE", "6. Drop stale GPU writes",
+     "extensions, loads, cold code, write tracking...). Also turns off AOT. Slower."},
+    {"NXEMU_DIAG_SKIP_STALE", "8. Drop stale GPU writes",
      "Skips the GPU results whose game memory moved after they were queued."},
-    {"NXEMU_FREE_RELEASE", "7. Keep freed game memory",
+    {"NXEMU_FREE_RELEASE", "9. Keep freed game memory",
      "Keeps freed game memory as it is instead of clearing it.", true},
 }};
 
