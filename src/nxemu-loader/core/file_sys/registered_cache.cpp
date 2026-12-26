@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: Copyright 2018 yuzu Emulator Project
 // SPDX-License-Identifier: GPL-2.0-or-later
 
+#include <filesystem>
 #include "core/file_sys/registered_cache.h"
 #include "core/file_sys/card_image.h"
 #include "core/file_sys/common_funcs.h"
@@ -161,6 +162,25 @@ std::vector<ContentProviderEntry> ContentProvider::ListEntries() const
     return ListEntriesFilter(std::nullopt, std::nullopt, std::nullopt);
 }
 
+namespace
+{
+
+// A program can ask for any size. Beyond the largest cartridge, or what the disk can still take, it
+// is refused before the file grows.
+bool PlaceholderFits(const VirtualDir & dir, u64 current_size, u64 new_size)
+{
+    constexpr u64 PlaceholderSizeMax = 32ULL << 30;
+    if (new_size > PlaceholderSizeMax)
+    {
+        return false;
+    }
+    std::error_code error;
+    const auto space = std::filesystem::space(Common::FS::ToU8String(dir->GetFullPath()), error);
+    return error || new_size <= current_size || new_size - current_size <= space.available;
+}
+
+} // Anonymous namespace
+
 PlaceholderCache::PlaceholderCache(VirtualDir dir_) :
     dir(std::move(dir_))
 {
@@ -170,7 +190,7 @@ bool PlaceholderCache::Create(const NcaID & id, uint64_t size) const
 {
     const std::string path = GetRelativePathFromNcaID(id, false, true, false);
 
-    if (dir->GetFileRelative(path) != nullptr)
+    if (dir->GetFileRelative(path) != nullptr || !PlaceholderFits(dir, 0, size))
     {
         return false;
     }
@@ -223,6 +243,11 @@ bool PlaceholderCache::Write(const NcaID & id, uint64_t offset, const std::vecto
     const VirtualFile file = dir->GetFileRelative(path);
 
     if (file == nullptr)
+        return false;
+
+    // Only inside the size the placeholder was created with
+    const u64 size = file->GetSize();
+    if (offset > size || data.size() > size - offset)
         return false;
 
     return file->WriteBytes(data, offset) == data.size();
@@ -289,7 +314,7 @@ bool PlaceholderCache::SetSize(const NcaID & id, uint64_t new_size) const
     const std::string path = GetRelativePathFromNcaID(id, false, true, false);
     const VirtualFile file = dir->GetFileRelative(path);
 
-    if (file == nullptr)
+    if (file == nullptr || !PlaceholderFits(dir, file->GetSize(), new_size))
         return false;
 
     return file->Resize(new_size);

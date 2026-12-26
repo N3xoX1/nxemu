@@ -27,6 +27,11 @@ struct Path {
         }
         return len;
     }
+
+    // The buffer comes from the game: without this, reading it as a string runs past its end.
+    static constexpr bool IsTerminated(const Path& path) {
+        return path.str[GetPathLength(path)] == '\x00';
+    }
 };
 static_assert(std::is_trivially_copyable_v<Path>, "Path must be trivially copyable.");
 

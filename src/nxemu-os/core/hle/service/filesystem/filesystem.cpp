@@ -228,6 +228,10 @@ Result VfsDirectoryServiceWrapper::RenameFile(const std::string & src_path_, con
     }
 
     // Move by hand -- TODO(DarkLordZach): Optimize
+    if (!src)
+    {
+        return FileSys::ResultPathNotFound;
+    }
     Result c_res = CreateFile(dest_path, src->GetSize());
     if (c_res != ResultSuccess)
     {
@@ -235,10 +239,22 @@ Result VfsDirectoryServiceWrapper::RenameFile(const std::string & src_path_, con
     }
 
     IVirtualFilePtr dest(backing->GetFileRelative(dest_path.c_str()));
-    ASSERT_MSG(dest, "Newly created file with success cannot be found.");
+    if (!dest)
+    {
+        LOG_ERROR(Service_FS, "Newly created file {} cannot be found", dest_path);
+        return ResultUnknown;
+    }
 
     std::vector<uint8_t> data = src.ReadAllBytes();
-    ASSERT_MSG(dest->WriteBytes(data.data(), data.size(), 0) == src->GetSize(), "Could not write all of the bytes but everything else has succeeded.");
+    const bool read = data.size() == src->GetSize();
+    if (!read || dest->WriteBytes(data.data(), data.size(), 0) != data.size() || !dest->Flush())
+    {
+        // The source is the only complete copy: keep it, and drop the partial one
+        LOG_ERROR(Service_FS, "Could not copy {} to {}", src_path, dest_path);
+        dest = IVirtualFilePtr{};
+        DeleteFile(dest_path);
+        return read ? FileSys::ResultUsableSpaceNotEnough : ResultUnknown;
+    }
 
     IVirtualDirectoryPtr src_dir(src->GetContainingDirectory());
     const std::string src_filename(Common::FS::GetFilename(src_path));

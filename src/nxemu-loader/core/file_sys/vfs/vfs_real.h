@@ -20,6 +20,10 @@ namespace FileSys {
 
 struct FileReference : public Common::IntrusiveListBaseNode<FileReference> {
     std::shared_ptr<Common::FS::IOFile> file{};
+    /// Whether the open file was written to since its last flush.
+    bool unflushed{};
+    /// Whether such writes were lost when the file had to be closed.
+    bool write_failed{};
 };
 
 class RealVfsFile;
@@ -67,6 +71,8 @@ private:
 
 private:
     void EvictSingleReferenceLocked();
+    bool FlushFileLocked(FileReference& reference);
+    void CloseFileLocked(FileReference& reference);
     void InsertReferenceIntoListLocked(FileReference& reference);
     void RemoveReferenceFromListLocked(FileReference& reference);
 };
@@ -87,6 +93,7 @@ public:
     bool IsReadable() const override;
     std::size_t Read(u8* data, std::size_t length, std::size_t offset) const override;
     std::size_t Write(const u8* data, std::size_t length, std::size_t offset) override;
+    bool Flush() override;
     bool Rename(std::string_view name) override;
 
 private:

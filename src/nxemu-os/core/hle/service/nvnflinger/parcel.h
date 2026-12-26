@@ -14,6 +14,7 @@
 
 #include "common/alignment.h"
 #include "common/asserts.h"
+#include "yuzu_common/logging/log.h"
 #include <cstdint>
 
 namespace Service::android {
@@ -35,11 +36,7 @@ public:
 
     template <typename T>
     void Read(T& val) {
-        static_assert(std::is_trivially_copyable_v<T>, "T must be trivially copyable.");
-        ASSERT(read_index + sizeof(T) <= read_buffer.size());
-
-        std::memcpy(&val, read_buffer.data() + read_index, sizeof(T));
-        read_index += sizeof(T);
+        val = ReadUnaligned<T>();
         read_index = Common::AlignUp(read_index, 4);
     }
 
@@ -67,9 +64,15 @@ public:
     template <typename T>
     T ReadUnaligned() {
         static_assert(std::is_trivially_copyable_v<T>, "T must be trivially copyable.");
-        ASSERT(read_index + sizeof(T) <= read_buffer.size());
 
-        T val;
+        // Past the end of the parcel, everything reads as zero.
+        T val = T{};
+        if (read_index > read_buffer.size() || read_buffer.size() - read_index < sizeof(T)) {
+            LOG_ERROR(Service_Nvnflinger, "Read of {:#x} bytes at {:#x} in a parcel of {:#x} bytes",
+                      sizeof(T), read_index, read_buffer.size());
+            read_index = read_buffer.size();
+            return val;
+        }
         std::memcpy(&val, read_buffer.data() + read_index, sizeof(T));
         read_index += sizeof(T);
         return val;
@@ -92,12 +95,15 @@ public:
 
     std::u16string ReadInterfaceToken() {
         [[maybe_unused]] const uint32_t unknown = Read<uint32_t>();
-        const uint32_t length = Read<uint32_t>();
+        const std::size_t length = Read<uint32_t>();
+        const std::size_t available =
+            read_index < read_buffer.size() ? read_buffer.size() - read_index : 0;
+        const std::size_t count = (std::min)(length + 1, available / sizeof(char16_t));
 
         std::u16string token;
-        token.reserve(length + 1);
+        token.reserve(count);
 
-        for (uint32_t ch = 0; ch < length + 1; ++ch) {
+        for (std::size_t ch = 0; ch < count; ++ch) {
             token.push_back(ReadUnaligned<uint16_t>());
         }
 
@@ -107,12 +113,7 @@ public:
     }
 
     void DeserializeHeader() {
-        ASSERT(read_buffer.size() > sizeof(ParcelHeader));
-
-        ParcelHeader header{};
-        std::memcpy(&header, read_buffer.data(), sizeof(ParcelHeader));
-
-        read_index = header.data_offset;
+        read_index = ReadUnaligned<ParcelHeader>().data_offset;
     }
 
 private:

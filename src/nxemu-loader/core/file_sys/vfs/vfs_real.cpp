@@ -74,6 +74,26 @@ constexpr FS::FileAccessMode ModeFlagsToFileAccessMode(VirtualFileOpenMode mode)
     }
 }
 
+// Joins a path relative to a directory. The path often comes from the game, so that ".." goes up
+// to the directory and never out of it.
+std::string JoinInside(const std::string& directory, std::string_view relative_path) {
+    std::vector<std::string_view> components;
+    for (const std::string_view component : FS::SplitPathComponents(relative_path)) {
+        if (component == "..") {
+            if (!components.empty()) {
+                components.pop_back();
+            }
+        } else if (component != ".") {
+            components.push_back(component);
+        }
+    }
+    std::string path = directory;
+    for (const std::string_view component : components) {
+        path.append("/").append(component);
+    }
+    return FS::SanitizePath(path);
+}
+
 } // Anonymous namespace
 
 RealVfsFilesystem::RealVfsFilesystem() : VfsFilesystem(nullptr) {}
@@ -262,11 +282,27 @@ void RealVfsFilesystem::DropReference(std::unique_ptr<FileReference>&& reference
     // Remove from list.
     this->RemoveReferenceFromListLocked(*reference);
 
-    // Close the file.
-    if (reference->file) {
-        reference->file.reset();
-        num_open_files--;
+    this->CloseFileLocked(*reference);
+}
+
+bool RealVfsFilesystem::FlushFileLocked(FileReference& reference) {
+    if (!reference.file || !std::exchange(reference.unflushed, false)) {
+        return true;
     }
+    const bool flushed = reference.file->Flush();
+    return !reference.file->TakeError() && flushed;
+}
+
+void RealVfsFilesystem::CloseFileLocked(FileReference& reference) {
+    if (!reference.file) {
+        return;
+    }
+    // Closing would write out what the file still buffers, but not tell whether that worked.
+    if (!this->FlushFileLocked(reference)) {
+        reference.write_failed = true;
+    }
+    reference.file.reset();
+    num_open_files--;
 }
 
 void RealVfsFilesystem::EvictSingleReferenceLocked() {
@@ -278,11 +314,7 @@ void RealVfsFilesystem::EvictSingleReferenceLocked() {
     FileReference& reference = open_references.back();
     this->RemoveReferenceFromListLocked(reference);
 
-    // Close the file.
-    if (reference.file) {
-        reference.file.reset();
-        num_open_files--;
-    }
+    this->CloseFileLocked(reference);
 
     // Reinsert into closed list.
     this->InsertReferenceIntoListLocked(reference);
@@ -367,7 +399,15 @@ std::size_t RealVfsFile::Write(const u8* data, std::size_t length, std::size_t o
     if (!reference->file || !reference->file->Seek(static_cast<s64>(offset))) {
         return 0;
     }
+    reference->unflushed = true;
     return reference->file->WriteSpan(std::span{data, length});
+}
+
+bool RealVfsFile::Flush() {
+    // A file that had to be closed was flushed then: it is not opened again for this.
+    std::scoped_lock lk{base.list_lock};
+    const bool flushed = base.FlushFileLocked(*reference);
+    return !std::exchange(reference->write_failed, false) && flushed;
 }
 
 bool RealVfsFile::Rename(std::string_view name) {
@@ -433,7 +473,7 @@ RealVfsDirectory::RealVfsDirectory(RealVfsFilesystem& base_, const std::string& 
 RealVfsDirectory::~RealVfsDirectory() = default;
 
 VirtualFile RealVfsDirectory::GetFileRelative(std::string_view relative_path) const {
-    const std::string full_path = FS::SanitizePath(path + '/' + std::string(relative_path));
+    const std::string full_path = JoinInside(path, relative_path);
     if (!FS::Exists(full_path) || FS::IsDir(full_path)) {
         return nullptr;
     }
@@ -441,7 +481,7 @@ VirtualFile RealVfsDirectory::GetFileRelative(std::string_view relative_path) co
 }
 
 VirtualDir RealVfsDirectory::GetDirectoryRelative(std::string_view relative_path) const {
-    const std::string full_path = FS::SanitizePath(path + '/' + std::string(relative_path));
+    const std::string full_path = JoinInside(path, relative_path);
     if (!FS::Exists(full_path) || !FS::IsDir(full_path)) {
         return nullptr;
     }
@@ -457,7 +497,7 @@ VirtualDir RealVfsDirectory::GetSubdirectory(std::string_view name) const {
 }
 
 VirtualFile RealVfsDirectory::CreateFileRelative(std::string_view relative_path) {
-    const std::string full_path = FS::SanitizePath(path + '/' + std::string(relative_path));
+    const std::string full_path = JoinInside(path, relative_path);
     if (!FS::CreateParentDirs(full_path)) {
         return nullptr;
     }
@@ -465,12 +505,12 @@ VirtualFile RealVfsDirectory::CreateFileRelative(std::string_view relative_path)
 }
 
 VirtualDir RealVfsDirectory::CreateDirectoryRelative(std::string_view relative_path) {
-    const std::string full_path = FS::SanitizePath(path + '/' + std::string(relative_path));
+    const std::string full_path = JoinInside(path, relative_path);
     return base.CreateDirectory(full_path, perms);
 }
 
 bool RealVfsDirectory::DeleteSubdirectoryRecursive(std::string_view name) {
-    const std::string full_path = FS::SanitizePath(this->path + '/' + std::string(name));
+    const std::string full_path = JoinInside(path, name);
     return base.DeleteDirectory(full_path);
 }
 
@@ -479,7 +519,7 @@ std::vector<VirtualFile> RealVfsDirectory::GetFiles() const {
 }
 
 FileTimeStampRaw RealVfsDirectory::GetFileTimeStamp(std::string_view path_) const {
-    const std::string full_path = FS::SanitizePath(path + '/' + std::string(path_));
+    const std::string full_path = JoinInside(path, path_);
     const std::filesystem::path fs_path = std::filesystem::path{FS::ToU8String(full_path)};
     struct stat file_status;
 
@@ -525,23 +565,19 @@ VirtualDir RealVfsDirectory::GetParentDirectory() const {
 }
 
 VirtualDir RealVfsDirectory::CreateSubdirectory(std::string_view name) {
-    const std::string subdir_path = (path + '/').append(name);
-    return base.CreateDirectory(subdir_path, perms);
+    return base.CreateDirectory(JoinInside(path, name), perms);
 }
 
 VirtualFile RealVfsDirectory::CreateFile(std::string_view name) {
-    const std::string file_path = (path + '/').append(name);
-    return base.CreateFile(file_path, perms);
+    return base.CreateFile(JoinInside(path, name), perms);
 }
 
 bool RealVfsDirectory::DeleteSubdirectory(std::string_view name) {
-    const std::string subdir_path = (path + '/').append(name);
-    return FS::RemoveDir(subdir_path);
+    return FS::RemoveDir(JoinInside(path, name));
 }
 
 bool RealVfsDirectory::DeleteFile(std::string_view name) {
-    const std::string file_path = (path + '/').append(name);
-    return base.DeleteFile(file_path);
+    return base.DeleteFile(JoinInside(path, name));
 }
 
 bool RealVfsDirectory::Rename(std::string_view name) {

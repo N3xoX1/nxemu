@@ -37,7 +37,12 @@ void DeviceSinkCommand::Process(const CommandListProcessor & processor)
     std::array<int16_t, TargetSampleCount * MaxChannels> samples{};
     for (uint32_t channel = 0; channel < input_count; channel++)
     {
-        const uint64_t offset{inputs[channel] * out_buffer.frames};
+        // An input comes from the game: it can be negative, or past the end of the samples.
+        const int64_t offset{static_cast<int64_t>(inputs[channel]) * static_cast<int64_t>(out_buffer.frames)};
+        if (offset < 0 || static_cast<uint64_t>(offset) + out_buffer.frames > sample_buffer_.size())
+        {
+            continue;
+        }
 
         for (uint32_t index = 0; index < out_buffer.frames; index++)
         {
