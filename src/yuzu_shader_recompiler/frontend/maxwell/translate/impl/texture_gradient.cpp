@@ -42,9 +42,13 @@ Shader::TextureType GetType(TextureType type) {
     throw NotImplementedException("Invalid texture type {}", type);
 }
 
-IR::Value MakeOffset(TranslatorVisitor& v, IR::Reg reg, bool has_lod_clamp) {
+IR::Value MakeOffset(TranslatorVisitor& v, IR::Reg reg, bool has_lod_clamp, uint32_t num_derivatives) {
     const IR::U32 value{v.X(reg)};
     const uint32_t base{has_lod_clamp ? 12U : 16U};
+    if (num_derivatives == 1) {
+        // A 1D image takes one offset, as TEX's offsets have
+        return v.ir.BitFieldExtract(value, v.ir.Imm32(base), v.ir.Imm32(4), true);
+    }
     return v.ir.CompositeConstruct(
         v.ir.BitFieldExtract(value, v.ir.Imm32(base), v.ir.Imm32(4), true),
         v.ir.BitFieldExtract(value, v.ir.Imm32(base + 4), v.ir.Imm32(4), true));
@@ -134,7 +138,7 @@ void Impl(TranslatorVisitor& v, uint64_t insn, bool is_bindless) {
 
     IR::Value offset;
     if (txd.aoffi != 0) {
-        offset = MakeOffset(v, last_reg, has_lod_clamp);
+        offset = MakeOffset(v, last_reg, has_lod_clamp, num_derivatives);
     }
 
     IR::F32 lod_clamp;

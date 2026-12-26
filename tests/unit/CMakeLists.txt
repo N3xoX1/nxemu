@@ -693,6 +693,14 @@ target_include_directories(test_spirv_entry_point_interface PRIVATE "${CMAKE_SOU
 target_link_libraries(test_spirv_entry_point_interface PRIVATE nxemu_test_support shader_recompiler yuzu_common)
 nxemu_unit_test(test_spirv_entry_point_interface)
 
+# Hand-written Maxwell programs: control flow, header inputs, tessellation control outputs, transform
+# feedback of the position, 1D gradients, half rounding, scaled multiplies and
+# barriers.
+add_executable(test_maxwell_programs maxwell_programs/programs.cpp)
+target_include_directories(test_maxwell_programs PRIVATE "${CMAKE_SOURCE_DIR}/src")
+target_link_libraries(test_maxwell_programs PRIVATE nxemu_test_support shader_recompiler yuzu_common)
+nxemu_unit_test(test_maxwell_programs)
+
 # Shared memory laid out with SPV_KHR_workgroup_memory_explicit_layout only from SPIR-V 1.4.
 add_executable(test_spirv_explicit_workgroup_layout
     spirv_explicit_workgroup_layout/explicit_layout.cpp)

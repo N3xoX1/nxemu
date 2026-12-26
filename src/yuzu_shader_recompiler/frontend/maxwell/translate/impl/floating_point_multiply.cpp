@@ -56,9 +56,7 @@ void FMUL(TranslatorVisitor& v, uint64_t insn, const IR::F32& src_b, FmzMode fmz
     }
     IR::F32 op_a{v.F(fmul.src_a)};
     if (scale != Scale::None) {
-        if (fmz_mode != FmzMode::FTZ || fp_rounding != FpRounding::RN) {
-            throw NotImplementedException("FMUL scale with non-FMZ or non-RN modifiers");
-        }
+        // A power of two scale is exact whatever the rounding mode, results in the denormals aside
         op_a = v.ir.FPMul(op_a, v.ir.Imm32(ScaleFactor(scale)));
     }
     const IR::F32 op_b{v.ir.FPAbsNeg(src_b, false, neg_b)};

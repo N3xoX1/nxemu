@@ -177,6 +177,7 @@ Function::Function(ObjectPool<Block>& block_pool, Location start_address)
     Label& label{labels.emplace_back()};
     label.address = start_address;
     label.block = block_pool.Create(Block{});
+    entry_block = label.block;
     label.block->begin = start_address;
     label.block->end = start_address;
     label.block->end_class = EndClass::Branch;
@@ -187,8 +188,8 @@ Function::Function(ObjectPool<Block>& block_pool, Location start_address)
 
 CFG::CFG(Environment& env_, ObjectPool<Block>& block_pool_, Location start_address,
          bool exits_to_dispatcher_)
-    : env{env_}, block_pool{block_pool_}, program_start{start_address}, exits_to_dispatcher{
-                                                                            exits_to_dispatcher_} {
+    : env{env_}, block_pool{block_pool_}, program_start{start_address},
+      lowest_read{start_address}, exits_to_dispatcher{exits_to_dispatcher_} {
     if (exits_to_dispatcher) {
         dispatch_block = block_pool.Create(Block{});
         dispatch_block->begin = {};
@@ -285,6 +286,7 @@ CFG::AnalysisState CFG::AnalyzeInst(Block* block, FunctionId function_id, Locati
         throw RuntimeError("Program analysis reached {}, {:#x} bytes or more from its start {}", pc,
                            MAX_PROGRAM_SIZE, program_start);
     }
+    lowest_read = (std::min)(lowest_read, pc);
     const Instruction inst{env.ReadInstruction(pc.Offset())};
     const Opcode opcode{Decode(inst.raw)};
     switch (opcode) {
@@ -300,7 +302,13 @@ CFG::AnalysisState CFG::AnalyzeInst(Block* block, FunctionId function_id, Locati
             AnalyzeBRA(block, function_id, pc, inst, IsAbsoluteJump(opcode));
             break;
         case Opcode::RET:
-            block->end_class = EndClass::Return;
+            if (const std::optional<Location> return_pc{block->stack.Peek(Token::PRET)}) {
+                // Return to the address a PRET of this function pushed
+                block->branch_true = AddLabel(block, block->stack.Remove(Token::PRET), *return_pc,
+                                              function_id);
+            } else {
+                block->end_class = EndClass::Return;
+            }
             break;
         default:
             break;
@@ -330,6 +338,7 @@ CFG::AnalysisState CFG::AnalyzeInst(Block* block, FunctionId function_id, Locati
     case Opcode::PCNT:
     case Opcode::PEXIT:
     case Opcode::PLONGJMP:
+    case Opcode::PRET:
     case Opcode::SSY:
         block->stack.Push(OpcodeToken(opcode), BranchOffset(pc, inst));
         return AnalysisState::Continue;
@@ -338,8 +347,6 @@ CFG::AnalysisState CFG::AnalyzeInst(Block* block, FunctionId function_id, Locati
         return AnalyzeBRX(block, pc, inst, IsAbsoluteJump(opcode), function_id);
     case Opcode::EXIT:
         return AnalyzeEXIT(block, function_id, pc, inst);
-    case Opcode::PRET:
-        throw NotImplementedException("PRET flow analysis");
     case Opcode::CAL:
     case Opcode::JCAL: {
         const bool is_absolute{IsAbsoluteJump(opcode)};
@@ -443,7 +450,7 @@ void CFG::AnalyzeBRA(Block* block, FunctionId function_id, Location pc, Instruct
 
 CFG::AnalysisState CFG::AnalyzeBRX(Block* block, Location pc, Instruction inst, bool is_absolute,
                                    FunctionId function_id) {
-    const std::optional brx_table{TrackIndirectBranchTable(env, pc, program_start)};
+    const std::optional brx_table{TrackIndirectBranchTable(env, pc, lowest_read)};
     if (!brx_table) {
         throw NotImplementedException("Failed to track indirect branch");
     }
@@ -645,7 +652,7 @@ std::string CFG::Dot() const {
         if (function.blocks.empty()) {
             dot += "Start;\n";
         } else {
-            dot += fmt::format("\tStart -> {};\n", NameOf(*function.blocks.begin()));
+            dot += fmt::format("\tStart -> {};\n", NameOf(*function.entry_block));
         }
         dot += fmt::format("\tStart [shape=diamond];\n");
     }
