@@ -658,6 +658,12 @@ target_include_directories(test_shader_analysis_bounds PRIVATE "${CMAKE_SOURCE_D
 target_link_libraries(test_shader_analysis_bounds PRIVATE nxemu_test_support shader_recompiler yuzu_common)
 nxemu_unit_test(test_shader_analysis_bounds)
 
+# Tessellation control shaders that store their outputs straight to the output buffer.
+add_executable(test_shader_direct_outputs shader_direct_outputs/direct_outputs.cpp)
+target_include_directories(test_shader_direct_outputs PRIVATE "${CMAKE_SOURCE_DIR}/src")
+target_link_libraries(test_shader_direct_outputs PRIVATE nxemu_test_support shader_recompiler yuzu_common)
+nxemu_unit_test(test_shader_direct_outputs)
+
 add_executable(test_shader_lot7_differential shader_lot7_differential/lot7_differential.cpp)
 target_include_directories(test_shader_lot7_differential PRIVATE "${CMAKE_SOURCE_DIR}/src")
 target_link_libraries(test_shader_lot7_differential PRIVATE nxemu_test_support shader_recompiler yuzu_common)
