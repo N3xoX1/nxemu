@@ -74,13 +74,13 @@ SaveDataFactory::~SaveDataFactory() = default;
 
 VirtualDir SaveDataFactory::Create(SaveDataSpaceId space, const SaveDataAttribute& meta) const
 {
-    const std::string save_directory = GetFullPath(program_id, dir, space, meta.type, meta.program_id, UserId{meta.user_id[0], meta.user_id[1]}, meta.system_save_data_id);
+    const std::string save_directory = GetFullPath(program_id, dir, space, meta.type, meta.program_id, UserId{meta.user_id[0], meta.user_id[1]}, meta.system_save_data_id, meta.index);
     return dir->CreateDirectoryRelative(save_directory);
 }
 
 VirtualDir SaveDataFactory::Open(SaveDataSpaceId space, const SaveDataAttribute& meta) const
 {
-    const std::string save_directory = GetFullPath(program_id, dir, space, meta.type, meta.program_id, UserId{meta.user_id[0], meta.user_id[1]}, meta.system_save_data_id);
+    const std::string save_directory = GetFullPath(program_id, dir, space, meta.type, meta.program_id, UserId{meta.user_id[0], meta.user_id[1]}, meta.system_save_data_id, meta.index);
     VirtualDir out = dir->GetDirectoryRelative(save_directory);
 
     if (out == nullptr && (ShouldSaveDataBeAutomaticallyCreated(space, meta) && auto_create))
@@ -117,7 +117,7 @@ std::string SaveDataFactory::GetSaveDataSpaceIdPath(SaveDataSpaceId space)
     }
 }
 
-std::string SaveDataFactory::GetFullPath(ProgramId program_id, VirtualDir dir, SaveDataSpaceId space, SaveDataType type, uint64_t title_id, UserId user_id, uint64_t save_id)
+std::string SaveDataFactory::GetFullPath(ProgramId program_id, VirtualDir dir, SaveDataSpaceId space, SaveDataType type, uint64_t title_id, UserId user_id, uint64_t save_id, uint16_t index)
 {
     // According to switchbrew, if a save is of type SaveData and the title id field is 0, it should
     // be interpreted as the title id of the current process. Games open their cache storage the
@@ -153,6 +153,11 @@ std::string SaveDataFactory::GetFullPath(ProgramId program_id, VirtualDir dir, S
     case SaveDataType::Temporary:
         return fmt::format("{}{:016X}/{:016X}{:016X}/{:016X}", out, 0, user_id[1], user_id[0], title_id);
     case SaveDataType::Cache:
+        if (index != 0)
+        {
+            // A game can have several cache storages. The first one keeps the folder they all shared.
+            return fmt::format("{}save/cachestorage/{:016X}/{}", out, title_id, index);
+        }
         return fmt::format("{}save/cache/{:016X}", out, title_id);
     default:
         ASSERT_MSG(false, "Unrecognized SaveDataType: {:02X}", static_cast<uint8_t>(type));

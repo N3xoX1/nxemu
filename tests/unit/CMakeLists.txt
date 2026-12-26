@@ -321,6 +321,26 @@ if(NOT MSVC)
 endif()
 nxemu_unit_test(test_session_lifecycle)
 
+# An avatar that is not an image, a time buffer without room and cache storages with an index.
+find_package(Python3 REQUIRED COMPONENTS Interpreter)
+set(_avatar_generated "${CMAKE_CURRENT_BINARY_DIR}/guest_service_inputs")
+add_custom_command(OUTPUT "${_avatar_generated}/avatar.inc"
+    COMMAND "${CMAKE_COMMAND}" -E make_directory "${_avatar_generated}"
+    COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/guest_service_inputs/extract.py"
+        "${CMAKE_SOURCE_DIR}/src/nxemu-os/core/hle/service/acc/acc.cpp" "${_avatar_generated}/avatar.inc"
+    DEPENDS guest_service_inputs/extract.py "${CMAKE_SOURCE_DIR}/src/nxemu-os/core/hle/service/acc/acc.cpp"
+    VERBATIM)
+set(_loader_files "${CMAKE_SOURCE_DIR}/src/nxemu-loader/core/file_sys")
+add_executable(test_guest_service_inputs guest_service_inputs/inputs.cpp "${_avatar_generated}/avatar.inc"
+    "${CMAKE_SOURCE_DIR}/src/nxemu-os/core/hle/service/psc/time/time_zone.cpp"
+    "${CMAKE_SOURCE_DIR}/src/3rd_party/tz/tz.cpp" "${_loader_files}/savedata_factory.cpp"
+    "${_loader_files}/save_journal.cpp" "${_loader_files}/save_transaction.cpp"
+    "${_loader_files}/vfs/vfs.cpp" "${_loader_files}/vfs/vfs_real.cpp")
+target_include_directories(test_guest_service_inputs PRIVATE "${_avatar_generated}"
+    $<TARGET_PROPERTY:nxemu-os,INCLUDE_DIRECTORIES> "${CMAKE_SOURCE_DIR}/src/nxemu-loader")
+target_link_libraries(test_guest_service_inputs PRIVATE nxemu_test_support yuzu_common common fmt::fmt Threads::Threads)
+nxemu_unit_test(test_guest_service_inputs)
+
 add_executable(test_parallel_unswizzle parallel_unswizzle/unswizzle.cpp
     "${CMAKE_SOURCE_DIR}/src/yuzu_video_core/textures/decoders.cpp")
 target_include_directories(test_parallel_unswizzle PRIVATE "${CMAKE_SOURCE_DIR}/src"
