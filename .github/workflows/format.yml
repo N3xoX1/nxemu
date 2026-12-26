@@ -1,0 +1,46 @@
+name: Format
+on:
+  pull_request:
+  push:
+    branches: [master]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: format-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  clang-format:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      # The version Visual Studio 2022 ships, so formatting there matches this check.
+      CLANG_FORMAT_VERSION: '19.1.5'
+      FORMATTED_MODULES: nxemu-audio
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install clang-format
+        run: pipx install "clang-format==$CLANG_FORMAT_VERSION"
+      - name: Check formatting
+        shell: bash
+        run: |
+          sources=()
+          for module in $FORMATTED_MODULES; do
+            sources+=("src/$module/*.cpp" "src/$module/*.h")
+          done
+          violations="$RUNNER_TEMP/violations.txt"
+          if git ls-files -z --error-unmatch -- "${sources[@]}" | xargs -0 clang-format --dry-run -Werror 2> "$violations"; then
+            echo "All files are formatted: $FORMATTED_MODULES"
+            exit 0
+          fi
+          cat "$violations"
+          # GitHub shows only ten annotations per step, so each file gets one.
+          awk -F: '/: error: code should be clang-formatted/ && !seen[$1]++ {
+            printf "::error file=%s,line=%s,col=%s::Not clang-formatted\n", $1, $2, $3
+            files = files " " $1
+          }
+          END {
+            if (files) print "To fix, run clang-format " ENVIRON["CLANG_FORMAT_VERSION"] " from the repository root:\nclang-format -i" files
+          }' "$violations" | tee "$RUNNER_TEMP/report.txt"
+          grep -v '^::error' "$RUNNER_TEMP/report.txt" >> "$GITHUB_STEP_SUMMARY" || true
+          exit 1
