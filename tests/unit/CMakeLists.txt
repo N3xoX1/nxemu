@@ -563,6 +563,13 @@ if(WIN32)
 endif()
 nxemu_unit_test(test_nce_svc_range LINUX)
 
+if(ARCHITECTURE_arm64 AND ANDROID)
+    add_executable(test_nce_pointer_auth nce_pointer_auth/pointer_auth_keys.cpp)
+    target_include_directories(test_nce_pointer_auth PRIVATE "${CMAKE_SOURCE_DIR}/src/nxemu-cpu")
+    target_link_libraries(test_nce_pointer_auth PRIVATE Threads::Threads)
+    nxemu_unit_test(test_nce_pointer_auth)
+endif()
+
 add_executable(test_storage_pointer_tracking
     storage_pointer_tracking/loops.cpp
     "${CMAKE_SOURCE_DIR}/src/yuzu_shader_recompiler/ir_opt/global_memory_to_storage_buffer_pass.cpp")
