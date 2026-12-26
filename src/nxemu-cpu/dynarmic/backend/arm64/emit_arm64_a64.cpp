@@ -514,8 +514,18 @@ void EmitIR<IR::Opcode::A64DataSynchronizationBarrier>(oaknut::CodeGenerator& co
 }
 
 template<>
-void EmitIR<IR::Opcode::A64DataMemoryBarrier>(oaknut::CodeGenerator& code, EmitContext&, IR::Inst*) {
-    code.DMB(oaknut::BarrierOp::SY);
+void EmitIR<IR::Opcode::A64DataMemoryBarrier>(oaknut::CodeGenerator& code, EmitContext&, IR::Inst* inst) {
+    switch (inst->GetArg(0).GetU8() & 3) {
+    case 1:
+        code.DMB(oaknut::BarrierOp::LD);
+        break;
+    case 2:
+        code.DMB(oaknut::BarrierOp::ST);
+        break;
+    default:
+        code.DMB(oaknut::BarrierOp::SY);
+        break;
+    }
 }
 
 template<>
