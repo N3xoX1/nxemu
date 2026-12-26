@@ -18,6 +18,7 @@
 #include "yuzu_video_core/memory_manager.h"
 #include "yuzu_video_core/shader_cache.h"
 #include "yuzu_video_core/shader_environment.h"
+#include "yuzu_video_core/shader_memory_writes.h"
 #include "yuzu_video_core/ir/draw_blocks.h"
 
 namespace VideoCommon {
@@ -134,6 +135,11 @@ bool ShaderCache::RefreshStages(std::array<u64, 6>& unique_hashes) {
         }
         shader_infos[index] = shader_info;
         unique_hashes[index] = shader_info->unique_hash;
+    }
+    geometry_stages_write_memory = false;
+    for (size_t index = 0; index < static_cast<size_t>(Regs::ShaderType::Pixel); ++index) {
+        geometry_stages_write_memory |=
+            shader_infos[index] != nullptr && shader_infos[index]->writes_memory;
     }
     last_shaders_valid = true;
     return true;
@@ -333,6 +339,14 @@ const ShaderInfo* ShaderCache::MakeShaderInfo(GenericEnvironment& env, VAddr cpu
     info->code = env.ShareCachedCode(info->size_bytes);
     if (env.ShaderStage() == Shader::Stage::VertexB) {
         info->vertex_input_type_mask = DeclaredInputTypeMask(env.SPH());
+    }
+    if (env.ShaderStage() != Shader::Stage::Compute) {
+        constexpr size_t HEADER_WORDS{sizeof(Shader::ProgramHeader) / sizeof(u64)};
+        const std::span<const u64> code{*info->code};
+        info->writes_memory =
+            code.size() > HEADER_WORDS &&
+            WritesGuestMemory(code.subspan(HEADER_WORDS),
+                              env.StartAddress() + static_cast<u32>(sizeof(Shader::ProgramHeader)));
     }
     Register(std::move(info), cpu_addr, size_bytes);
     return result;

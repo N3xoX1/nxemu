@@ -2524,6 +2524,10 @@ bool PipelineCache::ShouldWaitForAsyncPipeline() const noexcept {
     if (ir_draw->transform_feedback->enable != 0) {
         return true;
     }
+    // The same goes for a draw writing buffers from its vertex or geometry shader.
+    if (geometry_stages_write_memory) {
+        return true;
+    }
     return ir_draw->targets->depth_format == VideoCore::Surface::PixelFormat::Invalid &&
            !current_draw_indirect && ir_draw->command.args.count <= 6;
 }

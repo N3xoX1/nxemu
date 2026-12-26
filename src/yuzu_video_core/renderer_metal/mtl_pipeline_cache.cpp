@@ -2200,6 +2200,10 @@ bool PipelineCache::CanSkipCurrentDraw() const noexcept {
     if (ir_draw->transform_feedback->enable != 0) {
         return false;
     }
+    // The same goes for a draw writing buffers from its vertex or geometry shader.
+    if (geometry_stages_write_memory) {
+        return false;
+    }
     // All other draws are queued asynchronously first; RasterizerMetal::DrawImpl decides
     // whether to skip the draw or call WaitForCurrentGraphicsPipeline() based on whether
     // the bound render targets are continuous/scene targets vs one-shot bakes.
