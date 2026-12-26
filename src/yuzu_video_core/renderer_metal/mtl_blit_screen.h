@@ -94,7 +94,8 @@ private:
     /// Runs Intel CMAA2's compute passes and fullscreen resolve pass, returning
     /// the antialiased texture or @p source untouched if unavailable.
     [[nodiscard]] MTL::Texture* Cmaa2AntiAlias(MTL::Texture* source);
-    bool EnsureCmaa2Pipelines();
+    /// Returns the args pipeline for that many candidates, null when CMAA2 is unavailable.
+    [[nodiscard]] MTL::ComputePipelineState* EnsureCmaa2Pipelines(uint32_t candidate_capacity);
 #endif
 
     /// Uploads the SMAA area and search lookup textures. Both are compile-time
@@ -186,7 +187,8 @@ private:
 
 #ifdef NXEMU_ENABLE_INTEL_CMAA2
     Owned<MTL::ComputePipelineState> cmaa2_edges_pipeline;
-    Owned<MTL::ComputePipelineState> cmaa2_args_pipeline;
+    /// Keyed by candidate capacity, a constant of the shader that follows the frame size.
+    std::unordered_map<uint32_t, Owned<MTL::ComputePipelineState>> cmaa2_args_pipelines;
     Owned<MTL::ComputePipelineState> cmaa2_candidates_pipeline;
     bool cmaa2_pipelines_attempted{};
     Owned<MTL::Texture> cmaa2_edges;

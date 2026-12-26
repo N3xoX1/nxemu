@@ -2067,19 +2067,22 @@ MTL::Texture* BlitScreen::SmaaAntiAlias(MTL::Texture* source, bool ultra) {
 }
 
 #ifdef NXEMU_ENABLE_INTEL_CMAA2
-bool BlitScreen::EnsureCmaa2Pipelines() {
-    if (cmaa2_edges_pipeline && cmaa2_args_pipeline && cmaa2_candidates_pipeline) {
-        return true;
+MTL::ComputePipelineState* BlitScreen::EnsureCmaa2Pipelines(uint32_t candidate_capacity) {
+    if (const auto it = cmaa2_args_pipelines.find(candidate_capacity);
+        it != cmaa2_args_pipelines.end()) {
+        return cmaa2_edges_pipeline && cmaa2_candidates_pipeline ? it->second.get() : nullptr;
     }
-    if (cmaa2_pipelines_attempted) {
-        return false;
-    }
-    cmaa2_pipelines_attempted = true;
 
-    const auto compile_spv = [this](const char* name, const uint32_t* words,
-                                    size_t word_count) -> Owned<MTL::ComputePipelineState> {
+    const auto compile_spv = [this, candidate_capacity](
+                                 const char* name, const uint32_t* words,
+                                 size_t word_count) -> Owned<MTL::ComputePipelineState> {
         try {
             spirv_cross::CompilerMSL compiler(words, word_count);
+            // Only the args stage has one: the candidates it may dispatch, 1 unless set.
+            for (const spirv_cross::SpecializationConstant& constant :
+                 compiler.get_specialization_constants()) {
+                compiler.get_constant(constant.id).m.c[0].r[0].u32 = candidate_capacity;
+            }
             spirv_cross::CompilerMSL::Options opts = compiler.get_msl_options();
             opts.platform = device.IsMobile() ? spirv_cross::CompilerMSL::Options::iOS
                                               : spirv_cross::CompilerMSL::Options::macOS;
@@ -2139,17 +2142,27 @@ bool BlitScreen::EnsureCmaa2Pipelines() {
         }
     };
 
-    cmaa2_edges_pipeline =
-        compile_spv("edges", INTEL_CMAA2_EDGES_SPV, std::size(INTEL_CMAA2_EDGES_SPV));
-    cmaa2_args_pipeline =
-        compile_spv("args", INTEL_CMAA2_ARGS_SPV, std::size(INTEL_CMAA2_ARGS_SPV));
-    cmaa2_candidates_pipeline = compile_spv("candidates", INTEL_CMAA2_CANDIDATES_SPV,
-                                            std::size(INTEL_CMAA2_CANDIDATES_SPV));
-    if (cmaa2_edges_pipeline && cmaa2_args_pipeline && cmaa2_candidates_pipeline) {
-        LOG_INFO(Render_Metal, "Intel CMAA2 Metal compute pipelines ready");
-        return true;
+    if (!cmaa2_pipelines_attempted) {
+        cmaa2_pipelines_attempted = true;
+        cmaa2_edges_pipeline =
+            compile_spv("edges", INTEL_CMAA2_EDGES_SPV, std::size(INTEL_CMAA2_EDGES_SPV));
+        cmaa2_candidates_pipeline = compile_spv("candidates", INTEL_CMAA2_CANDIDATES_SPV,
+                                                std::size(INTEL_CMAA2_CANDIDATES_SPV));
     }
-    return false;
+    if (!cmaa2_edges_pipeline || !cmaa2_candidates_pipeline) {
+        return nullptr;
+    }
+    // Failures are kept too, or every frame would compile again.
+    MTL::ComputePipelineState* const args =
+        cmaa2_args_pipelines
+            .emplace(candidate_capacity, compile_spv("args", INTEL_CMAA2_ARGS_SPV,
+                                                     std::size(INTEL_CMAA2_ARGS_SPV)))
+            .first->second.get();
+    if (args != nullptr) {
+        LOG_INFO(Render_Metal, "Intel CMAA2 Metal compute pipelines ready ({} candidates)",
+                 candidate_capacity);
+    }
+    return args;
 }
 
 MTL::Texture* BlitScreen::Cmaa2AntiAlias(MTL::Texture* source) {
@@ -2163,7 +2176,10 @@ MTL::Texture* BlitScreen::Cmaa2AntiAlias(MTL::Texture* source) {
     if (width == 0 || height == 0 || width > 16384 || height > 16384) {
         return source;
     }
-    if (!EnsureCmaa2Pipelines()) {
+    const uint64_t pixels = static_cast<uint64_t>(width) * height;
+    const uint32_t candidate_capacity = static_cast<uint32_t>(std::max<uint64_t>(1, pixels / 4));
+    MTL::ComputePipelineState* const args_pso = EnsureCmaa2Pipelines(candidate_capacity);
+    if (args_pso == nullptr) {
         return source;
     }
     MTL::RenderPipelineState* apply_pipeline = GetPipeline(format, Filter::Cmaa2Apply);
@@ -2171,8 +2187,7 @@ MTL::Texture* BlitScreen::Cmaa2AntiAlias(MTL::Texture* source) {
         return source;
     }
 
-    const uint64_t pixels = static_cast<uint64_t>(width) * height;
-    const uint32_t candidate_bytes = static_cast<uint32_t>(std::max<uint64_t>(1, pixels / 4) * sizeof(uint32_t));
+    const uint32_t candidate_bytes = candidate_capacity * static_cast<uint32_t>(sizeof(uint32_t));
     constexpr uint32_t location_bytes = 16u;
     const uint32_t item_bytes = static_cast<uint32_t>(std::max<uint64_t>(1, pixels / 2) * 2 * sizeof(uint32_t));
 
@@ -2263,7 +2278,6 @@ MTL::Texture* BlitScreen::Cmaa2AntiAlias(MTL::Texture* source) {
     }
 
     MTL::ComputePipelineState* const edges_pso = cmaa2_edges_pipeline.get();
-    MTL::ComputePipelineState* const args_pso = cmaa2_args_pipeline.get();
     MTL::ComputePipelineState* const candidates_pso = cmaa2_candidates_pipeline.get();
     MTL::Texture* const edges_tex = cmaa2_edges.get();
     MTL::Texture* const heads_tex = cmaa2_heads.get();
