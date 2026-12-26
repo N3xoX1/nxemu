@@ -474,4 +474,17 @@ IR::U32U64 TranslatorVisitor::ExtendReg(size_t bitsize, Reg reg, Imm<3> option, 
     return ir.LogicalShiftLeft(extended, ir.Imm8(shift));
 }
 
+// SQRSHL and UQRSHL: a left shift has nothing to round and a right shift can't saturate, so each
+// lane takes the saturating shift where its shift (the bottom byte, signed) is positive or nought
+// and the rounding shift where it is negative.
+IR::U128 SaturatingRoundingShiftLeft(IREmitter& ir, size_t esize, const IR::U128& operand1, const IR::U128& operand2, bool is_signed) {
+    const IR::U128 saturated = is_signed ? ir.VectorSignedSaturatedShiftLeft(esize, operand1, operand2)
+                                         : ir.VectorUnsignedSaturatedShiftLeft(esize, operand1, operand2);
+    const IR::U128 rounded = is_signed ? ir.VectorRoundingShiftLeftSigned(esize, operand1, operand2)
+                                       : ir.VectorRoundingShiftLeftUnsigned(esize, operand1, operand2);
+    const IR::U128 shift_byte = esize == 8 ? operand2 : ir.VectorLogicalShiftLeft(esize, operand2, u8(esize - 8));
+    const IR::U128 right = ir.VectorLessSigned(esize, shift_byte, ir.ZeroVector());
+    return ir.VectorOr(ir.VectorAnd(rounded, right), ir.VectorAndNot(saturated, right));
+}
+
 }  // namespace Dynarmic::A64
