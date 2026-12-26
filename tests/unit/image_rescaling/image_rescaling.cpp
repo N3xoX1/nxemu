@@ -123,6 +123,12 @@ int main() {
           "merged rows lose the padding of the guest");
     tall.pitch = 0;
     check(!VideoCommon::FitsHostImage(tall, 3), "rows that overlap are not merged");
+    // The sizes in bytes have 32 bits
+    tall.pitch = 0x10000;
+    tall.size.height = 0xFFFF;
+    check(VideoCommon::FitsHostImage(tall, 16384), "a guest size below 4 GiB is accepted");
+    tall.size.height = 0x10000;
+    check(!VideoCommon::FitsHostImage(tall, 16384), "a guest size that wraps around is refused");
     // Formats Metal lacks get a wider texel, after their rows are merged in place
     VideoCommon::ImageInfo wide{};
     wide.type = VideoCommon::ImageType::Linear;
@@ -134,6 +140,11 @@ int main() {
     copies[0] = {.buffer_row_length = 2, .buffer_image_height = 3,
                  .image_subresource = {.num_layers = 1}, .image_extent = wide.size};
     check(VideoCommon::CalculateConvertedSizeBytes(wide) == 48, "a converted texel has 16 bytes");
+    VideoCommon::ImageInfo expanded = wide;
+    expanded.size = {.width = 5000, .height = 0x10000, .depth = 1};
+    expanded.pitch = 60000;
+    check(!VideoCommon::FitsHostImage(expanded, 16384),
+          "a converted size that wraps around is refused");
     VideoCommon::ReduceImageRows(guest_bytes, wide, 2, guest_bytes, copies);
     wide.size = copies[0].image_extent;
     std::array<float, 8> converted{};

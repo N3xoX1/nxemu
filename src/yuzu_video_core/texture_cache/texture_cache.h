@@ -2472,6 +2472,18 @@ void TextureCache<P>::FillImageViews(DescriptorTable<TICEntry> & table,
                 {
                     const ImageViewBase & image_view{slot_image_views[view.id]};
                     Image & image = slot_images[image_view.image_id];
+                    if (True(image.flags & ImageFlagBits::MergedRows)) [[unlikely]]
+                    {
+                        // Stores count guest rows, which the host image no longer has, and nothing
+                        // could write them back: the null view drops them
+                        if (!std::exchange(reported_merged_store, true))
+                        {
+                            LOG_ERROR(HW_GPU, "Dropping the stores to an image of {}x{}, taller than the host allows",
+                                      image.info.size.width, image.info.size.height);
+                        }
+                        view.id = NULL_IMAGE_VIEW_ID;
+                        continue;
+                    }
                     has_blacklisted |= ScaleDown(image);
                     image.scale_rating = 0;
                 }

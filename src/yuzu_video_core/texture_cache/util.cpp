@@ -13,6 +13,7 @@
 #include <chrono>
 #include <cstdio>
 #include <cstdlib>
+#include <limits>
 #include <map>
 #include <numeric>
 #include <optional>
@@ -1070,6 +1071,20 @@ bool FitsHostImage(const ImageInfo & info, uint32_t max_dimension) noexcept
     if (info.type == ImageType::Buffer)
     {
         return true;
+    }
+    if (info.type == ImageType::Linear)
+    {
+        // The sizes in bytes are 32 bit values: one that wraps around passes for a small image
+        const uint64_t guest_bytes =
+            uint64_t{info.pitch} * Common::DivCeil(info.size.height, DefaultBlockHeight(info.format));
+        const uint64_t expanded_bytes =
+            IsPixelFormatExpanded(info.format)
+                ? uint64_t{info.size.width} * info.size.height * ExpandedBytesPerTexel(info.format)
+                : 0;
+        if (std::max(guest_bytes, expanded_bytes) > std::numeric_limits<uint32_t>::max())
+        {
+            return false;
+        }
     }
     const auto [samples_x, samples_y] = SamplesLog2(info.num_samples);
     return (info.size.width >> samples_x) <= max_dimension &&

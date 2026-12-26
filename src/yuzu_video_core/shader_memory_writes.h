@@ -25,6 +25,7 @@ namespace VideoCommon {
             switch (Shader::Maxwell::Decode(instruction)) {
             case Shader::Maxwell::Opcode::ATOM:
             case Shader::Maxwell::Opcode::ATOM_cas:
+            case Shader::Maxwell::Opcode::RED:
             case Shader::Maxwell::Opcode::ST:
             case Shader::Maxwell::Opcode::STG:
             case Shader::Maxwell::Opcode::SUATOM:

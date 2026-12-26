@@ -17,6 +17,7 @@ constexpr uint64_t NOP{0x50B0000000070F00ULL};
 constexpr uint64_t EXIT{0xE30000000007000FULL};
 constexpr uint64_t STG{0xEED8000000000000ULL};
 constexpr uint64_t ATOM{0xED00000000000000ULL};
+constexpr uint64_t RED{0xEBF8000000000000ULL};
 constexpr uint64_t SUST{0xEB20000000000000ULL};
 constexpr uint64_t LDG{0xEED0000000000000ULL};
 constexpr uint64_t STL{0xEF50000000000000ULL};
@@ -37,6 +38,7 @@ int main() {
     Check("no write", false, {0, NOP, LDG, EXIT}, 0x80);
     Check("buffer store", true, {0, NOP, STG, EXIT}, 0x80);
     Check("buffer atomic", true, {0, ATOM, NOP, EXIT}, 0x80);
+    Check("buffer atomic without a result", true, {0, RED, NOP, EXIT}, 0x80);
     Check("image store", true, {0, NOP, NOP, SUST}, 0x80);
     Check("store after a branch end", true, {0, EXIT, NOP, NOP, 0, STG, NOP, EXIT}, 0x80);
     Check("stage outputs and stack", false, {0, AST, STL, EXIT}, 0x80);

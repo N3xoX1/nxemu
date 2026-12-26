@@ -596,6 +596,46 @@ void MergedRows() {
     }
 }
 
+/// Stores to an image with merged rows are dropped, as nothing could write them back
+void MergedStores() {
+    constexpr uint32_t pitch = 1024;
+    Fixture f;
+    videoSettings.resolution_info = {};
+    f.runtime.max_image_dimension = 50;
+    f.WriteTexture(0, MakeLinearTexture(32, 128, pitch));
+    f.WriteTexture(1, MakeLinearTexture(32, 40, pitch));
+    f.cache->SynchronizeGraphicsDescriptors();
+    VideoCommon::IR::ComputeCommand dispatch{};
+    dispatch.texture_table = TABLE_ADDRESS;
+    dispatch.texture_table_size = LAST_IMAGE + 1;
+    dispatch.sampler_table = TABLE_ADDRESS + 0x10000;
+    dispatch.sampler_table_size = 1;
+    f.cache->SynchronizeComputeDescriptors(dispatch);
+    for (const bool compute : {false, true}) {
+        std::array<ImageViewInOut, 3> views{
+            {{.index = 0, .blacklist = true}, {.index = 0}, {.index = 1, .blacklist = true}}};
+        if (compute) {
+            f.cache->FillComputeImageViews(views);
+        } else {
+            f.cache->FillGraphicsImageViews<true>(views);
+        }
+        Check(views[0].id == VideoCommon::NULL_IMAGE_VIEW_ID, "merged rows are not stored to");
+        Check(views[1].id != VideoCommon::NULL_IMAGE_VIEW_ID, "merged rows are still sampled");
+        Check(views[2].id != VideoCommon::NULL_IMAGE_VIEW_ID, "other images are stored to");
+    }
+}
+
+/// The size of this texture in bytes wraps around to a small one
+void WrappedSize() {
+    Fixture f;
+    videoSettings.resolution_info = {};
+    f.WriteTexture(0, MakeLinearTexture(32, 0x10000, 0x10020));
+    f.cache->SynchronizeGraphicsDescriptors();
+    std::array<ImageViewInOut, 1> views{{{.index = 0}}};
+    f.cache->FillGraphicsImageViews<false>(views);
+    Check(views[0].id == VideoCommon::NULL_IMAGE_VIEW_ID, "a wrapped size is refused");
+}
+
 /// A target the host cannot hold is left unbound
 void OversizedTarget() {
     Fixture f;
@@ -616,7 +656,7 @@ struct Scenario {
     void (*run)();
 };
 
-constexpr std::array<Scenario, 16> SCENARIOS{{
+constexpr std::array<Scenario, 18> SCENARIOS{{
     {"graphics_table", GraphicsTable},
     {"compute_table", ComputeTable},
     {"image_view_by_index", ImageViewByIndex},
@@ -632,6 +672,8 @@ constexpr std::array<Scenario, 16> SCENARIOS{{
     {"partial_upload", PartialUpload},
     {"uneven_pitch", UnevenPitch},
     {"merged_rows", MergedRows},
+    {"merged_stores", MergedStores},
+    {"wrapped_size", WrappedSize},
     {"oversized_target", OversizedTarget},
 }};
 

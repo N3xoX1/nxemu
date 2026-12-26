@@ -1124,6 +1124,9 @@ private:
         boost::container::small_vector<std::pair<DAddr, std::vector<uint8_t>>, 2> saved;
     };
 
+    /// The stores dropped by FillImageViews are logged once
+    bool reported_merged_store{};
+
     Common::SlotVector<Image> slot_images;
     Common::SlotVector<ImageMapView> slot_map_views;
     Common::SlotVector<ImageView> slot_image_views;
