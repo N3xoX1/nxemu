@@ -96,7 +96,8 @@ inline CommandHeader BuildCommandHeader(BufferMethods method, uint32_t arg_count
 
 struct CommandList final {
     CommandList() = default;
-    explicit CommandList(std::size_t size) : command_lists(size) {}
+    /// The headers are not initialized: the caller writes them all.
+    explicit CommandList(std::size_t size) : command_lists(size, boost::container::default_init) {}
     explicit CommandList(
         boost::container::small_vector<CommandHeader, 512>&& prefetch_command_list_)
         : prefetch_command_list{std::move(prefetch_command_list_)} {}

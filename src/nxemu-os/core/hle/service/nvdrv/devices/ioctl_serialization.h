@@ -6,6 +6,8 @@
 #include <span>
 #include <vector>
 
+#include <boost/container/small_vector.hpp>
+
 #include "common/concepts.h"
 #include "core/hle/service/nvdrv/devices/nvdevice.h"
 
@@ -25,6 +27,11 @@ struct IoctlTwoArgTraits {
 };
 
 struct Null {};
+
+// Arguments read from the guest. A GPU submission has up to a few hundred of them, many times a
+// frame: keep up to 4 KiB on the stack.
+template <typename T>
+using InputArgs = boost::container::small_vector<T, 4096 / sizeof(T)>;
 
 // clang-format off
 
@@ -49,7 +56,7 @@ NvResult WrapGeneric(F&& callable, std::span<const uint8_t> input, std::span<con
 
     // Read the variable-sized inputs.
     const size_t num_var_args = HasVarArg ? ((input.size() - var_offset) / sizeof(VarArg)) : 0;
-    std::vector<VarArg> var_args(num_var_args);
+    InputArgs<VarArg> var_args(num_var_args, boost::container::default_init);
     if constexpr (HasVarArg) {
         if (num_var_args > 0) {
             std::memcpy(var_args.data(), input.data() + var_offset, num_var_args * sizeof(VarArg));
@@ -57,7 +64,7 @@ NvResult WrapGeneric(F&& callable, std::span<const uint8_t> input, std::span<con
     }
 
     const size_t num_inl_in_var_args = HasInlInVarArg ? (inline_input.size() / sizeof(InlInVarArg)) : 0;
-    std::vector<InlInVarArg> inl_in_var_args(num_inl_in_var_args);
+    InputArgs<InlInVarArg> inl_in_var_args(num_inl_in_var_args, boost::container::default_init);
     if constexpr (HasInlInVarArg) {
         if (num_inl_in_var_args > 0) {
             std::memcpy(inl_in_var_args.data(), inline_input.data(), num_inl_in_var_args * sizeof(InlInVarArg));
@@ -100,7 +107,7 @@ template <typename Self, typename F, typename... Rest>
 NvResult WrapFixed(Self* self, F&& callable, std::span<const uint8_t> input, std::span<uint8_t> output, Rest&&... rest) {
     using FixedArg = typename std::remove_reference_t<decltype(IoctlOneArgTraits::GetFirstArgImpl(callable))>;
 
-    const auto Callable = [&](FixedArg& fixed, std::vector<Null>&, std::vector<Null>&, std::vector<Null>&) -> NvResult {
+    const auto Callable = [&](FixedArg& fixed, InputArgs<Null>&, InputArgs<Null>&, std::vector<Null>&) -> NvResult {
         return (self->*callable)(fixed, std::forward<Rest>(rest)...);
     };
 
@@ -112,7 +119,7 @@ NvResult WrapFixedInlOut(Self* self, F&& callable, std::span<const uint8_t> inpu
     using FixedArg     = typename std::remove_reference_t<decltype(IoctlTwoArgTraits::GetFirstArgImpl(callable))>;
     using InlOutVarArg = typename std::remove_reference_t<decltype(IoctlTwoArgTraits::GetSecondArgImpl(callable))>::value_type;
 
-    const auto Callable = [&](FixedArg& fixed, std::vector<Null>&, std::vector<Null>&, std::vector<InlOutVarArg>& inl_out) -> NvResult {
+    const auto Callable = [&](FixedArg& fixed, InputArgs<Null>&, InputArgs<Null>&, std::vector<InlOutVarArg>& inl_out) -> NvResult {
         return (self->*callable)(fixed, inl_out, std::forward<Rest>(rest)...);
     };
 
@@ -123,7 +130,7 @@ template <typename Self, typename F, typename... Rest>
 NvResult WrapVariable(Self* self, F&& callable, std::span<const uint8_t> input, std::span<uint8_t> output, Rest&&... rest) {
     using VarArg = typename std::remove_reference_t<decltype(IoctlOneArgTraits::GetFirstArgImpl(callable))>::value_type;
 
-    const auto Callable = [&](Null&, std::vector<VarArg>& var, std::vector<Null>&, std::vector<Null>&) -> NvResult {
+    const auto Callable = [&](Null&, InputArgs<VarArg>& var, InputArgs<Null>&, std::vector<Null>&) -> NvResult {
         return (self->*callable)(var, std::forward<Rest>(rest)...);
     };
 
@@ -135,7 +142,7 @@ NvResult WrapFixedVariable(Self* self, F&& callable, std::span<const uint8_t> in
     using FixedArg = typename std::remove_reference_t<decltype(IoctlTwoArgTraits::GetFirstArgImpl(callable))>;
     using VarArg   = typename std::remove_reference_t<decltype(IoctlTwoArgTraits::GetSecondArgImpl(callable))>::value_type;
 
-    const auto Callable = [&](FixedArg& fixed, std::vector<VarArg>& var, std::vector<Null>&, std::vector<Null>&) -> NvResult {
+    const auto Callable = [&](FixedArg& fixed, InputArgs<VarArg>& var, InputArgs<Null>&, std::vector<Null>&) -> NvResult {
         return (self->*callable)(fixed, var, std::forward<Rest>(rest)...);
     };
 
@@ -147,7 +154,7 @@ NvResult WrapFixedInlIn(Self* self, F&& callable, std::span<const uint8_t> input
     using FixedArg    = typename std::remove_reference_t<decltype(IoctlTwoArgTraits::GetFirstArgImpl(callable))>;
     using InlInVarArg = typename std::remove_reference_t<decltype(IoctlTwoArgTraits::GetSecondArgImpl(callable))>::value_type;
 
-    const auto Callable = [&](FixedArg& fixed, std::vector<Null>&, std::vector<InlInVarArg>& inl_in, std::vector<Null>&) -> NvResult {
+    const auto Callable = [&](FixedArg& fixed, InputArgs<Null>&, InputArgs<InlInVarArg>& inl_in, std::vector<Null>&) -> NvResult {
         return (self->*callable)(fixed, inl_in, std::forward<Rest>(rest)...);
     };
 

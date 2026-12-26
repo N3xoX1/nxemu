@@ -3,6 +3,8 @@
 
 #pragma once
 
+#include <iterator>
+#include <limits>
 #include <map>
 #include <type_traits>
 
@@ -107,44 +109,28 @@ private:
         return it;
     }
 
-    ValueT GetFirstValueWithin(KeyT address) {
-        auto it = container.lower_bound(address);
-        if (it == container.begin()) {
-            return it->second;
-        }
-        if (it == container.end()) [[unlikely]] { // this would be a bug
-            return null_value;
-        }
-        --it;
-        return it->second;
-    }
-
-    ValueT GetLastValueWithin(KeyT address) {
-        auto it = container.upper_bound(address);
-        if (it == container.end()) {
-            return null_value;
-        }
-        if (it == container.begin()) [[unlikely]] { // this would be a bug
-            return it->second;
-        }
-        --it;
-        return it->second;
-    }
-
     void InternalMap(KeyT address, KeyT address_end, ValueT value) {
-        const bool must_add_start = GetFirstValueWithin(address) != value;
-        const ValueT last_value = GetLastValueWithin(address_end);
+        if (address_end <= address) {
+            return;
+        }
+        // The first key is the lowest address, so both ends have a value before or on them
+        IteratorType first = container.lower_bound(address);
+        IteratorType last = first;
+        ValueT last_value = first == container.begin() ? first->second : std::prev(first)->second;
+        const bool must_add_start = last_value != value;
+        while (last != container.end() && last->first <= address_end) {
+            last_value = last->second;
+            ++last;
+        }
         const bool must_add_end = last_value != value;
-        auto it = container.lower_bound(address);
-        const auto it_end = container.upper_bound(address_end);
-        while (it != it_end) {
-            it = container.erase(it);
-        }
-        if (must_add_start) {
-            container.emplace(address, value);
-        }
+        const IteratorType hint = container.erase(first, last);
         if (must_add_end) {
-            container.emplace(address_end, last_value);
+            const IteratorType end = container.emplace_hint(hint, address_end, last_value);
+            if (must_add_start) {
+                container.emplace_hint(end, address, value);
+            }
+        } else if (must_add_start) {
+            container.emplace_hint(hint, address, value);
         }
     }
 

@@ -320,7 +320,8 @@ static boost::container::small_vector<Tegra::CommandHeader, 512> BuildIncrementW
     return result;
 }
 
-NvResult nvhost_gpu::SubmitGPFIFOImpl(IoctlSubmitGpfifo& params, Tegra::CommandList&& entries) {
+NvResult nvhost_gpu::SubmitGPFIFOImpl(IoctlSubmitGpfifo& params,
+                                      std::span<const Tegra::CommandListHeader> commands) {
     LOG_TRACE(Service_NVDRV, "called, gpfifo={:X}, num_entries={:X}, flags={:X}", params.address,
               params.num_entries, params.flags.raw);
 
@@ -353,7 +354,7 @@ NvResult nvhost_gpu::SubmitGPFIFOImpl(IoctlSubmitGpfifo& params, Tegra::CommandL
     uint32_t increment{(flags.fence_increment.Value() != 0 ? 2 : 0) +
                   (flags.increment_value.Value() != 0 ? params.fence.value : 0)};
     params.fence.value = syncpoint_manager.IncrementSyncpointMaxExt(channel_syncpoint, increment);
-    video.PushGPUEntries(bind_id, (const uint64_t*)entries.command_lists.data(), (uint32_t)entries.command_lists.size(), (const uint32_t*)entries.prefetch_command_list.data(), (uint32_t)entries.prefetch_command_list.size());
+    video.PushGPUEntries(bind_id, (const uint64_t*)commands.data(), (uint32_t)commands.size(), nullptr, 0);
     if (increment != 0 && system.FrameStep().Active()) {
         system.FrameStep().OnGpuListSubmitted();
         const HostActionCallback on_completed = [](uint32_t, void * frame_step) {
@@ -397,18 +398,16 @@ NvResult nvhost_gpu::SubmitGPFIFOBase1(IoctlSubmitGpfifo& params,
         return NvResult::InvalidSize;
     }
 
-    Tegra::CommandList entries(params.num_entries);
     if (kickoff) {
         const auto session = GetSessionReference(fd);
         if (!session) return NvResult::InvalidState;
-        session->process->GetMemory().ReadBlock(params.address, entries.command_lists.data(),
+        // Unmapped guest memory reads as zero
+        InputArgs<Tegra::CommandListHeader> entries(params.num_entries, boost::container::default_init);
+        session->process->GetMemory().ReadBlock(params.address, entries.data(),
                                                params.num_entries * sizeof(Tegra::CommandListHeader));
-    } else {
-        std::memcpy(entries.command_lists.data(), commands.data(),
-                    params.num_entries * sizeof(Tegra::CommandListHeader));
+        return SubmitGPFIFOImpl(params, {entries.data(), entries.size()});
     }
-
-    return SubmitGPFIFOImpl(params, std::move(entries));
+    return SubmitGPFIFOImpl(params, commands.first(params.num_entries));
 }
 
 NvResult nvhost_gpu::SubmitGPFIFOBase2(IoctlSubmitGpfifo& params,
@@ -418,10 +417,7 @@ NvResult nvhost_gpu::SubmitGPFIFOBase2(IoctlSubmitGpfifo& params,
         return NvResult::InvalidSize;
     }
 
-    Tegra::CommandList entries(params.num_entries);
-    std::memcpy(entries.command_lists.data(), commands.data(),
-                params.num_entries * sizeof(Tegra::CommandListHeader));
-    return SubmitGPFIFOImpl(params, std::move(entries));
+    return SubmitGPFIFOImpl(params, commands.first(params.num_entries));
 }
 
 NvResult nvhost_gpu::GetWaitbase(IoctlGetWaitbase& params) {
