@@ -56,13 +56,8 @@ public:
         Standard = 0,
         Cubic,
         Gaussian,
-        Lanczos,
         Area,
         ScaleForce,
-        Spline1,
-        Mmpx,
-        Sgsr,
-        SgsrEdge,
         /// FSR is two passes, EASU reconstructs at output resolution and RCAS
         /// sharpens what EASU made. Neither one is selectable on its own.
         FsrEasu,
