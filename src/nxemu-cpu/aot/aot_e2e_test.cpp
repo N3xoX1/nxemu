@@ -4910,6 +4910,75 @@ static void TestGuestCpuFeatures()
     std::printf("PASS TestGuestCpuFeatures\n");
 }
 
+// Two integers copied in pairs share a vector register. A select kept in a vector must read the right half.
+AOT_TEST_NOINLINE void TestSelectFromSharedRegister(const std::filesystem::path& dir) {
+#if defined(_M_X64) || defined(__x86_64__)
+    constexpr uint64_t base = 0x86000000, kReturn = 0x5678, kIn = 0x800, kOut = 0x840;
+    // The second program swaps the two registers of the pair
+    const uint32_t programs[2][12] = {{
+        0xA9402408u,  // ldp x8, x9, [x0]
+        0xA9002428u,  // stp x8, x9, [x1]
+        0xD1000442u,  // sub x2, x2, #1
+        0xB5FFFFA2u,  // cbnz x2, -12
+        0x52800108u,  // mov w8, #8
+        0xEB04007Fu,  // cmp x3, x4
+        0x1A843069u,  // csel w9, w3, w4, lo
+        0x7100213Fu,  // cmp w9, #8
+        0x1A89C108u,  // csel w8, w8, w9, gt
+        0xB9001028u,  // str w8, [x1, #16]
+        0x52800048u,  // mov w8, #2: the select is read by the store alone
+        0xD65F03C0u,  // ret
+    }, {
+        0xA9402009u,  // ldp x9, x8, [x0]
+        0xA9002029u,  // stp x9, x8, [x1]
+        0xD1000442u, 0xB5FFFFA2u, 0x52800108u, 0xEB04007Fu, 0x1A843069u, 0x7100213Fu, 0x1A89C108u, 0xB9001028u,
+        0x52800048u, 0xD65F03C0u,
+    }};
+    std::vector<uint8_t> mem(0x1000);
+    const auto read = [&](uint64_t pc) -> std::optional<uint32_t> {
+        if (pc < base || pc - base > mem.size() - 4) return std::nullopt;
+        uint32_t w;
+        std::memcpy(&w, mem.data() + (pc - base), 4);
+        return w;
+    };
+    std::error_code ec;
+    for (uint32_t variant = 0; variant < 4; ++variant) {
+        const bool swapped = (variant & 1) != 0;
+        for (size_t i = 0; i < std::size(programs[swapped]); ++i) WriteU32(mem, i * 4, programs[swapped][i]);
+        AotCompilerOptions options = AotCompilerOptions::Recomp();
+        options.preempt_check = options.fastmem_traps = (variant & 2) != 0;
+        BackgroundTierOptions settings;
+        settings.worker_threads = 1;
+        settings.cache_dir = dir / "shared_register";
+        settings.hot_threshold = 1;
+        settings.cache_config.ir_options = options.ToIrOptionFlags();
+        std::filesystem::remove_all(settings.cache_dir, ec);
+        AotBackgroundTier tier(settings, AotCompiler(options).MakeCompileCallback(read, {}));
+        CHECK(AotCompiler::InstallTrampoline(tier));
+        tier.RegisterModule(base, mem.size(), MakeKey(static_cast<uint8_t>(0xA0 + variant)), {});
+        tier.LookupOrProfile(base);
+        tier.WaitIdle();
+        const uint8_t* entry = tier.Lookup(base);
+        CHECK(entry);
+        for (const auto& [a, b] : {std::pair<uint64_t, uint64_t>{3, 5}, {5, 3}, {20, 30}, {8, 9}, {0x100000002ull, 0x100000001ull}}) {
+            WriteU64(mem, kIn, 0x1111111122222222ull);
+            WriteU64(mem, kIn + 8, 0x3333333344444444ull);
+            AotGuestState st{};
+            st.x[0] = kIn; st.x[1] = kOut; st.x[2] = 2; st.x[3] = a; st.x[4] = b;
+            st.x[30] = kReturn; st.pc = base; st.sp = 0x700;
+            CHECK(AotCompiler::Execute(tier, st, mem.data(), entry, 1000) == kReturn);
+            const uint32_t low = static_cast<uint32_t>(a < b ? a : b), want = low < 8 ? low : 8;
+            uint32_t got;
+            std::memcpy(&got, mem.data() + kOut + 16, 4);
+            CHECK(got == want && st.x[8] == 2 && st.x[9] == low);
+            CHECK(std::memcmp(mem.data() + kIn, mem.data() + kOut, 16) == 0);
+        }
+        tier.Shutdown();
+    }
+    std::printf("PASS TestSelectFromSharedRegister\n");
+#endif
+}
+
 int main() {
     TestGuestCpuFeatures();
     TestHleGuards();
@@ -4921,6 +4990,7 @@ int main() {
     RunAllTests(dir);
     TestSeries27Features(dir);
     TestLoopScopedPinning(dir);
+    TestSelectFromSharedRegister(dir);
     std::filesystem::remove_all(dir, ec);
     std::printf("ALL E2E AOT TESTS PASSED\n");
     return 0;

@@ -897,6 +897,11 @@ void MakeRandomState(GuestState& st, std::mt19937_64& rng, const GuestMemory& me
             st.x[4] = bad_addrs[rng() % std::size(bad_addrs)];
         }
     }
+    if (spec.mode == "pairs") {
+        st.x[0] = kMDataBase + 0x2000 + 8 * (rng() % 32);
+        st.x[1] = kMDataBase + 0x2000 + 8 * (rng() % 32);  // may overlap
+        for (int i = 3; i < 8; ++i) st.x[i] = edge_vals[rng() % std::size(edge_vals)];
+    }
     if (spec.is_hle_memcpy || spec.is_hle_memset) {
         static const u64 hle_lens[] = {
             0, 1, 2, 3, 4, 5, 7, 8, 9, 15, 16, 17, 31, 32, 33, 48, 63, 64, 65,
@@ -1206,6 +1211,58 @@ ProgramSpec GenMemory(std::mt19937_64& rng, bool test_unmapped_writes) {
     const u64 bpc = kMCodeBase + 4 * w.size();
     w.push_back(EncBCond(bpc, bpc + 8, 0 /*EQ*/));
     w.push_back(EncAdd64Imm(0, 0, 1));
+    w.push_back(kRet);
+    spec.code_chunks.push_back({kMCodeBase, std::move(w)});
+    return spec;
+}
+
+// Integers copied in pairs share a vector register: selects, tests and stores of one half
+ProgramSpec GenPairs(std::mt19937_64& rng) {
+    ProgramSpec spec;
+    spec.mode = "pairs";
+    spec.entry_pc = kMCodeBase;
+    std::vector<u32> w;
+    const u32 pairs = 1 + rng() % 4;
+    const bool descending = (rng() & 1) != 0;
+    const auto pair = [&](u32 k) {
+        const u32 low = 8 + 2 * k;
+        return descending ? std::pair<u32, u32>{low + 1, low} : std::pair<u32, u32>{low, low + 1};
+    };
+    const auto copy = [&](u32 k) {
+        const auto [a, b] = pair(k);
+        const u32 at = (rng() % 8) << 16 | b << 10 | a;  // 16 bytes apart
+        w.push_back(0xA9400000u | at | 0u << 5);  // ldp a, b, [x0, #]
+        w.push_back(0xA9000000u | at | 1u << 5);  // stp a, b, [x1, #]
+    };
+    const auto reg = [&]() -> u32 { return rng() % 3 ? 8 + rng() % (2 * pairs) : 3 + rng() % 5; };
+    w.push_back(EncMovz32(2, 1 + rng() % 3));
+    const size_t loop = w.size();
+    for (u32 k = 0; k < pairs; ++k) copy(k);
+    w.push_back(EncSub64Imm(2, 2, 1));
+    w.push_back(EncCbnz64(kMCodeBase + 4 * w.size(), kMCodeBase + 4 * loop, 2));
+    const int n = 4 + static_cast<int>(rng() % 20);
+    for (int i = 0; i < n; ++i) {
+        const u32 wide = static_cast<u32>(rng() & 1) << 31, size = wide ? 3u : 2u;
+        const u32 d = reg(), a = reg(), b = reg(), cond = rng() % 14, slot = rng() % 16;
+        switch (rng() % 12) {
+        case 0: case 1:
+            w.push_back((wide ? 0xEB00001Fu : 0x6B00001Fu) | b << 16 | a << 5);  // cmp a, b
+            w.push_back(0x1A800000u | wide | b << 16 | cond << 12 | a << 5 | d);
+            break;
+        case 2: case 3: w.push_back(0x1A800000u | wide | b << 16 | cond << 12 | a << 5 | d); break;
+        case 4: w.push_back(0x7100001Fu | wide | (rng() % 16) << 10 | a << 5); break;  // cmp a, #
+        case 5: w.push_back(EncMovz32(d, static_cast<u32>(rng() % 16))); break;
+        case 6: case 7: w.push_back(0x39400000u | size << 30 | slot << 10 | 0u << 5 | d); break;  // ldr d, [x0, #]
+        case 8: case 9: w.push_back(0x39000000u | size << 30 | slot << 10 | 1u << 5 | a); break;  // str a, [x1, #]
+        case 10: w.push_back(0x0B000000u | wide | b << 16 | a << 5 | d); break;  // add
+        default: copy(rng() % pairs); break;
+        }
+        if (rng() % 8 == 0) {  // another block
+            const u64 pc = kMCodeBase + 4 * w.size();
+            w.push_back(EncBCond(pc, pc + 8, cond));
+            w.push_back(EncMovz32(reg(), static_cast<u32>(rng() % 16)));
+        }
+    }
     w.push_back(kRet);
     spec.code_chunks.push_back({kMCodeBase, std::move(w)});
     return spec;
@@ -1619,7 +1676,7 @@ int RunMassiveFuzz(const MassiveFuzzConfig& cfg,
     const bool use_real = !real_func_pcs.empty() && (cfg.mode == "all" || cfg.mode == "real");
     std::vector<std::string> active_modes;
     if (cfg.mode == "all") {
-        active_modes = {"structured", "calls", "memory", "hle", "stress", "fpedge", "cfg"};
+        active_modes = {"structured", "calls", "memory", "hle", "stress", "fpedge", "cfg", "pairs"};
         if (use_real) active_modes.push_back("real");
     } else {
         active_modes.push_back(cfg.mode);
@@ -1764,6 +1821,7 @@ int RunMassiveFuzz(const MassiveFuzzConfig& cfg,
             else if (chosen == "memory") spec = GenMemory(rng, cfg.test_unmapped_writes);
             else if (chosen == "hle") spec = GenHle(rng);
             else if (chosen == "stress") spec = GenStress(rng);
+            else if (chosen == "pairs") spec = GenPairs(rng);
             else if (chosen == "fpedge") spec = GenFpEdge(rng);
             else if (chosen == "cfg") spec = GenCfg(rng);
             else if (chosen == "real") spec = GenReal(rng, real_func_pcs);
