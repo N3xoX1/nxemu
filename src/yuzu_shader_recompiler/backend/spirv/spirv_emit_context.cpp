@@ -208,8 +208,19 @@ Id DefineOutput(EmitContext& ctx, Id type, std::optional<uint32_t> invocations,
                 std::optional<Id> initializer = std::nullopt) {
     if (invocations && ctx.stage == Stage::TessellationControl) {
         type = ctx.TypeArray(type, ctx.Const(*invocations));
+        if (initializer) {
+            // One copy of the initializer for each output vertex
+            const std::vector<Id> copies(*invocations, *initializer);
+            initializer = ctx.ConstantComposite(type, copies);
+        }
     }
     return DefineVariable(ctx, type, builtin, spv::StorageClass::Output, initializer);
+}
+
+void DecorateTransformFeedback(EmitContext& ctx, Id id, const TransformFeedbackVarying& varying) {
+    ctx.Decorate(id, spv::Decoration::XfbBuffer, varying.buffer);
+    ctx.Decorate(id, spv::Decoration::XfbStride, varying.stride);
+    ctx.Decorate(id, spv::Decoration::Offset, varying.offset);
 }
 
 void DefineGenericOutput(EmitContext& ctx, size_t index, std::optional<uint32_t> invocations) {
@@ -232,9 +243,7 @@ void DefineGenericOutput(EmitContext& ctx, size_t index, std::optional<uint32_t>
             ctx.Decorate(id, spv::Decoration::Component, element);
         }
         if (xfb_varying) {
-            ctx.Decorate(id, spv::Decoration::XfbBuffer, xfb_varying->buffer);
-            ctx.Decorate(id, spv::Decoration::XfbStride, xfb_varying->stride);
-            ctx.Decorate(id, spv::Decoration::Offset, xfb_varying->offset);
+            DecorateTransformFeedback(ctx, id, *xfb_varying);
         }
         if (num_components < 4 || element > 0) {
             const std::string_view subswizzle{swizzle.substr(element, num_components)};
@@ -956,7 +965,8 @@ void EmitContext::DefineSharedMemoryFunctions(const IR::Program& program) {
 
 void EmitContext::DefineAttributeMemAccess(const Info& info) {
     const auto make_load{[&] {
-        const bool is_array{stage == Stage::Geometry};
+        const bool is_array{stage == Stage::TessellationControl ||
+                            stage == Stage::TessellationEval || stage == Stage::Geometry};
         const Id end_block{OpLabel()};
         const Id default_label{OpLabel()};
 
@@ -2262,7 +2272,8 @@ void EmitContext::DefineInputs(const IR::Program& program) {
     if (info.uses_local_invocation_id) {
         local_invocation_id = DefineInput(*this, U32[3], false, spv::BuiltIn::LocalInvocationId);
     }
-    if (info.uses_invocation_id) {
+    // Tessellation control outputs are indexed with it, even when the guest never reads it
+    if (info.uses_invocation_id || stage == Shader::Stage::TessellationControl) {
         invocation_id = DefineInput(*this, U32[1], false, spv::BuiltIn::InvocationId);
     }
     if (info.uses_invocation_info &&
@@ -2430,6 +2441,12 @@ void EmitContext::DefineOutputs(const IR::Program& program) {
         (runtime_info.convert_depth_mode || info.stores.AnyComponent(IR::Attribute::PositionX) ||
          stage == Stage::VertexB)) {
         output_position = DefineOutput(*this, F32[4], invocations, spv::BuiltIn::Position);
+        // A built-in can't be split, so it is only captured as a whole
+        constexpr size_t position{static_cast<size_t>(IR::Attribute::PositionX)};
+        if (position < runtime_info.xfb_count &&
+            runtime_info.xfb_varyings[position].components == 4) {
+            DecorateTransformFeedback(*this, output_position, runtime_info.xfb_varyings[position]);
+        }
     }
     if (info.stores[IR::Attribute::PointSize] || runtime_info.fixed_state_point_size) {
         if (stage == Stage::Fragment) {

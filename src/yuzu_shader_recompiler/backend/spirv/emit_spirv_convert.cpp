@@ -160,10 +160,67 @@ bool NeedsFp16DenormalEmulation(EmitContext& ctx, IR::Inst* inst) {
     const IR::FmzMode fmz_mode{inst->Flags<IR::FpControl>().fmz_mode};
     return fmz_mode != IR::FmzMode::FTZ && fmz_mode != IR::FmzMode::FMZ;
 }
+
+bool IsDirected(IR::FpRounding rounding) {
+    return rounding == IR::FpRounding::RM || rounding == IR::FpRounding::RP ||
+           rounding == IR::FpRounding::RZ;
+}
+
+// Converts to a half with a directed rounding: takes the host's result and steps to its neighbour
+// when it is on the wrong side of the value.
+Id ConvertToHalf(EmitContext& ctx, Id value, IR::FpRounding rounding) {
+    const Id half{ctx.OpFConvert(ctx.F16[1], value)};
+    if (!IsDirected(rounding)) {
+        return half;
+    }
+    const Id back{ctx.OpFConvert(ctx.F32[1], half)};
+    // Keep the driver from folding the round trip
+    ctx.Decorate(half, spv::Decoration::NoContraction);
+    ctx.Decorate(back, spv::Decoration::NoContraction);
+    const Id pair{ctx.OpCompositeConstruct(ctx.F16[2], half, ctx.Constant(ctx.F16[1], 0))};
+    const Id bits{ctx.OpBitcast(ctx.U32[1], pair)};
+    const Id smaller{ctx.OpISub(ctx.U32[1], bits, ctx.Const(1u))};
+    Id wrong_side;
+    Id neighbour{smaller};
+    if (rounding == IR::FpRounding::RZ) {
+        wrong_side = ctx.OpFOrdGreaterThan(ctx.U1, ctx.OpFAbs(ctx.F32[1], back),
+                                           ctx.OpFAbs(ctx.F32[1], value));
+    } else {
+        const Id larger{ctx.OpIAdd(ctx.U32[1], bits, ctx.Const(1u))};
+        const Id negative{ctx.OpFOrdLessThan(ctx.U1, value, ctx.f32_zero_value)};
+        const bool down{rounding == IR::FpRounding::RM};
+        wrong_side = down ? ctx.OpFOrdGreaterThan(ctx.U1, back, value)
+                          : ctx.OpFOrdLessThan(ctx.U1, back, value);
+        neighbour = ctx.OpSelect(ctx.U32[1], negative, down ? larger : smaller,
+                                 down ? smaller : larger);
+    }
+    const Id rounded{ctx.OpSelect(ctx.U32[1], wrong_side, neighbour, bits)};
+    return ctx.OpCompositeExtract(ctx.F16[1], ctx.OpBitcast(ctx.F16[2], rounded), 0u);
+}
+
+// Rounds a scaled magnitude to an integer in the direction the signed value asks for
+Id RoundMagnitude(EmitContext& ctx, Id magnitude, Id value, IR::FpRounding rounding) {
+    switch (rounding) {
+    case IR::FpRounding::RZ:
+        return ctx.OpTrunc(ctx.F32[1], magnitude);
+    case IR::FpRounding::RM:
+    case IR::FpRounding::RP: {
+        const Id negative{ctx.OpFOrdLessThan(ctx.U1, value, ctx.f32_zero_value)};
+        const Id away{ctx.OpCeil(ctx.F32[1], magnitude)};
+        const Id toward_zero{ctx.OpFloor(ctx.F32[1], magnitude)};
+        return rounding == IR::FpRounding::RM
+                   ? ctx.OpSelect(ctx.F32[1], negative, away, toward_zero)
+                   : ctx.OpSelect(ctx.F32[1], negative, toward_zero, away);
+    }
+    default:
+        return ctx.OpRoundEven(ctx.F32[1], magnitude);
+    }
+}
 } // Anonymous namespace
 
 Id EmitConvertF16F32(EmitContext& ctx, IR::Inst* inst, Id value) {
-    const Id result{ctx.OpFConvert(ctx.F16[1], value)};
+    const IR::FpRounding rounding{inst->Flags<IR::FpControl>().rounding};
+    const Id result{ConvertToHalf(ctx, value, rounding)};
     if (!NeedsFp16DenormalEmulation(ctx, inst)) {
         return result;
     }
@@ -175,7 +232,7 @@ Id EmitConvertF16F32(EmitContext& ctx, IR::Inst* inst, Id value) {
         }
     }
 
-    // The half subnormal range is sign | round-even(abs(value) * 2^24).
+    // The half subnormal range is sign | round(abs(value) * 2^24).
     // Avoid an out-of-range float-to-unsigned conversion in the unused path,
     // including for infinities and NaNs (which make the ordered comparison false).
     const Id magnitude{ctx.OpFAbs(ctx.F32[1], value)};
@@ -183,8 +240,8 @@ Id EmitConvertF16F32(EmitContext& ctx, IR::Inst* inst, Id value) {
     const Id is_subnormal{ctx.OpFOrdLessThan(ctx.U1, magnitude, half_min_normal)};
     const Id bounded{ctx.OpSelect(ctx.F32[1], is_subnormal, magnitude, ctx.f32_zero_value)};
     const Id mantissa{ctx.OpConvertFToU(
-        ctx.U32[1], ctx.OpRoundEven(ctx.F32[1],
-                                   ctx.OpFMul(ctx.F32[1], bounded, ctx.Const(0x1p24f))))};
+        ctx.U32[1],
+        RoundMagnitude(ctx, ctx.OpFMul(ctx.F32[1], bounded, ctx.Const(0x1p24f)), value, rounding))};
     const Id sign{ctx.OpBitwiseAnd(
         ctx.U32[1],
         ctx.OpShiftRightLogical(ctx.U32[1], ctx.OpBitcast(ctx.U32[1], value), ctx.Const(16u)),

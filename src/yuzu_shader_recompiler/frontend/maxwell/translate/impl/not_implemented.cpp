@@ -178,7 +178,7 @@ void TranslatorVisitor::PLONGJMP(uint64_t) {
 }
 
 void TranslatorVisitor::PRET(uint64_t) {
-    ThrowNotImplemented(Opcode::PRET);
+    // PRET is a no-op here, the control flow analysis follows it
 }
 
 void TranslatorVisitor::R2B(uint64_t) {
