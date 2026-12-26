@@ -967,6 +967,14 @@ void Module::Interface::GetBaasAccountManagerForApplication(HLERequestContext & 
     rb.PushIpcInterface<IManagerForApplication>(system, profile_manager);
 }
 
+void Module::Interface::LoadOpenContext(HLERequestContext & ctx)
+{
+    LOG_WARNING(Service_ACC, "(STUBBED) called");
+    IPC::ResponseBuilder rb{ctx, 2, 0, 1};
+    rb.Push(ResultSuccess);
+    rb.PushIpcInterface<IManagerForApplication>(system, profile_manager);
+}
+
 void Module::Interface::IsUserAccountSwitchLocked(HLERequestContext & ctx)
 {
     LOG_DEBUG(Service_ACC, "called");

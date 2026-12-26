@@ -24,6 +24,7 @@ enum class Errno : uint32_t {
     MFILE = 24,
     PIPE = 32,
     MSGSIZE = 90,
+    AFNOSUPPORT = 97,
     NETUNREACH = 101,
     CONNABORTED = 103,
     CONNRESET = 104,
@@ -128,6 +129,12 @@ struct PollFD {
     PollEvents events;
     PollEvents revents;
 };
+
+struct Timeval {
+    int64_t sec;
+    int64_t usec;
+};
+static_assert(sizeof(Timeval) == 0x10);
 
 struct Linger {
     uint32_t onoff;

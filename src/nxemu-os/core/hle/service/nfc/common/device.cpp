@@ -391,7 +391,7 @@ Result NfcDevice::ReadMifare(std::span<const MifareReadBlockParameter> parameter
         return ResultInvalidTagType;
     }
 
-    if (parameters.size() == 0)
+    if (parameters.size() == 0 || parameters.size() > INPUT_MIFARE_BLOCKS)
     {
         return ResultInvalidArgument;
     }
@@ -423,7 +423,7 @@ Result NfcDevice::ReadMifare(std::span<const MifareReadBlockParameter> parameter
         return ResultMifareError288;
     }
 
-    for (std::size_t i = 0; i < read_block_data.size(); i++)
+    for (std::size_t i = 0; i < (std::min)(read_block_data.size(), std::size(out_data.data)); i++)
     {
         if (static_cast<MifareCmd>(out_data.data[i].command) == MifareCmd::None)
         {
@@ -456,7 +456,7 @@ Result NfcDevice::WriteMifare(std::span<const MifareWriteBlockParameter> paramet
         return ResultInvalidTagType;
     }
 
-    if (parameters.size() == 0)
+    if (parameters.size() == 0 || parameters.size() > INPUT_MIFARE_BLOCKS)
     {
         return ResultInvalidArgument;
     }
@@ -1580,8 +1580,9 @@ NFP::AmiiboName NfcDevice::GetAmiiboName(const NFP::AmiiboSettings & settings) c
     }
 
     // Convert from utf16 to utf8
-    const auto amiibo_name_utf8 = Common::UTF16ToUTF8(settings_amiibo_name.data());
-    memcpy(amiibo_name.data(), amiibo_name_utf8.data(), amiibo_name_utf8.size());
+    const auto amiibo_name_utf8 = Common::UTF16ToUTF8(Common::UTF16StringFromFixedZeroTerminatedBuffer(
+        std::u16string_view{settings_amiibo_name.data(), settings_amiibo_name.size()}, settings_amiibo_name.size()));
+    memcpy(amiibo_name.data(), amiibo_name_utf8.data(), (std::min)(amiibo_name_utf8.size(), amiibo_name.size() - 1));
 
     return amiibo_name;
 }
@@ -1591,8 +1592,10 @@ void NfcDevice::SetAmiiboName(NFP::AmiiboSettings & settings, const NFP::AmiiboN
     std::array<char16_t, NFP::amiibo_name_length> settings_amiibo_name{};
 
     // Convert from utf8 to utf16
-    const auto amiibo_name_utf16 = Common::UTF8ToUTF16(amiibo_name.data());
-    memcpy(settings_amiibo_name.data(), amiibo_name_utf16.data(), amiibo_name_utf16.size() * sizeof(char16_t));
+    const auto amiibo_name_utf16 = Common::UTF8ToUTF16(Common::StringFromFixedZeroTerminatedBuffer(
+        std::string_view{amiibo_name.data(), amiibo_name.size()}, amiibo_name.size()));
+    memcpy(settings_amiibo_name.data(), amiibo_name_utf16.data(),
+           (std::min)(amiibo_name_utf16.size(), settings_amiibo_name.size()) * sizeof(char16_t));
 
     // Convert from little endian to big endian
     for (std::size_t i = 0; i < NFP::amiibo_name_length; i++)

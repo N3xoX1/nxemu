@@ -145,6 +145,26 @@ void PutValue(std::span<uint8_t> buffer, const T& t) {
     std::memcpy(buffer.data(), &t, std::min(sizeof(T), buffer.size()));
 }
 
+/// A timeout is a timeval, as on FreeBSD. Milliseconds in 4 bytes are taken too.
+std::optional<uint32_t> TimeoutFromGuest(std::span<const uint8_t> optval) {
+    if (optval.size() == sizeof(uint32_t)) {
+        return GetValue<uint32_t>(optval);
+    }
+    if (optval.size() != sizeof(Timeval)) {
+        return std::nullopt;
+    }
+    const auto timeval = GetValue<Timeval>(optval);
+    if (timeval.sec < 0 || timeval.usec < 0 || timeval.usec >= 1'000'000) {
+        return std::nullopt;
+    }
+    constexpr uint32_t TimeoutMax = (std::numeric_limits<uint32_t>::max)();
+    if (timeval.sec >= TimeoutMax / 1000) {
+        return TimeoutMax;
+    }
+    // Rounded up: a timeout under a millisecond must not become 0, which means none.
+    return static_cast<uint32_t>(timeval.sec * 1000 + (timeval.usec + 999) / 1000);
+}
+
 } // Anonymous namespace
 
 void BSD::PollWork::Execute(BSD* bsd) {
@@ -917,7 +937,7 @@ void BSD::EventFd(HLERequestContext& ctx) {
         return;
     }
 
-    const int32_t fd = FindFreeFileDescriptorHandle();
+    const int32_t fd = AllocateFileDescriptorHandle();
     if (fd < 0) {
         rb.Push<int32_t>(-1);
         rb.PushEnum(Errno::MFILE);
@@ -953,13 +973,17 @@ std::pair<int32_t, Errno> BSD::SocketImpl(Domain domain, Type type, Protocol pro
     const bool nonblocking = (static_cast<uint32_t>(type) & SockNonBlock) != 0;
     type = static_cast<Type>(static_cast<uint32_t>(type) & ~(SockNonBlock | SockCloExec));
 
-    const int32_t fd = FindFreeFileDescriptorHandle();
+    if (domain != Domain::INET && domain != Domain::Unspecified) {
+        LOG_WARNING(Service, "Unsupported socket domain={}", domain);
+        return {-1, Errno::AFNOSUPPORT};
+    }
+
+    const int32_t fd = AllocateFileDescriptorHandle();
     if (fd < 0) {
         LOG_ERROR(Service, "No more file descriptors available");
         return {-1, Errno::MFILE};
     }
 
-    file_descriptors[fd] = FileDescriptor{};
     FileDescriptor& descriptor = *file_descriptors[fd];
     // ENONMEM might be thrown here
 
@@ -973,7 +997,12 @@ std::pair<int32_t, Errno> BSD::SocketImpl(Domain domain, Type type, Protocol pro
         descriptor.socket = std::make_shared<Network::Socket>();
     }
 
-    descriptor.socket->Initialize(Translate(domain), Translate(type), Translate(protocol));
+    const Network::Errno init_errno =
+        descriptor.socket->Initialize(Translate(domain), Translate(type), Translate(protocol));
+    if (init_errno != Network::Errno::SUCCESS) {
+        file_descriptors[fd].reset();
+        return {-1, Translate(init_errno)};
+    }
     descriptor.is_connection_based = IsConnectionBased(type);
     if (nonblocking && descriptor.socket->SetNonBlock(true) == Network::Errno::SUCCESS) {
         descriptor.flags |= static_cast<int32_t>(Network::FLAG_O_NONBLOCK);
@@ -1144,19 +1173,18 @@ std::pair<int32_t, Errno> BSD::AcceptImpl(int32_t fd, std::vector<uint8_t>& writ
         return {-1, Errno::BADF};
     }
 
-    const int32_t new_fd = FindFreeFileDescriptorHandle();
-    if (new_fd < 0) {
-        LOG_ERROR(Service, "No more file descriptors available");
-        return {-1, Errno::MFILE};
-    }
-
     FileDescriptor& descriptor = *file_descriptors[fd];
     auto [result, bsd_errno] = descriptor.socket->Accept();
     if (bsd_errno != Network::Errno::SUCCESS) {
         return {-1, Translate(bsd_errno)};
     }
 
-    file_descriptors[new_fd] = FileDescriptor{};
+    // Accept can block for long: the descriptor is taken only once there is a connection.
+    const int32_t new_fd = AllocateFileDescriptorHandle();
+    if (new_fd < 0) {
+        LOG_ERROR(Service, "No more file descriptors available");
+        return {-1, Errno::MFILE};
+    }
     FileDescriptor& new_descriptor = *file_descriptors[new_fd];
     new_descriptor.socket = std::move(result.socket);
     new_descriptor.is_connection_based = descriptor.is_connection_based;
@@ -1328,6 +1356,15 @@ Errno BSD::SetSockOptImpl(int32_t fd, uint32_t level, OptName optname, std::span
         return Translate(socket->SetLinger(linger.onoff != 0, linger.linger));
     }
 
+    if (optname == OptName::SNDTIMEO || optname == OptName::RCVTIMEO) {
+        const auto timeout_ms = TimeoutFromGuest(optval);
+        if (!timeout_ms) {
+            return Errno::INVAL;
+        }
+        return Translate(optname == OptName::SNDTIMEO ? socket->SetSndTimeo(*timeout_ms)
+                                                      : socket->SetRcvTimeo(*timeout_ms));
+    }
+
     if (optval.size() != sizeof(uint32_t)) {
         // Horizon-specific options (for example 0x80000001 with an 8-byte value).
         LOG_DEBUG(Service, "Ignoring setsockopt optname={:#x} size={}", static_cast<uint32_t>(optname),
@@ -1350,10 +1387,6 @@ Errno BSD::SetSockOptImpl(int32_t fd, uint32_t level, OptName optname, std::span
         return Translate(socket->SetSndBuf(value));
     case OptName::RCVBUF:
         return Translate(socket->SetRcvBuf(value));
-    case OptName::SNDTIMEO:
-        return Translate(socket->SetSndTimeo(value));
-    case OptName::RCVTIMEO:
-        return Translate(socket->SetRcvTimeo(value));
     case OptName::NOSIGPIPE:
         LOG_WARNING(Service, "(STUBBED) setting NOSIGPIPE to {}", value);
         return Errno::SUCCESS;
@@ -1507,7 +1540,7 @@ Expected<int32_t, Errno> BSD::DuplicateSocketImpl(int32_t fd) {
         return Unexpected(Errno::BADF);
     }
 
-    const int32_t new_fd = FindFreeFileDescriptorHandle();
+    const int32_t new_fd = AllocateFileDescriptorHandle();
     if (new_fd < 0) {
         LOG_ERROR(Service, "No more file descriptors available");
         return Unexpected(Errno::MFILE);
@@ -1524,9 +1557,11 @@ std::optional<std::shared_ptr<Network::SocketBase>> BSD::GetSocket(int32_t fd) {
     return file_descriptors[fd]->socket;
 }
 
-int32_t BSD::FindFreeFileDescriptorHandle() noexcept {
+int32_t BSD::AllocateFileDescriptorHandle() {
+    std::scoped_lock lock{file_descriptors_mutex};
     for (int32_t fd = 0; fd < static_cast<int32_t>(file_descriptors.size()); ++fd) {
         if (!file_descriptors[fd]) {
+            file_descriptors[fd] = FileDescriptor{};
             return fd;
         }
     }
