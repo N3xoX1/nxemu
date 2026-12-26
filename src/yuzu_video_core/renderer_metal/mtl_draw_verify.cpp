@@ -151,7 +151,7 @@ MTL::VertexFormat VertexFormat(const Maxwell::VertexAttribute& attribute) {
 }
 
 void SetVertexInput(FixedPipelineState& state, const Maxwell& regs) {
-    constexpr u32 LAST_BINDING =
+    constexpr uint32_t LAST_BINDING =
         BindingMap::MAX_VERTEX_BUFFER_SLOT - BindingMap::VERTEX_BUFFER_BASE;
     std::bitset<Maxwell::NumVertexArrays> taken;
     for (const Maxwell::VertexAttribute& attribute : regs.vertex_attrib_format) {
@@ -160,33 +160,33 @@ void SetVertexInput(FixedPipelineState& state, const Maxwell& regs) {
         }
     }
     // Attributes without a stream read the highest one that is free
-    u32 constant_binding = LAST_BINDING;
+    uint32_t constant_binding = LAST_BINDING;
     while (constant_binding > 0 &&
            (taken[constant_binding] ||
             IsCaptureReservedBufferSlot(BindingMap::VERTEX_BUFFER_BASE + constant_binding))) {
         --constant_binding;
     }
-    state.constant_binding = static_cast<u8>(constant_binding);
+    state.constant_binding = static_cast<uint8_t>(constant_binding);
 
     for (size_t index = 0; index < Maxwell::NumVertexAttributes; ++index) {
         const Maxwell::VertexAttribute& attribute = regs.vertex_attrib_format[index];
         const bool is_constant = attribute.constant != 0;
         const MTL::VertexFormat format =
             is_constant ? MTL::VertexFormatFloat4 : VertexFormat(attribute);
-        const u32 binding = is_constant ? constant_binding : u32{attribute.buffer};
-        state.attribute_types[index] = static_cast<u8>(AttributeType(attribute));
+        const uint32_t binding = is_constant ? constant_binding : uint32_t{attribute.buffer};
+        state.attribute_types[index] = static_cast<uint8_t>(AttributeType(attribute));
         if (format == MTL::VertexFormatInvalid || binding > LAST_BINDING) {
             continue;
         }
         state.attributes[index] = {
             .buffer_index = binding,
-            .offset = is_constant ? 0 : u32{attribute.offset},
+            .offset = is_constant ? 0 : uint32_t{attribute.offset},
             .format = format,
         };
         state.bindings[binding].enabled = true;
         state.uses_constant_attributes |= is_constant;
     }
-    for (u32 index = 0; index < Maxwell::NumVertexArrays; ++index) {
+    for (uint32_t index = 0; index < Maxwell::NumVertexArrays; ++index) {
         FixedPipelineState::VertexBinding& binding = state.bindings[index];
         if (!binding.enabled || (state.uses_constant_attributes && index == constant_binding)) {
             continue;
@@ -197,14 +197,14 @@ void SetVertexInput(FixedPipelineState& state, const Maxwell& regs) {
     }
 }
 
-void SetColorAttachment(FixedPipelineState& state, const Maxwell& regs, u32 index) {
+void SetColorAttachment(FixedPipelineState& state, const Maxwell& regs, uint32_t index) {
     const Tegra::RenderTargetFormat format = regs.rt[index].format;
     if (format != Tegra::RenderTargetFormat::NONE) {
         const VideoCore::Surface::PixelFormat pixel_format =
             VideoCore::Surface::PixelFormatFromRenderTargetFormat(format);
         if (VideoCore::Surface::IsPixelFormatInteger(pixel_format)) {
             state.color_output_types[index] =
-                static_cast<u8>(VideoCore::Surface::IsPixelFormatSignedInteger(pixel_format)
+                static_cast<uint8_t>(VideoCore::Surface::IsPixelFormatSignedInteger(pixel_format)
                                     ? Shader::AttributeType::SignedInt
                                     : Shader::AttributeType::UnsignedInt);
         }
@@ -245,13 +245,13 @@ void SetColorAttachment(FixedPipelineState& state, const Maxwell& regs, u32 inde
     state.color_attachments[index] = target;
 }
 
-MTL::ScissorRect MakeScissor(f32 min_x, f32 min_y, f32 max_x, f32 max_y,
+MTL::ScissorRect MakeScissor(float min_x, float min_y, float max_x, float max_y,
                              const ViewportTarget& target) {
-    const auto edge = [&target](f32 value, s64 first, s64 last) {
-        return std::clamp(static_cast<s64>(value * target.scale), first, last);
+    const auto edge = [&target](float value, int64_t first, int64_t last) {
+        return std::clamp(static_cast<int64_t>(value * target.scale), first, last);
     };
-    const s64 left = edge(min_x, 0, target.width);
-    const s64 top = edge(min_y, 0, target.height);
+    const int64_t left = edge(min_x, 0, target.width);
+    const int64_t top = edge(min_y, 0, target.height);
     return MTL::ScissorRect{
         .x = static_cast<NS::UInteger>(left),
         .y = static_cast<NS::UInteger>(top),
@@ -263,10 +263,10 @@ MTL::ScissorRect MakeScissor(f32 min_x, f32 min_y, f32 max_x, f32 max_y,
 /// Without the viewport transform, shaders output pixels of the surface clip
 void SetSurfaceClip(const Maxwell& regs, const ViewportTarget& target, MTL::Viewport& viewport,
                     MTL::ScissorRect& scissor) {
-    const f32 x = static_cast<f32>(regs.surface_clip.x);
-    const f32 y = static_cast<f32>(regs.surface_clip.y);
-    const f32 width = std::max(static_cast<f32>(regs.surface_clip.width), 1.0f);
-    const f32 height = std::max(static_cast<f32>(regs.surface_clip.height), 1.0f);
+    const float x = static_cast<float>(regs.surface_clip.x);
+    const float y = static_cast<float>(regs.surface_clip.y);
+    const float width = std::max(static_cast<float>(regs.surface_clip.width), 1.0f);
+    const float height = std::max(static_cast<float>(regs.surface_clip.height), 1.0f);
     const bool empty = regs.surface_clip.height == 0;
     // Metal counts clip space rows from the bottom
     const bool from_bottom = !IsLowerLeft(regs) || empty;
@@ -284,15 +284,15 @@ void SetSurfaceClip(const Maxwell& regs, const ViewportTarget& target, MTL::View
 void SetTransform(const Maxwell& regs, size_t index, const ViewportTarget& target,
                   MTL::Viewport& viewport, MTL::ScissorRect& scissor) {
     const Maxwell::ViewportTransform& src = regs.viewport_transform[index];
-    const f32 clip_height = static_cast<f32>(regs.surface_clip.height);
-    f32 x = src.translate_x - src.scale_x;
-    f32 y = src.translate_y - src.scale_y;
-    f32 height = src.scale_y * 2.0f;
+    const float clip_height = static_cast<float>(regs.surface_clip.height);
+    float x = src.translate_x - src.scale_x;
+    float y = src.translate_y - src.scale_y;
+    float height = src.scale_y * 2.0f;
     if (IsLowerLeft(regs)) {
         y = clip_height - y;
         height = -height;
     }
-    const f32 near_scale = regs.depth_mode == Maxwell::DepthMode::MinusOneToOne ? 1.0f : 0.0f;
+    const float near_scale = regs.depth_mode == Maxwell::DepthMode::MinusOneToOne ? 1.0f : 0.0f;
     const bool flipped = src.swizzle.y == Maxwell::ViewportSwizzle::NegativeY;
     const double top = y * target.scale;
     const double rows = height * target.scale;
@@ -314,15 +314,15 @@ void SetTransform(const Maxwell& regs, size_t index, const ViewportTarget& targe
                                    static_cast<NS::UInteger>(target.height)};
         return;
     }
-    f32 min_y = static_cast<f32>(cut.min_y);
-    f32 max_y = static_cast<f32>(cut.max_y);
+    float min_y = static_cast<float>(cut.min_y);
+    float max_y = static_cast<float>(cut.max_y);
     if (IsLowerLeft(regs)) {
         std::swap(min_y, max_y);
         min_y = clip_height - min_y;
         max_y = clip_height - max_y;
     }
     scissor =
-        MakeScissor(static_cast<f32>(cut.min_x), min_y, static_cast<f32>(cut.max_x), max_y, target);
+        MakeScissor(static_cast<float>(cut.min_x), min_y, static_cast<float>(cut.max_x), max_y, target);
 }
 
 template <typename T>
@@ -361,18 +361,18 @@ FixedPipelineState PipelineState(bool supports_d24s8, const Maxwell& regs,
     state.topology_class = is_polygon ? MTL::PrimitiveTopologyClassTriangle
                            : is_point ? MTL::PrimitiveTopologyClassPoint
                                       : MTL::PrimitiveTopologyClassLine;
-    state.topology = has_geometry_stage ? static_cast<u8>(topology) : 0;
+    state.topology = has_geometry_stage ? static_cast<uint8_t>(topology) : 0;
     state.ndc_minus_one_to_one = regs.depth_mode == Maxwell::DepthMode::MinusOneToOne;
     state.xfb_enabled = regs.transform_feedback_enabled != 0;
     if (topology == Maxwell::PrimitiveTopology::Patches) {
         const Maxwell::Tessellation::Parameters& params = regs.tessellation.params;
-        state.tessellation_domain = static_cast<u8>(params.domain_type.Value());
-        state.tessellation_spacing = static_cast<u8>(params.spacing.Value());
+        state.tessellation_domain = static_cast<uint8_t>(params.domain_type.Value());
+        state.tessellation_spacing = static_cast<uint8_t>(params.spacing.Value());
         state.tessellation_clockwise = params.output_primitives.Value() ==
                                        Maxwell::Tessellation::OutputPrimitives::Triangles_CW;
-        state.patch_control_points = static_cast<u8>(regs.patch_vertices);
+        state.patch_control_points = static_cast<uint8_t>(regs.patch_vertices);
     }
-    state.point_size = has_geometry_stage || is_point ? std::bit_cast<u32>(regs.point_size) : 0;
+    state.point_size = has_geometry_stage || is_point ? std::bit_cast<uint32_t>(regs.point_size) : 0;
     state.alpha_to_coverage = regs.anti_alias_alpha_control.alpha_to_coverage != 0;
     state.alpha_to_coverage_dither =
         state.alpha_to_coverage &&
@@ -386,9 +386,9 @@ FixedPipelineState PipelineState(bool supports_d24s8, const Maxwell& regs,
     const MTL::CompareFunction alpha_test =
         regs.alpha_test_enabled != 0 ? CompareOp(regs.alpha_test_func) : MTL::CompareFunctionAlways;
     state.alpha_test_func =
-        static_cast<u32>(Maxwell::ComparisonOp::Never_GL) + static_cast<u32>(alpha_test);
+        static_cast<uint32_t>(Maxwell::ComparisonOp::Never_GL) + static_cast<uint32_t>(alpha_test);
     if (alpha_test != MTL::CompareFunctionAlways && alpha_test != MTL::CompareFunctionNever) {
-        state.alpha_test_ref = std::bit_cast<u32>(regs.alpha_test_ref);
+        state.alpha_test_ref = std::bit_cast<uint32_t>(regs.alpha_test_ref);
     }
 
     state.guest_depth_d24 = !supports_d24s8 && IsD24(regs);
@@ -407,7 +407,7 @@ FixedPipelineState PipelineState(bool supports_d24s8, const Maxwell& regs,
 
     state.num_color_attachments = attachments.num_color;
     state.sample_count = attachments.sample_count;
-    for (u32 index = 0; index < MAX_COLOR_ATTACHMENTS; ++index) {
+    for (uint32_t index = 0; index < MAX_COLOR_ATTACHMENTS; ++index) {
         if (index < attachments.num_color) {
             state.color_attachments[index].format = attachments.formats[index];
         }
@@ -478,7 +478,7 @@ Metal::DepthStencilState DepthStencilState(const Maxwell& regs, bool has_depth, 
     if (!has_stencil || regs.stencil_enable == 0) {
         return state;
     }
-    const auto face = [](const Maxwell::StencilOp& op, u32 compare_mask, u32 write_mask) {
+    const auto face = [](const Maxwell::StencilOp& op, uint32_t compare_mask, uint32_t write_mask) {
         return Metal::DepthStencilState::StencilFace{
             .compare = CompareOp(op.func),
             .fail = StencilOp(op.fail),
@@ -498,7 +498,7 @@ Metal::DepthStencilState DepthStencilState(const Maxwell& regs, bool has_depth, 
     return state;
 }
 
-f32 D24CompareOffset(const Maxwell& regs) {
+float D24CompareOffset(const Maxwell& regs) {
     if (!IsD24(regs) || regs.depth_test_enable == 0 || regs.depth_write_enabled != 0) {
         return 0.0f;
     }
@@ -514,7 +514,7 @@ f32 D24CompareOffset(const Maxwell& regs) {
 
 ViewportList Viewports(const Maxwell& regs, const ViewportTarget& target) {
     ViewportList list;
-    list.count = static_cast<u32>(ViewportList::MAX);
+    list.count = static_cast<uint32_t>(ViewportList::MAX);
     for (size_t index = 0; index < ViewportList::MAX; ++index) {
         if (regs.viewport_scale_offset_enabled != 0) {
             SetTransform(regs, index, target, list.viewports[index], list.scissors[index]);

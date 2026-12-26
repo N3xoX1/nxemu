@@ -7,18 +7,18 @@
 
 #include <fmt/format.h>
 
-#include "yuzu_common/common_types.h"
+#include <cstdint>
 #include "yuzu_shader_recompiler/exception.h"
 
 namespace Shader::Maxwell {
 
 class Location {
-    static constexpr u32 VIRTUAL_BIAS{4};
+    static constexpr uint32_t VIRTUAL_BIAS{4};
 
 public:
     constexpr Location() = default;
 
-    constexpr Location(u32 initial_offset) : offset{initial_offset} {
+    constexpr Location(uint32_t initial_offset) : offset{initial_offset} {
         if (initial_offset % 8 != 0) {
             throw InvalidArgument("initial_offset={} is not a multiple of 8", initial_offset);
         }
@@ -31,7 +31,7 @@ public:
         return virtual_location;
     }
 
-    [[nodiscard]] constexpr u32 Offset() const noexcept {
+    [[nodiscard]] constexpr uint32_t Offset() const noexcept {
         return offset;
     }
 
@@ -93,7 +93,7 @@ private:
         offset -= 8 + (offset % 32 == 8 ? 8 : 0);
     }
 
-    u32 offset{0xcccccccc};
+    uint32_t offset{0xcccccccc};
 };
 
 } // namespace Shader::Maxwell

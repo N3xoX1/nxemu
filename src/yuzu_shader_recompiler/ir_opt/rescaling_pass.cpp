@@ -58,7 +58,7 @@ void VisitMark(IR::Block& block, IR::Inst& inst) {
             switch (attr) {
             case IR::Attribute::PositionX:
             case IR::Attribute::PositionY:
-                bitcast_inst->SetFlags<u32>(0xDEADBEEF);
+                bitcast_inst->SetFlags<uint32_t>(0xDEADBEEF);
                 must_patch_outside = true;
                 break;
             default:
@@ -103,10 +103,10 @@ void PatchPointSize(IR::Block& block, IR::Inst& inst) {
 
 [[nodiscard]] IR::U32 Scale(IR::IREmitter& ir, const IR::U1& is_scaled, const IR::U32& value) {
     IR::U32 scaled_value{value};
-    if (const u32 up_scale = videoSettings.resolution_info.up_scale; up_scale != 1) {
+    if (const uint32_t up_scale = videoSettings.resolution_info.up_scale; up_scale != 1) {
         scaled_value = ir.IMul(scaled_value, ir.Imm32(up_scale));
     }
-    if (const u32 down_shift = videoSettings.resolution_info.down_shift; down_shift != 0) {
+    if (const uint32_t down_shift = videoSettings.resolution_info.down_shift; down_shift != 0) {
         scaled_value = ir.ShiftRightArithmetic(scaled_value, ir.Imm32(down_shift));
     }
     return IR::U32{ir.Select(is_scaled, scaled_value, value)};
@@ -125,10 +125,10 @@ void PatchPointSize(IR::Block& block, IR::Inst& inst) {
 
 [[nodiscard]] IR::U32 DownScale(IR::IREmitter& ir, const IR::U1& is_scaled, const IR::U32& value) {
     IR::U32 scaled_value{value};
-    if (const u32 down_shift = videoSettings.resolution_info.down_shift; down_shift != 0) {
+    if (const uint32_t down_shift = videoSettings.resolution_info.down_shift; down_shift != 0) {
         scaled_value = ir.ShiftLeftLogical(scaled_value, ir.Imm32(down_shift));
     }
-    if (const u32 up_scale = videoSettings.resolution_info.up_scale; up_scale != 1) {
+    if (const uint32_t up_scale = videoSettings.resolution_info.up_scale; up_scale != 1) {
         scaled_value = ir.IDiv(scaled_value, ir.Imm32(up_scale));
     }
     return IR::U32{ir.Select(is_scaled, scaled_value, value)};
@@ -300,7 +300,7 @@ void Visit(const IR::Program& program, IR::Block& block, IR::Inst& inst,
         switch (attr) {
         case IR::Attribute::PositionX:
         case IR::Attribute::PositionY:
-            if (is_fragment_shader && inst.Flags<u32>() != 0xDEADBEEF) {
+            if (is_fragment_shader && inst.Flags<uint32_t>() != 0xDEADBEEF) {
                 PatchFragCoord(block, inst, physical_reconstruction);
             }
             break;
@@ -313,7 +313,7 @@ void Visit(const IR::Program& program, IR::Block& block, IR::Inst& inst,
         const IR::Attribute attr{inst.Arg(0).Attribute()};
         switch (attr) {
         case IR::Attribute::PointSize:
-            if (inst.Flags<u32>() != 0xDEADBEEF) {
+            if (inst.Flags<uint32_t>() != 0xDEADBEEF) {
                 PatchPointSize(block, inst);
             }
             break;

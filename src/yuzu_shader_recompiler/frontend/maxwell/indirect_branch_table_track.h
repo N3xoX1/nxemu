@@ -5,7 +5,7 @@
 
 #include <optional>
 
-#include "yuzu_common/common_types.h"
+#include <cstdint>
 #include "yuzu_shader_recompiler/environment.h"
 #include "yuzu_shader_recompiler/frontend/ir/reg.h"
 #include "yuzu_shader_recompiler/frontend/maxwell/location.h"
@@ -13,10 +13,10 @@
 namespace Shader::Maxwell {
 
 struct IndirectBranchTableInfo {
-    u32 cbuf_index{};
-    u32 cbuf_offset{};
-    u32 num_entries{};
-    s32 branch_offset{};
+    uint32_t cbuf_index{};
+    uint32_t cbuf_offset{};
+    uint32_t num_entries{};
+    int32_t branch_offset{};
     IR::Reg branch_reg{};
 };
 

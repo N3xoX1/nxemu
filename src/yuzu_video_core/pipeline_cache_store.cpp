@@ -32,7 +32,7 @@ constexpr std::string_view Magic = "NXSCACHE";
 // stored size and the identity still digests the uncompressed bytes.
 // Revision 3 adds blocks: frames that earlier sessions appended, regrouped while
 // loading and compressed together.
-constexpr u32 Revision = 3;
+constexpr uint32_t Revision = 3;
 constexpr unsigned char Packed = 0x80;
 constexpr unsigned char BlockType = 4;
 constexpr size_t BlockTarget = 4 * 1024 * 1024, MaxBlock = 16 * 1024 * 1024;
@@ -41,17 +41,17 @@ void Check(bool ok)
 {
     if (!ok) throw std::runtime_error("Invalid NXEmu local shader cache");
 }
-void Put(std::string & out, u64 value, size_t bytes)
+void Put(std::string & out, uint64_t value, size_t bytes)
 {
     for (size_t i = 0; i < bytes; ++i)
         out.push_back(static_cast<char>(value >> (8 * i)));
 }
-u64 Get(std::string_view bytes, size_t offset, size_t size)
+uint64_t Get(std::string_view bytes, size_t offset, size_t size)
 {
     Check(offset <= bytes.size() && size <= bytes.size() - offset);
-    u64 value{};
+    uint64_t value{};
     for (size_t i = 0; i < size; ++i)
-        value |= u64{static_cast<unsigned char>(bytes[offset + i])} << (8 * i);
+        value |= uint64_t{static_cast<unsigned char>(bytes[offset + i])} << (8 * i);
     return value;
 }
 std::string Digest(std::string_view bytes)
@@ -182,7 +182,7 @@ struct Index
     std::map<std::string, std::string> pipeline_envs;
     std::vector<Record> records;
 };
-std::string Header(u32 abi)
+std::string Header(uint32_t abi)
 {
     std::string out(Magic);
     Put(out, Revision, 4);
@@ -217,7 +217,7 @@ struct Layout
 // valid_bytes is 0 when the header is missing or torn. A frame that fails its
 // digest or references ends the valid prefix, like a torn append: every frame
 // before it stays usable and the writer truncates there. Budget limits still throw.
-Index Parse(const std::filesystem::path & path, u32 abi, bool records, const ReadLimits& limits = {},
+Index Parse(const std::filesystem::path & path, uint32_t abi, bool records, const ReadLimits& limits = {},
             bool* foreign_header = nullptr, Layout* layout = nullptr)
 {
     Index index;
@@ -377,7 +377,7 @@ struct Writer
     size_t disk_size{};
     std::filesystem::file_time_type modified{};
     std::string tail;
-    u32 abi{};
+    uint32_t abi{};
     // Weak ownership distinguishes reused addresses without retaining shader
     // bytes after an import. Memoization never trusts a mutable flat buffer.
     std::map<std::weak_ptr<const std::string>,std::string,std::owner_less<>> shared_code_ids;
@@ -417,7 +417,7 @@ private:
     std::optional<Common::DurableFile::FileLock> lock;
 };
 
-void SyncWriter(const std::filesystem::path& path,u32 shader_abi) {
+void SyncWriter(const std::filesystem::path& path,uint32_t shader_abi) {
     // Nothing else can have written a store this session holds.
     if (held_store_path == path && writer_path == path && writer.abi == shader_abi) return;
     CloseHeldStore();
@@ -454,14 +454,14 @@ void SyncWriter(const std::filesystem::path& path,u32 shader_abi) {
     writer.modified=writer.disk_size?std::filesystem::last_write_time(path):std::filesystem::file_time_type{};
 }
 } // namespace
-std::vector<Record> Read(const std::filesystem::path & path, u32 shader_abi, const ReadLimits& limits,
+std::vector<Record> Read(const std::filesystem::path & path, uint32_t shader_abi, const ReadLimits& limits,
                          std::set<std::string>* record_ids)
 {
     Index parsed=Parse(path, shader_abi, true, limits);
     if(record_ids)*record_ids=std::move(parsed.pipelines);
     return std::move(parsed.records);
 }
-void Append(const std::filesystem::path & path, u32 shader_abi, const Record & record,
+void Append(const std::filesystem::path & path, uint32_t shader_abi, const Record & record,
             std::string* record_id, std::string_view context, bool generated)
 {
     std::scoped_lock lock(writer_mutex);
@@ -556,7 +556,7 @@ void Append(const std::filesystem::path & path, u32 shader_abi, const Record & r
     }
 }
 
-bool AssociateContext(const std::filesystem::path& path,u32 shader_abi,
+bool AssociateContext(const std::filesystem::path& path,uint32_t shader_abi,
                       const std::string& record_id,std::string_view context,bool generated) {
     std::scoped_lock lock(writer_mutex);
     Check(record_id.size()==32 && ShaderProfile::ValidContext(context));
@@ -567,7 +567,7 @@ bool AssociateContext(const std::filesystem::path& path,u32 shader_abi,
     return true;
 }
 
-bool AliasRecord(const std::filesystem::path& path, u32 shader_abi,
+bool AliasRecord(const std::filesystem::path& path, uint32_t shader_abi,
                  const std::string& source_record_id, std::string_view new_key,
                  std::string_view context, bool generated) {
     std::scoped_lock lock(writer_mutex);
@@ -630,7 +630,7 @@ bool AliasRecord(const std::filesystem::path& path, u32 shader_abi,
     }
 }
 
-bool Compact(const std::filesystem::path& path, u32 shader_abi, size_t min_loose_bytes,
+bool Compact(const std::filesystem::path& path, uint32_t shader_abi, size_t min_loose_bytes,
              const CompactHooks* hooks) {
     std::scoped_lock lock(writer_mutex);
     CloseHeldStore();
@@ -649,9 +649,9 @@ bool Compact(const std::filesystem::path& path, u32 shader_abi, size_t min_loose
         if (size < header.size() || !in.read(header.data(), header.size()) || header != Header(shader_abi)) return false;
         size_t loose{};
         std::string frame(37, '\0');
-        for (u64 at = header.size(); size - at >= 37 && in.read(frame.data(), frame.size());)
+        for (uint64_t at = header.size(); size - at >= 37 && in.read(frame.data(), frame.size());)
         {
-            const u64 length = Get(frame, 1, 4);
+            const uint64_t length = Get(frame, 1, 4);
             if (length > size - at - 37) break;
             if ((static_cast<unsigned char>(frame[0]) & ~Packed) != BlockType) loose += 37 + length;
             at += 37 + length;

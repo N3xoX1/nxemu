@@ -5,10 +5,10 @@
 
 namespace Shader::Maxwell {
 namespace {
-void HADD2(TranslatorVisitor& v, u64 insn, Merge merge, bool ftz, bool sat, bool abs_a, bool neg_a,
+void HADD2(TranslatorVisitor& v, uint64_t insn, Merge merge, bool ftz, bool sat, bool abs_a, bool neg_a,
            Swizzle swizzle_a, bool abs_b, bool neg_b, Swizzle swizzle_b, const IR::U32& src_b) {
     union {
-        u64 raw;
+        uint64_t raw;
         BitField<0, 8, IR::Reg> dest_reg;
         BitField<8, 8, IR::Reg> src_a;
     } const hadd2{insn};
@@ -50,14 +50,14 @@ void HADD2(TranslatorVisitor& v, u64 insn, Merge merge, bool ftz, bool sat, bool
     v.X(hadd2.dest_reg, MergeResult(v.ir, hadd2.dest_reg, lhs, rhs, merge));
 }
 
-void HADD2(TranslatorVisitor& v, u64 insn, bool sat, bool abs_b, bool neg_b, Swizzle swizzle_b,
+void HADD2(TranslatorVisitor& v, uint64_t insn, bool sat, bool abs_b, bool neg_b, Swizzle swizzle_b,
            const IR::U32& src_b) {
     union {
-        u64 raw;
+        uint64_t raw;
         BitField<49, 2, Merge> merge;
-        BitField<39, 1, u64> ftz;
-        BitField<43, 1, u64> neg_a;
-        BitField<44, 1, u64> abs_a;
+        BitField<39, 1, uint64_t> ftz;
+        BitField<43, 1, uint64_t> neg_a;
+        BitField<44, 1, uint64_t> abs_a;
         BitField<47, 2, Swizzle> swizzle_a;
     } const hadd2{insn};
 
@@ -66,12 +66,12 @@ void HADD2(TranslatorVisitor& v, u64 insn, bool sat, bool abs_b, bool neg_b, Swi
 }
 } // Anonymous namespace
 
-void TranslatorVisitor::HADD2_reg(u64 insn) {
+void TranslatorVisitor::HADD2_reg(uint64_t insn) {
     union {
-        u64 raw;
-        BitField<32, 1, u64> sat;
-        BitField<31, 1, u64> neg_b;
-        BitField<30, 1, u64> abs_b;
+        uint64_t raw;
+        BitField<32, 1, uint64_t> sat;
+        BitField<31, 1, uint64_t> neg_b;
+        BitField<30, 1, uint64_t> abs_b;
         BitField<28, 2, Swizzle> swizzle_b;
     } const hadd2{insn};
 
@@ -79,45 +79,45 @@ void TranslatorVisitor::HADD2_reg(u64 insn) {
           GetReg20(insn));
 }
 
-void TranslatorVisitor::HADD2_cbuf(u64 insn) {
+void TranslatorVisitor::HADD2_cbuf(uint64_t insn) {
     union {
-        u64 raw;
-        BitField<52, 1, u64> sat;
-        BitField<56, 1, u64> neg_b;
-        BitField<54, 1, u64> abs_b;
+        uint64_t raw;
+        BitField<52, 1, uint64_t> sat;
+        BitField<56, 1, uint64_t> neg_b;
+        BitField<54, 1, uint64_t> abs_b;
     } const hadd2{insn};
 
     HADD2(*this, insn, hadd2.sat != 0, hadd2.abs_b != 0, hadd2.neg_b != 0, Swizzle::F32,
           GetCbuf(insn));
 }
 
-void TranslatorVisitor::HADD2_imm(u64 insn) {
+void TranslatorVisitor::HADD2_imm(uint64_t insn) {
     union {
-        u64 raw;
-        BitField<52, 1, u64> sat;
-        BitField<56, 1, u64> neg_high;
-        BitField<30, 9, u64> high;
-        BitField<29, 1, u64> neg_low;
-        BitField<20, 9, u64> low;
+        uint64_t raw;
+        BitField<52, 1, uint64_t> sat;
+        BitField<56, 1, uint64_t> neg_high;
+        BitField<30, 9, uint64_t> high;
+        BitField<29, 1, uint64_t> neg_low;
+        BitField<20, 9, uint64_t> low;
     } const hadd2{insn};
 
-    const u32 imm{
-        static_cast<u32>(hadd2.low << 6) | static_cast<u32>((hadd2.neg_low != 0 ? 1 : 0) << 15) |
-        static_cast<u32>(hadd2.high << 22) | static_cast<u32>((hadd2.neg_high != 0 ? 1 : 0) << 31)};
+    const uint32_t imm{
+        static_cast<uint32_t>(hadd2.low << 6) | static_cast<uint32_t>((hadd2.neg_low != 0 ? 1 : 0) << 15) |
+        static_cast<uint32_t>(hadd2.high << 22) | static_cast<uint32_t>((hadd2.neg_high != 0 ? 1 : 0) << 31)};
     HADD2(*this, insn, hadd2.sat != 0, false, false, Swizzle::H1_H0, ir.Imm32(imm));
 }
 
-void TranslatorVisitor::HADD2_32I(u64 insn) {
+void TranslatorVisitor::HADD2_32I(uint64_t insn) {
     union {
-        u64 raw;
-        BitField<55, 1, u64> ftz;
-        BitField<52, 1, u64> sat;
-        BitField<56, 1, u64> neg_a;
+        uint64_t raw;
+        BitField<55, 1, uint64_t> ftz;
+        BitField<52, 1, uint64_t> sat;
+        BitField<56, 1, uint64_t> neg_a;
         BitField<53, 2, Swizzle> swizzle_a;
-        BitField<20, 32, u64> imm32;
+        BitField<20, 32, uint64_t> imm32;
     } const hadd2{insn};
 
-    const u32 imm{static_cast<u32>(hadd2.imm32)};
+    const uint32_t imm{static_cast<uint32_t>(hadd2.imm32)};
     HADD2(*this, insn, Merge::H1_H0, hadd2.ftz != 0, hadd2.sat != 0, false, hadd2.neg_a != 0,
           hadd2.swizzle_a, false, false, Swizzle::H1_H0, ir.Imm32(imm));
 }

@@ -10,7 +10,8 @@
 
 #include "common/alignment.h"
 #include "yuzu_common/common_funcs.h"
-#include "yuzu_common/common_types.h"
+#include "yuzu_video_core/address_types.h"
+#include <cstdint>
 #include "yuzu_video_core/coherence/resource_identity.h"
 #include "yuzu_video_core/buffer_cache/word_manager.h"
 
@@ -41,19 +42,19 @@ struct NullBufferParams {};
  */
 class BufferBase {
 public:
-    static constexpr u64 BASE_PAGE_BITS = 16;
-    static constexpr u64 BASE_PAGE_SIZE = 1ULL << BASE_PAGE_BITS;
+    static constexpr uint64_t BASE_PAGE_BITS = 16;
+    static constexpr uint64_t BASE_PAGE_SIZE = 1ULL << BASE_PAGE_BITS;
 
     /// Changes every time the host contents of the buffer change
-    u64 content_version{};
+    uint64_t content_version{};
 
     /// Changes on any CPU, engine, DMA or GPU write overlapping this buffer
-    u32 write_version{1};
+    uint32_t write_version{1};
 
     /// Conservative for this buffer's lifetime: sparse part registration only sets this.
     bool has_sparse_references{};
 
-    explicit BufferBase(VAddr cpu_addr_, u64 size_bytes_)
+    explicit BufferBase(DAddr cpu_addr_, uint64_t size_bytes_)
         : cpu_addr{cpu_addr_}, size_bytes{size_bytes_} {}
 
     explicit BufferBase(NullBufferParams) {}
@@ -89,7 +90,7 @@ public:
     }
 
     /// Returns true when vaddr -> vaddr+size is fully contained in the buffer
-    [[nodiscard]] bool IsInBounds(VAddr addr, u64 size) const noexcept {
+    [[nodiscard]] bool IsInBounds(DAddr addr, uint64_t size) const noexcept {
         return addr >= cpu_addr && addr + size <= cpu_addr + SizeBytes();
     }
 
@@ -131,7 +132,7 @@ public:
         flags &= ~BufferFlagBits::CpuCleanChecked;
     }
 
-    [[nodiscard]] u32 WriteVersion() const noexcept {
+    [[nodiscard]] uint32_t WriteVersion() const noexcept {
         return write_version;
     }
 
@@ -140,14 +141,14 @@ public:
     }
 
     /// Returns the base CPU address of the buffer
-    [[nodiscard]] VAddr CpuAddr() const noexcept {
+    [[nodiscard]] DAddr CpuAddr() const noexcept {
         return cpu_addr;
     }
 
     /// Returns the offset relative to the given CPU address
     /// @pre IsInBounds returns true
-    [[nodiscard]] u32 Offset(VAddr other_cpu_addr) const noexcept {
-        return static_cast<u32>(other_cpu_addr - cpu_addr);
+    [[nodiscard]] uint32_t Offset(DAddr other_cpu_addr) const noexcept {
+        return static_cast<uint32_t>(other_cpu_addr - cpu_addr);
     }
 
     size_t getLRUID() const noexcept {
@@ -158,15 +159,15 @@ public:
         lru_id = lru_id_;
     }
 
-    u64 LRUTick() const noexcept {
+    uint64_t LRUTick() const noexcept {
         return lru_tick;
     }
 
-    void SetLRUTick(u64 tick) noexcept {
+    void SetLRUTick(uint64_t tick) noexcept {
         lru_tick = tick;
     }
 
-    [[nodiscard]] u64 ResourceUid() const noexcept {
+    [[nodiscard]] uint64_t ResourceUid() const noexcept {
         return resource_uid.Get();
     }
 
@@ -175,11 +176,11 @@ public:
     }
 
 private:
-    VAddr cpu_addr = 0;
+    DAddr cpu_addr = 0;
     BufferFlagBits flags{};
     int stream_score = 0;
     size_t lru_id = SIZE_MAX;
-    u64 lru_tick = 0;
+    uint64_t lru_tick = 0;
     size_t size_bytes = 0;
     /// Globally unique, never-recycled buffer identity for coherence tracking (cold)
     Coherence::ResourceIdentity resource_uid;

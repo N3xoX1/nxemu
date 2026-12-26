@@ -12,7 +12,8 @@
 #include <utility>
 #include <vector>
 
-#include "yuzu_common/common_types.h"
+#include "yuzu_video_core/address_types.h"
+#include <cstdint>
 #include "common/polyfill_ranges.h"
 #include "yuzu_video_core/control/channel_state_cache.h"
 #include "yuzu_video_core/host1x/gpu_device_memory_manager.h"
@@ -37,28 +38,28 @@ namespace VideoCommon {
 class GenericEnvironment;
 
 struct ShaderInfo {
-    u64 unique_hash{};
+    uint64_t unique_hash{};
     size_t size_bytes{};
-    std::shared_ptr<const std::vector<u64>> code;
+    std::shared_ptr<const std::vector<uint64_t>> code;
     /// Vertex B programs: the attribute types the draw key keeps (DeclaredInputTypeMask), made once
     /// here so each draw masks with one AND; all bits for other stages, which masks nothing
-    u64 vertex_input_type_mask{~0ULL};
+    uint64_t vertex_input_type_mask{~0ULL};
 };
 
 class ShaderCache : public VideoCommon::ChannelSetupCaches<VideoCommon::ChannelInfo> {
-    static constexpr u64 YUZU_PAGEBITS = 14;
-    static constexpr u64 YUZU_PAGESIZE = u64(1) << YUZU_PAGEBITS;
+    static constexpr uint64_t YUZU_PAGEBITS = 14;
+    static constexpr uint64_t YUZU_PAGESIZE = uint64_t(1) << YUZU_PAGEBITS;
 
     static constexpr size_t NUM_PROGRAMS = 6;
 
     struct Entry {
-        VAddr addr_start;
-        VAddr addr_end;
+        DAddr addr_start;
+        DAddr addr_end;
         ShaderInfo* data;
 
         bool is_memory_marked = true;
 
-        bool Overlaps(VAddr start, VAddr end) const noexcept {
+        bool Overlaps(DAddr start, DAddr end) const noexcept {
             return start < addr_end && addr_start < end;
         }
     };
@@ -71,7 +72,7 @@ public:
     /// @note Checks for ranges
     /// @param addr Start address of the invalidation
     /// @param size Number of bytes of the invalidation
-    void InvalidateRegion(VAddr addr, size_t size);
+    void InvalidateRegion(DAddr addr, size_t size);
 
     /// @brief Invalidates several ranges while holding the lock once and flushing removals once.
     void InvalidateRegions(std::span<const std::pair<DAddr, size_t>> sequences);
@@ -79,7 +80,7 @@ public:
     /// @brief Unmarks a memory region as cached and marks it for removal
     /// @param addr Start address of the CPU write operation
     /// @param size Number of bytes of the CPU write operation
-    void OnCacheInvalidation(VAddr addr, size_t size);
+    void OnCacheInvalidation(DAddr addr, size_t size);
 
     /// @brief Flushes delayed removal operations
     void SyncGuestHost();
@@ -99,7 +100,7 @@ protected:
     /// @brief Update the hashes and information of shader stages
     /// @param unique_hashes Shader hashes to store into when a stage is enabled
     /// @return True no success, false on error
-    bool RefreshStages(std::array<u64, NUM_PROGRAMS>& unique_hashes);
+    bool RefreshStages(std::array<uint64_t, NUM_PROGRAMS>& unique_hashes);
 
     /// @brief Returns information about the current compute shader
     /// @return Pointer to a valid shader, nullptr on error
@@ -107,7 +108,7 @@ protected:
 
     /// @brief Collect the current graphics environments
     void GetGraphicsEnvironments(GraphicsEnvironments& result,
-                                 const std::array<u64, NUM_PROGRAMS>& unique_hashes);
+                                 const std::array<uint64_t, NUM_PROGRAMS>& unique_hashes);
 
     std::array<const ShaderInfo*, NUM_PROGRAMS> shader_infos{};
     /// Where the code of each stage RefreshStages looked up is
@@ -123,17 +124,17 @@ private:
     /// @note Doesn't check for ranges, the given address has to be the start of the shader
     /// @param addr Start address of the shader, this doesn't cache for region
     /// @return Pointer to a valid shader, nullptr when nothing is found
-    ShaderInfo* TryGet(VAddr addr) const;
+    ShaderInfo* TryGet(DAddr addr) const;
 
     /// @brief Register in the cache a given entry
     /// @param data Shader to store in the cache
     /// @param addr Start address of the shader that will be registered
     /// @param size Size in bytes of the shader
-    void Register(std::unique_ptr<ShaderInfo> data, VAddr addr, size_t size);
+    void Register(std::unique_ptr<ShaderInfo> data, DAddr addr, size_t size);
 
     /// @brief Invalidate pages in a given region
     /// @pre invalidation_mutex is locked
-    void InvalidatePagesInRegion(VAddr addr, size_t size);
+    void InvalidatePagesInRegion(DAddr addr, size_t size);
 
     /// @brief Remove shaders marked for deletion
     /// @pre invalidation_mutex is locked
@@ -144,7 +145,7 @@ private:
     /// @param addr            Start address of the invalidation
     /// @param addr_end        Non-inclusive end address of the invalidation
     /// @pre invalidation_mutex is locked
-    void InvalidatePageEntries(std::vector<Entry*>& entries, VAddr addr, VAddr addr_end);
+    void InvalidatePageEntries(std::vector<Entry*>& entries, DAddr addr, DAddr addr_end);
 
     /// @brief Removes all references to an entry in the invalidation cache
     /// @param entry Entry to remove from the invalidation cache
@@ -163,28 +164,28 @@ private:
 
     /// @brief Creates a new entry in the lookup cache and returns its pointer
     /// @pre lookup_mutex is locked
-    Entry* NewEntry(VAddr addr, VAddr addr_end, ShaderInfo* data);
+    Entry* NewEntry(DAddr addr, DAddr addr_end, ShaderInfo* data);
 
     /// @brief Create a new shader entry and register it
-    const ShaderInfo* MakeShaderInfo(GenericEnvironment& env, VAddr cpu_addr);
+    const ShaderInfo* MakeShaderInfo(GenericEnvironment& env, DAddr cpu_addr);
 
-    static constexpr u64 SHADER_REGION_BITS = 20; // 1 MiB coarse lock-free filter
+    static constexpr uint64_t SHADER_REGION_BITS = 20; // 1 MiB coarse lock-free filter
     static constexpr size_t SHADER_REGION_WORDS = 256; // 16384 buckets (16 GiB AS)
     static constexpr size_t SHADER_REGION_MASK = SHADER_REGION_WORDS * 64 - 1;
 
-    [[nodiscard]] bool MayContainShaders(VAddr addr, size_t size) const noexcept {
+    [[nodiscard]] bool MayContainShaders(DAddr addr, size_t size) const noexcept {
         if (size == 0) {
             return false;
         }
-        const u64 first = addr >> SHADER_REGION_BITS;
-        const u64 last = (addr + size - 1) >> SHADER_REGION_BITS;
+        const uint64_t first = addr >> SHADER_REGION_BITS;
+        const uint64_t last = (addr + size - 1) >> SHADER_REGION_BITS;
         if (last - first >= SHADER_REGION_WORDS * 64) {
             return true;
         }
-        for (u64 bucket = first; bucket <= last; ++bucket) {
+        for (uint64_t bucket = first; bucket <= last; ++bucket) {
             const size_t idx = static_cast<size_t>(bucket & SHADER_REGION_MASK);
             if ((registered_regions[idx >> 6].load(std::memory_order_acquire) &
-                 (u64{1} << (idx & 63))) != 0) {
+                 (uint64_t{1} << (idx & 63))) != 0) {
                 return true;
             }
         }
@@ -193,13 +194,13 @@ private:
 
     Tegra::MaxwellDeviceMemoryManager& device_memory;
 
-    std::array<std::atomic<u64>, SHADER_REGION_WORDS> registered_regions{};
+    std::array<std::atomic<uint64_t>, SHADER_REGION_WORDS> registered_regions{};
 
     mutable std::mutex lookup_mutex;
     std::mutex invalidation_mutex;
 
-    std::unordered_map<u64, std::unique_ptr<Entry>> lookup_cache;
-    std::unordered_map<u64, std::vector<Entry*>> invalidation_cache;
+    std::unordered_map<uint64_t, std::unique_ptr<Entry>> lookup_cache;
+    std::unordered_map<uint64_t, std::vector<Entry*>> invalidation_cache;
     std::vector<std::unique_ptr<ShaderInfo>> storage;
     std::vector<Entry*> marked_for_removal;
 };

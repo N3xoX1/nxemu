@@ -105,13 +105,13 @@ void StateAccess::SaveChannel(Tegra::Control::ChannelState& channel, std::vector
     w.Block(m3d.state);
     w.Block(m3d.macro_positions);
     w.Value(static_cast<uint8_t>(m3d.execute_on ? 1 : 0));
-    const std::unordered_map<u32, std::vector<u32>>& macro_code =
+    const std::unordered_map<uint32_t, std::vector<uint32_t>>& macro_code =
         m3d.macro_engine->uploaded_macro_code;
     w.Value(static_cast<uint32_t>(macro_code.size()));
     for (const auto& [method, code] : macro_code) {
         w.Value(method);
         w.Value(static_cast<uint32_t>(code.size()));
-        w.Raw(code.data(), code.size() * sizeof(u32));
+        w.Raw(code.data(), code.size() * sizeof(uint32_t));
     }
 
     w.Block(channel.fermi_2d->regs);
@@ -155,7 +155,7 @@ bool StateAccess::LoadChannel(Tegra::Control::ChannelState& channel,
         }
         m3d.macro_engine->ClearCode(method);
         for (uint32_t j = 0; j < size; ++j) {
-            u32 word;
+            uint32_t word;
             if (!r.Value(word)) {
                 return false;
             }
@@ -203,10 +203,10 @@ bool StateAccess::LoadChannel(Tegra::Control::ChannelState& channel,
         LOG_ERROR(Render, "GPU capture: channel state of another build (register block sizes)");
         return false;
     }
-    for (u32 subchannel = 0; subchannel < bound.size(); ++subchannel) {
-        if (static_cast<u32>(bound[subchannel]) != 0) {
+    for (uint32_t subchannel = 0; subchannel < bound.size(); ++subchannel) {
+        if (static_cast<uint32_t>(bound[subchannel]) != 0) {
             puller.ProcessBindMethod(Tegra::Engines::Puller::MethodCall{
-                0, static_cast<u32>(bound[subchannel]), subchannel});
+                0, static_cast<uint32_t>(bound[subchannel]), subchannel});
         }
     }
     return true;
@@ -217,13 +217,13 @@ void StateAccess::SaveSyncpoints(const Tegra::Host1x::SyncpointManager& syncpoin
     Writer w{out};
     const uint32_t count = static_cast<uint32_t>(syncpoints.syncpoints_guest.size());
     w.Value(count);
-    for (const std::atomic<u32>& value : syncpoints.syncpoints_guest) {
+    for (const std::atomic<uint32_t>& value : syncpoints.syncpoints_guest) {
         w.Value(value.load(std::memory_order_acquire));
     }
-    for (const std::atomic<u32>& value : syncpoints.syncpoints_host) {
+    for (const std::atomic<uint32_t>& value : syncpoints.syncpoints_host) {
         w.Value(value.load(std::memory_order_acquire));
     }
-    for (const std::atomic<u32>& value : syncpoints.syncpoints_completed) {
+    for (const std::atomic<uint32_t>& value : syncpoints.syncpoints_completed) {
         w.Value(value.load(std::memory_order_acquire));
     }
 }
@@ -235,23 +235,23 @@ bool StateAccess::LoadSyncpoints(Tegra::Host1x::SyncpointManager& syncpoints,
     if (!r.Value(count) || count != syncpoints.syncpoints_guest.size()) {
         return false;
     }
-    const size_t legacy_size = sizeof(u32) * (1 + 2 * count);
-    if (data.size() != legacy_size && data.size() != legacy_size + sizeof(u32) * count) {
+    const size_t legacy_size = sizeof(uint32_t) * (1 + 2 * count);
+    if (data.size() != legacy_size && data.size() != legacy_size + sizeof(uint32_t) * count) {
         return false;
     }
-    for (std::atomic<u32>& value : syncpoints.syncpoints_guest) {
-        u32 v = 0;
+    for (std::atomic<uint32_t>& value : syncpoints.syncpoints_guest) {
+        uint32_t v = 0;
         r.Value(v);
         value.store(v, std::memory_order_release);
     }
-    for (std::atomic<u32>& value : syncpoints.syncpoints_host) {
-        u32 v = 0;
+    for (std::atomic<uint32_t>& value : syncpoints.syncpoints_host) {
+        uint32_t v = 0;
         r.Value(v);
         value.store(v, std::memory_order_release);
     }
     for (size_t i = 0; i < count; ++i) {
         // Older captures only carried the host counter at this drained boundary.
-        u32 v = syncpoints.syncpoints_host[i].load(std::memory_order_relaxed);
+        uint32_t v = syncpoints.syncpoints_host[i].load(std::memory_order_relaxed);
         if (data.size() != legacy_size) {
             r.Value(v);
         }

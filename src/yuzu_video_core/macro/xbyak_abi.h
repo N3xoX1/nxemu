@@ -151,8 +151,8 @@ constexpr size_t ABI_SHADOW_SPACE = 0;
 #endif
 
 struct ABIFrameInfo {
-    s32 subtraction;
-    s32 xmm_offset;
+    int32_t subtraction;
+    int32_t xmm_offset;
 };
 
 inline ABIFrameInfo ABI_CalculateFrameSize(std::bitset<32> regs, size_t rsp_alignment,
@@ -173,8 +173,8 @@ inline ABIFrameInfo ABI_CalculateFrameSize(std::bitset<32> regs, size_t rsp_alig
     rsp_alignment -= subtraction;
     subtraction += rsp_alignment & 0xF;
 
-    return ABIFrameInfo{static_cast<s32>(subtraction),
-                        static_cast<s32>(subtraction - xmm_base_subtraction)};
+    return ABIFrameInfo{static_cast<int32_t>(subtraction),
+                        static_cast<int32_t>(subtraction - xmm_base_subtraction)};
 }
 
 inline size_t ABI_PushRegistersAndAdjustStack(Xbyak::CodeGenerator& code, std::bitset<32> regs,

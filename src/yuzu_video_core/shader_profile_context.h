@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #pragma once
 #include "yuzu_video_core/shader_profile_hash.h"
-#include "yuzu_common/common_types.h"
+#include <cstdint>
 #include <filesystem>
 #include <fstream>
 #include <map>
@@ -13,10 +13,10 @@ namespace VideoCommon::ShaderProfile {
 inline bool ValidContext(std::string_view context) {
     return context.size() == 64 && context.find_first_not_of("0123456789abcdef") == std::string_view::npos;
 }
-inline std::string ContentPart(u64 size, std::string_view header) {
+inline std::string ContentPart(uint64_t size, std::string_view header) {
     return std::to_string(size) + ":" + ResourceSha256(header);
 }
-inline std::string ContentContext(u64 title, std::string_view base, std::string_view update) {
+inline std::string ContentContext(uint64_t title, std::string_view base, std::string_view update) {
     if (base.empty()) return {};
     return ResourceSha256("nxshader-content-2:" + std::to_string(title) + ":" + std::string(base) + ":" + std::string(update));
 }
@@ -30,7 +30,7 @@ inline std::string ModdedContext(std::string_view game, std::string_view code_mo
 }
 // Local cache association for content without a verified identity. It is never a
 // profile, recording or export context.
-inline std::string UnidentifiedContext(u64 title) {
+inline std::string UnidentifiedContext(uint64_t title) {
     return ResourceSha256("nxshader-unidentified-1:" + std::to_string(title));
 }
 // A user-visible file or folder name part. Never parsed back.

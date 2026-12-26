@@ -9,7 +9,7 @@
 #include <map>
 #include <vector>
 
-#include "yuzu_common/common_types.h"
+#include <cstdint>
 #include "yuzu_shader_recompiler/frontend/ir/type.h"
 #include "yuzu_shader_recompiler/varying_state.h"
 
@@ -18,13 +18,13 @@
 
 namespace Shader {
 
-enum class ReplaceConstant : u32 {
+enum class ReplaceConstant : uint32_t {
     BaseInstance,
     BaseVertex,
     DrawID,
 };
 
-enum class TextureType : u32 {
+enum class TextureType : uint32_t {
     Color1D,
     ColorArray1D,
     Color2D,
@@ -35,10 +35,10 @@ enum class TextureType : u32 {
     Buffer,
     Color2DRect,
 };
-constexpr u32 NUM_TEXTURE_TYPES = 9;
+constexpr uint32_t NUM_TEXTURE_TYPES = 9;
 
 /// How a sampled texture returns its texels, which its shader type has to match.
-enum class TextureNumericType : u32 {
+enum class TextureNumericType : uint32_t {
     Float,
     SignedInt,
     UnsignedInt,
@@ -149,7 +149,7 @@ enum class TexturePixelFormat {
     D32_FLOAT_S8_UINT,
 };
 
-enum class ImageFormat : u32 {
+enum class ImageFormat : uint32_t {
     Typeless,
     R8_UINT,
     R8_SINT,
@@ -167,7 +167,7 @@ enum class Interpolation {
 };
 
 /// How a fragment shader texture read is known to only read the fragment's own pixel
-enum class PixelLocalRead : u8 {
+enum class PixelLocalRead : uint8_t {
     None,
     /// texelFetch at the integer fragment coordinate
     FragCoord,
@@ -176,27 +176,27 @@ enum class PixelLocalRead : u8 {
 };
 
 /// Textures of a fragment shader that can be read from the color attachment they render to
-constexpr u32 MAX_PIXEL_LOCAL_READS = 8;
+constexpr uint32_t MAX_PIXEL_LOCAL_READS = 8;
 
 struct ConstantBufferDescriptor {
-    u32 index;
-    u32 count;
+    uint32_t index;
+    uint32_t count;
 
     std::strong_ordering operator<=>(const ConstantBufferDescriptor&) const = default;
 };
 
 struct StorageBufferWriteRange {
-    u32 begin{};
-    u32 end{};
+    uint32_t begin{};
+    uint32_t end{};
     bool bounded{};
 
     std::strong_ordering operator<=>(const StorageBufferWriteRange&) const = default;
 };
 
 struct StorageBufferDescriptor {
-    u32 cbuf_index;
-    u32 cbuf_offset;
-    u32 count;
+    uint32_t cbuf_index;
+    uint32_t cbuf_offset;
+    uint32_t count;
     bool is_written;
     // Only global stores whose address is unknown at compile time may write it
     bool untracked_writes_only;
@@ -216,34 +216,34 @@ constexpr size_t NUM_POINTER_WINDOWS = 4;
 /// A storage buffer, described in a constant buffer, whose contents are pointers that global
 /// memory instructions dereference
 struct PointerTableDescriptor {
-    u32 cbuf_index;
-    u32 cbuf_offset;
+    uint32_t cbuf_index;
+    uint32_t cbuf_offset;
 
     std::strong_ordering operator<=>(const PointerTableDescriptor&) const = default;
 };
 
 struct TextureHandleTerm {
-    u32 cbuf_index{};
-    u32 cbuf_offset{};
-    u32 shift_left{};
-    u32 mask{~0U};
+    uint32_t cbuf_index{};
+    uint32_t cbuf_offset{};
+    uint32_t shift_left{};
+    uint32_t mask{~0U};
 
     std::strong_ordering operator<=>(const TextureHandleTerm&) const = default;
 };
 
 struct TextureHandleSource {
     bool has_secondary;
-    u32 cbuf_index;
-    u32 cbuf_offset;
-    u32 shift_left;
-    u32 secondary_cbuf_index;
-    u32 secondary_cbuf_offset;
-    u32 secondary_shift_left;
-    u32 count;
-    u32 stride; ///< Byte stride of the handle field
-    u32 handle_or_bits{};
-    u32 mask{~0U};
-    u32 secondary_mask{~0U};
+    uint32_t cbuf_index;
+    uint32_t cbuf_offset;
+    uint32_t shift_left;
+    uint32_t secondary_cbuf_index;
+    uint32_t secondary_cbuf_offset;
+    uint32_t secondary_shift_left;
+    uint32_t count;
+    uint32_t stride; ///< Byte stride of the handle field
+    uint32_t handle_or_bits{};
+    uint32_t mask{~0U};
+    uint32_t secondary_mask{~0U};
     /// Additional constant-buffer words ORed into the handle beyond primary and secondary.
     std::vector<TextureHandleTerm> extra_terms;
 
@@ -252,17 +252,17 @@ struct TextureHandleSource {
 
 struct TextureBufferDescriptor {
     bool has_secondary;
-    u32 cbuf_index;
-    u32 cbuf_offset;
-    u32 shift_left;
-    u32 secondary_cbuf_index;
-    u32 secondary_cbuf_offset;
-    u32 secondary_shift_left;
-    u32 count;
-    u32 stride; ///< Byte stride of the handle field
-    u32 handle_or_bits{};
-    u32 mask{~0U};
-    u32 secondary_mask{~0U};
+    uint32_t cbuf_index;
+    uint32_t cbuf_offset;
+    uint32_t shift_left;
+    uint32_t secondary_cbuf_index;
+    uint32_t secondary_cbuf_offset;
+    uint32_t secondary_shift_left;
+    uint32_t count;
+    uint32_t stride; ///< Byte stride of the handle field
+    uint32_t handle_or_bits{};
+    uint32_t mask{~0U};
+    uint32_t secondary_mask{~0U};
     /// Additional constant-buffer words ORed into the handle beyond primary and secondary.
     std::vector<TextureHandleTerm> extra_terms;
 
@@ -282,10 +282,10 @@ struct ImageBufferDescriptor {
     bool is_written;
     bool is_read;
     bool is_integer;
-    u32 cbuf_index;
-    u32 cbuf_offset;
-    u32 count;
-    u32 stride; ///< Byte stride of the handle field
+    uint32_t cbuf_index;
+    uint32_t cbuf_offset;
+    uint32_t count;
+    uint32_t stride; ///< Byte stride of the handle field
 
     std::strong_ordering operator<=>(const ImageBufferDescriptor&) const = default;
 };
@@ -296,14 +296,14 @@ struct TextureDescriptor {
     bool is_depth;
     bool is_multisample;
     bool has_secondary;
-    u32 cbuf_index;
-    u32 cbuf_offset;
-    u32 shift_left;
-    u32 secondary_cbuf_index;
-    u32 secondary_cbuf_offset;
-    u32 secondary_shift_left;
-    u32 count;
-    u32 stride; ///< Byte stride of the handle field
+    uint32_t cbuf_index;
+    uint32_t cbuf_offset;
+    uint32_t shift_left;
+    uint32_t secondary_cbuf_index;
+    uint32_t secondary_cbuf_offset;
+    uint32_t secondary_shift_left;
+    uint32_t count;
+    uint32_t stride; ///< Byte stride of the handle field
     /// Sampler-less array indexed by the TIC index of a runtime handle.
     bool is_direct{};
     /// Bound with the texture tables in descriptor set 1, which the host keeps between draws.
@@ -311,14 +311,14 @@ struct TextureDescriptor {
     /// Read through slots of the global bindless set: the per-draw set holds no descriptor for it
     bool is_bindless{};
     /// Constant bits combined with the cbuf handle, including an immediate sampler index.
-    u32 handle_or_bits{};
+    uint32_t handle_or_bits{};
     /// An index read from a guest constant buffer and resolved once per draw.
     bool has_index_cbuf{};
-    u32 index_cbuf_index{};
-    u32 index_cbuf_offset{};
-    u32 index_shift{};
-    u32 mask{~0U};
-    u32 secondary_mask{~0U};
+    uint32_t index_cbuf_index{};
+    uint32_t index_cbuf_offset{};
+    uint32_t index_shift{};
+    uint32_t mask{~0U};
+    uint32_t secondary_mask{~0U};
     /// Additional constant-buffer words ORed into the handle beyond primary and secondary.
     std::vector<TextureHandleTerm> extra_terms;
 
@@ -346,10 +346,10 @@ struct ImageDescriptor {
     bool is_written;
     bool is_read;
     bool is_integer;
-    u32 cbuf_index;
-    u32 cbuf_offset;
-    u32 count;
-    u32 stride; ///< Byte stride of the handle field
+    uint32_t cbuf_index;
+    uint32_t cbuf_offset;
+    uint32_t count;
+    uint32_t stride; ///< Byte stride of the handle field
     bool is_direct;
     bool is_signed{};
 
@@ -359,19 +359,19 @@ using ImageDescriptors = boost::container::small_vector<ImageDescriptor, 4>;
 
 struct Info {
     bool operator==(const Info&) const = default;
-    u32 runtime_image_write_mask_words{};
+    uint32_t runtime_image_write_mask_words{};
     /// Written storage and image buffers that mark the pages they write. Zero when the shader
     /// has a store that cannot be tracked.
-    u32 write_tracking_slots{};
+    uint32_t write_tracking_slots{};
     /// Size of the sampler array combined with direct texture descriptors. Zero when unused.
-    u32 runtime_sampler_count{};
+    uint32_t runtime_sampler_count{};
     bool runtime_samplers_linked{};
     static constexpr size_t MAX_INDIRECT_CBUFS{14};
     static constexpr size_t MAX_CBUFS{18};
     static constexpr size_t MAX_SSBOS{32};
     static constexpr size_t NUM_NVN_STORAGE_BUFFERS{16};
-    static constexpr u32 NVN_STORAGE_BUFFER_DESCRIPTOR_SIZE{0x10};
-    static constexpr u32 NVN_STORAGE_BUFFER_CBUF_INDEX{0};
+    static constexpr uint32_t NVN_STORAGE_BUFFER_DESCRIPTOR_SIZE{0x10};
+    static constexpr uint32_t NVN_STORAGE_BUFFER_CBUF_INDEX{0};
 
     bool uses_workgroup_id{};
     bool uses_local_invocation_id{};
@@ -456,9 +456,9 @@ struct Info {
     IR::Type used_storage_buffer_types{};
     IR::Type used_indirect_cbuf_types{};
 
-    u32 constant_buffer_mask{};
-    std::array<u32, MAX_CBUFS> constant_buffer_used_sizes{};
-    u32 nvn_buffer_base{};
+    uint32_t constant_buffer_mask{};
+    std::array<uint32_t, MAX_CBUFS> constant_buffer_used_sizes{};
+    uint32_t nvn_buffer_base{};
     std::bitset<NUM_NVN_STORAGE_BUFFERS> nvn_buffer_used{};
 
     /// Storage buffers holding the pointers that global memory instructions dereference; the
@@ -469,10 +469,10 @@ struct Info {
     bool requires_layer_emulation{};
     IR::Attribute emulated_layer{};
 
-    u32 used_clip_distances{};
+    uint32_t used_clip_distances{};
 
     /// Color attachments read as input attachments by the pixel local texture reads
-    u32 input_attachment_mask{};
+    uint32_t input_attachment_mask{};
 
     boost::container::static_vector<ConstantBufferDescriptor, MAX_CBUFS>
         constant_buffer_descriptors;
@@ -494,9 +494,9 @@ inline void DropPointerWindows(Info& info) {
     info.uses_pointer_windows = false;
 }
 
-inline u32 NvnStorageBufferOffset(const Info& info, size_t nvn_index) {
+inline uint32_t NvnStorageBufferOffset(const Info& info, size_t nvn_index) {
     return info.nvn_buffer_base +
-           static_cast<u32>(nvn_index) * Info::NVN_STORAGE_BUFFER_DESCRIPTOR_SIZE;
+           static_cast<uint32_t>(nvn_index) * Info::NVN_STORAGE_BUFFER_DESCRIPTOR_SIZE;
 }
 
 inline bool IsUsedNvnStorageBufferDescriptor(const Info& info,
@@ -505,7 +505,7 @@ inline bool IsUsedNvnStorageBufferDescriptor(const Info& info,
         desc.cbuf_offset < info.nvn_buffer_base) {
         return false;
     }
-    const u32 relative_offset{desc.cbuf_offset - info.nvn_buffer_base};
+    const uint32_t relative_offset{desc.cbuf_offset - info.nvn_buffer_base};
     if (relative_offset % Info::NVN_STORAGE_BUFFER_DESCRIPTOR_SIZE != 0) {
         return false;
     }
@@ -514,8 +514,8 @@ inline bool IsUsedNvnStorageBufferDescriptor(const Info& info,
 }
 
 template <typename Descriptors>
-u32 NumDescriptors(const Descriptors& descriptors) {
-    u32 num{};
+uint32_t NumDescriptors(const Descriptors& descriptors) {
+    uint32_t num{};
     for (const auto& desc : descriptors) {
         num += desc.count;
     }

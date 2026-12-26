@@ -6,26 +6,26 @@
 #include <array>
 #include <cstddef>
 
-#include "yuzu_common/common_types.h"
+#include <cstdint>
 
 namespace Vulkan {
 
 struct ScreenRectVertex {
     ScreenRectVertex() = default;
-    explicit ScreenRectVertex(f32 x, f32 y, f32 u, f32 v) : position{{x, y}}, tex_coord{{u, v}} {}
+    explicit ScreenRectVertex(float x, float y, float u, float v) : position{{x, y}}, tex_coord{{u, v}} {}
 
-    std::array<f32, 2> position;
-    std::array<f32, 2> tex_coord;
+    std::array<float, 2> position;
+    std::array<float, 2> tex_coord;
 };
 
-static inline std::array<f32, 4> MakeOrthographicTransform(f32 width, f32 height) {
+static inline std::array<float, 4> MakeOrthographicTransform(float width, float height) {
     return {2.f / width, 2.f / height, -1.f, -1.f};
 }
 
 struct PresentPushConstants {
-    std::array<f32, 4> transform;
+    std::array<float, 4> transform;
     std::array<ScreenRectVertex, 4> vertices;
-    std::array<u32, 12> filter_constants{};
+    std::array<uint32_t, 12> filter_constants{};
 };
 
 static_assert(sizeof(PresentPushConstants) == 128);

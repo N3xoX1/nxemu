@@ -6,11 +6,12 @@
 #include <atomic>
 
 #include "yuzu_common/common_funcs.h"
-#include "yuzu_common/common_types.h"
+#include "yuzu_video_core/address_types.h"
+#include <cstdint>
 
 namespace VideoCommon {
 
-enum class QueryFlagBits : u32 {
+enum class QueryFlagBits : uint32_t {
     HasTimestamp = 1 << 0,       ///< Indicates if this query has a timestamp.
     IsFinalValueSynced = 1 << 1, ///< Indicates if the query has been synced in the host
     IsHostSynced = 1 << 2,       ///< Indicates if the query has been synced in the host
@@ -25,51 +26,51 @@ DECLARE_ENUM_FLAG_OPERATORS(QueryFlagBits)
 
 class QueryBase {
 public:
-    static constexpr u32 AsyncSkipByteMaskBits = 0xFFFFU;
-    static constexpr u32 AsyncInvalidatedBit = 1U << 16;
-    static constexpr u32 AsyncRewrittenBit = 1U << 17;
-    static constexpr u32 AsyncFinalValueSyncedBit = 1U << 18;
-    static constexpr u32 AsyncPublishedBit = 1U << 19;
+    static constexpr uint32_t AsyncSkipByteMaskBits = 0xFFFFU;
+    static constexpr uint32_t AsyncInvalidatedBit = 1U << 16;
+    static constexpr uint32_t AsyncRewrittenBit = 1U << 17;
+    static constexpr uint32_t AsyncFinalValueSyncedBit = 1U << 18;
+    static constexpr uint32_t AsyncPublishedBit = 1U << 19;
 
     DAddr guest_address{};
     QueryFlagBits flags{};
-    u64 value{};
+    uint64_t value{};
     /// Cross-thread state shared between GPU producer, CPU invalidation/flush, and
     /// GPUFencingThread without mutating non-atomic `flags`.
     /// Low 16 bits store per-byte skip masks for bytes already overwritten by a newer
     /// published report; upper bits store invalidation, rewrite, value-sync, and publication.
-    std::atomic<u32> async_cancel_flags{};
+    std::atomic<uint32_t> async_cancel_flags{};
 
-    [[nodiscard]] u64 ReportSize() const noexcept {
+    [[nodiscard]] uint64_t ReportSize() const noexcept {
         return True(flags & QueryFlagBits::HasTimestamp) ? 16ULL : 4ULL;
     }
 
-    [[nodiscard]] u16 FullByteMask() const noexcept {
+    [[nodiscard]] uint16_t FullByteMask() const noexcept {
         return True(flags & QueryFlagBits::HasTimestamp) ? 0xFFFFU : 0x000FU;
     }
 
     /// Size of the value at the start of the report (the timestamp follows it).
-    [[nodiscard]] u64 ValueSize() const noexcept {
+    [[nodiscard]] uint64_t ValueSize() const noexcept {
         return True(flags & QueryFlagBits::HasTimestamp) ? 8ULL : 4ULL;
     }
 
     /// Marks bytes overlapping `[write_addr, write_addr + write_size)` as already published by a
     /// newer report. Returns true if every byte of this report is now masked.
-    bool MaskOverlappingBytes(VAddr write_addr, u64 write_size) noexcept {
-        const u64 report_size = ReportSize();
-        const u64 q_begin = guest_address;
-        const u64 q_end = q_begin + report_size;
-        const u64 w_end = write_addr + write_size;
+    bool MaskOverlappingBytes(DAddr write_addr, uint64_t write_size) noexcept {
+        const uint64_t report_size = ReportSize();
+        const uint64_t q_begin = guest_address;
+        const uint64_t q_end = q_begin + report_size;
+        const uint64_t w_end = write_addr + write_size;
         if (q_begin >= w_end || write_addr >= q_end) {
             return false;
         }
-        const u64 ov_begin = (write_addr > q_begin ? write_addr : q_begin) - q_begin;
-        const u64 ov_end = (w_end < q_end ? w_end : q_end) - q_begin;
-        const u32 count = static_cast<u32>(ov_end - ov_begin);
-        const u32 mask = ((count >= 16U ? 0xFFFFU : ((1U << count) - 1U)) << ov_begin) &
+        const uint64_t ov_begin = (write_addr > q_begin ? write_addr : q_begin) - q_begin;
+        const uint64_t ov_end = (w_end < q_end ? w_end : q_end) - q_begin;
+        const uint32_t count = static_cast<uint32_t>(ov_end - ov_begin);
+        const uint32_t mask = ((count >= 16U ? 0xFFFFU : ((1U << count) - 1U)) << ov_begin) &
                          AsyncSkipByteMaskBits;
-        const u32 after = async_cancel_flags.fetch_or(mask, std::memory_order_release) | mask;
-        const u32 full = FullByteMask();
+        const uint32_t after = async_cancel_flags.fetch_or(mask, std::memory_order_release) | mask;
+        const uint32_t full = FullByteMask();
         return (after & full) == full;
     }
 
@@ -89,14 +90,14 @@ public:
         async_cancel_flags.fetch_or(AsyncPublishedBit, std::memory_order_release);
     }
 
-    [[nodiscard]] u16 SkipByteMask() const noexcept {
-        return static_cast<u16>(async_cancel_flags.load(std::memory_order_acquire) &
+    [[nodiscard]] uint16_t SkipByteMask() const noexcept {
+        return static_cast<uint16_t>(async_cancel_flags.load(std::memory_order_acquire) &
                                 AsyncSkipByteMaskBits);
     }
 
     /// Every byte of the report was overwritten by newer data: its writeback stores nothing.
     [[nodiscard]] bool IsFullyMasked() const noexcept {
-        const u16 full = FullByteMask();
+        const uint16_t full = FullByteMask();
         return (SkipByteMask() & full) == full;
     }
 
@@ -121,7 +122,7 @@ public:
     /// The value of this report is known before its fence retires, and a read of
     /// `[read_addr, read_addr + read_size)` needs nothing else. A host counter only has its final
     /// value once its fence retires.
-    [[nodiscard]] bool HoldsKnownValue(VAddr read_addr, u64 read_size) const noexcept {
+    [[nodiscard]] bool HoldsKnownValue(DAddr read_addr, uint64_t read_size) const noexcept {
         return False(flags & QueryFlagBits::IsHostManaged) && IsFinalValueSynced() &&
                SkipByteMask() == 0 && read_addr >= guest_address &&
                read_addr + read_size <= guest_address + ValueSize();
@@ -137,7 +138,7 @@ protected:
     QueryBase() = default;
 
     // Parameterized constructor
-    QueryBase(DAddr address, QueryFlagBits flags_, u64 value_)
+    QueryBase(DAddr address, QueryFlagBits flags_, uint64_t value_)
         : guest_address(address), flags(flags_), value{value_},
           async_cancel_flags{True(flags_ & QueryFlagBits::IsFinalValueSynced)
                                  ? AsyncFinalValueSyncedBit
@@ -147,7 +148,7 @@ protected:
 class GuestQuery : public QueryBase {
 public:
     // Parameterized constructor
-    GuestQuery(bool isLong, VAddr address, u64 queryValue)
+    GuestQuery(bool isLong, DAddr address, uint64_t queryValue)
         : QueryBase(address, QueryFlagBits::IsFinalValueSynced, queryValue) {
         if (isLong) {
             flags |= QueryFlagBits::HasTimestamp;
@@ -161,7 +162,7 @@ public:
     HostQueryBase() : QueryBase(0, QueryFlagBits::IsHostManaged | QueryFlagBits::IsOrphan, 0) {}
 
     // Parameterized constructor
-    HostQueryBase(bool has_timestamp, VAddr address)
+    HostQueryBase(bool has_timestamp, DAddr address)
         : QueryBase(address, QueryFlagBits::IsHostManaged, 0), start_bank_id{}, size_banks{},
           start_slot{}, size_slots{} {
         if (has_timestamp) {
@@ -169,8 +170,8 @@ public:
         }
     }
 
-    u32 start_bank_id{};
-    u32 size_banks{};
+    uint32_t start_bank_id{};
+    uint32_t size_banks{};
     size_t start_slot{};
     size_t size_slots{};
 };

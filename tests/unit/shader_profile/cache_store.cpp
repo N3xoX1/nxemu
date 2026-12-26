@@ -215,7 +215,7 @@ int main(int argc,char** argv) try {
         auto blocked=path;blocked+=".blocks";
         CacheStore::Append(blocked,20,first);CacheStore::Append(blocked,20,second);
         require(CacheStore::Compact(blocked,20,0) && CacheStore::Read(blocked,20).size()==2);
-        const auto set_byte=[&](u64 offset,char value) {
+        const auto set_byte=[&](uint64_t offset,char value) {
             std::fstream file(blocked,std::ios::binary|std::ios::in|std::ios::out);file.seekp(static_cast<std::streamoff>(offset));file.put(value);
         };
         set_byte(8,2);
@@ -236,7 +236,7 @@ int main(int argc,char** argv) try {
             std::ifstream file(name,std::ios::binary);
             return std::string(std::istreambuf_iterator<char>(file),{});
         };
-        u32 random=12345;
+        uint32_t random=12345;
         auto sample=first;
         std::string metadata(512*1024,'\0');
         for(unsigned i=0;i<12;++i) {

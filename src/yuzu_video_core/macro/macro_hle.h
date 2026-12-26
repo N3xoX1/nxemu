@@ -7,7 +7,7 @@
 #include <memory>
 #include <unordered_map>
 
-#include "yuzu_common/common_types.h"
+#include <cstdint>
 
 namespace Tegra {
 
@@ -22,11 +22,11 @@ public:
 
     // Allocates and returns a cached macro if the hash matches a known function.
     // Returns nullptr otherwise.
-    [[nodiscard]] std::unique_ptr<CachedMacro> GetHLEProgram(u64 hash) const;
+    [[nodiscard]] std::unique_ptr<CachedMacro> GetHLEProgram(uint64_t hash) const;
 
 private:
     Engines::Maxwell3D& maxwell3d;
-    std::unordered_map<u64, std::function<std::unique_ptr<CachedMacro>(Engines::Maxwell3D&)>>
+    std::unordered_map<uint64_t, std::function<std::unique_ptr<CachedMacro>(Engines::Maxwell3D&)>>
         builders;
 };
 

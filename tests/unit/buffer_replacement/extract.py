@@ -18,7 +18,7 @@ def method(anchor_text):
 
 names = ['BufferCache<P>::ResolveOverlaps(', 'BufferCache<P>::JoinOverlap(',
          'BufferCache<P>::CreateBuffer(', 'BufferCache<P>::RecordUpload(',
-         'BufferCache<P>::DownloadBufferMemory(Buffer& buffer, DAddr device_addr, u64 size)']
+         'BufferCache<P>::DownloadBufferMemory(Buffer& buffer, DAddr device_addr, uint64_t size)']
 output = Path(sys.argv[2])
 output.parent.mkdir(parents=True, exist_ok=True)
 output.write_text('\n\n'.join(method(name) for name in names), encoding='utf-8')

@@ -8,7 +8,7 @@
 
 namespace Shader::Backend::SPIRV {
 namespace {
-Id Pointer(EmitContext& ctx, Id pointer_type, Id array, Id offset, u32 shift) {
+Id Pointer(EmitContext& ctx, Id pointer_type, Id array, Id offset, uint32_t shift) {
     const Id shift_id{ctx.Const(shift)};
     const Id index{ctx.OpShiftRightArithmetic(ctx.U32[1], offset, shift_id)};
     return ctx.OpAccessChain(pointer_type, array, ctx.u32_zero_value, index);
@@ -21,7 +21,7 @@ Id Word(EmitContext& ctx, Id offset) {
     return ctx.OpLoad(ctx.U32[1], pointer);
 }
 
-std::pair<Id, Id> ExtractArgs(EmitContext& ctx, Id offset, u32 mask, u32 count) {
+std::pair<Id, Id> ExtractArgs(EmitContext& ctx, Id offset, uint32_t mask, uint32_t count) {
     const Id shift{ctx.OpShiftLeftLogical(ctx.U32[1], offset, ctx.Const(3U))};
     const Id bit{ctx.OpBitwiseAnd(ctx.U32[1], shift, ctx.Const(mask))};
     const Id count_id{ctx.Const(count)};
@@ -110,7 +110,7 @@ Id EmitLoadSharedU128(EmitContext& ctx, Id offset) {
         const Id shift_id{ctx.Const(2U)};
         const Id base_index{ctx.OpShiftRightArithmetic(ctx.U32[1], offset, shift_id)};
         std::array<Id, 4> values{};
-        for (u32 i = 0; i < 3; ++i) {
+        for (uint32_t i = 0; i < 3; ++i) {
             const Id index{i == 0 ? base_index : ctx.OpIAdd(ctx.U32[1], base_index, ctx.Const(i))};
             const Id pointer{ctx.OpAccessChain(ctx.shared_u32, ctx.shared_memory_u32, index)};
             values[i] = ctx.OpLoad(ctx.U32[1], pointer);
@@ -125,7 +125,7 @@ Id EmitLoadSharedU128(EmitContext& ctx, Id offset) {
     const Id shift_id{ctx.Const(2U)};
     const Id base_index{ctx.OpShiftRightArithmetic(ctx.U32[1], offset, shift_id)};
     std::array<Id, 4> values{};
-    for (u32 i = 0; i < 4; ++i) {
+    for (uint32_t i = 0; i < 4; ++i) {
         const Id index{i == 0 ? base_index : ctx.OpIAdd(ctx.U32[1], base_index, ctx.Const(i))};
         const Id pointer{ctx.OpAccessChain(ctx.shared_u32, ctx.shared_memory_u32, index)};
         values[i] = ctx.OpLoad(ctx.U32[1], pointer);
@@ -192,7 +192,7 @@ void EmitWriteSharedU128(EmitContext& ctx, Id offset, Id value) {
     }
     const Id shift{ctx.Const(2U)};
     const Id base_index{ctx.OpShiftRightArithmetic(ctx.U32[1], offset, shift)};
-    for (u32 i = 0; i < 4; ++i) {
+    for (uint32_t i = 0; i < 4; ++i) {
         const Id index{i == 0 ? base_index : ctx.OpIAdd(ctx.U32[1], base_index, ctx.Const(i))};
         const Id pointer{ctx.OpAccessChain(ctx.shared_u32, ctx.shared_memory_u32, index)};
         ctx.OpStore(pointer, ctx.OpCompositeExtract(ctx.U32[1], value, i));

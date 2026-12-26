@@ -16,7 +16,8 @@
 
 #include <boost/container/small_vector.hpp>
 
-#include "yuzu_common/common_types.h"
+#include "yuzu_video_core/address_types.h"
+#include <cstdint>
 #include "yuzu_video_core/coherence/manager.h"
 #include "yuzu_video_core/control/channel_state_cache.h"
 #include "yuzu_video_core/ir/compute_batch_tracker.h"
@@ -93,60 +94,60 @@ public:
                              StagingBufferPool& staging_pool, Scheduler& scheduler);
     ~RasterizerMetal() override;
 
-    void Draw(bool is_indexed, u32 instance_count) override;
+    void Draw(bool is_indexed, uint32_t instance_count) override;
     bool DrawIndirect() override;
     void DrawTexture(const VideoCommon::IR::DrawTextureCommand&) override;
     void Clear(const VideoCommon::IR::ClearCommand&) override;
     void DispatchCompute(const VideoCommon::IR::ComputeCommand& command) override;
     void ResetCounter(VideoCommon::QueryType type) override;
     void Query(const VideoCommon::IR::QueryCommand&) override;
-    void BindGraphicsUniformBuffer(size_t stage, u32 index, GPUVAddr gpu_addr, u32 size) override;
-    void DisableGraphicsUniformBuffer(size_t stage, u32 index) override;
-    bool PrefetchUniform(size_t stage, u32 index, DAddr device_addr, u32 max_size,
+    void BindGraphicsUniformBuffer(size_t stage, uint32_t index, GPUVAddr gpu_addr, uint32_t size) override;
+    void DisableGraphicsUniformBuffer(size_t stage, uint32_t index) override;
+    bool PrefetchUniform(size_t stage, uint32_t index, DAddr device_addr, uint32_t max_size,
                          VideoCommon::UniformPrefetch& prefetch) override;
-    u64 UniformPrefetchPosition() override;
-    void ApplyUniformPrefetch(size_t stage, u32 index,
+    uint64_t UniformPrefetchPosition() override;
+    void ApplyUniformPrefetch(size_t stage, uint32_t index,
                               const VideoCommon::UniformPrefetch& prefetch) override;
-    void ResetUniformPrefetch(u64 position) override;
+    void ResetUniformPrefetch(uint64_t position) override;
     void FlushAll() override;
-    void FlushNativeRegion(DAddr addr, u64 size) override;
-    bool MayFlushSharedPage(DAddr addr, u64 size) override;
-    bool MayHaveComputeWrites(DAddr addr, u64 size) override;
-    u64 ComputeWriteEpoch() override;
-    VideoCore::SharedPageAccess ObserveSharedPage(DAddr addr, u64 size) override;
-    bool AwaitsProtectedDownload(DAddr addr, u64 size) override;
-    bool AwaitsProtectedBufferDownload(DAddr addr, u64 size) override;
+    void FlushNativeRegion(DAddr addr, uint64_t size) override;
+    bool MayFlushSharedPage(DAddr addr, uint64_t size) override;
+    bool MayHaveComputeWrites(DAddr addr, uint64_t size) override;
+    uint64_t ComputeWriteEpoch() override;
+    VideoCore::SharedPageAccess ObserveSharedPage(DAddr addr, uint64_t size) override;
+    bool AwaitsProtectedDownload(DAddr addr, uint64_t size) override;
+    bool AwaitsProtectedBufferDownload(DAddr addr, uint64_t size) override;
     bool HasReadCachedProtectedDownloads() const override;
-    void WaitProtectedBufferDownloads(DAddr addr, u64 size) override;
-    bool HasPendingResult(DAddr addr, u64 size) override;
+    void WaitProtectedBufferDownloads(DAddr addr, uint64_t size) override;
+    bool HasPendingResult(DAddr addr, uint64_t size) override;
     bool CommitReadbacksForEarlySignal() override;
-    void DiscardReadbacksForEarlySignal(DAddr addr, u64 size) override;
-    void FlushRegion(DAddr addr, u64 size,
+    void DiscardReadbacksForEarlySignal(DAddr addr, uint64_t size) override;
+    void FlushRegion(DAddr addr, uint64_t size,
                      VideoCommon::CacheType which = VideoCommon::CacheType::All) override;
-    bool MustFlushRegion(DAddr addr, u64 size,
+    bool MustFlushRegion(DAddr addr, uint64_t size,
                          VideoCommon::CacheType which = VideoCommon::CacheType::All) override;
-    void InvalidateRegion(DAddr addr, u64 size,
+    void InvalidateRegion(DAddr addr, uint64_t size,
                           VideoCommon::CacheType which = VideoCommon::CacheType::All) override;
     void InnerInvalidation(std::span<const std::pair<DAddr, std::size_t>> sequences) override;
     void InnerConstBufferInvalidation(
         std::span<const std::pair<DAddr, std::size_t>> sequences) override;
-    void OnCacheInvalidation(PAddr addr, u64 size) override;
-    u64 OnCacheInvalidationAhead(PAddr addr, u64 size) override;
-    void OnCoarseCacheInvalidation(PAddr addr, u64 size) override;
-    bool OnCPUWrite(PAddr addr, u64 size) override;
+    void OnCacheInvalidation(DAddr addr, uint64_t size) override;
+    uint64_t OnCacheInvalidationAhead(DAddr addr, uint64_t size) override;
+    void OnCoarseCacheInvalidation(DAddr addr, uint64_t size) override;
+    bool OnCPUWrite(DAddr addr, uint64_t size) override;
     void OnGuestSynchronization() override;
-    bool IsReadCachedOnlyForQueryResults(DAddr addr, u64 size) const override;
-    RasterizerDownloadArea GetFlushArea(DAddr addr, u64 size) override;
+    bool IsReadCachedOnlyForQueryResults(DAddr addr, uint64_t size) const override;
+    RasterizerDownloadArea GetFlushArea(DAddr addr, uint64_t size) override;
     void InvalidateGPUCache() override;
-    void UnmapMemory(DAddr addr, u64 size) override;
-    void ModifyGPUMemory(size_t as_id, GPUVAddr addr, u64 size,
+    void UnmapMemory(DAddr addr, uint64_t size) override;
+    void ModifyGPUMemory(size_t as_id, GPUVAddr addr, uint64_t size,
                          bool preserve_contents = false) override;
     void SignalFence(std::function<void()>&& func) override;
     void SignalMemoryOperationFence(std::function<void()>&& func) override;
     void WaitForFence() override;
     void SyncOperation(std::function<void()>&& func) override;
-    void SignalSyncPoint(u32 value) override;
-    void SignalSyncPointPassedAtDecode(u32 value) override;
+    void SignalSyncPoint(uint32_t value) override;
+    void SignalSyncPointPassedAtDecode(uint32_t value) override;
     void SignalReference() override;
     void ReleaseFences(bool force) override;
     void WaitForIdle() override;
@@ -162,15 +163,15 @@ public:
                                const VideoCommon::IR::BlitConfig& copy_config) override;
     VideoCore::AccelerateDMAInterface& AccessAccelerateDMA() override;
     void AccelerateInlineToMemory(GPUVAddr address, size_t copy_size,
-                                  std::span<const u8> memory) override;
-    void LoadDiskResources(u64 title_id, std::stop_token stop_loading,
+                                  std::span<const uint8_t> memory) override;
+    void LoadDiskResources(uint64_t title_id, std::stop_token stop_loading,
                            const VideoCore::DiskResourceLoadCallback& callback,
                            std::string_view content_identity = {}, std::string_view game_path = {},
                            std::string_view game_context = {},
                            VideoCore::ShaderImportRequest* import = nullptr) override;
     void InitializeChannel(Tegra::Control::ChannelState& channel) override;
     void BindChannel(Tegra::Control::ChannelState& channel) override;
-    void ReleaseChannel(s32 channel_id) override;
+    void ReleaseChannel(int32_t channel_id) override;
 
     /// Hands recorded work to the worker and commits mid-frame. Without this a
     /// guest thread waiting on a fence waits out the whole frame's command list.
@@ -179,12 +180,12 @@ public:
     /// Null when @p config has not been rendered yet. Optionally reports the
     /// view's UNSCALED guest extent, what a guest-space crop is normalised to.
     [[nodiscard]] MTL::Texture* GetFramebufferTexture(const Tegra::FramebufferConfig& config,
-                                                      u32* unscaled_width = nullptr,
-                                                      u32* unscaled_height = nullptr);
+                                                      uint32_t* unscaled_width = nullptr,
+                                                      uint32_t* unscaled_height = nullptr);
 
     struct FrameDraws {
-        u32 total{};
-        u32 skipped{};
+        uint32_t total{};
+        uint32_t skipped{};
         bool new_render_targets{};
     };
     [[nodiscard]] FrameDraws TakeFrameDraws();
@@ -199,20 +200,20 @@ private:
     void EnsureVisibilityBuffer();
     void BeginPassVisibility(RenderPassState& pass);
     /// The slot this draw counts into, a new one when the pass or the counter range changed.
-    [[nodiscard]] u32 CountingSlot();
+    [[nodiscard]] uint32_t CountingSlot();
     /// Publishes the queries whose submissions completed; with wait, all of them.
     void ResolveOcclusionQueries(bool wait);
     /// Publishes the pending answers that overlap [gpu_addr, gpu_addr + size), waiting for them.
-    void ResolveOcclusionQueriesAt(GPUVAddr gpu_addr, u64 size);
+    void ResolveOcclusionQueriesAt(GPUVAddr gpu_addr, uint64_t size);
     /// Invalidates pending occlusion queries overlapping a CPU write / invalidation / unmap.
-    void InvalidatePendingOcclusion(DAddr addr, u64 size);
+    void InvalidatePendingOcclusion(DAddr addr, uint64_t size);
     void InvalidateSequences(std::span<const std::pair<DAddr, std::size_t>> sequences,
                              bool const_buffer_uploads);
 
     struct PendingOcclusion {
-        u64 tick;
-        u64 first_slot;
-        u64 end_slot;
+        uint64_t tick;
+        uint64_t first_slot;
+        uint64_t end_slot;
         GPUVAddr gpu_addr;
         Tegra::MemoryManager* memory;
         bool has_timeout;
@@ -222,32 +223,32 @@ private:
         /// True when guest CPU/DMA/newer query overwrote this address before retirement.
         bool invalidated = false;
         VideoCommon::Coherence::PhysicalDependencyTracker::Publication pending;
-        u64 mapping_gen = 0;
-        u64 gpu_mapping_gen = 0;
+        uint64_t mapping_gen = 0;
+        uint64_t gpu_mapping_gen = 0;
     };
     void RecordPublishedQuery(Tegra::MemoryManager& memory, GPUVAddr addr, bool timeout,
-                              u64 tick, u64 mapping_gen, u64 gpu_mapping_gen);
-    void ProtectResult(DAddr addr, u64 size, s32 delta);
+                              uint64_t tick, uint64_t mapping_gen, uint64_t gpu_mapping_gen);
+    void ProtectResult(DAddr addr, uint64_t size, int32_t delta);
     /// Latest submission tick of a pending occlusion result overlapping the range, or 0.
-    u64 PendingOcclusionTickAt(DAddr addr, u64 size);
+    uint64_t PendingOcclusionTickAt(DAddr addr, uint64_t size);
     /// Counts of protected query result pages (lock-free bitmap lives in m_coherence_manager).
-    std::unordered_map<u64, u32> m_protected_result_counts;
+    std::unordered_map<uint64_t, uint32_t> m_protected_result_counts;
     std::mutex m_protected_result_mutex;
-    static constexpr u32 VISIBILITY_SLOTS = 16384;
-    static constexpr u32 NO_VISIBILITY_SLOT = ~0u;
+    static constexpr uint32_t VISIBILITY_SLOTS = 16384;
+    static constexpr uint32_t NO_VISIBILITY_SLOT = ~0u;
     Owned<MTL::Buffer> m_visibility_buffer;
-    std::vector<u64> m_visibility_slot_tick;
+    std::vector<uint64_t> m_visibility_slot_tick;
     std::deque<PendingOcclusion> m_pending_occlusion;
-    std::atomic<u32> m_pending_occlusion_count{0};
-    std::atomic<u64> m_last_occlusion_tick{0};
+    std::atomic<uint32_t> m_pending_occlusion_count{0};
+    std::atomic<uint64_t> m_last_occlusion_tick{0};
     std::atomic<bool> m_occlusion_needs_fence{false};
     std::mutex m_occlusion_mutex;
     std::mutex m_occlusion_resolve_mutex;
-    u64 m_visibility_next{};         ///< Monotonic, the ring slot is this modulo VISIBILITY_SLOTS.
-    u64 m_visibility_first{};        ///< First slot of the current counter range.
-    u64 m_visibility_current{~0ull}; ///< Slot draws count into now, ~0 when none.
-    u64 m_visibility_current_pass{};
-    u32 m_visibility_pass_slot{NO_VISIBILITY_SLOT};
+    uint64_t m_visibility_next{};         ///< Monotonic, the ring slot is this modulo VISIBILITY_SLOTS.
+    uint64_t m_visibility_first{};        ///< First slot of the current counter range.
+    uint64_t m_visibility_current{~0ull}; ///< Slot draws count into now, ~0 when none.
+    uint64_t m_visibility_current_pass{};
+    uint32_t m_visibility_pass_slot{NO_VISIBILITY_SLOT};
     bool m_occlusion_used{};
     bool m_zpass_enabled{};
 
@@ -263,88 +264,88 @@ private:
         GPUVAddr condition_addr{};
         bool from_buffer{false};
         DAddr predicate_cpu_addr{};
-        u32 predicate_bytes{};
+        uint32_t predicate_bytes{};
         bool a_from_gpu{false};
         bool a_is_64bit{true};
-        u64 a_first_slot{};
-        u64 a_end_slot{};
-        u64 a_cpu_value{};
+        uint64_t a_first_slot{};
+        uint64_t a_end_slot{};
+        uint64_t a_cpu_value{};
         bool b_from_gpu{false};
         bool b_is_64bit{true};
-        u64 b_first_slot{};
-        u64 b_end_slot{};
-        u64 b_cpu_value{};
-        u64 wait_tick{};
+        uint64_t b_first_slot{};
+        uint64_t b_end_slot{};
+        uint64_t b_cpu_value{};
+        uint64_t wait_tick{};
     };
     GpuPredicate m_gpu_predicate{};
     [[nodiscard]] bool EvaluateGpuPredicateOnCpu();
-    [[nodiscard]] bool ResolveBufferPredicate(MTL::Buffer*& out_buffer, u32& out_offset);
+    [[nodiscard]] bool ResolveBufferPredicate(MTL::Buffer*& out_buffer, uint32_t& out_offset);
     /// The arguments of a draw that the GPU turns into nothing when the predicate fails. Not
     /// valid when the GPU cannot tell.
     [[nodiscard]] PatchedIndirect MakePredicatedDraw(const DrawParams& params);
 
     /// Distinct from m_draw_counter: resetting that one here would make
     /// FlushCommands drop a buffer that does have work in it.
-    u32 m_flush_work_counter{};
-    u32 m_dispatch_checks{};
+    uint32_t m_flush_work_counter{};
+    uint32_t m_dispatch_checks{};
     /// Work units per submission, halved whenever the GPU watchdog kills one.
-    u32 m_work_to_commit{512};
-    u32 m_seen_timeouts{};
+    uint32_t m_work_to_commit{512};
+    uint32_t m_seen_timeouts{};
     /// Wall-clock time and GPU tick of the last watchdog kill or bound growth.
     /// Growing back requires both real elapsed time without a kill and completed
     /// GPU submissions, so draw-heavy titles settle instead of bouncing back in
     /// milliseconds.
     std::chrono::steady_clock::time_point m_last_watchdog_event{};
-    u64 m_watchdog_gpu_tick{};
+    uint64_t m_watchdog_gpu_tick{};
     static constexpr std::chrono::seconds WATCHDOG_GROW_COOLDOWN{10};
-    static constexpr u64 WATCHDOG_GROW_MIN_GPU_TICKS = 64;
+    static constexpr uint64_t WATCHDOG_GROW_MIN_GPU_TICKS = 64;
     /// Encoded GPU work beyond the draws themselves (capture kernels, index
     /// expansions, gathers), so the cadence follows the command buffer.
-    u32 m_recorded_gpu_work{};
+    uint32_t m_recorded_gpu_work{};
     /// Submission the FlushWork counters belong to.
-    u64 m_flush_work_tick{};
+    uint64_t m_flush_work_tick{};
 
     /// Clearing more than the guest asked for destroys contents it expected to keep.
     struct ClearAspects {
         bool color{};
         bool depth{};
         bool stencil{};
-        u32 color_target{};
+        uint32_t color_target{};
         /// A clear is a load action, which would cover every layer of the pass.
-        u32 layer{};
-        u32 layer_count{1};
+        uint32_t layer{};
+        uint32_t layer_count{1};
         /// A load action has no channel mask, so a partial clear must be drawn.
-        u32 color_mask{0xf};
+        uint32_t color_mask{0xf};
         /// The guest's stencil write mask, for the same reason.
-        u32 stencil_mask{0xff};
+        uint32_t stencil_mask{0xff};
         /// Non-null when the clear is predicated on the GPU via conditional indirect args.
         MTL::Buffer* indirect_buffer{};
-        u32 indirect_offset{};
+        uint32_t indirect_offset{};
     };
 
     struct IndirectDraw {
         MTL::Buffer* buffer{};
-        u32 offset{};
-        u32 stride{};
+        uint32_t offset{};
+        uint32_t stride{};
         /// Entry count resolved on the GPU. See IndexPass::PatchIndirectCount.
         bool include_count{};
         /// The "indirect buffer" is a transform-feedback BYTE count, not draw
         /// arguments. See IndexPass::MakeByteCountDrawArgs.
         bool is_byte_count{};
-        u32 count{};
-        u32 instance_mask{0xFFFFFFFFu};
+        uint32_t count{};
+        uint32_t instance_mask{0xFFFFFFFFu};
     };
 
     /// @p indirect is null for an ordinary draw.
-    void DrawImpl(bool is_indexed, u32 instance_count, const IndirectDraw* indirect);
+    void DrawImpl(bool is_indexed, uint32_t instance_count, const IndirectDraw* indirect);
 
     /// False when there is nothing to draw into.
     bool UpdateRenderTargets(bool is_clear, const ClearAspects& aspects,
                              const VideoCommon::IR::ClearCommand* clear = nullptr);
-    void FlushRegionImpl(DAddr addr, u64 size, VideoCommon::CacheType which, bool native_read);
+    void FlushRegionImpl(DAddr addr, uint64_t size, VideoCommon::CacheType which, bool native_read);
     /// Points aliased colour slots that `written` leaves alone at throwaway
     /// memoryless targets, so only the slot that writes stores to the image.
-    void ScratchUnwrittenAliases(RenderPassState& pass, u32 written);
+    void ScratchUnwrittenAliases(RenderPassState& pass, uint32_t written);
 
     void UpdatePipelineState();
     [[nodiscard]] PipelineAttachments CurrentPipelineAttachments();
@@ -359,7 +360,7 @@ private:
     struct PipelineStateInputs {
         const void* engine{};
         const void* framebuffer{};
-        u64 rt_dirty_generation{}; ///< a new framebuffer can take the address of a freed one
+        uint64_t rt_dirty_generation{}; ///< a new framebuffer can take the address of a freed one
         VideoCommon::IR::Topology topology{};
         bool has_geometry_stage{};
 
@@ -375,11 +376,11 @@ private:
         /// Fragment stage: the shader reads color attachments through framebuffer
         /// fetch and wants its push constant block, with this selector, bound.
         bool reads_attachments{};
-        u32 attachment_reads{~0U};
+        uint32_t attachment_reads{~0U};
         /// Resolution scaling push constants (matches RescalingLayout word layout:
         /// 4 texture mask words + 2 image mask words).
         bool uses_rescaling{};
-        std::array<u32, 6> rescaling_masks{};
+        std::array<uint32_t, 6> rescaling_masks{};
         /// Vertex stage: true when at least one bound texture/image was written by
         /// the GPU (so a StageFragment -> StageVertex barrier is needed).
         bool reads_gpu_texture{};
@@ -393,41 +394,41 @@ private:
 
     /// Picks the color attachment each pixel local read of the fragment shader takes
     /// through framebuffer fetch, and nulls the view it would have sampled instead.
-    u32 SelectAttachmentReads(const CompactStageInfo& fragment,
+    uint32_t SelectAttachmentReads(const CompactStageInfo& fragment,
                               std::span<const AttachmentRead> reads,
-                              std::span<VideoCommon::ImageViewInOut> views, u32 scratch);
+                              std::span<VideoCommon::ImageViewInOut> views, uint32_t scratch);
 
     /// The colour attachments a draw with `pipeline` may modify.
-    [[nodiscard]] u32 WrittenColorAttachments(const GraphicsPipeline& pipeline) const;
+    [[nodiscard]] uint32_t WrittenColorAttachments(const GraphicsPipeline& pipeline) const;
 
     /// The aliased colour slots a draw writing `written` renders into scratch.
-    [[nodiscard]] u32 AliasScratch(u32 num_color, u32 written) const;
+    [[nodiscard]] uint32_t AliasScratch(uint32_t num_color, uint32_t written) const;
 
     struct VtgStageBindings {
         bool is_indexed{};
         bool is_indirect{};
-        u32 indirect_instance_mask{0xFFFFFFFFu};
-        u32 vertex_count{};
-        u32 instance_count{};
-        u32 base_vertex{};
-        u32 first_index{};
-        u32 base_instance{};
-        u32 index_bytes{};
+        uint32_t indirect_instance_mask{0xFFFFFFFFu};
+        uint32_t vertex_count{};
+        uint32_t instance_count{};
+        uint32_t base_vertex{};
+        uint32_t first_index{};
+        uint32_t base_instance{};
+        uint32_t index_bytes{};
 
         bool runs{};
-        u32 vertex_invocations{};
-        u32 geometry_invocations{};
-        u32 output_vertices{};
-        u32 output_indices{};
-        u32 total_primitives{};
-        u32 indirect_capacity{};
+        uint32_t vertex_invocations{};
+        uint32_t geometry_invocations{};
+        uint32_t output_vertices{};
+        uint32_t output_indices{};
+        uint32_t total_primitives{};
+        uint32_t indirect_capacity{};
         StagingBufferRef info_buffer;
         StagingBufferRef vertex_out;
         StagingBufferRef geometry_out;
         StagingBufferRef index_out;
         MTL::Buffer* indirect_args_buffer{};
-        u32 indirect_args_offset{};
-        u64 index_size{};
+        uint32_t indirect_args_offset{};
+        uint64_t index_size{};
         bool emits_points{};
         StagingBufferRef passthrough_arg_buffer;
     };
@@ -435,25 +436,25 @@ private:
     struct VtgDispatch {
         StagingBufferRef vertex_arg_buffer;
         MTL::Buffer* index_buffer{};
-        u64 index_gpu_address{};
-        u32 index_offset{};
-        u32 index_count{};
+        uint64_t index_gpu_address{};
+        uint32_t index_offset{};
+        uint32_t index_count{};
         MTL::Buffer* indirect_draw_buffer{};
-        u32 indirect_draw_offset{};
+        uint32_t indirect_draw_offset{};
     };
 
     /// Addresses the kernels of an emulated geometry stage take after the guest's buffers
     struct VtgArguments {
-        boost::container::small_vector<u64, 3 + Shader::VtgDrawInfo::NUM_ATTRIBUTES> vertex;
-        std::array<u64, 4> geometry{};
+        boost::container::small_vector<uint64_t, 3 + Shader::VtgDrawInfo::NUM_ATTRIBUTES> vertex;
+        std::array<uint64_t, 4> geometry{};
     };
 
     /// Push constants of the graphics stages
     struct DrawPushConstants {
-        u32 attachment_reads{};
-        u32 down_factor_bits{0x3F800000u};
-        std::array<f32, 4> render_area{};
-        std::array<u32, 6> rescaling_masks{};
+        uint32_t attachment_reads{};
+        uint32_t down_factor_bits{0x3F800000u};
+        std::array<float, 4> render_area{};
+        std::array<uint32_t, 6> rescaling_masks{};
         bool has_pointer_windows{}; ///< the windows themselves are large, and rare
 
         [[nodiscard]] bool operator==(const DrawPushConstants&) const noexcept = default;
@@ -462,7 +463,7 @@ private:
     /// A draw on its way through the stages of DrawImpl, in the order they fill it
     struct DrawContext {
         bool is_indexed{}; ///< as the guest draws it
-        u32 instance_count{};
+        uint32_t instance_count{};
         const IndirectDraw* guest_indirect{}; ///< null for an ordinary draw
 
         // SelectDrawPipeline
@@ -486,9 +487,9 @@ private:
         std::array<StageResources, NUM_PIPELINE_STAGES> stages{};
         IndexBufferBinding index_binding{};
         std::span<const BufferBinding> vertex_bindings{};
-        u32 enabled_vertex_slots{};
-        u32 vertex_stream_mask{};
-        boost::container::small_vector<u64, 4> vertex_stream_addrs;
+        uint32_t enabled_vertex_slots{};
+        uint32_t vertex_stream_mask{};
+        boost::container::small_vector<uint64_t, 4> vertex_stream_addrs;
 
         // ResolveDrawState
         VideoCommon::IR::Topology topology{}; ///< what the rasterizer gets
@@ -503,8 +504,8 @@ private:
         IndirectDraw indirect{}; ///< no buffer when the CPU knows the arguments
 
         // OpenDrawPass
-        u32 written_attachments{};
-        u32 visibility_slot{};
+        uint32_t written_attachments{};
+        uint32_t visibility_slot{};
 
         // What the worker does not have yet
         bool viewports_changed{};
@@ -530,7 +531,7 @@ private:
     /// Conditional rendering: false when the CPU already knows the draw is off
     [[nodiscard]] bool TestDrawPredicate(DrawContext& draw);
     /// Returns the submission the bindings are made for
-    [[nodiscard]] u64 BeginDrawBindings(const DrawContext& draw);
+    [[nodiscard]] uint64_t BeginDrawBindings(const DrawContext& draw);
     [[nodiscard]] bool BindDrawResources(DrawContext& draw);
     [[nodiscard]] bool ResolveDrawIndices(DrawContext& draw);
     void ResolveVertexStreams(DrawContext& draw);
@@ -548,7 +549,7 @@ private:
     /// NXEMU_GPU_IR=verify: compares the state of the draw with the registers
     void VerifyDrawContext(const DrawContext& draw);
     void RecordDraw(DrawContext& draw);
-    void FinishDraw(const DrawContext& draw, u64 bind_tick);
+    void FinishDraw(const DrawContext& draw, uint64_t bind_tick);
 
     /// Sizes the scratch buffers of an emulated geometry stage and fills its draw info
     [[nodiscard]] bool PrepareVtgDispatch(const VtgEmulation& vtg, VtgStageBindings& bindings,
@@ -561,7 +562,7 @@ private:
 
     struct RuntimeImageWriteState {
         StagingBufferRef mask{};
-        u32 mask_words{};
+        uint32_t mask_words{};
         bool has_candidates{};
         std::vector<VideoCommon::ImageViewId> views;
     };
@@ -591,7 +592,7 @@ private:
             dynamic_image_reads = false;
         }
 
-        void PushBuffer(const MTL::Buffer* buf, u64 off, u64 sz, u64 dev_addr, u64 dev_size,
+        void PushBuffer(const MTL::Buffer* buf, uint64_t off, uint64_t sz, uint64_t dev_addr, uint64_t dev_size,
                         bool is_write) noexcept {
             if (num_buffers >= MaxBuffers) {
                 untracked = true;
@@ -600,7 +601,7 @@ private:
             buffers[num_buffers++] = BufferSpan{buf, off, sz, dev_addr, dev_size, is_write};
         }
 
-        void PushImage(u32 img_id, bool is_write) noexcept {
+        void PushImage(uint32_t img_id, bool is_write) noexcept {
             has_image_writes |= is_write;
             if (num_images >= MaxImages) {
                 untracked = true;
@@ -621,9 +622,9 @@ private:
     [[nodiscard]] bool ConfigureComputeResources(
         const VideoCommon::IR::ComputeCommand& qmd, ComputePipeline& pipeline,
         StagingBufferRef& out_argument_buffer, StagingBufferRef& out_table_argument_buffer,
-        std::array<u32, 6>& out_rescaling_masks,
-        std::array<u32, BufferCache::MAX_WRITE_TRACK_SLOTS * 2>& out_write_tracking,
-        u32& out_write_tracking_bytes, RuntimeImageWriteState& out_runtime_image_writes,
+        std::array<uint32_t, 6>& out_rescaling_masks,
+        std::array<uint32_t, BufferCache::MAX_WRITE_TRACK_SLOTS * 2>& out_write_tracking,
+        uint32_t& out_write_tracking_bytes, RuntimeImageWriteState& out_runtime_image_writes,
         ComputeDispatchAccesses& out_accesses, ComputePipeline** out_pipeline = nullptr);
 
     const VideoCommon::IR::DrawBlocks* ir_draw{};
@@ -653,53 +654,53 @@ private:
     /// draw still renders after.
     bool RecordXfbCapture(GraphicsPipeline& pipeline, const GeometryEmulation& xfb,
                           Tegra::Engines::Maxwell3D::Regs::PrimitiveTopology topology,
-                          bool is_indexed, u32 count, u32 first_index, u32 base_vertex,
-                          u32 num_instances,
+                          bool is_indexed, uint32_t count, uint32_t first_index, uint32_t base_vertex,
+                          uint32_t num_instances,
                           const std::array<StageResources, NUM_PIPELINE_STAGES>& stages,
-                          std::span<const BufferBinding> vertex_bindings, u32 enabled_vertex_slots);
+                          std::span<const BufferBinding> vertex_bindings, uint32_t enabled_vertex_slots);
 
     ArgumentBufferBuilder m_argument_buffer;
     TransformFeedback m_transform_feedback;
 
     /// Cumulative like the hardware counters, per stream since the guest asks
     /// each of the four separately (subreport picks it).
-    std::array<u64, 4> m_xfb_primitives{};
+    std::array<uint64_t, 4> m_xfb_primitives{};
     /// Base vertex and base instance of the draw being recorded.
-    std::array<u32, 2> m_capture_draw_base{};
-    std::array<u64, 4> m_xfb_bytes{};
+    std::array<uint32_t, 2> m_capture_draw_base{};
+    std::array<uint64_t, 4> m_xfb_bytes{};
     bool m_xfb_session_active{};
-    std::array<u64, 4> m_xfb_session_addr{};
+    std::array<uint64_t, 4> m_xfb_session_addr{};
     Owned<MTL::Buffer> m_xfb_counter_buffer;
     std::array<bool, 4> m_xfb_vtg_pending{};
-    std::array<u64, 4> m_xfb_vtg_tick{};
+    std::array<uint64_t, 4> m_xfb_vtg_tick{};
     std::array<bool, 4> m_xfb_gpu_counter_synced{true, true, true, true};
 
     void EnsureXfbCounterBuffer();
-    void ResetXfbGpuCounters(u32 stream_mask, bool reset_bytes, bool reset_primitives);
-    void SyncCpuXfbCountersToGpu(u32 stream_mask);
+    void ResetXfbGpuCounters(uint32_t stream_mask, bool reset_bytes, bool reset_primitives);
+    void SyncCpuXfbCountersToGpu(uint32_t stream_mask);
     void BeginOrSyncXfbSession();
-    void ResolvePendingVtgXfbCounters(u32 stream);
+    void ResolvePendingVtgXfbCounters(uint32_t stream);
 
     /// One captured varying to move to guest memory, in bytes.
     struct XfbCopy {
-        u32 src_offset;
-        u32 dst_offset;
-        u32 components;
+        uint32_t src_offset;
+        uint32_t dst_offset;
+        uint32_t components;
     };
     /// A capture recorded this frame, also written to guest RAM at TickFrame.
     struct PendingXfbGather {
         /// Borrowed from TransformFeedback's segment pool, not owned, so a
         /// capture never pins a fresh allocation in the residency set.
         MTL::Buffer* capture{};
-        u64 tick{};
-        u32 capture_stride;
-        u32 vertices;
+        uint64_t tick{};
+        uint32_t capture_stride;
+        uint32_t vertices;
         struct Destination {
-            u64 guest_address;
+            uint64_t guest_address;
             /// Bytes the guest made available at guest_address. The write-back
             /// is clamped to it, an overrun lands in the next mesh.
-            u64 guest_size;
-            u32 out_stride;
+            uint64_t guest_size;
+            uint32_t out_stride;
             boost::container::small_vector<XfbCopy, 16> copies;
         };
         boost::container::small_vector<Destination, 4> destinations;
@@ -725,26 +726,26 @@ private:
     FenceManager m_fence_manager;
 
     /// So FlushCommands() can avoid committing an empty command buffer.
-    u32 m_draw_counter{};
+    uint32_t m_draw_counter{};
     /// True once any draw in the current frame wrote storage from the vertex stage (e.g. skinning).
     bool m_frame_had_vertex_storage_writes{};
     /// Submission tick of the last recorded draw/clear/dispatch. If a fence already
     /// flushed this tick, FlushCommands() skips a redundant empty submission.
-    u64 m_last_draw_tick{};
+    uint64_t m_last_draw_tick{};
 
     /// Opened just before the draw, so uploads can't close the encoder first.
     RenderPassState m_render_pass{};
     bool m_has_render_pass{};
     /// Framebuffer::ColorAliasMask of the pass in m_render_pass.
-    u32 m_color_alias_mask{};
-    std::array<u32, 8> m_color_alias_groups{};
+    uint32_t m_color_alias_mask{};
+    std::array<uint32_t, 8> m_color_alias_groups{};
     PipelineStateInputs m_pipeline_state_inputs{};
     const Framebuffer* m_current_framebuffer{};
-    u64 m_rt_dirty_generation{};
+    uint64_t m_rt_dirty_generation{};
 
     /// Slots ScratchUnwrittenAliases sent to scratch last, kept for draws that
     /// write none of a group so they do not split the pass.
-    u32 m_alias_scratch{};
+    uint32_t m_alias_scratch{};
     /// What was last recorded for the worker, which only gets the changes
     ViewportCache m_viewports;
     DynamicState m_recorded_dynamic{};
@@ -759,15 +760,15 @@ private:
     /// The engine the viewports were made for
     const void* m_viewports_engine{};
     /// Render pass serial & attachment write mask already reported to TextureCache.
-    u64 m_pass_marked_rt_serial{~0ull};
-    u32 m_pass_marked_rt_mask{};
+    uint64_t m_pass_marked_rt_serial{~0ull};
+    uint32_t m_pass_marked_rt_mask{};
     const Framebuffer* m_alias_framebuffer{};
 
     AccelerateDMA m_accelerate_dma;
     /// Payloads waiting behind a fence, see Query.
-    std::atomic<u32> m_payloads_held{0};
+    std::atomic<uint32_t> m_payloads_held{0};
     /// Submission whose draws had their vertex buffer usage marked.
-    u64 m_vertex_usage_tick{};
+    uint64_t m_vertex_usage_tick{};
     /// Reused per-draw descriptor scratch vectors and sampler memoizer (matches Vulkan's
     /// GraphicsPipeline::sampler_lookup) so large bindless arrays (e.g. RE Engine 929-2644
     /// textures/stage) avoid repeated heap reallocations and redundant guest-memory TSC lookups.
@@ -778,7 +779,7 @@ private:
     /// the same guest TIC/TSC table skip rebuilding and re-hashing thousands of
     /// entries on every draw.
     struct DirectTableBinding {
-        u32 count;
+        uint32_t count;
         Shader::TextureType type;
         bool is_multisample;
 
@@ -786,15 +787,15 @@ private:
     };
     struct DirectTable {
         StagingBufferRef buffer{};
-        u32 slot_count{};
+        uint32_t slot_count{};
         std::bitset<128> rescaled{};
     };
     struct DirectTableCacheEntry {
         boost::container::small_vector<DirectTableBinding, 4> bindings;
-        u64 tick{};
-        u64 view_generation{};
-        u64 table_version{};
-        u32 runtime_sampler_count{};
+        uint64_t tick{};
+        uint64_t view_generation{};
+        uint64_t table_version{};
+        uint32_t runtime_sampler_count{};
         bool is_rescaling{};
         bool is_compute{};
         DirectTable table{};
@@ -803,8 +804,8 @@ private:
                                         const VideoCommon::RuntimeTextureTable& table,
                                         bool track_rescaling, bool is_compute);
     std::array<DirectTableCacheEntry, 8> m_direct_table_cache{};
-    u32 m_direct_table_cache_next{};
-    u64 m_direct_table_rt_generation{};
+    uint32_t m_direct_table_cache_next{};
+    uint64_t m_direct_table_rt_generation{};
     /// Per-tick cbuf-level cache for large Set 0 combined texture+sampler arrays
     /// (e.g. RE Engine's 256-928 element probe/decal arrays). Matching raw cbuf bytes
     /// lets Phase 1 push only the deduplicated unique TIC/TSC handles through
@@ -812,40 +813,40 @@ private:
     /// >95% of redundant handle reads and view lookups while staying 100% exact on
     /// silent TIC/TSC mutations, CpuModified uploads, and feedback loops.
     struct LargeSet0ArrayCacheEntry {
-        u64 tick{};
-        u64 view_generation{};
+        uint64_t tick{};
+        uint64_t view_generation{};
         GPUVAddr cbuf_addr{};
-        u32 cbuf_offset{};
-        u32 stride{};
-        u32 count{};
-        u32 shift_left{};
-        u32 mask{};
-        u32 handle_or_const{};
+        uint32_t cbuf_offset{};
+        uint32_t stride{};
+        uint32_t count{};
+        uint32_t shift_left{};
+        uint32_t mask{};
+        uint32_t handle_or_const{};
         Shader::TextureType type{};
         bool is_multisample{};
         bool via_header_index{};
         bool is_rescaling{};
         bool desc_rescaled{};
-        u64 slots_hash{};
-        std::vector<u32> raw_handles;
-        std::vector<u32> unique_tic_indices;
-        std::vector<u32> unique_tsc_indices;
-        std::vector<u16> elem_to_unique_tic;
-        std::vector<u16> elem_to_unique_tsc;
+        uint64_t slots_hash{};
+        std::vector<uint32_t> raw_handles;
+        std::vector<uint32_t> unique_tic_indices;
+        std::vector<uint32_t> unique_tsc_indices;
+        std::vector<uint16_t> elem_to_unique_tic;
+        std::vector<uint16_t> elem_to_unique_tsc;
         std::vector<VideoCommon::ImageViewId> unique_view_ids;
         std::vector<VideoCommon::SamplerId> unique_sampler_ids;
-        std::vector<u64> slots;
+        std::vector<uint64_t> slots;
     };
     std::array<LargeSet0ArrayCacheEntry, 16> m_large_set0_cache{};
-    u32 m_large_set0_cache_next{};
+    uint32_t m_large_set0_cache_next{};
 
     /// Submits queued readback copies promptly when leaving a CPU-read render target.
     void CommitPendingReadbacks();
     MetalComputeBatchTracker m_compute_batch;
-    u64 m_last_compute_record_epoch{~0ull};
-    u64 m_last_compute_tick{~0ull};
-    u32 m_frame_draws{};
-    u32 m_frame_skipped_draws{};
+    uint64_t m_last_compute_record_epoch{~0ull};
+    uint64_t m_last_compute_tick{~0ull};
+    uint32_t m_frame_draws{};
+    uint32_t m_frame_skipped_draws{};
 };
 
 } // namespace Metal

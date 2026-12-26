@@ -15,7 +15,7 @@ EmuWindow::EmuWindow() {
 
 EmuWindow::~EmuWindow() {}
 
-std::pair<f32, f32> EmuWindow::MapToTouchScreen(u32 framebuffer_x, u32 framebuffer_y) const {
+std::pair<float, float> EmuWindow::MapToTouchScreen(uint32_t framebuffer_x, uint32_t framebuffer_y) const {
     std::tie(framebuffer_x, framebuffer_y) = ClipToTouchScreen(framebuffer_x, framebuffer_y);
     const float x =
         static_cast<float>(framebuffer_x - framebuffer_layout.screen.left) /
@@ -27,7 +27,7 @@ std::pair<f32, f32> EmuWindow::MapToTouchScreen(u32 framebuffer_x, u32 framebuff
     return std::make_pair(x, y);
 }
 
-std::pair<u32, u32> EmuWindow::ClipToTouchScreen(u32 new_x, u32 new_y) const {
+std::pair<uint32_t, uint32_t> EmuWindow::ClipToTouchScreen(uint32_t new_x, uint32_t new_y) const {
     new_x = std::max(new_x, framebuffer_layout.screen.left);
     new_x = std::min(new_x, framebuffer_layout.screen.right - 1);
 
@@ -37,7 +37,7 @@ std::pair<u32, u32> EmuWindow::ClipToTouchScreen(u32 new_x, u32 new_y) const {
     return std::make_pair(new_x, new_y);
 }
 
-void EmuWindow::UpdateCurrentFramebufferLayout(u32 width, u32 height) {
+void EmuWindow::UpdateCurrentFramebufferLayout(uint32_t width, uint32_t height) {
     NotifyFramebufferLayoutChanged(Layout::DefaultFrameLayout(width, height));
 }
 

@@ -57,7 +57,7 @@ std::unique_ptr<VideoCore::RendererBase> CreateRenderer(Tegra::Host1x::Host1x & 
         {
             throw std::runtime_error{"No Vulkan display"};
         }
-        if (Metal::IsMetal4Supported(static_cast<u32>(videoSettings.vulkan_device)))
+        if (Metal::IsMetal4Supported(static_cast<uint32_t>(videoSettings.vulkan_device)))
         {
             return std::make_unique<Metal::RendererMetal>(emu_window, device_memory, gpu, *display);
         }

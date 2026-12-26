@@ -9,14 +9,14 @@
 
 #include <boost/container/small_vector.hpp>
 
-#include "yuzu_common/common_types.h"
+#include <cstdint>
 #include "yuzu_shader_recompiler/shader_info.h"
 #include "yuzu_video_core/surface.h"
 
 namespace Vulkan {
 
 struct NumericTypeBinding {
-    u32 view_index{};
+    uint32_t view_index{};
     Shader::TextureNumericType expected{};
 };
 
@@ -56,12 +56,12 @@ using NumericTypeKey = boost::container::small_vector<Shader::TextureNumericType
 /// recording every descriptor whose numeric type was queried from the bound texture.
 template <typename StageInfo>
 inline void CollectNumericTypeBindings(
-    const StageInfo& info, bool skip_direct_textures, u32& view_index,
+    const StageInfo& info, bool skip_direct_textures, uint32_t& view_index,
     boost::container::small_vector_base<NumericTypeBinding>& out) {
     for (const Shader::TextureBufferDescriptor& desc : info.texture_buffer_descriptors) {
         if (desc.sources.empty()) {
             if (desc.numeric_type_from_binding) {
-                for (u32 i = 0; i < desc.count; ++i) {
+                for (uint32_t i = 0; i < desc.count; ++i) {
                     out.push_back({view_index + i, desc.numeric_type});
                 }
             }
@@ -84,7 +84,7 @@ inline void CollectNumericTypeBindings(
         }
         if (desc.sources.empty()) {
             if (desc.numeric_type_from_binding) {
-                for (u32 i = 0; i < desc.count; ++i) {
+                for (uint32_t i = 0; i < desc.count; ++i) {
                     out.push_back({view_index + i, desc.numeric_type});
                 }
             }

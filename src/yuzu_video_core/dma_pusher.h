@@ -12,7 +12,8 @@
 #include <queue>
 
 #include "common/bit_field.h"
-#include "yuzu_common/common_types.h"
+#include "yuzu_video_core/address_types.h"
+#include <cstdint>
 #include "common/scratch_buffer.h"
 #include "yuzu_video_core/command_header.h"
 #include "yuzu_video_core/engines/engine_interface.h"
@@ -43,7 +44,7 @@ class MemoryManager;
 //
 // Register Description (approx):
 // https://github.com/NVIDIA/open-gpu-doc/blob/ab27fc22db5de0d02a4cabe08e555663b62db4d4/manuals/volta/gv100/dev_pbdma.ref.txt
-enum class BufferMethods : u32 {
+enum class BufferMethods : uint32_t {
     BindObject = 0x0,
     Illegal = 0x1,
     Nop = 0x2,
@@ -70,12 +71,12 @@ enum class BufferMethods : u32 {
 
 struct CommandListHeader {
     union {
-        u64 raw;
-        BitField<0, 1, u64> conditional_fetch;
-        BitField<40, 1, u64> is_privileged;
-        BitField<41, 1, u64> is_non_main;
-        BitField<42, 21, u64> size;
-        BitField<63, 1, u64> sync;
+        uint64_t raw;
+        BitField<0, 1, uint64_t> conditional_fetch;
+        BitField<40, 1, uint64_t> is_privileged;
+        BitField<41, 1, uint64_t> is_non_main;
+        BitField<42, 21, uint64_t> size;
+        BitField<63, 1, uint64_t> sync;
     };
 
     [[nodiscard]] GPUVAddr Address() const {
@@ -83,11 +84,11 @@ struct CommandListHeader {
         return static_cast<GPUVAddr>(raw & 0xFFFFFFFFFCULL);
     }
 };
-static_assert(sizeof(CommandListHeader) == sizeof(u64), "CommandListHeader is incorrect size");
+static_assert(sizeof(CommandListHeader) == sizeof(uint64_t), "CommandListHeader is incorrect size");
 
-inline CommandHeader BuildCommandHeader(BufferMethods method, u32 arg_count, SubmissionMode mode) {
+inline CommandHeader BuildCommandHeader(BufferMethods method, uint32_t arg_count, SubmissionMode mode) {
     CommandHeader result{};
-    result.method.Assign(static_cast<u32>(method));
+    result.method.Assign(static_cast<uint32_t>(method));
     result.arg_count.Assign(arg_count);
     result.mode.Assign(mode);
     return result;
@@ -123,7 +124,7 @@ public:
 
     void DispatchCalls();
 
-    void BindSubchannel(Engines::EngineInterface* engine, u32 subchannel_id,
+    void BindSubchannel(Engines::EngineInterface* engine, uint32_t subchannel_id,
                         Engines::EngineTypes engine_type) {
         FlushFrontSink(subchannel_id);
         subchannels[subchannel_id] = engine;
@@ -144,10 +145,10 @@ public:
     }
 
 private:
-    static constexpr u32 non_puller_methods = 0x40;
-    static constexpr u64 MaxListsAheadOfGpuThread = 2;
-    static constexpr u32 max_subchannels = 8;
-    enum class MemoryOperationSyncState : u8 {
+    static constexpr uint32_t non_puller_methods = 0x40;
+    static constexpr uint64_t MaxListsAheadOfGpuThread = 2;
+    static constexpr uint32_t max_subchannels = 8;
+    enum class MemoryOperationSyncState : uint8_t {
         None,
         Skip,
         Armed,
@@ -168,9 +169,9 @@ private:
     void DrainMaxwell3DMemoryWrites(GPUVAddr address, size_t size, bool payload) const;
     /// The whole entry continues a macro or inline compute parameter command
     bool IsPayloadEntry(size_t words) const;
-    bool IsAcquireMet(u32 method, u32 argument) const;
-    void UpdateUniformPrefetchAtAcquire(u32 method, u32 argument) const;
-    void FrontSyncpointIncrement(u32 method, u32 argument) const;
+    bool IsAcquireMet(uint32_t method, uint32_t argument) const;
+    void UpdateUniformPrefetchAtAcquire(uint32_t method, uint32_t argument) const;
+    void FrontSyncpointIncrement(uint32_t method, uint32_t argument) const;
     void WaitForGpuThreadToCatchUp();
     void ResumeUniformPrefetch() const;
 
@@ -181,42 +182,42 @@ private:
         enum class Kind { Anywhere, Range, Nothing };
         Kind kind{Kind::Anywhere};
         GPUVAddr address{};
-        u64 size{};
+        uint64_t size{};
         /// A second range, such as the semaphore a copy releases
         GPUVAddr extra_address{};
-        u64 extra_size{};
+        uint64_t extra_size{};
     };
 
     /// Runs `work` on the GPU thread after the queued Maxwell3D methods
     void PostBack(std::function<void()>&& work) const;
     void PostBack(std::function<void()>&& work, BackWrites writes) const;
-    BackWrites PullerWrites(u32 method, std::span<const u32> arguments) const;
-    BackWrites EngineWrites(u32 subchannel_id, u32 method) const;
-    BackWrites UploadWrites(u32 subchannel_id) const;
+    BackWrites PullerWrites(uint32_t method, std::span<const uint32_t> arguments) const;
+    BackWrites EngineWrites(uint32_t subchannel_id, uint32_t method) const;
+    BackWrites UploadWrites(uint32_t subchannel_id) const;
     BackWrites CopyWrites() const;
     BackWrites BlitWrites() const;
-    static u64 BlockLinearSize(u64 line_bytes, u32 height, u32 depth, u32 block_height,
-                               u32 block_depth);
-    void TrackFrontRegister(u32 subchannel_id, u32 method, u32 argument) const;
-    void ApplyFrontSink(u32 subchannel_id) const;
+    static uint64_t BlockLinearSize(uint64_t line_bytes, uint32_t height, uint32_t depth, uint32_t block_height,
+                               uint32_t block_depth);
+    void TrackFrontRegister(uint32_t subchannel_id, uint32_t method, uint32_t argument) const;
+    void ApplyFrontSink(uint32_t subchannel_id) const;
     /// Records the pages of a fetched entry, true when one was never fetched before
-    bool FetchesNewPages(DAddr address, u64 size) const;
+    bool FetchesNewPages(DAddr address, uint64_t size) const;
     /// Decode thread, after reading an entry: keeps it while dispatches launched before it may
     /// still be queued
     void RecordUnwaitedEntry(GPUVAddr address, size_t size) const;
     /// True when an entry read while dispatch `id` was queued now lies in compute written pages
-    bool UnwaitedEntryWritten(u64 id) const;
+    bool UnwaitedEntryWritten(uint64_t id) const;
     /// GPU thread, after dispatch `id` ran
-    void DispatchRan(u64 id) const;
+    void DispatchRan(uint64_t id) const;
     bool IsKnownPushbuffer(GPUVAddr address, size_t size) const;
     /// Records the entry pages, true when a queued dispatch may have written the entry
     bool DispatchMayWrite(GPUVAddr address, size_t size,
                           std::span<const std::pair<DAddr, std::size_t>> ranges) const;
-    std::vector<std::pair<u32, u32>>& SinkFor(u32 subchannel_id) const;
-    void FlushFrontSink(u32 subchannel_id) const;
+    std::vector<std::pair<uint32_t, uint32_t>>& SinkFor(uint32_t subchannel_id) const;
+    void FlushFrontSink(uint32_t subchannel_id) const;
 
-    void CallMethod(u32 argument) const;
-    void CallMultiMethod(const u32* base_start, u32 num_methods) const;
+    void CallMethod(uint32_t argument) const;
+    void CallMultiMethod(const uint32_t* base_start, uint32_t num_methods) const;
 
     Common::ScratchBuffer<CommandHeader>
         command_headers; ///< Buffer for list of commands fetched at once
@@ -225,12 +226,12 @@ private:
     std::size_t dma_pushbuffer_subindex{};  ///< Index within a command list within the pushbuffer
 
     struct DmaState {
-        u32 method;            ///< Current method
-        u32 subchannel;        ///< Current subchannel
-        u32 method_count;      ///< Current method count
-        u32 length_pending;    ///< Large NI command length pending
+        uint32_t method;            ///< Current method
+        uint32_t subchannel;        ///< Current subchannel
+        uint32_t method_count;      ///< Current method count
+        uint32_t length_pending;    ///< Large NI command length pending
         GPUVAddr dma_get;      ///< Currently read segment
-        u64 dma_word_offset;   ///< Current word offset from address
+        uint64_t dma_word_offset;   ///< Current word offset from address
         bool non_incrementing; ///< Current command's NI flag
         bool is_last_call;
     };
@@ -246,67 +247,67 @@ private:
     std::array<Engines::EngineTypes, max_subchannels> subchannel_type;
     Engines::EngineInterface* maxwell3d_engine{};
     /// Register writes for engines that run on the GPU thread, see SinkFor
-    mutable std::array<std::vector<std::pair<u32, u32>>, max_subchannels> front_sinks;
+    mutable std::array<std::vector<std::pair<uint32_t, uint32_t>>, max_subchannels> front_sinks;
     /// Puller methods that only write a register, sent with the next puller method that acts
     mutable std::vector<Engines::Puller::MethodCall> pending_puller;
     /// The current GP entry continues a compute parameter payload, see Step
     bool compute_payload_entry{};
     /// GPU-thread scratch buffer for compute parameter payloads re-read after queued work
-    mutable Common::ScratchBuffer<u32> reread_payload;
-    mutable std::array<u32, static_cast<u32>(BufferMethods::NonPullerMethods)> front_puller_regs{};
+    mutable Common::ScratchBuffer<uint32_t> reread_payload;
+    mutable std::array<uint32_t, static_cast<uint32_t>(BufferMethods::NonPullerMethods)> front_puller_regs{};
     mutable bool unmet_acquire_seen{};
     /// A compute dispatch may still be queued for the GPU thread
     mutable bool queued_dispatch{};
 
     /// Dispatches launched by the decode thread without a wait, numbered from 1
-    mutable u64 launched_dispatches{};
+    mutable uint64_t launched_dispatches{};
     /// The dispatch the method being posted launches, 0 for none
-    mutable u64 posted_dispatch{};
+    mutable uint64_t posted_dispatch{};
     /// The last dispatch the GPU thread ran
-    mutable std::atomic<u64> completed_dispatches{};
+    mutable std::atomic<uint64_t> completed_dispatches{};
     /// Entries read while dispatches first..last were queued, see DispatchRan. Atomic fields:
     /// the GPU thread reads them while the decode thread records more.
     struct UnwaitedEntry
     {
-        std::atomic<u64> address{};
-        std::atomic<u64> size{};
-        std::atomic<u64> first{};
-        std::atomic<u64> last{};
+        std::atomic<uint64_t> address{};
+        std::atomic<uint64_t> size{};
+        std::atomic<uint64_t> first{};
+        std::atomic<uint64_t> last{};
     };
     static constexpr size_t UnwaitedEntryCount = 2048;
     mutable std::array<UnwaitedEntry, UnwaitedEntryCount> unwaited_entries{};
-    mutable std::atomic<u64> unwaited_count{};
+    mutable std::atomic<uint64_t> unwaited_count{};
     /// GPU thread: the compute write epoch at the last dispatch that ran
-    mutable u64 checked_epoch{};
+    mutable uint64_t checked_epoch{};
     /// A dispatch wrote commands read before it ran: every dispatch is waited for
     mutable std::atomic<bool> strict_dispatch_wait{};
     /// Device pages fetched as pushbuffer entries, see FetchesNewPages
     static constexpr unsigned FetchedAddressBits = 34;
     static constexpr unsigned FetchedPageBits = 12;
-    mutable std::vector<u64> fetched_pages =
-        std::vector<u64>((u64{1} << (FetchedAddressBits - FetchedPageBits)) / 64);
+    mutable std::vector<uint64_t> fetched_pages =
+        std::vector<uint64_t>((uint64_t{1} << (FetchedAddressBits - FetchedPageBits)) / 64);
     /// GPU pages fetched before that no dispatch wrote, valid while the mapping and the
     /// dispatch written pages stay the same, see IsKnownPushbuffer
     struct KnownPage
     {
-        u64 page{~u64{0}};
-        u64 mapping_generation{};
-        u64 compute_write_epoch{};
+        uint64_t page{~uint64_t{0}};
+        uint64_t mapping_generation{};
+        uint64_t compute_write_epoch{};
     };
     static constexpr size_t KnownPageCount = 1024;
     mutable std::vector<KnownPage> known_pages = std::vector<KnownPage>(KnownPageCount);
     /// Inline to memory registers of KeplerCompute and KeplerMemory, as the engines will have them
-    mutable std::array<std::array<u32, 13>, 2> front_upload{};
+    mutable std::array<std::array<uint32_t, 13>, 2> front_upload{};
     /// MaxwellDMA and Fermi2D registers, as the engines will have them when they run
-    mutable std::array<u32, 0x800> front_copy{};
-    mutable std::array<u32, 0x258> front_blit{};
+    mutable std::array<uint32_t, 0x800> front_copy{};
+    mutable std::array<uint32_t, 0x258> front_blit{};
 
     GPU& gpu;
     MemoryManager& memory_manager;
     mutable Engines::Puller puller;
     bool signals_fences_at_decode{};
-    u64 lists_posted{};
-    std::atomic<u64> lists_done{};
+    uint64_t lists_posted{};
+    std::atomic<uint64_t> lists_done{};
 
     VideoCore::RasterizerInterface* rasterizer{};
 };

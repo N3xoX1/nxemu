@@ -10,7 +10,7 @@
 
 #include <boost/container/small_vector.hpp>
 
-#include "yuzu_common/common_types.h"
+#include <cstdint>
 #include "yuzu_video_core/engines/maxwell_3d.h"
 #include "yuzu_video_core/renderer_vulkan/vk_descriptor_pool.h"
 #include "yuzu_video_core/renderer_vulkan/vk_update_descriptor.h"
@@ -36,8 +36,8 @@ public:
                          vk::Span<VkDescriptorSetLayoutBinding> bindings,
                          vk::Span<VkDescriptorUpdateTemplateEntry> templates,
                          const DescriptorBankInfo& bank_info,
-                         vk::Span<VkPushConstantRange> push_constants, std::span<const u32> code,
-                         std::optional<u32> optional_subgroup_size = std::nullopt);
+                         vk::Span<VkPushConstantRange> push_constants, std::span<const uint32_t> code,
+                         std::optional<uint32_t> optional_subgroup_size = std::nullopt);
     ~ComputePass();
 
 protected:
@@ -57,8 +57,8 @@ public:
     ReadbackDeltaPass(const Device& device, Scheduler& scheduler, DescriptorPool& pool,
                      ComputePassDescriptorQueue& queue);
     void Copy(VkBuffer source, VkBuffer reference, VkBuffer destination, VkBuffer flags,
-              u64 source_offset, u64 destination_offset, u64 size, u64 flag_offset,
-              u64 flags_size, const std::array<u32, 4>& valid_mask);
+              uint64_t source_offset, uint64_t destination_offset, uint64_t size, uint64_t flag_offset,
+              uint64_t flags_size, const std::array<uint32_t, 4>& valid_mask);
 private:
     Scheduler& scheduler;
     ComputePassDescriptorQueue& queue;
@@ -70,8 +70,8 @@ public:
     TrackedReadbackPass(const Device& device, Scheduler& scheduler, DescriptorPool& pool,
                         ComputePassDescriptorQueue& queue);
     void Copy(VkBuffer source, VkBuffer destination, VkBuffer flags, VkBuffer bitmap,
-              u64 source_offset, u64 destination_offset, u64 size, u64 flag_offset,
-              u64 flags_size, u64 bitmap_size, u64 device_addr);
+              uint64_t source_offset, uint64_t destination_offset, uint64_t size, uint64_t flag_offset,
+              uint64_t flags_size, uint64_t bitmap_size, uint64_t device_addr);
 private:
     Scheduler& scheduler;
     ComputePassDescriptorQueue& queue;
@@ -82,8 +82,8 @@ private:
 class IndirectCountPass final : public ComputePass {
 public:
     IndirectCountPass(const Device& device, Scheduler& scheduler, DescriptorPool& pool);
-    void Convert(VkBuffer source, u64 source_offset, VkBuffer count, u64 count_offset,
-                 VkBuffer destination, u64 destination_offset, u32 max_draws, u32 stride);
+    void Convert(VkBuffer source, uint64_t source_offset, VkBuffer count, uint64_t count_offset,
+                 VkBuffer destination, uint64_t destination_offset, uint32_t max_draws, uint32_t stride);
 
 private:
     Scheduler& scheduler;
@@ -99,7 +99,7 @@ public:
     /// the first argument word, the topology, the capacity in vertices, the indices per
     /// primitive and the mask the guest macro applies to the instance count.
     void Record(vk::CommandBuffer cmdbuf, const std::array<VkDescriptorBufferInfo, 4>& buffers,
-                const std::array<u32, 5>& parameters);
+                const std::array<uint32_t, 5>& parameters);
 };
 
 /// Packs a D24S8 download read as separate depth (32-bit words) and stencil (bytes) planes into
@@ -127,8 +127,8 @@ public:
 
     /// Assemble uint8 indices into an uint16 index buffer
     /// Returns a pair with the staging buffer, and the offset where the assembled data is
-    std::pair<VkBuffer, VkDeviceSize> Assemble(u32 num_vertices, VkBuffer src_buffer,
-                                               u32 src_offset);
+    std::pair<VkBuffer, VkDeviceSize> Assemble(uint32_t num_vertices, VkBuffer src_buffer,
+                                               uint32_t src_offset);
 
 private:
     Scheduler& scheduler;
@@ -145,8 +145,8 @@ public:
     ~QuadIndexedPass();
 
     std::pair<VkBuffer, VkDeviceSize> Assemble(
-        Tegra::Engines::Maxwell3D::Regs::IndexFormat index_format, u32 num_vertices,
-        u32 base_vertex, VkBuffer src_buffer, u32 src_offset, bool is_strip);
+        Tegra::Engines::Maxwell3D::Regs::IndexFormat index_format, uint32_t num_vertices,
+        uint32_t base_vertex, VkBuffer src_buffer, uint32_t src_offset, bool is_strip);
 
 private:
     Scheduler& scheduler;
@@ -160,7 +160,7 @@ public:
         const Device& device_, Scheduler& scheduler_, DescriptorPool& descriptor_pool_,
         ComputePassDescriptorQueue& compute_pass_descriptor_queue_);
 
-    void Resolve(VkBuffer dst_buffer, VkBuffer src_buffer, u32 src_offset, bool compare_to_zero);
+    void Resolve(VkBuffer dst_buffer, VkBuffer src_buffer, uint32_t src_offset, bool compare_to_zero);
 
 private:
     Scheduler& scheduler;

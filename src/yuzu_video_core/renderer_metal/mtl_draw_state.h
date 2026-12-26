@@ -10,7 +10,7 @@
 #include <bit>
 #include <cstddef>
 
-#include "yuzu_common/common_types.h"
+#include <cstdint>
 #include "yuzu_common/logging/log.h"
 #include "yuzu_shader_recompiler/program_header.h"
 #include "yuzu_video_core/dirty_flags.h"
@@ -26,8 +26,8 @@ namespace IR = VideoCommon::IR;
 /// Counts the draws lost at this point and says so each time the count doubles
 #define DROP_DRAW(why)                                                                             \
     do {                                                                                           \
-        static std::atomic<u64> drop_count{0};                                                     \
-        const u64 drawdiag_c = drop_count.fetch_add(1, std::memory_order_relaxed) + 1;             \
+        static std::atomic<uint64_t> drop_count{0};                                                     \
+        const uint64_t drawdiag_c = drop_count.fetch_add(1, std::memory_order_relaxed) + 1;             \
         if (std::has_single_bit(drawdiag_c)) {                                                     \
             LOG_WARNING(Render_Metal, "Dropped {} draw(s): {}", drawdiag_c, why);                  \
         }                                                                                          \
@@ -35,7 +35,7 @@ namespace IR = VideoCommon::IR;
 
 /// Flags of this backend, after the ones all the backends have
 namespace Dirty {
-enum : u8 {
+enum : uint8_t {
     PipelineState = VideoCommon::Dirty::LastCommonEntry, ///< what BuildFixedPipelineState reads
     Viewports,                                           ///< and scissors
     XfbSession,
@@ -54,17 +54,17 @@ GuestTopology(IR::Topology topology) {
 
 /// The arguments of a draw for Metal, which only draws some topologies
 struct DrawParams {
-    u32 base_instance{};
-    u32 num_instances{};
-    u32 base_vertex{};
-    u32 num_vertices{};
-    u32 first_index{};
+    uint32_t base_instance{};
+    uint32_t num_instances{};
+    uint32_t base_vertex{};
+    uint32_t num_vertices{};
+    uint32_t first_index{};
     bool is_indexed{};
 
     [[nodiscard]] bool operator==(const DrawParams&) const noexcept = default;
 };
 
-[[nodiscard]] DrawParams MakeDrawParams(const IR::DrawArgs& args, u32 num_instances);
+[[nodiscard]] DrawParams MakeDrawParams(const IR::DrawArgs& args, uint32_t num_instances);
 
 /// Viewports and scissors in host pixels
 struct ViewportList {
@@ -73,7 +73,7 @@ struct ViewportList {
     std::array<MTL::Viewport, MAX> viewports; ///< not set by the constructor
     std::array<MTL::ScissorRect, MAX> scissors;
     /// 1 when they are all the same: the driver validates every one that is bound
-    u32 count{};
+    uint32_t count{};
     bool any_scissor{}; ///< does one of the scissors let something through
 
     /// Is it what the encoder would get from `other`
@@ -82,10 +82,10 @@ struct ViewportList {
 
 /// What the viewports depend on besides their block
 struct ViewportTarget {
-    s64 width{}; ///< of the render area, in host pixels
-    s64 height{};
-    f32 scale{1.0f};
-    f32 depth_offset{}; ///< see IR::D24CompareOffset
+    int64_t width{}; ///< of the render area, in host pixels
+    int64_t height{};
+    float scale{1.0f};
+    float depth_offset{}; ///< see IR::D24CompareOffset
 
     [[nodiscard]] bool operator==(const ViewportTarget&) const noexcept = default;
 };
@@ -96,7 +96,7 @@ struct ViewportTarget {
 /// The viewports the encoder was last given, so that a draw only sends them when they change
 class ViewportCache {
 public:
-    enum class Result : u8 {
+    enum class Result : uint8_t {
         Same,    ///< the encoder already has them
         Changed, ///< Recorded() has to be sent
         Skip,    ///< every scissor is empty, and Metal rejects an empty rectangle
@@ -126,20 +126,20 @@ private:
 
 /// A rectangle in host pixels, inside the render area
 struct ScissorBounds {
-    s64 left;
-    s64 top;
-    s64 right;
-    s64 bottom;
+    int64_t left;
+    int64_t top;
+    int64_t right;
+    int64_t bottom;
 };
 
 /// Scissor `index` alone, which is also what cuts a clear
-[[nodiscard]] ScissorBounds GuestScissor(const IR::ViewportsBlock& block, size_t index, f32 scale,
-                                         s64 area_width, s64 area_height);
+[[nodiscard]] ScissorBounds GuestScissor(const IR::ViewportsBlock& block, size_t index, float scale,
+                                         int64_t area_width, int64_t area_height);
 
 /// What cuts the draws to viewport `index`: the render area replaces the scissors when shaders
 /// output pixels
-[[nodiscard]] MTL::ScissorRect DrawScissor(const IR::ViewportsBlock& block, size_t index, f32 scale,
-                                           s64 area_width, s64 area_height);
+[[nodiscard]] MTL::ScissorRect DrawScissor(const IR::ViewportsBlock& block, size_t index, float scale,
+                                           int64_t area_width, int64_t area_height);
 
 /// Kept out of the pipeline key: a depth function change is not a recompile.
 [[nodiscard]] DepthStencilState MakeDepthStencilState(const IR::DepthStencilBlock& block,
@@ -159,10 +159,10 @@ struct RasterState {
 
 /// Values that change more often than the state around them
 struct DynamicState {
-    u32 stencil_front{};
-    u32 stencil_back{};
-    std::array<f32, 3> depth_bias{}; ///< units, slope and clamp
-    std::array<f32, 4> blend_color{};
+    uint32_t stencil_front{};
+    uint32_t stencil_back{};
+    std::array<float, 3> depth_bias{}; ///< units, slope and clamp
+    std::array<float, 4> blend_color{};
 
     [[nodiscard]] bool operator==(const DynamicState&) const noexcept = default;
 };

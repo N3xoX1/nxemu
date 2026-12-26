@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 
 #include "common/bit_field.h"
-#include "yuzu_common/common_types.h"
+#include <cstdint>
 #include "yuzu_shader_recompiler/frontend/maxwell/translate/impl/common_funcs.h"
 #include "yuzu_shader_recompiler/frontend/maxwell/translate/impl/impl.h"
 
@@ -14,18 +14,18 @@ IR::U1 IsetCompare(IR::IREmitter& ir, const IR::U32& operand_1, const IR::U32& o
              : IntegerCompare(ir, operand_1, operand_2, compare_op, is_signed);
 }
 
-void ISET(TranslatorVisitor& v, u64 insn, const IR::U32& src_b) {
+void ISET(TranslatorVisitor& v, uint64_t insn, const IR::U32& src_b) {
     union {
-        u64 insn;
+        uint64_t insn;
         BitField<0, 8, IR::Reg> dest_reg;
         BitField<8, 8, IR::Reg> src_reg;
         BitField<39, 3, IR::Pred> pred;
-        BitField<42, 1, u64> neg_pred;
-        BitField<43, 1, u64> x;
-        BitField<44, 1, u64> bf;
+        BitField<42, 1, uint64_t> neg_pred;
+        BitField<43, 1, uint64_t> x;
+        BitField<44, 1, uint64_t> bf;
         BitField<45, 2, BooleanOp> bop;
-        BitField<47, 1, u64> cc;
-        BitField<48, 1, u64> is_signed;
+        BitField<47, 1, uint64_t> cc;
+        BitField<48, 1, uint64_t> is_signed;
         BitField<49, 3, CompareOp> compare_op;
     } const iset{insn};
 
@@ -64,15 +64,15 @@ void ISET(TranslatorVisitor& v, u64 insn, const IR::U32& src_b) {
 }
 } // Anonymous namespace
 
-void TranslatorVisitor::ISET_reg(u64 insn) {
+void TranslatorVisitor::ISET_reg(uint64_t insn) {
     ISET(*this, insn, GetReg20(insn));
 }
 
-void TranslatorVisitor::ISET_cbuf(u64 insn) {
+void TranslatorVisitor::ISET_cbuf(uint64_t insn) {
     ISET(*this, insn, GetCbuf(insn));
 }
 
-void TranslatorVisitor::ISET_imm(u64 insn) {
+void TranslatorVisitor::ISET_imm(uint64_t insn) {
     ISET(*this, insn, GetImm20(insn));
 }
 

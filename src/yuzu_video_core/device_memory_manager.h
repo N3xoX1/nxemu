@@ -16,7 +16,8 @@
 #include <vector>
 
 #include "yuzu_common/nvdata.h"
-#include "yuzu_common/common_types.h"
+#include "yuzu_video_core/address_types.h"
+#include <cstdint>
 #include "yuzu_video_core/range_mutex.h"
 #include "common/scratch_buffer.h"
 #include "common/virtual_buffer.h"
@@ -55,13 +56,13 @@ public:
     void AllocateFixed(DAddr start, size_t size);
     void Free(DAddr start, size_t size);
 
-    void Map(DAddr address, VAddr virtual_address, size_t size, Asid asid, bool track = false);
+    void Map(DAddr address, uint64_t virtual_address, size_t size, Asid asid, bool track = false);
 
     void Unmap(DAddr address, size_t size);
 
     // Kept for the Host1x interface. Map derives continuity from the physical pages
     // it installs, including heap mappings that do not request pretracking.
-    void TrackContinuity(DAddr, VAddr, size_t, Asid) {}
+    void TrackContinuity(DAddr, uint64_t, size_t, Asid) {}
 
     // Write / Read
     template <typename T>
@@ -71,32 +72,32 @@ public:
     const T* GetPointer(DAddr address) const;
 
     template <typename Func>
-    void ApplyOpOnPAddr(PAddr address, Common::ScratchBuffer<u32>& buffer, Func&& operation) {
+    void ApplyOpOnPAddr(uint64_t address, Common::ScratchBuffer<uint32_t>& buffer, Func&& operation) {
         DAddr subbits = static_cast<DAddr>(address & page_mask);
-        const u32 base = compressed_device_addr[(address >> page_bits)];
+        const uint32_t base = compressed_device_addr[(address >> page_bits)];
         if ((base >> MULTI_FLAG_BITS) == 0) [[likely]] {
             const DAddr d_address = (static_cast<DAddr>(base) << page_bits) + subbits;
             operation(d_address);
             return;
         }
         InnerGatherDeviceAddresses(buffer, address);
-        for (u32 value : buffer) {
+        for (uint32_t value : buffer) {
             operation((static_cast<DAddr>(value) << page_bits) + subbits);
         }
     }
 
     template <typename Func>
-    void ApplyOpOnPointer(const u8* p, Common::ScratchBuffer<u32>& buffer, Func&& operation) {
-        PAddr address = GetRawPhysicalAddr<u8>(p);
+    void ApplyOpOnPointer(const uint8_t* p, Common::ScratchBuffer<uint32_t>& buffer, Func&& operation) {
+        uint64_t address = GetRawPhysicalAddr<uint8_t>(p);
         ApplyOpOnPAddr(address, buffer, operation);
     }
 
     // Returns true iff host pointer `p` maps to a single device address equal to `expected_daddr`
     // (no second aliased device mapping on the same guest page).
-    [[nodiscard]] bool HasSingleDeviceMapping(const u8* p, DAddr expected_daddr) const {
-        const PAddr address = GetRawPhysicalAddr<u8>(p);
+    [[nodiscard]] bool HasSingleDeviceMapping(const uint8_t* p, DAddr expected_daddr) const {
+        const uint64_t address = GetRawPhysicalAddr<uint8_t>(p);
         const DAddr subbits = static_cast<DAddr>(address & page_mask);
-        const u32 base = compressed_device_addr[(address >> page_bits)];
+        const uint32_t base = compressed_device_addr[(address >> page_bits)];
         if ((base >> MULTI_FLAG_BITS) != 0) {
             return false;
         }
@@ -105,7 +106,7 @@ public:
 
     // A validated writeback pointer names the bytes actually stored, even
     // when an unrelated device mapping changes during the fence callback.
-    [[nodiscard]] PAddr PublishedPhysicalAddress(const u8* ptr) const noexcept {
+    [[nodiscard]] uint64_t PublishedPhysicalAddress(const uint8_t* ptr) const noexcept {
         return ptr ? GetRawPhysicalAddr(ptr) : 0;
     }
 
@@ -117,17 +118,17 @@ public:
 
     // Only read while holding mapping_guard. The coherence generation can
     // advance *before* Map/Unmap reaches the actual page-table mutation.
-    [[nodiscard]] u64 DependencyMappingRevision() const {
+    [[nodiscard]] uint64_t DependencyMappingRevision() const {
         return dependency_mapping_revision;
     }
 
-    PAddr GetPhysicalRawAddressFromDAddr(DAddr address) const {
-        PAddr subbits = static_cast<PAddr>(address & page_mask);
-        u32 paddr = compressed_physical_ptr[(address >> page_bits)];
+    uint64_t GetPhysicalRawAddressFromDAddr(DAddr address) const {
+        uint64_t subbits = static_cast<uint64_t>(address & page_mask);
+        uint32_t paddr = compressed_physical_ptr[(address >> page_bits)];
         if (paddr == 0) {
             return 0;
         }
-        return (static_cast<PAddr>(paddr - 1) << page_bits) + subbits;
+        return (static_cast<uint64_t>(paddr - 1) << page_bits) + subbits;
     }
 
     template <typename T>
@@ -136,8 +137,8 @@ public:
     template <typename T>
     T Read(DAddr address) const;
 
-    u8* GetSpan(const DAddr src_addr, const std::size_t size);
-    const u8* GetSpan(const DAddr src_addr, const std::size_t size) const;
+    uint8_t* GetSpan(const DAddr src_addr, const std::size_t size);
+    const uint8_t* GetSpan(const DAddr src_addr, const std::size_t size) const;
 
     void ReadBlock(DAddr address, void* dest_pointer, size_t size);
     void ReadBlockUnsafe(DAddr address, void* dest_pointer, size_t size);
@@ -145,12 +146,12 @@ public:
     void WriteBlockUnsafe(DAddr address, const void* src_pointer, size_t size);
     void WriteBlockForGpuReadback(DAddr address, const void* src_pointer, size_t size);
     bool TryRunInPlaceGpuReadback(DAddr address, size_t size,
-                                  void (*fn)(u8*, u64, void*), void* user);
+                                  void (*fn)(uint8_t*, uint64_t, void*), void* user);
 
     Asid RegisterProcess(IMemory * memory);
     void UnregisterProcess(Asid id);
 
-    void UpdatePagesCachedCount(DAddr addr, size_t size, s32 delta);
+    void UpdatePagesCachedCount(DAddr addr, size_t size, int32_t delta);
 
     /// Lock-free: true when every page of the region is cached exactly once
     [[nodiscard]] bool IsCachedOnce(DAddr addr, size_t size) const {
@@ -165,7 +166,7 @@ public:
     }
     /// Serialized with device mapping changes: a hold is never released, or taken, while
     /// DetachReadCachedHolds moves the holds of a remapped page to its debt
-    void UpdatePagesReadCachedCount(DAddr addr, size_t size, s32 delta) {
+    void UpdatePagesReadCachedCount(DAddr addr, size_t size, int32_t delta) {
         std::scoped_lock apply_lk{release_apply_mutex};
         UpdatePagesReadCachedCountLocked(addr, size, delta);
     }
@@ -191,10 +192,10 @@ public:
         }
         return false;
     }
-    void UpdatePagesWriteProtectedCount(DAddr addr, uint64_t size, s32 delta);
+    void UpdatePagesWriteProtectedCount(DAddr addr, uint64_t size, int32_t delta);
     // Pages holding bytes the GPU wrote stay cached and write protected, even once a CPU write
     // untracked them: every later CPU write there is reported exactly, never as a coarse write.
-    void UpdatePagesGpuModifiedCount(DAddr addr, uint64_t size, s32 delta) {
+    void UpdatePagesGpuModifiedCount(DAddr addr, uint64_t size, int32_t delta) {
         UpdatePagesCachedCount(addr, size, delta);
         UpdatePagesWriteProtectedCount(addr, size, delta);
     }
@@ -225,7 +226,7 @@ public:
         return apply_lk;
     }
     // Append the ranges of pending query results the GPU already copied into its buffers.
-    void GpuWrittenResults(DAddr address, size_t size, std::vector<std::pair<DAddr, u64>>& ranges);
+    void GpuWrittenResults(DAddr address, size_t size, std::vector<std::pair<DAddr, uint64_t>>& ranges);
     // Whether read-cached pages fault on CPU access in every registered process.
     bool ProtectsReadCachedPages();
     bool ProtectsQueryResults();
@@ -234,12 +235,12 @@ public:
     void InvalidateNativeReadRegion(DAddr addr, size_t size);
 
     // Presence remains conservative across deletion, remapping and address reuse.
-    void RegisterFlushCacheRegion(DAddr addr, u64 size, VideoCommon::CacheType types) {
+    void RegisterFlushCacheRegion(DAddr addr, uint64_t size, VideoCommon::CacheType types) {
         flush_cache_filter.Register(addr, size, types);
     }
 
     [[nodiscard]] VideoCommon::CacheType FilterFlushCaches(
-        DAddr addr, u64 size, VideoCommon::CacheType requested) const {
+        DAddr addr, uint64_t size, VideoCommon::CacheType requested) const {
         return flush_cache_filter.Filter(addr, size, requested);
     }
 
@@ -253,8 +254,8 @@ public:
 
     static constexpr size_t AS_BITS = Traits::device_virtual_bits;
 
-    const u8* PhysicalBase() const noexcept {
-        return reinterpret_cast<const u8*>(physical_base);
+    const uint8_t* PhysicalBase() const noexcept {
+        return reinterpret_cast<const uint8_t*>(physical_base);
     }
     uint64_t PhysicalSize() const noexcept {
         return static_cast<uint64_t>(compressed_device_addr.size()) << page_bits;
@@ -279,7 +280,7 @@ public:
                 open = true;
             } else if (!mapped && open) {
                 func(static_cast<DAddr>(start) << page_bits,
-                     static_cast<u64>(page - start) << page_bits);
+                     static_cast<uint64_t>(page - start) << page_bits);
                 open = false;
             }
         }
@@ -331,9 +332,9 @@ public:
     }
     void PrepareEngineWrite(DAddr addr, uint64_t size);
 
-    void HoldInPlaceRead(DAddr addr, uint64_t size, u64 tick) {
+    void HoldInPlaceRead(DAddr addr, uint64_t size, uint64_t tick) {
         ForEachPage(addr, size, [&](uint64_t page) {
-            std::atomic_ref<u64>{in_place_ticks[page]}.store(tick, std::memory_order_relaxed);
+            std::atomic_ref<uint64_t>{in_place_ticks[page]}.store(tick, std::memory_order_relaxed);
         });
         // Pairs with the fence in ReleaseInPlaceReads: a release either sees this tick, or this
         // sees the release and protects the page again after it
@@ -362,8 +363,8 @@ public:
         }
         ForEachPage(addr, size, [&](uint64_t page) {
             while (TestPageBit(in_place_pages, page)) {
-                const u64 tick =
-                    std::atomic_ref<u64>{in_place_ticks[page]}.load(std::memory_order_acquire);
+                const uint64_t tick =
+                    std::atomic_ref<uint64_t>{in_place_ticks[page]}.load(std::memory_order_acquire);
                 wait(tick);
                 std::scoped_lock lock{in_place_mutex};
                 if (!TestPageBit(in_place_pages, page)) {
@@ -371,8 +372,8 @@ public:
                 }
                 in_place_releasing.store(true, std::memory_order_relaxed);
                 std::atomic_thread_fence(std::memory_order_seq_cst);
-                const u64 latest_tick =
-                    std::atomic_ref<u64>{in_place_ticks[page]}.load(std::memory_order_relaxed);
+                const uint64_t latest_tick =
+                    std::atomic_ref<uint64_t>{in_place_ticks[page]}.load(std::memory_order_relaxed);
                 if (latest_tick == tick) {
                     ClearPageBit(in_place_pages, page);
                     UntrapCpuWrites(page);
@@ -393,7 +394,7 @@ private:
     void ForRangeAndAliases(DAddr addr, uint64_t size, Func&& func);
     void MarkEngineWrittenAliases(DAddr addr, uint64_t size);
     bool HasAliases(uint64_t page) const noexcept {
-        const u32 physical = compressed_physical_ptr[page];
+        const uint32_t physical = compressed_physical_ptr[page];
         return physical != 0 && (compressed_device_addr[physical - 1U] >> MULTI_FLAG_BITS) != 0;
     }
     bool NeedsNoInPlacePreparation(uint64_t page) const noexcept {
@@ -404,24 +405,24 @@ private:
     static constexpr size_t page_bits = 12;
     static constexpr size_t page_size = 1ULL << page_bits;
     static constexpr size_t page_mask = page_size - 1ULL;
-    static constexpr u32 physical_address_base = 1U << page_bits;
-    static constexpr u32 MULTI_FLAG_BITS = 31;
-    static constexpr u32 MULTI_FLAG = 1U << MULTI_FLAG_BITS;
-    static constexpr u32 MULTI_MASK = ~MULTI_FLAG;
+    static constexpr uint32_t physical_address_base = 1U << page_bits;
+    static constexpr uint32_t MULTI_FLAG_BITS = 31;
+    static constexpr uint32_t MULTI_FLAG = 1U << MULTI_FLAG_BITS;
+    static constexpr uint32_t MULTI_MASK = ~MULTI_FLAG;
 
     template <typename T>
-    T* GetPointerFromRaw(PAddr addr) {
+    T* GetPointerFromRaw(uint64_t addr) {
         return reinterpret_cast<T*>(physical_base + addr);
     }
 
     template <typename T>
-    const T* GetPointerFromRaw(PAddr addr) const {
+    const T* GetPointerFromRaw(uint64_t addr) const {
         return reinterpret_cast<T*>(physical_base + addr);
     }
 
     template <typename T>
-    PAddr GetRawPhysicalAddr(const T* ptr) const {
-        return static_cast<PAddr>(reinterpret_cast<uintptr_t>(ptr) - physical_base);
+    uint64_t GetRawPhysicalAddr(const T* ptr) const {
+        return static_cast<uint64_t>(reinterpret_cast<uintptr_t>(ptr) - physical_base);
     }
 
     // A set bit marks a change of physical run (including mapped/unmapped edges).
@@ -434,7 +435,7 @@ private:
     void WalkBlock(const DAddr addr, const std::size_t size, auto on_unmapped, auto on_memory,
                    auto increment);
 
-    void InnerGatherDeviceAddresses(Common::ScratchBuffer<u32>& buffer, PAddr address);
+    void InnerGatherDeviceAddresses(Common::ScratchBuffer<uint32_t>& buffer, uint64_t address);
 
     template <typename Func>
     static void ForEachPage(DAddr addr, uint64_t size, Func&& func) {
@@ -454,20 +455,20 @@ private:
         UpdatePagesWriteProtectedCount(page << page_bits, page_size, -1);
         UpdatePagesCachedCount(page << page_bits, page_size, -1);
     }
-    static void SetPageBit(Common::VirtualBuffer<u64>& bits, uint64_t page) noexcept {
-        std::atomic_ref<u64> word{bits[page >> 6]};
-        const u64 bit = u64{1} << (page & 63);
+    static void SetPageBit(Common::VirtualBuffer<uint64_t>& bits, uint64_t page) noexcept {
+        std::atomic_ref<uint64_t> word{bits[page >> 6]};
+        const uint64_t bit = uint64_t{1} << (page & 63);
         if ((word.load(std::memory_order_relaxed) & bit) == 0) {
             word.fetch_or(bit, std::memory_order_release);
         }
     }
-    static void ClearPageBit(Common::VirtualBuffer<u64>& bits, uint64_t page) noexcept {
-        std::atomic_ref<u64>{bits[page >> 6]}.fetch_and(~(u64{1} << (page & 63)),
+    static void ClearPageBit(Common::VirtualBuffer<uint64_t>& bits, uint64_t page) noexcept {
+        std::atomic_ref<uint64_t>{bits[page >> 6]}.fetch_and(~(uint64_t{1} << (page & 63)),
                                                         std::memory_order_release);
     }
-    static bool TestPageBit(const Common::VirtualBuffer<u64>& bits, uint64_t page) noexcept {
-        const std::atomic_ref<u64> word{const_cast<u64&>(bits[page >> 6])};
-        return (word.load(std::memory_order_acquire) & (u64{1} << (page & 63))) != 0;
+    static bool TestPageBit(const Common::VirtualBuffer<uint64_t>& bits, uint64_t page) noexcept {
+        const std::atomic_ref<uint64_t> word{const_cast<uint64_t&>(bits[page >> 6])};
+        return (word.load(std::memory_order_acquire) & (uint64_t{1} << (page & 63))) != 0;
     }
 
     std::unique_ptr<DeviceMemoryManagerAllocator<Traits>> impl;
@@ -475,14 +476,14 @@ private:
     const IDeviceMemory& backing_memory;
     const uintptr_t physical_base;
     DeviceInterface* device_inter;
-    Common::VirtualBuffer<u32> compressed_physical_ptr;
-    Common::VirtualBuffer<u32> compressed_device_addr;
+    Common::VirtualBuffer<uint32_t> compressed_physical_ptr;
+    Common::VirtualBuffer<uint32_t> compressed_device_addr;
     static constexpr size_t continuity_levels = (device_virtual_bits - page_bits + 5) / 6;
-    std::array<Common::VirtualBuffer<u64>, continuity_levels> continuity_boundaries;
-    Common::VirtualBuffer<u64> excluded_pages;
-    Common::VirtualBuffer<u64> engine_pages{(device_as_size >> page_bits) / 64};
-    Common::VirtualBuffer<u64> in_place_ticks;
-    Common::VirtualBuffer<u64> in_place_pages;
+    std::array<Common::VirtualBuffer<uint64_t>, continuity_levels> continuity_boundaries;
+    Common::VirtualBuffer<uint64_t> excluded_pages;
+    Common::VirtualBuffer<uint64_t> engine_pages{(device_as_size >> page_bits) / 64};
+    Common::VirtualBuffer<uint64_t> in_place_ticks;
+    Common::VirtualBuffer<uint64_t> in_place_pages;
     std::atomic<bool> in_place_enabled{};
     std::mutex in_place_mutex;
     std::atomic<bool> in_place_releasing{};
@@ -501,24 +502,24 @@ private:
     static constexpr size_t guest_mask = guest_as_size - 1ULL;
     static constexpr size_t asid_start_bit = guest_max_as_bits;
 
-    std::pair<Asid, VAddr> ExtractCPUBacking(size_t page_index) {
-        VAddr content = cpu_backing_address[page_index];
-        const VAddr address = content & guest_mask;
+    std::pair<Asid, uint64_t> ExtractCPUBacking(size_t page_index) {
+        uint64_t content = cpu_backing_address[page_index];
+        const uint64_t address = content & guest_mask;
         const Asid asid{static_cast<size_t>(content >> asid_start_bit)};
         return std::make_pair(asid, address);
     }
 
-    void InsertCPUBacking(size_t page_index, VAddr address, Asid asid) {
+    void InsertCPUBacking(size_t page_index, uint64_t address, Asid asid) {
         cpu_backing_address[page_index] = address | (asid.id << asid_start_bit);
     }
 
-    Common::VirtualBuffer<VAddr> cpu_backing_address;
-    using CounterType = u8;
+    Common::VirtualBuffer<uint64_t> cpu_backing_address;
+    using CounterType = uint8_t;
     using CounterAtomicType = std::atomic_uint8_t;
     static constexpr size_t subentries = 8 / sizeof(CounterType);
     static constexpr size_t subentries_mask = subentries - 1;
     static constexpr size_t subentries_shift =
-        std::countr_zero(sizeof(u64)) - std::countr_zero(sizeof(CounterType));
+        std::countr_zero(sizeof(uint64_t)) - std::countr_zero(sizeof(CounterType));
     class CounterEntry final {
     public:
         CounterEntry() = default;
@@ -550,7 +551,7 @@ private:
     std::atomic<bool> has_native_read_pages{false};
     Common::RangeMutex counter_guard;
     mutable std::mutex mapping_guard;
-    u64 dependency_mapping_revision = 1;
+    uint64_t dependency_mapping_revision = 1;
 
     struct QueuedRelease {
         DAddr addr;
@@ -589,18 +590,18 @@ private:
     std::atomic<bool> has_queued_releases{false};
 
     // Caller holds release_apply_mutex
-    void UpdatePagesReadCachedCountLocked(DAddr addr, size_t size, s32 delta);
+    void UpdatePagesReadCachedCountLocked(DAddr addr, size_t size, int32_t delta);
     // A read-cached hold reaches its CPU pages through the backing of its device pages. A
     // mapping change releases the holds still in flight on the pages they hold, then swallows
     // their releases: those would reach whatever backs the device pages by then.
     void DetachReadCachedHolds(DAddr address, size_t size);
     // Returns false when no page of the range has a detached hold
-    bool ReleaseDetachedHolds(DAddr addr, size_t size, s32 delta);
+    bool ReleaseDetachedHolds(DAddr addr, size_t size, int32_t delta);
     // The OS counts a Cached watch per backed cached device page: it moves with the backing, except
     // on macOS, where it would clear another alias's flag. Caller holds counter_guard over the range.
     void MoveCachedWatches(DAddr address, size_t size, bool caching);
     std::mutex detached_holds_mutex;
-    std::unordered_map<size_t, s32> detached_read_cached_holds;
+    std::unordered_map<size_t, int32_t> detached_read_cached_holds;
     std::atomic<bool> has_detached_holds{false};
     std::atomic<VideoCommon::Coherence::Manager*> coherence_manager{nullptr};
 };

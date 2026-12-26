@@ -12,18 +12,18 @@ namespace Host1x {
 SyncptIncrManager::SyncptIncrManager(Host1x& host1x_) : host1x(host1x_) {}
 SyncptIncrManager::~SyncptIncrManager() = default;
 
-void SyncptIncrManager::Increment(u32 id) {
+void SyncptIncrManager::Increment(uint32_t id) {
     increments.emplace_back(0, 0, id, true);
     IncrementAllDone();
 }
 
-u32 SyncptIncrManager::IncrementWhenDone(u32 class_id, u32 id) {
-    const u32 handle = current_id++;
+uint32_t SyncptIncrManager::IncrementWhenDone(uint32_t class_id, uint32_t id) {
+    const uint32_t handle = current_id++;
     increments.emplace_back(handle, class_id, id);
     return handle;
 }
 
-void SyncptIncrManager::SignalDone(u32 handle) {
+void SyncptIncrManager::SignalDone(uint32_t handle) {
     const std::vector<SyncptIncr>::iterator done_incr =
         std::find_if(increments.begin(), increments.end(),
                      [handle](const SyncptIncr& incr) { return incr.id == handle; });

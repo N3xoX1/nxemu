@@ -6,7 +6,9 @@
 #include <utility>
 #include <vector>
 
-#include "yuzu_common/common_types.h"
+#include "yuzu_video_core/address_types.h"
+#include <array>
+#include <cstdint>
 #include "common/div_ceil.h"
 #include "yuzu_video_core/surface.h"
 #include "yuzu_video_core/texture_cache/formatter.h"
@@ -21,7 +23,7 @@ using VideoCore::Surface::DefaultBlockWidth;
 
 namespace {
 /// Returns the base layer and mip level offset
-[[nodiscard]] std::pair<s32, s32> LayerMipOffset(s32 diff, u32 layer_stride) {
+[[nodiscard]] std::pair<int32_t, int32_t> LayerMipOffset(int32_t diff, uint32_t layer_stride) {
     if (layer_stride == 0) {
         return {0, diff};
     } else {
@@ -57,7 +59,7 @@ namespace {
 }
 } // Anonymous namespace
 
-ImageBase::ImageBase(const ImageInfo& info_, GPUVAddr gpu_addr_, VAddr cpu_addr_)
+ImageBase::ImageBase(const ImageInfo& info_, GPUVAddr gpu_addr_, DAddr cpu_addr_)
     : info{info_}, guest_size_bytes{CalculateGuestSizeInBytes(info)},
       unswizzled_size_bytes{CalculateUnswizzledSizeBytes(info)},
       converted_size_bytes{CalculateConvertedSizeBytes(info)}, scale_rating{}, scale_tick{},
@@ -71,7 +73,7 @@ ImageBase::ImageBase(const ImageInfo& info_, GPUVAddr gpu_addr_, VAddr cpu_addr_
 
 ImageBase::ImageBase(const NullImageParams&) {}
 
-ImageMapView::ImageMapView(GPUVAddr gpu_addr_, VAddr cpu_addr_, size_t size_, ImageId image_id_)
+ImageMapView::ImageMapView(GPUVAddr gpu_addr_, DAddr cpu_addr_, size_t size_, ImageId image_id_)
     : gpu_addr{gpu_addr_}, cpu_addr{cpu_addr_}, size{size_}, image_id{image_id_} {}
 
 std::optional<SubresourceBase> ImageBase::TryFindBase(GPUVAddr other_addr) const noexcept {
@@ -79,25 +81,25 @@ std::optional<SubresourceBase> ImageBase::TryFindBase(GPUVAddr other_addr) const
         // Subresource address can't be lower than the base
         return std::nullopt;
     }
-    const u32 diff = static_cast<u32>(other_addr - gpu_addr);
+    const uint32_t diff = static_cast<uint32_t>(other_addr - gpu_addr);
     if (diff > guest_size_bytes) {
         // This can happen when two CPU addresses are used for different GPU addresses
         return std::nullopt;
     }
     if (info.type != ImageType::e3D) {
         const auto [layer, mip_offset] = LayerMipOffset(diff, info.layer_stride);
-        const std::array<u32, MAX_MIP_LEVELS>::const_iterator end = mip_level_offsets.begin() + info.resources.levels;
-        const std::array<u32, MAX_MIP_LEVELS>::const_iterator it = std::find(mip_level_offsets.begin(), end, static_cast<u32>(mip_offset));
+        const std::array<uint32_t, MAX_MIP_LEVELS>::const_iterator end = mip_level_offsets.begin() + info.resources.levels;
+        const std::array<uint32_t, MAX_MIP_LEVELS>::const_iterator it = std::find(mip_level_offsets.begin(), end, static_cast<uint32_t>(mip_offset));
         if (layer > info.resources.layers || it == end) {
             return std::nullopt;
         }
         return SubresourceBase{
-            .level = static_cast<s32>(std::distance(mip_level_offsets.begin(), it)),
+            .level = static_cast<int32_t>(std::distance(mip_level_offsets.begin(), it)),
             .layer = layer,
         };
     } else {
         // TODO: Consider using binary_search after a threshold
-        const boost::container::small_vector<u32, 16>::const_iterator it = std::ranges::find(slice_offsets, diff);
+        const boost::container::small_vector<uint32_t, 16>::const_iterator it = std::ranges::find(slice_offsets, diff);
         if (it == slice_offsets.cend()) {
             return std::nullopt;
         }
@@ -183,16 +185,16 @@ bool AddImageAlias(ImageBase& lhs, ImageBase& rhs, ImageId lhs_id, ImageId rhs_i
     };
     const bool is_lhs_compressed = lhs_block.width > 1 || lhs_block.height > 1;
     const bool is_rhs_compressed = rhs_block.width > 1 || rhs_block.height > 1;
-    const s32 lhs_mips = lhs.info.resources.levels;
-    const s32 rhs_mips = rhs.info.resources.levels;
-    const s32 num_mips = std::min(lhs_mips - base->level, rhs_mips);
+    const int32_t lhs_mips = lhs.info.resources.levels;
+    const int32_t rhs_mips = rhs.info.resources.levels;
+    const int32_t num_mips = std::min(lhs_mips - base->level, rhs_mips);
     AliasedImage lhs_alias;
     AliasedImage rhs_alias;
     lhs_alias.id = rhs_id;
     rhs_alias.id = lhs_id;
     lhs_alias.copies.reserve(num_mips);
     rhs_alias.copies.reserve(num_mips);
-    for (s32 mip_level = 0; mip_level < num_mips; ++mip_level) {
+    for (int32_t mip_level = 0; mip_level < num_mips; ++mip_level) {
         Extent3D lhs_size = MipSize(lhs.info.size, base->level + mip_level);
         Extent3D rhs_size = MipSize(rhs.info.size, mip_level);
         if (is_lhs_compressed) {
@@ -216,9 +218,9 @@ bool AddImageAlias(ImageBase& lhs, ImageBase& rhs, ImageId lhs_id, ImageId rhs_i
         const bool is_rhs_3d = rhs.info.type == ImageType::e3D;
         const Offset3D lhs_offset{0, 0, 0};
         const Offset3D rhs_offset{0, 0, is_rhs_3d ? base->layer : 0};
-        const s32 lhs_layers = is_lhs_3d ? 1 : lhs.info.resources.layers - base->layer;
-        const s32 rhs_layers = is_rhs_3d ? 1 : rhs.info.resources.layers;
-        const s32 num_layers = std::min(lhs_layers, rhs_layers);
+        const int32_t lhs_layers = is_lhs_3d ? 1 : lhs.info.resources.layers - base->layer;
+        const int32_t rhs_layers = is_rhs_3d ? 1 : rhs.info.resources.layers;
+        const int32_t num_layers = std::min(lhs_layers, rhs_layers);
         const SubresourceLayers lhs_subresource{
             .base_level = mip_level,
             .base_layer = 0,

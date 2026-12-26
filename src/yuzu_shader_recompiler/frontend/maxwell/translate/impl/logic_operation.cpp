@@ -2,13 +2,13 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 
 #include "common/bit_field.h"
-#include "yuzu_common/common_types.h"
+#include <cstdint>
 #include "yuzu_shader_recompiler/frontend/maxwell/translate/impl/common_funcs.h"
 #include "yuzu_shader_recompiler/frontend/maxwell/translate/impl/impl.h"
 
 namespace Shader::Maxwell {
 namespace {
-enum class LogicalOp : u64 {
+enum class LogicalOp : uint64_t {
     AND,
     OR,
     XOR,
@@ -31,11 +31,11 @@ enum class LogicalOp : u64 {
     }
 }
 
-void LOP(TranslatorVisitor& v, u64 insn, IR::U32 op_b, bool x, bool cc, bool inv_a, bool inv_b,
+void LOP(TranslatorVisitor& v, uint64_t insn, IR::U32 op_b, bool x, bool cc, bool inv_a, bool inv_b,
          LogicalOp bit_op, std::optional<PredicateOp> pred_op = std::nullopt,
          IR::Pred dest_pred = IR::Pred::PT) {
     union {
-        u64 insn;
+        uint64_t insn;
         BitField<0, 8, IR::Reg> dest_reg;
         BitField<8, 8, IR::Reg> src_reg;
     } const lop{insn};
@@ -70,15 +70,15 @@ void LOP(TranslatorVisitor& v, u64 insn, IR::U32 op_b, bool x, bool cc, bool inv
     v.X(lop.dest_reg, result);
 }
 
-void LOP(TranslatorVisitor& v, u64 insn, const IR::U32& op_b) {
+void LOP(TranslatorVisitor& v, uint64_t insn, const IR::U32& op_b) {
     union {
-        u64 insn;
-        BitField<39, 1, u64> inv_a;
-        BitField<40, 1, u64> inv_b;
+        uint64_t insn;
+        BitField<39, 1, uint64_t> inv_a;
+        BitField<40, 1, uint64_t> inv_b;
         BitField<41, 2, LogicalOp> bit_op;
-        BitField<43, 1, u64> x;
+        BitField<43, 1, uint64_t> x;
         BitField<44, 2, PredicateOp> pred_op;
-        BitField<47, 1, u64> cc;
+        BitField<47, 1, uint64_t> cc;
         BitField<48, 3, IR::Pred> dest_pred;
     } const lop{insn};
 
@@ -87,26 +87,26 @@ void LOP(TranslatorVisitor& v, u64 insn, const IR::U32& op_b) {
 }
 } // Anonymous namespace
 
-void TranslatorVisitor::LOP_reg(u64 insn) {
+void TranslatorVisitor::LOP_reg(uint64_t insn) {
     LOP(*this, insn, GetReg20(insn));
 }
 
-void TranslatorVisitor::LOP_cbuf(u64 insn) {
+void TranslatorVisitor::LOP_cbuf(uint64_t insn) {
     LOP(*this, insn, GetCbuf(insn));
 }
 
-void TranslatorVisitor::LOP_imm(u64 insn) {
+void TranslatorVisitor::LOP_imm(uint64_t insn) {
     LOP(*this, insn, GetImm20(insn));
 }
 
-void TranslatorVisitor::LOP32I(u64 insn) {
+void TranslatorVisitor::LOP32I(uint64_t insn) {
     union {
-        u64 raw;
+        uint64_t raw;
         BitField<53, 2, LogicalOp> bit_op;
-        BitField<57, 1, u64> x;
-        BitField<52, 1, u64> cc;
-        BitField<55, 1, u64> inv_a;
-        BitField<56, 1, u64> inv_b;
+        BitField<57, 1, uint64_t> x;
+        BitField<52, 1, uint64_t> cc;
+        BitField<55, 1, uint64_t> inv_a;
+        BitField<56, 1, uint64_t> inv_b;
     } const lop32i{insn};
 
     LOP(*this, insn, GetImm32(insn), lop32i.x != 0, lop32i.cc != 0, lop32i.inv_a != 0,

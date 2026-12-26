@@ -21,8 +21,8 @@ void RendererNull::Composite(std::span<const Tegra::FramebufferConfig> framebuff
     render_window.OnFrameDisplayed();
 }
 
-std::vector<u8> RendererNull::GetAppletCaptureBuffer() {
-    return std::vector<u8>(VideoCore::Capture::TiledSize);
+std::vector<uint8_t> RendererNull::GetAppletCaptureBuffer() {
+    return std::vector<uint8_t>(VideoCore::Capture::TiledSize);
 }
 
 } // namespace Null

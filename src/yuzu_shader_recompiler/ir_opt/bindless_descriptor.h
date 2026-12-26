@@ -1,11 +1,11 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #pragma once
-#include "yuzu_common/common_types.h"
+#include <cstdint>
 
 namespace Shader::Optimization {
 // A selected handle field must fit entirely in the bound constant buffer.
-constexpr u32 BindlessDescriptorCount(u32 buffer_size, u32 base_offset, u32 size_shift) {
-    constexpr u32 word_size = static_cast<u32>(sizeof(u32));
+constexpr uint32_t BindlessDescriptorCount(uint32_t buffer_size, uint32_t base_offset, uint32_t size_shift) {
+    constexpr uint32_t word_size = static_cast<uint32_t>(sizeof(uint32_t));
     if (size_shift > 31 || base_offset > buffer_size || buffer_size - base_offset < word_size) {
         return 0;
     }
@@ -13,8 +13,8 @@ constexpr u32 BindlessDescriptorCount(u32 buffer_size, u32 base_offset, u32 size
 }
 
 // Handles may be fields inside structures whose byte stride is not a power of two.
-constexpr u32 BindlessDescriptorCountStrided(u32 buffer_size, u32 base_offset, u32 stride) {
-    constexpr u32 word_size = static_cast<u32>(sizeof(u32));
+constexpr uint32_t BindlessDescriptorCountStrided(uint32_t buffer_size, uint32_t base_offset, uint32_t stride) {
+    constexpr uint32_t word_size = static_cast<uint32_t>(sizeof(uint32_t));
     if (stride == 0 || base_offset > buffer_size || buffer_size - base_offset < word_size) {
         return 0;
     }

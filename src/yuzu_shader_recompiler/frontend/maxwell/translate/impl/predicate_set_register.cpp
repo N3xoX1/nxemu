@@ -2,25 +2,25 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 
 #include "common/bit_field.h"
-#include "yuzu_common/common_types.h"
+#include <cstdint>
 #include "yuzu_shader_recompiler/frontend/maxwell/translate/impl/common_funcs.h"
 #include "yuzu_shader_recompiler/frontend/maxwell/translate/impl/impl.h"
 
 namespace Shader::Maxwell {
-void TranslatorVisitor::PSET(u64 insn) {
+void TranslatorVisitor::PSET(uint64_t insn) {
     union {
-        u64 raw;
+        uint64_t raw;
         BitField<0, 8, IR::Reg> dest_reg;
         BitField<12, 3, IR::Pred> pred_a;
-        BitField<15, 1, u64> neg_pred_a;
+        BitField<15, 1, uint64_t> neg_pred_a;
         BitField<24, 2, BooleanOp> bop_1;
         BitField<29, 3, IR::Pred> pred_b;
-        BitField<32, 1, u64> neg_pred_b;
+        BitField<32, 1, uint64_t> neg_pred_b;
         BitField<39, 3, IR::Pred> pred_c;
-        BitField<42, 1, u64> neg_pred_c;
-        BitField<44, 1, u64> bf;
+        BitField<42, 1, uint64_t> neg_pred_c;
+        BitField<44, 1, uint64_t> bf;
         BitField<45, 2, BooleanOp> bop_2;
-        BitField<47, 1, u64> cc;
+        BitField<47, 1, uint64_t> cc;
     } const pset{insn};
 
     const IR::U1 pred_a{ir.GetPred(pset.pred_a, pset.neg_pred_a != 0)};

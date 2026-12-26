@@ -34,13 +34,13 @@ template <typename T>
 [[nodiscard]] T Arg(const IR::Value& value) {
     if constexpr (std::is_same_v<T, bool>) {
         return value.U1();
-    } else if constexpr (std::is_same_v<T, u32>) {
+    } else if constexpr (std::is_same_v<T, uint32_t>) {
         return value.U32();
-    } else if constexpr (std::is_same_v<T, s32>) {
-        return static_cast<s32>(value.U32());
-    } else if constexpr (std::is_same_v<T, f32>) {
+    } else if constexpr (std::is_same_v<T, int32_t>) {
+        return static_cast<int32_t>(value.U32());
+    } else if constexpr (std::is_same_v<T, float>) {
         return value.F32();
-    } else if constexpr (std::is_same_v<T, u64>) {
+    } else if constexpr (std::is_same_v<T, uint64_t>) {
         return value.U64();
     }
 }
@@ -96,7 +96,7 @@ bool CanFoldWithZeroSign(IR::Inst& inst) {
            !inst.GetAssociatedPseudoOperation(IR::Opcode::GetOverflowFromOp);
 }
 
-void ReplaceU32WithZeroSign(IR::Inst& inst, u32 result) {
+void ReplaceU32WithZeroSign(IR::Inst& inst, uint32_t result) {
     // These flags describe the 32-bit result, as in the GPU backend.
     // Resolve them before replacing the parent instruction that owns them.
     if (IR::Inst* zero = inst.GetAssociatedPseudoOperation(IR::Opcode::GetZeroFromOp)) {
@@ -141,7 +141,7 @@ void FoldBitwise32(IR::Inst& inst) {
     const IR::Value lhs = inst.Arg(0).Resolve();
     const IR::Value rhs = inst.Arg(1).Resolve();
     const bool both_immediate = lhs.IsImmediate() && rhs.IsImmediate();
-    u32 result{};
+    uint32_t result{};
     switch (inst.GetOpcode()) {
     case IR::Opcode::BitwiseAnd32:
         if (lhs == IR::Value{0U} || rhs == IR::Value{0U}) {
@@ -161,7 +161,7 @@ void FoldBitwise32(IR::Inst& inst) {
                 inst.ReplaceUsesWith(lhs);
                 return;
             }
-            FoldCommutative<u32>(inst, [](u32 a, u32 b) { return a & b; });
+            FoldCommutative<uint32_t>(inst, [](uint32_t a, uint32_t b) { return a & b; });
             return;
         } else {
             return;
@@ -185,7 +185,7 @@ void FoldBitwise32(IR::Inst& inst) {
                 inst.ReplaceUsesWith(lhs);
                 return;
             }
-            FoldCommutative<u32>(inst, [](u32 a, u32 b) { return a | b; });
+            FoldCommutative<uint32_t>(inst, [](uint32_t a, uint32_t b) { return a | b; });
             return;
         } else {
             return;
@@ -206,7 +206,7 @@ void FoldBitwise32(IR::Inst& inst) {
                 inst.ReplaceUsesWith(lhs);
                 return;
             }
-            FoldCommutative<u32>(inst, [](u32 a, u32 b) { return a ^ b; });
+            FoldCommutative<uint32_t>(inst, [](uint32_t a, uint32_t b) { return a ^ b; });
             return;
         } else {
             return;
@@ -234,22 +234,22 @@ void FoldBitwiseNot32(IR::Inst& inst) {
 }
 
 void FoldBitFieldExtract(IR::Inst& inst, bool is_signed) {
-    if (FoldWhenAllImmediatesWithZeroSign(inst, [&](u32 base, u32 shift, u32 count) -> u32 {
+    if (FoldWhenAllImmediatesWithZeroSign(inst, [&](uint32_t base, uint32_t shift, uint32_t count) -> uint32_t {
             // A throw here fails the whole shader, so fields past bit 31 fold the way the hardware
             // reads them instead.
             if (count == 0) {
                 return 0;
             }
             if (shift >= 32) {
-                return is_signed ? static_cast<u32>(static_cast<s32>(base) >> 31) : 0U;
+                return is_signed ? static_cast<uint32_t>(static_cast<int32_t>(base) >> 31) : 0U;
             }
-            const u32 width = std::min(count, 32 - shift);
-            const u32 result = (base >> shift) & (~u32{0} >> (32 - width));
+            const uint32_t width = std::min(count, 32 - shift);
+            const uint32_t result = (base >> shift) & (~uint32_t{0} >> (32 - width));
             if (!is_signed) {
                 return result;
             }
             // Extend the field's sign using unsigned arithmetic, including width == 32.
-            const u32 sign_bit = 1U << (width - 1);
+            const uint32_t sign_bit = 1U << (width - 1);
             return (result ^ sign_bit) - sign_bit;
         })) {
         return;
@@ -275,12 +275,12 @@ void FoldBitFieldExtract(IR::Inst& inst, bool is_signed) {
 }
 
 void FoldBitFieldInsert(IR::Inst& inst) {
-    if (FoldWhenAllImmediates(inst, [](u32 base, u32 insert, u32 offset, u32 bits) {
+    if (FoldWhenAllImmediates(inst, [](uint32_t base, uint32_t insert, uint32_t offset, uint32_t bits) {
             if (bits == 0 || offset >= 32) {
                 return base;
             }
-            const u32 width = std::min(bits, 32 - offset);
-            const u32 field = width == 32 ? ~0U : (1U << width) - 1;
+            const uint32_t width = std::min(bits, 32 - offset);
+            const uint32_t field = width == 32 ? ~0U : (1U << width) - 1;
             return (base & ~(field << offset)) | ((insert & field) << offset);
         })) {
         return;
@@ -303,14 +303,14 @@ void FoldIMul32(IR::Inst& inst) {
     if (inst.HasAssociatedPseudoOperation()) {
         return;
     }
-    if (!FoldCommutative<u32>(inst, [](u32 a, u32 b) { return a * b; })) {
+    if (!FoldCommutative<uint32_t>(inst, [](uint32_t a, uint32_t b) { return a * b; })) {
         return;
     }
     const IR::Value rhs = inst.Arg(1).Resolve();
     if (!rhs.IsImmediate()) {
         return;
     }
-    const u32 c = rhs.U32();
+    const uint32_t c = rhs.U32();
     if (c == 0U) {
         inst.ReplaceUsesWith(IR::Value{0U});
     } else if (c == 1U) {
@@ -339,7 +339,7 @@ void FoldIAbs32(IR::Inst& inst) {
     }
     const IR::Value value = inst.Arg(0).Resolve();
     if (value.IsImmediate()) {
-        const u32 a = value.U32();
+        const uint32_t a = value.U32();
         inst.ReplaceUsesWith(IR::Value{(a & 0x80000000U) ? (0U - a) : a});
         return;
     }
@@ -360,15 +360,15 @@ void FoldShift32(IR::Inst& inst) {
     const IR::Value lhs = inst.Arg(0).Resolve();
     const IR::Value rhs = inst.Arg(1).Resolve();
     if (lhs.IsImmediate() && rhs.IsImmediate()) {
-        const u32 a = lhs.U32();
-        const u32 s = rhs.U32();
-        u32 r{};
+        const uint32_t a = lhs.U32();
+        const uint32_t s = rhs.U32();
+        uint32_t r{};
         if (op == IR::Opcode::ShiftLeftLogical32) {
             r = s >= 32U ? 0U : (a << s);
         } else if (op == IR::Opcode::ShiftRightLogical32) {
             r = s >= 32U ? 0U : (a >> s);
         } else {
-            r = static_cast<u32>(static_cast<s32>(a) >> std::min(s, 31U));
+            r = static_cast<uint32_t>(static_cast<int32_t>(a) >> std::min(s, 31U));
         }
         inst.ReplaceUsesWith(IR::Value{r});
         return;
@@ -385,7 +385,7 @@ void FoldShift32(IR::Inst& inst) {
         IR::Inst* const inner = lhs.TryInstRecursive();
         if (inner && inner->GetOpcode() == op && inner->Arg(1).IsImmediate() &&
             inner->Arg(1).U32() < 32U) {
-            const u32 combined = inner->Arg(1).U32() + rhs.U32();
+            const uint32_t combined = inner->Arg(1).U32() + rhs.U32();
             if (op == IR::Opcode::ShiftRightArithmetic32) {
                 inst.SetArg(0, inner->Arg(0));
                 inst.SetArg(1, IR::Value{std::min(combined, 31U)});
@@ -421,7 +421,7 @@ bool AreEqual(const Range& range) {
 
 void FoldGetRegister(IR::Inst& inst) {
     if (inst.Arg(0).Reg() == IR::Reg::RZ) {
-        inst.ReplaceUsesWith(IR::Value{u32{0}});
+        inst.ReplaceUsesWith(IR::Value{uint32_t{0}});
     }
 }
 
@@ -646,18 +646,18 @@ bool FoldXmadMultiply(IR::Block& block, IR::Inst& inst) {
 
 template <typename T>
 void FoldAdd(IR::Block& block, IR::Inst& inst) {
-    if constexpr (std::is_same_v<T, u32>) {
+    if constexpr (std::is_same_v<T, uint32_t>) {
         if (inst.HasAssociatedPseudoOperation()) {
             const IR::Value lhs = inst.Arg(0).Resolve();
             const IR::Value rhs = inst.Arg(1).Resolve();
             if (lhs.IsImmediate() && rhs.IsImmediate()) {
-                const u32 a = lhs.U32();
-                const u32 b = rhs.U32();
-                const u64 wide = static_cast<u64>(a) + static_cast<u64>(b);
-                const u32 res = static_cast<u32>(wide);
-                const s32 sa = static_cast<s32>(a);
-                const s32 sb = static_cast<s32>(b);
-                const s32 sr = static_cast<s32>(res);
+                const uint32_t a = lhs.U32();
+                const uint32_t b = rhs.U32();
+                const uint64_t wide = static_cast<uint64_t>(a) + static_cast<uint64_t>(b);
+                const uint32_t res = static_cast<uint32_t>(wide);
+                const int32_t sa = static_cast<int32_t>(a);
+                const int32_t sb = static_cast<int32_t>(b);
+                const int32_t sr = static_cast<int32_t>(res);
                 const bool carry = (wide >> 32) != 0;
                 const bool ovf =
                     (sa >= 0 && sb >= 0 && sr < 0) || (sa < 0 && sb < 0 && sr >= 0);
@@ -695,7 +695,7 @@ void FoldAdd(IR::Block& block, IR::Inst& inst) {
         inst.ReplaceUsesWith(inst.Arg(0));
         return;
     }
-    if constexpr (std::is_same_v<T, u32>) {
+    if constexpr (std::is_same_v<T, uint32_t>) {
         // IAdd32(ISub32(x, y), y) -> x and IAdd32(y, ISub32(x, y)) -> x
         const IR::Value a = inst.Arg(0).Resolve();
         const IR::Value b = inst.Arg(1).Resolve();
@@ -727,7 +727,7 @@ bool SameCbufRead(IR::Inst* a, IR::Inst* b) {
 }
 
 void FoldISub32(IR::Inst& inst) {
-    if (FoldWhenAllImmediates(inst, [](u32 a, u32 b) { return a - b; })) {
+    if (FoldWhenAllImmediates(inst, [](uint32_t a, uint32_t b) { return a - b; })) {
         return;
     }
     if (inst.HasAssociatedPseudoOperation()) {
@@ -736,7 +736,7 @@ void FoldISub32(IR::Inst& inst) {
     const IR::Value lhs = inst.Arg(0).Resolve();
     const IR::Value rhs = inst.Arg(1).Resolve();
     if (rhs.IsImmediate()) {
-        const u32 c = rhs.U32();
+        const uint32_t c = rhs.U32();
         if (c == 0U) {
             inst.ReplaceUsesWith(lhs);
             return;
@@ -746,7 +746,7 @@ void FoldISub32(IR::Inst& inst) {
         inst.ReplaceOpcode(IR::Opcode::IAdd32);
         inst.SetArg(0, lhs);
         inst.SetArg(1, IR::Value{0U - c});
-        FoldCommutative<u32>(inst, [](u32 a, u32 b) { return a + b; });
+        FoldCommutative<uint32_t>(inst, [](uint32_t a, uint32_t b) { return a + b; });
         if (inst.GetOpcode() == IR::Opcode::IAdd32 && inst.Arg(1).IsImmediate() &&
             inst.Arg(1).U32() == 0U) {
             inst.ReplaceUsesWith(inst.Arg(0));
@@ -757,7 +757,7 @@ void FoldISub32(IR::Inst& inst) {
         return;
     }
     if (lhs == rhs && !IsUndefValue(lhs)) {
-        inst.ReplaceUsesWith(IR::Value{u32{0}});
+        inst.ReplaceUsesWith(IR::Value{uint32_t{0}});
         return;
     }
     // ISub32(IAdd32(x, y), y) -> x and ISub32(IAdd32(y, x), y) -> x
@@ -777,7 +777,7 @@ void FoldISub32(IR::Inst& inst) {
     IR::Inst* op_a{inst.Arg(0).InstRecursive()};
     IR::Inst* op_b{inst.Arg(1).InstRecursive()};
     if (SameCbufRead(op_a, op_b)) {
-        inst.ReplaceUsesWith(IR::Value{u32{0}});
+        inst.ReplaceUsesWith(IR::Value{uint32_t{0}});
         return;
     }
     // (x + cbuf) - cbuf == x (note: subtraction is NOT commutative; cbuf - (x + cbuf) == -x).
@@ -879,7 +879,7 @@ bool FoldDerivativeYFromCorrection(IR::Inst& inst) {
 }
 
 void FoldFPMul32(IR::Inst& inst) {
-    if (CanFoldFloat(inst) && FoldWhenAllImmediates(inst, [](f32 a, f32 b) { return a * b; })) {
+    if (CanFoldFloat(inst) && FoldWhenAllImmediates(inst, [](float a, float b) { return a * b; })) {
         return;
     }
     const IR::FpControl control{inst.Flags<IR::FpControl>()};
@@ -1020,10 +1020,10 @@ void FoldIntCompare(IR::Inst& inst) {
     const IR::Value lhs = inst.Arg(0).Resolve();
     const IR::Value rhs = inst.Arg(1).Resolve();
     if (lhs.IsImmediate() && rhs.IsImmediate()) {
-        const u32 ua = lhs.U32();
-        const u32 ub = rhs.U32();
-        const s32 sa = static_cast<s32>(ua);
-        const s32 sb = static_cast<s32>(ub);
+        const uint32_t ua = lhs.U32();
+        const uint32_t ub = rhs.U32();
+        const int32_t sa = static_cast<int32_t>(ua);
+        const int32_t sb = static_cast<int32_t>(ub);
         bool r = false;
         switch (op) {
         case IR::Opcode::IEqual: r = ua == ub; break;
@@ -1061,9 +1061,9 @@ void FoldIntCompare(IR::Inst& inst) {
             IR::Inst* const sel = sel_val.TryInstRecursive();
             if (sel && sel->GetOpcode() == IR::Opcode::SelectU32 && sel->Arg(1).IsImmediate() &&
                 sel->Arg(2).IsImmediate()) {
-                const u32 k1 = sel->Arg(1).U32();
-                const u32 k2 = sel->Arg(2).U32();
-                const u32 k3 = imm_val.U32();
+                const uint32_t k1 = sel->Arg(1).U32();
+                const uint32_t k2 = sel->Arg(2).U32();
+                const uint32_t k3 = imm_val.U32();
                 const bool t_match = (op == IR::Opcode::IEqual) ? (k1 == k3) : (k1 != k3);
                 const bool f_match = (op == IR::Opcode::IEqual) ? (k2 == k3) : (k2 != k3);
                 if (t_match && f_match) {
@@ -1152,7 +1152,7 @@ IR::Value EvalImmediates(const IR::Inst& inst, Func&& func, std::index_sequence<
 }
 
 std::optional<IR::Value> FoldCompositeExtractImpl(IR::Value inst_value, IR::Opcode insert,
-                                                  IR::Opcode construct, u32 first_index) {
+                                                  IR::Opcode construct, uint32_t first_index) {
     IR::Inst* const inst{inst_value.InstRecursive()};
     if (inst->GetOpcode() == construct) {
         return inst->Arg(first_index);
@@ -1164,7 +1164,7 @@ std::optional<IR::Value> FoldCompositeExtractImpl(IR::Value inst_value, IR::Opco
     if (!value_index.IsImmediate()) {
         return std::nullopt;
     }
-    const u32 second_index{value_index.U32()};
+    const uint32_t second_index{value_index.U32()};
     if (first_index != second_index) {
         IR::Value value_composite{inst->Arg(0)};
         if (value_composite.IsImmediate()) {
@@ -1184,7 +1184,7 @@ void FoldCompositeExtract(IR::Inst& inst, IR::Opcode construct, IR::Opcode inser
     if (!value_2.IsImmediate()) {
         return;
     }
-    const u32 first_index{value_2.U32()};
+    const uint32_t first_index{value_2.U32()};
     const std::optional result{FoldCompositeExtractImpl(value_1, insert, construct, first_index)};
     if (!result) {
         return;
@@ -1213,7 +1213,7 @@ void FoldFSwizzleAdd(IR::Block& block, IR::Inst& inst) {
     if (value_1.IsImmediate()) {
         return;
     }
-    const u32 swizzle_value{swizzle.U32()};
+    const uint32_t swizzle_value{swizzle.U32()};
     if (swizzle_value != 0x99 && swizzle_value != 0xA5) {
         return;
     }
@@ -1226,7 +1226,7 @@ void FoldFSwizzleAdd(IR::Block& block, IR::Inst& inst) {
         if (!value_2.IsImmediate() || !value_3.IsImmediate()) {
             return;
         }
-        if (Common::BitCast<u32>(value_2.F32()) != value_3.U32()) {
+        if (Common::BitCast<uint32_t>(value_2.F32()) != value_3.U32()) {
             return;
         }
     }
@@ -1276,8 +1276,8 @@ bool CheckThroughShuffle(IR::Value input, IR::Value& result) {
     return true;
 }
 
-void ResolveMask(std::array<u32, 4>& mask_results, IR::Value mask) {
-    u32 value = mask.U32();
+void ResolveMask(std::array<uint32_t, 4>& mask_results, IR::Value mask) {
+    uint32_t value = mask.U32();
     for (size_t i = 0; i < 4; i++) {
         mask_results[i] = (value >> (i * 2)) & 0x3;
     }
@@ -1295,8 +1295,8 @@ bool FindGradient3DDerivatives(std::array<IR::Value, 3>& results, IR::Value coor
     IR::Value value_1 = inst->Arg(0).Resolve();
     IR::Value value_2 = inst->Arg(1).Resolve();
     IR::Value value_3 = inst->Arg(2).Resolve();
-    std::array<u32, 4> swizzles_mask_a{};
-    std::array<u32, 4> swizzles_mask_b{};
+    std::array<uint32_t, 4> swizzles_mask_a{};
+    std::array<uint32_t, 4> swizzles_mask_b{};
     ResolveMask(swizzles_mask_a, value_3);
     size_t coordinate_index = 0;
     const auto resolve_pending = [&](IR::Value resolve_v) {
@@ -1378,7 +1378,7 @@ bool FindGradient3DDerivatives(std::array<IR::Value, 3>& results, IR::Value coor
 void ConvertDerivatives(std::array<IR::Value, 3>& results, IR::IREmitter& ir) {
     for (size_t i = 0; i < 3; i++) {
         if (results[i].Type() == IR::Type::U32) {
-            results[i] = results[i].IsImmediate() ? ir.Imm32(Common::BitCast<f32>(results[i].U32()))
+            results[i] = results[i].IsImmediate() ? ir.Imm32(Common::BitCast<float>(results[i].U32()))
                                                   : ir.BitCast<IR::F32>(IR::U32(results[i]));
         }
     }
@@ -1438,8 +1438,8 @@ void FoldConstBuffer(Environment& env, IR::Block& block, IR::Inst& inst) {
     if (!bank.IsImmediate() || !offset.IsImmediate()) {
         return;
     }
-    const u32 bank_value = bank.U32();
-    const u32 offset_value = offset.U32();
+    const uint32_t bank_value = bank.U32();
+    const uint32_t offset_value = offset.U32();
     std::optional<ReplaceConstant> replacement = env.GetReplaceConstBuffer(bank_value, offset_value);
     if (!replacement) {
         return;
@@ -1464,18 +1464,18 @@ void FoldConstBuffer(Environment& env, IR::Block& block, IR::Inst& inst) {
     }
 }
 
-void FoldDriverConstBuffer(Environment& env, IR::Block& block, IR::Inst& inst, u32 which_bank,
-                           u32 offset_start = 0, u32 offset_end = std::numeric_limits<u16>::max()) {
+void FoldDriverConstBuffer(Environment& env, IR::Block& block, IR::Inst& inst, uint32_t which_bank,
+                           uint32_t offset_start = 0, uint32_t offset_end = std::numeric_limits<uint16_t>::max()) {
     const IR::Value bank{inst.Arg(0)};
     const IR::Value offset{inst.Arg(1)};
     if (!bank.IsImmediate() || !offset.IsImmediate()) {
         return;
     }
-    const u32 bank_value = bank.U32();
+    const uint32_t bank_value = bank.U32();
     if (bank_value != which_bank) {
         return;
     }
-    const u32 offset_value = offset.U32();
+    const uint32_t offset_value = offset.U32();
     if (offset_value < offset_start || offset_value >= offset_end) {
         return;
     }
@@ -1484,7 +1484,7 @@ void FoldDriverConstBuffer(Environment& env, IR::Block& block, IR::Inst& inst, u
         inst.ReplaceUsesWith(IR::Value{env.ReadCbufValue(bank_value, offset_value)});
     } else {
         inst.ReplaceUsesWith(
-            IR::Value{Common::BitCast<f32>(env.ReadCbufValue(bank_value, offset_value))});
+            IR::Value{Common::BitCast<float>(env.ReadCbufValue(bank_value, offset_value))});
     }
 }
 
@@ -1495,7 +1495,7 @@ void ConstantPropagation(Environment& env, IR::Block& block, IR::Inst& inst) {
     case IR::Opcode::GetPred:
         return FoldGetPred(inst);
     case IR::Opcode::IAdd32:
-        return FoldAdd<u32>(block, inst);
+        return FoldAdd<uint32_t>(block, inst);
     case IR::Opcode::ISub32:
         return FoldISub32(inst);
     case IR::Opcode::IMul32:
@@ -1509,23 +1509,23 @@ void ConstantPropagation(Environment& env, IR::Block& block, IR::Inst& inst) {
     case IR::Opcode::ShiftRightArithmetic32:
         return FoldShift32(inst);
     case IR::Opcode::SMin32:
-        FoldWhenAllImmediates(inst, [](s32 a, s32 b) { return static_cast<u32>(std::min(a, b)); });
+        FoldWhenAllImmediates(inst, [](int32_t a, int32_t b) { return static_cast<uint32_t>(std::min(a, b)); });
         return;
     case IR::Opcode::UMin32:
-        FoldWhenAllImmediates(inst, [](u32 a, u32 b) { return std::min(a, b); });
+        FoldWhenAllImmediates(inst, [](uint32_t a, uint32_t b) { return std::min(a, b); });
         return;
     case IR::Opcode::SMax32:
-        FoldWhenAllImmediates(inst, [](s32 a, s32 b) { return static_cast<u32>(std::max(a, b)); });
+        FoldWhenAllImmediates(inst, [](int32_t a, int32_t b) { return static_cast<uint32_t>(std::max(a, b)); });
         return;
     case IR::Opcode::UMax32:
-        FoldWhenAllImmediates(inst, [](u32 a, u32 b) { return std::max(a, b); });
+        FoldWhenAllImmediates(inst, [](uint32_t a, uint32_t b) { return std::max(a, b); });
         return;
     case IR::Opcode::BitCastF32U32:
-        return FoldBitCast<IR::Opcode::BitCastF32U32, f32, u32>(inst, IR::Opcode::BitCastU32F32);
+        return FoldBitCast<IR::Opcode::BitCastF32U32, float, uint32_t>(inst, IR::Opcode::BitCastU32F32);
     case IR::Opcode::BitCastU32F32:
-        return FoldBitCast<IR::Opcode::BitCastU32F32, u32, f32>(inst, IR::Opcode::BitCastF32U32);
+        return FoldBitCast<IR::Opcode::BitCastU32F32, uint32_t, float>(inst, IR::Opcode::BitCastF32U32);
     case IR::Opcode::IAdd64:
-        return FoldAdd<u64>(block, inst);
+        return FoldAdd<uint64_t>(block, inst);
     case IR::Opcode::PackHalf2x16:
         return FoldInverseFunc(inst, IR::Opcode::UnpackHalf2x16);
     case IR::Opcode::UnpackHalf2x16:
@@ -1544,12 +1544,12 @@ void ConstantPropagation(Environment& env, IR::Block& block, IR::Inst& inst) {
     case IR::Opcode::SelectF64:
         return FoldSelect(inst);
     case IR::Opcode::FPNeg32:
-        FoldWhenAllImmediates(inst, [](f32 a) { return -a; });
+        FoldWhenAllImmediates(inst, [](float a) { return -a; });
         return;
     case IR::Opcode::FPAdd32:
         // Adding +0 to -0 changes the sign bit. Only fold two known operands.
         if (CanFoldFloat(inst)) {
-            FoldWhenAllImmediates(inst, [](f32 a, f32 b) { return a + b; });
+            FoldWhenAllImmediates(inst, [](float a, float b) { return a + b; });
         }
         return;
     case IR::Opcode::FPMul32:

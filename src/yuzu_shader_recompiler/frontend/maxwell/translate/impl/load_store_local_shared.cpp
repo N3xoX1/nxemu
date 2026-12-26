@@ -2,13 +2,13 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 
 #include "common/bit_field.h"
-#include "yuzu_common/common_types.h"
+#include <cstdint>
 #include "yuzu_common/logging/log.h"
 #include "yuzu_shader_recompiler/frontend/maxwell/translate/impl/impl.h"
 
 namespace Shader::Maxwell {
 namespace {
-enum class Size : u64 {
+enum class Size : uint64_t {
     U8,
     S8,
     U16,
@@ -18,23 +18,23 @@ enum class Size : u64 {
     B128,
 };
 
-IR::U32 Offset(TranslatorVisitor& v, u64 insn) {
+IR::U32 Offset(TranslatorVisitor& v, uint64_t insn) {
     union {
-        u64 raw;
+        uint64_t raw;
         BitField<8, 8, IR::Reg> offset_reg;
-        BitField<20, 24, u64> absolute_offset;
-        BitField<20, 24, s64> relative_offset;
+        BitField<20, 24, uint64_t> absolute_offset;
+        BitField<20, 24, int64_t> relative_offset;
     } const encoding{insn};
 
     if (encoding.offset_reg == IR::Reg::RZ) {
-        return v.ir.Imm32(static_cast<u32>(encoding.absolute_offset));
+        return v.ir.Imm32(static_cast<uint32_t>(encoding.absolute_offset));
     } else {
-        const s32 relative{static_cast<s32>(encoding.relative_offset.Value())};
+        const int32_t relative{static_cast<int32_t>(encoding.relative_offset.Value())};
         return v.ir.IAdd(v.X(encoding.offset_reg), v.ir.Imm32(relative));
     }
 }
 
-std::pair<IR::U32, IR::U32> WordOffset(TranslatorVisitor& v, u64 insn) {
+std::pair<IR::U32, IR::U32> WordOffset(TranslatorVisitor& v, uint64_t insn) {
     const IR::U32 offset{Offset(v, insn)};
     if (offset.IsImmediate()) {
         return {v.ir.Imm32(offset.U32() / 4), offset};
@@ -43,9 +43,9 @@ std::pair<IR::U32, IR::U32> WordOffset(TranslatorVisitor& v, u64 insn) {
     }
 }
 
-std::pair<int, bool> GetSize(u64 insn) {
+std::pair<int, bool> GetSize(uint64_t insn) {
     union {
-        u64 raw;
+        uint64_t raw;
         BitField<48, 3, Size> size;
     } const encoding{insn};
 
@@ -69,9 +69,9 @@ std::pair<int, bool> GetSize(u64 insn) {
     }
 }
 
-IR::Reg Reg(u64 insn) {
+IR::Reg Reg(uint64_t insn) {
     union {
-        u64 raw;
+        uint64_t raw;
         BitField<0, 8, IR::Reg> reg;
     } const encoding{insn};
 
@@ -93,7 +93,7 @@ IR::U32 LoadLocal(TranslatorVisitor& v, const IR::U32& word_offset, const IR::U3
 }
 } // Anonymous namespace
 
-void TranslatorVisitor::LDL(u64 insn) {
+void TranslatorVisitor::LDL(uint64_t insn) {
     const auto [word_offset, offset]{WordOffset(*this, insn)};
     const IR::U32 word{LoadLocal(*this, word_offset, offset)};
     const IR::Reg dest{Reg(insn)};
@@ -125,7 +125,7 @@ void TranslatorVisitor::LDL(u64 insn) {
     }
 }
 
-void TranslatorVisitor::LDS(u64 insn) {
+void TranslatorVisitor::LDS(uint64_t insn) {
     const IR::U32 offset{Offset(*this, insn)};
     const IR::Reg dest{Reg(insn)};
     const auto [bit_size, is_signed]{GetSize(insn)};
@@ -148,7 +148,7 @@ void TranslatorVisitor::LDS(u64 insn) {
     }
 }
 
-void TranslatorVisitor::STL(u64 insn) {
+void TranslatorVisitor::STL(uint64_t insn) {
     const auto [word_offset, offset]{WordOffset(*this, insn)};
     if (offset.IsImmediate()) {
         // TODO: Support storing out of bounds at runtime
@@ -188,7 +188,7 @@ void TranslatorVisitor::STL(u64 insn) {
     }
 }
 
-void TranslatorVisitor::STS(u64 insn) {
+void TranslatorVisitor::STS(uint64_t insn) {
     const IR::U32 offset{Offset(*this, insn)};
     const IR::Reg reg{Reg(insn)};
     const int bit_size{GetSize(insn).first};

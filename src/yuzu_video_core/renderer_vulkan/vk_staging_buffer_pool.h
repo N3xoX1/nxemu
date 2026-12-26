@@ -6,7 +6,8 @@
 #include <climits>
 #include <vector>
 
-#include "yuzu_common/common_types.h"
+#include <array>
+#include <cstdint>
 
 #include "yuzu_video_core/vulkan_common/vulkan_memory_allocator.h"
 #include "yuzu_video_core/vulkan_common/vulkan_wrapper.h"
@@ -19,10 +20,10 @@ class Scheduler;
 struct StagingBufferRef {
     VkBuffer buffer;
     VkDeviceSize offset;
-    std::span<u8> mapped_span;
+    std::span<uint8_t> mapped_span;
     MemoryUsage usage;
-    u32 log2_level;
-    u64 index;
+    uint32_t log2_level;
+    uint64_t index;
 };
 
 class StagingBufferPool {
@@ -59,17 +60,17 @@ public:
 private:
     struct StreamBufferCommit {
         size_t upper_bound;
-        u64 tick;
+        uint64_t tick;
     };
 
     struct StagingBuffer {
         vk::Buffer buffer;
-        std::span<u8> mapped_span;
+        std::span<uint8_t> mapped_span;
         MemoryUsage usage;
-        u32 log2_level;
-        u64 index;
-        u64 tick = 0;
-        u64 frame = 0;
+        uint32_t log2_level;
+        uint64_t index;
+        uint64_t tick = 0;
+        uint64_t frame = 0;
         bool deferred{};
 
         StagingBufferRef Ref() const noexcept {
@@ -88,14 +89,14 @@ private:
         std::vector<StagingBuffer> entries;
         /// Entries before this index were in use while the GPU had completed scan_tick
         size_t scan_index = 0;
-        u64 scan_tick = 0;
+        uint64_t scan_tick = 0;
     };
 
     /// Frames a free buffer stays cached without being requested.
-    static constexpr u64 IDLE_FRAMES = 60;
+    static constexpr uint64_t IDLE_FRAMES = 60;
     /// Oversized temporary buffers should not stay resident as long as the
     /// small buffers that are routinely reused every few frames.
-    static constexpr u64 LARGE_IDLE_FRAMES = 30;
+    static constexpr uint64_t LARGE_IDLE_FRAMES = 30;
     static constexpr size_t LARGE_BUFFER_BYTES = 64ULL << 20;
 
     static constexpr size_t MAX_SUBMISSION_BYTES_INTEGRATED = 128ULL << 20;
@@ -105,7 +106,7 @@ private:
     using StagingBuffersCache = std::array<StagingBuffers, NUM_LEVELS>;
 
     /// Returns the position of the buffer in its level.
-    size_t ReleaseDeferred(const StagingBufferRef& ref, u64 tick);
+    size_t ReleaseDeferred(const StagingBufferRef& ref, uint64_t tick);
 
     StagingBufferRef GetStreamBuffer(size_t size);
 
@@ -118,7 +119,7 @@ private:
 
     StagingBufferRef CreateStagingBuffer(size_t size, MemoryUsage usage, bool deferred);
 
-    void CountHandOut(u32 log2);
+    void CountHandOut(uint32_t log2);
 
     static size_t HeldBytes(const StagingBuffersCache& cache);
     size_t HeldBytes() const;
@@ -141,26 +142,26 @@ private:
     Scheduler& scheduler;
 
     vk::Buffer stream_buffer;
-    std::span<u8> stream_pointer;
+    std::span<uint8_t> stream_pointer;
     VkDeviceSize stream_buffer_size;
     VkDeviceSize region_size;
 
     size_t iterator = 0;
     size_t used_iterator = 0;
     size_t free_iterator = 0;
-    std::array<u64, NUM_SYNCS> sync_ticks{};
+    std::array<uint64_t, NUM_SYNCS> sync_ticks{};
 
     StagingBuffersCache device_local_cache;
     StagingBuffersCache upload_cache;
     StagingBuffersCache download_cache;
 
-    u64 frame = 0;
-    u64 submission_tick = 0;
+    uint64_t frame = 0;
+    uint64_t submission_tick = 0;
     size_t submission_bytes = 0;
     size_t held_bytes = 0;
     size_t held_after_release = 0;
-    u64 buffer_index = 0;
-    u64 unique_ids{};
+    uint64_t buffer_index = 0;
+    uint64_t unique_ids{};
 };
 
 } // namespace Vulkan

@@ -9,7 +9,8 @@
 #include <boost/container/small_vector.hpp>
 
 #include "yuzu_common/common_funcs.h"
-#include "yuzu_common/common_types.h"
+#include "yuzu_video_core/address_types.h"
+#include <cstdint>
 
 namespace VideoCommon::RareReadbacks {
 
@@ -18,11 +19,11 @@ namespace VideoCommon::RareReadbacks {
 // frames is read at most that many frames late, and recovers. A range copied back only now may be
 // read once (Pikmin 4 reads its exposure at scene load) and its stale value stays. Such ranges
 // keep the read protection so the read waits.
-using Ranges = boost::container::small_vector<std::pair<DAddr, u64>, 4>;
+using Ranges = boost::container::small_vector<std::pair<DAddr, uint64_t>, 4>;
 
 // Appends to rare the ranges with a page not copied back in the last few frames, and returns their
 // total size. Every page of every range is checked and marked as copied back now.
-LTO_NOINLINE u64 CollectRare(std::span<const std::pair<DAddr, u64>> ranges, Ranges& rare) noexcept;
+LTO_NOINLINE uint64_t CollectRare(std::span<const std::pair<DAddr, uint64_t>> ranges, Ranges& rare) noexcept;
 
 // Called once per presented frame.
 LTO_NOINLINE void TickFrame() noexcept;

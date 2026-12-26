@@ -4,7 +4,7 @@
 #include <array>
 #include <memory>
 
-#include "yuzu_common/common_types.h"
+#include <cstdint>
 #include "yuzu_video_core/vulkan_common/vulkan_wrapper.h"
 
 namespace Vulkan {
@@ -24,10 +24,10 @@ public:
     void BeginProfile(vk::CommandBuffer cmdbuf, vk::CommandBuffer& main);
 #endif
     void Begin(vk::CommandBuffer cmdbuf);
-    void End(vk::CommandBuffer cmdbuf, u64 tick);
+    void End(vk::CommandBuffer cmdbuf, uint64_t tick);
 
 private:
-    static constexpr u32 PAIRS = 256;
+    static constexpr uint32_t PAIRS = 256;
 
     bool Create();
     void Collect();
@@ -40,12 +40,12 @@ private:
 #endif
     bool unsupported = false;
     double period = 0.0;
-    u64 mask = 0;
-    std::array<u64, PAIRS> ticks{};
-    u32 head = 0;
-    u32 tail = 0;
+    uint64_t mask = 0;
+    std::array<uint64_t, PAIRS> ticks{};
+    uint32_t head = 0;
+    uint32_t tail = 0;
     bool open = false;
-    u64 last_end = 0;
+    uint64_t last_end = 0;
 };
 
 } // namespace Vulkan

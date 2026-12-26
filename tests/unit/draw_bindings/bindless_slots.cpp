@@ -34,7 +34,7 @@ void Check(bool condition, const char* what) {
     }
 }
 
-enum class TextureType : u32 {
+enum class TextureType : uint32_t {
     Color1D,
     ColorArray1D,
     Color2D,
@@ -57,7 +57,7 @@ void TestKinds() {
     Check(KindOf(TextureType::Color3D, false) == ImageKind::e3D, "3D kind");
     Check(KindOf(TextureType::ColorCube, false) == ImageKind::Cube, "cube kind");
     Check(KindOf(TextureType::ColorArrayCube, false) == ImageKind::CubeArray, "cube array kind");
-    Check(static_cast<u32>(ImageKind::e2DArrayMultisample) + 1 == NUM_IMAGE_KINDS,
+    Check(static_cast<uint32_t>(ImageKind::e2DArrayMultisample) + 1 == NUM_IMAGE_KINDS,
           "every kind has an array");
     Check(PackSlots(0x1234, 0x0056) == 0x00561234U, "slots pack image low, sampler high");
 }
@@ -80,8 +80,8 @@ void TestAllocator() {
     Check(capped.Capacity() == MAX_SLOTS, "capacity is capped to 16-bit slots");
 
     SlotAllocator order{8};
-    const u32 a = *order.Allocate();
-    const u32 b = *order.Allocate();
+    const uint32_t a = *order.Allocate();
+    const uint32_t b = *order.Allocate();
     order.Release(a, 5);
     order.Release(b, 3);
     order.Reclaim(4);
@@ -178,27 +178,27 @@ void TestFallback() {
     DeviceSupport small = Desktop();
     small.max_per_stage_update_after_bind_sampled_images = 500000;
     const std::optional<Capacity> scaled = ChooseCapacity(small);
-    Check(scaled && u64{scaled->images} * NUM_IMAGE_KINDS + PER_DRAW_RESERVE <= 500000,
+    Check(scaled && uint64_t{scaled->images} * NUM_IMAGE_KINDS + PER_DRAW_RESERVE <= 500000,
           "per-stage limits leave room for the per-draw set");
 
     DeviceSupport resources = Desktop();
     resources.max_per_stage_update_after_bind_resources = 200000;
     const std::optional<Capacity> limited = ChooseCapacity(resources);
-    Check(limited && u64{limited->images} * NUM_IMAGE_KINDS + limited->samplers +
+    Check(limited && uint64_t{limited->images} * NUM_IMAGE_KINDS + limited->samplers +
                              PER_DRAW_RESERVE <= 200000,
           "the resource limit counts images and samplers");
 
     DeviceSupport set_limit = Desktop();
     set_limit.max_update_after_bind_sampled_images = 300000;
     const std::optional<Capacity> per_set = ChooseCapacity(set_limit);
-    Check(per_set && u64{per_set->images} * NUM_IMAGE_KINDS + PER_DRAW_RESERVE <= 300000,
+    Check(per_set && uint64_t{per_set->images} * NUM_IMAGE_KINDS + PER_DRAW_RESERVE <= 300000,
           "per-set limits leave room for the per-draw set");
 
     // The minimum Vulkan allows: the pool must not take the whole device budget
     DeviceSupport pools = Desktop();
     pools.max_update_after_bind_descriptors_in_all_pools = 500000;
     const std::optional<Capacity> pooled = ChooseCapacity(pools);
-    Check(pooled && u64{pooled->images} * NUM_IMAGE_KINDS + pooled->samplers <=
+    Check(pooled && uint64_t{pooled->images} * NUM_IMAGE_KINDS + pooled->samplers <=
                         500000 - 500000 / OTHER_POOLS_SHARE_DIVISOR,
           "the global pool fits the update-after-bind budget of all pools");
     pools.max_update_after_bind_descriptors_in_all_pools = 0;
@@ -210,15 +210,15 @@ void TestFallback() {
         if (!capacity) {
             return false;
         }
-        const u64 room = PerDrawRoom(device, *capacity);
-        const u64 images = u64{capacity->images} * NUM_IMAGE_KINDS + room;
-        const u64 samplers = u64{capacity->samplers} + room;
+        const uint64_t room = PerDrawRoom(device, *capacity);
+        const uint64_t images = uint64_t{capacity->images} * NUM_IMAGE_KINDS + room;
+        const uint64_t samplers = uint64_t{capacity->samplers} + room;
         return room >= PER_DRAW_RESERVE &&
                images <= device.max_per_stage_update_after_bind_sampled_images &&
                images <= device.max_update_after_bind_sampled_images &&
                samplers <= device.max_per_stage_update_after_bind_samplers &&
                samplers <= device.max_update_after_bind_samplers &&
-               u64{capacity->images} * NUM_IMAGE_KINDS + capacity->samplers + room <=
+               uint64_t{capacity->images} * NUM_IMAGE_KINDS + capacity->samplers + room <=
                    device.max_per_stage_update_after_bind_resources;
     };
     pools.max_update_after_bind_descriptors_in_all_pools = 500000;
@@ -245,7 +245,7 @@ void TestFallback() {
 
 void TestRecyclingFuzz() {
     std::mt19937 rng{1234};
-    constexpr u32 CAPACITY = 64;
+    constexpr uint32_t CAPACITY = 64;
     ImageSlots slots{CAPACITY};
     // What each slot holds in each array, as the GPU will read it
     std::vector<std::array<int, NUM_IMAGE_KINDS>> descriptors(
@@ -254,22 +254,22 @@ void TestRecyclingFuzz() {
         kinds.fill(-1);
     }
     struct Read {
-        u32 slot;
+        uint32_t slot;
         ImageKind kind;
         int view;
     };
     // Reads of work recorded at each tick, checked when the GPU runs it
-    std::map<u64, std::vector<Read>> pending;
+    std::map<uint64_t, std::vector<Read>> pending;
     std::set<int> live_views;
     std::vector<int> erased;
     int next_view = 0;
-    u64 tick = 1;
-    u64 completed = 0;
-    u64 draws = 0;
-    u64 recycled = 0;
-    u64 misses_before = 0;
+    uint64_t tick = 1;
+    uint64_t completed = 0;
+    uint64_t draws = 0;
+    uint64_t recycled = 0;
+    uint64_t misses_before = 0;
     for (int step = 0; step < 200000; ++step) {
-        const u32 action = rng() % 100;
+        const uint32_t action = rng() % 100;
         if (action < 55 || live_views.empty()) {
             int view;
             if (live_views.empty() || rng() % 8 == 0) {
@@ -281,23 +281,23 @@ void TestRecyclingFuzz() {
                 view = *it;
             }
             const ImageKind kind = static_cast<ImageKind>(rng() % NUM_IMAGE_KINDS);
-            const SlotLookup lookup = slots.Acquire(static_cast<u32>(view), kind);
+            const SlotLookup lookup = slots.Acquire(static_cast<uint32_t>(view), kind);
             if (lookup.slot == NULL_SLOT) {
                 continue;
             }
             if (lookup.write) {
                 // Written before the draw is recorded. A write over a descriptor a pending
                 // draw reads would be a race.
-                for (const std::pair<const u64, std::vector<Read>>& work : pending) {
+                for (const std::pair<const uint64_t, std::vector<Read>>& work : pending) {
                     for (const Read& read : work.second) {
                         if (read.slot == lookup.slot && read.kind == kind && read.view != view) {
                             Check(false, "fuzz: a descriptor was rewritten under pending work");
                         }
                     }
                 }
-                descriptors[lookup.slot][static_cast<u32>(kind)] = view;
+                descriptors[lookup.slot][static_cast<uint32_t>(kind)] = view;
             }
-            Check(descriptors[lookup.slot][static_cast<u32>(kind)] == view,
+            Check(descriptors[lookup.slot][static_cast<uint32_t>(kind)] == view,
                   "fuzz: a draw reads the descriptor of its own view");
             pending[tick].push_back(Read{lookup.slot, kind, view});
             ++draws;
@@ -306,16 +306,16 @@ void TestRecyclingFuzz() {
             std::advance(it, rng() % live_views.size());
             const int view = *it;
             live_views.erase(it);
-            slots.Release(static_cast<u32>(view), tick);
+            slots.Release(static_cast<uint32_t>(view), tick);
         } else if (action < 85) {
             ++tick;
         } else {
             // The GPU completes some submitted ticks and runs their draws
-            const u64 target = std::min<u64>(tick - 1, completed + 1 + rng() % 3);
-            for (std::map<u64, std::vector<Read>>::iterator it = pending.begin();
+            const uint64_t target = std::min<uint64_t>(tick - 1, completed + 1 + rng() % 3);
+            for (std::map<uint64_t, std::vector<Read>>::iterator it = pending.begin();
                  it != pending.end() && it->first <= target;) {
                 for (const Read& read : it->second) {
-                    Check(descriptors[read.slot][static_cast<u32>(read.kind)] == read.view,
+                    Check(descriptors[read.slot][static_cast<uint32_t>(read.kind)] == read.view,
                           "fuzz: the GPU reads the descriptor the draw was recorded with");
                 }
                 it = pending.erase(it);
@@ -343,10 +343,10 @@ int main() {
     TestImageSlots();
     {
         ImageSlots images{8};
-        const u32 slot = images.Acquire(3, ImageKind::e2D).slot;
+        const uint32_t slot = images.Acquire(3, ImageKind::e2D).slot;
         struct Write {
-            u32 binding;
-            u32 slot;
+            uint32_t binding;
+            uint32_t slot;
         };
         std::vector<Write> writes{{0, slot}, {1, slot}, {NUM_IMAGE_KINDS, slot},
                                   {0, NULL_SLOT}, {1, slot + 1}};

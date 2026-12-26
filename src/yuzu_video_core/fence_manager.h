@@ -14,7 +14,7 @@
 #include <thread>
 #include <queue>
 
-#include "yuzu_common/common_types.h"
+#include <cstdint>
 #include "yuzu_video_core/parallel_readback_copy.h"
 #include "common/scope_exit.h"
 #include "common/thread.h"
@@ -114,13 +114,13 @@ public:
         }
     }
 
-    void SignalSyncPoint(u32 value) {
+    void SignalSyncPoint(uint32_t value) {
         syncpoint_manager.IncrementGuest(value);
         std::function<void()> func([this, value] { syncpoint_manager.IncrementHost(value); });
         SignalFence(std::move(func));
     }
 
-    void SignalSyncPointPassedAtDecode(u32 value) {
+    void SignalSyncPointPassedAtDecode(uint32_t value) {
         syncpoint_manager.IncrementGuest(value);
         std::function<void()> func([this, value] { syncpoint_manager.IncrementCompleted(value); });
         SignalFence(std::move(func));

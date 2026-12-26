@@ -22,14 +22,14 @@ public:
     Block* block;
 
     [[nodiscard]] U1 Imm1(bool value) const;
-    [[nodiscard]] U8 Imm8(u8 value) const;
-    [[nodiscard]] U16 Imm16(u16 value) const;
-    [[nodiscard]] U32 Imm32(u32 value) const;
-    [[nodiscard]] U32 Imm32(s32 value) const;
-    [[nodiscard]] F32 Imm32(f32 value) const;
-    [[nodiscard]] U64 Imm64(u64 value) const;
-    [[nodiscard]] U64 Imm64(s64 value) const;
-    [[nodiscard]] F64 Imm64(f64 value) const;
+    [[nodiscard]] U8 Imm8(uint8_t value) const;
+    [[nodiscard]] U16 Imm16(uint16_t value) const;
+    [[nodiscard]] U32 Imm32(uint32_t value) const;
+    [[nodiscard]] U32 Imm32(int32_t value) const;
+    [[nodiscard]] F32 Imm32(float value) const;
+    [[nodiscard]] U64 Imm64(uint64_t value) const;
+    [[nodiscard]] U64 Imm64(int64_t value) const;
+    [[nodiscard]] F64 Imm64(double value) const;
 
     U1 ConditionRef(const U1& value);
     void Reference(const Value& value);
@@ -48,8 +48,8 @@ public:
     [[nodiscard]] U1 GetPred(IR::Pred pred, bool is_negated = false);
     void SetPred(IR::Pred pred, const U1& value);
 
-    [[nodiscard]] U1 GetGotoVariable(u32 id);
-    void SetGotoVariable(u32 id, const U1& value);
+    [[nodiscard]] U1 GetGotoVariable(uint32_t id);
+    void SetGotoVariable(uint32_t id, const U1& value);
 
     [[nodiscard]] U32 GetIndirectBranchVariable();
     void SetIndirectBranchVariable(const U32& value);
@@ -85,7 +85,7 @@ public:
     [[nodiscard]] F32 GetPatch(Patch patch);
     void SetPatch(Patch patch, const F32& value);
 
-    void SetFragColor(u32 index, u32 component, const F32& value);
+    void SetFragColor(uint32_t index, uint32_t component, const F32& value);
     void SetSampleMask(const U32& value);
     void SetFragDepth(const F32& value);
 
@@ -412,7 +412,7 @@ private:
     }
 
     template <typename T>
-        requires(sizeof(T) <= sizeof(u32) && std::is_trivially_copyable_v<T>)
+        requires(sizeof(T) <= sizeof(uint32_t) && std::is_trivially_copyable_v<T>)
     struct Flags {
         Flags() = default;
         Flags(T proxy_) : proxy{proxy_} {}
@@ -422,7 +422,7 @@ private:
 
     template <typename T = Value, typename FlagType, typename... Args>
     T Inst(Opcode op, Flags<FlagType> flags, Args... args) {
-        u32 raw_flags{};
+        uint32_t raw_flags{};
         std::memcpy(&raw_flags, &flags.proxy, sizeof(flags.proxy));
         Block::iterator it{block->PrependNewInst(insertion_point, op, {Value{args}...}, raw_flags)};
         return T{Value{&*it}};

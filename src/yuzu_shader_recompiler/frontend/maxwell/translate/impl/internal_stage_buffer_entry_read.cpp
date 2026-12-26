@@ -2,19 +2,19 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 
 #include "common/bit_field.h"
-#include "yuzu_common/common_types.h"
+#include <cstdint>
 #include "yuzu_shader_recompiler/frontend/maxwell/translate/impl/impl.h"
 
 namespace Shader::Maxwell {
 namespace {
-enum class Mode : u64 {
+enum class Mode : uint64_t {
     Default,
     Patch,
     Prim,
     Attr,
 };
 
-enum class Shift : u64 {
+enum class Shift : uint64_t {
     Default,
     U16,
     B32,
@@ -22,13 +22,13 @@ enum class Shift : u64 {
 
 } // Anonymous namespace
 
-void TranslatorVisitor::ISBERD(u64 insn) {
+void TranslatorVisitor::ISBERD(uint64_t insn) {
     union {
-        u64 raw;
+        uint64_t raw;
         BitField<0, 8, IR::Reg> dest_reg;
         BitField<8, 8, IR::Reg> src_reg;
-        BitField<31, 1, u64> skew;
-        BitField<32, 1, u64> o;
+        BitField<31, 1, uint64_t> skew;
+        BitField<32, 1, uint64_t> o;
         BitField<33, 2, Mode> mode;
         BitField<47, 2, Shift> shift;
     } const isberd{insn};

@@ -5,7 +5,7 @@
 
 #include <vector>
 
-#include "yuzu_common/common_types.h"
+#include <cstdint>
 
 namespace Vulkan {
 
@@ -31,7 +31,7 @@ public:
 protected:
     size_t CommitResource();
 
-    void MarkResourceUsed(size_t index, u64 tick) noexcept {
+    void MarkResourceUsed(size_t index, uint64_t tick) noexcept {
         if (ticks[index] < tick) {
             ticks[index] = tick;
         }
@@ -50,7 +50,7 @@ private:
     MasterSemaphore* master_semaphore{};
     size_t grow_step = 0;     ///< Number of new resources created after an overflow
     size_t hint_iterator = 0; ///< Hint to where the next free resources is likely to be found
-    std::vector<u64> ticks;   ///< Ticks for each resource
+    std::vector<uint64_t> ticks;   ///< Ticks for each resource
 };
 
 } // namespace Vulkan

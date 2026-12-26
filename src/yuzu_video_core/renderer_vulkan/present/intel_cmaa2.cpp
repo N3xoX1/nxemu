@@ -23,8 +23,8 @@ constexpr VkFormat ColorFormat = VK_FORMAT_R16G16B16A16_SFLOAT;
 constexpr VkFormat IntegerFormat = VK_FORMAT_R32_UINT;
 constexpr VkFormat EdgeFormat = VK_FORMAT_R8_UINT;
 
-u32 CeilDiv(u32 a, u32 b) {
-    return (a / b) + static_cast<u32>(a % b != 0);
+uint32_t CeilDiv(uint32_t a, uint32_t b) {
+    return (a / b) + static_cast<uint32_t>(a % b != 0);
 }
 
 vk::Image MakeComputeImage(MemoryAllocator& allocator, VkExtent2D extent, VkFormat format,
@@ -58,9 +58,9 @@ vk::Buffer MakeStorageBuffer(MemoryAllocator& allocator, VkDeviceSize size, VkBu
     return allocator.CreateBuffer(info, MemoryUsage::DeviceLocal);
 }
 
-u32 CandidateCapacity(VkExtent2D extent) {
-    const u64 pixels = static_cast<u64>(extent.width) * extent.height;
-    return static_cast<u32>(std::max<u64>(1, pixels / 4));
+uint32_t CandidateCapacity(VkExtent2D extent) {
+    const uint64_t pixels = static_cast<uint64_t>(extent.width) * extent.height;
+    return static_cast<uint32_t>(std::max<uint64_t>(1, pixels / 4));
 }
 
 void ComputeBarrier(vk::CommandBuffer& cmd, bool indirect = false) {
@@ -101,12 +101,12 @@ IntelCMAA2::IntelCMAA2(const Device& device_, MemoryAllocator& allocator_, size_
                                   FormatType::Optimal)) {
         throw std::runtime_error("Intel CMAA2 requires RGBA16F render-target, R32UI and R8UI storage-image support");
     }
-    const u64 pixels = static_cast<u64>(size.width) * size.height;
-    if (pixels > std::numeric_limits<u32>::max() / 8) {
+    const uint64_t pixels = static_cast<uint64_t>(size.width) * size.height;
+    if (pixels > std::numeric_limits<uint32_t>::max() / 8) {
         throw std::invalid_argument("Intel CMAA2 source dimensions exceed intermediate-buffer limits");
     }
     const VkPhysicalDeviceLimits limits = device.GetPhysical().GetProperties().limits;
-    if (std::max<u64>(1, pixels / 2) * 8 > limits.maxStorageBufferRange ||
+    if (std::max<uint64_t>(1, pixels / 2) * 8 > limits.maxStorageBufferRange ||
         (CandidateCapacity(size) + 127) / 128 > limits.maxComputeWorkGroupCount[0]) {
         throw std::invalid_argument("Intel CMAA2 intermediates exceed this device's buffer/dispatch limits");
     }
@@ -130,7 +130,7 @@ void IntelCMAA2::CreateLayout() {
         VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE,   // t0 at binding 8
         VK_DESCRIPTOR_TYPE_SAMPLER,         // s0 at binding 12
     };
-    constexpr std::array<u32, 9> binding_ids{1, 2, 3, 4, 5, 6, 7, 8, 12};
+    constexpr std::array<uint32_t, 9> binding_ids{1, 2, 3, 4, 5, 6, 7, 8, 12};
     std::array<VkDescriptorSetLayoutBinding, kinds.size()> bindings{};
     for (size_t n = 0; n < bindings.size(); ++n) {
         bindings[n] = VkDescriptorSetLayoutBinding{
@@ -143,18 +143,18 @@ void IntelCMAA2::CreateLayout() {
     }
     descriptor_layout = device.GetLogical().CreateDescriptorSetLayout(VkDescriptorSetLayoutCreateInfo{
         .sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO,
-        .bindingCount = static_cast<u32>(bindings.size()), .pBindings = bindings.data(),
+        .bindingCount = static_cast<uint32_t>(bindings.size()), .pBindings = bindings.data(),
     });
     const std::array<VkDescriptorPoolSize, 4> pool_sizes{{
-        {VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, static_cast<u32>(2 * frames.size())},
-        {VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, static_cast<u32>(5 * frames.size())},
-        {VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE, static_cast<u32>(frames.size())},
-        {VK_DESCRIPTOR_TYPE_SAMPLER, static_cast<u32>(frames.size())},
+        {VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, static_cast<uint32_t>(2 * frames.size())},
+        {VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, static_cast<uint32_t>(5 * frames.size())},
+        {VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE, static_cast<uint32_t>(frames.size())},
+        {VK_DESCRIPTOR_TYPE_SAMPLER, static_cast<uint32_t>(frames.size())},
     }};
     descriptor_pool = device.GetLogical().CreateDescriptorPool(VkDescriptorPoolCreateInfo{
         .sType = VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO,
-        .maxSets = static_cast<u32>(frames.size()),
-        .poolSizeCount = static_cast<u32>(pool_sizes.size()), .pPoolSizes = pool_sizes.data(),
+        .maxSets = static_cast<uint32_t>(frames.size()),
+        .poolSizeCount = static_cast<uint32_t>(pool_sizes.size()), .pPoolSizes = pool_sizes.data(),
     });
     pipeline_layout = CreateWrappedPipelineLayout(device, descriptor_layout);
 }
@@ -163,8 +163,8 @@ void IntelCMAA2::CreatePipelines() {
     shaders[Edges] = CreateWrappedShaderModule(device, INTEL_CMAA2_EDGES_SPV);
     shaders[Arguments] = CreateWrappedShaderModule(device, INTEL_CMAA2_ARGS_SPV);
     shaders[CandidatesPass] = CreateWrappedShaderModule(device, INTEL_CMAA2_CANDIDATES_SPV);
-    const u32 capacity = CandidateCapacity(extent);
-    constexpr VkSpecializationMapEntry entry{0, 0, sizeof(u32)};
+    const uint32_t capacity = CandidateCapacity(extent);
+    constexpr VkSpecializationMapEntry entry{0, 0, sizeof(uint32_t)};
     const VkSpecializationInfo args_info{1, &entry, sizeof(capacity), &capacity};
     for (size_t i = 0; i < PassCount; ++i) {
         const VkPipelineShaderStageCreateInfo stage{
@@ -186,12 +186,12 @@ void IntelCMAA2::CreatePipelines() {
 }
 
 void IntelCMAA2::CreateFrames() {
-    const u64 pixels = static_cast<u64>(extent.width) * extent.height;
+    const uint64_t pixels = static_cast<uint64_t>(extent.width) * extent.height;
     // Keep Intel's memory/performance compromise; a saturated pathological frame may drop candidates.
-    const VkDeviceSize candidate_bytes = CandidateCapacity(extent) * sizeof(u32);
+    const VkDeviceSize candidate_bytes = CandidateCapacity(extent) * sizeof(uint32_t);
     // Unused by the fullscreen resolve; retain a dummy binding for the shared layout.
     const VkDeviceSize location_bytes = 16;
-    const VkDeviceSize item_bytes = std::max<u64>(1, pixels / 2) * 2 * sizeof(u32);
+    const VkDeviceSize item_bytes = std::max<uint64_t>(1, pixels / 2) * 2 * sizeof(uint32_t);
     for (Frame& frame : frames) {
         frame.output = MakeComputeImage(allocator, extent, ColorFormat,
                                         VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT);
@@ -208,8 +208,8 @@ void IntelCMAA2::CreateFrames() {
         frame.buffers[Candidates] = MakeStorageBuffer(allocator, candidate_bytes);
         frame.buffers[Locations] = MakeStorageBuffer(allocator, location_bytes);
         frame.buffers[Items] = MakeStorageBuffer(allocator, item_bytes);
-        frame.buffers[Control] = MakeStorageBuffer(allocator, 16 * sizeof(u32));
-        frame.buffers[Indirect] = MakeStorageBuffer(allocator, 4 * sizeof(u32), VK_BUFFER_USAGE_INDIRECT_BUFFER_BIT);
+        frame.buffers[Control] = MakeStorageBuffer(allocator, 16 * sizeof(uint32_t));
+        frame.buffers[Indirect] = MakeStorageBuffer(allocator, 4 * sizeof(uint32_t), VK_BUFFER_USAGE_INDIRECT_BUFFER_BIT);
         const VkDescriptorSetLayout layout = *descriptor_layout;
         frame.descriptors = CreateWrappedDescriptorSets(descriptor_pool, {layout});
         const VkDescriptorSet target = frame.descriptors[0];
@@ -217,8 +217,8 @@ void IntelCMAA2::CreateFrames() {
             {VK_NULL_HANDLE, *frame.edges_view, VK_IMAGE_LAYOUT_GENERAL},
             {VK_NULL_HANDLE, *frame.heads_view, VK_IMAGE_LAYOUT_GENERAL},
         }};
-        const std::array<u32, 2> image_bindings{1, 5};
-        const std::array<u32, 5> buffer_bindings{2, 3, 4, 6, 7};
+        const std::array<uint32_t, 2> image_bindings{1, 5};
+        const std::array<uint32_t, 5> buffer_bindings{2, 3, 4, 6, 7};
         std::array<VkDescriptorBufferInfo, 5> storage_buffers{};
         const std::array<VkDeviceSize, 5> sizes{{candidate_bytes, location_bytes, item_bytes, 64, 16}};
         for (size_t k = 0; k < storage_buffers.size(); ++k) {
@@ -324,7 +324,7 @@ void IntelCMAA2::Draw(Scheduler& scheduler, size_t image_index, VkImage* inout_i
                                     VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, 0, barrier);
             }
         }
-        const auto run = [&](Pass pass, u32 x, u32 y) {
+        const auto run = [&](Pass pass, uint32_t x, uint32_t y) {
             cmd.BindPipeline(VK_PIPELINE_BIND_POINT_COMPUTE, pass_handles[pass]);
             cmd.BindDescriptorSets(VK_PIPELINE_BIND_POINT_COMPUTE, layout, 0, set, {});
             cmd.Dispatch(x, y, 1);

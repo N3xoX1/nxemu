@@ -23,11 +23,11 @@ MacroEngine::MacroEngine(Engines::Maxwell3D& maxwell3d_)
 
 MacroEngine::~MacroEngine() = default;
 
-void MacroEngine::AddCode(u32 method, u32 data) {
+void MacroEngine::AddCode(uint32_t method, uint32_t data) {
     uploaded_macro_code[method].push_back(data);
 }
 
-void MacroEngine::ClearCode(u32 method) {
+void MacroEngine::ClearCode(uint32_t method) {
     if (method < fast_lookup.size()) {
         fast_lookup[method] = {};
     }
@@ -35,7 +35,7 @@ void MacroEngine::ClearCode(u32 method) {
     uploaded_macro_code.erase(method);
 }
 
-void MacroEngine::Execute(u32 method, const std::vector<u32>& parameters) {
+void MacroEngine::Execute(uint32_t method, const std::vector<uint32_t>& parameters) {
     if (method < fast_lookup.size()) {
         const FastEntry entry = fast_lookup[method];
         if (entry.program) [[likely]] {
@@ -48,7 +48,7 @@ void MacroEngine::Execute(u32 method, const std::vector<u32>& parameters) {
             return;
         }
     }
-    std::unordered_map<u32, CacheInfo>::iterator compiled_macro = macro_cache.find(method);
+    std::unordered_map<uint32_t, CacheInfo>::iterator compiled_macro = macro_cache.find(method);
     if (compiled_macro != macro_cache.end()) {
         const CacheInfo& cache_info = compiled_macro->second;
         if (cache_info.has_hle_program) {
@@ -59,8 +59,8 @@ void MacroEngine::Execute(u32 method, const std::vector<u32>& parameters) {
         }
     } else {
         // Macro not compiled, check if it's uploaded and if so, compile it
-        std::optional<u32> mid_method;
-        const std::unordered_map<u32, std::vector<u32>>::iterator macro_code = uploaded_macro_code.find(method);
+        std::optional<uint32_t> mid_method;
+        const std::unordered_map<uint32_t, std::vector<uint32_t>>::iterator macro_code = uploaded_macro_code.find(method);
         if (macro_code == uploaded_macro_code.end()) {
             for (const auto& [method_base, code] : uploaded_macro_code) {
                 if (method >= method_base && (method - method_base) < code.size()) {
@@ -79,12 +79,12 @@ void MacroEngine::Execute(u32 method, const std::vector<u32>& parameters) {
             cache_info.lle_program = Compile(macro_code->second);
             cache_info.hash = Common::HashValue(macro_code->second);
         } else {
-            const std::vector<u32>& macro_cached = uploaded_macro_code[mid_method.value()];
-            const u32 rebased_method = method - mid_method.value();
-            std::vector<u32>& code = uploaded_macro_code[method];
+            const std::vector<uint32_t>& macro_cached = uploaded_macro_code[mid_method.value()];
+            const uint32_t rebased_method = method - mid_method.value();
+            std::vector<uint32_t>& code = uploaded_macro_code[method];
             code.resize(macro_cached.size() - rebased_method);
             std::memcpy(code.data(), macro_cached.data() + rebased_method,
-                        code.size() * sizeof(u32));
+                        code.size() * sizeof(uint32_t));
             cache_info.hash = Common::HashValue(code);
             cache_info.lle_program = Compile(code);
         }

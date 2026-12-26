@@ -7,7 +7,7 @@
 
 namespace Shader::IR {
 
-enum class Pred : u64 {
+enum class Pred : uint64_t {
     P0,
     P1,
     P2,

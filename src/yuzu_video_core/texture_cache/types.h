@@ -6,7 +6,7 @@
 #include <compare>
 
 #include "yuzu_common/common_funcs.h"
-#include "yuzu_common/common_types.h"
+#include <cstdint>
 #include "yuzu_video_core/ir/buffer_access.h"
 #include "yuzu_video_core/slot_vector.h"
 
@@ -32,7 +32,7 @@ constexpr ImageViewId NULL_IMAGE_VIEW_ID{0};
 /// Sampler ID for bugged sampler ids
 constexpr SamplerId NULL_SAMPLER_ID{0};
 
-enum class ImageType : u32 {
+enum class ImageType : uint32_t {
     e1D,
     e2D,
     e3D,
@@ -40,7 +40,7 @@ enum class ImageType : u32 {
     Buffer,
 };
 
-enum class ImageViewType : u32 {
+enum class ImageViewType : uint32_t {
     e1D,
     e2D,
     Cube,
@@ -53,7 +53,7 @@ enum class ImageViewType : u32 {
 };
 constexpr size_t NUM_IMAGE_VIEW_TYPES = 9;
 
-enum class RelaxedOptions : u32 {
+enum class RelaxedOptions : uint32_t {
     Size = 1 << 0,
     Format = 1 << 1,
     Samples = 1 << 2,
@@ -64,16 +64,16 @@ DECLARE_ENUM_FLAG_OPERATORS(RelaxedOptions)
 struct Offset2D {
     constexpr std::strong_ordering operator<=>(const Offset2D&) const noexcept = default;
 
-    s32 x;
-    s32 y;
+    int32_t x;
+    int32_t y;
 };
 
 struct Offset3D {
     constexpr std::strong_ordering operator<=>(const Offset3D&) const noexcept = default;
 
-    s32 x;
-    s32 y;
-    s32 z;
+    int32_t x;
+    int32_t y;
+    int32_t z;
 };
 
 struct Region2D {
@@ -86,36 +86,36 @@ struct Region2D {
 struct Extent2D {
     constexpr std::strong_ordering operator<=>(const Extent2D&) const noexcept = default;
 
-    u32 width;
-    u32 height;
+    uint32_t width;
+    uint32_t height;
 };
 
 struct Extent3D {
     constexpr std::strong_ordering operator<=>(const Extent3D&) const noexcept = default;
 
-    u32 width;
-    u32 height;
-    u32 depth;
+    uint32_t width;
+    uint32_t height;
+    uint32_t depth;
 };
 
 struct SubresourceLayers {
-    s32 base_level = 0;
-    s32 base_layer = 0;
-    s32 num_layers = 1;
+    int32_t base_level = 0;
+    int32_t base_layer = 0;
+    int32_t num_layers = 1;
 };
 
 struct SubresourceBase {
     constexpr std::strong_ordering operator<=>(const SubresourceBase&) const noexcept = default;
 
-    s32 level = 0;
-    s32 layer = 0;
+    int32_t level = 0;
+    int32_t layer = 0;
 };
 
 struct SubresourceExtent {
     constexpr std::strong_ordering operator<=>(const SubresourceExtent&) const noexcept = default;
 
-    s32 levels = 1;
-    s32 layers = 1;
+    int32_t levels = 1;
+    int32_t layers = 1;
 };
 
 struct SubresourceRange {
@@ -136,8 +136,8 @@ struct ImageCopy {
 struct BufferImageCopy {
     size_t buffer_offset;
     size_t buffer_size;
-    u32 buffer_row_length;
-    u32 buffer_image_height;
+    uint32_t buffer_row_length;
+    uint32_t buffer_image_height;
     SubresourceLayers image_subresource;
     Offset3D image_offset;
     Extent3D image_extent;
@@ -149,7 +149,7 @@ struct SwizzleParameters {
     Extent3D num_tiles;
     Extent3D block;
     size_t buffer_offset;
-    s32 level;
+    int32_t level;
 };
 
 } // namespace VideoCommon

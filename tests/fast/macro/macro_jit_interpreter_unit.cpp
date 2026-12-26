@@ -12,6 +12,6 @@ MacroEngine::~MacroEngine() = default;
 } // namespace Tegra
 
 std::unique_ptr<Tegra::CachedMacro> MakeTestInterpreter(Tegra::Engines::Maxwell3D& maxwell3d,
-                                                        const std::vector<u32>& code) {
+                                                        const std::vector<uint32_t>& code) {
     return std::make_unique<Tegra::MacroInterpreterImpl>(maxwell3d, code);
 }

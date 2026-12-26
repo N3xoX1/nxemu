@@ -64,7 +64,7 @@ private:
 
 struct IndirectBranch {
     Block* block;
-    u32 address;
+    uint32_t address;
 };
 
 struct Block : boost::intrusive::set_base_hook<
@@ -86,7 +86,7 @@ struct Block : boost::intrusive::set_base_hook<
     FunctionId function_call{};
     Block* return_block{};
     IR::Reg branch_reg{};
-    s32 branch_offset{};
+    int32_t branch_offset{};
     std::vector<IndirectBranch> indirect_branches;
 };
 

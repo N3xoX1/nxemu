@@ -5,25 +5,26 @@
 
 #include <span>
 
-#include "yuzu_common/common_types.h"
+#include <array>
+#include <cstdint>
 #include "yuzu_video_core/textures/texture.h"
 
 namespace Tegra::Texture {
 
-constexpr u32 GOB_SIZE_X = 64;
-constexpr u32 GOB_SIZE_Y = 8;
-constexpr u32 GOB_SIZE_Z = 1;
-constexpr u32 GOB_SIZE = GOB_SIZE_X * GOB_SIZE_Y * GOB_SIZE_Z;
+constexpr uint32_t GOB_SIZE_X = 64;
+constexpr uint32_t GOB_SIZE_Y = 8;
+constexpr uint32_t GOB_SIZE_Z = 1;
+constexpr uint32_t GOB_SIZE = GOB_SIZE_X * GOB_SIZE_Y * GOB_SIZE_Z;
 
-constexpr u32 GOB_SIZE_X_SHIFT = 6;
-constexpr u32 GOB_SIZE_Y_SHIFT = 3;
-constexpr u32 GOB_SIZE_Z_SHIFT = 0;
-constexpr u32 GOB_SIZE_SHIFT = GOB_SIZE_X_SHIFT + GOB_SIZE_Y_SHIFT + GOB_SIZE_Z_SHIFT;
+constexpr uint32_t GOB_SIZE_X_SHIFT = 6;
+constexpr uint32_t GOB_SIZE_Y_SHIFT = 3;
+constexpr uint32_t GOB_SIZE_Z_SHIFT = 0;
+constexpr uint32_t GOB_SIZE_SHIFT = GOB_SIZE_X_SHIFT + GOB_SIZE_Y_SHIFT + GOB_SIZE_Z_SHIFT;
 
-constexpr u32 SWIZZLE_X_BITS = 0b100101111;
-constexpr u32 SWIZZLE_Y_BITS = 0b011010000;
+constexpr uint32_t SWIZZLE_X_BITS = 0b100101111;
+constexpr uint32_t SWIZZLE_Y_BITS = 0b011010000;
 
-using SwizzleTable = std::array<std::array<u32, GOB_SIZE_X>, GOB_SIZE_Y>;
+using SwizzleTable = std::array<std::array<uint32_t, GOB_SIZE_X>, GOB_SIZE_Y>;
 
 /**
  * This table represents the internal swizzle of a gob, in format 16 bytes x 2 sector packing.
@@ -32,8 +33,8 @@ using SwizzleTable = std::array<std::array<u32, GOB_SIZE_X>, GOB_SIZE_Y>;
  */
 constexpr SwizzleTable MakeSwizzleTable() {
     SwizzleTable table{};
-    for (u32 y = 0; y < table.size(); ++y) {
-        for (u32 x = 0; x < table[0].size(); ++x) {
+    for (uint32_t y = 0; y < table.size(); ++y) {
+        for (uint32_t x = 0; x < table[0].size(); ++x) {
             table[y][x] = ((x % 64) / 32) * 256 + ((y % 8) / 2) * 64 + ((x % 32) / 16) * 32 +
                           (y % 2) * 16 + (x % 16);
         }
@@ -42,31 +43,31 @@ constexpr SwizzleTable MakeSwizzleTable() {
 }
 
 /// Unswizzles a block linear texture into linear memory.
-void UnswizzleTexture(std::span<u8> output, std::span<const u8> input, u32 bytes_per_pixel,
-                      u32 width, u32 height, u32 depth, u32 block_height, u32 block_depth,
-                      u32 stride_alignment = 1);
+void UnswizzleTexture(std::span<uint8_t> output, std::span<const uint8_t> input, uint32_t bytes_per_pixel,
+                      uint32_t width, uint32_t height, uint32_t depth, uint32_t block_height, uint32_t block_depth,
+                      uint32_t stride_alignment = 1);
 
 /// Swizzles linear memory into a block linear texture.
-void SwizzleTexture(std::span<u8> output, std::span<const u8> input, u32 bytes_per_pixel, u32 width,
-                    u32 height, u32 depth, u32 block_height, u32 block_depth,
-                    u32 stride_alignment = 1);
+void SwizzleTexture(std::span<uint8_t> output, std::span<const uint8_t> input, uint32_t bytes_per_pixel, uint32_t width,
+                    uint32_t height, uint32_t depth, uint32_t block_height, uint32_t block_depth,
+                    uint32_t stride_alignment = 1);
 
 /// This function calculates the correct size of a texture depending if it's tiled or not.
-std::size_t CalculateSize(bool tiled, u32 bytes_per_pixel, u32 width, u32 height, u32 depth,
-                          u32 block_height, u32 block_depth);
+std::size_t CalculateSize(bool tiled, uint32_t bytes_per_pixel, uint32_t width, uint32_t height, uint32_t depth,
+                          uint32_t block_height, uint32_t block_depth);
 
 /// Copies an untiled subrectangle into a tiled surface.
-void SwizzleSubrect(std::span<u8> output, std::span<const u8> input, u32 bytes_per_pixel, u32 width,
-                    u32 height, u32 depth, u32 origin_x, u32 origin_y, u32 extent_x, u32 extent_y,
-                    u32 block_height, u32 block_depth, u32 pitch_linear);
+void SwizzleSubrect(std::span<uint8_t> output, std::span<const uint8_t> input, uint32_t bytes_per_pixel, uint32_t width,
+                    uint32_t height, uint32_t depth, uint32_t origin_x, uint32_t origin_y, uint32_t extent_x, uint32_t extent_y,
+                    uint32_t block_height, uint32_t block_depth, uint32_t pitch_linear);
 
 /// Copies a tiled subrectangle into a linear surface.
-void UnswizzleSubrect(std::span<u8> output, std::span<const u8> input, u32 bytes_per_pixel,
-                      u32 width, u32 height, u32 depth, u32 origin_x, u32 origin_y, u32 extent_x,
-                      u32 extent_y, u32 block_height, u32 block_depth, u32 pitch_linear);
+void UnswizzleSubrect(std::span<uint8_t> output, std::span<const uint8_t> input, uint32_t bytes_per_pixel,
+                      uint32_t width, uint32_t height, uint32_t depth, uint32_t origin_x, uint32_t origin_y, uint32_t extent_x,
+                      uint32_t extent_y, uint32_t block_height, uint32_t block_depth, uint32_t pitch_linear);
 
 /// Obtains the offset of the gob for positions 'dst_x' & 'dst_y'
-u64 GetGOBOffset(u32 width, u32 height, u32 dst_x, u32 dst_y, u32 block_height,
-                 u32 bytes_per_pixel);
+uint64_t GetGOBOffset(uint32_t width, uint32_t height, uint32_t dst_x, uint32_t dst_y, uint32_t block_height,
+                 uint32_t bytes_per_pixel);
 
 } // namespace Tegra::Texture
