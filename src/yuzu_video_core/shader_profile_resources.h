@@ -66,8 +66,10 @@ inline std::string DecodeYaz0(std::string_view raw,size_t prefix=MaxDecodedResou
     ResourceCheck(full_size<=MaxDecodedResource && size<=full_size,"Yaz0 output bounds");
     std::string out(size,'\0'); DecodeYaz0Into(raw,out); return out;
 }
-inline std::string DecodeLz4(std::string_view raw, size_t size) {
-    ResourceCheck(size<=MaxDecodedResource,"LZ4 output too large"); std::string out(size,'\0'); size_t cursor{},output{};
+// Decodes one LZ4 block at `output` in `out`, whose earlier bytes matches may reach back to.
+// Returns where the decoded bytes end.
+inline size_t DecodeLz4Block(std::string_view raw, std::string& out, size_t output) {
+    size_t cursor{}; const size_t size=out.size();
     const auto byte=[&](){ ResourceCheck(cursor<raw.size(),"Truncated LZ4"); return static_cast<unsigned char>(raw[cursor++]); };
     const auto length=[&](size_t n){
         if(n==15) { unsigned more; do { more=byte(); n+=more; ResourceCheck(n<=size,"LZ4 length overflow"); } while(more==255); }
@@ -80,8 +82,38 @@ inline std::string DecodeLz4(std::string_view raw, size_t size) {
         if(cursor==raw.size()) break;
         const unsigned char low=byte(); const size_t distance=low+(size_t{byte()}<<8);
         const size_t count=length(token&15U)+4;
-        CopyMatch(out,output,distance,count);
+        ResourceCheck(distance && distance<=output && count<=size-output,"LZ4 match bounds");
+        char* const to=out.data()+output; const char* const from=to-distance;
+        if(distance>=count) std::memcpy(to,from,count);
+        else for(size_t done=0;done<count;) { // the match repeats: what is copied doubles
+            const size_t step=std::min(distance+done,count-done); std::memcpy(to+done,from,step); done+=step;
+        }
+        output+=count;
     }
-    ResourceCheck(output==size,"LZ4 output size mismatch"); return out;
+    return output;
+}
+inline std::string DecodeLz4(std::string_view raw, size_t size) {
+    ResourceCheck(size<=MaxDecodedResource,"LZ4 output too large"); std::string out(size,'\0');
+    ResourceCheck(DecodeLz4Block(raw,out,0)==size,"LZ4 output size mismatch"); return out;
+}
+// Whether an LZ4 frame starts here.
+inline bool IsLz4Frame(std::string_view raw) { return raw.starts_with(std::string_view{"\x04\x22\x4d\x18",4}); }
+inline std::string DecodeLz4Frame(std::string_view raw) {
+    constexpr size_t BlockSizes[]{64*1024,256*1024,1024*1024,4*1024*1024};
+    const auto get=[&](size_t at){ ResourceCheck(at<=raw.size() && raw.size()-at>=4,"Truncated LZ4 frame"); std::uint32_t v; std::memcpy(&v,raw.data()+at,4); return v; };
+    ResourceCheck(IsLz4Frame(raw) && raw.size()>=7,"Not an LZ4 frame");
+    const unsigned char flags=static_cast<unsigned char>(raw[4]), descriptor=static_cast<unsigned char>(raw[5]);
+    const unsigned block=(descriptor>>4)&7; ResourceCheck((flags>>6)==1 && block>=4 && !(flags&1),"Unknown LZ4 frame");
+    size_t at=7+((flags&8)?8:0), output{}; std::string out;
+    while(const std::uint32_t stored=get(at)) {
+        const size_t size=stored&0x7fffffff; at+=4;
+        ResourceCheck(size<=raw.size()-at,"LZ4 frame block bounds");
+        ResourceCheck(output<=MaxDecodedResource-BlockSizes[block-4],"LZ4 output too large");
+        out.resize(output+BlockSizes[block-4]);
+        if(stored>>31) { ResourceCheck(size<=BlockSizes[block-4],"LZ4 frame block size"); std::memcpy(out.data()+output,raw.data()+at,size); output+=size; }
+        else output=DecodeLz4Block(raw.substr(at,size),out,output);
+        at+=size+((flags&16)?4:0);
+    }
+    out.resize(output); return out;
 }
 } // namespace VideoCommon::ShaderProfile

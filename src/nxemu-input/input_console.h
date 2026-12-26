@@ -11,8 +11,8 @@
 #include "device_interface.h"
 #include "motion_input.h"
 #include "yuzu_common/common_funcs.h"
-#include "yuzu_common/common_types.h"
 #include "yuzu_common/param_package.h"
+#include <cstdint>
 #include <nxemu-module-spec/input.h>
 
 // Touch and motion of the console itself
@@ -47,7 +47,7 @@ private:
     std::optional<std::size_t> GetIndexFromFingerId(std::size_t finger_id) const;
     std::optional<std::size_t> GetNextFreeIndex() const;
 
-    f32 m_motionSensitivity{0.01f};
+    float m_motionSensitivity{0.01f};
 
     std::array<Common::ParamPackage, 2> m_motionParams;
     std::array<Common::ParamPackage, MAX_TOUCH_DEVICES> m_touchParams;

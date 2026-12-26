@@ -12,8 +12,8 @@ void RefreshReference(const Maxwell& regs, Maxwell::PrimitiveTopology topology_,
     xfb_enabled.Assign(regs.transform_feedback_enabled != 0);
     ndc_minus_one_to_one.Assign(regs.depth_mode == Maxwell::DepthMode::MinusOneToOne ? 1 : 0);
     polygon_mode.Assign(PackPolygonMode(regs.polygon_mode_front));
-    tessellation_primitive.Assign(static_cast<u32>(regs.tessellation.params.domain_type.Value()));
-    tessellation_spacing.Assign(static_cast<u32>(regs.tessellation.params.spacing.Value()));
+    tessellation_primitive.Assign(static_cast<uint32_t>(regs.tessellation.params.domain_type.Value()));
+    tessellation_spacing.Assign(static_cast<uint32_t>(regs.tessellation.params.spacing.Value()));
     tessellation_clockwise.Assign(regs.tessellation.params.output_primitives.Value() ==
                                   Maxwell::Tessellation::OutputPrimitives::Triangles_CW);
     patch_control_points_minus_one.Assign(regs.patch_vertices - 1);
@@ -31,7 +31,7 @@ void RefreshReference(const Maxwell& regs, Maxwell::PrimitiveTopology topology_,
     alpha_test_func.Assign(PackComparisonOp(test_func));
     early_z.Assign(regs.mandated_early_z != 0 ? 1 : 0);
     depth_enabled.Assign(regs.zeta_enable != 0 ? 1 : 0);
-    depth_format.Assign(static_cast<u32>(regs.zeta.format));
+    depth_format.Assign(static_cast<uint32_t>(regs.zeta.format));
     y_negate.Assign(regs.window_origin.mode != Maxwell::WindowOrigin::Mode::UpperLeft ? 1 : 0);
     provoking_vertex_last.Assign(regs.provoking_vertex == Maxwell::ProvokingVertex::Last ? 1 : 0);
     conservative_raster_enable.Assign(regs.conservative_raster_enable != 0 ? 1 : 0);
@@ -42,7 +42,7 @@ void RefreshReference(const Maxwell& regs, Maxwell::PrimitiveTopology topology_,
 
     bool color_formats_changed = false;
     for (size_t i = 0; i < regs.rt.size(); ++i) {
-        const u8 format = static_cast<u8>(regs.rt[i].format);
+        const uint8_t format = static_cast<uint8_t>(regs.rt[i].format);
         color_formats_changed |= color_formats[i] != format;
         color_formats[i] = format;
     }
@@ -51,8 +51,8 @@ void RefreshReference(const Maxwell& regs, Maxwell::PrimitiveTopology topology_,
         dirty.blending = true;
         dirty.blend_enable = true;
     }
-    alpha_test_ref = Common::BitCast<u32>(regs.alpha_test_ref);
-    point_size = Common::BitCast<u32>(regs.point_size);
+    alpha_test_ref = Common::BitCast<uint32_t>(regs.alpha_test_ref);
+    point_size = Common::BitCast<uint32_t>(regs.point_size);
 
     if (dirty.vertex_input) {
         if (features.has_dynamic_vertex_input) {
@@ -70,13 +70,13 @@ void RefreshReference(const Maxwell& regs, Maxwell::PrimitiveTopology topology_,
             const auto& attrs = regs.vertex_attrib_format;
             attribute_types = 0;
             for (size_t i = 0; i < Maxwell::NumVertexAttributes; ++i) {
-                const u32 mask = attrs[i].constant != 0 ? 0 : 3;
-                const u32 type = LUT[static_cast<size_t>(attrs[i].type.Value())];
-                attribute_types |= static_cast<u64>(type & mask) << (i * 2);
+                const uint32_t mask = attrs[i].constant != 0 ? 0 : 3;
+                const uint32_t type = LUT[static_cast<size_t>(attrs[i].type.Value())];
+                attribute_types |= static_cast<uint64_t>(type & mask) << (i * 2);
             }
         } else {
             dirty.vertex_input = false;
-            u32 read_streams = 0;
+            uint32_t read_streams = 0;
             for (size_t index = 0; index < Maxwell::NumVertexAttributes; ++index) {
                 const auto& input = regs.vertex_attrib_format[index];
                 auto& attribute = attributes[index];
@@ -84,8 +84,8 @@ void RefreshReference(const Maxwell& regs, Maxwell::PrimitiveTopology topology_,
                 attribute.enabled.Assign(input.constant ? 0 : 1);
                 attribute.buffer.Assign(input.buffer);
                 attribute.offset.Assign(input.offset);
-                attribute.type.Assign(static_cast<u32>(input.type.Value()));
-                attribute.size.Assign(static_cast<u32>(input.size.Value()));
+                attribute.type.Assign(static_cast<uint32_t>(input.type.Value()));
+                attribute.size.Assign(static_cast<uint32_t>(input.size.Value()));
                 if (!input.constant) {
                     read_streams |= 1U << input.buffer;
                 }
@@ -97,7 +97,7 @@ void RefreshReference(const Maxwell& regs, Maxwell::PrimitiveTopology topology_,
                 const bool is_enabled = ((read_streams >> index) & 1) != 0 &&
                                         regs.vertex_stream_instances.IsInstancingEnabled(index);
                 binding_divisors[index] = is_enabled ? regs.vertex_streams[index].frequency : 0;
-                enabled_divisors |= (is_enabled ? u64{1} : 0) << index;
+                enabled_divisors |= (is_enabled ? uint64_t{1} : 0) << index;
             }
         }
     }
@@ -105,7 +105,7 @@ void RefreshReference(const Maxwell& regs, Maxwell::PrimitiveTopology topology_,
         dirty.viewport_swizzles = false;
         const auto& transform = regs.viewport_transform;
         std::ranges::transform(transform, viewport_swizzles.begin(), [](const auto& viewport) {
-            return static_cast<u16>(viewport.swizzle.raw);
+            return static_cast<uint16_t>(viewport.swizzle.raw);
         });
     }
     dynamic_state.raw1 = 0;
@@ -113,13 +113,13 @@ void RefreshReference(const Maxwell& regs, Maxwell::PrimitiveTopology topology_,
     if (!extended_dynamic_state) {
         dynamic_state.Refresh(regs);
         std::ranges::transform(regs.vertex_streams, vertex_strides.begin(), [](const auto& array) {
-            return static_cast<u16>(array.stride.Value());
+            return static_cast<uint16_t>(array.stride.Value());
         });
     } else if (vertex_stride_workaround) {
         // Strides stay dynamic, but they select the vertex attribute formats. Disabled streams
         // are zeroed so their stale strides do not create redundant pipelines.
         std::ranges::transform(regs.vertex_streams, vertex_strides.begin(), [](const auto& array) {
-            return static_cast<u16>(array.enable != 0 ? array.stride.Value() : 0);
+            return static_cast<uint16_t>(array.enable != 0 ? array.stride.Value() : 0);
         });
     }
     if (!extended_dynamic_state_2_extra) {

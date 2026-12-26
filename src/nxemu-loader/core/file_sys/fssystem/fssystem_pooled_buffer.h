@@ -4,7 +4,7 @@
 #pragma once
 
 #include "yuzu_common/common_funcs.h"
-#include "yuzu_common/common_types.h"
+#include <cstdint>
 #include "common/literals.h"
 #include "core/hle/result.h"
 

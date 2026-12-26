@@ -43,7 +43,7 @@ void VirtualGamepad::SetStickPosition(std::size_t player_index, VirtualStick axi
     SetStickPosition(player_index, static_cast<int>(axis_id), x_value, y_value);
 }
 
-void VirtualGamepad::SetMotionState(std::size_t player_index, u64 delta_timestamp, float gyro_x, float gyro_y, float gyro_z, float accel_x, float accel_y, float accel_z)
+void VirtualGamepad::SetMotionState(std::size_t player_index, uint64_t delta_timestamp, float gyro_x, float gyro_y, float gyro_z, float accel_x, float accel_y, float accel_z)
 {
     if (player_index >= INPUT_MAX_PLAYERS)
     {

@@ -38,7 +38,7 @@ bool InputController::SetVibration(InputDeviceIndex device, const InputVibration
     }
 
     const InputPlayer & player = inputSettings.players[m_playerIndex];
-    const f32 strength = static_cast<f32>(player.vibration_strength) / 100.0f;
+    const float strength = static_cast<float>(player.vibration_strength) / 100.0f;
 
     if (!player.vibration_enabled)
     {
@@ -215,7 +215,7 @@ bool InputController::ReadAmiiboData(uint8_t * data, uint32_t dataSize, uint32_t
         return false;
     }
 
-    std::vector<u8> amiibo;
+    std::vector<uint8_t> amiibo;
     if (m_outputDevices[OUTPUT_DEVICE_RIGHT]->ReadAmiiboData(amiibo) != InputNfcState::Success &&
         m_outputDevices[OUTPUT_DEVICE_VIRTUAL_NFC]->ReadAmiiboData(amiibo) != InputNfcState::Success)
     {
@@ -239,7 +239,7 @@ bool InputController::WriteNfcData(const uint8_t * data, uint32_t dataSize)
         return false;
     }
 
-    const std::vector<u8> nfc_data(data, data + dataSize);
+    const std::vector<uint8_t> nfc_data(data, data + dataSize);
     if (m_outputDevices[OUTPUT_DEVICE_RIGHT]->SupportsNfc() != InputNfcState::NotSupported)
     {
         return m_outputDevices[OUTPUT_DEVICE_RIGHT]->WriteNfcData(nfc_data) == InputNfcState::Success;

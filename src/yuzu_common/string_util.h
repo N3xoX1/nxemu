@@ -8,7 +8,7 @@
 #include <span>
 #include <string>
 #include <vector>
-#include "yuzu_common/common_types.h"
+#include <cstdint>
 
 namespace Common {
 
@@ -18,7 +18,7 @@ namespace Common {
 /// Make a string uppercase
 [[nodiscard]] std::string ToUpper(std::string str);
 
-[[nodiscard]] std::string StringFromBuffer(std::span<const u8> data);
+[[nodiscard]] std::string StringFromBuffer(std::span<const uint8_t> data);
 [[nodiscard]] std::string StringFromBuffer(std::span<const char> data);
 
 [[nodiscard]] std::string StripSpaces(const std::string& s);
@@ -48,7 +48,7 @@ bool SplitPath(const std::string& full_path, std::string* _pPath, std::string* _
 
 #endif
 
-[[nodiscard]] std::u16string U16StringFromBuffer(const u16* input, std::size_t length);
+[[nodiscard]] std::u16string U16StringFromBuffer(const uint16_t* input, std::size_t length);
 
 /**
  * Compares the string defined by the range [`begin`, `end`) to the null-terminated C-string

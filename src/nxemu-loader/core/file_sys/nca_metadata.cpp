@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 
 #include <cstring>
-#include "yuzu_common/common_types.h"
+#include <cstdint>
 #include "yuzu_common/logging/log.h"
 #include "common/swap.h"
 #include "core/file_sys/nca_metadata.h"
@@ -21,7 +21,7 @@ CNMT::CNMT(VirtualFile file) {
         }
     }
 
-    for (u16 i = 0; i < header.number_content_entries; ++i) {
+    for (uint16_t i = 0; i < header.number_content_entries; ++i) {
         ContentRecord& next = content_records.emplace_back(ContentRecord{});
         if (file->ReadObject(&next, sizeof(CNMTHeader) + i * sizeof(ContentRecord) +
                                         header.table_offset) != sizeof(ContentRecord)) {
@@ -29,7 +29,7 @@ CNMT::CNMT(VirtualFile file) {
         }
     }
 
-    for (u16 i = 0; i < header.number_meta_entries; ++i) {
+    for (uint16_t i = 0; i < header.number_meta_entries; ++i) {
         MetaRecord& next = meta_records.emplace_back(MetaRecord{});
         if (file->ReadObject(&next, sizeof(CNMTHeader) + i * sizeof(MetaRecord) +
                                         header.table_offset) != sizeof(MetaRecord)) {
@@ -53,7 +53,7 @@ uint64_t CNMT::GetTitleID() const {
     return header.title_id;
 }
 
-u32 CNMT::GetTitleVersion() const {
+uint32_t CNMT::GetTitleVersion() const {
     return header.title_version;
 }
 
@@ -97,11 +97,11 @@ bool CNMT::UnionRecords(const CNMT& other) {
     return change;
 }
 
-std::vector<u8> CNMT::Serialize() const {
+std::vector<uint8_t> CNMT::Serialize() const {
     const bool has_opt_header =
         header.type >= LoaderTitleType::Application && header.type <= LoaderTitleType::AOC;
     const size_t dead_zone = header.table_offset + sizeof(CNMTHeader);
-    std::vector<u8> out(
+    std::vector<uint8_t> out(
         std::max(sizeof(CNMTHeader) + (has_opt_header ? sizeof(OptionalHeader) : 0), dead_zone) +
         content_records.size() * sizeof(ContentRecord) + meta_records.size() * sizeof(MetaRecord));
     memcpy(out.data(), &header, sizeof(CNMTHeader));

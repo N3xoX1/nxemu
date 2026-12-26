@@ -23,7 +23,7 @@
 #include "system_loader.h"
 #include "yuzu_common/common_funcs.h"
 #include "common/hex_util.h"
-#include "yuzu_common/common_types.h"
+#include <cstdint>
 #include "yuzu_common/logging/log.h"
 #include "core/lz4_compression.h"
 #include "core/zbic_compression.h"
@@ -51,9 +51,9 @@ struct MODHeader
 };
 static_assert(sizeof(MODHeader) == 0x1c, "MODHeader has incorrect size.");
 
-constexpr u32 PageAlignSize(u32 size)
+constexpr uint32_t PageAlignSize(uint32_t size)
 {
-    return static_cast<u32>((size + Core::Memory::YUZU_PAGEMASK) & ~Core::Memory::YUZU_PAGEMASK);
+    return static_cast<uint32_t>((size + Core::Memory::YUZU_PAGEMASK) & ~Core::Memory::YUZU_PAGEMASK);
 }
 } // Anonymous namespace
 
@@ -71,7 +71,7 @@ AppLoader_NSO::AppLoader_NSO(FileSys::VirtualFile file_) :
 
 LoaderFileType AppLoader_NSO::IdentifyType(const FileSys::VirtualFile & in_file)
 {
-    u32 magic = 0;
+    uint32_t magic = 0;
     if (in_file->ReadObject(&magic) != sizeof(magic))
     {
         return LoaderFileType::Error;
@@ -85,7 +85,7 @@ LoaderFileType AppLoader_NSO::IdentifyType(const FileSys::VirtualFile & in_file)
     return LoaderFileType::NSO;
 }
 
-std::optional<VAddr> AppLoader_NSO::LoadModule(Systemloader & loader, ISystemModules & systemModules, const FileSys::VfsFile & nso_file, VAddr load_base, bool should_pass_arguments, bool load_into_process, std::optional<FileSys::PatchManager> pm, IPatchCollection * patch_collection, int32_t patch_index, bool is_application, bool is_64bit, std::optional<HleZstdPatcher::Plan> * cached_zstd_plan, std::optional<NvnFunctionScanner::Result> * cached_nvn_functions)
+std::optional<uint64_t> AppLoader_NSO::LoadModule(Systemloader & loader, ISystemModules & systemModules, const FileSys::VfsFile & nso_file, uint64_t load_base, bool should_pass_arguments, bool load_into_process, std::optional<FileSys::PatchManager> pm, IPatchCollection * patch_collection, int32_t patch_index, bool is_application, bool is_64bit, std::optional<HleZstdPatcher::Plan> * cached_zstd_plan, std::optional<NvnFunctionScanner::Result> * cached_nvn_functions)
 {
     if (nso_file.GetSize() < sizeof(NSOHeader))
     {
@@ -112,20 +112,20 @@ std::optional<VAddr> AppLoader_NSO::LoadModule(Systemloader & loader, ISystemMod
     {
         const NSOSegmentHeader & segment = nso_header.segments[i];
         const bool compressed = nso_header.IsSegmentCompressed(i);
-        const u32 stored_size = compressed ? nso_header.segments_compressed_size[i] : segment.size;
-        const u64 file_size = nso_file.GetSize();
+        const uint32_t stored_size = compressed ? nso_header.segments_compressed_size[i] : segment.size;
+        const uint64_t file_size = nso_file.GetSize();
         // Check in wide arithmetic before allocating or calling the int-sized LZ4 API.
-        const u64 image_end = module_start + static_cast<u64>(segment.location) + segment.size;
+        const uint64_t image_end = module_start + static_cast<uint64_t>(segment.location) + segment.size;
         if (segment.offset > file_size || stored_size > file_size - segment.offset ||
-            segment.size > static_cast<u32>(std::numeric_limits<int>::max()) ||
-            stored_size > static_cast<u32>(std::numeric_limits<int>::max()) ||
-            image_end > std::numeric_limits<u32>::max() - Core::Memory::YUZU_PAGEMASK)
+            segment.size > static_cast<uint32_t>(std::numeric_limits<int>::max()) ||
+            stored_size > static_cast<uint32_t>(std::numeric_limits<int>::max()) ||
+            image_end > std::numeric_limits<uint32_t>::max() - Core::Memory::YUZU_PAGEMASK)
         {
             LOG_ERROR(Loader, "Invalid NSO segment {} in {} (offset={:#x}, stored={}, size={})",
                       i, nso_file.GetName(), segment.offset, stored_size, segment.size);
             return std::nullopt;
         }
-        std::vector<u8> data = nso_file.ReadBytes(stored_size, segment.offset);
+        std::vector<uint8_t> data = nso_file.ReadBytes(stored_size, segment.offset);
         if (data.size() != stored_size)
         {
             LOG_ERROR(Loader, "Truncated NSO segment {} in {}", i, nso_file.GetName());
@@ -135,7 +135,7 @@ std::optional<VAddr> AppLoader_NSO::LoadModule(Systemloader & loader, ISystemMod
         {
             if (nso_header.IsZBICCompressed())
             {
-                std::vector<u8> uncompressed_data(segment.size);
+                std::vector<uint8_t> uncompressed_data(segment.size);
                 if (!Common::Compression::DecompressDataZBIC(uncompressed_data, data))
                 {
                     LOG_ERROR(Loader, "ZBIC decompression failed for segment {} in {}: expected {} bytes",
@@ -174,7 +174,7 @@ std::optional<VAddr> AppLoader_NSO::LoadModule(Systemloader & loader, ISystemMod
     {
         // Must run before the image is patched below.
         const NvnFunctionScanner::Module module{
-            .unrelocated_image = std::span<const u8>(program_image.data(), program_image.size()).subspan(module_start),
+            .unrelocated_image = std::span<const uint8_t>(program_image.data(), program_image.size()).subspan(module_start),
             .text = {nso_header.segments[0].location, nso_header.segments[0].size},
             .rodata = {nso_header.segments[1].location, nso_header.segments[1].size},
             .api_info_in_rodata = {nso_header.api_info_extent.data_offset, nso_header.api_info_extent.size},
@@ -184,10 +184,10 @@ std::optional<VAddr> AppLoader_NSO::LoadModule(Systemloader & loader, ISystemMod
         *cached_nvn_functions = NvnFunctionScanner::Scan(module);
     }
 
-    const u64 argument_size = should_pass_arguments && !loaderSettings.programArguments.empty()
+    const uint64_t argument_size = should_pass_arguments && !loaderSettings.programArguments.empty()
                                   ? NSO_ARGUMENT_DATA_ALLOCATION_SIZE : 0;
-    if (program_image.size() + argument_size + static_cast<u64>(nso_header.segments[2].bss_size) >
-        std::numeric_limits<u32>::max() - Core::Memory::YUZU_PAGEMASK ||
+    if (program_image.size() + argument_size + static_cast<uint64_t>(nso_header.segments[2].bss_size) >
+        std::numeric_limits<uint32_t>::max() - Core::Memory::YUZU_PAGEMASK ||
         (argument_size != 0 && loaderSettings.programArguments.size() >
                                   NSO_ARGUMENT_DATA_ALLOCATION_SIZE - sizeof(NSOArgumentHeader)))
     {
@@ -202,13 +202,13 @@ std::optional<VAddr> AppLoader_NSO::LoadModule(Systemloader & loader, ISystemMod
         codeset.DataSegment().size += NSO_ARGUMENT_DATA_ALLOCATION_SIZE;
         NSOArgumentHeader args_header{NSO_ARGUMENT_DATA_ALLOCATION_SIZE, static_cast<u32_le>(arg_data.size()), {}};
         const size_t end_offset = program_image.size();
-        program_image.resize(static_cast<u32>(program_image.size()) + NSO_ARGUMENT_DATA_ALLOCATION_SIZE);
+        program_image.resize(static_cast<uint32_t>(program_image.size()) + NSO_ARGUMENT_DATA_ALLOCATION_SIZE);
         std::memcpy(program_image.data() + end_offset, &args_header, sizeof(NSOArgumentHeader));
         std::memcpy(program_image.data() + end_offset + sizeof(NSOArgumentHeader), arg_data.data(), arg_data.size());
     }
 
     codeset.DataSegment().size += nso_header.segments[2].bss_size;
-    u32 image_size{PageAlignSize(static_cast<u32>(program_image.size()) + nso_header.segments[2].bss_size)};
+    uint32_t image_size{PageAlignSize(static_cast<uint32_t>(program_image.size()) + nso_header.segments[2].bss_size)};
 
     // Patch sets (core/file_sys/patch_sets.h) take the page after .bss and the cave pages after it, as more of the
     // data segment: rtld takes every executable region for a module, and fails to start the game on caves mapped
@@ -217,18 +217,18 @@ std::optional<VAddr> AppLoader_NSO::LoadModule(Systemloader & loader, ISystemMod
     // segment, unmapped for the guest, and the process makes them executable for the host (the cave segment).
     const bool native_code = g_settings->GetBool(NXCpuSetting::NceEnabled);
 #if defined(__APPLE__)
-    constexpr u32 NativeCodePageSize = 0x4000;
+    constexpr uint32_t NativeCodePageSize = 0x4000;
 #else
-    constexpr u32 NativeCodePageSize = 0x1000;
+    constexpr uint32_t NativeCodePageSize = 0x1000;
 #endif
     std::optional<FileSys::PatchSets> patch_sets;
-    u32 patch_page = image_size;
+    uint32_t patch_page = image_size;
     if (pm)
     {
         const std::string build_id_raw = Common::HexToString(nso_header.build_id);
         // Past its branch range the native code patcher puts its section before the module, out of the caves' reach
-        constexpr u32 NativeCodeBranchRange = 128 * 1024 * 1024;
-        const bool caves_reach_patch_section = static_cast<u64>(image_size - module_start) + FileSys::PatchSets::MaxCaveBytes +
+        constexpr uint32_t NativeCodeBranchRange = 128 * 1024 * 1024;
+        const bool caves_reach_patch_section = static_cast<uint64_t>(image_size - module_start) + FileSys::PatchSets::MaxCaveBytes +
                                                    2 * NativeCodePageSize <= NativeCodeBranchRange;
         const uint32_t max_svc_id = static_cast<uint32_t>(g_settings->GetInt(NXCpuSetting::NceMaxSvcId));
         // The frame step (nxemu-os core/frame_step.h) writes the patch page
@@ -248,8 +248,8 @@ std::optional<VAddr> AppLoader_NSO::LoadModule(Systemloader & loader, ISystemMod
         }
         else
         {
-            const FileSys::PatchSets::Layout layout = patch_sets->Reserve(static_cast<u32>(patch_page - module_start));
-            patch_page = static_cast<u32>(module_start) + layout.page_offset;
+            const FileSys::PatchSets::Layout layout = patch_sets->Reserve(static_cast<uint32_t>(patch_page - module_start));
+            patch_page = static_cast<uint32_t>(module_start) + layout.page_offset;
             codeset.DataSegment().size += layout.data_growth;
             image_size += layout.image_growth;
         }
@@ -259,8 +259,8 @@ std::optional<VAddr> AppLoader_NSO::LoadModule(Systemloader & loader, ISystemMod
     // Skip any module modified by IPS or .nxpatch mods so mod edits inside a Zstd function body are never bypassed.
     std::optional<HleZstdPatcher::Plan> local_zstd_plan;
     const HleZstdPatcher::Plan * hle_zstd_plan = nullptr;
-    u32 hle_zstd_cave = image_size;
-    u32 hle_zstd_cave_bytes = 0;
+    uint32_t hle_zstd_cave = image_size;
+    uint32_t hle_zstd_cave_bytes = 0;
     const bool module_has_mods =
         (pm && pm->HasNSOPatch(nso_header.build_id, nso_file.GetName())) ||
         (patch_sets && !patch_sets->Empty());
@@ -275,18 +275,18 @@ std::optional<VAddr> AppLoader_NSO::LoadModule(Systemloader & loader, ISystemMod
             }
             else
             {
-                const u32 text_loc = nso_header.segments[0].location;
-                const u32 text_sz = nso_header.segments[0].size;
-                const u32 ro_loc = nso_header.segments[1].location;
-                const u32 ro_sz = nso_header.segments[1].size;
-                const std::span<const u8> text_span =
+                const uint32_t text_loc = nso_header.segments[0].location;
+                const uint32_t text_sz = nso_header.segments[0].size;
+                const uint32_t ro_loc = nso_header.segments[1].location;
+                const uint32_t ro_sz = nso_header.segments[1].size;
+                const std::span<const uint8_t> text_span =
                     (static_cast<size_t>(module_start) + text_loc + text_sz <= program_image.size())
-                        ? std::span<const u8>(program_image.data() + module_start + text_loc, text_sz)
-                        : std::span<const u8>{};
-                const std::span<const u8> ro_span =
+                        ? std::span<const uint8_t>(program_image.data() + module_start + text_loc, text_sz)
+                        : std::span<const uint8_t>{};
+                const std::span<const uint8_t> ro_span =
                     (static_cast<size_t>(module_start) + ro_loc + ro_sz <= program_image.size())
-                        ? std::span<const u8>(program_image.data() + module_start + ro_loc, ro_sz)
-                        : std::span<const u8>{};
+                        ? std::span<const uint8_t>(program_image.data() + module_start + ro_loc, ro_sz)
+                        : std::span<const uint8_t>{};
                 const HleZstdPatcher::DynSymInfo dynsym{
                     .dynstr_offset = nso_header.dynstr_extent.data_offset,
                     .dynstr_size = nso_header.dynstr_extent.size,
@@ -307,7 +307,7 @@ std::optional<VAddr> AppLoader_NSO::LoadModule(Systemloader & loader, ISystemMod
             }
             if (hle_zstd_plan != nullptr && !hle_zstd_plan->sites.empty())
             {
-                const u32 cave_bytes = PageAlignSize(static_cast<u32>(hle_zstd_plan->sites.size() * HleZstdPatcher::kTrampolineBytes));
+                const uint32_t cave_bytes = PageAlignSize(static_cast<uint32_t>(hle_zstd_plan->sites.size() * HleZstdPatcher::kTrampolineBytes));
                 hle_zstd_cave = image_size;
                 hle_zstd_cave_bytes = cave_bytes;
                 codeset.DataSegment().size += cave_bytes;
@@ -324,7 +324,7 @@ std::optional<VAddr> AppLoader_NSO::LoadModule(Systemloader & loader, ISystemMod
     // after the last one, on a host page, so the end of .bss never shares one with code.
     if (g_settings->GetBool(NXCpuSetting::NceEnabled))
     {
-        constexpr u32 HostPageMask = 0x3FFF;
+        constexpr uint32_t HostPageMask = 0x3FFF;
         image_size = (image_size + HostPageMask) & ~HostPageMask;
     }
 #endif
@@ -350,8 +350,8 @@ std::optional<VAddr> AppLoader_NSO::LoadModule(Systemloader & loader, ISystemMod
     const bool patch_code = load_into_process || (native_code && patch_collection && patch_index >= 0);
     if (pm && patch_code && pm->HasNSOPatch(nso_header.build_id, name))
     {
-        std::span<u8> patchable_section(program_image.data() + module_start, program_image.size() - module_start);
-        std::vector<u8> pi_header(sizeof(NSOHeader) + patchable_section.size());
+        std::span<uint8_t> patchable_section(program_image.data() + module_start, program_image.size() - module_start);
+        std::vector<uint8_t> pi_header(sizeof(NSOHeader) + patchable_section.size());
         std::memcpy(pi_header.data(), &nso_header, sizeof(NSOHeader));
         std::memcpy(pi_header.data() + sizeof(NSOHeader), patchable_section.data(), patchable_section.size());
 
@@ -367,13 +367,13 @@ std::optional<VAddr> AppLoader_NSO::LoadModule(Systemloader & loader, ISystemMod
 
     // After the IPS and IPSwitch patches, so a patch set sees what they changed and leaves out a set they touched
     bool reads_patch_page = false;
-    u32 cave_offset = 0;
-    u32 cave_size = 0;
+    uint32_t cave_offset = 0;
+    uint32_t cave_size = 0;
     if (patch_sets && patch_code)
     {
         program_image.resize((std::max)(program_image.size(), static_cast<size_t>(image_size)));
-        const std::span<u8> module_image(program_image.data() + module_start, image_size - module_start);
-        reads_patch_page = patch_sets->Apply(module_image, static_cast<u32>(patch_page - module_start), load_into_process);
+        const std::span<uint8_t> module_image(program_image.data() + module_start, image_size - module_start);
+        reads_patch_page = patch_sets->Apply(module_image, static_cast<uint32_t>(patch_page - module_start), load_into_process);
         if (native_code && patch_sets->CaveSize() != 0)
         {
             cave_offset = patch_page + patch_sets->CaveOffset();
@@ -387,8 +387,8 @@ std::optional<VAddr> AppLoader_NSO::LoadModule(Systemloader & loader, ISystemMod
     if (hle_zstd_plan && load_into_process)
     {
         program_image.resize((std::max)(program_image.size(), static_cast<size_t>(image_size)));
-        const std::span<u8> module_image(program_image.data() + module_start, image_size - module_start);
-        HleZstdPatcher::Apply(*hle_zstd_plan, module_image, static_cast<u32>(hle_zstd_cave - module_start));
+        const std::span<uint8_t> module_image(program_image.data() + module_start, image_size - module_start);
+        HleZstdPatcher::Apply(*hle_zstd_plan, module_image, static_cast<uint32_t>(hle_zstd_cave - module_start));
         // The trampolines are code: the cave segment tells the CPU about them. A patch set cave
         // needs native code, which the Zstd trampolines never use, so the two never meet.
         Kernel::CodeSet::Segment & cave_segment = codeset.CaveSegment();

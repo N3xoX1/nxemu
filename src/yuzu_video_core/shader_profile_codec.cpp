@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include "yuzu_video_core/shader_profile_codec.h"
+#include <algorithm>
 #include <cstdint>
 #include <memory>
 #include <stdexcept>
@@ -121,6 +122,13 @@ unsigned ZstdFrameDictionary(std::string_view frame) {
     ZstdFrameSize(frame,MaxDecodedResource);
     return ZSTD_getDictID_fromFrame(frame.data(),frame.size());
 }
+bool HasSeveralZstdFrames(std::string_view bytes) {
+    if(!IsZstd(bytes)) return false;
+    const size_t first=ZSTD_findFrameCompressedSize(bytes.data(),bytes.size());
+    if(ZSTD_isError(first)) return false;
+    const size_t next=bytes.find_first_not_of('\0',first);
+    return next!=std::string_view::npos && IsZstd(bytes.substr(next));
+}
 size_t ZstdFrameSize(std::string_view frame, size_t max_size) {
     if(!IsZstd(frame) || ZSTD_findFrameCompressedSize(frame.data(),frame.size())!=frame.size())
         throw std::runtime_error("Not a single zstd frame");
@@ -140,6 +148,28 @@ std::string DecodeZstd(std::string_view frame, size_t size, const ZstdDictionary
         ZSTD_decompress_usingDDict(context.get(),out.data(),out.size(),frame.data(),frame.size(),dictionary->state->dictionary.get()) :
         ZSTD_decompressDCtx(context.get(),out.data(),out.size(),frame.data(),frame.size());
     if(ZSTD_isError(decoded) || decoded!=size) throw std::runtime_error("zstd frame failed to decode");
+    return out;
+}
+std::string DecodeZstdStream(std::string_view frame, const ZstdDictionary* dictionary, size_t max_size) {
+    if(ZSTD_getFrameContentSize(frame.data(),frame.size())!=ZSTD_CONTENTSIZE_UNKNOWN)
+        return DecodeZstd(frame,ZstdFrameSize(frame,max_size),dictionary);
+    if(ZSTD_getDictID_fromFrame(frame.data(),frame.size())!=(dictionary?dictionary->Id():0U))
+        throw std::runtime_error("zstd frame dictionary mismatch");
+    std::unique_ptr<ZSTD_DCtx,decltype(&ZSTD_freeDCtx)> context(ZSTD_createDCtx(),ZSTD_freeDCtx);
+    if(!context || (dictionary && ZSTD_isError(ZSTD_DCtx_refDDict(context.get(),dictionary->state->dictionary.get()))))
+        throw std::runtime_error("Cannot create zstd context");
+    std::string out;
+    ZSTD_inBuffer in{frame.data(),frame.size(),0};
+    for(size_t left=1,done=0;left!=0;) {
+        if(done==out.size()) out.resize(std::min(max_size,std::max(out.size()*2,ZSTD_DStreamOutSize())));
+        if(done==out.size()) throw std::runtime_error("zstd frame too large");
+        ZSTD_outBuffer piece{out.data(),out.size(),done};
+        const size_t read=in.pos;
+        left=ZSTD_decompressStream(context.get(),&piece,&in);
+        if(ZSTD_isError(left) || (left!=0 && in.pos==read && piece.pos==done)) throw std::runtime_error("zstd frame failed to decode");
+        done=piece.pos;
+        if(left==0) out.resize(done);
+    }
     return out;
 }
 } // namespace VideoCommon::ShaderProfile

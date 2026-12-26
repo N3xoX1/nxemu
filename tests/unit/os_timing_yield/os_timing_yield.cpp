@@ -12,7 +12,7 @@
 
 #if defined(_M_X64) || defined(__x86_64__) || defined(ARCHITECTURE_x86_64)
 #include "common/x64/cpu_detect.h"
-#include "yuzu_common/common_types.h"
+#include <cstdint>
 #include "nxemu-os/core/x64/cpu_wait.h"
 #endif
 
@@ -55,7 +55,7 @@ void RunCoreTimingScenario(bool allow_cpu_hle) {
         constexpr int target = 15;
         std::shared_ptr<Core::Timing::EventType> evt = Core::Timing::CreateEvent(
             "Periodic140us",
-            [&](s64, std::chrono::nanoseconds) -> std::optional<std::chrono::nanoseconds> {
+            [&](int64_t, std::chrono::nanoseconds) -> std::optional<std::chrono::nanoseconds> {
                 std::scoped_lock lk{m};
                 ++fired;
                 if (fired >= target) {
@@ -83,7 +83,7 @@ void RunCoreTimingScenario(bool allow_cpu_hle) {
         bool fired = false;
         std::shared_ptr<Core::Timing::EventType> evt = Core::Timing::CreateEvent(
             "RescheduleEarly",
-            [&](s64, std::chrono::nanoseconds) -> std::optional<std::chrono::nanoseconds> {
+            [&](int64_t, std::chrono::nanoseconds) -> std::optional<std::chrono::nanoseconds> {
                 std::scoped_lock lk{m};
                 fired = true;
                 cv.notify_one();
@@ -105,7 +105,7 @@ void RunCoreTimingScenario(bool allow_cpu_hle) {
         bool fired = false;
         std::shared_ptr<Core::Timing::EventType> evt = Core::Timing::CreateEvent(
             "AfterCompile",
-            [&](s64, std::chrono::nanoseconds) -> std::optional<std::chrono::nanoseconds> {
+            [&](int64_t, std::chrono::nanoseconds) -> std::optional<std::chrono::nanoseconds> {
                 std::scoped_lock lk{m};
                 fired = true;
                 cv.notify_one();
@@ -145,10 +145,10 @@ void TestYieldScheduleCountProtocol() {
     // Mirrors KProcess::m_schedule_count + KScheduler::Yield* lock-free fast path.
     struct ProcessScheduleState {
         std::mutex sched_lock;
-        std::atomic<s64> schedule_count{0};
-        std::atomic<u64> lock_acquisitions{0};
+        std::atomic<int64_t> schedule_count{0};
+        std::atomic<uint64_t> lock_acquisitions{0};
 
-        s64 GetScheduledCount() const {
+        int64_t GetScheduledCount() const {
             return schedule_count.load(std::memory_order_acquire);
         }
         void IncrementScheduledCountLocked() {
@@ -166,7 +166,7 @@ void TestYieldScheduleCountProtocol() {
         std::vector<std::thread> workers;
         for (int c = 0; c < num_cores; ++c) {
             workers.emplace_back([&] {
-                s64 thread_yield_count = -1;
+                int64_t thread_yield_count = -1;
                 for (int i = 0; i < yields_per_core; ++i) {
                     if (thread_yield_count == proc.GetScheduledCount()) {
                         continue;
@@ -193,11 +193,11 @@ void TestYieldScheduleCountProtocol() {
     // Phase 2: Real schedule changes must invalidate every yielding thread's fast path.
     {
         std::atomic<bool> done{false};
-        std::atomic<s64> observed_max[num_cores]{};
+        std::atomic<int64_t> observed_max[num_cores]{};
         std::vector<std::thread> workers;
         for (int c = 0; c < num_cores; ++c) {
             workers.emplace_back([&, c] {
-                s64 thread_yield_count = -1;
+                int64_t thread_yield_count = -1;
                 while (!done.load(std::memory_order_acquire)) {
                     if (thread_yield_count == proc.GetScheduledCount()) {
                         continue;

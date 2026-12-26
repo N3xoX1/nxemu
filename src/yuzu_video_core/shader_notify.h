@@ -33,9 +33,9 @@ public:
         background_total.store(0, std::memory_order_relaxed);
         background_done.store(0, std::memory_order_relaxed);
     }
-    void StartBackgroundWarmup(std::uint32_t total) noexcept {
-        background_done.store(0, std::memory_order_relaxed);
-        background_total.store(total, std::memory_order_release);
+    // The recordings and the game's own shaders can both have work left: their counts add up.
+    void AddBackgroundWarmup(std::uint32_t count) noexcept {
+        background_total.fetch_add(count, std::memory_order_release);
     }
     void MarkBackgroundWarmupDone() noexcept {
         background_done.fetch_add(1, std::memory_order_relaxed);

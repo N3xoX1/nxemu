@@ -5,7 +5,7 @@
 
 #include <array>
 #include <vector>
-#include "yuzu_common/common_types.h"
+#include <cstdint>
 
 namespace Network {
 
@@ -39,7 +39,7 @@ public:
      * Ignores bytes while reading
      * @param length THe number of bytes to ignore
      */
-    void IgnoreBytes(u32 length);
+    void IgnoreBytes(uint32_t length);
 
     /**
      * Get a pointer to the data contained in the packet
@@ -65,14 +65,14 @@ public:
 
     /// Overloads of read function to read data from the packet
     Packet& Read(bool& out_data);
-    Packet& Read(s8& out_data);
-    Packet& Read(u8& out_data);
-    Packet& Read(s16& out_data);
-    Packet& Read(u16& out_data);
-    Packet& Read(s32& out_data);
-    Packet& Read(u32& out_data);
-    Packet& Read(s64& out_data);
-    Packet& Read(u64& out_data);
+    Packet& Read(int8_t& out_data);
+    Packet& Read(uint8_t& out_data);
+    Packet& Read(int16_t& out_data);
+    Packet& Read(uint16_t& out_data);
+    Packet& Read(int32_t& out_data);
+    Packet& Read(uint32_t& out_data);
+    Packet& Read(int64_t& out_data);
+    Packet& Read(uint64_t& out_data);
     Packet& Read(float& out_data);
     Packet& Read(double& out_data);
     Packet& Read(char* out_data);
@@ -84,14 +84,14 @@ public:
 
     /// Overloads of write function to write data into the packet
     Packet& Write(bool in_data);
-    Packet& Write(s8 in_data);
-    Packet& Write(u8 in_data);
-    Packet& Write(s16 in_data);
-    Packet& Write(u16 in_data);
-    Packet& Write(s32 in_data);
-    Packet& Write(u32 in_data);
-    Packet& Write(s64 in_data);
-    Packet& Write(u64 in_data);
+    Packet& Write(int8_t in_data);
+    Packet& Write(uint8_t in_data);
+    Packet& Write(int16_t in_data);
+    Packet& Write(uint16_t in_data);
+    Packet& Write(int32_t in_data);
+    Packet& Write(uint32_t in_data);
+    Packet& Write(int64_t in_data);
+    Packet& Write(uint64_t in_data);
     Packet& Write(float in_data);
     Packet& Write(double in_data);
     Packet& Write(const char* in_data);
@@ -119,7 +119,7 @@ private:
 template <typename T>
 Packet& Packet::Read(std::vector<T>& out_data) {
     // First extract the size
-    u32 size = 0;
+    uint32_t size = 0;
     Read(size);
     out_data.resize(size);
 
@@ -145,7 +145,7 @@ Packet& Packet::Read(std::array<T, S>& out_data) {
 template <typename T>
 Packet& Packet::Write(const std::vector<T>& in_data) {
     // First insert the size
-    Write(static_cast<u32>(in_data.size()));
+    Write(static_cast<uint32_t>(in_data.size()));
 
     // Then insert the data
     for (std::size_t i = 0; i < in_data.size(); ++i) {

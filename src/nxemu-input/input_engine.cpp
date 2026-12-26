@@ -21,7 +21,7 @@ void InputEngine::PreSetHatButton(const PadIdentifier & identifier, int button)
 {
     std::scoped_lock lock{m_mutex};
     ControllerData & controller = m_controllerList.at(identifier);
-    controller.hat_buttons.try_emplace(button, u8{0});
+    controller.hat_buttons.try_emplace(button, uint8_t{0});
 }
 
 void InputEngine::PreSetAxis(const PadIdentifier & identifier, int axis)
@@ -51,7 +51,7 @@ void InputEngine::SetButton(const PadIdentifier & identifier, int button, bool v
     TriggerOnButtonChange(identifier, button, value);
 }
 
-void InputEngine::SetHatButton(const PadIdentifier & identifier, int button, u8 value)
+void InputEngine::SetHatButton(const PadIdentifier & identifier, int button, uint8_t value)
 {
     {
         std::scoped_lock lock{m_mutex};
@@ -64,7 +64,7 @@ void InputEngine::SetHatButton(const PadIdentifier & identifier, int button, u8 
     TriggerOnHatButtonChange(identifier, button, value);
 }
 
-void InputEngine::SetAxis(const PadIdentifier & identifier, int axis, f32 value)
+void InputEngine::SetAxis(const PadIdentifier & identifier, int axis, float value)
 {
     {
         std::scoped_lock lock{m_mutex};
@@ -161,7 +161,7 @@ bool InputEngine::GetButton(const PadIdentifier & identifier, int button) const
     return button_iter->second;
 }
 
-bool InputEngine::GetHatButton(const PadIdentifier & identifier, int button, u8 direction) const
+bool InputEngine::GetHatButton(const PadIdentifier & identifier, int button, uint8_t direction) const
 {
     std::scoped_lock lock{m_mutex};
     const ControllerMap::const_iterator controller_iter = m_controllerList.find(identifier);
@@ -171,7 +171,7 @@ bool InputEngine::GetHatButton(const PadIdentifier & identifier, int button, u8 
         return false;
     }
     const ControllerData & controller = controller_iter->second;
-    const std::unordered_map<int, u8>::const_iterator hat_iter = controller.hat_buttons.find(button);
+    const std::unordered_map<int, uint8_t>::const_iterator hat_iter = controller.hat_buttons.find(button);
     if (hat_iter == controller.hat_buttons.cend())
     {
         LOG_ERROR(Input, "Invalid hat button {}", button);
@@ -180,7 +180,7 @@ bool InputEngine::GetHatButton(const PadIdentifier & identifier, int button, u8 
     return (hat_iter->second & direction) != 0;
 }
 
-f32 InputEngine::GetAxis(const PadIdentifier & identifier, int axis) const
+float InputEngine::GetAxis(const PadIdentifier & identifier, int axis) const
 {
     std::scoped_lock lock{m_mutex};
     const ControllerMap::const_iterator controller_iter = m_controllerList.find(identifier);
@@ -272,7 +272,7 @@ void InputEngine::ResetButtonState()
         {
             SetButton(controller.first, button.first, false);
         }
-        for (const std::pair<const int, u8> & button : controller.second.hat_buttons)
+        for (const std::pair<const int, uint8_t> & button : controller.second.hat_buttons)
         {
             SetHatButton(controller.first, button.first, 0);
         }
@@ -324,7 +324,7 @@ void InputEngine::TriggerOnButtonChange(const PadIdentifier & identifier, int bu
     });
 }
 
-void InputEngine::TriggerOnHatButtonChange(const PadIdentifier & identifier, int button, u8 value)
+void InputEngine::TriggerOnHatButtonChange(const PadIdentifier & identifier, int button, uint8_t value)
 {
     std::scoped_lock lock{m_mutexCallback};
     for (const std::pair<const int, InputIdentifier> & poller_pair : m_callbackList)
@@ -346,7 +346,7 @@ void InputEngine::TriggerOnHatButtonChange(const PadIdentifier & identifier, int
     for (std::size_t index = 1; index < 0xff; index <<= 1)
     {
         bool button_value = (value & index) != 0;
-        if (button_value == GetHatButton(identifier, button, static_cast<u8>(index)))
+        if (button_value == GetHatButton(identifier, button, static_cast<uint8_t>(index)))
         {
             continue;
         }
@@ -355,12 +355,12 @@ void InputEngine::TriggerOnHatButtonChange(const PadIdentifier & identifier, int
             .pad = identifier,
             .type = EngineInputType::HatButton,
             .index = button,
-            .hat_name = GetHatButtonName(static_cast<u8>(index)),
+            .hat_name = GetHatButtonName(static_cast<uint8_t>(index)),
         });
     }
 }
 
-void InputEngine::TriggerOnAxisChange(const PadIdentifier & identifier, int axis, f32 value)
+void InputEngine::TriggerOnAxisChange(const PadIdentifier & identifier, int axis, float value)
 {
     std::scoped_lock lock{m_mutexCallback};
     for (const std::pair<const int, InputIdentifier> & poller_pair : m_callbackList)

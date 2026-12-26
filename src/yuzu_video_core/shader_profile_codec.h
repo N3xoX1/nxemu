@@ -40,6 +40,7 @@ public:
 
 private:
     friend std::string DecodeZstd(std::string_view, size_t, const ZstdDictionary*);
+    friend std::string DecodeZstdStream(std::string_view, const ZstdDictionary*, size_t);
     struct State;
     std::unique_ptr<State> state;
     unsigned id{};
@@ -48,6 +49,10 @@ private:
 // unless the bytes are exactly one frame of a known size of at most max_size bytes.
 unsigned ZstdFrameDictionary(std::string_view frame);
 size_t ZstdFrameSize(std::string_view frame, size_t max_size);
+// Whether another frame follows the first, maybe after zero bytes that align it.
+bool HasSeveralZstdFrames(std::string_view bytes);
 // Decodes exactly one frame of `size` bytes. The dictionary must be the one the frame names.
 std::string DecodeZstd(std::string_view frame, size_t size, const ZstdDictionary* dictionary = nullptr);
+// The same for a frame that may not say its size, as streaming writers leave it; throws past max_size bytes.
+std::string DecodeZstdStream(std::string_view frame, const ZstdDictionary* dictionary, size_t max_size);
 } // namespace VideoCommon::ShaderProfile

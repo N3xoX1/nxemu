@@ -563,6 +563,13 @@ if(WIN32)
 endif()
 nxemu_unit_test(test_nce_svc_range LINUX)
 
+if(ARCHITECTURE_arm64 AND ANDROID)
+    add_executable(test_nce_pointer_auth nce_pointer_auth/pointer_auth_keys.cpp)
+    target_include_directories(test_nce_pointer_auth PRIVATE "${CMAKE_SOURCE_DIR}/src/nxemu-cpu")
+    target_link_libraries(test_nce_pointer_auth PRIVATE Threads::Threads)
+    nxemu_unit_test(test_nce_pointer_auth)
+endif()
+
 add_executable(test_storage_pointer_tracking
     storage_pointer_tracking/loops.cpp
     "${CMAKE_SOURCE_DIR}/src/yuzu_shader_recompiler/ir_opt/global_memory_to_storage_buffer_pass.cpp")
@@ -601,6 +608,12 @@ add_executable(test_shader_bitfield_insert shader_bitfield_insert/bfi.cpp)
 target_include_directories(test_shader_bitfield_insert PRIVATE "${CMAKE_SOURCE_DIR}/src")
 target_link_libraries(test_shader_bitfield_insert PRIVATE nxemu_test_support shader_recompiler yuzu_common)
 nxemu_unit_test(test_shader_bitfield_insert)
+
+# Normalized vertex attributes of vertex stages running as compute, against the host's vertex fetch.
+add_executable(test_vtg_vertex_formats vtg_vertex_formats/vertex_formats.cpp)
+target_include_directories(test_vtg_vertex_formats PRIVATE "${CMAKE_SOURCE_DIR}/src")
+target_link_libraries(test_vtg_vertex_formats PRIVATE nxemu_test_support shader_recompiler yuzu_common)
+nxemu_unit_test(test_vtg_vertex_formats)
 
 add_executable(test_alpha_to_coverage_dither alpha_to_coverage_dither/dither.cpp)
 target_include_directories(test_alpha_to_coverage_dither PRIVATE "${CMAKE_SOURCE_DIR}/src"

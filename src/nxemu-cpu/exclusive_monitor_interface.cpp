@@ -1,5 +1,6 @@
 #include "exclusive_monitor_interface.h"
-#include <yuzu_common/common_types.h>
+#include <array>
+#include <cstdint>
 
 ExclusiveMonitor::ExclusiveMonitor(IMemory & memory, Dynarmic::ExclusiveMonitor & monitor) :
     m_memory(memory),
@@ -33,8 +34,8 @@ uint64_t ExclusiveMonitor::ExclusiveRead64(uint32_t coreIndex, uint64_t addr)
 
 void ExclusiveMonitor::ExclusiveRead128(uint32_t coreIndex, uint64_t addr, uint64_t & outHigh, uint64_t & outLow)
 {
-    u128 result = m_monitor.ReadAndMark<u128>(coreIndex, addr, [&]() -> u128 {
-        u128 sresult;
+    std::array<uint64_t, 2> result = m_monitor.ReadAndMark<std::array<uint64_t, 2>>(coreIndex, addr, [&]() -> std::array<uint64_t, 2> {
+        std::array<uint64_t, 2> sresult;
         sresult[0] = m_memory.Read64(addr);
         sresult[1] = m_memory.Read64(addr + 8);
         return sresult;
@@ -78,7 +79,7 @@ bool ExclusiveMonitor::ExclusiveWrite64(uint32_t coreIndex, uint64_t addr, uint6
 
 bool ExclusiveMonitor::ExclusiveWrite128(uint32_t coreIndex, uint64_t addr, uint64_t valueHigh, uint64_t valueLow)
 {
-    return m_monitor.DoExclusiveOperation<u128>(coreIndex, addr, [&](u128 expected) -> bool {
+    return m_monitor.DoExclusiveOperation<std::array<uint64_t, 2>>(coreIndex, addr, [&](std::array<uint64_t, 2> expected) -> bool {
         return m_memory.WriteExclusive128(addr, valueHigh, valueLow, expected[1], expected[0]);
     });
 }

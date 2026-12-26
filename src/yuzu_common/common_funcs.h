@@ -9,7 +9,7 @@
 #if !(defined(_M_X64) || defined(ARCHITECTURE_x86_64))
 #include <cstdlib> // for exit
 #endif
-#include "yuzu_common/common_types.h"
+#include <cstdint>
 
 /// Textually concatenates two tokens. The double-expansion is required by the C preprocessor.
 #define CONCAT2(x, y) DO_CONCAT2(x, y)
@@ -18,16 +18,16 @@
 /// Helper macros to insert unused bytes or words to properly align structs. These values will be
 /// zero-initialized.
 #define INSERT_PADDING_BYTES(num_bytes)                                                            \
-    [[maybe_unused]] std::array<u8, num_bytes> CONCAT2(pad, __LINE__) {}
+    [[maybe_unused]] std::array<uint8_t, num_bytes> CONCAT2(pad, __LINE__) {}
 #define INSERT_PADDING_WORDS(num_words)                                                            \
-    [[maybe_unused]] std::array<u32, num_words> CONCAT2(pad, __LINE__) {}
+    [[maybe_unused]] std::array<uint32_t, num_words> CONCAT2(pad, __LINE__) {}
 
 /// These are similar to the INSERT_PADDING_* macros but do not zero-initialize the contents.
 /// This keeps the structure trivial to construct.
 #define INSERT_PADDING_BYTES_NOINIT(num_bytes)                                                     \
-    [[maybe_unused]] std::array<u8, num_bytes> CONCAT2(pad, __LINE__)
+    [[maybe_unused]] std::array<uint8_t, num_bytes> CONCAT2(pad, __LINE__)
 #define INSERT_PADDING_WORDS_NOINIT(num_words)                                                     \
-    [[maybe_unused]] std::array<u32, num_words> CONCAT2(pad, __LINE__)
+    [[maybe_unused]] std::array<uint32_t, num_words> CONCAT2(pad, __LINE__)
 
 #ifndef _MSC_VER
 
@@ -121,14 +121,14 @@ __declspec(dllimport) void __stdcall DebugBreak(void);
 
 namespace Common {
 
-[[nodiscard]] constexpr u32 MakeMagic(char a, char b, char c, char d) {
-    return u32(a) | u32(b) << 8 | u32(c) << 16 | u32(d) << 24;
+[[nodiscard]] constexpr uint32_t MakeMagic(char a, char b, char c, char d) {
+    return uint32_t(a) | uint32_t(b) << 8 | uint32_t(c) << 16 | uint32_t(d) << 24;
 }
 
-[[nodiscard]] constexpr u64 MakeMagic(char a, char b, char c, char d, char e, char f, char g,
+[[nodiscard]] constexpr uint64_t MakeMagic(char a, char b, char c, char d, char e, char f, char g,
                                       char h) {
-    return u64(a) << 0 | u64(b) << 8 | u64(c) << 16 | u64(d) << 24 | u64(e) << 32 | u64(f) << 40 |
-           u64(g) << 48 | u64(h) << 56;
+    return uint64_t(a) << 0 | uint64_t(b) << 8 | uint64_t(c) << 16 | uint64_t(d) << 24 | uint64_t(e) << 32 | uint64_t(f) << 40 |
+           uint64_t(g) << 48 | uint64_t(h) << 56;
 }
 
 // std::size() does not support zero-size C arrays. We're fixing that.

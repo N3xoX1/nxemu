@@ -12,7 +12,8 @@
 #include "core/loader/loader.h"
 #include "yuzu_common/fs/path_util.h"
 #include "common/hex_util.h"
-#include "yuzu_common/common_types.h"
+#include <array>
+#include <cstdint>
 #include "yuzu_common/logging/log.h"
 #include "common/scope_exit.h"
 #include "yuzu_common/assert_format.h"
@@ -57,7 +58,7 @@ static bool FollowsNcaIdFormat(std::string_view name)
     return (name.size() == 36 && std::regex_match(name.begin(), name.end(), nca_id_regex)) || (name.size() == 41 && std::regex_match(name.begin(), name.end(), nca_id_cnmt_regex));
 }
 
-static std::string GetRelativePathFromNcaID(const std::array<u8, 16> & nca_id, bool second_hex_upper, bool within_two_digit, bool cnmt_suffix)
+static std::string GetRelativePathFromNcaID(const std::array<uint8_t, 16> & nca_id, bool second_hex_upper, bool within_two_digit, bool cnmt_suffix)
 {
     if (!within_two_digit)
     {
@@ -67,7 +68,7 @@ static std::string GetRelativePathFromNcaID(const std::array<u8, 16> & nca_id, b
 
     const std::string id_bytes(reinterpret_cast<const char *>(nca_id.data()), nca_id.size());
     const std::string hash_hex = sha256(id_bytes);
-    const std::vector<u8> hash = Common::HexStringToVector(hash_hex, false);
+    const std::vector<uint8_t> hash = Common::HexStringToVector(hash_hex, false);
     if (hash.empty())
     {
         return {};
@@ -217,7 +218,7 @@ bool PlaceholderCache::Exists(const NcaID & id) const
     return dir->GetFileRelative(path) != nullptr;
 }
 
-bool PlaceholderCache::Write(const NcaID & id, uint64_t offset, const std::vector<u8> & data) const
+bool PlaceholderCache::Write(const NcaID & id, uint64_t offset, const std::vector<uint8_t> & data) const
 {
     const std::string path = GetRelativePathFromNcaID(id, false, true, false);
     const VirtualFile file = dir->GetFileRelative(path);
@@ -250,7 +251,7 @@ bool PlaceholderCache::CleanAll() const
     return dir->GetParentDirectory()->CleanSubdirectoryRecursive(dir->GetName());
 }
 
-std::optional<std::array<u8, 0x10>> PlaceholderCache::GetRightsID(const NcaID & id) const
+std::optional<std::array<uint8_t, 0x10>> PlaceholderCache::GetRightsID(const NcaID & id) const
 {
     const std::string path = GetRelativePathFromNcaID(id, false, true, false);
     const VirtualFile file = dir->GetFileRelative(path);
@@ -391,7 +392,7 @@ VirtualFile RegisteredCache::GetFileAtID(NcaID id) const
     // 100: /000000**/{:032x}.nca
     // 110: /{:032x}.nca
     // 111: /{:032x}.cnmt.nca
-    for (u8 i = 0; i < 8; ++i)
+    for (uint8_t i = 0; i < 8; ++i)
     {
         if ((i % 2) == 1 && i != 7)
             continue;
@@ -564,7 +565,7 @@ VirtualFile RegisteredCache::GetEntryUnparsed(uint64_t title_id, LoaderContentRe
     return id ? GetFileAtID(*id) : nullptr;
 }
 
-std::optional<u32> RegisteredCache::GetEntryVersion(uint64_t title_id) const
+std::optional<uint32_t> RegisteredCache::GetEntryVersion(uint64_t title_id) const
 {
     const std::map<uint64_t, CNMT>::const_iterator meta_iter = meta.find(title_id);
     if (meta_iter != meta.cend())
@@ -693,7 +694,7 @@ InstallResult RegisteredCache::InstallEntry(const NCA & nca, LoaderTitleType typ
     };
     const OptionalHeader opt_header{0, 0};
     ContentRecord c_rec{{}, {}, {}, GetCRTypeFromNCAType(nca.GetType()), {}};
-    const std::vector<u8> & data = nca.BaseFile()->ReadBytes(0x100000);
+    const std::vector<uint8_t> & data = nca.BaseFile()->ReadBytes(0x100000);
     UNIMPLEMENTED();
     std::memcpy(&c_rec.nca_id, &c_rec.hash, 16);
     const CNMT new_cnmt(header, opt_header, {c_rec}, {});
@@ -787,7 +788,7 @@ bool RegisteredCache::RemoveExistingEntry(uint64_t title_id) const
     }
 
     // If patch entries for any program exist in yuzu meta, remove them
-    for (u8 i = 0; i < 0x10; i++)
+    for (uint8_t i = 0; i < 0x10; i++)
     {
         const VirtualDir meta_dir = dir->CreateDirectoryRelative("yuzu_meta");
         const std::string filename = GetCNMTName(LoaderTitleType::Update, title_id + i);
@@ -816,7 +817,7 @@ InstallResult RegisteredCache::RawInstallNCA(const NCA & nca, const VfsCopyFunct
     }
     else
     {
-        const std::vector<u8> & data = in->ReadBytes(0x100000);
+        const std::vector<uint8_t> & data = in->ReadBytes(0x100000);
         UNIMPLEMENTED();
     }
 
@@ -855,7 +856,7 @@ bool RegisteredCache::RawInstallYuzuMeta(const CNMT & cnmt)
     if (meta_dir->GetFile(filename) == nullptr)
     {
         VirtualFile out = meta_dir->CreateFile(filename);
-        const std::vector<u8> buffer = cnmt.Serialize();
+        const std::vector<uint8_t> buffer = cnmt.Serialize();
         out->Resize(buffer.size());
         out->WriteBytes(buffer);
     }
@@ -867,7 +868,7 @@ bool RegisteredCache::RawInstallYuzuMeta(const CNMT & cnmt)
         if (old_cnmt.UnionRecords(cnmt))
         {
             out->Resize(0);
-            const std::vector<u8> buffer = old_cnmt.Serialize();
+            const std::vector<uint8_t> buffer = old_cnmt.Serialize();
             out->Resize(buffer.size());
             out->WriteBytes(buffer);
         }
@@ -918,14 +919,14 @@ bool ContentProviderUnion::HasEntry(uint64_t title_id, LoaderContentRecordType t
     return false;
 }
 
-std::optional<u32> ContentProviderUnion::GetEntryVersion(uint64_t title_id) const
+std::optional<uint32_t> ContentProviderUnion::GetEntryVersion(uint64_t title_id) const
 {
     for (const std::pair<const ContentProviderUnionSlot, ContentProvider *> & provider : providers)
     {
         if (provider.second == nullptr)
             continue;
 
-        const std::optional<u32> res = provider.second->GetEntryVersion(title_id);
+        const std::optional<uint32_t> res = provider.second->GetEntryVersion(title_id);
         if (res != std::nullopt)
             return res;
     }
@@ -1123,9 +1124,9 @@ bool ManualContentProvider::HasEntry(uint64_t title_id, LoaderContentRecordType 
     return GetEntryRaw(title_id, type) != nullptr;
 }
 
-std::optional<u32> ManualContentProvider::GetEntryVersion(uint64_t title_id) const
+std::optional<uint32_t> ManualContentProvider::GetEntryVersion(uint64_t title_id) const
 {
-    std::optional<u32> best;
+    std::optional<uint32_t> best;
     for (const ManualUpdateEntry & entry : multi_version_entries)
     {
         if (entry.title_id != title_id)

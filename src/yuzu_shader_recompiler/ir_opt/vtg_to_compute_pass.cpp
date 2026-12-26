@@ -92,6 +92,19 @@ bool IsFloatLike(VtgComponentType type) {
     return type != VtgComponentType::UInt && type != VtgComponentType::SInt;
 }
 
+/// Divides a normalized component by the value standing for one, rounding once as the vertex fetch
+/// of the host does. The product by the rounded inverse misses the last bit of half of the 8 bit
+/// values: a model skinned with them would not land on the depth it has in a pass without geometry
+/// shader, where the host fetches its weights, and would fail the equal depth test there.
+IR::F32 Normalize(Emitter& ir, const IR::F32& value, float one) {
+    const IR::FpControl exact{.no_contraction = true};
+    const IR::F32 inverse{ir.Imm32(1.0f / one)};
+    const IR::F32 quotient{ir.FPMul(value, inverse, exact)};
+    const IR::F32 remainder{
+        ir.FPFma(IR::F32{ir.FPNeg(quotient)}, ir.Imm32(one), value, exact)};
+    return IR::F32{ir.FPFma(remainder, inverse, quotient, exact)};
+}
+
 /// Converts a component as read from a vertex buffer into the value the shader receives
 IR::F32 DecodeComponent(Emitter& ir, const VtgVertexAttribute& attribute, const IR::U32& raw,
                         uint32_t bits) {
@@ -115,14 +128,13 @@ IR::F32 DecodeComponent(Emitter& ir, const VtgVertexAttribute& attribute, const 
         }
         }
     case VtgComponentType::UNorm: {
-        const double max_value{static_cast<double>((uint64_t{1} << bits) - 1)};
-        return IR::F32{ir.FPMul(IR::F32{ir.ConvertUToF(32, 32, unsigned_value())},
-                                ir.Imm32(static_cast<float>(1.0 / max_value)))};
+        const float one{static_cast<float>((uint64_t{1} << bits) - 1)};
+        return Normalize(ir, IR::F32{ir.ConvertUToF(32, 32, unsigned_value())}, one);
     }
     case VtgComponentType::SNorm: {
-        const double max_value{bits > 1 ? static_cast<double>((uint64_t{1} << (bits - 1)) - 1) : 1.0};
-        const IR::F32 value{ir.FPMul(IR::F32{ir.ConvertSToF(32, 32, signed_value())},
-                                     ir.Imm32(static_cast<float>(1.0 / max_value)))};
+        const float one{bits > 1 ? static_cast<float>((uint64_t{1} << (bits - 1)) - 1) : 1.0f};
+        const IR::F32 value{
+            Normalize(ir, IR::F32{ir.ConvertSToF(32, 32, signed_value())}, one)};
         return IR::F32{ir.FPMax(value, ir.Imm32(-1.0f))};
     }
     case VtgComponentType::UScaled:

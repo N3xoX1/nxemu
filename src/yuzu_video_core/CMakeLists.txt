@@ -79,6 +79,26 @@ add_library(video_core STATIC
     shader_profile_discovery.h
     shader_profile_harvest.cpp
     shader_profile_harvest.h
+    shader_profile_prebuild.cpp
+    shader_profile_prebuild.h
+    shader_profile_program.h
+    shader_profile_static.cpp
+    shader_profile_static.h
+    shader_profile_unity.cpp
+    shader_profile_unity.h
+    shader_profile_unreal.cpp
+    shader_profile_unreal.h
+    shader_profile_archives.cpp
+    shader_profile_archives.h
+    shader_profile_lzma.cpp
+    shader_profile_lzma.h
+    shader_profile_bytes.h
+    shader_profile_contents.h
+    shader_profile_game_search.cpp
+    shader_profile_pairs.cpp
+    shader_profile_pairs.h
+    shader_profile_parallel.cpp
+    shader_profile_parallel.h
     shader_profile_nx.cpp
     shader_profile_nx.h
     shader_profile_compact.cpp
@@ -468,7 +488,7 @@ if(ANDROID AND NXEMU_ENABLE_ANDROID_ADPF)
     endif()
 endif()
 target_link_libraries(video_core PUBLIC common nxemu_core yuzu_common)
-target_link_libraries(video_core PRIVATE zstd::zstd)
+target_link_libraries(video_core PRIVATE zstd::zstd ZLIB::ZLIB ooz)
 target_link_libraries(video_core PRIVATE ${CMAKE_DL_LIBS})
 target_link_libraries(video_core PUBLIC shader_recompiler stb::headers bc_decoder stb_dxt)
 

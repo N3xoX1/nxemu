@@ -49,9 +49,9 @@ void Check(bool ok, const std::string& label) {
 }
 
 // The fixed bits of an opcode, as maxwell.inc writes them (top 16 bits, '-' is free).
-constexpr u64 Bits(std::string_view text) {
-    u64 value{};
-    u64 bit{u64{1} << 63};
+constexpr uint64_t Bits(std::string_view text) {
+    uint64_t value{};
+    uint64_t bit{uint64_t{1} << 63};
     for (const char c : text) {
         if (c == ' ') {
             continue;
@@ -64,36 +64,36 @@ constexpr u64 Bits(std::string_view text) {
     return value;
 }
 
-constexpr u64 PT{u64{7} << 16}; // always true predicate
-constexpr u64 FLOW_T{0xF};      // flow test: always
+constexpr uint64_t PT{uint64_t{7} << 16}; // always true predicate
+constexpr uint64_t FLOW_T{0xF};      // flow test: always
 
-constexpr u64 Nop() {
+constexpr uint64_t Nop() {
     return Bits("0101 0000 1011 0---") | PT;
 }
-constexpr u64 Exit() {
+constexpr uint64_t Exit() {
     return Bits("1110 0011 0000 ----") | PT | FLOW_T;
 }
-constexpr u64 Ret() {
+constexpr uint64_t Ret() {
     return Bits("1110 0011 0010 ----") | PT | FLOW_T;
 }
-constexpr u64 Brx(u64 reg) {
+constexpr uint64_t Brx(uint64_t reg) {
     return Bits("1110 0010 0101 ----") | PT | (reg << 8) | FLOW_T;
 }
 // LDC.32 dest = c[index][src + offset]
-constexpr u64 Ldc(u64 dest, u64 src, u64 index, u64 offset) {
+constexpr uint64_t Ldc(uint64_t dest, uint64_t src, uint64_t index, uint64_t offset) {
     return Bits("1110 1111 1001 0---") | PT | dest | (src << 8) | (offset << 20) | (index << 36) |
-           (u64{4} << 48);
+           (uint64_t{4} << 48);
 }
-constexpr u64 ShlImm(u64 dest, u64 src, u64 shift) {
+constexpr uint64_t ShlImm(uint64_t dest, uint64_t src, uint64_t shift) {
     return Bits("0011 100- 0100 1---") | PT | dest | (src << 8) | (shift << 20);
 }
-constexpr u64 ImnmxImm(u64 dest, u64 src, u64 limit) {
+constexpr uint64_t ImnmxImm(uint64_t dest, uint64_t src, uint64_t limit) {
     return Bits("0011 100- 0010 0---") | PT | dest | (src << 8) | (limit << 20);
 }
 // CAL to the instruction at `target`, from the one at `pc`.
-u64 Cal(Location pc, Location target) {
-    const s64 offset{static_cast<s64>(target.Offset()) - static_cast<s64>(pc.Offset()) - 8};
-    return Bits("1110 0010 0110 ----") | ((static_cast<u64>(offset) & 0xFFFFFF) << 20);
+uint64_t Cal(Location pc, Location target) {
+    const int64_t offset{static_cast<int64_t>(target.Offset()) - static_cast<int64_t>(pc.Offset()) - 8};
+    return Bits("1110 0010 0110 ----") | ((static_cast<uint64_t>(offset) & 0xFFFFFF) << 20);
 }
 
 struct TooManyReads : std::runtime_error {
@@ -104,17 +104,17 @@ struct TooManyReads : std::runtime_error {
 // `max_reads` throw TooManyReads (an analysis that doesn't stop).
 class ProgramEnvironment final : public Shader::Environment {
 public:
-    ProgramEnvironment(u32 start, const std::vector<u64>& program, u64 filler_, size_t max_reads_)
+    ProgramEnvironment(uint32_t start, const std::vector<uint64_t>& program, uint64_t filler_, size_t max_reads_)
         : filler{filler_}, max_reads{max_reads_} {
         stage = Shader::Stage::Compute;
         start_address = start;
         Location pc{start};
-        for (const u64 word : program) {
+        for (const uint64_t word : program) {
             words.emplace(pc.Offset(), word);
             ++pc;
         }
     }
-    u64 ReadInstruction(u32 address) override {
+    uint64_t ReadInstruction(uint32_t address) override {
         if (++reads > max_reads) {
             throw TooManyReads{};
         }
@@ -122,47 +122,47 @@ public:
         const auto it{words.find(address)};
         return it != words.end() ? it->second : filler;
     }
-    u32 ReadCbufValue(u32, u32) override {
+    uint32_t ReadCbufValue(uint32_t, uint32_t) override {
         return 0;
     }
-    Shader::TextureType ReadTextureType(u32) override {
+    Shader::TextureType ReadTextureType(uint32_t) override {
         return Shader::TextureType::Color2D;
     }
-    Shader::TexturePixelFormat ReadTexturePixelFormat(u32) override {
+    Shader::TexturePixelFormat ReadTexturePixelFormat(uint32_t) override {
         return {};
     }
-    bool IsTexturePixelFormatInteger(u32) override {
+    bool IsTexturePixelFormatInteger(uint32_t) override {
         return false;
     }
-    u32 ReadViewportTransformState() override {
+    uint32_t ReadViewportTransformState() override {
         return 0;
     }
-    u32 TextureBoundBuffer() const override {
+    uint32_t TextureBoundBuffer() const override {
         return 0;
     }
-    u32 LocalMemorySize() const override {
+    uint32_t LocalMemorySize() const override {
         return 0;
     }
-    u32 SharedMemorySize() const override {
+    uint32_t SharedMemorySize() const override {
         return 0;
     }
-    std::array<u32, 3> WorkgroupSize() const override {
+    std::array<uint32_t, 3> WorkgroupSize() const override {
         return {1, 1, 1};
     }
     bool HasHLEMacroState() const override {
         return false;
     }
-    std::optional<Shader::ReplaceConstant> GetReplaceConstBuffer(u32, u32) override {
+    std::optional<Shader::ReplaceConstant> GetReplaceConstBuffer(uint32_t, uint32_t) override {
         return std::nullopt;
     }
-    void Dump(u64, u64) override {}
+    void Dump(uint64_t, uint64_t) override {}
 
     size_t reads{};
-    u32 lowest{~0U};
+    uint32_t lowest{~0U};
 
 private:
-    std::map<u32, u64> words;
-    u64 filler{};
+    std::map<uint32_t, uint64_t> words;
+    uint64_t filler{};
     size_t max_reads{};
 };
 
@@ -203,7 +203,7 @@ Outcome AnalyzeOnly(ProgramEnvironment& env, std::string* message = nullptr) {
 
 void BranchTable() {
     // An untrackable BRX in a program at address 0 (first location 8) and in programs above it.
-    for (const u32 start : {0U, 8U, 0x20U, 0x100U}) {
+    for (const uint32_t start : {0U, 8U, 0x20U, 0x100U}) {
         ProgramEnvironment env{start, {Nop(), Nop(), Brx(1)}, 0, 4096};
         std::string message;
         const Outcome outcome{AnalyzeOnly(env, &message)};
@@ -251,7 +251,7 @@ void ControlFlow() {
         Check(outcome == Outcome::Built, std::string{"program with EXIT: "} + Name(outcome));
     }
     // No end: followed by zeros, then by NOPs. 4M reads is far past the 1 MiB window (131072 words).
-    for (const auto& [name, filler] : {std::pair{"zeros", u64{0}}, std::pair{"NOPs", Nop()}}) {
+    for (const auto& [name, filler] : {std::pair{"zeros", uint64_t{0}}, std::pair{"NOPs", Nop()}}) {
         ProgramEnvironment env{0, {Nop(), Nop(), Nop()}, filler, 4U << 20};
         std::string message;
         const auto begin{std::chrono::steady_clock::now()};
@@ -269,7 +269,7 @@ void ControlFlow() {
     // A program that is longer than 1 MiB never comes from guest memory (TryFindSize stops there),
     // but one just under it is still analyzed.
     {
-        std::vector<u64> program(98'000, Nop());
+        std::vector<uint64_t> program(98'000, Nop());
         program.push_back(Exit());
         ProgramEnvironment env{0, program, 0, 1U << 20};
         const Outcome outcome{AnalyzeOnly(env)};
@@ -279,8 +279,8 @@ void ControlFlow() {
 }
 
 // main calls f1 twice; f(i) calls f(i+1) twice; f(depth) returns. Inlined, that is 2^depth copies.
-std::vector<u64> CallTree(int depth) {
-    std::vector<u64> words;
+std::vector<uint64_t> CallTree(int depth) {
+    std::vector<uint64_t> words;
     const auto at{[](size_t index) { return Location{0} + static_cast<int>(index); }};
     const auto function_start{[](int f) { return static_cast<size_t>(3 * f); }};
     for (int f = 0; f < depth; ++f) {

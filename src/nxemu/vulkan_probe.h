@@ -10,7 +10,7 @@
 #include <utility>
 #include <vector>
 
-#include "yuzu_common/common_types.h"
+#include <cstdint>
 #include "common/dynamic_library.h"
 
 #define VK_NO_PROTOTYPES
@@ -57,8 +57,8 @@ public:
     constexpr const T* data() const noexcept {
         return ptr;
     }
-    constexpr u32 size() const noexcept {
-        return static_cast<u32>(num);
+    constexpr uint32_t size() const noexcept {
+        return static_cast<uint32_t>(num);
     }
 
 private:
@@ -107,7 +107,7 @@ struct InstanceDispatch {
 
 bool Load(InstanceDispatch& dld) noexcept;
 bool Load(VkInstance instance, InstanceDispatch& dld) noexcept;
-u32 AvailableVersion(const InstanceDispatch& dld) noexcept;
+uint32_t AvailableVersion(const InstanceDispatch& dld) noexcept;
 std::optional<std::vector<VkExtensionProperties>> EnumerateInstanceExtensionProperties(
     const InstanceDispatch& dld);
 std::optional<std::vector<VkLayerProperties>> EnumerateInstanceLayerProperties(
@@ -132,7 +132,7 @@ public:
         Release();
     }
 
-    static Instance Create(u32 version, Span<const char*> layers, Span<const char*> extensions,
+    static Instance Create(uint32_t version, Span<const char*> layers, Span<const char*> extensions,
                            InstanceDispatch& dispatch);
 
     VkInstance operator*() const noexcept {
@@ -150,7 +150,7 @@ private:
 std::shared_ptr<DynamicLibrary> OpenLibrary();
 
 [[nodiscard]] vk::Instance CreateInstance(
-    const DynamicLibrary& library, vk::InstanceDispatch& dld, u32 required_version,
+    const DynamicLibrary& library, vk::InstanceDispatch& dld, uint32_t required_version,
     WindowSystemType window_type = WindowSystemType::Headless, bool enable_validation = false);
 
 } // namespace Vulkan

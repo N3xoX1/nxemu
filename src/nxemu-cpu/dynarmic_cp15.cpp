@@ -32,7 +32,7 @@ struct fmt::formatter<Dynarmic::A32::CoprocReg>
 namespace Core
 {
 
-static u32 dummy_value;
+static uint32_t dummy_value;
 
 std::optional<Callback> DynarmicCP15::CompileInternalOperation(bool two, unsigned opc1, CoprocReg CRd, CoprocReg CRn, CoprocReg CRm, unsigned opc2)
 {
@@ -132,7 +132,7 @@ CallbackOrAccessTwoWords DynarmicCP15::CompileGetTwoWords(bool two, unsigned opc
     if (!two && opc == 0 && CRm == CoprocReg::C14)
     {
         // CNTPCT
-        const auto callback = [](void * arg, u32, u32) -> u64 {
+        const auto callback = [](void * arg, uint32_t, uint32_t) -> uint64_t {
             const auto & parent_arg = *static_cast<ArmDynarmic32 *>(arg);
             const HostFloatMode float_mode(parent_arg.m_host_mxcsr);
             return parent_arg.m_system.Timing().GetClockTicks();
@@ -144,7 +144,7 @@ CallbackOrAccessTwoWords DynarmicCP15::CompileGetTwoWords(bool two, unsigned opc
     return {};
 }
 
-std::optional<Callback> DynarmicCP15::CompileLoadWords(bool two, bool long_transfer, CoprocReg CRd, std::optional<u8> option)
+std::optional<Callback> DynarmicCP15::CompileLoadWords(bool two, bool long_transfer, CoprocReg CRd, std::optional<uint8_t> option)
 {
     if (option)
     {
@@ -157,7 +157,7 @@ std::optional<Callback> DynarmicCP15::CompileLoadWords(bool two, bool long_trans
     return std::nullopt;
 }
 
-std::optional<Callback> DynarmicCP15::CompileStoreWords(bool two, bool long_transfer, CoprocReg CRd, std::optional<u8> option)
+std::optional<Callback> DynarmicCP15::CompileStoreWords(bool two, bool long_transfer, CoprocReg CRd, std::optional<uint8_t> option)
 {
     if (option)
     {

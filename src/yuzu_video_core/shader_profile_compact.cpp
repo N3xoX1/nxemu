@@ -2008,11 +2008,6 @@ void RunBounded(size_t count, const std::vector<uint64_t>& footprints, const Res
     Check(!cancelled, "Shader profile operation cancelled");
 }
 // The emulator hash of program bytes: what the shader cache names a program by.
-uint64_t EmulatorHash(std::string_view code)
-{
-    const std::array<uint64_t, 2> candidates = ProgramHashCandidates(code);
-    return candidates[1] ? candidates[1] : candidates[0];
-}
 void AddNeededFiles(std::set<std::string> & needed, const Resource & resource)
 {
     if (!Spanned(resource.kind)) needed.insert(resource.file);
@@ -2421,7 +2416,7 @@ static std::vector<Recipe> ReadCompactImpl(std::string_view payload, const std::
     outcome.incompatible_resources = loaded.incompatible_resources;
     // Recipes name programs as the shader cache does, by the hash of the bytes it reads.
     for (const size_t id : needed_programs)
-        if (codes[id]) programs[id].hash = EmulatorHash(*codes[id]);
+        if (codes[id]) programs[id].hash = ProgramHash(*codes[id]);
     Timing::Timer environment_timer(timings, Timing::Phase::EnvironmentAssembly);
     std::vector<SharedShaderBytes> assembled(envs.size());
     size_t env_budget{};
@@ -2491,6 +2486,16 @@ std::string ProgramIdentity(std::string_view code)
 std::string ProgramKey(std::string_view code)
 {
     return ResourceSha256(code).substr(0, 2 * ProgramIdentityBytes) + std::string(64 - 2 * ProgramIdentityBytes, '0');
+}
+uint64_t ProgramHash(std::string_view code)
+{
+    const std::array<uint64_t, 2> candidates = ProgramHashCandidates(code);
+    return candidates[1] ? candidates[1] : candidates[0];
+}
+SharedShaderBytes EnvironmentBytes(const JsonValue & environment, std::shared_ptr<const std::string> program)
+{
+    const uint64_t size = program->size();
+    return Environment(EnvironmentFromJson(environment, 0, size), std::move(program), nullptr);
 }
 uint64_t ProgramKeyHash(std::string_view key)
 {

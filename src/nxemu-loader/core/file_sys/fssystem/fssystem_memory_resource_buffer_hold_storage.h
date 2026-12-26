@@ -4,6 +4,7 @@
 #pragma once
 
 #include "core/file_sys/fssystem/fs_i_storage.h"
+#include <cstdint>
 
 namespace FileSys {
 
@@ -31,7 +32,7 @@ public:
     }
 
 public:
-    virtual size_t Read(u8* buffer, size_t size, size_t offset) const override {
+    virtual size_t Read(uint8_t* buffer, size_t size, size_t offset) const override {
         // Check pre-conditions.
         ASSERT(m_storage != nullptr);
 
@@ -45,7 +46,7 @@ public:
         return m_storage->GetSize();
     }
 
-    virtual size_t Write(const u8* buffer, size_t size, size_t offset) override {
+    virtual size_t Write(const uint8_t* buffer, size_t size, size_t offset) override {
         // Check pre-conditions.
         ASSERT(m_storage != nullptr);
 

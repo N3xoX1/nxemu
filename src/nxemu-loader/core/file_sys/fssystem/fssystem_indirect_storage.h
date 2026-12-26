@@ -3,6 +3,7 @@
 
 #pragma once
 
+#include <cstdint>
 #include <cstring>
 
 #include "core/file_sys/errors.h"
@@ -19,31 +20,31 @@ class IndirectStorage : public IReadOnlyStorage {
     YUZU_NON_MOVEABLE(IndirectStorage);
 
 public:
-    static constexpr s32 StorageCount = 2;
+    static constexpr int32_t StorageCount = 2;
     static constexpr size_t NodeSize = 16_KiB;
 
     struct Entry {
-        std::array<u8, sizeof(s64)> virt_offset;
-        std::array<u8, sizeof(s64)> phys_offset;
-        s32 storage_index;
+        std::array<uint8_t, sizeof(int64_t)> virt_offset;
+        std::array<uint8_t, sizeof(int64_t)> phys_offset;
+        int32_t storage_index;
 
-        void SetVirtualOffset(const s64& ofs) {
-            std::memcpy(this->virt_offset.data(), std::addressof(ofs), sizeof(s64));
+        void SetVirtualOffset(const int64_t& ofs) {
+            std::memcpy(this->virt_offset.data(), std::addressof(ofs), sizeof(int64_t));
         }
 
-        s64 GetVirtualOffset() const {
-            s64 offset;
-            std::memcpy(std::addressof(offset), this->virt_offset.data(), sizeof(s64));
+        int64_t GetVirtualOffset() const {
+            int64_t offset;
+            std::memcpy(std::addressof(offset), this->virt_offset.data(), sizeof(int64_t));
             return offset;
         }
 
-        void SetPhysicalOffset(const s64& ofs) {
-            std::memcpy(this->phys_offset.data(), std::addressof(ofs), sizeof(s64));
+        void SetPhysicalOffset(const int64_t& ofs) {
+            std::memcpy(this->phys_offset.data(), std::addressof(ofs), sizeof(int64_t));
         }
 
-        s64 GetPhysicalOffset() const {
-            s64 offset;
-            std::memcpy(std::addressof(offset), this->phys_offset.data(), sizeof(s64));
+        int64_t GetPhysicalOffset() const {
+            int64_t offset;
+            std::memcpy(std::addressof(offset), this->phys_offset.data(), sizeof(int64_t));
             return offset;
         }
     };
@@ -51,9 +52,9 @@ public:
     static_assert(sizeof(Entry) == 0x14);
 
     struct EntryData {
-        s64 virt_offset;
-        s64 phys_offset;
-        s32 storage_index;
+        int64_t virt_offset;
+        int64_t phys_offset;
+        int32_t storage_index;
 
         void Set(const Entry& entry) {
             this->virt_offset = entry.GetVirtualOffset();
@@ -76,24 +77,24 @@ public:
         return m_table.IsInitialized();
     }
 
-    Result Initialize(VirtualFile node_storage, VirtualFile entry_storage, s32 entry_count) {
+    Result Initialize(VirtualFile node_storage, VirtualFile entry_storage, int32_t entry_count) {
         R_RETURN(
             m_table.Initialize(node_storage, entry_storage, NodeSize, sizeof(Entry), entry_count));
     }
 
-    void SetStorage(s32 idx, VirtualFile storage) {
+    void SetStorage(int32_t idx, VirtualFile storage) {
         ASSERT(0 <= idx && idx < StorageCount);
         m_data_storage[idx] = storage;
     }
 
     template <typename T>
-    void SetStorage(s32 idx, T storage, s64 offset, s64 size) {
+    void SetStorage(int32_t idx, T storage, int64_t offset, int64_t size) {
         ASSERT(0 <= idx && idx < StorageCount);
         m_data_storage[idx] = std::make_shared<OffsetVfsFile>(storage, size, offset);
     }
 
-    Result GetEntryList(Entry* out_entries, s32* out_entry_count, s32 entry_count, s64 offset,
-                        s64 size);
+    Result GetEntryList(Entry* out_entries, int32_t* out_entry_count, int32_t entry_count, int64_t offset,
+                        int64_t size);
 
     virtual size_t GetSize() const override {
         BucketTree::Offsets offsets{};
@@ -102,18 +103,18 @@ public:
         return offsets.end_offset;
     }
 
-    virtual size_t Read(u8* buffer, size_t size, size_t offset) const override;
+    virtual size_t Read(uint8_t* buffer, size_t size, size_t offset) const override;
 
 public:
-    static constexpr s64 QueryHeaderStorageSize() {
+    static constexpr int64_t QueryHeaderStorageSize() {
         return BucketTree::QueryHeaderStorageSize();
     }
 
-    static constexpr s64 QueryNodeStorageSize(s32 entry_count) {
+    static constexpr int64_t QueryNodeStorageSize(int32_t entry_count) {
         return BucketTree::QueryNodeStorageSize(NodeSize, sizeof(Entry), entry_count);
     }
 
-    static constexpr s64 QueryEntryStorageSize(s32 entry_count) {
+    static constexpr int64_t QueryEntryStorageSize(int32_t entry_count) {
         return BucketTree::QueryEntryStorageSize(NodeSize, sizeof(Entry), entry_count);
     }
 
@@ -122,13 +123,13 @@ protected:
         return m_table;
     }
 
-    VirtualFile& GetDataStorage(s32 index) {
+    VirtualFile& GetDataStorage(int32_t index) {
         ASSERT(0 <= index && index < StorageCount);
         return m_data_storage[index];
     }
 
     template <bool ContinuousCheck, bool RangeCheck, typename F>
-    Result OperatePerEntry(s64 offset, s64 size, F func);
+    Result OperatePerEntry(int64_t offset, int64_t size, F func);
 
 private:
     struct ContinuousReadingEntry {
@@ -136,11 +137,11 @@ private:
 
         IndirectStorage::Entry entry;
 
-        s64 GetVirtualOffset() const {
+        int64_t GetVirtualOffset() const {
             return this->entry.GetVirtualOffset();
         }
 
-        s64 GetPhysicalOffset() const {
+        int64_t GetPhysicalOffset() const {
             return this->entry.GetPhysicalOffset();
         }
 
@@ -156,7 +157,7 @@ private:
 };
 
 template <bool ContinuousCheck, bool RangeCheck, typename F>
-Result IndirectStorage::OperatePerEntry(s64 offset, s64 size, F func) {
+Result IndirectStorage::OperatePerEntry(int64_t offset, int64_t size, F func) {
     // Validate preconditions.
     ASSERT(offset >= 0);
     ASSERT(size >= 0);
@@ -176,21 +177,21 @@ Result IndirectStorage::OperatePerEntry(s64 offset, s64 size, F func) {
     BucketTree::Visitor visitor;
     R_TRY(m_table.Find(std::addressof(visitor), offset));
     {
-        const s64 entry_offset = visitor.Get<Entry>()->GetVirtualOffset();
+        const int64_t entry_offset = visitor.Get<Entry>()->GetVirtualOffset();
         R_UNLESS(0 <= entry_offset && table_offsets.IsInclude(entry_offset),
                  ResultInvalidIndirectEntryOffset);
     }
 
     // Prepare to operate in chunks.
-    s64 cur_offset = offset;
-    const s64 end_offset = offset + static_cast<s64>(size);
+    int64_t cur_offset = offset;
+    const int64_t end_offset = offset + static_cast<int64_t>(size);
     BucketTree::ContinuousReadingInfo cr_info;
 
     while (cur_offset < end_offset) {
         const IndirectStorage::Entry cur_entry = *visitor.Get<Entry>();
 
         // Get and validate the entry's offset.
-        const s64 cur_entry_offset = cur_entry.GetVirtualOffset();
+        const int64_t cur_entry_offset = cur_entry.GetVirtualOffset();
         R_UNLESS(cur_entry_offset <= cur_offset, ResultInvalidIndirectEntryOffset);
 
         // Validate the storage index.
@@ -212,14 +213,14 @@ Result IndirectStorage::OperatePerEntry(s64 offset, s64 size, F func) {
                 R_UNLESS(cur_entry.storage_index == 0, ResultInvalidIndirectEntryStorageIndex);
 
                 // Ensure that we remain within range.
-                const s64 data_offset = cur_offset - cur_entry_offset;
-                const s64 cur_entry_phys_offset = cur_entry.GetPhysicalOffset();
-                const s64 cur_size = static_cast<s64>(cr_info.GetReadSize());
+                const int64_t data_offset = cur_offset - cur_entry_offset;
+                const int64_t cur_entry_phys_offset = cur_entry.GetPhysicalOffset();
+                const int64_t cur_size = static_cast<int64_t>(cr_info.GetReadSize());
 
                 // If we should, verify the range.
                 if constexpr (RangeCheck) {
                     // Get the current data storage's size.
-                    s64 cur_data_storage_size = m_data_storage[0]->GetSize();
+                    int64_t cur_data_storage_size = m_data_storage[0]->GetSize();
 
                     R_UNLESS(0 <= cur_entry_phys_offset &&
                                  cur_entry_phys_offset <= cur_data_storage_size,
@@ -239,7 +240,7 @@ Result IndirectStorage::OperatePerEntry(s64 offset, s64 size, F func) {
         }
 
         // Get and validate the next entry offset.
-        s64 next_entry_offset;
+        int64_t next_entry_offset;
         if (visitor.CanMoveNext()) {
             R_TRY(visitor.MoveNext());
             next_entry_offset = visitor.Get<Entry>()->GetVirtualOffset();
@@ -250,13 +251,13 @@ Result IndirectStorage::OperatePerEntry(s64 offset, s64 size, F func) {
         R_UNLESS(cur_offset < next_entry_offset, ResultInvalidIndirectEntryOffset);
 
         // Get the offset of the entry in the data we read.
-        const s64 data_offset = cur_offset - cur_entry_offset;
-        const s64 data_size = (next_entry_offset - cur_entry_offset);
+        const int64_t data_offset = cur_offset - cur_entry_offset;
+        const int64_t data_size = (next_entry_offset - cur_entry_offset);
         ASSERT(data_size > 0);
 
         // Determine how much is left.
-        const s64 remaining_size = end_offset - cur_offset;
-        const s64 cur_size = std::min<s64>(remaining_size, data_size - data_offset);
+        const int64_t remaining_size = end_offset - cur_offset;
+        const int64_t cur_size = std::min<int64_t>(remaining_size, data_size - data_offset);
         ASSERT(cur_size <= size);
 
         // Operate, if we need to.
@@ -268,11 +269,11 @@ Result IndirectStorage::OperatePerEntry(s64 offset, s64 size, F func) {
         }
 
         if (needs_operate) {
-            const s64 cur_entry_phys_offset = cur_entry.GetPhysicalOffset();
+            const int64_t cur_entry_phys_offset = cur_entry.GetPhysicalOffset();
 
             if constexpr (RangeCheck) {
                 // Get the current data storage's size.
-                s64 cur_data_storage_size = m_data_storage[cur_entry.storage_index]->GetSize();
+                int64_t cur_data_storage_size = m_data_storage[cur_entry.storage_index]->GetSize();
 
                 // Ensure that we remain within range.
                 R_UNLESS(0 <= cur_entry_phys_offset &&

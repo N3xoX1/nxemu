@@ -14,7 +14,7 @@
 
 #include <nxemu-module-spec/cpu.h>
 #include "nce/guest_context.h"
-#include "yuzu_common/common_types.h"
+#include <cstdint>
 
 namespace Core {
 
@@ -125,7 +125,7 @@ public:
     GuestContext m_guest_ctx{};
     IKernelThread * m_running_thread{};
 
-    std::unique_ptr<u8[]> m_stack{};
+    std::unique_ptr<uint8_t[]> m_stack{};
 };
 #endif
 

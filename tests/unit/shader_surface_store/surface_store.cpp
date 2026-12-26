@@ -23,27 +23,27 @@ void Require(bool condition) {
 
 class TestEnvironment final : public Shader::Environment {
 public:
-    u64 ReadInstruction(u32) override { throw std::runtime_error("ReadInstruction"); }
-    u32 ReadCbufValue(u32, u32) override { throw std::runtime_error("ReadCbufValue"); }
-    Shader::TextureType ReadTextureType(u32) override {
+    uint64_t ReadInstruction(uint32_t) override { throw std::runtime_error("ReadInstruction"); }
+    uint32_t ReadCbufValue(uint32_t, uint32_t) override { throw std::runtime_error("ReadCbufValue"); }
+    Shader::TextureType ReadTextureType(uint32_t) override {
         throw std::runtime_error("ReadTextureType");
     }
-    Shader::TexturePixelFormat ReadTexturePixelFormat(u32) override {
+    Shader::TexturePixelFormat ReadTexturePixelFormat(uint32_t) override {
         throw std::runtime_error("ReadTexturePixelFormat");
     }
-    bool IsTexturePixelFormatInteger(u32) override {
+    bool IsTexturePixelFormatInteger(uint32_t) override {
         throw std::runtime_error("IsTexturePixelFormatInteger");
     }
-    u32 ReadViewportTransformState() override { return 1; }
-    u32 TextureBoundBuffer() const override { return 0; }
-    u32 LocalMemorySize() const override { return 0; }
-    u32 SharedMemorySize() const override { return 0; }
-    std::array<u32, 3> WorkgroupSize() const override { return {1, 1, 1}; }
+    uint32_t ReadViewportTransformState() override { return 1; }
+    uint32_t TextureBoundBuffer() const override { return 0; }
+    uint32_t LocalMemorySize() const override { return 0; }
+    uint32_t SharedMemorySize() const override { return 0; }
+    std::array<uint32_t, 3> WorkgroupSize() const override { return {1, 1, 1}; }
     bool HasHLEMacroState() const override { return false; }
-    std::optional<Shader::ReplaceConstant> GetReplaceConstBuffer(u32, u32) override {
+    std::optional<Shader::ReplaceConstant> GetReplaceConstBuffer(uint32_t, uint32_t) override {
         return std::nullopt;
     }
-    void Dump(u64, u64) override {}
+    void Dump(uint64_t, uint64_t) override {}
 };
 
 struct Translation {
@@ -53,16 +53,16 @@ struct Translation {
     Shader::Maxwell::TranslatorVisitor translator{environment, block};
 };
 
-constexpr u64 SurfaceStore2D = 0xeb28053600170200ULL;
-constexpr u64 SourceRegisterMask = 0xffULL;
-constexpr u64 ComponentMask = 0xfULL << 20;
+constexpr uint64_t SurfaceStore2D = 0xeb28053600170200ULL;
+constexpr uint64_t SourceRegisterMask = 0xffULL;
+constexpr uint64_t ComponentMask = 0xfULL << 20;
 
-u64 MakeInstruction(u32 component_mask, u32 source_register) {
+uint64_t MakeInstruction(uint32_t component_mask, uint32_t source_register) {
     return (SurfaceStore2D & ~ComponentMask & ~SourceRegisterMask) |
-           (u64{component_mask} << 20) | u64{source_register};
+           (uint64_t{component_mask} << 20) | uint64_t{source_register};
 }
 
-void TestSurfaceStore(u32 mask, u32 source_register, u32 count) {
+void TestSurfaceStore(uint32_t mask, uint32_t source_register, uint32_t count) {
     Translation t;
     t.translator.SUST(MakeInstruction(mask, source_register));
 
@@ -75,20 +75,20 @@ void TestSurfaceStore(u32 mask, u32 source_register, u32 count) {
     Require(color != nullptr);
     Require(color->GetOpcode() == IR::Opcode::CompositeConstructU32x4);
 
-    for (u32 component = 0; component < 4; ++component) {
+    for (uint32_t component = 0; component < 4; ++component) {
         const auto value = color->Arg(component);
         if (component < count) {
             Require(!value.IsImmediate());
             Require(value.Inst()->GetOpcode() == IR::Opcode::GetRegister);
-            Require(static_cast<u32>(value.Inst()->Arg(0).Reg()) == source_register + component);
+            Require(static_cast<uint32_t>(value.Inst()->Arg(0).Reg()) == source_register + component);
         } else {
             Require(value.IsImmediate() && value.U32() == 0);
         }
     }
 
-    u32 writes{};
-    u32 image_reads{};
-    u32 register_reads{};
+    uint32_t writes{};
+    uint32_t image_reads{};
+    uint32_t register_reads{};
     for (const auto& inst : t.block) {
         writes += inst.GetOpcode() == IR::Opcode::BoundImageWrite;
         image_reads += inst.GetOpcode() == IR::Opcode::BoundImageRead ||
@@ -101,7 +101,7 @@ void TestSurfaceStore(u32 mask, u32 source_register, u32 count) {
 }
 
 void TestUnsupportedMasks() {
-    for (u32 mask = 0; mask < 16; ++mask) {
+    for (uint32_t mask = 0; mask < 16; ++mask) {
         if (mask == 1 || mask == 3 || mask == 15) {
             continue;
         }
@@ -120,10 +120,10 @@ void TestUnsupportedMasks() {
 }
 
 void TestGenericAttributes() {
-    for (u32 index = 0; index < IR::NUM_GENERICS; ++index) {
-        for (u32 component = 0; component < 4; ++component) {
+    for (uint32_t index = 0; index < IR::NUM_GENERICS; ++index) {
+        for (uint32_t component = 0; component < 4; ++component) {
             const auto attribute = static_cast<IR::Attribute>(
-                static_cast<u32>(IR::Attribute::Generic0X) + index * 4 + component);
+                static_cast<uint32_t>(IR::Attribute::Generic0X) + index * 4 + component);
             Require(IR::IsGeneric(attribute));
             Require(IR::GenericAttributeIndex(attribute) == index);
             Require(IR::GenericAttributeElement(attribute) == component);

@@ -7,7 +7,7 @@
 #include <array>
 #include "common/bit_field.h"
 #include "yuzu_common/common_funcs.h"
-#include "yuzu_common/common_types.h"
+#include <cstdint>
 
 namespace Core {
 struct Asid {
@@ -17,13 +17,13 @@ struct Asid {
 
 namespace Service::Nvidia {
 
-constexpr u32 MaxSyncPoints = 192;
-constexpr u32 MaxNvEvents = 64;
-using DeviceFD = s32;
+constexpr uint32_t MaxSyncPoints = 192;
+constexpr uint32_t MaxNvEvents = 64;
+using DeviceFD = int32_t;
 
 constexpr DeviceFD INVALID_NVDRV_FD = -1;
 
-enum class NvResult : u32 {
+enum class NvResult : uint32_t {
     Success = 0x0,
     NotImplemented = 0x1,
     NotSupported = 0x2,
@@ -93,18 +93,18 @@ enum class EventState {
 
 union Ioctl {
     u32_le raw;
-    BitField<0, 8, u32> cmd;
-    BitField<8, 8, u32> group;
-    BitField<16, 14, u32> length;
-    BitField<30, 1, u32> is_in;
-    BitField<31, 1, u32> is_out;
+    BitField<0, 8, uint32_t> cmd;
+    BitField<8, 8, uint32_t> group;
+    BitField<16, 14, uint32_t> length;
+    BitField<30, 1, uint32_t> is_in;
+    BitField<31, 1, uint32_t> is_out;
 };
 
 } // namespace Service::Nvidia
 
 namespace Service::android {
 
-enum class BufferTransformFlags : u32 {
+enum class BufferTransformFlags : uint32_t {
     /// No transform flags are set
     Unset = 0x00,
     /// Flip source image horizontally (around the vertical axis)
@@ -120,7 +120,7 @@ enum class BufferTransformFlags : u32 {
 };
 DECLARE_ENUM_FLAG_OPERATORS(BufferTransformFlags);
 
-enum class PixelFormat : u32 {
+enum class PixelFormat : uint32_t {
     NoFormat = 0,
     Rgba8888 = 1,
     Rgbx8888 = 2,

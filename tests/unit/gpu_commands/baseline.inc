@@ -9,10 +9,10 @@ void BaselineDma::ProcessCommands(std::span<const CommandHeader> commands)
         if (dma_state.method_count)
         {
             // Data word of methods command
-            dma_state.dma_word_offset = static_cast<u32>(index * sizeof(u32));
+            dma_state.dma_word_offset = static_cast<uint32_t>(index * sizeof(uint32_t));
             if (dma_state.non_incrementing)
             {
-                const u32 max_write = static_cast<u32>(std::min<std::size_t>(index + dma_state.method_count, commands.size()) - index);
+                const uint32_t max_write = static_cast<uint32_t>(std::min<std::size_t>(index + dma_state.method_count, commands.size()) - index);
                 CallMultiMethod(&command_header.argument, max_write);
                 dma_state.method_count -= max_write;
                 dma_state.is_last_call = true;
@@ -85,7 +85,7 @@ void BaselineDma::ProcessCommands(std::span<const CommandHeader> commands)
             case SubmissionMode::Inline:
                 dma_state.method = command_header.method;
                 dma_state.subchannel = command_header.subchannel;
-                dma_state.dma_word_offset = static_cast<u64>(-static_cast<s64>(dma_state.dma_get)); // negate to set address as 0
+                dma_state.dma_word_offset = static_cast<uint64_t>(-static_cast<int64_t>(dma_state.dma_get)); // negate to set address as 0
                 dma_state.is_last_call = true;
                 CallMethod(command_header.arg_count);
                 dma_state.non_incrementing = true;
@@ -111,7 +111,7 @@ void BaselineDma::SetState(const CommandHeader & command_header)
     dma_state.method_count = command_header.method_count;
 }
 
-void BaselineDma::CallMethod(u32 argument) const
+void BaselineDma::CallMethod(uint32_t argument) const
 {
     if (dma_state.method < non_puller_methods)
     {
@@ -134,7 +134,7 @@ void BaselineDma::CallMethod(u32 argument) const
     }
 }
 
-void BaselineDma::CallMultiMethod(const u32 * base_start, u32 num_methods) const
+void BaselineDma::CallMultiMethod(const uint32_t * base_start, uint32_t num_methods) const
 {
     if (dma_state.method < non_puller_methods)
     {

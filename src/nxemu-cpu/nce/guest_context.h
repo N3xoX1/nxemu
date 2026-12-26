@@ -11,7 +11,8 @@
 #endif
 
 #include "nce/arm_nce_asm_definitions.h"
-#include "yuzu_common/common_types.h"
+#include "nce/vector_register.h"
+#include <cstdint>
 #include <nxemu-module-spec/cpu.h>
 
 namespace Core {
@@ -20,9 +21,9 @@ class ArmNce;
 
 // Host page size. The patch section is aligned to it, so it gets its own host pages.
 #if defined(__APPLE__)
-constexpr u64 NceHostPageSize = 0x4000;
+constexpr uint64_t NceHostPageSize = 0x4000;
 #else
-constexpr u64 NceHostPageSize = 0x1000;
+constexpr uint64_t NceHostPageSize = 0x1000;
 #endif
 
 #if defined(__APPLE__)
@@ -37,33 +38,33 @@ inline pthread_key_t ThreadParametersKey() {
     return key;
 }
 
-inline u32 ThreadParametersSlotOffset() {
-    return static_cast<u32>(ThreadParametersKey() * sizeof(void*));
+inline uint32_t ThreadParametersSlotOffset() {
+    return static_cast<uint32_t>(ThreadParametersKey() * sizeof(void*));
 }
 #endif
 
 struct HostContext {
-    alignas(16) std::array<u64, 12> host_saved_regs{};
-    alignas(16) std::array<u128, 8> host_saved_vregs{};
-    u64 host_sp{};
+    alignas(16) std::array<uint64_t, 12> host_saved_regs{};
+    alignas(16) std::array<VectorRegister, 8> host_saved_vregs{};
+    uint64_t host_sp{};
     void* host_tpidr_el0{};
-    u32 host_fpcr{};
-    u32 host_fpsr{};
+    uint32_t host_fpcr{};
+    uint32_t host_fpsr{};
 };
 
 struct GuestContext {
-    std::array<u64, 31> cpu_registers{};
-    u64 sp{};
-    u64 pc{};
-    u32 fpcr{};
-    u32 fpsr{};
-    std::array<u128, 32> vector_registers{};
-    u32 pstate{};
+    std::array<uint64_t, 31> cpu_registers{};
+    uint64_t sp{};
+    uint64_t pc{};
+    uint32_t fpcr{};
+    uint32_t fpsr{};
+    std::array<VectorRegister, 32> vector_registers{};
+    uint32_t pstate{};
     alignas(16) HostContext host_ctx{};
-    u64 tpidrro_el0{};
-    u64 tpidr_el0{};
-    std::atomic<u64> esr_el1{};
-    u32 svc{};
+    uint64_t tpidrro_el0{};
+    uint64_t tpidr_el0{};
+    std::atomic<uint64_t> esr_el1{};
+    uint32_t svc{};
     IMemory * memory{};
     ArmNce * parent{};
 };

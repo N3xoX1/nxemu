@@ -8,7 +8,7 @@
 #include <mutex>
 #include <vector>
 
-#include "yuzu_common/common_types.h"
+#include <cstdint>
 
 namespace Common {
 template <typename VaType, size_t AddressSpaceBits>

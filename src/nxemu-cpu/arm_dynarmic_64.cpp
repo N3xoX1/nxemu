@@ -16,7 +16,7 @@
 #include <atomic>
 #include <limits>
 #include "common/scope_exit.h"
-#include "yuzu_common/common_types.h"
+#include <cstdint>
 #include <yuzu_common/logging/log.h>
 #include "arm_dynarmic.h"
 #include "arm_dynarmic_64.h"
@@ -95,9 +95,9 @@ public:
     {
         RecompilerLog::Write(m_parent.m_coreIndex, m_process.IsApplication(), start_pc, block_log);
     }
-    std::optional<u32> MemoryReadCode(uint64_t vaddr) override
+    std::optional<uint32_t> MemoryReadCode(uint64_t vaddr) override
     {
-        if (!m_memory.IsValidVirtualAddressRange(vaddr, sizeof(u32)))
+        if (!m_memory.IsValidVirtualAddressRange(vaddr, sizeof(uint32_t)))
         {
             return std::nullopt;
         }
@@ -114,7 +114,7 @@ public:
             m_code_epoch = code_epoch;
         }
 
-        return m_cached_code_page[(vaddr & CODE_PAGE_MASK) / sizeof(u32)];
+        return m_cached_code_page[(vaddr & CODE_PAGE_MASK) / sizeof(uint32_t)];
     }
 
     void InstructionSynchronizationBarrierRaised() override
@@ -175,22 +175,22 @@ public:
         }
     }
 
-    bool MemoryWriteExclusive8(u64 vaddr, std::uint8_t value, std::uint8_t expected) override
+    bool MemoryWriteExclusive8(uint64_t vaddr, std::uint8_t value, std::uint8_t expected) override
     {
         const HostFloatMode float_mode(m_parent.m_host_mxcsr);
         return CheckMemoryAccess(vaddr, 1, CpuDebugWatchpointType::Write) && m_memory.WriteExclusive8(vaddr, value, expected);
     }
-    bool MemoryWriteExclusive16(u64 vaddr, std::uint16_t value, std::uint16_t expected) override
+    bool MemoryWriteExclusive16(uint64_t vaddr, std::uint16_t value, std::uint16_t expected) override
     {
         const HostFloatMode float_mode(m_parent.m_host_mxcsr);
         return CheckMemoryAccess(vaddr, 2, CpuDebugWatchpointType::Write) && m_memory.WriteExclusive16(vaddr, value, expected);
     }
-    bool MemoryWriteExclusive32(u64 vaddr, std::uint32_t value, std::uint32_t expected) override
+    bool MemoryWriteExclusive32(uint64_t vaddr, std::uint32_t value, std::uint32_t expected) override
     {
         const HostFloatMode float_mode(m_parent.m_host_mxcsr);
         return CheckMemoryAccess(vaddr, 4, CpuDebugWatchpointType::Write) && m_memory.WriteExclusive32(vaddr, value, expected);
     }
-    bool MemoryWriteExclusive64(u64 vaddr, std::uint64_t value, std::uint64_t expected) override
+    bool MemoryWriteExclusive64(uint64_t vaddr, std::uint64_t value, std::uint64_t expected) override
     {
         const HostFloatMode float_mode(m_parent.m_host_mxcsr);
         return CheckMemoryAccess(vaddr, 8, CpuDebugWatchpointType::Write) && m_memory.WriteExclusive64(vaddr, value, expected);
@@ -214,9 +214,9 @@ public:
         {
         case Dynarmic::A64::InstructionCacheOperation::InvalidateByVAToPoU:
         {
-            static constexpr u64 ICACHE_LINE_SIZE = 64;
+            static constexpr uint64_t ICACHE_LINE_SIZE = 64;
 
-            const u64 cache_line_start = value & ~(ICACHE_LINE_SIZE - 1);
+            const uint64_t cache_line_start = value & ~(ICACHE_LINE_SIZE - 1);
             m_parent.InvalidateCacheRange(cache_line_start, ICACHE_LINE_SIZE);
             break;
         }
@@ -352,7 +352,7 @@ public:
 
     static inline std::atomic<uint64_t> s_code_epoch{0};
 
-    std::array<u32, CODE_PAGE_SIZE / sizeof(u32)> m_cached_code_page{};
+    std::array<uint32_t, CODE_PAGE_SIZE / sizeof(uint32_t)> m_cached_code_page{};
     uint64_t m_last_code_page = INVALID_CODE_PAGE;
     uint64_t m_code_epoch = 0;
 
@@ -985,7 +985,7 @@ void ArmDynarmic64::RewindBreakpointInstruction()
     this->SetContext(m_breakpoint_context);
 }
 
-void ArmDynarmic64::SetTpidrroEl0(u64 value)
+void ArmDynarmic64::SetTpidrroEl0(uint64_t value)
 {
     m_cb->m_tpidrro_el0 = value;
 #if defined(_M_X64) || defined(__x86_64__)
@@ -1062,7 +1062,7 @@ void ArmDynarmic64::SetContext(const CpuThreadContext & ctx)
     Dynarmic::A64::Jit& j = *m_jit;
 
     // TODO: this is inconvenient
-    std::array<u64, 31> gpr;
+    std::array<uint64_t, 31> gpr;
 
     for (size_t i = 0; i < 29; i++)
     {

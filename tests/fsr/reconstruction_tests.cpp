@@ -18,7 +18,7 @@ namespace
 {
 constexpr std::array<float, 6> constants{0.2f, 0.799375f, 1.0f / 1600,
                                          1.0f / 900, 1.0f / 1280, 1.0f / 720};
-std::map<std::pair<u32, u32>, float> cbuf;
+std::map<std::pair<uint32_t, uint32_t>, float> cbuf;
 bool sampled_images_scaled{true};
 float Evaluate(IR::Value value, float x, float y, float down)
 {
@@ -52,13 +52,13 @@ float Evaluate(IR::Value value, float x, float y, float down)
     case IR::Opcode::FPTrunc32:
         return std::trunc(arg(0));
     case IR::Opcode::ConvertS32F32:
-        return float(static_cast<s32>(arg(0)));
+        return float(static_cast<int32_t>(arg(0)));
     case IR::Opcode::ConvertF32S32:
         return arg(0);
     case IR::Opcode::ConvertF32U32:
         return arg(0);
     case IR::Opcode::BitwiseAnd32:
-        return float(u32(arg(0)) & u32(arg(1)));
+        return float(uint32_t(arg(0)) & uint32_t(arg(1)));
     case IR::Opcode::IsTextureScaled:
         return sampled_images_scaled || inst.Arg(0).U32() != 9;
     case IR::Opcode::LogicalAnd:
@@ -78,7 +78,7 @@ void Near(float actual, float expected)
                                  std::to_string(expected));
     }
 }
-void Check(unsigned scenario, u32 bank_id, u32 base, float global_scale,
+void Check(unsigned scenario, uint32_t bank_id, uint32_t base, float global_scale,
            float draw_scale, bool disabled)
 {
     videoSettings.renderer_backend =
@@ -103,10 +103,10 @@ void Check(unsigned scenario, u32 bank_id, u32 base, float global_scale,
         ir.FPAdd(ir.FPMul(ir.ConvertSToF(32, 32, half_x), ir.Imm32(2.0f)),
                  ir.Imm32(1.0f))};
     cbuf.clear();
-    for (u32 i = 0; i < constants.size(); ++i)
+    for (uint32_t i = 0; i < constants.size(); ++i)
         cbuf[{bank_id, base + i * 4}] = constants[i];
     const IR::U32 bank = ir.Imm32(bank_id);
-    const auto cb = [&](u32 offset) {
+    const auto cb = [&](uint32_t offset) {
         return ir.GetFloatCbuf(bank, ir.Imm32(base + offset));
     };
     const IR::F32 u{
@@ -118,7 +118,7 @@ void Check(unsigned scenario, u32 bank_id, u32 base, float global_scale,
     const IR::U32 parity{ir.BitwiseAnd(integer_x, ir.Imm32(1U))};
     const auto condition = ir.IEqual(parity, ir.Imm32(0U));
     ir.ConditionRef(condition);
-    const auto sample = [&](IR::F32 sx, IR::F32 sy, u32 descriptor) -> IR::F32 {
+    const auto sample = [&](IR::F32 sx, IR::F32 sy, uint32_t descriptor) -> IR::F32 {
         IR::TextureInstInfo info{};
         info.type.Assign(Shader::TextureType::Color2D);
         info.descriptor_index.Assign(descriptor);
@@ -154,10 +154,10 @@ void Check(unsigned scenario, u32 bank_id, u32 base, float global_scale,
         throw std::runtime_error("Recognition regression");
     if (recognized)
     {
-        std::set<std::pair<u32, u32>> keys;
+        std::set<std::pair<uint32_t, uint32_t>> keys;
         for (auto * load : inferred.loads)
             keys.emplace(load->Arg(0).U32(), load->Arg(1).U32());
-        const std::set<std::pair<u32, u32>> expected{{bank_id, base + 8},
+        const std::set<std::pair<uint32_t, uint32_t>> expected{{bank_id, base + 8},
                                                      {bank_id, base + 12},
                                                      {bank_id, base + 16},
                                                      {bank_id, base + 20}};

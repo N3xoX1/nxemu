@@ -7,8 +7,8 @@
 #include "common/thread.h"
 #include "drivers/mouse.h"
 #include "input_settings.h"
-#include "yuzu_common/common_types.h"
 #include "yuzu_common/param_package.h"
+#include <cstdint>
 
 constexpr int MOUSE_UPDATE_INTERVAL_MS = 10;
 constexpr float MOUSE_DEFAULT_PANNING_SENSITIVITY = 0.0010f;
@@ -185,13 +185,13 @@ void MouseDriver::Move(int x, int y, int center_x, int center_y)
     }
 }
 
-void MouseDriver::MouseMove(f32 touch_x, f32 touch_y)
+void MouseDriver::MouseMove(float touch_x, float touch_y)
 {
     SetAxis(REAL_MOUSE_IDENTIFIER, MOUSE_AXIS_X, touch_x);
     SetAxis(REAL_MOUSE_IDENTIFIER, MOUSE_AXIS_Y, touch_y);
 }
 
-void MouseDriver::TouchMove(f32 touch_x, f32 touch_y)
+void MouseDriver::TouchMove(float touch_x, float touch_y)
 {
     SetAxis(MOUSE_TOUCH_IDENTIFIER, MOUSE_AXIS_X, touch_x);
     SetAxis(MOUSE_TOUCH_IDENTIFIER, MOUSE_AXIS_Y, touch_y);
@@ -211,7 +211,7 @@ void MouseDriver::PressMouseButton(HostMouseButton button)
     SetButton(REAL_MOUSE_IDENTIFIER, static_cast<int>(button), true);
 }
 
-void MouseDriver::PressTouchButton(f32 touch_x, f32 touch_y, HostMouseButton button)
+void MouseDriver::PressTouchButton(float touch_x, float touch_y, HostMouseButton button)
 {
     SetAxis(MOUSE_TOUCH_IDENTIFIER, MOUSE_AXIS_X, touch_x);
     SetAxis(MOUSE_TOUCH_IDENTIFIER, MOUSE_AXIS_Y, touch_y);
@@ -240,9 +240,9 @@ void MouseDriver::MouseWheelChange(int x, int y)
 {
     m_wheelPosition.x += x;
     m_wheelPosition.y += y;
-    m_lastMotionChange.z += static_cast<f32>(y);
-    SetAxis(MOUSE_IDENTIFIER, MOUSE_WHEEL_AXIS_X, static_cast<f32>(m_wheelPosition.x));
-    SetAxis(MOUSE_IDENTIFIER, MOUSE_WHEEL_AXIS_Y, static_cast<f32>(m_wheelPosition.y));
+    m_lastMotionChange.z += static_cast<float>(y);
+    SetAxis(MOUSE_IDENTIFIER, MOUSE_WHEEL_AXIS_X, static_cast<float>(m_wheelPosition.x));
+    SetAxis(MOUSE_IDENTIFIER, MOUSE_WHEEL_AXIS_Y, static_cast<float>(m_wheelPosition.y));
 }
 
 void MouseDriver::ReleaseAllButtons()

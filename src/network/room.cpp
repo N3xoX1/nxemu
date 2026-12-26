@@ -188,10 +188,10 @@ public:
      * <MessageID>ID_ROOM_INFORMATION
      * <String> room_name
      * <String> room_description
-     * <u32> member_slots: The max number of clients allowed in this room
+     * <uint32_t> member_slots: The max number of clients allowed in this room
      * <String> uid
-     * <u16> port
-     * <u32> num_members: the number of currently joined clients
+     * <uint16_t> port
+     * <uint32_t> num_members: the number of currently joined clients
      * This is followed by the following three values for each member:
      * <String> nickname of that member
      * <IPv4Address> fake_ip of that member
@@ -302,14 +302,14 @@ void Room::RoomImpl::HandleJoinRequest(const ENetEvent* event) {
     }
     Packet packet;
     packet.Append(event->packet->data, event->packet->dataLength);
-    packet.IgnoreBytes(sizeof(u8)); // Ignore the message type
+    packet.IgnoreBytes(sizeof(uint8_t)); // Ignore the message type
     std::string nickname;
     packet.Read(nickname);
 
     IPv4Address preferred_fake_ip;
     packet.Read(preferred_fake_ip);
 
-    u32 client_version;
+    uint32_t client_version;
     packet.Read(client_version);
 
     std::string pass;
@@ -406,7 +406,7 @@ void Room::RoomImpl::HandleModKickPacket(const ENetEvent* event) {
 
     Packet packet;
     packet.Append(event->packet->data, event->packet->dataLength);
-    packet.IgnoreBytes(sizeof(u8)); // Ignore the message type
+    packet.IgnoreBytes(sizeof(uint8_t)); // Ignore the message type
 
     std::string nickname;
     packet.Read(nickname);
@@ -448,7 +448,7 @@ void Room::RoomImpl::HandleModBanPacket(const ENetEvent* event) {
 
     Packet packet;
     packet.Append(event->packet->data, event->packet->dataLength);
-    packet.IgnoreBytes(sizeof(u8)); // Ignore the message type
+    packet.IgnoreBytes(sizeof(uint8_t)); // Ignore the message type
 
     std::string nickname;
     packet.Read(nickname);
@@ -509,7 +509,7 @@ void Room::RoomImpl::HandleModUnbanPacket(const ENetEvent* event) {
 
     Packet packet;
     packet.Append(event->packet->data, event->packet->dataLength);
-    packet.IgnoreBytes(sizeof(u8)); // Ignore the message type
+    packet.IgnoreBytes(sizeof(uint8_t)); // Ignore the message type
 
     std::string address;
     packet.Read(address);
@@ -589,7 +589,7 @@ bool Room::RoomImpl::HasModPermission(const ENetPeer* client) const {
 
 void Room::RoomImpl::SendNameCollision(ENetPeer* client) {
     Packet packet;
-    packet.Write(static_cast<u8>(IdNameCollision));
+    packet.Write(static_cast<uint8_t>(IdNameCollision));
 
     ENetPacket* enet_packet =
         enet_packet_create(packet.GetData(), packet.GetDataSize(), ENET_PACKET_FLAG_RELIABLE);
@@ -599,7 +599,7 @@ void Room::RoomImpl::SendNameCollision(ENetPeer* client) {
 
 void Room::RoomImpl::SendIPCollision(ENetPeer* client) {
     Packet packet;
-    packet.Write(static_cast<u8>(IdIpCollision));
+    packet.Write(static_cast<uint8_t>(IdIpCollision));
 
     ENetPacket* enet_packet =
         enet_packet_create(packet.GetData(), packet.GetDataSize(), ENET_PACKET_FLAG_RELIABLE);
@@ -609,7 +609,7 @@ void Room::RoomImpl::SendIPCollision(ENetPeer* client) {
 
 void Room::RoomImpl::SendWrongPassword(ENetPeer* client) {
     Packet packet;
-    packet.Write(static_cast<u8>(IdWrongPassword));
+    packet.Write(static_cast<uint8_t>(IdWrongPassword));
 
     ENetPacket* enet_packet =
         enet_packet_create(packet.GetData(), packet.GetDataSize(), ENET_PACKET_FLAG_RELIABLE);
@@ -619,7 +619,7 @@ void Room::RoomImpl::SendWrongPassword(ENetPeer* client) {
 
 void Room::RoomImpl::SendRoomIsFull(ENetPeer* client) {
     Packet packet;
-    packet.Write(static_cast<u8>(IdRoomIsFull));
+    packet.Write(static_cast<uint8_t>(IdRoomIsFull));
 
     ENetPacket* enet_packet =
         enet_packet_create(packet.GetData(), packet.GetDataSize(), ENET_PACKET_FLAG_RELIABLE);
@@ -629,7 +629,7 @@ void Room::RoomImpl::SendRoomIsFull(ENetPeer* client) {
 
 void Room::RoomImpl::SendVersionMismatch(ENetPeer* client) {
     Packet packet;
-    packet.Write(static_cast<u8>(IdVersionMismatch));
+    packet.Write(static_cast<uint8_t>(IdVersionMismatch));
     packet.Write(network_version);
 
     ENetPacket* enet_packet =
@@ -640,7 +640,7 @@ void Room::RoomImpl::SendVersionMismatch(ENetPeer* client) {
 
 void Room::RoomImpl::SendJoinSuccess(ENetPeer* client, IPv4Address fake_ip) {
     Packet packet;
-    packet.Write(static_cast<u8>(IdJoinSuccess));
+    packet.Write(static_cast<uint8_t>(IdJoinSuccess));
     packet.Write(fake_ip);
     ENetPacket* enet_packet =
         enet_packet_create(packet.GetData(), packet.GetDataSize(), ENET_PACKET_FLAG_RELIABLE);
@@ -650,7 +650,7 @@ void Room::RoomImpl::SendJoinSuccess(ENetPeer* client, IPv4Address fake_ip) {
 
 void Room::RoomImpl::SendJoinSuccessAsMod(ENetPeer* client, IPv4Address fake_ip) {
     Packet packet;
-    packet.Write(static_cast<u8>(IdJoinSuccessAsMod));
+    packet.Write(static_cast<uint8_t>(IdJoinSuccessAsMod));
     packet.Write(fake_ip);
     ENetPacket* enet_packet =
         enet_packet_create(packet.GetData(), packet.GetDataSize(), ENET_PACKET_FLAG_RELIABLE);
@@ -660,7 +660,7 @@ void Room::RoomImpl::SendJoinSuccessAsMod(ENetPeer* client, IPv4Address fake_ip)
 
 void Room::RoomImpl::SendUserKicked(ENetPeer* client) {
     Packet packet;
-    packet.Write(static_cast<u8>(IdHostKicked));
+    packet.Write(static_cast<uint8_t>(IdHostKicked));
 
     ENetPacket* enet_packet =
         enet_packet_create(packet.GetData(), packet.GetDataSize(), ENET_PACKET_FLAG_RELIABLE);
@@ -670,7 +670,7 @@ void Room::RoomImpl::SendUserKicked(ENetPeer* client) {
 
 void Room::RoomImpl::SendUserBanned(ENetPeer* client) {
     Packet packet;
-    packet.Write(static_cast<u8>(IdHostBanned));
+    packet.Write(static_cast<uint8_t>(IdHostBanned));
 
     ENetPacket* enet_packet =
         enet_packet_create(packet.GetData(), packet.GetDataSize(), ENET_PACKET_FLAG_RELIABLE);
@@ -680,7 +680,7 @@ void Room::RoomImpl::SendUserBanned(ENetPeer* client) {
 
 void Room::RoomImpl::SendModPermissionDenied(ENetPeer* client) {
     Packet packet;
-    packet.Write(static_cast<u8>(IdModPermissionDenied));
+    packet.Write(static_cast<uint8_t>(IdModPermissionDenied));
 
     ENetPacket* enet_packet =
         enet_packet_create(packet.GetData(), packet.GetDataSize(), ENET_PACKET_FLAG_RELIABLE);
@@ -690,7 +690,7 @@ void Room::RoomImpl::SendModPermissionDenied(ENetPeer* client) {
 
 void Room::RoomImpl::SendModNoSuchUser(ENetPeer* client) {
     Packet packet;
-    packet.Write(static_cast<u8>(IdModNoSuchUser));
+    packet.Write(static_cast<uint8_t>(IdModNoSuchUser));
 
     ENetPacket* enet_packet =
         enet_packet_create(packet.GetData(), packet.GetDataSize(), ENET_PACKET_FLAG_RELIABLE);
@@ -700,7 +700,7 @@ void Room::RoomImpl::SendModNoSuchUser(ENetPeer* client) {
 
 void Room::RoomImpl::SendModBanListResponse(ENetPeer* client) {
     Packet packet;
-    packet.Write(static_cast<u8>(IdModBanListResponse));
+    packet.Write(static_cast<uint8_t>(IdModBanListResponse));
     {
         std::lock_guard lock(ban_list_mutex);
         packet.Write(username_ban_list);
@@ -715,7 +715,7 @@ void Room::RoomImpl::SendModBanListResponse(ENetPeer* client) {
 
 void Room::RoomImpl::SendCloseMessage() {
     Packet packet;
-    packet.Write(static_cast<u8>(IdCloseRoom));
+    packet.Write(static_cast<uint8_t>(IdCloseRoom));
     std::lock_guard lock(member_mutex);
     if (!members.empty()) {
         ENetPacket* enet_packet =
@@ -733,8 +733,8 @@ void Room::RoomImpl::SendCloseMessage() {
 void Room::RoomImpl::SendStatusMessage(StatusMessageTypes type, const std::string& nickname,
                                        const std::string& username, const std::string& ip) {
     Packet packet;
-    packet.Write(static_cast<u8>(IdStatusMessage));
-    packet.Write(static_cast<u8>(type));
+    packet.Write(static_cast<uint8_t>(IdStatusMessage));
+    packet.Write(static_cast<uint8_t>(type));
     packet.Write(nickname);
     packet.Write(username);
     std::lock_guard lock(member_mutex);
@@ -771,7 +771,7 @@ void Room::RoomImpl::SendStatusMessage(StatusMessageTypes type, const std::strin
 
 void Room::RoomImpl::BroadcastRoomInformation() {
     Packet packet;
-    packet.Write(static_cast<u8>(IdRoomInformation));
+    packet.Write(static_cast<uint8_t>(IdRoomInformation));
     packet.Write(room_information.name);
     packet.Write(room_information.description);
     packet.Write(room_information.member_slots);
@@ -779,7 +779,7 @@ void Room::RoomImpl::BroadcastRoomInformation() {
     packet.Write(room_information.preferred_game.name);
     packet.Write(room_information.host_username);
 
-    packet.Write(static_cast<u32>(members.size()));
+    packet.Write(static_cast<uint32_t>(members.size()));
     {
         std::lock_guard lock(member_mutex);
         for (const auto& member : members) {
@@ -805,7 +805,7 @@ IPv4Address Room::RoomImpl::GenerateFakeIPAddress() {
     std::uniform_int_distribution<> dis(0x01, 0xFE); // Random byte between 1 and 0xFE
     do {
         for (std::size_t i = 2; i < result_ip.size(); ++i) {
-            result_ip[i] = static_cast<u8>(dis(random_gen));
+            result_ip[i] = static_cast<uint8_t>(dis(random_gen));
         }
     } while (!IsValidFakeIPAddress(result_ip));
 
@@ -815,18 +815,18 @@ IPv4Address Room::RoomImpl::GenerateFakeIPAddress() {
 void Room::RoomImpl::HandleProxyPacket(const ENetEvent* event) {
     Packet in_packet;
     in_packet.Append(event->packet->data, event->packet->dataLength);
-    in_packet.IgnoreBytes(sizeof(u8)); // Message type
+    in_packet.IgnoreBytes(sizeof(uint8_t)); // Message type
 
-    in_packet.IgnoreBytes(sizeof(u8));          // Domain
+    in_packet.IgnoreBytes(sizeof(uint8_t));          // Domain
     in_packet.IgnoreBytes(sizeof(IPv4Address)); // IP
-    in_packet.IgnoreBytes(sizeof(u16));         // Port
+    in_packet.IgnoreBytes(sizeof(uint16_t));         // Port
 
-    in_packet.IgnoreBytes(sizeof(u8)); // Domain
+    in_packet.IgnoreBytes(sizeof(uint8_t)); // Domain
     IPv4Address remote_ip;
     in_packet.Read(remote_ip);          // IP
-    in_packet.IgnoreBytes(sizeof(u16)); // Port
+    in_packet.IgnoreBytes(sizeof(uint16_t)); // Port
 
-    in_packet.IgnoreBytes(sizeof(u8)); // Protocol
+    in_packet.IgnoreBytes(sizeof(uint8_t)); // Protocol
 
     bool broadcast;
     in_packet.Read(broadcast); // Broadcast
@@ -874,9 +874,9 @@ void Room::RoomImpl::HandleLdnPacket(const ENetEvent* event) {
     Packet in_packet;
     in_packet.Append(event->packet->data, event->packet->dataLength);
 
-    in_packet.IgnoreBytes(sizeof(u8)); // Message type
+    in_packet.IgnoreBytes(sizeof(uint8_t)); // Message type
 
-    in_packet.IgnoreBytes(sizeof(u8));          // LAN packet type
+    in_packet.IgnoreBytes(sizeof(uint8_t));          // LAN packet type
     in_packet.IgnoreBytes(sizeof(IPv4Address)); // Local IP
 
     IPv4Address remote_ip;
@@ -928,7 +928,7 @@ void Room::RoomImpl::HandleChatPacket(const ENetEvent* event) {
     Packet in_packet;
     in_packet.Append(event->packet->data, event->packet->dataLength);
 
-    in_packet.IgnoreBytes(sizeof(u8)); // Ignore the message type
+    in_packet.IgnoreBytes(sizeof(uint8_t)); // Ignore the message type
     std::string message;
     in_packet.Read(message);
     auto CompareNetworkAddress = [event](const Member member) -> bool {
@@ -942,10 +942,10 @@ void Room::RoomImpl::HandleChatPacket(const ENetEvent* event) {
     }
 
     // Limit the size of chat messages to MaxMessageSize
-    message.resize(std::min(static_cast<u32>(message.size()), MaxMessageSize));
+    message.resize(std::min(static_cast<uint32_t>(message.size()), MaxMessageSize));
 
     Packet out_packet;
-    out_packet.Write(static_cast<u8>(IdChatMessage));
+    out_packet.Write(static_cast<uint8_t>(IdChatMessage));
     out_packet.Write(sending_member->nickname);
     out_packet.Write(sending_member->user_data.username);
     out_packet.Write(message);
@@ -978,7 +978,7 @@ void Room::RoomImpl::HandleGameInfoPacket(const ENetEvent* event) {
     Packet in_packet;
     in_packet.Append(event->packet->data, event->packet->dataLength);
 
-    in_packet.IgnoreBytes(sizeof(u8)); // Ignore the message type
+    in_packet.IgnoreBytes(sizeof(uint8_t)); // Ignore the message type
     GameInfo game_info;
     in_packet.Read(game_info.name);
     in_packet.Read(game_info.id);
@@ -1043,8 +1043,8 @@ Room::Room() : room_impl{std::make_unique<RoomImpl>()} {}
 Room::~Room() = default;
 
 bool Room::Create(const std::string& name, const std::string& description,
-                  const std::string& server_address, u16 server_port, const std::string& password,
-                  const u32 max_connections, const std::string& host_username,
+                  const std::string& server_address, uint16_t server_port, const std::string& password,
+                  const uint32_t max_connections, const std::string& host_username,
                   const GameInfo preferred_game,
                   std::unique_ptr<VerifyUser::Backend> verify_backend,
                   const Room::BanList& ban_list, bool enable_yuzu_mods) {

@@ -30,17 +30,17 @@ void Check(bool value, const char * message)
     }
 }
 
-void Put32(std::vector<u8> & bytes, size_t offset, uint32_t value)
+void Put32(std::vector<uint8_t> & bytes, size_t offset, uint32_t value)
 {
     std::memcpy(bytes.data() + offset, &value, sizeof(value));
 }
 
-std::vector<u8> MinimalNpdm(uint32_t acid_magic)
+std::vector<uint8_t> MinimalNpdm(uint32_t acid_magic)
 {
     const uint32_t signature_growth = acid_magic - Rsa2048AcidMagic;
     const uint32_t fac_offset = AcidHeaderSize + signature_growth;
     const uint32_t acid_size = fac_offset + FileAccessControlSize;
-    std::vector<u8> bytes(AcidOffset + acid_size);
+    std::vector<uint8_t> bytes(AcidOffset + acid_size);
     std::memcpy(bytes.data(), "META", 4);
     Put32(bytes, 0x70, AciOffset);
     Put32(bytes, 0x74, AciSize);

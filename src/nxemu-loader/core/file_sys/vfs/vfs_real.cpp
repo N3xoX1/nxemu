@@ -351,9 +351,9 @@ bool RealVfsFile::IsReadable() const {
     return ((uint32_t)perms & (uint32_t)VirtualFileOpenMode::Read) != 0;
 }
 
-std::size_t RealVfsFile::Read(u8* data, std::size_t length, std::size_t offset) const {
+std::size_t RealVfsFile::Read(uint8_t* data, std::size_t length, std::size_t offset) const {
     std::unique_lock<std::mutex> lk = base.RefreshReference(path, perms, *reference);
-    if (!reference->file || !reference->file->Seek(static_cast<s64>(offset))) {
+    if (!reference->file || !reference->file->Seek(static_cast<int64_t>(offset))) {
         return 0;
     }
     const size_t bytes = reference->file->ReadSpan(std::span{data, length});
@@ -361,10 +361,10 @@ std::size_t RealVfsFile::Read(u8* data, std::size_t length, std::size_t offset) 
     return bytes;
 }
 
-std::size_t RealVfsFile::Write(const u8* data, std::size_t length, std::size_t offset) {
+std::size_t RealVfsFile::Write(const uint8_t* data, std::size_t length, std::size_t offset) {
     size.reset();
     std::unique_lock<std::mutex> lk = base.RefreshReference(path, perms, *reference);
-    if (!reference->file || !reference->file->Seek(static_cast<s64>(offset))) {
+    if (!reference->file || !reference->file->Seek(static_cast<int64_t>(offset))) {
         return 0;
     }
     return reference->file->WriteSpan(std::span{data, length});

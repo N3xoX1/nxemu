@@ -14,8 +14,8 @@
 #include "motion_input.h"
 #include "switch_hid_types.h"
 #include "yuzu_common/common_funcs.h"
-#include "yuzu_common/common_types.h"
 #include "yuzu_common/param_package.h"
+#include <cstdint>
 #include <nxemu-module-spec/input.h>
 
 // The host side of one emulated controller: player settings, mapped devices and the state they produce.
@@ -153,7 +153,7 @@ private:
     const bool m_hasVirtualDevices;
 
     bool m_isInitialized{false};
-    f32 m_motionSensitivity{MotionInput::AT_REST_THRESHOLD_STANDARD};
+    float m_motionSensitivity{MotionInput::AT_REST_THRESHOLD_STANDARD};
     std::array<SwitchHid_VibrationValue, 2> m_lastVibrationValue{SWITCHHID_DEFAULT_VIBRATION_VALUE, SWITCHHID_DEFAULT_VIBRATION_VALUE};
     std::array<std::chrono::steady_clock::time_point, 2> m_lastVibrationTimepoint{};
 

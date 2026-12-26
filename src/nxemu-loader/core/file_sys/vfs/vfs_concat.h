@@ -4,6 +4,7 @@
 #pragma once
 
 #include <compare>
+#include <cstdint>
 #include <map>
 #include <memory>
 #include "core/file_sys/vfs/vfs.h"
@@ -36,7 +37,7 @@ public:
 
     /// Convenience function that turns a map of offsets to files into a concatenated file, filling
     /// gaps with a given filler byte.
-    static VirtualFile MakeConcatenatedFile(u8 filler_byte, std::string&& name,
+    static VirtualFile MakeConcatenatedFile(uint8_t filler_byte, std::string&& name,
                                             std::vector<std::pair<uint64_t, VirtualFile>>&& files);
 
     std::string GetName() const override;
@@ -45,8 +46,8 @@ public:
     VirtualDir GetContainingDirectory() const override;
     bool IsWritable() const override;
     bool IsReadable() const override;
-    std::size_t Read(u8* data, std::size_t length, std::size_t offset) const override;
-    std::size_t Write(const u8* data, std::size_t length, std::size_t offset) override;
+    std::size_t Read(uint8_t* data, std::size_t length, std::size_t offset) const override;
+    std::size_t Write(const uint8_t* data, std::size_t length, std::size_t offset) override;
     bool Rename(std::string_view new_name) override;
 
 private:

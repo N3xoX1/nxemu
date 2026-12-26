@@ -2,13 +2,13 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 
 #include "common/uint128.h"
-#include "yuzu_common/common_types.h"
+#include <cstdint>
 #include "yuzu_common/x64/native_clock.h"
 #include "common/x64/rdtsc.h"
 
 namespace Common::X64 {
 
-NativeClock::NativeClock(u64 rdtsc_frequency_)
+NativeClock::NativeClock(uint64_t rdtsc_frequency_)
     : rdtsc_frequency{rdtsc_frequency_}, ns_rdtsc_factor{GetFixedPoint64Factor(NsRatio::den,
                                                                                rdtsc_frequency)},
       us_rdtsc_factor{GetFixedPoint64Factor(UsRatio::den, rdtsc_frequency)},
@@ -28,16 +28,16 @@ std::chrono::milliseconds NativeClock::GetTimeMS() const {
     return std::chrono::milliseconds{MultiplyHigh(GetUptime(), ms_rdtsc_factor)};
 }
 
-s64 NativeClock::GetCNTPCT() const {
+int64_t NativeClock::GetCNTPCT() const {
     return MultiplyHigh(GetUptime(), cntpct_rdtsc_factor);
 }
 
-s64 NativeClock::GetGPUTick() const {
+int64_t NativeClock::GetGPUTick() const {
     return MultiplyHigh(GetUptime(), gputick_rdtsc_factor);
 }
 
-s64 NativeClock::GetUptime() const {
-    return static_cast<s64>(OrderedRDTSC());
+int64_t NativeClock::GetUptime() const {
+    return static_cast<int64_t>(OrderedRDTSC());
 }
 
 bool NativeClock::IsNative() const {

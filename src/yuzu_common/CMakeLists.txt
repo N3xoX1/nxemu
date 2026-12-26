@@ -2,7 +2,6 @@ add_library(yuzu_common STATIC
     address_space.cpp
     assert_format.h
     common_funcs.h
-    common_types.h
     crash_dump.cpp
     crash_dump.h
     fs/file.cpp

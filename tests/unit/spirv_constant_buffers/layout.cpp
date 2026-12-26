@@ -10,7 +10,7 @@
 #include "yuzu_shader_recompiler/backend/spirv/spirv_emit_context.h"
 
 // Inspect the production SPIR-V declarations, not a duplicate sizing formula.
-static std::map<std::string, u32> Layout(bool molten, u32 used_size, bool global = false) {
+static std::map<std::string, uint32_t> Layout(bool molten, uint32_t used_size, bool global = false) {
     Shader::Profile profile{};
     profile.disable_uniform_buffer_descriptor_aliasing = molten;
     Shader::RuntimeInfo runtime{};
@@ -24,8 +24,8 @@ static std::map<std::string, u32> Layout(bool molten, u32 used_size, bool global
     Shader::Backend::Bindings bindings{};
     Shader::Backend::SPIRV::EmitContext context(profile, runtime, program, bindings);
     auto words = context.Assemble();
-    std::map<u32, std::string> names;
-    std::map<u32, u32> variables, pointers, structs, lengths, constants;
+    std::map<uint32_t, std::string> names;
+    std::map<uint32_t, uint32_t> variables, pointers, structs, lengths, constants;
     for (size_t i = 5; i < words.size();) {
         const auto count = words[i] >> 16;
         assert(count != 0 && i + count <= words.size());
@@ -42,7 +42,7 @@ static std::map<std::string, u32> Layout(bool molten, u32 used_size, bool global
         }
         i += count;
     }
-    std::map<std::string, u32> result;
+    std::map<std::string, uint32_t> result;
     for (auto [id, type] : variables) {
         if (names[id] == "c0" || names[id] == "c3") {
             // MoltenVK uses a canonical uvec4 view: each element is 16 bytes.
@@ -78,11 +78,11 @@ static void GlobalMemoryLoads(bool aliasing, bool molten,
     Shader::Backend::Bindings bindings{};
     Shader::Backend::SPIRV::EmitContext context(profile, runtime, program, bindings);
     const auto words = context.Assemble();
-    std::map<u32, unsigned> loads;
-    std::map<u32, u32> function_controls;
-    std::map<u32, u32> address_types;
+    std::map<uint32_t, unsigned> loads;
+    std::map<uint32_t, uint32_t> function_controls;
+    std::map<uint32_t, uint32_t> address_types;
     bool declares_int64 = false;
-    u32 function = 0;
+    uint32_t function = 0;
     for (size_t i = 5; i < words.size();) {
         const auto count = words[i] >> 16;
         assert(count != 0 && i + count <= words.size());
@@ -94,7 +94,7 @@ static void GlobalMemoryLoads(bool aliasing, bool molten,
         if (op == spv::Op::OpFunctionParameter && !address_types.contains(function)) {
             address_types[function] = words[i + 1];
         }
-        if (op == spv::Op::OpCapability && words[i + 1] == u32(spv::Capability::Int64)) {
+        if (op == spv::Op::OpCapability && words[i + 1] == uint32_t(spv::Capability::Int64)) {
             declares_int64 = true;
         }
         if (op == spv::Op::OpTypeInt && words[i + 2] == 64) declares_int64 = true;
@@ -118,7 +118,7 @@ static void GlobalMemoryLoads(bool aliasing, bool molten,
     for (const auto function : {context.load_global_func_u32, context.load_global_func_u32x2,
                                 context.load_global_func_u32x4, context.write_global_func_u32,
                                 context.write_global_func_u32x2, context.write_global_func_u32x4}) {
-        assert(function_controls.at(function.value) == static_cast<u32>(
+        assert(function_controls.at(function.value) == static_cast<uint32_t>(
             dont_inline ? spv::FunctionControlMask::DontInline : spv::FunctionControlMask::MaskNone));
     }
 }
@@ -137,9 +137,9 @@ static void PushConstantLayout() {
             Shader::Backend::Bindings bindings{};
             EmitContext context(profile, {}, program, bindings);
             const auto words = context.Assemble();
-            using Member = std::pair<u32, u32>;
+            using Member = std::pair<uint32_t, uint32_t>;
             std::map<Member, std::string> names;
-            std::map<Member, u32> offsets;
+            std::map<Member, uint32_t> offsets;
             unsigned push_variables{};
             for (size_t i = 5; i < words.size();) {
                 const auto count = words[i] >> 16;
@@ -147,24 +147,24 @@ static void PushConstantLayout() {
                 const auto* args = words.data() + i + 1;
                 if (op == spv::Op::OpMemberName)
                     names[{args[0], args[1]}] = reinterpret_cast<const char*>(args + 2);
-                if (op == spv::Op::OpMemberDecorate && args[2] == u32(spv::Decoration::Offset))
+                if (op == spv::Op::OpMemberDecorate && args[2] == uint32_t(spv::Decoration::Offset))
                     offsets[{args[0], args[1]}] = args[3];
-                if (op == spv::Op::OpVariable && args[2] == u32(spv::StorageClass::PushConstant))
+                if (op == spv::Op::OpVariable && args[2] == uint32_t(spv::StorageClass::PushConstant))
                     ++push_variables;
                 assert(count != 0);
                 i += count;
             }
             assert(push_variables == 1); // Vulkan allows one push-constant block per entry point.
-            std::map<std::string, u32> named_offsets;
+            std::map<std::string, uint32_t> named_offsets;
             for (const auto& [member, name] : names) named_offsets[name] = offsets.at(member);
             assert(named_offsets.at("render_area") == RENDERAREA_LAYOUT_OFFSET);
             if (scaling) {
                 assert(named_offsets.at("rescaling_textures") == RESCALING_LAYOUT_WORDS_OFFSET);
                 assert(named_offsets.at("render_area") >= sizeof(RescalingLayout));
             }
-            for (u32 factor : {1U, 2U, 3U}) {
-                std::array<u32, NUM_TEXTURE_AND_IMAGE_SCALING_WORDS> masks{};
-                for (size_t i = 0; i < masks.size(); ++i) masks[i] = factor == 1 ? 0 : 0xabcdef01U + u32(i);
+            for (uint32_t factor : {1U, 2U, 3U}) {
+                std::array<uint32_t, NUM_TEXTURE_AND_IMAGE_SCALING_WORDS> masks{};
+                for (size_t i = 0; i < masks.size(); ++i) masks[i] = factor == 1 ? 0 : 0xabcdef01U + uint32_t(i);
                 const std::array<float, 4> area{128, 192, 0, 0};
                 auto data = MakeGraphicsPushConstants(masks, 1.f / factor, 0xdeadbeefU, area);
                 const auto* bytes = reinterpret_cast<const unsigned char*>(&data);
@@ -205,8 +205,8 @@ static void ReadOnlyGlobalMemory() {
     Shader::Backend::Bindings bindings{};
     Shader::Backend::SPIRV::EmitContext context(profile, runtime, program, bindings);
     const auto words = context.Assemble();
-    std::map<u32, unsigned> stores;
-    u32 function = 0;
+    std::map<uint32_t, unsigned> stores;
+    uint32_t function = 0;
     for (size_t i = 5; i < words.size();) {
         const auto count = words[i] >> 16;
         assert(count != 0 && i + count <= words.size());

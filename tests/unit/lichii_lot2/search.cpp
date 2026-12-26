@@ -93,7 +93,7 @@ void Test() {
         }
     }
     // A cyclic Phi must visit the root once, rather than enqueueing it again.
-    auto phi = std::make_unique<IR::Inst>(IR::Opcode::Phi, static_cast<u32>(IR::Type::U32));
+    std::unique_ptr<IR::Inst> phi = std::make_unique<IR::Inst>(IR::Opcode::Phi, static_cast<uint32_t>(IR::Type::U32));
     phi->AddPhiOperand(nullptr, IR::Value{phi.get()});
     phi->AddPhiOperand(nullptr, left);
     unsigned visits{};

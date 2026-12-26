@@ -10,7 +10,7 @@
 namespace ContainerFixture {
 using Files = std::vector<std::pair<std::string, std::string>>;
 inline void Put(std::string& bytes, size_t offset, uint64_t value, size_t length) {
-    for (size_t i = 0; i < length; ++i) bytes.at(offset + i) = static_cast<char>(value >> (8 * i));
+    for (size_t i = 0; i < length; ++i) bytes.at(offset + i) = static_cast<char>(i < 8 ? value >> (8 * i) : 0);
 }
 inline std::string Partition(const Files& files, bool hfs = false) {
     std::string names, payload;

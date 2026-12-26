@@ -10,6 +10,7 @@
 
 #include "joycon/common_protocol.h"
 #include "joycon/joycon_types.h"
+#include <cstdint>
 
 class Joycon_GenericProtocol final : private JoyconCommonProtocol
 {
@@ -35,13 +36,13 @@ public:
 
     InputDriverResult SetImuConfig(Joycon_GyroSensitivity gsen, Joycon_GyroPerformance gfrec, Joycon_AccelerometerSensitivity asen, Joycon_AccelerometerPerformance afrec);
 
-    InputDriverResult GetBattery(u32 & battery_level);
+    InputDriverResult GetBattery(uint32_t & battery_level);
 
     InputDriverResult GetColor(Joycon_Color & color);
 
     InputDriverResult GetSerialNumber(Joycon_SerialNumber & serial_number);
 
-    InputDriverResult GetTemperature(u32 & temperature);
+    InputDriverResult GetTemperature(uint32_t & temperature);
 
     InputDriverResult GetVersionNumber(Joycon_FirmwareVersion & version);
 
@@ -49,7 +50,7 @@ public:
 
     InputDriverResult SetLedBusy();
 
-    InputDriverResult SetLedPattern(u8 leds);
+    InputDriverResult SetLedPattern(uint8_t leds);
 
-    InputDriverResult SetLedBlinkPattern(u8 leds);
+    InputDriverResult SetLedBlinkPattern(uint8_t leds);
 };

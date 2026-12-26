@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 
 #include "common/steady_clock.h"
-#include "yuzu_common/common_types.h"
+#include <cstdint>
 #include "yuzu_common/wall_clock.h"
 
 #if defined(_M_X64) || defined(ARCHITECTURE_x86_64)
@@ -36,15 +36,15 @@ public:
             std::chrono::steady_clock::now().time_since_epoch());
     }
 
-    s64 GetCNTPCT() const override {
+    int64_t GetCNTPCT() const override {
         return GetUptime() * NsToCNTPCTRatio::num / NsToCNTPCTRatio::den;
     }
 
-    s64 GetGPUTick() const override {
+    int64_t GetGPUTick() const override {
         return GetUptime() * NsToGPUTickRatio::num / NsToGPUTickRatio::den;
     }
 
-    s64 GetUptime() const override {
+    int64_t GetUptime() const override {
         return std::chrono::duration_cast<std::chrono::nanoseconds>(
                    std::chrono::steady_clock::now().time_since_epoch())
             .count();

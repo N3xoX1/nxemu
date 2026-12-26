@@ -7,7 +7,7 @@
 #include <string>
 #include <vector>
 
-#include "yuzu_common/common_types.h"
+#include <cstdint>
 #include <nxemu-module-spec/system_loader.h>
 
 namespace FileSys {

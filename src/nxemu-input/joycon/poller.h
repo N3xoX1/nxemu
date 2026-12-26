@@ -8,6 +8,7 @@
 
 #pragma once
 
+#include <cstdint>
 #include <functional>
 #include <span>
 
@@ -20,16 +21,16 @@ public:
 
     void SetCallbacks(const JoyconCallbacks & callbacks_);
 
-    void ReadPassiveMode(std::span<u8> buffer);
+    void ReadPassiveMode(std::span<uint8_t> buffer);
 
-    void ReadActiveMode(std::span<u8> buffer, const Joycon_MotionStatus & motion_status, const Joycon_RingStatus & ring_status);
+    void ReadActiveMode(std::span<uint8_t> buffer, const Joycon_MotionStatus & motion_status, const Joycon_RingStatus & ring_status);
 
-    void ReadNfcIRMode(std::span<u8> buffer, const Joycon_MotionStatus & motion_status);
+    void ReadNfcIRMode(std::span<uint8_t> buffer, const Joycon_MotionStatus & motion_status);
 
     void UpdateColor(const Joycon_Color & color);
-    void UpdateRing(s16 value, const Joycon_RingStatus & ring_status);
+    void UpdateRing(int16_t value, const Joycon_RingStatus & ring_status);
     void UpdateAmiibo(const Joycon_TagInfo & tag_info);
-    void UpdateCamera(const std::vector<u8> & camera_data, Joycon_IrsResolution format);
+    void UpdateCamera(const std::vector<uint8_t> & camera_data, Joycon_IrsResolution format);
 
 private:
     void UpdateActiveLeftPadInput(const Joycon_InputReportActive & input, const Joycon_MotionStatus & motion_status);
@@ -40,15 +41,15 @@ private:
     void UpdatePassiveRightPadInput(const Joycon_InputReportPassive & buffer);
     void UpdatePassiveProPadInput(const Joycon_InputReportPassive & buffer);
 
-    f32 GetAxisValue(u16 raw_value, Joycon_StickAxisCalibration calibration) const;
+    float GetAxisValue(uint16_t raw_value, Joycon_StickAxisCalibration calibration) const;
 
-    std::pair<f32, f32> GetPassiveAxisValue(Joycon_PassivePadStick raw_value) const;
+    std::pair<float, float> GetPassiveAxisValue(Joycon_PassivePadStick raw_value) const;
 
-    f32 GetAccelerometerValue(s16 raw, const Joycon_MotionSensorCalibration & cal, Joycon_AccelerometerSensitivity sensitivity) const;
+    float GetAccelerometerValue(int16_t raw, const Joycon_MotionSensorCalibration & cal, Joycon_AccelerometerSensitivity sensitivity) const;
 
-    f32 GetGyroValue(s16 raw_value, const Joycon_MotionSensorCalibration & cal, Joycon_GyroSensitivity sensitivity) const;
+    float GetGyroValue(int16_t raw_value, const Joycon_MotionSensorCalibration & cal, Joycon_GyroSensitivity sensitivity) const;
 
-    s16 GetRawIMUValues(size_t sensor, size_t axis, const Joycon_InputReportActive & input) const;
+    int16_t GetRawIMUValues(size_t sensor, size_t axis, const Joycon_InputReportActive & input) const;
 
     Joycon_MotionData GetMotionInput(const Joycon_InputReportActive & input, const Joycon_MotionStatus & motion_status) const;
 

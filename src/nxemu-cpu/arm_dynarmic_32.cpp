@@ -3,7 +3,8 @@
 
 #include "cpu_settings.h"
 #include "common/literals.h"
-#include "yuzu_common/common_types.h"
+#include <array>
+#include <cstdint>
 #include "arm_dynarmic.h"
 #include "arm_dynarmic_32.h"
 #include "host_float_mode.h"
@@ -27,40 +28,40 @@ public:
     {
     }
 
-    u8 MemoryRead8(u32 vaddr) override
+    uint8_t MemoryRead8(uint32_t vaddr) override
     {
         const HostFloatMode float_mode(m_parent.m_host_mxcsr);
         CheckMemoryAccess(vaddr, 1, CpuDebugWatchpointType::Read);
         return m_memory.Read8(vaddr);
     }
-    u16 MemoryRead16(u32 vaddr) override
+    uint16_t MemoryRead16(uint32_t vaddr) override
     {
         const HostFloatMode float_mode(m_parent.m_host_mxcsr);
         CheckMemoryAccess(vaddr, 2, CpuDebugWatchpointType::Read);
         return m_memory.Read16(vaddr);
     }
-    u32 MemoryRead32(u32 vaddr) override
+    uint32_t MemoryRead32(uint32_t vaddr) override
     {
         const HostFloatMode float_mode(m_parent.m_host_mxcsr);
         CheckMemoryAccess(vaddr, 4, CpuDebugWatchpointType::Read);
         return m_memory.Read32(vaddr);
     }
-    u64 MemoryRead64(u32 vaddr) override
+    uint64_t MemoryRead64(uint32_t vaddr) override
     {
         const HostFloatMode float_mode(m_parent.m_host_mxcsr);
         CheckMemoryAccess(vaddr, 8, CpuDebugWatchpointType::Read);
         return m_memory.Read64(vaddr);
     }
-    std::optional<u32> MemoryReadCode(u32 vaddr) override
+    std::optional<uint32_t> MemoryReadCode(uint32_t vaddr) override
     {
-        if (!m_memory.IsValidVirtualAddressRange(vaddr, sizeof(u32)))
+        if (!m_memory.IsValidVirtualAddressRange(vaddr, sizeof(uint32_t)))
         {
             return std::nullopt;
         }
         return m_memory.Read32(vaddr);
     }
 
-    void MemoryWrite8(u32 vaddr, u8 value) override
+    void MemoryWrite8(uint32_t vaddr, uint8_t value) override
     {
         const HostFloatMode float_mode(m_parent.m_host_mxcsr);
         if (CheckMemoryAccess(vaddr, 1, CpuDebugWatchpointType::Write))
@@ -68,7 +69,7 @@ public:
             m_memory.Write8(vaddr, value);
         }
     }
-    void MemoryWrite16(u32 vaddr, u16 value) override
+    void MemoryWrite16(uint32_t vaddr, uint16_t value) override
     {
         const HostFloatMode float_mode(m_parent.m_host_mxcsr);
         if (CheckMemoryAccess(vaddr, 2, CpuDebugWatchpointType::Write))
@@ -76,7 +77,7 @@ public:
             m_memory.Write16(vaddr, value);
         }
     }
-    void MemoryWrite32(u32 vaddr, u32 value) override
+    void MemoryWrite32(uint32_t vaddr, uint32_t value) override
     {
         const HostFloatMode float_mode(m_parent.m_host_mxcsr);
         if (CheckMemoryAccess(vaddr, 4, CpuDebugWatchpointType::Write))
@@ -84,7 +85,7 @@ public:
             m_memory.Write32(vaddr, value);
         }
     }
-    void MemoryWrite64(u32 vaddr, u64 value) override
+    void MemoryWrite64(uint32_t vaddr, uint64_t value) override
     {
         const HostFloatMode float_mode(m_parent.m_host_mxcsr);
         if (CheckMemoryAccess(vaddr, 8, CpuDebugWatchpointType::Write))
@@ -93,34 +94,34 @@ public:
         }
     }
 
-    bool MemoryWriteExclusive8(u32 vaddr, u8 value, u8 expected) override
+    bool MemoryWriteExclusive8(uint32_t vaddr, uint8_t value, uint8_t expected) override
     {
         const HostFloatMode float_mode(m_parent.m_host_mxcsr);
         return CheckMemoryAccess(vaddr, 1, CpuDebugWatchpointType::Write) && m_memory.WriteExclusive8(vaddr, value, expected);
     }
-    bool MemoryWriteExclusive16(u32 vaddr, u16 value, u16 expected) override
+    bool MemoryWriteExclusive16(uint32_t vaddr, uint16_t value, uint16_t expected) override
     {
         const HostFloatMode float_mode(m_parent.m_host_mxcsr);
         return CheckMemoryAccess(vaddr, 2, CpuDebugWatchpointType::Write) && m_memory.WriteExclusive16(vaddr, value, expected);
     }
-    bool MemoryWriteExclusive32(u32 vaddr, u32 value, u32 expected) override
+    bool MemoryWriteExclusive32(uint32_t vaddr, uint32_t value, uint32_t expected) override
     {
         const HostFloatMode float_mode(m_parent.m_host_mxcsr);
         return CheckMemoryAccess(vaddr, 4, CpuDebugWatchpointType::Write) && m_memory.WriteExclusive32(vaddr, value, expected);
     }
-    bool MemoryWriteExclusive64(u32 vaddr, u64 value, u64 expected) override
+    bool MemoryWriteExclusive64(uint32_t vaddr, uint64_t value, uint64_t expected) override
     {
         const HostFloatMode float_mode(m_parent.m_host_mxcsr);
         return CheckMemoryAccess(vaddr, 8, CpuDebugWatchpointType::Write) && m_memory.WriteExclusive64(vaddr, value, expected);
     }
 
-    void InterpreterFallback(u32 pc, std::size_t num_instructions) override
+    void InterpreterFallback(uint32_t pc, std::size_t num_instructions) override
     {
         m_process.LogBacktrace(m_parent);
         LOG_ERROR(Core_ARM, "Unimplemented instruction at {:#010x} for {} instructions (code = {:#010x})", pc, num_instructions, m_memory.Read32(pc));
     }
 
-    void ExceptionRaised(u32 pc, Dynarmic::A32::Exception exception) override
+    void ExceptionRaised(uint32_t pc, Dynarmic::A32::Exception exception) override
     {
         const HostFloatMode float_mode(m_parent.m_host_mxcsr);
         switch (exception)
@@ -141,13 +142,13 @@ public:
         }
     }
 
-    void CallSVC(u32 swi) override
+    void CallSVC(uint32_t swi) override
     {
         m_parent.m_svc_swi = swi;
         m_parent.m_jit->HaltExecution(CpuHaltReason::SupervisorCall);
     }
 
-    void AddTicks(u64 ticks) override
+    void AddTicks(uint64_t ticks) override
     {
         ASSERT_MSG(!m_parent.m_uses_wall_clock, "Dynarmic ticking disabled");
 
@@ -156,21 +157,21 @@ public:
         // if not all cores are doing a similar amount of work. Instead of doing this, we should
         // device a way so that timing is consistent across all cores without increasing the ticks 4
         // times.
-        u64 amortized_ticks = ticks / Hardware::NUM_CPU_CORES;
+        uint64_t amortized_ticks = ticks / Hardware::NUM_CPU_CORES;
         // Always execute at least one tick.
-        amortized_ticks = std::max<u64>(amortized_ticks, 1);
+        amortized_ticks = std::max<uint64_t>(amortized_ticks, 1);
 
         m_parent.m_system.Timing().AddTicks(amortized_ticks);
     }
 
-    u64 GetTicksRemaining() override
+    uint64_t GetTicksRemaining() override
     {
         ASSERT_MSG(!m_parent.m_uses_wall_clock, "Dynarmic ticking disabled");
 
-        return std::max<s64>(m_parent.m_system.Timing().GetDowncount(), 0);
+        return std::max<int64_t>(m_parent.m_system.Timing().GetDowncount(), 0);
     }
 
-    bool CheckMemoryAccess(u64 addr, u64 size, CpuDebugWatchpointType /*type*/)
+    bool CheckMemoryAccess(uint64_t addr, uint64_t size, CpuDebugWatchpointType /*type*/)
     {
         if (!m_check_memory_access)
         {
@@ -193,7 +194,7 @@ public:
         return true;
     }
 
-    void ReturnException(u32 pc, CpuHaltReason hr)
+    void ReturnException(uint32_t pc, CpuHaltReason hr)
     {
         m_parent.GetContext(m_parent.m_breakpoint_context);
         m_parent.m_breakpoint_context.pc = pc;
@@ -206,7 +207,7 @@ public:
     IKernelProcess & m_process;
     const bool m_debugger_enabled{};
     const bool m_check_memory_access{};
-    static constexpr u64 MinimumRunCycles = 10000U;
+    static constexpr uint64_t MinimumRunCycles = 10000U;
 };
 
 std::shared_ptr<Dynarmic::A32::Jit> ArmDynarmic32::MakeJit(IKernelProcess & process) const
@@ -362,26 +363,26 @@ std::shared_ptr<Dynarmic::A32::Jit> ArmDynarmic32::MakeJit(IKernelProcess & proc
     return std::make_unique<Dynarmic::A32::Jit>(config);
 }
 
-static std::pair<u32, u32> FpscrToFpsrFpcr(u32 fpscr) {
+static std::pair<uint32_t, uint32_t> FpscrToFpsrFpcr(uint32_t fpscr) {
     // FPSCR bits [31:27] are mapped to FPSR[31:27].
     // FPSCR bit [7] is mapped to FPSR[7].
     // FPSCR bits [4:0] are mapped to FPSR[4:0].
-    const u32 nzcv = fpscr & 0xf8000000;
-    const u32 idc = fpscr & 0x80;
-    const u32 fiq = fpscr & 0x1f;
-    const u32 fpsr = nzcv | idc | fiq;
+    const uint32_t nzcv = fpscr & 0xf8000000;
+    const uint32_t idc = fpscr & 0x80;
+    const uint32_t fiq = fpscr & 0x1f;
+    const uint32_t fpsr = nzcv | idc | fiq;
 
     // FPSCR bits [26:15] are mapped to FPCR[26:15].
     // FPSCR bits [12:8] are mapped to FPCR[12:8].
-    const u32 round = fpscr & 0x7ff8000;
-    const u32 trap = fpscr & 0x1f00;
-    const u32 fpcr = round | trap;
+    const uint32_t round = fpscr & 0x7ff8000;
+    const uint32_t trap = fpscr & 0x1f00;
+    const uint32_t fpcr = round | trap;
 
     return {fpsr, fpcr};
 }
 
-static u32 FpsrFpcrToFpscr(u64 fpsr, u64 fpcr) {
-    auto [s, c] = FpscrToFpsrFpcr(static_cast<u32>(fpsr | fpcr));
+static uint32_t FpsrFpcrToFpscr(uint64_t fpsr, uint64_t fpcr) {
+    auto [s, c] = FpscrToFpsrFpcr(static_cast<uint32_t>(fpsr | fpcr));
     return s | c;
 }
 
@@ -424,7 +425,7 @@ void ArmDynarmic32::UnlockThread(IKernelThread * /*thread*/)
 {
 }
 
-u32 ArmDynarmic32::GetSvcNumber() const
+uint32_t ArmDynarmic32::GetSvcNumber() const
 {
     return m_svc_swi;
 }
@@ -447,7 +448,7 @@ void ArmDynarmic32::SetSvcArguments(const uint64_t (&args)[8])
 
     for (size_t i = 0, n = sizeof(args) / sizeof(args[0]); i < n; i++)
     {
-        gpr[i] = static_cast<u32>(args[i]);
+        gpr[i] = static_cast<uint32_t>(args[i]);
     }
 }
 
@@ -483,9 +484,9 @@ ArmDynarmic32::ArmDynarmic32(ICoreSystem & system, bool uses_wall_clock, IKernel
 
 ArmDynarmic32::~ArmDynarmic32() = default;
 
-void ArmDynarmic32::SetTpidrroEl0(u64 value)
+void ArmDynarmic32::SetTpidrroEl0(uint64_t value)
 {
-    m_cp15->uro = static_cast<u32>(value);
+    m_cp15->uro = static_cast<uint32_t>(value);
 }
 
 void ArmDynarmic32::GetContext(CpuThreadContext & ctx) const
@@ -522,7 +523,7 @@ void ArmDynarmic32::SetContext(const CpuThreadContext & ctx)
 
     for (size_t i = 0; i < 16; i++)
     {
-        gpr[i] = static_cast<u32>(ctx.r[i]);
+        gpr[i] = static_cast<uint32_t>(ctx.r[i]);
     }
 
     j.SetCpsr(ctx.pstate);
@@ -531,7 +532,7 @@ void ArmDynarmic32::SetContext(const CpuThreadContext & ctx)
     std::memcpy(&fpr, ctx.v, sizeof(fpr));
 
     j.SetFpscr(FpsrFpcrToFpscr(ctx.fpsr, ctx.fpcr));
-    m_cp15->uprw = static_cast<u32>(ctx.tpidr);
+    m_cp15->uprw = static_cast<uint32_t>(ctx.tpidr);
 }
 
 void ArmDynarmic32::SignalInterrupt(IKernelThread * /*thread*/)
@@ -546,7 +547,7 @@ void ArmDynarmic32::ClearInstructionCache()
 
 void ArmDynarmic32::InvalidateCacheRange(uint64_t addr, uint64_t size)
 {
-    m_jit->InvalidateCacheRange(static_cast<u32>(addr), size);
+    m_jit->InvalidateCacheRange(static_cast<uint32_t>(addr), size);
 }
 
 void ArmDynarmic32::Release()

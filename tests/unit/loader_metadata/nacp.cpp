@@ -17,7 +17,7 @@ LoaderSettings loaderSettings{};
 void Check(bool value, const char* message) {
     if (!value) { std::fprintf(stderr, "FAIL: %s\n", message); std::abort(); }
 }
-bool Valid(std::vector<u8> bytes) {
+bool Valid(std::vector<uint8_t> bytes) {
     FileSys::NACP nacp(std::make_shared<FileSys::VectorVfsFile>(std::move(bytes)));
     return nacp.IsValid();
 }
@@ -27,7 +27,7 @@ int main(int argc, char** argv) {
     for (const auto* text : {"\x80", "\xc0\xaf", "\xe0\x80\x80", "\xed\xa0\x80",
                             "\xf4\x90\x80\x80", "\xf5\x80\x80\x80", "\xe2\x82"})
         Check(!Common::IsValidUTF8(text), "malformed UTF-8 rejected");
-    std::vector<u8> bytes(sizeof(FileSys::RawNACP));
+    std::vector<uint8_t> bytes(sizeof(FileSys::RawNACP));
     std::memcpy(bytes.data(), "Édition française", sizeof("Édition française"));
     Check(Valid(bytes), "localized NACP accepted");
     auto malformed = bytes;
@@ -43,7 +43,7 @@ int main(int argc, char** argv) {
     for (int i = 1; i < argc; ++i) {
         std::ifstream input(argv[i], std::ios::binary);
         Check(input.is_open(), "open local NACP reproduction");
-        std::vector<u8> data{std::istreambuf_iterator<char>(input), {}};
+        std::vector<uint8_t> data{std::istreambuf_iterator<char>(input), {}};
         const auto valid = Valid(std::move(data));
         Check(valid == (i == 1), "base accepted and malformed update rejected");
         std::printf("PASS: local NACP %s is %s\n", argv[i], valid ? "valid" : "invalid");

@@ -177,10 +177,12 @@
     <ClInclude Include="nce\arm_nce.h" />
     <ClInclude Include="nce\arm_nce_asm_definitions.h" />
     <ClInclude Include="nce\guest_context.h" />
+    <ClInclude Include="nce\host_pointer_auth.h" />
     <ClInclude Include="nce\instructions.h" />
     <ClInclude Include="nce\interpreter_visitor.h" />
     <ClInclude Include="nce\patcher.h" />
     <ClInclude Include="nce\signal_chain.h" />
+    <ClInclude Include="nce\vector_register.h" />
     <ClInclude Include="nce\visitor_base.h" />
     <ClInclude Include="patch\patch_collection.h" />
     <ClInclude Include="disasm\Arm64Instruction.h" />

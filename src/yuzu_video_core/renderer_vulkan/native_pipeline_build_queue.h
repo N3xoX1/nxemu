@@ -119,6 +119,15 @@ public:
         return true;
     }
 
+    // Runs work that is in no queue, such as the pipelines built ahead of play, under the same
+    // compiler limit: a driver that can build only one pipeline at a time never gets two.
+    template <class Work>
+    void RunInTurn(Work&& work) {
+        execution_slots.acquire();
+        SCOPE_EXIT { execution_slots.release(); };
+        work();
+    }
+
     // Withdraws a request that no worker has started yet. Returns false if a worker took it.
     bool Cancel(const Handle& request) {
         if (!request) {

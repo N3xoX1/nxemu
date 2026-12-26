@@ -38,9 +38,9 @@ namespace {
 struct Case {
     std::string name;
     /// Written storage buffers, one tracking slot each; zero disables tracking
-    u32 slots{};
+    uint32_t slots{};
     /// Bytes of shared memory, declared with an explicit layout
-    u32 shared_bytes{};
+    uint32_t shared_bytes{};
     /// Compute shader that reads the rescaling words
     bool rescaling{};
     /// Fragment shader with a MoltenVK profile, whose constant buffer is a uvec4 array as long as
@@ -48,7 +48,7 @@ struct Case {
     bool molten_windows{};
 };
 
-std::vector<u32> Compile(const Case& test) {
+std::vector<uint32_t> Compile(const Case& test) {
     Shader::ObjectPool<IR::Inst> inst_pool{64};
     Shader::ObjectPool<IR::Block> block_pool{4};
     IR::Block* const block = block_pool.Create(inst_pool);
@@ -57,7 +57,7 @@ std::vector<u32> Compile(const Case& test) {
     if (test.molten_windows) {
         ir.Prologue();
     }
-    for (u32 slot = 0; slot < test.slots; ++slot) {
+    for (uint32_t slot = 0; slot < test.slots; ++slot) {
         block->PrependNewInst(block->end(), IR::Opcode::WriteStorage32,
                               {ir.Imm32(slot), ir.Imm32(slot * 4), ir.Imm32(0x1234U + slot)});
         program.info.storage_buffers_descriptors.push_back({
@@ -100,11 +100,11 @@ std::vector<u32> Compile(const Case& test) {
         program.info.uses_pointer_windows = true;
         program.info.constant_buffer_descriptors.push_back({.index = 0, .count = 1});
         program.info.constant_buffer_used_sizes[0] =
-            static_cast<u32>(Shader::NUM_POINTER_WINDOWS * 16);
+            static_cast<uint32_t>(Shader::NUM_POINTER_WINDOWS * 16);
     }
     Shader::RuntimeInfo runtime{};
     Shader::Backend::Bindings bindings{};
-    std::vector<u32> words = Shader::Backend::SPIRV::EmitSPIRV(profile, runtime, program, bindings);
+    std::vector<uint32_t> words = Shader::Backend::SPIRV::EmitSPIRV(profile, runtime, program, bindings);
     if (program.info.write_tracking_slots != test.slots) {
         throw std::runtime_error("tracks " + std::to_string(program.info.write_tracking_slots) +
                                  " slots instead of " + std::to_string(test.slots));
@@ -112,37 +112,37 @@ std::vector<u32> Compile(const Case& test) {
     return words;
 }
 
-std::string Literal(const u32* words) {
+std::string Literal(const uint32_t* words) {
     return reinterpret_cast<const char*>(words);
 }
 
 // Checks the structural rules directly; returns every violation
-std::vector<std::string> Inspect(const std::vector<u32>& words, u32 slots) {
+std::vector<std::string> Inspect(const std::vector<uint32_t>& words, uint32_t slots) {
     std::vector<std::string> errors;
-    std::map<std::pair<u32, u32>, u32> decorations;              // (id, decoration) -> count
-    std::map<std::tuple<u32, u32, u32>, u32> member_decorations; // (struct, member, decoration)
-    std::map<std::pair<u32, u32>, u32> strides;                  // (array, stride) -> count
-    std::map<u32, std::vector<u32>> struct_members;
-    std::map<u32, u32> array_lengths, constants;
-    u32 track_struct{}, track_member{~0U}, calls{};
+    std::map<std::pair<uint32_t, uint32_t>, uint32_t> decorations;              // (id, decoration) -> count
+    std::map<std::tuple<uint32_t, uint32_t, uint32_t>, uint32_t> member_decorations; // (struct, member, decoration)
+    std::map<std::pair<uint32_t, uint32_t>, uint32_t> strides;                  // (array, stride) -> count
+    std::map<uint32_t, std::vector<uint32_t>> struct_members;
+    std::map<uint32_t, uint32_t> array_lengths, constants;
+    uint32_t track_struct{}, track_member{~0U}, calls{};
     spv::Op previous{spv::Op::OpNop};
     for (size_t i = 5; i < words.size();) {
-        const u32 count = words[i] >> 16;
+        const uint32_t count = words[i] >> 16;
         if (count == 0 || i + count > words.size()) {
             return {"malformed instruction stream"};
         }
         const spv::Op op = static_cast<spv::Op>(words[i] & 0xffff);
-        const u32* const w = words.data() + i;
+        const uint32_t* const w = words.data() + i;
         if (previous == spv::Op::OpSelectionMerge && op != spv::Op::OpBranchConditional &&
             op != spv::Op::OpSwitch) {
             errors.push_back("OpSelectionMerge at word " + std::to_string(i) +
-                             " is followed by opcode " + std::to_string(static_cast<u32>(op)) +
+                             " is followed by opcode " + std::to_string(static_cast<uint32_t>(op)) +
                              " instead of its branch");
         }
         if (previous == spv::Op::OpLoopMerge && op != spv::Op::OpBranch &&
             op != spv::Op::OpBranchConditional) {
             errors.push_back("OpLoopMerge at word " + std::to_string(i) +
-                             " is followed by opcode " + std::to_string(static_cast<u32>(op)) +
+                             " is followed by opcode " + std::to_string(static_cast<uint32_t>(op)) +
                              " instead of its branch");
         }
         switch (op) {
@@ -207,7 +207,7 @@ std::vector<std::string> Inspect(const std::vector<u32>& words, u32 slots) {
         errors.push_back("no write_track push constant member");
         return errors;
     }
-    const u32 array = struct_members[track_struct][track_member];
+    const uint32_t array = struct_members[track_struct][track_member];
     if (!array_lengths.contains(array) || constants[array_lengths[array]] != slots * 2) {
         errors.push_back("write_track member is not an array of two words a slot");
     }
@@ -222,7 +222,7 @@ std::vector<std::string> Inspect(const std::vector<u32>& words, u32 slots) {
     return errors;
 }
 
-bool Validate(const std::vector<u32>& words, const std::string& name) {
+bool Validate(const std::vector<uint32_t>& words, const std::string& name) {
     const char* const validator = std::getenv("NXEMU_SPIRV_VAL");
     if (validator == nullptr || *validator == '\0') {
         return true;
@@ -231,7 +231,7 @@ bool Validate(const std::vector<u32>& words, const std::string& name) {
     {
         std::ofstream file{path, std::ios::binary};
         file.write(reinterpret_cast<const char*>(words.data()),
-                   static_cast<std::streamsize>(words.size() * sizeof(u32)));
+                   static_cast<std::streamsize>(words.size() * sizeof(uint32_t)));
     }
     // The version word of the header
     const char* const target = words[1] >= 0x00010400 ? "vulkan1.1spv1.4" : "vulkan1.1";
@@ -249,7 +249,7 @@ bool Validate(const std::vector<u32>& words, const std::string& name) {
 
 int main() {
     std::vector<Case> cases;
-    for (u32 slots = 1; slots <= MAX_WRITE_TRACK_SLOTS; ++slots) {
+    for (uint32_t slots = 1; slots <= MAX_WRITE_TRACK_SLOTS; ++slots) {
         // Two slots share the length of the rescaled textures' words, one the images' words
         cases.push_back({.name = "slots" + std::to_string(slots), .slots = slots});
         // Shared memory as long as the slot words
@@ -267,7 +267,7 @@ int main() {
     for (const Case& test : cases) {
         std::vector<std::string> errors;
         try {
-            const std::vector<u32> words = Compile(test);
+            const std::vector<uint32_t> words = Compile(test);
             errors = Inspect(words, test.slots);
             // Validated even after a structural failure, to show what spirv-val catches itself
             if (!Validate(words, "spirv_write_tracking_" + test.name)) {

@@ -27,12 +27,12 @@ int open_error = 0, option_error = 0, opened = 0, received = 0;
 int transfer_error = 0;
 std::vector<std::string> names;
 std::vector<int64_t> timestamps;
-std::vector<std::vector<u8>> packets;
+std::vector<std::vector<uint8_t>> packets;
 std::deque<int> send_results;
 struct Output { int result; AVPixelFormat format = AV_PIX_FMT_NV12; int width=64,height=32; bool interlaced=false; bool hardware=false; };
 std::deque<Output> outputs;
 std::unordered_set<void*> ndk_options;
-std::vector<std::vector<u8>> extra;
+std::vector<std::vector<uint8_t>> extra;
 void Reset() {
     available=true; real_codec=false; open_error=option_error=opened=received=0;
     names.clear(); timestamps.clear(); packets.clear(); send_results.clear();
@@ -69,7 +69,7 @@ extern "C" int NxemuMcOpen(AVCodecContext* ctx,const AVCodec* codec,AVDictionary
         assert(ctx->width>0 && ctx->height>0 && ctx->coded_width==ctx->width);
         assert(ctx->pkt_timebase.num==1 && ctx->pkt_timebase.den==1'000'000);
     }
-    std::vector<u8> config;
+    std::vector<uint8_t> config;
     if (ctx->extradata_size) {
         config.assign(ctx->extradata,ctx->extradata+ctx->extradata_size);
         for (int i=0;i<AV_INPUT_BUFFER_PADDING_SIZE;++i)
@@ -122,7 +122,7 @@ int main() {
     }
     Reset();
     { // Own the caller's bytes and the padding FFmpeg requires.
-        std::vector<u8> input{1,2,3};
+        std::vector<uint8_t> input{1,2,3};
         FFmpeg::Packet packet(input); input[0]=99;
         assert(packet.GetPacket()->data[0]==1 && packet.GetPacket()->buf);
         FFmpeg::Packet empty({}); assert(!empty.IsValid());
@@ -178,7 +178,7 @@ int main() {
         FFmpeg::DecodeApi api; Start(api);
         outputs={{0},{0,AV_PIX_FMT_RGBA}};
         api.ReceiveFrames(frames); assert(frames.empty() && opened==2);
-        const std::array<u8,5> dependent{0,0,0,1,0x41};
+        const std::array<uint8_t,5> dependent{0,0,0,1,0x41};
         const auto previous=packets.size();
         assert(api.SendPacket(dependent,0,Info,frames) && packets.size()==previous);
         assert(Send(api) && packets.size()==previous+1);

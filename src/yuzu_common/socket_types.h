@@ -6,12 +6,13 @@
 #include <optional>
 #include <string>
 
-#include "yuzu_common/common_types.h"
+#include <array>
+#include <cstdint>
 
 namespace Network {
 
 /// Address families
-enum class Domain : u8 {
+enum class Domain : uint8_t {
     Unspecified, ///< Represents 0, used in getaddrinfo hints
     INET,        ///< Address family for IPv4
 };
@@ -26,7 +27,7 @@ enum class Type {
 };
 
 /// Protocol values for sockets
-enum class Protocol : u8 {
+enum class Protocol : uint8_t {
     Unspecified, ///< Represents 0, usable in various places
     ICMP,
     TCP,
@@ -41,18 +42,18 @@ enum class ShutdownHow {
 };
 
 /// Array of IPv4 address
-using IPv4Address = std::array<u8, 4>;
+using IPv4Address = std::array<uint8_t, 4>;
 
 /// Cross-platform sockaddr structure
 struct SockAddrIn {
     Domain family;
     IPv4Address ip;
-    u16 portno;
+    uint16_t portno;
 };
 
-constexpr u32 FLAG_MSG_PEEK = 0x2;
-constexpr u32 FLAG_MSG_DONTWAIT = 0x80;
-constexpr u32 FLAG_O_NONBLOCK = 0x800;
+constexpr uint32_t FLAG_MSG_PEEK = 0x2;
+constexpr uint32_t FLAG_MSG_DONTWAIT = 0x80;
+constexpr uint32_t FLAG_O_NONBLOCK = 0x800;
 
 /// Cross-platform addrinfo structure
 struct AddrInfo {

@@ -70,7 +70,7 @@ InputNfcState VirtualAmiibo::StopNfcPolling([[maybe_unused]] const PadIdentifier
     return InputNfcState::Success;
 }
 
-InputNfcState VirtualAmiibo::ReadAmiiboData([[maybe_unused]] const PadIdentifier & identifier_, std::vector<u8> & out_data)
+InputNfcState VirtualAmiibo::ReadAmiiboData([[maybe_unused]] const PadIdentifier & identifier_, std::vector<uint8_t> & out_data)
 {
     if (m_state != State::TagNearby)
     {
@@ -87,7 +87,7 @@ InputNfcState VirtualAmiibo::ReadAmiiboData([[maybe_unused]] const PadIdentifier
     return InputNfcState::Success;
 }
 
-InputNfcState VirtualAmiibo::WriteNfcData([[maybe_unused]] const PadIdentifier & identifier_, const std::vector<u8> & data)
+InputNfcState VirtualAmiibo::WriteNfcData([[maybe_unused]] const PadIdentifier & identifier_, const std::vector<uint8_t> & data)
 {
     const Common::FS::IOFile nfc_file{m_filePath, Common::FS::FileAccessMode::ReadWrite, Common::FS::FileType::BinaryFile};
 
@@ -184,7 +184,7 @@ VirtualAmiibo::State VirtualAmiibo::GetCurrentState() const
 VirtualAmiibo::Info VirtualAmiibo::LoadAmiibo(const std::string & filename)
 {
     const Common::FS::IOFile nfc_file{filename, Common::FS::FileAccessMode::Read, Common::FS::FileType::BinaryFile};
-    std::vector<u8> data{};
+    std::vector<uint8_t> data{};
 
     if (!nfc_file.IsOpen())
     {
@@ -217,7 +217,7 @@ VirtualAmiibo::Info VirtualAmiibo::LoadAmiibo(const std::string & filename)
     return LoadAmiibo(data);
 }
 
-VirtualAmiibo::Info VirtualAmiibo::LoadAmiibo(std::span<u8> data)
+VirtualAmiibo::Info VirtualAmiibo::LoadAmiibo(std::span<uint8_t> data)
 {
     if (m_state != State::WaitingForAmiibo)
     {

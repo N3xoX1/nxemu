@@ -3,6 +3,7 @@
 
 #pragma once
 
+#include <cstdint>
 #include <filesystem>
 #include <memory>
 
@@ -29,11 +30,11 @@ class IOFile;
  *
  * @returns True if the file creation succeeds, false otherwise.
  */
-[[nodiscard]] bool NewFile(const std::filesystem::path& path, u64 size = 0);
+[[nodiscard]] bool NewFile(const std::filesystem::path& path, uint64_t size = 0);
 
 #ifdef _WIN32
 template <typename Path>
-[[nodiscard]] bool NewFile(const Path& path, u64 size = 0) {
+[[nodiscard]] bool NewFile(const Path& path, uint64_t size = 0) {
     if constexpr (IsChar<typename Path::value_type>) {
         return NewFile(ToU8String(path), size);
     } else {
@@ -523,11 +524,11 @@ template <typename Path>
  *
  * @returns The size in bytes of the filesystem object. Returns 0 on failure.
  */
-[[nodiscard]] u64 GetSize(const std::filesystem::path& path);
+[[nodiscard]] uint64_t GetSize(const std::filesystem::path& path);
 
 #ifdef _WIN32
 template <typename Path>
-[[nodiscard]] u64 GetSize(const Path& path) {
+[[nodiscard]] uint64_t GetSize(const Path& path) {
     if constexpr (IsChar<typename Path::value_type>) {
         return GetSize(ToU8String(path));
     } else {
@@ -543,11 +544,11 @@ template <typename Path>
  *
  * @returns The free space size in bytes of the filesystem at path. Returns 0 on failure.
  */
-[[nodiscard]] u64 GetFreeSpaceSize(const std::filesystem::path& path);
+[[nodiscard]] uint64_t GetFreeSpaceSize(const std::filesystem::path& path);
 
 #ifdef _WIN32
 template <typename Path>
-[[nodiscard]] u64 GetFreeSpaceSize(const Path& path) {
+[[nodiscard]] uint64_t GetFreeSpaceSize(const Path& path) {
     if constexpr (IsChar<typename Path::value_type>) {
         return GetFreeSpaceSize(ToU8String(path));
     } else {
@@ -563,11 +564,11 @@ template <typename Path>
  *
  * @returns The total capacity in bytes of the filesystem at path. Returns 0 on failure.
  */
-[[nodiscard]] u64 GetTotalSpaceSize(const std::filesystem::path& path);
+[[nodiscard]] uint64_t GetTotalSpaceSize(const std::filesystem::path& path);
 
 #ifdef _WIN32
 template <typename Path>
-[[nodiscard]] u64 GetTotalSpaceSize(const Path& path) {
+[[nodiscard]] uint64_t GetTotalSpaceSize(const Path& path) {
     if constexpr (IsChar<typename Path::value_type>) {
         return GetTotalSpaceSize(ToU8String(path));
     } else {

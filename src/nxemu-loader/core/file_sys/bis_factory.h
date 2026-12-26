@@ -5,12 +5,12 @@
 
 #include <memory>
 
-#include "yuzu_common/common_types.h"
+#include <cstdint>
 #include "core/file_sys/vfs/vfs_types.h"
 
 namespace FileSys {
 
-enum class BisPartitionId : u32 {
+enum class BisPartitionId : uint32_t {
     UserDataRoot = 20,
     CalibrationBinary = 27,
     CalibrationFile = 28,

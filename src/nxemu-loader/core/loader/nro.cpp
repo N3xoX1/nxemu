@@ -10,7 +10,8 @@
 #include <nxemu-module-spec/operating_system.h>
 #include <nxemu-module-spec/system_loader.h>
 #include "yuzu_common/common_funcs.h"
-#include "yuzu_common/common_types.h"
+#include <array>
+#include <cstdint>
 #include "yuzu_common/logging/log.h"
 #include <nxemu-cpu/cpu_settings_identifiers.h>
 #include <nxemu-core/settings/identifiers.h>
@@ -45,8 +46,8 @@ static_assert(sizeof(NroSegmentHeader) == 0x8, "NroSegmentHeader has incorrect s
 struct NroHeader {
     INSERT_PADDING_BYTES(0x4);
     u32_le module_header_offset;
-    u32 magic_ext1;
-    u32 magic_ext2;
+    uint32_t magic_ext1;
+    uint32_t magic_ext2;
     u32_le magic;
     INSERT_PADDING_BYTES(0x4);
     u32_le file_size;
@@ -155,15 +156,15 @@ bool AppLoader_NRO::IsHomebrew()
     return nro_header.magic_ext1 == Common::MakeMagic('H', 'O', 'M', 'E') && nro_header.magic_ext2 == Common::MakeMagic('B', 'R', 'E', 'W');
 }
 
-static constexpr u32 PageAlignSize(u32 size)
+static constexpr uint32_t PageAlignSize(uint32_t size)
 {
     constexpr std::size_t YUZU_PAGEBITS = 12;
     constexpr uint64_t YUZU_PAGESIZE = 1ULL << YUZU_PAGEBITS;
     constexpr uint64_t YUZU_PAGEMASK = YUZU_PAGESIZE - 1;
-    return static_cast<u32>((size + YUZU_PAGEMASK) & ~YUZU_PAGEMASK);
+    return static_cast<uint32_t>((size + YUZU_PAGEMASK) & ~YUZU_PAGEMASK);
 }
 
-static bool LoadNroImpl(Systemloader & loader, ISystemModules & modules, const std::vector<u8> & data, uint64_t & baseAddress, uint64_t & processID)
+static bool LoadNroImpl(Systemloader & loader, ISystemModules & modules, const std::vector<uint8_t> & data, uint64_t & baseAddress, uint64_t & processID)
 {
     if (data.size() < sizeof(NroHeader))
     {
@@ -207,13 +208,13 @@ static bool LoadNroImpl(Systemloader & loader, ISystemModules & modules, const s
         codeset.DataSegment().size += NSO_ARGUMENT_DATA_ALLOCATION_SIZE;
         NSOArgumentHeader args_header{NSO_ARGUMENT_DATA_ALLOCATION_SIZE, static_cast<u32_le>(arg_data.size()), {}};
         const size_t end_offset = program_image.size();
-        program_image.resize(static_cast<u32>(program_image.size()) + NSO_ARGUMENT_DATA_ALLOCATION_SIZE);
+        program_image.resize(static_cast<uint32_t>(program_image.size()) + NSO_ARGUMENT_DATA_ALLOCATION_SIZE);
         std::memcpy(program_image.data() + end_offset, &args_header, sizeof(NSOArgumentHeader));
         std::memcpy(program_image.data() + end_offset + sizeof(NSOArgumentHeader), arg_data.data(), arg_data.size());
     }
 
     // Default .bss to NRO header bss size if MOD0 section doesn't exist
-    u32 bss_size{PageAlignSize(nro_header.bss_size)};
+    uint32_t bss_size{PageAlignSize(nro_header.bss_size)};
 
     // Read MOD header
     ModHeader mod_header{};
@@ -227,7 +228,7 @@ static bool LoadNroImpl(Systemloader & loader, ISystemModules & modules, const s
     }
 
     codeset.DataSegment().size += bss_size;
-    program_image.resize(static_cast<u32>(program_image.size()) + bss_size);
+    program_image.resize(static_cast<uint32_t>(program_image.size()) + bss_size);
     uint32_t image_size = (uint32_t)program_image.size();
 
     g_settings->SetBool(NXCoreSetting::Is64BitProgram, false);

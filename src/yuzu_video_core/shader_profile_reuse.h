@@ -18,6 +18,12 @@ inline constexpr uint32_t TEXTURE_SAMPLES_BANK = UINT32_MAX - 1;
 [[nodiscard]] constexpr uint64_t TextureSamplesKey(uint32_t handle) {
     return (uint64_t{TEXTURE_SAMPLES_BANK} << 32) | handle;
 }
+// Whether an instruction gives another result at another address: the absolute jumps (JMX, JMP and
+// JCAL) and LEPC. All other supported control flow is relative to the instruction.
+[[nodiscard]] constexpr bool DependsOnAddress(uint64_t instruction) {
+    const uint64_t jump = instruction >> 52;
+    return jump == 0xe20 || jump == 0xe21 || jump == 0xe22 || (instruction >> 51) == 0xa1a; // one more bit: VOTE is next to LEPC
+}
 // The same for the numeric type of the texture (Shader::TextureNumericType).
 inline constexpr uint32_t TEXTURE_NUMERIC_BANK = UINT32_MAX - 2;
 [[nodiscard]] constexpr uint64_t TextureNumericKey(uint32_t handle) {
@@ -49,13 +55,10 @@ public:
         const size_t key=(stage==Shader::Stage::Compute?0:4)+(source%32)/8;
         if(!facts[key]) {
             bool safe=true;
-            // Scheduling words are aligned in GPU program address space. Reject
-            // absolute JMX/JMP/JCAL and PC reads (Maxwell maxwell.inc/CFG). All
-            // remaining supported control flow is relative to the instruction.
+            // Scheduling words are aligned in GPU program address space.
             for(size_t i=stage==Shader::Stage::Compute?0:10;i<program->size();++i) {
                 if((uint64_t{source}+i*8)%32==0)continue;
-                const uint64_t opcode=(*program)[i]>>52;
-                if(opcode==0xe20 || opcode==0xe21 || opcode==0xe22 || opcode==0x50d){safe=false;break;}
+                if(DependsOnAddress((*program)[i])){safe=false;break;}
             }
             facts[key]=safe?1:2;
         }

@@ -24,7 +24,7 @@ FileSys::VirtualFile GetGameFileFromPath(const FileSys::VirtualFilesystem& vfs,
         const FileSys::VirtualDir dir = vfs->OpenDirectory(dir_name, VirtualFileOpenMode::Read);
         std::vector<FileSys::VirtualFile> concat;
 
-        for (u32 i = 0; i < 0x10; ++i) {
+        for (uint32_t i = 0; i < 0x10; ++i) {
             const std::string file_name = fmt::format("{:02X}", i);
             FileSys::VirtualFile next = dir->GetFile(file_name);
 

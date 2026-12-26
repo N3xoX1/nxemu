@@ -177,15 +177,15 @@ void InputDevices::SetKeyboardButton(const CallbackStatus & callback, std::size_
 void InputDevices::UpdateKey(std::size_t key_index, bool status)
 {
     constexpr std::size_t KEYBOARD_KEYS_PER_BYTE = 8;
-    u8 & entry = m_deviceStatus.keyboard_state.key[key_index / KEYBOARD_KEYS_PER_BYTE];
-    const u8 mask = static_cast<u8>(1 << (key_index % KEYBOARD_KEYS_PER_BYTE));
+    uint8_t & entry = m_deviceStatus.keyboard_state.key[key_index / KEYBOARD_KEYS_PER_BYTE];
+    const uint8_t mask = static_cast<uint8_t>(1 << (key_index % KEYBOARD_KEYS_PER_BYTE));
     if (status)
     {
         entry = entry | mask;
     }
     else
     {
-        entry = static_cast<u8>(entry & ~mask);
+        entry = static_cast<uint8_t>(entry & ~mask);
     }
 }
 
@@ -300,10 +300,10 @@ void InputDevices::SetMouseWheel(const CallbackStatus & callback, std::size_t in
     switch ((MouseWheel)index)
     {
     case MouseWheel::X:
-        m_deviceStatus.mouse_wheel_state.x = static_cast<s32>(analog_value.value);
+        m_deviceStatus.mouse_wheel_state.x = static_cast<int32_t>(analog_value.value);
         break;
     case MouseWheel::Y:
-        m_deviceStatus.mouse_wheel_state.y = static_cast<s32>(analog_value.value);
+        m_deviceStatus.mouse_wheel_state.y = static_cast<int32_t>(analog_value.value);
         break;
     case MouseWheel::NumMouseWheels:
         break;

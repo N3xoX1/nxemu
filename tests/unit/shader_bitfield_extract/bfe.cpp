@@ -23,21 +23,21 @@ namespace IR = Shader::IR;
 
 class Environment final : public Shader::Environment {
 public:
-    u64 ReadInstruction(u32) override { return 0; }
-    u32 ReadCbufValue(u32, u32) override { return 0; }
-    Shader::TextureType ReadTextureType(u32) override { return Shader::TextureType::Color2D; }
-    Shader::TexturePixelFormat ReadTexturePixelFormat(u32) override {
+    uint64_t ReadInstruction(uint32_t) override { return 0; }
+    uint32_t ReadCbufValue(uint32_t, uint32_t) override { return 0; }
+    Shader::TextureType ReadTextureType(uint32_t) override { return Shader::TextureType::Color2D; }
+    Shader::TexturePixelFormat ReadTexturePixelFormat(uint32_t) override {
         return Shader::TexturePixelFormat::R32_UINT;
     }
-    bool IsTexturePixelFormatInteger(u32) override { return true; }
-    u32 ReadViewportTransformState() override { return 1; }
-    u32 TextureBoundBuffer() const override { return 0; }
-    u32 LocalMemorySize() const override { return 0; }
-    u32 SharedMemorySize() const override { return 0; }
-    std::array<u32, 3> WorkgroupSize() const override { return {1, 1, 1}; }
+    bool IsTexturePixelFormatInteger(uint32_t) override { return true; }
+    uint32_t ReadViewportTransformState() override { return 1; }
+    uint32_t TextureBoundBuffer() const override { return 0; }
+    uint32_t LocalMemorySize() const override { return 0; }
+    uint32_t SharedMemorySize() const override { return 0; }
+    std::array<uint32_t, 3> WorkgroupSize() const override { return {1, 1, 1}; }
     bool HasHLEMacroState() const override { return false; }
-    std::optional<Shader::ReplaceConstant> GetReplaceConstBuffer(u32, u32) override { return {}; }
-    void Dump(u64, u64) override {}
+    std::optional<Shader::ReplaceConstant> GetReplaceConstBuffer(uint32_t, uint32_t) override { return {}; }
+    void Dump(uint64_t, uint64_t) override {}
 };
 
 unsigned failures{};
@@ -48,46 +48,46 @@ void Check(bool ok, const char* label) {
 }
 
 // Words from ptxas -arch=sm_50 for PTX bfe with register and immediate operands, and for brev.
-constexpr u64 BFE_U32_R0_R0_R5{0x5c00000000570000ULL};          // BFE.U32 R0, R0, R5
-constexpr u64 BFE_R0_R0_R5{0x5c01000000570000ULL};              // BFE R0, R0, R5
-constexpr u64 BFE_R0_R0_0xd05{0x38010000d0570000ULL};           // BFE R0, R0, 0xd05
-constexpr u64 BFE_U32_BREV_R0_R0_0x2000{0x3800010200070000ULL}; // BFE.U32.BREV R0, R0, 0x2000
-constexpr u64 BFE_U32_IMM{0x3800000000070000ULL};               // BFE.U32 R0, R0, 0x0
-constexpr u64 BFE_CBUF_U32{0x4c00000000070000ULL};              // BFE.U32 R0, R0, c[0x0][0x0]
-constexpr u64 BREV{1ULL << 40};
-constexpr u64 CC{1ULL << 47};
-constexpr u64 SIGNED{1ULL << 48};
+constexpr uint64_t BFE_U32_R0_R0_R5{0x5c00000000570000ULL};          // BFE.U32 R0, R0, R5
+constexpr uint64_t BFE_R0_R0_R5{0x5c01000000570000ULL};              // BFE R0, R0, R5
+constexpr uint64_t BFE_R0_R0_0xd05{0x38010000d0570000ULL};           // BFE R0, R0, 0xd05
+constexpr uint64_t BFE_U32_BREV_R0_R0_0x2000{0x3800010200070000ULL}; // BFE.U32.BREV R0, R0, 0x2000
+constexpr uint64_t BFE_U32_IMM{0x3800000000070000ULL};               // BFE.U32 R0, R0, 0x0
+constexpr uint64_t BFE_CBUF_U32{0x4c00000000070000ULL};              // BFE.U32 R0, R0, c[0x0][0x0]
+constexpr uint64_t BREV{1ULL << 40};
+constexpr uint64_t CC{1ULL << 47};
+constexpr uint64_t SIGNED{1ULL << 48};
 
-u64 Immediate(u64 word, u32 packed) {
-    return (word & ~(0x7ffffULL << 20)) | (u64{packed} << 20);
+uint64_t Immediate(uint64_t word, uint32_t packed) {
+    return (word & ~(0x7ffffULL << 20)) | (uint64_t{packed} << 20);
 }
 
-u32 Reverse(u32 value) {
-    u32 result{};
-    for (u32 bit = 0; bit < 32; ++bit) {
+uint32_t Reverse(uint32_t value) {
+    uint32_t result{};
+    for (uint32_t bit = 0; bit < 32; ++bit) {
         result |= ((value >> bit) & 1) << (31 - bit);
     }
     return result;
 }
 
 // The PTX ISA "Semantics" of bfe.u32/bfe.s32, bit by bit. Bits 16-31 of the operand are unused.
-u32 Reference(u32 a, u32 packed, bool is_signed) {
-    const u32 pos{packed & 0xff};
-    const u32 len{(packed >> 8) & 0xff};
-    u32 sign{};
+uint32_t Reference(uint32_t a, uint32_t packed, bool is_signed) {
+    const uint32_t pos{packed & 0xff};
+    const uint32_t len{(packed >> 8) & 0xff};
+    uint32_t sign{};
     if (is_signed && len != 0) {
         sign = (a >> std::min(pos + len - 1, 31U)) & 1;
     }
-    u32 d{};
-    for (u32 i = 0; i <= 31; ++i) {
-        const u32 bit{i < len && pos + i <= 31 ? (a >> (pos + i)) & 1 : sign};
+    uint32_t d{};
+    for (uint32_t i = 0; i <= 31; ++i) {
+        const uint32_t bit{i < len && pos + i <= 31 ? (a >> (pos + i)) & 1 : sign};
         d |= bit << i;
     }
     return d;
 }
 
 struct Golden {
-    u32 a, pos, len, u, s;
+    uint32_t a, pos, len, u, s;
 };
 // PTX bfe.u32/bfe.s32 recorded on an RTX 3050 Ti (sm_86). The card matched Reference on every
 // position and length 0-255 for 32 values of a, and on 4M random operands.
@@ -125,7 +125,7 @@ constexpr std::array<Golden, 30> golden{{
 }};
 
 struct Value {
-    u32 bits;
+    uint32_t bits;
     bool poison;
 };
 
@@ -150,7 +150,7 @@ public:
                 if (arg.Type() == IR::Type::Reg) {
                     step.reg = arg.Reg();
                 } else if (arg.IsImmediate()) {
-                    step.args.push_back({arg.Type() == IR::Type::U1 ? u32{arg.U1()} : arg.U32()});
+                    step.args.push_back({arg.Type() == IR::Type::U1 ? uint32_t{arg.U1()} : arg.U32()});
                 } else {
                     step.args.push_back({0, index.at(arg.Inst())});
                 }
@@ -161,7 +161,7 @@ public:
         values.resize(steps.size());
     }
 
-    Outputs Run(const std::array<u32, 256>& regs, u32 cbuf) {
+    Outputs Run(const std::array<uint32_t, 256>& regs, uint32_t cbuf) {
         Outputs out;
         for (size_t s = 0; s < steps.size(); ++s) {
             const Step& step{steps[s]};
@@ -203,26 +203,26 @@ public:
                 break;
             case IR::Opcode::BitFieldUExtract:
             case IR::Opcode::BitFieldSExtract: {
-                const u32 base{arg(0).bits};
-                const u32 offset{arg(1).bits};
-                const u32 count{arg(2).bits};
+                const uint32_t base{arg(0).bits};
+                const uint32_t offset{arg(1).bits};
+                const uint32_t count{arg(2).bits};
                 if (offset > 32 || count > 32 || offset + count > 32) {
                     result.poison = true;
                 } else if (count != 0) {
-                    const u32 field{(base >> offset) & (~0U >> (32 - count))};
-                    const u32 sign_bit{1U << (count - 1)};
+                    const uint32_t field{(base >> offset) & (~0U >> (32 - count))};
+                    const uint32_t sign_bit{1U << (count - 1)};
                     const bool is_signed{step.opcode == IR::Opcode::BitFieldSExtract};
                     result.bits = is_signed ? (field ^ sign_bit) - sign_bit : field;
                 }
                 break;
             }
             case IR::Opcode::BitFieldInsert: {
-                const u32 offset{arg(2).bits};
-                const u32 count{arg(3).bits};
+                const uint32_t offset{arg(2).bits};
+                const uint32_t count{arg(3).bits};
                 if (offset > 32 || count > 32 || offset + count > 32) {
                     result.poison = true;
                 } else {
-                    const u32 mask{count == 0 ? 0U : (~0U >> (32 - count)) << offset};
+                    const uint32_t mask{count == 0 ? 0U : (~0U >> (32 - count)) << offset};
                     result.bits = (arg(0).bits & ~mask) | ((arg(1).bits << offset) & mask);
                 }
                 break;
@@ -246,7 +246,7 @@ public:
                 result.bits = arg(0).bits == arg(1).bits;
                 break;
             case IR::Opcode::SLessThan:
-                result.bits = static_cast<s32>(arg(0).bits) < static_cast<s32>(arg(1).bits);
+                result.bits = static_cast<int32_t>(arg(0).bits) < static_cast<int32_t>(arg(1).bits);
                 break;
             case IR::Opcode::UGreaterThan:
                 result.bits = arg(0).bits > arg(1).bits;
@@ -264,7 +264,7 @@ public:
 
 private:
     struct Operand {
-        u32 imm{};
+        uint32_t imm{};
         std::optional<size_t> inst;
     };
     struct Step {
@@ -282,7 +282,7 @@ struct Translation {
     IR::Program program;
     Environment env;
 
-    explicit Translation(u64 word, bool fold) {
+    explicit Translation(uint64_t word, bool fold) {
         Shader::Maxwell::TranslatorVisitor visitor{env, block};
         switch (word >> 52) {
         case 0x5c0:
@@ -303,11 +303,11 @@ struct Translation {
     }
 };
 
-const std::vector<u32>& Bases() {
-    static const std::vector<u32> bases{[] {
-        std::vector<u32> values{0, 1, 0x7fffffffU, 0x80000000U, 0xffffffffU,
+const std::vector<uint32_t>& Bases() {
+    static const std::vector<uint32_t> bases{[] {
+        std::vector<uint32_t> values{0, 1, 0x7fffffffU, 0x80000000U, 0xffffffffU,
                                 0x55555555U, 0xaaaaaaaaU, 0x87654321U};
-        u32 state{0xbfe};
+        uint32_t state{0xbfe};
         for (int i = 0; i < 4; ++i) {
             state = state * 1664525U + 1013904223U;
             values.push_back(state);
@@ -317,8 +317,8 @@ const std::vector<u32>& Bases() {
     return bases;
 }
 
-void CheckResult(const Outputs& out, u32 expected, bool cc, const char* form, u64 word, u32 base,
-                 u32 packed) {
+void CheckResult(const Outputs& out, uint32_t expected, bool cc, const char* form, uint64_t word, uint32_t base,
+                 uint32_t packed) {
     if (!out.wrote_dest || out.dest.poison || out.dest.bits != expected) {
         Check(false, form);
         if (failures <= 20) {
@@ -343,18 +343,18 @@ void CheckResult(const Outputs& out, u32 expected, bool cc, const char* form, u6
 // Register operand: every position and length, with and without bits 16-31 set. .BREV reverses
 // the source before the extract; ptxas only confirms this for position 0 and length 32.
 void RegisterForm() {
-    for (const u64 sign : {u64{0}, SIGNED}) {
-        for (const u64 brev : {u64{0}, BREV}) {
-            for (const u64 cc : {u64{0}, CC}) {
+    for (const uint64_t sign : {uint64_t{0}, SIGNED}) {
+        for (const uint64_t brev : {uint64_t{0}, BREV}) {
+            for (const uint64_t cc : {uint64_t{0}, CC}) {
                 const bool is_signed{sign != 0};
-                const u64 word{BFE_U32_R0_R0_R5 | sign | brev | cc};
+                const uint64_t word{BFE_U32_R0_R0_R5 | sign | brev | cc};
                 Translation t{word, false};
                 Evaluator eval{t.block};
-                std::array<u32, 256> regs{};
-                u32 junk{0x1234};
-                for (const u32 base : Bases()) {
-                    const u32 a{brev ? Reverse(base) : base};
-                    for (u32 packed = 0; packed < 0x10000; ++packed) {
+                std::array<uint32_t, 256> regs{};
+                uint32_t junk{0x1234};
+                for (const uint32_t base : Bases()) {
+                    const uint32_t a{brev ? Reverse(base) : base};
+                    for (uint32_t packed = 0; packed < 0x10000; ++packed) {
                         junk = junk * 1664525U + 1013904223U;
                         regs[0] = base;
                         regs[5] = packed | (packed & 1 ? junk & 0xffff0000U : 0);
@@ -369,14 +369,14 @@ void RegisterForm() {
 
 // Immediate operand: every position and length, as translated and after constant folding.
 void ImmediateForm() {
-    std::array<u32, 256> regs{};
-    for (const u64 sign : {u64{0}, SIGNED}) {
-        for (u32 packed = 0; packed < 0x10000; ++packed) {
-            const u64 word{Immediate(BFE_U32_IMM, packed) | sign};
+    std::array<uint32_t, 256> regs{};
+    for (const uint64_t sign : {uint64_t{0}, SIGNED}) {
+        for (uint32_t packed = 0; packed < 0x10000; ++packed) {
+            const uint64_t word{Immediate(BFE_U32_IMM, packed) | sign};
             for (const bool fold : {false, true}) {
                 Translation t{word, fold};
                 Evaluator eval{t.block};
-                for (const u32 base : Bases()) {
+                for (const uint32_t base : Bases()) {
                     regs[0] = base;
                     CheckResult(eval.Run(regs, 0), Reference(base, packed, sign != 0), false,
                                 fold ? "folded immediate result" : "immediate operand result",
@@ -410,14 +410,14 @@ void ImmediateForm() {
 }
 
 void ConstantBufferForm() {
-    for (const u64 sign : {u64{0}, SIGNED}) {
-        const u64 word{BFE_CBUF_U32 | sign};
+    for (const uint64_t sign : {uint64_t{0}, SIGNED}) {
+        const uint64_t word{BFE_CBUF_U32 | sign};
         Translation t{word, false};
         Evaluator eval{t.block};
-        std::array<u32, 256> regs{};
-        for (const u32 base : Bases()) {
+        std::array<uint32_t, 256> regs{};
+        for (const uint32_t base : Bases()) {
             regs[0] = base;
-            for (u32 packed = 0; packed < 0x10000; packed += 7) {
+            for (uint32_t packed = 0; packed < 0x10000; packed += 7) {
                 CheckResult(eval.Run(regs, packed), Reference(base, packed, sign != 0), false,
                             "constant buffer operand result", word, base, packed);
             }
@@ -427,8 +427,8 @@ void ConstantBufferForm() {
 
 // The exact words ptxas emitted for sm_50.
 void CompilerWords() {
-    std::array<u32, 256> regs{};
-    for (const u32 base : Bases()) {
+    std::array<uint32_t, 256> regs{};
+    for (const uint32_t base : Bases()) {
         regs[0] = base;
         regs[5] = 0x0d05;
         Translation u{BFE_U32_R0_R0_R5, false};
@@ -437,10 +437,10 @@ void CompilerWords() {
         Translation brev{BFE_U32_BREV_R0_R0_0x2000, false};
         Check(Evaluator{u.block}.Run(regs, 0).dest.bits == ((base >> 5) & 0x1fff), "BFE.U32");
         Check(Evaluator{s.block}.Run(regs, 0).dest.bits ==
-                  static_cast<u32>(static_cast<s32>(base << 14) >> 19),
+                  static_cast<uint32_t>(static_cast<int32_t>(base << 14) >> 19),
               "BFE");
         Check(Evaluator{imm.block}.Run(regs, 0).dest.bits ==
-                  static_cast<u32>(static_cast<s32>(base << 14) >> 19),
+                  static_cast<uint32_t>(static_cast<int32_t>(base << 14) >> 19),
               "BFE with an immediate");
         // ptxas uses BFE.U32.BREV with position 0 and length 32 for PTX brev.b32.
         Check(Evaluator{brev.block}.Run(regs, 0).dest.bits == Reverse(base), "BFE.U32.BREV");

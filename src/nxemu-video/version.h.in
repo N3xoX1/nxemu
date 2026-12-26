@@ -12,6 +12,10 @@
 #define GIT_DIRTY                   ""
 #define GIT_VERSION                 "Unknown"
 
+// The files that decide what a shader compiles to (git patterns), and what they hold in this version
+#define SHADER_SOURCES              ":/src/yuzu_shader_recompiler :/src/yuzu_video_core/shader_* :/src/yuzu_video_core/renderer_vulkan/*pipeline* :/src/yuzu_video_core/renderer_vulkan/maxwell_to_vk* :/src/yuzu_video_core/vulkan_common/vulkan_device*"
+#define SHADER_REVISION             ""
+
 #define VER_FILE_DESCRIPTION_STR    "NXEmu-Video"
 #define VER_FILE_VERSION            VERSION_MAJOR, VERSION_MINOR, VERSION_REVISION, VERSION_BUILD
 #define VER_FILE_VERSION_STR        VERSION_PREFIX STRINGIZE(VERSION_MAJOR)        \

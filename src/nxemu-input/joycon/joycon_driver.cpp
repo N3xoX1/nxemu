@@ -13,8 +13,9 @@
 #include "joycon/poller.h"
 #include "joycon/ringcon.h"
 #include "joycon/rumble.h"
-#include "yuzu_common/common_types.h"
 #include "yuzu_common/logging/log.h"
+#include <array>
+#include <cstdint>
 
 JoyconDriver::JoyconDriver(std::size_t port_) :
     m_port{port_}
@@ -118,7 +119,7 @@ InputDriverResult JoyconDriver::InitializeDevice()
     m_calibrationProtocol->GetRightStickCalibration(m_rightStickCalibration);
     m_calibrationProtocol->GetImuCalibration(m_motionCalibration);
 
-    m_genericProtocol->SetLedBlinkPattern(static_cast<u8>(1 + m_port));
+    m_genericProtocol->SetLedBlinkPattern(static_cast<uint8_t>(1 + m_port));
 
     SetPollingMode();
 
@@ -143,7 +144,7 @@ void JoyconDriver::InputThread(std::stop_token stop_token)
     // The Joy-Con reports at most every 5 ms, so poll a little faster
     constexpr int JOYCON_INPUT_POLL_MS = 3;
     constexpr std::size_t JOYCON_MAX_QUEUED_VIBRATIONS = 6;
-    std::vector<u8> buffer(JOYCON_MAX_BUFFER_SIZE);
+    std::vector<uint8_t> buffer(JOYCON_MAX_BUFFER_SIZE);
 
     while (!stop_token.stop_requested())
     {
@@ -191,7 +192,7 @@ void JoyconDriver::InputThread(std::stop_token stop_token)
     LOG_INFO(Input, "Joycon Adapter input thread stopped");
 }
 
-void JoyconDriver::OnNewData(std::span<u8> buffer)
+void JoyconDriver::OnNewData(std::span<uint8_t> buffer)
 {
     const Joycon_ReportMode report_mode = static_cast<Joycon_ReportMode>(buffer[0]);
 
@@ -203,7 +204,7 @@ void JoyconDriver::OnNewData(std::span<u8> buffer)
     case Joycon_ReportMode::SIMPLE_HID_MODE:
     {
         const std::chrono::steady_clock::time_point now = std::chrono::steady_clock::now();
-        const u64 new_delta_time = static_cast<u64>(std::chrono::duration_cast<std::chrono::microseconds>(now - m_lastUpdate).count());
+        const uint64_t new_delta_time = static_cast<uint64_t>(std::chrono::duration_cast<std::chrono::microseconds>(now - m_lastUpdate).count());
         m_deltaTime = ((m_deltaTime * 8) + (new_delta_time * 2)) / 10;
         m_lastUpdate = now;
         m_joyconPoller->UpdateColor(m_color);
@@ -434,7 +435,7 @@ bool JoyconDriver::IsInputThreadValid() const
     return true;
 }
 
-bool JoyconDriver::IsPayloadCorrect(int status, std::span<const u8> buffer)
+bool JoyconDriver::IsPayloadCorrect(int status, std::span<const uint8_t> buffer)
 {
     if (status <= -1)
     {
@@ -466,7 +467,7 @@ InputDriverResult JoyconDriver::SetVibration(const Joycon_VibrationValue & vibra
     return m_lastVibrationResult;
 }
 
-InputDriverResult JoyconDriver::SetLedConfig(u8 led_pattern)
+InputDriverResult JoyconDriver::SetLedConfig(uint8_t led_pattern)
 {
     std::scoped_lock lock{m_mutex};
     if (m_disableInputThread)
@@ -628,7 +629,7 @@ InputDriverResult JoyconDriver::StopNfcPolling()
     return result;
 }
 
-InputDriverResult JoyconDriver::ReadAmiiboData(std::vector<u8> & out_data)
+InputDriverResult JoyconDriver::ReadAmiiboData(std::vector<uint8_t> & out_data)
 {
     std::scoped_lock lock{m_mutex};
 
@@ -653,7 +654,7 @@ InputDriverResult JoyconDriver::ReadAmiiboData(std::vector<u8> & out_data)
     return result;
 }
 
-InputDriverResult JoyconDriver::WriteNfcData(std::span<const u8> data)
+InputDriverResult JoyconDriver::WriteNfcData(std::span<const uint8_t> data)
 {
     std::scoped_lock lock{m_mutex};
 
@@ -786,12 +787,12 @@ void JoyconDriver::SetCallbacks(const JoyconCallbacks & callbacks)
 
 InputDriverResult JoyconDriver::GetDeviceType(SDL_hid_device_info * device_info, Joycon_ControllerType & controller_type)
 {
-    static constexpr std::array<std::pair<u32, Joycon_ControllerType>, 6> JOYCON_SUPPORTED_DEVICES{
-        std::pair<u32, Joycon_ControllerType>{0x2006, Joycon_ControllerType::Left},
+    static constexpr std::array<std::pair<uint32_t, Joycon_ControllerType>, 6> JOYCON_SUPPORTED_DEVICES{
+        std::pair<uint32_t, Joycon_ControllerType>{0x2006, Joycon_ControllerType::Left},
         {0x2007, Joycon_ControllerType::Right},
         {0x2009, Joycon_ControllerType::Pro},
     };
-    constexpr u16 NINTENDO_VENDOR_ID = 0x057e;
+    constexpr uint16_t NINTENDO_VENDOR_ID = 0x057e;
 
     controller_type = Joycon_ControllerType::None;
     if (device_info->vendor_id != NINTENDO_VENDOR_ID)
@@ -801,7 +802,7 @@ InputDriverResult JoyconDriver::GetDeviceType(SDL_hid_device_info * device_info,
 
     for (const auto & [product_id, type] : JOYCON_SUPPORTED_DEVICES)
     {
-        if (device_info->product_id == static_cast<u16>(product_id))
+        if (device_info->product_id == static_cast<uint16_t>(product_id))
         {
             controller_type = type;
             return InputDriverResult::Success;

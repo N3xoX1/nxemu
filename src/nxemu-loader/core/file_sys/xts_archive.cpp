@@ -9,7 +9,7 @@
 
 #include "yuzu_common/fs/path_util.h"
 #include "common/hex_util.h"
-#include "yuzu_common/common_types.h"
+#include <cstdint>
 #include "yuzu_common/string_util.h"
 #include "yuzu_common/logging/formatter.h"
 #include "core/file_sys/content_archive.h"
@@ -39,7 +39,7 @@ NAX::NAX(VirtualFile file_)
     status = Parse(fmt::format("/registered/{}/{}.nca", two_dir, nca_id));
 }
 
-NAX::NAX(VirtualFile file_, std::array<u8, 0x10> nca_id)
+NAX::NAX(VirtualFile file_, std::array<uint8_t, 0x10> nca_id)
     : file(std::move(file_)) {
     UNIMPLEMENTED();
 }

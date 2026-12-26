@@ -10,7 +10,7 @@
 #include <vector>
 
 #include "yuzu_common/common_funcs.h"
-#include "yuzu_common/common_types.h"
+#include <cstdint>
 #include "common/swap.h"
 #include "core/file_sys/vfs/vfs.h"
 #include <nxemu-module-spec/system_loader.h>
@@ -20,7 +20,7 @@ namespace FileSys {
 class NcaReader;
 
 /// Describes the type of content within an NCA archive.
-enum class NCAContentType : u8 {
+enum class NCAContentType : uint8_t {
     /// Executable-related data
     Program = 0,
 
@@ -41,7 +41,7 @@ enum class NCAContentType : u8 {
     PublicData = 5,
 };
 
-using RightsId = std::array<u8, 0x10>;
+using RightsId = std::array<uint8_t, 0x10>;
 
 inline bool IsDirectoryExeFS(const VirtualDir& pfs) {
     // According to switchbrew, an exefs must only contain these two files:
@@ -74,8 +74,8 @@ public:
     NCAContentType GetType() const;
     uint64_t GetTitleId() const;
     RightsId GetRightsId() const;
-    u32 GetSDKVersion() const;
-    u8 GetKeyGeneration() const;
+    uint32_t GetSDKVersion() const;
+    uint8_t GetKeyGeneration() const;
     bool IsUpdate() const;
 
     VirtualFile RomFS() const;

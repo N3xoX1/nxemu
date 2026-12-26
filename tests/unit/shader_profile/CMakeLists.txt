@@ -8,6 +8,13 @@ add_library(nxemu_shader_profile_test_sources STATIC
     "${CMAKE_SOURCE_DIR}/src/yuzu_video_core/shader_profile_export.cpp"
     "${CMAKE_SOURCE_DIR}/src/yuzu_video_core/shader_profile_discovery.cpp"
     "${CMAKE_SOURCE_DIR}/src/yuzu_video_core/shader_profile_harvest.cpp"
+    "${CMAKE_SOURCE_DIR}/src/yuzu_video_core/shader_profile_unity.cpp"
+    "${CMAKE_SOURCE_DIR}/src/yuzu_video_core/shader_profile_unreal.cpp"
+    "${CMAKE_SOURCE_DIR}/src/yuzu_video_core/shader_profile_archives.cpp"
+    "${CMAKE_SOURCE_DIR}/src/yuzu_video_core/shader_profile_lzma.cpp"
+    "${CMAKE_SOURCE_DIR}/src/yuzu_video_core/shader_profile_game_search.cpp"
+    "${CMAKE_SOURCE_DIR}/src/yuzu_video_core/shader_profile_pairs.cpp"
+    "${CMAKE_SOURCE_DIR}/src/yuzu_video_core/shader_profile_parallel.cpp"
     "${CMAKE_SOURCE_DIR}/src/yuzu_video_core/shader_profile_compact.cpp"
     "${CMAKE_SOURCE_DIR}/src/yuzu_video_core/shader_profile_guest_state.cpp"
     "${CMAKE_SOURCE_DIR}/src/yuzu_video_core/texture_cache/format_lookup_table.cpp"
@@ -29,7 +36,7 @@ target_compile_features(nxemu_shader_profile_test_sources PUBLIC cxx_std_20)
 target_compile_definitions(nxemu_shader_profile_test_sources PUBLIC
     NOMINMAX WIN32_LEAN_AND_MEAN)
 target_link_libraries(nxemu_shader_profile_test_sources PUBLIC fmt::fmt Threads::Threads
-    PRIVATE zstd::zstd ${CMAKE_DL_LIBS})
+    PRIVATE zstd::zstd ZLIB::ZLIB ooz ${CMAKE_DL_LIBS})
 if(MSVC)
     target_compile_options(nxemu_shader_profile_test_sources PUBLIC /utf-8 /EHsc)
 endif()
@@ -51,6 +58,7 @@ nxemu_shader_profile_test(cross_version_reuse)
 nxemu_shader_profile_test(driver_cache_probe)
 nxemu_shader_profile_test(guest_pipeline_state)
 nxemu_shader_profile_test(profile_codec_regression)
+nxemu_shader_profile_test(engine_archives)
 nxemu_shader_profile_test(program_harvest)
 nxemu_shader_profile_test(profile_hash)
 nxemu_shader_profile_test(profile_merge)
@@ -69,6 +77,15 @@ nxemu_shader_profile_test(synthetic_check)
 nxemu_shader_profile_test(synthetic_robustness)
 # Builds zstd frames and dictionaries of its own.
 target_link_libraries(test_shader_profile_synthetic_robustness PRIVATE zstd::zstd)
+target_link_libraries(test_shader_profile_program_harvest PRIVATE zstd::zstd ZLIB::ZLIB)
+target_link_libraries(test_shader_profile_engine_archives PRIVATE ooz zstd::zstd)
+
+# The first start of a game, with its loading screen.
+nxemu_shader_profile_test(first_start "${CMAKE_CURRENT_BINARY_DIR}/first-start")
+target_sources(test_shader_profile_first_start PRIVATE
+    "${CMAKE_SOURCE_DIR}/src/yuzu_video_core/shader_profile_prebuild.cpp"
+    "${CMAKE_SOURCE_DIR}/src/yuzu_video_core/shader_profile_static.cpp")
+target_link_libraries(test_shader_profile_first_start PRIVATE shader_recompiler)
 
 nxemu_shader_profile_test(alpha_legacy_export "${CMAKE_CURRENT_BINARY_DIR}/alpha-legacy.json")
 # A directory of its own: it removes the version indexes next to its store.
@@ -83,5 +100,6 @@ foreach(target test_shader_profile_guest_pipeline_state test_shader_profile_alph
 endforeach()
 
 # Offline export, conversion and inspection of NXShader files; not a test.
-add_executable(nxshader_tool nxshader_tool.cpp base_pack.cpp bfres_layouts.cpp)
+add_executable(nxshader_tool nxshader_tool.cpp base_pack.cpp pair_pack.cpp bfres_layouts.cpp
+    "${CMAKE_SOURCE_DIR}/src/yuzu_video_core/shader_profile_static.cpp")
 target_link_libraries(nxshader_tool PRIVATE nxemu_shader_profile_test_sources shader_recompiler)

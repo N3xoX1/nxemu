@@ -7,7 +7,7 @@
 #include <mutex>
 #include <vector>
 #include "core/file_sys/vfs/vfs_types.h"
-#include <yuzu_common/common_types.h>
+#include <cstdint>
 #include <nxemu-module-spec/system_loader.h>
 
 class Systemloader;
@@ -33,7 +33,7 @@ public:
     ~FileSystemController();
 
     bool RegisterProcess(FileSys::ProcessId process_id, FileSys::ProgramId program_id, std::shared_ptr<FileSys::RomFSFactory>&& romfs_factory);
-    void SetPackedUpdate(FileSys::ProcessId process_id, FileSys::VirtualFile update_raw, u32 version = 0);
+    void SetPackedUpdate(FileSys::ProcessId process_id, FileSys::VirtualFile update_raw, uint32_t version = 0);
 
     FileSys::RegisteredCache * SystemNANDContents() const;
     FileSys::RegisteredCache * UserNANDContents() const;

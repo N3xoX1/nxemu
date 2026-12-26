@@ -35,7 +35,7 @@ struct Access {
     bool u8, u16, load;
 };
 
-std::vector<u32> Compile(const Features& features, const Access& access) {
+std::vector<uint32_t> Compile(const Features& features, const Access& access) {
     Shader::ObjectPool<IR::Inst> inst_pool{64};
     Shader::ObjectPool<IR::Block> block_pool{4};
     IR::Block* const block = block_pool.Create(inst_pool);
@@ -44,7 +44,7 @@ std::vector<u32> Compile(const Features& features, const Access& access) {
     const auto emit = [&](IR::Opcode op, std::initializer_list<IR::Value> args) {
         return IR::Value{&*block->PrependNewInst(block->end(), op, args)};
     };
-    const auto narrow = [&](IR::Opcode load, IR::Opcode store, u32 offset) {
+    const auto narrow = [&](IR::Opcode load, IR::Opcode store, uint32_t offset) {
         const IR::Value value = access.load ? emit(load, {binding, ir.Imm32(offset)})
                                             : IR::Value{ir.Imm32(0x1234567U)};
         emit(store, {binding, ir.Imm32(offset + 2), value});
@@ -94,17 +94,17 @@ std::vector<u32> Compile(const Features& features, const Access& access) {
 }
 
 // Checks the ids that the narrow storage paths can leave undefined.
-std::string Inspect(const std::vector<u32>& words, bool& has_narrow_types) {
-    std::set<u32> functions, variables, defined;
-    std::vector<std::pair<u32, u32>> calls, chains;
+std::string Inspect(const std::vector<uint32_t>& words, bool& has_narrow_types) {
+    std::set<uint32_t> functions, variables, defined;
+    std::vector<std::pair<uint32_t, uint32_t>> calls, chains;
     has_narrow_types = false;
     for (size_t i = 5; i < words.size();) {
-        const u32 count = words[i] >> 16;
+        const uint32_t count = words[i] >> 16;
         if (count == 0 || i + count > words.size()) {
             return "malformed instruction stream";
         }
         const auto op = static_cast<spv::Op>(words[i] & 0xffff);
-        const u32* const w = words.data() + i;
+        const uint32_t* const w = words.data() + i;
         switch (op) {
         case spv::Op::OpFunction:
             functions.insert(w[2]);
@@ -113,10 +113,10 @@ std::string Inspect(const std::vector<u32>& words, bool& has_narrow_types) {
             variables.insert(w[2]);
             break;
         case spv::Op::OpFunctionCall:
-            calls.emplace_back(w[3], static_cast<u32>(i));
+            calls.emplace_back(w[3], static_cast<uint32_t>(i));
             break;
         case spv::Op::OpAccessChain:
-            chains.emplace_back(w[3], static_cast<u32>(i));
+            chains.emplace_back(w[3], static_cast<uint32_t>(i));
             break;
         case spv::Op::OpTypeInt:
             has_narrow_types = has_narrow_types || w[2] < 32;
@@ -139,7 +139,7 @@ std::string Inspect(const std::vector<u32>& words, bool& has_narrow_types) {
     return {};
 }
 
-bool Validate(const std::vector<u32>& words, const std::string& name) {
+bool Validate(const std::vector<uint32_t>& words, const std::string& name) {
     const char* const validator = std::getenv("NXEMU_SPIRV_VAL");
     if (validator == nullptr || *validator == '\0') {
         return true;
@@ -148,7 +148,7 @@ bool Validate(const std::vector<u32>& words, const std::string& name) {
     {
         std::ofstream file{path, std::ios::binary};
         file.write(reinterpret_cast<const char*>(words.data()),
-                   static_cast<std::streamsize>(words.size() * sizeof(u32)));
+                   static_cast<std::streamsize>(words.size() * sizeof(uint32_t)));
     }
     const std::string command =
         std::string{"\""} + validator + "\" --target-env vulkan1.1 \"" + path + "\"";
@@ -165,10 +165,10 @@ bool Validate(const std::vector<u32>& words, const std::string& name) {
 int main() {
     int failures = 0;
     int checked = 0;
-    for (u32 bits = 0; bits < 32; ++bits) {
+    for (uint32_t bits = 0; bits < 32; ++bits) {
         const Features features{(bits & 1) != 0, (bits & 2) != 0, (bits & 4) != 0,
                                 (bits & 8) != 0, (bits & 16) != 0};
-        for (u32 access_bits = 1; access_bits < 8; ++access_bits) {
+        for (uint32_t access_bits = 1; access_bits < 8; ++access_bits) {
             const Access access{(access_bits & 1) != 0, (access_bits & 2) != 0,
                                 (access_bits & 4) != 0};
             const bool native8 = features.int8 && features.storage8 && features.aliasing;
@@ -178,7 +178,7 @@ int main() {
             std::string error;
             bool has_narrow_types = false;
             try {
-                const std::vector<u32> words = Compile(features, access);
+                const std::vector<uint32_t> words = Compile(features, access);
                 error = Inspect(words, has_narrow_types);
                 if (error.empty() && !Validate(words, name)) {
                     error = "spirv-val rejected the module";

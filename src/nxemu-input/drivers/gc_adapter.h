@@ -4,6 +4,7 @@
 #pragma once
 
 #include <array>
+#include <cstdint>
 #include <memory>
 #include <string>
 #include <thread>
@@ -51,7 +52,7 @@ private:
         ButtonStart = 0x1000,
     };
 
-    enum class PadAxes : u8
+    enum class PadAxes : uint8_t
     {
         StickX,
         StickY,
@@ -74,23 +75,23 @@ private:
         ControllerTypes type = ControllerTypes::None;
         PadIdentifier identifier{};
         bool enable_vibration = false;
-        u8 rumble_amplitude{};
-        std::array<u8, 6> axis_origin{};
-        u8 reset_origin_counter{};
+        uint8_t rumble_amplitude{};
+        std::array<uint8_t, 6> axis_origin{};
+        uint8_t reset_origin_counter{};
     };
 
-    using AdapterPayload = std::array<u8, 37>;
+    using AdapterPayload = std::array<uint8_t, 37>;
 
     void UpdatePadType(std::size_t port, ControllerTypes pad_type);
     void UpdateControllers(const AdapterPayload & adapter_payload);
-    void UpdateStateButtons(std::size_t port, u8 b1, u8 b2);
+    void UpdateStateButtons(std::size_t port, uint8_t b1, uint8_t b2);
     void UpdateStateAxes(std::size_t port, const AdapterPayload & adapter_payload);
 
     void AdapterInputThread(std::stop_token stop_token);
 
     void AdapterScanThread(std::stop_token stop_token);
 
-    bool IsPayloadCorrect(const AdapterPayload & adapter_payload, s32 payload_size);
+    bool IsPayloadCorrect(const AdapterPayload & adapter_payload, int32_t payload_size);
 
     bool Setup();
 
@@ -117,10 +118,10 @@ private:
 
     std::unique_ptr<LibUSBContext> m_libusbCtx;
 
-    u8 m_inputEndpoint{0};
-    u8 m_outputEndpoint{0};
-    u8 m_inputErrorCounter{0};
-    u8 m_outputErrorCounter{0};
+    uint8_t m_inputEndpoint{0};
+    uint8_t m_outputEndpoint{0};
+    uint8_t m_inputErrorCounter{0};
+    uint8_t m_outputErrorCounter{0};
     int m_vibrationCounter{0};
 
     bool m_rumbleEnabled{true};

@@ -110,6 +110,17 @@ std::string GitRevisionShort(Path & sourceDirectory)
     return "";
 }
 
+// What git has for these files, as one hash
+std::string GitFilesRevision(Path & sourceDirectory, const std::string & patterns)
+{
+    std::string files;
+    if (!GitCommand(sourceDirectory, stdstr_f("ls-files -s --full-name -- %s", patterns.c_str()).c_str(), files) || files.empty())
+    {
+        return "";
+    }
+    return sha256(files);
+}
+
 int main()
 {
     if (__argc < 3)
@@ -197,7 +208,7 @@ int main()
         n -= 1;
     }
 
-    std::string OutData;
+    std::string OutData, shaderSources;
     for (size_t i = 0, n = versionData.size(); i < n; i++)
     {
         stdstr & line = versionData[i];
@@ -228,6 +239,15 @@ int main()
         else if (_strnicmp(line.c_str(), "#define GIT_DIRTY ", 11) == 0)
         {
             line.Format("#define GIT_DIRTY                   \"%s\"%s", BuildDirty ? "Dirty" : "", lineFeed.c_str());
+        }
+        else if (_strnicmp(line.c_str(), "#define SHADER_SOURCES ", 23) == 0)
+        {
+            const size_t start = line.find('"') + 1;
+            shaderSources = line.substr(start, line.find('"', start) - start);
+        }
+        else if (_strnicmp(line.c_str(), "#define SHADER_REVISION ", 24) == 0)
+        {
+            line.Format("#define SHADER_REVISION             \"%s\"%s", GitFilesRevision(sourceDirectory, shaderSources).c_str(), lineFeed.c_str());
         }
         else if (_strnicmp(line.c_str(), "        versionCode = ", 22) == 0)
         {

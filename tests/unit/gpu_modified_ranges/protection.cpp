@@ -2,7 +2,8 @@
 #include "../fast_copy/fixture.h"
 #include "nxemu-video/video_settings.h"
 #include "common/range_sets.inc"
-#include "yuzu_common/common_types.h"
+#include "yuzu_video_core/address_types.h"
+#include <cstdint>
 #include "yuzu_video_core/buffer_cache/gpu_modified_ranges.h"
 #include <chrono>
 #include <cstdio>
@@ -15,9 +16,9 @@ VideoSettings videoSettings{};
 
 namespace {
 
-constexpr u64 Page = Core::DEVICE_PAGESIZE;
+constexpr uint64_t Page = Core::DEVICE_PAGESIZE;
 constexpr DAddr Base = 0x100000;
-constexpr VAddr CpuBase = 0x10000;
+constexpr DAddr CpuBase = 0x10000;
 
 unsigned checks{};
 
@@ -31,14 +32,14 @@ void Check(bool ok, const char* what) {
 // The page state the OS side applies: cached pages report CPU writes, write protected
 // pages report them exactly
 struct RecordingMemory : TestMemory {
-    std::map<u64, s32> cached;
-    std::map<u64, s32> write_protected;
+    std::map<uint64_t, int32_t> cached;
+    std::map<uint64_t, int32_t> write_protected;
     void UpdateGuestPageWatch(uint64_t vaddr, uint64_t size, GuestPageWatch watch, int32_t delta) override {
         if (watch == GuestPageWatch::ReadCached) {
             return;
         }
-        std::map<u64, s32>& counts = watch == GuestPageWatch::Cached ? cached : write_protected;
-        for (u64 page = vaddr / Page; page < (vaddr + size) / Page; ++page) {
+        std::map<uint64_t, int32_t>& counts = watch == GuestPageWatch::Cached ? cached : write_protected;
+        for (uint64_t page = vaddr / Page; page < (vaddr + size) / Page; ++page) {
             counts[page] += delta;
         }
     }
@@ -54,7 +55,7 @@ struct Fixture {
     Fixture() : asid(device.RegisterProcess(&memory)) {
         device.BindInterface(&rasterizer);
         device.Map(Base, CpuBase, Page, asid, true);
-        ranges.SetOnPages([this](DAddr addr, u64 size, s32 delta) {
+        ranges.SetOnPages([this](DAddr addr, uint64_t size, int32_t delta) {
             device.UpdatePagesGpuModifiedCount(addr, size, delta);
         });
     }
@@ -62,7 +63,7 @@ struct Fixture {
     bool Cached() {
         return memory.cached[CpuBase / Page] > 0;
     }
-    s32 WriteProtected() {
+    int32_t WriteProtected() {
         return memory.write_protected[CpuBase / Page];
     }
 };
@@ -96,7 +97,7 @@ void TestGpuWriteOnUntrackedPage() {
 #if !defined(__APPLE__)
 // A held page can outlive its backing: its late release must not reach the CPU page
 void TestCachedWatchFollowsBacking() {
-    constexpr VAddr OtherCpuBase = CpuBase + 4 * Page;
+    constexpr DAddr OtherCpuBase = CpuBase + 4 * Page;
     Fixture f;
     f.device.UpdatePagesCachedCount(Base, Page, 1);
     Check(f.memory.cached[CpuBase / Page] == 1, "a cached device page watches its CPU page");
@@ -114,8 +115,8 @@ void TestCachedWatchFollowsBacking() {
 void TestRemapDuringReleaseBatch() {
     struct Memory : TestMemory {
         std::latch applying{1}, resume{1};
-        std::map<VAddr, int> holds;
-        void UpdateGuestPageWatch(VAddr addr, u64, GuestPageWatch watch, s32 delta) override {
+        std::map<DAddr, int> holds;
+        void UpdateGuestPageWatch(DAddr addr, uint64_t, GuestPageWatch watch, int32_t delta) override {
             if (watch != GuestPageWatch::ReadCached) {
                 return;
             }
@@ -128,7 +129,7 @@ void TestRemapDuringReleaseBatch() {
     } memory;
     struct Raster : TestRasterizer {
         std::latch unmapping{1};
-        void WaitInPlaceReads(DAddr, u64) override {
+        void WaitInPlaceReads(DAddr, uint64_t) override {
             if (watch_unmap) {
                 watch_unmap = false;
                 unmapping.count_down();

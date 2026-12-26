@@ -2621,6 +2621,14 @@ msgid "Compiling imported shaders"
 msgstr "Kompilerar importerade shaderprogram"
 
 #: src/nxemu/ui/views/loading_screen.cpp
+msgid "Looking for shaders in the game"
+msgstr "Söker efter shaderprogram i spelet"
+
+#: src/nxemu/ui/views/loading_screen.cpp
+msgid "Compiling the game's shaders"
+msgstr "Kompilerar spelets shaderprogram"
+
+#: src/nxemu/ui/views/loading_screen.cpp
 #: src/nxemu/ui/views/main_window.cpp
 msgid "Preparing shaders"
 msgstr "Förbereder shaderprogram"

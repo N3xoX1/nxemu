@@ -7,25 +7,25 @@
 namespace IR = Shader::IR;
 class Environment final : public Shader::Environment {
 public:
-    u64 ReadInstruction(u32) override { return 0; }
-    u32 ReadCbufValue(u32, u32) override { return 0; }
-    Shader::TextureType ReadTextureType(u32) override { return Shader::TextureType::ColorArray2D; }
-    Shader::TexturePixelFormat ReadTexturePixelFormat(u32) override { return Shader::TexturePixelFormat::R32_UINT; }
-    bool IsTexturePixelFormatInteger(u32) override { return true; }
-    u32 ReadViewportTransformState() override { return 1; }
-    u32 TextureBoundBuffer() const override { return 0; }
-    u32 LocalMemorySize() const override { return 0; }
-    u32 SharedMemorySize() const override { return 0; }
-    std::array<u32,3> WorkgroupSize() const override { return {1,1,1}; }
+    uint64_t ReadInstruction(uint32_t) override { return 0; }
+    uint32_t ReadCbufValue(uint32_t, uint32_t) override { return 0; }
+    Shader::TextureType ReadTextureType(uint32_t) override { return Shader::TextureType::ColorArray2D; }
+    Shader::TexturePixelFormat ReadTexturePixelFormat(uint32_t) override { return Shader::TexturePixelFormat::R32_UINT; }
+    bool IsTexturePixelFormatInteger(uint32_t) override { return true; }
+    uint32_t ReadViewportTransformState() override { return 1; }
+    uint32_t TextureBoundBuffer() const override { return 0; }
+    uint32_t LocalMemorySize() const override { return 0; }
+    uint32_t SharedMemorySize() const override { return 0; }
+    std::array<uint32_t,3> WorkgroupSize() const override { return {1,1,1}; }
     bool HasHLEMacroState() const override { return false; }
-    std::optional<Shader::ReplaceConstant> GetReplaceConstBuffer(u32,u32) override { return {}; }
-    void Dump(u64,u64) override {}
+    std::optional<Shader::ReplaceConstant> GetReplaceConstBuffer(uint32_t,uint32_t) override { return {}; }
+    void Dump(uint64_t,uint64_t) override {}
 };
 unsigned failures{};
 void Check(bool ok, const char* label) {
     if (!ok) { ++failures; std::fprintf(stderr,"FAIL: %s\n",label); }
 }
-u32 Eval(IR::Value value, const std::array<u32,256>& regs) {
+uint32_t Eval(IR::Value value, const std::array<uint32_t,256>& regs) {
     value=value.Resolve();
     if(value.IsImmediate()) return value.U32();
     const auto& inst=*value.Inst();
@@ -38,7 +38,7 @@ u32 Eval(IR::Value value, const std::array<u32,256>& regs) {
     default: throw std::runtime_error("unexpected scalar coordinate opcode");
     }
 }
-void Verify(u64 word, bool reduction, u32 type, bool bound,
+void Verify(uint64_t word, bool reduction, uint32_t type, bool bound,
             IR::Opcode expected_opcode = IR::Opcode::Void) {
     Shader::ObjectPool<IR::Inst> pool{64}; IR::Block block{pool}; Environment env;
     Shader::Maxwell::TranslatorVisitor visitor{env,block};
@@ -60,17 +60,17 @@ void Verify(u64 word, bool reduction, u32 type, bool bound,
             Shader::TextureType::ColorArray2D,Shader::TextureType::Color3D};
         Check(atomic->Flags<IR::TextureInstInfo>().type==types.at(type),"texture dimensionality retained");
         Check(atomic->GetOpcode()==expected_opcode, "operation and handle mode retained");
-        std::array<u32,256> regs{};
-        const u32 base=(word>>8)&255;
+        std::array<uint32_t,256> regs{};
+        const uint32_t base=(word>>8)&255;
         regs[base]=0x12345678;regs[(base+1)&255]=0xabcd2345;regs[(base+2)&255]=0xfedc6789;
         const auto coords=atomic->Arg(1).Resolve();
         if(type<=1) Check(Eval(coords,regs)==regs[base],"scalar coordinate unchanged");
         else {
             const auto& vector=*coords.Inst();
-            const u32 count=(type==2||type==3)?2:3;
+            const uint32_t count=(type==2||type==3)?2:3;
             Check(vector.NumArgs()==count,"coordinate component count");
-            for(u32 component=0;component<count;++component) {
-                u32 expected=regs[base+component];
+            for(uint32_t component=0;component<count;++component) {
+                uint32_t expected=regs[base+component];
                 const bool array_layer=(type==2||type==4)&&component==count-1;
                 if(array_layer) expected&=0xffff;
                 Check(Eval(vector.Arg(component),regs)==expected,
@@ -82,10 +82,10 @@ void Verify(u64 word, bool reduction, u32 type, bool bound,
 int main() {
     // Exact SURED word from Pokémon Z-A shader 7863af07078f69a3, byte offset 0x370.
     Verify(0xeb5006080207000fULL,true,4,false,IR::Opcode::BindlessImageAtomicUMax32);
-    for(u32 type=0;type<6;++type) for(bool reduction:{false,true}) for(bool bound:{false,true}) {
-        u64 word=(u64(type)<<33)|(u64(8)<<8);
-        if(reduction) word|=u64(bound)<<51;
-        else word|=(u64(!bound)<<54)|2; // destination R2
+    for(uint32_t type=0;type<6;++type) for(bool reduction:{false,true}) for(bool bound:{false,true}) {
+        uint64_t word=(uint64_t(type)<<33)|(uint64_t(8)<<8);
+        if(reduction) word|=uint64_t(bound)<<51;
+        else word|=(uint64_t(!bound)<<54)|2; // destination R2
         Verify(word,reduction,type,bound);
     }
     using O = IR::Opcode;
@@ -95,12 +95,12 @@ int main() {
     constexpr std::array bindless_ops{O::BindlessImageAtomicIAdd32,O::BindlessImageAtomicUMin32,
         O::BindlessImageAtomicUMax32,O::BindlessImageAtomicInc32,O::BindlessImageAtomicDec32,
         O::BindlessImageAtomicAnd32,O::BindlessImageAtomicOr32,O::BindlessImageAtomicXor32};
-    for(u32 op=0;op<8;++op) for(bool bound:{false,true}) {
-        const u64 word=(u64(4)<<33)|(u64(8)<<8)|(u64(op)<<24)|(u64(bound)<<51);
+    for(uint32_t op=0;op<8;++op) for(bool bound:{false,true}) {
+        const uint64_t word=(uint64_t(4)<<33)|(uint64_t(8)<<8)|(uint64_t(op)<<24)|(uint64_t(bound)<<51);
         Verify(word,true,4,bound,bound?bound_ops[op]:bindless_ops[op]);
     }
     // Unsupported addressing, sizes, clamp modes and dimensions must still fail.
-    for(u64 fields:{u64(1)<<23,u64(2)<<20,u64(1)<<49,u64(6)<<33}) {
+    for(uint64_t fields:{uint64_t(1)<<23,uint64_t(2)<<20,uint64_t(1)<<49,uint64_t(6)<<33}) {
         Shader::ObjectPool<IR::Inst> pool{32};IR::Block block{pool};Environment env;
         Shader::Maxwell::TranslatorVisitor visitor{env,block};
         bool rejected{};

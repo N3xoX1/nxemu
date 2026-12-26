@@ -558,6 +558,9 @@
     <ClInclude Include="nce\guest_context.h">
       <Filter>Header Files\nce</Filter>
     </ClInclude>
+    <ClInclude Include="nce\host_pointer_auth.h">
+      <Filter>Header Files\nce</Filter>
+    </ClInclude>
     <ClInclude Include="nce\instructions.h">
       <Filter>Header Files\nce</Filter>
     </ClInclude>
@@ -565,6 +568,9 @@
       <Filter>Header Files\nce</Filter>
     </ClInclude>
     <ClInclude Include="nce\patcher.h">
+      <Filter>Header Files\nce</Filter>
+    </ClInclude>
+    <ClInclude Include="nce\vector_register.h">
       <Filter>Header Files\nce</Filter>
     </ClInclude>
     <ClInclude Include="nce\visitor_base.h">

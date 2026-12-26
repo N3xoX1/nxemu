@@ -60,7 +60,7 @@ VirtualFile ConcatenatedVfsFile::MakeConcatenatedFile(std::string&& name,
 }
 
 VirtualFile ConcatenatedVfsFile::MakeConcatenatedFile(
-    u8 filler_byte, std::string&& name, std::vector<std::pair<uint64_t, VirtualFile>>&& files) {
+    uint8_t filler_byte, std::string&& name, std::vector<std::pair<uint64_t, VirtualFile>>&& files) {
     // Fold trivial cases.
     if (files.empty()) {
         return nullptr;
@@ -133,7 +133,7 @@ bool ConcatenatedVfsFile::IsReadable() const {
     return true;
 }
 
-std::size_t ConcatenatedVfsFile::Read(u8* data, std::size_t length, std::size_t offset) const {
+std::size_t ConcatenatedVfsFile::Read(uint8_t* data, std::size_t length, std::size_t offset) const {
     const ConcatenationEntry key{
         .offset = offset,
         .file = nullptr,
@@ -181,7 +181,7 @@ std::size_t ConcatenatedVfsFile::Read(u8* data, std::size_t length, std::size_t 
     return cur_offset - offset;
 }
 
-std::size_t ConcatenatedVfsFile::Write(const u8* data, std::size_t length, std::size_t offset) {
+std::size_t ConcatenatedVfsFile::Write(const uint8_t* data, std::size_t length, std::size_t offset) {
     return 0;
 }
 

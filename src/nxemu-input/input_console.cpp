@@ -8,7 +8,7 @@
 
 namespace
 {
-void UpdateConsoleMotion(InputConsoleMotion & motion, const MotionInput & emulated, f32 sensitivity)
+void UpdateConsoleMotion(InputConsoleMotion & motion, const MotionInput & emulated, float sensitivity)
 {
     const vec3f_t accel = emulated.GetAcceleration();
     const vec3f_t gyro = emulated.GetGyroscope();
@@ -131,7 +131,7 @@ void InputConsole::SetMotion(const CallbackStatus & callback)
 
     InputConsoleMotion & motion = m_state.motion;
     UpdateConsoleMotion(motion, m_motionEmulated, m_motionSensitivity);
-    const Common::Quaternion<f32> quaternion = m_motionEmulated.GetQuaternion();
+    const Common::Quaternion<float> quaternion = m_motionEmulated.GetQuaternion();
     motion.quaternion[0] = quaternion.xyz.x;
     motion.quaternion[1] = quaternion.xyz.y;
     motion.quaternion[2] = quaternion.xyz.z;
@@ -189,7 +189,7 @@ void InputConsole::SetTouch(const CallbackStatus & callback, std::size_t index)
     finger = {};
     finger.x = touch_value.x.value;
     finger.y = touch_value.y.value;
-    finger.id = static_cast<u32>(touch_index.value());
+    finger.id = static_cast<uint32_t>(touch_index.value());
     finger.pressed = touch_input.pressed.value;
 }
 

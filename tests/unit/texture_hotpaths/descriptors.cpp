@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
-#include "yuzu_common/common_types.h"
+#include "yuzu_video_core/address_types.h"
+#include <cstdint>
 #include "yuzu_video_core/bindings/draw_bindings.h"
 #include <algorithm>
 #include <cstdio>
@@ -16,23 +17,23 @@ void Check(bool ok, const char *text) {
 }
 enum class CacheType { TextureCache = 1 };
 struct TICEntry {
-  u8 raw[32];
+  uint8_t raw[32];
 };
 struct TSCEntry {
-  u8 raw[32];
+  uint8_t raw[32];
 };
 struct DeviceMemory {
   std::map<DAddr, int> cached;
-  std::vector<std::pair<DAddr, u64>> flush_regions;
+  std::vector<std::pair<DAddr, uint64_t>> flush_regions;
   void UpdatePagesCachedCount(DAddr addr, size_t size, int delta) {
     for (DAddr page = addr & ~DAddr{0xFFF}; page < addr + size; page += 0x1000)
       cached[page] += delta;
   }
-  void RegisterFlushCacheRegion(DAddr addr, u64 size, CacheType) {
+  void RegisterFlushCacheRegion(DAddr addr, uint64_t size, CacheType) {
     flush_regions.emplace_back(addr, size);
   }
   bool Registered(DAddr addr) const {
-    return std::ranges::any_of(flush_regions, [&](const std::pair<DAddr, u64> &r) {
+    return std::ranges::any_of(flush_regions, [&](const std::pair<DAddr, uint64_t> &r) {
       return r.first <= addr && addr < r.first + r.second;
     });
   }
@@ -46,11 +47,11 @@ struct GpuMemory {
     return it->second + (addr & 0xFFF);
   }
   // Bytes from addr that map to one linear device range
-  u64 MaxContinuousRange(GPUVAddr addr, u64 size) const {
+  uint64_t MaxContinuousRange(GPUVAddr addr, uint64_t size) const {
     const std::optional<DAddr> first = GpuToCpuAddress(addr);
     if (!first)
       return 0;
-    u64 bytes = 0x1000 - (addr & 0xFFF);
+    uint64_t bytes = 0x1000 - (addr & 0xFFF);
     while (bytes < size) {
       const std::optional<DAddr> next = GpuToCpuAddress(addr + bytes);
       if (!next || *next != *first + bytes)
@@ -71,22 +72,22 @@ struct Tables {
   const void *tracked_channel{};
   GPUVAddr tracked_tic_addr{};
   GPUVAddr tracked_tsc_addr{};
-  u32 tracked_tic_limit{};
-  u32 tracked_tsc_limit{};
+  uint32_t tracked_tic_limit{};
+  uint32_t tracked_tsc_limit{};
   bool tables_tracked{};
   bool tables_checked{};
   std::vector<std::pair<DAddr, size_t>> table_ranges;
-  u64 runtime_table_epoch = 1;
+  uint64_t runtime_table_epoch = 1;
   std::vector<std::pair<DAddr, size_t>> runtime_table_ranges;
 #include "descriptor_members.inc"
-  void TrackGraphicsDescriptorTables(GPUVAddr, u32, GPUVAddr, u32);
+  void TrackGraphicsDescriptorTables(GPUVAddr, uint32_t, GPUVAddr, uint32_t);
   void UntrackGraphicsDescriptorTables();
   void ClearGraphicsDescriptorCleanBits() noexcept {}
   bool OverlapsDescriptorTables(DAddr, size_t) const noexcept;
   bool OverlapsRuntimeDescriptorTables(DAddr, size_t) const noexcept;
   bool OverlapsDescriptorTablesGPU(GPUVAddr, size_t) const noexcept;
   // Images are outside this fixture: only the descriptor table side of a write is checked
-  using ImageId = u32;
+  using ImageId = uint32_t;
   struct UnsafeWriteImages {};
   void CollectUnsafeWriteImages(DAddr, size_t, ImageId, bool, UnsafeWriteImages &) {}
   void ApplyUnsafeWrite(const UnsafeWriteImages &) {}
@@ -104,11 +105,11 @@ void Map(Tables &t) {
                  {0x40000, TIC_DEVICE}};
 }
 // What a draw compares with its previous draw: the view binding signal, zero when untracked
-u64 ViewBinding(const Tables &t) {
+uint64_t ViewBinding(const Tables &t) {
   return t.GraphicsTablesTracked() ? t.ViewBindingSignal() : 0;
 }
 // Each draw synchronizes the tables first
-u64 Draw(Tables &t) {
+uint64_t Draw(Tables &t) {
   t.TrackGraphicsDescriptorTables(TIC, 127, TSC, 15);
   return ViewBinding(t);
 }
@@ -116,7 +117,7 @@ void Tests() {
   {
     Tables t;
     Map(t);
-    const u64 first = Draw(t);
+    const uint64_t first = Draw(t);
     Check(first != 0, "tables were not tracked");
     Check(t.device_memory.cached[TIC_DEVICE] == 1 && t.device_memory.cached[TSC_DEVICE] == 1,
           "table pages were not counted as cached");
@@ -127,10 +128,10 @@ void Tests() {
     t.NotifyUnsafeWrite(0x30000, 0x1000);
     Check(Draw(t) == first, "a DMA write elsewhere stopped reuse");
     t.NotifyUnsafeWrite(TSC + 0x10, 16);
-    const u64 after_tsc = Draw(t);
+    const uint64_t after_tsc = Draw(t);
     Check(after_tsc != first, "a DMA write to the sampler table was reused");
     t.NotifyUnsafeWrite(0x40100, 4);
-    const u64 after_alias = Draw(t);
+    const uint64_t after_alias = Draw(t);
     Check(after_alias != after_tsc, "a DMA write through an alias of the texture table was reused");
     t.NotifyUnsafeWrite(TSC - 0x800, 0x1000);
     Check(Draw(t) != after_alias, "a DMA write from an unmapped page into a table was reused");
@@ -174,7 +175,7 @@ void Tests() {
   {
     Tables t;
     Map(t);
-    const u64 first = Draw(t);
+    const uint64_t first = Draw(t);
     int other_channel{};
     t.channel_state = &other_channel;
     Check(Draw(t) != first, "a channel change kept reuse");

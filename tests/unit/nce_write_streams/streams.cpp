@@ -8,17 +8,18 @@
 #include <stdexcept>
 #include <string_view>
 #include <vector>
-#include "yuzu_common/common_types.h"
+#include "yuzu_video_core/address_types.h"
+#include <cstdint>
 #include "nxemu-os/core/nce_write_streams.h"
 
 namespace Core {
-constexpr u64 DEVICE_PAGESIZE = 0x1000;
+constexpr uint64_t DEVICE_PAGESIZE = 0x1000;
 }
 
 namespace {
 
-constexpr u64 Page = Core::DEVICE_PAGESIZE;
-constexpr u64 MaxWritablePages = Core::NceWriteStreams<>::MaxWritablePages;
+constexpr uint64_t Page = Core::DEVICE_PAGESIZE;
+constexpr uint64_t MaxWritablePages = Core::NceWriteStreams<>::MaxWritablePages;
 
 unsigned checks{};
 
@@ -40,12 +41,12 @@ struct PageState {
 };
 
 struct Metrics {
-    u64 faults = 0;
-    u64 ahead_pages = 0;      // pages invalidated before the guest reached them
-    u64 lost_gpu_pages = 0;   // GPU-written data dropped ahead of any guest write
-    u64 lost_texture_pages = 0; // other caches dropped ahead of any guest write
-    u64 lost_alias_pages = 0; // aliased device mappings skipped ahead of any guest write
-    u64 wasted_pages = 0;     // invalidated ahead, never written: uploaded again for nothing
+    uint64_t faults = 0;
+    uint64_t ahead_pages = 0;      // pages invalidated before the guest reached them
+    uint64_t lost_gpu_pages = 0;   // GPU-written data dropped ahead of any guest write
+    uint64_t lost_texture_pages = 0; // other caches dropped ahead of any guest write
+    uint64_t lost_alias_pages = 0; // aliased device mappings skipped ahead of any guest write
+    uint64_t wasted_pages = 0;     // invalidated ahead, never written: uploaded again for nothing
 };
 
 struct World {
@@ -64,8 +65,8 @@ struct BufferCache {
 
     World* world;
 
-    bool AnyGpuData(DAddr addr, u64 size) const {
-        for (u64 page = addr / Page; page < (addr + size + Page - 1) / Page; ++page) {
+    bool AnyGpuData(DAddr addr, uint64_t size) const {
+        for (uint64_t page = addr / Page; page < (addr + size + Page - 1) / Page; ++page) {
             if (world->pages[page].gpu_data) {
                 return true;
             }
@@ -75,7 +76,7 @@ struct BufferCache {
 
     struct Tracker {
         BufferCache* cache;
-        bool IsRegionGpuModified(DAddr addr, u64 size) const {
+        bool IsRegionGpuModified(DAddr addr, uint64_t size) const {
             return cache->AnyGpuData(addr, size);
         }
     } memory_tracker{this};
@@ -85,7 +86,7 @@ struct BufferCache {
         }
     } gpu_modified_ranges;
     struct History {
-        bool MayHaveWrites(DAddr, u64) const {
+        bool MayHaveWrites(DAddr, uint64_t) const {
             return true;
         }
     } gpu_write_history;
@@ -93,22 +94,22 @@ struct BufferCache {
     bool HasGpuModifiedRanges() const {
         return !gpu_modified_ranges.Empty();
     }
-    bool MayHaveGpuWriteHistory(DAddr addr, u64 size) const {
+    bool MayHaveGpuWriteHistory(DAddr addr, uint64_t size) const {
         return gpu_write_history.MayHaveWrites(addr, size);
     }
 
-    bool AwaitsProtectedDownload(DAddr, u64) const {
+    bool AwaitsProtectedDownload(DAddr, uint64_t) const {
         return false;
     }
-    bool IsRegionGpuModified(DAddr addr, u64 size) const {
+    bool IsRegionGpuModified(DAddr addr, uint64_t size) const {
         return AnyGpuData(addr, size);
     }
     // Production InvalidateMemory drops the GPU data of the range and marks it CPU-modified
-    void InvalidateMemory(DAddr addr, u64 size) {
+    void InvalidateMemory(DAddr addr, uint64_t size) {
         WriteMemory(addr, size);
     }
-    void WriteMemory(DAddr addr, u64 size) {
-        for (u64 page = addr / Page; page < (addr + size) / Page; ++page) {
+    void WriteMemory(DAddr addr, uint64_t size) {
+        for (uint64_t page = addr / Page; page < (addr + size) / Page; ++page) {
             PageState& state = world->pages[page];
             if (state.gpu_data) {
                 ++world->metrics.lost_gpu_pages;
@@ -121,7 +122,7 @@ struct BufferCache {
         }
     }
 
-    u64 WriteMemoryAhead(DAddr device_addr, u64 size);
+    uint64_t WriteMemoryAhead(DAddr device_addr, uint64_t size);
 };
 
 #include "write_memory_ahead.inc"
@@ -148,7 +149,7 @@ public:
         world.pages = std::move(pages);
     }
 
-    void Write(u64 page) {
+    void Write(uint64_t page) {
         if (world.pages[page].Protected()) {
             Fault(page);
         }
@@ -157,7 +158,7 @@ public:
     }
 
     Metrics Finish() {
-        for (u64 page = 0; page < world.pages.size(); ++page) {
+        for (uint64_t page = 0; page < world.pages.size(); ++page) {
             if (world.ahead[page] && !world.written[page]) {
                 ++world.metrics.wasted_pages;
             }
@@ -166,14 +167,14 @@ public:
     }
 
 private:
-    bool IsProtectedAddr(u64 addr) const {
-        const u64 page = addr / Page;
+    bool IsProtectedAddr(uint64_t addr) const {
+        const uint64_t page = addr / Page;
         return page >= world.pages.size() || world.pages[page].Protected();
     }
 
     // The CPU side window: contiguous protected pages after the fault (memory.cpp)
-    u64 WindowPages(u64 page, u64 window_pages) const {
-        u64 pages = 1;
+    uint64_t WindowPages(uint64_t page, uint64_t window_pages) const {
+        uint64_t pages = 1;
         while (pages < window_pages && page + pages < world.pages.size() &&
                world.pages[page + pages].Protected()) {
             ++pages;
@@ -182,7 +183,7 @@ private:
     }
 
     // OnCacheInvalidation: the guest writes this page, every cache drops it
-    void FullInvalidate(u64 page, bool ahead) {
+    void FullInvalidate(uint64_t page, bool ahead) {
         PageState& state = world.pages[page];
         if (ahead) {
             world.ahead[page] = true;
@@ -193,37 +194,37 @@ private:
         state = {};
     }
 
-    void Fault(u64 page) {
+    void Fault(uint64_t page) {
         ++world.metrics.faults;
-        const u64 addr = page * Page;
+        const uint64_t addr = page * Page;
         switch (policy) {
         case Policy::None:
             FullInvalidate(page, false);
             break;
         case Policy::Current: {
             const auto fault = streams.Begin(addr);
-            const u64 window = WindowPages(page, fault.window_pages);
+            const uint64_t window = WindowPages(page, fault.window_pages);
             FullInvalidate(page, false);
             // Model VideoManager::InvalidateNceMemory: stop the contiguous candidate range before
             // any following page that has a second device mapping (alias).
-            u64 unaliased_ahead = 0;
+            uint64_t unaliased_ahead = 0;
             while (1 + unaliased_ahead < window && !world.pages[page + 1 + unaliased_ahead].aliased) {
                 ++unaliased_ahead;
             }
-            u64 ahead = 0;
+            uint64_t ahead = 0;
             if (unaliased_ahead > 0) {
                 ahead = cache.WriteMemoryAhead(addr + Page, unaliased_ahead * Page);
                 Check(ahead % Page == 0 && ahead <= unaliased_ahead * Page,
                       "WriteMemoryAhead returns whole pages of the range");
-                for (u64 i = 1; i <= ahead / Page; ++i) {
+                for (uint64_t i = 1; i <= ahead / Page; ++i) {
                     world.ahead[page + i] = true;
                     ++world.metrics.ahead_pages;
                 }
             }
-            const u64 invalidated = Page + ahead;
-            const u64 next = Core::NextProtectedPage(
+            const uint64_t invalidated = Page + ahead;
+            const uint64_t next = Core::NextProtectedPage(
                 addr + Page, addr + invalidated + MaxWritablePages * Page, Page,
-                [&](u64 candidate) { return IsProtectedAddr(candidate); });
+                [&](uint64_t candidate) { return IsProtectedAddr(candidate); });
             streams.End(fault, next);
             break;
         }
@@ -239,16 +240,16 @@ private:
 struct Scenario {
     const char* name;
     std::vector<PageState> pages;
-    std::vector<u64> writes;
+    std::vector<uint64_t> writes;
 };
 
-std::vector<PageState> Buffer(u64 count) {
+std::vector<PageState> Buffer(uint64_t count) {
     return std::vector<PageState>(count, PageState{.buffer = true});
 }
 
-std::vector<u64> Sequence(u64 begin, u64 end) {
-    std::vector<u64> pages;
-    for (u64 page = begin; page < end; ++page) {
+std::vector<uint64_t> Sequence(uint64_t begin, uint64_t end) {
+    std::vector<uint64_t> pages;
+    for (uint64_t page = begin; page < end; ++page) {
         pages.push_back(page);
     }
     return pages;
@@ -262,14 +263,14 @@ std::vector<Scenario> Scenarios() {
     {
         // Vertices, indices and uniforms filled in turn, apart in memory
         std::vector<PageState> pages(3 * 128);
-        for (u64 stream = 0; stream < 3; ++stream) {
-            for (u64 page = 0; page < 64; ++page) {
+        for (uint64_t stream = 0; stream < 3; ++stream) {
+            for (uint64_t page = 0; page < 64; ++page) {
                 pages[stream * 128 + page].buffer = true;
             }
         }
-        std::vector<u64> writes;
-        for (u64 page = 0; page < 64; ++page) {
-            for (u64 stream = 0; stream < 3; ++stream) {
+        std::vector<uint64_t> writes;
+        for (uint64_t page = 0; page < 64; ++page) {
+            for (uint64_t stream = 0; stream < 3; ++stream) {
                 writes.push_back(stream * 128 + page);
             }
         }
@@ -278,7 +279,7 @@ std::vector<Scenario> Scenarios() {
 
     {
         auto pages = Buffer(256);
-        for (u64 page = 8; page < 256; page += 16) {
+        for (uint64_t page = 8; page < 256; page += 16) {
             pages[page].texture = true;
         }
         scenarios.push_back({"buffer sharing pages with textures", std::move(pages),
@@ -287,7 +288,7 @@ std::vector<Scenario> Scenarios() {
 
     {
         auto pages = Buffer(256);
-        for (u64 page = 64; page < 96; ++page) {
+        for (uint64_t page = 64; page < 96; ++page) {
             pages[page].buffer = false;
         }
         scenarios.push_back({"buffer partly writable already", std::move(pages),
@@ -296,7 +297,7 @@ std::vector<Scenario> Scenarios() {
 
     {
         auto pages = Buffer(64);
-        for (u64 page = 34; page < 64; ++page) {
+        for (uint64_t page = 34; page < 64; ++page) {
             pages[page].gpu_data = true;
         }
         scenarios.push_back({"GPU data after the written pages", std::move(pages),
@@ -319,8 +320,8 @@ std::vector<Scenario> Scenarios() {
     }
 
     {
-        std::vector<u64> writes;
-        u64 seed = 0x2545F4914F6CDD1DULL;
+        std::vector<uint64_t> writes;
+        uint64_t seed = 0x2545F4914F6CDD1DULL;
         for (int i = 0; i < 4096; ++i) {
             seed = seed * 6364136223846793005ULL + 1442695040888963407ULL;
             writes.push_back((seed >> 33) % 1024);
@@ -332,7 +333,7 @@ std::vector<Scenario> Scenarios() {
 
 Metrics Run(const Scenario& scenario, Policy policy) {
     Simulator simulator{policy, scenario.pages};
-    for (const u64 page : scenario.writes) {
+    for (const uint64_t page : scenario.writes) {
         simulator.Write(page);
     }
     return simulator.Finish();
@@ -361,10 +362,10 @@ void TestStreams() {
     Check(streams.Begin(0x26000).window_pages == 1, "a third stream replaced the first one");
     Check(streams.Begin(0x101000).window_pages == 1, "and then the second one");
 
-    Check(Core::NextProtectedPage(0x1000, 0x5000, 0x1000, [](u64 page) { return page == 0x3000; }) ==
+    Check(Core::NextProtectedPage(0x1000, 0x5000, 0x1000, [](uint64_t page) { return page == 0x3000; }) ==
               0x3000,
           "the first protected page is found");
-    Check(Core::NextProtectedPage(0x1000, 0x5000, 0x1000, [](u64) { return false; }) == 0x5000,
+    Check(Core::NextProtectedPage(0x1000, 0x5000, 0x1000, [](uint64_t) { return false; }) == 0x5000,
           "no protected page gives the end of the scan");
 }
 

@@ -13,24 +13,24 @@ namespace FileSys {
 
 namespace {
 
-using Node = impl::BucketTreeNode<const s64*>;
+using Node = impl::BucketTreeNode<const int64_t*>;
 static_assert(sizeof(Node) == sizeof(BucketTree::NodeHeader));
 static_assert(std::is_trivial_v<Node>);
 
-constexpr inline s32 NodeHeaderSize = sizeof(BucketTree::NodeHeader);
+constexpr inline int32_t NodeHeaderSize = sizeof(BucketTree::NodeHeader);
 
 class StorageNode {
 private:
     class Offset {
     public:
-        using difference_type = s64;
+        using difference_type = int64_t;
 
     private:
-        s64 m_offset;
-        s32 m_stride;
+        int64_t m_offset;
+        int32_t m_stride;
 
     public:
-        constexpr Offset(s64 offset, s32 stride) : m_offset(offset), m_stride(stride) {}
+        constexpr Offset(int64_t offset, int32_t stride) : m_offset(offset), m_stride(stride) {}
 
         constexpr Offset& operator++() {
             m_offset += m_stride;
@@ -79,36 +79,36 @@ private:
             return m_offset != rhs.m_offset;
         }
 
-        constexpr s64 Get() const {
+        constexpr int64_t Get() const {
             return m_offset;
         }
     };
 
 private:
     const Offset m_start;
-    const s32 m_count;
-    s32 m_index;
+    const int32_t m_count;
+    int32_t m_index;
 
 public:
-    StorageNode(size_t size, s32 count)
-        : m_start(NodeHeaderSize, static_cast<s32>(size)), m_count(count), m_index(-1) {}
-    StorageNode(s64 ofs, size_t size, s32 count)
-        : m_start(NodeHeaderSize + ofs, static_cast<s32>(size)), m_count(count), m_index(-1) {}
+    StorageNode(size_t size, int32_t count)
+        : m_start(NodeHeaderSize, static_cast<int32_t>(size)), m_count(count), m_index(-1) {}
+    StorageNode(int64_t ofs, size_t size, int32_t count)
+        : m_start(NodeHeaderSize + ofs, static_cast<int32_t>(size)), m_count(count), m_index(-1) {}
 
-    s32 GetIndex() const {
+    int32_t GetIndex() const {
         return m_index;
     }
 
-    void Find(const char* buffer, s64 virtual_address) {
-        s32 end = m_count;
+    void Find(const char* buffer, int64_t virtual_address) {
+        int32_t end = m_count;
         StorageNode::Offset pos = m_start;
 
         while (end > 0) {
-            s32 half = end / 2;
+            int32_t half = end / 2;
             StorageNode::Offset mid = pos + half;
 
-            s64 offset = 0;
-            std::memcpy(std::addressof(offset), buffer + mid.Get(), sizeof(s64));
+            int64_t offset = 0;
+            std::memcpy(std::addressof(offset), buffer + mid.Get(), sizeof(int64_t));
 
             if (offset <= virtual_address) {
                 pos = mid + 1;
@@ -118,18 +118,18 @@ public:
             }
         }
 
-        m_index = static_cast<s32>(pos - m_start) - 1;
+        m_index = static_cast<int32_t>(pos - m_start) - 1;
     }
 
-    Result Find(VirtualFile storage, s64 virtual_address) {
-        s32 end = m_count;
+    Result Find(VirtualFile storage, int64_t virtual_address) {
+        int32_t end = m_count;
         StorageNode::Offset pos = m_start;
 
         while (end > 0) {
-            s32 half = end / 2;
+            int32_t half = end / 2;
             StorageNode::Offset mid = pos + half;
 
-            s64 offset = 0;
+            int64_t offset = 0;
             storage->ReadObject(std::addressof(offset), mid.Get());
 
             if (offset <= virtual_address) {
@@ -140,14 +140,14 @@ public:
             }
         }
 
-        m_index = static_cast<s32>(pos - m_start) - 1;
+        m_index = static_cast<int32_t>(pos - m_start) - 1;
         R_SUCCEED();
     }
 };
 
 } // namespace
 
-void BucketTree::Header::Format(s32 entry_count_) {
+void BucketTree::Header::Format(int32_t entry_count_) {
     ASSERT(entry_count_ >= 0);
 
     this->magic = Magic;
@@ -163,7 +163,7 @@ Result BucketTree::Header::Verify() const {
     R_SUCCEED();
 }
 
-Result BucketTree::NodeHeader::Verify(s32 node_index, size_t node_size, size_t entry_size) const {
+Result BucketTree::NodeHeader::Verify(int32_t node_index, size_t node_size, size_t entry_size) const {
     R_UNLESS(this->index == node_index, ResultInvalidBucketTreeNodeIndex);
     R_UNLESS(entry_size != 0 && node_size >= entry_size + NodeHeaderSize, ResultInvalidSize);
 
@@ -176,9 +176,9 @@ Result BucketTree::NodeHeader::Verify(s32 node_index, size_t node_size, size_t e
 }
 
 Result BucketTree::Initialize(VirtualFile node_storage, VirtualFile entry_storage, size_t node_size,
-                              size_t entry_size, s32 entry_count) {
+                              size_t entry_size, int32_t entry_count) {
     // Validate preconditions.
-    ASSERT(entry_size >= sizeof(s64));
+    ASSERT(entry_size >= sizeof(int64_t));
     ASSERT(node_size >= entry_size + sizeof(NodeHeader));
     ASSERT(NodeSizeMin <= node_size && node_size <= NodeSizeMax);
     ASSERT(Common::IsPowerOfTwo(node_size));
@@ -194,23 +194,23 @@ Result BucketTree::Initialize(VirtualFile node_storage, VirtualFile entry_storag
     };
 
     // Read node.
-    node_storage->Read(reinterpret_cast<u8*>(m_node_l1.Get()), node_size);
+    node_storage->Read(reinterpret_cast<uint8_t*>(m_node_l1.Get()), node_size);
 
     // Verify node.
-    R_TRY(m_node_l1->Verify(0, node_size, sizeof(s64)));
+    R_TRY(m_node_l1->Verify(0, node_size, sizeof(int64_t)));
 
     // Validate offsets.
-    const s32 offset_count = GetOffsetCount(node_size);
-    const s32 entry_set_count = GetEntrySetCount(node_size, entry_size, entry_count);
+    const int32_t offset_count = GetOffsetCount(node_size);
+    const int32_t entry_set_count = GetEntrySetCount(node_size, entry_size, entry_count);
     const Node* const node = m_node_l1.Get<Node>();
 
-    s64 start_offset;
+    int64_t start_offset;
     if (offset_count < entry_set_count && node->GetCount() < offset_count) {
         start_offset = *node->GetEnd();
     } else {
         start_offset = *node->GetBegin();
     }
-    const s64 end_offset = node->GetEndOffset();
+    const int64_t end_offset = node->GetEndOffset();
 
     R_UNLESS(0 <= start_offset && start_offset <= node->GetBeginOffset(),
              ResultInvalidBucketTreeEntryOffset);
@@ -233,7 +233,7 @@ Result BucketTree::Initialize(VirtualFile node_storage, VirtualFile entry_storag
     R_SUCCEED();
 }
 
-void BucketTree::Initialize(size_t node_size, s64 end_offset) {
+void BucketTree::Initialize(size_t node_size, int64_t end_offset) {
     ASSERT(NodeSizeMin <= node_size && node_size <= NodeSizeMax);
     ASSERT(Common::IsPowerOfTwo(node_size));
     ASSERT(end_offset > 0);
@@ -263,7 +263,7 @@ void BucketTree::Finalize() {
     }
 }
 
-Result BucketTree::Find(Visitor* visitor, s64 virtual_address) {
+Result BucketTree::Find(Visitor* visitor, int64_t virtual_address) {
     ASSERT(visitor != nullptr);
     ASSERT(this->IsInitialized());
 
@@ -296,18 +296,18 @@ Result BucketTree::EnsureOffsetCache() {
     R_SUCCEED_IF(m_offset_cache.is_initialized);
 
     // Read/verify L1.
-    m_node_storage->Read(reinterpret_cast<u8*>(m_node_l1.Get()), m_node_size);
-    R_TRY(m_node_l1->Verify(0, m_node_size, sizeof(s64)));
+    m_node_storage->Read(reinterpret_cast<uint8_t*>(m_node_l1.Get()), m_node_size);
+    R_TRY(m_node_l1->Verify(0, m_node_size, sizeof(int64_t)));
 
     Node* const node = m_node_l1.Get<Node>();
 
-    s64 start_offset;
+    int64_t start_offset;
     if (m_offset_count < m_entry_set_count && node->GetCount() < m_offset_count) {
         start_offset = *node->GetEnd();
     } else {
         start_offset = *node->GetBegin();
     }
-    const s64 end_offset = node->GetEndOffset();
+    const int64_t end_offset = node->GetEndOffset();
 
     R_UNLESS(0 <= start_offset && start_offset <= node->GetBeginOffset(),
              ResultInvalidBucketTreeEntryOffset);
@@ -339,17 +339,17 @@ Result BucketTree::Visitor::MoveNext() {
     R_UNLESS(this->IsValid(), ResultOutOfRange);
 
     // Invalidate our index, and read the header for the next index.
-    s32 entry_index = m_entry_index + 1;
+    int32_t entry_index = m_entry_index + 1;
     if (entry_index == m_entry_set.info.count) {
-        const s32 entry_set_index = m_entry_set.info.index + 1;
+        const int32_t entry_set_index = m_entry_set.info.index + 1;
         R_UNLESS(entry_set_index < m_entry_set_count, ResultOutOfRange);
 
         m_entry_index = -1;
 
-        const s64 end = m_entry_set.info.end;
+        const int64_t end = m_entry_set.info.end;
 
         const size_t entry_set_size = m_tree->m_node_size;
-        const s64 entry_set_offset = entry_set_index * static_cast<s64>(entry_set_size);
+        const int64_t entry_set_offset = entry_set_index * static_cast<int64_t>(entry_set_size);
 
         m_tree->m_entry_storage->ReadObject(std::addressof(m_entry_set), entry_set_offset);
         R_TRY(m_entry_set.header.Verify(entry_set_index, entry_set_size, m_tree->m_entry_size));
@@ -364,9 +364,9 @@ Result BucketTree::Visitor::MoveNext() {
 
     // Read the new entry.
     const size_t entry_size = m_tree->m_entry_size;
-    const s64 entry_offset = impl::GetBucketTreeEntryOffset(
+    const int64_t entry_offset = impl::GetBucketTreeEntryOffset(
         m_entry_set.info.index, m_tree->m_node_size, entry_size, entry_index);
-    m_tree->m_entry_storage->Read(reinterpret_cast<u8*>(m_entry), entry_size, entry_offset);
+    m_tree->m_entry_storage->Read(reinterpret_cast<uint8_t*>(m_entry), entry_size, entry_offset);
 
     // Note that we changed index.
     m_entry_index = entry_index;
@@ -377,17 +377,17 @@ Result BucketTree::Visitor::MovePrevious() {
     R_UNLESS(this->IsValid(), ResultOutOfRange);
 
     // Invalidate our index, and read the header for the previous index.
-    s32 entry_index = m_entry_index;
+    int32_t entry_index = m_entry_index;
     if (entry_index == 0) {
         R_UNLESS(m_entry_set.info.index > 0, ResultOutOfRange);
 
         m_entry_index = -1;
 
-        const s64 start = m_entry_set.info.start;
+        const int64_t start = m_entry_set.info.start;
 
         const size_t entry_set_size = m_tree->m_node_size;
-        const s32 entry_set_index = m_entry_set.info.index - 1;
-        const s64 entry_set_offset = entry_set_index * static_cast<s64>(entry_set_size);
+        const int32_t entry_set_index = m_entry_set.info.index - 1;
+        const int64_t entry_set_offset = entry_set_index * static_cast<int64_t>(entry_set_size);
 
         m_tree->m_entry_storage->ReadObject(std::addressof(m_entry_set), entry_set_offset);
         R_TRY(m_entry_set.header.Verify(entry_set_index, entry_set_size, m_tree->m_entry_size));
@@ -404,48 +404,48 @@ Result BucketTree::Visitor::MovePrevious() {
 
     // Read the new entry.
     const size_t entry_size = m_tree->m_entry_size;
-    const s64 entry_offset = impl::GetBucketTreeEntryOffset(
+    const int64_t entry_offset = impl::GetBucketTreeEntryOffset(
         m_entry_set.info.index, m_tree->m_node_size, entry_size, entry_index);
-    m_tree->m_entry_storage->Read(reinterpret_cast<u8*>(m_entry), entry_size, entry_offset);
+    m_tree->m_entry_storage->Read(reinterpret_cast<uint8_t*>(m_entry), entry_size, entry_offset);
 
     // Note that we changed index.
     m_entry_index = entry_index;
     R_SUCCEED();
 }
 
-Result BucketTree::Visitor::Find(s64 virtual_address) {
+Result BucketTree::Visitor::Find(int64_t virtual_address) {
     ASSERT(m_tree != nullptr);
 
     const Node* const node = m_tree->m_node_l1.Get<Node>();
     R_UNLESS(virtual_address < node->GetEndOffset(), ResultOutOfRange);
 
     // Get the entry set index.
-    s32 entry_set_index = -1;
+    int32_t entry_set_index = -1;
     if (m_tree->IsExistOffsetL2OnL1() && virtual_address < node->GetBeginOffset()) {
-        const s64* const start = node->GetEnd();
-        const s64* const end = node->GetBegin() + m_tree->m_offset_count;
+        const int64_t* const start = node->GetEnd();
+        const int64_t* const end = node->GetBegin() + m_tree->m_offset_count;
 
-        const s64* pos = std::upper_bound(start, end, virtual_address);
+        const int64_t* pos = std::upper_bound(start, end, virtual_address);
         R_UNLESS(start < pos, ResultOutOfRange);
         --pos;
 
-        entry_set_index = static_cast<s32>(pos - start);
+        entry_set_index = static_cast<int32_t>(pos - start);
     } else {
-        const s64* const start = node->GetBegin();
-        const s64* const end = node->GetEnd();
+        const int64_t* const start = node->GetBegin();
+        const int64_t* const end = node->GetEnd();
 
-        const s64* pos = std::upper_bound(start, end, virtual_address);
+        const int64_t* pos = std::upper_bound(start, end, virtual_address);
         R_UNLESS(start < pos, ResultOutOfRange);
         --pos;
 
         if (m_tree->IsExistL2()) {
-            const s32 node_index = static_cast<s32>(pos - start);
+            const int32_t node_index = static_cast<int32_t>(pos - start);
             R_UNLESS(0 <= node_index && node_index < m_tree->m_offset_count,
                      ResultInvalidBucketTreeNodeOffset);
 
             R_TRY(this->FindEntrySet(std::addressof(entry_set_index), virtual_address, node_index));
         } else {
-            entry_set_index = static_cast<s32>(pos - start);
+            entry_set_index = static_cast<int32_t>(pos - start);
         }
     }
 
@@ -461,7 +461,7 @@ Result BucketTree::Visitor::Find(s64 virtual_address) {
     R_SUCCEED();
 }
 
-Result BucketTree::Visitor::FindEntrySet(s32* out_index, s64 virtual_address, s32 node_index) {
+Result BucketTree::Visitor::FindEntrySet(int32_t* out_index, int64_t virtual_address, int32_t node_index) {
     const size_t node_size = m_tree->m_node_size;
 
     PooledBuffer pool(node_size, 1);
@@ -474,54 +474,54 @@ Result BucketTree::Visitor::FindEntrySet(s32* out_index, s64 virtual_address, s3
     }
 }
 
-Result BucketTree::Visitor::FindEntrySetWithBuffer(s32* out_index, s64 virtual_address,
-                                                   s32 node_index, char* buffer) {
+Result BucketTree::Visitor::FindEntrySetWithBuffer(int32_t* out_index, int64_t virtual_address,
+                                                   int32_t node_index, char* buffer) {
     // Calculate node extents.
     const size_t node_size = m_tree->m_node_size;
-    const s64 node_offset = (node_index + 1) * static_cast<s64>(node_size);
+    const int64_t node_offset = (node_index + 1) * static_cast<int64_t>(node_size);
     VirtualFile storage = m_tree->m_node_storage;
 
     // Read the node.
-    storage->Read(reinterpret_cast<u8*>(buffer), node_size, node_offset);
+    storage->Read(reinterpret_cast<uint8_t*>(buffer), node_size, node_offset);
 
     // Validate the header.
     NodeHeader header;
     std::memcpy(std::addressof(header), buffer, NodeHeaderSize);
-    R_TRY(header.Verify(node_index, node_size, sizeof(s64)));
+    R_TRY(header.Verify(node_index, node_size, sizeof(int64_t)));
 
     // Create the node, and find.
-    StorageNode node(sizeof(s64), header.count);
+    StorageNode node(sizeof(int64_t), header.count);
     node.Find(buffer, virtual_address);
     R_UNLESS(node.GetIndex() >= 0, ResultInvalidBucketTreeVirtualOffset);
 
     // Return the index.
-    *out_index = static_cast<s32>(m_tree->GetEntrySetIndex(header.index, node.GetIndex()));
+    *out_index = static_cast<int32_t>(m_tree->GetEntrySetIndex(header.index, node.GetIndex()));
     R_SUCCEED();
 }
 
-Result BucketTree::Visitor::FindEntrySetWithoutBuffer(s32* out_index, s64 virtual_address,
-                                                      s32 node_index) {
+Result BucketTree::Visitor::FindEntrySetWithoutBuffer(int32_t* out_index, int64_t virtual_address,
+                                                      int32_t node_index) {
     // Calculate node extents.
     const size_t node_size = m_tree->m_node_size;
-    const s64 node_offset = (node_index + 1) * static_cast<s64>(node_size);
+    const int64_t node_offset = (node_index + 1) * static_cast<int64_t>(node_size);
     VirtualFile storage = m_tree->m_node_storage;
 
     // Read and validate the header.
     NodeHeader header;
     storage->ReadObject(std::addressof(header), node_offset);
-    R_TRY(header.Verify(node_index, node_size, sizeof(s64)));
+    R_TRY(header.Verify(node_index, node_size, sizeof(int64_t)));
 
     // Create the node, and find.
-    StorageNode node(node_offset, sizeof(s64), header.count);
+    StorageNode node(node_offset, sizeof(int64_t), header.count);
     R_TRY(node.Find(storage, virtual_address));
     R_UNLESS(node.GetIndex() >= 0, ResultOutOfRange);
 
     // Return the index.
-    *out_index = static_cast<s32>(m_tree->GetEntrySetIndex(header.index, node.GetIndex()));
+    *out_index = static_cast<int32_t>(m_tree->GetEntrySetIndex(header.index, node.GetIndex()));
     R_SUCCEED();
 }
 
-Result BucketTree::Visitor::FindEntry(s64 virtual_address, s32 entry_set_index) {
+Result BucketTree::Visitor::FindEntry(int64_t virtual_address, int32_t entry_set_index) {
     const size_t entry_set_size = m_tree->m_node_size;
 
     PooledBuffer pool(entry_set_size, 1);
@@ -533,16 +533,16 @@ Result BucketTree::Visitor::FindEntry(s64 virtual_address, s32 entry_set_index) 
     }
 }
 
-Result BucketTree::Visitor::FindEntryWithBuffer(s64 virtual_address, s32 entry_set_index,
+Result BucketTree::Visitor::FindEntryWithBuffer(int64_t virtual_address, int32_t entry_set_index,
                                                 char* buffer) {
     // Calculate entry set extents.
     const size_t entry_size = m_tree->m_entry_size;
     const size_t entry_set_size = m_tree->m_node_size;
-    const s64 entry_set_offset = entry_set_index * static_cast<s64>(entry_set_size);
+    const int64_t entry_set_offset = entry_set_index * static_cast<int64_t>(entry_set_size);
     VirtualFile storage = m_tree->m_entry_storage;
 
     // Read the entry set.
-    storage->Read(reinterpret_cast<u8*>(buffer), entry_set_size, entry_set_offset);
+    storage->Read(reinterpret_cast<uint8_t*>(buffer), entry_set_size, entry_set_offset);
 
     // Validate the entry_set.
     EntrySetHeader entry_set;
@@ -555,8 +555,8 @@ Result BucketTree::Visitor::FindEntryWithBuffer(s64 virtual_address, s32 entry_s
     R_UNLESS(node.GetIndex() >= 0, ResultOutOfRange);
 
     // Copy the data into entry.
-    const s32 entry_index = node.GetIndex();
-    const s64 entry_offset = impl::GetBucketTreeEntryOffset(0, entry_size, entry_index);
+    const int32_t entry_index = node.GetIndex();
+    const int64_t entry_offset = impl::GetBucketTreeEntryOffset(0, entry_size, entry_index);
     std::memcpy(m_entry, buffer + entry_offset, entry_size);
 
     // Set our entry set/index.
@@ -566,11 +566,11 @@ Result BucketTree::Visitor::FindEntryWithBuffer(s64 virtual_address, s32 entry_s
     R_SUCCEED();
 }
 
-Result BucketTree::Visitor::FindEntryWithoutBuffer(s64 virtual_address, s32 entry_set_index) {
+Result BucketTree::Visitor::FindEntryWithoutBuffer(int64_t virtual_address, int32_t entry_set_index) {
     // Calculate entry set extents.
     const size_t entry_size = m_tree->m_entry_size;
     const size_t entry_set_size = m_tree->m_node_size;
-    const s64 entry_set_offset = entry_set_index * static_cast<s64>(entry_set_size);
+    const int64_t entry_set_offset = entry_set_index * static_cast<int64_t>(entry_set_size);
     VirtualFile storage = m_tree->m_entry_storage;
 
     // Read and validate the entry_set.
@@ -584,10 +584,10 @@ Result BucketTree::Visitor::FindEntryWithoutBuffer(s64 virtual_address, s32 entr
     R_UNLESS(node.GetIndex() >= 0, ResultOutOfRange);
 
     // Copy the data into entry.
-    const s32 entry_index = node.GetIndex();
-    const s64 entry_offset =
+    const int32_t entry_index = node.GetIndex();
+    const int64_t entry_offset =
         impl::GetBucketTreeEntryOffset(entry_set_offset, entry_size, entry_index);
-    storage->Read(reinterpret_cast<u8*>(m_entry), entry_size, entry_offset);
+    storage->Read(reinterpret_cast<uint8_t*>(m_entry), entry_size, entry_offset);
 
     // Set our entry set/index.
     m_entry_set = entry_set;

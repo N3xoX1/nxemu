@@ -53,13 +53,13 @@ void TestSiblingOrder() {
     }
 }
 void TestVisitedBlocks() {
-    for (u32 address = 8; address < 256; address += 8) {
+    for (uint32_t address = 8; address < 256; address += 8) {
         // Rebuild after every query: the real method splits a matched interval.
         std::array<Block, 3> blocks;
         Fixture fixture;
         for (size_t i = 0; i < blocks.size(); ++i) {
-            blocks[i].begin = Location{static_cast<u32>(40 + i * 64)};
-            blocks[i].end = Location{static_cast<u32>(64 + i * 64)};
+            blocks[i].begin = Location{static_cast<uint32_t>(40 + i * 64)};
+            blocks[i].end = Location{static_cast<uint32_t>(64 + i * 64)};
             fixture.functions[0].blocks.insert(blocks[i]);
         }
         const Location pc{address};

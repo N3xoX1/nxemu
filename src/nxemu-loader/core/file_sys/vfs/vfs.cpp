@@ -166,9 +166,9 @@ std::shared_ptr<SaveTransaction> VfsDirectory::GetSaveTransaction() const {
     return nullptr;
 }
 
-std::optional<u8> VfsFile::ReadByte(std::size_t offset) const {
-    u8 out{};
-    const std::size_t size = Read(&out, sizeof(u8), offset);
+std::optional<uint8_t> VfsFile::ReadByte(std::size_t offset) const {
+    uint8_t out{};
+    const std::size_t size = Read(&out, sizeof(uint8_t), offset);
     if (size == 1) {
         return out;
     }
@@ -176,22 +176,22 @@ std::optional<u8> VfsFile::ReadByte(std::size_t offset) const {
     return std::nullopt;
 }
 
-std::vector<u8> VfsFile::ReadBytes(std::size_t size, std::size_t offset) const {
-    std::vector<u8> out(size);
+std::vector<uint8_t> VfsFile::ReadBytes(std::size_t size, std::size_t offset) const {
+    std::vector<uint8_t> out(size);
     std::size_t read_size = Read(out.data(), size, offset);
     out.resize(read_size);
     return out;
 }
 
-std::vector<u8> VfsFile::ReadAllBytes() const {
+std::vector<uint8_t> VfsFile::ReadAllBytes() const {
     return ReadBytes(GetSize());
 }
 
-bool VfsFile::WriteByte(u8 data, std::size_t offset) {
+bool VfsFile::WriteByte(uint8_t data, std::size_t offset) {
     return Write(&data, 1, offset) == 1;
 }
 
-std::size_t VfsFile::WriteBytes(const std::vector<u8>& data, std::size_t offset) {
+std::size_t VfsFile::WriteBytes(const std::vector<uint8_t>& data, std::size_t offset) {
     return Write(data.data(), data.size(), offset);
 }
 
@@ -493,15 +493,15 @@ bool DeepEquals(const VirtualFile& file1, const VirtualFile& file2, std::size_t 
     if (file1->GetSize() != file2->GetSize())
         return false;
 
-    std::vector<u8> f1_v(block_size);
-    std::vector<u8> f2_v(block_size);
+    std::vector<uint8_t> f1_v(block_size);
+    std::vector<uint8_t> f2_v(block_size);
     for (std::size_t i = 0; i < file1->GetSize(); i += block_size) {
         size_t f1_vs = file1->Read(f1_v.data(), block_size, i);
         size_t f2_vs = file2->Read(f2_v.data(), block_size, i);
 
         if (f1_vs != f2_vs)
             return false;
-        std::pair<std::vector<u8>::iterator, std::vector<u8>::iterator> iters = std::mismatch(f1_v.begin(), f1_v.end(), f2_v.begin(), f2_v.end());
+        std::pair<std::vector<uint8_t>::iterator, std::vector<uint8_t>::iterator> iters = std::mismatch(f1_v.begin(), f1_v.end(), f2_v.begin(), f2_v.end());
         if (iters.first != f1_v.end() && iters.second != f2_v.end())
             return false;
     }
@@ -515,7 +515,7 @@ bool VfsRawCopy(const VirtualFile& src, const VirtualFile& dest, std::size_t blo
     if (!dest->Resize(src->GetSize()))
         return false;
 
-    std::vector<u8> temp(std::min(block_size, src->GetSize()));
+    std::vector<uint8_t> temp(std::min(block_size, src->GetSize()));
     for (std::size_t i = 0; i < src->GetSize(); i += block_size) {
         const std::size_t read = std::min(block_size, src->GetSize() - i);
 

@@ -137,8 +137,8 @@ public:
     bool IsReadable() const override { return true; }
     bool Resize(size_t) override { return false; }
     bool Rename(std::string_view) override { return false; }
-    size_t Write(const u8*,size_t,size_t) override { return 0; }
-    size_t Read(u8* output,size_t length,size_t offset) const override {
+    size_t Write(const uint8_t*,size_t,size_t) override { return 0; }
+    size_t Read(uint8_t* output,size_t length,size_t offset) const override {
         if (offset>info_.size || (length && !output)) return 0;
         length=static_cast<size_t>(std::min<uint64_t>(length,info_.size-offset));
         size_t done=0;

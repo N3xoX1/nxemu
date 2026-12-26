@@ -1,16 +1,16 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include "recorder_fixture.h"
 #include <deque>
-struct CollidingHash {u64 operator()(const void*,size_t) const noexcept{return 0;}};
+struct CollidingHash {uint64_t operator()(const void*,size_t) const noexcept{return 0;}};
 int main()try {
     GuestRecipeInputCache<CollidingHash> cache;
     std::deque<Journal::Entry> retained;
-    auto regs=RecorderRegisters();std::array<u32,104> prefix{};
+    std::unique_ptr<Maxwell> regs=RecorderRegisters();std::array<uint32_t,104> prefix{};
     // Force every raw and combined hash to collide. Exact comparisons, token
     // retirement and bounded eviction must preserve every distinct recipe.
     for(size_t i=0;i<300;++i){
-        const u32 value=u32(i<(40)?i%4:i%9);
-        regs->point_size=float(value+1);prefix[0]=u32(i/15%3);
+        const uint32_t value=uint32_t(i<(40)?i%4:i%9);
+        regs->point_size=float(value+1);prefix[0]=uint32_t(i/15%3);
         const auto hint=i%2?Tegra::Engines::Maxwell3D::EngineHint::None:Tegra::Engines::Maxwell3D::EngineHint::OnHLEMacro;
         const auto result=cache.Find(*regs,GuestPipelineState::All,true,Maxwell::PrimitiveTopology::Triangles,hint,63,prefix.data(),true);
         const auto words=LegacyWords(GuestPipelineState::Capture(*regs,Maxwell::PrimitiveTopology::Triangles,hint));

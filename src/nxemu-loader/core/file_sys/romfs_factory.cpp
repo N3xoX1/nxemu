@@ -3,7 +3,7 @@
 
 #include <memory>
 #include "yuzu_common/assert_format.h"
-#include "yuzu_common/common_types.h"
+#include <cstdint>
 #include "yuzu_common/logging/log.h"
 #include "core/file_sys/common_funcs.h"
 #include "core/file_sys/content_archive.h"
@@ -31,7 +31,7 @@ RomFSFactory::RomFSFactory(FileSys::VirtualFile file_, bool updatable_, ContentP
 
 RomFSFactory::~RomFSFactory() = default;
 
-void RomFSFactory::SetPackedUpdate(VirtualFile update_raw_file, u32 version) {
+void RomFSFactory::SetPackedUpdate(VirtualFile update_raw_file, uint32_t version) {
     packed_update_raw = std::move(update_raw_file);
     packed_update_version = version;
 }
@@ -62,7 +62,7 @@ VirtualFile RomFSFactory::OpenPatchedRomFS(uint64_t title_id, LoaderContentRecor
     return nullptr;
 }
 
-VirtualFile RomFSFactory::OpenPatchedRomFSWithProgramIndex(uint64_t title_id, u8 program_index,
+VirtualFile RomFSFactory::OpenPatchedRomFSWithProgramIndex(uint64_t title_id, uint8_t program_index,
                                                            LoaderContentRecordType type) const {
     const uint64_t res_title_id = GetBaseTitleIDWithProgramIndex(title_id, program_index);
 
@@ -94,7 +94,7 @@ std::shared_ptr<NCA> RomFSFactory::GetEntry(uint64_t title_id, StorageId storage
     case StorageId::Host:
     case StorageId::GameCard:
     default:
-        UNIMPLEMENTED_MSG("Unimplemented storage_id={:02X}", static_cast<u8>(storage));
+        UNIMPLEMENTED_MSG("Unimplemented storage_id={:02X}", static_cast<uint8_t>(storage));
         return nullptr;
     }
 }
@@ -134,7 +134,7 @@ IVirtualFile * RomFsControllerImpl::PatchBaseNca(uint64_t title_id, StorageId st
     return std::make_unique<VirtualFileImpl>(patched_romfs).release();
 }
 
-IVirtualFile * RomFsControllerImpl::OpenRomFS(u64 title_id, StorageId storage_id, LoaderContentRecordType type)
+IVirtualFile * RomFsControllerImpl::OpenRomFS(uint64_t title_id, StorageId storage_id, LoaderContentRecordType type)
 {
     FileSys::VirtualFile fs = m_factory->Open(title_id, storage_id, type);
     if (fs == nullptr)

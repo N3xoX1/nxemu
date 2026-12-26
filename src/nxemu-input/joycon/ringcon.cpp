@@ -110,7 +110,7 @@ InputDriverResult Joycon_RingConProtocol::ConfigureRing()
 {
     LOG_DEBUG(Input, "ConfigureRing");
 
-    static constexpr std::array<u8, 37> JOYCON_RING_CON_CONFIG{
+    static constexpr std::array<uint8_t, 37> JOYCON_RING_CON_CONFIG{
         0x06, 0x03, 0x25, 0x06, 0x00, 0x00, 0x00, 0x00, 0x1C, 0x16, 0xED, 0x34, 0x36,
         0x00, 0x00, 0x00, 0x0A, 0x64, 0x0B, 0xE6, 0xA9, 0x22, 0x00, 0x00, 0x04, 0x00,
         0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x90, 0xA8, 0xE1, 0x34, 0x36};
@@ -122,7 +122,7 @@ InputDriverResult Joycon_RingConProtocol::ConfigureRing()
         return result;
     }
 
-    static constexpr std::array<u8, 4> JOYCON_RING_CON_POLLING_DATA{0x04, 0x01, 0x01, 0x02};
+    static constexpr std::array<uint8_t, 4> JOYCON_RING_CON_POLLING_DATA{0x04, 0x01, 0x01, 0x02};
     return SendSubCommand(Joycon_SubCommand::ENABLE_EXTERNAL_POLLING, JOYCON_RING_CON_POLLING_DATA);
 }
 

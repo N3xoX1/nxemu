@@ -20,7 +20,8 @@
 #include <vulkan/vulkan.h>
 
 #include "astc_blocks.h"
-#include "yuzu_common/common_types.h"
+#include <array>
+#include <cstdint>
 #include "yuzu_video_core/host_shaders/astc_decoder_comp_spv.h"
 #include "yuzu_video_core/textures/astc.h"
 

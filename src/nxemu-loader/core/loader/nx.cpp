@@ -13,7 +13,7 @@
 #include "system_loader.h"
 #include "loader_settings.h"
 #include "common/hex_util.h"
-#include "yuzu_common/common_types.h"
+#include <cstdint>
 #include <algorithm>
 #include <array>
 #include <cstring>
@@ -231,9 +231,9 @@ struct AppLoader_NX::Impl {
         for (uint32_t si:{selected,base}) {
             const uint32_t index=a.snapshots()[si].nacp_index;
             if (index==Absent) continue;
-            nx::Result<std::vector<u8>> bytes=session->media(index);
+            nx::Result<std::vector<uint8_t>> bytes=session->media(index);
             if (!bytes || bytes.value->size()<sizeof(FileSys::RawNACP)) return;
-            tree_nacp=std::make_unique<FileSys::NACP>(std::make_shared<FileSys::VectorVfsFile>(std::vector<u8>(bytes.value->begin(),bytes.value->end()),"control.nacp"));
+            tree_nacp=std::make_unique<FileSys::NACP>(std::make_shared<FileSys::VectorVfsFile>(std::vector<uint8_t>(bytes.value->begin(),bytes.value->end()),"control.nacp"));
             control_snapshot=si;
             break;
         }
@@ -550,7 +550,7 @@ std::optional<AppLoader_NX::CatalogMetadata> AppLoader_NX::ReadCatalogMetadata(c
     const uint32_t local=PreferredLocalized(archive,app,[&](uint32_t i) { return archive.localized_entries()[i].icon_index!=Absent; });
     const uint32_t icon=local!=Absent ? archive.localized_entries()[local].icon_index : archive.applications()[app].icon_index;
     if (icon!=Absent) {
-        nx::Result<std::vector<u8>> bytes=archive.read_media(icon);
+        nx::Result<std::vector<uint8_t>> bytes=archive.read_media(icon);
         if (bytes) result.icon=std::move(*bytes.value);
     }
     return result;
@@ -617,7 +617,7 @@ LoaderResultStatus AppLoader_NX::ReadIcon(uint8_t* out,uint32_t* size) {
     const uint32_t local=PreferredLocalized(archive,impl_->app,[&](uint32_t i) { return archive.localized_entries()[i].icon_index!=Absent; });
     const uint32_t icon=local!=Absent ? archive.localized_entries()[local].icon_index : archive.applications()[impl_->app].icon_index;
     if (icon==Absent) return LoaderResultStatus::ErrorNoIcon;
-    nx::Result<std::vector<u8>> bytes=impl_->session->media(icon);
+    nx::Result<std::vector<uint8_t>> bytes=impl_->session->media(icon);
     if (!bytes) return LoaderResultStatus::ErrorNoIcon;
     return Copy(bytes.value->data(),bytes.value->size(),out,size);
 }

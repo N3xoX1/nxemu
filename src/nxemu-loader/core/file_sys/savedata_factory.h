@@ -6,7 +6,8 @@
 #include <memory>
 #include <string>
 #include "yuzu_common/common_funcs.h"
-#include "yuzu_common/common_types.h"
+#include <array>
+#include <cstdint>
 #include "core/file_sys/fs_save_data_types.h"
 #include "core/file_sys/vfs/vfs.h"
 
@@ -34,11 +35,11 @@ public:
     VirtualDir GetSaveDataSpaceDirectory(SaveDataSpaceId space) const;
 
     static std::string GetSaveDataSpaceIdPath(SaveDataSpaceId space);
-    static std::string GetFullPath(ProgramId program_id, VirtualDir dir, SaveDataSpaceId space, SaveDataType type, uint64_t title_id, u128 user_id, uint64_t save_id);
-    static std::string GetUserGameSaveDataRoot(u128 user_id, bool future);
+    static std::string GetFullPath(ProgramId program_id, VirtualDir dir, SaveDataSpaceId space, SaveDataType type, uint64_t title_id, UserId user_id, uint64_t save_id);
+    static std::string GetUserGameSaveDataRoot(UserId user_id, bool future);
 
-    SaveDataSize ReadSaveDataSize(SaveDataType type, uint64_t title_id, u128 user_id) const;
-    void WriteSaveDataSize(SaveDataType type, uint64_t title_id, u128 user_id, SaveDataSize new_value) const;
+    SaveDataSize ReadSaveDataSize(SaveDataType type, uint64_t title_id, UserId user_id) const;
+    void WriteSaveDataSize(SaveDataType type, uint64_t title_id, UserId user_id, SaveDataSize new_value) const;
 
     void SetAutoCreate(bool state);
 

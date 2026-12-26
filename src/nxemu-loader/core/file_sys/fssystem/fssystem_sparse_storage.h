@@ -3,6 +3,7 @@
 
 #pragma once
 
+#include <cstdint>
 #include <cstring>
 
 #include "core/file_sys/fssystem/fssystem_indirect_storage.h"
@@ -23,7 +24,7 @@ private:
             return std::numeric_limits<size_t>::max();
         }
 
-        virtual size_t Read(u8* buffer, size_t size, size_t offset) const override {
+        virtual size_t Read(uint8_t* buffer, size_t size, size_t offset) const override {
             ASSERT(buffer != nullptr || size == 0);
 
             if (size > 0) {
@@ -40,7 +41,7 @@ public:
 
     using IndirectStorage::Initialize;
 
-    void Initialize(s64 end_offset) {
+    void Initialize(int64_t end_offset) {
         this->GetEntryTable().Initialize(NodeSize, end_offset);
         this->SetZeroStorage();
     }
@@ -53,18 +54,18 @@ public:
     }
 
     template <typename T>
-    void SetDataStorage(T storage, s64 offset, s64 size) {
+    void SetDataStorage(T storage, int64_t offset, int64_t size) {
         ASSERT(this->IsInitialized());
 
         this->SetStorage(0, storage, offset, size);
         this->SetZeroStorage();
     }
 
-    virtual size_t Read(u8* buffer, size_t size, size_t offset) const override;
+    virtual size_t Read(uint8_t* buffer, size_t size, size_t offset) const override;
 
 private:
     void SetZeroStorage() {
-        return this->SetStorage(1, m_zero_storage, 0, std::numeric_limits<s64>::max());
+        return this->SetStorage(1, m_zero_storage, 0, std::numeric_limits<int64_t>::max());
     }
 
 private:

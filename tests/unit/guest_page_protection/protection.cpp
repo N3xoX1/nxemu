@@ -21,7 +21,7 @@ using Core::Memory::ProtectRuns;
 constexpr MemoryPermission None{};
 constexpr MemoryPermission Read = MemoryPermission::Read;
 constexpr MemoryPermission ReadWrite = MemoryPermission::ReadWrite;
-constexpr u64 Page = 0x1000;
+constexpr uint64_t Page = 0x1000;
 
 unsigned checks{};
 
@@ -149,7 +149,7 @@ void TestGuestPermissionCursor() {
     GuestPermissionCursor cursor{ranges};
     const std::array<MemoryPermission, 8> expected{ReadWrite, ReadWrite, Read, Read,
                                                    ReadWrite, ReadWrite, None, ReadWrite};
-    for (u64 page = 0; page < expected.size(); ++page) {
+    for (uint64_t page = 0; page < expected.size(); ++page) {
         Check(cursor.At(page * Page) == expected[page], "cursor follows the ranges page by page");
     }
 
@@ -163,15 +163,15 @@ void TestGuestPermissionCursor() {
 }
 
 struct Call {
-    u64 begin;
-    u64 size;
+    uint64_t begin;
+    uint64_t size;
     MemoryPermission permission;
     bool operator==(const Call&) const = default;
 };
 
 void TestProtectRuns() {
     std::vector<Call> calls;
-    ProtectRuns runs{[&](u64 begin, u64 size, MemoryPermission permission) {
+    ProtectRuns runs{[&](uint64_t begin, uint64_t size, MemoryPermission permission) {
         calls.push_back({begin, size, permission});
     }};
 
@@ -208,7 +208,7 @@ void TestWatchCounts() {
     counts.Add(5, GuestPageWatch::Cached, 1);
     Check(counts.Watch(5).cached, "a release the page never had does not cancel a later cache");
 
-    const u64 far_page = u64{1} << 24;
+    const uint64_t far_page = uint64_t{1} << 24;
     counts.Add(far_page, GuestPageWatch::ReadCached, 3);
     counts.Add(far_page, GuestPageWatch::ReadCached, -2);
     const GpuPageWatch read_cached = counts.Watch(far_page);
@@ -274,8 +274,8 @@ struct LegacyPage {
     Mode mode;
     bool cached_type{};
     bool deferred_uncache{};
-    s32 read_cached{};
-    s32 write_protected{};
+    int32_t read_cached{};
+    int32_t write_protected{};
     MemoryPermission host = ReadWrite;
 
     MemoryPermission Permission(bool cached, bool now_read_cached) const {
@@ -296,7 +296,7 @@ struct LegacyPage {
         }
     }
 
-    void ReadCache(s32 delta) {
+    void ReadCache(int32_t delta) {
         const bool was_read_cached = read_cached > 0;
         read_cached += delta;
         const bool now_read_cached = read_cached > 0;
@@ -318,7 +318,7 @@ struct LegacyPage {
         host = Permission(!uncache_now, now_read_cached);
     }
 
-    void WriteProtect(s32 delta) {
+    void WriteProtect(int32_t delta) {
         const bool was_protected = write_protected > 0;
         write_protected += delta;
         if (was_protected == (write_protected > 0) || read_cached > 0 || !cached_type) {
@@ -334,7 +334,7 @@ enum class Event { Cache, Uncache, ReadCache, ReadRelease, WriteProtect, WriteRe
 struct PagePair {
     LegacyPage legacy;
     GpuPageWatchCounts& counts;
-    u64 page;
+    uint64_t page;
     bool video_cached{};
 
     bool Allows(Event event) const {
@@ -365,14 +365,14 @@ struct PagePair {
             break;
         case Event::ReadCache:
         case Event::ReadRelease: {
-            const s32 delta = event == Event::ReadCache ? 1 : -1;
+            const int32_t delta = event == Event::ReadCache ? 1 : -1;
             legacy.ReadCache(delta);
             counts.Add(page, GuestPageWatch::ReadCached, delta);
             break;
         }
         case Event::WriteProtect:
         case Event::WriteRelease: {
-            const s32 delta = event == Event::WriteProtect ? 1 : -1;
+            const int32_t delta = event == Event::WriteProtect ? 1 : -1;
             legacy.WriteProtect(delta);
             counts.Add(page, GuestPageWatch::WriteProtected, delta);
             break;
@@ -389,7 +389,7 @@ struct PagePair {
 struct SequenceWalk {
     Mode mode;
     GpuPageWatchCounts counts;
-    u64 next_page{};
+    uint64_t next_page{};
     std::vector<Event> events;
 
     void Check(unsigned depth) {

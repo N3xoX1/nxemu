@@ -7,7 +7,7 @@
 #include <memory>
 #include <vector>
 
-#include "yuzu_common/common_types.h"
+#include <cstdint>
 #include "core/file_sys/vfs/vfs.h"
 
 namespace FileSys {
@@ -19,7 +19,7 @@ public:
     explicit IPSwitchCompiler(VirtualFile patch_text);
     ~IPSwitchCompiler();
 
-    std::array<u8, 0x20> GetBuildID() const;
+    std::array<uint8_t, 0x20> GetBuildID() const;
     bool IsValid() const;
     VirtualFile Apply(const VirtualFile& in) const;
 
@@ -33,9 +33,9 @@ private:
 
     VirtualFile patch_text;
     std::vector<IPSwitchPatch> patches;
-    std::array<u8, 0x20> nso_build_id{};
+    std::array<uint8_t, 0x20> nso_build_id{};
     bool is_little_endian = false;
-    s64 offset_shift = 0;
+    int64_t offset_shift = 0;
     bool print_values = false;
     std::string last_comment = "";
 };

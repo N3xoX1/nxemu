@@ -6,7 +6,7 @@
 #include <compare>
 #include <type_traits>
 
-#include "yuzu_common/common_types.h"
+#include <cstdint>
 #include "yuzu_common/format.h"
 
 namespace Common {
@@ -258,7 +258,7 @@ struct fmt::formatter<Common::PhysicalAddress> {
     }
     template <typename FormatContext>
     auto format(const Common::PhysicalAddress& addr, FormatContext& ctx) const {
-        return fmt::format_to(ctx.out(), "{:#x}", static_cast<u64>(addr.GetValue()));
+        return fmt::format_to(ctx.out(), "{:#x}", static_cast<uint64_t>(addr.GetValue()));
     }
 };
 
@@ -269,7 +269,7 @@ struct fmt::formatter<Common::ProcessAddress> {
     }
     template <typename FormatContext>
     auto format(const Common::ProcessAddress& addr, FormatContext& ctx) const {
-        return fmt::format_to(ctx.out(), "{:#x}", static_cast<u64>(addr.GetValue()));
+        return fmt::format_to(ctx.out(), "{:#x}", static_cast<uint64_t>(addr.GetValue()));
     }
 };
 
@@ -280,7 +280,7 @@ struct fmt::formatter<Common::VirtualAddress> {
     }
     template <typename FormatContext>
     auto format(const Common::VirtualAddress& addr, FormatContext& ctx) const {
-        return fmt::format_to(ctx.out(), "{:#x}", static_cast<u64>(addr.GetValue()));
+        return fmt::format_to(ctx.out(), "{:#x}", static_cast<uint64_t>(addr.GetValue()));
     }
 };
 

@@ -3,6 +3,7 @@
 
 #pragma once
 
+#include <cstdint>
 #include <cstdio>
 #include <filesystem>
 #include <span>
@@ -419,7 +420,7 @@ public:
      *
      * @returns True if the file resize succeeded, false otherwise.
      */
-    [[nodiscard]] bool SetSize(u64 size) const;
+    [[nodiscard]] bool SetSize(uint64_t size) const;
 
     /**
      * Gets the size of the file.
@@ -429,7 +430,7 @@ public:
      *
      * @returns The file size in bytes of the file. Returns 0 on failure.
      */
-    [[nodiscard]] u64 GetSize() const;
+    [[nodiscard]] uint64_t GetSize() const;
 
     /**
      * Moves the current position of the file pointer with the specified offset and seek origin.
@@ -439,14 +440,14 @@ public:
      *
      * @returns True if the file pointer has moved to the specified offset, false otherwise.
      */
-    [[nodiscard]] bool Seek(s64 offset, SeekOrigin origin = SeekOrigin::SetOrigin) const;
+    [[nodiscard]] bool Seek(int64_t offset, SeekOrigin origin = SeekOrigin::SetOrigin) const;
 
     /**
      * Gets the current position of the file pointer.
      *
      * @returns The current position of the file pointer.
      */
-    [[nodiscard]] s64 Tell() const;
+    [[nodiscard]] int64_t Tell() const;
 
 private:
     std::filesystem::path file_path;

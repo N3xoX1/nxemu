@@ -17,7 +17,7 @@ void JoyconPoller::SetCallbacks(const JoyconCallbacks & callbacks_)
     m_callbacks = std::move(callbacks_);
 }
 
-void JoyconPoller::ReadActiveMode(std::span<u8> buffer, const Joycon_MotionStatus & motion_status, const Joycon_RingStatus & ring_status)
+void JoyconPoller::ReadActiveMode(std::span<uint8_t> buffer, const Joycon_MotionStatus & motion_status, const Joycon_RingStatus & ring_status)
 {
     Joycon_InputReportActive data{};
     memcpy(&data, buffer.data(), sizeof(Joycon_InputReportActive));
@@ -45,7 +45,7 @@ void JoyconPoller::ReadActiveMode(std::span<u8> buffer, const Joycon_MotionStatu
     m_callbacks.on_battery_data(data.battery_status);
 }
 
-void JoyconPoller::ReadPassiveMode(std::span<u8> buffer)
+void JoyconPoller::ReadPassiveMode(std::span<uint8_t> buffer)
 {
     Joycon_InputReportPassive data{};
     memcpy(&data, buffer.data(), sizeof(Joycon_InputReportPassive));
@@ -66,7 +66,7 @@ void JoyconPoller::ReadPassiveMode(std::span<u8> buffer)
     }
 }
 
-void JoyconPoller::ReadNfcIRMode(std::span<u8> buffer, const Joycon_MotionStatus & motion_status)
+void JoyconPoller::ReadNfcIRMode(std::span<uint8_t> buffer, const Joycon_MotionStatus & motion_status)
 {
     // This mode is compatible with the active mode
     ReadActiveMode(buffer, motion_status, {});
@@ -82,12 +82,12 @@ void JoyconPoller::UpdateAmiibo(const Joycon_TagInfo & tag_info)
     m_callbacks.on_amiibo_data(tag_info);
 }
 
-void JoyconPoller::UpdateCamera(const std::vector<u8> & camera_data, Joycon_IrsResolution format)
+void JoyconPoller::UpdateCamera(const std::vector<uint8_t> & camera_data, Joycon_IrsResolution format)
 {
     m_callbacks.on_camera_data(camera_data, format);
 }
 
-void JoyconPoller::UpdateRing(s16 value, const Joycon_RingStatus & ring_status)
+void JoyconPoller::UpdateRing(int16_t value, const Joycon_RingStatus & ring_status)
 {
     float normalized_value = static_cast<float>(value - ring_status.default_value);
     if (normalized_value > 0)
@@ -117,18 +117,18 @@ void JoyconPoller::UpdateActiveLeftPadInput(const Joycon_InputReportActive & inp
         Joycon_PadButton::StickL,
     };
 
-    const u32 raw_button = static_cast<u32>(input.button_input[2] | ((input.button_input[1] & 0b00101001) << 16));
+    const uint32_t raw_button = static_cast<uint32_t>(input.button_input[2] | ((input.button_input[1] & 0b00101001) << 16));
     for (std::size_t i = 0; i < JOYCON_LEFT_BUTTONS.size(); ++i)
     {
-        const bool button_status = (raw_button & static_cast<u32>(JOYCON_LEFT_BUTTONS[i])) != 0;
+        const bool button_status = (raw_button & static_cast<uint32_t>(JOYCON_LEFT_BUTTONS[i])) != 0;
         const int button = static_cast<int>(JOYCON_LEFT_BUTTONS[i]);
         m_callbacks.on_button_data(button, button_status);
     }
 
-    const u16 raw_left_axis_x = static_cast<u16>(input.left_stick_state[0] | ((input.left_stick_state[1] & 0xf) << 8));
-    const u16 raw_left_axis_y = static_cast<u16>((input.left_stick_state[1] >> 4) | (input.left_stick_state[2] << 4));
-    const f32 left_axis_x = GetAxisValue(raw_left_axis_x, m_leftStickCalibration.x);
-    const f32 left_axis_y = GetAxisValue(raw_left_axis_y, m_leftStickCalibration.y);
+    const uint16_t raw_left_axis_x = static_cast<uint16_t>(input.left_stick_state[0] | ((input.left_stick_state[1] & 0xf) << 8));
+    const uint16_t raw_left_axis_y = static_cast<uint16_t>((input.left_stick_state[1] >> 4) | (input.left_stick_state[2] << 4));
+    const float left_axis_x = GetAxisValue(raw_left_axis_x, m_leftStickCalibration.x);
+    const float left_axis_y = GetAxisValue(raw_left_axis_y, m_leftStickCalibration.y);
     m_callbacks.on_stick_data(static_cast<int>(Joycon_PadAxes::LeftStickX), left_axis_x);
     m_callbacks.on_stick_data(static_cast<int>(Joycon_PadAxes::LeftStickY), left_axis_y);
 
@@ -159,18 +159,18 @@ void JoyconPoller::UpdateActiveRightPadInput(const Joycon_InputReportActive & in
         Joycon_PadButton::StickR,
     };
 
-    const u32 raw_button = static_cast<u32>((input.button_input[0] << 8) | (input.button_input[1] << 16));
+    const uint32_t raw_button = static_cast<uint32_t>((input.button_input[0] << 8) | (input.button_input[1] << 16));
     for (std::size_t i = 0; i < JOYCON_RIGHT_BUTTONS.size(); ++i)
     {
-        const bool button_status = (raw_button & static_cast<u32>(JOYCON_RIGHT_BUTTONS[i])) != 0;
+        const bool button_status = (raw_button & static_cast<uint32_t>(JOYCON_RIGHT_BUTTONS[i])) != 0;
         const int button = static_cast<int>(JOYCON_RIGHT_BUTTONS[i]);
         m_callbacks.on_button_data(button, button_status);
     }
 
-    const u16 raw_right_axis_x = static_cast<u16>(input.right_stick_state[0] | ((input.right_stick_state[1] & 0xf) << 8));
-    const u16 raw_right_axis_y = static_cast<u16>((input.right_stick_state[1] >> 4) | (input.right_stick_state[2] << 4));
-    const f32 right_axis_x = GetAxisValue(raw_right_axis_x, m_rightStickCalibration.x);
-    const f32 right_axis_y = GetAxisValue(raw_right_axis_y, m_rightStickCalibration.y);
+    const uint16_t raw_right_axis_x = static_cast<uint16_t>(input.right_stick_state[0] | ((input.right_stick_state[1] & 0xf) << 8));
+    const uint16_t raw_right_axis_y = static_cast<uint16_t>((input.right_stick_state[1] >> 4) | (input.right_stick_state[2] << 4));
+    const float right_axis_x = GetAxisValue(raw_right_axis_x, m_rightStickCalibration.x);
+    const float right_axis_y = GetAxisValue(raw_right_axis_y, m_rightStickCalibration.y);
     m_callbacks.on_stick_data(static_cast<int>(Joycon_PadAxes::RightStickX), right_axis_x);
     m_callbacks.on_stick_data(static_cast<int>(Joycon_PadAxes::RightStickY), right_axis_y);
 
@@ -208,23 +208,23 @@ void JoyconPoller::UpdateActiveProPadInput(const Joycon_InputReportActive & inpu
         Joycon_PadButton::StickR,
     };
 
-    const u32 raw_button = static_cast<u32>(input.button_input[2] | (input.button_input[0] << 8) | (input.button_input[1] << 16));
+    const uint32_t raw_button = static_cast<uint32_t>(input.button_input[2] | (input.button_input[0] << 8) | (input.button_input[1] << 16));
     for (std::size_t i = 0; i < JOYCON_PRO_BUTTONS.size(); ++i)
     {
-        const bool button_status = (raw_button & static_cast<u32>(JOYCON_PRO_BUTTONS[i])) != 0;
+        const bool button_status = (raw_button & static_cast<uint32_t>(JOYCON_PRO_BUTTONS[i])) != 0;
         const int button = static_cast<int>(JOYCON_PRO_BUTTONS[i]);
         m_callbacks.on_button_data(button, button_status);
     }
 
-    const u16 raw_left_axis_x = static_cast<u16>(input.left_stick_state[0] | ((input.left_stick_state[1] & 0xf) << 8));
-    const u16 raw_left_axis_y = static_cast<u16>((input.left_stick_state[1] >> 4) | (input.left_stick_state[2] << 4));
-    const u16 raw_right_axis_x = static_cast<u16>(input.right_stick_state[0] | ((input.right_stick_state[1] & 0xf) << 8));
-    const u16 raw_right_axis_y = static_cast<u16>((input.right_stick_state[1] >> 4) | (input.right_stick_state[2] << 4));
+    const uint16_t raw_left_axis_x = static_cast<uint16_t>(input.left_stick_state[0] | ((input.left_stick_state[1] & 0xf) << 8));
+    const uint16_t raw_left_axis_y = static_cast<uint16_t>((input.left_stick_state[1] >> 4) | (input.left_stick_state[2] << 4));
+    const uint16_t raw_right_axis_x = static_cast<uint16_t>(input.right_stick_state[0] | ((input.right_stick_state[1] & 0xf) << 8));
+    const uint16_t raw_right_axis_y = static_cast<uint16_t>((input.right_stick_state[1] >> 4) | (input.right_stick_state[2] << 4));
 
-    const f32 left_axis_x = GetAxisValue(raw_left_axis_x, m_leftStickCalibration.x);
-    const f32 left_axis_y = GetAxisValue(raw_left_axis_y, m_leftStickCalibration.y);
-    const f32 right_axis_x = GetAxisValue(raw_right_axis_x, m_rightStickCalibration.x);
-    const f32 right_axis_y = GetAxisValue(raw_right_axis_y, m_rightStickCalibration.y);
+    const float left_axis_x = GetAxisValue(raw_left_axis_x, m_leftStickCalibration.x);
+    const float left_axis_y = GetAxisValue(raw_left_axis_y, m_leftStickCalibration.y);
+    const float right_axis_x = GetAxisValue(raw_right_axis_x, m_rightStickCalibration.x);
+    const float right_axis_y = GetAxisValue(raw_right_axis_y, m_rightStickCalibration.y);
     m_callbacks.on_stick_data(static_cast<int>(Joycon_PadAxes::LeftStickX), left_axis_x);
     m_callbacks.on_stick_data(static_cast<int>(Joycon_PadAxes::LeftStickY), left_axis_y);
     m_callbacks.on_stick_data(static_cast<int>(Joycon_PadAxes::RightStickX), right_axis_x);
@@ -259,7 +259,7 @@ void JoyconPoller::UpdatePassiveLeftPadInput(const Joycon_InputReportPassive & i
 
     for (Joycon_PassivePadButton left_button : JOYCON_PASSIVE_LEFT_BUTTONS)
     {
-        const bool button_status = (input.button_input & static_cast<u32>(left_button)) != 0;
+        const bool button_status = (input.button_input & static_cast<uint32_t>(left_button)) != 0;
         const int button = static_cast<int>(left_button);
         m_callbacks.on_button_data(button, button_status);
     }
@@ -287,7 +287,7 @@ void JoyconPoller::UpdatePassiveRightPadInput(const Joycon_InputReportPassive & 
 
     for (Joycon_PassivePadButton right_button : JOYCON_PASSIVE_RIGHT_BUTTONS)
     {
-        const bool button_status = (input.button_input & static_cast<u32>(right_button)) != 0;
+        const bool button_status = (input.button_input & static_cast<uint32_t>(right_button)) != 0;
         const int button = static_cast<int>(right_button);
         m_callbacks.on_button_data(button, button_status);
     }
@@ -318,7 +318,7 @@ void JoyconPoller::UpdatePassiveProPadInput(const Joycon_InputReportPassive & in
 
     for (Joycon_PassivePadButton pro_button : JOYCON_PASSIVE_PRO_BUTTONS)
     {
-        const bool button_status = (input.button_input & static_cast<u32>(pro_button)) != 0;
+        const bool button_status = (input.button_input & static_cast<uint32_t>(pro_button)) != 0;
         const int button = static_cast<int>(pro_button);
         m_callbacks.on_button_data(button, button_status);
     }
@@ -331,9 +331,9 @@ void JoyconPoller::UpdatePassiveProPadInput(const Joycon_InputReportPassive & in
     m_callbacks.on_stick_data(static_cast<int>(Joycon_PadAxes::RightStickY), right_axis_y);
 }
 
-f32 JoyconPoller::GetAxisValue(u16 raw_value, Joycon_StickAxisCalibration calibration) const
+float JoyconPoller::GetAxisValue(uint16_t raw_value, Joycon_StickAxisCalibration calibration) const
 {
-    const f32 value = static_cast<f32>(raw_value - calibration.center);
+    const float value = static_cast<float>(raw_value - calibration.center);
     if (value > 0.0f)
     {
         return value / calibration.max;
@@ -341,7 +341,7 @@ f32 JoyconPoller::GetAxisValue(u16 raw_value, Joycon_StickAxisCalibration calibr
     return value / calibration.min;
 }
 
-std::pair<f32, f32> JoyconPoller::GetPassiveAxisValue(Joycon_PassivePadStick raw_value) const
+std::pair<float, float> JoyconPoller::GetPassiveAxisValue(Joycon_PassivePadStick raw_value) const
 {
     switch (raw_value)
     {
@@ -367,9 +367,9 @@ std::pair<f32, f32> JoyconPoller::GetPassiveAxisValue(Joycon_PassivePadStick raw
     }
 }
 
-f32 JoyconPoller::GetAccelerometerValue(s16 raw, const Joycon_MotionSensorCalibration & cal, Joycon_AccelerometerSensitivity sensitivity) const
+float JoyconPoller::GetAccelerometerValue(int16_t raw, const Joycon_MotionSensorCalibration & cal, Joycon_AccelerometerSensitivity sensitivity) const
 {
-    const f32 value = raw * (1.0f / (cal.scale - cal.offset)) * 4;
+    const float value = raw * (1.0f / (cal.scale - cal.offset)) * 4;
     switch (sensitivity)
     {
     case Joycon_AccelerometerSensitivity::G2:
@@ -384,9 +384,9 @@ f32 JoyconPoller::GetAccelerometerValue(s16 raw, const Joycon_MotionSensorCalibr
     return value;
 }
 
-f32 JoyconPoller::GetGyroValue(s16 raw, const Joycon_MotionSensorCalibration & cal, Joycon_GyroSensitivity sensitivity) const
+float JoyconPoller::GetGyroValue(int16_t raw, const Joycon_MotionSensorCalibration & cal, Joycon_GyroSensitivity sensitivity) const
 {
-    const f32 value = (raw - cal.offset) * (936.0f / (cal.scale - cal.offset)) / 360.0f;
+    const float value = (raw - cal.offset) * (936.0f / (cal.scale - cal.offset)) / 360.0f;
     switch (sensitivity)
     {
     case Joycon_GyroSensitivity::DPS250:
@@ -401,7 +401,7 @@ f32 JoyconPoller::GetGyroValue(s16 raw, const Joycon_MotionSensorCalibration & c
     return value;
 }
 
-s16 JoyconPoller::GetRawIMUValues(std::size_t sensor, size_t axis, const Joycon_InputReportActive & input) const
+int16_t JoyconPoller::GetRawIMUValues(std::size_t sensor, size_t axis, const Joycon_InputReportActive & input) const
 {
     return input.motion_input[(sensor * 3) + axis];
 }
@@ -411,12 +411,12 @@ Joycon_MotionData JoyconPoller::GetMotionInput(const Joycon_InputReportActive & 
     Joycon_MotionData motion{};
     const std::array<Joycon_MotionSensorCalibration, 3> & accel_cal = m_motionCalibration.accelerometer;
     const std::array<Joycon_MotionSensorCalibration, 3> & gyro_cal = m_motionCalibration.gyro;
-    const s16 raw_accel_x = input.motion_input[1];
-    const s16 raw_accel_y = input.motion_input[0];
-    const s16 raw_accel_z = input.motion_input[2];
-    const s16 raw_gyro_x = input.motion_input[4];
-    const s16 raw_gyro_y = input.motion_input[3];
-    const s16 raw_gyro_z = input.motion_input[5];
+    const int16_t raw_accel_x = input.motion_input[1];
+    const int16_t raw_accel_y = input.motion_input[0];
+    const int16_t raw_accel_z = input.motion_input[2];
+    const int16_t raw_gyro_x = input.motion_input[4];
+    const int16_t raw_gyro_y = input.motion_input[3];
+    const int16_t raw_gyro_z = input.motion_input[5];
 
     motion.delta_timestamp = motion_status.delta_time;
     motion.accel_x = GetAccelerometerValue(raw_accel_x, accel_cal[1], motion_status.accelerometer_sensitivity);

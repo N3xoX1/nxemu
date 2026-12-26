@@ -5,17 +5,18 @@
 
 #include <SDL3/SDL_hidapi.h>
 #include <array>
+#include <cstdint>
 #include <span>
 #include <thread>
 
 #include "input_engine.h"
 
-using Joycon_SerialNumber = std::array<u8, 15>;
+using Joycon_SerialNumber = std::array<uint8_t, 15>;
 struct Joycon_Battery;
 struct Joycon_Color;
 struct Joycon_MotionData;
 struct Joycon_TagInfo;
-enum class Joycon_ControllerType : u8;
+enum class Joycon_ControllerType : uint8_t;
 enum class Joycon_IrsResolution;
 class JoyconDriver;
 
@@ -36,8 +37,8 @@ public:
     InputNfcState SupportsNfc(const PadIdentifier & identifier) const override;
     InputNfcState StartNfcPolling(const PadIdentifier & identifier) override;
     InputNfcState StopNfcPolling(const PadIdentifier & identifier) override;
-    InputNfcState ReadAmiiboData(const PadIdentifier & identifier, std::vector<u8> & out_data) override;
-    InputNfcState WriteNfcData(const PadIdentifier & identifier, const std::vector<u8> & data) override;
+    InputNfcState ReadAmiiboData(const PadIdentifier & identifier, std::vector<uint8_t> & out_data) override;
+    InputNfcState WriteNfcData(const PadIdentifier & identifier, const std::vector<uint8_t> & data) override;
     InputNfcState ReadMifareData(const PadIdentifier & identifier, const InputMifareRequest & request, InputMifareRequest & out_data) override;
     InputNfcState WriteMifareData(const PadIdentifier & identifier, const InputMifareRequest & request) override;
 
@@ -69,11 +70,11 @@ private:
     void OnBatteryUpdate(std::size_t port, Joycon_ControllerType type, Joycon_Battery value);
     void OnColorUpdate(std::size_t port, Joycon_ControllerType type, const Joycon_Color & value);
     void OnButtonUpdate(std::size_t port, Joycon_ControllerType type, int id, bool value);
-    void OnStickUpdate(std::size_t port, Joycon_ControllerType type, int id, f32 value);
+    void OnStickUpdate(std::size_t port, Joycon_ControllerType type, int id, float value);
     void OnMotionUpdate(std::size_t port, Joycon_ControllerType type, int id, const Joycon_MotionData & value);
-    void OnRingConUpdate(f32 ring_data);
+    void OnRingConUpdate(float ring_data);
     void OnAmiiboUpdate(std::size_t port, Joycon_ControllerType type, const Joycon_TagInfo & amiibo_data);
-    void OnCameraUpdate(std::size_t port, const std::vector<u8> & camera_data, Joycon_IrsResolution format);
+    void OnCameraUpdate(std::size_t port, const std::vector<uint8_t> & camera_data, Joycon_IrsResolution format);
 
     std::shared_ptr<JoyconDriver> GetHandle(PadIdentifier identifier) const;
 

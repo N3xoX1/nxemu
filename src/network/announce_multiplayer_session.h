@@ -10,7 +10,7 @@
 #include <set>
 #include <thread>
 #include "network/announce_multiplayer_room.h"
-#include "yuzu_common/common_types.h"
+#include <cstdint>
 #include "common/thread.h"
 
 namespace Network {

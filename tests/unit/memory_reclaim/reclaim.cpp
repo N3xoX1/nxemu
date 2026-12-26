@@ -7,7 +7,7 @@
 #include "core/hle/kernel/k_page_heap.h"
 #include "nxemu-os/core/host_memory.h"
 
-u64 Kernel::Board::Nintendo::Nx::KSystemControl::GenerateRandomU64() {
+uint64_t Kernel::Board::Nintendo::Nx::KSystemControl::GenerateRandomU64() {
     return 17; // Repeatable splits in the real page heap.
 }
 
@@ -65,12 +65,12 @@ void CheckBacking() {
     // A successful reclaim must zero the entire granule, including existing aliases.
     if (buffer.ReleaseFreeBacking(Granule)) {
         Check(!buffer.IsBackingDirty(Granule), "released backing still dirty");
-        Check(std::all_of(data + Granule, data + 2 * Granule, [](u8 b) { return b == 0; }),
+        Check(std::all_of(data + Granule, data + 2 * Granule, [](uint8_t b) { return b == 0; }),
               "reallocated backing was not zero");
-        if (volatile u8* alias = buffer.VirtualBasePointer()) {
+        if (volatile uint8_t* alias = buffer.VirtualBasePointer()) {
             // Two offsets of the same base pointer alias the same physical page via mmap/MapViewOfFile;
             // use volatile so the optimizer cannot assume alias[1] and alias[Granule + 1] are distinct.
-            volatile u8* backing = data;
+            volatile uint8_t* backing = data;
             Check(alias[1] == 0 && alias[Granule + 1] == 0, "reclaimed alias held stale data");
             alias[1] = 0x7f;
             Check(alias[Granule + 1] == 0x7f && backing[Granule + 1] == 0x7f,
@@ -88,7 +88,7 @@ void CheckBacking() {
         Check(!buffer.IsBackingDirty(0) && !buffer.IsBackingDirty(Granule),
               "coalesced release left dirty granule");
         Check(buffer.IsBackingDirty(2 * Granule), "coalesced release cleared neighbor dirty bit");
-        Check(std::all_of(data, data + 2 * Granule, [](u8 b) { return b == 0; }),
+        Check(std::all_of(data, data + 2 * Granule, [](uint8_t b) { return b == 0; }),
               "coalesced release did not zero full span");
         Check(data[2 * Granule] == 0x3c, "coalesced release crossed range end");
     }
@@ -120,7 +120,7 @@ void CheckBacking() {
               "unpinned neighbor release affected pinned granule");
     }
     pinned_buf.ClearBackingRegion(0, 3 * Granule, 0);
-    Check(std::all_of(pinned_data, pinned_data + 3 * Granule, [](u8 b) { return b == 0; }),
+    Check(std::all_of(pinned_data, pinned_data + 3 * Granule, [](uint8_t b) { return b == 0; }),
           "clear across pinned boundary did not zero full span");
     Check(!pinned_buf.IsBackingDirty(Granule) && pinned_buf.IsBackingPinned(Granule),
           "clear across pinned granule lost pinned state");
@@ -132,7 +132,7 @@ void CheckBacking() {
     if (pinned_buf.ReleaseFreeBacking(Granule)) {
         Check(!pinned_buf.IsBackingDirty(Granule), "reclaimed unpinned granule stayed dirty");
         Check(std::all_of(pinned_data + Granule, pinned_data + 2 * Granule,
-                          [](u8 b) { return b == 0; }),
+                          [](uint8_t b) { return b == 0; }),
               "reclaimed unpinned granule was not zeroed");
     }
 }

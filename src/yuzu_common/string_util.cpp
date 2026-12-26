@@ -60,7 +60,7 @@ std::string ToUpper(std::string str) {
     return str;
 }
 
-std::string StringFromBuffer(std::span<const u8> data) {
+std::string StringFromBuffer(std::span<const uint8_t> data) {
     return std::string(data.begin(), std::find(data.begin(), data.end(), '\0'));
 }
 
@@ -183,7 +183,7 @@ std::u32string UTF8ToUTF32(std::string_view input) {
 }
 
 #ifdef _WIN32
-static std::wstring CPToUTF16(u32 code_page, std::string_view input) {
+static std::wstring CPToUTF16(uint32_t code_page, std::string_view input) {
     const auto size =
         MultiByteToWideChar(code_page, 0, input.data(), static_cast<int>(input.size()), nullptr, 0);
 
@@ -225,7 +225,7 @@ std::wstring UTF8ToUTF16W(std::string_view input) {
 
 #endif
 
-std::u16string U16StringFromBuffer(const u16* input, std::size_t length) {
+std::u16string U16StringFromBuffer(const uint16_t* input, std::size_t length) {
     return std::u16string(reinterpret_cast<const char16_t*>(input), length);
 }
 

@@ -14,7 +14,7 @@ namespace {
 
 std::string DebugInfo(const SaveDataAttribute& attr) 
 {
-    return fmt::format("[title_id={:016X}, user_id={:016X}{:016X}, save_id={:016X}, type={:02X}, rank={}, index={}]", attr.program_id, attr.user_id[1], attr.user_id[0], attr.system_save_data_id, static_cast<u8>(attr.type), static_cast<u8>(attr.rank), attr.index);
+    return fmt::format("[title_id={:016X}, user_id={:016X}{:016X}, save_id={:016X}, type={:02X}, rank={}, index={}]", attr.program_id, attr.user_id[1], attr.user_id[0], attr.system_save_data_id, static_cast<uint8_t>(attr.type), static_cast<uint8_t>(attr.rank), attr.index);
 }
 
 // A default size for normal/journal save data size if application control metadata cannot be found.
@@ -80,7 +80,7 @@ Result SaveDataController::OpenSaveDataSpace(FileSys::VirtualDir * out_save_data
     return ResultSuccess;
 }
 
-SaveDataSize SaveDataController::ReadSaveDataSize(SaveDataType type, uint64_t title_id, u128 user_id)
+SaveDataSize SaveDataController::ReadSaveDataSize(SaveDataType type, uint64_t title_id, FileSys::UserId user_id)
 {
     const SaveDataSize value = factory->ReadSaveDataSize(type, title_id, user_id);
 
@@ -93,7 +93,7 @@ SaveDataSize SaveDataController::ReadSaveDataSize(SaveDataType type, uint64_t ti
     return value;
 }
 
-void SaveDataController::WriteSaveDataSize(SaveDataType type, uint64_t title_id, u128 user_id, SaveDataSize new_value)
+void SaveDataController::WriteSaveDataSize(SaveDataType type, uint64_t title_id, FileSys::UserId user_id, SaveDataSize new_value)
 {
     factory->WriteSaveDataSize(type, title_id, user_id, new_value);
 }
@@ -120,13 +120,13 @@ bool SaveDataControllerPtr::CreateSaveData(IVirtualDirectory ** out_save_data, S
 
 SaveDataSize SaveDataControllerPtr::ReadSaveDataSize(SaveDataType type, uint64_t title_id, uint64_t user_id_high, uint64_t user_id_low)
 {
-    const u128 user_id{user_id_low, user_id_high};
+    const FileSys::UserId user_id{user_id_low, user_id_high};
     return m_saveDataController->ReadSaveDataSize(type, title_id, user_id);
 }
 
 void SaveDataControllerPtr::WriteSaveDataSize(SaveDataType type, uint64_t title_id, uint64_t user_id_high, uint64_t user_id_low, SaveDataSize new_value)
 {
-    const u128 user_id{user_id_low, user_id_high};
+    const FileSys::UserId user_id{user_id_low, user_id_high};
     m_saveDataController->WriteSaveDataSize(type, title_id, user_id, new_value);
 }
 

@@ -24,7 +24,7 @@
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.props" />
   <ItemDefinitionGroup>
     <ClCompile>
-      <AdditionalIncludeDirectories>$(SolutionDir)external\boost;$(SolutionDir)external\ffmpeg\include;$(SolutionDir)external\fmt\include;$(SolutionDir)external\vulkan-headers\include;$(SolutionDir)external\vulkan_utility_libraries\include;$(SolutionDir)external\vulkan-memory-allocator\include;$(SolutionDir)external\xbyak;$(SolutionDir)src\3rd_party\bc_decoder;$(SolutionDir)src\3rd_party\microprofile;$(SolutionDir)src\3rd_party\stb;$(SolutionDir)src\nxemu-video;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <AdditionalIncludeDirectories>$(SolutionDir)external\boost;$(SolutionDir)external\ffmpeg\include;$(SolutionDir)external\fmt\include;$(SolutionDir)external\ooz\include;$(SolutionDir)external\vulkan-headers\include;$(SolutionDir)external\vulkan_utility_libraries\include;$(SolutionDir)external\vulkan-memory-allocator\include;$(SolutionDir)external\xbyak;$(SolutionDir)src\3rd_party\bc_decoder;$(SolutionDir)src\3rd_party\microprofile;$(SolutionDir)src\3rd_party\stb;$(SolutionDir)src\nxemu-video;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
       <LanguageStandard>stdcpp20</LanguageStandard>
       <WarningLevel>Level3</WarningLevel>
       <UseStandardPreprocessor>true</UseStandardPreprocessor>
@@ -74,6 +74,16 @@
     <ClInclude Include="shader_profile_export.h" />
     <ClInclude Include="shader_profile_discovery.h" />
     <ClInclude Include="shader_profile_harvest.h" />
+    <ClInclude Include="shader_profile_program.h" />
+    <ClInclude Include="shader_profile_prebuild.h" />
+    <ClInclude Include="shader_profile_static.h" />
+    <ClInclude Include="shader_profile_unity.h" />
+    <ClInclude Include="shader_profile_unreal.h" />
+    <ClInclude Include="shader_profile_archives.h" />
+    <ClInclude Include="shader_profile_bytes.h" />
+    <ClInclude Include="shader_profile_contents.h" />
+    <ClInclude Include="shader_profile_pairs.h" />
+    <ClInclude Include="shader_profile_parallel.h" />
     <ClInclude Include="shader_profile_nx.h" />
     <ClInclude Include="shader_profile_compact.h" />
     <ClInclude Include="shader_profile_guest_state.h" />
@@ -105,6 +115,7 @@
     <ClInclude Include="shader_profile_hash.h" />
     <ClInclude Include="shader_profile_layout.h" />
     <ClInclude Include="shader_profile_limits.h" />
+    <ClInclude Include="shader_profile_lzma.h" />
     <ClInclude Include="shader_profile_metrics.h" />
     <ClInclude Include="shader_profile_resources.h" />
     <ClInclude Include="shader_profile_search.h" />
@@ -434,8 +445,27 @@
     <ClCompile Include="pipeline_cache_store.cpp" />
     <ClCompile Include="shader_profile.cpp" />
     <ClCompile Include="shader_profile_export.cpp" />
+    <ClCompile Include="shader_profile_static.cpp" />
+    <ClCompile Include="shader_profile_unity.cpp" />
+    <ClCompile Include="shader_profile_unreal.cpp">
+      <AdditionalIncludeDirectories>$(SolutionDir)external\zlib;$(SolutionDir)external\zstd\lib;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+    </ClCompile>
+    <ClCompile Include="shader_profile_archives.cpp">
+      <AdditionalIncludeDirectories>$(SolutionDir)external\zlib;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+    </ClCompile>
+    <ClCompile Include="shader_profile_game_search.cpp">
+      <AdditionalIncludeDirectories>$(SolutionDir)external\zlib;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+    </ClCompile>
+    <ClCompile Include="shader_profile_lzma.cpp">
+      <AdditionalIncludeDirectories>$(SolutionDir)external\zlib;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+    </ClCompile>
+    <ClCompile Include="shader_profile_pairs.cpp" />
+    <ClCompile Include="shader_profile_parallel.cpp" />
+    <ClCompile Include="shader_profile_prebuild.cpp" />
     <ClCompile Include="shader_profile_discovery.cpp" />
-    <ClCompile Include="shader_profile_harvest.cpp" />
+    <ClCompile Include="shader_profile_harvest.cpp">
+      <AdditionalIncludeDirectories>$(SolutionDir)external\zlib;$(SolutionDir)external\zstd\lib;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+    </ClCompile>
     <ClCompile Include="shader_profile_nx.cpp">
       <AdditionalIncludeDirectories>$(SolutionDir)external\zstd\lib;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
     </ClCompile>
@@ -485,6 +515,12 @@
     </ProjectReference>
     <ProjectReference Include="..\..\external\zstd.vcxproj">
       <Project>{808d773c-086c-4e17-a195-b4af30eee86e}</Project>
+    </ProjectReference>
+    <ProjectReference Include="..\..\external\ooz.vcxproj">
+      <Project>{6d1c0f0a-3b1e-4c62-9b57-0e0d5a7a9f31}</Project>
+    </ProjectReference>
+    <ProjectReference Include="..\..\external\zlib.vcxproj">
+      <Project>{7a8b5c3d-4e5f-4012-9a3b-8c7d6e5f4a3b}</Project>
     </ProjectReference>
   </ItemGroup>
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />

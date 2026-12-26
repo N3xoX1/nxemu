@@ -39,7 +39,7 @@ struct FakeGlobalSchedulerContext {
         return 0;
     }
 
-    u64 EndHle(int) {
+    uint64_t EndHle(int) {
         return 0;
     }
 };
@@ -66,7 +66,7 @@ namespace Kernel {
 
 class KSynchronizationObject {
 public:
-    static Result Wait(FakeKernel&, s32*, KSynchronizationObject**, s32, s64) {
+    static Result Wait(FakeKernel&, int32_t*, KSynchronizationObject**, int32_t, int64_t) {
         Require(false, "only requests without a completion time are modelled");
         return ResultSuccess;
     }
@@ -137,11 +137,11 @@ public:
         return type >= IPC::CommandType::TIPC_CommandRegion;
     }
 
-    void SetCompletionTime(u64 time) {
+    void SetCompletionTime(uint64_t time) {
         completion_time = time;
     }
 
-    u64 GetCompletionTime() const {
+    uint64_t GetCompletionTime() const {
         return completion_time;
     }
 
@@ -158,7 +158,7 @@ public:
 private:
     Kernel::KServerSession& session;
     IPC::CommandType type;
-    u64 completion_time{};
+    uint64_t completion_time{};
     bool is_deferred{};
 };
 
@@ -177,7 +177,7 @@ Result Kernel::KServerSession::SendReplyHLE(Service::HLERequestContext& context)
 namespace IPC {
 class ResponseBuilder {
 public:
-    ResponseBuilder(Service::HLERequestContext& context_, u32) : context{context_} {}
+    ResponseBuilder(Service::HLERequestContext& context_, uint32_t) : context{context_} {}
 
     void Push(Result result) {
         context.response = result;
@@ -311,7 +311,7 @@ private:
     FakeEvent* m_shutdown_event{std::addressof(shutdown_event)};
     FakeEvent* m_deferral_event{};
     std::mutex m_deferred_list_mutex{};
-    std::atomic<u64> m_deferral_generation{};
+    std::atomic<uint64_t> m_deferral_generation{};
     std::stop_source m_stop_source{};
 };
 
@@ -400,7 +400,7 @@ int main() {
     TestRequestIsAnswered(IPC::CommandType::Request);
     TestRequestIsAnswered(IPC::CommandType::Control);
     TestRequestIsAnswered(static_cast<IPC::CommandType>(
-        static_cast<u32>(IPC::CommandType::TIPC_CommandRegion) + 1));
+        static_cast<uint32_t>(IPC::CommandType::TIPC_CommandRegion) + 1));
     TestDeferredRequestIsAnsweredLater();
     TestReplyAfterClientClosedDestroysSession();
     std::puts("close request tests passed");

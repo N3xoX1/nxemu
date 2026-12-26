@@ -126,8 +126,8 @@ namespace
 
     void EnsureSupportedStyle(IOperatingSystem & os, int player_index, IEmulatedController & controller)
     {
-        const std::vector<s32> supported = GetSupportedStyles(os, player_index);
-        const s32 style = (s32)controller.GetNpadStyleIndex();
+        const std::vector<int32_t> supported = GetSupportedStyles(os, player_index);
+        const int32_t style = (int32_t)controller.GetNpadStyleIndex();
         if (!supported.empty() &&
             std::find(supported.begin(), supported.end(), style) == supported.end())
         {
@@ -489,7 +489,7 @@ JNIEXPORT jint JNICALL Java_org_nxemu_features_input_NativeInput_getButtonNameIm
 JNIEXPORT jintArray JNICALL Java_org_nxemu_features_input_NativeInput_getSupportedStyleTagsImpl(JNIEnv * env, jobject /*obj*/, jint j_player_index)
 {
     IOperatingSystem * os = CurrentOS();
-    std::vector<s32> supported;
+    std::vector<int32_t> supported;
     if (os != nullptr)
     {
         supported = GetSupportedStyles(*os, j_player_index);

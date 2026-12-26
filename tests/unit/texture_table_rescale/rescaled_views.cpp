@@ -6,6 +6,7 @@
 #include "backend.h"
 
 #include "../fast_copy/fixture.h"
+#include "yuzu_video_core/address_types.h"
 #include "yuzu_video_core/dma_pusher.h"
 #include "yuzu_video_core/engines/fermi_2d.h"
 #include "yuzu_video_core/engines/kepler_memory.h"
@@ -38,20 +39,20 @@ void Check(bool ok, const char* message) {
     }
 }
 
-constexpr u32 WIDTH = 512;
+constexpr uint32_t WIDTH = 512;
 // Both heights take three blocks of 128 rows, so the images alias without being the same
-constexpr u32 TARGET_HEIGHT = 304;
-constexpr u32 TEXTURE_HEIGHT = 320;
-constexpr u32 BLOCK_HEIGHT = 4;
+constexpr uint32_t TARGET_HEIGHT = 304;
+constexpr uint32_t TEXTURE_HEIGHT = 320;
+constexpr uint32_t BLOCK_HEIGHT = 4;
 // Images this low are never rescaled
-constexpr u32 NATIVE_HEIGHT = 128;
-constexpr u32 NATIVE_LAYER_STRIDE = WIDTH * 4 * NATIVE_HEIGHT;
+constexpr uint32_t NATIVE_HEIGHT = 128;
+constexpr uint32_t NATIVE_LAYER_STRIDE = WIDTH * 4 * NATIVE_HEIGHT;
 constexpr GPUVAddr SHARED_ADDRESS = CopyFixture::Source;
 constexpr GPUVAddr OTHER_ADDRESS = CopyFixture::Source + 0x800000;
 constexpr GPUVAddr TABLE_ADDRESS = CopyFixture::Destination;
-constexpr u32 LAST_IMAGE = 7;
+constexpr uint32_t LAST_IMAGE = 7;
 
-TICEntry MakeTexture(GPUVAddr address, u32 height) {
+TICEntry MakeTexture(GPUVAddr address, uint32_t height) {
     TICEntry tic{};
     tic.format.Assign(Tegra::Texture::TextureFormat::A8B8G8R8);
     tic.r_type.Assign(Tegra::Texture::ComponentType::UNORM);
@@ -62,8 +63,8 @@ TICEntry MakeTexture(GPUVAddr address, u32 height) {
     tic.y_source.Assign(Tegra::Texture::SwizzleSource::G);
     tic.z_source.Assign(Tegra::Texture::SwizzleSource::B);
     tic.w_source.Assign(Tegra::Texture::SwizzleSource::A);
-    tic.address_low = static_cast<u32>(address);
-    tic.address_high.Assign(static_cast<u32>(address >> 32));
+    tic.address_low = static_cast<uint32_t>(address);
+    tic.address_high.Assign(static_cast<uint32_t>(address >> 32));
     tic.header_version.Assign(Tegra::Texture::TICHeaderVersion::BlockLinear);
     tic.block_height.Assign(BLOCK_HEIGHT);
     tic.texture_type.Assign(Tegra::Texture::TextureType::Texture2D);
@@ -100,12 +101,12 @@ struct Fixture {
         blocks.targets = &targets;
         blocks.resource_tables = &tables;
         cache->ir_draw = &blocks;
-        channel.kepler_compute->regs.tic.address_low = static_cast<u32>(tables.images);
+        channel.kepler_compute->regs.tic.address_low = static_cast<uint32_t>(tables.images);
         channel.kepler_compute->regs.tic.limit = LAST_IMAGE;
-        channel.kepler_compute->regs.tsc.address_low = static_cast<u32>(tables.samplers);
+        channel.kepler_compute->regs.tsc.address_low = static_cast<uint32_t>(tables.samplers);
     }
 
-    void WriteTexture(u32 index, const TICEntry& tic) {
+    void WriteTexture(uint32_t index, const TICEntry& tic) {
         std::memcpy(memory.physical.bytes.data() + TABLE_ADDRESS + index * sizeof(TICEntry), &tic,
                     sizeof(TICEntry));
     }
@@ -135,7 +136,7 @@ struct Fixture {
         cache->UpdateRenderTargets(false);
     }
 
-    const TestBackend::ImageView& LookUpTexture(u32 index) {
+    const TestBackend::ImageView& LookUpTexture(uint32_t index) {
         cache->SynchronizeGraphicsDescriptors();
         return cache->GetImageView(index);
     }
@@ -155,7 +156,7 @@ struct Fixture {
         UnbindTargets();
     }
 
-    void CheckTable(const RuntimeTextureTable& table, std::span<const u32> indices) {
+    void CheckTable(const RuntimeTextureTable& table, std::span<const uint32_t> indices) {
         Check(table.images.size() == indices.size(), "the table holds every texture once");
         for (size_t i = 0; i < std::min(table.images.size(), indices.size()); ++i) {
             Check(table.images[i].index == indices[i], "the table keeps the descriptor order");
@@ -182,7 +183,7 @@ void WriteAliasedTable(Fixture& f) {
     f.WriteTexture(3, MakeTexture(OTHER_ADDRESS + 0x400000, TEXTURE_HEIGHT));
 }
 
-constexpr std::array<u32, 4> ALIASED_TABLE{0, 1, 2, 3};
+constexpr std::array<uint32_t, 4> ALIASED_TABLE{0, 1, 2, 3};
 
 void GraphicsTable() {
     Fixture f;
@@ -190,7 +191,7 @@ void GraphicsTable() {
     f.cache->SynchronizeGraphicsDescriptors();
     const RuntimeTextureTable& table = f.cache->PrepareGraphicsTextureTable(LAST_IMAGE + 1, 1);
     f.CheckTable(table, ALIASED_TABLE);
-    const u64 native_version = table.version;
+    const uint64_t native_version = table.version;
     f.DrawScaledTarget(SHARED_ADDRESS);
 
     f.cache->SynchronizeGraphicsDescriptors();
@@ -198,7 +199,7 @@ void GraphicsTable() {
     Check(f.cache->GetImageView(table.images[0].view).scaled_storage,
           "the texture was scaled like the target it aliases");
     Check(table.version != native_version, "replaced views change the version of the table");
-    const u64 scaled_version = table.version;
+    const uint64_t scaled_version = table.version;
     f.CheckTable(f.cache->PrepareGraphicsTextureTable(LAST_IMAGE + 1, 1), ALIASED_TABLE);
     Check(table.version == scaled_version, "an unchanged table keeps its version");
 }
@@ -223,10 +224,10 @@ void ImageViewByIndex() {
     Fixture f;
     WriteAliasedTable(f);
     f.cache->SynchronizeGraphicsDescriptors();
-    Check(f.cache->GetImageView(u32{0}).IsCurrent(), "the view is usable before the rescale");
+    Check(f.cache->GetImageView(uint32_t{0}).IsCurrent(), "the view is usable before the rescale");
     f.DrawScaledTarget(SHARED_ADDRESS);
     f.cache->SynchronizeGraphicsDescriptors();
-    const TestBackend::ImageView& view = f.cache->GetImageView(u32{0});
+    const TestBackend::ImageView& view = f.cache->GetImageView(uint32_t{0});
     Check(view.gpu_addr == SHARED_ADDRESS && view.IsCurrent() && view.scaled_storage,
           "the view is found again after preparing it deleted the first one");
 }
@@ -254,17 +255,17 @@ void ViewDeletedByLaterEntry() {
     f.DrawScaledTarget(SHARED_ADDRESS);
     f.WriteTexture(0, MakeTexture(SHARED_ADDRESS, TARGET_HEIGHT));
     f.cache->SynchronizeGraphicsDescriptors();
-    constexpr std::array<u32, 1> first{0};
+    constexpr std::array<uint32_t, 1> first{0};
     const RuntimeTextureTable& table = f.cache->PrepareGraphicsTextureTable(LAST_IMAGE + 1, 1);
     f.CheckTable(table, first);
     Check(f.cache->GetImageView(table.images[0].view).scaled_storage, "the target is scaled");
-    const u64 version = table.version;
+    const uint64_t version = table.version;
 
     TICEntry cube = MakeTexture(SHARED_ADDRESS, TEXTURE_HEIGHT);
     cube.texture_type.Assign(Tegra::Texture::TextureType::TextureCubemap);
     f.WriteTexture(1, cube);
     f.cache->TickFrame();
-    constexpr std::array<u32, 2> both{0, 1};
+    constexpr std::array<uint32_t, 2> both{0, 1};
     f.CheckTable(f.cache->PrepareGraphicsTextureTable(LAST_IMAGE + 1, 1), both);
     Check(!f.cache->GetImageView(table.images[0].view).scaled_storage, "the target is native");
     Check(table.version != version, "a replaced view changes the version of the table");
@@ -303,7 +304,7 @@ void MergedTargets() {
     f.targets.colors[1].layer_stride = NATIVE_LAYER_STRIDE;
     f.BindTargets();
     const VideoCommon::RenderTargets& bound = f.cache->CurrentRenderTargets();
-    for (u32 index = 0; index < 2; ++index) {
+    for (uint32_t index = 0; index < 2; ++index) {
         const ImageViewId id = bound.color_buffer_ids[index];
         Check(static_cast<bool>(id) && f.cache->GetImageView(id).IsCurrent(),
               "both targets are bound");
@@ -315,8 +316,8 @@ void MergedTargets() {
 
 /// Half scale, and a texture array with a whole mip chain
 struct MipChain {
-    static constexpr u32 SIZE = 1024;
-    static constexpr u32 LAST_LEVEL = 10;
+    static constexpr uint32_t SIZE = 1024;
+    static constexpr uint32_t LAST_LEVEL = 10;
     TICEntry texture = MakeTexture(SHARED_ADDRESS, SIZE);
     // The heights differ, so it stays a separate image
     TICEntry shorter_texture = MakeTexture(SHARED_ADDRESS, SIZE - 8);
@@ -382,7 +383,7 @@ void DisagreeingTargets() {
     f.BindTargets();
     // The chain can be left unbound for this draw; returning at all is the test
     const VideoCommon::RenderTargets& bound = f.cache->CurrentRenderTargets();
-    for (u32 index = 0; index < 2; ++index) {
+    for (uint32_t index = 0; index < 2; ++index) {
         const ImageViewId id = bound.color_buffer_ids[index];
         if (id) {
             Check(f.cache->GetImageView(id).IsCurrent(), "a bound target is usable");
@@ -428,7 +429,7 @@ struct SplitMemory {
     static constexpr DAddr FIRST = CopyFixture::Source + 0x800000;
     static constexpr DAddr SECOND = CopyFixture::Source;
 
-    SplitMemory(Fixture& f, u64 part_size) {
+    SplitMemory(Fixture& f, uint64_t part_size) {
         videoSettings.resolution_info = {};
         f.memory.gpu.Map(ADDRESS, FIRST, part_size);
         f.memory.gpu.Map(ADDRESS + part_size, SECOND, part_size);
@@ -450,8 +451,8 @@ void UnmappedTarget() {
 
 /// The second texture is an alias of the first one, which must not be deleted
 void SplitLinearAlias() {
-    constexpr u32 pitch = 1024;
-    constexpr u32 height = 128;
+    constexpr uint32_t pitch = 1024;
+    constexpr uint32_t height = 128;
     Fixture f;
     const SplitMemory split{f, pitch * height / 2};
     TICEntry texture = MakeTexture(SplitMemory::ADDRESS, height);
@@ -475,7 +476,7 @@ void SplitLinearAlias() {
 
 /// A CPU read of a part only covers that part, not the memory between the two
 void SplitReadback() {
-    constexpr u64 part_size = 0x80000;
+    constexpr uint64_t part_size = 0x80000;
     Fixture f;
     const SplitMemory split{f, part_size};
     f.targets.colors[0] =
@@ -495,12 +496,12 @@ void SplitReadback() {
 
 /// A write to a few rows uploads only them, unless the host image has merged rows
 void PartialUpload() {
-    constexpr u32 pitch = 1024;
-    constexpr u32 height = 128;
-    constexpr u32 written_row = 100;
-    for (const u32 max_dimension : {16384U, 50U}) {
+    constexpr uint32_t pitch = 1024;
+    constexpr uint32_t height = 128;
+    constexpr uint32_t written_row = 100;
+    for (const uint32_t max_dimension : {16384U, 50U}) {
         const bool merged = max_dimension < height;
-        const u32 host_rows = merged ? 43 : height;
+        const uint32_t host_rows = merged ? 43 : height;
         Fixture f;
         videoSettings.resolution_info = {};
         VideoCommon::Coherence::Manager coherence;
@@ -525,7 +526,7 @@ void PartialUpload() {
 }
 
 /// A pitch linear texture of `width` texels
-TICEntry MakeLinearTexture(u32 width, u32 height, u32 pitch) {
+TICEntry MakeLinearTexture(uint32_t width, uint32_t height, uint32_t pitch) {
     TICEntry texture = MakeTexture(SHARED_ADDRESS, height);
     texture.header_version.Assign(Tegra::Texture::TICHeaderVersion::Pitch);
     texture.block_height.Assign(0);
@@ -537,9 +538,9 @@ TICEntry MakeLinearTexture(u32 width, u32 height, u32 pitch) {
 
 /// Texels of 12 bytes do not fill a pitch of 128 bytes: the rows are uploaded without padding
 void UnevenPitch() {
-    constexpr u32 width = 10;
-    constexpr u32 height = 6;
-    for (const u32 pitch : {128U, 192U}) {
+    constexpr uint32_t width = 10;
+    constexpr uint32_t height = 6;
+    for (const uint32_t pitch : {128U, 192U}) {
         Fixture f;
         videoSettings.resolution_info = {};
         TICEntry texture = MakeLinearTexture(width, height, pitch);
@@ -549,15 +550,15 @@ void UnevenPitch() {
         texture.b_type.Assign(Tegra::Texture::ComponentType::FLOAT);
         texture.a_type.Assign(Tegra::Texture::ComponentType::FLOAT);
         f.WriteTexture(0, texture);
-        u8* const guest = f.memory.physical.bytes.data() + SHARED_ADDRESS;
-        for (u32 byte = 0; byte < pitch * height; ++byte) {
-            guest[byte] = static_cast<u8>(byte * 7 + byte / pitch);
+        uint8_t* const guest = f.memory.physical.bytes.data() + SHARED_ADDRESS;
+        for (uint32_t byte = 0; byte < pitch * height; ++byte) {
+            guest[byte] = static_cast<uint8_t>(byte * 7 + byte / pitch);
         }
         f.LookUpTexture(0);
-        const u32 row_length = TestBackend::Image::uploaded_row_length;
+        const uint32_t row_length = TestBackend::Image::uploaded_row_length;
         Check(row_length == (pitch == 128 ? width : pitch / 12), "the row length is in texels");
         bool same = f.runtime.staging.size() >= size_t{row_length} * 12 * height;
-        for (u32 row = 0; same && row < height; ++row) {
+        for (uint32_t row = 0; same && row < height; ++row) {
             same = std::memcmp(f.runtime.staging.data() + size_t{row} * row_length * 12,
                                guest + row * pitch, width * 12) == 0;
         }
@@ -567,9 +568,9 @@ void UnevenPitch() {
 
 /// An image with merged rows shares nothing with the others, whichever comes first
 void MergedRows() {
-    constexpr u32 pitch = 1024;
-    constexpr u32 tall = 128;
-    constexpr u32 low = 40;
+    constexpr uint32_t pitch = 1024;
+    constexpr uint32_t tall = 128;
+    constexpr uint32_t low = 40;
     for (const bool tall_first : {true, false}) {
         Fixture f;
         videoSettings.resolution_info = {};

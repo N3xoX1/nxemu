@@ -16,7 +16,7 @@ VirtualDir SystemVersion() {
     LOG_WARNING(Common_Filesystem, "called - Using hardcoded firmware version '{}'",
                 GetLongDisplayVersion());
 
-    VirtualFile file = std::make_shared<VectorVfsFile>(std::vector<u8>(0x100), "file");
+    VirtualFile file = std::make_shared<VectorVfsFile>(std::vector<uint8_t>(0x100), "file");
     file->WriteObject(HLE::ApiVersion::HOS_VERSION_MAJOR, 0);
     file->WriteObject(HLE::ApiVersion::HOS_VERSION_MINOR, 1);
     file->WriteObject(HLE::ApiVersion::HOS_VERSION_MICRO, 2);

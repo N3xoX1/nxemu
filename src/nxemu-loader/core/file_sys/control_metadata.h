@@ -8,7 +8,7 @@
 #include <string>
 #include <vector>
 #include "yuzu_common/common_funcs.h"
-#include "yuzu_common/common_types.h"
+#include <cstdint>
 #include "common/swap.h"
 #include "core/file_sys/vfs/vfs_types.h"
 
@@ -28,19 +28,19 @@ static_assert(sizeof(LanguageEntry) == 0x300, "LanguageEntry has incorrect size.
 // The raw file format of a NACP file.
 struct RawNACP {
     std::array<LanguageEntry, 16> language_entries;
-    std::array<u8, 0x25> isbn;
-    u8 startup_user_account;
-    u8 user_account_switch_lock;
-    u8 addon_content_registration_type;
+    std::array<uint8_t, 0x25> isbn;
+    uint8_t startup_user_account;
+    uint8_t user_account_switch_lock;
+    uint8_t addon_content_registration_type;
     u32_le application_attribute;
     u32_le supported_languages;
     u32_le parental_control;
     bool screenshot_enabled;
-    u8 video_capture_mode;
+    uint8_t video_capture_mode;
     bool data_loss_confirmation;
     INSERT_PADDING_BYTES(1);
     u64_le presence_group_id;
-    std::array<u8, 0x20> rating_age;
+    std::array<uint8_t, 0x20> rating_age;
     std::array<char, 0x10> version_string;
     u64_le dlc_base_title_id;
     u64_le save_data_owner_id;
@@ -51,12 +51,12 @@ struct RawNACP {
     u64_le bcat_delivery_cache_storage_size;
     char application_error_code_category[8];
     std::array<u64_le, 0x8> local_communication;
-    u8 logo_type;
-    u8 logo_handling;
+    uint8_t logo_type;
+    uint8_t logo_handling;
     bool runtime_add_on_content_install;
     INSERT_PADDING_BYTES(5);
     u64_le seed_for_pseudo_device_id;
-    std::array<u8, 0x41> bcat_passphrase;
+    std::array<uint8_t, 0x41> bcat_passphrase;
     INSERT_PADDING_BYTES(7);
     u64_le user_account_save_data_max_size;
     u64_le user_account_save_data_max_journal_size;
@@ -68,14 +68,14 @@ struct RawNACP {
     u64_le cache_storage_data_and_journal_max_size;
     u16_le cache_storage_max_index;
     INSERT_PADDING_BYTES(0x8B);
-    u8 titles_data_format; // 1: language_entries holds a u16 size + raw deflate stream (firmware 17+)
+    uint8_t titles_data_format; // 1: language_entries holds a uint16_t size + raw deflate stream (firmware 17+)
     INSERT_PADDING_BYTES(0xDEA);
 };
 static_assert(sizeof(RawNACP) == 0x4000, "RawNACP has incorrect size.");
 static_assert(offsetof(RawNACP, titles_data_format) == 0x3215, "RawNACP titles_data_format has incorrect offset.");
 
 // A language on the NX. These are for names and icons.
-enum class Language : u8 {
+enum class Language : uint8_t {
     AmericanEnglish = 0,
     BritishEnglish = 1,
     Japanese = 2,
@@ -116,7 +116,7 @@ public:
     uint64_t GetDLCBaseTitleId() const;
     uint64_t GetDefaultNormalSaveSize() const;
     uint64_t GetDefaultJournalSaveSize() const;
-    std::vector<u8> GetRawBytes() const;
+    std::vector<uint8_t> GetRawBytes() const;
     bool IsValid() const { return valid; }
     uint64_t GetDeviceSaveDataSize() const;
 
