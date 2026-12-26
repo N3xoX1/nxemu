@@ -1468,18 +1468,20 @@ void BlitScreen::Draw(MTL::Texture* source, MTL::Texture* target, uint32_t targe
         } else if (aa == AntiAliasing::Smaa || aa == AntiAliasing::SmaaHigh) {
             source = SmaaAntiAlias(source, aa == AntiAliasing::Smaa);
         }
-        filter = FilterOf(setting);
-        if (resolved_scale.mode != PresentScaleMode::Upscale &&
+        const PresentSharpening sharpening =
             GetPresentSharpening(videoSettings.scaling_filter, videoSettings.cas_sharpening_slider,
-                                 videoSettings.fsr_sharpening_slider) == PresentSharpening::Cas) {
-            // Sharpen the reduced image, never the original high-resolution texels.
-            if (setting != ScalingFilter::Area ||
-                resample(downscale_texture, "nxemu Area downscale", Filter::Area)) {
-                filter = Filter::Cas;
+                                 videoSettings.fsr_sharpening_slider);
+        filter = FilterOf(ResolvePresentFilter(resolved_scale, sharpening));
+        if (resolved_scale.mode == PresentScaleMode::Upscale) {
+            if (filter == Filter::FsrRcas &&
+                !resample(fsr_texture, "nxemu FSR EASU", Filter::FsrEasu)) {
+                filter = Filter::Standard;
             }
-        } else if (filter == Filter::FsrRcas &&
-                   !resample(fsr_texture, "nxemu FSR EASU", Filter::FsrEasu)) {
-            filter = Filter::Standard;
+        } else if (NeedsPresentDownscalePass(resolved_scale, sharpening,
+                                             static_cast<uint32_t>(source->width()),
+                                             static_cast<uint32_t>(source->height()), crop) &&
+                   !resample(downscale_texture, "nxemu downscale", FilterOf(setting))) {
+            filter = FilterOf(setting);
         }
     }
 

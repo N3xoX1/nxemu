@@ -157,7 +157,7 @@ private:
     /// EASU's output, held at display resolution between the two FSR passes.
     Owned<MTL::Texture> fsr_texture;
 
-    /// Output-sized intermediate for Area downscale followed by CAS.
+    /// Output-sized intermediate for a downscale followed by CAS or RCAS.
     Owned<MTL::Texture> downscale_texture;
 
     /// MetalFX spatial upscale, built through the Metal 4 compiler.

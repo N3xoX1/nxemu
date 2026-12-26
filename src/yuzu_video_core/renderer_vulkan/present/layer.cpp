@@ -140,17 +140,9 @@ PresentScaleSelection Layer::ConfigureDraw(VideoCore::PresentPushConstants* out_
         VideoCore::SetAreaConstants(*out_push_constants, scaled_width, scaled_height, crop_rect,
                                     layout.screen.GetWidth(), layout.screen.GetHeight());
     }
-    // Sharpen the reduced image, never the original high-resolution texels.
-    // Bilinear+CAS already reconstructs its output-pixel cross in one pass.
-    // Area is evaluated once per output pixel; RCAS needs texelFetch on an
-    // actual output-sized image. Keep both cached passes alive across toggles.
-    const bool rcas_phase_copy = selection.mode == PresentScaleMode::Native &&
-        sharpening == PresentSharpening::Rcas && layout.screen.GetWidth() &&
-        layout.screen.GetHeight() && !IsPresentCropTexelAligned(scaled_width, scaled_height, crop_rect);
-    const bool precompute_downscale = rcas_phase_copy || (selection.mode == PresentScaleMode::Downscale &&
-        sharpening != PresentSharpening::None &&
-        (scaling_filter == ScalingFilter::Area || sharpening == PresentSharpening::Rcas));
-    if (precompute_downscale) {
+    // Keep both cached passes alive across toggles.
+    if (layout.screen.GetWidth() && layout.screen.GetHeight() &&
+        NeedsPresentDownscalePass(selection, sharpening, scaled_width, scaled_height, crop_rect)) {
         std::unique_ptr<CatmullPass>& pass = downscale_passes[scaling_filter == ScalingFilter::Area ? 1 : 0];
         if (!pass) {
             pass = std::make_unique<CatmullPass>(device, memory_allocator, image_count,

@@ -96,9 +96,7 @@ void WindowAdaptPass::Draw(RasterizerVulkan& rasterizer, Scheduler& scheduler, s
             requested_filter, sharpening, image_index, configs[i], layout);
         const bool sharpen_only = effective.mode != PresentScaleMode::Upscale &&
                                   sharpening != PresentSharpening::None;
-        const ScalingFilter final_filter = sharpen_only
-            ? (sharpening == PresentSharpening::Cas ? ScalingFilter::CasBilinear : ScalingFilter::Fsr)
-            : effective.filter;
+        const ScalingFilter final_filter = ResolvePresentFilter(effective, sharpening);
         FallbackPipelines* fallback = final_filter == ScalingFilter::Area ? &area_fallback
             : final_filter == ScalingFilter::Bilinear ? &bilinear_fallback
             : sharpen_only && sharpening == PresentSharpening::Cas ? &cas_fallback
