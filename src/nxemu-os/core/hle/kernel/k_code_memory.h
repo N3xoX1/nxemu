@@ -17,7 +17,7 @@
 
 namespace Kernel {
 
-enum class CodeMemoryOperation : u32 {
+enum class CodeMemoryOperation : uint32_t {
     Map = 0,
     MapToOwner = 1,
     Unmap = 2,

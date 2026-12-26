@@ -17,7 +17,7 @@ HidRegistration::~HidRegistration() {
     Unregister();
 }
 
-void HidRegistration::SetAppletResourceUserId(u64 aruid) {
+void HidRegistration::SetAppletResourceUserId(uint64_t aruid) {
     if (m_aruid == aruid) {
         EnsureRegistered();
         return;

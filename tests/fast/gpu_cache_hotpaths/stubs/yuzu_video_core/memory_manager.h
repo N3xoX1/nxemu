@@ -5,7 +5,8 @@
 #include <cstring>
 #include <vector>
 
-#include "yuzu_common/common_types.h"
+#include "yuzu_video_core/address_types.h"
+#include <cstdint>
 
 namespace Tegra {
 
@@ -18,11 +19,11 @@ public:
 
     [[nodiscard]] size_t FallbackReads() const { return fallback_reads; }
 
-    [[nodiscard]] const u8* GetPointer(GPUVAddr address) const {
+    [[nodiscard]] const uint8_t* GetPointer(GPUVAddr address) const {
         if (!direct_access || address >= bytes.size()) {
             return nullptr;
         }
-        return reinterpret_cast<const u8*>(bytes.data() + address);
+        return reinterpret_cast<const uint8_t*>(bytes.data() + address);
     }
 
     void ReadBlockUnsafe(GPUVAddr address, void* out, size_t size) const {

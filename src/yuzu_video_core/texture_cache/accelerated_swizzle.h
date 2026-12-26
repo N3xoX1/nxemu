@@ -5,34 +5,34 @@
 
 #include <array>
 
-#include "yuzu_common/common_types.h"
+#include <cstdint>
 #include "yuzu_video_core/texture_cache/image_info.h"
 #include "yuzu_video_core/texture_cache/types.h"
 
 namespace VideoCommon::Accelerated {
 
 struct BlockLinearSwizzle2DParams {
-    alignas(16) std::array<u32, 3> origin;
-    alignas(16) std::array<s32, 3> destination;
-    u32 bytes_per_block_log2;
-    u32 layer_stride;
-    u32 block_size;
-    u32 x_shift;
-    u32 block_height;
-    u32 block_height_mask;
+    alignas(16) std::array<uint32_t, 3> origin;
+    alignas(16) std::array<int32_t, 3> destination;
+    uint32_t bytes_per_block_log2;
+    uint32_t layer_stride;
+    uint32_t block_size;
+    uint32_t x_shift;
+    uint32_t block_height;
+    uint32_t block_height_mask;
 };
 
 struct BlockLinearSwizzle3DParams {
-    std::array<u32, 3> origin;
-    std::array<s32, 3> destination;
-    u32 bytes_per_block_log2;
-    u32 slice_size;
-    u32 block_size;
-    u32 x_shift;
-    u32 block_height;
-    u32 block_height_mask;
-    u32 block_depth;
-    u32 block_depth_mask;
+    std::array<uint32_t, 3> origin;
+    std::array<int32_t, 3> destination;
+    uint32_t bytes_per_block_log2;
+    uint32_t slice_size;
+    uint32_t block_size;
+    uint32_t x_shift;
+    uint32_t block_height;
+    uint32_t block_height_mask;
+    uint32_t block_depth;
+    uint32_t block_depth_mask;
 };
 
 [[nodiscard]] BlockLinearSwizzle2DParams MakeBlockLinearSwizzle2DParams(

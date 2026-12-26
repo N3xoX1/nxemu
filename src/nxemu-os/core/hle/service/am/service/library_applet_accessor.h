@@ -23,7 +23,7 @@ private:
     Result IsCompleted(Out<bool> out_is_completed);
     Result GetResult();
     Result PresetLibraryAppletGpuTimeSliceZero();
-    Result Unknown90(u64 arg0, u64 arg1, u64 arg2, u64 arg3);
+    Result Unknown90(uint64_t arg0, uint64_t arg1, uint64_t arg2, uint64_t arg3);
     Result Start();
     Result RequestExit();
     Result Terminate();
@@ -33,7 +33,7 @@ private:
     Result PopInteractiveOutData(Out<SharedPointer<IStorage>> out_storage);
     Result GetPopOutDataEvent(OutCopyHandle<Kernel::KReadableEvent> out_event);
     Result GetPopInteractiveOutDataEvent(OutCopyHandle<Kernel::KReadableEvent> out_event);
-    Result GetIndirectLayerConsumerHandle(Out<u64> out_handle);
+    Result GetIndirectLayerConsumerHandle(Out<uint64_t> out_handle);
     Result Unknown170(OutCopyHandle<Kernel::KReadableEvent> out_event);
 
     void FrontendExecute();

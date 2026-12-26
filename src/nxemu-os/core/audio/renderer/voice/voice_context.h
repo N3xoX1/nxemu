@@ -8,7 +8,7 @@
 #include "core/audio/renderer/voice/voice_channel_resource.h"
 #include "core/audio/renderer/voice/voice_info.h"
 #include "nxemu-audio/renderer/voice/voice_state.h"
-#include "yuzu_common/common_types.h"
+#include <cstdint>
 
 namespace AudioCore::Renderer {
 /**
@@ -22,7 +22,7 @@ public:
      * @param index - State index to get.
      * @return The requested voice state.
      */
-    VoiceState& GetDspSharedState(u32 index);
+    VoiceState& GetDspSharedState(uint32_t index);
 
     /**
      * Get the channel resource for a given index
@@ -30,7 +30,7 @@ public:
      * @param index - Resource index to get.
      * @return The requested voice resource.
      */
-    VoiceChannelResource& GetChannelResource(u32 index);
+    VoiceChannelResource& GetChannelResource(uint32_t index);
 
     /**
      * Initialize the voice context.
@@ -45,7 +45,7 @@ public:
     void Initialize(std::span<VoiceInfo*> sorted_voice_infos, std::span<VoiceInfo> voice_infos,
                     std::span<VoiceChannelResource> voice_channel_resources,
                     std::span<VoiceState> cpu_states, std::span<VoiceState> dsp_states,
-                    u32 voice_count);
+                    uint32_t voice_count);
 
     /**
      * Get a sorted voice with the given index.
@@ -53,7 +53,7 @@ public:
      * @param index - The sorted voice index to get.
      * @return The sorted voice.
      */
-    VoiceInfo* GetSortedInfo(u32 index);
+    VoiceInfo* GetSortedInfo(uint32_t index);
 
     /**
      * Get a voice with the given index.
@@ -61,7 +61,7 @@ public:
      * @param index - The voice index to get.
      * @return The voice.
      */
-    VoiceInfo& GetInfo(u32 index);
+    VoiceInfo& GetInfo(uint32_t index);
 
     /**
      * Get a host voice state with the given index.
@@ -69,7 +69,7 @@ public:
      * @param index - The host voice state index to get.
      * @return The voice state.
      */
-    VoiceState& GetState(u32 index);
+    VoiceState& GetState(uint32_t index);
 
     /**
      * Get the maximum number of voices.
@@ -77,7 +77,7 @@ public:
      *
      * @return The maximum number of voices.
      */
-    u32 GetCount() const;
+    uint32_t GetCount() const;
 
     /**
      * Get the number of active voices.
@@ -85,7 +85,7 @@ public:
      *
      * @return The number of active voices.
      */
-    u32 GetActiveCount() const;
+    uint32_t GetActiveCount() const;
 
     /**
      * Set the number of active voices.
@@ -93,7 +93,7 @@ public:
      *
      * @param active_count - The new number of active voices.
      */
-    void SetActiveCount(u32 active_count);
+    void SetActiveCount(uint32_t active_count);
 
     /**
      * Sort all voices. Results are available via GetSortedInfo.
@@ -118,9 +118,9 @@ private:
     /// AudioRenderer-side voice states
     std::span<VoiceState> dsp_states{};
     /// Maximum number of voices
-    u32 voice_count{};
+    uint32_t voice_count{};
     /// Number of active voices
-    u32 active_count{};
+    uint32_t active_count{};
 };
 
 } // namespace AudioCore::Renderer

@@ -21,7 +21,7 @@ IDeliveryCacheStorageService::IDeliveryCacheStorageService(Core::System& system_
         IVirtualDirectoryListPtr directories(root->GetSubdirectories());
         if (directories) {
             entries.reserve(directories->GetSize());
-            for (u32 i = 0; i < directories->GetSize(); ++i) {
+            for (uint32_t i = 0; i < directories->GetSize(); ++i) {
                 IVirtualDirectoryPtr directory(directories->GetItem(i));
                 const std::string_view directory_name(directory->GetName());
                 DirectoryName name{};
@@ -66,12 +66,12 @@ Result IDeliveryCacheStorageService::CreateDirectoryService(OutInterface<IDelive
     R_SUCCEED();
 }
 
-Result IDeliveryCacheStorageService::EnumerateDeliveryCacheDirectory(Out<s32> out_directory_count, OutArray<DirectoryName, BufferAttr_HipcMapAlias> out_directories)
+Result IDeliveryCacheStorageService::EnumerateDeliveryCacheDirectory(Out<int32_t> out_directory_count, OutArray<DirectoryName, BufferAttr_HipcMapAlias> out_directories)
 {
     LOG_DEBUG(Service_BCAT, "called, size={:016X}", out_directories.size());
 
     const std::size_t remaining = entries.size() - next_read_index;
-    *out_directory_count = static_cast<s32>(std::min(out_directories.size(), remaining));
+    *out_directory_count = static_cast<int32_t>(std::min(out_directories.size(), remaining));
     if (*out_directory_count > 0) {
         std::memcpy(out_directories.data(), entries.data() + next_read_index,
                     static_cast<std::size_t>(*out_directory_count) * sizeof(DirectoryName));

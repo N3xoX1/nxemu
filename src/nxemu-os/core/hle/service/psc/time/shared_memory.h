@@ -5,7 +5,7 @@
 
 #include <array>
 
-#include "yuzu_common/common_types.h"
+#include <cstdint>
 #include "core/hle/service/psc/time/common.h"
 
 namespace Core {
@@ -20,7 +20,7 @@ namespace Service::PSC::Time {
 
 template <typename T>
 struct LockFreeAtomicType {
-    u32 m_counter;
+    uint32_t m_counter;
     std::array<T, 2> m_value;
 };
 
@@ -56,10 +56,10 @@ public:
 
     void SetLocalSystemContext(const SystemClockContext& context);
     void SetNetworkSystemContext(const SystemClockContext& context);
-    void SetSteadyClockTimePoint(ClockSourceId clock_source_id, s64 time_diff);
+    void SetSteadyClockTimePoint(ClockSourceId clock_source_id, int64_t time_diff);
     void SetContinuousAdjustment(const ContinuousAdjustmentTimePoint& time_point);
     void SetAutomaticCorrection(bool automatic_correction);
-    void UpdateBaseTime(s64 time);
+    void UpdateBaseTime(int64_t time);
 
 private:
     Core::System& m_system;

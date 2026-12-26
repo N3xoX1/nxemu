@@ -14,7 +14,7 @@ public:
 
 private:
     Result Initialize(ClientProcessId process_id);
-    Result GetSaveDataBackupSetting(Out<u8> out_save_data_backup_setting);
+    Result GetSaveDataBackupSetting(Out<uint8_t> out_save_data_backup_setting);
     Result SetSaveDataBackupSettingEnabled(bool enabled, NS::Uid account_id);
 
     bool initialized{};

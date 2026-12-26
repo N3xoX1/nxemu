@@ -14,7 +14,7 @@ struct CradleDeviceInfo {
     bool unknown0;
     bool unknown1;
     bool unknown2;
-    u64 unknown3;
+    uint64_t unknown3;
 };
 static_assert(sizeof(CradleDeviceInfo) == 0x10, "CradleDeviceInfo has incorrect size");
 

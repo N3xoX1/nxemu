@@ -29,7 +29,7 @@ void CircularBufferSinkInfo::Update(BehaviorInfo::ErrorInfo& error_info, OutStat
 
     if (in_use == in_params.in_use && !buffer_unmapped) {
         error_info.error_code = ResultSuccess;
-        error_info.address = CpuAddr(0);
+        error_info.address = uint64_t(0);
         out_status.writeOffset = current_state->last_pos2;
         return;
     }
@@ -55,7 +55,7 @@ void CircularBufferSinkInfo::UpdateForCommandGeneration() {
         state_->last_pos2 = state_->last_pos;
         state_->last_pos = pos;
 
-        state_->current_pos += static_cast<s32>(params->input_count * params->sample_count *
+        state_->current_pos += static_cast<int32_t>(params->input_count * params->sample_count *
                                                 GetSampleFormatByteSize(SampleFormat::PcmInt16));
         if (params->size > 0) {
             state_->current_pos %= params->size;

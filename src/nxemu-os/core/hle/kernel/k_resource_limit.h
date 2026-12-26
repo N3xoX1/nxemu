@@ -4,7 +4,7 @@
 #pragma once
 
 #include <array>
-#include "yuzu_common/common_types.h"
+#include <cstdint>
 #include "core/hle/kernel/k_light_condition_variable.h"
 #include "core/hle/kernel/k_light_lock.h"
 
@@ -34,31 +34,31 @@ public:
     void Initialize();
     void Finalize() override;
 
-    s64 GetLimitValue(LimitableResource which) const;
-    s64 GetCurrentValue(LimitableResource which) const;
-    s64 GetPeakValue(LimitableResource which) const;
-    s64 GetFreeValue(LimitableResource which) const;
+    int64_t GetLimitValue(LimitableResource which) const;
+    int64_t GetCurrentValue(LimitableResource which) const;
+    int64_t GetPeakValue(LimitableResource which) const;
+    int64_t GetFreeValue(LimitableResource which) const;
 
-    Result SetLimitValue(LimitableResource which, s64 value);
+    Result SetLimitValue(LimitableResource which, int64_t value);
 
-    bool Reserve(LimitableResource which, s64 value);
-    bool Reserve(LimitableResource which, s64 value, s64 timeout);
-    void Release(LimitableResource which, s64 value);
-    void Release(LimitableResource which, s64 value, s64 hint);
+    bool Reserve(LimitableResource which, int64_t value);
+    bool Reserve(LimitableResource which, int64_t value, int64_t timeout);
+    void Release(LimitableResource which, int64_t value);
+    void Release(LimitableResource which, int64_t value, int64_t hint);
 
     static void PostDestroy(uintptr_t arg) {}
 
 private:
-    using ResourceArray = std::array<s64, static_cast<std::size_t>(LimitableResource::Count)>;
+    using ResourceArray = std::array<int64_t, static_cast<std::size_t>(LimitableResource::Count)>;
     ResourceArray m_limit_values{};
     ResourceArray m_current_values{};
     ResourceArray m_current_hints{};
     ResourceArray m_peak_values{};
     mutable KLightLock m_lock;
-    s32 m_waiter_count{};
+    int32_t m_waiter_count{};
     KLightConditionVariable m_cond_var;
 };
 
-KResourceLimit* CreateResourceLimitForProcess(Core::System& system, s64 physical_memory_size);
+KResourceLimit* CreateResourceLimitForProcess(Core::System& system, int64_t physical_memory_size);
 
 } // namespace Kernel

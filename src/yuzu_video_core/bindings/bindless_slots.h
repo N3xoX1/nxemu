@@ -23,12 +23,12 @@
 #include <utility>
 #include <vector>
 
-#include "yuzu_common/common_types.h"
+#include <cstdint>
 
 namespace VideoCommon::Bindless {
 
 /// Image arrays of the global set: one per image dimension a shader can declare for sampling
-enum class ImageKind : u8 {
+enum class ImageKind : uint8_t {
     e1D,
     e1DArray,
     e2D,
@@ -39,7 +39,7 @@ enum class ImageKind : u8 {
     e2DMultisample,
     e2DArrayMultisample,
 };
-constexpr u32 NUM_IMAGE_KINDS = 9;
+constexpr uint32_t NUM_IMAGE_KINDS = 9;
 
 /// Shader::TextureType without the include: Color2DRect is sampled as a 2D image
 template <typename TextureType>
@@ -63,26 +63,26 @@ template <typename TextureType>
 }
 
 /// Slot 0 of every array holds the null descriptors. Draws read it when no slot was left.
-constexpr u32 NULL_SLOT = 0;
+constexpr uint32_t NULL_SLOT = 0;
 /// Slots are packed 16 bits wide in the draw indices
-constexpr u32 MAX_SLOTS = 0x10000;
+constexpr uint32_t MAX_SLOTS = 0x10000;
 
 /// Packs the slots of one sampled texture: the image in the low half, the sampler in the high one
-[[nodiscard]] constexpr u32 PackSlots(u32 image_slot, u32 sampler_slot) noexcept {
+[[nodiscard]] constexpr uint32_t PackSlots(uint32_t image_slot, uint32_t sampler_slot) noexcept {
     return image_slot | (sampler_slot << 16);
 }
 
 /// Hands out the slots of an array of capacity entries, past the reserved ones
 class SlotAllocator {
 public:
-    explicit SlotAllocator(u32 capacity_, u32 reserved = 1)
+    explicit SlotAllocator(uint32_t capacity_, uint32_t reserved = 1)
         : capacity{capacity_ < MAX_SLOTS ? capacity_ : MAX_SLOTS},
           first{reserved < capacity ? reserved : capacity}, next{first} {}
 
     /// A free slot, or nothing when every slot is taken or waits for the GPU
-    [[nodiscard]] std::optional<u32> Allocate() {
+    [[nodiscard]] std::optional<uint32_t> Allocate() {
         if (!free_slots.empty()) {
-            const u32 slot = free_slots.back();
+            const uint32_t slot = free_slots.back();
             free_slots.pop_back();
             return slot;
         }
@@ -93,7 +93,7 @@ public:
     }
 
     /// The slot may still be read by work up to tick
-    void Release(u32 slot, u64 tick) {
+    void Release(uint32_t slot, uint64_t tick) {
         // Ticks only grow, so the oldest release is always at the front
         if (!pending.empty() && tick < pending.back().first) {
             tick = pending.back().first;
@@ -102,20 +102,20 @@ public:
     }
 
     /// Frees the slots whose work the GPU finished
-    void Reclaim(u64 completed_tick) {
+    void Reclaim(uint64_t completed_tick) {
         while (!pending.empty() && pending.front().first <= completed_tick) {
             free_slots.push_back(pending.front().second);
             pending.pop_front();
         }
     }
 
-    [[nodiscard]] u32 Capacity() const noexcept {
+    [[nodiscard]] uint32_t Capacity() const noexcept {
         return capacity;
     }
 
     /// Slots handed out and not yet free again, pending ones included
-    [[nodiscard]] u32 Used() const noexcept {
-        return next - first - static_cast<u32>(free_slots.size());
+    [[nodiscard]] uint32_t Used() const noexcept {
+        return next - first - static_cast<uint32_t>(free_slots.size());
     }
 
     [[nodiscard]] size_t PendingCount() const noexcept {
@@ -127,22 +127,22 @@ public:
     }
 
 private:
-    u32 capacity;
-    u32 first;
-    u32 next;
-    std::vector<u32> free_slots;
-    std::deque<std::pair<u64, u32>> pending;
+    uint32_t capacity;
+    uint32_t first;
+    uint32_t next;
+    std::vector<uint32_t> free_slots;
+    std::deque<std::pair<uint64_t, uint32_t>> pending;
 };
 
 /// The slot of a key and whether its descriptor must be written first
 struct SlotLookup {
-    u32 slot{NULL_SLOT};
+    uint32_t slot{NULL_SLOT};
     bool write{};
 };
 
 /// Only unsent writes can be cancelled. Image and sampler slot numbers overlap.
 template <class Writes>
-void CancelImageWrites(Writes& writes, u32 slot) {
+void CancelImageWrites(Writes& writes, uint32_t slot) {
     if (slot != NULL_SLOT) {
         std::erase_if(writes, [slot](const typename Writes::value_type& write) {
             return write.binding < NUM_IMAGE_KINDS && write.slot == slot;
@@ -153,17 +153,17 @@ void CancelImageWrites(Writes& writes, u32 slot) {
 /// Slots of image views, keyed by the index of their id
 class ImageSlots {
 public:
-    explicit ImageSlots(u32 capacity) : allocator{capacity} {}
+    explicit ImageSlots(uint32_t capacity) : allocator{capacity} {}
 
     /// The slot of a view sampled as kind. write is true the first time the slot holds the view
     /// in that array. Without a free slot, the null one and a count of misses.
-    [[nodiscard]] SlotLookup Acquire(u32 view_index, ImageKind kind) {
+    [[nodiscard]] SlotLookup Acquire(uint32_t view_index, ImageKind kind) {
         if (view_index >= entries.size()) {
             entries.resize(static_cast<size_t>(view_index) + 1);
         }
         Entry& entry = entries[view_index];
         if (entry.slot == NULL_SLOT) {
-            const std::optional<u32> slot = allocator.Allocate();
+            const std::optional<uint32_t> slot = allocator.Allocate();
             if (!slot) {
                 ++misses;
                 return SlotLookup{};
@@ -171,14 +171,14 @@ public:
             entry.slot = *slot;
             entry.written = 0;
         }
-        const u16 bit = static_cast<u16>(1U << static_cast<u32>(kind));
+        const uint16_t bit = static_cast<uint16_t>(1U << static_cast<uint32_t>(kind));
         const bool write = (entry.written & bit) == 0;
-        entry.written = static_cast<u16>(entry.written | bit);
+        entry.written = static_cast<uint16_t>(entry.written | bit);
         return SlotLookup{.slot = entry.slot, .write = write};
     }
 
     /// The view is gone: its slot is free once the GPU finished the work up to tick
-    void Release(u32 view_index, u64 tick) {
+    void Release(uint32_t view_index, uint64_t tick) {
         if (view_index >= entries.size()) {
             return;
         }
@@ -190,7 +190,7 @@ public:
         entry = Entry{};
     }
 
-    void Reclaim(u64 completed_tick) {
+    void Reclaim(uint64_t completed_tick) {
         allocator.Reclaim(completed_tick);
     }
 
@@ -199,47 +199,55 @@ public:
     }
 
     /// Acquisitions that found no slot left
-    [[nodiscard]] u64 Misses() const noexcept {
+    [[nodiscard]] uint64_t Misses() const noexcept {
         return misses;
     }
 
     /// True when the view holds a slot: Acquire allocates nothing
-    [[nodiscard]] bool HasSlot(u32 view_index) const noexcept {
+    [[nodiscard]] bool HasSlot(uint32_t view_index) const noexcept {
         return view_index < entries.size() && entries[view_index].slot != NULL_SLOT;
     }
 
-    [[nodiscard]] u32 SlotOf(u32 view_index) const noexcept {
+    [[nodiscard]] uint32_t SlotOf(uint32_t view_index) const noexcept {
         return view_index < entries.size() ? entries[view_index].slot : NULL_SLOT;
     }
 
 private:
     struct Entry {
-        u32 slot{NULL_SLOT};
+        uint32_t slot{NULL_SLOT};
         /// Image arrays the descriptor was written in, one bit per ImageKind
-        u16 written{};
+        uint16_t written{};
     };
 
     std::vector<Entry> entries;
     SlotAllocator allocator;
-    u64 misses{};
+    uint64_t misses{};
 };
 
-/// Slots of host samplers. A guest sampler resolves to one of two host samplers: the one with
-/// the added anisotropy, or the default one for views that cannot use it.
+/// The host samplers a guest sampler resolves to, depending on the view it samples
+enum class SamplerVariant : uint32_t {
+    Guest,             ///< With the anisotropy the user added
+    DefaultAnisotropy, ///< Without it, for views that cannot use it
+    Integer,           ///< Without filtering and with integer borders, for integer views
+};
+inline constexpr size_t NUM_SAMPLER_VARIANTS = 3;
+
+/// Slots of host samplers, one per variant in use of each guest sampler
 class SamplerSlots {
 public:
-    explicit SamplerSlots(u32 capacity) : allocator{capacity} {}
+    explicit SamplerSlots(uint32_t capacity) : allocator{capacity} {}
 
-    [[nodiscard]] SlotLookup Acquire(u32 sampler_index, bool default_anisotropy) {
-        const size_t key = static_cast<size_t>(sampler_index) * 2 + (default_anisotropy ? 1 : 0);
+    [[nodiscard]] SlotLookup Acquire(uint32_t sampler_index, SamplerVariant variant) {
+        const size_t key =
+            static_cast<size_t>(sampler_index) * NUM_SAMPLER_VARIANTS + static_cast<size_t>(variant);
         if (key >= slots.size()) {
             slots.resize(key + 1, NULL_SLOT);
         }
-        u32& slot = slots[key];
+        uint32_t& slot = slots[key];
         if (slot != NULL_SLOT) {
             return SlotLookup{.slot = slot, .write = false};
         }
-        const std::optional<u32> allocated = allocator.Allocate();
+        const std::optional<uint32_t> allocated = allocator.Allocate();
         if (!allocated) {
             ++misses;
             return SlotLookup{};
@@ -248,10 +256,10 @@ public:
         return SlotLookup{.slot = slot, .write = true};
     }
 
-    /// The sampler is gone: both of its host samplers are free once the work up to tick is done
-    void Release(u32 sampler_index, u64 tick) {
-        for (size_t variant = 0; variant < 2; ++variant) {
-            const size_t key = static_cast<size_t>(sampler_index) * 2 + variant;
+    /// The sampler is gone: its host samplers are free once the work up to tick is done
+    void Release(uint32_t sampler_index, uint64_t tick) {
+        for (size_t variant = 0; variant < NUM_SAMPLER_VARIANTS; ++variant) {
+            const size_t key = static_cast<size_t>(sampler_index) * NUM_SAMPLER_VARIANTS + variant;
             if (key < slots.size() && slots[key] != NULL_SLOT) {
                 allocator.Release(slots[key], tick);
                 slots[key] = NULL_SLOT;
@@ -259,7 +267,7 @@ public:
         }
     }
 
-    void Reclaim(u64 completed_tick) {
+    void Reclaim(uint64_t completed_tick) {
         allocator.Reclaim(completed_tick);
     }
 
@@ -267,18 +275,18 @@ public:
         return allocator;
     }
 
-    [[nodiscard]] u64 Misses() const noexcept {
+    [[nodiscard]] uint64_t Misses() const noexcept {
         return misses;
     }
 
 private:
-    std::vector<u32> slots;
+    std::vector<uint32_t> slots;
     SlotAllocator allocator;
-    u64 misses{};
+    uint64_t misses{};
 };
 
 /// Which path the sampled textures of graphics pipelines take
-enum class Mode : u8 {
+enum class Mode : uint8_t {
     /// Bindless when the device has every feature the global set needs
     Auto,
     Off,
@@ -300,34 +308,34 @@ struct DeviceSupport {
     bool update_unused_while_pending{};
     bool sampled_image_array_non_uniform_indexing{};
     bool runtime_descriptor_array{};
-    u32 max_update_after_bind_sampled_images{};
-    u32 max_update_after_bind_samplers{};
-    u32 max_per_stage_update_after_bind_sampled_images{};
-    u32 max_per_stage_update_after_bind_samplers{};
-    u32 max_per_stage_update_after_bind_resources{};
+    uint32_t max_update_after_bind_sampled_images{};
+    uint32_t max_update_after_bind_samplers{};
+    uint32_t max_per_stage_update_after_bind_sampled_images{};
+    uint32_t max_per_stage_update_after_bind_samplers{};
+    uint32_t max_per_stage_update_after_bind_resources{};
     /// Descriptors every update-after-bind pool of the device can hold together
-    u32 max_update_after_bind_descriptors_in_all_pools{};
+    uint32_t max_update_after_bind_descriptors_in_all_pools{};
 };
 
 /// Sizes of the global set
 struct Capacity {
     /// Entries of each image array
-    u32 images{};
-    u32 samplers{};
+    uint32_t images{};
+    uint32_t samplers{};
 };
 
 /// Descriptors per array the global set needs at least to be worth using
-constexpr u32 MIN_IMAGE_SLOTS = 4096;
-constexpr u32 MIN_SAMPLER_SLOTS = 512;
+constexpr uint32_t MIN_IMAGE_SLOTS = 4096;
+constexpr uint32_t MIN_SAMPLER_SLOTS = 512;
 /// The most it takes: views and samplers beyond these are rare enough to read the null slot
-constexpr u32 WANTED_IMAGE_SLOTS = MAX_SLOTS;
-constexpr u32 WANTED_SAMPLER_SLOTS = 4096;
+constexpr uint32_t WANTED_IMAGE_SLOTS = MAX_SLOTS;
+constexpr uint32_t WANTED_SAMPLER_SLOTS = 4096;
 /// Descriptors per stage left at least to the per-draw set of a pipeline: direct texture tables
 /// take one descriptor per pool entry
-constexpr u32 PER_DRAW_RESERVE = 16384;
+constexpr uint32_t PER_DRAW_RESERVE = 16384;
 /// Part of the device budget of update-after-bind descriptors left to other pools: the per-draw
 /// pools are created update-after-bind too on MoltenVK
-constexpr u32 OTHER_POOLS_SHARE_DIVISOR = 4;
+constexpr uint32_t OTHER_POOLS_SHARE_DIVISOR = 4;
 
 /// The capacity of the global set on a device, or nothing when it cannot hold one. The per-stage
 /// and per-set limits count every set of a pipeline layout, so room is kept for the per-draw set.
@@ -339,21 +347,21 @@ constexpr u32 OTHER_POOLS_SHARE_DIVISOR = 4;
         !device.runtime_descriptor_array) {
         return std::nullopt;
     }
-    const auto room = [](u32 limit) noexcept { return limit > PER_DRAW_RESERVE ? limit - PER_DRAW_RESERVE : 0U; };
-    const u32 image_limit = std::min({room(device.max_update_after_bind_sampled_images),
+    const auto room = [](uint32_t limit) noexcept { return limit > PER_DRAW_RESERVE ? limit - PER_DRAW_RESERVE : 0U; };
+    const uint32_t image_limit = std::min({room(device.max_update_after_bind_sampled_images),
                                       room(device.max_per_stage_update_after_bind_sampled_images)});
-    const u32 sampler_limit = std::min({room(device.max_update_after_bind_samplers),
+    const uint32_t sampler_limit = std::min({room(device.max_update_after_bind_samplers),
                                         room(device.max_per_stage_update_after_bind_samplers)});
-    const u32 all_pools = device.max_update_after_bind_descriptors_in_all_pools;
-    const u32 resource_limit = std::min(room(device.max_per_stage_update_after_bind_resources),
+    const uint32_t all_pools = device.max_update_after_bind_descriptors_in_all_pools;
+    const uint32_t resource_limit = std::min(room(device.max_per_stage_update_after_bind_resources),
                                         all_pools - all_pools / OTHER_POOLS_SHARE_DIVISOR);
-    u32 images = std::min(WANTED_IMAGE_SLOTS, image_limit / NUM_IMAGE_KINDS);
-    u32 samplers = std::min(WANTED_SAMPLER_SLOTS, sampler_limit);
+    uint32_t images = std::min(WANTED_IMAGE_SLOTS, image_limit / NUM_IMAGE_KINDS);
+    uint32_t samplers = std::min(WANTED_SAMPLER_SLOTS, sampler_limit);
     // Both kinds of descriptors count as resources of every stage
-    const u64 total = u64{images} * NUM_IMAGE_KINDS + samplers;
+    const uint64_t total = uint64_t{images} * NUM_IMAGE_KINDS + samplers;
     if (total > resource_limit) {
-        const u64 scale_images = resource_limit > samplers ? (resource_limit - samplers) / NUM_IMAGE_KINDS : 0;
-        images = static_cast<u32>(std::min<u64>(images, scale_images));
+        const uint64_t scale_images = resource_limit > samplers ? (resource_limit - samplers) / NUM_IMAGE_KINDS : 0;
+        images = static_cast<uint32_t>(std::min<uint64_t>(images, scale_images));
     }
     if (images < MIN_IMAGE_SLOTS || samplers < MIN_SAMPLER_SLOTS) {
         return std::nullopt;
@@ -363,11 +371,11 @@ constexpr u32 OTHER_POOLS_SHARE_DIVISOR = 4;
 
 /// Sampled descriptors per stage the per-draw set of a pipeline may take beside the global set.
 /// Every graphics layout holds the global set, so the update-after-bind limits count both.
-[[nodiscard]] inline u32 PerDrawRoom(const DeviceSupport& device, const Capacity& capacity) noexcept {
-    const u64 images = u64{capacity.images} * NUM_IMAGE_KINDS;
-    const u64 samplers = capacity.samplers;
-    const auto left = [](u32 limit, u64 used) noexcept {
-        return limit > used ? static_cast<u32>(limit - used) : 0U;
+[[nodiscard]] inline uint32_t PerDrawRoom(const DeviceSupport& device, const Capacity& capacity) noexcept {
+    const uint64_t images = uint64_t{capacity.images} * NUM_IMAGE_KINDS;
+    const uint64_t samplers = capacity.samplers;
+    const auto left = [](uint32_t limit, uint64_t used) noexcept {
+        return limit > used ? static_cast<uint32_t>(limit - used) : 0U;
     };
     return std::min({left(device.max_update_after_bind_sampled_images, images),
                      left(device.max_per_stage_update_after_bind_sampled_images, images),

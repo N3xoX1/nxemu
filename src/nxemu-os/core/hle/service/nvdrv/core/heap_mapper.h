@@ -5,7 +5,7 @@
 
 #include <memory>
 
-#include "yuzu_common/common_types.h"
+#include <cstdint>
 #include "yuzu_common/nvdata.h"
 #include <nxemu-module-spec/video.h>
 
@@ -17,19 +17,19 @@ namespace Service::Nvidia::NvCore {
 
 class HeapMapper {
 public:
-    HeapMapper(VAddr start_vaddress, DAddr start_daddress, size_t size, Core::Asid asid, IVideo & video);
+    HeapMapper(uint64_t start_vaddress, uint64_t start_daddress, size_t size, Core::Asid asid, IVideo & video);
     ~HeapMapper();
 
-    bool IsInBounds(VAddr start, size_t size) const {
-        VAddr end = start + size;
+    bool IsInBounds(uint64_t start, size_t size) const {
+        uint64_t end = start + size;
         return start >= m_vaddress && end <= (m_vaddress + m_size);
     }
 
-    DAddr Map(VAddr start, size_t size);
+    uint64_t Map(uint64_t start, size_t size);
 
-    void Unmap(VAddr start, size_t size);
+    void Unmap(uint64_t start, size_t size);
 
-    DAddr GetRegionStart() const {
+    uint64_t GetRegionStart() const {
         return m_daddress;
     }
 
@@ -39,8 +39,8 @@ public:
 
 private:
     struct HeapMapperInternal;
-    VAddr m_vaddress;
-    DAddr m_daddress;
+    uint64_t m_vaddress;
+    uint64_t m_daddress;
     size_t m_size;
     Core::Asid m_asid;
     std::unique_ptr<HeapMapperInternal> m_internal;

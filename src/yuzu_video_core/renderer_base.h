@@ -8,7 +8,7 @@
 #include <memory>
 
 #include "yuzu_common/common_funcs.h"
-#include "yuzu_common/common_types.h"
+#include <cstdint>
 #include "frontend/framebuffer_layout.h"
 #include "yuzu_video_core/gpu.h"
 #include "yuzu_video_core/rasterizer_interface.h"
@@ -38,7 +38,7 @@ public:
     virtual void Composite(std::span<const Tegra::FramebufferConfig> layers) = 0;
 
     /// Get the tiled applet layer capture buffer
-    virtual std::vector<u8> GetAppletCaptureBuffer() = 0;
+    virtual std::vector<uint8_t> GetAppletCaptureBuffer() = 0;
 
     [[nodiscard]] virtual RasterizerInterface* ReadRasterizer() = 0;
 
@@ -47,7 +47,7 @@ public:
     // Getter/setter functions:
     // ------------------------
 
-    [[nodiscard]] f32 GetCurrentFPS() const {
+    [[nodiscard]] float GetCurrentFPS() const {
         return m_current_fps;
     }
 
@@ -83,7 +83,7 @@ public:
 
 protected:
     Core::Frontend::EmuWindow& render_window;
-    f32 m_current_fps = 0.0f; ///< Current framerate, should be set by the renderer
+    float m_current_fps = 0.0f; ///< Current framerate, should be set by the renderer
     int m_current_frame = 0;  ///< Current frame, should be set by the renderer
 
     RendererSettings renderer_settings;

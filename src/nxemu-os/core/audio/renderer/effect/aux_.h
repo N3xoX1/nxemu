@@ -8,7 +8,7 @@
 #include "nxemu-audio/common/common.h"
 #include "nxemu-audio/renderer/command/effect/aux_.h"
 #include "core/audio/renderer/effect/effect_info_base.h"
-#include "yuzu_common/common_types.h"
+#include <cstdint>
 
 namespace AudioCore::Renderer {
 /**
@@ -22,37 +22,37 @@ namespace AudioCore::Renderer {
 class AuxInfo : public EffectInfoBase {
 public:
     struct ParameterVersion1 {
-        /* 0x00 */ std::array<s8, MaxMixBuffers> inputs;
-        /* 0x18 */ std::array<s8, MaxMixBuffers> outputs;
-        /* 0x30 */ u32 mix_buffer_count;
-        /* 0x34 */ u32 sample_rate;
-        /* 0x38 */ u32 count_max;
-        /* 0x3C */ u32 mix_buffer_count_max;
-        /* 0x40 */ CpuAddr send_buffer_info_address;
-        /* 0x48 */ CpuAddr send_buffer_address;
-        /* 0x50 */ CpuAddr return_buffer_info_address;
-        /* 0x58 */ CpuAddr return_buffer_address;
-        /* 0x60 */ u32 mix_buffer_sample_size;
-        /* 0x64 */ u32 sample_count;
-        /* 0x68 */ u32 mix_buffer_sample_count;
+        /* 0x00 */ std::array<int8_t, MaxMixBuffers> inputs;
+        /* 0x18 */ std::array<int8_t, MaxMixBuffers> outputs;
+        /* 0x30 */ uint32_t mix_buffer_count;
+        /* 0x34 */ uint32_t sample_rate;
+        /* 0x38 */ uint32_t count_max;
+        /* 0x3C */ uint32_t mix_buffer_count_max;
+        /* 0x40 */ uint64_t send_buffer_info_address;
+        /* 0x48 */ uint64_t send_buffer_address;
+        /* 0x50 */ uint64_t return_buffer_info_address;
+        /* 0x58 */ uint64_t return_buffer_address;
+        /* 0x60 */ uint32_t mix_buffer_sample_size;
+        /* 0x64 */ uint32_t sample_count;
+        /* 0x68 */ uint32_t mix_buffer_sample_count;
     };
     static_assert(sizeof(ParameterVersion1) <= sizeof(EffectInfoBase::InParameterVersion1),
                   "AuxInfo::ParameterVersion1 has the wrong size!");
 
     struct ParameterVersion2 {
-        /* 0x00 */ std::array<s8, MaxMixBuffers> inputs;
-        /* 0x18 */ std::array<s8, MaxMixBuffers> outputs;
-        /* 0x30 */ u32 mix_buffer_count;
-        /* 0x34 */ u32 sample_rate;
-        /* 0x38 */ u32 count_max;
-        /* 0x3C */ u32 mix_buffer_count_max;
-        /* 0x40 */ CpuAddr send_buffer_info_address;
-        /* 0x48 */ CpuAddr send_buffer_address;
-        /* 0x50 */ CpuAddr return_buffer_info_address;
-        /* 0x58 */ CpuAddr return_buffer_address;
-        /* 0x60 */ u32 mix_buffer_sample_size;
-        /* 0x64 */ u32 sample_count;
-        /* 0x68 */ u32 mix_buffer_sample_count;
+        /* 0x00 */ std::array<int8_t, MaxMixBuffers> inputs;
+        /* 0x18 */ std::array<int8_t, MaxMixBuffers> outputs;
+        /* 0x30 */ uint32_t mix_buffer_count;
+        /* 0x34 */ uint32_t sample_rate;
+        /* 0x38 */ uint32_t count_max;
+        /* 0x3C */ uint32_t mix_buffer_count_max;
+        /* 0x40 */ uint64_t send_buffer_info_address;
+        /* 0x48 */ uint64_t send_buffer_address;
+        /* 0x50 */ uint64_t return_buffer_info_address;
+        /* 0x58 */ uint64_t return_buffer_address;
+        /* 0x60 */ uint32_t mix_buffer_sample_size;
+        /* 0x64 */ uint32_t sample_count;
+        /* 0x68 */ uint32_t mix_buffer_sample_count;
     };
     static_assert(sizeof(ParameterVersion2) <= sizeof(EffectInfoBase::InParameterVersion2),
                   "AuxInfo::ParameterVersion2 has the wrong size!");
@@ -103,7 +103,7 @@ public:
      * @param index - Workbuffer index.
      * @return Address of the buffer.
      */
-    CpuAddr GetWorkbuffer(s32 index) override;
+    uint64_t GetWorkbuffer(int32_t index) override;
 };
 
 } // namespace AudioCore::Renderer

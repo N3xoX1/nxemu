@@ -38,7 +38,7 @@ IFileSystem::IFileSystem(Core::System & system_, IVirtualDirectoryPtr && dir_, S
     RegisterHandlers(functions);
 }
 
-Result IFileSystem::CreateFile(const InLargeData<FileSys::Sf::Path, BufferAttr_HipcPointer> path, s32 option, s64 size)
+Result IFileSystem::CreateFile(const InLargeData<FileSys::Sf::Path, BufferAttr_HipcPointer> path, int32_t option, int64_t size)
 {
     LOG_DEBUG(Service_FS, "called. file={}, option=0x{:X}, size=0x{:08X}", path->str, option, size);
     NoteFileSystemWrite();
@@ -102,7 +102,7 @@ Result IFileSystem::RenameDirectory(const InLargeData<FileSys::Sf::Path, BufferA
     R_RETURN(backend->RenameDirectory(FileSys::Path(old_path->str), FileSys::Path(new_path->str)));
 }
 
-Result IFileSystem::OpenFile(OutInterface<IFile> out_interface, const InLargeData<FileSys::Sf::Path, BufferAttr_HipcPointer> path, u32 mode)
+Result IFileSystem::OpenFile(OutInterface<IFile> out_interface, const InLargeData<FileSys::Sf::Path, BufferAttr_HipcPointer> path, uint32_t mode)
 {
     LOG_DEBUG(Service_FS, "called. file={}, mode={}", path->str, mode);
 
@@ -113,7 +113,7 @@ Result IFileSystem::OpenFile(OutInterface<IFile> out_interface, const InLargeDat
     R_SUCCEED();
 }
 
-Result IFileSystem::OpenDirectory(OutInterface<IDirectory> out_interface, const InLargeData<FileSys::Sf::Path, BufferAttr_HipcPointer> path, u32 mode)
+Result IFileSystem::OpenDirectory(OutInterface<IDirectory> out_interface, const InLargeData<FileSys::Sf::Path, BufferAttr_HipcPointer> path, uint32_t mode)
 {
     LOG_DEBUG(Service_FS, "called. directory={}, mode={}", path->str, mode);
 
@@ -124,38 +124,50 @@ Result IFileSystem::OpenDirectory(OutInterface<IDirectory> out_interface, const 
     R_SUCCEED();
 }
 
-Result IFileSystem::GetEntryType(Out<u32> out_type, const InLargeData<FileSys::Sf::Path, BufferAttr_HipcPointer> path)
+Result IFileSystem::GetEntryType(Out<uint32_t> out_type, const InLargeData<FileSys::Sf::Path, BufferAttr_HipcPointer> path)
 {
     LOG_DEBUG(Service_FS, "called. file={}", path->str);
 
     FileSys::DirectoryEntryType vfs_entry_type{};
     R_TRY(backend->GetEntryType(&vfs_entry_type, FileSys::Path(path->str)));
 
-    *out_type = static_cast<u32>(vfs_entry_type);
+    *out_type = static_cast<uint32_t>(vfs_entry_type);
     R_SUCCEED();
 }
 
 Result IFileSystem::Commit()
 {
-    LOG_WARNING(Service_FS, "(STUBBED) called");
+    LOG_DEBUG(Service_FS, "called");
     NoteFileSystemWrite();
 
-    R_SUCCEED();
+    R_RETURN(backend->Commit());
 }
 
-Result IFileSystem::GetFreeSpaceSize(Out<s64> out_size, const InLargeData<FileSys::Sf::Path, BufferAttr_HipcPointer> path)
+Result IFileSystem::CommitWith(std::span<const std::shared_ptr<IFileSystem>> others)
+{
+    NoteFileSystemWrite();
+
+    std::vector<FileSys::Fsa::IFileSystem *> backends;
+    for (const std::shared_ptr<IFileSystem> & other : others)
+    {
+        backends.push_back(other->backend.get());
+    }
+    R_RETURN(backend->CommitWith(backends));
+}
+
+Result IFileSystem::GetFreeSpaceSize(Out<int64_t> out_size, const InLargeData<FileSys::Sf::Path, BufferAttr_HipcPointer> path)
 {
     LOG_DEBUG(Service_FS, "called");
 
-    *out_size = static_cast<s64>(size_getter.get_free_size());
+    *out_size = static_cast<int64_t>(size_getter.get_free_size());
     R_SUCCEED();
 }
 
-Result IFileSystem::GetTotalSpaceSize(Out<s64> out_size, const InLargeData<FileSys::Sf::Path, BufferAttr_HipcPointer> path)
+Result IFileSystem::GetTotalSpaceSize(Out<int64_t> out_size, const InLargeData<FileSys::Sf::Path, BufferAttr_HipcPointer> path)
 {
     LOG_DEBUG(Service_FS, "called");
 
-    *out_size = static_cast<s64>(size_getter.get_total_size());
+    *out_size = static_cast<int64_t>(size_getter.get_total_size());
     R_SUCCEED();
 }
 
@@ -170,8 +182,8 @@ Result IFileSystem::GetFileSystemAttribute(Out<FileSys::FileSystemAttribute> out
 {
     LOG_WARNING(Service_FS, "(STUBBED) called");
 
-    constexpr s32 kEntryNameLengthMax = 0x80;
-    constexpr s32 kPathLengthMax = 0x300;
+    constexpr int32_t kEntryNameLengthMax = 0x80;
+    constexpr int32_t kPathLengthMax = 0x300;
 
     FileSys::FileSystemAttribute attribute{};
 

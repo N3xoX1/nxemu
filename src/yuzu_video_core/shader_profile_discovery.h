@@ -14,7 +14,7 @@ namespace VideoCommon::ShaderProfile
 // recorded context. Never guess from a display version or the newest filename.
 void ResolveRecordedSources(ExportOptions & options);
 // Searches shader archives in the active game and update for unresolved program identities.
-ProgramMap FindActiveRomfsPrograms(ISystemloader& loader, u64 title_id,
+ProgramMap FindActiveRomfsPrograms(ISystemloader& loader, uint64_t title_id,
                                    const std::set<std::string>& missing,
                                    const ResourceProgress& progress);
 // Offline plaintext-container backend. Virtual BKTR ranges are resolved to
@@ -31,13 +31,13 @@ void SeedDiscoveryIndex(const std::filesystem::path & index, const std::map<std:
 struct HarvestedProgram
 {
     std::string code, control, origin, constants;
-    u8 platform{}, stage{};
+    uint8_t platform{}, stage{};
 };
 struct HarvestReport
 {
     std::map<std::string, HarvestedProgram> programs;
     std::set<std::vector<std::string>> groups; // program keys drawn together, in stage order
-    u64 files{}, read_bytes{}, decoded_bytes{}, containers{}, occurrences{}, by_content{};
+    uint64_t files{}, read_bytes{}, decoded_bytes{}, containers{}, occurrences{}, by_content{};
     std::vector<std::string> errors;
 };
 // leaf, when set, also sees every searched resource (decoded, out of its archives) with its origin.

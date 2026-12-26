@@ -6,7 +6,7 @@
 #include <memory>
 #include <utility>
 
-#include "yuzu_common/common_types.h"
+#include <cstdint>
 #include "frontend/framebuffer_layout.h"
 
 namespace Core::Frontend {
@@ -49,7 +49,7 @@ public:
         bool fullscreen = false;
         int res_width = 0;
         int res_height = 0;
-        std::pair<u32, u32> min_client_area_size;
+        std::pair<uint32_t, uint32_t> min_client_area_size;
     };
 
     /// Data describing host window system information
@@ -72,7 +72,7 @@ public:
     virtual void OnFrameDisplayed() {}
 
     /// Called on successful native submission (not scanout), on the present thread.
-    virtual void OnFramePresented(void*, u32) {}
+    virtual void OnFramePresented(void*, uint32_t) {}
 
     virtual std::unique_ptr<GraphicsContext> CreateSharedContext() const = 0;
 
@@ -117,9 +117,9 @@ public:
      * Convenience method to update the current frame layout
      * Read from the current settings to determine which layout to use.
      */
-    void UpdateCurrentFramebufferLayout(u32 width, u32 height);
+    void UpdateCurrentFramebufferLayout(uint32_t width, uint32_t height);
 
-    std::pair<f32, f32> MapToTouchScreen(u32 framebuffer_x, u32 framebuffer_y) const;
+    std::pair<float, float> MapToTouchScreen(uint32_t framebuffer_x, uint32_t framebuffer_y) const;
 
 protected:
     explicit EmuWindow();
@@ -154,7 +154,7 @@ protected:
      * Update internal client area size with the given parameter.
      * @note EmuWindow implementations will usually use this in window resize event handlers.
      */
-    void NotifyClientAreaSizeChanged(std::pair<u32, u32> size) {
+    void NotifyClientAreaSizeChanged(std::pair<uint32_t, uint32_t> size) {
         client_area_width = size.first;
         client_area_height = size.second;
     }
@@ -162,7 +162,7 @@ protected:
     /**
      * Clip the provided coordinates to be inside the touchscreen area.
      */
-    std::pair<u32, u32> ClipToTouchScreen(u32 new_x, u32 new_y) const;
+    std::pair<uint32_t, uint32_t> ClipToTouchScreen(uint32_t new_x, uint32_t new_y) const;
 
     WindowSystemInfo window_info;
 
@@ -172,14 +172,14 @@ private:
      * For the request to be honored, EmuWindow implementations will usually reimplement this
      * function.
      */
-    virtual void OnMinimalClientAreaChangeRequest(std::pair<u32, u32>) {
+    virtual void OnMinimalClientAreaChangeRequest(std::pair<uint32_t, uint32_t>) {
         // By default, ignore this request and do nothing.
     }
 
     Layout::FramebufferLayout framebuffer_layout; ///< Current framebuffer layout
 
-    u32 client_area_width;  ///< Current client width, should be set by window impl.
-    u32 client_area_height; ///< Current client height, should be set by window impl.
+    uint32_t client_area_width;  ///< Current client width, should be set by window impl.
+    uint32_t client_area_height; ///< Current client height, should be set by window impl.
 
     WindowConfig config;        ///< Internal configuration (changes pending for being applied in
                                 /// ProcessConfigurationChanges)

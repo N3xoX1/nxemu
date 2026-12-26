@@ -3,6 +3,9 @@
 
 #pragma once
 
+#include <span>
+#include <vector>
+
 #include "core/file_sys/errors.h"
 #include "core/file_sys/fs_filesystem.h"
 #include "core/file_sys/fs_path.h"
@@ -16,7 +19,7 @@ namespace FileSys::Fsa {
 class IFile;
 class IDirectory;
 
-enum class QueryId : u32 {
+enum class QueryId : uint32_t {
     SetConcatenationFileAttribute = 0,
     UpdateMac = 1,
     IsSignedSystemPartitionOnSdCardValid = 2,
@@ -35,13 +38,13 @@ public:
     {
     }
 
-    Result CreateFile(const Path & path, s64 size, CreateOption option)
+    Result CreateFile(const Path & path, int64_t size, CreateOption option)
     {
         R_UNLESS(size >= 0, ResultOutOfRange);
         R_RETURN(this->DoCreateFile(path, size, static_cast<int>(option)));
     }
 
-    Result CreateFile(const Path & path, s64 size)
+    Result CreateFile(const Path & path, int64_t size)
     {
         R_RETURN(this->CreateFile(path, size, CreateOption::None));
     }
@@ -92,23 +95,34 @@ public:
     Result OpenDirectory(IVirtualDirectory ** out_dir, const Path & path, OpenDirectoryMode mode)
     {
         R_UNLESS(out_dir != nullptr, ResultNullptrArgument);
-        R_UNLESS(static_cast<u64>(mode & OpenDirectoryMode::All) != 0, ResultInvalidOpenMode);
-        R_UNLESS(static_cast<u64>(mode & ~(OpenDirectoryMode::All | OpenDirectoryMode::NotRequireFileSize)) == 0, ResultInvalidOpenMode);
+        R_UNLESS(static_cast<uint64_t>(mode & OpenDirectoryMode::All) != 0, ResultInvalidOpenMode);
+        R_UNLESS(static_cast<uint64_t>(mode & ~(OpenDirectoryMode::All | OpenDirectoryMode::NotRequireFileSize)) == 0, ResultInvalidOpenMode);
         R_RETURN(this->DoOpenDirectory(out_dir, path, mode));
     }
 
     Result Commit()
     {
-        R_RETURN(this->DoCommit());
+        R_RETURN(this->DoCommit({}));
     }
 
-    Result GetFreeSpaceSize(s64 * out, const Path & path)
+    // The changes of all of them, or of none.
+    Result CommitWith(std::span<IFileSystem * const> others)
+    {
+        std::vector<IVirtualDirectory *> directories;
+        for (const IFileSystem * const other : others)
+        {
+            directories.push_back(other->backend.Backing());
+        }
+        R_RETURN(this->DoCommit(directories));
+    }
+
+    Result GetFreeSpaceSize(int64_t * out, const Path & path)
     {
         UNIMPLEMENTED();
         R_SUCCEED();
     }
 
-    Result GetTotalSpaceSize(s64 * out, const Path & path)
+    Result GetTotalSpaceSize(int64_t * out, const Path & path)
     {
         UNIMPLEMENTED();
         R_SUCCEED();
@@ -131,7 +145,7 @@ public:
     }
 
     // These aren't accessible as commands
-    Result CommitProvisionally(s64 counter)
+    Result CommitProvisionally(int64_t counter)
     {
         UNIMPLEMENTED();
         R_SUCCEED();
@@ -150,7 +164,7 @@ public:
     }
 
 private:
-    Result DoCreateFile(const Path & path, s64 size, int flags)
+    Result DoCreateFile(const Path & path, int64_t size, int flags)
     {
         R_RETURN(backend.CreateFile(path.GetString(), size));
     }
@@ -200,19 +214,18 @@ private:
         R_RETURN(backend.OpenDirectory(out_directory, path.GetString()));
     }
 
-    Result DoCommit()
+    Result DoCommit(std::span<IVirtualDirectory * const> others)
+    {
+        R_RETURN(backend.Commit(others));
+    }
+
+    Result DoGetFreeSpaceSize(int64_t * out, const Path & path)
     {
         UNIMPLEMENTED();
         R_SUCCEED();
     }
 
-    Result DoGetFreeSpaceSize(s64 * out, const Path & path)
-    {
-        UNIMPLEMENTED();
-        R_SUCCEED();
-    }
-
-    Result DoGetTotalSpaceSize(s64 * out, const Path & path)
+    Result DoGetTotalSpaceSize(int64_t * out, const Path & path)
     {
         UNIMPLEMENTED();
         R_SUCCEED();

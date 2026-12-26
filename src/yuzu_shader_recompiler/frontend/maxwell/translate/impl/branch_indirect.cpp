@@ -2,17 +2,17 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 
 #include "common/bit_field.h"
-#include "yuzu_common/common_types.h"
+#include <cstdint>
 #include "yuzu_shader_recompiler/exception.h"
 #include "yuzu_shader_recompiler/frontend/maxwell/translate/impl/impl.h"
 
 namespace Shader::Maxwell {
 namespace {
-void Check(u64 insn) {
+void Check(uint64_t insn) {
     union {
-        u64 raw;
-        BitField<5, 1, u64> cbuf_mode;
-        BitField<6, 1, u64> lmt;
+        uint64_t raw;
+        BitField<5, 1, uint64_t> cbuf_mode;
+        BitField<6, 1, uint64_t> lmt;
     } const encoding{insn};
 
     if (encoding.cbuf_mode != 0) {
@@ -24,11 +24,11 @@ void Check(u64 insn) {
 }
 } // Anonymous namespace
 
-void TranslatorVisitor::BRX(u64 insn) {
+void TranslatorVisitor::BRX(uint64_t insn) {
     Check(insn);
 }
 
-void TranslatorVisitor::JMX(u64 insn) {
+void TranslatorVisitor::JMX(uint64_t insn) {
     Check(insn);
 }
 

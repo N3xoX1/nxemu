@@ -55,7 +55,7 @@ private:
     void CreateShim(HLERequestContext& ctx) {
         if (!system_scope) {
             IPC::RequestParser parser{ctx};
-            const auto mode = parser.Pop<u32>();
+            const uint32_t mode = parser.Pop<uint32_t>();
             LOG_DEBUG(Service_NGC, "StreamPlay user shim requested, mode={:#x}", mode);
         }
         IPC::ResponseBuilder rb{ctx, 2, 0, 1};

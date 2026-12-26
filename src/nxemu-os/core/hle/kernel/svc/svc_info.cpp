@@ -11,12 +11,12 @@
 namespace Kernel::Svc {
 
 /// Gets system/memory information for the current process
-Result GetInfo(Core::System& system, u64* result, InfoType info_id_type, Handle handle,
-               u64 info_sub_id) {
+Result GetInfo(Core::System& system, uint64_t* result, InfoType info_id_type, Handle handle,
+               uint64_t info_sub_id) {
     LOG_TRACE(Kernel_SVC, "called info_id=0x{:X}, info_sub_id=0x{:X}, handle=0x{:08X}",
               info_id_type, info_sub_id, handle);
 
-    u32 info_id = static_cast<u32>(info_id_type);
+    uint32_t info_id = static_cast<uint32_t>(info_id_type);
 
     switch (info_id_type) {
     case InfoType::CoreMask:
@@ -200,7 +200,7 @@ Result GetInfo(Core::System& system, u64* result, InfoType info_id_type, Handle 
         R_SUCCEED();
 
     case InfoType::ThreadTickCount: {
-        constexpr u64 num_cpus = 4;
+        constexpr uint64_t num_cpus = 4;
         if (info_sub_id != 0xFFFFFFFFFFFFFFFF && info_sub_id >= num_cpus) {
             LOG_ERROR(Kernel_SVC, "Core count is out of range, expected {} but got {}", num_cpus,
                       info_sub_id);
@@ -221,10 +221,10 @@ Result GetInfo(Core::System& system, u64* result, InfoType info_id_type, Handle 
         const auto* const current_thread = GetCurrentThreadPointer(system.Kernel());
         const bool same_thread = current_thread == thread.GetPointerUnsafe();
 
-        const u64 prev_ctx_ticks = scheduler.GetLastContextSwitchTime();
-        u64 out_ticks = 0;
+        const uint64_t prev_ctx_ticks = scheduler.GetLastContextSwitchTime();
+        uint64_t out_ticks = 0;
         if (same_thread && info_sub_id == 0xFFFFFFFFFFFFFFFF) {
-            const u64 thread_ticks = current_thread->GetCpuTime();
+            const uint64_t thread_ticks = current_thread->GetCpuTime();
 
             out_ticks = thread_ticks + (core_timing.GetClockTicks() - prev_ctx_ticks);
         } else if (same_thread && info_sub_id == system.Kernel().CurrentPhysicalCoreIndex()) {
@@ -241,7 +241,7 @@ Result GetInfo(Core::System& system, u64* result, InfoType info_id_type, Handle 
         // Verify the requested core is valid.
         const bool core_valid =
             (info_sub_id == 0xFFFFFFFFFFFFFFFF) ||
-            (info_sub_id == static_cast<u64>(system.Kernel().CurrentPhysicalCoreIndex()));
+            (info_sub_id == static_cast<uint64_t>(system.Kernel().CurrentPhysicalCoreIndex()));
         R_UNLESS(core_valid, ResultInvalidCombination);
 
         // Get the idle tick count.
@@ -277,7 +277,7 @@ Result GetInfo(Core::System& system, u64* result, InfoType info_id_type, Handle 
 
 Result GetSystemInfo(Core::System& system, uint64_t* out, SystemInfoType info_type, Handle handle,
                      uint64_t info_subtype) {
-    const u32 info_id = static_cast<u32>(info_type);
+    const uint32_t info_id = static_cast<uint32_t>(info_type);
 
     R_UNLESS(info_id <= 2, ResultInvalidEnumValue);
     R_UNLESS(handle == 0, ResultInvalidHandle);
@@ -301,8 +301,8 @@ Result GetSystemInfo(Core::System& system, uint64_t* out, SystemInfoType info_ty
     } else {
         R_UNLESS(info_subtype <= 1, ResultInvalidCombination);
 
-        constexpr u64 PrivilegedProcessLowestId = 1;
-        constexpr u64 PrivilegedProcessHighestId = 8;
+        constexpr uint64_t PrivilegedProcessLowestId = 1;
+        constexpr uint64_t PrivilegedProcessHighestId = 8;
 
         switch (info_subtype) {
         case 0:

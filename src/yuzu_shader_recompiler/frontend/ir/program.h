@@ -16,16 +16,16 @@
 namespace Shader::IR {
 
 struct DominatorTree {
-    static constexpr u32 UNDEF_DOM = ~0u;
+    static constexpr uint32_t UNDEF_DOM = ~0u;
 
-    u64 cfg_generation{0};
+    uint64_t cfg_generation{0};
     BlockList rpo_blocks;
-    std::vector<u32> idom;
-    std::vector<u32> dom_child_offsets;
-    std::vector<u32> dom_child_indices;
-    std::vector<u32> roots;
+    std::vector<uint32_t> idom;
+    std::vector<uint32_t> dom_child_offsets;
+    std::vector<uint32_t> dom_child_indices;
+    std::vector<uint32_t> roots;
 
-    [[nodiscard]] bool IsValid(u64 generation) const noexcept {
+    [[nodiscard]] bool IsValid(uint64_t generation) const noexcept {
         return cfg_generation != 0 && cfg_generation == generation;
     }
 
@@ -40,19 +40,19 @@ struct Program {
     BlockList post_order_blocks;
     Info info;
     Stage stage{};
-    std::array<u32, 3> workgroup_size{};
+    std::array<uint32_t, 3> workgroup_size{};
     OutputTopology output_topology{};
-    u32 output_vertices{};
-    u32 invocations{};
-    u32 local_memory_size{};
-    u32 shared_memory_size{};
+    uint32_t output_vertices{};
+    uint32_t invocations{};
+    uint32_t local_memory_size{};
+    uint32_t shared_memory_size{};
     bool shared_memory_16_to_12_packing{};
     bool is_geometry_passthrough{};
 
     // Monotonic mutation generations for strict invalidation of cached IR/CFG analyses.
-    u64 ir_generation{1};
-    u64 cfg_generation{1};
-    u64 const_prop_generation{0};
+    uint64_t ir_generation{1};
+    uint64_t cfg_generation{1};
+    uint64_t const_prop_generation{0};
     DominatorTree dominator_tree;
 
     void InvalidateIR() noexcept {

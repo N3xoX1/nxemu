@@ -7,7 +7,7 @@
 #include <fmt/chrono.h>
 #include "yuzu_common/logging/log.h"
 #include "common/swap.h"
-#include "yuzu_common/common_types.h"
+#include <cstdint>
 #include "core/core.h"
 #include "core/hle/service/fatal/fatal.h"
 #include "core/hle/service/fatal/fatal_p.h"
@@ -24,7 +24,7 @@ Module::Interface::Interface(std::shared_ptr<Module> module_, Core::System& syst
 Module::Interface::~Interface() = default;
 
 struct FatalInfo {
-    enum class Architecture : s32 {
+    enum class Architecture : int32_t {
         AArch64,
         AArch32,
     };
@@ -56,7 +56,7 @@ struct FatalInfo {
 };
 static_assert(sizeof(FatalInfo) == 0x250, "FatalInfo is an invalid size");
 
-enum class FatalType : u32 {
+enum class FatalType : uint32_t {
     ErrorReportAndScreen = 0,
     ErrorReport = 1,
     ErrorScreen = 2,

@@ -10,7 +10,7 @@
 #include <vector>
 
 #include "common/bit_field.h"
-#include "yuzu_common/common_types.h"
+#include <cstdint>
 
 #include "yuzu_video_core/engines/maxwell_3d.h"
 #include "yuzu_video_core/ir/draw_blocks.h"
@@ -32,7 +32,7 @@ struct DynamicFeatures {
 };
 
 struct FixedPipelineState {
-    static u32 PackComparisonOp(Maxwell::ComparisonOp op) noexcept;
+    static uint32_t PackComparisonOp(Maxwell::ComparisonOp op) noexcept;
 
     /// Single-sample targets cannot represent the 2x2 alpha-to-coverage dither: the fragment
     /// shader emulates it and host alpha-to-coverage is disabled.
@@ -40,45 +40,45 @@ struct FixedPipelineState {
         return alpha_to_coverage_enabled != 0 && alpha_to_coverage_dither != 0 &&
                msaa_mode == Tegra::Texture::MsaaMode::Msaa1x1;
     }
-    static Maxwell::ComparisonOp UnpackComparisonOp(u32 packed) noexcept;
+    static Maxwell::ComparisonOp UnpackComparisonOp(uint32_t packed) noexcept;
 
-    static u32 PackStencilOp(Maxwell::StencilOp::Op op) noexcept;
-    static Maxwell::StencilOp::Op UnpackStencilOp(u32 packed) noexcept;
+    static uint32_t PackStencilOp(Maxwell::StencilOp::Op op) noexcept;
+    static Maxwell::StencilOp::Op UnpackStencilOp(uint32_t packed) noexcept;
 
-    static u32 PackCullFace(Maxwell::CullFace cull) noexcept;
-    static Maxwell::CullFace UnpackCullFace(u32 packed) noexcept;
+    static uint32_t PackCullFace(Maxwell::CullFace cull) noexcept;
+    static Maxwell::CullFace UnpackCullFace(uint32_t packed) noexcept;
 
-    static u32 PackFrontFace(Maxwell::FrontFace face) noexcept;
-    static Maxwell::FrontFace UnpackFrontFace(u32 packed) noexcept;
+    static uint32_t PackFrontFace(Maxwell::FrontFace face) noexcept;
+    static Maxwell::FrontFace UnpackFrontFace(uint32_t packed) noexcept;
 
-    static u32 PackPolygonMode(Maxwell::PolygonMode mode) noexcept;
-    static Maxwell::PolygonMode UnpackPolygonMode(u32 packed) noexcept;
+    static uint32_t PackPolygonMode(Maxwell::PolygonMode mode) noexcept;
+    static Maxwell::PolygonMode UnpackPolygonMode(uint32_t packed) noexcept;
 
-    static u32 PackLogicOp(Maxwell::LogicOp::Op op) noexcept;
-    static Maxwell::LogicOp::Op UnpackLogicOp(u32 packed) noexcept;
+    static uint32_t PackLogicOp(Maxwell::LogicOp::Op op) noexcept;
+    static Maxwell::LogicOp::Op UnpackLogicOp(uint32_t packed) noexcept;
 
-    static u32 PackBlendEquation(Maxwell::Blend::Equation equation) noexcept;
-    static Maxwell::Blend::Equation UnpackBlendEquation(u32 packed) noexcept;
+    static uint32_t PackBlendEquation(Maxwell::Blend::Equation equation) noexcept;
+    static Maxwell::Blend::Equation UnpackBlendEquation(uint32_t packed) noexcept;
 
     static bool UsesDualSourceBlend(const Maxwell& regs) noexcept;
 
-    static u32 PackBlendFactor(Maxwell::Blend::Factor factor) noexcept;
-    static Maxwell::Blend::Factor UnpackBlendFactor(u32 packed) noexcept;
+    static uint32_t PackBlendFactor(Maxwell::Blend::Factor factor) noexcept;
+    static Maxwell::Blend::Factor UnpackBlendFactor(uint32_t packed) noexcept;
 
     struct BlendingAttachment {
         union {
-            u32 raw;
-            BitField<0, 1, u32> mask_r;
-            BitField<1, 1, u32> mask_g;
-            BitField<2, 1, u32> mask_b;
-            BitField<3, 1, u32> mask_a;
-            BitField<4, 3, u32> equation_rgb;
-            BitField<7, 3, u32> equation_a;
-            BitField<10, 5, u32> factor_source_rgb;
-            BitField<15, 5, u32> factor_dest_rgb;
-            BitField<20, 5, u32> factor_source_a;
-            BitField<25, 5, u32> factor_dest_a;
-            BitField<30, 1, u32> enable;
+            uint32_t raw;
+            BitField<0, 1, uint32_t> mask_r;
+            BitField<1, 1, uint32_t> mask_g;
+            BitField<2, 1, uint32_t> mask_b;
+            BitField<3, 1, uint32_t> mask_a;
+            BitField<4, 3, uint32_t> equation_rgb;
+            BitField<7, 3, uint32_t> equation_a;
+            BitField<10, 5, uint32_t> factor_source_rgb;
+            BitField<15, 5, uint32_t> factor_dest_rgb;
+            BitField<20, 5, uint32_t> factor_source_a;
+            BitField<25, 5, uint32_t> factor_dest_a;
+            BitField<30, 1, uint32_t> enable;
         };
 
         void Refresh(const Maxwell& regs, size_t index);
@@ -113,12 +113,12 @@ struct FixedPipelineState {
     };
 
     union VertexAttribute {
-        u32 raw;
-        BitField<0, 1, u32> enabled;
-        BitField<1, 5, u32> buffer;
-        BitField<6, 14, u32> offset;
-        BitField<20, 3, u32> type;
-        BitField<23, 6, u32> size;
+        uint32_t raw;
+        BitField<0, 1, uint32_t> enabled;
+        BitField<1, 5, uint32_t> buffer;
+        BitField<6, 14, uint32_t> offset;
+        BitField<20, 3, uint32_t> type;
+        BitField<23, 6, uint32_t> size;
 
         Maxwell::VertexAttribute::Type Type() const noexcept {
             return static_cast<Maxwell::VertexAttribute::Type>(type.Value());
@@ -131,10 +131,10 @@ struct FixedPipelineState {
 
     template <size_t Position>
     union StencilFace {
-        BitField<Position + 0, 3, u32> action_stencil_fail;
-        BitField<Position + 3, 3, u32> action_depth_fail;
-        BitField<Position + 6, 3, u32> action_depth_pass;
-        BitField<Position + 9, 3, u32> test_func;
+        BitField<Position + 0, 3, uint32_t> action_stencil_fail;
+        BitField<Position + 3, 3, uint32_t> action_depth_fail;
+        BitField<Position + 6, 3, uint32_t> action_depth_pass;
+        BitField<Position + 9, 3, uint32_t> test_func;
 
         Maxwell::StencilOp::Op ActionStencilFail() const noexcept {
             return UnpackStencilOp(action_stencil_fail);
@@ -155,26 +155,26 @@ struct FixedPipelineState {
 
     struct DynamicState {
         union {
-            u32 raw1;
-            BitField<0, 2, u32> cull_face;
-            BitField<2, 1, u32> cull_enable;
-            BitField<3, 1, u32> primitive_restart_enable;
-            BitField<4, 1, u32> depth_bias_enable;
-            BitField<5, 1, u32> rasterize_enable;
-            BitField<6, 4, u32> logic_op;
-            BitField<10, 1, u32> logic_op_enable;
-            BitField<11, 1, u32> depth_clamp_disabled;
+            uint32_t raw1;
+            BitField<0, 2, uint32_t> cull_face;
+            BitField<2, 1, uint32_t> cull_enable;
+            BitField<3, 1, uint32_t> primitive_restart_enable;
+            BitField<4, 1, uint32_t> depth_bias_enable;
+            BitField<5, 1, uint32_t> rasterize_enable;
+            BitField<6, 4, uint32_t> logic_op;
+            BitField<10, 1, uint32_t> logic_op_enable;
+            BitField<11, 1, uint32_t> depth_clamp_disabled;
         };
         union {
-            u32 raw2;
+            uint32_t raw2;
             StencilFace<0> front;
             StencilFace<12> back;
-            BitField<24, 1, u32> stencil_enable;
-            BitField<25, 1, u32> depth_write_enable;
-            BitField<26, 1, u32> depth_bounds_enable;
-            BitField<27, 1, u32> depth_test_enable;
-            BitField<28, 1, u32> front_face;
-            BitField<29, 3, u32> depth_test_func;
+            BitField<24, 1, uint32_t> stencil_enable;
+            BitField<25, 1, uint32_t> depth_write_enable;
+            BitField<26, 1, uint32_t> depth_bounds_enable;
+            BitField<27, 1, uint32_t> depth_test_enable;
+            BitField<28, 1, uint32_t> front_face;
+            BitField<29, 3, uint32_t> depth_test_func;
         };
 
         void Refresh(const Maxwell& regs);
@@ -196,58 +196,58 @@ struct FixedPipelineState {
     };
 
     union {
-        u32 raw1;
-        BitField<0, 1, u32> extended_dynamic_state;
-        BitField<1, 1, u32> extended_dynamic_state_2;
-        BitField<2, 1, u32> extended_dynamic_state_2_extra;
-        BitField<3, 1, u32> extended_dynamic_state_3_blend;
-        BitField<4, 1, u32> extended_dynamic_state_3_enables;
-        BitField<5, 1, u32> dynamic_vertex_input;
-        BitField<6, 1, u32> xfb_enabled;
-        BitField<7, 1, u32> ndc_minus_one_to_one;
-        BitField<8, 2, u32> polygon_mode;
-        BitField<10, 2, u32> tessellation_primitive;
-        BitField<12, 2, u32> tessellation_spacing;
-        BitField<14, 1, u32> tessellation_clockwise;
-        BitField<15, 5, u32> patch_control_points_minus_one;
+        uint32_t raw1;
+        BitField<0, 1, uint32_t> extended_dynamic_state;
+        BitField<1, 1, uint32_t> extended_dynamic_state_2;
+        BitField<2, 1, uint32_t> extended_dynamic_state_2_extra;
+        BitField<3, 1, uint32_t> extended_dynamic_state_3_blend;
+        BitField<4, 1, uint32_t> extended_dynamic_state_3_enables;
+        BitField<5, 1, uint32_t> dynamic_vertex_input;
+        BitField<6, 1, uint32_t> xfb_enabled;
+        BitField<7, 1, uint32_t> ndc_minus_one_to_one;
+        BitField<8, 2, uint32_t> polygon_mode;
+        BitField<10, 2, uint32_t> tessellation_primitive;
+        BitField<12, 2, uint32_t> tessellation_spacing;
+        BitField<14, 1, uint32_t> tessellation_clockwise;
+        BitField<15, 5, uint32_t> patch_control_points_minus_one;
 
         BitField<24, 4, Maxwell::PrimitiveTopology> topology;
         BitField<28, 4, Tegra::Texture::MsaaMode> msaa_mode;
     };
     union {
-        u32 raw2;
-        BitField<0, 1, u32> dual_source_blend;
-        BitField<1, 3, u32> alpha_test_func;
-        BitField<4, 1, u32> early_z;
-        BitField<5, 1, u32> depth_enabled;
-        BitField<6, 5, u32> depth_format;
-        BitField<11, 1, u32> y_negate;
-        BitField<12, 1, u32> provoking_vertex_last;
-        BitField<13, 1, u32> conservative_raster_enable;
-        BitField<14, 1, u32> smooth_lines;
-        BitField<15, 1, u32> alpha_to_coverage_enabled;
-        BitField<16, 1, u32> alpha_to_one_enabled;
+        uint32_t raw2;
+        BitField<0, 1, uint32_t> dual_source_blend;
+        BitField<1, 3, uint32_t> alpha_test_func;
+        BitField<4, 1, uint32_t> early_z;
+        BitField<5, 1, uint32_t> depth_enabled;
+        BitField<6, 5, uint32_t> depth_format;
+        BitField<11, 1, uint32_t> y_negate;
+        BitField<12, 1, uint32_t> provoking_vertex_last;
+        BitField<13, 1, uint32_t> conservative_raster_enable;
+        BitField<14, 1, uint32_t> smooth_lines;
+        BitField<15, 1, uint32_t> alpha_to_coverage_enabled;
+        BitField<16, 1, uint32_t> alpha_to_one_enabled;
         BitField<17, 3, Tegra::Engines::Maxwell3D::EngineHint> app_stage;
-        BitField<20, 1, u32> vertex_stride_workaround;
-        BitField<21, 1, u32> alpha_to_coverage_dither;
-        BitField<22, 1, u32> tir_resolve_color;
+        BitField<20, 1, uint32_t> vertex_stride_workaround;
+        BitField<21, 1, uint32_t> alpha_to_coverage_dither;
+        BitField<22, 1, uint32_t> tir_resolve_color;
     };
-    std::array<u8, Maxwell::NumRenderTargets> color_formats;
+    std::array<uint8_t, Maxwell::NumRenderTargets> color_formats;
 
-    u32 alpha_test_ref;
-    u32 point_size;
-    std::array<u16, Maxwell::NumViewports> viewport_swizzles;
+    uint32_t alpha_test_ref;
+    uint32_t point_size;
+    std::array<uint16_t, Maxwell::NumViewports> viewport_swizzles;
     union {
-        u64 attribute_types; // Used with VK_EXT_vertex_input_dynamic_state
-        u64 enabled_divisors;
+        uint64_t attribute_types; // Used with VK_EXT_vertex_input_dynamic_state
+        uint64_t enabled_divisors;
     };
 
     DynamicState dynamic_state;
     std::array<BlendingAttachment, Maxwell::NumRenderTargets> attachments;
     std::array<VertexAttribute, Maxwell::NumVertexAttributes> attributes;
-    std::array<u32, Maxwell::NumVertexArrays> binding_divisors;
+    std::array<uint32_t, Maxwell::NumVertexArrays> binding_divisors;
     // Vertex stride is a 12 bits value, we have 4 bits to spare per element
-    std::array<u16, Maxwell::NumVertexArrays> vertex_strides;
+    std::array<uint16_t, Maxwell::NumVertexArrays> vertex_strides;
 
     VideoCommon::TransformFeedbackState xfb_state;
 
@@ -277,7 +277,7 @@ struct FixedPipelineState {
         if (depth_enabled == 0) {
             depth_format.Assign(0);
         }
-        const u32 func = alpha_test_func.Value();
+        const uint32_t func = alpha_test_func.Value();
         if (func == PackComparisonOp(Maxwell::ComparisonOp::Never_GL) ||
             func == PackComparisonOp(Maxwell::ComparisonOp::Always_GL)) {
             // Never/Always do not consume the reference. Ignore animated values
@@ -320,21 +320,21 @@ struct FixedPipelineState {
     /// as disabled inputs), with static vertex input the streams no remaining attribute reads, and
     /// the write masks and blending of render targets without a format.
     /// type_mask has both type bits of each declared attribute set (VideoCommon::DeclaredInputTypeMask).
-    void MaskUnusedState(u64 type_mask) noexcept;
+    void MaskUnusedState(uint64_t type_mask) noexcept;
 
     /// What Refresh keeps from draw to draw and MaskUnusedState may clear.
     struct MaskedFields {
-        u64 attribute_types{};
+        uint64_t attribute_types{};
         std::array<BlendingAttachment, Maxwell::NumRenderTargets> attachments{};
         std::array<VertexAttribute, Maxwell::NumVertexAttributes> attributes{};
-        std::array<u32, Maxwell::NumVertexArrays> binding_divisors{};
+        std::array<uint32_t, Maxwell::NumVertexArrays> binding_divisors{};
     };
 
     /// Refresh only updates what changed, so the previous draw's mask comes off first.
     void RestoreMaskedFields(const MaskedFields& fields) noexcept;
     void SaveMaskedFields(MaskedFields& fields) const noexcept;
 
-    u32 DynamicAttributeType(size_t index) const noexcept {
+    uint32_t DynamicAttributeType(size_t index) const noexcept {
         return (attribute_types >> (index * 2)) & 0b11;
     }
 };
@@ -347,18 +347,18 @@ static_assert(std::is_trivially_constructible_v<FixedPipelineState>);
 // This is an in-memory model, NOT a serialized C++ struct or a frozen public V2 ABI.
 struct GuestPipelineState {
     static constexpr size_t WordCount = 278;
-    enum Change : u8 { Scalar = 1, VertexInput = 2, Viewport = 4, Blend = 8, Strides = 16, Xfb = 32, Dynamic = 64, All = 127 };
+    enum Change : uint8_t { Scalar = 1, VertexInput = 2, Viewport = 4, Blend = 8, Strides = 16, Xfb = 32, Dynamic = 64, All = 127 };
     FixedPipelineState complete{};
-    u32 enabled_vertex_streams{};
+    uint32_t enabled_vertex_streams{};
 
     static void Track(Tegra::Engines::Maxwell3D::DirtyState& dirty);
     static GuestPipelineState Capture(const Maxwell& regs, Maxwell::PrimitiveTopology topology,
                                       Tegra::Engines::Maxwell3D::EngineHint hint);
     [[nodiscard]] FixedPipelineState Project(const DynamicFeatures& features) const;
     // Field-wise words; no pointers, addresses, padding or shader instructions.
-    [[nodiscard]] std::vector<u32> Words() const;
-    void WriteWords(std::span<u32, WordCount> words) const;
-    [[nodiscard]] static std::optional<GuestPipelineState> FromWords(std::span<const u32> words);
+    [[nodiscard]] std::vector<uint32_t> Words() const;
+    void WriteWords(std::span<uint32_t, WordCount> words) const;
+    [[nodiscard]] static std::optional<GuestPipelineState> FromWords(std::span<const uint32_t> words);
 };
 
 } // namespace Vulkan

@@ -11,7 +11,7 @@ namespace Kernel {
 
 namespace {
 
-constexpr u64 InvalidThreadId = std::numeric_limits<u64>::max();
+constexpr uint64_t InvalidThreadId = std::numeric_limits<uint64_t>::max();
 
 class ThreadQueueImplForKLightServerSessionRequest final : public KThreadQueue {
 private:
@@ -120,7 +120,7 @@ Result KLightServerSession::OnRequest(KThread* request_thread) {
     R_RETURN(request_thread->GetWaitResult());
 }
 
-Result KLightServerSession::ReplyAndReceive(u32* data) {
+Result KLightServerSession::ReplyAndReceive(uint32_t* data) {
     // Set the server context.
     GetCurrentThread(m_kernel).SetLightSessionData(data);
 

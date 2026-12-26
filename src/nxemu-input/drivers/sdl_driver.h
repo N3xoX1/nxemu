@@ -11,8 +11,8 @@
 #include <SDL3/SDL.h>
 
 #include "input_engine.h"
-#include "yuzu_common/common_types.h"
 #include "threadsafe_queue.h"
+#include "yuzu_common/common_types.h"
 
 class SDLJoystick;
 

@@ -5,7 +5,7 @@
 
 #include <atomic>
 
-#include "yuzu_common/common_types.h"
+#include <cstdint>
 #include "core/hle/kernel/global_scheduler_context.h"
 #include "core/hle/kernel/k_priority_queue.h"
 #include "core/hle/kernel/k_scheduler_lock.h"
@@ -41,7 +41,7 @@ public:
     explicit KScheduler(KernelCore& kernel);
     ~KScheduler();
 
-    void Initialize(KThread* main_thread, KThread* idle_thread, s32 core_id);
+    void Initialize(KThread* main_thread, KThread* idle_thread, int32_t core_id);
     void Activate();
     void OnThreadStart();
     void Unload(KThread* thread);
@@ -51,7 +51,7 @@ public:
     void RequestScheduleOnInterrupt();
     void PreemptSingleCore();
 
-    u64 GetIdleCount() {
+    uint64_t GetIdleCount() {
         return m_state.idle_count;
     }
 
@@ -71,7 +71,7 @@ public:
         return m_current_thread.load();
     }
 
-    s64 GetLastContextSwitchTime() const {
+    int64_t GetLastContextSwitchTime() const {
         return m_last_context_switch_time;
     }
 
@@ -94,19 +94,19 @@ public:
     }
 
     static void DisableScheduling(KernelCore& kernel);
-    static void EnableScheduling(KernelCore& kernel, u64 cores_needing_scheduling);
+    static void EnableScheduling(KernelCore& kernel, uint64_t cores_needing_scheduling);
 
-    static u64 UpdateHighestPriorityThreads(KernelCore& kernel);
+    static uint64_t UpdateHighestPriorityThreads(KernelCore& kernel);
 
     static void ClearPreviousThread(KernelCore& kernel, KThread* thread);
 
     static void OnThreadStateChanged(KernelCore& kernel, KThread* thread, ThreadState old_state);
-    static void OnThreadPriorityChanged(KernelCore& kernel, KThread* thread, s32 old_priority);
+    static void OnThreadPriorityChanged(KernelCore& kernel, KThread* thread, int32_t old_priority);
     static void OnThreadAffinityMaskChanged(KernelCore& kernel, KThread* thread,
-                                            const KAffinityMask& old_affinity, s32 old_core);
+                                            const KAffinityMask& old_affinity, int32_t old_core);
 
-    static void RotateScheduledQueue(KernelCore& kernel, s32 core_id, s32 priority);
-    static void RescheduleCores(KernelCore& kernel, u64 cores_needing_scheduling);
+    static void RotateScheduledQueue(KernelCore& kernel, int32_t core_id, int32_t priority);
+    static void RescheduleCores(KernelCore& kernel, uint64_t cores_needing_scheduling);
 
     static void YieldWithoutCoreMigration(KernelCore& kernel);
     static void YieldWithCoreMigration(KernelCore& kernel);
@@ -117,7 +117,7 @@ private:
     static KSchedulerPriorityQueue& GetPriorityQueue(KernelCore& kernel) {
         return kernel.GlobalSchedulerContext().m_priority_queue;
     }
-    static u64 UpdateHighestPriorityThreadsImpl(KernelCore& kernel);
+    static uint64_t UpdateHighestPriorityThreadsImpl(KernelCore& kernel);
 
     static void RescheduleCurrentHLEThread(KernelCore& kernel);
 
@@ -129,11 +129,11 @@ private:
     void Schedule();
     void ScheduleOnInterrupt();
 
-    void RescheduleOtherCores(u64 cores_needing_scheduling);
+    void RescheduleOtherCores(uint64_t cores_needing_scheduling);
     void RescheduleCurrentCore();
     void RescheduleCurrentCoreImpl();
 
-    u64 UpdateHighestPriorityThread(KThread* thread);
+    uint64_t UpdateHighestPriorityThread(KThread* thread);
 
 private:
     friend class KScopedDisableDispatch;
@@ -142,7 +142,7 @@ private:
         std::atomic<bool> needs_scheduling{false};
         bool interrupt_task_runnable{false};
         bool should_count_idle{false};
-        u64 idle_count{0};
+        uint64_t idle_count{0};
         std::atomic<KThread*> highest_priority_thread{nullptr};
         void* idle_thread_stack{nullptr};
         std::atomic<KThread*> prev_thread{nullptr};
@@ -152,8 +152,8 @@ private:
     KernelCore& m_kernel;
     SchedulingState m_state;
     bool m_is_active{false};
-    s32 m_core_id{0};
-    s64 m_last_context_switch_time{0};
+    int32_t m_core_id{0};
+    int64_t m_last_context_switch_time{0};
     KThread* m_idle_thread{nullptr};
     std::atomic<KThread*> m_current_thread{nullptr};
 

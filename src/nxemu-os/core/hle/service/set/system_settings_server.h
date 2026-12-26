@@ -10,7 +10,8 @@
 
 #include "common/polyfill_thread.h"
 #include "common/uuid.h"
-#include "yuzu_common/common_types.h"
+#include <array>
+#include <cstdint>
 #include "core/hle/result.h"
 #include "core/hle/service/cmif_types.h"
 #include "core/hle/service/psc/time/common.h"
@@ -35,14 +36,14 @@ public:
     explicit ISystemSettingsServer(Core::System& system_);
     ~ISystemSettingsServer() override;
 
-    Result GetSettingsItemValueImpl(std::span<u8> out_value, u64& out_size,
+    Result GetSettingsItemValueImpl(std::span<uint8_t> out_value, uint64_t& out_size,
                                     const std::string& category, const std::string& name);
 
     template <typename T>
     Result GetSettingsItemValueImpl(T& out_value, const std::string& category,
                                     const std::string& name) {
-        u64 data_size{};
-        std::vector<u8> data(sizeof(T));
+        uint64_t data_size{};
+        std::vector<uint8_t> data(sizeof(T));
         R_TRY(GetSettingsItemValueImpl(data, data_size, category, name));
         std::memcpy(&out_value, data.data(), data_size);
         R_SUCCEED();
@@ -62,7 +63,7 @@ public:
     Result SetUserSystemClockContext(const Service::PSC::Time::SystemClockContext& clock_context);
     Result GetAccountSettings(Out<AccountSettings> out_account_settings);
     Result SetAccountSettings(AccountSettings account_settings);
-    Result GetEulaVersions(Out<s32> out_count,
+    Result GetEulaVersions(Out<int32_t> out_count,
                            OutArray<EulaVersion, BufferAttr_HipcMapAlias> out_eula_versions);
     Result SetEulaVersions(InArray<EulaVersion, BufferAttr_HipcMapAlias> eula_versions);
     Result GetColorSetId(Out<ColorSet> out_color_set_id);
@@ -70,19 +71,19 @@ public:
     Result GetNotificationSettings(Out<NotificationSettings> out_notification_settings);
     Result SetNotificationSettings(const NotificationSettings& notification_settings);
     Result GetAccountNotificationSettings(
-        Out<s32> out_count, OutArray<AccountNotificationSettings, BufferAttr_HipcMapAlias>
+        Out<int32_t> out_count, OutArray<AccountNotificationSettings, BufferAttr_HipcMapAlias>
                                 out_account_notification_settings);
     Result SetAccountNotificationSettings(
         InArray<AccountNotificationSettings, BufferAttr_HipcMapAlias>
             account_notification_settings);
-    Result GetVibrationMasterVolume(Out<f32> vibration_master_volume);
-    Result SetVibrationMasterVolume(f32 vibration_master_volume);
+    Result GetVibrationMasterVolume(Out<float> vibration_master_volume);
+    Result SetVibrationMasterVolume(float vibration_master_volume);
     Result GetSettingsItemValueSize(
-        Out<u64> out_size,
+        Out<uint64_t> out_size,
         InLargeData<SettingItemName, BufferAttr_HipcPointer> setting_category_buffer,
         InLargeData<SettingItemName, BufferAttr_HipcPointer> setting_name_buf);
     Result GetSettingsItemValue(
-        Out<u64> out_size, OutBuffer<BufferAttr_HipcMapAlias> out_data,
+        Out<uint64_t> out_size, OutBuffer<BufferAttr_HipcMapAlias> out_data,
         InLargeData<SettingItemName, BufferAttr_HipcPointer> setting_category_buffer,
         InLargeData<SettingItemName, BufferAttr_HipcPointer> setting_name_buffer);
     Result GetTvSettings(Out<TvSettings> out_tv_settings);
@@ -122,10 +123,10 @@ public:
     Result GetInitialLaunchSettings(Out<InitialLaunchSettings> out_initial_launch_settings);
     Result SetInitialLaunchSettings(InitialLaunchSettings initial_launch_settings);
     Result GetDeviceNickName(
-        OutLargeData<std::array<u8, 0x80>, BufferAttr_HipcMapAlias> out_device_name);
+        OutLargeData<std::array<uint8_t, 0x80>, BufferAttr_HipcMapAlias> out_device_name);
     Result SetDeviceNickName(
-        InLargeData<std::array<u8, 0x80>, BufferAttr_HipcMapAlias> device_name_buffer);
-    Result GetProductModel(Out<u32> out_product_model);
+        InLargeData<std::array<uint8_t, 0x80>, BufferAttr_HipcMapAlias> device_name_buffer);
+    Result GetProductModel(Out<uint32_t> out_product_model);
     Result GetBluetoothEnableFlag(Out<bool> out_bluetooth_enable_flag);
     Result SetBluetoothEnableFlag(bool bluetooth_enable_flag);
     Result GetMiiAuthorId(Out<Common::UUID> out_mii_author_id);
@@ -133,16 +134,16 @@ public:
     Result SetAutoUpdateEnableFlag(bool auto_update_enable_flag);
     Result GetBatteryPercentageFlag(Out<bool> out_battery_percentage_flag);
     Result SetBatteryPercentageFlag(bool battery_percentage_flag);
-    Result SetExternalSteadyClockInternalOffset(s64 offset);
-    Result GetExternalSteadyClockInternalOffset(Out<s64> out_offset);
+    Result SetExternalSteadyClockInternalOffset(int64_t offset);
+    Result GetExternalSteadyClockInternalOffset(Out<int64_t> out_offset);
     Result GetPushNotificationActivityModeOnSleep(
-        Out<s32> out_push_notification_activity_mode_on_sleep);
-    Result SetPushNotificationActivityModeOnSleep(s32 push_notification_activity_mode_on_sleep);
+        Out<int32_t> out_push_notification_activity_mode_on_sleep);
+    Result SetPushNotificationActivityModeOnSleep(int32_t push_notification_activity_mode_on_sleep);
     Result GetErrorReportSharePermission(
         Out<ErrorReportSharePermission> out_error_report_share_permission);
     Result SetErrorReportSharePermission(ErrorReportSharePermission error_report_share_permission);
-    Result GetAppletLaunchFlags(Out<u32> out_applet_launch_flag);
-    Result SetAppletLaunchFlags(u32 applet_launch_flag);
+    Result GetAppletLaunchFlags(Out<uint32_t> out_applet_launch_flag);
+    Result SetAppletLaunchFlags(uint32_t applet_launch_flag);
     Result GetKeyboardLayout(Out<KeyboardLayout> out_keyboard_layout);
     Result SetKeyboardLayout(KeyboardLayout keyboard_layout);
     Result GetDeviceTimeZoneLocationUpdatedTime(
@@ -156,18 +157,18 @@ public:
     Result GetChineseTraditionalInputMethod(
         Out<ChineseTraditionalInputMethod> out_chinese_traditional_input_method);
     Result GetHomeMenuScheme(Out<HomeMenuScheme> out_home_menu_scheme);
-    Result GetHomeMenuSchemeModel(Out<u32> out_home_menu_scheme_model);
+    Result GetHomeMenuSchemeModel(Out<uint32_t> out_home_menu_scheme_model);
     Result GetTouchScreenMode(Out<TouchScreenMode> out_touch_screen_mode);
     Result GetPlatformRegion(Out<PlatformRegion> out_platform_region);
     Result SetPlatformRegion(PlatformRegion platform_region);
     Result SetTouchScreenMode(TouchScreenMode touch_screen_mode);
     Result GetFieldTestingFlag(Out<bool> out_field_testing_flag);
-    Result GetPanelCrcMode(Out<s32> out_panel_crc_mode);
-    Result SetPanelCrcMode(s32 panel_crc_mode);
-    Result GetHttpAuthConfigs(Out<s32> out_count,
+    Result GetPanelCrcMode(Out<int32_t> out_panel_crc_mode);
+    Result SetPanelCrcMode(int32_t panel_crc_mode);
+    Result GetHttpAuthConfigs(Out<int32_t> out_count,
                               OutBuffer<BufferAttr_HipcMapAlias> out_configs);
     Result GetAccountUserSettings(
-        Out<u32> out_count,
+        Out<uint32_t> out_count,
         OutLargeData<AccountUserSettings, BufferAttr_HipcMapAlias> out_settings);
     Result GetDefaultAccountUserSettings(Out<AccountUserSettings> out_settings);
 

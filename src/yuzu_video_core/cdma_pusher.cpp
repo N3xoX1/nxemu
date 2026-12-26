@@ -32,7 +32,7 @@ void CDmaPusher::ProcessEntries(ChCommandHeaderList&& entries)
         if (stop.stop_requested()) return;
         if (mask != 0)
         {
-            const u32 lbs = static_cast<u32>(std::countr_zero(mask));
+            const uint32_t lbs = static_cast<uint32_t>(std::countr_zero(mask));
             mask &= ~(1U << lbs);
             ExecuteCommand(offset + lbs, value.raw);
             continue;
@@ -63,19 +63,19 @@ void CDmaPusher::ProcessEntries(ChCommandHeaderList&& entries)
             offset = value.method_offset;
             break;
         case ChSubmissionMode::Immediate: {
-            const u32 data = value.value & 0xfff;
+            const uint32_t data = value.value & 0xfff;
             offset = value.method_offset;
             ExecuteCommand(offset, data);
             break;
         }
         default:
-            UNIMPLEMENTED_MSG("ChSubmission mode {} is not implemented!", static_cast<u32>(mode));
+            UNIMPLEMENTED_MSG("ChSubmission mode {} is not implemented!", static_cast<uint32_t>(mode));
             break;
         }
     }
 }
 
-void CDmaPusher::ExecuteCommand(u32 state_offset, u32 data)
+void CDmaPusher::ExecuteCommand(uint32_t state_offset, uint32_t data)
 {
     switch (current_class)
     {
@@ -85,20 +85,20 @@ void CDmaPusher::ExecuteCommand(u32 state_offset, u32 data)
         {
         case ThiMethod::IncSyncpt: {
             LOG_DEBUG(Service_NVDRV, "NVDEC Class IncSyncpt Method");
-            const u32 syncpoint_id = static_cast<u32>(data & 0xFF);
-            const u32 cond = static_cast<u32>((data >> 8) & 0xFF);
+            const uint32_t syncpoint_id = static_cast<uint32_t>(data & 0xFF);
+            const uint32_t cond = static_cast<uint32_t>((data >> 8) & 0xFF);
             if (cond == 0)
             {
                 sync_manager->Increment(syncpoint_id);
             }
             else
             {
-                sync_manager->SignalDone(sync_manager->IncrementWhenDone(static_cast<u32>(current_class), syncpoint_id));
+                sync_manager->SignalDone(sync_manager->IncrementWhenDone(static_cast<uint32_t>(current_class), syncpoint_id));
             }
             break;
         }
         case ThiMethod::SetMethod1:
-            LOG_DEBUG(Service_NVDRV, "NVDEC method 0x{:X}", static_cast<u32>(nvdec_thi_state.method_0));
+            LOG_DEBUG(Service_NVDRV, "NVDEC method 0x{:X}", static_cast<uint32_t>(nvdec_thi_state.method_0));
             {
                 std::scoped_lock memory_lock{host1x.MemoryMutex()};
                 nvdec_processor->ProcessMethod(nvdec_thi_state.method_0, data);
@@ -109,24 +109,24 @@ void CDmaPusher::ExecuteCommand(u32 state_offset, u32 data)
         }
         break;
     case ChClassId::GraphicsVic:
-        ThiStateWrite(vic_thi_state, static_cast<u32>(state_offset), data);
+        ThiStateWrite(vic_thi_state, static_cast<uint32_t>(state_offset), data);
         switch (static_cast<ThiMethod>(state_offset)) {
         case ThiMethod::IncSyncpt: {
             LOG_DEBUG(Service_NVDRV, "VIC Class IncSyncpt Method");
-            const u32 syncpoint_id = static_cast<u32>(data & 0xFF);
-            const u32 cond = static_cast<u32>((data >> 8) & 0xFF);
+            const uint32_t syncpoint_id = static_cast<uint32_t>(data & 0xFF);
+            const uint32_t cond = static_cast<uint32_t>((data >> 8) & 0xFF);
             if (cond == 0)
             {
                 sync_manager->Increment(syncpoint_id);
             }
             else
             {
-                sync_manager->SignalDone(sync_manager->IncrementWhenDone(static_cast<u32>(current_class), syncpoint_id));
+                sync_manager->SignalDone(sync_manager->IncrementWhenDone(static_cast<uint32_t>(current_class), syncpoint_id));
             }
             break;
         }
         case ThiMethod::SetMethod1:
-            LOG_DEBUG(Service_NVDRV, "VIC method 0x{:X}, Args=({})", static_cast<u32>(vic_thi_state.method_0), data);
+            LOG_DEBUG(Service_NVDRV, "VIC method 0x{:X}, Args=({})", static_cast<uint32_t>(vic_thi_state.method_0), data);
             {
                 std::scoped_lock memory_lock{host1x.MemoryMutex()};
                 vic_processor->ProcessMethod(static_cast<Host1x::Vic::Method>(vic_thi_state.method_0), data);
@@ -142,15 +142,15 @@ void CDmaPusher::ExecuteCommand(u32 state_offset, u32 data)
         host1x_processor->ProcessMethod(static_cast<Host1x::Control::Method>(state_offset), data);
         break;
     default:
-        UNIMPLEMENTED_MSG("Current class not implemented {:X}", static_cast<u32>(current_class));
+        UNIMPLEMENTED_MSG("Current class not implemented {:X}", static_cast<uint32_t>(current_class));
         break;
     }
 }
 
-void CDmaPusher::ThiStateWrite(ThiRegisters& state, u32 state_offset, u32 argument) 
+void CDmaPusher::ThiStateWrite(ThiRegisters& state, uint32_t state_offset, uint32_t argument) 
 {
-    u8 * const offset_ptr = reinterpret_cast<u8 *>(&state) + sizeof(u32) * state_offset;
-    std::memcpy(offset_ptr, &argument, sizeof(u32));
+    uint8_t * const offset_ptr = reinterpret_cast<uint8_t *>(&state) + sizeof(uint32_t) * state_offset;
+    std::memcpy(offset_ptr, &argument, sizeof(uint32_t));
 }
 
 } // namespace Tegra

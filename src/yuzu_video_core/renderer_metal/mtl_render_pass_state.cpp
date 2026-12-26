@@ -40,7 +40,7 @@ MTL::RenderPassDescriptor* BuildRenderPassDescriptor(const RenderPassState& stat
     MTL::RenderPassDescriptor* descriptor = MTL::RenderPassDescriptor::renderPassDescriptor();
 
     MTL::RenderPassColorAttachmentDescriptorArray* color_attachments = descriptor->colorAttachments();
-    for (u32 i = 0; i < state.num_color; ++i) {
+    for (uint32_t i = 0; i < state.num_color; ++i) {
         const ColorAttachment& attachment = state.color[i];
         if (attachment.texture == nullptr) {
             continue;
@@ -136,7 +136,7 @@ MTL4::RenderPassDescriptor* BuildMTL4RenderPassDescriptor(const RenderPassState&
         MTL4::RenderPassDescriptor::alloc()->init()->autorelease();
 
     MTL::RenderPassColorAttachmentDescriptorArray* color_attachments = descriptor->colorAttachments();
-    for (u32 i = 0; i < state.num_color; ++i) {
+    for (uint32_t i = 0; i < state.num_color; ++i) {
         const ColorAttachment& attachment = state.color[i];
         if (attachment.texture == nullptr) {
             continue;

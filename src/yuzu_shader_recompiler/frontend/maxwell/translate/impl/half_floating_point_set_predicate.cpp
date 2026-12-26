@@ -6,19 +6,19 @@
 
 namespace Shader::Maxwell {
 namespace {
-void HSETP2(TranslatorVisitor& v, u64 insn, const IR::U32& src_b, bool neg_b, bool abs_b,
+void HSETP2(TranslatorVisitor& v, uint64_t insn, const IR::U32& src_b, bool neg_b, bool abs_b,
             Swizzle swizzle_b, FPCompareOp compare_op, bool h_and) {
     union {
-        u64 insn;
+        uint64_t insn;
         BitField<8, 8, IR::Reg> src_a_reg;
         BitField<3, 3, IR::Pred> dest_pred_a;
         BitField<0, 3, IR::Pred> dest_pred_b;
         BitField<39, 3, IR::Pred> pred;
-        BitField<42, 1, u64> neg_pred;
-        BitField<43, 1, u64> neg_a;
+        BitField<42, 1, uint64_t> neg_pred;
+        BitField<43, 1, uint64_t> neg_a;
         BitField<45, 2, BooleanOp> bop;
-        BitField<44, 1, u64> abs_a;
-        BitField<6, 1, u64> ftz;
+        BitField<44, 1, uint64_t> abs_a;
+        BitField<6, 1, uint64_t> ftz;
         BitField<47, 2, Swizzle> swizzle_a;
     } const hsetp2{insn};
 
@@ -68,12 +68,12 @@ void HSETP2(TranslatorVisitor& v, u64 insn, const IR::U32& src_b, bool neg_b, bo
 }
 } // Anonymous namespace
 
-void TranslatorVisitor::HSETP2_reg(u64 insn) {
+void TranslatorVisitor::HSETP2_reg(uint64_t insn) {
     union {
-        u64 insn;
-        BitField<30, 1, u64> abs_b;
-        BitField<49, 1, u64> h_and;
-        BitField<31, 1, u64> neg_b;
+        uint64_t insn;
+        BitField<30, 1, uint64_t> abs_b;
+        BitField<49, 1, uint64_t> h_and;
+        BitField<31, 1, uint64_t> neg_b;
         BitField<35, 4, FPCompareOp> compare_op;
         BitField<28, 2, Swizzle> swizzle_b;
     } const hsetp2{insn};
@@ -81,12 +81,12 @@ void TranslatorVisitor::HSETP2_reg(u64 insn) {
            hsetp2.compare_op, hsetp2.h_and != 0);
 }
 
-void TranslatorVisitor::HSETP2_cbuf(u64 insn) {
+void TranslatorVisitor::HSETP2_cbuf(uint64_t insn) {
     union {
-        u64 insn;
-        BitField<53, 1, u64> h_and;
-        BitField<54, 1, u64> abs_b;
-        BitField<56, 1, u64> neg_b;
+        uint64_t insn;
+        BitField<53, 1, uint64_t> h_and;
+        BitField<54, 1, uint64_t> abs_b;
+        BitField<56, 1, uint64_t> neg_b;
         BitField<49, 4, FPCompareOp> compare_op;
     } const hsetp2{insn};
 
@@ -94,22 +94,22 @@ void TranslatorVisitor::HSETP2_cbuf(u64 insn) {
            hsetp2.compare_op, hsetp2.h_and != 0);
 }
 
-void TranslatorVisitor::HSETP2_imm(u64 insn) {
+void TranslatorVisitor::HSETP2_imm(uint64_t insn) {
     union {
-        u64 insn;
-        BitField<53, 1, u64> h_and;
-        BitField<54, 1, u64> ftz;
+        uint64_t insn;
+        BitField<53, 1, uint64_t> h_and;
+        BitField<54, 1, uint64_t> ftz;
         BitField<49, 4, FPCompareOp> compare_op;
-        BitField<56, 1, u64> neg_high;
-        BitField<30, 9, u64> high;
-        BitField<29, 1, u64> neg_low;
-        BitField<20, 9, u64> low;
+        BitField<56, 1, uint64_t> neg_high;
+        BitField<30, 9, uint64_t> high;
+        BitField<29, 1, uint64_t> neg_low;
+        BitField<20, 9, uint64_t> low;
     } const hsetp2{insn};
 
-    const u32 imm{static_cast<u32>(hsetp2.low << 6) |
-                  static_cast<u32>((hsetp2.neg_low != 0 ? 1 : 0) << 15) |
-                  static_cast<u32>(hsetp2.high << 22) |
-                  static_cast<u32>((hsetp2.neg_high != 0 ? 1 : 0) << 31)};
+    const uint32_t imm{static_cast<uint32_t>(hsetp2.low << 6) |
+                  static_cast<uint32_t>((hsetp2.neg_low != 0 ? 1 : 0) << 15) |
+                  static_cast<uint32_t>(hsetp2.high << 22) |
+                  static_cast<uint32_t>((hsetp2.neg_high != 0 ? 1 : 0) << 31)};
 
     HSETP2(*this, insn, ir.Imm32(imm), false, false, Swizzle::H1_H0, hsetp2.compare_op,
            hsetp2.h_and != 0);

@@ -101,8 +101,8 @@ Result IOlscServiceForSystemService::OpenDaemonController(
     R_SUCCEED();
 }
 
-Result IOlscServiceForSystemService::GetDataTransferPolicyInfo(Out<u16> out_policy_info,
-                                                               u64 application_id) {
+Result IOlscServiceForSystemService::GetDataTransferPolicyInfo(Out<uint16_t> out_policy_info,
+                                                               uint64_t application_id) {
     LOG_WARNING(Service_OLSC, "(STUBBED) called");
     *out_policy_info = 0;
     R_SUCCEED();

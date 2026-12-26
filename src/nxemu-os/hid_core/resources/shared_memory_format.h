@@ -5,7 +5,8 @@
 #pragma once
 
 #include "yuzu_common/common_funcs.h"
-#include "yuzu_common/common_types.h"
+#include <array>
+#include <cstdint>
 #include "common/vector_math.h"
 #include "hid_core/hid_types.h"
 #include "hid_core/resources/debug_pad/debug_pad_types.h"
@@ -20,10 +21,10 @@ namespace Service::HID {
 static const std::size_t HidEntryCount = 17;
 
 struct CommonHeader {
-    s64 timestamp{};
-    s64 total_entry_count{};
-    s64 last_entry_index{};
-    s64 entry_count{};
+    int64_t timestamp{};
+    int64_t total_entry_count{};
+    int64_t last_entry_index{};
+    int64_t entry_count{};
 };
 static_assert(sizeof(CommonHeader) == 0x20, "CommonHeader is an invalid size");
 
@@ -190,10 +191,10 @@ static_assert(sizeof(GestureSharedMemoryFormat) == 0x800,
 
 // This is nn::hid::detail::ConsoleSixAxisSensorSharedMemoryFormat
 struct ConsoleSixAxisSensorSharedMemoryFormat {
-    u64 sampling_number{};
+    uint64_t sampling_number{};
     bool is_seven_six_axis_sensor_at_rest{};
     INSERT_PADDING_BYTES(3); // padding
-    f32 verticalization_error{};
+    float verticalization_error{};
     Common::Vec3f gyro_bias{};
     INSERT_PADDING_BYTES(4); // padding
 };

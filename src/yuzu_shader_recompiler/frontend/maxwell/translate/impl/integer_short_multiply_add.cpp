@@ -2,12 +2,12 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 
 #include "common/bit_field.h"
-#include "yuzu_common/common_types.h"
+#include <cstdint>
 #include "yuzu_shader_recompiler/frontend/maxwell/translate/impl/impl.h"
 
 namespace Shader::Maxwell {
 namespace {
-enum class SelectMode : u64 {
+enum class SelectMode : uint64_t {
     Default,
     CLO,
     CHI,
@@ -15,7 +15,7 @@ enum class SelectMode : u64 {
     CBCC,
 };
 
-enum class Half : u64 {
+enum class Half : uint64_t {
     H0, // Least-significant bits (15:0)
     H1, // Most-significant bits (31:16)
 };
@@ -25,15 +25,15 @@ IR::U32 ExtractHalf(TranslatorVisitor& v, const IR::U32& src, Half half, bool is
     return v.ir.BitFieldExtract(src, offset, v.ir.Imm32(16), is_signed);
 }
 
-void XMAD(TranslatorVisitor& v, u64 insn, const IR::U32& src_b, const IR::U32& src_c,
+void XMAD(TranslatorVisitor& v, uint64_t insn, const IR::U32& src_b, const IR::U32& src_c,
           SelectMode select_mode, Half half_b, bool psl, bool mrg, bool x) {
     union {
-        u64 raw;
+        uint64_t raw;
         BitField<0, 8, IR::Reg> dest_reg;
         BitField<8, 8, IR::Reg> src_reg_a;
-        BitField<47, 1, u64> cc;
-        BitField<48, 1, u64> is_a_signed;
-        BitField<49, 1, u64> is_b_signed;
+        BitField<47, 1, uint64_t> cc;
+        BitField<48, 1, uint64_t> is_a_signed;
+        BitField<49, 1, uint64_t> is_b_signed;
         BitField<53, 1, Half> half_a;
     } const xmad{insn};
 
@@ -77,13 +77,13 @@ void XMAD(TranslatorVisitor& v, u64 insn, const IR::U32& src_b, const IR::U32& s
 }
 } // Anonymous namespace
 
-void TranslatorVisitor::XMAD_reg(u64 insn) {
+void TranslatorVisitor::XMAD_reg(uint64_t insn) {
     union {
-        u64 raw;
+        uint64_t raw;
         BitField<35, 1, Half> half_b;
-        BitField<36, 1, u64> psl;
-        BitField<37, 1, u64> mrg;
-        BitField<38, 1, u64> x;
+        BitField<36, 1, uint64_t> psl;
+        BitField<37, 1, uint64_t> mrg;
+        BitField<38, 1, uint64_t> x;
         BitField<50, 3, SelectMode> select_mode;
     } const xmad{insn};
 
@@ -91,43 +91,43 @@ void TranslatorVisitor::XMAD_reg(u64 insn) {
          xmad.mrg != 0, xmad.x != 0);
 }
 
-void TranslatorVisitor::XMAD_rc(u64 insn) {
+void TranslatorVisitor::XMAD_rc(uint64_t insn) {
     union {
-        u64 raw;
+        uint64_t raw;
         BitField<50, 2, SelectMode> select_mode;
         BitField<52, 1, Half> half_b;
-        BitField<54, 1, u64> x;
+        BitField<54, 1, uint64_t> x;
     } const xmad{insn};
 
     XMAD(*this, insn, GetReg39(insn), GetCbuf(insn), xmad.select_mode, xmad.half_b, false, false,
          xmad.x != 0);
 }
 
-void TranslatorVisitor::XMAD_cr(u64 insn) {
+void TranslatorVisitor::XMAD_cr(uint64_t insn) {
     union {
-        u64 raw;
+        uint64_t raw;
         BitField<50, 2, SelectMode> select_mode;
         BitField<52, 1, Half> half_b;
-        BitField<54, 1, u64> x;
-        BitField<55, 1, u64> psl;
-        BitField<56, 1, u64> mrg;
+        BitField<54, 1, uint64_t> x;
+        BitField<55, 1, uint64_t> psl;
+        BitField<56, 1, uint64_t> mrg;
     } const xmad{insn};
 
     XMAD(*this, insn, GetCbuf(insn), GetReg39(insn), xmad.select_mode, xmad.half_b, xmad.psl != 0,
          xmad.mrg != 0, xmad.x != 0);
 }
 
-void TranslatorVisitor::XMAD_imm(u64 insn) {
+void TranslatorVisitor::XMAD_imm(uint64_t insn) {
     union {
-        u64 raw;
-        BitField<20, 16, u64> src_b;
-        BitField<36, 1, u64> psl;
-        BitField<37, 1, u64> mrg;
-        BitField<38, 1, u64> x;
+        uint64_t raw;
+        BitField<20, 16, uint64_t> src_b;
+        BitField<36, 1, uint64_t> psl;
+        BitField<37, 1, uint64_t> mrg;
+        BitField<38, 1, uint64_t> x;
         BitField<50, 3, SelectMode> select_mode;
     } const xmad{insn};
 
-    XMAD(*this, insn, ir.Imm32(static_cast<u32>(xmad.src_b)), GetReg39(insn), xmad.select_mode,
+    XMAD(*this, insn, ir.Imm32(static_cast<uint32_t>(xmad.src_b)), GetReg39(insn), xmad.select_mode,
          Half::H0, xmad.psl != 0, xmad.mrg != 0, xmad.x != 0);
 }
 

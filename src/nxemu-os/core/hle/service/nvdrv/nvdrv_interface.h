@@ -40,21 +40,21 @@ private:
     void DumpGraphicsMemoryInfo(HLERequestContext& ctx);
 
     void ServiceError(HLERequestContext& ctx, NvResult result);
-    void PrepareOutputBuffer(HLERequestContext& ctx, Common::ScratchBuffer<u8>& buffer, size_t index);
+    void PrepareOutputBuffer(HLERequestContext& ctx, Common::ScratchBuffer<uint8_t>& buffer, size_t index);
 
     std::shared_ptr<Module> nvdrv;
 
     struct DeferredIoctl {
-        std::vector<u8> input;
+        std::vector<uint8_t> input;
         std::unique_ptr<NvCore::SyncpointWait> wait;
     };
     std::unordered_map<const HLERequestContext*, DeferredIoctl> deferred_ioctls;
 
-    u64 pid{};
+    uint64_t pid{};
     bool is_initialized{};
     NvCore::SessionId session_id{};
-    Common::ScratchBuffer<u8> output_buffer;
-    Common::ScratchBuffer<u8> inline_output_buffer;
+    Common::ScratchBuffer<uint8_t> output_buffer;
+    Common::ScratchBuffer<uint8_t> inline_output_buffer;
     std::shared_ptr<IpcResponseBufferPool> output_pool;
 };
 

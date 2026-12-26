@@ -2,8 +2,8 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 
 #include "stick_from_buttons.h"
-#include "input_settings.h"
 #include "common/math_util.h"
+#include "input_settings.h"
 #include <chrono>
 #include <cmath>
 

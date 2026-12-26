@@ -29,7 +29,7 @@ IR::BlockList GenerateBlocks(const IR::AbstractSyntaxList& syntax_list) {
     }
     IR::BlockList blocks;
     blocks.reserve(num_syntax_blocks);
-    u32 order_index{};
+    uint32_t order_index{};
     for (const IR::AbstractSyntaxNode& node : syntax_list) {
         if (node.type == IR::AbstractSyntaxNode::Type::Block) {
             blocks.push_back(node.data.block);
@@ -58,7 +58,7 @@ void CollectInterpolationInfo(Environment& env, IR::Program& program) {
     const ProgramHeader& sph{env.SPH()};
     for (size_t index = 0; index < IR::NUM_GENERICS; ++index) {
         std::optional<PixelImap> imap;
-        for (const PixelImap value : sph.ps.GenericInputMap(static_cast<u32>(index))) {
+        for (const PixelImap value : sph.ps.GenericInputMap(static_cast<uint32_t>(index))) {
             if (value == PixelImap::Unused) {
                 continue;
             }
@@ -96,14 +96,14 @@ void AddNVNStorageBuffers(IR::Program& program) {
         // the NVN table. Helpers also read its byte size at offset +8. Marking every
         // buffer as written would make the GPU download buffers it only reads, over
         // newer CPU writes.
-        u32& used_size = info.constant_buffer_used_sizes[desc.cbuf_index];
+        uint32_t& used_size = info.constant_buffer_used_sizes[desc.cbuf_index];
         used_size = std::max(used_size, desc.cbuf_offset + 12);
     }
     for (size_t nvn_index = 0; nvn_index < info.nvn_buffer_used.size(); ++nvn_index) {
         if (!info.nvn_buffer_used[nvn_index]) {
             continue;
         }
-        const u32 offset{NvnStorageBufferOffset(info, nvn_index)};
+        const uint32_t offset{NvnStorageBufferOffset(info, nvn_index)};
         const boost::container::static_vector<StorageBufferDescriptor, Info::MAX_SSBOS>::iterator it{std::ranges::find_if(descs, [offset](const StorageBufferDescriptor& desc) {
             return desc.cbuf_index == Info::NVN_STORAGE_BUFFER_CBUF_INDEX &&
                    desc.cbuf_offset == offset;
@@ -135,7 +135,7 @@ void AppendPointerWindows(Info& info, bool is_written) {
         info.pointer_table_descriptors.clear();
         return;
     }
-    for (u32 window = 0; window < NUM_POINTER_WINDOWS; ++window) {
+    for (uint32_t window = 0; window < NUM_POINTER_WINDOWS; ++window) {
         descs.push_back({
             .cbuf_index = 0,
             .cbuf_offset = window,
@@ -213,9 +213,9 @@ void EmitGeometryPassthrough(IR::IREmitter& ir, const IR::Program& program,
                              const Shader::VaryingState& passthrough_mask,
                              bool passthrough_position,
                              std::optional<IR::Attribute> passthrough_layer_attr) {
-    for (u32 i = 0; i < program.output_vertices; i++) {
+    for (uint32_t i = 0; i < program.output_vertices; i++) {
         // Assign generics from input
-        for (u32 j = 0; j < 32; j++) {
+        for (uint32_t j = 0; j < 32; j++) {
             if (!passthrough_mask.Generic(j)) {
                 continue;
             }
@@ -248,7 +248,7 @@ void EmitGeometryPassthrough(IR::IREmitter& ir, const IR::Program& program,
     ir.EndPrimitive(ir.Imm32(0));
 }
 
-u32 GetOutputTopologyVertices(OutputTopology output_topology) {
+uint32_t GetOutputTopologyVertices(OutputTopology output_topology) {
     switch (output_topology) {
     case OutputTopology::PointList:
         return 1;
@@ -347,7 +347,7 @@ IR::Program TranslateProgram(ObjectPool<IR::Inst>& inst_pool, ObjectPool<IR::Blo
         program.invocations = sph.common2.threads_per_input_primitive;
         program.is_geometry_passthrough = sph.common0.geometry_passthrough != 0;
         if (program.is_geometry_passthrough) {
-            const std::array<u32, 8>& mask{env.GpPassthroughMask()};
+            const std::array<uint32_t, 8>& mask{env.GpPassthroughMask()};
             for (size_t i = 0; i < mask.size() * 32; ++i) {
                 program.info.passthrough.mask[i] = ((mask[i / 32] >> (i % 32)) & 1) == 0;
             }
@@ -564,7 +564,7 @@ IR::Program GenerateVtgPassthroughVertex(ObjectPool<IR::Inst>& inst_pool,
                                          const IR::Program& source_program,
                                          const VaryingState& source_stores,
                                          const VtgVaryingLayout& layout) {
-    static constexpr u32 word_size{sizeof(u32)};
+    static constexpr uint32_t word_size{sizeof(uint32_t)};
     IR::Program program;
     program.stage = Stage::VertexB;
     program.info.legacy_stores_mapping = source_program.info.legacy_stores_mapping;
@@ -572,7 +572,7 @@ IR::Program GenerateVtgPassthroughVertex(ObjectPool<IR::Inst>& inst_pool,
     program.info.loads.Set(IR::Attribute::VertexId);
     program.info.used_storage_buffer_types = IR::Type::U32;
     program.info.storage_buffers_descriptors.push_back({
-        .cbuf_index = static_cast<u32>(Info::MAX_CBUFS),
+        .cbuf_index = static_cast<uint32_t>(Info::MAX_CBUFS),
         .cbuf_offset = 0,
         .count = 1,
         .is_written = false,
@@ -588,7 +588,7 @@ IR::Program GenerateVtgPassthroughVertex(ObjectPool<IR::Inst>& inst_pool,
     const IR::U32 vertex{ir.GetAttributeU32(IR::Attribute::VertexId)};
     const IR::U32 base{ir.IMul(vertex, ir.Imm32(layout.stride * word_size))};
     const auto forward{[&](IR::Attribute attribute) {
-        const std::optional<u32> word{layout.Offset(attribute)};
+        const std::optional<uint32_t> word{layout.Offset(attribute)};
         if (!word) {
             return;
         }
@@ -599,15 +599,15 @@ IR::Program GenerateVtgPassthroughVertex(ObjectPool<IR::Inst>& inst_pool,
         ir.SetAttribute(attribute, ir.BitCast<IR::F32>(value), ir.Imm32(0U));
         program.info.stores.Set(attribute);
     }};
-    for (u32 element = 0; element < 4; ++element) {
+    for (uint32_t element = 0; element < 4; ++element) {
         forward(IR::Attribute::PositionX + element);
     }
-    for (u32 index = 0; index < IR::NUM_GENERICS; ++index) {
-        for (u32 element = 0; element < 4; ++element) {
+    for (uint32_t index = 0; index < IR::NUM_GENERICS; ++index) {
+        for (uint32_t element = 0; element < 4; ++element) {
             forward(IR::Attribute::Generic0X + index * 4 + element);
         }
     }
-    for (u32 index = 0; index < 8; ++index) {
+    for (uint32_t index = 0; index < 8; ++index) {
         if (source_stores[IR::Attribute::ClipDistance0 + index]) {
             forward(IR::Attribute::ClipDistance0 + index);
         }

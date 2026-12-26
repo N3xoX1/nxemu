@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2014 Citra Emulator Project
 // SPDX-License-Identifier: GPL-2.0-or-later
 
-#include "yuzu_common/common_types.h"
+#include <cstdint>
 #include "common/math_util.h"
 #include "yuzu_common/assert_format.h"
 #include "video_settings.h"
@@ -398,15 +398,15 @@ size_t PixelComponentSizeBitsInteger(PixelFormat format) {
     }
 }
 
-std::pair<u32, u32> GetASTCBlockSize(PixelFormat format) {
+std::pair<uint32_t, uint32_t> GetASTCBlockSize(PixelFormat format) {
     return {DefaultBlockWidth(format), DefaultBlockHeight(format)};
 }
 
-u64 TranscodedAstcSize(u64 base_size, PixelFormat format) {
-    constexpr u64 RGBA8_PIXEL_SIZE = 4;
-    const u64 base_block_size = static_cast<u64>(DefaultBlockWidth(format)) *
-                                static_cast<u64>(DefaultBlockHeight(format)) * RGBA8_PIXEL_SIZE;
-    const u64 uncompressed_size = (base_size * base_block_size) / BytesPerBlock(format);
+uint64_t TranscodedAstcSize(uint64_t base_size, PixelFormat format) {
+    constexpr uint64_t RGBA8_PIXEL_SIZE = 4;
+    const uint64_t base_block_size = static_cast<uint64_t>(DefaultBlockWidth(format)) *
+                                static_cast<uint64_t>(DefaultBlockHeight(format)) * RGBA8_PIXEL_SIZE;
+    const uint64_t uncompressed_size = (base_size * base_block_size) / BytesPerBlock(format);
 
     switch (videoSettings.astc_recompression) {
     case AstcRecompression::Bc1:

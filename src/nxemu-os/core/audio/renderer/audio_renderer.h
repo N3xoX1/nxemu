@@ -44,9 +44,9 @@ public:
      * @return Result code.
      */
     Result Initialize(const AudioRendererParameterInternal& params,
-                      Kernel::KTransferMemory* transfer_memory, u64 transfer_memory_size,
-                      Kernel::KProcess* process_handle, u64 applet_resource_user_id,
-                      s32 session_id);
+                      Kernel::KTransferMemory* transfer_memory, uint64_t transfer_memory_size,
+                      Kernel::KProcess* process_handle, uint64_t applet_resource_user_id,
+                      int32_t session_id);
 
     /**
      * Finalize the renderer for shutdown.
@@ -79,8 +79,8 @@ public:
      * @param output      - Output data from the renderer.
      * @return Result code.
      */
-    Result RequestUpdate(std::span<const u8> input, std::span<u8> performance,
-                         std::span<u8> output);
+    Result RequestUpdate(std::span<const uint8_t> input, std::span<uint8_t> performance,
+                         std::span<uint8_t> output);
 
 private:
     /// System core

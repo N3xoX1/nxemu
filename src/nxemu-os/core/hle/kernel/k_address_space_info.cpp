@@ -6,7 +6,7 @@
 
 #include "common/asserts.h"
 #include "common/literals.h"
-#include "yuzu_common/common_types.h"
+#include <cstdint>
 #include "core/hle/kernel/k_address_space_info.h"
 
 namespace Kernel {
@@ -15,7 +15,7 @@ namespace {
 
 using namespace Common::Literals;
 
-constexpr u64 Size_Invalid = UINT64_MAX;
+constexpr uint64_t Size_Invalid = UINT64_MAX;
 
 // clang-format off
 constexpr std::array<KAddressSpaceInfo, 13> AddressSpaceInfos{{

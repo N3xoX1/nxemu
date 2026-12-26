@@ -91,7 +91,7 @@ int main() {
     Require(GetScalingFilter() == ScalingFilter::FsrEasu);
     Require(GetPresentSharpening(ScalingFilter::AutoQuality, 100, FsrSharpness::StoredMaximum) == PresentSharpening::None);
     // Native and downscaled preset output must select the same scale paths as manual filters.
-    const Common::Rectangle<f32> crop{0, 0, 1, 1};
+    const Common::Rectangle<float> crop{0, 0, 1, 1};
     Require(ResolvePresentScale(GetScalingFilter(), GetDownscalingFilter() == 1, 1280, 720, crop, 640, 360).filter == ScalingFilter::Area);
     for (const auto manual : {ScalingFilter::NearestNeighbor, ScalingFilter::Bicubic, ScalingFilter::Bilinear, ScalingFilter::Fsr, ScalingFilter::CatmullRomFast}) {
         for (const auto aa : {AntiAliasing::None, AntiAliasing::Fxaa, AntiAliasing::Smaa}) {

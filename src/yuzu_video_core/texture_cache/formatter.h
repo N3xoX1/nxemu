@@ -7,6 +7,7 @@
 
 #include <fmt/format.h>
 
+#include "yuzu_video_core/address_types.h"
 #include "yuzu_video_core/surface.h"
 #include "yuzu_video_core/texture_cache/types.h"
 

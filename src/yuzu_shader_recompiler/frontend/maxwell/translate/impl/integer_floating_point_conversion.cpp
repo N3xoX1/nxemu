@@ -2,19 +2,19 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 
 #include "common/bit_field.h"
-#include "yuzu_common/common_types.h"
+#include <cstdint>
 #include "yuzu_shader_recompiler/frontend/maxwell/translate/impl/common_encoding.h"
 #include "yuzu_shader_recompiler/frontend/maxwell/translate/impl/impl.h"
 
 namespace Shader::Maxwell {
 namespace {
-enum class FloatFormat : u64 {
+enum class FloatFormat : uint64_t {
     F16 = 1,
     F32 = 2,
     F64 = 3,
 };
 
-enum class IntFormat : u64 {
+enum class IntFormat : uint64_t {
     U8 = 0,
     U16 = 1,
     U32 = 2,
@@ -22,19 +22,19 @@ enum class IntFormat : u64 {
 };
 
 union Encoding {
-    u64 raw;
+    uint64_t raw;
     BitField<0, 8, IR::Reg> dest_reg;
     BitField<8, 2, FloatFormat> float_format;
     BitField<10, 2, IntFormat> int_format;
-    BitField<13, 1, u64> is_signed;
+    BitField<13, 1, uint64_t> is_signed;
     BitField<39, 2, FpRounding> fp_rounding;
-    BitField<41, 2, u64> selector;
-    BitField<47, 1, u64> cc;
-    BitField<45, 1, u64> neg;
-    BitField<49, 1, u64> abs;
+    BitField<41, 2, uint64_t> selector;
+    BitField<47, 1, uint64_t> cc;
+    BitField<45, 1, uint64_t> neg;
+    BitField<49, 1, uint64_t> abs;
 };
 
-bool Is64(u64 insn) {
+bool Is64(uint64_t insn) {
     return Encoding{insn}.int_format == IntFormat::U64;
 }
 
@@ -58,7 +58,7 @@ IR::U32 SmallAbs(TranslatorVisitor& v, const IR::U32& value, int bitsize) {
     return IR::U32{v.ir.Select(is_least, value, absolute)};
 }
 
-void I2F(TranslatorVisitor& v, u64 insn, IR::U32U64 src) {
+void I2F(TranslatorVisitor& v, uint64_t insn, IR::U32U64 src) {
     const Encoding i2f{insn};
     if (i2f.cc != 0) {
         throw NotImplementedException("I2F CC");
@@ -67,7 +67,7 @@ void I2F(TranslatorVisitor& v, u64 insn, IR::U32U64 src) {
     int src_bitsize{};
     switch (i2f.int_format) {
     case IntFormat::U8:
-        src = v.ir.BitFieldExtract(src, v.ir.Imm32(static_cast<u32>(i2f.selector) * 8),
+        src = v.ir.BitFieldExtract(src, v.ir.Imm32(static_cast<uint32_t>(i2f.selector) * 8),
                                    v.ir.Imm32(8), is_signed);
         if (i2f.abs != 0) {
             src = SmallAbs(v, src, 8);
@@ -78,7 +78,7 @@ void I2F(TranslatorVisitor& v, u64 insn, IR::U32U64 src) {
         if (i2f.selector == 1 || i2f.selector == 3) {
             throw NotImplementedException("Invalid U16 selector {}", i2f.selector.Value());
         }
-        src = v.ir.BitFieldExtract(src, v.ir.Imm32(static_cast<u32>(i2f.selector) * 8),
+        src = v.ir.BitFieldExtract(src, v.ir.Imm32(static_cast<uint32_t>(i2f.selector) * 8),
                                    v.ir.Imm32(16), is_signed);
         if (i2f.abs != 0) {
             src = SmallAbs(v, src, 16);
@@ -114,9 +114,9 @@ void I2F(TranslatorVisitor& v, u64 insn, IR::U32U64 src) {
             // Only negate if the input isn't the lowest value
             IR::U1 is_least;
             if (src_bitsize == 64) {
-                is_least = v.ir.IEqual(src, v.ir.Imm64(std::numeric_limits<s64>::min()));
+                is_least = v.ir.IEqual(src, v.ir.Imm64(std::numeric_limits<int64_t>::min()));
             } else if (src_bitsize == 32) {
-                is_least = v.ir.IEqual(src, v.ir.Imm32(std::numeric_limits<s32>::min()));
+                is_least = v.ir.IEqual(src, v.ir.Imm32(std::numeric_limits<int32_t>::min()));
             } else {
                 const IR::U32 least_value{v.ir.Imm32(-(1 << (src_bitsize - 1)))};
                 is_least = v.ir.IEqual(src, least_value);
@@ -149,10 +149,10 @@ void I2F(TranslatorVisitor& v, u64 insn, IR::U32U64 src) {
 }
 } // Anonymous namespace
 
-void TranslatorVisitor::I2F_reg(u64 insn) {
+void TranslatorVisitor::I2F_reg(uint64_t insn) {
     if (Is64(insn)) {
         union {
-            u64 raw;
+            uint64_t raw;
             BitField<20, 8, IR::Reg> reg;
         } const value{insn};
         const IR::Value regs{ir.CompositeConstruct(ir.GetReg(value.reg), ir.GetReg(value.reg + 1))};
@@ -162,7 +162,7 @@ void TranslatorVisitor::I2F_reg(u64 insn) {
     }
 }
 
-void TranslatorVisitor::I2F_cbuf(u64 insn) {
+void TranslatorVisitor::I2F_cbuf(uint64_t insn) {
     if (Is64(insn)) {
         I2F(*this, insn, GetPackedCbuf(insn));
     } else {
@@ -170,7 +170,7 @@ void TranslatorVisitor::I2F_cbuf(u64 insn) {
     }
 }
 
-void TranslatorVisitor::I2F_imm(u64 insn) {
+void TranslatorVisitor::I2F_imm(uint64_t insn) {
     if (Is64(insn)) {
         I2F(*this, insn, GetPackedImm20(insn));
     } else {

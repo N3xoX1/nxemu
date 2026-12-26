@@ -53,7 +53,7 @@ Hidbus::Hidbus(Core::System & system_) :
     // Register update callbacks
     hidbus_update_event = Core::Timing::CreateEvent(
         "Hidbus::UpdateCallback",
-        [this](s64 time,
+        [this](int64_t time,
                std::chrono::nanoseconds ns_late) -> std::optional<std::chrono::nanoseconds> {
             const auto guard = LockService();
             UpdateHidbus(ns_late);
@@ -86,7 +86,7 @@ void Hidbus::UpdateHidbus(std::chrono::nanoseconds ns_late)
             cur_entry.polling_mode = device->GetPollingMode();
             cur_entry.is_enabled = device->IsEnabled();
 
-            u8 * shared_memory = system.Kernel().GetHidBusSharedMem().GetPointer();
+            uint8_t * shared_memory = system.Kernel().GetHidBusSharedMem().GetPointer();
             std::memcpy(shared_memory + (i * sizeof(HidbusStatusManagerEntry)), &hidbus_status,
                         sizeof(HidbusStatusManagerEntry));
         }
@@ -128,7 +128,7 @@ Result Hidbus::GetBusHandle(Out<bool> out_is_valid, Out<BusHandle> out_bus_handl
             continue;
         }
         if (handle.player_number.As<NpadIdType>() == npad_id &&
-            handle.bus_type_id == static_cast<u8>(bus_type))
+            handle.bus_type_id == static_cast<uint8_t>(bus_type))
         {
             is_handle_found = true;
             handle_index = i;
@@ -148,8 +148,8 @@ Result Hidbus::GetBusHandle(Out<bool> out_is_valid, Out<BusHandle> out_bus_handl
             devices[i].handle.raw = 0;
             devices[i].handle.abstracted_pad_id.Assign(i);
             devices[i].handle.internal_index.Assign(i);
-            devices[i].handle.player_number.Assign(static_cast<u8>(npad_id));
-            devices[i].handle.bus_type_id.Assign(static_cast<u8>(bus_type));
+            devices[i].handle.player_number.Assign(static_cast<uint8_t>(npad_id));
+            devices[i].handle.bus_type_id.Assign(static_cast<uint8_t>(bus_type));
             devices[i].handle.is_valid.Assign(true);
             handle_index = i;
             break;
@@ -249,7 +249,7 @@ Result Hidbus::Finalize(BusHandle bus_handle, AppletResourceUserId aruid)
     R_SUCCEED();
 }
 
-Result Hidbus::EnableExternalDevice(bool is_enabled, BusHandle bus_handle, u64 inval,
+Result Hidbus::EnableExternalDevice(bool is_enabled, BusHandle bus_handle, uint64_t inval,
                                     AppletResourceUserId aruid)
 {
     LOG_DEBUG(Service_HID,
@@ -266,7 +266,7 @@ Result Hidbus::EnableExternalDevice(bool is_enabled, BusHandle bus_handle, u64 i
     R_SUCCEED();
 }
 
-Result Hidbus::GetExternalDeviceId(Out<u32> out_device_id, BusHandle bus_handle)
+Result Hidbus::GetExternalDeviceId(Out<uint32_t> out_device_id, BusHandle bus_handle)
 {
     LOG_DEBUG(Service_HID,
               "called, abstracted_pad_id={}, bus_type={}, internal_index={}, player_number={}, "
@@ -299,7 +299,7 @@ Result Hidbus::SendCommandAsync(BusHandle bus_handle,
     R_SUCCEED();
 };
 
-Result Hidbus::GetSendCommandAsynceResult(Out<u64> out_data_size, BusHandle bus_handle,
+Result Hidbus::GetSendCommandAsynceResult(Out<uint64_t> out_data_size, BusHandle bus_handle,
                                           OutBuffer<BufferAttr_HipcAutoSelect> out_buffer_data)
 {
     LOG_DEBUG(Service_HID,
@@ -341,7 +341,7 @@ Result Hidbus::GetSharedMemoryHandle(OutCopyHandle<Kernel::KSharedMemory> out_sh
     R_SUCCEED();
 }
 
-Result Hidbus::EnableJoyPollingReceiveMode(u32 t_mem_size, JoyPollingMode polling_mode,
+Result Hidbus::EnableJoyPollingReceiveMode(uint32_t t_mem_size, JoyPollingMode polling_mode,
                                            BusHandle bus_handle,
                                            InCopyHandle<Kernel::KTransferMemory> t_mem)
 {

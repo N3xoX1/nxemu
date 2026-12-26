@@ -144,6 +144,7 @@ jobs:
               -DNXEMU_MACOS_BUNDLE=ON -DNXEMU_MOLTENVK_PREBUILT="" \
               -DNXEMU_USE_CCACHE=ON -DNXEMU_USE_SCCACHE=OFF \
               -DNXEMU_THINLTO_CACHE_DIR="$NXEMU_THINLTO_CACHE_DIR" \
+              -DNXEMU_LINE_TABLES=ON \
               -DNXEMU_BUILD_UI_SETTINGS_TESTS=ON \
               -DNXEMU_BUILD_TESTS=ON -DNXEMU_BUILD_PLATFORM_TESTS=OFF -DNXEMU_BUILD_FAST_TESTS=OFF
             cmake --build "$build_directory" --config Release --target nxemu_moltenvk --parallel "$NXEMU_BUILD_JOBS"
@@ -167,6 +168,7 @@ jobs:
             -DNXEMU_USE_CCACHE=ON -DNXEMU_USE_SCCACHE=OFF \
             -DNXEMU_THINLTO_CACHE_DIR="$NXEMU_THINLTO_CACHE_DIR" \
             -DNXEMU_MOLTENVK_PREBUILT="$NXEMU_MOLTENVK_CACHE_DIR/libMoltenVK.dylib" \
+            -DNXEMU_LINE_TABLES=ON \
             -DNXEMU_BUILD_UI_SETTINGS_TESTS=ON \
             -DNXEMU_BUILD_TESTS=ON -DNXEMU_BUILD_PLATFORM_TESTS=OFF -DNXEMU_BUILD_FAST_TESTS=OFF
 
@@ -212,8 +214,18 @@ jobs:
         working-directory: ${{ env.NXEMU_LOCAL_WORKSPACE || github.workspace }}
         run: sh src/script/package_dmg_macos.sh NxEmu-macos-arm64.dmg
 
+      - name: Package symbols
+        working-directory: ${{ env.NXEMU_LOCAL_WORKSPACE || github.workspace }}
+        run: bash src/script/package_symbols.sh NxEmu-macos-arm64
+
       - uses: actions/upload-artifact@v4
         with:
           name: NxEmu-macos-arm64
           path: ${{ env.NXEMU_LOCAL_WORKSPACE || github.workspace }}/package/NxEmu-macos-arm64.dmg
+          if-no-files-found: error
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: NxEmu-macos-arm64-symbols
+          path: ${{ env.NXEMU_LOCAL_WORKSPACE || github.workspace }}/package/NxEmu-macos-arm64-symbols.tar.gz
           if-no-files-found: error

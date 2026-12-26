@@ -19,13 +19,13 @@ constexpr size_t BIG_PAGE_SIZE = YUZU_PAGESIZE * 16;
 
 namespace Service::Nvidia::NvCore
 {
-NvMap::Handle::Handle(u64 size_, Id id_) :
+NvMap::Handle::Handle(uint64_t size_, Id id_) :
     size(size_), aligned_size(size), orig_size(size), id(id_)
 {
     flags.raw = 0;
 }
 
-NvResult NvMap::Handle::Alloc(Flags pFlags, u32 pAlign, u8 pKind, u64 pAddress,
+NvResult NvMap::Handle::Alloc(Flags pFlags, uint32_t pAlign, uint8_t pKind, uint64_t pAddress,
                               const std::shared_ptr<Session>& session)
 {
     if (!session) return NvResult::InvalidState;
@@ -39,7 +39,7 @@ NvResult NvMap::Handle::Alloc(Flags pFlags, u32 pAlign, u8 pKind, u64 pAddress,
     }
 
     if (!guest_refs.contains(session.get())) return NvResult::BadValue;
-    const u64 allocation_size = Common::AlignUp(size, YUZU_PAGESIZE);
+    const uint64_t allocation_size = Common::AlignUp(size, YUZU_PAGESIZE);
     bool is_out_io{};
     if (!session->process->GetKPageTable()
              .LockForMapDeviceAddressSpace(&is_out_io, pAddress, allocation_size,
@@ -128,8 +128,8 @@ void NvMap::UnmapHandle(Handle & handle_description)
     // Free and unmap the handle from Host1x GMMU
     if (handle_description.pin_virt_address)
     {
-        video.Host1xGMMUUnmap(static_cast<GPUVAddr>(handle_description.pin_virt_address), handle_description.aligned_size);
-        video.Host1xAllocatorFree(handle_description.pin_virt_address, static_cast<u32>(handle_description.aligned_size));
+        video.Host1xGMMUUnmap(static_cast<uint64_t>(handle_description.pin_virt_address), handle_description.aligned_size);
+        video.Host1xAllocatorFree(handle_description.pin_virt_address, static_cast<uint32_t>(handle_description.aligned_size));
         handle_description.pin_virt_address = 0;
     }
 
@@ -143,7 +143,7 @@ void NvMap::UnmapHandle(Handle & handle_description)
         handle_description.d_address = 0;
         return;
     }
-    const VAddr vaddress = handle_description.address;
+    const uint64_t vaddress = handle_description.address;
     const auto& session = handle_description.owner_session;
     ASSERT(session != nullptr);
     session->mapper->Unmap(vaddress, map_size);
@@ -205,7 +205,7 @@ bool NvMap::FinalizeHandleLocked(Handle& handle_description)
     return TryRemoveHandle(handle_description);
 }
 
-NvResult NvMap::CreateHandle(u64 size, std::shared_ptr<NvMap::Handle> & result_out,
+NvResult NvMap::CreateHandle(uint64_t size, std::shared_ptr<NvMap::Handle> & result_out,
                               const std::shared_ptr<Session>& session)
 {
     if (!size) [[unlikely]]
@@ -216,7 +216,7 @@ NvResult NvMap::CreateHandle(u64 size, std::shared_ptr<NvMap::Handle> & result_o
     if (!session) return NvResult::InvalidState;
     std::scoped_lock session_lock(session->nvmap_mutex);
     if (!session->is_active.load(std::memory_order_acquire)) return NvResult::InvalidState;
-    u32 id{next_handle_id.fetch_add(HandleIdIncrement, std::memory_order_relaxed)};
+    uint32_t id{next_handle_id.fetch_add(HandleIdIncrement, std::memory_order_relaxed)};
     auto handle_description{std::make_shared<Handle>(size, id)};
     handle_description->guest_refs.emplace(session.get(), 1);
     AddHandle(handle_description);
@@ -232,7 +232,7 @@ std::shared_ptr<NvMap::Handle> NvMap::GetHandle(Handle::Id handle)
     return itr != handles.end() ? itr->second : nullptr;
 }
 
-DAddr NvMap::GetHandleAddress(Handle::Id handle)
+uint64_t NvMap::GetHandleAddress(Handle::Id handle)
 {
     const auto description = GetHandle(handle);
     if (!description) return 0;
@@ -240,7 +240,7 @@ DAddr NvMap::GetHandleAddress(Handle::Id handle)
     return description->d_address;
 }
 
-DAddr NvMap::PinHandle(NvMap::Handle::Id handle, bool low_area_pin)
+uint64_t NvMap::PinHandle(NvMap::Handle::Id handle, bool low_area_pin)
 {
     auto handle_description{GetHandle(handle)};
     if (!handle_description) [[unlikely]]
@@ -256,8 +256,8 @@ DAddr NvMap::PinHandle(NvMap::Handle::Id handle, bool low_area_pin)
     const auto map_low_area = [&] {
         if (handle_description->pin_virt_address == 0)
         {
-            u32 address = video.Host1xAllocatorAllocate(static_cast<u32>(handle_description->aligned_size));
-            video.Host1xGMMUMap(static_cast<GPUVAddr>(address), handle_description->d_address, handle_description->aligned_size);
+            uint32_t address = video.Host1xAllocatorAllocate(static_cast<uint32_t>(handle_description->aligned_size));
+            video.Host1xGMMUMap(static_cast<uint64_t>(address), handle_description->d_address, handle_description->aligned_size);
             handle_description->pin_virt_address = address;
         }
     };
@@ -278,7 +278,7 @@ DAddr NvMap::PinHandle(NvMap::Handle::Id handle, bool low_area_pin)
                 {
                     map_low_area();
                     handle_description->pins++;
-                    return static_cast<DAddr>(handle_description->pin_virt_address);
+                    return static_cast<uint64_t>(handle_description->pin_virt_address);
                 }
                 handle_description->pins++;
                 return handle_description->d_address;
@@ -287,10 +287,10 @@ DAddr NvMap::PinHandle(NvMap::Handle::Id handle, bool low_area_pin)
 
         using namespace std::placeholders;
         // If not then allocate some space and map it
-        DAddr address{};
+        uint64_t address{};
         const auto& session = handle_description->owner_session;
         ASSERT(session != nullptr);
-        const VAddr vaddress = handle_description->address;
+        const uint64_t vaddress = handle_description->address;
         const size_t map_size = handle_description->aligned_size;
         if (session->has_preallocated_area && session->mapper->IsInBounds(vaddress, map_size))
         {
@@ -352,7 +352,7 @@ DAddr NvMap::PinHandle(NvMap::Handle::Id handle, bool low_area_pin)
     handle_description->pins++;
     if (low_area_pin)
     {
-        return static_cast<DAddr>(handle_description->pin_virt_address);
+        return static_cast<uint64_t>(handle_description->pin_virt_address);
     }
     return handle_description->d_address;
 }

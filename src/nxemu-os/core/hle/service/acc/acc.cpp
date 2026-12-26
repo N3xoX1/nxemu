@@ -18,7 +18,7 @@
 #include "core/hle/service/cmif_serialization.h"
 #include "core/hle/service/glue/glue_manager.h"
 #include "core/hle/service/server_manager.h"
-#include "yuzu_common/common_types.h"
+#include <cstdint>
 #include "yuzu_common/fs/file.h"
 #include "yuzu_common/fs/path_util.h"
 #include "yuzu_common/logging/log.h"
@@ -43,12 +43,12 @@ static std::filesystem::path GetImagePath(const Common::UUID & uuid)
 
 static void JPGToMemory(void * context, void * data, int len)
 {
-    std::vector<u8> * jpg_image = static_cast<std::vector<u8> *>(context);
+    std::vector<uint8_t> * jpg_image = static_cast<std::vector<uint8_t> *>(context);
     unsigned char * jpg = static_cast<unsigned char *>(data);
     jpg_image->insert(jpg_image->end(), jpg, jpg + len);
 }
 
-static void SanitizeJPEGImageSize(std::vector<u8> & image)
+static void SanitizeJPEGImageSize(std::vector<uint8_t> & image)
 {
     constexpr std::size_t max_jpeg_image_size = 0x20000;
     constexpr int profile_dimensions = 256;
@@ -62,7 +62,7 @@ static void SanitizeJPEGImageSize(std::vector<u8> & image)
     if (original_width != profile_dimensions || original_height != profile_dimensions)
     {
         // Use vector instead of array to avoid overflowing the stack
-        std::vector<u8> out_image(profile_dimensions * profile_dimensions * STBI_rgb);
+        std::vector<uint8_t> out_image(profile_dimensions * profile_dimensions * STBI_rgb);
         stbir_resize_uint8_srgb(plain_image, original_width, original_height, 0, out_image.data(),
                                 profile_dimensions, profile_dimensions, 0, STBI_rgb, 0,
                                 STBIR_FILTER_BOX);
@@ -136,9 +136,9 @@ private:
 
         IPC::ResponseBuilder rb{ctx, 6};
         rb.Push(ResultSuccess);
-        rb.Push<u32>(0); // NetworkServiceLicenseKind::NoSubscription
-        rb.Push<u32>(0);
-        rb.Push<s64>(0); // expiration time
+        rb.Push<uint32_t>(0); // NetworkServiceLicenseKind::NoSubscription
+        rb.Push<uint32_t>(0);
+        rb.Push<int64_t>(0); // expiration time
     }
 
     // NXEmu has no Nintendo Account: system applets (web browser) must see the network
@@ -149,7 +149,7 @@ private:
         R_THROW(ResultNetworkServiceAccountUnavailable);
     }
 
-    Result GetAccountId(Out<u64> out_account_id)
+    Result GetAccountId(Out<uint64_t> out_account_id)
     {
         LOG_WARNING(Service_ACC, "(STUBBED) called");
         *out_account_id = account_id.Hash();
@@ -437,11 +437,11 @@ protected:
             LOG_WARNING(Service_ACC,
                         "Failed to load user provided image! Falling back to built-in backup...");
             ctx.WriteBuffer(Core::Constants::ACCOUNT_BACKUP_JPEG);
-            rb.Push(static_cast<u32>(Core::Constants::ACCOUNT_BACKUP_JPEG.size()));
+            rb.Push(static_cast<uint32_t>(Core::Constants::ACCOUNT_BACKUP_JPEG.size()));
             return;
         }
 
-        std::vector<u8> buffer(image.GetSize());
+        std::vector<uint8_t> buffer(image.GetSize());
 
         if (image.Read(buffer) != buffer.size())
         {
@@ -451,7 +451,7 @@ protected:
         SanitizeJPEGImageSize(buffer);
 
         ctx.WriteBuffer(buffer);
-        rb.Push(static_cast<u32>(buffer.size()));
+        rb.Push(static_cast<uint32_t>(buffer.size()));
     }
 
     void GetImageSize(HLERequestContext & ctx)
@@ -467,11 +467,11 @@ protected:
         {
             LOG_WARNING(Service_ACC,
                         "Failed to load user provided image! Falling back to built-in backup...");
-            rb.Push(static_cast<u32>(Core::Constants::ACCOUNT_BACKUP_JPEG.size()));
+            rb.Push(static_cast<uint32_t>(Core::Constants::ACCOUNT_BACKUP_JPEG.size()));
             return;
         }
 
-        std::vector<u8> buffer(image.GetSize());
+        std::vector<uint8_t> buffer(image.GetSize());
 
         if (image.Read(buffer) != buffer.size())
         {
@@ -479,7 +479,7 @@ protected:
         }
 
         SanitizeJPEGImageSize(buffer);
-        rb.Push(static_cast<u32>(buffer.size()));
+        rb.Push(static_cast<uint32_t>(buffer.size()));
     }
 
     void Store(HLERequestContext & ctx)
@@ -688,7 +688,7 @@ private:
 
         IPC::ResponseBuilder rb{ctx, 4};
         rb.Push(ResultSuccess);
-        rb.PushRaw<u64>(profile_manager->GetLastOpenedUser().Hash());
+        rb.PushRaw<uint64_t>(profile_manager->GetLastOpenedUser().Hash());
     }
 
     void EnsureIdTokenCacheAsync(HLERequestContext & ctx)
@@ -711,18 +711,18 @@ private:
     {
         LOG_WARNING(Service_ACC, "(STUBBED) called");
 
-        std::vector<u8> nas_user_base_for_application(0x68);
+        std::vector<uint8_t> nas_user_base_for_application(0x68);
         ctx.WriteBuffer(nas_user_base_for_application, 0);
 
         if (ctx.CanWriteBuffer(1))
         {
-            std::vector<u8> unknown_out_buffer(ctx.GetWriteBufferSize(1));
+            std::vector<uint8_t> unknown_out_buffer(ctx.GetWriteBufferSize(1));
             ctx.WriteBuffer(unknown_out_buffer, 1);
         }
 
         IPC::ResponseBuilder rb{ctx, 4};
         rb.Push(ResultSuccess);
-        rb.PushRaw<u64>(profile_manager->GetLastOpenedUser().Hash());
+        rb.PushRaw<uint64_t>(profile_manager->GetLastOpenedUser().Hash());
     }
 
     void StoreOpenContext(HLERequestContext & ctx)
@@ -840,7 +840,7 @@ void Module::Interface::GetUserCount(HLERequestContext & ctx)
     LOG_DEBUG(Service_ACC, "called");
     IPC::ResponseBuilder rb{ctx, 3};
     rb.Push(ResultSuccess);
-    rb.Push<u32>(static_cast<u32>(profile_manager->GetUserCount()));
+    rb.Push<uint32_t>(static_cast<uint32_t>(profile_manager->GetUserCount()));
 }
 
 void Module::Interface::GetUserExistence(HLERequestContext & ctx)
@@ -1074,7 +1074,7 @@ void Module::Interface::StoreSaveDataThumbnailApplication(HLERequestContext & ct
     // TODO(ogniK): Check if application ID is zero on acc initialize. As we don't have a reliable
     // way of confirming things like the TID, we're going to assume a non zero value for the time
     // being.
-    constexpr u64 tid{1};
+    constexpr uint64_t tid{1};
     StoreSaveDataThumbnail(ctx, uuid, tid);
 }
 
@@ -1101,7 +1101,7 @@ void Module::Interface::StoreSaveDataThumbnailSystem(HLERequestContext & ctx)
 }
 
 void Module::Interface::StoreSaveDataThumbnail(HLERequestContext & ctx, const Common::UUID & uuid,
-                                               const u64 tid)
+                                               const uint64_t tid)
 {
     IPC::ResponseBuilder rb{ctx, 2};
 
@@ -1133,7 +1133,7 @@ void Module::Interface::StoreSaveDataThumbnail(HLERequestContext & ctx, const Co
 void Module::Interface::TrySelectUserWithoutInteraction(HLERequestContext & ctx)
 {
     LOG_DEBUG(Service_ACC, "called");
-    // A u8 is passed into this function which we can safely ignore. It's to determine if we have
+    // A uint8_t is passed into this function which we can safely ignore. It's to determine if we have
     // access to use the network or not by the looks of it
     IPC::ResponseBuilder rb{ctx, 6};
     if (profile_manager->GetUserCount() != 1)

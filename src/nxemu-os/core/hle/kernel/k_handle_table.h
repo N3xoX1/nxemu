@@ -8,7 +8,7 @@
 
 #include "common/asserts.h"
 #include "common/bit_field.h"
-#include "yuzu_common/common_types.h"
+#include <cstdint>
 #include "core/hle/kernel/k_auto_object.h"
 #include "core/hle/kernel/k_spin_lock.h"
 #include "core/hle/kernel/k_thread.h"
@@ -31,9 +31,9 @@ public:
 public:
     explicit KHandleTable(KernelCore& kernel) : m_kernel(kernel) {}
 
-    Result Initialize(s32 size) {
+    Result Initialize(int32_t size) {
         // Check that the table size is valid.
-        R_UNLESS(size <= static_cast<s32>(MaxTableSize), ResultOutOfMemory);
+        R_UNLESS(size <= static_cast<int32_t>(MaxTableSize), ResultOutOfMemory);
 
         // Lock.
         KScopedDisableDispatch dd{m_kernel};
@@ -41,15 +41,15 @@ public:
 
         // Initialize all fields.
         m_max_count = 0;
-        m_table_size = static_cast<s16>((size <= 0) ? MaxTableSize : size);
+        m_table_size = static_cast<int16_t>((size <= 0) ? MaxTableSize : size);
         m_next_linear_id = MinLinearId;
         m_count = 0;
         m_free_head_index = -1;
 
         // Free all entries.
-        for (s32 i = 0; i < static_cast<s32>(m_table_size); ++i) {
+        for (int32_t i = 0; i < static_cast<int32_t>(m_table_size); ++i) {
             m_objects[i] = nullptr;
-            m_entry_infos[i].next_free_index = static_cast<s16>(i - 1);
+            m_entry_infos[i].next_free_index = static_cast<int16_t>(i - 1);
             m_free_head_index = i;
         }
 
@@ -173,7 +173,7 @@ public:
     }
 
 private:
-    s32 AllocateEntry() {
+    int32_t AllocateEntry() {
         ASSERT(m_count < m_table_size);
 
         const auto index = m_free_head_index;
@@ -185,19 +185,19 @@ private:
         return index;
     }
 
-    void FreeEntry(s32 index) {
+    void FreeEntry(int32_t index) {
         ASSERT(m_count > 0);
 
         m_objects[index] = nullptr;
-        m_entry_infos[index].next_free_index = static_cast<s16>(m_free_head_index);
+        m_entry_infos[index].next_free_index = static_cast<int16_t>(m_free_head_index);
 
         m_free_head_index = index;
 
         --m_count;
     }
 
-    u16 AllocateLinearId() {
-        const u16 id = m_next_linear_id++;
+    uint16_t AllocateLinearId() {
+        const uint16_t id = m_next_linear_id++;
         if (m_next_linear_id > MaxLinearId) {
             m_next_linear_id = MinLinearId;
         }
@@ -257,7 +257,7 @@ private:
 
         // Ensure entry has an object.
         if (KAutoObject* obj = m_objects[index]; obj != nullptr) {
-            *out_handle = EncodeHandle(static_cast<u16>(index), m_entry_infos[index].GetLinearId());
+            *out_handle = EncodeHandle(static_cast<uint16_t>(index), m_entry_infos[index].GetLinearId());
             return obj;
         } else {
             return nullptr;
@@ -267,15 +267,15 @@ private:
 private:
     union HandlePack {
         constexpr HandlePack() = default;
-        constexpr HandlePack(Handle handle) : raw{static_cast<u32>(handle)} {}
+        constexpr HandlePack(Handle handle) : raw{static_cast<uint32_t>(handle)} {}
 
-        u32 raw{};
-        BitField<0, 15, u32> index;
-        BitField<15, 15, u32> linear_id;
-        BitField<30, 2, u32> reserved;
+        uint32_t raw{};
+        BitField<0, 15, uint32_t> index;
+        BitField<15, 15, uint32_t> linear_id;
+        BitField<30, 2, uint32_t> reserved;
     };
 
-    static constexpr Handle EncodeHandle(u16 index, u16 linear_id) {
+    static constexpr Handle EncodeHandle(uint16_t index, uint16_t linear_id) {
         HandlePack handle{};
         handle.index.Assign(index);
         handle.linear_id.Assign(linear_id);
@@ -284,17 +284,17 @@ private:
     }
 
 private:
-    static constexpr u16 MinLinearId = 1;
-    static constexpr u16 MaxLinearId = 0x7FFF;
+    static constexpr uint16_t MinLinearId = 1;
+    static constexpr uint16_t MaxLinearId = 0x7FFF;
 
     union EntryInfo {
-        u16 linear_id;
-        s16 next_free_index;
+        uint16_t linear_id;
+        int16_t next_free_index;
 
-        constexpr u16 GetLinearId() const {
+        constexpr uint16_t GetLinearId() const {
             return linear_id;
         }
-        constexpr s32 GetNextFreeIndex() const {
+        constexpr int32_t GetNextFreeIndex() const {
             return next_free_index;
         }
     };
@@ -304,11 +304,11 @@ private:
     std::array<EntryInfo, MaxTableSize> m_entry_infos{};
     std::array<KAutoObject*, MaxTableSize> m_objects{};
     mutable KSpinLock m_lock;
-    s32 m_free_head_index{};
-    u16 m_table_size{};
-    u16 m_max_count{};
-    u16 m_next_linear_id{};
-    u16 m_count{};
+    int32_t m_free_head_index{};
+    uint16_t m_table_size{};
+    uint16_t m_max_count{};
+    uint16_t m_next_linear_id{};
+    uint16_t m_count{};
 };
 
 } // namespace Kernel

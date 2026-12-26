@@ -18,15 +18,15 @@ struct RecordingVersions {
     std::vector<RecordingVersion> entries;
     size_t unavailable{};
 };
-inline std::string ProfileTitleId(u64 title) {
+inline std::string ProfileTitleId(uint64_t title) {
     std::string id=ProfileFilename(title);id.resize(id.size()-9);
     return id;
 }
-inline std::string ReadableProfileFilename(std::string_view game,const JsonValue& provenance,u64 title) {
+inline std::string ReadableProfileFilename(std::string_view game,const JsonValue& provenance,uint64_t title) {
     return FilenamePart(std::string(game))+" - "+FilenamePart(ShortVersionLabel(provenance))+" ["+ProfileTitleId(title)+"].nxshader";
 }
 // "Game - Update 3.0.3 + Update 4.0.1 [id].nxshader"; ranges for longer lists.
-inline std::string CombinedProfileFilename(std::string_view game,const std::vector<const RecordingVersion*>& versions,u64 title) {
+inline std::string CombinedProfileFilename(std::string_view game,const std::vector<const RecordingVersion*>& versions,uint64_t title) {
     if(versions.size()==1)return versions.front()->filename;
     std::string list;
     if(versions.size()<=3) {
@@ -34,17 +34,17 @@ inline std::string CombinedProfileFilename(std::string_view game,const std::vect
     } else list=versions.front()->short_label+" to "+versions.back()->short_label;
     return FilenamePart(std::string(game))+" - "+FilenamePart(list)+" ["+ProfileTitleId(title)+"].nxshader";
 }
-inline std::optional<u64> TakeNumber(std::string_view& text) {
-    u64 value{};size_t digits{};
+inline std::optional<uint64_t> TakeNumber(std::string_view& text) {
+    uint64_t value{};size_t digits{};
     while(!text.empty() && text.front()>='0' && text.front()<='9' && digits<18) {
-        value=value*10+static_cast<u64>(text.front()-'0');text.remove_prefix(1);++digits;
+        value=value*10+static_cast<uint64_t>(text.front()-'0');text.remove_prefix(1);++digits;
     }
-    return digits?std::optional<u64>(value):std::nullopt;
+    return digits?std::optional<uint64_t>(value):std::nullopt;
 }
 // Orders "1.10.0" after "1.9.0".
 inline bool VersionLess(std::string_view a,std::string_view b) {
     while(!a.empty() && !b.empty()) {
-        const std::optional<u64> x=TakeNumber(a),y=TakeNumber(b);
+        const std::optional<uint64_t> x=TakeNumber(a),y=TakeNumber(b);
         if(x && y) { if(*x!=*y)return *x<*y; continue; }
         if(x || y)return bool(x);
         if(a.front()!=b.front())return a.front()<b.front();
@@ -73,7 +73,7 @@ inline unsigned SharedPipelinePercent(const RecordingVersion& a,const RecordingV
 }
 // Enumerate only identified recordings, oldest game version first.
 // Missing/tampered provenance is reported, never guessed from a folder name.
-inline RecordingVersions ListRecordedVersions(const std::filesystem::path& cache,u64 title,
+inline RecordingVersions ListRecordedVersions(const std::filesystem::path& cache,uint64_t title,
                                               std::string_view game) {
     RecordingVersions result;
     std::error_code error;

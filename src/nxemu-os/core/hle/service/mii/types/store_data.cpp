@@ -8,72 +8,72 @@
 
 namespace Service::Mii {
 
-void StoreData::BuildDefault(u32 mii_index) {
+void StoreData::BuildDefault(uint32_t mii_index) {
     const auto& default_mii = RawData::DefaultMii[mii_index];
     core_data.SetDefault();
 
     core_data.SetFacelineType(static_cast<FacelineType>(default_mii.face_type));
     core_data.SetFacelineColor(
-        RawData::GetFacelineColorFromVer3(static_cast<u8>(default_mii.face_color)));
+        RawData::GetFacelineColorFromVer3(static_cast<uint8_t>(default_mii.face_color)));
     core_data.SetFacelineWrinkle(static_cast<FacelineWrinkle>(default_mii.face_wrinkle));
     core_data.SetFacelineMake(static_cast<FacelineMake>(default_mii.face_makeup));
 
     core_data.SetHairType(static_cast<HairType>(default_mii.hair_type));
-    core_data.SetHairColor(RawData::GetHairColorFromVer3(static_cast<u8>(default_mii.hair_color)));
+    core_data.SetHairColor(RawData::GetHairColorFromVer3(static_cast<uint8_t>(default_mii.hair_color)));
     core_data.SetHairFlip(static_cast<HairFlip>(default_mii.hair_flip));
     core_data.SetEyeType(static_cast<EyeType>(default_mii.eye_type));
-    core_data.SetEyeColor(RawData::GetEyeColorFromVer3(static_cast<u8>(default_mii.eye_color)));
-    core_data.SetEyeScale(static_cast<u8>(default_mii.eye_scale));
-    core_data.SetEyeAspect(static_cast<u8>(default_mii.eye_aspect));
-    core_data.SetEyeRotate(static_cast<u8>(default_mii.eye_rotate));
-    core_data.SetEyeX(static_cast<u8>(default_mii.eye_x));
-    core_data.SetEyeY(static_cast<u8>(default_mii.eye_y));
+    core_data.SetEyeColor(RawData::GetEyeColorFromVer3(static_cast<uint8_t>(default_mii.eye_color)));
+    core_data.SetEyeScale(static_cast<uint8_t>(default_mii.eye_scale));
+    core_data.SetEyeAspect(static_cast<uint8_t>(default_mii.eye_aspect));
+    core_data.SetEyeRotate(static_cast<uint8_t>(default_mii.eye_rotate));
+    core_data.SetEyeX(static_cast<uint8_t>(default_mii.eye_x));
+    core_data.SetEyeY(static_cast<uint8_t>(default_mii.eye_y));
 
     core_data.SetEyebrowType(static_cast<EyebrowType>(default_mii.eyebrow_type));
     core_data.SetEyebrowColor(
-        RawData::GetHairColorFromVer3(static_cast<u8>(default_mii.eyebrow_color)));
-    core_data.SetEyebrowScale(static_cast<u8>(default_mii.eyebrow_scale));
-    core_data.SetEyebrowAspect(static_cast<u8>(default_mii.eyebrow_aspect));
-    core_data.SetEyebrowRotate(static_cast<u8>(default_mii.eyebrow_rotate));
-    core_data.SetEyebrowX(static_cast<u8>(default_mii.eyebrow_x));
-    core_data.SetEyebrowY(static_cast<u8>(default_mii.eyebrow_y - 3));
+        RawData::GetHairColorFromVer3(static_cast<uint8_t>(default_mii.eyebrow_color)));
+    core_data.SetEyebrowScale(static_cast<uint8_t>(default_mii.eyebrow_scale));
+    core_data.SetEyebrowAspect(static_cast<uint8_t>(default_mii.eyebrow_aspect));
+    core_data.SetEyebrowRotate(static_cast<uint8_t>(default_mii.eyebrow_rotate));
+    core_data.SetEyebrowX(static_cast<uint8_t>(default_mii.eyebrow_x));
+    core_data.SetEyebrowY(static_cast<uint8_t>(default_mii.eyebrow_y - 3));
 
     core_data.SetNoseType(static_cast<NoseType>(default_mii.nose_type));
-    core_data.SetNoseScale(static_cast<u8>(default_mii.nose_scale));
-    core_data.SetNoseY(static_cast<u8>(default_mii.nose_y));
+    core_data.SetNoseScale(static_cast<uint8_t>(default_mii.nose_scale));
+    core_data.SetNoseY(static_cast<uint8_t>(default_mii.nose_y));
 
     core_data.SetMouthType(static_cast<MouthType>(default_mii.mouth_type));
     core_data.SetMouthColor(
-        RawData::GetMouthColorFromVer3(static_cast<u8>(default_mii.mouth_color)));
-    core_data.SetMouthScale(static_cast<u8>(default_mii.mouth_scale));
-    core_data.SetMouthAspect(static_cast<u8>(default_mii.mouth_aspect));
-    core_data.SetMouthY(static_cast<u8>(default_mii.mouth_y));
+        RawData::GetMouthColorFromVer3(static_cast<uint8_t>(default_mii.mouth_color)));
+    core_data.SetMouthScale(static_cast<uint8_t>(default_mii.mouth_scale));
+    core_data.SetMouthAspect(static_cast<uint8_t>(default_mii.mouth_aspect));
+    core_data.SetMouthY(static_cast<uint8_t>(default_mii.mouth_y));
 
     core_data.SetMustacheType(static_cast<MustacheType>(default_mii.mustache_type));
     core_data.SetBeardType(static_cast<BeardType>(default_mii.beard_type));
     core_data.SetBeardColor(
-        RawData::GetHairColorFromVer3(static_cast<u8>(default_mii.beard_color)));
-    core_data.SetMustacheScale(static_cast<u8>(default_mii.mustache_scale));
-    core_data.SetMustacheY(static_cast<u8>(default_mii.mustache_y));
+        RawData::GetHairColorFromVer3(static_cast<uint8_t>(default_mii.beard_color)));
+    core_data.SetMustacheScale(static_cast<uint8_t>(default_mii.mustache_scale));
+    core_data.SetMustacheY(static_cast<uint8_t>(default_mii.mustache_y));
 
     core_data.SetGlassType(static_cast<GlassType>(default_mii.glasses_type));
     core_data.SetGlassColor(
-        RawData::GetGlassColorFromVer3(static_cast<u8>(default_mii.glasses_color)));
-    core_data.SetGlassScale(static_cast<u8>(default_mii.glasses_scale));
-    core_data.SetGlassY(static_cast<u8>(default_mii.glasses_y));
+        RawData::GetGlassColorFromVer3(static_cast<uint8_t>(default_mii.glasses_color)));
+    core_data.SetGlassScale(static_cast<uint8_t>(default_mii.glasses_scale));
+    core_data.SetGlassY(static_cast<uint8_t>(default_mii.glasses_y));
 
     core_data.SetMoleType(static_cast<MoleType>(default_mii.mole_type));
-    core_data.SetMoleScale(static_cast<u8>(default_mii.mole_scale));
-    core_data.SetMoleX(static_cast<u8>(default_mii.mole_x));
-    core_data.SetMoleY(static_cast<u8>(default_mii.mole_y));
+    core_data.SetMoleScale(static_cast<uint8_t>(default_mii.mole_scale));
+    core_data.SetMoleX(static_cast<uint8_t>(default_mii.mole_x));
+    core_data.SetMoleY(static_cast<uint8_t>(default_mii.mole_y));
 
-    core_data.SetHeight(static_cast<u8>(default_mii.height));
-    core_data.SetBuild(static_cast<u8>(default_mii.weight));
+    core_data.SetHeight(static_cast<uint8_t>(default_mii.height));
+    core_data.SetBuild(static_cast<uint8_t>(default_mii.weight));
     core_data.SetGender(static_cast<Gender>(default_mii.gender));
     core_data.SetFavoriteColor(static_cast<FavoriteColor>(default_mii.favorite_color));
-    core_data.SetRegionMove(static_cast<u8>(default_mii.region_move));
+    core_data.SetRegionMove(static_cast<uint8_t>(default_mii.region_move));
     core_data.SetFontRegion(static_cast<FontRegion>(default_mii.font_region));
-    core_data.SetType(static_cast<u8>(default_mii.type));
+    core_data.SetType(static_cast<uint8_t>(default_mii.type));
     core_data.SetNickname(default_mii.nickname);
 
     create_id = MiiUtil::MakeCreateId();
@@ -86,66 +86,66 @@ void StoreData::BuildBase(Gender gender) {
 
     core_data.SetFacelineType(static_cast<FacelineType>(default_mii.face_type));
     core_data.SetFacelineColor(
-        RawData::GetFacelineColorFromVer3(static_cast<u8>(default_mii.face_color)));
+        RawData::GetFacelineColorFromVer3(static_cast<uint8_t>(default_mii.face_color)));
     core_data.SetFacelineWrinkle(static_cast<FacelineWrinkle>(default_mii.face_wrinkle));
     core_data.SetFacelineMake(static_cast<FacelineMake>(default_mii.face_makeup));
 
     core_data.SetHairType(static_cast<HairType>(default_mii.hair_type));
-    core_data.SetHairColor(RawData::GetHairColorFromVer3(static_cast<u8>(default_mii.hair_color)));
+    core_data.SetHairColor(RawData::GetHairColorFromVer3(static_cast<uint8_t>(default_mii.hair_color)));
     core_data.SetHairFlip(static_cast<HairFlip>(default_mii.hair_flip));
     core_data.SetEyeType(static_cast<EyeType>(default_mii.eye_type));
-    core_data.SetEyeColor(RawData::GetEyeColorFromVer3(static_cast<u8>(default_mii.eye_color)));
-    core_data.SetEyeScale(static_cast<u8>(default_mii.eye_scale));
-    core_data.SetEyeAspect(static_cast<u8>(default_mii.eye_aspect));
-    core_data.SetEyeRotate(static_cast<u8>(default_mii.eye_rotate));
-    core_data.SetEyeX(static_cast<u8>(default_mii.eye_x));
-    core_data.SetEyeY(static_cast<u8>(default_mii.eye_y));
+    core_data.SetEyeColor(RawData::GetEyeColorFromVer3(static_cast<uint8_t>(default_mii.eye_color)));
+    core_data.SetEyeScale(static_cast<uint8_t>(default_mii.eye_scale));
+    core_data.SetEyeAspect(static_cast<uint8_t>(default_mii.eye_aspect));
+    core_data.SetEyeRotate(static_cast<uint8_t>(default_mii.eye_rotate));
+    core_data.SetEyeX(static_cast<uint8_t>(default_mii.eye_x));
+    core_data.SetEyeY(static_cast<uint8_t>(default_mii.eye_y));
 
     core_data.SetEyebrowType(static_cast<EyebrowType>(default_mii.eyebrow_type));
     core_data.SetEyebrowColor(
-        RawData::GetHairColorFromVer3(static_cast<u8>(default_mii.eyebrow_color)));
-    core_data.SetEyebrowScale(static_cast<u8>(default_mii.eyebrow_scale));
-    core_data.SetEyebrowAspect(static_cast<u8>(default_mii.eyebrow_aspect));
-    core_data.SetEyebrowRotate(static_cast<u8>(default_mii.eyebrow_rotate));
-    core_data.SetEyebrowX(static_cast<u8>(default_mii.eyebrow_x));
-    core_data.SetEyebrowY(static_cast<u8>(default_mii.eyebrow_y - 3));
+        RawData::GetHairColorFromVer3(static_cast<uint8_t>(default_mii.eyebrow_color)));
+    core_data.SetEyebrowScale(static_cast<uint8_t>(default_mii.eyebrow_scale));
+    core_data.SetEyebrowAspect(static_cast<uint8_t>(default_mii.eyebrow_aspect));
+    core_data.SetEyebrowRotate(static_cast<uint8_t>(default_mii.eyebrow_rotate));
+    core_data.SetEyebrowX(static_cast<uint8_t>(default_mii.eyebrow_x));
+    core_data.SetEyebrowY(static_cast<uint8_t>(default_mii.eyebrow_y - 3));
 
     core_data.SetNoseType(static_cast<NoseType>(default_mii.nose_type));
-    core_data.SetNoseScale(static_cast<u8>(default_mii.nose_scale));
-    core_data.SetNoseY(static_cast<u8>(default_mii.nose_y));
+    core_data.SetNoseScale(static_cast<uint8_t>(default_mii.nose_scale));
+    core_data.SetNoseY(static_cast<uint8_t>(default_mii.nose_y));
 
     core_data.SetMouthType(static_cast<MouthType>(default_mii.mouth_type));
     core_data.SetMouthColor(
-        RawData::GetMouthColorFromVer3(static_cast<u8>(default_mii.mouth_color)));
-    core_data.SetMouthScale(static_cast<u8>(default_mii.mouth_scale));
-    core_data.SetMouthAspect(static_cast<u8>(default_mii.mouth_aspect));
-    core_data.SetMouthY(static_cast<u8>(default_mii.mouth_y));
+        RawData::GetMouthColorFromVer3(static_cast<uint8_t>(default_mii.mouth_color)));
+    core_data.SetMouthScale(static_cast<uint8_t>(default_mii.mouth_scale));
+    core_data.SetMouthAspect(static_cast<uint8_t>(default_mii.mouth_aspect));
+    core_data.SetMouthY(static_cast<uint8_t>(default_mii.mouth_y));
 
     core_data.SetMustacheType(static_cast<MustacheType>(default_mii.mustache_type));
     core_data.SetBeardType(static_cast<BeardType>(default_mii.beard_type));
     core_data.SetBeardColor(
-        RawData::GetHairColorFromVer3(static_cast<u8>(default_mii.beard_color)));
-    core_data.SetMustacheScale(static_cast<u8>(default_mii.mustache_scale));
-    core_data.SetMustacheY(static_cast<u8>(default_mii.mustache_y));
+        RawData::GetHairColorFromVer3(static_cast<uint8_t>(default_mii.beard_color)));
+    core_data.SetMustacheScale(static_cast<uint8_t>(default_mii.mustache_scale));
+    core_data.SetMustacheY(static_cast<uint8_t>(default_mii.mustache_y));
 
     core_data.SetGlassType(static_cast<GlassType>(default_mii.glasses_type));
     core_data.SetGlassColor(
-        RawData::GetGlassColorFromVer3(static_cast<u8>(default_mii.glasses_color)));
-    core_data.SetGlassScale(static_cast<u8>(default_mii.glasses_scale));
-    core_data.SetGlassY(static_cast<u8>(default_mii.glasses_y));
+        RawData::GetGlassColorFromVer3(static_cast<uint8_t>(default_mii.glasses_color)));
+    core_data.SetGlassScale(static_cast<uint8_t>(default_mii.glasses_scale));
+    core_data.SetGlassY(static_cast<uint8_t>(default_mii.glasses_y));
 
     core_data.SetMoleType(static_cast<MoleType>(default_mii.mole_type));
-    core_data.SetMoleScale(static_cast<u8>(default_mii.mole_scale));
-    core_data.SetMoleX(static_cast<u8>(default_mii.mole_x));
-    core_data.SetMoleY(static_cast<u8>(default_mii.mole_y));
+    core_data.SetMoleScale(static_cast<uint8_t>(default_mii.mole_scale));
+    core_data.SetMoleX(static_cast<uint8_t>(default_mii.mole_x));
+    core_data.SetMoleY(static_cast<uint8_t>(default_mii.mole_y));
 
-    core_data.SetHeight(static_cast<u8>(default_mii.height));
-    core_data.SetBuild(static_cast<u8>(default_mii.weight));
+    core_data.SetHeight(static_cast<uint8_t>(default_mii.height));
+    core_data.SetBuild(static_cast<uint8_t>(default_mii.weight));
     core_data.SetGender(static_cast<Gender>(default_mii.gender));
     core_data.SetFavoriteColor(static_cast<FavoriteColor>(default_mii.favorite_color));
-    core_data.SetRegionMove(static_cast<u8>(default_mii.region_move));
+    core_data.SetRegionMove(static_cast<uint8_t>(default_mii.region_move));
     core_data.SetFontRegion(static_cast<FontRegion>(default_mii.font_region));
-    core_data.SetType(static_cast<u8>(default_mii.type));
+    core_data.SetType(static_cast<uint8_t>(default_mii.type));
     core_data.SetNickname(default_mii.nickname);
 
     create_id = MiiUtil::MakeCreateId();
@@ -205,19 +205,19 @@ void StoreData::SetGender(Gender value) {
     core_data.SetGender(value);
 }
 
-void StoreData::SetHeight(u8 value) {
+void StoreData::SetHeight(uint8_t value) {
     core_data.SetHeight(value);
 }
 
-void StoreData::SetBuild(u8 value) {
+void StoreData::SetBuild(uint8_t value) {
     core_data.SetBuild(value);
 }
 
-void StoreData::SetType(u8 value) {
+void StoreData::SetType(uint8_t value) {
     core_data.SetType(value);
 }
 
-void StoreData::SetRegionMove(u8 value) {
+void StoreData::SetRegionMove(uint8_t value) {
     core_data.SetRegionMove(value);
 }
 
@@ -257,23 +257,23 @@ void StoreData::SetEyeColor(CommonColor value) {
     core_data.SetEyeColor(value);
 }
 
-void StoreData::SetEyeScale(u8 value) {
+void StoreData::SetEyeScale(uint8_t value) {
     core_data.SetEyeScale(value);
 }
 
-void StoreData::SetEyeAspect(u8 value) {
+void StoreData::SetEyeAspect(uint8_t value) {
     core_data.SetEyeAspect(value);
 }
 
-void StoreData::SetEyeRotate(u8 value) {
+void StoreData::SetEyeRotate(uint8_t value) {
     core_data.SetEyeRotate(value);
 }
 
-void StoreData::SetEyeX(u8 value) {
+void StoreData::SetEyeX(uint8_t value) {
     core_data.SetEyeX(value);
 }
 
-void StoreData::SetEyeY(u8 value) {
+void StoreData::SetEyeY(uint8_t value) {
     core_data.SetEyeY(value);
 }
 
@@ -285,23 +285,23 @@ void StoreData::SetEyebrowColor(CommonColor value) {
     core_data.SetEyebrowColor(value);
 }
 
-void StoreData::SetEyebrowScale(u8 value) {
+void StoreData::SetEyebrowScale(uint8_t value) {
     core_data.SetEyebrowScale(value);
 }
 
-void StoreData::SetEyebrowAspect(u8 value) {
+void StoreData::SetEyebrowAspect(uint8_t value) {
     core_data.SetEyebrowAspect(value);
 }
 
-void StoreData::SetEyebrowRotate(u8 value) {
+void StoreData::SetEyebrowRotate(uint8_t value) {
     core_data.SetEyebrowRotate(value);
 }
 
-void StoreData::SetEyebrowX(u8 value) {
+void StoreData::SetEyebrowX(uint8_t value) {
     core_data.SetEyebrowX(value);
 }
 
-void StoreData::SetEyebrowY(u8 value) {
+void StoreData::SetEyebrowY(uint8_t value) {
     core_data.SetEyebrowY(value);
 }
 
@@ -309,11 +309,11 @@ void StoreData::SetNoseType(NoseType value) {
     core_data.SetNoseType(value);
 }
 
-void StoreData::SetNoseScale(u8 value) {
+void StoreData::SetNoseScale(uint8_t value) {
     core_data.SetNoseScale(value);
 }
 
-void StoreData::SetNoseY(u8 value) {
+void StoreData::SetNoseY(uint8_t value) {
     core_data.SetNoseY(value);
 }
 
@@ -325,15 +325,15 @@ void StoreData::SetMouthColor(CommonColor value) {
     core_data.SetMouthColor(value);
 }
 
-void StoreData::SetMouthScale(u8 value) {
+void StoreData::SetMouthScale(uint8_t value) {
     core_data.SetMouthScale(value);
 }
 
-void StoreData::SetMouthAspect(u8 value) {
+void StoreData::SetMouthAspect(uint8_t value) {
     core_data.SetMouthAspect(value);
 }
 
-void StoreData::SetMouthY(u8 value) {
+void StoreData::SetMouthY(uint8_t value) {
     core_data.SetMouthY(value);
 }
 
@@ -349,11 +349,11 @@ void StoreData::SetMustacheType(MustacheType value) {
     core_data.SetMustacheType(value);
 }
 
-void StoreData::SetMustacheScale(u8 value) {
+void StoreData::SetMustacheScale(uint8_t value) {
     core_data.SetMustacheScale(value);
 }
 
-void StoreData::SetMustacheY(u8 value) {
+void StoreData::SetMustacheY(uint8_t value) {
     core_data.SetMustacheY(value);
 }
 
@@ -365,11 +365,11 @@ void StoreData::SetGlassColor(CommonColor value) {
     core_data.SetGlassColor(value);
 }
 
-void StoreData::SetGlassScale(u8 value) {
+void StoreData::SetGlassScale(uint8_t value) {
     core_data.SetGlassScale(value);
 }
 
-void StoreData::SetGlassY(u8 value) {
+void StoreData::SetGlassY(uint8_t value) {
     core_data.SetGlassY(value);
 }
 
@@ -377,15 +377,15 @@ void StoreData::SetMoleType(MoleType value) {
     core_data.SetMoleType(value);
 }
 
-void StoreData::SetMoleScale(u8 value) {
+void StoreData::SetMoleScale(uint8_t value) {
     core_data.SetMoleScale(value);
 }
 
-void StoreData::SetMoleX(u8 value) {
+void StoreData::SetMoleX(uint8_t value) {
     core_data.SetMoleX(value);
 }
 
-void StoreData::SetMoleY(u8 value) {
+void StoreData::SetMoleY(uint8_t value) {
     core_data.SetMoleY(value);
 }
 
@@ -429,19 +429,19 @@ Gender StoreData::GetGender() const {
     return core_data.GetGender();
 }
 
-u8 StoreData::GetHeight() const {
+uint8_t StoreData::GetHeight() const {
     return core_data.GetHeight();
 }
 
-u8 StoreData::GetBuild() const {
+uint8_t StoreData::GetBuild() const {
     return core_data.GetBuild();
 }
 
-u8 StoreData::GetType() const {
+uint8_t StoreData::GetType() const {
     return core_data.GetType();
 }
 
-u8 StoreData::GetRegionMove() const {
+uint8_t StoreData::GetRegionMove() const {
     return core_data.GetRegionMove();
 }
 
@@ -481,23 +481,23 @@ CommonColor StoreData::GetEyeColor() const {
     return core_data.GetEyeColor();
 }
 
-u8 StoreData::GetEyeScale() const {
+uint8_t StoreData::GetEyeScale() const {
     return core_data.GetEyeScale();
 }
 
-u8 StoreData::GetEyeAspect() const {
+uint8_t StoreData::GetEyeAspect() const {
     return core_data.GetEyeAspect();
 }
 
-u8 StoreData::GetEyeRotate() const {
+uint8_t StoreData::GetEyeRotate() const {
     return core_data.GetEyeRotate();
 }
 
-u8 StoreData::GetEyeX() const {
+uint8_t StoreData::GetEyeX() const {
     return core_data.GetEyeX();
 }
 
-u8 StoreData::GetEyeY() const {
+uint8_t StoreData::GetEyeY() const {
     return core_data.GetEyeY();
 }
 
@@ -509,23 +509,23 @@ CommonColor StoreData::GetEyebrowColor() const {
     return core_data.GetEyebrowColor();
 }
 
-u8 StoreData::GetEyebrowScale() const {
+uint8_t StoreData::GetEyebrowScale() const {
     return core_data.GetEyebrowScale();
 }
 
-u8 StoreData::GetEyebrowAspect() const {
+uint8_t StoreData::GetEyebrowAspect() const {
     return core_data.GetEyebrowAspect();
 }
 
-u8 StoreData::GetEyebrowRotate() const {
+uint8_t StoreData::GetEyebrowRotate() const {
     return core_data.GetEyebrowRotate();
 }
 
-u8 StoreData::GetEyebrowX() const {
+uint8_t StoreData::GetEyebrowX() const {
     return core_data.GetEyebrowX();
 }
 
-u8 StoreData::GetEyebrowY() const {
+uint8_t StoreData::GetEyebrowY() const {
     return core_data.GetEyebrowY();
 }
 
@@ -533,11 +533,11 @@ NoseType StoreData::GetNoseType() const {
     return core_data.GetNoseType();
 }
 
-u8 StoreData::GetNoseScale() const {
+uint8_t StoreData::GetNoseScale() const {
     return core_data.GetNoseScale();
 }
 
-u8 StoreData::GetNoseY() const {
+uint8_t StoreData::GetNoseY() const {
     return core_data.GetNoseY();
 }
 
@@ -549,15 +549,15 @@ CommonColor StoreData::GetMouthColor() const {
     return core_data.GetMouthColor();
 }
 
-u8 StoreData::GetMouthScale() const {
+uint8_t StoreData::GetMouthScale() const {
     return core_data.GetMouthScale();
 }
 
-u8 StoreData::GetMouthAspect() const {
+uint8_t StoreData::GetMouthAspect() const {
     return core_data.GetMouthAspect();
 }
 
-u8 StoreData::GetMouthY() const {
+uint8_t StoreData::GetMouthY() const {
     return core_data.GetMouthY();
 }
 
@@ -573,11 +573,11 @@ MustacheType StoreData::GetMustacheType() const {
     return core_data.GetMustacheType();
 }
 
-u8 StoreData::GetMustacheScale() const {
+uint8_t StoreData::GetMustacheScale() const {
     return core_data.GetMustacheScale();
 }
 
-u8 StoreData::GetMustacheY() const {
+uint8_t StoreData::GetMustacheY() const {
     return core_data.GetMustacheY();
 }
 
@@ -589,11 +589,11 @@ CommonColor StoreData::GetGlassColor() const {
     return core_data.GetGlassColor();
 }
 
-u8 StoreData::GetGlassScale() const {
+uint8_t StoreData::GetGlassScale() const {
     return core_data.GetGlassScale();
 }
 
-u8 StoreData::GetGlassY() const {
+uint8_t StoreData::GetGlassY() const {
     return core_data.GetGlassY();
 }
 
@@ -601,15 +601,15 @@ MoleType StoreData::GetMoleType() const {
     return core_data.GetMoleType();
 }
 
-u8 StoreData::GetMoleScale() const {
+uint8_t StoreData::GetMoleScale() const {
     return core_data.GetMoleScale();
 }
 
-u8 StoreData::GetMoleX() const {
+uint8_t StoreData::GetMoleX() const {
     return core_data.GetMoleX();
 }
 
-u8 StoreData::GetMoleY() const {
+uint8_t StoreData::GetMoleY() const {
     return core_data.GetMoleY();
 }
 

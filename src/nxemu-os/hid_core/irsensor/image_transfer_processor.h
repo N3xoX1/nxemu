@@ -41,7 +41,7 @@ public:
     // Transfer memory where the image data will be stored
     void SetTransferMemoryAddress(Common::ProcessAddress t_mem);
 
-    Core::IrSensor::ImageTransferProcessorState GetState(std::span<u8> data) const;
+    Core::IrSensor::ImageTransferProcessorState GetState(std::span<uint8_t> data) const;
 
 private:
     // This is nn::irsensor::ImageTransferProcessorConfig
@@ -57,8 +57,8 @@ private:
         Core::IrSensor::CameraConfig camera_config;
         Core::IrSensor::ImageTransferProcessorFormat origin_format;
         Core::IrSensor::ImageTransferProcessorFormat trimming_format;
-        u16 trimming_start_x;
-        u16 trimming_start_y;
+        uint16_t trimming_start_x;
+        uint16_t trimming_start_y;
         bool is_external_light_filter_enabled;
         INSERT_PADDING_BYTES(3);
     };

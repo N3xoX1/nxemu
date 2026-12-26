@@ -113,7 +113,7 @@ SessionId Container::OpenSession(Kernel::KProcess * process)
 
         Kernel::KProcessAddress cur_addr = heap_start;
         size_t region_size = 0;
-        VAddr region_start = 0;
+        uint64_t region_start = 0;
         while (true)
         {
             Kernel::KMemoryInfo mem_info{};

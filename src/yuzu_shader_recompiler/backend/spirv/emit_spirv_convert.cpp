@@ -169,7 +169,7 @@ Id EmitConvertF16F32(EmitContext& ctx, IR::Inst* inst, Id value) {
     }
     if (const IR::Value arg{inst->Arg(0)}; arg.IsImmediate()) {
         // Constants such as 0.0 are common; skip the extra code when no denormal can appear.
-        const f32 magnitude{std::fabs(arg.F32())};
+        const float magnitude{std::fabs(arg.F32())};
         if (!(magnitude > 0.0f && magnitude < 0x1p-14f)) {
             return result;
         }

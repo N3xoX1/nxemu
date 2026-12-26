@@ -35,8 +35,8 @@ Result QueryPhysicalAddress64From32(Core::System& system, ilp32::PhysicalMemoryI
 
     *out_info = {
         .physical_address = info.physical_address,
-        .virtual_address = static_cast<u32>(info.virtual_address),
-        .size = static_cast<u32>(info.size),
+        .virtual_address = static_cast<uint32_t>(info.virtual_address),
+        .size = static_cast<uint32_t>(info.size),
     };
     R_SUCCEED();
 }

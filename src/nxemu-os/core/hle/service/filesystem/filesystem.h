@@ -8,9 +8,10 @@
 #include <map>
 #include <memory>
 #include <mutex>
+#include <span>
 #include <string>
 #include <nxemu-module-spec/system_loader.h>
-#include <yuzu_common/common_types.h>
+#include <cstdint>
 #include <yuzu_common/fs/filesystem_interfaces.h>
 
 namespace Core
@@ -53,7 +54,7 @@ public:
      * @param size The size of the new file, filled with zeroes
      * @return Result of the operation
      */
-    Result CreateFile(const std::string & path, u64 size) const;
+    Result CreateFile(const std::string & path, uint64_t size) const;
 
     /**
      * Delete a file specified by its path
@@ -134,6 +135,18 @@ public:
 
     Result GetFileTimeStampRaw(VirtualFileTimeStampRaw* out_file_time_stamp_raw,
                                const std::string& path) const;
+
+    /**
+     * Keep the changes made to save data since the last commit. Without effect on other archives
+     * @param others Directories to commit with this one, all or none
+     * @return Result of the operation
+     */
+    Result Commit(std::span<IVirtualDirectory * const> others) const;
+
+    IVirtualDirectory * Backing() const
+    {
+        return backing.Get();
+    }
 
 private:
     IVirtualDirectoryPtr backing;

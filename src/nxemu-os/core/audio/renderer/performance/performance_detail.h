@@ -4,11 +4,11 @@
 #pragma once
 
 #include "core/audio/renderer/performance/performance_entry.h"
-#include "yuzu_common/common_types.h"
+#include <cstdint>
 
 namespace AudioCore::Renderer {
 
-enum class PerformanceDetailType : u8 {
+enum class PerformanceDetailType : uint8_t {
     Invalid,
     Unk1,
     Unk2,
@@ -26,9 +26,9 @@ enum class PerformanceDetailType : u8 {
 };
 
 struct PerformanceDetailVersion1 {
-    /* 0x00 */ u32 node_id;
-    /* 0x04 */ u32 start_time;
-    /* 0x08 */ u32 processed_time;
+    /* 0x00 */ uint32_t node_id;
+    /* 0x04 */ uint32_t start_time;
+    /* 0x08 */ uint32_t processed_time;
     /* 0x0C */ PerformanceDetailType detail_type;
     /* 0x0D */ PerformanceEntryType entry_type;
 };
@@ -36,12 +36,12 @@ static_assert(sizeof(PerformanceDetailVersion1) == 0x10,
               "PerformanceDetailVersion1 has the wrong size!");
 
 struct PerformanceDetailVersion2 {
-    /* 0x00 */ u32 node_id;
-    /* 0x04 */ u32 start_time;
-    /* 0x08 */ u32 processed_time;
+    /* 0x00 */ uint32_t node_id;
+    /* 0x04 */ uint32_t start_time;
+    /* 0x08 */ uint32_t processed_time;
     /* 0x0C */ PerformanceDetailType detail_type;
     /* 0x0D */ PerformanceEntryType entry_type;
-    /* 0x10 */ u32 unk_10;
+    /* 0x10 */ uint32_t unk_10;
     /* 0x14 */ char unk14[0x4];
 };
 static_assert(sizeof(PerformanceDetailVersion2) == 0x18,

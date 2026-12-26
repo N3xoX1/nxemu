@@ -63,7 +63,7 @@ IAlbumAccessorService::IAlbumAccessorService(Core::System& system_,
 IAlbumAccessorService::~IAlbumAccessorService() = default;
 
 Result IAlbumAccessorService::GetAlbumFileList(
-    Out<u64> out_count, AlbumStorage storage,
+    Out<uint64_t> out_count, AlbumStorage storage,
     OutArray<AlbumEntry, BufferAttr_HipcMapAlias> out_entries) {
     LOG_INFO(Service_Capture, "called, storage={}", storage);
 
@@ -88,15 +88,15 @@ Result IAlbumAccessorService::IsAlbumMounted(Out<bool> out_is_mounted, AlbumStor
 }
 
 Result IAlbumAccessorService::Unknown18(
-    Out<u32> out_buffer_size,
-    OutArray<u8, BufferAttr_HipcMapAlias | BufferAttr_HipcMapTransferAllowsNonSecure> out_buffer) {
+    Out<uint32_t> out_buffer_size,
+    OutArray<uint8_t, BufferAttr_HipcMapAlias | BufferAttr_HipcMapTransferAllowsNonSecure> out_buffer) {
     LOG_WARNING(Service_Capture, "(STUBBED) called");
     *out_buffer_size = 0;
     R_SUCCEED();
 }
 
 Result IAlbumAccessorService::GetAlbumFileListEx0(
-    Out<u64> out_entries_size, AlbumStorage storage, u8 flags,
+    Out<uint64_t> out_entries_size, AlbumStorage storage, uint8_t flags,
     OutArray<AlbumEntry, BufferAttr_HipcMapAlias> out_entries) {
     LOG_INFO(Service_Capture, "called, storage={}, flags={}", storage, flags);
 
@@ -114,8 +114,8 @@ Result IAlbumAccessorService::GetAutoSavingStorage(Out<bool> out_is_autosaving) 
 Result IAlbumAccessorService::LoadAlbumScreenShotImageEx1(
     const AlbumFileId& file_id, const ScreenShotDecodeOption& decoder_options,
     OutLargeData<LoadAlbumScreenShotImageOutput, BufferAttr_HipcMapAlias> out_image_output,
-    OutArray<u8, BufferAttr_HipcMapAlias | BufferAttr_HipcMapTransferAllowsNonSecure> out_image,
-    OutArray<u8, BufferAttr_HipcMapAlias> out_buffer) {
+    OutArray<uint8_t, BufferAttr_HipcMapAlias | BufferAttr_HipcMapTransferAllowsNonSecure> out_image,
+    OutArray<uint8_t, BufferAttr_HipcMapAlias> out_buffer) {
     LOG_INFO(Service_Capture, "called, application_id=0x{:0x}, storage={}, type={}, flags={}",
              file_id.application_id, file_id.storage, file_id.type, decoder_options.flags);
 
@@ -127,8 +127,8 @@ Result IAlbumAccessorService::LoadAlbumScreenShotImageEx1(
 Result IAlbumAccessorService::LoadAlbumScreenShotThumbnailImageEx1(
     const AlbumFileId& file_id, const ScreenShotDecodeOption& decoder_options,
     OutLargeData<LoadAlbumScreenShotImageOutput, BufferAttr_HipcMapAlias> out_image_output,
-    OutArray<u8, BufferAttr_HipcMapAlias | BufferAttr_HipcMapTransferAllowsNonSecure> out_image,
-    OutArray<u8, BufferAttr_HipcMapAlias> out_buffer) {
+    OutArray<uint8_t, BufferAttr_HipcMapAlias | BufferAttr_HipcMapTransferAllowsNonSecure> out_image,
+    OutArray<uint8_t, BufferAttr_HipcMapAlias> out_buffer) {
     LOG_INFO(Service_Capture, "called, application_id=0x{:0x}, storage={}, type={}, flags={}",
              file_id.application_id, file_id.storage, file_id.type, decoder_options.flags);
 

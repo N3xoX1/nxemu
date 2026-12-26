@@ -38,7 +38,7 @@ public:
 
 private:
     Scheduler& scheduler;
-    u64 wait_tick = 0;
+    uint64_t wait_tick = 0;
 };
 
 using Fence = std::shared_ptr<InnerFence>;
@@ -49,8 +49,8 @@ using Fence = std::shared_ptr<InnerFence>;
 class NullQueryCache {
 public:
     void BindOcclusionState(const Scheduler* scheduler_,
-                            const std::atomic<u64>* last_occlusion_tick_,
-                            const std::atomic<u32>* pending_occlusion_count_,
+                            const std::atomic<uint64_t>* last_occlusion_tick_,
+                            const std::atomic<uint32_t>* pending_occlusion_count_,
                             std::atomic<bool>* occlusion_needs_fence_) noexcept {
         scheduler = scheduler_;
         last_occlusion_tick = last_occlusion_tick_;
@@ -71,8 +71,8 @@ public:
 
 private:
     const Scheduler* scheduler{};
-    const std::atomic<u64>* last_occlusion_tick{};
-    const std::atomic<u32>* pending_occlusion_count{};
+    const std::atomic<uint64_t>* last_occlusion_tick{};
+    const std::atomic<uint32_t>* pending_occlusion_count{};
     std::atomic<bool>* occlusion_needs_fence{};
 };
 

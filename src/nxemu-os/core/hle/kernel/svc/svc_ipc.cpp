@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 
 #include "common/scope_exit.h"
-#include "yuzu_common/common_types.h"
+#include <cstdint>
 #include "common/scratch_buffer.h"
 #include "core/core.h"
 #include "core/hle/kernel/k_client_session.h"
@@ -54,12 +54,12 @@ Result ReplyAndReceiveImpl(KernelCore& kernel, int32_t* out_index, uintptr_t mes
 
     // Receive a message.
     {
-        const s64 timeout = kernel.HardwareTimer().GetTimeoutDeadlineNs(timeout_ns);
+        const int64_t timeout = kernel.HardwareTimer().GetTimeoutDeadlineNs(timeout_ns);
 
         // Wait for a message.
         while (true) {
             // Wait for an object.
-            s32 index;
+            int32_t index;
             Result result = KSynchronizationObject::Wait(kernel, std::addressof(index), objs,
                                                          num_objects, timeout);
             if (ResultTimedOut == result) {
@@ -220,8 +220,8 @@ Result SendAsyncRequestWithUserBuffer(Core::System& system, Handle* out_event_ha
     R_RETURN(session->SendAsyncRequest(event, message, buffer_size));
 }
 
-Result ReplyAndReceive(Core::System& system, s32* out_index, uint64_t handles, s32 num_handles,
-                       Handle reply_target, s64 timeout_ns) {
+Result ReplyAndReceive(Core::System& system, int32_t* out_index, uint64_t handles, int32_t num_handles,
+                       Handle reply_target, int64_t timeout_ns) {
     R_RETURN(ReplyAndReceiveImpl(system.Kernel(), out_index, 0, 0, 0, handles, num_handles,
                                  reply_target, timeout_ns));
 }

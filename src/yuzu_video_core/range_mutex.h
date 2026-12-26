@@ -7,7 +7,7 @@
 #include <mutex>
 
 #include "common/intrusive_list.h"
-#include "yuzu_common/common_types.h"
+#include <cstdint>
 
 namespace Common {
 
@@ -35,7 +35,7 @@ private:
 
 class ScopedRangeLock : public Common::IntrusiveListBaseNode<ScopedRangeLock> {
 public:
-    explicit ScopedRangeLock(RangeMutex& mutex, u64 address, u64 size)
+    explicit ScopedRangeLock(RangeMutex& mutex, uint64_t address, uint64_t size)
         : m_mutex(mutex), m_address(address), m_size(size) {
         if (m_size > 0) {
             m_mutex.Lock(*this);
@@ -47,18 +47,18 @@ public:
         }
     }
 
-    u64 GetAddress() const {
+    uint64_t GetAddress() const {
         return m_address;
     }
 
-    u64 GetSize() const {
+    uint64_t GetSize() const {
         return m_size;
     }
 
 private:
     RangeMutex& m_mutex;
-    const u64 m_address{};
-    const u64 m_size{};
+    const uint64_t m_address{};
+    const uint64_t m_size{};
 };
 
 inline void RangeMutex::Lock(ScopedRangeLock& l) {

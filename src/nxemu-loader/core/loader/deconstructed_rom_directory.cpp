@@ -16,6 +16,9 @@
 #include "yuzu_common/logging/log.h"
 #include <cstring>
 #include <algorithm>
+#include <array>
+#include <chrono>
+#include <optional>
 #include <cctype>
 #include <string_view>
 #include <vector>
@@ -102,6 +105,52 @@ std::vector<FileSys::VirtualDir> FindSidecarDirectories(const FileSys::VirtualDi
         }
     }
     return dirs;
+}
+
+template <size_t N>
+void LogNvnFunctions(const std::array<const char *, N> & modules, const std::array<std::optional<Loader::NvnFunctionScanner::Result>, N> & results)
+{
+    std::chrono::microseconds elapsed{};
+    const char * not_recognised = nullptr;
+    bool scanned = false;
+    bool found = false;
+    for (size_t i = 0; i < N; i++)
+    {
+        if (!results[i])
+        {
+            continue;
+        }
+        const Loader::NvnFunctionScanner::Result & result = *results[i];
+        scanned = true;
+        elapsed += result.elapsed;
+        if (result.status == Loader::NvnFunctionScanner::Status::NotRecognised)
+        {
+            not_recognised = modules[i];
+        }
+        if (result.status != Loader::NvnFunctionScanner::Status::Found)
+        {
+            continue;
+        }
+        found = true;
+        LOG_INFO(Loader, "NVN {} in {}: {} functions, found in {:.1f} ms", result.version.empty() ? "of unknown version" : result.version,
+                 modules[i], result.functions.size(), static_cast<double>(result.elapsed.count()) / 1000.0);
+        for (const Loader::NvnFunctionScanner::Function & function : result.functions)
+        {
+            LOG_DEBUG(Loader, "{}+{:08x} {}", modules[i], function.image_offset, function.name);
+        }
+    }
+    if (scanned && !found)
+    {
+        const double milliseconds = static_cast<double>(elapsed.count()) / 1000.0;
+        if (not_recognised != nullptr)
+        {
+            LOG_INFO(Loader, "NVN in {} is not a version whose functions can be found ({:.1f} ms)", not_recognised, milliseconds);
+        }
+        else
+        {
+            LOG_INFO(Loader, "No NVN in the modules of this program ({:.1f} ms)", milliseconds);
+        }
+    }
 }
 
 } // namespace
@@ -312,6 +361,7 @@ AppLoader_DeconstructedRomDirectory::LoadResult AppLoader_DeconstructedRomDirect
     const FileSys::PatchManager pm{metadata.GetTitleID(), loader.GetFileSystemController(), loader.GetContentProvider()};
     const bool is_64bit_program = metadata.Is64BitProgram();
     std::array<std::optional<HleZstdPatcher::Plan>, std::size(static_modules)> zstd_plans;
+    std::array<std::optional<NvnFunctionScanner::Result>, std::size(static_modules)> nvn_functions;
 
     // Use the NSO module loader to figure out the code layout
     for (size_t i = 0; i < static_modules.size(); i++)
@@ -329,7 +379,7 @@ AppLoader_DeconstructedRomDirectory::LoadResult AppLoader_DeconstructedRomDirect
 
         const bool should_pass_arguments = std::strcmp(module, "rtld") == 0;
         const int32_t patch_index = patch_ctx ? patch_ctx->GetLastIndex() : -1;
-        const std::optional<VAddr> tentative_next_load_addr = AppLoader_NSO::LoadModule(loader, systemModules, *module_file, code_size, should_pass_arguments, false, pm, patch_ctx.Get(), patch_index, is_application, is_64bit_program, &zstd_plans[i]);
+        const std::optional<VAddr> tentative_next_load_addr = AppLoader_NSO::LoadModule(loader, systemModules, *module_file, code_size, should_pass_arguments, false, pm, patch_ctx.Get(), patch_index, is_application, is_64bit_program, &zstd_plans[i], &nvn_functions[i]);
         if (!tentative_next_load_addr)
         {
             return {LoaderResultStatus::ErrorLoadingNSO, {}};
@@ -341,6 +391,8 @@ AppLoader_DeconstructedRomDirectory::LoadResult AppLoader_DeconstructedRomDirect
         }
         code_size = *tentative_next_load_addr;
     }
+
+    LogNvnFunctions(static_modules, nvn_functions);
 
     // Add patch size to the total module size
     code_size += patch_ctx ? patch_ctx->GetTotalPatchSize() : 0;
@@ -374,7 +426,7 @@ AppLoader_DeconstructedRomDirectory::LoadResult AppLoader_DeconstructedRomDirect
         const VAddr load_addr{next_load_addr};
         const bool should_pass_arguments = std::strcmp(module, "rtld") == 0;
         const int32_t patch_index = patch_ctx ? patch_ctx->GetIndex((uint32_t)i) : -1;
-        const std::optional<VAddr> tentative_next_load_addr = AppLoader_NSO::LoadModule(loader, systemModules, *module_file, load_addr, should_pass_arguments, true, pm, patch_ctx.Get(), patch_index, is_application, is_64bit_program, &zstd_plans[i]);
+        const std::optional<VAddr> tentative_next_load_addr = AppLoader_NSO::LoadModule(loader, systemModules, *module_file, load_addr, should_pass_arguments, true, pm, patch_ctx.Get(), patch_index, is_application, is_64bit_program, &zstd_plans[i], &nvn_functions[i]);
         if (!tentative_next_load_addr)
         {
             return {LoaderResultStatus::ErrorLoadingNSO, {}};

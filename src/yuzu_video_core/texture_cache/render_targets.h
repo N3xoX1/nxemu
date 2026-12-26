@@ -24,7 +24,7 @@ struct RenderTargets {
 
     std::array<ImageViewId, NUM_RT> color_buffer_ids{};
     ImageViewId depth_buffer_id{};
-    std::array<u8, NUM_RT> draw_buffers{};
+    std::array<uint8_t, NUM_RT> draw_buffers{};
     Extent2D size{};
     bool is_rescaled{};
 };
@@ -41,8 +41,8 @@ struct hash<VideoCommon::RenderTargets> {
         for (const ImageViewId color_buffer_id : rt.color_buffer_ids) {
             value ^= std::hash<ImageViewId>{}(color_buffer_id);
         }
-        value ^= Common::BitCast<u64>(rt.draw_buffers);
-        value ^= Common::BitCast<u64>(rt.size);
+        value ^= Common::BitCast<uint64_t>(rt.draw_buffers);
+        value ^= Common::BitCast<uint64_t>(rt.size);
         return value;
     }
 };

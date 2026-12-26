@@ -2,22 +2,22 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 
 #include "common/bit_field.h"
-#include "yuzu_common/common_types.h"
+#include <cstdint>
 #include "yuzu_common/logging/log.h"
 #include "yuzu_shader_recompiler/exception.h"
 #include "yuzu_shader_recompiler/frontend/maxwell/translate/impl/impl.h"
 
 namespace Shader::Maxwell {
 namespace {
-void MOV(TranslatorVisitor& v, u64 insn, const IR::U32& src, bool is_mov32i = false) {
+void MOV(TranslatorVisitor& v, uint64_t insn, const IR::U32& src, bool is_mov32i = false) {
     union {
-        u64 raw;
+        uint64_t raw;
         BitField<0, 8, IR::Reg> dest_reg;
-        BitField<39, 4, u64> mask;
-        BitField<12, 4, u64> mov32i_mask;
+        BitField<39, 4, uint64_t> mask;
+        BitField<12, 4, uint64_t> mov32i_mask;
     } const mov{insn};
 
-    u64 mask = is_mov32i ? mov.mov32i_mask : mov.mask;
+    uint64_t mask = is_mov32i ? mov.mov32i_mask : mov.mask;
     if (mask != 0xf && mask != 0x1) {
         LOG_WARNING(Shader, "(STUBBED) Masked Mov");
         return;
@@ -26,19 +26,19 @@ void MOV(TranslatorVisitor& v, u64 insn, const IR::U32& src, bool is_mov32i = fa
 }
 } // Anonymous namespace
 
-void TranslatorVisitor::MOV_reg(u64 insn) {
+void TranslatorVisitor::MOV_reg(uint64_t insn) {
     MOV(*this, insn, GetReg20(insn));
 }
 
-void TranslatorVisitor::MOV_cbuf(u64 insn) {
+void TranslatorVisitor::MOV_cbuf(uint64_t insn) {
     MOV(*this, insn, GetCbuf(insn));
 }
 
-void TranslatorVisitor::MOV_imm(u64 insn) {
+void TranslatorVisitor::MOV_imm(uint64_t insn) {
     MOV(*this, insn, GetImm20(insn));
 }
 
-void TranslatorVisitor::MOV32I(u64 insn) {
+void TranslatorVisitor::MOV32I(uint64_t insn) {
     MOV(*this, insn, GetImm32(insn), true);
 }
 

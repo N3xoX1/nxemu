@@ -4,7 +4,7 @@
 #pragma once
 
 #include <array>
-#include "yuzu_common/common_types.h"
+#include <cstdint>
 
 // This is to consolidate system-wide constants that are used by multiple components of yuzu.
 // This is especially to prevent the case of something in frontend duplicating a constexpr array or
@@ -12,6 +12,6 @@
 namespace Core::Constants {
 
 // ACC Service - Blank JPEG used as user icon in absentia of real one.
-extern const std::array<u8, 287> ACCOUNT_BACKUP_JPEG;
+extern const std::array<uint8_t, 287> ACCOUNT_BACKUP_JPEG;
 
 } // namespace Core::Constants

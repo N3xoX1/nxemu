@@ -3,7 +3,7 @@
 
 #pragma once
 
-#include "yuzu_common/common_types.h"
+#include <cstdint>
 #include "common/math_util.h"
 #include "video_settings.h"
 #include <nxemu-module-spec/video.h>
@@ -11,25 +11,25 @@
 namespace Layout {
 
 namespace MinimumSize {
-constexpr u32 Width = 640;
-constexpr u32 Height = 360;
+constexpr uint32_t Width = 640;
+constexpr uint32_t Height = 360;
 } // namespace MinimumSize
 
 namespace ScreenUndocked {
-constexpr u32 Width = 1280;
-constexpr u32 Height = 720;
+constexpr uint32_t Width = 1280;
+constexpr uint32_t Height = 720;
 } // namespace ScreenUndocked
 
 namespace ScreenDocked {
-constexpr u32 Width = 1920;
-constexpr u32 Height = 1080;
+constexpr uint32_t Width = 1920;
+constexpr uint32_t Height = 1080;
 } // namespace ScreenDocked
 
 /// Describes the layout of the window framebuffer
 struct FramebufferLayout {
-    u32 width{ScreenUndocked::Width};
-    u32 height{ScreenUndocked::Height};
-    Common::Rectangle<u32> screen;
+    uint32_t width{ScreenUndocked::Width};
+    uint32_t height{ScreenUndocked::Height};
+    Common::Rectangle<uint32_t> screen;
     bool is_srgb{};
 };
 
@@ -39,13 +39,13 @@ struct FramebufferLayout {
  * @param height Window framebuffer height in pixels
  * @return Newly created FramebufferLayout object with default screen regions initialized
  */
-FramebufferLayout DefaultFrameLayout(u32 width, u32 height);
+FramebufferLayout DefaultFrameLayout(uint32_t width, uint32_t height);
 
 /**
  * Convenience method to get frame layout by resolution scale
  * @param res_scale resolution scale factor
  */
-FramebufferLayout FrameLayoutFromResolutionScale(f32 res_scale);
+FramebufferLayout FrameLayoutFromResolutionScale(float res_scale);
 
 /**
  * Convenience method to determine emulation aspect ratio

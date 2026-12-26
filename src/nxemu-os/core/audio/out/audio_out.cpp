@@ -40,7 +40,7 @@ Result Out::StopSystem() {
     return system.Stop();
 }
 
-Result Out::AppendBuffer(const AudioOutBuffer& buffer, const u64 tag) {
+Result Out::AppendBuffer(const AudioOutBuffer& buffer, const uint64_t tag) {
     std::scoped_lock l{parent_mutex};
 
     if (system.AppendBuffer(buffer, tag)) {
@@ -62,7 +62,7 @@ bool Out::FlushAudioOutBuffers() {
     return system.FlushAudioOutBuffers();
 }
 
-u32 Out::GetReleasedBuffers(std::span<u64> tags) {
+uint32_t Out::GetReleasedBuffers(std::span<uint64_t> tags) {
     std::scoped_lock l{parent_mutex};
     return system.GetReleasedBuffers(tags);
 }
@@ -72,27 +72,27 @@ Kernel::KReadableEvent& Out::GetBufferEvent() {
     return event->GetReadableEvent();
 }
 
-f32 Out::GetVolume() const {
+float Out::GetVolume() const {
     std::scoped_lock l{parent_mutex};
     return system.GetVolume();
 }
 
-void Out::SetVolume(const f32 volume) {
+void Out::SetVolume(const float volume) {
     std::scoped_lock l{parent_mutex};
     system.SetVolume(volume);
 }
 
-bool Out::ContainsAudioBuffer(const u64 tag) const {
+bool Out::ContainsAudioBuffer(const uint64_t tag) const {
     std::scoped_lock l{parent_mutex};
     return system.ContainsAudioBuffer(tag);
 }
 
-u32 Out::GetBufferCount() const {
+uint32_t Out::GetBufferCount() const {
     std::scoped_lock l{parent_mutex};
     return system.GetBufferCount();
 }
 
-u64 Out::GetPlayedSampleCount() const {
+uint64_t Out::GetPlayedSampleCount() const {
     std::scoped_lock l{parent_mutex};
     return system.GetPlayedSampleCount();
 }

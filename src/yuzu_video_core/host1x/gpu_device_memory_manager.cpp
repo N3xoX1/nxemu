@@ -19,7 +19,8 @@
 #include "yuzu_common/logging/log.h"
 #include "common/div_ceil.h"
 #include "common/scope_exit.h"
-#include "yuzu_common/common_types.h"
+#include "yuzu_video_core/address_types.h"
+#include <cstdint>
 #include <nxemu-module-spec/operating_system.h>
 
 #include "yuzu_video_core/coherence/manager.h"
@@ -30,9 +31,9 @@
 namespace {
 // Readbacks can write to the same unmapped range on every frame. Returns the occurrence number
 // when it should be logged: the first 32, then one in 1024. Returns 0 otherwise.
-u64 CountUnmappedReadbackWrite() {
-    static std::atomic<u64> count{0};
-    const u64 occurrence = count.fetch_add(1, std::memory_order_relaxed) + 1;
+uint64_t CountUnmappedReadbackWrite() {
+    static std::atomic<uint64_t> count{0};
+    const uint64_t occurrence = count.fetch_add(1, std::memory_order_relaxed) + 1;
     return occurrence <= 32 || (occurrence - 1) % 1024 == 0 ? occurrence : 0;
 }
 } // Anonymous namespace
@@ -47,18 +48,18 @@ public:
     MultiAddressContainer() = default;
     ~MultiAddressContainer() = default;
 
-    void GatherValues(u32 start_entry, Common::ScratchBuffer<u32>& buffer)
+    void GatherValues(uint32_t start_entry, Common::ScratchBuffer<uint32_t>& buffer)
     {
         buffer.resize(8);
         buffer.resize(0);
         size_t index = 0;
-        const auto add_value = [&](u32 value)
+        const auto add_value = [&](uint32_t value)
         {
             buffer.resize(index + 1);
             buffer[index++] = value;
         };
 
-        u32 iter_entry = start_entry;
+        uint32_t iter_entry = start_entry;
         Entry* current = &storage[iter_entry - 1];
         add_value(current->value);
         while (current->next_entry != 0)
@@ -69,15 +70,15 @@ public:
         }
     }
 
-    u32 Register(u32 value)
+    uint32_t Register(uint32_t value)
     {
         return RegisterImplementation(value);
     }
 
-    void Register(u32 value, u32 start_entry)
+    void Register(uint32_t value, uint32_t start_entry)
     {
-        u32 entry_id = RegisterImplementation(value);
-        u32 iter_entry = start_entry;
+        uint32_t entry_id = RegisterImplementation(value);
+        uint32_t iter_entry = start_entry;
         Entry* current = &storage[iter_entry - 1];
         while (current->next_entry != 0)
         {
@@ -87,14 +88,14 @@ public:
         current->next_entry = entry_id;
     }
 
-    std::pair<bool, u32> Unregister(u32 value, u32 start_entry)
+    std::pair<bool, uint32_t> Unregister(uint32_t value, uint32_t start_entry)
     {
-        u32 iter_entry = start_entry;
+        uint32_t iter_entry = start_entry;
         Entry* previous{};
         Entry* current = &storage[iter_entry - 1];
         Entry* next{};
         bool more_than_one_remaining = false;
-        u32 result_start{start_entry};
+        uint32_t result_start{start_entry};
         size_t count = 0;
         while (current->value != value)
         {
@@ -104,7 +105,7 @@ public:
             current = &storage[iter_entry - 1];
         }
         // Find next
-        u32 next_entry = current->next_entry;
+        uint32_t next_entry = current->next_entry;
         if (next_entry != 0)
         {
             next = &storage[next_entry - 1];
@@ -122,7 +123,7 @@ public:
         return std::make_pair(more_than_one_remaining || count > 1, result_start);
     }
 
-    u32 ReleaseEntry(u32 start_entry)
+    uint32_t ReleaseEntry(uint32_t start_entry)
     {
         Entry* current = &storage[start_entry - 1];
         free_entries.emplace_back(start_entry);
@@ -130,35 +131,35 @@ public:
     }
 
 private:
-    u32 RegisterImplementation(u32 value)
+    uint32_t RegisterImplementation(uint32_t value)
     {
-        u32 entry_id = GetNewEntry();
+        uint32_t entry_id = GetNewEntry();
         Entry& entry = storage[entry_id - 1];
         entry.next_entry = 0;
         entry.value = value;
         return entry_id;
     }
-    u32 GetNewEntry()
+    uint32_t GetNewEntry()
     {
         if (!free_entries.empty())
         {
-            u32 result = free_entries.front();
+            uint32_t result = free_entries.front();
             free_entries.pop_front();
             return result;
         }
         storage.emplace_back();
-        u32 new_entry = static_cast<u32>(storage.size());
+        uint32_t new_entry = static_cast<uint32_t>(storage.size());
         return new_entry;
     }
 
     struct Entry
     {
-        u32 next_entry{};
-        u32 value{};
+        uint32_t next_entry{};
+        uint32_t value{};
     };
 
     std::deque<Entry> storage;
-    std::deque<u32> free_entries;
+    std::deque<uint32_t> free_entries;
 };
 
 struct EmptyAllocator {
@@ -183,7 +184,7 @@ struct DeviceMemoryManagerAllocator
 
     /// Returns true when vaddr -> vaddr+size is fully contained in the buffer
     template <bool pin_area>
-    [[nodiscard]] bool IsInBounds(VAddr addr, u64 size) const noexcept
+    [[nodiscard]] bool IsInBounds(uint64_t addr, uint64_t size) const noexcept
     {
         return addr >= 0 && addr + size <= max_device_area;
     }
@@ -221,7 +222,7 @@ DeviceMemoryManager<Traits>::DeviceMemoryManager(const IDeviceMemory & device_me
     // Fresh VirtualBuffer pages are zero-filled: the initial address space is
     // one unmapped run. Only nonempty boundary words need a summary bit.
     size_t entries = device_as_size >> page_bits;
-    for (Common::VirtualBuffer<u64>& level : continuity_boundaries)
+    for (Common::VirtualBuffer<uint64_t>& level : continuity_boundaries)
     {
         entries = (entries + 63) / 64;
         level.resize(entries);
@@ -258,12 +259,12 @@ void DeviceMemoryManager<Traits>::Free(DAddr start, size_t size)
 template <typename Traits>
 void DeviceMemoryManager<Traits>::SetContinuityBoundary(size_t page, bool boundary)
 {
-    for (Common::VirtualBuffer<u64>& level : continuity_boundaries)
+    for (Common::VirtualBuffer<uint64_t>& level : continuity_boundaries)
     {
         const size_t index = page >> 6;
-        const u64 mask = u64{1} << (page & 63);
-        const u64 before = level[index];
-        const u64 after = boundary ? before | mask : before & ~mask;
+        const uint64_t mask = uint64_t{1} << (page & 63);
+        const uint64_t before = level[index];
+        const uint64_t after = boundary ? before | mask : before & ~mask;
         if (before == after)
         {
             break;
@@ -285,8 +286,8 @@ void DeviceMemoryManager<Traits>::UpdateContinuityBoundary(size_t page)
     {
         return;
     }
-    const u32 left = compressed_physical_ptr[page - 1];
-    const u32 right = compressed_physical_ptr[page];
+    const uint32_t left = compressed_physical_ptr[page - 1];
+    const uint32_t right = compressed_physical_ptr[page];
     const bool continuous = (left == 0 && right == 0) ||
                             (left != 0 && right != 0 && right == left + 1U);
     SetContinuityBoundary(page, !continuous);
@@ -303,7 +304,7 @@ size_t DeviceMemoryManager<Traits>::NextContinuityBoundary(size_t first_page, si
     for (size_t level = 0; level < continuity_levels; ++level)
     {
         const size_t index = bit >> 6;
-        const u64 word = continuity_boundaries[level][index] & (~u64{0} << (bit & 63));
+        const uint64_t word = continuity_boundaries[level][index] & (~uint64_t{0} << (bit & 63));
         if (word != 0)
         {
             bit = (index << 6) + std::countr_zero(word);
@@ -324,7 +325,7 @@ size_t DeviceMemoryManager<Traits>::NextContinuityBoundary(size_t first_page, si
 }
 
 template <typename Traits>
-void DeviceMemoryManager<Traits>::Map(DAddr address, VAddr virtual_address, size_t size, Asid asid, bool /*track*/)
+void DeviceMemoryManager<Traits>::Map(DAddr address, uint64_t virtual_address, size_t size, Asid asid, bool /*track*/)
 {
     IMemory * process_memory = GetRegisteredProcess(asid);
     size_t start_page_d = address >> DEVICE_PAGEBITS;
@@ -352,8 +353,8 @@ void DeviceMemoryManager<Traits>::Map(DAddr address, VAddr virtual_address, size
     ++dependency_mapping_revision;
     for (size_t i = 0; i < num_pages; i++)
     {
-        const VAddr new_vaddress = virtual_address + i * DEVICE_PAGESIZE;
-        u8* ptr = process_memory->GetPointerSilent(new_vaddress);
+        const uint64_t new_vaddress = virtual_address + i * DEVICE_PAGESIZE;
+        uint8_t* ptr = process_memory->GetPointerSilent(new_vaddress);
         if (ptr == nullptr) [[unlikely]]
         {
             compressed_physical_ptr[start_page_d + i] = 0;
@@ -361,18 +362,18 @@ void DeviceMemoryManager<Traits>::Map(DAddr address, VAddr virtual_address, size
             UpdateContinuityBoundary(start_page_d + i);
             continue;
         }
-        u32 phys_addr = static_cast<u32>(GetRawPhysicalAddr(ptr) >> DEVICE_PAGEBITS) + 1U;
+        uint32_t phys_addr = static_cast<uint32_t>(GetRawPhysicalAddr(ptr) >> DEVICE_PAGEBITS) + 1U;
         compressed_physical_ptr[start_page_d + i] = phys_addr;
         UpdateContinuityBoundary(start_page_d + i);
         InsertCPUBacking(start_page_d + i, new_vaddress, asid);
-        const u32 base_dev = compressed_device_addr[phys_addr - 1U];
-        const u32 new_dev = static_cast<u32>(start_page_d + i);
+        const uint32_t base_dev = compressed_device_addr[phys_addr - 1U];
+        const uint32_t new_dev = static_cast<uint32_t>(start_page_d + i);
         if (base_dev == 0) [[likely]]
         {
             compressed_device_addr[phys_addr - 1U] = new_dev;
             continue;
         }
-        u32 start_id = base_dev & MULTI_MASK;
+        uint32_t start_id = base_dev & MULTI_MASK;
         if ((base_dev >> MULTI_FLAG_BITS) == 0)
         {
             start_id = impl->multi_dev_address.Register(base_dev);
@@ -426,19 +427,19 @@ void DeviceMemoryManager<Traits>::Unmap(DAddr address, size_t size)
     ++dependency_mapping_revision;
     for (size_t i = 0; i < num_pages; i++)
     {
-        u32 phys_addr = compressed_physical_ptr[start_page_d + i];
+        uint32_t phys_addr = compressed_physical_ptr[start_page_d + i];
         compressed_physical_ptr[start_page_d + i] = 0;
         cpu_backing_address[start_page_d + i] = 0;
         UpdateContinuityBoundary(start_page_d + i);
         if (phys_addr != 0) [[likely]]
         {
-            const u32 base_dev = compressed_device_addr[phys_addr - 1U];
+            const uint32_t base_dev = compressed_device_addr[phys_addr - 1U];
             if ((base_dev >> MULTI_FLAG_BITS) == 0) [[likely]]
             {
                 compressed_device_addr[phys_addr - 1] = 0;
                 continue;
             }
-            const auto [more_entries, new_start] = impl->multi_dev_address.Unregister(static_cast<u32>(start_page_d + i), base_dev & MULTI_MASK);
+            const auto [more_entries, new_start] = impl->multi_dev_address.Unregister(static_cast<uint32_t>(start_page_d + i), base_dev & MULTI_MASK);
             // Each extra mapping increments the count, including the third and later views.
             if (VideoCommon::Coherence::Manager* cm =
                     coherence_manager.load(std::memory_order_acquire)) [[unlikely]] {
@@ -497,16 +498,16 @@ template <typename Func>
 void DeviceMemoryManager<Traits>::ForRangeAndAliases(DAddr addr, uint64_t size, Func&& func)
 {
     func(addr, size);
-    thread_local Common::ScratchBuffer<u32> aliases;
+    thread_local Common::ScratchBuffer<uint32_t> aliases;
     ForEachPage(addr, size, [&](uint64_t page) {
         if (!HasAliases(page)) [[likely]]
         {
             return;
         }
-        const u32 physical = compressed_physical_ptr[page];
+        const uint32_t physical = compressed_physical_ptr[page];
         const DAddr start = std::max<DAddr>(addr, page << page_bits);
         const uint64_t length = std::min<DAddr>(addr + size, (page + 1) << page_bits) - start;
-        const PAddr physical_addr = (static_cast<PAddr>(physical - 1U) << page_bits) + (start & page_mask);
+        const uint64_t physical_addr = (static_cast<uint64_t>(physical - 1U) << page_bits) + (start & page_mask);
         ApplyOpOnPAddr(physical_addr, aliases, [&](DAddr alias) {
             if ((alias >> page_bits) != page)
             {
@@ -517,7 +518,7 @@ void DeviceMemoryManager<Traits>::ForRangeAndAliases(DAddr addr, uint64_t size, 
 }
 
 template <typename Traits>
-u8 * DeviceMemoryManager<Traits>::GetSpan(const DAddr src_addr, const std::size_t size)
+uint8_t * DeviceMemoryManager<Traits>::GetSpan(const DAddr src_addr, const std::size_t size)
 {
     size_t page_index = src_addr >> page_bits;
     size_t subbits = src_addr & page_mask;
@@ -527,18 +528,18 @@ u8 * DeviceMemoryManager<Traits>::GetSpan(const DAddr src_addr, const std::size_
     }
     if (size <= page_size - subbits)
     {
-        return GetPointer<u8>(src_addr);
+        return GetPointer<uint8_t>(src_addr);
     }
     const size_t end_page = ((src_addr + size - 1) >> page_bits) + 1;
     if (NextContinuityBoundary(page_index + 1, end_page) != end_page)
     {
         return nullptr;
     }
-    return GetPointer<u8>(src_addr);
+    return GetPointer<uint8_t>(src_addr);
 }
 
 template <typename Traits>
-const u8 * DeviceMemoryManager<Traits>::GetSpan(const DAddr src_addr, const std::size_t size) const
+const uint8_t * DeviceMemoryManager<Traits>::GetSpan(const DAddr src_addr, const std::size_t size) const
 {
     size_t page_index = src_addr >> page_bits;
     size_t subbits = src_addr & page_mask;
@@ -548,22 +549,22 @@ const u8 * DeviceMemoryManager<Traits>::GetSpan(const DAddr src_addr, const std:
     }
     if (size <= page_size - subbits)
     {
-        return GetPointer<u8>(src_addr);
+        return GetPointer<uint8_t>(src_addr);
     }
     const size_t end_page = ((src_addr + size - 1) >> page_bits) + 1;
     if (NextContinuityBoundary(page_index + 1, end_page) != end_page)
     {
         return nullptr;
     }
-    return GetPointer<u8>(src_addr);
+    return GetPointer<uint8_t>(src_addr);
 }
 
 template <typename Traits>
-void DeviceMemoryManager<Traits>::InnerGatherDeviceAddresses(Common::ScratchBuffer<u32>& buffer, PAddr address)
+void DeviceMemoryManager<Traits>::InnerGatherDeviceAddresses(Common::ScratchBuffer<uint32_t>& buffer, uint64_t address)
 {
     size_t phys_addr = address >> page_bits;
     std::scoped_lock lk(mapping_guard);
-    u32 backing = compressed_device_addr[phys_addr];
+    uint32_t backing = compressed_device_addr[phys_addr];
     if ((backing >> MULTI_FLAG_BITS) != 0)
     {
         impl->multi_dev_address.GatherValues(backing & MULTI_MASK, buffer);
@@ -579,12 +580,12 @@ T * DeviceMemoryManager<Traits>::GetPointer(DAddr address)
 {
     const size_t index = address >> DEVICE_PAGEBITS;
     const size_t offset = address & DEVICE_PAGEMASK;
-    u32 phys_addr = compressed_physical_ptr[index];
+    uint32_t phys_addr = compressed_physical_ptr[index];
     if (phys_addr == 0) [[unlikely]]
     {
         return nullptr;
     }
-    return GetPointerFromRaw<T>((static_cast<PAddr>(phys_addr - 1) << DEVICE_PAGEBITS) + offset);
+    return GetPointerFromRaw<T>((static_cast<uint64_t>(phys_addr - 1) << DEVICE_PAGEBITS) + offset);
 }
 
 template <typename Traits>
@@ -593,12 +594,12 @@ const T * DeviceMemoryManager<Traits>::GetPointer(DAddr address) const
 {
     const size_t index = address >> DEVICE_PAGEBITS;
     const size_t offset = address & DEVICE_PAGEMASK;
-    u32 phys_addr = compressed_physical_ptr[index];
+    uint32_t phys_addr = compressed_physical_ptr[index];
     if (phys_addr == 0) [[unlikely]] 
     {
         return nullptr;
     }
-    return GetPointerFromRaw<T>((static_cast<PAddr>(phys_addr - 1) << DEVICE_PAGEBITS) + offset);
+    return GetPointerFromRaw<T>((static_cast<uint64_t>(phys_addr - 1) << DEVICE_PAGEBITS) + offset);
 }
 
 template <typename Traits>
@@ -640,7 +641,7 @@ void DeviceMemoryManager<Traits>::WalkBlock(DAddr addr, std::size_t size, auto o
     {
         const size_t next_pages = NextContinuityBoundary(page_index + 1, end_page) - page_index;
         const std::size_t copy_amount = std::min((next_pages << DEVICE_PAGEBITS) - page_offset, remaining_size);
-        const u64 current_vaddr = static_cast<u64>((page_index << DEVICE_PAGEBITS) + page_offset);
+        const uint64_t current_vaddr = static_cast<uint64_t>((page_index << DEVICE_PAGEBITS) + page_offset);
         SCOPE_EXIT{
             page_index += next_pages;
             page_offset = 0;
@@ -648,13 +649,13 @@ void DeviceMemoryManager<Traits>::WalkBlock(DAddr addr, std::size_t size, auto o
             remaining_size -= copy_amount;
         };
 
-        u32 phys_addr = compressed_physical_ptr[page_index];
+        uint32_t phys_addr = compressed_physical_ptr[page_index];
         if (phys_addr == 0)
         {
             on_unmapped(copy_amount, current_vaddr);
             continue;
         }
-        u8 * mem_ptr = GetPointerFromRaw<u8>((static_cast<PAddr>(phys_addr - 1) << DEVICE_PAGEBITS) + page_offset);
+        uint8_t * mem_ptr = GetPointerFromRaw<uint8_t>((static_cast<uint64_t>(phys_addr - 1) << DEVICE_PAGEBITS) + page_offset);
         on_memory(copy_amount, mem_ptr);
     }
 }
@@ -668,13 +669,13 @@ void DeviceMemoryManager<Traits>::ReadBlock(DAddr address, void * dest_pointer, 
             LOG_ERROR(HW_Memory, "Unmapped Device ReadBlock @ 0x{:016X} (start address = 0x{:016X}, size = {})", current_vaddr, address, size);
             std::memset(dest_pointer, 0, copy_amount);
         },
-        [&](size_t copy_amount, const u8* const src_ptr)
+        [&](size_t copy_amount, const uint8_t* const src_ptr)
         {
             std::memcpy(dest_pointer, src_ptr, copy_amount);
         },
         [&](const std::size_t copy_amount)
         {
-            dest_pointer = static_cast<u8*>(dest_pointer) + copy_amount;
+            dest_pointer = static_cast<uint8_t*>(dest_pointer) + copy_amount;
         });
 }
 
@@ -686,20 +687,20 @@ void DeviceMemoryManager<Traits>::WriteBlock(DAddr address, const void* src_poin
         {
             LOG_ERROR(HW_Memory, "Unmapped Device WriteBlock @ 0x{:016X} (start address = 0x{:016X}, size = {})", current_vaddr, address, size);
         },
-        [&](size_t copy_amount, u8* const dst_ptr)
+        [&](size_t copy_amount, uint8_t* const dst_ptr)
         {
             std::memcpy(dst_ptr, src_pointer, copy_amount);
         },
         [&](const std::size_t copy_amount)
         {
-            src_pointer = static_cast<const u8*>(src_pointer) + copy_amount;
+            src_pointer = static_cast<const uint8_t*>(src_pointer) + copy_amount;
         });
     device_inter->InvalidateRegion(address, size);
 }
 
 template <typename Traits>
 void DeviceMemoryManager<Traits>::GpuWrittenResults(DAddr address, size_t size,
-                                                    std::vector<std::pair<DAddr, u64>>& ranges)
+                                                    std::vector<std::pair<DAddr, uint64_t>>& ranges)
 {
     if (device_inter) {
         device_inter->GpuWrittenResults(address, size, ranges);
@@ -714,13 +715,13 @@ void DeviceMemoryManager<Traits>::ReadBlockUnsafe(DAddr address, void* dest_poin
             LOG_ERROR(HW_Memory,"Unmapped Device ReadBlock @ 0x{:016X} (start address = 0x{:016X}, size = {})",current_vaddr, address, size);
             std::memset(dest_pointer, 0, copy_amount);
         },
-        [&](size_t copy_amount, const u8* const src_ptr)
+        [&](size_t copy_amount, const uint8_t* const src_ptr)
         {
             std::memcpy(dest_pointer, src_ptr, copy_amount);
         },
         [&](const std::size_t copy_amount)
         {
-            dest_pointer = static_cast<u8*>(dest_pointer) + copy_amount;
+            dest_pointer = static_cast<uint8_t*>(dest_pointer) + copy_amount;
         });
 }
 
@@ -732,13 +733,13 @@ void DeviceMemoryManager<Traits>::WriteBlockUnsafe(DAddr address, const void* sr
         {
             LOG_ERROR(HW_Memory,"Unmapped Device WriteBlock @ 0x{:016X} (start address = 0x{:016X}, size = {})", current_vaddr, address, size);
         },
-        [&](size_t copy_amount, u8* const dst_ptr)
+        [&](size_t copy_amount, uint8_t* const dst_ptr)
         {
             std::memcpy(dst_ptr, src_pointer, copy_amount);
         },
         [&](const std::size_t copy_amount)
         {
-            src_pointer = static_cast<const u8*>(src_pointer) + copy_amount;
+            src_pointer = static_cast<const uint8_t*>(src_pointer) + copy_amount;
         });
 }
 
@@ -754,25 +755,25 @@ void DeviceMemoryManager<Traits>::WriteBlockForGpuReadback(DAddr address,
     DAddr cursor = address;
     IMemory* memory = nullptr;
     size_t memory_asid = std::numeric_limits<size_t>::max();
-    const auto copy_changed = [](u8* dst, const u8* src, u64 bytes, void*) {
+    const auto copy_changed = [](uint8_t* dst, const uint8_t* src, uint64_t bytes, void*) {
         Common::CopyChangedMemoryForReadback(dst, src, bytes);
     };
     // Retirement holds the cache mutex and excludes cancelled CPU writes.
     WalkBlock(address, size, [&](size_t, DAddr current_vaddr)
         {
             copies.Flush();
-            if (const u64 count = CountUnmappedReadbackWrite(); count != 0) {
+            if (const uint64_t count = CountUnmappedReadbackWrite(); count != 0) {
                 LOG_ERROR(HW_Memory, "Unmapped Device WriteBlock @ 0x{:016X} (start address = 0x{:016X}, size = {}, occurrences = {})", current_vaddr, address, size, count);
             }
         },
-        [&](size_t copy_amount, u8* const dst_ptr)
+        [&](size_t copy_amount, uint8_t* const dst_ptr)
         {
-            const u8* const src = static_cast<const u8*>(src_pointer);
+            const uint8_t* const src = static_cast<const uint8_t*>(src_pointer);
             for (size_t done = 0; done < copy_amount;)
             {
                 const DAddr at = cursor + done;
                 const auto [asid, backing] = ExtractCPUBacking(at >> DEVICE_PAGEBITS);
-                const VAddr base = Common::AlignDown(backing, DEVICE_PAGESIZE);
+                const uint64_t base = Common::AlignDown(backing, DEVICE_PAGESIZE);
                 size_t run = std::min<size_t>(DEVICE_PAGESIZE - (at & DEVICE_PAGEMASK), copy_amount - done);
                 // Merge the following pages while their CPU backing stays contiguous
                 while (backing != 0 && done + run < copy_amount)
@@ -800,7 +801,7 @@ void DeviceMemoryManager<Traits>::WriteBlockForGpuReadback(DAddr address,
         },
         [&](const std::size_t copy_amount)
         {
-            src_pointer = static_cast<const u8*>(src_pointer) + copy_amount;
+            src_pointer = static_cast<const uint8_t*>(src_pointer) + copy_amount;
             cursor += copy_amount;
         });
 #else
@@ -809,19 +810,19 @@ void DeviceMemoryManager<Traits>::WriteBlockForGpuReadback(DAddr address,
     WalkBlock(address, size, [&](size_t, DAddr current_vaddr)
         {
             copies.Flush();
-            if (const u64 count = CountUnmappedReadbackWrite(); count != 0) {
+            if (const uint64_t count = CountUnmappedReadbackWrite(); count != 0) {
                 LOG_ERROR(HW_Memory, "Unmapped Device WriteBlock @ 0x{:016X} (start address = 0x{:016X}, size = {}, occurrences = {})", current_vaddr, address, size, count);
             }
         },
-        [&](size_t copy_amount, u8* const dst_ptr)
+        [&](size_t copy_amount, uint8_t* const dst_ptr)
         {
-            const u8* const src = static_cast<const u8*>(src_pointer);
+            const uint8_t* const src = static_cast<const uint8_t*>(src_pointer);
             if (coalesce) copies.Append(dst_ptr, src, copy_amount);
             else Common::CopyChangedMemoryForReadback(dst_ptr, src, copy_amount);
         },
         [&](const std::size_t copy_amount)
         {
-            src_pointer = static_cast<const u8*>(src_pointer) + copy_amount;
+            src_pointer = static_cast<const uint8_t*>(src_pointer) + copy_amount;
         });
 #endif
     copies.Flush();
@@ -829,7 +830,7 @@ void DeviceMemoryManager<Traits>::WriteBlockForGpuReadback(DAddr address,
 
 template <typename Traits>
 bool DeviceMemoryManager<Traits>::TryRunInPlaceGpuReadback(DAddr address, size_t size,
-                                                           void (*fn)(u8*, u64, void*),
+                                                           void (*fn)(uint8_t*, uint64_t, void*),
                                                            void* user)
 {
     if (size == 0) return true;
@@ -839,16 +840,16 @@ bool DeviceMemoryManager<Traits>::TryRunInPlaceGpuReadback(DAddr address, size_t
     const size_t first_page = address >> DEVICE_PAGEBITS;
     const size_t last_page = (address + size - 1) >> DEVICE_PAGEBITS;
     if (NextContinuityBoundary(first_page + 1, last_page + 1) != last_page + 1) return false;
-    u8* const dst_ptr = GetPointer<u8>(address);
+    uint8_t* const dst_ptr = GetPointer<uint8_t>(address);
     if (dst_ptr == nullptr) return false;
     const uintptr_t expected_host_base = reinterpret_cast<uintptr_t>(dst_ptr);
 #if defined(__APPLE__)
     const auto [asid0, backing0] = ExtractCPUBacking(first_page);
-    const VAddr vaddr_base = Common::AlignDown(backing0, DEVICE_PAGESIZE) + (address & DEVICE_PAGEMASK);
+    const uint64_t vaddr_base = Common::AlignDown(backing0, DEVICE_PAGESIZE) + (address & DEVICE_PAGEMASK);
     for (size_t page = first_page + 1; page <= last_page; ++page)
     {
         const DAddr page_addr = static_cast<DAddr>(page) << DEVICE_PAGEBITS;
-        u8* const ptr = GetPointer<u8>(page_addr);
+        uint8_t* const ptr = GetPointer<uint8_t>(page_addr);
         if (reinterpret_cast<uintptr_t>(ptr) != expected_host_base + (page_addr - address))
         {
             return false;
@@ -886,11 +887,11 @@ bool DeviceMemoryManager<Traits>::TryRunInPlaceGpuReadback(DAddr address, size_t
         DeviceMemoryManager* self;
         DAddr address;
         size_t size;
-        void (*fn)(u8*, u64, void*);
+        void (*fn)(uint8_t*, uint64_t, void*);
         void* user;
     };
     RunCtx run_ctx{this, address, size, fn, user};
-    const auto run_cb = [](u8* dst, u64 bytes, void* ctx_ptr) {
+    const auto run_cb = [](uint8_t* dst, uint64_t bytes, void* ctx_ptr) {
         const RunCtx& c = *static_cast<const RunCtx*>(ctx_ptr);
         c.self->MarkEngineWrittenAliases(c.address, c.size);
         c.fn(dst, bytes, c.user);
@@ -900,7 +901,7 @@ bool DeviceMemoryManager<Traits>::TryRunInPlaceGpuReadback(DAddr address, size_t
     for (size_t page = first_page + 1; page <= last_page; ++page)
     {
         const DAddr page_addr = static_cast<DAddr>(page) << DEVICE_PAGEBITS;
-        u8* const ptr = GetPointer<u8>(page_addr);
+        uint8_t* const ptr = GetPointer<uint8_t>(page_addr);
         if (reinterpret_cast<uintptr_t>(ptr) != expected_host_base + (page_addr - address))
         {
             return false;
@@ -986,7 +987,7 @@ void DeviceMemoryManager<Traits>::RegisterNativeRead(DAddr addr, size_t size)
     const size_t end = Common::DivCeil(addr + size, DEVICE_PAGESIZE);
     IMemory* run_memory = nullptr;
     Asid run_asid{};
-    VAddr run_begin{};
+    uint64_t run_begin{};
     size_t run_bytes{};
     const auto flush_run = [&] {
         if (run_bytes != 0 && run_memory != nullptr)
@@ -1013,7 +1014,7 @@ void DeviceMemoryManager<Traits>::RegisterNativeRead(DAddr addr, size_t size)
             flush_run();
             continue;
         }
-        const VAddr page_vaddr = Common::AlignDown(address, DEVICE_PAGESIZE);
+        const uint64_t page_vaddr = Common::AlignDown(address, DEVICE_PAGESIZE);
         if (run_bytes != 0 && asid.id == run_asid.id && page_vaddr == run_begin + run_bytes)
         {
             run_bytes += DEVICE_PAGESIZE;
@@ -1058,7 +1059,7 @@ void DeviceMemoryManager<Traits>::InvalidateNativeReadRegion(DAddr addr, size_t 
     Common::ScopedRangeLock lk(counter_guard, addr, size);
     IMemory* run_memory = nullptr;
     Asid run_asid{};
-    VAddr run_begin{};
+    uint64_t run_begin{};
     size_t run_bytes{};
     const auto flush_run = [&] {
         if (run_bytes != 0 && run_memory != nullptr)
@@ -1075,7 +1076,7 @@ void DeviceMemoryManager<Traits>::InvalidateNativeReadRegion(DAddr addr, size_t 
             flush_run();
             continue;
         }
-        const VAddr page_vaddr = Common::AlignDown(address, DEVICE_PAGESIZE);
+        const uint64_t page_vaddr = Common::AlignDown(address, DEVICE_PAGESIZE);
         if (run_bytes != 0 && asid.id == run_asid.id && page_vaddr == run_begin + run_bytes)
         {
             run_bytes += DEVICE_PAGESIZE;
@@ -1110,9 +1111,9 @@ void DeviceMemoryManager<Traits>::DetachReadCachedHolds(DAddr address, size_t si
         {
             continue;
         }
-        const s32 release = -static_cast<s32>(held);
+        const int32_t release = -static_cast<int32_t>(held);
         ForEachProcessRange(static_cast<DAddr>(page) << DEVICE_PAGEBITS, DEVICE_PAGESIZE,
-                            [release](IMemory& memory, VAddr begin, uint64_t bytes) {
+                            [release](IMemory& memory, uint64_t begin, uint64_t bytes) {
             memory.UpdateGuestPageWatch(begin, bytes, GuestPageWatch::ReadCached, release);
         });
         std::scoped_lock lk{detached_holds_mutex};
@@ -1128,7 +1129,7 @@ void DeviceMemoryManager<Traits>::MoveCachedWatches(DAddr address, size_t size, 
     const size_t page_end = Common::DivCeil(address + size, DEVICE_PAGESIZE);
     IMemory* run_memory = nullptr;
     Asid run_asid{};
-    VAddr run_begin{};
+    uint64_t run_begin{};
     size_t run_bytes{};
     const auto flush_run = [&] {
         if (run_bytes != 0 && run_memory != nullptr)
@@ -1146,7 +1147,7 @@ void DeviceMemoryManager<Traits>::MoveCachedWatches(DAddr address, size_t size, 
             flush_run();
             continue;
         }
-        const VAddr page_vaddr = Common::AlignDown(backing, DEVICE_PAGESIZE);
+        const uint64_t page_vaddr = Common::AlignDown(backing, DEVICE_PAGESIZE);
         if (run_bytes != 0 && asid.id == run_asid.id && page_vaddr == run_begin + run_bytes)
         {
             run_bytes += DEVICE_PAGESIZE;
@@ -1163,7 +1164,7 @@ void DeviceMemoryManager<Traits>::MoveCachedWatches(DAddr address, size_t size, 
 }
 
 template <typename Traits>
-bool DeviceMemoryManager<Traits>::ReleaseDetachedHolds(DAddr addr, size_t size, s32 delta)
+bool DeviceMemoryManager<Traits>::ReleaseDetachedHolds(DAddr addr, size_t size, int32_t delta)
 {
     const size_t page_begin = addr >> DEVICE_PAGEBITS;
     const size_t page_end = Common::DivCeil(addr + size, DEVICE_PAGESIZE);
@@ -1179,7 +1180,7 @@ bool DeviceMemoryManager<Traits>::ReleaseDetachedHolds(DAddr addr, size_t size, 
     }
     for (size_t page = page_begin; page < page_end; ++page)
     {
-        const std::unordered_map<size_t, s32>::iterator it = detached_read_cached_holds.find(page);
+        const std::unordered_map<size_t, int32_t>::iterator it = detached_read_cached_holds.find(page);
         if (it != detached_read_cached_holds.end())
         {
             // Released when its backing changed
@@ -1194,7 +1195,7 @@ bool DeviceMemoryManager<Traits>::ReleaseDetachedHolds(DAddr addr, size_t size, 
         const DAddr begin = std::max<DAddr>(addr, page_addr);
         const DAddr end = std::min<DAddr>(addr + size, page_addr + DEVICE_PAGESIZE);
         read_cached_pages->at(page >> subentries_shift).Count(page).fetch_add(static_cast<CounterType>(delta), std::memory_order_release);
-        ForEachProcessRange(begin, end - begin, [delta](IMemory& memory, VAddr range_begin, uint64_t bytes) {
+        ForEachProcessRange(begin, end - begin, [delta](IMemory& memory, uint64_t range_begin, uint64_t bytes) {
             memory.UpdateGuestPageWatch(range_begin, bytes, GuestPageWatch::ReadCached, delta);
         });
     }
@@ -1207,7 +1208,7 @@ bool DeviceMemoryManager<Traits>::ReleaseDetachedHolds(DAddr addr, size_t size, 
 
 template <typename Traits>
 void DeviceMemoryManager<Traits>::UpdatePagesReadCachedCountLocked(DAddr addr, size_t size,
-                                                                  s32 delta)
+                                                                  int32_t delta)
 {
     if (delta < 0 && has_detached_holds.load(std::memory_order_acquire) &&
         ReleaseDetachedHolds(addr, size, delta))
@@ -1219,15 +1220,15 @@ void DeviceMemoryManager<Traits>::UpdatePagesReadCachedCountLocked(DAddr addr, s
     {
         read_cached_pages->at(page >> subentries_shift).Count(page).fetch_add(static_cast<CounterType>(delta), std::memory_order_release);
     }
-    ForEachProcessRange(addr, size, [delta](IMemory& memory, VAddr begin, uint64_t bytes) {
+    ForEachProcessRange(addr, size, [delta](IMemory& memory, uint64_t begin, uint64_t bytes) {
         memory.UpdateGuestPageWatch(begin, bytes, GuestPageWatch::ReadCached, delta);
     });
 }
 
 template <typename Traits>
-void DeviceMemoryManager<Traits>::UpdatePagesWriteProtectedCount(DAddr addr, uint64_t size, s32 delta)
+void DeviceMemoryManager<Traits>::UpdatePagesWriteProtectedCount(DAddr addr, uint64_t size, int32_t delta)
 {
-    ForEachProcessRange(addr, size, [delta](IMemory& memory, VAddr begin, uint64_t bytes) {
+    ForEachProcessRange(addr, size, [delta](IMemory& memory, uint64_t begin, uint64_t bytes) {
         memory.UpdateGuestPageWatch(begin, bytes, GuestPageWatch::WriteProtected, delta);
     });
 }
@@ -1243,7 +1244,7 @@ void DeviceMemoryManager<Traits>::ForEachProcessRange(DAddr addr, uint64_t size,
     uint64_t page = addr >> DEVICE_PAGEBITS;
     IMemory* memory = nullptr;
     Asid current_asid{};
-    VAddr begin{};
+    uint64_t begin{};
     uint64_t bytes{};
     const auto flush = [&] {
         if (bytes && memory) func(*memory, begin, bytes);
@@ -1257,7 +1258,7 @@ void DeviceMemoryManager<Traits>::ForEachProcessRange(DAddr addr, uint64_t size,
             flush();
             continue;
         }
-        const VAddr base = Common::AlignDown(address, DEVICE_PAGESIZE);
+        const uint64_t base = Common::AlignDown(address, DEVICE_PAGESIZE);
         if (!bytes || asid.id != current_asid.id || base != begin + bytes)
         {
             flush();
@@ -1271,13 +1272,13 @@ void DeviceMemoryManager<Traits>::ForEachProcessRange(DAddr addr, uint64_t size,
 }
 
 template <typename Traits>
-void DeviceMemoryManager<Traits>::UpdatePagesCachedCount(DAddr addr, size_t size, s32 delta)
+void DeviceMemoryManager<Traits>::UpdatePagesCachedCount(DAddr addr, size_t size, int32_t delta)
 {
     Common::ScopedRangeLock lk(counter_guard, addr, size);
-    u64 uncache_begin = 0;
-    u64 cache_begin = 0;
-    u64 uncache_bytes = 0;
-    u64 cache_bytes = 0;
+    uint64_t uncache_begin = 0;
+    uint64_t cache_begin = 0;
+    uint64_t uncache_bytes = 0;
+    uint64_t cache_bytes = 0;
 
     std::atomic_thread_fence(std::memory_order_acquire);
     const size_t page_end = Common::DivCeil(addr + size, DEVICE_PAGESIZE);
@@ -1371,7 +1372,7 @@ namespace Tegra
 {
 struct MaxwellDeviceMethods
 {
-    static inline void MarkRegionCaching(IMemory * interface, VAddr address, size_t size, bool caching)
+    static inline void MarkRegionCaching(IMemory * interface, uint64_t address, size_t size, bool caching)
     {
         interface->UpdateGuestPageWatch(address, size, GuestPageWatch::Cached, caching ? 1 : -1);
     }
@@ -1381,14 +1382,14 @@ struct MaxwellDeviceMethods
 template struct Core::DeviceMemoryManagerAllocator<Tegra::MaxwellDeviceTraits>;
 template class Core::DeviceMemoryManager<Tegra::MaxwellDeviceTraits>;
 
-template const u8* Tegra::MaxwellDeviceMemoryManager::GetPointer<u8>(DAddr addr) const;
-template u8* Tegra::MaxwellDeviceMemoryManager::GetPointer<u8>(DAddr addr);
+template const uint8_t* Tegra::MaxwellDeviceMemoryManager::GetPointer<uint8_t>(DAddr addr) const;
+template uint8_t* Tegra::MaxwellDeviceMemoryManager::GetPointer<uint8_t>(DAddr addr);
 
-template u8 Tegra::MaxwellDeviceMemoryManager::Read<u8>(DAddr addr) const;
-template u16 Tegra::MaxwellDeviceMemoryManager::Read<u16>(DAddr addr) const;
-template u32 Tegra::MaxwellDeviceMemoryManager::Read<u32>(DAddr addr) const;
-template u64 Tegra::MaxwellDeviceMemoryManager::Read<u64>(DAddr addr) const;
-template void Tegra::MaxwellDeviceMemoryManager::Write<u8>(DAddr addr, u8 data);
-template void Tegra::MaxwellDeviceMemoryManager::Write<u16>(DAddr addr, u16 data);
-template void Tegra::MaxwellDeviceMemoryManager::Write<u32>(DAddr addr, u32 data);
-template void Tegra::MaxwellDeviceMemoryManager::Write<u64>(DAddr addr, u64 data);
+template uint8_t Tegra::MaxwellDeviceMemoryManager::Read<uint8_t>(DAddr addr) const;
+template uint16_t Tegra::MaxwellDeviceMemoryManager::Read<uint16_t>(DAddr addr) const;
+template uint32_t Tegra::MaxwellDeviceMemoryManager::Read<uint32_t>(DAddr addr) const;
+template uint64_t Tegra::MaxwellDeviceMemoryManager::Read<uint64_t>(DAddr addr) const;
+template void Tegra::MaxwellDeviceMemoryManager::Write<uint8_t>(DAddr addr, uint8_t data);
+template void Tegra::MaxwellDeviceMemoryManager::Write<uint16_t>(DAddr addr, uint16_t data);
+template void Tegra::MaxwellDeviceMemoryManager::Write<uint32_t>(DAddr addr, uint32_t data);
+template void Tegra::MaxwellDeviceMemoryManager::Write<uint64_t>(DAddr addr, uint64_t data);

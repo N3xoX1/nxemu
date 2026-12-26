@@ -6,7 +6,7 @@
 #include <array>
 #include <span>
 
-#include "yuzu_common/common_types.h"
+#include <cstdint>
 #include "core/hle/result.h"
 #include "hid_core/hid_types.h"
 #include "hid_core/resources/npad/npad_types.h"
@@ -15,16 +15,16 @@ namespace Service::HID {
 
 struct NpadStatus {
     union {
-        u32 raw{};
+        uint32_t raw{};
 
-        BitField<0, 1, u32> is_supported_styleset_set;
-        BitField<1, 1, u32> is_hold_type_set;
-        BitField<2, 1, u32> lr_assignment_mode;
-        BitField<3, 1, u32> assigning_single_on_sl_sr_press;
-        BitField<4, 1, u32> is_full_policy;
-        BitField<5, 1, u32> is_policy;
-        BitField<6, 1, u32> use_center_clamp;
-        BitField<7, 1, u32> system_ext_state;
+        BitField<0, 1, uint32_t> is_supported_styleset_set;
+        BitField<1, 1, uint32_t> is_hold_type_set;
+        BitField<2, 1, uint32_t> lr_assignment_mode;
+        BitField<3, 1, uint32_t> assigning_single_on_sl_sr_press;
+        BitField<4, 1, uint32_t> is_full_policy;
+        BitField<5, 1, uint32_t> is_policy;
+        BitField<6, 1, uint32_t> use_center_clamp;
+        BitField<7, 1, uint32_t> system_ext_state;
     };
 };
 static_assert(sizeof(NpadStatus) == 4, "NpadStatus is an invalid size");

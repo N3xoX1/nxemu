@@ -3,7 +3,7 @@
 
 #pragma once
 
-#include "yuzu_common/common_types.h"
+#include <cstdint>
 #include "core/hle/kernel/k_thread.h"
 
 namespace Kernel {
@@ -15,7 +15,7 @@ class KLightConditionVariable {
 public:
     explicit KLightConditionVariable(KernelCore& kernel) : m_kernel{kernel} {}
 
-    void Wait(KLightLock* lock, s64 timeout = -1, bool allow_terminating_thread = true);
+    void Wait(KLightLock* lock, int64_t timeout = -1, bool allow_terminating_thread = true);
     void Broadcast();
 
 private:

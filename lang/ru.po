@@ -456,6 +456,24 @@ msgid "What decodes the videos of games."
 msgstr "Который декодирует игровые видео."
 
 #: src/nxemu/ui/assets/advanced_dialog.rml
+msgid "Graphics library"
+msgstr "Графическая библиотека"
+
+#: src/nxemu/ui/assets/advanced_dialog.rml
+#: src/android/app/src/main/jni/ui/ui_settings_pages.cpp
+msgid "Find NVN functions"
+msgstr "Искать функции NVN"
+
+#: src/nxemu/ui/assets/advanced_dialog.rml
+#: src/android/app/src/main/jni/ui/ui_settings_pages.cpp
+msgid "Looks for the functions of the game's graphics library when a game starts."
+msgstr "При запуске игры ищет функции её графической библиотеки."
+
+#: src/nxemu/ui/assets/advanced_dialog.rml
+msgid "Should stay on. The log lists the functions when its filter has Loader:Debug."
+msgstr "Лучше не выключать. Функции выводятся в журнал, если его фильтр содержит Loader:Debug."
+
+#: src/nxemu/ui/assets/advanced_dialog.rml
 msgid "Threads and input"
 msgstr "Потоки и ввод"
 
@@ -4880,3 +4898,26 @@ msgstr "Если выключен, игры и апплеты могут исп�
 #: src/nxemu/ui/emulation/emulator_session.cpp
 msgid "The GPU stopped responding, so the game was stopped. Start the game again."
 msgstr "Графический процессор перестал отвечать. Игра остановлена. Запустите её снова."
+
+#: src/nxemu/ui/views/main_window.cpp
+msgid "&Crash Reports"
+msgstr "&Отчёты о сбоях"
+
+#: src/nxemu/ui/ui_application.cpp
+msgid "Crash Report"
+msgstr "Отчёт о сбое"
+
+#. %1 is a file name.
+#: src/nxemu/ui/ui_application.cpp
+msgid ""
+"NXEmu crashed last time and saved the report %1.\n"
+"\n"
+"The report stays on this computer. It can help to fix the problem if you send it with the log, but may contain personal data such as your user name.\n"
+"\n"
+"Open its folder?"
+msgstr ""
+"В прошлый раз в NXEmu произошёл сбой, и был сохранён отчёт %1.\n"
+"\n"
+"Отчёт остаётся на этом компьютере. Он поможет исправить проблему, если отправить его вместе с журналом, но может содержать личные данные, например имя пользователя.\n"
+"\n"
+"Открыть его папку?"

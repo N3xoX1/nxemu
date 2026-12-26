@@ -80,8 +80,8 @@ Result ServiceManager::GetStaticServiceAsServiceManager(OutInterface<StaticServi
 
 Result ServiceManager::SetupStandardSteadyClockCore(bool is_rtc_reset_detected,
                                                     const Common::UUID& clock_source_id,
-                                                    s64 rtc_offset, s64 internal_offset,
-                                                    s64 test_offset) {
+                                                    int64_t rtc_offset, int64_t internal_offset,
+                                                    int64_t test_offset) {
     LOG_DEBUG(Service_Time,
               "called. is_rtc_reset_detected={} clock_source_id={} rtc_offset={} "
               "internal_offset={} test_offset={}",
@@ -105,7 +105,7 @@ Result ServiceManager::SetupStandardSteadyClockCore(bool is_rtc_reset_detected,
 }
 
 Result ServiceManager::SetupStandardLocalSystemClockCore(const SystemClockContext& context,
-                                                         s64 time) {
+                                                         int64_t time) {
     LOG_DEBUG(Service_Time,
               "called. context={} context.steady_time_point.clock_source_id={} time={}", context,
               context.steady_time_point.clock_source_id.RawString(), time);
@@ -118,7 +118,7 @@ Result ServiceManager::SetupStandardLocalSystemClockCore(const SystemClockContex
 }
 
 Result ServiceManager::SetupStandardNetworkSystemClockCore(SystemClockContext context,
-                                                           s64 accuracy) {
+                                                           int64_t accuracy) {
     LOG_DEBUG(Service_Time, "called. context={} steady_time_point.clock_source_id={} accuracy={}",
               context, context.steady_time_point.clock_source_id.RawString(), accuracy);
 
@@ -148,7 +148,7 @@ Result ServiceManager::SetupStandardUserSystemClockCore(bool automatic_correctio
 }
 
 Result ServiceManager::SetupTimeZoneServiceCore(const LocationName& name,
-                                                const RuleVersion& rule_version, u32 location_count,
+                                                const RuleVersion& rule_version, uint32_t location_count,
                                                 const SteadyClockTimePoint& time_point,
                                                 InBuffer<BufferAttr_HipcAutoSelect> rule_buffer) {
     LOG_DEBUG(Service_Time,
@@ -212,7 +212,7 @@ Result ServiceManager::GetStandardUserSystemClockAutomaticCorrectionUpdatedEvent
     R_SUCCEED();
 }
 
-Result ServiceManager::SetStandardSteadyClockBaseTime(s64 base_time) {
+Result ServiceManager::SetStandardSteadyClockBaseTime(int64_t base_time) {
     LOG_DEBUG(Service_Time, "called. base_time={}", base_time);
 
     m_steady_clock.SetRtcOffset(base_time);
@@ -244,7 +244,7 @@ Result ServiceManager::CheckAndSignalAlarms() {
 }
 
 Result ServiceManager::GetClosestAlarmInfo(Out<bool> out_is_valid, Out<AlarmInfo> out_info,
-                                           Out<s64> out_time) {
+                                           Out<int64_t> out_time) {
     Alarm* alarm{nullptr};
     *out_is_valid = m_alarms.GetClosestAlarm(&alarm);
     if (*out_is_valid) {

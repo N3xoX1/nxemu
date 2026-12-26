@@ -26,7 +26,7 @@ public:
 private:
     Result CreateFileService(OutInterface<IDeliveryCacheFileService> out_interface);
     Result CreateDirectoryService(OutInterface<IDeliveryCacheDirectoryService> out_interface);
-    Result EnumerateDeliveryCacheDirectory(Out<s32> out_directory_count, OutArray<DirectoryName, BufferAttr_HipcMapAlias> out_directories);
+    Result EnumerateDeliveryCacheDirectory(Out<int32_t> out_directory_count, OutArray<DirectoryName, BufferAttr_HipcMapAlias> out_directories);
 
     IVirtualDirectoryPtr root;
     std::vector<DirectoryName> entries;

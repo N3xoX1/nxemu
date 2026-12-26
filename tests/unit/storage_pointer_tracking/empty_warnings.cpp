@@ -9,10 +9,10 @@ int main() {
         if (!ok) { ++failures; std::fprintf(stderr, "FAIL: %s\n", label); }
     };
     EmptyStorageBufferWarningCounter counter;
-    const std::array<u64, 4> descriptor{0x556600510ULL, 0, 0x510, 0};
+    const std::array<uint64_t, 4> descriptor{0x556600510ULL, 0, 0x510, 0};
     unsigned messages{};
-    for (u64 i = 1; i <= 12600; ++i) {
-        const u64 occurrence = counter.Observe(descriptor);
+    for (uint64_t i = 1; i <= 12600; ++i) {
+        const uint64_t occurrence = counter.Observe(descriptor);
         if (occurrence) {
             ++messages;
             check(occurrence == i, "reported occurrence counts include omitted repetitions");

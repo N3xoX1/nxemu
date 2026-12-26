@@ -25,8 +25,8 @@ TouchResource::~TouchResource() {
 };
 
 Result TouchResource::ActivateTouch() {
-    if (global_ref_counter == std::numeric_limits<s32>::max() - 1 ||
-        touch_ref_counter == std::numeric_limits<s32>::max() - 1) {
+    if (global_ref_counter == std::numeric_limits<int32_t>::max() - 1 ||
+        touch_ref_counter == std::numeric_limits<int32_t>::max() - 1) {
         return ResultTouchOverflow;
     }
 
@@ -56,7 +56,7 @@ Result TouchResource::ActivateTouch() {
     return ResultSuccess;
 }
 
-Result TouchResource::ActivateTouch(u64 aruid) {
+Result TouchResource::ActivateTouch(uint64_t aruid) {
     std::scoped_lock lock{*shared_mutex};
 
     for (std::size_t aruid_index = 0; aruid_index < AruidIndexMax; aruid_index++) {
@@ -68,7 +68,7 @@ Result TouchResource::ActivateTouch(u64 aruid) {
             continue;
         }
 
-        const u64 aruid_id = applet_data->aruid;
+        const uint64_t aruid_id = applet_data->aruid;
         if (touch_data.aruid != aruid_id) {
             touch_data = {};
             touch_data.aruid = aruid_id;
@@ -91,8 +91,8 @@ Result TouchResource::ActivateTouch(u64 aruid) {
 }
 
 Result TouchResource::ActivateGesture() {
-    if (global_ref_counter == std::numeric_limits<s32>::max() - 1 ||
-        gesture_ref_counter == std::numeric_limits<s32>::max() - 1) {
+    if (global_ref_counter == std::numeric_limits<int32_t>::max() - 1 ||
+        gesture_ref_counter == std::numeric_limits<int32_t>::max() - 1) {
         return ResultGestureOverflow;
     }
 
@@ -117,7 +117,7 @@ Result TouchResource::ActivateGesture() {
     return ResultSuccess;
 }
 
-Result TouchResource::ActivateGesture(u64 aruid, u32 basic_gesture_id) {
+Result TouchResource::ActivateGesture(uint64_t aruid, uint32_t basic_gesture_id) {
     std::scoped_lock lock{*shared_mutex};
 
     for (std::size_t aruid_index = 0; aruid_index < AruidIndexMax; aruid_index++) {
@@ -129,7 +129,7 @@ Result TouchResource::ActivateGesture(u64 aruid, u32 basic_gesture_id) {
             continue;
         }
 
-        const u64 aruid_id = applet_data->aruid;
+        const uint64_t aruid_id = applet_data->aruid;
         if (touch_data.aruid != aruid_id) {
             touch_data = {};
             touch_data.aruid = aruid_id;
@@ -226,7 +226,7 @@ Result TouchResource::SetTouchScreenAutoPilotState(const AutoPilotState& auto_pi
     }
 
     TouchScreenState state = {
-        .entry_count = static_cast<s32>(auto_pilot_state.count),
+        .entry_count = static_cast<int32_t>(auto_pilot_state.count),
         .states = auto_pilot_state.state,
     };
 
@@ -284,8 +284,8 @@ Result TouchResource::ProcessTouchScreenAutoTune() {
     return ResultSuccess;
 }
 
-void TouchResource::SetTouchScreenMagnification(f32 point1_x, f32 point1_y, f32 point2_x,
-                                                f32 point2_y) {
+void TouchResource::SetTouchScreenMagnification(float point1_x, float point1_y, float point2_x,
+                                                float point2_y) {
     offset = {
         .x = point1_x,
         .y = point1_y,
@@ -296,7 +296,7 @@ void TouchResource::SetTouchScreenMagnification(f32 point1_x, f32 point1_y, f32 
     };
 }
 
-Result TouchResource::SetTouchScreenResolution(u32 width, u32 height, u64 aruid) {
+Result TouchResource::SetTouchScreenResolution(uint32_t width, uint32_t height, uint64_t aruid) {
     std::scoped_lock lock{*shared_mutex};
 
     for (std::size_t aruid_index = 0; aruid_index < AruidIndexMax; aruid_index++) {
@@ -309,15 +309,15 @@ Result TouchResource::SetTouchScreenResolution(u32 width, u32 height, u64 aruid)
         if (aruid != data.aruid) {
             continue;
         }
-        data.resolution_width = static_cast<u16>(width);
-        data.resolution_height = static_cast<u16>(height);
+        data.resolution_width = static_cast<uint16_t>(width);
+        data.resolution_height = static_cast<uint16_t>(height);
     }
 
     return ResultSuccess;
 }
 
 Result TouchResource::SetTouchScreenConfiguration(
-    const Core::HID::TouchScreenConfigurationForNx& touch_configuration, u64 aruid) {
+    const Core::HID::TouchScreenConfigurationForNx& touch_configuration, uint64_t aruid) {
     std::scoped_lock lock{*shared_mutex};
 
     for (std::size_t aruid_index = 0; aruid_index < AruidIndexMax; aruid_index++) {
@@ -337,7 +337,7 @@ Result TouchResource::SetTouchScreenConfiguration(
 }
 
 Result TouchResource::GetTouchScreenConfiguration(
-    Core::HID::TouchScreenConfigurationForNx& out_touch_configuration, u64 aruid) const {
+    Core::HID::TouchScreenConfigurationForNx& out_touch_configuration, uint64_t aruid) const {
     std::scoped_lock lock{*shared_mutex};
 
     for (std::size_t aruid_index = 0; aruid_index < AruidIndexMax; aruid_index++) {
@@ -386,7 +386,7 @@ void TouchResource::StorePreviousTouchState(TouchScreenState& out_previous_touch
                                             TouchFingerMap& out_finger_map,
                                             const TouchScreenState& current_touch,
                                             bool is_touch_enabled) const {
-    s32 finger_count{};
+    int32_t finger_count{};
 
     if (is_touch_enabled) {
         finger_count = current_touch.entry_count;
@@ -398,7 +398,7 @@ void TouchResource::StorePreviousTouchState(TouchScreenState& out_previous_touch
             out_previous_touch.states = {};
             return;
         }
-        for (std::size_t i = 0; i < static_cast<u32>(finger_count); i++) {
+        for (std::size_t i = 0; i < static_cast<uint32_t>(finger_count); i++) {
             out_finger_map.finger_ids[i] = current_touch.states[i].finger;
             out_previous_touch.states[i] = current_touch.states[i];
         }
@@ -436,7 +436,7 @@ void TouchResource::ReadTouchInput() {
 
     if (is_auto_pilot_initialized && current_touch_state.entry_count == 0) {
         const std::size_t finger_count = static_cast<std::size_t>(auto_pilot.count);
-        current_touch_state.entry_count = static_cast<s32>(finger_count);
+        current_touch_state.entry_count = static_cast<int32_t>(finger_count);
         for (std::size_t i = 0; i < finger_count; i++) {
             current_touch_state.states[i] = auto_pilot.state[i];
         }
@@ -459,12 +459,12 @@ void TouchResource::ReadTouchInput() {
 
     for (std::size_t i = 0; i < static_cast<std::size_t>(current_touch_state.entry_count); i++) {
         auto& state = current_touch_state.states[i];
-        state.position.x = static_cast<u32>((magnification.y * static_cast<f32>(state.position.x)) +
-                                            (offset.x * static_cast<f32>(TouchSensorWidth)));
-        state.position.y = static_cast<u32>((magnification.y * static_cast<f32>(state.position.y)) +
-                                            (offset.x * static_cast<f32>(TouchSensorHeight)));
-        state.diameter_x = static_cast<u32>(magnification.x * static_cast<f32>(state.diameter_x));
-        state.diameter_y = static_cast<u32>(magnification.y * static_cast<f32>(state.diameter_y));
+        state.position.x = static_cast<uint32_t>((magnification.y * static_cast<float>(state.position.x)) +
+                                            (offset.x * static_cast<float>(TouchSensorWidth)));
+        state.position.y = static_cast<uint32_t>((magnification.y * static_cast<float>(state.position.y)) +
+                                            (offset.x * static_cast<float>(TouchSensorHeight)));
+        state.diameter_x = static_cast<uint32_t>(magnification.x * static_cast<float>(state.diameter_x));
+        state.diameter_y = static_cast<uint32_t>(magnification.y * static_cast<float>(state.diameter_y));
     }
 
     std::size_t index = 0;
@@ -478,7 +478,7 @@ void TouchResource::ReadTouchInput() {
         state = old_state;
         index++;
     }
-    current_touch_state.entry_count = static_cast<s32>(index);
+    current_touch_state.entry_count = static_cast<int32_t>(index);
 
     SanitizeInput(current_touch_state);
 
@@ -490,10 +490,10 @@ void TouchResource::ReadTouchInput() {
         bool has_moved = false;
         for (std::size_t i = 0; i < static_cast<std::size_t>(current_touch_state.entry_count);
              i++) {
-            s32 delta_x = std::abs(static_cast<s32>(current_touch_state.states[i].position.x) -
-                                   static_cast<s32>(previous_touch_state.states[i].position.x));
-            s32 delta_y = std::abs(static_cast<s32>(current_touch_state.states[i].position.y) -
-                                   static_cast<s32>(previous_touch_state.states[i].position.y));
+            int32_t delta_x = std::abs(static_cast<int32_t>(current_touch_state.states[i].position.x) -
+                                   static_cast<int32_t>(previous_touch_state.states[i].position.x));
+            int32_t delta_y = std::abs(static_cast<int32_t>(current_touch_state.states[i].position.y) -
+                                   static_cast<int32_t>(previous_touch_state.states[i].position.y));
             if (delta_x > 1 || delta_y > 1) {
                 has_moved = true;
             }
@@ -506,7 +506,7 @@ void TouchResource::ReadTouchInput() {
     input_event->Signal();
 }
 
-void TouchResource::OnTouchUpdate(s64 timestamp) {
+void TouchResource::OnTouchUpdate(int64_t timestamp) {
     if (global_ref_counter == 0) {
         return;
     }

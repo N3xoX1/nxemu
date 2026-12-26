@@ -28,6 +28,8 @@ struct Live final : Shader::Environment {
     Shader::TexturePixelFormat ReadTexturePixelFormat(u32 h) override {++reads;return formats.at(h);}
     bool IsTexturePixelFormatInteger(u32) override {throw std::runtime_error("Unexpected format query");}
     u32 ReadTextureSamples(u32 h) override {++reads;const auto it=samples.find(h);return it==samples.end()?1:it->second;}
+    std::unordered_map<u32,Shader::TextureNumericType> numeric;
+    Shader::TextureNumericType ReadTextureNumericType(u32 h) override {++reads;const std::unordered_map<u32,Shader::TextureNumericType>::iterator it=numeric.find(h);return it==numeric.end()?Shader::TextureNumericType::Float:it->second;}
     u32 ReadViewportTransformState() override {return viewport;}
     u32 TextureBoundBuffer() const override {return bound;}
     u32 LocalMemorySize() const override {return local;}
@@ -129,6 +131,17 @@ int main()try {
         auto live=Live{};live.samples[9]=4;Check(samples.Matches(live));++cases;
         live.samples[9]=1;Check(!samples.Matches(live));++cases;
         live.samples.clear();Check(!samples.Matches(live));++cases;
+    }
+    {
+        // So is the numeric type of a texture read as raw bits. A cache without it is not refused.
+        std::unordered_map<u64,u32> typed=source.constants;
+        typed[TextureNumericKey(9)]=static_cast<u32>(Shader::TextureNumericType::UnsignedInt);
+        DependencyProof integer{proof.stage,proof.start,proof.local_memory,proof.shared_memory,proof.texture_bound,proof.viewport,proof.workgroup,proof.header,proof.passthrough,proof.texture_types,proof.pixel_formats,typed,replacements};
+        Live live{};live.numeric[9]=Shader::TextureNumericType::UnsignedInt;
+        Check(integer.Matches(live));++cases;
+        Check(proof.Matches(live));++cases;
+        live.numeric[9]=Shader::TextureNumericType::SignedInt;Check(!integer.Matches(live));++cases;
+        live.numeric.clear();Check(!integer.Matches(live));++cases;
     }
     auto geometry=proof;geometry.stage=Shader::Stage::Geometry;
     auto geometric=Live{};geometric.Stage(Shader::Stage::Geometry);

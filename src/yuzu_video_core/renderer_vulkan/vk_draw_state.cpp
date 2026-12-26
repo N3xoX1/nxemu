@@ -11,7 +11,7 @@
 
 #include <boost/container/static_vector.hpp>
 
-#include "yuzu_common/common_types.h"
+#include <cstdint>
 #include "yuzu_common/logging/log.h"
 #include "video_settings.h"
 #include "yuzu_video_core/dirty_flags.h"
@@ -38,7 +38,7 @@ namespace {
 
 /// Batches discrete EDS1/2/3 scalar dynamic state commands into one scheduler record
 struct DynamicScalars {
-    enum : u32 {
+    enum : uint32_t {
         CullMode = 1U << 0,
         DepthCompare = 1U << 1,
         FrontFace = 1U << 2,
@@ -53,14 +53,14 @@ struct DynamicScalars {
         DepthClampEnable = 1U << 11,
         DepthBiasEnable = 1U << 12,
     };
-    u32 present{};
-    u32 enables{};
-    u8 cull_mode{};
-    u8 depth_compare{};
-    u8 front_face{};
-    u8 logic_op{};
+    uint32_t present{};
+    uint32_t enables{};
+    uint8_t cull_mode{};
+    uint8_t depth_compare{};
+    uint8_t front_face{};
+    uint8_t logic_op{};
 
-    void SetEnable(u32 bit, bool enable) {
+    void SetEnable(uint32_t bit, bool enable) {
         present |= bit;
         if (enable) {
             enables |= bit;
@@ -70,8 +70,8 @@ struct DynamicScalars {
 
 void RecordDynamicScalars(Scheduler& scheduler, const DynamicScalars& scalars) {
     scheduler.Record([scalars](vk::CommandBuffer cmdbuf) {
-        const u32 present = scalars.present;
-        const u32 enables = scalars.enables;
+        const uint32_t present = scalars.present;
+        const uint32_t enables = scalars.enables;
         if ((present & DynamicScalars::CullMode) != 0) {
             cmdbuf.SetCullModeEXT(static_cast<VkCullModeFlags>(scalars.cull_mode));
         }
@@ -127,10 +127,10 @@ float EmulatedDepthCompareOffset(const Device& device, const IR::DrawBlocks& blo
 
 /// The render area, which the viewports of a block with whole_render_area are
 struct RenderArea {
-    u32 x;
-    u32 y;
-    u32 width;
-    u32 height;
+    uint32_t x;
+    uint32_t y;
+    uint32_t width;
+    uint32_t height;
     bool upside_down;
 };
 
@@ -138,10 +138,10 @@ RenderArea ToRenderArea(const IR::ViewportsBlock& block) {
     const IR::ViewportsBlock::Viewport& src = block.viewports[0];
     const bool upside_down = std::signbit(src.height);
     return RenderArea{
-        .x = static_cast<u32>(src.x),
-        .y = static_cast<u32>(upside_down ? src.y + src.height : src.y),
-        .width = static_cast<u32>(src.width),
-        .height = static_cast<u32>(std::abs(src.height)),
+        .x = static_cast<uint32_t>(src.x),
+        .y = static_cast<uint32_t>(upside_down ? src.y + src.height : src.y),
+        .width = static_cast<uint32_t>(src.width),
+        .height = static_cast<uint32_t>(std::abs(src.height)),
         .upside_down = upside_down,
     };
 }
@@ -161,7 +161,7 @@ ViewportList BlockViewports(const Device& device, const IR::ViewportsBlock& bloc
     return list;
 }
 
-ScissorList BlockScissors(const IR::ViewportsBlock& block, u32 up_scale, u32 down_shift) {
+ScissorList BlockScissors(const IR::ViewportsBlock& block, uint32_t up_scale, uint32_t down_shift) {
     ScissorList list;
     if (block.whole_render_area != 0) {
         list.fill(RenderAreaScissor(block, up_scale, down_shift));
@@ -217,19 +217,19 @@ VkViewport GetViewportState(const Device& device, const IR::ViewportsBlock& bloc
                             src.swizzle[1] == IR::ViewportSwizzle::NegativeY);
 }
 
-VkRect2D MakeScissor(s32 min_x, s32 max_x, s32 min_y, s32 max_y, u32 up_scale, u32 down_shift) {
-    const auto scale_up = [&](s32 value) -> s32 {
+VkRect2D MakeScissor(int32_t min_x, int32_t max_x, int32_t min_y, int32_t max_y, uint32_t up_scale, uint32_t down_shift) {
+    const auto scale_up = [&](int32_t value) -> int32_t {
         if (value == 0) {
             return 0U;
         }
-        const s32 upset = value * up_scale;
-        s32 acumm = 0;
+        const int32_t upset = value * up_scale;
+        int32_t acumm = 0;
         if ((up_scale >> down_shift) == 0) {
             acumm = upset % 2;
         }
-        const s32 converted_value = (value * up_scale) >> down_shift;
-        return value < 0 ? std::min<s32>(converted_value - acumm, -1)
-                         : std::max<s32>(converted_value + acumm, 1);
+        const int32_t converted_value = (value * up_scale) >> down_shift;
+        return value < 0 ? std::min<int32_t>(converted_value - acumm, -1)
+                         : std::max<int32_t>(converted_value + acumm, 1);
     };
     min_y = std::max(min_y, 0);
     max_y = std::max(max_y, 0);
@@ -241,18 +241,18 @@ VkRect2D MakeScissor(s32 min_x, s32 max_x, s32 min_y, s32 max_y, u32 up_scale, u
     return scissor;
 }
 
-VkRect2D GetScissorState(const IR::ViewportsBlock& block, size_t index, u32 up_scale,
-                         u32 down_shift) {
+VkRect2D GetScissorState(const IR::ViewportsBlock& block, size_t index, uint32_t up_scale,
+                         uint32_t down_shift) {
     if ((block.scissor_mask >> index & 1) == 0) {
         return VkRect2D{.offset = {0, 0},
-                        .extent = {static_cast<u32>(std::numeric_limits<s32>::max()),
-                                   static_cast<u32>(std::numeric_limits<s32>::max())}};
+                        .extent = {static_cast<uint32_t>(std::numeric_limits<int32_t>::max()),
+                                   static_cast<uint32_t>(std::numeric_limits<int32_t>::max())}};
     }
     const IR::ViewportsBlock::Scissor& src = block.scissors[index];
     return MakeScissor(src.min_x, src.max_x, src.min_y, src.max_y, up_scale, down_shift);
 }
 
-VkRect2D RenderAreaScissor(const IR::ViewportsBlock& block, u32 up_scale, u32 down_shift) {
+VkRect2D RenderAreaScissor(const IR::ViewportsBlock& block, uint32_t up_scale, uint32_t down_shift) {
     const RenderArea area = ToRenderArea(block);
     return SurfaceClipScissor(area.x, area.y, area.width, area.height, up_scale, down_shift);
 }
@@ -276,7 +276,7 @@ void RasterizerVulkan::UpdateViewportsState(const IR::DrawBlocks& blocks) {
         VerifyViewports(device, maxwell3d->regs, list, scale, depth_offset);
     }
     scheduler.Record([this, list](vk::CommandBuffer cmdbuf) {
-        const u32 num_viewports = std::min<u32>(device.GetMaxViewports(), IR::ViewportsBlock::Count);
+        const uint32_t num_viewports = std::min<uint32_t>(device.GetMaxViewports(), IR::ViewportsBlock::Count);
         cmdbuf.SetViewport(0, vk::Span<VkViewport>(list.data(), num_viewports));
     });
 }
@@ -286,14 +286,14 @@ void RasterizerVulkan::UpdateScissorsState(const IR::ViewportsBlock& block) {
         return;
     }
     const bool scaled = texture_cache.IsRescaling();
-    const u32 up_scale = scaled ? videoSettings.resolution_info.up_scale : 1U;
-    const u32 down_shift = scaled ? videoSettings.resolution_info.down_shift : 0U;
+    const uint32_t up_scale = scaled ? videoSettings.resolution_info.up_scale : 1U;
+    const uint32_t down_shift = scaled ? videoSettings.resolution_info.down_shift : 0U;
     const ScissorList list = BlockScissors(block, up_scale, down_shift);
     if (IR::GetMode() == IR::Mode::Verify) [[unlikely]] {
         VerifyScissors(maxwell3d->regs, list, up_scale, down_shift);
     }
     scheduler.Record([this, list](vk::CommandBuffer cmdbuf) {
-        const u32 num_scissors = std::min<u32>(device.GetMaxViewports(), IR::ViewportsBlock::Count);
+        const uint32_t num_scissors = std::min<uint32_t>(device.GetMaxViewports(), IR::ViewportsBlock::Count);
         cmdbuf.SetScissor(0, vk::Span<VkRect2D>(list.data(), num_scissors));
     });
 }
@@ -361,15 +361,15 @@ void RasterizerVulkan::UpdateDynamicStates(const IR::DrawBlocks& blocks) {
         DynamicScalars scalars{};
         if (state_tracker.TouchCullMode()) {
             scalars.present |= DynamicScalars::CullMode;
-            scalars.cull_mode = static_cast<u8>(IrToVK::CullMode(raster));
+            scalars.cull_mode = static_cast<uint8_t>(IrToVK::CullMode(raster));
         }
         if (state_tracker.TouchDepthCompareOp()) {
             scalars.present |= DynamicScalars::DepthCompare;
-            scalars.depth_compare = static_cast<u8>(IrToVK::CompareOp(depth_stencil.depth_compare));
+            scalars.depth_compare = static_cast<uint8_t>(IrToVK::CompareOp(depth_stencil.depth_compare));
         }
         if (state_tracker.TouchFrontFace()) {
             scalars.present |= DynamicScalars::FrontFace;
-            scalars.front_face = static_cast<u8>(IrToVK::FrontFace(raster.front_face));
+            scalars.front_face = static_cast<uint8_t>(IrToVK::FrontFace(raster.front_face));
         }
         if (state_tracker.TouchStencilOp()) {
             scheduler.Record([front = depth_stencil.front,
@@ -440,7 +440,7 @@ void RasterizerVulkan::UpdateDynamicStates(const IR::DrawBlocks& blocks) {
         }
         if (device.IsExtExtendedDynamicState2ExtrasSupported() && state_tracker.TouchLogicOp()) {
             scalars.present |= DynamicScalars::LogicOp;
-            scalars.logic_op = static_cast<u8>(IrToVK::LogicOp(blend.logic_op));
+            scalars.logic_op = static_cast<uint8_t>(IrToVK::LogicOp(blend.logic_op));
         }
         if (scalars.present != 0) {
             RecordDynamicScalars(scheduler, scalars);
@@ -490,13 +490,13 @@ void RasterizerVulkan::UpdateStencilFaces(const IR::DepthStencilBlock& block) {
         return;
     }
     struct StencilUpdate {
-        u32 mask;
-        u32 front_ref;
-        u32 back_ref;
-        u32 front_write;
-        u32 back_write;
-        u32 front_compare;
-        u32 back_compare;
+        uint32_t mask;
+        uint32_t front_ref;
+        uint32_t back_ref;
+        uint32_t front_write;
+        uint32_t back_write;
+        uint32_t front_compare;
+        uint32_t back_compare;
     };
     const StencilUpdate update{
         .mask = (ref ? 1U : 0U) | (write ? 2U : 0U) | (compare ? 4U : 0U),
@@ -508,7 +508,7 @@ void RasterizerVulkan::UpdateStencilFaces(const IR::DepthStencilBlock& block) {
         .back_compare = back.compare_mask,
     };
     scheduler.Record([update](vk::CommandBuffer cmdbuf) {
-        const auto apply = [&](u32 front_val, u32 back_val, auto set) {
+        const auto apply = [&](uint32_t front_val, uint32_t back_val, auto set) {
             if (front_val == back_val) {
                 set(VK_STENCIL_FACE_FRONT_AND_BACK, front_val);
             } else {
@@ -517,18 +517,18 @@ void RasterizerVulkan::UpdateStencilFaces(const IR::DepthStencilBlock& block) {
             }
         };
         if ((update.mask & 1U) != 0) {
-            apply(update.front_ref, update.back_ref, [&](VkStencilFaceFlags faces, u32 value) {
+            apply(update.front_ref, update.back_ref, [&](VkStencilFaceFlags faces, uint32_t value) {
                 cmdbuf.SetStencilReference(faces, value);
             });
         }
         if ((update.mask & 2U) != 0) {
-            apply(update.front_write, update.back_write, [&](VkStencilFaceFlags faces, u32 value) {
+            apply(update.front_write, update.back_write, [&](VkStencilFaceFlags faces, uint32_t value) {
                 cmdbuf.SetStencilWriteMask(faces, value);
             });
         }
         if ((update.mask & 4U) != 0) {
             apply(update.front_compare, update.back_compare,
-                  [&](VkStencilFaceFlags faces, u32 value) {
+                  [&](VkStencilFaceFlags faces, uint32_t value) {
                       cmdbuf.SetStencilCompareMask(faces, value);
                   });
         }
@@ -584,14 +584,14 @@ void RasterizerVulkan::RefreshVertexInput(const IR::VertexInputBlock& input,
     boost::container::static_vector<VkVertexInputAttributeDescription2EXT, 32> attributes;
 
     // vkCmdSetVertexInputEXT replaces the complete vertex input state
-    u32 used_bindings{};
-    for (u32 index = 0; index < IR::VertexInputBlock::Count; ++index) {
+    uint32_t used_bindings{};
+    for (uint32_t index = 0; index < IR::VertexInputBlock::Count; ++index) {
         const IR::VertexInputBlock::Attribute& attribute = input.attributes[index];
         if (attribute.enable == 0) {
             continue;
         }
-        VkFormat& format = vertex_format_cache[(static_cast<u32>(attribute.numeric) << 6) |
-                                               static_cast<u32>(attribute.layout)];
+        VkFormat& format = vertex_format_cache[(static_cast<uint32_t>(attribute.numeric) << 6) |
+                                               static_cast<uint32_t>(attribute.layout)];
         if (format == VK_FORMAT_UNDEFINED) [[unlikely]] {
             // Both enums have the numbers of the registers (checked in maxwell_lowering.cpp)
             using GuestAttribute = Tegra::Engines::Maxwell3D::Regs::VertexAttribute;
@@ -607,10 +607,10 @@ void RasterizerVulkan::RefreshVertexInput(const IR::VertexInputBlock& input,
             .format = format,
             .offset = attribute.offset,
         });
-        used_bindings |= u32{1} << attribute.buffer;
+        used_bindings |= uint32_t{1} << attribute.buffer;
     }
-    for (u32 mask = used_bindings; mask != 0; mask &= mask - 1) {
-        const u32 binding = static_cast<u32>(std::countr_zero(mask));
+    for (uint32_t mask = used_bindings; mask != 0; mask &= mask - 1) {
+        const uint32_t binding = static_cast<uint32_t>(std::countr_zero(mask));
         const bool is_instanced = ((input.instanced_mask >> binding) & 1) != 0;
         bindings.push_back({
             .sType = VK_STRUCTURE_TYPE_VERTEX_INPUT_BINDING_DESCRIPTION_2_EXT,

@@ -14,7 +14,8 @@
 
 #include "yuzu_common/address_space.h"
 #include "yuzu_common/common_funcs.h"
-#include "yuzu_common/common_types.h"
+#include <array>
+#include <cstdint>
 #include "common/interface_pointer.h"
 #include "common/scratch_buffer.h"
 #include "common/swap.h"
@@ -36,7 +37,7 @@ class NvMap;
 
 namespace Service::Nvidia::Devices {
 
-enum class MappingFlags : u32 {
+enum class MappingFlags : uint32_t {
     None = 0,
     Fixed = 1 << 0,
     Sparse = 1 << 1,
@@ -49,23 +50,23 @@ public:
     explicit nvhost_as_gpu(Core::System& system_, Module& module, NvCore::Container& core);
     ~nvhost_as_gpu() override;
 
-    NvResult Ioctl1(DeviceFD fd, Ioctl command, std::span<const u8> input,
-                    std::span<u8> output) override;
-    NvResult Ioctl2(DeviceFD fd, Ioctl command, std::span<const u8> input,
-                    std::span<const u8> inline_input, std::span<u8> output) override;
-    NvResult Ioctl3(DeviceFD fd, Ioctl command, std::span<const u8> input, std::span<u8> output,
-                    std::span<u8> inline_output) override;
+    NvResult Ioctl1(DeviceFD fd, Ioctl command, std::span<const uint8_t> input,
+                    std::span<uint8_t> output) override;
+    NvResult Ioctl2(DeviceFD fd, Ioctl command, std::span<const uint8_t> input,
+                    std::span<const uint8_t> inline_input, std::span<uint8_t> output) override;
+    NvResult Ioctl3(DeviceFD fd, Ioctl command, std::span<const uint8_t> input, std::span<uint8_t> output,
+                    std::span<uint8_t> inline_output) override;
 
     void OnOpen(NvCore::SessionId session_id, DeviceFD fd) override;
     void OnClose(DeviceFD fd) override;
 
-    Kernel::KEvent* QueryEvent(u32 event_id) override;
+    Kernel::KEvent* QueryEvent(uint32_t event_id) override;
 
     struct VaRegion {
-        u64 offset;
-        u32 page_size;
-        u32 _pad0_;
-        u64 pages;
+        uint64_t offset;
+        uint32_t page_size;
+        uint32_t _pad0_;
+        uint64_t pages;
     };
     static_assert(sizeof(VaRegion) == 0x18);
 
@@ -101,12 +102,12 @@ private:
     static_assert(sizeof(IoctlFreeSpace) == 16, "IoctlFreeSpace is incorrect size");
 
     struct IoctlRemapEntry {
-        u16 flags;
-        u16 kind;
+        uint16_t flags;
+        uint16_t kind;
         NvCore::NvMap::Handle::Id handle;
-        u32 handle_offset_big_pages;
-        u32 as_offset_big_pages;
-        u32 big_pages;
+        uint32_t handle_offset_big_pages;
+        uint32_t as_offset_big_pages;
+        uint32_t big_pages;
     };
     static_assert(sizeof(IoctlRemapEntry) == 20, "IoctlRemapEntry is incorrect size");
 
@@ -152,7 +153,7 @@ private:
     NvResult GetVARegions1(IoctlGetVaRegions& params);
     NvResult GetVARegions3(IoctlGetVaRegions& params, std::span<VaRegion> regions);
 
-    bool FreeMappingLocked(u64 offset);
+    bool FreeMappingLocked(uint64_t offset);
 
     Module& module;
 
@@ -161,15 +162,15 @@ private:
 
     struct Mapping {
         NvCore::NvMap::Handle::Id handle;
-        DAddr ptr;
-        u64 offset;
-        u64 size;
+        uint64_t ptr;
+        uint64_t offset;
+        uint64_t size;
         bool fixed;
         bool big_page; // Effective page-table granularity used by this mapping
         bool sparse_alloc;
         std::list<std::shared_ptr<Mapping>>::iterator allocation_entry{};
 
-        Mapping(NvCore::NvMap::Handle::Id handle_, DAddr ptr_, u64 offset_, u64 size_, bool fixed_,
+        Mapping(NvCore::NvMap::Handle::Id handle_, uint64_t ptr_, uint64_t offset_, uint64_t size_, bool fixed_,
                 bool big_page_, bool sparse_alloc_)
             : handle(handle_), ptr(ptr_), offset(offset_), size(size_), fixed(fixed_),
               big_page(big_page_), sparse_alloc(sparse_alloc_) {}
@@ -192,47 +193,47 @@ private:
     };
 
     struct SparseMapping {
-        u64 size;
+        uint64_t size;
         std::shared_ptr<SparsePin> pin;
     };
 
     struct Allocation {
-        u64 size;
+        uint64_t size;
         std::list<std::shared_ptr<Mapping>> mappings;
-        std::map<u64, SparseMapping> sparse_mappings;
-        u32 page_size;
+        std::map<uint64_t, SparseMapping> sparse_mappings;
+        uint32_t page_size;
         bool sparse;
         bool big_pages;
     };
 
-    std::size_t ReplaceSparseOwnershipLocked(Allocation& allocation, u64 start, u64 size,
+    std::size_t ReplaceSparseOwnershipLocked(Allocation& allocation, uint64_t start, uint64_t size,
                                              std::shared_ptr<SparsePin> new_pin);
 
-    std::map<u64, std::shared_ptr<Mapping>>
+    std::map<uint64_t, std::shared_ptr<Mapping>>
         mapping_map; //!< This maps the base addresses of mapped buffers to their total sizes and
                      //!< mapping type, this is needed as what was originally a single buffer may
                      //!< have been split into multiple GPU side buffers with the remap flag.
-    std::map<u64, Allocation> allocation_map; //!< Holds allocations created by AllocSpace from
+    std::map<uint64_t, Allocation> allocation_map; //!< Holds allocations created by AllocSpace from
                                               //!< which fixed buffers can be mapped into
     std::mutex mutex;                         //!< Locks all AS operations
 
     struct VM {
-        static constexpr u32 YUZU_PAGESIZE{0x1000};
-        static constexpr u32 PAGE_SIZE_BITS{std::countr_zero(YUZU_PAGESIZE)};
+        static constexpr uint32_t YUZU_PAGESIZE{0x1000};
+        static constexpr uint32_t PAGE_SIZE_BITS{std::countr_zero(YUZU_PAGESIZE)};
 
-        static constexpr u32 SUPPORTED_BIG_PAGE_SIZES{0x30000};
-        static constexpr u32 DEFAULT_BIG_PAGE_SIZE{0x20000};
-        u32 big_page_size{DEFAULT_BIG_PAGE_SIZE};
-        u32 big_page_size_bits{std::countr_zero(DEFAULT_BIG_PAGE_SIZE)};
+        static constexpr uint32_t SUPPORTED_BIG_PAGE_SIZES{0x30000};
+        static constexpr uint32_t DEFAULT_BIG_PAGE_SIZE{0x20000};
+        uint32_t big_page_size{DEFAULT_BIG_PAGE_SIZE};
+        uint32_t big_page_size_bits{std::countr_zero(DEFAULT_BIG_PAGE_SIZE)};
 
-        static constexpr u32 VA_START_SHIFT{10};
-        static constexpr u64 DEFAULT_VA_SPLIT{1ULL << 34};
-        static constexpr u64 DEFAULT_VA_RANGE{1ULL << 37};
-        u64 va_range_start{DEFAULT_BIG_PAGE_SIZE << VA_START_SHIFT};
-        u64 va_range_split{DEFAULT_VA_SPLIT};
-        u64 va_range_end{DEFAULT_VA_RANGE};
+        static constexpr uint32_t VA_START_SHIFT{10};
+        static constexpr uint64_t DEFAULT_VA_SPLIT{1ULL << 34};
+        static constexpr uint64_t DEFAULT_VA_RANGE{1ULL << 37};
+        uint64_t va_range_start{DEFAULT_BIG_PAGE_SIZE << VA_START_SHIFT};
+        uint64_t va_range_split{DEFAULT_VA_SPLIT};
+        uint64_t va_range_end{DEFAULT_VA_RANGE};
 
-        using Allocator = Common::FlatAllocator<u32, 0, 32>;
+        using Allocator = Common::FlatAllocator<uint32_t, 0, 32>;
 
         std::unique_ptr<Allocator> big_page_allocator;
         std::shared_ptr<Allocator>

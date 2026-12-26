@@ -17,17 +17,17 @@ Value::Value(IR::Patch value) noexcept : type{Type::Patch}, patch{value} {}
 
 Value::Value(bool value) noexcept : type{Type::U1}, imm_u1{value} {}
 
-Value::Value(u8 value) noexcept : type{Type::U8}, imm_u8{value} {}
+Value::Value(uint8_t value) noexcept : type{Type::U8}, imm_u8{value} {}
 
-Value::Value(u16 value) noexcept : type{Type::U16}, imm_u16{value} {}
+Value::Value(uint16_t value) noexcept : type{Type::U16}, imm_u16{value} {}
 
-Value::Value(u32 value) noexcept : type{Type::U32}, imm_u32{value} {}
+Value::Value(uint32_t value) noexcept : type{Type::U32}, imm_u32{value} {}
 
-Value::Value(f32 value) noexcept : type{Type::F32}, imm_f32{value} {}
+Value::Value(float value) noexcept : type{Type::F32}, imm_f32{value} {}
 
-Value::Value(u64 value) noexcept : type{Type::U64}, imm_u64{value} {}
+Value::Value(uint64_t value) noexcept : type{Type::U64}, imm_u64{value} {}
 
-Value::Value(f64 value) noexcept : type{Type::F64}, imm_f64{value} {}
+Value::Value(double value) noexcept : type{Type::F64}, imm_f64{value} {}
 
 IR::Type Value::Type() const noexcept {
     if (IsPhi()) {

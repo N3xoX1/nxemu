@@ -3,7 +3,7 @@
 
 #include "common/alignment.h"
 #include "common/scope_exit.h"
-#include "yuzu_common/common_types.h"
+#include <cstdint>
 #include "core/core.h"
 #include "core/hle/kernel/k_device_address_space.h"
 #include "core/hle/kernel/k_process.h"
@@ -11,7 +11,7 @@
 
 namespace Kernel::Svc {
 
-constexpr inline u64 DeviceAddressSpaceAlignMask = (1ULL << 22) - 1;
+constexpr inline uint64_t DeviceAddressSpaceAlignMask = (1ULL << 22) - 1;
 
 constexpr bool IsProcessAndDeviceAligned(uint64_t process_address, uint64_t device_address) {
     return (process_address & DeviceAddressSpaceAlignMask) ==
@@ -80,7 +80,7 @@ constexpr bool IsValidDeviceMemoryPermission(MemoryPermission device_perm) {
 
 Result MapDeviceAddressSpaceByForce(Core::System& system, Handle das_handle, Handle process_handle,
                                     uint64_t process_address, uint64_t size,
-                                    uint64_t device_address, u32 option) {
+                                    uint64_t device_address, uint32_t option) {
     // Decode the option.
     const MapDeviceAddressSpaceOption option_pack{option};
     const auto device_perm = option_pack.permission;
@@ -120,7 +120,7 @@ Result MapDeviceAddressSpaceByForce(Core::System& system, Handle das_handle, Han
 
 Result MapDeviceAddressSpaceAligned(Core::System& system, Handle das_handle, Handle process_handle,
                                     uint64_t process_address, uint64_t size,
-                                    uint64_t device_address, u32 option) {
+                                    uint64_t device_address, uint32_t option) {
     // Decode the option.
     const MapDeviceAddressSpaceOption option_pack{option};
     const auto device_perm = option_pack.permission;
@@ -204,14 +204,14 @@ Result DetachDeviceAddressSpace64(Core::System& system, DeviceName device_name, 
 
 Result MapDeviceAddressSpaceByForce64(Core::System& system, Handle das_handle,
                                       Handle process_handle, uint64_t process_address,
-                                      uint64_t size, uint64_t device_address, u32 option) {
+                                      uint64_t size, uint64_t device_address, uint32_t option) {
     R_RETURN(MapDeviceAddressSpaceByForce(system, das_handle, process_handle, process_address, size,
                                           device_address, option));
 }
 
 Result MapDeviceAddressSpaceAligned64(Core::System& system, Handle das_handle,
                                       Handle process_handle, uint64_t process_address,
-                                      uint64_t size, uint64_t device_address, u32 option) {
+                                      uint64_t size, uint64_t device_address, uint32_t option) {
     R_RETURN(MapDeviceAddressSpaceAligned(system, das_handle, process_handle, process_address, size,
                                           device_address, option));
 }
@@ -239,14 +239,14 @@ Result DetachDeviceAddressSpace64From32(Core::System& system, DeviceName device_
 
 Result MapDeviceAddressSpaceByForce64From32(Core::System& system, Handle das_handle,
                                             Handle process_handle, uint64_t process_address,
-                                            uint32_t size, uint64_t device_address, u32 option) {
+                                            uint32_t size, uint64_t device_address, uint32_t option) {
     R_RETURN(MapDeviceAddressSpaceByForce(system, das_handle, process_handle, process_address, size,
                                           device_address, option));
 }
 
 Result MapDeviceAddressSpaceAligned64From32(Core::System& system, Handle das_handle,
                                             Handle process_handle, uint64_t process_address,
-                                            uint32_t size, uint64_t device_address, u32 option) {
+                                            uint32_t size, uint64_t device_address, uint32_t option) {
     R_RETURN(MapDeviceAddressSpaceAligned(system, das_handle, process_handle, process_address, size,
                                           device_address, option));
 }

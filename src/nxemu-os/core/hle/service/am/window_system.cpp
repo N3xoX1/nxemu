@@ -234,7 +234,7 @@ bool WindowSystem::PruneTerminatedAppletsLocked(
             if (broker != nullptr && applet->frontend == nullptr &&
                 IsWebAppletId(applet->applet_id) && applet->web_in_data.size() >= 2 &&
                 !broker->IsCompleted() && broker->GetOutData().IsEmpty()) {
-                if (std::optional<std::vector<u8>> out = Frontend::MakeWebExitDataFromArgs(
+                if (std::optional<std::vector<uint8_t>> out = Frontend::MakeWebExitDataFromArgs(
                         applet->web_in_data[0], applet->web_in_data[1],
                         Frontend::WebExitReason::EndButtonPressed)) {
                     LOG_WARNING(Service_AM,

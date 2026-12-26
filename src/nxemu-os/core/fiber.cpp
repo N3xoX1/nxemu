@@ -3,7 +3,7 @@
 
 #include <mutex>
 
-#include "yuzu_common/common_types.h"
+#include <cstdint>
 #include "common/asserts.h"
 #include "core/fiber.h"
 #include "common/virtual_buffer.h"
@@ -17,8 +17,8 @@ constexpr std::size_t default_stack_size = 512 * 1024;
 struct Fiber::FiberImpl {
     FiberImpl() : stack{default_stack_size}, rewind_stack{default_stack_size} {}
 
-    VirtualBuffer<u8> stack;
-    VirtualBuffer<u8> rewind_stack;
+    VirtualBuffer<uint8_t> stack;
+    VirtualBuffer<uint8_t> rewind_stack;
 
     std::mutex guard;
     std::function<void()> entry_point;
@@ -27,8 +27,8 @@ struct Fiber::FiberImpl {
     bool is_thread_fiber{};
     bool released{};
 
-    u8* stack_limit{};
-    u8* rewind_stack_limit{};
+    uint8_t* stack_limit{};
+    uint8_t* rewind_stack_limit{};
     boost::context::detail::fcontext_t context{};
     boost::context::detail::fcontext_t rewind_context{};
 };
@@ -50,7 +50,7 @@ void Fiber::OnRewind([[maybe_unused]] boost::context::detail::transfer_t& transf
     ASSERT(impl->context != nullptr);
     impl->context = impl->rewind_context;
     impl->rewind_context = nullptr;
-    u8* tmp = impl->stack_limit;
+    uint8_t* tmp = impl->stack_limit;
     impl->stack_limit = impl->rewind_stack_limit;
     impl->rewind_stack_limit = tmp;
     impl->rewind_point();
@@ -71,7 +71,7 @@ Fiber::Fiber(std::function<void()>&& entry_point_func) : impl{std::make_unique<F
     impl->entry_point = std::move(entry_point_func);
     impl->stack_limit = impl->stack.data();
     impl->rewind_stack_limit = impl->rewind_stack.data();
-    u8* stack_base = impl->stack_limit + default_stack_size;
+    uint8_t* stack_base = impl->stack_limit + default_stack_size;
     impl->context =
         boost::context::detail::make_fcontext(stack_base, impl->stack.size(), FiberStartFunc);
 }
@@ -102,7 +102,7 @@ void Fiber::Exit() {
 void Fiber::Rewind() {
     ASSERT(impl->rewind_point);
     ASSERT(impl->rewind_context == nullptr);
-    u8* stack_base = impl->rewind_stack_limit + default_stack_size;
+    uint8_t* stack_base = impl->rewind_stack_limit + default_stack_size;
     impl->rewind_context =
         boost::context::detail::make_fcontext(stack_base, impl->stack.size(), RewindStartFunc);
     boost::context::detail::jump_fcontext(impl->rewind_context, this);

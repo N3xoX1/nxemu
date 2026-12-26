@@ -19,10 +19,10 @@ void AuxInfo::Update(BehaviorInfo::ErrorInfo& error_info, const InParameterVersi
     if (buffer_unmapped || in_params.is_new) {
         const bool send_unmapped{!pool_mapper.TryAttachBuffer(
             error_info, workbuffers[0], in_specific->send_buffer_info_address,
-            sizeof(AuxBufferInfo) + in_specific->count_max * sizeof(s32))};
+            sizeof(AuxBufferInfo) + in_specific->count_max * sizeof(int32_t))};
         const bool return_unmapped{!pool_mapper.TryAttachBuffer(
             error_info, workbuffers[1], in_specific->return_buffer_info_address,
-            sizeof(AuxBufferInfo) + in_specific->count_max * sizeof(s32))};
+            sizeof(AuxBufferInfo) + in_specific->count_max * sizeof(int32_t))};
 
         buffer_unmapped = send_unmapped || return_unmapped;
 
@@ -37,7 +37,7 @@ void AuxInfo::Update(BehaviorInfo::ErrorInfo& error_info, const InParameterVersi
         }
     } else {
         error_info.error_code = ResultSuccess;
-        error_info.address = CpuAddr(0);
+        error_info.address = uint64_t(0);
     }
 }
 
@@ -54,10 +54,10 @@ void AuxInfo::Update(BehaviorInfo::ErrorInfo& error_info, const InParameterVersi
     if (buffer_unmapped || in_params.is_new) {
         const bool send_unmapped{!pool_mapper.TryAttachBuffer(
             error_info, workbuffers[0], params->send_buffer_info_address,
-            sizeof(AuxBufferInfo) + params->count_max * sizeof(s32))};
+            sizeof(AuxBufferInfo) + params->count_max * sizeof(int32_t))};
         const bool return_unmapped{!pool_mapper.TryAttachBuffer(
             error_info, workbuffers[1], params->return_buffer_info_address,
-            sizeof(AuxBufferInfo) + params->count_max * sizeof(s32))};
+            sizeof(AuxBufferInfo) + params->count_max * sizeof(int32_t))};
 
         buffer_unmapped = send_unmapped || return_unmapped;
 
@@ -72,7 +72,7 @@ void AuxInfo::Update(BehaviorInfo::ErrorInfo& error_info, const InParameterVersi
         }
     } else {
         error_info.error_code = ResultSuccess;
-        error_info.address = CpuAddr(0);
+        error_info.address = uint64_t(0);
     }
 }
 
@@ -88,7 +88,7 @@ void AuxInfo::InitializeResultState(EffectResultState& result_state) {}
 
 void AuxInfo::UpdateResultState(EffectResultState& cpu_state, EffectResultState& dsp_state) {}
 
-CpuAddr AuxInfo::GetWorkbuffer(s32 index) {
+uint64_t AuxInfo::GetWorkbuffer(int32_t index) {
     return workbuffers[index].GetReference(true);
 }
 

@@ -24,12 +24,12 @@ public:
     ~SteadyClock() override = default;
 
     Result GetCurrentTimePoint(Out<SteadyClockTimePoint> out_time_point);
-    Result GetTestOffset(Out<s64> out_test_offset);
-    Result SetTestOffset(s64 test_offset);
-    Result GetRtcValue(Out<s64> out_rtc_value);
+    Result GetTestOffset(Out<int64_t> out_test_offset);
+    Result SetTestOffset(int64_t test_offset);
+    Result GetRtcValue(Out<int64_t> out_rtc_value);
     Result IsRtcResetDetected(Out<bool> out_is_detected);
     Result GetSetupResultValue(Out<Result> out_result);
-    Result GetInternalOffset(Out<s64> out_internal_offset);
+    Result GetInternalOffset(Out<int64_t> out_internal_offset);
 
 private:
     Core::System& m_system;

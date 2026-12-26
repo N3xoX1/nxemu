@@ -8,7 +8,7 @@
 #include <vector>
 
 #include "yuzu_common/common_funcs.h"
-#include "yuzu_common/common_types.h"
+#include <cstdint>
 #include "yuzu_common/socket_types.h"
 
 #ifdef _WIN32
@@ -69,7 +69,7 @@ enum class GetAddrInfoError {
 
 /// Cross-platform poll fd structure
 
-enum class PollEvents : u16 {
+enum class PollEvents : uint16_t {
     // Using Pascal case because IN is a macro on Windows.
     In = 1 << 0,
     Pri = 1 << 1,
@@ -106,9 +106,9 @@ constexpr IPv4Address TranslateIPv4(in_addr addr) {
 }
 #elif YUZU_UNIX
 constexpr IPv4Address TranslateIPv4(in_addr addr) {
-    const u32 bytes = addr.s_addr;
-    return IPv4Address{static_cast<u8>(bytes), static_cast<u8>(bytes >> 8),
-                       static_cast<u8>(bytes >> 16), static_cast<u8>(bytes >> 24)};
+    const uint32_t bytes = addr.s_addr;
+    return IPv4Address{static_cast<uint8_t>(bytes), static_cast<uint8_t>(bytes >> 8),
+                       static_cast<uint8_t>(bytes >> 16), static_cast<uint8_t>(bytes >> 24)};
 }
 #endif
 
@@ -117,7 +117,7 @@ constexpr IPv4Address TranslateIPv4(in_addr addr) {
 std::optional<IPv4Address> GetHostIPv4Address();
 
 std::string IPv4AddressToString(IPv4Address ip_addr);
-u32 IPv4AddressToInteger(IPv4Address ip_addr);
+uint32_t IPv4AddressToInteger(IPv4Address ip_addr);
 
 // named to avoid name collision with Windows macro
 Common::Expected<std::vector<AddrInfo>, GetAddrInfoError> GetAddressInfo(

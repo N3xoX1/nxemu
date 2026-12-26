@@ -4,7 +4,7 @@
 #pragma once
 
 #include "yuzu_common/common_funcs.h"
-#include "yuzu_common/common_types.h"
+#include <cstdint>
 
 namespace Kernel {
 class KProcess;
@@ -21,7 +21,7 @@ public:
     explicit Process(Core::System& system);
     ~Process();
 
-    bool Initialize(u64 program_id);
+    bool Initialize(uint64_t program_id);
     void Finalize();
 
     bool Run();
@@ -30,8 +30,8 @@ public:
     bool IsInitialized() const {
         return m_process != nullptr;
     }
-    u64 GetProcessId() const;
-    u64 GetProgramId() const {
+    uint64_t GetProcessId() const;
+    uint64_t GetProgramId() const {
         return m_program_id;
     }
     Kernel::KProcess* GetProcess() const {
@@ -41,9 +41,9 @@ public:
 private:
     Core::System& m_system;
     Kernel::KProcess* m_process{};
-    s32 m_main_thread_priority{};
-    u64 m_main_thread_stack_size{};
-    u64 m_program_id{};
+    int32_t m_main_thread_priority{};
+    uint64_t m_main_thread_stack_size{};
+    uint64_t m_program_id{};
     bool m_process_started{};
 };
 

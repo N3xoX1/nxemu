@@ -22,15 +22,15 @@ namespace Service::NS
 {
 
 namespace {
-Result ReadControlData(Core::System& system, u64 application_id, std::vector<u8>& data) {
+Result ReadControlData(Core::System& system, uint64_t application_id, std::vector<uint8_t>& data) {
     data.resize(ApplicationControlData::MaxSize);
-    u32 actual_size{};
+    uint32_t actual_size{};
     const auto status = system.GetSystemloader().GetPMControlData(application_id, data.data(),
-        static_cast<u32>(data.size()), actual_size);
+        static_cast<uint32_t>(data.size()), actual_size);
     if (status != LoaderResultStatus::Success || actual_size < ApplicationControlData::NacpSize ||
         actual_size > data.size()) {
         LOG_ERROR(Service_NS, "Control-data read failed: application_id={:016X}, status={}, size={:#x}",
-                  application_id, static_cast<u32>(status), actual_size);
+                  application_id, static_cast<uint32_t>(status), actual_size);
         R_THROW(ResultUnknown);
     }
     data.resize(actual_size);
@@ -70,18 +70,18 @@ void IReadOnlyApplicationControlDataInterface::GetApplicationControlData3Request
 void IReadOnlyApplicationControlDataInterface::ReplyApplicationControlData(HLERequestContext& ctx, bool modern) {
     struct Input {
         ApplicationControlSource source;
-        u8 resize_icon;
-        u8 index;
-        u8 padding[5];
-        u64 application_id;
+        uint8_t resize_icon;
+        uint8_t index;
+        uint8_t padding[5];
+        uint64_t application_id;
     };
     static_assert(sizeof(Input) == 16 && offsetof(Input, application_id) == 8);
     // The two flag bytes are padding in the legacy command and must be ignored there.
     IPC::RequestParser parser{ctx};
     const auto input = parser.PopRaw<Input>();
-    std::vector<u8> buffer(std::min(ctx.GetWriteBufferSize(), size_t{ApplicationControlData::MaxSize}));
+    std::vector<uint8_t> buffer(std::min(ctx.GetWriteBufferSize(), size_t{ApplicationControlData::MaxSize}));
     ControlDataResponse response;
-    const auto output = OutBuffer<BufferAttr_HipcMapAlias>{std::span<u8>{buffer}};
+    const OutBuffer<BufferAttr_HipcMapAlias> output{std::span<uint8_t>{buffer}};
     const Result result = modern
         ? GetApplicationControlData3(output, &response.flags_a, &response.flags_b,
             &response.actual_size, input.source, input.resize_icon, input.index, input.application_id)
@@ -103,15 +103,15 @@ void IReadOnlyApplicationControlDataInterface::ReplyApplicationControlData(HLERe
     reply.Push(response.actual_size);
 }
 
-Result IReadOnlyApplicationControlDataInterface::GetApplicationControlData(OutBuffer<BufferAttr_HipcMapAlias> out_buffer, Out<u32> out_actual_size, ApplicationControlSource application_control_source, u64 application_id)
+Result IReadOnlyApplicationControlDataInterface::GetApplicationControlData(OutBuffer<BufferAttr_HipcMapAlias> out_buffer, Out<uint32_t> out_actual_size, ApplicationControlSource application_control_source, uint64_t application_id)
 {
     LOG_INFO(Service_NS, "called with control_source={}, application_id={:016X}", application_control_source, application_id);
 
     *out_actual_size = 0;
-    if (!IsControlDataRequestSupported(static_cast<u8>(application_control_source), 0, 0)) {
+    if (!IsControlDataRequestSupported(static_cast<uint8_t>(application_control_source), 0, 0)) {
         R_THROW(ResultUnknown);
     }
-    std::vector<u8> data;
+    std::vector<uint8_t> data;
     R_TRY(ReadControlData(system, application_id, data));
     ControlDataResponse response;
     if (WriteApplicationControlData(data, out_buffer, false, false, response) != LoaderResultStatus::Success) {
@@ -122,25 +122,25 @@ Result IReadOnlyApplicationControlDataInterface::GetApplicationControlData(OutBu
 }
 
 Result IReadOnlyApplicationControlDataInterface::GetApplicationControlData3(
-    OutBuffer<BufferAttr_HipcMapAlias> out_buffer, Out<u32> out_flags_a, Out<u32> out_flags_b,
-    Out<u32> out_actual_size, ApplicationControlSource application_control_source,
-    u8 resize_icon, u8 control_data_index, u64 application_id)
+    OutBuffer<BufferAttr_HipcMapAlias> out_buffer, Out<uint32_t> out_flags_a, Out<uint32_t> out_flags_b,
+    Out<uint32_t> out_actual_size, ApplicationControlSource application_control_source,
+    uint8_t resize_icon, uint8_t control_data_index, uint64_t application_id)
 {
     *out_flags_a = 0;
     *out_flags_b = 0;
     *out_actual_size = 0;
     LOG_INFO(Service_NS, "called with control_source={}, resize={}, index={}, application_id={:016X}",
              application_control_source, resize_icon, control_data_index, application_id);
-    if (!IsControlDataRequestSupported(static_cast<u8>(application_control_source), resize_icon, control_data_index)) {
+    if (!IsControlDataRequestSupported(static_cast<uint8_t>(application_control_source), resize_icon, control_data_index)) {
         R_THROW(ResultUnknown);
     }
-    std::vector<u8> data;
+    std::vector<uint8_t> data;
     R_TRY(ReadControlData(system, application_id, data));
     ControlDataResponse response;
     const auto status = WriteApplicationControlData(data, out_buffer, true, resize_icon == 1, response);
     if (status != LoaderResultStatus::Success) {
         LOG_ERROR(Service_NS, "Control-data response failed: application_id={:016X}, status={}, buffer={:#x}",
-                  application_id, static_cast<u32>(status), out_buffer.size());
+                  application_id, static_cast<uint32_t>(status), out_buffer.size());
         R_THROW(ResultUnknown);
     }
     *out_flags_a = response.flags_a;
@@ -150,12 +150,12 @@ Result IReadOnlyApplicationControlDataInterface::GetApplicationControlData3(
 }
 
 Result IReadOnlyApplicationControlDataInterface::GetApplicationDesiredLanguage(
-    Out<ApplicationLanguage> out_desired_language, u32 supported_languages)
+    Out<ApplicationLanguage> out_desired_language, uint32_t supported_languages)
 {
     LOG_INFO(Service_NS, "called with supported_languages={:08X}", supported_languages);
 
     // Get language code from settings
-    const auto language_code = Set::GetLanguageCodeFromIndex(static_cast<s32>(osSettings.language_index));
+    const Set::LanguageCode language_code = Set::GetLanguageCodeFromIndex(static_cast<int32_t>(osSettings.language_index));
 
     // Convert to application language, get priority list
     const auto application_language = ConvertToApplicationLanguage(language_code);
@@ -186,7 +186,7 @@ Result IReadOnlyApplicationControlDataInterface::GetApplicationDesiredLanguage(
     R_THROW(Service::NS::ResultApplicationLanguageNotFound);
 }
 
-Result IReadOnlyApplicationControlDataInterface::ConvertApplicationLanguageToLanguageCode(Out<u64> out_language_code, ApplicationLanguage application_language)
+Result IReadOnlyApplicationControlDataInterface::ConvertApplicationLanguageToLanguageCode(Out<uint64_t> out_language_code, ApplicationLanguage application_language)
 {
     const auto language_code = ConvertToLanguageCode(application_language);
     if (language_code == std::nullopt)
@@ -195,7 +195,7 @@ Result IReadOnlyApplicationControlDataInterface::ConvertApplicationLanguageToLan
         R_THROW(Service::NS::ResultApplicationLanguageNotFound);
     }
 
-    *out_language_code = static_cast<u64>(*language_code);
+    *out_language_code = static_cast<uint64_t>(*language_code);
     R_SUCCEED();
 }
 

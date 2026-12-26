@@ -21,7 +21,7 @@ void BiquadFilterInfo::Update(BehaviorInfo::ErrorInfo& error_info,
     enabled = in_params.enabled;
 
     error_info.error_code = ResultSuccess;
-    error_info.address = CpuAddr(0);
+    error_info.address = uint64_t(0);
 }
 
 void BiquadFilterInfo::Update(BehaviorInfo::ErrorInfo& error_info,
@@ -40,7 +40,7 @@ void BiquadFilterInfo::Update(BehaviorInfo::ErrorInfo& error_info,
     enabled = in_params.enabled;
 
     error_info.error_code = ResultSuccess;
-    error_info.address = CpuAddr(0);
+    error_info.address = uint64_t(0);
 }
 
 void BiquadFilterInfo::UpdateForCommandGeneration() {

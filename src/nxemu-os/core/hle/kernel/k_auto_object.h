@@ -10,7 +10,7 @@
 
 #include "common/asserts.h"
 #include "yuzu_common/common_funcs.h"
-#include "yuzu_common/common_types.h"
+#include <cstdint>
 #include "core/hle/kernel/k_class_token.h"
 
 namespace Kernel {
@@ -99,7 +99,7 @@ public:
         return nullptr;
     }
 
-    u32 GetReferenceCount() const {
+    uint32_t GetReferenceCount() const {
         return m_ref_count.load();
     }
 
@@ -137,7 +137,7 @@ public:
 
     bool Open() {
         // Atomically increment the reference count, only if it's positive.
-        u32 cur_ref_count = m_ref_count.load(std::memory_order_acquire);
+        uint32_t cur_ref_count = m_ref_count.load(std::memory_order_acquire);
         do {
             if (cur_ref_count == 0) {
                 return false;
@@ -151,7 +151,7 @@ public:
 
     void Close() {
         // Atomically decrement the reference count, not allowing it to become negative.
-        u32 cur_ref_count = m_ref_count.load(std::memory_order_acquire);
+        uint32_t cur_ref_count = m_ref_count.load(std::memory_order_acquire);
         if (cur_ref_count > 0)
         {
             do
@@ -176,7 +176,7 @@ protected:
     KernelCore& m_kernel;
 
 private:
-    std::atomic<u32> m_ref_count{};
+    std::atomic<uint32_t> m_ref_count{};
 };
 
 class KAutoObjectWithListContainer;
@@ -203,8 +203,8 @@ public:
     }
 
 public:
-    virtual u64 GetId() const {
-        return reinterpret_cast<u64>(this);
+    virtual uint64_t GetId() const {
+        return reinterpret_cast<uint64_t>(this);
     }
 
 private:

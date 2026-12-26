@@ -11,7 +11,7 @@ Control::Control(Host1x& host1x_, std::stop_token stop_) : stop{stop_}, host1x(h
 
 Control::~Control() = default;
 
-void Control::ProcessMethod(Method method, u32 argument) {
+void Control::ProcessMethod(Method method, uint32_t argument) {
     switch (method) {
     case Method::LoadSyncptPayload32:
         syncpoint_value = argument;
@@ -21,12 +21,12 @@ void Control::ProcessMethod(Method method, u32 argument) {
         Execute(argument);
         break;
     default:
-        UNIMPLEMENTED_MSG("Control method 0x{:X}", static_cast<u32>(method));
+        UNIMPLEMENTED_MSG("Control method 0x{:X}", static_cast<uint32_t>(method));
         break;
     }
 }
 
-void Control::Execute(u32 data) {
+void Control::Execute(uint32_t data) {
     host1x.GetSyncpointManager().WaitCompleted(data, syncpoint_value, stop);
 }
 

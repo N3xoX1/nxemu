@@ -76,7 +76,7 @@ void WindowAdaptPass::Draw(RasterizerVulkan& rasterizer, Scheduler& scheduler, s
     // deferred command so it stays alive without six vector allocations/copies.
     boost::container::small_vector<PreparedLayer, 1> prepared(layer_count);
 
-    std::array<u32, 4> rcas_constants{};
+    std::array<uint32_t, 4> rcas_constants{};
     if (use_rcas || sharpening == PresentSharpening::Rcas) {
         ::FSR::FsrRcasConFromStrength(rcas_constants.data(),
                           SharpeningStrength::FromLegacyRcas(VideoCore::fsr_frame_state.sharpness_stored));
@@ -122,16 +122,16 @@ void WindowAdaptPass::Draw(RasterizerVulkan& rasterizer, Scheduler& scheduler, s
                       prepared[i].constants.filter_constants.begin());
         }
         if ((use_cas && !fallback) || fallback == &cas_fallback) {
-            prepared[i].constants.filter_constants[0] = std::bit_cast<u32>(
+            prepared[i].constants.filter_constants[0] = std::bit_cast<uint32_t>(
                 SharpeningStrength::FromPercent(VideoCore::fsr_frame_state.cas_strength).CasUniform());
         }
         layer_it++;
     }
 
     scheduler.Record([=, prepared = std::move(prepared)](vk::CommandBuffer cmdbuf) {
-        const f32 bg_red = videoSettings.bg_red / 255.0f;
-        const f32 bg_green = videoSettings.bg_green / 255.0f;
-        const f32 bg_blue = videoSettings.bg_blue / 255.0f;
+        const float bg_red = videoSettings.bg_red / 255.0f;
+        const float bg_green = videoSettings.bg_green / 255.0f;
+        const float bg_blue = videoSettings.bg_blue / 255.0f;
         const VkClearAttachment clear_attachment{
             .aspectMask = VK_IMAGE_ASPECT_COLOR_BIT,
             .colorAttachment = 0,

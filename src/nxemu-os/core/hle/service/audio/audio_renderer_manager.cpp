@@ -34,7 +34,7 @@ IAudioRendererManager::~IAudioRendererManager() = default;
 Result IAudioRendererManager::OpenAudioRenderer(
     Out<SharedPointer<IAudioRenderer>> out_audio_renderer,
     AudioCore::AudioRendererParameterInternal parameter,
-    InCopyHandle<Kernel::KTransferMemory> tmem_handle, u64 tmem_size,
+    InCopyHandle<Kernel::KTransferMemory> tmem_handle, uint64_t tmem_size,
     InCopyHandle<Kernel::KProcess> process_handle, ClientAppletResourceUserId aruid) {
     LOG_DEBUG(Service_Audio, "called");
 
@@ -58,7 +58,7 @@ Result IAudioRendererManager::OpenAudioRenderer(
     R_SUCCEED();
 }
 
-Result IAudioRendererManager::GetWorkBufferSize(Out<u64> out_size,
+Result IAudioRendererManager::GetWorkBufferSize(Out<uint64_t> out_size,
                                                 AudioCore::AudioRendererParameterInternal params) {
     LOG_DEBUG(Service_Audio, "called");
 
@@ -69,7 +69,7 @@ Result IAudioRendererManager::GetWorkBufferSize(Out<u64> out_size,
     output_info +=
         fmt::format("\n\tSample Rate {}, Sample Count {}", params.sample_rate, params.sample_count);
     output_info += fmt::format("\n\tExecution Mode {}, Voice Drop Enabled {}",
-                               static_cast<u32>(params.execution_mode), params.voice_drop_enabled);
+                               static_cast<uint32_t>(params.execution_mode), params.voice_drop_enabled);
     output_info += fmt::format(
         "\n\tSizes: Effects {:04X}, Mixes {:04X}, Sinks {:04X}, Submixes {:04X}, Splitter Infos "
         "{:04X}, Splitter Destinations {:04X}, Voices {:04X}, Performance Frames {:04X} External "
@@ -92,7 +92,7 @@ Result IAudioRendererManager::GetAudioDeviceService(
 }
 
 Result IAudioRendererManager::GetAudioDeviceServiceWithRevisionInfo(
-    Out<SharedPointer<IAudioDevice>> out_audio_device, u32 revision,
+    Out<SharedPointer<IAudioDevice>> out_audio_device, uint32_t revision,
     ClientAppletResourceUserId aruid) {
     LOG_DEBUG(Service_Audio, "called, revision={} aruid={:#x}", AudioCore::GetRevisionNum(revision),
               aruid.pid);

@@ -25,7 +25,7 @@ void Controller::ConvertCurrentObjectToDomain(HLERequestContext& ctx) {
 
     IPC::ResponseBuilder rb{ctx, 3};
     rb.Push(ResultSuccess);
-    rb.Push<u32>(1); // Converted sessions start with 1 request handler
+    rb.Push<uint32_t>(1); // Converted sessions start with 1 request handler
 }
 
 void Controller::CopyFromCurrentDomain(HLERequestContext& ctx) {
@@ -39,7 +39,7 @@ void Controller::CopyFromCurrentDomain(HLERequestContext& ctx) {
     }
 
     IPC::RequestParser rp{ctx};
-    const u32 object_id = rp.PopRaw<u32>();
+    const uint32_t object_id = rp.PopRaw<uint32_t>();
     if (object_id == 0 || object_id > manager->DomainHandlerCount()) {
         IPC::ResponseBuilder rb{ctx, 2};
         rb.Push(ResultDomainObjectNotFound);
@@ -106,11 +106,11 @@ void Controller::QueryPointerBufferSize(HLERequestContext& ctx) {
     LOG_DEBUG(Service, "called");
 
     // HLE services share a process, so report the standard 32 KiB pointer buffer.
-    constexpr u16 pointer_buffer_size = 0x8000;
+    constexpr uint16_t pointer_buffer_size = 0x8000;
 
     IPC::ResponseBuilder rb{ctx, 3};
     rb.Push(ResultSuccess);
-    rb.Push<u16>(pointer_buffer_size);
+    rb.Push<uint16_t>(pointer_buffer_size);
 }
 
 // https://switchbrew.org/wiki/IPC_Marshalling

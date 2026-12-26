@@ -2,20 +2,20 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 #include "common/bit_field.h"
-#include "yuzu_common/common_types.h"
+#include <cstdint>
 #include "yuzu_shader_recompiler/frontend/maxwell/translate/impl/impl.h"
 
 namespace Shader::Maxwell {
 
-void TranslatorVisitor::IMUL32I(u64 insn) {
+void TranslatorVisitor::IMUL32I(uint64_t insn) {
     union {
-        u64 raw;
+        uint64_t raw;
         BitField<0, 8, IR::Reg> dest_reg;
         BitField<8, 8, IR::Reg> src_reg;
-        BitField<52, 1, u64> cc;
-        BitField<53, 1, u64> high;
-        BitField<54, 1, u64> is_a_signed;
-        BitField<55, 1, u64> is_b_signed;
+        BitField<52, 1, uint64_t> cc;
+        BitField<53, 1, uint64_t> high;
+        BitField<54, 1, uint64_t> is_a_signed;
+        BitField<55, 1, uint64_t> is_b_signed;
     } const imul{insn};
 
     if (imul.cc) {

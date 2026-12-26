@@ -28,7 +28,7 @@
 
 namespace Core::Timing {
 
-constexpr s64 MAX_SLICE_LENGTH = 10000;
+constexpr int64_t MAX_SLICE_LENGTH = 10000;
 
 #ifdef _WIN32
 // Short HLE completion deadlines must not keep HostTiming on a CPU while
@@ -48,7 +48,7 @@ public:
     void Notify() { SetEvent(wake); }
     bool WaitForNotification() { return WaitForSingleObject(wake, INFINITE) == WAIT_OBJECT_0; }
     // late_ns is how long after its due time the timer fired, or -1 if woken by Notify
-    bool Wait(s64 ns, s64& late_ns) {
+    bool Wait(int64_t ns, int64_t& late_ns) {
         // Round up to the API's 100 ns units. The caller always rechecks the
         // emulated clock; a host timeout alone never makes an event due.
         LARGE_INTEGER due{.QuadPart = -(ns / 100 + (ns % 100 != 0))};
@@ -73,8 +73,8 @@ bool HasLowPowerMicroSleep() {
 #endif
 }
 
-constexpr s64 min_timer_wait_margin_ns = 100'000;
-constexpr s64 max_busy_spin_margin_ns = 50'000;
+constexpr int64_t min_timer_wait_margin_ns = 100'000;
+constexpr int64_t max_busy_spin_margin_ns = 50'000;
 #endif
 
 
@@ -83,10 +83,10 @@ std::shared_ptr<EventType> CreateEvent(std::string name, TimedCallback&& callbac
 }
 
 struct CoreTiming::Event {
-    s64 time;
-    u64 fifo_order;
+    int64_t time;
+    uint64_t fifo_order;
     std::weak_ptr<EventType> type;
-    s64 reschedule_time;
+    int64_t reschedule_time;
     // Identity of the type for unscheduling, without locking the weak pointer of each event.
     const EventType* type_ptr{};
     heap_t::handle_type handle{};
@@ -231,7 +231,7 @@ void CoreTiming::RescheduleEvent(std::chrono::nanoseconds ns_into_future,
     bool wake;
     {
         std::scoped_lock scope{basic_lock};
-        const s64 next_time{
+        const int64_t next_time{
             (absolute_time ? ns_into_future : GetGlobalTimeNs() + ns_into_future).count()};
         const EventType* const target = event_type.get();
         boost::container::small_vector<heap_t::handle_type, 4> found;
@@ -302,9 +302,9 @@ void CoreTiming::UnscheduleEvent(const std::shared_ptr<EventType>& event_type,
     }
 }
 
-void CoreTiming::AddTicks(u64 ticks_to_add) {
+void CoreTiming::AddTicks(uint64_t ticks_to_add) {
     cpu_ticks += ticks_to_add;
-    downcount -= static_cast<s64>(ticks_to_add);
+    downcount -= static_cast<int64_t>(ticks_to_add);
 }
 
 void CoreTiming::Idle() {
@@ -315,7 +315,7 @@ void CoreTiming::ResetTicks() {
     downcount = MAX_SLICE_LENGTH;
 }
 
-u64 CoreTiming::GetClockTicks() const {
+uint64_t CoreTiming::GetClockTicks() const {
     if (UsesSharedCpuClock()) return Common::WallClock::NSToCNTPCT(shared_clock.Now());
     if (is_multicore) [[likely]] {
         if (fallback_time_offset_ns.load(std::memory_order_acquire))
@@ -325,7 +325,7 @@ u64 CoreTiming::GetClockTicks() const {
     return Common::WallClock::CPUTickToCNTPCT(cpu_ticks);
 }
 
-u64 CoreTiming::GetGPUTicks() const {
+uint64_t CoreTiming::GetGPUTicks() const {
     if (UsesSharedCpuClock()) return Common::WallClock::NSToGPUTick(shared_clock.Now());
     if (is_multicore) [[likely]] {
         if (fallback_time_offset_ns.load(std::memory_order_acquire))
@@ -335,7 +335,7 @@ u64 CoreTiming::GetGPUTicks() const {
     return Common::WallClock::CPUTickToGPUTick(cpu_ticks);
 }
 
-std::optional<s64> CoreTiming::Advance() {
+std::optional<int64_t> CoreTiming::Advance() {
     std::scoped_lock lock{advance_lock, basic_lock};
     global_timer = GetGlobalTimeNs().count();
 
@@ -403,7 +403,7 @@ void CoreTiming::ThreadLoop() {
             const auto next_time = Advance();
             if (next_time) {
                 // There are more events left in the queue, wait until the next event.
-                s64 wait_time = WaitTimeNs(*next_time);
+                int64_t wait_time = WaitTimeNs(*next_time);
                 if (wait_time > 0) {
 #ifdef _WIN32
                     while (!paused && !event.IsSet() && wait_time > 0) {
@@ -434,7 +434,7 @@ void CoreTiming::ThreadLoop() {
                             }
                         }
                         if (windows_timer_wait) {
-                            const s64 max_margin = MaxTimerWaitMarginNs();
+                            const int64_t max_margin = MaxTimerWaitMarginNs();
                             if (timer_wait_margin_ns > max_margin) {
                                 timer_wait_margin_ns = max_margin;
                             }
@@ -442,7 +442,7 @@ void CoreTiming::ThreadLoop() {
                                 // Stop as early as the timer has recently fired late, and finish
                                 // below that here. On CPUs without WAITPKG/MONITORX, cap the spin
                                 // margin tightly so HostTiming sleeps instead of busy-spinning a core.
-                                s64 late_ns;
+                                int64_t late_ns;
                                 const bool ok = windows_timer_wait->Wait(wait_time - timer_wait_margin_ns, late_ns);
                                 if (!ok) {
                                     if (use_shared_clock) {
@@ -451,8 +451,8 @@ void CoreTiming::ThreadLoop() {
                                         Common::Windows::SleepForOneTick();
                                     }
                                 } else if (late_ns >= 0) {
-                                    const s64 min_margin = std::min(min_timer_wait_margin_ns, max_margin);
-                                    const s64 late = std::max(min_margin, std::min(late_ns, max_margin));
+                                    const int64_t min_margin = std::min(min_timer_wait_margin_ns, max_margin);
+                                    const int64_t late = std::max(min_margin, std::min(late_ns, max_margin));
                                     timer_wait_margin_ns =
                                         late > timer_wait_margin_ns
                                             ? late
@@ -527,9 +527,9 @@ void CoreTiming::Reset() {
     has_started = false;
 }
 
-s64 CoreTiming::WaitTimeNs(s64 deadline) const {
+int64_t CoreTiming::WaitTimeNs(int64_t deadline) const {
     if (UsesSharedCpuClock())
-        return shared_clock.HostWaitNs(static_cast<u64>(deadline));
+        return shared_clock.HostWaitNs(static_cast<uint64_t>(deadline));
     return deadline - GetGlobalTimeNs().count();
 }
 
@@ -553,8 +553,8 @@ std::chrono::microseconds CoreTiming::GetGlobalTimeUs() const {
 }
 
 #ifdef _WIN32
-s64 CoreTiming::MaxTimerWaitMarginNs() const {
-    const s64 res_ns = timer_resolution_ns.load(std::memory_order_relaxed);
+int64_t CoreTiming::MaxTimerWaitMarginNs() const {
+    const int64_t res_ns = timer_resolution_ns.load(std::memory_order_relaxed);
     if (HasLowPowerMicroSleep()) {
         return res_ns;
     }
@@ -584,7 +584,7 @@ void CoreTiming::DisableCpuHleSynchronization(const char* reason) {
     // ticks away from the counter read directly by guest instructions.
     if (UsesSharedCpuClock()) {
         shared_clock.Pause(true);
-        const auto now = static_cast<s64>(shared_clock.Now());
+        const int64_t now = static_cast<int64_t>(shared_clock.Now());
         fallback_time_offset_ns.store(now - clock->GetTimeNS().count(), std::memory_order_release);
         shared_cpu_clock_enabled.store(false, std::memory_order_release);
     }
@@ -617,7 +617,7 @@ void CoreTiming::CpuCompilation(uint32_t core, bool compiling) {
     }
 }
 
-void CoreTiming::SetCpuRunnableMask(u32 mask) {
+void CoreTiming::SetCpuRunnableMask(uint32_t mask) {
     if (UsesSharedCpuClock()) shared_clock.SetRunnableMask(mask);
 }
 

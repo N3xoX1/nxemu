@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 
 #include "common/bit_field.h"
-#include "yuzu_common/common_types.h"
+#include <cstdint>
 #include "yuzu_shader_recompiler/frontend/ir/ir_emitter.h"
 #include "yuzu_shader_recompiler/frontend/ir/modifiers.h"
 #include "yuzu_shader_recompiler/frontend/maxwell/translate/impl/common_encoding.h"
@@ -10,7 +10,7 @@
 
 namespace Shader::Maxwell {
 namespace {
-enum class Scale : u64 {
+enum class Scale : uint64_t {
     None,
     D2,
     D4,
@@ -43,10 +43,10 @@ float ScaleFactor(Scale scale) {
     throw NotImplementedException("Invalid FMUL scale {}", scale);
 }
 
-void FMUL(TranslatorVisitor& v, u64 insn, const IR::F32& src_b, FmzMode fmz_mode,
+void FMUL(TranslatorVisitor& v, uint64_t insn, const IR::F32& src_b, FmzMode fmz_mode,
           FpRounding fp_rounding, Scale scale, bool sat, bool cc, bool neg_b) {
     union {
-        u64 raw;
+        uint64_t raw;
         BitField<0, 8, IR::Reg> dest_reg;
         BitField<8, 8, IR::Reg> src_a;
     } const fmul{insn};
@@ -83,15 +83,15 @@ void FMUL(TranslatorVisitor& v, u64 insn, const IR::F32& src_b, FmzMode fmz_mode
     v.F(fmul.dest_reg, value);
 }
 
-void FMUL(TranslatorVisitor& v, u64 insn, const IR::F32& src_b) {
+void FMUL(TranslatorVisitor& v, uint64_t insn, const IR::F32& src_b) {
     union {
-        u64 raw;
+        uint64_t raw;
         BitField<39, 2, FpRounding> fp_rounding;
         BitField<41, 3, Scale> scale;
         BitField<44, 2, FmzMode> fmz;
-        BitField<47, 1, u64> cc;
-        BitField<48, 1, u64> neg_b;
-        BitField<50, 1, u64> sat;
+        BitField<47, 1, uint64_t> cc;
+        BitField<48, 1, uint64_t> neg_b;
+        BitField<50, 1, uint64_t> sat;
     } const fmul{insn};
 
     FMUL(v, insn, src_b, fmul.fmz, fmul.fp_rounding, fmul.scale, fmul.sat != 0, fmul.cc != 0,
@@ -99,24 +99,24 @@ void FMUL(TranslatorVisitor& v, u64 insn, const IR::F32& src_b) {
 }
 } // Anonymous namespace
 
-void TranslatorVisitor::FMUL_reg(u64 insn) {
+void TranslatorVisitor::FMUL_reg(uint64_t insn) {
     return FMUL(*this, insn, GetFloatReg20(insn));
 }
 
-void TranslatorVisitor::FMUL_cbuf(u64 insn) {
+void TranslatorVisitor::FMUL_cbuf(uint64_t insn) {
     return FMUL(*this, insn, GetFloatCbuf(insn));
 }
 
-void TranslatorVisitor::FMUL_imm(u64 insn) {
+void TranslatorVisitor::FMUL_imm(uint64_t insn) {
     return FMUL(*this, insn, GetFloatImm20(insn));
 }
 
-void TranslatorVisitor::FMUL32I(u64 insn) {
+void TranslatorVisitor::FMUL32I(uint64_t insn) {
     union {
-        u64 raw;
-        BitField<52, 1, u64> cc;
+        uint64_t raw;
+        BitField<52, 1, uint64_t> cc;
         BitField<53, 2, FmzMode> fmz;
-        BitField<55, 1, u64> sat;
+        BitField<55, 1, uint64_t> sat;
     } const fmul32i{insn};
 
     FMUL(*this, insn, GetFloatImm32(insn), fmul32i.fmz, FpRounding::RN, Scale::None,

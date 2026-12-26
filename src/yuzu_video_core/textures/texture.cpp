@@ -5,7 +5,7 @@
 #include <array>
 
 #include "common/cityhash.h"
-#include "yuzu_common/common_types.h"
+#include <cstdint>
 #include "yuzu_video_core/textures/texture.h"
 #include "video_settings.h"
 
@@ -73,13 +73,13 @@ float TSCEntry::MaxAnisotropy() const noexcept {
         return 1.0f;
     }
     const AnisotropyMode anisotropic_settings = videoSettings.max_anisotropy;
-    s32 added_anisotropic{};
+    int32_t added_anisotropic{};
     if (anisotropic_settings == AnisotropyMode::Automatic) {
         added_anisotropic = videoSettings.resolution_info.up_scale >>
                             videoSettings.resolution_info.down_shift;
         added_anisotropic = std::max(added_anisotropic - 1, 0);
     } else {
-        added_anisotropic = static_cast<u32>(videoSettings.max_anisotropy) - 1U;
+        added_anisotropic = static_cast<uint32_t>(videoSettings.max_anisotropy) - 1U;
     }
     return static_cast<float>(1U << (max_anisotropy + added_anisotropic));
 }

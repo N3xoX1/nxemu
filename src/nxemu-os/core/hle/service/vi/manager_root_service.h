@@ -14,7 +14,7 @@ namespace Service::VI {
 
 class Container;
 class IApplicationDisplayService;
-enum class Policy : u32;
+enum class Policy : uint32_t;
 
 class IManagerRootService final : public ServiceFramework<IManagerRootService> {
 public:

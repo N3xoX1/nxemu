@@ -6,7 +6,7 @@
 #include "common/asserts.h"
 #include "common/bit_field.h"
 #include "yuzu_common/common_funcs.h"
-#include "yuzu_common/common_types.h"
+#include <cstdint>
 #include "common/expected.h"
 
 // All the constants in this file come from http://switchbrew.org/index.php?title=Error_codes
@@ -16,7 +16,7 @@
  * chain, meaning that this doesn't always correspond to the module where the API call made is
  * contained.
  */
-enum class ErrorModule : u32 {
+enum class ErrorModule : uint32_t {
     Common = 0,
     Kernel = 1,
     FS = 2,
@@ -187,15 +187,15 @@ enum class ErrorModule : u32 {
 
 /// Encapsulates a Horizon OS error code, allowing it to be separated into its constituent fields.
 union Result {
-    u32 raw;
+    uint32_t raw;
 
     using Module = BitField<0, 9, ErrorModule>;
-    using Description = BitField<9, 13, u32>;
+    using Description = BitField<9, 13, uint32_t>;
 
     Result() = default;
-    constexpr explicit Result(u32 raw_) : raw(raw_) {}
+    constexpr explicit Result(uint32_t raw_) : raw(raw_) {}
 
-    constexpr Result(ErrorModule module_, u32 description_)
+    constexpr Result(ErrorModule module_, uint32_t description_)
         : raw(Module::FormatValue(module_) | Description::FormatValue(description_)) {}
 
     [[nodiscard]] constexpr bool IsSuccess() const {
@@ -210,7 +210,7 @@ union Result {
         return !IsSuccess();
     }
 
-    [[nodiscard]] constexpr u32 GetInnerValue() const {
+    [[nodiscard]] constexpr uint32_t GetInnerValue() const {
         return raw;
     }
 
@@ -218,7 +218,7 @@ union Result {
         return Module::ExtractValue(raw);
     }
 
-    [[nodiscard]] constexpr u32 GetDescription() const {
+    [[nodiscard]] constexpr uint32_t GetDescription() const {
         return Description::ExtractValue(raw);
     }
 
@@ -274,7 +274,7 @@ constexpr Result ResultUnknown(UINT32_MAX);
  */
 class ResultRange {
 public:
-    consteval ResultRange(ErrorModule module, u32 description_start, u32 description_end_)
+    consteval ResultRange(ErrorModule module, uint32_t description_start, uint32_t description_end_)
         : code{module, description_start}, description_end{description_end_} {}
 
     [[nodiscard]] constexpr operator Result() const {
@@ -289,7 +289,7 @@ public:
 
 private:
     Result code;
-    u32 description_end;
+    uint32_t description_end;
 };
 
 #define R_SUCCEEDED(res) (static_cast<Result>(res).IsSuccess())

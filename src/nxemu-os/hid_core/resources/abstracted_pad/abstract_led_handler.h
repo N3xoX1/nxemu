@@ -3,7 +3,7 @@
 
 #pragma once
 
-#include "yuzu_common/common_types.h"
+#include <cstdint>
 #include "core/hle/result.h"
 #include "hid_core/hid_types.h"
 
@@ -34,10 +34,10 @@ private:
     NpadAbstractedPadHolder* abstract_pad_holder{nullptr};
     NpadAbstractPropertiesHandler* properties_handler{nullptr};
 
-    s32 ref_counter{};
+    int32_t ref_counter{};
     Core::HID::LedPattern led_blinking{0, 0, 0, 0};
     Core::HID::LedPattern left_pattern{0, 0, 0, 0};
     Core::HID::LedPattern right_pattern{0, 0, 0, 0};
-    u64 led_interval{};
+    uint64_t led_interval{};
 };
 } // namespace Service::HID

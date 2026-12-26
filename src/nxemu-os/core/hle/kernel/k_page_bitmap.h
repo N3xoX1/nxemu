@@ -10,7 +10,7 @@
 #include "common/alignment.h"
 #include "common/asserts.h"
 #include "common/bit_util.h"
-#include "yuzu_common/common_types.h"
+#include <cstdint>
 #include "common/tiny_mt.h"
 #include "core/hle/kernel/k_system_control.h"
 
@@ -21,16 +21,16 @@ public:
     class RandomBitGenerator {
     public:
         RandomBitGenerator() {
-            m_rng.Initialize(static_cast<u32>(KSystemControl::GenerateRandomU64()));
+            m_rng.Initialize(static_cast<uint32_t>(KSystemControl::GenerateRandomU64()));
         }
 
-        u64 SelectRandomBit(u64 bitmap) {
-            u64 selected = 0;
+        uint64_t SelectRandomBit(uint64_t bitmap) {
+            uint64_t selected = 0;
 
             for (size_t cur_num_bits = Common::BitSize<decltype(bitmap)>() / 2; cur_num_bits != 0;
                  cur_num_bits /= 2) {
-                const u64 high = (bitmap >> cur_num_bits);
-                const u64 low = (bitmap & (~(UINT64_C(0xFFFFFFFFFFFFFFFF) << cur_num_bits)));
+                const uint64_t high = (bitmap >> cur_num_bits);
+                const uint64_t low = (bitmap & (~(UINT64_C(0xFFFFFFFFFFFFFFFF) << cur_num_bits)));
 
                 // Choose high if we have high and (don't have low or select high randomly).
                 if (high && (low == 0 || this->GenerateRandomBit())) {
@@ -45,12 +45,12 @@ public:
             return selected;
         }
 
-        u64 GenerateRandom(u64 max) {
+        uint64_t GenerateRandom(uint64_t max) {
             // Determine the number of bits we need.
-            const u64 bits_needed = 1 + (Common::BitSize<decltype(max)>() - std::countl_zero(max));
+            const uint64_t bits_needed = 1 + (Common::BitSize<decltype(max)>() - std::countl_zero(max));
 
             // Generate a random value of the desired bitwidth.
-            const u64 rnd = this->GenerateRandomBits(static_cast<u32>(bits_needed));
+            const uint64_t rnd = this->GenerateRandomBits(static_cast<uint32_t>(bits_needed));
 
             // Adjust the value to be in range.
             return rnd - ((rnd / max) * max);
@@ -59,7 +59,7 @@ public:
     private:
         void RefreshEntropy() {
             m_entropy = m_rng.GenerateRandomU32();
-            m_bits_available = static_cast<u32>(Common::BitSize<decltype(m_entropy)>());
+            m_bits_available = static_cast<uint32_t>(Common::BitSize<decltype(m_entropy)>());
         }
 
         bool GenerateRandomBit() {
@@ -73,8 +73,8 @@ public:
             return rnd_bit;
         }
 
-        u64 GenerateRandomBits(u32 num_bits) {
-            u64 result = 0;
+        uint64_t GenerateRandomBits(uint32_t num_bits) {
+            uint64_t result = 0;
 
             // Iteratively add random bits to our result.
             while (num_bits > 0) {
@@ -87,7 +87,7 @@ public:
                 const auto cur_bits = std::min(num_bits, m_bits_available);
 
                 // Generate mask for our current bits.
-                const u64 mask = (static_cast<u64>(1) << cur_bits) - 1;
+                const uint64_t mask = (static_cast<uint64_t>(1) << cur_bits) - 1;
 
                 // Add bits to output from our entropy.
                 result <<= cur_bits;
@@ -106,8 +106,8 @@ public:
 
     private:
         Common::TinyMT m_rng;
-        u32 m_entropy{};
-        u32 m_bits_available{};
+        uint32_t m_entropy{};
+        uint32_t m_bits_available{};
     };
 
 public:
@@ -119,11 +119,11 @@ public:
     constexpr size_t GetNumBits() const {
         return m_num_bits;
     }
-    constexpr s32 GetHighestDepthIndex() const {
-        return static_cast<s32>(m_used_depths) - 1;
+    constexpr int32_t GetHighestDepthIndex() const {
+        return static_cast<int32_t>(m_used_depths) - 1;
     }
 
-    u64* Initialize(u64* storage, size_t size) {
+    uint64_t* Initialize(uint64_t* storage, size_t size) {
         // Initially, everything is un-set.
         m_num_bits = 0;
 
@@ -132,9 +132,9 @@ public:
         ASSERT(m_used_depths <= MaxDepth);
 
         // Set the bitmap pointers.
-        for (s32 depth = this->GetHighestDepthIndex(); depth >= 0; depth--) {
+        for (int32_t depth = this->GetHighestDepthIndex(); depth >= 0; depth--) {
             m_bit_storages[depth] = storage;
-            size = Common::AlignUp(size, Common::BitSize<u64>()) / Common::BitSize<u64>();
+            size = Common::AlignUp(size, Common::BitSize<uint64_t>()) / Common::BitSize<uint64_t>();
             storage += size;
             m_end_storages[depth] = storage;
         }
@@ -142,60 +142,60 @@ public:
         return storage;
     }
 
-    s64 FindFreeBlock(bool random) {
+    int64_t FindFreeBlock(bool random) {
         uintptr_t offset = 0;
-        s32 depth = 0;
+        int32_t depth = 0;
 
         if (random) {
             do {
-                const u64 v = m_bit_storages[depth][offset];
+                const uint64_t v = m_bit_storages[depth][offset];
                 if (v == 0) {
                     // If depth is bigger than zero, then a previous level indicated a block was
                     // free.
                     ASSERT(depth == 0);
                     return -1;
                 }
-                offset = offset * Common::BitSize<u64>() + m_rng.SelectRandomBit(v);
+                offset = offset * Common::BitSize<uint64_t>() + m_rng.SelectRandomBit(v);
                 ++depth;
-            } while (depth < static_cast<s32>(m_used_depths));
+            } while (depth < static_cast<int32_t>(m_used_depths));
         } else {
             do {
-                const u64 v = m_bit_storages[depth][offset];
+                const uint64_t v = m_bit_storages[depth][offset];
                 if (v == 0) {
                     // If depth is bigger than zero, then a previous level indicated a block was
                     // free.
                     ASSERT(depth == 0);
                     return -1;
                 }
-                offset = offset * Common::BitSize<u64>() + std::countr_zero(v);
+                offset = offset * Common::BitSize<uint64_t>() + std::countr_zero(v);
                 ++depth;
-            } while (depth < static_cast<s32>(m_used_depths));
+            } while (depth < static_cast<int32_t>(m_used_depths));
         }
 
-        return static_cast<s64>(offset);
+        return static_cast<int64_t>(offset);
     }
 
-    s64 FindFreeRange(size_t count) {
+    int64_t FindFreeRange(size_t count) {
         // Check that it is possible to find a range.
-        const u64* const storage_start = m_bit_storages[m_used_depths - 1];
-        const u64* const storage_end = m_end_storages[m_used_depths - 1];
+        const uint64_t* const storage_start = m_bit_storages[m_used_depths - 1];
+        const uint64_t* const storage_end = m_end_storages[m_used_depths - 1];
 
         // If we don't have a storage to iterate (or want more blocks than fit in a single storage),
         // we can't find a free range.
-        if (!(storage_start < storage_end && count <= Common::BitSize<u64>())) {
+        if (!(storage_start < storage_end && count <= Common::BitSize<uint64_t>())) {
             return -1;
         }
 
         // Walk the storages to select a random free range.
-        const size_t options_per_storage = std::max<size_t>(Common::BitSize<u64>() / count, 1);
+        const size_t options_per_storage = std::max<size_t>(Common::BitSize<uint64_t>() / count, 1);
         const size_t num_entries = std::max<size_t>(storage_end - storage_start, 1);
 
-        const u64 free_mask = (static_cast<u64>(1) << count) - 1;
+        const uint64_t free_mask = (static_cast<uint64_t>(1) << count) - 1;
 
         size_t num_valid_options = 0;
-        s64 chosen_offset = -1;
+        int64_t chosen_offset = -1;
         for (size_t storage_index = 0; storage_index < num_entries; ++storage_index) {
-            u64 storage = storage_start[storage_index];
+            uint64_t storage = storage_start[storage_index];
             for (size_t option = 0; option < options_per_storage; ++option) {
                 if ((storage & free_mask) == free_mask) {
                     // We've found a new valid option.
@@ -205,7 +205,7 @@ public:
                     // uniform distribution.
                     if (num_valid_options == 1 || m_rng.GenerateRandom(num_valid_options) == 0) {
                         // This is our first option, so select it.
-                        chosen_offset = storage_index * Common::BitSize<u64>() + option * count;
+                        chosen_offset = storage_index * Common::BitSize<uint64_t>() + option * count;
                     }
                 }
                 storage >>= count;
@@ -227,15 +227,15 @@ public:
     }
 
     bool ClearRange(size_t offset, size_t count) {
-        s32 depth = this->GetHighestDepthIndex();
-        u64* bits = m_bit_storages[depth];
-        size_t bit_ind = offset / Common::BitSize<u64>();
-        if (count < Common::BitSize<u64>()) [[likely]] {
-            const size_t shift = offset % Common::BitSize<u64>();
-            ASSERT(shift + count <= Common::BitSize<u64>());
+        int32_t depth = this->GetHighestDepthIndex();
+        uint64_t* bits = m_bit_storages[depth];
+        size_t bit_ind = offset / Common::BitSize<uint64_t>();
+        if (count < Common::BitSize<uint64_t>()) [[likely]] {
+            const size_t shift = offset % Common::BitSize<uint64_t>();
+            ASSERT(shift + count <= Common::BitSize<uint64_t>());
             // Check that all the bits are set.
-            const u64 mask = ((u64(1) << count) - 1) << shift;
-            u64 v = bits[bit_ind];
+            const uint64_t mask = ((uint64_t(1) << count) - 1) << shift;
+            uint64_t v = bits[bit_ind];
             if ((v & mask) != mask) {
                 return false;
             }
@@ -247,16 +247,16 @@ public:
                 this->ClearBit(depth - 1, bit_ind);
             }
         } else {
-            ASSERT(offset % Common::BitSize<u64>() == 0);
-            ASSERT(count % Common::BitSize<u64>() == 0);
+            ASSERT(offset % Common::BitSize<uint64_t>() == 0);
+            ASSERT(count % Common::BitSize<uint64_t>() == 0);
             // Check that all the bits are set.
             size_t remaining = count;
             size_t i = 0;
             do {
-                if (bits[bit_ind + i++] != ~u64(0)) {
+                if (bits[bit_ind + i++] != ~uint64_t(0)) {
                     return false;
                 }
-                remaining -= Common::BitSize<u64>();
+                remaining -= Common::BitSize<uint64_t>();
             } while (remaining > 0);
 
             // Clear the bits.
@@ -266,7 +266,7 @@ public:
                 bits[bit_ind + i] = 0;
                 this->ClearBit(depth - 1, bit_ind + i);
                 i++;
-                remaining -= Common::BitSize<u64>();
+                remaining -= Common::BitSize<uint64_t>();
             } while (remaining > 0);
         }
 
@@ -275,14 +275,14 @@ public:
     }
 
 private:
-    void SetBit(s32 depth, size_t offset) {
+    void SetBit(int32_t depth, size_t offset) {
         while (depth >= 0) {
-            size_t ind = offset / Common::BitSize<u64>();
-            size_t which = offset % Common::BitSize<u64>();
-            const u64 mask = u64(1) << which;
+            size_t ind = offset / Common::BitSize<uint64_t>();
+            size_t which = offset % Common::BitSize<uint64_t>();
+            const uint64_t mask = uint64_t(1) << which;
 
-            u64* bit = std::addressof(m_bit_storages[depth][ind]);
-            u64 v = *bit;
+            uint64_t* bit = std::addressof(m_bit_storages[depth][ind]);
+            uint64_t v = *bit;
             ASSERT((v & mask) == 0);
             *bit = v | mask;
             if (v) {
@@ -293,14 +293,14 @@ private:
         }
     }
 
-    void ClearBit(s32 depth, size_t offset) {
+    void ClearBit(int32_t depth, size_t offset) {
         while (depth >= 0) {
-            size_t ind = offset / Common::BitSize<u64>();
-            size_t which = offset % Common::BitSize<u64>();
-            const u64 mask = u64(1) << which;
+            size_t ind = offset / Common::BitSize<uint64_t>();
+            size_t which = offset % Common::BitSize<uint64_t>();
+            const uint64_t mask = uint64_t(1) << which;
 
-            u64* bit = std::addressof(m_bit_storages[depth][ind]);
-            u64 v = *bit;
+            uint64_t* bit = std::addressof(m_bit_storages[depth][ind]);
+            uint64_t v = *bit;
             ASSERT((v & mask) != 0);
             v &= ~mask;
             *bit = v;
@@ -313,10 +313,10 @@ private:
     }
 
 private:
-    static constexpr s32 GetRequiredDepth(size_t region_size) {
-        s32 depth = 0;
+    static constexpr int32_t GetRequiredDepth(size_t region_size) {
+        int32_t depth = 0;
         while (true) {
-            region_size /= Common::BitSize<u64>();
+            region_size /= Common::BitSize<uint64_t>();
             depth++;
             if (region_size == 0) {
                 return depth;
@@ -327,17 +327,17 @@ private:
 public:
     static constexpr size_t CalculateManagementOverheadSize(size_t region_size) {
         size_t overhead_bits = 0;
-        for (s32 depth = GetRequiredDepth(region_size) - 1; depth >= 0; depth--) {
+        for (int32_t depth = GetRequiredDepth(region_size) - 1; depth >= 0; depth--) {
             region_size =
-                Common::AlignUp(region_size, Common::BitSize<u64>()) / Common::BitSize<u64>();
+                Common::AlignUp(region_size, Common::BitSize<uint64_t>()) / Common::BitSize<uint64_t>();
             overhead_bits += region_size;
         }
-        return overhead_bits * sizeof(u64);
+        return overhead_bits * sizeof(uint64_t);
     }
 
 private:
-    std::array<u64*, MaxDepth> m_bit_storages{};
-    std::array<u64*, MaxDepth> m_end_storages{};
+    std::array<uint64_t*, MaxDepth> m_bit_storages{};
+    std::array<uint64_t*, MaxDepth> m_end_storages{};
     RandomBitGenerator m_rng;
     size_t m_num_bits{};
     size_t m_used_depths{};

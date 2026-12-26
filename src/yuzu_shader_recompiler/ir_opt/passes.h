@@ -33,11 +33,11 @@ void TexturePass(Environment& env, IR::Program& program, const HostTranslateInfo
 // SPIR-V only: compact oversized compute shared memory when every live access fits XYZ.
 // Preserves valid guest accesses; does not prove or repair guest out-of-bounds addresses.
 // On failure the program is unchanged. Run after optimization and before SPIR-V emission.
-[[nodiscard]] bool TryPackSharedMemory16To12(IR::Program& program, u32 max_shared_memory);
+[[nodiscard]] bool TryPackSharedMemory16To12(IR::Program& program, uint32_t max_shared_memory);
 // Returns the input attribute a geometry shader copies into the layer when all it does is
 // forward its input triangle unchanged and select the layer, so the previous stage can do it.
 [[nodiscard]] std::optional<IR::Attribute> FindForwardedLayerAttribute(const IR::Program& program,
-                                                                       u32 input_vertices);
+                                                                       uint32_t input_vertices);
 // Turns a vertex shader into a compute shader pulling its attributes from the vertex buffers and
 // writing its outputs to a storage buffer. On failure the program is unchanged.
 [[nodiscard]] bool VtgVertexToCompute(IR::Program& program, const VtgVertexInputs& inputs,
@@ -50,14 +50,14 @@ void TexturePass(Environment& env, IR::Program& program, const HostTranslateInfo
 // Turns a geometry shader into a compute shader reading the outputs of the vertex stage and
 // writing its vertices and a strip index buffer. On failure the program is unchanged.
 [[nodiscard]] bool VtgGeometryToCompute(IR::Program& program, VtgTopology topology,
-                                        u32 input_vertices, const VtgVaryingLayout& input_layout,
+                                        uint32_t input_vertices, const VtgVaryingLayout& input_layout,
                                         const VtgVaryingLayout& output_layout,
                                         VtgGeometryBindings& bindings);
 // Returns the generics a vertex stage writes as ((x + w) / 2, (w - y) / 2, z, w) of its position.
-[[nodiscard]] u32 FindScreenPositionGenerics(const IR::Program& program);
+[[nodiscard]] uint32_t FindScreenPositionGenerics(const IR::Program& program);
 // Marks the fragment shader textures only read at the fragment's own pixel.
 // Returns true when any texture was marked.
-bool FindPixelLocalTextureReads(IR::Program& program, u32 screen_position_generics);
+bool FindPixelLocalTextureReads(IR::Program& program, uint32_t screen_position_generics);
 void LayerPass(IR::Program& program, const HostTranslateInfo& host_info);
 // Turns the stores of a tessellation control shader to its output buffer into attribute writes.
 void DirectOutputWritePass(Environment& env, IR::Program& program);

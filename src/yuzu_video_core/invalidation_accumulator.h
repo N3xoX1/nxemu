@@ -6,7 +6,8 @@
 #include <utility>
 #include <vector>
 
-#include "yuzu_common/common_types.h"
+#include "yuzu_video_core/address_types.h"
+#include <cstdint>
 
 namespace VideoCommon {
 
@@ -74,7 +75,7 @@ private:
     GPUVAddr last_collection{};
     size_t accumulated_size{};
     bool has_collected{};
-    std::vector<std::pair<VAddr, size_t>> buffer;
+    std::vector<std::pair<DAddr, size_t>> buffer;
 };
 
 } // namespace VideoCommon

@@ -19,22 +19,22 @@ public:
                                     std::shared_ptr<IApplicationDisplayService> application_service);
     ~IManagerDisplayService() override;
 
-    Result CreateSharedLayerSession(Kernel::KProcess* owner_process, u64* out_buffer_id,
-                                    u64* out_layer_handle, u64 display_id, bool enable_blending);
+    Result CreateSharedLayerSession(Kernel::KProcess* owner_process, uint64_t* out_buffer_id,
+                                    uint64_t* out_layer_handle, uint64_t display_id, bool enable_blending);
     void DestroySharedLayerSession(Kernel::KProcess* owner_process);
 
-    Result SetLayerBlending(bool enabled, u64 layer_id);
+    Result SetLayerBlending(bool enabled, uint64_t layer_id);
 
 public:
-    Result GetDisplayResolution(Out<s64> out_width, Out<s64> out_height, u64 display_id);
-    Result CreateManagedLayer(Out<u64> out_layer_id, u32 flags, u64 display_id,
+    Result GetDisplayResolution(Out<int64_t> out_width, Out<int64_t> out_height, uint64_t display_id);
+    Result CreateManagedLayer(Out<uint64_t> out_layer_id, uint32_t flags, uint64_t display_id,
                               AppletResourceUserId aruid);
-    Result DestroyManagedLayer(u64 layer_id);
-    Result CreateStrayLayer(Out<u64> out_layer_id, Out<u64> out_size,
-                            OutBuffer<BufferAttr_HipcMapAlias> out_native_window, u32 flags,
-                            u64 display_id);
-    Result AddToLayerStack(u32 stack_id, u64 layer_id);
-    Result SetLayerVisibility(bool visible, u64 layer_id);
+    Result DestroyManagedLayer(uint64_t layer_id);
+    Result CreateStrayLayer(Out<uint64_t> out_layer_id, Out<uint64_t> out_size,
+                            OutBuffer<BufferAttr_HipcMapAlias> out_native_window, uint32_t flags,
+                            uint64_t display_id);
+    Result AddToLayerStack(uint32_t stack_id, uint64_t layer_id);
+    Result SetLayerVisibility(bool visible, uint64_t layer_id);
 
 private:
     const std::shared_ptr<Container> m_container;

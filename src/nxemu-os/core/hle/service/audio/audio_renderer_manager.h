@@ -20,18 +20,18 @@ public:
 private:
     Result OpenAudioRenderer(Out<SharedPointer<IAudioRenderer>> out_audio_renderer,
                              AudioCore::AudioRendererParameterInternal parameter,
-                             InCopyHandle<Kernel::KTransferMemory> tmem_handle, u64 tmem_size,
+                             InCopyHandle<Kernel::KTransferMemory> tmem_handle, uint64_t tmem_size,
                              InCopyHandle<Kernel::KProcess> process_handle,
                              ClientAppletResourceUserId aruid);
-    Result GetWorkBufferSize(Out<u64> out_size,
+    Result GetWorkBufferSize(Out<uint64_t> out_size,
                              AudioCore::AudioRendererParameterInternal parameter);
     Result GetAudioDeviceService(Out<SharedPointer<IAudioDevice>> out_audio_device,
                                  ClientAppletResourceUserId aruid);
     Result GetAudioDeviceServiceWithRevisionInfo(Out<SharedPointer<IAudioDevice>> out_audio_device,
-                                                 u32 revision, ClientAppletResourceUserId aruid);
+                                                 uint32_t revision, ClientAppletResourceUserId aruid);
 
     std::shared_ptr<AudioCore::Renderer::Manager> impl;
-    u32 num_audio_devices{0};
+    uint32_t num_audio_devices{0};
 };
 
 } // namespace Service::Audio

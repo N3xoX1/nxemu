@@ -32,7 +32,7 @@ ISfServiceMonitor::ISfServiceMonitor(Core::System& system_)
 
 ISfServiceMonitor::~ISfServiceMonitor() = default;
 
-Result ISfServiceMonitor::Initialize(Out<u32> out_value) {
+Result ISfServiceMonitor::Initialize(Out<uint32_t> out_value) {
     LOG_WARNING(Service_LDN, "(STUBBED) called");
 
     *out_value = 0;

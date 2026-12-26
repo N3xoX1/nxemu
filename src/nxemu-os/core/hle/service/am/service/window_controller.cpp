@@ -72,7 +72,7 @@ Result IWindowController::SetAppletWindowVisibility(bool visible) {
     R_SUCCEED();
 }
 
-Result IWindowController::SetAppletGpuTimeSlice(s64 time_slice) {
+Result IWindowController::SetAppletGpuTimeSlice(int64_t time_slice) {
     LOG_WARNING(Service_AM, "(STUBBED) called, time_slice={}", time_slice);
     R_SUCCEED();
 }

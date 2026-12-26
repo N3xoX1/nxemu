@@ -20,8 +20,8 @@ private:
 
     Result Read(
         OutBuffer<BufferAttr_HipcMapAlias | BufferAttr_HipcMapTransferAllowsNonSecure> out_bytes,
-        s64 offset, s64 length);
-    Result GetSize(Out<u64> out_size);
+        int64_t offset, int64_t length);
+    Result GetSize(Out<uint64_t> out_size);
 };
 
 } // namespace Service::FileSystem

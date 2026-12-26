@@ -37,11 +37,11 @@ int main() {
 
     for (const auto target : {0x100U, 0xE00U}) {
         Tegra::Engines::Maxwell3D maxwell;
-        std::vector<u32> params;
+        std::vector<uint32_t> params;
         maxwell.current_macro_params = &params;
 
         // Set address; send arg0; fetch arg1 after Send; send the captured arg1; exit + delay.
-        const std::vector<u32> code{
+        const std::vector<uint32_t> code{
             MakeAddImmediate(ResultOperation::MoveAndSetMethod, 2, 0, target).raw,
             MakeAddImmediate(ResultOperation::MoveAndSend, 2, 1, 0).raw,
             MakeAddImmediate(ResultOperation::FetchAndSend, 3, 0, 0).raw,
@@ -49,7 +49,7 @@ int main() {
             MakeAddImmediate(ResultOperation::Move, 5, 0, 0).raw,
         };
         Tegra::MacroInterpreterImpl interpreter{maxwell, code};
-        for (u32 iteration = 0; iteration < 3; ++iteration) {
+        for (uint32_t iteration = 0; iteration < 3; ++iteration) {
             // Reuse the cached interpreter: no parameter pointers or snapshots may leak into
             // the next execution, even when a previous Send invalidated the input vector.
             params = {0xAAU + iteration, 0xBBU + iteration};

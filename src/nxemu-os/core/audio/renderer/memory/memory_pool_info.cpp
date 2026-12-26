@@ -5,15 +5,15 @@
 
 namespace AudioCore::Renderer {
 
-CpuAddr MemoryPoolInfo::GetCpuAddress() const {
+uint64_t MemoryPoolInfo::GetCpuAddress() const {
     return cpu_address;
 }
 
-CpuAddr MemoryPoolInfo::GetDspAddress() const {
+uint64_t MemoryPoolInfo::GetDspAddress() const {
     return dsp_address;
 }
 
-u64 MemoryPoolInfo::GetSize() const {
+uint64_t MemoryPoolInfo::GetSize() const {
     return size;
 }
 
@@ -21,16 +21,16 @@ MemoryPoolInfo::Location MemoryPoolInfo::GetLocation() const {
     return location;
 }
 
-void MemoryPoolInfo::SetCpuAddress(const CpuAddr address, const u64 size_) {
+void MemoryPoolInfo::SetCpuAddress(const uint64_t address, const uint64_t size_) {
     cpu_address = address;
     size = size_;
 }
 
-void MemoryPoolInfo::SetDspAddress(const CpuAddr address) {
+void MemoryPoolInfo::SetDspAddress(const uint64_t address) {
     dsp_address = address;
 }
 
-bool MemoryPoolInfo::Contains(const CpuAddr address_, const u64 size_) const {
+bool MemoryPoolInfo::Contains(const uint64_t address_, const uint64_t size_) const {
     return cpu_address <= address_ && (address_ + size_) <= (cpu_address + size);
 }
 
@@ -38,7 +38,7 @@ bool MemoryPoolInfo::IsMapped() const {
     return dsp_address != 0;
 }
 
-CpuAddr MemoryPoolInfo::Translate(const CpuAddr address, const u64 size_) const {
+uint64_t MemoryPoolInfo::Translate(const uint64_t address, const uint64_t size_) const {
     if (!Contains(address, size_)) {
         return 0;
     }

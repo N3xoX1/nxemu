@@ -5,24 +5,24 @@
 
 #include <string_view>
 #include "yuzu_common/common_funcs.h"
-#include "yuzu_common/common_types.h"
+#include <cstdint>
 
 namespace FileSys {
 
 constexpr inline size_t EntryNameLengthMax = 0x300;
 
 struct DirectoryEntry {
-    DirectoryEntry(std::string_view view, s8 entry_type, u64 entry_size)
-        : type{entry_type}, file_size{static_cast<s64>(entry_size)} {
+    DirectoryEntry(std::string_view view, int8_t entry_type, uint64_t entry_size)
+        : type{entry_type}, file_size{static_cast<int64_t>(entry_size)} {
         const std::size_t copy_size = view.copy(name, std::size(name) - 1);
         name[copy_size] = '\0';
     }
 
     char name[EntryNameLengthMax + 1];
     INSERT_PADDING_BYTES(3);
-    s8 type;
+    int8_t type;
     INSERT_PADDING_BYTES(3);
-    s64 file_size;
+    int64_t file_size;
 };
 
 static_assert(sizeof(DirectoryEntry) == 0x310,

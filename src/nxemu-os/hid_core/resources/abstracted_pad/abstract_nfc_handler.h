@@ -3,7 +3,7 @@
 
 #pragma once
 
-#include "yuzu_common/common_types.h"
+#include <cstdint>
 #include "core/hle/result.h"
 #include "hid_core/hid_types.h"
 
@@ -11,7 +11,7 @@ namespace Kernel {
 class KReadableEvent;
 }
 
-enum class NpadNfcState : u32 {
+enum class NpadNfcState : uint32_t {
     Unavailable,
     Available,
     Active,
@@ -42,16 +42,16 @@ public:
 
     Result ActivateNfc(bool is_enabled);
 
-    Result GetXcdHandleWithNfc(u64& out_xcd_handle) const;
+    Result GetXcdHandleWithNfc(uint64_t& out_xcd_handle) const;
 
 private:
     NpadAbstractedPadHolder* abstract_pad_holder{nullptr};
     NpadAbstractPropertiesHandler* properties_handler{nullptr};
 
-    s32 ref_counter{};
+    int32_t ref_counter{};
     Kernel::KEvent* nfc_activate_event{nullptr};
     Kernel::KEvent* input_event{nullptr};
-    u64 xcd_handle{};
+    uint64_t xcd_handle{};
     NpadNfcState sensor_state{NpadNfcState::Unavailable};
 };
 } // namespace Service::HID

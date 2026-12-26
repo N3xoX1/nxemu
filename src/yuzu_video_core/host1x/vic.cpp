@@ -16,7 +16,7 @@ extern "C" {
 
 #include "yuzu_common/assert_format.h"
 #include "common/bit_field.h"
-#include "yuzu_common/common_types.h"
+#include <cstdint>
 #include "yuzu_common/logging/log.h"
 
 #include "yuzu_video_core/engines/maxwell_3d.h"
@@ -59,9 +59,9 @@ Vic::Vic(Host1x & host1x_, std::shared_ptr<Nvdec> nvdec_processor_) :
 
 Vic::~Vic() = default;
 
-void Vic::ProcessMethod(Method method, u32 argument) {
-    LOG_DEBUG(HW_GPU, "Vic method 0x{:X}", static_cast<u32>(method));
-    const u64 arg = static_cast<u64>(argument) << 8;
+void Vic::ProcessMethod(Method method, uint32_t argument) {
+    LOG_DEBUG(HW_GPU, "Vic method 0x{:X}", static_cast<uint32_t>(method));
+    const uint64_t arg = static_cast<uint64_t>(argument) << 8;
     switch (method) {
     case Method::Execute:
         Execute();
@@ -85,15 +85,15 @@ void Vic::Execute() {
         LOG_ERROR(Service_NVDRV, "VIC Luma address not set.");
         return;
     }
-    const VicConfig config{host1x.GMMU().Read<u64>(config_struct_address + 0x20)};
+    const VicConfig config{host1x.GMMU().Read<uint64_t>(config_struct_address + 0x20)};
     std::unique_ptr<FFmpeg::Frame> frame = nvdec_processor->GetFrame();
     if (!frame) {
         return;
     }
-    const u64 surface_width = config.surface_width_minus1 + 1;
-    const u64 surface_height = config.surface_height_minus1 + 1;
-    const u64 frame_width = static_cast<u64>(frame->GetWidth());
-    const u64 frame_height = static_cast<u64>(frame->GetHeight());
+    const uint64_t surface_width = config.surface_width_minus1 + 1;
+    const uint64_t surface_height = config.surface_height_minus1 + 1;
+    const uint64_t frame_width = static_cast<uint64_t>(frame->GetWidth());
+    const uint64_t frame_height = static_cast<uint64_t>(frame->GetHeight());
     if ((frame_width != surface_width || frame_height != surface_height) &&
         (frame_width != mismatch_frame_width || frame_height != mismatch_frame_height ||
          surface_width != mismatch_surface_width || surface_height != mismatch_surface_height)) {
@@ -153,25 +153,25 @@ void Vic::WriteRGBFrame(std::unique_ptr<FFmpeg::Frame> frame, const VicConfig& c
     }
     if (!converted_frame_buffer) {
         const size_t frame_size = frame_width * frame_height * 4;
-        converted_frame_buffer = AVMallocPtr{static_cast<u8*>(av_malloc(frame_size)), av_free};
+        converted_frame_buffer = AVMallocPtr{static_cast<uint8_t*>(av_malloc(frame_size)), av_free};
     }
     const std::array<int, 4> converted_stride{frame_width * 4, frame_height * 4, 0, 0};
-    u8* const converted_frame_buf_addr{converted_frame_buffer.get()};
+    uint8_t* const converted_frame_buf_addr{converted_frame_buffer.get()};
     sws_scale(scaler_ctx, frame->GetPlanes(), frame->GetStrides(), 0, frame_height,
               &converted_frame_buf_addr, converted_stride.data());
 
     // Use the minimum of surface/frame dimensions to avoid buffer overflow.
-    const u32 surface_width = static_cast<u32>(config.surface_width_minus1) + 1;
-    const u32 surface_height = static_cast<u32>(config.surface_height_minus1) + 1;
-    const u32 width = std::min(surface_width, static_cast<u32>(frame_width));
-    const u32 height = std::min(surface_height, static_cast<u32>(frame_height));
-    const u32 blk_kind = static_cast<u32>(config.block_linear_kind);
+    const uint32_t surface_width = static_cast<uint32_t>(config.surface_width_minus1) + 1;
+    const uint32_t surface_height = static_cast<uint32_t>(config.surface_height_minus1) + 1;
+    const uint32_t width = std::min(surface_width, static_cast<uint32_t>(frame_width));
+    const uint32_t height = std::min(surface_height, static_cast<uint32_t>(frame_height));
+    const uint32_t blk_kind = static_cast<uint32_t>(config.block_linear_kind);
     if (blk_kind != 0) {
         // swizzle pitch linear to block linear
-        const u32 block_height = static_cast<u32>(config.block_linear_height_log2);
+        const uint32_t block_height = static_cast<uint32_t>(config.block_linear_height_log2);
         const std::size_t size = Texture::CalculateSize(true, 4, width, height, 1, block_height, 0);
         luma_buffer.resize_destructive(size);
-        std::span<const u8> frame_buff(converted_frame_buf_addr, 4 * width * height);
+        std::span<const uint8_t> frame_buff(converted_frame_buf_addr, 4 * width * height);
         Texture::SwizzleSubrect(luma_buffer, frame_buff, 4, width, height, 1, 0, 0, width, height,
                                 block_height, 0, width * 4);
 
@@ -200,7 +200,7 @@ void Vic::WriteYUVFrame(std::unique_ptr<FFmpeg::Frame> frame, const VicConfig& c
     chroma_buffer.resize_destructive(aligned_width * surface_height / 2);
 
     // Populate luma buffer
-    const u8* luma_src = frame->GetData(0);
+    const uint8_t* luma_src = frame->GetData(0);
     for (std::size_t y = 0; y < frame_height; ++y) {
         const std::size_t src = y * stride;
         const std::size_t dst = y * aligned_width;
@@ -217,9 +217,9 @@ void Vic::WriteYUVFrame(std::unique_ptr<FFmpeg::Frame> frame, const VicConfig& c
         // Frame from FFmpeg software
         // Populate chroma buffer from both channels with interleaving.
         const std::size_t half_width = frame_width / 2;
-        u8* chroma_buffer_data = chroma_buffer.data();
-        const u8* chroma_b_src = frame->GetData(1);
-        const u8* chroma_r_src = frame->GetData(2);
+        uint8_t* chroma_buffer_data = chroma_buffer.data();
+        const uint8_t* chroma_b_src = frame->GetData(1);
+        const uint8_t* chroma_r_src = frame->GetData(2);
         for (std::size_t y = 0; y < half_height; ++y) {
             const std::size_t src = y * half_stride;
             const std::size_t dst = y * aligned_width;
@@ -233,7 +233,7 @@ void Vic::WriteYUVFrame(std::unique_ptr<FFmpeg::Frame> frame, const VicConfig& c
     case AV_PIX_FMT_NV12: {
         // Frame from VA-API hardware
         // This is already interleaved so just copy
-        const u8* chroma_src = frame->GetData(1);
+        const uint8_t* chroma_src = frame->GetData(1);
         for (std::size_t y = 0; y < half_height; ++y) {
             const std::size_t src = y * stride;
             const std::size_t dst = y * aligned_width;

@@ -33,13 +33,13 @@ GlobalSchedulerContext::HleWork GlobalSchedulerContext::BeginHle() {
     // A nested service call is already charged to its enclosing handler.
     if (thread.hle_execution.IsCollecting()) return {};
     const auto start = std::max(thread.hle_available_time,
-        static_cast<u64>(timing.GetGlobalTimeNs().count()));
+        static_cast<uint64_t>(timing.GetGlobalTimeNs().count()));
     ASSERT(!thread.hle_execution.IsCollecting());
     thread.hle_execution.Begin(Core::Timing::ReadNativeThreadTimeNs());
     return {start, &thread};
 }
 
-u64 GlobalSchedulerContext::EndHle(const HleWork& work) {
+uint64_t GlobalSchedulerContext::EndHle(const HleWork& work) {
     if (!work.executing_thread) return 0;
     const auto elapsed = work.executing_thread->hle_execution.Finish(Core::Timing::ReadNativeThreadTimeNs());
     KScopedSchedulerLock lock{m_kernel};
@@ -50,7 +50,7 @@ u64 GlobalSchedulerContext::EndHle(const HleWork& work) {
         timing.DisableCpuHleSynchronization();
         return 0;
     }
-    constexpr auto limit = static_cast<u64>(std::numeric_limits<s64>::max());
+    constexpr uint64_t limit = static_cast<uint64_t>(std::numeric_limits<int64_t>::max());
     const auto start = std::min(work.virtual_start, limit);
     auto& available = work.executing_thread->hle_available_time;
     available = std::max(available, start + std::min(*elapsed, limit - start));
@@ -70,7 +70,7 @@ void GlobalSchedulerContext::RemoveThread(KThread* thread) {
 void GlobalSchedulerContext::PreemptThreads() {
     // The priority levels at which the global scheduler preempts threads every 10 ms. They are
     // ordered from Core 0 to Core 3.
-    static constexpr std::array<u32, Hardware::NUM_CPU_CORES> preemption_priorities{
+    static constexpr std::array<uint32_t, Hardware::NUM_CPU_CORES> preemption_priorities{
         59,
         59,
         59,
@@ -78,8 +78,8 @@ void GlobalSchedulerContext::PreemptThreads() {
     };
 
     ASSERT(KScheduler::IsSchedulerLockedByCurrentThread(m_kernel));
-    for (u32 core_id = 0; core_id < Hardware::NUM_CPU_CORES; core_id++) {
-        const u32 priority = preemption_priorities[core_id];
+    for (uint32_t core_id = 0; core_id < Hardware::NUM_CPU_CORES; core_id++) {
+        const uint32_t priority = preemption_priorities[core_id];
         KScheduler::RotateScheduledQueue(m_kernel, core_id, priority);
     }
 }

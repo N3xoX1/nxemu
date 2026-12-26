@@ -5,7 +5,7 @@
 
 #include <vector>
 
-#include "yuzu_common/common_types.h"
+#include <cstdint>
 
 namespace AudioCore::Renderer {
 /**
@@ -19,7 +19,7 @@ struct BitArray {
     /// Bits
     std::vector<bool> buffer{};
     /// Size of the buffer
-    u32 size{};
+    uint32_t size{};
 };
 
 } // namespace AudioCore::Renderer

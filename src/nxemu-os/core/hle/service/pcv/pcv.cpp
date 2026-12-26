@@ -79,7 +79,7 @@ public:
 private:
     void SetClockRate(HLERequestContext& ctx) {
         IPC::RequestParser rp{ctx};
-        clock_rate = rp.Pop<u32>();
+        clock_rate = rp.Pop<uint32_t>();
         LOG_DEBUG(Service_PCV, "(STUBBED) called, clock_rate={}", clock_rate);
 
         IPC::ResponseBuilder rb{ctx, 2};
@@ -91,11 +91,11 @@ private:
 
         IPC::ResponseBuilder rb{ctx, 3};
         rb.Push(ResultSuccess);
-        rb.Push<u32>(clock_rate);
+        rb.Push<uint32_t>(clock_rate);
     }
 
     DeviceCode device_code;
-    u32 clock_rate{};
+    uint32_t clock_rate{};
 };
 
 class CLKRST final : public ServiceFramework<CLKRST> {
@@ -118,8 +118,8 @@ public:
 private:
     void OpenSession(HLERequestContext& ctx) {
         IPC::RequestParser rp{ctx};
-        const auto device_code = static_cast<DeviceCode>(rp.Pop<u32>());
-        const auto unknown_input = rp.Pop<u32>();
+        const DeviceCode device_code = static_cast<DeviceCode>(rp.Pop<uint32_t>());
+        const uint32_t unknown_input = rp.Pop<uint32_t>();
 
         LOG_DEBUG(Service_PCV, "called, device_code={}, input={}", device_code, unknown_input);
 

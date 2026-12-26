@@ -24,11 +24,11 @@ public:
     explicit IAddOnContentManager(Core::System& system);
     ~IAddOnContentManager() override;
 
-    Result CountAddOnContent(Out<u32> out_count, ClientProcessId process_id);
-    Result ListAddOnContent(Out<u32> out_count, OutBuffer<BufferAttr_HipcMapAlias> out_addons,
-                            u32 offset, u32 count, ClientProcessId process_id);
-    Result GetAddOnContentBaseId(Out<u64> out_title_id, ClientProcessId process_id);
-    Result PrepareAddOnContent(s32 addon_index, ClientProcessId process_id);
+    Result CountAddOnContent(Out<uint32_t> out_count, ClientProcessId process_id);
+    Result ListAddOnContent(Out<uint32_t> out_count, OutBuffer<BufferAttr_HipcMapAlias> out_addons,
+                            uint32_t offset, uint32_t count, ClientProcessId process_id);
+    Result GetAddOnContentBaseId(Out<uint64_t> out_title_id, ClientProcessId process_id);
+    Result PrepareAddOnContent(int32_t addon_index, ClientProcessId process_id);
     Result GetAddOnContentListChangedEvent(OutCopyHandle<Kernel::KReadableEvent> out_event);
     Result GetAddOnContentListChangedEventWithProcessId(
         OutCopyHandle<Kernel::KReadableEvent> out_event, ClientProcessId process_id);
@@ -40,7 +40,7 @@ public:
         OutInterface<IPurchaseEventManager> out_interface);
 
 private:
-    std::vector<u64> add_on_content;
+    std::vector<uint64_t> add_on_content;
     KernelHelpers::ServiceContext service_context;
 
     Kernel::KEvent* aoc_change_event;

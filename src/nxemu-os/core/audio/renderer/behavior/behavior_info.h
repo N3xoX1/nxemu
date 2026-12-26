@@ -10,7 +10,7 @@
 #include <span>
 
 #include "nxemu-audio/common/common.h"
-#include "yuzu_common/common_types.h"
+#include <cstdint>
 #include "core/hle/service/audio/errors.h"
 
 namespace AudioCore::Renderer {
@@ -18,29 +18,29 @@ namespace AudioCore::Renderer {
  * Holds host and user revisions, checks whether render features can be enabled, and reports errors.
  */
 class BehaviorInfo {
-    static constexpr u32 MaxErrors = 10;
+    static constexpr uint32_t MaxErrors = 10;
 
 public:
     struct ErrorInfo {
         /* 0x00 */ Result error_code{0};
-        /* 0x04 */ u32 unk_04;
-        /* 0x08 */ CpuAddr address;
+        /* 0x04 */ uint32_t unk_04;
+        /* 0x08 */ uint64_t address;
     };
     static_assert(sizeof(ErrorInfo) == 0x10, "BehaviorInfo::ErrorInfo has the wrong size!");
 
     struct Flags {
-        u64 IsMemoryForceMappingEnabled : 1;
+        uint64_t IsMemoryForceMappingEnabled : 1;
     };
 
     struct InParameter {
-        /* 0x00 */ u32 revision;
+        /* 0x00 */ uint32_t revision;
         /* 0x08 */ Flags flags;
     };
     static_assert(sizeof(InParameter) == 0x10, "BehaviorInfo::InParameter has the wrong size!");
 
     struct OutStatus {
         /* 0x00 */ std::array<ErrorInfo, MaxErrors> errors;
-        /* 0xA0 */ u32 error_count;
+        /* 0xA0 */ uint32_t error_count;
         /* 0xA4 */ char unkA4[0xC];
     };
     static_assert(sizeof(OutStatus) == 0xB0, "BehaviorInfo::OutStatus has the wrong size!");
@@ -52,7 +52,7 @@ public:
      *
      * @return The host revision.
      */
-    u32 GetProcessRevisionNum() const;
+    uint32_t GetProcessRevisionNum() const;
 
     /**
      * Get the host revision in chars, e.g REV8.
@@ -63,14 +63,14 @@ public:
      *
      * @return The host revision.
      */
-    u32 GetProcessRevision() const;
+    uint32_t GetProcessRevision() const;
 
     /**
      * Get the user revision as a number.
      *
      * @return The user revision.
      */
-    u32 GetUserRevisionNum() const;
+    uint32_t GetUserRevisionNum() const;
 
     /**
      * Get the user revision in chars, e.g REV8, as the user opened the renderer with it.
@@ -79,14 +79,14 @@ public:
      *
      * @return The user revision.
      */
-    u32 GetUserRevision() const;
+    uint32_t GetUserRevision() const;
 
     /**
      * Set the user revision.
      *
      * @param user_revision - The user's revision.
      */
-    void SetUserLibRevision(u32 user_revision);
+    void SetUserLibRevision(uint32_t user_revision);
 
     /**
      * Clear the current error count.
@@ -106,7 +106,7 @@ public:
      * @param out_errors - Output container to receive the errors.
      * @param out_count  - The number of errors written.
      */
-    void CopyErrorInfo(std::span<ErrorInfo> out_errors, u32& out_count) const;
+    void CopyErrorInfo(std::span<ErrorInfo> out_errors, uint32_t& out_count) const;
 
     /**
      * Update the behaviour flags.
@@ -405,17 +405,17 @@ public:
     bool IsBiquadFilterParameterForSplitterEnabled() const;
 
     /// Host version
-    u32 process_revision;
+    uint32_t process_revision;
     /// User version
-    u32 user_revision{};
+    uint32_t user_revision{};
     /// User version tag, as the user gave it
-    u32 user_revision_tag{};
+    uint32_t user_revision_tag{};
     /// Behaviour flags
     Flags flags{};
     /// Errors generated and reported during Update
     std::array<ErrorInfo, MaxErrors> errors{};
     /// Error count
-    u32 error_count{};
+    uint32_t error_count{};
 };
 
 } // namespace AudioCore::Renderer

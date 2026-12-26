@@ -14,7 +14,9 @@
 #include <vector>
 
 #include "common/bit_util.h"
-#include "yuzu_common/common_types.h"
+#include "yuzu_video_core/address_types.h"
+#include <array>
+#include <cstdint>
 #include "yuzu_video_core/engines/draw_manager.h"
 #include "yuzu_video_core/host1x/gpu_device_memory_manager.h"
 #include "yuzu_video_core/query_cache/query_cache.h"
@@ -70,7 +72,7 @@ public:
 
     // CPU references do not cover commands recorded for an abandoned counter.
     // Do not host-reset its queries before their GPU submission has completed.
-    void DeferReuseUntil(u64 tick) {
+    void DeferReuseUntil(uint64_t tick) {
         reuse_after_tick = std::max(reuse_after_tick, tick);
     }
 
@@ -85,8 +87,8 @@ public:
         const std::chrono::steady_clock::time_point deadline = std::chrono::steady_clock::now() + std::chrono::seconds{1};
         while (true) {
             const VkResult query_result = dev.GetQueryResults(
-                *query_pool, static_cast<u32>(start), static_cast<u32>(size),
-                sizeof(u64) * size, &host_results[start], sizeof(u64),
+                *query_pool, static_cast<uint32_t>(start), static_cast<uint32_t>(size),
+                sizeof(uint64_t) * size, &host_results[start], sizeof(uint64_t),
                 VK_QUERY_RESULT_64_BIT | VK_QUERY_RESULT_WAIT_BIT);
             switch (query_result) {
             case VK_SUCCESS:
@@ -117,7 +119,7 @@ public:
         return index;
     }
 
-    const std::array<u64, BANK_SIZE>& GetResults() const {
+    const std::array<uint64_t, BANK_SIZE>& GetResults() const {
         return host_results;
     }
 
@@ -127,9 +129,9 @@ private:
     const Device& device;
     Scheduler& scheduler;
     const size_t index;
-    u64 reuse_after_tick{};
+    uint64_t reuse_after_tick{};
     vk::QueryPool query_pool;
-    std::array<u64, BANK_SIZE> host_results;
+    std::array<uint64_t, BANK_SIZE> host_results;
 };
 
 using BaseStreamer = VideoCommon::SimpleStreamer<VideoCommon::HostQueryBase>;
@@ -189,7 +191,7 @@ public:
         scheduler.Record([query_pool = current_query_pool,
                           query_index = current_bank_slot](vk::CommandBuffer cmdbuf) {
             const bool use_precise = videoSettings.precise_occlusion_queries;
-            cmdbuf.BeginQuery(query_pool, static_cast<u32>(query_index),
+            cmdbuf.BeginQuery(query_pool, static_cast<uint32_t>(query_index),
                               use_precise ? VK_QUERY_CONTROL_PRECISE_BIT : 0);
         });
         has_started = true;
@@ -217,7 +219,7 @@ public:
         ASSERT(scheduler.IsInsideRenderPass());
         scheduler.Record([query_pool = current_query_pool,
                           query_index = current_bank_slot](vk::CommandBuffer cmdbuf) {
-            cmdbuf.EndQuery(query_pool, static_cast<u32>(query_index));
+            cmdbuf.EndQuery(query_pool, static_cast<uint32_t>(query_index));
         });
         has_started = false;
     }
@@ -227,7 +229,7 @@ public:
             PauseCounter();
         }
         if (current_query) {
-            const u64 tick = scheduler.CurrentTick();
+            const uint64_t tick = scheduler.CurrentTick();
             ApplyBankOp(current_query, [tick](SamplesQueryBank* bank, size_t, size_t) {
                 bank->DeferReuseUntil(tick);
             });
@@ -318,8 +320,8 @@ public:
                 };
 
                 cmdbuf.CopyQueryPoolResults(
-                    query_pool, static_cast<u32>(start), static_cast<u32>(amount), buffer,
-                    static_cast<u32>(base_offset), SamplesQueryBank::QUERY_SIZE,
+                    query_pool, static_cast<uint32_t>(start), static_cast<uint32_t>(amount), buffer,
+                    static_cast<uint32_t>(base_offset), SamplesQueryBank::QUERY_SIZE,
                     VK_QUERY_RESULT_WAIT_BIT | VK_QUERY_RESULT_64_BIT);
                 cmdbuf.PipelineBarrier(VK_PIPELINE_STAGE_TRANSFER_BIT,
                                        VK_PIPELINE_STAGE_TRANSFER_BIT, 0, copy_query_pool_barrier);
@@ -397,8 +399,8 @@ public:
         pending_sync.clear();
     }
 
-    size_t WriteCounter(DAddr address, bool has_timestamp, u32 value,
-                        [[maybe_unused]] std::optional<u32> subreport) override {
+    size_t WriteCounter(DAddr address, bool has_timestamp, uint32_t value,
+                        [[maybe_unused]] std::optional<uint32_t> subreport) override {
         PauseCounter();
         size_t index = BuildQuery();
         VideoCommon::HostQueryBase* new_query = GetQuery(index);
@@ -449,9 +451,9 @@ public:
             [](SamplesQueryBank* bank, size_t start, size_t amount) { bank->Sync(start, amount); });
         for (size_t q : current_flush_queries) {
             VideoCommon::HostQueryBase* query = GetQuery(q);
-            u64 total = 0;
+            uint64_t total = 0;
             ApplyBankOp(query, [&total](SamplesQueryBank* bank, size_t start, size_t amount) {
-                const std::array<u64, SamplesQueryBank::BANK_SIZE>& results = bank->GetResults();
+                const std::array<uint64_t, SamplesQueryBank::BANK_SIZE>& results = bank->GetResults();
                 for (size_t i = 0; i < amount; i++) {
                     total += results[start + i];
                 }
@@ -540,7 +542,7 @@ private:
         } else {
             current_query_id = BuildQuery();
             current_query = GetQuery(current_query_id);
-            current_query->start_bank_id = static_cast<u32>(current_bank_id);
+            current_query->start_bank_id = static_cast<uint32_t>(current_bank_id);
             current_query->size_banks = 1;
             current_query->start_slot = new_slot;
             current_query->size_slots = 1;
@@ -818,8 +820,8 @@ public:
         pending_sync.clear();
     }
 
-    size_t WriteCounter(DAddr address, bool has_timestamp, u32 value,
-                        std::optional<u32> subreport_) override {
+    size_t WriteCounter(DAddr address, bool has_timestamp, uint32_t value,
+                        std::optional<uint32_t> subreport_) override {
         size_t index = BuildQuery();
         VideoCommon::HostQueryBase* new_query = GetQuery(index);
         new_query->guest_address = address;
@@ -854,9 +856,9 @@ public:
                                                          : ProduceCounterBuffer(subreport);
         }
         const auto [bank_slot, data_slot] = counter;
-        new_query->start_bank_id = static_cast<u32>(bank_slot);
+        new_query->start_bank_id = static_cast<uint32_t>(bank_slot);
         new_query->size_banks = 1;
-        new_query->start_slot = static_cast<u32>(data_slot);
+        new_query->start_slot = static_cast<uint32_t>(data_slot);
         new_query->size_slots = 1;
         pending_sync.push_back(index);
         pending_flush_queries.push_back(index);
@@ -931,9 +933,9 @@ public:
         size_t offset_base = staging_ref.offset;
         for (size_t q : flushed_queries) {
             VideoCommon::HostQueryBase* query = GetQuery(q);
-            u32 result = 0;
-            std::memcpy(&result, staging_ref.mapped_span.data() + offset_base, sizeof(u32));
-            query->value = static_cast<u64>(result);
+            uint32_t result = 0;
+            std::memcpy(&result, staging_ref.mapped_span.data() + offset_base, sizeof(uint32_t));
+            query->value = static_cast<uint64_t>(result);
             query->MarkFinalValueSynced();
             offset_base += TFBQueryBank::QUERY_SIZE;
         }
@@ -966,7 +968,7 @@ private:
             }
         }
         scheduler.Record([buffers, buffer_offsets,
-                          total = static_cast<u32>(buffers_count)](vk::CommandBuffer cmdbuf) {
+                          total = static_cast<uint32_t>(buffers_count)](vk::CommandBuffer cmdbuf) {
             cmdbuf.PipelineBarrier(VK_PIPELINE_STAGE_TRANSFORM_FEEDBACK_BIT_EXT,
                                    VK_PIPELINE_STAGE_TRANSFORM_FEEDBACK_BIT_EXT, 0,
                                    RESUME_BARRIER);
@@ -993,7 +995,7 @@ private:
             });
         } else {
             scheduler.Record([buffers, buffer_offsets,
-                              total = static_cast<u32>(buffers_count)](vk::CommandBuffer cmdbuf) {
+                              total = static_cast<uint32_t>(buffers_count)](vk::CommandBuffer cmdbuf) {
                 cmdbuf.EndTransformFeedbackEXT(0, total, buffers.data(), buffer_offsets.data());
             });
             scheduler.MarkTransformFeedbackCountersWritten();
@@ -1141,7 +1143,7 @@ private:
     std::array<DAddr, NUM_STREAMS> last_queries;
     std::array<size_t, NUM_STREAMS> last_queries_stride;
     Maxwell3D::Regs::PrimitiveTopology out_topology;
-    u64 streams_mask;
+    uint64_t streams_mask;
 };
 
 class PrimitivesQueryBase : public VideoCommon::QueryBase {
@@ -1158,7 +1160,7 @@ public:
         }
     }
 
-    u64 stride{};
+    uint64_t stride{};
     DAddr dependant_address{};
     Maxwell3D::Regs::PrimitiveTopology topology{Maxwell3D::Regs::PrimitiveTopology::Points};
     size_t dependant_index{};
@@ -1177,8 +1179,8 @@ public:
 
     ~PrimitivesSucceededStreamer() = default;
 
-    size_t WriteCounter(DAddr address, bool has_timestamp, u32 value,
-                        std::optional<u32> subreport_) override {
+    size_t WriteCounter(DAddr address, bool has_timestamp, uint32_t value,
+                        std::optional<uint32_t> subreport_) override {
         size_t index = BuildQuery();
         PrimitivesQueryBase* new_query = GetQuery(index);
         new_query->guest_address = address;
@@ -1256,20 +1258,20 @@ public:
                 continue;
             }
 
-            u64 num_vertices = 0;
+            uint64_t num_vertices = 0;
             if (query->dependant_manage) {
                 VideoCommon::HostQueryBase* dependant_query = tfb_streamer.GetQuery(query->dependant_index);
                 num_vertices = dependant_query->value / query->stride;
                 tfb_streamer.Free(query->dependant_index);
             } else {
-                u8* pointer = device_memory.GetPointer<u8>(query->dependant_address);
+                uint8_t* pointer = device_memory.GetPointer<uint8_t>(query->dependant_address);
                 if (pointer != nullptr) {
-                    u32 result;
-                    std::memcpy(&result, pointer, sizeof(u32));
-                    num_vertices = static_cast<u64>(result) / query->stride;
+                    uint32_t result;
+                    std::memcpy(&result, pointer, sizeof(uint32_t));
+                    num_vertices = static_cast<uint64_t>(result) / query->stride;
                 }
             }
-            query->value = [&]() -> u64 {
+            query->value = [&]() -> uint64_t {
                 switch (query->topology) {
                 case Maxwell3D::Regs::PrimitiveTopology::Points:
                     return num_vertices;
@@ -1350,7 +1352,7 @@ struct QueryCacheRuntimeImpl {
             .sType = VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO,
             .pNext = nullptr,
             .flags = 0,
-            .size = sizeof(u32),
+            .size = sizeof(uint32_t),
             .usage = VK_BUFFER_USAGE_TRANSFER_DST_BIT | VK_BUFFER_USAGE_STORAGE_BUFFER_BIT |
                      VK_BUFFER_USAGE_CONDITIONAL_RENDERING_BIT_EXT,
             .sharingMode = VK_SHARING_MODE_EXCLUSIVE,
@@ -1502,7 +1504,7 @@ void QueryCacheRuntime::HostConditionalRenderingCompareValueImpl(VideoCommon::Lo
 
 void QueryCacheRuntime::HostConditionalRenderingCompareBCImpl(DAddr address, bool is_equal) {
     VkBuffer to_resolve;
-    u32 to_resolve_offset;
+    uint32_t to_resolve_offset;
     {
         std::scoped_lock lk(impl->buffer_cache.mutex);
         static constexpr VideoCommon::ObtainBufferSynchronize sync_info = VideoCommon::ObtainBufferSynchronize::NoSynchronize;
@@ -1511,7 +1513,7 @@ void QueryCacheRuntime::HostConditionalRenderingCompareBCImpl(DAddr address, boo
             impl->buffer_cache.ObtainCPUBuffer(address, 24, sync_info, post_op);
         buffer->MarkUsage(offset, 24);
         to_resolve = buffer->Handle();
-        to_resolve_offset = static_cast<u32>(offset);
+        to_resolve_offset = static_cast<uint32_t>(offset);
     }
     if (impl->is_hcr_running) {
         PauseHostConditionalRendering();
@@ -1546,8 +1548,8 @@ bool QueryCacheRuntime::HostConditionalRenderingCompareValues(VideoCommon::Looku
         return impl->buffer_cache.IsRegionGpuModified(address, 8);
     };
     const auto check_value = [&](DAddr address) {
-        u8* ptr = impl->device_memory.GetPointer<u8>(address);
-        u64 value{};
+        uint8_t* ptr = impl->device_memory.GetPointer<uint8_t>(address);
+        uint64_t value{};
         if (ptr != nullptr) {
             std::memcpy(&value, ptr, sizeof(value));
         }
@@ -1691,7 +1693,7 @@ void QueryCacheRuntime::SyncValues(std::span<SyncValuesType> values, VkBuffer ba
             static constexpr VideoCommon::ObtainBufferSynchronize sync_info = VideoCommon::ObtainBufferSynchronize::FullSynchronize;
             const VideoCommon::ObtainBufferOperation post_op = VideoCommon::ObtainBufferOperation::DoNothing;
             const auto [buffer, offset] = impl->buffer_cache.ObtainCPUBuffer(
-                pair.first, static_cast<u32>(pair.second - pair.first), sync_info, post_op);
+                pair.first, static_cast<uint32_t>(pair.second - pair.first), sync_info, post_op);
             buffer->MarkUsage(offset, pair.second - pair.first);
             impl->buffers_to_upload_to.emplace_back(buffer->Handle(), offset);
         }

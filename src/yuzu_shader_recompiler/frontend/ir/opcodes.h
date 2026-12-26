@@ -70,8 +70,8 @@ constexpr size_t CalculateNumArgsOf(Opcode op) {
         std::distance(arg_types.begin(), std::ranges::find(arg_types, Type::Void)));
 }
 
-constexpr u8 NUM_ARGS[]{
-#define OPCODE(name_token, type_token, ...) static_cast<u8>(CalculateNumArgsOf(Opcode::name_token)),
+constexpr uint8_t NUM_ARGS[]{
+#define OPCODE(name_token, type_token, ...) static_cast<uint8_t>(CalculateNumArgsOf(Opcode::name_token)),
 #include "opcodes.inc"
 #undef OPCODE
 };

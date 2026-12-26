@@ -8,7 +8,7 @@
 #include "common/alignment.h"
 #include "common/asserts.h"
 #include "yuzu_common/logging/log.h"
-#include "yuzu_common/common_types.h"
+#include <cstdint>
 
 namespace AudioCore {
 /**
@@ -17,8 +17,8 @@ namespace AudioCore {
  */
 class WorkbufferAllocator {
 public:
-    explicit WorkbufferAllocator(std::span<u8> buffer_, u64 size_)
-        : buffer{reinterpret_cast<u64>(buffer_.data())}, size{size_} {}
+    explicit WorkbufferAllocator(std::span<uint8_t> buffer_, uint64_t size_)
+        : buffer{reinterpret_cast<uint64_t>(buffer_.data())}, size{size_} {}
 
     /**
      * Allocate the given count of T elements, aligned to alignment.
@@ -28,9 +28,9 @@ public:
      * @return Non-owning container of allocated elements.
      */
     template <typename T>
-    std::span<T> Allocate(u64 count, u64 alignment) {
-        u64 out{0};
-        u64 byte_size{count * sizeof(T)};
+    std::span<T> Allocate(uint64_t count, uint64_t alignment) {
+        uint64_t out{0};
+        uint64_t byte_size{count * sizeof(T)};
 
         if (byte_size > 0) {
             auto current{buffer + offset};
@@ -56,7 +56,7 @@ public:
      *
      * @param alignment - The required starting alignment.
      */
-    void Align(u64 alignment) {
+    void Align(uint64_t alignment) {
         auto current{buffer + offset};
         auto aligned_buffer{Common::AlignUp(current, alignment)};
         offset = 0 - buffer + aligned_buffer;
@@ -67,7 +67,7 @@ public:
      *
      * @return The current allocating offset.
      */
-    u64 GetCurrentOffset() const {
+    uint64_t GetCurrentOffset() const {
         return offset;
     }
 
@@ -76,7 +76,7 @@ public:
      *
      * @return The size of the current buffer.
      */
-    u64 GetSize() const {
+    uint64_t GetSize() const {
         return size;
     }
 
@@ -85,17 +85,17 @@ public:
      *
      * @return The remaining size left in the buffer.
      */
-    u64 GetRemainingSize() const {
+    uint64_t GetRemainingSize() const {
         return size - offset;
     }
 
 private:
     /// The buffer into which we are allocating.
-    u64 buffer;
+    uint64_t buffer;
     /// Size of the buffer we're allocating to.
-    u64 size;
+    uint64_t size;
     /// Current offset into the buffer, an error will be thrown if it exceeds size.
-    u64 offset{};
+    uint64_t offset{};
 };
 
 } // namespace AudioCore

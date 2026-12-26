@@ -5,7 +5,7 @@
 
 #include <memory>
 
-#include "yuzu_common/common_types.h"
+#include <cstdint>
 #include "core/hle/result.h"
 #include "hid_core/resources/applet_resource.h"
 
@@ -36,7 +36,7 @@ public:
     virtual void OnMotionUpdate(const Core::Timing::CoreTiming& core_timing) {}
 
     Result Activate();
-    Result Activate(u64 aruid);
+    Result Activate(uint64_t aruid);
 
     void DeactivateController();
 

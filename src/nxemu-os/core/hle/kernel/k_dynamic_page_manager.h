@@ -19,7 +19,7 @@ class KDynamicPageManager {
 public:
     class PageBuffer {
     private:
-        u8 m_buffer[PageSize];
+        uint8_t m_buffer[PageSize];
     };
     static_assert(sizeof(PageBuffer) == PageSize);
 
@@ -57,7 +57,7 @@ public:
         m_count = m_size / sizeof(PageBuffer);
 
         // Clear the management region.
-        u64* management_ptr = GetPointer<u64>(m_address + size - overhead_size);
+        uint64_t* management_ptr = GetPointer<uint64_t>(m_address + size - overhead_size);
         std::memset(management_ptr, 0, overhead_size);
 
         // Initialize the bitmap.
@@ -102,7 +102,7 @@ public:
         KScopedSpinLock lk(m_lock);
 
         // Find a random free block.
-        s64 soffset = m_page_bitmap.FindFreeBlock(true);
+        int64_t soffset = m_page_bitmap.FindFreeBlock(true);
         if (soffset < 0) [[unlikely]] {
             return nullptr;
         }
@@ -122,7 +122,7 @@ public:
         KScopedSpinLock lk(m_lock);
 
         // Find a random free block.
-        s64 soffset = m_page_bitmap.FindFreeRange(count);
+        int64_t soffset = m_page_bitmap.FindFreeRange(count);
         if (soffset < 0) [[likely]] {
             return nullptr;
         }
@@ -165,7 +165,7 @@ private:
     size_t m_size{};
 
     // TODO(bunnei): Back by host memory until we emulate kernel virtual address space.
-    std::vector<u8> m_backing_memory;
+    std::vector<uint8_t> m_backing_memory;
 };
 
 } // namespace Kernel

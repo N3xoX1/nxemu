@@ -16,9 +16,9 @@
 namespace Shader::Optimization {
 namespace {
 /// Bytes between two components of the output buffer: one 32-bit value for each lane.
-constexpr u32 COMPONENT_STRIDE{DirectOutput::LANES * 4};
+constexpr uint32_t COMPONENT_STRIDE{DirectOutput::LANES * 4};
 /// The buffer starts with the tessellation levels and the attributes of the patch.
-constexpr u32 FIRST_COMPONENT{1 + DirectOutput::HEADER_SIZE / 4};
+constexpr uint32_t FIRST_COMPONENT{1 + DirectOutput::HEADER_SIZE / 4};
 
 using DeadBlocks = std::vector<const IR::Block*>;
 
@@ -41,7 +41,7 @@ DeadBlocks CollectDeadBlocks(const IR::Program& program) {
 }
 
 /// Evaluates an address relative to the lane's own value in a component.
-std::optional<u32> Evaluate(const DeadBlocks& dead, const IR::Value& unresolved, u32 depth = 0) {
+std::optional<uint32_t> Evaluate(const DeadBlocks& dead, const IR::Value& unresolved, uint32_t depth = 0) {
     if (depth > 32) {
         return std::nullopt;
     }
@@ -60,17 +60,17 @@ std::optional<u32> Evaluate(const DeadBlocks& dead, const IR::Value& unresolved,
         return is_lane_offset ? std::optional{0U} : std::nullopt;
     }
     case IR::Opcode::IAdd32: {
-        const std::optional<u32> lhs{Evaluate(dead, inst->Arg(0), depth + 1)};
-        const std::optional<u32> rhs{lhs ? Evaluate(dead, inst->Arg(1), depth + 1) : std::nullopt};
+        const std::optional<uint32_t> lhs{Evaluate(dead, inst->Arg(0), depth + 1)};
+        const std::optional<uint32_t> rhs{lhs ? Evaluate(dead, inst->Arg(1), depth + 1) : std::nullopt};
         return rhs ? std::optional{*lhs + *rhs} : std::nullopt;
     }
     case IR::Opcode::Phi: {
-        std::optional<u32> result;
+        std::optional<uint32_t> result;
         for (size_t i = 0; i < inst->NumArgs(); ++i) {
             if (std::ranges::find(dead, inst->PhiBlock(i)) != dead.end()) {
                 continue;
             }
-            const std::optional<u32> operand{Evaluate(dead, inst->Arg(i), depth + 1)};
+            const std::optional<uint32_t> operand{Evaluate(dead, inst->Arg(i), depth + 1)};
             if (!operand || (result && *result != *operand)) {
                 return std::nullopt;
             }
@@ -86,7 +86,7 @@ std::optional<u32> Evaluate(const DeadBlocks& dead, const IR::Value& unresolved,
 struct DirectWrite {
     IR::Block* block;
     IR::Inst* inst;
-    std::optional<u32> offset;
+    std::optional<uint32_t> offset;
 };
 
 /// Returns the write when its address is in the output buffer, which starts at address zero.
@@ -95,7 +95,7 @@ std::optional<DirectWrite> FindDirectWrite(const DeadBlocks& dead, IR::Block* bl
     if (inst.GetOpcode() != IR::Opcode::WriteGlobal32) {
         return std::nullopt;
     }
-    u32 offset{};
+    uint32_t offset{};
     IR::Value address{inst.Arg(0).Resolve()};
     if (!address.IsImmediate() && address.InstRecursive()->GetOpcode() == IR::Opcode::IAdd64) {
         const IR::Inst* const add{address.InstRecursive()};
@@ -103,7 +103,7 @@ std::optional<DirectWrite> FindDirectWrite(const DeadBlocks& dead, IR::Block* bl
         if (!rhs.IsImmediate()) {
             return std::nullopt;
         }
-        offset = static_cast<u32>(rhs.U64());
+        offset = static_cast<uint32_t>(rhs.U64());
         address = add->Arg(0).Resolve();
     }
     if (address.IsImmediate() ||
@@ -115,25 +115,25 @@ std::optional<DirectWrite> FindDirectWrite(const DeadBlocks& dead, IR::Block* bl
         vector.InstRecursive()->GetOpcode() != IR::Opcode::CompositeConstructU32x2) {
         return std::nullopt;
     }
-    const std::optional<u32> high{Evaluate(dead, vector.InstRecursive()->Arg(1))};
+    const std::optional<uint32_t> high{Evaluate(dead, vector.InstRecursive()->Arg(1))};
     if (!high || *high != 0) {
         return std::nullopt;
     }
-    const std::optional<u32> low{Evaluate(dead, vector.InstRecursive()->Arg(0))};
+    const std::optional<uint32_t> low{Evaluate(dead, vector.InstRecursive()->Arg(0))};
     return DirectWrite{block, &inst, low ? std::optional{*low + offset} : std::nullopt};
 }
 
 /// The buffer holds the enabled outputs of the program header, without gaps.
 boost::container::small_vector<IR::Attribute, 32> OutputComponents(const ProgramHeader& sph) {
     boost::container::small_vector<IR::Attribute, 32> components;
-    for (u32 bit = 0; bit < 8; ++bit) {
+    for (uint32_t bit = 0; bit < 8; ++bit) {
         if (((sph.vtg.omap_systemb.raw >> bit) & 1) != 0) {
             components.push_back(IR::Attribute::PrimitiveId + bit);
         }
     }
-    for (u32 index = 0; index < 32; ++index) {
+    for (uint32_t index = 0; index < 32; ++index) {
         const std::array<bool, 4> mask{sph.vtg.OutputGeneric(index)};
-        for (u32 element = 0; element < 4; ++element) {
+        for (uint32_t element = 0; element < 4; ++element) {
             if (mask[element]) {
                 components.push_back(IR::Attribute::Generic0X + (index * 4 + element));
             }
@@ -151,7 +151,7 @@ void DirectOutputWritePass(Environment& env, IR::Program& program) {
     const boost::container::small_vector<IR::Attribute, 32> components{
         OutputComponents(env.SPH())};
     const auto find_attribute = [&](const DirectWrite& write) -> std::optional<IR::Attribute> {
-        const u32 component{write.offset.value_or(0) / COMPONENT_STRIDE - FIRST_COMPONENT};
+        const uint32_t component{write.offset.value_or(0) / COMPONENT_STRIDE - FIRST_COMPONENT};
         if (!write.offset || *write.offset % COMPONENT_STRIDE != 0 ||
             component >= components.size()) {
             return std::nullopt;

@@ -3,7 +3,7 @@
 
 #pragma once
 
-#include "yuzu_common/common_types.h"
+#include <cstdint>
 #include "hid_core/irsensor/irs_types.h"
 
 namespace Service::IRS {

@@ -23,8 +23,8 @@ void KPageHeap::Initialize(KPhysicalAddress address, size_t size,
     m_num_blocks = num_block_shifts;
 
     // Setup bitmaps.
-    m_management_data.resize(management_size / sizeof(u64));
-    u64* cur_bitmap_storage{m_management_data.data()};
+    m_management_data.resize(management_size / sizeof(uint64_t));
+    uint64_t* cur_bitmap_storage{m_management_data.data()};
     for (size_t i = 0; i < num_block_shifts; i++) {
         const size_t cur_block_shift = block_shifts[i];
         const size_t next_block_shift = (i != num_block_shifts - 1) ? block_shifts[i + 1] : 0;
@@ -52,8 +52,8 @@ void KPageHeap::TrackPages(KPhysicalAddress addr, size_t num_pages, bool freed) 
     while (page < end) {
         const size_t granule = page / GranulePages;
         const size_t granule_end = std::min(end, (granule + 1) * GranulePages);
-        const u8 count = static_cast<u8>(granule_end - page);
-        u8& free_pages = m_granule_free_pages[granule];
+        const uint8_t count = static_cast<uint8_t>(granule_end - page);
+        uint8_t& free_pages = m_granule_free_pages[granule];
         if (freed ? free_pages + count > GranulePages : free_pages < count) {
             // Never expected; stop tracking rather than ever release memory in use.
             LOG_ERROR(Kernel, "Page heap granule accounting broke at {:#x}; release disabled",
@@ -67,7 +67,7 @@ void KPageHeap::TrackPages(KPhysicalAddress addr, size_t num_pages, bool freed) 
             --m_num_free_granules;
             m_granule_release_state[granule] = 0;
         }
-        free_pages = static_cast<u8>(freed ? free_pages + count : free_pages - count);
+        free_pages = static_cast<uint8_t>(freed ? free_pages + count : free_pages - count);
         if (freed && free_pages == GranulePages) {
             ++m_num_free_granules;
         }
@@ -85,10 +85,10 @@ size_t KPageHeap::GetNumFreePages() const {
     return num_free;
 }
 
-KPhysicalAddress KPageHeap::AllocateByLinearSearch(s32 index) {
+KPhysicalAddress KPageHeap::AllocateByLinearSearch(int32_t index) {
     const size_t needed_size = m_blocks[index].GetSize();
 
-    for (s32 i = index; i < static_cast<s32>(m_num_blocks); i++) {
+    for (int32_t i = index; i < static_cast<int32_t>(m_num_blocks); i++) {
         if (const KPhysicalAddress addr = m_blocks[i].PopBlock(false); addr != 0) {
             this->TrackPages(addr, needed_size / PageSize, false);
             if (const size_t allocated_size = m_blocks[i].GetSize(); allocated_size > needed_size) {
@@ -101,7 +101,7 @@ KPhysicalAddress KPageHeap::AllocateByLinearSearch(s32 index) {
     return 0;
 }
 
-KPhysicalAddress KPageHeap::AllocateByRandom(s32 index, size_t num_pages, size_t align_pages) {
+KPhysicalAddress KPageHeap::AllocateByRandom(int32_t index, size_t num_pages, size_t align_pages) {
     // Get the size and required alignment.
     const size_t needed_size = num_pages * PageSize;
     const size_t align_size = align_pages * PageSize;
@@ -113,11 +113,11 @@ KPhysicalAddress KPageHeap::AllocateByRandom(s32 index, size_t num_pages, size_t
     constexpr size_t MinimumPossibleAlignmentsForRandomAllocation = 4;
     {
         // By default, we'll want to look at all blocks larger than our current one.
-        s32 max_blocks = static_cast<s32>(m_num_blocks);
+        int32_t max_blocks = static_cast<int32_t>(m_num_blocks);
 
         // Determine the maximum block we should try to allocate from.
         size_t possible_alignments = 0;
-        for (s32 i = index; i < max_blocks; ++i) {
+        for (int32_t i = index; i < max_blocks; ++i) {
             // Add the possible alignments from blocks at the current size.
             possible_alignments += (1 + ((m_blocks[i].GetSize() - needed_size) >> align_shift)) *
                                    m_blocks[i].GetNumFreeBlocks();
@@ -136,7 +136,7 @@ KPhysicalAddress KPageHeap::AllocateByRandom(s32 index, size_t num_pages, size_t
 
             // Determine which block corresponds to the random alignment we chose.
             possible_alignments = 0;
-            for (s32 i = index; i < max_blocks; ++i) {
+            for (int32_t i = index; i < max_blocks; ++i) {
                 // Add the possible alignments from blocks at the current size.
                 possible_alignments +=
                     (1 + ((m_blocks[i].GetSize() - needed_size) >> align_shift)) *
@@ -184,7 +184,7 @@ KPhysicalAddress KPageHeap::AllocateByRandom(s32 index, size_t num_pages, size_t
     return 0;
 }
 
-void KPageHeap::FreeBlock(KPhysicalAddress block, s32 index) {
+void KPageHeap::FreeBlock(KPhysicalAddress block, int32_t index) {
     do {
         block = m_blocks[index++].PushBlock(block);
     } while (block != 0);
@@ -202,7 +202,7 @@ void KPageHeap::ReturnToFreeList(KPhysicalAddress addr, size_t num_pages) {
     }
 
     // Find the largest block size that we can free, and free as many as possible.
-    s32 big_index = static_cast<s32>(m_num_blocks) - 1;
+    int32_t big_index = static_cast<int32_t>(m_num_blocks) - 1;
     const KPhysicalAddress start = addr;
     const KPhysicalAddress end = addr + num_pages * PageSize;
     KPhysicalAddress before_start = start;
@@ -227,7 +227,7 @@ void KPageHeap::ReturnToFreeList(KPhysicalAddress addr, size_t num_pages) {
     ASSERT(big_index >= 0);
 
     // Free space before the big blocks.
-    for (s32 i = big_index - 1; i >= 0; i--) {
+    for (int32_t i = big_index - 1; i >= 0; i--) {
         const size_t block_size = m_blocks[i].GetSize();
         while (before_start + block_size <= before_end) {
             before_end -= block_size;
@@ -236,7 +236,7 @@ void KPageHeap::ReturnToFreeList(KPhysicalAddress addr, size_t num_pages) {
     }
 
     // Free space after the big blocks.
-    for (s32 i = big_index - 1; i >= 0; i--) {
+    for (int32_t i = big_index - 1; i >= 0; i--) {
         const size_t block_size = m_blocks[i].GetSize();
         while (after_start + block_size <= after_end) {
             this->FreeBlock(after_start, i);

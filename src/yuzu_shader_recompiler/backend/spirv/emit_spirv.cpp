@@ -52,7 +52,7 @@ ArgType Arg(EmitContext& ctx, const IR::Value& arg) {
         return ctx.Def(arg);
     } else if constexpr (std::is_same_v<ArgType, const IR::Value&>) {
         return arg;
-    } else if constexpr (std::is_same_v<ArgType, u32>) {
+    } else if constexpr (std::is_same_v<ArgType, uint32_t>) {
         return arg.U32();
     } else if constexpr (std::is_same_v<ArgType, IR::Attribute>) {
         return arg.Attribute();
@@ -99,7 +99,7 @@ void Invoke(EmitContext& ctx, IR::Inst* inst) {
 }
 
 /// Bytes a storage buffer instruction writes, or zero when it writes none
-u32 StorageWriteSize(IR::Opcode opcode) {
+uint32_t StorageWriteSize(IR::Opcode opcode) {
     const std::string_view name{IR::NameOf(opcode)};
     if (!name.starts_with("WriteStorage") && !name.starts_with("StorageAtomic")) {
         return 0;
@@ -133,13 +133,13 @@ bool IsUntrackedWrite(IR::Opcode opcode) {
 }
 
 /// Slots of written buffers in descriptor order, or zero when a store cannot be attributed
-u32 WriteTrackingSlots(const Profile& profile, const IR::Program& program) {
+uint32_t WriteTrackingSlots(const Profile& profile, const IR::Program& program) {
     const Info& info{program.info};
     if (!profile.track_storage_writes || program.stage != Stage::Compute) {
         return 0;
     }
     // One slot per written descriptor: the host binds the elements of an array one by one
-    u32 slots{};
+    uint32_t slots{};
     for (const StorageBufferDescriptor& desc : info.storage_buffers_descriptors) {
         if (desc.is_written && desc.count != 1) {
             return 0;
@@ -183,8 +183,8 @@ u32 WriteTrackingSlots(const Profile& profile, const IR::Program& program) {
 
 void TrackWrite(EmitContext& ctx, IR::Inst* inst) {
     const IR::Opcode opcode{inst->GetOpcode()};
-    if (const u32 size{StorageWriteSize(opcode)}; size != 0) {
-        const u32 slot{ctx.ssbo_write_slots[inst->Arg(0).U32()]};
+    if (const uint32_t size{StorageWriteSize(opcode)}; size != 0) {
+        const uint32_t slot{ctx.ssbo_write_slots[inst->Arg(0).U32()]};
         ctx.OpFunctionCall(ctx.void_id, ctx.track_write_func, ctx.Const(slot),
                            ctx.Def(inst->Arg(1)), ctx.Const(size));
     } else if (IsImageWrite(opcode)) {
@@ -193,7 +193,7 @@ void TrackWrite(EmitContext& ctx, IR::Inst* inst) {
             return;
         }
         // Texel coordinates, relative to the range the guest bound
-        const u32 slot{ctx.image_buffer_write_slots[flags.descriptor_index]};
+        const uint32_t slot{ctx.image_buffer_write_slots[flags.descriptor_index]};
         ctx.OpFunctionCall(ctx.void_id, ctx.track_write_func, ctx.Const(slot),
                            ctx.Def(inst->Arg(1)), ctx.Const(1U));
     }
@@ -405,7 +405,7 @@ void DefineEntryPoint(const IR::Program& program, EmitContext& ctx, Id main) {
     spv::ExecutionModel execution_model{};
     switch (program.stage) {
     case Stage::Compute: {
-        const std::array<u32, 3> workgroup_size{program.workgroup_size};
+        const std::array<uint32_t, 3> workgroup_size{program.workgroup_size};
         execution_model = spv::ExecutionModel::GLCompute;
         ctx.AddExecutionMode(main, spv::ExecutionMode::LocalSize, workgroup_size[0],
                              workgroup_size[1], workgroup_size[2]);
@@ -711,7 +711,7 @@ void PatchPhiNodes(IR::Program& program, EmitContext& ctx) {
 }
 } // Anonymous namespace
 
-std::vector<u32> EmitSPIRV(const Profile& profile, const RuntimeInfo& runtime_info,
+std::vector<uint32_t> EmitSPIRV(const Profile& profile, const RuntimeInfo& runtime_info,
                            IR::Program& program, Bindings& bindings) {
     program.info.write_tracking_slots = WriteTrackingSlots(profile, program);
     EmitContext ctx{profile, runtime_info, program, bindings};

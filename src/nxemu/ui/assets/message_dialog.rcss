@@ -14,7 +14,7 @@
     min-height: 0;
     flex-shrink: 1;
     overflow-y: auto;
-    word-break: break-all;
+    word-break: break-word;
     font-size: 16dp;
     line-height: 1.5;
 }

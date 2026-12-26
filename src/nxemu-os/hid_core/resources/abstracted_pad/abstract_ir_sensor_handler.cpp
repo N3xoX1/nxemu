@@ -24,7 +24,7 @@ void NpadAbstractIrSensorHandler::SetPropertiesHandler(NpadAbstractPropertiesHan
 }
 
 Result NpadAbstractIrSensorHandler::IncrementRefCounter() {
-    if (ref_counter == std::numeric_limits<s32>::max() - 1) {
+    if (ref_counter == std::numeric_limits<int32_t>::max() - 1) {
         return ResultNpadHandlerOverflow;
     }
     ref_counter++;
@@ -111,7 +111,7 @@ Result NpadAbstractIrSensorHandler::GetIrSensorEventHandle(Kernel::KReadableEven
     return ResultSuccess;
 }
 
-Result NpadAbstractIrSensorHandler::GetXcdHandleForNpadWithIrSensor(u64& handle) const {
+Result NpadAbstractIrSensorHandler::GetXcdHandleForNpadWithIrSensor(uint64_t& handle) const {
     if (sensor_state < NpadIrSensorState::Available) {
         return ResultIrSensorIsNotReady;
     }

@@ -6,7 +6,7 @@
 #include <functional>
 #include <string>
 
-#include "yuzu_common/common_types.h"
+#include <cstdint>
 #include "core/hle/service/glue/time/file_timestamp_worker.h"
 #include "core/hle/service/glue/time/standard_steady_clock_resource.h"
 #include "core/hle/service/glue/time/worker.h"

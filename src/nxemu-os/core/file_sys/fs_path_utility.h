@@ -5,7 +5,7 @@
 
 #include "common/asserts.h"
 #include "yuzu_common/common_funcs.h"
-#include "yuzu_common/common_types.h"
+#include <cstdint>
 #include "common/scope_exit.h"
 #include "core/file_sys/fs_memory_management.h"
 #include "core/file_sys/fs_string_util.h"
@@ -31,11 +31,11 @@ constexpr inline const char InvalidCharactersForMountName[5] = {'*', '?', '<', '
 namespace impl {
 
 template <const char* InvalidCharacterSet, size_t NumInvalidCharacters>
-consteval u64 MakeInvalidCharacterMask(size_t n) {
-    u64 mask = 0;
+consteval uint64_t MakeInvalidCharacterMask(size_t n) {
+    uint64_t mask = 0;
     for (size_t i = 0; i < NumInvalidCharacters; ++i) {
-        if ((static_cast<u64>(InvalidCharacterSet[i]) >> 6) == n) {
-            mask |= static_cast<u64>(1) << (static_cast<u64>(InvalidCharacterSet[i]) & 0x3F);
+        if ((static_cast<uint64_t>(InvalidCharacterSet[i]) >> 6) == n) {
+            mask |= static_cast<uint64_t>(1) << (static_cast<uint64_t>(InvalidCharacterSet[i]) & 0x3F);
         }
     }
     return mask;
@@ -43,14 +43,14 @@ consteval u64 MakeInvalidCharacterMask(size_t n) {
 
 template <const char* InvalidCharacterSet, size_t NumInvalidCharacters>
 constexpr bool IsInvalidCharacterImpl(char c) {
-    constexpr u64 Masks[4] = {
+    constexpr uint64_t Masks[4] = {
         MakeInvalidCharacterMask<InvalidCharacterSet, NumInvalidCharacters>(0),
         MakeInvalidCharacterMask<InvalidCharacterSet, NumInvalidCharacters>(1),
         MakeInvalidCharacterMask<InvalidCharacterSet, NumInvalidCharacters>(2),
         MakeInvalidCharacterMask<InvalidCharacterSet, NumInvalidCharacters>(3)};
 
-    return (Masks[static_cast<u64>(c) >> 6] &
-            (static_cast<u64>(1) << (static_cast<u64>(c) & 0x3F))) != 0;
+    return (Masks[static_cast<uint64_t>(c) >> 6] &
+            (static_cast<uint64_t>(1) << (static_cast<uint64_t>(c) & 0x3F))) != 0;
 }
 
 } // namespace impl
@@ -75,15 +75,15 @@ constexpr inline size_t DosDevicePathPrefixLength = 4;
 
 class PathFlags {
 private:
-    static constexpr u32 WindowsPathFlag = (1 << 0);
-    static constexpr u32 RelativePathFlag = (1 << 1);
-    static constexpr u32 EmptyPathFlag = (1 << 2);
-    static constexpr u32 MountNameFlag = (1 << 3);
-    static constexpr u32 BackslashFlag = (1 << 4);
-    static constexpr u32 AllCharactersFlag = (1 << 5);
+    static constexpr uint32_t WindowsPathFlag = (1 << 0);
+    static constexpr uint32_t RelativePathFlag = (1 << 1);
+    static constexpr uint32_t EmptyPathFlag = (1 << 2);
+    static constexpr uint32_t MountNameFlag = (1 << 3);
+    static constexpr uint32_t BackslashFlag = (1 << 4);
+    static constexpr uint32_t AllCharactersFlag = (1 << 5);
 
 private:
-    u32 m_value;
+    uint32_t m_value;
 
 public:
     constexpr PathFlags() : m_value(0) { /* ... */

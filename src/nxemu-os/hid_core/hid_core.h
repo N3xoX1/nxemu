@@ -37,7 +37,7 @@ public:
     NpadStyleTag GetSupportedStyleTag() const;
 
     /// Counts the connected players from P1-P8
-    s8 GetPlayerCount() const;
+    int8_t GetPlayerCount() const;
 
     /// Returns the first connected npad id
     NpadIdType GetFirstNpadId() const;

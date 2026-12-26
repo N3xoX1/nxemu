@@ -14,7 +14,7 @@ NpadVibration::~NpadVibration() = default;
 Result NpadVibration::Activate() {
     std::scoped_lock lock{mutex};
 
-    f32 master_volume = 1.0f;
+    float master_volume = 1.0f;
     m_set_sys->GetVibrationMasterVolume(&master_volume);
     if (master_volume < 0.0f || master_volume > 1.0f) {
         return ResultVibrationStrengthOutOfRange;
@@ -34,7 +34,7 @@ Result NpadVibration::SetSettingsService(
     return ResultSuccess;
 }
 
-Result NpadVibration::SetVibrationMasterVolume(f32 master_volume) {
+Result NpadVibration::SetVibrationMasterVolume(float master_volume) {
     std::scoped_lock lock{mutex};
 
     if (master_volume < 0.0f && master_volume > 1.0f) {
@@ -47,16 +47,16 @@ Result NpadVibration::SetVibrationMasterVolume(f32 master_volume) {
     return ResultSuccess;
 }
 
-Result NpadVibration::GetVibrationVolume(f32& out_volume) const {
+Result NpadVibration::GetVibrationVolume(float& out_volume) const {
     std::scoped_lock lock{mutex};
     out_volume = volume;
     return ResultSuccess;
 }
 
-Result NpadVibration::GetVibrationMasterVolume(f32& out_volume) const {
+Result NpadVibration::GetVibrationMasterVolume(float& out_volume) const {
     std::scoped_lock lock{mutex};
 
-    f32 master_volume = 1.0f;
+    float master_volume = 1.0f;
     m_set_sys->GetVibrationMasterVolume(&master_volume);
     if (master_volume < 0.0f || master_volume > 1.0f) {
         return ResultVibrationStrengthOutOfRange;
@@ -66,7 +66,7 @@ Result NpadVibration::GetVibrationMasterVolume(f32& out_volume) const {
     return ResultSuccess;
 }
 
-Result NpadVibration::BeginPermitVibrationSession(u64 aruid) {
+Result NpadVibration::BeginPermitVibrationSession(uint64_t aruid) {
     std::scoped_lock lock{mutex};
     session_aruid = aruid;
     volume = 1.0;
@@ -76,7 +76,7 @@ Result NpadVibration::BeginPermitVibrationSession(u64 aruid) {
 Result NpadVibration::EndPermitVibrationSession() {
     std::scoped_lock lock{mutex};
 
-    f32 master_volume = 1.0f;
+    float master_volume = 1.0f;
     m_set_sys->GetVibrationMasterVolume(&master_volume);
     if (master_volume < 0.0f || master_volume > 1.0f) {
         return ResultVibrationStrengthOutOfRange;
@@ -87,7 +87,7 @@ Result NpadVibration::EndPermitVibrationSession() {
     return ResultSuccess;
 }
 
-u64 NpadVibration::GetSessionAruid() const {
+uint64_t NpadVibration::GetSessionAruid() const {
     return session_aruid;
 }
 

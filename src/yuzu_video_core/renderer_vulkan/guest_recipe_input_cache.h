@@ -3,7 +3,8 @@
 #include "yuzu_video_core/renderer_vulkan/fixed_pipeline_state.h"
 #include "yuzu_video_core/shader_profile_journal.h"
 #include "common/cityhash.h"
-#include "yuzu_common/common_types.h"
+#include <array>
+#include <cstdint>
 #include <atomic>
 #include <memory>
 #include <bit>
@@ -11,7 +12,7 @@
 
 namespace Vulkan {
 struct GuestInputHash {
-    u64 operator()(const void* data, size_t size) const noexcept {
+    uint64_t operator()(const void* data, size_t size) const noexcept {
         return Common::CityHash64(static_cast<const char*>(data), size);
     }
 };
@@ -22,13 +23,13 @@ struct GuestInputHash {
 template <class Hash = GuestInputHash>
 class GuestRecipeInputCache {
     static constexpr size_t Groups=7, Sets=512, Ways=4, Slots=Sets*Ways;
-    using Key=std::array<u64,Groups+3>;
-    struct RawSlot { u64 hash{}, id{}; };
+    using Key=std::array<uint64_t,Groups+3>;
+    struct RawSlot { uint64_t hash{}, id{}; };
     struct Group {
-        std::vector<u16> methods;
-        std::vector<u32> current, values;
+        std::vector<uint16_t> methods;
+        std::vector<uint32_t> current, values;
         std::vector<RawSlot> slots;
-        std::vector<u8> next;
+        std::vector<uint8_t> next;
     };
 public:
     void EnableDiagnosticKeys() noexcept { diagnostic_keys = true; }
@@ -47,7 +48,7 @@ private:
     struct Storage {
         std::array<Group,Groups+1> groups;
         std::array<State,Slots> states;
-        std::array<u8,Sets> next{};
+        std::array<uint8_t,Sets> next{};
     };
 public:
     // Ids of one cache never collide with another's, so a memo left by an
@@ -60,7 +61,7 @@ public:
         for(size_t method=0;method<Maxwell::NUM_REGS;++method)
             for(size_t group=0;group<Groups;++group)
                 if(dirty->shader_profile_registers[method] & (1U<<group))
-                    storage->groups[group].methods.push_back(static_cast<u16>(method));
+                    storage->groups[group].methods.push_back(static_cast<uint16_t>(method));
         for(size_t i=0;i<=Groups;++i) {
             Group& group=storage->groups[i];
             group.current.resize(i==Groups?104:group.methods.size());
@@ -73,16 +74,16 @@ public:
             group.values.resize(group.current.size()*slots);
         }
     }
-    Result Find(const Maxwell& regs, u64 changes, bool full,
+    Result Find(const Maxwell& regs, uint64_t changes, bool full,
                 Maxwell::PrimitiveTopology topology,
-                Tegra::Engines::Maxwell3D::EngineHint hint, u32 features,
-                const void* prefix, bool prefix_changed, u64 known_prefix=0) {
+                Tegra::Engines::Maxwell3D::EngineHint hint, uint32_t features,
+                const void* prefix, bool prefix_changed, uint64_t known_prefix=0) {
         // A known prefix id was assigned to these exact prefix words earlier;
         // ids are never reused, so it stands for them without hashing again.
         // Input traces keep hashing so their keys stay comparable.
         if(diagnostic_keys)known_prefix=0;
         if(known_prefix)key[Groups+2]=known_prefix;
-        u64 remaining=(full?GuestPipelineState::All:changes&GuestPipelineState::All)|
+        uint64_t remaining=(full?GuestPipelineState::All:changes&GuestPipelineState::All)|
                       (!known_prefix && (full || prefix_changed)?1U<<Groups:0U);
         while(remaining) {
             const size_t i=std::countr_zero(remaining);
@@ -90,19 +91,19 @@ public:
             if(storage->groups[i].current.empty())continue;
             key[i==Groups?Groups+2:i]=GroupId(i,&regs,prefix);
         }
-        key[Groups]=static_cast<u32>(topology)|(u64{static_cast<u32>(hint)}<<32);
+        key[Groups]=static_cast<uint32_t>(topology)|(uint64_t{static_cast<uint32_t>(hint)}<<32);
         key[Groups+1]=features;
         if (diagnostic_keys) { diagnostic_key[Groups]=key[Groups]; diagnostic_key[Groups+1]=features; }
         return FindState();
     }
 private:
     // Exact id of one group's current words (register values, or the key prefix).
-    u64 GroupId(size_t i, const Maxwell* regs, const void* prefix) {
+    uint64_t GroupId(size_t i, const Maxwell* regs, const void* prefix) {
         Group& group=storage->groups[i];
-        if(i==Groups)std::memcpy(group.current.data(),prefix,104*sizeof(u32));
+        if(i==Groups)std::memcpy(group.current.data(),prefix,104*sizeof(uint32_t));
         else for(size_t word=0;word<group.methods.size();++word)
             group.current[word]=regs->reg_array[group.methods[word]];
-        const u64 hash=Hash{}(group.current.data(),group.current.size()*sizeof(u32));
+        const uint64_t hash=Hash{}(group.current.data(),group.current.size()*sizeof(uint32_t));
         if (diagnostic_keys) diagnostic_key[i==Groups?Groups+2:i]=hash;
         const size_t slots=group.slots.size();
         const size_t set=hash & (group.next.size()-1), begin=set*Ways;
@@ -127,8 +128,8 @@ private:
     Result FindState(bool mixed=false) {
         size_t set;
         if(mixed) {
-            u64 fold=0;
-            for(const u64 word:key)fold=std::rotl(fold,23)^word;
+            uint64_t fold=0;
+            for(const uint64_t word:key)fold=std::rotl(fold,23)^word;
             set=((fold*0x9e3779b97f4a7c15ULL)>>32)%Sets;
         } else set=Hash{}(key.data(),sizeof(key))%Sets;
         const size_t begin=set*Ways;
@@ -149,13 +150,13 @@ public:
         return static_cast<size_t>(state - storage->states.data());
     }
     // Recomputes the incremental group hashes the engine keeps in its dirty state.
-    void RefreshHashes(const Maxwell& regs, Tegra::Engines::Maxwell3D::DirtyState& dirty, u64 groups) const noexcept {
+    void RefreshHashes(const Maxwell& regs, Tegra::Engines::Maxwell3D::DirtyState& dirty, uint64_t groups) const noexcept {
         groups &= GuestPipelineState::All;
         while(groups) {
             const size_t i=std::countr_zero(groups);
             groups&=groups-1;
-            u64 hash=0;
-            for(const u16 method:storage->groups[i].methods)
+            uint64_t hash=0;
+            for(const uint16_t method:storage->groups[i].methods)
                 hash^=Tegra::Engines::Maxwell3D::DirtyState::ShaderProfileMix(method,regs.reg_array[method]);
             dirty.shader_profile_hashes[i]=hash;
         }
@@ -163,25 +164,25 @@ public:
     // Same lookup as Find, with the register groups identified by the engine's
     // incremental hashes instead of reading and hashing their words. Equal hashes
     // are trusted: a 64-bit collision can only skip one recording, never change one.
-    Result FindHashed(const std::array<u64,Tegra::Engines::Maxwell3D::DirtyState::ShaderProfileGroups>& hashes,
+    Result FindHashed(const std::array<uint64_t,Tegra::Engines::Maxwell3D::DirtyState::ShaderProfileGroups>& hashes,
                       Maxwell::PrimitiveTopology topology,
-                      Tegra::Engines::Maxwell3D::EngineHint hint, u32 features,
-                      const void* prefix, bool prefix_changed, u64 known_prefix=0) {
+                      Tegra::Engines::Maxwell3D::EngineHint hint, uint32_t features,
+                      const void* prefix, bool prefix_changed, uint64_t known_prefix=0) {
         static_assert(Tegra::Engines::Maxwell3D::DirtyState::ShaderProfileGroups==Groups);
         std::copy(hashes.begin(),hashes.end(),key.begin());
         if(known_prefix)key[Groups+2]=known_prefix;
         else if(prefix_changed)key[Groups+2]=GroupId(Groups,nullptr,prefix);
-        key[Groups]=static_cast<u32>(topology)|(u64{static_cast<u32>(hint)}<<32);
+        key[Groups]=static_cast<uint32_t>(topology)|(uint64_t{static_cast<uint32_t>(hint)}<<32);
         key[Groups+1]=features;
         return FindState(true);
     }
     // Id of the prefix words of the last Find; never zero after the first one.
-    u64 PrefixId() const noexcept { return key[Groups+2]; }
+    uint64_t PrefixId() const noexcept { return key[Groups+2]; }
     size_t StorageBytes() const noexcept {
         size_t bytes=sizeof(Storage);
         for(const Group& group:storage->groups)
-            bytes+=group.methods.capacity()*sizeof(u16)+(group.current.capacity()+group.values.capacity())*sizeof(u32)+
-                   group.slots.capacity()*sizeof(RawSlot)+group.next.capacity()*sizeof(u8);
+            bytes+=group.methods.capacity()*sizeof(uint16_t)+(group.current.capacity()+group.values.capacity())*sizeof(uint32_t)+
+                   group.slots.capacity()*sizeof(RawSlot)+group.next.capacity()*sizeof(uint8_t);
         return bytes;
     }
 private:
@@ -189,7 +190,7 @@ private:
     Key key{};
     Key diagnostic_key{};
     bool diagnostic_keys{};
-    u64 generation{};
-    static inline std::atomic<u64> instances{};
+    uint64_t generation{};
+    static inline std::atomic<uint64_t> instances{};
 };
 } // namespace Vulkan
