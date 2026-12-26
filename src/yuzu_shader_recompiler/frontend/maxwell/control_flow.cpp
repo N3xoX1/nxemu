@@ -33,8 +33,8 @@ struct Compare {
     }
 };
 
-u32 BranchOffset(Location pc, Instruction inst) {
-    return pc.Offset() + static_cast<u32>(inst.branch.Offset()) + 8u;
+uint32_t BranchOffset(Location pc, Instruction inst) {
+    return pc.Offset() + static_cast<uint32_t>(inst.branch.Offset()) + 8u;
 }
 
 void Split(Block* old_block, Block* new_block, Location pc) {
@@ -279,8 +279,8 @@ CFG::AnalysisState CFG::AnalyzeInst(Block* block, FunctionId function_id, Locati
     // A program with no reachable end would be followed through the memory after it without
     // bound: zero words decode, and so does most data. Calls and branches before the start are
     // allowed as far as after it.
-    const u32 start{program_start.Offset()};
-    const u32 distance{pc.Offset() >= start ? pc.Offset() - start : start - pc.Offset()};
+    const uint32_t start{program_start.Offset()};
+    const uint32_t distance{pc.Offset() >= start ? pc.Offset() - start : start - pc.Offset()};
     if (distance >= MAX_PROGRAM_SIZE) {
         throw RuntimeError("Program analysis reached {}, {:#x} bytes or more from its start {}", pc,
                            MAX_PROGRAM_SIZE, program_start);
@@ -452,14 +452,14 @@ CFG::AnalysisState CFG::AnalyzeBRX(Block* block, Location pc, Instruction inst, 
     if (flow_test != IR::FlowTest::T || pred != Predicate{true}) {
         throw NotImplementedException("Conditional indirect branch");
     }
-    std::vector<u32> targets;
+    std::vector<uint32_t> targets;
     targets.reserve(brx_table->num_entries);
-    for (u32 i = 0; i < brx_table->num_entries; ++i) {
-        u32 target{env.ReadCbufValue(brx_table->cbuf_index, brx_table->cbuf_offset + i * 4)};
+    for (uint32_t i = 0; i < brx_table->num_entries; ++i) {
+        uint32_t target{env.ReadCbufValue(brx_table->cbuf_index, brx_table->cbuf_offset + i * 4)};
         if (!is_absolute) {
             target += pc.Offset();
         }
-        target += static_cast<u32>(brx_table->branch_offset);
+        target += static_cast<uint32_t>(brx_table->branch_offset);
         target += 8;
         targets.push_back(target);
     }
@@ -467,7 +467,7 @@ CFG::AnalysisState CFG::AnalyzeBRX(Block* block, Location pc, Instruction inst, 
     targets.erase(std::unique(targets.begin(), targets.end()), targets.end());
 
     block->indirect_branches.reserve(targets.size());
-    for (const u32 target : targets) {
+    for (const uint32_t target : targets) {
         Block* const branch{AddLabel(block, block->stack, target, function_id)};
         block->indirect_branches.push_back({
             .block = branch,

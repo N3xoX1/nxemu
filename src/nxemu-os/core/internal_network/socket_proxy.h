@@ -37,25 +37,25 @@ public:
 
     Errno Bind(SockAddrIn addr) override;
 
-    Errno Listen(s32 backlog) override;
+    Errno Listen(int32_t backlog) override;
 
     Errno Shutdown(ShutdownHow how) override;
 
-    std::pair<s32, Errno> Recv(int flags, std::span<u8> message) override;
+    std::pair<int32_t, Errno> Recv(int flags, std::span<uint8_t> message) override;
 
-    std::pair<s32, Errno> RecvFrom(int flags, std::span<u8> message, SockAddrIn* addr) override;
+    std::pair<int32_t, Errno> RecvFrom(int flags, std::span<uint8_t> message, SockAddrIn* addr) override;
 
-    std::pair<s32, Errno> ReceivePacket(int flags, std::span<u8> message, SockAddrIn* addr,
+    std::pair<int32_t, Errno> ReceivePacket(int flags, std::span<uint8_t> message, SockAddrIn* addr,
                                         std::size_t max_length);
 
-    std::pair<s32, Errno> Send(std::span<const u8> message, int flags) override;
+    std::pair<int32_t, Errno> Send(std::span<const uint8_t> message, int flags) override;
 
     void SendPacket(ProxyPacket& packet);
 
-    std::pair<s32, Errno> SendTo(u32 flags, std::span<const u8> message,
+    std::pair<int32_t, Errno> SendTo(uint32_t flags, std::span<const uint8_t> message,
                                  const SockAddrIn* addr) override;
 
-    Errno SetLinger(bool enable, u32 linger) override;
+    Errno SetLinger(bool enable, uint32_t linger) override;
 
     Errno SetReuseAddr(bool enable) override;
 
@@ -63,13 +63,13 @@ public:
 
     Errno SetKeepAlive(bool enable) override;
 
-    Errno SetSndBuf(u32 value) override;
+    Errno SetSndBuf(uint32_t value) override;
 
-    Errno SetRcvBuf(u32 value) override;
+    Errno SetRcvBuf(uint32_t value) override;
 
-    Errno SetSndTimeo(u32 value) override;
+    Errno SetSndTimeo(uint32_t value) override;
 
-    Errno SetRcvTimeo(u32 value) override;
+    Errno SetRcvTimeo(uint32_t value) override;
 
     Errno SetNonBlock(bool enable) override;
 
@@ -83,8 +83,8 @@ public:
 private:
     bool broadcast = false;
     bool closed = false;
-    u32 send_timeout = 0;
-    u32 receive_timeout = 0;
+    uint32_t send_timeout = 0;
+    uint32_t receive_timeout = 0;
     bool is_bound = false;
     SockAddrIn local_endpoint{};
     bool blocking = true;

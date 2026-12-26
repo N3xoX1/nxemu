@@ -6,7 +6,8 @@
 #include <span>
 
 #include "common/bit_field.h"
-#include "yuzu_common/common_types.h"
+#include <array>
+#include <cstdint>
 
 namespace Service::SPL {
 
@@ -14,7 +15,7 @@ constexpr size_t AES_128_KEY_SIZE = 0x10;
 
 namespace Smc {
 
-enum class FunctionId : u32 {
+enum class FunctionId : uint32_t {
     SetConfig = 0xC3000401,
     GetConfig = 0xC3000002,
     GetResult = 0xC3000003,
@@ -71,7 +72,7 @@ enum class EsCommonKeyType {
 };
 
 struct AsyncOperationKey {
-    u64 value;
+    uint64_t value;
 };
 
 } // namespace Smc
@@ -119,82 +120,82 @@ enum class BootReason {
 
 struct BootReasonValue {
     union {
-        u32 value{};
+        uint32_t value{};
 
-        BitField<0, 8, u32> power_intr;
-        BitField<8, 8, u32> rtc_intr;
-        BitField<16, 8, u32> nv_erc;
-        BitField<24, 8, u32> boot_reason;
+        BitField<0, 8, uint32_t> power_intr;
+        BitField<8, 8, uint32_t> rtc_intr;
+        BitField<16, 8, uint32_t> nv_erc;
+        BitField<24, 8, uint32_t> boot_reason;
     };
 };
-static_assert(sizeof(BootReasonValue) == sizeof(u32), "BootReasonValue definition!");
+static_assert(sizeof(BootReasonValue) == sizeof(uint32_t), "BootReasonValue definition!");
 
 struct AesKey {
-    std::array<u64, AES_128_KEY_SIZE / sizeof(u64)> data64{};
+    std::array<uint64_t, AES_128_KEY_SIZE / sizeof(uint64_t)> data64{};
 
-    std::span<u8> AsBytes() {
-        return std::span{reinterpret_cast<u8*>(data64.data()), AES_128_KEY_SIZE};
+    std::span<uint8_t> AsBytes() {
+        return std::span{reinterpret_cast<uint8_t*>(data64.data()), AES_128_KEY_SIZE};
     }
 
-    std::span<const u8> AsBytes() const {
-        return std::span{reinterpret_cast<const u8*>(data64.data()), AES_128_KEY_SIZE};
+    std::span<const uint8_t> AsBytes() const {
+        return std::span{reinterpret_cast<const uint8_t*>(data64.data()), AES_128_KEY_SIZE};
     }
 };
 static_assert(sizeof(AesKey) == AES_128_KEY_SIZE, "AesKey definition!");
 
 struct IvCtr {
-    std::array<u64, AES_128_KEY_SIZE / sizeof(u64)> data64{};
+    std::array<uint64_t, AES_128_KEY_SIZE / sizeof(uint64_t)> data64{};
 
-    std::span<u8> AsBytes() {
-        return std::span{reinterpret_cast<u8*>(data64.data()), AES_128_KEY_SIZE};
+    std::span<uint8_t> AsBytes() {
+        return std::span{reinterpret_cast<uint8_t*>(data64.data()), AES_128_KEY_SIZE};
     }
 
-    std::span<const u8> AsBytes() const {
-        return std::span{reinterpret_cast<const u8*>(data64.data()), AES_128_KEY_SIZE};
+    std::span<const uint8_t> AsBytes() const {
+        return std::span{reinterpret_cast<const uint8_t*>(data64.data()), AES_128_KEY_SIZE};
     }
 };
 static_assert(sizeof(AesKey) == AES_128_KEY_SIZE, "IvCtr definition!");
 
 struct Cmac {
-    std::array<u64, AES_128_KEY_SIZE / sizeof(u64)> data64{};
+    std::array<uint64_t, AES_128_KEY_SIZE / sizeof(uint64_t)> data64{};
 
-    std::span<u8> AsBytes() {
-        return std::span{reinterpret_cast<u8*>(data64.data()), AES_128_KEY_SIZE};
+    std::span<uint8_t> AsBytes() {
+        return std::span{reinterpret_cast<uint8_t*>(data64.data()), AES_128_KEY_SIZE};
     }
 
-    std::span<const u8> AsBytes() const {
-        return std::span{reinterpret_cast<const u8*>(data64.data()), AES_128_KEY_SIZE};
+    std::span<const uint8_t> AsBytes() const {
+        return std::span{reinterpret_cast<const uint8_t*>(data64.data()), AES_128_KEY_SIZE};
     }
 };
 static_assert(sizeof(AesKey) == AES_128_KEY_SIZE, "Cmac definition!");
 
 struct AccessKey {
-    std::array<u64, AES_128_KEY_SIZE / sizeof(u64)> data64{};
+    std::array<uint64_t, AES_128_KEY_SIZE / sizeof(uint64_t)> data64{};
 
-    std::span<u8> AsBytes() {
-        return std::span{reinterpret_cast<u8*>(data64.data()), AES_128_KEY_SIZE};
+    std::span<uint8_t> AsBytes() {
+        return std::span{reinterpret_cast<uint8_t*>(data64.data()), AES_128_KEY_SIZE};
     }
 
-    std::span<const u8> AsBytes() const {
-        return std::span{reinterpret_cast<const u8*>(data64.data()), AES_128_KEY_SIZE};
+    std::span<const uint8_t> AsBytes() const {
+        return std::span{reinterpret_cast<const uint8_t*>(data64.data()), AES_128_KEY_SIZE};
     }
 };
 static_assert(sizeof(AesKey) == AES_128_KEY_SIZE, "AccessKey definition!");
 
 struct KeySource {
-    std::array<u64, AES_128_KEY_SIZE / sizeof(u64)> data64{};
+    std::array<uint64_t, AES_128_KEY_SIZE / sizeof(uint64_t)> data64{};
 
-    std::span<u8> AsBytes() {
-        return std::span{reinterpret_cast<u8*>(data64.data()), AES_128_KEY_SIZE};
+    std::span<uint8_t> AsBytes() {
+        return std::span{reinterpret_cast<uint8_t*>(data64.data()), AES_128_KEY_SIZE};
     }
 
-    std::span<const u8> AsBytes() const {
-        return std::span{reinterpret_cast<const u8*>(data64.data()), AES_128_KEY_SIZE};
+    std::span<const uint8_t> AsBytes() const {
+        return std::span{reinterpret_cast<const uint8_t*>(data64.data()), AES_128_KEY_SIZE};
     }
 };
 static_assert(sizeof(AesKey) == AES_128_KEY_SIZE, "KeySource definition!");
 
-enum class ConfigItem : u32 {
+enum class ConfigItem : uint32_t {
     // Standard config items.
     DisableProgramVerification = 1,
     DramId = 2,

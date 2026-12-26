@@ -79,25 +79,25 @@ void Check(bool b, const char * message)
 {
     if (!b) throw std::runtime_error(message);
 }
-void Bounds(u64 offset, u64 size, u64 total)
+void Bounds(uint64_t offset, uint64_t size, uint64_t total)
 {
     Check(offset <= total && size <= total - offset, "Discovery storage bounds");
 }
-u64 Get(std::string_view b, size_t pos, size_t n)
+uint64_t Get(std::string_view b, size_t pos, size_t n)
 {
     Bounds(pos, n, b.size());
-    u64 v{};
+    uint64_t v{};
     for (size_t i = 0; i < n; ++i)
-        v |= u64{static_cast<unsigned char>(b[pos + i])} << (8 * i);
+        v |= uint64_t{static_cast<unsigned char>(b[pos + i])} << (8 * i);
     return v;
 }
-u64 Num(const JsonValue & v)
+uint64_t Num(const JsonValue & v)
 {
     return v.isString() ? std::stoull(v.asString()) : v.asUInt64();
 }
-JsonValue Jnum(u64 n)
+JsonValue Jnum(uint64_t n)
 {
-    return n > UINT32_MAX ? JsonValue(std::to_string(n)) : JsonValue(static_cast<u32>(n));
+    return n > UINT32_MAX ? JsonValue(std::to_string(n)) : JsonValue(static_cast<uint32_t>(n));
 }
 JsonValue Array()
 {
@@ -109,10 +109,10 @@ std::filesystem::path Local(const std::filesystem::path & root, const std::strin
 }
 struct Storage
 {
-    u64 size{};
+    uint64_t size{};
     virtual ~Storage() = default;
-    virtual std::string Read(u64 off, u64 length) = 0;
-    virtual JsonValue Spans(u64 off, u64 length) = 0;
+    virtual std::string Read(uint64_t off, uint64_t length) = 0;
+    virtual JsonValue Spans(uint64_t off, uint64_t length) = 0;
 };
 using Store = std::shared_ptr<Storage>;
 typedef std::map<unsigned, std::shared_ptr<const ZstdDictionary>> ZstdDictionaries;
@@ -126,7 +126,7 @@ struct Physical final : Storage
         Check(bool(file), "Cannot open game");
         size = std::filesystem::file_size(path);
     }
-    std::string Read(u64 off, u64 length) override
+    std::string Read(uint64_t off, uint64_t length) override
     {
         Bounds(off, length, size);
         Check(length <= MaxDecodedResource, "Discovery read limit");
@@ -137,7 +137,7 @@ struct Physical final : Storage
         Check(bool(file), "Cannot read game resource");
         return bytes;
     }
-    JsonValue Spans(u64 off, u64 length) override
+    JsonValue Spans(uint64_t off, uint64_t length) override
     {
         Bounds(off, length, size);
         JsonValue result = Array();
@@ -160,8 +160,8 @@ struct NxView final : Storage
     std::shared_ptr<NxGame> game;
     std::string header;
     std::vector<NxGame::Nca> files;
-    std::vector<u64> starts;
-    NxView(const std::filesystem::path & path, std::string name_, u64 title, u32 update_version) :
+    std::vector<uint64_t> starts;
+    NxView(const std::filesystem::path & path, std::string name_, uint64_t title, uint32_t update_version) :
         name(std::move(name_)), game(std::make_shared<NxGame>(path)), files(game->PlayedContents(title, update_version))
     {
         Check(!files.empty(), "The NX file does not hold this game");
@@ -173,7 +173,7 @@ struct NxView final : Storage
         AppendHeader(files.size(), 4);
         AppendHeader(strings.size(), 4);
         AppendHeader(0, 4);
-        u64 data{}, name_offset{};
+        uint64_t data{}, name_offset{};
         for (const NxGame::Nca & file : files)
         {
             starts.push_back(data);
@@ -187,33 +187,33 @@ struct NxView final : Storage
         header += strings;
         size = header.size() + data;
     }
-    void AppendHeader(u64 value, size_t count)
+    void AppendHeader(uint64_t value, size_t count)
     {
         for (size_t i = 0; i < count; ++i) header += static_cast<char>((value >> (8 * i)) & 0xff);
     }
-    std::string Read(u64 off, u64 length) override
+    std::string Read(uint64_t off, uint64_t length) override
     {
         Bounds(off, length, size);
         Check(length <= MaxDecodedResource, "Discovery read limit");
         std::string bytes(static_cast<size_t>(length), '\0');
-        u64 done{};
+        uint64_t done{};
         if (off < header.size())
         {
-            done = std::min<u64>(length, header.size() - off);
+            done = std::min<uint64_t>(length, header.size() - off);
             std::copy_n(header.data() + off, done, bytes.data());
         }
         while (done < length)
         {
-            const u64 at = off + done - header.size();
+            const uint64_t at = off + done - header.size();
             const size_t index = static_cast<size_t>(std::upper_bound(starts.begin(), starts.end(), at) - starts.begin() - 1);
-            const u64 within = at - starts[index];
-            const u64 count = std::min<u64>(length - done, files[index].size - within);
+            const uint64_t within = at - starts[index];
+            const uint64_t count = std::min<uint64_t>(length - done, files[index].size - within);
             game->Read(files[index].file, within, std::span(bytes).subspan(static_cast<size_t>(done), static_cast<size_t>(count)));
             done += count;
         }
         return bytes;
     }
-    JsonValue Spans(u64 off, u64 length) override
+    JsonValue Spans(uint64_t off, uint64_t length) override
     {
         Bounds(off, length, size);
         JsonValue result = Array();
@@ -228,7 +228,7 @@ struct NxView final : Storage
         return result;
     }
 };
-Store OpenContainer(const std::filesystem::path & path, const std::string & name, u64 title, u32 nx_update_version = 0)
+Store OpenContainer(const std::filesystem::path & path, const std::string & name, uint64_t title, uint32_t nx_update_version = 0)
 {
     if (IsNxName(name)) return std::make_shared<NxView>(path, name, title, nx_update_version);
     return std::make_shared<Physical>(path, name);
@@ -236,19 +236,19 @@ Store OpenContainer(const std::filesystem::path & path, const std::string & name
 struct Slice final : Storage
 {
     Store source;
-    u64 base;
-    Slice(Store src, u64 offset, u64 length) :
+    uint64_t base;
+    Slice(Store src, uint64_t offset, uint64_t length) :
         source(std::move(src)), base(offset)
     {
         Bounds(offset, length, source->size);
         size = length;
     }
-    std::string Read(u64 off, u64 length) override
+    std::string Read(uint64_t off, uint64_t length) override
     {
         Bounds(off, length, size);
         return source->Read(base + off, length);
     }
-    JsonValue Spans(u64 off, u64 length) override
+    JsonValue Spans(uint64_t off, uint64_t length) override
     {
         Bounds(off, length, size);
         return source->Spans(base + off, length);
@@ -259,20 +259,20 @@ struct Slice final : Storage
 struct Content final : Storage
 {
     Store source;
-    u64 base;
+    uint64_t base;
     std::string name;
-    Content(Store src, u64 offset, u64 length, std::string name_) :
+    Content(Store src, uint64_t offset, uint64_t length, std::string name_) :
         source(std::move(src)), base(offset), name(std::move(name_))
     {
         Bounds(offset, length, source->size);
         size = length;
     }
-    std::string Read(u64 off, u64 length) override
+    std::string Read(uint64_t off, uint64_t length) override
     {
         Bounds(off, length, size);
         return source->Read(base + off, length);
     }
-    JsonValue Spans(u64 off, u64 length) override
+    JsonValue Spans(uint64_t off, uint64_t length) override
     {
         Bounds(off, length, size);
         JsonValue result = Array();
@@ -289,14 +289,14 @@ struct Content final : Storage
 };
 struct Entry
 {
-    u64 virtual_offset, physical_offset;
-    u32 index;
+    uint64_t virtual_offset, physical_offset;
+    uint32_t index;
 };
 struct Indirect final : Storage
 {
     std::array<Store, 2> sources;
     std::vector<Entry> entries;
-    Indirect(Store a, Store b, std::vector<Entry> es, u64 end) :
+    Indirect(Store a, Store b, std::vector<Entry> es, uint64_t end) :
         sources{std::move(a), std::move(b)}, entries(std::move(es))
     {
         size = end;
@@ -304,38 +304,38 @@ struct Indirect final : Storage
         for (size_t i = 0; i < entries.size(); ++i)
         {
             const Entry & e = entries[i];
-            const u64 stop = i + 1 < entries.size() ? entries[i + 1].virtual_offset : end;
+            const uint64_t stop = i + 1 < entries.size() ? entries[i + 1].virtual_offset : end;
             Check(e.index < 2 && stop > e.virtual_offset, "BKTR entry order");
             Bounds(e.physical_offset, stop - e.virtual_offset, sources[e.index]->size);
         }
     }
     template <class F>
-    void Chunks(u64 off, u64 length, F fn)
+    void Chunks(uint64_t off, uint64_t length, F fn)
     {
         Bounds(off, length, size);
-        const u64 stop = off + length;
+        const uint64_t stop = off + length;
         while (off < stop)
         {
-            std::vector<Entry>::iterator it = std::upper_bound(entries.begin(), entries.end(), off, [](u64 n, const Entry & e) { return n < e.virtual_offset; });
+            std::vector<Entry>::iterator it = std::upper_bound(entries.begin(), entries.end(), off, [](uint64_t n, const Entry & e) { return n < e.virtual_offset; });
             Check(it != entries.begin(), "BKTR hole");
             --it;
-            const u64 end = std::min(stop, it + 1 == entries.end() ? size : (it + 1)->virtual_offset);
+            const uint64_t end = std::min(stop, it + 1 == entries.end() ? size : (it + 1)->virtual_offset);
             fn(sources[it->index], it->physical_offset + off - it->virtual_offset, end - off);
             off = end;
         }
     }
-    std::string Read(u64 off, u64 length) override
+    std::string Read(uint64_t off, uint64_t length) override
     {
         Check(length <= MaxDecodedResource, "BKTR read limit");
         std::string result;
         result.reserve(static_cast<size_t>(length));
-        Chunks(off, length, [&](Store s, u64 p, u64 n) { result += s->Read(p, n); });
+        Chunks(off, length, [&](Store s, uint64_t p, uint64_t n) { result += s->Read(p, n); });
         return result;
     }
-    JsonValue Spans(u64 off, u64 length) override
+    JsonValue Spans(uint64_t off, uint64_t length) override
     {
         JsonValue result = Array();
-        Chunks(off, length, [&](Store s, u64 p, u64 n) {const JsonValue spans=s->Spans(p,n);for(const JsonValue& span:spans)result.Append(span); });
+        Chunks(off, length, [&](Store s, uint64_t p, uint64_t n) {const JsonValue spans=s->Spans(p,n);for(const JsonValue& span:spans)result.Append(span); });
         Check(result.size() <= 65536, "BKTR span limit");
         return result;
     }
@@ -343,7 +343,7 @@ struct Indirect final : Storage
 struct File
 {
     std::string name;
-    u64 offset, size;
+    uint64_t offset, size;
 };
 std::vector<File> Files(const std::vector<ContainerEntry>& entries)
 {
@@ -353,22 +353,22 @@ std::vector<File> Files(const std::vector<ContainerEntry>& entries)
 }
 std::vector<File> PartitionFiles(Store source)
 {
-    return Files(PartitionEntries(source->size, [&](u64 off, u64 length) { return source->Read(off, length); }));
+    return Files(PartitionEntries(source->size, [&](uint64_t off, uint64_t length) { return source->Read(off, length); }));
 }
 std::vector<File> Pfs(Store source)
 {
-    return Files(ContainerEntries(source->size, [&](u64 off, u64 length) { return source->Read(off, length); }));
+    return Files(ContainerEntries(source->size, [&](uint64_t off, uint64_t length) { return source->Read(off, length); }));
 }
-std::string ProgramPart(Store source, u64 title)
+std::string ProgramPart(Store source, uint64_t title)
 {
     std::string part;
     for (const File & nca : Pfs(source))
     {
         if (!nca.name.ends_with(".nca") || nca.size < 0xc00) continue;
         const std::string header = source->Read(nca.offset, 0xc00);
-        const u64 program_title = Get(header, 0x210, 8);
+        const uint64_t program_title = Get(header, 0x210, 8);
         if (header.substr(0x200, 4) != "DNCA" || static_cast<unsigned char>(header[0x205]) != 0 ||
-            (program_title & ~u64{0x800}) != (title & ~u64{0x800}) || Get(header, 0x218, 4) != 0) continue;
+            (program_title & ~uint64_t{0x800}) != (title & ~uint64_t{0x800}) || Get(header, 0x218, 4) != 0) continue;
         // Patch NCAs can carry the base title ID. The indirect RomFS table,
         // rather than a filename/version or title bit alone, distinguishes them.
         bool patch = (program_title & 0x800) != 0;
@@ -385,8 +385,8 @@ struct Section
 {
     std::string name, header;
     Store storage;
-    u64 title;
-    u32 content_index, index;
+    uint64_t title;
+    uint32_t content_index, index;
     unsigned type;
 };
 std::vector<Section> Sections(const std::string & name, Store nca)
@@ -395,30 +395,30 @@ std::vector<Section> Sections(const std::string & name, Store nca)
     Bounds(0, 0xc00, nca->size);
     const std::string h = nca->Read(0x200, 0x200);
     Check(h.substr(0, 4) == "DNCA", "Offline export currently requires plaintext DNCA containers");
-    for (u32 i = 0; i < 4; ++i)
+    for (uint32_t i = 0; i < 4; ++i)
     {
-        const u64 first = Get(h, 0x40 + i * 16, 4), last = Get(h, 0x44 + i * 16, 4);
+        const uint64_t first = Get(h, 0x40 + i * 16, 4), last = Get(h, 0x44 + i * 16, 4);
         if (first == last) continue;
         Check(last > first, "NCA section order");
         Bounds(first * 512, (last - first) * 512, nca->size);
-        result.push_back({name, nca->Read(0x400 + i * 512, 512), std::make_shared<Slice>(nca, first * 512, (last - first) * 512), Get(h, 0x10, 8), static_cast<u32>(Get(h, 0x18, 4)), i, static_cast<unsigned char>(h[5])});
+        result.push_back({name, nca->Read(0x400 + i * 512, 512), std::make_shared<Slice>(nca, first * 512, (last - first) * 512), Get(h, 0x10, 8), static_cast<uint32_t>(Get(h, 0x18, 4)), i, static_cast<unsigned char>(h[5])});
     }
     return result;
 }
 Store DataLayer(const Section & s)
 {
     const std::string & h = s.header;
-    u64 offset{}, size{};
+    uint64_t offset{}, size{};
     if (h[3] == 3)
     {
-        const u64 layers = Get(h, 20, 4);
+        const uint64_t layers = Get(h, 20, 4);
         Check(layers >= 2 && layers <= 7, "IVFC levels");
         offset = Get(h, 24 + (layers - 2) * 24, 8);
         size = Get(h, 32 + (layers - 2) * 24, 8);
     }
     else if (h[3] == 2)
     {
-        const u64 layers = Get(h, 44, 4);
+        const uint64_t layers = Get(h, 44, 4);
         Check(layers >= 1 && layers <= 5, "Hash levels");
         offset = Get(h, 48 + (layers - 1) * 16, 8);
         size = Get(h, 56 + (layers - 1) * 16, 8);
@@ -433,32 +433,32 @@ Store Patched(const Section & base, const Section & patch)
     // Newer updates set a metadata hash (type 1) over the BKTR tables. The tables
     // and data are unchanged, and every program found is still verified.
     Check(h[2] == 0 && h[3] == 3 && h[5] <= 1 && Get(h, 0x150, 8) == 0 && Get(h, 0x180, 8) == 0, "Unsupported plaintext BKTR layer");
-    const u64 off = Get(h, 0x100, 8), size = Get(h, 0x108, 8), count = Get(h, 0x118, 4);
+    const uint64_t off = Get(h, 0x100, 8), size = Get(h, 0x108, 8), count = Get(h, 0x118, 4);
     Check(h.substr(0x110, 4) == "BKTR" && Get(h, 0x114, 4) == 1 && count && count <= 10000000 && Get(h, 0x11c, 4) == 0, "BKTR header");
-    constexpr u64 Node = 0x4000, Capacity = (Node - 16) / 20, PerNode = (Node - 16) / 8;
-    const u64 sets = (count + Capacity - 1) / Capacity;
-    u64 l2{};
+    constexpr uint64_t Node = 0x4000, Capacity = (Node - 16) / 20, PerNode = (Node - 16) / 8;
+    const uint64_t sets = (count + Capacity - 1) / Capacity;
+    uint64_t l2{};
     if (sets > PerNode)
     {
-        const u64 upper = (sets + PerNode - 1) / PerNode;
+        const uint64_t upper = (sets + PerNode - 1) / PerNode;
         Check(upper <= PerNode, "BKTR depth");
         l2 = (sets - (PerNode - (upper - 1)) + PerNode - 1) / PerNode;
     }
-    const u64 nodes = (1 + l2) * Node;
+    const uint64_t nodes = (1 + l2) * Node;
     Check(nodes + sets * Node <= size, "BKTR table size");
     const std::string table = patch.storage->Read(off, nodes + sets * Node);
-    const u64 end = Get(table, 8, 8);
+    const uint64_t end = Get(table, 8, 8);
     Check(Get(table, 0, 4) == 0 && Get(table, 4, 4) > 0 && Get(table, 4, 4) <= PerNode && end > 0, "BKTR root");
     std::vector<Entry> entries;
-    u64 previous_end{};
-    for (u64 leaf = 0; leaf < sets; ++leaf)
+    uint64_t previous_end{};
+    for (uint64_t leaf = 0; leaf < sets; ++leaf)
     {
-        const u64 pos = nodes + leaf * Node, n = Get(table, pos + 4, 4), leaf_end = Get(table, pos + 8, 8);
+        const uint64_t pos = nodes + leaf * Node, n = Get(table, pos + 4, 4), leaf_end = Get(table, pos + 8, 8);
         Check(Get(table, pos, 4) == leaf && n > 0 && n <= Capacity && entries.size() + n <= count, "BKTR leaf");
-        for (u64 j = 0; j < n; ++j)
+        for (uint64_t j = 0; j < n; ++j)
         {
-            const u64 at = pos + 16 + j * 20;
-            Entry entry{Get(table, at, 8), Get(table, at + 8, 8), static_cast<u32>(Get(table, at + 16, 4))};
+            const uint64_t at = pos + 16 + j * 20;
+            Entry entry{Get(table, at, 8), Get(table, at + 8, 8), static_cast<uint32_t>(Get(table, at + 16, 4))};
             if (j == 0 && leaf) Check(entry.virtual_offset == previous_end, "BKTR leaf continuity");
             entries.push_back(entry);
         }
@@ -467,14 +467,14 @@ Store Patched(const Section & base, const Section & patch)
     }
     Check(entries.size() == count && previous_end == end, "BKTR count/end");
     std::shared_ptr<Indirect> logical = std::make_shared<Indirect>(base.storage, std::make_shared<Slice>(patch.storage, 0, off), std::move(entries), end);
-    const u64 layers = Get(h, 20, 4);
+    const uint64_t layers = Get(h, 20, 4);
     Check(layers >= 2 && layers <= 7, "BKTR IVFC levels");
     return std::make_shared<Slice>(logical, Get(h, 24 + (layers - 2) * 24, 8), Get(h, 32 + (layers - 2) * 24, 8));
 }
 std::vector<File> Romfs(Store storage)
 {
     const std::string header = storage->Read(0, 80);
-    std::array<u64, 10> h;
+    std::array<uint64_t, 10> h;
     for (size_t i = 0; i < 10; ++i)
         h[i] = Get(header, i * 8, 8);
     Check(h[0] == 80, "RomFS header");
@@ -482,8 +482,8 @@ std::vector<File> Romfs(Store storage)
         Bounds(h[i], h[i + 1], storage->size);
     Check(h[4] <= 128 * 1024 * 1024 && h[8] <= 128 * 1024 * 1024 && h[9] <= storage->size, "RomFS metadata limit");
     const std::string dirs = storage->Read(h[3], h[4]), files = storage->Read(h[7], h[8]);
-    std::set<u64> seen_dirs, seen_files;
-    std::vector<std::pair<u64, std::string>> pending{{0, ""}};
+    std::set<uint64_t> seen_dirs, seen_files;
+    std::vector<std::pair<uint64_t, std::string>> pending{{0, ""}};
     std::vector<File> result;
     while (!pending.empty())
     {
@@ -492,18 +492,18 @@ std::vector<File> Romfs(Store storage)
         if (offset == UINT32_MAX) continue;
         Check(seen_dirs.insert(offset).second, "RomFS directory cycle");
         Bounds(offset, 24, dirs.size());
-        const u64 sibling = Get(dirs, offset + 4, 4), child = Get(dirs, offset + 8, 4), length = Get(dirs, offset + 20, 4);
+        const uint64_t sibling = Get(dirs, offset + 4, 4), child = Get(dirs, offset + 8, 4), length = Get(dirs, offset + 20, 4);
         Bounds(offset + 24, length, dirs.size());
         const std::string name = dirs.substr(offset + 24, length);
         const std::string path = parent + (parent.empty() || name.empty() ? "" : "/") + name;
         pending.emplace_back(sibling, parent);
         pending.emplace_back(child, path);
-        u64 file = Get(dirs, offset + 12, 4);
+        uint64_t file = Get(dirs, offset + 12, 4);
         while (file != UINT32_MAX)
         {
             Check(seen_files.insert(file).second, "RomFS file cycle");
             Bounds(file, 32, files.size());
-            const u64 following = Get(files, file + 4, 4), data = Get(files, file + 8, 8), size = Get(files, file + 16, 8), n = Get(files, file + 28, 4);
+            const uint64_t following = Get(files, file + 4, 4), data = Get(files, file + 8, 8), size = Get(files, file + 16, 8), n = Get(files, file + 28, 4);
             Bounds(file + 32, n, files.size());
             Check(data <= storage->size - h[9], "RomFS payload overflow");
             Bounds(h[9] + data, size, storage->size);
@@ -514,25 +514,25 @@ std::vector<File> Romfs(Store storage)
     }
     return result;
 }
-u64 SarcNumber(std::string_view bytes, bool little, size_t pos, size_t n)
+uint64_t SarcNumber(std::string_view bytes, bool little, size_t pos, size_t n)
 {
-    u64 value = Get(bytes, pos, n);
+    uint64_t value = Get(bytes, pos, n);
     if (little) return value;
-    u64 swapped{};
+    uint64_t swapped{};
     for (size_t i = 0; i < n; ++i) swapped = (swapped << 8) | ((value >> (8 * i)) & 0xff);
     return swapped;
 }
 // Member ranges of a SARC held in memory; empty when the bytes are not one.
-std::vector<std::pair<u64, u64>> SarcMembers(std::string_view data)
+std::vector<std::pair<uint64_t, uint64_t>> SarcMembers(std::string_view data)
 {
-    std::vector<std::pair<u64, u64>> members;
+    std::vector<std::pair<uint64_t, uint64_t>> members;
     if (data.size() < 0x20 || !data.starts_with("SARC") || data.substr(0x14, 4) != "SFAT") return members;
     const bool little = static_cast<unsigned char>(data[6]) == 0xff;
-    const u64 start = SarcNumber(data, little, 12, 4), count = SarcNumber(data, little, 0x1a, 2);
+    const uint64_t start = SarcNumber(data, little, 12, 4), count = SarcNumber(data, little, 0x1a, 2);
     if (start > data.size() || 0x20 + count * 16 > data.size()) return members;
-    for (u64 i = 0; i < count; ++i)
+    for (uint64_t i = 0; i < count; ++i)
     {
-        const u64 begin = SarcNumber(data, little, 0x20 + i * 16 + 8, 4), end = SarcNumber(data, little, 0x20 + i * 16 + 12, 4);
+        const uint64_t begin = SarcNumber(data, little, 0x20 + i * 16 + 8, 4), end = SarcNumber(data, little, 0x20 + i * 16 + 12, 4);
         if (begin <= end && end <= data.size() - start) members.emplace_back(start + begin, end - begin);
     }
     return members;
@@ -628,9 +628,9 @@ bool SaveDiscoveryIndex(const std::filesystem::path & path, JsonValue & index)
 bool SelectRecordedUpdate(ExportOptions & options, const std::string & base_part, const std::string & name)
 {
     const std::filesystem::path path = Local(options.game_root, name);
-    std::vector<u32> versions{0};
+    std::vector<uint32_t> versions{0};
     if (IsNxName(name)) versions = NxGame(path).UpdateVersions(options.title_id);
-    for (const u32 version : versions)
+    for (const uint32_t version : versions)
     {
         const std::string part = ProgramPart(OpenContainer(path, name, options.title_id, version), options.title_id | 0x800);
         if (!part.empty() && ContentContext(options.title_id, base_part, part) == options.context)
@@ -647,12 +647,12 @@ std::string ReadVirtualFile(IVirtualFile & file)
     const uint64_t size = file.GetSize();
     Check(size <= MaxDecodedResource, "Shader resource size limit");
     std::string bytes(static_cast<size_t>(size), '\0');
-    Check(file.ReadBytes(reinterpret_cast<u8 *>(bytes.data()), size, 0) == size, "Cannot read shader resource");
+    Check(file.ReadBytes(reinterpret_cast<uint8_t *>(bytes.data()), size, 0) == size, "Cannot read shader resource");
     return bytes;
 }
 // Where a resource's stored bytes are: one range of an NCA, or the
 // physical spans of a patched (logical) file with their digest.
-JsonValue StoredLocator(Store storage, u64 offset, u64 size, const std::string & raw, bool logical, const char * encoding)
+JsonValue StoredLocator(Store storage, uint64_t offset, uint64_t size, const std::string & raw, bool logical, const char * encoding)
 {
     JsonValue locator;
     const JsonValue spans = storage->Spans(offset, size);
@@ -731,7 +731,7 @@ void ResolveRecordedSources(ExportOptions & options)
     throw std::runtime_error("The update used for this capture was not found beside the game. Place that update there and export again.");
 }
 
-ProgramMap FindActiveRomfsPrograms(ISystemloader& loader, u64 title_id,
+ProgramMap FindActiveRomfsPrograms(ISystemloader& loader, uint64_t title_id,
                                    const std::set<std::string>& missing,
                                    const ResourceProgress& progress)
 {
@@ -743,11 +743,11 @@ ProgramMap FindActiveRomfsPrograms(ISystemloader& loader, u64 title_id,
 
     // Look in the game's own shader archives first, then in general resource
     // archives. Only the requested identities are retained.
-    constexpr u64 MaxSearchBytes = 4ULL * 1024 * 1024 * 1024;
+    constexpr uint64_t MaxSearchBytes = 4ULL * 1024 * 1024 * 1024;
     constexpr size_t MaxDirectories = 65536;
     constexpr size_t MaxFiles = 262144;
     size_t matched_bytes{};
-    u64 scanned_bytes{};
+    uint64_t scanned_bytes{};
     const auto check_progress = [&](size_t done, size_t total) {
         Check(!progress || progress(done, total), "Shader profile operation cancelled");
     };
@@ -788,7 +788,7 @@ ProgramMap FindActiveRomfsPrograms(ISystemloader& loader, u64 title_id,
             const bool shader = current.shader;
             InterfacePtr<IVirtualFileList> files(current.dir->GetFiles());
             InterfacePtr<IVirtualDirectoryList> children(current.dir->GetSubdirectories());
-            for (u32 j = 0; files && j < files->GetSize() && visited_files < MaxFiles; ++j, ++visited_files) {
+            for (uint32_t j = 0; files && j < files->GetSize() && visited_files < MaxFiles; ++j, ++visited_files) {
                 InterfacePtr<IVirtualFile> file(files->GetItem(j));
                 if (!file || file->GetSize() < 8 || file->GetSize() > MaxDecodedResource) continue;
                 std::string name(file->GetName());
@@ -803,7 +803,7 @@ ProgramMap FindActiveRomfsPrograms(ISystemloader& loader, u64 title_id,
                     archives.push_back(std::move(file));
                 }
             }
-            for (u32 j = 0; children && j < children->GetSize() && dirs.size() < MaxDirectories; ++j) {
+            for (uint32_t j = 0; children && j < children->GetSize() && dirs.size() < MaxDirectories; ++j) {
                 InterfacePtr<IVirtualDirectory> child(children->GetItem(j));
                 if (!child) continue;
                 std::string name(child->GetName());
@@ -921,7 +921,7 @@ void Discover(const ExportOptions & options, JsonValue & profile, const std::map
                 JsonValue f;
                 f["name"] = file.name;
                 f["size"] = Jnum(nca->size);
-                f["header"] = ResourceSha256(nca->Read(0, std::min<u64>(nca->size, 4096)));
+                f["header"] = ResourceSha256(nca->Read(0, std::min<uint64_t>(nca->size, 4096)));
                 identity["files"].Append(std::move(f));
             }
         }
@@ -959,7 +959,7 @@ void Discover(const ExportOptions & options, JsonValue & profile, const std::map
             for (const JsonValue & id : saved["completed"])
                 completed.insert(id.asString());
     }
-    const auto progress = [&](const char * phase, u64 done, u64 total) {if(options.progress && !options.progress(phase,done,total))throw std::runtime_error("Shader profile operation cancelled"); };
+    const auto progress = [&](const char * phase, uint64_t done, uint64_t total) {if(options.progress && !options.progress(phase,done,total))throw std::runtime_error("Shader profile operation cancelled"); };
     bool save_checkpoints = !options.index.empty();
     std::chrono::steady_clock::time_point last_save = std::chrono::steady_clock::now();
     const auto save = [&] {
@@ -984,7 +984,7 @@ void Discover(const ExportOptions & options, JsonValue & profile, const std::map
         {
             Check(d.isObject() && !d.isMember("dictionary") && d["encoding"].asString().ends_with("zstd"), "Index dictionary");
             const std::string source = read_reference(d, 0);
-            const u64 offset = Num(d["offset"]), size = Num(d["size"]);
+            const uint64_t offset = Num(d["offset"]), size = Num(d["size"]);
             Bounds(offset, size, source.size());
             const std::string_view bytes = std::string_view(source).substr(offset, size);
             Check(ResourceSha256(bytes) == d["sha256"].asString(), "Index dictionary changed");
@@ -998,7 +998,7 @@ void Discover(const ExportOptions & options, JsonValue & profile, const std::map
         if (kind == "raw") return physical.at(ref["file"].asString())->Read(Num(ref["offset"]), Num(ref["size"]));
         if (kind == "bktr-raw" || kind == "bktr-yaz0" || kind == "bktr-zstd")
         {
-            const u64 expected = Num(ref["resource_size"]);
+            const uint64_t expected = Num(ref["resource_size"]);
             Check(expected <= MaxDecodedResource && ref["physical_spans"].size() <= 65536, "Index resource bounds");
             for (const JsonValue & span : ref["physical_spans"])
             {
@@ -1055,7 +1055,7 @@ void Discover(const ExportOptions & options, JsonValue & profile, const std::map
             {
                 const JsonValue & r = index["references"][h];
                 if (r["encoding"].asString() == "raw") continue;
-                const u64 offset = Num(r["offset"]), size = Num(r["size"]);
+                const uint64_t offset = Num(r["offset"]), size = Num(r["size"]);
                 Bounds(offset, size, MaxDecodedResource);
                 prefix = std::max(prefix, static_cast<size_t>(offset + size));
             }
@@ -1064,8 +1064,8 @@ void Discover(const ExportOptions & options, JsonValue & profile, const std::map
             for (const std::string & h : hashes)
             {
                 const JsonValue & ref = index["references"][h];
-                const u64 offset = ref["encoding"].asString() == "raw" ? 0 : Num(ref["offset"]);
-                const u64 size = Num(ref["size"]);
+                const uint64_t offset = ref["encoding"].asString() == "raw" ? 0 : Num(ref["offset"]);
+                const uint64_t size = Num(ref["size"]);
                 Check(size == codes.at(h).size(), "Index shader size");
                 Bounds(offset, size, decoded.size());
                 if (std::string_view(decoded).substr(offset, size) == std::string_view(codes.at(h)).substr(0, size))
@@ -1087,7 +1087,7 @@ void Discover(const ExportOptions & options, JsonValue & profile, const std::map
             completed.clear();
         }
     }
-    u64 found_programs = report.reused;
+    uint64_t found_programs = report.reused;
     progress("programs", found_programs, codes.size());
     const auto done = [&] { return found_programs == codes.size(); };
     if (done())
@@ -1115,7 +1115,7 @@ void Discover(const ExportOptions & options, JsonValue & profile, const std::map
     std::unique_ptr<PrefixSearch> search;
     if (!prefixes.empty()) search = std::make_unique<PrefixSearch>(prefixes);
     const auto bind = [&](const std::string & h, size_t pos, JsonValue locator, size_t size) {if(!profile["shaders"][h]["references"].empty())return;locator["offset"]=Jnum(pos);locator["size"]=Jnum(size);profile["shaders"][h]["references"].Append(locator);index["references"][h]=std::move(locator);progress("programs", ++found_programs, codes.size()); };
-    const auto locate = [&](const std::string & data, const JsonValue & locator, u64 base = 0) {
+    const auto locate = [&](const std::string & data, const JsonValue & locator, uint64_t base = 0) {
         if (search)
         {
             size_t resume{};
@@ -1157,15 +1157,15 @@ void Discover(const ExportOptions & options, JsonValue & profile, const std::map
                 scanned.push_back(name);
                 Store storage = physical.at(name);
                 std::string tail;
-                constexpr u64 Chunk = 32 * 1024 * 1024;
-                for (u64 off = 0; off < storage->size; off += Chunk)
+                constexpr uint64_t Chunk = 32 * 1024 * 1024;
+                for (uint64_t off = 0; off < storage->size; off += Chunk)
                 {
                     progress("raw", off, storage->size);
-                    const u64 n = std::min(Chunk, storage->size - off);
+                    const uint64_t n = std::min(Chunk, storage->size - off);
                     const std::string id = "raw:" + name + ":" + std::to_string(off) + ":" + std::to_string(n);
                     if (completed.contains(id))
                     {
-                        tail = storage->Read(off + n - std::min<u64>(overlap, n), std::min<u64>(overlap, n));
+                        tail = storage->Read(off + n - std::min<uint64_t>(overlap, n), std::min<uint64_t>(overlap, n));
                         continue;
                     }
                     std::string data = tail + storage->Read(off, n);
@@ -1227,7 +1227,7 @@ void Discover(const ExportOptions & options, JsonValue & profile, const std::map
             }
         };
         // One resource: a whole file, or a Yaz0 entry of an uncompressed archive.
-        auto resource = [&](Store storage, u64 offset, u64 size, const std::string & id, bool logical) {
+        auto resource = [&](Store storage, uint64_t offset, uint64_t size, const std::string & id, bool logical) {
             if (completed.contains(id)) return;
             progress("resources", report.searched_resources, 0);
             Check(size <= MaxDecodedResource, "Resource decode limit");
@@ -1272,19 +1272,19 @@ void Discover(const ExportOptions & options, JsonValue & profile, const std::map
         // race.sarc in Mario Kart 8 Deluxe). Each such entry is searched like a
         // compressed file; an archive that does not parse is skipped.
         auto archive = [&](Store storage, const File & file, const std::string & id, bool logical) {
-            std::vector<std::pair<u64, u64>> entries;
+            std::vector<std::pair<uint64_t, uint64_t>> entries;
             try
             {
                 if (file.size < 0x20) return;
                 const std::string header = storage->Read(file.offset, 0x20);
                 if (!header.starts_with("SARC") || header.substr(0x14, 4) != "SFAT") return;
                 const bool little = static_cast<unsigned char>(header[6]) == 0xff;
-                const u64 data = SarcNumber(header, little, 12, 4), count = SarcNumber(header, little, 0x1a, 2);
+                const uint64_t data = SarcNumber(header, little, 12, 4), count = SarcNumber(header, little, 0x1a, 2);
                 if (data > file.size || 0x20 + count * 16 > file.size) return;
                 const std::string nodes = storage->Read(file.offset + 0x20, count * 16);
-                for (u64 i = 0; i < count; ++i)
+                for (uint64_t i = 0; i < count; ++i)
                 {
-                    const u64 start = SarcNumber(nodes, little, i * 16 + 8, 4), end = SarcNumber(nodes, little, i * 16 + 12, 4);
+                    const uint64_t start = SarcNumber(nodes, little, i * 16 + 8, 4), end = SarcNumber(nodes, little, i * 16 + 12, 4);
                     if (start > end || end > file.size - data || end - start < 16) continue;
                     if (storage->Read(file.offset + data + start, 4) == "Yaz0") entries.emplace_back(file.offset + data + start, end - start);
                 }
@@ -1309,13 +1309,13 @@ void Discover(const ExportOptions & options, JsonValue & profile, const std::map
                             if (file.size < 256) continue;
                             const std::string header = layer->Read(file.offset, 256);
                             if (!header.starts_with("NSO0")) continue;
-                            const u64 flags = Get(header, 12, 4);
+                            const uint64_t flags = Get(header, 12, 4);
                             Check(!(flags & 128), "ZBIC NSO not supported");
                             for (unsigned segment = 0; segment < 3; ++segment)
                             {
-                                const u64 source = Get(header, 16 + segment * 16, 4), size = Get(header, 24 + segment * 16, 4);
+                                const uint64_t source = Get(header, 16 + segment * 16, 4), size = Get(header, 24 + segment * 16, 4);
                                 const bool compressed = (flags & (1 << segment)) != 0;
-                                const u64 stored = compressed ? Get(header, 96 + segment * 4, 4) : size;
+                                const uint64_t stored = compressed ? Get(header, 96 + segment * 4, 4) : size;
                                 Bounds(source, stored, file.size);
                                 Check(size <= MaxDecodedResource, "NSO segment size");
                                 const std::string raw = layer->Read(file.offset + source, stored);
@@ -1366,7 +1366,7 @@ void Discover(const ExportOptions & options, JsonValue & profile, const std::map
                 {
                     const Section * base = nullptr;
                     for (const Section & candidate : sections[options.base])
-                        if (candidate.type == patch.type && candidate.index == patch.index && candidate.content_index == patch.content_index && candidate.title == (patch.title & ~u64{0x800}) && !Get(candidate.header, 0x108, 8))
+                        if (candidate.type == patch.type && candidate.index == patch.index && candidate.content_index == patch.content_index && candidate.title == (patch.title & ~uint64_t{0x800}) && !Get(candidate.header, 0x108, 8))
                         {
                             Check(!base, "Ambiguous BKTR base");
                             base = &candidate;
@@ -1466,10 +1466,10 @@ HarvestReport HarvestPrograms(const ExportOptions & options, const std::function
                                                               program.stage});
             keys.push_back(std::move(key));
         }
-        for (const std::vector<u32> & group : scan.groups)
+        for (const std::vector<uint32_t> & group : scan.groups)
         {
             std::vector<std::string> members;
-            for (const u32 index : group) members.push_back(keys[index]);
+            for (const uint32_t index : group) members.push_back(keys[index]);
             report.groups.insert(std::move(members));
         }
     };
@@ -1524,7 +1524,7 @@ HarvestReport HarvestPrograms(const ExportOptions & options, const std::function
             walk(inner, origin, depth + 1);
             return;
         }
-        const std::vector<std::pair<u64, u64>> members = SarcMembers(data);
+        const std::vector<std::pair<uint64_t, uint64_t>> members = SarcMembers(data);
         if (!members.empty())
         {
             for (size_t i = 0; i < members.size(); ++i)
@@ -1549,8 +1549,8 @@ HarvestReport HarvestPrograms(const ExportOptions & options, const std::function
                 continue;
             }
             // Larger files are searched in place, in overlapping pieces.
-            constexpr u64 Piece = 256 * 1024 * 1024, Overlap = 2 * 1024 * 1024;
-            for (u64 at = 0; at < file.size; at += Piece)
+            constexpr uint64_t Piece = 256 * 1024 * 1024, Overlap = 2 * 1024 * 1024;
+            for (uint64_t at = 0; at < file.size; at += Piece)
                 add(storage->Read(file.offset + at, std::min(Piece + Overlap, file.size - at)), origin);
         }
     };
@@ -1562,12 +1562,12 @@ HarvestReport HarvestPrograms(const ExportOptions & options, const std::function
             if (file.size < 256) continue;
             const std::string header = layer->Read(file.offset, 256);
             if (!header.starts_with("NSO0")) continue;
-            const u64 flags = Get(header, 12, 4);
+            const uint64_t flags = Get(header, 12, 4);
             for (unsigned segment = 0; segment < 3; ++segment)
             {
-                const u64 source = Get(header, 16 + segment * 16, 4), size = Get(header, 24 + segment * 16, 4);
+                const uint64_t source = Get(header, 16 + segment * 16, 4), size = Get(header, 24 + segment * 16, 4);
                 const bool compressed = ((flags >> segment) & 1) != 0;
-                const u64 stored = compressed ? Get(header, 96 + segment * 4, 4) : size;
+                const uint64_t stored = compressed ? Get(header, 96 + segment * 4, 4) : size;
                 if (source > file.size || stored > file.size - source || size > MaxDecodedResource) continue;
                 const std::string raw = layer->Read(file.offset + source, stored);
                 add(compressed ? DecodeLz4(raw, size) : raw, section.name + ":" + file.name);
@@ -1587,7 +1587,7 @@ HarvestReport HarvestPrograms(const ExportOptions & options, const std::function
         if (options.update.empty()) return nullptr;
         for (const Section & patch : sections[options.update])
             if (patch.type == 0 && patch.header[2] == 0 && Get(patch.header, 0x108, 8) && base.type == patch.type &&
-                base.index == patch.index && base.content_index == patch.content_index && base.title == (patch.title & ~u64{0x800}))
+                base.index == patch.index && base.content_index == patch.content_index && base.title == (patch.title & ~uint64_t{0x800}))
                 return &patch;
         return nullptr;
     };

@@ -25,7 +25,7 @@ class KPageGroup;
 
 class KMemoryManager {
 public:
-    enum class Pool : u32 {
+    enum class Pool : uint32_t {
         Application = 0,
         Applet = 1,
         System = 2,
@@ -41,7 +41,7 @@ public:
         Secure = System,
     };
 
-    enum class Direction : u32 {
+    enum class Direction : uint32_t {
         FromFront = 0,
         FromBack = 1,
         Shift = 0,
@@ -54,17 +54,17 @@ public:
 
     void Initialize(KVirtualAddress management_region, size_t management_region_size);
 
-    Result InitializeOptimizedMemory(u64 process_id, Pool pool);
-    void FinalizeOptimizedMemory(u64 process_id, Pool pool);
+    Result InitializeOptimizedMemory(uint64_t process_id, Pool pool);
+    void FinalizeOptimizedMemory(uint64_t process_id, Pool pool);
 
-    KPhysicalAddress AllocateAndOpenContinuous(size_t num_pages, size_t align_pages, u32 option);
+    KPhysicalAddress AllocateAndOpenContinuous(size_t num_pages, size_t align_pages, uint32_t option);
 
     // Guest pages per host page: 4 on 16 KiB hosts, 1 where host and guest pages match. Memory
     // aligned to this many pages can be mapped directly with host pages.
     static size_t GuestPagesPerHostPage();
-    Result AllocateAndOpen(KPageGroup* out, size_t num_pages, u32 option);
-    Result AllocateForProcess(KPageGroup* out, size_t num_pages, u32 option, u64 process_id,
-                              u8 fill_pattern);
+    Result AllocateAndOpen(KPageGroup* out, size_t num_pages, uint32_t option);
+    Result AllocateForProcess(KPageGroup* out, size_t num_pages, uint32_t option, uint64_t process_id,
+                              uint8_t fill_pattern);
 
     Pool GetPool(KPhysicalAddress address) const {
         return this->GetManager(address).GetPool();
@@ -175,22 +175,22 @@ public:
         return Impl::CalculateManagementOverheadSize(region_size);
     }
 
-    static constexpr u32 EncodeOption(Pool pool, Direction dir) {
-        return (static_cast<u32>(pool) << static_cast<u32>(Pool::Shift)) |
-               (static_cast<u32>(dir) << static_cast<u32>(Direction::Shift));
+    static constexpr uint32_t EncodeOption(Pool pool, Direction dir) {
+        return (static_cast<uint32_t>(pool) << static_cast<uint32_t>(Pool::Shift)) |
+               (static_cast<uint32_t>(dir) << static_cast<uint32_t>(Direction::Shift));
     }
 
-    static constexpr Pool GetPool(u32 option) {
-        return static_cast<Pool>((option & static_cast<u32>(Pool::Mask)) >>
-                                 static_cast<u32>(Pool::Shift));
+    static constexpr Pool GetPool(uint32_t option) {
+        return static_cast<Pool>((option & static_cast<uint32_t>(Pool::Mask)) >>
+                                 static_cast<uint32_t>(Pool::Shift));
     }
 
-    static constexpr Direction GetDirection(u32 option) {
-        return static_cast<Direction>((option & static_cast<u32>(Direction::Mask)) >>
-                                      static_cast<u32>(Direction::Shift));
+    static constexpr Direction GetDirection(uint32_t option) {
+        return static_cast<Direction>((option & static_cast<uint32_t>(Direction::Mask)) >>
+                                      static_cast<uint32_t>(Direction::Shift));
     }
 
-    static constexpr std::tuple<Pool, Direction> DecodeOption(u32 option) {
+    static constexpr std::tuple<Pool, Direction> DecodeOption(uint32_t option) {
         return std::make_tuple(GetPool(option), GetDirection(option));
     }
 
@@ -200,9 +200,9 @@ private:
         static size_t CalculateManagementOverheadSize(size_t region_size);
 
         static constexpr size_t CalculateOptimizedProcessOverheadSize(size_t region_size) {
-            return (Common::AlignUp((region_size / PageSize), Common::BitSize<u64>()) /
-                    Common::BitSize<u64>()) *
-                   sizeof(u64);
+            return (Common::AlignUp((region_size / PageSize), Common::BitSize<uint64_t>()) /
+                    Common::BitSize<uint64_t>()) *
+                   sizeof(uint64_t);
         }
 
     public:
@@ -211,10 +211,10 @@ private:
         size_t Initialize(KPhysicalAddress address, size_t size, KVirtualAddress management,
                           KVirtualAddress management_end, Pool p);
 
-        KPhysicalAddress AllocateBlock(s32 index, bool random) {
+        KPhysicalAddress AllocateBlock(int32_t index, bool random) {
             return m_heap.AllocateBlock(index, random);
         }
-        KPhysicalAddress AllocateAligned(s32 index, size_t num_pages, size_t align_pages) {
+        KPhysicalAddress AllocateAligned(int32_t index, size_t num_pages, size_t align_pages) {
             return m_heap.AllocateAligned(index, num_pages, align_pages);
         }
         void Free(KPhysicalAddress addr, size_t num_pages) {
@@ -232,7 +232,7 @@ private:
         void TrackOptimizedAllocation(KernelCore& kernel, KPhysicalAddress block, size_t num_pages);
 
         bool ProcessOptimizedAllocation(KernelCore& kernel, KPhysicalAddress block,
-                                        size_t num_pages, u8 fill_pattern);
+                                        size_t num_pages, uint8_t fill_pattern);
 
         constexpr Pool GetPool() const {
             return m_pool;
@@ -331,7 +331,7 @@ private:
         }
 
     private:
-        using RefCount = u16;
+        using RefCount = uint16_t;
 
         KPageHeap m_heap;
         std::vector<RefCount> m_page_reference_counts;
@@ -382,13 +382,13 @@ private:
     std::array<Impl*, MaxManagerCount> m_pool_managers_tail{};
     std::array<Impl, MaxManagerCount> m_managers;
     size_t m_num_managers{};
-    PoolArray<u64> m_optimized_process_ids{};
+    PoolArray<uint64_t> m_optimized_process_ids{};
     PoolArray<bool> m_has_optimized_process{};
     std::atomic<bool> m_has_dirty_free_granules{false};
     std::atomic<bool> m_release_in_progress{false};
-    std::atomic<s64> m_next_release_pass_ms{0};
-    std::atomic<u64> m_released_granules_total{0};
-    std::atomic<s64> m_next_release_log_ms{0};
+    std::atomic<int64_t> m_next_release_pass_ms{0};
+    std::atomic<uint64_t> m_released_granules_total{0};
+    std::atomic<int64_t> m_next_release_log_ms{0};
     size_t m_release_manager_cursor{};
     size_t m_release_granule_cursor{};
     bool m_release_sweep_saw_remaining{};

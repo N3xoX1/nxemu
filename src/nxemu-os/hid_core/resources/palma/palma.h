@@ -28,12 +28,12 @@ class EmulatedController;
 namespace Service::HID {
 class Palma final : public ControllerBase {
 public:
-    using PalmaOperationData = std::array<u8, 0x140>;
-    using PalmaApplicationSection = std::array<u8, 0x100>;
-    using Address = std::array<u8, 0x6>;
+    using PalmaOperationData = std::array<uint8_t, 0x140>;
+    using PalmaApplicationSection = std::array<uint8_t, 0x100>;
+    using Address = std::array<uint8_t, 0x6>;
 
     // This is nn::hid::PalmaOperationType
-    enum class PalmaOperationType : u64 {
+    enum class PalmaOperationType : uint64_t {
         PlayActivity,
         SetFrModeType,
         ReadStep,
@@ -53,7 +53,7 @@ public:
         ResetPlayLog,
     };
 
-    enum class PackedPalmaOperationType : u32 {
+    enum class PackedPalmaOperationType : uint32_t {
         PlayActivity,
         SetFrModeType,
         ReadStep,
@@ -74,14 +74,14 @@ public:
     };
 
     // This is nn::hid::PalmaWaveSet
-    enum class PalmaWaveSet : u64 {
+    enum class PalmaWaveSet : uint64_t {
         Small,
         Medium,
         Large,
     };
 
     // This is nn::hid::PalmaFrModeType
-    enum class PalmaFrModeType : u64 {
+    enum class PalmaFrModeType : uint64_t {
         Off,
         B01,
         B02,
@@ -90,7 +90,7 @@ public:
     };
 
     // This is nn::hid::PalmaFeature
-    enum class PalmaFeature : u64 {
+    enum class PalmaFeature : uint64_t {
         FrMode,
         RumbleFeedback,
         Step,
@@ -107,10 +107,10 @@ public:
 
     // This is nn::hid::PalmaActivityEntry
     struct PalmaActivityEntry {
-        u32 rgb_led_pattern_index;
+        uint32_t rgb_led_pattern_index;
         INSERT_PADDING_BYTES(2);
         PalmaWaveSet wave_set;
-        u32 wave_index;
+        uint32_t wave_index;
         INSERT_PADDING_BYTES(12);
     };
     static_assert(sizeof(PalmaActivityEntry) == 0x20, "PalmaActivityEntry is an invalid size");
@@ -138,19 +138,19 @@ public:
     Kernel::KReadableEvent& AcquirePalmaOperationCompleteEvent(
         const PalmaConnectionHandle& handle) const;
     Result GetPalmaOperationInfo(const PalmaConnectionHandle& handle,
-                                 PalmaOperationType& operation_type, std::span<u8> out_data) const;
-    Result PlayPalmaActivity(const PalmaConnectionHandle& handle, u64 palma_activity);
+                                 PalmaOperationType& operation_type, std::span<uint8_t> out_data) const;
+    Result PlayPalmaActivity(const PalmaConnectionHandle& handle, uint64_t palma_activity);
     Result SetPalmaFrModeType(const PalmaConnectionHandle& handle, PalmaFrModeType fr_mode_);
     Result ReadPalmaStep(const PalmaConnectionHandle& handle);
     Result EnablePalmaStep(const PalmaConnectionHandle& handle, bool is_enabled);
     Result ResetPalmaStep(const PalmaConnectionHandle& handle);
     Result ReadPalmaUniqueCode(const PalmaConnectionHandle& handle);
     Result SetPalmaUniqueCodeInvalid(const PalmaConnectionHandle& handle);
-    Result WritePalmaRgbLedPatternEntry(const PalmaConnectionHandle& handle, u64 unknown);
+    Result WritePalmaRgbLedPatternEntry(const PalmaConnectionHandle& handle, uint64_t unknown);
     Result WritePalmaWaveEntry(const PalmaConnectionHandle& handle, PalmaWaveSet wave,
-                               Common::ProcessAddress t_mem, u64 size);
+                               Common::ProcessAddress t_mem, uint64_t size);
     Result SetPalmaDataBaseIdentificationVersion(const PalmaConnectionHandle& handle,
-                                                 s32 database_id_version_);
+                                                 int32_t database_id_version_);
     Result GetPalmaDataBaseIdentificationVersion(const PalmaConnectionHandle& handle);
     Result GetPalmaOperationResult(const PalmaConnectionHandle& handle) const;
     void SetIsPalmaAllConnectable(bool is_all_connectable);
@@ -171,7 +171,7 @@ private:
     void SetDisallowedPalmaConnection();
 
     bool is_connectable{};
-    s32 database_id_version{};
+    int32_t database_id_version{};
     PalmaOperationInfo operation{};
     PalmaFrModeType fr_mode{};
     PalmaConnectionHandle active_handle{};

@@ -91,3 +91,4 @@ endif()
 set_property(TARGET nxemu-audio PROPERTY POSITION_INDEPENDENT_CODE ON)
 
 nxemu_set_module_output(nxemu-audio audio)
+nxemu_check_format(nxemu-audio)

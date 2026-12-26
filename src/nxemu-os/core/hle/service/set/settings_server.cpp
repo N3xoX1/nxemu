@@ -127,12 +127,12 @@ Result ISettingsServer::GetLanguageCode(Out<LanguageCode> out_language_code)
     R_SUCCEED();
 }
 
-Result ISettingsServer::GetAvailableLanguageCodes(Out<s32> out_count, OutArray<LanguageCode, BufferAttr_HipcPointer> out_language_codes)
+Result ISettingsServer::GetAvailableLanguageCodes(Out<int32_t> out_count, OutArray<LanguageCode, BufferAttr_HipcPointer> out_language_codes)
 {
     LOG_DEBUG(Service_SET, "called");
 
     const std::size_t max_amount = std::min(PRE_4_0_0_MAX_ENTRIES, out_language_codes.size());
-    *out_count = static_cast<s32>(std::min(available_language_codes.size(), max_amount));
+    *out_count = static_cast<int32_t>(std::min(available_language_codes.size(), max_amount));
 
     memcpy(out_language_codes.data(), available_language_codes.data(), static_cast<std::size_t>(*out_count) * sizeof(LanguageCode));
 
@@ -150,7 +150,7 @@ Result ISettingsServer::MakeLanguageCode(Out<LanguageCode> out_language_code, La
     R_SUCCEED();
 }
 
-Result ISettingsServer::GetAvailableLanguageCodeCount(Out<s32> out_count)
+Result ISettingsServer::GetAvailableLanguageCodeCount(Out<int32_t> out_count)
 {
     LOG_DEBUG(Service_SET, "called");
 
@@ -166,18 +166,18 @@ Result ISettingsServer::GetRegionCode(Out<SystemRegionCode> out_region_code)
     R_SUCCEED();
 }
 
-Result ISettingsServer::GetAvailableLanguageCodes2(Out<s32> out_count, OutArray<LanguageCode, BufferAttr_HipcMapAlias> language_codes)
+Result ISettingsServer::GetAvailableLanguageCodes2(Out<int32_t> out_count, OutArray<LanguageCode, BufferAttr_HipcMapAlias> language_codes)
 {
     LOG_DEBUG(Service_SET, "called");
 
     const std::size_t max_amount = std::min(POST_4_0_0_MAX_ENTRIES, language_codes.size());
-    *out_count = static_cast<s32>(std::min(available_language_codes.size(), max_amount));
+    *out_count = static_cast<int32_t>(std::min(available_language_codes.size(), max_amount));
 
     memcpy(language_codes.data(), available_language_codes.data(), static_cast<std::size_t>(*out_count) * sizeof(LanguageCode));
     R_SUCCEED();
 }
 
-Result ISettingsServer::GetAvailableLanguageCodeCount2(Out<s32> out_count)
+Result ISettingsServer::GetAvailableLanguageCodeCount2(Out<int32_t> out_count)
 {
     LOG_DEBUG(Service_SET, "called");
 
@@ -191,7 +191,7 @@ Result ISettingsServer::GetKeyCodeMap(OutLargeData<KeyCodeMap, BufferAttr_HipcMa
 
     R_UNLESS(out_key_code_map != nullptr, ResultNullPointer);
 
-    const auto language_code = available_language_codes[static_cast<s32>(osSettings.language_index)];
+    const LanguageCode language_code = available_language_codes[static_cast<int32_t>(osSettings.language_index)];
     const auto key_code = std::find_if(language_to_layout.cbegin(), language_to_layout.cend(), [=](const auto & element) { return element.first == language_code; });
 
     if (key_code == language_to_layout.cend())
@@ -218,7 +218,7 @@ Result ISettingsServer::GetKeyCodeMap2(OutLargeData<KeyCodeMap, BufferAttr_HipcM
 
     R_UNLESS(out_key_code_map != nullptr, ResultNullPointer);
 
-    const auto language_code = available_language_codes[static_cast<s32>(osSettings.language_index)];
+    const LanguageCode language_code = available_language_codes[static_cast<int32_t>(osSettings.language_index)];
     const auto key_code = std::find_if(language_to_layout.cbegin(), language_to_layout.cend(), [=](const auto & element) { return element.first == language_code; });
 
     if (key_code == language_to_layout.cend())
@@ -231,7 +231,7 @@ Result ISettingsServer::GetKeyCodeMap2(OutLargeData<KeyCodeMap, BufferAttr_HipcM
     R_RETURN(GetKeyCodeMapImpl(*out_key_code_map, key_code->second, key_code->first));
 }
 
-Result ISettingsServer::GetDeviceNickName( OutLargeData<std::array<u8, 0x80>, BufferAttr_HipcMapAlias> out_device_name)
+Result ISettingsServer::GetDeviceNickName( OutLargeData<std::array<uint8_t, 0x80>, BufferAttr_HipcMapAlias> out_device_name)
 {
     LOG_DEBUG(Service_SET, "called");
 
@@ -243,14 +243,14 @@ Result ISettingsServer::GetDeviceNickName( OutLargeData<std::array<u8, 0x80>, Bu
 }
 
 Result ISettingsServer::GetKeyCodeMapByPort(
-    OutLargeData<KeyCodeMap, BufferAttr_HipcMapAlias> out_key_code_map, u32 port)
+    OutLargeData<KeyCodeMap, BufferAttr_HipcMapAlias> out_key_code_map, uint32_t port)
 {
     LOG_DEBUG(Service_SET, "called, port={}", port);
 
     R_UNLESS(out_key_code_map != nullptr, ResultNullPointer);
 
     const auto language_code =
-        available_language_codes[static_cast<s32>(osSettings.language_index)];
+        available_language_codes[static_cast<int32_t>(osSettings.language_index)];
     const auto key_code = std::find_if(
         language_to_layout.cbegin(), language_to_layout.cend(),
         [=](const auto& element) { return element.first == language_code; });

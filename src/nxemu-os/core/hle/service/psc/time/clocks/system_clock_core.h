@@ -33,8 +33,8 @@ public:
 
     bool CheckClockSourceMatches();
 
-    Result GetCurrentTime(s64* out_time) const;
-    Result SetCurrentTime(s64 time);
+    Result GetCurrentTime(int64_t* out_time) const;
+    Result SetCurrentTime(int64_t time);
 
     Result GetCurrentTimePoint(SteadyClockTimePoint& out_time_point) {
         R_RETURN(m_steady_clock.GetCurrentTimePoint(out_time_point));

@@ -2,14 +2,14 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 
 #include "common/bit_field.h"
-#include "yuzu_common/common_types.h"
+#include <cstdint>
 #include "yuzu_shader_recompiler/frontend/ir/modifiers.h"
 #include "yuzu_shader_recompiler/frontend/maxwell/translate/impl/impl.h"
 
 namespace Shader::Maxwell {
 namespace {
 
-enum class TextureType : u64 {
+enum class TextureType : uint64_t {
     _1D,
     ARRAY_1D,
     _2D,
@@ -20,14 +20,14 @@ enum class TextureType : u64 {
     ARRAY_CUBE,
 };
 
-enum class OffsetType : u64 {
+enum class OffsetType : uint64_t {
     None = 0,
     AOFFI,
     PTP,
     Invalid,
 };
 
-enum class ComponentType : u64 {
+enum class ComponentType : uint64_t {
     R = 0,
     G = 1,
     B = 2,
@@ -116,20 +116,20 @@ std::pair<IR::Value, IR::Value> MakeOffsetPTP(TranslatorVisitor& v, IR::Reg& reg
     return {make_vector(value1), make_vector(value2)};
 }
 
-void Impl(TranslatorVisitor& v, u64 insn, ComponentType component_type, OffsetType offset_type,
+void Impl(TranslatorVisitor& v, uint64_t insn, ComponentType component_type, OffsetType offset_type,
           bool is_bindless) {
     union {
-        u64 raw;
-        BitField<35, 1, u64> ndv;
-        BitField<49, 1, u64> nodep;
-        BitField<50, 1, u64> dc;
+        uint64_t raw;
+        BitField<35, 1, uint64_t> ndv;
+        BitField<49, 1, uint64_t> nodep;
+        BitField<50, 1, uint64_t> dc;
         BitField<51, 3, IR::Pred> sparse_pred;
         BitField<0, 8, IR::Reg> dest_reg;
         BitField<8, 8, IR::Reg> coord_reg;
         BitField<20, 8, IR::Reg> meta_reg;
         BitField<28, 3, TextureType> type;
-        BitField<31, 4, u64> mask;
-        BitField<36, 13, u64> cbuf_offset;
+        BitField<31, 4, uint64_t> mask;
+        BitField<36, 13, uint64_t> cbuf_offset;
     } const tld4{insn};
 
     const IR::Value coords{MakeCoords(v, tld4.coord_reg, tld4.type)};
@@ -140,7 +140,7 @@ void Impl(TranslatorVisitor& v, u64 insn, ComponentType component_type, OffsetTy
     IR::Value offset2;
     IR::F32 dref;
     if (!is_bindless) {
-        handle = v.ir.Imm32(static_cast<u32>(tld4.cbuf_offset.Value() * 4));
+        handle = v.ir.Imm32(static_cast<uint32_t>(tld4.cbuf_offset.Value() * 4));
     } else {
         handle = v.X(meta_reg++);
     }
@@ -162,7 +162,7 @@ void Impl(TranslatorVisitor& v, u64 insn, ComponentType component_type, OffsetTy
     IR::TextureInstInfo info{};
     info.type.Assign(GetType(tld4.type));
     info.is_depth.Assign(tld4.dc != 0 ? 1 : 0);
-    info.gather_component.Assign(static_cast<u32>(component_type));
+    info.gather_component.Assign(static_cast<uint32_t>(component_type));
     const IR::Value sample{[&] {
         if (tld4.dc == 0) {
             return v.ir.ImageGather(handle, coords, offset, offset2, info);
@@ -184,18 +184,18 @@ void Impl(TranslatorVisitor& v, u64 insn, ComponentType component_type, OffsetTy
 }
 } // Anonymous namespace
 
-void TranslatorVisitor::TLD4(u64 insn) {
+void TranslatorVisitor::TLD4(uint64_t insn) {
     union {
-        u64 raw;
+        uint64_t raw;
         BitField<56, 2, ComponentType> component;
         BitField<54, 2, OffsetType> offset;
     } const tld4{insn};
     Impl(*this, insn, tld4.component, tld4.offset, false);
 }
 
-void TranslatorVisitor::TLD4_b(u64 insn) {
+void TranslatorVisitor::TLD4_b(uint64_t insn) {
     union {
-        u64 raw;
+        uint64_t raw;
         BitField<38, 2, ComponentType> component;
         BitField<36, 2, OffsetType> offset;
     } const tld4{insn};

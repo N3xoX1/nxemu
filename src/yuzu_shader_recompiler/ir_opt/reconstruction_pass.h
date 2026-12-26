@@ -10,7 +10,7 @@ namespace Shader::Optimization
 struct ReconstructionSteps
 {
     std::vector<IR::Inst *> loads;
-    std::vector<u32> textures;
+    std::vector<uint32_t> textures;
 };
 [[nodiscard]] ReconstructionSteps FindReconstructionSteps(const IR::Program & program);
 [[nodiscard]] IR::U1 ScaleReconstructionSteps(IR::Program & program, const ReconstructionSteps & steps);

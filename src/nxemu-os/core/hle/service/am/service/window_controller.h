@@ -22,7 +22,7 @@ private:
     Result ReleaseForegroundRights();
     Result RejectToChangeIntoBackground();
     Result SetAppletWindowVisibility(bool visible);
-    Result SetAppletGpuTimeSlice(s64 time_slice);
+    Result SetAppletGpuTimeSlice(int64_t time_slice);
 
     const std::shared_ptr<Applet> m_applet;
 };

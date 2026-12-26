@@ -5,12 +5,12 @@
 
 #include <array>
 
-#include "yuzu_common/common_types.h"
+#include <cstdint>
 
 namespace AudioCore::Renderer {
 
 struct EffectResultState {
-    std::array<u8, 0x80> state;
+    std::array<uint8_t, 0x80> state;
 };
 
 } // namespace AudioCore::Renderer

@@ -22,8 +22,8 @@ using Tegra::Texture::TextureType;
 using Tegra::Texture::TICEntry;
 using VideoCore::Surface::PixelFormat;
 
-constexpr u32 RescaleHeightThreshold = 288;
-constexpr u32 DownscaleHeightThreshold = 512;
+constexpr uint32_t RescaleHeightThreshold = 288;
+constexpr uint32_t DownscaleHeightThreshold = 512;
 
 ImageInfo::ImageInfo(const TICEntry& config) noexcept {
     forced_flushed = config.IsPitchLinear() && !videoSettings.use_reactive_flushing;
@@ -217,7 +217,7 @@ ImageInfo::ImageInfo(const Maxwell3D::Regs::Zeta& zt, const Maxwell3D::Regs::Zet
 }
 
 ImageInfo::ImageInfo(const VideoCommon::IR::TargetsBlock::Surface& surface, bool is_color,
-                     u32 samples) noexcept {
+                     uint32_t samples) noexcept {
     // Mirrors the render target and zeta constructors above
     const bool linear = surface.tiling == VideoCommon::IR::SurfaceTiling::Linear;
     forced_flushed = linear && !videoSettings.use_reactive_flushing;
@@ -311,7 +311,7 @@ ImageInfo::ImageInfo(const IR::BlitSurface& config) noexcept {
     }
 }
 
-static PixelFormat ByteSizeToFormat(u32 bytes_per_pixel) {
+static PixelFormat ByteSizeToFormat(uint32_t bytes_per_pixel) {
     switch (bytes_per_pixel) {
     case 1:
         return PixelFormat::R8_UINT;
@@ -330,7 +330,7 @@ static PixelFormat ByteSizeToFormat(u32 bytes_per_pixel) {
 }
 
 ImageInfo::ImageInfo(const VideoCommon::IR::ImageOperand& config) noexcept {
-    const u32 bytes_per_pixel = config.bytes_per_pixel;
+    const uint32_t bytes_per_pixel = config.bytes_per_pixel;
     format = ByteSizeToFormat(bytes_per_pixel);
     type = config.params.block_size.depth > 0 ? ImageType::e3D : ImageType::e2D;
     num_samples = 1;

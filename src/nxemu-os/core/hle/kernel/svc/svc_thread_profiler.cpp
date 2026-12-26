@@ -35,10 +35,10 @@ Result GetDebugFutureThreadInfo64From32(Core::System& system, ilp32::LastThreadC
         GetDebugFutureThreadInfo(system, std::addressof(context), out_thread_id, debug_handle, ns));
 
     *out_context = {
-        .fp = static_cast<u32>(context.fp),
-        .sp = static_cast<u32>(context.sp),
-        .lr = static_cast<u32>(context.lr),
-        .pc = static_cast<u32>(context.pc),
+        .fp = static_cast<uint32_t>(context.fp),
+        .sp = static_cast<uint32_t>(context.sp),
+        .lr = static_cast<uint32_t>(context.lr),
+        .pc = static_cast<uint32_t>(context.pc),
     };
     R_SUCCEED();
 }
@@ -49,10 +49,10 @@ Result GetLastThreadInfo64From32(Core::System& system, ilp32::LastThreadContext*
     R_TRY(GetLastThreadInfo(system, std::addressof(context), out_tls_address, out_flags));
 
     *out_context = {
-        .fp = static_cast<u32>(context.fp),
-        .sp = static_cast<u32>(context.sp),
-        .lr = static_cast<u32>(context.lr),
-        .pc = static_cast<u32>(context.pc),
+        .fp = static_cast<uint32_t>(context.fp),
+        .sp = static_cast<uint32_t>(context.sp),
+        .lr = static_cast<uint32_t>(context.lr),
+        .pc = static_cast<uint32_t>(context.pc),
     };
     R_SUCCEED();
 }

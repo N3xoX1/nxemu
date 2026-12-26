@@ -6,7 +6,7 @@
 #include <span>
 
 #include "yuzu_common/common_funcs.h"
-#include "yuzu_common/common_types.h"
+#include <cstdint>
 #include "yuzu_video_core/metal_common/metal_wrapper.h"
 
 namespace Metal {
@@ -34,7 +34,7 @@ public:
 
     /// Allocates a buffer. Returns null on failure rather than throwing; the
     /// caches treat allocation failure as a signal to evict and retry.
-    [[nodiscard]] Owned<MTL::Buffer> CreateBuffer(u64 size, MemoryUsage usage) const;
+    [[nodiscard]] Owned<MTL::Buffer> CreateBuffer(uint64_t size, MemoryUsage usage) const;
 
     /// Allocates a texture from @p descriptor, overriding its storage mode to
     /// match @p usage.
@@ -58,12 +58,12 @@ public:
     }
 
     /// Maps a host-visible buffer. Returns an empty span for Private storage.
-    [[nodiscard]] static std::span<u8> Map(MTL::Buffer* buffer);
+    [[nodiscard]] static std::span<uint8_t> Map(MTL::Buffer* buffer);
 
     /// Flushes a CPU write on storage modes that need it. A no-op on Shared
     /// memory, which covers every Apple Silicon and iOS device, so callers can
     /// invoke it unconditionally.
-    static void FlushRange(MTL::Buffer* buffer, u64 offset, u64 size);
+    static void FlushRange(MTL::Buffer* buffer, uint64_t offset, uint64_t size);
 
     /// True if any StorageModeManaged buffer has been allocated in this process.
     /// Allows callers on unified memory (Apple Silicon) to skip ObjC queries like

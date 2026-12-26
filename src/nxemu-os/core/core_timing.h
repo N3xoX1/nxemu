@@ -15,7 +15,7 @@
 
 #include <boost/heap/fibonacci_heap.hpp>
 
-#include "yuzu_common/common_types.h"
+#include <cstdint>
 #include "common/thread.h"
 #include "yuzu_common/wall_clock.h"
 
@@ -28,7 +28,7 @@ namespace Core::Timing {
 
 /// A callback that may be scheduled for a particular core timing event.
 using TimedCallback = std::function<std::optional<std::chrono::nanoseconds>(
-    s64 time, std::chrono::nanoseconds ns_late)>;
+    int64_t time, std::chrono::nanoseconds ns_late)>;
 
 /// Contains the characteristics of a particular event.
 struct EventType {
@@ -56,7 +56,7 @@ enum class UnscheduleEventType {
  * To schedule an event, you first have to register its type. This is where you pass in the
  * callback. You then schedule events using the type ID you get back.
  *
- * The s64 ns_late that the callbacks get is how many ns late it was.
+ * The int64_t ns_late that the callbacks get is how many ns late it was.
  * So to schedule a new event on a regular basis:
  * inside callback:
  *   ScheduleEvent(period_in_ns - ns_late, callback, "whatever")
@@ -142,12 +142,12 @@ public:
     void EndCpuRun(uint32_t core) override;
     bool CpuHleSynchronizationEnabled() const override;
     void CpuCompilation(uint32_t core, bool compiling) override;
-    void SetCpuRunnableMask(u32 mask);
+    void SetCpuRunnableMask(uint32_t mask);
     void DisableCpuHleSynchronization(const char* reason = "execution-time measurement failed");
     bool CpuHleSynchronizationFailed() const { return cpu_hle_failed.load(std::memory_order_acquire); }
 
     /// Returns the current GPU tick value.
-    u64 GetGPUTicks() const;
+    uint64_t GetGPUTicks() const;
 
     /// Returns current time in microseconds.
     std::chrono::microseconds GetGlobalTimeUs() const;
@@ -155,10 +155,10 @@ public:
     /// Returns current time in nanoseconds.
     std::chrono::nanoseconds GetGlobalTimeNs() const;
     /// Host nanoseconds the timer thread should wait to reach a guest-time deadline.
-    s64 WaitTimeNs(s64 deadline) const;
+    int64_t WaitTimeNs(int64_t deadline) const;
 
     /// Checks for events manually and returns time in nanoseconds for next event, threadsafe.
-    std::optional<s64> Advance();
+    std::optional<int64_t> Advance();
 
 #ifdef _WIN32
     void SetTimerResolutionNs(std::chrono::nanoseconds ns);
@@ -166,7 +166,7 @@ public:
 
     // While a video is decoding, game content reads get game card pacing so a
     // streaming movie player reads at console speed (see StorageReadBus).
-    u64 ReserveStorageRead(StorageReadDomain domain, u64 now, u64 bytes, bool video_decoding = false) {
+    uint64_t ReserveStorageRead(StorageReadDomain domain, uint64_t now, uint64_t bytes, bool video_decoding = false) {
         auto& bus = storage_read_buses.at(static_cast<size_t>(domain));
         if (video_decoding && domain == StorageReadDomain::Content) {
             return bus.Reserve(now, bytes, StorageReadBus::Profile::GameContent);
@@ -193,28 +193,28 @@ private:
     std::atomic<bool> shared_cpu_clock_enabled{};
     std::atomic<bool> cpu_hle_enabled{};
     std::atomic<bool> cpu_hle_failed{};
-    std::atomic<s64> fallback_time_offset_ns{};
+    std::atomic<int64_t> fallback_time_offset_ns{};
     std::mutex cpu_hle_transition_guard;
     std::mutex compilation_wait_guard;
     bool waiting_for_compilation{};
-    s64 compilation_wait_deadline{};
+    int64_t compilation_wait_deadline{};
 
-    s64 global_timer = 0;
+    int64_t global_timer = 0;
 
 #ifdef _WIN32
-    s64 MaxTimerWaitMarginNs() const;
+    int64_t MaxTimerWaitMarginNs() const;
 
     class WindowsTimerWait;
     std::unique_ptr<WindowsTimerWait> windows_timer_wait;
-    std::atomic<s64> timer_resolution_ns{1'000'000};
-    s64 timer_wait_margin_ns{1'000'000};
+    std::atomic<int64_t> timer_resolution_ns{1'000'000};
+    int64_t timer_wait_margin_ns{1'000'000};
 #endif
 
     using heap_t =
         boost::heap::fibonacci_heap<CoreTiming::Event, boost::heap::compare<std::greater<>>>;
 
     heap_t event_queue;
-    u64 event_fifo_id = 0;
+    uint64_t event_fifo_id = 0;
 
     Common::Event event{};
     Common::Event pause_event{};
@@ -229,11 +229,11 @@ private:
     std::function<void()> on_thread_init{};
 
     bool is_multicore{};
-    s64 pause_end_time{};
+    int64_t pause_end_time{};
 
     /// Cycle timing
-    u64 cpu_ticks{};
-    s64 downcount{};
+    uint64_t cpu_ticks{};
+    int64_t downcount{};
 };
 
 /// Creates a core timing event with the given name and callback.

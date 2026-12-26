@@ -5,7 +5,7 @@
 
 #include <span>
 
-#include "yuzu_common/common_types.h"
+#include <cstdint>
 #include "core/hle/service/audio/errors.h"
 
 namespace Kernel {
@@ -24,26 +24,26 @@ class PerformanceManager;
 
 class InfoUpdater {
     struct UpdateDataHeader {
-        explicit UpdateDataHeader(u32 revision_) : revision{revision_} {}
+        explicit UpdateDataHeader(uint32_t revision_) : revision{revision_} {}
 
-        /* 0x00 */ u32 revision;
-        /* 0x04 */ u32 behaviour_size{};
-        /* 0x08 */ u32 memory_pool_size{};
-        /* 0x0C */ u32 voices_size{};
-        /* 0x10 */ u32 voice_resources_size{};
-        /* 0x14 */ u32 effects_size{};
-        /* 0x18 */ u32 mix_size{};
-        /* 0x1C */ u32 sinks_size{};
-        /* 0x20 */ u32 performance_buffer_size{};
-        /* 0x24 */ u32 splitter_size{};
-        /* 0x28 */ u32 render_info_size{};
+        /* 0x00 */ uint32_t revision;
+        /* 0x04 */ uint32_t behaviour_size{};
+        /* 0x08 */ uint32_t memory_pool_size{};
+        /* 0x0C */ uint32_t voices_size{};
+        /* 0x10 */ uint32_t voice_resources_size{};
+        /* 0x14 */ uint32_t effects_size{};
+        /* 0x18 */ uint32_t mix_size{};
+        /* 0x1C */ uint32_t sinks_size{};
+        /* 0x20 */ uint32_t performance_buffer_size{};
+        /* 0x24 */ uint32_t splitter_size{};
+        /* 0x28 */ uint32_t render_info_size{};
         /* 0x2C */ char unk2C[0x10];
-        /* 0x3C */ u32 size{sizeof(UpdateDataHeader)};
+        /* 0x3C */ uint32_t size{sizeof(UpdateDataHeader)};
     };
     static_assert(sizeof(UpdateDataHeader) == 0x40, "UpdateDataHeader has the wrong size!");
 
 public:
-    explicit InfoUpdater(std::span<const u8> input, std::span<u8> output,
+    explicit InfoUpdater(std::span<const uint8_t> input, std::span<uint8_t> output,
                          Kernel::KProcess* process_handle, BehaviorInfo& behaviour);
 
     /**
@@ -63,7 +63,7 @@ public:
      * @return Result code.
      */
     Result UpdateVoices(VoiceContext& voice_context, std::span<MemoryPoolInfo> memory_pools,
-                        u32 memory_pool_count);
+                        uint32_t memory_pool_count);
 
     /**
      * Update effects.
@@ -75,7 +75,7 @@ public:
      * @return Result code.
      */
     Result UpdateEffects(EffectContext& effect_context, bool renderer_active,
-                         std::span<MemoryPoolInfo> memory_pools, u32 memory_pool_count);
+                         std::span<MemoryPoolInfo> memory_pools, uint32_t memory_pool_count);
 
     /**
      * Update mixes.
@@ -86,7 +86,7 @@ public:
      * @param splitter_context  - Splitter context for the mixes.
      * @return Result code.
      */
-    Result UpdateMixes(MixContext& mix_context, u32 mix_buffer_count, EffectContext& effect_context,
+    Result UpdateMixes(MixContext& mix_context, uint32_t mix_buffer_count, EffectContext& effect_context,
                        SplitterContext& splitter_context);
 
     /**
@@ -98,7 +98,7 @@ public:
      * @return Result code.
      */
     Result UpdateSinks(SinkContext& sink_context, std::span<MemoryPoolInfo> memory_pools,
-                       u32 memory_pool_count);
+                       uint32_t memory_pool_count);
 
     /**
      * Update memory pools.
@@ -107,7 +107,7 @@ public:
      * @param memory_pool_count - Number of memory pools.
      * @return Result code.
      */
-    Result UpdateMemoryPools(std::span<MemoryPoolInfo> memory_pools, u32 memory_pool_count);
+    Result UpdateMemoryPools(std::span<MemoryPoolInfo> memory_pools, uint32_t memory_pool_count);
 
     /**
      * Update the performance buffer.
@@ -117,7 +117,7 @@ public:
      * @param performance_manager - Performance manager..
      * @return Result code.
      */
-    Result UpdatePerformanceBuffer(std::span<u8> output, u64 output_size,
+    Result UpdatePerformanceBuffer(std::span<uint8_t> output, uint64_t output_size,
                                    PerformanceManager* performance_manager);
 
     /**
@@ -150,7 +150,7 @@ public:
      * @param elapsed_frames - Number of elapsed frames.
      * @return Result code.
      */
-    Result UpdateRendererInfo(u64 elapsed_frames);
+    Result UpdateRendererInfo(uint64_t elapsed_frames);
 
     /**
      * Check that the input.output sizes match their expected values.
@@ -163,12 +163,12 @@ private:
     /**
      * Whether the next size bytes of the input lie inside it.
      */
-    bool InputFits(u64 size) const;
+    bool InputFits(uint64_t size) const;
 
     /**
      * Whether the next size bytes of the output lie inside it.
      */
-    bool OutputFits(u64 size) const;
+    bool OutputFits(uint64_t size) const;
 
     /**
      * Update effects version 1.
@@ -180,7 +180,7 @@ private:
      * @return Result code.
      */
     Result UpdateEffectsVersion1(EffectContext& effect_context, bool renderer_active,
-                                 std::span<MemoryPoolInfo> memory_pools, u32 memory_pool_count);
+                                 std::span<MemoryPoolInfo> memory_pools, uint32_t memory_pool_count);
 
     /**
      * Update effects version 2.
@@ -192,24 +192,24 @@ private:
      * @return Result code.
      */
     Result UpdateEffectsVersion2(EffectContext& effect_context, bool renderer_active,
-                                 std::span<MemoryPoolInfo> memory_pools, u32 memory_pool_count);
+                                 std::span<MemoryPoolInfo> memory_pools, uint32_t memory_pool_count);
 
     /// Input buffer
-    u8 const* input;
+    uint8_t const* input;
     /// Input buffer start
-    std::span<const u8> input_origin;
+    std::span<const uint8_t> input_origin;
     /// Output buffer start
-    u8* output;
+    uint8_t* output;
     /// Output buffer start
-    std::span<u8> output_origin;
+    std::span<uint8_t> output_origin;
     /// Input header
     const UpdateDataHeader* in_header;
     /// Output header
     UpdateDataHeader* out_header;
     /// Expected input size, see CheckConsumedSize
-    u64 expected_input_size;
+    uint64_t expected_input_size;
     /// Expected output size, see CheckConsumedSize
-    u64 expected_output_size;
+    uint64_t expected_output_size;
     /// Unused
     Kernel::KProcess* process_handle;
     /// Behaviour

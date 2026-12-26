@@ -8,6 +8,6 @@
 
 namespace Shader::Maxwell {
 
-void Translate(Environment& env, IR::Block* block, u32 location_begin, u32 location_end);
+void Translate(Environment& env, IR::Block* block, uint32_t location_begin, uint32_t location_end);
 
 } // namespace Shader::Maxwell

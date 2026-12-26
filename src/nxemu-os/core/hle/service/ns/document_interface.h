@@ -16,7 +16,7 @@ public:
 
 private:
     Result ResolveApplicationContentPath(ContentPath content_path);
-    Result GetRunningApplicationProgramId(Out<u64> out_program_id, u64 caller_program_id);
+    Result GetRunningApplicationProgramId(Out<uint64_t> out_program_id, uint64_t caller_program_id);
 };
 
 } // namespace Service::NS

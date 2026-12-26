@@ -3,7 +3,7 @@
 
 #pragma once
 
-#include "yuzu_common/common_types.h"
+#include <cstdint>
 #include "yuzu_video_core/engines/maxwell_3d.h"
 #include "yuzu_video_core/metal_common/metal_wrapper.h"
 #include "yuzu_video_core/surface.h"
@@ -14,7 +14,7 @@ namespace Metal {
 class Device;
 
 /// How a guest pixel format was satisfied on this device.
-enum class FormatSupport : u8 {
+enum class FormatSupport : uint8_t {
     Native,     ///< Metal has the exact format.
     Promoted,   ///< Substituted for a wider format with identical semantics
                 ///< (D24S8 becoming D32S8 on Apple GPUs, for instance).

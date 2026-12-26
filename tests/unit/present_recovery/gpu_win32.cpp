@@ -281,13 +281,13 @@ int main() {
                 });
                 cmdbuf->End();
             }
-            const u64 ok_tick = master.NextTick();
+            const uint64_t ok_tick = master.NextTick();
             Check(master.SubmitQueue(first, VK_NULL_HANDLE, VK_NULL_HANDLE, VK_NULL_HANDLE,
                                      ok_tick) == VK_SUCCESS,
                   "scheduler batch submits");
             failing_submits = 1;
             empty_retries = 0;
-            const u64 lost_tick = master.NextTick();
+            const uint64_t lost_tick = master.NextTick();
             const VkResult lost = master.SubmitQueue(second, VK_NULL_HANDLE, VK_NULL_HANDLE,
                                                      VK_NULL_HANDLE, lost_tick);
             Check(lost == VK_SUCCESS, std::string{"out of memory batch is signaled ("} +

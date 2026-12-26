@@ -6,7 +6,7 @@
 
 namespace Service::PSC::Time {
 
-void StandardNetworkSystemClockCore::Initialize(const SystemClockContext& context, s64 accuracy) {
+void StandardNetworkSystemClockCore::Initialize(const SystemClockContext& context, int64_t accuracy) {
     if (SetContextAndWrite(context) != ResultSuccess) {
         LOG_ERROR(Service_Time, "Failed to SetContext");
     }
@@ -26,7 +26,7 @@ bool StandardNetworkSystemClockCore::IsAccuracySufficient() {
         return false;
     }
 
-    s64 seconds{};
+    int64_t seconds{};
     if (GetSpanBetweenTimePoints(&seconds, context.steady_time_point, current_time_point) !=
         ResultSuccess) {
         return false;

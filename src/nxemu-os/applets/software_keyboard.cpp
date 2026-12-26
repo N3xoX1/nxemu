@@ -113,9 +113,9 @@ void DefaultSoftwareKeyboardApplet::SubmitInlineText(std::u16string_view text) c
 
     for (std::size_t index = 0; index < text.size(); ++index)
     {
-        submit_inline_(user_data_inline_, static_cast<uint32_t>(Service::AM::Frontend::SwkbdReplyType::ChangedString), reinterpret_cast<const uint16_t *>(text.data()), static_cast<uint32_t>(index + 1), static_cast<s32>(index) + 1);
+        submit_inline_(user_data_inline_, static_cast<uint32_t>(Service::AM::Frontend::SwkbdReplyType::ChangedString), reinterpret_cast<const uint16_t *>(text.data()), static_cast<uint32_t>(index + 1), static_cast<int32_t>(index) + 1);
         std::this_thread::sleep_for(std::chrono::milliseconds(250));
     }
 
-    submit_inline_(user_data_inline_, static_cast<uint32_t>(Service::AM::Frontend::SwkbdReplyType::DecidedEnter), reinterpret_cast<const uint16_t *>(text.data()), static_cast<uint32_t>(text.size()), static_cast<s32>(text.size()));
+    submit_inline_(user_data_inline_, static_cast<uint32_t>(Service::AM::Frontend::SwkbdReplyType::DecidedEnter), reinterpret_cast<const uint16_t *>(text.data()), static_cast<uint32_t>(text.size()), static_cast<int32_t>(text.size()));
 }

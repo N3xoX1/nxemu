@@ -4,7 +4,7 @@
 #pragma once
 
 #include "common/uuid.h"
-#include "yuzu_common/common_types.h"
+#include <cstdint>
 #include "core/hle/service/cmif_types.h"
 #include "core/hle/service/ns/ns_types.h"
 #include "core/hle/service/service.h"
@@ -12,15 +12,15 @@
 namespace Service::NS {
 
 struct PlayStatistics {
-    u64 application_id{};
-    u32 first_entry_index{};
-    u32 first_timestamp_user{};
-    u32 first_timestamp_network{};
-    u32 last_entry_index{};
-    u32 last_timestamp_user{};
-    u32 last_timestamp_network{};
-    u32 play_time_in_minutes{};
-    u32 total_launches{};
+    uint64_t application_id{};
+    uint32_t first_entry_index{};
+    uint32_t first_timestamp_user{};
+    uint32_t first_timestamp_network{};
+    uint32_t last_entry_index{};
+    uint32_t last_timestamp_user{};
+    uint32_t last_timestamp_network{};
+    uint32_t play_time_in_minutes{};
+    uint32_t total_launches{};
 };
 static_assert(sizeof(PlayStatistics) == 0x28, "PlayStatistics is an invalid size");
 
@@ -31,7 +31,7 @@ public:
 
 private:
     Result QueryPlayStatisticsByApplicationIdAndUserAccountId(
-        Out<PlayStatistics> out_play_statistics, bool unknown, u64 application_id, Uid account_id);
+        Out<PlayStatistics> out_play_statistics, bool unknown, uint64_t application_id, Uid account_id);
 };
 
 } // namespace Service::NS

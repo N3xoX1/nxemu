@@ -4,7 +4,7 @@
 #include <tz/tz.h>
 
 #include "common/scope_exit.h"
-#include "yuzu_common/common_types.h"
+#include <cstdint>
 #include "yuzu_common/logging/log.h"
 #include "core/core.h"
 #include "core/hle/service/cmif_serialization.h"
@@ -53,7 +53,7 @@ Result TimeZoneService::SetDeviceLocationName(const LocationName& location_name)
     R_RETURN(ResultNotImplemented);
 }
 
-Result TimeZoneService::GetTotalLocationNameCount(Out<u32> out_count) {
+Result TimeZoneService::GetTotalLocationNameCount(Out<uint32_t> out_count) {
     SCOPE_EXIT {
         LOG_DEBUG(Service_Time, "called. out_count={}", *out_count);
     };
@@ -62,7 +62,7 @@ Result TimeZoneService::GetTotalLocationNameCount(Out<u32> out_count) {
 }
 
 Result TimeZoneService::LoadLocationNameList(
-    Out<u32> out_count, OutArray<LocationName, BufferAttr_HipcMapAlias> out_names, u32 index) {
+    Out<uint32_t> out_count, OutArray<LocationName, BufferAttr_HipcMapAlias> out_names, uint32_t index) {
     LOG_DEBUG(Service_Time, "called. This function is not implemented!");
 
     R_RETURN(ResultNotImplemented);
@@ -122,7 +122,7 @@ Result TimeZoneService::GetDeviceLocationNameOperationEventReadableHandle(
 }
 
 Result TimeZoneService::ToCalendarTime(Out<CalendarTime> out_calendar_time,
-                                       Out<CalendarAdditionalInfo> out_additional_info, s64 time,
+                                       Out<CalendarAdditionalInfo> out_additional_info, int64_t time,
                                        InRule rule) {
     SCOPE_EXIT {
         LOG_DEBUG(Service_Time, "called. time={} out_calendar_time={} out_additional_info={}", time,
@@ -135,7 +135,7 @@ Result TimeZoneService::ToCalendarTime(Out<CalendarTime> out_calendar_time,
 
 Result TimeZoneService::ToCalendarTimeWithMyRule(Out<CalendarTime> out_calendar_time,
                                                  Out<CalendarAdditionalInfo> out_additional_info,
-                                                 s64 time) {
+                                                 int64_t time) {
     SCOPE_EXIT {
         LOG_DEBUG(Service_Time, "called. time={} out_calendar_time={} out_additional_info={}", time,
                   *out_calendar_time, *out_additional_info);
@@ -144,8 +144,8 @@ Result TimeZoneService::ToCalendarTimeWithMyRule(Out<CalendarTime> out_calendar_
     R_RETURN(m_time_zone.ToCalendarTimeWithMyRule(*out_calendar_time, *out_additional_info, time));
 }
 
-Result TimeZoneService::ToPosixTime(Out<u32> out_count,
-                                    OutArray<s64, BufferAttr_HipcPointer> out_times,
+Result TimeZoneService::ToPosixTime(Out<uint32_t> out_count,
+                                    OutArray<int64_t, BufferAttr_HipcPointer> out_times,
                                     const CalendarTime& calendar_time, InRule rule) {
     SCOPE_EXIT {
         LOG_DEBUG(Service_Time,
@@ -157,8 +157,8 @@ Result TimeZoneService::ToPosixTime(Out<u32> out_count,
         m_time_zone.ToPosixTime(*out_count, out_times, out_times.size(), calendar_time, *rule));
 }
 
-Result TimeZoneService::ToPosixTimeWithMyRule(Out<u32> out_count,
-                                              OutArray<s64, BufferAttr_HipcPointer> out_times,
+Result TimeZoneService::ToPosixTimeWithMyRule(Out<uint32_t> out_count,
+                                              OutArray<int64_t, BufferAttr_HipcPointer> out_times,
                                               const CalendarTime& calendar_time) {
     SCOPE_EXIT {
         LOG_DEBUG(Service_Time,

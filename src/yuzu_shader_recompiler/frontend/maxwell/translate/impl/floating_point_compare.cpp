@@ -2,18 +2,18 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 
 #include "common/bit_field.h"
-#include "yuzu_common/common_types.h"
+#include <cstdint>
 #include "yuzu_shader_recompiler/frontend/maxwell/translate/impl/common_funcs.h"
 #include "yuzu_shader_recompiler/frontend/maxwell/translate/impl/impl.h"
 
 namespace Shader::Maxwell {
 namespace {
-void FCMP(TranslatorVisitor& v, u64 insn, const IR::U32& src_a, const IR::F32& operand) {
+void FCMP(TranslatorVisitor& v, uint64_t insn, const IR::U32& src_a, const IR::F32& operand) {
     union {
-        u64 insn;
+        uint64_t insn;
         BitField<0, 8, IR::Reg> dest_reg;
         BitField<8, 8, IR::Reg> src_reg;
-        BitField<47, 1, u64> ftz;
+        BitField<47, 1, uint64_t> ftz;
         BitField<48, 4, FPCompareOp> compare_op;
     } const fcmp{insn};
 
@@ -27,26 +27,26 @@ void FCMP(TranslatorVisitor& v, u64 insn, const IR::U32& src_a, const IR::F32& o
 }
 } // Anonymous namespace
 
-void TranslatorVisitor::FCMP_reg(u64 insn) {
+void TranslatorVisitor::FCMP_reg(uint64_t insn) {
     FCMP(*this, insn, GetReg20(insn), GetFloatReg39(insn));
 }
 
-void TranslatorVisitor::FCMP_rc(u64 insn) {
+void TranslatorVisitor::FCMP_rc(uint64_t insn) {
     FCMP(*this, insn, GetReg39(insn), GetFloatCbuf(insn));
 }
 
-void TranslatorVisitor::FCMP_cr(u64 insn) {
+void TranslatorVisitor::FCMP_cr(uint64_t insn) {
     FCMP(*this, insn, GetCbuf(insn), GetFloatReg39(insn));
 }
 
-void TranslatorVisitor::FCMP_imm(u64 insn) {
+void TranslatorVisitor::FCMP_imm(uint64_t insn) {
     union {
-        u64 raw;
-        BitField<20, 19, u64> value;
-        BitField<56, 1, u64> is_negative;
+        uint64_t raw;
+        BitField<20, 19, uint64_t> value;
+        BitField<56, 1, uint64_t> is_negative;
     } const fcmp{insn};
-    const u32 sign_bit{fcmp.is_negative != 0 ? (1U << 31) : 0};
-    const u32 value{static_cast<u32>(fcmp.value) << 12};
+    const uint32_t sign_bit{fcmp.is_negative != 0 ? (1U << 31) : 0};
+    const uint32_t value{static_cast<uint32_t>(fcmp.value) << 12};
 
     FCMP(*this, insn, ir.Imm32(value | sign_bit), GetFloatReg39(insn));
 }

@@ -45,8 +45,8 @@ std::optional<OutAttr> OutputAttrPointer(EmitContext& ctx, IR::Attribute attr);
 } // Anonymous namespace
 
 void EmitForwardLayer(EmitContext& ctx, IR::Attribute source) {
-    const u32 index{IR::GenericAttributeIndex(source)};
-    const u32 element{IR::GenericAttributeElement(source)};
+    const uint32_t index{IR::GenericAttributeIndex(source)};
+    const uint32_t element{IR::GenericAttributeElement(source)};
     if (!Sirit::ValidId(ctx.layer) || !Sirit::ValidId(ctx.output_generics.at(index).at(element).id)) {
         return;
     }
@@ -58,13 +58,13 @@ void EmitForwardLayer(EmitContext& ctx, IR::Attribute source) {
 namespace {
 std::optional<OutAttr> OutputAttrPointer(EmitContext& ctx, IR::Attribute attr) {
     if (IR::IsGeneric(attr)) {
-        const u32 index{IR::GenericAttributeIndex(attr)};
-        const u32 element{IR::GenericAttributeElement(attr)};
+        const uint32_t index{IR::GenericAttributeIndex(attr)};
+        const uint32_t element{IR::GenericAttributeElement(attr)};
         const GenericElementInfo& info{ctx.output_generics.at(index).at(element)};
         if (info.num_components == 1) {
             return info.id;
         } else {
-            const u32 index_element{element - info.first_element};
+            const uint32_t index_element{element - info.first_element};
             const Id index_id{ctx.Const(index_element)};
             return OutputAccessChain(ctx, ctx.output_f32, info.id, index_id);
         }
@@ -79,7 +79,7 @@ std::optional<OutAttr> OutputAttrPointer(EmitContext& ctx, IR::Attribute attr) {
         if (!Sirit::ValidId(ctx.output_position)) {
             return std::nullopt;
         }
-        const u32 element{static_cast<u32>(attr) % 4};
+        const uint32_t element{static_cast<uint32_t>(attr) % 4};
         const Id element_id{ctx.Const(element)};
         return OutputAccessChain(ctx, ctx.output_f32, ctx.output_position, element_id);
     }
@@ -91,8 +91,8 @@ std::optional<OutAttr> OutputAttrPointer(EmitContext& ctx, IR::Attribute attr) {
     case IR::Attribute::ClipDistance5:
     case IR::Attribute::ClipDistance6:
     case IR::Attribute::ClipDistance7: {
-        const u32 base{static_cast<u32>(IR::Attribute::ClipDistance0)};
-        const u32 index{static_cast<u32>(attr) - base};
+        const uint32_t base{static_cast<uint32_t>(IR::Attribute::ClipDistance0)};
+        const uint32_t index{static_cast<uint32_t>(attr) - base};
         if (index >= ctx.profile.max_user_clip_distances) {
             LOG_WARNING(Shader, "Ignoring clip distance store {} >= {} supported", index,
                         ctx.profile.max_user_clip_distances);
@@ -128,7 +128,7 @@ std::optional<OutAttr> OutputAttrPointer(EmitContext& ctx, IR::Attribute attr) {
     }
 }
 
-Id GetCbuf(EmitContext& ctx, Id result_type, Id UniformDefinitions::*member_ptr, u32 element_size,
+Id GetCbuf(EmitContext& ctx, Id result_type, Id UniformDefinitions::*member_ptr, uint32_t element_size,
            const IR::Value& binding, const IR::Value& offset, const Id indirect_func) {
     Id buffer_offset;
     const Id uniform_type{ctx.uniform_types.*member_ptr};
@@ -137,7 +137,7 @@ Id GetCbuf(EmitContext& ctx, Id result_type, Id UniformDefinitions::*member_ptr,
         const Id imm_offset{ctx.Const(offset.U32() / element_size)};
         buffer_offset = imm_offset;
     } else if (element_size > 1) {
-        const u32 log2_element_size{static_cast<u32>(std::countr_zero(element_size))};
+        const uint32_t log2_element_size{static_cast<uint32_t>(std::countr_zero(element_size))};
         const Id shift{ctx.Const(log2_element_size)};
         buffer_offset = ctx.OpShiftRightLogical(ctx.U32[1], ctx.Def(offset), shift);
     } else {
@@ -169,19 +169,19 @@ Id GetCbuf(EmitContext& ctx, Id result_type, Id UniformDefinitions::*member_ptr,
 }
 
 Id GetCbufU32(EmitContext& ctx, const IR::Value& binding, const IR::Value& offset) {
-    return GetCbuf(ctx, ctx.U32[1], &UniformDefinitions::U32, sizeof(u32), binding, offset,
+    return GetCbuf(ctx, ctx.U32[1], &UniformDefinitions::U32, sizeof(uint32_t), binding, offset,
                    ctx.load_const_func_u32);
 }
 
 Id GetCbufU32x4(EmitContext& ctx, const IR::Value& binding, const IR::Value& offset) {
-    return GetCbuf(ctx, ctx.U32[4], &UniformDefinitions::U32x4, sizeof(u32[4]), binding, offset,
+    return GetCbuf(ctx, ctx.U32[4], &UniformDefinitions::U32x4, sizeof(uint32_t[4]), binding, offset,
                    ctx.load_const_func_u32x4);
 }
 
-Id GetCbufElement(EmitContext& ctx, Id vector, const IR::Value& offset, u32 index_offset,
-                  u32 element_mask = 3u) {
+Id GetCbufElement(EmitContext& ctx, Id vector, const IR::Value& offset, uint32_t index_offset,
+                  uint32_t element_mask = 3u) {
     if (offset.IsImmediate()) {
-        const u32 element{((offset.U32() / 4) & element_mask) + index_offset};
+        const uint32_t element{((offset.U32() / 4) & element_mask) + index_offset};
         return ctx.OpCompositeExtract(ctx.U32[1], vector, element);
     }
     const Id shift{ctx.OpShiftRightLogical(ctx.U32[1], ctx.Def(offset), ctx.Const(2u))};
@@ -227,7 +227,7 @@ void EmitGetIndirectBranchVariable(EmitContext&) {
 
 Id EmitGetCbufU8(EmitContext& ctx, const IR::Value& binding, const IR::Value& offset) {
     if (ctx.profile.SupportsUniformBufferDescriptorAliasing() && ctx.profile.support_int8) {
-        const Id load{GetCbuf(ctx, ctx.U8, &UniformDefinitions::U8, sizeof(u8), binding, offset,
+        const Id load{GetCbuf(ctx, ctx.U8, &UniformDefinitions::U8, sizeof(uint8_t), binding, offset,
                               ctx.load_const_func_u8)};
         return ctx.OpUConvert(ctx.U32[1], load);
     }
@@ -244,7 +244,7 @@ Id EmitGetCbufU8(EmitContext& ctx, const IR::Value& binding, const IR::Value& of
 
 Id EmitGetCbufS8(EmitContext& ctx, const IR::Value& binding, const IR::Value& offset) {
     if (ctx.profile.SupportsUniformBufferDescriptorAliasing() && ctx.profile.support_int8) {
-        const Id load{GetCbuf(ctx, ctx.S8, &UniformDefinitions::S8, sizeof(s8), binding, offset,
+        const Id load{GetCbuf(ctx, ctx.S8, &UniformDefinitions::S8, sizeof(int8_t), binding, offset,
                               ctx.load_const_func_u8)};
         return ctx.OpSConvert(ctx.U32[1], load);
     }
@@ -261,7 +261,7 @@ Id EmitGetCbufS8(EmitContext& ctx, const IR::Value& binding, const IR::Value& of
 
 Id EmitGetCbufU16(EmitContext& ctx, const IR::Value& binding, const IR::Value& offset) {
     if (ctx.profile.SupportsUniformBufferDescriptorAliasing() && ctx.profile.support_int16) {
-        const Id load{GetCbuf(ctx, ctx.U16, &UniformDefinitions::U16, sizeof(u16), binding, offset,
+        const Id load{GetCbuf(ctx, ctx.U16, &UniformDefinitions::U16, sizeof(uint16_t), binding, offset,
                               ctx.load_const_func_u16)};
         return ctx.OpUConvert(ctx.U32[1], load);
     }
@@ -278,7 +278,7 @@ Id EmitGetCbufU16(EmitContext& ctx, const IR::Value& binding, const IR::Value& o
 
 Id EmitGetCbufS16(EmitContext& ctx, const IR::Value& binding, const IR::Value& offset) {
     if (ctx.profile.SupportsUniformBufferDescriptorAliasing() && ctx.profile.support_int16) {
-        const Id load{GetCbuf(ctx, ctx.S16, &UniformDefinitions::S16, sizeof(s16), binding, offset,
+        const Id load{GetCbuf(ctx, ctx.S16, &UniformDefinitions::S16, sizeof(int16_t), binding, offset,
                               ctx.load_const_func_u16)};
         return ctx.OpSConvert(ctx.U32[1], load);
     }
@@ -304,7 +304,7 @@ Id EmitGetCbufU32(EmitContext& ctx, const IR::Value& binding, const IR::Value& o
 
 Id EmitGetCbufF32(EmitContext& ctx, const IR::Value& binding, const IR::Value& offset) {
     if (ctx.profile.SupportsUniformBufferDescriptorAliasing()) {
-        return GetCbuf(ctx, ctx.F32[1], &UniformDefinitions::F32, sizeof(f32), binding, offset,
+        return GetCbuf(ctx, ctx.F32[1], &UniformDefinitions::F32, sizeof(float), binding, offset,
                        ctx.load_const_func_f32);
     } else {
         const Id vector{GetCbufU32x4(ctx, binding, offset)};
@@ -314,7 +314,7 @@ Id EmitGetCbufF32(EmitContext& ctx, const IR::Value& binding, const IR::Value& o
 
 Id EmitGetCbufU32x2(EmitContext& ctx, const IR::Value& binding, const IR::Value& offset) {
     if (ctx.profile.SupportsUniformBufferDescriptorAliasing()) {
-        return GetCbuf(ctx, ctx.U32[2], &UniformDefinitions::U32x2, sizeof(u32[2]), binding, offset,
+        return GetCbuf(ctx, ctx.U32[2], &UniformDefinitions::U32x2, sizeof(uint32_t[2]), binding, offset,
                        ctx.load_const_func_u32x2);
     } else {
         const Id vector{GetCbufU32x4(ctx, binding, offset)};
@@ -326,9 +326,9 @@ Id EmitGetCbufU32x2(EmitContext& ctx, const IR::Value& binding, const IR::Value&
 }
 
 Id EmitGetAttribute(EmitContext& ctx, IR::Attribute attr, Id vertex) {
-    const u32 element{static_cast<u32>(attr) % 4};
+    const uint32_t element{static_cast<uint32_t>(attr) % 4};
     if (IR::IsGeneric(attr)) {
-        const u32 index{IR::GenericAttributeIndex(attr)};
+        const uint32_t index{IR::GenericAttributeIndex(attr)};
         const InputGenericInfo& generic{ctx.input_generics.at(index)};
         if (!ValidId(generic.id)) {
             // Attribute is disabled or varying component is not written
@@ -397,7 +397,7 @@ Id EmitGetAttribute(EmitContext& ctx, IR::Attribute attr, Id vertex) {
         return ctx.OpBitcast(ctx.F32[1], ctx.OpLoad(ctx.U32[1], ctx.draw_index));
     case IR::Attribute::FrontFace:
         return ctx.OpSelect(ctx.F32[1], ctx.OpLoad(ctx.U1, ctx.front_face),
-                            ctx.OpBitcast(ctx.F32[1], ctx.Const(std::numeric_limits<u32>::max())),
+                            ctx.OpBitcast(ctx.F32[1], ctx.Const(std::numeric_limits<uint32_t>::max())),
                             ctx.f32_zero_value);
     case IR::Attribute::PointSpriteS:
         return ctx.OpLoad(ctx.F32[1],
@@ -475,7 +475,7 @@ Id EmitGetPatch(EmitContext& ctx, IR::Patch patch) {
     if (!IR::IsGeneric(patch)) {
         throw NotImplementedException("Non-generic patch load");
     }
-    const u32 index{IR::GenericPatchIndex(patch)};
+    const uint32_t index{IR::GenericPatchIndex(patch)};
     const Id element{ctx.Const(IR::GenericPatchElement(patch))};
     const Id type{ctx.stage == Stage::TessellationControl ? ctx.output_f32 : ctx.input_f32};
     const Id pointer{ctx.OpAccessChain(type, ctx.patches.at(index), element)};
@@ -485,7 +485,7 @@ Id EmitGetPatch(EmitContext& ctx, IR::Patch patch) {
 void EmitSetPatch(EmitContext& ctx, IR::Patch patch, Id value) {
     const Id pointer{[&] {
         if (IR::IsGeneric(patch)) {
-            const u32 index{IR::GenericPatchIndex(patch)};
+            const uint32_t index{IR::GenericPatchIndex(patch)};
             const Id element{ctx.Const(IR::GenericPatchElement(patch))};
             return ctx.OpAccessChain(ctx.output_f32, ctx.patches.at(index), element);
         }
@@ -494,7 +494,7 @@ void EmitSetPatch(EmitContext& ctx, IR::Patch patch, Id value) {
         case IR::Patch::TessellationLodRight:
         case IR::Patch::TessellationLodTop:
         case IR::Patch::TessellationLodBottom: {
-            const u32 index{static_cast<u32>(patch) - u32(IR::Patch::TessellationLodLeft)};
+            const uint32_t index{static_cast<uint32_t>(patch) - uint32_t(IR::Patch::TessellationLodLeft)};
             const Id index_id{ctx.Const(index)};
             return ctx.OpAccessChain(ctx.output_f32, ctx.output_tess_level_outer, index_id);
         }
@@ -510,11 +510,11 @@ void EmitSetPatch(EmitContext& ctx, IR::Patch patch, Id value) {
     ctx.OpStore(pointer, value);
 }
 
-void EmitSetFragColor(EmitContext& ctx, u32 index, u32 component, Id value) {
+void EmitSetFragColor(EmitContext& ctx, uint32_t index, uint32_t component, Id value) {
     const Id component_id{ctx.Const(component)};
     Id pointer_type{ctx.output_f32};
     // The secondary output of a dual-source pair has the type of attachment 0.
-    const u32 type_index = ctx.runtime_info.dual_source_blend && index == 1 ? 0 : index;
+    const uint32_t type_index = ctx.runtime_info.dual_source_blend && index == 1 ? 0 : index;
     switch (ctx.runtime_info.color_output_types.at(type_index)) {
     case AttributeType::UnsignedInt:
         pointer_type = ctx.output_u32;

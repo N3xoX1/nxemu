@@ -4,7 +4,7 @@
 #pragma once
 
 #include "core/audio/renderer/memory/memory_pool_info.h"
-#include "yuzu_common/common_types.h"
+#include <cstdint>
 
 namespace AudioCore::Renderer {
 
@@ -14,7 +14,7 @@ namespace AudioCore::Renderer {
 class AddressInfo {
 public:
     AddressInfo() = default;
-    AddressInfo(CpuAddr cpu_address_, u64 size_) : cpu_address{cpu_address_}, size{size_} {}
+    AddressInfo(uint64_t cpu_address_, uint64_t size_) : cpu_address{cpu_address_}, size{size_} {}
 
     /**
      * Setup a new AddressInfo.
@@ -22,7 +22,7 @@ public:
      * @param cpu_address_ - The CPU address of this region.
      * @param size_        - The size of this region.
      */
-    void Setup(CpuAddr cpu_address_, u64 size_) {
+    void Setup(uint64_t cpu_address_, uint64_t size_) {
         cpu_address = cpu_address_;
         size = size_;
         memory_pool = nullptr;
@@ -32,9 +32,9 @@ public:
     /**
      * Get the CPU address.
      *
-     * @return The CpuAddr address
+     * @return The CPU address
      */
-    CpuAddr GetCpuAddr() const {
+    uint64_t GetCpuAddr() const {
         return cpu_address;
     }
 
@@ -52,7 +52,7 @@ public:
      *
      * @return The size of this region.
      */
-    u64 GetSize() const {
+    uint64_t GetSize() const {
         return size;
     }
 
@@ -61,7 +61,7 @@ public:
      *
      * @return The ADSP address for this region.
      */
-    CpuAddr GetForceMappedDspAddr() const {
+    uint64_t GetForceMappedDspAddr() const {
         return dsp_address;
     }
 
@@ -70,7 +70,7 @@ public:
      *
      * @param dsp_addr - The new ADSP address for this region.
      */
-    void SetForceMappedDspAddr(CpuAddr dsp_addr) {
+    void SetForceMappedDspAddr(uint64_t dsp_addr) {
         dsp_address = dsp_addr;
     }
 
@@ -98,7 +98,7 @@ public:
      * @param mark_in_use - Whether this region should be marked as being in use.
      * @return A valid memory address if valid, otherwise 0.
      */
-    CpuAddr GetReference(bool mark_in_use) {
+    uint64_t GetReference(bool mark_in_use) {
         if (!HasMappedMemoryPool()) {
             return dsp_address;
         }
@@ -112,13 +112,13 @@ public:
 
 private:
     /// CPU address of this region
-    CpuAddr cpu_address;
+    uint64_t cpu_address;
     /// Size of this region
-    u64 size;
+    uint64_t size;
     /// The memory this region is mapped to
     MemoryPoolInfo* memory_pool;
     /// ADSP address of this region
-    CpuAddr dsp_address;
+    uint64_t dsp_address;
 };
 
 } // namespace AudioCore::Renderer

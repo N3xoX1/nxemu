@@ -10,7 +10,7 @@
 #include <span>
 
 #include "nxemu-audio/common/common.h"
-#include "yuzu_common/common_types.h"
+#include <cstdint>
 
 namespace AudioCore::Renderer {
 /**
@@ -25,11 +25,11 @@ public:
      */
     struct BiquadFilterParameter2 {
         /* 0x00 */ bool enabled;
-        /* 0x01 */ u8 reserved1;
-        /* 0x02 */ u8 reserved2;
-        /* 0x03 */ u8 reserved3;
-        /* 0x04 */ std::array<f32, 3> numerator;   // b0, b1, b2
-        /* 0x10 */ std::array<f32, 2> denominator; // a1, a2 (a0 = 1)
+        /* 0x01 */ uint8_t reserved1;
+        /* 0x02 */ uint8_t reserved2;
+        /* 0x03 */ uint8_t reserved3;
+        /* 0x04 */ std::array<float, 3> numerator;   // b0, b1, b2
+        /* 0x10 */ std::array<float, 2> denominator; // a1, a2 (a0 = 1)
     };
     static_assert(sizeof(BiquadFilterParameter2) == 0x18,
                   "BiquadFilterParameter2 has the wrong size!");
@@ -40,17 +40,17 @@ public:
      */
     struct BiquadFilterParameterLegacy {
         /* 0x00 */ bool enabled;
-        /* 0x02 */ std::array<s16, 3> b; // numerator
-        /* 0x08 */ std::array<s16, 2> a; // denominator (a0 = 1)
+        /* 0x02 */ std::array<int16_t, 3> b; // numerator
+        /* 0x08 */ std::array<int16_t, 2> a; // denominator (a0 = 1)
     };
     static_assert(sizeof(BiquadFilterParameterLegacy) == 0xC,
                   "BiquadFilterParameterLegacy has the wrong size!");
 
     struct InParameter {
-        /* 0x00 */ u32 magic; // 'SNDD'
-        /* 0x04 */ s32 id;
-        /* 0x08 */ std::array<f32, MaxMixBuffers> mix_volumes;
-        /* 0x68 */ u32 mix_id;
+        /* 0x00 */ uint32_t magic; // 'SNDD'
+        /* 0x04 */ int32_t id;
+        /* 0x08 */ std::array<float, MaxMixBuffers> mix_volumes;
+        /* 0x68 */ uint32_t mix_id;
         /* 0x6C */ bool in_use;
         /* 0x6D */ bool reset_prev_volume;
     };
@@ -58,34 +58,34 @@ public:
                   "SplitterDestinationData::InParameter has the wrong size!");
 
     struct InParameterVersion2a {
-        /* 0x00 */ u32 magic; // 'SNDD'
-        /* 0x04 */ s32 id;
-        /* 0x08 */ std::array<f32, MaxMixBuffers> mix_volumes;
-        /* 0x68 */ u32 mix_id;
+        /* 0x00 */ uint32_t magic; // 'SNDD'
+        /* 0x04 */ int32_t id;
+        /* 0x08 */ std::array<float, MaxMixBuffers> mix_volumes;
+        /* 0x68 */ uint32_t mix_id;
         /* 0x6C */ std::array<SplitterDestinationData::BiquadFilterParameterLegacy, MaxBiquadFilters>
             biquad_filters;
         /* 0x84 */ bool in_use;
         /* 0x85 */ bool reset_prev_volume; // only effective if supported
-        /* 0x86 */ u8 reserved[10];
+        /* 0x86 */ uint8_t reserved[10];
     };
     static_assert(sizeof(InParameterVersion2a) == 0x90,
                   "SplitterDestinationData::InParameterVersion2a has the wrong size!");
 
     struct InParameterVersion2b {
-        /* 0x00 */ u32 magic; // 'SNDD'
-        /* 0x04 */ s32 id;
-        /* 0x08 */ std::array<f32, MaxMixBuffers> mix_volumes;
-        /* 0x68 */ u32 mix_id;
+        /* 0x00 */ uint32_t magic; // 'SNDD'
+        /* 0x04 */ int32_t id;
+        /* 0x08 */ std::array<float, MaxMixBuffers> mix_volumes;
+        /* 0x68 */ uint32_t mix_id;
         /* 0x6C */ std::array<SplitterDestinationData::BiquadFilterParameter2, MaxBiquadFilters>
             biquad_filters;
         /* 0x9C */ bool in_use;
         /* 0x9D */ bool reset_prev_volume;
-        /* 0x9E */ u8 reserved[10];
+        /* 0x9E */ uint8_t reserved[10];
     };
     static_assert(sizeof(InParameterVersion2b) == 0xA8,
                   "SplitterDestinationData::InParameterVersion2b has the wrong size!");
 
-    SplitterDestinationData(s32 id);
+    SplitterDestinationData(int32_t id);
 
     /**
      * Reset the mix volumes for this destination.
@@ -97,7 +97,7 @@ public:
      *
      * @return Id for this destination.
      */
-    s32 GetId() const;
+    int32_t GetId() const;
 
     /**
      * Check if this destination is correctly configured.
@@ -111,7 +111,7 @@ public:
      *
      * @return Mix id for this destination.
      */
-    s32 GetMixId() const;
+    int32_t GetMixId() const;
 
     /**
      * Get the current mix volume of a given index in this destination.
@@ -119,14 +119,14 @@ public:
      * @param index - Mix buffer index to get the volume for.
      * @return Current volume of the specified mix.
      */
-    f32 GetMixVolume(u32 index) const;
+    float GetMixVolume(uint32_t index) const;
 
     /**
      * Get the current mix volumes for all mix buffers in this destination.
      *
      * @return Span of current mix buffer volumes.
      */
-    std::span<f32> GetMixVolume();
+    std::span<float> GetMixVolume();
 
     /**
      * Get the previous mix volume of a given index in this destination.
@@ -134,14 +134,14 @@ public:
      * @param index - Mix buffer index to get the volume for.
      * @return Previous volume of the specified mix.
      */
-    f32 GetMixVolumePrev(u32 index) const;
+    float GetMixVolumePrev(uint32_t index) const;
 
     /**
      * Get the previous mix volumes for all mix buffers.
      *
      * @return Span of previous mix buffer volumes.
      */
-    std::span<f32> GetMixVolumePrev();
+    std::span<float> GetMixVolumePrev();
 
     /**
      * Update this destination.
@@ -190,13 +190,13 @@ public:
 
 private:
     /// Id of this destination
-    const s32 id;
+    const int32_t id;
     /// Mix id this destination represents
-    s32 destination_id{UnusedMixId};
+    int32_t destination_id{UnusedMixId};
     /// Current mix volumes
-    std::array<f32, MaxMixBuffers> mix_volumes{0.0f};
+    std::array<float, MaxMixBuffers> mix_volumes{0.0f};
     /// Previous mix volumes
-    std::array<f32, MaxMixBuffers> prev_mix_volumes{0.0f};
+    std::array<float, MaxMixBuffers> prev_mix_volumes{0.0f};
     /// Biquad filter parameters (REV15+ or mapped from REV12)
     std::array<BiquadFilterParameter2, MaxBiquadFilters> biquad_filters{};
     /// Next destination in the mix chain

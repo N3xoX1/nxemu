@@ -6,7 +6,7 @@
 #include <memory>
 #include <span>
 #include <vector>
-#include "yuzu_common/common_types.h"
+#include <cstdint>
 #include "yuzu_video_core/vulkan_common/vulkan_device.h"
 #include "yuzu_video_core/vulkan_common/vulkan_wrapper.h"
 
@@ -44,8 +44,8 @@ void ForEachDeviceLocalHostVisibleHeap(const Device& device, F&& f) {
 class MemoryCommit {
 public:
     explicit MemoryCommit() noexcept = default;
-    explicit MemoryCommit(MemoryAllocation* allocation_, VkDeviceMemory memory_, u64 begin_,
-                          u64 end_) noexcept;
+    explicit MemoryCommit(MemoryAllocation* allocation_, VkDeviceMemory memory_, uint64_t begin_,
+                          uint64_t end_) noexcept;
     ~MemoryCommit();
 
     MemoryCommit& operator=(MemoryCommit&&) noexcept;
@@ -56,7 +56,7 @@ public:
 
     /// Returns a host visible memory map.
     /// It will map the backing allocation if it hasn't been mapped before.
-    std::span<u8> Map();
+    std::span<uint8_t> Map();
 
     /// Returns the Vulkan memory handler.
     VkDeviceMemory Memory() const {
@@ -73,9 +73,9 @@ private:
 
     MemoryAllocation* allocation{}; ///< Pointer to the large memory allocation.
     VkDeviceMemory memory{};        ///< Vulkan device memory handler.
-    u64 begin{};                    ///< Beginning offset in bytes to where the commit exists.
-    u64 end{};                      ///< Offset in bytes where the commit ends.
-    std::span<u8> span;             ///< Host visible memory span. Empty if not queried before.
+    uint64_t begin{};                    ///< Beginning offset in bytes to where the commit exists.
+    uint64_t end{};                      ///< Offset in bytes where the commit ends.
+    std::span<uint8_t> span;             ///< Host visible memory span. Empty if not queried before.
 };
 
 /// Memory allocator container.
@@ -125,7 +125,7 @@ private:
                             vk::Buffer& buffer) const;
 
     /// Tries to allocate a chunk of memory.
-    bool TryAllocMemory(VkMemoryPropertyFlags flags, u32 type_mask, u64 size);
+    bool TryAllocMemory(VkMemoryPropertyFlags flags, uint32_t type_mask, uint64_t size);
 
     /// Releases a chunk of memory.
     void ReleaseMemory(MemoryAllocation* alloc);
@@ -135,10 +135,10 @@ private:
                                           VkMemoryPropertyFlags flags);
 
     /// Returns the fastest compatible memory property flags from the wanted flags.
-    VkMemoryPropertyFlags MemoryPropertyFlags(u32 type_mask, VkMemoryPropertyFlags flags) const;
+    VkMemoryPropertyFlags MemoryPropertyFlags(uint32_t type_mask, VkMemoryPropertyFlags flags) const;
 
     /// Returns index to the fastest memory type compatible with the passed requirements.
-    std::optional<u32> FindType(VkMemoryPropertyFlags flags, u32 type_mask) const;
+    std::optional<uint32_t> FindType(VkMemoryPropertyFlags flags, uint32_t type_mask) const;
 
     const Device& device;                                       ///< Device handle.
     VmaAllocator allocator;                                     ///< Vma allocator.
@@ -146,7 +146,7 @@ private:
     std::vector<std::unique_ptr<MemoryAllocation>> allocations; ///< Current allocations.
     VkDeviceSize buffer_image_granularity; // The granularity for adjacent offsets between buffers
                                            // and optimal images
-    u32 valid_memory_types{~0u};
+    uint32_t valid_memory_types{~0u};
 };
 
 } // namespace Vulkan

@@ -10,7 +10,7 @@
 #include <thread>
 #include <queue>
 
-#include "yuzu_common/common_types.h"
+#include <cstdint>
 #include "common/polyfill_thread.h"
 #include "yuzu_video_core/vulkan_common/vulkan_wrapper.h"
 
@@ -19,37 +19,37 @@ namespace Vulkan {
 class Device;
 
 class MasterSemaphore {
-    using Waitable = std::pair<u64, vk::Fence>;
+    using Waitable = std::pair<uint64_t, vk::Fence>;
 
 public:
     explicit MasterSemaphore(const Device& device);
     ~MasterSemaphore();
 
     /// Returns the current logical tick.
-    [[nodiscard]] u64 CurrentTick() const noexcept {
+    [[nodiscard]] uint64_t CurrentTick() const noexcept {
         return current_tick.load(std::memory_order_acquire);
     }
 
     /// Returns the last known GPU tick.
-    [[nodiscard]] u64 KnownGpuTick() const noexcept {
+    [[nodiscard]] uint64_t KnownGpuTick() const noexcept {
         return gpu_tick.load(std::memory_order_acquire);
     }
 
     /// Lock-free atomic views for ResourceLifetimeManager (G1.1 / T10).
-    [[nodiscard]] const std::atomic<u64>* CurrentTickPtr() const noexcept {
+    [[nodiscard]] const std::atomic<uint64_t>* CurrentTickPtr() const noexcept {
         return &current_tick;
     }
-    [[nodiscard]] const std::atomic<u64>* KnownGpuTickPtr() const noexcept {
+    [[nodiscard]] const std::atomic<uint64_t>* KnownGpuTickPtr() const noexcept {
         return &gpu_tick;
     }
 
     /// Returns true when a tick has been hit by the GPU.
-    [[nodiscard]] bool IsFree(u64 tick) const noexcept {
+    [[nodiscard]] bool IsFree(uint64_t tick) const noexcept {
         return KnownGpuTick() >= tick;
     }
 
     /// Advance to the logical tick and return the old one
-    [[nodiscard]] u64 NextTick() noexcept {
+    [[nodiscard]] uint64_t NextTick() noexcept {
         return current_tick.fetch_add(1, std::memory_order_release);
     }
 
@@ -57,26 +57,26 @@ public:
     void Refresh();
 
     /// Waits for a tick to be hit on the GPU
-    void Wait(u64 tick);
+    void Wait(uint64_t tick);
 
     /// Reports a device loss and considers all the work finished, since none of it will finish.
     void MarkDeviceLost();
 
     /// Submits the device graphics queue, updating the tick as necessary
     VkResult SubmitQueue(vk::CommandBuffer& cmdbuf, VkCommandBuffer upload_cmdbuf,
-                         VkSemaphore signal_semaphore, VkSemaphore wait_semaphore, u64 host_tick);
+                         VkSemaphore signal_semaphore, VkSemaphore wait_semaphore, uint64_t host_tick);
 
 private:
     VkResult SubmitQueueTimeline(vk::CommandBuffer& cmdbuf, VkCommandBuffer upload_cmdbuf,
                                  VkSemaphore signal_semaphore, VkSemaphore wait_semaphore,
-                                 u64 host_tick);
+                                 uint64_t host_tick);
     /// Submits a batch. When it runs out of memory, submits it again without its commands so
     /// its tick, fence and semaphores are still signaled in queue order.
-    VkResult SubmitOrSignal(const VkSubmitInfo& submit_info, VkFence fence, u64 host_tick);
+    VkResult SubmitOrSignal(const VkSubmitInfo& submit_info, VkFence fence, uint64_t host_tick);
 
     VkResult SubmitQueueFence(vk::CommandBuffer& cmdbuf, VkCommandBuffer upload_cmdbuf,
                               VkSemaphore signal_semaphore, VkSemaphore wait_semaphore,
-                              u64 host_tick);
+                              uint64_t host_tick);
 
     void WaitThread(std::stop_token token);
 
@@ -85,8 +85,8 @@ private:
 private:
     const Device& device;             ///< Device.
     vk::Semaphore semaphore;          ///< Timeline semaphore.
-    std::atomic<u64> gpu_tick{0};     ///< Current known GPU tick.
-    std::atomic<u64> current_tick{1}; ///< Current logical tick.
+    std::atomic<uint64_t> gpu_tick{0};     ///< Current known GPU tick.
+    std::atomic<uint64_t> current_tick{1}; ///< Current logical tick.
     std::mutex wait_mutex;
     std::mutex free_mutex;
     std::condition_variable free_cv;

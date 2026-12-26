@@ -122,7 +122,7 @@ Module::~Module() {
 }
 
 std::optional<Devices::SyncpointWaitParams> Module::GetSyncpointWait(
-    DeviceFD fd, Ioctl command, std::span<const u8> input) const {
+    DeviceFD fd, Ioctl command, std::span<const uint8_t> input) const {
     const auto it = open_files.find(fd);
     return it == open_files.end() ? std::nullopt : it->second->GetSyncpointWait(command, input);
 }
@@ -157,8 +157,8 @@ DeviceFD Module::Open(const std::string& device_name, NvCore::SessionId session_
     return fd;
 }
 
-NvResult Module::Ioctl1(DeviceFD fd, Ioctl command, std::span<const u8> input,
-                        std::span<u8> output) {
+NvResult Module::Ioctl1(DeviceFD fd, Ioctl command, std::span<const uint8_t> input,
+                        std::span<uint8_t> output) {
     if (fd < 0) {
         LOG_ERROR(Service_NVDRV, "Invalid DeviceFD={}!", fd);
         return NvResult::InvalidState;
@@ -174,8 +174,8 @@ NvResult Module::Ioctl1(DeviceFD fd, Ioctl command, std::span<const u8> input,
     return itr->second->Ioctl1(fd, command, input, output);
 }
 
-NvResult Module::Ioctl2(DeviceFD fd, Ioctl command, std::span<const u8> input,
-                        std::span<const u8> inline_input, std::span<u8> output) {
+NvResult Module::Ioctl2(DeviceFD fd, Ioctl command, std::span<const uint8_t> input,
+                        std::span<const uint8_t> inline_input, std::span<uint8_t> output) {
     if (fd < 0) {
         LOG_ERROR(Service_NVDRV, "Invalid DeviceFD={}!", fd);
         return NvResult::InvalidState;
@@ -191,8 +191,8 @@ NvResult Module::Ioctl2(DeviceFD fd, Ioctl command, std::span<const u8> input,
     return itr->second->Ioctl2(fd, command, input, inline_input, output);
 }
 
-NvResult Module::Ioctl3(DeviceFD fd, Ioctl command, std::span<const u8> input, std::span<u8> output,
-                        std::span<u8> inline_output) {
+NvResult Module::Ioctl3(DeviceFD fd, Ioctl command, std::span<const uint8_t> input, std::span<uint8_t> output,
+                        std::span<uint8_t> inline_output) {
     if (fd < 0) {
         LOG_ERROR(Service_NVDRV, "Invalid DeviceFD={}!", fd);
         return NvResult::InvalidState;
@@ -208,7 +208,7 @@ NvResult Module::Ioctl3(DeviceFD fd, Ioctl command, std::span<const u8> input, s
     return itr->second->Ioctl3(fd, command, input, output, inline_output);
 }
 
-void Module::RetainNvMapPinUntilShutdown(u32 handle, std::shared_ptr<void> pin) {
+void Module::RetainNvMapPinUntilShutdown(uint32_t handle, std::shared_ptr<void> pin) {
     // One pin protects the whole nvmap backing, even across several closed address spaces.
     retained_nvmap_pins.try_emplace(handle, std::move(pin));
 }
@@ -235,7 +235,7 @@ NvResult Module::Close(DeviceFD fd) {
     return NvResult::Success;
 }
 
-NvResult Module::QueryEvent(DeviceFD fd, u32 event_id, Kernel::KEvent*& event) {
+NvResult Module::QueryEvent(DeviceFD fd, uint32_t event_id, Kernel::KEvent*& event) {
     if (fd < 0) {
         LOG_ERROR(Service_NVDRV, "Invalid DeviceFD={}!", fd);
         return NvResult::InvalidState;

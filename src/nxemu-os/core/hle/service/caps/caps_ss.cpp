@@ -44,9 +44,9 @@ Result IScreenShotService::SaveScreenShotEx0(
 }
 
 Result IScreenShotService::SaveEditedScreenShotEx1(
-    Out<ApplicationAlbumEntry> out_entry, const ScreenShotAttribute& attribute, u64 width,
-    u64 height, u64 thumbnail_width, u64 thumbnail_height, const AlbumFileId& file_id,
-    const InLargeData<std::array<u8, 0x400>, BufferAttr_HipcMapAlias> application_data_buffer,
+    Out<ApplicationAlbumEntry> out_entry, const ScreenShotAttribute& attribute, uint64_t width,
+    uint64_t height, uint64_t thumbnail_width, uint64_t thumbnail_height, const AlbumFileId& file_id,
+    const InLargeData<std::array<uint8_t, 0x400>, BufferAttr_HipcMapAlias> application_data_buffer,
     const InBuffer<BufferAttr_HipcMapTransferAllowsNonSecure | BufferAttr_HipcMapAlias>
         image_data_buffer,
     const InBuffer<BufferAttr_HipcMapTransferAllowsNonSecure | BufferAttr_HipcMapAlias>

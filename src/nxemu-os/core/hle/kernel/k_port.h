@@ -5,7 +5,7 @@
 
 #include <string>
 
-#include "yuzu_common/common_types.h"
+#include <cstdint>
 #include "core/hle/kernel/k_client_port.h"
 #include "core/hle/kernel/k_server_port.h"
 #include "core/hle/kernel/slab_helpers.h"
@@ -25,7 +25,7 @@ public:
 
     static void PostDestroy(uintptr_t arg) {}
 
-    void Initialize(s32 max_sessions, bool is_light, uintptr_t name);
+    void Initialize(int32_t max_sessions, bool is_light, uintptr_t name);
     void OnClientClosed();
     void OnServerClosed();
 
@@ -55,7 +55,7 @@ public:
     }
 
 private:
-    enum class State : u8 {
+    enum class State : uint8_t {
         Invalid = 0,
         Normal = 1,
         ClientClosed = 2,

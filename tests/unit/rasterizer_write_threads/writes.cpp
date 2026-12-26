@@ -24,14 +24,13 @@
 
 #include "nxemu-module-spec/operating_system.h"
 #include "nxemu-module-spec/video.h"
-#include "yuzu_common/common_types.h"
 #include "yuzu_common/hardware_properties.h"
 
 #include "nxemu-os/core/gpu_dirty_memory_manager.h"
 
 namespace {
-constexpr u64 PAGE_SIZE = 0x1000;
-constexpr u64 PAGES = 16;
+constexpr uint64_t PAGE_SIZE = 0x1000;
+constexpr uint64_t PAGES = 16;
 
 // Like KernelCore: guest cores are 0-3, and every other host thread has the same ID
 constexpr size_t OTHER_HOST_THREAD = UINT8_MAX;
@@ -66,11 +65,11 @@ private:
 // Like VideoManager: a write waits first, then asks the caches about its page unless it is the
 // last page the writer reported
 struct FakeVideo {
-    const u8* base{};
-    u32 cache_queries{};
+    const uint8_t* base{};
+    uint32_t cache_queries{};
 
-    u64 Address(const uint8_t* pointer) const {
-        return static_cast<u64>(pointer - base);
+    uint64_t Address(const uint8_t* pointer) const {
+        return static_cast<uint64_t>(pointer - base);
     }
 
     static void WaitForGpu() {
@@ -83,7 +82,7 @@ struct FakeVideo {
                                RasterizerDirtyCollect collect, void* user_data,
                                [[maybe_unused]] bool wait_protected_downloads = true) {
         WaitForGpu();
-        const u64 address = Address(pointer);
+        const uint64_t address = Address(pointer);
         if (*last_page != address / PAGE_SIZE) {
             ++cache_queries;
             *last_page = address / PAGE_SIZE;
@@ -121,11 +120,11 @@ struct FakeSystem {
 
 struct Impl {
     FakeSystem& system;
-    u8* memory;
-    const u64 rasterizer_readback_generation;
+    uint8_t* memory;
+    const uint64_t rasterizer_readback_generation;
 
     template <typename OnUnmapped, typename OnRasterizer>
-    u8* GetPointerImpl(u64 vaddr, OnUnmapped&&, OnRasterizer&&) {
+    uint8_t* GetPointerImpl(uint64_t vaddr, OnUnmapped&&, OnRasterizer&&) {
         return memory + vaddr;
     }
 
@@ -138,8 +137,8 @@ struct Impl {
 using WriteReport = Impl::WriteReport;
 
 struct Invalidation {
-    u64 address;
-    u64 size;
+    uint64_t address;
+    uint64_t size;
     bool coarse;
 
     bool operator==(const Invalidation&) const = default;
@@ -158,7 +157,7 @@ struct Recorder : ICacheInvalidator {
 };
 
 struct Fixture {
-    explicit Fixture(u64 generation = 1) : impl{system, memory.data(), generation} {
+    explicit Fixture(uint64_t generation = 1) : impl{system, memory.data(), generation} {
         system.video.base = memory.data();
         impl.gpu_dirty_managers = managers;
     }
@@ -169,7 +168,7 @@ struct Fixture {
         return recorder.invalidations;
     }
 
-    std::vector<u8> memory = std::vector<u8>(PAGES * PAGE_SIZE);
+    std::vector<uint8_t> memory = std::vector<uint8_t>(PAGES * PAGE_SIZE);
     FakeSystem system;
     std::array<Core::GPUDirtyMemoryManager, Hardware::NUM_CPU_CORES> managers;
     Impl impl;
@@ -184,8 +183,8 @@ void Check(bool ok, const char* what) {
     }
 }
 
-constexpr u64 WRITTEN = 2 * PAGE_SIZE + 0x40;
-constexpr u64 HARVESTED = 5 * PAGE_SIZE;
+constexpr uint64_t WRITTEN = 2 * PAGE_SIZE + 0x40;
+constexpr uint64_t HARVESTED = 5 * PAGE_SIZE;
 
 // Host thread `writer` reports a CPU write that waits in the video module until the GPU thread
 // reported a page it harvested, as RasterizerVulkan::RequestInPlaceSubmit waits for the GPU
@@ -242,8 +241,8 @@ void HarvestDuringWrites() {
 }
 
 // The cache queries of one write, from a new host thread with the given ID
-u32 CacheQueries(Fixture& f, size_t host_thread, u64 address) {
-    const u32 before = f.system.video.cache_queries;
+uint32_t CacheQueries(Fixture& f, size_t host_thread, uint64_t address) {
+    const uint32_t before = f.system.video.cache_queries;
     std::thread([&] {
         host_thread_id = host_thread;
         f.impl.HandleRasterizerWrite(address, 4);

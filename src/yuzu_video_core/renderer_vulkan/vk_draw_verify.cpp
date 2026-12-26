@@ -8,7 +8,7 @@
 #include <cstring>
 #include <limits>
 
-#include "yuzu_common/common_types.h"
+#include <cstdint>
 #include "yuzu_video_core/engines/draw_manager.h"
 #include "yuzu_video_core/engines/maxwell_3d.h"
 #include "yuzu_video_core/ir/draw_blocks.h"
@@ -40,7 +40,7 @@ VkViewport RegisterViewport(const Device& device, const Maxwell& regs, size_t in
     float height = ScaleViewportValue(src.scale_y * 2.0f, scale);
     if (IsLowerLeft(regs)) {
         FlipLowerLeftViewportY(
-            y, height, ScaleViewportValue(static_cast<f32>(regs.surface_clip.height.Value()), scale));
+            y, height, ScaleViewportValue(static_cast<float>(regs.surface_clip.height.Value()), scale));
     }
     const float reduce_z = regs.depth_mode == Maxwell::DepthMode::MinusOneToOne ? 1.0f : 0.0f;
     return MakeHostViewport(device, ScaleViewportValue(src.translate_x - src.scale_x, scale), y,
@@ -50,15 +50,15 @@ VkViewport RegisterViewport(const Device& device, const Maxwell& regs, size_t in
                             src.swizzle.y == Maxwell::ViewportSwizzle::NegativeY);
 }
 
-VkRect2D RegisterScissor(const Maxwell& regs, size_t index, u32 up_scale, u32 down_shift) {
+VkRect2D RegisterScissor(const Maxwell& regs, size_t index, uint32_t up_scale, uint32_t down_shift) {
     const Maxwell::ScissorTest& src = regs.scissor_test[index];
     if (src.enable == 0) {
         return VkRect2D{.offset = {0, 0},
-                        .extent = {static_cast<u32>(std::numeric_limits<s32>::max()),
-                                   static_cast<u32>(std::numeric_limits<s32>::max())}};
+                        .extent = {static_cast<uint32_t>(std::numeric_limits<int32_t>::max()),
+                                   static_cast<uint32_t>(std::numeric_limits<int32_t>::max())}};
     }
-    s32 min_y = src.min_y;
-    s32 max_y = src.max_y;
+    int32_t min_y = src.min_y;
+    int32_t max_y = src.max_y;
     if (IsLowerLeft(regs)) {
         FlipLowerLeftScissorY(min_y, max_y, regs.surface_clip.height);
     }
@@ -99,8 +99,8 @@ void VerifyViewports(const Device& device, const Maxwell& regs, const ViewportLi
     }
 }
 
-void VerifyScissors(const Maxwell& regs, const ScissorList& scissors, u32 up_scale,
-                    u32 down_shift) {
+void VerifyScissors(const Maxwell& regs, const ScissorList& scissors, uint32_t up_scale,
+                    uint32_t down_shift) {
     ScissorList list;
     if (!regs.viewport_scale_offset_enabled) {
         list.fill(SurfaceClipScissor(regs.surface_clip.x, regs.surface_clip.y,
@@ -171,7 +171,7 @@ void VerifyDraw(const Tegra::Engines::Maxwell3D& maxwell3d, const IR::DrawBlocks
     const std::array stencil_values{depth_stencil.front.reference, depth_stencil.front.write_mask,
                                     depth_stencil.front.compare_mask, depth_stencil.back.reference,
                                     depth_stencil.back.write_mask, depth_stencil.back.compare_mask};
-    const std::array<u32, 6> stencil_registers{
+    const std::array<uint32_t, 6> stencil_registers{
         regs.stencil_front_ref,
         regs.stencil_front_mask,
         regs.stencil_front_func_mask,

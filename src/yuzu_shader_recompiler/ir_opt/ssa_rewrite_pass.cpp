@@ -33,7 +33,7 @@
 namespace Shader::Optimization {
 namespace {
 
-enum class Status : u8 {
+enum class Status : uint8_t {
     Start,
     SetValue,
     PreparePhiArgument,
@@ -66,10 +66,10 @@ struct ReadState {
 //   num_regs + 10                   : OverflowFlag
 //   [num_regs + 11 .. num_slots-1)  : GotoVariables, in increasing id
 //   num_slots - 1                   : IndirectBranchVariable
-constexpr u32 kDenseNonRegSlots = static_cast<u32>(IR::NUM_USER_PREDS) + 4u;
+constexpr uint32_t kDenseNonRegSlots = static_cast<uint32_t>(IR::NUM_USER_PREDS) + 4u;
 
 struct IncompletePhiEntry {
-    u32 slot;
+    uint32_t slot;
     IR::Inst* phi;
 };
 
@@ -80,15 +80,15 @@ struct SsaWorkspace {
     std::vector<IR::Value> dense_defs;
     /// Definitions of the other variables. A program can have hundreds of goto variables, each
     /// defined in few of its blocks.
-    boost::unordered_flat_map<u64, IR::Value> sparse_defs;
+    boost::unordered_flat_map<uint64_t, IR::Value> sparse_defs;
     /// Set once every reachable predecessor is visited: its definitions are final
-    std::vector<u8> sealed;
+    std::vector<uint8_t> sealed;
     /// Reachable predecessors left to visit
-    std::vector<u32> unvisited_predecessors;
+    std::vector<uint32_t> unvisited_predecessors;
     std::vector<boost::container::small_vector<IncompletePhiEntry, 4>> incomplete_phis;
     std::vector<ReadState> read_stack;
     std::vector<std::pair<IR::Block*, IR::Value>> pending_operands;
-    boost::container::small_vector<u32, 8> goto_ids;
+    boost::container::small_vector<uint32_t, 8> goto_ids;
 
     void TrimOversized() {
         constexpr size_t kMaxRetainedDefs = 65536; // 1 MiB
@@ -98,14 +98,14 @@ struct SsaWorkspace {
             std::vector<IR::Value>{}.swap(dense_defs);
         }
         if (sparse_defs.bucket_count() > kMaxRetainedSparseDefs) {
-            boost::unordered_flat_map<u64, IR::Value>{}.swap(sparse_defs);
+            boost::unordered_flat_map<uint64_t, IR::Value>{}.swap(sparse_defs);
         } else {
             sparse_defs.clear();
         }
         if (indexed_blocks.capacity() > kMaxRetainedBlocks) {
             std::vector<IR::Block*>{}.swap(indexed_blocks);
-            std::vector<u8>{}.swap(sealed);
-            std::vector<u32>{}.swap(unvisited_predecessors);
+            std::vector<uint8_t>{}.swap(sealed);
+            std::vector<uint32_t>{}.swap(unvisited_predecessors);
             std::vector<boost::container::small_vector<IncompletePhiEntry, 4>>{}.swap(
                 incomplete_phis);
         } else {
@@ -133,7 +133,7 @@ struct SsaWorkspace {
 
 class Pass {
 public:
-    Pass(SsaWorkspace& ws_, u32 num_blocks_, u32 num_regs_, u32 num_gotos_)
+    Pass(SsaWorkspace& ws_, uint32_t num_blocks_, uint32_t num_regs_, uint32_t num_gotos_)
         : ws{ws_}, num_blocks{num_blocks_}, num_regs{num_regs_},
           num_dense_slots{num_regs_ + kDenseNonRegSlots},
           num_slots{num_regs_ + kDenseNonRegSlots + num_gotos_ + 1u} {
@@ -153,45 +153,45 @@ public:
         }
     }
 
-    [[nodiscard]] u32 RegSlot(IR::Reg reg) const noexcept {
-        return static_cast<u32>(IR::RegIndex(reg));
+    [[nodiscard]] uint32_t RegSlot(IR::Reg reg) const noexcept {
+        return static_cast<uint32_t>(IR::RegIndex(reg));
     }
-    [[nodiscard]] u32 PredSlot(IR::Pred pred) const noexcept {
-        return num_regs + static_cast<u32>(IR::PredIndex(pred));
+    [[nodiscard]] uint32_t PredSlot(IR::Pred pred) const noexcept {
+        return num_regs + static_cast<uint32_t>(IR::PredIndex(pred));
     }
-    [[nodiscard]] u32 ZeroFlagSlot() const noexcept {
-        return num_regs + static_cast<u32>(IR::NUM_USER_PREDS) + 0u;
+    [[nodiscard]] uint32_t ZeroFlagSlot() const noexcept {
+        return num_regs + static_cast<uint32_t>(IR::NUM_USER_PREDS) + 0u;
     }
-    [[nodiscard]] u32 SignFlagSlot() const noexcept {
-        return num_regs + static_cast<u32>(IR::NUM_USER_PREDS) + 1u;
+    [[nodiscard]] uint32_t SignFlagSlot() const noexcept {
+        return num_regs + static_cast<uint32_t>(IR::NUM_USER_PREDS) + 1u;
     }
-    [[nodiscard]] u32 CarryFlagSlot() const noexcept {
-        return num_regs + static_cast<u32>(IR::NUM_USER_PREDS) + 2u;
+    [[nodiscard]] uint32_t CarryFlagSlot() const noexcept {
+        return num_regs + static_cast<uint32_t>(IR::NUM_USER_PREDS) + 2u;
     }
-    [[nodiscard]] u32 OverflowFlagSlot() const noexcept {
-        return num_regs + static_cast<u32>(IR::NUM_USER_PREDS) + 3u;
+    [[nodiscard]] uint32_t OverflowFlagSlot() const noexcept {
+        return num_regs + static_cast<uint32_t>(IR::NUM_USER_PREDS) + 3u;
     }
-    [[nodiscard]] u32 IndirectBranchSlot() const noexcept {
+    [[nodiscard]] uint32_t IndirectBranchSlot() const noexcept {
         return num_slots - 1u;
     }
-    [[nodiscard]] u32 GotoSlot(u32 goto_id) const noexcept {
-        const boost::container::small_vector<u32, 8>::const_iterator it{
+    [[nodiscard]] uint32_t GotoSlot(uint32_t goto_id) const noexcept {
+        const boost::container::small_vector<uint32_t, 8>::const_iterator it{
             std::lower_bound(ws.goto_ids.begin(), ws.goto_ids.end(), goto_id)};
-        return num_dense_slots + static_cast<u32>(it - ws.goto_ids.begin());
+        return num_dense_slots + static_cast<uint32_t>(it - ws.goto_ids.begin());
     }
 
-    [[nodiscard]] IR::Opcode UndefOpcodeForSlot(u32 slot) const noexcept {
+    [[nodiscard]] IR::Opcode UndefOpcodeForSlot(uint32_t slot) const noexcept {
         if (slot < num_regs || slot == IndirectBranchSlot()) {
             return IR::Opcode::UndefU32;
         }
         return IR::Opcode::UndefU1;
     }
 
-    [[nodiscard]] static u64 SparseKey(u32 slot, const IR::Block* block) noexcept {
-        return (u64{block->DenseIndex()} << 32) | slot;
+    [[nodiscard]] static uint64_t SparseKey(uint32_t slot, const IR::Block* block) noexcept {
+        return (uint64_t{block->DenseIndex()} << 32) | slot;
     }
 
-    void WriteSlot(u32 slot, IR::Block* block, const IR::Value& value) {
+    void WriteSlot(uint32_t slot, IR::Block* block, const IR::Value& value) {
         if (slot < num_dense_slots) {
             ws.dense_defs[static_cast<size_t>(block->DenseIndex()) * num_dense_slots + slot] = value;
         } else {
@@ -199,16 +199,16 @@ public:
         }
     }
 
-    [[nodiscard]] IR::Value DefSlot(u32 slot, const IR::Block* block) const noexcept {
+    [[nodiscard]] IR::Value DefSlot(uint32_t slot, const IR::Block* block) const noexcept {
         if (slot < num_dense_slots) {
             return ws.dense_defs[static_cast<size_t>(block->DenseIndex()) * num_dense_slots + slot];
         }
-        const boost::unordered_flat_map<u64, IR::Value>::const_iterator it{
+        const boost::unordered_flat_map<uint64_t, IR::Value>::const_iterator it{
             ws.sparse_defs.find(SparseKey(slot, block))};
         return it != ws.sparse_defs.end() ? it->second : IR::Value{};
     }
 
-    IR::Value ReadSlot(u32 slot, IR::Block* root_block) {
+    IR::Value ReadSlot(uint32_t slot, IR::Block* root_block) {
         std::vector<ReadState>& stack{ws.read_stack};
         stack.clear();
         stack.emplace_back(nullptr);
@@ -305,9 +305,9 @@ public:
 
     /// Counts the predecessors each reachable block waits for. They are the first num_reachable
     /// blocks: the others are never visited, so nothing waits for them.
-    void PrepareSealing(u32 num_reachable) {
+    void PrepareSealing(uint32_t num_reachable) {
         ws.unvisited_predecessors.assign(num_reachable, 0);
-        for (u32 index = 0; index < num_reachable; ++index) {
+        for (uint32_t index = 0; index < num_reachable; ++index) {
             for (const IR::Block* const pred : ws.indexed_blocks[index]->ImmPredecessors()) {
                 ws.unvisited_predecessors[index] += pred->DenseIndex() < num_reachable ? 1u : 0u;
             }
@@ -328,7 +328,7 @@ public:
 
 private:
     void SealBlock(IR::Block* block) {
-        const u32 bidx{block->DenseIndex()};
+        const uint32_t bidx{block->DenseIndex()};
         boost::container::small_vector<IncompletePhiEntry, 4>& list{ws.incomplete_phis[bidx]};
         if (!list.empty()) {
             std::sort(list.begin(), list.end(),
@@ -385,7 +385,7 @@ private:
         return same;
     }
 
-    IR::Value AddPhiOperands(u32 slot, IR::Inst& phi, IR::Block* block) {
+    IR::Value AddPhiOperands(uint32_t slot, IR::Inst& phi, IR::Block* block) {
         for (IR::Block* const imm_pred : block->ImmPredecessors()) {
             phi.AddPhiOperand(imm_pred, ReadSlot(slot, imm_pred));
         }
@@ -420,10 +420,10 @@ private:
     }
 
     SsaWorkspace& ws;
-    u32 num_blocks{};
-    u32 num_regs{};
-    u32 num_dense_slots{};
-    u32 num_slots{};
+    uint32_t num_blocks{};
+    uint32_t num_regs{};
+    uint32_t num_dense_slots{};
+    uint32_t num_slots{};
     IR::Inst pending_phi_inst{IR::Opcode::Void, 0};
     const IR::Value pending_phi{&pending_phi_inst};
 };
@@ -535,21 +535,21 @@ void SsaRewritePass(IR::Program& program) {
     ws.goto_ids.clear();
 
     const auto register_block = [&](IR::Block* block) {
-        const u32 idx{block->DenseIndex()};
+        const uint32_t idx{block->DenseIndex()};
         if (idx < ws.indexed_blocks.size() && ws.indexed_blocks[idx] == block) {
             return;
         }
-        block->SetDenseIndex(static_cast<u32>(ws.indexed_blocks.size()));
+        block->SetDenseIndex(static_cast<uint32_t>(ws.indexed_blocks.size()));
         ws.indexed_blocks.push_back(block);
     };
 
-    u32 max_reg{0};
+    uint32_t max_reg{0};
     const IR::BlockList::reverse_iterator rbegin{program.post_order_blocks.rbegin()};
     const IR::BlockList::reverse_iterator rend{program.post_order_blocks.rend()};
     for (IR::BlockList::reverse_iterator it = rbegin; it != rend; ++it) {
         register_block(*it);
     }
-    const u32 num_reachable{static_cast<u32>(ws.indexed_blocks.size())};
+    const uint32_t num_reachable{static_cast<uint32_t>(ws.indexed_blocks.size())};
     for (IR::BlockList::reverse_iterator it = rbegin; it != rend; ++it) {
         IR::Block* const block{*it};
         for (IR::Block* const pred : block->ImmPredecessors()) {
@@ -560,7 +560,7 @@ void SsaRewritePass(IR::Program& program) {
             case IR::Opcode::SetRegister:
             case IR::Opcode::GetRegister:
                 if (const IR::Reg reg{inst.Arg(0).Reg()}; reg != IR::Reg::RZ) {
-                    max_reg = std::max(max_reg, static_cast<u32>(IR::RegIndex(reg)) + 1u);
+                    max_reg = std::max(max_reg, static_cast<uint32_t>(IR::RegIndex(reg)) + 1u);
                 }
                 break;
             case IR::Opcode::SetGotoVariable:
@@ -577,8 +577,8 @@ void SsaRewritePass(IR::Program& program) {
     std::sort(ws.goto_ids.begin(), ws.goto_ids.end());
     ws.goto_ids.erase(std::unique(ws.goto_ids.begin(), ws.goto_ids.end()), ws.goto_ids.end());
 
-    Pass pass{ws, static_cast<u32>(ws.indexed_blocks.size()), max_reg,
-              static_cast<u32>(ws.goto_ids.size())};
+    Pass pass{ws, static_cast<uint32_t>(ws.indexed_blocks.size()), max_reg,
+              static_cast<uint32_t>(ws.goto_ids.size())};
     pass.PrepareSealing(num_reachable);
     for (IR::BlockList::reverse_iterator block = rbegin; block != rend; ++block) {
         VisitBlock(pass, *block);

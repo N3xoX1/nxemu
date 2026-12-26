@@ -10,7 +10,7 @@
 #include <memory>
 #include <utility>
 
-#include "yuzu_common/common_types.h"
+#include <cstdint>
 #include "core/hle/service/nvnflinger/binder.h"
 #include "core/hle/service/nvnflinger/buffer_queue_defs.h"
 #include "core/hle/service/nvnflinger/status.h"
@@ -28,20 +28,20 @@ public:
 
     Status AcquireBuffer(BufferItem* out_buffer, std::chrono::nanoseconds expected_present);
     std::pair<bool, bool> GetBufferQueueHints() const;
-    Status ReleaseBufferIfNeeded(s32 slot, u64 frame_number, const Fence& release_fence,
+    Status ReleaseBufferIfNeeded(int32_t slot, uint64_t frame_number, const Fence& release_fence,
                                 bool& has_pending_buffer);
-    Status ReleaseBuffer(s32 slot, u64 frame_number, const Fence& release_fence);
+    Status ReleaseBuffer(int32_t slot, uint64_t frame_number, const Fence& release_fence);
     Status Connect(std::shared_ptr<IConsumerListener> consumer_listener, bool controlled_by_app);
     Status Disconnect();
-    Status GetReleasedBuffers(u64* out_slot_mask);
+    Status GetReleasedBuffers(uint64_t* out_slot_mask);
 
-    void Transact(u32 code, std::span<const u8> parcel_data, std::span<u8> parcel_reply,
-                  u32 flags) override;
+    void Transact(uint32_t code, std::span<const uint8_t> parcel_data, std::span<uint8_t> parcel_reply,
+                  uint32_t flags) override;
 
-    Kernel::KReadableEvent* GetNativeHandle(u32 type_id) override;
+    Kernel::KReadableEvent* GetNativeHandle(uint32_t type_id) override;
 
 private:
-    Status ReleaseBufferImpl(s32 slot, u64 frame_number, const Fence& release_fence,
+    Status ReleaseBufferImpl(int32_t slot, uint64_t frame_number, const Fence& release_fence,
                              bool* has_pending_buffer);
 
     std::shared_ptr<BufferQueueCore> core;

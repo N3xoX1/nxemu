@@ -3,7 +3,7 @@
 
 #pragma once
 
-#include "yuzu_common/common_types.h"
+#include <cstdint>
 #include "core/hle/result.h"
 #include "hid_core/hid_types.h"
 
@@ -28,14 +28,14 @@ public:
     Result IncrementRefCounter();
     Result DecrementRefCounter();
 
-    u64 IsFirmwareUpdateAvailable();
+    uint64_t IsFirmwareUpdateAvailable();
 
     Result UpdateSixAxisState();
-    Result UpdateSixAxisState(u64 aruid);
-    Result UpdateSixAxisState2(u64 aruid);
+    Result UpdateSixAxisState(uint64_t aruid);
+    Result UpdateSixAxisState2(uint64_t aruid);
 
 private:
-    void UpdateSixaxisInternalState(NpadSharedMemoryEntry& npad_entry, u64 aruid,
+    void UpdateSixaxisInternalState(NpadSharedMemoryEntry& npad_entry, uint64_t aruid,
                                     bool is_sensor_enabled);
     void UpdateSixaxisFullkeyLifo(Core::HID::NpadStyleTag style_tag,
                                   NpadSixAxisSensorLifo& sensor_lifo, bool is_sensor_enabled);
@@ -55,7 +55,7 @@ private:
     NpadAbstractPropertiesHandler* properties_handler{nullptr};
     SixAxisResource* six_axis_resource{nullptr};
 
-    s32 ref_counter{};
+    int32_t ref_counter{};
 };
 
 } // namespace Service::HID

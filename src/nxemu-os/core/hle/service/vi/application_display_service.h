@@ -42,41 +42,41 @@ public:
         Out<SharedPointer<IManagerDisplayService>> out_manager_display_service);
     Result GetIndirectDisplayTransactionService(
         Out<SharedPointer<Nvnflinger::IHOSBinderDriver>> out_indirect_display_transaction_service);
-    Result OpenDisplay(Out<u64> out_display_id, DisplayName display_name);
-    Result OpenDefaultDisplay(Out<u64> out_display_id);
-    Result CloseDisplay(u64 display_id);
-    Result SetDisplayEnabled(u32 state, u64 display_id);
-    Result GetDisplayResolution(Out<s64> out_width, Out<s64> out_height, u64 display_id);
-    Result SetLayerScalingMode(NintendoScaleMode scale_mode, u64 layer_id);
-    Result ListDisplays(Out<u64> out_count,
+    Result OpenDisplay(Out<uint64_t> out_display_id, DisplayName display_name);
+    Result OpenDefaultDisplay(Out<uint64_t> out_display_id);
+    Result CloseDisplay(uint64_t display_id);
+    Result SetDisplayEnabled(uint32_t state, uint64_t display_id);
+    Result GetDisplayResolution(Out<int64_t> out_width, Out<int64_t> out_height, uint64_t display_id);
+    Result SetLayerScalingMode(NintendoScaleMode scale_mode, uint64_t layer_id);
+    Result ListDisplays(Out<uint64_t> out_count,
                         OutArray<DisplayInfo, BufferAttr_HipcMapAlias> out_displays);
-    Result OpenLayer(Out<u64> out_size, OutBuffer<BufferAttr_HipcMapAlias> out_native_window,
-                     DisplayName display_name, u64 layer_id, ClientAppletResourceUserId aruid);
-    Result CloseLayer(u64 layer_id);
-    Result CreateStrayLayer(Out<u64> out_layer_id, Out<u64> out_size,
-                            OutBuffer<BufferAttr_HipcMapAlias> out_native_window, u32 flags,
-                            u64 display_id);
-    Result DestroyStrayLayer(u64 layer_id);
+    Result OpenLayer(Out<uint64_t> out_size, OutBuffer<BufferAttr_HipcMapAlias> out_native_window,
+                     DisplayName display_name, uint64_t layer_id, ClientAppletResourceUserId aruid);
+    Result CloseLayer(uint64_t layer_id);
+    Result CreateStrayLayer(Out<uint64_t> out_layer_id, Out<uint64_t> out_size,
+                            OutBuffer<BufferAttr_HipcMapAlias> out_native_window, uint32_t flags,
+                            uint64_t display_id);
+    Result DestroyStrayLayer(uint64_t layer_id);
     Result GetDisplayVsyncEvent(OutCopyHandle<Kernel::KReadableEvent> out_vsync_event,
-                                u64 display_id);
+                                uint64_t display_id);
     Result ConvertScalingMode(Out<ConvertedScaleMode> out_scaling_mode, NintendoScaleMode mode);
-    Result Cmd2103(Out<std::array<u8, 0x18>> out_unknown);
+    Result Cmd2103(Out<std::array<uint8_t, 0x18>> out_unknown);
     Result GetIndirectLayerImageMap(
-        Out<u64> out_size, Out<u64> out_stride,
+        Out<uint64_t> out_size, Out<uint64_t> out_stride,
         OutBuffer<BufferAttr_HipcMapTransferAllowsNonSecure | BufferAttr_HipcMapAlias> out_buffer,
-        s64 width, s64 height, u64 indirect_layer_consumer_handle,
+        int64_t width, int64_t height, uint64_t indirect_layer_consumer_handle,
         ClientAppletResourceUserId aruid);
-    Result GetIndirectLayerImageRequiredMemoryInfo(Out<s64> out_size, Out<s64> out_alignment,
-                                                   s64 width, s64 height);
+    Result GetIndirectLayerImageRequiredMemoryInfo(Out<int64_t> out_size, Out<int64_t> out_alignment,
+                                                   int64_t width, int64_t height);
 
 private:
     const std::shared_ptr<Container> m_container;
 
     KernelHelpers::ServiceContext m_context;
     std::mutex m_lock{};
-    std::set<u64> m_open_layer_ids{};
-    std::set<u64> m_stray_layer_ids{};
-    std::map<u64, Event> m_display_vsync_events{};
+    std::set<uint64_t> m_open_layer_ids{};
+    std::set<uint64_t> m_stray_layer_ids{};
+    std::map<uint64_t, Event> m_display_vsync_events{};
     bool m_vsync_event_fetched{false};
 };
 

@@ -71,7 +71,7 @@ public:
     }
 
 private:
-    enum class State : u8 {
+    enum class State : uint8_t {
         Invalid = 0,
         Normal = 1,
         ClientClosed = 2,
@@ -79,7 +79,7 @@ private:
     };
 
     void SetState(State state) {
-        m_atomic_state = static_cast<u8>(state);
+        m_atomic_state = static_cast<uint8_t>(state);
     }
 
     State GetState() const {
@@ -91,7 +91,7 @@ private:
     KClientPort* m_port{};
     uintptr_t m_name{};
     KProcess* m_process{};
-    std::atomic<u8> m_atomic_state{static_cast<u8>(State::Invalid)};
+    std::atomic<uint8_t> m_atomic_state{static_cast<uint8_t>(State::Invalid)};
     bool m_initialized{};
 };
 

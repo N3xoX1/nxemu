@@ -4,17 +4,18 @@
 #pragma once
 
 #include "common/bit_field.h"
-#include "yuzu_common/common_types.h"
+#include <array>
+#include <cstdint>
 
 namespace Service::PSC {
 
-using OverlayNotification = std::array<u64, 0x10>;
+using OverlayNotification = std::array<uint64_t, 0x10>;
 static_assert(sizeof(OverlayNotification) == 0x80, "OverlayNotification has incorrect size");
 
 union MessageFlags {
-    u64 raw;
-    BitField<0, 8, u64> message_type;
-    BitField<8, 8, u64> queue_type;
+    uint64_t raw;
+    BitField<0, 8, uint64_t> message_type;
+    BitField<8, 8, uint64_t> queue_type;
 };
 static_assert(sizeof(MessageFlags) == 0x8, "MessageFlags has incorrect size");
 

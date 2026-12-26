@@ -18,7 +18,7 @@
 
 namespace Vulkan {
 
-constexpr u64 FENCE_RESERVE_SIZE = 8;
+constexpr uint64_t FENCE_RESERVE_SIZE = 8;
 
 MasterSemaphore::MasterSemaphore(const Device& device_) : device(device_) {
     if (!device.HasTimelineSemaphore()) {
@@ -51,7 +51,7 @@ MasterSemaphore::MasterSemaphore(const Device& device_) : device(device_) {
     // semaphores and synchronizing with GetSemaphoreCounterValue. To workaround this issue, have
     // a separate thread waiting for each timeline semaphore value.
     debug_thread = std::jthread([this](std::stop_token stop_token) {
-        u64 counter = 0;
+        uint64_t counter = 0;
         while (!stop_token.stop_requested()) {
             if (semaphore.Wait(counter, 10'000'000)) {
                 ++counter;
@@ -68,8 +68,8 @@ void MasterSemaphore::Refresh() {
         return;
     }
 
-    u64 this_tick{};
-    u64 counter{};
+    uint64_t this_tick{};
+    uint64_t counter{};
     do {
         this_tick = gpu_tick.load(std::memory_order_acquire);
         try {
@@ -88,7 +88,7 @@ void MasterSemaphore::Refresh() {
                                              std::memory_order_relaxed));
 }
 
-void MasterSemaphore::Wait(u64 tick) {
+void MasterSemaphore::Wait(uint64_t tick) {
     const StallProfile profile{"gpu_wait", tick};
     if (!semaphore) {
         // If we don't support timeline semaphores, wait for the value normally
@@ -134,14 +134,14 @@ void MasterSemaphore::MarkDeviceLost() {
     device.ReportLoss();
     {
         std::scoped_lock lock{free_mutex};
-        gpu_tick.store(std::numeric_limits<u64>::max(), std::memory_order_release);
+        gpu_tick.store(std::numeric_limits<uint64_t>::max(), std::memory_order_release);
     }
     free_cv.notify_all();
 }
 
 VkResult MasterSemaphore::SubmitQueue(vk::CommandBuffer& cmdbuf, VkCommandBuffer upload_cmdbuf,
                                       VkSemaphore signal_semaphore, VkSemaphore wait_semaphore,
-                                      u64 host_tick) {
+                                      uint64_t host_tick) {
     if (semaphore) {
         return SubmitQueueTimeline(cmdbuf, upload_cmdbuf, signal_semaphore, wait_semaphore,
                                    host_tick);
@@ -156,7 +156,7 @@ static constexpr std::array<VkPipelineStageFlags, 2> wait_stage_masks{
 };
 
 VkResult MasterSemaphore::SubmitOrSignal(const VkSubmitInfo& submit_info, VkFence fence,
-                                         u64 host_tick) {
+                                         uint64_t host_tick) {
     const VkResult result = device.GetGraphicsQueue().Submit(submit_info, fence);
     if (result != VK_ERROR_OUT_OF_HOST_MEMORY && result != VK_ERROR_OUT_OF_DEVICE_MEMORY) {
         return result;
@@ -175,19 +175,19 @@ VkResult MasterSemaphore::SubmitOrSignal(const VkSubmitInfo& submit_info, VkFenc
 VkResult MasterSemaphore::SubmitQueueTimeline(vk::CommandBuffer& cmdbuf,
                                               VkCommandBuffer upload_cmdbuf,
                                               VkSemaphore signal_semaphore,
-                                              VkSemaphore wait_semaphore, u64 host_tick) {
+                                              VkSemaphore wait_semaphore, uint64_t host_tick) {
     const StallProfile profile{"driver_submit", host_tick};
     const VkSemaphore timeline_semaphore = *semaphore;
 
-    const u32 num_signal_semaphores = signal_semaphore ? 2 : 1;
-    const std::array signal_values{host_tick, u64(0)};
+    const uint32_t num_signal_semaphores = signal_semaphore ? 2 : 1;
+    const std::array signal_values{host_tick, uint64_t(0)};
     const std::array signal_semaphores{timeline_semaphore, signal_semaphore};
 
     // The upload command buffer runs first when there is one
     const std::array cmdbuffers{upload_cmdbuf, *cmdbuf};
     const bool has_upload = upload_cmdbuf != VK_NULL_HANDLE;
 
-    const u32 num_wait_semaphores = wait_semaphore ? 1 : 0;
+    const uint32_t num_wait_semaphores = wait_semaphore ? 1 : 0;
     const VkTimelineSemaphoreSubmitInfo timeline_si{
         .sType = VK_STRUCTURE_TYPE_TIMELINE_SEMAPHORE_SUBMIT_INFO,
         .pNext = nullptr,
@@ -214,10 +214,10 @@ VkResult MasterSemaphore::SubmitQueueTimeline(vk::CommandBuffer& cmdbuf,
 VkResult MasterSemaphore::SubmitQueueFence(vk::CommandBuffer& cmdbuf,
                                            VkCommandBuffer upload_cmdbuf,
                                            VkSemaphore signal_semaphore, VkSemaphore wait_semaphore,
-                                           u64 host_tick) {
+                                           uint64_t host_tick) {
     const StallProfile profile{"driver_submit", host_tick};
-    const u32 num_signal_semaphores = signal_semaphore ? 1 : 0;
-    const u32 num_wait_semaphores = wait_semaphore ? 1 : 0;
+    const uint32_t num_signal_semaphores = signal_semaphore ? 1 : 0;
+    const uint32_t num_wait_semaphores = wait_semaphore ? 1 : 0;
 
     // The upload command buffer runs first when there is one
     const std::array cmdbuffers{upload_cmdbuf, *cmdbuf};
@@ -249,7 +249,7 @@ VkResult MasterSemaphore::SubmitQueueFence(vk::CommandBuffer& cmdbuf,
 
 void MasterSemaphore::WaitThread(std::stop_token token) {
     while (!token.stop_requested()) {
-        u64 host_tick;
+        uint64_t host_tick;
         vk::Fence fence;
         {
             std::unique_lock lock{wait_mutex};

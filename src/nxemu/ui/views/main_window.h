@@ -83,6 +83,7 @@ private:
         Exit,
         OpenAppDirectory,
         OpenLogDirectory,
+        OpenCrashDirectory,
         PauseOrContinue,
         Stop,
         Restart,

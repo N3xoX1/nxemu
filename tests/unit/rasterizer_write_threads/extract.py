@@ -10,7 +10,7 @@ DEFINITIONS = [
     r'static void HandleRasterizerWriteCollectExact\(',
     r'static void HandleRasterizerWriteCollectCoarse\(',
     r'enum class WriteReport\b',
-    r'void HandleRasterizerWrite\(VAddr v_address',
+    r'void HandleRasterizerWrite\(uint64_t v_address',
     r'struct GPUDirtyState\b',
     r'static size_t DirtyMemoryCore\(',
     r'uint64_t\s*&\s*LastWrittenPage\(',

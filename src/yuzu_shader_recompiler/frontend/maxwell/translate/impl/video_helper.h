@@ -3,11 +3,11 @@
 
 #pragma once
 
-#include "yuzu_common/common_types.h"
+#include <cstdint>
 #include "yuzu_shader_recompiler/frontend/maxwell/translate/impl/impl.h"
 
 namespace Shader::Maxwell {
-enum class VideoWidth : u64 {
+enum class VideoWidth : uint64_t {
     Byte,
     Unknown,
     Short,
@@ -15,7 +15,7 @@ enum class VideoWidth : u64 {
 };
 
 [[nodiscard]] IR::U32 ExtractVideoOperandValue(IR::IREmitter& ir, const IR::U32& value,
-                                               VideoWidth width, u32 selector, bool is_signed);
+                                               VideoWidth width, uint32_t selector, bool is_signed);
 
 [[nodiscard]] VideoWidth GetVideoSourceWidth(VideoWidth width, bool is_immediate);
 

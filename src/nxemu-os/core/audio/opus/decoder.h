@@ -6,7 +6,7 @@
 #include <span>
 
 #include "core/audio/opus/parameters.h"
-#include "yuzu_common/common_types.h"
+#include <cstdint>
 #include "core/hle/kernel/k_transfer_memory.h"
 #include "core/hle/service/audio/errors.h"
 
@@ -23,29 +23,29 @@ public:
     ~OpusDecoder();
 
     Result Initialize(const OpusParametersEx& params, Kernel::KTransferMemory* transfer_memory,
-                      u64 transfer_memory_size);
+                      uint64_t transfer_memory_size);
     Result Initialize(const OpusMultiStreamParametersEx& params,
-                      Kernel::KTransferMemory* transfer_memory, u64 transfer_memory_size);
-    Result DecodeInterleaved(u32* out_data_size, u64* out_time_taken, u32* out_sample_count,
-                             std::span<const u8> input_data, std::span<u8> output_data, bool reset);
-    Result SetContext([[maybe_unused]] std::span<const u8> context);
-    Result DecodeInterleavedForMultiStream(u32* out_data_size, u64* out_time_taken,
-                                           u32* out_sample_count, std::span<const u8> input_data,
-                                           std::span<u8> output_data, bool reset);
+                      Kernel::KTransferMemory* transfer_memory, uint64_t transfer_memory_size);
+    Result DecodeInterleaved(uint32_t* out_data_size, uint64_t* out_time_taken, uint32_t* out_sample_count,
+                             std::span<const uint8_t> input_data, std::span<uint8_t> output_data, bool reset);
+    Result SetContext([[maybe_unused]] std::span<const uint8_t> context);
+    Result DecodeInterleavedForMultiStream(uint32_t* out_data_size, uint64_t* out_time_taken,
+                                           uint32_t* out_sample_count, std::span<const uint8_t> input_data,
+                                           std::span<uint8_t> output_data, bool reset);
 
 private:
     Core::System& system;
     HardwareOpus& hardware_opus;
-    std::unique_ptr<u8[]> shared_buffer{};
-    u64 shared_buffer_size;
-    std::span<u8> in_data{};
-    std::span<u8> out_data{};
-    u64 buffer_size{};
-    s32 sample_rate{};
-    s32 channel_count{};
+    std::unique_ptr<uint8_t[]> shared_buffer{};
+    uint64_t shared_buffer_size;
+    std::span<uint8_t> in_data{};
+    std::span<uint8_t> out_data{};
+    uint64_t buffer_size{};
+    int32_t sample_rate{};
+    int32_t channel_count{};
     bool use_large_frame_size{false};
-    s32 total_stream_count{};
-    s32 stereo_stream_count{};
+    int32_t total_stream_count{};
+    int32_t stereo_stream_count{};
     bool shared_memory_mapped{false};
     bool decode_object_initialized{false};
 };

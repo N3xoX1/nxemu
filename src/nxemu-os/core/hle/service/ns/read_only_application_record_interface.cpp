@@ -23,7 +23,7 @@ IReadOnlyApplicationRecordInterface::IReadOnlyApplicationRecordInterface(Core::S
 IReadOnlyApplicationRecordInterface::~IReadOnlyApplicationRecordInterface() = default;
 
 Result IReadOnlyApplicationRecordInterface::HasApplicationRecord(
-    Out<bool> out_has_application_record, u64 program_id) {
+    Out<bool> out_has_application_record, uint64_t program_id) {
     LOG_WARNING(Service_NS, "(STUBBED) called, program_id={:016X}", program_id);
     *out_has_application_record = true;
     R_SUCCEED();

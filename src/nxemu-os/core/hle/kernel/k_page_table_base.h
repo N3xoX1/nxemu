@@ -23,7 +23,7 @@
 
 namespace Kernel {
 
-enum class DisableMergeAttribute : u8 {
+enum class DisableMergeAttribute : uint8_t {
     None = (0U << 0),
 
     DisableHead = (1U << 0),
@@ -45,7 +45,7 @@ struct KPageProperties {
     DisableMergeAttribute disable_merge_attributes;
 };
 static_assert(std::is_trivial_v<KPageProperties>);
-static_assert(sizeof(KPageProperties) == sizeof(u32));
+static_assert(sizeof(KPageProperties) == sizeof(uint32_t));
 
 class KResourceLimit;
 class KSystemResource;
@@ -92,7 +92,7 @@ public:
     };
 
 protected:
-    enum MemoryFillValue : u8 {
+    enum MemoryFillValue : uint8_t {
         MemoryFillValue_Zero = 0,
         MemoryFillValue_Stack = 'X',
         MemoryFillValue_Ipc = 'Y',
@@ -122,7 +122,7 @@ protected:
     private:
         struct Node {
             Node* m_next;
-            std::array<u8, PageSize - sizeof(Node*)> m_buffer;
+            std::array<uint8_t, PageSize - sizeof(Node*)> m_buffer;
         };
         static_assert(std::is_trivial_v<Node>);
 
@@ -223,20 +223,20 @@ private:
         size_t block_pages;
         KPhysicalAddress stack_phys; // first page of the stack inside block
     };
-    std::map<u64, HostAlignedAlias> m_host_aligned_aliases;
+    std::map<uint64_t, HostAlignedAlias> m_host_aligned_aliases;
 
     // Physical memory mapped by MapPhysicalMemory on host pages larger than the guest page: each
     // host page it touches gets its own block of one host page, opened once, so the pages map
     // directly and the guest pages left free on it belong to this process. Keyed by host page.
-    std::unordered_map<u64, KPhysicalAddress> m_host_physical_blocks;
+    std::unordered_map<uint64_t, KPhysicalAddress> m_host_physical_blocks;
     mutable KLightLock m_general_lock;
     mutable KLightLock m_map_physical_memory_lock;
     KLightLock m_device_map_lock;
     std::unique_ptr<Common::PageTable> m_impl{};
     Core::Memory::Memory* m_memory{};
     KMemoryBlockManager m_memory_block_manager{};
-    u32 m_allocate_option{};
-    u32 m_address_space_width{};
+    uint32_t m_allocate_option{};
+    uint32_t m_address_space_width{};
     bool m_is_kernel{};
     bool m_enable_aslr{};
     bool m_enable_device_address_space_merge{};
@@ -747,21 +747,21 @@ public:
     size_t GetAliasCodeSize() const;
     size_t GetAliasCodeDataSize() const;
 
-    u32 GetAllocateOption() const {
+    uint32_t GetAllocateOption() const {
         return m_allocate_option;
     }
 
-    u32 GetNceWindows(u64* starts, u64* ends, u32 max) const;
+    uint32_t GetNceWindows(uint64_t* starts, uint64_t* ends, uint32_t max) const;
     uint64_t GetNceAtomicTable() const;
 
-    u32 GetAddressSpaceWidth() const {
+    uint32_t GetAddressSpaceWidth() const {
         return m_address_space_width;
     }
 
 public:
     // Linear mapped
-    static u8* GetLinearMappedVirtualPointer(KernelCore& kernel, KPhysicalAddress addr) {
-        return kernel.System().DeviceMemory().GetPointer<u8>(addr);
+    static uint8_t* GetLinearMappedVirtualPointer(KernelCore& kernel, KPhysicalAddress addr) {
+        return kernel.System().DeviceMemory().GetPointer<uint8_t>(addr);
     }
 
     static KPhysicalAddress GetLinearMappedPhysicalAddress(KernelCore& kernel,
@@ -775,8 +775,8 @@ public:
     }
 
     // Heap
-    static u8* GetHeapVirtualPointer(KernelCore& kernel, KPhysicalAddress addr) {
-        return kernel.System().DeviceMemory().GetPointer<u8>(addr);
+    static uint8_t* GetHeapVirtualPointer(KernelCore& kernel, KPhysicalAddress addr) {
+        return kernel.System().DeviceMemory().GetPointer<uint8_t>(addr);
     }
 
     static KPhysicalAddress GetHeapPhysicalAddress(KernelCore& kernel, KVirtualAddress addr) {
@@ -788,7 +788,7 @@ public:
     }
 
     // Member heap
-    u8* GetHeapVirtualPointer(KPhysicalAddress addr) {
+    uint8_t* GetHeapVirtualPointer(KPhysicalAddress addr) {
         return GetHeapVirtualPointer(m_kernel, addr);
     }
 

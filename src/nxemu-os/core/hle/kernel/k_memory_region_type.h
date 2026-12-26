@@ -5,14 +5,14 @@
 
 #include "common/bit_util.h"
 #include "yuzu_common/common_funcs.h"
-#include "yuzu_common/common_types.h"
+#include <cstdint>
 
 #define ARCH_ARM64
 #define BOARD_NINTENDO_NX
 
 namespace Kernel {
 
-enum KMemoryRegionType : u32 {
+enum KMemoryRegionType : uint32_t {
     KMemoryRegionAttr_CarveoutProtected = 0x02000000,
     KMemoryRegionAttr_Uncached = 0x04000000,
     KMemoryRegionAttr_DidKernelMap = 0x08000000,
@@ -69,7 +69,7 @@ public:
         return *this;
     }
 
-    constexpr KMemoryRegionTypeValue& SetAttribute(u32 attr) {
+    constexpr KMemoryRegionTypeValue& SetAttribute(uint32_t attr) {
         m_value |= attr;
         return *this;
     }
@@ -82,7 +82,7 @@ public:
         return new_type;
     }
 
-    constexpr KMemoryRegionTypeValue DeriveAttribute(u32 attr) const {
+    constexpr KMemoryRegionTypeValue DeriveAttribute(uint32_t attr) const {
         KMemoryRegionTypeValue new_type = *this;
         new_type.m_value |= attr;
         return new_type;
@@ -364,7 +364,7 @@ constexpr inline auto KMemoryRegionType_KernelTemp =
     KMemoryRegionType_Kernel.Advance(2).Derive(2, 0);
 static_assert(KMemoryRegionType_KernelTemp.GetValue() == 0x31);
 
-constexpr KMemoryRegionType GetTypeForVirtualLinearMapping(u32 type_id) {
+constexpr KMemoryRegionType GetTypeForVirtualLinearMapping(uint32_t type_id) {
     if (KMemoryRegionType_DramKernelPtHeap.IsAncestorOf(type_id)) {
         return KMemoryRegionType_VirtualDramKernelPtHeap;
     } else if (KMemoryRegionType_DramKernelSecureAppletMemory.IsAncestorOf(type_id)) {

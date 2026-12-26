@@ -4,19 +4,19 @@
 #pragma once
 
 #include "common/bit_cast.h"
-#include "yuzu_common/common_types.h"
+#include <cstdint>
 #include "nxemu-core/video/sharpening_strength.h"
 
 namespace FSR {
 // Reimplementations of the constant generating functions in ffx_fsr1.h
 // GCC generated a lot of warnings when using the official header.
-void FsrEasuConOffset(u32 con0[4], u32 con1[4], u32 con2[4], u32 con3[4],
-                      f32 inputViewportInPixelsX, f32 inputViewportInPixelsY,
-                      f32 inputSizeInPixelsX, f32 inputSizeInPixelsY, f32 outputSizeInPixelsX,
-                      f32 outputSizeInPixelsY, f32 inputOffsetInPixelsX, f32 inputOffsetInPixelsY);
+void FsrEasuConOffset(uint32_t con0[4], uint32_t con1[4], uint32_t con2[4], uint32_t con3[4],
+                      float inputViewportInPixelsX, float inputViewportInPixelsY,
+                      float inputSizeInPixelsX, float inputSizeInPixelsY, float outputSizeInPixelsX,
+                      float outputSizeInPixelsY, float inputOffsetInPixelsX, float inputOffsetInPixelsY);
 
-void FsrRcasCon(u32* con, f32 sharpness);
-inline void FsrRcasConFromStrength(u32* con, SharpeningStrength strength) {
+void FsrRcasCon(uint32_t* con, float sharpness);
+inline void FsrRcasConFromStrength(uint32_t* con, SharpeningStrength strength) {
     FsrRcasCon(con, strength.RcasAttenuationStops());
 }
 

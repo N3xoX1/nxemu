@@ -7,7 +7,7 @@
 
 #include "common/asserts.h"
 #include "common/bit_field.h"
-#include "yuzu_common/common_types.h"
+#include <cstdint>
 #include "yuzu_common/logging/log.h"
 #include "core/core_timing.h"
 #include "core/hle/kernel/k_event.h"
@@ -50,7 +50,7 @@ NPad::~NPad() {
 }
 
 Result NPad::Activate() {
-    if (ref_counter == std::numeric_limits<s32>::max() - 1) {
+    if (ref_counter == std::numeric_limits<int32_t>::max() - 1) {
         return ResultNpadResourceOverflow;
     }
 
@@ -64,7 +64,7 @@ Result NPad::Activate() {
     return ResultSuccess;
 }
 
-Result NPad::Activate(u64 aruid) {
+Result NPad::Activate(uint64_t aruid) {
     std::scoped_lock lock{mutex};
     std::scoped_lock shared_lock{*applet_resource_holder.shared_mutex};
 
@@ -107,11 +107,11 @@ Result NPad::ActivateNpadResource() {
     return npad_resource.Activate();
 }
 
-Result NPad::ActivateNpadResource(u64 aruid) {
+Result NPad::ActivateNpadResource(uint64_t aruid) {
     return npad_resource.Activate(aruid);
 }
 
-void NPad::FreeAppletResourceId(u64 aruid) {
+void NPad::FreeAppletResourceId(uint64_t aruid) {
     return npad_resource.FreeAppletResourceId(aruid);
 }
 
@@ -183,7 +183,7 @@ void NPad::ControllerUpdate(ControllerTriggerType type, std::size_t controller_i
     }
 }
 
-void NPad::InitNewlyAddedController(u64 aruid, NpadIdType npad_id) {
+void NPad::InitNewlyAddedController(uint64_t aruid, NpadIdType npad_id) {
     auto& controller = GetControllerFromNpadIdType(aruid, npad_id);
     if (!npad_resource.IsControllerSupported(aruid, controller.device->GetNpadStyleIndex())) {
         return;
@@ -434,7 +434,7 @@ void NPad::WriteEmptyEntry(NpadInternalState* npad) {
     npad->gc_trigger_lifo.WriteNextEntry(dummy_gc_state);
 }
 
-void NPad::RequestPadStateUpdate(u64 aruid, NpadIdType npad_id) {
+void NPad::RequestPadStateUpdate(uint64_t aruid, NpadIdType npad_id) {
     std::scoped_lock lock{*applet_resource_holder.shared_mutex};
     auto& controller = GetControllerFromNpadIdType(aruid, npad_id);
     const auto controller_type = controller.device->GetNpadStyleIndex();
@@ -698,12 +698,12 @@ void NPad::OnUpdate(const Core::Timing::CoreTiming& core_timing) {
 
             write_unused_common_states(*npad, active_lifo);
 
-            press_state |= static_cast<u64>(pad_state.npad_buttons.raw);
+            press_state |= static_cast<uint64_t>(pad_state.npad_buttons.raw);
         }
     }
 }
 
-Result NPad::SetSupportedNpadStyleSet(u64 aruid, NpadStyleSet supported_style_set) {
+Result NPad::SetSupportedNpadStyleSet(uint64_t aruid, NpadStyleSet supported_style_set) {
     std::scoped_lock lock{mutex};
     hid_core.SetSupportedStyleTag({supported_style_set});
     const Result result = npad_resource.SetSupportedNpadStyleSet(aruid, supported_style_set);
@@ -713,7 +713,7 @@ Result NPad::SetSupportedNpadStyleSet(u64 aruid, NpadStyleSet supported_style_se
     return result;
 }
 
-Result NPad::GetSupportedNpadStyleSet(u64 aruid,
+Result NPad::GetSupportedNpadStyleSet(uint64_t aruid,
                                       NpadStyleSet& out_supported_style_set) const {
     std::scoped_lock lock{mutex};
     const Result result = npad_resource.GetSupportedNpadStyleSet(out_supported_style_set, aruid);
@@ -727,7 +727,7 @@ Result NPad::GetSupportedNpadStyleSet(u64 aruid,
 }
 
 Result NPad::GetMaskedSupportedNpadStyleSet(
-    u64 aruid, NpadStyleSet& out_supported_style_set) const {
+    uint64_t aruid, NpadStyleSet& out_supported_style_set) const {
     std::scoped_lock lock{mutex};
     const Result result =
         npad_resource.GetMaskedSupportedNpadStyleSet(out_supported_style_set, aruid);
@@ -740,7 +740,7 @@ Result NPad::GetMaskedSupportedNpadStyleSet(
     return result;
 }
 
-Result NPad::SetSupportedNpadIdType(u64 aruid,
+Result NPad::SetSupportedNpadIdType(uint64_t aruid,
                                     std::span<const NpadIdType> supported_npad_list) {
     std::scoped_lock lock{mutex};
     if (supported_npad_list.size() > MaxSupportedNpadIdTypes) {
@@ -756,17 +756,17 @@ Result NPad::SetSupportedNpadIdType(u64 aruid,
     return result;
 }
 
-Result NPad::SetNpadJoyHoldType(u64 aruid, NpadJoyHoldType hold_type) {
+Result NPad::SetNpadJoyHoldType(uint64_t aruid, NpadJoyHoldType hold_type) {
     std::scoped_lock lock{mutex};
     return npad_resource.SetNpadJoyHoldType(aruid, hold_type);
 }
 
-Result NPad::GetNpadJoyHoldType(u64 aruid, NpadJoyHoldType& out_hold_type) const {
+Result NPad::GetNpadJoyHoldType(uint64_t aruid, NpadJoyHoldType& out_hold_type) const {
     std::scoped_lock lock{mutex};
     return npad_resource.GetNpadJoyHoldType(out_hold_type, aruid);
 }
 
-Result NPad::SetNpadHandheldActivationMode(u64 aruid, NpadHandheldActivationMode mode) {
+Result NPad::SetNpadHandheldActivationMode(uint64_t aruid, NpadHandheldActivationMode mode) {
     std::scoped_lock lock{mutex};
     Result result = npad_resource.SetNpadHandheldActivationMode(aruid, mode);
     if (result.IsSuccess()) {
@@ -775,12 +775,12 @@ Result NPad::SetNpadHandheldActivationMode(u64 aruid, NpadHandheldActivationMode
     return result;
 }
 
-Result NPad::GetNpadHandheldActivationMode(u64 aruid, NpadHandheldActivationMode& out_mode) const {
+Result NPad::GetNpadHandheldActivationMode(uint64_t aruid, NpadHandheldActivationMode& out_mode) const {
     std::scoped_lock lock{mutex};
     return npad_resource.GetNpadHandheldActivationMode(out_mode, aruid);
 }
 
-bool NPad::SetNpadMode(u64 aruid, NpadIdType& new_npad_id, NpadIdType npad_id,
+bool NPad::SetNpadMode(uint64_t aruid, NpadIdType& new_npad_id, NpadIdType npad_id,
                        NpadJoyDeviceType npad_device_type, NpadJoyAssignmentMode assignment_mode) {
     if (!IsNpadIdValid(npad_id)) {
         LOG_ERROR(Service_HID, "Invalid NpadIdType npad_id:{}", npad_id);
@@ -854,18 +854,18 @@ bool NPad::SetNpadMode(u64 aruid, NpadIdType& new_npad_id, NpadIdType npad_id,
     return true;
 }
 
-Result NPad::AcquireNpadStyleSetUpdateEventHandle(u64 aruid, Kernel::KReadableEvent** out_event,
+Result NPad::AcquireNpadStyleSetUpdateEventHandle(uint64_t aruid, Kernel::KReadableEvent** out_event,
                                                   NpadIdType npad_id) {
     std::scoped_lock lock{mutex};
     return npad_resource.AcquireNpadStyleSetUpdateEventHandle(aruid, out_event, npad_id);
 }
 
-void NPad::AddNewControllerAt(u64 aruid, NpadStyleIndex controller,
+void NPad::AddNewControllerAt(uint64_t aruid, NpadStyleIndex controller,
                               NpadIdType npad_id) {
     UpdateControllerAt(aruid, controller, npad_id, true);
 }
 
-void NPad::UpdateControllerAt(u64 aruid, NpadStyleIndex type,
+void NPad::UpdateControllerAt(uint64_t aruid, NpadStyleIndex type,
                               NpadIdType npad_id, bool connected) {
     auto& controller = GetControllerFromNpadIdType(aruid, npad_id);
     if (!connected) {
@@ -877,7 +877,7 @@ void NPad::UpdateControllerAt(u64 aruid, NpadStyleIndex type,
     InitNewlyAddedController(aruid, npad_id);
 }
 
-Result NPad::DisconnectNpad(u64 aruid, NpadIdType npad_id) {
+Result NPad::DisconnectNpad(uint64_t aruid, NpadIdType npad_id) {
     if (!IsNpadIdValid(npad_id)) {
         LOG_ERROR(Service_HID, "Invalid NpadIdType npad_id:{}", npad_id);
         return ResultInvalidNpadId;
@@ -938,7 +938,7 @@ Result NPad::DisconnectNpad(u64 aruid, NpadIdType npad_id) {
 }
 
 Result NPad::IsFirmwareUpdateAvailableForSixAxisSensor(
-    u64 aruid, const Core::HID::SixAxisSensorHandle& sixaxis_handle,
+    uint64_t aruid, const Core::HID::SixAxisSensorHandle& sixaxis_handle,
     bool& is_firmware_available) const {
     const auto is_valid = IsSixaxisHandleValid(sixaxis_handle);
     if (is_valid.IsError()) {
@@ -952,7 +952,7 @@ Result NPad::IsFirmwareUpdateAvailableForSixAxisSensor(
 }
 
 Result NPad::ResetIsSixAxisSensorDeviceNewlyAssigned(
-    u64 aruid, const Core::HID::SixAxisSensorHandle& sixaxis_handle) {
+    uint64_t aruid, const Core::HID::SixAxisSensorHandle& sixaxis_handle) {
     const auto is_valid = IsSixaxisHandleValid(sixaxis_handle);
     if (is_valid.IsError()) {
         LOG_ERROR(Service_HID, "Invalid handle, error_code={}", is_valid.raw);
@@ -965,7 +965,7 @@ Result NPad::ResetIsSixAxisSensorDeviceNewlyAssigned(
     return ResultSuccess;
 }
 
-Result NPad::MergeSingleJoyAsDualJoy(u64 aruid, NpadIdType npad_id_1,
+Result NPad::MergeSingleJoyAsDualJoy(uint64_t aruid, NpadIdType npad_id_1,
                                      NpadIdType npad_id_2) {
     if (!IsNpadIdValid(npad_id_1) || !IsNpadIdValid(npad_id_2)) {
         LOG_ERROR(Service_HID, "Invalid NpadIdType npad_id_1:{}, npad_id_2:{}", npad_id_1,
@@ -1028,7 +1028,7 @@ Result NPad::MergeSingleJoyAsDualJoy(u64 aruid, NpadIdType npad_id_1,
     return ResultSuccess;
 }
 
-Result NPad::StartLrAssignmentMode(u64 aruid) {
+Result NPad::StartLrAssignmentMode(uint64_t aruid) {
     std::scoped_lock lock{mutex};
     bool is_enabled{};
     Result result = npad_resource.GetLrAssignmentMode(is_enabled, aruid);
@@ -1038,7 +1038,7 @@ Result NPad::StartLrAssignmentMode(u64 aruid) {
     return result;
 }
 
-Result NPad::StopLrAssignmentMode(u64 aruid) {
+Result NPad::StopLrAssignmentMode(uint64_t aruid) {
     std::scoped_lock lock{mutex};
     bool is_enabled{};
     Result result = npad_resource.GetLrAssignmentMode(is_enabled, aruid);
@@ -1048,7 +1048,7 @@ Result NPad::StopLrAssignmentMode(u64 aruid) {
     return result;
 }
 
-Result NPad::SwapNpadAssignment(u64 aruid, NpadIdType npad_id_1,
+Result NPad::SwapNpadAssignment(uint64_t aruid, NpadIdType npad_id_1,
                                 NpadIdType npad_id_2) {
     if (!IsNpadIdValid(npad_id_1) || !IsNpadIdValid(npad_id_2)) {
         LOG_ERROR(Service_HID, "Invalid NpadIdType npad_id_1:{}, npad_id_2:{}", npad_id_1,
@@ -1080,19 +1080,19 @@ Result NPad::SwapNpadAssignment(u64 aruid, NpadIdType npad_id_1,
     return ResultSuccess;
 }
 
-Result NPad::IsUnintendedHomeButtonInputProtectionEnabled(bool& out_is_enabled, u64 aruid,
+Result NPad::IsUnintendedHomeButtonInputProtectionEnabled(bool& out_is_enabled, uint64_t aruid,
                                                           NpadIdType npad_id) const {
     std::scoped_lock lock{mutex};
     return npad_resource.GetHomeProtectionEnabled(out_is_enabled, aruid, npad_id);
 }
 
-Result NPad::EnableUnintendedHomeButtonInputProtection(u64 aruid, NpadIdType npad_id,
+Result NPad::EnableUnintendedHomeButtonInputProtection(uint64_t aruid, NpadIdType npad_id,
                                                        bool is_enabled) {
     std::scoped_lock lock{mutex};
     return npad_resource.SetHomeProtectionEnabled(aruid, npad_id, is_enabled);
 }
 
-void NPad::SetNpadAnalogStickUseCenterClamp(u64 aruid, bool is_enabled) {
+void NPad::SetNpadAnalogStickUseCenterClamp(uint64_t aruid, bool is_enabled) {
     std::scoped_lock lock{mutex};
     npad_resource.SetNpadAnalogStickUseCenterClamp(aruid, is_enabled);
 }
@@ -1141,7 +1141,7 @@ Core::HID::NpadButton NPad::GetAndResetPressState() {
     return static_cast<Core::HID::NpadButton>(press_state.exchange(0));
 }
 
-Result NPad::ApplyNpadSystemCommonPolicy(u64 aruid) {
+Result NPad::ApplyNpadSystemCommonPolicy(uint64_t aruid) {
     std::scoped_lock lock{mutex};
     const Result result = npad_resource.ApplyNpadSystemCommonPolicy(aruid, false);
     if (result.IsSuccess()) {
@@ -1150,7 +1150,7 @@ Result NPad::ApplyNpadSystemCommonPolicy(u64 aruid) {
     return result;
 }
 
-Result NPad::ApplyNpadSystemCommonPolicyFull(u64 aruid) {
+Result NPad::ApplyNpadSystemCommonPolicyFull(uint64_t aruid) {
     std::scoped_lock lock{mutex};
     const Result result = npad_resource.ApplyNpadSystemCommonPolicy(aruid, true);
     if (result.IsSuccess()) {
@@ -1159,7 +1159,7 @@ Result NPad::ApplyNpadSystemCommonPolicyFull(u64 aruid) {
     return result;
 }
 
-Result NPad::ClearNpadSystemCommonPolicy(u64 aruid) {
+Result NPad::ClearNpadSystemCommonPolicy(uint64_t aruid) {
     std::scoped_lock lock{mutex};
     const Result result = npad_resource.ClearNpadSystemCommonPolicy(aruid);
     if (result.IsSuccess()) {
@@ -1168,19 +1168,19 @@ Result NPad::ClearNpadSystemCommonPolicy(u64 aruid) {
     return result;
 }
 
-void NPad::SetRevision(u64 aruid, NpadRevision revision) {
+void NPad::SetRevision(uint64_t aruid, NpadRevision revision) {
     npad_resource.SetNpadRevision(aruid, revision);
 }
 
-NpadRevision NPad::GetRevision(u64 aruid) {
+NpadRevision NPad::GetRevision(uint64_t aruid) {
     return npad_resource.GetNpadRevision(aruid);
 }
 
-Result NPad::RegisterAppletResourceUserId(u64 aruid) {
+Result NPad::RegisterAppletResourceUserId(uint64_t aruid) {
     return npad_resource.RegisterAppletResourceUserId(aruid);
 }
 
-void NPad::UnregisterAppletResourceUserId(u64 aruid) {
+void NPad::UnregisterAppletResourceUserId(uint64_t aruid) {
     // TODO: Remove this once abstract pad is emulated properly
     const auto aruid_index = npad_resource.GetIndexFromAruid(aruid);
     if (aruid_index < AruidIndexMax) {
@@ -1233,18 +1233,18 @@ void NPad::SetNpadExternals(std::shared_ptr<AppletResource> resource,
 }
 
 NPad::NpadControllerData& NPad::GetControllerFromHandle(
-    u64 aruid, const Core::HID::SixAxisSensorHandle& device_handle) {
+    uint64_t aruid, const Core::HID::SixAxisSensorHandle& device_handle) {
     const auto npad_id = static_cast<NpadIdType>(device_handle.npad_id);
     return GetControllerFromNpadIdType(aruid, npad_id);
 }
 
 const NPad::NpadControllerData& NPad::GetControllerFromHandle(
-    u64 aruid, const Core::HID::SixAxisSensorHandle& device_handle) const {
+    uint64_t aruid, const Core::HID::SixAxisSensorHandle& device_handle) const {
     const auto npad_id = static_cast<NpadIdType>(device_handle.npad_id);
     return GetControllerFromNpadIdType(aruid, npad_id);
 }
 
-NPad::NpadControllerData& NPad::GetControllerFromNpadIdType(u64 aruid,
+NPad::NpadControllerData& NPad::GetControllerFromNpadIdType(uint64_t aruid,
                                                             NpadIdType npad_id) {
     if (!IsNpadIdValid(npad_id)) {
         LOG_ERROR(Service_HID, "Invalid NpadIdType npad_id:{}", npad_id);
@@ -1260,7 +1260,7 @@ NPad::NpadControllerData& NPad::GetControllerFromNpadIdType(u64 aruid,
 }
 
 const NPad::NpadControllerData& NPad::GetControllerFromNpadIdType(
-    u64 aruid, NpadIdType npad_id) const {
+    uint64_t aruid, NpadIdType npad_id) const {
     if (!IsNpadIdValid(npad_id)) {
         LOG_ERROR(Service_HID, "Invalid NpadIdType npad_id:{}", npad_id);
         npad_id = NpadIdType::Player1;
@@ -1275,7 +1275,7 @@ const NPad::NpadControllerData& NPad::GetControllerFromNpadIdType(
 }
 
 Core::HID::SixAxisSensorProperties& NPad::GetSixaxisProperties(
-    u64 aruid, const Core::HID::SixAxisSensorHandle& sixaxis_handle) {
+    uint64_t aruid, const Core::HID::SixAxisSensorHandle& sixaxis_handle) {
     auto& controller = GetControllerFromHandle(aruid, sixaxis_handle);
     switch (sixaxis_handle.npad_type) {
     case NpadStyleIndex::Fullkey:
@@ -1298,7 +1298,7 @@ Core::HID::SixAxisSensorProperties& NPad::GetSixaxisProperties(
 }
 
 const Core::HID::SixAxisSensorProperties& NPad::GetSixaxisProperties(
-    u64 aruid, const Core::HID::SixAxisSensorHandle& sixaxis_handle) const {
+    uint64_t aruid, const Core::HID::SixAxisSensorHandle& sixaxis_handle) const {
     const auto& controller = GetControllerFromHandle(aruid, sixaxis_handle);
     switch (sixaxis_handle.npad_type) {
     case NpadStyleIndex::Fullkey:
@@ -1330,24 +1330,24 @@ AppletDetailedUiType NPad::GetAppletDetailedUiType(NpadIdType npad_id) {
     };
 }
 
-Result NPad::SetNpadCaptureButtonAssignment(u64 aruid, NpadStyleSet npad_style_set,
+Result NPad::SetNpadCaptureButtonAssignment(uint64_t aruid, NpadStyleSet npad_style_set,
                                             Core::HID::NpadButton button_assignment) {
     std::scoped_lock lock{mutex};
     return npad_resource.SetNpadCaptureButtonAssignment(aruid, npad_style_set, button_assignment);
 }
 
-Result NPad::ClearNpadCaptureButtonAssignment(u64 aruid) {
+Result NPad::ClearNpadCaptureButtonAssignment(uint64_t aruid) {
     std::scoped_lock lock{mutex};
     return npad_resource.ClearNpadCaptureButtonAssignment(aruid);
 }
 
 std::size_t NPad::GetNpadCaptureButtonAssignment(std::span<Core::HID::NpadButton> out_list,
-                                                 u64 aruid) const {
+                                                 uint64_t aruid) const {
     std::scoped_lock lock{mutex};
     return npad_resource.GetNpadCaptureButtonAssignment(out_list, aruid);
 }
 
-Result NPad::SetNpadSystemExtStateEnabled(u64 aruid, bool is_enabled) {
+Result NPad::SetNpadSystemExtStateEnabled(uint64_t aruid, bool is_enabled) {
     std::scoped_lock lock{mutex};
     const auto result = npad_resource.SetNpadSystemExtStateEnabled(aruid, is_enabled);
 
@@ -1359,7 +1359,7 @@ Result NPad::SetNpadSystemExtStateEnabled(u64 aruid, bool is_enabled) {
     return result;
 }
 
-Result NPad::AssigningSingleOnSlSrPress(u64 aruid, bool is_enabled) {
+Result NPad::AssigningSingleOnSlSrPress(uint64_t aruid, bool is_enabled) {
     std::scoped_lock lock{mutex};
     bool is_currently_enabled{};
     Result result = npad_resource.IsAssigningSingleOnSlSrPressEnabled(is_currently_enabled, aruid);
@@ -1468,7 +1468,7 @@ void NPad::UpdateHandheldAbstractState() {
     abstracted_pads[NpadIdTypeToIndex(NpadIdType::Handheld)].Update();
 }
 
-void NPad::EnableAppletToGetInput(u64 aruid) {
+void NPad::EnableAppletToGetInput(uint64_t aruid) {
     std::scoped_lock lock{mutex};
     std::scoped_lock shared_lock{*applet_resource_holder.shared_mutex};
 

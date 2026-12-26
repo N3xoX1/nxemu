@@ -10,7 +10,7 @@ namespace Service::AM {
 
 namespace {
 
-Result ValidateOffset(s64 offset, size_t size, size_t data_size) {
+Result ValidateOffset(int64_t offset, size_t size, size_t data_size) {
     R_UNLESS(offset >= 0, AM::ResultInvalidOffset);
 
     const size_t begin = offset;
@@ -22,10 +22,10 @@ Result ValidateOffset(s64 offset, size_t size, size_t data_size) {
 
 class BufferLibraryAppletStorage final : public LibraryAppletStorage {
 public:
-    explicit BufferLibraryAppletStorage(std::vector<u8>&& data) : m_data(std::move(data)) {}
+    explicit BufferLibraryAppletStorage(std::vector<uint8_t>&& data) : m_data(std::move(data)) {}
     ~BufferLibraryAppletStorage() = default;
 
-    Result Read(s64 offset, void* buffer, size_t size) override {
+    Result Read(int64_t offset, void* buffer, size_t size) override {
         R_TRY(ValidateOffset(offset, size, m_data.size()));
 
         std::memcpy(buffer, m_data.data() + offset, size);
@@ -33,7 +33,7 @@ public:
         R_SUCCEED();
     }
 
-    Result Write(s64 offset, const void* buffer, size_t size) override {
+    Result Write(int64_t offset, const void* buffer, size_t size) override {
         R_TRY(ValidateOffset(offset, size, m_data.size()));
 
         std::memcpy(m_data.data() + offset, buffer, size);
@@ -41,7 +41,7 @@ public:
         R_SUCCEED();
     }
 
-    s64 GetSize() override {
+    int64_t GetSize() override {
         return m_data.size();
     }
 
@@ -50,14 +50,14 @@ public:
     }
 
 private:
-    std::vector<u8> m_data;
+    std::vector<uint8_t> m_data;
 };
 
 class TransferMemoryLibraryAppletStorage : public LibraryAppletStorage {
 public:
     explicit TransferMemoryLibraryAppletStorage(Core::Memory::Memory& memory,
                                                 Kernel::KTransferMemory* trmem, bool is_writable,
-                                                s64 size)
+                                                int64_t size)
         : m_memory(memory), m_trmem(trmem), m_is_writable(is_writable), m_size(size) {
         m_trmem->Open();
     }
@@ -67,7 +67,7 @@ public:
         m_trmem = nullptr;
     }
 
-    Result Read(s64 offset, void* buffer, size_t size) override {
+    Result Read(int64_t offset, void* buffer, size_t size) override {
         R_TRY(ValidateOffset(offset, size, m_size));
 
         m_memory.ReadBlock(m_trmem->GetSourceAddress().GetValue() + offset, buffer, size);
@@ -75,7 +75,7 @@ public:
         R_SUCCEED();
     }
 
-    Result Write(s64 offset, const void* buffer, size_t size) override {
+    Result Write(int64_t offset, const void* buffer, size_t size) override {
         R_UNLESS(m_is_writable, ResultUnknown);
         R_TRY(ValidateOffset(offset, size, m_size));
 
@@ -84,7 +84,7 @@ public:
         R_SUCCEED();
     }
 
-    s64 GetSize() override {
+    int64_t GetSize() override {
         return m_size;
     }
 
@@ -96,13 +96,13 @@ protected:
     Core::Memory::Memory& m_memory;
     Kernel::KTransferMemory* m_trmem;
     bool m_is_writable;
-    s64 m_size;
+    int64_t m_size;
 };
 
 class HandleLibraryAppletStorage : public TransferMemoryLibraryAppletStorage {
 public:
     explicit HandleLibraryAppletStorage(Core::Memory::Memory& memory,
-                                        Kernel::KTransferMemory* trmem, s64 size)
+                                        Kernel::KTransferMemory* trmem, int64_t size)
         : TransferMemoryLibraryAppletStorage(memory, trmem, true, size) {}
     ~HandleLibraryAppletStorage() = default;
 
@@ -115,25 +115,25 @@ public:
 
 LibraryAppletStorage::~LibraryAppletStorage() = default;
 
-std::vector<u8> LibraryAppletStorage::GetData() {
-    std::vector<u8> data(this->GetSize());
+std::vector<uint8_t> LibraryAppletStorage::GetData() {
+    std::vector<uint8_t> data(this->GetSize());
     this->Read(0, data.data(), data.size());
     return data;
 }
 
-std::shared_ptr<LibraryAppletStorage> CreateStorage(std::vector<u8>&& data) {
+std::shared_ptr<LibraryAppletStorage> CreateStorage(std::vector<uint8_t>&& data) {
     return std::make_shared<BufferLibraryAppletStorage>(std::move(data));
 }
 
 std::shared_ptr<LibraryAppletStorage> CreateTransferMemoryStorage(Core::Memory::Memory& memory,
                                                                   Kernel::KTransferMemory* trmem,
-                                                                  bool is_writable, s64 size) {
+                                                                  bool is_writable, int64_t size) {
     return std::make_shared<TransferMemoryLibraryAppletStorage>(memory, trmem, is_writable, size);
 }
 
 std::shared_ptr<LibraryAppletStorage> CreateHandleStorage(Core::Memory::Memory& memory,
                                                           Kernel::KTransferMemory* trmem,
-                                                          s64 size) {
+                                                          int64_t size) {
     return std::make_shared<HandleLibraryAppletStorage>(memory, trmem, size);
 }
 

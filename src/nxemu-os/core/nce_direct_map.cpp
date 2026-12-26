@@ -18,19 +18,19 @@ namespace Common {
 
 namespace {
 
-constexpr u64 GiB = 1ULL << 30;
+constexpr uint64_t GiB = 1ULL << 30;
 
 // The Darwin kernel reserves [63 GiB, 448 GiB) for itself and maps nothing below 4 GiB.
-constexpr u64 LowWindowFloor = 4 * GiB;
-constexpr u64 LowWindowCeiling = 63 * GiB;
-constexpr u64 HighWindowStart = 448 * GiB;
-constexpr u64 HighWindowEnd = 512 * GiB;
-constexpr u64 WindowAlignment = 2ULL << 20;
+constexpr uint64_t LowWindowFloor = 4 * GiB;
+constexpr uint64_t LowWindowCeiling = 63 * GiB;
+constexpr uint64_t HighWindowStart = 448 * GiB;
+constexpr uint64_t HighWindowEnd = 512 * GiB;
+constexpr uint64_t WindowAlignment = 2ULL << 20;
 
 // Host page state. Zero is the reservation left by Reserve.
-constexpr u64 HostNone = 1;
+constexpr uint64_t HostNone = 1;
 
-bool ReserveRange(u64 start, u64 size) {
+bool ReserveRange(uint64_t start, uint64_t size) {
     mach_vm_address_t address = start;
     const kern_return_t kr =
         mach_vm_map(mach_task_self(), &address, size, 0, VM_FLAGS_FIXED, MEMORY_OBJECT_NULL, 0,
@@ -49,15 +49,15 @@ T* AllocateTable(size_t count) {
 // holes outside the native reservations. Visit only their intersections with
 // the two windows; the original address is retained for relative backing offsets.
 template <typename States, typename Func>
-void ForEachWindowRange(States& states, u64 address, u64 size, Func&& visit) {
-    if (size > std::numeric_limits<u64>::max() - address) {
+void ForEachWindowRange(States& states, uint64_t address, uint64_t size, Func&& visit) {
+    if (size > std::numeric_limits<uint64_t>::max() - address) {
         LOG_ERROR(HW_Memory, "NCE: overflowing guest range at {:#x}, size {:#x}", address, size);
         return;
     }
-    const u64 end = address + size;
+    const uint64_t end = address + size;
     for (auto& state : states) {
-        const u64 begin = std::max(address, state.window.start);
-        const u64 clipped_end = std::min(end, state.window.end);
+        const uint64_t begin = std::max(address, state.window.start);
+        const uint64_t clipped_end = std::min(end, state.window.end);
         if (begin < clipped_end) {
             visit(state, begin, clipped_end);
         }
@@ -66,19 +66,19 @@ void ForEachWindowRange(States& states, u64 address, u64 size, Func&& visit) {
 
 } // namespace
 
-NceDirectMap::NceDirectMap(mach_port_t backing_entry, u8* base)
+NceDirectMap::NceDirectMap(mach_port_t backing_entry, uint8_t* base)
     : backing_base(base), entry(backing_entry) {}
 
 NceDirectMap::~NceDirectMap() {
     if (atomic_table) munmap(atomic_table, AtomicTableSize);
     for (const WindowState& state : states) {
         munmap(reinterpret_cast<void*>(state.window.start), state.window.end - state.window.start);
-        munmap(state.guest, state.guest_count * sizeof(u64));
-        munmap(state.host, state.guest_count / 4 * sizeof(u64));
+        munmap(state.guest, state.guest_count * sizeof(uint64_t));
+        munmap(state.host, state.guest_count / 4 * sizeof(uint64_t));
     }
 }
 
-bool NceDirectMap::Reserve(u64 min_low_size) {
+bool NceDirectMap::Reserve(uint64_t min_low_size) {
     // The largest free range of the low window. Another thread may map into it between the
     // scan and the reservation, so retry a few times.
     Window low{};
@@ -94,10 +94,10 @@ bool NceDirectMap::Reserve(u64 min_low_size) {
             const kern_return_t kr =
                 mach_vm_region(mach_task_self(), &region, &region_size, VM_REGION_BASIC_INFO_64,
                                reinterpret_cast<vm_region_info_t>(&info), &count, &object);
-            const u64 hole_end = kr == KERN_SUCCESS ? std::min<u64>(region, LowWindowCeiling)
+            const uint64_t hole_end = kr == KERN_SUCCESS ? std::min<uint64_t>(region, LowWindowCeiling)
                                                     : LowWindowCeiling;
-            const u64 start = AlignUp(address, WindowAlignment);
-            const u64 end = AlignDown(hole_end, WindowAlignment);
+            const uint64_t start = AlignUp(address, WindowAlignment);
+            const uint64_t end = AlignDown(hole_end, WindowAlignment);
             if (end > start && end - start > best.end - best.start) {
                 best = {start, end};
             }
@@ -128,8 +128,8 @@ bool NceDirectMap::Reserve(u64 min_low_size) {
         WindowState state{};
         state.window = window;
         state.guest_count = (window.end - window.start) / GuestPageSize;
-        state.guest = AllocateTable<std::atomic<u64>>(state.guest_count);
-        state.host = AllocateTable<u64>(state.guest_count / 4);
+        state.guest = AllocateTable<std::atomic<uint64_t>>(state.guest_count);
+        state.host = AllocateTable<uint64_t>(state.guest_count / 4);
         ASSERT(state.guest != nullptr && state.host != nullptr);
         windows.push_back(window);
         states.push_back(state);
@@ -140,14 +140,14 @@ bool NceDirectMap::Reserve(u64 min_low_size) {
             AtomicTableSize - 1, VM_FLAGS_ANYWHERE, MEMORY_OBJECT_NULL, 0, FALSE,
             VM_PROT_READ | VM_PROT_WRITE, VM_PROT_ALL, VM_INHERIT_NONE);
         if (result != KERN_SUCCESS) return false;
-        atomic_table = reinterpret_cast<std::atomic<u64>*>(table);
+        atomic_table = reinterpret_cast<std::atomic<uint64_t>*>(table);
     }
     LOG_INFO(HW_Memory, "NCE: guest windows [{:#x}, {:#x}) and [{:#x}, {:#x})", low.start, low.end,
              HighWindowStart, HighWindowEnd);
     return true;
 }
 
-bool NceDirectMap::Contains(u64 address, u64 size) const {
+bool NceDirectMap::Contains(uint64_t address, uint64_t size) const {
     for (const Window& window : windows) {
         if (address >= window.start && address <= window.end && size <= window.end - address) {
             return true;
@@ -156,7 +156,7 @@ bool NceDirectMap::Contains(u64 address, u64 size) const {
     return false;
 }
 
-std::atomic<u64>* NceDirectMap::GuestEntry(u64 address) const {
+std::atomic<uint64_t>* NceDirectMap::GuestEntry(uint64_t address) const {
     for (const WindowState& state : states) {
         if (address >= state.window.start && address < state.window.end) {
             return &state.guest[(address - state.window.start) / GuestPageSize];
@@ -165,10 +165,10 @@ std::atomic<u64>* NceDirectMap::GuestEntry(u64 address) const {
     return nullptr;
 }
 
-void NceDirectMap::Map(u64 address, u64 backing_offset, u64 size, u32 perm) {
+void NceDirectMap::Map(uint64_t address, uint64_t backing_offset, uint64_t size, uint32_t perm) {
     std::scoped_lock lk{mutex};
-    ForEachWindowRange(states, address, size, [&](WindowState& state, u64 begin, u64 end) {
-        for (u64 page = begin; page < end; page += GuestPageSize) {
+    ForEachWindowRange(states, address, size, [&](WindowState& state, uint64_t begin, uint64_t end) {
+        for (uint64_t page = begin; page < end; page += GuestPageSize) {
             auto& guest = state.guest[(page - state.window.start) / GuestPageSize];
             guest.store(Mapped | (backing_offset + page - address) | (perm & PermMask),
                         std::memory_order_relaxed);
@@ -177,10 +177,10 @@ void NceDirectMap::Map(u64 address, u64 backing_offset, u64 size, u32 perm) {
     });
 }
 
-void NceDirectMap::Unmap(u64 address, u64 size) {
+void NceDirectMap::Unmap(uint64_t address, uint64_t size) {
     std::scoped_lock lk{mutex};
-    ForEachWindowRange(states, address, size, [&](WindowState& state, u64 begin, u64 end) {
-        for (u64 page = begin; page < end; page += GuestPageSize) {
+    ForEachWindowRange(states, address, size, [&](WindowState& state, uint64_t begin, uint64_t end) {
+        for (uint64_t page = begin; page < end; page += GuestPageSize) {
             state.guest[(page - state.window.start) / GuestPageSize].store(
                 0, std::memory_order_relaxed);
         }
@@ -188,12 +188,12 @@ void NceDirectMap::Unmap(u64 address, u64 size) {
     });
 }
 
-void NceDirectMap::Protect(u64 address, u64 size, u32 perm) {
+void NceDirectMap::Protect(uint64_t address, uint64_t size, uint32_t perm) {
     std::scoped_lock lk{mutex};
-    ForEachWindowRange(states, address, size, [&](WindowState& state, u64 begin, u64 end) {
-        for (u64 page = begin; page < end; page += GuestPageSize) {
+    ForEachWindowRange(states, address, size, [&](WindowState& state, uint64_t begin, uint64_t end) {
+        for (uint64_t page = begin; page < end; page += GuestPageSize) {
             auto& guest = state.guest[(page - state.window.start) / GuestPageSize];
-            const u64 value = guest.load(std::memory_order_relaxed);
+            const uint64_t value = guest.load(std::memory_order_relaxed);
             if ((value & Mapped) != 0) {
                 guest.store((value & ~PermMask) | (perm & PermMask), std::memory_order_relaxed);
             }
@@ -202,14 +202,14 @@ void NceDirectMap::Protect(u64 address, u64 size, u32 perm) {
     });
 }
 
-void NceDirectMap::SetAccessMask(u64 address, u64 size, u32 allowed) {
+void NceDirectMap::SetAccessMask(uint64_t address, uint64_t size, uint32_t allowed) {
     // Only reads and writes are ever denied: execution needs no tracking.
-    const u64 denied = static_cast<u64>(~allowed & (PermRead | PermWrite)) << DenyShift;
+    const uint64_t denied = static_cast<uint64_t>(~allowed & (PermRead | PermWrite)) << DenyShift;
     std::scoped_lock lk{mutex};
-    ForEachWindowRange(states, address, size, [&](WindowState& state, u64 begin, u64 end) {
-        for (u64 page = begin; page < end; page += GuestPageSize) {
+    ForEachWindowRange(states, address, size, [&](WindowState& state, uint64_t begin, uint64_t end) {
+        for (uint64_t page = begin; page < end; page += GuestPageSize) {
             auto& guest = state.guest[(page - state.window.start) / GuestPageSize];
-            const u64 value = guest.load(std::memory_order_relaxed);
+            const uint64_t value = guest.load(std::memory_order_relaxed);
             if ((value & Mapped) != 0) {
                 guest.store((value & ~(PermMask << DenyShift)) | denied,
                             std::memory_order_release);
@@ -230,8 +230,8 @@ void NceDirectMap::SetAccessMaskBatch(std::span<const AccessMaskRange> ranges) {
 
     struct DirtyHostRange {
         size_t state_index;
-        u64 begin;
-        u64 end;
+        uint64_t begin;
+        uint64_t end;
     };
     thread_local std::vector<DirtyHostRange> dirty;
     dirty.clear();
@@ -242,31 +242,31 @@ void NceDirectMap::SetAccessMaskBatch(std::span<const AccessMaskRange> ranges) {
         if (range.size == 0) {
             continue;
         }
-        if (range.size > std::numeric_limits<u64>::max() - range.address) {
+        if (range.size > std::numeric_limits<uint64_t>::max() - range.address) {
             LOG_ERROR(HW_Memory, "NCE: overflowing guest range at {:#x}, size {:#x}", range.address,
                       range.size);
             continue;
         }
-        const u64 denied = static_cast<u64>(~range.allowed & (PermRead | PermWrite)) << DenyShift;
-        const u64 range_end = range.address + range.size;
+        const uint64_t denied = static_cast<uint64_t>(~range.allowed & (PermRead | PermWrite)) << DenyShift;
+        const uint64_t range_end = range.address + range.size;
         for (size_t state_index = 0; state_index < states.size(); ++state_index) {
             WindowState& state = states[state_index];
-            const u64 begin = std::max(range.address, state.window.start);
-            const u64 end = std::min(range_end, state.window.end);
+            const uint64_t begin = std::max(range.address, state.window.start);
+            const uint64_t end = std::min(range_end, state.window.end);
             if (begin >= end) {
                 continue;
             }
-            for (u64 page = begin; page < end; page += GuestPageSize) {
+            for (uint64_t page = begin; page < end; page += GuestPageSize) {
                 auto& guest = state.guest[(page - state.window.start) / GuestPageSize];
-                const u64 value = guest.load(std::memory_order_relaxed);
+                const uint64_t value = guest.load(std::memory_order_relaxed);
                 if ((value & Mapped) != 0) {
-                    const u64 updated = (value & ~(PermMask << DenyShift)) | denied;
+                    const uint64_t updated = (value & ~(PermMask << DenyShift)) | denied;
                     guest.store(updated, std::memory_order_release);
                     if (atomic_table) {
-                        const u64 permissions =
+                        const uint64_t permissions =
                             (updated & PermMask) & ~((updated >> DenyShift) & PermMask);
-                        const u64 translated =
-                            (reinterpret_cast<u64>(backing_base) + (updated & OffsetMask) - page) |
+                        const uint64_t translated =
+                            (reinterpret_cast<uint64_t>(backing_base) + (updated & OffsetMask) - page) |
                             (permissions & (PermRead | PermWrite));
                         atomic_table[page / GuestPageSize].store(translated,
                                                                  std::memory_order_release);
@@ -302,28 +302,28 @@ void NceDirectMap::SetAccessMaskBatch(std::span<const AccessMaskRange> ranges) {
     UpdateWindow(states[cur.state_index], cur.begin, cur.end);
 }
 
-bool NceDirectMap::AccessAllowed(u64 address, bool write) const {
-    const std::atomic<u64>* guest = GuestEntry(address);
+bool NceDirectMap::AccessAllowed(uint64_t address, bool write) const {
+    const std::atomic<uint64_t>* guest = GuestEntry(address);
     if (guest == nullptr) {
         return false;
     }
-    const u64 value = guest->load(std::memory_order_relaxed);
+    const uint64_t value = guest->load(std::memory_order_relaxed);
     return (value & Mapped) != 0 && (value & (write ? PermWrite : PermRead)) != 0;
 }
 
-bool NceDirectMap::TrackedAccessAllowed(u64 address, bool write) const {
+bool NceDirectMap::TrackedAccessAllowed(uint64_t address, bool write) const {
     const auto* guest = GuestEntry(address);
     if (!guest) return false;
-    const u64 value = guest->load(std::memory_order_acquire);
-    const u64 permission = write ? PermWrite : PermRead;
+    const uint64_t value = guest->load(std::memory_order_acquire);
+    const uint64_t permission = write ? PermWrite : PermRead;
     return (value & Mapped) != 0 && (value & permission) != 0 &&
            ((value >> DenyShift) & permission) == 0;
 }
 
-bool NceDirectMap::HostAccessAllowed(u64 address, bool write) const {
+bool NceDirectMap::HostAccessAllowed(uint64_t address, bool write) const {
     for (const WindowState& state : states) {
         if (address >= state.window.start && address < state.window.end) {
-            const u64 value = std::atomic_ref<u64>{
+            const uint64_t value = std::atomic_ref<uint64_t>{
                 state.host[(address - state.window.start) / HostPageSize]}
                                   .load(std::memory_order_relaxed);
             return (value & Mapped) != 0 && (value & (write ? PermWrite : PermRead)) != 0;
@@ -332,15 +332,15 @@ bool NceDirectMap::HostAccessAllowed(u64 address, bool write) const {
     return false;
 }
 
-void NceDirectMap::Update(WindowState& state, u64 begin, u64 end) {
+void NceDirectMap::Update(WindowState& state, uint64_t begin, uint64_t end) {
     if (atomic_table) {
-        for (u64 page = begin; page < end; page += GuestPageSize) {
-            const u64 value = state.guest[(page - state.window.start) / GuestPageSize].load(
+        for (uint64_t page = begin; page < end; page += GuestPageSize) {
+            const uint64_t value = state.guest[(page - state.window.start) / GuestPageSize].load(
                 std::memory_order_relaxed);
-            u64 translated = 0;
+            uint64_t translated = 0;
             if (value & Mapped) {
-                const u64 permissions = (value & PermMask) & ~((value >> DenyShift) & PermMask);
-                translated = (reinterpret_cast<u64>(backing_base) + (value & OffsetMask) - page)
+                const uint64_t permissions = (value & PermMask) & ~((value >> DenyShift) & PermMask);
+                translated = (reinterpret_cast<uint64_t>(backing_base) + (value & OffsetMask) - page)
                              | (permissions & (PermRead | PermWrite));
             }
             atomic_table[page / GuestPageSize].store(translated, std::memory_order_release);
@@ -349,14 +349,14 @@ void NceDirectMap::Update(WindowState& state, u64 begin, u64 end) {
     UpdateWindow(state, begin, end);
 }
 
-void NceDirectMap::UpdateWindow(WindowState& state, u64 begin, u64 end) {
+void NceDirectMap::UpdateWindow(WindowState& state, uint64_t begin, uint64_t end) {
     enum class Action { None, Clear, Remap, Protect };
     struct Run {
         Action action{Action::None};
-        u64 address{};
-        u64 size{};
-        u64 offset{};
-        u32 prot{};
+        uint64_t address{};
+        uint64_t size{};
+        uint64_t offset{};
+        uint32_t prot{};
     } run;
 
     const auto flush = [&] {
@@ -388,33 +388,33 @@ void NceDirectMap::UpdateWindow(WindowState& state, u64 begin, u64 end) {
         run = {};
     };
 
-    const u64 first = AlignDown(begin, HostPageSize);
-    const u64 last = AlignUp(end, HostPageSize);
-    for (u64 host_page = first; host_page < last; host_page += HostPageSize) {
+    const uint64_t first = AlignDown(begin, HostPageSize);
+    const uint64_t last = AlignUp(end, HostPageSize);
+    for (uint64_t host_page = first; host_page < last; host_page += HostPageSize) {
         const size_t index = (host_page - state.window.start) / HostPageSize;
-        const std::atomic<u64>* guest = &state.guest[index * 4];
+        const std::atomic<uint64_t>* guest = &state.guest[index * 4];
 
         // Desired state of the host page.
-        u64 desired = HostNone;
-        u64 base = ~0ULL;
-        u32 perm = 0;
-        u32 denied = 0;
+        uint64_t desired = HostNone;
+        uint64_t base = ~0ULL;
+        uint32_t perm = 0;
+        uint32_t denied = 0;
         bool direct = true;
-        for (u64 i = 0; i < 4; i++) {
-            const u64 value = guest[i].load(std::memory_order_relaxed);
+        for (uint64_t i = 0; i < 4; i++) {
+            const uint64_t value = guest[i].load(std::memory_order_relaxed);
             if ((value & Mapped) == 0) {
                 continue;
             }
-            const u64 page_base = (value & OffsetMask) - i * GuestPageSize;
+            const uint64_t page_base = (value & OffsetMask) - i * GuestPageSize;
             if (base == ~0ULL) {
                 base = page_base;
             }
             direct &= page_base == base && (base % HostPageSize) == 0;
-            perm |= static_cast<u32>(value & PermMask);
-            denied |= static_cast<u32>((value >> DenyShift) & PermMask);
+            perm |= static_cast<uint32_t>(value & PermMask);
+            denied |= static_cast<uint32_t>((value >> DenyShift) & PermMask);
         }
         if (base != ~0ULL && direct) {
-            u32 prot = perm & ~denied;
+            uint32_t prot = perm & ~denied;
             if ((prot & PermWrite) != 0 && (prot & PermExecute) != 0) {
                 prot &= ~PermWrite;
             }
@@ -426,8 +426,8 @@ void NceDirectMap::UpdateWindow(WindowState& state, u64 begin, u64 end) {
             desired = Mapped | base | prot;
         }
 
-        const u64 current = std::atomic_ref<u64>{state.host[index]}.load(std::memory_order_relaxed);
-        const u64 effective_current = current == 0 ? HostNone : current;
+        const uint64_t current = std::atomic_ref<uint64_t>{state.host[index]}.load(std::memory_order_relaxed);
+        const uint64_t effective_current = current == 0 ? HostNone : current;
         Action action = Action::None;
         if (desired != effective_current) {
             if (desired == HostNone) {
@@ -439,10 +439,10 @@ void NceDirectMap::UpdateWindow(WindowState& state, u64 begin, u64 end) {
                 action = Action::Remap;
             }
         }
-        std::atomic_ref<u64>{state.host[index]}.store(desired, std::memory_order_release);
+        std::atomic_ref<uint64_t>{state.host[index]}.store(desired, std::memory_order_release);
 
-        const u32 prot = static_cast<u32>(desired & PermMask);
-        const u64 offset = desired & OffsetMask;
+        const uint32_t prot = static_cast<uint32_t>(desired & PermMask);
+        const uint64_t offset = desired & OffsetMask;
         const bool extends = action == run.action && run.address + run.size == host_page &&
                              (action == Action::Clear ||
                               (prot == run.prot &&

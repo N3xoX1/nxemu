@@ -6,13 +6,13 @@
 
 namespace Shader::Maxwell {
 namespace {
-enum class FloatFormat : u64 {
+enum class FloatFormat : uint64_t {
     F16 = 1,
     F32 = 2,
     F64 = 3,
 };
 
-enum class RoundingOp : u64 {
+enum class RoundingOp : uint64_t {
     None = 0,
     Pass = 3,
     Round = 8,
@@ -21,7 +21,7 @@ enum class RoundingOp : u64 {
     Trunc = 11,
 };
 
-[[nodiscard]] u32 WidthSize(FloatFormat width) {
+[[nodiscard]] uint32_t WidthSize(FloatFormat width) {
     switch (width) {
     case FloatFormat::F16:
         return 16;
@@ -34,21 +34,21 @@ enum class RoundingOp : u64 {
     }
 }
 
-void F2F(TranslatorVisitor& v, u64 insn, const IR::F16F32F64& src_a, bool abs) {
+void F2F(TranslatorVisitor& v, uint64_t insn, const IR::F16F32F64& src_a, bool abs) {
     union {
-        u64 insn;
+        uint64_t insn;
         BitField<0, 8, IR::Reg> dest_reg;
-        BitField<44, 1, u64> ftz;
-        BitField<45, 1, u64> neg;
-        BitField<47, 1, u64> cc;
-        BitField<50, 1, u64> sat;
-        BitField<39, 4, u64> rounding_op;
+        BitField<44, 1, uint64_t> ftz;
+        BitField<45, 1, uint64_t> neg;
+        BitField<47, 1, uint64_t> cc;
+        BitField<50, 1, uint64_t> sat;
+        BitField<39, 4, uint64_t> rounding_op;
         BitField<39, 2, FpRounding> rounding;
         BitField<10, 2, FloatFormat> src_size;
         BitField<8, 2, FloatFormat> dst_size;
 
         [[nodiscard]] RoundingOp RoundingOperation() const {
-            constexpr u64 rounding_mask = 0x0B;
+            constexpr uint64_t rounding_mask = 0x0B;
             return static_cast<RoundingOp>(rounding_op.Value() & rounding_mask);
         }
     } const f2f{insn};
@@ -133,12 +133,12 @@ void F2F(TranslatorVisitor& v, u64 insn, const IR::F16F32F64& src_a, bool abs) {
 }
 } // Anonymous namespace
 
-void TranslatorVisitor::F2F_reg(u64 insn) {
+void TranslatorVisitor::F2F_reg(uint64_t insn) {
     union {
-        u64 insn;
-        BitField<49, 1, u64> abs;
+        uint64_t insn;
+        BitField<49, 1, uint64_t> abs;
         BitField<10, 2, FloatFormat> src_size;
-        BitField<41, 1, u64> selector;
+        BitField<41, 1, uint64_t> selector;
     } const f2f{insn};
 
     IR::F16F32F64 src_a;
@@ -160,12 +160,12 @@ void TranslatorVisitor::F2F_reg(u64 insn) {
     F2F(*this, insn, src_a, f2f.abs != 0);
 }
 
-void TranslatorVisitor::F2F_cbuf(u64 insn) {
+void TranslatorVisitor::F2F_cbuf(uint64_t insn) {
     union {
-        u64 insn;
-        BitField<49, 1, u64> abs;
+        uint64_t insn;
+        BitField<49, 1, uint64_t> abs;
         BitField<10, 2, FloatFormat> src_size;
-        BitField<41, 1, u64> selector;
+        BitField<41, 1, uint64_t> selector;
     } const f2f{insn};
 
     IR::F16F32F64 src_a;
@@ -187,20 +187,20 @@ void TranslatorVisitor::F2F_cbuf(u64 insn) {
     F2F(*this, insn, src_a, f2f.abs != 0);
 }
 
-void TranslatorVisitor::F2F_imm([[maybe_unused]] u64 insn) {
+void TranslatorVisitor::F2F_imm([[maybe_unused]] uint64_t insn) {
     union {
-        u64 insn;
-        BitField<49, 1, u64> abs;
+        uint64_t insn;
+        BitField<49, 1, uint64_t> abs;
         BitField<10, 2, FloatFormat> src_size;
-        BitField<41, 1, u64> selector;
-        BitField<20, 19, u64> imm;
-        BitField<56, 1, u64> imm_neg;
+        BitField<41, 1, uint64_t> selector;
+        BitField<20, 19, uint64_t> imm;
+        BitField<56, 1, uint64_t> imm_neg;
     } const f2f{insn};
 
     IR::F16F32F64 src_a;
     switch (f2f.src_size) {
     case FloatFormat::F16: {
-        const u32 imm{static_cast<u32>(f2f.imm & 0x0000ffff)};
+        const uint32_t imm{static_cast<uint32_t>(f2f.imm & 0x0000ffff)};
         const IR::Value vector{ir.UnpackFloat2x16(ir.Imm32(imm | (imm << 16)))};
         src_a = IR::F16{ir.CompositeExtract(vector, f2f.selector != 0 ? 0 : 1)};
         if (f2f.imm_neg != 0) {

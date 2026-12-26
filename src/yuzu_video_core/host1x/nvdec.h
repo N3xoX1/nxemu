@@ -5,7 +5,7 @@
 
 #include <memory>
 #include <vector>
-#include "yuzu_common/common_types.h"
+#include <cstdint>
 #include "yuzu_video_core/host1x/codecs/codec.h"
 
 namespace Tegra {
@@ -20,7 +20,7 @@ public:
     ~Nvdec();
 
     /// Writes the method into the state, Invoke Execute() if encountered
-    void ProcessMethod(u32 method, u32 argument);
+    void ProcessMethod(uint32_t method, uint32_t argument);
 
     /// Return most recently decoded frame
     [[nodiscard]] std::unique_ptr<FFmpeg::Frame> GetFrame();

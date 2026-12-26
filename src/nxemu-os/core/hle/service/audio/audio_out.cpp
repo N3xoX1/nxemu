@@ -17,7 +17,7 @@ using namespace AudioCore::AudioOut;
 
 IAudioOut::IAudioOut(Core::System& system_, std::shared_ptr<Manager> manager, size_t session_id,
                      const std::string& device_name, const AudioOutParameter& in_params,
-                     Kernel::KProcess* handle, u64 applet_resource_user_id)
+                     Kernel::KProcess* handle, uint64_t applet_resource_user_id)
     : ServiceFramework{system_, "IAudioOut"}, service_context{system_, "IAudioOut"},
       event{service_context.CreateEvent("AudioOutEvent")}, process{handle},
       owner{std::move(manager)},
@@ -52,8 +52,8 @@ IAudioOut::~IAudioOut() {
     process->Close();
 }
 
-Result IAudioOut::GetAudioOutState(Out<u32> out_state) {
-    *out_state = static_cast<u32>(impl->GetState());
+Result IAudioOut::GetAudioOutState(Out<uint32_t> out_state) {
+    *out_state = static_cast<uint32_t>(impl->GetState());
     LOG_DEBUG(Service_Audio, "called. state={}", *out_state);
     R_SUCCEED();
 }
@@ -69,12 +69,12 @@ Result IAudioOut::Stop() {
 }
 
 Result IAudioOut::AppendAudioOutBuffer(
-    InArray<AudioOutBuffer, BufferAttr_HipcMapAlias> audio_out_buffer, u64 buffer_client_ptr) {
+    InArray<AudioOutBuffer, BufferAttr_HipcMapAlias> audio_out_buffer, uint64_t buffer_client_ptr) {
     R_RETURN(this->AppendAudioOutBufferAuto(audio_out_buffer, buffer_client_ptr));
 }
 
 Result IAudioOut::AppendAudioOutBufferAuto(
-    InArray<AudioOutBuffer, BufferAttr_HipcAutoSelect> audio_out_buffer, u64 buffer_client_ptr) {
+    InArray<AudioOutBuffer, BufferAttr_HipcAutoSelect> audio_out_buffer, uint64_t buffer_client_ptr) {
     if (audio_out_buffer.empty()) {
         LOG_ERROR(Service_Audio, "Input buffer is too small for an AudioOutBuffer!");
         R_THROW(Audio::ResultInsufficientBuffer);
@@ -92,12 +92,12 @@ Result IAudioOut::RegisterBufferEvent(OutCopyHandle<Kernel::KReadableEvent> out_
 }
 
 Result IAudioOut::GetReleasedAudioOutBuffers(
-    OutArray<u64, BufferAttr_HipcMapAlias> out_audio_buffer, Out<u32> out_count) {
+    OutArray<uint64_t, BufferAttr_HipcMapAlias> out_audio_buffer, Out<uint32_t> out_count) {
     R_RETURN(this->GetReleasedAudioOutBuffersAuto(out_audio_buffer, out_count));
 }
 
 Result IAudioOut::GetReleasedAudioOutBuffersAuto(
-    OutArray<u64, BufferAttr_HipcAutoSelect> out_audio_buffer, Out<u32> out_count) {
+    OutArray<uint64_t, BufferAttr_HipcAutoSelect> out_audio_buffer, Out<uint32_t> out_count) {
 
     if (!out_audio_buffer.empty()) {
         out_audio_buffer[0] = 0;
@@ -109,7 +109,7 @@ Result IAudioOut::GetReleasedAudioOutBuffersAuto(
     R_SUCCEED();
 }
 
-Result IAudioOut::ContainsAudioOutBuffer(Out<bool> out_contains_buffer, u64 buffer_client_ptr) {
+Result IAudioOut::ContainsAudioOutBuffer(Out<bool> out_contains_buffer, uint64_t buffer_client_ptr) {
     *out_contains_buffer = impl->ContainsAudioBuffer(buffer_client_ptr);
 
     LOG_DEBUG(Service_Audio, "called. Is buffer {:08X} registered? {}", buffer_client_ptr,
@@ -117,13 +117,13 @@ Result IAudioOut::ContainsAudioOutBuffer(Out<bool> out_contains_buffer, u64 buff
     R_SUCCEED();
 }
 
-Result IAudioOut::GetAudioOutBufferCount(Out<u32> out_buffer_count) {
+Result IAudioOut::GetAudioOutBufferCount(Out<uint32_t> out_buffer_count) {
     *out_buffer_count = impl->GetBufferCount();
     LOG_DEBUG(Service_Audio, "called. Buffer count={}", *out_buffer_count);
     R_SUCCEED();
 }
 
-Result IAudioOut::GetAudioOutPlayedSampleCount(Out<u64> out_played_sample_count) {
+Result IAudioOut::GetAudioOutPlayedSampleCount(Out<uint64_t> out_played_sample_count) {
     *out_played_sample_count = impl->GetPlayedSampleCount();
     LOG_DEBUG(Service_Audio, "called. Played samples={}", *out_played_sample_count);
     R_SUCCEED();
@@ -135,13 +135,13 @@ Result IAudioOut::FlushAudioOutBuffers(Out<bool> out_flushed) {
     R_SUCCEED();
 }
 
-Result IAudioOut::SetAudioOutVolume(f32 volume) {
+Result IAudioOut::SetAudioOutVolume(float volume) {
     LOG_DEBUG(Service_Audio, "called. Volume={}", volume);
     impl->SetVolume(volume);
     R_SUCCEED();
 }
 
-Result IAudioOut::GetAudioOutVolume(Out<f32> out_volume) {
+Result IAudioOut::GetAudioOutVolume(Out<float> out_volume) {
     *out_volume = impl->GetVolume();
     LOG_DEBUG(Service_Audio, "called. Volume={}", *out_volume);
     R_SUCCEED();

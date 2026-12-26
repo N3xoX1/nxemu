@@ -4,6 +4,7 @@
 #pragma once
 
 #include "common/vector_math.h"
+#include <array>
 
 namespace Common
 {

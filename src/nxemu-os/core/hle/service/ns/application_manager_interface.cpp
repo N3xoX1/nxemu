@@ -319,22 +319,22 @@ void IApplicationManagerInterface::GetApplicationControlDataRequest(HLERequestCo
 }
 
 Result IApplicationManagerInterface::GetApplicationControlData(
-    OutBuffer<BufferAttr_HipcMapAlias> out_buffer, Out<u32> out_actual_size,
-    ApplicationControlSource application_control_source, u64 application_id) {
+    OutBuffer<BufferAttr_HipcMapAlias> out_buffer, Out<uint32_t> out_actual_size,
+    ApplicationControlSource application_control_source, uint64_t application_id) {
     LOG_DEBUG(Service_NS, "called");
     R_RETURN(IReadOnlyApplicationControlDataInterface(system).GetApplicationControlData(
         out_buffer, out_actual_size, application_control_source, application_id));
 }
 
 Result IApplicationManagerInterface::GetApplicationDesiredLanguage(
-    Out<ApplicationLanguage> out_desired_language, u32 supported_languages) {
+    Out<ApplicationLanguage> out_desired_language, uint32_t supported_languages) {
     LOG_DEBUG(Service_NS, "called");
     R_RETURN(IReadOnlyApplicationControlDataInterface(system).GetApplicationDesiredLanguage(
         out_desired_language, supported_languages));
 }
 
 Result IApplicationManagerInterface::ConvertApplicationLanguageToLanguageCode(
-    Out<u64> out_language_code, ApplicationLanguage application_language) {
+    Out<uint64_t> out_language_code, ApplicationLanguage application_language) {
     LOG_DEBUG(Service_NS, "called");
     R_RETURN(
         IReadOnlyApplicationControlDataInterface(system).ConvertApplicationLanguageToLanguageCode(
@@ -342,8 +342,8 @@ Result IApplicationManagerInterface::ConvertApplicationLanguageToLanguageCode(
 }
 
 Result IApplicationManagerInterface::ListApplicationRecord(
-    OutArray<ApplicationRecord, BufferAttr_HipcMapAlias> out_records, Out<s32> out_count,
-    s32 offset) {
+    OutArray<ApplicationRecord, BufferAttr_HipcMapAlias> out_records, Out<int32_t> out_count,
+    int32_t offset) {
     UNIMPLEMENTED();
     R_SUCCEED();
 }
@@ -372,7 +372,7 @@ Result IApplicationManagerInterface::IsAnyApplicationEntityInstalled(
 
 Result IApplicationManagerInterface::GetApplicationView(
     OutArray<ApplicationView, BufferAttr_HipcMapAlias> out_application_views,
-    InArray<u64, BufferAttr_HipcMapAlias> application_ids) {
+    InArray<uint64_t, BufferAttr_HipcMapAlias> application_ids) {
     const auto size = std::min(out_application_views.size(), application_ids.size());
     LOG_WARNING(Service_NS, "(STUBBED) called, size={}", application_ids.size());
 
@@ -390,7 +390,7 @@ Result IApplicationManagerInterface::GetApplicationView(
 
 Result IApplicationManagerInterface::GetApplicationViewWithPromotionInfo(
     OutArray<ApplicationViewWithPromotionInfo, BufferAttr_HipcMapAlias> out_application_views,
-    InArray<u64, BufferAttr_HipcMapAlias> application_ids) {
+    InArray<uint64_t, BufferAttr_HipcMapAlias> application_ids) {
     const auto size = std::min(out_application_views.size(), application_ids.size());
     LOG_WARNING(Service_NS, "(STUBBED) called, size={}", application_ids.size());
 
@@ -408,8 +408,8 @@ Result IApplicationManagerInterface::GetApplicationViewWithPromotionInfo(
 }
 
 Result IApplicationManagerInterface::GetApplicationRightsOnClient(
-    OutArray<ApplicationRightsOnClient, BufferAttr_HipcMapAlias> out_rights, Out<u32> out_count,
-    u32 flags, u64 application_id, Uid account_id) {
+    OutArray<ApplicationRightsOnClient, BufferAttr_HipcMapAlias> out_rights, Out<uint32_t> out_count,
+    uint32_t flags, uint64_t application_id, Uid account_id) {
     LOG_WARNING(Service_NS, "(STUBBED) called, flags={}, application_id={:016X}, account_id={}",
                 flags, application_id, account_id.uuid.FormattedString());
 
@@ -434,21 +434,21 @@ Result IApplicationManagerInterface::CheckSdCardMountStatus() {
     R_RETURN(IContentManagementInterface(system).CheckSdCardMountStatus());
 }
 
-Result IApplicationManagerInterface::GetTotalSpaceSize(Out<s64> out_total_space_size,
-                                                       u64 storage_id) {
+Result IApplicationManagerInterface::GetTotalSpaceSize(Out<int64_t> out_total_space_size,
+                                                       uint64_t storage_id) {
     LOG_DEBUG(Service_NS, "called");
     R_RETURN(IContentManagementInterface(system).GetTotalSpaceSize(out_total_space_size, storage_id));
 }
 
-Result IApplicationManagerInterface::GetFreeSpaceSize(Out<s64> out_free_space_size,
-                                                      u64 storage_id) {
+Result IApplicationManagerInterface::GetFreeSpaceSize(Out<int64_t> out_free_space_size,
+                                                      uint64_t storage_id) {
     LOG_DEBUG(Service_NS, "called");
     R_RETURN(IContentManagementInterface(system).GetFreeSpaceSize(out_free_space_size, storage_id));
 }
 
-Result IApplicationManagerInterface::GetStorageSize(Out<s64> out_total_space_size,
-                                                    Out<s64> out_free_space_size,
-                                                    u8 storage_id) {
+Result IApplicationManagerInterface::GetStorageSize(Out<int64_t> out_total_space_size,
+                                                    Out<int64_t> out_free_space_size,
+                                                    uint8_t storage_id) {
     LOG_DEBUG(Service_NS, "called, storage_id={}", storage_id);
     IContentManagementInterface content_management(system);
     R_TRY(content_management.GetTotalSpaceSize(out_total_space_size, storage_id));
@@ -474,27 +474,27 @@ Result IApplicationManagerInterface::ResumeAll() {
     R_SUCCEED();
 }
 
-Result IApplicationManagerInterface::TouchApplication(u64 application_id) {
+Result IApplicationManagerInterface::TouchApplication(uint64_t application_id) {
     LOG_WARNING(Service_NS, "(STUBBED) called. application_id={:016X}", application_id);
     R_SUCCEED();
 }
 
 Result IApplicationManagerInterface::IsApplicationUpdateRequested(Out<bool> out_update_required,
-                                                                  Out<u32> out_update_version,
-                                                                  u64 application_id) {
+                                                                  Out<uint32_t> out_update_version,
+                                                                  uint64_t application_id) {
     LOG_WARNING(Service_NS, "(STUBBED) called. application_id={:016X}", application_id);
     *out_update_required = false;
     *out_update_version = 0;
     R_SUCCEED();
 }
 
-Result IApplicationManagerInterface::CheckApplicationLaunchVersion(u64 application_id) {
+Result IApplicationManagerInterface::CheckApplicationLaunchVersion(uint64_t application_id) {
     LOG_WARNING(Service_NS, "(STUBBED) called. application_id={:016X}", application_id);
     R_SUCCEED();
 }
 
 Result IApplicationManagerInterface::GetApplicationTerminateResult(Out<Result> out_result,
-                                                                   u64 application_id) {
+                                                                   uint64_t application_id) {
     LOG_WARNING(Service_NS, "(STUBBED) called. application_id={:016X}", application_id);
     *out_result = ResultSuccess;
     R_SUCCEED();

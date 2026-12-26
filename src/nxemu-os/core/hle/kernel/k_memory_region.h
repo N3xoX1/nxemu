@@ -6,7 +6,8 @@
 #include "common/asserts.h"
 #include "yuzu_common/common_funcs.h"
 #include "common/intrusive_red_black_tree.h"
-#include "yuzu_common/common_types.h"
+#include <array>
+#include <cstdint>
 #include "core/hle/kernel/k_memory_region_type.h"
 #include "core/hle/kernel/k_typed_address.h"
 
@@ -22,14 +23,14 @@ public:
     YUZU_NON_MOVEABLE(KMemoryRegion);
 
     constexpr KMemoryRegion() = default;
-    constexpr KMemoryRegion(u64 address, u64 last_address)
+    constexpr KMemoryRegion(uint64_t address, uint64_t last_address)
         : m_address{address}, m_last_address{last_address} {}
-    constexpr KMemoryRegion(u64 address, u64 last_address, u64 pair_address, u32 attributes,
-                            u32 type_id)
+    constexpr KMemoryRegion(uint64_t address, uint64_t last_address, uint64_t pair_address, uint32_t attributes,
+                            uint32_t type_id)
         : m_address(address), m_last_address(last_address), m_pair_address(pair_address),
           m_attributes(attributes), m_type_id(type_id) {}
-    constexpr KMemoryRegion(u64 address, u64 last_address, u32 attributes, u32 type_id)
-        : KMemoryRegion(address, last_address, std::numeric_limits<u64>::max(), attributes,
+    constexpr KMemoryRegion(uint64_t address, uint64_t last_address, uint32_t attributes, uint32_t type_id)
+        : KMemoryRegion(address, last_address, std::numeric_limits<uint64_t>::max(), attributes,
                         type_id) {}
 
     ~KMemoryRegion() = default;
@@ -44,19 +45,19 @@ public:
         }
     }
 
-    constexpr u64 GetAddress() const {
+    constexpr uint64_t GetAddress() const {
         return m_address;
     }
 
-    constexpr u64 GetPairAddress() const {
+    constexpr uint64_t GetPairAddress() const {
         return m_pair_address;
     }
 
-    constexpr u64 GetLastAddress() const {
+    constexpr uint64_t GetLastAddress() const {
         return m_last_address;
     }
 
-    constexpr u64 GetEndAddress() const {
+    constexpr uint64_t GetEndAddress() const {
         return this->GetLastAddress() + 1;
     }
 
@@ -64,46 +65,46 @@ public:
         return this->GetEndAddress() - this->GetAddress();
     }
 
-    constexpr u32 GetAttributes() const {
+    constexpr uint32_t GetAttributes() const {
         return m_attributes;
     }
 
-    constexpr u32 GetType() const {
+    constexpr uint32_t GetType() const {
         return m_type_id;
     }
 
-    constexpr void SetType(u32 type) {
+    constexpr void SetType(uint32_t type) {
         ASSERT(this->CanDerive(type));
         m_type_id = type;
     }
 
-    constexpr bool Contains(u64 addr) const {
+    constexpr bool Contains(uint64_t addr) const {
         ASSERT(this->GetEndAddress() != 0);
         return this->GetAddress() <= addr && addr <= this->GetLastAddress();
     }
 
-    constexpr bool IsDerivedFrom(u32 type) const {
+    constexpr bool IsDerivedFrom(uint32_t type) const {
         return (this->GetType() | type) == this->GetType();
     }
 
-    constexpr bool HasTypeAttribute(u32 attr) const {
+    constexpr bool HasTypeAttribute(uint32_t attr) const {
         return (this->GetType() | attr) == this->GetType();
     }
 
-    constexpr bool CanDerive(u32 type) const {
+    constexpr bool CanDerive(uint32_t type) const {
         return (this->GetType() | type) == type;
     }
 
-    constexpr void SetPairAddress(u64 a) {
+    constexpr void SetPairAddress(uint64_t a) {
         m_pair_address = a;
     }
 
-    constexpr void SetTypeAttribute(u32 attr) {
+    constexpr void SetTypeAttribute(uint32_t attr) {
         m_type_id |= attr;
     }
 
 private:
-    constexpr void Reset(u64 a, u64 la, u64 p, u32 r, u32 t) {
+    constexpr void Reset(uint64_t a, uint64_t la, uint64_t p, uint32_t r, uint32_t t) {
         m_address = a;
         m_pair_address = p;
         m_last_address = la;
@@ -111,11 +112,11 @@ private:
         m_type_id = t;
     }
 
-    u64 m_address{};
-    u64 m_last_address{};
-    u64 m_pair_address{};
-    u32 m_attributes{};
-    u32 m_type_id{};
+    uint64_t m_address{};
+    uint64_t m_last_address{};
+    uint64_t m_pair_address{};
+    uint32_t m_attributes{};
+    uint32_t m_type_id{};
 };
 
 class KMemoryRegionTree final {
@@ -143,15 +144,15 @@ public:
 
         constexpr DerivedRegionExtents() = default;
 
-        constexpr u64 GetAddress() const {
+        constexpr uint64_t GetAddress() const {
             return this->first_region->GetAddress();
         }
 
-        constexpr u64 GetLastAddress() const {
+        constexpr uint64_t GetLastAddress() const {
             return this->last_region->GetLastAddress();
         }
 
-        constexpr u64 GetEndAddress() const {
+        constexpr uint64_t GetEndAddress() const {
             return this->GetLastAddress() + 1;
         }
 
@@ -163,7 +164,7 @@ public:
     explicit KMemoryRegionTree(KMemoryRegionAllocator& memory_region_allocator_);
     ~KMemoryRegionTree() = default;
 
-    KMemoryRegion* FindModifiable(u64 address) {
+    KMemoryRegion* FindModifiable(uint64_t address) {
         if (auto it = this->find(KMemoryRegion(address, address, 0, 0)); it != this->end()) {
             return std::addressof(*it);
         } else {
@@ -171,7 +172,7 @@ public:
         }
     }
 
-    const KMemoryRegion* Find(u64 address) const {
+    const KMemoryRegion* Find(uint64_t address) const {
         if (auto it = this->find(KMemoryRegion(address, address, 0, 0)); it != this->cend()) {
             return std::addressof(*it);
         } else {
@@ -181,14 +182,14 @@ public:
 
     const KMemoryRegion* FindByType(KMemoryRegionType type_id) const {
         for (auto it = this->cbegin(); it != this->cend(); ++it) {
-            if (it->GetType() == static_cast<u32>(type_id)) {
+            if (it->GetType() == static_cast<uint32_t>(type_id)) {
                 return std::addressof(*it);
             }
         }
         return nullptr;
     }
 
-    const KMemoryRegion* FindByTypeAndAttribute(u32 type_id, u32 attr) const {
+    const KMemoryRegion* FindByTypeAndAttribute(uint32_t type_id, uint32_t attr) const {
         for (auto it = this->cbegin(); it != this->cend(); ++it) {
             if (it->GetType() == type_id && it->GetAttributes() == attr) {
                 return std::addressof(*it);
@@ -237,16 +238,16 @@ public:
         return extents;
     }
 
-    DerivedRegionExtents GetDerivedRegionExtents(u32 type_id) const {
+    DerivedRegionExtents GetDerivedRegionExtents(uint32_t type_id) const {
         return GetDerivedRegionExtents(static_cast<KMemoryRegionType>(type_id));
     }
 
-    void InsertDirectly(u64 address, u64 last_address, u32 attr = 0, u32 type_id = 0);
-    bool Insert(u64 address, size_t size, u32 type_id, u32 new_attr = 0, u32 old_attr = 0);
+    void InsertDirectly(uint64_t address, uint64_t last_address, uint32_t attr = 0, uint32_t type_id = 0);
+    bool Insert(uint64_t address, size_t size, uint32_t type_id, uint32_t new_attr = 0, uint32_t old_attr = 0);
 
-    KVirtualAddress GetRandomAlignedRegion(size_t size, size_t alignment, u32 type_id);
+    KVirtualAddress GetRandomAlignedRegion(size_t size, size_t alignment, uint32_t type_id);
 
-    KVirtualAddress GetRandomAlignedRegionWithGuard(size_t size, size_t alignment, u32 type_id,
+    KVirtualAddress GetRandomAlignedRegionWithGuard(size_t size, size_t alignment, uint32_t type_id,
                                                     size_t guard_size) {
         return this->GetRandomAlignedRegion(size + 2 * guard_size, alignment, type_id) + guard_size;
     }

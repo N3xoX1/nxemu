@@ -3,12 +3,12 @@
 
 #pragma once
 
-#include "yuzu_common/common_types.h"
+#include <cstdint>
 
 namespace Shader {
 
 struct Profile {
-    u32 supported_spirv{0x00010000};
+    uint32_t supported_spirv{0x00010000};
     bool support_descriptor_aliasing{};
     bool support_sampled_image_array_nonuniform_indexing{};
     bool support_uniform_texel_buffer_array_nonuniform_indexing{};
@@ -86,17 +86,17 @@ struct Profile {
     bool has_broken_spirv_subgroup_mask_vector_extract_dynamic{};
     /// Some Qualcomm drivers miscompile SPIR-V's subgroup shuffle with a nonuniform lane index.
     bool has_broken_spirv_subgroup_shuffle{};
-    u32 max_subgroup_size{};
+    uint32_t max_subgroup_size{};
 
     /// Maxwell and earlier nVidia architectures have broken robust support
     bool has_broken_robust{};
 
-    u64 min_ssbo_alignment{};
+    uint64_t min_ssbo_alignment{};
 
-    u32 max_user_clip_distances{};
+    uint32_t max_user_clip_distances{};
 
     /// Largest compute shared memory the host accepts, in bytes. Zero means no limit.
-    u32 max_compute_shared_memory_size{};
+    uint32_t max_compute_shared_memory_size{};
 
     /// The host cannot start a texel buffer view at an arbitrary offset: it rounds it down to
     /// its alignment. Views are then created at the aligned offset, and every texel buffer

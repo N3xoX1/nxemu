@@ -3,7 +3,8 @@
 
 #pragma once
 
-#include "yuzu_common/common_types.h"
+#include <array>
+#include <cstdint>
 #include "hid_core/irsensor/irs_types.h"
 #include "hid_core/irsensor/processor_base.h"
 
@@ -34,9 +35,9 @@ private:
                   "PointingProcessorConfig is an invalid size");
 
     struct PointingProcessorMarkerData {
-        u8 pointing_status;
+        uint8_t pointing_status;
         INSERT_PADDING_BYTES(3);
-        u32 unknown;
+        uint32_t unknown;
         float unknown_float1;
         float position_x;
         float position_y;
@@ -47,8 +48,8 @@ private:
                   "PointingProcessorMarkerData is an invalid size");
 
     struct PointingProcessorMarkerState {
-        s64 sampling_number;
-        u64 timestamp;
+        int64_t sampling_number;
+        uint64_t timestamp;
         std::array<PointingProcessorMarkerData, 0x3> data;
     };
     static_assert(sizeof(PointingProcessorMarkerState) == 0x70,

@@ -47,7 +47,7 @@ private:
     void UnregisterService(HLERequestContext& ctx);
 
     Result GetServiceImpl(Kernel::KAutoObject** out_client_session, HLERequestContext& ctx);
-    void RegisterServiceImpl(HLERequestContext& ctx, std::string name, s32 max_session_count,
+    void RegisterServiceImpl(HLERequestContext& ctx, std::string name, int32_t max_session_count,
                              bool is_light);
 
     ServiceManager& service_manager;
@@ -60,7 +60,7 @@ public:
     ~ServiceManager();
 
     Result RegisterService(Kernel::KServerPort** out_server_port, std::string name,
-                           s32 max_sessions, SessionRequestHandlerFactory handler_factory,
+                           int32_t max_sessions, SessionRequestHandlerFactory handler_factory,
                            bool is_light = false);
     Result UnregisterService(const std::string& name);
     Result GetServicePort(Kernel::KClientPort** out_client_port, const std::string& name);

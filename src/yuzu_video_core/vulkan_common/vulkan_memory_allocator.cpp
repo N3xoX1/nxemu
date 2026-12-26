@@ -8,7 +8,8 @@
 
 #include "common/alignment.h"
 #include "yuzu_common/assert_format.h"
-#include "yuzu_common/common_types.h"
+#include <array>
+#include <cstdint>
 #include "common/literals.h"
 #include "yuzu_common/logging/log.h"
 #include "common/polyfill_ranges.h"
@@ -20,23 +21,23 @@
 namespace Vulkan {
 namespace {
 struct Range {
-    u64 begin;
-    u64 end;
+    uint64_t begin;
+    uint64_t end;
 
-    [[nodiscard]] bool Contains(u64 iterator, u64 size) const noexcept {
+    [[nodiscard]] bool Contains(uint64_t iterator, uint64_t size) const noexcept {
         return iterator < end && begin < iterator + size;
     }
 };
 
-[[nodiscard]] u64 AllocationChunkSize(u64 required_size) {
-    static constexpr std::array<u64, 13> sizes{
+[[nodiscard]] uint64_t AllocationChunkSize(uint64_t required_size) {
+    static constexpr std::array<uint64_t, 13> sizes{
         0x1000ULL << 10,  0x1400ULL << 10,  0x1800ULL << 10,  0x1c00ULL << 10, 0x2000ULL << 10,
         0x3200ULL << 10,  0x4000ULL << 10,  0x6000ULL << 10,  0x8000ULL << 10, 0xA000ULL << 10,
         0x10000ULL << 10, 0x18000ULL << 10, 0x20000ULL << 10,
     };
     static_assert(std::is_sorted(sizes.begin(), sizes.end()));
 
-    const std::array<u64, 13>::const_iterator it = std::ranges::lower_bound(sizes, required_size);
+    const std::array<uint64_t, 13>::const_iterator it = std::ranges::lower_bound(sizes, required_size);
     return it != sizes.end() ? *it : Common::AlignUp(required_size, 4ULL << 20);
 }
 
@@ -93,7 +94,7 @@ struct Range {
 class MemoryAllocation {
 public:
     explicit MemoryAllocation(MemoryAllocator* const allocator_, vk::DeviceMemory memory_,
-                              VkMemoryPropertyFlags properties, u64 allocation_size_, u32 type)
+                              VkMemoryPropertyFlags properties, uint64_t allocation_size_, uint32_t type)
         : allocator{allocator_}, memory{std::move(memory_)}, allocation_size{allocation_size_},
           property_flags{properties}, shifted_memory_type{1U << type} {}
 
@@ -104,7 +105,7 @@ public:
     MemoryAllocation(MemoryAllocation&&) = delete;
 
     [[nodiscard]] std::optional<MemoryCommit> Commit(VkDeviceSize size, VkDeviceSize alignment) {
-        const std::optional<u64> alloc = FindFreeRegion(size, alignment);
+        const std::optional<uint64_t> alloc = FindFreeRegion(size, alignment);
         if (!alloc) {
             // Signal out of memory, it'll try to do more allocations.
             return std::nullopt;
@@ -117,7 +118,7 @@ public:
         return std::make_optional<MemoryCommit>(this, *memory, *alloc, *alloc + size);
     }
 
-    void Free(u64 begin) {
+    void Free(uint64_t begin) {
         const std::vector<Range>::iterator it = std::ranges::find(commits, begin, &Range::begin);
         ASSERT_MSG(it != commits.end(), "Invalid commit");
         commits.erase(it);
@@ -127,29 +128,29 @@ public:
         }
     }
 
-    [[nodiscard]] std::span<u8> Map() {
+    [[nodiscard]] std::span<uint8_t> Map() {
         if (memory_mapped_span.empty()) {
-            u8* const raw_pointer = memory.Map(0, allocation_size);
-            memory_mapped_span = std::span<u8>(raw_pointer, allocation_size);
+            uint8_t* const raw_pointer = memory.Map(0, allocation_size);
+            memory_mapped_span = std::span<uint8_t>(raw_pointer, allocation_size);
         }
         return memory_mapped_span;
     }
 
     /// Returns whether this allocation is compatible with the arguments.
-    [[nodiscard]] bool IsCompatible(VkMemoryPropertyFlags flags, u32 type_mask) const {
+    [[nodiscard]] bool IsCompatible(VkMemoryPropertyFlags flags, uint32_t type_mask) const {
         return (flags & property_flags) == flags && (type_mask & shifted_memory_type) != 0;
     }
 
 private:
-    [[nodiscard]] static constexpr u32 ShiftType(u32 type) {
+    [[nodiscard]] static constexpr uint32_t ShiftType(uint32_t type) {
         return 1U << type;
     }
 
-    [[nodiscard]] std::optional<u64> FindFreeRegion(u64 size, u64 alignment) noexcept {
+    [[nodiscard]] std::optional<uint64_t> FindFreeRegion(uint64_t size, uint64_t alignment) noexcept {
         ASSERT(std::has_single_bit(alignment));
-        const u64 alignment_log2 = std::countr_zero(alignment);
-        std::optional<u64> candidate;
-        u64 iterator = 0;
+        const uint64_t alignment_log2 = std::countr_zero(alignment);
+        std::optional<uint64_t> candidate;
+        uint64_t iterator = 0;
         std::vector<Range>::iterator commit = commits.begin();
         while (iterator + size <= allocation_size) {
             candidate = candidate.value_or(iterator);
@@ -167,15 +168,15 @@ private:
 
     MemoryAllocator* const allocator;           ///< Parent memory allocation.
     const vk::DeviceMemory memory;              ///< Vulkan memory allocation handler.
-    const u64 allocation_size;                  ///< Size of this allocation.
+    const uint64_t allocation_size;                  ///< Size of this allocation.
     const VkMemoryPropertyFlags property_flags; ///< Vulkan memory property flags.
-    const u32 shifted_memory_type;              ///< Shifted Vulkan memory type.
+    const uint32_t shifted_memory_type;              ///< Shifted Vulkan memory type.
     std::vector<Range> commits;                 ///< All commit ranges done from this allocation.
-    std::span<u8> memory_mapped_span; ///< Memory mapped span. Empty if not queried before.
+    std::span<uint8_t> memory_mapped_span; ///< Memory mapped span. Empty if not queried before.
 };
 
-MemoryCommit::MemoryCommit(MemoryAllocation* allocation_, VkDeviceMemory memory_, u64 begin_,
-                           u64 end_) noexcept
+MemoryCommit::MemoryCommit(MemoryAllocation* allocation_, VkDeviceMemory memory_, uint64_t begin_,
+                           uint64_t end_) noexcept
     : allocation{allocation_}, memory{memory_}, begin{begin_}, end{end_} {}
 
 MemoryCommit::~MemoryCommit() {
@@ -188,15 +189,15 @@ MemoryCommit& MemoryCommit::operator=(MemoryCommit&& rhs) noexcept {
     memory = rhs.memory;
     begin = rhs.begin;
     end = rhs.end;
-    span = std::exchange(rhs.span, std::span<u8>{});
+    span = std::exchange(rhs.span, std::span<uint8_t>{});
     return *this;
 }
 
 MemoryCommit::MemoryCommit(MemoryCommit&& rhs) noexcept
     : allocation{std::exchange(rhs.allocation, nullptr)}, memory{rhs.memory}, begin{rhs.begin},
-      end{rhs.end}, span{std::exchange(rhs.span, std::span<u8>{})} {}
+      end{rhs.end}, span{std::exchange(rhs.span, std::span<uint8_t>{})} {}
 
-std::span<u8> MemoryCommit::Map() {
+std::span<uint8_t> MemoryCommit::Map() {
     if (span.empty()) {
         span = allocation->Map().subspan(begin, end - begin);
     }
@@ -335,8 +336,8 @@ VkResult MemoryAllocator::AllocateBuffer(const VkBufferCreateInfo& ci, MemoryUsa
     }
     vmaGetAllocationMemoryProperties(allocator, allocation, &property_flags);
 
-    u8* data = reinterpret_cast<u8*>(alloc_info.pMappedData);
-    const std::span<u8> mapped_data = data ? std::span<u8>{data, ci.size} : std::span<u8>{};
+    uint8_t* data = reinterpret_cast<uint8_t*>(alloc_info.pMappedData);
+    const std::span<uint8_t> mapped_data = data ? std::span<uint8_t>{data, ci.size} : std::span<uint8_t>{};
     const bool is_coherent = property_flags & VK_MEMORY_PROPERTY_HOST_COHERENT_BIT;
 
     buffer = vk::Buffer(handle, *device.GetLogical(), allocator, allocation, mapped_data,
@@ -346,14 +347,14 @@ VkResult MemoryAllocator::AllocateBuffer(const VkBufferCreateInfo& ci, MemoryUsa
 
 MemoryCommit MemoryAllocator::Commit(const VkMemoryRequirements& requirements, MemoryUsage usage) {
     // Find the fastest memory flags we can afford with the current requirements
-    const u32 type_mask = requirements.memoryTypeBits;
+    const uint32_t type_mask = requirements.memoryTypeBits;
     const VkMemoryPropertyFlags usage_flags = MemoryUsagePropertyFlags(usage);
     const VkMemoryPropertyFlags flags = MemoryPropertyFlags(type_mask, usage_flags);
     if (std::optional<MemoryCommit> commit = TryCommit(requirements, flags)) {
         return std::move(*commit);
     }
     // Commit has failed, allocate more memory.
-    const u64 chunk_size = AllocationChunkSize(requirements.size);
+    const uint64_t chunk_size = AllocationChunkSize(requirements.size);
     if (!TryAllocMemory(flags, type_mask, chunk_size)) {
         // TODO(Rodrigo): Handle out of memory situations in some way like flushing to guest memory.
         throw vk::Exception(VK_ERROR_OUT_OF_DEVICE_MEMORY);
@@ -363,8 +364,8 @@ MemoryCommit MemoryAllocator::Commit(const VkMemoryRequirements& requirements, M
     return TryCommit(requirements, flags).value();
 }
 
-bool MemoryAllocator::TryAllocMemory(VkMemoryPropertyFlags flags, u32 type_mask, u64 size) {
-    const u32 type = FindType(flags, type_mask).value();
+bool MemoryAllocator::TryAllocMemory(VkMemoryPropertyFlags flags, uint32_t type_mask, uint64_t size) {
+    const uint32_t type = FindType(flags, type_mask).value();
     vk::DeviceMemory memory = device.GetLogical().TryAllocateMemory({
         .sType = VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO,
         .pNext = nullptr,
@@ -408,7 +409,7 @@ std::optional<MemoryCommit> MemoryAllocator::TryCommit(const VkMemoryRequirement
     return std::nullopt;
 }
 
-VkMemoryPropertyFlags MemoryAllocator::MemoryPropertyFlags(u32 type_mask,
+VkMemoryPropertyFlags MemoryAllocator::MemoryPropertyFlags(uint32_t type_mask,
                                                            VkMemoryPropertyFlags flags) const {
     if (FindType(flags, type_mask)) {
         // Found a memory type with those requirements
@@ -426,8 +427,8 @@ VkMemoryPropertyFlags MemoryAllocator::MemoryPropertyFlags(u32 type_mask,
     return 0;
 }
 
-std::optional<u32> MemoryAllocator::FindType(VkMemoryPropertyFlags flags, u32 type_mask) const {
-    for (u32 type_index = 0; type_index < properties.memoryTypeCount; ++type_index) {
+std::optional<uint32_t> MemoryAllocator::FindType(VkMemoryPropertyFlags flags, uint32_t type_mask) const {
+    for (uint32_t type_index = 0; type_index < properties.memoryTypeCount; ++type_index) {
         const VkMemoryPropertyFlags type_flags = properties.memoryTypes[type_index].propertyFlags;
         if ((type_mask & (1U << type_index)) != 0 && (type_flags & flags) == flags) {
             // The type matches in type and in the wanted properties.

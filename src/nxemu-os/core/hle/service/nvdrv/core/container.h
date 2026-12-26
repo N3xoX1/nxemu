@@ -51,7 +51,7 @@ struct Session {
     std::unique_ptr<HeapMapper> mapper{};
     std::atomic_bool is_active{};
     std::mutex nvmap_mutex; //!< Serializes guest reference creation with session closure.
-    s32 ref_count{};
+    int32_t ref_count{};
     IVideo& video;
 };
 
@@ -75,33 +75,33 @@ public:
 
     struct Host1xDeviceFileData {
         Host1xMappings mappings;
-        std::unordered_map<DeviceFD, u32> fd_to_id{};
-        std::deque<u32> syncpts_accumulated{};
-        u32 nvdec_next_id{};
-        u32 vic_next_id{};
+        std::unordered_map<DeviceFD, uint32_t> fd_to_id{};
+        std::deque<uint32_t> syncpts_accumulated{};
+        uint32_t nvdec_next_id{};
+        uint32_t vic_next_id{};
     };
 
     struct ZbcColorEntry {
-        std::array<u32, 4> color_ds{};
-        std::array<u32, 4> color_l2{};
-        u32 format{};
-        u32 ref_cnt{};
+        std::array<uint32_t, 4> color_ds{};
+        std::array<uint32_t, 4> color_l2{};
+        uint32_t format{};
+        uint32_t ref_cnt{};
     };
 
     struct ZbcDepthEntry {
-        u32 depth{};
-        u32 format{};
-        u32 ref_cnt{};
+        uint32_t depth{};
+        uint32_t format{};
+        uint32_t ref_cnt{};
     };
 
     struct ZbcState {
-        static constexpr u32 TableSize = 15;
+        static constexpr uint32_t TableSize = 15;
 
         std::mutex mutex;
         std::array<ZbcColorEntry, TableSize> color_table{};
         std::array<ZbcDepthEntry, TableSize> depth_table{};
-        u32 max_used_color_index{};
-        u32 max_used_depth_index{};
+        uint32_t max_used_color_index{};
+        uint32_t max_used_depth_index{};
     };
 
     Host1xDeviceFileData& Host1xDeviceFile();

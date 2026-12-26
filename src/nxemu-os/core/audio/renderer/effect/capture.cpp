@@ -21,7 +21,7 @@ void CaptureInfo::Update(BehaviorInfo::ErrorInfo& error_info, const InParameterV
     if (buffer_unmapped || in_params.is_new) {
         buffer_unmapped = !pool_mapper.TryAttachBuffer(
             error_info, workbuffers[0], in_specific->send_buffer_info_address,
-            in_specific->count_max * sizeof(s32) + sizeof(AuxBufferInfo));
+            in_specific->count_max * sizeof(int32_t) + sizeof(AuxBufferInfo));
 
         if (!buffer_unmapped) {
             const auto send_address{workbuffers[0].GetReference(false)};
@@ -32,7 +32,7 @@ void CaptureInfo::Update(BehaviorInfo::ErrorInfo& error_info, const InParameterV
         }
     } else {
         error_info.error_code = ResultSuccess;
-        error_info.address = CpuAddr(0);
+        error_info.address = uint64_t(0);
     }
 }
 
@@ -50,7 +50,7 @@ void CaptureInfo::Update(BehaviorInfo::ErrorInfo& error_info, const InParameterV
     if (buffer_unmapped || in_params.is_new) {
         buffer_unmapped = !pool_mapper.TryAttachBuffer(
             error_info, workbuffers[0], params->send_buffer_info_address,
-            params->count_max * sizeof(s32) + sizeof(AuxBufferInfo));
+            params->count_max * sizeof(int32_t) + sizeof(AuxBufferInfo));
 
         if (!buffer_unmapped) {
             const auto send_address{workbuffers[0].GetReference(false)};
@@ -61,7 +61,7 @@ void CaptureInfo::Update(BehaviorInfo::ErrorInfo& error_info, const InParameterV
         }
     } else {
         error_info.error_code = ResultSuccess;
-        error_info.address = CpuAddr(0);
+        error_info.address = uint64_t(0);
     }
 }
 
@@ -77,7 +77,7 @@ void CaptureInfo::InitializeResultState(EffectResultState& result_state) {}
 
 void CaptureInfo::UpdateResultState(EffectResultState& cpu_state, EffectResultState& dsp_state) {}
 
-CpuAddr CaptureInfo::GetWorkbuffer(s32 index) {
+uint64_t CaptureInfo::GetWorkbuffer(int32_t index) {
     return workbuffers[index].GetReference(true);
 }
 

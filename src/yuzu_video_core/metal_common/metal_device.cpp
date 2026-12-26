@@ -8,7 +8,7 @@
 #include <TargetConditionals.h>
 
 #include "common/literals.h"
-#include "yuzu_common/common_types.h"
+#include <cstdint>
 #include <filesystem>
 
 #include "yuzu_common/fs/fs.h"
@@ -34,7 +34,7 @@ using namespace Common::Literals;
 
 namespace {
 
-constexpr u32 MakeMslVersion(u32 major, u32 minor) {
+constexpr uint32_t MakeMslVersion(uint32_t major, uint32_t minor) {
     return major * 10000 + minor * 100;
 }
 
@@ -51,7 +51,7 @@ DeviceClass ClassifyDevice(MTL::Device* device) {
     return DeviceClass::Unknown;
 }
 
-u32 HighestAppleFamily(MTL::Device* device) {
+uint32_t HighestAppleFamily(MTL::Device* device) {
     static constexpr std::array families{
         MTL::GPUFamilyApple9, MTL::GPUFamilyApple8, MTL::GPUFamilyApple7,
         MTL::GPUFamilyApple6, MTL::GPUFamilyApple5, MTL::GPUFamilyApple4,
@@ -59,7 +59,7 @@ u32 HighestAppleFamily(MTL::Device* device) {
     };
     for (size_t i = 0; i < families.size(); ++i) {
         if (device->supportsFamily(families[i])) {
-            return static_cast<u32>(families.size() - i);
+            return static_cast<uint32_t>(families.size() - i);
         }
     }
     return 0;
@@ -89,7 +89,7 @@ Owned<MTL::Device> CreateDefaultDevice() {
     return Adopt(raw);
 }
 
-Owned<MTL::Device> CreateDeviceByIndex(u32 device_index) {
+Owned<MTL::Device> CreateDeviceByIndex(uint32_t device_index) {
     ApplyValidationSetting();
 #if METAL_IS_MOBILE
     // iOS exposes exactly one GPU and has no MTLCopyAllDevices.
@@ -161,7 +161,7 @@ std::vector<DeviceRecord> EnumerateDevices() {
     return records;
 }
 
-bool IsMetal4Supported(u32 device_index) noexcept {
+bool IsMetal4Supported(uint32_t device_index) noexcept {
     ScopedAutoreleasePool pool;
     Owned<MTL::Device> device;
 #if METAL_IS_MOBILE
@@ -187,7 +187,7 @@ bool IsMetal4Supported(u32 device_index) noexcept {
            device->supportsFamily(MTL::GPUFamilyMetal4);
 }
 
-Device::Device(u32 device_index) : device{CreateDeviceByIndex(device_index)} {
+Device::Device(uint32_t device_index) : device{CreateDeviceByIndex(device_index)} {
     ScopedAutoreleasePool pool;
 
     device_name = FromNSString(device->name());
@@ -244,7 +244,7 @@ Device::Device(u32 device_index) : device{CreateDeviceByIndex(device_index)} {
     });
 }
 
-void Device::LoadMetal4Archive(u64 title_id) const {
+void Device::LoadMetal4Archive(uint64_t title_id) const {
     if (!Metal::Options::PipelineArchive()) {
         return;
     }
@@ -598,7 +598,7 @@ void Device::DetectCapabilities() {
     subgroup_size = device_class == DeviceClass::MacDiscrete ? 64 : 32;
 
     max_sample_count = 1;
-    for (const u32 count : {8u, 4u, 2u}) {
+    for (const uint32_t count : {8u, 4u, 2u}) {
         if (device->supportsTextureSampleCount(count)) {
             max_sample_count = count;
             break;

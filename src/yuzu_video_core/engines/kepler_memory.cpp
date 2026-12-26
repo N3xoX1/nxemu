@@ -30,7 +30,7 @@ void KeplerMemory::ConsumeSinkImpl() {
     method_sink.clear();
 }
 
-void KeplerMemory::CallMethod(u32 method, u32 method_argument, bool) {
+void KeplerMemory::CallMethod(uint32_t method, uint32_t method_argument, bool) {
     ASSERT_MSG(method < Regs::NUM_REGS,
                "Invalid KeplerMemory register, increase the size of the Regs structure");
 
@@ -48,14 +48,14 @@ void KeplerMemory::CallMethod(u32 method, u32 method_argument, bool) {
     }
 }
 
-void KeplerMemory::CallMultiMethod(u32 method, const u32* base_start, u32 amount,
-                                   u32 methods_pending) {
+void KeplerMemory::CallMultiMethod(uint32_t method, const uint32_t* base_start, uint32_t amount,
+                                   uint32_t methods_pending) {
     switch (method) {
     case KEPLERMEMORY_REG_INDEX(data):
         upload_state.ProcessData(base_start, amount);
         return;
     default:
-        for (u32 i = 0; i < amount; i++) {
+        for (uint32_t i = 0; i < amount; i++) {
             CallMethod(method, base_start[i], methods_pending - i <= 1);
         }
         break;

@@ -4,7 +4,7 @@
 #pragma once
 
 #include "common/asserts.h"
-#include "yuzu_common/common_types.h"
+#include <cstdint>
 #include "core/hle/kernel/k_condition_variable.h"
 #include "core/hle/kernel/svc_types.h"
 
@@ -25,7 +25,7 @@ public:
     explicit KAddressArbiter(Core::System& system);
     ~KAddressArbiter();
 
-    Result SignalToAddress(uint64_t addr, Svc::SignalType type, s32 value, s32 count) {
+    Result SignalToAddress(uint64_t addr, Svc::SignalType type, int32_t value, int32_t count) {
         switch (type) {
         case Svc::SignalType::Signal:
             R_RETURN(this->Signal(addr, count));
@@ -38,7 +38,7 @@ public:
         }
     }
 
-    Result WaitForAddress(uint64_t addr, Svc::ArbitrationType type, s32 value, s64 timeout) {
+    Result WaitForAddress(uint64_t addr, Svc::ArbitrationType type, int32_t value, int64_t timeout) {
         switch (type) {
         case Svc::ArbitrationType::WaitIfLessThan:
             R_RETURN(WaitIfLessThan(addr, value, false, timeout));
@@ -52,11 +52,11 @@ public:
     }
 
 private:
-    Result Signal(uint64_t addr, s32 count);
-    Result SignalAndIncrementIfEqual(uint64_t addr, s32 value, s32 count);
-    Result SignalAndModifyByWaitingCountIfEqual(uint64_t addr, s32 value, s32 count);
-    Result WaitIfLessThan(uint64_t addr, s32 value, bool decrement, s64 timeout);
-    Result WaitIfEqual(uint64_t addr, s32 value, s64 timeout);
+    Result Signal(uint64_t addr, int32_t count);
+    Result SignalAndIncrementIfEqual(uint64_t addr, int32_t value, int32_t count);
+    Result SignalAndModifyByWaitingCountIfEqual(uint64_t addr, int32_t value, int32_t count);
+    Result WaitIfLessThan(uint64_t addr, int32_t value, bool decrement, int64_t timeout);
+    Result WaitIfEqual(uint64_t addr, int32_t value, int64_t timeout);
 
 private:
     ThreadTree m_tree;

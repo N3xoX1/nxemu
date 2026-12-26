@@ -16,7 +16,7 @@ PowerStateRequestManager::~PowerStateRequestManager() {
     m_ctx.CloseEvent(m_event);
 }
 
-void PowerStateRequestManager::UpdatePendingPowerStateRequestPriority(u32 priority) {
+void PowerStateRequestManager::UpdatePendingPowerStateRequestPriority(uint32_t priority) {
     std::scoped_lock l{m_mutex};
     if (m_has_pending_request) {
         m_pending_request_priority = std::max(m_pending_request_priority, priority);
@@ -38,7 +38,7 @@ void PowerStateRequestManager::SignalPowerStateRequestAvailability() {
     }
 }
 
-bool PowerStateRequestManager::GetAndClearPowerStateRequest(u32& out_priority) {
+bool PowerStateRequestManager::GetAndClearPowerStateRequest(uint32_t& out_priority) {
     std::scoped_lock l{m_mutex};
     auto had_request{m_has_available_request};
     if (m_has_available_request) {

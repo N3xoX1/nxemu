@@ -30,7 +30,7 @@ IAudioInManager::IAudioInManager(Core::System& system_)
 IAudioInManager::~IAudioInManager() = default;
 
 Result IAudioInManager::ListAudioIns(
-    OutArray<AudioDeviceName, BufferAttr_HipcMapAlias> out_audio_ins, Out<u32> out_count) {
+    OutArray<AudioDeviceName, BufferAttr_HipcMapAlias> out_audio_ins, Out<uint32_t> out_count) {
     LOG_DEBUG(Service_Audio, "called");
     R_RETURN(this->ListAudioInsAutoFiltered(out_audio_ins, out_count));
 }
@@ -48,7 +48,7 @@ Result IAudioInManager::OpenAudioIn(Out<AudioInParameterInternal> out_parameter_
 }
 
 Result IAudioInManager::ListAudioInsAuto(
-    OutArray<AudioDeviceName, BufferAttr_HipcAutoSelect> out_audio_ins, Out<u32> out_count) {
+    OutArray<AudioDeviceName, BufferAttr_HipcAutoSelect> out_audio_ins, Out<uint32_t> out_count) {
     LOG_DEBUG(Service_Audio, "called");
     R_RETURN(this->ListAudioInsAutoFiltered(out_audio_ins, out_count));
 }
@@ -64,7 +64,7 @@ Result IAudioInManager::OpenAudioInAuto(
 }
 
 Result IAudioInManager::ListAudioInsAutoFiltered(
-    OutArray<AudioDeviceName, BufferAttr_HipcAutoSelect> out_audio_ins, Out<u32> out_count) {
+    OutArray<AudioDeviceName, BufferAttr_HipcAutoSelect> out_audio_ins, Out<uint32_t> out_count) {
     LOG_DEBUG(Service_Audio, "called");
     *out_count = impl->GetDeviceNames(out_audio_ins, true);
     R_SUCCEED();
@@ -107,8 +107,8 @@ Result IAudioInManager::OpenAudioInProtocolSpecified(
     *out_parameter_internal =
         AudioInParameterInternal{.sample_rate = out_system.GetSampleRate(),
                                  .channel_count = out_system.GetChannelCount(),
-                                 .sample_format = static_cast<u32>(out_system.GetSampleFormat()),
-                                 .state = static_cast<u32>(out_system.GetState())};
+                                 .sample_format = static_cast<uint32_t>(out_system.GetSampleFormat()),
+                                 .state = static_cast<uint32_t>(out_system.GetState())};
 
     out_name[0] = AudioDeviceName(out_system.GetName());
 

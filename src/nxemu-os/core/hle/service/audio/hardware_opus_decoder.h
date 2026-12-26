@@ -16,48 +16,48 @@ public:
     ~IHardwareOpusDecoder() override;
 
     Result Initialize(const AudioCore::OpusDecoder::OpusParametersEx& params,
-                      Kernel::KTransferMemory* transfer_memory, u64 transfer_memory_size);
+                      Kernel::KTransferMemory* transfer_memory, uint64_t transfer_memory_size);
     Result Initialize(const AudioCore::OpusDecoder::OpusMultiStreamParametersEx& params,
-                      Kernel::KTransferMemory* transfer_memory, u64 transfer_memory_size);
+                      Kernel::KTransferMemory* transfer_memory, uint64_t transfer_memory_size);
 
 private:
     Result DecodeInterleavedOld(OutBuffer<BufferAttr_HipcMapAlias> out_pcm_data,
-                                Out<u32> out_data_size, Out<u32> out_sample_count,
+                                Out<uint32_t> out_data_size, Out<uint32_t> out_sample_count,
                                 InBuffer<BufferAttr_HipcMapAlias> opus_data);
     Result SetContext(InBuffer<BufferAttr_HipcMapAlias> decoder_context);
     Result DecodeInterleavedForMultiStreamOld(OutBuffer<BufferAttr_HipcMapAlias> out_pcm_data,
-                                              Out<u32> out_data_size, Out<u32> out_sample_count,
+                                              Out<uint32_t> out_data_size, Out<uint32_t> out_sample_count,
                                               InBuffer<BufferAttr_HipcMapAlias> opus_data);
     Result SetContextForMultiStream(InBuffer<BufferAttr_HipcMapAlias> decoder_context);
     Result DecodeInterleavedWithPerfOld(
         OutBuffer<BufferAttr_HipcMapAlias | BufferAttr_HipcMapTransferAllowsNonSecure> out_pcm_data,
-        Out<u32> out_data_size, Out<u32> out_sample_count, Out<u64> out_time_taken,
+        Out<uint32_t> out_data_size, Out<uint32_t> out_sample_count, Out<uint64_t> out_time_taken,
         InBuffer<BufferAttr_HipcMapAlias> opus_data);
     Result DecodeInterleavedForMultiStreamWithPerfOld(
         OutBuffer<BufferAttr_HipcMapAlias | BufferAttr_HipcMapTransferAllowsNonSecure> out_pcm_data,
-        Out<u32> out_data_size, Out<u32> out_sample_count, Out<u64> out_time_taken,
+        Out<uint32_t> out_data_size, Out<uint32_t> out_sample_count, Out<uint64_t> out_time_taken,
         InBuffer<BufferAttr_HipcMapAlias> opus_data);
     Result DecodeInterleavedWithPerfAndResetOld(
         OutBuffer<BufferAttr_HipcMapAlias | BufferAttr_HipcMapTransferAllowsNonSecure> out_pcm_data,
-        Out<u32> out_data_size, Out<u32> out_sample_count, Out<u64> out_time_taken,
+        Out<uint32_t> out_data_size, Out<uint32_t> out_sample_count, Out<uint64_t> out_time_taken,
         InBuffer<BufferAttr_HipcMapAlias> opus_data, bool reset);
     Result DecodeInterleavedForMultiStreamWithPerfAndResetOld(
         OutBuffer<BufferAttr_HipcMapAlias | BufferAttr_HipcMapTransferAllowsNonSecure> out_pcm_data,
-        Out<u32> out_data_size, Out<u32> out_sample_count, Out<u64> out_time_taken,
+        Out<uint32_t> out_data_size, Out<uint32_t> out_sample_count, Out<uint64_t> out_time_taken,
         InBuffer<BufferAttr_HipcMapAlias> opus_data, bool reset);
     Result DecodeInterleaved(
         OutBuffer<BufferAttr_HipcMapAlias | BufferAttr_HipcMapTransferAllowsNonSecure> out_pcm_data,
-        Out<u32> out_data_size, Out<u32> out_sample_count, Out<u64> out_time_taken,
+        Out<uint32_t> out_data_size, Out<uint32_t> out_sample_count, Out<uint64_t> out_time_taken,
         InBuffer<BufferAttr_HipcMapAlias | BufferAttr_HipcMapTransferAllowsNonSecure> opus_data,
         bool reset);
     Result DecodeInterleavedForMultiStream(
         OutBuffer<BufferAttr_HipcMapAlias | BufferAttr_HipcMapTransferAllowsNonSecure> out_pcm_data,
-        Out<u32> out_data_size, Out<u32> out_sample_count, Out<u64> out_time_taken,
+        Out<uint32_t> out_data_size, Out<uint32_t> out_sample_count, Out<uint64_t> out_time_taken,
         InBuffer<BufferAttr_HipcMapAlias | BufferAttr_HipcMapTransferAllowsNonSecure> opus_data,
         bool reset);
 
     std::unique_ptr<AudioCore::OpusDecoder::OpusDecoder> impl;
-    Common::ScratchBuffer<u8> output_data;
+    Common::ScratchBuffer<uint8_t> output_data;
 };
 
 } // namespace Service::Audio

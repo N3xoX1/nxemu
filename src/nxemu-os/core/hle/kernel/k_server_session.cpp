@@ -5,7 +5,8 @@
 #include <utility>
 
 #include "common/asserts.h"
-#include "yuzu_common/common_types.h"
+#include <array>
+#include <cstdint>
 #include "yuzu_common/logging/log.h"
 #include "common/scope_exit.h"
 #include "common/scratch_buffer.h"
@@ -33,7 +34,7 @@ namespace {
 constexpr inline size_t PointerTransferBufferAlignment = 0x10;
 constexpr inline size_t ReceiveListDataSize =
     MessageBuffer::MessageHeader::ReceiveListCountType_CountMax *
-    MessageBuffer::ReceiveListEntry::GetDataSize() / sizeof(u32);
+    MessageBuffer::ReceiveListEntry::GetDataSize() / sizeof(uint32_t);
 
 using ThreadQueueImplForKServerSessionRequest = KThreadQueue;
 
@@ -53,20 +54,20 @@ public:
         }
     }
 
-    explicit ReceiveList(const u32* dst_msg, uint64_t dst_address,
+    explicit ReceiveList(const uint32_t* dst_msg, uint64_t dst_address,
                          KProcessPageTable& dst_page_table,
                          const MessageBuffer::MessageHeader& dst_header,
                          const MessageBuffer::SpecialHeader& dst_special_header, size_t msg_size,
-                         size_t out_offset, s32 dst_recv_list_idx, bool is_tls) {
+                         size_t out_offset, int32_t dst_recv_list_idx, bool is_tls) {
         m_recv_list_count = dst_header.GetReceiveListCount();
-        m_msg_buffer_end = dst_address + sizeof(u32) * out_offset;
+        m_msg_buffer_end = dst_address + sizeof(uint32_t) * out_offset;
         m_msg_buffer_space_end = dst_address + msg_size;
 
         // NOTE: Nintendo calculates the receive list index here using the special header.
         // We pre-calculate it in the caller, and pass it as a parameter.
         (void)dst_special_header;
 
-        const u32* recv_list = dst_msg + dst_recv_list_idx;
+        const uint32_t* recv_list = dst_msg + dst_recv_list_idx;
         const auto entry_count = GetEntryCount(dst_header);
 
         if (is_tls) {
@@ -75,7 +76,7 @@ public:
                         entry_count * MessageBuffer::ReceiveListEntry::GetDataSize());
         } else {
             // If any buffer is not from TLS, perform a normal read instead.
-            uint64_t cur_addr = dst_address + dst_recv_list_idx * sizeof(u32);
+            uint64_t cur_addr = dst_address + dst_recv_list_idx * sizeof(uint32_t);
             dst_page_table.GetMemory().ReadBlock(
                 cur_addr, m_data.data(),
                 entry_count * MessageBuffer::ReceiveListEntry::GetDataSize());
@@ -84,7 +85,7 @@ public:
 
     bool IsIndex() const {
         return m_recv_list_count >
-               static_cast<s32>(MessageBuffer::MessageHeader::ReceiveListCountType_CountOffset);
+               static_cast<int32_t>(MessageBuffer::MessageHeader::ReceiveListCountType_CountOffset);
     }
 
     bool IsToMessageBuffer() const {
@@ -129,7 +130,7 @@ public:
         }
         default: {
             if (key < m_recv_list_count -
-                          static_cast<s32>(
+                          static_cast<int32_t>(
                               MessageBuffer::MessageHeader::ReceiveListCountType_CountOffset)) {
                 const MessageBuffer::ReceiveListEntry entry(m_data[2 * key + 0],
                                                             m_data[2 * key + 1]);
@@ -149,14 +150,14 @@ public:
     }
 
 private:
-    std::array<u32, ReceiveListDataSize> m_data;
-    s32 m_recv_list_count;
+    std::array<uint32_t, ReceiveListDataSize> m_data;
+    int32_t m_recv_list_count;
     uint64_t m_msg_buffer_end;
     uint64_t m_msg_buffer_space_end;
 };
 
 template <bool MoveHandleAllowed>
-Result ProcessMessageSpecialData(s32& offset, KProcess& dst_process, KProcess& src_process,
+Result ProcessMessageSpecialData(int32_t& offset, KProcess& dst_process, KProcess& src_process,
                                  KThread& src_thread, const MessageBuffer& dst_msg,
                                  const MessageBuffer& src_msg,
                                  const MessageBuffer::SpecialHeader& src_special_header) {
@@ -248,7 +249,7 @@ Result ProcessReceiveMessagePointerDescriptors(int& offset, int& pointer_key,
 
     // Get the pointer desc.
     MessageBuffer::PointerDescriptor src_desc(src_msg, cur_offset);
-    offset += static_cast<int>(MessageBuffer::PointerDescriptor::GetDataSize() / sizeof(u32));
+    offset += static_cast<int>(MessageBuffer::PointerDescriptor::GetDataSize() / sizeof(uint32_t));
 
     // Extract address/size.
     const uint64_t src_pointer = src_desc.GetAddress();
@@ -333,7 +334,7 @@ constexpr Result GetMapAliasTestStateAndAttributeMask(KMemoryState& out_state,
     R_SUCCEED();
 }
 
-void CleanupSpecialData(KProcess& dst_process, u32* dst_msg_ptr, size_t dst_buffer_size) {
+void CleanupSpecialData(KProcess& dst_process, uint32_t* dst_msg_ptr, size_t dst_buffer_size) {
     // Parse the message.
     const MessageBuffer dst_msg(dst_msg_ptr, dst_buffer_size);
     const MessageBuffer::MessageHeader dst_header(dst_msg);
@@ -373,11 +374,11 @@ Result CleanupServerHandles(KernelCore& kernel, uint64_t message, size_t buffer_
     KThread& thread = GetCurrentThread(kernel);
 
     // Get the linear message pointer.
-    u32* msg_ptr;
+    uint32_t* msg_ptr;
     if (message) {
-        msg_ptr = kernel.System().DeviceMemory().GetPointer<u32>(message_paddr);
+        msg_ptr = kernel.System().DeviceMemory().GetPointer<uint32_t>(message_paddr);
     } else {
-        msg_ptr = GetCurrentMemory(kernel).GetPointer<u32>(thread.GetTlsAddress());
+        msg_ptr = GetCurrentMemory(kernel).GetPointer<uint32_t>(thread.GetTlsAddress());
         buffer_size = MessageBufferSize;
         message = thread.GetTlsAddress().GetValue();
     }
@@ -396,10 +397,10 @@ Result CleanupServerHandles(KernelCore& kernel, uint64_t message, size_t buffer_
         // Determine the offset to the start of handles.
         auto offset = msg.GetSpecialDataIndex(header, special_header);
         if (special_header.GetHasProcessId()) {
-            offset += static_cast<int>(sizeof(u64) / sizeof(u32));
+            offset += static_cast<int>(sizeof(uint64_t) / sizeof(uint32_t));
         }
         if (auto copy_count = special_header.GetCopyHandleCount(); copy_count > 0) {
-            offset += static_cast<int>((sizeof(Svc::Handle) * copy_count) / sizeof(u32));
+            offset += static_cast<int>((sizeof(Svc::Handle) * copy_count) / sizeof(uint32_t));
         }
 
         // Get the handle table.
@@ -408,7 +409,7 @@ Result CleanupServerHandles(KernelCore& kernel, uint64_t message, size_t buffer_
         // Close the handles.
         for (auto i = 0; i < special_header.GetMoveHandleCount(); ++i) {
             handle_table.Remove(msg.GetHandle(offset));
-            offset += static_cast<int>(sizeof(Svc::Handle) / sizeof(u32));
+            offset += static_cast<int>(sizeof(Svc::Handle) / sizeof(uint32_t));
         }
     }
 
@@ -496,7 +497,7 @@ Result ProcessReceiveMessageMapAliasDescriptors(int& offset, KProcessPageTable& 
 
     // Get the map alias descriptor.
     MessageBuffer::MapAliasDescriptor src_desc(src_msg, cur_offset);
-    offset += static_cast<int>(MessageBuffer::MapAliasDescriptor::GetDataSize() / sizeof(u32));
+    offset += static_cast<int>(MessageBuffer::MapAliasDescriptor::GetDataSize() / sizeof(uint32_t));
 
     // Extract address/size.
     const KProcessAddress src_address = src_desc.GetAddress();
@@ -558,14 +559,14 @@ Result ReceiveMessage(KernelCore& kernel, bool& recv_list_broken, uint64_t dst_m
     request->SetServerProcess(std::addressof(dst_process));
 
     // Determine the message buffers.
-    u32 *dst_msg_ptr, *src_msg_ptr;
+    uint32_t *dst_msg_ptr, *src_msg_ptr;
     bool dst_user, src_user;
 
     if (dst_message_buffer) {
-        dst_msg_ptr = kernel.System().DeviceMemory().GetPointer<u32>(dst_message_paddr);
+        dst_msg_ptr = kernel.System().DeviceMemory().GetPointer<uint32_t>(dst_message_paddr);
         dst_user = true;
     } else {
-        dst_msg_ptr = dst_page_table.GetMemory().GetPointer<u32>(dst_thread.GetTlsAddress());
+        dst_msg_ptr = dst_page_table.GetMemory().GetPointer<uint32_t>(dst_thread.GetTlsAddress());
         dst_buffer_size = MessageBufferSize;
         dst_message_buffer = dst_thread.GetTlsAddress().GetValue();
         dst_user = false;
@@ -573,10 +574,10 @@ Result ReceiveMessage(KernelCore& kernel, bool& recv_list_broken, uint64_t dst_m
 
     if (src_message_buffer) {
         // NOTE: Nintendo does not check the result of this GetPhysicalAddress call.
-        src_msg_ptr = src_page_table.GetMemory().GetPointer<u32>(src_message_buffer);
+        src_msg_ptr = src_page_table.GetMemory().GetPointer<uint32_t>(src_message_buffer);
         src_user = true;
     } else {
-        src_msg_ptr = src_page_table.GetMemory().GetPointer<u32>(src_thread.GetTlsAddress());
+        src_msg_ptr = src_page_table.GetMemory().GetPointer<uint32_t>(src_thread.GetTlsAddress());
         src_buffer_size = MessageBufferSize;
         src_message_buffer = src_thread.GetTlsAddress().GetValue();
         src_user = false;
@@ -609,10 +610,10 @@ Result ReceiveMessage(KernelCore& kernel, bool& recv_list_broken, uint64_t dst_m
     }
 
     // Ensure that the destination buffer is big enough to receive the source.
-    R_UNLESS(dst_buffer_size >= src_end_offset * sizeof(u32), ResultMessageTooLarge);
+    R_UNLESS(dst_buffer_size >= src_end_offset * sizeof(uint32_t), ResultMessageTooLarge);
 
     // Get the receive list.
-    const s32 dst_recv_list_idx =
+    const int32_t dst_recv_list_idx =
         MessageBuffer::GetReceiveListIndex(dst_header, dst_special_header);
     ReceiveList dst_recv_list(dst_msg_ptr, dst_message_buffer, dst_page_table, dst_header,
                               dst_special_header, dst_buffer_size, src_end_offset,
@@ -709,8 +710,8 @@ Result ReceiveMessage(KernelCore& kernel, bool& recv_list_broken, uint64_t dst_m
         };
 
         // Get the offset and size.
-        const size_t offset_words = offset * sizeof(u32);
-        const size_t raw_size = raw_count * sizeof(u32);
+        const size_t offset_words = offset * sizeof(uint32_t);
+        const size_t raw_size = raw_count * sizeof(uint32_t);
 
         if (!dst_user && !src_user) {
             // Fast case is TLS -> TLS, do raw memcpy if we can.
@@ -819,7 +820,7 @@ Result ProcessSendMessagePointerDescriptors(int& offset, int& pointer_key,
 
     // Get the pointer desc.
     MessageBuffer::PointerDescriptor src_desc(src_msg, cur_offset);
-    offset += static_cast<int>(MessageBuffer::PointerDescriptor::GetDataSize() / sizeof(u32));
+    offset += static_cast<int>(MessageBuffer::PointerDescriptor::GetDataSize() / sizeof(uint32_t));
 
     // Extract address/size.
     const uint64_t src_pointer = src_desc.GetAddress();
@@ -871,25 +872,25 @@ Result SendMessage(KernelCore& kernel, uint64_t src_message_buffer, size_t src_b
     (void)session;
 
     // Determine the message buffers.
-    u32 *dst_msg_ptr, *src_msg_ptr;
+    uint32_t *dst_msg_ptr, *src_msg_ptr;
     bool dst_user, src_user;
 
     if (dst_message_buffer) {
         // NOTE: Nintendo does not check the result of this GetPhysicalAddress call.
-        dst_msg_ptr = dst_page_table.GetMemory().GetPointer<u32>(dst_message_buffer);
+        dst_msg_ptr = dst_page_table.GetMemory().GetPointer<uint32_t>(dst_message_buffer);
         dst_user = true;
     } else {
-        dst_msg_ptr = dst_page_table.GetMemory().GetPointer<u32>(dst_thread.GetTlsAddress());
+        dst_msg_ptr = dst_page_table.GetMemory().GetPointer<uint32_t>(dst_thread.GetTlsAddress());
         dst_buffer_size = MessageBufferSize;
         dst_message_buffer = dst_thread.GetTlsAddress().GetValue();
         dst_user = false;
     }
 
     if (src_message_buffer) {
-        src_msg_ptr = src_page_table.GetMemory().GetPointer<u32>(src_message_buffer);
+        src_msg_ptr = src_page_table.GetMemory().GetPointer<uint32_t>(src_message_buffer);
         src_user = true;
     } else {
-        src_msg_ptr = src_page_table.GetMemory().GetPointer<u32>(src_thread.GetTlsAddress());
+        src_msg_ptr = src_page_table.GetMemory().GetPointer<uint32_t>(src_thread.GetTlsAddress());
         src_buffer_size = MessageBufferSize;
         src_message_buffer = src_thread.GetTlsAddress().GetValue();
         src_user = false;
@@ -947,7 +948,7 @@ Result SendMessage(KernelCore& kernel, uint64_t src_message_buffer, size_t src_b
         }
 
         // Ensure that the destination buffer is big enough to receive the source.
-        R_UNLESS(dst_buffer_size >= src_end_offset * sizeof(u32), ResultMessageTooLarge);
+        R_UNLESS(dst_buffer_size >= src_end_offset * sizeof(uint32_t), ResultMessageTooLarge);
 
         // Replies must have no buffers.
         R_UNLESS(src_header.GetSendCount() == 0, ResultInvalidCombination);
@@ -955,7 +956,7 @@ Result SendMessage(KernelCore& kernel, uint64_t src_message_buffer, size_t src_b
         R_UNLESS(src_header.GetExchangeCount() == 0, ResultInvalidCombination);
 
         // Get the receive list.
-        const s32 dst_recv_list_idx =
+        const int32_t dst_recv_list_idx =
             MessageBuffer::GetReceiveListIndex(dst_header, dst_special_header);
         ReceiveList dst_recv_list(dst_msg_ptr, dst_message_buffer, dst_page_table, dst_header,
                                   dst_special_header, dst_buffer_size, src_end_offset,
@@ -1006,8 +1007,8 @@ Result SendMessage(KernelCore& kernel, uint64_t src_message_buffer, size_t src_b
         // Process any raw data.
         if (const auto raw_count = src_header.GetRawCount(); raw_count != 0) {
             // Get the offset and size.
-            const size_t offset_words = offset * sizeof(u32);
-            const size_t raw_size = raw_count * sizeof(u32);
+            const size_t offset_words = offset * sizeof(uint32_t);
+            const size_t raw_size = raw_count * sizeof(uint32_t);
 
             if (!dst_user && !src_user) {
                 // Fast case is TLS -> TLS, do raw memcpy if we can.
@@ -1067,7 +1068,7 @@ Result SendMessage(KernelCore& kernel, uint64_t src_message_buffer, size_t src_b
 void ReplyAsyncError(KProcess* to_process, uint64_t to_msg_buf, size_t to_msg_buf_size,
                      Result result) {
     // Convert the address to a linear pointer.
-    u32* to_msg = to_process->GetCoreMemory().GetPointer<u32>(to_msg_buf);
+    uint32_t* to_msg = to_process->GetCoreMemory().GetPointer<uint32_t>(to_msg_buf);
 
     // Set the error.
     MessageBuffer msg(to_msg, to_msg_buf_size);
@@ -1160,7 +1161,7 @@ Result KServerSession::ReceiveRequest(uintptr_t server_message, uintptr_t server
         if (request->CanPublishHleReply() && m_kernel.System().IsPoweredOn()) {
             if (!client_message) client_message = client_thread->GetTlsAddress().GetValue();
             auto& memory = client_thread->GetOwnerKProcess()->GetCoreMemory();
-            auto* cmd_buf = reinterpret_cast<u32*>(memory.GetPointer(client_message));
+            uint32_t* cmd_buf = reinterpret_cast<uint32_t*>(memory.GetPointer(client_message));
             *out_context = std::make_shared<Service::HLERequestContext>(m_kernel, memory, this,
                                                                       client_thread, client_message, request);
             (*out_context)->SetSessionRequestManager(manager);

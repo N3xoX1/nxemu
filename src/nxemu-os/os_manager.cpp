@@ -17,7 +17,8 @@
 #include "os_settings_identifiers.h"
 #include "yuzu_common/fs/path_util.h"
 #include "common/hex_util.h"
-#include "yuzu_common/common_types.h"
+#include <array>
+#include <cstdint>
 #include "yuzu_common/string_util.h"
 #include "yuzu_common/logging/log.h"
 #include "hid_core/frontend/emulated_controller.h"
@@ -391,7 +392,7 @@ bool OSManager::LoadCheats(uint64_t process_id, const uint8_t build_id[32],
             entry.enabled = entry.is_master ||
                 std::find(disabled.begin(), disabled.end(), entry.definition.readable_name) == disabled.end();
             entry.source = file.source != nullptr ? file.source : "";
-            entry.cheat_id = static_cast<u32>(cheats.size());
+            entry.cheat_id = static_cast<uint32_t>(cheats.size());
             cheats.push_back(std::move(entry));
         }
     }

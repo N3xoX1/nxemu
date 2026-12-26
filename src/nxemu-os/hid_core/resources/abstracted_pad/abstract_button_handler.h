@@ -3,7 +3,7 @@
 
 #pragma once
 
-#include "yuzu_common/common_types.h"
+#include <cstdint>
 #include "core/hle/result.h"
 #include "hid_core/hid_types.h"
 
@@ -27,31 +27,31 @@ public:
     Result IncrementRefCounter();
     Result DecrementRefCounter();
 
-    Result UpdateAllButtonWithHomeProtection(u64 aruid);
+    Result UpdateAllButtonWithHomeProtection(uint64_t aruid);
 
     void UpdateAllButtonLifo();
     void UpdateCoreBatteryState();
-    void UpdateButtonState(u64 aruid);
+    void UpdateButtonState(uint64_t aruid);
 
-    Result SetHomeProtection(bool is_enabled, u64 aruid);
+    Result SetHomeProtection(bool is_enabled, uint64_t aruid);
     bool IsButtonPressedOnConsoleMode();
     void EnableCenterClamp();
 
-    void UpdateButtonLifo(NpadSharedMemoryEntry& shared_memory, u64 aruid);
+    void UpdateButtonLifo(NpadSharedMemoryEntry& shared_memory, uint64_t aruid);
 
-    void UpdateNpadFullkeyLifo(Core::HID::NpadStyleTag style_tag, int index, u64 aruid,
+    void UpdateNpadFullkeyLifo(Core::HID::NpadStyleTag style_tag, int index, uint64_t aruid,
                                NpadSharedMemoryEntry& shared_memory);
-    void UpdateHandheldLifo(Core::HID::NpadStyleTag style_tag, int index, u64 aruid,
+    void UpdateHandheldLifo(Core::HID::NpadStyleTag style_tag, int index, uint64_t aruid,
                             NpadSharedMemoryEntry& shared_memory);
-    void UpdateJoyconDualLifo(Core::HID::NpadStyleTag style_tag, int index, u64 aruid,
+    void UpdateJoyconDualLifo(Core::HID::NpadStyleTag style_tag, int index, uint64_t aruid,
                               NpadSharedMemoryEntry& shared_memory);
-    void UpdateJoyconLeftLifo(Core::HID::NpadStyleTag style_tag, int index, u64 aruid,
+    void UpdateJoyconLeftLifo(Core::HID::NpadStyleTag style_tag, int index, uint64_t aruid,
                               NpadSharedMemoryEntry& shared_memory);
-    void UpdateJoyconRightLifo(Core::HID::NpadStyleTag style_tag, int index, u64 aruid,
+    void UpdateJoyconRightLifo(Core::HID::NpadStyleTag style_tag, int index, uint64_t aruid,
                                NpadSharedMemoryEntry& shared_memory);
-    void UpdateSystemExtLifo(Core::HID::NpadStyleTag style_tag, int index, u64 aruid,
+    void UpdateSystemExtLifo(Core::HID::NpadStyleTag style_tag, int index, uint64_t aruid,
                              NpadSharedMemoryEntry& shared_memory);
-    void UpdatePalmaLifo(Core::HID::NpadStyleTag style_tag, int index, u64 aruid,
+    void UpdatePalmaLifo(Core::HID::NpadStyleTag style_tag, int index, uint64_t aruid,
                          NpadSharedMemoryEntry& shared_memory);
 
 private:
@@ -64,11 +64,11 @@ private:
     NpadAbstractedPadHolder* abstract_pad_holder{nullptr};
     NpadAbstractPropertiesHandler* properties_handler{nullptr};
 
-    s32 ref_counter{};
+    int32_t ref_counter{};
 
     bool is_button_pressed_on_console_mode{};
 
-    u64 gc_sampling_number{};
+    uint64_t gc_sampling_number{};
     GcTrigger gc_trigger_state{};
 };
 

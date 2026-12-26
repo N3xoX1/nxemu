@@ -8,7 +8,8 @@
 #include <vector>
 
 #include "common/asserts.h"
-#include "yuzu_common/common_types.h"
+#include "yuzu_video_core/address_types.h"
+#include <cstdint>
 #include "yuzu_video_core/query_cache/bank_base.h"
 #include "yuzu_video_core/query_cache/query_base.h"
 
@@ -54,8 +55,8 @@ public:
         /* Do Nothing */
     }
 
-    virtual size_t WriteCounter(VAddr address, bool has_timestamp, u32 value,
-                                std::optional<u32> subreport = std::nullopt) = 0;
+    virtual size_t WriteCounter(DAddr address, bool has_timestamp, uint32_t value,
+                                std::optional<uint32_t> subreport = std::nullopt) = 0;
 
     virtual bool HasUnsyncedQueries() const {
         return false;
@@ -75,19 +76,19 @@ public:
         return id;
     }
 
-    u64 GetDependenceMask() const {
+    uint64_t GetDependenceMask() const {
         return dependence_mask;
     }
 
-    u64 GetDependentMask() const {
+    uint64_t GetDependentMask() const {
         return dependence_mask;
     }
 
-    u64 GetAmendValue() const {
+    uint64_t GetAmendValue() const {
         return amend_value;
     }
 
-    void SetAccumulationValue(u64 new_value) {
+    void SetAccumulationValue(uint64_t new_value) {
         accumulation_value = new_value;
     }
 
@@ -98,10 +99,10 @@ protected:
     }
 
     const size_t id;
-    u64 dependence_mask;
-    u64 dependent_mask;
-    u64 amend_value{};
-    u64 accumulation_value{};
+    uint64_t dependence_mask;
+    uint64_t dependent_mask;
+    uint64_t amend_value{};
+    uint64_t accumulation_value{};
 };
 
 template <typename QueryType>

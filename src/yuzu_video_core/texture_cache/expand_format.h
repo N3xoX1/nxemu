@@ -5,16 +5,16 @@
 
 #include <span>
 
-#include "yuzu_common/common_types.h"
+#include <cstdint>
 #include "yuzu_video_core/surface.h"
 #include "yuzu_video_core/texture_cache/types.h"
 
 namespace VideoCommon {
 
 [[nodiscard]] bool IsPixelFormatExpanded(VideoCore::Surface::PixelFormat format);
-[[nodiscard]] u32 ExpandedBytesPerTexel(VideoCore::Surface::PixelFormat format);
+[[nodiscard]] uint32_t ExpandedBytesPerTexel(VideoCore::Surface::PixelFormat format);
 
-void ExpandPixelFormat(std::span<const u8> input, std::span<u8> output,
+void ExpandPixelFormat(std::span<const uint8_t> input, std::span<uint8_t> output,
                        const BufferImageCopy& copy, VideoCore::Surface::PixelFormat format);
 
 } // namespace VideoCommon

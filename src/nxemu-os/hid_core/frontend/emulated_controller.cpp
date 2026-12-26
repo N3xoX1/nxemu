@@ -4,7 +4,7 @@
 #include <algorithm>
 #include <cstring>
 #include <common/scope_exit.h>
-#include <yuzu_common/common_types.h>
+#include <cstdint>
 #include <yuzu_common/logging/log.h>
 
 #include "hid_core/frontend/emulated_controller.h"
@@ -19,12 +19,12 @@ constexpr uint32_t MaxCameraDataSize = 320 * 240;
 // Amiibo dumps are 540 bytes, some include a signature
 constexpr uint32_t AmiiboReadSize = 1024;
 
-NpadColor GetNpadColor(u32 color)
+NpadColor GetNpadColor(uint32_t color)
 {
     return {
-        .r = static_cast<u8>((color >> 16) & 0xFF),
-        .g = static_cast<u8>((color >> 8) & 0xFF),
-        .b = static_cast<u8>(color & 0xFF),
+        .r = static_cast<uint8_t>((color >> 16) & 0xFF),
+        .g = static_cast<uint8_t>((color >> 8) & 0xFF),
+        .b = static_cast<uint8_t>(color & 0xFF),
         .a = 0xff,
     };
 }
@@ -390,7 +390,7 @@ bool EmulatedController::SetVibration(bool should_vibrate)
     return SetVibration(DeviceIndex::Left, vibration_value);
 }
 
-bool EmulatedController::SetVibration(u32 /*slot*/, Core::HID::VibrationGcErmCommand erm_command)
+bool EmulatedController::SetVibration(uint32_t /*slot*/, Core::HID::VibrationGcErmCommand erm_command)
 {
     VibrationValue vibration_value = DEFAULT_VIBRATION_VALUE;
     if (erm_command == Core::HID::VibrationGcErmCommand::Start)
@@ -513,7 +513,7 @@ bool EmulatedController::StopNfcPolling()
     return input.StopNfcPolling();
 }
 
-bool EmulatedController::ReadAmiiboData(std::vector<u8> & data)
+bool EmulatedController::ReadAmiiboData(std::vector<uint8_t> & data)
 {
     data.resize(AmiiboReadSize);
     uint32_t read_size = 0;
@@ -536,7 +536,7 @@ bool EmulatedController::ReadAmiiboData(std::vector<u8> & data)
     return true;
 }
 
-bool EmulatedController::WriteNfc(const std::vector<u8> & data)
+bool EmulatedController::WriteNfc(const std::vector<uint8_t> & data)
 {
     return input.WriteNfcData(data.data(), static_cast<uint32_t>(data.size()));
 }

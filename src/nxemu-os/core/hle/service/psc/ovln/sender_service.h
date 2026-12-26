@@ -16,8 +16,8 @@ public:
     ~ISenderService() override;
 
 private:
-    Result OpenSender(Out<SharedPointer<ISender>> out_sender, u32 sender_id,
-                      std::array<u64, 2> data);
+    Result OpenSender(Out<SharedPointer<ISender>> out_sender, uint32_t sender_id,
+                      std::array<uint64_t, 2> data);
 };
 
 } // namespace Service::PSC

@@ -6,7 +6,7 @@
 #include <memory>
 #include <mutex>
 
-#include "yuzu_common/common_types.h"
+#include <cstdint>
 #include "core/hle/result.h"
 
 namespace Service::Set {
@@ -24,18 +24,18 @@ public:
     Result Deactivate();
 
     Result SetSettingsService(std::shared_ptr<Service::Set::ISystemSettingsServer> settings);
-    Result SetVibrationMasterVolume(f32 master_volume);
-    Result GetVibrationVolume(f32& out_volume) const;
-    Result GetVibrationMasterVolume(f32& out_volume) const;
+    Result SetVibrationMasterVolume(float master_volume);
+    Result GetVibrationVolume(float& out_volume) const;
+    Result GetVibrationMasterVolume(float& out_volume) const;
 
-    Result BeginPermitVibrationSession(u64 aruid);
+    Result BeginPermitVibrationSession(uint64_t aruid);
     Result EndPermitVibrationSession();
 
-    u64 GetSessionAruid() const;
+    uint64_t GetSessionAruid() const;
 
 private:
-    f32 volume{};
-    u64 session_aruid{};
+    float volume{};
+    uint64_t session_aruid{};
     mutable std::mutex mutex;
 
     std::shared_ptr<Service::Set::ISystemSettingsServer> m_set_sys;

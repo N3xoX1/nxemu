@@ -7,7 +7,7 @@
 #include <mutex>
 #include <string>
 #include <boost/container/flat_map.hpp>
-#include "yuzu_common/common_types.h"
+#include <cstdint>
 #include "core/hle/service/hle_ipc.h"
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -30,7 +30,7 @@ class ServiceManager;
 }
 
 /// Default number of maximum connections to a server session.
-static constexpr u32 ServerSessionCountMax = 0x40;
+static constexpr uint32_t ServerSessionCountMax = 0x40;
 static_assert(ServerSessionCountMax == 0x40,
               "ServerSessionCountMax isn't 0x40 somehow, this assert is a reminder that this will "
               "break lots of things");
@@ -52,7 +52,7 @@ public:
      * Returns the maximum number of sessions that can be connected to this service at the same
      * time.
      */
-    u32 GetMaxSessions() const {
+    uint32_t GetMaxSessions() const {
         return max_sessions;
     }
 
@@ -86,7 +86,7 @@ private:
     friend class ServiceFramework;
 
     struct FunctionInfoBase {
-        u32 expected_header;
+        uint32_t expected_header;
         HandlerFnP<ServiceFrameworkBase> handler_callback;
         const char* name;
     };
@@ -94,7 +94,7 @@ private:
     using InvokerFn = void(ServiceFrameworkBase* object, HandlerFnP<ServiceFrameworkBase> member,
                            HLERequestContext& ctx);
 
-    explicit ServiceFrameworkBase(Core::System & system_, const char * service_name_, u32 max_sessions_, InvokerFn* handler_invoker_);
+    explicit ServiceFrameworkBase(Core::System & system_, const char * service_name_, uint32_t max_sessions_, InvokerFn* handler_invoker_);
     ~ServiceFrameworkBase() override;
 
     void RegisterHandlersBase(const FunctionInfoBase* functions, std::size_t n);
@@ -102,7 +102,7 @@ private:
     void ReportUnimplementedFunction(HLERequestContext& ctx, const FunctionInfoBase* info);
 
     /// Maximum number of concurrent sessions that this service can handle.
-    u32 max_sessions;
+    uint32_t max_sessions;
 
     /// Flag to store if a port was already create/installed to detect multiple install attempts,
     /// which is not supported.
@@ -110,8 +110,8 @@ private:
 
     /// Function used to safely up-cast pointers to the derived class before invoking a handler.
     InvokerFn* handler_invoker;
-    boost::container::flat_map<u32, FunctionInfoBase> handlers;
-    boost::container::flat_map<u32, FunctionInfoBase> handlers_tipc;
+    boost::container::flat_map<uint32_t, FunctionInfoBase> handlers;
+    boost::container::flat_map<uint32_t, FunctionInfoBase> handlers_tipc;
 
     /// Used to gain exclusive access to the service members, e.g. from CoreTiming thread.
     std::mutex lock_service;
@@ -147,7 +147,7 @@ protected:
          *     the request
          * @param name_ human-friendly name for the request. Used mostly for logging purposes.
          */
-        FunctionInfoTyped(u32 expected_header_, HandlerFnP<T> handler_callback_, const char* name_)
+        FunctionInfoTyped(uint32_t expected_header_, HandlerFnP<T> handler_callback_, const char* name_)
             : FunctionInfoBase{
                   expected_header_,
                   // Type-erase member function pointer by casting it down to the base class.
@@ -163,7 +163,7 @@ protected:
      * @param max_sessions_ Maximum number of sessions that can be connected to this service at the
      * same time.
      */
-    explicit ServiceFramework(Core::System & system_, const char * service_name_, u32 max_sessions_ = ServerSessionCountMax) : 
+    explicit ServiceFramework(Core::System & system_, const char * service_name_, uint32_t max_sessions_ = ServerSessionCountMax) : 
         ServiceFrameworkBase(system_, service_name_, max_sessions_, Invoker) 
     {
     }

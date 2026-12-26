@@ -12,7 +12,7 @@
 
 namespace Service::News {
 
-IServiceCreator::IServiceCreator(Core::System& system_, u32 permissions_, const char* name_)
+IServiceCreator::IServiceCreator(Core::System& system_, uint32_t permissions_, const char* name_)
     : ServiceFramework{system_, name_}, permissions{permissions_} {
     // clang-format off
     static const FunctionInfo functions[] = {

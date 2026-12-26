@@ -48,21 +48,21 @@ public:
      * @param out_count - Output size of the required workbuffer.
      * @return Result code.
      */
-    Result GetWorkBufferSize(const AudioRendererParameterInternal& params, u64& out_count) const;
+    Result GetWorkBufferSize(const AudioRendererParameterInternal& params, uint64_t& out_count) const;
 
     /**
      * Get a new session id.
      *
      * @return The new session id. -1 if invalid, otherwise 0-MaxRendererSessions.
      */
-    s32 GetSessionId();
+    int32_t GetSessionId();
 
     /**
      * Get the number of currently active sessions.
      *
      * @return The number of active sessions.
      */
-    u32 GetSessionCount() const;
+    uint32_t GetSessionCount() const;
 
     /**
      * Add a renderer system to the manager.
@@ -86,15 +86,15 @@ public:
      *
      * @param session_id - The session id to free.
      */
-    void ReleaseSessionId(s32 session_id);
+    void ReleaseSessionId(int32_t session_id);
 
 private:
     /// Core system
     Core::System& system;
     /// Session ids, -1 when in use
-    std::array<s32, MaxRendererSessions> session_ids{};
+    std::array<int32_t, MaxRendererSessions> session_ids{};
     /// Number of active renderers
-    u32 session_count{};
+    uint32_t session_count{};
     /// Lock for interacting with the sessions
     mutable std::mutex session_lock{};
     /// Regularly generates commands from the registered systems for the AudioRenderer

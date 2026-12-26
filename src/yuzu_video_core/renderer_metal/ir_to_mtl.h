@@ -6,7 +6,7 @@
 #include <array>
 #include <cstddef>
 
-#include "yuzu_common/common_types.h"
+#include <cstdint>
 #include "yuzu_video_core/ir/ir_types.h"
 #include "yuzu_video_core/metal_common/metal_wrapper.h"
 
@@ -98,7 +98,7 @@ template <auto Last, typename Host, typename Enum>
 }
 
 [[nodiscard]] inline MTL::ColorWriteMask ColorMask(const IR::BlendBlock::Target& target) {
-    const auto component = [&target](u32 bit, MTL::ColorWriteMask mask) -> MTL::ColorWriteMask {
+    const auto component = [&target](uint32_t bit, MTL::ColorWriteMask mask) -> MTL::ColorWriteMask {
         return (target.write_mask >> bit & 1) != 0 ? mask : MTL::ColorWriteMaskNone;
     };
     return component(0, MTL::ColorWriteMaskRed) | component(1, MTL::ColorWriteMaskGreen) |
@@ -111,7 +111,7 @@ template <auto Last, typename Host, typename Enum>
 /// Size in bytes of a single element of @p format, or 0 if it is not one of the
 /// formats VertexFormat() can produce. Metal validates an attribute against its
 /// layout's stride, so the declared stride must cover offset + element size.
-[[nodiscard]] u32 VertexFormatSize(MTL::VertexFormat format);
+[[nodiscard]] uint32_t VertexFormatSize(MTL::VertexFormat format);
 
 [[nodiscard]] MTL::PrimitiveType PrimitiveTopology(IR::Topology topology);
 

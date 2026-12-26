@@ -17,7 +17,7 @@ bool NullQueryCache::HasUncommittedFlushes() const noexcept {
         !occlusion_needs_fence->load(std::memory_order_acquire)) {
         return false;
     }
-    const u64 tick = last_occlusion_tick->load(std::memory_order_acquire);
+    const uint64_t tick = last_occlusion_tick->load(std::memory_order_acquire);
     // Stay true both while tick is still unsubmitted (tick >= CurrentTick()) and while an
     // earlier Flush() already submitted it (tick < CurrentTick()) but the GPU has not yet
     // retired it (!IsFree(tick)). Otherwise FenceManager stubs the fence and runs

@@ -11,7 +11,7 @@
 #include "yuzu_common/assert_format.h"
 #include "common/scope_exit.h"
 #include "yuzu_common/common_funcs.h"
-#include "yuzu_common/common_types.h"
+#include <cstdint>
 #include "yuzu_common/guest_memory.h"
 #include "yuzu_common/logging/log.h"
 #include "common/scratch_buffer.h"
@@ -96,7 +96,7 @@ Result SessionRequestManager::HandleDomainSyncRequest(Kernel::KServerSession* se
 
     // If there is a DomainMessageHeader, then this is CommandType "Request"
     const auto& domain_message_header = context.GetDomainMessageHeader();
-    const u32 object_id{domain_message_header.object_id};
+    const uint32_t object_id{domain_message_header.object_id};
     switch (domain_message_header.command) {
     case IPC::DomainMessageHeader::CommandType::SendMessage:
         if (object_id > this->DomainHandlerCount()) {
@@ -132,7 +132,7 @@ Result SessionRequestManager::HandleDomainSyncRequest(Kernel::KServerSession* se
 
 HLERequestContext::HLERequestContext(Kernel::KernelCore& kernel_, Core::Memory::Memory& memory_,
                                      Kernel::KServerSession* server_session_,
-                                     Kernel::KThread* thread_, u64 command_buffer_address_,
+                                     Kernel::KThread* thread_, uint64_t command_buffer_address_,
                                      Kernel::KSessionRequest* request_)
     : server_session(server_session_), thread(thread_),
       session_request(request_), command_buffer_address(command_buffer_address_), kernel{kernel_}, memory{memory_} {
@@ -188,10 +188,10 @@ void HLERequestContext::ParseCommandBuffer(u32_le* src_cmdbuf, bool incoming) {
             incoming_copy_handles.reserve(handle_descriptor_header->num_handles_to_copy);
             incoming_move_handles.reserve(handle_descriptor_header->num_handles_to_move);
 
-            for (u32 handle = 0; handle < handle_descriptor_header->num_handles_to_copy; ++handle) {
+            for (uint32_t handle = 0; handle < handle_descriptor_header->num_handles_to_copy; ++handle) {
                 incoming_copy_handles.push_back(rp.Pop<Handle>());
             }
-            for (u32 handle = 0; handle < handle_descriptor_header->num_handles_to_move; ++handle) {
+            for (uint32_t handle = 0; handle < handle_descriptor_header->num_handles_to_move; ++handle) {
                 incoming_move_handles.push_back(rp.Pop<Handle>());
             }
         } else {
@@ -207,16 +207,16 @@ void HLERequestContext::ParseCommandBuffer(u32_le* src_cmdbuf, bool incoming) {
     buffer_b_descriptors.reserve(command_header->num_buf_b_descriptors);
     buffer_w_descriptors.reserve(command_header->num_buf_w_descriptors);
 
-    for (u32 i = 0; i < command_header->num_buf_x_descriptors; ++i) {
+    for (uint32_t i = 0; i < command_header->num_buf_x_descriptors; ++i) {
         buffer_x_descriptors.push_back(rp.PopRaw<IPC::BufferDescriptorX>());
     }
-    for (u32 i = 0; i < command_header->num_buf_a_descriptors; ++i) {
+    for (uint32_t i = 0; i < command_header->num_buf_a_descriptors; ++i) {
         buffer_a_descriptors.push_back(rp.PopRaw<IPC::BufferDescriptorABW>());
     }
-    for (u32 i = 0; i < command_header->num_buf_b_descriptors; ++i) {
+    for (uint32_t i = 0; i < command_header->num_buf_b_descriptors; ++i) {
         buffer_b_descriptors.push_back(rp.PopRaw<IPC::BufferDescriptorABW>());
     }
-    for (u32 i = 0; i < command_header->num_buf_w_descriptors; ++i) {
+    for (uint32_t i = 0; i < command_header->num_buf_w_descriptors; ++i) {
         buffer_w_descriptors.push_back(rp.PopRaw<IPC::BufferDescriptorABW>());
     }
 
@@ -269,14 +269,14 @@ void HLERequestContext::ParseCommandBuffer(u32_le* src_cmdbuf, bool incoming) {
             IPC::CommandHeader::BufferDescriptorCFlag::OneDescriptor) {
             buffer_c_descriptors.push_back(rp.PopRaw<IPC::BufferDescriptorC>());
         } else {
-            u32 num_buf_c_descriptors =
-                static_cast<u32>(command_header->buf_c_descriptor_flags.Value()) - 2;
+            uint32_t num_buf_c_descriptors =
+                static_cast<uint32_t>(command_header->buf_c_descriptor_flags.Value()) - 2;
 
             // This is used to detect possible underflows, in case something is broken
             // with the two ifs above and the flags value is == 0 || == 1.
             ASSERT(num_buf_c_descriptors < 14);
 
-            for (u32 i = 0; i < num_buf_c_descriptors; ++i) {
+            for (uint32_t i = 0; i < num_buf_c_descriptors; ++i) {
                 buffer_c_descriptors.push_back(rp.PopRaw<IPC::BufferDescriptorC>());
             }
         }
@@ -285,7 +285,7 @@ void HLERequestContext::ParseCommandBuffer(u32_le* src_cmdbuf, bool incoming) {
     rp.SetCurrentOffset(data_payload_offset);
 
     command = rp.Pop<u32_le>();
-    rp.Skip(1, false); // The command is actually an u64, but we don't use the high part.
+    rp.Skip(1, false); // The command is actually a uint64_t, but we don't use the high part.
 }
 
 Result HLERequestContext::PopulateFromIncomingCommandBuffer(u32_le* src_cmdbuf) {
@@ -337,7 +337,7 @@ Result HLERequestContext::WriteToOutgoingCommandBuffer() {
         // every memory write succeeds; the scheduler lock serializes clones.
         request_manager->ReserveDomainHandlers(outgoing_domain_objects.size());
         auto domain_count = request_manager->DomainHandlerCount();
-        current_offset = domain_offset - static_cast<u32>(outgoing_domain_objects.size());
+        current_offset = domain_offset - static_cast<uint32_t>(outgoing_domain_objects.size());
         for (auto& object : outgoing_domain_objects) {
             if (object) {
                 cmd_buf[current_offset++] = static_cast<u32_le>(++domain_count);
@@ -348,11 +348,11 @@ Result HLERequestContext::WriteToOutgoingCommandBuffer() {
     }
 
     // Copy the translated command buffer back into the thread's command buffer area.
-    R_UNLESS(response_writes.PublishTo([&](u64 address, std::span<const u8> data) {
+    R_UNLESS(response_writes.PublishTo([&](uint64_t address, std::span<const uint8_t> data) {
         return memory.WriteBlock(Common::ProcessAddress{address}, data.data(), data.size());
     }), Kernel::ResultInvalidCurrentMemory);
     R_UNLESS(memory.WriteBlock(Common::ProcessAddress{command_buffer_address}, cmd_buf.data(),
-                              write_size * sizeof(u32)), Kernel::ResultInvalidCurrentMemory);
+                              write_size * sizeof(uint32_t)), Kernel::ResultInvalidCurrentMemory);
     if (request_manager->IsDomain()) {
         for (auto& object : outgoing_domain_objects) {
             if (object) request_manager->AppendDomainHandler(std::move(object));
@@ -364,28 +364,28 @@ Result HLERequestContext::WriteToOutgoingCommandBuffer() {
     return ResultSuccess;
 }
 
-std::vector<u8> HLERequestContext::ReadBufferCopy(std::size_t buffer_index) const {
+std::vector<uint8_t> HLERequestContext::ReadBufferCopy(std::size_t buffer_index) const {
     const bool is_buffer_a{BufferDescriptorA().size() > buffer_index &&
                            BufferDescriptorA()[buffer_index].Size()};
     if (is_buffer_a) {
         ASSERT_OR_EXECUTE_MSG(
             BufferDescriptorA().size() > buffer_index, { return {}; },
             "BufferDescriptorA invalid buffer_index {}", buffer_index);
-        std::vector<u8> buffer(BufferDescriptorA()[buffer_index].Size());
+        std::vector<uint8_t> buffer(BufferDescriptorA()[buffer_index].Size());
         memory.ReadBlock(BufferDescriptorA()[buffer_index].Address(), buffer.data(), buffer.size());
         return buffer;
     } else {
         ASSERT_OR_EXECUTE_MSG(
             BufferDescriptorX().size() > buffer_index, { return {}; },
             "BufferDescriptorX invalid buffer_index {}", buffer_index);
-        std::vector<u8> buffer(BufferDescriptorX()[buffer_index].Size());
+        std::vector<uint8_t> buffer(BufferDescriptorX()[buffer_index].Size());
         memory.ReadBlock(BufferDescriptorX()[buffer_index].Address(), buffer.data(), buffer.size());
         return buffer;
     }
 }
 
-std::span<const u8> HLERequestContext::ReadBufferA(std::size_t buffer_index) const {
-    Core::Memory::CpuGuestMemory<u8, GuestMemoryFlags::UnsafeRead> gm(memory, 0, 0);
+std::span<const uint8_t> HLERequestContext::ReadBufferA(std::size_t buffer_index) const {
+    Core::Memory::CpuGuestMemory<uint8_t, GuestMemoryFlags::UnsafeRead> gm(memory, 0, 0);
 
     ASSERT_OR_EXECUTE_MSG(
         BufferDescriptorA().size() > buffer_index, { return {}; },
@@ -394,8 +394,8 @@ std::span<const u8> HLERequestContext::ReadBufferA(std::size_t buffer_index) con
                    BufferDescriptorA()[buffer_index].Size(), &read_buffer_data_a[buffer_index]);
 }
 
-std::span<const u8> HLERequestContext::ReadBufferX(std::size_t buffer_index) const {
-    Core::Memory::CpuGuestMemory<u8, GuestMemoryFlags::UnsafeRead> gm(memory, 0, 0);
+std::span<const uint8_t> HLERequestContext::ReadBufferX(std::size_t buffer_index) const {
+    Core::Memory::CpuGuestMemory<uint8_t, GuestMemoryFlags::UnsafeRead> gm(memory, 0, 0);
 
     ASSERT_OR_EXECUTE_MSG(
         BufferDescriptorX().size() > buffer_index, { return {}; },
@@ -404,8 +404,8 @@ std::span<const u8> HLERequestContext::ReadBufferX(std::size_t buffer_index) con
                    BufferDescriptorX()[buffer_index].Size(), &read_buffer_data_x[buffer_index]);
 }
 
-std::span<const u8> HLERequestContext::ReadBuffer(std::size_t buffer_index) const {
-    Core::Memory::CpuGuestMemory<u8, GuestMemoryFlags::UnsafeRead> gm(memory, 0, 0);
+std::span<const uint8_t> HLERequestContext::ReadBuffer(std::size_t buffer_index) const {
+    Core::Memory::CpuGuestMemory<uint8_t, GuestMemoryFlags::UnsafeRead> gm(memory, 0, 0);
 
     const bool is_buffer_a{BufferDescriptorA().size() > buffer_index &&
                            BufferDescriptorA()[buffer_index].Size()};
@@ -502,13 +502,13 @@ std::size_t HLERequestContext::WriteBufferC(const void* buffer, std::size_t size
     return size;
 }
 
-std::size_t HLERequestContext::WriteBuffer(Common::ScratchBuffer<u8>&& buffer, std::size_t index) const {
+std::size_t HLERequestContext::WriteBuffer(Common::ScratchBuffer<uint8_t>&& buffer, std::size_t index) const {
     if (BufferDescriptorB().size() > index && BufferDescriptorB()[index].Size())
         return WriteBufferB(std::move(buffer), index);
     return WriteBufferC(std::move(buffer), index);
 }
 
-std::size_t HLERequestContext::WriteBufferB(Common::ScratchBuffer<u8>&& buffer, std::size_t index) const {
+std::size_t HLERequestContext::WriteBufferB(Common::ScratchBuffer<uint8_t>&& buffer, std::size_t index) const {
     if (index >= BufferDescriptorB().size() || buffer.size() == 0) return 0;
     buffer.resize_destructive(std::min(buffer.size(), static_cast<size_t>(BufferDescriptorB()[index].Size())));
     const auto size = buffer.size();
@@ -517,7 +517,7 @@ std::size_t HLERequestContext::WriteBufferB(Common::ScratchBuffer<u8>&& buffer, 
     return size;
 }
 
-std::size_t HLERequestContext::WriteBufferPooled(Common::ScratchBuffer<u8>&& buffer,
+std::size_t HLERequestContext::WriteBufferPooled(Common::ScratchBuffer<uint8_t>&& buffer,
     std::size_t index, const std::shared_ptr<IpcResponseBufferPool>& pool) const {
     if (!defer_response_buffers) return WriteBuffer(std::move(buffer), index);
     const bool is_b = BufferDescriptorB().size() > index && BufferDescriptorB()[index].Size();
@@ -530,7 +530,7 @@ std::size_t HLERequestContext::WriteBufferPooled(Common::ScratchBuffer<u8>&& buf
     return size;
 }
 
-std::size_t HLERequestContext::WriteBufferC(Common::ScratchBuffer<u8>&& buffer, std::size_t index) const {
+std::size_t HLERequestContext::WriteBufferC(Common::ScratchBuffer<uint8_t>&& buffer, std::size_t index) const {
     if (index >= BufferDescriptorC().size() || buffer.size() == 0) return 0;
     buffer.resize_destructive(std::min(buffer.size(), static_cast<size_t>(BufferDescriptorC()[index].Size())));
     const auto size = buffer.size();
@@ -539,16 +539,16 @@ std::size_t HLERequestContext::WriteBufferC(Common::ScratchBuffer<u8>&& buffer, 
     return size;
 }
 
-std::size_t HLERequestContext::WriteResponseBuffer(u64 address, const void* buffer,
+std::size_t HLERequestContext::WriteResponseBuffer(uint64_t address, const void* buffer,
                                                  std::size_t size) const {
     // Direct writes must obey cancellation too, independently of CPU/HLE timing.
     // Bound each critical section without adding a staging copy to this path.
     constexpr std::size_t MaxCopySize = 64 * 1024;
-    if (size > std::numeric_limits<u64>::max() - address) {
+    if (size > std::numeric_limits<uint64_t>::max() - address) {
         response_write_failed = true;
         return 0;
     }
-    const auto* source = static_cast<const u8*>(buffer);
+    const uint8_t* source = static_cast<const uint8_t*>(buffer);
     std::size_t written = 0;
     while (written < size) {
         Kernel::KScopedSchedulerLock sl{kernel};
@@ -642,11 +642,11 @@ std::string HLERequestContext::Description() const {
         return "No command header available";
     }
     std::ostringstream s;
-    s << "IPC::CommandHeader: Type:" << static_cast<u32>(command_header->type.Value());
+    s << "IPC::CommandHeader: Type:" << static_cast<uint32_t>(command_header->type.Value());
     s << ", X(Pointer):" << command_header->num_buf_x_descriptors;
     if (command_header->num_buf_x_descriptors) {
         s << '[';
-        for (u64 i = 0; i < command_header->num_buf_x_descriptors; ++i) {
+        for (uint64_t i = 0; i < command_header->num_buf_x_descriptors; ++i) {
             s << "0x" << std::hex << BufferDescriptorX()[i].Size();
             if (i < command_header->num_buf_x_descriptors - 1)
                 s << ", ";
@@ -656,7 +656,7 @@ std::string HLERequestContext::Description() const {
     s << ", A(Send):" << command_header->num_buf_a_descriptors;
     if (command_header->num_buf_a_descriptors) {
         s << '[';
-        for (u64 i = 0; i < command_header->num_buf_a_descriptors; ++i) {
+        for (uint64_t i = 0; i < command_header->num_buf_a_descriptors; ++i) {
             s << "0x" << std::hex << BufferDescriptorA()[i].Size();
             if (i < command_header->num_buf_a_descriptors - 1)
                 s << ", ";
@@ -666,7 +666,7 @@ std::string HLERequestContext::Description() const {
     s << ", B(Receive):" << command_header->num_buf_b_descriptors;
     if (command_header->num_buf_b_descriptors) {
         s << '[';
-        for (u64 i = 0; i < command_header->num_buf_b_descriptors; ++i) {
+        for (uint64_t i = 0; i < command_header->num_buf_b_descriptors; ++i) {
             s << "0x" << std::hex << BufferDescriptorB()[i].Size();
             if (i < command_header->num_buf_b_descriptors - 1)
                 s << ", ";
@@ -676,7 +676,7 @@ std::string HLERequestContext::Description() const {
     s << ", C(ReceiveList):" << BufferDescriptorC().size();
     if (!BufferDescriptorC().empty()) {
         s << '[';
-        for (u64 i = 0; i < BufferDescriptorC().size(); ++i) {
+        for (uint64_t i = 0; i < BufferDescriptorC().size(); ++i) {
             s << "0x" << std::hex << BufferDescriptorC()[i].Size();
             if (i < BufferDescriptorC().size() - 1)
                 s << ", ";

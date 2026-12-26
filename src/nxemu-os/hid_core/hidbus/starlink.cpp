@@ -7,7 +7,7 @@
 #include "yuzu_common/logging/log.h"
 
 namespace Service::HID {
-constexpr u8 DEVICE_ID = 0x28;
+constexpr uint8_t DEVICE_ID = 0x28;
 
 Starlink::Starlink(Core::System& system_, KernelHelpers::ServiceContext& service_context_)
     : HidbusBase(system_, service_context_) {}
@@ -35,15 +35,15 @@ void Starlink::OnUpdate() {
     LOG_ERROR(Service_HID, "Polling mode not supported {}", polling_mode);
 }
 
-u8 Starlink::GetDeviceId() const {
+uint8_t Starlink::GetDeviceId() const {
     return DEVICE_ID;
 }
 
-u64 Starlink::GetReply(std::span<u8> out_data) const {
+uint64_t Starlink::GetReply(std::span<uint8_t> out_data) const {
     return {};
 }
 
-bool Starlink::SetCommand(std::span<const u8> data) {
+bool Starlink::SetCommand(std::span<const uint8_t> data) {
     LOG_ERROR(Service_HID, "Command not implemented");
     return false;
 }

@@ -5,7 +5,7 @@
 
 #include <memory>
 
-#include "yuzu_common/common_types.h"
+#include <cstdint>
 #include "core/hle/service/cmif_types.h"
 #include "core/hle/service/service.h"
 
@@ -23,13 +23,13 @@ class ResourceManager;
 class IAppletResource final : public ServiceFramework<IAppletResource> {
 public:
     explicit IAppletResource(Core::System& system_, std::shared_ptr<ResourceManager> resource,
-                             u64 applet_resource_user_id);
+                             uint64_t applet_resource_user_id);
     ~IAppletResource() override;
 
 private:
     Result GetSharedMemoryHandle(OutCopyHandle<Kernel::KSharedMemory> out_shared_memory_handle);
 
-    u64 aruid{};
+    uint64_t aruid{};
     std::shared_ptr<ResourceManager> resource_manager;
 };
 

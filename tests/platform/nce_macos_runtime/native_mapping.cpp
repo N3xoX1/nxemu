@@ -40,7 +40,7 @@ int main() {
     Check(mach_vm_map(mach_task_self(), &backing, size, 0, VM_FLAGS_ANYWHERE, entry, 0,
           FALSE, VM_PROT_READ | VM_PROT_WRITE, VM_PROT_ALL, VM_INHERIT_NONE) == KERN_SUCCESS);
     {
-        Common::NceDirectMap map(entry, reinterpret_cast<u8*>(backing));
+        Common::NceDirectMap map(entry, reinterpret_cast<uint8_t*>(backing));
         Check(reinterpret_cast<uint64_t>(map.AtomicTable()) == 0);
         Check(map.Reserve(0x200000));
         const auto start = map.Windows()[0].start;
@@ -84,9 +84,9 @@ int main() {
         // Materializing the whole locked alias also keeps their shared host page coherent.
         const auto module = start + 0x1000;
         const auto bss = module + 0x5000;
-        auto* file_source = reinterpret_cast<u8*>(backing + 0x1000);
-        auto* bss_source = reinterpret_cast<u8*>(backing + 0x9000);
-        auto* materialized = reinterpret_cast<u8*>(backing + 0x11000);
+        uint8_t* file_source = reinterpret_cast<uint8_t*>(backing + 0x1000);
+        uint8_t* bss_source = reinterpret_cast<uint8_t*>(backing + 0x9000);
+        uint8_t* materialized = reinterpret_cast<uint8_t*>(backing + 0x11000);
         const uint32_t code[] = {0x52800540, 0xD65F03C0};
         std::memset(reinterpret_cast<void*>(backing + 0x6000), 0xa5, 0x3000);
         for (unsigned cycle = 0; cycle < 1000; ++cycle) {
@@ -105,8 +105,8 @@ int main() {
             sys_icache_invalidate(reinterpret_cast<void*>(module + 0x80), sizeof(code));
             Check(reinterpret_cast<int(*)()>(module + 0x80)() == 42);
             Check((Protection(bss) & VM_PROT_WRITE) != 0);
-            Check(*reinterpret_cast<u8*>(bss + 0x100) == (cycle & 0xff));
-            *reinterpret_cast<u8*>(bss + 0x100) ^= 0xff;
+            Check(*reinterpret_cast<uint8_t*>(bss + 0x100) == (cycle & 0xff));
+            *reinterpret_cast<uint8_t*>(bss + 0x100) ^= 0xff;
             Check(bss_source[0x100] == (cycle & 0xff)); // source remains locked/unchanged
             Check((atomic_table[bss >> 12].load() & ~0xfffULL) + bss ==
                   reinterpret_cast<uint64_t>(materialized + 0x5000));
@@ -120,7 +120,7 @@ int main() {
             map.Unmap(module, 0x8000);
         }
         for (unsigned i = 0; i < 0x3000; ++i)
-            Check(*reinterpret_cast<u8*>(backing + 0x6000 + i) == 0xa5);
+            Check(*reinterpret_cast<uint8_t*>(backing + 0x6000 + i) == 0xa5);
         std::puts("PASS: 1000 NRO text/BSS materialize/write/copy-back/restore cycles, native execution and canonical pointers, neighboring pages preserved");
         std::printf("PASS: 16 residues (%u native executions, %u inaccessible mappings), "
                     "fragmented backing rejected, canonical atomic pointers/permissions and removal verified\n", accessible, inaccessible);

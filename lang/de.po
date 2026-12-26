@@ -456,6 +456,24 @@ msgid "What decodes the videos of games."
 msgstr "Was die Videos der Spiele dekodiert."
 
 #: src/nxemu/ui/assets/advanced_dialog.rml
+msgid "Graphics library"
+msgstr "Grafikbibliothek"
+
+#: src/nxemu/ui/assets/advanced_dialog.rml
+#: src/android/app/src/main/jni/ui/ui_settings_pages.cpp
+msgid "Find NVN functions"
+msgstr "NVN-Funktionen suchen"
+
+#: src/nxemu/ui/assets/advanced_dialog.rml
+#: src/android/app/src/main/jni/ui/ui_settings_pages.cpp
+msgid "Looks for the functions of the game's graphics library when a game starts."
+msgstr "Sucht beim Spielstart nach den Funktionen der Grafikbibliothek des Spiels."
+
+#: src/nxemu/ui/assets/advanced_dialog.rml
+msgid "Should stay on. The log lists the functions when its filter has Loader:Debug."
+msgstr "Sollte eingeschaltet bleiben. Das Protokoll führt die Funktionen auf, wenn sein Filter Loader:Debug enthält."
+
+#: src/nxemu/ui/assets/advanced_dialog.rml
 msgid "Threads and input"
 msgstr "Threads und Eingabe"
 
@@ -4863,3 +4881,26 @@ msgstr "Wenn aus, können Spiele und Applets das Internet nutzen."
 #: src/nxemu/ui/emulation/emulator_session.cpp
 msgid "The GPU stopped responding, so the game was stopped. Start the game again."
 msgstr "Die GPU reagierte nicht mehr. Das Spiel wurde beendet. Starte es erneut."
+
+#: src/nxemu/ui/views/main_window.cpp
+msgid "&Crash Reports"
+msgstr "&Absturzberichte"
+
+#: src/nxemu/ui/ui_application.cpp
+msgid "Crash Report"
+msgstr "Absturzbericht"
+
+#. %1 is a file name.
+#: src/nxemu/ui/ui_application.cpp
+msgid ""
+"NXEmu crashed last time and saved the report %1.\n"
+"\n"
+"The report stays on this computer. It can help to fix the problem if you send it with the log, but may contain personal data such as your user name.\n"
+"\n"
+"Open its folder?"
+msgstr ""
+"NXEmu ist beim letzten Mal abgestürzt und hat den Bericht %1 gespeichert.\n"
+"\n"
+"Der Bericht bleibt auf diesem Computer. Zusammen mit dem Protokoll gesendet, kann er helfen, das Problem zu beheben. Er kann aber persönliche Daten wie Ihren Benutzernamen enthalten.\n"
+"\n"
+"Seinen Ordner öffnen?"

@@ -2,15 +2,15 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 
 #include "common/bit_field.h"
-#include "yuzu_common/common_types.h"
+#include <cstdint>
 #include "yuzu_shader_recompiler/frontend/maxwell/translate/impl/impl.h"
 
 namespace Shader::Maxwell {
 namespace {
-void IADD(TranslatorVisitor& v, u64 insn, const IR::U32 op_b, bool neg_a, bool po, bool sat, bool x,
+void IADD(TranslatorVisitor& v, uint64_t insn, const IR::U32 op_b, bool neg_a, bool po, bool sat, bool x,
           bool cc) {
     union {
-        u64 raw;
+        uint64_t raw;
         BitField<0, 8, IR::Reg> dest_reg;
         BitField<8, 8, IR::Reg> src_a;
     } const iadd{insn};
@@ -55,15 +55,15 @@ void IADD(TranslatorVisitor& v, u64 insn, const IR::U32 op_b, bool neg_a, bool p
     v.X(iadd.dest_reg, result);
 }
 
-void IADD(TranslatorVisitor& v, u64 insn, IR::U32 op_b) {
+void IADD(TranslatorVisitor& v, uint64_t insn, IR::U32 op_b) {
     union {
-        u64 insn;
-        BitField<43, 1, u64> x;
-        BitField<47, 1, u64> cc;
-        BitField<48, 2, u64> three_for_po;
-        BitField<48, 1, u64> neg_b;
-        BitField<49, 1, u64> neg_a;
-        BitField<50, 1, u64> sat;
+        uint64_t insn;
+        BitField<43, 1, uint64_t> x;
+        BitField<47, 1, uint64_t> cc;
+        BitField<48, 2, uint64_t> three_for_po;
+        BitField<48, 1, uint64_t> neg_b;
+        BitField<49, 1, uint64_t> neg_a;
+        BitField<50, 1, uint64_t> sat;
     } const iadd{insn};
 
     const bool po{iadd.three_for_po == 3};
@@ -74,26 +74,26 @@ void IADD(TranslatorVisitor& v, u64 insn, IR::U32 op_b) {
 }
 } // Anonymous namespace
 
-void TranslatorVisitor::IADD_reg(u64 insn) {
+void TranslatorVisitor::IADD_reg(uint64_t insn) {
     IADD(*this, insn, GetReg20(insn));
 }
 
-void TranslatorVisitor::IADD_cbuf(u64 insn) {
+void TranslatorVisitor::IADD_cbuf(uint64_t insn) {
     IADD(*this, insn, GetCbuf(insn));
 }
 
-void TranslatorVisitor::IADD_imm(u64 insn) {
+void TranslatorVisitor::IADD_imm(uint64_t insn) {
     IADD(*this, insn, GetImm20(insn));
 }
 
-void TranslatorVisitor::IADD32I(u64 insn) {
+void TranslatorVisitor::IADD32I(uint64_t insn) {
     union {
-        u64 raw;
-        BitField<52, 1, u64> cc;
-        BitField<53, 1, u64> x;
-        BitField<54, 1, u64> sat;
-        BitField<55, 2, u64> three_for_po;
-        BitField<56, 1, u64> neg_a;
+        uint64_t raw;
+        BitField<52, 1, uint64_t> cc;
+        BitField<53, 1, uint64_t> x;
+        BitField<54, 1, uint64_t> sat;
+        BitField<55, 2, uint64_t> three_for_po;
+        BitField<56, 1, uint64_t> neg_a;
     } const iadd32i{insn};
 
     const bool po{iadd32i.three_for_po == 3};

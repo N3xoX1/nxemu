@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 
 #include "common/scope_exit.h"
-#include "yuzu_common/common_types.h"
+#include <cstdint>
 #include "core/core.h"
 #include "core/core_timing.h"
 #include "core/hle/service/glue/time/file_timestamp_worker.h"
@@ -51,7 +51,7 @@ TimeWorker::TimeWorker(Core::System& system, StandardSteadyClockResource& steady
 
     m_timer_steady_clock_timing_event = Core::Timing::CreateEvent(
         "Time::SteadyClockEvent",
-        [this](s64 time,
+        [this](int64_t time,
                std::chrono::nanoseconds ns_late) -> std::optional<std::chrono::nanoseconds> {
             m_timer_steady_clock->Signal();
             return std::nullopt;
@@ -59,7 +59,7 @@ TimeWorker::TimeWorker(Core::System& system, StandardSteadyClockResource& steady
 
     m_timer_file_system_timing_event = Core::Timing::CreateEvent(
         "Time::SteadyClockEvent",
-        [this](s64 time,
+        [this](int64_t time,
                std::chrono::nanoseconds ns_late) -> std::optional<std::chrono::nanoseconds> {
             m_timer_file_system->Signal();
             return std::nullopt;
@@ -92,22 +92,22 @@ void TimeWorker::Initialize(std::shared_ptr<Service::PSC::Time::StaticService> t
 
     m_alarm_worker.Initialize(m_time_m);
 
-    auto steady_clock_interval_m = GetSettingsItemValue<s32>(
+    int32_t steady_clock_interval_m = GetSettingsItemValue<int32_t>(
         m_set_sys, "time", "standard_steady_clock_rtc_update_interval_minutes");
 
     auto one_minute_ns{
         std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::minutes(1)).count()};
-    s64 steady_clock_interval_ns{steady_clock_interval_m * one_minute_ns};
+    int64_t steady_clock_interval_ns{steady_clock_interval_m * one_minute_ns};
 
     m_system.CoreTiming().ScheduleLoopingEvent(std::chrono::nanoseconds(0),
                                                std::chrono::nanoseconds(steady_clock_interval_ns),
                                                m_timer_steady_clock_timing_event);
 
     auto fs_notify_time_s =
-        GetSettingsItemValue<s32>(m_set_sys, "time", "notify_time_to_fs_interval_seconds");
+        GetSettingsItemValue<int32_t>(m_set_sys, "time", "notify_time_to_fs_interval_seconds");
     auto one_second_ns{
         std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::seconds(1)).count()};
-    s64 fs_notify_time_ns{fs_notify_time_s * one_second_ns};
+    int64_t fs_notify_time_ns{fs_notify_time_s * one_second_ns};
 
     m_system.CoreTiming().ScheduleLoopingEvent(std::chrono::nanoseconds(0),
                                                std::chrono::nanoseconds(fs_notify_time_ns),
@@ -143,7 +143,7 @@ void TimeWorker::ThreadFunc(std::stop_token stop_token) {
     Common::SetCurrentThreadPriority(Common::ThreadPriority::Low);
 
     while (!stop_token.stop_requested()) {
-        enum class EventType : s32 {
+        enum class EventType : int32_t {
             Exit = 0,
             PowerStateChange = 1,
             SignalAlarms = 2,
@@ -155,7 +155,7 @@ void TimeWorker::ThreadFunc(std::stop_token stop_token) {
             AutoCorrect = 8,
         };
 
-        s32 index{};
+        int32_t index{};
 
         if (m_pm_state_change_handler.m_priority != 0) {
             // TODO: gIPmModuleService::GetEvent() 1
@@ -213,7 +213,7 @@ void TimeWorker::ThreadFunc(std::stop_token stop_token) {
 
             m_set_sys->SetNetworkSystemClockContext(context);
 
-            s64 time{};
+            int64_t time{};
             if (m_network_clock->GetCurrentTime(&time) != ResultSuccess) {
                 break;
             }
@@ -242,7 +242,7 @@ void TimeWorker::ThreadFunc(std::stop_token stop_token) {
                 break;
             }
 
-            s64 time{};
+            int64_t time{};
             res = m_ephemeral_clock->GetCurrentTime(&time);
             if (res != ResultSuccess) {
                 break;

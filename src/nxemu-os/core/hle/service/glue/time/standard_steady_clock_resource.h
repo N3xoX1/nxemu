@@ -5,7 +5,7 @@
 
 #include <mutex>
 
-#include "yuzu_common/common_types.h"
+#include <cstdint>
 #include "core/hle/result.h"
 #include "core/hle/service/psc/time/common.h"
 
@@ -20,13 +20,13 @@ public:
 
     void Initialize(Common::UUID* out_source_id, Common::UUID* external_source_id);
 
-    s64 GetTime() const {
+    int64_t GetTime() const {
         return m_time;
     }
 
     bool GetResetDetected();
     Result SetCurrentTime();
-    Result GetRtcTimeInSeconds(s64& out_time);
+    Result GetRtcTimeInSeconds(int64_t& out_time);
     void UpdateTime();
 
 private:
@@ -34,7 +34,7 @@ private:
 
     std::mutex m_mutex;
     Service::PSC::Time::ClockSourceId m_clock_source_id{};
-    s64 m_time{};
+    int64_t m_time{};
     Result m_set_time_result;
     bool m_rtc_reset;
 };

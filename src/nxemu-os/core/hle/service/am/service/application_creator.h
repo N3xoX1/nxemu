@@ -17,7 +17,7 @@ public:
     ~IApplicationCreator() override;
 
 private:
-    Result CreateApplication(Out<SharedPointer<IApplicationAccessor>>, u64 application_id);
+    Result CreateApplication(Out<SharedPointer<IApplicationAccessor>>, uint64_t application_id);
 };
 
 } // namespace Service::AM

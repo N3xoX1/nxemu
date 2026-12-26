@@ -6,7 +6,8 @@
 #include "common/asserts.h"
 #include "yuzu_common/logging/log.h"
 #include "common/scope_exit.h"
-#include "yuzu_common/common_types.h"
+#include <array>
+#include <cstdint>
 #include "core/core.h"
 #include "core/hle/kernel/k_client_port.h"
 #include "core/hle/kernel/k_client_session.h"
@@ -90,7 +91,7 @@ static Result ValidateServiceName(const std::string& name) {
 }
 
 Result ServiceManager::RegisterService(Kernel::KServerPort** out_server_port, std::string name,
-                                       s32 max_sessions, SessionRequestHandlerFactory handler,
+                                       int32_t max_sessions, SessionRequestHandlerFactory handler,
                                        bool is_light) {
     R_TRY(ValidateServiceName(name));
     R_UNLESS(max_sessions > 0, Kernel::ResultOutOfRange);
@@ -258,8 +259,8 @@ void SM::RegisterServiceCmif(HLERequestContext& ctx) {
     IPC::RequestParser rp{ctx};
     std::string name(PopServiceName(rp));
 
-    const auto is_light = rp.PopRaw<u8>() != 0;
-    const auto max_session_count = rp.PopRaw<s32>();
+    const bool is_light = rp.PopRaw<uint8_t>() != 0;
+    const int32_t max_session_count = rp.PopRaw<int32_t>();
 
     this->RegisterServiceImpl(ctx, name, max_session_count, is_light);
 }
@@ -268,13 +269,13 @@ void SM::RegisterServiceTipc(HLERequestContext& ctx) {
     IPC::RequestParser rp{ctx};
     std::string name(PopServiceName(rp));
 
-    const auto max_session_count = rp.PopRaw<s32>();
-    const auto is_light = rp.PopRaw<u8>() != 0;
+    const int32_t max_session_count = rp.PopRaw<int32_t>();
+    const bool is_light = rp.PopRaw<uint8_t>() != 0;
 
     this->RegisterServiceImpl(ctx, name, max_session_count, is_light);
 }
 
-void SM::RegisterServiceImpl(HLERequestContext& ctx, std::string name, s32 max_session_count,
+void SM::RegisterServiceImpl(HLERequestContext& ctx, std::string name, int32_t max_session_count,
                              bool is_light) {
     LOG_DEBUG(Service_SM, "called with name={}, max_session_count={}, is_light={}", name,
               max_session_count, is_light);

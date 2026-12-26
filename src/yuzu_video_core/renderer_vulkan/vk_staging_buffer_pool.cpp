@@ -12,7 +12,7 @@
 #include "common/alignment.h"
 #include "yuzu_common/assert_format.h"
 #include "common/bit_util.h"
-#include "yuzu_common/common_types.h"
+#include <cstdint>
 #include "common/literals.h"
 #include "yuzu_common/logging/log.h"
 #include "yuzu_video_core/renderer_vulkan/vk_scheduler.h"
@@ -101,7 +101,7 @@ void StagingBufferPool::FreeCompleted(const StagingBufferRef& ref) {
     level.scan_index = std::min(level.scan_index, ReleaseDeferred(ref, 0));
 }
 
-size_t StagingBufferPool::ReleaseDeferred(const StagingBufferRef& ref, u64 tick) {
+size_t StagingBufferPool::ReleaseDeferred(const StagingBufferRef& ref, uint64_t tick) {
     std::vector<StagingBuffer>& entries = GetCache(ref.usage)[ref.log2_level].entries;
     const auto is_this_one = [&ref](const StagingBuffer& entry) {
         return entry.index == ref.index;
@@ -149,7 +149,7 @@ bool StagingBufferPool::IsOverBudget() const {
 }
 
 void StagingBufferPool::SubmitAndRelease() {
-    const u64 submitted_tick = scheduler.Flush();
+    const uint64_t submitted_tick = scheduler.Flush();
     if (held_bytes > MAX_HELD_BYTES_INTEGRATED) {
         ReleaseIdleBuffers();
     }
@@ -160,8 +160,8 @@ void StagingBufferPool::SubmitAndRelease() {
     held_after_release = held_bytes;
 }
 
-void StagingBufferPool::CountHandOut(u32 log2) {
-    const u64 current_tick = scheduler.CurrentTick();
+void StagingBufferPool::CountHandOut(uint32_t log2) {
+    const uint64_t current_tick = scheduler.CurrentTick();
     if (submission_tick != current_tick) {
         submission_tick = current_tick;
         submission_bytes = 0;
@@ -201,7 +201,7 @@ StagingBufferRef StagingBufferPool::GetStreamBuffer(size_t size) {
             return GetStagingBuffer(size, MemoryUsage::Upload);
         }
     }
-    const u64 current_tick = scheduler.CurrentTick();
+    const uint64_t current_tick = scheduler.CurrentTick();
     std::fill(sync_ticks.begin() + Region(used_iterator), sync_ticks.begin() + Region(iterator),
               current_tick);
     used_iterator = iterator;
@@ -239,9 +239,9 @@ StagingBufferRef StagingBufferPool::GetStreamBuffer(size_t size) {
 }
 
 bool StagingBufferPool::AreRegionsActive(size_t region_begin, size_t region_end) const {
-    const u64 gpu_tick = scheduler.GetMasterSemaphore().KnownGpuTick();
+    const uint64_t gpu_tick = scheduler.GetMasterSemaphore().KnownGpuTick();
     return std::any_of(sync_ticks.begin() + region_begin, sync_ticks.begin() + region_end,
-                       [gpu_tick](u64 sync_tick) { return gpu_tick < sync_tick; });
+                       [gpu_tick](uint64_t sync_tick) { return gpu_tick < sync_tick; });
 };
 
 StagingBufferRef StagingBufferPool::GetStagingBuffer(size_t size, MemoryUsage usage,
@@ -262,7 +262,7 @@ std::optional<StagingBufferRef> StagingBufferPool::TryGetReservedBuffer(size_t s
     // A free buffer of the next size is reused rather than allocating another one.
     // A buffer in use only becomes free once the GPU completes more work, so the search
     // resumes after the buffers found in use until then.
-    u64 gpu_tick = scheduler.GetMasterSemaphore().KnownGpuTick();
+    uint64_t gpu_tick = scheduler.GetMasterSemaphore().KnownGpuTick();
     const auto find_free = [&](StagingBuffers& level) {
         if (level.scan_tick != gpu_tick) {
             level.scan_index = 0;
@@ -291,7 +291,7 @@ std::optional<StagingBufferRef> StagingBufferPool::TryGetReservedBuffer(size_t s
          (log2 + 1 < NUM_LEVELS && !cache[log2 + 1].entries.empty()))) {
         // Refresh the timeline semaphore on cache miss before allocating a new host-visible buffer.
         scheduler.GetMasterSemaphore().Refresh();
-        const u64 refreshed_tick = scheduler.GetMasterSemaphore().KnownGpuTick();
+        const uint64_t refreshed_tick = scheduler.GetMasterSemaphore().KnownGpuTick();
         if (refreshed_tick != gpu_tick) {
             gpu_tick = refreshed_tick;
             it = search_levels(level);
@@ -301,7 +301,7 @@ std::optional<StagingBufferRef> StagingBufferPool::TryGetReservedBuffer(size_t s
         return std::nullopt;
     }
     ++level->scan_index;
-    it->tick = deferred ? std::numeric_limits<u64>::max() : scheduler.CurrentTick();
+    it->tick = deferred ? std::numeric_limits<uint64_t>::max() : scheduler.CurrentTick();
     it->frame = frame;
     ASSERT(!it->deferred);
     it->deferred = deferred;
@@ -311,7 +311,7 @@ std::optional<StagingBufferRef> StagingBufferPool::TryGetReservedBuffer(size_t s
 
 StagingBufferRef StagingBufferPool::CreateStagingBuffer(size_t size, MemoryUsage usage,
                                                         bool deferred) {
-    const u32 log2 = Common::Log2Ceil64(size);
+    const uint32_t log2 = Common::Log2Ceil64(size);
     VkBufferCreateInfo buffer_ci = {
         .sType = VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO,
         .pNext = nullptr,
@@ -341,10 +341,10 @@ StagingBufferRef StagingBufferPool::CreateStagingBuffer(size_t size, MemoryUsage
         }
         if (!buffer) {
             LOG_CRITICAL(Render_Vulkan, "No memory for a {} byte staging buffer (usage {})", size,
-                         static_cast<u32>(usage));
+                         static_cast<uint32_t>(usage));
             throw vk::Exception(VK_ERROR_OUT_OF_DEVICE_MEMORY);
         }
-        static u32 logged{};
+        static uint32_t logged{};
         if (logged++ < 32) {
             LOG_WARNING(Render_Vulkan,
                         "Out of memory for a {} byte staging buffer; freed idle staging buffers",
@@ -355,7 +355,7 @@ StagingBufferRef StagingBufferPool::CreateStagingBuffer(size_t size, MemoryUsage
         ++buffer_index;
         buffer.SetObjectNameEXT(fmt::format("Staging Buffer {}", buffer_index).c_str());
     }
-    const std::span<u8> mapped_span = buffer.Mapped();
+    const std::span<uint8_t> mapped_span = buffer.Mapped();
     CountHandOut(log2);
     held_bytes += size_t{1} << log2;
     StagingBuffer& entry = GetCache(usage)[log2].entries.emplace_back(StagingBuffer{
@@ -364,7 +364,7 @@ StagingBufferRef StagingBufferPool::CreateStagingBuffer(size_t size, MemoryUsage
         .usage = usage,
         .log2_level = log2,
         .index = unique_ids++,
-        .tick = deferred ? std::numeric_limits<u64>::max() : scheduler.CurrentTick(),
+        .tick = deferred ? std::numeric_limits<uint64_t>::max() : scheduler.CurrentTick(),
         .frame = frame,
         .deferred = deferred,
     });
@@ -409,9 +409,9 @@ void StagingBufferPool::ReleaseMemory() {
     // the current tick may feed commands not recorded yet (the caller's input while it asks for
     // its output): they move to the tick after Finish, so they are neither freed nor handed out
     // again.
-    const u64 current_tick = scheduler.CurrentTick();
+    const uint64_t current_tick = scheduler.CurrentTick();
     scheduler.Finish();
-    const u64 next_tick = scheduler.CurrentTick();
+    const uint64_t next_tick = scheduler.CurrentTick();
     for (StagingBuffersCache* const cache : {&device_local_cache, &upload_cache, &download_cache}) {
         for (StagingBuffers& staging : *cache) {
             for (StagingBuffer& entry : staging.entries) {
@@ -421,7 +421,7 @@ void StagingBufferPool::ReleaseMemory() {
             }
         }
     }
-    for (u64& sync_tick : sync_ticks) {
+    for (uint64_t& sync_tick : sync_ticks) {
         if (sync_tick >= current_tick) {
             sync_tick = next_tick;
         }
@@ -431,7 +431,7 @@ void StagingBufferPool::ReleaseMemory() {
 
 void StagingBufferPool::ReleaseLevel(StagingBuffersCache& cache, size_t log2) {
     const auto is_deletable = [this](const StagingBuffer& entry) {
-        const u64 idle_frames = (size_t{1} << entry.log2_level) > LARGE_BUFFER_BYTES
+        const uint64_t idle_frames = (size_t{1} << entry.log2_level) > LARGE_BUFFER_BYTES
                                      ? LARGE_IDLE_FRAMES
                                      : IDLE_FRAMES;
         return !entry.deferred && frame - entry.frame >= idle_frames &&

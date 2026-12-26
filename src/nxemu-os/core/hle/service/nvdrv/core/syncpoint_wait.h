@@ -17,7 +17,7 @@ namespace Service::Nvidia::NvCore {
 class SyncpointWait final {
 public:
     SyncpointWait(IVideo& video_, Core::Timing::CoreTiming& timing_, Kernel::KEvent& event_,
-                  u32 id_, u32 threshold, u32 timeout_ms)
+                  uint32_t id_, uint32_t threshold, uint32_t timeout_ms)
         : video{video_}, timing{timing_}, event{event_}, id{id_} {
         action = video.HostSyncpointRegisterAction(id, threshold, OnSyncpoint, 0, this);
         // UINT32_MAX is the infinite-wait sentinel. Infinite waits need no timer or worker.
@@ -25,7 +25,7 @@ public:
             if (timeout_ms != UINT32_MAX && !IsSignalled()) {
                 timeout = Core::Timing::CreateEvent(
                     "NVDRV::SyncpointWait",
-                    [this](s64, std::chrono::nanoseconds) -> std::optional<std::chrono::nanoseconds> {
+                    [this](int64_t, std::chrono::nanoseconds) -> std::optional<std::chrono::nanoseconds> {
                         Signal();
                         return std::nullopt;
                     });
@@ -59,7 +59,7 @@ public:
     }
 
 private:
-    static void OnSyncpoint(u32, void* user_data) {
+    static void OnSyncpoint(uint32_t, void* user_data) {
         static_cast<SyncpointWait*>(user_data)->Signal();
     }
 
@@ -72,8 +72,8 @@ private:
     IVideo& video;
     Core::Timing::CoreTiming& timing;
     Kernel::KEvent& event;
-    u32 id;
-    u32 action{};
+    uint32_t id;
+    uint32_t action{};
     std::shared_ptr<Core::Timing::EventType> timeout;
     std::atomic_bool signalled{};
 };

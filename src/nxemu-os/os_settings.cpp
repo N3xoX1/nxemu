@@ -52,18 +52,18 @@ public:
     OsSetting(const char * id, const char * path, DockedMode * val, DockedMode defaultValue, bool debugSetting = false);
     OsSetting(const char * id, const char * path, MemoryLayout * val, MemoryLayout defaultValue, bool debugSetting = false);
     OsSetting(const char * id, const char * path, AppletMode * val, AppletMode defaultValue, bool debugSetting = false);
-    OsSetting(const char * id, const char * path, u8 * val, int32_t defaultValue, int32_t minValue, int32_t maxValue, bool debugSetting = false);
-    OsSetting(const char * id, const char * path, u16 * val, int32_t defaultValue, int32_t minValue, int32_t maxValue, bool debugSetting = false);
-    OsSetting(const char * id, const char * path, s32 * val, s32 defaultValue, bool debugSetting = false);
-    OsSetting(const char * id, const char * path, u32 * val, u32 defaultValue, bool debugSetting = false);
-    OsSetting(const char * id, const char * path, s64 * val, s64 defaultValue, s64 minValue, s64 maxValue, bool debugSetting = false);
+    OsSetting(const char * id, const char * path, uint8_t * val, int32_t defaultValue, int32_t minValue, int32_t maxValue, bool debugSetting = false);
+    OsSetting(const char * id, const char * path, uint16_t * val, int32_t defaultValue, int32_t minValue, int32_t maxValue, bool debugSetting = false);
+    OsSetting(const char * id, const char * path, int32_t * val, int32_t defaultValue, bool debugSetting = false);
+    OsSetting(const char * id, const char * path, uint32_t * val, uint32_t defaultValue, bool debugSetting = false);
+    OsSetting(const char * id, const char * path, int64_t * val, int64_t defaultValue, int64_t minValue, int64_t maxValue, bool debugSetting = false);
     OsSetting(const char * id, const char * path, bool * val, const char * fallbackId);
     OsSetting(const char * id, const char * path, Language * val, const char * fallbackId);
     OsSetting(const char * id, const char * path, DockedMode * val, const char * fallbackId);
     OsSetting(const char * id, const char * path, MemoryLayout * val, const char * fallbackId);
-    OsSetting(const char * id, const char * path, u8 * val, const char * fallbackId);
-    OsSetting(const char * id, const char * path, u16 * val, const char * fallbackId);
-    OsSetting(const char * id, const char * path, s32 * val, const char * fallbackId);
+    OsSetting(const char * id, const char * path, uint8_t * val, const char * fallbackId);
+    OsSetting(const char * id, const char * path, uint16_t * val, const char * fallbackId);
+    OsSetting(const char * id, const char * path, int32_t * val, const char * fallbackId);
 
     const char * identifier;
     const char * json_path;
@@ -74,15 +74,15 @@ public:
     RangedWidth rangedWidth{RangedWidth::None};
     int32_t minValue{};
     int32_t maxValue{};
-    s64 minValueS64{};
-    s64 maxValueS64{};
+    int64_t minValueS64{};
+    int64_t maxValueS64{};
     union
     {
         bool boolValue;
         int32_t intValue;
-        s32 s32Value;
-        u32 u32Value;
-        s64 s64Value;
+        int32_t s32Value;
+        uint32_t u32Value;
+        int64_t s64Value;
         float floatValue;
         const char * stringValue;
         AudioMode audioMode;
@@ -95,11 +95,11 @@ public:
     {
         bool * boolValue;
         int32_t * intValue;
-        u8 * u8Value;
-        u16 * u16Value;
-        s32 * s32Value;
-        u32 * u32Value;
-        s64 * s64Value;
+        uint8_t * u8Value;
+        uint16_t * u16Value;
+        int32_t * s32Value;
+        uint32_t * u32Value;
+        int64_t * s64Value;
         float * floatValue;
         std::string * stringValue;
         AudioMode * audioMode;
@@ -163,15 +163,15 @@ void ApplyRangedInt(OsSetting & osSetting, int32_t value)
     const int32_t clamped = std::clamp(value, osSetting.minValue, osSetting.maxValue);
     if (osSetting.rangedWidth == RangedWidth::U8)
     {
-        *osSetting.value.u8Value = static_cast<u8>(clamped);
+        *osSetting.value.u8Value = static_cast<uint8_t>(clamped);
     }
     else
     {
-        *osSetting.value.u16Value = static_cast<u16>(clamped);
+        *osSetting.value.u16Value = static_cast<uint16_t>(clamped);
     }
 }
 
-void ApplyRangedS64(OsSetting & osSetting, s64 value)
+void ApplyRangedS64(OsSetting & osSetting, int64_t value)
 {
     *osSetting.value.s64Value = std::clamp(value, osSetting.minValueS64, osSetting.maxValueS64);
 }
@@ -223,10 +223,10 @@ void LoadStoreSetting(const OsSetting & osSetting, const char * setting)
         *osSetting.value.s32Value = g_settings->GetInt(setting);
         break;
     case SettingType::S64Ranged:
-        ApplyRangedS64(const_cast<OsSetting &>(osSetting), static_cast<s64>(g_settings->GetInt(setting)));
+        ApplyRangedS64(const_cast<OsSetting &>(osSetting), static_cast<int64_t>(g_settings->GetInt(setting)));
         break;
     case SettingType::U32:
-        *osSetting.value.u32Value = static_cast<u32>(g_settings->GetInt(setting));
+        *osSetting.value.u32Value = static_cast<uint32_t>(g_settings->GetInt(setting));
         break;
     case SettingType::Float:
         *osSetting.value.floatValue = g_settings->GetFloat(setting);
@@ -391,19 +391,19 @@ void ReadJsonSetting(const OsSetting & osSetting, const JsonValue & root)
     case SettingType::S32:
         if (value.isInt())
         {
-            *osSetting.value.s32Value = static_cast<s32>(value.asInt64());
+            *osSetting.value.s32Value = static_cast<int32_t>(value.asInt64());
         }
         break;
     case SettingType::S64Ranged:
         if (value.isInt())
         {
-            ApplyRangedS64(const_cast<OsSetting &>(osSetting), static_cast<s64>(value.asInt64()));
+            ApplyRangedS64(const_cast<OsSetting &>(osSetting), static_cast<int64_t>(value.asInt64()));
         }
         break;
     case SettingType::U32:
         if (value.isInt())
         {
-            *osSetting.value.u32Value = static_cast<u32>(value.asUInt64());
+            *osSetting.value.u32Value = static_cast<uint32_t>(value.asUInt64());
         }
         break;
     case SettingType::Float:
@@ -541,8 +541,8 @@ void WriteJsonSetting(const OsSetting & osSetting, JsonValue & root, bool always
         }
         break;
     case SettingType::IntValueRanged:
-        if (always || (osSetting.rangedWidth == RangedWidth::U8 && *osSetting.value.u8Value != static_cast<u8>(osSetting.defaults.intValue)) ||
-            (osSetting.rangedWidth == RangedWidth::U16 && *osSetting.value.u16Value != static_cast<u16>(osSetting.defaults.intValue)))
+        if (always || (osSetting.rangedWidth == RangedWidth::U8 && *osSetting.value.u8Value != static_cast<uint8_t>(osSetting.defaults.intValue)) ||
+            (osSetting.rangedWidth == RangedWidth::U16 && *osSetting.value.u16Value != static_cast<uint16_t>(osSetting.defaults.intValue)))
         {
             JsonSetNestedValue(root, osSetting.json_path,
                                osSetting.rangedWidth == RangedWidth::U8 ? static_cast<int32_t>(*osSetting.value.u8Value)
@@ -736,7 +736,7 @@ OsSetting::OsSetting(const char * id, const char * path, AppletMode * val, Apple
     value.appletMode = val;
 }
 
-OsSetting::OsSetting(const char * id, const char * path, u8 * val, int32_t defaultValue, int32_t minValue, int32_t maxValue, bool debugSetting) :
+OsSetting::OsSetting(const char * id, const char * path, uint8_t * val, int32_t defaultValue, int32_t minValue, int32_t maxValue, bool debugSetting) :
     identifier(id),
     json_path(path),
     settingType(SettingType::IntValueRanged),
@@ -749,7 +749,7 @@ OsSetting::OsSetting(const char * id, const char * path, u8 * val, int32_t defau
     value.u8Value = val;
 }
 
-OsSetting::OsSetting(const char * id, const char * path, u16 * val, int32_t defaultValue, int32_t minValue, int32_t maxValue, bool debugSetting) :
+OsSetting::OsSetting(const char * id, const char * path, uint16_t * val, int32_t defaultValue, int32_t minValue, int32_t maxValue, bool debugSetting) :
     identifier(id),
     json_path(path),
     settingType(SettingType::IntValueRanged),
@@ -762,7 +762,7 @@ OsSetting::OsSetting(const char * id, const char * path, u16 * val, int32_t defa
     value.u16Value = val;
 }
 
-OsSetting::OsSetting(const char * id, const char * path, s32 * val, s32 defaultValue, bool debugSetting) :
+OsSetting::OsSetting(const char * id, const char * path, int32_t * val, int32_t defaultValue, bool debugSetting) :
     identifier(id),
     json_path(path),
     settingType(SettingType::S32),
@@ -772,7 +772,7 @@ OsSetting::OsSetting(const char * id, const char * path, s32 * val, s32 defaultV
     value.s32Value = val;
 }
 
-OsSetting::OsSetting(const char * id, const char * path, u32 * val, u32 defaultValue, bool debugSetting) :
+OsSetting::OsSetting(const char * id, const char * path, uint32_t * val, uint32_t defaultValue, bool debugSetting) :
     identifier(id),
     json_path(path),
     settingType(SettingType::U32),
@@ -782,7 +782,7 @@ OsSetting::OsSetting(const char * id, const char * path, u32 * val, u32 defaultV
     value.u32Value = val;
 }
 
-OsSetting::OsSetting(const char * id, const char * path, s64 * val, s64 defaultValue, s64 minValue, s64 maxValue, bool debugSetting) :
+OsSetting::OsSetting(const char * id, const char * path, int64_t * val, int64_t defaultValue, int64_t minValue, int64_t maxValue, bool debugSetting) :
     identifier(id),
     json_path(path),
     settingType(SettingType::S64Ranged),
@@ -818,19 +818,19 @@ OsSetting::OsSetting(const char * id, const char * path, MemoryLayout * val, con
     fallback = fallbackId;
 }
 
-OsSetting::OsSetting(const char * id, const char * path, u8 * val, const char * fallbackId) :
+OsSetting::OsSetting(const char * id, const char * path, uint8_t * val, const char * fallbackId) :
     OsSetting(id, path, val, 0, 0, UCHAR_MAX)
 {
     fallback = fallbackId;
 }
 
-OsSetting::OsSetting(const char * id, const char * path, u16 * val, const char * fallbackId) :
+OsSetting::OsSetting(const char * id, const char * path, uint16_t * val, const char * fallbackId) :
     OsSetting(id, path, val, 0, 0, USHRT_MAX)
 {
     fallback = fallbackId;
 }
 
-OsSetting::OsSetting(const char * id, const char * path, s32 * val, const char * fallbackId) :
+OsSetting::OsSetting(const char * id, const char * path, int32_t * val, const char * fallbackId) :
     OsSetting(id, path, val, 0)
 {
     fallback = fallbackId;
@@ -839,8 +839,8 @@ OsSetting::OsSetting(const char * id, const char * path, s32 * val, const char *
 
 Region ConsoleRegion()
 {
-    const s32 chosen = osSettings.region_setting;
-    if (chosen >= static_cast<s32>(Region::Japan) && chosen <= static_cast<s32>(Region::Taiwan))
+    const int32_t chosen = osSettings.region_setting;
+    if (chosen >= static_cast<int32_t>(Region::Japan) && chosen <= static_cast<int32_t>(Region::Taiwan))
     {
         return static_cast<Region>(chosen);
     }

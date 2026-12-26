@@ -9,7 +9,7 @@
 
 namespace Service::PTM {
 
-enum class Location : u8 {
+enum class Location : uint8_t {
     Internal,
     External,
 };
@@ -30,7 +30,7 @@ public:
 
 private:
     void GetTemperature(HLERequestContext& ctx) {
-        constexpr f32 temperature = 35;
+        constexpr float temperature = 35;
 
         IPC::ResponseBuilder rb{ctx, 3};
         rb.Push(ResultSuccess);
@@ -58,7 +58,7 @@ void TS::GetTemperature(HLERequestContext& ctx) {
     IPC::RequestParser rp{ctx};
     const auto location{rp.PopEnum<Location>()};
 
-    const s32 temperature = location == Location::Internal ? 35 : 20;
+    const int32_t temperature = location == Location::Internal ? 35 : 20;
 
     IPC::ResponseBuilder rb{ctx, 3};
     rb.Push(ResultSuccess);
@@ -69,7 +69,7 @@ void TS::GetTemperatureMilliC(HLERequestContext& ctx) {
     IPC::RequestParser rp{ctx};
     const auto location{rp.PopEnum<Location>()};
 
-    const s32 temperature = location == Location::Internal ? 35000 : 20000;
+    const int32_t temperature = location == Location::Internal ? 35000 : 20000;
 
     IPC::ResponseBuilder rb{ctx, 3};
     rb.Push(ResultSuccess);
@@ -78,7 +78,7 @@ void TS::GetTemperatureMilliC(HLERequestContext& ctx) {
 
 void TS::OpenSession(HLERequestContext& ctx) {
     IPC::RequestParser rp{ctx};
-    [[maybe_unused]] const u32 device_code = rp.Pop<u32>();
+    [[maybe_unused]] const uint32_t device_code = rp.Pop<uint32_t>();
 
     IPC::ResponseBuilder rb{ctx, 2, 0, 1};
     rb.Push(ResultSuccess);

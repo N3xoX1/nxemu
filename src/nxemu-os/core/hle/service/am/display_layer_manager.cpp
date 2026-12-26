@@ -66,12 +66,12 @@ void DisplayLayerManager::Finalize() {
     m_display_service = nullptr;
 }
 
-Result DisplayLayerManager::CreateManagedDisplayLayer(u64* out_layer_id) {
+Result DisplayLayerManager::CreateManagedDisplayLayer(uint64_t* out_layer_id) {
     R_UNLESS(m_manager_display_service != nullptr, VI::ResultOperationFailed);
 
     // TODO(Subv): Find out how AM determines the display to use, for now just
     // create the layer in the Default display.
-    u64 display_id;
+    uint64_t display_id;
     R_TRY(m_display_service->OpenDisplay(&display_id, VI::DisplayName{"Default"}));
     R_TRY(m_manager_display_service->CreateManagedLayer(
         out_layer_id, 0, display_id, Service::AppletResourceUserId{m_process->GetProcessId()}));
@@ -82,8 +82,8 @@ Result DisplayLayerManager::CreateManagedDisplayLayer(u64* out_layer_id) {
     R_SUCCEED();
 }
 
-Result DisplayLayerManager::CreateManagedDisplaySeparableLayer(u64* out_layer_id,
-                                                               u64* out_recording_layer_id) {
+Result DisplayLayerManager::CreateManagedDisplaySeparableLayer(uint64_t* out_layer_id,
+                                                               uint64_t* out_recording_layer_id) {
     R_UNLESS(m_manager_display_service != nullptr, VI::ResultOperationFailed);
 
     // TODO(Subv): Find out how AM determines the display to use, for now just
@@ -105,7 +105,7 @@ Result DisplayLayerManager::IsSystemBufferSharingEnabled() {
     R_UNLESS(m_applet_id != AppletId::Application, VI::ResultPermissionDenied);
 
     // Create the shared layer.
-    u64 display_id;
+    uint64_t display_id;
     R_TRY(m_display_service->OpenDisplay(&display_id, VI::DisplayName{"Default"}));
     R_TRY(m_manager_display_service->CreateSharedLayerSession(m_process, &m_system_shared_buffer_id,
                                                               &m_system_shared_layer_id, display_id,
@@ -117,8 +117,8 @@ Result DisplayLayerManager::IsSystemBufferSharingEnabled() {
     R_SUCCEED();
 }
 
-Result DisplayLayerManager::GetSystemSharedLayerHandle(u64* out_system_shared_buffer_id,
-                                                       u64* out_system_shared_layer_id) {
+Result DisplayLayerManager::GetSystemSharedLayerHandle(uint64_t* out_system_shared_buffer_id,
+                                                       uint64_t* out_system_shared_layer_id) {
     R_TRY(this->IsSystemBufferSharingEnabled());
 
     *out_system_shared_buffer_id = m_system_shared_buffer_id;
@@ -150,14 +150,14 @@ bool DisplayLayerManager::GetWindowVisibility() const {
 }
 
 Result DisplayLayerManager::WriteAppletCaptureBuffer(bool* out_was_written,
-                                                     s32* out_fbshare_layer_index,
+                                                     int32_t* out_fbshare_layer_index,
                                                      VI::CaptureKind kind) {
     R_UNLESS(m_buffer_sharing_enabled, VI::ResultPermissionDenied);
     R_RETURN(m_display_service->GetContainer()->GetSharedBufferManager()->WriteAppletCaptureBuffer(
         out_was_written, out_fbshare_layer_index, kind));
 }
 
-Result DisplayLayerManager::ClearAppletCaptureBuffer(s32 fbshare_layer_index, u32 color) {
+Result DisplayLayerManager::ClearAppletCaptureBuffer(int32_t fbshare_layer_index, uint32_t color) {
     R_UNLESS(m_buffer_sharing_enabled, VI::ResultPermissionDenied);
     R_RETURN(m_display_service->GetContainer()->GetSharedBufferManager()->ClearAppletCaptureBuffer(
         fbshare_layer_index, color));

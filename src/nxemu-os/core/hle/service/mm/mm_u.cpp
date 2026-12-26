@@ -14,12 +14,12 @@ namespace Service::MM {
 namespace {
 
 struct Session {
-    u32 module{};
-    u32 request_id{};
-    u32 requested_clock_rate{};
+    uint32_t module{};
+    uint32_t request_id{};
+    uint32_t requested_clock_rate{};
     bool has_active_request{};
 
-    void SetAndWait(u32 clock_rate) {
+    void SetAndWait(uint32_t clock_rate) {
         if (clock_rate == 0 || (clock_rate & 0x80000000U) != 0) {
             requested_clock_rate = 0;
             has_active_request = false;
@@ -53,7 +53,7 @@ public:
     }
 
 private:
-    Session* FindSessionByModule(u32 module) {
+    Session* FindSessionByModule(uint32_t module) {
         for (auto& session : sessions) {
             if (session.module == module) {
                 return &session;
@@ -62,7 +62,7 @@ private:
         return nullptr;
     }
 
-    Session* FindSessionById(u32 request_id) {
+    Session* FindSessionById(uint32_t request_id) {
         for (auto& session : sessions) {
             if (session.request_id == request_id) {
                 return &session;
@@ -71,14 +71,14 @@ private:
         return nullptr;
     }
 
-    u32 RegisterSession(u32 module) {
-        const u32 request_id = next_request_id++;
+    uint32_t RegisterSession(uint32_t module) {
+        const uint32_t request_id = next_request_id++;
         sessions.push_back(Session{module, request_id});
         return request_id;
     }
 
-    u32 GetEffectiveClockRate(u32 module) const {
-        u32 clock_rate{};
+    uint32_t GetEffectiveClockRate(uint32_t module) const {
+        uint32_t clock_rate{};
         for (const auto& session : sessions) {
             if (session.module == module && session.has_active_request &&
                 session.requested_clock_rate > clock_rate) {
@@ -88,7 +88,7 @@ private:
         return clock_rate;
     }
 
-    void RemoveSessionByModule(u32 module) {
+    void RemoveSessionByModule(uint32_t module) {
         for (auto it = sessions.begin(); it != sessions.end(); ++it) {
             if (it->module == module) {
                 sessions.erase(it);
@@ -97,7 +97,7 @@ private:
         }
     }
 
-    void RemoveSessionById(u32 request_id) {
+    void RemoveSessionById(uint32_t request_id) {
         for (auto it = sessions.begin(); it != sessions.end(); ++it) {
             if (it->request_id == request_id) {
                 sessions.erase(it);
@@ -108,10 +108,10 @@ private:
 
     void InitializeOld(HLERequestContext& ctx) {
         IPC::RequestParser rp{ctx};
-        const u32 module = rp.Pop<u32>();
-        const u32 priority = rp.Pop<u32>();
-        const bool is_auto_clear_event = rp.Pop<u32>() != 0;
-        const u32 request_id = RegisterSession(module);
+        const uint32_t module = rp.Pop<uint32_t>();
+        const uint32_t priority = rp.Pop<uint32_t>();
+        const bool is_auto_clear_event = rp.Pop<uint32_t>() != 0;
+        const uint32_t request_id = RegisterSession(module);
 
         LOG_DEBUG(Service_MM,
                   "called, module=0x{:X}, priority=0x{:X}, auto_clear={}, request_id=0x{:X}",
@@ -123,7 +123,7 @@ private:
 
     void FinalizeOld(HLERequestContext& ctx) {
         IPC::RequestParser rp{ctx};
-        const u32 module = rp.Pop<u32>();
+        const uint32_t module = rp.Pop<uint32_t>();
         RemoveSessionByModule(module);
 
         LOG_DEBUG(Service_MM, "called, module=0x{:X}", module);
@@ -134,15 +134,15 @@ private:
 
     void SetAndWaitOld(HLERequestContext& ctx) {
         IPC::RequestParser rp{ctx};
-        const u32 module = rp.Pop<u32>();
-        const u32 requested_clock_rate = rp.Pop<u32>();
-        const s32 timeout = rp.Pop<s32>();
+        const uint32_t module = rp.Pop<uint32_t>();
+        const uint32_t requested_clock_rate = rp.Pop<uint32_t>();
+        const int32_t timeout = rp.Pop<int32_t>();
 
         if (auto* session = FindSessionByModule(module); session != nullptr) {
             session->SetAndWait(requested_clock_rate);
         }
 
-        const u32 actual_clock_rate = GetEffectiveClockRate(module);
+        const uint32_t actual_clock_rate = GetEffectiveClockRate(module);
         LOG_TRACE(Service_MM,
                   "called, module=0x{:X}, requested=0x{:X}, actual={}, timeout={}", module,
                   requested_clock_rate, actual_clock_rate, timeout);
@@ -153,8 +153,8 @@ private:
 
     void GetOld(HLERequestContext& ctx) {
         IPC::RequestParser rp{ctx};
-        const u32 module = rp.Pop<u32>();
-        const u32 actual_clock_rate = GetEffectiveClockRate(module);
+        const uint32_t module = rp.Pop<uint32_t>();
+        const uint32_t actual_clock_rate = GetEffectiveClockRate(module);
 
         LOG_TRACE(Service_MM, "called, module=0x{:X}, actual={}", module, actual_clock_rate);
 
@@ -165,10 +165,10 @@ private:
 
     void Initialize(HLERequestContext& ctx) {
         IPC::RequestParser rp{ctx};
-        const u32 module = rp.Pop<u32>();
-        const u32 priority = rp.Pop<u32>();
-        const bool is_auto_clear_event = rp.Pop<u32>() != 0;
-        const u32 request_id = RegisterSession(module);
+        const uint32_t module = rp.Pop<uint32_t>();
+        const uint32_t priority = rp.Pop<uint32_t>();
+        const bool is_auto_clear_event = rp.Pop<uint32_t>() != 0;
+        const uint32_t request_id = RegisterSession(module);
 
         LOG_DEBUG(Service_MM,
                   "called, module=0x{:X}, priority=0x{:X}, auto_clear={}, request_id=0x{:X}",
@@ -181,7 +181,7 @@ private:
 
     void Finalize(HLERequestContext& ctx) {
         IPC::RequestParser rp{ctx};
-        const u32 request_id = rp.Pop<u32>();
+        const uint32_t request_id = rp.Pop<uint32_t>();
         RemoveSessionById(request_id);
 
         LOG_DEBUG(Service_MM, "called, request_id=0x{:X}", request_id);
@@ -192,12 +192,12 @@ private:
 
     void SetAndWait(HLERequestContext& ctx) {
         IPC::RequestParser rp{ctx};
-        const u32 request_id = rp.Pop<u32>();
-        const u32 requested_clock_rate = rp.Pop<u32>();
-        const s32 timeout = rp.Pop<s32>();
+        const uint32_t request_id = rp.Pop<uint32_t>();
+        const uint32_t requested_clock_rate = rp.Pop<uint32_t>();
+        const int32_t timeout = rp.Pop<int32_t>();
 
-        u32 actual_clock_rate{};
-        u32 module{};
+        uint32_t actual_clock_rate{};
+        uint32_t module{};
         bool found{};
         if (auto* session = FindSessionById(request_id); session != nullptr) {
             session->SetAndWait(requested_clock_rate);
@@ -217,10 +217,10 @@ private:
 
     void Get(HLERequestContext& ctx) {
         IPC::RequestParser rp{ctx};
-        const u32 request_id = rp.Pop<u32>();
+        const uint32_t request_id = rp.Pop<uint32_t>();
 
-        u32 actual_clock_rate{};
-        u32 module{};
+        uint32_t actual_clock_rate{};
+        uint32_t module{};
         bool found{};
         if (const auto* session = FindSessionById(request_id); session != nullptr) {
             module = session->module;
@@ -237,7 +237,7 @@ private:
     }
 
     std::vector<Session> sessions;
-    u32 next_request_id{1};
+    uint32_t next_request_id{1};
 };
 
 void LoopProcess(Core::System& system) {

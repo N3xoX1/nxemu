@@ -21,7 +21,8 @@
 #include <utility>
 #include <vector>
 
-#include "yuzu_common/common_types.h"
+#include "yuzu_video_core/address_types.h"
+#include <cstdint>
 
 namespace VideoCommon::Bindings {
 
@@ -32,12 +33,12 @@ public:
         ++value;
     }
 
-    [[nodiscard]] u64 Value() const noexcept {
+    [[nodiscard]] uint64_t Value() const noexcept {
         return value;
     }
 
 private:
-    u64 value{1};
+    uint64_t value{1};
 };
 
 /// Cross-thread signal. Guest synchronizations raise it without the cache mutex the other writers
@@ -48,12 +49,12 @@ public:
         value.fetch_add(1, std::memory_order_release);
     }
 
-    [[nodiscard]] u64 Value() const noexcept {
+    [[nodiscard]] uint64_t Value() const noexcept {
         return value.load(std::memory_order_acquire);
     }
 
 private:
-    std::atomic<u64> value{1};
+    std::atomic<uint64_t> value{1};
 };
 
 inline constexpr size_t NUM_STAGES = 5;
@@ -65,22 +66,22 @@ inline constexpr size_t MAX_WATCHED_SLOTS = NUM_STAGES * NUM_UNIFORM_SLOTS;
 /// slots against the few writes since their last draw.
 class UniformSignals {
 public:
-    using Versions = std::array<std::array<u32, NUM_UNIFORM_SLOTS>, NUM_STAGES>;
+    using Versions = std::array<std::array<uint32_t, NUM_UNIFORM_SLOTS>, NUM_STAGES>;
 
-    static constexpr u64 WRITE_HISTORY = 32;
+    static constexpr uint64_t WRITE_HISTORY = 32;
 
     /// The slot points at another range, or was enabled or disabled
-    void Rebind(size_t stage, u32 slot, bool enabled) noexcept {
+    void Rebind(size_t stage, uint32_t slot, bool enabled) noexcept {
         ++binding[stage][slot];
         ++bind_epoch;
-        const u32 bit = 1U << slot;
+        const uint32_t bit = 1U << slot;
         bound[stage] = enabled ? (bound[stage] | bit) : (bound[stage] & ~bit);
     }
 
     /// Every slot points at another range (or the same range through another copy)
     void RebindAll() noexcept {
         for (size_t stage = 0; stage < NUM_STAGES; ++stage) {
-            for (u32 slot = 0; slot < NUM_UNIFORM_SLOTS; ++slot) {
+            for (uint32_t slot = 0; slot < NUM_UNIFORM_SLOTS; ++slot) {
                 ++binding[stage][slot];
             }
         }
@@ -88,14 +89,14 @@ public:
     }
 
     /// The slots were set again from scratch (a restored state): all are bound again
-    void RebindAll(const std::array<u32, NUM_STAGES>& bound_slots) noexcept {
+    void RebindAll(const std::array<uint32_t, NUM_STAGES>& bound_slots) noexcept {
         RebindAll();
         bound = bound_slots;
     }
 
     /// Records an engine CBData write in device memory. Contiguous writes since the last draw
     /// observation coalesce into one entry.
-    void PushWrite(DAddr address, u64 size) noexcept {
+    void PushWrite(DAddr address, uint64_t size) noexcept {
         const DAddr end = address + size;
         if (write_seq > observed_write_seq) {
             std::pair<DAddr, DAddr>& prev = write_history[(write_seq - 1) % WRITE_HISTORY];
@@ -130,29 +131,29 @@ public:
         return binding;
     }
 
-    [[nodiscard]] u64 BindEpoch() const noexcept {
+    [[nodiscard]] uint64_t BindEpoch() const noexcept {
         return bind_epoch;
     }
 
-    [[nodiscard]] u64 WriteSeq() const noexcept {
+    [[nodiscard]] uint64_t WriteSeq() const noexcept {
         return write_seq;
     }
 
-    [[nodiscard]] const std::pair<DAddr, DAddr>& WriteEntry(u64 seq) const noexcept {
+    [[nodiscard]] const std::pair<DAddr, DAddr>& WriteEntry(uint64_t seq) const noexcept {
         return write_history[seq % WRITE_HISTORY];
     }
 
-    [[nodiscard]] u32 Bound(size_t stage) const noexcept {
+    [[nodiscard]] uint32_t Bound(size_t stage) const noexcept {
         return bound[stage];
     }
 
 private:
     Versions binding{};
-    u64 bind_epoch{1};
-    std::array<u32, NUM_STAGES> bound{};
+    uint64_t bind_epoch{1};
+    std::array<uint32_t, NUM_STAGES> bound{};
     std::array<std::pair<DAddr, DAddr>, WRITE_HISTORY> write_history{};
-    u64 write_seq{};
-    mutable u64 observed_write_seq{};
+    uint64_t write_seq{};
+    mutable uint64_t observed_write_seq{};
 };
 
 /// The value of every signal a published set of bindings depends on, taken when it was resolved.
@@ -160,26 +161,26 @@ struct Stamp {
     /// The engine of the channel the set was resolved for
     const void* channel{};
     /// Engine methods whose effects on memory and bindings the frontend does not declare yet
-    u64 undeclared{};
+    uint64_t undeclared{};
     /// GPU address space mappings
-    u64 mapping{};
+    uint64_t mapping{};
     /// Host buffers created, joined or deleted
-    u64 buffer_binding{};
+    uint64_t buffer_binding{};
     /// Bytes of tracked buffer memory written by the guest CPU, the GPU or a copy engine
-    u64 buffer_content{};
+    uint64_t buffer_content{};
     /// Engine writes to guest memory, which can land on bytes no host buffer holds. Each one also
     /// raises buffer_content.
-    u64 engine_write{};
+    uint64_t engine_write{};
     /// What a texture handle may resolve to: descriptor tables, images and views, scales. Zero
     /// when the tables are not tracked: the handles resolve again at every draw.
-    u64 view_binding{};
+    uint64_t view_binding{};
     /// Images to prepare again before they are sampled (written by the CPU or through an alias)
-    u64 view_content{};
+    uint64_t view_content{};
     /// Uniform buffers copied to stream memory live until the end of this tick
-    u64 tick{};
+    uint64_t tick{};
     /// Guest synchronizations. A CPU write to a page that is already CPU-modified raises nothing:
     /// the slots reading such pages are checked again after the next one.
-    u64 guest_sync{};
+    uint64_t guest_sync{};
     /// Texture handles are read with the sampler index of the texture header
     bool linked_samplers{};
 
@@ -188,8 +189,8 @@ struct Stamp {
 
 /// Constant buffer slots from which @p info reads texture/image handles.
 template <typename StageInfo>
-[[nodiscard]] inline u32 HandleConstBufferMask(const StageInfo& info) noexcept {
-    u32 mask{};
+[[nodiscard]] inline uint32_t HandleConstBufferMask(const StageInfo& info) noexcept {
+    uint32_t mask{};
     const auto add = [&mask](const auto& desc) noexcept {
         mask |= 1U << desc.cbuf_index;
         if constexpr (requires { desc.has_secondary; }) {
@@ -245,22 +246,22 @@ template <typename StageInfo>
 /// The slots a pipeline reads
 struct Reads {
     /// Uniform buffers bound for the shaders
-    std::array<u32, NUM_STAGES> uniforms{};
+    std::array<uint32_t, NUM_STAGES> uniforms{};
     /// Constant buffers the texture handles are read from
-    std::array<u32, NUM_STAGES> handles{};
+    std::array<uint32_t, NUM_STAGES> handles{};
 };
 
 /// One constant buffer slot watched by a pipeline (8 bytes).
 struct WatchedSlot {
-    static constexpr u8 FLAG_UNIFORM = 1 << 0;
-    static constexpr u8 FLAG_HANDLES = 1 << 1;
+    static constexpr uint8_t FLAG_UNIFORM = 1 << 0;
+    static constexpr uint8_t FLAG_HANDLES = 1 << 1;
 
-    u8 stage{};
-    u8 slot{};
-    u8 flags{};
-    u8 pad{};
+    uint8_t stage{};
+    uint8_t slot{};
+    uint8_t flags{};
+    uint8_t pad{};
     /// Descriptor entry index for FLAG_UNIFORM slots (unused for handle-only slots)
-    u32 entry_index{};
+    uint32_t entry_index{};
 };
 
 /// Zero-dependency inline-storage list for <= InlineCap elements, spilling to std::vector only
@@ -359,11 +360,11 @@ struct WatchedSlotTable {
     void Build(const Reads& reads) {
         slots.clear();
         for (size_t stage = 0; stage < NUM_STAGES; ++stage) {
-            const u32 read = reads.uniforms[stage] | reads.handles[stage];
-            for (u32 left = read; left != 0; left &= left - 1) {
-                const u32 slot = static_cast<u32>(std::countr_zero(left));
-                const u32 bit = 1U << slot;
-                u8 flags = 0;
+            const uint32_t read = reads.uniforms[stage] | reads.handles[stage];
+            for (uint32_t left = read; left != 0; left &= left - 1) {
+                const uint32_t slot = static_cast<uint32_t>(std::countr_zero(left));
+                const uint32_t bit = 1U << slot;
+                uint8_t flags = 0;
                 if ((reads.uniforms[stage] & bit) != 0) {
                     flags |= WatchedSlot::FLAG_UNIFORM;
                 }
@@ -371,8 +372,8 @@ struct WatchedSlotTable {
                     flags |= WatchedSlot::FLAG_HANDLES;
                 }
                 slots.push_back(WatchedSlot{
-                    .stage = static_cast<u8>(stage),
-                    .slot = static_cast<u8>(slot),
+                    .stage = static_cast<uint8_t>(stage),
+                    .slot = static_cast<uint8_t>(slot),
                     .flags = flags,
                     .entry_index = 0,
                 });
@@ -380,8 +381,8 @@ struct WatchedSlotTable {
         }
     }
 
-    void SetUniformEntryOffsets(const std::array<u32, NUM_STAGES>& stage_uniform_entries) noexcept {
-        std::array<u32, NUM_STAGES> cursor = stage_uniform_entries;
+    void SetUniformEntryOffsets(const std::array<uint32_t, NUM_STAGES>& stage_uniform_entries) noexcept {
+        std::array<uint32_t, NUM_STAGES> cursor = stage_uniform_entries;
         for (WatchedSlot& w : slots) {
             if ((w.flags & WatchedSlot::FLAG_UNIFORM) != 0) {
                 w.entry_index = cursor[w.stage]++;
@@ -395,22 +396,22 @@ struct WatchedSlotTable {
 struct WatchedSlotSnapshot {
     DAddr range_begin{};
     DAddr range_end{};
-    u32 bind_version{};
-    u32 buffer_id{};
-    u32 write_version{};
+    uint32_t bind_version{};
+    uint32_t buffer_id{};
+    uint32_t write_version{};
 };
 
 /// Compact snapshot of a pipeline's watched slots: their bind versions, last seen CBData write
 /// sequence, cached device ranges [begin, end), and host buffer write versions.
 struct WatchedVersions {
     SmallList<WatchedSlotSnapshot, 12> slots;
-    u64 bind_epoch{};
-    u64 write_seq{};
-    u64 mapping_generation{};
+    uint64_t bind_epoch{};
+    uint64_t write_seq{};
+    uint64_t mapping_generation{};
     const UniformSignals* source{};
 
     template <typename RangeOf, typename BufferInfoOf>
-    void Take(const WatchedSlotTable& table, const UniformSignals& signals, u64 mapping_gen,
+    void Take(const WatchedSlotTable& table, const UniformSignals& signals, uint64_t mapping_gen,
               RangeOf&& range_of, BufferInfoOf&& buffer_info_of) {
         const size_t count = table.slots.size();
         const bool same_source = source == &signals && slots.size() == count;
@@ -425,7 +426,7 @@ struct WatchedVersions {
             const WatchedSlot w = table.slots[i];
             WatchedSlotSnapshot& snap = slots[i];
             if (binds_changed) {
-                const u32 v = src[w.stage][w.slot];
+                const uint32_t v = src[w.stage][w.slot];
                 if (!same_source || mapping_changed || snap.bind_version != v) {
                     snap.bind_version = v;
                     const std::pair<DAddr, DAddr> r = range_of(w.stage, w.slot);
@@ -433,7 +434,7 @@ struct WatchedVersions {
                     snap.range_end = r.second;
                 }
             }
-            const std::pair<u32, u32> binfo =
+            const std::pair<uint32_t, uint32_t> binfo =
                 buffer_info_of(w.stage, w.slot, snap.range_begin, snap.range_end);
             snap.buffer_id = binfo.first;
             snap.write_version = binfo.second;
@@ -446,10 +447,10 @@ struct WatchedVersions {
     }
 
     template <typename RangeOf>
-    void Take(const WatchedSlotTable& table, const UniformSignals& signals, u64 mapping_gen,
+    void Take(const WatchedSlotTable& table, const UniformSignals& signals, uint64_t mapping_gen,
               RangeOf&& range_of) {
         Take(table, signals, mapping_gen, std::forward<RangeOf>(range_of),
-             [](size_t, u32, DAddr, DAddr) noexcept { return std::pair<u32, u32>{0, 0}; });
+             [](size_t, uint32_t, DAddr, DAddr) noexcept { return std::pair<uint32_t, uint32_t>{0, 0}; });
     }
 };
 
@@ -465,11 +466,11 @@ struct Changes {
     /// without re-reading texture handles or rebuilding descriptors
     bool prepare_views{};
     /// Uniform buffer slots bound again, per stage
-    std::array<u32, NUM_STAGES> uniforms{};
+    std::array<uint32_t, NUM_STAGES> uniforms{};
     /// Per-watched-slot bitmasks (valid when WatchedSlotTable has <= 64 slots)
-    u64 rebound_slots_mask{};
-    u64 dirty_slots_mask{};
-    u64 updated_uniform_slots_mask{};
+    uint64_t rebound_slots_mask{};
+    uint64_t dirty_slots_mask{};
+    uint64_t updated_uniform_slots_mask{};
 
     [[nodiscard]] bool None() const noexcept {
         if (replace_all || textures || view_binding || prepare_views) {
@@ -488,7 +489,7 @@ struct Changes {
 template <typename BufferWriteVersionFn, typename UnreportedWritesFn>
 [[nodiscard]] inline Changes CompareWatched(const Stamp& seen, const WatchedVersions& seen_slots,
                                             const Stamp& now, const UniformSignals& signals,
-                                            const WatchedSlotTable& table, u64 streamed_mask,
+                                            const WatchedSlotTable& table, uint64_t streamed_mask,
                                             BufferWriteVersionFn&& buffer_write_version,
                                             UnreportedWritesFn&& has_unreported_writes) noexcept {
     Changes changes;
@@ -508,7 +509,7 @@ template <typename BufferWriteVersionFn, typename UnreportedWritesFn>
 
     const bool binds_unchanged =
         seen_slots.source == &signals && seen_slots.bind_epoch == signals.BindEpoch();
-    const u64 cur_write_seq = signals.WriteSeq();
+    const uint64_t cur_write_seq = signals.WriteSeq();
     const bool writes_unchanged =
         seen_slots.source == &signals && seen_slots.write_seq == cur_write_seq;
     if (binds_unchanged && writes_unchanged && !binding_changed && !content_changed &&
@@ -530,7 +531,7 @@ template <typename BufferWriteVersionFn, typename UnreportedWritesFn>
             if (writes_overflowed) {
                 slot_dirty = true;
             } else if (snap.range_begin < snap.range_end) {
-                for (u64 s = seen_slots.write_seq; s != cur_write_seq; ++s) {
+                for (uint64_t s = seen_slots.write_seq; s != cur_write_seq; ++s) {
                     const std::pair<DAddr, DAddr>& wr = signals.WriteEntry(s);
                     if (snap.range_begin < wr.second && wr.first < snap.range_end) {
                         slot_dirty = true;
@@ -544,7 +545,7 @@ template <typename BufferWriteVersionFn, typename UnreportedWritesFn>
         // An inline engine write can touch bytes outside every registered buffer.
         // No per-buffer version covers the whole handle range in that case. GPU writes,
         // uploads and CPU writes, which raise buffer_content on every draw, cannot.
-        if (!slot_dirty && engine_written && snap.buffer_id == ~u32{0} &&
+        if (!slot_dirty && engine_written && snap.buffer_id == ~uint32_t{0} &&
             (w.flags & WatchedSlot::FLAG_HANDLES) != 0 && snap.range_begin < snap.range_end) {
             slot_dirty = true;
         }
@@ -562,7 +563,7 @@ template <typename BufferWriteVersionFn, typename UnreportedWritesFn>
         const bool slot_stream_expired =
             tick_changed && (i < 64 ? ((streamed_mask >> i) & 1ULL) != 0 : true);
         if (i < 64) {
-            const u64 slot_bit = 1ULL << i;
+            const uint64_t slot_bit = 1ULL << i;
             if (rebound) {
                 changes.rebound_slots_mask |= slot_bit;
             }
@@ -587,20 +588,20 @@ template <typename BufferWriteVersionFn, typename UnreportedWritesFn>
 [[nodiscard]] inline Changes CompareWatched(const Stamp& seen, const WatchedVersions& seen_slots,
                                             const Stamp& now, const UniformSignals& signals,
                                             const WatchedSlotTable& table) noexcept {
-    return CompareWatched(seen, seen_slots, now, signals, table, ~u64{0},
-                          [](u32, DAddr, DAddr) noexcept { return ~u32{0}; },
+    return CompareWatched(seen, seen_slots, now, signals, table, ~uint64_t{0},
+                          [](uint32_t, DAddr, DAddr) noexcept { return ~uint32_t{0}; },
                           [](DAddr, DAddr) noexcept { return true; });
 }
 
 /// What the vertex and index buffers were last checked against for bytes to upload
 struct GeometryStamp {
     const void* channel{};
-    u64 buffer_binding{};
-    u64 buffer_content{};
+    uint64_t buffer_binding{};
+    uint64_t buffer_content{};
     /// Buffers used in a frame are marked once for that frame
-    u64 frame{};
+    uint64_t frame{};
     /// Buffers bound across submissions are marked used in each
-    u64 tick{};
+    uint64_t tick{};
 
     bool operator==(const GeometryStamp&) const noexcept = default;
 };

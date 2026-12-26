@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 
 #include "common/uuid.h"
-#include "yuzu_common/common_types.h"
+#include <cstdint>
 #include "core/hle/service/cmif_types.h"
 #include "core/hle/service/service.h"
 
@@ -15,7 +15,7 @@ public:
 
 private:
     Result GetAutoTransferEnabledForAccountAndApplication(Out<bool> out_is_enabled,
-                                                          Common::UUID user_id, u64 application_id);
+                                                          Common::UUID user_id, uint64_t application_id);
 };
 
 } // namespace Service::OLSC

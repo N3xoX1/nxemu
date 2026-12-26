@@ -3,7 +3,7 @@
 
 #pragma once
 
-#include "yuzu_common/common_types.h"
+#include <cstdint>
 #include "core/hle/result.h"
 
 namespace Core::HID {
@@ -26,7 +26,7 @@ public:
 
 protected:
     Core::HID::EmulatedController* xcd_handle{nullptr};
-    s32 ref_counter{};
+    int32_t ref_counter{};
     bool is_mounted{};
     NpadVibration* vibration_handler{nullptr};
 };

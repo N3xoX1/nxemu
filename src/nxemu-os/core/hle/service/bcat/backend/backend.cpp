@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 
 #include "common/hex_util.h"
-#include "yuzu_common/common_types.h"
+#include <cstdint>
 #include "yuzu_common/logging/log.h"
 #include "core/core.h"
 #include "core/hle/kernel/k_event.h"
@@ -28,7 +28,7 @@ DeliveryCacheProgressImpl& ProgressServiceBackend::GetImpl() {
     return impl;
 }
 
-void ProgressServiceBackend::SetTotalSize(u64 size) {
+void ProgressServiceBackend::SetTotalSize(uint64_t size) {
     impl.total_bytes = size;
     SignalUpdate();
 }
@@ -44,18 +44,18 @@ void ProgressServiceBackend::StartProcessingDataList() {
 }
 
 void ProgressServiceBackend::StartDownloadingFile(std::string_view dir_name,
-                                                  std::string_view file_name, u64 file_size) {
+                                                  std::string_view file_name, uint64_t file_size) {
     impl.status = DeliveryCacheProgressStatus::Downloading;
     impl.current_downloaded_bytes = 0;
     impl.current_total_bytes = file_size;
     std::memcpy(impl.current_directory.data(), dir_name.data(),
-                std::min<u64>(dir_name.size(), 0x31ull));
+                std::min<uint64_t>(dir_name.size(), 0x31ull));
     std::memcpy(impl.current_file.data(), file_name.data(),
-                std::min<u64>(file_name.size(), 0x31ull));
+                std::min<uint64_t>(file_name.size(), 0x31ull));
     SignalUpdate();
 }
 
-void ProgressServiceBackend::UpdateFileProgress(u64 downloaded) {
+void ProgressServiceBackend::UpdateFileProgress(uint64_t downloaded) {
     impl.current_downloaded_bytes = downloaded;
     SignalUpdate();
 }
@@ -71,7 +71,7 @@ void ProgressServiceBackend::CommitDirectory(std::string_view dir_name) {
     impl.current_downloaded_bytes = 0;
     impl.current_total_bytes = 0;
     std::memcpy(impl.current_directory.data(), dir_name.data(),
-                std::min<u64>(dir_name.size(), 0x31ull));
+                std::min<uint64_t>(dir_name.size(), 0x31ull));
     SignalUpdate();
 }
 
@@ -107,18 +107,18 @@ bool BcatBackend::SynchronizeDirectory(TitleIDVersion title, std::string name,
     return true;
 }
 
-bool BcatBackend::Clear(u64 title_id) {
+bool BcatBackend::Clear(uint64_t title_id) {
     LOG_DEBUG(Service_BCAT, "called, title_id={:016X}", title_id);
 
     return true;
 }
 
-void BcatBackend::SetPassphrase(u64 title_id, const Passphrase& passphrase) {
+void BcatBackend::SetPassphrase(uint64_t title_id, const Passphrase& passphrase) {
     LOG_DEBUG(Service_BCAT, "called, title_id={:016X}, passphrase={}", title_id,
               Common::HexToString(passphrase));
 }
 
-std::optional<std::vector<u8>> BcatBackend::GetLaunchParameter(TitleIDVersion title) {
+std::optional<std::vector<uint8_t>> BcatBackend::GetLaunchParameter(TitleIDVersion title) {
     LOG_DEBUG(Service_BCAT, "called, title_id={:016X}, build_id={:016X}", title.title_id,
               title.build_id);
     return std::nullopt;

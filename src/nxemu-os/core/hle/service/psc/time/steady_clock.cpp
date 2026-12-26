@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 
 #include "common/scope_exit.h"
-#include "yuzu_common/common_types.h"
+#include <cstdint>
 #include "yuzu_common/logging/log.h"
 #include "core/core.h"
 #include "core/hle/service/cmif_serialization.h"
@@ -41,7 +41,7 @@ Result SteadyClock::GetCurrentTimePoint(Out<SteadyClockTimePoint> out_time_point
     R_RETURN(m_clock_core.GetCurrentTimePoint(*out_time_point));
 }
 
-Result SteadyClock::GetTestOffset(Out<s64> out_test_offset) {
+Result SteadyClock::GetTestOffset(Out<int64_t> out_test_offset) {
     SCOPE_EXIT {
         LOG_DEBUG(Service_Time, "called. out_test_offset={}", *out_test_offset);
     };
@@ -53,7 +53,7 @@ Result SteadyClock::GetTestOffset(Out<s64> out_test_offset) {
     R_SUCCEED();
 }
 
-Result SteadyClock::SetTestOffset(s64 test_offset) {
+Result SteadyClock::SetTestOffset(int64_t test_offset) {
     LOG_DEBUG(Service_Time, "called. test_offset={}", test_offset);
 
     R_UNLESS(m_can_write_steady_clock, ResultPermissionDenied);
@@ -64,7 +64,7 @@ Result SteadyClock::SetTestOffset(s64 test_offset) {
     R_SUCCEED();
 }
 
-Result SteadyClock::GetRtcValue(Out<s64> out_rtc_value) {
+Result SteadyClock::GetRtcValue(Out<int64_t> out_rtc_value) {
     SCOPE_EXIT {
         LOG_DEBUG(Service_Time, "called. out_rtc_value={}", *out_rtc_value);
     };
@@ -99,7 +99,7 @@ Result SteadyClock::GetSetupResultValue(Out<Result> out_result) {
     R_SUCCEED();
 }
 
-Result SteadyClock::GetInternalOffset(Out<s64> out_internal_offset) {
+Result SteadyClock::GetInternalOffset(Out<int64_t> out_internal_offset) {
     SCOPE_EXIT {
         LOG_DEBUG(Service_Time, "called. out_internal_offset={}", *out_internal_offset);
     };

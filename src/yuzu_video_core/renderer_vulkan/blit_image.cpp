@@ -72,13 +72,13 @@ struct PushConstants {
 };
 
 struct MSAACopyPushConstants {
-    std::array<s32, 2> dst_offset;
-    std::array<s32, 2> src_offset;
-    std::array<s32, 2> scale;
-    s32 packed_format{};
+    std::array<int32_t, 2> dst_offset;
+    std::array<int32_t, 2> src_offset;
+    std::array<int32_t, 2> scale;
+    int32_t packed_format{};
 };
 
-template <u32 binding>
+template <uint32_t binding>
 inline constexpr VkDescriptorSetLayoutBinding TEXTURE_DESCRIPTOR_SET_LAYOUT_BINDING{
     .binding = binding,
     .descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER,
@@ -97,7 +97,7 @@ constexpr VkDescriptorSetLayoutCreateInfo ONE_TEXTURE_DESCRIPTOR_SET_LAYOUT_CREA
     .bindingCount = 1,
     .pBindings = &TEXTURE_DESCRIPTOR_SET_LAYOUT_BINDING<0>,
 };
-template <u32 num_textures>
+template <uint32_t num_textures>
 inline constexpr DescriptorBankInfo TEXTURE_DESCRIPTOR_BANK_INFO{
     .uniform_buffers = 0,
     .storage_buffers = 0,
@@ -111,14 +111,14 @@ constexpr VkDescriptorSetLayoutCreateInfo TWO_TEXTURES_DESCRIPTOR_SET_LAYOUT_CRE
     .sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO,
     .pNext = nullptr,
     .flags = 0,
-    .bindingCount = static_cast<u32>(TWO_TEXTURES_DESCRIPTOR_SET_LAYOUT_BINDINGS.size()),
+    .bindingCount = static_cast<uint32_t>(TWO_TEXTURES_DESCRIPTOR_SET_LAYOUT_BINDINGS.size()),
     .pBindings = TWO_TEXTURES_DESCRIPTOR_SET_LAYOUT_BINDINGS.data(),
 };
 template <VkShaderStageFlags stageFlags, size_t size>
 inline constexpr VkPushConstantRange PUSH_CONSTANT_RANGE{
     .stageFlags = stageFlags,
     .offset = 0,
-    .size = static_cast<u32>(size),
+    .size = static_cast<uint32_t>(size),
 };
 constexpr VkPipelineVertexInputStateCreateInfo PIPELINE_VERTEX_INPUT_STATE_CREATE_INFO{
     .sType = VK_STRUCTURE_TYPE_PIPELINE_VERTEX_INPUT_STATE_CREATE_INFO,
@@ -177,7 +177,7 @@ constexpr VkPipelineDynamicStateCreateInfo PIPELINE_DYNAMIC_STATE_CREATE_INFO{
     .sType = VK_STRUCTURE_TYPE_PIPELINE_DYNAMIC_STATE_CREATE_INFO,
     .pNext = nullptr,
     .flags = 0,
-    .dynamicStateCount = static_cast<u32>(DYNAMIC_STATES.size()),
+    .dynamicStateCount = static_cast<uint32_t>(DYNAMIC_STATES.size()),
     .pDynamicStates = DYNAMIC_STATES.data(),
 };
 constexpr VkPipelineColorBlendStateCreateInfo PIPELINE_COLOR_BLEND_STATE_EMPTY_CREATE_INFO{
@@ -306,7 +306,7 @@ constexpr std::array<VkPipelineShaderStageCreateInfo, 2> MakeStages(
     };
 }
 
-[[nodiscard]] VkSampleCountFlagBits SampleCountFlag(u32 num_samples) {
+[[nodiscard]] VkSampleCountFlagBits SampleCountFlag(uint32_t num_samples) {
     switch (num_samples) {
     case 2:
         return VK_SAMPLE_COUNT_2_BIT;
@@ -332,7 +332,7 @@ constexpr std::array<VkPipelineShaderStageCreateInfo, 2> MakeStages(
 }
 
 [[nodiscard]] vk::ImageView MakeMSAACopyView(const vk::Device& device, VkImage image,
-                                             VkFormat format, u32 base_level, u32 base_layer,
+                                             VkFormat format, uint32_t base_level, uint32_t base_layer,
                                              VkImageAspectFlags aspect_mask) {
     return device.CreateImageView(VkImageViewCreateInfo{
         .sType = VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO,
@@ -427,8 +427,8 @@ void BindBlitState(vk::CommandBuffer cmdbuf, const Region2D& dst_region) {
         .y = std::min(dst_region.start.y, dst_region.end.y),
     };
     const VkExtent2D extent{
-        .width = static_cast<u32>(std::abs(dst_region.end.x - dst_region.start.x)),
-        .height = static_cast<u32>(std::abs(dst_region.end.y - dst_region.start.y)),
+        .width = static_cast<uint32_t>(std::abs(dst_region.end.x - dst_region.start.x)),
+        .height = static_cast<uint32_t>(std::abs(dst_region.end.y - dst_region.start.y)),
     };
     const VkViewport viewport{
         .x = static_cast<float>(offset.x),
@@ -495,8 +495,8 @@ void RecordShaderReadBarrier(Scheduler& scheduler, VkImage image, VkImageAspectF
 VkExtent2D GetConversionExtent(const ImageView& src_image_view) {
     const Settings::ResolutionScalingInfo& resolution = videoSettings.resolution_info;
     const bool is_rescaled = src_image_view.IsRescaled();
-    u32 width = src_image_view.size.width;
-    u32 height = src_image_view.size.height;
+    uint32_t width = src_image_view.size.width;
+    uint32_t height = src_image_view.size.height;
     return VkExtent2D{
         .width = is_rescaled ? resolution.ScaleUp(width) : width,
         .height = is_rescaled ? resolution.ScaleUp(height) : height,
@@ -614,12 +614,12 @@ BlitImageHelper::BlitImageHelper(const Device& device_, Scheduler& scheduler_,
       // Without shader stencil export these conversions only write the depth.
       convert_abgr8_to_d24s8_frag(BuildShader(
           device, device.IsExtShaderStencilExportSupported()
-                      ? std::span<const u32>{CONVERT_ABGR8_TO_D24S8_FRAG_SPV}
-                      : std::span<const u32>{CONVERT_ABGR8_TO_D24S8_DEPTH_FRAG_SPV})),
+                      ? std::span<const uint32_t>{CONVERT_ABGR8_TO_D24S8_FRAG_SPV}
+                      : std::span<const uint32_t>{CONVERT_ABGR8_TO_D24S8_DEPTH_FRAG_SPV})),
       convert_abgr8_to_s8d24_frag(BuildShader(
           device, device.IsExtShaderStencilExportSupported()
-                      ? std::span<const u32>{CONVERT_ABGR8_TO_S8D24_FRAG_SPV}
-                      : std::span<const u32>{CONVERT_ABGR8_TO_S8D24_DEPTH_FRAG_SPV})),
+                      ? std::span<const uint32_t>{CONVERT_ABGR8_TO_S8D24_FRAG_SPV}
+                      : std::span<const uint32_t>{CONVERT_ABGR8_TO_S8D24_DEPTH_FRAG_SPV})),
       convert_abgr8_to_d32f_frag(BuildShader(device, CONVERT_ABGR8_TO_D32F_FRAG_SPV)),
       convert_d32f_to_abgr8_frag(BuildShader(device, CONVERT_D32F_TO_ABGR8_FRAG_SPV)),
       convert_d24s8_to_abgr8_frag(BuildShader(device, CONVERT_D24S8_TO_ABGR8_FRAG_SPV)),
@@ -651,14 +651,14 @@ void BlitImageHelper::BlitColor(const Framebuffer* dst_framebuffer, VkImageView 
                                 VideoCommon::IR::BlitFilter filter,
                                 VideoCommon::IR::BlitOperation operation) {
     const bool is_linear = filter == VideoCommon::IR::BlitFilter::Bilinear;
-    const u32 color_scratch_mask = dst_framebuffer->ColorScratchMask(1U);
+    const uint32_t color_scratch_mask = dst_framebuffer->ColorScratchMask(1U);
     const bool is_moltenvk = device.GetDriverID() == VK_DRIVER_ID_MOLTENVK;
     const BlitImagePipelineKey key{
         .renderpass = dst_framebuffer->RenderPassVariant(color_scratch_mask),
         .operation = operation,
         .samples = is_moltenvk ? dst_framebuffer->Samples() : VK_SAMPLE_COUNT_1_BIT,
         .color_attachment_count =
-            static_cast<u8>(is_moltenvk ? dst_framebuffer->NumColorAttachments() : 1),
+            static_cast<uint8_t>(is_moltenvk ? dst_framebuffer->NumColorAttachments() : 1),
     };
     const VkPipelineLayout layout = *one_texture_pipeline_layout;
     const VkSampler sampler = is_linear ? *linear_sampler : *nearest_sampler;
@@ -683,14 +683,14 @@ void BlitImageHelper::BlitColor(const Framebuffer* dst_framebuffer, VkImageView 
                                 const Region2D& dst_region, const Region2D& src_region,
                                 const Extent3D& src_size,
                                 const std::optional<VkRect2D>& scissor) {
-    const u32 color_scratch_mask = dst_framebuffer->ColorScratchMask(1U);
+    const uint32_t color_scratch_mask = dst_framebuffer->ColorScratchMask(1U);
     const bool is_moltenvk = device.GetDriverID() == VK_DRIVER_ID_MOLTENVK;
     const BlitImagePipelineKey key{
         .renderpass = dst_framebuffer->RenderPassVariant(color_scratch_mask),
         .operation = VideoCommon::IR::BlitOperation::SrcCopy,
         .samples = is_moltenvk ? dst_framebuffer->Samples() : VK_SAMPLE_COUNT_1_BIT,
         .color_attachment_count =
-            static_cast<u8>(is_moltenvk ? dst_framebuffer->NumColorAttachments() : 1),
+            static_cast<uint8_t>(is_moltenvk ? dst_framebuffer->NumColorAttachments() : 1),
     };
     const VkPipelineLayout layout = *one_texture_pipeline_layout;
     const VkPipeline pipeline = FindOrEmplaceColorPipeline(key);
@@ -700,22 +700,22 @@ void BlitImageHelper::BlitColor(const Framebuffer* dst_framebuffer, VkImageView 
     // Preserve texture coordinates: clip only the scissor, not the destination viewport.
     std::optional<VkRect2D> clip;
     if (scissor) {
-        const s64 left = (std::max)({s64{0}, s64{(std::min)(dst_region.start.x, dst_region.end.x)},
-                                     s64{scissor->offset.x}});
-        const s64 top = (std::max)({s64{0}, s64{(std::min)(dst_region.start.y, dst_region.end.y)},
-                                    s64{scissor->offset.y}});
-        const s64 right = (std::min)({s64{render_area.width},
-                                      s64{(std::max)(dst_region.start.x, dst_region.end.x)},
-                                      s64{scissor->offset.x} + scissor->extent.width});
-        const s64 bottom = (std::min)({s64{render_area.height},
-                                       s64{(std::max)(dst_region.start.y, dst_region.end.y)},
-                                       s64{scissor->offset.y} + scissor->extent.height});
+        const int64_t left = (std::max)({int64_t{0}, int64_t{(std::min)(dst_region.start.x, dst_region.end.x)},
+                                     int64_t{scissor->offset.x}});
+        const int64_t top = (std::max)({int64_t{0}, int64_t{(std::min)(dst_region.start.y, dst_region.end.y)},
+                                    int64_t{scissor->offset.y}});
+        const int64_t right = (std::min)({int64_t{render_area.width},
+                                      int64_t{(std::max)(dst_region.start.x, dst_region.end.x)},
+                                      int64_t{scissor->offset.x} + scissor->extent.width});
+        const int64_t bottom = (std::min)({int64_t{render_area.height},
+                                       int64_t{(std::max)(dst_region.start.y, dst_region.end.y)},
+                                       int64_t{scissor->offset.y} + scissor->extent.height});
         if (right <= left || bottom <= top) {
             return;
         }
         clip = VkRect2D{
-            .offset = {static_cast<s32>(left), static_cast<s32>(top)},
-            .extent = {static_cast<u32>(right - left), static_cast<u32>(bottom - top)},
+            .offset = {static_cast<int32_t>(left), static_cast<int32_t>(top)},
+            .extent = {static_cast<uint32_t>(right - left), static_cast<uint32_t>(bottom - top)},
         };
     }
     scheduler.RequestOutsideRenderPassOperationContext();
@@ -888,8 +888,8 @@ bool BlitImageHelper::TryResolveDepthStencilMSAA(ImageView & dst, ImageView & sr
         return false;
     }
     const auto [samples_x, samples_y] = VideoCommon::SamplesLog2(static_cast<int>(src.Samples()));
-    const u32 width = static_cast<u32>(region.end.x);
-    const u32 height = static_cast<u32>(region.end.y);
+    const uint32_t width = static_cast<uint32_t>(region.end.x);
+    const uint32_t height = static_cast<uint32_t>(region.end.y);
     if (width > (src.size.width >> samples_x) || height > (src.size.height >> samples_y) ||
         width > dst.size.width || height > dst.size.height)
     {
@@ -897,8 +897,8 @@ bool BlitImageHelper::TryResolveDepthStencilMSAA(ImageView & dst, ImageView & sr
     }
     TickFrame();
 
-    const u64 key = static_cast<u64>(format) | (static_cast<u64>(src.Samples()) << 32);
-    std::vector<std::pair<u64, vk::RenderPass>>::iterator found = std::ranges::find_if(native_resolve_passes, [key](const auto & entry) {
+    const uint64_t key = static_cast<uint64_t>(format) | (static_cast<uint64_t>(src.Samples()) << 32);
+    std::vector<std::pair<uint64_t, vk::RenderPass>>::iterator found = std::ranges::find_if(native_resolve_passes, [key](const auto & entry) {
         return entry.first == key;
     });
     if (found == native_resolve_passes.end())
@@ -953,14 +953,14 @@ bool BlitImageHelper::TryResolveDepthStencilMSAA(ImageView & dst, ImageView & sr
                                                               .layers = 1});
     const VkRect2D area{
         {region.start.x, region.start.y},
-        {static_cast<u32>(region.end.x - region.start.x),
-         static_cast<u32>(region.end.y - region.start.y)}};
+        {static_cast<uint32_t>(region.end.x - region.start.x),
+         static_cast<uint32_t>(region.end.y - region.start.y)}};
     const VkImageSubresourceRange source_range{
-        aspect, static_cast<u32>(src.range.base.level), 1,
-        static_cast<u32>(src.range.base.layer), 1};
+        aspect, static_cast<uint32_t>(src.range.base.level), 1,
+        static_cast<uint32_t>(src.range.base.layer), 1};
     const VkImageSubresourceRange destination_range{
-        aspect, static_cast<u32>(dst.range.base.level), 1,
-        static_cast<u32>(dst.range.base.layer), 1};
+        aspect, static_cast<uint32_t>(dst.range.base.level), 1,
+        static_cast<uint32_t>(dst.range.base.layer), 1};
     scheduler.RequestOutsideRenderPassOperationContext();
     scheduler.Record([pass, handle = *framebuffer, area, source_range, destination_range,
                       source = src.ImageHandle(), destination = dst.ImageHandle()](vk::CommandBuffer cmdbuf) {
@@ -1061,8 +1061,8 @@ void BlitImageHelper::ConvertS8D24ToABGR8(const Framebuffer* dst_framebuffer,
     ConvertDepthStencil(*convert_s8d24_to_abgr8_pipeline, dst_framebuffer, src_image_view);
 }
 
-void BlitImageHelper::ClearColor(const Framebuffer* dst_framebuffer, u8 color_mask,
-                                 const std::array<f32, 4>& clear_color,
+void BlitImageHelper::ClearColor(const Framebuffer* dst_framebuffer, uint8_t color_mask,
+                                 const std::array<float, 4>& clear_color,
                                  const Region2D& dst_region) {
     const BlitImagePipelineKey key{
         .renderpass = dst_framebuffer->RenderPass(),
@@ -1085,12 +1085,12 @@ void BlitImageHelper::ClearColor(const Framebuffer* dst_framebuffer, u8 color_ma
     scheduler.InvalidateState();
 }
 
-void BlitImageHelper::ClearColor(const Framebuffer* dst_framebuffer, u8 color_mask,
+void BlitImageHelper::ClearColor(const Framebuffer* dst_framebuffer, uint8_t color_mask,
                                  const VkClearColorValue& clear_color,
                                  VideoCore::Surface::PixelFormat format,
                                  const Region2D& dst_region) {
     const bool integer_format = VideoCore::Surface::IsPixelFormatInteger(format);
-    const u8 color_type =
+    const uint8_t color_type =
         integer_format ? (VideoCore::Surface::IsPixelFormatSignedInteger(format) ? 1 : 2) : 0;
     const BlitImagePipelineKey key{
         .renderpass = dst_framebuffer->RenderPass(),
@@ -1113,8 +1113,8 @@ void BlitImageHelper::ClearColor(const Framebuffer* dst_framebuffer, u8 color_ma
 }
 
 void BlitImageHelper::ClearDepthStencil(const Framebuffer* dst_framebuffer, bool depth_clear,
-                                        f32 clear_depth, u8 stencil_mask, u32 stencil_ref,
-                                        u32 stencil_compare_mask, const Region2D& dst_region) {
+                                        float clear_depth, uint8_t stencil_mask, uint32_t stencil_ref,
+                                        uint32_t stencil_compare_mask, const Region2D& dst_region) {
     const BlitDepthStencilPipelineKey key{
         .renderpass = dst_framebuffer->RenderPass(),
         .depth_clear = depth_clear,
@@ -1147,16 +1147,16 @@ void BlitImageHelper::TickFrame() {
 void BlitImageHelper::CopyToMSAAImpl(VkRenderPass renderpass, VkPipeline pipeline,
                                       VkPipelineLayout layout, VkImage dst_image,
                                       VkFormat dst_format, VkImage src_image, VkFormat src_format,
-                                      s32 scale_x, s32 scale_y,
+                                      int32_t scale_x, int32_t scale_y,
                                       std::span<const VideoCommon::ImageCopy> copies,
                                       const MSAACopyAspectInfo& aspect_info, bool copy_stencil,
-                                      s32 packed_format) {
+                                      int32_t packed_format) {
     TickFrame();
     if (copies.empty()) return;
     const bool batch_regions = src_image != dst_image;
     struct Job
     {
-        u32 src_level, src_layer, dst_level, dst_layer;
+        uint32_t src_level, src_layer, dst_level, dst_layer;
         VkRect2D area;
         MSAACopyPushConstants push;
         bool SameSubresources(const Job & other) const
@@ -1168,14 +1168,14 @@ void BlitImageHelper::CopyToMSAAImpl(VkRenderPass renderpass, VkPipeline pipelin
     boost::container::small_vector<Job, 16> jobs;
     for (const VideoCommon::ImageCopy & copy : copies)
     {
-        const s32 layers = (std::min)(copy.src_subresource.num_layers, copy.dst_subresource.num_layers);
-        for (s32 layer = 0; layer < layers; ++layer)
+        const int32_t layers = (std::min)(copy.src_subresource.num_layers, copy.dst_subresource.num_layers);
+        for (int32_t layer = 0; layer < layers; ++layer)
         {
             jobs.push_back(Job{
-                static_cast<u32>(copy.src_subresource.base_level),
-                static_cast<u32>(copy.src_subresource.base_layer + layer),
-                static_cast<u32>(copy.dst_subresource.base_level),
-                static_cast<u32>(copy.dst_subresource.base_layer + layer),
+                static_cast<uint32_t>(copy.src_subresource.base_level),
+                static_cast<uint32_t>(copy.src_subresource.base_layer + layer),
+                static_cast<uint32_t>(copy.dst_subresource.base_level),
+                static_cast<uint32_t>(copy.dst_subresource.base_layer + layer),
                 {{copy.dst_offset.x, copy.dst_offset.y}, {copy.extent.width, copy.extent.height}},
                 {{copy.dst_offset.x, copy.dst_offset.y}, {copy.src_offset.x, copy.src_offset.y}, {scale_x, scale_y}, packed_format}});
         }
@@ -1205,8 +1205,8 @@ void BlitImageHelper::CopyToMSAAImpl(VkRenderPass renderpass, VkPipeline pipelin
             return job.SameSubresources(c.subresource);
         })
                                            : cache.end();
-        VkExtent2D extent{static_cast<u32>(job.area.offset.x) + job.area.extent.width,
-                          static_cast<u32>(job.area.offset.y) + job.area.extent.height};
+        VkExtent2D extent{static_cast<uint32_t>(job.area.offset.x) + job.area.extent.width,
+                          static_cast<uint32_t>(job.area.offset.y) + job.area.extent.height};
         if (found != cache.end())
         {
             extent = found->extent;
@@ -1219,8 +1219,8 @@ void BlitImageHelper::CopyToMSAAImpl(VkRenderPass renderpass, VkPipeline pipelin
             {
                 const Job & next = jobs[index];
                 if (!job.SameSubresources(next)) continue;
-                extent.width = (std::max)(extent.width, static_cast<u32>(next.area.offset.x) + next.area.extent.width);
-                extent.height = (std::max)(extent.height, static_cast<u32>(next.area.offset.y) + next.area.extent.height);
+                extent.width = (std::max)(extent.width, static_cast<uint32_t>(next.area.offset.x) + next.area.extent.width);
+                extent.height = (std::max)(extent.height, static_cast<uint32_t>(next.area.offset.y) + next.area.extent.height);
             }
         }
         Cached handles{};
@@ -1351,11 +1351,11 @@ void BlitImageHelper::CopyToMSAAImpl(VkRenderPass renderpass, VkPipeline pipelin
 
 void BlitImageHelper::CopyToMSAA(RenderPassCache& render_pass_cache, VkImage dst_image,
                                  VideoCore::Surface::PixelFormat format, VkImage src_image,
-                                 u32 num_samples,
+                                 uint32_t num_samples,
                                  std::span<const VideoCommon::ImageCopy> copies) {
     const auto [samples_x, samples_y] = VideoCommon::SamplesLog2(static_cast<int>(num_samples));
-    const s32 scale_x = 1 << samples_x;
-    const s32 scale_y = 1 << samples_y;
+    const int32_t scale_x = 1 << samples_x;
+    const int32_t scale_y = 1 << samples_y;
     const VkSampleCountFlagBits samples = device.SupportedSampleCount(SampleCountFlag(num_samples));
     RenderPassKey renderpass_key{};
     renderpass_key.color_formats.fill(VideoCore::Surface::PixelFormat::Invalid);
@@ -1400,12 +1400,12 @@ void BlitImageHelper::CopyToMSAA(RenderPassCache& render_pass_cache, VkImage dst
 
 void BlitImageHelper::CopyToMSAADepth(RenderPassCache& render_pass_cache, VkImage dst_image,
                                       VideoCore::Surface::PixelFormat format, VkImage src_image,
-                                      u32 num_samples,
+                                      uint32_t num_samples,
                                       std::span<const VideoCommon::ImageCopy> copies,
                                       bool copy_stencil) {
     const auto [samples_x, samples_y] = VideoCommon::SamplesLog2(static_cast<int>(num_samples));
-    const s32 scale_x = 1 << samples_x;
-    const s32 scale_y = 1 << samples_y;
+    const int32_t scale_x = 1 << samples_x;
+    const int32_t scale_y = 1 << samples_y;
     const VkSampleCountFlagBits samples = device.SupportedSampleCount(SampleCountFlag(num_samples));
     RenderPassKey renderpass_key{};
     renderpass_key.color_formats.fill(VideoCore::Surface::PixelFormat::Invalid);
@@ -1463,11 +1463,11 @@ void BlitImageHelper::CopyToMSAADepth(RenderPassCache& render_pass_cache, VkImag
 void BlitImageHelper::CopyPackedDepthStencilToMSAA(
     RenderPassCache& render_pass_cache, VkImage dst_image,
     VideoCore::Surface::PixelFormat format, VkImage src_image, VkFormat src_format,
-    u32 num_samples, std::span<const VideoCommon::ImageCopy> copies, s32 packed_format,
+    uint32_t num_samples, std::span<const VideoCommon::ImageCopy> copies, int32_t packed_format,
     bool copy_stencil) {
     const auto [samples_x, samples_y] = VideoCommon::SamplesLog2(static_cast<int>(num_samples));
-    const s32 scale_x = 1 << samples_x;
-    const s32 scale_y = 1 << samples_y;
+    const int32_t scale_x = 1 << samples_x;
+    const int32_t scale_y = 1 << samples_y;
     const VkSampleCountFlagBits samples = device.SupportedSampleCount(SampleCountFlag(num_samples));
     RenderPassKey renderpass_key{};
     renderpass_key.color_formats.fill(VideoCore::Surface::PixelFormat::Invalid);
@@ -1648,7 +1648,7 @@ VkPipeline BlitImageHelper::FindOrEmplaceColorPipeline(const BlitImagePipelineKe
         .sType = VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_CREATE_INFO,
         .pNext = nullptr,
         .flags = 0,
-        .stageCount = static_cast<u32>(stages.size()),
+        .stageCount = static_cast<uint32_t>(stages.size()),
         .pStages = stages.data(),
         .pVertexInputState = &PIPELINE_VERTEX_INPUT_STATE_CREATE_INFO,
         .pInputAssemblyState = &PIPELINE_INPUT_ASSEMBLY_STATE_CREATE_INFO,
@@ -1684,7 +1684,7 @@ VkPipeline BlitImageHelper::FindOrEmplaceDepthStencilPipeline(const BlitImagePip
         .sType = VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_CREATE_INFO,
         .pNext = nullptr,
         .flags = 0,
-        .stageCount = static_cast<u32>(stages.size()),
+        .stageCount = static_cast<uint32_t>(stages.size()),
         .pStages = stages.data(),
         .pVertexInputState = &PIPELINE_VERTEX_INPUT_STATE_CREATE_INFO,
         .pInputAssemblyState = &PIPELINE_INPUT_ASSEMBLY_STATE_CREATE_INFO,
@@ -1750,7 +1750,7 @@ VkPipeline BlitImageHelper::FindOrEmplaceClearColorPipeline(const BlitImagePipel
         .sType = VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_CREATE_INFO,
         .pNext = nullptr,
         .flags = 0,
-        .stageCount = static_cast<u32>(stages.size()),
+        .stageCount = static_cast<uint32_t>(stages.size()),
         .pStages = stages.data(),
         .pVertexInputState = &PIPELINE_VERTEX_INPUT_STATE_CREATE_INFO,
         .pInputAssemblyState = &PIPELINE_INPUT_ASSEMBLY_STATE_CREATE_INFO,
@@ -1807,7 +1807,7 @@ VkPipeline BlitImageHelper::FindOrEmplaceClearStencilPipeline(
         .sType = VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_CREATE_INFO,
         .pNext = nullptr,
         .flags = 0,
-        .stageCount = static_cast<u32>(stages.size()),
+        .stageCount = static_cast<uint32_t>(stages.size()),
         .pStages = stages.data(),
         .pVertexInputState = &PIPELINE_VERTEX_INPUT_STATE_CREATE_INFO,
         .pInputAssemblyState = &PIPELINE_INPUT_ASSEMBLY_STATE_CREATE_INFO,
@@ -1856,7 +1856,7 @@ VkPipeline BlitImageHelper::FindOrEmplaceMSAACopyPipeline(const MSAACopyPipeline
         .sType = VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_CREATE_INFO,
         .pNext = nullptr,
         .flags = 0,
-        .stageCount = static_cast<u32>(stages.size()),
+        .stageCount = static_cast<uint32_t>(stages.size()),
         .pStages = stages.data(),
         .pVertexInputState = &PIPELINE_VERTEX_INPUT_STATE_CREATE_INFO,
         .pInputAssemblyState = &PIPELINE_INPUT_ASSEMBLY_STATE_CREATE_INFO,
@@ -1933,7 +1933,7 @@ VkPipeline BlitImageHelper::FindOrEmplaceMSAACopyDepthPipeline(const MSAACopyPip
         .sType = VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_CREATE_INFO,
         .pNext = nullptr,
         .flags = 0,
-        .stageCount = static_cast<u32>(stages.size()),
+        .stageCount = static_cast<uint32_t>(stages.size()),
         .pStages = stages.data(),
         .pVertexInputState = &PIPELINE_VERTEX_INPUT_STATE_CREATE_INFO,
         .pInputAssemblyState = &PIPELINE_INPUT_ASSEMBLY_STATE_CREATE_INFO,
@@ -1969,12 +1969,12 @@ VkPipeline BlitImageHelper::FindOrEmplaceBlitColorMSAAPipeline(const BlitMSAAPip
         frag_module = *blit_color_msaa_uint_frag;
     }
     std::array<VkPipelineShaderStageCreateInfo, 2> stages = MakeStages(*full_screen_vert, frag_module);
-    const std::array<s32, 3> specialization_values{
-        static_cast<s32>(key.samples), static_cast<s32>(key.source_samples),
-        static_cast<s32>(key.linear_filter)};
+    const std::array<int32_t, 3> specialization_values{
+        static_cast<int32_t>(key.samples), static_cast<int32_t>(key.source_samples),
+        static_cast<int32_t>(key.linear_filter)};
     const std::array<VkSpecializationMapEntry, 3> sample_entries{{
-        {0, 0, sizeof(s32)}, {2, sizeof(s32), sizeof(s32)},
-        {1, 2 * sizeof(s32), sizeof(s32)},
+        {0, 0, sizeof(int32_t)}, {2, sizeof(int32_t), sizeof(int32_t)},
+        {1, 2 * sizeof(int32_t), sizeof(int32_t)},
     }};
     const VkSpecializationInfo sample_info{
         .mapEntryCount = key.format_class == MSAACopyFormatClass::Float ? 3u : 2u,
@@ -1999,7 +1999,7 @@ VkPipeline BlitImageHelper::FindOrEmplaceBlitColorMSAAPipeline(const BlitMSAAPip
         .sType = VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_CREATE_INFO,
         .pNext = nullptr,
         .flags = 0,
-        .stageCount = static_cast<u32>(stages.size()),
+        .stageCount = static_cast<uint32_t>(stages.size()),
         .pStages = stages.data(),
         .pVertexInputState = &PIPELINE_VERTEX_INPUT_STATE_CREATE_INFO,
         .pInputAssemblyState = &PIPELINE_INPUT_ASSEMBLY_STATE_CREATE_INFO,
@@ -2032,13 +2032,13 @@ VkPipeline BlitImageHelper::FindOrEmplaceBlitDepthStencilMSAAPipeline(
     keys.push_back(key);
     std::array<VkPipelineShaderStageCreateInfo, 2> stages = MakeStages(*full_screen_vert, blit_stencil ? *blit_depth_stencil_msaa_frag
                                                              : *blit_depth_msaa_frag);
-    const std::array<s32, 2> sample_values{static_cast<s32>(key.samples),
-                                           static_cast<s32>(key.source_samples)};
+    const std::array<int32_t, 2> sample_values{static_cast<int32_t>(key.samples),
+                                           static_cast<int32_t>(key.source_samples)};
     const std::array<VkSpecializationMapEntry, 2> sample_entries{{
-        {0, 0, sizeof(s32)}, {2, sizeof(s32), sizeof(s32)},
+        {0, 0, sizeof(int32_t)}, {2, sizeof(int32_t), sizeof(int32_t)},
     }};
     const VkSpecializationInfo sample_info{
-        .mapEntryCount = static_cast<u32>(sample_entries.size()),
+        .mapEntryCount = static_cast<uint32_t>(sample_entries.size()),
         .pMapEntries = sample_entries.data(),
         .dataSize = sizeof(sample_values),
         .pData = sample_values.data(),
@@ -2060,7 +2060,7 @@ VkPipeline BlitImageHelper::FindOrEmplaceBlitDepthStencilMSAAPipeline(
         .sType = VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_CREATE_INFO,
         .pNext = nullptr,
         .flags = 0,
-        .stageCount = static_cast<u32>(stages.size()),
+        .stageCount = static_cast<uint32_t>(stages.size()),
         .pStages = stages.data(),
         .pVertexInputState = &PIPELINE_VERTEX_INPUT_STATE_CREATE_INFO,
         .pInputAssemblyState = &PIPELINE_INPUT_ASSEMBLY_STATE_CREATE_INFO,
@@ -2093,7 +2093,7 @@ void BlitImageHelper::ConvertPipeline(vk::Pipeline& pipeline, VkRenderPass rende
         .sType = VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_CREATE_INFO,
         .pNext = nullptr,
         .flags = 0,
-        .stageCount = static_cast<u32>(stages.size()),
+        .stageCount = static_cast<uint32_t>(stages.size()),
         .pStages = stages.data(),
         .pVertexInputState = &PIPELINE_VERTEX_INPUT_STATE_CREATE_INFO,
         .pInputAssemblyState = &PIPELINE_INPUT_ASSEMBLY_STATE_CREATE_INFO,
@@ -2132,7 +2132,7 @@ void BlitImageHelper::ConvertPipelineEx(vk::Pipeline& pipeline, VkRenderPass ren
         .sType = VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_CREATE_INFO,
         .pNext = nullptr,
         .flags = 0,
-        .stageCount = static_cast<u32>(stages.size()),
+        .stageCount = static_cast<uint32_t>(stages.size()),
         .pStages = stages.data(),
         .pVertexInputState = &PIPELINE_VERTEX_INPUT_STATE_CREATE_INFO,
         .pInputAssemblyState = &PIPELINE_INPUT_ASSEMBLY_STATE_CREATE_INFO,

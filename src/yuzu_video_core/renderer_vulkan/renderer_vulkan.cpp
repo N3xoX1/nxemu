@@ -15,7 +15,7 @@
 #include "yuzu_common/logging/log.h"
 #include "common/polyfill_ranges.h"
 #include "common/scope_exit.h"
-#include "yuzu_common/common_types.h"
+#include <cstdint>
 #include "video_settings.h"
 #include "common/stb.h"
 #include "yuzu_video_core/capture.h"
@@ -59,7 +59,7 @@ constexpr VkExtent3D CaptureImageExtent{
 
 constexpr VkFormat CaptureFormat = VK_FORMAT_A8B8G8R8_UNORM_PACK32;
 
-std::string GetReadableVersion(u32 version)
+std::string GetReadableVersion(uint32_t version)
 {
     return fmt::format("{}.{}.{}", VK_VERSION_MAJOR(version), VK_VERSION_MINOR(version),
                        VK_VERSION_PATCH(version));
@@ -69,20 +69,20 @@ std::string GetDriverVersion(const Device & device)
 {
     // Extracted from
     // https://github.com/SaschaWillems/vulkan.gpuinfo.org/blob/5dddea46ea1120b0df14eef8f15ff8e318e35462/functions.php#L308-L314
-    const u32 version = device.GetDriverVersion();
+    const uint32_t version = device.GetDriverVersion();
 
     if (device.GetDriverID() == VK_DRIVER_ID_NVIDIA_PROPRIETARY)
     {
-        const u32 major = (version >> 22) & 0x3ff;
-        const u32 minor = (version >> 14) & 0x0ff;
-        const u32 secondary = (version >> 6) & 0x0ff;
-        const u32 tertiary = version & 0x003f;
+        const uint32_t major = (version >> 22) & 0x3ff;
+        const uint32_t minor = (version >> 14) & 0x0ff;
+        const uint32_t secondary = (version >> 6) & 0x0ff;
+        const uint32_t tertiary = version & 0x003f;
         return fmt::format("{}.{}.{}.{}", major, minor, secondary, tertiary);
     }
     if (device.GetDriverID() == VK_DRIVER_ID_INTEL_PROPRIETARY_WINDOWS)
     {
-        const u32 major = version >> 14;
-        const u32 minor = version & 0x3fff;
+        const uint32_t major = version >> 14;
+        const uint32_t minor = version & 0x3fff;
         return fmt::format("{}.{}", major, minor);
     }
     return GetReadableVersion(version);
@@ -99,7 +99,7 @@ Device CreateDevice(const vk::Instance & instance, const vk::InstanceDispatch & 
                     VkSurfaceKHR surface)
 {
     const std::vector<PhysicalDeviceEntry> devices = instance.ListPhysicalDevices();
-    const s32 device_index = videoSettings.vulkan_device;
+    const int32_t device_index = videoSettings.vulkan_device;
     if (surface)
     {
         for (std::size_t index = 0; index < devices.size(); ++index)
@@ -108,7 +108,7 @@ Device CreateDevice(const vk::Instance & instance, const vk::InstanceDispatch & 
         }
         LOG_INFO(Render_Vulkan, "Emulation uses GPU {}", device_index);
     }
-    if (device_index < 0 || device_index >= static_cast<s32>(devices.size()))
+    if (device_index < 0 || device_index >= static_cast<int32_t>(devices.size()))
     {
         LOG_ERROR(Render_Vulkan, "Invalid device index {}!", device_index);
         throw vk::Exception(VK_ERROR_INITIALIZATION_FAILED);
@@ -223,7 +223,7 @@ bool RendererVulkan::HoldIncompleteFrame()
     // frozen screen, so frames are held only right after a scene change, and never for long.
     constexpr std::chrono::milliseconds scene_change_window{1000};
     constexpr std::chrono::milliseconds max_hold{1500};
-    constexpr u32 incomplete_percent = 10;
+    constexpr uint32_t incomplete_percent = 10;
     const RasterizerVulkan::FrameDraws draws = rasterizer.TakeFrameDraws();
     const std::chrono::steady_clock::time_point now = std::chrono::steady_clock::now();
     if (draws.new_render_targets)
@@ -264,7 +264,7 @@ void RendererVulkan::InitializeWatermark()
     const VkFormat texFmt = (swapFmt == VK_FORMAT_B8G8R8A8_SRGB || swapFmt == VK_FORMAT_R8G8B8A8_SRGB) ? VK_FORMAT_R8G8B8A8_SRGB : VK_FORMAT_R8G8B8A8_UNORM;
 
     wm.image = Vulkan::CreateWrappedImage(memory_allocator, dims, texFmt);
-    Vulkan::UploadImage(device, memory_allocator, scheduler, wm.image, dims, texFmt, std::span<const u8>(pixels, wm.width * wm.height * 4));
+    Vulkan::UploadImage(device, memory_allocator, scheduler, wm.image, dims, texFmt, std::span<const uint8_t>(pixels, wm.width * wm.height * 4));
     stbi_image_free(pixels);
     wm.image_view = Vulkan::CreateWrappedImageView(device, wm.image, texFmt);
     wm.sampler = Vulkan::CreateWrappedSampler(device, VK_FILTER_LINEAR);
@@ -387,7 +387,7 @@ void RendererVulkan::RenderWatermark(Frame & frame)
 
         cmdbuf.BindPipeline(VK_PIPELINE_BIND_POINT_GRAPHICS, pipeline);
         cmdbuf.BindDescriptorSets(VK_PIPELINE_BIND_POINT_GRAPHICS, pipeline_layout, 0, descriptor_set, {});
-        cmdbuf.PushConstants(pipeline_layout, VK_SHADER_STAGE_FRAGMENT_BIT, 0, static_cast<u32>(push_constants.size() * sizeof(float)), push_constants.data());
+        cmdbuf.PushConstants(pipeline_layout, VK_SHADER_STAGE_FRAGMENT_BIT, 0, static_cast<uint32_t>(push_constants.size() * sizeof(float)), push_constants.data());
         cmdbuf.BindVertexBuffers(0, 1, &vertex_buffer, std::array<VkDeviceSize, 1>{0}.data());
         cmdbuf.Draw(6, 1, 0, 0);
         cmdbuf.EndRenderPass();
@@ -465,8 +465,8 @@ void RendererVulkan::CreateWatermarkRenderPass()
 
 void RendererVulkan::CreateWatermarkPipeline()
 {
-    Vulkan::vk::ShaderModule vertex_shader = BuildShader(device, std::span<const u32>{WATERMARK_VERT_SPV, sizeof(WATERMARK_VERT_SPV) / sizeof(u32)});
-    Vulkan::vk::ShaderModule fragment_shader = BuildShader(device, std::span<const u32>{WATERMARK_FRAG_SPV, sizeof(WATERMARK_FRAG_SPV) / sizeof(u32)});
+    Vulkan::vk::ShaderModule vertex_shader = BuildShader(device, std::span<const uint32_t>{WATERMARK_VERT_SPV, sizeof(WATERMARK_VERT_SPV) / sizeof(uint32_t)});
+    Vulkan::vk::ShaderModule fragment_shader = BuildShader(device, std::span<const uint32_t>{WATERMARK_FRAG_SPV, sizeof(WATERMARK_FRAG_SPV) / sizeof(uint32_t)});
 
     VkPushConstantRange push_constant_range{
         .stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT,
@@ -660,7 +660,7 @@ void RendererVulkan::Report() const
 
     const std::string extensions = BuildCommaSeparatedExtensions(device.GetAvailableExtensions());
 
-    const f64 available_vram = static_cast<f64>(device.GetDeviceLocalMemory()) / f64{1_GiB};
+    const double available_vram = static_cast<double>(device.GetDeviceLocalMemory()) / double{1_GiB};
 
     LOG_INFO(Render_Vulkan, "Driver: {}", driver_name);
     LOG_INFO(Render_Vulkan, "Device: {}", model_name);
@@ -709,11 +709,11 @@ void RendererVulkan::RenderScreenshot(std::span<const Tegra::FramebufferConfig> 
     renderer_settings.screenshot_requested = false;
 }
 
-std::vector<u8> RendererVulkan::GetAppletCaptureBuffer()
+std::vector<uint8_t> RendererVulkan::GetAppletCaptureBuffer()
 {
     using namespace VideoCore::Capture;
 
-    std::vector<u8> out(VideoCore::Capture::TiledSize);
+    std::vector<uint8_t> out(VideoCore::Capture::TiledSize);
 
     if (!applet_frame.image)
     {

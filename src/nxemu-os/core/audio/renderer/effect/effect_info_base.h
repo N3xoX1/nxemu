@@ -11,7 +11,7 @@
 #include "core/audio/renderer/effect/effect_result_state.h"
 #include "core/audio/renderer/memory/address_info.h"
 #include "core/audio/renderer/memory/pool_mapper.h"
-#include "yuzu_common/common_types.h"
+#include <cstdint>
 
 namespace AudioCore::Renderer {
 /**
@@ -20,7 +20,7 @@ namespace AudioCore::Renderer {
  */
 class EffectInfoBase {
 public:
-    enum class Type : u8 {
+    enum class Type : uint8_t {
         Invalid,
         Mix,
         Aux,
@@ -40,7 +40,7 @@ public:
         Disabled,
     };
 
-    enum class OutStatus : u8 {
+    enum class OutStatus : uint8_t {
         Invalid,
         New,
         Initialized,
@@ -54,12 +54,12 @@ public:
         /* 0x00 */ Type type;
         /* 0x01 */ bool is_new;
         /* 0x02 */ bool enabled;
-        /* 0x04 */ u32 mix_id;
-        /* 0x08 */ CpuAddr workbuffer;
-        /* 0x10 */ CpuAddr workbuffer_size;
-        /* 0x18 */ u32 process_order;
+        /* 0x04 */ uint32_t mix_id;
+        /* 0x08 */ uint64_t workbuffer;
+        /* 0x10 */ uint64_t workbuffer_size;
+        /* 0x18 */ uint32_t process_order;
         /* 0x1C */ char unk1C[0x4];
-        /* 0x20 */ std::array<u8, 0xA0> specific;
+        /* 0x20 */ std::array<uint8_t, 0xA0> specific;
     };
     static_assert(sizeof(InParameterVersion1) == 0xC0,
                   "EffectInfoBase::InParameterVersion1 has the wrong size!");
@@ -68,12 +68,12 @@ public:
         /* 0x00 */ Type type;
         /* 0x01 */ bool is_new;
         /* 0x02 */ bool enabled;
-        /* 0x04 */ u32 mix_id;
-        /* 0x08 */ CpuAddr workbuffer;
-        /* 0x10 */ CpuAddr workbuffer_size;
-        /* 0x18 */ u32 process_order;
+        /* 0x04 */ uint32_t mix_id;
+        /* 0x08 */ uint64_t workbuffer;
+        /* 0x10 */ uint64_t workbuffer_size;
+        /* 0x18 */ uint32_t process_order;
         /* 0x1C */ char unk1C[0x4];
-        /* 0x20 */ std::array<u8, 0xA0> specific;
+        /* 0x20 */ std::array<uint8_t, 0xA0> specific;
     };
     static_assert(sizeof(InParameterVersion2) == 0xC0,
                   "EffectInfoBase::InParameterVersion2 has the wrong size!");
@@ -94,7 +94,7 @@ public:
                   "EffectInfoBase::OutStatusVersion2 has the wrong size!");
 
     struct State {
-        std::array<u8, 0x500> buffer;
+        std::array<uint8_t, 0x500> buffer;
     };
     static_assert(sizeof(State) == 0x500, "EffectInfoBase::State has the wrong size!");
 
@@ -115,7 +115,7 @@ public:
         buffer_unmapped = false;
         parameter = {};
         for (auto& workbuffer : workbuffers) {
-            workbuffer.Setup(CpuAddr(0), 0);
+            workbuffer.Setup(uint64_t(0), 0);
         }
     }
 
@@ -173,7 +173,7 @@ public:
      *
      * @return Mix id of this effect.
      */
-    s32 GetMixId() const {
+    int32_t GetMixId() const {
         return mix_id;
     }
 
@@ -182,7 +182,7 @@ public:
      *
      * @return Process order of this effect.
      */
-    s32 GetProcessingOrder() const {
+    int32_t GetProcessingOrder() const {
         return process_order;
     }
 
@@ -191,7 +191,7 @@ public:
      *
      * @return Pointer to the parameter, must be cast to the correct type.
      */
-    u8* GetParameter() {
+    uint8_t* GetParameter() {
         return parameter.data();
     }
 
@@ -200,7 +200,7 @@ public:
      *
      * @return Pointer to the parameter, must be cast to the correct type.
      */
-    u8* GetStateBuffer() {
+    uint8_t* GetStateBuffer() {
         return state.data();
     }
 
@@ -295,7 +295,7 @@ public:
                         [[maybe_unused]] const InParameterVersion1& params,
                         [[maybe_unused]] const PoolMapper& pool_mapper) {
         error_info.error_code = ResultSuccess;
-        error_info.address = CpuAddr(0);
+        error_info.address = uint64_t(0);
     }
 
     /**
@@ -309,7 +309,7 @@ public:
                         [[maybe_unused]] const InParameterVersion2& params,
                         [[maybe_unused]] const PoolMapper& pool_mapper) {
         error_info.error_code = ResultSuccess;
-        error_info.address = CpuAddr(0);
+        error_info.address = uint64_t(0);
     }
 
     /**
@@ -339,7 +339,7 @@ public:
      * @param index - Workbuffer index.
      * @return Address of the buffer.
      */
-    virtual CpuAddr GetWorkbuffer([[maybe_unused]] s32 index) {
+    virtual uint64_t GetWorkbuffer([[maybe_unused]] int32_t index) {
         return 0;
     }
 
@@ -349,7 +349,7 @@ public:
      * @param index - Workbuffer index. Unused.
      * @return Address of the buffer.
      */
-    CpuAddr GetSingleBuffer([[maybe_unused]] const s32 index) {
+    uint64_t GetSingleBuffer([[maybe_unused]] const int32_t index) {
         if (enabled) {
             return workbuffers[0].GetReference(true);
         }
@@ -369,7 +369,7 @@ public:
      *
      * @return Address of the buffer info.
      */
-    CpuAddr GetSendBufferInfo() const {
+    uint64_t GetSendBufferInfo() const {
         return send_buffer_info;
     }
 
@@ -378,7 +378,7 @@ public:
      *
      * @return Address of the buffer.
      */
-    CpuAddr GetSendBuffer() const {
+    uint64_t GetSendBuffer() const {
         return send_buffer;
     }
 
@@ -387,7 +387,7 @@ public:
      *
      * @return Address of the buffer info.
      */
-    CpuAddr GetReturnBufferInfo() const {
+    uint64_t GetReturnBufferInfo() const {
         return return_buffer_info;
     }
 
@@ -396,7 +396,7 @@ public:
      *
      * @return Address of the buffer.
      */
-    CpuAddr GetReturnBuffer() const {
+    uint64_t GetReturnBuffer() const {
         return return_buffer;
     }
 
@@ -410,23 +410,23 @@ protected:
     /// Current usage state
     UsageState usage_state{UsageState::Invalid};
     /// Mix id of this effect
-    s32 mix_id{UnusedMixId};
+    int32_t mix_id{UnusedMixId};
     /// Process order of this effect
-    s32 process_order{InvalidProcessOrder};
+    int32_t process_order{InvalidProcessOrder};
     /// Workbuffers assigned to this effect
-    std::array<AddressInfo, 2> workbuffers{AddressInfo(CpuAddr(0), 0), AddressInfo(CpuAddr(0), 0)};
+    std::array<AddressInfo, 2> workbuffers{AddressInfo(uint64_t(0), 0), AddressInfo(uint64_t(0), 0)};
     /// Aux/Capture buffer info for reading
-    CpuAddr send_buffer_info{};
+    uint64_t send_buffer_info{};
     /// Aux/Capture buffer for reading
-    CpuAddr send_buffer{};
+    uint64_t send_buffer{};
     /// Aux/Capture buffer info for writing
-    CpuAddr return_buffer_info{};
+    uint64_t return_buffer_info{};
     /// Aux/Capture buffer for writing
-    CpuAddr return_buffer{};
+    uint64_t return_buffer{};
     /// Parameters of this effect
-    std::array<u8, sizeof(InParameterVersion2)> parameter{};
+    std::array<uint8_t, sizeof(InParameterVersion2)> parameter{};
     /// State of this effect used by the AudioRenderer across calls
-    std::array<u8, sizeof(State)> state{};
+    std::array<uint8_t, sizeof(State)> state{};
 };
 
 } // namespace AudioCore::Renderer

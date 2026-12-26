@@ -30,10 +30,10 @@ Result IPowerStateRequestHandler::GetPowerStateRequestEventReadableHandle(
 }
 
 Result IPowerStateRequestHandler::GetAndClearPowerStateRequest(Out<bool> out_cleared,
-                                                               Out<u32> out_priority) {
+                                                               Out<uint32_t> out_priority) {
     LOG_DEBUG(Service_Time, "called.");
 
-    u32 priority{};
+    uint32_t priority{};
     auto cleared = m_power_state_request_manager.GetAndClearPowerStateRequest(priority);
     *out_cleared = cleared;
 

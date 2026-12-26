@@ -73,7 +73,7 @@ public:
     }
 
 private:
-    Result ListenTo(u32 program_id) {
+    Result ListenTo(uint32_t program_id) {
         LOG_WARNING(Service_AM, "(STUBBED) called, program_id={}", program_id);
         R_SUCCEED();
     }

@@ -56,7 +56,7 @@ public:
             throw LogicError("Invalid PTP arguments");
         }
         auto read{[&](unsigned int a, unsigned int b) {
-            return static_cast<s32>(values[a]->Arg(b).U32());
+            return static_cast<int32_t>(values[a]->Arg(b).U32());
         }};
 
         const Id offsets{ctx.ConstantComposite(
@@ -76,13 +76,13 @@ public:
     }
 
     explicit ImageOperands(EmitContext& ctx, bool has_lod_clamp, Id derivatives,
-                           u32 num_derivatives, const IR::Value& offset, Id lod_clamp) {
+                           uint32_t num_derivatives, const IR::Value& offset, Id lod_clamp) {
         if (!Sirit::ValidId(derivatives)) {
             throw LogicError("Derivatives must be present");
         }
         boost::container::static_vector<Id, 3> deriv_x_accum;
         boost::container::static_vector<Id, 3> deriv_y_accum;
-        for (u32 i = 0; i < num_derivatives; ++i) {
+        for (uint32_t i = 0; i < num_derivatives; ++i) {
             deriv_x_accum.push_back(ctx.OpCompositeExtract(ctx.F32[1], derivatives, i * 2));
             deriv_y_accum.push_back(ctx.OpCompositeExtract(ctx.F32[1], derivatives, i * 2 + 1));
         }
@@ -139,7 +139,7 @@ public:
     boost::container::static_vector<Id, 5> MaskAndOperands() const {
         boost::container::static_vector<Id, 5> words;
         if (mask != spv::ImageOperandsMask{}) {
-            words.push_back(Id{static_cast<u32>(mask)});
+            words.push_back(Id{static_cast<uint32_t>(mask)});
         }
         words.insert(words.end(), operands.begin(), operands.end());
         return words;
@@ -155,23 +155,23 @@ private:
     // compile the shader.
     static Id SignedOffset(EmitContext& ctx, const IR::Value& offset) {
         if (offset.IsImmediate()) {
-            return ctx.SConst(static_cast<s32>(offset.U32()));
+            return ctx.SConst(static_cast<int32_t>(offset.U32()));
         }
         IR::Inst* const inst{offset.InstRecursive()};
         if (inst->AreAllArgsImmediates()) {
             switch (inst->GetOpcode()) {
             case IR::Opcode::CompositeConstructU32x2:
-                return ctx.SConst(static_cast<s32>(inst->Arg(0).U32()),
-                                  static_cast<s32>(inst->Arg(1).U32()));
+                return ctx.SConst(static_cast<int32_t>(inst->Arg(0).U32()),
+                                  static_cast<int32_t>(inst->Arg(1).U32()));
             case IR::Opcode::CompositeConstructU32x3:
-                return ctx.SConst(static_cast<s32>(inst->Arg(0).U32()),
-                                  static_cast<s32>(inst->Arg(1).U32()),
-                                  static_cast<s32>(inst->Arg(2).U32()));
+                return ctx.SConst(static_cast<int32_t>(inst->Arg(0).U32()),
+                                  static_cast<int32_t>(inst->Arg(1).U32()),
+                                  static_cast<int32_t>(inst->Arg(2).U32()));
             case IR::Opcode::CompositeConstructU32x4:
-                return ctx.SConst(static_cast<s32>(inst->Arg(0).U32()),
-                                  static_cast<s32>(inst->Arg(1).U32()),
-                                  static_cast<s32>(inst->Arg(2).U32()),
-                                  static_cast<s32>(inst->Arg(3).U32()));
+                return ctx.SConst(static_cast<int32_t>(inst->Arg(0).U32()),
+                                  static_cast<int32_t>(inst->Arg(1).U32()),
+                                  static_cast<int32_t>(inst->Arg(2).U32()),
+                                  static_cast<int32_t>(inst->Arg(3).U32()));
             default:
                 break;
             }
@@ -195,7 +195,7 @@ private:
             return;
         }
         if (offset.IsImmediate()) {
-            Add(spv::ImageOperandsMask::ConstOffset, ctx.SConst(static_cast<s32>(offset.U32())));
+            Add(spv::ImageOperandsMask::ConstOffset, ctx.SConst(static_cast<int32_t>(offset.U32())));
             return;
         }
         IR::Inst* const inst{offset.InstRecursive()};
@@ -203,21 +203,21 @@ private:
             switch (inst->GetOpcode()) {
             case IR::Opcode::CompositeConstructU32x2:
                 Add(spv::ImageOperandsMask::ConstOffset,
-                    ctx.SConst(static_cast<s32>(inst->Arg(0).U32()),
-                               static_cast<s32>(inst->Arg(1).U32())));
+                    ctx.SConst(static_cast<int32_t>(inst->Arg(0).U32()),
+                               static_cast<int32_t>(inst->Arg(1).U32())));
                 return;
             case IR::Opcode::CompositeConstructU32x3:
                 Add(spv::ImageOperandsMask::ConstOffset,
-                    ctx.SConst(static_cast<s32>(inst->Arg(0).U32()),
-                               static_cast<s32>(inst->Arg(1).U32()),
-                               static_cast<s32>(inst->Arg(2).U32())));
+                    ctx.SConst(static_cast<int32_t>(inst->Arg(0).U32()),
+                               static_cast<int32_t>(inst->Arg(1).U32()),
+                               static_cast<int32_t>(inst->Arg(2).U32())));
                 return;
             case IR::Opcode::CompositeConstructU32x4:
                 Add(spv::ImageOperandsMask::ConstOffset,
-                    ctx.SConst(static_cast<s32>(inst->Arg(0).U32()),
-                               static_cast<s32>(inst->Arg(1).U32()),
-                               static_cast<s32>(inst->Arg(2).U32()),
-                               static_cast<s32>(inst->Arg(3).U32())));
+                    ctx.SConst(static_cast<int32_t>(inst->Arg(0).U32()),
+                               static_cast<int32_t>(inst->Arg(1).U32()),
+                               static_cast<int32_t>(inst->Arg(2).U32()),
+                               static_cast<int32_t>(inst->Arg(3).U32())));
                 return;
             default:
                 break;
@@ -376,9 +376,9 @@ Id TextureImage(EmitContext& ctx, IR::TextureInstInfo info, const IR::Value& ind
                                  ctx.OpShiftLeftLogical(ctx.U32[1], array_index, ctx.Const(1U)),
                                  ctx.Const(size_view ? 1U : 0U));
         }
-        const Id pointer_type{ctx.TypePointer(spv::StorageClass::UniformConstant, ctx.image_buffer_type)};
+        const Id pointer_type{ctx.TypePointer(spv::StorageClass::UniformConstant, def.image_type)};
         const Id pointer{ctx.OpAccessChain(pointer_type, def.id, element)};
-        const Id image{ctx.OpLoad(ctx.image_buffer_type, pointer)};
+        const Id image{ctx.OpLoad(def.image_type, pointer)};
         ctx.uses_nonuniform_uniform_texel_buffer = true;
         for (const Id object : {array_index, element, pointer, image}) {
             if (ctx.nonuniform_sampled_ids.insert(object.value).second) {
@@ -412,10 +412,10 @@ Id TextureImage(EmitContext& ctx, IR::TextureInstInfo info, const IR::Value& ind
         }
         if (ctx.profile.texel_buffer_size_view) {
             const Id view{
-                ctx.TexelBufferView(def.id, ctx.image_buffer_type, ctx.Const(size_view ? 1U : 0U))};
-            return ctx.OpLoad(ctx.image_buffer_type, view);
+                ctx.TexelBufferView(def.id, def.image_type, ctx.Const(size_view ? 1U : 0U))};
+            return ctx.OpLoad(def.image_type, view);
         }
-        return ctx.OpLoad(ctx.image_buffer_type, def.id);
+        return ctx.OpLoad(def.image_type, def.id);
     } else {
         const TextureDefinition& def{ctx.textures.at(info.descriptor_index)};
         if (def.count > 1) {
@@ -501,6 +501,34 @@ Id Emit(MethodPtrType sparse_ptr, MethodPtrType non_sparse_ptr, EmitContext& ctx
     return ctx.OpCompositeExtract(result_type, sample, 1U);
 }
 
+Id TexelType(EmitContext& ctx, const IR::TextureInstInfo& info) {
+    const TextureNumericType type{info.type == TextureType::Buffer
+                                      ? ctx.texture_buffers.at(info.descriptor_index).numeric_type
+                                      : ctx.textures.at(info.descriptor_index).numeric_type};
+    switch (type) {
+    case TextureNumericType::Float:
+        return ctx.F32[4];
+    case TextureNumericType::SignedInt:
+        return ctx.S32[4];
+    case TextureNumericType::UnsignedInt:
+        return ctx.U32[4];
+    }
+    throw InvalidArgument("Invalid texture numeric type {}", static_cast<uint32_t>(type));
+}
+
+/// The program handles every texel as float registers: integer ones keep their bits
+Id TexelToFloat(EmitContext& ctx, Id type, Id texel) {
+    return type.value == ctx.F32[4].value ? texel : ctx.OpBitcast(ctx.F32[4], texel);
+}
+
+template <typename MethodPtrType, typename... Args>
+Id EmitTexel(MethodPtrType sparse_ptr, MethodPtrType non_sparse_ptr, EmitContext& ctx,
+             IR::Inst* inst, const IR::TextureInstInfo& info, Args&&... args) {
+    const Id type{TexelType(ctx, info)};
+    return TexelToFloat(ctx, type, Emit(sparse_ptr, non_sparse_ptr, ctx, inst, type,
+                                        std::forward<Args>(args)...));
+}
+
 /// The color attachment the host reads a pixel local texture from, or 0xF to sample it
 std::optional<Id> AttachmentReadSelector(EmitContext& ctx, IR::TextureInstInfo info) {
     if (info.type == TextureType::Buffer) {
@@ -518,7 +546,7 @@ std::optional<Id> AttachmentReadSelector(EmitContext& ctx, IR::TextureInstInfo i
                                   ctx.Const(4U));
 }
 
-Id Splat(EmitContext& ctx, Id condition, u32 size) {
+Id Splat(EmitContext& ctx, Id condition, uint32_t size) {
     const Id type{ctx.TypeVector(ctx.U1, static_cast<int>(size))};
     return size == 2 ? ctx.OpCompositeConstruct(type, condition, condition)
                      : ctx.OpCompositeConstruct(type, condition, condition, condition, condition);
@@ -531,7 +559,7 @@ Id ReadAttachment(EmitContext& ctx, std::optional<Id> selector, Id texel) {
         return texel;
     }
     const Id coords{ctx.SConst(0, 0)};
-    for (u32 index = 0; index < ctx.input_attachments.size(); ++index) {
+    for (uint32_t index = 0; index < ctx.input_attachments.size(); ++index) {
         if (!Sirit::ValidId(ctx.input_attachments[index])) {
             continue;
         }
@@ -543,13 +571,13 @@ Id ReadAttachment(EmitContext& ctx, std::optional<Id> selector, Id texel) {
     return texel;
 }
 
-Id IsScaled(EmitContext& ctx, const IR::Value& index, Id member_index, u32 base_index) {
+Id IsScaled(EmitContext& ctx, const IR::Value& index, Id member_index, uint32_t base_index) {
     const Id push_constant_u32{ctx.TypePointer(spv::StorageClass::PushConstant, ctx.U32[1])};
     Id bit{};
     if (index.IsImmediate()) {
         // Use BitwiseAnd instead of BitfieldExtract for better codegen on Nvidia.
         // LOP32I.NZ is used to set the predicate rather than BFE+ISETP.
-        const u32 index_value{index.U32() + base_index};
+        const uint32_t index_value{index.U32() + base_index};
         const Id word_index{ctx.Const(index_value / 32)};
         const Id bit_index_mask{ctx.Const(1u << (index_value % 32))};
         const Id pointer{ctx.OpAccessChain(push_constant_u32, ctx.rescaling_push_constants,
@@ -743,10 +771,10 @@ Id EmitImageSampleImplicitLod(EmitContext& ctx, IR::Inst* inst, const IR::Value&
     if (ctx.stage == Stage::Fragment) {
         const ImageOperands operands(ctx, info.has_bias != 0, false, info.has_lod_clamp != 0,
                                      bias_lc, offset);
-        const Id texel{Emit(&EmitContext::OpImageSparseSampleImplicitLod,
-                            &EmitContext::OpImageSampleImplicitLod, ctx, inst, ctx.F32[4],
-                            Texture(ctx, info, index), coords, operands.MaskOptional(),
-                            operands.Span())};
+        const Id texel{EmitTexel(&EmitContext::OpImageSparseSampleImplicitLod,
+                                 &EmitContext::OpImageSampleImplicitLod, ctx, inst, info,
+                                 Texture(ctx, info, index), coords, operands.MaskOptional(),
+                                 operands.Span())};
         return ReadAttachment(ctx, AttachmentReadSelector(ctx, info), texel);
     } else {
         // We can't use implicit lods on non-fragment stages on SPIR-V. Maxwell hardware behaves as
@@ -754,9 +782,9 @@ Id EmitImageSampleImplicitLod(EmitContext& ctx, IR::Inst* inst, const IR::Value&
         // derivatives
         const Id lod{ctx.Const(0.0f)};
         const ImageOperands operands(ctx, false, true, info.has_lod_clamp != 0, lod, offset);
-        return Emit(&EmitContext::OpImageSparseSampleExplicitLod,
-                    &EmitContext::OpImageSampleExplicitLod, ctx, inst, ctx.F32[4],
-                    Texture(ctx, info, index), coords, operands.Mask(), operands.Span());
+        return EmitTexel(&EmitContext::OpImageSparseSampleExplicitLod,
+                         &EmitContext::OpImageSampleExplicitLod, ctx, inst, info,
+                         Texture(ctx, info, index), coords, operands.Mask(), operands.Span());
     }
 }
 
@@ -764,9 +792,9 @@ Id EmitImageSampleExplicitLod(EmitContext& ctx, IR::Inst* inst, const IR::Value&
                               Id lod, const IR::Value& offset) {
     const IR::TextureInstInfo info{inst->Flags<IR::TextureInstInfo>()};
     const ImageOperands operands(ctx, false, true, false, lod, offset);
-    const Id texel{Emit(&EmitContext::OpImageSparseSampleExplicitLod,
-                        &EmitContext::OpImageSampleExplicitLod, ctx, inst, ctx.F32[4],
-                        Texture(ctx, info, index), coords, operands.Mask(), operands.Span())};
+    const Id texel{EmitTexel(&EmitContext::OpImageSparseSampleExplicitLod,
+                             &EmitContext::OpImageSampleExplicitLod, ctx, inst, info,
+                             Texture(ctx, info, index), coords, operands.Mask(), operands.Span())};
     return ReadAttachment(ctx, AttachmentReadSelector(ctx, info), texel);
 }
 
@@ -818,9 +846,9 @@ Id GatherDynamicPtp(EmitContext& ctx, const IR::Value& offset, const IR::Value& 
                     GatherFn&& gather) {
     const std::array packed{ctx.Def(offset), ctx.Def(offset2)};
     std::array<Id, 4> texels;
-    for (u32 tap = 0; tap < 4; ++tap) {
+    for (uint32_t tap = 0; tap < 4; ++tap) {
         const Id vector{packed[tap / 2]};
-        const u32 first{(tap % 2) * 2};
+        const uint32_t first{(tap % 2) * 2};
         const Id x{ctx.OpBitcast(ctx.S32[1], ctx.OpCompositeExtract(ctx.U32[1], vector, first))};
         const Id y{ctx.OpBitcast(ctx.S32[1], ctx.OpCompositeExtract(ctx.U32[1], vector, first + 1))};
         const Id tap_offset{ctx.OpCompositeConstruct(ctx.S32[2], x, y)};
@@ -838,19 +866,21 @@ Id EmitImageGather(EmitContext& ctx, IR::Inst* inst, const IR::Value& index, Id 
     if (IsDynamicPtp(inst, offset, offset2)) {
         const Id texture{Texture(ctx, info, index)};
         const Id component{ctx.Const(info.gather_component)};
+        const Id type{TexelType(ctx, info)};
         return GatherDynamicPtp(ctx, offset, offset2, [&](Id tap_offset) {
-            return Decorate(ctx, inst,
-                            ctx.OpImageGather(ctx.F32[4], texture, coords, component,
-                                              spv::ImageOperandsMask::Offset,
-                                              std::span<const Id>{&tap_offset, 1}));
+            return TexelToFloat(ctx, type,
+                                Decorate(ctx, inst,
+                                         ctx.OpImageGather(type, texture, coords, component,
+                                                           spv::ImageOperandsMask::Offset,
+                                                           std::span<const Id>{&tap_offset, 1})));
         });
     }
     const ImageOperands operands(ctx, offset, offset2);
     const boost::container::static_vector<Id, 5> words{operands.MaskAndOperands()};
-    return Emit(&EmitContext::OpImageSparseGather, &EmitContext::OpImageGather, ctx, inst,
-                ctx.F32[4], Texture(ctx, info, index), coords, ctx.Const(info.gather_component),
-                std::optional<spv::ImageOperandsMask>{},
-                std::span<const Id>{words.data(), words.size()});
+    return EmitTexel(&EmitContext::OpImageSparseGather, &EmitContext::OpImageGather, ctx, inst,
+                     info, Texture(ctx, info, index), coords, ctx.Const(info.gather_component),
+                     std::optional<spv::ImageOperandsMask>{},
+                     std::span<const Id>{words.data(), words.size()});
 }
 
 Id EmitImageGatherDref(EmitContext& ctx, IR::Inst* inst, const IR::Value& index, Id coords,
@@ -898,9 +928,9 @@ Id EmitImageFetch(EmitContext& ctx, IR::Inst* inst, const IR::Value& index, Id c
         coords = ctx.OpSelect(ctx.U32[2], Splat(ctx, reads, 2), ctx.Const(0U, 0U), coords);
     }
     const ImageOperands operands(lod, ms);
-    const Id texel{Emit(&EmitContext::OpImageSparseFetch, &EmitContext::OpImageFetch, ctx, inst,
-                        ctx.F32[4], TextureImage(ctx, info, index), coords,
-                        operands.MaskOptional(), operands.Span())};
+    const Id texel{EmitTexel(&EmitContext::OpImageSparseFetch, &EmitContext::OpImageFetch, ctx, inst,
+                             info, TextureImage(ctx, info, index), coords,
+                             operands.MaskOptional(), operands.Span())};
     return ReadAttachment(ctx, selector, texel);
 }
 
@@ -969,9 +999,9 @@ Id EmitImageGradient(EmitContext& ctx, IR::Inst* inst, const IR::Value& index, I
                                               ctx.Def(offset), {}, lod_clamp)
                               : ImageOperands(ctx, info.has_lod_clamp != 0, derivatives,
                                               info.num_derivatives, offset, lod_clamp);
-    const Id texel{Emit(&EmitContext::OpImageSparseSampleExplicitLod,
-                        &EmitContext::OpImageSampleExplicitLod, ctx, inst, ctx.F32[4],
-                        Texture(ctx, info, index), coords, operands.Mask(), operands.Span())};
+    const Id texel{EmitTexel(&EmitContext::OpImageSparseSampleExplicitLod,
+                             &EmitContext::OpImageSampleExplicitLod, ctx, inst, info,
+                             Texture(ctx, info, index), coords, operands.Mask(), operands.Span())};
     return ReadAttachment(ctx, AttachmentReadSelector(ctx, info), texel);
 }
 
@@ -1018,7 +1048,7 @@ void EmitImageWrite(EmitContext& ctx, IR::Inst* inst, const IR::Value& index, Id
         const Id bit = ctx.OpBitwiseAnd(ctx.U32[1], handle, ctx.Const(31U));
         const Id pointer = ctx.OpAccessChain(ctx.runtime_image_write_mask_element,
                                             ctx.runtime_image_write_mask, ctx.Const(0U), word);
-        ctx.OpAtomicOr(ctx.U32[1], pointer, ctx.Const(static_cast<u32>(spv::Scope::Device)),
+        ctx.OpAtomicOr(ctx.U32[1], pointer, ctx.Const(static_cast<uint32_t>(spv::Scope::Device)),
                        ctx.Const(0U), ctx.OpShiftLeftLogical(ctx.U32[1], ctx.Const(1U), bit));
     }
 }

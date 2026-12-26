@@ -41,23 +41,23 @@ public:
         R_SUCCEED();
     }
 
-    s64 GetTestOffset() const {
+    int64_t GetTestOffset() const {
         return GetTestOffsetImpl();
     }
 
-    void SetTestOffset(s64 offset) {
+    void SetTestOffset(int64_t offset) {
         SetTestOffsetImpl(offset);
     }
 
-    s64 GetInternalOffset() const {
+    int64_t GetInternalOffset() const {
         return GetInternalOffsetImpl();
     }
 
-    s64 GetRawTime() {
+    int64_t GetRawTime() {
         return GetCurrentRawTimePointImpl() + GetTestOffsetImpl() + GetInternalOffsetImpl();
     }
 
-    Result GetRtcValue(s64& out_value) {
+    Result GetRtcValue(int64_t& out_value) {
         R_RETURN(GetRtcValueImpl(out_value));
     }
 
@@ -67,12 +67,12 @@ public:
 
 private:
     virtual Result GetCurrentTimePointImpl(SteadyClockTimePoint& out_time_point) = 0;
-    virtual s64 GetCurrentRawTimePointImpl() = 0;
-    virtual s64 GetTestOffsetImpl() const = 0;
-    virtual void SetTestOffsetImpl(s64 offset) = 0;
-    virtual s64 GetInternalOffsetImpl() const = 0;
-    virtual void SetInternalOffsetImpl(s64 offset) = 0;
-    virtual Result GetRtcValueImpl(s64& out_value) = 0;
+    virtual int64_t GetCurrentRawTimePointImpl() = 0;
+    virtual int64_t GetTestOffsetImpl() const = 0;
+    virtual void SetTestOffsetImpl(int64_t offset) = 0;
+    virtual int64_t GetInternalOffsetImpl() const = 0;
+    virtual void SetInternalOffsetImpl(int64_t offset) = 0;
+    virtual Result GetRtcValueImpl(int64_t& out_value) = 0;
     virtual Result GetSetupResultValueImpl() = 0;
 
     bool m_initialized{};

@@ -8,7 +8,7 @@
 #include <deque>
 #include <utility>
 
-#include "yuzu_common/common_types.h"
+#include <cstdint>
 
 namespace VideoCommon {
 

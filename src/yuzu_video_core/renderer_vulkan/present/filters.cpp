@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: Copyright 2024 yuzu Emulator Project
 // SPDX-License-Identifier: GPL-2.0-or-later
 
-#include "yuzu_common/common_types.h"
+#include <cstdint>
 #include "nxemu-module-spec/video.h"
 #include "yuzu_video_core/host_shaders/present_catmull_rom_frag_spv.h"
 #include "yuzu_video_core/host_shaders/vulkan_present_cas_frag_spv.h"

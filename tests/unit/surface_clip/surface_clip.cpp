@@ -8,7 +8,7 @@ int main() {
     const auto check = [&](bool ok, const char* label) {
         if (!ok) { ++failures; std::fprintf(stderr, "FAIL: %s\n", label); }
     };
-    for (u32 factor : {1U, 2U, 3U}) {
+    for (uint32_t factor : {1U, 2U, 3U}) {
         for (bool lower : {false, true}) {
             auto v = Vulkan::SurfaceClipViewport(8, 12, 128, 192, lower, float(factor));
             auto s = Vulkan::SurfaceClipScissor(8, 12, 128, 192, factor, 0);
@@ -16,8 +16,8 @@ int main() {
             const float top = lower ? v.y + v.height : v.y;
             const float bottom = lower ? v.y : v.y + v.height;
             check(top == 12 * factor && bottom == 204 * factor, "scaled viewport Y bounds and origin");
-            check(s.offset.x == s32(v.x) && s.offset.y == s32(top) &&
-                  s.extent.width == u32(v.width) && s.extent.height == u32(bottom - top),
+            check(s.offset.x == int32_t(v.x) && s.offset.y == int32_t(top) &&
+                  s.extent.width == uint32_t(v.width) && s.extent.height == uint32_t(bottom - top),
                   "scissor covers the complete scaled portrait target");
             // PositionPass maps a logical pixel to NDC; host viewport must map it
             // back to its scaled target pixel, for both origins and every scale.
@@ -33,13 +33,13 @@ int main() {
           s.extent.width == 64 && s.extent.height == 96, "downscale stays consistent");
     // Fractional scales: the scissor must contain the exact scaled rectangle and stay
     // within one pixel of it. 1.5x is 3 >> 1, 0.75x is 3 >> 2 and 0.5x is 1 >> 1.
-    struct Scale { u32 up; u32 shift; };
+    struct Scale { uint32_t up; uint32_t shift; };
     for (const Scale scale : {Scale{3, 1}, Scale{3, 2}, Scale{1, 1}}) {
         const float factor = float(scale.up) / float(1U << scale.shift);
-        for (u32 x : {0U, 1U, 3U, 7U}) {
-            for (u32 width : {1U, 3U, 5U, 129U}) {
-                const u32 y = x + 1;
-                const u32 height = width + 2;
+        for (uint32_t x : {0U, 1U, 3U, 7U}) {
+            for (uint32_t width : {1U, 3U, 5U, 129U}) {
+                const uint32_t y = x + 1;
+                const uint32_t height = width + 2;
                 s = Vulkan::SurfaceClipScissor(x, y, width, height, scale.up, scale.shift);
                 const float left = float(x) * factor;
                 const float right = float(x + width) * factor;
@@ -66,8 +66,8 @@ int main() {
 
     // Lower-left origin: a viewport and the scissor around it must land on the same host rows,
     // and each host row r must be guest window row clip_height - r, the value FragCoord.y gets.
-    struct LowerLeftCase { float translate_y; float scale_y; s32 min_y; s32 max_y; };
-    constexpr s32 clip_height = 720;
+    struct LowerLeftCase { float translate_y; float scale_y; int32_t min_y; int32_t max_y; };
+    constexpr int32_t clip_height = 720;
     for (const LowerLeftCase c : {LowerLeftCase{100.f, 100.f, 0, 200},     // bottom band
                                   LowerLeftCase{500.f, 120.f, 380, 620},   // off-center band
                                   LowerLeftCase{360.f, 360.f, 0, 720},     // full surface
@@ -80,8 +80,8 @@ int main() {
             check(float(clip_height) - host_row(ndc) == c.translate_y + c.scale_y * ndc,
                   "lower-left viewport row mirrors the guest window row");
         }
-        s32 min_y = c.min_y;
-        s32 max_y = c.max_y;
+        int32_t min_y = c.min_y;
+        int32_t max_y = c.max_y;
         Vulkan::FlipLowerLeftScissorY(min_y, max_y, clip_height);
         const float top = std::min(host_row(-1.f), host_row(1.f));
         const float bottom = std::max(host_row(-1.f), host_row(1.f));

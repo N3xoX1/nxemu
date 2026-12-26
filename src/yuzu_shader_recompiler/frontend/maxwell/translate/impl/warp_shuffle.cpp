@@ -2,12 +2,12 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 
 #include "common/bit_field.h"
-#include "yuzu_common/common_types.h"
+#include <cstdint>
 #include "yuzu_shader_recompiler/frontend/maxwell/translate/impl/impl.h"
 
 namespace Shader::Maxwell {
 namespace {
-enum class ShuffleMode : u64 {
+enum class ShuffleMode : uint64_t {
     IDX,
     UP,
     DOWN,
@@ -33,9 +33,9 @@ enum class ShuffleMode : u64 {
     }
 }
 
-void Shuffle(TranslatorVisitor& v, u64 insn, const IR::U32& index, const IR::U32& mask) {
+void Shuffle(TranslatorVisitor& v, uint64_t insn, const IR::U32& index, const IR::U32& mask) {
     union {
-        u64 insn;
+        uint64_t insn;
         BitField<0, 8, IR::Reg> dest_reg;
         BitField<8, 8, IR::Reg> src_reg;
         BitField<30, 2, ShuffleMode> mode;
@@ -48,17 +48,17 @@ void Shuffle(TranslatorVisitor& v, u64 insn, const IR::U32& index, const IR::U32
 }
 } // Anonymous namespace
 
-void TranslatorVisitor::SHFL(u64 insn) {
+void TranslatorVisitor::SHFL(uint64_t insn) {
     union {
-        u64 insn;
-        BitField<20, 5, u64> src_a_imm;
-        BitField<28, 1, u64> src_a_flag;
-        BitField<29, 1, u64> src_b_flag;
-        BitField<34, 13, u64> src_b_imm;
+        uint64_t insn;
+        BitField<20, 5, uint64_t> src_a_imm;
+        BitField<28, 1, uint64_t> src_a_flag;
+        BitField<29, 1, uint64_t> src_b_flag;
+        BitField<34, 13, uint64_t> src_b_imm;
     } const flags{insn};
-    const IR::U32 src_a{flags.src_a_flag != 0 ? ir.Imm32(static_cast<u32>(flags.src_a_imm))
+    const IR::U32 src_a{flags.src_a_flag != 0 ? ir.Imm32(static_cast<uint32_t>(flags.src_a_imm))
                                               : GetReg20(insn)};
-    const IR::U32 src_b{flags.src_b_flag != 0 ? ir.Imm32(static_cast<u32>(flags.src_b_imm))
+    const IR::U32 src_b{flags.src_b_flag != 0 ? ir.Imm32(static_cast<uint32_t>(flags.src_b_imm))
                                               : GetReg39(insn)};
     Shuffle(*this, insn, src_a, src_b);
 }

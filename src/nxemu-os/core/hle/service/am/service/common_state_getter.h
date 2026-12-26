@@ -37,11 +37,11 @@ private:
         Out<SharedPointer<ILockAccessor>> out_lock_accessor);
     Result SetHandlingHomeButtonShortPressedEnabled(bool enabled);
     Result GetReaderLockAccessorEx(Out<SharedPointer<ILockAccessor>> out_lock_accessor,
-                                   u32 button_type);
+                                   uint32_t button_type);
     Result GetWriterLockAccessorEx(Out<SharedPointer<ILockAccessor>> out_lock_accessor,
-                                   u32 button_type);
+                                   uint32_t button_type);
     Result GetDefaultDisplayResolutionChangeEvent(OutCopyHandle<Kernel::KReadableEvent> out_event);
-    Result GetHdcpAuthenticationState(Out<s32> out_state);
+    Result GetHdcpAuthenticationState(Out<int32_t> out_state);
     Result GetHdcpAuthenticationStateChangeEvent(OutCopyHandle<Kernel::KReadableEvent> out_event);
     Result GetOperationMode(Out<OperationMode> out_operation_mode);
     Result GetPerformanceMode(Out<APM::PerformanceMode> out_performance_mode);
@@ -53,16 +53,16 @@ private:
     Result EndVrModeEx();
     Result IsInControllerFirmwareUpdateSection(
         Out<bool> out_is_in_controller_firmware_update_section);
-    Result GetDefaultDisplayResolution(Out<s32> out_width, Out<s32> out_height);
-    Result GetBuiltInDisplayType(Out<s32> out_display_type);
+    Result GetDefaultDisplayResolution(Out<int32_t> out_width, Out<int32_t> out_height);
+    Result GetBuiltInDisplayType(Out<int32_t> out_display_type);
     Result PerformSystemButtonPressingIfInFocus(SystemButtonType type);
-    Result GetOperationModeSystemInfo(Out<u32> out_operation_mode_system_info);
-    Result GetAppletLaunchedHistory(Out<s32> out_count,
+    Result GetOperationModeSystemInfo(Out<uint32_t> out_operation_mode_system_info);
+    Result GetAppletLaunchedHistory(Out<int32_t> out_count,
                                     OutArray<AppletId, BufferAttr_HipcMapAlias> out_applet_ids);
     Result GetSettingsPlatformRegion(Out<Set::PlatformRegion> out_settings_platform_region);
     Result SetRequestExitToLibraryAppletAtExecuteNextProgramEnabled();
-    Result Unknown610(u64 unk);
-    Result Unknown611(u8 unk);
+    Result Unknown610(uint64_t unk);
+    Result Unknown611(uint8_t unk);
 
     void SetCpuBoostMode(HLERequestContext& ctx);
 

@@ -18,7 +18,8 @@
 #include <boost/container/small_vector.hpp>
 #include <queue>
 
-#include "yuzu_common/common_types.h"
+#include "yuzu_video_core/address_types.h"
+#include <cstdint>
 #include "yuzu_video_core/texture_cache/hash.h"
 #include "common/literals.h"
 #include "yuzu_video_core/lru_cache.h"
@@ -67,7 +68,7 @@ using VideoCore::Surface::PixelFormat;
 using namespace Common::Literals;
 
 struct ImageViewInOut {
-    u32 index{};
+    uint32_t index{};
     bool blacklist{};
     /// Entry of a table indexed by the shader, which may never sample it
     bool is_table{};
@@ -81,7 +82,7 @@ struct ImageViewInOut {
 
 struct RuntimeTextureTable {
     struct Entry {
-        u32 index;
+        uint32_t index;
         ImageViewId view;
 
         bool operator==(const Entry&) const = default;
@@ -89,20 +90,20 @@ struct RuntimeTextureTable {
     // Empty and invalid TIC entries are represented by the null view at the backend.
     std::vector<Entry> images;
     std::vector<SamplerId> samplers;
-    u64 version{};
+    uint64_t version{};
 };
 
 struct AsyncDecodeContext {
     ImageId image_id{};
-    Common::ScratchBuffer<u8> decoded_data;
+    Common::ScratchBuffer<uint8_t> decoded_data;
     boost::container::small_vector<BufferImageCopy, 16> copies;
     /// The image was deleted and its slot may be reused.
     std::atomic_bool cancelled{false};
     std::atomic_bool complete{false};
 };
 
-using TextureCacheGPUMap = std::unordered_map<u64, std::vector<ImageId>, Common::IdentityHash<u64>>;
-using TextureCacheCPUMap = std::unordered_map<u64, std::vector<ImageMapId>, Common::IdentityHash<u64>>;
+using TextureCacheGPUMap = std::unordered_map<uint64_t, std::vector<ImageId>, Common::IdentityHash<uint64_t>>;
+using TextureCacheCPUMap = std::unordered_map<uint64_t, std::vector<ImageMapId>, Common::IdentityHash<uint64_t>>;
 using SparseViews = std::unordered_map<ImageId, boost::container::small_vector<ImageViewId, 16>>;
 
 class TextureCacheChannelInfo : public ChannelInfo {
@@ -133,7 +134,7 @@ public:
 template <class P>
 class TextureCache : public VideoCommon::ChannelSetupCaches<TextureCacheChannelInfo> {
     /// Address shift for caching images into a hash table
-    static constexpr u64 YUZU_PAGEBITS = 20;
+    static constexpr uint64_t YUZU_PAGEBITS = 20;
 
     static constexpr bool ENABLE_VALIDATION = P::ENABLE_VALIDATION;
     static constexpr bool HAS_DEVICE_MEMORY_INFO = P::HAS_DEVICE_MEMORY_INFO;
@@ -141,15 +142,15 @@ class TextureCache : public VideoCommon::ChannelSetupCaches<TextureCacheChannelI
 
     static constexpr size_t UNSET_CHANNEL{std::numeric_limits<size_t>::max()};
 
-    static constexpr s64 TARGET_THRESHOLD = 4_GiB;
-    static constexpr s64 DEFAULT_EXPECTED_MEMORY = 1_GiB + 125_MiB;
-    static constexpr s64 DEFAULT_CRITICAL_MEMORY = 1_GiB + 625_MiB;
+    static constexpr int64_t TARGET_THRESHOLD = 4_GiB;
+    static constexpr int64_t DEFAULT_EXPECTED_MEMORY = 1_GiB + 125_MiB;
+    static constexpr int64_t DEFAULT_CRITICAL_MEMORY = 1_GiB + 625_MiB;
     static constexpr size_t GC_EMERGENCY_COUNTS = 2;
-    static constexpr u64 COSTLY_KEEP_TICKS = 300;
+    static constexpr uint64_t COSTLY_KEEP_TICKS = 300;
 
     using Runtime = typename P::Runtime;
     static constexpr bool SUPPORTS_ASYNC_GC =
-        IMPLEMENTS_ASYNC_DOWNLOADS && requires(Runtime& backend, u64 tick) {
+        IMPLEMENTS_ASYNC_DOWNLOADS && requires(Runtime& backend, uint64_t tick) {
             backend.GetReadbackTick();
             backend.IsReadbackReady(tick);
             backend.WaitReadback(tick);
@@ -214,7 +215,7 @@ public:
     [[nodiscard]] ImageView& GetImageView(ImageViewId id) noexcept;
 
     /// Get the imageview from the graphics descriptor table in the specified index
-    [[nodiscard]] ImageView& GetImageView(u32 index) noexcept;
+    [[nodiscard]] ImageView& GetImageView(uint32_t index) noexcept;
 
     /// Mark an image as modified from the GPU
     void MarkModification(ImageId id);
@@ -224,34 +225,34 @@ public:
     void FillGraphicsImageViews(std::span<ImageViewInOut> views);
 
     /// Refresh the shader-indexed TIC/TSC prefixes and prepare the live image views.
-    const RuntimeTextureTable& PrepareGraphicsTextureTable(u32 images, u32 samplers,
+    const RuntimeTextureTable& PrepareGraphicsTextureTable(uint32_t images, uint32_t samplers,
                                                            bool render_targets_changed = false);
 
     /// Same for the compute TIC/TSC tables. Views are prepared on every call.
     const RuntimeTextureTable& PrepareComputeTextureTable(
-        const VideoCommon::IR::ComputeCommand& command, u32 images, u32 samplers);
+        const VideoCommon::IR::ComputeCommand& command, uint32_t images, uint32_t samplers);
 
-    [[nodiscard]] u64 ImageViewEpoch() const noexcept {
+    [[nodiscard]] uint64_t ImageViewEpoch() const noexcept {
         return image_view_epoch;
     }
 
-    [[nodiscard]] u64 RuntimeTableEpoch() const noexcept {
+    [[nodiscard]] uint64_t RuntimeTableEpoch() const noexcept {
         return runtime_table_epoch;
     }
 
-    [[nodiscard]] u64 FrameTick() const noexcept {
+    [[nodiscard]] uint64_t FrameTick() const noexcept {
         return frame_tick;
     }
 
-    [[nodiscard]] u64 CpuModifiedEpoch() const noexcept {
+    [[nodiscard]] uint64_t CpuModifiedEpoch() const noexcept {
         return cpu_modified_epoch;
     }
 
-    [[nodiscard]] u64 ImageStructureEpoch() const noexcept {
+    [[nodiscard]] uint64_t ImageStructureEpoch() const noexcept {
         return image_structure_epoch;
     }
 
-    [[nodiscard]] u64 AliasDirtyEpoch() const noexcept {
+    [[nodiscard]] uint64_t AliasDirtyEpoch() const noexcept {
         return alias_dirty_epoch;
     }
 
@@ -290,8 +291,8 @@ public:
     struct GraphicsTables {
         GPUVAddr images;
         GPUVAddr samplers;
-        u32 last_image;
-        u32 last_sampler;
+        uint32_t last_image;
+        uint32_t last_sampler;
     };
     [[nodiscard]] GraphicsTables CurrentGraphicsTables() const;
 
@@ -331,7 +332,7 @@ public:
 
     template <typename OutVec>
     void CollectBoundRenderTargetViews(std::span<const ImageViewInOut> views,
-                                       OutVec& out_rt_views, u32& out_max_tic) const {
+                                       OutVec& out_rt_views, uint32_t& out_max_tic) const {
         out_rt_views.clear();
         boost::container::small_vector<ImageId, 16> rt_images;
         const auto add_rt_and_aliases = [&](ImageViewId target_id) {
@@ -352,7 +353,7 @@ public:
             add_rt_and_aliases(ct_id);
         }
         add_rt_and_aliases(render_targets.depth_buffer_id);
-        u32 max_tic = 0;
+        uint32_t max_tic = 0;
         if (rt_images.empty()) {
             for (const ImageViewInOut& v : views) {
                 max_tic = std::max(max_tic, v.index);
@@ -389,13 +390,13 @@ public:
     void FillComputeImageViews(std::span<ImageViewInOut> views);
 
     // Filter a direct TIC entry before creating/uploading an unrelated image.
-    bool IsCompute3DImage(u32 index, bool is_integer, bool is_signed);
+    bool IsCompute3DImage(uint32_t index, bool is_integer, bool is_signed);
 
     /// Handle feedback loops during draws.
     void CheckFeedbackLoop(std::span<const ImageViewInOut> views);
 
     /// Marks the render targets a draw writes, for the feedback loop checks of later draws.
-    void MarkRenderTargetsWritten(u32 color_mask, bool depth);
+    void MarkRenderTargetsWritten(uint32_t color_mask, bool depth);
 
     /// For a draw that keeps its render targets prepared and skips UpdateRenderTargets: marks
     /// them as UpdateRenderTargets does targets that did not change. They are GPU-modified again
@@ -417,27 +418,27 @@ public:
     /// Marks the color render target at `index` as cleared in the command buffer being recorded
     void MarkColorTargetCleared(size_t index);
 
-    void RecordClearAccesses(u64 tick, const VideoCommon::IR::ClearCommand& clear);
-    void RecordImageTransferAccesses(u64 tick, ImageId image_id, const Image& image,
+    void RecordClearAccesses(uint64_t tick, const VideoCommon::IR::ClearCommand& clear);
+    void RecordImageTransferAccesses(uint64_t tick, ImageId image_id, const Image& image,
                                      const SubresourceLayers& subresource, GPUVAddr buffer,
-                                     u64 size, bool upload);
-    void RecordGraphicsImageAccesses(std::span<const ImageViewInOut> views, u32 color_write_mask,
+                                     uint64_t size, bool upload);
+    void RecordGraphicsImageAccesses(std::span<const ImageViewInOut> views, uint32_t color_write_mask,
                                      bool depth_read, bool depth_write, bool has_runtime_table);
     void RecordComputeImageAccesses(std::span<const ImageViewInOut> views, bool has_runtime_table);
-    void RecordDrawTextureAccesses(u64 tick, const ImageView& src_view);
-    void RecordPresentAccess(u64 tick, const ImageView& view);
+    void RecordDrawTextureAccesses(uint64_t tick, const ImageView& src_view);
+    void RecordPresentAccess(uint64_t tick, const ImageView& view);
 
     /// Get the sampler from the graphics descriptor table in the specified index
-    Sampler* GetGraphicsSampler(u32 index);
+    Sampler* GetGraphicsSampler(uint32_t index);
 
     /// Get the sampler from the compute descriptor table in the specified index
-    Sampler* GetComputeSampler(u32 index);
+    Sampler* GetComputeSampler(uint32_t index);
 
     /// Get the sampler id from the graphics descriptor table in the specified index
-    SamplerId GetGraphicsSamplerId(u32 index);
+    SamplerId GetGraphicsSamplerId(uint32_t index);
 
     /// Get the sampler id from the compute descriptor table in the specified index
-    SamplerId GetComputeSamplerId(u32 index);
+    SamplerId GetComputeSamplerId(uint32_t index);
 
     /// Return a constant reference to the given sampler id
     [[nodiscard]] const Sampler& GetSampler(SamplerId id) const noexcept;
@@ -473,7 +474,7 @@ public:
 
     /// Raised when a texture handle may resolve to another view or sampler: descriptor tables
     /// moved or written, images created, deleted or rescaled, mappings changed
-    [[nodiscard]] u64 ViewBindingSignal() const noexcept {
+    [[nodiscard]] uint64_t ViewBindingSignal() const noexcept {
         return view_binding_signal.Value();
     }
 
@@ -485,7 +486,7 @@ public:
 
     /// Raised when the images behind the same views must be prepared again before they are
     /// sampled: written by the CPU, through a buffer or an alias, or at a new frame
-    [[nodiscard]] bool ViewContentSignalMatches(u64 seen) const noexcept {
+    [[nodiscard]] bool ViewContentSignalMatches(uint64_t seen) const noexcept {
         return view_content_signal.Value() == seen;
     }
 
@@ -510,7 +511,7 @@ public:
 
     /// Changes each time the render targets are looked up again from the guest registers, by a
     /// draw or by a clear
-    [[nodiscard]] u64 RenderTargetsGeneration() const noexcept {
+    [[nodiscard]] uint64_t RenderTargetsGeneration() const noexcept {
         return render_targets_generation;
     }
 
@@ -536,7 +537,7 @@ public:
         return clean_rt(render_targets.depth_buffer_id);
     }
 
-    [[nodiscard]] u64 ViewContentSignal() const noexcept {
+    [[nodiscard]] uint64_t ViewContentSignal() const noexcept {
         return view_content_signal.Value();
     }
 
@@ -554,7 +555,7 @@ public:
     void NotifyUnsafeWrite(GPUVAddr gpu_addr, size_t size, ImageId exclude_id, bool dense_write);
 
     /// Counts the images brought up to date from newer aliases.
-    [[nodiscard]] u64 AliasSyncCount() const noexcept {
+    [[nodiscard]] uint64_t AliasSyncCount() const noexcept {
         return alias_sync_count;
     }
     /// Refresh the state for compute image view and sampler descriptors
@@ -593,7 +594,7 @@ public:
     Framebuffer* GetFramebuffer();
 
     /// Isolate one attachment/layer for helper draws. NUM_RT selects depth/stencil.
-    Framebuffer* GetClearFramebuffer(size_t color_attachment, u32 layer);
+    Framebuffer* GetClearFramebuffer(size_t color_attachment, uint32_t layer);
 
     /// Mark images in a range as modified from the CPU
     /// The GPU thread sets keep_tracked for its own writes: they cause no page fault, so the images
@@ -603,12 +604,12 @@ public:
 
     template <typename BufferHandle>
     void UpdateImagesFromBuffer(DAddr cpu_addr, size_t size, BufferHandle buffer,
-                                u64 buffer_offset);
+                                uint64_t buffer_offset);
 
     /// Download contents of host images to guest memory in a region
     void DownloadMemory(DAddr cpu_addr, size_t size, bool native_read = false);
 
-    std::optional<RasterizerDownloadArea> GetFlushArea(DAddr cpu_addr, u64 size);
+    std::optional<RasterizerDownloadArea> GetFlushArea(DAddr cpu_addr, uint64_t size);
 
     /// Remove images in a region
     void UnmapMemory(DAddr cpu_addr, size_t size);
@@ -703,7 +704,7 @@ public:
     }
 
     /// Lock-free: changes when a dispatch writes an image page no dispatch wrote before
-    [[nodiscard]] u64 ComputeWriteEpoch() const noexcept {
+    [[nodiscard]] uint64_t ComputeWriteEpoch() const noexcept {
         return coherence_manager ? coherence_manager->ComputeWriteEpoch() : 0;
     }
 
@@ -729,7 +730,7 @@ public:
 
     /// Prepare an image to be used
     void PrepareImage(ImageId image_id, bool is_modification, bool invalidate,
-                      const SubresourceRange* write = nullptr, u32 width = 0);
+                      const SubresourceRange* write = nullptr, uint32_t width = 0);
 
     Common::RecursiveMutex mutex;
     /// Set when a render target with PreemtiveDownload is unbound so the rasterizer
@@ -742,9 +743,9 @@ private:
     /// Iterate over all page indices in a range
     template <typename Func>
     static void ForEachCPUPage(DAddr addr, size_t size, Func&& func) {
-        static constexpr bool RETURNS_BOOL = std::is_same_v<std::invoke_result<Func, u64>, bool>;
-        const u64 page_end = (addr + size - 1) >> YUZU_PAGEBITS;
-        for (u64 page = addr >> YUZU_PAGEBITS; page <= page_end; ++page) {
+        static constexpr bool RETURNS_BOOL = std::is_same_v<std::invoke_result<Func, uint64_t>, bool>;
+        const uint64_t page_end = (addr + size - 1) >> YUZU_PAGEBITS;
+        for (uint64_t page = addr >> YUZU_PAGEBITS; page <= page_end; ++page) {
             if constexpr (RETURNS_BOOL) {
                 if (func(page)) {
                     break;
@@ -757,9 +758,9 @@ private:
 
     template <typename Func>
     static void ForEachGPUPage(GPUVAddr addr, size_t size, Func&& func) {
-        static constexpr bool RETURNS_BOOL = std::is_same_v<std::invoke_result<Func, u64>, bool>;
-        const u64 page_end = (addr + size - 1) >> YUZU_PAGEBITS;
-        for (u64 page = addr >> YUZU_PAGEBITS; page <= page_end; ++page) {
+        static constexpr bool RETURNS_BOOL = std::is_same_v<std::invoke_result<Func, uint64_t>, bool>;
+        const uint64_t page_end = (addr + size - 1) >> YUZU_PAGEBITS;
+        for (uint64_t page = addr >> YUZU_PAGEBITS; page <= page_end; ++page) {
             if constexpr (RETURNS_BOOL) {
                 if (func(page)) {
                     break;
@@ -787,7 +788,7 @@ private:
 
     /// Find or create an image view in the guest descriptor table
     ImageViewId VisitImageView(DescriptorTable<TICEntry>& table,
-                               std::span<ImageViewId> cached_image_view_ids, u32 index,
+                               std::span<ImageViewId> cached_image_view_ids, uint32_t index,
                                const TICEntry* snapshot = nullptr, bool revalidate_null = false);
 
     ImageViewId PrepareVisitedImageView(ImageViewId image_view_id);
@@ -797,6 +798,18 @@ private:
 
     /// Refresh the contents (pixel data) of an image
     void RefreshContents(Image& image, ImageId image_id);
+
+    /// Uploads only what the dirty spans cover, and what was written back to guest memory since
+    /// they were started. Returns false when the image needs a full upload.
+    bool UploadPartialImageContents(Image& image, DirtySpanTracker dirty_spans,
+                                    uint64_t readback_serial);
+
+    /// The image is up to date with guest memory, or replaces it
+    void ClearDirtySpans(ImageBase& image);
+
+    /// Writes the downloaded contents of an image to guest memory
+    void WriteBackImage(Tegra::MemoryManager& image_memory, const ImageBase& image,
+                        std::span<const BufferImageCopy> copies, std::span<const uint8_t> memory);
 
     /// Uploads a large 2D image in 32 MiB chunks instead of one staging buffer of its size.
     bool UploadInChunks(Image& image);
@@ -904,10 +917,10 @@ private:
     [[nodiscard]] bool HasAliasReaders(const ImageBase& image) const;
     void InvalidateAliasPublications(ImageBase& image);
     /// Mark an image as modified from the GPU
-    void SetImageModificationTick(ImageBase& image, u64 tick, bool is_bound_rt = false,
-                                  const SubresourceRange* write = nullptr, u32 width = 0);
+    void SetImageModificationTick(ImageBase& image, uint64_t tick, bool is_bound_rt = false,
+                                  const SubresourceRange* write = nullptr, uint32_t width = 0);
     void MarkModification(ImageBase& image, ImageId image_id, const SubresourceRange* write = nullptr,
-                          u32 width = 0);
+                          uint32_t width = 0);
     /// Queue a preemptive readback once per batch for CPU-observed images.
     void QueuePreemptiveDownload(ImageBase& image, ImageId image_id);
     void MarkUnpublishedRead(ImageBase& image);
@@ -917,7 +930,7 @@ private:
 
     /// Synchronize image aliases, copying data if needed
     void SynchronizeAliases(ImageId image_id);
-    u64 alias_sync_count = 0;
+    uint64_t alias_sync_count = 0;
 
     /// Syncs, now, the aliases of the bound targets that draws sampled after them.
     void SyncEagerAliases();
@@ -949,16 +962,16 @@ private:
     [[nodiscard]] bool IsFullClear(ImageViewId id, bool is_color, size_t index,
                                    const VideoCommon::IR::ClearCommand* clear);
 
-    [[nodiscard]] std::pair<u32, u32> PrepareDmaImage(ImageId dst_id, GPUVAddr base_addr,
+    [[nodiscard]] std::pair<uint32_t, uint32_t> PrepareDmaImage(ImageId dst_id, GPUVAddr base_addr,
                                                       bool mark_as_modified);
 
     bool ImageCanRescale(ImageBase& image);
     void InvalidateScale(Image& image);
     bool ScaleUp(Image& image);
     bool ScaleDown(Image& image);
-    void KeepNativeIfLevelIsMissing(ImageId image_id, s32 level);
+    void KeepNativeIfLevelIsMissing(ImageId image_id, int32_t level);
     void ResyncMissingLevels(const Image& image);
-    u64 GetScaledImageSizeBytes(const ImageBase& image);
+    uint64_t GetScaledImageSizeBytes(const ImageBase& image);
 
     /// Images under one unsafe write
     struct UnsafeWriteImages {
@@ -1000,9 +1013,9 @@ private:
     RenderTargets render_targets;
 
     /// Targets already marked written at last_rt_written_tick for last_rt_written_framebuffer.
-    u64 last_rt_written_tick{};
+    uint64_t last_rt_written_tick{};
     FramebufferId last_rt_written_framebuffer{};
-    u32 last_rt_written_color_mask{};
+    uint32_t last_rt_written_color_mask{};
     bool last_rt_written_depth{};
     AttachmentDependencies<ImageViewId, NUM_RT + 1> attachment_dependencies;
 
@@ -1020,7 +1033,7 @@ private:
         };
     }
 
-    [[nodiscard]] u64 RenderTargetMarkReadbackTick() noexcept
+    [[nodiscard]] uint64_t RenderTargetMarkReadbackTick() noexcept
     {
         if constexpr (requires { runtime.ReadbackTickSource(); })
         {
@@ -1055,18 +1068,18 @@ private:
     bool is_rescaling = false;
 
     /// Pass in which each descriptor index was last visited by FillImageViews, and its view
-    std::vector<u32> visited_pass;
+    std::vector<uint32_t> visited_pass;
     std::vector<ImageViewId> visited_view_ids;
-    u32 current_visit_pass = 0;
-    u64 total_used_memory = 0;
-    u64 dimensions_memory = 0;
-    u64 minimum_memory;
-    u64 expected_memory;
-    u64 critical_memory;
-    u64 emergency_memory;
+    uint32_t current_visit_pass = 0;
+    uint64_t total_used_memory = 0;
+    uint64_t dimensions_memory = 0;
+    uint64_t minimum_memory;
+    uint64_t expected_memory;
+    uint64_t critical_memory;
+    uint64_t emergency_memory;
 
     bool PublishObservedReadback(const ImageBase& image, std::span<const BufferImageCopy> copies,
-                                 std::span<const u8> memory, u64 observation_serial,
+                                 std::span<const uint8_t> memory, uint64_t observation_serial,
                                  Tegra::MemoryManager* publication_memory = nullptr);
     void MarkReadbackSynchronized(Image& image);
     ReadbackPageTracker readback_pages;
@@ -1077,7 +1090,7 @@ private:
     struct PendingDownload {
         size_t async_buffer_id;
         Common::SlotId object_id;
-        u64 observation_serial{};
+        uint64_t observation_serial{};
         bool observed_partial{};
         size_t observed_address_space{};
         // Staging bytes reserved at commit; the image slot may be reused before the pop.
@@ -1085,8 +1098,8 @@ private:
         // The image was deleted after its copy was recorded; skip publication.
         bool discarded{};
         // Modification and GPU write ticks of the contents the copy records.
-        u64 modification_tick{};
-        u64 gpu_write_tick{};
+        uint64_t modification_tick{};
+        uint64_t gpu_write_tick{};
     };
     /// Whether a CPU read of these downloads before their publication waits for it
     bool DownloadsProtected(std::span<const PendingDownload> downloads);
@@ -1098,7 +1111,7 @@ private:
     // GPU wrote after it: an older alias must not overwrite them.
     class NewerOverlapGuard {
     public:
-        NewerOverlapGuard(TextureCache& cache, ImageId id, const ImageBase& image, u64 write_tick);
+        NewerOverlapGuard(TextureCache& cache, ImageId id, const ImageBase& image, uint64_t write_tick);
         ~NewerOverlapGuard();
 
         /// Newer GPU writes cover the whole image: publishing it would change no byte
@@ -1109,7 +1122,7 @@ private:
     private:
         TextureCache& cache;
         bool covered{};
-        boost::container::small_vector<std::pair<DAddr, std::vector<u8>>, 2> saved;
+        boost::container::small_vector<std::pair<DAddr, std::vector<uint8_t>>, 2> saved;
     };
 
     Common::SlotVector<Image> slot_images;
@@ -1125,14 +1138,14 @@ private:
     std::deque<std::vector<PendingDownload>> committed_downloads;
     // Per committed download list: the pages kept unreadable (or tracked for store ordering)
     // until publication, or whether the CPU may read them before it
-    std::deque<boost::container::small_vector<std::pair<DAddr, u64>, 4>> pending_protected_ranges;
+    std::deque<boost::container::small_vector<std::pair<DAddr, uint64_t>, 4>> pending_protected_ranges;
     // Coalesced 4 KiB page runs whose read_cached_counts were incremented on commit.
-    std::deque<boost::container::small_vector<std::pair<DAddr, u64>, 4>> pending_read_cached_ranges;
-    std::atomic<u32> full_read_cached_batches{0};
+    std::deque<boost::container::small_vector<std::pair<DAddr, uint64_t>, 4>> pending_read_cached_ranges;
+    std::atomic<uint32_t> full_read_cached_batches{0};
     std::deque<bool> pending_unprotected_downloads;
     size_t unprotected_downloads = 0;
     /// Committed downloads above this size keep the fence waiting, as the buffer cache does
-    static constexpr u64 MAX_PROTECTED_DOWNLOAD_BYTES = 1_MiB;
+    static constexpr uint64_t MAX_PROTECTED_DOWNLOAD_BYTES = 1_MiB;
     /// Images compute dispatches wrote, tracked in Coherence::Manager
     bool binding_compute{};
     std::deque<std::vector<AsyncBuffer>> async_buffers;
@@ -1140,7 +1153,7 @@ private:
 
     struct LRUItemParams {
         using ObjectType = ImageId;
-        using TickType = u64;
+        using TickType = uint64_t;
     };
     Common::LeastRecentlyUsedCache<LRUItemParams> lru_cache;
 
@@ -1153,21 +1166,21 @@ private:
 
     std::unordered_map<GPUVAddr, ImageAllocId> image_allocs_table;
 
-    Common::ScratchBuffer<u8> swizzle_data_buffer;
-    Common::ScratchBuffer<u8> unswizzle_data_buffer;
+    Common::ScratchBuffer<uint8_t> swizzle_data_buffer;
+    Common::ScratchBuffer<uint8_t> unswizzle_data_buffer;
     // Large, one-off texture conversions must not pin their scratch capacity for the
     // rest of a session. These counters are updated at the frame boundary, where
     // no temporary GpuGuestMemory span can still refer to either buffer.
-    u32 swizzle_scratch_small_frames = 0;
-    u32 unswizzle_scratch_small_frames = 0;
+    uint32_t swizzle_scratch_small_frames = 0;
+    uint32_t unswizzle_scratch_small_frames = 0;
     size_t peak_swizzle_scratch_bytes = 0;
     size_t peak_unswizzle_scratch_bytes = 0;
 
-    u64 modification_tick = 0;
-    u64 frame_tick = 0;
+    uint64_t modification_tick = 0;
+    uint64_t frame_tick = 0;
 
-    void TrackGraphicsDescriptorTables(GPUVAddr tic_addr, u32 tic_limit, GPUVAddr tsc_addr,
-                                       u32 tsc_limit);
+    void TrackGraphicsDescriptorTables(GPUVAddr tic_addr, uint32_t tic_limit, GPUVAddr tsc_addr,
+                                       uint32_t tsc_limit);
     void UntrackGraphicsDescriptorTables();
     void ClearGraphicsDescriptorCleanBits() noexcept {
         for (size_t c : active_channel_ids) {
@@ -1196,7 +1209,7 @@ private:
     [[nodiscard]] bool OverlapsDescriptorTables(DAddr addr, size_t size) const noexcept;
     [[nodiscard]] bool OverlapsDescriptorTablesGPU(GPUVAddr gpu_addr, size_t size) const noexcept;
     void TrackRuntimeDescriptorTables(GPUVAddr tic_addr, size_t tic_count, GPUVAddr tsc_addr,
-                                      size_t tsc_count, u64 mapping_generation);
+                                      size_t tsc_count, uint64_t mapping_generation);
     void UntrackRuntimeDescriptorTables();
     [[nodiscard]] bool OverlapsRuntimeDescriptorTables(DAddr addr, size_t size) const noexcept;
     [[nodiscard]] bool OverlapsRuntimeDescriptorTablesGPU(GPUVAddr gpu_addr,
@@ -1205,24 +1218,24 @@ private:
     // The descriptor table pages are counted as cached so that writes to them reach WriteMemory
     Bindings::Signal view_binding_signal;
     Bindings::Signal view_content_signal;
-    u64 runtime_table_epoch = 1;
-    u64 cpu_modified_epoch = 1;
-    u64 image_structure_epoch = 1;
-    u64 alias_dirty_epoch = 1;
-    u64 image_view_epoch = 1;
+    uint64_t runtime_table_epoch = 1;
+    uint64_t cpu_modified_epoch = 1;
+    uint64_t image_structure_epoch = 1;
+    uint64_t alias_dirty_epoch = 1;
+    uint64_t image_view_epoch = 1;
     RuntimeTextureTable graphics_texture_table;
     std::vector<RuntimeTextureTable::Entry> runtime_resolved_images;
     std::vector<ImageId> runtime_prepare_images;
     std::vector<ImageId> runtime_aliased_prepare_images;
     std::vector<TICEntry> runtime_tics, runtime_tic_scratch;
     std::vector<TSCEntry> runtime_tscs, runtime_tsc_scratch;
-    u64 runtime_view_epoch{};
-    u64 runtime_snapshot_epoch{};
-    u64 runtime_prepared_frame = std::numeric_limits<u64>::max();
-    u64 runtime_cpu_modified_epoch{};
-    u64 runtime_structure_epoch{};
-    u64 runtime_alias_dirty_epoch{};
-    u64 runtime_mapping_generation{};
+    uint64_t runtime_view_epoch{};
+    uint64_t runtime_snapshot_epoch{};
+    uint64_t runtime_prepared_frame = std::numeric_limits<uint64_t>::max();
+    uint64_t runtime_cpu_modified_epoch{};
+    uint64_t runtime_structure_epoch{};
+    uint64_t runtime_alias_dirty_epoch{};
+    uint64_t runtime_mapping_generation{};
     const void* runtime_table_channel{};
     RuntimeTextureTable compute_texture_table;
     std::vector<RuntimeTextureTable::Entry> compute_resolved_images;
@@ -1231,15 +1244,15 @@ private:
     const void* compute_table_channel{};
     GPUVAddr compute_table_tic_addr{};
     GPUVAddr compute_table_tsc_addr{};
-    u64 compute_snapshot_epoch{};
-    u64 compute_view_epoch{};
-    u64 compute_mapping_generation{};
+    uint64_t compute_snapshot_epoch{};
+    uint64_t compute_view_epoch{};
+    uint64_t compute_mapping_generation{};
     const void* tracked_channel{};
     GPUVAddr tracked_tic_addr{};
     GPUVAddr tracked_tsc_addr{};
-    u32 tracked_tic_limit{};
-    u32 tracked_tsc_limit{};
-    u64 clean_mapping_generation{};
+    uint32_t tracked_tic_limit{};
+    uint32_t tracked_tsc_limit{};
+    uint64_t clean_mapping_generation{};
     bool tables_tracked{};
     bool tables_checked{};
     const void* runtime_tracked_channel{};
@@ -1247,7 +1260,7 @@ private:
     GPUVAddr runtime_tracked_tsc_addr{};
     size_t runtime_tracked_tic_count{};
     size_t runtime_tracked_tsc_count{};
-    u64 runtime_tracked_mapping_generation{};
+    uint64_t runtime_tracked_mapping_generation{};
     bool runtime_tables_tracked{};
     bool defer_bound_rt_aliases{};
     bool runtime_has_deferred_rt_aliases{};
@@ -1257,9 +1270,9 @@ private:
     bool gc_descriptor_tables_dirty = false;
     struct GCReadback {
         ImageId id;
-        u64 modification_tick;
-        u64 last_use_tick;
-        u64 tick;
+        uint64_t modification_tick;
+        uint64_t last_use_tick;
+        uint64_t tick;
         size_t address_space;
         size_t storage_index;
         AsyncBuffer map;
@@ -1289,21 +1302,21 @@ private:
     // Render target marking for draws that keep their bindings. Kept last: members read on every
     // draw stay where they were.
     /// Raised each time the render targets are looked up again from the guest registers
-    u64 render_targets_generation = 1;
+    uint64_t render_targets_generation = 1;
 
     /// Raised when an image stops being GPU-modified
-    u64 gpu_modified_clears = 0;
+    uint64_t gpu_modified_clears = 0;
 
-    const std::atomic<u64>* readback_tick_source = nullptr;
+    const std::atomic<uint64_t>* readback_tick_source = nullptr;
 
     /// The state MarkRenderTargetsModified last marked the render targets under. Only a lookup
     /// changes which images they are, and one deleted only leaves its slot empty.
     struct RenderTargetMark {
-        u64 targets_generation{};
-        u64 modification_tick = ~u64{0};
-        u64 frame_tick{};
-        u64 readback_tick{};
-        u64 gpu_modified_clears{};
+        uint64_t targets_generation{};
+        uint64_t modification_tick = ~uint64_t{0};
+        uint64_t frame_tick{};
+        uint64_t readback_tick{};
+        uint64_t gpu_modified_clears{};
     };
     RenderTargetMark rt_mark{};
 };

@@ -90,8 +90,10 @@ include("${CMAKE_SOURCE_DIR}/src/cmake/modules/create_target_directory_groups.cm
 include(nxemu_msvc)
 include(nxemu_output_directories)
 include(nxemu_ccache)
+include(nxemu_check_format)
 include(nxemu_lto)
 include(nxemu_pgo)
+include(nxemu_line_tables)
 
 set(NXEMU_COMPILE_JOBS "" CACHE STRING "Optional maximum concurrent Ninja compile jobs")
 if(NXEMU_COMPILE_JOBS)
@@ -140,6 +142,7 @@ include_directories(${CMAKE_BINARY_DIR}/generated)
 # external
 # ============================================================
 add_subdirectory(external)
+nxemu_enable_line_tables()
 
 # ============================================================
 # Include source code
@@ -173,6 +176,7 @@ if(ANDROID)
 endif()
 if(NOT ANDROID)
     add_subdirectory(src/nxemu)
+    nxemu_keep_lto_objects(nxemu nxemu-audio nxemu-cpu nxemu-input nxemu-loader nxemu-os nxemu-video)
     if(WIN32)
         add_subdirectory(src/nxemu-gpureplay)
     endif()

@@ -6,7 +6,7 @@
 #include <map>
 #include <type_traits>
 
-#include "yuzu_common/common_types.h"
+#include <cstdint>
 
 namespace Common {
 

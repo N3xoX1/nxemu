@@ -23,7 +23,7 @@ public:
         return true;
     }
 
-    bool DestroyDisplay(u64 display_id) {
+    bool DestroyDisplay(uint64_t display_id) {
         Display* display = this->GetDisplayById(display_id);
         if (!display) {
             return false;
@@ -45,7 +45,7 @@ public:
         return nullptr;
     }
 
-    Display* GetDisplayById(u64 display_id) {
+    Display* GetDisplayById(uint64_t display_id) {
         for (auto& display : m_displays) {
             if (display.IsInitialized() && display.GetId() == display_id) {
                 return &display;
@@ -77,7 +77,7 @@ private:
 
 private:
     std::array<Display, 8> m_displays{};
-    u64 m_next_id{};
+    uint64_t m_next_id{};
 };
 
 } // namespace Service::VI

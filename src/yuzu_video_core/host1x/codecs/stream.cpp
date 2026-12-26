@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 
 #include <stdexcept>
-#include "yuzu_common/common_types.h"
+#include <cstdint>
 #include "yuzu_video_core/host1x/codecs/stream.h"
 
 namespace Common {
@@ -10,7 +10,7 @@ namespace Common {
 Stream::Stream() = default;
 Stream::~Stream() = default;
 
-void Stream::Seek(s32 offset, SeekOrigin origin) {
+void Stream::Seek(int32_t offset, SeekOrigin origin) {
     if (origin == SeekOrigin::SetOrigin) {
         if (offset < 0) {
             position = 0;
@@ -20,13 +20,13 @@ void Stream::Seek(s32 offset, SeekOrigin origin) {
             position = offset;
         }
     } else if (origin == SeekOrigin::FromCurrentPos) {
-        Seek(static_cast<s32>(position) + offset, SeekOrigin::SetOrigin);
+        Seek(static_cast<int32_t>(position) + offset, SeekOrigin::SetOrigin);
     } else if (origin == SeekOrigin::FromEnd) {
-        Seek(static_cast<s32>(buffer.size()) - offset, SeekOrigin::SetOrigin);
+        Seek(static_cast<int32_t>(buffer.size()) - offset, SeekOrigin::SetOrigin);
     }
 }
 
-u8 Stream::ReadByte() {
+uint8_t Stream::ReadByte() {
     if (position < buffer.size()) {
         return buffer[position++];
     } else {
@@ -34,7 +34,7 @@ u8 Stream::ReadByte() {
     }
 }
 
-void Stream::WriteByte(u8 byte) {
+void Stream::WriteByte(uint8_t byte) {
     if (position == buffer.size()) {
         buffer.push_back(byte);
         position++;

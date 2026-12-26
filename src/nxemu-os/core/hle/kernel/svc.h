@@ -11,7 +11,7 @@ class System;
 
 #include <span>
 
-#include "yuzu_common/common_types.h"
+#include <cstdint>
 #include "core/hle/kernel/svc_types.h"
 #include "core/hle/result.h"
 
@@ -381,7 +381,7 @@ Result SetResourceLimitLimitValue64(Core::System& system, Handle resource_limit_
 Result MapInsecureMemory64(Core::System& system, uint64_t address, uint64_t size);
 Result UnmapInsecureMemory64(Core::System& system, uint64_t address, uint64_t size);
 
-enum class SvcId : u32 {
+enum class SvcId : uint32_t {
     SetHeapSize = 0x1,
     SetMemoryPermission = 0x2,
     SetMemoryAttribute = 0x3,
@@ -533,6 +533,6 @@ void SvcWrap_CallSecureMonitor64From32(Core::System& system, std::span<uint64_t,
 void SvcWrap_CallSecureMonitor64(Core::System& system, std::span<uint64_t, 8> args);
 
 // Perform a supervisor call by index.
-void Call(Core::System& system, u32 imm);
+void Call(Core::System& system, uint32_t imm);
 
 } // namespace Kernel::Svc

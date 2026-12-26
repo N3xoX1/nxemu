@@ -56,7 +56,7 @@ public:
             std::atomic_thread_fence(std::memory_order_seq_cst);
 
             // We're no longer going to hold the lock. Take note of what cores need scheduling.
-            const u64 cores_needing_scheduling =
+            const uint64_t cores_needing_scheduling =
                 SchedulerType::UpdateHighestPriorityThreads(m_kernel);
 
             // Note that we no longer hold the lock, and unlock the spinlock.
@@ -73,7 +73,7 @@ private:
 
     KernelCore& m_kernel;
     KAlignedSpinLock m_spin_lock{};
-    s32 m_lock_count{};
+    int32_t m_lock_count{};
     std::atomic<KThread*> m_owner_thread{};
 };
 

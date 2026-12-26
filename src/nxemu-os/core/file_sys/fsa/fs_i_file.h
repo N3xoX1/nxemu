@@ -26,7 +26,7 @@ public:
     {
     }
 
-    Result Read(size_t* out, s64 offset, void* buffer, size_t size, const ReadOption& option)
+    Result Read(size_t* out, int64_t offset, void* buffer, size_t size, const ReadOption& option)
     {
         // Check that we have an output pointer
         R_UNLESS(out != nullptr, ResultNullptrArgument);
@@ -41,18 +41,18 @@ public:
         // Check that the read is valid
         R_UNLESS(buffer != nullptr, ResultNullptrArgument);
         R_UNLESS(offset >= 0, ResultOutOfRange);
-        R_UNLESS(Common::CanAddWithoutOverflow<s64>(offset, size), ResultOutOfRange);
+        R_UNLESS(Common::CanAddWithoutOverflow<int64_t>(offset, size), ResultOutOfRange);
 
         // Do the read
         R_RETURN(this->DoRead(out, offset, buffer, size, option));
     }
 
-    Result Read(size_t* out, s64 offset, void* buffer, size_t size)
+    Result Read(size_t* out, int64_t offset, void* buffer, size_t size)
     {
         R_RETURN(this->Read(out, offset, buffer, size, ReadOption::None));
     }
 
-    Result GetSize(s64* out)
+    Result GetSize(int64_t* out)
     {
         R_UNLESS(out != nullptr, ResultNullptrArgument);
         R_RETURN(this->DoGetSize(out));
@@ -63,7 +63,7 @@ public:
         R_RETURN(this->DoFlush());
     }
 
-    Result Write(s64 offset, const void* buffer, size_t size, const WriteOption& option)
+    Result Write(int64_t offset, const void* buffer, size_t size, const WriteOption& option)
     {
         // Handle the zero-size case
         if (size == 0)
@@ -78,12 +78,12 @@ public:
         // Check the write is valid
         R_UNLESS(buffer != nullptr, ResultNullptrArgument);
         R_UNLESS(offset >= 0, ResultOutOfRange);
-        R_UNLESS(Common::CanAddWithoutOverflow<s64>(offset, size), ResultOutOfRange);
+        R_UNLESS(Common::CanAddWithoutOverflow<int64_t>(offset, size), ResultOutOfRange);
 
         R_RETURN(this->DoWrite(offset, buffer, size, option));
     }
 
-    Result SetSize(s64 size) 
+    Result SetSize(int64_t size) 
     {
         R_UNLESS(size >= 0, ResultOutOfRange);
         R_RETURN(this->DoSetSize(size));
@@ -91,15 +91,15 @@ public:
 protected:
 
 private:
-    Result DoRead(size_t * out, s64 offset, void * buffer, size_t size, const ReadOption & option)
+    Result DoRead(size_t * out, int64_t offset, void * buffer, size_t size, const ReadOption & option)
     {
-        const auto read_size = backend->ReadBytes(static_cast<u8 *>(buffer), size, offset);
+        const uint64_t read_size = backend->ReadBytes(static_cast<uint8_t *>(buffer), size, offset);
         *out = read_size;
 
         R_SUCCEED();
     }
 
-    Result DoGetSize(s64 * out)
+    Result DoGetSize(int64_t * out)
     {
         *out = backend->GetSize();
         R_SUCCEED();
@@ -111,15 +111,16 @@ private:
         R_SUCCEED();
     }
 
-    Result DoWrite(s64 offset, const void * buffer, size_t size, const WriteOption & option)
+    Result DoWrite(int64_t offset, const void * buffer, size_t size, const WriteOption & option)
     {
-        const std::size_t written = backend->WriteBytes(static_cast<const u8 *>(buffer), size, offset);
+        const std::size_t written = backend->WriteBytes(static_cast<const uint8_t *>(buffer), size, offset);
 
         ASSERT_MSG(written == size, "Could not write all bytes to file (requested={:016X}, actual={:016X}).", size, written);
+        R_UNLESS(written == size, ResultUsableSpaceNotEnough);
         R_SUCCEED();
     }
 
-    Result DoSetSize(s64 size)
+    Result DoSetSize(int64_t size)
     {
         backend->Resize(size);
         R_SUCCEED();

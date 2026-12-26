@@ -36,14 +36,14 @@ private:
     };
 
     // This is nn::hidbus::detail::StatusManagerType
-    enum class StatusManagerType : u32 {
+    enum class StatusManagerType : uint32_t {
         None,
         Type16,
         Type32,
     };
 
     // This is nn::hidbus::BusType
-    enum class BusType : u64 {
+    enum class BusType : uint64_t {
         LeftJoyRail,
         RightJoyRail,
         InternalBus, // Lark microphone
@@ -54,34 +54,34 @@ private:
     // This is nn::hidbus::BusHandle
     struct BusHandle {
         union {
-            u64 raw{};
+            uint64_t raw{};
 
-            BitField<0, 32, u64> abstracted_pad_id;
-            BitField<32, 8, u64> internal_index;
-            BitField<40, 8, u64> player_number;
-            BitField<48, 8, u64> bus_type_id;
-            BitField<56, 1, u64> is_valid;
+            BitField<0, 32, uint64_t> abstracted_pad_id;
+            BitField<32, 8, uint64_t> internal_index;
+            BitField<40, 8, uint64_t> player_number;
+            BitField<48, 8, uint64_t> bus_type_id;
+            BitField<56, 1, uint64_t> is_valid;
         };
     };
     static_assert(sizeof(BusHandle) == 0x8, "BusHandle is an invalid size");
 
     // This is nn::hidbus::JoyPollingReceivedData
     struct JoyPollingReceivedData {
-        std::array<u8, 0x30> data;
-        u64 out_size;
-        u64 sampling_number;
+        std::array<uint8_t, 0x30> data;
+        uint64_t out_size;
+        uint64_t sampling_number;
     };
     static_assert(sizeof(JoyPollingReceivedData) == 0x40,
                   "JoyPollingReceivedData is an invalid size");
 
     struct HidbusStatusManagerEntry {
-        u8 is_connected{};
+        uint8_t is_connected{};
         INSERT_PADDING_BYTES(0x3);
         Result is_connected_result{0};
-        u8 is_enabled{};
-        u8 is_in_focus{};
-        u8 is_polling_mode{};
-        u8 reserved{};
+        uint8_t is_enabled{};
+        uint8_t is_in_focus{};
+        uint8_t is_polling_mode{};
+        uint8_t reserved{};
         JoyPollingMode polling_mode{};
         INSERT_PADDING_BYTES(0x70); // Unknown
     };
@@ -110,14 +110,14 @@ private:
 
     Result Finalize(BusHandle bus_handle, AppletResourceUserId aruid);
 
-    Result EnableExternalDevice(bool is_enabled, BusHandle bus_handle, u64 inval,
+    Result EnableExternalDevice(bool is_enabled, BusHandle bus_handle, uint64_t inval,
                                 AppletResourceUserId aruid);
 
-    Result GetExternalDeviceId(Out<u32> out_device_id, BusHandle bus_handle);
+    Result GetExternalDeviceId(Out<uint32_t> out_device_id, BusHandle bus_handle);
 
     Result SendCommandAsync(BusHandle bus_handle, InBuffer<BufferAttr_HipcAutoSelect> buffer_data);
 
-    Result GetSendCommandAsynceResult(Out<u64> out_data_size, BusHandle bus_handle,
+    Result GetSendCommandAsynceResult(Out<uint64_t> out_data_size, BusHandle bus_handle,
                                       OutBuffer<BufferAttr_HipcAutoSelect> out_buffer_data);
 
     Result SetEventForSendCommandAsycResult(OutCopyHandle<Kernel::KReadableEvent> out_event,
@@ -125,7 +125,7 @@ private:
 
     Result GetSharedMemoryHandle(OutCopyHandle<Kernel::KSharedMemory> out_shared_memory);
 
-    Result EnableJoyPollingReceiveMode(u32 t_mem_size, JoyPollingMode polling_mode,
+    Result EnableJoyPollingReceiveMode(uint32_t t_mem_size, JoyPollingMode polling_mode,
                                        BusHandle bus_handle,
                                        InCopyHandle<Kernel::KTransferMemory> t_mem);
 
