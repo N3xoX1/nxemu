@@ -64,11 +64,7 @@ bool CanUseAot()
     const bool config_compatible =
         !cpuSettings.cpu_debug_mode &&
         cpuSettings.cpuopt_ignore_memory_aborts &&
-        !HasAotDisablingDiagFlag() &&
-        (cpuSettings.cpu_accuracy == CpuAccuracy::Auto ||
-         (cpuSettings.cpu_accuracy == CpuAccuracy::Unsafe &&
-          cpuSettings.cpuopt_unsafe_fastmem_check &&
-          cpuSettings.cpuopt_unsafe_ignore_global_monitor));
+        !HasAotDisablingDiagFlag();
     return supported && config_compatible && IsFastmemEnabled() && IsAotTierEnabled();
 }
 
@@ -184,7 +180,7 @@ ICpuCore * CpuInterface::CreateCpuCore(ICoreSystem & system, bool is64Bit, bool 
             if (!aot_can_use)
             {
                 LOG_WARNING(Core_ARM,
-                            "[diag] AOT tier: off (accuracy={} debug={} ignore_aborts={} fastmem={} aot_tier={} "
+                            "[diag] AOT tier: off (configured_accuracy={} debug={} ignore_aborts={} fastmem={} aot_tier={} "
                             "aot_recomp={} diag_disabled={})",
                             static_cast<int>(cpuSettings.cpu_accuracy), cpuSettings.cpu_debug_mode,
                             cpuSettings.cpuopt_ignore_memory_aborts, IsFastmemEnabled(), IsAotTierEnabled(),
@@ -208,9 +204,8 @@ ICpuCore * CpuInterface::CreateCpuCore(ICoreSystem & system, bool is64Bit, bool 
                 comp_opts.resume_entries = true;
                 comp_opts.run_until_exit = true;
                 comp_opts.fastmem_traps = true;
-                comp_opts.fast_nan = !cpuSettings.cpu_debug_mode &&
-                                     cpuSettings.cpu_accuracy == CpuAccuracy::Unsafe &&
-                                     cpuSettings.cpuopt_unsafe_inaccurate_nan;
+                // Test build forces Automatic CPU accuracy: match its NaN mode (fast_nan off).
+                comp_opts.fast_nan = false;
                 uint32_t wt_l2 = 0, wt_l1 = 0;
                 comp_opts.hw_write_track = process.GetPageTable().WriteTrackMap(wt_l2, wt_l1) == nullptr;
                 comp_opts.guest.arch_features = ArchFeaturesOf(cpuSettings.cpu_model);

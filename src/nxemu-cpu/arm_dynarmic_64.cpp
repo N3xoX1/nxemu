@@ -516,47 +516,11 @@ std::shared_ptr<Dynarmic::A64::Jit> ArmDynarmic64::MakeJit(IKernelProcess & proc
     }
     else
     {
-        // Unsafe optimizations
-        if (cpuSettings.cpu_accuracy == CpuAccuracy::Unsafe)
-        {
-            config.unsafe_optimizations = true;
-            if (cpuSettings.cpuopt_unsafe_unfuse_fma)
-            {
-                config.optimizations |= Dynarmic::OptimizationFlag::Unsafe_UnfuseFMA;
-            }
-            if (cpuSettings.cpuopt_unsafe_reduce_fp_error)
-            {
-                config.optimizations |= Dynarmic::OptimizationFlag::Unsafe_ReducedErrorFP;
-            }
-            if (cpuSettings.cpuopt_unsafe_inaccurate_nan)
-            {
-                config.optimizations |= Dynarmic::OptimizationFlag::Unsafe_InaccurateNaN;
-            }
-            if (cpuSettings.cpuopt_unsafe_fastmem_check)
-            {
-                config.fastmem_address_space_bits = 64;
-            }
-            if (cpuSettings.cpuopt_unsafe_ignore_global_monitor)
-            {
-                config.optimizations |= Dynarmic::OptimizationFlag::Unsafe_IgnoreGlobalMonitor;
-            }
-        }
-
-        // Curated optimizations
-        if (cpuSettings.cpu_accuracy == CpuAccuracy::Auto)
-        {
-            config.unsafe_optimizations = true;
-            config.optimizations |= Dynarmic::OptimizationFlag::Unsafe_UnfuseFMA;
-            config.fastmem_address_space_bits = 64;
-            config.optimizations |= Dynarmic::OptimizationFlag::Unsafe_IgnoreGlobalMonitor;
-        }
-
-        // Paranoia mode for debugging optimizations
-        if (cpuSettings.cpu_accuracy == CpuAccuracy::Paranoid)
-        {
-            config.unsafe_optimizations = false;
-            config.optimizations = Dynarmic::no_optimizations;
-        }
+        // Test build: force Automatic CPU accuracy so the crash reproduces regardless of saved settings.
+        config.unsafe_optimizations = true;
+        config.optimizations |= Dynarmic::OptimizationFlag::Unsafe_UnfuseFMA;
+        config.fastmem_address_space_bits = 64;
+        config.optimizations |= Dynarmic::OptimizationFlag::Unsafe_IgnoreGlobalMonitor;
     }
 
     // Diag menu (test builds): take the Automatic shortcuts and the NXEmu JIT changes out one by one
@@ -588,7 +552,7 @@ std::shared_ptr<Dynarmic::A64::Jit> ArmDynarmic64::MakeJit(IKernelProcess & proc
             return (config.optimizations & flag) != Dynarmic::no_optimizations;
         };
         LOG_WARNING(Core_ARM,
-                    "[diag] A64 JIT config: accuracy={} unsafe_optimizations={} unfuse_fma={} ignore_global_monitor={} "
+                    "[diag] A64 JIT config: accuracy=Auto(configured={}) unsafe_optimizations={} unfuse_fma={} ignore_global_monitor={} "
                     "fastmem={} fastmem_bits={} fastmem_exclusives={} recompile_exclusives={} test_variant={:#x} "
                     "block_linking={} rsb={} fast_dispatch={} getset_elim={} const_prop={} misc_ir={} debug_mode={} "
                     "aot_tier={} aot_recomp={} fastmem_enabled={}",

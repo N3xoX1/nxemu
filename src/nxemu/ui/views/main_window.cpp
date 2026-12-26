@@ -2699,7 +2699,7 @@ void MainWindow::ShowSelectMenu(Rml::Element * origin)
     else if (origin->GetId() == "diag-menu")
     {
         // Processor accuracy Accurate already removes the shortcuts tested here
-        items.push_back(MenuItem::Heading("One test at a time, in order (processor accuracy Automatic, next game launch)"));
+        items.push_back(MenuItem::Heading("One test at a time, in order (Automatic + AOT forced by default, next launch)"));
         const auto & values = DiagFlags::Values();
         for (size_t i = 0; i < DiagFlags::kFlags.size(); ++i)
         {
