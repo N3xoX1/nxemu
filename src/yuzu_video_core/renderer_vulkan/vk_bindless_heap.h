@@ -5,7 +5,7 @@
 #include <optional>
 #include <vector>
 
-#include "yuzu_common/common_types.h"
+#include <cstdint>
 #include "yuzu_video_core/bindings/bindless_slots.h"
 #include "yuzu_video_core/vulkan_common/vulkan_wrapper.h"
 
@@ -20,15 +20,15 @@ class Scheduler;
 class BindlessHeap {
 public:
     using ImageKind = VideoCommon::Bindless::ImageKind;
-    static constexpr u32 NUM_IMAGE_KINDS = VideoCommon::Bindless::NUM_IMAGE_KINDS;
-    static constexpr u32 SAMPLER_BINDING = NUM_IMAGE_KINDS;
+    static constexpr uint32_t NUM_IMAGE_KINDS = VideoCommon::Bindless::NUM_IMAGE_KINDS;
+    static constexpr uint32_t SAMPLER_BINDING = NUM_IMAGE_KINDS;
 
     /// Descriptors to write before the next draw
     struct Write {
         VkImageView image_view;
         VkSampler sampler;
-        u32 binding;
-        u32 slot;
+        uint32_t binding;
+        uint32_t slot;
     };
     using Writes = std::vector<Write>;
 
@@ -45,7 +45,7 @@ public:
         const Device& device);
 
     /// Sampled descriptors per stage a pipeline's own sets may take beside the global set
-    [[nodiscard]] u32 PerDrawRoom() const noexcept {
+    [[nodiscard]] uint32_t PerDrawRoom() const noexcept {
         return per_draw_room;
     }
 
@@ -62,7 +62,7 @@ public:
     void Bind(vk::CommandBuffer cmdbuf) const;
 
     /// GPU thread. The slot of a view sampled as kind, with handle its host view for that kind.
-    [[nodiscard]] u32 ImageSlot(u32 view_index, ImageKind kind, VkImageView handle) {
+    [[nodiscard]] uint32_t ImageSlot(uint32_t view_index, ImageKind kind, VkImageView handle) {
         if (!images.HasSlot(view_index)) [[unlikely]] {
             // Slots released by views the GPU is done with can serve again
             Reclaim();
@@ -72,7 +72,7 @@ public:
             writes.push_back(Write{
                 .image_view = handle,
                 .sampler = VK_NULL_HANDLE,
-                .binding = static_cast<u32>(kind),
+                .binding = static_cast<uint32_t>(kind),
                 .slot = lookup.slot,
             });
         } else if (lookup.slot == VideoCommon::Bindless::NULL_SLOT) [[unlikely]] {
@@ -82,7 +82,7 @@ public:
     }
 
     /// GPU thread. The slot of the host sampler a guest sampler resolves to.
-    [[nodiscard]] u32 SamplerSlot(u32 sampler_index, VideoCommon::Bindless::SamplerVariant variant,
+    [[nodiscard]] uint32_t SamplerSlot(uint32_t sampler_index, VideoCommon::Bindless::SamplerVariant variant,
                                   VkSampler handle) {
         const VideoCommon::Bindless::SlotLookup lookup =
             samplers.Acquire(sampler_index, variant);
@@ -100,7 +100,7 @@ public:
     }
 
     /// Texture cache lock held. The view is gone: its slot waits for the work recorded so far.
-    void ReleaseImageView(u32 view_index, bool immediate);
+    void ReleaseImageView(uint32_t view_index, bool immediate);
 
     /// GPU thread. Fills slot 0, which draws read when no slot was left. Once.
     void SetNullDescriptors(const std::array<VkImageView, NUM_IMAGE_KINDS>& views,
@@ -127,7 +127,7 @@ public:
     void Apply(const Writes& pending);
 
     /// Acquisitions that found no free slot and read the null descriptors instead
-    [[nodiscard]] u64 Misses() const noexcept {
+    [[nodiscard]] uint64_t Misses() const noexcept {
         return images.Misses() + samplers.Misses();
     }
 
@@ -149,8 +149,8 @@ private:
     // Worker only. Resize before storing pointers into infos.
     std::vector<VkDescriptorImageInfo> infos;
     std::vector<VkWriteDescriptorSet> descriptor_writes;
-    u64 reported_misses{};
-    u32 per_draw_room{};
+    uint64_t reported_misses{};
+    uint32_t per_draw_room{};
     bool has_null_descriptors{};
 };
 

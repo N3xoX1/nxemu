@@ -14,19 +14,19 @@ namespace Vulkan {
 // Diagnostic only. Instrument a private dispatch table for the worker's main
 // command buffer. No callbacks or counter branches in normal draw recording.
 class PassProfile {
-    static constexpr u32 Slots = 64;
-    static constexpr u32 Capacity = 2048;
+    static constexpr uint32_t Slots = 64;
+    static constexpr uint32_t Capacity = 2048;
 
     struct Segment {
-        u32 frame{}, width{}, height{}, clears{};
-        u32 draws{}, pipelines{}, descriptors{}, dynamic{}, dispatches{}, copies{}, barriers{};
-        u32 broad{}, images{}, queries{};
-        u32 download_width{}, download_height{};
+        uint32_t frame{}, width{}, height{}, clears{};
+        uint32_t draws{}, pipelines{}, descriptors{}, dynamic{}, dispatches{}, copies{}, barriers{};
+        uint32_t broad{}, images{}, queries{};
+        uint32_t download_width{}, download_height{};
         const char* transfer{"-"};
     };
     struct Batch {
-        u64 tick{};
-        u32 count{};
+        uint64_t tick{};
+        uint32_t count{};
         std::vector<Segment> rows;
     };
     static inline thread_local PassProfile* worker{};
@@ -37,10 +37,10 @@ class PassProfile {
     vk::QueryPool pool;
     std::FILE* file{};
     std::array<Batch, Slots> batches{};
-    std::array<u64, Capacity> times{};
-    u64 mask;
+    std::array<uint64_t, Capacity> times{};
+    uint64_t mask;
     double period;
-    u32 head{}, tail{}, frame{}, skipped{};
+    uint32_t head{}, tail{}, frame{}, skipped{};
     Segment current{};
     bool recording{};
     const bool detail = std::getenv("NXEMU_VK_PASS_DETAIL") != nullptr;
@@ -71,8 +71,8 @@ class PassProfile {
     }
     static void VKAPI_CALL Barrier(VkCommandBuffer cmd, VkPipelineStageFlags src,
                                    VkPipelineStageFlags dst, VkDependencyFlags flags,
-                                   u32 nm, const VkMemoryBarrier* memory, u32 nb,
-                                   const VkBufferMemoryBarrier* buffers, u32 ni,
+                                   uint32_t nm, const VkMemoryBarrier* memory, uint32_t nb,
+                                   const VkBufferMemoryBarrier* buffers, uint32_t ni,
                                    const VkImageMemoryBarrier* images) {
         ++worker->current.barriers;
         worker->current.broad += (dst & VK_PIPELINE_STAGE_ALL_COMMANDS_BIT) != 0;
@@ -82,7 +82,7 @@ class PassProfile {
     }
 
     static void VKAPI_CALL Download(VkCommandBuffer cmd, VkImage src, VkImageLayout layout,
-                                    VkBuffer dst, u32 count, const VkBufferImageCopy* regions) {
+                                    VkBuffer dst, uint32_t count, const VkBufferImageCopy* regions) {
         worker->Mark(cmd, VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT);
         ++worker->current.copies;
         worker->current.transfer = "image_to_buffer";
@@ -96,7 +96,7 @@ class PassProfile {
     static constexpr const char* Names[]{"-", "buffer", "buffer_to_image", "image", "query",
                                          "blit", "resolve", "fill", "clear"};
 
-    template <auto Method, u32 Segment::*Counter, Transfer Kind, class... Args>
+    template <auto Method, uint32_t Segment::*Counter, Transfer Kind, class... Args>
     static void VKAPI_CALL Count(VkCommandBuffer cmd, Args... args) {
         constexpr bool split = Counter == &Segment::dispatches || Counter == &Segment::copies;
         if (split && worker->detail) {
@@ -111,7 +111,7 @@ class PassProfile {
             worker->Mark(cmd, VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT);
         }
     }
-    template <auto Method, u32 Segment::*Counter, Transfer Kind = Transfer::None>
+    template <auto Method, uint32_t Segment::*Counter, Transfer Kind = Transfer::None>
     void Track() {
         if (original.*Method) {
             instrumented.*Method = &Count<Method, Counter, Kind>;
@@ -121,12 +121,12 @@ class PassProfile {
     void Collect() {
         while (head != tail && timeline.IsFree(batches[head % Slots].tick)) {
             const Batch& batch = batches[head % Slots];
-            const u32 first = (head % Slots) * Capacity;
+            const uint32_t first = (head % Slots) * Capacity;
             const VkResult result = device.GetLogical().GetQueryResults(
-                *pool, first, batch.count, sizeof(times), times.data(), sizeof(u64),
+                *pool, first, batch.count, sizeof(times), times.data(), sizeof(uint64_t),
                 VK_QUERY_RESULT_64_BIT);
             if (result == VK_SUCCESS && batch.count < Capacity) {
-                for (u32 i = 1; i < batch.count; ++i) {
+                for (uint32_t i = 1; i < batch.count; ++i) {
                     const Segment& row = batch.rows[i];
                     const double ns = static_cast<double>((times[i] - times[i - 1]) & mask) * period;
                     std::fprintf(file, "%u,%llu,%u,%.0f,%u,%u,%u,%u,%u,%u,%u,%u,%u,%u,%u,%u,%u,%u,%u,%s\n",
@@ -145,7 +145,7 @@ class PassProfile {
     }
 
 public:
-    PassProfile(const Device& device_, const MasterSemaphore& timeline_, u64 mask_, double period_)
+    PassProfile(const Device& device_, const MasterSemaphore& timeline_, uint64_t mask_, double period_)
         : device{device_}, timeline{timeline_}, original{device.GetDispatchLoader()},
           instrumented{original}, mask{mask_}, period{period_} {
         instrumented.vkCmdBeginRenderPass = BeginPass;
@@ -239,7 +239,7 @@ public:
     void Activate() {
         worker = this;
     }
-    void End(vk::CommandBuffer cmd, u64 tick) {
+    void End(vk::CommandBuffer cmd, uint64_t tick) {
         if (recording) {
             Mark(*cmd, VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT);
             batches[tail % Slots].tick = tick;

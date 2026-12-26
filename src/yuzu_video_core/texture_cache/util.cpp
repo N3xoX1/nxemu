@@ -21,7 +21,8 @@
 #include "video_settings.h"
 #include "common/alignment.h"
 #include "common/bit_util.h"
-#include "yuzu_common/common_types.h"
+#include "yuzu_video_core/address_types.h"
+#include <cstdint>
 #include "common/div_ceil.h"
 #include "common/scratch_buffer.h"
 #include "yuzu_common/assert_format.h"
@@ -74,18 +75,18 @@ struct LevelInfo
     Extent3D size;
     Extent3D block;
     Extent2D tile_size;
-    u32 bpp_log2;
-    u32 tile_width_spacing;
-    u32 num_levels;
+    uint32_t bpp_log2;
+    uint32_t tile_width_spacing;
+    uint32_t num_levels;
 };
 
-[[nodiscard]] constexpr u32 AdjustTileSize(u32 shift, u32 unit_factor, u32 dimension)
+[[nodiscard]] constexpr uint32_t AdjustTileSize(uint32_t shift, uint32_t unit_factor, uint32_t dimension)
 {
     if (shift == 0)
     {
         return 0;
     }
-    u32 x = unit_factor << (shift - 1);
+    uint32_t x = unit_factor << (shift - 1);
     if (x >= dimension)
     {
         while (--shift)
@@ -100,12 +101,12 @@ struct LevelInfo
     return shift;
 }
 
-[[nodiscard]] constexpr u32 AdjustMipSize(u32 size, u32 level)
+[[nodiscard]] constexpr uint32_t AdjustMipSize(uint32_t size, uint32_t level)
 {
-    return std::max<u32>(size >> level, 1);
+    return std::max<uint32_t>(size >> level, 1);
 }
 
-[[nodiscard]] constexpr Extent3D AdjustMipSize(Extent3D size, s32 level)
+[[nodiscard]] constexpr Extent3D AdjustMipSize(Extent3D size, int32_t level)
 {
     return Extent3D{
         .width = AdjustMipSize(size.width, level),
@@ -114,7 +115,7 @@ struct LevelInfo
     };
 }
 
-[[nodiscard]] Extent3D AdjustSamplesSize(Extent3D size, s32 num_samples)
+[[nodiscard]] Extent3D AdjustSamplesSize(Extent3D size, int32_t num_samples)
 {
     const auto [samples_x, samples_y] = SamplesLog2(num_samples);
     return Extent3D{
@@ -124,8 +125,8 @@ struct LevelInfo
     };
 }
 
-template <u32 GOB_EXTENT>
-[[nodiscard]] constexpr u32 AdjustMipBlockSize(u32 num_tiles, u32 block_size, u32 level)
+template <uint32_t GOB_EXTENT>
+[[nodiscard]] constexpr uint32_t AdjustMipBlockSize(uint32_t num_tiles, uint32_t block_size, uint32_t level)
 {
     do
     {
@@ -138,7 +139,7 @@ template <u32 GOB_EXTENT>
 }
 
 [[nodiscard]] constexpr Extent3D AdjustMipBlockSize(Extent3D num_tiles, Extent3D block_size,
-                                                    u32 level, u32 num_levels)
+                                                    uint32_t level, uint32_t num_levels)
 {
     return {
         .width = AdjustMipBlockSize<GOB_SIZE_X>(num_tiles.width, block_size.width, level),
@@ -158,23 +159,23 @@ template <u32 GOB_EXTENT>
     };
 }
 
-[[nodiscard]] constexpr u32 BytesPerBlockLog2(u32 bytes_per_block)
+[[nodiscard]] constexpr uint32_t BytesPerBlockLog2(uint32_t bytes_per_block)
 {
     return std::countl_zero(bytes_per_block) ^ 0x1F;
 }
 
-[[nodiscard]] constexpr u32 BytesPerBlockLog2(PixelFormat format)
+[[nodiscard]] constexpr uint32_t BytesPerBlockLog2(PixelFormat format)
 {
     return BytesPerBlockLog2(BytesPerBlock(format));
 }
 
-[[nodiscard]] constexpr u32 NumBlocks(Extent3D size, Extent2D tile_size)
+[[nodiscard]] constexpr uint32_t NumBlocks(Extent3D size, Extent2D tile_size)
 {
     const Extent3D num_blocks = AdjustTileSize(size, tile_size);
     return num_blocks.width * num_blocks.height * num_blocks.depth;
 }
 
-[[nodiscard]] constexpr u32 AdjustSize(u32 size, u32 level, u32 block_size)
+[[nodiscard]] constexpr uint32_t AdjustSize(uint32_t size, uint32_t level, uint32_t block_size)
 {
     return Common::DivCeil(AdjustMipSize(size, level), block_size);
 }
@@ -184,7 +185,7 @@ template <u32 GOB_EXTENT>
     return {DefaultBlockWidth(format), DefaultBlockHeight(format)};
 }
 
-[[nodiscard]] constexpr Extent3D NumLevelBlocks(const LevelInfo & info, u32 level)
+[[nodiscard]] constexpr Extent3D NumLevelBlocks(const LevelInfo & info, uint32_t level)
 {
     return Extent3D{
         .width = AdjustSize(info.size.width, level, info.tile_size.width) << info.bpp_log2,
@@ -193,7 +194,7 @@ template <u32 GOB_EXTENT>
     };
 }
 
-[[nodiscard]] constexpr Extent3D TileShift(const LevelInfo & info, u32 level)
+[[nodiscard]] constexpr Extent3D TileShift(const LevelInfo & info, uint32_t level)
 {
     if (level == 0 && info.num_levels == 1)
     {
@@ -211,7 +212,7 @@ template <u32 GOB_EXTENT>
     };
 }
 
-[[nodiscard]] constexpr Extent2D GobSize(u32 bpp_log2, u32 block_height, u32 tile_width_spacing)
+[[nodiscard]] constexpr Extent2D GobSize(uint32_t bpp_log2, uint32_t block_height, uint32_t tile_width_spacing)
 {
     return Extent2D{
         .width = GOB_SIZE_X_SHIFT - bpp_log2 + tile_width_spacing,
@@ -220,14 +221,14 @@ template <u32 GOB_EXTENT>
 }
 
 [[nodiscard]] constexpr bool IsSmallerThanGobSize(Extent3D num_tiles, Extent2D gob,
-                                                  u32 block_depth)
+                                                  uint32_t block_depth)
 {
     return num_tiles.width <= (1U << gob.width) || num_tiles.height <= (1U << gob.height) ||
            num_tiles.depth < (1U << block_depth);
 }
 
-[[nodiscard]] constexpr u32 StrideAlignment(Extent3D num_tiles, Extent3D block, Extent2D gob,
-                                            u32 bpp_log2)
+[[nodiscard]] constexpr uint32_t StrideAlignment(Extent3D num_tiles, Extent3D block, Extent2D gob,
+                                            uint32_t bpp_log2)
 {
     if (IsSmallerThanGobSize(num_tiles, gob, block.depth))
     {
@@ -239,14 +240,14 @@ template <u32 GOB_EXTENT>
     }
 }
 
-[[nodiscard]] constexpr u32 StrideAlignment(Extent3D num_tiles, Extent3D block, u32 bpp_log2,
-                                            u32 tile_width_spacing)
+[[nodiscard]] constexpr uint32_t StrideAlignment(Extent3D num_tiles, Extent3D block, uint32_t bpp_log2,
+                                            uint32_t tile_width_spacing)
 {
     const Extent2D gob = GobSize(bpp_log2, block.height, tile_width_spacing);
     return StrideAlignment(num_tiles, block, gob, bpp_log2);
 }
 
-[[nodiscard]] constexpr Extent2D NumGobs(const LevelInfo & info, u32 level)
+[[nodiscard]] constexpr Extent2D NumGobs(const LevelInfo & info, uint32_t level)
 {
     const Extent3D blocks = NumLevelBlocks(info, level);
     const Extent2D gobs{
@@ -255,14 +256,14 @@ template <u32 GOB_EXTENT>
     };
     const Extent2D gob = GobSize(info.bpp_log2, info.block.height, info.tile_width_spacing);
     const bool is_small = IsSmallerThanGobSize(blocks, gob, info.block.depth);
-    const u32 alignment = is_small ? 0 : info.tile_width_spacing;
+    const uint32_t alignment = is_small ? 0 : info.tile_width_spacing;
     return Extent2D{
         .width = Common::AlignUpLog2(gobs.width, alignment),
         .height = gobs.height,
     };
 }
 
-[[nodiscard]] constexpr Extent3D LevelTiles(const LevelInfo & info, u32 level)
+[[nodiscard]] constexpr Extent3D LevelTiles(const LevelInfo & info, uint32_t level)
 {
     const Extent3D blocks = NumLevelBlocks(info, level);
     const Extent3D tile_shift = TileShift(info, level);
@@ -274,35 +275,35 @@ template <u32 GOB_EXTENT>
     };
 }
 
-[[nodiscard]] constexpr u32 CalculateLevelSize(const LevelInfo & info, u32 level)
+[[nodiscard]] constexpr uint32_t CalculateLevelSize(const LevelInfo & info, uint32_t level)
 {
     const Extent3D tile_shift = TileShift(info, level);
     const Extent3D tiles = LevelTiles(info, level);
-    const u32 num_tiles = tiles.width * tiles.height * tiles.depth;
-    const u32 shift = GOB_SIZE_SHIFT + tile_shift.width + tile_shift.height + tile_shift.depth;
+    const uint32_t num_tiles = tiles.width * tiles.height * tiles.depth;
+    const uint32_t shift = GOB_SIZE_SHIFT + tile_shift.width + tile_shift.height + tile_shift.depth;
     return num_tiles << shift;
 }
 
-[[nodiscard]] constexpr LevelArray CalculateLevelSizes(const LevelInfo & info, u32 num_levels)
+[[nodiscard]] constexpr LevelArray CalculateLevelSizes(const LevelInfo & info, uint32_t num_levels)
 {
     ASSERT(num_levels <= MAX_MIP_LEVELS);
     LevelArray sizes{};
-    for (u32 level = 0; level < num_levels; ++level)
+    for (uint32_t level = 0; level < num_levels; ++level)
     {
         sizes[level] = CalculateLevelSize(info, level);
     }
     return sizes;
 }
 
-[[nodiscard]] u32 CalculateLevelBytes(const LevelArray & sizes, u32 num_levels)
+[[nodiscard]] uint32_t CalculateLevelBytes(const LevelArray & sizes, uint32_t num_levels)
 {
     return std::reduce(sizes.begin(), sizes.begin() + num_levels, 0U);
 }
 
 [[nodiscard]] constexpr LevelInfo MakeLevelInfo(PixelFormat format, Extent3D size, Extent3D block,
-                                                u32 tile_width_spacing, u32 num_levels)
+                                                uint32_t tile_width_spacing, uint32_t num_levels)
 {
-    const u32 bytes_per_block = BytesPerBlock(format);
+    const uint32_t bytes_per_block = BytesPerBlock(format);
     return {
         .size =
             {
@@ -324,28 +325,28 @@ template <u32 GOB_EXTENT>
                          info.resources.levels);
 }
 
-[[nodiscard]] constexpr u32 CalculateLevelOffset(PixelFormat format, Extent3D size, Extent3D block,
-                                                 u32 tile_width_spacing, u32 level)
+[[nodiscard]] constexpr uint32_t CalculateLevelOffset(PixelFormat format, Extent3D size, Extent3D block,
+                                                 uint32_t tile_width_spacing, uint32_t level)
 {
     const LevelInfo info = MakeLevelInfo(format, size, block, tile_width_spacing, level);
-    u32 offset = 0;
-    for (u32 current_level = 0; current_level < level; ++current_level)
+    uint32_t offset = 0;
+    for (uint32_t current_level = 0; current_level < level; ++current_level)
     {
         offset += CalculateLevelSize(info, current_level);
     }
     return offset;
 }
 
-[[nodiscard]] constexpr u32 AlignLayerSize(u32 size_bytes, Extent3D size, Extent3D block,
-                                           u32 tile_size_y, u32 tile_width_spacing)
+[[nodiscard]] constexpr uint32_t AlignLayerSize(uint32_t size_bytes, Extent3D size, Extent3D block,
+                                           uint32_t tile_size_y, uint32_t tile_width_spacing)
 {
     // https://github.com/Ryujinx/Ryujinx/blob/1c9aba6de1520aea5480c032e0ff5664ac1bb36f/Ryujinx.Graphics.Texture/SizeCalculator.cs#L134
     if (tile_width_spacing > 0)
     {
-        const u32 alignment_log2 = GOB_SIZE_SHIFT + tile_width_spacing + block.height + block.depth;
+        const uint32_t alignment_log2 = GOB_SIZE_SHIFT + tile_width_spacing + block.height + block.depth;
         return Common::AlignUpLog2(size_bytes, alignment_log2);
     }
-    const u32 aligned_height = Common::AlignUp(size.height, tile_size_y);
+    const uint32_t aligned_height = Common::AlignUp(size.height, tile_size_y);
     while (block.height != 0 && aligned_height <= (1U << (block.height - 1)) * GOB_SIZE_Y)
     {
         --block.height;
@@ -354,8 +355,8 @@ template <u32 GOB_EXTENT>
     {
         --block.depth;
     }
-    const u32 block_shift = GOB_SIZE_SHIFT + block.height + block.depth;
-    const u32 num_blocks = size_bytes >> block_shift;
+    const uint32_t block_shift = GOB_SIZE_SHIFT + block.height + block.depth;
+    const uint32_t num_blocks = size_bytes >> block_shift;
     if (size_bytes != num_blocks << block_shift)
     {
         return (num_blocks + 1) << block_shift;
@@ -386,9 +387,9 @@ template <u32 GOB_EXTENT>
 [[nodiscard]] std::optional<SubresourceExtent> ResolveOverlapRightAddress3D(
     const ImageInfo & new_info, GPUVAddr gpu_addr, const ImageBase & overlap, bool strict_size)
 {
-    const boost::container::small_vector<u32, 16> slice_offsets = CalculateSliceOffsets(new_info);
-    const u32 diff = static_cast<u32>(overlap.gpu_addr - gpu_addr);
-    const boost::container::small_vector<u32, 16>::const_iterator it = std::ranges::find(slice_offsets, diff);
+    const boost::container::small_vector<uint32_t, 16> slice_offsets = CalculateSliceOffsets(new_info);
+    const uint32_t diff = static_cast<uint32_t>(overlap.gpu_addr - gpu_addr);
+    const boost::container::small_vector<uint32_t, 16>::const_iterator it = std::ranges::find(slice_offsets, diff);
     if (it == slice_offsets.end())
     {
         return std::nullopt;
@@ -400,7 +401,7 @@ template <u32 GOB_EXTENT>
     {
         return std::nullopt;
     }
-    const u32 mip_depth = AdjustMipSize(new_info.size.depth, base.level);
+    const uint32_t mip_depth = AdjustMipSize(new_info.size.depth, base.level);
     if (mip_depth < info.size.depth + base.layer)
     {
         return std::nullopt;
@@ -418,25 +419,25 @@ template <u32 GOB_EXTENT>
 [[nodiscard]] std::optional<SubresourceExtent> ResolveOverlapRightAddress2D(
     const ImageInfo & new_info, GPUVAddr gpu_addr, const ImageBase & overlap, bool strict_size)
 {
-    const u64 layer_stride = new_info.layer_stride;
-    const u64 new_size = layer_stride * new_info.resources.layers;
-    const u64 diff = overlap.gpu_addr - gpu_addr;
+    const uint64_t layer_stride = new_info.layer_stride;
+    const uint64_t new_size = layer_stride * new_info.resources.layers;
+    const uint64_t diff = overlap.gpu_addr - gpu_addr;
     if (diff > new_size)
     {
         return std::nullopt;
     }
-    const s32 base_layer = static_cast<s32>(diff / layer_stride);
-    const s32 mip_offset = static_cast<s32>(diff % layer_stride);
+    const int32_t base_layer = static_cast<int32_t>(diff / layer_stride);
+    const int32_t mip_offset = static_cast<int32_t>(diff % layer_stride);
     const std::array offsets = CalculateMipLevelOffsets(new_info);
     const LevelArray::const_iterator end = offsets.begin() + new_info.resources.levels;
-    const LevelArray::const_iterator it = std::find(offsets.begin(), end, static_cast<u32>(mip_offset));
+    const LevelArray::const_iterator it = std::find(offsets.begin(), end, static_cast<uint32_t>(mip_offset));
     if (it == end)
     {
         // Mipmap is not aligned to any valid size
         return std::nullopt;
     }
     const SubresourceBase base{
-        .level = static_cast<s32>(std::distance(offsets.begin(), it)),
+        .level = static_cast<int32_t>(std::distance(offsets.begin(), it)),
         .layer = base_layer,
     };
     const ImageInfo & info = overlap.info;
@@ -456,7 +457,7 @@ template <u32 GOB_EXTENT>
 
 [[nodiscard]] std::optional<OverlapResult> ResolveOverlapRightAddress(const ImageInfo & new_info,
                                                                       GPUVAddr gpu_addr,
-                                                                      VAddr cpu_addr,
+                                                                      DAddr cpu_addr,
                                                                       const ImageBase & overlap,
                                                                       bool strict_size)
 {
@@ -482,7 +483,7 @@ template <u32 GOB_EXTENT>
 
 [[nodiscard]] std::optional<OverlapResult> ResolveOverlapLeftAddress(const ImageInfo & new_info,
                                                                      GPUVAddr gpu_addr,
-                                                                     VAddr cpu_addr,
+                                                                     DAddr cpu_addr,
                                                                      const ImageBase & overlap,
                                                                      bool strict_size)
 {
@@ -501,10 +502,10 @@ template <u32 GOB_EXTENT>
         return std::nullopt;
     }
     const SubresourceExtent resources = new_info.resources;
-    s32 layers;
+    int32_t layers;
     if (info.type == ImageType::e3D)
     {
-        const u32 mip_depth = AdjustMipSize(info.size.depth, base->level);
+        const uint32_t mip_depth = AdjustMipSize(info.size.depth, base->level);
         if (mip_depth < new_info.size.depth + base->layer)
         {
             return std::nullopt;
@@ -535,20 +536,20 @@ template <u32 GOB_EXTENT>
 [[nodiscard]] Extent2D PitchLinearAlignedSize(const ImageInfo & info)
 {
     // https://github.com/Ryujinx/Ryujinx/blob/1c9aba6de1520aea5480c032e0ff5664ac1bb36f/Ryujinx.Graphics.Texture/SizeCalculator.cs#L212
-    static constexpr u32 STRIDE_ALIGNMENT = 32;
+    static constexpr uint32_t STRIDE_ALIGNMENT = 32;
     ASSERT(info.type == ImageType::Linear);
     const Extent2D num_tiles{
         .width = Common::DivCeil(info.size.width, DefaultBlockWidth(info.format)),
         .height = Common::DivCeil(info.size.height, DefaultBlockHeight(info.format)),
     };
-    const u32 width_alignment = STRIDE_ALIGNMENT / BytesPerBlock(info.format);
+    const uint32_t width_alignment = STRIDE_ALIGNMENT / BytesPerBlock(info.format);
     return Extent2D{
         .width = Common::AlignUp(num_tiles.width, width_alignment),
         .height = num_tiles.height,
     };
 }
 
-[[nodiscard]] Extent3D BlockLinearAlignedSize(const ImageInfo & info, u32 level)
+[[nodiscard]] Extent3D BlockLinearAlignedSize(const ImageInfo & info, uint32_t level)
 {
     // https://github.com/Ryujinx/Ryujinx/blob/1c9aba6de1520aea5480c032e0ff5664ac1bb36f/Ryujinx.Graphics.Texture/SizeCalculator.cs#L176
     ASSERT(info.type != ImageType::Linear);
@@ -558,8 +559,8 @@ template <u32 GOB_EXTENT>
         .height = Common::DivCeil(size.height, DefaultBlockHeight(info.format)),
         .depth = size.depth,
     };
-    const u32 bpp_log2 = BytesPerBlockLog2(info.format);
-    const u32 alignment = StrideAlignment(num_tiles, info.block, bpp_log2, info.tile_width_spacing);
+    const uint32_t bpp_log2 = BytesPerBlockLog2(info.format);
+    const uint32_t alignment = StrideAlignment(num_tiles, info.block, bpp_log2, info.tile_width_spacing);
     const Extent3D mip_block = AdjustMipBlockSize(num_tiles, info.block, 0, info.resources.levels);
     return Extent3D{
         .width = Common::AlignUpLog2(num_tiles.width, alignment),
@@ -568,10 +569,10 @@ template <u32 GOB_EXTENT>
     };
 }
 
-[[nodiscard]] constexpr u32 NumBlocksPerLayer(const ImageInfo & info, Extent2D tile_size) noexcept
+[[nodiscard]] constexpr uint32_t NumBlocksPerLayer(const ImageInfo & info, Extent2D tile_size) noexcept
 {
-    u32 num_blocks = 0;
-    for (s32 level = 0; level < info.resources.levels; ++level)
+    uint32_t num_blocks = 0;
+    for (int32_t level = 0; level < info.resources.levels; ++level)
     {
         const Extent3D mip_size = AdjustMipSize(info.size, level);
         num_blocks += NumBlocks(mip_size, tile_size);
@@ -579,11 +580,11 @@ template <u32 GOB_EXTENT>
     return num_blocks;
 }
 
-[[nodiscard]] u32 NumSlices(const ImageInfo & info) noexcept
+[[nodiscard]] uint32_t NumSlices(const ImageInfo & info) noexcept
 {
     ASSERT(info.type == ImageType::e3D);
-    u32 num_slices = 0;
-    for (s32 level = 0; level < info.resources.levels; ++level)
+    uint32_t num_slices = 0;
+    for (int32_t level = 0; level < info.resources.levels; ++level)
     {
         num_slices += AdjustMipSize(info.size.depth, level);
     }
@@ -592,7 +593,7 @@ template <u32 GOB_EXTENT>
 
 void SwizzlePitchLinearImage(Tegra::MemoryManager & gpu_memory, GPUVAddr gpu_addr,
                              const ImageInfo & info, const BufferImageCopy & copy,
-                             std::span<const u8> memory)
+                             std::span<const uint8_t> memory)
 {
     ASSERT(copy.image_offset.z == 0);
     ASSERT(copy.image_extent.depth == 1);
@@ -605,12 +606,12 @@ void SwizzlePitchLinearImage(Tegra::MemoryManager & gpu_memory, GPUVAddr gpu_add
         return;
     }
 
-    const u32 bytes_per_block = BytesPerBlock(info.format);
-    const u32 row_length = copy.image_extent.width * bytes_per_block;
-    const u32 guest_offset_x = copy.image_offset.x * bytes_per_block;
-    const u64 guest_offset_0 =
-        u64{guest_offset_x} + static_cast<u64>(copy.image_offset.y) * info.pitch;
-    const u8 * const src_base = memory.data() + copy.buffer_offset;
+    const uint32_t bytes_per_block = BytesPerBlock(info.format);
+    const uint32_t row_length = copy.image_extent.width * bytes_per_block;
+    const uint32_t guest_offset_x = copy.image_offset.x * bytes_per_block;
+    const uint64_t guest_offset_0 =
+        uint64_t{guest_offset_x} + static_cast<uint64_t>(copy.image_offset.y) * info.pitch;
+    const uint8_t * const src_base = memory.data() + copy.buffer_offset;
 
     if (row_length == info.pitch && guest_offset_x == 0)
     {
@@ -624,17 +625,17 @@ void SwizzlePitchLinearImage(Tegra::MemoryManager & gpu_memory, GPUVAddr gpu_add
         const size_t span_bytes = size_t{copy.image_extent.height - 1} * info.pitch + row_length;
         struct RowCopyCtx
         {
-            const u8 * src;
-            u32 pitch;
-            u32 row_length;
-            u32 height;
+            const uint8_t * src;
+            uint32_t pitch;
+            uint32_t row_length;
+            uint32_t height;
         };
         RowCopyCtx ctx{src_base, info.pitch, row_length, copy.image_extent.height};
         const bool ran_in_place = gpu_memory.TryRunInPlaceGpuReadback(
             gpu_addr + guest_offset_0, span_bytes,
-            [](u8 * dst, u64, void * user) {
+            [](uint8_t * dst, uint64_t, void * user) {
                 const RowCopyCtx * const c = static_cast<const RowCopyCtx *>(user);
-                for (u32 line = 0; line < c->height; ++line)
+                for (uint32_t line = 0; line < c->height; ++line)
                 {
                     const size_t off = size_t{line} * c->pitch;
                     std::memcpy(dst + off, c->src + off, c->row_length);
@@ -647,12 +648,12 @@ void SwizzlePitchLinearImage(Tegra::MemoryManager & gpu_memory, GPUVAddr gpu_add
         }
     }
 
-    for (u32 line = 0; line < copy.image_extent.height; ++line)
+    for (uint32_t line = 0; line < copy.image_extent.height; ++line)
     {
-        const u64 host_offset_y = u64{line} * info.pitch;
-        const u64 guest_offset_y =
-            static_cast<u64>(copy.image_offset.y + static_cast<s32>(line)) * info.pitch;
-        const u64 guest_offset = guest_offset_x + guest_offset_y;
+        const uint64_t host_offset_y = uint64_t{line} * info.pitch;
+        const uint64_t guest_offset_y =
+            static_cast<uint64_t>(copy.image_offset.y + static_cast<int32_t>(line)) * info.pitch;
+        const uint64_t guest_offset = guest_offset_x + guest_offset_y;
         gpu_memory.WriteBlockForGpuReadback(gpu_addr + guest_offset, src_base + host_offset_y,
                                             row_length);
     }
@@ -660,17 +661,17 @@ void SwizzlePitchLinearImage(Tegra::MemoryManager & gpu_memory, GPUVAddr gpu_add
 
 void SwizzleBlockLinearImage(Tegra::MemoryManager & gpu_memory, GPUVAddr gpu_addr,
                              const ImageInfo & info, const BufferImageCopy & copy,
-                             std::span<const u8> input, Common::ScratchBuffer<u8> & tmp_buffer)
+                             std::span<const uint8_t> input, Common::ScratchBuffer<uint8_t> & tmp_buffer)
 {
     const Extent3D size = info.size;
     const LevelInfo level_info = MakeLevelInfo(info);
     const Extent2D tile_size = DefaultBlockSize(info.format);
-    const u32 bytes_per_block = BytesPerBlock(info.format);
+    const uint32_t bytes_per_block = BytesPerBlock(info.format);
 
-    const s32 level = copy.image_subresource.base_level;
+    const int32_t level = copy.image_subresource.base_level;
     const Extent3D level_size = AdjustMipSize(size, level);
-    const u32 num_blocks_per_layer = NumBlocks(level_size, tile_size);
-    const u32 host_bytes_per_layer = num_blocks_per_layer * bytes_per_block;
+    const uint32_t num_blocks_per_layer = NumBlocks(level_size, tile_size);
+    const uint32_t host_bytes_per_layer = num_blocks_per_layer * bytes_per_block;
 
     UNIMPLEMENTED_IF(copy.image_offset.x != 0);
     UNIMPLEMENTED_IF(copy.image_offset.y != 0);
@@ -683,7 +684,7 @@ void SwizzleBlockLinearImage(Tegra::MemoryManager & gpu_memory, GPUVAddr gpu_add
 
     size_t host_offset = copy.buffer_offset;
 
-    const u32 num_levels = info.resources.levels;
+    const uint32_t num_levels = info.resources.levels;
     const std::array sizes = CalculateLevelSizes(level_info, num_levels);
     size_t guest_offset = CalculateLevelBytes(sizes, level);
     const size_t layer_stride =
@@ -691,20 +692,20 @@ void SwizzleBlockLinearImage(Tegra::MemoryManager & gpu_memory, GPUVAddr gpu_add
                        tile_size.height, info.tile_width_spacing);
     const size_t subresource_size = sizes[level];
 
-    for (s32 layer = 0; layer < info.resources.layers; ++layer)
+    for (int32_t layer = 0; layer < info.resources.layers; ++layer)
     {
-        const std::span<const u8> src = input.subspan(host_offset);
+        const std::span<const uint8_t> src = input.subspan(host_offset);
         struct SwizzleCtx
         {
-            std::span<const u8> src;
-            u32 bytes_per_block;
+            std::span<const uint8_t> src;
+            uint32_t bytes_per_block;
             Extent3D num_tiles;
             Extent3D block;
         };
         SwizzleCtx ctx{src, bytes_per_block, num_tiles, block};
-        const auto swizzle_cb = [](u8* dst, u64 dst_size, void* user) {
+        const auto swizzle_cb = [](uint8_t* dst, uint64_t dst_size, void* user) {
             const SwizzleCtx& c = *static_cast<const SwizzleCtx*>(user);
-            SwizzleTexture(std::span<u8>(dst, static_cast<size_t>(dst_size)), c.src,
+            SwizzleTexture(std::span<uint8_t>(dst, static_cast<size_t>(dst_size)), c.src,
                            c.bytes_per_block, c.num_tiles.width, c.num_tiles.height,
                            c.num_tiles.depth, c.block.height, c.block.depth);
         };
@@ -717,7 +718,7 @@ void SwizzleBlockLinearImage(Tegra::MemoryManager & gpu_memory, GPUVAddr gpu_add
             // Preserve untouched block-linear padding bytes before swizzling tiles into
             // tmp_buffer, then commit through WriteBlockForGpuReadback to merge CPU writes.
             gpu_memory.ReadBlockUnsafe(gpu_addr + guest_offset, tmp_buffer.data(), subresource_size);
-            SwizzleTexture(std::span<u8>(tmp_buffer.data(), subresource_size), src, bytes_per_block,
+            SwizzleTexture(std::span<uint8_t>(tmp_buffer.data(), subresource_size), src, bytes_per_block,
                            num_tiles.width, num_tiles.height, num_tiles.depth, block.height,
                            block.depth);
             gpu_memory.WriteBlockForGpuReadback(gpu_addr + guest_offset, tmp_buffer.data(),
@@ -741,7 +742,7 @@ void SwizzleBlockLinearImage(Tegra::MemoryManager & gpu_memory, GPUVAddr gpu_add
 
 } // Anonymous namespace
 
-u32 CalculateGuestSizeInBytes(const ImageInfo & info) noexcept
+uint32_t CalculateGuestSizeInBytes(const ImageInfo & info) noexcept
 {
     if (info.type == ImageType::Buffer)
     {
@@ -762,7 +763,7 @@ u32 CalculateGuestSizeInBytes(const ImageInfo & info) noexcept
     }
 }
 
-u32 CalculateUnswizzledSizeBytes(const ImageInfo & info) noexcept
+uint32_t CalculateUnswizzledSizeBytes(const ImageInfo & info) noexcept
 {
     if (info.type == ImageType::Buffer)
     {
@@ -776,7 +777,7 @@ u32 CalculateUnswizzledSizeBytes(const ImageInfo & info) noexcept
     return NumBlocksPerLayer(info, tile_size) * info.resources.layers * BytesPerBlock(info.format);
 }
 
-u32 CalculateConvertedSizeBytes(const ImageInfo & info) noexcept
+uint32_t CalculateConvertedSizeBytes(const ImageInfo & info) noexcept
 {
     if (info.type == ImageType::Buffer)
     {
@@ -786,15 +787,15 @@ u32 CalculateConvertedSizeBytes(const ImageInfo & info) noexcept
     if (IsPixelFormatASTC(info.format) && videoSettings.astc_recompression !=
                                               AstcRecompression::Uncompressed)
     {
-        const u32 bpp_div =
+        const uint32_t bpp_div =
             videoSettings.astc_recompression == AstcRecompression::Bc1 ? 2
                                                                        : 1;
         // NumBlocksPerLayer doesn't account for this correctly, so we have to do it manually.
-        u32 output_size = 0;
-        for (s32 i = 0; i < info.resources.levels; i++)
+        uint32_t output_size = 0;
+        for (int32_t i = 0; i < info.resources.levels; i++)
         {
             const Extent3D mip_size = AdjustMipSize(info.size, i);
-            const u32 plane_dim =
+            const uint32_t plane_dim =
                 Common::AlignUp(mip_size.width, 4U) * Common::AlignUp(mip_size.height, 4U);
             output_size += (plane_dim * info.size.depth * info.resources.layers) / bpp_div;
         }
@@ -804,17 +805,17 @@ u32 CalculateConvertedSizeBytes(const ImageInfo & info) noexcept
            ConvertedBytesPerBlock(info.format);
 }
 
-u32 CalculateLayerStride(const ImageInfo & info) noexcept
+uint32_t CalculateLayerStride(const ImageInfo & info) noexcept
 {
     ASSERT(info.type != ImageType::Linear);
-    const u32 layer_size = CalculateLayerSize(info);
+    const uint32_t layer_size = CalculateLayerSize(info);
     const Extent3D size = info.size;
     const Extent3D block = info.block;
-    const u32 tile_size_y = DefaultBlockHeight(info.format);
+    const uint32_t tile_size_y = DefaultBlockHeight(info.format);
     return AlignLayerSize(layer_size, size, block, tile_size_y, info.tile_width_spacing);
 }
 
-u32 CalculateLayerSize(const ImageInfo & info) noexcept
+uint32_t CalculateLayerSize(const ImageInfo & info) noexcept
 {
     ASSERT(info.type != ImageType::Linear);
     return CalculateLevelOffset(info.format, info.size, info.block, info.tile_width_spacing,
@@ -827,11 +828,11 @@ LevelArray CalculateMipLevelOffsets(const ImageInfo & info) noexcept
     {
         return {};
     }
-    ASSERT(info.resources.levels <= static_cast<s32>(MAX_MIP_LEVELS));
+    ASSERT(info.resources.levels <= static_cast<int32_t>(MAX_MIP_LEVELS));
     const LevelInfo level_info = MakeLevelInfo(info);
     LevelArray offsets{};
-    u32 offset = 0;
-    for (s32 level = 0; level < info.resources.levels; ++level)
+    uint32_t offset = 0;
+    for (int32_t level = 0; level < info.resources.levels; ++level)
     {
         offsets[level] = offset;
         offset += CalculateLevelSize(level_info, level);
@@ -841,36 +842,36 @@ LevelArray CalculateMipLevelOffsets(const ImageInfo & info) noexcept
 
 LevelArray CalculateMipLevelSizes(const ImageInfo & info) noexcept
 {
-    const u32 num_levels = info.resources.levels;
+    const uint32_t num_levels = info.resources.levels;
     const LevelInfo level_info = MakeLevelInfo(info);
     LevelArray sizes{};
-    for (u32 level = 0; level < num_levels; ++level)
+    for (uint32_t level = 0; level < num_levels; ++level)
     {
         sizes[level] = CalculateLevelSize(level_info, level);
     }
     return sizes;
 }
 
-boost::container::small_vector<u32, 16> CalculateSliceOffsets(const ImageInfo & info)
+boost::container::small_vector<uint32_t, 16> CalculateSliceOffsets(const ImageInfo & info)
 {
     ASSERT(info.type == ImageType::e3D);
-    boost::container::small_vector<u32, 16> offsets;
+    boost::container::small_vector<uint32_t, 16> offsets;
     offsets.reserve(NumSlices(info));
 
     const LevelInfo level_info = MakeLevelInfo(info);
-    u32 mip_offset = 0;
-    for (s32 level = 0; level < info.resources.levels; ++level)
+    uint32_t mip_offset = 0;
+    for (int32_t level = 0; level < info.resources.levels; ++level)
     {
         const Extent3D tile_shift = TileShift(level_info, level);
         const Extent3D tiles = LevelTiles(level_info, level);
-        const u32 gob_size_shift = tile_shift.height + GOB_SIZE_SHIFT;
-        const u32 slice_size = (tiles.width * tiles.height) << gob_size_shift;
-        const u32 z_mask = (1U << tile_shift.depth) - 1;
-        const u32 depth = AdjustMipSize(info.size.depth, level);
-        for (u32 slice = 0; slice < depth; ++slice)
+        const uint32_t gob_size_shift = tile_shift.height + GOB_SIZE_SHIFT;
+        const uint32_t slice_size = (tiles.width * tiles.height) << gob_size_shift;
+        const uint32_t z_mask = (1U << tile_shift.depth) - 1;
+        const uint32_t depth = AdjustMipSize(info.size.depth, level);
+        for (uint32_t slice = 0; slice < depth; ++slice)
         {
-            const u32 z_low = slice & z_mask;
-            const u32 z_high = slice & ~z_mask;
+            const uint32_t z_low = slice & z_mask;
+            const uint32_t z_high = slice & ~z_mask;
             offsets.push_back(mip_offset + (z_low << gob_size_shift) + (z_high * slice_size));
         }
         mip_offset += CalculateLevelSize(level_info, level);
@@ -884,10 +885,10 @@ boost::container::small_vector<SubresourceBase, 16> CalculateSliceSubresources(
     ASSERT(info.type == ImageType::e3D);
     boost::container::small_vector<SubresourceBase, 16> subresources;
     subresources.reserve(NumSlices(info));
-    for (s32 level = 0; level < info.resources.levels; ++level)
+    for (int32_t level = 0; level < info.resources.levels; ++level)
     {
-        const s32 depth = AdjustMipSize(info.size.depth, level);
-        for (s32 slice = 0; slice < depth; ++slice)
+        const int32_t depth = AdjustMipSize(info.size.depth, level);
+        for (int32_t slice = 0; slice < depth; ++slice)
         {
             subresources.emplace_back(SubresourceBase{
                 .level = level,
@@ -898,13 +899,13 @@ boost::container::small_vector<SubresourceBase, 16> CalculateSliceSubresources(
     return subresources;
 }
 
-u32 CalculateLevelStrideAlignment(const ImageInfo & info, u32 level)
+uint32_t CalculateLevelStrideAlignment(const ImageInfo & info, uint32_t level)
 {
     const Extent2D tile_size = DefaultBlockSize(info.format);
     const Extent3D level_size = AdjustMipSize(info.size, level);
     const Extent3D num_tiles = AdjustTileSize(level_size, tile_size);
     const Extent3D block = AdjustMipBlockSize(num_tiles, info.block, level, info.resources.levels);
-    const u32 bpp_log2 = BytesPerBlockLog2(info.format);
+    const uint32_t bpp_log2 = BytesPerBlockLog2(info.format);
     return StrideAlignment(num_tiles, block, bpp_log2, info.tile_width_spacing);
 }
 
@@ -933,7 +934,7 @@ ImageViewType RenderTargetImageViewType(const ImageInfo & info) noexcept
 boost::container::small_vector<ImageCopy, 16> MakeShrinkImageCopies(const ImageInfo & dst,
                                                                     const ImageInfo & src,
                                                                     SubresourceBase base,
-                                                                    u32 up_scale, u32 down_shift)
+                                                                    uint32_t up_scale, uint32_t down_shift)
 {
     ASSERT(dst.resources.levels >= src.resources.levels);
 
@@ -950,7 +951,7 @@ boost::container::small_vector<ImageCopy, 16> MakeShrinkImageCopies(const ImageI
     const bool both_2d{src.type == ImageType::e2D && dst.type == ImageType::e2D};
     boost::container::small_vector<ImageCopy, 16> copies;
     copies.reserve(src.resources.levels);
-    for (s32 level = 0; level < src.resources.levels; ++level)
+    for (int32_t level = 0; level < src.resources.levels; ++level)
     {
         ImageCopy & copy = copies.emplace_back();
         copy.src_subresource = SubresourceLayers{
@@ -979,23 +980,23 @@ boost::container::small_vector<ImageCopy, 16> MakeShrinkImageCopies(const ImageI
         {
             copy.extent.depth = src.size.depth;
         }
-        copy.extent.width = std::max<u32>((copy.extent.width * up_scale) >> down_shift, 1);
+        copy.extent.width = std::max<uint32_t>((copy.extent.width * up_scale) >> down_shift, 1);
         if (both_2d)
         {
-            copy.extent.height = std::max<u32>((copy.extent.height * up_scale) >> down_shift, 1);
+            copy.extent.height = std::max<uint32_t>((copy.extent.height * up_scale) >> down_shift, 1);
         }
     }
     return copies;
 }
 
 boost::container::small_vector<ImageCopy, 16> MakeReinterpretImageCopies(const ImageInfo & src,
-                                                                         u32 up_scale,
-                                                                         u32 down_shift)
+                                                                         uint32_t up_scale,
+                                                                         uint32_t down_shift)
 {
     boost::container::small_vector<ImageCopy, 16> copies;
     copies.reserve(src.resources.levels);
     const bool is_3d = src.type == ImageType::e3D;
-    for (s32 level = 0; level < src.resources.levels; ++level)
+    for (int32_t level = 0; level < src.resources.levels; ++level)
     {
         ImageCopy & copy = copies.emplace_back();
         copy.src_subresource = SubresourceLayers{
@@ -1024,8 +1025,8 @@ boost::container::small_vector<ImageCopy, 16> MakeReinterpretImageCopies(const I
         {
             copy.extent.depth = src.size.depth;
         }
-        copy.extent.width = std::max<u32>((copy.extent.width * up_scale) >> down_shift, 1);
-        copy.extent.height = std::max<u32>((copy.extent.height * up_scale) >> down_shift, 1);
+        copy.extent.width = std::max<uint32_t>((copy.extent.width * up_scale) >> down_shift, 1);
+        copy.extent.height = std::max<uint32_t>((copy.extent.height * up_scale) >> down_shift, 1);
     }
     return copies;
 }
@@ -1053,11 +1054,11 @@ bool IsValidEntry(const Tegra::MemoryManager & gpu_memory, const TICEntry & conf
 boost::container::small_vector<BufferImageCopy, 16> UnswizzleImage(Tegra::MemoryManager & gpu_memory,
                                                                    GPUVAddr gpu_addr,
                                                                    const ImageInfo & info,
-                                                                   std::span<const u8> input,
-                                                                   std::span<u8> output)
+                                                                   std::span<const uint8_t> input,
+                                                                   std::span<uint8_t> output)
 {
     const size_t guest_size_bytes = input.size_bytes();
-    const u32 bpp_log2 = BytesPerBlockLog2(info.format);
+    const uint32_t bpp_log2 = BytesPerBlockLog2(info.format);
     const Extent2D tile_size = DefaultBlockSize(info.format);
     const Extent3D size = info.size;
 
@@ -1083,22 +1084,22 @@ boost::container::small_vector<BufferImageCopy, 16> UnswizzleImage(Tegra::Memory
         }};
     }
     const LevelInfo level_info = MakeLevelInfo(info);
-    const s32 num_layers = info.resources.layers;
-    const s32 num_levels = info.resources.levels;
+    const int32_t num_layers = info.resources.layers;
+    const int32_t num_levels = info.resources.levels;
     const std::array level_sizes = CalculateLevelSizes(level_info, num_levels);
     const Extent2D gob = GobSize(bpp_log2, info.block.height, info.tile_width_spacing);
-    const u32 layer_size = CalculateLevelBytes(level_sizes, num_levels);
-    const u32 layer_stride = AlignLayerSize(layer_size, size, level_info.block, tile_size.height,
+    const uint32_t layer_size = CalculateLevelBytes(level_sizes, num_levels);
+    const uint32_t layer_stride = AlignLayerSize(layer_size, size, level_info.block, tile_size.height,
                                             info.tile_width_spacing);
     size_t guest_offset = 0;
-    u32 host_offset = 0;
+    uint32_t host_offset = 0;
     boost::container::small_vector<BufferImageCopy, 16> copies(num_levels);
 
-    for (s32 level = 0; level < num_levels; ++level)
+    for (int32_t level = 0; level < num_levels; ++level)
     {
         const Extent3D level_size = AdjustMipSize(size, level);
-        const u32 num_blocks_per_layer = NumBlocks(level_size, tile_size);
-        const u32 host_bytes_per_layer = num_blocks_per_layer << bpp_log2;
+        const uint32_t num_blocks_per_layer = NumBlocks(level_size, tile_size);
+        const uint32_t host_bytes_per_layer = num_blocks_per_layer << bpp_log2;
         copies[level] = BufferImageCopy{
             .buffer_offset = host_offset,
             .buffer_size = static_cast<size_t>(host_bytes_per_layer) * num_layers,
@@ -1116,13 +1117,13 @@ boost::container::small_vector<BufferImageCopy, 16> UnswizzleImage(Tegra::Memory
         const Extent3D num_tiles = AdjustTileSize(level_size, tile_size);
         const Extent3D block =
             AdjustMipBlockSize(num_tiles, level_info.block, level, level_info.num_levels);
-        const u32 stride_alignment = StrideAlignment(num_tiles, info.block, gob, bpp_log2);
+        const uint32_t stride_alignment = StrideAlignment(num_tiles, info.block, gob, bpp_log2);
         size_t guest_layer_offset = 0;
 
-        for (s32 layer = 0; layer < info.resources.layers; ++layer)
+        for (int32_t layer = 0; layer < info.resources.layers; ++layer)
         {
-            const std::span<u8> dst = output.subspan(host_offset);
-            const std::span<const u8> src = input.subspan(guest_offset + guest_layer_offset);
+            const std::span<uint8_t> dst = output.subspan(host_offset);
+            const std::span<const uint8_t> src = input.subspan(guest_offset + guest_layer_offset);
             UnswizzleTexture(dst, src, 1U << bpp_log2, num_tiles.width, num_tiles.height,
                              num_tiles.depth, block.height, block.depth, stride_alignment);
             guest_layer_offset += layer_stride;
@@ -1135,93 +1136,93 @@ boost::container::small_vector<BufferImageCopy, 16> UnswizzleImage(Tegra::Memory
 
 namespace {
 /// Largest block of a 2D image: one GOB wide, 32 GOBs tall
-constexpr u32 MAX_BLOCK_BYTES = GOB_SIZE << 5;
+constexpr uint32_t MAX_BLOCK_BYTES = GOB_SIZE << 5;
 
-void AppendUnswizzleRows(UnswizzlePlan& plan, GPUVAddr gpu_addr, const ImageInfo& info, u64 begin,
-                         u64 end) {
+void AppendUnswizzleRows(UnswizzlePlan& plan, GPUVAddr gpu_addr, const ImageInfo& info, uint64_t begin,
+                         uint64_t end) {
     // Port of Lichii 073b877965 (chunked staging uploads of large 2D images).
     if (info.type != ImageType::e2D || info.size.depth != 1 || info.block.depth != 0 ||
         info.num_samples != 1 || begin >= end) {
         plan.layout_valid = false;
         return;
     }
-    const u32 bpp_log2 = BytesPerBlockLog2(info.format);
+    const uint32_t bpp_log2 = BytesPerBlockLog2(info.format);
     plan.bpp_log2 = bpp_log2;
     const Extent2D tile_size = DefaultBlockSize(info.format);
     const LevelInfo level_info = MakeLevelInfo(info);
-    const s32 num_levels = info.resources.levels;
+    const int32_t num_levels = info.resources.levels;
     const std::array level_sizes = CalculateLevelSizes(level_info, num_levels);
-    const u32 layer_size = CalculateLevelBytes(level_sizes, num_levels);
-    const u32 layer_stride = AlignLayerSize(layer_size, info.size, level_info.block,
+    const uint32_t layer_size = CalculateLevelBytes(level_sizes, num_levels);
+    const uint32_t layer_stride = AlignLayerSize(layer_size, info.size, level_info.block,
                                             tile_size.height, info.tile_width_spacing);
     // Tiles across one GOB (64 bytes). A run of blocks is unswizzled as an image that many GOBs
     // wide: tile width spacing only pads the end of each block row.
-    const u32 gob_tiles = 1U << (GOB_SIZE_X_SHIFT - bpp_log2);
-    const u32 run_alignment = GOB_SIZE_X_SHIFT - bpp_log2;
-    u32 level_offset = 0;
+    const uint32_t gob_tiles = 1U << (GOB_SIZE_X_SHIFT - bpp_log2);
+    const uint32_t run_alignment = GOB_SIZE_X_SHIFT - bpp_log2;
+    uint32_t level_offset = 0;
     // Copies need offsets that are multiples of the texel size, and of 4 for depth and stencil
     constexpr size_t host_alignment = 16;
     size_t host_offset = Common::AlignUp(plan.total_host_bytes, host_alignment);
-    for (s32 level = 0; level < num_levels; ++level) {
+    for (int32_t level = 0; level < num_levels; ++level) {
         const Extent3D level_size = AdjustMipSize(info.size, level);
         const Extent3D num_tiles = AdjustTileSize(level_size, tile_size);
         const Extent3D block =
             AdjustMipBlockSize(num_tiles, level_info.block, level, level_info.num_levels);
         // Each block (one GOB wide, GOB height << block height tall) is contiguous, and blocks
         // are stored left to right, one block row (band) after the other.
-        const u32 rows_per_band = GOB_SIZE_Y << block.height;
-        const u32 block_bytes = GOB_SIZE << block.height;
-        const u32 num_bands = Common::DivCeil(num_tiles.height, rows_per_band);
+        const uint32_t rows_per_band = GOB_SIZE_Y << block.height;
+        const uint32_t block_bytes = GOB_SIZE << block.height;
+        const uint32_t num_bands = Common::DivCeil(num_tiles.height, rows_per_band);
         if (num_bands == 0 || level_sizes[level] % num_bands != 0 ||
             (level_sizes[level] / num_bands) % block_bytes != 0) {
             plan.layout_valid = false;
             return;
         }
-        const u32 band_bytes = level_sizes[level] / num_bands;
-        const u32 blocks_per_band = band_bytes / block_bytes;
+        const uint32_t band_bytes = level_sizes[level] / num_bands;
+        const uint32_t blocks_per_band = band_bytes / block_bytes;
         // Whole bands without padding at their end follow each other in both layouts
         const bool can_join_bands =
             Common::DivCeil(num_tiles.width, gob_tiles) == blocks_per_band;
-        for (s32 layer = 0; layer < info.resources.layers; ++layer) {
-            const u64 segment_begin = static_cast<u64>(layer) * layer_stride + level_offset;
-            const u64 segment_end = segment_begin + level_sizes[level];
+        for (int32_t layer = 0; layer < info.resources.layers; ++layer) {
+            const uint64_t segment_begin = static_cast<uint64_t>(layer) * layer_stride + level_offset;
+            const uint64_t segment_end = segment_begin + level_sizes[level];
             if (end <= segment_begin || begin >= segment_end) {
                 continue;
             }
             // Blocks [first_block, last_block) of this level and layer overlap the range.
-            const u64 low = std::max(begin, segment_begin) - segment_begin;
-            const u64 high = std::min(end, segment_end) - segment_begin;
-            const u64 first_block = low / block_bytes;
-            const u64 last_block = Common::DivCeil(high, u64{block_bytes});
-            u32 joined_bands = 1;
-            for (u32 band = static_cast<u32>(first_block / blocks_per_band);
-                 band < num_bands && u64{band} * blocks_per_band < last_block;
+            const uint64_t low = std::max(begin, segment_begin) - segment_begin;
+            const uint64_t high = std::min(end, segment_end) - segment_begin;
+            const uint64_t first_block = low / block_bytes;
+            const uint64_t last_block = Common::DivCeil(high, uint64_t{block_bytes});
+            uint32_t joined_bands = 1;
+            for (uint32_t band = static_cast<uint32_t>(first_block / blocks_per_band);
+                 band < num_bands && uint64_t{band} * blocks_per_band < last_block;
                  band += joined_bands) {
-                const u64 band_first = u64{band} * blocks_per_band;
-                const u32 first =
-                    static_cast<u32>(std::max(first_block, band_first) - band_first);
-                const u32 last = static_cast<u32>(
+                const uint64_t band_first = uint64_t{band} * blocks_per_band;
+                const uint32_t first =
+                    static_cast<uint32_t>(std::max(first_block, band_first) - band_first);
+                const uint32_t last = static_cast<uint32_t>(
                     std::min(last_block, band_first + blocks_per_band) - band_first);
                 joined_bands = 1;
                 if (can_join_bands && first == 0 && last == blocks_per_band) {
-                    joined_bands = static_cast<u32>(last_block / blocks_per_band) - band;
+                    joined_bands = static_cast<uint32_t>(last_block / blocks_per_band) - band;
                 }
-                const u32 first_tile = first * gob_tiles;
+                const uint32_t first_tile = first * gob_tiles;
                 if (first_tile >= num_tiles.width) {
                     continue; // only padding blocks past the width of the image
                 }
-                const u32 first_row = band * rows_per_band;
-                const u32 tile_rows =
+                const uint32_t first_row = band * rows_per_band;
+                const uint32_t tile_rows =
                     std::min(joined_bands * rows_per_band, num_tiles.height - first_row);
-                const u32 remaining_tiles = num_tiles.width - first_tile;
-                const u32 num_blocks =
+                const uint32_t remaining_tiles = num_tiles.width - first_tile;
+                const uint32_t num_blocks =
                     std::min(last - first, Common::DivCeil(remaining_tiles, gob_tiles));
-                const u32 run_tiles = std::min(num_blocks * gob_tiles, remaining_tiles);
+                const uint32_t run_tiles = std::min(num_blocks * gob_tiles, remaining_tiles);
                 const size_t guest_bytes = size_t{joined_bands} * num_blocks * block_bytes;
                 const size_t host_bytes = (size_t{tile_rows} * run_tiles) << bpp_log2;
                 plan.runs.push_back(UnswizzleRowRun{
-                    .src_addr = gpu_addr + segment_begin + u64{band} * band_bytes +
-                                u64{first} * block_bytes,
+                    .src_addr = gpu_addr + segment_begin + uint64_t{band} * band_bytes +
+                                uint64_t{first} * block_bytes,
                     .guest_bytes = guest_bytes,
                     .host_offset = host_offset,
                     .host_bytes = host_bytes,
@@ -1230,8 +1231,8 @@ void AppendUnswizzleRows(UnswizzlePlan& plan, GPUVAddr gpu_addr, const ImageInfo
                     .block = block,
                     .run_alignment = run_alignment,
                 });
-                const u32 x = first_tile * tile_size.width;
-                const u32 y = first_row * tile_size.height;
+                const uint32_t x = first_tile * tile_size.width;
+                const uint32_t y = first_row * tile_size.height;
                 plan.copies.push_back(BufferImageCopy{
                     .buffer_offset = host_offset,
                     .buffer_size = host_bytes,
@@ -1243,7 +1244,7 @@ void AppendUnswizzleRows(UnswizzlePlan& plan, GPUVAddr gpu_addr, const ImageInfo
                             .base_layer = layer,
                             .num_layers = 1,
                         },
-                    .image_offset = {static_cast<s32>(x), static_cast<s32>(y), 0},
+                    .image_offset = {static_cast<int32_t>(x), static_cast<int32_t>(y), 0},
                     .image_extent = {std::min(run_tiles * tile_size.width, level_size.width - x),
                                      std::min(tile_rows * tile_size.height, level_size.height - y),
                                      1},
@@ -1257,8 +1258,8 @@ void AppendUnswizzleRows(UnswizzlePlan& plan, GPUVAddr gpu_addr, const ImageInfo
 }
 } // Anonymous namespace
 
-UnswizzlePlan PlanUnswizzleImageRows(GPUVAddr gpu_addr, const ImageInfo& info, u64 begin,
-                                     u64 end) {
+UnswizzlePlan PlanUnswizzleImageRows(GPUVAddr gpu_addr, const ImageInfo& info, uint64_t begin,
+                                     uint64_t end) {
     UnswizzlePlan plan;
     AppendUnswizzleRows(plan, gpu_addr, info, begin, end);
     return plan;
@@ -1268,8 +1269,8 @@ UnswizzlePlan PlanUnswizzleImageSpans(GPUVAddr gpu_addr, const ImageInfo& info,
                                       std::span<const DirtyByteSpan> spans) {
     UnswizzlePlan plan;
     for (size_t i = 0; i < spans.size() && plan.layout_valid;) {
-        const u32 begin = spans[i].begin;
-        u32 end = spans[i].end;
+        const uint32_t begin = spans[i].begin;
+        uint32_t end = spans[i].end;
         // Ranges closer than a block can be in the same one, which must be copied once
         while (++i < spans.size() && spans[i].begin - end < MAX_BLOCK_BYTES) {
             end = spans[i].end;
@@ -1282,31 +1283,31 @@ UnswizzlePlan PlanUnswizzleImageSpans(GPUVAddr gpu_addr, const ImageInfo& info,
 boost::container::small_vector<BufferImageCopy, 16> PitchLinearRowCopies(
     const ImageInfo& info, std::span<const DirtyByteSpan> spans) {
     boost::container::small_vector<BufferImageCopy, 16> copies;
-    const u32 bytes_per_block = BytesPerBlock(info.format);
+    const uint32_t bytes_per_block = BytesPerBlock(info.format);
     if (info.type != ImageType::Linear || info.pitch == 0 || info.pitch % bytes_per_block != 0 ||
-        u64{info.size.width} * bytes_per_block > info.pitch ||
+        uint64_t{info.size.width} * bytes_per_block > info.pitch ||
         DefaultBlockWidth(info.format) != 1 || DefaultBlockHeight(info.format) != 1) {
         return copies;
     }
-    const auto append = [&](u32 first_row, u32 last_row) {
+    const auto append = [&](uint32_t first_row, uint32_t last_row) {
         const size_t buffer_offset =
             copies.empty() ? 0 : copies.back().buffer_offset + copies.back().buffer_size;
-        const u32 num_rows = last_row - first_row;
+        const uint32_t num_rows = last_row - first_row;
         copies.push_back(BufferImageCopy{
             .buffer_offset = buffer_offset,
             .buffer_size = size_t{num_rows} * info.pitch,
             .buffer_row_length = info.pitch / bytes_per_block,
             .buffer_image_height = num_rows,
             .image_subresource = {.base_level = 0, .base_layer = 0, .num_layers = 1},
-            .image_offset = {0, static_cast<s32>(first_row), 0},
+            .image_offset = {0, static_cast<int32_t>(first_row), 0},
             .image_extent = {info.size.width, num_rows, 1},
         });
     };
-    u32 first_row = 0;
-    u32 last_row = 0;
+    uint32_t first_row = 0;
+    uint32_t last_row = 0;
     for (const DirtyByteSpan& span : spans) {
-        const u32 span_first = span.begin / info.pitch;
-        const u32 span_last =
+        const uint32_t span_first = span.begin / info.pitch;
+        const uint32_t span_last =
             std::min(info.size.height, Common::DivCeil(span.end, info.pitch));
         if (span_first > last_row) {
             if (last_row > first_row) {
@@ -1325,9 +1326,9 @@ boost::container::small_vector<BufferImageCopy, 16> PitchLinearRowCopies(
 }
 
 void ExecuteUnswizzlePlan(Tegra::MemoryManager& gpu_memory, const UnswizzlePlan& plan,
-                          std::span<u8> output, Common::ScratchBuffer<u8>& scratch) {
+                          std::span<uint8_t> output, Common::ScratchBuffer<uint8_t>& scratch) {
     for (const UnswizzleRowRun& run : plan.runs) {
-        const Tegra::Memory::GpuGuestMemory<u8, GuestMemoryFlags::UnsafeRead> guest(
+        const Tegra::Memory::GpuGuestMemory<uint8_t, GuestMemoryFlags::UnsafeRead> guest(
             gpu_memory, run.src_addr, run.guest_bytes, &scratch);
         UnswizzleTexture(output.subspan(run.host_offset, run.host_bytes), guest,
                          1U << plan.bpp_log2, run.run_tiles, run.tile_rows, 1, run.block.height,
@@ -1335,16 +1336,16 @@ void ExecuteUnswizzlePlan(Tegra::MemoryManager& gpu_memory, const UnswizzlePlan&
     }
 }
 
-void ConvertImage(std::span<const u8> input, const ImageInfo & info, std::span<u8> output,
+void ConvertImage(std::span<const uint8_t> input, const ImageInfo & info, std::span<uint8_t> output,
                   std::span<BufferImageCopy> copies)
 {
-    u32 output_offset = 0;
-    Common::ScratchBuffer<u8> decode_scratch;
+    uint32_t output_offset = 0;
+    Common::ScratchBuffer<uint8_t> decode_scratch;
 
     const Extent2D tile_size = DefaultBlockSize(info.format);
     for (BufferImageCopy & copy : copies)
     {
-        const u32 level = copy.image_subresource.base_level;
+        const uint32_t level = copy.image_subresource.base_level;
         const Extent3D mip_size = AdjustMipSize(info.size, level);
         ASSERT(copy.image_offset == Offset3D{});
         ASSERT(copy.image_subresource.base_layer == 0);
@@ -1352,7 +1353,7 @@ void ConvertImage(std::span<const u8> input, const ImageInfo & info, std::span<u
         ASSERT(copy.buffer_row_length == Common::AlignUp(mip_size.width, tile_size.width));
         ASSERT(copy.buffer_image_height == Common::AlignUp(mip_size.height, tile_size.height));
 
-        const std::span<const u8> input_offset = input.subspan(copy.buffer_offset);
+        const std::span<const uint8_t> input_offset = input.subspan(copy.buffer_offset);
         copy.buffer_offset = output_offset;
 
         const AstcRecompression recompression_setting = videoSettings.astc_recompression;
@@ -1373,13 +1374,13 @@ void ConvertImage(std::span<const u8> input, const ImageInfo & info, std::span<u
         {
             // BC1 uses 0.5 bytes per texel
             // BC3 uses 1 byte per texel
-            void (*const compress)(std::span<const u8>, u32, u32, u32, std::span<u8>) =
+            void (*const compress)(std::span<const uint8_t>, uint32_t, uint32_t, uint32_t, std::span<uint8_t>) =
                 recompression_setting == AstcRecompression::Bc1 ? Tegra::Texture::BCN::CompressBC1
                                                                 : Tegra::Texture::BCN::CompressBC3;
             const int bpp_div = recompression_setting == AstcRecompression::Bc1 ? 2 : 1;
 
-            const u32 plane_dim = copy.image_extent.width * copy.image_extent.height;
-            const u32 level_size = plane_dim * copy.image_extent.depth *
+            const uint32_t plane_dim = copy.image_extent.width * copy.image_extent.height;
+            const uint32_t level_size = plane_dim * copy.image_extent.depth *
                                    copy.image_subresource.num_layers *
                                    BytesPerBlock(PixelFormat::A8B8G8R8_UNORM);
             decode_scratch.resize_destructive(level_size);
@@ -1393,13 +1394,13 @@ void ConvertImage(std::span<const u8> input, const ImageInfo & info, std::span<u
                      copy.image_subresource.num_layers * copy.image_extent.depth,
                      output.subspan(output_offset));
 
-            const u32 aligned_plane_dim = Common::AlignUp(copy.image_extent.width, 4) *
+            const uint32_t aligned_plane_dim = Common::AlignUp(copy.image_extent.width, 4) *
                                           Common::AlignUp(copy.image_extent.height, 4);
 
             copy.buffer_size =
                 (aligned_plane_dim * copy.image_extent.depth * copy.image_subresource.num_layers) /
                 bpp_div;
-            output_offset += static_cast<u32>(copy.buffer_size);
+            output_offset += static_cast<uint32_t>(copy.buffer_size);
         }
         else
         {
@@ -1417,7 +1418,7 @@ void ConvertImage(std::span<const u8> input, const ImageInfo & info, std::span<u
 boost::container::small_vector<BufferImageCopy, 16> FullDownloadCopies(const ImageInfo & info)
 {
     const Extent3D size = info.size;
-    const u32 bytes_per_block = BytesPerBlock(info.format);
+    const uint32_t bytes_per_block = BytesPerBlock(info.format);
     if (info.type == ImageType::Linear)
     {
         ASSERT(info.pitch % bytes_per_block == 0);
@@ -1438,18 +1439,18 @@ boost::container::small_vector<BufferImageCopy, 16> FullDownloadCopies(const Ima
     }
     UNIMPLEMENTED_IF(info.tile_width_spacing > 0);
 
-    const s32 num_layers = info.resources.layers;
-    const s32 num_levels = info.resources.levels;
+    const int32_t num_layers = info.resources.layers;
+    const int32_t num_levels = info.resources.levels;
     const Extent2D tile_size = DefaultBlockSize(info.format);
 
-    u32 host_offset = 0;
+    uint32_t host_offset = 0;
 
     boost::container::small_vector<BufferImageCopy, 16> copies(num_levels);
-    for (s32 level = 0; level < num_levels; ++level)
+    for (int32_t level = 0; level < num_levels; ++level)
     {
         const Extent3D level_size = AdjustMipSize(size, level);
-        const u32 num_blocks_per_layer = NumBlocks(level_size, tile_size);
-        const u32 host_bytes_per_level = num_blocks_per_layer * bytes_per_block * num_layers;
+        const uint32_t num_blocks_per_layer = NumBlocks(level_size, tile_size);
+        const uint32_t host_bytes_per_level = num_blocks_per_layer * bytes_per_block * num_layers;
         copies[level] = BufferImageCopy{
             .buffer_offset = host_offset,
             .buffer_size = host_bytes_per_level,
@@ -1469,12 +1470,12 @@ boost::container::small_vector<BufferImageCopy, 16> FullDownloadCopies(const Ima
     return copies;
 }
 
-Extent3D MipSize(Extent3D size, u32 level)
+Extent3D MipSize(Extent3D size, uint32_t level)
 {
     return AdjustMipSize(size, level);
 }
 
-Extent3D MipBlockSize(const ImageInfo & info, u32 level)
+Extent3D MipBlockSize(const ImageInfo & info, uint32_t level)
 {
     const LevelInfo level_info = MakeLevelInfo(info);
     const Extent2D tile_size = DefaultBlockSize(info.format);
@@ -1497,11 +1498,11 @@ boost::container::small_vector<SwizzleParameters, 16> FullUploadSwizzles(const I
     }
     const LevelInfo level_info = MakeLevelInfo(info);
     const Extent3D size = info.size;
-    const s32 num_levels = info.resources.levels;
+    const int32_t num_levels = info.resources.levels;
 
-    u32 guest_offset = 0;
+    uint32_t guest_offset = 0;
     boost::container::small_vector<SwizzleParameters, 16> params(num_levels);
-    for (s32 level = 0; level < num_levels; ++level)
+    for (int32_t level = 0; level < num_levels; ++level)
     {
         const Extent3D level_size = AdjustMipSize(size, level);
         const Extent3D num_tiles = AdjustTileSize(level_size, tile_size);
@@ -1519,8 +1520,8 @@ boost::container::small_vector<SwizzleParameters, 16> FullUploadSwizzles(const I
 }
 
 void SwizzleImage(Tegra::MemoryManager & gpu_memory, GPUVAddr gpu_addr, const ImageInfo & info,
-                  std::span<const BufferImageCopy> copies, std::span<const u8> memory,
-                  Common::ScratchBuffer<u8> & tmp_buffer)
+                  std::span<const BufferImageCopy> copies, std::span<const uint8_t> memory,
+                  Common::ScratchBuffer<uint8_t> & tmp_buffer)
 {
     // Temporary opt-in profiling; remove after the NCE readback investigation.
     static const bool profile = std::getenv("NXEMU_NCE_READBACK_PROFILE") != nullptr;
@@ -1542,17 +1543,17 @@ void SwizzleImage(Tegra::MemoryManager & gpu_memory, GPUVAddr gpu_addr, const Im
     {
         struct Stats
         {
-            u64 calls{};
-            u64 bytes{};
+            uint64_t calls{};
+            uint64_t bytes{};
             double ms{};
         };
-        using Key = std::array<u64, 8>;
+        using Key = std::array<uint64_t, 8>;
         static thread_local std::map<Key, Stats> stats;
         static thread_local Clock::time_point reported = Clock::now();
         const Clock::time_point now = Clock::now();
         const Key key{gpu_addr, info.size.width, info.size.height, info.size.depth,
-                      BytesPerBlock(info.format), static_cast<u64>(info.resources.layers),
-                      static_cast<u64>(info.resources.levels), static_cast<u64>(info.format)};
+                      BytesPerBlock(info.format), static_cast<uint64_t>(info.resources.layers),
+                      static_cast<uint64_t>(info.resources.levels), static_cast<uint64_t>(info.format)};
         Stats & item = stats[key];
         ++item.calls;
         for (const BufferImageCopy & copy : copies)
@@ -1576,8 +1577,8 @@ void SwizzleImage(Tegra::MemoryManager & gpu_memory, GPUVAddr gpu_addr, const Im
     }
 }
 
-bool IsBlockLinearSizeCompatible(const ImageInfo & lhs, const ImageInfo & rhs, u32 lhs_level,
-                                 u32 rhs_level, bool strict_size) noexcept
+bool IsBlockLinearSizeCompatible(const ImageInfo & lhs, const ImageInfo & rhs, uint32_t lhs_level,
+                                 uint32_t rhs_level, bool strict_size) noexcept
 {
     ASSERT(lhs.type != ImageType::Linear);
     ASSERT(rhs.type != ImageType::Linear);
@@ -1596,12 +1597,12 @@ bool IsBlockLinearSizeCompatible(const ImageInfo & lhs, const ImageInfo & rhs, u
 }
 
 bool IsBlockLinearSizeCompatibleBPPRelaxed(const ImageInfo & lhs, const ImageInfo & rhs,
-                                           u32 lhs_level, u32 rhs_level) noexcept
+                                           uint32_t lhs_level, uint32_t rhs_level) noexcept
 {
     ASSERT(lhs.type != ImageType::Linear);
     ASSERT(rhs.type != ImageType::Linear);
-    const u32 lhs_bpp = BytesPerBlock(lhs.format);
-    const u32 rhs_bpp = BytesPerBlock(rhs.format);
+    const uint32_t lhs_bpp = BytesPerBlock(lhs.format);
+    const uint32_t rhs_bpp = BytesPerBlock(rhs.format);
     const Extent3D lhs_size = AdjustMipSize(lhs.size, lhs_level);
     const Extent3D rhs_size = AdjustMipSize(rhs.size, rhs_level);
     return Common::AlignUpLog2(lhs_size.width * lhs_bpp, GOB_SIZE_X_SHIFT) ==
@@ -1627,7 +1628,7 @@ bool IsPitchLinearSameSize(const ImageInfo & lhs, const ImageInfo & rhs, bool st
 }
 
 std::optional<OverlapResult> ResolveOverlap(const ImageInfo & new_info, GPUVAddr gpu_addr,
-                                            VAddr cpu_addr, const ImageBase & overlap,
+                                            DAddr cpu_addr, const ImageBase & overlap,
                                             bool strict_size, bool broken_views, bool native_bgr)
 {
     ASSERT(new_info.type != ImageType::Linear);
@@ -1733,7 +1734,7 @@ std::optional<SubresourceBase> FindSubresource(const ImageInfo & candidate, cons
     }
     if (existing.type == ImageType::e3D)
     {
-        const u32 mip_depth = AdjustMipSize(existing.size.depth, base->level);
+        const uint32_t mip_depth = AdjustMipSize(existing.size.depth, base->level);
         if (mip_depth < candidate.size.depth + base->layer)
         {
             return std::nullopt;
@@ -1773,7 +1774,7 @@ bool IsSubCopy(const ImageInfo & candidate, const ImageBase & image, GPUVAddr ca
     }
     if (existing.type == ImageType::e3D)
     {
-        const u32 mip_depth = AdjustMipSize(existing.size.depth, base->level);
+        const uint32_t mip_depth = AdjustMipSize(existing.size.depth, base->level);
         if (mip_depth < candidate.size.depth + base->layer)
         {
             return false;
@@ -1825,7 +1826,7 @@ void DeduceBlitImages(ImageInfo & dst_info, ImageInfo & src_info, const ImageBas
     }
 }
 
-u32 MapSizeBytes(const ImageBase & image)
+uint32_t MapSizeBytes(const ImageBase & image)
 {
     if (True(image.flags & ImageFlagBits::AcceleratedUpload))
     {
@@ -1846,16 +1847,16 @@ ImageInfo ScaledImageInfo(const ImageInfo& info,
     ImageInfo scaled = info;
     scaled.size = ScaleExtent(info.size, info.type, resolution);
     // A halved full chain has no room for its 1x1 level
-    const u32 max_dimension =
+    const uint32_t max_dimension =
         std::max({scaled.size.width, scaled.size.height, scaled.size.depth});
     scaled.resources.levels =
-        std::min(info.resources.levels, static_cast<s32>(std::bit_width(max_dimension)));
+        std::min(info.resources.levels, static_cast<int32_t>(std::bit_width(max_dimension)));
     return scaled;
 }
 
 bool ScaledLevelsMatch(const ImageInfo& info, const Settings::ResolutionScalingInfo& resolution) {
     const ImageInfo scaled = ScaledImageInfo(info, resolution);
-    for (s32 level = 1; level < scaled.resources.levels; ++level) {
+    for (int32_t level = 1; level < scaled.resources.levels; ++level) {
         const Extent3D scaled_guest_level =
             ScaleExtent(MipSize(info.size, level), info.type, resolution);
         if (MipSize(scaled.size, level) != scaled_guest_level) {
@@ -1865,7 +1866,7 @@ bool ScaledLevelsMatch(const ImageInfo& info, const Settings::ResolutionScalingI
     return true;
 }
 
-SubresourceRange ClampLevels(SubresourceRange range, s32 num_levels) {
+SubresourceRange ClampLevels(SubresourceRange range, int32_t num_levels) {
     range.extent.levels = std::min(range.extent.levels, num_levels - range.base.level);
     return range;
 }
@@ -1902,12 +1903,12 @@ static_assert(CalculateLevelOffset(PixelFormat::A8B8G8R8_UNORM, {1024, 1024, 1},
 static_assert(CalculateLevelOffset(PixelFormat::A8B8G8R8_UNORM, {1024, 1024, 1}, {0, 4, 0}, 0, 9) ==
               0x555800);
 
-constexpr u32 ValidateLayerSize(PixelFormat format, u32 width, u32 height, u32 block_height,
-                                u32 tile_width_spacing, u32 level)
+constexpr uint32_t ValidateLayerSize(PixelFormat format, uint32_t width, uint32_t height, uint32_t block_height,
+                                uint32_t tile_width_spacing, uint32_t level)
 {
     const Extent3D size{width, height, 1};
     const Extent3D block{0, block_height, 0};
-    const u32 offset = CalculateLevelOffset(format, size, block, tile_width_spacing, level);
+    const uint32_t offset = CalculateLevelOffset(format, size, block, tile_width_spacing, level);
     return AlignLayerSize(offset, size, block, DefaultBlockHeight(format), tile_width_spacing);
 }
 

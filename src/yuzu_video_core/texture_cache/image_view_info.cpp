@@ -17,26 +17,26 @@ namespace {
 
 using Tegra::Texture::TextureType;
 
-constexpr u8 RENDER_TARGET_SWIZZLE = std::numeric_limits<u8>::max();
+constexpr uint8_t RENDER_TARGET_SWIZZLE = std::numeric_limits<uint8_t>::max();
 
-[[nodiscard]] u8 CastSwizzle(SwizzleSource source) {
-    const u8 casted = static_cast<u8>(source);
+[[nodiscard]] uint8_t CastSwizzle(SwizzleSource source) {
+    const uint8_t casted = static_cast<uint8_t>(source);
     ASSERT(static_cast<SwizzleSource>(casted) == source);
     return casted;
 }
 
 } // Anonymous namespace
 
-ImageViewInfo::ImageViewInfo(const TICEntry& config, s32 base_layer) noexcept
+ImageViewInfo::ImageViewInfo(const TICEntry& config, int32_t base_layer) noexcept
     : format{PixelFormatFromTIC(config)}, x_source{CastSwizzle(config.x_source)},
       y_source{CastSwizzle(config.y_source)}, z_source{CastSwizzle(config.z_source)},
       w_source{CastSwizzle(config.w_source)} {
-    const s32 last_level = static_cast<s32>(MipLevelCount(config)) - 1;
+    const int32_t last_level = static_cast<int32_t>(MipLevelCount(config)) - 1;
     range.base = SubresourceBase{
-        .level = std::min(static_cast<s32>(config.res_min_mip_level), last_level),
+        .level = std::min(static_cast<int32_t>(config.res_min_mip_level), last_level),
         .layer = base_layer,
     };
-    const s32 max_level = std::clamp(static_cast<s32>(config.res_max_mip_level),
+    const int32_t max_level = std::clamp(static_cast<int32_t>(config.res_max_mip_level),
                                    range.base.level, last_level);
     range.extent.levels = max_level - range.base.level + 1;
 

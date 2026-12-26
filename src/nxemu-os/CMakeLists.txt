@@ -48,7 +48,6 @@ target_sources(nxemu-os PRIVATE ${CMAKE_SOURCE_DIR}/src/3rd_party/tz/tz.cpp)
 
 target_include_directories(nxemu-os PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}
-    ${CMAKE_SOURCE_DIR}/src/yuzu_video_core
     ${CMAKE_SOURCE_DIR}/src/nxemu-loader
     ${CMAKE_SOURCE_DIR}/src
     ${CMAKE_SOURCE_DIR}/external

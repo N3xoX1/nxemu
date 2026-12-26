@@ -5,7 +5,7 @@
 
 #include <span>
 
-#include "yuzu_common/common_types.h"
+#include <cstdint>
 
 #ifdef HAS_NSIGHT_AFTERMATH
 #include <filesystem>
@@ -35,22 +35,22 @@ public:
     NsightAftermathTracker(NsightAftermathTracker&&) = delete;
     NsightAftermathTracker& operator=(NsightAftermathTracker&&) = delete;
 
-    void SaveShader(std::span<const u32> spirv) const;
+    void SaveShader(std::span<const uint32_t> spirv) const;
 
 private:
 #ifdef HAS_NSIGHT_AFTERMATH
-    static void GpuCrashDumpCallback(const void* gpu_crash_dump, u32 gpu_crash_dump_size,
+    static void GpuCrashDumpCallback(const void* gpu_crash_dump, uint32_t gpu_crash_dump_size,
                                      void* user_data);
 
-    static void ShaderDebugInfoCallback(const void* shader_debug_info, u32 shader_debug_info_size,
+    static void ShaderDebugInfoCallback(const void* shader_debug_info, uint32_t shader_debug_info_size,
                                         void* user_data);
 
     static void CrashDumpDescriptionCallback(
         PFN_GFSDK_Aftermath_AddGpuCrashDumpDescription add_description, void* user_data);
 
-    void OnGpuCrashDumpCallback(const void* gpu_crash_dump, u32 gpu_crash_dump_size);
+    void OnGpuCrashDumpCallback(const void* gpu_crash_dump, uint32_t gpu_crash_dump_size);
 
-    void OnShaderDebugInfoCallback(const void* shader_debug_info, u32 shader_debug_info_size);
+    void OnShaderDebugInfoCallback(const void* shader_debug_info, uint32_t shader_debug_info_size);
 
     void OnCrashDumpDescriptionCallback(
         PFN_GFSDK_Aftermath_AddGpuCrashDumpDescription add_description);
@@ -77,7 +77,7 @@ private:
 #ifndef HAS_NSIGHT_AFTERMATH
 inline NsightAftermathTracker::NsightAftermathTracker() = default;
 inline NsightAftermathTracker::~NsightAftermathTracker() = default;
-inline void NsightAftermathTracker::SaveShader(std::span<const u32>) const {}
+inline void NsightAftermathTracker::SaveShader(std::span<const uint32_t>) const {}
 #endif
 
 } // namespace Vulkan

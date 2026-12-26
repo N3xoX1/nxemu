@@ -9,7 +9,8 @@
 #include <vector>
 #include "common/bit_field.h"
 #include "yuzu_common/common_funcs.h"
-#include "yuzu_common/common_types.h"
+#include "yuzu_video_core/address_types.h"
+#include <cstdint>
 #include "yuzu_video_core/engines/engine_interface.h"
 #include "yuzu_video_core/engines/engine_upload.h"
 #include "yuzu_video_core/ir/compute_command.h"
@@ -36,10 +37,10 @@ namespace Tegra::Engines {
  */
 
 #define KEPLER_COMPUTE_REG_INDEX(field_name)                                                       \
-    (offsetof(Tegra::Engines::KeplerCompute::Regs, field_name) / sizeof(u32))
+    (offsetof(Tegra::Engines::KeplerCompute::Regs, field_name) / sizeof(uint32_t))
 
 #define LAUNCH_REG_INDEX(field_name)                                                               \
-    (offsetof(Tegra::Engines::KeplerCompute::LaunchParams, field_name) / sizeof(u32))
+    (offsetof(Tegra::Engines::KeplerCompute::LaunchParams, field_name) / sizeof(uint32_t))
 
 class KeplerCompute final : public EngineInterface {
 public:
@@ -62,16 +63,16 @@ public:
 
                 struct {
                     union {
-                        BitField<0, 1, u32> linear;
+                        BitField<0, 1, uint32_t> linear;
                     };
                 } exec_upload;
 
-                u32 data_upload;
+                uint32_t data_upload;
 
                 INSERT_PADDING_WORDS_NOINIT(0x3F);
 
                 struct {
-                    u32 address;
+                    uint32_t address;
                     GPUVAddr Address() const {
                         return GPUVAddr{address} << 8;
                     }
@@ -79,14 +80,14 @@ public:
 
                 INSERT_PADDING_WORDS_NOINIT(0x1);
 
-                u32 launch;
+                uint32_t launch;
 
                 INSERT_PADDING_WORDS_NOINIT(0x4A7);
 
                 struct {
-                    u32 address_high;
-                    u32 address_low;
-                    u32 limit;
+                    uint32_t address_high;
+                    uint32_t address_low;
+                    uint32_t limit;
                     GPUVAddr Address() const {
                         return (GPUVAddr{address_high} << 32) | GPUVAddr{address_low};
                     }
@@ -95,9 +96,9 @@ public:
                 INSERT_PADDING_WORDS_NOINIT(0x3);
 
                 struct {
-                    u32 address_high;
-                    u32 address_low;
-                    u32 limit;
+                    uint32_t address_high;
+                    uint32_t address_low;
+                    uint32_t limit;
                     GPUVAddr Address() const {
                         return (GPUVAddr{address_high} << 32) | GPUVAddr{address_low};
                     }
@@ -106,8 +107,8 @@ public:
                 INSERT_PADDING_WORDS_NOINIT(0x22);
 
                 struct {
-                    u32 address_high;
-                    u32 address_low;
+                    uint32_t address_high;
+                    uint32_t address_low;
                     GPUVAddr Address() const {
                         return (GPUVAddr{address_high} << 32) | GPUVAddr{address_low};
                     }
@@ -115,11 +116,11 @@ public:
 
                 INSERT_PADDING_WORDS_NOINIT(0x3FE);
 
-                u32 tex_cb_index;
+                uint32_t tex_cb_index;
 
                 INSERT_PADDING_WORDS_NOINIT(0x374);
             };
-            std::array<u32, NUM_REGS> reg_array;
+            std::array<uint32_t, NUM_REGS> reg_array;
         };
     } regs{};
 
@@ -128,40 +129,40 @@ public:
 
         INSERT_PADDING_WORDS(0x8);
 
-        u32 program_start;
+        uint32_t program_start;
 
         INSERT_PADDING_WORDS(0x2);
 
-        BitField<30, 1, u32> linked_tsc;
+        BitField<30, 1, uint32_t> linked_tsc;
 
-        BitField<0, 31, u32> grid_dim_x;
+        BitField<0, 31, uint32_t> grid_dim_x;
         union {
-            BitField<0, 16, u32> grid_dim_y;
-            BitField<16, 16, u32> grid_dim_z;
+            BitField<0, 16, uint32_t> grid_dim_y;
+            BitField<16, 16, uint32_t> grid_dim_z;
         };
 
         INSERT_PADDING_WORDS(0x3);
 
-        BitField<0, 18, u32> shared_alloc;
+        BitField<0, 18, uint32_t> shared_alloc;
 
-        BitField<16, 16, u32> block_dim_x;
+        BitField<16, 16, uint32_t> block_dim_x;
         union {
-            BitField<0, 16, u32> block_dim_y;
-            BitField<16, 16, u32> block_dim_z;
+            BitField<0, 16, uint32_t> block_dim_y;
+            BitField<16, 16, uint32_t> block_dim_z;
         };
 
         union {
-            BitField<0, 8, u32> const_buffer_enable_mask;
-            BitField<29, 2, u32> cache_layout;
+            BitField<0, 8, uint32_t> const_buffer_enable_mask;
+            BitField<29, 2, uint32_t> cache_layout;
         };
 
         INSERT_PADDING_WORDS(0x8);
 
         struct ConstBufferConfig {
-            u32 address_low;
+            uint32_t address_low;
             union {
-                BitField<0, 8, u32> address_high;
-                BitField<15, 17, u32> size;
+                BitField<0, 8, uint32_t> address_high;
+                BitField<15, 17, uint32_t> size;
             };
             GPUVAddr Address() const {
                 return (GPUVAddr{address_high.Value()} << 32) | GPUVAddr{address_low};
@@ -170,24 +171,24 @@ public:
         std::array<ConstBufferConfig, NumConstBuffers> const_buffer_config;
 
         union {
-            BitField<0, 20, u32> local_pos_alloc;
-            BitField<27, 5, u32> barrier_alloc;
+            BitField<0, 20, uint32_t> local_pos_alloc;
+            BitField<27, 5, uint32_t> barrier_alloc;
         };
 
         union {
-            BitField<0, 20, u32> local_neg_alloc;
-            BitField<24, 5, u32> gpr_alloc;
+            BitField<0, 20, uint32_t> local_neg_alloc;
+            BitField<24, 5, uint32_t> gpr_alloc;
         };
 
         union {
-            BitField<0, 20, u32> local_crs_alloc;
-            BitField<24, 5, u32> sass_version;
+            BitField<0, 20, uint32_t> local_crs_alloc;
+            BitField<24, 5, uint32_t> sass_version;
         };
 
         INSERT_PADDING_WORDS(0x10);
 
         [[nodiscard]] VideoCommon::IR::ComputeCommand LowerDispatch(
-            std::optional<GPUVAddr> indirect, u32 texture_count) const {
+            std::optional<GPUVAddr> indirect, uint32_t texture_count) const {
             VideoCommon::IR::ComputeCommand command{
                 .grid = {grid_dim_x.Value(), grid_dim_y.Value(), grid_dim_z.Value()},
                 .workgroup = {block_dim_x.Value(), block_dim_y.Value(), block_dim_z.Value()},
@@ -216,23 +217,23 @@ public:
     }
 
     struct {
-        u32 write_offset = 0;
-        u32 copy_size = 0;
-        std::vector<u8> inner_buffer;
+        uint32_t write_offset = 0;
+        uint32_t copy_size = 0;
+        std::vector<uint8_t> inner_buffer;
     } state{};
 
-    static_assert(sizeof(Regs) == Regs::NUM_REGS * sizeof(u32),
+    static_assert(sizeof(Regs) == Regs::NUM_REGS * sizeof(uint32_t),
                   "KeplerCompute Regs has wrong size");
 
-    static_assert(sizeof(LaunchParams) == LaunchParams::NUM_LAUNCH_PARAMETERS * sizeof(u32),
+    static_assert(sizeof(LaunchParams) == LaunchParams::NUM_LAUNCH_PARAMETERS * sizeof(uint32_t),
                   "KeplerCompute LaunchParams has wrong size");
 
     /// Write the value to the register identified by method.
-    void CallMethod(u32 method, u32 method_argument, bool is_last_call) override;
+    void CallMethod(uint32_t method, uint32_t method_argument, bool is_last_call) override;
 
     /// Write multiple values to the register identified by method.
-    void CallMultiMethod(u32 method, const u32* base_start, u32 amount,
-                         u32 methods_pending) override;
+    void CallMultiMethod(uint32_t method, const uint32_t* base_start, uint32_t amount,
+                         uint32_t methods_pending) override;
 
 private:
     VideoCommon::IR::ComputeCommand dispatch{};
@@ -241,10 +242,10 @@ private:
     void ConsumeSinkImpl() override;
 
     /// Retrieves information about a specific TIC entry from the TIC buffer.
-    Texture::TICEntry GetTICEntry(u32 tic_index) const;
+    Texture::TICEntry GetTICEntry(uint32_t tic_index) const;
 
     /// Retrieves information about a specific TSC entry from the TSC buffer.
-    Texture::TSCEntry GetTSCEntry(u32 tsc_index) const;
+    Texture::TSCEntry GetTSCEntry(uint32_t tsc_index) const;
 
     MemoryManager& memory_manager;
     VideoCore::RasterizerInterface* rasterizer = nullptr;
@@ -255,7 +256,7 @@ private:
     struct UploadInfo {
         GPUVAddr upload_address;
         GPUVAddr exec_address;
-        u32 copy_size;
+        uint32_t copy_size;
         bool was_dirty;
     };
     std::vector<UploadInfo> uploads;

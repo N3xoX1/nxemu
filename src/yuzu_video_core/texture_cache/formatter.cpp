@@ -5,6 +5,7 @@
 #include <string>
 
 #include "common/polyfill_ranges.h"
+#include "yuzu_video_core/address_types.h"
 #include "yuzu_video_core/texture_cache/formatter.h"
 #include "yuzu_video_core/texture_cache/image_base.h"
 #include "yuzu_video_core/texture_cache/image_info.h"
@@ -17,11 +18,11 @@ namespace VideoCommon {
 std::string Name(const ImageBase& image) {
     const GPUVAddr gpu_addr = image.gpu_addr;
     const ImageInfo& info = image.info;
-    u32 width = info.size.width;
-    u32 height = info.size.height;
-    const u32 depth = info.size.depth;
-    const u32 num_layers = image.info.resources.layers;
-    const u32 num_levels = image.info.resources.levels;
+    uint32_t width = info.size.width;
+    uint32_t height = info.size.height;
+    const uint32_t depth = info.size.depth;
+    const uint32_t num_layers = image.info.resources.layers;
+    const uint32_t num_levels = image.info.resources.levels;
     std::string resource;
     if (image.info.num_samples > 1) {
         const auto [samples_x, samples_y] = VideoCommon::SamplesLog2(image.info.num_samples);
@@ -51,11 +52,11 @@ std::string Name(const ImageBase& image) {
 }
 
 std::string Name(const ImageViewBase& image_view, GPUVAddr addr) {
-    const u32 width = image_view.size.width;
-    const u32 height = image_view.size.height;
-    const u32 depth = image_view.size.depth;
-    const u32 num_levels = image_view.range.extent.levels;
-    const u32 num_layers = image_view.range.extent.layers;
+    const uint32_t width = image_view.size.width;
+    const uint32_t height = image_view.size.height;
+    const uint32_t depth = image_view.size.depth;
+    const uint32_t num_levels = image_view.range.extent.levels;
+    const uint32_t num_layers = image_view.range.extent.layers;
 
     const std::string level = num_levels > 1 ? fmt::format(":{}", num_levels) : "";
     switch (image_view.type) {

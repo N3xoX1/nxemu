@@ -13,7 +13,7 @@
 #include <vector>
 
 #include "yuzu_common/common_funcs.h"
-#include "yuzu_common/common_types.h"
+#include <cstdint>
 #include "yuzu_shader_recompiler/shader_info.h"
 #include "yuzu_video_core/buffer_cache/buffer_cache_base.h"
 #include "yuzu_video_core/texture_cache/texture_cache_base.h"
@@ -45,7 +45,7 @@ public:
     ///                       Shader::IR::Program (Shader::Info lacks it).
     explicit ComputePipeline(const Device& device, Scheduler& scheduler,
                              ShaderWorkerPool* worker_thread, const Shader::Info& info,
-                             const std::array<u32, 3>& workgroup_size, std::vector<u32> spirv,
+                             const std::array<uint32_t, 3>& workgroup_size, std::vector<uint32_t> spirv,
                              VideoCore::ShaderNotify* shader_notify = nullptr);
     ~ComputePipeline();
 
@@ -84,15 +84,15 @@ public:
 
     /// Largest total threadgroup this kernel can run at. Depends on register
     /// pressure, so it may be below the declared size. Valid after WaitBuilt().
-    [[nodiscard]] u32 GetMaxTotalThreadsPerThreadgroup() const noexcept {
+    [[nodiscard]] uint32_t GetMaxTotalThreadsPerThreadgroup() const noexcept {
         return max_total_threads;
     }
 
-    [[nodiscard]] u32 ExpectedArgumentSlots() const noexcept {
+    [[nodiscard]] uint32_t ExpectedArgumentSlots() const noexcept {
         return expected_argument_slots.load(std::memory_order::acquire);
     }
 
-    [[nodiscard]] u32 ExpectedTableArgumentSlots() const noexcept {
+    [[nodiscard]] uint32_t ExpectedTableArgumentSlots() const noexcept {
         return expected_table_argument_slots.load(std::memory_order::acquire);
     }
 
@@ -122,7 +122,7 @@ public:
         if (!numeric_variants) [[likely]] {
             return this;
         }
-        const auto type_at = [&](u32 idx, Shader::TextureNumericType expected) noexcept {
+        const auto type_at = [&](uint32_t idx, Shader::TextureNumericType expected) noexcept {
             const VideoCommon::ImageViewId id = views[idx].id;
             if (id == VideoCommon::NULL_IMAGE_VIEW_ID) {
                 return expected;
@@ -144,7 +144,7 @@ public:
     }
 
 private:
-    void Build(std::vector<u32> spirv, const Shader::Info& full_info);
+    void Build(std::vector<uint32_t> spirv, const Shader::Info& full_info);
     void SignalBuilt();
 
     const Device& device;
@@ -157,9 +157,9 @@ private:
     VideoCommon::ComputeUniformBufferSizes uniform_buffer_sizes{};
 
     MTL::Size threadgroup_size{1, 1, 1};
-    u32 max_total_threads{1};
-    std::atomic<u32> expected_argument_slots{0};
-    std::atomic<u32> expected_table_argument_slots{0};
+    uint32_t max_total_threads{1};
+    std::atomic<uint32_t> expected_argument_slots{0};
+    std::atomic<uint32_t> expected_table_argument_slots{0};
 
     mutable std::mutex build_mutex;
     mutable std::condition_variable build_condvar;

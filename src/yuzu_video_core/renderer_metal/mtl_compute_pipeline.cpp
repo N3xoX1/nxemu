@@ -13,7 +13,7 @@ namespace Metal {
 
 ComputePipeline::ComputePipeline(const Device& device_, Scheduler& scheduler_,
                                  ShaderWorkerPool* worker_thread, const Shader::Info& info_,
-                                 const std::array<u32, 3>& workgroup_size, std::vector<u32> spirv,
+                                 const std::array<uint32_t, 3>& workgroup_size, std::vector<uint32_t> spirv,
                                  VideoCore::ShaderNotify* shader_notify_)
     : device{device_}, scheduler{scheduler_}, info{info_}, shader_notify{shader_notify_},
       threadgroup_size{MTL::Size::Make(workgroup_size[0], workgroup_size[1], workgroup_size[2])} {
@@ -23,7 +23,7 @@ ComputePipeline::ComputePipeline(const Device& device_, Scheduler& scheduler_,
 
     {
         boost::container::small_vector<Vulkan::NumericTypeBinding, 4> bindings;
-        u32 view_index{};
+        uint32_t view_index{};
         Vulkan::CollectNumericTypeBindings(info, true, view_index, bindings);
         if (!bindings.empty()) {
             numeric_variants = std::make_unique<NumericVariants>();
@@ -73,7 +73,7 @@ void ComputePipeline::WaitBuilt() const {
     build_condvar.wait(lock, [this] { return is_built.load(std::memory_order::acquire); });
 }
 
-void ComputePipeline::Build(std::vector<u32> spirv, const Shader::Info& full_info) {
+void ComputePipeline::Build(std::vector<uint32_t> spirv, const Shader::Info& full_info) {
     ScopedAutoreleasePool pool;
 
     const auto fail = [this] {
@@ -123,10 +123,10 @@ void ComputePipeline::Build(std::vector<u32> spirv, const Shader::Info& full_inf
 
     // Dispatching above this is a hard error, and it can be below the declared
     // size for register-heavy kernels, so ask the pipeline.
-    max_total_threads = static_cast<u32>(pipeline_state->maxTotalThreadsPerThreadgroup());
+    max_total_threads = static_cast<uint32_t>(pipeline_state->maxTotalThreadsPerThreadgroup());
 
-    const u32 declared_total =
-        static_cast<u32>(threadgroup_size.width * threadgroup_size.height * threadgroup_size.depth);
+    const uint32_t declared_total =
+        static_cast<uint32_t>(threadgroup_size.width * threadgroup_size.height * threadgroup_size.depth);
     if (declared_total > max_total_threads) {
         LOG_WARNING(Render_Metal,
                     "Compute kernel declares {} threads per group but the device allows {}; "

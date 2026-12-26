@@ -2,27 +2,27 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 
 #include "common/bit_field.h"
-#include "yuzu_common/common_types.h"
+#include <cstdint>
 #include "yuzu_shader_recompiler/frontend/maxwell/translate/impl/common_funcs.h"
 #include "yuzu_shader_recompiler/frontend/maxwell/translate/impl/impl.h"
 
 namespace Shader::Maxwell {
 namespace {
-void DSET(TranslatorVisitor& v, u64 insn, const IR::F64& src_b) {
+void DSET(TranslatorVisitor& v, uint64_t insn, const IR::F64& src_b) {
     union {
-        u64 insn;
+        uint64_t insn;
         BitField<0, 8, IR::Reg> dest_reg;
         BitField<8, 8, IR::Reg> src_a_reg;
         BitField<39, 3, IR::Pred> pred;
-        BitField<42, 1, u64> neg_pred;
-        BitField<43, 1, u64> negate_a;
-        BitField<44, 1, u64> abs_b;
+        BitField<42, 1, uint64_t> neg_pred;
+        BitField<43, 1, uint64_t> negate_a;
+        BitField<44, 1, uint64_t> abs_b;
         BitField<45, 2, BooleanOp> bop;
-        BitField<47, 1, u64> cc;
+        BitField<47, 1, uint64_t> cc;
         BitField<48, 4, FPCompareOp> compare_op;
-        BitField<52, 1, u64> bf;
-        BitField<53, 1, u64> negate_b;
-        BitField<54, 1, u64> abs_a;
+        BitField<52, 1, uint64_t> bf;
+        BitField<53, 1, uint64_t> negate_b;
+        BitField<54, 1, uint64_t> abs_a;
     } const dset{insn};
 
     const IR::F64 op_a{v.ir.FPAbsNeg(v.D(dset.src_a_reg), dset.abs_a != 0, dset.negate_a != 0)};
@@ -56,15 +56,15 @@ void DSET(TranslatorVisitor& v, u64 insn, const IR::F64& src_b) {
 }
 } // Anonymous namespace
 
-void TranslatorVisitor::DSET_reg(u64 insn) {
+void TranslatorVisitor::DSET_reg(uint64_t insn) {
     DSET(*this, insn, GetDoubleReg20(insn));
 }
 
-void TranslatorVisitor::DSET_cbuf(u64 insn) {
+void TranslatorVisitor::DSET_cbuf(uint64_t insn) {
     DSET(*this, insn, GetDoubleCbuf(insn));
 }
 
-void TranslatorVisitor::DSET_imm(u64 insn) {
+void TranslatorVisitor::DSET_imm(uint64_t insn) {
     DSET(*this, insn, GetDoubleImm20(insn));
 }
 

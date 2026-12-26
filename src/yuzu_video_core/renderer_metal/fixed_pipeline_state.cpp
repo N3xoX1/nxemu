@@ -7,7 +7,7 @@
 #include <cstring>
 
 #include "common/cityhash.h"
-#include "yuzu_common/common_types.h"
+#include <cstdint>
 #include "yuzu_common/logging/log.h"
 #include "yuzu_video_core/ir/depth_compare.h"
 #include "yuzu_video_core/renderer_metal/fixed_pipeline_state.h"
@@ -22,26 +22,26 @@ namespace {
 /// Vertex buffer slot reserved for constant attributes. Metal has only 31
 /// slots, so NumVertexArrays (32) cannot be a slot index, it trips an assertion
 /// inside setBufferIndex.
-constexpr u32 CONSTANT_ATTRIBUTE_BINDING =
+constexpr uint32_t CONSTANT_ATTRIBUTE_BINDING =
     BindingMap::MAX_VERTEX_BUFFER_SLOT - BindingMap::VERTEX_BUFFER_BASE;
 
 } // Anonymous namespace
 
 size_t FixedPipelineState::Hash() const noexcept {
-    const u64 hash = Common::CityHash64(reinterpret_cast<const char*>(this), sizeof(*this));
+    const uint64_t hash = Common::CityHash64(reinterpret_cast<const char*>(this), sizeof(*this));
     return static_cast<size_t>(hash);
 }
 
 size_t DepthStencilState::Hash() const noexcept {
-    u64 hash = static_cast<u64>(depth_compare);
-    hash = hash * 31 + static_cast<u64>(depth_write);
-    hash = hash * 31 + static_cast<u64>(stencil_enable);
+    uint64_t hash = static_cast<uint64_t>(depth_compare);
+    hash = hash * 31 + static_cast<uint64_t>(depth_write);
+    hash = hash * 31 + static_cast<uint64_t>(stencil_enable);
 
     const auto mix_face = [&hash](const StencilFace& face) {
-        hash = hash * 31 + static_cast<u64>(face.compare);
-        hash = hash * 31 + static_cast<u64>(face.fail);
-        hash = hash * 31 + static_cast<u64>(face.depth_fail);
-        hash = hash * 31 + static_cast<u64>(face.pass);
+        hash = hash * 31 + static_cast<uint64_t>(face.compare);
+        hash = hash * 31 + static_cast<uint64_t>(face.fail);
+        hash = hash * 31 + static_cast<uint64_t>(face.depth_fail);
+        hash = hash * 31 + static_cast<uint64_t>(face.pass);
         hash = hash * 31 + face.read_mask;
         hash = hash * 31 + face.write_mask;
     };
@@ -63,7 +63,7 @@ FixedPipelineState BuildFixedPipelineState(bool supports_d24s8, const PipelineBl
     state.topology_class = IrToMTL::TopologyClass(blocks.topology);
     // Without a geometry stage, Metal only depends on topology_class, not the exact
     // primitive mode (e.g. Triangles vs TriangleStrip vs Quads share one Metal pipeline).
-    state.topology = has_geometry_stage ? static_cast<u8>(blocks.topology) : 0u;
+    state.topology = has_geometry_stage ? static_cast<uint8_t>(blocks.topology) : 0u;
     // What the guest's shaders read as YDirection. Left off - setting it from
     // the guest state correlates with flicker, and the viewport code already
     // handles orientation.
@@ -78,8 +78,8 @@ FixedPipelineState BuildFixedPipelineState(bool supports_d24s8, const PipelineBl
     // not a title tessellates (`patch_vertices` moves freely), so recording them
     // always mints a new key, and a recompile, for nothing.
     if (blocks.topology == IR::Topology::Patches) {
-        state.tessellation_domain = static_cast<u8>(raster.tess_primitive);
-        state.tessellation_spacing = static_cast<u8>(raster.tess_spacing);
+        state.tessellation_domain = static_cast<uint8_t>(raster.tess_primitive);
+        state.tessellation_spacing = static_cast<uint8_t>(raster.tess_spacing);
         state.tessellation_clockwise = raster.tess_clockwise;
         state.patch_control_points = raster.patch_vertices;
     }
@@ -88,11 +88,11 @@ FixedPipelineState BuildFixedPipelineState(bool supports_d24s8, const PipelineBl
     // and Never so stale values do not mint duplicate pipelines.
     const IR::CompareOp alpha_compare = blocks.blend.alpha_compare;
     state.alpha_test_func =
-        static_cast<u32>(Tegra::Engines::Maxwell3D::Regs::ComparisonOp::Never_GL) +
-        static_cast<u32>(alpha_compare);
+        static_cast<uint32_t>(Tegra::Engines::Maxwell3D::Regs::ComparisonOp::Never_GL) +
+        static_cast<uint32_t>(alpha_compare);
     const bool alpha_uses_ref =
         alpha_compare != IR::CompareOp::Always && alpha_compare != IR::CompareOp::Never;
-    state.alpha_test_ref = alpha_uses_ref ? std::bit_cast<u32>(blocks.blend.alpha_reference) : 0u;
+    state.alpha_test_ref = alpha_uses_ref ? std::bit_cast<uint32_t>(blocks.blend.alpha_reference) : 0u;
     state.dual_source_blend =
         ComputeAttachment0DualSourceBlend(blocks.targets, blocks.blend) ? 1u : 0u;
     state.guest_depth_d24 = !supports_d24s8 && IR::IsD24(blocks.targets.depth_format);
@@ -110,7 +110,7 @@ FixedPipelineState BuildFixedPipelineState(bool supports_d24s8, const PipelineBl
     // Point size is only read when rasterizing points or when a geometry stage may emit points.
     state.point_size =
         (has_geometry_stage || state.topology_class == MTL::PrimitiveTopologyClassPoint)
-            ? std::bit_cast<u32>(raster.point_size)
+            ? std::bit_cast<uint32_t>(raster.point_size)
             : 0u;
     state.alpha_to_coverage = raster.alpha_to_coverage != 0;
     state.alpha_to_coverage_dither = raster.alpha_to_coverage_dither != 0;
@@ -137,31 +137,31 @@ FixedPipelineState BuildFixedPipelineState(bool supports_d24s8, const PipelineBl
     // slots get skipped as well as live streams: the preferred slot lands on
     // Metal buffer 30, CAPTURE_LIMITS_BUFFER_INDEX, so a draw with constant
     // attributes during a capture put both there and one overwrote the other.
-    const auto slot_taken = [&](u32 binding) {
+    const auto slot_taken = [&](uint32_t binding) {
         return streams_in_use.test(binding) ||
                IsCaptureReservedBufferSlot(BindingMap::VERTEX_BUFFER_BASE + binding);
     };
-    u32 constant_binding = CONSTANT_ATTRIBUTE_BINDING;
+    uint32_t constant_binding = CONSTANT_ATTRIBUTE_BINDING;
     while (constant_binding > 0 && slot_taken(constant_binding)) {
         --constant_binding;
     }
     if (slot_taken(constant_binding)) {
         // Needs 30 simultaneous streams to reach.
-        static std::atomic<u32> reported{0};
+        static std::atomic<uint32_t> reported{0};
         if (reported++ < 4) {
             LOG_WARNING(Render_Metal,
                         "All {} vertex slots are in use; constant attributes must share slot {}",
                         streams_in_use.count(), constant_binding);
         }
     }
-    state.constant_binding = static_cast<u8>(constant_binding);
+    state.constant_binding = static_cast<uint8_t>(constant_binding);
 
     // The shader declares in_attrN at location N, so every attribute the guest
     // has enabled must appear in the descriptor or Metal rejects the pipeline.
     for (size_t index = 0; index < IR::VertexInputBlock::Count; ++index) {
         const IR::VertexInputBlock::Attribute& attrib = blocks.vertex_input.attributes[index];
 
-        state.attribute_types[index] = static_cast<u8>(AttributeTypeOf(attrib));
+        state.attribute_types[index] = static_cast<uint8_t>(AttributeTypeOf(attrib));
 
         // Constant attributes have no vertex stream, but the descriptor cannot
         // omit them, so they get an entry on the zero-filled null buffer.
@@ -173,10 +173,10 @@ FixedPipelineState BuildFixedPipelineState(bool supports_d24s8, const PipelineBl
             continue;
         }
 
-        const u32 buffer_index = is_constant ? constant_binding : u32{attrib.buffer};
+        const uint32_t buffer_index = is_constant ? constant_binding : uint32_t{attrib.buffer};
         if (buffer_index > BindingMap::MAX_VERTEX_BUFFER_SLOT - BindingMap::VERTEX_BUFFER_BASE) {
             // Dropping loses geometry, but binding out of range aborts.
-            static std::atomic<u32> reported{0};
+            static std::atomic<uint32_t> reported{0};
             if (reported++ < 8) {
                 LOG_WARNING(Render_Metal,
                             "Vertex stream {} exceeds the Metal slot limit, dropping attribute {}",
@@ -210,7 +210,7 @@ FixedPipelineState BuildFixedPipelineState(bool supports_d24s8, const PipelineBl
 
     state.num_color_attachments = attachments.num_color;
     state.sample_count = attachments.sample_count;
-    for (u32 index = 0; index < attachments.num_color; ++index) {
+    for (uint32_t index = 0; index < attachments.num_color; ++index) {
         state.color_attachments[index].format = attachments.formats[index];
     }
 
@@ -224,12 +224,12 @@ FixedPipelineState BuildFixedPipelineState(bool supports_d24s8, const PipelineBl
             continue;
         }
         state.color_output_types[index] =
-            static_cast<u8>(VideoCore::Surface::IsPixelFormatSignedInteger(pixel_format)
+            static_cast<uint8_t>(VideoCore::Surface::IsPixelFormatSignedInteger(pixel_format)
                                 ? Shader::AttributeType::SignedInt
                                 : Shader::AttributeType::UnsignedInt);
     }
 
-    for (u32 index = 0; index < state.num_color_attachments; ++index) {
+    for (uint32_t index = 0; index < state.num_color_attachments; ++index) {
         FixedPipelineState::ColorAttachment& target = state.color_attachments[index];
         const Shader::AttributeType out_type =
             static_cast<Shader::AttributeType>(state.color_output_types[index]);

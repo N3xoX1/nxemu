@@ -8,7 +8,7 @@
 #include <functional>
 #include <set>
 #include <map>
-#include "yuzu_common/common_types.h"
+#include <cstdint>
 #include "yuzu_video_core/shared_shader_bytes.h"
 #include "yuzu_video_core/shader_profile_guest_state.h"
 
@@ -25,15 +25,15 @@ struct Recipe {
     // source_contexts, every version the recipe was recorded with.
     std::string source_context, identity;
     std::vector<std::string> source_contexts;
-    std::vector<u32> guest_words;
+    std::vector<uint32_t> guest_words;
     std::shared_ptr<const GuestState::Registers> guest_registers;
-    std::array<u64,6> shader_hashes{};
-    std::array<std::array<u32,18>,5> cbuf_sizes{};
-    std::array<u32,2> texture_pool{};
-    u32 shared_memory_size{};
-    std::array<u32,3> workgroup_size{};
-    std::array<u32,8> compute_cbuf_sizes{};
-    u32 texture_table_size{};
+    std::array<uint64_t,6> shader_hashes{};
+    std::array<std::array<uint32_t,18>,5> cbuf_sizes{};
+    std::array<uint32_t,2> texture_pool{};
+    uint32_t shared_memory_size{};
+    std::array<uint32_t,3> workgroup_size{};
+    std::array<uint32_t,8> compute_cbuf_sizes{};
+    uint32_t texture_table_size{};
     std::vector<SharedShaderBytes> environments;
 };
 // Local program bytes keyed by ProgramIdentity (the first 8 bytes of their SHA-256).
@@ -67,14 +67,14 @@ struct ProfileInspection {
     std::vector<std::string> contexts;
 };
 // Structure/title validation only. Reads no game resources and creates no pipelines.
-ProfileInspection Inspect(const std::filesystem::path& profile,u64 title_id);
+ProfileInspection Inspect(const std::filesystem::path& profile,uint64_t title_id);
 // Startup only. Select readable versioned exports using their verified payload,
 // never a version number inferred from their filenames. Legacy names remain valid.
 std::filesystem::path FindProfileForContext(const std::vector<std::filesystem::path>& directories,
-                                          u64 title_id,std::string_view context);
+                                          uint64_t title_id,std::string_view context);
 // Only metadata is accepted from the profile; all instruction bytes come from game_root.
 std::vector<Recipe> Read(const std::filesystem::path& path,
-                         const std::filesystem::path& game_root, u64 title_id,
+                         const std::filesystem::path& game_root, uint64_t title_id,
                          size_t* unresolved_count = nullptr, Timing::Metrics* timings = nullptr,
                          const ResourceProgress& progress = {}, ImportReport* report = nullptr, std::string_view target_context = {}, const std::set<std::string>* existing_recipes = nullptr,
                          const ProgramMap* existing_programs = nullptr, bool allow_cross_version = false, const MissingProgramResolver& find_missing = {}, bool retain_guest_registers = false);

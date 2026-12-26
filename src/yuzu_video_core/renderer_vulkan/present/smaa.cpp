@@ -31,7 +31,7 @@ namespace Vulkan {
 
 SMAA::SMAA(const Device& device, MemoryAllocator& allocator, size_t image_count, VkExtent2D extent, bool ultra)
     : m_device(device), m_allocator(allocator), m_extent(extent),
-      m_image_count(static_cast<u32>(image_count)), m_ultra(ultra) {
+      m_image_count(static_cast<uint32_t>(image_count)), m_ultra(ultra) {
     CreateImages();
     CreateRenderPasses();
     CreateSampler();
@@ -57,7 +57,7 @@ void SMAA::CreateImages() {
     m_static_image_views[Search] =
         CreateWrappedImageView(m_device, m_static_images[Search], VK_FORMAT_R8_UNORM);
 
-    for (u32 i = 0; i < m_image_count; i++) {
+    for (uint32_t i = 0; i < m_image_count; i++) {
         Images& images = m_dynamic_images.emplace_back();
 
         images.images[Blend] =

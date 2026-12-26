@@ -5,11 +5,11 @@
 
 #include <sirit/sirit.h>
 
-#include "yuzu_common/common_types.h"
+#include <cstdint>
 
 namespace Shader::IR {
-enum class Attribute : u64;
-enum class Patch : u64;
+enum class Attribute : uint64_t;
+enum class Patch : uint64_t;
 class Inst;
 class Value;
 } // namespace Shader::IR
@@ -59,7 +59,7 @@ Id EmitGetAttributeIndexed(EmitContext& ctx, Id offset, Id vertex);
 void EmitSetAttributeIndexed(EmitContext& ctx, Id offset, Id value, Id vertex);
 Id EmitGetPatch(EmitContext& ctx, IR::Patch patch);
 void EmitSetPatch(EmitContext& ctx, IR::Patch patch, Id value);
-void EmitSetFragColor(EmitContext& ctx, u32 index, u32 component, Id value);
+void EmitSetFragColor(EmitContext& ctx, uint32_t index, uint32_t component, Id value);
 void EmitSetSampleMask(EmitContext& ctx, Id value);
 void EmitSetFragDepth(EmitContext& ctx, Id value);
 void EmitGetZFlag(EmitContext& ctx);
@@ -136,39 +136,39 @@ void EmitWriteSharedU128(EmitContext& ctx, Id offset, Id value);
 Id EmitCompositeConstructU32x2(EmitContext& ctx, Id e1, Id e2);
 Id EmitCompositeConstructU32x3(EmitContext& ctx, Id e1, Id e2, Id e3);
 Id EmitCompositeConstructU32x4(EmitContext& ctx, Id e1, Id e2, Id e3, Id e4);
-Id EmitCompositeExtractU32x2(EmitContext& ctx, Id composite, u32 index);
-Id EmitCompositeExtractU32x3(EmitContext& ctx, Id composite, u32 index);
-Id EmitCompositeExtractU32x4(EmitContext& ctx, Id composite, u32 index);
-Id EmitCompositeInsertU32x2(EmitContext& ctx, Id composite, Id object, u32 index);
-Id EmitCompositeInsertU32x3(EmitContext& ctx, Id composite, Id object, u32 index);
-Id EmitCompositeInsertU32x4(EmitContext& ctx, Id composite, Id object, u32 index);
+Id EmitCompositeExtractU32x2(EmitContext& ctx, Id composite, uint32_t index);
+Id EmitCompositeExtractU32x3(EmitContext& ctx, Id composite, uint32_t index);
+Id EmitCompositeExtractU32x4(EmitContext& ctx, Id composite, uint32_t index);
+Id EmitCompositeInsertU32x2(EmitContext& ctx, Id composite, Id object, uint32_t index);
+Id EmitCompositeInsertU32x3(EmitContext& ctx, Id composite, Id object, uint32_t index);
+Id EmitCompositeInsertU32x4(EmitContext& ctx, Id composite, Id object, uint32_t index);
 Id EmitCompositeConstructF16x2(EmitContext& ctx, Id e1, Id e2);
 Id EmitCompositeConstructF16x3(EmitContext& ctx, Id e1, Id e2, Id e3);
 Id EmitCompositeConstructF16x4(EmitContext& ctx, Id e1, Id e2, Id e3, Id e4);
-Id EmitCompositeExtractF16x2(EmitContext& ctx, Id composite, u32 index);
-Id EmitCompositeExtractF16x3(EmitContext& ctx, Id composite, u32 index);
-Id EmitCompositeExtractF16x4(EmitContext& ctx, Id composite, u32 index);
-Id EmitCompositeInsertF16x2(EmitContext& ctx, Id composite, Id object, u32 index);
-Id EmitCompositeInsertF16x3(EmitContext& ctx, Id composite, Id object, u32 index);
-Id EmitCompositeInsertF16x4(EmitContext& ctx, Id composite, Id object, u32 index);
+Id EmitCompositeExtractF16x2(EmitContext& ctx, Id composite, uint32_t index);
+Id EmitCompositeExtractF16x3(EmitContext& ctx, Id composite, uint32_t index);
+Id EmitCompositeExtractF16x4(EmitContext& ctx, Id composite, uint32_t index);
+Id EmitCompositeInsertF16x2(EmitContext& ctx, Id composite, Id object, uint32_t index);
+Id EmitCompositeInsertF16x3(EmitContext& ctx, Id composite, Id object, uint32_t index);
+Id EmitCompositeInsertF16x4(EmitContext& ctx, Id composite, Id object, uint32_t index);
 Id EmitCompositeConstructF32x2(EmitContext& ctx, Id e1, Id e2);
 Id EmitCompositeConstructF32x3(EmitContext& ctx, Id e1, Id e2, Id e3);
 Id EmitCompositeConstructF32x4(EmitContext& ctx, Id e1, Id e2, Id e3, Id e4);
-Id EmitCompositeExtractF32x2(EmitContext& ctx, Id composite, u32 index);
-Id EmitCompositeExtractF32x3(EmitContext& ctx, Id composite, u32 index);
-Id EmitCompositeExtractF32x4(EmitContext& ctx, Id composite, u32 index);
-Id EmitCompositeInsertF32x2(EmitContext& ctx, Id composite, Id object, u32 index);
-Id EmitCompositeInsertF32x3(EmitContext& ctx, Id composite, Id object, u32 index);
-Id EmitCompositeInsertF32x4(EmitContext& ctx, Id composite, Id object, u32 index);
+Id EmitCompositeExtractF32x2(EmitContext& ctx, Id composite, uint32_t index);
+Id EmitCompositeExtractF32x3(EmitContext& ctx, Id composite, uint32_t index);
+Id EmitCompositeExtractF32x4(EmitContext& ctx, Id composite, uint32_t index);
+Id EmitCompositeInsertF32x2(EmitContext& ctx, Id composite, Id object, uint32_t index);
+Id EmitCompositeInsertF32x3(EmitContext& ctx, Id composite, Id object, uint32_t index);
+Id EmitCompositeInsertF32x4(EmitContext& ctx, Id composite, Id object, uint32_t index);
 void EmitCompositeConstructF64x2(EmitContext& ctx);
 void EmitCompositeConstructF64x3(EmitContext& ctx);
 void EmitCompositeConstructF64x4(EmitContext& ctx);
 void EmitCompositeExtractF64x2(EmitContext& ctx);
 void EmitCompositeExtractF64x3(EmitContext& ctx);
 void EmitCompositeExtractF64x4(EmitContext& ctx);
-Id EmitCompositeInsertF64x2(EmitContext& ctx, Id composite, Id object, u32 index);
-Id EmitCompositeInsertF64x3(EmitContext& ctx, Id composite, Id object, u32 index);
-Id EmitCompositeInsertF64x4(EmitContext& ctx, Id composite, Id object, u32 index);
+Id EmitCompositeInsertF64x2(EmitContext& ctx, Id composite, Id object, uint32_t index);
+Id EmitCompositeInsertF64x3(EmitContext& ctx, Id composite, Id object, uint32_t index);
+Id EmitCompositeInsertF64x4(EmitContext& ctx, Id composite, Id object, uint32_t index);
 Id EmitSelectU1(EmitContext& ctx, Id cond, Id true_value, Id false_value);
 Id EmitSelectU8(EmitContext& ctx, Id cond, Id true_value, Id false_value);
 Id EmitSelectU16(EmitContext& ctx, Id cond, Id true_value, Id false_value);

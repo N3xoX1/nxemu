@@ -17,7 +17,8 @@
 #include <boost/container/small_vector.hpp>
 
 #include "common/cityhash.h"
-#include "yuzu_common/common_types.h"
+#include "yuzu_video_core/address_types.h"
+#include <cstdint>
 #include "yuzu_common/logging/log.h"
 #include "yuzu_shader_recompiler/backend/spirv/emit_spirv.h"
 #include "yuzu_video_core/engines/maxwell_3d.h"
@@ -35,12 +36,12 @@ namespace Metal {
 
 using Tegra::Engines::Maxwell3D;
 
-u32 RasterizerMetal::SelectAttachmentReads(const CompactStageInfo& fragment,
+uint32_t RasterizerMetal::SelectAttachmentReads(const CompactStageInfo& fragment,
                                            std::span<const AttachmentRead> reads,
                                            std::span<VideoCommon::ImageViewInOut> views,
-                                           u32 scratch) {
+                                           uint32_t scratch) {
     using Maxwell = Tegra::Engines::Maxwell3D::Regs;
-    u32 selector{~0U};
+    uint32_t selector{~0U};
     const Framebuffer* const framebuffer = m_texture_cache.GetFramebuffer();
     if (framebuffer == nullptr || framebuffer->Samples() != 1) {
         return selector;
@@ -57,19 +58,19 @@ u32 RasterizerMetal::SelectAttachmentReads(const CompactStageInfo& fragment,
              viewport.swizzle[1] != IR::ViewportSwizzle::NegativeY)) {
             return false;
         }
-        f32 y = viewport.y;
-        f32 height = viewport.height;
+        float y = viewport.y;
+        float height = viewport.height;
         if (viewport.swizzle[1] == IR::ViewportSwizzle::NegativeY) {
             y += height;
             height = -height;
         }
-        const f32 w = static_cast<f32>(size.width);
-        const f32 h = static_cast<f32>(size.height);
+        const float w = static_cast<float>(size.width);
+        const float h = static_cast<float>(size.height);
         return viewport.x == 0.0f && viewport.width == w && y == h && height == -h;
     };
     // An aliased slot drawn through scratch holds nothing of the image; another slot of
     // the same image may still hold it.
-    const u32 mask = fragment.input_attachment_mask & ~scratch;
+    const uint32_t mask = fragment.input_attachment_mask & ~scratch;
     for (size_t slot = 0; slot < reads.size(); ++slot) {
         const Shader::PixelLocalRead kind = reads[slot].kind;
         if (lower_left && kind == Shader::PixelLocalRead::FragCoord) {
@@ -81,7 +82,7 @@ u32 RasterizerMetal::SelectAttachmentReads(const CompactStageInfo& fragment,
             continue;
         }
         const ImageView& sampled = m_texture_cache.GetImageView(view.id);
-        for (u32 index = 0; index < Maxwell::NumRenderTargets; ++index) {
+        for (uint32_t index = 0; index < Maxwell::NumRenderTargets; ++index) {
             const VideoCommon::ImageViewId target_id = m_texture_cache.ColorBufferViewId(index);
             if (((mask >> index) & 1) == 0 || !target_id) {
                 continue;
@@ -95,7 +96,7 @@ u32 RasterizerMetal::SelectAttachmentReads(const CompactStageInfo& fragment,
                 sampled.range.extent.levels == 1 && sampled.range.extent.layers == 1 &&
                 sampled.format == target.format && sampled.HasIdentitySwizzle() &&
                 (kind != Shader::PixelLocalRead::ScreenPosition || covers(sampled.size))) {
-                const u32 shift = static_cast<u32>(slot) * 4;
+                const uint32_t shift = static_cast<uint32_t>(slot) * 4;
                 selector = (selector & ~(0xFU << shift)) | (index << shift);
                 // Sampling nothing, the read sees what earlier draws wrote to the attachment.
                 view.id = VideoCommon::NULL_IMAGE_VIEW_ID;
@@ -141,7 +142,7 @@ void RasterizerMetal::ConfigureGraphicsResources(
         }
     };
 
-    const u64 current_tick = m_scheduler.CurrentTick();
+    const uint64_t current_tick = m_scheduler.CurrentTick();
     VideoCommon::Bindings::Stamp published_now{};
     VideoCommon::Bindings::Changes published_changes{};
     bool reused_published_textures = false;
@@ -165,8 +166,8 @@ void RasterizerMetal::ConfigureGraphicsResources(
             pub != nullptr && pub->valid) {
             published_changes = VideoCommon::Bindings::CompareWatched(
                 pub->stamp, pub->uniforms, published_now, maxwell3d->UniformSignals(),
-                pipeline.WatchedSlots(), ~u64{0},
-                [&](u32 buffer_index, DAddr begin, DAddr end) noexcept {
+                pipeline.WatchedSlots(), ~uint64_t{0},
+                [&](uint32_t buffer_index, DAddr begin, DAddr end) noexcept {
                     return m_buffer_cache.WatchedWriteVersion(buffer_index, begin, end);
                 },
                 [&](DAddr begin, DAddr end) noexcept {
@@ -194,7 +195,7 @@ void RasterizerMetal::ConfigureGraphicsResources(
 
     m_sampler_cache.Reset();
     const bool memoize_samplers = m_sampler_cache.Enabled();
-    const auto lookup_sampler = [&](u32 index) {
+    const auto lookup_sampler = [&](uint32_t index) {
         return m_texture_cache.GetGraphicsSamplerId(index);
     };
 
@@ -202,24 +203,24 @@ void RasterizerMetal::ConfigureGraphicsResources(
     boost::container::small_vector<AttachmentRead, 4> attachment_reads;
     constexpr size_t FRAGMENT_STAGE = static_cast<size_t>(PipelineStage::Fragment);
     constexpr size_t VERTEX_STAGE = static_cast<size_t>(PipelineStage::Vertex);
-    constexpr u32 MAX_CACHED_ARRAY_COUNT = 16384;
+    constexpr uint32_t MAX_CACHED_ARRAY_COUNT = 16384;
 
-    const u64 pre_fill_view_gen = m_texture_cache_runtime.ViewGeneration();
+    const uint64_t pre_fill_view_gen = m_texture_cache_runtime.ViewGeneration();
     const bool global_rescaling = m_texture_cache.IsRescaling();
     const bool has_vtg = pipeline.VtgParams() != nullptr;
 
     struct LargeDescRecord {
         LargeSet0ArrayCacheEntry* hit_entry{};
-        u32 pushed_views{};
+        uint32_t pushed_views{};
         bool can_cache{};
         GPUVAddr cbuf_addr{};
-        const u8* raw_cbuf_ptr{};
-        u32 handle_or_const{};
+        const uint8_t* raw_cbuf_ptr{};
+        uint32_t handle_or_const{};
     };
     boost::container::small_vector<LargeDescRecord, 32> large_desc_records;
     std::array<size_t, NUM_PIPELINE_STAGES> stage_view_end{};
-    u32 direct_image_count = 0;
-    u32 runtime_sampler_count = 0;
+    uint32_t direct_image_count = 0;
+    uint32_t runtime_sampler_count = 0;
     const VideoCommon::RuntimeTextureTable* runtime_table = nullptr;
 
     if (reused_published_textures) {
@@ -246,7 +247,7 @@ void RasterizerMetal::ConfigureGraphicsResources(
         // Unbound even without descriptors: the last pipeline's storage buffers are still enabled
         for_each_stage([&](size_t, size_t stage, const CompactStageInfo& info) {
             m_buffer_cache.UnbindGraphicsStorageBuffers(stage);
-            u32 ssbo_index = 0;
+            uint32_t ssbo_index = 0;
             for (const Shader::StorageBufferDescriptor& desc : info.storage_buffers_descriptors) {
                 m_buffer_cache.BindGraphicsStorageBuffer(stage, ssbo_index, desc.cbuf_index,
                                                          desc.cbuf_offset, desc.is_written,
@@ -257,7 +258,7 @@ void RasterizerMetal::ConfigureGraphicsResources(
     } else {
         for_each_stage([&](size_t metal_index, size_t stage, const CompactStageInfo& info) {
             m_buffer_cache.UnbindGraphicsStorageBuffers(stage);
-            u32 ssbo_index = 0;
+            uint32_t ssbo_index = 0;
             for (const Shader::StorageBufferDescriptor& desc : info.storage_buffers_descriptors) {
                 if (desc.is_pointer_window) {
                     // An unused window is a null binding the shader searches with a zero size
@@ -288,12 +289,12 @@ void RasterizerMetal::ConfigureGraphicsResources(
                 maxwell3d->state.shader_stages[stage].const_buffers;
             Vulkan::DescriptorCbufReader<18> cbuf_reader;
             using Bound = decltype(cbuf_reader.Bind(*gpu_memory, 0, 0, 0, 0));
-            const auto bind = [&](u32 bank, u32 count) {
+            const auto bind = [&](uint32_t bank, uint32_t count) {
                 if (bank >= cbufs.size()) {
                     return std::optional<Bound>{};
                 }
                 return std::optional<Bound>{cbuf_reader.Bind(*gpu_memory, bank, cbufs[bank].address,
-                                                             static_cast<u32>(cbufs[bank].size),
+                                                             static_cast<uint32_t>(cbufs[bank].size),
                                                              count)};
             };
             const auto add_views =
@@ -327,18 +328,18 @@ void RasterizerMetal::ConfigureGraphicsResources(
                     desc.count <= MAX_CACHED_ARRAY_COUNT && desc.sources.empty() &&
                     !desc.has_index_cbuf && !pipeline.HasNumericTypeBindings()) {
                     const std::optional<Bound> primary = bind(desc.cbuf_index, desc.count);
-                    const u64 needed_bytes =
-                        static_cast<u64>(desc.count - 1u) * desc.stride + sizeof(u32);
+                    const uint64_t needed_bytes =
+                        static_cast<uint64_t>(desc.count - 1u) * desc.stride + sizeof(uint32_t);
                     if (primary && primary->span != nullptr && desc.cbuf_offset <= primary->size &&
                         needed_bytes <= primary->size - desc.cbuf_offset) {
-                        u32 secondary = 0;
+                        uint32_t secondary = 0;
                         if (desc.has_secondary) {
                             if (const std::optional<Bound> sec_buf =
                                     bind(desc.secondary_cbuf_index, 1)) {
                                 secondary = sec_buf->Read(desc.secondary_cbuf_offset);
                             }
                         }
-                        u32 extra_or = 0;
+                        uint32_t extra_or = 0;
                         if (!desc.extra_terms.empty()) [[unlikely]] {
                             for (const Shader::TextureHandleTerm& term : desc.extra_terms) {
                                 if (term.shift_left >= 32) {
@@ -352,12 +353,12 @@ void RasterizerMetal::ConfigureGraphicsResources(
                                 }
                             }
                         }
-                        const u32 handle_or_const =
+                        const uint32_t handle_or_const =
                             (desc.has_secondary
                                  ? ((secondary << desc.secondary_shift_left) & desc.secondary_mask)
                                  : 0u) |
                             desc.handle_or_bits | extra_or;
-                        const u8* const raw_ptr = primary->span + desc.cbuf_offset;
+                        const uint8_t* const raw_ptr = primary->span + desc.cbuf_offset;
 
                         LargeSet0ArrayCacheEntry* hit = nullptr;
                         for (LargeSet0ArrayCacheEntry& entry : m_large_set0_cache) {
@@ -376,17 +377,17 @@ void RasterizerMetal::ConfigureGraphicsResources(
                                 continue;
                             }
                             bool raw_match = true;
-                            if (desc.stride == sizeof(u32)) {
+                            if (desc.stride == sizeof(uint32_t)) {
                                 raw_match =
                                     std::memcmp(entry.raw_handles.data(), raw_ptr,
-                                                static_cast<size_t>(desc.count) * sizeof(u32)) == 0;
+                                                static_cast<size_t>(desc.count) * sizeof(uint32_t)) == 0;
                             } else {
-                                const u32* const cached = entry.raw_handles.data();
-                                const u8* p = raw_ptr;
+                                const uint32_t* const cached = entry.raw_handles.data();
+                                const uint8_t* p = raw_ptr;
                                 const size_t stride = desc.stride;
-                                for (u32 e = 0; e < desc.count; ++e, p += stride) {
-                                    u32 v = 0;
-                                    std::memcpy(&v, p, sizeof(u32));
+                                for (uint32_t e = 0; e < desc.count; ++e, p += stride) {
+                                    uint32_t v = 0;
+                                    std::memcpy(&v, p, sizeof(uint32_t));
                                     if (cached[e] != v) {
                                         raw_match = false;
                                         break;
@@ -402,17 +403,17 @@ void RasterizerMetal::ConfigureGraphicsResources(
                             // Push only the deduplicated unique TIC/TSC handles so
                             // FillGraphicsImageViews, CheckFeedbackLoop, and GetGraphicsSamplerId
                             // still observe every silent guest TIC/TSC or texture update.
-                            for (const u32 tic_idx : hit->unique_tic_indices) {
+                            for (const uint32_t tic_idx : hit->unique_tic_indices) {
                                 views.push_back({tic_idx});
                             }
-                            for (const u32 tsc_idx : hit->unique_tsc_indices) {
+                            for (const uint32_t tsc_idx : hit->unique_tsc_indices) {
                                 samplers.push_back(
                                     memoize_samplers ? m_sampler_cache.Get(tsc_idx, lookup_sampler)
                                                      : lookup_sampler(tsc_idx));
                             }
                             large_desc_records.push_back(LargeDescRecord{
                                 .hit_entry = hit,
-                                .pushed_views = static_cast<u32>(hit->unique_tic_indices.size()),
+                                .pushed_views = static_cast<uint32_t>(hit->unique_tic_indices.size()),
                                 .can_cache = true,
                                 .cbuf_addr = primary->address,
                                 .raw_cbuf_ptr = raw_ptr,
@@ -422,14 +423,14 @@ void RasterizerMetal::ConfigureGraphicsResources(
                         }
                         // Miss on an eligible large cbuf array: decode handles directly from
                         // raw_ptr.
-                        for (u32 element = 0; element < desc.count; ++element) {
-                            u32 raw_val = 0;
+                        for (uint32_t element = 0; element < desc.count; ++element) {
+                            uint32_t raw_val = 0;
                             std::memcpy(&raw_val,
                                         raw_ptr + static_cast<size_t>(element) * desc.stride,
-                                        sizeof(u32));
-                            const u32 composed =
+                                        sizeof(uint32_t));
+                            const uint32_t composed =
                                 ((raw_val << desc.shift_left) & desc.mask) | handle_or_const;
-                            const std::pair<u32, u32> handle =
+                            const std::pair<uint32_t, uint32_t> handle =
                                 Tegra::Texture::TexturePair(composed, via_header_index);
                             views.push_back({handle.first});
                             samplers.push_back(memoize_samplers ? m_sampler_cache.Get(
@@ -466,7 +467,7 @@ void RasterizerMetal::ConfigureGraphicsResources(
             bool targets_changed = m_direct_table_rt_generation != m_rt_dirty_generation;
             m_direct_table_rt_generation = m_rt_dirty_generation;
             for (;;) {
-                const u64 epoch = m_texture_cache.ImageViewEpoch();
+                const uint64_t epoch = m_texture_cache.ImageViewEpoch();
                 runtime_table = &m_texture_cache.PrepareGraphicsTextureTable(
                     direct_image_count, runtime_sampler_count, targets_changed);
                 if (views.empty() || epoch == m_texture_cache.ImageViewEpoch()) {
@@ -507,9 +508,9 @@ void RasterizerMetal::ConfigureGraphicsResources(
         for_each_stage([&](size_t metal_index, size_t stage, const CompactStageInfo& info) {
             m_buffer_cache.UnbindGraphicsTextureBuffers(stage);
             size_t index = 0;
-            const auto bind = [&](u32 count, bool is_image, bool is_written,
+            const auto bind = [&](uint32_t count, bool is_image, bool is_written,
                                   Shader::ImageFormat declared) {
-                for (u32 element = 0; element < count; ++element) {
+                for (uint32_t element = 0; element < count; ++element) {
                     const VideoCommon::ImageViewId id = views[texel_view_it++].id;
                     if (id) {
                         ImageView& view = m_texture_cache.GetImageView(id);
@@ -518,7 +519,7 @@ void RasterizerMetal::ConfigureGraphicsResources(
                             TexelBufferFormat(view.format, is_image, declared), is_written);
                     } else {
                         // Unreachable today, FillImageViews always assigns an id.
-                        static std::atomic<u32> reported{0};
+                        static std::atomic<uint32_t> reported{0};
                         if (reported++ < 4) {
                             LOG_ERROR(Render_Metal,
                                       "Texel buffer slot {} has no view; later bindings will shift",
@@ -576,8 +577,8 @@ void RasterizerMetal::ConfigureGraphicsResources(
     }
 
     if (can_use_published) {
-        const u64 post_view_binding = m_texture_cache.ViewBindingSignal();
-        const u64 post_view_content = m_texture_cache.ViewContentSignal();
+        const uint64_t post_view_binding = m_texture_cache.ViewBindingSignal();
+        const uint64_t post_view_content = m_texture_cache.ViewContentSignal();
         GraphicsPipeline::PublishedHandles& pub = pipeline.EnsurePublishedHandles();
         const VideoCommon::Bindings::WatchedSlotTable& wtable = pipeline.WatchedSlots();
         const VideoCommon::Bindings::UniformSignals& usig = maxwell3d->UniformSignals();
@@ -589,19 +590,19 @@ void RasterizerMetal::ConfigureGraphicsResources(
         pub.stamp.buffer_content = m_buffer_cache.ContentSignal();
         pub.uniforms.Take(
             wtable, usig, pub.stamp.mapping,
-            [&](size_t stage, u32 slot) noexcept {
+            [&](size_t stage, uint32_t slot) noexcept {
                 const Tegra::Engines::ConstBufferInfo& cb =
                     maxwell3d->state.shader_stages[stage].const_buffers[slot];
                 return m_buffer_cache.UniformBufferDeviceRange(stage, slot, cb.enabled, cb.size);
             },
-            [&](size_t stage, u32 slot, DAddr begin, DAddr end) noexcept {
+            [&](size_t stage, uint32_t slot, DAddr begin, DAddr end) noexcept {
                 return m_buffer_cache.WatchedUniformBuffer(stage, slot, begin, end);
             });
         if (!reused_published_textures) {
             pub.views.assign(views.begin(), views.end());
             pub.samplers.assign(samplers.begin(), samplers.end());
             pub.stage_view_end = stage_view_end;
-            pub.large_desc_count = static_cast<u32>(large_desc_records.size());
+            pub.large_desc_count = static_cast<uint32_t>(large_desc_records.size());
         }
         pub.valid = true;
     }
@@ -668,11 +669,11 @@ void RasterizerMetal::ConfigureGraphicsResources(
 
         if (vtg != nullptr) {
             if (metal_index == static_cast<size_t>(PipelineStage::Vertex)) {
-                for (const u64 addr : vtg_arguments.vertex) {
+                for (const uint64_t addr : vtg_arguments.vertex) {
                     m_argument_buffer.AddBufferAddress(addr);
                 }
             } else if (metal_index == static_cast<size_t>(PipelineStage::Geometry)) {
-                for (const u64 addr : vtg_arguments.geometry) {
+                for (const uint64_t addr : vtg_arguments.geometry) {
                     m_argument_buffer.AddBufferAddress(addr);
                 }
             }
@@ -695,7 +696,7 @@ void RasterizerMetal::ConfigureGraphicsResources(
             return view != nullptr ? view : null_texel;
         };
         for (const Shader::TextureBufferDescriptor& desc : info.texture_buffer_descriptors) {
-            for (u32 element = 0; element < desc.count; ++element) {
+            for (uint32_t element = 0; element < desc.count; ++element) {
                 ++view_it;
                 // Read view, then the view with the guest's size.
                 m_argument_buffer.AddImage(next_texel(), false);
@@ -703,19 +704,19 @@ void RasterizerMetal::ConfigureGraphicsResources(
             }
         }
         for (const Shader::ImageBufferDescriptor& desc : info.image_buffer_descriptors) {
-            for (u32 element = 0; element < desc.count; ++element) {
+            for (uint32_t element = 0; element < desc.count; ++element) {
                 ++view_it;
                 m_argument_buffer.AddImage(next_texel(), desc.is_written);
                 m_argument_buffer.AddImage(next_texel(), desc.is_written);
             }
         }
         const ImageView& null_view = m_texture_cache.GetImageView(VideoCommon::NULL_IMAGE_VIEW_ID);
-        const u64 view_gen = m_texture_cache_runtime.ViewGeneration();
+        const uint64_t view_gen = m_texture_cache_runtime.ViewGeneration();
         size_t direct_index = 0;
         VideoCommon::SamplerId last_sampler_id{UINT32_MAX};
         const Sampler* last_sampler_ptr = nullptr;
-        u64 last_default_sampler_res_id = 0;
-        boost::container::small_vector<u64, 64> array_samplers;
+        uint64_t last_default_sampler_res_id = 0;
+        boost::container::small_vector<uint64_t, 64> array_samplers;
         for (const Shader::TextureDescriptor& desc : info.texture_descriptors) {
             bool desc_rescaled = false;
             if (desc.is_direct) {
@@ -784,7 +785,7 @@ void RasterizerMetal::ConfigureGraphicsResources(
                 // Silent guest TIC/TSC edit or view generation bump: rebuild entry.slots
                 // directly from the freshly-resolved unique views & samplers without
                 // re-reading cbuf memory or re-running FillGraphicsImageViews.
-                const u64 null_tex_id = null_view.ResourceId(desc.type, desc.is_multisample);
+                const uint64_t null_tex_id = null_view.ResourceId(desc.type, desc.is_multisample);
                 bool any_volume_copy = false;
                 for (size_t u = 0; u < u_tic; ++u) {
                     entry.unique_view_ids[u] = views[view_it + u].id;
@@ -795,7 +796,7 @@ void RasterizerMetal::ConfigureGraphicsResources(
                 view_it += u_tic;
                 sampler_it += u_tsc;
                 entry.slots.resize(static_cast<size_t>(desc.count) * 2u);
-                for (u32 element = 0; element < desc.count; ++element) {
+                for (uint32_t element = 0; element < desc.count; ++element) {
                     const VideoCommon::ImageViewId view_id =
                         entry.unique_view_ids[entry.elem_to_unique_tic[element]];
                     const VideoCommon::SamplerId sampler_id =
@@ -806,15 +807,15 @@ void RasterizerMetal::ConfigureGraphicsResources(
                         last_default_sampler_res_id =
                             last_sampler_ptr->ResourceId(last_sampler_ptr->Handle());
                     }
-                    u64 texture_id = null_tex_id;
-                    u64 sampler_id_value = last_default_sampler_res_id;
+                    uint64_t texture_id = null_tex_id;
+                    uint64_t sampler_id_value = last_default_sampler_res_id;
                     if (view_id) {
                         const ImageView& view = m_texture_cache.GetImageView(view_id);
                         if (track_stage_rescaling) {
                             desc_rescaled |= m_texture_cache.IsRescaling(view);
                         }
                         any_volume_copy |= view.HasVolumeCopy();
-                        const u64 resolved_id = resolve_image(view_id, view);
+                        const uint64_t resolved_id = resolve_image(view_id, view);
                         if (desc.samples_from_binding) [[unlikely]] {
                             VideoCommon::CheckQueriedTextureSamples(desc.is_multisample,
                                                                     view.Samples());
@@ -830,7 +831,7 @@ void RasterizerMetal::ConfigureGraphicsResources(
                 }
                 entry.slots_hash =
                     Common::CityHash64(reinterpret_cast<const char*>(entry.slots.data()),
-                                       entry.slots.size() * sizeof(u64));
+                                       entry.slots.size() * sizeof(uint64_t));
                 entry.desc_rescaled = desc_rescaled;
                 m_argument_buffer.AddRawSlots(entry.slots, entry.slots_hash);
                 if (!any_volume_copy) {
@@ -846,7 +847,7 @@ void RasterizerMetal::ConfigureGraphicsResources(
             }
             const size_t array_start_view = view_it;
             const size_t array_start_sampler = sampler_it;
-            const u64 null_tex_id = null_view.ResourceId(desc.type, desc.is_multisample);
+            const uint64_t null_tex_id = null_view.ResourceId(desc.type, desc.is_multisample);
             bool any_volume_copy = false;
             LargeSet0ArrayCacheEntry* fill_slot = nullptr;
             // SPIRV-Cross lays out combined sampled-image arrays in Tier 2 argument
@@ -878,7 +879,7 @@ void RasterizerMetal::ConfigureGraphicsResources(
                 array_samplers.clear();
                 array_samplers.reserve(desc.count);
             }
-            for (u32 element = 0; element < desc.count; ++element) {
+            for (uint32_t element = 0; element < desc.count; ++element) {
                 const VideoCommon::ImageViewId view_id = views[view_it++].id;
                 const VideoCommon::SamplerId sampler_id = samplers[sampler_it++];
                 // Resource IDs come cached from the view and the sampler: asking the
@@ -891,8 +892,8 @@ void RasterizerMetal::ConfigureGraphicsResources(
                     last_default_sampler_res_id =
                         last_sampler_ptr->ResourceId(last_sampler_ptr->Handle());
                 }
-                u64 texture_id = null_tex_id;
-                u64 sampler_id_value = last_default_sampler_res_id;
+                uint64_t texture_id = null_tex_id;
+                uint64_t sampler_id_value = last_default_sampler_res_id;
                 if (view_id) {
                     const ImageView& view = m_texture_cache.GetImageView(view_id);
                     if (is_vertex_stage && m_texture_cache.IsImageGpuModified(view.image_id)) {
@@ -904,7 +905,7 @@ void RasterizerMetal::ConfigureGraphicsResources(
                     if (fill_slot != nullptr) {
                         any_volume_copy |= view.HasVolumeCopy();
                     }
-                    const u64 resolved_id = resolve_image(view_id, view);
+                    const uint64_t resolved_id = resolve_image(view_id, view);
                     if (desc.samples_from_binding) [[unlikely]] {
                         VideoCommon::CheckQueriedTextureSamples(desc.is_multisample,
                                                                 view.Samples());
@@ -928,7 +929,7 @@ void RasterizerMetal::ConfigureGraphicsResources(
             if (fill_slot != nullptr) {
                 fill_slot->slots_hash =
                     Common::CityHash64(reinterpret_cast<const char*>(fill_slot->slots.data()),
-                                       fill_slot->slots.size() * sizeof(u64));
+                                       fill_slot->slots.size() * sizeof(uint64_t));
                 m_argument_buffer.AddRawSlots(fill_slot->slots, fill_slot->slots_hash);
                 if (!any_volume_copy) {
                     fill_slot->tick = current_tick;
@@ -945,7 +946,7 @@ void RasterizerMetal::ConfigureGraphicsResources(
                     fill_slot->via_header_index = via_header_index;
                     fill_slot->is_rescaling = track_stage_rescaling;
                     fill_slot->desc_rescaled = desc_rescaled;
-                    // Extract only the strided u32 handle words (not unrelated struct
+                    // Extract only the strided uint32_t handle words (not unrelated struct
                     // padding between elements) and build deduplicated unique TIC/TSC
                     // tables for O(U) re-verification on subsequent draws.
                     fill_slot->raw_handles.resize(desc.count);
@@ -955,20 +956,20 @@ void RasterizerMetal::ConfigureGraphicsResources(
                     fill_slot->unique_sampler_ids.clear();
                     fill_slot->elem_to_unique_tic.resize(desc.count);
                     fill_slot->elem_to_unique_tsc.resize(desc.count);
-                    std::unordered_map<u32, u16> tic_map;
-                    std::unordered_map<u32, u16> tsc_map;
-                    const u8* p = large_rec.raw_cbuf_ptr;
+                    std::unordered_map<uint32_t, uint16_t> tic_map;
+                    std::unordered_map<uint32_t, uint16_t> tsc_map;
+                    const uint8_t* p = large_rec.raw_cbuf_ptr;
                     const size_t stride = desc.stride;
-                    for (u32 e = 0; e < desc.count; ++e, p += stride) {
-                        u32 raw_val = 0;
-                        std::memcpy(&raw_val, p, sizeof(u32));
+                    for (uint32_t e = 0; e < desc.count; ++e, p += stride) {
+                        uint32_t raw_val = 0;
+                        std::memcpy(&raw_val, p, sizeof(uint32_t));
                         fill_slot->raw_handles[e] = raw_val;
-                        const u32 composed =
+                        const uint32_t composed =
                             ((raw_val << desc.shift_left) & desc.mask) | large_rec.handle_or_const;
-                        const std::pair<u32, u32> handle =
+                        const std::pair<uint32_t, uint32_t> handle =
                             Tegra::Texture::TexturePair(composed, via_header_index);
                         auto [tit, tinserted] = tic_map.emplace(
-                            handle.first, static_cast<u16>(fill_slot->unique_tic_indices.size()));
+                            handle.first, static_cast<uint16_t>(fill_slot->unique_tic_indices.size()));
                         if (tinserted) {
                             fill_slot->unique_tic_indices.push_back(handle.first);
                             fill_slot->unique_view_ids.push_back(views[array_start_view + e].id);
@@ -976,7 +977,7 @@ void RasterizerMetal::ConfigureGraphicsResources(
                         fill_slot->elem_to_unique_tic[e] = tit->second;
 
                         auto [sit, sinserted] = tsc_map.emplace(
-                            handle.second, static_cast<u16>(fill_slot->unique_tsc_indices.size()));
+                            handle.second, static_cast<uint16_t>(fill_slot->unique_tsc_indices.size()));
                         if (sinserted) {
                             fill_slot->unique_tsc_indices.push_back(handle.second);
                             fill_slot->unique_sampler_ids.push_back(
@@ -998,7 +999,7 @@ void RasterizerMetal::ConfigureGraphicsResources(
         for (const Shader::ImageDescriptor& desc : info.image_descriptors) {
             bool desc_rescaled = false;
             MTL::Texture* const null_img = null_view.Handle(desc.type);
-            for (u32 element = 0; element < desc.count; ++element) {
+            for (uint32_t element = 0; element < desc.count; ++element) {
                 const VideoCommon::ImageViewId id = views[view_it++].id;
                 MTL::Texture* image = nullptr;
                 if (id) {
@@ -1028,11 +1029,11 @@ void RasterizerMetal::ConfigureGraphicsResources(
 
         // Nothing in Metal checks that the slots written line up with the ones
         // the shader declares, a mismatch silently samples the wrong resource.
-        const u32 expected =
+        const uint32_t expected =
             draw_pipeline.ExpectedArgumentSlots(static_cast<PipelineStage>(metal_index));
-        const u32 written = m_argument_buffer.SlotCount();
+        const uint32_t written = m_argument_buffer.SlotCount();
         if (expected != written) {
-            static std::atomic<u32> warned{0};
+            static std::atomic<uint32_t> warned{0};
             if (warned++ < 8) {
                 static constexpr std::array<const char*, NUM_PIPELINE_STAGES> NAMES{
                     "vertex", "fragment", "geometry"};
@@ -1051,10 +1052,10 @@ void RasterizerMetal::ConfigureGraphicsResources(
             out[metal_index].resources_failed = true;
         }
 
-        const u32 expected_table =
+        const uint32_t expected_table =
             draw_pipeline.ExpectedTableArgumentSlots(static_cast<PipelineStage>(metal_index));
         if (draw_pipeline.IsBuilt() && expected_table != direct_table.slot_count) {
-            static std::atomic<u32> warned{0};
+            static std::atomic<uint32_t> warned{0};
             if (warned++ < 8) {
                 LOG_WARNING(Render_Metal,
                             "Table argument buffer mismatch on stage {}: expected={}, wrote={}",
@@ -1067,7 +1068,7 @@ void RasterizerMetal::ConfigureGraphicsResources(
     });
 
     if (vtg == nullptr && is_rescaling && any_non_vtg_rescaling) {
-        const std::array<u32, 6>& masks = shared_rescaling.Data();
+        const std::array<uint32_t, 6>& masks = shared_rescaling.Data();
         for (StageResources& stage_res : out) {
             if (stage_res.uses_rescaling) {
                 stage_res.rescaling_masks = masks;

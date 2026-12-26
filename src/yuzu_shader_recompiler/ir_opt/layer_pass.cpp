@@ -18,7 +18,7 @@
 namespace Shader::Optimization {
 
 static IR::Attribute EmulatedLayerAttribute(VaryingState& stores) {
-    for (u32 i = 0; i < 32; i++) {
+    for (uint32_t i = 0; i < 32; i++) {
         if (!stores.Generic(i)) {
             return IR::Attribute::Generic0X + (i * 4);
         }

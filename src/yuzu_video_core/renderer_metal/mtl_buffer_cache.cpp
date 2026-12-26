@@ -14,7 +14,8 @@
 #include "common/alignment.h"
 #include "common/div_ceil.h"
 #include "common/literals.h"
-#include "yuzu_common/common_types.h"
+#include "yuzu_video_core/address_types.h"
+#include <cstdint>
 #include "yuzu_common/logging/log.h"
 #include "yuzu_shader_recompiler/backend/spirv/emit_spirv.h"
 #include "video_settings.h"
@@ -31,19 +32,19 @@ namespace Metal {
 using namespace Common::Literals;
 
 struct ReadbackShadowBudget {
-    std::atomic<u64> used{};
-    u64 capacity{};
+    std::atomic<uint64_t> used{};
+    uint64_t capacity{};
 };
 
 struct ReadbackShadow {
     std::shared_ptr<ReadbackShadowBudget> budget;
     Scheduler* scheduler{};
-    u64 bytes{};
+    uint64_t bytes{};
     Owned<MTL::Buffer> buffer;
     Common::ReadbackReference reference;
     std::shared_ptr<Common::ReadbackCpuReference> cpu_reference;
 
-    ReadbackShadow(std::shared_ptr<ReadbackShadowBudget> budget_, Scheduler* scheduler_, u64 bytes_,
+    ReadbackShadow(std::shared_ptr<ReadbackShadowBudget> budget_, Scheduler* scheduler_, uint64_t bytes_,
                    Owned<MTL::Buffer> buffer_)
         : budget{std::move(budget_)}, scheduler{scheduler_}, bytes{bytes_},
           buffer{std::move(buffer_)},
@@ -158,30 +159,30 @@ kernel void tracked_readback(device const uint* source_data [[buffer(0)]],
 )MSL";
 
 struct ReadbackDeltaParams {
-    u32 words;
-    u32 source_offset;
-    u32 destination_offset;
-    u32 flag_offset;
-    std::array<u32, 4> valid_mask;
+    uint32_t words;
+    uint32_t source_offset;
+    uint32_t destination_offset;
+    uint32_t flag_offset;
+    std::array<uint32_t, 4> valid_mask;
 };
 
 struct TrackedReadbackParams {
-    u32 words;
-    u32 source_offset;
-    u32 destination_offset;
-    u32 flag_offset;
-    u32 first_page;
-    u32 head_words;
-    u32 page_base;
+    uint32_t words;
+    uint32_t source_offset;
+    uint32_t destination_offset;
+    uint32_t flag_offset;
+    uint32_t first_page;
+    uint32_t head_words;
+    uint32_t page_base;
 };
 // Indices are absolute, `first` is folded in. Quad and quad-strip winding has to match
 // the Vulkan backend's QuadArrayIndexBuffer / QuadStripIndexBuffer, or quads get culled.
-void GenerateIndices(Tegra::Engines::Maxwell3D::Regs::PrimitiveTopology topology, u32 first,
-                     u32 count, std::span<u32> out) {
+void GenerateIndices(Tegra::Engines::Maxwell3D::Regs::PrimitiveTopology topology, uint32_t first,
+                     uint32_t count, std::span<uint32_t> out) {
     using Topology = Tegra::Engines::Maxwell3D::Regs::PrimitiveTopology;
 
     size_t at = 0;
-    const auto emit = [&](u32 vertex) {
+    const auto emit = [&](uint32_t vertex) {
         if (at < out.size()) {
             out[at++] = first + vertex;
         }
@@ -189,15 +190,15 @@ void GenerateIndices(Tegra::Engines::Maxwell3D::Regs::PrimitiveTopology topology
 
     switch (topology) {
     case Topology::Quads:
-        for (u32 quad = 0; quad + 4 <= count; quad += 4) {
-            for (const u32 corner : {0u, 1u, 2u, 0u, 2u, 3u}) {
+        for (uint32_t quad = 0; quad + 4 <= count; quad += 4) {
+            for (const uint32_t corner : {0u, 1u, 2u, 0u, 2u, 3u}) {
                 emit(quad + corner);
             }
         }
         break;
     case Topology::QuadStrip:
-        for (u32 quad = 0; quad * 2 + 4 <= count; ++quad) {
-            for (const u32 corner : {0u, 3u, 1u, 0u, 2u, 3u}) {
+        for (uint32_t quad = 0; quad * 2 + 4 <= count; ++quad) {
+            for (const uint32_t corner : {0u, 3u, 1u, 0u, 2u, 3u}) {
                 emit(quad * 2 + corner);
             }
         }
@@ -205,7 +206,7 @@ void GenerateIndices(Tegra::Engines::Maxwell3D::Regs::PrimitiveTopology topology
     case Topology::TriangleFan:
     case Topology::Polygon:
         // Every triangle shares vertex 0.
-        for (u32 vertex = 1; vertex + 1 < count; ++vertex) {
+        for (uint32_t vertex = 1; vertex + 1 < count; ++vertex) {
             emit(0);
             emit(vertex);
             emit(vertex + 1);
@@ -213,7 +214,7 @@ void GenerateIndices(Tegra::Engines::Maxwell3D::Regs::PrimitiveTopology topology
         break;
     case Topology::LineLoop:
         // A strip plus the closing segment back to the first vertex.
-        for (u32 vertex = 0; vertex < count; ++vertex) {
+        for (uint32_t vertex = 0; vertex < count; ++vertex) {
             emit(vertex);
         }
         emit(0);
@@ -224,15 +225,15 @@ void GenerateIndices(Tegra::Engines::Maxwell3D::Regs::PrimitiveTopology topology
 }
 
 /// 256 satisfies both macOS (256) and Apple GPUs (4).
-constexpr u32 UNIFORM_BUFFER_ALIGNMENT = 256;
+constexpr uint32_t UNIFORM_BUFFER_ALIGNMENT = 256;
 
-constexpr u32 STORAGE_BUFFER_ALIGNMENT = 16;
+constexpr uint32_t STORAGE_BUFFER_ALIGNMENT = 16;
 
 /// Zero-filled stand-in for a vertex slot the guest never bound. Metal 4 binds a stream
 /// as a bare address with no length, so an unfilled slot still fetches `stride * index`
 /// off the end. 4 MiB covers a 16-bit index space at the ~40-byte strides Legends Z-A
 /// uses; at the 4 KiB this used to be it faulted the GPU.
-constexpr u64 NULL_BUFFER_SIZE = 4_MiB;
+constexpr uint64_t NULL_BUFFER_SIZE = 4_MiB;
 
 const char* BufferLabel(MTL::Buffer* buffer) {
     NS::String* name = buffer->label();
@@ -270,7 +271,7 @@ bool NeedsIndexConversion(Tegra::Engines::Maxwell3D::Regs::PrimitiveTopology top
     }
 }
 
-u32 ConvertedIndexCount(Tegra::Engines::Maxwell3D::Regs::PrimitiveTopology topology, u32 count) {
+uint32_t ConvertedIndexCount(Tegra::Engines::Maxwell3D::Regs::PrimitiveTopology topology, uint32_t count) {
     using Topology = Tegra::Engines::Maxwell3D::Regs::PrimitiveTopology;
     switch (topology) {
     case Topology::Quads:
@@ -300,7 +301,7 @@ MTL::PrimitiveType ConvertedPrimitive(Tegra::Engines::Maxwell3D::Regs::Primitive
 Buffer::Buffer(BufferCacheRuntime&, VideoCommon::NullBufferParams null_params)
     : VideoCommon::BufferBase(null_params), tracker{4096}, is_null{true} {}
 
-Buffer::Buffer(BufferCacheRuntime& runtime, VAddr cpu_addr_, u64 size_bytes_, bool)
+Buffer::Buffer(BufferCacheRuntime& runtime, DAddr cpu_addr_, uint64_t size_bytes_, bool)
     : VideoCommon::BufferBase(cpu_addr_, size_bytes_), device{&runtime.device},
       scheduler{&runtime.scheduler}, tracker{size_bytes_} {
     buffer = runtime.memory_allocator.CreateBuffer(size_bytes_, MemoryUsage::DeviceLocal);
@@ -310,7 +311,7 @@ Buffer::Buffer(BufferCacheRuntime& runtime, VAddr cpu_addr_, u64 size_bytes_, bo
     }
     buffer->setLabel(MTLSTR("nxemu guest buffer"));
     gpu_address = buffer->gpuAddress();
-    mapped = static_cast<u8*>(buffer->contents());
+    mapped = static_cast<uint8_t*>(buffer->contents());
 }
 
 Buffer::~Buffer() {
@@ -329,14 +330,14 @@ Buffer::~Buffer() {
     }
 }
 
-void Buffer::MarkUsage(u64 offset, u64 size) noexcept {
+void Buffer::MarkUsage(uint64_t offset, uint64_t size) noexcept {
     TouchUsageTick();
     tracker.Track(offset, size);
 }
 
 void Buffer::TouchUsageTick() noexcept {
     if (scheduler != nullptr) {
-        const u64 tick = scheduler->CurrentTick();
+        const uint64_t tick = scheduler->CurrentTick();
         if (tick != last_usage_tick) {
             previous_usage_tick = last_usage_tick;
             last_usage_tick = tick;
@@ -351,7 +352,7 @@ void Buffer::MarkGpuCopy() noexcept {
     }
 }
 
-bool Buffer::IsRegionUsed(u64 offset, u64 size) const noexcept {
+bool Buffer::IsRegionUsed(uint64_t offset, uint64_t size) const noexcept {
     if (scheduler != nullptr && last_usage_tick != scheduler->CurrentTick()) {
         return false;
     }
@@ -362,12 +363,12 @@ bool Buffer::IsUsedInFlight() const noexcept {
     if (scheduler == nullptr) {
         return true;
     }
-    const u64 tick =
+    const uint64_t tick =
         last_usage_tick != scheduler->CurrentTick() ? last_usage_tick : previous_usage_tick;
     return tick != 0 && !scheduler->IsFree(tick);
 }
 
-MTL::Texture* Buffer::View(u32 offset, u32 size, VideoCore::Surface::PixelFormat format) {
+MTL::Texture* Buffer::View(uint32_t offset, uint32_t size, VideoCore::Surface::PixelFormat format) {
     if (!buffer || device == nullptr) {
         return nullptr;
     }
@@ -384,37 +385,37 @@ MTL::Texture* Buffer::View(u32 offset, u32 size, VideoCore::Surface::PixelFormat
     const FormatInfo info = SurfaceFormat(*device, format);
     if (info.support == FormatSupport::Unsupported) {
         LOG_ERROR(Render_Metal, "Texel buffer view with unsupported format {}",
-                  static_cast<u32>(format));
+                  static_cast<uint32_t>(format));
         return nullptr;
     }
     // A texel buffer is guest memory with no upload pass to widen the bytes, so a
     // format the texture cache expands would read every texel at the wrong stride.
     if (VideoCommon::IsPixelFormatExpanded(format)) {
         LOG_ERROR(Render_Metal, "Texel buffer view with format {}, which needs upload conversion",
-                  static_cast<u32>(format));
+                  static_cast<uint32_t>(format));
         return nullptr;
     }
 
-    const u32 bytes_per_element = VideoCore::Surface::BytesPerBlock(format);
+    const uint32_t bytes_per_element = VideoCore::Surface::BytesPerBlock(format);
     if (bytes_per_element == 0) {
         return nullptr;
     }
 
-    const u64 buf_len = buffer->length();
+    const uint64_t buf_len = buffer->length();
     if (offset >= buf_len) {
         return nullptr;
     }
-    const u64 max_bytes = buf_len - offset;
-    const u32 clamped_size = static_cast<u32>(std::min<u64>(size, max_bytes));
-    const u64 min_align = std::max<u64>(
-        16, static_cast<u64>(
+    const uint64_t max_bytes = buf_len - offset;
+    const uint32_t clamped_size = static_cast<uint32_t>(std::min<uint64_t>(size, max_bytes));
+    const uint64_t min_align = std::max<uint64_t>(
+        16, static_cast<uint64_t>(
                 device->GetDevice()->minimumLinearTextureAlignmentForPixelFormat(info.format)));
-    u64 bytes_per_row = Common::AlignUp<u64>(clamped_size, min_align);
+    uint64_t bytes_per_row = Common::AlignUp<uint64_t>(clamped_size, min_align);
     if (bytes_per_row > max_bytes) {
         bytes_per_row = (max_bytes / min_align) * min_align;
     }
-    const u32 width = static_cast<u32>(
-        std::min<u64>(clamped_size, bytes_per_row) / bytes_per_element);
+    const uint32_t width = static_cast<uint32_t>(
+        std::min<uint64_t>(clamped_size, bytes_per_row) / bytes_per_element);
     if (width == 0 || bytes_per_row == 0) {
         return nullptr;
     }
@@ -469,7 +470,7 @@ BufferCacheRuntime::BufferCacheRuntime(const Device& device_, MemoryAllocator& m
     : device{device_}, memory_allocator{memory_allocator_}, scheduler{scheduler_},
       staging_pool{staging_pool_}, index_pass{device_, scheduler_, staging_pool_} {
     readback_shadow_budget = std::make_shared<ReadbackShadowBudget>();
-    readback_shadow_budget->capacity = std::min<u64>(512ULL << 20, GetDeviceLocalMemory() / 16);
+    readback_shadow_budget->capacity = std::min<uint64_t>(512ULL << 20, GetDeviceLocalMemory() / 16);
     prefetch_alignment = GetUniformBufferAlignment();
     if (device.HasUnifiedMemory()) {
         prefetch_buffer = memory_allocator.CreateBuffer(PrefetchRingSize, MemoryUsage::Upload);
@@ -488,7 +489,7 @@ BufferCacheRuntime::~BufferCacheRuntime() {
     }
 }
 
-bool BufferCacheRuntime::AllocatePrefetch(u32 size, u32& offset, u8*& pointer) {
+bool BufferCacheRuntime::AllocatePrefetch(uint32_t size, uint32_t& offset, uint8_t*& pointer) {
     if (prefetch_span.empty() || size == 0 || size > PrefetchRingSize / 8) {
         return false;
     }
@@ -509,7 +510,7 @@ bool BufferCacheRuntime::AllocatePrefetch(u32 size, u32& offset, u8*& pointer) {
         }
     }
     prefetch_head = start + size;
-    offset = static_cast<u32>(start % PrefetchRingSize);
+    offset = static_cast<uint32_t>(start % PrefetchRingSize);
     pointer = prefetch_span.data() + offset;
     return true;
 }
@@ -519,7 +520,7 @@ void BufferCacheRuntime::ReleasePrefetch(uint64_t position) {
         return;
     }
     prefetch_released = position;
-    const u64 tick = scheduler.CurrentTick();
+    const uint64_t tick = scheduler.CurrentTick();
     std::scoped_lock lock{prefetch_mutex};
     if (!prefetch_releases.empty() && prefetch_releases.back().tick == tick) {
         prefetch_releases.back().position = position;
@@ -572,12 +573,12 @@ bool BufferCacheRuntime::CanDifferentialReadback(const Buffer& buffer,
     if (buffer.readback_shadow) {
         return true;
     }
-    const u64 used = readback_shadow_budget->used.load(std::memory_order_relaxed);
+    const uint64_t used = readback_shadow_budget->used.load(std::memory_order_relaxed);
     return used <= readback_shadow_budget->capacity &&
            buffer.SizeBytes() <= readback_shadow_budget->capacity - used;
 }
 
-void BufferCacheRuntime::InvalidateReadbackReference(Buffer& buffer, u64 offset, u64 size) {
+void BufferCacheRuntime::InvalidateReadbackReference(Buffer& buffer, uint64_t offset, uint64_t size) {
     if (buffer.readback_shadow) {
         buffer.readback_shadow->reference.Invalidate(offset, size);
     }
@@ -591,7 +592,7 @@ std::shared_ptr<Common::ReadbackCpuReference> BufferCacheRuntime::GetReadbackCpu
 bool BufferCacheRuntime::DifferentialReadback(Buffer& buffer, const StagingBufferRef& data,
                                               const StagingBufferRef& flags,
                                               const VideoCommon::BufferCopy& copy,
-                                              u64 flag_offset) {
+                                              uint64_t flag_offset) {
     if (!CanDifferentialReadback(buffer, copy)) {
         return false;
     }
@@ -601,8 +602,8 @@ bool BufferCacheRuntime::DifferentialReadback(Buffer& buffer, const StagingBuffe
     }
     try {
         if (!buffer.readback_shadow) {
-            const u64 bytes = buffer.SizeBytes();
-            u64 used = readback_shadow_budget->used.load(std::memory_order_relaxed);
+            const uint64_t bytes = buffer.SizeBytes();
+            uint64_t used = readback_shadow_budget->used.load(std::memory_order_relaxed);
             do {
                 if (used > readback_shadow_budget->capacity ||
                     bytes > readback_shadow_budget->capacity - used) {
@@ -627,17 +628,17 @@ bool BufferCacheRuntime::DifferentialReadback(Buffer& buffer, const StagingBuffe
             has_readback_references = true;
         }
         Common::ReadbackReference& reference = buffer.readback_shadow->reference;
-        const std::array<u32, 4> valid = reference.ValidMask(copy.src_offset, copy.size);
-        const u64 src_aligned = Common::AlignDown(copy.src_offset, STORAGE_BUFFER_ALIGNMENT);
-        const u64 dst_aligned = Common::AlignDown(copy.dst_offset, STORAGE_BUFFER_ALIGNMENT);
+        const std::array<uint32_t, 4> valid = reference.ValidMask(copy.src_offset, copy.size);
+        const uint64_t src_aligned = Common::AlignDown(copy.src_offset, STORAGE_BUFFER_ALIGNMENT);
+        const uint64_t dst_aligned = Common::AlignDown(copy.dst_offset, STORAGE_BUFFER_ALIGNMENT);
         const ReadbackDeltaParams params{
-            .words = static_cast<u32>(copy.size / 4),
-            .source_offset = static_cast<u32>((copy.src_offset - src_aligned) / 4),
-            .destination_offset = static_cast<u32>((copy.dst_offset - dst_aligned) / 4),
-            .flag_offset = static_cast<u32>((flags.offset + flag_offset) / 4),
+            .words = static_cast<uint32_t>(copy.size / 4),
+            .source_offset = static_cast<uint32_t>((copy.src_offset - src_aligned) / 4),
+            .destination_offset = static_cast<uint32_t>((copy.dst_offset - dst_aligned) / 4),
+            .flag_offset = static_cast<uint32_t>((flags.offset + flag_offset) / 4),
             .valid_mask = valid,
         };
-        const u32 num_groups = Common::DivCeil(params.words, 16384u);
+        const uint32_t num_groups = Common::DivCeil(params.words, 16384u);
         MTL::ComputePipelineState* const state = readback_delta_pipeline.get();
         MTL::Buffer* const src_buf = buffer.Handle();
         std::shared_ptr<ReadbackShadow> shadow = buffer.readback_shadow;
@@ -672,14 +673,14 @@ bool BufferCacheRuntime::DifferentialReadback(Buffer& buffer, const StagingBuffe
 MTL::Buffer* BufferCacheRuntime::WriteTrackBitmap() {
     if (!write_track_bitmap) {
         EnsureReadbackPipelines();
-        constexpr u64 size = Shader::Backend::SPIRV::WRITE_TRACK_WORDS * sizeof(u32);
+        constexpr uint64_t size = Shader::Backend::SPIRV::WRITE_TRACK_WORDS * sizeof(uint32_t);
         write_track_bitmap = memory_allocator.CreateBuffer(size, MemoryUsage::DeviceLocal);
         if (!write_track_bitmap) {
             LOG_ERROR(Render_Metal, "Failed to allocate compute write-tracking bitmap");
             return nullptr;
         }
         write_track_bitmap->setLabel(MTLSTR("nxemu write track bitmap"));
-        const std::span<u8> mapped = MemoryAllocator::Map(write_track_bitmap.get());
+        const std::span<uint8_t> mapped = MemoryAllocator::Map(write_track_bitmap.get());
         if (!mapped.empty()) {
             std::memset(mapped.data(), 0, size);
             MemoryAllocator::FlushRange(write_track_bitmap.get(), 0, size);
@@ -708,21 +709,21 @@ void BufferCacheRuntime::PostTrackedReadbackBarrier() {
 
 void BufferCacheRuntime::TrackedReadback(Buffer& buffer, const StagingBufferRef& data,
                                          const StagingBufferRef& flags,
-                                         const VideoCommon::BufferCopy& copy, u64 flag_offset,
+                                         const VideoCommon::BufferCopy& copy, uint64_t flag_offset,
                                          DAddr device_addr) {
-    static constexpr u64 PAGE_SIZE = 4096;
-    static constexpr u32 MAX_GROUPS = 65535;
-    const u64 src_aligned = Common::AlignDown(copy.src_offset, STORAGE_BUFFER_ALIGNMENT);
-    const u64 dst_aligned = Common::AlignDown(copy.dst_offset, STORAGE_BUFFER_ALIGNMENT);
-    const u64 head = device_addr % PAGE_SIZE;
-    const u32 pages = static_cast<u32>(Common::DivCeil(head + copy.size, PAGE_SIZE));
+    static constexpr uint64_t PAGE_SIZE = 4096;
+    static constexpr uint32_t MAX_GROUPS = 65535;
+    const uint64_t src_aligned = Common::AlignDown(copy.src_offset, STORAGE_BUFFER_ALIGNMENT);
+    const uint64_t dst_aligned = Common::AlignDown(copy.dst_offset, STORAGE_BUFFER_ALIGNMENT);
+    const uint64_t head = device_addr % PAGE_SIZE;
+    const uint32_t pages = static_cast<uint32_t>(Common::DivCeil(head + copy.size, PAGE_SIZE));
     const TrackedReadbackParams params{
-        .words = static_cast<u32>(copy.size / 4),
-        .source_offset = static_cast<u32>((copy.src_offset - src_aligned) / 4),
-        .destination_offset = static_cast<u32>((copy.dst_offset - dst_aligned) / 4),
-        .flag_offset = static_cast<u32>((flags.offset + flag_offset) / 4),
-        .first_page = static_cast<u32>(device_addr / PAGE_SIZE),
-        .head_words = static_cast<u32>(head / 4),
+        .words = static_cast<uint32_t>(copy.size / 4),
+        .source_offset = static_cast<uint32_t>((copy.src_offset - src_aligned) / 4),
+        .destination_offset = static_cast<uint32_t>((copy.dst_offset - dst_aligned) / 4),
+        .flag_offset = static_cast<uint32_t>((flags.offset + flag_offset) / 4),
+        .first_page = static_cast<uint32_t>(device_addr / PAGE_SIZE),
+        .head_words = static_cast<uint32_t>(head / 4),
         .page_base = 0,
     };
     MTL::ComputePipelineState* const state = tracked_readback_pipeline.get();
@@ -742,7 +743,7 @@ void BufferCacheRuntime::TrackedReadback(Buffer& buffer, const StagingBufferRef&
         encoder->setBuffer(dst_buf, dst_aligned, 1);
         encoder->setBuffer(flags_buf, 0, 2);
         encoder->setBuffer(bitmap_buf, 0, 3);
-        for (u32 base = 0; base < pages; base += MAX_GROUPS) {
+        for (uint32_t base = 0; base < pages; base += MAX_GROUPS) {
             TrackedReadbackParams chunk = params;
             chunk.page_base = base;
             encoder->setBytes(&chunk, sizeof(chunk), 4);
@@ -767,16 +768,16 @@ void BufferCacheRuntime::ReserveNullBuffer() {
     write_sink->setLabel(MTLSTR("nxemu null write sink"));
     write_sink_addr = write_sink->gpuAddress();
 
-    const std::span<u8> mapped = MemoryAllocator::Map(null_buffer.get());
+    const std::span<uint8_t> mapped = MemoryAllocator::Map(null_buffer.get());
     if (!mapped.empty()) {
-        std::fill(mapped.begin(), mapped.end(), u8{0});
+        std::fill(mapped.begin(), mapped.end(), uint8_t{0});
         MemoryAllocator::FlushRange(null_buffer.get(), 0, NULL_BUFFER_SIZE);
     } else {
         ClearBuffer(null_buffer.get(), 0, NULL_BUFFER_SIZE, 0);
     }
 
-    const u64 min_align = std::max<u64>(
-        16, static_cast<u64>(device.GetDevice()->minimumLinearTextureAlignmentForPixelFormat(
+    const uint64_t min_align = std::max<uint64_t>(
+        16, static_cast<uint64_t>(device.GetDevice()->minimumLinearTextureAlignmentForPixelFormat(
                 MTL::PixelFormatRGBA32Uint)));
     MTL::TextureDescriptor* desc = MTL::TextureDescriptor::alloc()->init();
     desc->setTextureType(MTL::TextureTypeTextureBuffer);
@@ -795,7 +796,7 @@ void BufferCacheRuntime::ReserveNullBuffer() {
     }
 }
 
-void BufferCacheRuntime::ExtendUniformBinding(BufferBinding& binding, u32 shader_size) {
+void BufferCacheRuntime::ExtendUniformBinding(BufferBinding& binding, uint32_t shader_size) {
     // No-op on purpose. Three fixes were tried and all were worse: refilling from guest
     // memory throws away GPU writes, a GPU blit ends the open render pass once per
     // constant buffer per draw, and widening in place assumes the following bytes belong
@@ -813,19 +814,19 @@ void BufferCacheRuntime::TickFrame(Common::SlotVector<Buffer>& slot_buffers) noe
     ResetDrawBindings();
 }
 
-u64 BufferCacheRuntime::CurrentTick() const noexcept {
+uint64_t BufferCacheRuntime::CurrentTick() const noexcept {
     return scheduler.CurrentTick();
 }
 
-u64 BufferCacheRuntime::KnownGpuTick() const noexcept {
+uint64_t BufferCacheRuntime::KnownGpuTick() const noexcept {
     return scheduler.GetMasterSemaphore().KnownGpuTick();
 }
 
-void BufferCacheRuntime::Wait(u64 buffer_tick) {
+void BufferCacheRuntime::Wait(uint64_t buffer_tick) {
     scheduler.Wait(buffer_tick);
 }
 
-bool BufferCacheRuntime::IsFree(u64 tick) const {
+bool BufferCacheRuntime::IsFree(uint64_t tick) const {
     return scheduler.IsFree(tick);
 }
 
@@ -833,18 +834,18 @@ void BufferCacheRuntime::Finish() {
     scheduler.Finish();
 }
 
-u64 BufferCacheRuntime::GetDeviceLocalMemory() const {
-    constexpr u64 GiB = u64{1} << 30;
-    const u64 working_set = device.GetRecommendedWorkingSetSize();
-    const u64 scale = (std::max<u64>)(1, videoSettings.resolution_info.ScaleUp(1));
-    const u64 mode_cap = videoSettings.vram_usage_mode == VramUsageMode::Aggressive
+uint64_t BufferCacheRuntime::GetDeviceLocalMemory() const {
+    constexpr uint64_t GiB = uint64_t{1} << 30;
+    const uint64_t working_set = device.GetRecommendedWorkingSetSize();
+    const uint64_t scale = (std::max<uint64_t>)(1, videoSettings.resolution_info.ScaleUp(1));
+    const uint64_t mode_cap = videoSettings.vram_usage_mode == VramUsageMode::Aggressive
                              ? (6 * GiB + scale * GiB)
                              : (2 * GiB + scale * GiB);
-    const u64 cap = device.HasUnifiedMemory() ? (std::min)(working_set / 2, mode_cap) : mode_cap;
+    const uint64_t cap = device.HasUnifiedMemory() ? (std::min)(working_set / 2, mode_cap) : mode_cap;
     return (std::min)(working_set, (std::max)(cap, 2 * GiB));
 }
 
-u64 BufferCacheRuntime::GetDeviceMemoryUsage() const {
+uint64_t BufferCacheRuntime::GetDeviceMemoryUsage() const {
     return device.GetDevice()->currentAllocatedSize();
 }
 
@@ -852,11 +853,11 @@ bool BufferCacheRuntime::CanReportMemoryUsage() const {
     return true;
 }
 
-u32 BufferCacheRuntime::GetUniformBufferAlignment() const {
+uint32_t BufferCacheRuntime::GetUniformBufferAlignment() const {
     return UNIFORM_BUFFER_ALIGNMENT;
 }
 
-u32 BufferCacheRuntime::GetStorageBufferAlignment() const {
+uint32_t BufferCacheRuntime::GetStorageBufferAlignment() const {
     return STORAGE_BUFFER_ALIGNMENT;
 }
 
@@ -911,12 +912,12 @@ bool BufferCacheRuntime::CanDirectUpload(const Buffer& buffer) const noexcept {
     // +1 tick margin (matching Scheduler::KeepAlive and StagingBufferPool::TICK_MARGIN):
     // a concurrent Flush() between MarkUsage()/MarkGpuCopy() and Record() can land the
     // GPU read/write in tick + 1, so only direct-upload once tick + 1 is also retired.
-    const u64 cur_tick = scheduler.CurrentTick();
-    const u64 usage_tick = buffer.LastUsageTick();
+    const uint64_t cur_tick = scheduler.CurrentTick();
+    const uint64_t usage_tick = buffer.LastUsageTick();
     if (usage_tick != 0 && (usage_tick + 1 >= cur_tick || !scheduler.IsFree(usage_tick + 1))) {
         return false;
     }
-    const u64 copy_tick = buffer.LastGpuCopyTick();
+    const uint64_t copy_tick = buffer.LastGpuCopyTick();
     if (copy_tick != 0 && (copy_tick + 1 >= cur_tick || !scheduler.IsFree(copy_tick + 1))) {
         return false;
     }
@@ -927,7 +928,7 @@ bool BufferCacheRuntime::CanDirectDownload(const Buffer& buffer) const noexcept 
     return memory_allocator.PrefersDirectUpload() && buffer.Mapped() != nullptr;
 }
 
-void BufferCacheRuntime::WaitForTick(u64 tick) {
+void BufferCacheRuntime::WaitForTick(uint64_t tick) {
     scheduler.Wait(tick);
 }
 
@@ -936,8 +937,8 @@ struct alignas(VideoCommon::IR::BufferTransferItem<MTL::Buffer*>) MtlBufferTrans
     using Item = VideoCommon::IR::BufferTransferItem<MTL::Buffer*>;
     static constexpr size_t MaxItems = 24;
 
-    u32 count{1};
-    u32 padding{};
+    uint32_t count{1};
+    uint32_t padding{};
 
     [[nodiscard]] bool CanAppend(const MtlBufferTransferBatch&, const Item* existing,
                                  const Item& incoming) const noexcept {
@@ -955,7 +956,7 @@ struct alignas(VideoCommon::IR::BufferTransferItem<MTL::Buffer*>) MtlBufferTrans
                 encoder->fillBuffer(item.dst,
                                     NS::Range::Make(static_cast<NS::UInteger>(item.dst_offset),
                                                     static_cast<NS::UInteger>(item.size)),
-                                    static_cast<u8>(item.fill_value));
+                                    static_cast<uint8_t>(item.fill_value));
                 continue;
             }
             encoder->copyFromBuffer(item.src, item.src_offset, item.dst, item.dst_offset,
@@ -981,8 +982,8 @@ void BufferCacheRuntime::CopyBuffer(MTL::Buffer* dst_buffer, MTL::Buffer* src_bu
     const size_t dst_size = dst_buffer->length();
     for (const VideoCommon::BufferCopy& copy : copies) {
         if (copy.src_offset + copy.size > src_size || copy.dst_offset + copy.size > dst_size) {
-            static std::atomic<u32> rejected{0};
-            const u32 n = ++rejected;
+            static std::atomic<uint32_t> rejected{0};
+            const uint32_t n = ++rejected;
             if (n == 1 || n % 500 == 0) {
                 LOG_ERROR(Render_Metal,
                           "Rejected out-of-bounds buffer copy #{}: src '{}' {}+{} of {}, "
@@ -1048,8 +1049,8 @@ void BufferCacheRuntime::MarkHostWrite(const Buffer& buffer) {
     scheduler.MarkBufferWrite(buffer.Handle());
 }
 
-void BufferCacheRuntime::ClearBuffer(MTL::Buffer* dest_buffer, u32 offset, size_t size,
-                                     u32 value) {
+void BufferCacheRuntime::ClearBuffer(MTL::Buffer* dest_buffer, uint32_t offset, size_t size,
+                                     uint32_t value) {
     if (dest_buffer == nullptr || size == 0) {
         return;
     }
@@ -1057,16 +1058,16 @@ void BufferCacheRuntime::ClearBuffer(MTL::Buffer* dest_buffer, u32 offset, size_
     scheduler.MarkBufferWrite(dest_buffer);
 
     // A blit fill takes a byte pattern, anything else goes through the compute fill.
-    const u8 byte_value = static_cast<u8>(value & 0xFF);
+    const uint8_t byte_value = static_cast<uint8_t>(value & 0xFF);
     const bool uniform_bytes = (value & 0xFF) == ((value >> 8) & 0xFF) &&
                                (value & 0xFF) == ((value >> 16) & 0xFF) &&
                                (value & 0xFF) == ((value >> 24) & 0xFF);
 
-    const size_t words = size / sizeof(u32);
+    const size_t words = size / sizeof(uint32_t);
     if (!uniform_bytes && words > 0 && index_pass.IsValid()) {
-        index_pass.Fill(dest_buffer, offset, static_cast<u32>(words), value);
+        index_pass.Fill(dest_buffer, offset, static_cast<uint32_t>(words), value);
         // The compute fill can't do a trailing partial word, guest clears are aligned.
-        if (size % sizeof(u32) != 0) {
+        if (size % sizeof(uint32_t) != 0) {
             LOG_DEBUG(Render_Metal, "Buffer clear of {} bytes has a partial trailing word", size);
         }
         return;
@@ -1079,7 +1080,7 @@ void BufferCacheRuntime::ClearBuffer(MTL::Buffer* dest_buffer, u32 offset, size_
     scheduler.RecordVariableBatch(header, item, MtlBufferTransferBatch::MaxItems);
 }
 
-bool BufferCacheRuntime::ClearNewBuffer(Buffer& buffer, u32 offset, size_t size) {
+bool BufferCacheRuntime::ClearNewBuffer(Buffer& buffer, uint32_t offset, size_t size) {
     MTL::Buffer* const dst_buffer = buffer.Handle();
     if (dst_buffer == nullptr || size == 0) {
         return true;
@@ -1100,11 +1101,11 @@ bool BufferCacheRuntime::ClearNewBuffer(Buffer& buffer, u32 offset, size_t size)
     return true;
 }
 
-std::span<u8> BufferCacheRuntime::BindMappedUniformBuffer(u32 size) {
+std::span<uint8_t> BufferCacheRuntime::BindMappedUniformBuffer(uint32_t size) {
     // The chunk must be dropped when the submission tick changes, or a write into it can race
     // a region the pool has reissued.
-    const u32 aligned = Common::AlignUp(size, UNIFORM_BUFFER_ALIGNMENT);
-    const u64 tick = scheduler.CurrentTick();
+    const uint32_t aligned = Common::AlignUp(size, UNIFORM_BUFFER_ALIGNMENT);
+    const uint64_t tick = scheduler.CurrentTick();
 
     if (uniform_arena.buffer == nullptr || uniform_arena.tick != tick ||
         uniform_arena.used + aligned > uniform_arena.span.size()) {
@@ -1113,20 +1114,20 @@ std::span<u8> BufferCacheRuntime::BindMappedUniformBuffer(u32 size) {
         if (ref.buffer == nullptr || ref.mapped_span.size() < aligned) {
             // The pool could not serve the chunk, so bind directly.
             const StagingBufferRef single = staging_pool.Request(size, MemoryUsage::Upload);
-            BindBuffer(single.buffer, static_cast<u32>(single.offset), size);
+            BindBuffer(single.buffer, static_cast<uint32_t>(single.offset), size);
             return single.mapped_span;
         }
         uniform_arena = UniformArena{
             .buffer = ref.buffer,
             .gpu_address = ref.gpu_address - ref.offset,
             .span = ref.mapped_span,
-            .base = static_cast<u32>(ref.offset),
+            .base = static_cast<uint32_t>(ref.offset),
             .used = 0,
             .tick = tick,
         };
     }
 
-    const u32 at = uniform_arena.used;
+    const uint32_t at = uniform_arena.used;
     uniform_arena.used += aligned;
     // Stream buffer slots and Metal's constant buffers are both 256-aligned.
     BindBuffer(uniform_arena.buffer, uniform_arena.base + at, size, false,
@@ -1134,20 +1135,20 @@ std::span<u8> BufferCacheRuntime::BindMappedUniformBuffer(u32 size) {
     return uniform_arena.span.subspan(at, size);
 }
 
-void BufferCacheRuntime::BindBuffer(MTL::Buffer* buffer, u32 offset, u32 size, bool is_written,
-                                    u64 gpu_address) {
+void BufferCacheRuntime::BindBuffer(MTL::Buffer* buffer, uint32_t offset, uint32_t size, bool is_written,
+                                    uint64_t gpu_address) {
     MTL::Buffer* const null_target = is_written ? write_sink.get() : null_buffer.get();
-    const u64 null_addr = is_written ? write_sink_addr : null_buffer_addr;
+    const uint64_t null_addr = is_written ? write_sink_addr : null_buffer_addr;
     pending_bindings.push_back(BufferBinding{
         .buffer = buffer != nullptr ? buffer : null_target,
         .gpu_address = buffer != nullptr ? gpu_address : null_addr,
         .offset = buffer != nullptr ? offset : 0,
-        .size = buffer != nullptr ? size : static_cast<u32>(NULL_BUFFER_SIZE),
+        .size = buffer != nullptr ? size : static_cast<uint32_t>(NULL_BUFFER_SIZE),
         .is_written = is_written,
     });
 }
 
-void BufferCacheRuntime::BindTextureBuffer(Buffer& buffer, u32 offset, u32 size,
+void BufferCacheRuntime::BindTextureBuffer(Buffer& buffer, uint32_t offset, uint32_t size,
                                            VideoCore::Surface::PixelFormat format) {
     // MSL declares a texel buffer as `texture_buffer<>`, so the argument buffer wants a
     // texture handle. Not the texture cache's image view for the same descriptor.
@@ -1155,20 +1156,20 @@ void BufferCacheRuntime::BindTextureBuffer(Buffer& buffer, u32 offset, u32 size,
     // alignment. The read view starts at the aligned offset instead, and a second
     // view with the size the guest bound tells the shader how many elements to
     // skip (Shader::Profile::texel_buffer_size_view). Both are bound, in that order.
-    const u32 texel_size = VideoCore::Surface::BytesPerBlock(format);
-    u32 alignment = 16;
+    const uint32_t texel_size = VideoCore::Surface::BytesPerBlock(format);
+    uint32_t alignment = 16;
     const FormatInfo info = SurfaceFormat(device, format);
     if (info.support != FormatSupport::Unsupported) {
-        const u32 fmt_id = static_cast<u32>(info.format);
+        const uint32_t fmt_id = static_cast<uint32_t>(info.format);
         if (fmt_id < linear_texture_alignments.size()) {
-            u16& cached = linear_texture_alignments[fmt_id];
+            uint16_t& cached = linear_texture_alignments[fmt_id];
             if (cached == 0) {
-                cached = static_cast<u16>(
+                cached = static_cast<uint16_t>(
                     device.GetDevice()->minimumLinearTextureAlignmentForPixelFormat(info.format));
             }
             alignment = cached;
         } else {
-            alignment = static_cast<u32>(
+            alignment = static_cast<uint32_t>(
                 device.GetDevice()->minimumLinearTextureAlignmentForPixelFormat(info.format));
         }
     }
@@ -1183,19 +1184,19 @@ void BufferCacheRuntime::BindTextureBuffer(Buffer& buffer, u32 offset, u32 size,
 }
 
 void BufferCacheRuntime::BindIndexBuffer(PrimitiveTopology topology, IndexFormat index_format,
-                                         u32 first_index, u32 num_indices, MTL::Buffer* buffer,
-                                         u32 offset, u32 size) {
+                                         uint32_t first_index, uint32_t num_indices, MTL::Buffer* buffer,
+                                         uint32_t offset, uint32_t size) {
     BindIndexBufferImpl(topology, index_format, first_index, num_indices, buffer, 0, offset, size);
 }
 
 ConvertedIndices BufferCacheRuntime::ConvertIndicesOnHost(PrimitiveTopology topology,
                                                           IndexFormat index_format,
-                                                          u32 num_indices, MTL::Buffer* buffer,
-                                                          u32 source_offset) {
+                                                          uint32_t num_indices, MTL::Buffer* buffer,
+                                                          uint32_t source_offset) {
     // Same output as IndexPass::Convert, corner order included: reversing it flips
     // the facing and the quad is culled. Line loops stay on the GPU.
-    u32 primitives = 0;
-    u32 verts = 0;
+    uint32_t primitives = 0;
+    uint32_t verts = 0;
     switch (topology) {
     case PrimitiveTopology::Quads:
         primitives = num_indices / 4;
@@ -1214,55 +1215,55 @@ ConvertedIndices BufferCacheRuntime::ConvertIndicesOnHost(PrimitiveTopology topo
         return {};
     }
     // Large draws are cheaper on the GPU than on this thread.
-    static constexpr u32 MAX_HOST_OUTPUT = 1u << 18;
-    const u32 output = primitives * verts;
+    static constexpr uint32_t MAX_HOST_OUTPUT = 1u << 18;
+    const uint32_t output = primitives * verts;
     if (primitives == 0 || output > MAX_HOST_OUTPUT) {
         return {};
     }
-    const u32 index_size = index_format == IndexFormat::UnsignedByte    ? 1
+    const uint32_t index_size = index_format == IndexFormat::UnsignedByte    ? 1
                            : index_format == IndexFormat::UnsignedShort ? 2
                                                                         : 4;
-    const u8* const base = static_cast<const u8*>(buffer->contents());
+    const uint8_t* const base = static_cast<const uint8_t*>(buffer->contents());
     if (base == nullptr ||
-        u64{source_offset} + u64{num_indices} * index_size > buffer->length()) {
+        uint64_t{source_offset} + uint64_t{num_indices} * index_size > buffer->length()) {
         return {};
     }
-    const size_t bytes = size_t{output} * sizeof(u32);
+    const size_t bytes = size_t{output} * sizeof(uint32_t);
     const StagingBufferRef ref = staging_pool.Request(bytes, MemoryUsage::Upload);
     if (ref.buffer == nullptr || ref.mapped_span.size() < bytes || (ref.offset & 3u) != 0) {
         return {};
     }
-    const u8* const src = base + source_offset;
-    const auto read = [src, index_size](u32 at) -> u32 {
+    const uint8_t* const src = base + source_offset;
+    const auto read = [src, index_size](uint32_t at) -> uint32_t {
         switch (index_size) {
         case 1:
             return src[at];
         case 2: {
-            u16 value;
+            uint16_t value;
             std::memcpy(&value, src + size_t{at} * 2, sizeof(value));
             return value;
         }
         default: {
-            u32 value;
+            uint32_t value;
             std::memcpy(&value, src + size_t{at} * 4, sizeof(value));
             return value;
         }
         }
     };
-    u32* const dst = reinterpret_cast<u32*>(ref.mapped_span.data());
+    uint32_t* const dst = reinterpret_cast<uint32_t*>(ref.mapped_span.data());
     if (verts == 3) {
-        const u32 first = read(0);
-        for (u32 id = 0; id < primitives; ++id) {
+        const uint32_t first = read(0);
+        for (uint32_t id = 0; id < primitives; ++id) {
             dst[id * 3 + 0] = first;
             dst[id * 3 + 1] = read(id + 1);
             dst[id * 3 + 2] = read(id + 2);
         }
     } else if (topology == PrimitiveTopology::Quads && index_size == 4) {
         // The common case, without the per-index switch.
-        for (u32 id = 0; id < primitives; ++id) {
-            u32 q[4];
+        for (uint32_t id = 0; id < primitives; ++id) {
+            uint32_t q[4];
             std::memcpy(q, src + size_t{id} * 16, sizeof(q));
-            u32* const out = dst + size_t{id} * 6;
+            uint32_t* const out = dst + size_t{id} * 6;
             out[0] = q[0];
             out[1] = q[1];
             out[2] = q[2];
@@ -1271,13 +1272,13 @@ ConvertedIndices BufferCacheRuntime::ConvertIndicesOnHost(PrimitiveTopology topo
             out[5] = q[3];
         }
     } else {
-        static constexpr std::array<u32, 6> QUAD_CORNERS{0, 1, 2, 0, 2, 3};
-        static constexpr std::array<u32, 6> STRIP_CORNERS{0, 3, 1, 0, 2, 3};
+        static constexpr std::array<uint32_t, 6> QUAD_CORNERS{0, 1, 2, 0, 2, 3};
+        static constexpr std::array<uint32_t, 6> STRIP_CORNERS{0, 3, 1, 0, 2, 3};
         const bool quads = topology == PrimitiveTopology::Quads;
-        const std::array<u32, 6>& corners = quads ? QUAD_CORNERS : STRIP_CORNERS;
-        const u32 stride = quads ? 4 : 2;
-        for (u32 id = 0; id < primitives; ++id) {
-            for (u32 k = 0; k < 6; ++k) {
+        const std::array<uint32_t, 6>& corners = quads ? QUAD_CORNERS : STRIP_CORNERS;
+        const uint32_t stride = quads ? 4 : 2;
+        for (uint32_t id = 0; id < primitives; ++id) {
+            for (uint32_t k = 0; k < 6; ++k) {
                 dst[size_t{id} * 6 + k] = read(id * stride + corners[k]);
             }
         }
@@ -1285,26 +1286,26 @@ ConvertedIndices BufferCacheRuntime::ConvertIndicesOnHost(PrimitiveTopology topo
     MemoryAllocator::FlushRange(ref.buffer, ref.offset, bytes);
     return ConvertedIndices{
         .buffer = ref.buffer,
-        .offset = static_cast<u32>(ref.offset),
+        .offset = static_cast<uint32_t>(ref.offset),
         .num_indices = output,
         .valid = true,
     };
 }
 
 void BufferCacheRuntime::BindIndexBufferImpl(PrimitiveTopology topology, IndexFormat index_format,
-                                             u32 first_index, u32 num_indices, MTL::Buffer* buffer,
-                                             u64 gpu_address, u32 offset, u32 size,
+                                             uint32_t first_index, uint32_t num_indices, MTL::Buffer* buffer,
+                                             uint64_t gpu_address, uint32_t offset, uint32_t size,
                                              bool cpu_readable) {
     index_binding = IndexBufferBinding{};
     if (buffer == nullptr) {
         return;
     }
 
-    const u32 index_size = index_format == IndexFormat::UnsignedByte    ? 1
+    const uint32_t index_size = index_format == IndexFormat::UnsignedByte    ? 1
                            : index_format == IndexFormat::UnsignedShort ? 2
                                                                         : 4;
     // Applied to the source, because a converted buffer starts at its own index zero.
-    const u32 source_offset = offset + first_index * index_size;
+    const uint32_t source_offset = offset + first_index * index_size;
 
     const auto bind_converted = [&](const ConvertedIndices& converted) {
         if (!converted.valid) {
@@ -1333,18 +1334,18 @@ void BufferCacheRuntime::BindIndexBufferImpl(PrimitiveTopology topology, IndexFo
         if (!bind_converted(index_pass.Convert(topology, index_format, num_indices, 0, buffer,
                                                source_offset))) {
             LOG_WARNING(Render_Metal, "Could not convert indexed topology {}",
-                        static_cast<u32>(topology));
+                        static_cast<uint32_t>(topology));
         }
         return;
     }
 
     // Metal always restarts at the index type's maximum and offers no register to move it
     // or switch it off, so any other guest restart index means rewriting to 32-bit.
-    const u32 metal_restart =
+    const uint32_t metal_restart =
         index_format == IndexFormat::UnsignedShort ? 0xFFFFu : 0xFFFFFFFFu;
     const bool topology_restarts = SupportsPrimitiveRestart(topology);
     // 0xFFFFFFFF while drawing 16-bit indices means "never restart", and guests do it.
-    const u32 format_max = index_format == IndexFormat::UnsignedShort ? 0xFFFFu
+    const uint32_t format_max = index_format == IndexFormat::UnsignedShort ? 0xFFFFu
                            : index_format == IndexFormat::UnsignedByte ? 0xFFu
                                                                        : 0xFFFFFFFFu;
     const bool restart_reachable = restart_index <= format_max;
@@ -1366,7 +1367,7 @@ void BufferCacheRuntime::BindIndexBufferImpl(PrimitiveTopology topology, IndexFo
     // list buffer is just vertex 0xFFFF, and against Legends Z-A's 36-byte stride that
     // reads 2.3 MB past a 192 KiB stream with validation staying quiet. Real hardware
     // drops the primitive holding the marker, so the widen pass collapses it to zero area.
-    const u32 list_verts_per_prim =
+    const uint32_t list_verts_per_prim =
         restart_enabled && !topology_restarts && restart_reachable
             ? IndexPass::VerticesPerPrimitive(topology)
             : 0;
@@ -1375,7 +1376,7 @@ void BufferCacheRuntime::BindIndexBufferImpl(PrimitiveTopology topology, IndexFo
     // Metal has no 8-bit index type, so widen.
     if (index_format == IndexFormat::UnsignedByte || needs_restart_remap ||
         needs_restart_disable_widen || needs_list_restart_scrub) {
-        const u32 remap =
+        const uint32_t remap =
             restart_enabled && restart_reachable && (topology_restarts || needs_list_restart_scrub)
                 ? restart_index
                 : 0xFFFFFFFFu;
@@ -1392,9 +1393,9 @@ void BufferCacheRuntime::BindIndexBufferImpl(PrimitiveTopology topology, IndexFo
     // a 4-byte-aligned staging buffer without splitting the active render pass.
     if (index_format == IndexFormat::UnsignedShort && (source_offset & 3u) != 0 &&
         num_indices > 0) {
-        const size_t bytes = static_cast<size_t>(num_indices) * sizeof(u16);
-        const u8* const src = cpu_readable ? static_cast<const u8*>(buffer->contents()) : nullptr;
-        if (src != nullptr && static_cast<u64>(source_offset) + bytes <= buffer->length()) {
+        const size_t bytes = static_cast<size_t>(num_indices) * sizeof(uint16_t);
+        const uint8_t* const src = cpu_readable ? static_cast<const uint8_t*>(buffer->contents()) : nullptr;
+        if (src != nullptr && static_cast<uint64_t>(source_offset) + bytes <= buffer->length()) {
             const StagingBufferRef ref = staging_pool.Request(bytes, MemoryUsage::Upload);
             if (ref.buffer != nullptr && ref.mapped_span.size() >= bytes &&
                 (ref.offset & 3u) == 0) {
@@ -1402,7 +1403,7 @@ void BufferCacheRuntime::BindIndexBufferImpl(PrimitiveTopology topology, IndexFo
                 MemoryAllocator::FlushRange(ref.buffer, ref.offset, bytes);
                 index_binding.buffer = ref.buffer;
                 index_binding.gpu_address = ref.gpu_address - ref.offset;
-                index_binding.offset = static_cast<u32>(ref.offset);
+                index_binding.offset = static_cast<uint32_t>(ref.offset);
                 index_binding.type = MTL::IndexTypeUInt16;
                 index_binding.first_index_baked = true;
                 index_binding.valid = true;
@@ -1412,7 +1413,7 @@ void BufferCacheRuntime::BindIndexBufferImpl(PrimitiveTopology topology, IndexFo
         // Widening UInt16 -> UInt32 moves Metal's fixed primitive-restart marker from
         // 0xFFFF to 0xFFFFFFFF; preserve active strip/fan restarts so 0xFFFF is not
         // fetched as vertex 65535 (e.g. RE Engine / Monster Hunter Rise UI strips).
-        const u32 widen_remap =
+        const uint32_t widen_remap =
             restart_enabled && topology_restarts && restart_reachable ? restart_index : 0xFFFFFFFFu;
         if (bind_converted(index_pass.Widen(index_format, num_indices, 0, buffer, source_offset,
                                             widen_remap, 0))) {
@@ -1437,7 +1438,7 @@ bool BufferCacheRuntime::WidensUint8IndicesOnHost() const noexcept {
     return !(restart_enabled && restart_index <= 0xFFu && !SupportsPrimitiveRestart(draw_topology));
 }
 
-void BufferCacheRuntime::BindHostUint8IndexBuffer(std::span<const u8> indices, u32 skip,
+void BufferCacheRuntime::BindHostUint8IndexBuffer(std::span<const uint8_t> indices, uint32_t skip,
                                                   bool primitive_restart) {
     index_binding = IndexBufferBinding{};
     if (indices.empty()) {
@@ -1446,8 +1447,8 @@ void BufferCacheRuntime::BindHostUint8IndexBuffer(std::span<const u8> indices, u
     // The draw reads from `skip` on, so the binding starts `skip` indices before the
     // widened data instead of staging the prefix. Keep the effective draw address
     // (`staging.offset + data_at`) 4-byte aligned for Metal 4 UInt16 draws.
-    const size_t prefix = size_t{skip} * sizeof(u16);
-    const size_t bytes = indices.size() * sizeof(u16);
+    const size_t prefix = size_t{skip} * sizeof(uint16_t);
+    const size_t bytes = indices.size() * sizeof(uint16_t);
     StagingBufferRef staging = staging_pool.Request(bytes, MemoryUsage::Upload);
     size_t data_at = 0;
     if (staging.buffer == nullptr || staging.mapped_span.size() < bytes ||
@@ -1464,64 +1465,64 @@ void BufferCacheRuntime::BindHostUint8IndexBuffer(std::span<const u8> indices, u
     // Metal restarts on the type's all-ones value only, and only on strips.
     const bool remap = primitive_restart && SupportsPrimitiveRestart(draw_topology) &&
                        restart_index <= 0xFFu;
-    const u8 marker = static_cast<u8>(restart_index);
-    u8* const out = staging.mapped_span.data() + data_at;
+    const uint8_t marker = static_cast<uint8_t>(restart_index);
+    uint8_t* const out = staging.mapped_span.data() + data_at;
     for (size_t i = 0; i < indices.size(); ++i) {
-        const u16 value = remap && indices[i] == marker ? u16{0xFFFF} : u16{indices[i]};
-        std::memcpy(out + i * sizeof(u16), &value, sizeof(u16));
+        const uint16_t value = remap && indices[i] == marker ? uint16_t{0xFFFF} : uint16_t{indices[i]};
+        std::memcpy(out + i * sizeof(uint16_t), &value, sizeof(uint16_t));
     }
     MemoryAllocator::FlushRange(staging.buffer, staging.offset + data_at, bytes);
 
     index_binding.buffer = staging.buffer;
     index_binding.gpu_address = staging.gpu_address - staging.offset;
-    index_binding.offset = static_cast<u32>(staging.offset + data_at - prefix);
+    index_binding.offset = static_cast<uint32_t>(staging.offset + data_at - prefix);
     index_binding.type = MTL::IndexTypeUInt16;
     index_binding.valid = true;
 }
 
-void BufferCacheRuntime::BindQuadIndexBuffer(PrimitiveTopology topology, u32 first, u32 count) {
+void BufferCacheRuntime::BindQuadIndexBuffer(PrimitiveTopology topology, uint32_t first, uint32_t count) {
     // The shared cache only routes quads here, Vulkan draws fans and polygons natively.
     BindGeneratedIndexBuffer(topology, first, count);
 }
 
-bool BufferCacheRuntime::BindGeneratedIndexBuffer(PrimitiveTopology topology, u32 first,
-                                                  u32 count) {
+bool BufferCacheRuntime::BindGeneratedIndexBuffer(PrimitiveTopology topology, uint32_t first,
+                                                  uint32_t count) {
     index_binding = IndexBufferBinding{};
 
     // Guard in 64-bit against bogus/corrupted guest counts before allocating:
     // StagingBufferPool::Request throws if the power-of-two allocation exceeds
     // the device's maxBufferLength.
-    static constexpr u64 MAX_GENERATED_INDICES = 16ULL * 1024 * 1024; // 64 MiB of u32 indices
-    const u64 expanded_count = [&]() -> u64 {
+    static constexpr uint64_t MAX_GENERATED_INDICES = 16ULL * 1024 * 1024; // 64 MiB of uint32_t indices
+    const uint64_t expanded_count = [&]() -> uint64_t {
         switch (topology) {
         case PrimitiveTopology::Quads:
-            return (u64{count} / 4u) * 6u;
+            return (uint64_t{count} / 4u) * 6u;
         case PrimitiveTopology::QuadStrip:
-            return count >= 4u ? ((u64{count} - 2u) / 2u) * 6u : 0u;
+            return count >= 4u ? ((uint64_t{count} - 2u) / 2u) * 6u : 0u;
         case PrimitiveTopology::TriangleFan:
         case PrimitiveTopology::Polygon:
-            return count >= 3u ? (u64{count} - 2u) * 3u : 0u;
+            return count >= 3u ? (uint64_t{count} - 2u) * 3u : 0u;
         case PrimitiveTopology::LineLoop:
-            return count >= 2u ? u64{count} + 1u : 0u;
+            return count >= 2u ? uint64_t{count} + 1u : 0u;
         default:
-            return u64{count};
+            return uint64_t{count};
         }
     }();
     if (expanded_count == 0) {
         return false;
     }
     if (expanded_count > MAX_GENERATED_INDICES) {
-        static std::atomic<u32> logged{0};
+        static std::atomic<uint32_t> logged{0};
         if (logged.fetch_add(1, std::memory_order_relaxed) < 16) {
             LOG_WARNING(Render_Metal,
                         "Refusing generated index buffer for huge draw (topology={} first={} "
                         "count={} expanded={})",
-                        static_cast<u32>(topology), first, count, expanded_count);
+                        static_cast<uint32_t>(topology), first, count, expanded_count);
         }
         return false;
     }
-    const u32 num_indices = static_cast<u32>(expanded_count);
-    const size_t bytes = static_cast<size_t>(num_indices) * sizeof(u32);
+    const uint32_t num_indices = static_cast<uint32_t>(expanded_count);
+    const size_t bytes = static_cast<size_t>(num_indices) * sizeof(uint32_t);
 
     // Tried caching this by (topology, first, count) and reverted it: quad draws that vary
     // in size change the key nearly every draw, each costing a newBuffer plus a residency
@@ -1532,8 +1533,8 @@ bool BufferCacheRuntime::BindGeneratedIndexBuffer(PrimitiveTopology topology, u3
         return false;
     }
 
-    // The mapped span is only byte aligned, and an unaligned u32 store is undefined.
-    boost::container::small_vector<u32, 256> indices(num_indices);
+    // The mapped span is only byte aligned, and an unaligned uint32_t store is undefined.
+    boost::container::small_vector<uint32_t, 256> indices(num_indices);
     GenerateIndices(topology, first, count, indices);
     std::memcpy(ref.mapped_span.data(), indices.data(), bytes);
     // Required on a discrete Mac, where Managed storage keeps separate copies.
@@ -1541,7 +1542,7 @@ bool BufferCacheRuntime::BindGeneratedIndexBuffer(PrimitiveTopology topology, u3
 
     index_binding.buffer = ref.buffer;
     index_binding.gpu_address = ref.gpu_address - ref.offset;
-    index_binding.offset = static_cast<u32>(ref.offset);
+    index_binding.offset = static_cast<uint32_t>(ref.offset);
     // The expansion writes absolute vertex numbers, which can exceed 16 bits.
     index_binding.type = MTL::IndexTypeUInt32;
     index_binding.num_indices = num_indices;
@@ -1551,8 +1552,8 @@ bool BufferCacheRuntime::BindGeneratedIndexBuffer(PrimitiveTopology topology, u3
     return true;
 }
 
-void BufferCacheRuntime::BindVertexBuffer(u32 index, MTL::Buffer* buffer, u32 offset, u32 size,
-                                          u32 stride) {
+void BufferCacheRuntime::BindVertexBuffer(uint32_t index, MTL::Buffer* buffer, uint32_t offset, uint32_t size,
+                                          uint32_t stride) {
     if (index >= vertex_bindings.size()) {
         return;
     }
@@ -1566,8 +1567,8 @@ void BufferCacheRuntime::BindVertexBuffer(u32 index, MTL::Buffer* buffer, u32 of
 }
 
 void BufferCacheRuntime::BindVertexBuffers(VideoCommon::HostBindings<Buffer>& bindings) {
-    for (u32 index = 0; index < bindings.buffers.size(); ++index) {
-        const u32 slot = bindings.min_index + index;
+    for (uint32_t index = 0; index < bindings.buffers.size(); ++index) {
+        const uint32_t slot = bindings.min_index + index;
         if (slot >= vertex_bindings.size()) {
             continue;
         }
@@ -1576,14 +1577,14 @@ void BufferCacheRuntime::BindVertexBuffers(VideoCommon::HostBindings<Buffer>& bi
         vertex_bindings[slot] = BufferBinding{
             .buffer = handle != nullptr ? handle : null_buffer.get(),
             .gpu_address = handle != nullptr ? buf->GpuAddress() : null_buffer_addr,
-            .offset = handle != nullptr ? static_cast<u32>(bindings.offsets[index]) : 0u,
-            .size = static_cast<u32>(bindings.sizes[index]),
+            .offset = handle != nullptr ? static_cast<uint32_t>(bindings.offsets[index]) : 0u,
+            .size = static_cast<uint32_t>(bindings.sizes[index]),
         };
     }
 }
 
-void BufferCacheRuntime::BindTransformFeedbackBuffer(u32 index, MTL::Buffer* buffer, u32 offset,
-                                                     u32 size) {
+void BufferCacheRuntime::BindTransformFeedbackBuffer(uint32_t index, MTL::Buffer* buffer, uint32_t offset,
+                                                     uint32_t size) {
     // Metal has no stream-out stage, capture runs the vertex program as a kernel.
     if (index >= transform_feedback_bindings.size()) {
         return;
@@ -1598,15 +1599,15 @@ void BufferCacheRuntime::BindTransformFeedbackBuffer(u32 index, MTL::Buffer* buf
 void BufferCacheRuntime::BindTransformFeedbackBuffers(VideoCommon::HostBindings<Buffer>& bindings) {
     // min_index is ignored on purpose. HostBindings only computes it for vertex buffers,
     // so adding it here pushes every slot out of bounds and drops all four bindings.
-    for (u32 index = 0; index < bindings.buffers.size(); ++index) {
+    for (uint32_t index = 0; index < bindings.buffers.size(); ++index) {
         if (bindings.buffers[index] != nullptr) {
             bindings.buffers[index]->MarkGpuCopy();
         }
         BindTransformFeedbackBuffer(index,
                                     bindings.buffers[index] ? bindings.buffers[index]->Handle()
                                                             : nullptr,
-                                    static_cast<u32>(bindings.offsets[index]),
-                                    static_cast<u32>(bindings.sizes[index]));
+                                    static_cast<uint32_t>(bindings.offsets[index]),
+                                    static_cast<uint32_t>(bindings.sizes[index]));
     }
 }
 

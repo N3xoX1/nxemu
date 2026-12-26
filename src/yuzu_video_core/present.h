@@ -70,10 +70,10 @@ constexpr PresentFilters PresentFiltersForAppletCapture{
 // RCAS can sample the source directly only when its texel coordinates match
 // the full output one-to-one. Full flips are safe: RCAS is symmetric and the
 // presentation vertices perform the flip. Partial crops still require EASU.
-static inline bool CanUseNativeRcas(u32 input_width, u32 input_height,
-                                    const Common::Rectangle<f32>& crop,
-                                    u32 output_width, u32 output_height) {
-    constexpr f32 epsilon = 0.000001f;
+static inline bool CanUseNativeRcas(uint32_t input_width, uint32_t input_height,
+                                    const Common::Rectangle<float>& crop,
+                                    uint32_t output_width, uint32_t output_height) {
+    constexpr float epsilon = 0.000001f;
     const bool full_x = (std::abs(crop.left) < epsilon &&
                          std::abs(crop.right - 1.0f) < epsilon) ||
                         (std::abs(crop.right) < epsilon &&
@@ -96,8 +96,8 @@ struct PresentScaleSelection {
 };
 // RCAS uses integer texelFetch coordinates. A 1:1 fractional crop still needs
 // its subpixel translation materialized before RCAS; no scaling is involved.
-static inline bool IsPresentCropTexelAligned(u32 width, u32 height,
-                                            const Common::Rectangle<f32>& crop) {
+static inline bool IsPresentCropTexelAligned(uint32_t width, uint32_t height,
+                                            const Common::Rectangle<float>& crop) {
     const double x = double(crop.left) * width;
     const double y = double(crop.top) * height;
     return std::isfinite(x) && std::isfinite(y) &&
@@ -105,8 +105,8 @@ static inline bool IsPresentCropTexelAligned(u32 width, u32 height,
            std::abs(y - std::round(y)) <= 0.001;
 }
 static inline PresentScaleSelection ResolvePresentScale(
-    ScalingFilter upscale, bool area, u32 width, u32 height,
-    const Common::Rectangle<f32>& crop, u32 output_width, u32 output_height) {
+    ScalingFilter upscale, bool area, uint32_t width, uint32_t height,
+    const Common::Rectangle<float>& crop, uint32_t output_width, uint32_t output_height) {
     const double useful_width = std::abs(double(crop.right) - crop.left) * width;
     const double useful_height = std::abs(double(crop.bottom) - crop.top) * height;
     constexpr double tolerance = 0.001; // Sub-texel roundoff in normalized crops.

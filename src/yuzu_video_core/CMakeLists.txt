@@ -42,6 +42,7 @@ option(NXEMU_ENABLE_ANDROID_MEDIACODEC
        "Use Android MediaCodec for H.264/VP9 NVDEC GPU decoding" ${ANDROID})
 
 add_library(video_core STATIC
+    address_types.h
     command_header.h
     command_stream.h
     pipeline_cache_store.cpp

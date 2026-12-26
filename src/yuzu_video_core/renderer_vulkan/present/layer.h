@@ -22,7 +22,7 @@ struct FramebufferConfig;
 }
 
 namespace Service::android {
-enum class PixelFormat : u32;
+enum class PixelFormat : uint32_t;
 }
 
 namespace Vulkan {
@@ -61,12 +61,12 @@ private:
     void SetAntiAliasPass(VkExtent2D source_extent);
     void ReleaseRawImages();
 
-    u64 CalculateBufferSize(const Tegra::FramebufferConfig& framebuffer) const;
-    u64 GetRawImageOffset(const Tegra::FramebufferConfig& framebuffer, size_t image_index) const;
+    uint64_t CalculateBufferSize(const Tegra::FramebufferConfig& framebuffer) const;
+    uint64_t GetRawImageOffset(const Tegra::FramebufferConfig& framebuffer, size_t image_index) const;
 
     void SetMatrixData(PresentPushConstants& data, const Layout::FramebufferLayout& layout) const;
     void SetVertexData(PresentPushConstants& data, const Layout::FramebufferLayout& layout,
-                       const Common::Rectangle<f32>& crop) const;
+                       const Common::Rectangle<float>& crop) const;
     void UpdateDescriptorSet(VkImageView image_view, VkSampler sampler, size_t image_index);
     void UpdateRawImage(const Tegra::FramebufferConfig& framebuffer, size_t image_index);
 
@@ -77,7 +77,7 @@ private:
     Tegra::MaxwellDeviceMemoryManager& device_memory;
     const PresentFilters& filters;
     const size_t image_count{};
-    const u32 max_image_dimension;
+    const uint32_t max_image_dimension;
     const bool supports_catmull_intermediate;
     vk::DescriptorPool descriptor_pool{};
     vk::DescriptorSets descriptor_sets{};
@@ -85,8 +85,8 @@ private:
     vk::Buffer buffer{};
     std::vector<vk::Image> raw_images{};
     std::vector<vk::ImageView> raw_image_views{};
-    u32 raw_width{};
-    u32 raw_height{};
+    uint32_t raw_width{};
+    uint32_t raw_height{};
     Service::android::PixelFormat pixel_format{};
 
     AntiAliasing anti_alias_setting{};
@@ -96,7 +96,7 @@ private:
     std::unique_ptr<FSR> fsr{};
     std::unique_ptr<CatmullPass> catmull_pass{};
     std::array<std::unique_ptr<CatmullPass>, 2> downscale_passes{};
-    std::vector<u64> resource_ticks{};
+    std::vector<uint64_t> resource_ticks{};
 };
 
 } // namespace Vulkan

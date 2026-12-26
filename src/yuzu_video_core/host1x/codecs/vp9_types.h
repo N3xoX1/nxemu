@@ -8,20 +8,20 @@
 #include <vector>
 
 #include "yuzu_common/common_funcs.h"
-#include "yuzu_common/common_types.h"
+#include <cstdint>
 
 namespace Tegra {
 
 namespace Decoder {
 struct Vp9FrameDimensions {
-    s16 width;
-    s16 height;
-    s16 luma_pitch;
-    s16 chroma_pitch;
+    int16_t width;
+    int16_t height;
+    int16_t luma_pitch;
+    int16_t chroma_pitch;
 };
 static_assert(sizeof(Vp9FrameDimensions) == 0x8, "Vp9 Vp9FrameDimensions is an invalid size");
 
-enum class FrameFlags : u32 {
+enum class FrameFlags : uint32_t {
     IsKeyFrame = 1 << 0,
     LastFrameIsKeyFrame = 1 << 1,
     FrameSizeChanged = 1 << 2,
@@ -49,67 +49,67 @@ enum class TxMode {
 };
 
 struct Segmentation {
-    u8 enabled;
-    u8 update_map;
-    u8 temporal_update;
-    u8 abs_delta;
-    std::array<std::array<u8, 4>, 8> feature_enabled;
-    std::array<std::array<s16, 4>, 8> feature_data;
+    uint8_t enabled;
+    uint8_t update_map;
+    uint8_t temporal_update;
+    uint8_t abs_delta;
+    std::array<std::array<uint8_t, 4>, 8> feature_enabled;
+    std::array<std::array<int16_t, 4>, 8> feature_data;
 };
 static_assert(sizeof(Segmentation) == 0x64, "Segmentation is an invalid size");
 
 struct LoopFilter {
-    u8 mode_ref_delta_enabled;
-    std::array<s8, 4> ref_deltas;
-    std::array<s8, 2> mode_deltas;
+    uint8_t mode_ref_delta_enabled;
+    std::array<int8_t, 4> ref_deltas;
+    std::array<int8_t, 2> mode_deltas;
 };
 static_assert(sizeof(LoopFilter) == 0x7, "LoopFilter is an invalid size");
 
 struct Vp9EntropyProbs {
-    std::array<u8, 36> y_mode_prob;           ///< 0x0000
-    std::array<u8, 64> partition_prob;        ///< 0x0024
-    std::array<u8, 1728> coef_probs;          ///< 0x0064
-    std::array<u8, 8> switchable_interp_prob; ///< 0x0724
-    std::array<u8, 28> inter_mode_prob;       ///< 0x072C
-    std::array<u8, 4> intra_inter_prob;       ///< 0x0748
-    std::array<u8, 5> comp_inter_prob;        ///< 0x074C
-    std::array<u8, 10> single_ref_prob;       ///< 0x0751
-    std::array<u8, 5> comp_ref_prob;          ///< 0x075B
-    std::array<u8, 6> tx_32x32_prob;          ///< 0x0760
-    std::array<u8, 4> tx_16x16_prob;          ///< 0x0766
-    std::array<u8, 2> tx_8x8_prob;            ///< 0x076A
-    std::array<u8, 3> skip_probs;             ///< 0x076C
-    std::array<u8, 3> joints;                 ///< 0x076F
-    std::array<u8, 2> sign;                   ///< 0x0772
-    std::array<u8, 20> classes;               ///< 0x0774
-    std::array<u8, 2> class_0;                ///< 0x0788
-    std::array<u8, 20> prob_bits;             ///< 0x078A
-    std::array<u8, 12> class_0_fr;            ///< 0x079E
-    std::array<u8, 6> fr;                     ///< 0x07AA
-    std::array<u8, 2> class_0_hp;             ///< 0x07B0
-    std::array<u8, 2> high_precision;         ///< 0x07B2
+    std::array<uint8_t, 36> y_mode_prob;           ///< 0x0000
+    std::array<uint8_t, 64> partition_prob;        ///< 0x0024
+    std::array<uint8_t, 1728> coef_probs;          ///< 0x0064
+    std::array<uint8_t, 8> switchable_interp_prob; ///< 0x0724
+    std::array<uint8_t, 28> inter_mode_prob;       ///< 0x072C
+    std::array<uint8_t, 4> intra_inter_prob;       ///< 0x0748
+    std::array<uint8_t, 5> comp_inter_prob;        ///< 0x074C
+    std::array<uint8_t, 10> single_ref_prob;       ///< 0x0751
+    std::array<uint8_t, 5> comp_ref_prob;          ///< 0x075B
+    std::array<uint8_t, 6> tx_32x32_prob;          ///< 0x0760
+    std::array<uint8_t, 4> tx_16x16_prob;          ///< 0x0766
+    std::array<uint8_t, 2> tx_8x8_prob;            ///< 0x076A
+    std::array<uint8_t, 3> skip_probs;             ///< 0x076C
+    std::array<uint8_t, 3> joints;                 ///< 0x076F
+    std::array<uint8_t, 2> sign;                   ///< 0x0772
+    std::array<uint8_t, 20> classes;               ///< 0x0774
+    std::array<uint8_t, 2> class_0;                ///< 0x0788
+    std::array<uint8_t, 20> prob_bits;             ///< 0x078A
+    std::array<uint8_t, 12> class_0_fr;            ///< 0x079E
+    std::array<uint8_t, 6> fr;                     ///< 0x07AA
+    std::array<uint8_t, 2> class_0_hp;             ///< 0x07B0
+    std::array<uint8_t, 2> high_precision;         ///< 0x07B2
 };
 static_assert(sizeof(Vp9EntropyProbs) == 0x7B4, "Vp9EntropyProbs is an invalid size");
 
 struct Vp9PictureInfo {
-    u32 bitstream_size;
-    std::array<u64, 4> frame_offsets;
-    std::array<s8, 4> ref_frame_sign_bias;
-    s32 base_q_index;
-    s32 y_dc_delta_q;
-    s32 uv_dc_delta_q;
-    s32 uv_ac_delta_q;
-    s32 transform_mode;
-    s32 interp_filter;
-    s32 reference_mode;
-    s32 log2_tile_cols;
-    s32 log2_tile_rows;
-    std::array<s8, 4> ref_deltas;
-    std::array<s8, 2> mode_deltas;
+    uint32_t bitstream_size;
+    std::array<uint64_t, 4> frame_offsets;
+    std::array<int8_t, 4> ref_frame_sign_bias;
+    int32_t base_q_index;
+    int32_t y_dc_delta_q;
+    int32_t uv_dc_delta_q;
+    int32_t uv_ac_delta_q;
+    int32_t transform_mode;
+    int32_t interp_filter;
+    int32_t reference_mode;
+    int32_t log2_tile_cols;
+    int32_t log2_tile_rows;
+    std::array<int8_t, 4> ref_deltas;
+    std::array<int8_t, 2> mode_deltas;
     Vp9EntropyProbs entropy;
     Vp9FrameDimensions frame_size;
-    u8 first_level;
-    u8 sharpness_level;
+    uint8_t first_level;
+    uint8_t sharpness_level;
     bool is_key_frame;
     bool intra_only;
     bool last_frame_was_key;
@@ -119,40 +119,40 @@ struct Vp9PictureInfo {
     bool lossless;
     bool allow_high_precision_mv;
     Segmentation segmentation;
-    std::array<u8, 7> segmentation_tree_probs;
-    std::array<u8, 3> segmentation_pred_probs;
+    std::array<uint8_t, 7> segmentation_tree_probs;
+    std::array<uint8_t, 3> segmentation_pred_probs;
     bool mode_ref_delta_enabled;
 };
 
 struct Vp9FrameContainer {
     Vp9PictureInfo info{};
-    std::vector<u8> bit_stream;
+    std::vector<uint8_t> bit_stream;
 };
 
 struct PictureInfo {
     INSERT_PADDING_WORDS_NOINIT(12);       ///< 0x00
-    u32 bitstream_size;                    ///< 0x30
+    uint32_t bitstream_size;                    ///< 0x30
     INSERT_PADDING_WORDS_NOINIT(5);        ///< 0x34
     Vp9FrameDimensions last_frame_size;    ///< 0x48
     Vp9FrameDimensions golden_frame_size;  ///< 0x50
     Vp9FrameDimensions alt_frame_size;     ///< 0x58
     Vp9FrameDimensions current_frame_size; ///< 0x60
     FrameFlags vp9_flags;                  ///< 0x68
-    std::array<s8, 4> ref_frame_sign_bias; ///< 0x6C
-    u8 first_level;                        ///< 0x70
-    u8 sharpness_level;                    ///< 0x71
-    u8 base_q_index;                       ///< 0x72
-    u8 y_dc_delta_q;                       ///< 0x73
-    u8 uv_ac_delta_q;                      ///< 0x74
-    u8 uv_dc_delta_q;                      ///< 0x75
-    u8 lossless;                           ///< 0x76
-    u8 tx_mode;                            ///< 0x77
-    u8 allow_high_precision_mv;            ///< 0x78
-    u8 interp_filter;                      ///< 0x79
-    u8 reference_mode;                     ///< 0x7A
+    std::array<int8_t, 4> ref_frame_sign_bias; ///< 0x6C
+    uint8_t first_level;                        ///< 0x70
+    uint8_t sharpness_level;                    ///< 0x71
+    uint8_t base_q_index;                       ///< 0x72
+    uint8_t y_dc_delta_q;                       ///< 0x73
+    uint8_t uv_ac_delta_q;                      ///< 0x74
+    uint8_t uv_dc_delta_q;                      ///< 0x75
+    uint8_t lossless;                           ///< 0x76
+    uint8_t tx_mode;                            ///< 0x77
+    uint8_t allow_high_precision_mv;            ///< 0x78
+    uint8_t interp_filter;                      ///< 0x79
+    uint8_t reference_mode;                     ///< 0x7A
     INSERT_PADDING_BYTES_NOINIT(3);        ///< 0x7B
-    u8 log2_tile_cols;                     ///< 0x7E
-    u8 log2_tile_rows;                     ///< 0x7F
+    uint8_t log2_tile_cols;                     ///< 0x7E
+    uint8_t log2_tile_rows;                     ///< 0x7F
     Segmentation segmentation;             ///< 0x80
     LoopFilter loop_filter;                ///< 0xE4
     INSERT_PADDING_BYTES_NOINIT(21);       ///< 0xEB
@@ -196,37 +196,37 @@ static_assert(sizeof(PictureInfo) == 0x100, "PictureInfo is an invalid size");
 
 struct EntropyProbs {
     INSERT_PADDING_BYTES_NOINIT(0x387);                ///< 0x0000
-    std::array<u8, 7> mb_segment_tree_probs;           ///< 0x0387
-    std::array<u8, 3> segment_pred_probs;              ///< 0x038E
+    std::array<uint8_t, 7> mb_segment_tree_probs;           ///< 0x0387
+    std::array<uint8_t, 3> segment_pred_probs;              ///< 0x038E
     INSERT_PADDING_BYTES_NOINIT(0x6F);                 ///< 0x0391
-    std::array<u8, 28> inter_mode_prob;                ///< 0x0400
-    std::array<u8, 4> intra_inter_prob;                ///< 0x041C
+    std::array<uint8_t, 28> inter_mode_prob;                ///< 0x0400
+    std::array<uint8_t, 4> intra_inter_prob;                ///< 0x041C
     INSERT_PADDING_BYTES_NOINIT(80);                   ///< 0x0420
-    std::array<u8, 2> tx_8x8_prob;                     ///< 0x0470
-    std::array<u8, 4> tx_16x16_prob;                   ///< 0x0472
-    std::array<u8, 6> tx_32x32_prob;                   ///< 0x0476
-    std::array<u8, 4> y_mode_prob_e8;                  ///< 0x047C
-    std::array<std::array<u8, 8>, 4> y_mode_prob_e0e7; ///< 0x0480
+    std::array<uint8_t, 2> tx_8x8_prob;                     ///< 0x0470
+    std::array<uint8_t, 4> tx_16x16_prob;                   ///< 0x0472
+    std::array<uint8_t, 6> tx_32x32_prob;                   ///< 0x0476
+    std::array<uint8_t, 4> y_mode_prob_e8;                  ///< 0x047C
+    std::array<std::array<uint8_t, 8>, 4> y_mode_prob_e0e7; ///< 0x0480
     INSERT_PADDING_BYTES_NOINIT(64);                   ///< 0x04A0
-    std::array<u8, 64> partition_prob;                 ///< 0x04E0
+    std::array<uint8_t, 64> partition_prob;                 ///< 0x04E0
     INSERT_PADDING_BYTES_NOINIT(10);                   ///< 0x0520
-    std::array<u8, 8> switchable_interp_prob;          ///< 0x052A
-    std::array<u8, 5> comp_inter_prob;                 ///< 0x0532
-    std::array<u8, 3> skip_probs;                      ///< 0x0537
+    std::array<uint8_t, 8> switchable_interp_prob;          ///< 0x052A
+    std::array<uint8_t, 5> comp_inter_prob;                 ///< 0x0532
+    std::array<uint8_t, 3> skip_probs;                      ///< 0x0537
     INSERT_PADDING_BYTES_NOINIT(1);                    ///< 0x053A
-    std::array<u8, 3> joints;                          ///< 0x053B
-    std::array<u8, 2> sign;                            ///< 0x053E
-    std::array<u8, 2> class_0;                         ///< 0x0540
-    std::array<u8, 6> fr;                              ///< 0x0542
-    std::array<u8, 2> class_0_hp;                      ///< 0x0548
-    std::array<u8, 2> high_precision;                  ///< 0x054A
-    std::array<u8, 20> classes;                        ///< 0x054C
-    std::array<u8, 12> class_0_fr;                     ///< 0x0560
-    std::array<u8, 20> pred_bits;                      ///< 0x056C
-    std::array<u8, 10> single_ref_prob;                ///< 0x0580
-    std::array<u8, 5> comp_ref_prob;                   ///< 0x058A
+    std::array<uint8_t, 3> joints;                          ///< 0x053B
+    std::array<uint8_t, 2> sign;                            ///< 0x053E
+    std::array<uint8_t, 2> class_0;                         ///< 0x0540
+    std::array<uint8_t, 6> fr;                              ///< 0x0542
+    std::array<uint8_t, 2> class_0_hp;                      ///< 0x0548
+    std::array<uint8_t, 2> high_precision;                  ///< 0x054A
+    std::array<uint8_t, 20> classes;                        ///< 0x054C
+    std::array<uint8_t, 12> class_0_fr;                     ///< 0x0560
+    std::array<uint8_t, 20> pred_bits;                      ///< 0x056C
+    std::array<uint8_t, 10> single_ref_prob;                ///< 0x0580
+    std::array<uint8_t, 5> comp_ref_prob;                   ///< 0x058A
     INSERT_PADDING_BYTES_NOINIT(17);                   ///< 0x058F
-    std::array<u8, 2304> coef_probs;                   ///< 0x05A0
+    std::array<uint8_t, 2304> coef_probs;                   ///< 0x05A0
 
     void Convert(Vp9EntropyProbs& fc) {
         fc.inter_mode_prob = inter_mode_prob;
@@ -275,7 +275,7 @@ static_assert(sizeof(EntropyProbs) == 0xEA0, "EntropyProbs is an invalid size");
 enum class Ref { Last, Golden, AltRef };
 
 struct RefPoolElement {
-    s64 frame{};
+    int64_t frame{};
     Ref ref{};
     bool refresh{};
 };

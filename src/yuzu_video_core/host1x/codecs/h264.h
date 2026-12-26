@@ -9,7 +9,8 @@
 
 #include "common/bit_field.h"
 #include "yuzu_common/common_funcs.h"
-#include "yuzu_common/common_types.h"
+#include <array>
+#include <cstdint>
 #include "common/scratch_buffer.h"
 #include "yuzu_video_core/host1x/nvdec_common.h"
 
@@ -28,9 +29,9 @@ public:
 
     /// The following Write methods are based on clause 9.1 in the H.264 specification.
     /// WriteSe and WriteUe write in the Exp-Golomb-coded syntax
-    void WriteU(s32 value, s32 value_sz);
-    void WriteSe(s32 value);
-    void WriteUe(u32 value);
+    void WriteU(int32_t value, int32_t value_sz);
+    void WriteSe(int32_t value);
+    void WriteUe(uint32_t value);
 
     /// Finalize the bitstream
     void End();
@@ -40,25 +41,25 @@ public:
 
     /// Based on section 7.3.2.1.1.1 and Table 7-4 in the H.264 specification
     /// Writes the scaling matrices of the sream
-    void WriteScalingList(Common::ScratchBuffer<u8>& scan, std::span<const u8> list, s32 start,
-                          s32 count);
+    void WriteScalingList(Common::ScratchBuffer<uint8_t>& scan, std::span<const uint8_t> list, int32_t start,
+                          int32_t count);
 
     /// Return the bitstream as a vector.
-    [[nodiscard]] std::vector<u8>& GetByteArray();
-    [[nodiscard]] const std::vector<u8>& GetByteArray() const;
+    [[nodiscard]] std::vector<uint8_t>& GetByteArray();
+    [[nodiscard]] const std::vector<uint8_t>& GetByteArray() const;
 
 private:
-    void WriteBits(s32 value, s32 bit_count);
-    void WriteExpGolombCodedInt(s32 value);
-    void WriteExpGolombCodedUInt(u32 value);
-    [[nodiscard]] s32 GetFreeBufferBits();
+    void WriteBits(int32_t value, int32_t bit_count);
+    void WriteExpGolombCodedInt(int32_t value);
+    void WriteExpGolombCodedUInt(uint32_t value);
+    [[nodiscard]] int32_t GetFreeBufferBits();
     void Flush();
 
-    s32 buffer_size{8};
+    int32_t buffer_size{8};
 
-    s32 buffer{};
-    s32 buffer_pos{};
-    std::vector<u8> byte_array;
+    int32_t buffer{};
+    int32_t buffer_pos{};
+    std::vector<uint8_t> byte_array;
 };
 
 class H264 {
@@ -67,82 +68,82 @@ public:
     ~H264();
 
     /// Compose the H264 frame for FFmpeg decoding
-    [[nodiscard]] std::span<const u8> ComposeFrame(const Host1x::NvdecCommon::NvdecRegisters& state,
+    [[nodiscard]] std::span<const uint8_t> ComposeFrame(const Host1x::NvdecCommon::NvdecRegisters& state,
                                                    size_t* out_configuration_size,
                                                    bool is_first_frame = false);
 
-    [[nodiscard]] std::pair<u32, u32> GetFrameDimensions() const {
+    [[nodiscard]] std::pair<uint32_t, uint32_t> GetFrameDimensions() const {
         return {frame_width, frame_height};
     }
 
 private:
-    u32 frame_width{};
-    u32 frame_height{};
-    Common::ScratchBuffer<u8> frame;
-    Common::ScratchBuffer<u8> scan;
+    uint32_t frame_width{};
+    uint32_t frame_height{};
+    Common::ScratchBuffer<uint8_t> frame;
+    Common::ScratchBuffer<uint8_t> scan;
     Host1x::Host1x& host1x;
 
     struct H264ParameterSet {
-        s32 log2_max_pic_order_cnt_lsb_minus4; ///< 0x00
-        s32 delta_pic_order_always_zero_flag;  ///< 0x04
-        s32 frame_mbs_only_flag;               ///< 0x08
-        u32 pic_width_in_mbs;                  ///< 0x0C
-        u32 frame_height_in_map_units;         ///< 0x10
+        int32_t log2_max_pic_order_cnt_lsb_minus4; ///< 0x00
+        int32_t delta_pic_order_always_zero_flag;  ///< 0x04
+        int32_t frame_mbs_only_flag;               ///< 0x08
+        uint32_t pic_width_in_mbs;                  ///< 0x0C
+        uint32_t frame_height_in_map_units;         ///< 0x10
         union {                                ///< 0x14
-            BitField<0, 2, u32> tile_format;
-            BitField<2, 3, u32> gob_height;
+            BitField<0, 2, uint32_t> tile_format;
+            BitField<2, 3, uint32_t> gob_height;
         };
-        u32 entropy_coding_mode_flag;               ///< 0x18
-        s32 pic_order_present_flag;                 ///< 0x1C
-        s32 num_refidx_l0_default_active;           ///< 0x20
-        s32 num_refidx_l1_default_active;           ///< 0x24
-        s32 deblocking_filter_control_present_flag; ///< 0x28
-        s32 redundant_pic_cnt_present_flag;         ///< 0x2C
-        u32 transform_8x8_mode_flag;                ///< 0x30
-        u32 pitch_luma;                             ///< 0x34
-        u32 pitch_chroma;                           ///< 0x38
-        u32 luma_top_offset;                        ///< 0x3C
-        u32 luma_bot_offset;                        ///< 0x40
-        u32 luma_frame_offset;                      ///< 0x44
-        u32 chroma_top_offset;                      ///< 0x48
-        u32 chroma_bot_offset;                      ///< 0x4C
-        u32 chroma_frame_offset;                    ///< 0x50
-        u32 hist_buffer_size;                       ///< 0x54
+        uint32_t entropy_coding_mode_flag;               ///< 0x18
+        int32_t pic_order_present_flag;                 ///< 0x1C
+        int32_t num_refidx_l0_default_active;           ///< 0x20
+        int32_t num_refidx_l1_default_active;           ///< 0x24
+        int32_t deblocking_filter_control_present_flag; ///< 0x28
+        int32_t redundant_pic_cnt_present_flag;         ///< 0x2C
+        uint32_t transform_8x8_mode_flag;                ///< 0x30
+        uint32_t pitch_luma;                             ///< 0x34
+        uint32_t pitch_chroma;                           ///< 0x38
+        uint32_t luma_top_offset;                        ///< 0x3C
+        uint32_t luma_bot_offset;                        ///< 0x40
+        uint32_t luma_frame_offset;                      ///< 0x44
+        uint32_t chroma_top_offset;                      ///< 0x48
+        uint32_t chroma_bot_offset;                      ///< 0x4C
+        uint32_t chroma_frame_offset;                    ///< 0x50
+        uint32_t hist_buffer_size;                       ///< 0x54
         union {                                     ///< 0x58
             union {
-                BitField<0, 1, u64> mbaff_frame;
-                BitField<1, 1, u64> direct_8x8_inference;
-                BitField<2, 1, u64> weighted_pred;
-                BitField<3, 1, u64> constrained_intra_pred;
-                BitField<4, 1, u64> ref_pic;
-                BitField<5, 1, u64> field_pic;
-                BitField<6, 1, u64> bottom_field;
-                BitField<7, 1, u64> second_field;
+                BitField<0, 1, uint64_t> mbaff_frame;
+                BitField<1, 1, uint64_t> direct_8x8_inference;
+                BitField<2, 1, uint64_t> weighted_pred;
+                BitField<3, 1, uint64_t> constrained_intra_pred;
+                BitField<4, 1, uint64_t> ref_pic;
+                BitField<5, 1, uint64_t> field_pic;
+                BitField<6, 1, uint64_t> bottom_field;
+                BitField<7, 1, uint64_t> second_field;
             } flags;
-            BitField<8, 4, u64> log2_max_frame_num_minus4;
-            BitField<12, 2, u64> chroma_format_idc;
-            BitField<14, 2, u64> pic_order_cnt_type;
-            BitField<16, 6, s64> pic_init_qp_minus26;
-            BitField<22, 5, s64> chroma_qp_index_offset;
-            BitField<27, 5, s64> second_chroma_qp_index_offset;
-            BitField<32, 2, u64> weighted_bipred_idc;
-            BitField<34, 7, u64> curr_pic_idx;
-            BitField<41, 5, u64> curr_col_idx;
-            BitField<46, 16, u64> frame_number;
-            BitField<62, 1, u64> frame_surfaces;
-            BitField<63, 1, u64> output_memory_layout;
+            BitField<8, 4, uint64_t> log2_max_frame_num_minus4;
+            BitField<12, 2, uint64_t> chroma_format_idc;
+            BitField<14, 2, uint64_t> pic_order_cnt_type;
+            BitField<16, 6, int64_t> pic_init_qp_minus26;
+            BitField<22, 5, int64_t> chroma_qp_index_offset;
+            BitField<27, 5, int64_t> second_chroma_qp_index_offset;
+            BitField<32, 2, uint64_t> weighted_bipred_idc;
+            BitField<34, 7, uint64_t> curr_pic_idx;
+            BitField<41, 5, uint64_t> curr_col_idx;
+            BitField<46, 16, uint64_t> frame_number;
+            BitField<62, 1, uint64_t> frame_surfaces;
+            BitField<63, 1, uint64_t> output_memory_layout;
         };
     };
     static_assert(sizeof(H264ParameterSet) == 0x60, "H264ParameterSet is an invalid size");
 
     struct H264DecoderContext {
         INSERT_PADDING_WORDS_NOINIT(18);       ///< 0x0000
-        u32 stream_len;                        ///< 0x0048
+        uint32_t stream_len;                        ///< 0x0048
         INSERT_PADDING_WORDS_NOINIT(3);        ///< 0x004C
         H264ParameterSet h264_parameter_set;   ///< 0x0058
         INSERT_PADDING_WORDS_NOINIT(66);       ///< 0x00B8
-        std::array<u8, 0x60> weight_scale;     ///< 0x01C0
-        std::array<u8, 0x80> weight_scale_8x8; ///< 0x0220
+        std::array<uint8_t, 0x60> weight_scale;     ///< 0x01C0
+        std::array<uint8_t, 0x80> weight_scale_8x8; ///< 0x0220
     };
     static_assert(sizeof(H264DecoderContext) == 0x2A0, "H264DecoderContext is an invalid size");
 

@@ -8,7 +8,9 @@
 #include <vector>
 #include <boost/container/small_vector.hpp>
 
-#include "yuzu_common/common_types.h"
+#include "yuzu_video_core/address_types.h"
+#include <array>
+#include <cstdint>
 #include "common/scratch_buffer.h"
 
 #include "yuzu_video_core/surface.h"
@@ -24,34 +26,34 @@ namespace VideoCommon {
 
 using Tegra::Texture::TICEntry;
 
-using LevelArray = std::array<u32, MAX_MIP_LEVELS>;
+using LevelArray = std::array<uint32_t, MAX_MIP_LEVELS>;
 
 struct OverlapResult {
     GPUVAddr gpu_addr;
-    VAddr cpu_addr;
+    DAddr cpu_addr;
     SubresourceExtent resources;
 };
 
-[[nodiscard]] u32 CalculateGuestSizeInBytes(const ImageInfo& info) noexcept;
+[[nodiscard]] uint32_t CalculateGuestSizeInBytes(const ImageInfo& info) noexcept;
 
-[[nodiscard]] u32 CalculateUnswizzledSizeBytes(const ImageInfo& info) noexcept;
+[[nodiscard]] uint32_t CalculateUnswizzledSizeBytes(const ImageInfo& info) noexcept;
 
-[[nodiscard]] u32 CalculateConvertedSizeBytes(const ImageInfo& info) noexcept;
+[[nodiscard]] uint32_t CalculateConvertedSizeBytes(const ImageInfo& info) noexcept;
 
-[[nodiscard]] u32 CalculateLayerStride(const ImageInfo& info) noexcept;
+[[nodiscard]] uint32_t CalculateLayerStride(const ImageInfo& info) noexcept;
 
-[[nodiscard]] u32 CalculateLayerSize(const ImageInfo& info) noexcept;
+[[nodiscard]] uint32_t CalculateLayerSize(const ImageInfo& info) noexcept;
 
 [[nodiscard]] LevelArray CalculateMipLevelOffsets(const ImageInfo& info) noexcept;
 
 [[nodiscard]] LevelArray CalculateMipLevelSizes(const ImageInfo& info) noexcept;
 
-[[nodiscard]] boost::container::small_vector<u32, 16> CalculateSliceOffsets(const ImageInfo& info);
+[[nodiscard]] boost::container::small_vector<uint32_t, 16> CalculateSliceOffsets(const ImageInfo& info);
 
 [[nodiscard]] boost::container::small_vector<SubresourceBase, 16> CalculateSliceSubresources(
     const ImageInfo& info);
 
-[[nodiscard]] u32 CalculateLevelStrideAlignment(const ImageInfo& info, u32 level);
+[[nodiscard]] uint32_t CalculateLevelStrideAlignment(const ImageInfo& info, uint32_t level);
 
 [[nodiscard]] VideoCore::Surface::PixelFormat PixelFormatFromTIC(
     const Tegra::Texture::TICEntry& config) noexcept;
@@ -59,41 +61,41 @@ struct OverlapResult {
 [[nodiscard]] ImageViewType RenderTargetImageViewType(const ImageInfo& info) noexcept;
 
 [[nodiscard]] boost::container::small_vector<ImageCopy, 16> MakeShrinkImageCopies(
-    const ImageInfo& dst, const ImageInfo& src, SubresourceBase base, u32 up_scale = 1,
-    u32 down_shift = 0);
+    const ImageInfo& dst, const ImageInfo& src, SubresourceBase base, uint32_t up_scale = 1,
+    uint32_t down_shift = 0);
 
 [[nodiscard]] boost::container::small_vector<ImageCopy, 16> MakeReinterpretImageCopies(
-    const ImageInfo& src, u32 up_scale = 1, u32 down_shift = 0);
+    const ImageInfo& src, uint32_t up_scale = 1, uint32_t down_shift = 0);
 
 [[nodiscard]] bool IsValidEntry(const Tegra::MemoryManager& gpu_memory, const TICEntry& config);
 
 [[nodiscard]] boost::container::small_vector<BufferImageCopy, 16> UnswizzleImage(
     Tegra::MemoryManager& gpu_memory, GPUVAddr gpu_addr, const ImageInfo& info,
-    std::span<const u8> input, std::span<u8> output);
+    std::span<const uint8_t> input, std::span<uint8_t> output);
 
 struct UnswizzleRowRun {
     GPUVAddr src_addr;
     size_t guest_bytes;
     size_t host_offset;
     size_t host_bytes;
-    u32 run_tiles;
-    u32 tile_rows;
+    uint32_t run_tiles;
+    uint32_t tile_rows;
     Extent3D block;
-    u32 run_alignment;
+    uint32_t run_alignment;
 };
 
 struct UnswizzlePlan {
     boost::container::small_vector<BufferImageCopy, 16> copies;
     boost::container::small_vector<UnswizzleRowRun, 16> runs;
     size_t total_host_bytes{0};
-    u32 bpp_log2{0};
+    uint32_t bpp_log2{0};
     bool layout_valid{true};
 };
 
 /// Plans the unswizzle of the blocks of a 2D block-linear image that overlap the guest byte range
 /// [begin, end). Reads no guest memory. layout_valid is false for layouts it does not handle.
 [[nodiscard]] UnswizzlePlan PlanUnswizzleImageRows(GPUVAddr gpu_addr, const ImageInfo& info,
-                                                   u64 begin, u64 end);
+                                                   uint64_t begin, uint64_t end);
 
 /// PlanUnswizzleImageRows for several sorted ranges. No block is copied twice.
 [[nodiscard]] UnswizzlePlan PlanUnswizzleImageSpans(GPUVAddr gpu_addr, const ImageInfo& info,
@@ -106,37 +108,37 @@ struct UnswizzlePlan {
 
 /// Runs a plan into `output` (at least plan.total_host_bytes bytes).
 void ExecuteUnswizzlePlan(Tegra::MemoryManager& gpu_memory, const UnswizzlePlan& plan,
-                          std::span<u8> output, Common::ScratchBuffer<u8>& scratch);
+                          std::span<uint8_t> output, Common::ScratchBuffer<uint8_t>& scratch);
 
-void ConvertImage(std::span<const u8> input, const ImageInfo& info, std::span<u8> output,
+void ConvertImage(std::span<const uint8_t> input, const ImageInfo& info, std::span<uint8_t> output,
                   std::span<BufferImageCopy> copies);
 
 [[nodiscard]] boost::container::small_vector<BufferImageCopy, 16> FullDownloadCopies(
     const ImageInfo& info);
 
-[[nodiscard]] Extent3D MipSize(Extent3D size, u32 level);
+[[nodiscard]] Extent3D MipSize(Extent3D size, uint32_t level);
 
-[[nodiscard]] Extent3D MipBlockSize(const ImageInfo& info, u32 level);
+[[nodiscard]] Extent3D MipBlockSize(const ImageInfo& info, uint32_t level);
 
 [[nodiscard]] boost::container::small_vector<SwizzleParameters, 16> FullUploadSwizzles(
     const ImageInfo& info);
 
 void SwizzleImage(Tegra::MemoryManager& gpu_memory, GPUVAddr gpu_addr, const ImageInfo& info,
-                  std::span<const BufferImageCopy> copies, std::span<const u8> memory,
-                  Common::ScratchBuffer<u8>& tmp_buffer);
+                  std::span<const BufferImageCopy> copies, std::span<const uint8_t> memory,
+                  Common::ScratchBuffer<uint8_t>& tmp_buffer);
 
 [[nodiscard]] bool IsBlockLinearSizeCompatible(const ImageInfo& new_info,
-                                               const ImageInfo& overlap_info, u32 new_level,
-                                               u32 overlap_level, bool strict_size) noexcept;
+                                               const ImageInfo& overlap_info, uint32_t new_level,
+                                               uint32_t overlap_level, bool strict_size) noexcept;
 
 [[nodiscard]] bool IsPitchLinearSameSize(const ImageInfo& lhs, const ImageInfo& rhs,
                                          bool strict_size) noexcept;
 
 [[nodiscard]] bool IsBlockLinearSizeCompatibleBPPRelaxed(const ImageInfo& lhs, const ImageInfo& rhs,
-                                                         u32 lhs_level, u32 rhs_level) noexcept;
+                                                         uint32_t lhs_level, uint32_t rhs_level) noexcept;
 
 [[nodiscard]] std::optional<OverlapResult> ResolveOverlap(const ImageInfo& new_info,
-                                                          GPUVAddr gpu_addr, VAddr cpu_addr,
+                                                          GPUVAddr gpu_addr, DAddr cpu_addr,
                                                           const ImageBase& overlap,
                                                           bool strict_size, bool broken_views,
                                                           bool native_bgr);
@@ -159,7 +161,7 @@ void SwizzleImage(Tegra::MemoryManager& gpu_memory, GPUVAddr gpu_addr, const Ima
 void DeduceBlitImages(ImageInfo& dst_info, ImageInfo& src_info, const ImageBase* dst,
                       const ImageBase* src);
 
-[[nodiscard]] u32 MapSizeBytes(const ImageBase& image);
+[[nodiscard]] uint32_t MapSizeBytes(const ImageBase& image);
 
 [[nodiscard]] ImageInfo ScaledImageInfo(const ImageInfo& info,
                                         const Settings::ResolutionScalingInfo& resolution);
@@ -167,6 +169,6 @@ void DeduceBlitImages(ImageInfo& dst_info, ImageInfo& src_info, const ImageBase*
 [[nodiscard]] bool ScaledLevelsMatch(const ImageInfo& info,
                                      const Settings::ResolutionScalingInfo& resolution);
 
-[[nodiscard]] SubresourceRange ClampLevels(SubresourceRange range, s32 num_levels);
+[[nodiscard]] SubresourceRange ClampLevels(SubresourceRange range, int32_t num_levels);
 
 } // namespace VideoCommon

@@ -2,15 +2,15 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 
 #include "common/bit_field.h"
-#include "yuzu_common/common_types.h"
+#include <cstdint>
 #include "yuzu_shader_recompiler/frontend/maxwell/translate/impl/impl.h"
 
 namespace Shader::Maxwell {
 namespace {
-void ISCADD(TranslatorVisitor& v, u64 insn, IR::U32 op_b, bool cc, bool neg_a, bool neg_b,
-            u64 scale_imm) {
+void ISCADD(TranslatorVisitor& v, uint64_t insn, IR::U32 op_b, bool cc, bool neg_a, bool neg_b,
+            uint64_t scale_imm) {
     union {
-        u64 raw;
+        uint64_t raw;
         BitField<0, 8, IR::Reg> dest_reg;
         BitField<8, 8, IR::Reg> op_a;
     } const iscadd{insn};
@@ -30,7 +30,7 @@ void ISCADD(TranslatorVisitor& v, u64 insn, IR::U32 op_b, bool cc, bool neg_a, b
         }
     }
     // With the operands already processed, scale A
-    const IR::U32 scale{v.ir.Imm32(static_cast<u32>(scale_imm))};
+    const IR::U32 scale{v.ir.Imm32(static_cast<uint32_t>(scale_imm))};
     const IR::U32 scaled_a{v.ir.ShiftLeftLogical(op_a, scale)};
 
     const IR::U32 result{v.ir.IAdd(scaled_a, op_b)};
@@ -46,13 +46,13 @@ void ISCADD(TranslatorVisitor& v, u64 insn, IR::U32 op_b, bool cc, bool neg_a, b
     }
 }
 
-void ISCADD(TranslatorVisitor& v, u64 insn, IR::U32 op_b) {
+void ISCADD(TranslatorVisitor& v, uint64_t insn, IR::U32 op_b) {
     union {
-        u64 raw;
-        BitField<47, 1, u64> cc;
-        BitField<48, 1, u64> neg_b;
-        BitField<49, 1, u64> neg_a;
-        BitField<39, 5, u64> scale;
+        uint64_t raw;
+        BitField<47, 1, uint64_t> cc;
+        BitField<48, 1, uint64_t> neg_b;
+        BitField<49, 1, uint64_t> neg_a;
+        BitField<39, 5, uint64_t> scale;
     } const iscadd{insn};
 
     ISCADD(v, insn, op_b, iscadd.cc != 0, iscadd.neg_a != 0, iscadd.neg_b != 0, iscadd.scale);
@@ -60,23 +60,23 @@ void ISCADD(TranslatorVisitor& v, u64 insn, IR::U32 op_b) {
 
 } // Anonymous namespace
 
-void TranslatorVisitor::ISCADD_reg(u64 insn) {
+void TranslatorVisitor::ISCADD_reg(uint64_t insn) {
     ISCADD(*this, insn, GetReg20(insn));
 }
 
-void TranslatorVisitor::ISCADD_cbuf(u64 insn) {
+void TranslatorVisitor::ISCADD_cbuf(uint64_t insn) {
     ISCADD(*this, insn, GetCbuf(insn));
 }
 
-void TranslatorVisitor::ISCADD_imm(u64 insn) {
+void TranslatorVisitor::ISCADD_imm(uint64_t insn) {
     ISCADD(*this, insn, GetImm20(insn));
 }
 
-void TranslatorVisitor::ISCADD32I(u64 insn) {
+void TranslatorVisitor::ISCADD32I(uint64_t insn) {
     union {
-        u64 raw;
-        BitField<52, 1, u64> cc;
-        BitField<53, 5, u64> scale;
+        uint64_t raw;
+        BitField<52, 1, uint64_t> cc;
+        BitField<53, 5, uint64_t> scale;
     } const iscadd{insn};
 
     return ISCADD(*this, insn, GetImm32(insn), iscadd.cc != 0, false, false, iscadd.scale);

@@ -2,13 +2,13 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 
 #include "common/bit_field.h"
-#include "yuzu_common/common_types.h"
+#include <cstdint>
 #include "yuzu_common/logging/log.h"
 #include "yuzu_shader_recompiler/frontend/maxwell/translate/impl/impl.h"
 
 namespace Shader::Maxwell {
 namespace {
-enum class VoteOp : u64 {
+enum class VoteOp : uint64_t {
     ALL,
     ANY,
     EQ,
@@ -27,12 +27,12 @@ enum class VoteOp : u64 {
     }
 }
 
-void Vote(TranslatorVisitor& v, u64 insn) {
+void Vote(TranslatorVisitor& v, uint64_t insn) {
     union {
-        u64 insn;
+        uint64_t insn;
         BitField<0, 8, IR::Reg> dest_reg;
         BitField<39, 3, IR::Pred> pred_a;
-        BitField<42, 1, u64> neg_pred_a;
+        BitField<42, 1, uint64_t> neg_pred_a;
         BitField<45, 3, IR::Pred> pred_b;
         BitField<48, 2, VoteOp> vote_op;
     } const vote{insn};
@@ -43,11 +43,11 @@ void Vote(TranslatorVisitor& v, u64 insn) {
 }
 } // Anonymous namespace
 
-void TranslatorVisitor::VOTE(u64 insn) {
+void TranslatorVisitor::VOTE(uint64_t insn) {
     Vote(*this, insn);
 }
 
-void TranslatorVisitor::VOTE_vtg(u64) {
+void TranslatorVisitor::VOTE_vtg(uint64_t) {
     LOG_WARNING(Shader, "(STUBBED) called");
 }
 

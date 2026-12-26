@@ -25,9 +25,9 @@ class GuestPipelineRecorder
     using Engine = Tegra::Engines::Maxwell3D;
     using Entry = VideoCommon::ShaderProfile::Journal::Entry;
     struct StageSample {
-        u64* total{};
+        uint64_t* total{};
         std::chrono::steady_clock::time_point start{};
-        StageSample(bool enabled, u64& sum) : total(enabled ? &sum : nullptr) {
+        StageSample(bool enabled, uint64_t& sum) : total(enabled ? &sum : nullptr) {
             if (total) start = std::chrono::steady_clock::now();
         }
         ~StageSample() {
@@ -72,7 +72,7 @@ public:
         if (const char* option=std::getenv("NXEMU_RECIPE_SAMPLE"); option && *option)
             sample_period=std::max(1,std::atoi(option));
         if (const char* option=std::getenv("NXEMU_RECIPE_QUIET"); option && *option)
-            quiet_limit=static_cast<u32>(std::max(0,std::atoi(option)));
+            quiet_limit=static_cast<uint32_t>(std::max(0,std::atoi(option)));
     }
     static void MarkFailed(const std::filesystem::path & target) noexcept
     {
@@ -95,9 +95,9 @@ public:
     // (FixedPipelineState::MaskUnusedState), all bits when no attribute was masked.
     template <typename Key>
     void Observe(Engine & engine, const Key & key, const DynamicFeatures & features,
-                 u64* prefix_memo = nullptr, u64 vertex_inputs = ~0ULL) noexcept
+                 uint64_t* prefix_memo = nullptr, uint64_t vertex_inputs = ~0ULL) noexcept
     {
-        static_assert(offsetof(Key, state) == 104 * sizeof(u32));
+        static_assert(offsetof(Key, state) == 104 * sizeof(uint32_t));
         // Once no recipe has been new for a while, only one random frame in sample_period
         // is observed. Draws through a transition seen for the first time are always
         // observed, with the rest of their frame. Skipped frames leave the register
@@ -117,7 +117,7 @@ public:
     // was recorded, optionally writing its projected state to recorded_state.
     template <typename FillPrefix>
     bool ObservePrefix(Engine & engine, FillPrefix && fill_prefix, const DynamicFeatures & features,
-                       u64* prefix_memo = nullptr, FixedPipelineState* recorded_state = nullptr) noexcept
+                       uint64_t* prefix_memo = nullptr, FixedPipelineState* recorded_state = nullptr) noexcept
     {
         if (skip_frame && prefix_memo && *prefix_memo && channel == &engine) {
             engine.dirty.shader_profile_stale = 0xffU;
@@ -136,7 +136,7 @@ public:
                 }
                 if (!trace_inputs && !resync_hashes && dirty.shader_profile_stale == 0 &&
                     dirty.shader_profile_registers[offsetof(Engine::Regs, alpha_test_enabled) / 4] != 0) {
-                    const u64 fingerprint = Fingerprint(dirty.shader_profile_hashes, topology, hint,
+                    const uint64_t fingerprint = Fingerprint(dirty.shader_profile_hashes, topology, hint,
                                                         FeatureBits(features), *prefix_memo);
                     const size_t slot = SeenSlot(fingerprint);
                     if (seen[slot] == fingerprint || seen[slot ^ 1] == fingerprint) {
@@ -153,13 +153,13 @@ public:
                 }
             }
         }
-        std::array<u32, 104> prefix_words;
+        std::array<uint32_t, 104> prefix_words;
         fill_prefix(prefix_words);
         return ObserveStateBytes(dirty, engine.regs, topology, hint, &engine, prefix_words.data(),
                                  nullptr, features, prefix_memo, ~0ULL, recorded_state);
     }
     // Called once per compute pipeline and session; the journal keeps first use.
-    void ObserveCompute(std::span<const u32, VideoCommon::ShaderProfile::Journal::ComputeWords> key) noexcept
+    void ObserveCompute(std::span<const uint32_t, VideoCommon::ShaderProfile::Journal::ComputeWords> key) noexcept
     {
         if (failed) return;
         try
@@ -184,10 +184,10 @@ public:
     void ObserveState(Engine::DirtyState& dirty, const Engine::Regs& regs,
                       Engine::Regs::PrimitiveTopology topology, Engine::EngineHint hint,
                       const void* source, const Key& key,
-                      const DynamicFeatures& features, u64* prefix_memo = nullptr,
-                      u64 vertex_inputs = ~0ULL) noexcept
+                      const DynamicFeatures& features, uint64_t* prefix_memo = nullptr,
+                      uint64_t vertex_inputs = ~0ULL) noexcept
     {
-        static_assert(offsetof(Key, state) == 104 * sizeof(u32));
+        static_assert(offsetof(Key, state) == 104 * sizeof(uint32_t));
         ObserveStateBytes(dirty, regs, topology, hint, source, &key, &key.state, features,
                           prefix_memo, vertex_inputs);
     }
@@ -195,8 +195,8 @@ public:
                            Engine::Regs::PrimitiveTopology topology, Engine::EngineHint hint,
                            const void* source, const void* prefix_bytes,
                            const FixedPipelineState* expected_state,
-                           const DynamicFeatures& features, u64* prefix_memo = nullptr,
-                           u64 vertex_inputs = ~0ULL,
+                           const DynamicFeatures& features, uint64_t* prefix_memo = nullptr,
+                           uint64_t vertex_inputs = ~0ULL,
                            FixedPipelineState* recorded_state = nullptr) noexcept
     {
         // Keep the frequent unchanged draw path small enough to inline. The
@@ -215,7 +215,7 @@ public:
             if (channel == source && prefix_memo && *prefix_memo && !trace_inputs && !resync_hashes &&
                 dirty.shader_profile_stale == 0 &&
                 dirty.shader_profile_registers[offsetof(Engine::Regs, alpha_test_enabled) / 4] != 0) {
-                const u64 fingerprint = Fingerprint(dirty.shader_profile_hashes, topology, hint,
+                const uint64_t fingerprint = Fingerprint(dirty.shader_profile_hashes, topology, hint,
                                                     FeatureBits(features), *prefix_memo);
                 const size_t slot = SeenSlot(fingerprint);
                 if (seen[slot] == fingerprint || seen[slot ^ 1] == fingerprint) {
@@ -236,7 +236,7 @@ public:
                                    features, prefix_memo, vertex_inputs, recorded_state);
     }
     // Word 0 of a graphics entry: the dynamic features its key was projected with.
-    static u32 FeatureBits(const DynamicFeatures& features) noexcept {
+    static uint32_t FeatureBits(const DynamicFeatures& features) noexcept {
         return (features.has_extended_dynamic_state ? 1U : 0U) |
             (features.has_extended_dynamic_state_2 ? 2U : 0U) |
             (features.has_extended_dynamic_state_2_extra ? 4U : 0U) |
@@ -248,22 +248,22 @@ public:
 private:
     // Never zero, so an empty slot never matches. A 64-bit collision can only skip
     // recording one recipe, never change a recorded one.
-    static u64 Fingerprint(const std::array<u64, Engine::DirtyState::ShaderProfileGroups>& hashes,
+    static uint64_t Fingerprint(const std::array<uint64_t, Engine::DirtyState::ShaderProfileGroups>& hashes,
                            Engine::Regs::PrimitiveTopology topology, Engine::EngineHint hint,
-                           u32 feature_bits, u64 prefix_id) noexcept {
-        u64 x = prefix_id * 0x9e3779b97f4a7c15ULL ^
-                (static_cast<u64>(topology) | static_cast<u64>(hint) << 16 |
-                 static_cast<u64>(feature_bits) << 32) * 0xc2b2ae3d27d4eb4fULL;
-        for (const u64 hash : hashes) x = std::rotl(x, 25) ^ hash;
+                           uint32_t feature_bits, uint64_t prefix_id) noexcept {
+        uint64_t x = prefix_id * 0x9e3779b97f4a7c15ULL ^
+                (static_cast<uint64_t>(topology) | static_cast<uint64_t>(hint) << 16 |
+                 static_cast<uint64_t>(feature_bits) << 32) * 0xc2b2ae3d27d4eb4fULL;
+        for (const uint64_t hash : hashes) x = std::rotl(x, 25) ^ hash;
         x *= 0xd6e8feb86659fd93ULL;
         return (x ^ (x >> 32)) | 1;
     }
     static constexpr size_t SeenSlots = 16384;
-    static size_t SeenSlot(u64 fingerprint) noexcept { return (fingerprint >> 20) & (SeenSlots - 1); }
+    static size_t SeenSlot(uint64_t fingerprint) noexcept { return (fingerprint >> 20) & (SeenSlots - 1); }
     void RememberSeen(const Engine::DirtyState& dirty, Engine::Regs::PrimitiveTopology topology,
-                      Engine::EngineHint hint, u32 feature_bits) noexcept {
+                      Engine::EngineHint hint, uint32_t feature_bits) noexcept {
         if (trace_inputs) return;
-        const u64 fingerprint = Fingerprint(dirty.shader_profile_hashes, topology, hint, feature_bits, last_prefix_id);
+        const uint64_t fingerprint = Fingerprint(dirty.shader_profile_hashes, topology, hint, feature_bits, last_prefix_id);
         // Two ways per set: the newest replaces the older one.
         const size_t slot = SeenSlot(fingerprint);
         if (seen[slot] == fingerprint || seen[slot ^ 1] == fingerprint) return;
@@ -274,7 +274,7 @@ private:
                       Engine::Regs::PrimitiveTopology topology, Engine::EngineHint hint,
                       const void* source, const void* prefix_bytes,
                       const FixedPipelineState* expected_state,
-                      const DynamicFeatures& features, u64* prefix_memo, u64 vertex_inputs,
+                      const DynamicFeatures& features, uint64_t* prefix_memo, uint64_t vertex_inputs,
                       FixedPipelineState* recorded_state) noexcept
     {
         struct Sample
@@ -304,7 +304,7 @@ private:
                                  topology != last_topology || hint != last_hint;
             // Two ids may stand for the same words after an eviction; that only
             // costs a lookup, never a missed recipe.
-            const u64 known_prefix = prefix_memo ? *prefix_memo : 0;
+            const uint64_t known_prefix = prefix_memo ? *prefix_memo : 0;
             // A first-seen transition is always observed, but between known pipelines it
             // rarely holds a new recipe, so only a recorded recipe restarts full observation.
             // It usually comes with new content, whose state variants show up in the same
@@ -316,7 +316,7 @@ private:
             const bool prefix_changed = known_prefix ? known_prefix != last_prefix_id
                                                      : !last_prefix_valid || std::memcmp(last_prefix.data(), prefix_bytes, sizeof(last_prefix)) != 0;
             if (!changed && !prefix_changed) return false;
-            const u32 feature_bits = FeatureBits(features);
+            const uint32_t feature_bits = FeatureBits(features);
             bool hit = false;
             {
                 if (untracked) GuestPipelineState::Track(dirty);
@@ -330,7 +330,7 @@ private:
                                                 topology, hint, feature_bits, prefix_bytes, prefix_changed, known_prefix);
                     // Writes that bypass the engine's register path are caught by the
                     // per-frame resync; a stale hash only costs a capture or one recording.
-                    u64 refresh = dirty.shader_profile_stale;
+                    uint64_t refresh = dirty.shader_profile_stale;
                     if (full_capture || resync_hashes) refresh = GuestPipelineState::All;
                     if (refresh & GuestPipelineState::All) input_cache.RefreshHashes(regs, dirty, refresh);
                     dirty.shader_profile_stale = 0;
@@ -360,7 +360,7 @@ private:
                         }();
                         ++captures;
                         StageSample measured(timing, canonical_wall_ns);
-                        captured.WriteWords(std::span<u32, GuestPipelineState::WordCount>(candidate_entry.data()+1, GuestPipelineState::WordCount));
+                        captured.WriteWords(std::span<uint32_t, GuestPipelineState::WordCount>(candidate_entry.data()+1, GuestPipelineState::WordCount));
                         candidate_entry[0] = feature_bits;
                         current_state->projected = captured.Project(features);
                         if (timing) ++canonical_updates;
@@ -551,7 +551,7 @@ public:
 private:
     static constexpr size_t BatchEntries = 32;
     std::filesystem::path input_trace_path;
-    std::vector<std::array<u64,10>> input_trace;
+    std::vector<std::array<uint64_t,10>> input_trace;
     std::vector<Entry> pending_writes;
     std::shared_ptr<std::atomic_bool> writer_failed{std::make_shared<std::atomic_bool>(false)};
     std::filesystem::path path;
@@ -563,14 +563,14 @@ private:
     GuestRecipeInputCache<> input_cache;
     GuestRecipeInputCache<>::State* current_state{};
     Entry candidate_entry{};
-    std::array<u32, 104> last_prefix{};
-    u64 last_prefix_id{};
+    std::array<uint32_t, 104> last_prefix{};
+    uint64_t last_prefix_id{};
     const void* channel{};
-    u64 captures{}, calls{}, elapsed_ns{}, loaded_recipes{};
-    u64 prefix_capture_reuses{};
-    u64 canonical_updates{}, duplicate_entries{}, capture_candidates{}, cached_state_hits{}, cached_recipe_hits{};
-    u64 input_lookup_wall_ns{};
-    u64 capture_wall_ns{}, canonical_wall_ns{}, dedup_wall_ns{}, enqueue_wall_ns{};
+    uint64_t captures{}, calls{}, elapsed_ns{}, loaded_recipes{};
+    uint64_t prefix_capture_reuses{};
+    uint64_t canonical_updates{}, duplicate_entries{}, capture_candidates{}, cached_state_hits{}, cached_recipe_hits{};
+    uint64_t input_lookup_wall_ns{};
+    uint64_t capture_wall_ns{}, canonical_wall_ns{}, dedup_wall_ns{}, enqueue_wall_ns{};
     Engine::Regs::PrimitiveTopology last_topology{};
     Engine::EngineHint last_hint{};
     bool failed{};
@@ -578,14 +578,14 @@ private:
     bool resync_hashes{true};
     bool last_prefix_valid{};
     bool trace_inputs{};
-    std::array<u64, SeenSlots> seen{};
-    u32 flushes{};
-    u32 sample_period{8};
-    u32 quiet_limit{240};
-    u32 quiet_frames{};
+    std::array<uint64_t, SeenSlots> seen{};
+    uint32_t flushes{};
+    uint32_t sample_period{8};
+    uint32_t quiet_limit{240};
+    uint32_t quiet_frames{};
     bool skip_frame{};
-    u64 frames{}, skipped_frames{}, wakes{}, new_transitions{};
-    u64 sample_state{0x9e3779b97f4a7c15ULL};
+    uint64_t frames{}, skipped_frames{}, wakes{}, new_transitions{};
+    uint64_t sample_state{0x9e3779b97f4a7c15ULL};
     std::filesystem::path report_path;
     std::shared_ptr<VideoCommon::ShaderProfile::Journal::WriteMetrics> write_metrics;
 };

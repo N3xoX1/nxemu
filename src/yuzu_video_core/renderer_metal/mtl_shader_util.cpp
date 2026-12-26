@@ -28,7 +28,7 @@
 #include <spirv_msl.hpp>
 
 #include "common/cityhash.h"
-#include "yuzu_common/common_types.h"
+#include <cstdint>
 #include "yuzu_common/fs/path_util.h"
 #include "yuzu_common/logging/log.h"
 #include "common/thread.h"
@@ -58,10 +58,10 @@ spv::ExecutionModel ToExecutionModel(Shader::Stage stage) {
     return spv::ExecutionModelVertex;
 }
 
-MTL::LanguageVersion ToLanguageVersion(u32 msl_version) {
+MTL::LanguageVersion ToLanguageVersion(uint32_t msl_version) {
     // Same major*10000 + minor*100 encoding SPIRV-Cross uses.
-    const u32 major = msl_version / 10000;
-    const u32 minor = (msl_version % 10000) / 100;
+    const uint32_t major = msl_version / 10000;
+    const uint32_t minor = (msl_version % 10000) / 100;
 
     if (major > 3 || (major == 3 && minor >= 1)) {
         return MTL::LanguageVersion3_1;
@@ -121,7 +121,7 @@ void ForcePositionInvariance(spirv_cross::CompilerMSL& compiler) {
         if (type.basetype != spirv_cross::SPIRType::Struct) {
             continue;
         }
-        for (u32 member = 0; member < type.member_types.size(); ++member) {
+        for (uint32_t member = 0; member < type.member_types.size(); ++member) {
             if (compiler.has_member_decoration(type.self, member, spv::DecorationBuiltIn) &&
                 compiler.get_member_decoration(type.self, member, spv::DecorationBuiltIn) ==
                     spv::BuiltInPosition) {
@@ -132,29 +132,29 @@ void ForcePositionInvariance(spirv_cross::CompilerMSL& compiler) {
 }
 
 struct ArgumentBufferSlotCounts {
-    u32 set0{};
-    u32 set1{};
+    uint32_t set0{};
+    uint32_t set1{};
 };
 
 ArgumentBufferSlotCounts CountArgumentBufferSlots(const spirv_cross::CompilerMSL& compiler) {
     const spirv_cross::ShaderResources resources = compiler.get_shader_resources();
-    std::array<u32, 2> highest{0, 0};
+    std::array<uint32_t, 2> highest{0, 0};
     std::array<bool, 2> any{false, false};
     const auto note = [&](const spirv_cross::Resource& resource, bool has_sampler) {
-        const u32 set = compiler.get_decoration(resource.id, spv::DecorationDescriptorSet);
+        const uint32_t set = compiler.get_decoration(resource.id, spv::DecorationDescriptorSet);
         if (set >= 2) {
             return;
         }
         any[set] = true;
         const spirv_cross::SPIRType& type = compiler.get_type(resource.type_id);
-        u32 span = 1;
+        uint32_t span = 1;
         for (size_t i = 0; i < type.array.size(); ++i) {
             if (i < type.array_size_literal.size() && type.array_size_literal[i] &&
                 type.array[i] > 0) {
                 span *= type.array[i];
             }
         }
-        const u32 extra = span > 0 ? span - 1 : 0;
+        const uint32_t extra = span > 0 ? span - 1 : 0;
         highest[set] =
             (std::max)(highest[set], compiler.get_automatic_msl_resource_binding(resource.id) + extra);
         if (has_sampler) {
@@ -185,10 +185,10 @@ ArgumentBufferSlotCounts CountArgumentBufferSlots(const spirv_cross::CompilerMSL
 }
 
 struct MslCacheKey {
-    u64 spirv_hash;
-    u64 spirv_words;
-    u32 msl_version;
-    u32 flags;
+    uint64_t spirv_hash;
+    uint64_t spirv_words;
+    uint32_t msl_version;
+    uint32_t flags;
 
     bool operator==(const MslCacheKey&) const noexcept = default;
 };
@@ -196,8 +196,8 @@ struct MslCacheKey {
 struct MslCacheKeyHash {
     size_t operator()(const MslCacheKey& key) const noexcept {
         return static_cast<size_t>(key.spirv_hash ^ (key.spirv_words * 0x9E3779B97F4A7C15ull) ^
-                                   (static_cast<u64>(key.msl_version) << 32) ^
-                                   (static_cast<u64>(key.flags) * 0xBF58476D1CE4E5B9ull));
+                                   (static_cast<uint64_t>(key.msl_version) << 32) ^
+                                   (static_cast<uint64_t>(key.flags) * 0xBF58476D1CE4E5B9ull));
     }
 };
 
@@ -224,7 +224,7 @@ std::unordered_map<MslCacheKey, std::shared_ptr<PendingMsl>, MslCacheKeyHash>
 
 } // Anonymous namespace
 
-MslShader TranslateSpirvToMsl(const Device& device, std::span<const u32> spirv,
+MslShader TranslateSpirvToMsl(const Device& device, std::span<const uint32_t> spirv,
                               Shader::Stage stage, const Shader::Info& info,
                               [[maybe_unused]] const BindingMap& bindings,
                               bool rasterizes_points, bool d24_frag_depth_equal) {
@@ -234,13 +234,13 @@ MslShader TranslateSpirvToMsl(const Device& device, std::span<const u32> spirv,
 
     const bool apply_d24_depth_equal =
         d24_frag_depth_equal && stage == Shader::Stage::Fragment && info.stores_frag_depth;
-    const u32 flags = (static_cast<u32>(stage) & 0xffu) | (rasterizes_points ? (1u << 8) : 0u) |
+    const uint32_t flags = (static_cast<uint32_t>(stage) & 0xffu) | (rasterizes_points ? (1u << 8) : 0u) |
                       (device.IsMobile() ? (1u << 9) : 0u) |
                       (device.SupportsArgumentBuffersTier2() ? (1u << 10) : 0u) |
                       (apply_d24_depth_equal ? (1u << 11) : 0u);
     const MslCacheKey cache_key{
         Common::CityHash64(reinterpret_cast<const char*>(spirv.data()),
-                           spirv.size() * sizeof(u32)),
+                           spirv.size() * sizeof(uint32_t)),
         spirv.size(),
         device.GetMslVersion(),
         flags,
@@ -362,7 +362,7 @@ MslShader TranslateSpirvToMsl(const Device& device, std::span<const u32> spirv,
         // such as Sonic Racing: CrossWorlds and Final Fantasy Resonance) without general
         // fragment shader overhead.
         if (stage == Shader::Stage::Fragment && !info.stores_frag_depth) {
-            for (u32 id = 0; id < compiler.get_current_id_bound(); ++id) {
+            for (uint32_t id = 0; id < compiler.get_current_id_bound(); ++id) {
                 compiler.unset_decoration(spirv_cross::ID(id), spv::DecorationNoContraction);
             }
         }
@@ -526,7 +526,7 @@ namespace {
 struct StageInMember {
     std::string type;
     std::string name;
-    u32 location{};    ///< The N in [[attribute(N)]]
+    uint32_t location{};    ///< The N in [[attribute(N)]]
 };
 
 std::vector<StageInMember> ParseStageInMembers(const std::string& source) {
@@ -571,7 +571,7 @@ std::vector<StageInMember> ParseStageInMembers(const std::string& source) {
         StageInMember member{};
         member.type = std::string{head.substr(0, space)};
         member.name = std::string{head.substr(space + 1)};
-        member.location = static_cast<u32>(
+        member.location = static_cast<uint32_t>(
             std::strtoul(std::string{line.substr(number, number_end - number)}.c_str(), nullptr, 10));
         if (!member.name.empty()) {
             members.push_back(std::move(member));
@@ -582,7 +582,7 @@ std::vector<StageInMember> ParseStageInMembers(const std::string& source) {
 
 struct FormatLayout {
     const char* scalar{nullptr};
-    u32 components{0};
+    uint32_t components{0};
     bool normalized{false};
     bool is_signed{false};
     /// For formats that are one packed word: an MSL expression taking `w` as that word.
@@ -662,12 +662,12 @@ FormatLayout LayoutOf(MTL::VertexFormat format) {
     }
 }
 
-u32 FetchedBytes(const FormatLayout& layout) {
+uint32_t FetchedBytes(const FormatLayout& layout) {
     if (layout.packed_expression != nullptr) {
         return 4;
     }
     const std::string_view scalar{layout.scalar};
-    const u32 width = (scalar == "uchar" || scalar == "char")     ? 1
+    const uint32_t width = (scalar == "uchar" || scalar == "char")     ? 1
                       : (scalar == "ushort" || scalar == "short" || scalar == "half") ? 2
                                                                                       : 4;
     return width * layout.components;
@@ -778,7 +778,7 @@ bool InjectManualVertexFetch(std::string& source, const FixedPipelineState& stat
             return false;
         }
         const FixedPipelineState::VertexBinding& binding = state.bindings[attribute.buffer_index];
-        const u32 slot = BindingMap::VERTEX_BUFFER_BASE + attribute.buffer_index;
+        const uint32_t slot = BindingMap::VERTEX_BUFFER_BASE + attribute.buffer_index;
         if (!binding.enabled || slot > BindingMap::MAX_VERTEX_BUFFER_SLOT ||
             IsCaptureReservedBufferSlot(slot)) {
             return false;
@@ -808,7 +808,7 @@ bool InjectManualVertexFetch(std::string& source, const FixedPipelineState& stat
                             offset, attribute.buffer_index, member.name, fetch);
     }
 
-    for (u32 buffer = 0; buffer < MAX_VERTEX_BUFFERS; ++buffer) {
+    for (uint32_t buffer = 0; buffer < MAX_VERTEX_BUFFERS; ++buffer) {
         if (wanted[buffer]) {
             parameters += fmt::format("device const uchar* spvStream{} [[buffer({})]], ", buffer,
                                       BindingMap::VERTEX_BUFFER_BASE + buffer);
@@ -891,7 +891,7 @@ bool ProvideCaptureDrawParameters(std::string& source) {
 
 } // Anonymous namespace
 
-MslShader TranslateVertexToCaptureKernel(const Device& device, std::span<const u32> spirv,
+MslShader TranslateVertexToCaptureKernel(const Device& device, std::span<const uint32_t> spirv,
                                          const Shader::Info& info,
                                          [[maybe_unused]] const BindingMap& bindings,
                                          const FixedPipelineState& state) {
@@ -941,7 +941,7 @@ MslShader TranslateVertexToCaptureKernel(const Device& device, std::span<const u
         result.source = compiler.compile();
 
         if (!InjectManualVertexFetch(result.source, state)) {
-            static std::atomic<u32> reported{0};
+            static std::atomic<uint32_t> reported{0};
             if (reported.fetch_add(1, std::memory_order_relaxed) < 8) {
                 LOG_WARNING(Shader_MSL,
                             "Vertex capture declined: the guest's attribute layout cannot be "
@@ -983,10 +983,10 @@ namespace {
 // The pipeline archive doesn't help, it's only consulted at newRenderPipelineState
 // and the library has to exist by then.
 struct LibraryKey {
-    u64 device_id;
-    u32 msl_version;
-    u64 hash;
-    u64 length;
+    uint64_t device_id;
+    uint32_t msl_version;
+    uint64_t hash;
+    uint64_t length;
 
     bool operator==(const LibraryKey&) const noexcept = default;
 };
@@ -995,7 +995,7 @@ struct LibraryKeyHash {
     size_t operator()(const LibraryKey& key) const noexcept {
         return static_cast<size_t>(key.hash ^ (key.length * 0x9E3779B97F4A7C15ull) ^
                                    (key.device_id * 0xBF58476D1CE4E5B9ull) ^
-                                   (static_cast<u64>(key.msl_version) << 32));
+                                   (static_cast<uint64_t>(key.msl_version) << 32));
     }
 };
 
@@ -1023,7 +1023,7 @@ std::unordered_map<const MTL::Library*, bool> library_has_constants;
 
 } // Anonymous namespace
 
-void ClearLibraryCache(u64 device_registry_id) {
+void ClearLibraryCache(uint64_t device_registry_id) {
     {
         std::scoped_lock lock{msl_cache_mutex};
         msl_cache.clear();
@@ -1521,7 +1521,7 @@ Owned<MTL::Function> GetFunction(MTL::Library* library, const std::string& entry
         Adopt(MTL::FunctionConstantValues::alloc()->init());
 
     // Large enough for any scalar or vector a function constant can hold.
-    const std::array<u8, 16> zero{};
+    const std::array<uint8_t, 16> zero{};
 
     NS::Enumerator<NS::String>* keys = declared->keyEnumerator<NS::String>();
     for (NS::String* key = keys->nextObject(); key != nullptr; key = keys->nextObject()) {
@@ -1549,7 +1549,7 @@ Owned<MTL::Function> GetFunction(MTL::Library* library, const std::string& entry
     return specialized;
 }
 
-void SetColorAttachment(MTL4::RenderPipelineDescriptor* descriptor, u32 index,
+void SetColorAttachment(MTL4::RenderPipelineDescriptor* descriptor, uint32_t index,
                         MTL::PixelFormat format) {
     MTL4::RenderPipelineColorAttachmentDescriptor* target =
         MTL4::RenderPipelineColorAttachmentDescriptor::alloc()->init();
@@ -1607,7 +1607,7 @@ MTL4::FunctionDescriptor* MakeFunctionDescriptor(MTL::Library* library,
 
     Owned<MTL::FunctionConstantValues> values =
         Adopt(MTL::FunctionConstantValues::alloc()->init());
-    const std::array<u8, 16> zero{};
+    const std::array<uint8_t, 16> zero{};
 
     NS::Enumerator<NS::String>* keys = declared->keyEnumerator<NS::String>();
     for (NS::String* key = keys->nextObject(); key != nullptr; key = keys->nextObject()) {

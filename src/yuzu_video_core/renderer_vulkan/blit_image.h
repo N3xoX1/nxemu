@@ -33,10 +33,10 @@ struct BlitImagePipelineKey {
     VkRenderPass renderpass;
     VideoCommon::IR::BlitOperation operation;
     VkSampleCountFlagBits samples{VK_SAMPLE_COUNT_1_BIT};
-    u8 color_attachment_count{1};
-    u8 clear_color_mask{0xf};
+    uint8_t color_attachment_count{1};
+    uint8_t clear_color_mask{0xf};
     // 0: float, 1: signed integer, 2: unsigned integer.
-    u8 clear_color_type{};
+    uint8_t clear_color_type{};
     bool masked_clear{};
 };
 
@@ -45,13 +45,13 @@ struct BlitDepthStencilPipelineKey {
 
     VkRenderPass renderpass;
     bool depth_clear;
-    u8 stencil_mask;
-    u32 stencil_compare_mask;
-    u32 stencil_ref;
+    uint8_t stencil_mask;
+    uint32_t stencil_compare_mask;
+    uint32_t stencil_ref;
     VkSampleCountFlagBits samples{VK_SAMPLE_COUNT_1_BIT};
 };
 
-enum class MSAACopyFormatClass : u32 {
+enum class MSAACopyFormatClass : uint32_t {
     Float,
     SignedInteger,
     UnsignedInteger,
@@ -130,30 +130,30 @@ public:
 
     void ConvertS8D24ToABGR8(const Framebuffer* dst_framebuffer, ImageView& src_image_view);
 
-    void ClearColor(const Framebuffer* dst_framebuffer, u8 color_mask,
-                    const std::array<f32, 4>& clear_color, const Region2D& dst_region);
+    void ClearColor(const Framebuffer* dst_framebuffer, uint8_t color_mask,
+                    const std::array<float, 4>& clear_color, const Region2D& dst_region);
 
-    void ClearColor(const Framebuffer* dst_framebuffer, u8 color_mask,
+    void ClearColor(const Framebuffer* dst_framebuffer, uint8_t color_mask,
                     const VkClearColorValue& clear_color, VideoCore::Surface::PixelFormat format,
                     const Region2D& dst_region);
 
-    void ClearDepthStencil(const Framebuffer* dst_framebuffer, bool depth_clear, f32 clear_depth,
-                           u8 stencil_mask, u32 stencil_ref, u32 stencil_compare_mask,
+    void ClearDepthStencil(const Framebuffer* dst_framebuffer, bool depth_clear, float clear_depth,
+                           uint8_t stencil_mask, uint32_t stencil_ref, uint32_t stencil_compare_mask,
                            const Region2D& dst_region);
 
     void CopyToMSAA(RenderPassCache& render_pass_cache, VkImage dst_image,
-                    VideoCore::Surface::PixelFormat format, VkImage src_image, u32 num_samples,
+                    VideoCore::Surface::PixelFormat format, VkImage src_image, uint32_t num_samples,
                     std::span<const VideoCommon::ImageCopy> copies);
 
     void CopyToMSAADepth(RenderPassCache& render_pass_cache, VkImage dst_image,
-                         VideoCore::Surface::PixelFormat format, VkImage src_image, u32 num_samples,
+                         VideoCore::Surface::PixelFormat format, VkImage src_image, uint32_t num_samples,
                          std::span<const VideoCommon::ImageCopy> copies, bool copy_stencil);
 
     void CopyPackedDepthStencilToMSAA(RenderPassCache& render_pass_cache, VkImage dst_image,
                                       VideoCore::Surface::PixelFormat format, VkImage src_image,
-                                      VkFormat src_format, u32 num_samples,
+                                      VkFormat src_format, uint32_t num_samples,
                                       std::span<const VideoCommon::ImageCopy> copies,
-                                      s32 packed_format, bool copy_stencil);
+                                      int32_t packed_format, bool copy_stencil);
 
 private:
     struct MSAACopyAspectInfo {
@@ -175,10 +175,10 @@ private:
 
     void CopyToMSAAImpl(VkRenderPass renderpass, VkPipeline pipeline, VkPipelineLayout layout,
                         VkImage dst_image, VkFormat dst_format, VkImage src_image,
-                        VkFormat src_format, s32 scale_x, s32 scale_y,
+                        VkFormat src_format, int32_t scale_x, int32_t scale_y,
                         std::span<const VideoCommon::ImageCopy> copies,
                         const MSAACopyAspectInfo& aspect_info, bool copy_stencil,
-                        s32 packed_format = 0);
+                        int32_t packed_format = 0);
 
     void Convert(VkPipeline pipeline, const Framebuffer* dst_framebuffer,
                  const ImageView& src_image_view);
@@ -293,9 +293,9 @@ private:
     std::vector<BlitMSAAPipelineKey> blit_msaa_depth_stencil_keys;
     std::vector<vk::Pipeline> blit_msaa_depth_stencil_pipelines;
     size_t blit_msaa_depth_stencil_last{};
-    std::vector<std::pair<u64, vk::RenderPass>> native_resolve_passes;
+    std::vector<std::pair<uint64_t, vk::RenderPass>> native_resolve_passes;
     struct MSAACopyResources {
-        u64 tick;
+        uint64_t tick;
         vk::ImageView src_view;
         vk::ImageView dst_view;
         vk::Framebuffer framebuffer;

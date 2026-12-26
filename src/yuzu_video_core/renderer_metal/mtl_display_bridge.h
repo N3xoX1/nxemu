@@ -10,7 +10,7 @@
 #include <thread>
 
 #include "frontend/emu_window.h"
-#include "yuzu_common/common_types.h"
+#include <cstdint>
 #include "yuzu_video_core/metal_common/metal_wrapper.h"
 #include "yuzu_video_core/renderer_vulkan/vk_present_manager.h"
 #include "yuzu_video_core/vulkan_common/vulkan_wrapper.h"
@@ -49,13 +49,13 @@ public:
 
     /// Returns a frame to draw into, `width` by `height`, once the display and
     /// Metal queue no longer read it.
-    Vulkan::Frame* AcquireFrame(u32 width, u32 height);
+    Vulkan::Frame* AcquireFrame(uint32_t width, uint32_t height);
 
     /// The Metal texture of a frame from AcquireFrame.
     [[nodiscard]] MTL::Texture* Texture(const Vulkan::Frame* frame) const;
 
     /// Shows `frame` once the Metal queue has signalled `tick`.
-    void Present(Vulkan::Frame* frame, u64 tick,
+    void Present(Vulkan::Frame* frame, uint64_t tick,
                  const Core::Frontend::EmuWindow::WindowSystemInfo& window);
 
     /// Stops presentation and gives back the frame the display may keep.
@@ -70,19 +70,19 @@ private:
         /// linear values and expects the target to encode them as sRGB.
         Owned<MTL::Texture> srgb_view;
         /// Last Metal submission tick that wrote to this slot's texture.
-        u64 metal_tick{};
+        uint64_t metal_tick{};
     };
 
     struct PendingPresent {
         Vulkan::Frame* frame{};
-        u64 tick{};
+        uint64_t tick{};
         Core::Frontend::EmuWindow::WindowSystemInfo window{};
     };
 
-    void Recreate(Slot& slot, u32 width, u32 height);
+    void Recreate(Slot& slot, uint32_t width, uint32_t height);
     void PresentThread(std::stop_token token);
     void StopPresentThread();
-    Vulkan::Frame* SubmitAndPresent(Vulkan::Frame* frame, u64 tick,
+    Vulkan::Frame* SubmitAndPresent(Vulkan::Frame* frame, uint64_t tick,
                                     const Core::Frontend::EmuWindow::WindowSystemInfo& window);
     [[nodiscard]] bool CanSupersedeQueuedPresent() const;
     [[nodiscard]] Slot& SlotOf(const Vulkan::Frame* frame);

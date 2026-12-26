@@ -12,7 +12,8 @@
 
 #include <boost/container/small_vector.hpp>
 
-#include "yuzu_common/common_types.h"
+#include <array>
+#include <cstdint>
 #include "yuzu_video_core/renderer_vulkan/native_pipeline_build_queue.h"
 #include "yuzu_shader_recompiler/shader_info.h"
 #include "yuzu_video_core/renderer_vulkan/descriptor_lookup.h"
@@ -56,7 +57,7 @@ struct ComputeDispatchAccesses {
         dynamic_image_reads = false;
     }
 
-    void PushBuffer(VkBuffer buf, u64 off, u64 sz, u64 dev_addr, u64 dev_size,
+    void PushBuffer(VkBuffer buf, uint64_t off, uint64_t sz, uint64_t dev_addr, uint64_t dev_size,
                     bool is_write) noexcept {
         if (num_buffers >= MaxBuffers) {
             untracked = true;
@@ -65,7 +66,7 @@ struct ComputeDispatchAccesses {
         buffers[num_buffers++] = BufferSpan{buf, off, sz, dev_addr, dev_size, is_write};
     }
 
-    void PushImage(VkImage img, u32 img_id, bool is_write) noexcept {
+    void PushImage(VkImage img, uint32_t img_id, bool is_write) noexcept {
         has_image_writes |= is_write;
         if (num_images >= MaxImages) {
             untracked = true;
@@ -158,9 +159,9 @@ private:
     bool has_runtime_image_candidates{};
     bool needs_exact_image_writes{};
 
-    u32 num_textures{};
-    u32 num_combined_samplers{};
-    u32 num_image_elements{};
+    uint32_t num_textures{};
+    uint32_t num_combined_samplers{};
+    uint32_t num_image_elements{};
     size_t num_descriptor_entries{};
 
     std::unique_ptr<DrawDescriptorCache<VideoCommon::SamplerId>> sampler_lookup;
@@ -179,18 +180,18 @@ private:
     DescriptorAllocator texture_table_allocator;
     std::vector<VkDescriptorSetLayoutBinding> texture_table_bindings;
     std::shared_ptr<const std::vector<VkDescriptorImageInfo>> texture_table_data;
-    u64 texture_table_version{};
+    uint64_t texture_table_version{};
     /// Entries of the direct texture descriptors, and the largest one
-    u32 num_direct_textures{};
-    u32 max_direct_textures{};
+    uint32_t num_direct_textures{};
+    uint32_t max_direct_textures{};
     /// Version of the texture cache table the set 1 data was built from
-    u64 runtime_table_version{};
+    uint64_t runtime_table_version{};
     /// Rescaling flag of each direct texture descriptor
-    std::vector<u8> runtime_table_scales;
+    std::vector<uint8_t> runtime_table_scales;
     // Only used by the worker thread
     VkDescriptorSet texture_table_set{};
     size_t texture_table_set_index{};
-    u64 texture_table_set_version{};
+    uint64_t texture_table_set_version{};
 
     std::condition_variable build_condvar;
     std::mutex build_mutex;

@@ -8,8 +8,8 @@ namespace FSR {
 namespace {
 // Reimplementations of the constant generating functions in ffx_fsr1.h
 // GCC generated a lot of warnings when using the official header.
-u32 AU1_AH1_AF1(f32 f) {
-    static constexpr u32 base[512]{
+uint32_t AU1_AH1_AF1(float f) {
+    static constexpr uint32_t base[512]{
         0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000,
         0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000,
         0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000,
@@ -58,7 +58,7 @@ u32 AU1_AH1_AF1(f32 f) {
         0xfbff, 0xfbff, 0xfbff, 0xfbff, 0xfbff, 0xfbff, 0xfbff, 0xfbff, 0xfbff, 0xfbff, 0xfbff,
         0xfbff, 0xfbff, 0xfbff, 0xfbff, 0xfbff, 0xfbff,
     };
-    static constexpr s8 shift[512]{
+    static constexpr int8_t shift[512]{
         0x18, 0x18, 0x18, 0x18, 0x18, 0x18, 0x18, 0x18, 0x18, 0x18, 0x18, 0x18, 0x18, 0x18, 0x18,
         0x18, 0x18, 0x18, 0x18, 0x18, 0x18, 0x18, 0x18, 0x18, 0x18, 0x18, 0x18, 0x18, 0x18, 0x18,
         0x18, 0x18, 0x18, 0x18, 0x18, 0x18, 0x18, 0x18, 0x18, 0x18, 0x18, 0x18, 0x18, 0x18, 0x18,
@@ -95,52 +95,52 @@ u32 AU1_AH1_AF1(f32 f) {
         0x18, 0x18, 0x18, 0x18, 0x18, 0x18, 0x18, 0x18, 0x18, 0x18, 0x18, 0x18, 0x18, 0x18, 0x18,
         0x18, 0x18,
     };
-    const u32 u = Common::BitCast<u32>(f);
-    const u32 i = u >> 23;
+    const uint32_t u = Common::BitCast<uint32_t>(f);
+    const uint32_t i = u >> 23;
     return base[i] + ((u & 0x7fffff) >> shift[i]);
 }
 
-u32 AU1_AH2_AF2(f32 a[2]) {
+uint32_t AU1_AH2_AF2(float a[2]) {
     return AU1_AH1_AF1(a[0]) + (AU1_AH1_AF1(a[1]) << 16);
 }
 
-void FsrEasuCon(u32 con0[4], u32 con1[4], u32 con2[4], u32 con3[4], f32 inputViewportInPixelsX,
-                f32 inputViewportInPixelsY, f32 inputSizeInPixelsX, f32 inputSizeInPixelsY,
-                f32 outputSizeInPixelsX, f32 outputSizeInPixelsY) {
-    con0[0] = Common::BitCast<u32>(inputViewportInPixelsX / outputSizeInPixelsX);
-    con0[1] = Common::BitCast<u32>(inputViewportInPixelsY / outputSizeInPixelsY);
-    con0[2] = Common::BitCast<u32>(0.5f * inputViewportInPixelsX / outputSizeInPixelsX - 0.5f);
-    con0[3] = Common::BitCast<u32>(0.5f * inputViewportInPixelsY / outputSizeInPixelsY - 0.5f);
-    con1[0] = Common::BitCast<u32>(1.0f / inputSizeInPixelsX);
-    con1[1] = Common::BitCast<u32>(1.0f / inputSizeInPixelsY);
-    con1[2] = Common::BitCast<u32>(1.0f / inputSizeInPixelsX);
-    con1[3] = Common::BitCast<u32>(-1.0f / inputSizeInPixelsY);
-    con2[0] = Common::BitCast<u32>(-1.0f / inputSizeInPixelsX);
-    con2[1] = Common::BitCast<u32>(2.0f / inputSizeInPixelsY);
-    con2[2] = Common::BitCast<u32>(1.0f / inputSizeInPixelsX);
-    con2[3] = Common::BitCast<u32>(2.0f / inputSizeInPixelsY);
-    con3[0] = Common::BitCast<u32>(0.0f / inputSizeInPixelsX);
-    con3[1] = Common::BitCast<u32>(4.0f / inputSizeInPixelsY);
+void FsrEasuCon(uint32_t con0[4], uint32_t con1[4], uint32_t con2[4], uint32_t con3[4], float inputViewportInPixelsX,
+                float inputViewportInPixelsY, float inputSizeInPixelsX, float inputSizeInPixelsY,
+                float outputSizeInPixelsX, float outputSizeInPixelsY) {
+    con0[0] = Common::BitCast<uint32_t>(inputViewportInPixelsX / outputSizeInPixelsX);
+    con0[1] = Common::BitCast<uint32_t>(inputViewportInPixelsY / outputSizeInPixelsY);
+    con0[2] = Common::BitCast<uint32_t>(0.5f * inputViewportInPixelsX / outputSizeInPixelsX - 0.5f);
+    con0[3] = Common::BitCast<uint32_t>(0.5f * inputViewportInPixelsY / outputSizeInPixelsY - 0.5f);
+    con1[0] = Common::BitCast<uint32_t>(1.0f / inputSizeInPixelsX);
+    con1[1] = Common::BitCast<uint32_t>(1.0f / inputSizeInPixelsY);
+    con1[2] = Common::BitCast<uint32_t>(1.0f / inputSizeInPixelsX);
+    con1[3] = Common::BitCast<uint32_t>(-1.0f / inputSizeInPixelsY);
+    con2[0] = Common::BitCast<uint32_t>(-1.0f / inputSizeInPixelsX);
+    con2[1] = Common::BitCast<uint32_t>(2.0f / inputSizeInPixelsY);
+    con2[2] = Common::BitCast<uint32_t>(1.0f / inputSizeInPixelsX);
+    con2[3] = Common::BitCast<uint32_t>(2.0f / inputSizeInPixelsY);
+    con3[0] = Common::BitCast<uint32_t>(0.0f / inputSizeInPixelsX);
+    con3[1] = Common::BitCast<uint32_t>(4.0f / inputSizeInPixelsY);
     con3[2] = con3[3] = 0;
 }
 } // Anonymous namespace
 
-void FsrEasuConOffset(u32 con0[4], u32 con1[4], u32 con2[4], u32 con3[4],
-                      f32 inputViewportInPixelsX, f32 inputViewportInPixelsY,
-                      f32 inputSizeInPixelsX, f32 inputSizeInPixelsY, f32 outputSizeInPixelsX,
-                      f32 outputSizeInPixelsY, f32 inputOffsetInPixelsX, f32 inputOffsetInPixelsY) {
+void FsrEasuConOffset(uint32_t con0[4], uint32_t con1[4], uint32_t con2[4], uint32_t con3[4],
+                      float inputViewportInPixelsX, float inputViewportInPixelsY,
+                      float inputSizeInPixelsX, float inputSizeInPixelsY, float outputSizeInPixelsX,
+                      float outputSizeInPixelsY, float inputOffsetInPixelsX, float inputOffsetInPixelsY) {
     FsrEasuCon(con0, con1, con2, con3, inputViewportInPixelsX, inputViewportInPixelsY,
                inputSizeInPixelsX, inputSizeInPixelsY, outputSizeInPixelsX, outputSizeInPixelsY);
-    con0[2] = Common::BitCast<u32>(0.5f * inputViewportInPixelsX / outputSizeInPixelsX - 0.5f +
+    con0[2] = Common::BitCast<uint32_t>(0.5f * inputViewportInPixelsX / outputSizeInPixelsX - 0.5f +
                                    inputOffsetInPixelsX);
-    con0[3] = Common::BitCast<u32>(0.5f * inputViewportInPixelsY / outputSizeInPixelsY - 0.5f +
+    con0[3] = Common::BitCast<uint32_t>(0.5f * inputViewportInPixelsY / outputSizeInPixelsY - 0.5f +
                                    inputOffsetInPixelsY);
 }
 
-void FsrRcasCon(u32* con, f32 sharpness) {
+void FsrRcasCon(uint32_t* con, float sharpness) {
     sharpness = std::exp2f(-sharpness);
-    f32 hSharp[2]{sharpness, sharpness};
-    con[0] = Common::BitCast<u32>(sharpness);
+    float hSharp[2]{sharpness, sharpness};
+    con[0] = Common::BitCast<uint32_t>(sharpness);
     con[1] = AU1_AH2_AF2(hSharp);
     con[2] = 0;
     con[3] = 0;

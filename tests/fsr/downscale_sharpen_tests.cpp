@@ -151,7 +151,7 @@ try
             {
                 const std::array<float, 4> values{std::abs(c.r - c.l) * c.iw / c.ow, std::abs(c.b - c.t) * c.ih / c.oh, 1.f / c.iw, 1.f / c.ih};
                 for (size_t i = 0; i < 4; ++i)
-                    resize.filter_constants[i] = std::bit_cast<u32>(values[i]);
+                    resize.filter_constants[i] = std::bit_cast<uint32_t>(values[i]);
                 resize.filter_constants[4] = VideoCore::AreaSamplingGrid(c.iw, c.ih, c.l, c.t, c.r, c.b, c.ow, c.oh);
             }
             if (!native || !aligned) vk.Draw(intermediate, source, pass, area && !native ? area_pipeline : linear_pipeline, &resize, sizeof(resize), 4);
@@ -165,7 +165,7 @@ try
                 if (use_rcas)
                     FSR::FsrRcasCon(sharp.filter_constants.data(), .5f);
                 else
-                    sharp.filter_constants[0] = std::bit_cast<u32>(.6f);
+                    sharp.filter_constants[0] = std::bit_cast<uint32_t>(.6f);
                 const bool direct_source = native ? (!use_rcas || aligned) : (!area && !use_rcas);
                 auto direct = direct_source
                                   ? constants(c.ow, c.oh, c.l, c.t, c.r, c.b)

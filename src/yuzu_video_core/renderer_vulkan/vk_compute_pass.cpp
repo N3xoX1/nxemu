@@ -11,7 +11,7 @@
 
 #include "common/alignment.h"
 #include "common/asserts.h"
-#include "yuzu_common/common_types.h"
+#include <cstdint>
 #include "common/div_ceil.h"
 #include "common/vector_math.h"
 #include "yuzu_video_core/host_shaders/astc_decoder_comp_spv.h"
@@ -44,15 +44,15 @@ namespace Vulkan {
 
 namespace {
 
-constexpr u32 ASTC_BINDING_INPUT_BUFFER = 0;
-constexpr u32 ASTC_BINDING_OUTPUT_IMAGE = 1;
+constexpr uint32_t ASTC_BINDING_INPUT_BUFFER = 0;
+constexpr uint32_t ASTC_BINDING_OUTPUT_IMAGE = 1;
 constexpr size_t ASTC_NUM_BINDINGS = 2;
 
 template <size_t size>
 inline constexpr VkPushConstantRange COMPUTE_PUSH_CONSTANT_RANGE{
     .stageFlags = VK_SHADER_STAGE_COMPUTE_BIT,
     .offset = 0,
-    .size = static_cast<u32>(size),
+    .size = static_cast<uint32_t>(size),
 };
 
 constexpr std::array<VkDescriptorSetLayoutBinding, 2> INPUT_OUTPUT_DESCRIPTOR_SET_BINDINGS{{
@@ -235,20 +235,20 @@ constexpr std::array<VkDescriptorUpdateTemplateEntry, ASTC_NUM_BINDINGS>
     }};
 
 struct AstcPushConstants {
-    std::array<u32, 2> blocks_dims;
-    u32 layer_stride;
-    u32 block_size;
-    u32 x_shift;
-    u32 block_height;
-    u32 block_height_mask;
-    u32 is_srgb;
+    std::array<uint32_t, 2> blocks_dims;
+    uint32_t layer_stride;
+    uint32_t block_size;
+    uint32_t x_shift;
+    uint32_t block_height;
+    uint32_t block_height_mask;
+    uint32_t is_srgb;
 };
 
 struct QueriesPrefixScanPushConstants {
-    u32 min_accumulation_base;
-    u32 max_accumulation_base;
-    u32 accumulation_limit;
-    u32 buffer_offset;
+    uint32_t min_accumulation_base;
+    uint32_t max_accumulation_base;
+    uint32_t accumulation_limit;
+    uint32_t buffer_offset;
 };
 } // Anonymous namespace
 
@@ -256,8 +256,8 @@ ComputePass::ComputePass(const Device& device_, DescriptorPool& descriptor_pool,
                          vk::Span<VkDescriptorSetLayoutBinding> bindings,
                          vk::Span<VkDescriptorUpdateTemplateEntry> templates,
                          const DescriptorBankInfo& bank_info,
-                         vk::Span<VkPushConstantRange> push_constants, std::span<const u32> code,
-                         std::optional<u32> optional_subgroup_size)
+                         vk::Span<VkPushConstantRange> push_constants, std::span<const uint32_t> code,
+                         std::optional<uint32_t> optional_subgroup_size)
     : device{device_} {
     descriptor_set_layout = device.GetLogical().CreateDescriptorSetLayout({
         .sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO,
@@ -297,7 +297,7 @@ ComputePass::ComputePass(const Device& device_, DescriptorPool& descriptor_pool,
         .sType = VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO,
         .pNext = nullptr,
         .flags = 0,
-        .codeSize = static_cast<u32>(code.size_bytes()),
+        .codeSize = static_cast<uint32_t>(code.size_bytes()),
         .pCode = code.data(),
     });
     device.SaveShader(code);
@@ -332,23 +332,23 @@ IndirectCountPass::IndirectCountPass(const Device& device_, Scheduler& scheduler
                                        DescriptorPool& pool)
     : ComputePass(device_, pool, QUERIES_SCAN_DESCRIPTOR_SET_BINDINGS,
                   QUERIES_SCAN_DESCRIPTOR_UPDATE_TEMPLATE, QUERIES_SCAN_BANK_INFO,
-                  COMPUTE_PUSH_CONSTANT_RANGE<4 * sizeof(u32)>, VULKAN_INDIRECT_COUNT_COMP_SPV),
+                  COMPUTE_PUSH_CONSTANT_RANGE<4 * sizeof(uint32_t)>, VULKAN_INDIRECT_COUNT_COMP_SPV),
       scheduler{scheduler_} {}
 
-void IndirectCountPass::Convert(VkBuffer source, u64 source_offset, VkBuffer count,
-                                u64 count_offset, VkBuffer destination, u64 destination_offset,
-                                u32 max_draws, u32 stride) {
-    const u64 alignment = device.GetStorageBufferAlignment();
-    const u64 source_base = source_offset - source_offset % alignment;
-    const u64 count_base = count_offset - count_offset % alignment;
+void IndirectCountPass::Convert(VkBuffer source, uint64_t source_offset, VkBuffer count,
+                                uint64_t count_offset, VkBuffer destination, uint64_t destination_offset,
+                                uint32_t max_draws, uint32_t stride) {
+    const uint64_t alignment = device.GetStorageBufferAlignment();
+    const uint64_t source_base = source_offset - source_offset % alignment;
+    const uint64_t count_base = count_offset - count_offset % alignment;
     const std::array<VkDescriptorBufferInfo, 3> descriptors{{
-        {source, source_base, source_offset - source_base + u64{stride} * (max_draws - 1) + 20},
-        {count, count_base, count_offset - count_base + sizeof(u32)},
-        {destination, destination_offset, u64{max_draws} * 20},
+        {source, source_base, source_offset - source_base + uint64_t{stride} * (max_draws - 1) + 20},
+        {count, count_base, count_offset - count_base + sizeof(uint32_t)},
+        {destination, destination_offset, uint64_t{max_draws} * 20},
     }};
-    const std::array<u32, 4> parameters{
-        static_cast<u32>((source_offset - source_base) / 4),
-        static_cast<u32>((count_offset - count_base) / 4), max_draws, stride / 4};
+    const std::array<uint32_t, 4> parameters{
+        static_cast<uint32_t>((source_offset - source_base) / 4),
+        static_cast<uint32_t>((count_offset - count_base) / 4), max_draws, stride / 4};
     scheduler.RecordWithUploadBuffer([this, descriptors, parameters](vk::CommandBuffer,
                                                                     vk::CommandBuffer upload) {
         // Include previous submissions, even when guest barriers are recorded
@@ -380,12 +380,12 @@ void IndirectCountPass::Convert(VkBuffer source, u64 source_offset, VkBuffer cou
 
 VtgIndirectPass::VtgIndirectPass(const Device& device_, DescriptorPool& pool)
     : ComputePass(device_, pool, READBACK_DELTA_BINDINGS, READBACK_DELTA_TEMPLATES,
-                  READBACK_DELTA_BANK, COMPUTE_PUSH_CONSTANT_RANGE<5 * sizeof(u32)>,
+                  READBACK_DELTA_BANK, COMPUTE_PUSH_CONSTANT_RANGE<5 * sizeof(uint32_t)>,
                   VULKAN_VTG_INDIRECT_COMP_SPV) {}
 
 void VtgIndirectPass::Record(vk::CommandBuffer cmdbuf,
                              const std::array<VkDescriptorBufferInfo, 4>& buffers,
-                             const std::array<u32, 5>& parameters) {
+                             const std::array<uint32_t, 5>& parameters) {
     const VkDescriptorSet set = descriptor_allocator.Commit();
     device.GetLogical().UpdateDescriptorSet(set, *descriptor_template, buffers.data());
     cmdbuf.BindPipeline(VK_PIPELINE_BIND_POINT_COMPUTE, *pipeline);
@@ -398,25 +398,25 @@ void VtgIndirectPass::Record(vk::CommandBuffer cmdbuf,
 ReadbackDeltaPass::ReadbackDeltaPass(const Device& device_, Scheduler& scheduler_,
                                    DescriptorPool& pool, ComputePassDescriptorQueue& queue_)
     : ComputePass(device_, pool, READBACK_DELTA_BINDINGS, READBACK_DELTA_TEMPLATES,
-                  READBACK_DELTA_BANK, COMPUTE_PUSH_CONSTANT_RANGE<8 * sizeof(u32)>,
+                  READBACK_DELTA_BANK, COMPUTE_PUSH_CONSTANT_RANGE<8 * sizeof(uint32_t)>,
                   VULKAN_READBACK_DELTA_COMP_SPV), scheduler{scheduler_}, queue{queue_} {}
 
 void ReadbackDeltaPass::Copy(VkBuffer source, VkBuffer reference, VkBuffer destination,
-                            VkBuffer flags, u64 source_offset, u64 destination_offset,
-                            u64 size, u64 flag_offset, u64 flags_size,
-                            const std::array<u32, 4>& valid_mask) {
-    const u64 alignment = device.GetStorageBufferAlignment();
-    const u64 src_aligned = Common::AlignDown(source_offset, alignment);
-    const u64 dst_aligned = Common::AlignDown(destination_offset, alignment);
+                            VkBuffer flags, uint64_t source_offset, uint64_t destination_offset,
+                            uint64_t size, uint64_t flag_offset, uint64_t flags_size,
+                            const std::array<uint32_t, 4>& valid_mask) {
+    const uint64_t alignment = device.GetStorageBufferAlignment();
+    const uint64_t src_aligned = Common::AlignDown(source_offset, alignment);
+    const uint64_t dst_aligned = Common::AlignDown(destination_offset, alignment);
     queue.Acquire(4);
     queue.AddBuffer(source, src_aligned, size + source_offset - src_aligned);
     queue.AddBuffer(reference, src_aligned, size + source_offset - src_aligned);
     queue.AddBuffer(destination, dst_aligned, size + destination_offset - dst_aligned);
     queue.AddBuffer(flags, 0, flags_size);
     const void* descriptors = queue.UpdateData();
-    const std::array<u32, 8> parameters{
-        static_cast<u32>(size / 4), static_cast<u32>((source_offset - src_aligned) / 4),
-        static_cast<u32>((destination_offset - dst_aligned) / 4), static_cast<u32>(flag_offset / 4),
+    const std::array<uint32_t, 8> parameters{
+        static_cast<uint32_t>(size / 4), static_cast<uint32_t>((source_offset - src_aligned) / 4),
+        static_cast<uint32_t>((destination_offset - dst_aligned) / 4), static_cast<uint32_t>(flag_offset / 4),
         valid_mask[0], valid_mask[1], valid_mask[2], valid_mask[3],
     };
     scheduler.RequestOutsideRenderPassOperationContext();
@@ -446,30 +446,30 @@ void ReadbackDeltaPass::Copy(VkBuffer source, VkBuffer reference, VkBuffer desti
 TrackedReadbackPass::TrackedReadbackPass(const Device& device_, Scheduler& scheduler_,
                                          DescriptorPool& pool, ComputePassDescriptorQueue& queue_)
     : ComputePass(device_, pool, READBACK_DELTA_BINDINGS, READBACK_DELTA_TEMPLATES,
-                  READBACK_DELTA_BANK, COMPUTE_PUSH_CONSTANT_RANGE<7 * sizeof(u32)>,
+                  READBACK_DELTA_BANK, COMPUTE_PUSH_CONSTANT_RANGE<7 * sizeof(uint32_t)>,
                   VULKAN_TRACKED_READBACK_COMP_SPV), scheduler{scheduler_}, queue{queue_} {}
 
 void TrackedReadbackPass::Copy(VkBuffer source, VkBuffer destination, VkBuffer flags,
-                               VkBuffer bitmap, u64 source_offset, u64 destination_offset,
-                               u64 size, u64 flag_offset, u64 flags_size, u64 bitmap_size,
-                               u64 device_addr) {
-    static constexpr u64 PAGE_SIZE = 4096;
-    static constexpr u32 MAX_GROUPS = 65535;
-    const u64 alignment = device.GetStorageBufferAlignment();
-    const u64 src_aligned = Common::AlignDown(source_offset, alignment);
-    const u64 dst_aligned = Common::AlignDown(destination_offset, alignment);
+                               VkBuffer bitmap, uint64_t source_offset, uint64_t destination_offset,
+                               uint64_t size, uint64_t flag_offset, uint64_t flags_size, uint64_t bitmap_size,
+                               uint64_t device_addr) {
+    static constexpr uint64_t PAGE_SIZE = 4096;
+    static constexpr uint32_t MAX_GROUPS = 65535;
+    const uint64_t alignment = device.GetStorageBufferAlignment();
+    const uint64_t src_aligned = Common::AlignDown(source_offset, alignment);
+    const uint64_t dst_aligned = Common::AlignDown(destination_offset, alignment);
     queue.Acquire(4);
     queue.AddBuffer(source, src_aligned, size + source_offset - src_aligned);
     queue.AddBuffer(destination, dst_aligned, size + destination_offset - dst_aligned);
     queue.AddBuffer(flags, 0, flags_size);
     queue.AddBuffer(bitmap, 0, bitmap_size);
     const void* descriptors = queue.UpdateData();
-    const u64 head = device_addr % PAGE_SIZE;
-    const u32 pages = static_cast<u32>(Common::DivCeil(head + size, PAGE_SIZE));
-    const std::array<u32, 7> parameters{
-        static_cast<u32>(size / 4), static_cast<u32>((source_offset - src_aligned) / 4),
-        static_cast<u32>((destination_offset - dst_aligned) / 4), static_cast<u32>(flag_offset / 4),
-        static_cast<u32>(device_addr / PAGE_SIZE), static_cast<u32>(head / 4), 0,
+    const uint64_t head = device_addr % PAGE_SIZE;
+    const uint32_t pages = static_cast<uint32_t>(Common::DivCeil(head + size, PAGE_SIZE));
+    const std::array<uint32_t, 7> parameters{
+        static_cast<uint32_t>(size / 4), static_cast<uint32_t>((source_offset - src_aligned) / 4),
+        static_cast<uint32_t>((destination_offset - dst_aligned) / 4), static_cast<uint32_t>(flag_offset / 4),
+        static_cast<uint32_t>(device_addr / PAGE_SIZE), static_cast<uint32_t>(head / 4), 0,
     };
     scheduler.RequestOutsideRenderPassOperationContext();
     // The caller records the barriers around all the tracked readbacks of a commit. Their copies,
@@ -479,8 +479,8 @@ void TrackedReadbackPass::Copy(VkBuffer source, VkBuffer destination, VkBuffer f
         device.GetLogical().UpdateDescriptorSet(set, *descriptor_template, descriptors);
         cb.BindPipeline(VK_PIPELINE_BIND_POINT_COMPUTE, *pipeline);
         cb.BindDescriptorSets(VK_PIPELINE_BIND_POINT_COMPUTE, *layout, 0, set, {});
-        for (u32 base = 0; base < pages; base += MAX_GROUPS) {
-            std::array<u32, 7> chunk = parameters;
+        for (uint32_t base = 0; base < pages; base += MAX_GROUPS) {
+            std::array<uint32_t, 7> chunk = parameters;
             chunk[6] = base;
             cb.PushConstants(*layout, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(chunk), &chunk);
             cb.Dispatch(std::min(pages - base, MAX_GROUPS), 1, 1);
@@ -493,7 +493,7 @@ DepthStencilPackPass::DepthStencilPackPass(
     ComputePassDescriptorQueue& compute_pass_descriptor_queue_)
     : ComputePass(device_, descriptor_pool_, INPUT_OUTPUT_DESCRIPTOR_SET_BINDINGS,
                   INPUT_OUTPUT_DESCRIPTOR_UPDATE_TEMPLATE, INPUT_OUTPUT_BANK_INFO,
-                  COMPUTE_PUSH_CONSTANT_RANGE<sizeof(u32) * 3>,
+                  COMPUTE_PUSH_CONSTANT_RANGE<sizeof(uint32_t) * 3>,
                   VULKAN_DEPTH_STENCIL_PACK_COMP_SPV),
       scheduler{scheduler_}, compute_pass_descriptor_queue{compute_pass_descriptor_queue_} {}
 
@@ -516,9 +516,9 @@ void DepthStencilPackPass::Pack(VkBuffer buffer, VkDeviceSize depth_offset,
         compute_pass_descriptor_queue.AddBuffer(buffer, stencil_offset + base,
                                                 Common::AlignUp(count, VkDeviceSize{4}));
         const void* const descriptor_data{compute_pass_descriptor_queue.UpdateData()};
-        const std::array<u32, 3> constants{static_cast<u32>(count), float_depth ? 1U : 0U,
+        const std::array<uint32_t, 3> constants{static_cast<uint32_t>(count), float_depth ? 1U : 0U,
                                            stencil_low ? 1U : 0U};
-        const u32 groups = static_cast<u32>(Common::DivCeil(count, TEXELS_PER_GROUP));
+        const uint32_t groups = static_cast<uint32_t>(Common::DivCeil(count, TEXELS_PER_GROUP));
         scheduler.RequestOutsideRenderPassOperationContext();
         scheduler.Record([this, descriptor_data, constants, groups](vk::CommandBuffer cmdbuf) {
             static constexpr VkMemoryBarrier COPY_TO_SHADER{
@@ -558,9 +558,9 @@ Uint8Pass::Uint8Pass(const Device& device_, Scheduler& scheduler_, DescriptorPoo
 
 Uint8Pass::~Uint8Pass() = default;
 
-std::pair<VkBuffer, VkDeviceSize> Uint8Pass::Assemble(u32 num_vertices, VkBuffer src_buffer,
-                                                      u32 src_offset) {
-    const u32 staging_size = static_cast<u32>(num_vertices * sizeof(u16));
+std::pair<VkBuffer, VkDeviceSize> Uint8Pass::Assemble(uint32_t num_vertices, VkBuffer src_buffer,
+                                                      uint32_t src_offset) {
+    const uint32_t staging_size = static_cast<uint32_t>(num_vertices * sizeof(uint16_t));
     const StagingBufferRef staging = staging_buffer_pool.Request(staging_size, MemoryUsage::DeviceLocal);
 
     compute_pass_descriptor_queue.Acquire(2);
@@ -570,7 +570,7 @@ std::pair<VkBuffer, VkDeviceSize> Uint8Pass::Assemble(u32 num_vertices, VkBuffer
 
     scheduler.RequestOutsideRenderPassOperationContext();
     scheduler.Record([this, descriptor_data, num_vertices](vk::CommandBuffer cmdbuf) {
-        static constexpr u32 DISPATCH_SIZE = 1024;
+        static constexpr uint32_t DISPATCH_SIZE = 1024;
         static constexpr VkMemoryBarrier WRITE_BARRIER{
             .sType = VK_STRUCTURE_TYPE_MEMORY_BARRIER,
             .pNext = nullptr,
@@ -594,16 +594,16 @@ QuadIndexedPass::QuadIndexedPass(const Device& device_, Scheduler& scheduler_,
                                  ComputePassDescriptorQueue& compute_pass_descriptor_queue_)
     : ComputePass(device_, descriptor_pool_, INPUT_OUTPUT_DESCRIPTOR_SET_BINDINGS,
                   INPUT_OUTPUT_DESCRIPTOR_UPDATE_TEMPLATE, INPUT_OUTPUT_BANK_INFO,
-                  COMPUTE_PUSH_CONSTANT_RANGE<sizeof(u32) * 3>, VULKAN_QUAD_INDEXED_COMP_SPV),
+                  COMPUTE_PUSH_CONSTANT_RANGE<sizeof(uint32_t) * 3>, VULKAN_QUAD_INDEXED_COMP_SPV),
       scheduler{scheduler_}, staging_buffer_pool{staging_buffer_pool_},
       compute_pass_descriptor_queue{compute_pass_descriptor_queue_} {}
 
 QuadIndexedPass::~QuadIndexedPass() = default;
 
 std::pair<VkBuffer, VkDeviceSize> QuadIndexedPass::Assemble(
-    Tegra::Engines::Maxwell3D::Regs::IndexFormat index_format, u32 num_vertices, u32 base_vertex,
-    VkBuffer src_buffer, u32 src_offset, bool is_strip) {
-    const u32 index_shift = [index_format] {
+    Tegra::Engines::Maxwell3D::Regs::IndexFormat index_format, uint32_t num_vertices, uint32_t base_vertex,
+    VkBuffer src_buffer, uint32_t src_offset, bool is_strip) {
+    const uint32_t index_shift = [index_format] {
         switch (index_format) {
         case Tegra::Engines::Maxwell3D::Regs::IndexFormat::UnsignedByte:
             return 0;
@@ -615,10 +615,10 @@ std::pair<VkBuffer, VkDeviceSize> QuadIndexedPass::Assemble(
         ASSERT(false);
         return 2;
     }();
-    const u32 input_size = num_vertices << index_shift;
-    const u32 num_tri_vertices = (is_strip ? (num_vertices - 2) / 2 : num_vertices / 4) * 6;
+    const uint32_t input_size = num_vertices << index_shift;
+    const uint32_t num_tri_vertices = (is_strip ? (num_vertices - 2) / 2 : num_vertices / 4) * 6;
 
-    const std::size_t staging_size = num_tri_vertices * sizeof(u32);
+    const std::size_t staging_size = num_tri_vertices * sizeof(uint32_t);
     const StagingBufferRef staging = staging_buffer_pool.Request(staging_size, MemoryUsage::DeviceLocal);
 
     compute_pass_descriptor_queue.Acquire(2);
@@ -629,14 +629,14 @@ std::pair<VkBuffer, VkDeviceSize> QuadIndexedPass::Assemble(
     scheduler.RequestOutsideRenderPassOperationContext();
     scheduler.Record([this, descriptor_data, num_tri_vertices, base_vertex, index_shift,
                       is_strip](vk::CommandBuffer cmdbuf) {
-        static constexpr u32 DISPATCH_SIZE = 1024;
+        static constexpr uint32_t DISPATCH_SIZE = 1024;
         static constexpr VkMemoryBarrier WRITE_BARRIER{
             .sType = VK_STRUCTURE_TYPE_MEMORY_BARRIER,
             .pNext = nullptr,
             .srcAccessMask = VK_ACCESS_SHADER_WRITE_BIT,
             .dstAccessMask = VK_ACCESS_INDEX_READ_BIT,
         };
-        const std::array<u32, 3> push_constants{base_vertex, index_shift, is_strip ? 1u : 0u};
+        const std::array<uint32_t, 3> push_constants{base_vertex, index_shift, is_strip ? 1u : 0u};
         const VkDescriptorSet set = descriptor_allocator.Commit();
         device.GetLogical().UpdateDescriptorSet(set, *descriptor_template, descriptor_data);
         cmdbuf.BindPipeline(VK_PIPELINE_BIND_POINT_COMPUTE, *pipeline);
@@ -659,12 +659,12 @@ ConditionalRenderingResolvePass::ConditionalRenderingResolvePass(
       scheduler{scheduler_}, compute_pass_descriptor_queue{compute_pass_descriptor_queue_} {}
 
 void ConditionalRenderingResolvePass::Resolve(VkBuffer dst_buffer, VkBuffer src_buffer,
-                                              u32 src_offset, bool compare_to_zero) {
+                                              uint32_t src_offset, bool compare_to_zero) {
     const size_t compare_size = compare_to_zero ? 8 : 24;
 
     compute_pass_descriptor_queue.Acquire(2);
     compute_pass_descriptor_queue.AddBuffer(src_buffer, src_offset, compare_size);
-    compute_pass_descriptor_queue.AddBuffer(dst_buffer, 0, sizeof(u32));
+    compute_pass_descriptor_queue.AddBuffer(dst_buffer, 0, sizeof(uint32_t));
     const void* const descriptor_data{compute_pass_descriptor_queue.UpdateData()};
 
     scheduler.RequestOutsideRenderPassOperationContext();
@@ -705,8 +705,8 @@ QueriesPrefixScanPass::QueriesPrefixScanPass(
                   device_.IsSubgroupFeatureSupported(VK_SUBGROUP_FEATURE_ARITHMETIC_BIT) &&
                   device_.IsSubgroupFeatureSupported(VK_SUBGROUP_FEATURE_SHUFFLE_BIT) &&
                   device_.IsSubgroupFeatureSupported(VK_SUBGROUP_FEATURE_SHUFFLE_RELATIVE_BIT)
-              ? std::span<const u32>(QUERIES_PREFIX_SCAN_SUM_COMP_SPV)
-              : std::span<const u32>(QUERIES_PREFIX_SCAN_SUM_NOSUBGROUPS_COMP_SPV)),
+              ? std::span<const uint32_t>(QUERIES_PREFIX_SCAN_SUM_COMP_SPV)
+              : std::span<const uint32_t>(QUERIES_PREFIX_SCAN_SUM_NOSUBGROUPS_COMP_SPV)),
       scheduler{scheduler_}, compute_pass_descriptor_queue{compute_pass_descriptor_queue_} {}
 
 void QueriesPrefixScanPass::Run(VkBuffer accumulation_buffer, VkBuffer dst_buffer,
@@ -719,9 +719,9 @@ void QueriesPrefixScanPass::Run(VkBuffer accumulation_buffer, VkBuffer dst_buffe
         size_t runs_to_do = std::min<size_t>(current_runs, DISPATCH_SIZE);
         current_runs -= runs_to_do;
         compute_pass_descriptor_queue.Acquire(QUERIES_SCAN_DESCRIPTOR_SET_BINDINGS.size());
-        compute_pass_descriptor_queue.AddBuffer(src_buffer, 0, number_of_sums * sizeof(u64));
-        compute_pass_descriptor_queue.AddBuffer(dst_buffer, 0, number_of_sums * sizeof(u64));
-        compute_pass_descriptor_queue.AddBuffer(accumulation_buffer, 0, sizeof(u64));
+        compute_pass_descriptor_queue.AddBuffer(src_buffer, 0, number_of_sums * sizeof(uint64_t));
+        compute_pass_descriptor_queue.AddBuffer(dst_buffer, 0, number_of_sums * sizeof(uint64_t));
+        compute_pass_descriptor_queue.AddBuffer(accumulation_buffer, 0, sizeof(uint64_t));
         const void* const descriptor_data{compute_pass_descriptor_queue.UpdateData()};
         size_t used_offset = offset;
         offset += runs_to_do;
@@ -746,10 +746,10 @@ void QueriesPrefixScanPass::Run(VkBuffer accumulation_buffer, VkBuffer dst_buffe
                                  VK_ACCESS_CONDITIONAL_RENDERING_READ_BIT_EXT,
             };
             const QueriesPrefixScanPushConstants uniforms{
-                .min_accumulation_base = static_cast<u32>(min_accumulation_limit),
-                .max_accumulation_base = static_cast<u32>(max_accumulation_limit),
-                .accumulation_limit = static_cast<u32>(runs_to_do - 1),
-                .buffer_offset = static_cast<u32>(used_offset),
+                .min_accumulation_base = static_cast<uint32_t>(min_accumulation_limit),
+                .max_accumulation_base = static_cast<uint32_t>(max_accumulation_limit),
+                .accumulation_limit = static_cast<uint32_t>(runs_to_do - 1),
+                .buffer_offset = static_cast<uint32_t>(used_offset),
             };
             const VkDescriptorSet set = descriptor_allocator.Commit();
             device.GetLogical().UpdateDescriptorSet(set, *descriptor_template, descriptor_data);
@@ -782,14 +782,14 @@ ASTCDecoderPass::ASTCDecoderPass(const Device& device_, Scheduler& scheduler_,
 ASTCDecoderPass::~ASTCDecoderPass() = default;
 
 struct BlockLinearUnswizzle2DBufferPushConstants {
-    u32 src_word_offset;
-    u32 row_words;
-    u32 height;
-    u32 layer_stride;
-    u32 block_size;
-    u32 x_shift;
-    u32 block_height;
-    u32 block_height_mask;
+    uint32_t src_word_offset;
+    uint32_t row_words;
+    uint32_t height;
+    uint32_t layer_stride;
+    uint32_t block_size;
+    uint32_t x_shift;
+    uint32_t block_height;
+    uint32_t block_height_mask;
 };
 static_assert(sizeof(BlockLinearUnswizzle2DBufferPushConstants) <= 128);
 
@@ -815,7 +815,7 @@ bool BlockLinearUnswizzle2DBufferPass::IsSupported(const Image& image) {
         True(image.flags & VideoCommon::ImageFlagBits::Rescaled)) {
         return false;
     }
-    const u32 bytes_per_block = VideoCore::Surface::BytesPerBlock(info.format);
+    const uint32_t bytes_per_block = VideoCore::Surface::BytesPerBlock(info.format);
     for (const VideoCommon::SwizzleParameters& swizzle : VideoCommon::FullUploadSwizzles(info)) {
         if ((swizzle.num_tiles.width * bytes_per_block) % 4 != 0 ||
             swizzle.num_tiles.depth != 1 || swizzle.num_tiles.height == 0) {
@@ -830,8 +830,8 @@ BlockLinearUnswizzle2DBufferPass::Unswizzle(Image& image, VkBuffer src_buffer,
                                             VkDeviceSize src_offset) {
     const VideoCommon::ImageInfo& info = image.info;
     const boost::container::small_vector<VideoCommon::SwizzleParameters, 16> swizzles = VideoCommon::FullUploadSwizzles(info);
-    const u32 bytes_per_block = VideoCore::Surface::BytesPerBlock(info.format);
-    const u32 layers = static_cast<u32>(info.resources.layers);
+    const uint32_t bytes_per_block = VideoCore::Surface::BytesPerBlock(info.format);
+    const uint32_t layers = static_cast<uint32_t>(info.resources.layers);
     const VkDeviceSize alignment = std::max<VkDeviceSize>(device.GetStorageBufferAlignment(), 4);
 
     VkDeviceSize total_size{};
@@ -856,9 +856,9 @@ BlockLinearUnswizzle2DBufferPass::Unswizzle(Image& image, VkBuffer src_buffer,
     for (const VideoCommon::SwizzleParameters& swizzle : swizzles) {
         linear_offset = Common::AlignUp(linear_offset, alignment);
         const VideoCommon::Accelerated::BlockLinearSwizzle2DParams params = VideoCommon::Accelerated::MakeBlockLinearSwizzle2DParams(swizzle, info);
-        const u32 row_words = swizzle.num_tiles.width * bytes_per_block / 4;
-        const u32 height = swizzle.num_tiles.height;
-        const VkDeviceSize level_size = VkDeviceSize{row_words} * sizeof(u32) * height * layers;
+        const uint32_t row_words = swizzle.num_tiles.width * bytes_per_block / 4;
+        const uint32_t height = swizzle.num_tiles.height;
+        const VkDeviceSize level_size = VkDeviceSize{row_words} * sizeof(uint32_t) * height * layers;
         const VkDeviceSize level_src = src_offset + swizzle.buffer_offset;
         const VkDeviceSize aligned_src = level_src & ~(alignment - 1);
         const VkDeviceSize src_size = image.guest_size_bytes - swizzle.buffer_offset +
@@ -869,7 +869,7 @@ BlockLinearUnswizzle2DBufferPass::Unswizzle(Image& image, VkBuffer src_buffer,
         descriptor_queue.AddBuffer(linear.buffer, linear.offset + linear_offset, level_size);
         const void* descriptor_data = descriptor_queue.UpdateData();
         const BlockLinearUnswizzle2DBufferPushConstants push{
-            .src_word_offset = static_cast<u32>((level_src - aligned_src) / sizeof(u32)),
+            .src_word_offset = static_cast<uint32_t>((level_src - aligned_src) / sizeof(uint32_t)),
             .row_words = row_words,
             .height = height,
             .layer_stride = params.layer_stride,
@@ -890,7 +890,7 @@ BlockLinearUnswizzle2DBufferPass::Unswizzle(Image& image, VkBuffer src_buffer,
             .bufferOffset = linear.offset + linear_offset,
             .bufferRowLength = 0,
             .bufferImageHeight = 0,
-            .imageSubresource{VK_IMAGE_ASPECT_COLOR_BIT, static_cast<u32>(swizzle.level), 0, layers},
+            .imageSubresource{VK_IMAGE_ASPECT_COLOR_BIT, static_cast<uint32_t>(swizzle.level), 0, layers},
             .imageOffset{0, 0, 0},
             .imageExtent{swizzle.num_tiles.width, height, 1},
         });
@@ -909,7 +909,7 @@ BlockLinearUnswizzle2DBufferPass::Unswizzle(Image& image, VkBuffer src_buffer,
 void ASTCDecoderPass::Assemble(Image& image, const StagingBufferRef& map,
                                std::span<const VideoCommon::SwizzleParameters> swizzles) {
     using namespace VideoCommon::Accelerated;
-    const std::array<u32, 2> block_dims{
+    const std::array<uint32_t, 2> block_dims{
         VideoCore::Surface::DefaultBlockWidth(image.info.format),
         VideoCore::Surface::DefaultBlockHeight(image.info.format),
     };
@@ -946,9 +946,9 @@ void ASTCDecoderPass::Assemble(Image& image, const StagingBufferRef& map,
     });
     for (const VideoCommon::SwizzleParameters& swizzle : swizzles) {
         const size_t input_offset = swizzle.buffer_offset + map.offset;
-        const u32 num_dispatches_x = Common::DivCeil(swizzle.num_tiles.width, 8U);
-        const u32 num_dispatches_y = Common::DivCeil(swizzle.num_tiles.height, 8U);
-        const u32 num_dispatches_z = image.info.resources.layers;
+        const uint32_t num_dispatches_x = Common::DivCeil(swizzle.num_tiles.width, 8U);
+        const uint32_t num_dispatches_y = Common::DivCeil(swizzle.num_tiles.height, 8U);
+        const uint32_t num_dispatches_z = image.info.resources.layers;
 
         compute_pass_descriptor_queue.Acquire(2);
         compute_pass_descriptor_queue.AddBuffer(map.buffer, input_offset,
@@ -957,10 +957,10 @@ void ASTCDecoderPass::Assemble(Image& image, const StagingBufferRef& map,
         const void* const descriptor_data{compute_pass_descriptor_queue.UpdateData()};
 
         const VideoCommon::Accelerated::BlockLinearSwizzle2DParams params = MakeBlockLinearSwizzle2DParams(swizzle, image.info);
-        ASSERT(params.origin == (std::array<u32, 3>{0, 0, 0}));
-        ASSERT(params.destination == (std::array<s32, 3>{0, 0, 0}));
+        ASSERT(params.origin == (std::array<uint32_t, 3>{0, 0, 0}));
+        ASSERT(params.destination == (std::array<int32_t, 3>{0, 0, 0}));
         ASSERT(params.bytes_per_block_log2 == 4);
-        const u32 is_srgb = VideoCore::Surface::IsPixelFormatSRGB(image.info.format) ? 1 : 0;
+        const uint32_t is_srgb = VideoCore::Surface::IsPixelFormatSRGB(image.info.format) ? 1 : 0;
         scheduler.Record([this, num_dispatches_x, num_dispatches_y, num_dispatches_z, block_dims,
                           params, descriptor_data, is_srgb](vk::CommandBuffer cmdbuf) {
             const AstcPushConstants uniforms{
@@ -1012,12 +1012,12 @@ MSAACopyPass::MSAACopyPass(const Device& device_, Scheduler& scheduler_,
                   CONVERT_NON_MSAA_TO_MSAA_COMP_SPV),
       scheduler{scheduler_}, staging_buffer_pool{staging_buffer_pool_},
       compute_pass_descriptor_queue{compute_pass_descriptor_queue_} {
-    const auto make_msaa_pipeline = [this](size_t i, std::span<const u32> code) {
+    const auto make_msaa_pipeline = [this](size_t i, std::span<const uint32_t> code) {
         modules[i] = device.GetLogical().CreateShaderModule({
             .sType = VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO,
             .pNext = nullptr,
             .flags = 0,
-            .codeSize = static_cast<u32>(code.size_bytes()),
+            .codeSize = static_cast<uint32_t>(code.size_bytes()),
             .pCode = code.data(),
         });
         pipelines[i] = device.GetLogical().CreateComputePipeline({
@@ -1062,7 +1062,7 @@ void MSAACopyPass::CopyImage(Image& dst_image, Image& src_image,
             dst_image.StorageImageView(copy.dst_subresource.base_level));
         const void* const descriptor_data{compute_pass_descriptor_queue.UpdateData()};
 
-        const Common::Vec3<u32> num_dispatches = {
+        const Common::Vec3<uint32_t> num_dispatches = {
             Common::DivCeil(copy.extent.width, 8U),
             Common::DivCeil(copy.extent.height, 8U),
             copy.extent.depth,

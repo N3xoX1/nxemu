@@ -7,13 +7,13 @@
 #include <array>
 #include <span>
 
-#include "yuzu_common/common_types.h"
+#include <cstdint>
 
 namespace VideoCommon {
 
 struct DirtyByteSpan {
-    u32 begin{};
-    u32 end{};
+    uint32_t begin{};
+    uint32_t end{};
 };
 
 /// Byte ranges of an image written by the GPU thread since its last upload, relative to its base
@@ -47,7 +47,7 @@ public:
         return std::span<const DirtyByteSpan>(spans.data(), count);
     }
 
-    constexpr void Add(u32 begin, u32 end) noexcept {
+    constexpr void Add(uint32_t begin, uint32_t end) noexcept {
         if (full_dirty || begin >= end) {
             return;
         }
@@ -75,7 +75,7 @@ public:
             for (size_t i = last; i < count; ++i) {
                 spans[first + 1 + i - last] = spans[i];
             }
-            count = static_cast<u8>(count - (last - first - 1));
+            count = static_cast<uint8_t>(count - (last - first - 1));
         }
         spans[first] = DirtyByteSpan{.begin = begin, .end = end};
         if (count > MaxSpans) {
@@ -101,7 +101,7 @@ private:
 
     /// One more than MaxSpans, used while inserting
     std::array<DirtyByteSpan, MaxSpans + 1> spans{};
-    u8 count{0};
+    uint8_t count{0};
     bool full_dirty{true};
 };
 

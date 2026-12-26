@@ -18,7 +18,8 @@
 
 #include "common/alignment.h"
 #include "common/asserts.h"
-#include "yuzu_common/common_types.h"
+#include <array>
+#include <cstdint>
 #include "common/polyfill_thread.h"
 #include "common/stack_thread.h"
 #include "yuzu_video_core/command_stream.h"
@@ -51,7 +52,7 @@ public:
     ~Scheduler();
 
     /// Sends the current execution context to the GPU.
-    u64 Flush(VkSemaphore signal_semaphore = nullptr, VkSemaphore wait_semaphore = nullptr,
+    uint64_t Flush(VkSemaphore signal_semaphore = nullptr, VkSemaphore wait_semaphore = nullptr,
               std::optional<std::chrono::nanoseconds> frame_budget = std::nullopt);
 
     /// Sends the current execution context to the GPU and waits for it to complete.
@@ -71,12 +72,12 @@ public:
     void DispatchWorkIfChunkFilled(size_t min_bytes);
 
     /// Requests to begin a renderpass. Any deferred compute barrier is published before it.
-    void RequestRenderpass(const Framebuffer* framebuffer, u32 color_scratch_mask = 0);
+    void RequestRenderpass(const Framebuffer* framebuffer, uint32_t color_scratch_mask = 0);
 
     /// Requests a render pass that clears whole attachments as it begins, which spares tiled GPUs
     /// the load of their contents. clear_bits are the RenderPassKey::clear_mask bits of `slot`,
     /// Framebuffer's NUM_RT for depth. Returns false when the caller has to record the clear.
-    [[nodiscard]] bool RequestClearingRenderpass(const Framebuffer* framebuffer, u32 clear_bits,
+    [[nodiscard]] bool RequestClearingRenderpass(const Framebuffer* framebuffer, uint32_t clear_bits,
                                                  size_t slot, const VkClearValue& value);
 
     /// Requests the current execution context to be able to execute operations only allowed outside
@@ -92,9 +93,9 @@ public:
     }
 
     /// Pixels the current render pass stores and loads again if it is split.
-    [[nodiscard]] u64 RenderPassSplitCost() const noexcept {
-        return u64{state.render_area.width} * state.render_area.height *
-               std::max<u32>(num_renderpass_images, 1);
+    [[nodiscard]] uint64_t RenderPassSplitCost() const noexcept {
+        return uint64_t{state.render_area.width} * state.render_area.height *
+               std::max<uint32_t>(num_renderpass_images, 1);
     }
 
     /// Update the pipeline to the current execution context.
@@ -116,7 +117,7 @@ public:
 
     /// Returns true when the graphics push constants differ from what is already recorded for
     /// this layout in the current render pass.
-    bool UpdateGraphicsPushConstants(VkPipelineLayout layout, const void* data, u32 size);
+    bool UpdateGraphicsPushConstants(VkPipelineLayout layout, const void* data, uint32_t size);
 
     /// Clears cached graphics push constants so the next draw records them unconditionally.
     void InvalidateGraphicsPushConstants() noexcept {
@@ -201,7 +202,7 @@ public:
     }
 
     /// While unchanged, the bindings of the last recorded draw are still bound
-    [[nodiscard]] u64 RecordEpoch() const noexcept {
+    [[nodiscard]] uint64_t RecordEpoch() const noexcept {
         return record_epoch;
     }
 
@@ -223,7 +224,7 @@ public:
 
     /// Returns a value that changes each time attachment writes are made visible to later reads,
     /// by the end of a render pass or by a color feedback barrier.
-    [[nodiscard]] u64 RenderPassEndTick() const noexcept {
+    [[nodiscard]] uint64_t RenderPassEndTick() const noexcept {
         return render_pass_end_tick;
     }
 
@@ -253,7 +254,7 @@ public:
 
     /// Deduplicates vertex buffer binds within the current command buffer.
     /// Returns false when every slot in [first, first + count) already matches.
-    [[nodiscard]] bool UpdateVertexBindings(u32 first, u32 count, const VkBuffer* buffers,
+    [[nodiscard]] bool UpdateVertexBindings(uint32_t first, uint32_t count, const VkBuffer* buffers,
                                             const VkDeviceSize* offsets, const VkDeviceSize* sizes,
                                             const VkDeviceSize* strides, bool eds) noexcept {
         if (first + count > state.vertex_buffers.size()) {
@@ -261,9 +262,9 @@ public:
             return true;
         }
         bool changed = false;
-        for (u32 i = 0; i < count; ++i) {
-            const u32 slot = first + i;
-            const u32 bit = 1U << slot;
+        for (uint32_t i = 0; i < count; ++i) {
+            const uint32_t slot = first + i;
+            const uint32_t bit = 1U << slot;
             if ((state.vertex_buffers_valid_mask & bit) != 0 &&
                 state.vertex_buffers[slot] == buffers[i] &&
                 state.vertex_offsets[slot] == offsets[i] &&
@@ -284,17 +285,17 @@ public:
     }
 
     /// Returns the current command buffer tick.
-    [[nodiscard]] u64 CurrentTick() const noexcept {
+    [[nodiscard]] uint64_t CurrentTick() const noexcept {
         return master_semaphore->CurrentTick();
     }
 
     /// Returns true when a tick has been triggered by the GPU.
-    [[nodiscard]] bool IsFree(u64 tick) const noexcept {
+    [[nodiscard]] bool IsFree(uint64_t tick) const noexcept {
         return master_semaphore->IsFree(tick);
     }
 
     /// Waits for the given tick to trigger on the GPU.
-    void Wait(u64 tick) {
+    void Wait(uint64_t tick) {
         if (tick >= master_semaphore->CurrentTick()) {
             // Make sure we are not waiting for the current tick without signalling
             Flush();
@@ -319,7 +320,7 @@ public:
     [[nodiscard]] const PendingComputeTracker& PendingCompute() const noexcept {
         return *pending_compute;
     }
-    void RecordPendingComputeDispatch(bool idle_before_burst, u32 stage_flags,
+    void RecordPendingComputeDispatch(bool idle_before_burst, uint32_t stage_flags,
                                       std::span<const PendingComputeTracker::BufferSpan> buffers,
                                       std::span<const PendingComputeTracker::ImageSpan> images,
                                       bool untracked, bool image_writes,
@@ -397,14 +398,14 @@ private:
         /// The bindless global set is bound at set 0 of the graphics bind point
         bool bindless_set_bound = false;
         VkPipelineLayout push_constants_layout = nullptr;
-        std::array<u8, 128> push_constants_data{};
-        u32 push_constants_size = 0;
+        std::array<uint8_t, 128> push_constants_data{};
+        uint32_t push_constants_size = 0;
         bool is_rescaling = false;
         bool rescaling_defined = false;
         VkBuffer index_buffer = VK_NULL_HANDLE;
         VkDeviceSize index_offset = 0;
         VkIndexType index_type = VK_INDEX_TYPE_UINT16;
-        u32 vertex_buffers_valid_mask = 0;
+        uint32_t vertex_buffers_valid_mask = 0;
         std::array<VkBuffer, 32> vertex_buffers{};
         std::array<VkDeviceSize, 32> vertex_offsets{};
         std::array<VkDeviceSize, 32> vertex_sizes{};
@@ -413,13 +414,13 @@ private:
 
     void WorkerThread(std::stop_token stop_token);
     /// Worker: waits until a chunk is queued or the worker stops
-    void WaitForChunks(std::stop_token stop_token, u32& quick_idles);
+    void WaitForChunks(std::stop_token stop_token, uint32_t& quick_idles);
 
     void AllocateWorkerCommandBuffer();
     /// Worker: begins the upload command buffer the first time a submission needs it
     void OpenWorkerUploadBuffer();
 
-    u64 SubmitExecution(VkSemaphore signal_semaphore, VkSemaphore wait_semaphore,
+    uint64_t SubmitExecution(VkSemaphore signal_semaphore, VkSemaphore wait_semaphore,
                         std::optional<std::chrono::nanoseconds> frame_budget = std::nullopt);
 
     void AllocateNewContext();
@@ -459,7 +460,7 @@ private:
     bool pass_begin_pending = false;
     /// Dispatches were recorded without their barrier, always outside of a render pass
     bool has_pending_compute = false;
-    u32 pending_clear_mask = 0;
+    uint32_t pending_clear_mask = 0;
     VkRenderPass pending_renderpass = nullptr;
     std::array<VkClearValue, 9> pending_clear_values{};
 
@@ -468,12 +469,12 @@ private:
     std::vector<VkBuffer> written_buffers;
     bool all_buffers_written = false;
 
-    u32 num_renderpass_images = 0;
+    uint32_t num_renderpass_images = 0;
     bool transform_feedback_counters_written = false;
-    u64 render_pass_end_tick = 0;
-    u64 record_epoch = 0;
-    u64 context_epoch = 0;
-    u64 execution_idle_epoch = 0;
+    uint64_t render_pass_end_tick = 0;
+    uint64_t record_epoch = 0;
+    uint64_t context_epoch = 0;
+    uint64_t execution_idle_epoch = 0;
     bool execution_idle_after_submit = false;
     std::array<VkImage, 9> renderpass_images{};
     std::array<VkImageSubresourceRange, 9> renderpass_image_ranges{};
@@ -486,9 +487,9 @@ private:
     /// WaitWorker waits here for an empty queue
     std::condition_variable_any event_cv;
     /// WaitWorker callers, guarded by queue_mutex
-    u32 queue_waiters = 0;
+    uint32_t queue_waiters = 0;
     /// Chunks in work_queue, readable without queue_mutex. The worker sleeps on it.
-    std::atomic<u32> pending_chunks{0};
+    std::atomic<uint32_t> pending_chunks{0};
     std::atomic<bool> worker_sleeping{false};
 
     Common::StackThread worker_thread;

@@ -4,6 +4,7 @@
 #include "video_settings.h"
 #include "yuzu_common/assert_format.h"
 #include "yuzu_common/logging/log.h"
+#include "yuzu_video_core/address_types.h"
 #include "yuzu_video_core/control/channel_state.h"
 #include "yuzu_video_core/dma_pusher.h"
 #include "yuzu_video_core/engines/fermi_2d.h"
@@ -103,13 +104,13 @@ void Puller::ProcessSemaphoreTriggerMethod() {
         static_cast<GpuSemaphoreOperation>(regs.semaphore_trigger & semaphoreOperationMask);
     if (op == GpuSemaphoreOperation::WriteLong) {
         const GPUVAddr sequence_address{regs.semaphore_address.SemaphoreAddress()};
-        const u32 payload = regs.semaphore_sequence;
+        const uint32_t payload = regs.semaphore_sequence;
         rasterizer->Query({sequence_address, VideoCommon::QueryType::Payload,
                           VideoCommon::QueryPropertiesFlags::HasTimeout, payload, 0});
     } else {
         rasterizer->OnGuestSynchronization();
         do {
-            const u32 word{memory_manager.Read<u32>(regs.semaphore_address.SemaphoreAddress())};
+            const uint32_t word{memory_manager.Read<uint32_t>(regs.semaphore_address.SemaphoreAddress())};
             regs.acquire_source = true;
             regs.acquire_value = regs.semaphore_sequence;
             if (op == GpuSemaphoreOperation::AcquireEqual) {
@@ -140,15 +141,15 @@ void Puller::ProcessSemaphoreTriggerMethod() {
 
 void Puller::ProcessSemaphoreRelease() {
     const GPUVAddr sequence_address{regs.semaphore_address.SemaphoreAddress()};
-    const u32 payload = regs.semaphore_release;
+    const uint32_t payload = regs.semaphore_release;
     rasterizer->Query({sequence_address, VideoCommon::QueryType::Payload,
                       VideoCommon::QueryPropertiesFlags::IsAFence, payload, 0});
 }
 
 void Puller::ProcessSemaphoreAcquire() {
     rasterizer->OnGuestSynchronization();
-    u32 word = memory_manager.Read<u32>(regs.semaphore_address.SemaphoreAddress());
-    const u32 value = regs.semaphore_acquire;
+    uint32_t word = memory_manager.Read<uint32_t>(regs.semaphore_address.SemaphoreAddress());
+    const uint32_t value = regs.semaphore_acquire;
     while (word != value) {
         if (memory_manager.GetPointer(regs.semaphore_address.SemaphoreAddress()) == nullptr)
             [[unlikely]] {
@@ -162,7 +163,7 @@ void Puller::ProcessSemaphoreAcquire() {
         rasterizer->ReleaseFences();
         // The guest thread that releases the semaphore may be waiting for recorded work
         rasterizer->ServiceInPlaceWaits();
-        word = memory_manager.Read<u32>(regs.semaphore_address.SemaphoreAddress());
+        word = memory_manager.Read<uint32_t>(regs.semaphore_address.SemaphoreAddress());
         // TODO(kemathe73) figure out how to do the acquire_timeout
         regs.acquire_mode = false;
         regs.acquire_source = false;
@@ -271,8 +272,8 @@ void Puller::CallEngineMethod(const MethodCall& method_call) {
 }
 
 /// Calls a GPU engine multivalue method.
-void Puller::CallEngineMultiMethod(u32 method, u32 subchannel, const u32* base_start, u32 amount,
-                                   u32 methods_pending) {
+void Puller::CallEngineMultiMethod(uint32_t method, uint32_t subchannel, const uint32_t* base_start, uint32_t amount,
+                                   uint32_t methods_pending) {
     const EngineID engine = bound_engines[subchannel];
 
     switch (engine) {
@@ -312,8 +313,8 @@ void Puller::CallMethod(const MethodCall& method_call) {
 }
 
 /// Calls a GPU multivalue method.
-void Puller::CallMultiMethod(u32 method, u32 subchannel, const u32* base_start, u32 amount,
-                             u32 methods_pending) {
+void Puller::CallMultiMethod(uint32_t method, uint32_t subchannel, const uint32_t* base_start, uint32_t amount,
+                             uint32_t methods_pending) {
     LOG_TRACE(HW_GPU, "Processing method {:08X} on subchannel {}", method, subchannel);
 
     ASSERT(subchannel < bound_engines.size());
@@ -321,7 +322,7 @@ void Puller::CallMultiMethod(u32 method, u32 subchannel, const u32* base_start, 
     if (ExecuteMethodOnEngine(method)) {
         CallEngineMultiMethod(method, subchannel, base_start, amount, methods_pending);
     } else {
-        for (u32 i = 0; i < amount; i++) {
+        for (uint32_t i = 0; i < amount; i++) {
             CallPullerMethod(MethodCall{
                 method,
                 base_start[i],
@@ -337,7 +338,7 @@ void Puller::BindRasterizer(VideoCore::RasterizerInterface* rasterizer_) {
 }
 
 /// Determines where the method should be executed.
-[[nodiscard]] bool Puller::ExecuteMethodOnEngine(u32 method) {
+[[nodiscard]] bool Puller::ExecuteMethodOnEngine(uint32_t method) {
     const BufferMethods buffer_method = static_cast<BufferMethods>(method);
     return buffer_method >= BufferMethods::NonPullerMethods;
 }

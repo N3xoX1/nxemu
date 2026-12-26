@@ -165,20 +165,20 @@ Id EmitFPSqrt(EmitContext& ctx, Id value) {
 }
 
 Id EmitFPSaturate16(EmitContext& ctx, Id value) {
-    const Id zero{ctx.Constant(ctx.F16[1], u16{0})};
-    const Id one{ctx.Constant(ctx.F16[1], u16{0x3c00})};
+    const Id zero{ctx.Constant(ctx.F16[1], uint16_t{0})};
+    const Id one{ctx.Constant(ctx.F16[1], uint16_t{0x3c00})};
     return Clamp(ctx, ctx.F16[1], value, zero, one);
 }
 
 Id EmitFPSaturate32(EmitContext& ctx, Id value) {
-    const Id zero{ctx.Const(f32{0.0})};
-    const Id one{ctx.Const(f32{1.0})};
+    const Id zero{ctx.Const(float{0.0})};
+    const Id one{ctx.Const(float{1.0})};
     return Clamp(ctx, ctx.F32[1], value, zero, one);
 }
 
 Id EmitFPSaturate64(EmitContext& ctx, Id value) {
-    const Id zero{ctx.Constant(ctx.F64[1], f64{0.0})};
-    const Id one{ctx.Constant(ctx.F64[1], f64{1.0})};
+    const Id zero{ctx.Constant(ctx.F64[1], double{0.0})};
+    const Id one{ctx.Constant(ctx.F64[1], double{1.0})};
     return Clamp(ctx, ctx.F64[1], value, zero, one);
 }
 

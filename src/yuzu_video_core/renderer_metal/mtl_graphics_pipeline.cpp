@@ -73,7 +73,7 @@ GraphicsPipeline::GraphicsPipeline(
     // before an async build runs.
     std::array<MslShader, NUM_PIPELINE_STAGES> owned_shaders{};
     std::array<bool, NUM_PIPELINE_STAGES> present{};
-    std::array<u32, VideoCommon::NUM_STAGES> handle_cbuf_masks{};
+    std::array<uint32_t, VideoCommon::NUM_STAGES> handle_cbuf_masks{};
     for (size_t index = 0; index < NUM_PIPELINE_STAGES; ++index) {
         if (infos[index] != nullptr) {
             const Shader::Info& info = *infos[index];
@@ -120,7 +120,7 @@ GraphicsPipeline::GraphicsPipeline(
     bool uses_attachment_reads = false;
     bool has_large_texture_array = false;
     boost::container::small_vector<Vulkan::NumericTypeBinding, 4> numeric_bindings;
-    u32 numeric_view_index{};
+    uint32_t numeric_view_index{};
     for (size_t stage_index = 0; stage_index < stage_infos.size(); ++stage_index) {
         const std::optional<CompactStageInfo>& info = stage_infos[stage_index];
         if (!info) {
@@ -176,7 +176,7 @@ GraphicsPipeline::GraphicsPipeline(
     }
     const CompactStageInfo* const fragment_info = StageInfo(PipelineStage::Fragment);
     if (!key.rasterizer_discard) {
-        for (u32 index = 0; index < key.num_color_attachments; ++index) {
+        for (uint32_t index = 0; index < key.num_color_attachments; ++index) {
             if (key.color_attachments[index].write_mask != MTL::ColorWriteMaskNone &&
                 StoresColor(key, fragment_info, index)) {
                 written_color_attachments |= 1u << index;
@@ -203,7 +203,7 @@ GraphicsPipeline::GraphicsPipeline(
 }
 
 bool GraphicsPipeline::StoresColor(const FixedPipelineState& key,
-                                   const CompactStageInfo* fragment_info, u32 index) {
+                                   const CompactStageInfo* fragment_info, uint32_t index) {
     if (fragment_info == nullptr || index >= fragment_info->stores_frag_color.size()) {
         return false;
     }
@@ -244,7 +244,7 @@ Owned<MTL::VertexDescriptor> GraphicsPipeline::BuildVertexDescriptor() const {
 
     // Smallest stride each binding must declare to span its attributes. A
     // too-small stride is not a validation error, just silently wrong bytes.
-    std::array<u32, MAX_VERTEX_BUFFERS> min_strides{};
+    std::array<uint32_t, MAX_VERTEX_BUFFERS> min_strides{};
 
     MTL::VertexAttributeDescriptorArray* attributes = descriptor->attributes();
     const size_t max_attributes =
@@ -260,7 +260,7 @@ Owned<MTL::VertexDescriptor> GraphicsPipeline::BuildVertexDescriptor() const {
         target->setBufferIndex(BindingMap::VERTEX_BUFFER_BASE + attribute.buffer_index);
 
         if (attribute.buffer_index < min_strides.size()) {
-            u32& min_stride = min_strides[attribute.buffer_index];
+            uint32_t& min_stride = min_strides[attribute.buffer_index];
             min_stride = std::max(min_stride, attribute.offset + IrToMTL::VertexFormatSize(attribute.format));
         }
     }
@@ -275,8 +275,8 @@ Owned<MTL::VertexDescriptor> GraphicsPipeline::BuildVertexDescriptor() const {
             continue;
         }
         MTL::VertexBufferLayoutDescriptor* layout = layouts->object(BindingMap::VERTEX_BUFFER_BASE + index);
-        const u32 required = min_strides[index];
-        const u32 min_stride = Common::AlignUp(std::max(required, 4u), 4u);
+        const uint32_t required = min_strides[index];
+        const uint32_t min_stride = Common::AlignUp(std::max(required, 4u), 4u);
 
         if (binding.stride == 0) {
             // Metal rejects stride 0, so express it as a constant step instead.
@@ -288,7 +288,7 @@ Owned<MTL::VertexDescriptor> GraphicsPipeline::BuildVertexDescriptor() const {
 
         if (binding.stride < required) {
             // Honouring it reads past each vertex, widening it changes spacing.
-            static std::atomic<u32> reported{0};
+            static std::atomic<uint32_t> reported{0};
             if (reported++ < 8) {
                 LOG_WARNING(Render_Metal,
                             "Vertex stream {} stride {} is below the {} bytes its attributes read",
@@ -319,7 +319,7 @@ Owned<MTL::StageInputOutputDescriptor> GraphicsPipeline::BuildStageInputDescript
     Owned<MTL::StageInputOutputDescriptor> descriptor =
         Adopt(MTL::StageInputOutputDescriptor::alloc()->init());
 
-    std::array<u32, MAX_VERTEX_BUFFERS> min_strides{};
+    std::array<uint32_t, MAX_VERTEX_BUFFERS> min_strides{};
 
     MTL::AttributeDescriptorArray* attributes = descriptor->attributes();
     const size_t max_attributes = std::min<size_t>(key.attributes.size(), MAX_ATTRIBUTE_SLOTS);
@@ -328,10 +328,10 @@ Owned<MTL::StageInputOutputDescriptor> GraphicsPipeline::BuildStageInputDescript
         if (attribute.format == MTL::VertexFormatInvalid) {
             continue;
         }
-        const u32 slot = BindingMap::VERTEX_BUFFER_BASE + attribute.buffer_index;
+        const uint32_t slot = BindingMap::VERTEX_BUFFER_BASE + attribute.buffer_index;
         if (IsCaptureReservedBufferSlot(slot)) {
             // A dropped attribute then reads undefined data, not zero.
-            static std::atomic<u32> reported{0};
+            static std::atomic<uint32_t> reported{0};
             if (reported++ < 8) {
                 LOG_WARNING(Render_Metal,
                             "Capture kernel drops attribute {}: stream slot {} is one of its own "
@@ -347,7 +347,7 @@ Owned<MTL::StageInputOutputDescriptor> GraphicsPipeline::BuildStageInputDescript
         target->setBufferIndex(slot);
 
         if (attribute.buffer_index < min_strides.size()) {
-            u32& min_stride = min_strides[attribute.buffer_index];
+            uint32_t& min_stride = min_strides[attribute.buffer_index];
             min_stride =
                 std::max(min_stride, attribute.offset + IrToMTL::VertexFormatSize(attribute.format));
         }
@@ -358,12 +358,12 @@ Owned<MTL::StageInputOutputDescriptor> GraphicsPipeline::BuildStageInputDescript
         key.bindings.size(), BindingMap::MAX_BUFFER_SLOTS - BindingMap::VERTEX_BUFFER_BASE);
     for (size_t index = 0; index < max_bindings; ++index) {
         const FixedPipelineState::VertexBinding& binding = key.bindings[index];
-        const u32 slot = BindingMap::VERTEX_BUFFER_BASE + static_cast<u32>(index);
+        const uint32_t slot = BindingMap::VERTEX_BUFFER_BASE + static_cast<uint32_t>(index);
         if (!binding.enabled || IsCaptureReservedBufferSlot(slot)) {
             continue;
         }
         MTL::BufferLayoutDescriptor* layout = layouts->object(slot);
-        const u32 min_stride = Common::AlignUp(std::max(min_strides[index], 4u), 4u);
+        const uint32_t min_stride = Common::AlignUp(std::max(min_strides[index], 4u), 4u);
 
         if (binding.stride == 0) {
             layout->setStride(min_stride);
@@ -543,7 +543,7 @@ void GraphicsPipeline::Build(std::array<MslShader, NUM_PIPELINE_STAGES> shaders,
             fragment_info.has_value() &&
             std::ranges::any_of(fragment_info->stores_frag_color,
                                 [](bool stores) { return stores; });
-        for (u32 index = 0; index < key.num_color_attachments; ++index) {
+        for (uint32_t index = 0; index < key.num_color_attachments; ++index) {
             const FixedPipelineState::ColorAttachment& attachment = key.color_attachments[index];
             if (attachment.format == MTL::PixelFormatInvalid) {
                 continue;
@@ -555,13 +555,13 @@ void GraphicsPipeline::Build(std::array<MslShader, NUM_PIPELINE_STAGES> shaders,
                 target->setWriteMask(MTL::ColorWriteMaskNone);
             } else {
                 if (!writes_any_color && attachment.write_mask != MTL::ColorWriteMaskNone) {
-                    static std::atomic<u32> reported{0};
+                    static std::atomic<uint32_t> reported{0};
                     if (reported++ < 12) {
                         LOG_WARNING(
                             Render_Metal,
                             "Masking off every colour attachment (first is {}, fmt {}): the "
                             "fragment shader writes no colour output at all (has_info={})",
-                            index, static_cast<u32>(attachment.format), fragment_info.has_value());
+                            index, static_cast<uint32_t>(attachment.format), fragment_info.has_value());
                     }
                 }
                 const bool stores =
@@ -595,9 +595,9 @@ void GraphicsPipeline::Build(std::array<MslShader, NUM_PIPELINE_STAGES> shaders,
     if (!pipeline_state) {
         // Metal's message names a format but not which attachment carried it.
         std::string attachments;
-        for (u32 index = 0; index < key.num_color_attachments; ++index) {
+        for (uint32_t index = 0; index < key.num_color_attachments; ++index) {
             attachments += fmt::format(
-                " color{}={}", index, static_cast<u32>(key.color_attachments[index].format));
+                " color{}={}", index, static_cast<uint32_t>(key.color_attachments[index].format));
         }
         LOG_ERROR(Render_Metal, "Failed to build a render pipeline state: {} (samples={}{})",
                   DescribeError(error), key.sample_count, attachments);

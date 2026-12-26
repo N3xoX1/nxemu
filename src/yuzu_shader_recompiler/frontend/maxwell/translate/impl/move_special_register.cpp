@@ -2,13 +2,13 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 
 #include "common/bit_field.h"
-#include "yuzu_common/common_types.h"
+#include <cstdint>
 #include "yuzu_common/logging/log.h"
 #include "yuzu_shader_recompiler/frontend/maxwell/translate/impl/impl.h"
 
 namespace Shader::Maxwell {
 namespace {
-enum class SpecialRegister : u64 {
+enum class SpecialRegister : uint64_t {
     SR_LANEID = 0,
     SR_CLOCK = 1,
     SR_VIRTCFG = 2,
@@ -140,10 +140,10 @@ enum class SpecialRegister : u64 {
         return ir.WorkgroupIdZ();
     case SpecialRegister::SR_WSCALEFACTOR_XY:
         LOG_WARNING(Shader, "(STUBBED) SR_WSCALEFACTOR_XY");
-        return ir.Imm32(Common::BitCast<u32>(1.0f));
+        return ir.Imm32(Common::BitCast<uint32_t>(1.0f));
     case SpecialRegister::SR_WSCALEFACTOR_Z:
         LOG_WARNING(Shader, "(STUBBED) SR_WSCALEFACTOR_Z");
-        return ir.Imm32(Common::BitCast<u32>(1.0f));
+        return ir.Imm32(Common::BitCast<uint32_t>(1.0f));
     case SpecialRegister::SR_LANEID:
         return ir.LaneId();
     case SpecialRegister::SR_EQMASK:
@@ -168,9 +168,9 @@ enum class SpecialRegister : u64 {
 }
 } // Anonymous namespace
 
-void TranslatorVisitor::S2R(u64 insn) {
+void TranslatorVisitor::S2R(uint64_t insn) {
     union {
-        u64 raw;
+        uint64_t raw;
         BitField<0, 8, IR::Reg> dest_reg;
         BitField<20, 8, SpecialRegister> src_reg;
     } const s2r{insn};

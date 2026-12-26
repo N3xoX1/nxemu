@@ -6,7 +6,7 @@
 #include <unordered_map>
 
 #include "yuzu_common/common_funcs.h"
-#include "yuzu_common/common_types.h"
+#include <cstdint>
 #include "common/math_util.h"
 #include "yuzu_video_core/framebuffer_config.h"
 #include "yuzu_video_core/metal_common/metal_wrapper.h"
@@ -43,16 +43,16 @@ public:
     /// overlays load and blend over it with `blending`. `screen` is where in the
     /// drawable the frame goes, outside it we clear to the background colour so
     /// a window with a different aspect ratio letterboxes instead of stretching.
-    void Draw(MTL::Texture* source, MTL::Texture* target, u32 target_width, u32 target_height,
-              f32 crop_left, f32 crop_top, f32 crop_right, f32 crop_bottom,
+    void Draw(MTL::Texture* source, MTL::Texture* target, uint32_t target_width, uint32_t target_height,
+              float crop_left, float crop_top, float crop_right, float crop_bottom,
               Tegra::BlendMode blending = Tegra::BlendMode::Opaque,
-              bool is_base_layer = true, const Common::Rectangle<u32>& screen = {},
+              bool is_base_layer = true, const Common::Rectangle<uint32_t>& screen = {},
               bool apply_post_processing = true);
 
     /// Which fragment program the present pass runs. Nearest and bilinear aren't
     /// in here, those are just sampler state over the plain program. The rest
     /// rebuild the source from several texels so each needs its own function.
-    enum class Filter : u32 {
+    enum class Filter : uint32_t {
         Standard = 0,
         Cubic,
         Gaussian,
@@ -106,23 +106,23 @@ private:
     /// an input content size, there's no input origin, so we can only express
     /// the crop's extent. A crop that doesn't start at the top-left falls back
     /// to the normal filter path instead of scaling the wrong region.
-    [[nodiscard]] MTL::Texture* MetalFxUpscale(MTL::Texture* source, u32 target_width,
-                                               u32 target_height, f32 crop_left, f32 crop_top,
-                                               f32 crop_right, f32 crop_bottom);
+    [[nodiscard]] MTL::Texture* MetalFxUpscale(MTL::Texture* source, uint32_t target_width,
+                                               uint32_t target_height, float crop_left, float crop_top,
+                                               float crop_right, float crop_bottom);
 
     /// Runs FSR's EASU pass into an intermediate target and returns it, so the
     /// present pass after it only has to run RCAS over the result. Returns
     /// @p source untouched if the target can't be allocated, that way the
     /// caller's path is the same either way.
-    [[nodiscard]] MTL::Texture* FsrUpscale(MTL::Texture* source, u32 target_width,
-                                           u32 target_height, f32 crop_left, f32 crop_top,
-                                           f32 crop_right, f32 crop_bottom);
+    [[nodiscard]] MTL::Texture* FsrUpscale(MTL::Texture* source, uint32_t target_width,
+                                           uint32_t target_height, float crop_left, float crop_top,
+                                           float crop_right, float crop_bottom);
 
     /// Runs Area downscaling into a linear output-sized intermediate so CAS can
     /// sharpen the reduced image rather than the high-resolution source texels.
-    [[nodiscard]] MTL::Texture* AreaDownscale(MTL::Texture* source, u32 target_width,
-                                              u32 target_height, f32 crop_left, f32 crop_top,
-                                              f32 crop_right, f32 crop_bottom);
+    [[nodiscard]] MTL::Texture* AreaDownscale(MTL::Texture* source, uint32_t target_width,
+                                              uint32_t target_height, float crop_left, float crop_top,
+                                              float crop_right, float crop_bottom);
 
     /// Runs the FXAA pass unconditionally and returns the antialiased texture,
     /// or @p source untouched if its target can't be allocated. Used both when
@@ -142,7 +142,7 @@ private:
     Owned<MTL::Library> library;
     /// Keyed by target format, blend mode and filter. The user can change the
     /// filter at any time and changing it back shouldn't recompile.
-    std::unordered_map<u64, Owned<MTL::RenderPipelineState>> pipelines;
+    std::unordered_map<uint64_t, Owned<MTL::RenderPipelineState>> pipelines;
     Owned<MTL::SamplerState> sampler_linear;
     Owned<MTL::SamplerState> sampler_nearest;
 
@@ -151,26 +151,26 @@ private:
 
     /// EASU's output, held at display resolution between the two FSR passes.
     Owned<MTL::Texture> fsr_texture;
-    u32 fsr_width{};
-    u32 fsr_height{};
+    uint32_t fsr_width{};
+    uint32_t fsr_height{};
 
     /// Output-sized linear intermediate for Area downscale followed by CAS.
     Owned<MTL::Texture> downscale_texture;
-    u32 downscale_width{};
-    u32 downscale_height{};
+    uint32_t downscale_width{};
+    uint32_t downscale_height{};
 
     /// MetalFX spatial upscale, built through the Metal 4 compiler.
     Owned<MTL4FX::SpatialScaler> metalfx_scaler_mtl4;
     Owned<MTL::Texture> metalfx_output;
-    u32 metalfx_input_width{};
-    u32 metalfx_input_height{};
-    u32 metalfx_output_width{};
-    u32 metalfx_output_height{};
+    uint32_t metalfx_input_width{};
+    uint32_t metalfx_input_height{};
+    uint32_t metalfx_output_width{};
+    uint32_t metalfx_output_height{};
     MTL::PixelFormat metalfx_input_format{MTL::PixelFormatInvalid};
     /// Input content region the scaler was built for. Changing it needs a
     /// rebuild, the scaler ignores a later one.
-    u32 metalfx_content_width{};
-    u32 metalfx_content_height{};
+    uint32_t metalfx_content_width{};
+    uint32_t metalfx_content_height{};
 
     /// SMAA's two intermediates and its two constant lookup textures.
     Owned<MTL::Texture> smaa_edges;
@@ -178,10 +178,10 @@ private:
     Owned<MTL::Texture> smaa_output;
     Owned<MTL::Texture> smaa_area_lut;
     Owned<MTL::Texture> smaa_search_lut;
-    u32 smaa_width{};
-    u32 smaa_height{};
-    u32 aa_width{};
-    u32 aa_height{};
+    uint32_t smaa_width{};
+    uint32_t smaa_height{};
+    uint32_t aa_width{};
+    uint32_t aa_height{};
     MTL::PixelFormat aa_format{MTL::PixelFormatInvalid};
 
 #ifdef NXEMU_ENABLE_INTEL_CMAA2
@@ -197,10 +197,10 @@ private:
     Owned<MTL::Buffer> cmaa2_items;
     Owned<MTL::Buffer> cmaa2_control;
     Owned<MTL::Buffer> cmaa2_indirect;
-    u32 cmaa2_width{};
-    u32 cmaa2_height{};
-    u32 cmaa2_candidate_bytes{};
-    u32 cmaa2_item_bytes{};
+    uint32_t cmaa2_width{};
+    uint32_t cmaa2_height{};
+    uint32_t cmaa2_candidate_bytes{};
+    uint32_t cmaa2_item_bytes{};
     MTL::PixelFormat cmaa2_format{MTL::PixelFormatInvalid};
 #endif
 };

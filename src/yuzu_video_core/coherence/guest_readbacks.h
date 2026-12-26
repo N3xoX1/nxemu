@@ -9,7 +9,8 @@
 #include <cstddef>
 #include <mutex>
 
-#include "yuzu_common/common_types.h"
+#include "yuzu_video_core/address_types.h"
+#include <cstdint>
 
 namespace VideoCommon::Coherence {
 
@@ -21,19 +22,19 @@ public:
     static constexpr size_t Capacity = 256;
 
     /// Changes with each write back. Take it before reading guest memory.
-    [[nodiscard]] u64 Serial() const noexcept {
+    [[nodiscard]] uint64_t Serial() const noexcept {
         return serial.load(std::memory_order_acquire);
     }
 
     /// Call it once the bytes are in guest memory. The owner is the image that they come from, 0
     /// for a buffer.
-    void Record(DAddr begin, u64 size, u64 owner = 0) {
+    void Record(DAddr begin, uint64_t size, uint64_t owner = 0) {
         if (size == 0) {
             return;
         }
         const DAddr end = begin + size;
         std::scoped_lock lock{mutex};
-        const u64 next = serial.load(std::memory_order_relaxed) + 1;
+        const uint64_t next = serial.load(std::memory_order_relaxed) + 1;
         Entry& last = entries[newest];
         if (last.serial != 0 && last.owner == owner && begin <= last.end && end >= last.begin) {
             last.begin = (std::min)(last.begin, begin);
@@ -50,7 +51,7 @@ public:
     /// Calls func(begin, end) for the parts of a range written back after a serial, except by its
     /// owner (never 0). Returns false when some of them are forgotten.
     template <typename Func>
-    [[nodiscard]] bool ForEachSince(u64 since, DAddr begin, DAddr end, u64 owner, Func&& func) const {
+    [[nodiscard]] bool ForEachSince(uint64_t since, DAddr begin, DAddr end, uint64_t owner, Func&& func) const {
         if (Serial() == since) {
             return true;
         }
@@ -71,15 +72,15 @@ private:
     struct Entry {
         DAddr begin{};
         DAddr end{};
-        u64 owner{};
-        u64 serial{}; ///< 0 when unused
+        uint64_t owner{};
+        uint64_t serial{}; ///< 0 when unused
     };
 
     mutable std::mutex mutex;
     std::array<Entry, Capacity> entries{};
     size_t newest{};
-    u64 forgotten{};
-    std::atomic<u64> serial{};
+    uint64_t forgotten{};
+    std::atomic<uint64_t> serial{};
 };
 
 } // namespace VideoCommon::Coherence

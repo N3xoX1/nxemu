@@ -2,19 +2,19 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 
 #include "common/bit_field.h"
-#include "yuzu_common/common_types.h"
+#include <cstdint>
 #include "yuzu_shader_recompiler/frontend/maxwell/translate/impl/impl.h"
 
 namespace Shader::Maxwell {
 namespace {
-void SHL(TranslatorVisitor& v, u64 insn, const IR::U32& unsafe_shift) {
+void SHL(TranslatorVisitor& v, uint64_t insn, const IR::U32& unsafe_shift) {
     union {
-        u64 insn;
+        uint64_t insn;
         BitField<0, 8, IR::Reg> dest_reg;
         BitField<8, 8, IR::Reg> src_reg_a;
-        BitField<39, 1, u64> w;
-        BitField<43, 1, u64> x;
-        BitField<47, 1, u64> cc;
+        BitField<39, 1, uint64_t> w;
+        BitField<43, 1, uint64_t> x;
+        BitField<47, 1, uint64_t> cc;
     } const shl{insn};
 
     if (shl.x != 0) {
@@ -55,15 +55,15 @@ void SHL(TranslatorVisitor& v, u64 insn, const IR::U32& unsafe_shift) {
 }
 } // Anonymous namespace
 
-void TranslatorVisitor::SHL_reg(u64 insn) {
+void TranslatorVisitor::SHL_reg(uint64_t insn) {
     SHL(*this, insn, GetReg20(insn));
 }
 
-void TranslatorVisitor::SHL_cbuf(u64 insn) {
+void TranslatorVisitor::SHL_cbuf(uint64_t insn) {
     SHL(*this, insn, GetCbuf(insn));
 }
 
-void TranslatorVisitor::SHL_imm(u64 insn) {
+void TranslatorVisitor::SHL_imm(uint64_t insn) {
     SHL(*this, insn, GetImm20(insn));
 }
 

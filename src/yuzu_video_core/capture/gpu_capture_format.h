@@ -43,62 +43,62 @@ struct RecordHeader {
 
 // Record payloads are listed next to each type. All integers are little endian.
 enum class Rec : uint16_t {
-    // u32 result, u64 address_space_bits, u64 split_address, u64 big_page_bits, u64 page_bits
+    // uint32_t result, uint64_t address_space_bits, uint64_t split_address, uint64_t big_page_bits, uint64_t page_bits
     AllocAs = 1,
-    // u32 gmmu, u64 gpu_addr, u64 device_addr, u64 size, u16 kind, u8 big_pages
+    // uint32_t gmmu, uint64_t gpu_addr, uint64_t device_addr, uint64_t size, uint16_t kind, uint8_t big_pages
     MapBuffer,
-    // u32 gmmu, u64 gpu_addr, u64 size, u8 big_pages
+    // uint32_t gmmu, uint64_t gpu_addr, uint64_t size, uint8_t big_pages
     MapSparse,
-    // u32 gmmu, u64 gpu_addr, u64 size
+    // uint32_t gmmu, uint64_t gpu_addr, uint64_t size
     Unmap,
-    // u64 result, u64 size
+    // uint64_t result, uint64_t size
     Host1xMemoryAllocate,
-    // u32 result, u32 size
+    // uint32_t result, uint32_t size
     Host1xAllocatorAllocate,
-    // u32 address, u32 size
+    // uint32_t address, uint32_t size
     Host1xAllocatorFree,
-    // u64 address, u64 virtual_address, u64 size
+    // uint64_t address, uint64_t virtual_address, uint64_t size
     Host1xGMMUMap,
-    // u64 address, u64 size
+    // uint64_t address, uint64_t size
     Host1xGMMUUnmap,
-    // u64 address, u64 virtual_address, u64 size, u64 asid, u8 track,
-    // u32 run_count, then run_count x {u64 first_page_offset, u64 physical_address, u64 pages}
+    // uint64_t address, uint64_t virtual_address, uint64_t size, uint64_t asid, uint8_t track,
+    // uint32_t run_count, then run_count x {uint64_t first_page_offset, uint64_t physical_address, uint64_t pages}
     // (physical_address 0 = unmapped). Lets the replayer answer GetPointerSilent.
     Host1xMemoryMap,
-    // u64 address, u64 size
+    // uint64_t address, uint64_t size
     Host1xMemoryUnmap,
-    // u64 region_start, u64 region_size
+    // uint64_t region_start, uint64_t region_size
     Host1xFree,
-    // u64 address, u64 virtual_address, u64 size, u64 asid
+    // uint64_t address, uint64_t virtual_address, uint64_t size, uint64_t asid
     Host1xTrackContinuity,
-    // u64 asid
+    // uint64_t asid
     RegisterProcess,
-    // u64 asid
+    // uint64_t asid
     UnregisterProcess,
-    // s32 bind_id
+    // int32_t bind_id
     AllocateChannel,
-    // s32 bind_id, u64 program_id
+    // int32_t bind_id, uint64_t program_id
     ChannelInit,
-    // s32 bind_id, u32 gmmu
+    // int32_t bind_id, uint32_t gmmu
     ChannelSetMemoryManager,
-    // u32 id
+    // uint32_t id
     SyncpointIncrement,
-    // u32 layer_count, u32 fence_count, VideoFramebufferConfig[layer_count], VideoNvFence[fence_count]
+    // uint32_t layer_count, uint32_t fence_count, VideoFramebufferConfig[layer_count], VideoNvFence[fence_count]
     Composite,
-    // u32 width, u32 height
+    // uint32_t width, uint32_t height
     FramebufferLayout,
-    // s32 bind_id, u32 entry_count, u32 prefetch_count, u64[entry_count], u32[prefetch_count]
+    // int32_t bind_id, uint32_t entry_count, uint32_t prefetch_count, uint64_t[entry_count], uint32_t[prefetch_count]
     Submit,
-    // Runs of changed guest memory: repeated {u64 physical_address, u32 size, u8[size]}
+    // Runs of changed guest memory: repeated {uint64_t physical_address, uint32_t size, uint8_t[size]}
     MemDiff,
-    // u64 frame_index, u64 host_time_ns. Written after each Composite.
+    // uint64_t frame_index, uint64_t host_time_ns. Written after each Composite.
     Frame,
-    // u64 record_count. Last record of a complete capture.
+    // uint64_t record_count. Last record of a complete capture.
     End,
     // Hot start only, written once before the first MemDiff (the full memory snapshot):
-    // u32 count, u32 guest[count], u32 host[count], optional u32 completed[count]
+    // uint32_t count, uint32_t guest[count], uint32_t host[count], optional uint32_t completed[count]
     SyncpointState,
-    // s32 bind_id, then the engine state of the channel (StateAccess::SaveChannel)
+    // int32_t bind_id, then the engine state of the channel (StateAccess::SaveChannel)
     ChannelState,
     // No payload. A layer was removed while the last Composite still waited for its fences:
     // that frame is never composed.

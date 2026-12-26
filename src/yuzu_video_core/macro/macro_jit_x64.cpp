@@ -10,7 +10,7 @@
 
 #include "yuzu_common/assert_format.h"
 #include "common/bit_field.h"
-#include "yuzu_common/common_types.h"
+#include <cstdint>
 #include "yuzu_common/logging/log.h"
 #include "yuzu_video_core/macro/xbyak_abi.h"
 #include "yuzu_video_core/macro/xbyak_util.h"
@@ -45,13 +45,13 @@ std::bitset<32> PersistentCallerSavedRegs() {
 
 class MacroJITx64Impl final : public Xbyak::CodeGenerator, public CachedMacro {
 public:
-    explicit MacroJITx64Impl(Engines::Maxwell3D& maxwell3d_, const std::vector<u32>& code_)
+    explicit MacroJITx64Impl(Engines::Maxwell3D& maxwell3d_, const std::vector<uint32_t>& code_)
         : CodeGenerator{MAX_CODE_SIZE}, labels(code_.size() + 1), delay_skip(code_.size()),
           code{code_}, maxwell3d{maxwell3d_} {
         Compile();
     }
 
-    void Execute(const std::vector<u32>& parameters, u32 method) override;
+    void Execute(const std::vector<uint32_t>& parameters, uint32_t method) override;
 
     void Compile_ALU(Macro::Opcode opcode);
     void Compile_AddImmediate(Macro::Opcode opcode);
@@ -68,20 +68,20 @@ private:
     bool Compile_NextInstruction();
 
     Xbyak::Reg32 Compile_FetchParameter();
-    Xbyak::Reg32 Compile_GetRegister(u32 index, Xbyak::Reg32 dst);
+    Xbyak::Reg32 Compile_GetRegister(uint32_t index, Xbyak::Reg32 dst);
 
-    void Compile_ProcessResult(Macro::ResultOperation operation, u32 reg);
+    void Compile_ProcessResult(Macro::ResultOperation operation, uint32_t reg);
     void Compile_Send(Xbyak::Reg32 value);
 
     Macro::Opcode GetOpCode() const;
 
     struct JITState {
         Engines::Maxwell3D* maxwell3d{};
-        std::array<u32, Macro::NUM_MACRO_REGISTERS> registers{};
-        u32 carry_flag{};
+        std::array<uint32_t, Macro::NUM_MACRO_REGISTERS> registers{};
+        uint32_t carry_flag{};
     };
     static_assert(offsetof(JITState, maxwell3d) == 0, "Maxwell3D is not at 0x0");
-    using ProgramType = void (*)(JITState*, const u32*, const u32*);
+    using ProgramType = void (*)(JITState*, const uint32_t*, const uint32_t*);
 
     struct OptimizerState {
         bool can_skip_carry{};
@@ -101,13 +101,13 @@ private:
     Xbyak::Label end_of_code{};
 
     bool is_delay_slot{};
-    u32 pc{};
+    uint32_t pc{};
 
-    const std::vector<u32>& code;
+    const std::vector<uint32_t>& code;
     Engines::Maxwell3D& maxwell3d;
 };
 
-void MacroJITx64Impl::Execute(const std::vector<u32>& parameters, u32 method) {
+void MacroJITx64Impl::Execute(const std::vector<uint32_t>& parameters, uint32_t method) {
     ASSERT_OR_EXECUTE(program != nullptr, { return; });
     JITState state{};
     state.maxwell3d = &maxwell3d;
@@ -236,7 +236,7 @@ void MacroJITx64Impl::Compile_ExtractInsert(Macro::Opcode opcode) {
     Xbyak::Reg32 dst = Compile_GetRegister(opcode.src_a, RESULT);
     Xbyak::Reg32 src = Compile_GetRegister(opcode.src_b, eax);
 
-    const u32 mask = ~(opcode.GetBitfieldMask() << opcode.bf_dst_bit);
+    const uint32_t mask = ~(opcode.GetBitfieldMask() << opcode.bf_dst_bit);
     and_(dst, mask);
     shr(src, opcode.bf_src_bit);
     and_(src, opcode.GetBitfieldMask());
@@ -268,7 +268,7 @@ void MacroJITx64Impl::Compile_ExtractShiftLeftRegister(Macro::Opcode opcode) {
     Compile_ProcessResult(opcode.result_operation, opcode.dst);
 }
 
-void ReadStale(Engines::Maxwell3D* maxwell3d, u32 method) {
+void ReadStale(Engines::Maxwell3D* maxwell3d, uint32_t method) {
     maxwell3d->FrontReadStale(method);
 }
 
@@ -293,7 +293,7 @@ void MacroJITx64Impl::Compile_Read(Macro::Opcode opcode) {
     // Equivalent to Engines::Maxwell3D::GetFrontRegisterValue:
     if (optimizer.enable_asserts) {
         Xbyak::Label pass_range_check;
-        cmp(RESULT, static_cast<u32>(Engines::Maxwell3D::Regs::NUM_REGS));
+        cmp(RESULT, static_cast<uint32_t>(Engines::Maxwell3D::Regs::NUM_REGS));
         jb(pass_range_check);
         int3();
         L(pass_range_check);
@@ -312,12 +312,12 @@ void MacroJITx64Impl::Compile_Read(Macro::Opcode opcode) {
     L(read);
     mov(RESULT,
         dword[rax + offsetof(Engines::Maxwell3D, front_regs) +
-              offsetof(Engines::Maxwell3D::Regs, reg_array) + RESULT.cvt64() * sizeof(u32)]);
+              offsetof(Engines::Maxwell3D::Regs, reg_array) + RESULT.cvt64() * sizeof(uint32_t)]);
 
     Compile_ProcessResult(opcode.result_operation, opcode.dst);
 }
 
-void Send(Engines::Maxwell3D* maxwell3d, Macro::MethodAddress method_address, u32 value) {
+void Send(Engines::Maxwell3D* maxwell3d, Macro::MethodAddress method_address, uint32_t value) {
     maxwell3d->CallMethod(method_address.address, value, true);
 }
 
@@ -351,8 +351,8 @@ void MacroJITx64Impl::Compile_Send(Xbyak::Reg32 value) {
 
 void MacroJITx64Impl::Compile_Branch(Macro::Opcode opcode) {
     ASSERT_MSG(!is_delay_slot, "Executing a branch in a delay slot is not valid");
-    const s64 target = static_cast<s64>(pc) + static_cast<s64>(opcode.immediate.Value());
-    const size_t jump_address = target >= 0 && static_cast<u64>(target) < code.size()
+    const int64_t target = static_cast<int64_t>(pc) + static_cast<int64_t>(opcode.immediate.Value());
+    const size_t jump_address = target >= 0 && static_cast<uint64_t>(target) < code.size()
         ? static_cast<size_t>(target) : code.size();
 
     Xbyak::Label end;
@@ -401,7 +401,7 @@ void MacroJITx64Impl::Compile_Branch(Macro::Opcode opcode) {
 void MacroJITx64Impl::Optimizer_ScanFlags() {
     optimizer.can_skip_carry = true;
     optimizer.has_delayed_pc = false;
-    for (u32 raw_op : code) {
+    for (uint32_t raw_op : code) {
         Macro::Opcode op{};
         op.raw = raw_op;
 
@@ -451,8 +451,8 @@ void MacroJITx64Impl::Compile() {
     // Check to see if we can skip emitting certain instructions
     Optimizer_ScanFlags();
 
-    const u32 op_count = static_cast<u32>(code.size());
-    for (u32 i = 0; i < op_count; i++) {
+    const uint32_t op_count = static_cast<uint32_t>(code.size());
+    for (uint32_t i = 0; i < op_count; i++) {
         if (i < op_count - 1) {
             pc = i + 1;
             next_opcode = GetOpCode();
@@ -538,7 +538,7 @@ bool MacroJITx64Impl::Compile_NextInstruction() {
 static void WarnInvalidParameter(uintptr_t parameter, uintptr_t max_parameter) {
     LOG_CRITICAL(HW_GPU,
                  "Macro JIT: invalid parameter access 0x{:x} (0x{:x} is the last parameter)",
-                 parameter, max_parameter - sizeof(u32));
+                 parameter, max_parameter - sizeof(uint32_t));
 }
 
 Xbyak::Reg32 MacroJITx64Impl::Compile_FetchParameter() {
@@ -552,29 +552,29 @@ Xbyak::Reg32 MacroJITx64Impl::Compile_FetchParameter() {
     Common::X64::ABI_PopRegistersAndAdjustStack(*this, PersistentCallerSavedRegs(), 0);
     L(parameter_ok);
     mov(eax, dword[PARAMETERS]);
-    add(PARAMETERS, sizeof(u32));
+    add(PARAMETERS, sizeof(uint32_t));
     return eax;
 }
 
-Xbyak::Reg32 MacroJITx64Impl::Compile_GetRegister(u32 index, Xbyak::Reg32 dst) {
+Xbyak::Reg32 MacroJITx64Impl::Compile_GetRegister(uint32_t index, Xbyak::Reg32 dst) {
     if (index == 0) {
         // Register 0 is always zero
         xor_(dst, dst);
     } else {
-        mov(dst, dword[STATE + offsetof(JITState, registers) + index * sizeof(u32)]);
+        mov(dst, dword[STATE + offsetof(JITState, registers) + index * sizeof(uint32_t)]);
     }
 
     return dst;
 }
 
-void MacroJITx64Impl::Compile_ProcessResult(Macro::ResultOperation operation, u32 reg) {
-    const auto SetRegister = [this](u32 reg_index, const Xbyak::Reg32& result) {
+void MacroJITx64Impl::Compile_ProcessResult(Macro::ResultOperation operation, uint32_t reg) {
+    const auto SetRegister = [this](uint32_t reg_index, const Xbyak::Reg32& result) {
         // Register 0 is supposed to always return 0. NOP is implemented as a store to the zero
         // register.
         if (reg_index == 0) {
             return;
         }
-        mov(dword[STATE + offsetof(JITState, registers) + reg_index * sizeof(u32)], result);
+        mov(dword[STATE + offsetof(JITState, registers) + reg_index * sizeof(uint32_t)], result);
     };
     const auto SetMethodAddress = [this](const Xbyak::Reg32& reg32) { mov(METHOD_ADDRESS, reg32); };
 
@@ -633,7 +633,7 @@ Macro::Opcode MacroJITx64Impl::GetOpCode() const {
 MacroJITx64::MacroJITx64(Engines::Maxwell3D& maxwell3d_)
     : MacroEngine{maxwell3d_}, maxwell3d{maxwell3d_} {}
 
-std::unique_ptr<CachedMacro> MacroJITx64::Compile(const std::vector<u32>& code) {
+std::unique_ptr<CachedMacro> MacroJITx64::Compile(const std::vector<uint32_t>& code) {
     return std::make_unique<MacroJITx64Impl>(maxwell3d, code);
 }
 } // namespace Tegra

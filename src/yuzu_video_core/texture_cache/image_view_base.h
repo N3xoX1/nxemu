@@ -4,6 +4,7 @@
 #pragma once
 
 #include "yuzu_common/common_funcs.h"
+#include "yuzu_video_core/address_types.h"
 #include "yuzu_video_core/surface.h"
 #include "yuzu_video_core/texture_cache/types.h"
 
@@ -16,7 +17,7 @@ struct ImageInfo;
 
 struct NullImageViewParams {};
 
-enum class ImageViewFlagBits : u16 {
+enum class ImageViewFlagBits : uint16_t {
     PreemtiveDownload = 1 << 0,
     Strong = 1 << 1,
     Slice = 1 << 2,
@@ -44,8 +45,8 @@ struct ImageViewBase {
     ImageViewFlagBits flags{};
     bool is_integer{}; ///< Whether format holds integers, which cannot be filtered
 
-    u64 invalidation_tick = 0;
-    u64 modification_tick = 0;
+    uint64_t invalidation_tick = 0;
+    uint64_t modification_tick = 0;
 };
 
 } // namespace VideoCommon

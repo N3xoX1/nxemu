@@ -9,27 +9,27 @@
 
 namespace Tegra::Texture::BCN {
 
-using BCNCompressor = void(u8* block_output, const u8* block_input, bool any_alpha);
+using BCNCompressor = void(uint8_t* block_output, const uint8_t* block_input, bool any_alpha);
 
-template <u32 BytesPerBlock, bool ThresholdAlpha = false>
+template <uint32_t BytesPerBlock, bool ThresholdAlpha = false>
 void CompressBCN(std::span<const uint8_t> data, uint32_t width, uint32_t height, uint32_t depth,
                  std::span<uint8_t> output, BCNCompressor f) {
-    constexpr u8 alpha_threshold = 128;
-    constexpr u32 bytes_per_px = 4;
-    const u32 plane_dim = width * height;
+    constexpr uint8_t alpha_threshold = 128;
+    constexpr uint32_t bytes_per_px = 4;
+    const uint32_t plane_dim = width * height;
 
     Common::ThreadWorker& workers{GetThreadWorkers()};
 
-    for (u32 z = 0; z < depth; z++) {
-        for (u32 y = 0; y < height; y += 4) {
+    for (uint32_t z = 0; z < depth; z++) {
+        for (uint32_t y = 0; y < height; y += 4) {
             auto compress_row = [z, y, width, height, plane_dim, f, data, output]() {
-                for (u32 x = 0; x < width; x += 4) {
+                for (uint32_t x = 0; x < width; x += 4) {
                     // Gather 4x4 block of RGBA texels
-                    u8 input_colors[4][4][4];
+                    uint8_t input_colors[4][4][4];
                     bool any_alpha = false;
 
-                    for (u32 j = 0; j < 4; j++) {
-                        for (u32 i = 0; i < 4; i++) {
+                    for (uint32_t j = 0; j < 4; j++) {
+                        for (uint32_t i = 0; i < 4; i++) {
                             const size_t coord =
                                 (z * plane_dim + (y + j) * width + (x + i)) * bytes_per_px;
 
@@ -53,11 +53,11 @@ void CompressBCN(std::span<const uint8_t> data, uint32_t width, uint32_t height,
                         }
                     }
 
-                    const u32 bytes_per_row = BytesPerBlock * Common::DivideUp(width, 4U);
-                    const u32 bytes_per_plane = bytes_per_row * Common::DivideUp(height, 4U);
+                    const uint32_t bytes_per_row = BytesPerBlock * Common::DivideUp(width, 4U);
+                    const uint32_t bytes_per_plane = bytes_per_row * Common::DivideUp(height, 4U);
                     f(output.data() + z * bytes_per_plane + (y / 4) * bytes_per_row +
                           (x / 4) * BytesPerBlock,
-                      reinterpret_cast<u8*>(input_colors), any_alpha);
+                      reinterpret_cast<uint8_t*>(input_colors), any_alpha);
                 }
             };
             workers.QueueWork(std::move(compress_row));
@@ -69,7 +69,7 @@ void CompressBCN(std::span<const uint8_t> data, uint32_t width, uint32_t height,
 void CompressBC1(std::span<const uint8_t> data, uint32_t width, uint32_t height, uint32_t depth,
                  std::span<uint8_t> output) {
     CompressBCN<8, true>(data, width, height, depth, output,
-                         [](u8* block_output, const u8* block_input, bool any_alpha) {
+                         [](uint8_t* block_output, const uint8_t* block_input, bool any_alpha) {
                              stb_compress_bc1_block(block_output, block_input, any_alpha,
                                                     STB_DXT_NORMAL);
                          });
@@ -78,7 +78,7 @@ void CompressBC1(std::span<const uint8_t> data, uint32_t width, uint32_t height,
 void CompressBC3(std::span<const uint8_t> data, uint32_t width, uint32_t height, uint32_t depth,
                  std::span<uint8_t> output) {
     CompressBCN<16, false>(data, width, height, depth, output,
-                           [](u8* block_output, const u8* block_input, bool any_alpha) {
+                           [](uint8_t* block_output, const uint8_t* block_input, bool any_alpha) {
                                stb_compress_bc3_block(block_output, block_input, STB_DXT_NORMAL);
                            });
 }

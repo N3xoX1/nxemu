@@ -17,7 +17,8 @@
 #include <unordered_map>
 #include <vector>
 
-#include "yuzu_common/common_types.h"
+#include "yuzu_video_core/address_types.h"
+#include <cstdint>
 #include "common/polyfill_thread.h"
 #include "common/unique_function.h"
 #include "yuzu_shader_recompiler/environment.h"
@@ -36,7 +37,7 @@ class Memorymanager;
 namespace VideoCommon {
 
 /// Bit of the size dependency mask set by shaders specialized on the texture pool sizes.
-inline constexpr u32 TEXTURE_POOL_SIZE_BIT = 1U << 31;
+inline constexpr uint32_t TEXTURE_POOL_SIZE_BIT = 1U << 31;
 
 /// Sizes of the graphics texture and sampler tables indexed by runtime handles.
 [[nodiscard]] Shader::TexturePoolInfo GraphicsTexturePoolInfo(const IR::ResourceTablesBlock& block);
@@ -49,31 +50,31 @@ class GenericEnvironment : public Shader::Environment {
 public:
     explicit GenericEnvironment() = default;
     explicit GenericEnvironment(Tegra::MemoryManager& gpu_memory_, GPUVAddr program_base_,
-                                u32 start_address_);
+                                uint32_t start_address_);
 
     ~GenericEnvironment() override;
 
-    [[nodiscard]] u32 TextureBoundBuffer() const final;
+    [[nodiscard]] uint32_t TextureBoundBuffer() const final;
 
-    [[nodiscard]] u32 LocalMemorySize() const final;
+    [[nodiscard]] uint32_t LocalMemorySize() const final;
 
-    [[nodiscard]] u32 SharedMemorySize() const final;
+    [[nodiscard]] uint32_t SharedMemorySize() const final;
 
-    [[nodiscard]] std::array<u32, 3> WorkgroupSize() const final;
+    [[nodiscard]] std::array<uint32_t, 3> WorkgroupSize() const final;
 
-    [[nodiscard]] u64 ReadInstruction(u32 address) final;
+    [[nodiscard]] uint64_t ReadInstruction(uint32_t address) final;
 
-    [[nodiscard]] std::optional<u64> Analyze();
+    [[nodiscard]] std::optional<uint64_t> Analyze();
 
     void SetCachedSize(size_t size_bytes);
 
-    void SetCachedCode(std::shared_ptr<const std::vector<u64>> code_, size_t size_bytes);
+    void SetCachedCode(std::shared_ptr<const std::vector<uint64_t>> code_, size_t size_bytes);
 
-    std::shared_ptr<const std::vector<u64>> ShareCachedCode(size_t size_bytes);
+    std::shared_ptr<const std::vector<uint64_t>> ShareCachedCode(size_t size_bytes);
 
     void SetQueryRecording(bool enabled) noexcept { recording_queries=enabled; }
 
-    [[nodiscard]] const std::shared_ptr<const std::vector<u64>>& CachedProgram() const noexcept { return shared_code; }
+    [[nodiscard]] const std::shared_ptr<const std::vector<uint64_t>>& CachedProgram() const noexcept { return shared_code; }
 
     [[nodiscard]] size_t CachedSizeWords() const noexcept;
 
@@ -83,9 +84,9 @@ public:
 
     [[nodiscard]] bool CanBeSerialized() const noexcept;
 
-    [[nodiscard]] u64 CalculateHash() const;
+    [[nodiscard]] uint64_t CalculateHash() const;
 
-    void Dump(u64 pipeline_hash, u64 shader_hash) override;
+    void Dump(uint64_t pipeline_hash, uint64_t shader_hash) override;
 
     void Serialize(std::ostream& file) const;
 
@@ -98,42 +99,42 @@ public:
     }
 
     // Banks whose bound sizes were actually queried during shader translation.
-    [[nodiscard]] u32 CbufSizeMask() const noexcept;
+    [[nodiscard]] uint32_t CbufSizeMask() const noexcept;
 
 protected:
-    std::span<const u64> Code() const noexcept {
-        return shared_code ? std::span<const u64>(*shared_code) : std::span<const u64>(code);
+    std::span<const uint64_t> Code() const noexcept {
+        return shared_code ? std::span<const uint64_t>(*shared_code) : std::span<const uint64_t>(code);
     }
-    std::optional<u64> TryFindSize();
+    std::optional<uint64_t> TryFindSize();
 
     /// Returns std::nullopt when the handle points outside of the texture table, which the
     /// texture cache binds as a null image view.
-    std::optional<Tegra::Texture::TICEntry> ReadTextureInfo(GPUVAddr tic_addr, u32 tic_limit,
-                                                            bool via_header_index, u32 raw);
+    std::optional<Tegra::Texture::TICEntry> ReadTextureInfo(GPUVAddr tic_addr, uint32_t tic_limit,
+                                                            bool via_header_index, uint32_t raw);
 
     Tegra::MemoryManager* gpu_memory{};
     GPUVAddr program_base{};
 
-    std::vector<u64> code;
-    std::shared_ptr<const std::vector<u64>> shared_code;
-    std::unordered_map<u32, Shader::TextureType> texture_types;
-    std::unordered_map<u32, Shader::TexturePixelFormat> texture_pixel_formats;
-    std::unordered_map<u64, u32> cbuf_values;
-    std::unordered_map<u64, Shader::ReplaceConstant> cbuf_replacements;
+    std::vector<uint64_t> code;
+    std::shared_ptr<const std::vector<uint64_t>> shared_code;
+    std::unordered_map<uint32_t, Shader::TextureType> texture_types;
+    std::unordered_map<uint32_t, Shader::TexturePixelFormat> texture_pixel_formats;
+    std::unordered_map<uint64_t, uint32_t> cbuf_values;
+    std::unordered_map<uint64_t, Shader::ReplaceConstant> cbuf_replacements;
 
-    u32 local_memory_size{};
-    u32 texture_bound{};
-    u32 shared_memory_size{};
-    std::array<u32, 3> workgroup_size{};
+    uint32_t local_memory_size{};
+    uint32_t texture_bound{};
+    uint32_t shared_memory_size{};
+    std::array<uint32_t, 3> workgroup_size{};
 
-    u32 read_lowest = std::numeric_limits<u32>::max();
-    u32 read_highest = 0;
+    uint32_t read_lowest = std::numeric_limits<uint32_t>::max();
+    uint32_t read_highest = 0;
 
-    u32 cached_lowest = std::numeric_limits<u32>::max();
-    u32 cached_highest = 0;
-    u32 initial_offset = 0;
+    uint32_t cached_lowest = std::numeric_limits<uint32_t>::max();
+    uint32_t cached_highest = 0;
+    uint32_t initial_offset = 0;
 
-    u32 viewport_transform_state = 1;
+    uint32_t viewport_transform_state = 1;
 
     bool has_unbound_instructions = false;
     bool has_hle_engine_state = false;
@@ -146,20 +147,20 @@ public:
     struct Snapshot {
         struct ConstantBuffer {
             size_t data_offset{};
-            u32 size{};
+            uint32_t size{};
             bool enabled{};
         };
 
         std::array<std::array<ConstantBuffer, Tegra::Engines::Maxwell3D::Regs::MaxConstBuffers>,
                    Tegra::Engines::Maxwell3D::Regs::MaxShaderStage>
             constant_buffers{};
-        std::vector<u8> constant_buffer_data;
+        std::vector<uint8_t> constant_buffer_data;
         // Shared between snapshots while the guest descriptor table is unchanged.
         std::shared_ptr<const std::vector<Tegra::Texture::TICEntry>> texture_descriptors;
-        std::unordered_map<u64, Shader::ReplaceConstant> cbuf_replacements;
+        std::unordered_map<uint64_t, Shader::ReplaceConstant> cbuf_replacements;
         Shader::TexturePoolInfo texture_pool{};
-        u32 texture_limit{};
-        u32 viewport_transform_state{1};
+        uint32_t texture_limit{};
+        uint32_t viewport_transform_state{1};
         bool via_header_index{};
     };
 
@@ -167,8 +168,8 @@ public:
     explicit GraphicsEnvironment(Tegra::Engines::Maxwell3D& maxwell3d_,
                                  Tegra::MemoryManager& gpu_memory_,
                                  Tegra::Engines::Maxwell3D::Regs::ShaderType program,
-                                 const IR::DrawBlocks& draw, GPUVAddr program_base_, u32 start_address_,
-                                 std::shared_ptr<const std::vector<u64>> cached_code = {},
+                                 const IR::DrawBlocks& draw, GPUVAddr program_base_, uint32_t start_address_,
+                                 std::shared_ptr<const std::vector<uint64_t>> cached_code = {},
                                  size_t cached_size = 0);
 
     ~GraphicsEnvironment() override = default;
@@ -184,37 +185,37 @@ public:
     // Returns null when the bounded snapshot budget cannot accommodate the capture.
     [[nodiscard]] static std::shared_ptr<const Snapshot> CaptureSnapshot(
         Tegra::Engines::Maxwell3D& maxwell3d, Tegra::MemoryManager& gpu_memory,
-        const IR::DrawBlocks& draw, u32 active_stage_mask, SnapshotCache& cache);
+        const IR::DrawBlocks& draw, uint32_t active_stage_mask, SnapshotCache& cache);
 
     void SetSnapshot(std::shared_ptr<const Snapshot> snapshot_);
 
     void ReleaseSnapshot();
 
-    u32 ReadCbufValue(u32 cbuf_index, u32 cbuf_offset) override;
+    uint32_t ReadCbufValue(uint32_t cbuf_index, uint32_t cbuf_offset) override;
 
-    u32 ReadCbufSize(u32 cbuf_index) override;
+    uint32_t ReadCbufSize(uint32_t cbuf_index) override;
 
     std::optional<Shader::TexturePoolInfo> ReadTexturePoolInfo() override;
 
-    Shader::TextureType ReadTextureType(u32 handle) override;
+    Shader::TextureType ReadTextureType(uint32_t handle) override;
 
-    Shader::TexturePixelFormat ReadTexturePixelFormat(u32 handle) override;
+    Shader::TexturePixelFormat ReadTexturePixelFormat(uint32_t handle) override;
 
-    bool IsTexturePixelFormatInteger(u32 handle) override;
+    bool IsTexturePixelFormatInteger(uint32_t handle) override;
 
-    u32 ReadTextureSamples(u32 handle) override;
+    uint32_t ReadTextureSamples(uint32_t handle) override;
 
-    Shader::TextureNumericType ReadTextureNumericType(u32 handle) override;
+    Shader::TextureNumericType ReadTextureNumericType(uint32_t handle) override;
 
-    u32 ReadViewportTransformState() override;
+    uint32_t ReadViewportTransformState() override;
 
-    std::optional<Shader::ReplaceConstant> GetReplaceConstBuffer(u32 bank, u32 offset) override;
+    std::optional<Shader::ReplaceConstant> GetReplaceConstBuffer(uint32_t bank, uint32_t offset) override;
 
 private:
-    [[nodiscard]] std::optional<Tegra::Texture::TICEntry> ReadSnapshotTextureInfo(u32 raw) const;
+    [[nodiscard]] std::optional<Tegra::Texture::TICEntry> ReadSnapshotTextureInfo(uint32_t raw) const;
 
     IR::ResourceTablesBlock tables{};
-    u32 viewport_transform{};
+    uint32_t viewport_transform{};
     Tegra::Engines::Maxwell3D* maxwell3d{};
     std::shared_ptr<const Snapshot> snapshot;
     size_t stage_index{};
@@ -225,32 +226,32 @@ public:
     explicit ComputeEnvironment() = default;
     explicit ComputeEnvironment(const IR::ComputeCommand& command_,
                                 Tegra::MemoryManager& gpu_memory_, GPUVAddr program_base_,
-                                u32 start_address_);
+                                uint32_t start_address_);
 
     ~ComputeEnvironment() override = default;
 
-    u32 ReadCbufValue(u32 cbuf_index, u32 cbuf_offset) override;
+    uint32_t ReadCbufValue(uint32_t cbuf_index, uint32_t cbuf_offset) override;
 
-    u32 ReadCbufSize(u32 cbuf_index) override;
+    uint32_t ReadCbufSize(uint32_t cbuf_index) override;
 
-    u32 ReadTextureTableSize() override;
+    uint32_t ReadTextureTableSize() override;
 
     std::optional<Shader::TexturePoolInfo> ReadTexturePoolInfo() override;
 
-    Shader::TextureType ReadTextureType(u32 handle) override;
+    Shader::TextureType ReadTextureType(uint32_t handle) override;
 
-    Shader::TexturePixelFormat ReadTexturePixelFormat(u32 handle) override;
+    Shader::TexturePixelFormat ReadTexturePixelFormat(uint32_t handle) override;
 
-    bool IsTexturePixelFormatInteger(u32 handle) override;
+    bool IsTexturePixelFormatInteger(uint32_t handle) override;
 
-    u32 ReadTextureSamples(u32 handle) override;
+    uint32_t ReadTextureSamples(uint32_t handle) override;
 
-    Shader::TextureNumericType ReadTextureNumericType(u32 handle) override;
+    Shader::TextureNumericType ReadTextureNumericType(uint32_t handle) override;
 
-    u32 ReadViewportTransformState() override;
+    uint32_t ReadViewportTransformState() override;
 
     std::optional<Shader::ReplaceConstant> GetReplaceConstBuffer(
-        [[maybe_unused]] u32 bank, [[maybe_unused]] u32 offset) override {
+        [[maybe_unused]] uint32_t bank, [[maybe_unused]] uint32_t offset) override {
         return std::nullopt;
     }
 
@@ -269,18 +270,18 @@ public:
     FileEnvironment& operator=(const FileEnvironment&) = delete;
     [[nodiscard]] FileEnvironment CloneForDiagnostic() const { return FileEnvironment(*this); }
     [[nodiscard]] const std::string& CompilationIdentity() const noexcept { return compilation_identity; }
-    [[nodiscard]] size_t SharedCodeBytes() const noexcept { return code ? code->size() * sizeof(u64) : 0; }
+    [[nodiscard]] size_t SharedCodeBytes() const noexcept { return code ? code->size() * sizeof(uint64_t) : 0; }
 
-    void Deserialize(std::istream& file, std::shared_ptr<const std::vector<u64>> shared_program = {},
+    void Deserialize(std::istream& file, std::shared_ptr<const std::vector<uint64_t>> shared_program = {},
                      std::string_view program_fingerprint = {});
-    [[nodiscard]] std::shared_ptr<const std::vector<u64>> ProgramStorage() const noexcept { return code; }
+    [[nodiscard]] std::shared_ptr<const std::vector<uint64_t>> ProgramStorage() const noexcept { return code; }
 
     void BeginReuseProof(bool hle) {
         reuse_hle=hle;reuse_proof_complete=false;reuse_viewport_queried=false;reuse_missing_pool=false;
         replacement_queries.clear();
         semantic_textures = {};
     }
-    [[nodiscard]] u32 ReadTextureQuery(const Shader::TextureHandleSource& source,
+    [[nodiscard]] uint32_t ReadTextureQuery(const Shader::TextureHandleSource& source,
                                      Shader::TextureQueryKind kind) override;
     // No instruction reads occur after synchronous pipeline preparation.
     void SealReuseProof(bool relative_safe) noexcept {
@@ -290,9 +291,9 @@ public:
     [[nodiscard]] size_t ProgramBytes() const noexcept { return program_bytes; }
     [[nodiscard]] bool HasReusableProgramLayout() const noexcept {
         return program_bytes && read_lowest==start_address && read_highest>=read_lowest &&
-               u64{read_highest}-read_lowest+sizeof(u64)==program_bytes;
+               uint64_t{read_highest}-read_lowest+sizeof(uint64_t)==program_bytes;
     }
-    [[nodiscard]] bool ReusableAt(u32 target) const noexcept {
+    [[nodiscard]] bool ReusableAt(uint32_t target) const noexcept {
         return reuse_proof_complete && reuse_relative_safe && start_address%32==target%32 &&
                program_bytes<=UINT32_MAX-target;
     }
@@ -307,12 +308,12 @@ public:
     // A shared host key does not prove that compilation inputs are equivalent.
     [[nodiscard]] bool HasSameCompilationInputs(const FileEnvironment& other) const noexcept;
     [[nodiscard]] size_t CompilationInputBytes() const noexcept;
-    [[nodiscard]] bool HasCapturedCbufBank(u32 bank) const noexcept {
+    [[nodiscard]] bool HasCapturedCbufBank(uint32_t bank) const noexcept {
         return std::ranges::any_of(cbuf_values,[bank](const auto& entry) {
-            return entry.first>>32==bank && static_cast<u32>(entry.first)!=UINT32_MAX;
+            return entry.first>>32==bank && static_cast<uint32_t>(entry.first)!=UINT32_MAX;
         });
     }
-    [[nodiscard]] u32 CompilationDifferenceMask(const FileEnvironment& other) const noexcept;
+    [[nodiscard]] uint32_t CompilationDifferenceMask(const FileEnvironment& other) const noexcept;
 
     // Records which questions the next translation asks (TakeQuestions). hle: translate as for an HLE macro
     // draw, asking about every constant buffer replacement.
@@ -329,50 +330,50 @@ public:
     // The stored form GenericEnvironment::Serialize writes, which Deserialize reads.
     void Serialize(std::ostream& file) const;
 
-    [[nodiscard]] u64 ReadInstruction(u32 address) override;
+    [[nodiscard]] uint64_t ReadInstruction(uint32_t address) override;
 
-    [[nodiscard]] u32 ReadCbufValue(u32 cbuf_index, u32 cbuf_offset) override;
+    [[nodiscard]] uint32_t ReadCbufValue(uint32_t cbuf_index, uint32_t cbuf_offset) override;
 
-    [[nodiscard]] u32 ReadCbufSize(u32 cbuf_index) override;
+    [[nodiscard]] uint32_t ReadCbufSize(uint32_t cbuf_index) override;
 
-    [[nodiscard]] u32 ReadTextureTableSize() override;
+    [[nodiscard]] uint32_t ReadTextureTableSize() override;
 
     [[nodiscard]] std::optional<Shader::TexturePoolInfo> ReadTexturePoolInfo() override;
 
-    [[nodiscard]] u32 CbufSizeMask() const noexcept;
+    [[nodiscard]] uint32_t CbufSizeMask() const noexcept;
 
-    [[nodiscard]] Shader::TextureType ReadTextureType(u32 handle) override;
+    [[nodiscard]] Shader::TextureType ReadTextureType(uint32_t handle) override;
 
-    [[nodiscard]] Shader::TexturePixelFormat ReadTexturePixelFormat(u32 handle) override;
+    [[nodiscard]] Shader::TexturePixelFormat ReadTexturePixelFormat(uint32_t handle) override;
 
-    [[nodiscard]] bool IsTexturePixelFormatInteger(u32 handle) override;
+    [[nodiscard]] bool IsTexturePixelFormatInteger(uint32_t handle) override;
 
-    [[nodiscard]] u32 ReadTextureSamples(u32 handle) override;
+    [[nodiscard]] uint32_t ReadTextureSamples(uint32_t handle) override;
 
-    [[nodiscard]] Shader::TextureNumericType ReadTextureNumericType(u32 handle) override;
+    [[nodiscard]] Shader::TextureNumericType ReadTextureNumericType(uint32_t handle) override;
 
-    [[nodiscard]] u32 ReadViewportTransformState() override;
+    [[nodiscard]] uint32_t ReadViewportTransformState() override;
 
-    [[nodiscard]] u32 LocalMemorySize() const override;
+    [[nodiscard]] uint32_t LocalMemorySize() const override;
 
-    [[nodiscard]] u32 SharedMemorySize() const override;
+    [[nodiscard]] uint32_t SharedMemorySize() const override;
 
-    [[nodiscard]] u32 TextureBoundBuffer() const override;
+    [[nodiscard]] uint32_t TextureBoundBuffer() const override;
 
-    [[nodiscard]] std::array<u32, 3> WorkgroupSize() const override;
+    [[nodiscard]] std::array<uint32_t, 3> WorkgroupSize() const override;
 
-    [[nodiscard]] std::optional<Shader::ReplaceConstant> GetReplaceConstBuffer(u32 bank,
-                                                                               u32 offset) override;
+    [[nodiscard]] std::optional<Shader::ReplaceConstant> GetReplaceConstBuffer(uint32_t bank,
+                                                                               uint32_t offset) override;
 
     [[nodiscard]] bool HasHLEMacroState() const override {
         return reuse_hle.value_or((asked && asked->hle) || !cbuf_replacements.empty());
     }
 
-    void Dump(u64 pipeline_hash, u64 shader_hash) override;
+    void Dump(uint64_t pipeline_hash, uint64_t shader_hash) override;
 
 private:
     FileEnvironment(const FileEnvironment&) = default;
-    std::shared_ptr<const std::vector<u64>> code;
+    std::shared_ptr<const std::vector<uint64_t>> code;
     std::string compilation_identity,program_digest;
     size_t program_bytes{};
     std::optional<bool> reuse_hle;
@@ -381,20 +382,20 @@ private:
     std::optional<ShaderProfile::AskedQuestions> asked;
     bool asking_texture{};
     bool reuse_proof_complete{},reuse_viewport_queried{},reuse_relative_safe{},reuse_missing_pool{};
-    std::unordered_map<u64,std::optional<Shader::ReplaceConstant>> replacement_queries;
+    std::unordered_map<uint64_t,std::optional<Shader::ReplaceConstant>> replacement_queries;
     ShaderProfile::SemanticTextureProof semantic_textures;
-    std::unordered_map<u32, Shader::TextureType> texture_types;
-    std::unordered_map<u32, Shader::TexturePixelFormat> texture_pixel_formats;
-    std::unordered_map<u64, u32> cbuf_values;
-    std::unordered_map<u64, Shader::ReplaceConstant> cbuf_replacements;
-    std::array<u32, 3> workgroup_size{};
-    u32 local_memory_size{};
-    u32 shared_memory_size{};
-    u32 texture_bound{};
-    u32 read_lowest{};
-    u32 read_highest{};
-    u32 initial_offset{};
-    u32 viewport_transform_state = 1;
+    std::unordered_map<uint32_t, Shader::TextureType> texture_types;
+    std::unordered_map<uint32_t, Shader::TexturePixelFormat> texture_pixel_formats;
+    std::unordered_map<uint64_t, uint32_t> cbuf_values;
+    std::unordered_map<uint64_t, Shader::ReplaceConstant> cbuf_replacements;
+    std::array<uint32_t, 3> workgroup_size{};
+    uint32_t local_memory_size{};
+    uint32_t shared_memory_size{};
+    uint32_t texture_bound{};
+    uint32_t read_lowest{};
+    uint32_t read_highest{};
+    uint32_t initial_offset{};
+    uint32_t viewport_transform_state = 1;
 };
 
 // A cached environment kept in its stored form until its pipeline is built. Startup
@@ -409,7 +410,7 @@ public:
 
     [[nodiscard]] Shader::Stage ShaderStage() const noexcept { return parts->stage; }
     [[nodiscard]] const Shader::ProgramHeader& SPH() const noexcept { return parts->sph; }
-    [[nodiscard]] u32 CbufSizeMask() const noexcept { return parts->cbuf_size_mask; }
+    [[nodiscard]] uint32_t CbufSizeMask() const noexcept { return parts->cbuf_size_mask; }
     [[nodiscard]] bool HasHLEMacroState() const noexcept { return parts->hle; }
     [[nodiscard]] const std::string& CompilationIdentity() const noexcept { return parts->compilation_identity; }
     [[nodiscard]] bool HasSameCompilationInputs(const StoredEnvironment& other) const noexcept {
@@ -433,7 +434,7 @@ private:
         std::string program_digest, compilation_identity;
         Shader::ProgramHeader sph{};
         Shader::Stage stage{};
-        u32 cbuf_size_mask{};
+        uint32_t cbuf_size_mask{};
         size_t decoded_bytes{}, sealed_bytes{};
         bool hle{};
     };
@@ -441,11 +442,11 @@ private:
 };
 
 void SerializePipeline(std::span<const char> key, std::span<const GenericEnvironment* const> envs,
-                       const std::filesystem::path& filename, u32 cache_version, std::string_view context = {});
+                       const std::filesystem::path& filename, uint32_t cache_version, std::string_view context = {});
 
 template <typename Key, typename Envs>
 void SerializePipeline(const Key& key, const Envs& envs, const std::filesystem::path& filename,
-                       u32 cache_version, std::string_view context = {}) {
+                       uint32_t cache_version, std::string_view context = {}) {
     static_assert(std::is_trivially_copyable_v<Key>);
     static_assert(std::has_unique_object_representations_v<Key>);
     SerializePipeline(std::span(reinterpret_cast<const char*>(&key), sizeof(key)),
@@ -457,14 +458,14 @@ void SerializePipeline(const Key& key, const Envs& envs, const std::filesystem::
 /// repeated. Returns true once the whole legacy file was read; a torn or invalid legacy
 /// tail ends it like the legacy loader did.
 bool MigrateLegacyPipelines(std::stop_token stop_loading, const std::filesystem::path& legacy,
-                            const std::filesystem::path& store, u32 cache_version,
+                            const std::filesystem::path& store, uint32_t cache_version,
                             size_t compute_key_size, size_t graphics_key_size,
                             std::string_view context, size_t& migrated);
 
 /// Loads the pipelines of a cache file. The callbacks return false for a record that is not
 /// needed, such as a duplicate of an earlier one, and the file is rewritten without them.
 void LoadPipelines(
-    std::stop_token stop_loading, const std::filesystem::path& filename, u32 expected_cache_version,
+    std::stop_token stop_loading, const std::filesystem::path& filename, uint32_t expected_cache_version,
     Common::UniqueFunction<bool, std::istream&, FileEnvironment> load_compute,
     Common::UniqueFunction<bool, std::istream&, std::vector<FileEnvironment>> load_graphics);
 

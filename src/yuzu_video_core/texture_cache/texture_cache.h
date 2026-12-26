@@ -14,7 +14,8 @@
 #include "video_settings.h"
 #include "common/alignment.h"
 #include "common/range_sets.inc"
-#include "yuzu_common/common_types.h"
+#include "yuzu_video_core/address_types.h"
+#include <cstdint>
 #include "yuzu_common/assert_format.h"
 #include "yuzu_shader_recompiler/exception.h"
 #include "yuzu_video_core/control/channel_state.h"
@@ -50,10 +51,10 @@ using namespace Common::Literals;
 // allocation after five seconds of small/no requests at 60 FPS. Resetting
 // the logical size does not free memory, and makes the next frame's request
 // size observable without adding work to the upload path.
-inline void MaintainScratch(Common::ScratchBuffer<u8> & scratch, size_t keep_bytes, u32 & small_frames,
+inline void MaintainScratch(Common::ScratchBuffer<uint8_t> & scratch, size_t keep_bytes, uint32_t & small_frames,
                             size_t & peak_bytes)
 {
-    static constexpr u32 SCRATCH_IDLE_FRAMES = 300;
+    static constexpr uint32_t SCRATCH_IDLE_FRAMES = 300;
     peak_bytes = std::max(peak_bytes, scratch.capacity());
     if (scratch.capacity() <= keep_bytes || scratch.size() > keep_bytes)
     {
@@ -61,7 +62,7 @@ inline void MaintainScratch(Common::ScratchBuffer<u8> & scratch, size_t keep_byt
     }
     else if (++small_frames >= SCRATCH_IDLE_FRAMES)
     {
-        scratch = Common::ScratchBuffer<u8>{keep_bytes};
+        scratch = Common::ScratchBuffer<uint8_t>{keep_bytes};
         small_frames = 0;
     }
     scratch.resize_destructive(0);
@@ -101,22 +102,22 @@ TextureCache<P>::TextureCache(Runtime & runtime_, Tegra::MaxwellDeviceMemoryMana
 
     if constexpr (HAS_DEVICE_MEMORY_INFO)
     {
-        const s64 device_local_memory = static_cast<s64>(runtime.GetDeviceLocalMemory());
-        const s64 min_spacing_expected = device_local_memory - 1_GiB;
-        const s64 min_spacing_critical = device_local_memory - 512_MiB;
-        const s64 mem_threshold = std::min(device_local_memory, TARGET_THRESHOLD);
-        const s64 min_vacancy_expected = (6 * mem_threshold) / 10;
-        const s64 min_vacancy_critical = (2 * mem_threshold) / 10;
-        expected_memory = static_cast<u64>(
+        const int64_t device_local_memory = static_cast<int64_t>(runtime.GetDeviceLocalMemory());
+        const int64_t min_spacing_expected = device_local_memory - 1_GiB;
+        const int64_t min_spacing_critical = device_local_memory - 512_MiB;
+        const int64_t mem_threshold = std::min(device_local_memory, TARGET_THRESHOLD);
+        const int64_t min_vacancy_expected = (6 * mem_threshold) / 10;
+        const int64_t min_vacancy_critical = (2 * mem_threshold) / 10;
+        expected_memory = static_cast<uint64_t>(
             std::max(std::min(device_local_memory - min_vacancy_expected, min_spacing_expected),
                      DEFAULT_EXPECTED_MEMORY));
-        critical_memory = static_cast<u64>(
+        critical_memory = static_cast<uint64_t>(
             std::max(std::min(device_local_memory - min_vacancy_critical, min_spacing_critical),
                      DEFAULT_CRITICAL_MEMORY));
-        minimum_memory = static_cast<u64>((device_local_memory - mem_threshold) / 2);
+        minimum_memory = static_cast<uint64_t>((device_local_memory - mem_threshold) / 2);
         // Leave an additional safety margin before the usable memory budget is exhausted.
-        emergency_memory = std::max(critical_memory, static_cast<u64>(
-            std::max<s64>(device_local_memory - 256_MiB, 0)));
+        emergency_memory = std::max(critical_memory, static_cast<uint64_t>(
+            std::max<int64_t>(device_local_memory - 256_MiB, 0)));
     }
     else
     {
@@ -363,7 +364,7 @@ void TextureCache<P>::RunGarbageCollector()
     const size_t queued_before = gc_readbacks.size();
     bool high_priority_mode = false;
     bool aggressive_mode = false;
-    u64 ticks_to_destroy = 0;
+    uint64_t ticks_to_destroy = 0;
     size_t num_iterations = 0;
     size_t max_visits = 0;
     size_t cheap_overlap_budget = 0;
@@ -643,7 +644,7 @@ typename P::ImageView & TextureCache<P>::GetImageView(ImageViewId id) noexcept
 }
 
 template <class P>
-typename P::ImageView & TextureCache<P>::GetImageView(u32 index) noexcept
+typename P::ImageView & TextureCache<P>::GetImageView(uint32_t index) noexcept
 {
     // Visiting can delete the view; the fill visits again until it stays
     std::array<ImageViewInOut, 1> views{{{.index = index}}};
@@ -679,12 +680,12 @@ void TextureCache<P>::ResetBlacklistedScaleRatings(std::span<const ImageViewInOu
 
 template <class P>
 const RuntimeTextureTable& TextureCache<P>::PrepareGraphicsTextureTable(
-    u32 images, u32 samplers, bool render_targets_changed)
+    uint32_t images, uint32_t samplers, bool render_targets_changed)
 {
     const bool new_channel = runtime_table_channel != channel_state;
     runtime_table_channel = channel_state;
     RuntimeTextureTable& table = graphics_texture_table;
-    const u64 mapping_generation = gpu_memory->MappingGeneration();
+    const uint64_t mapping_generation = gpu_memory->MappingGeneration();
     const bool mapping_changed = new_channel || runtime_mapping_generation != mapping_generation;
     const size_t max_images = static_cast<size_t>(channel_state->graphics_image_table.Limit()) + 1;
     const size_t max_samplers =
@@ -721,7 +722,7 @@ const RuntimeTextureTable& TextureCache<P>::PrepareGraphicsTextureTable(
         }
     }
 
-    const u64 previous_view_epoch = runtime_view_epoch;
+    const uint64_t previous_view_epoch = runtime_view_epoch;
     bool resolve = mapping_changed || tics_changed || runtime_view_epoch != image_view_epoch;
     const bool targets_dirty = render_targets_changed ||
                                maxwell3d->dirty.flags[VideoCommon::Dirty::RenderTargets];
@@ -765,7 +766,7 @@ const RuntimeTextureTable& TextureCache<P>::PrepareGraphicsTextureTable(
                 runtime_resolved_images.clear();
                 runtime_prepare_images.clear();
                 runtime_aliased_prepare_images.clear();
-                for (u32 index = 0; index < runtime_tics.size(); ++index) {
+                for (uint32_t index = 0; index < runtime_tics.size(); ++index) {
                     const ImageViewId id = VisitImageView(channel_state->graphics_image_table,
                                                    channel_state->graphics_image_view_ids, index,
                                                    &runtime_tics[index], mapping_changed);
@@ -835,14 +836,14 @@ const RuntimeTextureTable& TextureCache<P>::PrepareGraphicsTextureTable(
 
 template <class P>
 const RuntimeTextureTable& TextureCache<P>::PrepareComputeTextureTable(
-    const VideoCommon::IR::ComputeCommand& dispatch, u32 images, u32 samplers)
+    const VideoCommon::IR::ComputeCommand& dispatch, uint32_t images, uint32_t samplers)
 {
     RuntimeTextureTable& table = compute_texture_table;
     DescriptorTable<TICEntry>& tic_table = channel_state->compute_image_table;
     DescriptorTable<TSCEntry>& tsc_table = channel_state->compute_sampler_table;
     const GPUVAddr tic_addr = dispatch.texture_table;
     const GPUVAddr tsc_addr = dispatch.sampler_table;
-    const u64 mapping_generation = gpu_memory->MappingGeneration();
+    const uint64_t mapping_generation = gpu_memory->MappingGeneration();
     const bool new_tables = compute_table_channel != channel_state ||
                             compute_table_tic_addr != tic_addr ||
                             compute_table_tsc_addr != tsc_addr;
@@ -887,7 +888,7 @@ const RuntimeTextureTable& TextureCache<P>::PrepareComputeTextureTable(
         }
     }
 
-    const u64 previous_view_epoch = compute_view_epoch;
+    const uint64_t previous_view_epoch = compute_view_epoch;
     bool resolve = mapping_changed || tics_changed || compute_view_epoch != image_view_epoch;
     bool resolved = false;
     do {
@@ -896,7 +897,7 @@ const RuntimeTextureTable& TextureCache<P>::PrepareComputeTextureTable(
             resolved = true;
             compute_view_epoch = image_view_epoch;
             compute_resolved_images.clear();
-            for (u32 index = 0; index < compute_tics.size(); ++index) {
+            for (uint32_t index = 0; index < compute_tics.size(); ++index) {
                 // Visiting a non-null view also prepares it
                 const ImageViewId id = VisitImageView(tic_table, channel_state->compute_image_view_ids,
                                                index, &compute_tics[index], mapping_changed);
@@ -947,7 +948,7 @@ void TextureCache<P>::CheckFeedbackLoop(std::span<const ImageViewInOut> views)
 
     // Only writes since the last barrier can be missing from sampled reads, and they went to
     // the current render targets: the render pass changes when they change.
-    const u64 written_tick = runtime.AttachmentBarrierTick() + 1;
+    const uint64_t written_tick = runtime.AttachmentBarrierTick() + 1;
     if (last_rt_written_tick != written_tick)
     {
         return;
@@ -982,7 +983,7 @@ void TextureCache<P>::CheckFeedbackLoop(std::span<const ImageViewInOut> views)
             };
             if (same_fb)
             {
-                for (u32 mask = last_rt_written_color_mask; mask != 0; mask &= mask - 1)
+                for (uint32_t mask = last_rt_written_color_mask; mask != 0; mask &= mask - 1)
                 {
                     add_target(render_targets.color_buffer_ids[std::countr_zero(mask)]);
                 }
@@ -1082,8 +1083,8 @@ void RecordImageAccess(Coherence::PhysicalDependencyTracker& deps, GpuMemory* gp
         static_cast<size_t>(info.resources.levels) <= image.mip_level_offsets.size())
     {
         range = Coherence::ImageByteBounds(
-            image.guest_size_bytes, info.layer_stride, static_cast<u32>(info.resources.layers),
-            std::span<const u32>{image.mip_level_offsets}.first(static_cast<size_t>(info.resources.levels)), sub);
+            image.guest_size_bytes, info.layer_stride, static_cast<uint32_t>(info.resources.layers),
+            std::span<const uint32_t>{image.mip_level_offsets}.first(static_cast<size_t>(info.resources.levels)), sub);
     }
     if (False(image.flags & ImageFlagBits::Sparse))
     {
@@ -1102,19 +1103,19 @@ void RecordImageAccess(Coherence::PhysicalDependencyTracker& deps, GpuMemory* gp
 }
 
 inline Coherence::ImageSubresource MakeDependencySubresource(
-    const ImageBase & image, s32 base_level, s32 level_count, s32 base_layer, s32 layer_count,
+    const ImageBase & image, int32_t base_level, int32_t level_count, int32_t base_layer, int32_t layer_count,
     std::uint8_t aspect_mask = 0) noexcept
 {
-    const s32 img_levels = std::max<s32>(image.info.resources.levels, 1);
-    const s32 img_layers = std::max<s32>(image.info.resources.layers, 1);
+    const int32_t img_levels = std::max<int32_t>(image.info.resources.levels, 1);
+    const int32_t img_layers = std::max<int32_t>(image.info.resources.layers, 1);
     if (level_count <= 0 || layer_count <= 0 || base_level < 0 || base_layer < 0 ||
         base_level > img_levels - level_count || base_layer > img_layers - layer_count ||
-        img_levels > std::numeric_limits<u16>::max() || img_layers > std::numeric_limits<u16>::max())
+        img_levels > std::numeric_limits<uint16_t>::max() || img_layers > std::numeric_limits<uint16_t>::max())
     {
         return {};
     }
-    const s32 eff_levels = level_count;
-    const s32 eff_layers = layer_count;
+    const int32_t eff_levels = level_count;
+    const int32_t eff_layers = layer_count;
     const bool partial_depth_stencil =
         aspect_mask == static_cast<std::uint8_t>(Coherence::ImageAspectBits::Depth) ||
         aspect_mask == static_cast<std::uint8_t>(Coherence::ImageAspectBits::Stencil);
@@ -1125,9 +1126,9 @@ inline Coherence::ImageSubresource MakeDependencySubresource(
         return Coherence::ImageSubresource{};
     }
     Coherence::ImageSubresource sub{};
-    sub.base_level = static_cast<std::uint16_t>(std::max<s32>(base_level, 0));
+    sub.base_level = static_cast<std::uint16_t>(std::max<int32_t>(base_level, 0));
     sub.level_count = static_cast<std::uint16_t>(eff_levels);
-    sub.base_layer = static_cast<std::uint16_t>(std::max<s32>(base_layer, 0));
+    sub.base_layer = static_cast<std::uint16_t>(std::max<int32_t>(base_layer, 0));
     sub.layer_count = static_cast<std::uint16_t>(eff_layers);
     sub.aspect_mask = aspect_mask;
     return sub;
@@ -1135,14 +1136,14 @@ inline Coherence::ImageSubresource MakeDependencySubresource(
 } // namespace
 
 template <class P>
-void TextureCache<P>::RecordClearAccesses(u64 tick, const VideoCommon::IR::ClearCommand & clear)
+void TextureCache<P>::RecordClearAccesses(uint64_t tick, const VideoCommon::IR::ClearCommand & clear)
 {
     if (!coherence_manager || !coherence_manager->DependenciesEnabled()) [[likely]]
     {
         return;
     }
     Coherence::PhysicalDependencyTracker & deps = coherence_manager->Dependencies();
-    const u64 map_gen = coherence_manager->MappingGeneration();
+    const uint64_t map_gen = coherence_manager->MappingGeneration();
     Coherence::ScopedDependencyCommand cmd(
         &deps, Coherence::CommandDescriptor{
                    .kind = Coherence::CommandClass::Clear,
@@ -1160,8 +1161,8 @@ void TextureCache<P>::RecordClearAccesses(u64 tick, const VideoCommon::IR::Clear
         const ImageBase & image = slot_images[view.image_id];
         const Coherence::ImageSubresource sub = MakeDependencySubresource(
             image, view.range.base.level, view.range.extent.levels,
-            view.range.base.layer + static_cast<s32>(clear.layer),
-            clear.layer_count != 0 ? static_cast<s32>(clear.layer_count) : view.range.extent.layers,
+            view.range.base.layer + static_cast<int32_t>(clear.layer),
+            clear.layer_count != 0 ? static_cast<int32_t>(clear.layer_count) : view.range.extent.layers,
             aspect_mask);
         RecordImageAccess(
             deps, gpu_memory, device_memory, image,
@@ -1200,16 +1201,16 @@ void TextureCache<P>::RecordClearAccesses(u64 tick, const VideoCommon::IR::Clear
 }
 
 template <class P>
-void TextureCache<P>::RecordImageTransferAccesses(u64 tick, ImageId image_id, const Image & image,
+void TextureCache<P>::RecordImageTransferAccesses(uint64_t tick, ImageId image_id, const Image & image,
                                                   const SubresourceLayers & subresource,
-                                                  GPUVAddr buffer, u64 size, bool upload)
+                                                  GPUVAddr buffer, uint64_t size, bool upload)
 {
     if (!coherence_manager || !coherence_manager->DependenciesEnabled()) [[likely]]
     {
         return;
     }
     Coherence::PhysicalDependencyTracker & deps = coherence_manager->Dependencies();
-    const u64 map_gen = coherence_manager->MappingGeneration();
+    const uint64_t map_gen = coherence_manager->MappingGeneration();
     Coherence::ScopedDependencyCommand cmd(
         &deps, Coherence::CommandDescriptor{
                    .kind = Coherence::CommandClass::ImageTransfer,
@@ -1246,7 +1247,7 @@ void TextureCache<P>::RecordImageTransferAccesses(u64 tick, ImageId image_id, co
 
 template <class P>
 void TextureCache<P>::RecordGraphicsImageAccesses(std::span<const ImageViewInOut> views,
-                                                  u32 color_write_mask, bool depth_read,
+                                                  uint32_t color_write_mask, bool depth_read,
                                                   bool depth_write, bool has_runtime_table)
 {
     if (!coherence_manager || !coherence_manager->DependenciesEnabled()) [[likely]]
@@ -1254,7 +1255,7 @@ void TextureCache<P>::RecordGraphicsImageAccesses(std::span<const ImageViewInOut
         return;
     }
     Coherence::PhysicalDependencyTracker & deps = coherence_manager->Dependencies();
-    const u64 map_gen = coherence_manager->MappingGeneration();
+    const uint64_t map_gen = coherence_manager->MappingGeneration();
     if (has_runtime_table)
     {
         deps.AddUnknownAccess(Coherence::AccessIntent::Read, Coherence::AccessStage::Texture);
@@ -1357,7 +1358,7 @@ void TextureCache<P>::RecordComputeImageAccesses(std::span<const ImageViewInOut>
         return;
     }
     Coherence::PhysicalDependencyTracker & deps = coherence_manager->Dependencies();
-    const u64 map_gen = coherence_manager->MappingGeneration();
+    const uint64_t map_gen = coherence_manager->MappingGeneration();
     if (has_runtime_table)
     {
         deps.AddUnknownAccess(Coherence::AccessIntent::Read, Coherence::AccessStage::Compute);
@@ -1401,14 +1402,14 @@ void TextureCache<P>::RecordComputeImageAccesses(std::span<const ImageViewInOut>
 }
 
 template <class P>
-void TextureCache<P>::RecordDrawTextureAccesses(u64 tick, const ImageView & src_view)
+void TextureCache<P>::RecordDrawTextureAccesses(uint64_t tick, const ImageView & src_view)
 {
     if (!coherence_manager || !coherence_manager->DependenciesEnabled()) [[likely]]
     {
         return;
     }
     Coherence::PhysicalDependencyTracker & deps = coherence_manager->Dependencies();
-    const u64 map_gen = coherence_manager->MappingGeneration();
+    const uint64_t map_gen = coherence_manager->MappingGeneration();
     Coherence::ScopedDependencyCommand cmd(
         &deps, Coherence::CommandDescriptor{
                    .kind = Coherence::CommandClass::DrawTexture,
@@ -1444,14 +1445,14 @@ void TextureCache<P>::RecordDrawTextureAccesses(u64 tick, const ImageView & src_
 }
 
 template <class P>
-void TextureCache<P>::RecordPresentAccess(u64 tick, const ImageView & view)
+void TextureCache<P>::RecordPresentAccess(uint64_t tick, const ImageView & view)
 {
     if (!coherence_manager || !coherence_manager->DependenciesEnabled() || !view.image_id) [[likely]]
     {
         return;
     }
     Coherence::PhysicalDependencyTracker & deps = coherence_manager->Dependencies();
-    const u64 map_gen = coherence_manager->MappingGeneration();
+    const uint64_t map_gen = coherence_manager->MappingGeneration();
     Coherence::ScopedDependencyCommand cmd(
         &deps, Coherence::CommandDescriptor{
                    .kind = Coherence::CommandClass::CpuReadback,
@@ -1473,19 +1474,19 @@ void TextureCache<P>::RecordPresentAccess(u64 tick, const ImageView & view)
 }
 
 template <class P>
-void TextureCache<P>::MarkRenderTargetsWritten(u32 color_mask, bool depth)
+void TextureCache<P>::MarkRenderTargetsWritten(uint32_t color_mask, bool depth)
 {
-    color_mask &= (u32{1} << NUM_RT) - 1U;
+    color_mask &= (uint32_t{1} << NUM_RT) - 1U;
     if (color_mask == 0 && !depth)
     {
         return;
     }
-    const u64 written_tick = runtime.AttachmentBarrierTick() + 1;
+    const uint64_t written_tick = runtime.AttachmentBarrierTick() + 1;
     if (last_rt_written_tick == written_tick && last_framebuffer_id &&
         last_rt_written_framebuffer == last_framebuffer_id &&
         last_framebuffer_key == render_targets)
     {
-        const u32 new_colors = color_mask & ~last_rt_written_color_mask;
+        const uint32_t new_colors = color_mask & ~last_rt_written_color_mask;
         const bool new_depth = depth && !last_rt_written_depth;
         if (new_colors == 0 && !new_depth) [[likely]]
         {
@@ -1510,7 +1511,7 @@ void TextureCache<P>::MarkRenderTargetsWritten(u32 color_mask, bool depth)
             slot_images[slot_image_views[target_id].image_id].attachment_write_tick = written_tick;
         }
     };
-    for (u32 mask = color_mask & ((u32{1} << NUM_RT) - 1U); mask != 0; mask &= mask - 1)
+    for (uint32_t mask = color_mask & ((uint32_t{1} << NUM_RT) - 1U); mask != 0; mask &= mask - 1)
     {
         mark(render_targets.color_buffer_ids[std::countr_zero(mask)]);
     }
@@ -1534,19 +1535,19 @@ void TextureCache<P>::MarkColorTargetCleared(size_t index)
 }
 
 template <class P>
-typename P::Sampler * TextureCache<P>::GetGraphicsSampler(u32 index)
+typename P::Sampler * TextureCache<P>::GetGraphicsSampler(uint32_t index)
 {
     return &slot_samplers[GetGraphicsSamplerId(index)];
 }
 
 template <class P>
-typename P::Sampler * TextureCache<P>::GetComputeSampler(u32 index)
+typename P::Sampler * TextureCache<P>::GetComputeSampler(uint32_t index)
 {
     return &slot_samplers[GetComputeSamplerId(index)];
 }
 
 template <class P>
-SamplerId TextureCache<P>::GetGraphicsSamplerId(u32 index)
+SamplerId TextureCache<P>::GetGraphicsSamplerId(uint32_t index)
 {
     DescriptorTable<TSCEntry> & table = channel_state->graphics_sampler_table;
     if (index > table.Limit())
@@ -1573,7 +1574,7 @@ SamplerId TextureCache<P>::GetGraphicsSamplerId(u32 index)
 }
 
 template <class P>
-SamplerId TextureCache<P>::GetComputeSamplerId(u32 index)
+SamplerId TextureCache<P>::GetComputeSamplerId(uint32_t index)
 {
     if (index > channel_state->compute_sampler_table.Limit())
     {
@@ -1612,8 +1613,8 @@ template <class P>
 void TextureCache<P>::SynchronizeGraphicsDescriptors()
 {
     const GraphicsTables tables = CurrentGraphicsTables();
-    const u32 tic_limit = tables.last_image;
-    const u32 tsc_limit = tables.last_sampler;
+    const uint32_t tic_limit = tables.last_image;
+    const uint32_t tsc_limit = tables.last_sampler;
     if (channel_state->graphics_sampler_table.Synchronize(tables.samplers, tsc_limit))
     {
         channel_state->graphics_sampler_ids.resize(tsc_limit + 1, CORRUPT_ID);
@@ -1623,7 +1624,7 @@ void TextureCache<P>::SynchronizeGraphicsDescriptors()
         channel_state->graphics_image_view_ids.resize(tic_limit + 1, CORRUPT_ID);
     }
     TrackGraphicsDescriptorTables(tables.images, tic_limit, tables.samplers, tsc_limit);
-    const u64 mapping_gen = gpu_memory->MappingGeneration();
+    const uint64_t mapping_gen = gpu_memory->MappingGeneration();
     if (clean_mapping_generation != mapping_gen) [[unlikely]]
     {
         ClearGraphicsDescriptorCleanBits();
@@ -1632,8 +1633,8 @@ void TextureCache<P>::SynchronizeGraphicsDescriptors()
 }
 
 template <class P>
-void TextureCache<P>::TrackGraphicsDescriptorTables(GPUVAddr tic_addr, u32 tic_limit,
-                                                    GPUVAddr tsc_addr, u32 tsc_limit) {
+void TextureCache<P>::TrackGraphicsDescriptorTables(GPUVAddr tic_addr, uint32_t tic_limit,
+                                                    GPUVAddr tsc_addr, uint32_t tsc_limit) {
     if (tables_checked && tracked_channel == channel_state && tracked_tic_addr == tic_addr &&
         tracked_tic_limit == tic_limit && tracked_tsc_addr == tsc_addr &&
         tracked_tsc_limit == tsc_limit) [[likely]] {
@@ -1647,10 +1648,10 @@ void TextureCache<P>::TrackGraphicsDescriptorTables(GPUVAddr tic_addr, u32 tic_l
     tracked_tic_limit = tic_limit;
     tracked_tsc_addr = tsc_addr;
     tracked_tsc_limit = tsc_limit;
-    constexpr u64 MAX_TABLE_BYTES = 4ULL << 20;
-    constexpr u64 PAGE = 4096;
+    constexpr uint64_t MAX_TABLE_BYTES = 4ULL << 20;
+    constexpr uint64_t PAGE = 4096;
     bool trackable = true;
-    const auto add_table = [&](GPUVAddr gpu_addr, u64 size) {
+    const auto add_table = [&](GPUVAddr gpu_addr, uint64_t size) {
         if (size > MAX_TABLE_BYTES) {
             trackable = false;
             return;
@@ -1670,8 +1671,8 @@ void TextureCache<P>::TrackGraphicsDescriptorTables(GPUVAddr tic_addr, u32 tic_l
             }
         }
     };
-    add_table(tic_addr, (u64{tic_limit} + 1) * sizeof(TICEntry));
-    add_table(tsc_addr, (u64{tsc_limit} + 1) * sizeof(TSCEntry));
+    add_table(tic_addr, (uint64_t{tic_limit} + 1) * sizeof(TICEntry));
+    add_table(tsc_addr, (uint64_t{tsc_limit} + 1) * sizeof(TSCEntry));
     if (!trackable) {
         table_ranges.clear();
         return;
@@ -1703,11 +1704,11 @@ bool TextureCache<P>::OverlapsDescriptorTablesGPU(GPUVAddr gpu_addr, size_t size
     if (!tables_checked) {
         return false;
     }
-    const auto overlaps = [&](GPUVAddr table_addr, u64 table_size) {
+    const auto overlaps = [&](GPUVAddr table_addr, uint64_t table_size) {
         return gpu_addr < table_addr + table_size && table_addr < gpu_addr + size;
     };
-    return overlaps(tracked_tic_addr, (u64{tracked_tic_limit} + 1) * sizeof(TICEntry)) ||
-           overlaps(tracked_tsc_addr, (u64{tracked_tsc_limit} + 1) * sizeof(TSCEntry));
+    return overlaps(tracked_tic_addr, (uint64_t{tracked_tic_limit} + 1) * sizeof(TICEntry)) ||
+           overlaps(tracked_tsc_addr, (uint64_t{tracked_tsc_limit} + 1) * sizeof(TSCEntry));
 }
 
 template <class P>
@@ -1832,7 +1833,7 @@ bool TextureCache<P>::OverlapsDescriptorTables(DAddr addr, size_t size) const no
 template <class P>
 void TextureCache<P>::TrackRuntimeDescriptorTables(GPUVAddr tic_addr, size_t tic_count,
                                                    GPUVAddr tsc_addr, size_t tsc_count,
-                                                   u64 mapping_generation) {
+                                                   uint64_t mapping_generation) {
     const bool same_tables = runtime_tables_tracked && runtime_tracked_channel == channel_state &&
                              runtime_tracked_tic_addr == tic_addr &&
                              runtime_tracked_tsc_addr == tsc_addr &&
@@ -1853,10 +1854,10 @@ void TextureCache<P>::TrackRuntimeDescriptorTables(GPUVAddr tic_addr, size_t tic
     runtime_tracked_tsc_addr = tsc_addr;
     runtime_tracked_tsc_count = tsc_count;
     runtime_tracked_mapping_generation = mapping_generation;
-    constexpr u64 MAX_TABLE_BYTES = 4ULL << 20;
-    constexpr u64 PAGE = 4096;
+    constexpr uint64_t MAX_TABLE_BYTES = 4ULL << 20;
+    constexpr uint64_t PAGE = 4096;
     bool trackable = true;
-    const auto add_table = [&](GPUVAddr gpu_addr, u64 size) {
+    const auto add_table = [&](GPUVAddr gpu_addr, uint64_t size) {
         if (size == 0) {
             return;
         }
@@ -1879,8 +1880,8 @@ void TextureCache<P>::TrackRuntimeDescriptorTables(GPUVAddr tic_addr, size_t tic
             }
         }
     };
-    add_table(tic_addr, static_cast<u64>(tic_count) * sizeof(TICEntry));
-    add_table(tsc_addr, static_cast<u64>(tsc_count) * sizeof(TSCEntry));
+    add_table(tic_addr, static_cast<uint64_t>(tic_count) * sizeof(TICEntry));
+    add_table(tsc_addr, static_cast<uint64_t>(tsc_count) * sizeof(TSCEntry));
     if (!trackable) {
         runtime_table_ranges.clear();
         return;
@@ -1920,21 +1921,21 @@ bool TextureCache<P>::OverlapsRuntimeDescriptorTablesGPU(GPUVAddr gpu_addr,
     if (!runtime_tables_tracked) {
         return false;
     }
-    const auto overlaps = [&](GPUVAddr table_addr, u64 table_size) {
+    const auto overlaps = [&](GPUVAddr table_addr, uint64_t table_size) {
         return table_size != 0 && gpu_addr < table_addr + table_size &&
                table_addr < gpu_addr + size;
     };
     return overlaps(runtime_tracked_tic_addr,
-                    static_cast<u64>(runtime_tracked_tic_count) * sizeof(TICEntry)) ||
+                    static_cast<uint64_t>(runtime_tracked_tic_count) * sizeof(TICEntry)) ||
            overlaps(runtime_tracked_tsc_addr,
-                    static_cast<u64>(runtime_tracked_tsc_count) * sizeof(TSCEntry));
+                    static_cast<uint64_t>(runtime_tracked_tsc_count) * sizeof(TSCEntry));
 }
 
 template <class P>
 void TextureCache<P>::SynchronizeComputeDescriptors(const VideoCommon::IR::ComputeCommand& dispatch)
 {
-    const u32 tic_limit = dispatch.TextureTableLimit();
-    const u32 tsc_limit = dispatch.SamplerTableLimit();
+    const uint32_t tic_limit = dispatch.TextureTableLimit();
+    const uint32_t tsc_limit = dispatch.SamplerTableLimit();
     const GPUVAddr tsc_gpu_addr = dispatch.sampler_table;
     if (channel_state->compute_sampler_table.Synchronize(tsc_gpu_addr, tsc_limit))
     {
@@ -1947,7 +1948,7 @@ void TextureCache<P>::SynchronizeComputeDescriptors(const VideoCommon::IR::Compu
 }
 
 template <class P>
-bool TextureCache<P>::IsCompute3DImage(u32 index, bool is_integer, bool is_signed)
+bool TextureCache<P>::IsCompute3DImage(uint32_t index, bool is_integer, bool is_signed)
 {
     DescriptorTable<TICEntry> & table = channel_state->compute_image_table;
     if (index > table.Limit())
@@ -1975,7 +1976,7 @@ template <class P>
 bool TextureCache<P>::RescaleRenderTargets(const VideoCommon::IR::ClearCommand * clear)
 {
     Tegra::Engines::Maxwell3D::DirtyState::Flags & flags = maxwell3d->dirty.flags;
-    u32 scale_rating = 0;
+    uint32_t scale_rating = 0;
     bool rescaled = false;
     std::array<ImageId, NUM_RT> tmp_color_images{};
     ImageId tmp_depth_image{};
@@ -2002,7 +2003,7 @@ bool TextureCache<P>::RescaleRenderTargets(const VideoCommon::IR::ClearCommand *
                 can_rescale &= ImageCanRescale(image);
                 any_rescaled |= True(image.flags & ImageFlagBits::Rescaled) ||
                                 GetFormatType(image.info.format) != SurfaceType::ColorTexture;
-                scale_rating = std::max<u32>(scale_rating, image.scale_tick <= frame_tick
+                scale_rating = std::max<uint32_t>(scale_rating, image.scale_tick <= frame_tick
                                                                ? image.scale_rating + 1U
                                                                : image.scale_rating);
             }
@@ -2097,8 +2098,8 @@ void TextureCache<P>::UpdateRenderTargets(bool is_clear, const VideoCommon::IR::
     using namespace VideoCommon::Dirty;
     Tegra::Engines::Maxwell3D::DirtyState::Flags & flags = maxwell3d->dirty.flags;
     // Aliases that never agree on a scale unbind a target on every pass
-    static constexpr u32 MAX_PASSES = 2;
-    u32 passes = 0;
+    static constexpr uint32_t MAX_PASSES = 2;
+    uint32_t passes = 0;
     if (!flags[Dirty::RenderTargets])
     {
         PrepareRenderTargets(is_clear, clear);
@@ -2139,15 +2140,15 @@ void TextureCache<P>::UpdateRenderTargets(bool is_clear, const VideoCommon::IR::
         bool differs = regs.surface_clip.width != block.render_width || regs.surface_clip.height != block.render_height;
         for (size_t index = 0; index < NUM_RT; ++index)
         {
-            differs |= static_cast<u8>(regs.rt_control.Map(index)) != block.output_slots[index];
+            differs |= static_cast<uint8_t>(regs.rt_control.Map(index)) != block.output_slots[index];
         }
         if (differs)
         {
             VideoCommon::IR::ReportBackendMismatch(VideoCommon::IR::BlockKind::Targets);
         }
     }
-    u32 up_scale = 1;
-    u32 down_shift = 0;
+    uint32_t up_scale = 1;
+    uint32_t down_shift = 0;
     if (is_rescaling)
     {
         up_scale = videoSettings.resolution_info.up_scale;
@@ -2215,7 +2216,7 @@ void TextureCache<P>::SyncEagerAliases()
     // attachment of that pass. Images known to be sampled after their alias was drawn are
     // synced when the alias stops being a target instead, without refreshing their LRU tick
     // and only while they remain actively used.
-    static constexpr u64 EAGER_ALIAS_SYNC_IDLE_FRAMES = 16;
+    static constexpr uint64_t EAGER_ALIAS_SYNC_IDLE_FRAMES = 16;
     const auto sync_aliases_of = [&](ImageViewId view_id) {
         if (!view_id)
         {
@@ -2235,7 +2236,7 @@ void TextureCache<P>::SyncEagerAliases()
             {
                 continue;
             }
-            if (alias.last_eager_use_frame == std::numeric_limits<u64>::max() ||
+            if (alias.last_eager_use_frame == std::numeric_limits<uint64_t>::max() ||
                 (frame_tick > alias.last_eager_use_frame &&
                  frame_tick - alias.last_eager_use_frame > EAGER_ALIAS_SYNC_IDLE_FRAMES))
             {
@@ -2290,7 +2291,7 @@ void TextureCache<P>::MarkRenderTarget(ImageViewId view_id)
             }
             else
             {
-                const u64 age = frame_tick - image.last_render_frame;
+                const uint64_t age = frame_tick - image.last_render_frame;
                 image.render_frame_bits =
                     (age < 32 ? image.render_frame_bits << age : 0) | 1;
             }
@@ -2320,16 +2321,16 @@ bool TextureCache<P>::RenderTargetsDrawnBefore() const
         {
             return false;
         }
-        u32 bits = image.render_frame_bits;
+        uint32_t bits = image.render_frame_bits;
         if (image.last_render_frame != frame_tick)
         {
-            const u64 age = frame_tick - image.last_render_frame;
+            const uint64_t age = frame_tick - image.last_render_frame;
             bits = age < 32 ? bits << age : 0;
         }
         // The 16 frames before this one. Four draws, as when the window was 8 frames: a target
         // refreshed every few frames qualifies, one drawn on just two frames (a bake during a
         // load) does not and keeps its draws.
-        constexpr u32 RecentFrames = 0x1FFFEU;
+        constexpr uint32_t RecentFrames = 0x1FFFEU;
         constexpr int MinRecentDraws = 4;
         return std::popcount(bits & RecentFrames) >= MinRecentDraws;
     };
@@ -2354,15 +2355,15 @@ typename P::Framebuffer * TextureCache<P>::GetFramebuffer()
 }
 
 template <class P>
-typename P::Framebuffer * TextureCache<P>::GetClearFramebuffer(size_t color_attachment, u32 layer)
+typename P::Framebuffer * TextureCache<P>::GetClearFramebuffer(size_t color_attachment, uint32_t layer)
 {
     const bool is_color = color_attachment < NUM_RT;
     const ImageViewId source_id = is_color ? render_targets.color_buffer_ids[color_attachment]
                                            : render_targets.depth_buffer_id;
     const ImageView & source = slot_image_views[source_id];
-    ASSERT(layer < static_cast<u32>(source.range.extent.layers));
+    ASSERT(layer < static_cast<uint32_t>(source.range.extent.layers));
     SubresourceRange range = source.range;
-    range.base.layer += static_cast<s32>(layer);
+    range.base.layer += static_cast<int32_t>(layer);
     range.extent.layers = 1;
     const ImageId image_id = source.image_id;
     const ImageViewInfo view_info{ImageViewType::e2D, source.format, range};
@@ -2452,7 +2453,7 @@ void TextureCache<P>::FillImageViews(DescriptorTable<TICEntry> & table,
             // The pass is repeated anyway; visit the rest of it without reusing them.
             if (skip_repeats && !has_deleted_images && view.index <= table.Limit())
             {
-                u32 & pass = visited_pass[view.index];
+                uint32_t & pass = visited_pass[view.index];
                 ImageViewId & visited_id = visited_view_ids[view.index];
                 if (pass != current_visit_pass)
                 {
@@ -2482,7 +2483,7 @@ void TextureCache<P>::FillImageViews(DescriptorTable<TICEntry> & table,
 template <class P>
 ImageViewId TextureCache<P>::VisitImageView(DescriptorTable<TICEntry> & table,
                                             std::span<ImageViewId> cached_image_view_ids,
-                                            u32 index, const TICEntry* snapshot,
+                                            uint32_t index, const TICEntry* snapshot,
                                             bool revalidate_null)
 {
     if (index > table.Limit())
@@ -2522,7 +2523,7 @@ ImageViewId TextureCache<P>::VisitImageView(DescriptorTable<TICEntry> & table,
 template <class P>
 ImageViewId TextureCache<P>::PrepareVisitedImageView(ImageViewId image_view_id)
 {
-    const u64 visited_epoch = image_view_epoch;
+    const uint64_t visited_epoch = image_view_epoch;
     PrepareImageViewForSample(image_view_id);
     const bool visited_view_deleted = visited_epoch != image_view_epoch;
     return visited_view_deleted ? NULL_IMAGE_VIEW_ID : image_view_id;
@@ -2578,8 +2579,8 @@ void TextureCache<P>::WriteMemory(DAddr cpu_addr, size_t size, bool keep_tracked
             const DAddr begin = std::max<DAddr>(cpu_addr, image.cpu_addr);
             const DAddr end = std::min<DAddr>(cpu_addr + size, image.cpu_addr_end);
             if (begin < end) {
-                image.dirty_spans.Add(static_cast<u32>(begin - image.cpu_addr),
-                                      static_cast<u32>(end - image.cpu_addr));
+                image.dirty_spans.Add(static_cast<uint32_t>(begin - image.cpu_addr),
+                                      static_cast<uint32_t>(end - image.cpu_addr));
             }
         } else {
             image.dirty_spans.MarkFull();
@@ -2610,7 +2611,7 @@ void TextureCache<P>::MarkImageCpuModified(ImageId image_id, Image& image, bool 
 template <class P>
 template <typename BufferHandle>
 void TextureCache<P>::UpdateImagesFromBuffer(DAddr cpu_addr, size_t size, BufferHandle buffer,
-                                             u64 buffer_offset)
+                                             uint64_t buffer_offset)
 {
     view_content_signal.Raise();
     if constexpr (requires(Image & image) { image.UploadSwizzledFromBuffer(buffer, buffer_offset); })
@@ -2669,8 +2670,8 @@ void TextureCache<P>::DownloadMemory(DAddr cpu_addr, size_t size, bool native_re
     {
         Coherence::PhysicalDependencyTracker & deps = coherence_manager->Dependencies();
         const ResourceLifetimeManager * const life = sentenced_images.Manager();
-        const u64 tick = life ? life->CaptureCurrentPoint().Get(QueueId::Graphics) : 0;
-        const u64 map_gen = coherence_manager->MappingGeneration();
+        const uint64_t tick = life ? life->CaptureCurrentPoint().Get(QueueId::Graphics) : 0;
+        const uint64_t map_gen = coherence_manager->MappingGeneration();
         Coherence::ScopedDependencyCommand cmd(
             &deps, Coherence::CommandDescriptor{
                        .kind = Coherence::CommandClass::CpuReadback,
@@ -2766,7 +2767,7 @@ void TextureCache<P>::DownloadMemory(DAddr cpu_addr, size_t size, bool native_re
 
 template <class P>
 std::optional<RasterizerDownloadArea> TextureCache<P>::GetFlushArea(DAddr cpu_addr,
-                                                                    u64 size)
+                                                                    uint64_t size)
 {
     constexpr bool observed = OBSERVED_READBACK;
     if (observed && size != 0)
@@ -2992,8 +2993,8 @@ bool TextureCache<P>::BlitImage(const VideoCommon::IR::BlitSurface & dst,
     {
         Coherence::PhysicalDependencyTracker & deps = coherence_manager->Dependencies();
         const ResourceLifetimeManager * const life = sentenced_images.Manager();
-        const u64 tick = life ? life->CaptureCurrentPoint().Get(QueueId::Graphics) : 0;
-        const u64 map_gen = coherence_manager->MappingGeneration();
+        const uint64_t tick = life ? life->CaptureCurrentPoint().Get(QueueId::Graphics) : 0;
+        const uint64_t map_gen = coherence_manager->MappingGeneration();
         Coherence::ScopedDependencyCommand cmd(
             &deps, Coherence::CommandDescriptor{
                        .kind = Coherence::CommandClass::Blit,
@@ -3147,10 +3148,10 @@ std::pair<typename P::ImageView *, bool> TextureCache<P>::TryFindFramebufferImag
         ImageViewInfo info{ImageViewType::e2D, view_format};
         if (config.blending == Tegra::BlendMode::Opaque)
         {
-            info.x_source = static_cast<u8>(SwizzleSource::R);
-            info.y_source = static_cast<u8>(SwizzleSource::G);
-            info.z_source = static_cast<u8>(SwizzleSource::B);
-            info.w_source = static_cast<u8>(SwizzleSource::OneFloat);
+            info.x_source = static_cast<uint8_t>(SwizzleSource::R);
+            info.y_source = static_cast<uint8_t>(SwizzleSource::G);
+            info.z_source = static_cast<uint8_t>(SwizzleSource::B);
+            info.w_source = static_cast<uint8_t>(SwizzleSource::OneFloat);
         }
         return std::make_pair(&slot_image_views[FindOrEmplaceImageView(image_id, info)],
                               slot_images[image_id].IsRescaled());
@@ -3196,7 +3197,7 @@ bool TextureCache<P>::DownloadsProtected(std::span<const PendingDownload> downlo
     // When readback waits are skipped, read protection is omitted so larger copies stay eligible
     // while still tracking their byte ranges for CPU store ordering.
     const bool skip_wait = Settings::IsReadbackWaitSkipped();
-    u64 total_bytes = 0;
+    uint64_t total_bytes = 0;
     return std::ranges::all_of(downloads, [this, &total_bytes, skip_wait](const PendingDownload& download) {
         const ImageBase& image = slot_images[download.object_id];
         total_bytes += image.guest_size_bytes;
@@ -3208,10 +3209,10 @@ bool TextureCache<P>::DownloadsProtected(std::span<const PendingDownload> downlo
 
 template <class P>
 void TextureCache<P>::ProtectCommittedDownloads() {
-    boost::container::small_vector<std::pair<DAddr, u64>, 4>& protected_ranges = pending_protected_ranges.emplace_back();
+    boost::container::small_vector<std::pair<DAddr, uint64_t>, 4>& protected_ranges = pending_protected_ranges.emplace_back();
     bool is_protected = DownloadsProtected(uncommitted_downloads);
 #if !defined(__APPLE__)
-    boost::container::small_vector<std::pair<DAddr, u64>, 4>& read_cached_ranges =
+    boost::container::small_vector<std::pair<DAddr, uint64_t>, 4>& read_cached_ranges =
         pending_read_cached_ranges.emplace_back();
     const bool skip_wait = Settings::IsReadbackWaitSkipped();
     bool mark_read_cached = is_protected && !skip_wait;
@@ -3222,7 +3223,7 @@ void TextureCache<P>::ProtectCommittedDownloads() {
             protected_ranges.emplace_back(image.cpu_addr, image.guest_size_bytes);
         }
         // Only the rare ranges wait for the copy. Above the limit, the fence waits instead.
-        const u64 rare_bytes =
+        const uint64_t rare_bytes =
             skip_wait ? VideoCommon::RareReadbacks::CollectRare(
                             {protected_ranges.data(), protected_ranges.size()}, rare_ranges)
                       : 0;
@@ -3264,9 +3265,9 @@ template <class P>
 void TextureCache<P>::ReleaseDownloadProtection() {
     unprotected_downloads -= pending_unprotected_downloads.front() ? 1 : 0;
     pending_unprotected_downloads.pop_front();
-    const boost::container::small_vector<std::pair<DAddr, u64>, 4>& released_ranges = pending_protected_ranges.front();
+    const boost::container::small_vector<std::pair<DAddr, uint64_t>, 4>& released_ranges = pending_protected_ranges.front();
 #if !defined(__APPLE__)
-    const boost::container::small_vector<std::pair<DAddr, u64>, 4>& read_cached_ranges =
+    const boost::container::small_vector<std::pair<DAddr, uint64_t>, 4>& read_cached_ranges =
         pending_read_cached_ranges.front();
     const bool release_read_cached = !read_cached_ranges.empty();
     for (const auto& [addr, size] : read_cached_ranges) {
@@ -3344,7 +3345,7 @@ bool TextureCache<P>::TryDownloadObservedImage(Image & image, AsyncBuffer & map,
         info.resources.layers != 1 || info.size.depth != 1 || info.block.depth != 0 ||
         info.tile_width_spacing != 0 || info.num_samples != 1 ||
         info.size.width <= 0 || info.size.height <= 0 ||
-        u64{info.size.width} * 4 > std::numeric_limits<u32>::max() ||
+        uint64_t{info.size.width} * 4 > std::numeric_limits<uint32_t>::max() ||
         BytesPerBlock(info.format) != 4 || GetFormatType(info.format) != SurfaceType::ColorTexture ||
         True(image.flags & (ImageFlagBits::Sparse | ImageFlagBits::Remapped))) return false;
     const std::optional<size_t> address_space = ImageAddressSpace(image);
@@ -3353,28 +3354,28 @@ bool TextureCache<P>::TryDownloadObservedImage(Image & image, AsyncBuffer & map,
     if (owner == address_spaces.end()) return false;
     const std::optional<DAddr> address = owner->second.gpu_memory->GpuToCpuAddress(image.gpu_addr, image.guest_size_bytes);
     if (!address || *address != image.cpu_addr) return false;
-    const u64 linear_bytes = u64{info.size.width} * info.size.height * 4;
+    const uint64_t linear_bytes = uint64_t{info.size.width} * info.size.height * 4;
     if (image.unswizzled_size_bytes < linear_bytes) return false;
-    std::vector<std::pair<u64, u64>> ranges;
+    std::vector<std::pair<uint64_t, uint64_t>> ranges;
     readback_pages.ForEachRange(image.cpu_addr, image.guest_size_bytes, download.observation_serial,
-                                [&](u64 offset, u64 size) { ranges.emplace_back(offset, size); });
+                                [&](uint64_t offset, uint64_t size) { ranges.emplace_back(offset, size); });
     const std::optional<std::vector<ObservedReadbackRect>> plan = PlanObservedReadback(info.size.width * 4, info.size.height,
                                            MipBlockSize(info, 0).height, ranges);
     if (!plan) return false;
     boost::container::small_vector<BufferImageCopy, 16> copies;
-    u64 transferred{};
+    uint64_t transferred{};
     for (const ObservedReadbackRect & rect : *plan)
     {
         copies.push_back({
-            .buffer_offset = (u64{rect.y} * info.size.width + rect.x) * 4,
-            .buffer_size = (u64{rect.height - 1} * info.size.width + rect.width) * 4,
-            .buffer_row_length = static_cast<u32>(info.size.width),
-            .buffer_image_height = static_cast<u32>(info.size.height),
+            .buffer_offset = (uint64_t{rect.y} * info.size.width + rect.x) * 4,
+            .buffer_size = (uint64_t{rect.height - 1} * info.size.width + rect.width) * 4,
+            .buffer_row_length = static_cast<uint32_t>(info.size.width),
+            .buffer_image_height = static_cast<uint32_t>(info.size.height),
             .image_subresource = {.base_level = 0, .base_layer = 0, .num_layers = 1},
-            .image_offset = {static_cast<s32>(rect.x), static_cast<s32>(rect.y), 0},
+            .image_offset = {static_cast<int32_t>(rect.x), static_cast<int32_t>(rect.y), 0},
             .image_extent = {rect.width, rect.height, 1},
         });
-        transferred += u64{rect.width} * rect.height * 4;
+        transferred += uint64_t{rect.width} * rect.height * 4;
     }
     if (!copies.empty()) image.DownloadMemory(map, copies);
     // Until retirement, observations can only be removed by the serial filter.
@@ -3386,7 +3387,7 @@ bool TextureCache<P>::TryDownloadObservedImage(Image & image, AsyncBuffer & map,
     {
         using Clock = std::chrono::steady_clock;
         static thread_local Clock::time_point reported = Clock::now();
-        static thread_local u64 images{}, full{}, partial{}, rectangles{};
+        static thread_local uint64_t images{}, full{}, partial{}, rectangles{};
         ++images;
         full += linear_bytes;
         partial += transferred;
@@ -3483,7 +3484,7 @@ void TextureCache<P>::MarkReadbackSynchronized(Image & image)
 template <class P>
 bool TextureCache<P>::PublishObservedReadback(const ImageBase & image,
                                               std::span<const BufferImageCopy> copies,
-                                              std::span<const u8> memory, u64 observation_serial,
+                                              std::span<const uint8_t> memory, uint64_t observation_serial,
                                               Tegra::MemoryManager * publication_memory)
 {
     constexpr bool enabled = OBSERVED_READBACK;
@@ -3499,31 +3500,31 @@ bool TextureCache<P>::PublishObservedReadback(const ImageBase & image,
     const BufferImageCopy & copy = copies.front();
     if (copy.image_offset.x != 0 || copy.image_offset.y != 0 || copy.image_offset.z != 0 ||
         copy.image_extent != info.size) return false;
-    const u64 linear_bytes = u64{info.size.width} * info.size.height * 4;
+    const uint64_t linear_bytes = uint64_t{info.size.width} * info.size.height * 4;
     if (copy.buffer_offset > memory.size() || linear_bytes > memory.size() - copy.buffer_offset)
         return false;
-    const std::span<const u8> input = memory.subspan(copy.buffer_offset, linear_bytes);
+    const std::span<const uint8_t> input = memory.subspan(copy.buffer_offset, linear_bytes);
     static const bool profile = std::getenv("NXEMU_NCE_READBACK_PROFILE") != nullptr;
     using Clock = std::chrono::steady_clock;
     const Clock::time_point started = profile ? Clock::now() : Clock::time_point{};
-    u64 published{};
+    uint64_t published{};
     readback_pages.ForEachRange(image.cpu_addr, image.guest_size_bytes, observation_serial,
-                                [&](u64 offset, u64 size) {
+                                [&](uint64_t offset, uint64_t size) {
                                     published += size;
                                     struct RangeCtx
                                     {
-                                        std::span<const u8> input;
-                                        u32 stride;
-                                        u32 height;
-                                        u32 block_height;
-                                        u64 offset;
+                                        std::span<const uint8_t> input;
+                                        uint32_t stride;
+                                        uint32_t height;
+                                        uint32_t block_height;
+                                        uint64_t offset;
                                     };
                                     RangeCtx ctx{input, info.size.width * 4, info.size.height,
                                                  MipBlockSize(info, 0).height, offset};
-                                    const auto swizzle_cb = [](u8 * dst, u64 dst_size, void * user) {
+                                    const auto swizzle_cb = [](uint8_t * dst, uint64_t dst_size, void * user) {
                                         const RangeCtx & c = *static_cast<const RangeCtx *>(user);
                                         Tegra::Texture::Swizzle2DRange(
-                                            std::span<u8>(dst, static_cast<size_t>(dst_size)),
+                                            std::span<uint8_t>(dst, static_cast<size_t>(dst_size)),
                                             c.input, c.stride, c.height, c.block_height, c.offset);
                                     };
                                     if (!memory_owner->TryRunInPlaceGpuReadback(
@@ -3533,7 +3534,7 @@ bool TextureCache<P>::PublishObservedReadback(const ImageBase & image,
                                         memory_owner->ReadBlockUnsafe(
                                             image.gpu_addr + offset, swizzle_data_buffer.data(), size);
                                         Tegra::Texture::Swizzle2DRange(
-                                            std::span<u8>(swizzle_data_buffer.data(), size), input,
+                                            std::span<uint8_t>(swizzle_data_buffer.data(), size), input,
                                             info.size.width * 4, info.size.height,
                                             MipBlockSize(info, 0).height, offset);
                                         memory_owner->WriteBlockForGpuReadback(
@@ -3547,7 +3548,7 @@ bool TextureCache<P>::PublishObservedReadback(const ImageBase & image,
                                 });
     if (profile)
     {
-        static thread_local u64 images{}, bytes{}, full_bytes{};
+        static thread_local uint64_t images{}, bytes{}, full_bytes{};
         static thread_local double conversion_ms{};
         static thread_local Clock::time_point reported = Clock::now();
         const Clock::time_point now = Clock::now();
@@ -3571,7 +3572,7 @@ bool TextureCache<P>::PublishObservedReadback(const ImageBase & image,
 
 template <class P>
 TextureCache<P>::NewerOverlapGuard::NewerOverlapGuard(TextureCache & cache_, ImageId id,
-                                                      const ImageBase & image, u64 write_tick) : cache{cache_}
+                                                      const ImageBase & image, uint64_t write_tick) : cache{cache_}
 {
     if (True(image.flags & ImageFlagBits::Sparse))
     {
@@ -3639,7 +3640,7 @@ TextureCache<P>::NewerOverlapGuard::NewerOverlapGuard(TextureCache & cache_, Ima
     }
     for (const auto & [lo, hi] : ranges)
     {
-        auto & [address, bytes] = saved.emplace_back(lo, std::vector<u8>(hi - lo));
+        auto & [address, bytes] = saved.emplace_back(lo, std::vector<uint8_t>(hi - lo));
         cache.device_memory.ReadBlockUnsafe(address, bytes.data(), bytes.size());
     }
 }
@@ -3682,7 +3683,7 @@ void TextureCache<P>::PopAsyncFlushes()
             }
             ImageBase & image = slot_images[download_info.object_id];
             const boost::container::small_vector<BufferImageCopy, 16> copies = FullDownloadCopies(image.info);
-            std::span<u8> download_span =
+            std::span<uint8_t> download_span =
                 download_buffer.mapped_span.subspan(download_buffer.offset);
             if (False(image.flags & ImageFlagBits::Remapped))
             {
@@ -3779,7 +3780,7 @@ void TextureCache<P>::PopAsyncFlushes()
         // Wait for downloads to finish
         runtime.Finish();
         download_map.offset = original_offset;
-        std::span<u8> download_span = download_map.mapped_span;
+        std::span<uint8_t> download_span = download_map.mapped_span;
         for (const PendingDownload & download_info : download_ids)
         {
             if (download_info.discarded)
@@ -3867,7 +3868,7 @@ bool TextureCache<P>::DmaImageToImage(const VideoCommon::IR::ImageCopy & copy_in
                              ImageFlagBits::AsynchronousDecode | ImageFlagBits::Rescaled |
                              ImageFlagBits::Remapped | ImageFlagBits::Sparse |
                              ImageFlagBits::IsDecoding;
-    const u32 bpp = VideoCore::Surface::BytesPerBlock(src_image.info.format);
+    const uint32_t bpp = VideoCore::Surface::BytesPerBlock(src_image.info.format);
     if (False(src_image.flags & ImageFlagBits::GpuModified) ||
         True(src_image.flags & unsupported) || True(dst_image.flags & unsupported) ||
         src_image.info.format != dst_image.info.format ||
@@ -3892,7 +3893,7 @@ bool TextureCache<P>::DmaImageToImage(const VideoCommon::IR::ImageCopy & copy_in
         dst_image.info.block.depth != d.block_size.depth ||
         src_image.info.size.width != dst_image.info.size.width ||
         src_image.info.size.height != dst_image.info.size.height ||
-        u64{src_image.info.size.width} * bpp != copy_info.length_x ||
+        uint64_t{src_image.info.size.width} * bpp != copy_info.length_x ||
         src_image.info.size.height != copy_info.length_y ||
         VideoCore::Surface::DefaultBlockWidth(src_image.info.format) != 1 ||
         VideoCore::Surface::DefaultBlockHeight(src_image.info.format) != 1)
@@ -3901,7 +3902,7 @@ bool TextureCache<P>::DmaImageToImage(const VideoCommon::IR::ImageCopy & copy_in
     }
 
     // Host copy commands must not overlap physically aliased source and target.
-    const u64 size = src_image.guest_size_bytes;
+    const uint64_t size = src_image.guest_size_bytes;
     const std::optional<DAddr> cpu_src = gpu_memory->GpuToCpuAddress(src.address);
     const std::optional<DAddr> cpu_dst = gpu_memory->GpuToCpuAddress(dst.address);
     if (!size || size != dst_image.guest_size_bytes || !cpu_src || !cpu_dst ||
@@ -3910,8 +3911,8 @@ bool TextureCache<P>::DmaImageToImage(const VideoCommon::IR::ImageCopy & copy_in
     {
         return false;
     }
-    const u8 * src_ptr = device_memory.GetSpan(*cpu_src, size);
-    const u8 * dst_ptr = device_memory.GetSpan(*cpu_dst, size);
+    const uint8_t * src_ptr = device_memory.GetSpan(*cpu_src, size);
+    const uint8_t * dst_ptr = device_memory.GetSpan(*cpu_dst, size);
     if (!src_ptr || !dst_ptr)
     {
         return false;
@@ -4038,15 +4039,15 @@ std::pair<typename TextureCache<P>::Image *, BufferImageCopy> TextureCache<P>::D
 {
     const auto [level, base] = PrepareDmaImage(image_id, image_operand.address, modifies_image);
     Image * image = &slot_images[image_id];
-    const u32 buffer_size = static_cast<u32>(buffer_operand.pitch * buffer_operand.height);
-    const u32 bpp = VideoCore::Surface::BytesPerBlock(image->info.format);
-    const auto convert = [old_bpp = image_operand.bytes_per_pixel, bpp](u32 value) {
+    const uint32_t buffer_size = static_cast<uint32_t>(buffer_operand.pitch * buffer_operand.height);
+    const uint32_t bpp = VideoCore::Surface::BytesPerBlock(image->info.format);
+    const auto convert = [old_bpp = image_operand.bytes_per_pixel, bpp](uint32_t value) {
         return (old_bpp * value) / bpp;
     };
-    const u32 base_x = convert(image_operand.params.origin.x);
-    const u32 base_y = image_operand.params.origin.y;
-    const u32 length_x = convert(copy_info.length_x);
-    const u32 length_y = copy_info.length_y;
+    const uint32_t base_x = convert(image_operand.params.origin.x);
+    const uint32_t base_y = image_operand.params.origin.y;
+    const uint32_t length_x = convert(copy_info.length_x);
+    const uint32_t length_y = copy_info.length_y;
 
     const BufferImageCopy copy{
         .buffer_offset = 0,
@@ -4055,14 +4056,14 @@ std::pair<typename TextureCache<P>::Image *, BufferImageCopy> TextureCache<P>::D
         .buffer_image_height = buffer_operand.height,
         .image_subresource =
             {
-                .base_level = static_cast<s32>(level),
-                .base_layer = static_cast<s32>(base),
+                .base_level = static_cast<int32_t>(level),
+                .base_layer = static_cast<int32_t>(base),
                 .num_layers = 1,
             },
         .image_offset =
             {
-                .x = static_cast<s32>(base_x),
-                .y = static_cast<s32>(base_y),
+                .x = static_cast<int32_t>(base_x),
+                .y = static_cast<int32_t>(base_y),
                 .z = 0,
             },
         .image_extent =
@@ -4095,7 +4096,7 @@ void TextureCache<P>::ClearDirtySpans(ImageBase& image) {
 template <class P>
 void TextureCache<P>::WriteBackImage(Tegra::MemoryManager& image_memory, const ImageBase& image,
                                      std::span<const BufferImageCopy> copies,
-                                     std::span<const u8> memory) {
+                                     std::span<const uint8_t> memory) {
     SwizzleImage(image_memory, image.gpu_addr, image.info, copies, memory, swizzle_data_buffer);
     if (!coherence_manager) {
         return;
@@ -4115,7 +4116,7 @@ void TextureCache<P>::RefreshContents(Image & image, ImageId image_id)
         return;
     }
     const DirtySpanTracker pending_dirty = image.dirty_spans;
-    const u64 pending_serial = image.guest_readback_serial;
+    const uint64_t pending_serial = image.guest_readback_serial;
     ClearDirtySpans(image);
     InvalidateAliasPublications(image);
     image.flags &= ~ImageFlagBits::CpuModified;
@@ -4131,7 +4132,7 @@ void TextureCache<P>::RefreshContents(Image & image, ImageId image_id)
     if (image.info.num_samples > 1 && !runtime.CanUploadMSAA(image))
     {
         LOG_WARNING(HW_GPU, "MSAA image upload is not supported for format {}",
-                    static_cast<u32>(image.info.format));
+                    static_cast<uint32_t>(image.info.format));
         runtime.TransitionImageLayout(image);
         return;
     }
@@ -4153,8 +4154,8 @@ void TextureCache<P>::RefreshContents(Image & image, ImageId image_id)
 
 template <class P>
 bool TextureCache<P>::UploadPartialImageContents(Image& image, DirtySpanTracker dirty_spans,
-                                                 u64 readback_serial) {
-    constexpr u64 max_size = 32_MiB;
+                                                 uint64_t readback_serial) {
+    constexpr uint64_t max_size = 32_MiB;
     constexpr ImageFlagBits excluded = ImageFlagBits::Sparse | ImageFlagBits::Converted |
                                        ImageFlagBits::AcceleratedUpload | ImageFlagBits::Rescaled |
                                        ImageFlagBits::AsynchronousDecode;
@@ -4179,25 +4180,25 @@ bool TextureCache<P>::UploadPartialImageContents(Image& image, DirtySpanTracker 
     if (!coherence_manager->Readbacks().ForEachSince(
             readback_serial, image.cpu_addr, image.cpu_addr_end, image.resource_uid.Get(),
             [&](DAddr begin, DAddr end) {
-                dirty_spans.Add(static_cast<u32>(begin - image.cpu_addr),
-                                static_cast<u32>(end - image.cpu_addr));
+                dirty_spans.Add(static_cast<uint32_t>(begin - image.cpu_addr),
+                                static_cast<uint32_t>(end - image.cpu_addr));
             })) {
         return false;
     }
-    const u64 full_size = MapSizeBytes(image);
+    const uint64_t full_size = MapSizeBytes(image);
     if (image.info.type == ImageType::Linear) {
         const boost::container::small_vector<BufferImageCopy, 16> copies =
             PitchLinearRowCopies(image.info, dirty_spans.Spans());
         if (copies.empty()) {
             return false;
         }
-        const u64 total_size = copies.back().buffer_offset + copies.back().buffer_size;
+        const uint64_t total_size = copies.back().buffer_offset + copies.back().buffer_size;
         if (total_size >= full_size || total_size > max_size) {
             return false;
         }
         AsyncBuffer staging = runtime.UploadStagingBuffer(total_size);
         for (const BufferImageCopy& copy : copies) {
-            const u64 guest_offset = static_cast<u64>(copy.image_offset.y) * image.info.pitch;
+            const uint64_t guest_offset = static_cast<uint64_t>(copy.image_offset.y) * image.info.pitch;
             gpu_memory->ReadBlockUnsafe(image.gpu_addr + guest_offset,
                                         staging.mapped_span.data() + copy.buffer_offset,
                                         copy.buffer_size);
@@ -4226,8 +4227,8 @@ bool TextureCache<P>::UploadInChunks(Image& image) {
     // 32 MiB chunks without flushing the command buffer mid-draw (UpdateRenderTargets can run
     // after Vulkan index/vertex bindings are recorded, so calling runtime.Finish() here would
     // drop those bindings and stall the GPU).
-    constexpr u64 min_size = 64_MiB;
-    constexpr u64 chunk_size = 32_MiB;
+    constexpr uint64_t min_size = 64_MiB;
+    constexpr uint64_t chunk_size = 32_MiB;
     constexpr ImageFlagBits excluded = ImageFlagBits::Converted |
                                        ImageFlagBits::AcceleratedUpload | ImageFlagBits::Rescaled;
     if (True(image.flags & excluded) || image.info.type != ImageType::e2D ||
@@ -4242,8 +4243,8 @@ bool TextureCache<P>::UploadInChunks(Image& image) {
     if (!PlanUnswizzleImageRows(image.gpu_addr, image.info, 0, 1).layout_valid) {
         return false; // layout not handled: one staging buffer after all
     }
-    for (u64 offset = 0; offset < image.guest_size_bytes; offset += chunk_size) {
-        const u64 end = std::min<u64>(offset + chunk_size, image.guest_size_bytes);
+    for (uint64_t offset = 0; offset < image.guest_size_bytes; offset += chunk_size) {
+        const uint64_t end = std::min<uint64_t>(offset + chunk_size, image.guest_size_bytes);
         const UnswizzlePlan plan = PlanUnswizzleImageRows(image.gpu_addr, image.info, offset, end);
         if (plan.copies.empty()) {
             continue; // padding between levels or layers
@@ -4260,7 +4261,7 @@ template <class P>
 template <typename StagingBuffer>
 void TextureCache<P>::UploadImageContents(Image & image, StagingBuffer & staging)
 {
-    const std::span<u8> mapped_span = staging.mapped_span;
+    const std::span<uint8_t> mapped_span = staging.mapped_span;
     const GPUVAddr gpu_addr = image.gpu_addr;
 
     if (True(image.flags & ImageFlagBits::AcceleratedUpload))
@@ -4272,7 +4273,7 @@ void TextureCache<P>::UploadImageContents(Image & image, StagingBuffer & staging
         return;
     }
 
-    Tegra::Memory::GpuGuestMemory<u8, GuestMemoryFlags::UnsafeRead> swizzle_data(*gpu_memory, gpu_addr, image.guest_size_bytes, &swizzle_data_buffer);
+    Tegra::Memory::GpuGuestMemory<uint8_t, GuestMemoryFlags::UnsafeRead> swizzle_data(*gpu_memory, gpu_addr, image.guest_size_bytes, &swizzle_data_buffer);
 
     if (True(image.flags & ImageFlagBits::Converted))
     {
@@ -4319,7 +4320,7 @@ ImageViewId TextureCache<P>::CreateImageView(const TICEntry & config)
         const ImageViewInfo view_info(config, 0);
         return slot_image_views.insert(runtime, info, view_info, config.Address());
     }
-    const u32 layer_offset = config.BaseLayer() * info.layer_stride;
+    const uint32_t layer_offset = config.BaseLayer() * info.layer_stride;
     const GPUVAddr image_gpu_addr = config.Address() - layer_offset;
     const ImageId image_id = FindOrInsertImage(info, image_gpu_addr);
     if (!image_id)
@@ -4506,16 +4507,16 @@ void TextureCache<P>::InvalidateImageTables()
 }
 
 template <class P>
-u64 TextureCache<P>::GetScaledImageSizeBytes(const ImageBase & image)
+uint64_t TextureCache<P>::GetScaledImageSizeBytes(const ImageBase & image)
 {
-    const u64 scale_up = static_cast<u64>(videoSettings.resolution_info.up_scale *
+    const uint64_t scale_up = static_cast<uint64_t>(videoSettings.resolution_info.up_scale *
                                           videoSettings.resolution_info.up_scale);
-    const u64 down_shift = static_cast<u64>(videoSettings.resolution_info.down_shift +
+    const uint64_t down_shift = static_cast<uint64_t>(videoSettings.resolution_info.down_shift +
                                             videoSettings.resolution_info.down_shift);
-    const u64 image_size_bytes =
-        static_cast<u64>(std::max(image.guest_size_bytes, image.unswizzled_size_bytes));
-    const u64 tentative_size = (image_size_bytes * scale_up) >> down_shift;
-    const u64 fitted_size = Common::AlignUp(tentative_size, 1024);
+    const uint64_t image_size_bytes =
+        static_cast<uint64_t>(std::max(image.guest_size_bytes, image.unswizzled_size_bytes));
+    const uint64_t tentative_size = (image_size_bytes * scale_up) >> down_shift;
+    const uint64_t fitted_size = Common::AlignUp(tentative_size, 1024);
     return fitted_size;
 }
 
@@ -4530,9 +4531,9 @@ void TextureCache<P>::QueueAsyncDecode(Image & image, ImageId image_id)
     decode->image_id = image_id;
     async_decodes.push_back(decode);
 
-    static Common::ScratchBuffer<u8> local_unswizzle_data_buffer;
+    static Common::ScratchBuffer<uint8_t> local_unswizzle_data_buffer;
     local_unswizzle_data_buffer.resize_destructive(image.unswizzled_size_bytes);
-    Tegra::Memory::GpuGuestMemory<u8, GuestMemoryFlags::UnsafeRead> swizzle_data(*gpu_memory, image.gpu_addr, image.guest_size_bytes, &swizzle_data_buffer);
+    Tegra::Memory::GpuGuestMemory<uint8_t, GuestMemoryFlags::UnsafeRead> swizzle_data(*gpu_memory, image.gpu_addr, image.guest_size_bytes, &swizzle_data_buffer);
 
     boost::container::small_vector<BufferImageCopy, 16> copies = UnswizzleImage(*gpu_memory, image.gpu_addr, image.info, swizzle_data,
                                  local_unswizzle_data_buffer);
@@ -4632,7 +4633,7 @@ bool TextureCache<P>::ScaleDown(Image & image)
 }
 
 template <class P>
-void TextureCache<P>::KeepNativeIfLevelIsMissing(ImageId image_id, s32 level) {
+void TextureCache<P>::KeepNativeIfLevelIsMissing(ImageId image_id, int32_t level) {
     Image& image = slot_images[image_id];
     const Settings::ResolutionScalingInfo& resolution = videoSettings.resolution_info;
     if (level < ScaledImageInfo(image.info, resolution).resources.levels) {
@@ -4660,7 +4661,7 @@ void TextureCache<P>::KeepNativeIfLevelIsMissing(ImageId image_id, s32 level) {
 
 template <class P>
 void TextureCache<P>::ResyncMissingLevels(const Image& image) {
-    const s32 scaled_levels =
+    const int32_t scaled_levels =
         ScaledImageInfo(image.info, videoSettings.resolution_info).resources.levels;
     if (scaled_levels == image.info.resources.levels) {
         return;
@@ -4689,7 +4690,7 @@ ImageId TextureCache<P>::InsertImage(const ImageInfo & info, GPUVAddr gpu_addr,
     std::optional<DAddr> cpu_addr = gpu_memory->GpuToCpuAddress(gpu_addr);
     if (!cpu_addr)
     {
-        const u32 size = CalculateGuestSizeInBytes(info);
+        const uint32_t size = CalculateGuestSizeInBytes(info);
         cpu_addr = gpu_memory->GpuToCpuAddress(gpu_addr, size);
         if (!cpu_addr)
         {
@@ -5013,8 +5014,8 @@ ImageId TextureCache<P>::JoinImages(const ImageInfo & info, GPUVAddr gpu_addr, D
             UpdateNativeReadTracking(new_image, new_image_id);
             const Settings::ResolutionScalingInfo & resolution = videoSettings.resolution_info;
             const SubresourceBase base = new_image.TryFindBase(overlap.gpu_addr).value();
-            const u32 up_scale = can_rescale ? resolution.up_scale : 1;
-            const u32 down_shift = can_rescale ? resolution.down_shift : 0;
+            const uint32_t up_scale = can_rescale ? resolution.up_scale : 1;
+            const uint32_t down_shift = can_rescale ? resolution.down_shift : 0;
             boost::container::small_vector<ImageCopy, 16> copies = MakeShrinkImageCopies(new_info, overlap.info, base, up_scale, down_shift);
             if (overlap.info.num_samples != new_image.info.num_samples)
             {
@@ -5195,7 +5196,7 @@ ImageId TextureCache<P>::FindDMAImage(const ImageInfo & info, GPUVAddr gpu_addr)
 }
 
 template <class P>
-std::pair<u32, u32> TextureCache<P>::PrepareDmaImage(ImageId dst_id, GPUVAddr base_addr,
+std::pair<uint32_t, uint32_t> TextureCache<P>::PrepareDmaImage(ImageId dst_id, GPUVAddr base_addr,
                                                      bool mark_as_modified)
 {
     const Image & image = slot_images[dst_id];
@@ -5209,7 +5210,7 @@ std::pair<u32, u32> TextureCache<P>::PrepareDmaImage(ImageId dst_id, GPUVAddr ba
 template <class P>
 SamplerId TextureCache<P>::FindSampler(const TSCEntry & config)
 {
-    if (std::ranges::all_of(config.raw, [](u64 value) { return value == 0; }))
+    if (std::ranges::all_of(config.raw, [](uint64_t value) { return value == 0; }))
     {
         return NULL_SAMPLER_ID;
     }
@@ -5500,7 +5501,7 @@ ImageViewId TextureCache<P>::FindRenderTargetView(const ImageInfo & info, GPUVAd
     {
         base = image.TryFindBase(gpu_addr).value();
     }
-    const s32 layers = image.info.type == ImageType::e3D ? info.size.depth : info.resources.layers;
+    const int32_t layers = image.info.type == ImageType::e3D ? info.size.depth : info.resources.layers;
     const SubresourceRange range{
         .base = base,
         .extent = {.levels = 1, .layers = layers},
@@ -5520,7 +5521,7 @@ void TextureCache<P>::ForEachImageInRegion(DAddr cpu_addr, size_t size, Func && 
     static constexpr bool BOOL_BREAK = std::is_same_v<FuncReturn, bool>;
     boost::container::small_vector<ImageId, 32> images;
     boost::container::small_vector<ImageMapId, 32> maps;
-    ForEachCPUPage(cpu_addr, size, [this, &images, &maps, cpu_addr, size, func](u64 page) {
+    ForEachCPUPage(cpu_addr, size, [this, &images, &maps, cpu_addr, size, func](uint64_t page) {
         const TextureCacheCPUMap::iterator it = page_table.find(page);
         if (it == page_table.end())
         {
@@ -5599,7 +5600,7 @@ void TextureCache<P>::ForEachImageInRegionGPU(size_t as_id, GPUVAddr gpu_addr, s
     }
     TextureCacheGPUMap & gpu_page_table = gpu_page_table_storage[*storage_id * 2];
     ForEachGPUPage(gpu_addr, size,
-                   [this, &gpu_page_table, &images, gpu_addr, size, func](u64 page) {
+                   [this, &gpu_page_table, &images, gpu_addr, size, func](uint64_t page) {
                        const TextureCacheGPUMap::iterator it = gpu_page_table.find(page);
                        if (it == gpu_page_table.end())
                        {
@@ -5663,7 +5664,7 @@ void TextureCache<P>::ForEachSparseImageInRegion(size_t as_id, GPUVAddr gpu_addr
     }
     TextureCacheGPUMap & sparse_page_table = gpu_page_table_storage[*storage_id * 2 + 1];
     ForEachGPUPage(gpu_addr, size,
-                   [this, &sparse_page_table, &images, gpu_addr, size, func](u64 page) {
+                   [this, &sparse_page_table, &images, gpu_addr, size, func](uint64_t page) {
                        const TextureCacheGPUMap::iterator it = sparse_page_table.find(page);
                        if (it == sparse_page_table.end())
                        {
@@ -5762,7 +5763,7 @@ void TextureCache<P>::RegisterImage(ImageId image_id)
                "Trying to register an already registered image");
     image.flags |= ImageFlagBits::Registered;
     MarkUnpublishedRead(image);
-    u64 tentative_size = std::max(image.guest_size_bytes, image.unswizzled_size_bytes);
+    uint64_t tentative_size = std::max(image.guest_size_bytes, image.unswizzled_size_bytes);
     if ((IsPixelFormatASTC(image.info.format) &&
          True(image.flags & ImageFlagBits::AcceleratedUpload)) ||
         True(image.flags & ImageFlagBits::Converted))
@@ -5773,7 +5774,7 @@ void TextureCache<P>::RegisterImage(ImageId image_id)
     image.lru_index = lru_cache.Insert(image_id, frame_tick);
     image.gpu_page_table_index = channel_state->gpu_page_table_index;
 
-    ForEachGPUPage(image.gpu_addr, image.guest_size_bytes, [this, image_id](u64 page) {
+    ForEachGPUPage(image.gpu_addr, image.guest_size_bytes, [this, image_id](uint64_t page) {
         (*channel_state->gpu_page_table)[page].push_back(image_id);
     });
     if (False(image.flags & ImageFlagBits::Sparse))
@@ -5783,7 +5784,7 @@ void TextureCache<P>::RegisterImage(ImageId image_id)
         ImageMapId map_id =
             slot_map_views.insert(image.gpu_addr, image.cpu_addr, image.guest_size_bytes, image_id);
         ForEachCPUPage(image.cpu_addr, image.guest_size_bytes,
-                       [this, map_id](u64 page) { page_table[page].push_back(map_id); });
+                       [this, map_id](uint64_t page) { page_table[page].push_back(map_id); });
         image.map_view_id = map_id;
         return;
     }
@@ -5793,11 +5794,11 @@ void TextureCache<P>::RegisterImage(ImageId image_id)
             device_memory.RegisterFlushCacheRegion(cpu_addr, size, CacheType::TextureCache);
             ImageMapId map_id = slot_map_views.insert(gpu_addr, cpu_addr, size, image_id);
             ForEachCPUPage(cpu_addr, size,
-                           [this, map_id](u64 page) { page_table[page].push_back(map_id); });
+                           [this, map_id](uint64_t page) { page_table[page].push_back(map_id); });
             sparse_maps.push_back(map_id);
         });
     sparse_views.emplace(image_id, std::move(sparse_maps));
-    ForEachGPUPage(image.gpu_addr, image.guest_size_bytes, [this, image_id](u64 page) {
+    ForEachGPUPage(image.gpu_addr, image.guest_size_bytes, [this, image_id](uint64_t page) {
         (*channel_state->sparse_page_table)[page].push_back(image_id);
     });
 }
@@ -5814,8 +5815,8 @@ void TextureCache<P>::UnregisterImage(ImageId image_id)
     image.flags &= ~ImageFlagBits::BadOverlap;
     lru_cache.Free(image.lru_index);
     const auto & clear_page_table =
-        [image_id](u64 page,
-                   std::unordered_map<u64, std::vector<ImageId>, Common::IdentityHash<u64>> &
+        [image_id](uint64_t page,
+                   std::unordered_map<uint64_t, std::vector<ImageId>, Common::IdentityHash<uint64_t>> &
                        selected_page_table) {
             const TextureCacheGPUMap::iterator page_it = selected_page_table.find(page);
             if (page_it == selected_page_table.end())
@@ -5835,13 +5836,13 @@ void TextureCache<P>::UnregisterImage(ImageId image_id)
         };
     TextureCacheGPUMap & image_page_table = gpu_page_table_storage[image.gpu_page_table_index];
     ForEachGPUPage(image.gpu_addr, image.guest_size_bytes,
-                   [&image_page_table, &clear_page_table](u64 page) {
+                   [&image_page_table, &clear_page_table](uint64_t page) {
                        clear_page_table(page, image_page_table);
                    });
     if (False(image.flags & ImageFlagBits::Sparse))
     {
         const ImageMapId map_id = image.map_view_id;
-        ForEachCPUPage(image.cpu_addr, image.guest_size_bytes, [this, map_id](u64 page) {
+        ForEachCPUPage(image.cpu_addr, image.guest_size_bytes, [this, map_id](uint64_t page) {
             const TextureCacheCPUMap::iterator page_it = page_table.find(page);
             if (page_it == page_table.end())
             {
@@ -5864,7 +5865,7 @@ void TextureCache<P>::UnregisterImage(ImageId image_id)
     }
     TextureCacheGPUMap & image_sparse_page_table = gpu_page_table_storage[image.gpu_page_table_index + 1];
     ForEachGPUPage(image.gpu_addr, image.guest_size_bytes,
-                   [&image_sparse_page_table, &clear_page_table](u64 page) {
+                   [&image_sparse_page_table, &clear_page_table](uint64_t page) {
                        clear_page_table(page, image_sparse_page_table);
                    });
     SparseViews::iterator it = sparse_views.find(image_id);
@@ -5875,7 +5876,7 @@ void TextureCache<P>::UnregisterImage(ImageId image_id)
         const ImageMapView & map_range = slot_map_views[map_view_id];
         const DAddr cpu_addr = map_range.cpu_addr;
         const std::size_t size = map_range.size;
-        ForEachCPUPage(cpu_addr, size, [this, image_id](u64 page) {
+        ForEachCPUPage(cpu_addr, size, [this, image_id](uint64_t page) {
             const TextureCacheCPUMap::iterator page_it = page_table.find(page);
             if (page_it == page_table.end())
             {
@@ -5941,7 +5942,7 @@ void TextureCache<P>::UpdateNativeReadTracking(ImageBase & image, ImageId image_
     const bool tracked = True(image.flags & ImageFlagBits::NativeReadTracked);
     if (required && !tracked) NotifyNativeImageModification(image, image_id);
     if (required == tracked) return;
-    const s32 delta = required ? 1 : -1;
+    const int32_t delta = required ? 1 : -1;
     if (required)
         image.flags |= ImageFlagBits::NativeReadTracked;
     else
@@ -6049,7 +6050,7 @@ void TextureCache<P>::DeleteImage(ImageId image_id, bool immediate_delete,
     {
         total_used_memory -= GetScaledImageSizeBytes(image);
     }
-    u64 tentative_size = std::max(image.guest_size_bytes, image.unswizzled_size_bytes);
+    uint64_t tentative_size = std::max(image.guest_size_bytes, image.unswizzled_size_bytes);
     if ((IsPixelFormatASTC(image.info.format) &&
          True(image.flags & ImageFlagBits::AcceleratedUpload)) ||
         True(image.flags & ImageFlagBits::Converted))
@@ -6149,7 +6150,7 @@ void TextureCache<P>::DeleteImage(ImageId image_id, bool immediate_delete,
     }
     if (!immediate_delete)
     {
-        const u64 retired_bytes = slot_images[image_id].guest_size_bytes;
+        const uint64_t retired_bytes = slot_images[image_id].guest_size_bytes;
         sentenced_images.Push(std::move(slot_images[image_id]), retired_bytes);
     }
     slot_images.erase(image_id);
@@ -6342,8 +6343,8 @@ void TextureCache<P>::InvalidateAliasPublications(ImageBase& image) {
 }
 
 template <class P>
-void TextureCache<P>::SetImageModificationTick(ImageBase& image, u64 tick, bool is_bound_rt,
-                                                const SubresourceRange* write, u32 width)
+void TextureCache<P>::SetImageModificationTick(ImageBase& image, uint64_t tick, bool is_bound_rt,
+                                                const SubresourceRange* write, uint32_t width)
 {
     image.write_bounds.Record(width);
     if (image.modification_tick == tick) {
@@ -6392,7 +6393,7 @@ void TextureCache<P>::SetImageModificationTick(ImageBase& image, u64 tick, bool 
 
 template <class P>
 void TextureCache<P>::MarkModification(ImageBase & image, ImageId image_id,
-                                       const SubresourceRange* write, u32 width)
+                                       const SubresourceRange* write, uint32_t width)
 {
     if (binding_compute && coherence_manager)
     {
@@ -6459,7 +6460,7 @@ void TextureCache<P>::SynchronizeAliases(ImageId image_id)
     boost::container::small_vector<const AliasedImage *, 8> aliased_images;
     bool any_rescaled = True(image.flags & ImageFlagBits::Rescaled);
     bool any_modified = True(image.flags & ImageFlagBits::GpuModified);
-    u64 most_recent_tick = image.modification_tick;
+    uint64_t most_recent_tick = image.modification_tick;
     for (const AliasedImage & aliased : image.aliased_images)
     {
         ImageBase & aliased_image = slot_images[aliased.id];
@@ -6536,10 +6537,10 @@ void TextureCache<P>::SynchronizeAliases(ImageId image_id)
     {
         struct CoverRect
         {
-            u32 w;
-            u32 h;
-            u32 d;
-            s32 layers;
+            uint32_t w;
+            uint32_t h;
+            uint32_t d;
+            int32_t layers;
         };
         boost::container::small_vector<CoverRect, 8> later_covers;
         boost::container::small_vector<const AliasedImage *, 8> filtered;
@@ -6595,18 +6596,18 @@ void TextureCache<P>::SynchronizeAliases(ImageId image_id)
     else if (aliased_images.size() > 1 && image.info.resources.levels > 1 &&
              image.info.resources.levels <= 32)
     {
-        const u32 full_level_mask =
-            image.info.resources.levels == 32 ? ~u32{0} : ((u32{1} << image.info.resources.levels) - 1);
+        const uint32_t full_level_mask =
+            image.info.resources.levels == 32 ? ~uint32_t{0} : ((uint32_t{1} << image.info.resources.levels) - 1);
         boost::container::small_vector<const AliasedImage *, 8> filtered;
         filtered.reserve(aliased_images.size());
         for (size_t i = aliased_images.size(); i-- > 0;)
         {
             const AliasedImage * const aliased = aliased_images[i];
             filtered.push_back(aliased);
-            u32 covered_levels = 0;
+            uint32_t covered_levels = 0;
             for (const ImageCopy & c : aliased->copies)
             {
-                const s32 level = c.dst_subresource.base_level;
+                const int32_t level = c.dst_subresource.base_level;
                 if (level < 0 || level >= image.info.resources.levels ||
                     c.dst_offset.x != 0 || c.dst_offset.y != 0 || c.dst_offset.z != 0 ||
                     c.dst_subresource.base_layer != 0 ||
@@ -6614,12 +6615,12 @@ void TextureCache<P>::SynchronizeAliases(ImageId image_id)
                 {
                     continue;
                 }
-                const u32 mip_w = std::max(1u, image.info.size.width >> level);
-                const u32 mip_h = std::max(1u, image.info.size.height >> level);
-                const u32 mip_d = std::max(1u, image.info.size.depth >> level);
+                const uint32_t mip_w = std::max(1u, image.info.size.width >> level);
+                const uint32_t mip_h = std::max(1u, image.info.size.height >> level);
+                const uint32_t mip_d = std::max(1u, image.info.size.depth >> level);
                 if (c.extent.width >= mip_w && c.extent.height >= mip_h && c.extent.depth >= mip_d)
                 {
-                    covered_levels |= u32{1} << level;
+                    covered_levels |= uint32_t{1} << level;
                 }
             }
             if (covered_levels == full_level_mask)
@@ -6644,7 +6645,7 @@ void TextureCache<P>::SynchronizeAliases(ImageId image_id)
                       })
         {
             Image & source = slot_images[aliased->id];
-            const u64 host_tick = runtime.GetReadbackTick();
+            const uint64_t host_tick = runtime.GetReadbackTick();
             if (source.host_clear_tick == host_tick && source.host_write_tick == host_tick &&
                 True(source.flags & ImageFlagBits::GpuModified) &&
                 runtime.NeedsAliasCopyThroughBuffer())
@@ -6714,7 +6715,7 @@ void TextureCache<P>::SynchronizeAliases(ImageId image_id)
 
 template <class P>
 void TextureCache<P>::PrepareImage(ImageId image_id, bool is_modification, bool invalidate,
-                                   const SubresourceRange* write, u32 width)
+                                   const SubresourceRange* write, uint32_t width)
 {
     Image & image = slot_images[image_id];
     if (invalidate)
@@ -6779,7 +6780,7 @@ void TextureCache<P>::SynchronizeMsaaDepthAliases(ImageId image_id) {
                        True(image.flags & ImageFlagBits::Rescaled);
         };
         ImageId newest_id{};
-        u64 newest_tick = image.modification_tick;
+        uint64_t newest_tick = image.modification_tick;
         for (const ImageId overlap_id : image.overlapping_images) {
             const Image& source = slot_images[overlap_id];
             if (source.modification_tick > newest_tick &&
@@ -6843,8 +6844,8 @@ void TextureCache<P>::ScaleImageCopies(const ImageBase & dst, const ImageBase & 
             copy.extent.height = resolution.ScaleUp(copy.extent.height);
         }
     }
-    const s32 src_levels = ScaledImageInfo(src.info, resolution).resources.levels;
-    const s32 dst_levels = ScaledImageInfo(dst.info, resolution).resources.levels;
+    const int32_t src_levels = ScaledImageInfo(src.info, resolution).resources.levels;
+    const int32_t dst_levels = ScaledImageInfo(dst.info, resolution).resources.levels;
     std::erase_if(copies, [&](const ImageCopy& copy) {
         return copy.src_subresource.base_level >= src_levels ||
                copy.dst_subresource.base_level >= dst_levels;
@@ -6865,8 +6866,8 @@ void TextureCache<P>::CopyImage(ImageId dst_id, ImageId src_id, std::vector<Imag
     {
         Coherence::PhysicalDependencyTracker & deps = coherence_manager->Dependencies();
         const ResourceLifetimeManager * const life = sentenced_images.Manager();
-        const u64 tick = life ? life->CaptureCurrentPoint().Get(QueueId::Graphics) : 0;
-        const u64 map_gen = coherence_manager->MappingGeneration();
+        const uint64_t tick = life ? life->CaptureCurrentPoint().Get(QueueId::Graphics) : 0;
+        const uint64_t map_gen = coherence_manager->MappingGeneration();
         Coherence::ScopedDependencyCommand cmd(
             &deps, Coherence::CommandDescriptor{
                        .kind = Coherence::CommandClass::ImageCopy,
@@ -7009,7 +7010,7 @@ std::pair<FramebufferId, ImageViewId> TextureCache<P>::RenderTargetFromImage(
             extent.height = resolution.ScaleUp(extent.height);
         }
     }
-    const u32 num_samples = image.info.num_samples;
+    const uint32_t num_samples = image.info.num_samples;
     const auto [samples_x, samples_y] = SamplesLog2(num_samples);
     const FramebufferId framebuffer_id = GetFramebufferId(RenderTargets{
         .color_buffer_ids = {color_view_id},
@@ -7043,7 +7044,7 @@ template <class P>
 void TextureCache<P>::CreateChannel(struct Tegra::Control::ChannelState & channel)
 {
     VideoCommon::ChannelSetupCaches<TextureCacheChannelInfo>::CreateChannel(channel);
-    const std::unordered_map<s32, size_t>::iterator it = channel_map.find(channel.bind_id);
+    const std::unordered_map<int32_t, size_t>::iterator it = channel_map.find(channel.bind_id);
     TextureCacheChannelInfo * this_state = &channel_storage[it->second];
     const AddressSpaceRef & this_as_ref = address_spaces[channel.memory_manager->GetID()];
     this_state->gpu_page_table_index = this_as_ref.storage_id * 2;

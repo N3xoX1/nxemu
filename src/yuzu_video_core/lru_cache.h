@@ -7,7 +7,7 @@
 #include <memory>
 #include <type_traits>
 
-#include "yuzu_common/common_types.h"
+#include <cstdint>
 
 namespace Common {
 
@@ -67,7 +67,7 @@ public:
             std::is_same_v<std::invoke_result_t<Func&, ObjectType>, bool>;
         Item* iterator = first_item;
         while (iterator) {
-            if (static_cast<s64>(tick) - static_cast<s64>(iterator->tick) < 0) {
+            if (static_cast<int64_t>(tick) - static_cast<int64_t>(iterator->tick) < 0) {
                 return;
             }
             Item* next = iterator->next;

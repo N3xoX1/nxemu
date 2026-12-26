@@ -22,6 +22,7 @@
 #include <utility>
 #include <vector>
 
+#include "yuzu_video_core/address_types.h"
 #include "yuzu_video_core/bindings/draw_bindings.h"
 
 namespace {
@@ -39,26 +40,26 @@ void Check(bool condition, const char* what) {
 
 void TestSignals() {
     LocalSignal local;
-    const u64 local_first = local.Value();
+    const uint64_t local_first = local.Value();
     Check(local_first != 0, "a local signal never reads zero");
     local.Raise();
     Check(local.Value() == local_first + 1, "a raise moves the local signal");
 
     Signal signal;
-    const u64 first = signal.Value();
+    const uint64_t first = signal.Value();
     Check(first != 0, "a signal never reads zero, the value of untracked state");
     signal.Raise();
     Check(signal.Value() == first + 1, "a raise moves the signal");
 
     // Guest synchronizations raise signals without the cache mutex the other writers hold
-    constexpr u64 RAISES = 2000000;
-    const u64 before = signal.Value();
+    constexpr uint64_t RAISES = 2000000;
+    const uint64_t before = signal.Value();
     std::atomic<int> ready{0};
     const auto raise_all = [&signal, &ready] {
         ready.fetch_add(1);
         while (ready.load() < 2) {
         }
-        for (u64 i = 0; i < RAISES; ++i) {
+        for (uint64_t i = 0; i < RAISES; ++i) {
             signal.Raise();
         }
     };
@@ -76,7 +77,7 @@ void TestUniformSignals() {
     Check(signals.Bound(1) == (1U << 3) && signals.Bound(2) == (1U << 4), "bound masks");
     Check(signals.Binding()[2][5] == 1, "disabling a slot raises its binding");
 
-    const u64 seq0 = signals.WriteSeq();
+    const uint64_t seq0 = signals.WriteSeq();
     signals.PushWrite(0x1000, 0x10);
     signals.PushWrite(0x1010, 0x10);
     Check(signals.WriteSeq() == seq0 + 1, "contiguous writes before ObserveWrites coalesce");
@@ -98,7 +99,7 @@ void TestUniformSignals() {
     Check(signals.Binding()[0][0] == binding[0][0] + 1 &&
               signals.Binding()[4][17] == binding[4][17] + 1,
           "RebindAll raises every slot");
-    signals.RebindAll(std::array<u32, NUM_STAGES>{1, 0, 0, 0, 2});
+    signals.RebindAll(std::array<uint32_t, NUM_STAGES>{1, 0, 0, 0, 2});
     Check(signals.Bound(0) == 1 && signals.Bound(1) == 0 && signals.Bound(4) == 2,
           "a restored state sets the bound masks");
 }
@@ -128,7 +129,7 @@ void TestSingleUniformUpdate() {
     table.SetUniformEntryOffsets({0, 0, 0, 0, 6});
     WatchedVersions seen;
     const Stamp stamp = BaseStamp();
-    seen.Take(table, signals, stamp.mapping, [](size_t, u32) {
+    seen.Take(table, signals, stamp.mapping, [](size_t, uint32_t) {
         return std::pair<DAddr, DAddr>{0, 0};
     });
     signals.Rebind(4, 7, true);
@@ -153,7 +154,7 @@ void TestCompareWatched() {
     reads.handles[4] = 0b100;
     WatchedSlotTable table;
     table.Build(reads);
-    table.SetUniformEntryOffsets(std::array<u32, NUM_STAGES>{10, 0, 0, 0, 20});
+    table.SetUniformEntryOffsets(std::array<uint32_t, NUM_STAGES>{10, 0, 0, 0, 20});
     Check(table.slots.size() == 2, "watched slot table holds only read slots");
     Check(table.slots[0].stage == 0 && table.slots[0].slot == 0 && table.slots[0].entry_index == 10,
           "uniform slot entry offset");
@@ -162,15 +163,15 @@ void TestCompareWatched() {
           "handle-only slot flags");
 
     DAddr uniform_base = 0x2000;
-    const auto range_of = [&](size_t stage, u32 slot) noexcept -> std::pair<DAddr, DAddr> {
+    const auto range_of = [&](size_t stage, uint32_t slot) noexcept -> std::pair<DAddr, DAddr> {
         if (stage == 0 && slot == 0) {
             return {uniform_base, uniform_base + 0x100};
         }
         return {0x4000, 0x4100};
     };
-    std::array<u32, 3> buf_versions{0, 10, 20};
-    const auto buf_info_of = [&](size_t stage, u32, DAddr, DAddr) noexcept -> std::pair<u32, u32> {
-        const u32 id = stage == 0 ? 1U : 2U;
+    std::array<uint32_t, 3> buf_versions{0, 10, 20};
+    const auto buf_info_of = [&](size_t stage, uint32_t, DAddr, DAddr) noexcept -> std::pair<uint32_t, uint32_t> {
+        const uint32_t id = stage == 0 ? 1U : 2U;
         return {id, buf_versions[id]};
     };
 
@@ -187,9 +188,9 @@ void TestCompareWatched() {
         }
         return false;
     };
-    const auto compare_with_bufs = [&](const Stamp& now, u64 streamed_mask = ~u64{0}) {
+    const auto compare_with_bufs = [&](const Stamp& now, uint64_t streamed_mask = ~uint64_t{0}) {
         return CompareWatched(stamp, seen, now, signals, table, streamed_mask,
-                              [&](u32 id, DAddr, DAddr) noexcept { return buf_versions[id]; },
+                              [&](uint32_t id, DAddr, DAddr) noexcept { return buf_versions[id]; },
                               has_unreported);
     };
 
@@ -217,7 +218,7 @@ void TestCompareWatched() {
 
     now = stamp;
     ++now.tick;
-    changes = compare_with_bufs(now, ~u64{0});
+    changes = compare_with_bufs(now, ~uint64_t{0});
     Check(changes.uniforms[0] == 0b01 && !changes.textures &&
               changes.updated_uniform_slots_mask == 1ULL,
           "a new tick refreshes streamed uniforms without touching handles");
@@ -313,18 +314,18 @@ void TestCompareWatched() {
     ++remapped.mapping;
     seen.Take(table, signals, remapped.mapping, range_of, buf_info_of);
     signals.PushWrite(0x6020, 0x10);
-    changes = CompareWatched(remapped, seen, remapped, signals, table, ~u64{0},
-                             [&](u32 id, DAddr, DAddr) noexcept { return buf_versions[id]; }, has_unreported);
+    changes = CompareWatched(remapped, seen, remapped, signals, table, ~uint64_t{0},
+                             [&](uint32_t id, DAddr, DAddr) noexcept { return buf_versions[id]; }, has_unreported);
     Check(changes.uniforms[0] == 0b01 && !changes.textures,
           "mapping change refreshes watched slot device ranges for subsequent CBData writes");
     seen.Take(table, signals, remapped.mapping, range_of, buf_info_of);
 
     // Overflowing the write history conservatively marks all watched slots dirty
-    for (u64 i = 0; i <= UniformSignals::WRITE_HISTORY; ++i) {
+    for (uint64_t i = 0; i <= UniformSignals::WRITE_HISTORY; ++i) {
         signals.PushWrite(0x90000 + i * 0x100, 0x10);
     }
-    changes = CompareWatched(remapped, seen, remapped, signals, table, ~u64{0},
-                             [&](u32 id, DAddr, DAddr) noexcept { return buf_versions[id]; }, has_unreported);
+    changes = CompareWatched(remapped, seen, remapped, signals, table, ~uint64_t{0},
+                             [&](uint32_t id, DAddr, DAddr) noexcept { return buf_versions[id]; }, has_unreported);
     Check(changes.uniforms[0] == 0b01 && changes.textures,
           "overflowed write history marks every watched slot dirty");
 }
@@ -333,7 +334,7 @@ void TestCompareWatched() {
 // of the buffers holding its range (the buffer cache's WatchedUniformBuffer), so a DMA copy or a
 // GPU write there, or a buffer created over it, reads as a change.
 void TestUnresolvedHandleSlot() {
-    constexpr u32 INVALID = ~u32{0};
+    constexpr uint32_t INVALID = ~uint32_t{0};
     UniformSignals signals;
     signals.Rebind(4, 2, true);
     Reads reads;
@@ -345,11 +346,11 @@ void TestUnresolvedHandleSlot() {
     struct FakeBuffer {
         DAddr begin;
         DAddr end;
-        u32 version;
+        uint32_t version;
     };
     std::vector<FakeBuffer> buffers;
     const auto range_sum = [&](DAddr begin, DAddr end) {
-        u32 sum = 0;
+        uint32_t sum = 0;
         for (const FakeBuffer& buffer : buffers) {
             if (begin < buffer.end && buffer.begin < end) {
                 sum += buffer.version;
@@ -357,16 +358,16 @@ void TestUnresolvedHandleSlot() {
         }
         return sum;
     };
-    const auto range_of = [](size_t, u32) noexcept {
+    const auto range_of = [](size_t, uint32_t) noexcept {
         return std::pair<DAddr, DAddr>{0x4000, 0x4100};
     };
-    const auto info_of = [&](size_t, u32, DAddr begin, DAddr end) noexcept {
+    const auto info_of = [&](size_t, uint32_t, DAddr begin, DAddr end) noexcept {
         const bool covered = !buffers.empty() && buffers.front().begin <= begin &&
                              buffers.front().end >= end;
-        return std::pair<u32, u32>{covered ? 1U : INVALID, range_sum(begin, end)};
+        return std::pair<uint32_t, uint32_t>{covered ? 1U : INVALID, range_sum(begin, end)};
     };
-    const auto version_of = [&](u32 id, DAddr begin, DAddr end) noexcept {
-        return id == INVALID || id == 1 ? range_sum(begin, end) : ~u32{0};
+    const auto version_of = [&](uint32_t id, DAddr begin, DAddr end) noexcept {
+        return id == INVALID || id == 1 ? range_sum(begin, end) : ~uint32_t{0};
     };
     const auto no_unreported = [](DAddr, DAddr) noexcept { return false; };
 
@@ -413,33 +414,33 @@ void TestGeometryStamp() {
 // ---------------------------------------------------------------------------------------------
 // Invalidation fuzzer
 
-constexpr u32 PAGE_SIZE = 64;
-constexpr u32 NUM_DEVICE_PAGES = 32;
-constexpr u32 NUM_GPU_PAGES = 48;
-constexpr u32 UNMAPPED = ~0U;
-constexpr u32 SLOT_SIZE = 16;
-constexpr u32 NUM_FUZZ_STAGES = 2;
-constexpr u32 NUM_FUZZ_SLOTS = 4;
-constexpr u32 NUM_TABLE_ENTRIES = 8;
-constexpr u32 NUM_IMAGES = 6;
-constexpr u32 NUM_CHANNELS = 2;
+constexpr uint32_t PAGE_SIZE = 64;
+constexpr uint32_t NUM_DEVICE_PAGES = 32;
+constexpr uint32_t NUM_GPU_PAGES = 48;
+constexpr uint32_t UNMAPPED = ~0U;
+constexpr uint32_t SLOT_SIZE = 16;
+constexpr uint32_t NUM_FUZZ_STAGES = 2;
+constexpr uint32_t NUM_FUZZ_SLOTS = 4;
+constexpr uint32_t NUM_TABLE_ENTRIES = 8;
+constexpr uint32_t NUM_IMAGES = 6;
+constexpr uint32_t NUM_CHANNELS = 2;
 
-using Bytes = std::array<u8, SLOT_SIZE>;
+using Bytes = std::array<uint8_t, SLOT_SIZE>;
 
 struct UniformPart {
     bool enabled{};
     DAddr address{};
-    u32 buffer{};
-    u64 tick{};
+    uint32_t buffer{};
+    uint64_t tick{};
     Bytes bytes{};
 
     bool operator==(const UniformPart&) const = default;
 };
 
 struct TexturePart {
-    u32 handle{};
-    u32 image{};
-    u64 prepared{};
+    uint32_t handle{};
+    uint32_t image{};
+    uint64_t prepared{};
 
     bool operator==(const TexturePart&) const = default;
 };
@@ -447,62 +448,62 @@ struct TexturePart {
 struct Channel {
     UniformSignals uniform_signals;
     LocalSignal undeclared;
-    std::array<std::array<u32, NUM_FUZZ_SLOTS>, NUM_FUZZ_STAGES> slot_gpu{};
+    std::array<std::array<uint32_t, NUM_FUZZ_SLOTS>, NUM_FUZZ_STAGES> slot_gpu{};
     DAddr index_address{};
 };
 
 struct World {
-    std::array<u8, NUM_DEVICE_PAGES * PAGE_SIZE> guest{};
-    std::array<u32, NUM_GPU_PAGES> gpu_to_device{};
+    std::array<uint8_t, NUM_DEVICE_PAGES * PAGE_SIZE> guest{};
+    std::array<uint32_t, NUM_GPU_PAGES> gpu_to_device{};
     Signal mapping;
     // Buffer cache
     LocalSignal buffer_binding;
     LocalSignal cpu_dirty_signal;
     Signal buffer_content;
     bool had_const_buffer_write = false;
-    std::array<u32, NUM_DEVICE_PAGES> page_buffer{};
-    u32 next_buffer = 1;
+    std::array<uint32_t, NUM_DEVICE_PAGES> page_buffer{};
+    uint32_t next_buffer = 1;
     std::vector<bool> live_buffers{false};
-    std::vector<u32> buffer_write_versions{0};
+    std::vector<uint32_t> buffer_write_versions{0};
     // Memory tracker: a write to a page already CPU-modified raises nothing. Such writes are
     // only promised to be seen after the next guest synchronization.
     std::array<bool, NUM_DEVICE_PAGES> cpu_modified{};
     std::array<bool, NUM_DEVICE_PAGES> unreported_pending{};
     Signal guest_sync;
-    u64 tick = 1;
-    u64 frame = 1;
+    uint64_t tick = 1;
+    uint64_t frame = 1;
     // Texture cache
     Signal view_binding;
     Signal view_content;
     bool tables_tracked = true;
-    u32 table_page = 30;
-    std::array<u64, NUM_IMAGES> image_content{};
-    std::array<u32, NUM_IMAGES> image_page{};
+    uint32_t table_page = 30;
+    std::array<uint64_t, NUM_IMAGES> image_content{};
+    std::array<uint32_t, NUM_IMAGES> image_page{};
     std::array<Channel, NUM_CHANNELS> channels;
-    u32 channel = 0;
+    uint32_t channel = 0;
     // Index buffer gate of the buffer cache
     GeometryStamp index_sync_stamp;
     DAddr index_sync_address{};
-    u32 index_sync_buffer{};
+    uint32_t index_sync_buffer{};
     // One buffer covers the index range in the cache: here, the buffers of both of its pages
-    std::array<u32, 2> index_sync_versions{};
-    u64 index_sync_dirty{};
+    std::array<uint32_t, 2> index_sync_versions{};
+    uint64_t index_sync_dirty{};
     Bytes index_bytes{};
 
     Channel& Current() {
         return channels[channel];
     }
 
-    std::optional<DAddr> Translate(u32 gpu_addr) const {
-        const u32 page = gpu_addr / PAGE_SIZE;
+    std::optional<DAddr> Translate(uint32_t gpu_addr) const {
+        const uint32_t page = gpu_addr / PAGE_SIZE;
         if (page >= NUM_GPU_PAGES || gpu_to_device[page] == UNMAPPED) {
             return std::nullopt;
         }
         return DAddr{gpu_to_device[page]} * PAGE_SIZE + gpu_addr % PAGE_SIZE;
     }
 
-    u32 BufferOf(DAddr address) {
-        const u32 page = static_cast<u32>(address / PAGE_SIZE);
+    uint32_t BufferOf(DAddr address) {
+        const uint32_t page = static_cast<uint32_t>(address / PAGE_SIZE);
         if (page_buffer[page] == 0) {
             page_buffer[page] = next_buffer++;
             live_buffers.push_back(true);
@@ -513,17 +514,17 @@ struct World {
 
     void MarkPageBufferDirty(DAddr address) {
         cpu_dirty_signal.Raise();
-        const u32 page = static_cast<u32>(address / PAGE_SIZE);
-        if (const u32 id = page_buffer[page]; id != 0) {
+        const uint32_t page = static_cast<uint32_t>(address / PAGE_SIZE);
+        if (const uint32_t id = page_buffer[page]; id != 0) {
             ++buffer_write_versions[id];
         }
     }
 
     // Writers, each raising what the caches raise
 
-    void CpuWrite(DAddr address, u8 value) {
+    void CpuWrite(DAddr address, uint8_t value) {
         guest[address] = value;
-        const u32 page = static_cast<u32>(address / PAGE_SIZE);
+        const uint32_t page = static_cast<uint32_t>(address / PAGE_SIZE);
         if (cpu_modified[page]) {
             unreported_pending[page] = true;
         } else {
@@ -540,22 +541,22 @@ struct World {
     }
 
     /// SynchronizeBuffer: the CPU-modified bytes are uploaded and the page is tracked again
-    void UploadPage(u32 page) {
+    void UploadPage(uint32_t page) {
         if (!cpu_modified[page]) {
             return;
         }
         cpu_modified[page] = false;
-        if (const u32 id = page_buffer[page]; id != 0) {
+        if (const uint32_t id = page_buffer[page]; id != 0) {
             ++buffer_write_versions[id];
         }
     }
 
     /// DMACopy: the destination is synchronized, then written in the buffer and in guest memory
-    void DmaWrite(DAddr address, u8 value) {
-        UploadPage(static_cast<u32>(address / PAGE_SIZE));
+    void DmaWrite(DAddr address, uint8_t value) {
+        UploadPage(static_cast<uint32_t>(address / PAGE_SIZE));
         guest[address] = value;
-        const u32 page = static_cast<u32>(address / PAGE_SIZE);
-        if (const u32 id = page_buffer[page]; id != 0) {
+        const uint32_t page = static_cast<uint32_t>(address / PAGE_SIZE);
+        if (const uint32_t id = page_buffer[page]; id != 0) {
             ++buffer_write_versions[id];
         }
         buffer_content.Raise();
@@ -571,14 +572,14 @@ struct World {
         return false;
     }
 
-    void GpuWrite(DAddr address, u8 value) {
+    void GpuWrite(DAddr address, uint8_t value) {
         guest[address] = value;
         MarkPageBufferDirty(address);
         buffer_content.Raise();
         TextureWrite(address);
     }
 
-    void ConstBufferUpload(u32 gpu_addr, u8 value) {
+    void ConstBufferUpload(uint32_t gpu_addr, uint8_t value) {
         const std::optional<DAddr> address = Translate(gpu_addr);
         if (!address) {
             Current().uniform_signals.PushUntrackedWrite();
@@ -594,7 +595,7 @@ struct World {
         TextureWrite(*address);
     }
 
-    void SwitchChannel(u32 next_channel) {
+    void SwitchChannel(uint32_t next_channel) {
         if (had_const_buffer_write) {
             had_const_buffer_write = false;
             buffer_content.Raise();
@@ -603,11 +604,11 @@ struct World {
     }
 
     void TextureWrite(DAddr address) {
-        const u32 page = static_cast<u32>(address / PAGE_SIZE);
+        const uint32_t page = static_cast<uint32_t>(address / PAGE_SIZE);
         if (page == table_page && tables_tracked) {
             view_binding.Raise();
         }
-        for (u32 image = 0; image < NUM_IMAGES; ++image) {
+        for (uint32_t image = 0; image < NUM_IMAGES; ++image) {
             if (image_page[image] == page) {
                 ++image_content[image];
                 view_content.Raise();
@@ -615,14 +616,14 @@ struct World {
         }
     }
 
-    void Map(u32 gpu_page, u32 device_page) {
+    void Map(uint32_t gpu_page, uint32_t device_page) {
         gpu_to_device[gpu_page] = device_page;
         mapping.Raise();
         view_binding.Raise();
     }
 
-    void DeleteBuffer(u32 device_page) {
-        const u32 buffer = page_buffer[device_page];
+    void DeleteBuffer(uint32_t device_page) {
+        const uint32_t buffer = page_buffer[device_page];
         if (buffer == 0) {
             return;
         }
@@ -631,7 +632,7 @@ struct World {
         buffer_binding.Raise();
     }
 
-    void BindSlot(u32 stage, u32 slot, u32 gpu_addr) {
+    void BindSlot(uint32_t stage, uint32_t slot, uint32_t gpu_addr) {
         Channel& current = Current();
         current.slot_gpu[stage][slot] = gpu_addr;
         current.uniform_signals.Rebind(stage, slot, gpu_addr != UNMAPPED);
@@ -640,9 +641,9 @@ struct World {
     void Reset() {
         Channel& current = Current();
         current.undeclared.Raise();
-        std::array<u32, NUM_STAGES> bound{};
-        for (u32 stage = 0; stage < NUM_FUZZ_STAGES; ++stage) {
-            for (u32 slot = 0; slot < NUM_FUZZ_SLOTS; ++slot) {
+        std::array<uint32_t, NUM_STAGES> bound{};
+        for (uint32_t stage = 0; stage < NUM_FUZZ_STAGES; ++stage) {
+            for (uint32_t slot = 0; slot < NUM_FUZZ_SLOTS; ++slot) {
                 bound[stage] |= current.slot_gpu[stage][slot] != UNMAPPED ? 1U << slot : 0U;
             }
         }
@@ -652,8 +653,8 @@ struct World {
 
     // Resolution from scratch
 
-    UniformPart ResolveUniform(u32 stage, u32 slot) {
-        const u32 gpu_addr = Current().slot_gpu[stage][slot];
+    UniformPart ResolveUniform(uint32_t stage, uint32_t slot) {
+        const uint32_t gpu_addr = Current().slot_gpu[stage][slot];
         UniformPart part;
         if (gpu_addr == UNMAPPED) {
             return part;
@@ -694,8 +695,8 @@ struct World {
         };
     }
 
-    std::pair<DAddr, DAddr> SlotRange(size_t stage, u32 slot) const {
-        const u32 gpu_addr = channels[channel].slot_gpu[stage][slot];
+    std::pair<DAddr, DAddr> SlotRange(size_t stage, uint32_t slot) const {
+        const uint32_t gpu_addr = channels[channel].slot_gpu[stage][slot];
         if (gpu_addr == UNMAPPED) {
             return {0, 0};
         }
@@ -706,12 +707,12 @@ struct World {
         return {*address, *address + SLOT_SIZE};
     }
 
-    std::pair<u32, u32> SlotBufferInfo(size_t stage, u32 slot) {
+    std::pair<uint32_t, uint32_t> SlotBufferInfo(size_t stage, uint32_t slot) {
         const std::pair<DAddr, DAddr> r = SlotRange(stage, slot);
         if (r.first >= r.second) {
             return {0, 0};
         }
-        const u32 id = BufferOf(r.first);
+        const uint32_t id = BufferOf(r.first);
         return {id, buffer_write_versions[id]};
     }
 };
@@ -727,17 +728,17 @@ struct Pipeline {
 };
 
 struct FuzzStats {
-    u64 draws{};
-    u64 replaced{};
-    u64 kept_uniforms{};
-    u64 kept_textures{};
-    u64 prepared_only_textures{};
-    u64 kept_indices{};
+    uint64_t draws{};
+    uint64_t replaced{};
+    uint64_t kept_uniforms{};
+    uint64_t kept_textures{};
+    uint64_t prepared_only_textures{};
+    uint64_t kept_indices{};
 };
 
 void ResolveAll(World& world, Pipeline& pipeline) {
-    for (u32 stage = 0; stage < NUM_FUZZ_STAGES; ++stage) {
-        for (u32 slot = 0; slot < NUM_FUZZ_SLOTS; ++slot) {
+    for (uint32_t stage = 0; stage < NUM_FUZZ_STAGES; ++stage) {
+        for (uint32_t slot = 0; slot < NUM_FUZZ_SLOTS; ++slot) {
             pipeline.uniforms[stage][slot] = world.ResolveUniform(stage, slot);
         }
     }
@@ -749,22 +750,22 @@ void Draw(World& world, Pipeline& pipeline, FuzzStats& stats) {
     const Stamp now = world.CurrentStamp();
     Channel& channel = world.Current();
     bool kept_texture = false;
-    std::array<u32, NUM_FUZZ_STAGES> kept_slots{};
+    std::array<uint32_t, NUM_FUZZ_STAGES> kept_slots{};
     if (!pipeline.valid) {
         ResolveAll(world, pipeline);
         ++stats.replaced;
     } else {
         const Changes changes = CompareWatched(
             pipeline.stamp, pipeline.uniforms_seen, now, channel.uniform_signals, pipeline.watched,
-            ~u64{0},
-            [&](u32 id, DAddr, DAddr) noexcept { return world.buffer_write_versions[id]; },
+            ~uint64_t{0},
+            [&](uint32_t id, DAddr, DAddr) noexcept { return world.buffer_write_versions[id]; },
             [&](DAddr begin, DAddr end) noexcept { return world.HasUnreportedWrites(begin, end); });
         if (changes.replace_all) {
             ResolveAll(world, pipeline);
             ++stats.replaced;
         } else {
-            for (u32 stage = 0; stage < NUM_FUZZ_STAGES; ++stage) {
-                for (u32 slot = 0; slot < NUM_FUZZ_SLOTS; ++slot) {
+            for (uint32_t stage = 0; stage < NUM_FUZZ_STAGES; ++stage) {
+                for (uint32_t slot = 0; slot < NUM_FUZZ_SLOTS; ++slot) {
                     if (((pipeline.reads.uniforms[stage] >> slot) & 1) == 0) {
                         continue;
                     }
@@ -795,8 +796,8 @@ void Draw(World& world, Pipeline& pipeline, FuzzStats& stats) {
         }
     }
     // The oracle: a kept part must match resolution from scratch
-    for (u32 stage = 0; stage < NUM_FUZZ_STAGES; ++stage) {
-        for (u32 slot = 0; slot < NUM_FUZZ_SLOTS; ++slot) {
+    for (uint32_t stage = 0; stage < NUM_FUZZ_STAGES; ++stage) {
+        for (uint32_t slot = 0; slot < NUM_FUZZ_SLOTS; ++slot) {
             if (((kept_slots[stage] >> slot) & 1) == 0) {
                 continue;
             }
@@ -828,8 +829,8 @@ void Draw(World& world, Pipeline& pipeline, FuzzStats& stats) {
               "fuzz: a kept texture was not prepared again");
     }
     // Index buffer: synchronized via per-buffer write_version and GeometryStamp
-    const u32 idx_buf = world.BufferOf(channel.index_address);
-    const std::array<u32, 2> index_versions{
+    const uint32_t idx_buf = world.BufferOf(channel.index_address);
+    const std::array<uint32_t, 2> index_versions{
         world.buffer_write_versions[idx_buf],
         world.buffer_write_versions[world.BufferOf(channel.index_address + SLOT_SIZE - 1)]};
     const GeometryStamp geometry{
@@ -853,8 +854,8 @@ void Draw(World& world, Pipeline& pipeline, FuzzStats& stats) {
         Check(fresh == world.index_bytes, "fuzz: kept index bytes are stale");
     } else {
         // SynchronizeBuffer of the index range: its pages are tracked again
-        world.UploadPage(static_cast<u32>(channel.index_address / PAGE_SIZE));
-        world.UploadPage(static_cast<u32>((channel.index_address + SLOT_SIZE - 1) / PAGE_SIZE));
+        world.UploadPage(static_cast<uint32_t>(channel.index_address / PAGE_SIZE));
+        world.UploadPage(static_cast<uint32_t>((channel.index_address + SLOT_SIZE - 1) / PAGE_SIZE));
         std::memcpy(world.index_bytes.data(), world.guest.data() + channel.index_address,
                     SLOT_SIZE);
         world.index_sync_stamp = geometry;
@@ -866,8 +867,8 @@ void Draw(World& world, Pipeline& pipeline, FuzzStats& stats) {
     pipeline.stamp = world.CurrentStamp();
     pipeline.uniforms_seen.Take(
         pipeline.watched, channel.uniform_signals, pipeline.stamp.mapping,
-        [&](size_t stage, u32 slot) noexcept { return world.SlotRange(stage, slot); },
-        [&](size_t stage, u32 slot, DAddr, DAddr) noexcept {
+        [&](size_t stage, uint32_t slot) noexcept { return world.SlotRange(stage, slot); },
+        [&](size_t stage, uint32_t slot, DAddr, DAddr) noexcept {
             return world.SlotBufferInfo(stage, slot);
         });
     pipeline.valid = true;
@@ -876,16 +877,16 @@ void Draw(World& world, Pipeline& pipeline, FuzzStats& stats) {
 void TestInvalidationFuzz() {
     std::mt19937 random{0xB1D1A65U};
     FuzzStats stats;
-    for (u32 run = 0; run < 64; ++run) {
+    for (uint32_t run = 0; run < 64; ++run) {
         World world;
-        for (u32 page = 0; page < NUM_GPU_PAGES; ++page) {
+        for (uint32_t page = 0; page < NUM_GPU_PAGES; ++page) {
             world.gpu_to_device[page] = page % NUM_DEVICE_PAGES;
         }
-        for (u32 image = 0; image < NUM_IMAGES; ++image) {
+        for (uint32_t image = 0; image < NUM_IMAGES; ++image) {
             world.image_page[image] = 20 + image;
         }
         for (Channel& channel : world.channels) {
-            for (std::array<u32, NUM_FUZZ_SLOTS>& stage : channel.slot_gpu) {
+            for (std::array<uint32_t, NUM_FUZZ_SLOTS>& stage : channel.slot_gpu) {
                 stage.fill(UNMAPPED);
             }
         }
@@ -896,33 +897,33 @@ void TestInvalidationFuzz() {
             pipeline.reads.handles[1] = 1;
             pipeline.watched.Build(pipeline.reads);
         }
-        for (u32 step = 0; step < 4000; ++step) {
-            const u32 op = random() % 100;
+        for (uint32_t step = 0; step < 4000; ++step) {
+            const uint32_t op = random() % 100;
             const DAddr address = random() % (NUM_DEVICE_PAGES * PAGE_SIZE);
-            const u8 value = static_cast<u8>(random());
+            const uint8_t value = static_cast<uint8_t>(random());
             if (op < 14) {
                 world.CpuWrite(address, value);
             } else if (op < 20) {
                 world.GpuWrite(address, value);
             } else if (op < 40) {
                 const Channel& channel = world.Current();
-                const u32 stage = random() % NUM_FUZZ_STAGES;
-                const u32 slot = random() % NUM_FUZZ_SLOTS;
-                u32 gpu_addr = channel.slot_gpu[stage][slot];
+                const uint32_t stage = random() % NUM_FUZZ_STAGES;
+                const uint32_t slot = random() % NUM_FUZZ_SLOTS;
+                uint32_t gpu_addr = channel.slot_gpu[stage][slot];
                 if (gpu_addr == UNMAPPED || (random() & 3) == 0) {
                     gpu_addr = random() % (NUM_GPU_PAGES * PAGE_SIZE);
                 } else if ((random() & 1) != 0) {
-                    const u32 page = gpu_addr / PAGE_SIZE;
-                    const u32 alias = page + NUM_DEVICE_PAGES < NUM_GPU_PAGES
+                    const uint32_t page = gpu_addr / PAGE_SIZE;
+                    const uint32_t alias = page + NUM_DEVICE_PAGES < NUM_GPU_PAGES
                                           ? page + NUM_DEVICE_PAGES
                                           : page;
                     gpu_addr = alias * PAGE_SIZE + gpu_addr % PAGE_SIZE;
                 }
                 world.ConstBufferUpload(gpu_addr + random() % SLOT_SIZE, value);
             } else if (op < 50) {
-                const u32 stage = random() % NUM_FUZZ_STAGES;
-                const u32 slot = random() % NUM_FUZZ_SLOTS;
-                const u32 gpu_addr = (random() % 8) == 0
+                const uint32_t stage = random() % NUM_FUZZ_STAGES;
+                const uint32_t slot = random() % NUM_FUZZ_SLOTS;
+                const uint32_t gpu_addr = (random() % 8) == 0
                                          ? UNMAPPED
                                          : (random() % (NUM_GPU_PAGES * 4)) * SLOT_SIZE;
                 world.BindSlot(stage, slot, gpu_addr);
@@ -932,7 +933,7 @@ void TestInvalidationFuzz() {
             } else if (op < 57) {
                 world.DeleteBuffer(random() % NUM_DEVICE_PAGES);
             } else if (op < 61) {
-                const u32 page = (random() & 1) != 0 ? world.table_page
+                const uint32_t page = (random() & 1) != 0 ? world.table_page
                                                      : world.image_page[random() % NUM_IMAGES];
                 world.CpuWrite(page * PAGE_SIZE + random() % PAGE_SIZE, value);
             } else if (op < 63) {
@@ -983,10 +984,10 @@ int main() {
     TestSignals();
     {
         struct Source {
-            u32 cbuf_index;
+            uint32_t cbuf_index;
         };
         struct Texture {
-            u32 cbuf_index;
+            uint32_t cbuf_index;
             bool is_direct;
             std::vector<Source> sources;
         };

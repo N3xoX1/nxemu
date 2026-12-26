@@ -12,8 +12,8 @@
 
 namespace Tegra::Decoder {
 namespace {
-constexpr u32 diff_update_probability = 252;
-constexpr u32 frame_sync_code = 0x498342;
+constexpr uint32_t diff_update_probability = 252;
+constexpr uint32_t frame_sync_code = 0x498342;
 
 // Default compressed header probabilities once frame context resets
 constexpr Vp9EntropyProbs default_probs{
@@ -155,7 +155,7 @@ constexpr Vp9EntropyProbs default_probs{
     .high_precision{128, 128},
 };
 
-constexpr std::array<u8, 256> norm_lut{
+constexpr std::array<uint8_t, 256> norm_lut{
     0, 7, 6, 6, 5, 5, 5, 5, 4, 4, 4, 4, 4, 4, 4, 4, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3,
     2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2,
     1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1,
@@ -166,7 +166,7 @@ constexpr std::array<u8, 256> norm_lut{
     0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
 };
 
-constexpr std::array<u8, 254> map_lut{
+constexpr std::array<uint8_t, 254> map_lut{
     20,  21,  22,  23,  24,  25,  0,   26,  27,  28,  29,  30,  31,  32,  33,  34,  35,  36,  37,
     1,   38,  39,  40,  41,  42,  43,  44,  45,  46,  47,  48,  49,  2,   50,  51,  52,  53,  54,
     55,  56,  57,  58,  59,  60,  61,  3,   62,  63,  64,  65,  66,  67,  68,  69,  70,  71,  72,
@@ -185,9 +185,9 @@ constexpr std::array<u8, 254> map_lut{
 
 // 6.2.14 Tile size calculation
 
-[[nodiscard]] s32 CalcMinLog2TileCols(s32 frame_width) {
-    const s32 sb64_cols = (frame_width + 63) / 64;
-    s32 min_log2 = 0;
+[[nodiscard]] int32_t CalcMinLog2TileCols(int32_t frame_width) {
+    const int32_t sb64_cols = (frame_width + 63) / 64;
+    int32_t min_log2 = 0;
 
     while ((64 << min_log2) < sb64_cols) {
         min_log2++;
@@ -196,9 +196,9 @@ constexpr std::array<u8, 254> map_lut{
     return min_log2;
 }
 
-[[nodiscard]] s32 CalcMaxLog2TileCols(s32 frame_width) {
-    const s32 sb64_cols = (frame_width + 63) / 64;
-    s32 max_log2 = 1;
+[[nodiscard]] int32_t CalcMaxLog2TileCols(int32_t frame_width) {
+    const int32_t sb64_cols = (frame_width + 63) / 64;
+    int32_t max_log2 = 1;
 
     while ((sb64_cols >> max_log2) >= 4) {
         max_log2++;
@@ -208,7 +208,7 @@ constexpr std::array<u8, 254> map_lut{
 }
 
 // Recenters probability. Based on section 6.3.6 of VP9 Specification
-[[nodiscard]] s32 RecenterNonNeg(s32 new_prob, s32 old_prob) {
+[[nodiscard]] int32_t RecenterNonNeg(int32_t new_prob, int32_t old_prob) {
     if (new_prob > old_prob * 2) {
         return new_prob;
     }
@@ -221,7 +221,7 @@ constexpr std::array<u8, 254> map_lut{
 }
 
 // Adjusts old_prob depending on new_prob. Based on section 6.3.5 of VP9 Specification
-[[nodiscard]] s32 RemapProbability(s32 new_prob, s32 old_prob) {
+[[nodiscard]] int32_t RemapProbability(int32_t new_prob, int32_t old_prob) {
     new_prob--;
     old_prob--;
 
@@ -234,7 +234,7 @@ constexpr std::array<u8, 254> map_lut{
             std::max(0, RecenterNonNeg(0xff - 1 - new_prob, 0xff - 1 - old_prob) - 1));
     }
 
-    return static_cast<s32>(map_lut[index]);
+    return static_cast<int32_t>(map_lut[index]);
 }
 } // Anonymous namespace
 
@@ -242,7 +242,7 @@ VP9::VP9(Host1x::Host1x& host1x_) : host1x{host1x_} {}
 
 VP9::~VP9() = default;
 
-void VP9::WriteProbabilityUpdate(VpxRangeEncoder& writer, u8 new_prob, u8 old_prob) {
+void VP9::WriteProbabilityUpdate(VpxRangeEncoder& writer, uint8_t new_prob, uint8_t old_prob) {
     const bool update = new_prob != old_prob;
 
     writer.Write(update, diff_update_probability);
@@ -269,13 +269,13 @@ void VP9::WriteProbabilityUpdateAligned4(VpxRangeEncoder& writer, const std::arr
     }
 }
 
-void VP9::WriteProbabilityDelta(VpxRangeEncoder& writer, u8 new_prob, u8 old_prob) {
+void VP9::WriteProbabilityDelta(VpxRangeEncoder& writer, uint8_t new_prob, uint8_t old_prob) {
     const int delta = RemapProbability(new_prob, old_prob);
 
     EncodeTermSubExp(writer, delta);
 }
 
-void VP9::EncodeTermSubExp(VpxRangeEncoder& writer, s32 value) {
+void VP9::EncodeTermSubExp(VpxRangeEncoder& writer, int32_t value) {
     if (WriteLessThan(writer, value, 16)) {
         writer.Write(value, 4);
     } else if (WriteLessThan(writer, value, 32)) {
@@ -285,11 +285,11 @@ void VP9::EncodeTermSubExp(VpxRangeEncoder& writer, s32 value) {
     } else {
         value -= 64;
 
-        constexpr s32 size = 8;
+        constexpr int32_t size = 8;
 
-        const s32 mask = (1 << size) - 191;
+        const int32_t mask = (1 << size) - 191;
 
-        const s32 delta = value - mask;
+        const int32_t delta = value - mask;
 
         if (delta < 0) {
             writer.Write(value, size - 1);
@@ -300,34 +300,34 @@ void VP9::EncodeTermSubExp(VpxRangeEncoder& writer, s32 value) {
     }
 }
 
-bool VP9::WriteLessThan(VpxRangeEncoder& writer, s32 value, s32 test) {
+bool VP9::WriteLessThan(VpxRangeEncoder& writer, int32_t value, int32_t test) {
     const bool is_lt = value < test;
     writer.Write(!is_lt);
     return is_lt;
 }
 
-void VP9::WriteCoefProbabilityUpdate(VpxRangeEncoder& writer, s32 tx_mode,
-                                     const std::array<u8, 1728>& new_prob,
-                                     const std::array<u8, 1728>& old_prob) {
-    constexpr u32 block_bytes = 2 * 2 * 6 * 6 * 3;
+void VP9::WriteCoefProbabilityUpdate(VpxRangeEncoder& writer, int32_t tx_mode,
+                                     const std::array<uint8_t, 1728>& new_prob,
+                                     const std::array<uint8_t, 1728>& old_prob) {
+    constexpr uint32_t block_bytes = 2 * 2 * 6 * 6 * 3;
 
-    const auto needs_update = [&](u32 base_index) {
+    const auto needs_update = [&](uint32_t base_index) {
         return !std::equal(new_prob.begin() + base_index,
                            new_prob.begin() + base_index + block_bytes,
                            old_prob.begin() + base_index);
     };
 
-    for (u32 block_index = 0; block_index < 4; block_index++) {
-        const u32 base_index = block_index * block_bytes;
+    for (uint32_t block_index = 0; block_index < 4; block_index++) {
+        const uint32_t base_index = block_index * block_bytes;
         const bool update = needs_update(base_index);
         writer.Write(update);
 
         if (update) {
-            u32 index = base_index;
-            for (s32 i = 0; i < 2; i++) {
-                for (s32 j = 0; j < 2; j++) {
-                    for (s32 k = 0; k < 6; k++) {
-                        for (s32 l = 0; l < 6; l++) {
+            uint32_t index = base_index;
+            for (int32_t i = 0; i < 2; i++) {
+                for (int32_t j = 0; j < 2; j++) {
+                    for (int32_t k = 0; k < 6; k++) {
+                        for (int32_t l = 0; l < 6; l++) {
                             if (k != 0 || l < 3) {
                                 WriteProbabilityUpdate(writer, new_prob[index + 0],
                                                        old_prob[index + 0]);
@@ -342,13 +342,13 @@ void VP9::WriteCoefProbabilityUpdate(VpxRangeEncoder& writer, s32 tx_mode,
                 }
             }
         }
-        if (block_index == static_cast<u32>(tx_mode)) {
+        if (block_index == static_cast<uint32_t>(tx_mode)) {
             break;
         }
     }
 }
 
-void VP9::WriteMvProbabilityUpdate(VpxRangeEncoder& writer, u8 new_prob, u8 old_prob) {
+void VP9::WriteMvProbabilityUpdate(VpxRangeEncoder& writer, uint8_t new_prob, uint8_t old_prob) {
     const bool update = new_prob != old_prob;
     writer.Write(update, diff_update_probability);
 
@@ -376,21 +376,21 @@ void VP9::WriteSegmentation(VpxBitStreamWriter & writer)
     writer.WriteBit(segmentation.update_map != 0);
     if (segmentation.update_map)
     {
-        const auto write_prob = [&](u8 probability) {
+        const auto write_prob = [&](uint8_t probability) {
             writer.WriteBit(probability != 255);
             if (probability != 255)
             {
                 writer.WriteU(probability, 8);
             }
         };
-        for (const u8 probability : current_frame_info.segmentation_tree_probs)
+        for (const uint8_t probability : current_frame_info.segmentation_tree_probs)
         {
             write_prob(probability);
         }
         writer.WriteBit(segmentation.temporal_update != 0);
         if (segmentation.temporal_update)
         {
-            for (const u8 probability : current_frame_info.segmentation_pred_probs)
+            for (const uint8_t probability : current_frame_info.segmentation_pred_probs)
             {
                 write_prob(probability);
             }
@@ -416,7 +416,7 @@ void VP9::WriteSegmentation(VpxBitStreamWriter & writer)
         return;
     }
     writer.WriteBit(segmentation.abs_delta != 0);
-    constexpr std::array<u32, 4> feature_bits{8, 6, 2, 0};
+    constexpr std::array<uint32_t, 4> feature_bits{8, 6, 2, 0};
     for (size_t segment = 0; segment < 8; ++segment)
     {
         for (size_t feature = 0; feature < 4; ++feature)
@@ -427,7 +427,7 @@ void VP9::WriteSegmentation(VpxBitStreamWriter & writer)
             {
                 continue;
             }
-            const s16 value = segmentation.feature_data[segment][feature];
+            const int16_t value = segmentation.feature_data[segment][feature];
             if (feature < 2)
             {
                 writer.WriteS(value, feature_bits[feature]);
@@ -457,7 +457,7 @@ Vp9PictureInfo VP9::GetVp9PictureInfo(const Host1x::NvdecCommon::NvdecRegisters 
     return vp9_info;
 }
 
-void VP9::InsertEntropy(u64 offset, Vp9PictureInfo& dst) {
+void VP9::InsertEntropy(uint64_t offset, Vp9PictureInfo& dst) {
     EntropyProbs entropy;
     host1x.GMMU().ReadBlock(offset, &entropy, sizeof(EntropyProbs));
     entropy.Convert(dst.entropy);
@@ -490,11 +490,11 @@ Vp9FrameContainer VP9::GetCurrentFrame(const Host1x::NvdecCommon::NvdecRegisters
     return current_frame;
 }
 
-std::vector<u8> VP9::ComposeCompressedHeader() {
+std::vector<uint8_t> VP9::ComposeCompressedHeader() {
     VpxRangeEncoder writer{};
     const bool update_probs = !current_frame_info.is_key_frame && current_frame_info.show_frame;
     if (!current_frame_info.lossless) {
-        if (static_cast<u32>(current_frame_info.transform_mode) >= 3) {
+        if (static_cast<uint32_t>(current_frame_info.transform_mode) >= 3) {
             writer.Write(3, 2);
             writer.Write(current_frame_info.transform_mode == 4);
         } else {
@@ -597,7 +597,7 @@ std::vector<u8> VP9::ComposeCompressedHeader() {
                                        prev_frame_probs.partition_prob);
 
         // mv_probs
-        for (s32 i = 0; i < 3; i++) {
+        for (int32_t i = 0; i < 3; i++) {
             WriteMvProbabilityUpdate(writer, current_frame_info.entropy.joints[i],
                                      prev_frame_probs.joints[i]);
         }
@@ -609,10 +609,10 @@ std::vector<u8> VP9::ComposeCompressedHeader() {
             prev_frame_probs.joints = current_frame_info.entropy.joints;
         }
 
-        for (s32 i = 0; i < 2; i++) {
+        for (int32_t i = 0; i < 2; i++) {
             WriteMvProbabilityUpdate(writer, current_frame_info.entropy.sign[i],
                                      prev_frame_probs.sign[i]);
-            for (s32 j = 0; j < 10; j++) {
+            for (int32_t j = 0; j < 10; j++) {
                 const int index = i * 10 + j;
                 WriteMvProbabilityUpdate(writer, current_frame_info.entropy.classes[index],
                                          prev_frame_probs.classes[index]);
@@ -620,23 +620,23 @@ std::vector<u8> VP9::ComposeCompressedHeader() {
             WriteMvProbabilityUpdate(writer, current_frame_info.entropy.class_0[i],
                                      prev_frame_probs.class_0[i]);
 
-            for (s32 j = 0; j < 10; j++) {
+            for (int32_t j = 0; j < 10; j++) {
                 const int index = i * 10 + j;
                 WriteMvProbabilityUpdate(writer, current_frame_info.entropy.prob_bits[index],
                                          prev_frame_probs.prob_bits[index]);
             }
         }
 
-        for (s32 i = 0; i < 2; i++) {
-            for (s32 j = 0; j < 2; j++) {
-                for (s32 k = 0; k < 3; k++) {
+        for (int32_t i = 0; i < 2; i++) {
+            for (int32_t j = 0; j < 2; j++) {
+                for (int32_t k = 0; k < 3; k++) {
                     const int index = i * 2 * 3 + j * 3 + k;
                     WriteMvProbabilityUpdate(writer, current_frame_info.entropy.class_0_fr[index],
                                              prev_frame_probs.class_0_fr[index]);
                 }
             }
 
-            for (s32 j = 0; j < 3; j++) {
+            for (int32_t j = 0; j < 3; j++) {
                 const int index = i * 3 + j;
                 WriteMvProbabilityUpdate(writer, current_frame_info.entropy.fr[index],
                                          prev_frame_probs.fr[index]);
@@ -644,7 +644,7 @@ std::vector<u8> VP9::ComposeCompressedHeader() {
         }
 
         if (current_frame_info.allow_high_precision_mv) {
-            for (s32 index = 0; index < 2; index++) {
+            for (int32_t index = 0; index < 2; index++) {
                 WriteMvProbabilityUpdate(writer, current_frame_info.entropy.class_0_hp[index],
                                          prev_frame_probs.class_0_hp[index]);
                 WriteMvProbabilityUpdate(writer, current_frame_info.entropy.high_precision[index],
@@ -704,8 +704,8 @@ VpxBitStreamWriter VP9::ComposeUncompressedHeader() {
         if (!current_frame_info.error_resilient_mode) {
             uncomp_writer.WriteU(0, 2); // Reset frame context.
         }
-        const std::array<u64, 4>& curr_offsets = current_frame_info.frame_offsets;
-        const std::array<u64, 4>& next_offsets = next_frame.info.frame_offsets;
+        const std::array<uint64_t, 4>& curr_offsets = current_frame_info.frame_offsets;
+        const std::array<uint64_t, 4>& next_offsets = next_frame.info.frame_offsets;
         const bool ref_frames_different = curr_offsets[1] != curr_offsets[2];
         const bool next_references_swap =
             (next_offsets[1] == curr_offsets[2]) || (next_offsets[2] == curr_offsets[1]);
@@ -714,21 +714,21 @@ VpxBitStreamWriter VP9::ComposeUncompressedHeader() {
             swap_ref_indices = !swap_ref_indices;
         }
         union {
-            u32 raw;
-            BitField<0, 1, u32> refresh_last;
-            BitField<1, 2, u32> refresh_golden;
-            BitField<2, 1, u32> refresh_alt;
+            uint32_t raw;
+            BitField<0, 1, uint32_t> refresh_last;
+            BitField<1, 2, uint32_t> refresh_golden;
+            BitField<2, 1, uint32_t> refresh_alt;
         } refresh_frame_flags;
 
         refresh_frame_flags.raw = 0;
-        for (u32 index = 0; index < 3; ++index) {
+        for (uint32_t index = 0; index < 3; ++index) {
             // Refresh indices that use the current frame as an index
             if (curr_offsets[3] == next_offsets[index]) {
                 refresh_frame_flags.raw |= 1u << index;
             }
         }
         if (swap_ref_indices) {
-            const u32 temp = refresh_frame_flags.refresh_golden;
+            const uint32_t temp = refresh_frame_flags.refresh_golden;
             refresh_frame_flags.refresh_golden.Assign(refresh_frame_flags.refresh_alt.Value());
             refresh_frame_flags.refresh_alt.Assign(temp);
         }
@@ -783,8 +783,8 @@ VpxBitStreamWriter VP9::ComposeUncompressedHeader() {
         bool loop_filter_delta_update = false;
 
         for (std::size_t index = 0; index < current_frame_info.ref_deltas.size(); index++) {
-            const s8 old_deltas = loop_filter_ref_deltas[index];
-            const s8 new_deltas = current_frame_info.ref_deltas[index];
+            const int8_t old_deltas = loop_filter_ref_deltas[index];
+            const int8_t new_deltas = current_frame_info.ref_deltas[index];
             const bool differing_delta = old_deltas != new_deltas;
 
             update_loop_filter_ref_deltas[index] = differing_delta;
@@ -792,8 +792,8 @@ VpxBitStreamWriter VP9::ComposeUncompressedHeader() {
         }
 
         for (std::size_t index = 0; index < current_frame_info.mode_deltas.size(); index++) {
-            const s8 old_deltas = loop_filter_mode_deltas[index];
-            const s8 new_deltas = current_frame_info.mode_deltas[index];
+            const int8_t old_deltas = loop_filter_mode_deltas[index];
+            const int8_t new_deltas = current_frame_info.mode_deltas[index];
             const bool differing_delta = old_deltas != new_deltas;
 
             update_loop_filter_mode_deltas[index] = differing_delta;
@@ -832,11 +832,11 @@ VpxBitStreamWriter VP9::ComposeUncompressedHeader() {
 
     WriteSegmentation(uncomp_writer);
 
-    const s32 min_tile_cols_log2 = CalcMinLog2TileCols(current_frame_info.frame_size.width);
-    const s32 max_tile_cols_log2 = CalcMaxLog2TileCols(current_frame_info.frame_size.width);
+    const int32_t min_tile_cols_log2 = CalcMinLog2TileCols(current_frame_info.frame_size.width);
+    const int32_t max_tile_cols_log2 = CalcMaxLog2TileCols(current_frame_info.frame_size.width);
 
-    const s32 tile_cols_log2_diff = current_frame_info.log2_tile_cols - min_tile_cols_log2;
-    const s32 tile_cols_log2_inc_mask = (1 << tile_cols_log2_diff) - 1;
+    const int32_t tile_cols_log2_diff = current_frame_info.log2_tile_cols - min_tile_cols_log2;
+    const int32_t tile_cols_log2_inc_mask = (1 << tile_cols_log2_diff) - 1;
 
     // If it's less than the maximum, we need to add an extra 0 on the bitstream
     // to indicate that it should stop reading.
@@ -858,7 +858,7 @@ VpxBitStreamWriter VP9::ComposeUncompressedHeader() {
 }
 
 void VP9::ComposeFrame(const Host1x::NvdecCommon::NvdecRegisters& state) {
-    std::vector<u8> bitstream;
+    std::vector<uint8_t> bitstream;
     {
         Vp9FrameContainer curr_frame = GetCurrentFrame(state);
         current_frame_info = curr_frame.info;
@@ -866,11 +866,11 @@ void VP9::ComposeFrame(const Host1x::NvdecCommon::NvdecRegisters& state) {
     }
     // The uncompressed header routine sets PrevProb parameters needed for the compressed header
     VpxBitStreamWriter uncomp_writer = ComposeUncompressedHeader();
-    std::vector<u8> compressed_header = ComposeCompressedHeader();
+    std::vector<uint8_t> compressed_header = ComposeCompressedHeader();
 
-    uncomp_writer.WriteU(static_cast<s32>(compressed_header.size()), 16);
+    uncomp_writer.WriteU(static_cast<int32_t>(compressed_header.size()), 16);
     uncomp_writer.Flush();
-    std::vector<u8> uncompressed_header = uncomp_writer.GetByteArray();
+    std::vector<uint8_t> uncompressed_header = uncomp_writer.GetByteArray();
 
     // Write headers and frame to buffer
     frame.resize(uncompressed_header.size() + compressed_header.size() + bitstream.size());
@@ -887,8 +887,8 @@ VpxRangeEncoder::VpxRangeEncoder() {
 
 VpxRangeEncoder::~VpxRangeEncoder() = default;
 
-void VpxRangeEncoder::Write(s32 value, s32 value_size) {
-    for (s32 bit = value_size - 1; bit >= 0; bit--) {
+void VpxRangeEncoder::Write(int32_t value, int32_t value_size) {
+    for (int32_t bit = value_size - 1; bit >= 0; bit--) {
         Write(((value >> bit) & 1) != 0);
     }
 }
@@ -897,9 +897,9 @@ void VpxRangeEncoder::Write(bool bit) {
     Write(bit, half_probability);
 }
 
-void VpxRangeEncoder::Write(bool bit, s32 probability) {
-    u32 local_range = range;
-    const u32 split = 1 + (((local_range - 1) * static_cast<u32>(probability)) >> 8);
+void VpxRangeEncoder::Write(bool bit, int32_t probability) {
+    uint32_t local_range = range;
+    const uint32_t split = 1 + (((local_range - 1) * static_cast<uint32_t>(probability)) >> 8);
     local_range = split;
 
     if (bit) {
@@ -907,25 +907,25 @@ void VpxRangeEncoder::Write(bool bit, s32 probability) {
         local_range = range - split;
     }
 
-    s32 shift = static_cast<s32>(norm_lut[local_range]);
+    int32_t shift = static_cast<int32_t>(norm_lut[local_range]);
     local_range <<= shift;
     count += shift;
 
     if (count >= 0) {
-        const s32 offset = shift - count;
+        const int32_t offset = shift - count;
 
         if (((low_value << (offset - 1)) >> 31) != 0) {
-            const s32 current_pos = static_cast<s32>(base_stream.GetPosition());
+            const int32_t current_pos = static_cast<int32_t>(base_stream.GetPosition());
             base_stream.Seek(-1, Common::SeekOrigin::FromCurrentPos);
             while (PeekByte() == 0xff) {
                 base_stream.WriteByte(0);
 
                 base_stream.Seek(-2, Common::SeekOrigin::FromCurrentPos);
             }
-            base_stream.WriteByte(static_cast<u8>((PeekByte() + 1)));
+            base_stream.WriteByte(static_cast<uint8_t>((PeekByte() + 1)));
             base_stream.Seek(current_pos, Common::SeekOrigin::SetOrigin);
         }
-        base_stream.WriteByte(static_cast<u8>((low_value >> (24 - offset))));
+        base_stream.WriteByte(static_cast<uint8_t>((low_value >> (24 - offset))));
 
         low_value <<= offset;
         shift = count;
@@ -943,8 +943,8 @@ void VpxRangeEncoder::End() {
     }
 }
 
-u8 VpxRangeEncoder::PeekByte() {
-    const u8 value = base_stream.ReadByte();
+uint8_t VpxRangeEncoder::PeekByte() {
+    const uint8_t value = base_stream.ReadByte();
     base_stream.Seek(-1, Common::SeekOrigin::FromCurrentPos);
 
     return value;
@@ -954,20 +954,20 @@ VpxBitStreamWriter::VpxBitStreamWriter() = default;
 
 VpxBitStreamWriter::~VpxBitStreamWriter() = default;
 
-void VpxBitStreamWriter::WriteU(u32 value, u32 value_size) {
+void VpxBitStreamWriter::WriteU(uint32_t value, uint32_t value_size) {
     WriteBits(value, value_size);
 }
 
-void VpxBitStreamWriter::WriteS(s32 value, u32 value_size) {
+void VpxBitStreamWriter::WriteS(int32_t value, uint32_t value_size) {
     const bool sign = value < 0;
     if (sign) {
         value = -value;
     }
 
-    WriteBits(static_cast<u32>(value << 1) | (sign ? 1 : 0), value_size + 1);
+    WriteBits(static_cast<uint32_t>(value << 1) | (sign ? 1 : 0), value_size + 1);
 }
 
-void VpxBitStreamWriter::WriteDeltaQ(u32 value) {
+void VpxBitStreamWriter::WriteDeltaQ(uint32_t value) {
     const bool delta_coded = value != 0;
     WriteBit(delta_coded);
 
@@ -976,23 +976,23 @@ void VpxBitStreamWriter::WriteDeltaQ(u32 value) {
     }
 }
 
-void VpxBitStreamWriter::WriteBits(u32 value, u32 bit_count) {
-    s32 value_pos = 0;
-    s32 remaining = bit_count;
+void VpxBitStreamWriter::WriteBits(uint32_t value, uint32_t bit_count) {
+    int32_t value_pos = 0;
+    int32_t remaining = bit_count;
 
     while (remaining > 0) {
-        s32 copy_size = remaining;
+        int32_t copy_size = remaining;
 
-        const s32 free = GetFreeBufferBits();
+        const int32_t free = GetFreeBufferBits();
 
         if (copy_size > free) {
             copy_size = free;
         }
 
-        const s32 mask = (1 << copy_size) - 1;
+        const int32_t mask = (1 << copy_size) - 1;
 
-        const s32 src_shift = (bit_count - value_pos) - copy_size;
-        const s32 dst_shift = (buffer_size - buffer_pos) - copy_size;
+        const int32_t src_shift = (bit_count - value_pos) - copy_size;
+        const int32_t dst_shift = (buffer_size - buffer_pos) - copy_size;
 
         buffer |= ((value >> src_shift) & mask) << dst_shift;
 
@@ -1006,7 +1006,7 @@ void VpxBitStreamWriter::WriteBit(bool state) {
     WriteBits(state ? 1 : 0, 1);
 }
 
-s32 VpxBitStreamWriter::GetFreeBufferBits() {
+int32_t VpxBitStreamWriter::GetFreeBufferBits() {
     if (buffer_pos == buffer_size) {
         Flush();
     }
@@ -1018,16 +1018,16 @@ void VpxBitStreamWriter::Flush() {
     if (buffer_pos == 0) {
         return;
     }
-    byte_array.push_back(static_cast<u8>(buffer));
+    byte_array.push_back(static_cast<uint8_t>(buffer));
     buffer = 0;
     buffer_pos = 0;
 }
 
-std::vector<u8>& VpxBitStreamWriter::GetByteArray() {
+std::vector<uint8_t>& VpxBitStreamWriter::GetByteArray() {
     return byte_array;
 }
 
-const std::vector<u8>& VpxBitStreamWriter::GetByteArray() const {
+const std::vector<uint8_t>& VpxBitStreamWriter::GetByteArray() const {
     return byte_array;
 }
 

@@ -2,22 +2,22 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 
 #include "common/bit_field.h"
-#include "yuzu_common/common_types.h"
+#include <cstdint>
 #include "yuzu_shader_recompiler/frontend/maxwell/translate/impl/common_funcs.h"
 #include "yuzu_shader_recompiler/frontend/maxwell/translate/impl/impl.h"
 
 namespace Shader::Maxwell {
 
-void TranslatorVisitor::CSET(u64 insn) {
+void TranslatorVisitor::CSET(uint64_t insn) {
     union {
-        u64 raw;
+        uint64_t raw;
         BitField<0, 8, IR::Reg> dest_reg;
         BitField<8, 5, IR::FlowTest> cc_test;
         BitField<39, 3, IR::Pred> bop_pred;
-        BitField<42, 1, u64> neg_bop_pred;
-        BitField<44, 1, u64> bf;
+        BitField<42, 1, uint64_t> neg_bop_pred;
+        BitField<44, 1, uint64_t> bf;
         BitField<45, 2, BooleanOp> bop;
-        BitField<47, 1, u64> cc;
+        BitField<47, 1, uint64_t> cc;
     } const cset{insn};
 
     const IR::U32 one_mask{ir.Imm32(-1)};
@@ -42,14 +42,14 @@ void TranslatorVisitor::CSET(u64 insn) {
     }
 }
 
-void TranslatorVisitor::CSETP(u64 insn) {
+void TranslatorVisitor::CSETP(uint64_t insn) {
     union {
-        u64 raw;
+        uint64_t raw;
         BitField<0, 3, IR::Pred> dest_pred_b;
         BitField<3, 3, IR::Pred> dest_pred_a;
         BitField<8, 5, IR::FlowTest> cc_test;
         BitField<39, 3, IR::Pred> bop_pred;
-        BitField<42, 1, u64> neg_bop_pred;
+        BitField<42, 1, uint64_t> neg_bop_pred;
         BitField<45, 2, BooleanOp> bop;
     } const csetp{insn};
 

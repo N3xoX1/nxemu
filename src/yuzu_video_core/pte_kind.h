@@ -3,12 +3,12 @@
 
 #pragma once
 
-#include "yuzu_common/common_types.h"
+#include <cstdint>
 
 namespace Tegra {
 
 // https://github.com/NVIDIA/open-gpu-doc/blob/master/manuals/volta/gv100/dev_mmu.ref.txt
-enum class PTEKind : u8 {
+enum class PTEKind : uint8_t {
     INVALID = 0xff,
     PITCH = 0x00,
     Z16 = 0x01,

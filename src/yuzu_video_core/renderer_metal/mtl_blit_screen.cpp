@@ -33,15 +33,15 @@
 namespace Metal {
 namespace {
 // Buffer slot the crop rectangle is pushed into with setVertexBytes.
-constexpr u32 CROP_BUFFER_INDEX = 1;
+constexpr uint32_t CROP_BUFFER_INDEX = 1;
 // Fragment-side constant, whether the source needs decoding before the
 // drawable's fixed-function sRGB encode. See Draw().
-constexpr u32 SOURCE_IS_LINEAR_INDEX = 1;
+constexpr uint32_t SOURCE_IS_LINEAR_INDEX = 1;
 // Fragment-side constant, cubic B and C in xy, source texels per output pixel in
 // zw. Bound for every filter, read only by the ones that need it.
-constexpr u32 FILTER_PARAMS_INDEX = 2;
-constexpr u32 SOURCE_TEXTURE_INDEX = 0;
-constexpr u32 SOURCE_SAMPLER_INDEX = 0;
+constexpr uint32_t FILTER_PARAMS_INDEX = 2;
+constexpr uint32_t SOURCE_TEXTURE_INDEX = 0;
+constexpr uint32_t SOURCE_SAMPLER_INDEX = 0;
 
 // Present shaders. Every pass draws one oversized triangle, no diagonal seam, no
 // vertex buffer, positions come from the vertex id.
@@ -1742,11 +1742,11 @@ const char* FragmentNameOf(BlitScreen::Filter filter) {
 // sampler state, and Draw handles Fsr itself.
 struct FilterChoice {
     BlitScreen::Filter filter;
-    f32 b;
-    f32 c;
+    float b;
+    float c;
 };
 
-FilterChoice ChooseFilter(ScalingFilter setting, f32 cas_strength) {
+FilterChoice ChooseFilter(ScalingFilter setting, float cas_strength) {
     using Setting = ScalingFilter;
     using Filter = BlitScreen::Filter;
     switch (setting) {
@@ -1807,9 +1807,9 @@ MTL::RenderPipelineState* BlitScreen::GetPipeline(MTL::PixelFormat target_format
     if (!library) {
         return nullptr;
     }
-    const u64 key = (static_cast<u64>(target_format) << 32) |
-                    (static_cast<u64>(blending) << 16) | static_cast<u64>(filter);
-    if (const std::unordered_map<u64, Owned<MTL::RenderPipelineState>>::iterator it = pipelines.find(key); it != pipelines.end()) {
+    const uint64_t key = (static_cast<uint64_t>(target_format) << 32) |
+                    (static_cast<uint64_t>(blending) << 16) | static_cast<uint64_t>(filter);
+    if (const std::unordered_map<uint64_t, Owned<MTL::RenderPipelineState>>::iterator it = pipelines.find(key); it != pipelines.end()) {
         // Cached nulls included. A filter whose pipeline failed once fails every
         // frame, and retrying would recompile on every present.
         return it->second.get();
@@ -1868,8 +1868,8 @@ void BlitScreen::EnsureSmaaLuts() {
     }
     ScopedAutoreleasePool pool;
 
-    const auto make_lut = [this](MTL::PixelFormat format, u32 width, u32 height,
-                                 const void* data, u32 bytes_per_row) -> Owned<MTL::Texture> {
+    const auto make_lut = [this](MTL::PixelFormat format, uint32_t width, uint32_t height,
+                                 const void* data, uint32_t bytes_per_row) -> Owned<MTL::Texture> {
         MTL::TextureDescriptor* descriptor = MTL::TextureDescriptor::alloc()->init();
         descriptor->setTextureType(MTL::TextureType2D);
         descriptor->setPixelFormat(format);
@@ -1905,8 +1905,8 @@ MTL::Texture* BlitScreen::SmaaAntiAlias(MTL::Texture* source, bool ultra) {
     if (source == nullptr) {
         return source;
     }
-    const u32 width = static_cast<u32>(source->width());
-    const u32 height = static_cast<u32>(source->height());
+    const uint32_t width = static_cast<uint32_t>(source->width());
+    const uint32_t height = static_cast<uint32_t>(source->height());
     if (width == 0 || height == 0) {
         return source;
     }
@@ -1988,13 +1988,13 @@ MTL::Texture* BlitScreen::SmaaAntiAlias(MTL::Texture* source, bool ultra) {
 
     // Full-frame passes. The present pass applies the crop later, so all three
     // of these cover the whole intermediate.
-    const std::array<f32, 4> crop{0.0f, 0.0f, 1.0f, 1.0f};
+    const std::array<float, 4> crop{0.0f, 0.0f, 1.0f, 1.0f};
     MTL::SamplerState* const sampler = sampler_linear.get();
 
     const auto run_pass = [&](MTL::Texture* target, MTL::RenderPipelineState* pipeline,
                               MTL::Texture* tex0, MTL::Texture* tex1, MTL::Texture* tex2,
-                              bool clear, const u32* is_linear,
-                              const std::array<f32, 4>* params) {
+                              bool clear, const uint32_t* is_linear,
+                              const std::array<float, 4>* params) {
         RenderPassState pass{};
         pass.num_color = 1;
         pass.color[0].texture = target;
@@ -2007,9 +2007,9 @@ MTL::Texture* BlitScreen::SmaaAntiAlias(MTL::Texture* source, bool ultra) {
         pass.render_area_width = width;
         pass.render_area_height = height;
 
-        const u32 linear_value = is_linear != nullptr ? *is_linear : 0u;
+        const uint32_t linear_value = is_linear != nullptr ? *is_linear : 0u;
         const bool has_linear = is_linear != nullptr;
-        const std::array<f32, 4> params_value = params != nullptr ? *params : std::array<f32, 4>{};
+        const std::array<float, 4> params_value = params != nullptr ? *params : std::array<float, 4>{};
         const bool has_params = params != nullptr;
 
         scheduler.RequestRenderPass(pass);
@@ -2029,7 +2029,7 @@ MTL::Texture* BlitScreen::SmaaAntiAlias(MTL::Texture* source, bool ultra) {
             viewport.zfar = 1.0;
             encoder->setViewport(viewport);
             encoder->setRenderPipelineState(pipeline);
-            encoder->setVertexBytes(crop.data(), crop.size() * sizeof(f32), 1);
+            encoder->setVertexBytes(crop.data(), crop.size() * sizeof(float), 1);
             encoder->setFragmentSamplerState(sampler, 0);
             encoder->setFragmentTexture(tex0, 0);
             if (tex1 != nullptr) {
@@ -2042,7 +2042,7 @@ MTL::Texture* BlitScreen::SmaaAntiAlias(MTL::Texture* source, bool ultra) {
                 encoder->setFragmentBytes(&linear_value, sizeof(linear_value), 1);
             }
             if (has_params) {
-                encoder->setFragmentBytes(params_value.data(), params_value.size() * sizeof(f32),
+                encoder->setFragmentBytes(params_value.data(), params_value.size() * sizeof(float),
                                           FILTER_PARAMS_INDEX);
             }
             encoder->drawPrimitives(MTL::PrimitiveTypeTriangle, NS::UInteger{0}, NS::UInteger{3});
@@ -2053,9 +2053,9 @@ MTL::Texture* BlitScreen::SmaaAntiAlias(MTL::Texture* source, bool ultra) {
     // No decode anywhere in the chain. SMAA runs at source resolution into a
     // target of the source's own format, so the present pass still sees the
     // encoding it would have seen without SMAA and does the decode.
-    const std::array<f32, 4> edge_params{ultra ? 0.05f : 0.1f, 0.0f, 0.0f, 0.0f};
-    const std::array<f32, 4> weight_params{ultra ? 32.0f : 16.0f, ultra ? 16.0f : 8.0f, 0.0f, 0.0f};
-    const u32 blend_is_linear = 0u;
+    const std::array<float, 4> edge_params{ultra ? 0.05f : 0.1f, 0.0f, 0.0f, 0.0f};
+    const std::array<float, 4> weight_params{ultra ? 32.0f : 16.0f, ultra ? 16.0f : 8.0f, 0.0f, 0.0f};
+    const uint32_t blend_is_linear = 0u;
     run_pass(smaa_edges.get(), edge_pipeline, source, nullptr, nullptr, true, nullptr,
              &edge_params);
     run_pass(smaa_weights.get(), weight_pipeline, smaa_edges.get(), smaa_area_lut.get(),
@@ -2076,7 +2076,7 @@ bool BlitScreen::EnsureCmaa2Pipelines() {
     }
     cmaa2_pipelines_attempted = true;
 
-    const auto compile_spv = [this](const char* name, const u32* words,
+    const auto compile_spv = [this](const char* name, const uint32_t* words,
                                     size_t word_count) -> Owned<MTL::ComputePipelineState> {
         try {
             spirv_cross::CompilerMSL compiler(words, word_count);
@@ -2089,7 +2089,7 @@ bool BlitScreen::EnsureCmaa2Pipelines() {
             opts.buffer_size_buffer_index = 8;
             compiler.set_msl_options(opts);
 
-            const auto bind = [&](u32 binding, u32 msl_buf, u32 msl_tex, u32 msl_samp) {
+            const auto bind = [&](uint32_t binding, uint32_t msl_buf, uint32_t msl_tex, uint32_t msl_samp) {
                 spirv_cross::MSLResourceBinding rb{};
                 rb.stage = spv::ExecutionModelGLCompute;
                 rb.desc_set = 0;
@@ -2156,8 +2156,8 @@ MTL::Texture* BlitScreen::Cmaa2AntiAlias(MTL::Texture* source) {
     if (source == nullptr) {
         return source;
     }
-    const u32 width = static_cast<u32>(source->width());
-    const u32 height = static_cast<u32>(source->height());
+    const uint32_t width = static_cast<uint32_t>(source->width());
+    const uint32_t height = static_cast<uint32_t>(source->height());
     const MTL::PixelFormat format = source->pixelFormat();
     // Intel packs candidate coordinates as (x << 18) | y, with 14 bits for y.
     if (width == 0 || height == 0 || width > 16384 || height > 16384) {
@@ -2171,10 +2171,10 @@ MTL::Texture* BlitScreen::Cmaa2AntiAlias(MTL::Texture* source) {
         return source;
     }
 
-    const u64 pixels = static_cast<u64>(width) * height;
-    const u32 candidate_bytes = static_cast<u32>(std::max<u64>(1, pixels / 4) * sizeof(u32));
-    constexpr u32 location_bytes = 16u;
-    const u32 item_bytes = static_cast<u32>(std::max<u64>(1, pixels / 2) * 2 * sizeof(u32));
+    const uint64_t pixels = static_cast<uint64_t>(width) * height;
+    const uint32_t candidate_bytes = static_cast<uint32_t>(std::max<uint64_t>(1, pixels / 4) * sizeof(uint32_t));
+    constexpr uint32_t location_bytes = 16u;
+    const uint32_t item_bytes = static_cast<uint32_t>(std::max<uint64_t>(1, pixels / 2) * 2 * sizeof(uint32_t));
 
     if (!cmaa2_output || !cmaa2_edges || !cmaa2_heads || cmaa2_width != width ||
         cmaa2_height != height || cmaa2_format != format) {
@@ -2200,7 +2200,7 @@ MTL::Texture* BlitScreen::Cmaa2AntiAlias(MTL::Texture* source) {
         keep_buf(cmaa2_control);
         keep_buf(cmaa2_indirect);
 
-        const auto make_tex = [this](u32 w, u32 h, MTL::PixelFormat fmt, MTL::TextureUsage usage,
+        const auto make_tex = [this](uint32_t w, uint32_t h, MTL::PixelFormat fmt, MTL::TextureUsage usage,
                                      const char* label) -> Owned<MTL::Texture> {
             MTL::TextureDescriptor* desc = MTL::TextureDescriptor::alloc()->init();
             desc->setTextureType(MTL::TextureType2D);
@@ -2218,7 +2218,7 @@ MTL::Texture* BlitScreen::Cmaa2AntiAlias(MTL::Texture* source) {
             }
             return tex;
         };
-        const auto make_buf = [this](u32 size, MTL::ResourceOptions opts,
+        const auto make_buf = [this](uint32_t size, MTL::ResourceOptions opts,
                                      const char* label) -> Owned<MTL::Buffer> {
             Owned<MTL::Buffer> buf = Adopt(device.GetDevice()->newBuffer(size, opts));
             if (buf) {
@@ -2274,10 +2274,10 @@ MTL::Texture* BlitScreen::Cmaa2AntiAlias(MTL::Texture* source) {
     MTL::Buffer* const control_buf = cmaa2_control.get();
     MTL::Buffer* const indirect_buf = cmaa2_indirect.get();
     MTL::SamplerState* const nearest_samp = sampler_nearest.get();
-    const std::array<u32, 9> buffer_sizes{
+    const std::array<uint32_t, 9> buffer_sizes{
         0u, 0u, cmaa2_candidate_bytes, location_bytes, cmaa2_item_bytes, 0u, 64u, 16u, 0u};
-    const u32 edge_groups_x = Common::DivCeil(width, 28u);
-    const u32 edge_groups_y = Common::DivCeil(height, 28u);
+    const uint32_t edge_groups_x = Common::DivCeil(width, 28u);
+    const uint32_t edge_groups_y = Common::DivCeil(height, 28u);
 
     scheduler.RequestOutsideRenderPassOperationContext();
     scheduler.Record([=](CommandContext& context) {
@@ -2285,7 +2285,7 @@ MTL::Texture* BlitScreen::Cmaa2AntiAlias(MTL::Texture* source) {
         if (encoder == nullptr) {
             return;
         }
-        encoder->setBytes(buffer_sizes.data(), buffer_sizes.size() * sizeof(u32), 8);
+        encoder->setBytes(buffer_sizes.data(), buffer_sizes.size() * sizeof(uint32_t), 8);
         encoder->setBuffer(candidates_buf, 0, 2);
         encoder->setBuffer(locations_buf, 0, 3);
         encoder->setBuffer(items_buf, 0, 4);
@@ -2317,8 +2317,8 @@ MTL::Texture* BlitScreen::Cmaa2AntiAlias(MTL::Texture* source) {
     pass.render_area_width = width;
     pass.render_area_height = height;
 
-    const std::array<f32, 4> crop{0.0f, 0.0f, 1.0f, 1.0f};
-    const u32 item_count = cmaa2_item_bytes / (2u * sizeof(u32));
+    const std::array<float, 4> crop{0.0f, 0.0f, 1.0f, 1.0f};
+    const uint32_t item_count = cmaa2_item_bytes / (2u * sizeof(uint32_t));
 
     scheduler.NotifyRenderPassOpened(pass);
     scheduler.Record([=](CommandContext& context) {
@@ -2334,7 +2334,7 @@ MTL::Texture* BlitScreen::Cmaa2AntiAlias(MTL::Texture* source) {
         encoder->setViewport(viewport);
         encoder->setRenderPipelineState(apply_pipeline);
         encoder->setCullMode(MTL::CullModeNone);
-        encoder->setVertexBytes(crop.data(), crop.size() * sizeof(f32), CROP_BUFFER_INDEX);
+        encoder->setVertexBytes(crop.data(), crop.size() * sizeof(float), CROP_BUFFER_INDEX);
         encoder->setFragmentTexture(source, 0);
         encoder->setFragmentTexture(heads_tex, 1);
         encoder->setFragmentBuffer(items_buf, 0, 3);
@@ -2346,9 +2346,9 @@ MTL::Texture* BlitScreen::Cmaa2AntiAlias(MTL::Texture* source) {
 }
 #endif
 
-MTL::Texture* BlitScreen::MetalFxUpscale(MTL::Texture* source, u32 target_width,
-                                         u32 target_height, f32 crop_left, f32 crop_top,
-                                         f32 crop_right, f32 crop_bottom) {
+MTL::Texture* BlitScreen::MetalFxUpscale(MTL::Texture* source, uint32_t target_width,
+                                         uint32_t target_height, float crop_left, float crop_top,
+                                         float crop_right, float crop_bottom) {
     if (source == nullptr || target_width == 0 || target_height == 0) {
         return source;
     }
@@ -2360,12 +2360,12 @@ MTL::Texture* BlitScreen::MetalFxUpscale(MTL::Texture* source, u32 target_width,
         return source;
     }
 
-    const u32 source_width = static_cast<u32>(source->width());
-    const u32 source_height = static_cast<u32>(source->height());
-    const u32 content_width =
-        std::max(1u, static_cast<u32>(static_cast<f32>(source_width) * crop_right));
-    const u32 content_height =
-        std::max(1u, static_cast<u32>(static_cast<f32>(source_height) * crop_bottom));
+    const uint32_t source_width = static_cast<uint32_t>(source->width());
+    const uint32_t source_height = static_cast<uint32_t>(source->height());
+    const uint32_t content_width =
+        std::max(1u, static_cast<uint32_t>(static_cast<float>(source_width) * crop_right));
+    const uint32_t content_height =
+        std::max(1u, static_cast<uint32_t>(static_cast<float>(source_height) * crop_bottom));
 
     // Nothing to reconstruct when the frame isn't actually being enlarged, and
     // MetalFX is a spatial *upscaler*. Handing it a downscale is wasteful and
@@ -2488,9 +2488,9 @@ MTL::Texture* BlitScreen::MetalFxUpscale(MTL::Texture* source, u32 target_width,
     return output;
 }
 
-MTL::Texture* BlitScreen::FsrUpscale(MTL::Texture* source, u32 target_width, u32 target_height,
-                                     f32 crop_left, f32 crop_top, f32 crop_right,
-                                     f32 crop_bottom) {
+MTL::Texture* BlitScreen::FsrUpscale(MTL::Texture* source, uint32_t target_width, uint32_t target_height,
+                                     float crop_left, float crop_top, float crop_right,
+                                     float crop_bottom) {
     if (source == nullptr || target_width == 0 || target_height == 0) {
         return source;
     }
@@ -2544,12 +2544,12 @@ MTL::Texture* BlitScreen::FsrUpscale(MTL::Texture* source, u32 target_width, u32
     pass.render_area_width = target_width;
     pass.render_area_height = target_height;
 
-    const std::array<f32, 4> crop{crop_left, crop_top, crop_right, crop_bottom};
+    const std::array<float, 4> crop{crop_left, crop_top, crop_right, crop_bottom};
     // EASU reconstructs from the source's own texels, so it takes the linear
     // sampler for its gathers and does the sRGB decode in this pass. RCAS then
     // works on values that are already linear.
-    const u32 source_is_linear = IsSrgbFormat(source->pixelFormat()) ? 0u : 1u;
-    const std::array<f32, 4> params{0.0f, 0.0f, 0.0f, 0.0f};
+    const uint32_t source_is_linear = IsSrgbFormat(source->pixelFormat()) ? 0u : 1u;
+    const std::array<float, 4> params{0.0f, 0.0f, 0.0f, 0.0f};
     MTL::SamplerState* sampler = sampler_linear.get();
     MTL::Texture* const input = source;
 
@@ -2570,11 +2570,11 @@ MTL::Texture* BlitScreen::FsrUpscale(MTL::Texture* source, u32 target_width, u32
         viewport.zfar = 1.0;
         encoder->setViewport(viewport);
         encoder->setRenderPipelineState(pipeline);
-        encoder->setVertexBytes(crop.data(), crop.size() * sizeof(f32), 1);
+        encoder->setVertexBytes(crop.data(), crop.size() * sizeof(float), 1);
         encoder->setFragmentTexture(input, 0);
         encoder->setFragmentSamplerState(sampler, 0);
         encoder->setFragmentBytes(&source_is_linear, sizeof(source_is_linear), 1);
-        encoder->setFragmentBytes(params.data(), params.size() * sizeof(f32), 2);
+        encoder->setFragmentBytes(params.data(), params.size() * sizeof(float), 2);
         encoder->drawPrimitives(MTL::PrimitiveTypeTriangle, NS::UInteger{0}, NS::UInteger{3});
     });
     scheduler.RequestOutsideRenderPassOperationContext();
@@ -2582,9 +2582,9 @@ MTL::Texture* BlitScreen::FsrUpscale(MTL::Texture* source, u32 target_width, u32
     return fsr_texture.get();
 }
 
-MTL::Texture* BlitScreen::AreaDownscale(MTL::Texture* source, u32 target_width, u32 target_height,
-                                        f32 crop_left, f32 crop_top, f32 crop_right,
-                                        f32 crop_bottom) {
+MTL::Texture* BlitScreen::AreaDownscale(MTL::Texture* source, uint32_t target_width, uint32_t target_height,
+                                        float crop_left, float crop_top, float crop_right,
+                                        float crop_bottom) {
     if (source == nullptr || target_width == 0 || target_height == 0) {
         return source;
     }
@@ -2634,17 +2634,17 @@ MTL::Texture* BlitScreen::AreaDownscale(MTL::Texture* source, u32 target_width, 
     pass.render_area_width = target_width;
     pass.render_area_height = target_height;
 
-    const std::array<f32, 4> crop{crop_left, crop_top, crop_right, crop_bottom};
-    const u32 source_is_linear = IsSrgbFormat(source->pixelFormat()) ? 0u : 1u;
-    const f32 cropped_width =
-        std::abs(crop_right - crop_left) * static_cast<f32>(source->width());
-    const f32 cropped_height =
-        std::abs(crop_bottom - crop_top) * static_cast<f32>(source->height());
-    const std::array<f32, 4> params{
+    const std::array<float, 4> crop{crop_left, crop_top, crop_right, crop_bottom};
+    const uint32_t source_is_linear = IsSrgbFormat(source->pixelFormat()) ? 0u : 1u;
+    const float cropped_width =
+        std::abs(crop_right - crop_left) * static_cast<float>(source->width());
+    const float cropped_height =
+        std::abs(crop_bottom - crop_top) * static_cast<float>(source->height());
+    const std::array<float, 4> params{
         0.0f,
         0.0f,
-        cropped_width / static_cast<f32>(target_width),
-        cropped_height / static_cast<f32>(target_height),
+        cropped_width / static_cast<float>(target_width),
+        cropped_height / static_cast<float>(target_height),
     };
     MTL::SamplerState* sampler = sampler_linear.get();
     MTL::Texture* const input = source;
@@ -2665,12 +2665,12 @@ MTL::Texture* BlitScreen::AreaDownscale(MTL::Texture* source, u32 target_width, 
         encoder->setViewport(viewport);
         encoder->setRenderPipelineState(pipeline);
         encoder->setCullMode(MTL::CullModeNone);
-        encoder->setVertexBytes(crop.data(), crop.size() * sizeof(f32), CROP_BUFFER_INDEX);
+        encoder->setVertexBytes(crop.data(), crop.size() * sizeof(float), CROP_BUFFER_INDEX);
         encoder->setFragmentTexture(input, SOURCE_TEXTURE_INDEX);
         encoder->setFragmentSamplerState(sampler, SOURCE_SAMPLER_INDEX);
         encoder->setFragmentBytes(&source_is_linear, sizeof(source_is_linear),
                                   SOURCE_IS_LINEAR_INDEX);
-        encoder->setFragmentBytes(params.data(), params.size() * sizeof(f32), FILTER_PARAMS_INDEX);
+        encoder->setFragmentBytes(params.data(), params.size() * sizeof(float), FILTER_PARAMS_INDEX);
         encoder->drawPrimitives(MTL::PrimitiveTypeTriangle, NS::UInteger{0}, NS::UInteger{3});
     });
     scheduler.RequestOutsideRenderPassOperationContext();
@@ -2683,8 +2683,8 @@ MTL::Texture* BlitScreen::FxaaAntiAlias(MTL::Texture* source) {
         return source;
     }
 
-    const u32 width = static_cast<u32>(source->width());
-    const u32 height = static_cast<u32>(source->height());
+    const uint32_t width = static_cast<uint32_t>(source->width());
+    const uint32_t height = static_cast<uint32_t>(source->height());
     const MTL::PixelFormat format = source->pixelFormat();
     if (width == 0 || height == 0) {
         return source;
@@ -2716,7 +2716,7 @@ MTL::Texture* BlitScreen::FxaaAntiAlias(MTL::Texture* source) {
 
         if (!aa_texture) {
             // Not fatal and not worth a frame, present the source unfiltered.
-            static std::atomic<u32> reported{0};
+            static std::atomic<uint32_t> reported{0};
             if (reported++ < 4) {
                 LOG_WARNING(Render_Metal, "Could not allocate a {}x{} anti-aliasing target",
                             width, height);
@@ -2748,11 +2748,11 @@ MTL::Texture* BlitScreen::FxaaAntiAlias(MTL::Texture* source) {
 
     // The whole source, uncropped. Cropping is the present pass's job, doing it
     // here would anti-alias one region and then crop a different one.
-    const std::array<f32, 4> crop{0.0f, 0.0f, 1.0f, 1.0f};
-    const std::array<f32, 4> filter_params{0.0f, 0.0f, 1.0f, 1.0f};
+    const std::array<float, 4> crop{0.0f, 0.0f, 1.0f, 1.0f};
+    const std::array<float, 4> filter_params{0.0f, 0.0f, 1.0f, 1.0f};
     // sRGB sources are hardware-decoded to linear on sample; pass that so FXAA
     // weighs luma in perceptual space consistently across sRGB and UNORM targets.
-    const u32 source_is_linear = IsSrgbFormat(format) ? 1u : 0u;
+    const uint32_t source_is_linear = IsSrgbFormat(format) ? 1u : 0u;
     MTL::SamplerState* sampler = sampler_linear.get();
     MTL::Texture* const result = aa_texture.get();
 
@@ -2778,12 +2778,12 @@ MTL::Texture* BlitScreen::FxaaAntiAlias(MTL::Texture* source) {
 
         encoder->setRenderPipelineState(pipeline);
         encoder->setCullMode(MTL::CullModeNone);
-        encoder->setVertexBytes(crop.data(), crop.size() * sizeof(f32), CROP_BUFFER_INDEX);
+        encoder->setVertexBytes(crop.data(), crop.size() * sizeof(float), CROP_BUFFER_INDEX);
         encoder->setFragmentTexture(source, SOURCE_TEXTURE_INDEX);
         encoder->setFragmentSamplerState(sampler, SOURCE_SAMPLER_INDEX);
         encoder->setFragmentBytes(&source_is_linear, sizeof(source_is_linear),
                                   SOURCE_IS_LINEAR_INDEX);
-        encoder->setFragmentBytes(filter_params.data(), filter_params.size() * sizeof(f32),
+        encoder->setFragmentBytes(filter_params.data(), filter_params.size() * sizeof(float),
                                   FILTER_PARAMS_INDEX);
 
         encoder->drawPrimitives(MTL::PrimitiveTypeTriangle, NS::UInteger{0}, NS::UInteger{3});
@@ -2792,10 +2792,10 @@ MTL::Texture* BlitScreen::FxaaAntiAlias(MTL::Texture* source) {
     return result;
 }
 
-void BlitScreen::Draw(MTL::Texture* source, MTL::Texture* target, u32 target_width,
-                      u32 target_height, f32 crop_left, f32 crop_top, f32 crop_right,
-                      f32 crop_bottom, Tegra::BlendMode blending, bool is_base_layer,
-                      const Common::Rectangle<u32>& screen, bool apply_post_processing) {
+void BlitScreen::Draw(MTL::Texture* source, MTL::Texture* target, uint32_t target_width,
+                      uint32_t target_height, float crop_left, float crop_top, float crop_right,
+                      float crop_bottom, Tegra::BlendMode blending, bool is_base_layer,
+                      const Common::Rectangle<uint32_t>& screen, bool apply_post_processing) {
     if (source == nullptr || target == nullptr) {
         return;
     }
@@ -2805,18 +2805,18 @@ void BlitScreen::Draw(MTL::Texture* source, MTL::Texture* target, u32 target_wid
     // Only trusted when it describes a rectangle inside this drawable.
     const bool screen_usable =
         screen.GetWidth() != 0 && screen.GetHeight() != 0 &&
-        static_cast<u64>(screen.left) + screen.GetWidth() <= target_width &&
-        static_cast<u64>(screen.top) + screen.GetHeight() <= target_height;
-    const u32 draw_width = screen_usable ? screen.GetWidth() : target_width;
-    const u32 draw_height = screen_usable ? screen.GetHeight() : target_height;
+        static_cast<uint64_t>(screen.left) + screen.GetWidth() <= target_width &&
+        static_cast<uint64_t>(screen.top) + screen.GetHeight() <= target_height;
+    const uint32_t draw_width = screen_usable ? screen.GetWidth() : target_width;
+    const uint32_t draw_height = screen_usable ? screen.GetHeight() : target_height;
 
     const bool run_post = is_base_layer && apply_post_processing;
     const ScalingFilter requested_filter = GetScalingFilter();
-    const Common::Rectangle<f32> crop_rect{crop_left, crop_top, crop_right, crop_bottom};
+    const Common::Rectangle<float> crop_rect{crop_left, crop_top, crop_right, crop_bottom};
     const PresentScaleSelection resolved_scale =
         run_post ? ResolvePresentScale(requested_filter, GetDownscalingFilter() != 0,
-                                       static_cast<u32>(source->width()),
-                                       static_cast<u32>(source->height()), crop_rect, draw_width,
+                                       static_cast<uint32_t>(source->width()),
+                                       static_cast<uint32_t>(source->height()), crop_rect, draw_width,
                                        draw_height)
                  : PresentScaleSelection{ScalingFilter::Bilinear, PresentScaleMode::Native};
     const ScalingFilter setting = resolved_scale.filter;
@@ -2827,7 +2827,7 @@ void BlitScreen::Draw(MTL::Texture* source, MTL::Texture* target, u32 target_wid
     // Overlay layers and applet captures use a plain bilinear blit.
     FilterChoice choice{Filter::Standard, 0.0f, 0.0f};
     bool already_linear = false;
-    const f32 cas_strength =
+    const float cas_strength =
         SharpeningStrength::FromPercent(videoSettings.cas_sharpening_slider).CasUniform();
 
     if (run_post) {
@@ -2897,11 +2897,11 @@ void BlitScreen::Draw(MTL::Texture* source, MTL::Texture* target, u32 target_wid
     if (run_post && setting == ScalingFilter::FsrEasu) {
         choice = {Filter::FsrEasu, 0.0f, 0.0f};
     } else if (run_post && setting == ScalingFilter::Fsr) {
-        const f32 stops =
-            static_cast<f32>(videoSettings.fsr_sharpening_slider) / 100.0f;
+        const float stops =
+            static_cast<float>(videoSettings.fsr_sharpening_slider) / 100.0f;
         const bool native_rcas =
-            CanUseNativeRcas(static_cast<u32>(source->width()),
-                             static_cast<u32>(source->height()), crop_rect, draw_width,
+            CanUseNativeRcas(static_cast<uint32_t>(source->width()),
+                             static_cast<uint32_t>(source->height()), crop_rect, draw_width,
                              draw_height);
         if (native_rcas) {
             choice = {Filter::FsrRcas, std::exp2(-stops), 0.0f};
@@ -2949,24 +2949,24 @@ void BlitScreen::Draw(MTL::Texture* source, MTL::Texture* target, u32 target_wid
     // Source texels per output pixel, which is what the area filter averages
     // over. Taken from the cropped region and not the whole texture, so a
     // framebuffer wider than the visible area doesn't inflate the footprint.
-    const f32 cropped_width =
-        std::abs(crop_right - crop_left) * static_cast<f32>(source->width());
-    const f32 cropped_height =
-        std::abs(crop_bottom - crop_top) * static_cast<f32>(source->height());
-    const std::array<f32, 4> filter_params{
+    const float cropped_width =
+        std::abs(crop_right - crop_left) * static_cast<float>(source->width());
+    const float cropped_height =
+        std::abs(crop_bottom - crop_top) * static_cast<float>(source->height());
+    const std::array<float, 4> filter_params{
         choice.b,
         choice.c,
         choice.filter == Filter::CasCubic
             ? cas_strength
-            : (draw_width > 0 ? cropped_width / static_cast<f32>(draw_width) : 1.0f),
-        draw_height > 0 ? cropped_height / static_cast<f32>(draw_height) : 1.0f,
+            : (draw_width > 0 ? cropped_width / static_cast<float>(draw_width) : 1.0f),
+        draw_height > 0 ? cropped_height / static_cast<float>(draw_height) : 1.0f,
     };
 
     RenderPassState pass{};
     pass.num_color = 1;
     pass.color[0].texture = target;
-    const Common::Rectangle<u32> place =
-        screen_usable ? screen : Common::Rectangle<u32>{0, 0, target_width, target_height};
+    const Common::Rectangle<uint32_t> place =
+        screen_usable ? screen : Common::Rectangle<uint32_t>{0, 0, target_width, target_height};
     const bool letterboxed = place.GetWidth() != target_width ||
                              place.GetHeight() != target_height || place.left != 0 ||
                              place.top != 0;
@@ -2980,9 +2980,9 @@ void BlitScreen::Draw(MTL::Texture* source, MTL::Texture* target, u32 target_wid
         pass.color[0].load_action =
             (letterboxed || blends) ? LoadAction::Clear : LoadAction::DontCare;
         pass.color[0].clear_color = {
-            static_cast<f64>(videoSettings.bg_red) / 255.0,
-            static_cast<f64>(videoSettings.bg_green) / 255.0,
-            static_cast<f64>(videoSettings.bg_blue) / 255.0, 1.0};
+            static_cast<double>(videoSettings.bg_red) / 255.0,
+            static_cast<double>(videoSettings.bg_green) / 255.0,
+            static_cast<double>(videoSettings.bg_blue) / 255.0, 1.0};
     } else {
         pass.color[0].load_action = LoadAction::Load;
     }
@@ -2990,12 +2990,12 @@ void BlitScreen::Draw(MTL::Texture* source, MTL::Texture* target, u32 target_wid
     pass.render_area_width = target_width;
     pass.render_area_height = target_height;
 
-    const std::array<f32, 4> crop{crop_left, crop_top, crop_right, crop_bottom};
+    const std::array<float, 4> crop{crop_left, crop_top, crop_right, crop_bottom};
     // Whether the shader decodes the sample itself. A non-sRGB source hands back
     // bits that are already sRGB-encoded, so they need decoding before the sRGB
     // drawable re-encodes them. After EASU the intermediate is already linear
     // float, so RCAS must not decode again or the gamma goes on twice.
-    const u32 source_is_linear =
+    const uint32_t source_is_linear =
         already_linear ? 0u : (IsSrgbFormat(source->pixelFormat()) ? 0u : 1u);
     // Opened inside the recorded command and not before it. RequestRenderPass
     // and Record each take and release chunk_mutex separately, so anything
@@ -3006,7 +3006,7 @@ void BlitScreen::Draw(MTL::Texture* source, MTL::Texture* target, u32 target_wid
     scheduler.Record([=](CommandContext& context) {
         RenderEncoder encoder = context.RequestRender(pass);
         if (encoder == nullptr) {
-            static std::atomic<u32> reported{0};
+            static std::atomic<uint32_t> reported{0};
             if (reported++ < 4) {
                 LOG_ERROR(Render_Metal, "Present draw dropped: no render encoder");
             }
@@ -3024,12 +3024,12 @@ void BlitScreen::Draw(MTL::Texture* source, MTL::Texture* target, u32 target_wid
 
         encoder->setRenderPipelineState(pipeline);
         encoder->setCullMode(MTL::CullModeNone);
-        encoder->setVertexBytes(crop.data(), crop.size() * sizeof(f32), CROP_BUFFER_INDEX);
+        encoder->setVertexBytes(crop.data(), crop.size() * sizeof(float), CROP_BUFFER_INDEX);
         encoder->setFragmentTexture(source, SOURCE_TEXTURE_INDEX);
         encoder->setFragmentSamplerState(sampler, SOURCE_SAMPLER_INDEX);
         encoder->setFragmentBytes(&source_is_linear, sizeof(source_is_linear),
                                   SOURCE_IS_LINEAR_INDEX);
-        encoder->setFragmentBytes(filter_params.data(), filter_params.size() * sizeof(f32),
+        encoder->setFragmentBytes(filter_params.data(), filter_params.size() * sizeof(float),
                                   FILTER_PARAMS_INDEX);
 
         encoder->drawPrimitives(MTL::PrimitiveTypeTriangle, NS::UInteger{0}, NS::UInteger{3});

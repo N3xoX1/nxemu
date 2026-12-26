@@ -8,7 +8,7 @@
 
 #include <fmt/format.h>
 
-#include "yuzu_common/common_types.h"
+#include <cstdint>
 #include "yuzu_shader_recompiler/frontend/ir/flow_test.h"
 #include "yuzu_shader_recompiler/frontend/ir/pred.h"
 
@@ -19,8 +19,8 @@ public:
     Condition() noexcept = default;
 
     explicit Condition(FlowTest flow_test_, Pred pred_, bool pred_negated_ = false) noexcept
-        : flow_test{static_cast<u16>(flow_test_)}, pred{static_cast<u8>(pred_)},
-          pred_negated{pred_negated_ ? u8{1} : u8{0}} {}
+        : flow_test{static_cast<uint16_t>(flow_test_)}, pred{static_cast<uint8_t>(pred_)},
+          pred_negated{pred_negated_ ? uint8_t{1} : uint8_t{0}} {}
 
     explicit Condition(Pred pred_, bool pred_negated_ = false) noexcept
         : Condition(FlowTest::T, pred_, pred_negated_) {}
@@ -38,9 +38,9 @@ public:
     }
 
 private:
-    u16 flow_test;
-    u8 pred;
-    u8 pred_negated;
+    uint16_t flow_test;
+    uint8_t pred;
+    uint8_t pred_negated;
 };
 
 std::string NameOf(Condition condition);

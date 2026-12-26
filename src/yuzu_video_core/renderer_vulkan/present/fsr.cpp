@@ -1,7 +1,8 @@
 // SPDX-FileCopyrightText: Copyright 2021 yuzu Emulator Project
 // SPDX-License-Identifier: GPL-2.0-or-later
 
-#include "yuzu_common/common_types.h"
+#include <array>
+#include <cstdint>
 #include "common/div_ceil.h"
 #include "video_settings.h"
 
@@ -21,7 +22,7 @@
 namespace Vulkan {
 using namespace FSR;
 
-using PushConstants = std::array<u32, 4 * 4>;
+using PushConstants = std::array<uint32_t, 4 * 4>;
 
 FSR::FSR(const Device& device, MemoryAllocator& memory_allocator, size_t image_count,
          VkExtent2D extent, bool easu_only)
@@ -175,7 +176,7 @@ void FSR::UploadImages(Scheduler& scheduler) {
 
 VkImageView FSR::Draw(Scheduler& scheduler, size_t image_index, VkImage source_image,
                       VkImageView source_image_view, VkExtent2D input_image_extent,
-                      const Common::Rectangle<f32>& crop_rect) {
+                      const Common::Rectangle<float>& crop_rect) {
     const bool native_rcas = !VideoCore::LegacyFsr() && CanUseNativeRcas(input_image_extent.width, input_image_extent.height,
                                               crop_rect, m_extent.width, m_extent.height);
     if (m_easu_only && native_rcas) {
@@ -196,14 +197,14 @@ VkImageView FSR::Draw(Scheduler& scheduler, size_t image_index, VkImage source_i
     VkExtent2D extent = m_extent;
     const bool easu_only = m_easu_only;
 
-    const f32 input_image_width = static_cast<f32>(input_image_extent.width);
-    const f32 input_image_height = static_cast<f32>(input_image_extent.height);
-    const f32 output_image_width = static_cast<f32>(extent.width);
-    const f32 output_image_height = static_cast<f32>(extent.height);
-    const f32 viewport_width = (crop_rect.right - crop_rect.left) * input_image_width;
-    const f32 viewport_x = crop_rect.left * input_image_width;
-    const f32 viewport_height = (crop_rect.bottom - crop_rect.top) * input_image_height;
-    const f32 viewport_y = crop_rect.top * input_image_height;
+    const float input_image_width = static_cast<float>(input_image_extent.width);
+    const float input_image_height = static_cast<float>(input_image_extent.height);
+    const float output_image_width = static_cast<float>(extent.width);
+    const float output_image_height = static_cast<float>(extent.height);
+    const float viewport_width = (crop_rect.right - crop_rect.left) * input_image_width;
+    const float viewport_x = crop_rect.left * input_image_width;
+    const float viewport_height = (crop_rect.bottom - crop_rect.top) * input_image_height;
+    const float viewport_y = crop_rect.top * input_image_height;
 
     PushConstants easu_con{};
     PushConstants rcas_con{};

@@ -17,24 +17,24 @@
 int main(int argc, char** argv) {
     using namespace Tegra::Texture;
     std::mt19937 random{1};
-    std::vector<u8> input(96 << 20);
-    std::generate(input.begin(), input.end(), [&] { return static_cast<u8>(random()); });
+    std::vector<uint8_t> input(96 << 20);
+    std::generate(input.begin(), input.end(), [&] { return static_cast<uint8_t>(random()); });
     const bool benchmark = argc == 2 && std::string_view{argv[1]} == "--benchmark";
 
-    for (u32 test = 0; test < (benchmark ? 6U : 400U); ++test) {
-        const u32 bytes_per_pixel = 1U << (benchmark ? 4U : random() % 5);
-        const u32 width = benchmark ? 128U << (test / 2) : 1 + random() % 1100;
-        const u32 height = benchmark ? 256U << (test / 2) : 1 + random() % 1100;
-        const u32 depth = benchmark || random() % 8 != 0 ? 1 : 1 + random() % 4;
-        const u32 block_height = benchmark ? 4 : random() % 6;
-        const u32 block_depth = benchmark ? 0 : random() % 3;
-        const u32 stride_alignment = benchmark ? 2 : random() % 4;
+    for (uint32_t test = 0; test < (benchmark ? 6U : 400U); ++test) {
+        const uint32_t bytes_per_pixel = 1U << (benchmark ? 4U : random() % 5);
+        const uint32_t width = benchmark ? 128U << (test / 2) : 1 + random() % 1100;
+        const uint32_t height = benchmark ? 256U << (test / 2) : 1 + random() % 1100;
+        const uint32_t depth = benchmark || random() % 8 != 0 ? 1 : 1 + random() % 4;
+        const uint32_t block_height = benchmark ? 4 : random() % 6;
+        const uint32_t block_depth = benchmark ? 0 : random() % 3;
+        const uint32_t stride_alignment = benchmark ? 2 : random() % 4;
         const size_t size = size_t{width} * height * depth * bytes_per_pixel;
-        std::vector<u8> serial(size + 64, 0xcd);
-        std::vector<u8> parallel(size + 64, 0xcd);
-        const auto run = [&](std::vector<u8>& output) {
+        std::vector<uint8_t> serial(size + 64, 0xcd);
+        std::vector<uint8_t> parallel(size + 64, 0xcd);
+        const auto run = [&](std::vector<uint8_t>& output) {
             const auto begin = std::chrono::steady_clock::now();
-            for (u32 i = 0; i < (benchmark ? 20U : 1U); ++i) {
+            for (uint32_t i = 0; i < (benchmark ? 20U : 1U); ++i) {
                 UnswizzleTexture({output.data(), size}, input, bytes_per_pixel, width, height, depth,
                                  block_height, block_depth, stride_alignment);
             }

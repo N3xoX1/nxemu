@@ -38,7 +38,7 @@ void AllocAssociatedInsts(std::unique_ptr<AssociatedInsts>& associated_insts) {
 }
 } // Anonymous namespace
 
-Inst::Inst(IR::Opcode op_, u32 flags_) noexcept : op{op_}, flags{flags_} {
+Inst::Inst(IR::Opcode op_, uint32_t flags_) noexcept : op{op_}, flags{flags_} {
     if (op == Opcode::Phi) {
         std::construct_at(&phi_args);
     } else {

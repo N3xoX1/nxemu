@@ -78,18 +78,18 @@ VkImageMemoryBarrier Barrier(VkImage image, VkAccessFlags src_access, VkAccessFl
     };
 }
 
-VkOffset3D Corner(s32 x, s32 y) {
+VkOffset3D Corner(int32_t x, int32_t y) {
     return VkOffset3D{.x = x, .y = y, .z = 0};
 }
 
-VkOffset3D FarCorner(s32 x, s32 y) {
+VkOffset3D FarCorner(int32_t x, int32_t y) {
     return VkOffset3D{.x = x, .y = y, .z = 1};
 }
 
 } // Anonymous namespace
 
 Display::Display(const WindowSystemInfo& window, Core::Frontend::GraphicsContext* context,
-                 u32 width, u32 height)
+                 uint32_t width, uint32_t height)
     : library(OpenLibrary(context)),
       instance(CreateInstance(*library, dld, VK_API_VERSION_1_1, window.type,
                               videoSettings.renderer_debug)),
@@ -165,7 +165,7 @@ void Display::AttachInterface() {
     }
 }
 
-VkCommandBuffer Display::BeginInterfaceFrame(u32 width, u32 height, VkImage& image) {
+VkCommandBuffer Display::BeginInterfaceFrame(uint32_t width, uint32_t height, VkImage& image) {
     // The previous frame of the interface has to be done before its command
     // buffer is recorded again.
     WaitInterfaceIdle();
@@ -235,7 +235,7 @@ void Display::EndInterfaceFrame(const DisplayArea* area) {
     if (area != nullptr) {
         game_area = *area;
     }
-    const u64 serial = ++interface_serial;
+    const uint64_t serial = ++interface_serial;
 
     if (GameIsPresenting() &&
         interface_presented.wait_for(lock, InterfaceFrameTimeout,
@@ -333,8 +333,8 @@ bool Display::PresentImage(Frame* frame, bool fresh, bool* submitted) {
     // With an interface the swapchain covers the window; alone, the game is
     // the only thing in it and its frames set the size.
     const bool composite = interface_attached && interface_extent.width != 0;
-    const u32 width = composite ? interface_extent.width : frame->width;
-    const u32 height = composite ? interface_extent.height : frame->height;
+    const uint32_t width = composite ? interface_extent.width : frame->width;
+    const uint32_t height = composite ? interface_extent.height : frame->height;
 
     if (swapchain.NeedsRecreation() || swapchain.GetWidth() != width ||
         swapchain.GetHeight() != height) {
@@ -348,8 +348,8 @@ bool Display::PresentImage(Frame* frame, bool fresh, bool* submitted) {
     // Interface-only presents run on the UI thread at about the refresh rate;
     // allow a little more than one 60 Hz refresh before dropping one, so a
     // FIFO compositor does not drop every other interface frame.
-    constexpr u64 GameAcquireTimeoutNs = 50'000'000ULL;
-    constexpr u64 UiAcquireTimeoutNs = 20'000'000ULL;
+    constexpr uint64_t GameAcquireTimeoutNs = 50'000'000ULL;
+    constexpr uint64_t UiAcquireTimeoutNs = 20'000'000ULL;
     bool acquired = false;
     for (unsigned attempt = 0; attempt < 3; ++attempt) {
         switch (swapchain.AcquireNextImage(fresh ? GameAcquireTimeoutNs : UiAcquireTimeoutNs)) {
@@ -498,11 +498,11 @@ void Display::RecordGameOnly(vk::CommandBuffer cmdbuf, Frame* frame, VkImage ima
             VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
             VkImageBlit{
                 .srcSubresource = ColorLayers,
-                .srcOffsets = {Corner(0, 0), FarCorner(static_cast<s32>(frame->width),
-                                                       static_cast<s32>(frame->height))},
+                .srcOffsets = {Corner(0, 0), FarCorner(static_cast<int32_t>(frame->width),
+                                                       static_cast<int32_t>(frame->height))},
                 .dstSubresource = ColorLayers,
-                .dstOffsets = {Corner(0, 0), FarCorner(static_cast<s32>(extent.width),
-                                                       static_cast<s32>(extent.height))},
+                .dstOffsets = {Corner(0, 0), FarCorner(static_cast<int32_t>(extent.width),
+                                                       static_cast<int32_t>(extent.height))},
             },
             VK_FILTER_LINEAR);
     } else {
@@ -526,12 +526,12 @@ void Display::RecordGameOnly(vk::CommandBuffer cmdbuf, Frame* frame, VkImage ima
 
 bool Display::RecordComposite(vk::CommandBuffer cmdbuf, Frame* frame, VkImage image) {
     const VkExtent2D extent = swapchain.GetExtent();
-    const s32 right = static_cast<s32>(extent.width);
-    const s32 bottom = static_cast<s32>(extent.height);
-    const s32 x0 = std::clamp(game_area.x, 0, right);
-    const s32 y0 = std::clamp(game_area.y, 0, bottom);
-    const s32 x1 = std::clamp(game_area.x + static_cast<s32>(game_area.width), 0, right);
-    const s32 y1 = std::clamp(game_area.y + static_cast<s32>(game_area.height), 0, bottom);
+    const int32_t right = static_cast<int32_t>(extent.width);
+    const int32_t bottom = static_cast<int32_t>(extent.height);
+    const int32_t x0 = std::clamp(game_area.x, 0, right);
+    const int32_t y0 = std::clamp(game_area.y, 0, bottom);
+    const int32_t x1 = std::clamp(game_area.x + static_cast<int32_t>(game_area.width), 0, right);
+    const int32_t y1 = std::clamp(game_area.y + static_cast<int32_t>(game_area.height), 0, bottom);
     const bool draw_game = frame != nullptr && game_visible && x1 > x0 && y1 > y0;
     if (draw_game) {
         cmdbuf.PipelineBarrier(
@@ -592,7 +592,7 @@ bool Display::RecordComposite(vk::CommandBuffer cmdbuf, Frame* frame, VkImage im
     if (draw_game) {
         const VkViewport viewport{static_cast<float>(x0), static_cast<float>(y0),
                                   static_cast<float>(x1 - x0), static_cast<float>(y1 - y0), 0.0f, 1.0f};
-        const VkRect2D scissor{{x0, y0}, {static_cast<u32>(x1 - x0), static_cast<u32>(y1 - y0)}};
+        const VkRect2D scissor{{x0, y0}, {static_cast<uint32_t>(x1 - x0), static_cast<uint32_t>(y1 - y0)}};
         const TriangleConstants constants{
             .tex_scale = {static_cast<float>(x1 - x0) / static_cast<float>(game_area.width),
                           static_cast<float>(y1 - y0) / static_cast<float>(game_area.height)},
@@ -627,7 +627,7 @@ bool Display::RecordComposite(vk::CommandBuffer cmdbuf, Frame* frame, VkImage im
     return draw_game;
 }
 
-void Display::RecreateSwapchain(u32 width, u32 height, VkSurfaceKHR replacement_surface) {
+void Display::RecreateSwapchain(uint32_t width, uint32_t height, VkSurfaceKHR replacement_surface) {
     if (swapchain.IsCreated()) {
         // Old acquire/render semaphores and swapchain views can still be in
         // flight even when the game-only path has no framebuffers of its own.
@@ -719,7 +719,7 @@ void Display::PrepareFrame(Frame& frame, VkFormat format) {
     }, {});
 }
 
-void Display::CreateInterfaceTargets(u32 width, u32 height) {
+void Display::CreateInterfaceTargets(uint32_t width, uint32_t height) {
     const vk::Device& logical = device.GetLogical();
     {
         // Presents still running may read the targets being replaced.
