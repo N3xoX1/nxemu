@@ -29,13 +29,14 @@
 #include "device_memory_manager.h"
 
 namespace {
-// Readbacks can write to the same unmapped range on every frame. Returns the occurrence number
-// when it should be logged: the first 32, then one in 1024. Returns 0 otherwise.
-uint64_t CountUnmappedReadbackWrite() {
-    static std::atomic<uint64_t> count{0};
+// Games and readbacks can name the same unmapped range on every frame. Returns the occurrence
+// number when it should be logged: the first 32, then one in 1024. Returns 0 otherwise.
+uint64_t CountUnmapped(std::atomic<uint64_t>& count) {
     const uint64_t occurrence = count.fetch_add(1, std::memory_order_relaxed) + 1;
     return occurrence <= 32 || (occurrence - 1) % 1024 == 0 ? occurrence : 0;
 }
+std::atomic<uint64_t> unmapped_reads{0};
+std::atomic<uint64_t> unmapped_writes{0};
 } // Anonymous namespace
 
 namespace Core
@@ -666,7 +667,9 @@ void DeviceMemoryManager<Traits>::ReadBlock(DAddr address, void * dest_pointer, 
     device_inter->FlushRegion(address, size);
     WalkBlock(address, size, [&](size_t copy_amount, DAddr current_vaddr)
         {
-            LOG_ERROR(HW_Memory, "Unmapped Device ReadBlock @ 0x{:016X} (start address = 0x{:016X}, size = {})", current_vaddr, address, size);
+            if (const uint64_t count = CountUnmapped(unmapped_reads); count != 0) {
+                LOG_ERROR(HW_Memory, "Unmapped Device ReadBlock @ 0x{:016X} (start address = 0x{:016X}, size = {}, occurrences = {})", current_vaddr, address, size, count);
+            }
             std::memset(dest_pointer, 0, copy_amount);
         },
         [&](size_t copy_amount, const uint8_t* const src_ptr)
@@ -712,7 +715,9 @@ void DeviceMemoryManager<Traits>::ReadBlockUnsafe(DAddr address, void* dest_poin
 {
     WalkBlock(address, size,[&](size_t copy_amount, DAddr current_vaddr) 
         {
-            LOG_ERROR(HW_Memory,"Unmapped Device ReadBlock @ 0x{:016X} (start address = 0x{:016X}, size = {})",current_vaddr, address, size);
+            if (const uint64_t count = CountUnmapped(unmapped_reads); count != 0) {
+                LOG_ERROR(HW_Memory, "Unmapped Device ReadBlock @ 0x{:016X} (start address = 0x{:016X}, size = {}, occurrences = {})", current_vaddr, address, size, count);
+            }
             std::memset(dest_pointer, 0, copy_amount);
         },
         [&](size_t copy_amount, const uint8_t* const src_ptr)
@@ -762,7 +767,7 @@ void DeviceMemoryManager<Traits>::WriteBlockForGpuReadback(DAddr address,
     WalkBlock(address, size, [&](size_t, DAddr current_vaddr)
         {
             copies.Flush();
-            if (const uint64_t count = CountUnmappedReadbackWrite(); count != 0) {
+            if (const uint64_t count = CountUnmapped(unmapped_writes); count != 0) {
                 LOG_ERROR(HW_Memory, "Unmapped Device WriteBlock @ 0x{:016X} (start address = 0x{:016X}, size = {}, occurrences = {})", current_vaddr, address, size, count);
             }
         },
@@ -810,7 +815,7 @@ void DeviceMemoryManager<Traits>::WriteBlockForGpuReadback(DAddr address,
     WalkBlock(address, size, [&](size_t, DAddr current_vaddr)
         {
             copies.Flush();
-            if (const uint64_t count = CountUnmappedReadbackWrite(); count != 0) {
+            if (const uint64_t count = CountUnmapped(unmapped_writes); count != 0) {
                 LOG_ERROR(HW_Memory, "Unmapped Device WriteBlock @ 0x{:016X} (start address = 0x{:016X}, size = {}, occurrences = {})", current_vaddr, address, size, count);
             }
         },

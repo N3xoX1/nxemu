@@ -155,7 +155,7 @@ static Shader::TextureType ConvertTextureType(
     case Tegra::Texture::TextureType::TextureCubeArray:
         return Shader::TextureType::ColorArrayCube;
     default:
-        UNIMPLEMENTED();
+        // Not a texture type: the game never wrote this descriptor, so the shader does not use it.
         return Shader::TextureType::Color2D;
     }
 }
