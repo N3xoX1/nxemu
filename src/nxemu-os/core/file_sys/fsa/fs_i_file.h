@@ -7,6 +7,7 @@
 #include "core/file_sys/fs_file.h"
 #include "core/file_sys/fs_operate_range.h"
 #include "core/hle/result.h"
+#include "yuzu_common/logging/log.h"
 #include <nxemu-module-spec/system_loader.h>
 #include <yuzu_common/fs/filesystem_interfaces.h>
 #include <common/overflow.h>
@@ -107,22 +108,33 @@ private:
 
     Result DoFlush()
     {
-        // Exists for SDK compatibiltity -- No need to flush file.
+        R_UNLESS(backend->Flush(), ResultUnknown);
         R_SUCCEED();
     }
 
     Result DoWrite(int64_t offset, const void * buffer, size_t size, const WriteOption & option)
     {
         const std::size_t written = backend->WriteBytes(static_cast<const uint8_t *>(buffer), size, offset);
-
-        ASSERT_MSG(written == size, "Could not write all bytes to file (requested={:016X}, actual={:016X}).", size, written);
-        R_UNLESS(written == size, ResultUsableSpaceNotEnough);
+        if (written != size)
+        {
+            LOG_ERROR(Service_FS, "Could not write all bytes to file (requested={:016X}, actual={:016X})", size, written);
+            R_THROW(ResultUsableSpaceNotEnough);
+        }
+        if (option.HasFlushFlag())
+        {
+            R_TRY(this->DoFlush());
+        }
         R_SUCCEED();
     }
 
     Result DoSetSize(int64_t size)
     {
-        backend->Resize(size);
+        const uint64_t old_size = backend->GetSize();
+        if (!backend->Resize(size))
+        {
+            R_UNLESS(static_cast<uint64_t>(size) <= old_size, ResultUsableSpaceNotEnough);
+            R_THROW(ResultUnknown);
+        }
         R_SUCCEED();
     }
 

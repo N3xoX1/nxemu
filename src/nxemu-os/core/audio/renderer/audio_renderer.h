@@ -87,6 +87,8 @@ private:
     Core::System& core;
     /// Manager this renderer is registered with
     Manager& manager;
+    /// Session given back to the manager
+    int32_t session_id{};
     /// Is the audio renderer initialized?
     bool initialized{};
     /// Is the system registered with the manager?

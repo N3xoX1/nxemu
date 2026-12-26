@@ -371,6 +371,14 @@ bool IOFile::Commit() const {
     return commit_result;
 }
 
+bool IOFile::TakeError() const {
+    if (!IsOpen() || std::ferror(file) == 0) {
+        return false;
+    }
+    std::clearerr(file);
+    return true;
+}
+
 bool IOFile::SetSize(u64 size) const {
     if (!IsOpen()) {
         return false;

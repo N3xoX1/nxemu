@@ -88,7 +88,7 @@ VirtualFile PatchIPS(const VirtualFile& in, const VirtualFile& ips) {
 
         u32 real_offset{};
         if (type == IPSFileType::IPS32)
-            real_offset = (temp[0] << 24) | (temp[1] << 16) | (temp[2] << 8) | temp[3];
+            real_offset = (u32{temp[0]} << 24) | (temp[1] << 16) | (temp[2] << 8) | temp[3];
         else
             real_offset = (temp[0] << 16) | (temp[1] << 8) | temp[2];
 
@@ -173,7 +173,7 @@ static std::string EscapeStringSequences(std::string in) {
 void IPSwitchCompiler::ParseFlag(const std::string& line) {
     if (StartsWith(line, "@flag offset_shift ")) {
         // Offset Shift Flag
-        offset_shift = std::strtoll(line.substr(19).c_str(), nullptr, 0);
+        offset_shift = std::strtoll(line.substr((std::min<size_t>)(19, line.size())).c_str(), nullptr, 0);
     } else if (StartsWith(line, "@little-endian")) {
         // Set values to read as little endian
         is_little_endian = true;

@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: Copyright 2018 yuzu Emulator Project
 // SPDX-License-Identifier: GPL-2.0-or-later
 
+#include <algorithm>
 #include <cstring>
 #include <utility>
 #include <vector>
@@ -178,19 +179,28 @@ static bool LoadNroImpl(Systemloader & loader, ISystemModules & modules, const s
         return false;
     }
 
-    // Build program image
-    Kernel::CodeSet codeset;
-    codeset.memory.resize(PageAlignSize(nro_header.file_size));
-    Kernel::PhysicalMemory & program_image(codeset.memory);
-    program_image.resize(PageAlignSize(nro_header.file_size));
-    std::memcpy(program_image.data(), data.data(), program_image.size());
-    if (program_image.size() != PageAlignSize(nro_header.file_size))
+    // Every size and offset comes from the header. The page aligned sizes below have to fit 32 bits.
+    constexpr uint64_t MaxImageSize = 0xFFFFF000;
+    if (nro_header.file_size < sizeof(NroHeader) || nro_header.file_size > data.size() || nro_header.file_size > MaxImageSize)
     {
+        LOG_ERROR(Loader, "NRO size {:#x} does not fit the file ({:#x} bytes)", uint32_t{nro_header.file_size}, data.size());
         return false;
     }
 
+    // Build program image
+    Kernel::CodeSet codeset;
+    Kernel::PhysicalMemory & program_image(codeset.memory);
+    program_image.resize(PageAlignSize(nro_header.file_size));
+    std::memcpy(program_image.data(), data.data(), nro_header.file_size);
+
     for (std::size_t i = 0; i < nro_header.segments.size(); ++i)
     {
+        const uint64_t segment_end = uint64_t{nro_header.segments[i].offset} + nro_header.segments[i].size;
+        if (segment_end > nro_header.file_size)
+        {
+            LOG_ERROR(Loader, "NRO segment {} ends at {:#x}, outside the image", i, segment_end);
+            return false;
+        }
         codeset.segments[i].addr = nro_header.segments[i].offset;
         codeset.segments[i].offset = nro_header.segments[i].offset;
         codeset.segments[i].size = PageAlignSize(nro_header.segments[i].size);
@@ -212,18 +222,31 @@ static bool LoadNroImpl(Systemloader & loader, ISystemModules & modules, const s
         std::memcpy(program_image.data() + end_offset + sizeof(NSOArgumentHeader), arg_data.data(), arg_data.size());
     }
 
-    // Default .bss to NRO header bss size if MOD0 section doesn't exist
+    // The size in the NRO header includes the padding before .bss. The one in the MOD0 section does not.
+    if (nro_header.bss_size > MaxImageSize)
+    {
+        LOG_ERROR(Loader, "NRO .bss is too large ({:#x})", uint32_t{nro_header.bss_size});
+        return false;
+    }
     u32 bss_size{PageAlignSize(nro_header.bss_size)};
 
     // Read MOD header
     ModHeader mod_header{};
-    std::memcpy(&mod_header, program_image.data() + nro_header.module_header_offset, sizeof(ModHeader));
+    if (uint64_t{nro_header.module_header_offset} + sizeof(ModHeader) <= program_image.size())
+    {
+        std::memcpy(&mod_header, program_image.data() + nro_header.module_header_offset, sizeof(ModHeader));
+    }
 
-    const bool has_mod_header{mod_header.magic == Common::MakeMagic('M', 'O', 'D', '0')};
-    if (has_mod_header) 
+    const bool has_mod_header{mod_header.magic == Common::MakeMagic('M', 'O', 'D', '0') && mod_header.bss_end_offset >= mod_header.bss_start_offset};
+    if (has_mod_header && mod_header.bss_end_offset - mod_header.bss_start_offset <= MaxImageSize)
     {
         // Resize program image to include .bss section and page align each section
-        bss_size = PageAlignSize(mod_header.bss_end_offset - mod_header.bss_start_offset);
+        bss_size = (std::max)(bss_size, PageAlignSize(mod_header.bss_end_offset - mod_header.bss_start_offset));
+    }
+    if (uint64_t{program_image.size()} + bss_size > MaxImageSize)
+    {
+        LOG_ERROR(Loader, "NRO image is too large ({:#x} + {:#x})", program_image.size(), bss_size);
+        return false;
     }
 
     codeset.DataSegment().size += bss_size;

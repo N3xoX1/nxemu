@@ -408,6 +408,12 @@ public:
     bool Commit() const;
 
     /**
+     * Returns whether an operation on the file has failed since the last call, and forgets it.
+     * A buffered write can fail inside any later operation, not only inside Flush.
+     */
+    [[nodiscard]] bool TakeError() const;
+
+    /**
      * Resizes the file to a given size.
      * If the file is resized to a smaller size, the remainder of the file is discarded.
      * If the file is resized to a larger size, the new area appears as if zero-filled.

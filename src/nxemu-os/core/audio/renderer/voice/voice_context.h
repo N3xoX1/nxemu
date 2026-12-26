@@ -80,6 +80,13 @@ public:
     uint32_t GetCount() const;
 
     /**
+     * Get the number of host voice states.
+     *
+     * @return The number of host voice states.
+     */
+    uint32_t GetStateCount() const;
+
+    /**
      * Get the number of active voices.
      * Can be less than or equal to the maximum number of voices.
      *

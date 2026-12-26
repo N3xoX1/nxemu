@@ -9,6 +9,7 @@
 #include "nxemu-audio/renderer/command/effect/delay.h"
 #include "core/audio/renderer/effect/effect_info_base.h"
 #include <cstdint>
+#include <memory>
 
 namespace AudioCore::Renderer {
 
@@ -65,6 +66,11 @@ public:
      * Update the info after command generation. Usually only changes its state.
      */
     void UpdateForCommandGeneration() override;
+
+    void ReleaseState() override {
+        std::destroy_at(reinterpret_cast<State*>(state.data()));
+        state.fill(0);
+    }
 
     /**
      * Initialize a new result state. Version 2 only, unused.
