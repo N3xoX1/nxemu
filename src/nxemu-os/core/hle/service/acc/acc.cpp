@@ -48,15 +48,26 @@ static void JPGToMemory(void * context, void * data, int len)
     jpg_image->insert(jpg_image->end(), jpg, jpg + len);
 }
 
-static void SanitizeJPEGImageSize(std::vector<uint8_t> & image)
+// Cuts an avatar down to the profile size. Returns false when the bytes are not an image stb can
+// decode: StoreWithImage writes whatever the guest sends, so the file can be anything.
+static bool SanitizeJPEGImageSize(std::vector<uint8_t> & image)
 {
     constexpr std::size_t max_jpeg_image_size = 0x20000;
     constexpr int profile_dimensions = 256;
-    int original_width, original_height, color_channels;
+    int original_width = 0, original_height = 0, color_channels = 0;
 
-    const auto plain_image =
+    if (image.empty())
+    {
+        return false;
+    }
+
+    stbi_uc * const plain_image =
         stbi_load_from_memory(image.data(), static_cast<int>(image.size()), &original_width,
                               &original_height, &color_channels, STBI_rgb);
+    if (plain_image == nullptr)
+    {
+        return false;
+    }
 
     // Resize image to match 256*256
     if (original_width != profile_dimensions || original_height != profile_dimensions)
@@ -74,7 +85,10 @@ static void SanitizeJPEGImageSize(std::vector<uint8_t> & image)
         }
     }
 
+    stbi_image_free(plain_image);
+
     image.resize(std::min(image.size(), max_jpeg_image_size));
+    return true;
 }
 
 class IManagerForSystemService final : public ServiceFramework<IManagerForSystemService>
@@ -448,7 +462,14 @@ protected:
             LOG_ERROR(Service_ACC, "Failed to read all the bytes in the user provided image.");
         }
 
-        SanitizeJPEGImageSize(buffer);
+        if (!SanitizeJPEGImageSize(buffer))
+        {
+            LOG_WARNING(Service_ACC,
+                        "The user provided image is not readable! Falling back to built-in backup...");
+            ctx.WriteBuffer(Core::Constants::ACCOUNT_BACKUP_JPEG);
+            rb.Push(static_cast<uint32_t>(Core::Constants::ACCOUNT_BACKUP_JPEG.size()));
+            return;
+        }
 
         ctx.WriteBuffer(buffer);
         rb.Push(static_cast<uint32_t>(buffer.size()));
@@ -478,7 +499,13 @@ protected:
             LOG_ERROR(Service_ACC, "Failed to read all the bytes in the user provided image.");
         }
 
-        SanitizeJPEGImageSize(buffer);
+        if (!SanitizeJPEGImageSize(buffer))
+        {
+            LOG_WARNING(Service_ACC,
+                        "The user provided image is not readable! Falling back to built-in backup...");
+            rb.Push(static_cast<uint32_t>(Core::Constants::ACCOUNT_BACKUP_JPEG.size()));
+            return;
+        }
         rb.Push(static_cast<uint32_t>(buffer.size()));
     }
 
