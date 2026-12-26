@@ -50,7 +50,7 @@ public:
 
     bool FileDelete(bool evenIfReadOnly = true) const;
     bool FileExists() const;
-    
+
     bool IsDirectory() const;
     bool DirectoryCreate(bool createIntermediates = true);
     bool DirectoryChange() const;

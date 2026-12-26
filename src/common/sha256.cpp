@@ -1,39 +1,39 @@
 /*
-* Updated to C++, zedwood.com 2012
-* Based on Olivier Gay's version
-* See Modified BSD License below:
-*
-* FIPS 180-2 SHA-224/256/384/512 implementation
-* Issue date:  04/30/2005
-* http://www.ouah.org/ogay/sha2/
-*
-* Copyright (C) 2005, 2007 Olivier Gay <olivier.gay@a3.epfl.ch>
-* All rights reserved.
-*
-* Redistribution and use in source and binary forms, with or without
-* modification, are permitted provided that the following conditions
-* are met:
-* 1. Redistributions of source code must retain the above copyright
-*    notice, this list of conditions and the following disclaimer.
-* 2. Redistributions in binary form must reproduce the above copyright
-*    notice, this list of conditions and the following disclaimer in the
-*    documentation and/or other materials provided with the distribution.
-* 3. Neither the name of the project nor the names of its contributors
-*    may be used to endorse or promote products derived from this software
-*    without specific prior written permission.
-*
-* THIS SOFTWARE IS PROVIDED BY THE PROJECT AND CONTRIBUTORS ``AS IS'' AND
-* ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE
-* IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE
-* ARE DISCLAIMED.  IN NO EVENT SHALL THE PROJECT OR CONTRIBUTORS BE LIABLE
-* FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL
-* DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS
-* OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION)
-* HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT
-* LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY
-* OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF
-* SUCH DAMAGE.
-*/
+ * Updated to C++, zedwood.com 2012
+ * Based on Olivier Gay's version
+ * See Modified BSD License below:
+ *
+ * FIPS 180-2 SHA-224/256/384/512 implementation
+ * Issue date:  04/30/2005
+ * http://www.ouah.org/ogay/sha2/
+ *
+ * Copyright (C) 2005, 2007 Olivier Gay <olivier.gay@a3.epfl.ch>
+ * All rights reserved.
+ *
+ * Redistribution and use in source and binary forms, with or without
+ * modification, are permitted provided that the following conditions
+ * are met:
+ * 1. Redistributions of source code must retain the above copyright
+ *    notice, this list of conditions and the following disclaimer.
+ * 2. Redistributions in binary form must reproduce the above copyright
+ *    notice, this list of conditions and the following disclaimer in the
+ *    documentation and/or other materials provided with the distribution.
+ * 3. Neither the name of the project nor the names of its contributors
+ *    may be used to endorse or promote products derived from this software
+ *    without specific prior written permission.
+ *
+ * THIS SOFTWARE IS PROVIDED BY THE PROJECT AND CONTRIBUTORS ``AS IS'' AND
+ * ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE
+ * IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE
+ * ARE DISCLAIMED.  IN NO EVENT SHALL THE PROJECT OR CONTRIBUTORS BE LIABLE
+ * FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL
+ * DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS
+ * OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION)
+ * HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT
+ * LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY
+ * OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF
+ * SUCH DAMAGE.
+ */
 #include "sha256.h"
 #include <cstring>
 #include <fstream>
@@ -92,12 +92,12 @@
         *((str) + 1) = (uint8_t)((x) >> 16); \
         *((str) + 0) = (uint8_t)((x) >> 24); \
     }
-#define SHA2_PACK32(str, x)                                                                                                                        \
-    {                                                                                                                                              \
-        *(x) = ((uint32_t) * ((str) + 3)) | ((uint32_t) * ((str) + 2) << 8) | ((uint32_t) * ((str) + 1) << 16) | ((uint32_t) * ((str) + 0) << 24); \
+#define SHA2_PACK32(str, x)                                                                                                                \
+    {                                                                                                                                      \
+        *(x) = ((uint32_t)*((str) + 3)) | ((uint32_t)*((str) + 2) << 8) | ((uint32_t)*((str) + 1) << 16) | ((uint32_t)*((str) + 0) << 24); \
     }
 
-const unsigned int SHA256::sha256_k[64] = //UL = uint32
+const unsigned int SHA256::sha256_k[64] = // UL = uint32
     {0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5,
      0x3956c25b, 0x59f111f1, 0x923f82a4, 0xab1c5ed5,
      0xd807aa98, 0x12835b01, 0x243185be, 0x550c7dc3,
@@ -152,9 +152,9 @@ SHA256_X86_TARGET static void TransformSha(uint32_t * state, const uint32_t * k,
     // Four rounds per step. msg0-3 hold the last four schedule words, and a step
     // finishes the next words and starts those three steps ahead. Written out in
     // full: MSVC keeps a loop's message words in memory, about 30% slower.
-#define SHA256_ROUNDS(i, words)                                                    \
-    wk = _mm_add_epi32(words, _mm_loadu_si128((const __m128i *)&k[4 * (i)]));      \
-    state1 = _mm_sha256rnds2_epu32(state1, state0, wk);                            \
+#define SHA256_ROUNDS(i, words)                                               \
+    wk = _mm_add_epi32(words, _mm_loadu_si128((const __m128i *)&k[4 * (i)])); \
+    state1 = _mm_sha256rnds2_epu32(state1, state0, wk);                       \
     state0 = _mm_sha256rnds2_epu32(state0, state1, _mm_shuffle_epi32(wk, 0x0E))
 #define SHA256_FINISH(next, words, previous) \
     next = _mm_sha256msg2_epu32(_mm_add_epi32(next, _mm_alignr_epi8(words, previous, 4)), words)
@@ -168,20 +168,44 @@ SHA256_X86_TARGET static void TransformSha(uint32_t * state, const uint32_t * k,
         __m128i msg2 = _mm_shuffle_epi8(_mm_loadu_si128((const __m128i *)(message + 32)), mask);
         __m128i msg3 = _mm_shuffle_epi8(_mm_loadu_si128((const __m128i *)(message + 48)), mask);
         SHA256_ROUNDS(0, msg0);
-        SHA256_ROUNDS(1, msg1); SHA256_START(msg0, msg1);
-        SHA256_ROUNDS(2, msg2); SHA256_START(msg1, msg2);
-        SHA256_ROUNDS(3, msg3); SHA256_FINISH(msg0, msg3, msg2); SHA256_START(msg2, msg3);
-        SHA256_ROUNDS(4, msg0); SHA256_FINISH(msg1, msg0, msg3); SHA256_START(msg3, msg0);
-        SHA256_ROUNDS(5, msg1); SHA256_FINISH(msg2, msg1, msg0); SHA256_START(msg0, msg1);
-        SHA256_ROUNDS(6, msg2); SHA256_FINISH(msg3, msg2, msg1); SHA256_START(msg1, msg2);
-        SHA256_ROUNDS(7, msg3); SHA256_FINISH(msg0, msg3, msg2); SHA256_START(msg2, msg3);
-        SHA256_ROUNDS(8, msg0); SHA256_FINISH(msg1, msg0, msg3); SHA256_START(msg3, msg0);
-        SHA256_ROUNDS(9, msg1); SHA256_FINISH(msg2, msg1, msg0); SHA256_START(msg0, msg1);
-        SHA256_ROUNDS(10, msg2); SHA256_FINISH(msg3, msg2, msg1); SHA256_START(msg1, msg2);
-        SHA256_ROUNDS(11, msg3); SHA256_FINISH(msg0, msg3, msg2); SHA256_START(msg2, msg3);
-        SHA256_ROUNDS(12, msg0); SHA256_FINISH(msg1, msg0, msg3); SHA256_START(msg3, msg0);
-        SHA256_ROUNDS(13, msg1); SHA256_FINISH(msg2, msg1, msg0);
-        SHA256_ROUNDS(14, msg2); SHA256_FINISH(msg3, msg2, msg1);
+        SHA256_ROUNDS(1, msg1);
+        SHA256_START(msg0, msg1);
+        SHA256_ROUNDS(2, msg2);
+        SHA256_START(msg1, msg2);
+        SHA256_ROUNDS(3, msg3);
+        SHA256_FINISH(msg0, msg3, msg2);
+        SHA256_START(msg2, msg3);
+        SHA256_ROUNDS(4, msg0);
+        SHA256_FINISH(msg1, msg0, msg3);
+        SHA256_START(msg3, msg0);
+        SHA256_ROUNDS(5, msg1);
+        SHA256_FINISH(msg2, msg1, msg0);
+        SHA256_START(msg0, msg1);
+        SHA256_ROUNDS(6, msg2);
+        SHA256_FINISH(msg3, msg2, msg1);
+        SHA256_START(msg1, msg2);
+        SHA256_ROUNDS(7, msg3);
+        SHA256_FINISH(msg0, msg3, msg2);
+        SHA256_START(msg2, msg3);
+        SHA256_ROUNDS(8, msg0);
+        SHA256_FINISH(msg1, msg0, msg3);
+        SHA256_START(msg3, msg0);
+        SHA256_ROUNDS(9, msg1);
+        SHA256_FINISH(msg2, msg1, msg0);
+        SHA256_START(msg0, msg1);
+        SHA256_ROUNDS(10, msg2);
+        SHA256_FINISH(msg3, msg2, msg1);
+        SHA256_START(msg1, msg2);
+        SHA256_ROUNDS(11, msg3);
+        SHA256_FINISH(msg0, msg3, msg2);
+        SHA256_START(msg2, msg3);
+        SHA256_ROUNDS(12, msg0);
+        SHA256_FINISH(msg1, msg0, msg3);
+        SHA256_START(msg3, msg0);
+        SHA256_ROUNDS(13, msg1);
+        SHA256_FINISH(msg2, msg1, msg0);
+        SHA256_ROUNDS(14, msg2);
+        SHA256_FINISH(msg3, msg2, msg1);
         SHA256_ROUNDS(15, msg3);
         state0 = _mm_add_epi32(state0, abef);
         state1 = _mm_add_epi32(state1, cdgh);

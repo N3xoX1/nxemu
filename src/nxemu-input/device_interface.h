@@ -3,10 +3,10 @@
 
 #pragma once
 
-#include "yuzu_common/logging/log.h"
-#include "yuzu_common/param_package.h"
 #include "common/uuid.h"
 #include "yuzu_common/common_types.h"
+#include "yuzu_common/logging/log.h"
+#include "yuzu_common/param_package.h"
 #include <functional>
 #include <memory>
 #include <nxemu-module-spec/input.h>
