@@ -23,7 +23,7 @@ void InnerFence::Queue() {
     }
     // When nothing has been recorded since the last submit, the previous tick
     // already covers all prior GPU work; avoid submitting an empty command buffer.
-    const u64 current = scheduler.CurrentTick();
+    const uint64_t current = scheduler.CurrentTick();
     if (!scheduler.HasRecordedWork() && current > 1) {
         wait_tick = current - 1;
         return;

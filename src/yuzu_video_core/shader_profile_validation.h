@@ -8,7 +8,7 @@
 #include <system_error>
 #include <string_view>
 #include "common/cityhash.h"
-#include "yuzu_common/common_types.h"
+#include <cstdint>
 #include "yuzu_video_core/shader_profile_resources.h"
 #include "yuzu_video_core/shader_profile_text.h"
 
@@ -33,26 +33,26 @@ inline std::filesystem::path LocalResourcePath(const std::filesystem::path& root
 }
 // The hashes the emulator can give these program bytes: Analyze hashes up to the
 // terminal instruction, CFG hashes the full span. Zero marks an absent variant.
-inline std::array<u64, 2> ProgramHashCandidates(std::string_view code) {
-    std::array<u64, 2> result{Common::CityHash64(code.data(), code.size()), 0};
+inline std::array<uint64_t, 2> ProgramHashCandidates(std::string_view code) {
+    std::array<uint64_t, 2> result{Common::CityHash64(code.data(), code.size()), 0};
     if (code.size() >= 8) {
-        u64 word{};
-        for (size_t i=0;i<8;++i) word |= u64(static_cast<unsigned char>(code[code.size()-8+i])) << (8*i);
+        uint64_t word{};
+        for (size_t i=0;i<8;++i) word |= uint64_t(static_cast<unsigned char>(code[code.size()-8+i])) << (8*i);
         if (word == 0xE2400FFFFF87000FULL || word == 0xE2400FFFFF07000FULL)
             result[1] = Common::CityHash64(code.data(), code.size()-8);
     }
     return result;
 }
-inline bool MatchesProgramHash(std::string_view code, u64 hash) {
+inline bool MatchesProgramHash(std::string_view code, uint64_t hash) {
     if (!hash) return false;
-    const std::array<u64, 2> candidates = ProgramHashCandidates(code);
+    const std::array<uint64_t, 2> candidates = ProgramHashCandidates(code);
     return candidates[0] == hash || candidates[1] == hash;
 }
-inline bool ValidEnvironmentMapValue(size_t map, u32 value)
+inline bool ValidEnvironmentMapValue(size_t map, uint32_t value)
 {
     if (map == 0) return value < Shader::NUM_TEXTURE_TYPES;
-    if (map == 1) return value <= static_cast<u32>(Shader::TexturePixelFormat::D32_FLOAT_S8_UINT);
-    if (map == 3) return value <= static_cast<u32>(Shader::ReplaceConstant::DrawID);
+    if (map == 1) return value <= static_cast<uint32_t>(Shader::TexturePixelFormat::D32_FLOAT_S8_UINT);
+    if (map == 3) return value <= static_cast<uint32_t>(Shader::ReplaceConstant::DrawID);
     return true;
 }
 } // namespace VideoCommon::ShaderProfile

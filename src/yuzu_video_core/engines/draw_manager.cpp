@@ -13,7 +13,7 @@ DrawManager::DrawManager(Maxwell3D* maxwell3d_)
 
 DrawManager::~DrawManager() = default;
 
-void DrawManager::ProcessMethodCall(u32 method, u32 argument) {
+void DrawManager::ProcessMethodCall(uint32_t method, uint32_t argument) {
     const Maxwell3D::Regs& regs{maxwell3d->regs};
     switch (method) {
     case MAXWELL3D_REG_INDEX(clear_surface):
@@ -71,7 +71,7 @@ void DrawManager::ProcessMethodCall(u32 method, u32 argument) {
     }
 }
 
-void DrawManager::Clear(u32 layer_count) {
+void DrawManager::Clear(uint32_t layer_count) {
     if (maxwell3d->ShouldExecuteClear()) {
         const VideoCommon::IR::ClearCommand command = ir_frontend->OnClear(layer_count);
         maxwell3d->rasterizer->Clear(command);
@@ -86,8 +86,8 @@ void DrawManager::DrawDeferred() {
     draw_state.instance_count = 0;
 }
 
-void DrawManager::DrawArray(PrimitiveTopology topology, u32 vertex_first, u32 vertex_count,
-                            u32 base_instance, u32 num_instances) {
+void DrawManager::DrawArray(PrimitiveTopology topology, uint32_t vertex_first, uint32_t vertex_count,
+                            uint32_t base_instance, uint32_t num_instances) {
     draw_state.topology = topology;
     draw_state.vertex_buffer.first = vertex_first;
     draw_state.vertex_buffer.count = vertex_count;
@@ -95,7 +95,7 @@ void DrawManager::DrawArray(PrimitiveTopology topology, u32 vertex_first, u32 ve
     ProcessDraw(false, num_instances);
 }
 
-void DrawManager::DrawArrayInstanced(PrimitiveTopology topology, u32 vertex_first, u32 vertex_count,
+void DrawManager::DrawArrayInstanced(PrimitiveTopology topology, uint32_t vertex_first, uint32_t vertex_count,
                                      bool subsequent) {
     draw_state.topology = topology;
     draw_state.vertex_buffer.first = vertex_first;
@@ -114,8 +114,8 @@ void DrawManager::DrawArrayInstanced(PrimitiveTopology topology, u32 vertex_firs
     ProcessDraw(false, 1);
 }
 
-void DrawManager::DrawIndex(PrimitiveTopology topology, u32 index_first, u32 index_count,
-                            u32 base_index, u32 base_instance, u32 num_instances) {
+void DrawManager::DrawIndex(PrimitiveTopology topology, uint32_t index_first, uint32_t index_count,
+                            uint32_t base_index, uint32_t base_instance, uint32_t num_instances) {
     const Maxwell3D::Regs& regs{maxwell3d->regs};
     draw_state.topology = topology;
     draw_state.index_buffer = regs.index_buffer;
@@ -132,8 +132,8 @@ bool DrawManager::DrawArrayIndirect(PrimitiveTopology topology) {
     return ProcessDrawIndirect();
 }
 
-bool DrawManager::DrawIndexedIndirect(PrimitiveTopology topology, u32 index_first,
-                                      u32 index_count) {
+bool DrawManager::DrawIndexedIndirect(PrimitiveTopology topology, uint32_t index_first,
+                                      uint32_t index_count) {
     const Maxwell3D::Regs& regs{maxwell3d->regs};
     draw_state.topology = topology;
     draw_state.index_buffer = regs.index_buffer;
@@ -143,11 +143,11 @@ bool DrawManager::DrawIndexedIndirect(PrimitiveTopology topology, u32 index_firs
     return ProcessDrawIndirect();
 }
 
-void DrawManager::SetInlineIndexBuffer(u32 index) {
-    draw_state.inline_index_draw_indexes.push_back(static_cast<u8>(index & 0x000000ff));
-    draw_state.inline_index_draw_indexes.push_back(static_cast<u8>((index & 0x0000ff00) >> 8));
-    draw_state.inline_index_draw_indexes.push_back(static_cast<u8>((index & 0x00ff0000) >> 16));
-    draw_state.inline_index_draw_indexes.push_back(static_cast<u8>((index & 0xff000000) >> 24));
+void DrawManager::SetInlineIndexBuffer(uint32_t index) {
+    draw_state.inline_index_draw_indexes.push_back(static_cast<uint8_t>(index & 0x000000ff));
+    draw_state.inline_index_draw_indexes.push_back(static_cast<uint8_t>((index & 0x0000ff00) >> 8));
+    draw_state.inline_index_draw_indexes.push_back(static_cast<uint8_t>((index & 0x00ff0000) >> 16));
+    draw_state.inline_index_draw_indexes.push_back(static_cast<uint8_t>((index & 0xff000000) >> 24));
     draw_state.draw_mode = DrawMode::InlineIndex;
 }
 
@@ -168,7 +168,7 @@ void DrawManager::DrawBegin() {
     draw_state.topology = regs.draw.topology;
 }
 
-void DrawManager::DrawEnd(u32 instance_count, bool force_draw) {
+void DrawManager::DrawEnd(uint32_t instance_count, bool force_draw) {
     const Maxwell3D::Regs& regs{maxwell3d->regs};
     switch (draw_state.draw_mode) {
     case DrawMode::Instance:
@@ -193,7 +193,7 @@ void DrawManager::DrawEnd(u32 instance_count, bool force_draw) {
         draw_state.base_index = regs.global_base_vertex_index;
         draw_state.index_buffer = regs.index_buffer;
         draw_state.index_buffer.count =
-            static_cast<u32>(draw_state.inline_index_draw_indexes.size() / 4);
+            static_cast<uint32_t>(draw_state.inline_index_draw_indexes.size() / 4);
         draw_state.index_buffer.format = Maxwell3D::Regs::IndexFormat::UnsignedInt;
         maxwell3d->dirty.flags[VideoCommon::Dirty::IndexBuffer] = true;
         ProcessDraw(true, instance_count);
@@ -202,7 +202,7 @@ void DrawManager::DrawEnd(u32 instance_count, bool force_draw) {
     }
 }
 
-void DrawManager::DrawIndexSmall(u32 argument) {
+void DrawManager::DrawIndexSmall(uint32_t argument) {
     const Maxwell3D::Regs& regs{maxwell3d->regs};
     IndexBufferSmall index_small_params{argument};
     draw_state.base_instance = regs.global_base_instance_index;
@@ -226,7 +226,7 @@ void DrawManager::DrawTexture() {
                           Maxwell3D::Regs::WindowOrigin::Mode::UpperLeft};
     if (lower_left) {
         draw_texture_state.dst_y0 =
-            static_cast<f32>(regs.surface_clip.height) - draw_texture_state.dst_y0;
+            static_cast<float>(regs.surface_clip.height) - draw_texture_state.dst_y0;
     }
     draw_texture_state.dst_x1 = draw_texture_state.dst_x0 + dst_width;
     draw_texture_state.dst_y1 = draw_texture_state.dst_y0 + dst_height;
@@ -270,7 +270,7 @@ void DrawManager::UpdateTopology() {
     }
 }
 
-void DrawManager::ProcessDraw(bool draw_indexed, u32 instance_count) {
+void DrawManager::ProcessDraw(bool draw_indexed, uint32_t instance_count) {
     LOG_TRACE(HW_GPU, "called, topology={}, count={}", draw_state.topology,
               draw_indexed ? draw_state.index_buffer.count : draw_state.vertex_buffer.count);
 

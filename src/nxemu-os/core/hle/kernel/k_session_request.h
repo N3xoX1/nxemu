@@ -6,7 +6,7 @@
 #include <array>
 
 #include "common/intrusive_list.h"
-#include "yuzu_common/common_types.h"
+#include <cstdint>
 
 #include "core/hle/kernel/k_auto_object.h"
 #include "core/hle/kernel/k_event.h"
@@ -160,9 +160,9 @@ public:
         KernelCore& m_kernel;
         std::array<Mapping, NumStaticMappings> m_static_mappings{};
         Mapping* m_mappings{};
-        u8 m_num_send{};
-        u8 m_num_recv{};
-        u8 m_num_exch{};
+        uint8_t m_num_send{};
+        uint8_t m_num_recv{};
+        uint8_t m_num_exch{};
     };
 
 public:
@@ -330,7 +330,7 @@ private:
     KThread* m_thread{};
     KProcess* m_server{};
     KEvent* m_event{};
-    u64 m_wait_generation{};
+    uint64_t m_wait_generation{};
     bool m_completed{};
     uintptr_t m_address{};
     size_t m_size{};

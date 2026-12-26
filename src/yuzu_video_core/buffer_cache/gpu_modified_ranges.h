@@ -8,7 +8,7 @@
 #include <boost/container/small_vector.hpp>
 
 #include "common/alignment.h"
-#include "yuzu_common/common_types.h"
+#include <cstdint>
 #include "common/range_sets.h"
 
 namespace VideoCommon {
@@ -16,16 +16,16 @@ namespace VideoCommon {
 /// The bytes the GPU wrote that guest memory doesn't hold yet. Calls on_pages(addr, size, 1)
 /// for pages that gain their first range and on_pages(addr, size, -1) for pages that lose
 /// their last one.
-template <typename AddressType, u64 PAGE_SIZE>
+template <typename AddressType, uint64_t PAGE_SIZE>
 class GpuModifiedRanges {
 public:
-    using OnPages = std::function<void(AddressType, u64, s32)>;
+    using OnPages = std::function<void(AddressType, uint64_t, int32_t)>;
 
     void SetOnPages(OnPages on_pages_) {
         on_pages = std::move(on_pages_);
     }
 
-    void Add(AddressType addr, u64 size) {
+    void Add(AddressType addr, uint64_t size) {
         ranges.Add(addr, size);
         const AddressType pages_start = Common::AlignDown(addr, PAGE_SIZE);
         const AddressType pages_end = Common::AlignUp(addr + size, PAGE_SIZE);
@@ -35,7 +35,7 @@ public:
         pages.Add(pages_start, pages_end - pages_start);
     }
 
-    void Subtract(AddressType addr, u64 size) {
+    void Subtract(AddressType addr, uint64_t size) {
         ranges.Subtract(addr, size);
         // Only the first and the last page can still hold other ranges
         AddressType pages_start = Common::AlignDown(addr, PAGE_SIZE);
@@ -65,13 +65,13 @@ public:
     }
 
     template <typename Func>
-    void ForEachInRange(AddressType addr, u64 size, Func&& func) const {
+    void ForEachInRange(AddressType addr, uint64_t size, Func&& func) const {
         ranges.ForEachInRange(addr, size, std::forward<Func>(func));
     }
 
     /// Calls func(start, end) for each part of the range that no GPU written range covers
     template <typename Func>
-    void ForEachNotInRange(AddressType addr, u64 size, Func&& func) const {
+    void ForEachNotInRange(AddressType addr, uint64_t size, Func&& func) const {
         ForEachGap(ranges, addr, addr + size, std::forward<Func>(func));
     }
 
@@ -96,13 +96,13 @@ private:
         }
     }
 
-    [[nodiscard]] bool Intersects(AddressType addr, u64 size) const {
+    [[nodiscard]] bool Intersects(AddressType addr, uint64_t size) const {
         bool found = false;
         ranges.ForEachInRange(addr, size, [&](AddressType, AddressType) { found = true; });
         return found;
     }
 
-    void Notify(AddressType start, AddressType end, s32 delta) {
+    void Notify(AddressType start, AddressType end, int32_t delta) {
         if (on_pages) {
             on_pages(start, end - start, delta);
         }

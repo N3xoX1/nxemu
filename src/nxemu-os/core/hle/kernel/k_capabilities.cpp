@@ -12,7 +12,7 @@
 
 namespace Kernel {
 
-Result KCapabilities::InitializeForKip(std::span<const u32> kern_caps,
+Result KCapabilities::InitializeForKip(std::span<const uint32_t> kern_caps,
                                        KProcessPageTable* page_table) {
     // We're initializing an initial process.
     m_svc_access_flags.reset();
@@ -23,8 +23,8 @@ Result KCapabilities::InitializeForKip(std::span<const u32> kern_caps,
     m_program_type = 0;
 
     // Initial processes may run on all cores.
-    constexpr u64 VirtMask = Hardware::VirtualCoreMask;
-    constexpr u64 PhysMask = Hardware::ConvertVirtualCoreMaskToPhysical(VirtMask);
+    constexpr uint64_t VirtMask = Hardware::VirtualCoreMask;
+    constexpr uint64_t PhysMask = Hardware::ConvertVirtualCoreMaskToPhysical(VirtMask);
 
     m_core_mask = VirtMask;
     m_phys_core_mask = PhysMask;
@@ -43,7 +43,7 @@ Result KCapabilities::InitializeForKip(std::span<const u32> kern_caps,
     R_RETURN(this->SetCapabilities(kern_caps, page_table));
 }
 
-Result KCapabilities::InitializeForUser(std::span<const u32> user_caps,
+Result KCapabilities::InitializeForUser(std::span<const uint32_t> user_caps,
                                         KProcessPageTable* page_table) {
     // We're initializing a user process.
     m_svc_access_flags.reset();
@@ -61,23 +61,23 @@ Result KCapabilities::InitializeForUser(std::span<const u32> user_caps,
     R_RETURN(this->SetCapabilities(user_caps, page_table));
 }
 
-Result KCapabilities::SetCorePriorityCapability(const u32 cap) {
+Result KCapabilities::SetCorePriorityCapability(const uint32_t cap) {
     // We can't set core/priority if we've already set them.
     R_UNLESS(m_core_mask == 0, ResultInvalidArgument);
     R_UNLESS(m_priority_mask == 0, ResultInvalidArgument);
 
     // Validate the core/priority.
     CorePriority pack{cap};
-    const u32 min_core = pack.minimum_core_id;
-    const u32 max_core = pack.maximum_core_id;
-    const u32 max_prio = pack.lowest_thread_priority;
-    const u32 min_prio = pack.highest_thread_priority;
+    const uint32_t min_core = pack.minimum_core_id;
+    const uint32_t max_core = pack.maximum_core_id;
+    const uint32_t max_prio = pack.lowest_thread_priority;
+    const uint32_t min_prio = pack.highest_thread_priority;
 
     R_UNLESS(min_core <= max_core, ResultInvalidCombination);
     R_UNLESS(min_prio <= max_prio, ResultInvalidCombination);
     R_UNLESS(max_core < Hardware::NumVirtualCores, ResultInvalidCoreId);
 
-    ASSERT(max_prio < Common::BitSize<u64>());
+    ASSERT(max_prio < Common::BitSize<uint64_t>());
 
     // Set core mask.
     for (auto core_id = min_core; core_id <= max_core; core_id++) {
@@ -103,19 +103,19 @@ Result KCapabilities::SetCorePriorityCapability(const u32 cap) {
     R_SUCCEED();
 }
 
-Result KCapabilities::SetSyscallMaskCapability(const u32 cap, u32& set_svc) {
+Result KCapabilities::SetSyscallMaskCapability(const uint32_t cap, uint32_t& set_svc) {
     // Validate the index.
     SyscallMask pack{cap};
-    const u32 mask = pack.mask;
-    const u32 index = pack.index;
+    const uint32_t mask = pack.mask;
+    const uint32_t index = pack.index;
 
-    const u32 index_flag = (1U << index);
+    const uint32_t index_flag = (1U << index);
     R_UNLESS((set_svc & index_flag) == 0, ResultInvalidCombination);
     set_svc |= index_flag;
 
     // Set SVCs.
     for (size_t i = 0; i < decltype(SyscallMask::mask)::bits; i++) {
-        const u32 svc_id = static_cast<u32>(decltype(SyscallMask::mask)::bits * index + i);
+        const uint32_t svc_id = static_cast<uint32_t>(decltype(SyscallMask::mask)::bits * index + i);
         if (mask & (1U << i)) {
             R_UNLESS(this->SetSvcAllowed(svc_id), ResultOutOfRange);
         }
@@ -124,12 +124,12 @@ Result KCapabilities::SetSyscallMaskCapability(const u32 cap, u32& set_svc) {
     R_SUCCEED();
 }
 
-Result KCapabilities::MapRange_(const u32 cap, const u32 size_cap, KProcessPageTable* page_table) {
+Result KCapabilities::MapRange_(const uint32_t cap, const uint32_t size_cap, KProcessPageTable* page_table) {
     const auto range_pack = MapRange{cap};
     const auto size_pack = MapRangeSize{size_cap};
 
     // Get/validate address/size
-    const u64 phys_addr = range_pack.address.Value() * PageSize;
+    const uint64_t phys_addr = range_pack.address.Value() * PageSize;
 
     // Validate reserved bits are unused.
     R_UNLESS(size_pack.reserved.Value() == 0, ResultOutOfRange);
@@ -151,9 +151,9 @@ Result KCapabilities::MapRange_(const u32 cap, const u32 size_cap, KProcessPageT
     }
 }
 
-Result KCapabilities::MapIoPage_(const u32 cap, KProcessPageTable* page_table) {
+Result KCapabilities::MapIoPage_(const uint32_t cap, KProcessPageTable* page_table) {
     // Get/validate address/size
-    const u64 phys_addr = MapIoPage{cap}.address.Value() * PageSize;
+    const uint64_t phys_addr = MapIoPage{cap}.address.Value() * PageSize;
     const size_t num_pages = 1;
     const size_t size = num_pages * PageSize;
     R_UNLESS(phys_addr < phys_addr + size, ResultInvalidAddress);
@@ -164,7 +164,7 @@ Result KCapabilities::MapIoPage_(const u32 cap, KProcessPageTable* page_table) {
 }
 
 template <typename F>
-Result KCapabilities::ProcessMapRegionCapability(const u32 cap, F f) {
+Result KCapabilities::ProcessMapRegionCapability(const uint32_t cap, F f) {
     // Define the allowed memory regions.
     constexpr std::array<KMemoryRegionType, 4> MemoryRegions{
         KMemoryRegionType_None,
@@ -176,7 +176,7 @@ Result KCapabilities::ProcessMapRegionCapability(const u32 cap, F f) {
     // Extract regions/read only.
     const MapRegion pack{cap};
     const std::array<RegionType, 3> types{pack.region0, pack.region1, pack.region2};
-    const std::array<u32, 3> ro{pack.read_only0, pack.read_only1, pack.read_only2};
+    const std::array<uint32_t, 3> ro{pack.read_only0, pack.read_only1, pack.read_only2};
 
     for (size_t i = 0; i < types.size(); i++) {
         const auto type = types[i];
@@ -191,7 +191,7 @@ Result KCapabilities::ProcessMapRegionCapability(const u32 cap, F f) {
             [[fallthrough]];
         case RegionType::OnMemoryBootImage:
         case RegionType::DTB:
-            R_TRY(f(MemoryRegions[static_cast<u32>(type)], perm));
+            R_TRY(f(MemoryRegions[static_cast<uint32_t>(type)], perm));
             break;
         default:
             R_THROW(ResultNotFound);
@@ -201,7 +201,7 @@ Result KCapabilities::ProcessMapRegionCapability(const u32 cap, F f) {
     R_SUCCEED();
 }
 
-Result KCapabilities::MapRegion_(const u32 cap, KProcessPageTable* page_table) {
+Result KCapabilities::MapRegion_(const uint32_t cap, KProcessPageTable* page_table) {
     // Map each region into the process's page table.
     return ProcessMapRegionCapability(
         cap, [page_table](KMemoryRegionType region_type, KMemoryPermission perm) -> Result {
@@ -209,7 +209,7 @@ Result KCapabilities::MapRegion_(const u32 cap, KProcessPageTable* page_table) {
         });
 }
 
-Result KCapabilities::CheckMapRegion(KernelCore& kernel, const u32 cap) {
+Result KCapabilities::CheckMapRegion(KernelCore& kernel, const uint32_t cap) {
     // Check that each region has a physical backing store.
     return ProcessMapRegionCapability(
         cap, [&](KMemoryRegionType region_type, KMemoryPermission perm) -> Result {
@@ -220,10 +220,10 @@ Result KCapabilities::CheckMapRegion(KernelCore& kernel, const u32 cap) {
         });
 }
 
-Result KCapabilities::SetInterruptPairCapability(const u32 cap) {
+Result KCapabilities::SetInterruptPairCapability(const uint32_t cap) {
     // Extract interrupts.
     const InterruptPair pack{cap};
-    const std::array<u32, 2> ids{pack.interrupt_id0, pack.interrupt_id1};
+    const std::array<uint32_t, 2> ids{pack.interrupt_id0, pack.interrupt_id1};
 
     for (size_t i = 0; i < ids.size(); i++) {
         if (ids[i] != PaddingInterruptId) {
@@ -236,7 +236,7 @@ Result KCapabilities::SetInterruptPairCapability(const u32 cap) {
     R_SUCCEED();
 }
 
-Result KCapabilities::SetProgramTypeCapability(const u32 cap) {
+Result KCapabilities::SetProgramTypeCapability(const uint32_t cap) {
     // Validate.
     const ProgramType pack{cap};
     R_UNLESS(pack.reserved == 0, ResultReservedUsed);
@@ -245,7 +245,7 @@ Result KCapabilities::SetProgramTypeCapability(const u32 cap) {
     R_SUCCEED();
 }
 
-Result KCapabilities::SetKernelVersionCapability(const u32 cap) {
+Result KCapabilities::SetKernelVersionCapability(const uint32_t cap) {
     // Ensure we haven't set our version before.
     R_UNLESS(KernelVersion{m_intended_kernel_version}.major_version == 0, ResultInvalidArgument);
 
@@ -256,7 +256,7 @@ Result KCapabilities::SetKernelVersionCapability(const u32 cap) {
     R_SUCCEED();
 }
 
-Result KCapabilities::SetHandleTableCapability(const u32 cap) {
+Result KCapabilities::SetHandleTableCapability(const uint32_t cap) {
     // Validate.
     const HandleTable pack{cap};
     R_UNLESS(pack.reserved == 0, ResultReservedUsed);
@@ -265,7 +265,7 @@ Result KCapabilities::SetHandleTableCapability(const u32 cap) {
     R_SUCCEED();
 }
 
-Result KCapabilities::SetDebugFlagsCapability(const u32 cap) {
+Result KCapabilities::SetDebugFlagsCapability(const uint32_t cap) {
     // Validate.
     const DebugFlags pack{cap};
     R_UNLESS(pack.reserved == 0, ResultReservedUsed);
@@ -278,7 +278,7 @@ Result KCapabilities::SetDebugFlagsCapability(const u32 cap) {
     R_SUCCEED();
 }
 
-Result KCapabilities::SetCapability(const u32 cap, u32& set_flags, u32& set_svc,
+Result KCapabilities::SetCapability(const uint32_t cap, uint32_t& set_flags, uint32_t& set_svc,
                                     KProcessPageTable* page_table) {
     // Validate this is a capability we can act on.
     const auto type = GetCapabilityType(cap);
@@ -317,18 +317,18 @@ Result KCapabilities::SetCapability(const u32 cap, u32& set_flags, u32& set_svc,
     }
 }
 
-Result KCapabilities::SetCapabilities(std::span<const u32> caps, KProcessPageTable* page_table) {
-    u32 set_flags = 0, set_svc = 0;
+Result KCapabilities::SetCapabilities(std::span<const uint32_t> caps, KProcessPageTable* page_table) {
+    uint32_t set_flags = 0, set_svc = 0;
 
     for (size_t i = 0; i < caps.size(); i++) {
-        const u32 cap{caps[i]};
+        const uint32_t cap{caps[i]};
 
         if (GetCapabilityType(cap) == CapabilityType::MapRange) {
             // Check that the pair cap exists.
             R_UNLESS((++i) < caps.size(), ResultInvalidCombination);
 
             // Check the pair cap is a map range cap.
-            const u32 size_cap{caps[i]};
+            const uint32_t size_cap{caps[i]};
             R_UNLESS(GetCapabilityType(size_cap) == CapabilityType::MapRange,
                      ResultInvalidCombination);
 
@@ -342,7 +342,7 @@ Result KCapabilities::SetCapabilities(std::span<const u32> caps, KProcessPageTab
     R_SUCCEED();
 }
 
-Result KCapabilities::CheckCapabilities(KernelCore& kernel, std::span<const u32> caps) {
+Result KCapabilities::CheckCapabilities(KernelCore& kernel, std::span<const uint32_t> caps) {
     for (auto cap : caps) {
         // Check the capability refers to a valid region.
         if (GetCapabilityType(cap) == CapabilityType::MapRegion) {

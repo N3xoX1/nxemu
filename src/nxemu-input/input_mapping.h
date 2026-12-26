@@ -3,8 +3,8 @@
 
 #pragma once
 
-#include "yuzu_common/param_package.h"
 #include "threadsafe_queue.h"
+#include "yuzu_common/param_package.h"
 #include <nxemu-module-spec/input.h>
 
 class InputEngine;

@@ -9,7 +9,7 @@
 #include "common/alignment.h"
 #include "common/asserts.h"
 #include "common/literals.h"
-#include "yuzu_common/common_types.h"
+#include <cstdint>
 #include "yuzu_common/logging/log.h"
 #include "yuzu_video_core/metal_common/metal_device.h"
 #include "yuzu_video_core/renderer_metal/mtl_scheduler.h"
@@ -43,7 +43,7 @@ constexpr size_t STREAM_BUFFER_ALIGNMENT = 256;
 
 /// One tick of margin: Flush() can run from another thread between stamping a
 /// staging region and recording the command that reads it.
-constexpr u64 TICK_MARGIN = 1;
+constexpr uint64_t TICK_MARGIN = 1;
 
 size_t Region(size_t iterator) noexcept {
     return iterator / REGION_SIZE;
@@ -111,7 +111,7 @@ void StagingBufferPool::TickFrame() {
         const char* value = std::getenv("NXEMU_MEMORY_PROFILE");
         return value != nullptr && value[0] == '1';
     }();
-    static u64 frame = 0;
+    static uint64_t frame = 0;
     if (profile_memory && (++frame % 300) == 0) {
         const auto held_bytes = [](const StagingBuffersCache& cache) {
             size_t bytes = 0;
@@ -138,7 +138,7 @@ bool StagingBufferPool::AreRegionsActive(size_t region_begin, size_t region_end)
         return false;
     }
     return std::any_of(sync_ticks.begin() + region_begin, sync_ticks.begin() + region_end,
-                       [this](u64 tick) { return !scheduler.IsFree(tick); });
+                       [this](uint64_t tick) { return !scheduler.IsFree(tick); });
 }
 
 StagingBufferRef StagingBufferPool::GetStreamBuffer(size_t size) {
@@ -162,7 +162,7 @@ StagingBufferRef StagingBufferPool::GetStreamBuffer(size_t size) {
     // Regions handed out since the last call are consumed by the submission
     // still being recorded, or by the next one when a pass boundary flushes
     // before their commands are recorded, so they wait for that one too.
-    const u64 current_tick = scheduler.CurrentTick() + TICK_MARGIN;
+    const uint64_t current_tick = scheduler.CurrentTick() + TICK_MARGIN;
     std::fill(sync_ticks.begin() + Region(used_iterator), sync_ticks.begin() + Region(iterator),
               current_tick);
     used_iterator = iterator;
@@ -222,7 +222,7 @@ std::optional<StagingBufferRef> StagingBufferPool::TryGetReservedBuffer(size_t s
         return found;
     };
 
-    const u64 prev_tick = scheduler.GetMasterSemaphore().KnownGpuTick();
+    const uint64_t prev_tick = scheduler.GetMasterSemaphore().KnownGpuTick();
     StagingBuffers* level = nullptr;
     std::vector<StagingBuffer>::iterator it = search_levels(level);
     if (it == level->entries.end() &&
@@ -239,7 +239,7 @@ std::optional<StagingBufferRef> StagingBufferPool::TryGetReservedBuffer(size_t s
 
     // One tick of margin, as in FreeDeferred: the caller can still flush (a pass boundary
     // does) before recording the commands that use the buffer.
-    it->tick = deferred ? (std::numeric_limits<u64>::max)() : scheduler.CurrentTick() + TICK_MARGIN;
+    it->tick = deferred ? (std::numeric_limits<uint64_t>::max)() : scheduler.CurrentTick() + TICK_MARGIN;
     it->deferred = deferred;
     return it->Ref();
 }
@@ -247,7 +247,7 @@ std::optional<StagingBufferRef> StagingBufferPool::TryGetReservedBuffer(size_t s
 StagingBufferRef StagingBufferPool::CreateStagingBuffer(size_t size, MemoryUsage usage,
                                                         bool deferred) {
     const size_t alloc_size = std::max<size_t>(size, 1);
-    const u32 log2 = static_cast<u32>(std::bit_width(alloc_size - 1));
+    const uint32_t log2 = static_cast<uint32_t>(std::bit_width(alloc_size - 1));
     const size_t allocation_size = size_t{1} << log2;
 
     Owned<MTL::Buffer> buffer = memory_allocator.CreateBuffer(allocation_size, usage);
@@ -264,7 +264,7 @@ StagingBufferRef StagingBufferPool::CreateStagingBuffer(size_t size, MemoryUsage
     }
     buffer->setLabel(MTLSTR("nxemu staging buffer"));
 
-    std::span<u8> mapped_span = MemoryAllocator::Map(buffer.get());
+    std::span<uint8_t> mapped_span = MemoryAllocator::Map(buffer.get());
     if (mapped_span.empty() && usage != MemoryUsage::DeviceLocal) {
         device.RemoveResidentAllocation(buffer.get());
         device.CommitResidency();
@@ -272,7 +272,7 @@ StagingBufferRef StagingBufferPool::CreateStagingBuffer(size_t size, MemoryUsage
         throw Exception("Staging buffer is not host visible");
     }
 
-    const u64 gpu_addr = buffer->gpuAddress();
+    const uint64_t gpu_addr = buffer->gpuAddress();
     StagingBuffers& cache_level = GetCache(usage)[log2];
     cache_level.entries.push_back(StagingBuffer{
         .buffer = std::move(buffer),
@@ -281,7 +281,7 @@ StagingBufferRef StagingBufferPool::CreateStagingBuffer(size_t size, MemoryUsage
         .usage = usage,
         .log2_level = log2,
         .index = unique_ids++,
-        .tick = deferred ? (std::numeric_limits<u64>::max)() : scheduler.CurrentTick() + TICK_MARGIN,
+        .tick = deferred ? (std::numeric_limits<uint64_t>::max)() : scheduler.CurrentTick() + TICK_MARGIN,
         .deferred = deferred,
     });
 

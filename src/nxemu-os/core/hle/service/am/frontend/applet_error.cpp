@@ -18,22 +18,22 @@ namespace Service::AM::Frontend
 
 struct ErrorCode
 {
-    u32 error_category{};
-    u32 error_number{};
+    uint32_t error_category{};
+    uint32_t error_number{};
 
     // The category (2000 + module) is the low word, the number the high one.
-    static constexpr ErrorCode FromU64(u64 error_code)
+    static constexpr ErrorCode FromU64(uint64_t error_code)
     {
         return {
-            .error_category{static_cast<u32>(error_code & 0xFFFFFFFF)},
-            .error_number{static_cast<u32>(error_code >> 32)},
+            .error_category{static_cast<uint32_t>(error_code & 0xFFFFFFFF)},
+            .error_number{static_cast<uint32_t>(error_code >> 32)},
         };
     }
 
     static constexpr ErrorCode FromResult(Result result)
     {
         return {
-            .error_category{2000 + static_cast<u32>(result.GetModule())},
+            .error_category{2000 + static_cast<uint32_t>(result.GetModule())},
             .error_number{result.GetDescription()},
         };
     }
@@ -43,43 +43,43 @@ static_assert(sizeof(ErrorCode) == 0x8, "ErrorCode has incorrect size.");
 #pragma pack(push, 4)
 struct ShowError
 {
-    u8 mode;
+    uint8_t mode;
     bool jump;
     INSERT_PADDING_BYTES_NOINIT(4);
     bool use_64bit_error_code;
     INSERT_PADDING_BYTES_NOINIT(1);
-    u64 error_code_64;
-    u32 error_code_32;
+    uint64_t error_code_64;
+    uint32_t error_code_32;
 };
 static_assert(sizeof(ShowError) == 0x14, "ShowError has incorrect size.");
 #pragma pack(pop)
 
 struct ShowErrorRecord
 {
-    u8 mode;
+    uint8_t mode;
     bool jump;
     INSERT_PADDING_BYTES_NOINIT(6);
-    u64 error_code_64;
-    u64 posix_time;
+    uint64_t error_code_64;
+    uint64_t posix_time;
 };
 static_assert(sizeof(ShowErrorRecord) == 0x18, "ShowErrorRecord has incorrect size.");
 
 // A parental control error: the header, then a 32-bit result.
 struct ShowErrorPctl
 {
-    u8 mode;
+    uint8_t mode;
     bool jump;
     INSERT_PADDING_BYTES_NOINIT(6);
-    u32 result;
+    uint32_t result;
 };
 static_assert(sizeof(ShowErrorPctl) == 0xC, "ShowErrorPctl has incorrect size.");
 
 struct SystemErrorArg
 {
-    u8 mode;
+    uint8_t mode;
     bool jump;
     INSERT_PADDING_BYTES_NOINIT(6);
-    u64 error_code_64;
+    uint64_t error_code_64;
     std::array<char, 8> language_code;
     std::array<char, 0x800> main_text;
     std::array<char, 0x800> detail_text;
@@ -88,10 +88,10 @@ static_assert(sizeof(SystemErrorArg) == 0x1018, "SystemErrorArg has incorrect si
 
 struct ApplicationErrorArg
 {
-    u8 mode;
+    uint8_t mode;
     bool jump;
     INSERT_PADDING_BYTES_NOINIT(6);
-    u32 error_code;
+    uint32_t error_code;
     std::array<char, 8> language_code;
     std::array<char, 0x800> main_text;
     std::array<char, 0x800> detail_text;
@@ -105,14 +105,14 @@ union Error::ErrorArguments
     ShowErrorRecord error_record;
     SystemErrorArg system_error;
     ApplicationErrorArg application_error;
-    std::array<u8, 0x1018> raw{};
+    std::array<uint8_t, 0x1018> raw{};
 };
 
 namespace
 {
 // A short argument leaves the rest of the variable zeroed: the union starts zeroed.
 template <typename T>
-void CopyArgumentData(const std::vector<u8> & data, T & variable)
+void CopyArgumentData(const std::vector<uint8_t> & data, T & variable)
 {
     if (data.size() < sizeof(T))
     {
@@ -149,7 +149,7 @@ void Error::Initialize()
         mode = ErrorAppletMode::Invalid;
         return;
     }
-    const std::vector<u8> data = storage->GetData();
+    const std::vector<uint8_t> data = storage->GetData();
     if (data.empty())
     {
         LOG_ERROR(Service_AM, "Error applet started with an empty argument");
@@ -244,7 +244,7 @@ void Error::DisplayCompleted()
     }
     complete = true;
     // The reply: version, then a status that is 0 on success.
-    PushOutData(std::make_shared<IStorage>(system, std::vector<u8>(2)));
+    PushOutData(std::make_shared<IStorage>(system, std::vector<uint8_t>(2)));
     Exit();
 }
 

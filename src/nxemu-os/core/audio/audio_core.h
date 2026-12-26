@@ -11,7 +11,7 @@
 #include <nxemu-module-spec/audio.h>
 
 #include "core/audio/audio_manager.h"
-#include "yuzu_common/common_types.h"
+#include <cstdint>
 
 namespace Core {
 class System;
@@ -26,14 +26,14 @@ class AudioManager;
  */
 class OutputListeners {
 public:
-    u64 Add(std::function<void()> listener);
-    void Remove(u64 id);
+    uint64_t Add(std::function<void()> listener);
+    void Remove(uint64_t id);
     void Notify();
 
 private:
     std::mutex mutex;
-    u64 next_id{};
-    std::vector<std::pair<u64, std::function<void()>>> listeners;
+    uint64_t next_id{};
+    std::vector<std::pair<uint64_t, std::function<void()>>> listeners;
 };
 
 /**

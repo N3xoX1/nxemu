@@ -5,13 +5,13 @@
 #include <bit>
 
 #include "common/bit_field.h"
-#include "yuzu_common/common_types.h"
+#include <cstdint>
 #include "yuzu_shader_recompiler/frontend/ir/modifiers.h"
 #include "yuzu_shader_recompiler/frontend/maxwell/translate/impl/impl.h"
 
 namespace Shader::Maxwell {
 namespace {
-enum class Type : u64 {
+enum class Type : uint64_t {
     _1D,
     BUFFER_1D,
     ARRAY_1D,
@@ -44,7 +44,7 @@ constexpr std::array MASK{
     R | G | B | A, //
 };
 
-enum class Size : u64 {
+enum class Size : uint64_t {
     U8,
     S8,
     U16,
@@ -54,21 +54,21 @@ enum class Size : u64 {
     B128,
 };
 
-enum class Clamp : u64 {
+enum class Clamp : uint64_t {
     IGN,
     Default,
     TRAP,
 };
 
 // https://docs.nvidia.com/cuda/parallel-thread-execution/index.html#cache-operators
-enum class LoadCache : u64 {
+enum class LoadCache : uint64_t {
     CA, // Cache at all levels, likely to be accessed again
     CG, // Cache at global level (L2 and below, not L1)
     CI, // ???
     CV, // Don't cache and fetch again (volatile)
 };
 
-enum class StoreCache : u64 {
+enum class StoreCache : uint64_t {
     WB, // Cache write-back all coherent levels
     CG, // Cache at global level (L2 and below, not L1)
     CS, // Cache streaming, likely to be accessed once
@@ -149,7 +149,7 @@ IR::Value MakeCoords(TranslatorVisitor& v, IR::Reg reg, Type type) {
     throw NotImplementedException("Invalid type {}", type);
 }
 
-unsigned SwizzleMask(u64 swizzle) {
+unsigned SwizzleMask(uint64_t swizzle) {
     if (swizzle == 0 || swizzle >= MASK.size()) {
         throw NotImplementedException("Invalid swizzle {}", swizzle);
     }
@@ -168,20 +168,20 @@ IR::Value MakeColor(IR::IREmitter& ir, IR::Reg reg, int num_regs) {
 }
 } // Anonymous namespace
 
-void TranslatorVisitor::SULD(u64 insn) {
+void TranslatorVisitor::SULD(uint64_t insn) {
     union {
-        u64 raw;
-        BitField<51, 1, u64> is_bound;
-        BitField<52, 1, u64> d;
-        BitField<23, 1, u64> ba;
+        uint64_t raw;
+        BitField<51, 1, uint64_t> is_bound;
+        BitField<52, 1, uint64_t> d;
+        BitField<23, 1, uint64_t> ba;
         BitField<33, 3, Type> type;
         BitField<24, 2, LoadCache> cache;
         BitField<20, 3, Size> size;   // .D
-        BitField<20, 4, u64> swizzle; // .P
+        BitField<20, 4, uint64_t> swizzle; // .P
         BitField<49, 2, Clamp> clamp;
         BitField<0, 8, IR::Reg> dest_reg;
         BitField<8, 8, IR::Reg> coord_reg;
-        BitField<36, 13, u64> bound_offset;    // is_bound
+        BitField<36, 13, uint64_t> bound_offset;    // is_bound
         BitField<39, 8, IR::Reg> bindless_reg; // !is_bound
     } const suld{insn};
 
@@ -199,7 +199,7 @@ void TranslatorVisitor::SULD(u64 insn) {
     const ImageFormat format{is_typed ? Format(suld.size) : ImageFormat::Typeless};
     const TextureType type{GetType(suld.type)};
     const IR::Value coords{MakeCoords(*this, suld.coord_reg, suld.type)};
-    const IR::U32 handle{suld.is_bound != 0 ? ir.Imm32(static_cast<u32>(suld.bound_offset * 4))
+    const IR::U32 handle{suld.is_bound != 0 ? ir.Imm32(static_cast<uint32_t>(suld.bound_offset * 4))
                                             : X(suld.bindless_reg)};
     IR::TextureInstInfo info{};
     info.type.Assign(type);
@@ -228,20 +228,20 @@ void TranslatorVisitor::SULD(u64 insn) {
     }
 }
 
-void TranslatorVisitor::SUST(u64 insn) {
+void TranslatorVisitor::SUST(uint64_t insn) {
     union {
-        u64 raw;
-        BitField<51, 1, u64> is_bound;
-        BitField<52, 1, u64> d;
-        BitField<23, 1, u64> ba;
+        uint64_t raw;
+        BitField<51, 1, uint64_t> is_bound;
+        BitField<52, 1, uint64_t> d;
+        BitField<23, 1, uint64_t> ba;
         BitField<33, 3, Type> type;
         BitField<24, 2, StoreCache> cache;
         BitField<20, 3, Size> size;   // .D
-        BitField<20, 4, u64> swizzle; // .P
+        BitField<20, 4, uint64_t> swizzle; // .P
         BitField<49, 2, Clamp> clamp;
         BitField<0, 8, IR::Reg> data_reg;
         BitField<8, 8, IR::Reg> coord_reg;
-        BitField<36, 13, u64> bound_offset;    // is_bound
+        BitField<36, 13, uint64_t> bound_offset;    // is_bound
         BitField<39, 8, IR::Reg> bindless_reg; // !is_bound
     } const sust{insn};
 
@@ -258,7 +258,7 @@ void TranslatorVisitor::SUST(u64 insn) {
     const ImageFormat format{is_typed ? Format(sust.size) : ImageFormat::Typeless};
     const TextureType type{GetType(sust.type)};
     const IR::Value coords{MakeCoords(*this, sust.coord_reg, sust.type)};
-    const IR::U32 handle{sust.is_bound != 0 ? ir.Imm32(static_cast<u32>(sust.bound_offset * 4))
+    const IR::U32 handle{sust.is_bound != 0 ? ir.Imm32(static_cast<uint32_t>(sust.bound_offset * 4))
                                             : X(sust.bindless_reg)};
     IR::TextureInstInfo info{};
     info.type.Assign(type);

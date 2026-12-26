@@ -50,7 +50,7 @@ Result IServiceCreator::CreateDeliveryCacheStorageService(ClientProcessId proces
 }
 
 Result IServiceCreator::CreateDeliveryCacheStorageServiceWithApplicationId(
-    u64 application_id, OutInterface<IDeliveryCacheStorageService> out_interface) {
+    uint64_t application_id, OutInterface<IDeliveryCacheStorageService> out_interface) {
     LOG_DEBUG(Service_BCAT, "called, application_id={:016X}", application_id);
     IVirtualDirectoryPtr root(
         system.GetSystemloader().FileSystemController().OpenBCATDirectory(application_id));

@@ -5,7 +5,7 @@
 #include "yuzu_common/assert_format.h"
 #include "yuzu_common/logging/log.h"
 #include "common/scope_exit.h"
-#include "yuzu_common/common_types.h"
+#include <cstdint>
 #include "core/core.h"
 #include "core/hle/ipc.h"
 #include "core/hle/kernel/kernel.h"
@@ -23,7 +23,7 @@ namespace Service {
  */
 [[maybe_unused]] static std::string MakeFunctionString(std::string_view name,
                                                        std::string_view port_name,
-                                                       const u32* cmd_buff) {
+                                                       const uint32_t* cmd_buff) {
     // Number of params == bits 0-5 + bits 6-11
     int num_params = (cmd_buff[0] & 0x3F) + ((cmd_buff[0] >> 6) & 0x3F);
 
@@ -35,7 +35,7 @@ namespace Service {
 }
 
 ServiceFrameworkBase::ServiceFrameworkBase(Core::System& system_, const char* service_name_,
-                                           u32 max_sessions_, InvokerFn* handler_invoker_)
+                                           uint32_t max_sessions_, InvokerFn* handler_invoker_)
     : SessionRequestHandler(system_.Kernel(), service_name_), system{system_},
       service_name{service_name_}, max_sessions{max_sessions_}, handler_invoker{handler_invoker_} {}
 
@@ -93,7 +93,7 @@ void ServiceFrameworkBase::InvokeRequest(HLERequestContext& ctx)
 
 void ServiceFrameworkBase::InvokeRequestTipc(HLERequestContext& ctx)
 {
-    boost::container::flat_map<u32, FunctionInfoBase>::iterator itr;
+    boost::container::flat_map<uint32_t, FunctionInfoBase>::iterator itr;
 
     itr = handlers_tipc.find(ctx.GetCommand());
 

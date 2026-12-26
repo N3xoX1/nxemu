@@ -15,7 +15,7 @@
 #include "common/asserts.h"
 #include "yuzu_common/logging/log.h"
 #include "common/scope_exit.h"
-#include "yuzu_common/common_types.h"
+#include <cstdint>
 #include "core/core.h"
 #include "core/device_memory.h"
 #include "core/hle/kernel/initial_process.h"
@@ -29,7 +29,7 @@ namespace Kernel {
 
 namespace {
 
-constexpr KMemoryManager::Pool GetPoolFromMemoryRegionType(u32 type) {
+constexpr KMemoryManager::Pool GetPoolFromMemoryRegionType(uint32_t type) {
     if ((type | KMemoryRegionType_DramApplicationPool) == type) {
         return KMemoryManager::Pool::Application;
     } else if ((type | KMemoryRegionType_DramAppletPool) == type) {
@@ -77,10 +77,10 @@ void KMemoryManager::ReleaseFreeBacking() {
         return;
     }
     // One pass a second, from whichever thread allocates or frees pages.
-    const s64 now_ms = std::chrono::duration_cast<std::chrono::milliseconds>(
+    const int64_t now_ms = std::chrono::duration_cast<std::chrono::milliseconds>(
                            std::chrono::steady_clock::now().time_since_epoch())
                            .count();
-    s64 due = m_next_release_pass_ms.load(std::memory_order_relaxed);
+    int64_t due = m_next_release_pass_ms.load(std::memory_order_relaxed);
     if (now_ms < due || !m_next_release_pass_ms.compare_exchange_strong(
                             due, now_ms + 1000, std::memory_order_relaxed)) {
         return;
@@ -153,7 +153,7 @@ void KMemoryManager::ReleaseFreeBacking() {
                 break;
             }
             ++scanned;
-            u8& seen_free = heap.GranuleReleaseState(granule);
+            uint8_t& seen_free = heap.GranuleReleaseState(granule);
             const size_t offset = heap_offset + (granule << KPageHeap::GranuleShift);
             if (!heap.IsGranuleFree(granule) || !buffer.IsBackingDirty(offset) ||
                 buffer.IsBackingPinned(offset)) {
@@ -199,7 +199,7 @@ void KMemoryManager::ReleaseFreeBacking() {
         m_release_granule_cursor = 0;
         m_release_sweep_saw_remaining = false;
     }
-    const u64 total =
+    const uint64_t total =
         m_released_granules_total.fetch_add(releases, std::memory_order_relaxed) + releases;
     if (now_ms >= m_next_release_log_ms.load(std::memory_order_relaxed)) {
         m_next_release_log_ms.store(now_ms + 30000, std::memory_order_relaxed);
@@ -286,7 +286,7 @@ void KMemoryManager::Initialize(KVirtualAddress management_region, size_t manage
         ASSERT(management_region <= management_region_end);
 
         // Insert the manager into the pool list.
-        const auto region_pool_index = static_cast<u32>(region_pool);
+        const uint32_t region_pool_index = static_cast<uint32_t>(region_pool);
         if (m_pool_managers_tail[region_pool_index] == nullptr) {
             m_pool_managers_head[region_pool_index] = manager;
         } else {
@@ -348,8 +348,8 @@ void KMemoryManager::Initialize(KVirtualAddress management_region, size_t manage
     }
 }
 
-Result KMemoryManager::InitializeOptimizedMemory(u64 process_id, Pool pool) {
-    const u32 pool_index = static_cast<u32>(pool);
+Result KMemoryManager::InitializeOptimizedMemory(uint64_t process_id, Pool pool) {
+    const uint32_t pool_index = static_cast<uint32_t>(pool);
 
     // Lock the pool.
     KScopedLightLock lk(m_pool_locks[pool_index]);
@@ -374,8 +374,8 @@ Result KMemoryManager::InitializeOptimizedMemory(u64 process_id, Pool pool) {
     R_SUCCEED();
 }
 
-void KMemoryManager::FinalizeOptimizedMemory(u64 process_id, Pool pool) {
-    const u32 pool_index = static_cast<u32>(pool);
+void KMemoryManager::FinalizeOptimizedMemory(uint64_t process_id, Pool pool) {
+    const uint32_t pool_index = static_cast<uint32_t>(pool);
 
     // Lock the pool.
     KScopedLightLock lk(m_pool_locks[pool_index]);
@@ -398,7 +398,7 @@ size_t KMemoryManager::GuestPagesPerHostPage() {
 }
 
 KPhysicalAddress KMemoryManager::AllocateAndOpenContinuous(size_t num_pages, size_t align_pages,
-                                                           u32 option) {
+                                                           uint32_t option) {
     // Early return if we're allocating no pages.
     if (num_pages == 0) {
         return 0;
@@ -411,7 +411,7 @@ KPhysicalAddress KMemoryManager::AllocateAndOpenContinuous(size_t num_pages, siz
         KScopedLightLock lk(m_pool_locks[static_cast<std::size_t>(pool)]);
 
         // Choose a heap based on our page size request.
-        const s32 heap_index = KPageHeap::GetAlignedBlockIndex(num_pages, align_pages);
+        const int32_t heap_index = KPageHeap::GetAlignedBlockIndex(num_pages, align_pages);
         if (heap_index < 0) {
             return 0;
         }
@@ -456,7 +456,7 @@ KPhysicalAddress KMemoryManager::AllocateAndOpenContinuous(size_t num_pages, siz
 Result KMemoryManager::AllocatePageGroupImpl(KPageGroup* out, size_t num_pages, Pool pool,
                                              Direction dir, bool unoptimized, bool random) {
     // Choose a heap based on our page size request.
-    const s32 heap_index = KPageHeap::GetBlockIndex(num_pages);
+    const int32_t heap_index = KPageHeap::GetBlockIndex(num_pages);
     R_UNLESS(0 <= heap_index, ResultOutOfMemory);
 
     // Ensure that we don't leave anything un-freed.
@@ -477,7 +477,7 @@ Result KMemoryManager::AllocatePageGroupImpl(KPageGroup* out, size_t num_pages, 
     };
 
     // Keep allocating until we've allocated all our pages.
-    for (s32 index = heap_index; index >= 0 && num_pages > 0; index--) {
+    for (int32_t index = heap_index; index >= 0 && num_pages > 0; index--) {
         const size_t pages_per_alloc = KPageHeap::GetBlockNumPages(index);
         for (Impl* cur_manager = this->GetFirstManager(pool, dir); cur_manager != nullptr;
              cur_manager = this->GetNextManager(cur_manager, dir)) {
@@ -522,7 +522,7 @@ Result KMemoryManager::AllocatePageGroupImpl(KPageGroup* out, size_t num_pages, 
     R_SUCCEED();
 }
 
-Result KMemoryManager::AllocateAndOpen(KPageGroup* out, size_t num_pages, u32 option) {
+Result KMemoryManager::AllocateAndOpen(KPageGroup* out, size_t num_pages, uint32_t option) {
     ASSERT(out != nullptr);
     ASSERT(out->GetNumPages() == 0);
 
@@ -562,8 +562,8 @@ Result KMemoryManager::AllocateAndOpen(KPageGroup* out, size_t num_pages, u32 op
     R_SUCCEED();
 }
 
-Result KMemoryManager::AllocateForProcess(KPageGroup* out, size_t num_pages, u32 option,
-                                          u64 process_id, u8 fill_pattern) {
+Result KMemoryManager::AllocateForProcess(KPageGroup* out, size_t num_pages, uint32_t option,
+                                          uint64_t process_id, uint8_t fill_pattern) {
     ASSERT(out != nullptr);
     ASSERT(out->GetNumPages() == 0);
 
@@ -662,7 +662,7 @@ size_t KMemoryManager::Impl::Initialize(KPhysicalAddress address, size_t size,
                                         KVirtualAddress management, KVirtualAddress management_end,
                                         Pool p) {
     // Calculate management sizes.
-    const size_t ref_count_size = (size / PageSize) * sizeof(u16);
+    const size_t ref_count_size = (size / PageSize) * sizeof(uint16_t);
     const size_t optimize_map_size = CalculateOptimizedProcessOverheadSize(size);
     const size_t manager_size = Common::AlignUp(optimize_map_size + ref_count_size, PageSize);
     const size_t page_heap_size = KPageHeap::CalculateManagementOverheadSize(size);
@@ -691,7 +691,7 @@ void KMemoryManager::Impl::InitializeOptimizedMemory(KernelCore& kernel) {
     kernel.System().DeviceMemory().buffer.CommitBackingRegion(
         optimize_pa.GetValue() - Core::DramMemoryMap::Base, optimize_size);
 #endif
-    auto* optimize_map = kernel.System().DeviceMemory().GetPointer<u64>(optimize_pa);
+    uint64_t* optimize_map = kernel.System().DeviceMemory().GetPointer<uint64_t>(optimize_pa);
 
     std::memset(optimize_map, 0, optimize_size);
 }
@@ -699,7 +699,7 @@ void KMemoryManager::Impl::InitializeOptimizedMemory(KernelCore& kernel) {
 void KMemoryManager::Impl::TrackUnoptimizedAllocation(KernelCore& kernel, KPhysicalAddress block,
                                                       size_t num_pages) {
     auto optimize_pa = KPageTable::GetHeapPhysicalAddress(kernel, m_management_region);
-    auto* optimize_map = kernel.System().DeviceMemory().GetPointer<u64>(optimize_pa);
+    uint64_t* optimize_map = kernel.System().DeviceMemory().GetPointer<uint64_t>(optimize_pa);
 
     // Get the range we're tracking.
     size_t offset = this->GetPageOffset(block);
@@ -708,8 +708,8 @@ void KMemoryManager::Impl::TrackUnoptimizedAllocation(KernelCore& kernel, KPhysi
     // Track.
     while (offset <= last) {
         // Mark the page as not being optimized-allocated.
-        optimize_map[offset / Common::BitSize<u64>()] &=
-            ~(u64(1) << (offset % Common::BitSize<u64>()));
+        optimize_map[offset / Common::BitSize<uint64_t>()] &=
+            ~(uint64_t(1) << (offset % Common::BitSize<uint64_t>()));
 
         offset++;
     }
@@ -718,7 +718,7 @@ void KMemoryManager::Impl::TrackUnoptimizedAllocation(KernelCore& kernel, KPhysi
 void KMemoryManager::Impl::TrackOptimizedAllocation(KernelCore& kernel, KPhysicalAddress block,
                                                     size_t num_pages) {
     auto optimize_pa = KPageTable::GetHeapPhysicalAddress(kernel, m_management_region);
-    auto* optimize_map = kernel.System().DeviceMemory().GetPointer<u64>(optimize_pa);
+    uint64_t* optimize_map = kernel.System().DeviceMemory().GetPointer<uint64_t>(optimize_pa);
 
     // Get the range we're tracking.
     size_t offset = this->GetPageOffset(block);
@@ -727,18 +727,18 @@ void KMemoryManager::Impl::TrackOptimizedAllocation(KernelCore& kernel, KPhysica
     // Track.
     while (offset <= last) {
         // Mark the page as being optimized-allocated.
-        optimize_map[offset / Common::BitSize<u64>()] |=
-            (u64(1) << (offset % Common::BitSize<u64>()));
+        optimize_map[offset / Common::BitSize<uint64_t>()] |=
+            (uint64_t(1) << (offset % Common::BitSize<uint64_t>()));
 
         offset++;
     }
 }
 
 bool KMemoryManager::Impl::ProcessOptimizedAllocation(KernelCore& kernel, KPhysicalAddress block,
-                                                      size_t num_pages, u8 fill_pattern) {
+                                                      size_t num_pages, uint8_t fill_pattern) {
     auto& device_memory = kernel.System().DeviceMemory();
     auto optimize_pa = KPageTable::GetHeapPhysicalAddress(kernel, m_management_region);
-    auto* optimize_map = device_memory.GetPointer<u64>(optimize_pa);
+    uint64_t* optimize_map = device_memory.GetPointer<uint64_t>(optimize_pa);
 
     // We want to return whether any pages were newly allocated.
     bool any_new = false;
@@ -750,13 +750,13 @@ bool KMemoryManager::Impl::ProcessOptimizedAllocation(KernelCore& kernel, KPhysi
     // Process.
     while (offset <= last) {
         // Check if the page has been optimized-allocated before.
-        if ((optimize_map[offset / Common::BitSize<u64>()] &
-             (u64(1) << (offset % Common::BitSize<u64>()))) == 0) {
+        if ((optimize_map[offset / Common::BitSize<uint64_t>()] &
+             (uint64_t(1) << (offset % Common::BitSize<uint64_t>()))) == 0) {
             // If not, it's new.
             any_new = true;
 
             // Fill the page.
-            auto* ptr = device_memory.GetPointer<u8>(m_heap.GetAddress());
+            uint8_t* ptr = device_memory.GetPointer<uint8_t>(m_heap.GetAddress());
             std::memset(ptr + offset * PageSize, fill_pattern, PageSize);
         }
 
@@ -768,11 +768,11 @@ bool KMemoryManager::Impl::ProcessOptimizedAllocation(KernelCore& kernel, KPhysi
 }
 
 size_t KMemoryManager::Impl::CalculateManagementOverheadSize(size_t region_size) {
-    const size_t ref_count_size = (region_size / PageSize) * sizeof(u16);
+    const size_t ref_count_size = (region_size / PageSize) * sizeof(uint16_t);
     const size_t optimize_map_size =
-        (Common::AlignUp((region_size / PageSize), Common::BitSize<u64>()) /
-         Common::BitSize<u64>()) *
-        sizeof(u64);
+        (Common::AlignUp((region_size / PageSize), Common::BitSize<uint64_t>()) /
+         Common::BitSize<uint64_t>()) *
+        sizeof(uint64_t);
     const size_t manager_meta_size = Common::AlignUp(optimize_map_size + ref_count_size, PageSize);
     const size_t page_heap_size = KPageHeap::CalculateManagementOverheadSize(region_size);
     return manager_meta_size + page_heap_size;

@@ -36,39 +36,39 @@ Result IContentManagementInterface::CheckSdCardMountStatus() {
     R_SUCCEED();
 }
 
-Result IContentManagementInterface::GetTotalSpaceSize(Out<s64> out_total_space_size,
-                                                      u64 storage_id) {
+Result IContentManagementInterface::GetTotalSpaceSize(Out<int64_t> out_total_space_size,
+                                                      uint64_t storage_id) {
     LOG_DEBUG(Service_NS, "called, storage_id={}", storage_id);
 
-    if (storage_id > static_cast<u64>(StorageId::SdCard)) {
+    if (storage_id > static_cast<uint64_t>(StorageId::SdCard)) {
         *out_total_space_size = 0;
         R_SUCCEED();
     }
 
-    *out_total_space_size = static_cast<s64>(system.GetSystemloader()
+    *out_total_space_size = static_cast<int64_t>(system.GetSystemloader()
                                                  .FileSystemController()
                                                  .GetTotalSpaceSize(static_cast<StorageId>(storage_id)));
     R_SUCCEED();
 }
 
-Result IContentManagementInterface::GetFreeSpaceSize(Out<s64> out_free_space_size,
-                                                     u64 storage_id) {
+Result IContentManagementInterface::GetFreeSpaceSize(Out<int64_t> out_free_space_size,
+                                                     uint64_t storage_id) {
     LOG_DEBUG(Service_NS, "called, storage_id={}", storage_id);
 
-    if (storage_id > static_cast<u64>(StorageId::SdCard)) {
+    if (storage_id > static_cast<uint64_t>(StorageId::SdCard)) {
         *out_free_space_size = 0;
         R_SUCCEED();
     }
 
-    *out_free_space_size = static_cast<s64>(system.GetSystemloader()
+    *out_free_space_size = static_cast<int64_t>(system.GetSystemloader()
                                                 .FileSystemController()
                                                 .GetFreeSpaceSize(static_cast<StorageId>(storage_id)));
     R_SUCCEED();
 }
 
 // Called by the firmware 23 error applet for each storage. Eden returns zeros too.
-Result IContentManagementInterface::Unknown71(Out<u64> out_value_a, Out<u64> out_value_b,
-                                              u8 flag) {
+Result IContentManagementInterface::Unknown71(Out<uint64_t> out_value_a, Out<uint64_t> out_value_b,
+                                              uint8_t flag) {
     LOG_DEBUG(Service_NS, "(STUBBED) called, flag={:02X}", flag);
     *out_value_a = 0;
     *out_value_b = 0;

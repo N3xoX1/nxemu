@@ -2,18 +2,18 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 
 #include "common/bit_field.h"
-#include "yuzu_common/common_types.h"
+#include <cstdint>
 #include "yuzu_shader_recompiler/frontend/maxwell/translate/impl/impl.h"
 
 namespace Shader::Maxwell {
 namespace {
-void LEA_hi(TranslatorVisitor& v, u64 insn, const IR::U32& base, IR::U32 offset_hi, u64 scale,
+void LEA_hi(TranslatorVisitor& v, uint64_t insn, const IR::U32& base, IR::U32 offset_hi, uint64_t scale,
             bool neg, bool x) {
     union {
-        u64 insn;
+        uint64_t insn;
         BitField<0, 8, IR::Reg> dest_reg;
         BitField<8, 8, IR::Reg> offset_lo_reg;
-        BitField<47, 1, u64> cc;
+        BitField<47, 1, uint64_t> cc;
         BitField<48, 3, IR::Pred> pred;
     } const lea{insn};
 
@@ -31,7 +31,7 @@ void LEA_hi(TranslatorVisitor& v, u64 insn, const IR::U32& base, IR::U32 offset_
     const IR::U64 packed_offset{v.ir.PackUint2x32(v.ir.CompositeConstruct(offset_lo, offset_hi))};
     const IR::U64 offset{neg ? IR::U64{v.ir.INeg(packed_offset)} : packed_offset};
 
-    const s32 hi_scale{32 - static_cast<s32>(scale)};
+    const int32_t hi_scale{32 - static_cast<int32_t>(scale)};
     const IR::U64 scaled_offset{v.ir.ShiftRightLogical(offset, v.ir.Imm32(hi_scale))};
     const IR::U32 scaled_offset_w0{v.ir.CompositeExtract(v.ir.UnpackUint2x32(scaled_offset), 0)};
 
@@ -39,15 +39,15 @@ void LEA_hi(TranslatorVisitor& v, u64 insn, const IR::U32& base, IR::U32 offset_
     v.X(lea.dest_reg, result);
 }
 
-void LEA_lo(TranslatorVisitor& v, u64 insn, const IR::U32& base) {
+void LEA_lo(TranslatorVisitor& v, uint64_t insn, const IR::U32& base) {
     union {
-        u64 insn;
+        uint64_t insn;
         BitField<0, 8, IR::Reg> dest_reg;
         BitField<8, 8, IR::Reg> offset_lo_reg;
-        BitField<39, 5, u64> scale;
-        BitField<45, 1, u64> neg;
-        BitField<46, 1, u64> x;
-        BitField<47, 1, u64> cc;
+        BitField<39, 5, uint64_t> scale;
+        BitField<45, 1, uint64_t> neg;
+        BitField<46, 1, uint64_t> x;
+        BitField<47, 1, uint64_t> cc;
         BitField<48, 3, IR::Pred> pred;
     } const lea{insn};
     if (lea.x != 0) {
@@ -61,7 +61,7 @@ void LEA_lo(TranslatorVisitor& v, u64 insn, const IR::U32& base) {
     }
 
     const IR::U32 offset_lo{v.X(lea.offset_lo_reg)};
-    const s32 scale{static_cast<s32>(lea.scale)};
+    const int32_t scale{static_cast<int32_t>(lea.scale)};
     const IR::U32 offset{lea.neg != 0 ? IR::U32{v.ir.INeg(offset_lo)} : offset_lo};
     const IR::U32 scaled_offset{v.ir.ShiftLeftLogical(offset, v.ir.Imm32(scale))};
 
@@ -70,37 +70,37 @@ void LEA_lo(TranslatorVisitor& v, u64 insn, const IR::U32& base) {
 }
 } // Anonymous namespace
 
-void TranslatorVisitor::LEA_hi_reg(u64 insn) {
+void TranslatorVisitor::LEA_hi_reg(uint64_t insn) {
     union {
-        u64 insn;
-        BitField<28, 5, u64> scale;
-        BitField<37, 1, u64> neg;
-        BitField<38, 1, u64> x;
+        uint64_t insn;
+        BitField<28, 5, uint64_t> scale;
+        BitField<37, 1, uint64_t> neg;
+        BitField<38, 1, uint64_t> x;
     } const lea{insn};
 
     LEA_hi(*this, insn, GetReg20(insn), GetReg39(insn), lea.scale, lea.neg != 0, lea.x != 0);
 }
 
-void TranslatorVisitor::LEA_hi_cbuf(u64 insn) {
+void TranslatorVisitor::LEA_hi_cbuf(uint64_t insn) {
     union {
-        u64 insn;
-        BitField<51, 5, u64> scale;
-        BitField<56, 1, u64> neg;
-        BitField<57, 1, u64> x;
+        uint64_t insn;
+        BitField<51, 5, uint64_t> scale;
+        BitField<56, 1, uint64_t> neg;
+        BitField<57, 1, uint64_t> x;
     } const lea{insn};
 
     LEA_hi(*this, insn, GetCbuf(insn), GetReg39(insn), lea.scale, lea.neg != 0, lea.x != 0);
 }
 
-void TranslatorVisitor::LEA_lo_reg(u64 insn) {
+void TranslatorVisitor::LEA_lo_reg(uint64_t insn) {
     LEA_lo(*this, insn, GetReg20(insn));
 }
 
-void TranslatorVisitor::LEA_lo_cbuf(u64 insn) {
+void TranslatorVisitor::LEA_lo_cbuf(uint64_t insn) {
     LEA_lo(*this, insn, GetCbuf(insn));
 }
 
-void TranslatorVisitor::LEA_lo_imm(u64 insn) {
+void TranslatorVisitor::LEA_lo_imm(uint64_t insn) {
     LEA_lo(*this, insn, GetImm20(insn));
 }
 

@@ -18,16 +18,16 @@ public:
 private:
     Result GetCallerAppletCaptureImageEx(Out<bool> out_was_written,
                                          OutBuffer<BufferAttr_HipcMapAlias> out_image_data);
-    Result TakeScreenShotOfOwnLayer(bool unknown0, s32 fbshare_layer_index);
-    Result ClearCaptureBuffer(bool unknown0, s32 fbshare_layer_index, u32 color);
+    Result TakeScreenShotOfOwnLayer(bool unknown0, int32_t fbshare_layer_index);
+    Result ClearCaptureBuffer(bool unknown0, int32_t fbshare_layer_index, uint32_t color);
     Result AcquireLastForegroundCaptureSharedBuffer(Out<bool> out_was_written,
-                                                    Out<s32> out_fbshare_layer_index);
+                                                    Out<int32_t> out_fbshare_layer_index);
     Result ReleaseLastForegroundCaptureSharedBuffer();
     Result AcquireCallerAppletCaptureSharedBuffer(Out<bool> out_was_written,
-                                                  Out<s32> out_fbshare_layer_index);
+                                                  Out<int32_t> out_fbshare_layer_index);
     Result ReleaseCallerAppletCaptureSharedBuffer();
     Result AcquireLastApplicationCaptureSharedBuffer(Out<bool> out_was_written,
-                                                     Out<s32> out_fbshare_layer_index);
+                                                     Out<int32_t> out_fbshare_layer_index);
     Result ReleaseLastApplicationCaptureSharedBuffer();
 
     const std::shared_ptr<Applet> applet;

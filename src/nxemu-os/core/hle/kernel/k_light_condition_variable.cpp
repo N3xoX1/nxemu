@@ -37,7 +37,7 @@ private:
 
 } // namespace
 
-void KLightConditionVariable::Wait(KLightLock* lock, s64 timeout, bool allow_terminating_thread) {
+void KLightConditionVariable::Wait(KLightLock* lock, int64_t timeout, bool allow_terminating_thread) {
     // Create thread queue.
     KThread* owner = GetCurrentThreadPointer(m_kernel);
     KHardwareTimer* timer{};

@@ -30,7 +30,7 @@ void NpadAbstractButtonHandler::SetPropertiesHandler(NpadAbstractPropertiesHandl
 }
 
 Result NpadAbstractButtonHandler::IncrementRefCounter() {
-    if (ref_counter == std::numeric_limits<s32>::max() - 1) {
+    if (ref_counter == std::numeric_limits<int32_t>::max() - 1) {
         return ResultNpadHandlerOverflow;
     }
     ref_counter++;
@@ -45,7 +45,7 @@ Result NpadAbstractButtonHandler::DecrementRefCounter() {
     return ResultSuccess;
 }
 
-Result NpadAbstractButtonHandler::UpdateAllButtonWithHomeProtection(u64 aruid) {
+Result NpadAbstractButtonHandler::UpdateAllButtonWithHomeProtection(uint64_t aruid) {
     const NpadIdType npad_id = properties_handler->GetNpadId();
     auto* data = applet_resource_holder->applet_resource->GetAruidData(aruid);
 
@@ -88,7 +88,7 @@ void NpadAbstractButtonHandler::UpdateCoreBatteryState() {
     }
 }
 
-void NpadAbstractButtonHandler::UpdateButtonState(u64 aruid) {
+void NpadAbstractButtonHandler::UpdateButtonState(uint64_t aruid) {
     NpadIdType npad_id = properties_handler->GetNpadId();
     auto* data = applet_resource_holder->applet_resource->GetAruidData(aruid);
     if (data == nullptr) {
@@ -98,7 +98,7 @@ void NpadAbstractButtonHandler::UpdateButtonState(u64 aruid) {
     UpdateButtonLifo(npad_entry, aruid);
 }
 
-Result NpadAbstractButtonHandler::SetHomeProtection(bool is_enabled, u64 aruid) {
+Result NpadAbstractButtonHandler::SetHomeProtection(bool is_enabled, uint64_t aruid) {
     const NpadIdType npad_id = properties_handler->GetNpadId();
     auto result = applet_resource_holder->shared_npad_resource->SetHomeProtectionEnabled(
         aruid, npad_id, is_enabled);
@@ -141,7 +141,7 @@ void NpadAbstractButtonHandler::EnableCenterClamp() {
     }
 }
 
-void NpadAbstractButtonHandler::UpdateButtonLifo(NpadSharedMemoryEntry& shared_memory, u64 aruid) {
+void NpadAbstractButtonHandler::UpdateButtonLifo(NpadSharedMemoryEntry& shared_memory, uint64_t aruid) {
     auto* npad_resource = applet_resource_holder->shared_npad_resource;
     Core::HID::NpadStyleTag style_tag = {properties_handler->GetStyleSet(aruid)};
     style_tag.system_ext.Assign(npad_resource->GetActiveData()->GetNpadSystemExtState());
@@ -156,43 +156,43 @@ void NpadAbstractButtonHandler::UpdateButtonLifo(NpadSharedMemoryEntry& shared_m
 }
 
 void NpadAbstractButtonHandler::UpdateNpadFullkeyLifo(Core::HID::NpadStyleTag style_tag,
-                                                      int style_index, u64 aruid,
+                                                      int style_index, uint64_t aruid,
                                                       NpadSharedMemoryEntry& shared_memory) {
     // TODO
 }
 
 void NpadAbstractButtonHandler::UpdateHandheldLifo(Core::HID::NpadStyleTag style_tag,
-                                                   int style_index, u64 aruid,
+                                                   int style_index, uint64_t aruid,
                                                    NpadSharedMemoryEntry& shared_memory) {
     // TODO
 }
 
 void NpadAbstractButtonHandler::UpdateJoyconDualLifo(Core::HID::NpadStyleTag style_tag,
-                                                     int style_index, u64 aruid,
+                                                     int style_index, uint64_t aruid,
                                                      NpadSharedMemoryEntry& shared_memory) {
     // TODO
 }
 
 void NpadAbstractButtonHandler::UpdateJoyconLeftLifo(Core::HID::NpadStyleTag style_tag,
-                                                     int style_index, u64 aruid,
+                                                     int style_index, uint64_t aruid,
                                                      NpadSharedMemoryEntry& shared_memory) {
     // TODO
 }
 
 void NpadAbstractButtonHandler::UpdateJoyconRightLifo(Core::HID::NpadStyleTag style_tag,
-                                                      int style_index, u64 aruid,
+                                                      int style_index, uint64_t aruid,
                                                       NpadSharedMemoryEntry& shared_memory) {
     // TODO
 }
 
 void NpadAbstractButtonHandler::UpdateSystemExtLifo(Core::HID::NpadStyleTag style_tag,
-                                                    int style_index, u64 aruid,
+                                                    int style_index, uint64_t aruid,
                                                     NpadSharedMemoryEntry& shared_memory) {
     // TODO
 }
 
 void NpadAbstractButtonHandler::UpdatePalmaLifo(Core::HID::NpadStyleTag style_tag, int style_index,
-                                                u64 aruid, NpadSharedMemoryEntry& shared_memory) {
+                                                uint64_t aruid, NpadSharedMemoryEntry& shared_memory) {
     // TODO
 }
 

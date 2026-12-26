@@ -13,7 +13,8 @@
 #include <vector>
 #include <boost/container/small_vector.hpp>
 
-#include "yuzu_common/common_types.h"
+#include "yuzu_video_core/address_types.h"
+#include <cstdint>
 #include "yuzu_video_core/multi_level_page_table.h"
 #include "yuzu_video_core/range_map.h"
 #include "common/scratch_buffer.h"
@@ -39,12 +40,12 @@ class Host1x;
 
 class MemoryManager final {
 public:
-    explicit MemoryManager(Tegra::Host1x::Host1x & host1x, u64 address_space_bits_ = 40,
-                           GPUVAddr split_address = 1ULL << 34, u64 big_page_bits_ = 16,
-                           u64 page_bits_ = 12);
+    explicit MemoryManager(Tegra::Host1x::Host1x & host1x, uint64_t address_space_bits_ = 40,
+                           GPUVAddr split_address = 1ULL << 34, uint64_t big_page_bits_ = 16,
+                           uint64_t page_bits_ = 12);
     explicit MemoryManager(MaxwellDeviceMemoryManager& memory_,
-                           u64 address_space_bits_ = 40, GPUVAddr split_address = 1ULL << 34,
-                           u64 big_page_bits_ = 16, u64 page_bits_ = 12);
+                           uint64_t address_space_bits_ = 40, GPUVAddr split_address = 1ULL << 34,
+                           uint64_t big_page_bits_ = 16, uint64_t page_bits_ = 12);
     ~MemoryManager();
 
     size_t GetID() const {
@@ -64,8 +65,8 @@ public:
     template <typename T>
     void Write(GPUVAddr addr, T data);
 
-    [[nodiscard]] u8* GetPointer(GPUVAddr addr);
-    [[nodiscard]] const u8* GetPointer(GPUVAddr addr) const;
+    [[nodiscard]] uint8_t* GetPointer(GPUVAddr addr);
+    [[nodiscard]] const uint8_t* GetPointer(GPUVAddr addr) const;
 
     template <typename T>
     [[nodiscard]] T* GetPointer(GPUVAddr addr) {
@@ -106,11 +107,11 @@ public:
      */
     void ReadBlockUnsafe(GPUVAddr gpu_src_addr, void* dest_buffer, std::size_t size) const;
     // Compare the same bytes as ReadBlockUnsafe, with no flush and no full-range copy.
-    [[nodiscard]] bool MatchesBlockUnsafe(GPUVAddr gpu_addr, std::span<const u8> expected) const;
+    [[nodiscard]] bool MatchesBlockUnsafe(GPUVAddr gpu_addr, std::span<const uint8_t> expected) const;
     void WriteBlockUnsafe(GPUVAddr gpu_dest_addr, const void* src_buffer, std::size_t size);
     void WriteBlockForGpuReadback(GPUVAddr gpu_dest_addr, const void* src_buffer, std::size_t size);
     bool TryRunInPlaceGpuReadback(GPUVAddr gpu_dest_addr, std::size_t size,
-                                  void (*fn)(u8*, u64, void*), void* user);
+                                  void (*fn)(uint8_t*, uint64_t, void*), void* user);
     void WriteBlockCached(GPUVAddr gpu_dest_addr, const void* src_buffer, std::size_t size);
     /// Empty when the upload is not one contiguous device range
     std::optional<DAddr> WriteConstBufferCached(GPUVAddr gpu_dest_addr, const void* src_buffer,
@@ -162,7 +163,7 @@ public:
 
     /// Translates gpu_addr and clamps size to the range mapped linearly from it, in one pass
     /// when the range stays in a mapped big page. Size 0 means nothing usable is mapped.
-    std::optional<DAddr> GpuToCpuAddressClamped(GPUVAddr gpu_addr, u32& size) const;
+    std::optional<DAddr> GpuToCpuAddressClamped(GPUVAddr gpu_addr, uint32_t& size) const;
 
     bool IsWithinGPUAddressRange(GPUVAddr gpu_addr) const {
         return gpu_addr < address_space_size;
@@ -176,7 +177,7 @@ public:
     [[nodiscard]] std::optional<std::pair<GPUVAddr, std::size_t>> GetSparseRegion(
         GPUVAddr gpu_addr) const;
 
-    [[nodiscard]] bool DependencyMappingStable(u64 expected) const noexcept {
+    [[nodiscard]] bool DependencyMappingStable(uint64_t expected) const noexcept {
         return mapping_updates_in_progress.load(std::memory_order_acquire) == 0 &&
                mapping_generation.load(std::memory_order_acquire) == expected;
     }
@@ -189,7 +190,7 @@ public:
     }
 
     /// Changes every time the address space is mapped or unmapped
-    [[nodiscard]] u64 MappingGeneration() const noexcept {
+    [[nodiscard]] uint64_t MappingGeneration() const noexcept {
         return mapping_generation.load(std::memory_order_relaxed);
     }
 
@@ -198,8 +199,8 @@ public:
 
     void FlushCaching();
 
-    const u8* GetSpan(const GPUVAddr src_addr, const std::size_t size) const;
-    u8* GetSpan(const GPUVAddr src_addr, const std::size_t size);
+    const uint8_t* GetSpan(const GPUVAddr src_addr, const std::size_t size) const;
+    uint8_t* GetSpan(const GPUVAddr src_addr, const std::size_t size);
 
 private:
     template <bool is_big_pages, typename FuncMapped, typename FuncReserved, typename FuncUnmapped>
@@ -235,23 +236,23 @@ private:
 
     MaxwellDeviceMemoryManager& memory;
 
-    const u64 address_space_bits;
+    const uint64_t address_space_bits;
     GPUVAddr split_address;
-    const u64 page_bits;
-    u64 address_space_size;
-    u64 page_size;
-    u64 page_mask;
-    u64 page_table_mask;
-    static constexpr u64 cpu_page_bits{12};
+    const uint64_t page_bits;
+    uint64_t address_space_size;
+    uint64_t page_size;
+    uint64_t page_mask;
+    uint64_t page_table_mask;
+    static constexpr uint64_t cpu_page_bits{12};
 
-    const u64 big_page_bits;
-    u64 big_page_size;
-    u64 big_page_mask;
-    u64 big_page_table_mask;
+    const uint64_t big_page_bits;
+    uint64_t big_page_size;
+    uint64_t big_page_mask;
+    uint64_t big_page_table_mask;
 
     VideoCore::RasterizerInterface* rasterizer = nullptr;
 
-    enum class EntryType : u64 {
+    enum class EntryType : uint64_t {
         Free = 0,
         Reserved = 1,
         Mapped = 2,
@@ -259,8 +260,8 @@ private:
         SmallPages = 3,
     };
 
-    Common::VirtualBuffer<u64> entries;
-    Common::VirtualBuffer<u64> big_entries;
+    Common::VirtualBuffer<uint64_t> entries;
+    Common::VirtualBuffer<uint64_t> big_entries;
     void PrepareSmallPageMapping(GPUVAddr gpu_addr, size_t size);
 
     void NotifyMappingChanged(GPUVAddr gpu_addr, DAddr dev_addr, size_t size,
@@ -280,17 +281,17 @@ private:
     template <bool is_big_page>
     inline void SetEntry(size_t position, EntryType entry);
 
-    Common::MultiLevelPageTable<u32> page_table;
+    Common::MultiLevelPageTable<uint32_t> page_table;
     Common::RangeMap<GPUVAddr, PTEKind> kind_map;
     /// Start and end of the sparse allocations, protected by guard
     std::map<GPUVAddr, GPUVAddr> sparse_regions;
     // Publish catalog emptiness under guard so empty lookups can avoid the mutex.
     std::atomic<bool> has_sparse_regions{};
-    std::atomic<u64> mapping_generation{};
-    std::atomic<u32> mapping_updates_in_progress{};
-    Common::VirtualBuffer<u32> big_page_table_dev;
+    std::atomic<uint64_t> mapping_generation{};
+    std::atomic<uint32_t> mapping_updates_in_progress{};
+    Common::VirtualBuffer<uint32_t> big_page_table_dev;
 
-    Common::VirtualBuffer<u64> big_page_continuous;
+    Common::VirtualBuffer<uint64_t> big_page_continuous;
     boost::container::small_vector<std::pair<DAddr, std::size_t>, 32> page_stash{};
     boost::container::small_vector<std::pair<DAddr, std::size_t>, 32> page_stash2{};
 
@@ -305,7 +306,7 @@ private:
 
     static std::atomic<size_t> unique_identifier_generator;
 
-    Common::ScratchBuffer<u8> tmp_buffer;
+    Common::ScratchBuffer<uint8_t> tmp_buffer;
 };
 
 class MemoryManagerRegistry

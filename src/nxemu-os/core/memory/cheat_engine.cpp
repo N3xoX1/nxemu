@@ -8,7 +8,8 @@
 #include <thread>
 #include <nxemu-module-spec/base.h>
 #include "common/hex_util.h"
-#include "yuzu_common/common_types.h"
+#include <array>
+#include <cstdint>
 #include "yuzu_common/logging/log.h"
 #include "core/hle/kernel/k_memory_block.h"
 #include "core/core.h"
@@ -31,15 +32,15 @@ namespace Core::Memory {
 namespace {
 constexpr auto CHEAT_ENGINE_NS = std::chrono::nanoseconds{1000000000 / 12};
 
-bool ContainsRange(const MemoryRegionExtents& region, VAddr address, u64 size) {
+bool ContainsRange(const MemoryRegionExtents& region, uint64_t address, uint64_t size) {
     return size != 0 && address >= region.base && size <= region.size &&
            address - region.base <= region.size - size &&
-           size - 1 <= std::numeric_limits<u64>::max() - address;
+           size - 1 <= std::numeric_limits<uint64_t>::max() - address;
 }
 
 enum class WriteTarget { Data, Code, Rejected };
 
-WriteTarget ClassifyWrite(const Kernel::KPageTableBase& table, VAddr address, u64 size) {
+WriteTarget ClassifyWrite(const Kernel::KPageTableBase& table, uint64_t address, uint64_t size) {
     using Permission = Kernel::KMemoryPermission;
     using State = Kernel::KMemoryState;
     bool code = false;
@@ -61,7 +62,7 @@ WriteTarget ClassifyWrite(const Kernel::KPageTableBase& table, VAddr address, u6
             // ignore page permissions. Other read-only memory is left alone.
             return WriteTarget::Rejected;
         }
-        const u64 step = std::min<u64>(size, info.GetSize() - (address - info.GetAddress()));
+        const uint64_t step = std::min<uint64_t>(size, info.GetSize() - (address - info.GetAddress()));
         size -= step;
         if (size != 0) {
             address += step;
@@ -70,10 +71,10 @@ WriteTarget ClassifyWrite(const Kernel::KPageTableBase& table, VAddr address, u6
     return code ? WriteTarget::Code : WriteTarget::Data;
 }
 
-void InvalidateCode(Kernel::KProcess& process, VAddr address, u64 size) {
+void InvalidateCode(Kernel::KProcess& process, uint64_t address, uint64_t size) {
     std::array<const void*, Hardware::NUM_CPU_CORES> caches{};
     size_t count = 0;
-    for (u32 core = 0; core < Hardware::NUM_CPU_CORES; ++core) {
+    for (uint32_t core = 0; core < Hardware::NUM_CPU_CORES; ++core) {
         ICpuCore* const cpu = process.GetCpuCore(core);
         if (!cpu) {
             continue;
@@ -128,13 +129,13 @@ Kernel::KProcess* StandardVmCallbacks::LiveProcess() const {
     return bound_process;
 }
 
-bool StandardVmCallbacks::IsMainCodeWord(const Kernel::KProcess& process, VAddr address) const {
-    if ((address & 3) != 0 || !ContainsRange(metadata.main_nso_extents, address, sizeof(u32))) {
+bool StandardVmCallbacks::IsMainCodeWord(const Kernel::KProcess& process, uint64_t address) const {
+    if ((address & 3) != 0 || !ContainsRange(metadata.main_nso_extents, address, sizeof(uint32_t))) {
         return false;
     }
     Kernel::KMemoryInfo info{};
     if (!process.GetKPageTable().GetBasePageTable().QueryInfoLocked(info, address) ||
-        !ContainsRange({info.GetAddress(), info.GetSize()}, address, sizeof(u32)) ||
+        !ContainsRange({info.GetAddress(), info.GetSize()}, address, sizeof(uint32_t)) ||
         info.GetState() != Kernel::KMemoryState::Code || info.GetAttribute() != Kernel::KMemoryAttribute::None) {
         return false;
     }
@@ -144,14 +145,14 @@ bool StandardVmCallbacks::IsMainCodeWord(const Kernel::KProcess& process, VAddr 
            (permission & Permission::UserWrite) != Permission::UserWrite;
 }
 
-bool StandardVmCallbacks::WriteCodeWord(Kernel::KProcess& process, VAddr address,
-                                        u32 expected, u32 replacement) {
+bool StandardVmCallbacks::WriteCodeWord(Kernel::KProcess& process, uint64_t address,
+                                        uint32_t expected, uint32_t replacement) {
     if (!native_code) {
         return process.GetCoreMemory().WriteExclusive32(address, replacement, expected);
     }
 #if defined(__APPLE__) && (defined(ARCHITECTURE_arm64) || defined(__aarch64__))
-    const std::optional<VAddr> before = NceCheatBranchTarget(address, expected);
-    const std::optional<VAddr> after = NceCheatBranchTarget(address, replacement);
+    const std::optional<uint64_t> before = NceCheatBranchTarget(address, expected);
+    const std::optional<uint64_t> after = NceCheatBranchTarget(address, replacement);
     // NXEmu installs trampolines outside guest text. Checking both destinations prevents
     // modifying an existing trampoline branch or publishing a branch to emulator code.
     if ((before && !IsMainCodeWord(process, *before)) || (after && !IsMainCodeWord(process, *after))) {
@@ -169,23 +170,23 @@ bool StandardVmCallbacks::WriteCodeWord(Kernel::KProcess& process, VAddr address
 }
 
 std::optional<CheatCodeJournal::Word> StandardVmCallbacks::ReadCodeWord(
-    Kernel::KProcess& process, VAddr address) const {
+    Kernel::KProcess& process, uint64_t address) const {
     if (!IsMainCodeWord(process, address)) {
         return std::nullopt;
     }
     // Avoid cached GPU pages, debug pages and non-contiguous mappings. The original
     // word is the already loaded image (including static NXPatch), not the game file.
-    u8* const ptr = process.GetCoreMemory().TryGetPlainContiguousSpan(address, sizeof(u32));
+    uint8_t* const ptr = process.GetCoreMemory().TryGetPlainContiguousSpan(address, sizeof(uint32_t));
     if (!ptr) {
         return std::nullopt;
     }
-    const u32 value = std::atomic_ref(*reinterpret_cast<u32*>(ptr))
+    const uint32_t value = std::atomic_ref(*reinterpret_cast<uint32_t*>(ptr))
                           .load(std::memory_order_relaxed);
     return CheatCodeJournal::Word{reinterpret_cast<std::uintptr_t>(ptr), value,
                                   process.GetCoreMemory().GetCheatCodeMappingGeneration()};
 }
 
-void StandardVmCallbacks::RestoreCode(std::optional<std::span<const u32>> disabled) {
+void StandardVmCallbacks::RestoreCode(std::optional<std::span<const uint32_t>> disabled) {
     if (code_journal.Empty()) {
         return;
     }
@@ -202,12 +203,12 @@ void StandardVmCallbacks::RestoreCode(std::optional<std::span<const u32>> disabl
     CheatCodeJournal::RestoreResult result{};
     {
         const Kernel::KScopedLightLock mapping_lock = process->GetKPageTable().GetBasePageTable().AcquireMappingLock();
-        VAddr start{};
-        VAddr end{};
+        uint64_t start{};
+        uint64_t end{};
         result = code_journal.RestoreOwners(
-            [&](u32 id) { return !disabled || std::binary_search(disabled->begin(), disabled->end(), id); },
-            [&](VAddr address) { return ReadCodeWord(*process, address); },
-            [&](VAddr address, u32 expected, u32 replacement) {
+            [&](uint32_t id) { return !disabled || std::binary_search(disabled->begin(), disabled->end(), id); },
+            [&](uint64_t address) { return ReadCodeWord(*process, address); },
+            [&](uint64_t address, uint32_t expected, uint32_t replacement) {
                 if (!WriteCodeWord(*process, address, expected, replacement)) {
                     return false;
                 }
@@ -221,7 +222,7 @@ void StandardVmCallbacks::RestoreCode(std::optional<std::span<const u32>> disabl
                 if (start == end) {
                     start = address;
                 }
-                end = address + sizeof(u32);
+                end = address + sizeof(uint32_t);
                 return true;
             });
         if (start != end) {
@@ -240,7 +241,7 @@ void StandardVmCallbacks::DiscardCode() {
     code_journal.Discard();
 }
 
-void StandardVmCallbacks::MemoryReadUnsafe(VAddr address, void* data, u64 size) {
+void StandardVmCallbacks::MemoryReadUnsafe(uint64_t address, void* data, uint64_t size) {
     Kernel::KProcess* process = bound_process;
     if (!process || !IsAddressInRange(address, size) ||
         !process->GetCoreMemory().IsValidVirtualAddressRange(address, size) ||
@@ -249,7 +250,7 @@ void StandardVmCallbacks::MemoryReadUnsafe(VAddr address, void* data, u64 size) 
     }
 }
 
-void StandardVmCallbacks::MemoryWriteUnsafe(VAddr address, const void* data, u64 size) {
+void StandardVmCallbacks::MemoryWriteUnsafe(uint64_t address, const void* data, uint64_t size) {
     Kernel::KProcess* process = bound_process;
     if (!process || !IsAddressInRange(address, size)) {
         return;
@@ -267,7 +268,7 @@ void StandardVmCallbacks::MemoryWriteUnsafe(VAddr address, const void* data, u64
     }
 }
 
-bool StandardVmCallbacks::WriteLocked(Kernel::KProcess& process, VAddr address, const void* data, u64 size) {
+bool StandardVmCallbacks::WriteLocked(Kernel::KProcess& process, uint64_t address, const void* data, uint64_t size) {
     Memory& memory = process.GetCoreMemory();
     const Kernel::KPageTableBase& table = process.GetKPageTable().GetBasePageTable();
     const Kernel::KScopedLightLock mapping_lock = table.AcquireMappingLock();
@@ -293,20 +294,20 @@ bool StandardVmCallbacks::WriteLocked(Kernel::KProcess& process, VAddr address, 
     bool wrote_code = false;
     const bool success = target == WriteTarget::Code && !warned_restore_failure &&
         code_journal.Apply(address, data, size,
-            [&](VAddr word) { return ReadCodeWord(process, word); },
-            [&](VAddr word, u32 expected, u32 replacement) {
+            [&](uint64_t word) { return ReadCodeWord(process, word); },
+            [&](uint64_t word, uint32_t expected, uint32_t replacement) {
                 const bool changed = WriteCodeWord(process, word, expected, replacement);
                 wrote_code |= changed;
                 return changed;
             }, cheat_owner);
     if (wrote_code && !native_code) {
-        const VAddr first_word = address & ~u64{3};
-        const VAddr last_word = (address + size - 1) & ~u64{3};
-        InvalidateCode(process, first_word, last_word - first_word + sizeof(u32));
+        const uint64_t first_word = address & ~uint64_t{3};
+        const uint64_t last_word = (address + size - 1) & ~uint64_t{3};
+        InvalidateCode(process, first_word, last_word - first_word + sizeof(uint32_t));
     }
     if (!success && target == WriteTarget::Code && native_code && guest_stopped) {
         // Refused even with the game stopped: do not stop it again for this write
-        ForEachChangedCodeWord(process, address, data, size, [&](VAddr word, u32, u32 after) {
+        ForEachChangedCodeWord(process, address, data, size, [&](uint64_t word, uint32_t, uint32_t after) {
             refused_code_words.emplace(word, after);
             return true;
         });
@@ -319,20 +320,20 @@ bool StandardVmCallbacks::WriteLocked(Kernel::KProcess& process, VAddr address, 
 }
 
 template <typename F>
-bool StandardVmCallbacks::ForEachChangedCodeWord(Kernel::KProcess& process, VAddr address, const void* data,
-                                                 u64 size, F&& f) const {
-    const u8* const bytes = static_cast<const u8*>(data);
-    for (u64 consumed = 0; consumed < size;) {
-        const VAddr current = address + consumed;
-        const VAddr aligned = current & ~u64{3};
+bool StandardVmCallbacks::ForEachChangedCodeWord(Kernel::KProcess& process, uint64_t address, const void* data,
+                                                 uint64_t size, F&& f) const {
+    const uint8_t* const bytes = static_cast<const uint8_t*>(data);
+    for (uint64_t consumed = 0; consumed < size;) {
+        const uint64_t current = address + consumed;
+        const uint64_t aligned = current & ~uint64_t{3};
         const std::optional<CheatCodeJournal::Word> before = ReadCodeWord(process, aligned);
         if (!before) {
             return false;
         }
-        u32 after = before->value;
-        const u64 offset = current - aligned;
-        const u64 step = std::min<u64>(sizeof(u32) - offset, size - consumed);
-        std::memcpy(reinterpret_cast<u8*>(&after) + offset, bytes + consumed, step);
+        uint32_t after = before->value;
+        const uint64_t offset = current - aligned;
+        const uint64_t step = std::min<uint64_t>(sizeof(uint32_t) - offset, size - consumed);
+        std::memcpy(reinterpret_cast<uint8_t*>(&after) + offset, bytes + consumed, step);
         if (after != before->value && !f(aligned, before->value, after)) {
             return true;
         }
@@ -341,14 +342,14 @@ bool StandardVmCallbacks::ForEachChangedCodeWord(Kernel::KProcess& process, VAdd
     return true;
 }
 
-bool StandardVmCallbacks::NeedsGuestStop(Kernel::KProcess& process, VAddr address, const void* data, u64 size) const {
+bool StandardVmCallbacks::NeedsGuestStop(Kernel::KProcess& process, uint64_t address, const void* data, uint64_t size) const {
     // Words that would change to something other than a NOP or branch swapped for another, or more than one
     // changing word, which the running game could see half written. Not for a word refused before
     // with the game stopped, nor when a word is not main code (refused whatever the game does).
     bool changed = false;
     bool needs_stop = false;
     bool refused = false;
-    const bool readable = ForEachChangedCodeWord(process, address, data, size, [&](VAddr word, u32 before, u32 after) {
+    const bool readable = ForEachChangedCodeWord(process, address, data, size, [&](uint64_t word, uint32_t before, uint32_t after) {
         if (refused_code_words.contains({word, after})) {
             refused = true;
             return false;
@@ -385,7 +386,7 @@ bool StandardVmCallbacks::StopGuest() {
         bool running = false;
         {
             Kernel::KScopedSchedulerLock scheduler_lock{kernel};
-            for (u32 core = 0; core < Hardware::NUM_CPU_CORES && !running; ++core) {
+            for (uint32_t core = 0; core < Hardware::NUM_CPU_CORES && !running; ++core) {
                 const Kernel::KThread* const thread = kernel.Scheduler(core).GetSchedulerCurrentThread();
                 running = thread != nullptr && thread->GetOwnerKProcess() == process;
             }
@@ -425,19 +426,19 @@ void StandardVmCallbacks::ResumeGuest() {
              std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now() - stopped_at).count());
 }
 
-u64 StandardVmCallbacks::HidKeysDown() {
-    u64 keys = 0;
+uint64_t StandardVmCallbacks::HidKeysDown() {
+    uint64_t keys = 0;
     for (size_t index = 0; index < 8; ++index) {
         const HID::EmulatedController* controller = system.HIDCore().GetEmulatedControllerByIndex(index);
         if (controller->IsConnected()) {
-            keys |= static_cast<u64>(controller->GetNpadButtons().raw);
+            keys |= static_cast<uint64_t>(controller->GetNpadButtons().raw);
         }
     }
     const HID::EmulatedController* handheld = system.HIDCore().GetEmulatedController(NpadIdType::Handheld);
     if (handheld->IsConnected()) {
-        keys |= static_cast<u64>(handheld->GetNpadButtons().raw);
+        keys |= static_cast<uint64_t>(handheld->GetNpadButtons().raw);
     }
-    return keys & static_cast<u64>(HID::NpadButton::All);
+    return keys & static_cast<uint64_t>(HID::NpadButton::All);
 }
 
 void StandardVmCallbacks::PauseProcess() {
@@ -465,7 +466,7 @@ void StandardVmCallbacks::ReleaseOwnedPause() {
     }
 }
 
-void StandardVmCallbacks::DebugLog(u8 id, u64 value) {
+void StandardVmCallbacks::DebugLog(uint8_t id, uint64_t value) {
     LOG_INFO(CheatEngine, "Cheat triggered DebugLog: ID '{:01X}' Value '{:016X}'", id, value);
 }
 
@@ -478,7 +479,7 @@ void StandardVmCallbacks::CommandLog(std::string_view data) {
               !data.empty() && data.back() == '\n' ? data.substr(0, data.size() - 1) : data);
 }
 
-bool StandardVmCallbacks::IsAddressInRange(VAddr address, u64 size) const {
+bool StandardVmCallbacks::IsAddressInRange(uint64_t address, uint64_t size) const {
     return ContainsRange(metadata.main_nso_extents, address, size) ||
            ContainsRange(metadata.heap_extents, address, size) ||
            ContainsRange(metadata.alias_extents, address, size) ||
@@ -486,11 +487,11 @@ bool StandardVmCallbacks::IsAddressInRange(VAddr address, u64 size) const {
 }
 
 CheatEngine::CheatEngine(System& system_, std::vector<CheatEntry> cheats_,
-                         const std::array<u8, 0x20>& build_id, VAddr main_address, u64 main_size)
+                         const std::array<uint8_t, 0x20>& build_id, uint64_t main_address, uint64_t main_size)
     : metadata{.main_nso_extents = {main_address, main_size}, .main_nso_build_id = build_id},
       callbacks{new StandardVmCallbacks(system_, metadata)},
       vm{std::unique_ptr<StandardVmCallbacks>(callbacks)}, cheats(std::move(cheats_)),
-      next_cheat_id{static_cast<u32>(cheats.size())}, core_timing{system_.CoreTiming()}, system{system_} {}
+      next_cheat_id{static_cast<uint32_t>(cheats.size())}, core_timing{system_.CoreTiming()}, system{system_} {}
 
 CheatEngine::~CheatEngine() {
     Stop();
@@ -543,7 +544,7 @@ void CheatEngine::Initialize() {
     }
     event = Core::Timing::CreateEvent(
         "CheatEngine::FrameCallback::" + Common::HexToString(metadata.main_nso_build_id),
-        [this](s64, std::chrono::nanoseconds ns_late) -> std::optional<std::chrono::nanoseconds> {
+        [this](int64_t, std::chrono::nanoseconds ns_late) -> std::optional<std::chrono::nanoseconds> {
             FrameCallback(ns_late);
             return std::nullopt;
         });
@@ -599,7 +600,7 @@ void CheatEngine::VisitCheats(CheatEntryVisitor visitor, void * context) {
     }
 }
 
-bool CheatEngine::SetCheatEnabled(u32 id, bool enabled) {
+bool CheatEngine::SetCheatEnabled(uint32_t id, bool enabled) {
     std::scoped_lock lock{cheats_mutex};
     if (stopped || replace_cheats) {
         return false;
@@ -642,7 +643,7 @@ void CheatEngine::FrameCallback(std::chrono::nanoseconds ns_late) {
                 if (replace_cheats) {
                     callbacks->RestoreCode();
                 } else {
-                    std::vector<u32> disabled;
+                    std::vector<uint32_t> disabled;
                     for (const CheatEntry& entry : pending_cheats) {
                         if (!entry.enabled) {
                             disabled.push_back(entry.cheat_id);

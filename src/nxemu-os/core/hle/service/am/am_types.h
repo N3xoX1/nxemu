@@ -4,7 +4,8 @@
 #pragma once
 
 #include "yuzu_common/common_funcs.h"
-#include "yuzu_common/common_types.h"
+#include <array>
+#include <cstdint>
 
 namespace Service::AM {
 
@@ -18,20 +19,20 @@ enum class AppletType {
     SystemApplet,
 };
 
-enum class GamePlayRecordingState : u32 {
+enum class GamePlayRecordingState : uint32_t {
     Disabled,
     Enabled,
 };
 
 // This is nn::oe::FocusState
-enum class FocusState : u8 {
+enum class FocusState : uint8_t {
     InFocus = 1,
     NotInFocus = 2,
     Background = 3,
 };
 
 // This is nn::oe::OperationMode
-enum class OperationMode : u8 {
+enum class OperationMode : uint8_t {
     Handheld = 0,
     Docked = 1,
 };
@@ -49,25 +50,25 @@ enum class SystemButtonType {
 };
 
 struct AppletProcessLaunchReason {
-    u8 flag;
+    uint8_t flag;
     INSERT_PADDING_BYTES(3);
 };
 static_assert(sizeof(AppletProcessLaunchReason) == 0x4,
               "AppletProcessLaunchReason is an invalid size");
 
-enum class ScreenshotPermission : u32 {
+enum class ScreenshotPermission : uint32_t {
     Inherit = 0,
     Enable = 1,
     Disable = 2,
 };
 
-enum class IdleTimeDetectionExtension : u32 {
+enum class IdleTimeDetectionExtension : uint32_t {
     Disabled = 0,
     Extended = 1,
     ExtendedUnsafe = 2,
 };
 
-enum class AppletId : u32 {
+enum class AppletId : uint32_t {
     None = 0x00,
     Application = 0x01,
     OverlayDisplay = 0x02,
@@ -99,7 +100,7 @@ constexpr bool IsWebAppletId(AppletId applet_id) {
            applet_id == AppletId::WebAuth;
 }
 
-enum class AppletProgramId : u64 {
+enum class AppletProgramId : uint64_t {
     QLaunch = 0x0100000000001000ull,
     Auth = 0x0100000000001001ull,
     Cabinet = 0x0100000000001002ull,
@@ -125,7 +126,7 @@ enum class AppletProgramId : u64 {
 };
 
 // This is nn::am::AppletMessage
-enum class AppletMessage : u32 {
+enum class AppletMessage : uint32_t {
     None = 0,
     ChangeIntoForeground = 1,
     ChangeIntoBackground = 2,
@@ -158,7 +159,7 @@ enum class AppletMessage : u32 {
     AlbumRecordingSaved = 93,
 };
 
-enum class LibraryAppletMode : u32 {
+enum class LibraryAppletMode : uint32_t {
     AllForeground = 0,
     PartialForeground = 1,
     NoUi = 2,
@@ -166,38 +167,38 @@ enum class LibraryAppletMode : u32 {
     AllForegroundInitiallyHidden = 4,
 };
 
-enum class LaunchParameterKind : u32 {
+enum class LaunchParameterKind : uint32_t {
     UserChannel = 1,
     AccountPreselectedUser = 2,
 };
 
-enum class CommonArgumentVersion : u32 {
+enum class CommonArgumentVersion : uint32_t {
     Version0,
     Version1,
     Version2,
     Version3,
 };
 
-enum class CommonArgumentSize : u32 {
+enum class CommonArgumentSize : uint32_t {
     Version3 = 0x20,
 };
 
-enum class ThemeColor : u32 {
+enum class ThemeColor : uint32_t {
     BasicWhite = 0,
     BasicBlack = 3,
 };
 
-enum class InputDetectionPolicy : u32 {
+enum class InputDetectionPolicy : uint32_t {
     Unknown0 = 0,
     Unknown1 = 1,
 };
 
-enum class WindowOriginMode : u32 {
+enum class WindowOriginMode : uint32_t {
     LowerLeft = 0,
     UpperLeft = 1,
 };
 
-enum class ProgramSpecifyKind : u32 {
+enum class ProgramSpecifyKind : uint32_t {
     ExecuteProgram = 0,
     JumpToSubApplicationProgramForDevelopment = 1,
     RestartProgram = 2,
@@ -206,22 +207,22 @@ enum class ProgramSpecifyKind : u32 {
 struct CommonArguments {
     CommonArgumentVersion arguments_version;
     CommonArgumentSize size;
-    u32 library_version;
+    uint32_t library_version;
     ThemeColor theme_color;
     bool play_startup_sound;
-    u64 system_tick;
+    uint64_t system_tick;
 };
 static_assert(sizeof(CommonArguments) == 0x20, "CommonArguments has incorrect size.");
 
 struct AppletIdentityInfo {
     AppletId applet_id;
     INSERT_PADDING_BYTES(0x4);
-    u64 application_id;
+    uint64_t application_id;
 };
 static_assert(sizeof(AppletIdentityInfo) == 0x10, "AppletIdentityInfo has incorrect size.");
 
 struct AppletAttribute {
-    u8 flag;
+    uint8_t flag;
     INSERT_PADDING_BYTES_NOINIT(0x7F);
 };
 static_assert(sizeof(AppletAttribute) == 0x80, "AppletAttribute has incorrect size.");
@@ -234,15 +235,15 @@ static_assert(sizeof(DisplayVersion) == 0x10, "DisplayVersion has incorrect size
 
 // This is nn::pdm::ApplicationPlayStatistics
 struct ApplicationPlayStatistics {
-    u64 application_id;
-    u64 play_time_ns;
-    u64 launch_count;
+    uint64_t application_id;
+    uint64_t play_time_ns;
+    uint64_t launch_count;
 };
 static_assert(sizeof(ApplicationPlayStatistics) == 0x18,
               "ApplicationPlayStatistics has incorrect size.");
 
-using AppletResourceUserId = u64;
-using ProgramId = u64;
+using AppletResourceUserId = uint64_t;
+using ProgramId = uint64_t;
 
 struct Applet;
 class AppletDataBroker;

@@ -249,6 +249,9 @@
     <ClCompile Include="core\loader\hle_zstd_patcher.cpp">
       <Filter>Source Files\core\loader</Filter>
     </ClCompile>
+    <ClCompile Include="core\loader\nvn_function_scanner.cpp">
+      <Filter>Source Files\core\loader</Filter>
+    </ClCompile>
     <ClCompile Include="core\loader\nso.cpp">
       <Filter>Source Files\core\loader</Filter>
     </ClCompile>
@@ -295,6 +298,12 @@
       <Filter>Source Files\core\hle\service\set</Filter>
     </ClCompile>
     <ClCompile Include="core\file_sys\save_data_controller.cpp">
+      <Filter>Source Files\core\file_sys</Filter>
+    </ClCompile>
+    <ClCompile Include="core\file_sys\save_journal.cpp">
+      <Filter>Source Files\core\file_sys</Filter>
+    </ClCompile>
+    <ClCompile Include="core\file_sys\save_transaction.cpp">
       <Filter>Source Files\core\file_sys</Filter>
     </ClCompile>
     <ClCompile Include="core\loader\nsp.cpp">
@@ -488,6 +497,9 @@
     <ClInclude Include="core\loader\hle_zstd_patcher.h">
       <Filter>Header Files\core\loader</Filter>
     </ClInclude>
+    <ClInclude Include="core\loader\nvn_function_scanner.h">
+      <Filter>Header Files\core\loader</Filter>
+    </ClInclude>
     <ClInclude Include="core\loader\nso.h">
       <Filter>Header Files\core\loader</Filter>
     </ClInclude>
@@ -594,6 +606,12 @@
       <Filter>Header Files\core\hle\service\set</Filter>
     </ClInclude>
     <ClInclude Include="core\file_sys\save_data_controller.h">
+      <Filter>Header Files\core\file_sys</Filter>
+    </ClInclude>
+    <ClInclude Include="core\file_sys\save_journal.h">
+      <Filter>Header Files\core\file_sys</Filter>
+    </ClInclude>
+    <ClInclude Include="core\file_sys\save_transaction.h">
       <Filter>Header Files\core\file_sys</Filter>
     </ClInclude>
     <ClInclude Include="core\loader\nsp.h">

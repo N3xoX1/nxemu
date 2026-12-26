@@ -15,7 +15,8 @@
 #include "yuzu_video_core/host1x/ffmpeg/device_cache.h"
 #include "yuzu_common/logging/log.h"
 #include "common/scope_exit.h"
-#include "yuzu_common/common_types.h"
+#include <array>
+#include <cstdint>
 #include "video_settings.h"
 #include "yuzu_common/assert_format.h"
 
@@ -125,7 +126,7 @@ void ReleaseHardwareDecoderDevices()
         av_buffer_unref(&device);
     device_cache.clear();
 }
-Packet::Packet(std::span<const u8> data)
+Packet::Packet(std::span<const uint8_t> data)
 {
     if (data.empty() || data.size() > static_cast<size_t>(std::numeric_limits<int>::max()))
         return;
@@ -330,7 +331,7 @@ void DecoderContext::InitializeHardwareDecoder(const HardwareContext & context, 
     m_codec_context->pix_fmt = hw_pix_fmt;
 }
 
-bool DecoderContext::OpenContext(const Decoder & decoder, std::span<const u8> extradata)
+bool DecoderContext::OpenContext(const Decoder & decoder, std::span<const uint8_t> extradata)
 {
     if (!m_codec_context)
         return false;
@@ -351,7 +352,7 @@ bool DecoderContext::OpenContext(const Decoder & decoder, std::span<const u8> ex
             LOG_ERROR(HW_GPU, "FFmpeg extradata is too large");
             return false;
         }
-        u8 *buffer = static_cast<u8 *>(av_mallocz(extradata.size() + AV_INPUT_BUFFER_PADDING_SIZE));
+        uint8_t *buffer = static_cast<uint8_t *>(av_mallocz(extradata.size() + AV_INPUT_BUFFER_PADDING_SIZE));
         if (!buffer)
         {
             LOG_ERROR(HW_GPU, "FFmpeg extradata allocation failed");
@@ -632,7 +633,7 @@ bool DecodeApi::Initialize(Tegra::Host1x::NvdecCommon::VideoCodec codec)
 
 namespace {
 
-bool HasH264IDR(std::span<const u8> packet)
+bool HasH264IDR(std::span<const uint8_t> packet)
 {
     // Both three- and four-byte Annex B prefixes are recognized by their tail.
     for (size_t i = 2; i + 1 < packet.size(); ++i)
@@ -644,7 +645,7 @@ bool HasH264IDR(std::span<const u8> packet)
 
 } // namespace
 
-bool DecodeApi::SendPacket(std::span<const u8> packet_data, size_t configuration_size,
+bool DecodeApi::SendPacket(std::span<const uint8_t> packet_data, size_t configuration_size,
                            FrameInfo info, std::queue<std::unique_ptr<Frame>>& frame_queue)
 {
     if (!m_decoder_context || packet_data.empty() || configuration_size > packet_data.size())
@@ -656,7 +657,7 @@ bool DecodeApi::SendPacket(std::span<const u8> packet_data, size_t configuration
     };
     if (m_android_mediacodec)
     {
-        constexpr u32 MaxVideoDimension = 16384;
+        constexpr uint32_t MaxVideoDimension = 16384;
         if (m_codec == Tegra::Host1x::NvdecCommon::VideoCodec::H264 && configuration_size > 0)
             m_h264_parameter_sets.assign(packet_data.begin(),
                                          packet_data.begin() + configuration_size);
@@ -828,12 +829,12 @@ bool DecodeApi::ReceiveFrames(std::queue<std::unique_ptr<Frame>>& frame_queue)
             QueueFrame(std::move(frame), frame_queue);
             continue;
         }
-        if (!m_deinterlace_filter || m_filter_info.width != static_cast<u32>(frame->GetWidth()) ||
-            m_filter_info.height != static_cast<u32>(frame->GetHeight()) ||
+        if (!m_deinterlace_filter || m_filter_info.width != static_cast<uint32_t>(frame->GetWidth()) ||
+            m_filter_info.height != static_cast<uint32_t>(frame->GetHeight()) ||
             m_filter_format != frame->GetPixelFormat())
         {
             m_deinterlace_filter.reset();
-            m_filter_info = {static_cast<u32>(frame->GetWidth()), static_cast<u32>(frame->GetHeight())};
+            m_filter_info = {static_cast<uint32_t>(frame->GetWidth()), static_cast<uint32_t>(frame->GetHeight())};
             m_filter_format = frame->GetPixelFormat();
             m_deinterlace_filter.emplace(*frame);
         }

@@ -5,7 +5,7 @@
 
 #include <memory>
 
-#include "yuzu_common/common_types.h"
+#include <cstdint>
 #include <nxemu-module-spec/video.h>
 
 namespace Core {
@@ -36,18 +36,18 @@ class DmaPusher;
 namespace Control {
 
 struct ChannelState {
-    explicit ChannelState(s32 bind_id);
+    explicit ChannelState(int32_t bind_id);
     ChannelState(const ChannelState& state) = delete;
     ChannelState& operator=(const ChannelState&) = delete;
     ChannelState(ChannelState&& other) noexcept = default;
     ChannelState& operator=(ChannelState&& other) noexcept = default;
 
-    void Init(GPU& gpu, u64 program_id, bool signal_fences_at_decode);
+    void Init(GPU& gpu, uint64_t program_id, bool signal_fences_at_decode);
 
     void BindRasterizer(VideoCore::RasterizerInterface* rasterizer);
 
-    s32 bind_id = -1;
-    u64 program_id = 0;
+    int32_t bind_id = -1;
+    uint64_t program_id = 0;
     /// 3D engine
     std::unique_ptr<Engines::Maxwell3D> maxwell_3d;
     /// 2D engine

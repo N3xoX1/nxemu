@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 
 #include "common/scope_exit.h"
-#include "yuzu_common/common_types.h"
+#include <cstdint>
 #include "yuzu_common/logging/log.h"
 #include "core/core.h"
 #include "core/core_timing.h"
@@ -22,7 +22,7 @@
 
 namespace Service::PSC::Time {
 namespace {
-constexpr Result GetTimeFromTimePointAndContext(s64* out_time, SteadyClockTimePoint& time_point,
+constexpr Result GetTimeFromTimePointAndContext(int64_t* out_time, SteadyClockTimePoint& time_point,
                                                 SystemClockContext& context) {
     R_UNLESS(out_time != nullptr, ResultInvalidArgument);
     R_UNLESS(time_point.IdMatches(context.steady_time_point), ResultClockMismatch);
@@ -130,7 +130,7 @@ Result StaticService::GetSharedMemoryNativeHandle(
     R_SUCCEED();
 }
 
-Result StaticService::SetStandardSteadyClockInternalOffset(s64 offset_ns) {
+Result StaticService::SetStandardSteadyClockInternalOffset(int64_t offset_ns) {
     LOG_DEBUG(Service_Time, "called. This function is not implemented!");
 
     R_UNLESS(m_setup_info.can_write_steady_clock, ResultPermissionDenied);
@@ -138,7 +138,7 @@ Result StaticService::SetStandardSteadyClockInternalOffset(s64 offset_ns) {
     R_RETURN(ResultNotImplemented);
 }
 
-Result StaticService::GetStandardSteadyClockRtcValue(Out<s64> out_rtc_value) {
+Result StaticService::GetStandardSteadyClockRtcValue(Out<int64_t> out_rtc_value) {
     LOG_DEBUG(Service_Time, "called. This function is not implemented!");
 
     R_RETURN(ResultNotImplemented);
@@ -177,7 +177,7 @@ Result StaticService::SetStandardUserSystemClockAutomaticCorrectionEnabled(
     R_SUCCEED();
 }
 
-Result StaticService::GetStandardUserSystemClockInitialYear(Out<s32> out_year) {
+Result StaticService::GetStandardUserSystemClockInitialYear(Out<int32_t> out_year) {
     LOG_DEBUG(Service_Time, "called. This function is not implemented!");
 
     R_RETURN(ResultNotImplemented);
@@ -207,7 +207,7 @@ Result StaticService::GetStandardUserSystemClockAutomaticCorrectionUpdatedTime(
 }
 
 Result StaticService::CalculateMonotonicSystemClockBaseTimePoint(
-    Out<s64> out_time, const SystemClockContext& context) {
+    Out<int64_t> out_time, const SystemClockContext& context) {
     SCOPE_EXIT {
         LOG_DEBUG(Service_Time, "called. context={} out_time={}", context, *out_time);
     };
@@ -254,7 +254,7 @@ Result StaticService::GetClockSnapshotFromSystemClockContext(
     R_RETURN(GetClockSnapshotImpl(out_snapshot, user_context, network_context, type));
 }
 
-Result StaticService::CalculateStandardUserSystemClockDifferenceByUser(Out<s64> out_difference,
+Result StaticService::CalculateStandardUserSystemClockDifferenceByUser(Out<int64_t> out_difference,
                                                                        InClockSnapshot a,
                                                                        InClockSnapshot b) {
     SCOPE_EXIT {
@@ -285,13 +285,13 @@ Result StaticService::CalculateStandardUserSystemClockDifferenceByUser(Out<s64> 
     R_SUCCEED();
 }
 
-Result StaticService::CalculateSpanBetween(Out<s64> out_time, InClockSnapshot a,
+Result StaticService::CalculateSpanBetween(Out<int64_t> out_time, InClockSnapshot a,
                                            InClockSnapshot b) {
     SCOPE_EXIT {
         LOG_DEBUG(Service_Time, "called. a={} b={} out_time={}", *a, *b, *out_time);
     };
 
-    s64 time_s{};
+    int64_t time_s{};
     auto res =
         GetSpanBetweenTimePoints(&time_s, a->steady_clock_time_point, b->steady_clock_time_point);
 

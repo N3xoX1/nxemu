@@ -65,7 +65,7 @@ void ClusteringProcessor::OnControllerUpdate(ControllerTriggerType type) {
 
     for (std::size_t y = window_start_y; y < window_end_y; y++) {
         for (std::size_t x = window_start_x; x < window_end_x; x++) {
-            u8 pixel = GetPixel(filtered_image, x, y);
+            uint8_t pixel = GetPixel(filtered_image, x, y);
             if (pixel == 0) {
                 continue;
             }
@@ -95,15 +95,15 @@ void ClusteringProcessor::OnControllerUpdate(ControllerTriggerType type) {
     }
 }
 
-void ClusteringProcessor::RemoveLowIntensityData(std::vector<u8>& data) {
-    for (u8& pixel : data) {
+void ClusteringProcessor::RemoveLowIntensityData(std::vector<uint8_t>& data) {
+    for (uint8_t& pixel : data) {
         if (pixel < current_config.pixel_count_min) {
             pixel = 0;
         }
     }
 }
 
-ClusteringProcessor::ClusteringData ClusteringProcessor::GetClusterProperties(std::vector<u8>& data,
+ClusteringProcessor::ClusteringData ClusteringProcessor::GetClusterProperties(std::vector<uint8_t>& data,
                                                                               std::size_t x,
                                                                               std::size_t y) {
     using DataPoint = Common::Point<std::size_t>;
@@ -149,20 +149,20 @@ ClusteringProcessor::ClusteringData ClusteringProcessor::GetClusterProperties(st
 }
 
 ClusteringProcessor::ClusteringData ClusteringProcessor::GetPixelProperties(
-    const std::vector<u8>& data, std::size_t x, std::size_t y) const {
+    const std::vector<uint8_t>& data, std::size_t x, std::size_t y) const {
     return {
         .average_intensity = GetPixel(data, x, y) / 255.0f,
         .centroid =
             {
-                .x = static_cast<f32>(x),
-                .y = static_cast<f32>(y),
+                .x = static_cast<float>(x),
+                .y = static_cast<float>(y),
 
             },
         .pixel_count = 1,
         .bound =
             {
-                .x = static_cast<s16>(x),
-                .y = static_cast<s16>(y),
+                .x = static_cast<int16_t>(x),
+                .y = static_cast<int16_t>(y),
                 .width = 1,
                 .height = 1,
             },
@@ -171,47 +171,47 @@ ClusteringProcessor::ClusteringData ClusteringProcessor::GetPixelProperties(
 
 ClusteringProcessor::ClusteringData ClusteringProcessor::MergeCluster(
     const ClusteringData a, const ClusteringData b) const {
-    const f32 a_pixel_count = static_cast<f32>(a.pixel_count);
-    const f32 b_pixel_count = static_cast<f32>(b.pixel_count);
-    const f32 pixel_count = a_pixel_count + b_pixel_count;
-    const f32 average_intensity =
+    const float a_pixel_count = static_cast<float>(a.pixel_count);
+    const float b_pixel_count = static_cast<float>(b.pixel_count);
+    const float pixel_count = a_pixel_count + b_pixel_count;
+    const float average_intensity =
         (a.average_intensity * a_pixel_count + b.average_intensity * b_pixel_count) / pixel_count;
     const Core::IrSensor::IrsCentroid centroid = {
         .x = (a.centroid.x * a_pixel_count + b.centroid.x * b_pixel_count) / pixel_count,
         .y = (a.centroid.y * a_pixel_count + b.centroid.y * b_pixel_count) / pixel_count,
     };
-    s16 bound_start_x = a.bound.x < b.bound.x ? a.bound.x : b.bound.x;
-    s16 bound_start_y = a.bound.y < b.bound.y ? a.bound.y : b.bound.y;
-    s16 a_bound_end_x = a.bound.x + a.bound.width;
-    s16 a_bound_end_y = a.bound.y + a.bound.height;
-    s16 b_bound_end_x = b.bound.x + b.bound.width;
-    s16 b_bound_end_y = b.bound.y + b.bound.height;
+    int16_t bound_start_x = a.bound.x < b.bound.x ? a.bound.x : b.bound.x;
+    int16_t bound_start_y = a.bound.y < b.bound.y ? a.bound.y : b.bound.y;
+    int16_t a_bound_end_x = a.bound.x + a.bound.width;
+    int16_t a_bound_end_y = a.bound.y + a.bound.height;
+    int16_t b_bound_end_x = b.bound.x + b.bound.width;
+    int16_t b_bound_end_y = b.bound.y + b.bound.height;
 
     const Core::IrSensor::IrsRect bound = {
         .x = bound_start_x,
         .y = bound_start_y,
-        .width = a_bound_end_x > b_bound_end_x ? static_cast<s16>(a_bound_end_x - bound_start_x)
-                                               : static_cast<s16>(b_bound_end_x - bound_start_x),
-        .height = a_bound_end_y > b_bound_end_y ? static_cast<s16>(a_bound_end_y - bound_start_y)
-                                                : static_cast<s16>(b_bound_end_y - bound_start_y),
+        .width = a_bound_end_x > b_bound_end_x ? static_cast<int16_t>(a_bound_end_x - bound_start_x)
+                                               : static_cast<int16_t>(b_bound_end_x - bound_start_x),
+        .height = a_bound_end_y > b_bound_end_y ? static_cast<int16_t>(a_bound_end_y - bound_start_y)
+                                                : static_cast<int16_t>(b_bound_end_y - bound_start_y),
     };
 
     return {
         .average_intensity = average_intensity,
         .centroid = centroid,
-        .pixel_count = static_cast<u32>(pixel_count),
+        .pixel_count = static_cast<uint32_t>(pixel_count),
         .bound = bound,
     };
 }
 
-u8 ClusteringProcessor::GetPixel(const std::vector<u8>& data, std::size_t x, std::size_t y) const {
+uint8_t ClusteringProcessor::GetPixel(const std::vector<uint8_t>& data, std::size_t x, std::size_t y) const {
     if ((y * width) + x >= data.size()) {
         return 0;
     }
     return data[(y * width) + x];
 }
 
-void ClusteringProcessor::SetPixel(std::vector<u8>& data, std::size_t x, std::size_t y, u8 value) {
+void ClusteringProcessor::SetPixel(std::vector<uint8_t>& data, std::size_t x, std::size_t y, uint8_t value) {
     if ((y * width) + x >= data.size()) {
         return;
     }
@@ -231,7 +231,7 @@ void ClusteringProcessor::SetDefaultConfig() {
         .height = height,
     };
     current_config.pixel_count_min = 3;
-    current_config.pixel_count_max = static_cast<u32>(GetDataSize(format));
+    current_config.pixel_count_max = static_cast<uint32_t>(GetDataSize(format));
     current_config.is_external_light_filter_enabled = true;
     current_config.object_intensity_min = 150;
 

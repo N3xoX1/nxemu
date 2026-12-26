@@ -5,7 +5,7 @@
 
 #include <array>
 
-#include "yuzu_common/common_types.h"
+#include <cstdint>
 #include "common/uuid.h"
 #include "core/hle/service/set/settings_types.h"
 
@@ -18,12 +18,12 @@ struct PrivateSettings {
     INSERT_PADDING_BYTES(0x20); // Reserved
 
     Common::UUID external_clock_source_id;
-    s64 shutdown_rtc_value;
-    s64 external_steady_clock_internal_offset;
+    int64_t shutdown_rtc_value;
+    int64_t external_steady_clock_internal_offset;
     INSERT_PADDING_BYTES(0x60); // Reserved
 
     // nn::settings::system::PlatformRegion
-    s32 platform_region;
+    int32_t platform_region;
     INSERT_PADDING_BYTES(0x4); // Reserved
 };
 static_assert(offsetof(PrivateSettings, initial_launch_settings) == 0x10);

@@ -248,7 +248,7 @@ std::shared_ptr<FrontendApplet> FrontendAppletHolder::GetApplet(std::shared_ptr<
     case AppletId::NetConnect:
         return std::make_shared<NetConnect>(system, applet, mode);
     default:
-        UNIMPLEMENTED_MSG("No backend implementation exists for applet_id={:02X}! Falling back to stub applet.",static_cast<u8>(id));
+        UNIMPLEMENTED_MSG("No backend implementation exists for applet_id={:02X}! Falling back to stub applet.",static_cast<uint8_t>(id));
         return std::make_shared<StubApplet>(system, applet, id, mode);
     }
 }

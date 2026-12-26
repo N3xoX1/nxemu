@@ -845,7 +845,7 @@ private:
 
     // A vector, or a scalar in the low half of a register. The high half of an integer is zero, unless
     // `in_place`: the caller then reads the half given by xmm_lane, and the other may hold anything.
-    Xmm ValXmm(u32 v, bool in_place = false) {
+    Xmm ValXmm(uint32_t v, bool in_place = false) {
         if (IsZeroVec(v)) {
             const Xmm t = ScratchXmm();
             c.vxorps(t, t, t);

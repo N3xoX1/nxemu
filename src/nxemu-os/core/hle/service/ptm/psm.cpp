@@ -150,7 +150,7 @@ void PSM::GetBatteryChargePercentage(HLERequestContext& ctx) {
 
     IPC::ResponseBuilder rb{ctx, 3};
     rb.Push(ResultSuccess);
-    rb.Push<u32>(battery_charge_percentage);
+    rb.Push<uint32_t>(battery_charge_percentage);
 }
 
 void PSM::GetChargerType(HLERequestContext& ctx) {
@@ -183,33 +183,33 @@ void PSM::GetBatteryAgePercentage(HLERequestContext& ctx) {
     // The ABI does not specify this scalar's scale; retain the existing compatibility value.
     IPC::ResponseBuilder rb{ctx, 4};
     rb.Push(ResultSuccess);
-    rb.PushRaw<f64>(1.0);
+    rb.PushRaw<double>(1.0);
 }
 
 struct BatteryChargeInfoFields {
-    u32 input_current_limit;
-    u32 boost_mode_current_limit;
-    u32 fast_charge_current_limit;
-    u32 charge_voltage_limit;
-    u32 charger_type;
-    u8 hi_z_mode;
-    u8 battery_charging;
-    u8 padding_16[2];
-    u32 vdd50_state;
-    u32 temperature_celcius;
-    u32 battery_charge_percentage;
-    u32 battery_charge_milli_voltage;
-    u32 battery_age_percentage;
-    u32 charger_input_voltage_limit_mirror;
-    u32 usb_power_role;
-    u32 usb_charger_type;
-    u32 charger_input_voltage_limit;
-    u32 charger_input_current_limit;
-    u8 fast_battery_charging;
-    u8 controller_power_supply;
-    u8 otg_request;
-    u8 reserved;
-    u8 unknown_44[0x10];
+    uint32_t input_current_limit;
+    uint32_t boost_mode_current_limit;
+    uint32_t fast_charge_current_limit;
+    uint32_t charge_voltage_limit;
+    uint32_t charger_type;
+    uint8_t hi_z_mode;
+    uint8_t battery_charging;
+    uint8_t padding_16[2];
+    uint32_t vdd50_state;
+    uint32_t temperature_celcius;
+    uint32_t battery_charge_percentage;
+    uint32_t battery_charge_milli_voltage;
+    uint32_t battery_age_percentage;
+    uint32_t charger_input_voltage_limit_mirror;
+    uint32_t usb_power_role;
+    uint32_t usb_charger_type;
+    uint32_t charger_input_voltage_limit;
+    uint32_t charger_input_current_limit;
+    uint8_t fast_battery_charging;
+    uint8_t controller_power_supply;
+    uint8_t otg_request;
+    uint8_t reserved;
+    uint8_t unknown_44[0x10];
 };
 static_assert(sizeof(BatteryChargeInfoFields) == 0x54);
 
@@ -218,16 +218,16 @@ void PSM::GetBatteryChargeInfoFields(HLERequestContext& ctx) {
 
     // This is the 17.0.0+ ABI. Percentages in this structure are expressed in
     // per-cent-mille (100% == 100000), unlike GetBatteryChargePercentage().
-    constexpr u32 FullPercentagePcm = 100000;
-    constexpr u32 NominalBatteryVoltageMv = 4200;
-    constexpr u32 ChargerInputVoltageMv = 5000;
-    constexpr u32 ChargerInputCurrentMa = 3000;
+    constexpr uint32_t FullPercentagePcm = 100000;
+    constexpr uint32_t NominalBatteryVoltageMv = 4200;
+    constexpr uint32_t ChargerInputVoltageMv = 5000;
+    constexpr uint32_t ChargerInputCurrentMa = 3000;
 
     BatteryChargeInfoFields fields{};
     fields.input_current_limit = ChargerInputCurrentMa;
     fields.fast_charge_current_limit = ChargerInputCurrentMa;
     fields.charge_voltage_limit = NominalBatteryVoltageMv;
-    fields.charger_type = static_cast<u32>(charger_type);
+    fields.charger_type = static_cast<uint32_t>(charger_type);
     fields.temperature_celcius = 25000;
     fields.battery_charge_percentage = FullPercentagePcm;
     fields.battery_charge_milli_voltage = NominalBatteryVoltageMv;
@@ -237,7 +237,7 @@ void PSM::GetBatteryChargeInfoFields(HLERequestContext& ctx) {
     fields.charger_input_current_limit = ChargerInputCurrentMa;
 
     IPC::ResponseBuilder rb{
-        ctx, 2 + static_cast<u32>(sizeof(BatteryChargeInfoFields) / sizeof(u32))};
+        ctx, 2 + static_cast<uint32_t>(sizeof(BatteryChargeInfoFields) / sizeof(uint32_t))};
     rb.Push(ResultSuccess);
     rb.PushRaw(fields);
 }

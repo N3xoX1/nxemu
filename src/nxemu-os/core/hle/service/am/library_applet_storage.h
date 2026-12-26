@@ -18,19 +18,19 @@ namespace Service::AM {
 class LibraryAppletStorage {
 public:
     virtual ~LibraryAppletStorage();
-    virtual Result Read(s64 offset, void* buffer, size_t size) = 0;
-    virtual Result Write(s64 offset, const void* buffer, size_t size) = 0;
-    virtual s64 GetSize() = 0;
+    virtual Result Read(int64_t offset, void* buffer, size_t size) = 0;
+    virtual Result Write(int64_t offset, const void* buffer, size_t size) = 0;
+    virtual int64_t GetSize() = 0;
     virtual Kernel::KTransferMemory* GetHandle() = 0;
 
-    std::vector<u8> GetData();
+    std::vector<uint8_t> GetData();
 };
 
-std::shared_ptr<LibraryAppletStorage> CreateStorage(std::vector<u8>&& data);
+std::shared_ptr<LibraryAppletStorage> CreateStorage(std::vector<uint8_t>&& data);
 std::shared_ptr<LibraryAppletStorage> CreateTransferMemoryStorage(Core::Memory::Memory& memory,
                                                                   Kernel::KTransferMemory* trmem,
-                                                                  bool is_writable, s64 size);
+                                                                  bool is_writable, int64_t size);
 std::shared_ptr<LibraryAppletStorage> CreateHandleStorage(Core::Memory::Memory& memory,
-                                                          Kernel::KTransferMemory* trmem, s64 size);
+                                                          Kernel::KTransferMemory* trmem, int64_t size);
 
 } // namespace Service::AM

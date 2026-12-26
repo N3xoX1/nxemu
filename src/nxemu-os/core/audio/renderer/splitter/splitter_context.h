@@ -10,7 +10,7 @@
 
 #include "core/audio/renderer/splitter/splitter_destinations_data.h"
 #include "core/audio/renderer/splitter/splitter_info.h"
-#include "yuzu_common/common_types.h"
+#include <cstdint>
 
 namespace AudioCore {
 struct AudioRendererParameterInternal;
@@ -29,9 +29,9 @@ class BehaviorInfo;
  */
 class SplitterContext {
     struct InParameterHeader {
-        /* 0x00 */ u32 magic; // 'SNDH'
-        /* 0x04 */ s32 info_count;
-        /* 0x08 */ s32 destination_count;
+        /* 0x00 */ uint32_t magic; // 'SNDH'
+        /* 0x04 */ int32_t info_count;
+        /* 0x08 */ int32_t destination_count;
         /* 0x0C */ char unk0C[0x14];
     };
     static_assert(sizeof(InParameterHeader) == 0x20,
@@ -45,7 +45,7 @@ public:
      * @param destination_id - Destination index within the splitter.
      * @return Pointer to the found destination. May be nullptr.
      */
-    SplitterDestinationData* GetDestinationData(s32 splitter_id, s32 destination_id);
+    SplitterDestinationData* GetDestinationData(int32_t splitter_id, int32_t destination_id);
 
     /**
      * Get a splitter from the given index.
@@ -53,21 +53,21 @@ public:
      * @param index    - Index of the desired splitter.
      * @return Splitter requested.
      */
-    SplitterInfo& GetInfo(s32 index);
+    SplitterInfo& GetInfo(int32_t index);
 
     /**
      * Get the total number of splitter destinations.
      *
      * @return Number of destinations.
      */
-    u32 GetDataCount() const;
+    uint32_t GetDataCount() const;
 
     /**
      * Get the total number of splitters.
      *
      * @return Number of splitters.
      */
-    u32 GetInfoCount() const;
+    uint32_t GetInfoCount() const;
 
     /**
      * Get a specific global destination.
@@ -75,7 +75,7 @@ public:
      * @param index - Index of the desired destination.
      * @return The requested destination.
      */
-    SplitterDestinationData& GetData(u32 index);
+    SplitterDestinationData& GetData(uint32_t index);
 
     /**
      * Check if the splitter is in use.
@@ -106,7 +106,7 @@ public:
      *                InParameterHeader. Nothing outside it is read.
      * @return False if the section is invalid or too short.
      */
-    bool Update(std::span<const u8> input);
+    bool Update(std::span<const uint8_t> input);
 
     /**
      * Update the splitters.
@@ -117,7 +117,7 @@ public:
      * @param splitter_count - Number of splitters in the input buffer.
      * @return The offset after the last splitter read.
      */
-    u32 UpdateInfo(std::span<const u8> input, u32 offset, u32 splitter_count);
+    uint32_t UpdateInfo(std::span<const uint8_t> input, uint32_t offset, uint32_t splitter_count);
 
     /**
      * Update the splitters.
@@ -129,7 +129,7 @@ public:
      * @param destination_count - Number of destinations in the input buffer.
      * @return The offset after the last destination read.
      */
-    u32 UpdateData(std::span<const u8> input, u32 offset, u32 destination_count);
+    uint32_t UpdateData(std::span<const uint8_t> input, uint32_t offset, uint32_t destination_count);
 
     /**
      * Update the state of all destinations in all splitters.
@@ -150,7 +150,7 @@ public:
      *
      * @return Number of splitter destinations.
      */
-    u32 GetDestCountPerInfoForCompat() const;
+    uint32_t GetDestCountPerInfoForCompat() const;
 
     /**
      * Calculate the size of the required workbuffer for splitters and destinations.
@@ -159,7 +159,7 @@ public:
      * @param params    - Input parameters with splitter/destination counts.
      * @return Required buffer size.
      */
-    static u64 CalcWorkBufferSize(const BehaviorInfo& behavior,
+    static uint64_t CalcWorkBufferSize(const BehaviorInfo& behavior,
                                   const AudioRendererParameterInternal& params);
 
 private:
@@ -173,18 +173,18 @@ private:
      * @param splitter_bug_fixed    - Is the splitter bug fixed?
      * @param behavior               - Behavior info for feature support.
      */
-    void Setup(std::span<SplitterInfo> splitter_infos, u32 splitter_info_count,
-               SplitterDestinationData* splitter_destinations, u32 destination_count,
+    void Setup(std::span<SplitterInfo> splitter_infos, uint32_t splitter_info_count,
+               SplitterDestinationData* splitter_destinations, uint32_t destination_count,
                bool splitter_bug_fixed, const BehaviorInfo& behavior);
 
     /// Workbuffer for splitters
     std::span<SplitterInfo> splitter_infos{};
     /// Number of splitters in buffer
-    s32 info_count{};
+    int32_t info_count{};
     /// Workbuffer for destinations
     SplitterDestinationData* splitter_destinations{};
     /// Number of destinations in buffer
-    s32 destinations_count{};
+    int32_t destinations_count{};
     /// Is the splitter bug fixed?
     bool splitter_bug_fixed{};
     /// Is explicit previous mix volume reset supported?

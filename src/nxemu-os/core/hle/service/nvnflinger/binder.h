@@ -8,7 +8,7 @@
 
 #include <span>
 
-#include "yuzu_common/common_types.h"
+#include <cstdint>
 
 namespace Kernel {
 class KReadableEvent;
@@ -23,9 +23,9 @@ namespace Service::android {
 class IBinder {
 public:
     virtual ~IBinder() = default;
-    virtual void Transact(u32 code, std::span<const u8> parcel_data, std::span<u8> parcel_reply,
-                          u32 flags) = 0;
-    virtual Kernel::KReadableEvent* GetNativeHandle(u32 type_id) = 0;
+    virtual void Transact(uint32_t code, std::span<const uint8_t> parcel_data, std::span<uint8_t> parcel_reply,
+                          uint32_t flags) = 0;
+    virtual Kernel::KReadableEvent* GetNativeHandle(uint32_t type_id) = 0;
 };
 
 } // namespace Service::android

@@ -9,7 +9,7 @@
 
 #include "common/bit_field.h"
 #include "yuzu_common/common_funcs.h"
-#include "yuzu_common/common_types.h"
+#include <cstdint>
 
 namespace Tegra {
 
@@ -21,7 +21,7 @@ class SyncptIncrManager;
 class Vic;
 } // namespace Host1x
 
-enum class ChSubmissionMode : u32 {
+enum class ChSubmissionMode : uint32_t {
     SetClass = 0,
     Incrementing = 1,
     NonIncrementing = 2,
@@ -31,7 +31,7 @@ enum class ChSubmissionMode : u32 {
     Gather = 6,
 };
 
-enum class ChClassId : u32 {
+enum class ChClassId : uint32_t {
     NoClass = 0x0,
     Control = 0x1,
     VideoEncodeMpeg = 0x20,
@@ -50,17 +50,17 @@ enum class ChClassId : u32 {
 };
 
 union ChCommandHeader {
-    u32 raw;
-    BitField<0, 16, u32> value;
-    BitField<16, 12, u32> method_offset;
+    uint32_t raw;
+    BitField<0, 16, uint32_t> value;
+    BitField<16, 12, uint32_t> method_offset;
     BitField<28, 4, ChSubmissionMode> submission_mode;
 };
-static_assert(sizeof(ChCommandHeader) == sizeof(u32), "ChCommand header is an invalid size");
+static_assert(sizeof(ChCommandHeader) == sizeof(uint32_t), "ChCommand header is an invalid size");
 
 struct ChCommand {
     ChClassId class_id{};
     int method_offset{};
-    std::vector<u32> arguments;
+    std::vector<uint32_t> arguments;
 };
 
 using ChCommandHeaderList = std::vector<ChCommandHeader>;
@@ -82,10 +82,10 @@ struct ThiRegisters {
     u32_le int_mask{};
 };
 
-enum class ThiMethod : u32 {
-    IncSyncpt = offsetof(ThiRegisters, increment_syncpt) / sizeof(u32),
-    SetMethod0 = offsetof(ThiRegisters, method_0) / sizeof(u32),
-    SetMethod1 = offsetof(ThiRegisters, method_1) / sizeof(u32),
+enum class ThiMethod : uint32_t {
+    IncSyncpt = offsetof(ThiRegisters, increment_syncpt) / sizeof(uint32_t),
+    SetMethod0 = offsetof(ThiRegisters, method_0) / sizeof(uint32_t),
+    SetMethod1 = offsetof(ThiRegisters, method_1) / sizeof(uint32_t),
 };
 
 class CDmaPusher {
@@ -98,10 +98,10 @@ public:
 
 private:
     /// Invoke command class devices to execute the command based on the current state
-    void ExecuteCommand(u32 state_offset, u32 data);
+    void ExecuteCommand(uint32_t state_offset, uint32_t data);
 
     /// Write arguments value to the ThiRegisters member at the specified offset
-    void ThiStateWrite(ThiRegisters& state, u32 offset, u32 argument);
+    void ThiStateWrite(ThiRegisters& state, uint32_t offset, uint32_t argument);
 
     std::stop_token stop;
     Host1x::Host1x& host1x;
@@ -113,9 +113,9 @@ private:
     ThiRegisters vic_thi_state{};
     ThiRegisters nvdec_thi_state{};
 
-    u32 count{};
-    u32 offset{};
-    u32 mask{};
+    uint32_t count{};
+    uint32_t offset{};
+    uint32_t mask{};
     bool incrementing{};
 };
 

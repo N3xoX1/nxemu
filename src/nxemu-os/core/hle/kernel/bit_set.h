@@ -8,7 +8,7 @@
 
 #include "common/alignment.h"
 #include "common/bit_util.h"
-#include "yuzu_common/common_types.h"
+#include <cstdint>
 
 namespace Common {
 
@@ -52,7 +52,7 @@ public:
 
 private:
     static_assert(std::is_unsigned_v<Storage>);
-    static_assert(sizeof(Storage) <= sizeof(u64));
+    static_assert(sizeof(Storage) <= sizeof(uint64_t));
 
     static constexpr size_t FlagsPerWord = BitSize<Storage>();
     static constexpr size_t NumWords = AlignUp(N, FlagsPerWord) / FlagsPerWord;
@@ -72,15 +72,15 @@ private:
 } // namespace impl
 
 template <size_t N>
-using BitSet8 = impl::BitSet<u8, N>;
+using BitSet8 = impl::BitSet<uint8_t, N>;
 
 template <size_t N>
-using BitSet16 = impl::BitSet<u16, N>;
+using BitSet16 = impl::BitSet<uint16_t, N>;
 
 template <size_t N>
-using BitSet32 = impl::BitSet<u32, N>;
+using BitSet32 = impl::BitSet<uint32_t, N>;
 
 template <size_t N>
-using BitSet64 = impl::BitSet<u64, N>;
+using BitSet64 = impl::BitSet<uint64_t, N>;
 
 } // namespace Common

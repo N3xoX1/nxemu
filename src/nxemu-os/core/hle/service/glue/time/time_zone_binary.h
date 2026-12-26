@@ -21,12 +21,12 @@ void GetTimeZoneBinaryListPath(std::string& out_path);
 void GetTimeZoneBinaryVersionPath(std::string& out_path);
 void GetTimeZoneZonePath(std::string& out_path, const Service::PSC::Time::LocationName& name);
 bool IsTimeZoneBinaryValid(Core::System & system, const Service::PSC::Time::LocationName& name);
-u32 GetTimeZoneCount(Core::System & system);
+uint32_t GetTimeZoneCount(Core::System & system);
 Result GetTimeZoneVersion(Core::System & system, Service::PSC::Time::RuleVersion& out_rule_version);
-Result GetTimeZoneRule(Core::System & system, std::span<const u8>& out_rule, size_t& out_rule_size,
+Result GetTimeZoneRule(Core::System & system, std::span<const uint8_t>& out_rule, size_t& out_rule_size,
                        const Service::PSC::Time::LocationName& name);
-Result GetTimeZoneLocationList(Core::System & system, u32& out_count,
+Result GetTimeZoneLocationList(Core::System & system, uint32_t& out_count,
                                std::span<Service::PSC::Time::LocationName> out_names,
-                               size_t max_names, u32 index);
+                               size_t max_names, uint32_t index);
 
 } // namespace Service::Glue::Time

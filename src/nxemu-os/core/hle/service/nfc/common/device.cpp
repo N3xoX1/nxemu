@@ -35,7 +35,8 @@
 #include "yuzu_common/logging/log.h"
 #include "yuzu_common/string_util.h"
 #include "common/tiny_mt.h"
-#include "yuzu_common/common_types.h"
+#include <array>
+#include <cstdint>
 #include "hid_core/frontend/emulated_controller.h"
 #include "hid_core/hid_core.h"
 #include "hid_core/hid_types.h"
@@ -46,7 +47,7 @@ namespace
 {
 bool IsPlainAmiiboValid(const NFP::NTAG215File& data)
 {
-    constexpr u8 CascadeTag = 0x88;
+    constexpr uint8_t CascadeTag = 0x88;
     const bool valid_uuid =
         (CascadeTag ^ data.uid.part1[0] ^ data.uid.part1[1] ^ data.uid.part1[2]) ==
             data.uid.crc_check1 &&
@@ -151,7 +152,7 @@ void NfcDevice::NpadUpdate(ControllerTriggerType type)
     }
 }
 
-bool NfcDevice::LoadNfcTag(u8 protocol, u8 tag_type, u8 uuid_length, UniqueSerialNumber uuid)
+bool NfcDevice::LoadNfcTag(uint8_t protocol, uint8_t tag_type, uint8_t uuid_length, UniqueSerialNumber uuid)
 {
     if (device_state != DeviceState::SearchingForTag)
     {
@@ -159,15 +160,15 @@ bool NfcDevice::LoadNfcTag(u8 protocol, u8 tag_type, u8 uuid_length, UniqueSeria
         return false;
     }
 
-    if ((protocol & static_cast<u8>(allowed_protocols)) == 0)
+    if ((protocol & static_cast<uint8_t>(allowed_protocols)) == 0)
     {
         LOG_ERROR(Service_NFC, "Protocol not supported {}", protocol);
         return false;
     }
 
-    if (tag_type == static_cast<u8>(TagType::Type2))
+    if (tag_type == static_cast<uint8_t>(TagType::Type2))
     {
-        std::vector<u8> data{};
+        std::vector<uint8_t> data{};
         if (npad_device->ReadAmiiboData(data) && data.size() >= sizeof(NFP::NTAG215File))
         {
             NFP::NTAG215File plain_tag{};
@@ -199,7 +200,7 @@ bool NfcDevice::LoadNfcTag(u8 protocol, u8 tag_type, u8 uuid_length, UniqueSeria
 
 bool NfcDevice::LoadAmiiboData()
 {
-    std::vector<u8> data{};
+    std::vector<uint8_t> data{};
 
     if (!npad_device->ReadAmiiboData(data))
     {
@@ -355,7 +356,7 @@ Result NfcDevice::GetTagInfo(NFP::TagInfo & tag_info) const
     if (real_tag_info.tag_type == TagType::Type2 && osSettings.random_amiibo_id)
     {
         Common::TinyMT rng{};
-        rng.Initialize(static_cast<u32>(GetCurrentPosixTime()));
+        rng.Initialize(static_cast<uint32_t>(GetCurrentPosixTime()));
         rng.GenerateRandomBytes(tag_info.uuid.data(), tag_info.uuid_length);
     }
 
@@ -412,7 +413,7 @@ Result NfcDevice::ReadMifare(std::span<const MifareReadBlockParameter> parameter
         {
             continue;
         }
-        request.data[i].command = static_cast<u8>(parameters[i].sector_key.command);
+        request.data[i].command = static_cast<uint8_t>(parameters[i].sector_key.command);
         request.data[i].sector = parameters[i].sector_number;
         memcpy(request.data[i].key, parameters[i].sector_key.sector_key.data(), sizeof(KeyData));
     }
@@ -476,7 +477,7 @@ Result NfcDevice::WriteMifare(std::span<const MifareWriteBlockParameter> paramet
         {
             continue;
         }
-        request.data[i].command = static_cast<u8>(parameters[i].sector_key.command);
+        request.data[i].command = static_cast<uint8_t>(parameters[i].sector_key.command);
         request.data[i].sector = parameters[i].sector_number;
         memcpy(request.data[i].key, parameters[i].sector_key.sector_key.data(), sizeof(KeyData));
         memcpy(request.data[i].data, parameters[i].data.data(), sizeof(DataBlock));
@@ -490,8 +491,8 @@ Result NfcDevice::WriteMifare(std::span<const MifareWriteBlockParameter> paramet
     return result;
 }
 
-Result NfcDevice::SendCommandByPassThrough(const s64 & timeout, std::span<const u8> command_data,
-                                           std::span<u8> out_data)
+Result NfcDevice::SendCommandByPassThrough(const int64_t & timeout, std::span<const uint8_t> command_data,
+                                           std::span<uint8_t> out_data)
 {
     // Not implemented
     return ResultSuccess;
@@ -541,7 +542,7 @@ Result NfcDevice::Mount(NFP::ModelType model_type, NFP::MountTarget mount_target
          HasBackup(real_tag_info.uuid, real_tag_info.uuid_length).IsError());
     if (!is_corrupted && create_backup)
     {
-        std::array<u8, sizeof(NFP::NTAG215File)> data{};
+        std::array<uint8_t, sizeof(NFP::NTAG215File)> data{};
         memcpy(data.data(), &tag_data, sizeof(tag_data));
         WriteBackupData(real_tag_info.uuid, real_tag_info.uuid_length, data);
     }
@@ -674,7 +675,7 @@ Result NfcDevice::FlushWithBreak(NFP::BreakType break_type)
         return ResultWrongDeviceState;
     }
 
-    std::vector<u8> data(sizeof(NFP::NTAG215File));
+    std::vector<uint8_t> data(sizeof(NFP::NTAG215File));
     memcpy(data.data(), &tag_data, sizeof(tag_data));
 
     if (!npad_device->WriteNfc(data))
@@ -699,7 +700,7 @@ Result NfcDevice::Restore()
         return ResultWrongDeviceState;
     }
 
-    std::array<u8, sizeof(NFP::NTAG215File)> data{};
+    std::array<uint8_t, sizeof(NFP::NTAG215File)> data{};
     Result result = ReadBackupData(real_tag_info.uuid, real_tag_info.uuid_length, data);
     if (result.IsError())
     {
@@ -892,14 +893,14 @@ Result NfcDevice::GetAdminInfo(NFP::AdminInfo & admin_info) const
         return ResultWrongDeviceState;
     }
 
-    u8 flags = static_cast<u8>(tag_data.settings.settings.raw >> 0x4);
+    uint8_t flags = static_cast<uint8_t>(tag_data.settings.settings.raw >> 0x4);
     if (tag_data.settings.settings.amiibo_initialized == 0)
     {
         flags = flags & 0xfe;
     }
 
-    u64 application_id = 0;
-    u32 application_area_id = 0;
+    uint64_t application_id = 0;
+    uint32_t application_area_id = 0;
     NFP::AppAreaVersion app_area_version = NFP::AppAreaVersion::NotSet;
     if (tag_data.settings.settings.appdata_initialized != 0)
     {
@@ -910,10 +911,10 @@ Result NfcDevice::GetAdminInfo(NFP::AdminInfo & admin_info) const
         // Restore application id to original value
         if (application_id >> 0x38 != 0)
         {
-            const u8 application_byte = tag_data.application_id_byte & 0xf;
+            const uint8_t application_byte = tag_data.application_id_byte & 0xf;
             application_id =
                 RemoveVersionByte(application_id) |
-                (static_cast<u64>(application_byte) << NFP::application_id_version_offset);
+                (static_cast<uint64_t>(application_byte) << NFP::application_id_version_offset);
         }
 
         application_area_id = tag_data.application_area_id;
@@ -956,14 +957,14 @@ Result NfcDevice::DeleteRegisterInfo()
     }
 
     Common::TinyMT rng{};
-    rng.Initialize(static_cast<u32>(GetCurrentPosixTime()));
+    rng.Initialize(static_cast<uint32_t>(GetCurrentPosixTime()));
     rng.GenerateRandomBytes(&tag_data.owner_mii, sizeof(tag_data.owner_mii));
     rng.GenerateRandomBytes(&tag_data.settings.amiibo_name, sizeof(tag_data.settings.amiibo_name));
-    rng.GenerateRandomBytes(&tag_data.unknown, sizeof(u8));
-    rng.GenerateRandomBytes(&tag_data.unknown2[0], sizeof(u32));
-    rng.GenerateRandomBytes(&tag_data.unknown2[1], sizeof(u32));
-    rng.GenerateRandomBytes(&tag_data.register_info_crc, sizeof(u32));
-    rng.GenerateRandomBytes(&tag_data.settings.init_date, sizeof(u32));
+    rng.GenerateRandomBytes(&tag_data.unknown, sizeof(uint8_t));
+    rng.GenerateRandomBytes(&tag_data.unknown2[0], sizeof(uint32_t));
+    rng.GenerateRandomBytes(&tag_data.unknown2[1], sizeof(uint32_t));
+    rng.GenerateRandomBytes(&tag_data.register_info_crc, sizeof(uint32_t));
+    rng.GenerateRandomBytes(&tag_data.settings.init_date, sizeof(uint32_t));
     tag_data.settings.settings.font_region.Assign(0);
     tag_data.settings.settings.amiibo_initialized.Assign(0);
 
@@ -1032,7 +1033,7 @@ Result NfcDevice::Format()
     return Flush();
 }
 
-Result NfcDevice::OpenApplicationArea(u32 access_id)
+Result NfcDevice::OpenApplicationArea(uint32_t access_id)
 {
     if (device_state != DeviceState::TagMounted)
     {
@@ -1067,7 +1068,7 @@ Result NfcDevice::OpenApplicationArea(u32 access_id)
     return ResultSuccess;
 }
 
-Result NfcDevice::GetApplicationAreaId(u32 & application_area_id) const
+Result NfcDevice::GetApplicationAreaId(uint32_t & application_area_id) const
 {
     application_area_id = {};
 
@@ -1098,7 +1099,7 @@ Result NfcDevice::GetApplicationAreaId(u32 & application_area_id) const
     return ResultSuccess;
 }
 
-Result NfcDevice::GetApplicationArea(std::span<u8> data) const
+Result NfcDevice::GetApplicationArea(std::span<uint8_t> data) const
 {
     if (device_state != DeviceState::TagMounted)
     {
@@ -1134,7 +1135,7 @@ Result NfcDevice::GetApplicationArea(std::span<u8> data) const
     return ResultSuccess;
 }
 
-Result NfcDevice::SetApplicationArea(std::span<const u8> data)
+Result NfcDevice::SetApplicationArea(std::span<const uint8_t> data)
 {
     if (device_state != DeviceState::TagMounted)
     {
@@ -1171,7 +1172,7 @@ Result NfcDevice::SetApplicationArea(std::span<const u8> data)
     }
 
     Common::TinyMT rng{};
-    rng.Initialize(static_cast<u32>(GetCurrentPosixTime()));
+    rng.Initialize(static_cast<uint32_t>(GetCurrentPosixTime()));
     std::memcpy(tag_data.application_area.data(), data.data(), data.size());
     // Fill remaining data with random numbers
     rng.GenerateRandomBytes(tag_data.application_area.data() + data.size(),
@@ -1187,7 +1188,7 @@ Result NfcDevice::SetApplicationArea(std::span<const u8> data)
     return ResultSuccess;
 }
 
-Result NfcDevice::CreateApplicationArea(u32 access_id, std::span<const u8> data)
+Result NfcDevice::CreateApplicationArea(uint32_t access_id, std::span<const uint8_t> data)
 {
     if (device_state != DeviceState::TagMounted)
     {
@@ -1208,7 +1209,7 @@ Result NfcDevice::CreateApplicationArea(u32 access_id, std::span<const u8> data)
     return RecreateApplicationArea(access_id, data);
 }
 
-Result NfcDevice::RecreateApplicationArea(u32 access_id, std::span<const u8> data)
+Result NfcDevice::RecreateApplicationArea(uint32_t access_id, std::span<const uint8_t> data)
 {
     if (device_state != DeviceState::TagMounted)
     {
@@ -1239,7 +1240,7 @@ Result NfcDevice::RecreateApplicationArea(u32 access_id, std::span<const u8> dat
     }
 
     Common::TinyMT rng{};
-    rng.Initialize(static_cast<u32>(GetCurrentPosixTime()));
+    rng.Initialize(static_cast<uint32_t>(GetCurrentPosixTime()));
     std::memcpy(tag_data.application_area.data(), data.data(), data.size());
     // Fill remaining data with random numbers
     rng.GenerateRandomBytes(tag_data.application_area.data() + data.size(),
@@ -1250,12 +1251,12 @@ Result NfcDevice::RecreateApplicationArea(u32 access_id, std::span<const u8> dat
         tag_data.application_write_counter++;
     }
 
-    const u64 application_id = system.GetApplicationProcessProgramID();
+    const uint64_t application_id = system.GetApplicationProcessProgramID();
 
     tag_data.application_id_byte =
-        static_cast<u8>(application_id >> NFP::application_id_version_offset & 0xf);
+        static_cast<uint8_t>(application_id >> NFP::application_id_version_offset & 0xf);
     tag_data.application_id =
-        RemoveVersionByte(application_id) | (static_cast<u64>(NFP::AppAreaVersion::NintendoSwitch)
+        RemoveVersionByte(application_id) | (static_cast<uint64_t>(NFP::AppAreaVersion::NintendoSwitch)
                                              << NFP::application_id_version_offset);
     tag_data.settings.settings.appdata_initialized.Assign(1);
     tag_data.application_area_id = access_id;
@@ -1296,11 +1297,11 @@ Result NfcDevice::DeleteApplicationArea()
     }
 
     Common::TinyMT rng{};
-    rng.Initialize(static_cast<u32>(GetCurrentPosixTime()));
+    rng.Initialize(static_cast<uint32_t>(GetCurrentPosixTime()));
     rng.GenerateRandomBytes(tag_data.application_area.data(), sizeof(NFP::ApplicationArea));
-    rng.GenerateRandomBytes(&tag_data.application_id, sizeof(u64));
-    rng.GenerateRandomBytes(&tag_data.application_area_id, sizeof(u32));
-    rng.GenerateRandomBytes(&tag_data.application_id_byte, sizeof(u8));
+    rng.GenerateRandomBytes(&tag_data.application_id, sizeof(uint64_t));
+    rng.GenerateRandomBytes(&tag_data.application_area_id, sizeof(uint32_t));
+    rng.GenerateRandomBytes(&tag_data.application_id_byte, sizeof(uint8_t));
     tag_data.settings.settings.appdata_initialized.Assign(0);
     tag_data.unknown = {};
     tag_data.unknown2 = {};
@@ -1353,7 +1354,7 @@ Result NfcDevice::GetAll(NFP::NfpData & data) const
     }
 
     NFP::CommonInfo common_info{};
-    const u64 application_id = tag_data.application_id;
+    const uint64_t application_id = tag_data.application_id;
 
     GetCommonInfo(common_info);
 
@@ -1473,7 +1474,7 @@ Result NfcDevice::HasBackup(const NFP::TagUuid & tag_uid) const
     return HasBackup(uuid, sizeof(NFP::TagUuid));
 }
 
-Result NfcDevice::ReadBackupData(const UniqueSerialNumber & uid, std::size_t uuid_size, std::span<u8> data) const
+Result NfcDevice::ReadBackupData(const UniqueSerialNumber & uid, std::size_t uuid_size, std::span<uint8_t> data) const
 {
     ASSERT_MSG(uuid_size < sizeof(UniqueSerialNumber), "Invalid UUID size");
     constexpr auto backup_dir = "backup";
@@ -1497,14 +1498,14 @@ Result NfcDevice::ReadBackupData(const UniqueSerialNumber & uid, std::size_t uui
     return ResultSuccess;
 }
 
-Result NfcDevice::ReadBackupData(const NFP::TagUuid & tag_uid, std::span<u8> data) const
+Result NfcDevice::ReadBackupData(const NFP::TagUuid & tag_uid, std::span<uint8_t> data) const
 {
     UniqueSerialNumber uuid{};
     memcpy(uuid.data(), &tag_uid, sizeof(NFP::TagUuid));
     return ReadBackupData(uuid, sizeof(NFP::TagUuid), data);
 }
 
-Result NfcDevice::WriteBackupData(const UniqueSerialNumber & uid, std::size_t uuid_size, std::span<const u8> data)
+Result NfcDevice::WriteBackupData(const UniqueSerialNumber & uid, std::size_t uuid_size, std::span<const uint8_t> data)
 {
     ASSERT_MSG(uuid_size < sizeof(UniqueSerialNumber), "Invalid UUID size");
     constexpr auto backup_dir = "backup";
@@ -1539,14 +1540,14 @@ Result NfcDevice::WriteBackupData(const UniqueSerialNumber & uid, std::size_t uu
     return ResultSuccess;
 }
 
-Result NfcDevice::WriteBackupData(const NFP::TagUuid & tag_uid, std::span<const u8> data)
+Result NfcDevice::WriteBackupData(const NFP::TagUuid & tag_uid, std::span<const uint8_t> data)
 {
     UniqueSerialNumber uuid{};
     memcpy(uuid.data(), &tag_uid, sizeof(NFP::TagUuid));
     return WriteBackupData(uuid, sizeof(NFP::TagUuid), data);
 }
 
-Result NfcDevice::WriteNtf(std::span<const u8> data)
+Result NfcDevice::WriteNtf(std::span<const uint8_t> data)
 {
     if (device_state != DeviceState::TagMounted)
     {
@@ -1575,7 +1576,7 @@ NFP::AmiiboName NfcDevice::GetAmiiboName(const NFP::AmiiboSettings & settings) c
     // Convert from big endian to little endian
     for (std::size_t i = 0; i < NFP::amiibo_name_length; i++)
     {
-        settings_amiibo_name[i] = static_cast<u16>(settings.amiibo_name[i]);
+        settings_amiibo_name[i] = static_cast<uint16_t>(settings.amiibo_name[i]);
     }
 
     // Convert from utf16 to utf8
@@ -1600,7 +1601,7 @@ void NfcDevice::SetAmiiboName(NFP::AmiiboSettings & settings, const NFP::AmiiboN
     }
 }
 
-NFP::AmiiboDate NfcDevice::GetAmiiboDate(s64 posix_time) const
+NFP::AmiiboDate NfcDevice::GetAmiiboDate(int64_t posix_time) const
 {
     auto static_service = system.ServiceManager().GetService<Service::Glue::Time::StaticService>("time:u", true);
 
@@ -1626,7 +1627,7 @@ NFP::AmiiboDate NfcDevice::GetAmiiboDate(s64 posix_time) const
     return amiibo_date;
 }
 
-s64 NfcDevice::GetCurrentPosixTime() const
+int64_t NfcDevice::GetCurrentPosixTime() const
 {
     auto static_service = system.ServiceManager().GetService<Service::Glue::Time::StaticService>("time:u", true);
 
@@ -1638,7 +1639,7 @@ s64 NfcDevice::GetCurrentPosixTime() const
     return time_point.time_point;
 }
 
-u64 NfcDevice::RemoveVersionByte(u64 application_id) const
+uint64_t NfcDevice::RemoveVersionByte(uint64_t application_id) const
 {
     return application_id & ~(0xfULL << NFP::application_id_version_offset);
 }
@@ -1653,7 +1654,7 @@ void NfcDevice::UpdateSettingsCrc()
     }
 
     // TODO: this reads data from a global, find what it is
-    std::array<u8, 8> unknown_input{};
+    std::array<uint8_t, 8> unknown_input{};
     boost::crc_32_type crc;
     crc.process_bytes(&unknown_input, sizeof(unknown_input));
     settings.crc = crc.checksum();
@@ -1665,10 +1666,10 @@ void NfcDevice::UpdateRegisterInfoCrc()
     struct CrcData
     {
         Mii::Ver3StoreData mii;
-        u8 application_id_byte;
-        u8 unknown;
+        uint8_t application_id_byte;
+        uint8_t unknown;
         Mii::NfpStoreDataExtension mii_extension;
-        std::array<u32, 0x5> unknown2;
+        std::array<uint32_t, 0x5> unknown2;
     };
     static_assert(sizeof(CrcData) == 0x7e, "CrcData is an invalid size");
 #pragma pack(pop)
@@ -1692,10 +1693,10 @@ void NfcDevice::BuildAmiiboWithoutKeys(NFP::NTAG215File & stubbed_tag_data,
     UNIMPLEMENTED();
 }
 
-u64 NfcDevice::GetHandle() const
+uint64_t NfcDevice::GetHandle() const
 {
     // Generate a handle based of the npad id
-    return static_cast<u64>(npad_id);
+    return static_cast<uint64_t>(npad_id);
 }
 
 DeviceState NfcDevice::GetCurrentState() const

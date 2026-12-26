@@ -19,7 +19,7 @@ class IOverwriteEventHolder;
 
 class IServiceCreator final : public ServiceFramework<IServiceCreator> {
 public:
-    explicit IServiceCreator(Core::System& system_, u32 permissions_, const char* name_);
+    explicit IServiceCreator(Core::System& system_, uint32_t permissions_, const char* name_);
     ~IServiceCreator() override;
 
 private:
@@ -29,7 +29,7 @@ private:
     Result CreateNewsDatabaseService(OutInterface<INewsDatabaseService> out_interface);
     Result CreateOverwriteEventHolder(OutInterface<IOverwriteEventHolder> out_interface);
 
-    u32 permissions;
+    uint32_t permissions;
 };
 
 } // namespace Service::News

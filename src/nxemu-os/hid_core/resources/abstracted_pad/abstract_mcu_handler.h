@@ -3,7 +3,8 @@
 
 #pragma once
 
-#include "yuzu_common/common_types.h"
+#include <array>
+#include <cstdint>
 #include "core/hle/result.h"
 #include "hid_core/hid_types.h"
 
@@ -12,7 +13,7 @@ struct IAbstractedPad;
 class NpadAbstractedPadHolder;
 class NpadAbstractPropertiesHandler;
 
-enum class NpadMcuState : u32 {
+enum class NpadMcuState : uint32_t {
     None,
     Available,
     Active,
@@ -38,15 +39,15 @@ public:
     Result DecrementRefCounter();
 
     void UpdateMcuState();
-    Result GetAbstractedPad(IAbstractedPad** data, u32 mcu_index);
-    NpadMcuState GetMcuState(u32 mcu_index);
-    Result SetMcuState(bool is_enabled, u32 mcu_index);
+    Result GetAbstractedPad(IAbstractedPad** data, uint32_t mcu_index);
+    NpadMcuState GetMcuState(uint32_t mcu_index);
+    Result SetMcuState(bool is_enabled, uint32_t mcu_index);
 
 private:
     NpadAbstractedPadHolder* abstract_pad_holder{nullptr};
     NpadAbstractPropertiesHandler* properties_handler{nullptr};
 
-    s32 ref_counter{};
+    int32_t ref_counter{};
     std::array<NpadMcuHolder, 2> mcu_holder{};
 };
 } // namespace Service::HID

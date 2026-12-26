@@ -6,7 +6,7 @@
 #include <vector>
 
 #include "yuzu_common/common_funcs.h"
-#include "yuzu_common/common_types.h"
+#include <cstdint>
 #include "common/swap.h"
 #include "core/hle/service/nvdrv/devices/nvdevice.h"
 
@@ -25,17 +25,17 @@ public:
                              NvCore::Container& core_);
     ~nvhost_ctrl_gpu() override;
 
-    NvResult Ioctl1(DeviceFD fd, Ioctl command, std::span<const u8> input,
-                    std::span<u8> output) override;
-    NvResult Ioctl2(DeviceFD fd, Ioctl command, std::span<const u8> input,
-                    std::span<const u8> inline_input, std::span<u8> output) override;
-    NvResult Ioctl3(DeviceFD fd, Ioctl command, std::span<const u8> input, std::span<u8> output,
-                    std::span<u8> inline_output) override;
+    NvResult Ioctl1(DeviceFD fd, Ioctl command, std::span<const uint8_t> input,
+                    std::span<uint8_t> output) override;
+    NvResult Ioctl2(DeviceFD fd, Ioctl command, std::span<const uint8_t> input,
+                    std::span<const uint8_t> inline_input, std::span<uint8_t> output) override;
+    NvResult Ioctl3(DeviceFD fd, Ioctl command, std::span<const uint8_t> input, std::span<uint8_t> output,
+                    std::span<uint8_t> inline_output) override;
 
     void OnOpen(NvCore::SessionId session_id, DeviceFD fd) override;
     void OnClose(DeviceFD fd) override;
 
-    Kernel::KEvent* QueryEvent(u32 event_id) override;
+    Kernel::KEvent* QueryEvent(uint32_t event_id) override;
 
 private:
     struct IoctlGpuCharacteristics {
@@ -104,10 +104,10 @@ private:
     static_assert(sizeof(IoctlNumVsms) == 8, "IoctlNumVsms is incorrect size");
 
     struct IoctlVsmsMapping {
-        u8 sm0_gpc_index{};
-        u8 sm0_tpc_index{};
-        u8 sm1_gpc_index{};
-        u8 sm1_tpc_index{};
+        uint8_t sm0_gpc_index{};
+        uint8_t sm0_tpc_index{};
+        uint8_t sm1_gpc_index{};
+        uint8_t sm1_tpc_index{};
         u32_le reserved{};
     };
     static_assert(sizeof(IoctlVsmsMapping) == 8, "IoctlVsmsMapping is incorrect size");
@@ -175,7 +175,7 @@ private:
                                  std::span<IoctlGpuCharacteristics> gpu_characteristics);
 
     NvResult GetTPCMasks1(IoctlGpuGetTpcMasksArgs& params);
-    NvResult GetTPCMasks3(IoctlGpuGetTpcMasksArgs& params, std::span<u32> tpc_mask);
+    NvResult GetTPCMasks3(IoctlGpuGetTpcMasksArgs& params, std::span<uint32_t> tpc_mask);
 
     NvResult GetNumVsms(IoctlNumVsms& params);
     NvResult GetVsmsMapping(IoctlVsmsMapping& params);

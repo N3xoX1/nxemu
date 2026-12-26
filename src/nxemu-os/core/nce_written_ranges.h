@@ -6,12 +6,12 @@
 #if defined(__aarch64__)
 #include <arm_neon.h>
 #endif
-#include "yuzu_common/common_types.h"
+#include <cstdint>
 
 namespace Core {
 
 namespace nce_detail {
-inline bool EqualBlock64(const u8 * a, const u8 * b) noexcept {
+inline bool EqualBlock64(const uint8_t * a, const uint8_t * b) noexcept {
 #if defined(__aarch64__)
     const uint8x16_t d0 = veorq_u8(vld1q_u8(a + 0), vld1q_u8(b + 0));
     const uint8x16_t d1 = veorq_u8(vld1q_u8(a + 16), vld1q_u8(b + 16));
@@ -29,31 +29,31 @@ inline bool EqualBlock64(const u8 * a, const u8 * b) noexcept {
 // Skip unchanged 64-byte blocks, but never merge across an unchanged word: it can
 // contain a GPU write that has not been downloaded to guest memory yet.
 template <typename Func>
-void ForEachNceWrittenRange(const u8 * current, const u8 * snapshot, u64 page_size, Func && func)
+void ForEachNceWrittenRange(const uint8_t * current, const uint8_t * snapshot, uint64_t page_size, Func && func)
 {
-    constexpr u64 granularity = 64;
-    constexpr u64 word = 4;
-    u64 begin = page_size;
-    const auto finish = [&](u64 end) {
+    constexpr uint64_t granularity = 64;
+    constexpr uint64_t word = 4;
+    uint64_t begin = page_size;
+    const auto finish = [&](uint64_t end) {
         if (begin != page_size) {
             func(begin, end - begin);
             begin = page_size;
         }
     };
-    for (u64 block = 0; block < page_size;) {
-        const u64 block_size = std::min(granularity, page_size - block);
-        const u64 end = block + block_size;
+    for (uint64_t block = 0; block < page_size;) {
+        const uint64_t block_size = std::min(granularity, page_size - block);
+        const uint64_t end = block + block_size;
         const bool same = block_size == 64 ? nce_detail::EqualBlock64(current + block, snapshot + block)
                                            : (std::memcmp(current + block, snapshot + block, block_size) == 0);
         if (same) {
             finish(block);
         } else {
-            for (u64 offset = block; offset < end;) {
-                const u64 size = std::min(word, end - offset);
+            for (uint64_t offset = block; offset < end;) {
+                const uint64_t size = std::min(word, end - offset);
                 bool same_word;
                 if (size == 4) {
-                    u32 cur_word;
-                    u32 snap_word;
+                    uint32_t cur_word;
+                    uint32_t snap_word;
                     std::memcpy(&cur_word, current + offset, 4);
                     std::memcpy(&snap_word, snapshot + offset, 4);
                     same_word = (cur_word == snap_word);
@@ -74,9 +74,9 @@ void ForEachNceWrittenRange(const u8 * current, const u8 * snapshot, u64 page_si
 }
 
 namespace nce_detail {
-inline bool WordEquals(const u8 * a, const u8 * b) noexcept {
-    u32 wa;
-    u32 wb;
+inline bool WordEquals(const uint8_t * a, const uint8_t * b) noexcept {
+    uint32_t wa;
+    uint32_t wb;
     std::memcpy(&wa, a, 4);
     std::memcpy(&wb, b, 4);
     return wa == wb;
@@ -89,16 +89,16 @@ inline bool WordEquals(const u8 * a, const u8 * b) noexcept {
 // byte differs from the snapshot is treated as CPU-owned and kept intact in both
 // page_dst and page_ref so the subsequent flush reports the complete CPU word.
 // Caller guarantees chunk_off + chunk_size <= page_size and page_size is a multiple of 4.
-inline void MergeNceReadbackWords(u8 * page_ref, u8 * page_dst, u64 chunk_off, const u8 * src,
-                                  u64 chunk_size) noexcept
+inline void MergeNceReadbackWords(uint8_t * page_ref, uint8_t * page_dst, uint64_t chunk_off, const uint8_t * src,
+                                  uint64_t chunk_size) noexcept
 {
     if (chunk_size == 0)
     {
         return;
     }
-    const u64 chunk_end = chunk_off + chunk_size;
-    const u64 span_begin = chunk_off & ~u64{3};
-    const u64 span_end = (chunk_end + 3) & ~u64{3};
+    const uint64_t chunk_end = chunk_off + chunk_size;
+    const uint64_t span_begin = chunk_off & ~uint64_t{3};
+    const uint64_t span_end = (chunk_end + 3) & ~uint64_t{3};
 
     // Fast path: no overlapping 4-byte word was modified by the CPU -> bulk copy.
     if (std::memcmp(page_dst + span_begin, page_ref + span_begin, span_end - span_begin) == 0)
@@ -108,12 +108,12 @@ inline void MergeNceReadbackWords(u8 * page_ref, u8 * page_dst, u64 chunk_off, c
         return;
     }
 
-    u64 pos = chunk_off;
+    uint64_t pos = chunk_off;
     if ((pos & 3) != 0)
     {
-        const u64 word_off = pos & ~u64{3};
-        const u64 partial_end = std::min(word_off + 4, chunk_end);
-        const u64 partial_len = partial_end - pos;
+        const uint64_t word_off = pos & ~uint64_t{3};
+        const uint64_t partial_end = std::min(word_off + 4, chunk_end);
+        const uint64_t partial_len = partial_end - pos;
         if (nce_detail::WordEquals(page_dst + word_off, page_ref + word_off))
         {
             std::memcpy(page_dst + pos, src + (pos - chunk_off), partial_len);
@@ -122,7 +122,7 @@ inline void MergeNceReadbackWords(u8 * page_ref, u8 * page_dst, u64 chunk_off, c
         pos = partial_end;
     }
 
-    const u64 aligned_end = chunk_end & ~u64{3};
+    const uint64_t aligned_end = chunk_end & ~uint64_t{3};
 #if defined(__aarch64__)
     for (; pos + 16 <= aligned_end; pos += 16)
     {
@@ -145,7 +145,7 @@ inline void MergeNceReadbackWords(u8 * page_ref, u8 * page_dst, u64 chunk_off, c
 
     if (pos < chunk_end)
     {
-        const u64 tail_len = chunk_end - pos;
+        const uint64_t tail_len = chunk_end - pos;
         if (nce_detail::WordEquals(page_dst + pos, page_ref + pos))
         {
             std::memcpy(page_dst + pos, src + (pos - chunk_off), tail_len);
@@ -157,8 +157,8 @@ inline void MergeNceReadbackWords(u8 * page_ref, u8 * page_dst, u64 chunk_off, c
 // Multi-snapshot merge (page present in both nce_written and nce_flushing, or mapped via
 // multiple CPU VA aliases): an aligned 4-byte word is untouched by the CPU iff all 4 bytes
 // equal EVERY snapshot.
-inline void MergeNceReadbackWordsMulti(u8 * const * page_refs, size_t ref_count, u8 * page_dst,
-                                       u64 chunk_off, const u8 * src, u64 chunk_size) noexcept
+inline void MergeNceReadbackWordsMulti(uint8_t * const * page_refs, size_t ref_count, uint8_t * page_dst,
+                                       uint64_t chunk_off, const uint8_t * src, uint64_t chunk_size) noexcept
 {
     if (chunk_size == 0)
     {
@@ -169,9 +169,9 @@ inline void MergeNceReadbackWordsMulti(u8 * const * page_refs, size_t ref_count,
         MergeNceReadbackWords(page_refs[0], page_dst, chunk_off, src, chunk_size);
         return;
     }
-    const u64 chunk_end = chunk_off + chunk_size;
-    const u64 span_begin = chunk_off & ~u64{3};
-    const u64 span_end = (chunk_end + 3) & ~u64{3};
+    const uint64_t chunk_end = chunk_off + chunk_size;
+    const uint64_t span_begin = chunk_off & ~uint64_t{3};
+    const uint64_t span_end = (chunk_end + 3) & ~uint64_t{3};
 
     bool all_equal = true;
     for (size_t k = 0; k < ref_count; ++k)
@@ -192,7 +192,7 @@ inline void MergeNceReadbackWordsMulti(u8 * const * page_refs, size_t ref_count,
         return;
     }
 
-    const auto word_untouched = [&](u64 word_off) noexcept {
+    const auto word_untouched = [&](uint64_t word_off) noexcept {
         for (size_t k = 0; k < ref_count; ++k)
         {
             if (!nce_detail::WordEquals(page_dst + word_off, page_refs[k] + word_off))
@@ -203,12 +203,12 @@ inline void MergeNceReadbackWordsMulti(u8 * const * page_refs, size_t ref_count,
         return true;
     };
 
-    u64 pos = chunk_off;
+    uint64_t pos = chunk_off;
     if ((pos & 3) != 0)
     {
-        const u64 word_off = pos & ~u64{3};
-        const u64 partial_end = std::min(word_off + 4, chunk_end);
-        const u64 partial_len = partial_end - pos;
+        const uint64_t word_off = pos & ~uint64_t{3};
+        const uint64_t partial_end = std::min(word_off + 4, chunk_end);
+        const uint64_t partial_len = partial_end - pos;
         if (word_untouched(word_off))
         {
             std::memcpy(page_dst + pos, src + (pos - chunk_off), partial_len);
@@ -220,7 +220,7 @@ inline void MergeNceReadbackWordsMulti(u8 * const * page_refs, size_t ref_count,
         pos = partial_end;
     }
 
-    const u64 aligned_end = chunk_end & ~u64{3};
+    const uint64_t aligned_end = chunk_end & ~uint64_t{3};
 #if defined(__aarch64__)
     for (; pos + 16 <= aligned_end; pos += 16)
     {
@@ -254,7 +254,7 @@ inline void MergeNceReadbackWordsMulti(u8 * const * page_refs, size_t ref_count,
 
     if (pos < chunk_end)
     {
-        const u64 tail_len = chunk_end - pos;
+        const uint64_t tail_len = chunk_end - pos;
         if (word_untouched(pos))
         {
             std::memcpy(page_dst + pos, src + (pos - chunk_off), tail_len);

@@ -52,10 +52,10 @@ VkFormat VertexFormat(const Device& device, Maxwell::VertexAttribute::Type type,
                       Maxwell::VertexAttribute::Size size);
 
 VkFormat VertexFormat(const Device& device, Maxwell::VertexAttribute::Type type,
-                      Maxwell::VertexAttribute::Size size, u32 offset, u32 stride,
-                      u32 used_components);
+                      Maxwell::VertexAttribute::Size size, uint32_t offset, uint32_t stride,
+                      uint32_t used_components);
 
-[[nodiscard]] u32 VertexFormatSize(VkFormat format) noexcept;
+[[nodiscard]] uint32_t VertexFormatSize(VkFormat format) noexcept;
 
 VkCompareOp ComparisonOp(Maxwell::ComparisonOp comparison);
 

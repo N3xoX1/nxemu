@@ -7,7 +7,7 @@
 #include <cstring>
 
 #include "yuzu_common/common_funcs.h"
-#include "yuzu_common/common_types.h"
+#include <cstdint>
 #include "yuzu_video_core/metal_common/metal_wrapper.h"
 
 namespace Metal {
@@ -15,14 +15,14 @@ namespace Metal {
 constexpr size_t NUM_RT = 8;
 
 /// What should happen to an attachment's contents when a pass begins.
-enum class LoadAction : u8 {
+enum class LoadAction : uint8_t {
     Load,     ///< Preserve what is already there.
     Clear,    ///< Overwrite with the clear value. Free on tile-based hardware.
     DontCare, ///< Contents are undefined; the pass writes every pixel.
 };
 
 /// What should happen to an attachment's contents when a pass ends.
-enum class StoreAction : u8 {
+enum class StoreAction : uint8_t {
     Store,    ///< Write the tile back to memory.
     DontCare, ///< Discard. On a TBDR this skips the writeback entirely.
     Resolve,  ///< Resolve MSAA into the resolve texture and discard the source.
@@ -31,11 +31,11 @@ enum class StoreAction : u8 {
 struct ColorAttachment {
     MTL::Texture* texture{};
     MTL::Texture* resolve_texture{};
-    std::array<f64, 4> clear_color{};
-    u32 level{};
-    u32 slice{};
-    u32 resolve_level{};
-    u32 resolve_slice{};
+    std::array<double, 4> clear_color{};
+    uint32_t level{};
+    uint32_t slice{};
+    uint32_t resolve_level{};
+    uint32_t resolve_slice{};
     LoadAction load_action{LoadAction::Load};
     StoreAction store_action{StoreAction::Store};
 
@@ -52,10 +52,10 @@ struct DepthStencilAttachment {
     MTL::Texture* texture{};
     MTL::Texture* resolve_texture{};
     MTL::Texture* stencil_resolve_texture{};
-    f64 clear_depth{1.0};
-    u32 clear_stencil{};
-    u32 level{};
-    u32 slice{};
+    double clear_depth{1.0};
+    uint32_t clear_stencil{};
+    uint32_t level{};
+    uint32_t slice{};
     LoadAction depth_load{LoadAction::Load};
     StoreAction depth_store{StoreAction::Store};
     LoadAction stencil_load{LoadAction::Load};
@@ -79,11 +79,11 @@ struct DepthStencilAttachment {
 struct RenderPassState {
     std::array<ColorAttachment, NUM_RT> color{};
     DepthStencilAttachment depth_stencil{};
-    u32 num_color{};
-    u32 render_area_width{};
-    u32 render_area_height{};
-    u32 num_layers{1};
-    u32 sample_count{1};
+    uint32_t num_color{};
+    uint32_t render_area_width{};
+    uint32_t render_area_height{};
+    uint32_t num_layers{1};
+    uint32_t sample_count{1};
 
     /// Where occlusion counts land. Metal has no query pool, a pass names one
     /// buffer and each draw accumulates into the 8-byte slot the encoder's
@@ -106,7 +106,7 @@ struct RenderPassState {
             !(depth_stencil == other.depth_stencil)) {
             return false;
         }
-        for (u32 i = 0; i < num_color; ++i) {
+        for (uint32_t i = 0; i < num_color; ++i) {
             if (!(color[i] == other.color[i])) {
                 return false;
             }
@@ -133,7 +133,7 @@ struct RenderPassState {
             depth_stencil.slice != other.depth_stencil.slice) {
             return false;
         }
-        for (u32 i = 0; i < num_color; ++i) {
+        for (uint32_t i = 0; i < num_color; ++i) {
             if (color[i].texture != other.color[i].texture ||
                 color[i].level != other.color[i].level || color[i].slice != other.color[i].slice) {
                 return false;
@@ -179,7 +179,7 @@ struct RenderPassState {
             other.depth_stencil.stencil_load == LoadAction::Clear) {
             return false;
         }
-        for (u32 i = 0; i < num_color; ++i) {
+        for (uint32_t i = 0; i < num_color; ++i) {
             if (color[i].texture != other.color[i].texture ||
                 color[i].level != other.color[i].level || color[i].slice != other.color[i].slice ||
                 color[i].resolve_texture != other.color[i].resolve_texture ||

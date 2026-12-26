@@ -59,7 +59,7 @@ Result IHomeMenuFunctions::UnlockForeground() {
 Result IHomeMenuFunctions::PopFromGeneralChannel(Out<SharedPointer<IStorage>> out_storage) {
     LOG_DEBUG(Service_AM, "called");
 
-    std::vector<u8> data;
+    std::vector<uint8_t> data;
     if (!system.TryPopGeneralChannel(data)) {
         R_THROW(AM::ResultNoDataInChannel);
     }

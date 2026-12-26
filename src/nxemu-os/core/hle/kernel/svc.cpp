@@ -3914,7 +3914,7 @@ static void SvcWrap_UnmapInsecureMemory64(Core::System& system, std::span<uint64
     SetArg64(args, 0, Convert<uint64_t>(ret));
 }
 
-static void Call32(Core::System& system, u32 imm, std::span<uint64_t, 8> args) {
+static void Call32(Core::System& system, uint32_t imm, std::span<uint64_t, 8> args) {
     switch (static_cast<SvcId>(imm)) {
     case SvcId::SetHeapSize:
         return SvcWrap_SetHeapSize64From32(system, args);
@@ -4168,7 +4168,7 @@ static void Call32(Core::System& system, u32 imm, std::span<uint64_t, 8> args) {
     }
 }
 
-static void Call64(Core::System& system, u32 imm, std::span<uint64_t, 8> args) {
+static void Call64(Core::System& system, uint32_t imm, std::span<uint64_t, 8> args) {
     if (Kernel::HleZstd::HandleSvc(system, imm, args)) {
         return;
     }
@@ -4426,7 +4426,7 @@ static void Call64(Core::System& system, u32 imm, std::span<uint64_t, 8> args) {
 }
 // clang-format on
 
-void Call(Core::System& system, u32 imm) {
+void Call(Core::System& system, uint32_t imm) {
     auto& kernel = system.Kernel();
     auto& process = GetCurrentProcess(kernel);
 
@@ -4439,7 +4439,7 @@ void Call(Core::System& system, u32 imm) {
         Call32(system, imm, args);
     }
 
-    if (imm != static_cast<u32>(SvcId::SleepThread)) {
+    if (imm != static_cast<uint32_t>(SvcId::SleepThread)) {
         kernel.CurrentPhysicalCore().LoadSvcArguments(process, args);
     }
 }

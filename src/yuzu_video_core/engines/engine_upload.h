@@ -6,7 +6,8 @@
 #include <span>
 
 #include "common/bit_field.h"
-#include "yuzu_common/common_types.h"
+#include "yuzu_video_core/address_types.h"
+#include <cstdint>
 #include "common/scratch_buffer.h"
 
 namespace Tegra {
@@ -20,38 +21,38 @@ class RasterizerInterface;
 namespace Tegra::Engines::Upload {
 
 struct Registers {
-    u32 line_length_in;
-    u32 line_count;
+    uint32_t line_length_in;
+    uint32_t line_count;
 
     struct {
-        u32 address_high;
-        u32 address_low;
-        u32 pitch;
+        uint32_t address_high;
+        uint32_t address_low;
+        uint32_t pitch;
         union {
-            BitField<0, 4, u32> block_width;
-            BitField<4, 4, u32> block_height;
-            BitField<8, 4, u32> block_depth;
+            BitField<0, 4, uint32_t> block_width;
+            BitField<4, 4, uint32_t> block_height;
+            BitField<8, 4, uint32_t> block_depth;
         };
-        u32 width;
-        u32 height;
-        u32 depth;
-        u32 layer;
-        u32 x;
-        u32 y;
+        uint32_t width;
+        uint32_t height;
+        uint32_t depth;
+        uint32_t layer;
+        uint32_t x;
+        uint32_t y;
 
         GPUVAddr Address() const {
             return (GPUVAddr{address_high} << 32) | GPUVAddr{address_low};
         }
 
-        u32 BlockWidth() const {
+        uint32_t BlockWidth() const {
             return block_width.Value();
         }
 
-        u32 BlockHeight() const {
+        uint32_t BlockHeight() const {
             return block_height.Value();
         }
 
-        u32 BlockDepth() const {
+        uint32_t BlockDepth() const {
             return block_depth.Value();
         }
     } dest;
@@ -63,8 +64,8 @@ public:
     ~State();
 
     void ProcessExec(bool is_linear_);
-    void ProcessData(u32 data);
-    void ProcessData(const u32* data, size_t num_data);
+    void ProcessData(uint32_t data);
+    void ProcessData(const uint32_t* data, size_t num_data);
 
     /// Binds a rasterizer to this engine.
     void BindRasterizer(VideoCore::RasterizerInterface* rasterizer);
@@ -73,18 +74,18 @@ public:
         return regs.dest.Address();
     }
 
-    u32 GetUploadSize() const {
+    uint32_t GetUploadSize() const {
         return copy_size;
     }
 
 private:
-    void ProcessData(std::span<const u8> read_buffer);
-    void WriteLinear(GPUVAddr address, std::span<const u8> bytes);
+    void ProcessData(std::span<const uint8_t> read_buffer);
+    void WriteLinear(GPUVAddr address, std::span<const uint8_t> bytes);
 
-    u32 write_offset = 0;
-    u32 copy_size = 0;
-    Common::ScratchBuffer<u8> inner_buffer;
-    Common::ScratchBuffer<u8> tmp_buffer;
+    uint32_t write_offset = 0;
+    uint32_t copy_size = 0;
+    Common::ScratchBuffer<uint8_t> inner_buffer;
+    Common::ScratchBuffer<uint8_t> tmp_buffer;
     bool is_linear = false;
     Registers& regs;
     MemoryManager& memory_manager;

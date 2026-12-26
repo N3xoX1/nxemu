@@ -12,13 +12,13 @@
 #include <vector>
 
 #include "common/asserts.h"
-#include "yuzu_common/common_types.h"
+#include <cstdint>
 #include "common/polyfill_ranges.h"
 
 namespace Common {
 
 struct SlotId {
-    static constexpr u32 INVALID_INDEX = std::numeric_limits<u32>::max();
+    static constexpr uint32_t INVALID_INDEX = std::numeric_limits<uint32_t>::max();
 
     constexpr auto operator<=>(const SlotId&) const noexcept = default;
 
@@ -26,7 +26,7 @@ struct SlotId {
         return index != INVALID_INDEX;
     }
 
-    u32 index = INVALID_INDEX;
+    uint32_t index = INVALID_INDEX;
 };
 
 template <class T>
@@ -40,8 +40,8 @@ public:
         constexpr Iterator() = default;
 
         Iterator& operator++() noexcept {
-            const u64* const bitset = slot_vector->stored_bitset.data();
-            const u32 size = static_cast<u32>(slot_vector->stored_bitset.size()) * 64;
+            const uint64_t* const bitset = slot_vector->stored_bitset.data();
+            const uint32_t size = static_cast<uint32_t>(slot_vector->stored_bitset.size()) * 64;
             if (id.index < size) {
                 do {
                     ++id.index;
@@ -79,7 +79,7 @@ public:
         Iterator(SlotVector<T>* slot_vector_, SlotId id_) noexcept
             : slot_vector{slot_vector_}, id{id_} {}
 
-        bool IsValid(const u64* bitset) const noexcept {
+        bool IsValid(const uint64_t* bitset) const noexcept {
             return ((bitset[id.index / 64] >> (id.index % 64)) & 1) != 0;
         }
 
@@ -89,7 +89,7 @@ public:
 
     ~SlotVector() noexcept {
         size_t index = 0;
-        for (u64 bits : stored_bitset) {
+        for (uint64_t bits : stored_bitset) {
             for (size_t bit = 0; bits; ++bit, bits >>= 1) {
                 if ((bits & 1) != 0) {
                     values[index + bit].object.~T();
@@ -117,7 +117,7 @@ public:
     template <typename... Args>
     [[nodiscard]] SlotId insert(Args&&... args) noexcept(
         std::is_nothrow_constructible_v<T, Args...>) {
-        const u32 index = FreeValueIndex();
+        const uint32_t index = FreeValueIndex();
         if constexpr (std::is_nothrow_constructible_v<T, Args...>) {
             new (&values[index].object) T(std::forward<Args>(args)...);
         } else {
@@ -141,12 +141,12 @@ public:
     }
 
     [[nodiscard]] Iterator begin() noexcept {
-        const auto it = std::ranges::find_if(stored_bitset, [](u64 value) { return value != 0; });
+        const auto it = std::ranges::find_if(stored_bitset, [](uint64_t value) { return value != 0; });
         if (it == stored_bitset.end()) {
             return end();
         }
-        const u32 word_index = static_cast<u32>(std::distance(stored_bitset.begin(), it));
-        const SlotId first_id{word_index * 64 + static_cast<u32>(std::countr_zero(*it))};
+        const uint32_t word_index = static_cast<uint32_t>(std::distance(stored_bitset.begin(), it));
+        const SlotId first_id{word_index * 64 + static_cast<uint32_t>(std::countr_zero(*it))};
         return Iterator(this, first_id);
     }
 
@@ -160,7 +160,7 @@ public:
     template <typename Visitor>
     void ForEachOccupied(Visitor&& visitor) {
         for (size_t word_index = 0; word_index < stored_bitset.size(); ++word_index) {
-            u64 remaining = stored_bitset[word_index];
+            uint64_t remaining = stored_bitset[word_index];
             while (remaining != 0) {
                 const size_t index = word_index * 64 + std::countr_zero(remaining);
                 visitor(values[index].object);
@@ -186,15 +186,15 @@ private:
         T object;
     };
 
-    void SetStorageBit(u32 index) noexcept {
-        stored_bitset[index / 64] |= u64(1) << (index % 64);
+    void SetStorageBit(uint32_t index) noexcept {
+        stored_bitset[index / 64] |= uint64_t(1) << (index % 64);
     }
 
-    void ResetStorageBit(u32 index) noexcept {
-        stored_bitset[index / 64] &= ~(u64(1) << (index % 64));
+    void ResetStorageBit(uint32_t index) noexcept {
+        stored_bitset[index / 64] &= ~(uint64_t(1) << (index % 64));
     }
 
-    bool ReadStorageBit(u32 index) const noexcept {
+    bool ReadStorageBit(uint32_t index) const noexcept {
         return ((stored_bitset[index / 64] >> (index % 64)) & 1) != 0;
     }
 
@@ -204,11 +204,11 @@ private:
         DEBUG_ASSERT(((stored_bitset[id.index / 64] >> (id.index % 64)) & 1) != 0);
     }
 
-    [[nodiscard]] u32 FreeValueIndex() noexcept {
+    [[nodiscard]] uint32_t FreeValueIndex() noexcept {
         if (free_list.empty()) {
             Reserve(values_capacity ? (values_capacity << 1) : 1);
         }
-        const u32 free_index = free_list.back();
+        const uint32_t free_index = free_list.back();
         free_list.pop_back();
         return free_index;
     }
@@ -216,7 +216,7 @@ private:
     void Reserve(size_t new_capacity) noexcept {
         Entry* const new_values = new Entry[new_capacity];
         size_t index = 0;
-        for (u64 bits : stored_bitset) {
+        for (uint64_t bits : stored_bitset) {
             for (size_t bit = 0; bits; ++bit, bits >>= 1) {
                 const size_t i = index + bit;
                 if ((bits & 1) == 0) {
@@ -234,7 +234,7 @@ private:
         const size_t old_free_size = free_list.size();
         free_list.resize(old_free_size + (new_capacity - values_capacity));
         std::iota(free_list.begin() + old_free_size, free_list.end(),
-                  static_cast<u32>(values_capacity));
+                  static_cast<uint32_t>(values_capacity));
 
         delete[] values;
         values = new_values;
@@ -244,8 +244,8 @@ private:
     Entry* values = nullptr;
     size_t values_capacity = 0;
 
-    std::vector<u64> stored_bitset;
-    std::vector<u32> free_list;
+    std::vector<uint64_t> stored_bitset;
+    std::vector<uint32_t> free_list;
 };
 
 } // namespace Common
@@ -253,6 +253,6 @@ private:
 template <>
 struct std::hash<Common::SlotId> {
     size_t operator()(const Common::SlotId& id) const noexcept {
-        return std::hash<u32>{}(id.index);
+        return std::hash<uint32_t>{}(id.index);
     }
 };

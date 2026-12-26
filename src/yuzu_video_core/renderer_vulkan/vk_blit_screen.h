@@ -36,10 +36,10 @@ struct Frame;
 struct FramebufferTextureInfo {
     VkImage image{};
     VkImageView image_view{};
-    u32 width{};
-    u32 height{};
-    u32 scaled_width{};
-    u32 scaled_height{};
+    uint32_t width{};
+    uint32_t height{};
+    uint32_t scaled_width{};
+    uint32_t scaled_height{};
 };
 
 class BlitScreen {

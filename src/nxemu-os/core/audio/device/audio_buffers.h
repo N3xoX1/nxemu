@@ -15,7 +15,7 @@
 
 namespace AudioCore {
 
-constexpr s32 BufferAppendLimit = 4;
+constexpr int32_t BufferAppendLimit = 4;
 
 /**
  * A ringbuffer of N audio buffers.
@@ -30,7 +30,7 @@ constexpr s32 BufferAppendLimit = 4;
 template <size_t N>
 class AudioBuffers {
 public:
-    explicit AudioBuffers(size_t limit) : append_limit{static_cast<u32>(limit)} {}
+    explicit AudioBuffers(size_t limit) : append_limit{static_cast<uint32_t>(limit)} {}
 
     /**
      * Append a new audio buffer to the ring.
@@ -51,11 +51,11 @@ public:
      */
     void RegisterBuffers(boost::container::static_vector<AudioBuffer, N>& out_buffers) {
         std::scoped_lock l{lock};
-        const s32 to_register{std::min(std::min(appended_count, BufferAppendLimit),
+        const int32_t to_register{std::min(std::min(appended_count, BufferAppendLimit),
                                        BufferAppendLimit - registered_count)};
 
-        for (s32 i = 0; i < to_register; i++) {
-            s32 index{appended_index - appended_count};
+        for (int32_t i = 0; i < to_register; i++) {
+            int32_t index{appended_index - appended_count};
             if (index < 0) {
                 index += N;
             }
@@ -77,7 +77,7 @@ public:
      * @param index     - The buffer index to release.
      * @param timestamp - The released timestamp for this buffer.
      */
-    void ReleaseBuffer(s32 index, s64 timestamp) {
+    void ReleaseBuffer(int32_t index, int64_t timestamp) {
         std::scoped_lock l{lock};
         buffers[index].played_timestamp = timestamp;
 
@@ -125,9 +125,9 @@ public:
      * @param tags - Container to be filled with the released buffers' tags.
      * @return The number of buffers released.
      */
-    u32 GetReleasedBuffers(std::span<u64> tags) {
+    uint32_t GetReleasedBuffers(std::span<uint64_t> tags) {
         std::scoped_lock l{lock};
-        u32 released{0};
+        uint32_t released{0};
 
         while (released_count > 0) {
             auto index{released_index - released_count};
@@ -169,15 +169,15 @@ public:
      * @param max_buffers     - Maximum number of buffers to released.
      * @return The number of buffers released.
      */
-    u32 GetRegisteredAppendedBuffers(
-        boost::container::static_vector<AudioBuffer, N>& buffers_flushed, u32 max_buffers) {
+    uint32_t GetRegisteredAppendedBuffers(
+        boost::container::static_vector<AudioBuffer, N>& buffers_flushed, uint32_t max_buffers) {
         std::scoped_lock l{lock};
         if (registered_count + appended_count == 0) {
             return 0;
         }
 
         size_t buffers_to_flush{
-            std::min(static_cast<u32>(registered_count + appended_count), max_buffers)};
+            std::min(static_cast<uint32_t>(registered_count + appended_count), max_buffers)};
         if (buffers_to_flush == 0) {
             return 0;
         }
@@ -216,7 +216,7 @@ public:
             }
         }
 
-        return static_cast<u32>(buffers_flushed.size());
+        return static_cast<uint32_t>(buffers_flushed.size());
     }
 
     /**
@@ -225,7 +225,7 @@ public:
      * @param tag - Unique tag of the buffer to search for.
      * @return True if the buffer is still in the ring, otherwise false.
      */
-    bool ContainsBuffer(const u64 tag) const {
+    bool ContainsBuffer(const uint64_t tag) const {
         std::scoped_lock l{lock};
         const auto registered_buffers{appended_count + registered_count + released_count};
 
@@ -238,7 +238,7 @@ public:
             index += append_limit;
         }
 
-        for (s32 i = 0; i < registered_buffers; i++) {
+        for (int32_t i = 0; i < registered_buffers; i++) {
             if (buffers[index].tag == tag) {
                 return true;
             }
@@ -254,7 +254,7 @@ public:
      *
      * @return Number of active buffers.
      */
-    u32 GetAppendedRegisteredCount() const {
+    uint32_t GetAppendedRegisteredCount() const {
         std::scoped_lock l{lock};
         return appended_count + registered_count;
     }
@@ -265,9 +265,9 @@ public:
      *
      * @return Number of active buffers.
      */
-    u32 GetTotalBufferCount() const {
+    uint32_t GetTotalBufferCount() const {
         std::scoped_lock l{lock};
-        return static_cast<u32>(appended_count + registered_count + released_count);
+        return static_cast<uint32_t>(appended_count + registered_count + released_count);
     }
 
     /**
@@ -276,7 +276,7 @@ public:
      * @param buffers_released - Output count for the number of buffers released.
      * @return True if buffers were successfully flushed, otherwise false.
      */
-    bool FlushBuffers(u32& buffers_released) {
+    bool FlushBuffers(uint32_t& buffers_released) {
         std::scoped_lock l{lock};
         boost::container::static_vector<AudioBuffer, N> buffers_flushed{};
 
@@ -286,14 +286,14 @@ public:
             return false;
         }
 
-        if (static_cast<u32>(released_count + appended_count) > append_limit) {
+        if (static_cast<uint32_t>(released_count + appended_count) > append_limit) {
             return false;
         }
 
         return true;
     }
 
-    u64 GetNextTimestamp() const {
+    uint64_t GetNextTimestamp() const {
         // Iterate backwards through the buffer queue, and take the most recent buffer's end
         std::scoped_lock l{lock};
         auto index{appended_index - 1};
@@ -309,19 +309,19 @@ private:
     /// The audio buffers
     std::array<AudioBuffer, N> buffers{};
     /// Current released index
-    s32 released_index{};
+    int32_t released_index{};
     /// Number of released buffers
-    s32 released_count{};
+    int32_t released_count{};
     /// Current registered index
-    s32 registered_index{};
+    int32_t registered_index{};
     /// Number of registered buffers
-    s32 registered_count{};
+    int32_t registered_count{};
     /// Current appended index
-    s32 appended_index{};
+    int32_t appended_index{};
     /// Number of appended buffers
-    s32 appended_count{};
+    int32_t appended_count{};
     /// Maximum number of buffers (default 32)
-    u32 append_limit{};
+    uint32_t append_limit{};
 };
 
 } // namespace AudioCore

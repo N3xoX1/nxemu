@@ -16,12 +16,13 @@
 #include <nxemu-module-spec/system_loader.h>
 #include <yuzu_common/fs/filesystem_interfaces.h>
 #include <common/uuid.h>
-#include <yuzu_common/common_types.h>
+#include <array>
+#include <cstdint>
 #include <yuzu_common/logging/log.h>
 
 namespace FileSys {
 
-constexpr u64 GetUpdateTitleID(u64 base_title_id) {
+constexpr uint64_t GetUpdateTitleID(uint64_t base_title_id) {
     return base_title_id | 0x800;
 }
 
@@ -128,7 +129,7 @@ Result IApplicationFunctions::PopLaunchParameter(Out<SharedPointer<IStorage>> ou
     R_SUCCEED();
 }
 
-Result IApplicationFunctions::CreateApplicationAndRequestToStart(u64 application_id) {
+Result IApplicationFunctions::CreateApplicationAndRequestToStart(uint64_t application_id) {
     LOG_INFO(Service_AM, "called, application_id={:016X} current_program_id={:016X}",
              application_id, m_applet->program_id);
 
@@ -139,10 +140,10 @@ Result IApplicationFunctions::CreateApplicationAndRequestToStart(u64 application
     }
 
     // An ApplicationId from the same base title selects a program in the current content.
-    const u64 application_base_id = FileSys::GetBaseTitleID(application_id);
-    const u64 current_base_id = FileSys::GetBaseTitleID(m_applet->program_id);
+    const uint64_t application_base_id = FileSys::GetBaseTitleID(application_id);
+    const uint64_t current_base_id = FileSys::GetBaseTitleID(m_applet->program_id);
     if (application_base_id == current_base_id) {
-        const u64 program_index = application_id - application_base_id;
+        const uint64_t program_index = application_id - application_base_id;
         R_RETURN(ExecuteProgram(ProgramSpecifyKind::ExecuteProgram, program_index));
     }
 
@@ -153,7 +154,7 @@ Result IApplicationFunctions::CreateApplicationAndRequestToStart(u64 application
     R_THROW(ResultUnknown);
 }
 
-Result IApplicationFunctions::EnsureSaveData(Out<u64> out_size, Common::UUID user_id)
+Result IApplicationFunctions::EnsureSaveData(Out<uint64_t> out_size, Common::UUID user_id)
 {
     LOG_INFO(Service_AM, "called, uid={}", user_id.FormattedString());
 
@@ -171,7 +172,7 @@ Result IApplicationFunctions::EnsureSaveData(Out<u64> out_size, Common::UUID use
     R_SUCCEED();
 }
 
-Result IApplicationFunctions::GetDesiredLanguage(Out<u64> out_language_code)
+Result IApplicationFunctions::GetDesiredLanguage(Out<uint64_t> out_language_code)
 {
     // FIXME: all of this stuff belongs to ns
     // TODO(bunnei): This should be configurable
@@ -179,7 +180,7 @@ Result IApplicationFunctions::GetDesiredLanguage(Out<u64> out_language_code)
 
     // Get supported languages from NACP, if possible
     // Default to 0 (all languages supported)
-    u32 supported_languages = 0;
+    uint32_t supported_languages = 0;
 
     ISystemloader & loader = system.GetSystemloader();
     IFileSysNACPPtr metadata(loader.GetPMControlMetadata(m_applet->program_id));
@@ -212,7 +213,7 @@ Result IApplicationFunctions::GetDesiredLanguage(Out<u64> out_language_code)
 
 Result IApplicationFunctions::SetTerminateResult(Result terminate_result)
 {
-    LOG_INFO(Service_AM, "(STUBBED) called, result={:#x} ({}-{})", terminate_result.GetInnerValue(), static_cast<u32>(terminate_result.GetModule()) + 2000, terminate_result.GetDescription());
+    LOG_INFO(Service_AM, "(STUBBED) called, result={:#x} ({}-{})", terminate_result.GetInnerValue(), static_cast<uint32_t>(terminate_result.GetModule()) + 2000, terminate_result.GetDescription());
 
     std::scoped_lock lk{m_applet->lock};
     m_applet->terminate_result = terminate_result;
@@ -245,11 +246,11 @@ Result IApplicationFunctions::GetDisplayVersion(Out<DisplayVersion> out_display_
     R_SUCCEED();
 }
 
-Result IApplicationFunctions::ExtendSaveData(Out<u64> out_required_size, SaveDataSizeRequest request, u64 normal_size, u64 journal_size)
+Result IApplicationFunctions::ExtendSaveData(Out<uint64_t> out_required_size, SaveDataSizeRequest request, uint64_t normal_size, uint64_t journal_size)
 {
     LOG_DEBUG(Service_AM, "called with type={} user_id={} normal={:#x} journal={:#x}", (uint8_t)request.type, request.user_id.FormattedString(), normal_size, journal_size);
 
-    const u128 userId = request.user_id.AsU128();
+    const std::array<uint64_t, 2> userId = request.user_id.AsU128();
     ISaveDataControllerPtr(system.GetSystemloader().FileSystemController().OpenSaveDataController())->WriteSaveDataSize(request.type, m_applet->program_id, userId[1], userId[0], {normal_size, journal_size});
 
     // The following value is used to indicate the amount of space remaining on failure
@@ -258,11 +259,11 @@ Result IApplicationFunctions::ExtendSaveData(Out<u64> out_required_size, SaveDat
     R_SUCCEED();
 }
 
-Result IApplicationFunctions::GetSaveDataSize(Out<u64> out_normal_size, Out<u64> out_journal_size, SaveDataSizeRequest request)
+Result IApplicationFunctions::GetSaveDataSize(Out<uint64_t> out_normal_size, Out<uint64_t> out_journal_size, SaveDataSizeRequest request)
 {
     LOG_DEBUG(Service_AM, "called with type={} user_id={}", (uint8_t)request.type, request.user_id.FormattedString());
 
-    const u128 userId = request.user_id.AsU128();
+    const std::array<uint64_t, 2> userId = request.user_id.AsU128();
     const SaveDataSize size = ISaveDataControllerPtr(system.GetSystemloader().FileSystemController().OpenSaveDataController())->ReadSaveDataSize(request.type, m_applet->program_id, userId[1], userId[0]);
 
     *out_normal_size = size.normal;
@@ -270,7 +271,7 @@ Result IApplicationFunctions::GetSaveDataSize(Out<u64> out_normal_size, Out<u64>
     R_SUCCEED();
 }
 
-Result IApplicationFunctions::CreateCacheStorage(Out<u32> out_target_media, Out<u64> out_required_size, u16 index, u64 normal_size, u64 journal_size)
+Result IApplicationFunctions::CreateCacheStorage(Out<uint32_t> out_target_media, Out<uint64_t> out_required_size, uint16_t index, uint64_t normal_size, uint64_t journal_size)
 {
     LOG_WARNING(Service_AM, "(STUBBED) called with index={} size={:#x} journal_size={:#x}", index, normal_size, journal_size);
     *out_target_media = 1; // Nand
@@ -278,8 +279,8 @@ Result IApplicationFunctions::CreateCacheStorage(Out<u32> out_target_media, Out<
     R_SUCCEED();
 }
 
-Result IApplicationFunctions::GetSaveDataSizeMax(Out<u64> out_max_normal_size,
-                                                 Out<u64> out_max_journal_size) {
+Result IApplicationFunctions::GetSaveDataSizeMax(Out<uint64_t> out_max_normal_size,
+                                                 Out<uint64_t> out_max_journal_size) {
     LOG_WARNING(Service_AM, "(STUBBED) called");
 
     *out_max_normal_size = 0xFFFFFFF;
@@ -288,7 +289,7 @@ Result IApplicationFunctions::GetSaveDataSizeMax(Out<u64> out_max_normal_size,
     R_SUCCEED();
 }
 
-Result IApplicationFunctions::GetCacheStorageMax(Out<u32> out_cache_storage_index_max, Out<u64> out_max_journal_size)
+Result IApplicationFunctions::GetCacheStorageMax(Out<uint32_t> out_cache_storage_index_max, Out<uint64_t> out_max_journal_size)
 {
     LOG_DEBUG(Service_AM, "called");
 
@@ -300,13 +301,13 @@ Result IApplicationFunctions::GetCacheStorageMax(Out<u32> out_cache_storage_inde
     }
     R_UNLESS(metadata, FileSys::ResultTargetNotFound);
 
-    *out_cache_storage_index_max = static_cast<u32>(metadata->GetCacheStorageMaxIndex());
+    *out_cache_storage_index_max = static_cast<uint32_t>(metadata->GetCacheStorageMaxIndex());
     *out_max_journal_size = metadata->GetCacheStorageDataAndJournalMaxSize();
 
     R_SUCCEED();
 }
 
-Result IApplicationFunctions::BeginBlockingHomeButtonShortAndLongPressed(s64 unused)
+Result IApplicationFunctions::BeginBlockingHomeButtonShortAndLongPressed(int64_t unused)
 {
     LOG_WARNING(Service_AM, "(STUBBED) called");
 
@@ -328,7 +329,7 @@ Result IApplicationFunctions::EndBlockingHomeButtonShortAndLongPressed()
     R_SUCCEED();
 }
 
-Result IApplicationFunctions::BeginBlockingHomeButton(s64 timeout_ns)
+Result IApplicationFunctions::BeginBlockingHomeButton(int64_t timeout_ns)
 {
     LOG_WARNING(Service_AM, "(STUBBED) called, timeout_ns={}", timeout_ns);
 
@@ -374,7 +375,7 @@ Result IApplicationFunctions::IsGamePlayRecordingSupported(Out<bool> out_is_game
 }
 
 Result IApplicationFunctions::InitializeGamePlayRecording(
-    u64 transfer_memory_size, InCopyHandle<Kernel::KTransferMemory> transfer_memory_handle) {
+    uint64_t transfer_memory_size, InCopyHandle<Kernel::KTransferMemory> transfer_memory_handle) {
     LOG_WARNING(Service_AM, "(STUBBED) called");
     R_SUCCEED();
 }
@@ -406,13 +407,13 @@ Result IApplicationFunctions::EnableApplicationCrashReport(bool enabled)
     R_SUCCEED();
 }
 
-Result IApplicationFunctions::InitializeApplicationCopyrightFrameBuffer(s32 width, s32 height, u64 transfer_memory_size, InCopyHandle<Kernel::KTransferMemory> transfer_memory_handle)
+Result IApplicationFunctions::InitializeApplicationCopyrightFrameBuffer(int32_t width, int32_t height, uint64_t transfer_memory_size, InCopyHandle<Kernel::KTransferMemory> transfer_memory_handle)
 {
     LOG_WARNING(Service_AM, "(STUBBED) called");
     R_SUCCEED();
 }
 
-Result IApplicationFunctions::SetApplicationCopyrightImage(s32 x, s32 y, s32 width, s32 height, WindowOriginMode window_origin_mode, InBuffer<BufferAttr_HipcMapTransferAllowsNonSecure | BufferAttr_HipcMapAlias> image_data)
+Result IApplicationFunctions::SetApplicationCopyrightImage(int32_t x, int32_t y, int32_t width, int32_t height, WindowOriginMode window_origin_mode, InBuffer<BufferAttr_HipcMapTransferAllowsNonSecure | BufferAttr_HipcMapAlias> image_data)
 {
     LOG_WARNING(Service_AM, "(STUBBED) called");
     R_SUCCEED();
@@ -424,21 +425,21 @@ Result IApplicationFunctions::SetApplicationCopyrightVisibility(bool visible)
     R_SUCCEED();
 }
 
-Result IApplicationFunctions::QueryApplicationPlayStatistics(Out<s32> out_entries, OutArray<ApplicationPlayStatistics, BufferAttr_HipcMapAlias> out_play_statistics, InArray<u64, BufferAttr_HipcMapAlias> application_ids)
+Result IApplicationFunctions::QueryApplicationPlayStatistics(Out<int32_t> out_entries, OutArray<ApplicationPlayStatistics, BufferAttr_HipcMapAlias> out_play_statistics, InArray<uint64_t, BufferAttr_HipcMapAlias> application_ids)
 {
     LOG_WARNING(Service_AM, "(STUBBED) called");
     *out_entries = 0;
     R_SUCCEED();
 }
 
-Result IApplicationFunctions::QueryApplicationPlayStatisticsByUid(Out<s32> out_entries, OutArray<ApplicationPlayStatistics, BufferAttr_HipcMapAlias> out_play_statistics, Common::UUID user_id, InArray<u64, BufferAttr_HipcMapAlias> application_ids)
+Result IApplicationFunctions::QueryApplicationPlayStatisticsByUid(Out<int32_t> out_entries, OutArray<ApplicationPlayStatistics, BufferAttr_HipcMapAlias> out_play_statistics, Common::UUID user_id, InArray<uint64_t, BufferAttr_HipcMapAlias> application_ids)
 {
     LOG_WARNING(Service_AM, "(STUBBED) called");
     *out_entries = 0;
     R_SUCCEED();
 }
 
-Result IApplicationFunctions::ExecuteProgram(ProgramSpecifyKind kind, u64 value)
+Result IApplicationFunctions::ExecuteProgram(ProgramSpecifyKind kind, uint64_t value)
 {
     LOG_DEBUG(Service_AM, "called, kind={}, value={}", kind, value);
     ASSERT(kind == ProgramSpecifyKind::ExecuteProgram || kind == ProgramSpecifyKind::RestartProgram);
@@ -447,7 +448,7 @@ Result IApplicationFunctions::ExecuteProgram(ProgramSpecifyKind kind, u64 value)
     // NXEmu's frontend callback takes an explicit program index, so preserve the current index
     // instead of forwarding the command value and accidentally falling back to program 0.
     const auto program_index = kind == ProgramSpecifyKind::RestartProgram
-                                   ? static_cast<u64>(m_applet->program_index)
+                                   ? static_cast<uint64_t>(m_applet->program_index)
                                    : value;
 
     // Copy user channel ownership into the system so that it will be preserved.
@@ -470,7 +471,7 @@ Result IApplicationFunctions::UnpopToUserChannel(SharedPointer<IStorage> storage
     R_SUCCEED();
 }
 
-Result IApplicationFunctions::GetPreviousProgramIndex(Out<s32> out_previous_program_index)
+Result IApplicationFunctions::GetPreviousProgramIndex(Out<int32_t> out_previous_program_index)
 {
     LOG_WARNING(Service_AM, "(STUBBED) called");
     *out_previous_program_index = m_applet->previous_program_index;
@@ -521,7 +522,7 @@ Result IApplicationFunctions::SetHdcpAuthenticationActivated(bool activated) {
         // HOS AM/OMM analysis maps OMM HDCP states 0..4 to AM states {0, 1, 1, 0, 2}.
         // NXEmu does not model the HDMI/OMM handshake, so keep the public state machine minimal:
         // disabled -> 0, enabled -> 2 (virtual authentication succeeds immediately).
-        const s32 new_state = activated ? 2 : 0;
+        const int32_t new_state = activated ? 2 : 0;
         state_changed = m_applet->hdcp_authentication_state != new_state;
         m_applet->hdcp_authentication_state = new_state;
     }
@@ -542,7 +543,7 @@ Result IApplicationFunctions::GetUnknownEvent210(
     R_SUCCEED();
 }
 
-Result IApplicationFunctions::Unknown330(Out<u8> out) {
+Result IApplicationFunctions::Unknown330(Out<uint8_t> out) {
     LOG_DEBUG(Service_AM, "called");
     *out = 0;
     R_SUCCEED();

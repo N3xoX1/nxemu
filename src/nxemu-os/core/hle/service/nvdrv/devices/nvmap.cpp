@@ -26,8 +26,8 @@ nvmap::nvmap(Core::System& system_, NvCore::Container& container_)
 
 nvmap::~nvmap() = default;
 
-NvResult nvmap::Ioctl1(DeviceFD fd, Ioctl command, std::span<const u8> input,
-                       std::span<u8> output) {
+NvResult nvmap::Ioctl1(DeviceFD fd, Ioctl command, std::span<const uint8_t> input,
+                       std::span<uint8_t> output) {
     switch (command.group) {
     case 0x1:
         switch (command.cmd) {
@@ -67,14 +67,14 @@ NvResult nvmap::Ioctl1(DeviceFD fd, Ioctl command, std::span<const u8> input,
     return NvResult::NotImplemented;
 }
 
-NvResult nvmap::Ioctl2(DeviceFD fd, Ioctl command, std::span<const u8> input,
-                       std::span<const u8> inline_input, std::span<u8> output) {
+NvResult nvmap::Ioctl2(DeviceFD fd, Ioctl command, std::span<const uint8_t> input,
+                       std::span<const uint8_t> inline_input, std::span<uint8_t> output) {
     UNIMPLEMENTED_MSG("Unimplemented ioctl={:08X}", command.raw);
     return NvResult::NotImplemented;
 }
 
-NvResult nvmap::Ioctl3(DeviceFD fd, Ioctl command, std::span<const u8> input, std::span<u8> output,
-                       std::span<u8> inline_output) {
+NvResult nvmap::Ioctl3(DeviceFD fd, Ioctl command, std::span<const uint8_t> input, std::span<uint8_t> output,
+                       std::span<uint8_t> inline_output) {
     UNIMPLEMENTED_MSG("Unimplemented ioctl={:08X}", command.raw);
     return NvResult::NotImplemented;
 }
@@ -249,7 +249,7 @@ NvResult nvmap::IocFree(IocFreeParams& params, DeviceFD fd) {
 
     if (auto freeInfo{file.FreeHandle(params.handle, false, GetSessionReference(fd))}) {
         params.address = freeInfo->address;
-        params.size = static_cast<u32>(freeInfo->size);
+        params.size = static_cast<uint32_t>(freeInfo->size);
         params.flags.raw = 0;
         params.flags.map_uncached.Assign(freeInfo->was_uncached);
     } else {

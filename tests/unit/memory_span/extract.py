@@ -6,12 +6,12 @@ import sys
 # Definitions, in source order of dependency. Each pattern matches the start of a definition.
 DEFINITIONS = [
     ('free.inc', r'bool AddressSpaceContains\('),
-    ('impl.inc', r'u8\s*\*\s*GetPointerFromRasterizerCachedMemory\(u64 vaddr\) const'),
-    ('impl.inc', r'u8\s*\*\s*GetPointerFromDebugMemory\(u64 vaddr\) const'),
+    ('impl.inc', r'uint8_t\s*\*\s*GetPointerFromRasterizerCachedMemory\(uint64_t vaddr\) const'),
+    ('impl.inc', r'uint8_t\s*\*\s*GetPointerFromDebugMemory\(uint64_t vaddr\) const'),
     ('impl.inc', r'void MapPages\(Common::PageTable\s*&\s*page_table'),
-    ('impl.inc', r'u8\s*\*\s*GetPointerImpl\(u64 vaddr'),
-    ('impl.inc', r'u8\s*\*\s*GetPointerSilent\(const Common::ProcessAddress vaddr\) const'),
-    ('impl.inc', r'u8\s*\*\s*GetSpan\(const VAddr src_addr, const std::size_t size\) const'),
+    ('impl.inc', r'template <typename OnUnmapped, typename OnRasterizer>\s*\[\[nodiscard\]\] uint8_t\s*\*\s*GetPointerImpl\(uint64_t vaddr'),
+    ('impl.inc', r'uint8_t\s*\*\s*GetPointerSilent\(const Common::ProcessAddress vaddr\) const'),
+    ('impl.inc', r'uint8_t\s*\*\s*GetSpan\(const uint64_t src_addr, const std::size_t size\) const'),
 ]
 
 

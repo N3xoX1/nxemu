@@ -14,7 +14,7 @@ static NvGraphicBuffer GetBuffer(std::shared_ptr<NvGraphicBuffer>& buffer) {
     }
 }
 
-GraphicBuffer::GraphicBuffer(u32 width_, u32 height_, PixelFormat format_, u32 usage_)
+GraphicBuffer::GraphicBuffer(uint32_t width_, uint32_t height_, PixelFormat format_, uint32_t usage_)
     : NvGraphicBuffer(width_, height_, format_, usage_), m_nvmap(nullptr) {}
 
 GraphicBuffer::GraphicBuffer(Service::Nvidia::NvCore::NvMap& nvmap,

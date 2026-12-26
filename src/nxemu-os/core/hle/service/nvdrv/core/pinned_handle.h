@@ -57,7 +57,7 @@ public:
     {
         return id;
     }
-    DAddr Address() const
+    uint64_t Address() const
     {
         return address;
     }
@@ -70,7 +70,7 @@ private:
 
     NvMap & nvmap;
     NvMap::Handle::Id id;
-    DAddr address{};
+    uint64_t address{};
     bool owns_reference{};
 };
 

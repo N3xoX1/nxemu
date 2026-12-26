@@ -3,7 +3,7 @@
 
 #include <mutex>
 
-#include "yuzu_common/common_types.h"
+#include <cstdint>
 #include "yuzu_common/logging/log.h"
 #include "core/hle/service/nvnflinger/hos_binder_driver_server.h"
 
@@ -12,7 +12,7 @@ namespace Service::Nvnflinger {
 HosBinderDriverServer::HosBinderDriverServer() = default;
 HosBinderDriverServer::~HosBinderDriverServer() = default;
 
-s32 HosBinderDriverServer::RegisterBinder(std::shared_ptr<android::IBinder>&& binder) {
+int32_t HosBinderDriverServer::RegisterBinder(std::shared_ptr<android::IBinder>&& binder) {
     std::scoped_lock lk{lock};
 
     last_id++;
@@ -23,14 +23,14 @@ s32 HosBinderDriverServer::RegisterBinder(std::shared_ptr<android::IBinder>&& bi
     return last_id;
 }
 
-void HosBinderDriverServer::UnregisterBinder(s32 binder_id) {
+void HosBinderDriverServer::UnregisterBinder(int32_t binder_id) {
     std::scoped_lock lk{lock};
 
     binders.erase(binder_id);
     refcounts.erase(binder_id);
 }
 
-void HosBinderDriverServer::AdjustRefcount(s32 binder_id, s32 delta, bool is_weak) {
+void HosBinderDriverServer::AdjustRefcount(int32_t binder_id, int32_t delta, bool is_weak) {
     std::scoped_lock lk{lock};
 
     const auto search = refcounts.find(binder_id);
@@ -40,7 +40,7 @@ void HosBinderDriverServer::AdjustRefcount(s32 binder_id, s32 delta, bool is_wea
     }
 
     auto& refcount = search->second;
-    s32& counter = is_weak ? refcount.weak : refcount.strong;
+    int32_t& counter = is_weak ? refcount.weak : refcount.strong;
     counter += delta;
 
     if (counter < 0) {
@@ -53,7 +53,7 @@ void HosBinderDriverServer::AdjustRefcount(s32 binder_id, s32 delta, bool is_wea
     }
 }
 
-std::shared_ptr<android::IBinder> HosBinderDriverServer::TryGetBinder(s32 id) const {
+std::shared_ptr<android::IBinder> HosBinderDriverServer::TryGetBinder(int32_t id) const {
     std::scoped_lock lk{lock};
 
     if (auto search = binders.find(id); search != binders.end()) {

@@ -13,14 +13,14 @@ public:
     ~PSM() override;
 
 private:
-    enum class ChargerType : u32 {
+    enum class ChargerType : uint32_t {
         Unplugged = 0,
         RegularCharger = 1,
         LowPowerCharger = 2,
         Unknown = 3,
     };
 
-    enum class BatteryVoltageState : u32 {
+    enum class BatteryVoltageState : uint32_t {
         NeedsShutdown = 0,
         NeedsSleep = 1,
         NoPerformanceBoost = 2,
@@ -34,7 +34,7 @@ private:
     void GetBatteryAgePercentage(HLERequestContext& ctx);
     void GetBatteryChargeInfoFields(HLERequestContext& ctx);
 
-    u32 battery_charge_percentage{100};
+    uint32_t battery_charge_percentage{100};
     ChargerType charger_type{ChargerType::RegularCharger};
 };
 

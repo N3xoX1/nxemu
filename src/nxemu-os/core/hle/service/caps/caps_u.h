@@ -24,12 +24,12 @@ private:
                                  ClientAppletResourceUserId aruid);
 
     Result GetAlbumFileList0AafeAruidDeprecated(
-        Out<u64> out_entries_count, ContentType content_type, s64 start_posix_time,
-        s64 end_posix_time, ClientAppletResourceUserId aruid,
+        Out<uint64_t> out_entries_count, ContentType content_type, int64_t start_posix_time,
+        int64_t end_posix_time, ClientAppletResourceUserId aruid,
         OutArray<ApplicationAlbumFileEntry, BufferAttr_HipcMapAlias> out_entries);
 
     Result GetAlbumFileList3AaeAruid(
-        Out<u64> out_entries_count, ContentType content_type, AlbumFileDateTime start_date_time,
+        Out<uint64_t> out_entries_count, ContentType content_type, AlbumFileDateTime start_date_time,
         AlbumFileDateTime end_date_time, ClientAppletResourceUserId aruid,
         OutArray<ApplicationAlbumEntry, BufferAttr_HipcMapAlias> out_entries);
 

@@ -5,7 +5,7 @@
 
 #include <vector>
 
-#include "yuzu_common/common_types.h"
+#include <cstdint>
 #include "yuzu_video_core/macro/macro.h"
 
 namespace Tegra {
@@ -18,7 +18,7 @@ public:
     explicit MacroInterpreter(Engines::Maxwell3D& maxwell3d_);
 
 protected:
-    std::unique_ptr<CachedMacro> Compile(const std::vector<u32>& code) override;
+    std::unique_ptr<CachedMacro> Compile(const std::vector<uint32_t>& code) override;
 
 private:
     Engines::Maxwell3D& maxwell3d;

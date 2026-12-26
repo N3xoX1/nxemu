@@ -16,14 +16,14 @@ class StoreData;
 struct NfpStoreDataExtension {
     void SetFromStoreData(const StoreData& store_data);
 
-    u8 faceline_color;
-    u8 hair_color;
-    u8 eye_color;
-    u8 eyebrow_color;
-    u8 mouth_color;
-    u8 beard_color;
-    u8 glass_color;
-    u8 glass_type;
+    uint8_t faceline_color;
+    uint8_t hair_color;
+    uint8_t eye_color;
+    uint8_t eyebrow_color;
+    uint8_t mouth_color;
+    uint8_t beard_color;
+    uint8_t glass_color;
+    uint8_t glass_type;
 };
 static_assert(sizeof(NfpStoreDataExtension) == 0x8, "NfpStoreDataExtension is an invalid size");
 
@@ -33,121 +33,121 @@ public:
     void BuildToStoreData(StoreData& out_store_data) const;
     void BuildFromStoreData(const StoreData& store_data);
 
-    u32 IsValid() const;
+    uint32_t IsValid() const;
 
-    u8 version;
+    uint8_t version;
     union {
-        u8 raw;
+        uint8_t raw;
 
-        BitField<0, 1, u8> allow_copying;
-        BitField<1, 1, u8> profanity_flag;
-        BitField<2, 2, u8> region_lock;
-        BitField<4, 2, u8> font_region;
+        BitField<0, 1, uint8_t> allow_copying;
+        BitField<1, 1, uint8_t> profanity_flag;
+        BitField<2, 2, uint8_t> region_lock;
+        BitField<4, 2, uint8_t> font_region;
     } region_information;
     u16_be mii_id;
     u64_be system_id;
     u32_be specialness_and_creation_date;
-    std::array<u8, 6> creator_mac;
+    std::array<uint8_t, 6> creator_mac;
     u16_be padding;
     union {
-        u16 raw;
+        uint16_t raw;
 
-        BitField<0, 1, u16> gender;
-        BitField<1, 4, u16> birth_month;
-        BitField<5, 5, u16> birth_day;
-        BitField<10, 4, u16> favorite_color;
-        BitField<14, 1, u16> favorite;
+        BitField<0, 1, uint16_t> gender;
+        BitField<1, 4, uint16_t> birth_month;
+        BitField<5, 5, uint16_t> birth_day;
+        BitField<10, 4, uint16_t> favorite_color;
+        BitField<14, 1, uint16_t> favorite;
     } mii_information;
     Nickname mii_name;
-    u8 height;
-    u8 build;
+    uint8_t height;
+    uint8_t build;
     union {
-        u8 raw;
+        uint8_t raw;
 
-        BitField<0, 1, u8> disable_sharing;
-        BitField<1, 4, u8> faceline_type;
-        BitField<5, 3, u8> faceline_color;
+        BitField<0, 1, uint8_t> disable_sharing;
+        BitField<1, 4, uint8_t> faceline_type;
+        BitField<5, 3, uint8_t> faceline_color;
     } appearance_bits1;
     union {
-        u8 raw;
+        uint8_t raw;
 
-        BitField<0, 4, u8> faceline_wrinkle;
-        BitField<4, 4, u8> faceline_make;
+        BitField<0, 4, uint8_t> faceline_wrinkle;
+        BitField<4, 4, uint8_t> faceline_make;
     } appearance_bits2;
-    u8 hair_type;
+    uint8_t hair_type;
     union {
-        u8 raw;
+        uint8_t raw;
 
-        BitField<0, 3, u8> hair_color;
-        BitField<3, 1, u8> hair_flip;
+        BitField<0, 3, uint8_t> hair_color;
+        BitField<3, 1, uint8_t> hair_flip;
     } appearance_bits3;
     union {
-        u32 raw;
+        uint32_t raw;
 
-        BitField<0, 6, u32> eye_type;
-        BitField<6, 3, u32> eye_color;
-        BitField<9, 4, u32> eye_scale;
-        BitField<13, 3, u32> eye_aspect;
-        BitField<16, 5, u32> eye_rotate;
-        BitField<21, 4, u32> eye_x;
-        BitField<25, 5, u32> eye_y;
+        BitField<0, 6, uint32_t> eye_type;
+        BitField<6, 3, uint32_t> eye_color;
+        BitField<9, 4, uint32_t> eye_scale;
+        BitField<13, 3, uint32_t> eye_aspect;
+        BitField<16, 5, uint32_t> eye_rotate;
+        BitField<21, 4, uint32_t> eye_x;
+        BitField<25, 5, uint32_t> eye_y;
     } appearance_bits4;
     union {
-        u32 raw;
+        uint32_t raw;
 
-        BitField<0, 5, u32> eyebrow_type;
-        BitField<5, 3, u32> eyebrow_color;
-        BitField<8, 4, u32> eyebrow_scale;
-        BitField<12, 3, u32> eyebrow_aspect;
-        BitField<16, 4, u32> eyebrow_rotate;
-        BitField<21, 4, u32> eyebrow_x;
-        BitField<25, 5, u32> eyebrow_y;
+        BitField<0, 5, uint32_t> eyebrow_type;
+        BitField<5, 3, uint32_t> eyebrow_color;
+        BitField<8, 4, uint32_t> eyebrow_scale;
+        BitField<12, 3, uint32_t> eyebrow_aspect;
+        BitField<16, 4, uint32_t> eyebrow_rotate;
+        BitField<21, 4, uint32_t> eyebrow_x;
+        BitField<25, 5, uint32_t> eyebrow_y;
     } appearance_bits5;
     union {
-        u16 raw;
+        uint16_t raw;
 
-        BitField<0, 5, u16> nose_type;
-        BitField<5, 4, u16> nose_scale;
-        BitField<9, 5, u16> nose_y;
+        BitField<0, 5, uint16_t> nose_type;
+        BitField<5, 4, uint16_t> nose_scale;
+        BitField<9, 5, uint16_t> nose_y;
     } appearance_bits6;
     union {
-        u16 raw;
+        uint16_t raw;
 
-        BitField<0, 6, u16> mouth_type;
-        BitField<6, 3, u16> mouth_color;
-        BitField<9, 4, u16> mouth_scale;
-        BitField<13, 3, u16> mouth_aspect;
+        BitField<0, 6, uint16_t> mouth_type;
+        BitField<6, 3, uint16_t> mouth_color;
+        BitField<9, 4, uint16_t> mouth_scale;
+        BitField<13, 3, uint16_t> mouth_aspect;
     } appearance_bits7;
     union {
-        u8 raw;
+        uint8_t raw;
 
-        BitField<0, 5, u8> mouth_y;
-        BitField<5, 3, u8> mustache_type;
+        BitField<0, 5, uint8_t> mouth_y;
+        BitField<5, 3, uint8_t> mustache_type;
     } appearance_bits8;
-    u8 allow_copying;
+    uint8_t allow_copying;
     union {
-        u16 raw;
+        uint16_t raw;
 
-        BitField<0, 3, u16> beard_type;
-        BitField<3, 3, u16> beard_color;
-        BitField<6, 4, u16> mustache_scale;
-        BitField<10, 5, u16> mustache_y;
+        BitField<0, 3, uint16_t> beard_type;
+        BitField<3, 3, uint16_t> beard_color;
+        BitField<6, 4, uint16_t> mustache_scale;
+        BitField<10, 5, uint16_t> mustache_y;
     } appearance_bits9;
     union {
-        u16 raw;
+        uint16_t raw;
 
-        BitField<0, 4, u16> glass_type;
-        BitField<4, 3, u16> glass_color;
-        BitField<7, 4, u16> glass_scale;
-        BitField<11, 5, u16> glass_y;
+        BitField<0, 4, uint16_t> glass_type;
+        BitField<4, 3, uint16_t> glass_color;
+        BitField<7, 4, uint16_t> glass_scale;
+        BitField<11, 5, uint16_t> glass_y;
     } appearance_bits10;
     union {
-        u16 raw;
+        uint16_t raw;
 
-        BitField<0, 1, u16> mole_type;
-        BitField<1, 4, u16> mole_scale;
-        BitField<5, 5, u16> mole_x;
-        BitField<10, 5, u16> mole_y;
+        BitField<0, 1, uint16_t> mole_type;
+        BitField<1, 4, uint16_t> mole_scale;
+        BitField<5, 5, uint16_t> mole_x;
+        BitField<10, 5, uint16_t> mole_y;
     } appearance_bits11;
 
     Nickname author_name;

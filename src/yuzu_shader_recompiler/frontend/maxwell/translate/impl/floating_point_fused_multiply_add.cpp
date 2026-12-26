@@ -1,17 +1,17 @@
 // SPDX-FileCopyrightText: Copyright 2021 yuzu Emulator Project
 // SPDX-License-Identifier: GPL-2.0-or-later
 
-#include "yuzu_common/common_types.h"
+#include <cstdint>
 #include "yuzu_shader_recompiler/exception.h"
 #include "yuzu_shader_recompiler/frontend/maxwell/translate/impl/common_encoding.h"
 #include "yuzu_shader_recompiler/frontend/maxwell/translate/impl/impl.h"
 
 namespace Shader::Maxwell {
 namespace {
-void FFMA(TranslatorVisitor& v, u64 insn, const IR::F32& src_b, const IR::F32& src_c, bool neg_a,
+void FFMA(TranslatorVisitor& v, uint64_t insn, const IR::F32& src_b, const IR::F32& src_c, bool neg_a,
           bool neg_b, bool neg_c, bool sat, bool cc, FmzMode fmz_mode, FpRounding fp_rounding) {
     union {
-        u64 raw;
+        uint64_t raw;
         BitField<0, 8, IR::Reg> dest_reg;
         BitField<8, 8, IR::Reg> src_a;
     } const ffma{insn};
@@ -43,13 +43,13 @@ void FFMA(TranslatorVisitor& v, u64 insn, const IR::F32& src_b, const IR::F32& s
     v.F(ffma.dest_reg, value);
 }
 
-void FFMA(TranslatorVisitor& v, u64 insn, const IR::F32& src_b, const IR::F32& src_c) {
+void FFMA(TranslatorVisitor& v, uint64_t insn, const IR::F32& src_b, const IR::F32& src_c) {
     union {
-        u64 raw;
-        BitField<47, 1, u64> cc;
-        BitField<48, 1, u64> neg_b;
-        BitField<49, 1, u64> neg_c;
-        BitField<50, 1, u64> sat;
+        uint64_t raw;
+        BitField<47, 1, uint64_t> cc;
+        BitField<48, 1, uint64_t> neg_b;
+        BitField<49, 1, uint64_t> neg_c;
+        BitField<50, 1, uint64_t> sat;
         BitField<51, 2, FpRounding> fp_rounding;
         BitField<53, 2, FmzMode> fmz_mode;
     } const ffma{insn};
@@ -59,31 +59,31 @@ void FFMA(TranslatorVisitor& v, u64 insn, const IR::F32& src_b, const IR::F32& s
 }
 } // Anonymous namespace
 
-void TranslatorVisitor::FFMA_reg(u64 insn) {
+void TranslatorVisitor::FFMA_reg(uint64_t insn) {
     FFMA(*this, insn, GetFloatReg20(insn), GetFloatReg39(insn));
 }
 
-void TranslatorVisitor::FFMA_rc(u64 insn) {
+void TranslatorVisitor::FFMA_rc(uint64_t insn) {
     FFMA(*this, insn, GetFloatReg39(insn), GetFloatCbuf(insn));
 }
 
-void TranslatorVisitor::FFMA_cr(u64 insn) {
+void TranslatorVisitor::FFMA_cr(uint64_t insn) {
     FFMA(*this, insn, GetFloatCbuf(insn), GetFloatReg39(insn));
 }
 
-void TranslatorVisitor::FFMA_imm(u64 insn) {
+void TranslatorVisitor::FFMA_imm(uint64_t insn) {
     FFMA(*this, insn, GetFloatImm20(insn), GetFloatReg39(insn));
 }
 
-void TranslatorVisitor::FFMA32I(u64 insn) {
+void TranslatorVisitor::FFMA32I(uint64_t insn) {
     union {
-        u64 raw;
+        uint64_t raw;
         BitField<0, 8, IR::Reg> src_c; // FFMA32I mirrors the destination and addition register
-        BitField<52, 1, u64> cc;
+        BitField<52, 1, uint64_t> cc;
         BitField<53, 2, FmzMode> fmz_mode;
-        BitField<55, 1, u64> sat;
-        BitField<56, 1, u64> neg_a;
-        BitField<57, 1, u64> neg_c;
+        BitField<55, 1, uint64_t> sat;
+        BitField<56, 1, uint64_t> neg_a;
+        BitField<57, 1, uint64_t> neg_c;
     } const ffma32i{insn};
 
     FFMA(*this, insn, GetFloatImm32(insn), F(ffma32i.src_c), ffma32i.neg_a != 0, false,

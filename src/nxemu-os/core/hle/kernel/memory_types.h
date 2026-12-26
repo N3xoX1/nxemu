@@ -5,7 +5,7 @@
 
 #include <array>
 
-#include "yuzu_common/common_types.h"
+#include <cstdint>
 #include "core/hle/kernel/k_typed_address.h"
 
 namespace Kernel {
@@ -13,6 +13,6 @@ namespace Kernel {
 constexpr std::size_t PageBits{12};
 constexpr std::size_t PageSize{1 << PageBits};
 
-using Page = std::array<u8, PageSize>;
+using Page = std::array<uint8_t, PageSize>;
 
 } // namespace Kernel

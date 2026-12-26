@@ -8,12 +8,13 @@
 #include <span>
 #include <vector>
 
-#include "yuzu_common/common_types.h"
+#include "yuzu_video_core/address_types.h"
+#include <cstdint>
 #include "yuzu_video_core/command_header.h"
 
 namespace Tegra::Engines {
 
-enum class EngineTypes : u32 {
+enum class EngineTypes : uint32_t {
     KeplerCompute,
     Maxwell3D,
     Fermi2D,
@@ -26,14 +27,14 @@ public:
     virtual ~EngineInterface() = default;
 
     /// Write the value to the register identified by method.
-    virtual void CallMethod(u32 method, u32 method_argument, bool is_last_call) = 0;
+    virtual void CallMethod(uint32_t method, uint32_t method_argument, bool is_last_call) = 0;
 
     /// Write multiple values to the register identified by method.
-    virtual void CallMultiMethod(u32 method, const u32* base_start, u32 amount,
-                                 u32 methods_pending) = 0;
+    virtual void CallMultiMethod(uint32_t method, const uint32_t* base_start, uint32_t amount,
+                                 uint32_t methods_pending) = 0;
 
     /// Queue a non-executable register write, preserving command order.
-    virtual void PushMethod(u32 method, u32 argument) {
+    virtual void PushMethod(uint32_t method, uint32_t argument) {
         method_sink.emplace_back(method, argument);
     }
 
@@ -46,7 +47,7 @@ public:
     }
 
     /// The caller must stop the run before any executable method.
-    virtual void PushMethodRun(u32 method, std::span<const CommandHeader> arguments) {
+    virtual void PushMethodRun(uint32_t method, std::span<const CommandHeader> arguments) {
         for (const CommandHeader& argument : arguments) {
             method_sink.emplace_back(method++, argument.argument);
         }
@@ -59,8 +60,8 @@ public:
         ConsumeSinkImpl();
     }
 
-    std::bitset<std::numeric_limits<u16>::max()> execution_mask{};
-    std::vector<std::pair<u32, u32>> method_sink{};
+    std::bitset<std::numeric_limits<uint16_t>::max()> execution_mask{};
+    std::vector<std::pair<uint32_t, uint32_t>> method_sink{};
     bool current_dirty{};
     /// The parameters of the current call come from their own GP entry
     bool current_payload{};

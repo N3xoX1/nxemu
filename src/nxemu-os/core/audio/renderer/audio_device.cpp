@@ -30,12 +30,12 @@ constexpr std::array output_device_names{
     AudioDevice::AudioDeviceName{"AudioExternalOutput"},
 };
 
-AudioDevice::AudioDevice(Core::System& system, const u64 applet_resource_user_id_,
-                         const u32 revision)
+AudioDevice::AudioDevice(Core::System& system, const uint64_t applet_resource_user_id_,
+                         const uint32_t revision)
     : audio{system.AudioCore().Audio()},
       applet_resource_user_id{applet_resource_user_id_}, user_revision{revision} {}
 
-u32 AudioDevice::ListAudioDeviceName(std::span<AudioDeviceName> out_buffer) const {
+uint32_t AudioDevice::ListAudioDeviceName(std::span<AudioDeviceName> out_buffer) const {
     std::span<const AudioDeviceName> names{};
 
     if (CheckFeatureSupported(SupportTags::AudioUsbDeviceOutput, user_revision)) {
@@ -44,27 +44,27 @@ u32 AudioDevice::ListAudioDeviceName(std::span<AudioDeviceName> out_buffer) cons
         names = device_names;
     }
 
-    const u32 out_count{static_cast<u32>(std::min(out_buffer.size(), names.size()))};
-    for (u32 i = 0; i < out_count; i++) {
+    const uint32_t out_count{static_cast<uint32_t>(std::min(out_buffer.size(), names.size()))};
+    for (uint32_t i = 0; i < out_count; i++) {
         out_buffer[i] = names[i];
     }
     return out_count;
 }
 
-u32 AudioDevice::ListAudioOutputDeviceName(std::span<AudioDeviceName> out_buffer) const {
-    const u32 out_count{static_cast<u32>(std::min(out_buffer.size(), output_device_names.size()))};
+uint32_t AudioDevice::ListAudioOutputDeviceName(std::span<AudioDeviceName> out_buffer) const {
+    const uint32_t out_count{static_cast<uint32_t>(std::min(out_buffer.size(), output_device_names.size()))};
 
-    for (u32 i = 0; i < out_count; i++) {
+    for (uint32_t i = 0; i < out_count; i++) {
         out_buffer[i] = output_device_names[i];
     }
     return out_count;
 }
 
-void AudioDevice::SetDeviceVolumes(const f32 volume) {
+void AudioDevice::SetDeviceVolumes(const float volume) {
     audio.SetDeviceVolume(volume);
 }
 
-f32 AudioDevice::GetDeviceVolume([[maybe_unused]] std::string_view name) const {
+float AudioDevice::GetDeviceVolume([[maybe_unused]] std::string_view name) const {
     return audio.DeviceVolume();
 }
 

@@ -47,10 +47,10 @@ public:
 
     Result GetDeviceLocationName(Out<Service::PSC::Time::LocationName> out_location_name);
     Result SetDeviceLocationName(const Service::PSC::Time::LocationName& location_name);
-    Result GetTotalLocationNameCount(Out<u32> out_count);
+    Result GetTotalLocationNameCount(Out<uint32_t> out_count);
     Result LoadLocationNameList(
-        Out<u32> out_count,
-        OutArray<Service::PSC::Time::LocationName, BufferAttr_HipcMapAlias> out_names, u32 index);
+        Out<uint32_t> out_count,
+        OutArray<Service::PSC::Time::LocationName, BufferAttr_HipcMapAlias> out_names, uint32_t index);
     Result LoadTimeZoneRule(OutRule out_rule,
                             const Service::PSC::Time::LocationName& location_name);
     Result GetTimeZoneRuleVersion(Out<Service::PSC::Time::RuleVersion> out_rule_version);
@@ -65,14 +65,14 @@ public:
         OutCopyHandle<Kernel::KReadableEvent> out_event);
     Result ToCalendarTime(Out<Service::PSC::Time::CalendarTime> out_calendar_time,
                           Out<Service::PSC::Time::CalendarAdditionalInfo> out_additional_info,
-                          s64 time, InRule rule);
+                          int64_t time, InRule rule);
     Result ToCalendarTimeWithMyRule(
         Out<Service::PSC::Time::CalendarTime> out_calendar_time,
-        Out<Service::PSC::Time::CalendarAdditionalInfo> out_additional_info, s64 time);
-    Result ToPosixTime(Out<u32> out_count, OutArray<s64, BufferAttr_HipcPointer> out_times,
+        Out<Service::PSC::Time::CalendarAdditionalInfo> out_additional_info, int64_t time);
+    Result ToPosixTime(Out<uint32_t> out_count, OutArray<int64_t, BufferAttr_HipcPointer> out_times,
                        const Service::PSC::Time::CalendarTime& calendar_time, InRule rule);
-    Result ToPosixTimeWithMyRule(Out<u32> out_count,
-                                 OutArray<s64, BufferAttr_HipcPointer> out_times,
+    Result ToPosixTimeWithMyRule(Out<uint32_t> out_count,
+                                 OutArray<int64_t, BufferAttr_HipcPointer> out_times,
                                  const Service::PSC::Time::CalendarTime& calendar_time);
 
 private:

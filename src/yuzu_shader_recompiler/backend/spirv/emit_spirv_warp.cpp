@@ -7,7 +7,7 @@
 namespace Shader::Backend::SPIRV {
 namespace {
 Id SubgroupScope(EmitContext& ctx) {
-    return ctx.Const(static_cast<u32>(spv::Scope::Subgroup));
+    return ctx.Const(static_cast<uint32_t>(spv::Scope::Subgroup));
 }
 
 Id GetThreadId(EmitContext& ctx) {
@@ -38,7 +38,7 @@ Id WarpExtract(EmitContext& ctx, Id value) {
     }
 }
 
-Id LoadMask(EmitContext& ctx, Id mask, u32 single_lane_value) {
+Id LoadMask(EmitContext& ctx, Id mask, uint32_t single_lane_value) {
     if (ctx.single_lane_subgroup) {
         return ctx.Const(single_lane_value);
     }
@@ -81,7 +81,7 @@ Id ShuffleAbsolute(EmitContext& ctx, Id value, Id src_thread_id) {
     // Dynamic shuffle is miscompiled by some Qualcomm drivers. Broadcast uses a constant
     // source lane and remains valid when the guest's requested lane is nonuniform.
     Id result{ctx.u32_zero_value};
-    for (u32 lane = 0; lane < ctx.profile.max_subgroup_size; ++lane) {
+    for (uint32_t lane = 0; lane < ctx.profile.max_subgroup_size; ++lane) {
         const Id broadcast{ctx.OpGroupNonUniformBroadcast(ctx.U32[1], SubgroupScope(ctx),
                                                          value, ctx.Const(lane))};
         const Id selected{ctx.OpIEqual(ctx.U1, src_thread_id, ctx.Const(lane))};
@@ -92,14 +92,14 @@ Id ShuffleAbsolute(EmitContext& ctx, Id value, Id src_thread_id) {
 
 // Reads a constant guest lane. When the host subgroup holds several 32-lane guest warps,
 // each partition reads the lane from its own warp.
-Id BroadcastGuestLane(EmitContext& ctx, Id value, u32 lane) {
+Id BroadcastGuestLane(EmitContext& ctx, Id value, uint32_t lane) {
     Id result{
         ctx.OpGroupNonUniformBroadcast(ctx.U32[1], SubgroupScope(ctx), value, ctx.Const(lane))};
     if (!ctx.profile.warp_size_potentially_larger_than_guest) {
         return result;
     }
     const Id partition_idx{ctx.OpShiftRightLogical(ctx.U32[1], GetThreadId(ctx), ctx.Const(5u))};
-    for (u32 base = 32; base < ctx.profile.max_subgroup_size; base += 32) {
+    for (uint32_t base = 32; base < ctx.profile.max_subgroup_size; base += 32) {
         const Id broadcast{ctx.OpGroupNonUniformBroadcast(ctx.U32[1], SubgroupScope(ctx), value,
                                                           ctx.Const(base + lane))};
         const Id selected{ctx.OpIEqual(ctx.U1, partition_idx, ctx.Const(base >> 5))};

@@ -11,7 +11,7 @@
 #include <vector>
 
 #include "yuzu_common/common_funcs.h"
-#include "yuzu_common/common_types.h"
+#include <cstdint>
 #include "yuzu_video_core/metal_common/metal_memory_allocator.h"
 #include "yuzu_video_core/metal_common/metal_wrapper.h"
 
@@ -23,12 +23,12 @@ class Scheduler;
 /// A borrowed region of a staging buffer.
 struct StagingBufferRef {
     MTL::Buffer* buffer{};
-    u64 offset{};
-    u64 gpu_address{};
-    std::span<u8> mapped_span;
+    uint64_t offset{};
+    uint64_t gpu_address{};
+    std::span<uint8_t> mapped_span;
     MemoryUsage usage{};
-    u32 log2_level{};
-    u64 index{};
+    uint32_t log2_level{};
+    uint64_t index{};
 };
 
 // Pools host-visible buffers for moving data between guest memory and GPU
@@ -64,17 +64,17 @@ public:
 private:
     struct StreamBufferCommit {
         size_t upper_bound{};
-        u64 tick{};
+        uint64_t tick{};
     };
 
     struct StagingBuffer {
         Owned<MTL::Buffer> buffer;
-        u64 gpu_address{};
-        std::span<u8> mapped_span;
+        uint64_t gpu_address{};
+        std::span<uint8_t> mapped_span;
         MemoryUsage usage{};
-        u32 log2_level{};
-        u64 index{};
-        u64 tick{};
+        uint32_t log2_level{};
+        uint64_t index{};
+        uint64_t tick{};
         bool deferred{};
 
         [[nodiscard]] StagingBufferRef Ref() const noexcept {
@@ -124,21 +124,21 @@ private:
     Scheduler& scheduler;
 
     Owned<MTL::Buffer> stream_buffer;
-    u64 stream_gpu_address{};
-    std::span<u8> stream_pointer;
+    uint64_t stream_gpu_address{};
+    std::span<uint8_t> stream_pointer;
 
     size_t iterator{};
     size_t used_iterator{};
     size_t free_iterator{};
-    std::array<u64, NUM_SYNCS> sync_ticks{};
+    std::array<uint64_t, NUM_SYNCS> sync_ticks{};
 
     StagingBuffersCache device_local_cache;
     StagingBuffersCache upload_cache;
     StagingBuffersCache download_cache;
 
     size_t current_delete_level{};
-    u64 buffer_index{};
-    u64 unique_ids{};
+    uint64_t buffer_index{};
+    uint64_t unique_ids{};
     mutable std::mutex pool_mutex;
 };
 

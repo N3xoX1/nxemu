@@ -8,7 +8,7 @@
 namespace AudioCore::Renderer {
 
 DetailAspect::DetailAspect(CommandGenerator& command_generator_,
-                           const PerformanceEntryType entry_type, const s32 node_id_,
+                           const PerformanceEntryType entry_type, const int32_t node_id_,
                            const PerformanceDetailType detail_type)
     : command_generator{command_generator_}, node_id{node_id_} {
     auto perf_manager{command_generator.GetPerformanceManager()};

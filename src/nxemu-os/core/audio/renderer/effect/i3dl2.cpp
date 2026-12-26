@@ -37,7 +37,7 @@ void I3dl2ReverbInfo::Update(BehaviorInfo::ErrorInfo& error_info,
         }
     }
     error_info.error_code = ResultSuccess;
-    error_info.address = CpuAddr(0);
+    error_info.address = uint64_t(0);
 }
 
 void I3dl2ReverbInfo::Update(BehaviorInfo::ErrorInfo& error_info,
@@ -70,7 +70,7 @@ void I3dl2ReverbInfo::Update(BehaviorInfo::ErrorInfo& error_info,
         }
     }
     error_info.error_code = ResultSuccess;
-    error_info.address = CpuAddr(0);
+    error_info.address = uint64_t(0);
 }
 
 void I3dl2ReverbInfo::UpdateForCommandGeneration() {
@@ -89,7 +89,7 @@ void I3dl2ReverbInfo::InitializeResultState(EffectResultState& result_state) {}
 void I3dl2ReverbInfo::UpdateResultState(EffectResultState& cpu_state,
                                         EffectResultState& dsp_state) {}
 
-CpuAddr I3dl2ReverbInfo::GetWorkbuffer(s32 index) {
+uint64_t I3dl2ReverbInfo::GetWorkbuffer(int32_t index) {
     return GetSingleBuffer(index);
 }
 

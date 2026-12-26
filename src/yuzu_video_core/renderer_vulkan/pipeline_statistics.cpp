@@ -5,7 +5,7 @@
 
 #include <fmt/format.h>
 
-#include "yuzu_common/common_types.h"
+#include <cstdint>
 #include "yuzu_common/logging/log.h"
 #include "yuzu_video_core/renderer_vulkan/pipeline_statistics.h"
 #include "yuzu_video_core/vulkan_common/vulkan_device.h"
@@ -15,14 +15,14 @@ namespace Vulkan {
 
 using namespace std::string_view_literals;
 
-static u64 GetUint64(const VkPipelineExecutableStatisticKHR& statistic) {
+static uint64_t GetUint64(const VkPipelineExecutableStatisticKHR& statistic) {
     switch (statistic.format) {
     case VK_PIPELINE_EXECUTABLE_STATISTIC_FORMAT_INT64_KHR:
-        return static_cast<u64>(statistic.value.i64);
+        return static_cast<uint64_t>(statistic.value.i64);
     case VK_PIPELINE_EXECUTABLE_STATISTIC_FORMAT_UINT64_KHR:
         return statistic.value.u64;
     case VK_PIPELINE_EXECUTABLE_STATISTIC_FORMAT_FLOAT64_KHR:
-        return static_cast<u64>(statistic.value.f64);
+        return static_cast<uint64_t>(statistic.value.f64);
     default:
         return 0;
     }
@@ -33,8 +33,8 @@ PipelineStatistics::PipelineStatistics(const Device& device_) : device{device_} 
 void PipelineStatistics::Collect(VkPipeline pipeline) {
     const vk::Device& dev{device.GetLogical()};
     const std::vector properties{dev.GetPipelineExecutablePropertiesKHR(pipeline)};
-    const u32 num_executables{static_cast<u32>(properties.size())};
-    for (u32 executable = 0; executable < num_executables; ++executable) {
+    const uint32_t num_executables{static_cast<uint32_t>(properties.size())};
+    for (uint32_t executable = 0; executable < num_executables; ++executable) {
         const std::vector<VkPipelineExecutableStatisticKHR> statistics{dev.GetPipelineExecutableStatisticsKHR(pipeline, executable)};
         if (statistics.empty()) {
             continue;
@@ -77,7 +77,7 @@ void PipelineStatistics::Report() const {
         num = static_cast<double>(collected_stats.size());
     }
     std::string report;
-    const auto add = [&](const char* fmt, u64 value) {
+    const auto add = [&](const char* fmt, uint64_t value) {
         if (value > 0) {
             report += fmt::format(fmt::runtime(fmt), static_cast<double>(value) / num);
         }

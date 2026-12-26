@@ -11,7 +11,7 @@
 
 namespace Kernel::Svc {
 
-Result SendSyncRequestLight(Core::System& system, Handle session_handle, u32* args) {
+Result SendSyncRequestLight(Core::System& system, Handle session_handle, uint32_t* args) {
     // Get the light client session from its handle.
     KScopedAutoObject session = GetCurrentProcess(system.Kernel())
                                     .GetHandleTable()
@@ -24,7 +24,7 @@ Result SendSyncRequestLight(Core::System& system, Handle session_handle, u32* ar
     R_SUCCEED();
 }
 
-Result ReplyAndReceiveLight(Core::System& system, Handle session_handle, u32* args) {
+Result ReplyAndReceiveLight(Core::System& system, Handle session_handle, uint32_t* args) {
     // Get the light server session from its handle.
     KScopedAutoObject session = GetCurrentProcess(system.Kernel())
                                     .GetHandleTable()
@@ -37,19 +37,19 @@ Result ReplyAndReceiveLight(Core::System& system, Handle session_handle, u32* ar
     R_SUCCEED();
 }
 
-Result SendSyncRequestLight64(Core::System& system, Handle session_handle, u32* args) {
+Result SendSyncRequestLight64(Core::System& system, Handle session_handle, uint32_t* args) {
     R_RETURN(SendSyncRequestLight(system, session_handle, args));
 }
 
-Result ReplyAndReceiveLight64(Core::System& system, Handle session_handle, u32* args) {
+Result ReplyAndReceiveLight64(Core::System& system, Handle session_handle, uint32_t* args) {
     R_RETURN(ReplyAndReceiveLight(system, session_handle, args));
 }
 
-Result SendSyncRequestLight64From32(Core::System& system, Handle session_handle, u32* args) {
+Result SendSyncRequestLight64From32(Core::System& system, Handle session_handle, uint32_t* args) {
     R_RETURN(SendSyncRequestLight(system, session_handle, args));
 }
 
-Result ReplyAndReceiveLight64From32(Core::System& system, Handle session_handle, u32* args) {
+Result ReplyAndReceiveLight64From32(Core::System& system, Handle session_handle, uint32_t* args) {
     R_RETURN(ReplyAndReceiveLight(system, session_handle, args));
 }
 
@@ -57,11 +57,11 @@ Result ReplyAndReceiveLight64From32(Core::System& system, Handle session_handle,
 
 template <typename F>
 static void SvcWrap_LightIpc(Core::System& system, std::span<uint64_t, 8> args, F&& cb) {
-    std::array<u32, 7> ipc_args{};
+    std::array<uint32_t, 7> ipc_args{};
 
     Handle session_handle = static_cast<Handle>(args[0]);
     for (int i = 0; i < 7; i++) {
-        ipc_args[i] = static_cast<u32>(args[i + 1]);
+        ipc_args[i] = static_cast<uint32_t>(args[i + 1]);
     }
 
     Result ret = cb(system, session_handle, ipc_args.data());

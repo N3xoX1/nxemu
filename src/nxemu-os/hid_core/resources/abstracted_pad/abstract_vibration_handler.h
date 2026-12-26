@@ -5,7 +5,7 @@
 
 #include <span>
 
-#include "yuzu_common/common_types.h"
+#include <cstdint>
 #include "core/hle/result.h"
 #include "hid_core/hid_types.h"
 
@@ -54,6 +54,6 @@ private:
     NpadVibrationDevice* right_vibration_device{};
     NpadGcVibrationDevice* gc_vibration_device{nullptr};
     NpadVibration* vibration_handler{nullptr};
-    s32 ref_counter{};
+    int32_t ref_counter{};
 };
 } // namespace Service::HID

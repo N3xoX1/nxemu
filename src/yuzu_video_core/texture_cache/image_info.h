@@ -26,7 +26,7 @@ struct ImageInfo {
     explicit ImageInfo(const VideoCommon::IR::ImageOperand& config) noexcept;
     /// A render target of the GPU IR targets block
     explicit ImageInfo(const VideoCommon::IR::TargetsBlock::Surface& surface, bool is_color,
-                       u32 samples) noexcept;
+                       uint32_t samples) noexcept;
 
     PixelFormat format = PixelFormat::Invalid;
     ImageType type = ImageType::e1D;
@@ -34,12 +34,12 @@ struct ImageInfo {
     Extent3D size{1, 1, 1};
     union {
         Extent3D block{0, 0, 0};
-        u32 pitch;
+        uint32_t pitch;
     };
-    u32 layer_stride = 0;
-    u32 maybe_unaligned_layer_stride = 0;
-    u32 num_samples = 1;
-    u32 tile_width_spacing = 0;
+    uint32_t layer_stride = 0;
+    uint32_t maybe_unaligned_layer_stride = 0;
+    uint32_t num_samples = 1;
+    uint32_t tile_width_spacing = 0;
     bool rescaleable = false;
     bool downscaleable = false;
     bool forced_flushed = false;

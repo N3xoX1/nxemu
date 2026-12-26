@@ -23,8 +23,8 @@ public:
 
 private:
     Result Open(const DirectoryName& dir_name_raw);
-    Result Read(Out<s32> out_count, OutArray<DeliveryCacheDirectoryEntry, BufferAttr_HipcMapAlias> out_buffer);
-    Result GetCount(Out<s32> out_count);
+    Result Read(Out<int32_t> out_count, OutArray<DeliveryCacheDirectoryEntry, BufferAttr_HipcMapAlias> out_buffer);
+    Result GetCount(Out<int32_t> out_count);
 
     IVirtualDirectoryPtr root;
     IVirtualDirectoryPtr current_dir;

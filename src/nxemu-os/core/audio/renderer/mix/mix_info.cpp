@@ -9,7 +9,7 @@
 
 namespace AudioCore::Renderer {
 
-MixInfo::MixInfo(std::span<s32> effect_order_buffer_, s32 effect_count_, BehaviorInfo& behavior)
+MixInfo::MixInfo(std::span<int32_t> effect_order_buffer_, int32_t effect_count_, BehaviorInfo& behavior)
     : effect_order_buffer{effect_order_buffer_}, effect_count{effect_count_},
       long_size_pre_delay_supported{behavior.IsLongSizePreDelaySupported()} {
     ClearEffectProcessingOrder();
@@ -22,7 +22,7 @@ void MixInfo::Cleanup() {
 }
 
 void MixInfo::ClearEffectProcessingOrder() {
-    for (s32 i = 0; i < effect_count; i++) {
+    for (int32_t i = 0; i < effect_count; i++) {
         effect_order_buffer[i] = -1;
     }
 }
@@ -32,7 +32,7 @@ bool MixInfo::Update(EdgeMatrix& edge_matrix, const InParameter& in_params,
                      const BehaviorInfo& behavior) {
     volume = in_params.volume;
     sample_rate = in_params.sample_rate;
-    buffer_count = static_cast<s16>(in_params.buffer_count);
+    buffer_count = static_cast<int16_t>(in_params.buffer_count);
     in_use = in_params.in_use;
     mix_id = in_params.mix_id;
     node_id = in_params.node_id;
@@ -53,7 +53,7 @@ bool MixInfo::Update(EdgeMatrix& edge_matrix, const InParameter& in_params,
 
     // Check all effects, and set their order if they belong to this mix.
     const auto count{effect_context.GetCount()};
-    for (u32 i = 0; i < count; i++) {
+    for (uint32_t i = 0; i < count; i++) {
         const auto& info{effect_context.GetInfo(i)};
         if (mix_id == info.GetMixId()) {
             const auto processing_order{info.GetProcessingOrder()};
@@ -91,7 +91,7 @@ bool MixInfo::UpdateConnection(EdgeMatrix& edge_matrix, const InParameter& in_pa
             auto& splitter_info{splitter_context.GetInfo(in_params.dest_splitter_id)};
             auto const destination_count{splitter_info.GetDestinationCount()};
 
-            for (u32 i = 0; i < destination_count; i++) {
+            for (uint32_t i = 0; i < destination_count; i++) {
                 auto destination{
                     splitter_context.GetDestinationData(in_params.dest_splitter_id, i)};
 

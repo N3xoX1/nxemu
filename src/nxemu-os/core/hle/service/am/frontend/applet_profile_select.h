@@ -9,7 +9,8 @@
 #include "core/hle/service/am/frontend/applets.h"
 #include "yuzu_common/common_funcs.h"
 #include "common/uuid.h"
-#include "yuzu_common/common_types.h"
+#include <array>
+#include <cstdint>
 
 namespace Core
 {
@@ -19,7 +20,7 @@ class System;
 namespace Service::AM::Frontend
 {
 
-enum class ProfileSelectAppletVersion : u32
+enum class ProfileSelectAppletVersion : uint32_t
 {
     Version1 = 0x1,     // 1.0.0+
     Version2 = 0x10000, // 2.0.0+
@@ -96,7 +97,7 @@ struct UiSettingsV1
     UiMode mode;
     INSERT_PADDING_BYTES(0x4);
     std::array<Common::UUID, 8> invalid_uid_list;
-    u64 application_id;
+    uint64_t application_id;
     UiSettingsDisplayOptions display_options;
 };
 static_assert(sizeof(UiSettingsV1) == 0x98, "UiSettings has incorrect size.");
@@ -107,7 +108,7 @@ struct UiSettings
     UiMode mode;
     INSERT_PADDING_BYTES(0x4);
     std::array<Common::UUID, 8> invalid_uid_list;
-    u64 application_id;
+    uint64_t application_id;
     UiSettingsDisplayOptions display_options;
     UserSelectionPurpose purpose;
     INSERT_PADDING_BYTES(0x4);
@@ -117,7 +118,7 @@ static_assert(sizeof(UiSettings) == 0xA0, "UiSettings has incorrect size.");
 // This is nn::account::UiReturnArg
 struct UiReturnArg
 {
-    u64 result;
+    uint64_t result;
     Common::UUID uuid_selected;
 };
 static_assert(sizeof(UiReturnArg) == 0x18, "UiReturnArg has incorrect size.");
@@ -148,7 +149,7 @@ private:
 
     bool complete = false;
     Result status = ResultSuccess;
-    std::vector<u8> final_data;
+    std::vector<uint8_t> final_data;
 };
 
 } // namespace Service::AM::Frontend

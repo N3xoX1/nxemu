@@ -20,7 +20,7 @@ class PresentTimer {
             pool = device.GetLogical().CreateQueryPool(VkQueryPoolCreateInfo{
                 .sType = VK_STRUCTURE_TYPE_QUERY_POOL_CREATE_INFO,
                 .queryType = VK_QUERY_TYPE_TIMESTAMP,
-                .queryCount = static_cast<u32>(slots.size() * 2),
+                .queryCount = static_cast<uint32_t>(slots.size() * 2),
             });
         }
     }
@@ -39,7 +39,7 @@ class PresentTimer {
         for (size_t i = 0; i < slots.size(); ++i) {
             if (!slots[i].pending) {
                 active = i;
-                const u32 first = static_cast<u32>(i * 2);
+                const uint32_t first = static_cast<uint32_t>(i * 2);
                 device.GetLogical().ResetQueryPool(*pool, first, 2);
                 scheduler.RequestOutsideRenderPassOperationContext();
                 scheduler.Record([query_pool = *pool, first](vk::CommandBuffer cmd) {
@@ -64,7 +64,7 @@ class PresentTimer {
         slot.sample = sample;
         slot.tick = scheduler.CurrentTick();
         slot.pending = true;
-        const u32 last = static_cast<u32>(active * 2 + 1);
+        const uint32_t last = static_cast<uint32_t>(active * 2 + 1);
         scheduler.Record([query_pool = *pool, last](vk::CommandBuffer cmd) {
             cmd.WriteTimestamp(VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT, query_pool, last);
         });
@@ -77,13 +77,13 @@ class PresentTimer {
             Slot &slot = slots[i];
             if (!slot.pending || !scheduler.IsFree(slot.tick))
                 continue;
-            std::array<u64, 2> times{};
+            std::array<uint64_t, 2> times{};
             const VkResult result = device.GetLogical().GetQueryResults(
-                *pool, static_cast<u32>(i * 2), 2, sizeof(times), times.data(), sizeof(u64),
+                *pool, static_cast<uint32_t>(i * 2), 2, sizeof(times), times.data(), sizeof(uint64_t),
                 VK_QUERY_RESULT_64_BIT);
             if (result != VK_SUCCESS)
                 continue;
-            const u64 mask = bits == 64 ? ~u64{0} : (u64{1} << bits) - 1;
+            const uint64_t mask = bits == 64 ? ~uint64_t{0} : (uint64_t{1} << bits) - 1;
             const double ms = static_cast<double>((times[1] - times[0]) & mask) * period / 1.0e6;
             VideoCore::PresentDiagnostics::Write("Vulkan", slot.sample, ms);
             slot.pending = false;
@@ -92,7 +92,7 @@ class PresentTimer {
 
     struct Slot {
         VideoCore::PresentDiagnostics::Sample sample;
-        u64 tick{};
+        uint64_t tick{};
         bool pending{};
     };
     const Device &device;
@@ -100,7 +100,7 @@ class PresentTimer {
     vk::QueryPool pool;
     std::array<Slot, 16> slots{};
     size_t active{slots.size()};
-    u32 bits{};
+    uint32_t bits{};
     double period{};
     VideoCore::PresentDiagnostics::Clock::time_point previous_frame;
 };

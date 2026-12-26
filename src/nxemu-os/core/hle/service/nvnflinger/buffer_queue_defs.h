@@ -8,13 +8,13 @@
 
 #include <array>
 
-#include "yuzu_common/common_types.h"
+#include <cstdint>
 #include "core/hle/service/nvnflinger/buffer_slot.h"
 
 namespace Service::android::BufferQueueDefs {
 
 // BufferQueue will keep track of at most this value of buffers.
-constexpr s32 NUM_BUFFER_SLOTS = 64;
+constexpr int32_t NUM_BUFFER_SLOTS = 64;
 
 using SlotsType = std::array<BufferSlot, NUM_BUFFER_SLOTS>;
 

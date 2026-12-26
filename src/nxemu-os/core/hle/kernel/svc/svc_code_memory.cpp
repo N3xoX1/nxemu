@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 
 #include "common/scope_exit.h"
-#include "yuzu_common/common_types.h"
+#include <cstdint>
 #include "yuzu_common/logging/log.h"
 #include "core/core.h"
 #include "core/hle/kernel/k_code_memory.h"
@@ -31,7 +31,7 @@ constexpr bool IsValidUnmapFromOwnerCodeMemoryPermission(MemoryPermission perm) 
 
 } // namespace
 
-Result CreateCodeMemory(Core::System& system, Handle* out, u64 address, uint64_t size) {
+Result CreateCodeMemory(Core::System& system, Handle* out, uint64_t address, uint64_t size) {
     LOG_TRACE(Kernel_SVC, "called, address=0x{:X}, size=0x{:X}", address, size);
 
     // Get kernel instance.
@@ -68,7 +68,7 @@ Result CreateCodeMemory(Core::System& system, Handle* out, u64 address, uint64_t
 }
 
 Result ControlCodeMemory(Core::System& system, Handle code_memory_handle,
-                         CodeMemoryOperation operation, u64 address, uint64_t size,
+                         CodeMemoryOperation operation, uint64_t address, uint64_t size,
                          MemoryPermission perm) {
 
     LOG_TRACE(Kernel_SVC,

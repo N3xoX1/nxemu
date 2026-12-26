@@ -28,14 +28,14 @@ namespace {
 
 constexpr size_t ir_components = 4;
 
-void NearestNeighbor(std::span<const u8> input, std::span<u8> output, u32 src_width, u32 src_height,
-                     u32 dst_width, u32 dst_height, size_t bpp) {
-    const size_t dx_du = std::llround((static_cast<f64>(src_width) / dst_width) * (1ULL << 32));
-    const size_t dy_dv = std::llround((static_cast<f64>(src_height) / dst_height) * (1ULL << 32));
+void NearestNeighbor(std::span<const uint8_t> input, std::span<uint8_t> output, uint32_t src_width, uint32_t src_height,
+                     uint32_t dst_width, uint32_t dst_height, size_t bpp) {
+    const size_t dx_du = std::llround((static_cast<double>(src_width) / dst_width) * (1ULL << 32));
+    const size_t dy_dv = std::llround((static_cast<double>(src_height) / dst_height) * (1ULL << 32));
     size_t src_y = 0;
-    for (u32 y = 0; y < dst_height; y++) {
+    for (uint32_t y = 0; y < dst_height; y++) {
         size_t src_x = 0;
-        for (u32 x = 0; x < dst_width; x++) {
+        for (uint32_t x = 0; x < dst_width; x++) {
             const size_t read_from = ((src_y * src_width + src_x) >> 32) * bpp;
             const size_t write_to = (y * dst_width + x) * bpp;
 
@@ -46,87 +46,87 @@ void NearestNeighbor(std::span<const u8> input, std::span<u8> output, u32 src_wi
     }
 }
 
-void NearestNeighborFast(std::span<const f32> input, std::span<f32> output, u32 src_width,
-                         u32 src_height, u32 dst_width, u32 dst_height) {
-    const size_t dx_du = std::llround((static_cast<f64>(src_width) / dst_width) * (1ULL << 32));
-    const size_t dy_dv = std::llround((static_cast<f64>(src_height) / dst_height) * (1ULL << 32));
+void NearestNeighborFast(std::span<const float> input, std::span<float> output, uint32_t src_width,
+                         uint32_t src_height, uint32_t dst_width, uint32_t dst_height) {
+    const size_t dx_du = std::llround((static_cast<double>(src_width) / dst_width) * (1ULL << 32));
+    const size_t dy_dv = std::llround((static_cast<double>(src_height) / dst_height) * (1ULL << 32));
     size_t src_y = 0;
-    for (u32 y = 0; y < dst_height; y++) {
+    for (uint32_t y = 0; y < dst_height; y++) {
         size_t src_x = 0;
-        for (u32 x = 0; x < dst_width; x++) {
+        for (uint32_t x = 0; x < dst_width; x++) {
             const size_t read_from = ((src_y * src_width + src_x) >> 32) * ir_components;
             const size_t write_to = (y * dst_width + x) * ir_components;
 
-            std::memcpy(&output[write_to], &input[read_from], sizeof(f32) * ir_components);
+            std::memcpy(&output[write_to], &input[read_from], sizeof(float) * ir_components);
             src_x += dx_du;
         }
         src_y += dy_dv;
     }
 }
 
-std::array<f32, ir_components> BilinearSample(std::span<const f32> x0_y0, std::span<const f32> x1_y0,
-                                              std::span<const f32> x0_y1, std::span<const f32> x1_y1,
-                                              f32 weight_x, f32 weight_y) {
-    std::array<f32, ir_components> result{};
+std::array<float, ir_components> BilinearSample(std::span<const float> x0_y0, std::span<const float> x1_y0,
+                                              std::span<const float> x0_y1, std::span<const float> x1_y1,
+                                              float weight_x, float weight_y) {
+    std::array<float, ir_components> result{};
     for (size_t i = 0; i < ir_components; i++) {
-        const f32 a = std::lerp(x0_y0[i], x1_y0[i], weight_x);
-        const f32 b = std::lerp(x0_y1[i], x1_y1[i], weight_x);
+        const float a = std::lerp(x0_y0[i], x1_y0[i], weight_x);
+        const float b = std::lerp(x0_y1[i], x1_y1[i], weight_x);
         result[i] = std::lerp(a, b, weight_y);
     }
     return result;
 }
 
-void Bilinear(std::span<const f32> input, std::span<f32> output, size_t src_width,
+void Bilinear(std::span<const float> input, std::span<float> output, size_t src_width,
               size_t src_height, size_t dst_width, size_t dst_height) {
-    const f32 dx_du =
-        dst_width > 1 ? static_cast<f32>(src_width - 1) / static_cast<f32>(dst_width - 1) : 0.f;
-    const f32 dy_dv =
-        dst_height > 1 ? static_cast<f32>(src_height - 1) / static_cast<f32>(dst_height - 1) : 0.f;
-    for (u32 y = 0; y < dst_height; y++) {
-        for (u32 x = 0; x < dst_width; x++) {
-            const f32 x_low = std::floor(static_cast<f32>(x) * dx_du);
-            const f32 y_low = std::floor(static_cast<f32>(y) * dy_dv);
-            const f32 x_high = std::ceil(static_cast<f32>(x) * dx_du);
-            const f32 y_high = std::ceil(static_cast<f32>(y) * dy_dv);
-            const f32 weight_x = (static_cast<f32>(x) * dx_du) - x_low;
-            const f32 weight_y = (static_cast<f32>(y) * dy_dv) - y_low;
+    const float dx_du =
+        dst_width > 1 ? static_cast<float>(src_width - 1) / static_cast<float>(dst_width - 1) : 0.f;
+    const float dy_dv =
+        dst_height > 1 ? static_cast<float>(src_height - 1) / static_cast<float>(dst_height - 1) : 0.f;
+    for (uint32_t y = 0; y < dst_height; y++) {
+        for (uint32_t x = 0; x < dst_width; x++) {
+            const float x_low = std::floor(static_cast<float>(x) * dx_du);
+            const float y_low = std::floor(static_cast<float>(y) * dy_dv);
+            const float x_high = std::ceil(static_cast<float>(x) * dx_du);
+            const float y_high = std::ceil(static_cast<float>(y) * dy_dv);
+            const float weight_x = (static_cast<float>(x) * dx_du) - x_low;
+            const float weight_y = (static_cast<float>(y) * dy_dv) - y_low;
 
-            const auto read_src = [&](f32 in_x, f32 in_y) {
+            const auto read_src = [&](float in_x, float in_y) {
                 const size_t read_from =
                     ((static_cast<size_t>(in_x) * src_width + static_cast<size_t>(in_y)) >> 32) *
                     ir_components;
-                return std::span<const f32>(&input[read_from], ir_components);
+                return std::span<const float>(&input[read_from], ir_components);
             };
 
-            std::span<const f32> x0_y0 = read_src(x_low, y_low);
-            std::span<const f32> x1_y0 = read_src(x_high, y_low);
-            std::span<const f32> x0_y1 = read_src(x_low, y_high);
-            std::span<const f32> x1_y1 = read_src(x_high, y_high);
+            std::span<const float> x0_y0 = read_src(x_low, y_low);
+            std::span<const float> x1_y0 = read_src(x_high, y_low);
+            std::span<const float> x0_y1 = read_src(x_low, y_high);
+            std::span<const float> x1_y1 = read_src(x_high, y_high);
 
-            const std::array<f32, ir_components> result = BilinearSample(x0_y0, x1_y0, x0_y1, x1_y1, weight_x, weight_y);
+            const std::array<float, ir_components> result = BilinearSample(x0_y0, x1_y0, x0_y1, x1_y1, weight_x, weight_y);
 
             const size_t write_to = (y * dst_width + x) * ir_components;
 
-            std::memcpy(&output[write_to], &result, sizeof(f32) * ir_components);
+            std::memcpy(&output[write_to], &result, sizeof(float) * ir_components);
         }
     }
 }
 
 template <bool unpack>
-void ProcessPitchLinear(std::span<const u8> input, std::span<u8> output, size_t extent_x,
-                        size_t extent_y, u32 pitch, u32 x0, u32 y0, size_t bpp) {
+void ProcessPitchLinear(std::span<const uint8_t> input, std::span<uint8_t> output, size_t extent_x,
+                        size_t extent_y, uint32_t pitch, uint32_t x0, uint32_t y0, size_t bpp) {
     const size_t base_offset = x0 * bpp;
     const size_t copy_size = extent_x * bpp;
     for (size_t y = 0; y < extent_y; y++) {
         const size_t first_offset = (y + y0) * pitch + base_offset;
         const size_t second_offset = y * extent_x * bpp;
-        u8* write_to = unpack ? &output[first_offset] : &output[second_offset];
-        const u8* read_from = unpack ? &input[second_offset] : &input[first_offset];
+        uint8_t* write_to = unpack ? &output[first_offset] : &output[second_offset];
+        const uint8_t* read_from = unpack ? &input[second_offset] : &input[first_offset];
         std::memcpy(write_to, read_from, copy_size);
     }
 }
 
-size_t SurfaceSize(const Fermi2D::Surface& surface, u32 bytes_per_pixel) {
+size_t SurfaceSize(const Fermi2D::Surface& surface, uint32_t bytes_per_pixel) {
     if (surface.linear == Fermi2D::MemoryLayout::BlockLinear) {
         return CalculateSize(true, bytes_per_pixel, surface.width, surface.height, surface.depth,
                              surface.block_height, surface.block_depth);
@@ -137,11 +137,11 @@ size_t SurfaceSize(const Fermi2D::Surface& surface, u32 bytes_per_pixel) {
 } // namespace
 
 struct SoftwareBlitEngine::BlitEngineImpl {
-    Common::ScratchBuffer<u8> tmp_buffer;
-    Common::ScratchBuffer<u8> src_buffer;
-    Common::ScratchBuffer<u8> dst_buffer;
-    Common::ScratchBuffer<f32> intermediate_src;
-    Common::ScratchBuffer<f32> intermediate_dst;
+    Common::ScratchBuffer<uint8_t> tmp_buffer;
+    Common::ScratchBuffer<uint8_t> src_buffer;
+    Common::ScratchBuffer<uint8_t> dst_buffer;
+    Common::ScratchBuffer<float> intermediate_src;
+    Common::ScratchBuffer<float> intermediate_dst;
     ConverterFactory converter_factory;
 };
 
@@ -154,16 +154,16 @@ SoftwareBlitEngine::~SoftwareBlitEngine() = default;
 
 bool SoftwareBlitEngine::Blit(Fermi2D::Surface& src, Fermi2D::Surface& dst,
                               Fermi2D::Config& config) {
-    const u32 src_extent_x = config.src_x1 - config.src_x0;
-    const u32 src_extent_y = config.src_y1 - config.src_y0;
+    const uint32_t src_extent_x = config.src_x1 - config.src_x0;
+    const uint32_t src_extent_y = config.src_y1 - config.src_y0;
 
-    const u32 dst_extent_x = config.dst_x1 - config.dst_x0;
-    const u32 dst_extent_y = config.dst_y1 - config.dst_y0;
-    const u32 src_bytes_per_pixel = BytesPerBlock(PixelFormatFromRenderTargetFormat(src.format));
-    const u32 dst_bytes_per_pixel = BytesPerBlock(PixelFormatFromRenderTargetFormat(dst.format));
+    const uint32_t dst_extent_x = config.dst_x1 - config.dst_x0;
+    const uint32_t dst_extent_y = config.dst_y1 - config.dst_y0;
+    const uint32_t src_bytes_per_pixel = BytesPerBlock(PixelFormatFromRenderTargetFormat(src.format));
+    const uint32_t dst_bytes_per_pixel = BytesPerBlock(PixelFormatFromRenderTargetFormat(dst.format));
     const size_t src_size = SurfaceSize(src, src_bytes_per_pixel);
 
-    Tegra::Memory::GpuGuestMemory<u8, GuestMemoryFlags::SafeRead> tmp_buffer(
+    Tegra::Memory::GpuGuestMemory<uint8_t, GuestMemoryFlags::SafeRead> tmp_buffer(
         memory_manager, src.Address(), src_size, &impl->tmp_buffer);
 
     const size_t src_copy_size = src_extent_x * src_extent_y * src_bytes_per_pixel;
@@ -223,7 +223,7 @@ bool SoftwareBlitEngine::Blit(Fermi2D::Surface& src, Fermi2D::Surface& dst,
     }
 
     const size_t dst_size = SurfaceSize(dst, dst_bytes_per_pixel);
-    Tegra::Memory::GpuGuestMemoryScoped<u8, 
+    Tegra::Memory::GpuGuestMemoryScoped<uint8_t, 
         GuestMemoryFlags::SafeReadWrite>
         tmp_buffer2(memory_manager, dst.Address(), dst_size, &impl->tmp_buffer);
 

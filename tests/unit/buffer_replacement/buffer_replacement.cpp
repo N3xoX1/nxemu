@@ -21,6 +21,7 @@
 #include "yuzu_common/common_types.h"
 #include "yuzu_video_core/buffer_cache/overlap_placement.h"
 #include "yuzu_video_core/buffer_cache/usage_tracker.h"
+#include "yuzu_video_core/coherence/guest_readbacks.h"
 #include "yuzu_video_core/slot_vector.h"
 
 namespace Core {
@@ -52,7 +53,9 @@ struct Manager {
     void SubtractBufferGpuModifiedRangeDeferred(DAddr addr, u64 size) {
         std::erase(gpu_ranges, Interval{addr, size});
     }
+    GuestReadbacks& Readbacks() noexcept { return readbacks; }
     std::vector<Interval> gpu_ranges;
+    GuestReadbacks readbacks;
 };
 } // namespace Coherence
 
@@ -324,6 +327,7 @@ void DownloadFailureKeepsGpuData() {
     Check(cache.memory_tracker.gpu == gpu && cache.coherence_manager.gpu_ranges == gpu,
           "failed download lost track of GPU data");
     Check(cache.uncommitted == gpu, "failed download lost the pending readback");
+    Check(cache.coherence_manager.readbacks.Serial() == 0, "failed download reported a write");
     Check(cache.delayed_destruction_ring.retired == 1 && Occupied(cache) == 1,
           "the unpublished buffer must be retired");
     cache.runtime.fail_download = false;
@@ -331,6 +335,12 @@ void DownloadFailureKeepsGpuData() {
     Check(cache.device_memory.writes == 1 && cache.memory_tracker.gpu.empty() &&
               cache.coherence_manager.gpu_ranges.empty() && cache.deleted == 1,
           "retry must download, then delete");
+    std::vector<Interval> written;
+    Check(cache.coherence_manager.readbacks.ForEachSince(
+              0, 0, ~DAddr{}, 1,
+              [&written](DAddr begin, DAddr end) { written.emplace_back(begin, end - begin); }) &&
+              written == gpu,
+          "textures must hear about the downloaded range");
 }
 
 void PageTableChangeRestarts() {

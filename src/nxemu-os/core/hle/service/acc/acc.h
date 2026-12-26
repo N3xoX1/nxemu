@@ -4,7 +4,7 @@
 #pragma once
 
 #include "common/uuid.h"
-#include "yuzu_common/common_types.h"
+#include <cstdint>
 #include "core/hle/service/glue/glue_manager.h"
 #include "core/hle/service/service.h"
 
@@ -46,7 +46,7 @@ public:
     private:
         Result InitializeApplicationInfoBase();
         void StoreSaveDataThumbnail(HLERequestContext& ctx, const Common::UUID& uuid,
-                                    const u64 tid);
+                                    const uint64_t tid);
 
         enum class ApplicationType : u32_le {
             GameCard = 0,

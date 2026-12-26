@@ -11,7 +11,7 @@ class System;
 
 namespace Service::AM::Frontend {
 
-enum class AuthAppletType : u32 {
+enum class AuthAppletType : uint32_t {
     ShowParentalAuthentication,
     RegisterParentalPasscode,
     ChangeParentalPasscode,
@@ -36,12 +36,12 @@ private:
     bool successful = false;
 
     AuthAppletType type = AuthAppletType::ShowParentalAuthentication;
-    u8 arg0 = 0;
-    u8 arg1 = 0;
-    u8 arg2 = 0;
+    uint8_t arg0 = 0;
+    uint8_t arg1 = 0;
+    uint8_t arg2 = 0;
 };
 
-enum class PhotoViewerAppletMode : u8 {
+enum class PhotoViewerAppletMode : uint8_t {
     CurrentApp = 0,
     AllApps = 1,
 };

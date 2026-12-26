@@ -8,7 +8,7 @@
 #include <mutex>
 #include <unordered_map>
 
-#include "yuzu_common/common_types.h"
+#include <cstdint>
 #include "common/polyfill_thread.h"
 #include "common/thread.h"
 
@@ -36,26 +36,26 @@ public:
     explicit Conductor(Core::System& system, Container& container, DisplayList& displays);
     ~Conductor();
 
-    void LinkVsyncEvent(u64 display_id, Event* event);
-    void UnlinkVsyncEvent(u64 display_id, Event* event);
+    void LinkVsyncEvent(uint64_t display_id, Event* event);
+    void UnlinkVsyncEvent(uint64_t display_id, Event* event);
 
 private:
     void ProcessVsync();
     void VsyncThread(std::stop_token token);
-    s64 GetNextTicks() const;
+    int64_t GetNextTicks() const;
 
 private:
     Core::System& m_system;
     Container& m_container;
-    std::unordered_map<u64, VsyncManager> m_vsync_managers;
+    std::unordered_map<uint64_t, VsyncManager> m_vsync_managers;
     std::mutex m_vsync_mutex;
     std::shared_ptr<Core::Timing::EventType> m_event;
     Common::Event m_signal;
     std::jthread m_thread;
 
 private:
-    std::atomic<s32> m_swap_interval{1};
-    std::atomic<f32> m_compose_speed_scale{1.0f};
+    std::atomic<int32_t> m_swap_interval{1};
+    std::atomic<float> m_compose_speed_scale{1.0f};
 };
 
 } // namespace Service::VI

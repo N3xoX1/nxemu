@@ -7,7 +7,7 @@
 #include <vector>
 
 #include "yuzu_common/common_funcs.h"
-#include "yuzu_common/common_types.h"
+#include <cstdint>
 #include "core/hle/result.h"
 #include "core/hle/service/am/frontend/applets.h"
 
@@ -17,7 +17,7 @@ class System;
 
 namespace Service::AM::Frontend {
 
-using IdentificationColor = std::array<u8, 4>;
+using IdentificationColor = std::array<uint8_t, 4>;
 using ExplainText = std::array<char, 0x81>;
 
 enum class ControllerAppletVersion : u32_le {
@@ -28,7 +28,7 @@ enum class ControllerAppletVersion : u32_le {
     Version8 = 0x8, // 11.0.0+
 };
 
-enum class ControllerSupportMode : u8 {
+enum class ControllerSupportMode : uint8_t {
     ShowControllerSupport,
     ShowControllerStrapGuide,
     ShowControllerFirmwareUpdate,
@@ -37,34 +37,34 @@ enum class ControllerSupportMode : u8 {
     MaxControllerSupportMode,
 };
 
-enum class ControllerSupportCaller : u8 {
+enum class ControllerSupportCaller : uint8_t {
     Application,
     System,
 
     MaxControllerSupportCaller,
 };
 
-enum class ControllerSupportResult : u32 {
+enum class ControllerSupportResult : uint32_t {
     Success = 0,
     Cancel = 2,
 };
 
 struct ControllerSupportArgPrivate {
-    u32 arg_private_size{};
-    u32 arg_size{};
+    uint32_t arg_private_size{};
+    uint32_t arg_size{};
     bool is_home_menu{};
     bool flag_1{};
     ControllerSupportMode mode{};
     ControllerSupportCaller caller{};
     NpadStyleSet style_set{};
-    u32 joy_hold_type{};
+    uint32_t joy_hold_type{};
 };
 static_assert(sizeof(ControllerSupportArgPrivate) == 0x14,
               "ControllerSupportArgPrivate has incorrect size.");
 
 struct ControllerSupportArgHeader {
-    s8 player_count_min{};
-    s8 player_count_max{};
+    int8_t player_count_min{};
+    int8_t player_count_max{};
     bool enable_take_over_connection{};
     bool enable_left_justify{};
     bool enable_permit_joy_dual{};
@@ -102,17 +102,17 @@ static_assert(sizeof(ControllerUpdateFirmwareArg) == 0x4,
               "ControllerUpdateFirmwareArg has incorrect size.");
 
 struct ControllerKeyRemappingArg {
-    u64 unknown{};
-    u32 unknown_2{};
+    uint64_t unknown{};
+    uint32_t unknown_2{};
     INSERT_PADDING_WORDS(1);
 };
 static_assert(sizeof(ControllerKeyRemappingArg) == 0x10,
               "ControllerKeyRemappingArg has incorrect size.");
 
 struct ControllerSupportResultInfo {
-    s8 player_count{};
+    int8_t player_count{};
     INSERT_PADDING_BYTES(3);
-    u32 selected_id{};
+    uint32_t selected_id{};
     ControllerSupportResult result{};
 };
 static_assert(sizeof(ControllerSupportResultInfo) == 0xC,
@@ -146,7 +146,7 @@ private:
     bool complete{false};
     Result status{ResultSuccess};
     bool is_single_mode{false};
-    std::vector<u8> out_data;
+    std::vector<uint8_t> out_data;
 };
 
 } // namespace Service::AM::Frontend

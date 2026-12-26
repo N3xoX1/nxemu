@@ -12,30 +12,30 @@
 namespace Metal {
 namespace {
 
-ScissorBounds ScaleBounds(f32 left, f32 top, f32 right, f32 bottom, f32 scale, s64 area_width,
-                          s64 area_height) {
+ScissorBounds ScaleBounds(float left, float top, float right, float bottom, float scale, int64_t area_width,
+                          int64_t area_height) {
     ScissorBounds bounds;
-    bounds.left = std::clamp<s64>(static_cast<s64>(left * scale), 0, area_width);
-    bounds.top = std::clamp<s64>(static_cast<s64>(top * scale), 0, area_height);
-    bounds.right = std::clamp<s64>(static_cast<s64>(right * scale), bounds.left, area_width);
-    bounds.bottom = std::clamp<s64>(static_cast<s64>(bottom * scale), bounds.top, area_height);
+    bounds.left = std::clamp<int64_t>(static_cast<int64_t>(left * scale), 0, area_width);
+    bounds.top = std::clamp<int64_t>(static_cast<int64_t>(top * scale), 0, area_height);
+    bounds.right = std::clamp<int64_t>(static_cast<int64_t>(right * scale), bounds.left, area_width);
+    bounds.bottom = std::clamp<int64_t>(static_cast<int64_t>(bottom * scale), bounds.top, area_height);
     return bounds;
 }
 
-ScissorBounds DrawBounds(const IR::ViewportsBlock& block, size_t index, f32 scale, s64 area_width,
-                         s64 area_height) {
+ScissorBounds DrawBounds(const IR::ViewportsBlock& block, size_t index, float scale, int64_t area_width,
+                         int64_t area_height) {
     if (block.whole_render_area == 0) {
         return GuestScissor(block, index, scale, area_width, area_height);
     }
     const IR::ViewportsBlock::Viewport& area = block.viewports[0];
-    const f32 left = area.x;
-    const f32 top = std::min(area.y, area.y + area.height);
+    const float left = area.x;
+    const float top = std::min(area.y, area.y + area.height);
     return ScaleBounds(left, top, left + std::max(area.width, 1.0f),
                        top + std::max(std::abs(area.height), 1.0f), scale, area_width, area_height);
 }
 
-MTL::Viewport ToHostViewport(const IR::ViewportsBlock& block, size_t index, f32 scale,
-                             f32 depth_offset) {
+MTL::Viewport ToHostViewport(const IR::ViewportsBlock& block, size_t index, float scale,
+                             float depth_offset) {
     const IR::ViewportsBlock::Viewport& src = block.viewports[index];
     MTL::Viewport viewport;
     double y = src.y * scale;
@@ -78,14 +78,14 @@ bool RepeatsFirst(const IR::ViewportsBlock& block, size_t index) {
 
 } // Anonymous namespace
 
-ScissorBounds GuestScissor(const IR::ViewportsBlock& block, size_t index, f32 scale, s64 area_width,
-                           s64 area_height) {
+ScissorBounds GuestScissor(const IR::ViewportsBlock& block, size_t index, float scale, int64_t area_width,
+                           int64_t area_height) {
     if ((block.scissor_mask >> index & 1) == 0) {
         return {0, 0, area_width, area_height};
     }
     const IR::ViewportsBlock::Scissor& scissor = block.scissors[index];
-    return ScaleBounds(static_cast<f32>(scissor.min_x), static_cast<f32>(scissor.min_y),
-                       static_cast<f32>(scissor.max_x), static_cast<f32>(scissor.max_y), scale,
+    return ScaleBounds(static_cast<float>(scissor.min_x), static_cast<float>(scissor.min_y),
+                       static_cast<float>(scissor.max_x), static_cast<float>(scissor.max_y), scale,
                        area_width, area_height);
 }
 
@@ -101,12 +101,12 @@ IR::Topology GeometryTopology(Shader::OutputTopology topology) {
     return IR::Topology::TriangleStrip;
 }
 
-DrawParams MakeDrawParams(const IR::DrawArgs& args, u32 num_instances) {
+DrawParams MakeDrawParams(const IR::DrawArgs& args, uint32_t num_instances) {
     const bool is_indexed = args.indexed != 0;
     DrawParams params{
         .base_instance = args.base_instance,
         .num_instances = num_instances,
-        .base_vertex = is_indexed ? static_cast<u32>(args.base_vertex) : args.first,
+        .base_vertex = is_indexed ? static_cast<uint32_t>(args.base_vertex) : args.first,
         .num_vertices = args.count,
         .first_index = is_indexed ? args.first : 0,
         .is_indexed = is_indexed,
@@ -143,7 +143,7 @@ ViewportList MakeViewports(const IR::ViewportsBlock& block, const ViewportTarget
             continue;
         }
         if (index > 0) {
-            list.count = static_cast<u32>(ViewportList::MAX);
+            list.count = static_cast<uint32_t>(ViewportList::MAX);
         }
         const MTL::ScissorRect scissor =
             DrawScissor(block, index, target.scale, target.width, target.height);
@@ -186,8 +186,8 @@ ViewportCache::Result ViewportCache::Next(const IR::ViewportsBlock& block,
     return Result::Changed;
 }
 
-MTL::ScissorRect DrawScissor(const IR::ViewportsBlock& block, size_t index, f32 scale,
-                             s64 area_width, s64 area_height) {
+MTL::ScissorRect DrawScissor(const IR::ViewportsBlock& block, size_t index, float scale,
+                             int64_t area_width, int64_t area_height) {
     const ScissorBounds bounds = DrawBounds(block, index, scale, area_width, area_height);
     return MTL::ScissorRect{
         .x = static_cast<NS::UInteger>(bounds.left),

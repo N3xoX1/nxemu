@@ -7,7 +7,7 @@
 #include "yuzu_common/logging/log.h"
 #include "common/asserts.h"
 #include "common/scope_exit.h"
-#include "yuzu_common/common_types.h"
+#include <cstdint>
 #include "core/memory/dmnt_cheat_types.h"
 #include "core/memory/dmnt_cheat_vm.h"
 
@@ -18,8 +18,8 @@ DmntCheatVm::DmntCheatVm(std::unique_ptr<Callbacks> callbacks_)
 
 DmntCheatVm::~DmntCheatVm() = default;
 
-void DmntCheatVm::DebugLog(u32 log_id, u64 value) {
-    callbacks->DebugLog(static_cast<u8>(log_id), value);
+void DmntCheatVm::DebugLog(uint32_t log_id, uint64_t value) {
+    callbacks->DebugLog(static_cast<uint8_t>(log_id), value);
 }
 
 void DmntCheatVm::LogOpcode(const CheatVmOpcode& opcode) {
@@ -27,7 +27,7 @@ void DmntCheatVm::LogOpcode(const CheatVmOpcode& opcode) {
         callbacks->CommandLog("Opcode: Store Static");
         callbacks->CommandLog(fmt::format("Bit Width: {:X}", store_static->bit_width));
         callbacks->CommandLog(
-            fmt::format("Mem Type:  {:X}", static_cast<u32>(store_static->mem_type)));
+            fmt::format("Mem Type:  {:X}", static_cast<uint32_t>(store_static->mem_type)));
         callbacks->CommandLog(fmt::format("Reg Idx:   {:X}", store_static->offset_register));
         callbacks->CommandLog(fmt::format("Rel Addr:  {:X}", store_static->rel_address));
         callbacks->CommandLog(fmt::format("Value:     {:X}", store_static->value.bit64));
@@ -35,9 +35,9 @@ void DmntCheatVm::LogOpcode(const CheatVmOpcode& opcode) {
         callbacks->CommandLog("Opcode: Begin Conditional");
         callbacks->CommandLog(fmt::format("Bit Width: {:X}", begin_cond->bit_width));
         callbacks->CommandLog(
-            fmt::format("Mem Type:  {:X}", static_cast<u32>(begin_cond->mem_type)));
+            fmt::format("Mem Type:  {:X}", static_cast<uint32_t>(begin_cond->mem_type)));
         callbacks->CommandLog(
-            fmt::format("Cond Type: {:X}", static_cast<u32>(begin_cond->cond_type)));
+            fmt::format("Cond Type: {:X}", static_cast<uint32_t>(begin_cond->cond_type)));
         callbacks->CommandLog(fmt::format("Rel Addr:  {:X}", begin_cond->rel_address));
         callbacks->CommandLog(fmt::format("Value:     {:X}", begin_cond->value.bit64));
     } else if (std::holds_alternative<EndConditionalOpcode>(opcode.opcode)) {
@@ -60,7 +60,7 @@ void DmntCheatVm::LogOpcode(const CheatVmOpcode& opcode) {
         callbacks->CommandLog(fmt::format("Bit Width: {:X}", ldr_memory->bit_width));
         callbacks->CommandLog(fmt::format("Reg Idx:   {:X}", ldr_memory->reg_index));
         callbacks->CommandLog(
-            fmt::format("Mem Type:  {:X}", static_cast<u32>(ldr_memory->mem_type)));
+            fmt::format("Mem Type:  {:X}", static_cast<uint32_t>(ldr_memory->mem_type)));
         callbacks->CommandLog(fmt::format("From Reg:  {:d}", ldr_memory->load_from_reg));
         callbacks->CommandLog(fmt::format("Rel Addr:  {:X}", ldr_memory->rel_address));
     } else if (auto str_static = std::get_if<StoreStaticToAddressOpcode>(&opcode.opcode)) {
@@ -78,7 +78,7 @@ void DmntCheatVm::LogOpcode(const CheatVmOpcode& opcode) {
         callbacks->CommandLog(fmt::format("Bit Width: {:X}", perform_math_static->bit_width));
         callbacks->CommandLog(fmt::format("Reg Idx:   {:X}", perform_math_static->reg_index));
         callbacks->CommandLog(
-            fmt::format("Math Type: {:X}", static_cast<u32>(perform_math_static->math_type)));
+            fmt::format("Math Type: {:X}", static_cast<uint32_t>(perform_math_static->math_type)));
         callbacks->CommandLog(fmt::format("Value:     {:X}", perform_math_static->value));
     } else if (auto begin_keypress_cond =
                    std::get_if<BeginKeypressConditionalOpcode>(&opcode.opcode)) {
@@ -113,12 +113,12 @@ void DmntCheatVm::LogOpcode(const CheatVmOpcode& opcode) {
             break;
         case StoreRegisterOffsetType::MemReg:
             callbacks->CommandLog(
-                fmt::format("Mem Type:  {:X}", static_cast<u32>(str_register->mem_type)));
+                fmt::format("Mem Type:  {:X}", static_cast<uint32_t>(str_register->mem_type)));
             break;
         case StoreRegisterOffsetType::MemImm:
         case StoreRegisterOffsetType::MemImmReg:
             callbacks->CommandLog(
-                fmt::format("Mem Type:  {:X}", static_cast<u32>(str_register->mem_type)));
+                fmt::format("Mem Type:  {:X}", static_cast<uint32_t>(str_register->mem_type)));
             callbacks->CommandLog(fmt::format("Rel Addr:  {:X}", str_register->rel_address));
             break;
         }
@@ -126,7 +126,7 @@ void DmntCheatVm::LogOpcode(const CheatVmOpcode& opcode) {
         callbacks->CommandLog("Opcode: Begin Register Conditional");
         callbacks->CommandLog(fmt::format("Bit Width: {:X}", begin_reg_cond->bit_width));
         callbacks->CommandLog(
-            fmt::format("Cond Type: {:X}", static_cast<u32>(begin_reg_cond->cond_type)));
+            fmt::format("Cond Type: {:X}", static_cast<uint32_t>(begin_reg_cond->cond_type)));
         callbacks->CommandLog(fmt::format("V Reg Idx: {:X}", begin_reg_cond->val_reg_index));
         switch (begin_reg_cond->comp_type) {
         case CompareRegisterValueType::StaticValue:
@@ -140,13 +140,13 @@ void DmntCheatVm::LogOpcode(const CheatVmOpcode& opcode) {
         case CompareRegisterValueType::MemoryRelAddr:
             callbacks->CommandLog("Comp Type: Memory Relative Address");
             callbacks->CommandLog(
-                fmt::format("Mem Type:  {:X}", static_cast<u32>(begin_reg_cond->mem_type)));
+                fmt::format("Mem Type:  {:X}", static_cast<uint32_t>(begin_reg_cond->mem_type)));
             callbacks->CommandLog(fmt::format("Rel Addr:  {:X}", begin_reg_cond->rel_address));
             break;
         case CompareRegisterValueType::MemoryOfsReg:
             callbacks->CommandLog("Comp Type: Memory Offset Register");
             callbacks->CommandLog(
-                fmt::format("Mem Type:  {:X}", static_cast<u32>(begin_reg_cond->mem_type)));
+                fmt::format("Mem Type:  {:X}", static_cast<uint32_t>(begin_reg_cond->mem_type)));
             callbacks->CommandLog(fmt::format("O Reg Idx: {:X}", begin_reg_cond->ofs_reg_index));
             break;
         case CompareRegisterValueType::RegisterRelAddr:
@@ -165,12 +165,12 @@ void DmntCheatVm::LogOpcode(const CheatVmOpcode& opcode) {
         callbacks->CommandLog(fmt::format("Dst Idx:   {:X}", save_restore_reg->dst_index));
         callbacks->CommandLog(fmt::format("Src Idx:   {:X}", save_restore_reg->src_index));
         callbacks->CommandLog(
-            fmt::format("Op Type:   {:d}", static_cast<u32>(save_restore_reg->op_type)));
+            fmt::format("Op Type:   {:d}", static_cast<uint32_t>(save_restore_reg->op_type)));
     } else if (auto save_restore_regmask =
                    std::get_if<SaveRestoreRegisterMaskOpcode>(&opcode.opcode)) {
         callbacks->CommandLog("Opcode: Save or Restore Register Mask");
         callbacks->CommandLog(
-            fmt::format("Op Type:   {:d}", static_cast<u32>(save_restore_regmask->op_type)));
+            fmt::format("Op Type:   {:d}", static_cast<uint32_t>(save_restore_regmask->op_type)));
         for (std::size_t i = 0; i < NumRegisters; i++) {
             callbacks->CommandLog(
                 fmt::format("Act[{:02X}]:   {:d}", i, save_restore_regmask->should_operate[i]));
@@ -189,7 +189,7 @@ void DmntCheatVm::LogOpcode(const CheatVmOpcode& opcode) {
         callbacks->CommandLog(fmt::format("Bit Width: {:X}", debug_log->bit_width));
         callbacks->CommandLog(fmt::format("Log ID:    {:X}", debug_log->log_id));
         callbacks->CommandLog(
-            fmt::format("Val Type:  {:X}", static_cast<u32>(debug_log->val_type)));
+            fmt::format("Val Type:  {:X}", static_cast<uint32_t>(debug_log->val_type)));
         switch (debug_log->val_type) {
         case DebugLogValueType::RegisterValue:
             callbacks->CommandLog("Val Type:  Register Value");
@@ -198,13 +198,13 @@ void DmntCheatVm::LogOpcode(const CheatVmOpcode& opcode) {
         case DebugLogValueType::MemoryRelAddr:
             callbacks->CommandLog("Val Type:  Memory Relative Address");
             callbacks->CommandLog(
-                fmt::format("Mem Type:  {:X}", static_cast<u32>(debug_log->mem_type)));
+                fmt::format("Mem Type:  {:X}", static_cast<uint32_t>(debug_log->mem_type)));
             callbacks->CommandLog(fmt::format("Rel Addr:  {:X}", debug_log->rel_address));
             break;
         case DebugLogValueType::MemoryOfsReg:
             callbacks->CommandLog("Val Type:  Memory Offset Register");
             callbacks->CommandLog(
-                fmt::format("Mem Type:  {:X}", static_cast<u32>(debug_log->mem_type)));
+                fmt::format("Mem Type:  {:X}", static_cast<uint32_t>(debug_log->mem_type)));
             callbacks->CommandLog(fmt::format("O Reg Idx: {:X}", debug_log->ofs_reg_index));
             break;
         case DebugLogValueType::RegisterRelAddr:
@@ -219,7 +219,7 @@ void DmntCheatVm::LogOpcode(const CheatVmOpcode& opcode) {
             break;
         }
     } else if (auto instr = std::get_if<UnrecognizedInstruction>(&opcode.opcode)) {
-        callbacks->CommandLog(fmt::format("Unknown opcode: {:X}", static_cast<u32>(instr->opcode)));
+        callbacks->CommandLog(fmt::format("Unknown opcode: {:X}", static_cast<uint32_t>(instr->opcode)));
     }
 }
 
@@ -249,33 +249,33 @@ bool DmntCheatVm::DecodeNextOpcode(CheatVmOpcode& out) {
     const auto GetNextDword = [&] {
         if (instruction_ptr >= num_opcodes) {
             valid = false;
-            return static_cast<u32>(0);
+            return static_cast<uint32_t>(0);
         }
         return program[instruction_ptr++];
     };
 
     const auto GetNextU64 = [&] {
-        const u64 high = GetNextDword();
+        const uint64_t high = GetNextDword();
         return (high << 32) | GetNextDword();
     };
 
     // Helper function for parsing a VmInt.
-    const auto GetNextVmInt = [&](const u32 bit_width) {
+    const auto GetNextVmInt = [&](const uint32_t bit_width) {
         VmInt val{};
 
-        const u32 first_dword = GetNextDword();
+        const uint32_t first_dword = GetNextDword();
         switch (bit_width) {
         case 1:
-            val.bit8 = static_cast<u8>(first_dword);
+            val.bit8 = static_cast<uint8_t>(first_dword);
             break;
         case 2:
-            val.bit16 = static_cast<u16>(first_dword);
+            val.bit16 = static_cast<uint16_t>(first_dword);
             break;
         case 4:
             val.bit32 = first_dword;
             break;
         case 8:
-            val.bit64 = (static_cast<u64>(first_dword) << 32ul) | static_cast<u64>(GetNextDword());
+            val.bit64 = (static_cast<uint64_t>(first_dword) << 32ul) | static_cast<uint64_t>(GetNextDword());
             break;
         }
 
@@ -283,18 +283,18 @@ bool DmntCheatVm::DecodeNextOpcode(CheatVmOpcode& out) {
     };
 
     // Read opcode.
-    const u32 first_dword = GetNextDword();
+    const uint32_t first_dword = GetNextDword();
     if (!valid) {
         return valid;
     }
 
     auto opcode_type = static_cast<CheatVmOpcodeType>(((first_dword >> 28) & 0xF));
     if (opcode_type >= CheatVmOpcodeType::ExtendedWidth) {
-        opcode_type = static_cast<CheatVmOpcodeType>((static_cast<u32>(opcode_type) << 4) |
+        opcode_type = static_cast<CheatVmOpcodeType>((static_cast<uint32_t>(opcode_type) << 4) |
                                                      ((first_dword >> 24) & 0xF));
     }
     if (opcode_type >= CheatVmOpcodeType::DoubleExtendedWidth) {
-        opcode_type = static_cast<CheatVmOpcodeType>((static_cast<u32>(opcode_type) << 4) |
+        opcode_type = static_cast<CheatVmOpcodeType>((static_cast<uint32_t>(opcode_type) << 4) |
                                                      ((first_dword >> 20) & 0xF));
     }
 
@@ -314,28 +314,28 @@ bool DmntCheatVm::DecodeNextOpcode(CheatVmOpcode& out) {
     case CheatVmOpcodeType::StoreStatic: {
         // 0TMR00AA AAAAAAAA YYYYYYYY (YYYYYYYY)
         // Read additional words.
-        const u32 second_dword = GetNextDword();
-        const u32 bit_width = (first_dword >> 24) & 0xF;
+        const uint32_t second_dword = GetNextDword();
+        const uint32_t bit_width = (first_dword >> 24) & 0xF;
 
         opcode.opcode = StoreStaticOpcode{
             .bit_width = bit_width,
             .mem_type = static_cast<MemoryAccessType>((first_dword >> 20) & 0xF),
             .offset_register = (first_dword >> 16) & 0xF,
-            .rel_address = (static_cast<u64>(first_dword & 0xFF) << 32) | second_dword,
+            .rel_address = (static_cast<uint64_t>(first_dword & 0xFF) << 32) | second_dword,
             .value = GetNextVmInt(bit_width),
         };
     } break;
     case CheatVmOpcodeType::BeginConditionalBlock: {
         // 1TMC00AA AAAAAAAA YYYYYYYY (YYYYYYYY)
         // Read additional words.
-        const u32 second_dword = GetNextDword();
-        const u32 bit_width = (first_dword >> 24) & 0xF;
+        const uint32_t second_dword = GetNextDword();
+        const uint32_t bit_width = (first_dword >> 24) & 0xF;
 
         opcode.opcode = BeginConditionalOpcode{
             .bit_width = bit_width,
             .mem_type = static_cast<MemoryAccessType>((first_dword >> 20) & 0xF),
             .cond_type = static_cast<ConditionalComparisonType>((first_dword >> 16) & 0xF),
-            .rel_address = (static_cast<u64>(first_dword & 0xFF) << 32) | second_dword,
+            .rel_address = (static_cast<uint64_t>(first_dword & 0xFF) << 32) | second_dword,
             .value = GetNextVmInt(bit_width),
         };
     } break;
@@ -372,13 +372,13 @@ bool DmntCheatVm::DecodeNextOpcode(CheatVmOpcode& out) {
     case CheatVmOpcodeType::LoadRegisterMemory: {
         // 5TMRI0AA AAAAAAAA
         // Read additional words.
-        const u32 second_dword = GetNextDword();
+        const uint32_t second_dword = GetNextDword();
         opcode.opcode = LoadRegisterMemoryOpcode{
             .bit_width = (first_dword >> 24) & 0xF,
             .mem_type = static_cast<MemoryAccessType>((first_dword >> 20) & 0xF),
             .reg_index = ((first_dword >> 16) & 0xF),
             .load_from_reg = ((first_dword >> 12) & 0xF) != 0,
-            .rel_address = (static_cast<u64>(first_dword & 0xFF) << 32) | second_dword,
+            .rel_address = (static_cast<uint64_t>(first_dword & 0xFF) << 32) | second_dword,
         };
     } break;
     case CheatVmOpcodeType::StoreStaticToAddress: {
@@ -457,7 +457,7 @@ bool DmntCheatVm::DecodeNextOpcode(CheatVmOpcode& out) {
             // Nothing more to do
             break;
         case StoreRegisterOffsetType::Imm:
-            str_register.rel_address = (static_cast<u64>(first_dword & 0xF) << 32) | GetNextDword();
+            str_register.rel_address = (static_cast<uint64_t>(first_dword & 0xF) << 32) | GetNextDword();
             break;
         case StoreRegisterOffsetType::MemReg:
             str_register.mem_type = static_cast<MemoryAccessType>((first_dword >> 4) & 0xF);
@@ -465,7 +465,7 @@ bool DmntCheatVm::DecodeNextOpcode(CheatVmOpcode& out) {
         case StoreRegisterOffsetType::MemImm:
         case StoreRegisterOffsetType::MemImmReg:
             str_register.mem_type = static_cast<MemoryAccessType>((first_dword >> 4) & 0xF);
-            str_register.rel_address = (static_cast<u64>(first_dword & 0xF) << 32) | GetNextDword();
+            str_register.rel_address = (static_cast<uint64_t>(first_dword & 0xF) << 32) | GetNextDword();
             break;
         default:
             str_register.ofs_type = StoreRegisterOffsetType::None;
@@ -519,7 +519,7 @@ bool DmntCheatVm::DecodeNextOpcode(CheatVmOpcode& out) {
         case CompareRegisterValueType::MemoryRelAddr:
             begin_reg_cond.mem_type = static_cast<MemoryAccessType>((first_dword >> 4) & 0xF);
             begin_reg_cond.rel_address =
-                (static_cast<u64>(first_dword & 0xF) << 32) | GetNextDword();
+                (static_cast<uint64_t>(first_dword & 0xF) << 32) | GetNextDword();
             break;
         case CompareRegisterValueType::MemoryOfsReg:
             begin_reg_cond.mem_type = static_cast<MemoryAccessType>((first_dword >> 4) & 0xF);
@@ -528,7 +528,7 @@ bool DmntCheatVm::DecodeNextOpcode(CheatVmOpcode& out) {
         case CompareRegisterValueType::RegisterRelAddr:
             begin_reg_cond.addr_reg_index = (first_dword >> 4) & 0xF;
             begin_reg_cond.rel_address =
-                (static_cast<u64>(first_dword & 0xF) << 32) | GetNextDword();
+                (static_cast<uint64_t>(first_dword & 0xF) << 32) | GetNextDword();
             break;
         case CompareRegisterValueType::RegisterOfsReg:
             begin_reg_cond.addr_reg_index = (first_dword >> 4) & 0xF;
@@ -623,7 +623,7 @@ bool DmntCheatVm::DecodeNextOpcode(CheatVmOpcode& out) {
             break;
         case DebugLogValueType::MemoryRelAddr:
             debug_log.mem_type = static_cast<MemoryAccessType>((first_dword >> 4) & 0xF);
-            debug_log.rel_address = (static_cast<u64>(first_dword & 0xF) << 32) | GetNextDword();
+            debug_log.rel_address = (static_cast<uint64_t>(first_dword & 0xF) << 32) | GetNextDword();
             break;
         case DebugLogValueType::MemoryOfsReg:
             debug_log.mem_type = static_cast<MemoryAccessType>((first_dword >> 4) & 0xF);
@@ -631,7 +631,7 @@ bool DmntCheatVm::DecodeNextOpcode(CheatVmOpcode& out) {
             break;
         case DebugLogValueType::RegisterRelAddr:
             debug_log.addr_reg_index = (first_dword >> 4) & 0xF;
-            debug_log.rel_address = (static_cast<u64>(first_dword & 0xF) << 32) | GetNextDword();
+            debug_log.rel_address = (static_cast<uint64_t>(first_dword & 0xF) << 32) | GetNextDword();
             break;
         case DebugLogValueType::RegisterOfsReg:
             debug_log.addr_reg_index = (first_dword >> 4) & 0xF;
@@ -683,7 +683,7 @@ void DmntCheatVm::SkipConditionalBlock(bool is_if) {
     }
 }
 
-u64 DmntCheatVm::GetVmInt(VmInt value, u32 bit_width) {
+uint64_t DmntCheatVm::GetVmInt(VmInt value, uint32_t bit_width) {
     switch (bit_width) {
     case 1:
         return value.bit8;
@@ -699,8 +699,8 @@ u64 DmntCheatVm::GetVmInt(VmInt value, u32 bit_width) {
     }
 }
 
-u64 DmntCheatVm::GetCheatProcessAddress(const CheatProcessMetadata& metadata,
-                                        MemoryAccessType mem_type, u64 rel_address) {
+uint64_t DmntCheatVm::GetCheatProcessAddress(const CheatProcessMetadata& metadata,
+                                        MemoryAccessType mem_type, uint64_t rel_address) {
     switch (mem_type) {
     case MemoryAccessType::MainNso:
     default:
@@ -726,7 +726,7 @@ void DmntCheatVm::ResetState() {
 }
 
 bool DmntCheatVm::LoadProgram(const std::vector<CheatEntry>& entries, bool keep_current_on_error) {
-    std::vector<u32> previous_program;
+    std::vector<uint32_t> previous_program;
     std::vector<ProgramEntry> previous_entries;
     const bool previous_reads_input = reads_input;
     if (keep_current_on_error) {
@@ -763,7 +763,7 @@ bool DmntCheatVm::LoadProgram(const std::vector<CheatEntry>& entries, bool keep_
     reads_input = false;
     valid = true;
     for (const CheatEntry& entry : entries) {
-        const std::vector<u32>& words = entry.definition.opcodes;
+        const std::vector<uint32_t>& words = entry.definition.opcodes;
         if (!entry.enabled || words.empty()) {
             continue;
         }
@@ -777,7 +777,7 @@ bool DmntCheatVm::LoadProgram(const std::vector<CheatEntry>& entries, bool keep_
         enum class Scope { If, Else, Loop };
         struct Block {
             Scope scope;
-            u32 reg{};
+            uint32_t reg{};
         };
         std::vector<Block> blocks;
         bool entry_reads_input = false;
@@ -833,7 +833,7 @@ bool DmntCheatVm::LoadProgram(const std::vector<CheatEntry>& entries, bool keep_
     return valid;
 }
 
-bool DmntCheatVm::HasLoadedCheat(u32 id) const {
+bool DmntCheatVm::HasLoadedCheat(uint32_t id) const {
     return std::any_of(program_entries.begin(), program_entries.end(),
                        [id](const ProgramEntry& entry) { return entry.id == id; });
 }
@@ -846,12 +846,12 @@ void DmntCheatVm::Execute(const CheatProcessMetadata& metadata) {
 
     // Sample the log filter once per tick, before formatting any diagnostic strings.
     const bool log_commands = callbacks->CommandLoggingEnabled();
-    const u64 kDown = reads_input ? callbacks->HidKeysDown() : 0;
+    const uint64_t kDown = reads_input ? callbacks->HidKeysDown() : 0;
     if (log_commands) [[unlikely]] {
         callbacks->CommandLog("Started VM execution.");
         callbacks->CommandLog(fmt::format("Main NSO:  {:012X}", metadata.main_nso_extents.base));
         callbacks->CommandLog(fmt::format("Heap:      {:012X}", metadata.heap_extents.base));
-        callbacks->CommandLog(fmt::format("Keys Down: {:08X}", static_cast<u32>(kDown & 0x0FFFFFFF)));
+        callbacks->CommandLog(fmt::format("Keys Down: {:08X}", static_cast<uint32_t>(kDown & 0x0FFFFFFF)));
     }
 
     ResetState();
@@ -865,7 +865,7 @@ void DmntCheatVm::Execute(const CheatProcessMetadata& metadata) {
         }
         if (log_commands) [[unlikely]] {
             callbacks->CommandLog(
-                fmt::format("Instruction Ptr: {:04X}", static_cast<u32>(instruction_ptr)));
+                fmt::format("Instruction Ptr: {:04X}", static_cast<uint32_t>(instruction_ptr)));
             for (std::size_t i = 0; i < NumRegisters; i++) {
                 callbacks->CommandLog(fmt::format("Registers[{:02X}]: {:016X}", i, registers[i]));
             }
@@ -882,10 +882,10 @@ void DmntCheatVm::Execute(const CheatProcessMetadata& metadata) {
 
         if (auto store_static = std::get_if<StoreStaticOpcode>(&cur_opcode.opcode)) {
             // Calculate address, write value to memory.
-            u64 dst_address = GetCheatProcessAddress(metadata, store_static->mem_type,
+            uint64_t dst_address = GetCheatProcessAddress(metadata, store_static->mem_type,
                                                      store_static->rel_address +
                                                          registers[store_static->offset_register]);
-            u64 dst_value = GetVmInt(store_static->value, store_static->bit_width);
+            uint64_t dst_value = GetVmInt(store_static->value, store_static->bit_width);
             switch (store_static->bit_width) {
             case 1:
             case 2:
@@ -896,9 +896,9 @@ void DmntCheatVm::Execute(const CheatProcessMetadata& metadata) {
             }
         } else if (auto begin_cond = std::get_if<BeginConditionalOpcode>(&cur_opcode.opcode)) {
             // Read value from memory.
-            u64 src_address =
+            uint64_t src_address =
                 GetCheatProcessAddress(metadata, begin_cond->mem_type, begin_cond->rel_address);
-            u64 src_value = 0;
+            uint64_t src_value = 0;
             switch (begin_cond->bit_width) {
             case 1:
             case 2:
@@ -908,7 +908,7 @@ void DmntCheatVm::Execute(const CheatProcessMetadata& metadata) {
                 break;
             }
             // Check against condition.
-            u64 cond_value = GetVmInt(begin_cond->value, begin_cond->bit_width);
+            uint64_t cond_value = GetVmInt(begin_cond->value, begin_cond->bit_width);
             bool cond_met = false;
             switch (begin_cond->cond_type) {
             case ConditionalComparisonType::GT:
@@ -952,7 +952,7 @@ void DmntCheatVm::Execute(const CheatProcessMetadata& metadata) {
                 loop_tops[ctrl_loop->reg_index] = instruction_ptr;
             } else {
                 // Reject a missing loop start or a zero counter instead of underflowing.
-                const u32 reg = ctrl_loop->reg_index;
+                const uint32_t reg = ctrl_loop->reg_index;
                 if (loop_tops[reg] == 0 || registers[reg] == 0) {
                     decode_success = false;
                     break;
@@ -968,7 +968,7 @@ void DmntCheatVm::Execute(const CheatProcessMetadata& metadata) {
             registers[ldr_static->reg_index] = ldr_static->value;
         } else if (auto ldr_memory = std::get_if<LoadRegisterMemoryOpcode>(&cur_opcode.opcode)) {
             // Choose source address.
-            u64 src_address;
+            uint64_t src_address;
             if (ldr_memory->load_from_reg) {
                 src_address = registers[ldr_memory->reg_index] + ldr_memory->rel_address;
             } else {
@@ -987,8 +987,8 @@ void DmntCheatVm::Execute(const CheatProcessMetadata& metadata) {
             }
         } else if (auto str_static = std::get_if<StoreStaticToAddressOpcode>(&cur_opcode.opcode)) {
             // Calculate address.
-            u64 dst_address = registers[str_static->reg_index];
-            u64 dst_value = str_static->value;
+            uint64_t dst_address = registers[str_static->reg_index];
+            uint64_t dst_value = str_static->value;
             if (str_static->add_offset_reg) {
                 dst_address += registers[str_static->offset_reg_index];
             }
@@ -1011,25 +1011,25 @@ void DmntCheatVm::Execute(const CheatProcessMetadata& metadata) {
             switch (perform_math_static->math_type) {
             case RegisterArithmeticType::Addition:
                 registers[perform_math_static->reg_index] +=
-                    static_cast<u64>(perform_math_static->value);
+                    static_cast<uint64_t>(perform_math_static->value);
                 break;
             case RegisterArithmeticType::Subtraction:
                 registers[perform_math_static->reg_index] -=
-                    static_cast<u64>(perform_math_static->value);
+                    static_cast<uint64_t>(perform_math_static->value);
                 break;
             case RegisterArithmeticType::Multiplication:
                 registers[perform_math_static->reg_index] *=
-                    static_cast<u64>(perform_math_static->value);
+                    static_cast<uint64_t>(perform_math_static->value);
                 break;
             case RegisterArithmeticType::LeftShift: {
-                u64& value = registers[perform_math_static->reg_index];
-                const u64 shift = static_cast<u64>(perform_math_static->value);
+                uint64_t& value = registers[perform_math_static->reg_index];
+                const uint64_t shift = static_cast<uint64_t>(perform_math_static->value);
                 value = shift < 64 ? value << shift : 0;
                 break;
             }
             case RegisterArithmeticType::RightShift: {
-                u64& value = registers[perform_math_static->reg_index];
-                const u64 shift = static_cast<u64>(perform_math_static->value);
+                uint64_t& value = registers[perform_math_static->reg_index];
+                const uint64_t shift = static_cast<uint64_t>(perform_math_static->value);
                 value = shift < 64 ? value >> shift : 0;
                 break;
             }
@@ -1041,19 +1041,19 @@ void DmntCheatVm::Execute(const CheatProcessMetadata& metadata) {
             switch (perform_math_static->bit_width) {
             case 1:
                 registers[perform_math_static->reg_index] =
-                    static_cast<u8>(registers[perform_math_static->reg_index]);
+                    static_cast<uint8_t>(registers[perform_math_static->reg_index]);
                 break;
             case 2:
                 registers[perform_math_static->reg_index] =
-                    static_cast<u16>(registers[perform_math_static->reg_index]);
+                    static_cast<uint16_t>(registers[perform_math_static->reg_index]);
                 break;
             case 4:
                 registers[perform_math_static->reg_index] =
-                    static_cast<u32>(registers[perform_math_static->reg_index]);
+                    static_cast<uint32_t>(registers[perform_math_static->reg_index]);
                 break;
             case 8:
                 registers[perform_math_static->reg_index] =
-                    static_cast<u64>(registers[perform_math_static->reg_index]);
+                    static_cast<uint64_t>(registers[perform_math_static->reg_index]);
                 break;
             }
         } else if (auto begin_keypress_cond =
@@ -1065,13 +1065,13 @@ void DmntCheatVm::Execute(const CheatProcessMetadata& metadata) {
             }
         } else if (auto perform_math_reg =
                        std::get_if<PerformArithmeticRegisterOpcode>(&cur_opcode.opcode)) {
-            const u64 operand_1_value = registers[perform_math_reg->src_reg_1_index];
-            const u64 operand_2_value =
+            const uint64_t operand_1_value = registers[perform_math_reg->src_reg_1_index];
+            const uint64_t operand_2_value =
                 perform_math_reg->has_immediate
                     ? GetVmInt(perform_math_reg->value, perform_math_reg->bit_width)
                     : registers[perform_math_reg->src_reg_2_index];
 
-            u64 res_val = 0;
+            uint64_t res_val = 0;
             // Do requested math.
             switch (perform_math_reg->math_type) {
             case RegisterArithmeticType::Addition:
@@ -1109,16 +1109,16 @@ void DmntCheatVm::Execute(const CheatProcessMetadata& metadata) {
             // Apply bit width.
             switch (perform_math_reg->bit_width) {
             case 1:
-                res_val = static_cast<u8>(res_val);
+                res_val = static_cast<uint8_t>(res_val);
                 break;
             case 2:
-                res_val = static_cast<u16>(res_val);
+                res_val = static_cast<uint16_t>(res_val);
                 break;
             case 4:
-                res_val = static_cast<u32>(res_val);
+                res_val = static_cast<uint32_t>(res_val);
                 break;
             case 8:
-                res_val = static_cast<u64>(res_val);
+                res_val = static_cast<uint64_t>(res_val);
                 break;
             }
 
@@ -1127,8 +1127,8 @@ void DmntCheatVm::Execute(const CheatProcessMetadata& metadata) {
         } else if (auto str_register =
                        std::get_if<StoreRegisterToAddressOpcode>(&cur_opcode.opcode)) {
             // Calculate address.
-            u64 dst_value = registers[str_register->str_reg_index];
-            u64 dst_address = registers[str_register->addr_reg_index];
+            uint64_t dst_value = registers[str_register->str_reg_index];
+            uint64_t dst_address = registers[str_register->addr_reg_index];
             switch (str_register->ofs_type) {
             case StoreRegisterOffsetType::None:
                 // Nothing more to do
@@ -1171,49 +1171,49 @@ void DmntCheatVm::Execute(const CheatProcessMetadata& metadata) {
         } else if (auto begin_reg_cond =
                        std::get_if<BeginRegisterConditionalOpcode>(&cur_opcode.opcode)) {
             // Get value from register.
-            u64 src_value = 0;
+            uint64_t src_value = 0;
             switch (begin_reg_cond->bit_width) {
             case 1:
-                src_value = static_cast<u8>(registers[begin_reg_cond->val_reg_index] & 0xFFul);
+                src_value = static_cast<uint8_t>(registers[begin_reg_cond->val_reg_index] & 0xFFul);
                 break;
             case 2:
-                src_value = static_cast<u16>(registers[begin_reg_cond->val_reg_index] & 0xFFFFul);
+                src_value = static_cast<uint16_t>(registers[begin_reg_cond->val_reg_index] & 0xFFFFul);
                 break;
             case 4:
                 src_value =
-                    static_cast<u32>(registers[begin_reg_cond->val_reg_index] & 0xFFFFFFFFul);
+                    static_cast<uint32_t>(registers[begin_reg_cond->val_reg_index] & 0xFFFFFFFFul);
                 break;
             case 8:
-                src_value = static_cast<u64>(registers[begin_reg_cond->val_reg_index] &
+                src_value = static_cast<uint64_t>(registers[begin_reg_cond->val_reg_index] &
                                              0xFFFFFFFFFFFFFFFFul);
                 break;
             }
 
             // Read value from memory.
-            u64 cond_value = 0;
+            uint64_t cond_value = 0;
             if (begin_reg_cond->comp_type == CompareRegisterValueType::StaticValue) {
                 cond_value = GetVmInt(begin_reg_cond->value, begin_reg_cond->bit_width);
             } else if (begin_reg_cond->comp_type == CompareRegisterValueType::OtherRegister) {
                 switch (begin_reg_cond->bit_width) {
                 case 1:
                     cond_value =
-                        static_cast<u8>(registers[begin_reg_cond->other_reg_index] & 0xFFul);
+                        static_cast<uint8_t>(registers[begin_reg_cond->other_reg_index] & 0xFFul);
                     break;
                 case 2:
                     cond_value =
-                        static_cast<u16>(registers[begin_reg_cond->other_reg_index] & 0xFFFFul);
+                        static_cast<uint16_t>(registers[begin_reg_cond->other_reg_index] & 0xFFFFul);
                     break;
                 case 4:
                     cond_value =
-                        static_cast<u32>(registers[begin_reg_cond->other_reg_index] & 0xFFFFFFFFul);
+                        static_cast<uint32_t>(registers[begin_reg_cond->other_reg_index] & 0xFFFFFFFFul);
                     break;
                 case 8:
-                    cond_value = static_cast<u64>(registers[begin_reg_cond->other_reg_index] &
+                    cond_value = static_cast<uint64_t>(registers[begin_reg_cond->other_reg_index] &
                                                   0xFFFFFFFFFFFFFFFFul);
                     break;
                 }
             } else {
-                u64 cond_address = 0;
+                uint64_t cond_address = 0;
                 switch (begin_reg_cond->comp_type) {
                 case CompareRegisterValueType::MemoryRelAddr:
                     cond_address = GetCheatProcessAddress(metadata, begin_reg_cond->mem_type,
@@ -1293,8 +1293,8 @@ void DmntCheatVm::Execute(const CheatProcessMetadata& metadata) {
         } else if (auto save_restore_regmask =
                        std::get_if<SaveRestoreRegisterMaskOpcode>(&cur_opcode.opcode)) {
             // Save or restore register mask.
-            u64* src;
-            u64* dst;
+            uint64_t* src;
+            uint64_t* dst;
             switch (save_restore_regmask->op_type) {
             case SaveRestoreRegisterOpType::ClearSaved:
             case SaveRestoreRegisterOpType::Save:
@@ -1338,26 +1338,26 @@ void DmntCheatVm::Execute(const CheatProcessMetadata& metadata) {
             callbacks->ResumeProcess();
         } else if (auto debug_log = std::get_if<DebugLogOpcode>(&cur_opcode.opcode)) {
             // Read value from memory.
-            u64 log_value = 0;
+            uint64_t log_value = 0;
             if (debug_log->val_type == DebugLogValueType::RegisterValue) {
                 switch (debug_log->bit_width) {
                 case 1:
-                    log_value = static_cast<u8>(registers[debug_log->val_reg_index] & 0xFFul);
+                    log_value = static_cast<uint8_t>(registers[debug_log->val_reg_index] & 0xFFul);
                     break;
                 case 2:
-                    log_value = static_cast<u16>(registers[debug_log->val_reg_index] & 0xFFFFul);
+                    log_value = static_cast<uint16_t>(registers[debug_log->val_reg_index] & 0xFFFFul);
                     break;
                 case 4:
                     log_value =
-                        static_cast<u32>(registers[debug_log->val_reg_index] & 0xFFFFFFFFul);
+                        static_cast<uint32_t>(registers[debug_log->val_reg_index] & 0xFFFFFFFFul);
                     break;
                 case 8:
-                    log_value = static_cast<u64>(registers[debug_log->val_reg_index] &
+                    log_value = static_cast<uint64_t>(registers[debug_log->val_reg_index] &
                                                  0xFFFFFFFFFFFFFFFFul);
                     break;
                 }
             } else {
-                u64 val_address = 0;
+                uint64_t val_address = 0;
                 switch (debug_log->val_type) {
                 case DebugLogValueType::MemoryRelAddr:
                     val_address = GetCheatProcessAddress(metadata, debug_log->mem_type,

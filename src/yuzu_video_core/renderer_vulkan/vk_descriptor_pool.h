@@ -21,16 +21,16 @@ struct DescriptorBank;
 struct DescriptorBankInfo {
     [[nodiscard]] bool IsSuperset(const DescriptorBankInfo& subset) const noexcept;
 
-    u32 uniform_buffers{}; ///< Number of uniform buffer descriptors
-    u32 storage_buffers{}; ///< Number of storage buffer descriptors
-    u32 texture_buffers{}; ///< Number of texture buffer descriptors
-    u32 image_buffers{};   ///< Number of image buffer descriptors
-    u32 textures{};        ///< Number of texture descriptors
-    u32 sampled_images{};  ///< Number of sampler-less texture descriptors
-    u32 samplers{};        ///< Number of separate sampler descriptors
-    u32 images{};          ///< Number of image descriptors
-    u32 input_attachments{}; ///< Number of input attachment descriptors
-    s32 score{};           ///< Number of descriptors in total
+    uint32_t uniform_buffers{}; ///< Number of uniform buffer descriptors
+    uint32_t storage_buffers{}; ///< Number of storage buffer descriptors
+    uint32_t texture_buffers{}; ///< Number of texture buffer descriptors
+    uint32_t image_buffers{};   ///< Number of image buffer descriptors
+    uint32_t textures{};        ///< Number of texture descriptors
+    uint32_t sampled_images{};  ///< Number of sampler-less texture descriptors
+    uint32_t samplers{};        ///< Number of separate sampler descriptors
+    uint32_t images{};          ///< Number of image descriptors
+    uint32_t input_attachments{}; ///< Number of input attachment descriptors
+    int32_t score{};           ///< Number of descriptors in total
 };
 
 class DescriptorAllocator final : public ResourcePool {
@@ -50,7 +50,7 @@ public:
     VkDescriptorSet Commit(size_t& index);
 
     // Keep an immutable descriptor set alive across submissions.
-    void MarkUsed(size_t index, u64 tick) noexcept {
+    void MarkUsed(size_t index, uint64_t tick) noexcept {
         MarkResourceUsed(index, tick);
     }
 

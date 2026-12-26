@@ -4,7 +4,7 @@
 #include <array>
 #include <cstddef>
 
-#include "yuzu_common/common_types.h"
+#include <cstdint>
 #include "yuzu_video_core/dirty_flags.h"
 
 namespace VideoCommon::Dirty {

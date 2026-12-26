@@ -21,7 +21,7 @@ public:
 
 private:
     // Initializer intentionally skipped
-    std::array<u8, PageSize> m_buffer;
+    std::array<uint8_t, PageSize> m_buffer;
 };
 static_assert(sizeof(PageTablePage) == PageSize);
 
@@ -29,7 +29,7 @@ static_assert(sizeof(PageTablePage) == PageSize);
 
 class KPageTableSlabHeap : public KDynamicSlabHeap<impl::PageTablePage, true> {
 public:
-    using RefCount = u16;
+    using RefCount = uint16_t;
     static constexpr size_t PageTableSize = sizeof(impl::PageTablePage);
     static_assert(PageTableSize == PageSize);
 

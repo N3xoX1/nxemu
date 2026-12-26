@@ -99,7 +99,7 @@ Result IBtmSystemCore::AcquireAudioDeviceConnectionEvent(
 }
 
 Result IBtmSystemCore::GetConnectedAudioDevices(
-    Out<s32> out_count, OutArray<std::array<u8, 0xFF>, BufferAttr_HipcPointer> out_audio_devices) {
+    Out<int32_t> out_count, OutArray<std::array<uint8_t, 0xFF>, BufferAttr_HipcPointer> out_audio_devices) {
     LOG_WARNING(Service_BTM, "(STUBBED) called");
 
     *out_count = 0;
@@ -107,7 +107,7 @@ Result IBtmSystemCore::GetConnectedAudioDevices(
 }
 
 Result IBtmSystemCore::GetPairedAudioDevices(
-    Out<s32> out_count, OutArray<std::array<u8, 0xFF>, BufferAttr_HipcPointer> out_audio_devices) {
+    Out<int32_t> out_count, OutArray<std::array<uint8_t, 0xFF>, BufferAttr_HipcPointer> out_audio_devices) {
     LOG_WARNING(Service_BTM, "(STUBBED) called");
 
     *out_count = 0;

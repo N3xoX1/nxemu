@@ -6,7 +6,7 @@
 #include <array>
 
 #include "common/intrusive_list.h"
-#include "yuzu_common/common_types.h"
+#include <cstdint>
 
 #include "core/hle/kernel/slab_helpers.h"
 #include "core/hle/kernel/svc_types.h"
@@ -17,7 +17,7 @@ class KEventInfo : public KSlabAllocated<KEventInfo>,
                    public Common::IntrusiveListBaseNode<KEventInfo> {
 public:
     struct InfoCreateThread {
-        u32 thread_id{};
+        uint32_t thread_id{};
         uintptr_t tls_address{};
     };
 
@@ -31,14 +31,14 @@ public:
 
     struct InfoException {
         Svc::DebugException exception_type{};
-        s32 exception_data_count{};
+        int32_t exception_data_count{};
         uintptr_t exception_address{};
         std::array<uintptr_t, 4> exception_data{};
     };
 
     struct InfoSystemCall {
-        s64 tick{};
-        s32 id{};
+        int64_t tick{};
+        int32_t id{};
     };
 
 public:
@@ -47,8 +47,8 @@ public:
 
 public:
     Svc::DebugEvent event{};
-    u32 thread_id{};
-    u32 flags{};
+    uint32_t thread_id{};
+    uint32_t flags{};
     bool is_attached{};
     bool continue_flag{};
     bool ignore_continue{};

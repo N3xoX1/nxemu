@@ -46,23 +46,23 @@ public:
     Result GetStandardLocalSystemClock(OutInterface<SystemClock> out_service);
     Result GetEphemeralNetworkSystemClock(OutInterface<SystemClock> out_service);
     Result GetSharedMemoryNativeHandle(OutCopyHandle<Kernel::KSharedMemory> out_shared_memory);
-    Result SetStandardSteadyClockInternalOffset(s64 offset_ns);
-    Result GetStandardSteadyClockRtcValue(Out<s64> out_rtc_value);
+    Result SetStandardSteadyClockInternalOffset(int64_t offset_ns);
+    Result GetStandardSteadyClockRtcValue(Out<int64_t> out_rtc_value);
     Result IsStandardUserSystemClockAutomaticCorrectionEnabled(Out<bool> out_is_enabled);
     Result SetStandardUserSystemClockAutomaticCorrectionEnabled(bool automatic_correction);
-    Result GetStandardUserSystemClockInitialYear(Out<s32> out_year);
+    Result GetStandardUserSystemClockInitialYear(Out<int32_t> out_year);
     Result IsStandardNetworkSystemClockAccuracySufficient(Out<bool> out_is_sufficient);
     Result GetStandardUserSystemClockAutomaticCorrectionUpdatedTime(
         Out<SteadyClockTimePoint> out_time_point);
-    Result CalculateMonotonicSystemClockBaseTimePoint(Out<s64> out_time,
+    Result CalculateMonotonicSystemClockBaseTimePoint(Out<int64_t> out_time,
                                                       const SystemClockContext& context);
     Result GetClockSnapshot(OutClockSnapshot out_snapshot, TimeType type);
     Result GetClockSnapshotFromSystemClockContext(TimeType type, OutClockSnapshot out_snapshot,
                                                   const SystemClockContext& user_context,
                                                   const SystemClockContext& network_context);
-    Result CalculateStandardUserSystemClockDifferenceByUser(Out<s64> out_difference,
+    Result CalculateStandardUserSystemClockDifferenceByUser(Out<int64_t> out_difference,
                                                             InClockSnapshot a, InClockSnapshot b);
-    Result CalculateSpanBetween(Out<s64> out_time, InClockSnapshot a, InClockSnapshot b);
+    Result CalculateSpanBetween(Out<int64_t> out_time, InClockSnapshot a, InClockSnapshot b);
 
 private:
     Result GetClockSnapshotImpl(OutClockSnapshot out_snapshot,

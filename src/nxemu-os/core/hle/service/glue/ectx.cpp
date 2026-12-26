@@ -24,10 +24,10 @@ public:
 private:
     void Complete(HLERequestContext& ctx) {
         struct InputParameters {
-            u32 unk;
+            uint32_t unk;
         };
         struct OutputParameters {
-            u32 unk;
+            uint32_t unk;
         };
 
         IPC::RequestParser rp{ctx};

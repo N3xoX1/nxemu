@@ -21,7 +21,7 @@ void CompressorInfo::Update(BehaviorInfo::ErrorInfo& error_info,
     enabled = in_params.enabled;
 
     error_info.error_code = ResultSuccess;
-    error_info.address = CpuAddr(0);
+    error_info.address = uint64_t(0);
 }
 
 void CompressorInfo::UpdateForCommandGeneration() {
@@ -35,7 +35,7 @@ void CompressorInfo::UpdateForCommandGeneration() {
     params->state = ParameterState::Updated;
 }
 
-CpuAddr CompressorInfo::GetWorkbuffer(s32 index) {
+uint64_t CompressorInfo::GetWorkbuffer(int32_t index) {
     return GetSingleBuffer(index);
 }
 

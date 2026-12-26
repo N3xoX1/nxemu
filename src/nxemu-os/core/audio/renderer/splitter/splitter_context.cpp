@@ -14,35 +14,35 @@ namespace AudioCore::Renderer {
 
 namespace {
 /// Whether size bytes at offset lie inside the section.
-bool Fits(std::span<const u8> input, u64 offset, u64 size) {
+bool Fits(std::span<const uint8_t> input, uint64_t offset, uint64_t size) {
     return offset <= input.size() && size <= input.size() - offset;
 }
 } // namespace
 
-SplitterDestinationData* SplitterContext::GetDestinationData(const s32 splitter_id,
-                                                             const s32 destination_id) {
+SplitterDestinationData* SplitterContext::GetDestinationData(const int32_t splitter_id,
+                                                             const int32_t destination_id) {
     return splitter_infos[splitter_id].GetData(destination_id);
 }
 
-SplitterInfo& SplitterContext::GetInfo(const s32 splitter_id) {
+SplitterInfo& SplitterContext::GetInfo(const int32_t splitter_id) {
     return splitter_infos[splitter_id];
 }
 
-u32 SplitterContext::GetDataCount() const {
+uint32_t SplitterContext::GetDataCount() const {
     return destinations_count;
 }
 
-u32 SplitterContext::GetInfoCount() const {
+uint32_t SplitterContext::GetInfoCount() const {
     return info_count;
 }
 
-SplitterDestinationData& SplitterContext::GetData(const u32 index) {
+SplitterDestinationData& SplitterContext::GetData(const uint32_t index) {
     return splitter_destinations[index];
 }
 
-void SplitterContext::Setup(std::span<SplitterInfo> splitter_infos_, const u32 splitter_info_count_,
+void SplitterContext::Setup(std::span<SplitterInfo> splitter_infos_, const uint32_t splitter_info_count_,
                             SplitterDestinationData* splitter_destinations_,
-                            const u32 destination_count_, const bool splitter_bug_fixed_,
+                            const uint32_t destination_count_, const bool splitter_bug_fixed_,
                             const BehaviorInfo& behavior) {
     splitter_infos = splitter_infos_;
     info_count = splitter_info_count_;
@@ -60,7 +60,7 @@ bool SplitterContext::UsingSplitter() const {
 }
 
 void SplitterContext::ClearAllNewConnectionFlag() {
-    for (s32 i = 0; i < info_count; i++) {
+    for (int32_t i = 0; i < info_count; i++) {
         splitter_infos[i].SetNewConnectionFlag();
     }
 }
@@ -72,8 +72,8 @@ bool SplitterContext::Initialize(const BehaviorInfo& behavior,
         params.splitter_destinations > 0) {
         splitter_infos = allocator.Allocate<SplitterInfo>(params.splitter_infos, 0x10);
 
-        for (u32 i = 0; i < params.splitter_infos; i++) {
-            std::construct_at<SplitterInfo>(&splitter_infos[i], static_cast<s32>(i));
+        for (uint32_t i = 0; i < params.splitter_infos; i++) {
+            std::construct_at<SplitterInfo>(&splitter_infos[i], static_cast<int32_t>(i));
         }
 
         if (splitter_infos.size() == 0) {
@@ -84,7 +84,7 @@ bool SplitterContext::Initialize(const BehaviorInfo& behavior,
         splitter_destinations =
             allocator.Allocate<SplitterDestinationData>(params.splitter_destinations, 0x10).data();
 
-        for (s32 i = 0; i < params.splitter_destinations; i++) {
+        for (int32_t i = 0; i < params.splitter_destinations; i++) {
             std::construct_at<SplitterDestinationData>(&splitter_destinations[i], i);
         }
 
@@ -100,7 +100,7 @@ bool SplitterContext::Initialize(const BehaviorInfo& behavior,
     return true;
 }
 
-bool SplitterContext::Update(std::span<const u8> input) {
+bool SplitterContext::Update(std::span<const uint8_t> input) {
     if (destinations_count == 0 || info_count == 0) {
         return true;
     }
@@ -118,14 +118,14 @@ bool SplitterContext::Update(std::span<const u8> input) {
         splitter_info.ClearNewConnectionFlag();
     }
 
-    u32 offset{sizeof(InParameterHeader)};
+    uint32_t offset{sizeof(InParameterHeader)};
     offset = UpdateInfo(input, offset, in_params->info_count);
     UpdateData(input, offset, in_params->destination_count);
     return true;
 }
 
-u32 SplitterContext::UpdateInfo(std::span<const u8> input, u32 offset, const u32 splitter_count) {
-    for (u32 i = 0; i < splitter_count; i++) {
+uint32_t SplitterContext::UpdateInfo(std::span<const uint8_t> input, uint32_t offset, const uint32_t splitter_count) {
+    for (uint32_t i = 0; i < splitter_count; i++) {
         if (!Fits(input, offset, sizeof(SplitterInfo::InParameter))) {
             break;
         }
@@ -142,7 +142,7 @@ u32 SplitterContext::UpdateInfo(std::span<const u8> input, u32 offset, const u32
 
         // The entry is the header, then the destination ids and three more words, the size
         // SplitterInfo::Update consumes.
-        const u64 ids_size{3 * sizeof(s32) + u64{info_header->destination_count} * sizeof(u32)};
+        const uint64_t ids_size{3 * sizeof(int32_t) + uint64_t{info_header->destination_count} * sizeof(uint32_t)};
         if (!Fits(input, offset + sizeof(SplitterInfo::InParameter), ids_size)) {
             break;
         }
@@ -156,13 +156,13 @@ u32 SplitterContext::UpdateInfo(std::span<const u8> input, u32 offset, const u32
     return offset;
 }
 
-u32 SplitterContext::UpdateData(std::span<const u8> input, u32 offset, const u32 count) {
+uint32_t SplitterContext::UpdateData(std::span<const uint8_t> input, uint32_t offset, const uint32_t count) {
     const size_t entry_size{!splitter_biquad_param_supported
                                 ? sizeof(SplitterDestinationData::InParameter)
                             : !splitter_float_coeff_supported
                                 ? sizeof(SplitterDestinationData::InParameterVersion2a)
                                 : sizeof(SplitterDestinationData::InParameterVersion2b)};
-    for (u32 i = 0; i < count; i++) {
+    for (uint32_t i = 0; i < count; i++) {
         if (!Fits(input, offset, entry_size)) {
             break;
         }
@@ -200,7 +200,7 @@ u32 SplitterContext::UpdateData(std::span<const u8> input, u32 offset, const u32
                 break;
             }
             if (data_header_v2a->id < 0 || data_header_v2a->id >= destinations_count) {
-                offset += static_cast<u32>(sizeof(SplitterDestinationData::InParameterVersion2a));
+                offset += static_cast<uint32_t>(sizeof(SplitterDestinationData::InParameterVersion2a));
                 continue;
             }
 
@@ -223,7 +223,7 @@ u32 SplitterContext::UpdateData(std::span<const u8> input, u32 offset, const u32
                 const auto& legacy = data_header_v2a->biquad_filters[filter_idx];
                 auto& out = biquad_filters[filter_idx];
                 out.enabled = legacy.enabled;
-                // s16 fixed-point scale: use Q14 like voices (b and a are s16, 1.0 ~= 1<<14)
+                // int16_t fixed-point scale: use Q14 like voices (b and a are int16_t, 1.0 ~= 1<<14)
                 constexpr float scale = 1.0f / static_cast<float>(1 << 14);
                 out.numerator[0] = static_cast<float>(legacy.b[0]) * scale;
                 out.numerator[1] = static_cast<float>(legacy.b[1]) * scale;
@@ -232,7 +232,7 @@ u32 SplitterContext::UpdateData(std::span<const u8> input, u32 offset, const u32
                 out.denominator[1] = static_cast<float>(legacy.a[1]) * scale;
             }
 
-            offset += static_cast<u32>(sizeof(SplitterDestinationData::InParameterVersion2a));
+            offset += static_cast<uint32_t>(sizeof(SplitterDestinationData::InParameterVersion2a));
         } else {
             // Version 2b: struct contains extra biquad filter fields with float coeffs
             const auto* data_header_v2b =
@@ -243,7 +243,7 @@ u32 SplitterContext::UpdateData(std::span<const u8> input, u32 offset, const u32
                 break;
             }
             if (data_header_v2b->id < 0 || data_header_v2b->id >= destinations_count) {
-                offset += static_cast<u32>(sizeof(SplitterDestinationData::InParameterVersion2b));
+                offset += static_cast<uint32_t>(sizeof(SplitterDestinationData::InParameterVersion2b));
                 continue;
             }
 
@@ -267,7 +267,7 @@ u32 SplitterContext::UpdateData(std::span<const u8> input, u32 offset, const u32
                 biquad_filters[filter_idx] = data_header_v2b->biquad_filters[filter_idx];
             }
 
-            offset += static_cast<u32>(sizeof(SplitterDestinationData::InParameterVersion2b));
+            offset += static_cast<uint32_t>(sizeof(SplitterDestinationData::InParameterVersion2b));
         }
     }
 
@@ -275,7 +275,7 @@ u32 SplitterContext::UpdateData(std::span<const u8> input, u32 offset, const u32
 }
 
 void SplitterContext::UpdateInternalState() {
-    for (s32 i = 0; i < info_count; i++) {
+    for (int32_t i = 0; i < info_count; i++) {
         splitter_infos[i].UpdateInternalState();
     }
 }
@@ -299,16 +299,16 @@ void SplitterContext::RecomposeDestination(SplitterInfo& out_info,
         return;
     }
 
-    std::span<const u32> destination_ids{reinterpret_cast<const u32*>(&info_header[1]), dest_count};
-    for (const u32 destination_id : destination_ids) {
-        if (destination_id >= static_cast<u32>(destinations_count)) {
+    std::span<const uint32_t> destination_ids{reinterpret_cast<const uint32_t*>(&info_header[1]), dest_count};
+    for (const uint32_t destination_id : destination_ids) {
+        if (destination_id >= static_cast<uint32_t>(destinations_count)) {
             return;
         }
     }
 
     auto head{&splitter_destinations[destination_ids[0]]};
     auto current_destination{head};
-    for (u32 i = 1; i < dest_count; i++) {
+    for (uint32_t i = 1; i < dest_count; i++) {
         auto next_destination{&splitter_destinations[destination_ids[i]]};
         current_destination->SetNext(next_destination);
         current_destination = next_destination;
@@ -318,16 +318,16 @@ void SplitterContext::RecomposeDestination(SplitterInfo& out_info,
     out_info.SetDestinationCount(dest_count);
 }
 
-u32 SplitterContext::GetDestCountPerInfoForCompat() const {
+uint32_t SplitterContext::GetDestCountPerInfoForCompat() const {
     if (info_count <= 0) {
         return 0;
     }
-    return static_cast<u32>(destinations_count / info_count);
+    return static_cast<uint32_t>(destinations_count / info_count);
 }
 
-u64 SplitterContext::CalcWorkBufferSize(const BehaviorInfo& behavior,
+uint64_t SplitterContext::CalcWorkBufferSize(const BehaviorInfo& behavior,
                                         const AudioRendererParameterInternal& params) {
-    u64 size{0};
+    uint64_t size{0};
     if (!behavior.IsSplitterSupported()) {
         return size;
     }
@@ -336,7 +336,7 @@ u64 SplitterContext::CalcWorkBufferSize(const BehaviorInfo& behavior,
             params.splitter_infos * sizeof(SplitterInfo);
 
     if (behavior.IsSplitterBugFixed()) {
-        size += Common::AlignUp(params.splitter_destinations * sizeof(u32), 0x10);
+        size += Common::AlignUp(params.splitter_destinations * sizeof(uint32_t), 0x10);
     }
     return size;
 }

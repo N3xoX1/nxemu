@@ -6,7 +6,7 @@
 #include <span>
 
 #include "yuzu_common/common_funcs.h"
-#include "yuzu_common/common_types.h"
+#include <cstdint>
 #include "yuzu_video_core/engines/maxwell_3d.h"
 #include "yuzu_video_core/metal_common/metal_wrapper.h"
 
@@ -22,8 +22,8 @@ class StagingBufferPool;
 /// the wrong primitives.
 struct ConvertedIndices {
     MTL::Buffer* buffer{};
-    u32 offset{};
-    u32 num_indices{};
+    uint32_t offset{};
+    uint32_t num_indices{};
     bool valid{};
 };
 
@@ -32,27 +32,27 @@ struct ConvertedIndices {
 /// caller must fall back to a CPU-read count.
 struct PatchedIndirect {
     MTL::Buffer* buffer{};
-    u32 offset{};
-    u32 stride{};
+    uint32_t offset{};
+    uint32_t stride{};
     bool valid{};
 };
 
 /// Parameters for GPU-side conditional rendering (mirrors MSL ConditionalDrawParams).
 struct ConditionalDrawParams {
-    u64 a_cpu_value{};
-    u64 b_cpu_value{};
-    u32 mode{};          ///< 2 = Conditional, 3 = IfEqual, 4 = IfNotEqual
-    u32 flags{};         ///< bit0:a_gpu bit1:a_64 bit2:b_gpu bit3:b_64 bit4:indexed
-    u32 a_first_slot{};
-    u32 a_slot_count{};
-    u32 b_first_slot{};
-    u32 b_slot_count{};
-    u32 vis_mask{};
-    u32 draw_count{};
-    u32 num_instances{};
-    u32 base_vertex{};
-    u32 base_instance{};
-    u32 reserved{};
+    uint64_t a_cpu_value{};
+    uint64_t b_cpu_value{};
+    uint32_t mode{};          ///< 2 = Conditional, 3 = IfEqual, 4 = IfNotEqual
+    uint32_t flags{};         ///< bit0:a_gpu bit1:a_64 bit2:b_gpu bit3:b_64 bit4:indexed
+    uint32_t a_first_slot{};
+    uint32_t a_slot_count{};
+    uint32_t b_first_slot{};
+    uint32_t b_slot_count{};
+    uint32_t vis_mask{};
+    uint32_t draw_count{};
+    uint32_t num_instances{};
+    uint32_t base_vertex{};
+    uint32_t base_instance{};
+    uint32_t reserved{};
 };
 static_assert(sizeof(ConditionalDrawParams) == 64);
 
@@ -73,8 +73,8 @@ public:
     /// @param num_indices Source indices the guest supplied.
     [[nodiscard]] ConvertedIndices Convert(
         Tegra::Engines::Maxwell3D::Regs::PrimitiveTopology topology,
-        Tegra::Engines::Maxwell3D::Regs::IndexFormat format, u32 num_indices, u32 base_vertex,
-        MTL::Buffer* src, u32 src_offset);
+        Tegra::Engines::Maxwell3D::Regs::IndexFormat format, uint32_t num_indices, uint32_t base_vertex,
+        MTL::Buffer* src, uint32_t src_offset);
 
     /// Widens an index buffer whose format Metal has no type for, and remaps a
     /// restart index onto the one Metal recognises.
@@ -88,9 +88,9 @@ public:
     ///        fetched as a real, wildly out of bounds, vertex. Zero for strips
     ///        and fans, where Metal's own restart does the work.
     [[nodiscard]] ConvertedIndices Widen(Tegra::Engines::Maxwell3D::Regs::IndexFormat format,
-                                         u32 num_indices, u32 base_vertex, MTL::Buffer* src,
-                                         u32 src_offset, u32 restart_index = 0xFFFFFFFFu,
-                                         u32 list_verts_per_prim = 0);
+                                         uint32_t num_indices, uint32_t base_vertex, MTL::Buffer* src,
+                                         uint32_t src_offset, uint32_t restart_index = 0xFFFFFFFFu,
+                                         uint32_t list_verts_per_prim = 0);
 
     /// Flattens a draw's primitives into one 32-bit index per primitive vertex,
     /// so `primitive * verts_per_prim + k` addresses vertex k of primitive p.
@@ -105,17 +105,17 @@ public:
     ///         topology has no expansion here.
     [[nodiscard]] ConvertedIndices ExpandPrimitives(
         Tegra::Engines::Maxwell3D::Regs::PrimitiveTopology topology,
-        Tegra::Engines::Maxwell3D::Regs::IndexFormat format, bool is_indexed, u32 count,
-        u32 base_vertex, MTL::Buffer* src, u32 src_offset);
+        Tegra::Engines::Maxwell3D::Regs::IndexFormat format, bool is_indexed, uint32_t count,
+        uint32_t base_vertex, MTL::Buffer* src, uint32_t src_offset);
 
     /// Vertices one primitive of @p topology is assembled from, or 0 when
     /// ExpandPrimitives() cannot express it.
-    [[nodiscard]] static u32 VerticesPerPrimitive(
+    [[nodiscard]] static uint32_t VerticesPerPrimitive(
         Tegra::Engines::Maxwell3D::Regs::PrimitiveTopology topology);
 
     /// Primitives @p count indices of @p topology assemble into.
-    [[nodiscard]] static u32 PrimitiveCount(
-        Tegra::Engines::Maxwell3D::Regs::PrimitiveTopology topology, u32 count);
+    [[nodiscard]] static uint32_t PrimitiveCount(
+        Tegra::Engines::Maxwell3D::Regs::PrimitiveTopology topology, uint32_t count);
 
     /// Converts a transform-feedback byte count into indirect draw arguments,
     /// Vulkan's DrawIndirectByteCountEXT which Metal has no equivalent of. The
@@ -123,33 +123,33 @@ public:
     /// stride and writes MTLDrawPrimitivesIndirectArguments. Reading it on the
     /// CPU would be a frame stale.
     [[nodiscard]] PatchedIndirect MakeByteCountDrawArgs(MTL::Buffer* count_buffer,
-                                                        u32 count_offset, u32 stride);
+                                                        uint32_t count_offset, uint32_t stride);
 
     /// Emulates DrawIndirectCount by rewriting the argument entries. Metal
     /// encodes one command per indirect entry and cannot take a count buffer, so
     /// every allowed entry is encoded and the surplus ones are zeroed to draw
     /// nothing. Copied into scratch instead of patched in place, so the guest's
     /// buffer survives for later frames.
-    [[nodiscard]] PatchedIndirect PatchIndirectCount(MTL::Buffer* src, u32 src_offset, u32 stride,
-                                                     u32 max_entries, MTL::Buffer* count_buffer,
-                                                     u32 count_offset, bool is_indexed,
+    [[nodiscard]] PatchedIndirect PatchIndirectCount(MTL::Buffer* src, uint32_t src_offset, uint32_t stride,
+                                                     uint32_t max_entries, MTL::Buffer* count_buffer,
+                                                     uint32_t count_offset, bool is_indexed,
                                                      bool use_upload_compute = false);
 
     /// Writes @p value into every 32-bit word of a buffer range. A blit encoder
     /// can only fill a *byte* pattern, so a value whose four bytes differ cannot
     /// be expressed that way.
-    void Fill(MTL::Buffer* dst, u32 offset, u32 num_words, u32 value);
+    void Fill(MTL::Buffer* dst, uint32_t offset, uint32_t num_words, uint32_t value);
 
     /// Prepares a single non-indexed indirect draw whose vertex and geometry
     /// stages run as compute (mirrors vulkan_vtg_indirect.comp). Returns a
-    /// buffer holding 11 u32 words: vertex dispatch (0..2), geometry dispatch
+    /// buffer holding 11 uint32_t words: vertex dispatch (0..2), geometry dispatch
     /// (3..5), and MTLDrawIndexedPrimitivesIndirectArguments (6..10).
-    [[nodiscard]] PatchedIndirect PrepareVtgIndirect(MTL::Buffer* args_buffer, u32 args_offset,
-                                                     MTL::Buffer* info_buffer, u32 info_offset,
+    [[nodiscard]] PatchedIndirect PrepareVtgIndirect(MTL::Buffer* args_buffer, uint32_t args_offset,
+                                                     MTL::Buffer* info_buffer, uint32_t info_offset,
                                                      MTL::Buffer* feedback_buffer,
-                                                     u32 feedback_offset, u32 topology,
-                                                     u32 capacity, u32 indices_per_primitive,
-                                                     u32 instance_mask);
+                                                     uint32_t feedback_offset, uint32_t topology,
+                                                     uint32_t capacity, uint32_t indices_per_primitive,
+                                                     uint32_t instance_mask);
 
     [[nodiscard]] bool HasVtgIndirect() const noexcept {
         return static_cast<bool>(vtg_indirect_state);
@@ -163,7 +163,7 @@ public:
     /// referenced buffer was written in a strictly earlier submission.
     [[nodiscard]] PatchedIndirect MakeConditionalDrawArgs(MTL::Buffer* visibility_buffer,
                                                           const ConditionalDrawParams& params,
-                                                          u32 src_offset = 0);
+                                                          uint32_t src_offset = 0);
 
     [[nodiscard]] bool HasConditionalDraw() const noexcept {
         return static_cast<bool>(conditional_draw_state);
@@ -175,7 +175,7 @@ public:
 
 private:
     /// Kernel mode. Must match the switch in the MSL.
-    enum class Mode : u32 {
+    enum class Mode : uint32_t {
         Quads = 0,
         QuadStrip = 1,
         Fan = 2,
@@ -187,7 +187,7 @@ private:
 
     /// How ExpandPrimitives() walks the source for one primitive. Must match the
     /// switch in the MSL.
-    enum class ExpandMode : u32 {
+    enum class ExpandMode : uint32_t {
         /// Independent primitives: vertex k of primitive p is at p * V + k.
         List = 0,
         /// A strip: consecutive primitives overlap all but one vertex.
@@ -199,10 +199,10 @@ private:
         TriangleStrip = 3,
     };
 
-    [[nodiscard]] ConvertedIndices Run(Mode mode, u32 index_size, u32 num_source, u32 num_output,
-                                       u32 num_threads, u32 base_vertex, MTL::Buffer* src,
-                                       u32 src_offset, u32 value = 0xFFFFFFFFu,
-                                       u32 verts_per_prim = 0, u32 expand_mode = 0);
+    [[nodiscard]] ConvertedIndices Run(Mode mode, uint32_t index_size, uint32_t num_source, uint32_t num_output,
+                                       uint32_t num_threads, uint32_t base_vertex, MTL::Buffer* src,
+                                       uint32_t src_offset, uint32_t value = 0xFFFFFFFFu,
+                                       uint32_t verts_per_prim = 0, uint32_t expand_mode = 0);
 
     const Device& device;
     Scheduler& scheduler;
@@ -219,15 +219,15 @@ private:
     /// See MakeConditionalDrawArgs.
     Owned<MTL::ComputePipelineState> conditional_draw_state;
 
-    static constexpr u32 CONDITIONAL_ARENA_SIZE = 64 * 1024;
-    static constexpr u32 CONDITIONAL_ENTRY_STRIDE = 32;
-    static constexpr u32 INDIRECT_ARENA_SIZE = 64 * 1024;
+    static constexpr uint32_t CONDITIONAL_ARENA_SIZE = 64 * 1024;
+    static constexpr uint32_t CONDITIONAL_ENTRY_STRIDE = 32;
+    static constexpr uint32_t INDIRECT_ARENA_SIZE = 64 * 1024;
     struct ScratchArena {
         MTL::Buffer* buffer{};
-        u32 base{};
-        u32 used{};
-        u32 capacity{};
-        u64 tick{};
+        uint32_t base{};
+        uint32_t used{};
+        uint32_t capacity{};
+        uint64_t tick{};
     };
     ScratchArena conditional_arena;
     ScratchArena indirect_arena;

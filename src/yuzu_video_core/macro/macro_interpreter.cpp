@@ -13,10 +13,10 @@ namespace Tegra {
 namespace {
 class MacroInterpreterImpl final : public CachedMacro {
 public:
-    explicit MacroInterpreterImpl(Engines::Maxwell3D& maxwell3d_, const std::vector<u32>& code_)
+    explicit MacroInterpreterImpl(Engines::Maxwell3D& maxwell3d_, const std::vector<uint32_t>& code_)
         : maxwell3d{maxwell3d_}, code{code_} {}
 
-    void Execute(const std::vector<u32>& params, u32 method) override;
+    void Execute(const std::vector<uint32_t>& params, uint32_t method) override;
 
 private:
     /// Resets the execution engine state, zeroing registers, etc.
@@ -32,63 +32,63 @@ private:
     bool Step(bool is_delay_slot);
 
     /// Calculates the result of an ALU operation. src_a OP src_b;
-    u32 GetALUResult(Macro::ALUOperation operation, u32 src_a, u32 src_b);
+    uint32_t GetALUResult(Macro::ALUOperation operation, uint32_t src_a, uint32_t src_b);
 
     /// Performs the result operation on the input result and stores it in the specified register
     /// (if necessary).
-    void ProcessResult(Macro::ResultOperation operation, u32 reg, u32 result);
+    void ProcessResult(Macro::ResultOperation operation, uint32_t reg, uint32_t result);
 
     /// Evaluates the branch condition and returns whether the branch should be taken or not.
-    bool EvaluateBranchCondition(Macro::BranchCondition cond, u32 value) const;
+    bool EvaluateBranchCondition(Macro::BranchCondition cond, uint32_t value) const;
 
     /// Reads an opcode at the current program counter location.
     Macro::Opcode GetOpcode() const;
 
     /// Returns the specified register's value. Register 0 is hardcoded to always return 0.
-    u32 GetRegister(u32 register_id) const;
+    uint32_t GetRegister(uint32_t register_id) const;
 
     /// Sets the register to the input value.
-    void SetRegister(u32 register_id, u32 value);
+    void SetRegister(uint32_t register_id, uint32_t value);
 
     /// Sets the method address to use for the next Send instruction.
-    void SetMethodAddress(u32 address);
+    void SetMethodAddress(uint32_t address);
 
     /// Calls a GPU Engine method with the input parameter.
-    void Send(u32 value);
+    void Send(uint32_t value);
 
     /// Reads a GPU register located at the method address.
-    u32 Read(u32 method) const;
+    uint32_t Read(uint32_t method) const;
 
     /// Returns the next parameter in the parameter queue.
-    u32 FetchParameter();
+    uint32_t FetchParameter();
 
     Engines::Maxwell3D& maxwell3d;
 
     /// Current program counter
-    u32 pc{};
+    uint32_t pc{};
     /// Program counter to execute at after the delay slot is executed.
-    std::optional<u32> delayed_pc;
+    std::optional<uint32_t> delayed_pc;
 
     /// General purpose macro registers.
-    std::array<u32, Macro::NUM_MACRO_REGISTERS> registers = {};
+    std::array<uint32_t, Macro::NUM_MACRO_REGISTERS> registers = {};
 
     /// Method address to use for the next Send instruction.
     Macro::MethodAddress method_address = {};
 
     /// The caller owns the parameters throughout Execute. A snapshot is only needed if the macro
     /// itself invokes another macro, which may mutate the caller's parameter vector.
-    const u32* parameters = nullptr;
-    std::vector<u32> stable_parameters;
+    const uint32_t* parameters = nullptr;
+    std::vector<uint32_t> stable_parameters;
     bool parameters_snapshotted = false;
     std::size_t num_parameters = 0;
     /// Index of the next parameter that will be fetched by the 'parm' instruction.
-    u32 next_parameter_index = 0;
+    uint32_t next_parameter_index = 0;
 
     bool carry_flag = false;
-    const std::vector<u32>& code;
+    const std::vector<uint32_t>& code;
 };
 
-void MacroInterpreterImpl::Execute(const std::vector<u32>& params, u32 method) {
+void MacroInterpreterImpl::Execute(const std::vector<uint32_t>& params, uint32_t method) {
     Reset();
 
     if (params.empty()) [[unlikely]] {
@@ -126,7 +126,7 @@ void MacroInterpreterImpl::Reset() {
 }
 
 bool MacroInterpreterImpl::Step(bool is_delay_slot) {
-    u32 base_address = pc;
+    uint32_t base_address = pc;
 
     Macro::Opcode opcode = GetOpcode();
     pc += 4;
@@ -140,7 +140,7 @@ bool MacroInterpreterImpl::Step(bool is_delay_slot) {
 
     switch (opcode.operation) {
     case Macro::Operation::ALU: {
-        u32 result = GetALUResult(opcode.alu_operation, GetRegister(opcode.src_a),
+        uint32_t result = GetALUResult(opcode.alu_operation, GetRegister(opcode.src_a),
                                   GetRegister(opcode.src_b));
         ProcessResult(opcode.result_operation, opcode.dst, result);
         break;
@@ -151,8 +151,8 @@ bool MacroInterpreterImpl::Step(bool is_delay_slot) {
         break;
     }
     case Macro::Operation::ExtractInsert: {
-        u32 dst = GetRegister(opcode.src_a);
-        u32 src = GetRegister(opcode.src_b);
+        uint32_t dst = GetRegister(opcode.src_a);
+        uint32_t src = GetRegister(opcode.src_b);
 
         src = (src >> opcode.bf_src_bit) & opcode.GetBitfieldMask();
         dst &= ~(opcode.GetBitfieldMask() << opcode.bf_dst_bit);
@@ -162,31 +162,31 @@ bool MacroInterpreterImpl::Step(bool is_delay_slot) {
     }
     case Macro::Operation::ExtractShiftLeftImmediate: {
         // Maxwell's variable shifts follow the x86 macro JIT's 5-bit shift-count semantics.
-        u32 dst = Macro::MaskShiftCount(GetRegister(opcode.src_a));
-        u32 src = GetRegister(opcode.src_b);
+        uint32_t dst = Macro::MaskShiftCount(GetRegister(opcode.src_a));
+        uint32_t src = GetRegister(opcode.src_b);
 
-        u32 result = ((src >> dst) & opcode.GetBitfieldMask()) << opcode.bf_dst_bit;
+        uint32_t result = ((src >> dst) & opcode.GetBitfieldMask()) << opcode.bf_dst_bit;
 
         ProcessResult(opcode.result_operation, opcode.dst, result);
         break;
     }
     case Macro::Operation::ExtractShiftLeftRegister: {
-        u32 dst = Macro::MaskShiftCount(GetRegister(opcode.src_a));
-        u32 src = GetRegister(opcode.src_b);
+        uint32_t dst = Macro::MaskShiftCount(GetRegister(opcode.src_a));
+        uint32_t src = GetRegister(opcode.src_b);
 
-        u32 result = ((src >> opcode.bf_src_bit) & opcode.GetBitfieldMask()) << dst;
+        uint32_t result = ((src >> opcode.bf_src_bit) & opcode.GetBitfieldMask()) << dst;
 
         ProcessResult(opcode.result_operation, opcode.dst, result);
         break;
     }
     case Macro::Operation::Read: {
-        u32 result = Read(GetRegister(opcode.src_a) + opcode.immediate);
+        uint32_t result = Read(GetRegister(opcode.src_a) + opcode.immediate);
         ProcessResult(opcode.result_operation, opcode.dst, result);
         break;
     }
     case Macro::Operation::Branch: {
         ASSERT_MSG(!is_delay_slot, "Executing a branch in a delay slot is not valid");
-        u32 value = GetRegister(opcode.src_a);
+        uint32_t value = GetRegister(opcode.src_a);
         bool taken = EvaluateBranchCondition(opcode.branch_condition, value);
         if (taken) {
             // Ignore the delay slot if the branch has the annul bit.
@@ -217,27 +217,27 @@ bool MacroInterpreterImpl::Step(bool is_delay_slot) {
     return true;
 }
 
-u32 MacroInterpreterImpl::GetALUResult(Macro::ALUOperation operation, u32 src_a, u32 src_b) {
+uint32_t MacroInterpreterImpl::GetALUResult(Macro::ALUOperation operation, uint32_t src_a, uint32_t src_b) {
     switch (operation) {
     case Macro::ALUOperation::Add: {
-        const u64 result{static_cast<u64>(src_a) + src_b};
+        const uint64_t result{static_cast<uint64_t>(src_a) + src_b};
         carry_flag = result > 0xffffffff;
-        return static_cast<u32>(result);
+        return static_cast<uint32_t>(result);
     }
     case Macro::ALUOperation::AddWithCarry: {
-        const u64 result{static_cast<u64>(src_a) + src_b + (carry_flag ? 1ULL : 0ULL)};
+        const uint64_t result{static_cast<uint64_t>(src_a) + src_b + (carry_flag ? 1ULL : 0ULL)};
         carry_flag = result > 0xffffffff;
-        return static_cast<u32>(result);
+        return static_cast<uint32_t>(result);
     }
     case Macro::ALUOperation::Subtract: {
-        const u64 result{static_cast<u64>(src_a) - src_b};
+        const uint64_t result{static_cast<uint64_t>(src_a) - src_b};
         carry_flag = result < 0x100000000;
-        return static_cast<u32>(result);
+        return static_cast<uint32_t>(result);
     }
     case Macro::ALUOperation::SubtractWithBorrow: {
-        const u64 result{static_cast<u64>(src_a) - src_b - (carry_flag ? 0ULL : 1ULL)};
+        const uint64_t result{static_cast<uint64_t>(src_a) - src_b - (carry_flag ? 0ULL : 1ULL)};
         carry_flag = result < 0x100000000;
-        return static_cast<u32>(result);
+        return static_cast<uint32_t>(result);
     }
     case Macro::ALUOperation::Xor:
         return src_a ^ src_b;
@@ -256,7 +256,7 @@ u32 MacroInterpreterImpl::GetALUResult(Macro::ALUOperation operation, u32 src_a,
     }
 }
 
-void MacroInterpreterImpl::ProcessResult(Macro::ResultOperation operation, u32 reg, u32 result) {
+void MacroInterpreterImpl::ProcessResult(Macro::ResultOperation operation, uint32_t reg, uint32_t result) {
     switch (operation) {
     case Macro::ResultOperation::IgnoreAndFetch:
         // Fetch parameter and ignore result.
@@ -304,7 +304,7 @@ void MacroInterpreterImpl::ProcessResult(Macro::ResultOperation operation, u32 r
     }
 }
 
-bool MacroInterpreterImpl::EvaluateBranchCondition(Macro::BranchCondition cond, u32 value) const {
+bool MacroInterpreterImpl::EvaluateBranchCondition(Macro::BranchCondition cond, uint32_t value) const {
     switch (cond) {
     case Macro::BranchCondition::Zero:
         return value == 0;
@@ -317,10 +317,10 @@ bool MacroInterpreterImpl::EvaluateBranchCondition(Macro::BranchCondition cond, 
 Macro::Opcode MacroInterpreterImpl::GetOpcode() const {
     // Every PC update is a multiple of four, including branch targets. Avoid a hot-path
     // assertion call in release builds while retaining the bounds check below.
-    DEBUG_ASSERT((pc % sizeof(u32)) == 0);
+    DEBUG_ASSERT((pc % sizeof(uint32_t)) == 0);
     // ASSERT is implemented as a non-inlined lambda. Check bounds in the hot path, but only
     // enter the reporting function for an invalid program counter.
-    if (pc >= code.size() * sizeof(u32)) [[unlikely]] {
+    if (pc >= code.size() * sizeof(uint32_t)) [[unlikely]] {
         ASSERT_MSG(false, "MME macro program counter is out of bounds");
         // Asserts may be non-fatal: end the macro instead of reading past its code.
         Macro::Opcode exit{};
@@ -329,16 +329,16 @@ Macro::Opcode MacroInterpreterImpl::GetOpcode() const {
         exit.is_exit.Assign(1);
         return exit;
     }
-    return {code[pc / sizeof(u32)]};
+    return {code[pc / sizeof(uint32_t)]};
 }
 
-u32 MacroInterpreterImpl::GetRegister(u32 register_id) const {
+uint32_t MacroInterpreterImpl::GetRegister(uint32_t register_id) const {
     // Opcode register selectors are 3-bit fields, so all values are in [0, 7].
     static_assert(Macro::NUM_MACRO_REGISTERS == 8);
     return registers[register_id];
 }
 
-void MacroInterpreterImpl::SetRegister(u32 register_id, u32 value) {
+void MacroInterpreterImpl::SetRegister(uint32_t register_id, uint32_t value) {
     // Register 0 is hardwired as the zero register.
     // Ensure no writes to it actually occur.
     if (register_id == 0) {
@@ -348,11 +348,11 @@ void MacroInterpreterImpl::SetRegister(u32 register_id, u32 value) {
     registers[register_id] = value;
 }
 
-void MacroInterpreterImpl::SetMethodAddress(u32 address) {
+void MacroInterpreterImpl::SetMethodAddress(uint32_t address) {
     method_address.raw = address;
 }
 
-void MacroInterpreterImpl::Send(u32 value) {
+void MacroInterpreterImpl::Send(uint32_t value) {
     // A write to a macro method can recursively invoke ProcessMacro and reallocate or clear the
     // caller's macro_params vector. Preserve the original FIFO only for this uncommon case.
     if (method_address.address.Value() >= 0xE00 && !parameters_snapshotted) {
@@ -366,11 +366,11 @@ void MacroInterpreterImpl::Send(u32 value) {
                                   method_address.increment.Value());
 }
 
-u32 MacroInterpreterImpl::Read(u32 method) const {
+uint32_t MacroInterpreterImpl::Read(uint32_t method) const {
     return maxwell3d.GetFrontRegisterValue(method);
 }
 
-u32 MacroInterpreterImpl::FetchParameter() {
+uint32_t MacroInterpreterImpl::FetchParameter() {
     if (next_parameter_index >= num_parameters) [[unlikely]] {
         ASSERT_MSG(false, "MME macro fetched beyond its parameter FIFO");
         return 0;
@@ -382,7 +382,7 @@ u32 MacroInterpreterImpl::FetchParameter() {
 MacroInterpreter::MacroInterpreter(Engines::Maxwell3D& maxwell3d_)
     : MacroEngine{maxwell3d_}, maxwell3d{maxwell3d_} {}
 
-std::unique_ptr<CachedMacro> MacroInterpreter::Compile(const std::vector<u32>& code) {
+std::unique_ptr<CachedMacro> MacroInterpreter::Compile(const std::vector<uint32_t>& code) {
     return std::make_unique<MacroInterpreterImpl>(maxwell3d, code);
 }
 

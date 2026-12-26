@@ -6,7 +6,7 @@
 #include <array>
 #include <mutex>
 
-#include "yuzu_common/common_types.h"
+#include <cstdint>
 #include "core/hle/result.h"
 #include "hid_core/hid_types.h"
 #include "hid_core/resources/applet_resource.h"
@@ -62,7 +62,7 @@ public:
     Result Activate();
     Result Deactivate();
 
-    Result ActivateNpad(u64 aruid);
+    Result ActivateNpad(uint64_t aruid);
 
     NpadAbstractedPadHolder* GetAbstractedPadHolder();
     NpadAbstractPropertiesHandler* GetAbstractPropertiesHandler();
@@ -84,7 +84,7 @@ public:
     void Update();
 
     void UpdatePadState();
-    void EnableAppletToGetInput(u64 aruid);
+    void EnableAppletToGetInput(uint64_t aruid);
 
 private:
     AppletResourceHolder* applet_resource_holder{nullptr};
@@ -112,7 +112,7 @@ private:
     // SixAxisConfigHolder left_config;
     // SixAxisConfigHolder right_config;
 
-    s32 ref_counter{};
+    int32_t ref_counter{};
     Core::HID::NpadInterfaceType interface_type{Core::HID::NpadInterfaceType::None};
 };
 

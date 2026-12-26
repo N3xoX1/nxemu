@@ -17,11 +17,11 @@ namespace Service::Nvnflinger {
 
 namespace {
 
-s32 NormalizeSwapInterval(f32* out_speed_scale, s32 swap_interval) {
+int32_t NormalizeSwapInterval(float* out_speed_scale, int32_t swap_interval) {
     if (swap_interval <= 0) {
         // As an extension, treat nonpositive swap interval as speed multiplier.
         if (out_speed_scale) {
-            *out_speed_scale = 2.f * static_cast<f32>(1 - swap_interval);
+            *out_speed_scale = 2.f * static_cast<float>(1 - swap_interval);
         }
 
         swap_interval = 1;
@@ -30,7 +30,7 @@ s32 NormalizeSwapInterval(f32* out_speed_scale, s32 swap_interval) {
     if (swap_interval >= 5) {
         // As an extension, treat high swap interval as precise speed control.
         if (out_speed_scale) {
-            *out_speed_scale = static_cast<f32>(swap_interval) / 100.f;
+            *out_speed_scale = static_cast<float>(swap_interval) / 100.f;
         }
 
         swap_interval = 1;
@@ -44,7 +44,7 @@ s32 NormalizeSwapInterval(f32* out_speed_scale, s32 swap_interval) {
 HardwareComposer::HardwareComposer() = default;
 HardwareComposer::~HardwareComposer() = default;
 
-u32 HardwareComposer::ComposeLocked(f32* out_speed_scale, Display& display,
+uint32_t HardwareComposer::ComposeLocked(float* out_speed_scale, Display& display,
                                     Nvidia::Devices::nvdisp_disp0& nvdisp,
                                     bool allow_framebuffer_update) {
     boost::container::small_vector<HwcLayer, 2> composition_stack;
@@ -53,7 +53,7 @@ u32 HardwareComposer::ComposeLocked(f32* out_speed_scale, Display& display,
     *out_speed_scale = 1.0f;
 
     // Determine the number of vsync periods to wait before composing again.
-    std::optional<s32> swap_interval{};
+    std::optional<int32_t> swap_interval{};
     bool has_pending_frame{};
     bool missing_presented_buffer{};
 
@@ -92,7 +92,7 @@ u32 HardwareComposer::ComposeLocked(f32* out_speed_scale, Display& display,
             });
         }
 
-        const s32 item_swap_interval = NormalizeSwapInterval(out_speed_scale, item.swap_interval);
+        const int32_t item_swap_interval = NormalizeSwapInterval(out_speed_scale, item.swap_interval);
         if (swap_interval) {
             swap_interval = std::min(*swap_interval, item_swap_interval);
         } else {
@@ -114,7 +114,7 @@ u32 HardwareComposer::ComposeLocked(f32* out_speed_scale, Display& display,
         }
     }
 
-    const u32 frame_advance = missing_presented_buffer ? 1 : swap_interval.value_or(1);
+    const uint32_t frame_advance = missing_presented_buffer ? 1 : swap_interval.value_or(1);
     m_frame_number += frame_advance;
     return frame_advance;
 }
@@ -173,7 +173,7 @@ bool HardwareComposer::TryAcquireFramebufferLocked(Layer& layer, Framebuffer& fr
         return false;
     }
 
-    const s32 swap_interval = NormalizeSwapInterval(nullptr, framebuffer.item.swap_interval);
+    const int32_t swap_interval = NormalizeSwapInterval(nullptr, framebuffer.item.swap_interval);
     framebuffer.release_frame_number = m_frame_number + swap_interval;
     framebuffer.is_acquired = true;
     framebuffer.waiting_for_replacement = false;

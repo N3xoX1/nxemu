@@ -239,16 +239,16 @@ Result ISelfController::IsSystemBufferSharingEnabled() {
     R_RETURN(m_applet->display_layer_manager.IsSystemBufferSharingEnabled());
 }
 
-Result ISelfController::GetSystemSharedBufferHandle(Out<u64> out_buffer_id) {
+Result ISelfController::GetSystemSharedBufferHandle(Out<uint64_t> out_buffer_id) {
     LOG_INFO(Service_AM, "called");
 
-    u64 layer_id;
+    uint64_t layer_id;
 
     std::scoped_lock lk{m_applet->lock};
     R_RETURN(m_applet->display_layer_manager.GetSystemSharedLayerHandle(out_buffer_id, &layer_id));
 }
 
-Result ISelfController::GetSystemSharedLayerHandle(Out<u64> out_buffer_id, Out<u64> out_layer_id) {
+Result ISelfController::GetSystemSharedLayerHandle(Out<uint64_t> out_buffer_id, Out<uint64_t> out_layer_id) {
     LOG_INFO(Service_AM, "called");
 
     std::scoped_lock lk{m_applet->lock};
@@ -256,15 +256,15 @@ Result ISelfController::GetSystemSharedLayerHandle(Out<u64> out_buffer_id, Out<u
         m_applet->display_layer_manager.GetSystemSharedLayerHandle(out_buffer_id, out_layer_id));
 }
 
-Result ISelfController::CreateManagedDisplayLayer(Out<u64> out_layer_id) {
+Result ISelfController::CreateManagedDisplayLayer(Out<uint64_t> out_layer_id) {
     LOG_INFO(Service_AM, "called");
 
     std::scoped_lock lk{m_applet->lock};
     R_RETURN(m_applet->display_layer_manager.CreateManagedDisplayLayer(out_layer_id));
 }
 
-Result ISelfController::CreateManagedDisplaySeparableLayer(Out<u64> out_layer_id,
-                                                           Out<u64> out_recording_layer_id) {
+Result ISelfController::CreateManagedDisplaySeparableLayer(Out<uint64_t> out_layer_id,
+                                                           Out<uint64_t> out_recording_layer_id) {
     LOG_WARNING(Service_AM, "(STUBBED) called");
 
     std::scoped_lock lk{m_applet->lock};
@@ -287,7 +287,7 @@ Result ISelfController::SetMediaPlaybackState(bool state) {
     R_SUCCEED();
 }
 
-Result ISelfController::OverrideAutoSleepTimeAndDimmingTime(s32 a, s32 b, s32 c, s32 d) {
+Result ISelfController::OverrideAutoSleepTimeAndDimmingTime(int32_t a, int32_t b, int32_t c, int32_t d) {
     LOG_WARNING(Service_AM, "(STUBBED) called, a={}, b={}, c={}, d={}", a, b, c, d);
     R_SUCCEED();
 }
@@ -317,7 +317,7 @@ Result ISelfController::ReportUserIsActive() {
     R_SUCCEED();
 }
 
-Result ISelfController::GetCurrentIlluminance(Out<f32> out_illuminance) {
+Result ISelfController::GetCurrentIlluminance(Out<float> out_illuminance) {
     LOG_DEBUG(Service_AM, "called");
 
     // HOS forwards this to lbl and ignores over_limit.
@@ -334,7 +334,7 @@ Result ISelfController::IsIlluminanceAvailable(Out<bool> out_is_illuminance_avai
 }
 
 Result ISelfController::GetCurrentIlluminanceEx(Out<bool> out_over_limit,
-                                                Out<f32> out_illuminance) {
+                                                Out<float> out_illuminance) {
     LOG_DEBUG(Service_AM, "called");
 
     // HOS forwards both values from lbl.
@@ -378,7 +378,7 @@ Result ISelfController::SetInputDetectionPolicy(InputDetectionPolicy input_detec
 }
 
 Result ISelfController::GetAccumulatedSuspendedTickValue(
-    Out<u64> out_accumulated_suspended_tick_value) {
+    Out<uint64_t> out_accumulated_suspended_tick_value) {
     LOG_DEBUG(Service_AM, "called.");
 
     // This command returns the total number of system ticks since ISelfController creation
@@ -433,7 +433,7 @@ Result ISelfController::SetRecordVolumeMuted(bool muted) {
     R_SUCCEED();
 }
 
-Result ISelfController::Unknown230(u32 in_val, Out<u16> out_val) {
+Result ISelfController::Unknown230(uint32_t in_val, Out<uint16_t> out_val) {
     LOG_WARNING(Service_AM, "(STUBBED) called, in_val={}", in_val);
 
     *out_val = 0;
@@ -441,7 +441,7 @@ Result ISelfController::Unknown230(u32 in_val, Out<u16> out_val) {
     R_SUCCEED();
 }
 
-Result ISelfController::Unknown240(u32 in_val) {
+Result ISelfController::Unknown240(uint32_t in_val) {
     LOG_WARNING(Service_AM, "(STUBBED) called, in_val={}", in_val);
 
     R_SUCCEED();

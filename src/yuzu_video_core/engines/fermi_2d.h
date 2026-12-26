@@ -9,7 +9,8 @@
 #include <memory>
 #include "common/bit_field.h"
 #include "yuzu_common/common_funcs.h"
-#include "yuzu_common/common_types.h"
+#include "yuzu_video_core/address_types.h"
+#include <cstdint>
 #include "yuzu_video_core/engines/engine_interface.h"
 #include "yuzu_video_core/gpu.h"
 
@@ -34,7 +35,7 @@ class SoftwareBlitEngine;
  */
 
 #define FERMI2D_REG_INDEX(field_name)                                                              \
-    (offsetof(Tegra::Engines::Fermi2D::Regs, field_name) / sizeof(u32))
+    (offsetof(Tegra::Engines::Fermi2D::Regs, field_name) / sizeof(uint32_t))
 
 class Fermi2D final : public EngineInterface {
 public:
@@ -45,13 +46,13 @@ public:
     void BindRasterizer(VideoCore::RasterizerInterface* rasterizer);
 
     /// Write the value to the register identified by method.
-    void CallMethod(u32 method, u32 method_argument, bool is_last_call) override;
+    void CallMethod(uint32_t method, uint32_t method_argument, bool is_last_call) override;
 
     /// Write multiple values to the register identified by method.
-    void CallMultiMethod(u32 method, const u32* base_start, u32 amount,
-                         u32 methods_pending) override;
+    void CallMultiMethod(uint32_t method, const uint32_t* base_start, uint32_t amount,
+                         uint32_t methods_pending) override;
 
-    enum class Origin : u32 {
+    enum class Origin : uint32_t {
         Center = 0,
         Corner = 1,
     };
@@ -59,12 +60,12 @@ public:
     using Filter = VideoCommon::IR::BlitFilter;
     using Operation = VideoCommon::IR::BlitOperation;
 
-    enum class MemoryLayout : u32 {
+    enum class MemoryLayout : uint32_t {
         BlockLinear = 0,
         Pitch = 1,
     };
 
-    enum class CpuIndexWrap : u32 {
+    enum class CpuIndexWrap : uint32_t {
         Wrap = 0,
         NoWrap = 1,
     };
@@ -73,17 +74,17 @@ public:
         RenderTargetFormat format;
         MemoryLayout linear;
         union {
-            BitField<0, 4, u32> block_width;
-            BitField<4, 4, u32> block_height;
-            BitField<8, 4, u32> block_depth;
+            BitField<0, 4, uint32_t> block_width;
+            BitField<4, 4, uint32_t> block_height;
+            BitField<8, 4, uint32_t> block_depth;
         };
-        u32 depth;
-        u32 layer;
-        u32 pitch;
-        u32 width;
-        u32 height;
-        u32 addr_upper;
-        u32 addr_lower;
+        uint32_t depth;
+        uint32_t layer;
+        uint32_t pitch;
+        uint32_t width;
+        uint32_t height;
+        uint32_t addr_upper;
+        uint32_t addr_lower;
 
         [[nodiscard]] constexpr GPUVAddr Address() const noexcept {
             return (GPUVAddr{addr_upper} << 32) | GPUVAddr{addr_lower};
@@ -92,19 +93,19 @@ public:
     [[nodiscard]] static VideoCommon::IR::BlitSurface DecodeSurface(const Surface& surface);
     static_assert(sizeof(Surface) == 0x28, "Surface has incorrect size");
 
-    enum class SectorPromotion : u32 {
+    enum class SectorPromotion : uint32_t {
         NoPromotion = 0,
         PromoteTo2V = 1,
         PromoteTo2H = 2,
         PromoteTo4 = 3,
     };
 
-    enum class NumTpcs : u32 {
+    enum class NumTpcs : uint32_t {
         All = 0,
         One = 1,
     };
 
-    enum class RenderEnableMode : u32 {
+    enum class RenderEnableMode : uint32_t {
         False = 0,
         True = 1,
         Conditional = 2,
@@ -112,7 +113,7 @@ public:
         RenderIfNotEqual = 4,
     };
 
-    enum class ColorKeyFormat : u32 {
+    enum class ColorKeyFormat : uint32_t {
         A16R56G6B5 = 0,
         A1R5G55B5 = 1,
         A8R8G8B8 = 2,
@@ -123,30 +124,30 @@ public:
     };
 
     union Beta4 {
-        BitField<0, 8, u32> b;
-        BitField<8, 8, u32> g;
-        BitField<16, 8, u32> r;
-        BitField<24, 8, u32> a;
+        BitField<0, 8, uint32_t> b;
+        BitField<8, 8, uint32_t> g;
+        BitField<16, 8, uint32_t> r;
+        BitField<24, 8, uint32_t> a;
     };
 
     struct Point {
-        u32 x;
-        u32 y;
+        uint32_t x;
+        uint32_t y;
     };
 
-    enum class PatternSelect : u32 {
+    enum class PatternSelect : uint32_t {
         MonoChrome8x8 = 0,
         MonoChrome64x1 = 1,
         MonoChrome1x64 = 2,
         Color = 3,
     };
 
-    enum class NotifyType : u32 {
+    enum class NotifyType : uint32_t {
         WriteOnly = 0,
         WriteThenAwaken = 1,
     };
 
-    enum class MonochromePatternColorFormat : u32 {
+    enum class MonochromePatternColorFormat : uint32_t {
         A8X8R8G6B5 = 0,
         A1R5G5B5 = 1,
         A8R8G8B8 = 2,
@@ -155,7 +156,7 @@ public:
         Y32 = 5,
     };
 
-    enum class MonochromePatternFormat : u32 {
+    enum class MonochromePatternFormat : uint32_t {
         CGA6_M1 = 0,
         LE_M1 = 1,
     };
@@ -163,119 +164,119 @@ public:
     union Regs {
         static constexpr std::size_t NUM_REGS = 0x258;
         struct {
-            u32 object;
+            uint32_t object;
             INSERT_PADDING_WORDS_NOINIT(0x3F);
-            u32 no_operation;
+            uint32_t no_operation;
             NotifyType notify;
             INSERT_PADDING_WORDS_NOINIT(0x2);
-            u32 wait_for_idle;
+            uint32_t wait_for_idle;
             INSERT_PADDING_WORDS_NOINIT(0xB);
-            u32 pm_trigger;
+            uint32_t pm_trigger;
             INSERT_PADDING_WORDS_NOINIT(0xF);
-            u32 context_dma_notify;
-            u32 dst_context_dma;
-            u32 src_context_dma;
-            u32 semaphore_context_dma;
+            uint32_t context_dma_notify;
+            uint32_t dst_context_dma;
+            uint32_t src_context_dma;
+            uint32_t semaphore_context_dma;
             INSERT_PADDING_WORDS_NOINIT(0x1C);
             Surface dst;
             CpuIndexWrap pixels_from_cpu_index_wrap;
-            u32 kind2d_check_enable;
+            uint32_t kind2d_check_enable;
             Surface src;
             SectorPromotion pixels_from_memory_sector_promotion;
             INSERT_PADDING_WORDS_NOINIT(0x1);
             NumTpcs num_tpcs;
-            u32 render_enable_addr_upper;
-            u32 render_enable_addr_lower;
+            uint32_t render_enable_addr_upper;
+            uint32_t render_enable_addr_lower;
             RenderEnableMode render_enable_mode;
             INSERT_PADDING_WORDS_NOINIT(0x4);
-            u32 clip_x0;
-            u32 clip_y0;
-            u32 clip_width;
-            u32 clip_height;
-            BitField<0, 1, u32> clip_enable;
+            uint32_t clip_x0;
+            uint32_t clip_y0;
+            uint32_t clip_width;
+            uint32_t clip_height;
+            BitField<0, 1, uint32_t> clip_enable;
             BitField<0, 3, ColorKeyFormat> color_key_format;
-            u32 color_key;
-            BitField<0, 1, u32> color_key_enable;
-            BitField<0, 8, u32> rop;
-            u32 beta1;
+            uint32_t color_key;
+            BitField<0, 1, uint32_t> color_key_enable;
+            BitField<0, 8, uint32_t> rop;
+            uint32_t beta1;
             Beta4 beta4;
             Operation operation;
             union {
-                BitField<0, 6, u32> x;
-                BitField<8, 6, u32> y;
+                BitField<0, 6, uint32_t> x;
+                BitField<8, 6, uint32_t> y;
             } pattern_offset;
             BitField<0, 2, PatternSelect> pattern_select;
             INSERT_PADDING_WORDS_NOINIT(0xC);
             struct {
                 BitField<0, 3, MonochromePatternColorFormat> color_format;
                 BitField<0, 1, MonochromePatternFormat> format;
-                u32 color0;
-                u32 color1;
-                u32 pattern0;
-                u32 pattern1;
+                uint32_t color0;
+                uint32_t color1;
+                uint32_t pattern0;
+                uint32_t pattern1;
             } monochrome_pattern;
             struct {
-                std::array<u32, 0x40> X8R8G8B8;
-                std::array<u32, 0x20> R5G6B5;
-                std::array<u32, 0x20> X1R5G5B5;
-                std::array<u32, 0x10> Y8;
+                std::array<uint32_t, 0x40> X8R8G8B8;
+                std::array<uint32_t, 0x20> R5G6B5;
+                std::array<uint32_t, 0x20> X1R5G5B5;
+                std::array<uint32_t, 0x10> Y8;
             } color_pattern;
             INSERT_PADDING_WORDS_NOINIT(0x10);
             struct {
-                u32 prim_mode;
-                u32 prim_color_format;
-                u32 prim_color;
-                u32 line_tie_break_bits;
+                uint32_t prim_mode;
+                uint32_t prim_color_format;
+                uint32_t prim_color;
+                uint32_t line_tie_break_bits;
                 INSERT_PADDING_WORDS_NOINIT(0x14);
-                u32 prim_point_xy;
+                uint32_t prim_point_xy;
                 INSERT_PADDING_WORDS_NOINIT(0x7);
                 std::array<Point, 0x40> prim_point;
             } render_solid;
             struct {
-                u32 data_type;
-                u32 color_format;
-                u32 index_format;
-                u32 mono_format;
-                u32 wrap;
-                u32 color0;
-                u32 color1;
-                u32 mono_opacity;
+                uint32_t data_type;
+                uint32_t color_format;
+                uint32_t index_format;
+                uint32_t mono_format;
+                uint32_t wrap;
+                uint32_t color0;
+                uint32_t color1;
+                uint32_t mono_opacity;
                 INSERT_PADDING_WORDS_NOINIT(0x6);
-                u32 src_width;
-                u32 src_height;
-                u32 dx_du_frac;
-                u32 dx_du_int;
-                u32 dx_dv_frac;
-                u32 dy_dv_int;
-                u32 dst_x0_frac;
-                u32 dst_x0_int;
-                u32 dst_y0_frac;
-                u32 dst_y0_int;
-                u32 data;
+                uint32_t src_width;
+                uint32_t src_height;
+                uint32_t dx_du_frac;
+                uint32_t dx_du_int;
+                uint32_t dx_dv_frac;
+                uint32_t dy_dv_int;
+                uint32_t dst_x0_frac;
+                uint32_t dst_x0_int;
+                uint32_t dst_y0_frac;
+                uint32_t dst_y0_int;
+                uint32_t data;
             } pixels_from_cpu;
             INSERT_PADDING_WORDS_NOINIT(0x3);
-            u32 big_endian_control;
+            uint32_t big_endian_control;
             INSERT_PADDING_WORDS_NOINIT(0x3);
             struct {
-                BitField<0, 3, u32> block_shape;
-                BitField<0, 5, u32> corral_size;
-                BitField<0, 1, u32> safe_overlap;
+                BitField<0, 3, uint32_t> block_shape;
+                BitField<0, 5, uint32_t> corral_size;
+                BitField<0, 1, uint32_t> safe_overlap;
                 union {
                     BitField<0, 1, Origin> origin;
                     BitField<4, 1, Filter> filter;
                 } sample_mode;
                 INSERT_PADDING_WORDS_NOINIT(0x8);
-                s32 dst_x0;
-                s32 dst_y0;
-                s32 dst_width;
-                s32 dst_height;
-                s64 du_dx;
-                s64 dv_dy;
-                s64 src_x0;
-                s64 src_y0;
+                int32_t dst_x0;
+                int32_t dst_y0;
+                int32_t dst_width;
+                int32_t dst_height;
+                int64_t du_dx;
+                int64_t dv_dy;
+                int64_t src_x0;
+                int64_t src_y0;
             } pixels_from_memory;
         };
-        std::array<u32, NUM_REGS> reg_array;
+        std::array<uint32_t, NUM_REGS> reg_array;
     } regs{};
 
     using Config = VideoCommon::IR::BlitConfig;

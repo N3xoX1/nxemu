@@ -8,29 +8,29 @@
 #include "nxemu-audio/common/common.h"
 #include "nxemu-audio/renderer/command/effect/reverb.h"
 #include "core/audio/renderer/effect/effect_info_base.h"
-#include "yuzu_common/common_types.h"
+#include <cstdint>
 
 namespace AudioCore::Renderer {
 
 class ReverbInfo : public EffectInfoBase {
 public:
     struct ParameterVersion1 {
-        /* 0x00 */ std::array<s8, MaxChannels> inputs;
-        /* 0x06 */ std::array<s8, MaxChannels> outputs;
-        /* 0x0C */ u16 channel_count_max;
-        /* 0x0E */ u16 channel_count;
-        /* 0x10 */ u32 sample_rate;
-        /* 0x14 */ u32 early_mode;
-        /* 0x18 */ s32 early_gain;
-        /* 0x1C */ s32 pre_delay;
-        /* 0x20 */ s32 late_mode;
-        /* 0x24 */ s32 late_gain;
-        /* 0x28 */ s32 decay_time;
-        /* 0x2C */ s32 high_freq_Decay_ratio;
-        /* 0x30 */ s32 colouration;
-        /* 0x34 */ s32 base_gain;
-        /* 0x38 */ s32 wet_gain;
-        /* 0x3C */ s32 dry_gain;
+        /* 0x00 */ std::array<int8_t, MaxChannels> inputs;
+        /* 0x06 */ std::array<int8_t, MaxChannels> outputs;
+        /* 0x0C */ uint16_t channel_count_max;
+        /* 0x0E */ uint16_t channel_count;
+        /* 0x10 */ uint32_t sample_rate;
+        /* 0x14 */ uint32_t early_mode;
+        /* 0x18 */ int32_t early_gain;
+        /* 0x1C */ int32_t pre_delay;
+        /* 0x20 */ int32_t late_mode;
+        /* 0x24 */ int32_t late_gain;
+        /* 0x28 */ int32_t decay_time;
+        /* 0x2C */ int32_t high_freq_Decay_ratio;
+        /* 0x30 */ int32_t colouration;
+        /* 0x34 */ int32_t base_gain;
+        /* 0x38 */ int32_t wet_gain;
+        /* 0x3C */ int32_t dry_gain;
         /* 0x40 */ ParameterState state;
     };
     static_assert(sizeof(ParameterVersion1) <= sizeof(EffectInfoBase::InParameterVersion1),
@@ -90,7 +90,7 @@ public:
      * @param index - Workbuffer index.
      * @return Address of the buffer.
      */
-    CpuAddr GetWorkbuffer(s32 index) override;
+    uint64_t GetWorkbuffer(int32_t index) override;
 };
 
 } // namespace AudioCore::Renderer

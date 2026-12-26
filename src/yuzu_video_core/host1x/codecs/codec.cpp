@@ -67,7 +67,7 @@ void Codec::Decode()
         switch (current_codec) {
         case Tegra::Host1x::NvdecCommon::VideoCodec::H264:
         {
-            const std::span<const u8> packet = h264_decoder->ComposeFrame(state, &configuration_size, is_first_frame);
+            const std::span<const uint8_t> packet = h264_decoder->ComposeFrame(state, &configuration_size, is_first_frame);
 #if defined(__ANDROID__) && defined(NXEMU_ENABLE_ANDROID_MEDIACODEC)
             const auto [width, height] = h264_decoder->GetFrameDimensions();
             frame_info = {width, height};
@@ -87,7 +87,7 @@ void Codec::Decode()
             return vp9_decoder->GetFrameBytes();
         default:
             ASSERT(false);
-            return std::span<const u8>{};
+            return std::span<const uint8_t>{};
         }
     }();
 

@@ -4,7 +4,7 @@
 #pragma once
 
 #include "common/bit_field.h"
-#include "yuzu_common/common_types.h"
+#include <cstdint>
 #include "yuzu_shader_recompiler/frontend/ir/flow_test.h"
 
 namespace Shader::Maxwell {
@@ -13,7 +13,7 @@ struct Predicate {
     Predicate() = default;
     Predicate(unsigned index_, bool negated_ = false) : index{index_}, negated{negated_} {}
     Predicate(bool value) : index{7}, negated{!value} {}
-    Predicate(u64 raw) : index{static_cast<unsigned>(raw & 7)}, negated{(raw & 8) != 0} {}
+    Predicate(uint64_t raw) : index{static_cast<unsigned>(raw & 7)}, negated{(raw & 8) != 0} {}
 
     unsigned index;
     bool negated;
@@ -28,25 +28,25 @@ inline bool operator!=(const Predicate& lhs, const Predicate& rhs) noexcept {
 }
 
 union Instruction {
-    Instruction(u64 raw_) : raw{raw_} {}
+    Instruction(uint64_t raw_) : raw{raw_} {}
 
-    u64 raw;
+    uint64_t raw;
 
     union {
-        BitField<5, 1, u64> is_cbuf;
+        BitField<5, 1, uint64_t> is_cbuf;
         BitField<0, 5, IR::FlowTest> flow_test;
 
-        [[nodiscard]] u32 Absolute() const noexcept {
-            return static_cast<u32>(absolute);
+        [[nodiscard]] uint32_t Absolute() const noexcept {
+            return static_cast<uint32_t>(absolute);
         }
 
-        [[nodiscard]] s32 Offset() const noexcept {
-            return static_cast<s32>(offset);
+        [[nodiscard]] int32_t Offset() const noexcept {
+            return static_cast<int32_t>(offset);
         }
 
     private:
-        BitField<20, 24, s64> offset;
-        BitField<20, 32, u64> absolute;
+        BitField<20, 24, int64_t> offset;
+        BitField<20, 32, uint64_t> absolute;
     } branch;
 
     [[nodiscard]] Predicate Pred() const noexcept {
@@ -54,7 +54,7 @@ union Instruction {
     }
 
 private:
-    BitField<16, 4, u64> pred;
+    BitField<16, 4, uint64_t> pred;
 };
 static_assert(std::is_trivially_copyable_v<Instruction>);
 

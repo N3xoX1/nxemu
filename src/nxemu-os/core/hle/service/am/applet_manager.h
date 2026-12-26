@@ -27,8 +27,8 @@ struct FrontendAppletParameters {
     AppletId applet_id{};
     AppletType applet_type{};
     LaunchType launch_type{};
-    s32 program_index{};
-    s32 previous_program_index{-1};
+    int32_t program_index{};
+    int32_t previous_program_index{-1};
 };
 
 class AppletManager {

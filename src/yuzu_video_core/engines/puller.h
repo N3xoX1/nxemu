@@ -8,7 +8,8 @@
 #include <vector>
 #include "common/bit_field.h"
 #include "yuzu_common/common_funcs.h"
-#include "yuzu_common/common_types.h"
+#include "yuzu_video_core/address_types.h"
+#include <cstdint>
 #include "yuzu_video_core/engines/engine_interface.h"
 
 namespace VideoCapture {
@@ -47,12 +48,12 @@ class Puller final {
 public:
     friend class ::VideoCapture::StateAccess;
     struct MethodCall {
-        u32 method{};
-        u32 argument{};
-        u32 subchannel{};
-        u32 method_count{};
+        uint32_t method{};
+        uint32_t argument{};
+        uint32_t subchannel{};
+        uint32_t method_count{};
 
-        explicit MethodCall(u32 method_, u32 argument_, u32 subchannel_ = 0, u32 method_count_ = 0)
+        explicit MethodCall(uint32_t method_, uint32_t argument_, uint32_t subchannel_ = 0, uint32_t method_count_ = 0)
             : method(method_), argument(argument_), subchannel(subchannel_),
               method_count(method_count_) {}
 
@@ -61,15 +62,15 @@ public:
         }
     };
 
-    enum class FenceOperation : u32 {
+    enum class FenceOperation : uint32_t {
         Acquire = 0,
         Increment = 1,
     };
 
     union FenceAction {
-        u32 raw;
+        uint32_t raw;
         BitField<0, 1, FenceOperation> op;
-        BitField<8, 24, u32> syncpoint_id;
+        BitField<8, 24, uint32_t> syncpoint_id;
     };
 
     explicit Puller(GPU& gpu_, MemoryManager& memory_manager_, DmaPusher& dma_pusher,
@@ -78,8 +79,8 @@ public:
 
     void CallMethod(const MethodCall& method_call);
 
-    void CallMultiMethod(u32 method, u32 subchannel, const u32* base_start, u32 amount,
-                         u32 methods_pending);
+    void CallMultiMethod(uint32_t method, uint32_t subchannel, const uint32_t* base_start, uint32_t amount,
+                         uint32_t methods_pending);
 
     void BindRasterizer(VideoCore::RasterizerInterface* rasterizer);
 
@@ -87,8 +88,8 @@ public:
 
     void CallEngineMethod(const MethodCall& method_call);
 
-    void CallEngineMultiMethod(u32 method, u32 subchannel, const u32* base_start, u32 amount,
-                               u32 methods_pending);
+    void CallEngineMultiMethod(uint32_t method, uint32_t subchannel, const uint32_t* base_start, uint32_t amount,
+                               uint32_t methods_pending);
 
 private:
     Tegra::GPU& gpu;
@@ -106,8 +107,8 @@ private:
             struct {
                 INSERT_PADDING_WORDS_NOINIT(0x4);
                 struct {
-                    u32 address_high;
-                    u32 address_low;
+                    uint32_t address_high;
+                    uint32_t address_low;
 
                     [[nodiscard]] GPUVAddr SemaphoreAddress() const {
                         return static_cast<GPUVAddr>((static_cast<GPUVAddr>(address_high) << 32) |
@@ -115,29 +116,29 @@ private:
                     }
                 } semaphore_address;
 
-                u32 semaphore_sequence;
-                u32 semaphore_trigger;
+                uint32_t semaphore_sequence;
+                uint32_t semaphore_trigger;
                 INSERT_PADDING_WORDS_NOINIT(0xC);
 
                 // The pusher and the puller share the reference counter, the pusher only has read
                 // access
-                u32 reference_count;
+                uint32_t reference_count;
                 INSERT_PADDING_WORDS_NOINIT(0x5);
 
-                u32 semaphore_acquire;
-                u32 semaphore_release;
-                u32 fence_value;
+                uint32_t semaphore_acquire;
+                uint32_t semaphore_release;
+                uint32_t fence_value;
                 FenceAction fence_action;
                 INSERT_PADDING_WORDS_NOINIT(0xE2);
 
                 // Puller state
-                u32 acquire_mode;
-                u32 acquire_source;
-                u32 acquire_active;
-                u32 acquire_timeout;
-                u32 acquire_value;
+                uint32_t acquire_mode;
+                uint32_t acquire_source;
+                uint32_t acquire_active;
+                uint32_t acquire_timeout;
+                uint32_t acquire_value;
             };
-            std::array<u32, NUM_REGS> reg_array;
+            std::array<uint32_t, NUM_REGS> reg_array;
         };
     } regs{};
 
@@ -146,7 +147,7 @@ private:
     void ProcessSemaphoreAcquire();
     void ProcessSemaphoreRelease();
     void ProcessSemaphoreTriggerMethod();
-    [[nodiscard]] bool ExecuteMethodOnEngine(u32 method);
+    [[nodiscard]] bool ExecuteMethodOnEngine(uint32_t method);
 
     /// Mapping of command subchannels to their bound engine ids
     std::array<EngineID, 8> bound_engines{};

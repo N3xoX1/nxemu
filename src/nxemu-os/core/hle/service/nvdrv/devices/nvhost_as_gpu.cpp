@@ -27,7 +27,7 @@ nvhost_as_gpu::nvhost_as_gpu(Core::System& system_, Module& module_, NvCore::Con
 
 nvhost_as_gpu::~nvhost_as_gpu() = default;
 
-NvResult nvhost_as_gpu::Ioctl1(DeviceFD fd, Ioctl command, std::span<const u8> input, std::span<u8> output)
+NvResult nvhost_as_gpu::Ioctl1(DeviceFD fd, Ioctl command, std::span<const uint8_t> input, std::span<uint8_t> output)
 {
     switch (command.group) {
     case 'A':
@@ -60,13 +60,13 @@ NvResult nvhost_as_gpu::Ioctl1(DeviceFD fd, Ioctl command, std::span<const u8> i
     return NvResult::NotImplemented;
 }
 
-NvResult nvhost_as_gpu::Ioctl2(DeviceFD fd, Ioctl command, std::span<const u8> input, std::span<const u8> inline_input, std::span<u8> output)
+NvResult nvhost_as_gpu::Ioctl2(DeviceFD fd, Ioctl command, std::span<const uint8_t> input, std::span<const uint8_t> inline_input, std::span<uint8_t> output)
 {
     UNIMPLEMENTED_MSG("Unimplemented ioctl={:08X}", command.raw);
     return NvResult::NotImplemented;
 }
 
-NvResult nvhost_as_gpu::Ioctl3(DeviceFD fd, Ioctl command, std::span<const u8> input, std::span<u8> output, std::span<u8> inline_output)
+NvResult nvhost_as_gpu::Ioctl3(DeviceFD fd, Ioctl command, std::span<const uint8_t> input, std::span<uint8_t> output, std::span<uint8_t> inline_output)
 {
     switch (command.group) {
     case 'A':
@@ -130,7 +130,7 @@ NvResult nvhost_as_gpu::AllocAsEx(IoctlAllocAsEx& params) {
         }
 
         vm.big_page_size = params.big_page_size;
-        vm.big_page_size_bits = static_cast<u32>(std::countr_zero(params.big_page_size));
+        vm.big_page_size_bits = static_cast<uint32_t>(std::countr_zero(params.big_page_size));
 
         vm.va_range_start = params.big_page_size << VM::VA_START_SHIFT;
     }
@@ -142,14 +142,14 @@ NvResult nvhost_as_gpu::AllocAsEx(IoctlAllocAsEx& params) {
         vm.va_range_end = params.va_range_end;
     }
 
-    const u64 max_big_page_bits = Common::Log2Ceil64(vm.va_range_end);
+    const uint64_t max_big_page_bits = Common::Log2Ceil64(vm.va_range_end);
 
-    const auto start_pages{static_cast<u32>(vm.va_range_start >> VM::PAGE_SIZE_BITS)};
-    const auto end_pages{static_cast<u32>(vm.va_range_split >> VM::PAGE_SIZE_BITS)};
+    const uint32_t start_pages{static_cast<uint32_t>(vm.va_range_start >> VM::PAGE_SIZE_BITS)};
+    const uint32_t end_pages{static_cast<uint32_t>(vm.va_range_split >> VM::PAGE_SIZE_BITS)};
     vm.small_page_allocator = std::make_shared<VM::Allocator>(start_pages, end_pages);
 
-    const auto start_big_pages{static_cast<u32>(vm.va_range_split >> vm.big_page_size_bits)};
-    const auto end_big_pages{static_cast<u32>(vm.va_range_end >> vm.big_page_size_bits)};
+    const uint32_t start_big_pages{static_cast<uint32_t>(vm.va_range_split >> vm.big_page_size_bits)};
+    const uint32_t end_big_pages{static_cast<uint32_t>(vm.va_range_end >> vm.big_page_size_bits)};
     vm.big_page_allocator = std::make_unique<VM::Allocator>(start_big_pages, end_big_pages);
 
     IVideo & video = system.GetVideo();
@@ -183,12 +183,12 @@ NvResult nvhost_as_gpu::AllocateSpace(IoctlAllocSpace& params)
         return NvResult::NotImplemented;
     }
 
-    const u32 page_size_bits{params.page_size == VM::YUZU_PAGESIZE ? VM::PAGE_SIZE_BITS : vm.big_page_size_bits};
+    const uint32_t page_size_bits{params.page_size == VM::YUZU_PAGESIZE ? VM::PAGE_SIZE_BITS : vm.big_page_size_bits};
     auto & allocator{params.page_size == VM::YUZU_PAGESIZE ? *vm.small_page_allocator : *vm.big_page_allocator};
 
     if ((params.flags & MappingFlags::Fixed) != MappingFlags::None)
     {
-        const u64 first_page = params.offset >> page_size_bits;
+        const uint64_t first_page = params.offset >> page_size_bits;
         if (!Common::IsAligned(params.offset, params.page_size) ||
             first_page < allocator.GetVAStart() || first_page >= allocator.GetVALimit() ||
             params.pages > allocator.GetVALimit() - first_page)
@@ -196,7 +196,7 @@ NvResult nvhost_as_gpu::AllocateSpace(IoctlAllocSpace& params)
             return NvResult::BadValue;
         }
 
-        const u64 size = static_cast<u64>(params.pages) * params.page_size;
+        const uint64_t size = static_cast<uint64_t>(params.pages) * params.page_size;
         const auto next_alloc = allocation_map.lower_bound(params.offset);
         const auto next_mapping = mapping_map.lower_bound(params.offset);
         if ((next_alloc != allocation_map.end() && next_alloc->first - params.offset < size) ||
@@ -208,11 +208,11 @@ NvResult nvhost_as_gpu::AllocateSpace(IoctlAllocSpace& params)
         {
             return NvResult::BadValue;
         }
-        allocator.AllocateFixed(static_cast<u32>(first_page), params.pages);
+        allocator.AllocateFixed(static_cast<uint32_t>(first_page), params.pages);
     }
     else 
     {
-        params.offset = static_cast<u64>(allocator.Allocate(params.pages)) << page_size_bits;
+        params.offset = static_cast<uint64_t>(allocator.Allocate(params.pages)) << page_size_bits;
         if (!params.offset)
         {
             ASSERT_MSG(false, "Failed to allocate free space in the GPU AS!");
@@ -220,7 +220,7 @@ NvResult nvhost_as_gpu::AllocateSpace(IoctlAllocSpace& params)
         }
     }
 
-    u64 size{static_cast<u64>(params.pages) * params.page_size};
+    uint64_t size{static_cast<uint64_t>(params.pages) * params.page_size};
 
     if ((params.flags & MappingFlags::Sparse) != MappingFlags::None)
     {
@@ -239,7 +239,7 @@ NvResult nvhost_as_gpu::AllocateSpace(IoctlAllocSpace& params)
     return NvResult::Success;
 }
 
-bool nvhost_as_gpu::FreeMappingLocked(u64 offset)
+bool nvhost_as_gpu::FreeMappingLocked(uint64_t offset)
 {
     const auto it = mapping_map.find(offset);
     if (it == mapping_map.end() || !it->second)
@@ -248,15 +248,15 @@ bool nvhost_as_gpu::FreeMappingLocked(u64 offset)
     }
 
     const auto mapping = it->second;
-    u64 unmap_size = mapping->size;
+    uint64_t unmap_size = mapping->size;
     if (!mapping->fixed)
     {
         auto& allocator{mapping->big_page ? *vm.big_page_allocator : *vm.small_page_allocator};
-        const u32 page_size_bits{mapping->big_page ? vm.big_page_size_bits : VM::PAGE_SIZE_BITS};
-        const u32 page_size{mapping->big_page ? vm.big_page_size : VM::YUZU_PAGESIZE};
+        const uint32_t page_size_bits{mapping->big_page ? vm.big_page_size_bits : VM::PAGE_SIZE_BITS};
+        const uint32_t page_size{mapping->big_page ? vm.big_page_size : VM::YUZU_PAGESIZE};
         unmap_size = Common::AlignUp(mapping->size, page_size);
-        allocator.Free(static_cast<u32>(mapping->offset >> page_size_bits),
-                       static_cast<u32>(unmap_size >> page_size_bits));
+        allocator.Free(static_cast<uint32_t>(mapping->offset >> page_size_bits),
+                       static_cast<uint32_t>(unmap_size >> page_size_bits));
     }
 
     IVideo& video = system.GetVideo();
@@ -320,11 +320,11 @@ NvResult nvhost_as_gpu::FreeSpace(IoctlFreeSpace& params)
 
     auto& allocation = it->second;
     if (allocation.page_size != params.page_size ||
-        allocation.size != (static_cast<u64>(params.pages) * params.page_size))
+        allocation.size != (static_cast<uint64_t>(params.pages) * params.page_size))
     {
         LOG_WARNING(Service_NVDRV,
                     "GPU allocation size/page mismatch offset=0x{:X} request_size=0x{:X} stored_size=0x{:X} request_page=0x{:X} stored_page=0x{:X}",
-                    params.offset, static_cast<u64>(params.pages) * params.page_size,
+                    params.offset, static_cast<uint64_t>(params.pages) * params.page_size,
                     allocation.size, params.page_size, allocation.page_size);
         return NvResult::BadValue;
     }
@@ -350,23 +350,23 @@ NvResult nvhost_as_gpu::FreeSpace(IoctlFreeSpace& params)
 
     auto& allocator{params.page_size == VM::YUZU_PAGESIZE ? *vm.small_page_allocator
                                                            : *vm.big_page_allocator};
-    const u32 page_size_bits{params.page_size == VM::YUZU_PAGESIZE
+    const uint32_t page_size_bits{params.page_size == VM::YUZU_PAGESIZE
                                  ? VM::PAGE_SIZE_BITS
                                  : vm.big_page_size_bits};
 
-    allocator.Free(static_cast<u32>(params.offset >> page_size_bits),
-                   static_cast<u32>(allocation.size >> page_size_bits));
+    allocator.Free(static_cast<uint32_t>(params.offset >> page_size_bits),
+                   static_cast<uint32_t>(allocation.size >> page_size_bits));
     allocation_map.erase(it);
     return NvResult::Success;
 }
 
 std::size_t nvhost_as_gpu::ReplaceSparseOwnershipLocked(
-    Allocation& allocation, u64 start, u64 size, std::shared_ptr<SparsePin> new_pin) {
+    Allocation& allocation, uint64_t start, uint64_t size, std::shared_ptr<SparsePin> new_pin) {
     if (size == 0) {
         return 0;
     }
 
-    const u64 end = start + size;
+    const uint64_t end = start + size;
     auto& sparse_mappings = allocation.sparse_mappings;
     auto it = sparse_mappings.lower_bound(start);
     if (it != sparse_mappings.begin()) {
@@ -376,16 +376,16 @@ std::size_t nvhost_as_gpu::ReplaceSparseOwnershipLocked(
         }
     }
 
-    std::vector<std::pair<u64, SparseMapping>> survivors;
+    std::vector<std::pair<uint64_t, SparseMapping>> survivors;
     std::size_t replaced_segments{};
     while (it != sparse_mappings.end() && it->first < end) {
-        const u64 old_start = it->first;
+        const uint64_t old_start = it->first;
         const SparseMapping old_mapping = it->second;
         if (old_start <= start && old_mapping.size <= start - old_start) {
             ++it;
             continue;
         }
-        const u64 old_end = old_start + old_mapping.size;
+        const uint64_t old_end = old_start + old_mapping.size;
 
         auto erase_it = it++;
         sparse_mappings.erase(erase_it);
@@ -423,9 +423,9 @@ NvResult nvhost_as_gpu::Remap(std::span<IoctlRemapEntry> entries)
 
     for (const auto& entry : entries)
     {
-        const GPUVAddr virtual_address{static_cast<u64>(entry.as_offset_big_pages)
+        const uint64_t virtual_address{static_cast<uint64_t>(entry.as_offset_big_pages)
                                        << vm.big_page_size_bits};
-        const u64 size{static_cast<u64>(entry.big_pages) << vm.big_page_size_bits};
+        const uint64_t size{static_cast<uint64_t>(entry.big_pages) << vm.big_page_size_bits};
 
         auto alloc{allocation_map.upper_bound(virtual_address)};
         if (alloc == allocation_map.begin())
@@ -435,7 +435,7 @@ NvResult nvhost_as_gpu::Remap(std::span<IoctlRemapEntry> entries)
         }
         --alloc;
 
-        const u64 allocation_offset = virtual_address - alloc->first;
+        const uint64_t allocation_offset = virtual_address - alloc->first;
         if (allocation_offset > alloc->second.size ||
             size > alloc->second.size - allocation_offset)
         {
@@ -454,7 +454,7 @@ NvResult nvhost_as_gpu::Remap(std::span<IoctlRemapEntry> entries)
         const bool use_big_pages = alloc->second.big_pages;
         IVideo& video = system.GetVideo();
         std::shared_ptr<SparsePin> new_pin;
-        u64 handle_offset{};
+        uint64_t handle_offset{};
         if (!entry.handle)
         {
             video.MapSparse(gmmu, virtual_address, size, use_big_pages);
@@ -470,7 +470,7 @@ NvResult nvhost_as_gpu::Remap(std::span<IoctlRemapEntry> entries)
                 return NvResult::BadValue;
             }
 
-            handle_offset = static_cast<u64>(entry.handle_offset_big_pages)
+            handle_offset = static_cast<uint64_t>(entry.handle_offset_big_pages)
                             << vm.big_page_size_bits;
             if (!handle->allocated || handle_offset > handle->aligned_size ||
                 size > handle->aligned_size - handle_offset)
@@ -481,9 +481,9 @@ NvResult nvhost_as_gpu::Remap(std::span<IoctlRemapEntry> entries)
                 return NvResult::BadValue;
             }
 
-            const DAddr base = nvmap.PinHandle(entry.handle, false);
+            const uint64_t base = nvmap.PinHandle(entry.handle, false);
             new_pin = std::make_shared<SparsePin>(nvmap, entry.handle);
-            const DAddr device_address{static_cast<DAddr>(base + handle_offset)};
+            const uint64_t device_address{static_cast<uint64_t>(base + handle_offset)};
             video.MapBufferEx(gmmu, virtual_address, device_address, size, entry.kind,
                               use_big_pages);
         }
@@ -518,8 +518,8 @@ NvResult nvhost_as_gpu::MapBufferEx(IoctlMapBufferEx & params)
                 return NvResult::BadValue;
             }
 
-            u64 gpu_address{static_cast<u64>(params.offset + params.buffer_offset)};
-            VAddr device_address{mapping->ptr + params.buffer_offset};
+            uint64_t gpu_address{static_cast<uint64_t>(params.offset + params.buffer_offset)};
+            uint64_t device_address{mapping->ptr + params.buffer_offset};
 
             system.GetVideo().MapBufferEx(gmmu, gpu_address, device_address, params.mapping_size, params.kind, mapping->big_page);
             return NvResult::Success;
@@ -539,7 +539,7 @@ NvResult nvhost_as_gpu::MapBufferEx(IoctlMapBufferEx & params)
         return NvResult::BadValue;
     }
 
-    const u64 size{params.mapping_size ? params.mapping_size : handle->orig_size};
+    const uint64_t size{params.mapping_size ? params.mapping_size : handle->orig_size};
     // PinHandle maps the handle's aligned_size into the device address space. Explicit mappings
     // may therefore legitimately cover alignment padding beyond the page-aligned logical size.
     // Validate against the actually pinned extent, not handle->size.
@@ -560,7 +560,7 @@ NvResult nvhost_as_gpu::MapBufferEx(IoctlMapBufferEx & params)
                                  Common::IsAligned(params.buffer_offset, vm.big_page_size)};
     const bool big_page{can_use_big_pages && params.page_size != VM::YUZU_PAGESIZE};
 
-    DAddr device_address{static_cast<DAddr>(nvmap.PinHandle(params.handle, false) + params.buffer_offset)};
+    uint64_t device_address{static_cast<uint64_t>(nvmap.PinHandle(params.handle, false) + params.buffer_offset)};
 
     if ((params.flags & MappingFlags::Fixed) != MappingFlags::None)
     {
@@ -573,7 +573,7 @@ NvResult nvhost_as_gpu::MapBufferEx(IoctlMapBufferEx & params)
         }
         --alloc;
 
-        const u64 allocation_offset = params.offset - alloc->first;
+        const uint64_t allocation_offset = params.offset - alloc->first;
         if (allocation_offset > alloc->second.size ||
             size > alloc->second.size - allocation_offset ||
             !Common::IsAligned(params.offset, VM::YUZU_PAGESIZE))
@@ -609,15 +609,15 @@ NvResult nvhost_as_gpu::MapBufferEx(IoctlMapBufferEx & params)
     else
     {
         auto& allocator{big_page ? *vm.big_page_allocator : *vm.small_page_allocator};
-        u32 page_size{big_page ? vm.big_page_size : VM::YUZU_PAGESIZE};
-        u32 page_size_bits{big_page ? vm.big_page_size_bits : VM::PAGE_SIZE_BITS};
+        uint32_t page_size{big_page ? vm.big_page_size : VM::YUZU_PAGESIZE};
+        uint32_t page_size_bits{big_page ? vm.big_page_size_bits : VM::PAGE_SIZE_BITS};
 
-        params.offset = static_cast<u64>(allocator.Allocate(static_cast<u32>(Common::AlignUp(size, page_size) >> page_size_bits))) << page_size_bits;
+        params.offset = static_cast<uint64_t>(allocator.Allocate(static_cast<uint32_t>(Common::AlignUp(size, page_size) >> page_size_bits))) << page_size_bits;
         if (!params.offset)
         {
             nvmap.UnpinHandle(params.handle);
-            u64 buffers{};
-            u64 buffer_bytes{};
+            uint64_t buffers{};
+            uint64_t buffer_bytes{};
             for (const auto& [offset, mapping] : mapping_map)
             {
                 if (mapping && !mapping->fixed && mapping->big_page == big_page)
@@ -692,13 +692,13 @@ void nvhost_as_gpu::GetVARegionsImpl(IoctlGetVaRegions& params)
 
     params.regions = std::array<VaRegion, 2>{
         VaRegion{
-            .offset = static_cast<u64>(vm.small_page_allocator->GetVAStart()) << VM::PAGE_SIZE_BITS,
+            .offset = static_cast<uint64_t>(vm.small_page_allocator->GetVAStart()) << VM::PAGE_SIZE_BITS,
             .page_size = VM::YUZU_PAGESIZE,
             ._pad0_{},
             .pages = vm.small_page_allocator->GetVALimit() - vm.small_page_allocator->GetVAStart(),
         },
         VaRegion{
-            .offset = static_cast<u64>(vm.big_page_allocator->GetVAStart()) << vm.big_page_size_bits,
+            .offset = static_cast<uint64_t>(vm.big_page_allocator->GetVAStart()) << vm.big_page_size_bits,
             .page_size = vm.big_page_size,
             ._pad0_{},
             .pages = vm.big_page_allocator->GetVALimit() - vm.big_page_allocator->GetVAStart(),
@@ -742,7 +742,7 @@ NvResult nvhost_as_gpu::GetVARegions3(IoctlGetVaRegions& params, std::span<VaReg
     return NvResult::Success;
 }
 
-Kernel::KEvent* nvhost_as_gpu::QueryEvent(u32 event_id) {
+Kernel::KEvent* nvhost_as_gpu::QueryEvent(uint32_t event_id) {
     LOG_CRITICAL(Service_NVDRV, "Unknown AS GPU Event {}", event_id);
     return nullptr;
 }

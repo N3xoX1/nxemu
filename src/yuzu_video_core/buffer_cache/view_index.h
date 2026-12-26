@@ -6,7 +6,7 @@
 #include <cstddef>
 #include <vector>
 
-#include "yuzu_common/common_types.h"
+#include <cstdint>
 
 namespace VideoCommon {
 
@@ -14,10 +14,10 @@ namespace VideoCommon {
 /// index has to be rebuilt. The caller keeps the elements and compares their keys.
 class ViewIndex {
 public:
-    static constexpr u32 NOT_FOUND = ~u32{0};
+    static constexpr uint32_t NOT_FOUND = ~uint32_t{0};
 
-    [[nodiscard]] static u64 Hash(u32 offset, u32 size, u32 format) noexcept {
-        u64 hash = ((u64{offset} << 32) | size) * 0x9E3779B97F4A7C15ULL;
+    [[nodiscard]] static uint64_t Hash(uint32_t offset, uint32_t size, uint32_t format) noexcept {
+        uint64_t hash = ((uint64_t{offset} << 32) | size) * 0x9E3779B97F4A7C15ULL;
         hash ^= (hash >> 32) ^ format;
         hash *= 0xD6E8FEB86659FD93ULL;
         return hash ^ (hash >> 32);
@@ -25,13 +25,13 @@ public:
 
     /// Position of the element with this hash that matches, or NOT_FOUND
     template <typename Matches>
-    [[nodiscard]] u32 Find(u64 hash, Matches&& matches) const {
+    [[nodiscard]] uint32_t Find(uint64_t hash, Matches&& matches) const {
         if (slots.empty()) {
             return NOT_FOUND;
         }
         const size_t mask = slots.size() - 1;
         for (size_t slot = hash & mask; slots[slot] != 0; slot = (slot + 1) & mask) {
-            const u32 position = slots[slot] - 1;
+            const uint32_t position = slots[slot] - 1;
             if (matches(position)) {
                 return position;
             }
@@ -49,7 +49,7 @@ public:
     }
 
     /// Adds an element. Room must have been reserved for it.
-    void Insert(u64 hash, u32 position) noexcept {
+    void Insert(uint64_t hash, uint32_t position) noexcept {
         const size_t mask = slots.size() - 1;
         size_t slot = hash & mask;
         while (slots[slot] != 0) {
@@ -67,7 +67,7 @@ public:
         }
         slots.assign(capacity, 0);
         for (size_t position = 0; position < count; ++position) {
-            Insert(hash_of(position), static_cast<u32>(position));
+            Insert(hash_of(position), static_cast<uint32_t>(position));
         }
     }
 
@@ -75,7 +75,7 @@ private:
     static constexpr size_t MIN_SLOTS = 16;
 
     /// Position + 1 of an element, 0 when the slot is empty. Its size is a power of two.
-    std::vector<u32> slots;
+    std::vector<uint32_t> slots;
 };
 
 } // namespace VideoCommon

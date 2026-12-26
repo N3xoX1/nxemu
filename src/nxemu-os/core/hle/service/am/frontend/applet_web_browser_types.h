@@ -8,7 +8,7 @@
 #include <vector>
 
 #include "yuzu_common/common_funcs.h"
-#include "yuzu_common/common_types.h"
+#include <cstdint>
 #include "common/swap.h"
 
 namespace Service::AM::Frontend {
@@ -22,7 +22,7 @@ enum class WebAppletVersion : u32_le {
     Version524288 = 0x80000, // 8.0.0+
 };
 
-enum class ShimKind : u32 {
+enum class ShimKind : uint32_t {
     Shop = 1,
     Login = 2,
     Offline = 3,
@@ -32,7 +32,7 @@ enum class ShimKind : u32 {
     Lobby = 7,
 };
 
-enum class WebExitReason : u32 {
+enum class WebExitReason : uint32_t {
     EndButtonPressed = 0,
     BackButtonPressed = 1,
     ExitRequested = 2,
@@ -41,7 +41,7 @@ enum class WebExitReason : u32 {
     ErrorDialog = 7,
 };
 
-enum class WebArgInputTLVType : u16 {
+enum class WebArgInputTLVType : uint16_t {
     InitialURL = 0x1,
     CallbackURL = 0x3,
     CallbackableURL = 0x4,
@@ -100,7 +100,7 @@ enum class WebArgInputTLVType : u16 {
     MediaPlayerOfflineEnabled = 0x43,
 };
 
-enum class WebArgOutputTLVType : u16 {
+enum class WebArgOutputTLVType : uint16_t {
     ShareExitReason = 0x1,
     LastURL = 0x2,
     LastURLSize = 0x3,
@@ -112,39 +112,39 @@ enum class WebArgOutputTLVType : u16 {
     MediaPlayerAutoClosedByCompletion = 0x9,
 };
 
-enum class DocumentKind : u32 {
+enum class DocumentKind : uint32_t {
     OfflineHtmlPage = 1,
     ApplicationLegalInformation = 2,
     SystemDataPage = 3,
 };
 
-enum class ShareStartPage : u32 {
+enum class ShareStartPage : uint32_t {
     Default,
     Settings,
 };
 
-enum class BootDisplayKind : u32 {
+enum class BootDisplayKind : uint32_t {
     Default,
     White,
     Black,
 };
 
-enum class BackgroundKind : u32 {
+enum class BackgroundKind : uint32_t {
     Default,
 };
 
-enum class LeftStickMode : u32 {
+enum class LeftStickMode : uint32_t {
     Pointer,
     Cursor,
 };
 
-enum class WebSessionBootMode : u32 {
+enum class WebSessionBootMode : uint32_t {
     AllForeground,
     AllForegroundInitiallyHidden,
 };
 
 struct WebArgHeader {
-    u16 total_tlv_entries{};
+    uint16_t total_tlv_entries{};
     INSERT_PADDING_BYTES(2);
     ShimKind shim_kind{};
 };
@@ -152,14 +152,14 @@ static_assert(sizeof(WebArgHeader) == 0x8, "WebArgHeader has incorrect size.");
 
 struct WebArgInputTLV {
     WebArgInputTLVType input_tlv_type{};
-    u16 arg_data_size{};
+    uint16_t arg_data_size{};
     INSERT_PADDING_WORDS(1);
 };
 static_assert(sizeof(WebArgInputTLV) == 0x8, "WebArgInputTLV has incorrect size.");
 
 struct WebArgOutputTLV {
     WebArgOutputTLVType output_tlv_type{};
-    u16 arg_data_size{};
+    uint16_t arg_data_size{};
     INSERT_PADDING_WORDS(1);
 };
 static_assert(sizeof(WebArgOutputTLV) == 0x8, "WebArgOutputTLV has incorrect size.");
@@ -168,10 +168,10 @@ struct WebCommonReturnValue {
     WebExitReason exit_reason{};
     INSERT_PADDING_WORDS(1);
     std::array<char, 0x1000> last_url{};
-    u64 last_url_size{};
+    uint64_t last_url_size{};
 };
 static_assert(sizeof(WebCommonReturnValue) == 0x1010, "WebCommonReturnValue has incorrect size.");
 
-using WebArgInputTLVMap = std::unordered_map<WebArgInputTLVType, std::vector<u8>>;
+using WebArgInputTLVMap = std::unordered_map<WebArgInputTLVType, std::vector<uint8_t>>;
 
 } // namespace Service::AM::Frontend

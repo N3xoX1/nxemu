@@ -15,7 +15,7 @@
 #include <boost/container/small_vector.hpp>
 
 #include "video_settings.h"
-#include "yuzu_common/common_types.h"
+#include <cstdint>
 #include "yuzu_common/logging/log.h"
 #include "common/scope_exit.h"
 #include "yuzu_shader_recompiler/backend/spirv/emit_spirv.h"
@@ -62,41 +62,41 @@ VideoCommon::Dirty::GroupFlags MakeGroupFlags() {
 
 const VideoCommon::Dirty::GroupFlags GROUP_FLAGS = MakeGroupFlags();
 
-constexpr u32 PACK_CULL_SHIFT = 0;       // 2 bits
-constexpr u32 PACK_WINDING_SHIFT = 2;    // 1 bit
-constexpr u32 PACK_DEPTH_CLIP_SHIFT = 3; // 1 bit
-constexpr u32 PACK_FILL_SHIFT = 4;       // 1 bit
-constexpr u32 PACK_PRIMITIVE_SHIFT = 5;  // 3 bits
-constexpr u32 PACK_IS_INDEXED_BIT = 1u << 8;
-constexpr u32 PACK_INDEX_U32_BIT = 1u << 9;
-constexpr u32 PACK_VERTEX_GPU_TEX_BIT = 1u << 10;
-constexpr u32 PACK_NEED_FPUSH_BIT = 1u << 11;
-constexpr u32 PACK_NEED_VPUSH_BIT = 1u << 12;
-constexpr u32 PACK_VERTEX_STORAGE_FRAME_BIT = 1u << 13;
+constexpr uint32_t PACK_CULL_SHIFT = 0;       // 2 bits
+constexpr uint32_t PACK_WINDING_SHIFT = 2;    // 1 bit
+constexpr uint32_t PACK_DEPTH_CLIP_SHIFT = 3; // 1 bit
+constexpr uint32_t PACK_FILL_SHIFT = 4;       // 1 bit
+constexpr uint32_t PACK_PRIMITIVE_SHIFT = 5;  // 3 bits
+constexpr uint32_t PACK_IS_INDEXED_BIT = 1u << 8;
+constexpr uint32_t PACK_INDEX_U32_BIT = 1u << 9;
+constexpr uint32_t PACK_VERTEX_GPU_TEX_BIT = 1u << 10;
+constexpr uint32_t PACK_NEED_FPUSH_BIT = 1u << 11;
+constexpr uint32_t PACK_NEED_VPUSH_BIT = 1u << 12;
+constexpr uint32_t PACK_VERTEX_STORAGE_FRAME_BIT = 1u << 13;
 
 static_assert(std::is_same_v<decltype(CommandContext::PushConstantState::pointer_windows),
                              Shader::Backend::SPIRV::PointerWindowWords>);
 
 /// Bytes of the graphics push constants a draw sends: the pointer windows only when its shaders
 /// search them
-u32 PushConstantsSize(const CommandContext::PushConstantState& state) {
+uint32_t PushConstantsSize(const CommandContext::PushConstantState& state) {
     return state.has_pointer_windows
-               ? static_cast<u32>(sizeof(Shader::Backend::SPIRV::GraphicsPushConstantsWithWindows))
-               : static_cast<u32>(sizeof(Shader::Backend::SPIRV::GraphicsPushConstants));
+               ? static_cast<uint32_t>(sizeof(Shader::Backend::SPIRV::GraphicsPushConstantsWithWindows))
+               : static_cast<uint32_t>(sizeof(Shader::Backend::SPIRV::GraphicsPushConstants));
 }
 
 [[nodiscard]] RenderEncoder ApplyDrawRenderState(
     CommandContext& context, GraphicsPipeline* pipeline, MTL::DepthStencilState* depth_stencil,
-    u32 packed_flags, u32 visibility_slot, u64 vertex_arg_addr, u64 fragment_arg_addr,
-    u64 vertex_table_arg_addr, u64 fragment_table_arg_addr, u32 stream_mask,
-    std::span<const u64> stream_addrs, MTL::Texture* d24_equal_depth_tex = nullptr) {
-    constexpr u32 NO_VIS_SLOT = ~0u;
+    uint32_t packed_flags, uint32_t visibility_slot, uint64_t vertex_arg_addr, uint64_t fragment_arg_addr,
+    uint64_t vertex_table_arg_addr, uint64_t fragment_table_arg_addr, uint32_t stream_mask,
+    std::span<const uint64_t> stream_addrs, MTL::Texture* d24_equal_depth_tex = nullptr) {
+    constexpr uint32_t NO_VIS_SLOT = ~0u;
     RenderEncoder encoder = context.CurrentRender();
     if (encoder == nullptr) {
         // Anything needing a blit or compute encoder between the pass
         // request and this draw closes it, and the draw vanishes silently.
-        static std::atomic<u32> skipped{0};
-        const u32 count = ++skipped;
+        static std::atomic<uint32_t> skipped{0};
+        const uint32_t count = ++skipped;
         if (std::has_single_bit(count)) {
             LOG_WARNING(Render_Metal, "Skipped {} draw(s): render encoder closed underneath",
                         count);
@@ -107,8 +107,8 @@ u32 PushConstantsSize(const CommandContext::PushConstantState& state) {
     pipeline->WaitBuilt();
     MTL::RenderPipelineState* const pipeline_state = pipeline->Handle();
     if (pipeline_state == nullptr) {
-        static std::atomic<u32> skipped{0};
-        const u32 count = ++skipped;
+        static std::atomic<uint32_t> skipped{0};
+        const uint32_t count = ++skipped;
         if (std::has_single_bit(count)) {
             LOG_WARNING(Render_Metal, "Skipped {} draw(s): pipeline failed to build", count);
         }
@@ -147,8 +147,8 @@ u32 PushConstantsSize(const CommandContext::PushConstantState& state) {
         const bool can_count =
             visibility_slot != NO_VIS_SLOT && context.CurrentPassVisibilityBuffer() != nullptr;
         if (visibility_slot != NO_VIS_SLOT && !can_count) {
-            static std::atomic<u32> mismatched{0};
-            const u32 count = mismatched.fetch_add(1, std::memory_order_relaxed) + 1;
+            static std::atomic<uint32_t> mismatched{0};
+            const uint32_t count = mismatched.fetch_add(1, std::memory_order_relaxed) + 1;
             if (std::has_single_bit(count)) {
                 LOG_WARNING(Render_Metal,
                             "Dropped {} occlusion quer(y/ies): the open pass has no "
@@ -161,7 +161,7 @@ u32 PushConstantsSize(const CommandContext::PushConstantState& state) {
             encoder->setVisibilityResultMode(MTL::VisibilityResultModeDisabled, 0);
         } else {
             encoder->setVisibilityResultMode(MTL::VisibilityResultModeCounting,
-                                             visibility_slot * sizeof(u64));
+                                             visibility_slot * sizeof(uint64_t));
         }
     }
     if (cache.pipeline != pipeline_state) {
@@ -178,22 +178,22 @@ u32 PushConstantsSize(const CommandContext::PushConstantState& state) {
         encoder->setViewports(state.viewports.data(), state.count);
         encoder->setScissorRects(state.scissors.data(), state.count);
     }
-    const u32 cull_mode = (packed_flags >> PACK_CULL_SHIFT) & 3u;
+    const uint32_t cull_mode = (packed_flags >> PACK_CULL_SHIFT) & 3u;
     if (cache.cull_mode != cull_mode) {
         cache.cull_mode = cull_mode;
         encoder->setCullMode(static_cast<MTL::CullMode>(cull_mode));
     }
-    const u32 winding = (packed_flags >> PACK_WINDING_SHIFT) & 1u;
+    const uint32_t winding = (packed_flags >> PACK_WINDING_SHIFT) & 1u;
     if (cache.winding != winding) {
         cache.winding = winding;
         encoder->setFrontFacingWinding(static_cast<MTL::Winding>(winding));
     }
-    const u32 depth_clip = (packed_flags >> PACK_DEPTH_CLIP_SHIFT) & 1u;
+    const uint32_t depth_clip = (packed_flags >> PACK_DEPTH_CLIP_SHIFT) & 1u;
     if (cache.depth_clip != depth_clip) {
         cache.depth_clip = depth_clip;
         encoder->setDepthClipMode(static_cast<MTL::DepthClipMode>(depth_clip));
     }
-    const u32 fill_mode = (packed_flags >> PACK_FILL_SHIFT) & 1u;
+    const uint32_t fill_mode = (packed_flags >> PACK_FILL_SHIFT) & 1u;
     if (cache.fill_mode != fill_mode) {
         cache.fill_mode = fill_mode;
         encoder->setTriangleFillMode(static_cast<MTL::TriangleFillMode>(fill_mode));
@@ -254,7 +254,7 @@ u32 PushConstantsSize(const CommandContext::PushConstantState& state) {
             cache.fragment_push_generation = push_state.generation;
             const Shader::Backend::SPIRV::GraphicsPushConstantsWithWindows push{
                 .base = Shader::Backend::SPIRV::MakeGraphicsPushConstants(
-                    push_state.rescaling_masks, std::bit_cast<f32>(push_state.down_factor_bits),
+                    push_state.rescaling_masks, std::bit_cast<float>(push_state.down_factor_bits),
                     push_state.fragment_attachment_reads, push_state.render_area),
                 .pointer_windows = push_state.pointer_windows,
             };
@@ -266,7 +266,7 @@ u32 PushConstantsSize(const CommandContext::PushConstantState& state) {
             cache.vertex_push_generation = push_state.generation;
             const Shader::Backend::SPIRV::GraphicsPushConstantsWithWindows push{
                 .base = Shader::Backend::SPIRV::MakeGraphicsPushConstants(
-                    push_state.rescaling_masks, std::bit_cast<f32>(push_state.down_factor_bits),
+                    push_state.rescaling_masks, std::bit_cast<float>(push_state.down_factor_bits),
                     Shader::Backend::SPIRV::NO_ATTACHMENT_READS, push_state.render_area),
                 .pointer_windows = push_state.pointer_windows,
             };
@@ -280,12 +280,12 @@ u32 PushConstantsSize(const CommandContext::PushConstantState& state) {
     }
 
     size_t addr_idx = 0;
-    for (u32 bits = stream_mask; bits != 0; bits &= bits - 1) {
+    for (uint32_t bits = stream_mask; bits != 0; bits &= bits - 1) {
         // Do NOT zero the guest's streams for geometry emulated draws. It looks
         // right, the emulated stage should only read the emitted vertices, but it
         // brought the screen-wide smeared geometry straight back: it does read them.
-        const u32 slot = BindingMap::VERTEX_BUFFER_BASE + static_cast<u32>(std::countr_zero(bits));
-        const u64 addr = stream_addrs[addr_idx++];
+        const uint32_t slot = BindingMap::VERTEX_BUFFER_BASE + static_cast<uint32_t>(std::countr_zero(bits));
+        const uint64_t addr = stream_addrs[addr_idx++];
         // Metal 4 has no offset-only rebind, the binding IS a GPU address.
         if (cache.vertex_addr[slot] != addr) {
             cache.vertex_addr[slot] = addr;
@@ -296,12 +296,12 @@ u32 PushConstantsSize(const CommandContext::PushConstantState& state) {
 }
 
 /// Indices the draw reads
-u32 IndexCount(const IndexBufferBinding& binding, const DrawParams& params) {
+uint32_t IndexCount(const IndexBufferBinding& binding, const DrawParams& params) {
     return binding.converted ? binding.num_indices : params.num_vertices;
 }
 
 /// Where the first one is in the index buffer
-u32 IndexOffset(const IndexBufferBinding& binding, const DrawParams& params) {
+uint32_t IndexOffset(const IndexBufferBinding& binding, const DrawParams& params) {
     if (binding.converted || binding.first_index_baked) {
         return binding.offset;
     }
@@ -317,7 +317,7 @@ void RasterizerMetal::TakeBlockChanges() {
     }
 }
 
-void RasterizerMetal::Draw(bool is_indexed, u32 instance_count) {
+void RasterizerMetal::Draw(bool is_indexed, uint32_t instance_count) {
     if (!maxwell3d) {
         return;
     }
@@ -360,8 +360,8 @@ bool RasterizerMetal::DrawIndirect() {
     IndirectDraw indirect{
         .buffer = nullptr,
         .offset = 0,
-        .stride = static_cast<u32>(params.stride),
-        .count = static_cast<u32>(params.max_draw_counts),
+        .stride = static_cast<uint32_t>(params.stride),
+        .count = static_cast<uint32_t>(params.max_draw_counts),
         .instance_mask = params.instance_mask,
     };
     // The real count lives in a second buffer the GPU writes this frame, so it
@@ -379,7 +379,7 @@ bool RasterizerMetal::DrawIndirect() {
     return true;
 }
 
-void RasterizerMetal::DrawImpl(bool is_indexed, u32 instance_count, const IndirectDraw* indirect) {
+void RasterizerMetal::DrawImpl(bool is_indexed, uint32_t instance_count, const IndirectDraw* indirect) {
     if (!PrepareDrawTargets()) {
         return;
     }
@@ -390,7 +390,7 @@ void RasterizerMetal::DrawImpl(bool is_indexed, u32 instance_count, const Indire
     if (!SelectDrawPipeline(draw) || !TestDrawPredicate(draw)) {
         return;
     }
-    const u64 bind_tick = BeginDrawBindings(draw);
+    const uint64_t bind_tick = BeginDrawBindings(draw);
     VideoCommon::Coherence::ScopedDependencyCommand dep_cmd;
     if (m_coherence_manager.DependenciesEnabled()) [[unlikely]] {
         dep_cmd.BeginTentative(&m_coherence_manager.Dependencies(),
@@ -406,7 +406,9 @@ void RasterizerMetal::DrawImpl(bool is_indexed, u32 instance_count, const Indire
     SCOPE_EXIT {
         m_scheduler.DeferBoundaryFlush(false);
     };
-    BindDrawResources(draw);
+    if (!BindDrawResources(draw)) {
+        return;
+    }
     if (!ResolveDrawIndices(draw)) {
         return;
     }
@@ -420,8 +422,8 @@ void RasterizerMetal::DrawImpl(bool is_indexed, u32 instance_count, const Indire
     // would sample another object's resources.
     if (std::ranges::any_of(draw.stages,
                             [](const StageResources& stage) { return stage.resources_failed; })) {
-        static std::atomic<u32> skipped{0};
-        const u32 count = ++skipped;
+        static std::atomic<uint32_t> skipped{0};
+        const uint32_t count = ++skipped;
         if (std::has_single_bit(count)) {
             LOG_WARNING(Render_Metal, "Skipped {} draw(s): argument buffer allocation failed",
                         count);
@@ -482,8 +484,8 @@ bool RasterizerMetal::PrepareDrawTargets() {
         // The pass lost a declared attachment (see RenderPassState::incomplete)
         // so the pipeline's attachment formats no longer match it. The mismatch
         // was observed writing into the previously open pass's tile memory.
-        static std::atomic<u64> skipped{0};
-        const u64 count = skipped.fetch_add(1, std::memory_order_relaxed) + 1;
+        static std::atomic<uint64_t> skipped{0};
+        const uint64_t count = skipped.fetch_add(1, std::memory_order_relaxed) + 1;
         if (count == 1 || count % 10000 == 0) {
             LOG_WARNING(Render_Metal, "Skipped {} draw(s): incomplete render pass", count);
         }
@@ -527,8 +529,8 @@ bool RasterizerMetal::SelectDrawPipeline(DrawContext& draw) {
         return false;
     }
     if (pipeline == nullptr) {
-        static std::atomic<u64> skipped{0};
-        const u64 count = skipped.fetch_add(1, std::memory_order_relaxed) + 1;
+        static std::atomic<uint64_t> skipped{0};
+        const uint64_t count = skipped.fetch_add(1, std::memory_order_relaxed) + 1;
         if (count == 1 || count % 10000 == 0) {
             LOG_WARNING(Render_Metal, "Skipped {} draw(s): no usable pipeline", count);
         }
@@ -564,7 +566,7 @@ bool RasterizerMetal::SelectDrawPipeline(DrawContext& draw) {
                             !indirect->include_count && !indirect->is_byte_count &&
                             indirect->count == 1;
     if (draw.vtg != nullptr && indirect != nullptr && !draw.vtg_gpu_indirect) {
-        static std::atomic<u32> warned{0};
+        static std::atomic<uint32_t> warned{0};
         if (warned++ < 8) {
             LOG_WARNING(Render_Metal,
                         "Unsupported indirect draw variant with emulated geometry stage");
@@ -602,7 +604,7 @@ bool RasterizerMetal::TestDrawPredicate(DrawContext& draw) {
     return true;
 }
 
-u64 RasterizerMetal::BeginDrawBindings(const DrawContext& draw) {
+uint64_t RasterizerMetal::BeginDrawBindings(const DrawContext& draw) {
     const IndirectDraw* const indirect = draw.guest_indirect;
     if (indirect != nullptr && indirect->include_count && m_scheduler.HasWrittenBuffers() &&
         (!m_has_render_pass || !m_scheduler.IsCurrentRenderPass(m_render_pass))) {
@@ -621,12 +623,12 @@ u64 RasterizerMetal::BeginDrawBindings(const DrawContext& draw) {
     }
     // The shared buffer cache marks vertex buffer usage only for dirty streams. Vulkan
     // dirties them for every new command buffer, so a new submission does the same here.
-    const u64 bind_tick = m_scheduler.CurrentTick();
+    const uint64_t bind_tick = m_scheduler.CurrentTick();
     if (bind_tick != m_vertex_usage_tick) {
         m_vertex_usage_tick = bind_tick;
         Tegra::Engines::Maxwell3D::DirtyState::Flags& flags = maxwell3d->dirty.flags;
         flags[VideoCommon::Dirty::VertexBuffers] = true;
-        for (u32 index = VideoCommon::Dirty::VertexBuffer0;
+        for (uint32_t index = VideoCommon::Dirty::VertexBuffer0;
              index <= VideoCommon::Dirty::VertexBuffer31; ++index) {
             flags[index] = true;
         }
@@ -634,7 +636,7 @@ u64 RasterizerMetal::BeginDrawBindings(const DrawContext& draw) {
     return bind_tick;
 }
 
-void RasterizerMetal::BindDrawResources(DrawContext& draw) {
+bool RasterizerMetal::BindDrawResources(DrawContext& draw) {
     const IR::DrawArgs& args = ir_draw->command.args;
     draw.params = MakeDrawParams(args, draw.instance_count);
     if (draw.vtg != nullptr) {
@@ -645,16 +647,31 @@ void RasterizerMetal::BindDrawResources(DrawContext& draw) {
             draw.vtg_gpu_indirect ? draw.guest_indirect->instance_mask : 0xFFFFFFFFu;
         bindings.vertex_count = args.count;
         bindings.instance_count = draw.instance_count;
-        bindings.base_vertex = draw.is_indexed ? static_cast<u32>(args.base_vertex) : args.first;
+        bindings.base_vertex = draw.is_indexed ? static_cast<uint32_t>(args.base_vertex) : args.first;
         bindings.first_index = draw.is_indexed ? args.first : 0;
         bindings.base_instance = args.base_instance;
         bindings.index_bytes = draw.is_indexed ? IR::IndexBytes(args.index_format) : 0;
     }
 
-    const u64 alias_syncs = m_texture_cache.AliasSyncCount();
+    const uint64_t alias_syncs = m_texture_cache.AliasSyncCount();
+    GraphicsPipeline* active_pipeline = draw.pipeline;
     ConfigureGraphicsResources(*draw.pipeline, draw.is_indexed, draw.stages,
                                /*descriptors_synced=*/true,
-                               draw.vtg != nullptr ? &draw.vtg_bindings : nullptr);
+                               draw.vtg != nullptr ? &draw.vtg_bindings : nullptr,
+                               &active_pipeline);
+    if (active_pipeline == nullptr) {
+        return false;
+    }
+    if (active_pipeline != draw.pipeline) [[unlikely]] {
+        draw.pipeline = active_pipeline;
+        draw.geometry = draw.pipeline->GeometryParams();
+        draw.vtg = draw.pipeline->VtgParams();
+        draw.xfb_capture = nullptr;
+        if (draw.geometry != nullptr && draw.geometry->xfb_only) {
+            draw.xfb_capture = draw.geometry;
+            draw.geometry = nullptr;
+        }
+    }
     // Vulkan fills the sampled views first and prepares the render targets after, so a
     // target is always newer than the aliases this draw reads. Here the targets were
     // prepared first, and syncing a sampled alias (a padded twin) stamped it newer than
@@ -671,6 +688,7 @@ void RasterizerMetal::BindDrawResources(DrawContext& draw) {
 
     // What gl_BaseVertex and gl_BaseInstance read in capture and geometry kernels.
     m_capture_draw_base = {draw.params.base_vertex, draw.params.base_instance};
+    return true;
 }
 
 bool RasterizerMetal::ResolveDrawIndices(DrawContext& draw) {
@@ -686,16 +704,16 @@ bool RasterizerMetal::ResolveDrawIndices(DrawContext& draw) {
             // A zero-vertex fallback from DrawArraysIndirect (e.g. culled GPU emitters)
             // would otherwise leave has_largest_draw == false forever, causing a
             // synchronous ReadBlock() -> Scheduler::Wait() stall on every frame.
-            draw.vtg->largest_draw = (std::max<u64>)(draw.vtg->largest_draw, 256u);
+            draw.vtg->largest_draw = (std::max<uint64_t>)(draw.vtg->largest_draw, 256u);
             draw.vtg->has_largest_draw = true;
         }
         if (draw.geometry != nullptr || draw.xfb_capture != nullptr) {
-            static std::atomic<u32> logged{0};
+            static std::atomic<uint32_t> logged{0};
             if (logged.fetch_add(1, std::memory_order_relaxed) < 16) {
                 LOG_WARNING(Render_Metal,
                             "geometry/xfb draw dropped: zero CPU vertex count (indexed={} "
                             "topology={} index_count={})",
-                            draw.is_indexed, static_cast<u32>(draw_args.topology), draw_args.count);
+                            draw.is_indexed, static_cast<uint32_t>(draw_args.topology), draw_args.count);
             }
         }
         DROP_DRAW("zero CPU vertex count");
@@ -725,13 +743,13 @@ bool RasterizerMetal::ResolveDrawIndices(DrawContext& draw) {
         }
         if (draw.params.is_indexed && !converted.valid) {
             if (draw.geometry != nullptr || draw.xfb_capture != nullptr) {
-                static std::atomic<u32> logged{0};
+                static std::atomic<uint32_t> logged{0};
                 if (logged.fetch_add(1, std::memory_order_relaxed) < 16) {
                     LOG_WARNING(Render_Metal,
                                 "geometry/xfb draw dropped: invalid index binding (converted={} "
                                 "topology={} count={} format={})",
-                                converted.converted, static_cast<u32>(draw_args.topology),
-                                draw.params.num_vertices, static_cast<u32>(draw_args.index_format));
+                                converted.converted, static_cast<uint32_t>(draw_args.topology),
+                                draw.params.num_vertices, static_cast<uint32_t>(draw_args.index_format));
                 }
             }
             return false;
@@ -753,23 +771,23 @@ void RasterizerMetal::ResolveVertexStreams(DrawContext& draw) {
     draw.vertex_bindings = all.first(std::min<size_t>(
         all.size(), static_cast<size_t>(std::bit_width(draw.enabled_vertex_slots))));
     // Pack enabled vertex streams as a bitmask + flat GPU address array (half the
-    // size of {u64, u8} structs due to padding) so more draws fit per CommandChunk.
-    const u64 null_buffer_addr = m_buffer_cache_runtime.GetNullBufferAddress();
+    // size of {uint64_t, uint8_t} structs due to padding) so more draws fit per CommandChunk.
+    const uint64_t null_buffer_addr = m_buffer_cache_runtime.GetNullBufferAddress();
     // Metal has 31 buffer slots and the buffer cache offers 33 bindings, so anything
     // past the limit is dropped. The pipeline's vertex descriptor is clamped the same way.
     constexpr size_t MAX_VERTEX_SLOTS =
         BindingMap::MAX_BUFFER_SLOTS - BindingMap::VERTEX_BUFFER_BASE;
     const bool has_constant = draw.pipeline->State().uses_constant_attributes;
-    const u32 constant_binding = draw.pipeline->State().constant_binding;
-    for (u32 bits = draw.enabled_vertex_slots; bits != 0; bits &= bits - 1) {
-        const u32 index = static_cast<u32>(std::countr_zero(bits));
+    const uint32_t constant_binding = draw.pipeline->State().constant_binding;
+    for (uint32_t bits = draw.enabled_vertex_slots; bits != 0; bits &= bits - 1) {
+        const uint32_t index = static_cast<uint32_t>(std::countr_zero(bits));
         if (index >= std::min(draw.vertex_bindings.size(), MAX_VERTEX_SLOTS)) {
             break;
         }
         // A constant attribute slot always reads the zero buffer.
         const bool is_constant_slot = has_constant && index == constant_binding;
         const BufferBinding& binding = draw.vertex_bindings[index];
-        const u64 addr = (!is_constant_slot && binding.buffer != nullptr)
+        const uint64_t addr = (!is_constant_slot && binding.buffer != nullptr)
                              ? (binding.gpu_address + binding.offset)
                              : null_buffer_addr;
         if (addr != 0) {
@@ -894,7 +912,7 @@ bool RasterizerMetal::ResolveIndirectDraw(DrawContext& draw) {
         indirect_draw = IndirectDraw{
             .buffer = draw.vtg_dispatch.indirect_draw_buffer,
             .offset = draw.vtg_dispatch.indirect_draw_offset,
-            .stride = 5 * sizeof(u32),
+            .stride = 5 * sizeof(uint32_t),
             .include_count = false,
             .is_byte_count = false,
             .count = 1,
@@ -943,7 +961,7 @@ bool RasterizerMetal::ResolveIndirectDraw(DrawContext& draw) {
                 } else if (gpu_memory != nullptr) {
                     const Tegra::Engines::DrawManager::IndirectParams& params =
                         maxwell3d->draw_manager->GetIndirectParams();
-                    const u32 count = gpu_memory->Read<u32>(params.count_start_address);
+                    const uint32_t count = gpu_memory->Read<uint32_t>(params.count_start_address);
                     indirect_draw.count = (std::min)(count, indirect_draw.count);
                 }
             }
@@ -988,9 +1006,9 @@ bool RasterizerMetal::ResolveDrawPredicate(DrawContext& draw) {
 
 PatchedIndirect RasterizerMetal::MakePredicatedDraw(const DrawParams& params) {
     const GpuPredicate& predicate = m_gpu_predicate;
-    u32 flags = params.is_indexed ? 16u : 0u;
+    uint32_t flags = params.is_indexed ? 16u : 0u;
     MTL::Buffer* source = m_visibility_buffer.get();
-    u32 source_offset = 0;
+    uint32_t source_offset = 0;
     if (predicate.from_buffer) {
         flags |= 32u;
         if (!ResolveBufferPredicate(source, source_offset)) {
@@ -1004,7 +1022,7 @@ PatchedIndirect RasterizerMetal::MakePredicatedDraw(const DrawParams& params) {
             flags |= 4u | (predicate.b_is_64bit ? 8u : 0u);
         }
     }
-    const auto metal_conditional_mode = [](VideoCommon::IR::Predicate::Mode mode) noexcept -> u32 {
+    const auto metal_conditional_mode = [](VideoCommon::IR::Predicate::Mode mode) noexcept -> uint32_t {
         switch (mode) {
         case VideoCommon::IR::Predicate::Mode::Conditional:
             return 2u;
@@ -1022,10 +1040,10 @@ PatchedIndirect RasterizerMetal::MakePredicatedDraw(const DrawParams& params) {
         .b_cpu_value = predicate.b_cpu_value,
         .mode = metal_conditional_mode(predicate.mode),
         .flags = flags,
-        .a_first_slot = static_cast<u32>(predicate.a_first_slot % VISIBILITY_SLOTS),
-        .a_slot_count = static_cast<u32>(predicate.a_end_slot - predicate.a_first_slot),
-        .b_first_slot = static_cast<u32>(predicate.b_first_slot % VISIBILITY_SLOTS),
-        .b_slot_count = static_cast<u32>(predicate.b_end_slot - predicate.b_first_slot),
+        .a_first_slot = static_cast<uint32_t>(predicate.a_first_slot % VISIBILITY_SLOTS),
+        .a_slot_count = static_cast<uint32_t>(predicate.a_end_slot - predicate.a_first_slot),
+        .b_first_slot = static_cast<uint32_t>(predicate.b_first_slot % VISIBILITY_SLOTS),
+        .b_slot_count = static_cast<uint32_t>(predicate.b_end_slot - predicate.b_first_slot),
         .vis_mask = VISIBILITY_SLOTS - 1u,
         .draw_count = params.num_vertices,
         .num_instances = params.num_instances,
@@ -1038,10 +1056,10 @@ PatchedIndirect RasterizerMetal::MakePredicatedDraw(const DrawParams& params) {
         return result;
     }
     // The slots the GPU reads stay in use until then
-    const u64 tick = m_scheduler.CurrentTick();
-    const auto hold = [&](u64 first, u64 end) {
-        for (u64 slot = first; slot < end; ++slot) {
-            u64& slot_tick = m_visibility_slot_tick[static_cast<u32>(slot % VISIBILITY_SLOTS)];
+    const uint64_t tick = m_scheduler.CurrentTick();
+    const auto hold = [&](uint64_t first, uint64_t end) {
+        for (uint64_t slot = first; slot < end; ++slot) {
+            uint64_t& slot_tick = m_visibility_slot_tick[static_cast<uint32_t>(slot % VISIBILITY_SLOTS)];
             slot_tick = std::max(slot_tick, tick);
         }
     };
@@ -1063,15 +1081,15 @@ bool RasterizerMetal::UpdateDrawViewports(DrawContext& draw) {
                 Render_Metal,
                 "orientation: whole_area={} lower_left={} front_face={} height={} swizzle_y={}",
                 viewports.whole_render_area, ir_draw->raster->lower_left_origin != 0,
-                static_cast<u32>(ir_draw->raster->front_face), viewports.viewports[0].height,
-                static_cast<u32>(viewports.viewports[0].swizzle[1]));
+                static_cast<uint32_t>(ir_draw->raster->front_face), viewports.viewports[0].height,
+                static_cast<uint32_t>(viewports.viewports[0].swizzle[1]));
         }
     }
     // D24 depth buffers are promoted to D32F on Apple Silicon: without the offset, decals and
     // shadows that would compare equal in 24-bit Z-fight (matches Vulkan PR #426).
     const ViewportTarget target{
-        .width = static_cast<s64>(m_render_pass.render_area_width),
-        .height = static_cast<s64>(m_render_pass.render_area_height),
+        .width = static_cast<int64_t>(m_render_pass.render_area_width),
+        .height = static_cast<int64_t>(m_render_pass.render_area_height),
         .scale = m_texture_cache.IsRescaling() ? videoSettings.resolution_info.up_factor : 1.0f,
         .depth_offset = m_device.SupportsDepth24Stencil8()
                             ? 0.0f
@@ -1094,8 +1112,8 @@ bool RasterizerMetal::UpdateDrawViewports(DrawContext& draw) {
         break;
     }
     // A degenerate rect is an encoder error, not an empty draw.
-    static std::atomic<u32> skipped{0};
-    const u32 count = ++skipped;
+    static std::atomic<uint32_t> skipped{0};
+    const uint32_t count = ++skipped;
     if (std::has_single_bit(count)) {
         LOG_WARNING(Render_Metal, "Skipped {} draw(s): every scissor is empty", count);
     }
@@ -1168,7 +1186,7 @@ void RasterizerMetal::UpdatePushConstants(DrawContext& draw) {
     DrawPushConstants push{
         .attachment_reads =
             draw.fragment_push ? fragment.attachment_reads : m_recorded_push.attachment_reads,
-        .down_factor_bits = std::bit_cast<u32>(
+        .down_factor_bits = std::bit_cast<uint32_t>(
             m_texture_cache.IsRescaling() ? videoSettings.resolution_info.down_factor : 1.0f),
         .render_area = {},
         // Non-VTG Vertex and Fragment share one rescaling mask array; under VTG,
@@ -1178,11 +1196,11 @@ void RasterizerMetal::UpdatePushConstants(DrawContext& draw) {
         .has_pointer_windows = vertex_uses_pointer_windows || fragment_uses_pointer_windows,
     };
     if (vertex_uses_render_area || fragment_uses_render_area) {
-        const u32 height = ir_draw->targets->render_height;
-        push.render_area[0] = static_cast<f32>(ir_draw->targets->render_width);
-        push.render_area[1] = static_cast<f32>(height);
+        const uint32_t height = ir_draw->targets->render_height;
+        push.render_area[0] = static_cast<float>(ir_draw->targets->render_width);
+        push.render_area[1] = static_cast<float>(height);
         if (ir_draw->raster->lower_left_origin != 0) {
-            push.render_area[2] = static_cast<f32>(
+            push.render_area[2] = static_cast<float>(
                 m_texture_cache.IsRescaling() ? videoSettings.resolution_info.ScaleUp(height)
                                               : height);
             push.render_area[3] = 1.0f;
@@ -1206,29 +1224,29 @@ void RasterizerMetal::RecordDraw(DrawContext& draw) {
     MTL::Texture* const d24_equal_depth_tex = draw.d24_equal_depth_tex;
     const IndexBufferBinding& index_binding = draw.index_binding;
     const IndirectDraw& indirect_draw = draw.indirect;
-    const u32 vertex_stream_mask = draw.vertex_stream_mask;
-    const u32 visibility_slot = draw.visibility_slot;
+    const uint32_t vertex_stream_mask = draw.vertex_stream_mask;
+    const uint32_t visibility_slot = draw.visibility_slot;
     // Only pre-resolved GPU addresses, so the worker thread executes zero
     // Objective-C gpuAddress() calls on the hot draw path.
     const StageResources& vertex = draw.stages[static_cast<size_t>(PipelineStage::Vertex)];
     const StageResources& fragment = draw.stages[static_cast<size_t>(PipelineStage::Fragment)];
-    const u64 vertex_arg_addr = draw.vtg != nullptr
+    const uint64_t vertex_arg_addr = draw.vtg != nullptr
                                     ? draw.vtg_dispatch.vertex_arg_buffer.gpu_address
                                     : vertex.argument_buffer.gpu_address;
-    const u64 fragment_arg_addr = fragment.argument_buffer.gpu_address;
-    const u64 vertex_table_arg_addr =
+    const uint64_t fragment_arg_addr = fragment.argument_buffer.gpu_address;
+    const uint64_t vertex_table_arg_addr =
         draw.vtg != nullptr ? 0ull : vertex.table_argument_buffer.gpu_address;
-    const u64 fragment_table_arg_addr = fragment.table_argument_buffer.gpu_address;
+    const uint64_t fragment_table_arg_addr = fragment.table_argument_buffer.gpu_address;
 
     if (draw.discard_with_vertex_writes) {
         m_frame_had_vertex_storage_writes = true;
     }
-    const u32 packed_flags =
-        (static_cast<u32>(draw.raster.cull_mode) << PACK_CULL_SHIFT) |
-        (static_cast<u32>(draw.raster.winding) << PACK_WINDING_SHIFT) |
-        (static_cast<u32>(draw.raster.depth_clip) << PACK_DEPTH_CLIP_SHIFT) |
-        (static_cast<u32>(draw.raster.fill_mode) << PACK_FILL_SHIFT) |
-        (static_cast<u32>(draw.primitive) << PACK_PRIMITIVE_SHIFT) |
+    const uint32_t packed_flags =
+        (static_cast<uint32_t>(draw.raster.cull_mode) << PACK_CULL_SHIFT) |
+        (static_cast<uint32_t>(draw.raster.winding) << PACK_WINDING_SHIFT) |
+        (static_cast<uint32_t>(draw.raster.depth_clip) << PACK_DEPTH_CLIP_SHIFT) |
+        (static_cast<uint32_t>(draw.raster.fill_mode) << PACK_FILL_SHIFT) |
+        (static_cast<uint32_t>(draw.primitive) << PACK_PRIMITIVE_SHIFT) |
         (draw.params.is_indexed ? PACK_IS_INDEXED_BIT : 0u) |
         (index_binding.type == MTL::IndexTypeUInt32 ? PACK_INDEX_U32_BIT : 0u) |
         (vertex.reads_gpu_texture ? PACK_VERTEX_GPU_TEX_BIT : 0u) |
@@ -1295,8 +1313,8 @@ void RasterizerMetal::RecordDraw(DrawContext& draw) {
                 const MTL::PrimitiveType prim =
                     static_cast<MTL::PrimitiveType>((packed_flags >> PACK_PRIMITIVE_SHIFT) & 7u);
                 const bool indexed = (packed_flags & PACK_IS_INDEXED_BIT) != 0;
-                for (u32 entry = 0; entry < indirect_draw.count; ++entry) {
-                    const u32 at = indirect_draw.offset + entry * indirect_draw.stride;
+                for (uint32_t entry = 0; entry < indirect_draw.count; ++entry) {
+                    const uint32_t at = indirect_draw.offset + entry * indirect_draw.stride;
                     if (indexed) {
                         encoder->drawIndexedPrimitives(prim, index_binding.type,
                                                        index_binding.buffer, index_binding.offset,
@@ -1307,11 +1325,11 @@ void RasterizerMetal::RecordDraw(DrawContext& draw) {
                 }
             });
         } else {
-            u32 draw_count = draw.params.num_vertices;
-            u64 index_addr = 0;
+            uint32_t draw_count = draw.params.num_vertices;
+            uint64_t index_addr = 0;
             if (draw.params.is_indexed) {
                 draw_count = IndexCount(index_binding, draw.params);
-                const u64 base =
+                const uint64_t base =
                     index_binding.gpu_address != 0
                         ? index_binding.gpu_address
                         : (index_binding.buffer != nullptr ? index_binding.buffer->gpuAddress()
@@ -1343,7 +1361,7 @@ void RasterizerMetal::RecordDraw(DrawContext& draw) {
                                                          : MTL::IndexTypeUInt16;
                         encoder->drawIndexedPrimitives(
                             prim, draw_count, itype, index_addr, num_instances,
-                            static_cast<NS::Integer>(static_cast<s32>(base_vertex)), base_instance);
+                            static_cast<NS::Integer>(static_cast<int32_t>(base_vertex)), base_instance);
                     }
                 } else {
                     encoder->drawPrimitives(prim, base_vertex, draw_count, num_instances,
@@ -1364,15 +1382,15 @@ void RasterizerMetal::RecordDraw(DrawContext& draw) {
     }
 }
 
-void RasterizerMetal::FinishDraw(const DrawContext& draw, u64 bind_tick) {
+void RasterizerMetal::FinishDraw(const DrawContext& draw, uint64_t bind_tick) {
     // Once depth is written, the next shader sampling it needs a pass break.
     m_scheduler.MarkPassDrawn(draw.written_attachments, draw.pipeline->HasStorageWrites());
-    const u64 pass_serial = m_scheduler.PassSerial();
+    const uint64_t pass_serial = m_scheduler.PassSerial();
     if (m_pass_marked_rt_serial != pass_serial) {
         m_pass_marked_rt_serial = pass_serial;
         m_pass_marked_rt_mask = 0;
     }
-    const u32 newly_written = draw.written_attachments & ~m_pass_marked_rt_mask;
+    const uint32_t newly_written = draw.written_attachments & ~m_pass_marked_rt_mask;
     if (newly_written != 0) {
         m_pass_marked_rt_mask |= newly_written;
         // Per image, for TextureCache::CheckFeedbackLoop: only an image this pass
@@ -1437,7 +1455,7 @@ void RasterizerMetal::UpdatePipelineState() {
             // Apple GPUs can read the attachment in a fragment shader, so this
             // is emulatable - but only in the shared recompiler.
             LOG_WARNING(Render_Metal, "Logic op {} is ignored; Metal has no equivalent",
-                        static_cast<u32>(draw.blend->logic_op));
+                        static_cast<uint32_t>(draw.blend->logic_op));
         }
         if (draw.raster->provoking_vertex_last != 0 && !said_provoking.exchange(true)) {
             LOG_WARNING(Render_Metal, "Last-vertex flat shading is ignored; Metal provokes first");

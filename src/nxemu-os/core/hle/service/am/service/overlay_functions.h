@@ -18,7 +18,7 @@ public:
 private:
     Result BeginToWatchShortHomeButtonMessage();
     Result EndToWatchShortHomeButtonMessage();
-    Result GetApplicationIdForLogo(Out<u64> out_application_id);
+    Result GetApplicationIdForLogo(Out<uint64_t> out_application_id);
     Result SetAutoSleepTimeAndDimmingTimeEnabled(bool enabled);
     Result SetHandlingHomeButtonShortPressedEnabled(bool enabled);
     Result SetHandlingTouchScreenInputEnabled(bool enabled);

@@ -22,22 +22,22 @@ public:
     ~CertStore();
 
     /// interface_version is the value the client passed to SetInterfaceVersion (0 if never set).
-    Result GetCertificates(u32* out_num_entries, std::span<u8> out_data,
+    Result GetCertificates(uint32_t* out_num_entries, std::span<uint8_t> out_data,
                            std::span<const CaCertificateId> certificate_ids,
-                           u32 interface_version);
-    Result GetCertificateBufSize(u32* out_size, u32* out_num_entries,
+                           uint32_t interface_version);
+    Result GetCertificateBufSize(uint32_t* out_size, uint32_t* out_num_entries,
                                  std::span<const CaCertificateId> certificate_ids,
-                                 u32 interface_version);
+                                 uint32_t interface_version);
 
 private:
     template <typename F>
-    void ForEachCertificate(std::span<const CaCertificateId> certs, u32 interface_version,
+    void ForEachCertificate(std::span<const CaCertificateId> certs, uint32_t interface_version,
                             F&& f);
 
 private:
     struct Certificate {
         TrustedCertStatus status;
-        std::vector<u8> der_data;
+        std::vector<uint8_t> der_data;
     };
 
     std::map<CaCertificateId, Certificate> m_certs;

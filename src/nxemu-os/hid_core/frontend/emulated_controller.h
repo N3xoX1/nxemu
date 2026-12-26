@@ -10,7 +10,7 @@
 #include <vector>
 
 #include "yuzu_common/common_funcs.h"
-#include "yuzu_common/common_types.h"
+#include <cstdint>
 #include "hid_core/hid_types.h"
 #include "hid_core/irsensor/irs_types.h"
 #include <nxemu-module-spec/input.h>
@@ -44,16 +44,16 @@ struct BatteryLevelState {
 
 struct CameraState {
     Core::IrSensor::ImageTransferProcessorFormat format{};
-    std::vector<u8> data{};
+    std::vector<uint8_t> data{};
     std::size_t sample{};
 };
 
 struct RingSensorForce {
-    f32 force;
+    float force;
 };
 
 
-enum EmulatedDeviceIndex : u8 {
+enum EmulatedDeviceIndex : uint8_t {
     LeftIndex,
     RightIndex,
     DualIndex,
@@ -157,7 +157,7 @@ public:
     bool SetVibration(bool should_vibrate);
 
     /// Sends a GC vibration to the left device
-    bool SetVibration(u32 slot, Core::HID::VibrationGcErmCommand erm_command);
+    bool SetVibration(uint32_t slot, Core::HID::VibrationGcErmCommand erm_command);
 
     /// Sends a specific vibration to the output device
     bool SetVibration(DeviceIndex device_index, const VibrationValue& vibration);
@@ -193,10 +193,10 @@ public:
     bool StopNfcPolling();
 
     /// Returns true if the nfc tag was readable
-    bool ReadAmiiboData(std::vector<u8>& data);
+    bool ReadAmiiboData(std::vector<uint8_t>& data);
 
     /// Returns true if the nfc tag was written
-    bool WriteNfc(const std::vector<u8>& data);
+    bool WriteNfc(const std::vector<uint8_t>& data);
 
     /// Returns true if the nfc tag was readable
     bool ReadMifareData(const InputMifareRequest& request, InputMifareRequest& out_data);

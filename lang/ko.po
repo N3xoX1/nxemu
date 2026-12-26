@@ -456,6 +456,24 @@ msgid "What decodes the videos of games."
 msgstr "게임 비디오를 디코딩합니다."
 
 #: src/nxemu/ui/assets/advanced_dialog.rml
+msgid "Graphics library"
+msgstr "그래픽 라이브러리"
+
+#: src/nxemu/ui/assets/advanced_dialog.rml
+#: src/android/app/src/main/jni/ui/ui_settings_pages.cpp
+msgid "Find NVN functions"
+msgstr "NVN 함수 찾기"
+
+#: src/nxemu/ui/assets/advanced_dialog.rml
+#: src/android/app/src/main/jni/ui/ui_settings_pages.cpp
+msgid "Looks for the functions of the game's graphics library when a game starts."
+msgstr "게임을 시작할 때 게임의 그래픽 라이브러리 함수를 찾습니다."
+
+#: src/nxemu/ui/assets/advanced_dialog.rml
+msgid "Should stay on. The log lists the functions when its filter has Loader:Debug."
+msgstr "켜 두는 것이 좋습니다. 로그 필터에 Loader:Debug가 있으면 로그에 함수 목록이 기록됩니다."
+
+#: src/nxemu/ui/assets/advanced_dialog.rml
 msgid "Threads and input"
 msgstr "스레드 및 입력"
 
@@ -4846,3 +4864,26 @@ msgstr "끄면 게임과 애플릿에서 인터넷을 사용할 수 있습니다
 #: src/nxemu/ui/emulation/emulator_session.cpp
 msgid "The GPU stopped responding, so the game was stopped. Start the game again."
 msgstr "GPU가 응답하지 않아 게임이 중지되었습니다. 게임을 다시 시작하세요."
+
+#: src/nxemu/ui/views/main_window.cpp
+msgid "&Crash Reports"
+msgstr "충돌 보고서(&C)"
+
+#: src/nxemu/ui/ui_application.cpp
+msgid "Crash Report"
+msgstr "충돌 보고서"
+
+#. %1 is a file name.
+#: src/nxemu/ui/ui_application.cpp
+msgid ""
+"NXEmu crashed last time and saved the report %1.\n"
+"\n"
+"The report stays on this computer. It can help to fix the problem if you send it with the log, but may contain personal data such as your user name.\n"
+"\n"
+"Open its folder?"
+msgstr ""
+"지난번에 NXEmu가 충돌하여 보고서 %1을(를) 저장했습니다.\n"
+"\n"
+"보고서는 이 컴퓨터에만 보관됩니다. 로그와 함께 보내면 문제 해결에 도움이 되지만 사용자 이름과 같은 개인 정보가 포함될 수 있습니다.\n"
+"\n"
+"폴더를 여시겠습니까?"

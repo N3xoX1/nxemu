@@ -13,8 +13,8 @@ AppletResource::AppletResource(Core::System& system_) : system{system_} {}
 
 AppletResource::~AppletResource() = default;
 
-Result AppletResource::CreateAppletResource(u64 aruid) {
-    const u64 index = GetIndexFromAruid(aruid);
+Result AppletResource::CreateAppletResource(uint64_t aruid) {
+    const uint64_t index = GetIndexFromAruid(aruid);
 
     if (index >= AruidIndexMax) {
         return ResultAruidNotRegistered;
@@ -48,8 +48,8 @@ Result AppletResource::CreateAppletResource(u64 aruid) {
     return ResultSuccess;
 }
 
-Result AppletResource::RegisterAppletResourceUserId(u64 aruid, bool enable_input) {
-    const u64 index = GetIndexFromAruid(aruid);
+Result AppletResource::RegisterAppletResourceUserId(uint64_t aruid, bool enable_input) {
+    const uint64_t index = GetIndexFromAruid(aruid);
 
     if (index < AruidIndexMax) {
         return ResultAruidAlreadyRegistered;
@@ -105,8 +105,8 @@ Result AppletResource::RegisterAppletResourceUserId(u64 aruid, bool enable_input
     return ResultSuccess;
 }
 
-void AppletResource::UnregisterAppletResourceUserId(u64 aruid) {
-    const u64 index = GetIndexFromAruid(aruid);
+void AppletResource::UnregisterAppletResourceUserId(uint64_t aruid) {
+    const uint64_t index = GetIndexFromAruid(aruid);
 
     if (index >= AruidIndexMax) {
         return;
@@ -126,8 +126,8 @@ void AppletResource::UnregisterAppletResourceUserId(u64 aruid) {
     }
 }
 
-void AppletResource::FreeAppletResourceId(u64 aruid) {
-    const u64 index = GetIndexFromAruid(aruid);
+void AppletResource::FreeAppletResourceId(uint64_t aruid) {
+    const uint64_t index = GetIndexFromAruid(aruid);
     if (index >= AruidIndexMax) {
         return;
     }
@@ -140,12 +140,12 @@ void AppletResource::FreeAppletResourceId(u64 aruid) {
     }
 }
 
-u64 AppletResource::GetActiveAruid() {
+uint64_t AppletResource::GetActiveAruid() {
     return active_aruid;
 }
 
-Result AppletResource::GetSharedMemoryHandle(Kernel::KSharedMemory** out_handle, u64 aruid) {
-    const u64 index = GetIndexFromAruid(aruid);
+Result AppletResource::GetSharedMemoryHandle(Kernel::KSharedMemory** out_handle, uint64_t aruid) {
+    const uint64_t index = GetIndexFromAruid(aruid);
     if (index >= AruidIndexMax) {
         return ResultAruidNotRegistered;
     }
@@ -155,8 +155,8 @@ Result AppletResource::GetSharedMemoryHandle(Kernel::KSharedMemory** out_handle,
 }
 
 Result AppletResource::GetSharedMemoryFormat(SharedMemoryFormat** out_shared_memory_format,
-                                             u64 aruid) {
-    const u64 index = GetIndexFromAruid(aruid);
+                                             uint64_t aruid) {
+    const uint64_t index = GetIndexFromAruid(aruid);
     if (index >= AruidIndexMax) {
         return ResultAruidNotRegistered;
     }
@@ -165,8 +165,8 @@ Result AppletResource::GetSharedMemoryFormat(SharedMemoryFormat** out_shared_mem
     return ResultSuccess;
 }
 
-AruidData* AppletResource::GetAruidData(u64 aruid) {
-    const u64 aruid_index = GetIndexFromAruid(aruid);
+AruidData* AppletResource::GetAruidData(uint64_t aruid) {
+    const uint64_t aruid_index = GetIndexFromAruid(aruid);
     if (aruid_index == AruidIndexMax) {
         return nullptr;
     }
@@ -177,11 +177,11 @@ AruidData* AppletResource::GetAruidDataByIndex(std::size_t aruid_index) {
     return &data[aruid_index];
 }
 
-bool AppletResource::IsVibrationAruidActive(u64 aruid) const {
+bool AppletResource::IsVibrationAruidActive(uint64_t aruid) const {
     return aruid == 0 || aruid == active_vibration_aruid;
 }
 
-u64 AppletResource::GetIndexFromAruid(u64 aruid) {
+uint64_t AppletResource::GetIndexFromAruid(uint64_t aruid) {
     for (std::size_t i = 0; i < AruidIndexMax; i++) {
         if (registration_list.flag[i] == RegistrationStatus::Initialized &&
             registration_list.aruid[i] == aruid) {
@@ -196,8 +196,8 @@ Result AppletResource::DestroySevenSixAxisTransferMemory() {
     return ResultSuccess;
 }
 
-void AppletResource::EnableInput(u64 aruid, bool is_enabled) {
-    const u64 index = GetIndexFromAruid(aruid);
+void AppletResource::EnableInput(uint64_t aruid, bool is_enabled) {
+    const uint64_t index = GetIndexFromAruid(aruid);
     if (index >= AruidIndexMax) {
         return;
     }
@@ -206,8 +206,8 @@ void AppletResource::EnableInput(u64 aruid, bool is_enabled) {
     data[index].flag.enable_touchscreen.Assign(is_enabled);
 }
 
-bool AppletResource::SetAruidValidForVibration(u64 aruid, bool is_enabled) {
-    const u64 index = GetIndexFromAruid(aruid);
+bool AppletResource::SetAruidValidForVibration(uint64_t aruid, bool is_enabled) {
+    const uint64_t index = GetIndexFromAruid(aruid);
     if (index >= AruidIndexMax) {
         return false;
     }
@@ -225,8 +225,8 @@ bool AppletResource::SetAruidValidForVibration(u64 aruid, bool is_enabled) {
     return false;
 }
 
-void AppletResource::EnableSixAxisSensor(u64 aruid, bool is_enabled) {
-    const u64 index = GetIndexFromAruid(aruid);
+void AppletResource::EnableSixAxisSensor(uint64_t aruid, bool is_enabled) {
+    const uint64_t index = GetIndexFromAruid(aruid);
     if (index >= AruidIndexMax) {
         return;
     }
@@ -234,8 +234,8 @@ void AppletResource::EnableSixAxisSensor(u64 aruid, bool is_enabled) {
     data[index].flag.enable_six_axis_sensor.Assign(is_enabled);
 }
 
-void AppletResource::EnablePadInput(u64 aruid, bool is_enabled) {
-    const u64 index = GetIndexFromAruid(aruid);
+void AppletResource::EnablePadInput(uint64_t aruid, bool is_enabled) {
+    const uint64_t index = GetIndexFromAruid(aruid);
     if (index >= AruidIndexMax) {
         return;
     }
@@ -243,8 +243,8 @@ void AppletResource::EnablePadInput(u64 aruid, bool is_enabled) {
     data[index].flag.enable_pad_input.Assign(is_enabled);
 }
 
-void AppletResource::EnableTouchScreen(u64 aruid, bool is_enabled) {
-    const u64 index = GetIndexFromAruid(aruid);
+void AppletResource::EnableTouchScreen(uint64_t aruid, bool is_enabled) {
+    const uint64_t index = GetIndexFromAruid(aruid);
     if (index >= AruidIndexMax) {
         return;
     }
@@ -252,8 +252,8 @@ void AppletResource::EnableTouchScreen(u64 aruid, bool is_enabled) {
     data[index].flag.enable_touchscreen.Assign(is_enabled);
 }
 
-void AppletResource::SetIsPalmaConnectable(u64 aruid, bool is_connectable) {
-    const u64 index = GetIndexFromAruid(aruid);
+void AppletResource::SetIsPalmaConnectable(uint64_t aruid, bool is_connectable) {
+    const uint64_t index = GetIndexFromAruid(aruid);
     if (index >= AruidIndexMax) {
         return;
     }
@@ -261,8 +261,8 @@ void AppletResource::SetIsPalmaConnectable(u64 aruid, bool is_connectable) {
     data[index].flag.is_palma_connectable.Assign(is_connectable);
 }
 
-void AppletResource::EnablePalmaBoostMode(u64 aruid, bool is_enabled) {
-    const u64 index = GetIndexFromAruid(aruid);
+void AppletResource::EnablePalmaBoostMode(uint64_t aruid, bool is_enabled) {
+    const uint64_t index = GetIndexFromAruid(aruid);
     if (index >= AruidIndexMax) {
         return;
     }
@@ -271,11 +271,11 @@ void AppletResource::EnablePalmaBoostMode(u64 aruid, bool is_enabled) {
 }
 
 Result AppletResource::RegisterCoreAppletResource() {
-    if (ref_counter == std::numeric_limits<s32>::max() - 1) {
+    if (ref_counter == std::numeric_limits<int32_t>::max() - 1) {
         return ResultAppletResourceOverflow;
     }
     if (ref_counter == 0) {
-        const u64 index = GetIndexFromAruid(0);
+        const uint64_t index = GetIndexFromAruid(0);
         if (index < AruidIndexMax) {
             return ResultAruidAlreadyRegistered;
         }

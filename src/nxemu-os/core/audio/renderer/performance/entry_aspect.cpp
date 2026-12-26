@@ -8,7 +8,7 @@
 namespace AudioCore::Renderer {
 
 EntryAspect::EntryAspect(CommandGenerator& command_generator_, const PerformanceEntryType type,
-                         const s32 node_id_)
+                         const int32_t node_id_)
     : command_generator{command_generator_}, node_id{node_id_} {
     auto perf_manager{command_generator.GetPerformanceManager()};
     if (perf_manager != nullptr && perf_manager->IsInitialized() &&

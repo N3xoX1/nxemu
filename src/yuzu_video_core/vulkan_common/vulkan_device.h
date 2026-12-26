@@ -15,7 +15,7 @@
 #include "yuzu_video_core/vulkan_common/moltenvk_workarounds.h"
 #include "yuzu_video_core/vulkan_common/spirv_version.h"
 
-#include "yuzu_common/common_types.h"
+#include <cstdint>
 #include "yuzu_common/logging/log.h"
 #include "yuzu_video_core/vulkan_common/vulkan_wrapper.h"
 
@@ -192,7 +192,7 @@ class NsightAftermathTracker;
 enum class FormatType { Linear, Optimal, Buffer };
 
 /// Subgroup size of the guest emulated hardware (Nvidia has 32 threads per subgroup).
-const u32 GuestWarpSize = 32;
+const uint32_t GuestWarpSize = 32;
 
 enum class NvidiaArchitecture {
     Arch_KeplerOrOlder,
@@ -240,7 +240,7 @@ public:
     }
 
     /// Reports a shader to Nsight Aftermath.
-    void SaveShader(std::span<const u32> spirv) const;
+    void SaveShader(std::span<const uint32_t> spirv) const;
 
     /// Returns the name of the VkDriverId reported from Vulkan.
     std::string GetDriverName() const;
@@ -286,17 +286,17 @@ public:
     }
 
     /// Returns main graphics queue family index.
-    u32 GetGraphicsFamily() const {
+    uint32_t GetGraphicsFamily() const {
         return graphics_family;
     }
 
     /// Returns main present queue family index.
-    u32 GetPresentFamily() const {
+    uint32_t GetPresentFamily() const {
         return present_family;
     }
 
     /// Returns the current Vulkan API version provided in Vulkan-formatted version numbers.
-    u32 ApiVersion() const {
+    uint32_t ApiVersion() const {
         return properties.properties.apiVersion;
     }
 
@@ -310,7 +310,7 @@ public:
                 (caps.supportedStencilResolveModes & VK_RESOLVE_MODE_SAMPLE_ZERO_BIT));
     }
     /// Returns the current driver version provided in Vulkan-formatted version numbers.
-    u32 GetDriverVersion() const {
+    uint32_t GetDriverVersion() const {
         return properties.properties.driverVersion;
     }
 
@@ -327,7 +327,7 @@ public:
     /// Input attachments are part of render pass compatibility. Pipeline translation
     /// and framebuffer construction must make the same choice for every variant.
     bool SupportsColorAttachmentFetch() const noexcept {
-        constexpr u32 APPLE_VENDOR_ID = 0x106B;
+        constexpr uint32_t APPLE_VENDOR_ID = 0x106B;
         if (GetDriverID() == VK_DRIVER_ID_NVIDIA_PROPRIETARY) {
             const VkPhysicalDeviceLimits& limits = DescriptorLimits();
             return limits.maxPerStageDescriptorInputAttachments >= 8 &&
@@ -367,12 +367,12 @@ public:
     }
 
     /// Returns the maximum number of storage-buffer descriptors visible to one shader stage.
-    u32 GetMaxPerStageStorageBuffers() const {
+    uint32_t GetMaxPerStageStorageBuffers() const {
         return properties.properties.limits.maxPerStageDescriptorStorageBuffers;
     }
 
     /// Returns the maximum total number of descriptor resources visible to one shader stage.
-    u32 GetMaxPerStageResources() const {
+    uint32_t GetMaxPerStageResources() const {
         return properties.properties.limits.maxPerStageResources;
     }
 
@@ -382,7 +382,7 @@ public:
     }
 
     /// Returns the maximum size for shared memory.
-    u32 GetMaxComputeSharedMemorySize() const {
+    uint32_t GetMaxComputeSharedMemorySize() const {
         return properties.properties.limits.maxComputeSharedMemorySize;
     }
 
@@ -463,7 +463,7 @@ public:
     }
 
     /// Returns the largest subgroup size a shader can run with, including varying sizes.
-    u32 GetMaxSubgroupSize() const {
+    uint32_t GetMaxSubgroupSize() const {
         return (std::max)(properties.subgroup_properties.subgroupSize,
                           properties.subgroup_size_control.maxSubgroupSize);
     }
@@ -474,7 +474,7 @@ public:
     }
 
     /// Returns the maximum number of push descriptors.
-    u32 MaxPushDescriptors() const {
+    uint32_t MaxPushDescriptors() const {
         return MoltenVK::PushDescriptorLimit(GetDriverID(), properties.push_descriptor.maxPushDescriptors);
     }
 
@@ -511,7 +511,7 @@ public:
     }
 
     /// Single-stage upper bound; the complete pipeline layout checks actual resource usage.
-    u32 MaxBindlessDescriptorsPerStage() const {
+    uint32_t MaxBindlessDescriptorsPerStage() const {
         const VkPhysicalDeviceLimits& limits = DescriptorSetLimits();
         return std::min({limits.maxPerStageDescriptorSampledImages,
                          limits.maxPerStageDescriptorSamplers, limits.maxDescriptorSetSampledImages,
@@ -611,7 +611,7 @@ public:
     }
 
     /// Returns the number of views each texel buffer descriptor holds.
-    u32 GetTexelBufferViews() const {
+    uint32_t GetTexelBufferViews() const {
         return NeedsTexelBufferPad() ? 2U : 1U;
     }
 
@@ -787,7 +787,7 @@ public:
         return extensions.conservative_rasterization;
     }
 
-    u32 MaxMultiDrawCount() const noexcept {
+    uint32_t MaxMultiDrawCount() const noexcept {
         return extensions.multi_draw && features.multi_draw.multiDraw
                    ? properties.multi_draw.maxMultiDrawCount
                    : 0;
@@ -810,7 +810,7 @@ public:
     bool HasTimelineSemaphore() const;
 
     /// Returns the newest SPIR-V version the device takes.
-    u32 SupportedSpirvVersion() const {
+    uint32_t SupportedSpirvVersion() const {
         static_assert(MakeApiVersion(1, 2) == VK_API_VERSION_1_2 &&
                       MakeApiVersion(1, 3) == VK_API_VERSION_1_3);
         return Vulkan::SupportedSpirvVersion(instance_version, extensions.spirv_1_4);
@@ -846,7 +846,7 @@ public:
         return supported_extensions;
     }
 
-    u64 GetDeviceLocalMemory() const {
+    uint64_t GetDeviceLocalMemory() const {
         return device_access_memory;
     }
 
@@ -862,9 +862,9 @@ public:
         return extensions.external_memory_host;
     }
 
-    u64 GetDeviceMemoryUsage() const;
+    uint64_t GetDeviceMemoryUsage() const;
 
-    u32 GetSetsPerPool() const {
+    uint32_t GetSetsPerPool() const {
         return sets_per_pool;
     }
 
@@ -897,19 +897,19 @@ public:
         return features.depth_bias_control.depthBiasExact;
     }
 
-    u32 GetMaxVertexInputAttributes() const {
+    uint32_t GetMaxVertexInputAttributes() const {
         return properties.properties.limits.maxVertexInputAttributes;
     }
 
-    u32 GetMaxVertexInputBindings() const {
+    uint32_t GetMaxVertexInputBindings() const {
         return properties.properties.limits.maxVertexInputBindings;
     }
 
-    u32 GetMaxViewports() const {
+    uint32_t GetMaxViewports() const {
         return properties.properties.limits.maxViewports;
     }
 
-    u32 GetMaxUserClipDistances() const {
+    uint32_t GetMaxUserClipDistances() const {
         return properties.properties.limits.maxClipDistances;
     }
 
@@ -922,11 +922,11 @@ public:
     }
 
     [[nodiscard]] static constexpr bool CheckBrokenCompute(VkDriverId driver_id,
-                                                           u32 driver_version) {
+                                                           uint32_t driver_version) {
         if (driver_id == VK_DRIVER_ID_INTEL_PROPRIETARY_WINDOWS) {
-            const u32 major = VK_API_VERSION_MAJOR(driver_version);
-            const u32 minor = VK_API_VERSION_MINOR(driver_version);
-            const u32 patch = VK_API_VERSION_PATCH(driver_version);
+            const uint32_t major = VK_API_VERSION_MAJOR(driver_version);
+            const uint32_t minor = VK_API_VERSION_MINOR(driver_version);
+            const uint32_t patch = VK_API_VERSION_PATCH(driver_version);
             if (major == 0 && minor == 405 && patch < 286) {
                 LOG_WARNING(
                     Render_Vulkan,
@@ -991,9 +991,9 @@ private:
     vk::Device logical;          ///< Logical device.
     vk::Queue graphics_queue;    ///< Main graphics queue.
     vk::Queue present_queue;     ///< Main present queue.
-    u32 instance_version{};      ///< Vulkan instance version.
-    u32 graphics_family{};       ///< Main graphics queue family index.
-    u32 present_family{};        ///< Main present queue family index.
+    uint32_t instance_version{};      ///< Vulkan instance version.
+    uint32_t graphics_family{};       ///< Main graphics queue family index.
+    uint32_t present_family{};        ///< Main present queue family index.
 
     /// Separate image heaps on MoltenVK.
     VmaAllocator image_allocator{};
@@ -1074,8 +1074,8 @@ private:
     bool dynamic_state3_blending{};            ///< Has all blending features of dynamic_state3.
     bool dynamic_state3_enables{};             ///< Has all enables features of dynamic_state3.
     bool supports_conditional_barriers{};      ///< Allows barriers in conditional control flow.
-    u64 device_access_memory{};                ///< Total size of device local memory in bytes.
-    u32 sets_per_pool{};                       ///< Sets per Description Pool
+    uint64_t device_access_memory{};                ///< Total size of device local memory in bytes.
+    uint32_t sets_per_pool{};                       ///< Sets per Description Pool
     NvidiaArchitecture nvidia_arch{NvidiaArchitecture::Arch_AmpereOrNewer};
 
     // Telemetry parameters

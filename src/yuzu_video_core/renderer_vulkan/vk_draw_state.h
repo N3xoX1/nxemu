@@ -8,7 +8,7 @@
 
 #include <vulkan/vulkan_core.h>
 
-#include "yuzu_common/common_types.h"
+#include <cstdint>
 #include "yuzu_video_core/engines/maxwell_3d.h"
 #include "yuzu_video_core/ir/draw_blocks.h"
 
@@ -33,16 +33,16 @@ using ScissorList = std::array<VkRect2D, VideoCommon::IR::ViewportsBlock::Count>
                                           size_t index, float scale, float depth_offset);
 
 /// Rows go down from the top of the surface
-[[nodiscard]] VkRect2D MakeScissor(s32 min_x, s32 max_x, s32 min_y, s32 max_y, u32 up_scale,
-                                   u32 down_shift);
+[[nodiscard]] VkRect2D MakeScissor(int32_t min_x, int32_t max_x, int32_t min_y, int32_t max_y, uint32_t up_scale,
+                                   uint32_t down_shift);
 
 /// Scissor of the guest, everything when it does not cut
 [[nodiscard]] VkRect2D GetScissorState(const VideoCommon::IR::ViewportsBlock& block, size_t index,
-                                       u32 up_scale, u32 down_shift);
+                                       uint32_t up_scale, uint32_t down_shift);
 
 /// What cuts the draws of a block with whole_render_area
 [[nodiscard]] VkRect2D RenderAreaScissor(const VideoCommon::IR::ViewportsBlock& block,
-                                         u32 up_scale, u32 down_shift);
+                                         uint32_t up_scale, uint32_t down_shift);
 
 // NXEMU_GPU_IR=verify: what comes from the blocks is compared with what the registers give, and
 // the differences are counted (vk_draw_verify.cpp)
@@ -52,6 +52,6 @@ void VerifyDraw(const Tegra::Engines::Maxwell3D& maxwell3d,
 void VerifyViewports(const Device& device, const Tegra::Engines::Maxwell3D::Regs& regs,
                      const ViewportList& viewports, float scale, float depth_offset);
 void VerifyScissors(const Tegra::Engines::Maxwell3D::Regs& regs, const ScissorList& scissors,
-                    u32 up_scale, u32 down_shift);
+                    uint32_t up_scale, uint32_t down_shift);
 
 } // namespace Vulkan

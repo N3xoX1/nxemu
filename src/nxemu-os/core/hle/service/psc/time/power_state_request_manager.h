@@ -23,9 +23,9 @@ public:
         return m_event->GetReadableEvent();
     }
 
-    void UpdatePendingPowerStateRequestPriority(u32 priority);
+    void UpdatePendingPowerStateRequestPriority(uint32_t priority);
     void SignalPowerStateRequestAvailability();
-    bool GetAndClearPowerStateRequest(u32& out_priority);
+    bool GetAndClearPowerStateRequest(uint32_t& out_priority);
 
 private:
     Core::System& m_system;
@@ -33,9 +33,9 @@ private:
 
     Kernel::KEvent* m_event{};
     bool m_has_pending_request{};
-    u32 m_pending_request_priority{};
+    uint32_t m_pending_request_priority{};
     bool m_has_available_request{};
-    u32 m_available_request_priority{};
+    uint32_t m_available_request_priority{};
     std::mutex m_mutex;
 };
 

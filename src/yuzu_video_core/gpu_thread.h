@@ -18,6 +18,7 @@
 #include "common/bounded_threadsafe_queue.h"
 #include "common/polyfill_thread.h"
 #include "common/stack_thread.h"
+#include "yuzu_video_core/address_types.h"
 #include "yuzu_video_core/framebuffer_config.h"
 #include "yuzu_video_core/dma_pusher.h"
 #include "yuzu_video_core/gpu.h"
@@ -42,36 +43,36 @@ namespace VideoCommon::GPUThread {
 
 /// Command to signal to the GPU thread that a command list is ready for processing
 struct SubmitListCommand final {
-    explicit SubmitListCommand(s32 channel_, Tegra::CommandList&& entries_)
+    explicit SubmitListCommand(int32_t channel_, Tegra::CommandList&& entries_)
         : channel{channel_}, entries{std::move(entries_)} {}
 
-    s32 channel;
+    int32_t channel;
     Tegra::CommandList entries;
 };
 
 /// Command to signal to the GPU thread to flush a region
 struct FlushRegionCommand final {
-    explicit constexpr FlushRegionCommand(DAddr addr_, u64 size_) : addr{addr_}, size{size_} {}
+    explicit constexpr FlushRegionCommand(DAddr addr_, uint64_t size_) : addr{addr_}, size{size_} {}
 
     DAddr addr;
-    u64 size;
+    uint64_t size;
 };
 
 /// Command to signal to the GPU thread to invalidate a region
 struct InvalidateRegionCommand final {
-    explicit constexpr InvalidateRegionCommand(DAddr addr_, u64 size_) : addr{addr_}, size{size_} {}
+    explicit constexpr InvalidateRegionCommand(DAddr addr_, uint64_t size_) : addr{addr_}, size{size_} {}
 
     DAddr addr;
-    u64 size;
+    uint64_t size;
 };
 
 /// Command to signal to the GPU thread to flush and invalidate a region
 struct FlushAndInvalidateRegionCommand final {
-    explicit constexpr FlushAndInvalidateRegionCommand(DAddr addr_, u64 size_)
+    explicit constexpr FlushAndInvalidateRegionCommand(DAddr addr_, uint64_t size_)
         : addr{addr_}, size{size_} {}
 
     DAddr addr;
-    u64 size;
+    uint64_t size;
 };
 
 /// Command to make the gpu look into pending requests
@@ -84,11 +85,11 @@ using CommandData =
 struct CommandDataContainer {
     CommandDataContainer() = default;
 
-    explicit CommandDataContainer(CommandData&& data_, u64 next_fence_, bool block_)
+    explicit CommandDataContainer(CommandData&& data_, uint64_t next_fence_, bool block_)
         : data{std::move(data_)}, fence{next_fence_}, block(block_) {}
 
     CommandData data;
-    u64 fence{};
+    uint64_t fence{};
     bool block{};
 };
 
@@ -139,7 +140,7 @@ public:
                  const std::atomic<bool>& service);
     /// GPU thread: after each work item, so MayWrite sees progress within a batch
     void MarkRun();
-    void FinishMany(u64 count);
+    void FinishMany(uint64_t count);
     void Notify();
     void Stop();
 
@@ -147,9 +148,9 @@ private:
     struct QueuedWrite {
         DAddr begin;
         DAddr end;
-        u64 push;
+        uint64_t push;
     };
-    void DropFinishedWrites(u64 finished);
+    void DropFinishedWrites(uint64_t finished);
     void ClearWrites();
 
     friend class ThreadManager;
@@ -159,24 +160,24 @@ private:
     std::condition_variable_any cv;
     std::condition_variable_any idle_cv;
     std::deque<Work> items;
-    u64 pushed{};
-    u64 done{};
+    uint64_t pushed{};
+    uint64_t done{};
     /// Disjoint intervals sorted by begin; each carries the latest push that wrote into it
     std::vector<QueuedWrite> queued_writes;
     /// Smallest and largest push among active queued_writes (O(1) fast paths in DropFinishedWrites)
-    u64 min_write_push{~u64{0}};
-    u64 last_write_push{};
+    uint64_t min_write_push{~uint64_t{0}};
+    uint64_t last_write_push{};
     /// Bounds of queued_writes
     DAddr writes_begin{~DAddr{}};
     DAddr writes_end{};
-    u64 anywhere_until_push{};
+    uint64_t anywhere_until_push{};
     bool stopping{};
     /// The GPU thread sleeps in PopWait, under `mutex`
     bool back_waiting{};
-    std::atomic<u64> run_spin{};
+    std::atomic<uint64_t> run_spin{};
     /// Mirrors of the counters, so WaitIdle can return without the lock
-    std::atomic<u64> pushed_spin{};
-    std::atomic<u64> done_spin{};
+    std::atomic<uint64_t> pushed_spin{};
+    std::atomic<uint64_t> done_spin{};
 };
 
 /// Struct used to synchronize the GPU thread
@@ -190,8 +191,8 @@ struct SynchState final {
     BackQueue back;
     std::mutex write_lock;
     CommandQueue queue;
-    u64 last_fence{};
-    std::atomic<u64> signaled_fence{};
+    uint64_t last_fence{};
+    std::atomic<uint64_t> signaled_fence{};
     bool stopping{};
     std::condition_variable_any cv;
     std::atomic<bool> composite_ready{};
@@ -235,16 +236,16 @@ public:
     void StopThread();
 
     /// Push GPU command entries to be processed
-    void SubmitList(s32 channel, Tegra::CommandList&& entries);
+    void SubmitList(int32_t channel, Tegra::CommandList&& entries);
 
     /// Notify rasterizer that any caches of the specified region should be flushed to Switch memory
-    void FlushRegion(DAddr addr, u64 size);
+    void FlushRegion(DAddr addr, uint64_t size);
 
     /// Notify rasterizer that any caches of the specified region should be invalidated
-    void InvalidateRegion(DAddr addr, u64 size);
+    void InvalidateRegion(DAddr addr, uint64_t size);
 
     /// Notify rasterizer that any caches of the specified region should be flushed and invalidated
-    void FlushAndInvalidateRegion(DAddr addr, u64 size);
+    void FlushAndInvalidateRegion(DAddr addr, uint64_t size);
 
     void TickGPU();
 
@@ -276,7 +277,7 @@ public:
 
 private:
     /// Pushes a command to be executed by the GPU thread
-    u64 PushCommand(CommandData&& command_data, bool block = false);
+    uint64_t PushCommand(CommandData&& command_data, bool block = false);
 
     Tegra::GPU & gpu;
     const bool is_async;

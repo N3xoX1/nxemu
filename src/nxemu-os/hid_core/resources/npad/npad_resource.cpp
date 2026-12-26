@@ -14,7 +14,7 @@ NPadResource::NPadResource(KernelHelpers::ServiceContext& context) : service_con
 
 NPadResource::~NPadResource() = default;
 
-Result NPadResource::RegisterAppletResourceUserId(u64 aruid) {
+Result NPadResource::RegisterAppletResourceUserId(uint64_t aruid) {
     const auto aruid_index = GetIndexFromAruid(aruid);
     if (aruid_index < AruidIndexMax) {
         return ResultAruidAlreadyRegistered;
@@ -64,8 +64,8 @@ Result NPadResource::RegisterAppletResourceUserId(u64 aruid) {
     return ResultSuccess;
 }
 
-void NPadResource::UnregisterAppletResourceUserId(u64 aruid) {
-    const u64 aruid_index = GetIndexFromAruid(aruid);
+void NPadResource::UnregisterAppletResourceUserId(uint64_t aruid) {
+    const uint64_t aruid_index = GetIndexFromAruid(aruid);
 
     FreeAppletResourceId(aruid);
     if (aruid_index < AruidIndexMax) {
@@ -80,8 +80,8 @@ void NPadResource::UnregisterAppletResourceUserId(u64 aruid) {
     }
 }
 
-void NPadResource::FreeAppletResourceId(u64 aruid) {
-    const u64 aruid_index = GetIndexFromAruid(aruid);
+void NPadResource::FreeAppletResourceId(uint64_t aruid) {
+    const uint64_t aruid_index = GetIndexFromAruid(aruid);
 
     if (aruid_index >= AruidIndexMax) {
         return;
@@ -100,8 +100,8 @@ void NPadResource::FreeAppletResourceId(u64 aruid) {
     }
 }
 
-Result NPadResource::Activate(u64 aruid) {
-    const u64 aruid_index = GetIndexFromAruid(aruid);
+Result NPadResource::Activate(uint64_t aruid) {
+    const uint64_t aruid_index = GetIndexFromAruid(aruid);
 
     if (aruid_index >= AruidIndexMax) {
         return ResultSuccess;
@@ -126,7 +126,7 @@ Result NPadResource::Activate(u64 aruid) {
 }
 
 Result NPadResource::Activate() {
-    if (ref_counter == std::numeric_limits<s32>::max() - 1) {
+    if (ref_counter == std::numeric_limits<int32_t>::max() - 1) {
         return ResultAppletResourceOverflow;
     }
     if (ref_counter == 0) {
@@ -151,18 +151,18 @@ NPadData* NPadResource::GetActiveData() {
     return &active_data;
 }
 
-u64 NPadResource::GetActiveDataAruid() {
+uint64_t NPadResource::GetActiveDataAruid() {
     return active_data_aruid;
 }
 
-void NPadResource::SetAppletResourceUserId(u64 aruid) {
+void NPadResource::SetAppletResourceUserId(uint64_t aruid) {
     if (active_data_aruid == aruid) {
         return;
     }
 
     active_data_aruid = aruid;
     default_hold_type = active_data.GetNpadJoyHoldType();
-    const u64 aruid_index = GetIndexFromAruid(aruid);
+    const uint64_t aruid_index = GetIndexFromAruid(aruid);
 
     if (aruid_index >= AruidIndexMax) {
         return;
@@ -179,7 +179,7 @@ void NPadResource::SetAppletResourceUserId(u64 aruid) {
     }
 }
 
-std::size_t NPadResource::GetIndexFromAruid(u64 aruid) const {
+std::size_t NPadResource::GetIndexFromAruid(uint64_t aruid) const {
     for (std::size_t i = 0; i < AruidIndexMax; i++) {
         if (registration_list.flag[i] == RegistrationStatus::Initialized &&
             registration_list.aruid[i] == aruid) {
@@ -189,8 +189,8 @@ std::size_t NPadResource::GetIndexFromAruid(u64 aruid) const {
     return AruidIndexMax;
 }
 
-Result NPadResource::ApplyNpadSystemCommonPolicy(u64 aruid, bool is_full_policy) {
-    const u64 aruid_index = GetIndexFromAruid(aruid);
+Result NPadResource::ApplyNpadSystemCommonPolicy(uint64_t aruid, bool is_full_policy) {
+    const uint64_t aruid_index = GetIndexFromAruid(aruid);
     if (aruid_index >= AruidIndexMax) {
         return ResultNpadNotConnected;
     }
@@ -205,8 +205,8 @@ Result NPadResource::ApplyNpadSystemCommonPolicy(u64 aruid, bool is_full_policy)
     return ResultSuccess;
 }
 
-Result NPadResource::ClearNpadSystemCommonPolicy(u64 aruid) {
-    const u64 aruid_index = GetIndexFromAruid(aruid);
+Result NPadResource::ClearNpadSystemCommonPolicy(uint64_t aruid) {
+    const uint64_t aruid_index = GetIndexFromAruid(aruid);
     if (aruid_index >= AruidIndexMax) {
         return ResultNpadNotConnected;
     }
@@ -218,8 +218,8 @@ Result NPadResource::ClearNpadSystemCommonPolicy(u64 aruid) {
     return ResultSuccess;
 }
 
-Result NPadResource::SetSupportedNpadStyleSet(u64 aruid, NpadStyleSet style_set) {
-    const u64 aruid_index = GetIndexFromAruid(aruid);
+Result NPadResource::SetSupportedNpadStyleSet(uint64_t aruid, NpadStyleSet style_set) {
+    const uint64_t aruid_index = GetIndexFromAruid(aruid);
     if (aruid_index >= AruidIndexMax) {
         return ResultNpadNotConnected;
     }
@@ -234,8 +234,8 @@ Result NPadResource::SetSupportedNpadStyleSet(u64 aruid, NpadStyleSet style_set)
 }
 
 Result NPadResource::GetSupportedNpadStyleSet(NpadStyleSet& out_style_Set,
-                                              u64 aruid) const {
-    const u64 aruid_index = GetIndexFromAruid(aruid);
+                                              uint64_t aruid) const {
+    const uint64_t aruid_index = GetIndexFromAruid(aruid);
     if (aruid_index >= AruidIndexMax) {
         return ResultNpadNotConnected;
     }
@@ -250,7 +250,7 @@ Result NPadResource::GetSupportedNpadStyleSet(NpadStyleSet& out_style_Set,
 }
 
 Result NPadResource::GetMaskedSupportedNpadStyleSet(NpadStyleSet& out_style_set,
-                                                    u64 aruid) const {
+                                                    uint64_t aruid) const {
     if (aruid == SystemAruid) {
         out_style_set = (NpadStyleSet)((uint32_t)NpadStyleSet::Fullkey | (uint32_t)NpadStyleSet::Handheld |
                         (uint32_t)NpadStyleSet::JoyDual | (uint32_t)NpadStyleSet::JoyLeft |
@@ -259,7 +259,7 @@ Result NPadResource::GetMaskedSupportedNpadStyleSet(NpadStyleSet& out_style_set,
         return ResultSuccess;
     }
 
-    const u64 aruid_index = GetIndexFromAruid(aruid);
+    const uint64_t aruid_index = GetIndexFromAruid(aruid);
     if (aruid_index >= AruidIndexMax) {
         return ResultNpadNotConnected;
     }
@@ -309,8 +309,8 @@ Result NPadResource::GetMaskedSupportedNpadStyleSet(NpadStyleSet& out_style_set,
     return ResultSuccess;
 }
 
-Result NPadResource::GetAvailableStyleset(NpadStyleSet& out_style_set, u64 aruid) const {
-    const u64 aruid_index = GetIndexFromAruid(aruid);
+Result NPadResource::GetAvailableStyleset(NpadStyleSet& out_style_set, uint64_t aruid) const {
+    const uint64_t aruid_index = GetIndexFromAruid(aruid);
     if (aruid_index >= AruidIndexMax) {
         return ResultNpadNotConnected;
     }
@@ -360,8 +360,8 @@ Result NPadResource::GetAvailableStyleset(NpadStyleSet& out_style_set, u64 aruid
     return ResultSuccess;
 }
 
-NpadRevision NPadResource::GetNpadRevision(u64 aruid) const {
-    const u64 aruid_index = GetIndexFromAruid(aruid);
+NpadRevision NPadResource::GetNpadRevision(uint64_t aruid) const {
+    const uint64_t aruid_index = GetIndexFromAruid(aruid);
     if (aruid_index >= AruidIndexMax) {
         return NpadRevision::Revision0;
     }
@@ -369,8 +369,8 @@ NpadRevision NPadResource::GetNpadRevision(u64 aruid) const {
     return state[aruid_index].npad_revision;
 }
 
-Result NPadResource::IsSupportedNpadStyleSet(bool& is_set, u64 aruid) {
-    const u64 aruid_index = GetIndexFromAruid(aruid);
+Result NPadResource::IsSupportedNpadStyleSet(bool& is_set, uint64_t aruid) {
+    const uint64_t aruid_index = GetIndexFromAruid(aruid);
     if (aruid_index >= AruidIndexMax) {
         return ResultNpadNotConnected;
     }
@@ -379,8 +379,8 @@ Result NPadResource::IsSupportedNpadStyleSet(bool& is_set, u64 aruid) {
     return ResultSuccess;
 }
 
-Result NPadResource::SetNpadJoyHoldType(u64 aruid, NpadJoyHoldType hold_type) {
-    const u64 aruid_index = GetIndexFromAruid(aruid);
+Result NPadResource::SetNpadJoyHoldType(uint64_t aruid, NpadJoyHoldType hold_type) {
+    const uint64_t aruid_index = GetIndexFromAruid(aruid);
     if (aruid_index >= AruidIndexMax) {
         return ResultNpadNotConnected;
     }
@@ -392,8 +392,8 @@ Result NPadResource::SetNpadJoyHoldType(u64 aruid, NpadJoyHoldType hold_type) {
     return ResultSuccess;
 }
 
-Result NPadResource::GetNpadJoyHoldType(NpadJoyHoldType& hold_type, u64 aruid) const {
-    const u64 aruid_index = GetIndexFromAruid(aruid);
+Result NPadResource::GetNpadJoyHoldType(NpadJoyHoldType& hold_type, uint64_t aruid) const {
+    const uint64_t aruid_index = GetIndexFromAruid(aruid);
     if (aruid_index >= AruidIndexMax) {
         return ResultNpadNotConnected;
     }
@@ -407,9 +407,9 @@ Result NPadResource::GetNpadJoyHoldType(NpadJoyHoldType& hold_type, u64 aruid) c
     return ResultSuccess;
 }
 
-Result NPadResource::SetNpadHandheldActivationMode(u64 aruid,
+Result NPadResource::SetNpadHandheldActivationMode(uint64_t aruid,
                                                    NpadHandheldActivationMode activation_mode) {
-    const u64 aruid_index = GetIndexFromAruid(aruid);
+    const uint64_t aruid_index = GetIndexFromAruid(aruid);
     if (aruid_index >= AruidIndexMax) {
         return ResultNpadNotConnected;
     }
@@ -422,8 +422,8 @@ Result NPadResource::SetNpadHandheldActivationMode(u64 aruid,
 }
 
 Result NPadResource::GetNpadHandheldActivationMode(NpadHandheldActivationMode& activation_mode,
-                                                   u64 aruid) const {
-    const u64 aruid_index = GetIndexFromAruid(aruid);
+                                                   uint64_t aruid) const {
+    const uint64_t aruid_index = GetIndexFromAruid(aruid);
     if (aruid_index >= AruidIndexMax) {
         return ResultNpadNotConnected;
     }
@@ -433,8 +433,8 @@ Result NPadResource::GetNpadHandheldActivationMode(NpadHandheldActivationMode& a
 }
 
 Result NPadResource::SetSupportedNpadIdType(
-    u64 aruid, std::span<const NpadIdType> supported_npad_list) {
-    const u64 aruid_index = GetIndexFromAruid(aruid);
+    uint64_t aruid, std::span<const NpadIdType> supported_npad_list) {
+    const uint64_t aruid_index = GetIndexFromAruid(aruid);
     if (aruid_index >= AruidIndexMax) {
         return ResultNpadNotConnected;
     }
@@ -450,16 +450,16 @@ Result NPadResource::SetSupportedNpadIdType(
     return result;
 }
 
-bool NPadResource::IsControllerSupported(u64 aruid, NpadStyleIndex style_index) const {
-    const u64 aruid_index = GetIndexFromAruid(aruid);
+bool NPadResource::IsControllerSupported(uint64_t aruid, NpadStyleIndex style_index) const {
+    const uint64_t aruid_index = GetIndexFromAruid(aruid);
     if (aruid_index >= AruidIndexMax) {
         return false;
     }
     return state[aruid_index].data.IsNpadStyleIndexSupported(style_index);
 }
 
-Result NPadResource::SetLrAssignmentMode(u64 aruid, bool is_enabled) {
-    const u64 aruid_index = GetIndexFromAruid(aruid);
+Result NPadResource::SetLrAssignmentMode(uint64_t aruid, bool is_enabled) {
+    const uint64_t aruid_index = GetIndexFromAruid(aruid);
     if (aruid_index >= AruidIndexMax) {
         return ResultNpadNotConnected;
     }
@@ -471,8 +471,8 @@ Result NPadResource::SetLrAssignmentMode(u64 aruid, bool is_enabled) {
     return ResultSuccess;
 }
 
-Result NPadResource::GetLrAssignmentMode(bool& is_enabled, u64 aruid) const {
-    const u64 aruid_index = GetIndexFromAruid(aruid);
+Result NPadResource::GetLrAssignmentMode(bool& is_enabled, uint64_t aruid) const {
+    const uint64_t aruid_index = GetIndexFromAruid(aruid);
     if (aruid_index >= AruidIndexMax) {
         return ResultNpadNotConnected;
     }
@@ -481,8 +481,8 @@ Result NPadResource::GetLrAssignmentMode(bool& is_enabled, u64 aruid) const {
     return ResultSuccess;
 }
 
-Result NPadResource::SetAssigningSingleOnSlSrPress(u64 aruid, bool is_enabled) {
-    const u64 aruid_index = GetIndexFromAruid(aruid);
+Result NPadResource::SetAssigningSingleOnSlSrPress(uint64_t aruid, bool is_enabled) {
+    const uint64_t aruid_index = GetIndexFromAruid(aruid);
     if (aruid_index >= AruidIndexMax) {
         return ResultNpadNotConnected;
     }
@@ -494,8 +494,8 @@ Result NPadResource::SetAssigningSingleOnSlSrPress(u64 aruid, bool is_enabled) {
     return ResultSuccess;
 }
 
-Result NPadResource::IsAssigningSingleOnSlSrPressEnabled(bool& is_enabled, u64 aruid) const {
-    const u64 aruid_index = GetIndexFromAruid(aruid);
+Result NPadResource::IsAssigningSingleOnSlSrPressEnabled(bool& is_enabled, uint64_t aruid) const {
+    const uint64_t aruid_index = GetIndexFromAruid(aruid);
     if (aruid_index >= AruidIndexMax) {
         return ResultNpadNotConnected;
     }
@@ -504,10 +504,10 @@ Result NPadResource::IsAssigningSingleOnSlSrPressEnabled(bool& is_enabled, u64 a
     return ResultSuccess;
 }
 
-Result NPadResource::AcquireNpadStyleSetUpdateEventHandle(u64 aruid,
+Result NPadResource::AcquireNpadStyleSetUpdateEventHandle(uint64_t aruid,
                                                           Kernel::KReadableEvent** out_event,
                                                           NpadIdType npad_id) {
-    const u64 aruid_index = GetIndexFromAruid(aruid);
+    const uint64_t aruid_index = GetIndexFromAruid(aruid);
     if (aruid_index >= AruidIndexMax) {
         return ResultNpadNotConnected;
     }
@@ -531,8 +531,8 @@ Result NPadResource::AcquireNpadStyleSetUpdateEventHandle(u64 aruid,
     return ResultSuccess;
 }
 
-Result NPadResource::SignalStyleSetUpdateEvent(u64 aruid, NpadIdType npad_id) {
-    const u64 aruid_index = GetIndexFromAruid(aruid);
+Result NPadResource::SignalStyleSetUpdateEvent(uint64_t aruid, NpadIdType npad_id) {
+    const uint64_t aruid_index = GetIndexFromAruid(aruid);
     if (aruid_index >= AruidIndexMax) {
         return ResultNpadNotConnected;
     }
@@ -543,9 +543,9 @@ Result NPadResource::SignalStyleSetUpdateEvent(u64 aruid, NpadIdType npad_id) {
     return ResultSuccess;
 }
 
-Result NPadResource::GetHomeProtectionEnabled(bool& is_enabled, u64 aruid,
+Result NPadResource::GetHomeProtectionEnabled(bool& is_enabled, uint64_t aruid,
                                               NpadIdType npad_id) const {
-    const u64 aruid_index = GetIndexFromAruid(aruid);
+    const uint64_t aruid_index = GetIndexFromAruid(aruid);
     if (aruid_index >= AruidIndexMax) {
         return ResultNpadNotConnected;
     }
@@ -554,9 +554,9 @@ Result NPadResource::GetHomeProtectionEnabled(bool& is_enabled, u64 aruid,
     return ResultSuccess;
 }
 
-Result NPadResource::SetHomeProtectionEnabled(u64 aruid, NpadIdType npad_id,
+Result NPadResource::SetHomeProtectionEnabled(uint64_t aruid, NpadIdType npad_id,
                                               bool is_enabled) {
-    const u64 aruid_index = GetIndexFromAruid(aruid);
+    const uint64_t aruid_index = GetIndexFromAruid(aruid);
     if (aruid_index >= AruidIndexMax) {
         return ResultNpadNotConnected;
     }
@@ -568,8 +568,8 @@ Result NPadResource::SetHomeProtectionEnabled(u64 aruid, NpadIdType npad_id,
     return ResultSuccess;
 }
 
-Result NPadResource::SetNpadAnalogStickUseCenterClamp(u64 aruid, bool is_enabled) {
-    const u64 aruid_index = GetIndexFromAruid(aruid);
+Result NPadResource::SetNpadAnalogStickUseCenterClamp(uint64_t aruid, bool is_enabled) {
+    const uint64_t aruid_index = GetIndexFromAruid(aruid);
     if (aruid_index >= AruidIndexMax) {
         return ResultNpadNotConnected;
     }
@@ -581,9 +581,9 @@ Result NPadResource::SetNpadAnalogStickUseCenterClamp(u64 aruid, bool is_enabled
     return ResultSuccess;
 }
 
-Result NPadResource::SetButtonConfig(u64 aruid, NpadIdType npad_id, std::size_t index,
+Result NPadResource::SetButtonConfig(uint64_t aruid, NpadIdType npad_id, std::size_t index,
                                      Core::HID::NpadButton button_config) {
-    const u64 aruid_index = GetIndexFromAruid(aruid);
+    const uint64_t aruid_index = GetIndexFromAruid(aruid);
     if (aruid_index >= AruidIndexMax) {
         return ResultNpadNotConnected;
     }
@@ -592,10 +592,10 @@ Result NPadResource::SetButtonConfig(u64 aruid, NpadIdType npad_id, std::size_t 
     return ResultSuccess;
 }
 
-Core::HID::NpadButton NPadResource::GetButtonConfig(u64 aruid, NpadIdType npad_id,
+Core::HID::NpadButton NPadResource::GetButtonConfig(uint64_t aruid, NpadIdType npad_id,
                                                     std::size_t index, Core::HID::NpadButton mask,
                                                     bool is_enabled) {
-    const u64 aruid_index = GetIndexFromAruid(aruid);
+    const uint64_t aruid_index = GetIndexFromAruid(aruid);
     if (aruid_index >= AruidIndexMax) {
         return Core::HID::NpadButton::None;
     }
@@ -616,16 +616,16 @@ void NPadResource::ResetButtonConfig() {
     }
 }
 
-Result NPadResource::SetNpadCaptureButtonAssignment(u64 aruid,
+Result NPadResource::SetNpadCaptureButtonAssignment(uint64_t aruid,
                                                     NpadStyleSet npad_style_set,
                                                     Core::HID::NpadButton button_assignment) {
-    const u64 aruid_index = GetIndexFromAruid(aruid);
+    const uint64_t aruid_index = GetIndexFromAruid(aruid);
     if (aruid_index >= AruidIndexMax) {
         return ResultNpadNotConnected;
     }
 
     // Must be a power of two
-    const auto raw_styleset = static_cast<u32>(npad_style_set);
+    const uint32_t raw_styleset = static_cast<uint32_t>(npad_style_set);
     if (raw_styleset == 0 && (raw_styleset & (raw_styleset - 1)) != 0) {
         return ResultMultipleStyleSetSelected;
     }
@@ -650,8 +650,8 @@ Result NPadResource::SetNpadCaptureButtonAssignment(u64 aruid,
     return ResultSuccess;
 }
 
-Result NPadResource::ClearNpadCaptureButtonAssignment(u64 aruid) {
-    const u64 aruid_index = GetIndexFromAruid(aruid);
+Result NPadResource::ClearNpadCaptureButtonAssignment(uint64_t aruid) {
+    const uint64_t aruid_index = GetIndexFromAruid(aruid);
     if (aruid_index >= AruidIndexMax) {
         return ResultNpadNotConnected;
     }
@@ -666,16 +666,16 @@ Result NPadResource::ClearNpadCaptureButtonAssignment(u64 aruid) {
 }
 
 std::size_t NPadResource::GetNpadCaptureButtonAssignment(std::span<Core::HID::NpadButton> out_list,
-                                                         u64 aruid) const {
-    const u64 aruid_index = GetIndexFromAruid(aruid);
+                                                         uint64_t aruid) const {
+    const uint64_t aruid_index = GetIndexFromAruid(aruid);
     if (aruid_index >= AruidIndexMax) {
         return 0;
     }
     return state[aruid_index].data.GetNpadCaptureButtonAssignmentList(out_list);
 }
 
-void NPadResource::SetNpadRevision(u64 aruid, NpadRevision revision) {
-    const u64 aruid_index = GetIndexFromAruid(aruid);
+void NPadResource::SetNpadRevision(uint64_t aruid, NpadRevision revision) {
+    const uint64_t aruid_index = GetIndexFromAruid(aruid);
     if (aruid_index >= AruidIndexMax) {
         return;
     }
@@ -683,8 +683,8 @@ void NPadResource::SetNpadRevision(u64 aruid, NpadRevision revision) {
     state[aruid_index].npad_revision = revision;
 }
 
-Result NPadResource::SetNpadSystemExtStateEnabled(u64 aruid, bool is_enabled) {
-    const u64 aruid_index = GetIndexFromAruid(aruid);
+Result NPadResource::SetNpadSystemExtStateEnabled(uint64_t aruid, bool is_enabled) {
+    const uint64_t aruid_index = GetIndexFromAruid(aruid);
     if (aruid_index >= AruidIndexMax) {
         return ResultNpadNotConnected;
     }

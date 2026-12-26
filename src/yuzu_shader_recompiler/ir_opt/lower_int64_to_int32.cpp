@@ -14,10 +14,10 @@ namespace Shader::Optimization {
 namespace {
 std::pair<IR::U32, IR::U32> Unpack(IR::IREmitter& ir, const IR::Value& packed) {
     if (packed.IsImmediate()) {
-        const u64 value{packed.U64()};
+        const uint64_t value{packed.U64()};
         return {
-            ir.Imm32(static_cast<u32>(value)),
-            ir.Imm32(static_cast<u32>(value >> 32)),
+            ir.Imm32(static_cast<uint32_t>(value)),
+            ir.Imm32(static_cast<uint32_t>(value >> 32)),
         };
     } else {
         return std::pair<IR::U32, IR::U32>{

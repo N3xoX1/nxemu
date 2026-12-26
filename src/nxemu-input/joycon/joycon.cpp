@@ -3,15 +3,15 @@
 
 #include "yuzu_common/format.h"
 
+#include "common/polyfill_ranges.h"
+#include "common/polyfill_thread.h"
+#include "common/thread.h"
 #include "input_settings.h"
 #include "joycon/joycon.h"
 #include "joycon/joycon_driver.h"
 #include "joycon/joycon_types.h"
-#include "yuzu_common/param_package.h"
-#include "common/polyfill_ranges.h"
-#include "common/polyfill_thread.h"
-#include "common/thread.h"
 #include "yuzu_common/common_types.h"
+#include "yuzu_common/param_package.h"
 
 Joycons::Joycons(const std::string & input_engine_) :
     InputEngine(input_engine_)

@@ -15,7 +15,7 @@ namespace Kernel {
 // - Second to ensure all host backing memory used is aligned to 256 bytes due
 // to strict alignment restrictions on GPU memory.
 
-using PhysicalMemoryVector = std::vector<u8, Common::AlignmentAllocator<u8, 256>>;
+using PhysicalMemoryVector = std::vector<uint8_t, Common::AlignmentAllocator<uint8_t, 256>>;
 class PhysicalMemory final : public PhysicalMemoryVector {
     using PhysicalMemoryVector::PhysicalMemoryVector;
 };

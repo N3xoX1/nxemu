@@ -4,18 +4,18 @@
 #include <optional>
 
 #include "common/bit_field.h"
-#include "yuzu_common/common_types.h"
+#include <cstdint>
 #include "yuzu_shader_recompiler/frontend/maxwell/translate/impl/impl.h"
 
 namespace Shader::Maxwell {
 namespace {
-enum class Mode : u64 {
+enum class Mode : uint64_t {
     Dimension = 1,
     TextureType = 2,
     SamplePos = 5,
 };
 
-IR::Value Query(TranslatorVisitor& v, const IR::U32& handle, Mode mode, IR::Reg src_reg, u64 mask) {
+IR::Value Query(TranslatorVisitor& v, const IR::U32& handle, Mode mode, IR::Reg src_reg, uint64_t mask) {
     switch (mode) {
     case Mode::Dimension: {
         const bool needs_num_mips{((mask >> 3) & 1) != 0};
@@ -38,14 +38,14 @@ IR::Value Query(TranslatorVisitor& v, const IR::U32& handle, Mode mode, IR::Reg 
     }
 }
 
-void Impl(TranslatorVisitor& v, u64 insn, std::optional<u32> cbuf_offset) {
+void Impl(TranslatorVisitor& v, uint64_t insn, std::optional<uint32_t> cbuf_offset) {
     union {
-        u64 raw;
-        BitField<49, 1, u64> nodep;
+        uint64_t raw;
+        BitField<49, 1, uint64_t> nodep;
         BitField<0, 8, IR::Reg> dest_reg;
         BitField<8, 8, IR::Reg> src_reg;
         BitField<22, 3, Mode> mode;
-        BitField<31, 4, u64> mask;
+        BitField<31, 4, uint64_t> mask;
     } const txq{insn};
 
     IR::Reg src_reg{txq.src_reg};
@@ -68,16 +68,16 @@ void Impl(TranslatorVisitor& v, u64 insn, std::optional<u32> cbuf_offset) {
 }
 } // Anonymous namespace
 
-void TranslatorVisitor::TXQ(u64 insn) {
+void TranslatorVisitor::TXQ(uint64_t insn) {
     union {
-        u64 raw;
-        BitField<36, 13, u64> cbuf_offset;
+        uint64_t raw;
+        BitField<36, 13, uint64_t> cbuf_offset;
     } const txq{insn};
 
-    Impl(*this, insn, static_cast<u32>(txq.cbuf_offset * 4));
+    Impl(*this, insn, static_cast<uint32_t>(txq.cbuf_offset * 4));
 }
 
-void TranslatorVisitor::TXQ_b(u64 insn) {
+void TranslatorVisitor::TXQ_b(uint64_t insn) {
     Impl(*this, insn, std::nullopt);
 }
 

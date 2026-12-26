@@ -13,7 +13,7 @@ NpadGcVibrationDevice::NpadGcVibrationDevice() {}
 
 Result NpadGcVibrationDevice::Activate() {
     if (ref_counter == 0 && is_mounted) {
-        f32 volume = 1.0f;
+        float volume = 1.0f;
         const auto result = vibration_handler->GetVibrationVolume(volume);
         if (result.IsSuccess()) {
             xcd_handle->SetVibration(adapter_slot, Core::HID::VibrationGcErmCommand::Stop);
@@ -26,7 +26,7 @@ Result NpadGcVibrationDevice::Activate() {
 
 Result NpadGcVibrationDevice::Deactivate() {
     if (ref_counter == 1 && is_mounted) {
-        f32 volume = 1.0f;
+        float volume = 1.0f;
         const auto result = vibration_handler->GetVibrationVolume(volume);
         if (result.IsSuccess()) {
             xcd_handle->SetVibration(adapter_slot, Core::HID::VibrationGcErmCommand::Stop);
@@ -40,7 +40,7 @@ Result NpadGcVibrationDevice::Deactivate() {
     return ResultSuccess;
 }
 
-Result NpadGcVibrationDevice::Mount(IAbstractedPad& abstracted_pad, u32 slot,
+Result NpadGcVibrationDevice::Mount(IAbstractedPad& abstracted_pad, uint32_t slot,
                                     NpadVibration* handler) {
     if (!abstracted_pad.internal_flags.is_connected) {
         return ResultSuccess;
@@ -57,7 +57,7 @@ Result NpadGcVibrationDevice::Mount(IAbstractedPad& abstracted_pad, u32 slot,
         return ResultSuccess;
     }
 
-    f32 volume{1.0f};
+    float volume{1.0f};
     const auto result = vibration_handler->GetVibrationVolume(volume);
     if (result.IsSuccess()) {
         xcd_handle->SetVibration(adapter_slot, Core::HID::VibrationGcErmCommand::Stop);
@@ -72,7 +72,7 @@ Result NpadGcVibrationDevice::Unmount() {
         return ResultSuccess;
     }
 
-    f32 volume{1.0f};
+    float volume{1.0f};
     const auto result = vibration_handler->GetVibrationVolume(volume);
     if (result.IsSuccess()) {
         xcd_handle->SetVibration(adapter_slot, Core::HID::VibrationGcErmCommand::Stop);
@@ -86,7 +86,7 @@ Result NpadGcVibrationDevice::SendVibrationGcErmCommand(Core::HID::VibrationGcEr
     if (!is_mounted) {
         return ResultSuccess;
     }
-    f32 volume = 1.0f;
+    float volume = 1.0f;
     const auto result = vibration_handler->GetVibrationVolume(volume);
     if (result.IsError()) {
         return result;
@@ -110,7 +110,7 @@ Result NpadGcVibrationDevice::GetActualVibrationGcErmCommand(
         return ResultSuccess;
     }
 
-    f32 volume = 1.0f;
+    float volume = 1.0f;
     const auto result = vibration_handler->GetVibrationVolume(volume);
     if (result.IsError()) {
         return result;
@@ -130,7 +130,7 @@ Result NpadGcVibrationDevice::SendVibrationNotificationPattern(
         return ResultSuccess;
     }
 
-    f32 volume = 1.0f;
+    float volume = 1.0f;
     const auto result = vibration_handler->GetVibrationVolume(volume);
     if (result.IsError()) {
         return result;

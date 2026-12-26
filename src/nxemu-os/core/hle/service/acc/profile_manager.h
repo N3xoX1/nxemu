@@ -7,7 +7,7 @@
 #include <optional>
 
 #include "yuzu_common/common_funcs.h"
-#include "yuzu_common/common_types.h"
+#include <cstdint>
 #include "common/swap.h"
 #include "common/uuid.h"
 #include "core/hle/result.h"
@@ -17,15 +17,15 @@ namespace Service::Account {
 constexpr std::size_t MAX_USERS{8};
 constexpr std::size_t profile_username_size{32};
 
-using ProfileUsername = std::array<u8, profile_username_size>;
+using ProfileUsername = std::array<uint8_t, profile_username_size>;
 using UserIDArray = std::array<Common::UUID, MAX_USERS>;
 
 /// Contains extra data related to a user.
 /// TODO: RE this structure
 struct UserData {
     INSERT_PADDING_WORDS_NOINIT(1);
-    u32 icon_id;
-    u8 bg_color_id;
+    uint32_t icon_id;
+    uint8_t bg_color_id;
     INSERT_PADDING_BYTES_NOINIT(0x7);
     INSERT_PADDING_BYTES_NOINIT(0x10);
     INSERT_PADDING_BYTES_NOINIT(0x60);
@@ -37,7 +37,7 @@ static_assert(sizeof(UserData) == 0x80, "UserData structure has incorrect size")
 struct ProfileInfo {
     Common::UUID user_uuid{};
     ProfileUsername username{};
-    u64 creation_time{};
+    uint64_t creation_time{};
     UserData data{}; // TODO(ognik): Work out what this is
     bool is_open{};
 };

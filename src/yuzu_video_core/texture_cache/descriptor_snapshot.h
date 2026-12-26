@@ -6,7 +6,8 @@
 #include <span>
 #include <vector>
 
-#include "yuzu_common/common_types.h"
+#include "yuzu_video_core/address_types.h"
+#include <cstdint>
 
 namespace VideoCommon {
 
@@ -20,16 +21,16 @@ bool RefreshDescriptorSnapshot(const Memory& memory, GPUVAddr address, size_t co
         return changed;
     }
     const size_t bytes = count * sizeof(Descriptor);
-    const u8* guest = memory.GetSpan(address, bytes);
+    const uint8_t* guest = memory.GetSpan(address, bytes);
     if (!guest) {
         if (snapshot.size() == count &&
             memory.MatchesBlockUnsafe(address,
-                                      {reinterpret_cast<const u8*>(snapshot.data()), bytes})) {
+                                      {reinterpret_cast<const uint8_t*>(snapshot.data()), bytes})) {
             return false;
         }
         scratch.resize(count);
         memory.ReadBlockUnsafe(address, scratch.data(), bytes);
-        guest = reinterpret_cast<const u8*>(scratch.data());
+        guest = reinterpret_cast<const uint8_t*>(scratch.data());
     }
     if (snapshot.size() == count && std::memcmp(snapshot.data(), guest, bytes) == 0) {
         return false;

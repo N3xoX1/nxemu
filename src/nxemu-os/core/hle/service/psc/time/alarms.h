@@ -21,7 +21,7 @@ class System;
 namespace Service::PSC::Time {
 class TimeManager;
 
-enum AlarmType : u32 {
+enum AlarmType : uint32_t {
     WakeupAlarm = 0,
     BackgroundTaskAlarm = 1,
 };
@@ -36,15 +36,15 @@ struct Alarm : public Common::IntrusiveListBaseNode<Alarm> {
         return m_event->GetReadableEvent();
     }
 
-    s64 GetAlertTime() const {
+    int64_t GetAlertTime() const {
         return m_alert_time;
     }
 
-    void SetAlertTime(s64 time) {
+    void SetAlertTime(int64_t time) {
         m_alert_time = time;
     }
 
-    u32 GetPriority() const {
+    uint32_t GetPriority() const {
         return m_priority;
     }
 
@@ -62,9 +62,9 @@ struct Alarm : public Common::IntrusiveListBaseNode<Alarm> {
 
     KernelHelpers::ServiceContext& m_ctx;
 
-    u32 m_priority;
+    uint32_t m_priority;
     Kernel::KEvent* m_event{};
-    s64 m_alert_time{};
+    int64_t m_alert_time{};
     // TODO
     // nn::psc::sf::IPmStateLock* m_lock_service{};
 };
@@ -79,11 +79,11 @@ public:
         return *m_event;
     }
 
-    s64 GetRawTime() {
+    int64_t GetRawTime() {
         return m_steady_clock.GetRawTime();
     }
 
-    Result Enable(Alarm& alarm, s64 time);
+    Result Enable(Alarm& alarm, int64_t time);
     void Disable(Alarm& alarm);
     void CheckAndSignal();
     bool GetClosestAlarm(Alarm** out_alarm);

@@ -29,35 +29,35 @@ U1 IREmitter::Imm1(bool value) const {
     return U1{Value{value}};
 }
 
-U8 IREmitter::Imm8(u8 value) const {
+U8 IREmitter::Imm8(uint8_t value) const {
     return U8{Value{value}};
 }
 
-U16 IREmitter::Imm16(u16 value) const {
+U16 IREmitter::Imm16(uint16_t value) const {
     return U16{Value{value}};
 }
 
-U32 IREmitter::Imm32(u32 value) const {
+U32 IREmitter::Imm32(uint32_t value) const {
     return U32{Value{value}};
 }
 
-U32 IREmitter::Imm32(s32 value) const {
-    return U32{Value{static_cast<u32>(value)}};
+U32 IREmitter::Imm32(int32_t value) const {
+    return U32{Value{static_cast<uint32_t>(value)}};
 }
 
-F32 IREmitter::Imm32(f32 value) const {
+F32 IREmitter::Imm32(float value) const {
     return F32{Value{value}};
 }
 
-U64 IREmitter::Imm64(u64 value) const {
+U64 IREmitter::Imm64(uint64_t value) const {
     return U64{Value{value}};
 }
 
-U64 IREmitter::Imm64(s64 value) const {
-    return U64{Value{static_cast<u64>(value)}};
+U64 IREmitter::Imm64(int64_t value) const {
+    return U64{Value{static_cast<uint64_t>(value)}};
 }
 
-F64 IREmitter::Imm64(f64 value) const {
+F64 IREmitter::Imm64(double value) const {
     return F64{Value{value}};
 }
 
@@ -131,11 +131,11 @@ void IREmitter::SetPred(IR::Pred pred, const U1& value) {
     }
 }
 
-U1 IREmitter::GetGotoVariable(u32 id) {
+U1 IREmitter::GetGotoVariable(uint32_t id) {
     return Inst<U1>(Opcode::GetGotoVariable, id);
 }
 
-void IREmitter::SetGotoVariable(u32 id, const U1& value) {
+void IREmitter::SetGotoVariable(uint32_t id, const U1& value) {
     Inst(Opcode::SetGotoVariable, id, value);
 }
 
@@ -327,7 +327,7 @@ void IREmitter::SetPatch(Patch patch, const F32& value) {
     Inst(Opcode::SetPatch, patch, value);
 }
 
-void IREmitter::SetFragColor(u32 index, u32 component, const F32& value) {
+void IREmitter::SetFragColor(uint32_t index, uint32_t component, const F32& value) {
     Inst(Opcode::SetFragColor, Imm32(index), Imm32(component), value);
 }
 
@@ -606,7 +606,7 @@ Value IREmitter::CompositeExtract(const Value& vector, size_t element) {
         if (element >= limit) {
             throw InvalidArgument("Out of bounds element {}", element);
         }
-        return Inst(opcode, vector, Value{static_cast<u32>(element)});
+        return Inst(opcode, vector, Value{static_cast<uint32_t>(element)});
     }};
     switch (vector.Type()) {
     case Type::U32x2:
@@ -643,7 +643,7 @@ Value IREmitter::CompositeInsert(const Value& vector, const Value& object, size_
         if (element >= limit) {
             throw InvalidArgument("Out of bounds element {}", element);
         }
-        return Inst(opcode, vector, object, Value{static_cast<u32>(element)});
+        return Inst(opcode, vector, object, Value{static_cast<uint32_t>(element)});
     }};
     switch (vector.Type()) {
     case Type::U32x2:

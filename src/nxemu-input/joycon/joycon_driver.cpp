@@ -2,6 +2,9 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 
 #include "joycon/joycon_driver.h"
+#include "common/scope_exit.h"
+#include "common/swap.h"
+#include "common/thread.h"
 #include "device_interface.h"
 #include "joycon/calibration.h"
 #include "joycon/generic_functions.h"
@@ -10,11 +13,8 @@
 #include "joycon/poller.h"
 #include "joycon/ringcon.h"
 #include "joycon/rumble.h"
-#include "yuzu_common/logging/log.h"
-#include "common/scope_exit.h"
 #include "yuzu_common/common_types.h"
-#include "common/swap.h"
-#include "common/thread.h"
+#include "yuzu_common/logging/log.h"
 
 JoyconDriver::JoyconDriver(std::size_t port_) :
     m_port{port_}

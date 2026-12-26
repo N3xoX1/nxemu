@@ -7,7 +7,7 @@
 #include <span>
 
 #include "nxemu-audio/renderer/upsampler/upsampler_info.h"
-#include "yuzu_common/common_types.h"
+#include <cstdint>
 
 namespace AudioCore::Renderer {
 /**
@@ -15,7 +15,7 @@ namespace AudioCore::Renderer {
  */
 class UpsamplerManager {
 public:
-    UpsamplerManager(u32 count, std::span<UpsamplerInfo> infos, std::span<s32> workbuffer);
+    UpsamplerManager(uint32_t count, std::span<UpsamplerInfo> infos, std::span<int32_t> workbuffer);
 
     /**
      * Allocate a new UpsamplerInfo.
@@ -33,11 +33,11 @@ public:
 
 private:
     /// Maximum number of upsamplers in the buffer
-    const u32 count;
+    const uint32_t count;
     /// Upsamplers buffer
     std::span<UpsamplerInfo> upsampler_infos;
     /// Workbuffer for upsampling samples
-    std::span<s32> workbuffer;
+    std::span<int32_t> workbuffer;
     /// Lock for allocate/free
     std::mutex lock{};
 };

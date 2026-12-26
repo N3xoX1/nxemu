@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 
 #include "common/scope_exit.h"
-#include "yuzu_common/common_types.h"
+#include <cstdint>
 #include "yuzu_common/logging/log.h"
 #include "core/core.h"
 #include "core/hle/kernel/k_process.h"
@@ -34,7 +34,7 @@ Result CreateResourceLimit(Core::System& system, Handle* out_handle) {
     R_RETURN(GetCurrentProcess(kernel).GetHandleTable().Add(out_handle, resource_limit));
 }
 
-Result GetResourceLimitLimitValue(Core::System& system, s64* out_limit_value,
+Result GetResourceLimitLimitValue(Core::System& system, int64_t* out_limit_value,
                                   Handle resource_limit_handle, LimitableResource which) {
     LOG_DEBUG(Kernel_SVC, "called, resource_limit_handle={:08X}, which={}", resource_limit_handle,
               which);
@@ -54,7 +54,7 @@ Result GetResourceLimitLimitValue(Core::System& system, s64* out_limit_value,
     R_SUCCEED();
 }
 
-Result GetResourceLimitCurrentValue(Core::System& system, s64* out_current_value,
+Result GetResourceLimitCurrentValue(Core::System& system, int64_t* out_current_value,
                                     Handle resource_limit_handle, LimitableResource which) {
     LOG_DEBUG(Kernel_SVC, "called, resource_limit_handle={:08X}, which={}", resource_limit_handle,
               which);
@@ -75,7 +75,7 @@ Result GetResourceLimitCurrentValue(Core::System& system, s64* out_current_value
 }
 
 Result SetResourceLimitLimitValue(Core::System& system, Handle resource_limit_handle,
-                                  LimitableResource which, s64 limit_value) {
+                                  LimitableResource which, int64_t limit_value) {
     LOG_DEBUG(Kernel_SVC, "called, resource_limit_handle={:08X}, which={}, limit_value={}",
               resource_limit_handle, which, limit_value);
 

@@ -8,7 +8,8 @@
 #include "core/hle/service/am/applet_data_broker.h"
 #include "core/hle/service/am/service/storage.h"
 #include "common/hex_util.h"
-#include "yuzu_common/common_types.h"
+#include <array>
+#include <cstdint>
 #include "yuzu_common/logging/log.h"
 #include "common/asserts.h"
 
@@ -58,9 +59,9 @@ void Auth::Initialize()
     {
         INSERT_PADDING_BYTES(4);
         AuthAppletType type;
-        u8 arg0;
-        u8 arg1;
-        u8 arg2;
+        uint8_t arg0;
+        uint8_t arg1;
+        uint8_t arg2;
         INSERT_PADDING_BYTES(1);
     };
     static_assert(sizeof(Arg) == 0xC, "Arg (AuthApplet) has incorrect size.");
@@ -105,7 +106,7 @@ void Auth::AuthFinished(bool is_successful)
 
     Return return_{GetStatus()};
 
-    std::vector<u8> out(sizeof(Return));
+    std::vector<uint8_t> out(sizeof(Return));
     std::memcpy(out.data(), &return_, sizeof(Return));
 
     PushOutData(std::make_shared<IStorage>(system, std::move(out)));
@@ -155,7 +156,7 @@ void PhotoViewer::Execute()
 
 void PhotoViewer::ViewFinished()
 {
-    PushOutData(std::make_shared<IStorage>(system, std::vector<u8>{}));
+    PushOutData(std::make_shared<IStorage>(system, std::vector<uint8_t>{}));
     Exit();
 }
 
@@ -175,8 +176,8 @@ void NetConnect::Execute() {
     }
     complete = true;
     // nifmLa expects a status word followed by the connection Result.
-    const std::array<u32, 2> result{0, Result{ErrorModule::NIFM, 1111}.raw};
-    std::vector<u8> data(sizeof(result));
+    const std::array<uint32_t, 2> result{0, Result{ErrorModule::NIFM, 1111}.raw};
+    std::vector<uint8_t> data(sizeof(result));
     std::memcpy(data.data(), result.data(), sizeof(result));
     PushOutData(std::make_shared<IStorage>(system, std::move(data)));
     LOG_INFO(Service_AM, "Network connection applet completed with network communication disabled");
@@ -212,8 +213,8 @@ void StubApplet::ExecuteInteractive()
     LOG_WARNING(Service_AM, "called (STUBBED)");
     LogCurrentStorage(applet.lock(), "ExecuteInteractive");
 
-    PushOutData(std::make_shared<IStorage>(system, std::vector<u8>(0x1000)));
-    PushInteractiveOutData(std::make_shared<IStorage>(system, std::vector<u8>(0x1000)));
+    PushOutData(std::make_shared<IStorage>(system, std::vector<uint8_t>(0x1000)));
+    PushInteractiveOutData(std::make_shared<IStorage>(system, std::vector<uint8_t>(0x1000)));
     Exit();
 }
 
@@ -222,8 +223,8 @@ void StubApplet::Execute()
     LOG_WARNING(Service_AM, "called (STUBBED)");
     LogCurrentStorage(applet.lock(), "Execute");
 
-    PushOutData(std::make_shared<IStorage>(system, std::vector<u8>(0x1000)));
-    PushInteractiveOutData(std::make_shared<IStorage>(system, std::vector<u8>(0x1000)));
+    PushOutData(std::make_shared<IStorage>(system, std::vector<uint8_t>(0x1000)));
+    PushInteractiveOutData(std::make_shared<IStorage>(system, std::vector<uint8_t>(0x1000)));
     Exit();
 }
 

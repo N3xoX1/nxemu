@@ -4,30 +4,30 @@
 #include <string>
 #include <nxemu-core/settings/identifiers.h>
 #include <nxemu-module-spec/video.h>
-#include <yuzu_common/common_types.h>
+#include <cstdint>
 
 namespace Settings
 {
 
 struct ResolutionScalingInfo
 {
-    u32 up_scale{1};
-    u32 down_shift{0};
-    f32 up_factor{1.0f};
-    f32 down_factor{1.0f};
+    uint32_t up_scale{1};
+    uint32_t down_shift{0};
+    float up_factor{1.0f};
+    float down_factor{1.0f};
     bool active{};
     bool downscale{};
 
-    s32 ScaleUp(s32 value) const
+    int32_t ScaleUp(int32_t value) const
     {
         if (value == 0)
         {
             return 0;
         }
-        return std::max((value * static_cast<s32>(up_scale)) >> static_cast<s32>(down_shift), 1);
+        return std::max((value * static_cast<int32_t>(up_scale)) >> static_cast<int32_t>(down_shift), 1);
     }
 
-    u32 ScaleUp(u32 value) const
+    uint32_t ScaleUp(uint32_t value) const
     {
         if (value == 0U)
         {
@@ -90,9 +90,9 @@ struct VideoSettings
     int32_t cas_sharpening_slider;
     bool fsr_legacy_benchmark;
 
-    u8 bg_red;
-    u8 bg_green;
-    u8 bg_blue;
+    uint8_t bg_red;
+    uint8_t bg_green;
+    uint8_t bg_blue;
 
     AstcRecompression astc_recompression;
     AstcRecompression global_astc_recompression;

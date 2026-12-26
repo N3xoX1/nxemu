@@ -13,7 +13,7 @@ NpadVibrationDevice::NpadVibrationDevice() {}
 
 Result NpadVibrationDevice::Activate() {
     if (ref_counter == 0 && is_mounted) {
-        f32 volume = 1.0f;
+        float volume = 1.0f;
         const auto result = vibration_handler->GetVibrationVolume(volume);
         if (result.IsSuccess()) {
             xcd_handle->SetVibration(device_index, Core::HID::DEFAULT_VIBRATION_VALUE);
@@ -27,7 +27,7 @@ Result NpadVibrationDevice::Activate() {
 
 Result NpadVibrationDevice::Deactivate() {
     if (ref_counter == 1 && is_mounted) {
-        f32 volume = 1.0f;
+        float volume = 1.0f;
         const auto result = vibration_handler->GetVibrationVolume(volume);
         if (result.IsSuccess()) {
             xcd_handle->SetVibration(device_index, Core::HID::DEFAULT_VIBRATION_VALUE);
@@ -56,7 +56,7 @@ Result NpadVibrationDevice::Mount(IAbstractedPad& abstracted_pad, Core::HID::Dev
         return ResultSuccess;
     }
 
-    f32 volume{1.0f};
+    float volume{1.0f};
     const auto result = vibration_handler->GetVibrationVolume(volume);
     if (result.IsSuccess()) {
         xcd_handle->SetVibration(false);
@@ -71,7 +71,7 @@ Result NpadVibrationDevice::Unmount() {
         return ResultSuccess;
     }
 
-    f32 volume{1.0f};
+    float volume{1.0f};
     const auto result = vibration_handler->GetVibrationVolume(volume);
     if (result.IsSuccess()) {
         xcd_handle->SetVibration(device_index, Core::HID::DEFAULT_VIBRATION_VALUE);
@@ -89,7 +89,7 @@ Result NpadVibrationDevice::SendVibrationValue(const Core::HID::VibrationValue& 
         return ResultSuccess;
     }
 
-    f32 volume = 1.0f;
+    float volume = 1.0f;
     const auto result = vibration_handler->GetVibrationVolume(volume);
     if (result.IsError()) {
         return result;
@@ -107,12 +107,12 @@ Result NpadVibrationDevice::SendVibrationValue(const Core::HID::VibrationValue& 
     return ResultSuccess;
 }
 
-Result NpadVibrationDevice::SendVibrationNotificationPattern([[maybe_unused]] u32 pattern) {
+Result NpadVibrationDevice::SendVibrationNotificationPattern([[maybe_unused]] uint32_t pattern) {
     if (!is_mounted) {
         return ResultSuccess;
     }
 
-    f32 volume = 1.0f;
+    float volume = 1.0f;
     const auto result = vibration_handler->GetVibrationVolume(volume);
     if (result.IsError()) {
         return result;

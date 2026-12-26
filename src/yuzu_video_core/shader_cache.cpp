@@ -11,6 +11,7 @@
 #include "yuzu_shader_recompiler/exception.h"
 #include "yuzu_shader_recompiler/frontend/maxwell/control_flow.h"
 #include "yuzu_shader_recompiler/object_pool.h"
+#include "yuzu_video_core/address_types.h"
 #include "yuzu_video_core/control/channel_state.h"
 #include "yuzu_video_core/dirty_flags.h"
 #include "yuzu_video_core/engines/maxwell_3d.h"
@@ -22,7 +23,7 @@
 
 namespace VideoCommon {
 
-void ShaderCache::InvalidateRegion(VAddr addr, size_t size) {
+void ShaderCache::InvalidateRegion(DAddr addr, size_t size) {
     if (!MayContainShaders(addr, size)) {
         return;
     }
@@ -44,7 +45,7 @@ void ShaderCache::InvalidateRegions(std::span<const std::pair<DAddr, size_t>> se
     RemovePendingShaders();
 }
 
-void ShaderCache::OnCacheInvalidation(VAddr addr, size_t size) {
+void ShaderCache::OnCacheInvalidation(DAddr addr, size_t size) {
     if (!MayContainShaders(addr, size)) {
         return;
     }
@@ -60,7 +61,7 @@ void ShaderCache::SyncGuestHost() {
 ShaderCache::ShaderCache(Tegra::MaxwellDeviceMemoryManager& device_memory_)
     : device_memory{device_memory_} {}
 
-bool ShaderCache::RefreshStages(std::array<u64, 6>& unique_hashes) {
+bool ShaderCache::RefreshStages(std::array<uint64_t, 6>& unique_hashes) {
     Tegra::Engines::Maxwell3D::DirtyState::Flags& dirty{maxwell3d->dirty.flags};
     // Removed shaders are freed: the stages that used them must be looked up again
     const bool stale = shader_infos_stale.load(std::memory_order_relaxed) &&
@@ -74,11 +75,11 @@ bool ShaderCache::RefreshStages(std::array<u64, 6>& unique_hashes) {
     // with address 0, such as VertexB, is still resolved and rejected
     using StageSources = std::array<IR::ProgramSource, NUM_PROGRAMS>;
     StageSources sources{};
-    u8 enabled_mask{0};
+    uint8_t enabled_mask{0};
     const IR::ProgramsBlock& block = *ir_draw->programs;
     for (size_t index = 0; index < NUM_PROGRAMS; ++index) {
         if (block.programs[index] != 0) {
-            enabled_mask |= static_cast<u8>(1U << index);
+            enabled_mask |= static_cast<uint8_t>(1U << index);
             sources[index] = ir_draw->program_table->Source(block.programs[index]);
         }
     }
@@ -87,13 +88,13 @@ bool ShaderCache::RefreshStages(std::array<u64, 6>& unique_hashes) {
         const Regs& regs = maxwell3d->regs;
         const GPUVAddr region{regs.program_region.Address()};
         StageSources reg_sources{};
-        u8 reg_enabled{0};
+        uint8_t reg_enabled{0};
         for (size_t index = 0; index < NUM_PROGRAMS; ++index) {
             const bool off = !regs.IsShaderConfigEnabled(index) ||
                              (static_cast<Regs::ShaderType>(index) == Regs::ShaderType::Pixel &&
                               !regs.rasterize_enable);
             if (!off) {
-                reg_enabled |= static_cast<u8>(1U << index);
+                reg_enabled |= static_cast<uint8_t>(1U << index);
                 reg_sources[index] = {region, region + regs.pipelines[index].offset};
             }
         }
@@ -112,8 +113,8 @@ bool ShaderCache::RefreshStages(std::array<u64, 6>& unique_hashes) {
         const Regs::ShaderType program{static_cast<Regs::ShaderType>(index)};
         const GPUVAddr base_addr{sources[index].code_base};
         const GPUVAddr shader_addr{sources[index].address};
-        const u32 start_address{static_cast<u32>(shader_addr - base_addr)};
-        const std::optional<VAddr> cpu_shader_addr{gpu_memory->GpuToCpuAddress(shader_addr)};
+        const uint32_t start_address{static_cast<uint32_t>(shader_addr - base_addr)};
+        const std::optional<DAddr> cpu_shader_addr{gpu_memory->GpuToCpuAddress(shader_addr)};
         if (!cpu_shader_addr) {
             LOG_ERROR(HW_GPU, "Invalid GPU address for shader 0x{:016x}", shader_addr);
             shader_infos[index] = nullptr;
@@ -142,7 +143,7 @@ bool ShaderCache::RefreshStages(std::array<u64, 6>& unique_hashes) {
 const ShaderInfo* ShaderCache::ComputeShader(const VideoCommon::IR::ComputeCommand& qmd) {
     const GPUVAddr program_base{qmd.program_base};
     const GPUVAddr shader_addr{program_base + qmd.program_start};
-    const std::optional<VAddr> cpu_shader_addr{gpu_memory->GpuToCpuAddress(shader_addr)};
+    const std::optional<DAddr> cpu_shader_addr{gpu_memory->GpuToCpuAddress(shader_addr)};
     if (!cpu_shader_addr) {
         LOG_ERROR(HW_GPU, "Invalid GPU address for shader 0x{:016x}", shader_addr);
         return nullptr;
@@ -155,7 +156,7 @@ const ShaderInfo* ShaderCache::ComputeShader(const VideoCommon::IR::ComputeComma
 }
 
 void ShaderCache::GetGraphicsEnvironments(GraphicsEnvironments& result,
-                                          const std::array<u64, NUM_PROGRAMS>& unique_hashes) {
+                                          const std::array<uint64_t, NUM_PROGRAMS>& unique_hashes) {
     size_t env_index{};
     for (size_t index = 0; index < NUM_PROGRAMS; ++index) {
         if (unique_hashes[index] == 0) {
@@ -165,35 +166,35 @@ void ShaderCache::GetGraphicsEnvironments(GraphicsEnvironments& result,
         GraphicsEnvironment& env{result.envs[index]};
         // Looked up by RefreshStages from the draw's programs block
         const GPUVAddr base_addr{stage_sources[index].code_base};
-        const u32 start_address{static_cast<u32>(stage_sources[index].address - base_addr)};
+        const uint32_t start_address{static_cast<uint32_t>(stage_sources[index].address - base_addr)};
         env = GraphicsEnvironment{*maxwell3d, *gpu_memory, program, *ir_draw, base_addr, start_address,
                                   shader_infos[index]->code, shader_infos[index]->size_bytes};
         result.env_ptrs[env_index++] = &env;
     }
 }
 
-ShaderInfo* ShaderCache::TryGet(VAddr addr) const {
+ShaderInfo* ShaderCache::TryGet(DAddr addr) const {
     std::scoped_lock lock{lookup_mutex};
 
-    const std::unordered_map<u64, std::unique_ptr<Entry>>::const_iterator it = lookup_cache.find(addr);
+    const std::unordered_map<uint64_t, std::unique_ptr<Entry>>::const_iterator it = lookup_cache.find(addr);
     if (it == lookup_cache.end()) {
         return nullptr;
     }
     return it->second->data;
 }
 
-void ShaderCache::Register(std::unique_ptr<ShaderInfo> data, VAddr addr, size_t size) {
+void ShaderCache::Register(std::unique_ptr<ShaderInfo> data, DAddr addr, size_t size) {
     std::scoped_lock lock{invalidation_mutex, lookup_mutex};
 
-    const VAddr addr_end = addr + size;
+    const DAddr addr_end = addr + size;
     // Publish coarse region bits before registering the range with device_memory so any
     // concurrent invalidation observes MayContainShaders() == true and waits on invalidation_mutex.
     if (size != 0) {
-        const u64 first_bucket = addr >> SHADER_REGION_BITS;
-        const u64 last_bucket = (addr_end - 1) >> SHADER_REGION_BITS;
-        for (u64 bucket = first_bucket; bucket <= last_bucket; ++bucket) {
+        const uint64_t first_bucket = addr >> SHADER_REGION_BITS;
+        const uint64_t last_bucket = (addr_end - 1) >> SHADER_REGION_BITS;
+        for (uint64_t bucket = first_bucket; bucket <= last_bucket; ++bucket) {
             const size_t idx = static_cast<size_t>(bucket & SHADER_REGION_MASK);
-            registered_regions[idx >> 6].fetch_or(u64{1} << (idx & 63),
+            registered_regions[idx >> 6].fetch_or(uint64_t{1} << (idx & 63),
                                                   std::memory_order_release);
         }
     }
@@ -201,8 +202,8 @@ void ShaderCache::Register(std::unique_ptr<ShaderInfo> data, VAddr addr, size_t 
     device_memory.RegisterFlushCacheRegion(addr, size, VideoCommon::CacheType::ShaderCache);
     Entry* const entry = NewEntry(addr, addr_end, data.get());
 
-    const u64 page_end = (addr_end + YUZU_PAGESIZE - 1) >> YUZU_PAGEBITS;
-    for (u64 page = addr >> YUZU_PAGEBITS; page < page_end; ++page) {
+    const uint64_t page_end = (addr_end + YUZU_PAGESIZE - 1) >> YUZU_PAGEBITS;
+    for (uint64_t page = addr >> YUZU_PAGEBITS; page < page_end; ++page) {
         invalidation_cache[page].push_back(entry);
     }
 
@@ -211,11 +212,11 @@ void ShaderCache::Register(std::unique_ptr<ShaderInfo> data, VAddr addr, size_t 
     device_memory.UpdatePagesCachedCount(addr, size, 1);
 }
 
-void ShaderCache::InvalidatePagesInRegion(VAddr addr, size_t size) {
-    const VAddr addr_end = addr + size;
-    const u64 page_end = (addr_end + YUZU_PAGESIZE - 1) >> YUZU_PAGEBITS;
-    for (u64 page = addr >> YUZU_PAGEBITS; page < page_end; ++page) {
-        std::unordered_map<u64, std::vector<Entry*>>::iterator it = invalidation_cache.find(page);
+void ShaderCache::InvalidatePagesInRegion(DAddr addr, size_t size) {
+    const DAddr addr_end = addr + size;
+    const uint64_t page_end = (addr_end + YUZU_PAGESIZE - 1) >> YUZU_PAGEBITS;
+    for (uint64_t page = addr >> YUZU_PAGEBITS; page < page_end; ++page) {
+        std::unordered_map<uint64_t, std::vector<Entry*>>::iterator it = invalidation_cache.find(page);
         if (it == invalidation_cache.end()) {
             continue;
         }
@@ -238,7 +239,7 @@ void ShaderCache::RemovePendingShaders() {
     for (Entry* const entry : marked_for_removal) {
         removed_shaders.push_back(entry->data);
 
-        const std::unordered_map<u64, std::unique_ptr<Entry>>::iterator it = lookup_cache.find(entry->addr_start);
+        const std::unordered_map<uint64_t, std::unique_ptr<Entry>>::iterator it = lookup_cache.find(entry->addr_start);
         ASSERT(it != lookup_cache.end());
         lookup_cache.erase(it);
     }
@@ -250,7 +251,7 @@ void ShaderCache::RemovePendingShaders() {
     }
 }
 
-void ShaderCache::InvalidatePageEntries(std::vector<Entry*>& entries, VAddr addr, VAddr addr_end) {
+void ShaderCache::InvalidatePageEntries(std::vector<Entry*>& entries, DAddr addr, DAddr addr_end) {
     size_t index = 0;
     while (index < entries.size()) {
         Entry* const entry = entries[index];
@@ -266,9 +267,9 @@ void ShaderCache::InvalidatePageEntries(std::vector<Entry*>& entries, VAddr addr
 }
 
 void ShaderCache::RemoveEntryFromInvalidationCache(const Entry* entry) {
-    const u64 page_end = (entry->addr_end + YUZU_PAGESIZE - 1) >> YUZU_PAGEBITS;
-    for (u64 page = entry->addr_start >> YUZU_PAGEBITS; page < page_end; ++page) {
-        const std::unordered_map<u64, std::vector<Entry*>>::iterator entries_it = invalidation_cache.find(page);
+    const uint64_t page_end = (entry->addr_end + YUZU_PAGESIZE - 1) >> YUZU_PAGEBITS;
+    for (uint64_t page = entry->addr_start >> YUZU_PAGEBITS; page < page_end; ++page) {
+        const std::unordered_map<uint64_t, std::vector<Entry*>>::iterator entries_it = invalidation_cache.find(page);
         ASSERT(entries_it != invalidation_cache.end());
         std::vector<Entry*>& entries = entries_it->second;
 
@@ -284,7 +285,7 @@ void ShaderCache::UnmarkMemory(Entry* entry) {
     }
     entry->is_memory_marked = false;
 
-    const VAddr addr = entry->addr_start;
+    const DAddr addr = entry->addr_start;
     const size_t size = entry->addr_end - addr;
     device_memory.UpdatePagesCachedCount(addr, size, -1);
 }
@@ -307,7 +308,7 @@ void ShaderCache::RemoveShadersFromStorage(std::span<ShaderInfo*> removed_shader
     }
 }
 
-ShaderCache::Entry* ShaderCache::NewEntry(VAddr addr, VAddr addr_end, ShaderInfo* data) {
+ShaderCache::Entry* ShaderCache::NewEntry(DAddr addr, DAddr addr_end, ShaderInfo* data) {
     std::unique_ptr<Entry> entry = std::make_unique<Entry>(Entry{addr, addr_end, data});
     Entry* const entry_pointer = entry.get();
 
@@ -315,9 +316,9 @@ ShaderCache::Entry* ShaderCache::NewEntry(VAddr addr, VAddr addr_end, ShaderInfo
     return entry_pointer;
 }
 
-const ShaderInfo* ShaderCache::MakeShaderInfo(GenericEnvironment& env, VAddr cpu_addr) try {
+const ShaderInfo* ShaderCache::MakeShaderInfo(GenericEnvironment& env, DAddr cpu_addr) try {
     std::unique_ptr<ShaderInfo> info = std::make_unique<ShaderInfo>();
-    if (const std::optional<u64> cached_hash{env.Analyze()}) {
+    if (const std::optional<uint64_t> cached_hash{env.Analyze()}) {
         info->unique_hash = *cached_hash;
         info->size_bytes = env.CachedSizeBytes();
     } else {

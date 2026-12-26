@@ -3,7 +3,8 @@
 
 #pragma once
 
-#include "yuzu_common/common_types.h"
+#include <array>
+#include <cstdint>
 #include "core/hle/result.h"
 #include "hid_core/hid_types.h"
 #include "hid_core/resources/touch_screen/touch_types.h"

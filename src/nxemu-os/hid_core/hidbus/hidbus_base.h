@@ -24,7 +24,7 @@ class ServiceContext;
 namespace Service::HID {
 
 // This is nn::hidbus::JoyPollingMode
-enum class JoyPollingMode : u32 {
+enum class JoyPollingMode : uint32_t {
     SixAxisSensorDisable,
     SixAxisSensorEnable,
     ButtonOnly,
@@ -33,55 +33,55 @@ enum class JoyPollingMode : u32 {
 struct DataAccessorHeader {
     Result result{ResultUnknown};
     INSERT_PADDING_WORDS(0x1);
-    std::array<u8, 0x18> unused{};
-    u64 latest_entry{};
-    u64 total_entries{};
+    std::array<uint8_t, 0x18> unused{};
+    uint64_t latest_entry{};
+    uint64_t total_entries{};
 };
 static_assert(sizeof(DataAccessorHeader) == 0x30, "DataAccessorHeader is an invalid size");
 
 struct JoyDisableSixAxisPollingData {
-    std::array<u8, 0x26> data;
-    u8 out_size;
+    std::array<uint8_t, 0x26> data;
+    uint8_t out_size;
     INSERT_PADDING_BYTES(0x1);
-    u64 sampling_number;
+    uint64_t sampling_number;
 };
 static_assert(sizeof(JoyDisableSixAxisPollingData) == 0x30,
               "JoyDisableSixAxisPollingData is an invalid size");
 
 struct JoyEnableSixAxisPollingData {
-    std::array<u8, 0x8> data;
-    u8 out_size;
+    std::array<uint8_t, 0x8> data;
+    uint8_t out_size;
     INSERT_PADDING_BYTES(0x7);
-    u64 sampling_number;
+    uint64_t sampling_number;
 };
 static_assert(sizeof(JoyEnableSixAxisPollingData) == 0x18,
               "JoyEnableSixAxisPollingData is an invalid size");
 
 struct JoyButtonOnlyPollingData {
-    std::array<u8, 0x2c> data;
-    u8 out_size;
+    std::array<uint8_t, 0x2c> data;
+    uint8_t out_size;
     INSERT_PADDING_BYTES(0x3);
-    u64 sampling_number;
+    uint64_t sampling_number;
 };
 static_assert(sizeof(JoyButtonOnlyPollingData) == 0x38,
               "JoyButtonOnlyPollingData is an invalid size");
 
 struct JoyDisableSixAxisPollingEntry {
-    u64 sampling_number;
+    uint64_t sampling_number;
     JoyDisableSixAxisPollingData polling_data;
 };
 static_assert(sizeof(JoyDisableSixAxisPollingEntry) == 0x38,
               "JoyDisableSixAxisPollingEntry is an invalid size");
 
 struct JoyEnableSixAxisPollingEntry {
-    u64 sampling_number;
+    uint64_t sampling_number;
     JoyEnableSixAxisPollingData polling_data;
 };
 static_assert(sizeof(JoyEnableSixAxisPollingEntry) == 0x20,
               "JoyEnableSixAxisPollingEntry is an invalid size");
 
 struct JoyButtonOnlyPollingEntry {
-    u64 sampling_number;
+    uint64_t sampling_number;
     JoyButtonOnlyPollingData polling_data;
 };
 static_assert(sizeof(JoyButtonOnlyPollingEntry) == 0x40,
@@ -150,17 +150,17 @@ public:
     virtual void OnUpdate() {}
 
     // Returns the device ID of the joycon
-    virtual u8 GetDeviceId() const {
+    virtual uint8_t GetDeviceId() const {
         return {};
     }
 
     // Assigns a command from data
-    virtual bool SetCommand(std::span<const u8> data) {
+    virtual bool SetCommand(std::span<const uint8_t> data) {
         return {};
     }
 
     // Returns a reply from a command
-    virtual u64 GetReply(std::span<u8> out_data) const {
+    virtual uint64_t GetReply(std::span<uint8_t> out_data) const {
         return {};
     }
 

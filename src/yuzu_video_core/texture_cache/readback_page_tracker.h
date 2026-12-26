@@ -6,7 +6,7 @@
 #include <algorithm>
 #include <map>
 #include <vector>
-#include "yuzu_common/common_types.h"
+#include <cstdint>
 
 namespace VideoCommon {
 
@@ -21,11 +21,11 @@ inline constexpr bool OBSERVED_READBACK = false;
 // synchronously initialize its backing before relying on asynchronous publications.
 class ReadbackPageTracker {
 public:
-    static constexpr u64 PAGE_SIZE = 4096;
+    static constexpr uint64_t PAGE_SIZE = 4096;
 
-    bool Observe(u64 address, u64 size) {
+    bool Observe(uint64_t address, uint64_t size) {
         bool known = true;
-        ForPages(address, size, [&](u64 page) {
+        ForPages(address, size, [&](uint64_t page) {
             if (!pages.contains(page)) {
                 pages.emplace(page, Page{++serial, {{0, PAGE_SIZE, 0}}});
                 known = false;
@@ -34,21 +34,21 @@ public:
         return known;
     }
 
-    bool Contains(u64 address, u64 size) const {
+    bool Contains(uint64_t address, uint64_t size) const {
         bool known = true;
-        ForPages(address, size, [&](u64 page) { known &= pages.contains(page); });
+        ForPages(address, size, [&](uint64_t page) { known &= pages.contains(page); });
         return known;
     }
 
-    u64 Serial() const { return serial; }
+    uint64_t Serial() const { return serial; }
 
-    void MarkSynchronized(u64 address, u64 size) {
+    void MarkSynchronized(uint64_t address, uint64_t size) {
         if (size == 0) return;
-        const u64 stamp = ++serial;
-        for (std::map<u64, Page>::iterator it = pages.lower_bound(address & ~(PAGE_SIZE - 1));
+        const uint64_t stamp = ++serial;
+        for (std::map<uint64_t, Page>::iterator it = pages.lower_bound(address & ~(PAGE_SIZE - 1));
              it != pages.end() && it->first < address + size; ++it) {
-            const u64 lo = std::max(address, it->first) - it->first;
-            const u64 hi = std::min(address + size, it->first + PAGE_SIZE) - it->first;
+            const uint64_t lo = std::max(address, it->first) - it->first;
+            const uint64_t hi = std::min(address + size, it->first + PAGE_SIZE) - it->first;
             std::vector<Version> next;
             for (const Version& span : it->second.versions) {
                 if (span.end <= lo || span.begin >= hi) { next.push_back(span); continue; }
@@ -68,31 +68,31 @@ public:
         }
     }
 
-    void Forget(u64 address, u64 size) {
+    void Forget(uint64_t address, uint64_t size) {
         if (size == 0) return;
-        std::map<u64, Page>::iterator first = pages.lower_bound(address & ~(PAGE_SIZE - 1));
-        std::map<u64, Page>::iterator last = pages.lower_bound(address + size);
+        std::map<uint64_t, Page>::iterator first = pages.lower_bound(address & ~(PAGE_SIZE - 1));
+        std::map<uint64_t, Page>::iterator last = pages.lower_bound(address + size);
         pages.erase(first, last);
     }
 
     template <typename F>
-    void ForEachRange(u64 address, u64 size, u64 snapshot_serial, F&& publish) const {
+    void ForEachRange(uint64_t address, uint64_t size, uint64_t snapshot_serial, F&& publish) const {
         if (size == 0) return;
-        const u64 end = address + size;
-        u64 begin{}, run_end{};
+        const uint64_t end = address + size;
+        uint64_t begin{}, run_end{};
         const auto flush = [&] {
             if (begin < run_end) publish(begin - address, run_end - begin);
             begin = run_end = 0;
         };
-        for (std::map<u64, Page>::const_iterator it = pages.lower_bound(address & ~(PAGE_SIZE - 1));
+        for (std::map<uint64_t, Page>::const_iterator it = pages.lower_bound(address & ~(PAGE_SIZE - 1));
              it != pages.end() && it->first < end; ++it) {
             // An old copy cannot initialize a new observation or overwrite bytes
             // updated by a later synchronous copy, even through a partial-page alias.
             if (it->second.observed > snapshot_serial) { flush(); continue; }
             for (const Version& span : it->second.versions) {
                 if (span.serial > snapshot_serial) { flush(); continue; }
-                const u64 lo = std::max(address, it->first + span.begin);
-                const u64 hi = std::min(end, it->first + span.end);
+                const uint64_t lo = std::max(address, it->first + span.begin);
+                const uint64_t hi = std::min(end, it->first + span.end);
                 if (lo >= hi) continue;
                 if (begin < run_end && lo != run_end) flush();
                 if (begin == run_end) begin = lo;
@@ -104,15 +104,15 @@ public:
 
 private:
     template <typename F>
-    static void ForPages(u64 address, u64 size, F&& f) {
+    static void ForPages(uint64_t address, uint64_t size, F&& f) {
         if (size == 0) return;
-        const u64 end = address + size;
-        for (u64 page = address & ~(PAGE_SIZE - 1); page < end; page += PAGE_SIZE) f(page);
+        const uint64_t end = address + size;
+        for (uint64_t page = address & ~(PAGE_SIZE - 1); page < end; page += PAGE_SIZE) f(page);
     }
-    struct Version { u64 begin; u64 end; u64 serial; };
-    struct Page { u64 observed; std::vector<Version> versions; };
-    std::map<u64, Page> pages;
-    u64 serial{};
+    struct Version { uint64_t begin; uint64_t end; uint64_t serial; };
+    struct Page { uint64_t observed; std::vector<Version> versions; };
+    std::map<uint64_t, Page> pages;
+    uint64_t serial{};
 };
 
 } // namespace VideoCommon

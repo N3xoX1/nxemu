@@ -10,39 +10,39 @@
 
 #include "nxemu-audio/common/common.h"
 #include "core/audio/renderer/effect/effect_info_base.h"
-#include "yuzu_common/common_types.h"
+#include <cstdint>
 
 namespace AudioCore::Renderer {
 
 class BiquadFilterInfo : public EffectInfoBase {
 public:
     struct ParameterVersion1 {
-        /* 0x00 */ std::array<s8, MaxChannels> inputs;
-        /* 0x06 */ std::array<s8, MaxChannels> outputs;
-        /* 0x0C */ std::array<s16, 3> b;
-        /* 0x12 */ std::array<s16, 2> a;
-        /* 0x16 */ s8 channel_count;
+        /* 0x00 */ std::array<int8_t, MaxChannels> inputs;
+        /* 0x06 */ std::array<int8_t, MaxChannels> outputs;
+        /* 0x0C */ std::array<int16_t, 3> b;
+        /* 0x12 */ std::array<int16_t, 2> a;
+        /* 0x16 */ int8_t channel_count;
         /* 0x17 */ ParameterState state;
     };
     static_assert(sizeof(ParameterVersion1) <= sizeof(EffectInfoBase::InParameterVersion1),
                   "BiquadFilterInfo::ParameterVersion1 has the wrong size!");
 
     struct ParameterVersion2 {
-        /* 0x00 */ std::array<s8, MaxChannels> inputs;
-        /* 0x06 */ std::array<s8, MaxChannels> outputs;
-        /* 0x0C */ u32 padding;
-        /* 0x10 */ std::array<f32, 3> b;
-        /* 0x1C */ std::array<f32, 2> a;
-        /* 0x24 */ s8 channel_count;
+        /* 0x00 */ std::array<int8_t, MaxChannels> inputs;
+        /* 0x06 */ std::array<int8_t, MaxChannels> outputs;
+        /* 0x0C */ uint32_t padding;
+        /* 0x10 */ std::array<float, 3> b;
+        /* 0x1C */ std::array<float, 2> a;
+        /* 0x24 */ int8_t channel_count;
         /* 0x25 */ ParameterState state;
-        /* 0x26 */ u16 reserved;
+        /* 0x26 */ uint16_t reserved;
     };
     static_assert(sizeof(ParameterVersion2) <= sizeof(EffectInfoBase::InParameterVersion2),
                   "BiquadFilterInfo::ParameterVersion2 has the wrong size!");
 
     void SetFloatParameterFormat(bool enabled) {
         // Keep the REV15 format flag in unused parameter storage; effect slots cannot grow.
-        parameter.back() = static_cast<u8>(enabled);
+        parameter.back() = static_cast<uint8_t>(enabled);
     }
 
     [[nodiscard]] bool UsesFloatParameterFormat() const {

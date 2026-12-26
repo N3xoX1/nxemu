@@ -22,6 +22,7 @@
 #include <nxemu-module-spec/operating_system.h>
 #include <nxemu-module-spec/video.h>
 #include <nxemu-input/input_settings_identifiers.h>
+#include <nxemu-loader/loader_settings_identifiers.h>
 #include <nxemu-os/os_settings_identifiers.h>
 #include <nxemu-os/os_types.h>
 #include <nxemu-video/video_settings_identifiers.h>
@@ -88,6 +89,7 @@ constexpr Toggle kToggles[] = {
     {"aot-tier", NXCpuSetting::CpuoptAotTier, Store::Module, false},
     {"aot-hle", NXCpuSetting::CpuoptAotRecomp, Store::Module, false},
     {"native-zstd", NXOsSetting::SystemNativeZstd, Store::Module, false},
+    {"find-nvn", NXLoaderSetting::FindNvnFunctions, Store::Module, false},
     {"vibration", NXInputSetting::SystemVibrationEnabled, Store::Module, true},
     {"accurate-vibration", NXInputSetting::SystemEnableAccurateVibrations, Store::Module, true},
     {"direct-keyboard", NXOsSetting::SystemKeyboardEnabled, Store::Module, true},

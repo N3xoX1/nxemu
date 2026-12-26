@@ -59,7 +59,7 @@ private:
     const Device& m_device;
     MemoryAllocator& m_allocator;
     const VkExtent2D m_extent;
-    const u32 m_image_count;
+    const uint32_t m_image_count;
     const bool m_ultra;
 
     vk::DescriptorPool m_descriptor_pool{};

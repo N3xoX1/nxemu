@@ -28,7 +28,7 @@ public:
         }
     };
 
-    explicit AudioDevice(Core::System& system, u64 applet_resource_user_id, u32 revision);
+    explicit AudioDevice(Core::System& system, uint64_t applet_resource_user_id, uint32_t revision);
 
     /**
      * Get a list of the available output devices.
@@ -36,7 +36,7 @@ public:
      * @param out_buffer - Output buffer to write the available device names.
      * @return Number of device names written.
      */
-    u32 ListAudioDeviceName(std::span<AudioDeviceName> out_buffer) const;
+    uint32_t ListAudioDeviceName(std::span<AudioDeviceName> out_buffer) const;
 
     /**
      * Get a list of the available output devices.
@@ -45,14 +45,14 @@ public:
      * @param out_buffer - Output buffer to write the available device names.
      * @return Number of device names written.
      */
-    u32 ListAudioOutputDeviceName(std::span<AudioDeviceName> out_buffer) const;
+    uint32_t ListAudioOutputDeviceName(std::span<AudioDeviceName> out_buffer) const;
 
     /**
      * Set the volume of all streams in the backend sink.
      *
      * @param volume - Volume to set.
      */
-    void SetDeviceVolumes(f32 volume);
+    void SetDeviceVolumes(float volume);
 
     /**
      * Get the volume for a given device name.
@@ -61,14 +61,14 @@ public:
      * @param name - Name of the device to check. Unused.
      * @return Volume of the device.
      */
-    f32 GetDeviceVolume(std::string_view name) const;
+    float GetDeviceVolume(std::string_view name) const;
 
 private:
     IAudio& audio;
     /// Resource id this device is used for
-    const u64 applet_resource_user_id;
+    const uint64_t applet_resource_user_id;
     /// User audio renderer revision
-    const u32 user_revision;
+    const uint32_t user_revision;
 };
 
 } // namespace Renderer
