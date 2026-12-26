@@ -14,6 +14,8 @@ enum class SystemRegisterEncoding : u32 {
     CNTFRQ_EL0 = 0b11'1110'011'000'0000,
     // Counter-timer Physical Count register
     CNTPCT_EL0 = 0b11'1110'011'001'0000,
+    // Counter-timer Virtual Count register
+    CNTVCT_EL0 = 0b11'1110'011'010'0000,
     // Cache Type Register
     CTR_EL0 = 0b11'0000'011'001'0000,
     // Data Cache Zero ID register
@@ -124,7 +126,9 @@ bool TranslatorVisitor::MRS(Imm<1> o0, Imm<3> op1, Imm<4> CRn, Imm<4> CRm, Imm<3
     case SystemRegisterEncoding::CNTFRQ_EL0:
         X(32, Rt, ir.GetCNTFRQ());
         return true;
+    // The virtual offset is zero on the Switch, so both counters read the same
     case SystemRegisterEncoding::CNTPCT_EL0:
+    case SystemRegisterEncoding::CNTVCT_EL0:
         // A block charges its cycles at its end, so the read starts a block to count the ones before it
         if (ir.block.CycleCount() != 0 && !options.wall_clock_cntpct) {
             ir.block.CycleCount()--;
