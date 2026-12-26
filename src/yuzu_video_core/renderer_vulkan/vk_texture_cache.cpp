@@ -122,7 +122,7 @@ constexpr VkBorderColor ConvertIntegerBorderColor(const std::array<uint32_t, 4>&
 }
 
 [[nodiscard]] VkImageUsageFlags ImageUsageFlags(const Device& device, const MaxwellToVK::FormatInfo& info,
-                                                PixelFormat format) {
+                                                PixelFormat format, VkSampleCountFlagBits samples) {
     VkImageUsageFlags usage = VK_IMAGE_USAGE_TRANSFER_SRC_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT |
                               VK_IMAGE_USAGE_SAMPLED_BIT;
     if (info.attachable) {
@@ -143,7 +143,8 @@ constexpr VkBorderColor ConvertIntegerBorderColor(const std::array<uint32_t, 4>&
             break;
         }
     }
-    if (info.storage) {
+    // VUID-VkImageCreateInfo-usage-00968
+    if (info.storage && (samples == VK_SAMPLE_COUNT_1_BIT || device.IsStorageImageMultisampleSupported())) {
         usage |= VK_IMAGE_USAGE_STORAGE_BIT;
     }
     return usage;
@@ -161,6 +162,7 @@ constexpr VkBorderColor ConvertIntegerBorderColor(const std::array<uint32_t, 4>&
         flags |= VK_IMAGE_CREATE_2D_ARRAY_COMPATIBLE_BIT;
     }
     const auto [samples_x, samples_y] = VideoCommon::SamplesLog2(info.num_samples);
+    const VkSampleCountFlagBits samples = ConvertSampleCount(device, info.num_samples);
     return VkImageCreateInfo{
         .sType = VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO,
         .pNext = nullptr,
@@ -174,9 +176,9 @@ constexpr VkBorderColor ConvertIntegerBorderColor(const std::array<uint32_t, 4>&
         },
         .mipLevels = static_cast<uint32_t>(info.resources.levels),
         .arrayLayers = static_cast<uint32_t>(info.resources.layers),
-        .samples = ConvertSampleCount(device, info.num_samples),
+        .samples = samples,
         .tiling = VK_IMAGE_TILING_OPTIMAL,
-        .usage = ImageUsageFlags(device, format_info, info.format),
+        .usage = ImageUsageFlags(device, format_info, info.format, samples),
         .sharingMode = VK_SHARING_MODE_EXCLUSIVE,
         .queueFamilyIndexCount = 0,
         .pQueueFamilyIndices = nullptr,
@@ -2644,7 +2646,7 @@ ImageView::ImageView(TextureCacheRuntime& runtime, const VideoCommon::ImageViewI
         .pNext = nullptr,
         // A compatible view format may support usages that the backing image
         // was not created with. Restrict the view to the image's actual usages.
-        .usage = ImageUsageFlags(*device, format_info, format) &
+        .usage = ImageUsageFlags(*device, format_info, format, samples) &
                  MakeImageCreateInfo(*device, image.info).usage,
     };
     const VkImageViewCreateInfo create_info{

@@ -12,6 +12,7 @@
 #include "yuzu_video_core/renderer_vulkan/present/scale_capture.h"
 #include <optional>
 
+#include "yuzu_video_core/renderer_vulkan/quad_index_table.h"
 #include "yuzu_video_core/renderer_vulkan/renderer_vulkan.h"
 
 #include "common/asserts.h"
@@ -106,12 +107,9 @@ DrawParams MakeDrawParams(const VideoCommon::IR::DrawArgs& args) {
     };
     // 6 triangle vertices per quad, base vertex is part of the index
     // See BindQuadIndexBuffer for more details
-    if (args.topology == VideoCommon::IR::Topology::Quads) {
-        params.num_vertices = (params.num_vertices / 4) * 6;
-        params.base_vertex = 0;
-        params.is_indexed = true;
-    } else if (args.topology == VideoCommon::IR::Topology::QuadStrip) {
-        params.num_vertices = (params.num_vertices - 2) / 2 * 6;
+    const bool is_strip = args.topology == VideoCommon::IR::Topology::QuadStrip;
+    if (is_strip || args.topology == VideoCommon::IR::Topology::Quads) {
+        params.num_vertices = QuadCount(params.num_vertices, is_strip) * 6;
         params.base_vertex = 0;
         params.is_indexed = true;
     }
