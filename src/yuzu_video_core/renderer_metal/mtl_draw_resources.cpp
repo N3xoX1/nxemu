@@ -323,7 +323,8 @@ void RasterizerMetal::ConfigureGraphicsResources(
                             // FillGraphicsImageViews, CheckFeedbackLoop, and GetGraphicsSamplerId
                             // still observe every silent guest TIC/TSC or texture update.
                             for (const uint32_t tic_idx : hit->unique_tic_indices) {
-                                views.push_back({tic_idx});
+                                views.push_back(
+                                    {.index = tic_idx, .dimensions_only = desc.dimensions_only});
                             }
                             for (const uint32_t tsc_idx : hit->unique_tsc_indices) {
                                 samplers.push_back(
@@ -351,7 +352,8 @@ void RasterizerMetal::ConfigureGraphicsResources(
                                 ((raw_val << desc.shift_left) & desc.mask) | handle_or_const;
                             const std::pair<uint32_t, uint32_t> handle =
                                 Tegra::Texture::TexturePair(composed, via_header_index);
-                            views.push_back({handle.first});
+                            views.push_back({.index = handle.first,
+                                             .dimensions_only = desc.dimensions_only});
                             samplers.push_back(memoize_samplers ? m_sampler_cache.Get(
                                                                       handle.second, lookup_sampler)
                                                                 : lookup_sampler(handle.second));
@@ -368,7 +370,8 @@ void RasterizerMetal::ConfigureGraphicsResources(
                     }
                 }
                 ForEachTextureHandle(desc, bind, via_header_index, [&](auto handle) {
-                    views.push_back({handle.first});
+                    views.push_back(
+                        {.index = handle.first, .dimensions_only = desc.dimensions_only});
                     samplers.push_back(memoize_samplers
                                            ? m_sampler_cache.Get(handle.second, lookup_sampler)
                                            : lookup_sampler(handle.second));
